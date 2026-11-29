@@ -107,17 +107,17 @@ wsl ~
 
 4. (WSL 内で) KVM の設定
 ```bash
-# KVMが見えているか確認: 正常なら「crw-rw---- 1 root kvm 10, 232 ... /dev/kvm」のように表示される
+# KVMが見えているか確認: 正常なら "crw-rw---- 1 root kvm 10, 232 ... /dev/kvm" のように表示される
 ls -l /dev/kvm
 
-# KVMモジュールを確認: Intel CPUなら「kvm_intel」「kvm」が表示されれば問題ない
+# KVMモジュールを確認: "kvm_intel" or "kvm_amd"、"kvm" が表示されればOK  
 lsmod | grep kvm
 
-# 診断ツールで確認: 正常なら「INFO: /dev/kvm exists」「KVM acceleration can be used」のように表示される
+# 診断ツールで確認: 正常なら "INFO: /dev/kvm exists"、"KVM acceleration can be used" のように表示される
 sudo apt update && sudo apt install -y cpu-checker
 kvm-ok
 
-# ユーザーを kvm グループに追加
+# ユーザーをkvmグループに追加
 sudo usermod -aG kvm $USER
 newgrp kvm
 ```
@@ -130,7 +130,7 @@ wsl ~
 
 6. (WSL 内で) ユーザーが kvm グループに追加されていることを確認
 ```bash
-# groupsコマンドの実行結果に「kvm」とが含まれていれば、問題ない
+# groupsコマンドの実行結果に "kvm" が含まれていればOK
 groups
 ```
 
