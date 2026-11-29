@@ -2,7 +2,7 @@
 
 // src/guard-docs.ts
 import fs2 from "node:fs";
-import path3 from "node:path";
+import path2 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/lib/config.ts
@@ -12,11 +12,6 @@ import path from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var DEFAULT_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
-var DEFAULT_GOTCHAS_PATH = "docs/GOTCHAS.md";
-var DEFAULT_RULES_DIR = ".claude/rules/metatron";
-var DEFAULT_INJECTION_ENABLED = true;
-var DEFAULT_GOTCHAS_RECENT_COUNT = 5;
-var DEFAULT_MAX_CHARS = 9e3;
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -30,6 +25,13 @@ function realpathOrSelf(dir) {
 function hasConfigFile(dir) {
   try {
     return fs.existsSync(path.join(dir, CONFIG_FILENAME));
+  } catch {
+    return false;
+  }
+}
+function existsGit(dir) {
+  try {
+    return fs.existsSync(path.join(dir, ".git"));
   } catch {
     return false;
   }
@@ -52,14 +54,16 @@ function gitToplevel(cwd) {
 }
 function findDocRoot(startDir) {
   const start = realpathOrSelf(path.resolve(startDir ?? process.cwd()));
+  if (hasConfigFile(start)) return start;
+  const top = gitToplevel(start);
   let dir = start;
   while (true) {
     if (hasConfigFile(dir)) return dir;
+    if (top ? dir === top : existsGit(dir)) break;
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
-  const top = gitToplevel(start);
   if (top) return top;
   return start;
 }
@@ -102,42 +106,13 @@ function resolveConfiguredPath(docRoot, raw, fallback, label, warnings) {
   }
   return { relative: toPosix(relative), absolute };
 }
-function resolveBoolean(raw, fallback, label, warnings) {
-  if (raw === void 0) return fallback;
-  if (typeof raw !== "boolean") {
-    warnings.push(
-      `${label} \u304C\u771F\u507D\u5024\u3067\u306A\u3044\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${String(fallback)} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-    );
-    return fallback;
-  }
-  return raw;
-}
-function resolveNumber(raw, fallback, label, min, warnings) {
-  if (raw === void 0) return fallback;
-  if (typeof raw !== "number" || !Number.isFinite(raw) || !Number.isInteger(raw) || raw < min) {
-    warnings.push(
-      `${label} \u304C ${min} \u4EE5\u4E0A\u306E\u6574\u6570\u3067\u306A\u3044\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${String(fallback)} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-    );
-    return fallback;
-  }
-  return raw;
-}
 function defaultsFor(docRoot, warnings) {
   return {
     docRoot,
     configPath: path.join(docRoot, CONFIG_FILENAME),
     configExists: false,
     architecturePath: path.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH),
-    gotchasPath: path.resolve(docRoot, DEFAULT_GOTCHAS_PATH),
     architectureRelative: DEFAULT_ARCHITECTURE_PATH,
-    gotchasRelative: DEFAULT_GOTCHAS_PATH,
-    rulesDirPath: path.resolve(docRoot, DEFAULT_RULES_DIR),
-    rulesDirRelative: DEFAULT_RULES_DIR,
-    injection: {
-      enabled: DEFAULT_INJECTION_ENABLED,
-      gotchasRecentCount: DEFAULT_GOTCHAS_RECENT_COUNT,
-      maxChars: DEFAULT_MAX_CHARS
-    },
     warnings
   };
 }
@@ -190,57 +165,12 @@ function loadConfigInner(startDir) {
     "architecture",
     warnings
   );
-  const gotchas = resolveConfiguredPath(
-    docRoot,
-    paths?.gotchas,
-    DEFAULT_GOTCHAS_PATH,
-    "gotchas",
-    warnings
-  );
-  const rulesDir = resolveConfiguredPath(
-    docRoot,
-    paths?.rulesDir,
-    DEFAULT_RULES_DIR,
-    "rulesDir",
-    warnings
-  );
-  const injectionRaw = source?.injection;
-  const injection = isPlainObject(injectionRaw) ? injectionRaw : void 0;
-  if (injectionRaw !== void 0 && injection === void 0) {
-    warnings.push("injection \u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u3001\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002");
-  }
   return {
     docRoot,
     configPath,
     configExists,
     architecturePath: architecture.absolute,
-    gotchasPath: gotchas.absolute,
     architectureRelative: architecture.relative,
-    gotchasRelative: gotchas.relative,
-    rulesDirPath: rulesDir.absolute,
-    rulesDirRelative: rulesDir.relative,
-    injection: {
-      enabled: resolveBoolean(
-        injection?.enabled,
-        DEFAULT_INJECTION_ENABLED,
-        "injection.enabled",
-        warnings
-      ),
-      gotchasRecentCount: resolveNumber(
-        injection?.gotchasRecentCount,
-        DEFAULT_GOTCHAS_RECENT_COUNT,
-        "injection.gotchasRecentCount",
-        0,
-        warnings
-      ),
-      maxChars: resolveNumber(
-        injection?.maxChars,
-        DEFAULT_MAX_CHARS,
-        "injection.maxChars",
-        1,
-        warnings
-      )
-    },
     warnings
   };
 }
@@ -283,58 +213,33 @@ function pass() {
   process.exit(0);
 }
 
-// src/lib/features.ts
-var ADR_ENV = "AMATSUKA_METATRON_ENABLE_ADR";
-var GOTCHAS_ENV = "AMATSUKA_METATRON_ENABLE_GOTCHAS";
-function enabled(value) {
-  const normalized = value?.trim().toLowerCase();
-  return normalized === "1" || normalized === "true" || normalized === "on";
-}
-function readFeatures(env) {
-  return { adr: enabled(env[ADR_ENV]), gotchas: enabled(env[GOTCHAS_ENV]) };
-}
-
-// src/lib/rules.ts
-import path2 from "node:path";
-var RULES_FILES = [
-  "conventions",
-  "protected-paths",
-  "testing-policy"
-];
-function rulesFilePath(config, name) {
-  return path2.join(config.rulesDirPath, `${name}.md`);
-}
-function rulesFileRelative(config, name) {
-  return `${config.rulesDirRelative}/${name}.md`;
-}
-
 // src/guard-docs.ts
 function metatronCliPath() {
   const self = fileURLToPath(import.meta.url);
-  return path3.join(path3.dirname(path3.dirname(self)), "scripts", "metatron.mjs");
+  return path2.join(path2.dirname(path2.dirname(self)), "scripts", "metatron.mjs");
 }
 function toSlash(value) {
   return value.replace(/\\/g, "/");
 }
 function realpathDeepest(raw) {
-  const { root } = path3.parse(raw);
+  const { root } = path2.parse(raw);
   let current;
   try {
     current = fs2.realpathSync(root);
   } catch {
-    return path3.resolve(raw);
+    return path2.resolve(raw);
   }
   const segments = raw.slice(root.length).split(/[\\/]/).filter((s) => s !== "" && s !== ".");
   for (let i = 0; i < segments.length; i++) {
     if (segments[i] === "..") {
-      current = path3.dirname(current);
+      current = path2.dirname(current);
       continue;
     }
-    const next = path3.join(current, segments[i]);
+    const next = path2.join(current, segments[i]);
     try {
       current = fs2.realpathSync(next);
     } catch {
-      return path3.join(next, ...segments.slice(i + 1));
+      return path2.join(next, ...segments.slice(i + 1));
     }
   }
   return current;
@@ -358,7 +263,7 @@ function followDanglingLink(abs) {
       return current;
     }
     current = realpathDeepest(
-      path3.isAbsolute(target) ? target : `${path3.dirname(current)}${path3.sep}${target}`
+      path2.isAbsolute(target) ? target : `${path2.dirname(current)}${path2.sep}${target}`
     );
   }
   return abs;
@@ -373,7 +278,7 @@ function deepestExisting(abs) {
   let dir = abs;
   for (; ; ) {
     if (fs2.existsSync(dir)) return dir;
-    const parent = path3.dirname(dir);
+    const parent = path2.dirname(dir);
     if (parent === dir) return null;
     dir = parent;
   }
@@ -382,18 +287,18 @@ function isCaseInsensitiveFs(probe) {
   if (process.platform === "win32") return true;
   let dir = deepestExisting(probe);
   while (dir !== null) {
-    const base = path3.basename(dir);
+    const base = path2.basename(dir);
     const flipped = flipCase(base);
     if (flipped !== base) {
       try {
         const a = fs2.statSync(dir);
-        const b = fs2.statSync(path3.join(path3.dirname(dir), flipped));
+        const b = fs2.statSync(path2.join(path2.dirname(dir), flipped));
         return a.ino === b.ino && a.dev === b.dev;
       } catch {
         return false;
       }
     }
-    const parent = path3.dirname(dir);
+    const parent = path2.dirname(dir);
     dir = parent === dir ? null : parent;
   }
   return false;
@@ -403,41 +308,12 @@ function comparisonKey(abs, caseInsensitive) {
   const key = toSlash(resolved).normalize("NFC");
   return caseInsensitive ? key.toLowerCase() : key;
 }
-function disabledLine(label, env) {
-  return `${label} \u306E\u8A18\u9332\u306F\u7121\u52B9\u3067\u3059(\u6709\u52B9\u306B\u3059\u308B\u306B\u306F ${env}=1)\u3002`;
-}
 var SKILL_LINE = "\u66F4\u65B0\u306F Skill \u30C4\u30FC\u30EB\u3067 metatron:updating-architecture \u3092\u8D77\u52D5\u3057\u3001\u305D\u306E\u624B\u9806\u3067\u884C\u3063\u3066\u304F\u3060\u3055\u3044\u3002";
-function architectureReason(relative, cli, adrEnabled) {
+function architectureReason(relative, cli) {
   return [
     `${relative} \u306F metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u3001\u76F4\u63A5\u7DE8\u96C6\u3067\u304D\u307E\u305B\u3093(\u30BB\u30AF\u30B7\u30E7\u30F3\u5358\u4F4D\u306E\u5DEE\u5206\u78BA\u8A8D\u3068\u66F8\u5F0F\u691C\u8A3C\u306E\u305F\u3081)\u3002`,
     "ARCHITECTURE \u304C\u307E\u3060\u7121\u3044\u3068\u304D\u306F /metatron:init \u3067\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
     SKILL_LINE,
-    adrEnabled ? "ADR \u306E\u8FFD\u52A0\u30FB\u72B6\u614B\u5909\u66F4\u3082\u540C\u3058\u30B9\u30AD\u30EB\u3067\u884C\u3063\u3066\u304F\u3060\u3055\u3044\u3002" : disabledLine("ADR", ADR_ENV),
-    `CLI \u306E\u7D76\u5BFE\u30D1\u30B9\u3068\u5165\u529B\u306E\u66F8\u5F0F: node ${cli} get config`
-  ].join("\n");
-}
-function gotchasReason(relative, cli, gotchasEnabled) {
-  const head = `${relative} \u306F metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u3001\u76F4\u63A5\u7DE8\u96C6\u3067\u304D\u307E\u305B\u3093(\u8FFD\u8A18\u30FB\u63A1\u756A\u30FB\u66F8\u5F0F\u691C\u8A3C\u3068\u3001\u66F8\u304D\u63DB\u3048\u306E\u5DEE\u5206\u627F\u8A8D\u306E\u305F\u3081)\u3002\u65E2\u5B58\u30A8\u30F3\u30C8\u30EA\u306E\u66F8\u304D\u63DB\u3048\u306F updating-architecture \u30B9\u30AD\u30EB\u306E\u76E3\u67FB\u306E\u624B\u9806\u3067\u884C\u3044\u307E\u3059\u3002`;
-  if (!gotchasEnabled) {
-    return [head, disabledLine("GOTCHAS", GOTCHAS_ENV)].join("\n");
-  }
-  return [
-    head,
-    "\u30A8\u30F3\u30C8\u30EA\u306E JSON \u3092\u4E00\u6642\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u304D\u3001\u6B21\u306E\u30B3\u30DE\u30F3\u30C9\u3067\u8FFD\u8A18\u3057\u3066\u304F\u3060\u3055\u3044:",
-    `  node ${cli} append-gotcha --input /tmp/metatron-gotcha.json`,
-    "\u53F0\u5E33\u304C\u307E\u3060\u7121\u3044\u3068\u304D\u306F\u3001\u30E6\u30FC\u30B6\u30FC\u306E\u627F\u8A8D\u3092\u5F97\u3066\u304B\u3089\u65B0\u898F\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044:",
-    `  node ${cli} init-gotchas`,
-    "\u65E2\u5B58\u30A8\u30F3\u30C8\u30EA\u3078\u306E\u30BF\u30B0\u4ED8\u4E0E(\u89E3\u6C7A\u6E08\u307F / \u5BFE\u8C61\u5916):",
-    `  node ${cli} tag-gotcha --id GOTCHA-003 --tag \u89E3\u6C7A\u6E08\u307F --reason "<\u7406\u7531>"`,
-    `\u5165\u529B\u306E\u66F8\u5F0F: node ${cli} get config`
-  ].join("\n");
-}
-function rulesReason(relative, cli) {
-  return [
-    `${relative} \u306F metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u3001\u76F4\u63A5\u7DE8\u96C6\u3067\u304D\u307E\u305B\u3093(\u66F8\u5F0F\u691C\u8A3C\u3068\u5DEE\u5206\u78BA\u8A8D\u306E\u305F\u3081)\u3002`,
-    SKILL_LINE,
-    "\u73FE\u5728\u306E\u5185\u5BB9\u306E\u78BA\u8A8D:",
-    `  node ${cli} get rules`,
     `CLI \u306E\u7D76\u5BFE\u30D1\u30B9\u3068\u5165\u529B\u306E\u66F8\u5F0F: node ${cli} get config`
   ].join("\n");
 }
@@ -457,37 +333,21 @@ try {
     config.architecturePath,
     caseInsensitive
   );
-  const gotchasKey = comparisonKey(config.gotchasPath, caseInsensitive);
-  const rulesTargets = RULES_FILES.map((name) => ({
-    key: comparisonKey(rulesFilePath(config, name), caseInsensitive),
-    relative: rulesFileRelative(config, name)
-  }));
   const cli = metatronCliPath();
   let hitArchitecture = false;
-  let hitGotchas = false;
-  let hitRules;
   for (const raw of candidates) {
     const slashed = toSlash(raw);
-    const joined = path3.isAbsolute(slashed) ? slashed : `${cwd}/${slashed}`;
+    const joined = path2.isAbsolute(slashed) ? slashed : `${cwd}/${slashed}`;
     const keys = [
       comparisonKey(joined, caseInsensitive),
-      comparisonKey(path3.resolve(cwd, slashed), caseInsensitive)
+      comparisonKey(path2.resolve(cwd, slashed), caseInsensitive)
     ];
     for (const key of keys) {
       if (key === architectureKey) hitArchitecture = true;
-      if (key === gotchasKey) hitGotchas = true;
-      hitRules ??= rulesTargets.find((target) => target.key === key);
     }
   }
-  const features = readFeatures(process.env);
   if (hitArchitecture)
-    emit(
-      "deny",
-      architectureReason(config.architectureRelative, cli, features.adr)
-    );
-  if (hitGotchas)
-    emit("deny", gotchasReason(config.gotchasRelative, cli, features.gotchas));
-  if (hitRules !== void 0) emit("deny", rulesReason(hitRules.relative, cli));
+    emit("deny", architectureReason(config.architectureRelative, cli));
   pass();
 } catch {
   pass();

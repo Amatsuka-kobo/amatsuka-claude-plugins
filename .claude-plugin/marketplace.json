@@ -58,7 +58,7 @@
     {
       "name": "metatron",
       "source": "./plugins/metatron",
-      "description": "プロジェクトの技術的前提(ARCHITECTURE)と失敗知識(GOTCHAS)を記録・更新し、毎セッションの冒頭で AI のコンテキストへ注入する。正本への直接編集は hook が拒否し、書式検証と採番を機械で保証する CLI へ誘導する"
+      "description": "プロジェクトの技術的前提(ARCHITECTURE)を記録・更新し、CLAUDE.md の @メンションで毎セッション AI に読ませる。正本への直接編集は hook が拒否し、書式検証を機械で保証する CLI へ誘導する"
     },
     {
       "name": "jevriel",
@@ -73,7 +73,7 @@
     {
       "name": "better-agentics",
       "source": "./plugins/better-agentics",
-      "description": "オーケストレーターが調査・設計・実装を自分で行い、レビュー・分担・行き詰まりのときだけサブエージェントへ委譲するエージェント運用方針。委譲先は TypeSafe AI の判断モデル Jev が、各 Agent 定義の選択基準をもとに選ぶ。"
+      "description": "オーケストレーターが調査・設計・実装を自分で行い、レビュー・分担・行き詰まりのときだけサブエージェントへ委譲するエージェント運用方針。委譲先は各 Agent 定義の選択基準をもとに、TYPESAFE_API_KEY があれば TypeSafe AI の判断モデル Jev が、無ければオーケストレーターが選ぶ。"
     }
   ]
 }

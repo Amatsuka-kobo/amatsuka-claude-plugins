@@ -761,7 +761,7 @@ test("ドメインマップ: ファイル走査が打ち切られたら死んだ
   expect(diff.skipped.some((s) => s.includes("死んだ glob"))).toBe(true)
 })
 
-test("セクションの欠落: 7 セクションのうち存在しないものを返す", () => {
+test("セクションの欠落: 8 セクションのうち存在しないものを返す", () => {
   const { result } = scanFixture()
 
   const diff = diffArchitecture({
@@ -773,11 +773,88 @@ test("セクションの欠落: 7 セクションのうち存在しないもの�
   expect(missing).not.toContain("ドメインマップ")
   expect(missing).not.toContain("技術スタック")
   expect(missing.length).toBe(ARCHITECTURE_SECTIONS.length - 2)
-  expect(missing).toContain("ADR 一覧")
+  expect(missing).not.toContain("ADR 一覧")
   expect(missing).toContain("システム概要")
 })
 
-test("セクションの欠落: ARCHITECTURE が無ければ 7 セクションすべて", () => {
+test("legacy_section: ARCHITECTURE に ## ADR 一覧 が残っていれば 1 件出す", () => {
+  const { result } = scanFixture()
+
+  const diff = diffArchitecture({
+    scan: result,
+    sections: {
+      ドメインマップ: "",
+      "ADR 一覧": "### ADR-001: 最初の判断\n\n- 状態: 採用"
+    }
+  })
+
+  const legacy = diff.findings.filter((f) => f.kind === "legacy_section")
+  expect(legacy).toHaveLength(1)
+  expect(legacy[0]?.section).toBe("ADR 一覧")
+  expect(legacy[0]?.subject).toBe("ADR 一覧")
+  // 未記載のセクションとしては数えない。
+  expect(subjectsOf(diff.findings, "section_missing")).not.toContain("ADR 一覧")
+})
+
+test("legacy_section: 0.6.4 より前の旧見出しは見出しごとに移し先付きで出す", () => {
+  const { result } = scanFixture()
+
+  const diff = diffArchitecture({
+    scan: result,
+    sections: {
+      レイヤー構造: "- UI 層 → ドメイン層",
+      ディレクトリ構成と責務: "- `src/` 実装",
+      ドメインマップ: "",
+      保護パス: "- `dist/`"
+    }
+  })
+
+  const legacy = diff.findings.filter((f) => f.kind === "legacy_section")
+  expect(legacy.map((f) => f.subject).sort()).toEqual(
+    ["ディレクトリ構成と責務", "レイヤー構造", "保護パス"].sort()
+  )
+  const detail = (subject: string) =>
+    legacy.find((f) => f.subject === subject)?.detail ?? ""
+  expect(detail("レイヤー構造")).toContain("## ディレクトリ構成")
+  expect(detail("レイヤー構造")).toContain("## 禁止事項")
+  expect(detail("ディレクトリ構成と責務")).toContain("## ディレクトリ構成 へ")
+  expect(detail("保護パス")).toContain("## 禁止事項")
+  expect(detail("保護パス")).toContain("## 変更時の追随")
+  // 移し先の新しい見出しは欠落として出る(update が旧構成の移行にまとめる)。
+  expect(subjectsOf(diff.findings, "section_missing")).toEqual(
+    expect.arrayContaining(["ディレクトリ構成", "禁止事項", "変更時の追随"])
+  )
+})
+
+test("ディレクトリ構成: 新旧の見出しが両方あれば新しい方を突き合わせる", () => {
+  const { result } = scanFixture()
+
+  const diff = diffArchitecture({
+    scan: result,
+    sections: {
+      ディレクトリ構成: "- `src/new-only`: 新",
+      ディレクトリ構成と責務: "- `src/old-only`: 旧"
+    }
+  })
+
+  const line = unconfirmedLine(diff.skipped)
+  expect(line).toContain("## ディレクトリ構成 に")
+  expect(line).toContain("src/new-only")
+  expect(line).not.toContain("src/old-only")
+})
+
+test("legacy_section: ## ADR 一覧 が無ければ出さない", () => {
+  const { result } = scanFixture()
+
+  const diff = diffArchitecture({
+    scan: result,
+    sections: { ドメインマップ: "", 技術スタック: "`zod`" }
+  })
+
+  expect(subjectsOf(diff.findings, "legacy_section")).toEqual([])
+})
+
+test("セクションの欠落: ARCHITECTURE が無ければ 8 セクションすべて", () => {
   const { result } = scanFixture()
 
   const diff = diffArchitecture({
@@ -801,14 +878,14 @@ test("ディレクトリ構成: findings には出さず、未記載のトップ
   const diff = diffArchitecture({
     scan: result,
     sections: {
-      ディレクトリ構成と責務:
+      ディレクトリ構成:
         "- src: 実装\n- `src/legacy`: 旧実装\n- `gone/`: 消えた\n- `src/app/`: 画面\n"
     }
   })
 
-  expect(
-    diff.findings.filter((f) => f.section === "ディレクトリ構成と責務")
-  ).toEqual([])
+  expect(diff.findings.filter((f) => f.section === "ディレクトリ構成")).toEqual(
+    []
+  )
   const unlisted = diff.skipped.find((s) =>
     s.startsWith("ディレクトリ構成の未記載")
   )
@@ -930,8 +1007,9 @@ test("決定的に検出できない項目は理由つきで skipped に入る",
 
   const diff = diffArchitecture({ scan: result, sections: {} })
 
-  expect(diff.skipped.some((s) => s.includes("保護パス"))).toBe(true)
-  expect(diff.skipped.some((s) => s.includes("ADR"))).toBe(true)
+  expect(diff.skipped.some((s) => s.includes("技術スタック"))).toBe(true)
+  expect(diff.skipped.some((s) => s.includes("保護パス"))).toBe(false)
+  expect(diff.skipped.some((s) => s.includes("ADR"))).toBe(false)
 })
 
 test("diffArchitecture は壊れた入力でも例外を投げない", () => {

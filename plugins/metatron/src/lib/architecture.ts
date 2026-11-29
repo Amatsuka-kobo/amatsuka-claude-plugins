@@ -16,43 +16,71 @@
 // (または既に解決済みの絶対パス)だけを受け取る。
 
 import fs from "node:fs"
+import {
+  CHECKS_MARKER,
+  type ChecksParse,
+  parseChecksContent
+} from "./checks.js"
 
 /** 契約 §4-1。ファイルタイトルの行。 */
 export const ARCHITECTURE_TITLE = "# ARCHITECTURE"
 
 /**
- * 契約 §4-1 の 7 セクション。見出し名と順序を固定する。
+ * 契約 §4-1 の 8 セクション。見出し名と順序を固定する。
  *
- * `テスト方針` / `保護パス` / `規約` は `.claude/rules/metatron/` へ移した
- * (設計書 §9-1)。この許可リストは**書き込みの検証にしか使わない**ため、
- * 3 節を外しても既存 ARCHITECTURE の 3 節は引き続きセクションとして読める
- * (セクション分割はフェンス状態機械であり許可リストと独立している。§9-3)。
+ * 規約は ARCHITECTURE で扱わない(境界は references/document-boundary.md)。
+ * この許可リストは書き込みの検証と、新しいセクションを差し込む位置の決定に使う。
  */
 export const ARCHITECTURE_HEADINGS = [
   "システム概要",
   "技術スタック",
-  "レイヤー構造",
-  "ディレクトリ構成と責務",
+  "ディレクトリ構成",
   "ドメインマップ",
   "コマンド定義",
-  "ADR 一覧"
+  "テスト方針",
+  "禁止事項",
+  "変更時の追随"
 ] as const
+
+/**
+ * 0.6.4 で廃止した旧見出しと、その本文の移し先。
+ * `scan.ts` の `LEGACY_SECTIONS` と対応させる。
+ */
+export const LEGACY_HEADINGS: Readonly<Record<string, string>> = {
+  レイヤー構造:
+    "レイヤーと許される依存方向は「ディレクトリ構成」、禁止する依存方向は「禁止事項」",
+  ディレクトリ構成と責務: "「ディレクトリ構成」",
+  保護パス:
+    "触らないパスは「禁止事項」、変更に慎重を要するパスは「変更時の追随」"
+}
 
 export type ArchitectureHeading = (typeof ARCHITECTURE_HEADINGS)[number]
 
-/**
- * 旧セクション名 → 移行先の rules ファイル名。
- *
- * **検証には使わない。**エラーメッセージを分かりやすくするためだけに使う
- * (設計書 §9-1)。`remove: true` の削除はこの表も許可リストも参照しない。
- */
-export const MOVED_HEADINGS = {
-  テスト方針: "testing-policy",
-  保護パス: "protected-paths",
-  規約: "conventions"
-} as const
+/** ARCHITECTURE の行数の目安。超えたら(201 行以上で)警告する。 */
+export const ARCHITECTURE_LINE_LIMIT = 200
 
-export const ADR_HEADING = "ADR 一覧"
+/**
+ * 改行コードを揃えて行に分ける。末尾の改行の後ろの空要素は含めない。
+ * `cli/diff.ts` の diff と行数も、この分け方を使う。
+ */
+export function splitTextLines(text: string): string[] {
+  if (text === "") return []
+  const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n")
+  if (lines[lines.length - 1] === "") lines.pop()
+  return lines
+}
+
+/** 行数。CRLF も 1 行と数える。 */
+export function countArchitectureLines(text: string): number {
+  return splitTextLines(text).length
+}
+
+/** 行数が目安を超えたときの警告。超えていなければ null。 */
+export function lineLimitWarning(lineCount: number): string | null {
+  if (lineCount <= ARCHITECTURE_LINE_LIMIT) return null
+  return `ARCHITECTURE が ${String(lineCount)} 行あり、目安の ${String(ARCHITECTURE_LINE_LIMIT)} 行を超えています。削れる内容(writing-discipline.md の「削れる内容」)を洗い出してください。`
+}
+
 export const DOMAINS_HEADING = "ドメインマップ"
 
 /** 契約 §1。旧マーカー `codiel:domains` は読まない。 */
@@ -166,8 +194,7 @@ export interface FenceScan {
 /**
  * 契約 §4-2 の状態機械そのもの。行を走査し、フェンスの内側に印を付ける。
  *
- * セクション分解(`parseArchitecture`)と、節の中を `###` で刻む adr.ts が
- * **同一の実装**でフェンスを扱うための唯一の入口である。フェンス判定を各所で
+ * セクション分解(`parseArchitecture`)がフェンスを扱うための唯一の入口である。フェンス判定を各所で
  * 書き直すと、同じ文書に対して分解が食い違う(契約 §1 の「独自のフェンス判定を
  * 書かない」と同じ理由)。
  */
@@ -385,10 +412,7 @@ function canonicalIndex(heading: string): number {
 // 見出しキーの検証(契約 §4-1)
 // ---------------------------------------------------------------------------
 
-export type HeadingKeyError =
-  | "adr_heading"
-  | "retired_overview_key"
-  | "unknown_heading"
+export type HeadingKeyError = "retired_overview_key" | "unknown_heading"
 
 export type HeadingKeyValidation =
   // `allowUnlisted`(削除)のときは許可リストに無い見出しも通るため string とする。
@@ -396,10 +420,8 @@ export type HeadingKeyValidation =
   | { ok: false; error: HeadingKeyError; message: string }
 
 /**
- * `heading` キーの検証。契約 §4-1 の 7 キー以外はエラー。
+ * `heading` キーの検証。契約 §4-1 の 8 キー以外はエラー。
  *
- * - `ADR 一覧` は専用のエラーにし、`stage-adr` へ誘導する。
- *   丸ごと差し替えを許すと採番・状態の値域・状態変更履歴の追記を迂回できるため。
  * - `overview` 疑似キーは廃止済み。
  */
 export function validateHeadingKey(
@@ -414,15 +436,6 @@ export function validateHeadingKey(
     }
   }
   const value = heading.trim()
-  if (value === ADR_HEADING) {
-    return {
-      ok: false,
-      error: "adr_heading",
-      message:
-        "`ADR 一覧` は stage-architecture では変更できません。ADR の追加・状態変更は stage-adr を使ってください。" +
-        "節ごとの差し替えを許すと、採番・`状態` の値域・状態変更履歴の追記をすべて迂回できるためです。"
-    }
-  }
   if (RETIRED_PSEUDO_KEYS.has(value.toLowerCase())) {
     return {
       ok: false,
@@ -432,21 +445,20 @@ export function validateHeadingKey(
     }
   }
   // 削除は許可リストを参照しない(設計書 §6-2・§9-1)。内容を書くわけではないので、
-  // 許可リストに載っている必要がない。移行時に 3 節を消せるのはこのためである。
+  // 許可リストに載っている必要がない。許可リストに無い古いセクションもこれで消せる。
   if (options.allowUnlisted === true) return { ok: true, heading: value }
-  const movedTo = MOVED_HEADINGS[value as keyof typeof MOVED_HEADINGS]
-  if (movedTo !== undefined) {
-    return {
-      ok: false,
-      error: "unknown_heading",
-      message: `\`${value}\` は ARCHITECTURE から .claude/rules/metatron/${movedTo}.md へ移しました。stage-rules --input <path> で更新してください。`
-    }
-  }
   if (!isArchitectureHeading(value)) {
+    const destination = Object.hasOwn(LEGACY_HEADINGS, value)
+      ? LEGACY_HEADINGS[value]
+      : undefined
+    const legacyHint =
+      destination === undefined
+        ? ""
+        : ` 「${value}」は廃止した旧見出しです。本文の移し先は ${destination} です。/metatron:update の旧構成の移行で新しい見出しへ移してから、{ "heading": "${value}", "remove": true } で旧見出しを削除してください。`
     return {
       ok: false,
       error: "unknown_heading",
-      message: `未知の見出し「${value}」です。指定できるのは ${ARCHITECTURE_HEADINGS.join(" / ")} のいずれかです。`
+      message: `未知の見出し「${value}」です。指定できるのは ${ARCHITECTURE_HEADINGS.join(" / ")} のいずれかです。${legacyHint}`
     }
   }
   return { ok: true, heading: value }
@@ -468,17 +480,15 @@ export interface DomainsBlock {
 // 開始行は ```json metatron:domains に固定する(契約 §1)。
 // info string の空白の量は契約 §4-2 の正規化に従って許容するが、
 // トークンの構成は固定する。`codiel:domains` は一致しない。
-function isDomainsInfo(info: string): boolean {
+function isMarkerInfo(info: string, marker: string): boolean {
   const tokens = info
     .trim()
     .split(/[ \t]+/)
     .filter(Boolean)
-  return (
-    tokens.length === 2 && tokens[0] === "json" && tokens[1] === DOMAINS_MARKER
-  )
+  return tokens.length === 2 && tokens[0] === "json" && tokens[1] === marker
 }
 
-export interface DomainsBlockLookup {
+export interface MarkedBlockLookup {
   block: DomainsBlock | null
   warnings: string[]
 }
@@ -487,7 +497,18 @@ export interface DomainsBlockLookup {
  * `metatron:domains` ブロックを探す。フェンスの判定は §4-2 の状態機械と同一の
  * 規則で行う(独自のフェンス判定を書かない。契約 §1)。
  */
-export function findDomainsBlock(text: string): DomainsBlockLookup {
+export function findDomainsBlock(text: string): MarkedBlockLookup {
+  return findMarkedBlock(text, DOMAINS_MARKER)
+}
+
+/**
+ * `json <marker>` で始まるフェンスのブロックを探す。ドメインマップと検査の定義が使う。
+ * 最初のブロックを採り、複数あるときと閉じていないときは警告を返す。
+ */
+export function findMarkedBlock(
+  text: string,
+  marker: string
+): MarkedBlockLookup {
   const lines = splitLines(text)
   const blocks: DomainsBlock[] = []
   const warnings: string[] = []
@@ -516,7 +537,7 @@ export function findDomainsBlock(text: string): DomainsBlockLookup {
     if (open) {
       fence = open
       openIndex = i
-      isTarget = isDomainsInfo(open.info)
+      isTarget = isMarkerInfo(open.info, marker)
     }
   }
 
@@ -531,12 +552,12 @@ export function findDomainsBlock(text: string): DomainsBlockLookup {
   if (blocks.length > 1) {
     // 契約 §1 に未確定として残っている点。最初のものを採り、そのことを警告する。
     warnings.push(
-      `\`${DOMAINS_MARKER}\` ブロックが ${blocks.length} 個あります。最初のものだけを使用します。`
+      `\`${marker}\` ブロックが ${blocks.length} 個あります。最初のものだけを使用します。`
     )
   }
   if (blocks.length > 0 && !blocks[0].closed) {
     warnings.push(
-      `\`${DOMAINS_MARKER}\` ブロックが閉じていません。ファイル終端までを内容として扱いました。`
+      `\`${marker}\` ブロックが閉じていません。ファイル終端までを内容として扱いました。`
     )
   } else if (fence !== null) {
     // 契約 §1: 開始マーカーが他のフェンスに取り込まれ、ブロックとして認識されない
@@ -545,7 +566,7 @@ export function findDomainsBlock(text: string): DomainsBlockLookup {
     // ARCHITECTURE のような正当な状態である。黙って null を返すと、書き手は自分の
     // ブロックが読まれていないことに気づけない。経路を問わず返す(拒否はしない)。
     warnings.push(
-      `\`${DOMAINS_MARKER}\` の走査中に閉じていないコードフェンスを検出しました。マーカーがフェンス内に取り込まれていないか確認してください。`
+      `\`${marker}\` の走査中に閉じていないコードフェンスを検出しました。マーカーがフェンス内に取り込まれていないか確認してください。`
     )
   }
 
@@ -686,6 +707,7 @@ export type ArchitectureUpdateError =
   | "duplicate_heading"
   | "invalid_body"
   | "invalid_domains"
+  | "invalid_checks"
   | "invalid_input"
   | "section_not_found"
 
@@ -732,6 +754,8 @@ interface SpliceOp {
   end: number
   text: string
   order: number
+  /** 文書の最後のセクションを消すか差し替えるか。 */
+  touchesEnd?: boolean
 }
 
 // 契約 §4-1 の順序に従って、新しいセクションを差し込む位置を決める。
@@ -768,12 +792,14 @@ function createArchitecture(changes: SectionChange[], eol: string): string {
  * - 見出し行そのものも書き換えない。差し替えるのは本文だけである。
  * - `current` が `null` または空白のみのときは新規作成として全文を組み立てる。
  * - 未閉フェンスは拒否する(書き込み経路・第 1 層)。
- * - 例外は**節の追加**のみ。新しい節を差し込む境界には区切りの空行が 1 行入る
- *   (末尾へ追加した場合、その空行は直前の節の末尾に付く)。既存の本文の
- *   バイト列は変わらない。
+ * - 例外は 2 つある。
+ *   - **節の追加**。新しい節を差し込む境界には区切りの空行が 1 行入る
+ *     (末尾へ追加した場合、その空行は直前の節の末尾に付く)。既存の本文の
+ *     バイト列は変わらない。
+ *   - **最後のセクションの削除と差し替え**。文書の末尾の空行(空白だけの行を含む)を除き、
+ *     改行を 1 つにそろえる。削除では、新しく最後になったセクションの末尾の空行も消える。
  *
- * `## ADR 一覧` を対象にできるのは adr.ts のためである。CLI の
- * `stage-architecture` は `prepareArchitectureUpdate` を使うこと。
+ * CLI の `stage-architecture` は `prepareArchitectureUpdate` を使うこと。
  */
 export function applySectionChanges(
   current: string | null | undefined,
@@ -817,6 +843,13 @@ export function applySectionChanges(
   const chunks = lines.map((l) => l.raw)
   const ops: SpliceOp[] = []
   const applied: AppliedChange[] = []
+  const removedRanges = changes
+    .filter((c) => c.remove === true)
+    .map((c) => findSection(doc, c.heading))
+    .filter((s): s is ArchitectureSection => s !== undefined)
+  const isRemovedLine = (index: number): boolean =>
+    removedRanges.some((s) => index >= s.startLine && index < s.endLine)
+  const appended: SectionChange[] = []
 
   for (const change of changes) {
     const order = canonicalIndex(change.heading)
@@ -830,7 +863,8 @@ export function applySectionChanges(
         start: section.startLine,
         end: section.endLine,
         text: "",
-        order
+        order,
+        touchesEnd: section.endLine === lines.length
       })
       applied.push({ heading: change.heading, mode: "removed" })
       continue
@@ -841,7 +875,8 @@ export function applySectionChanges(
         start: section.startLine + 1,
         end: section.contentEndLine,
         text: body === "" ? "" : `${eol}${body}${eol}`,
-        order
+        order,
+        touchesEnd: section.endLine === lines.length
       })
       applied.push({ heading: change.heading, mode: "replaced" })
       continue
@@ -855,20 +890,33 @@ export function applySectionChanges(
         order
       })
     } else {
-      const last = lines[lines.length - 1]
-      let prefix = ""
-      if (!last.raw.endsWith("\n")) prefix += eol
-      if (last.text.trim() !== "") prefix += eol
-      ops.push({
-        start: lines.length,
-        end: lines.length,
-        text:
-          prefix +
-          buildSectionText(change.heading, change.body ?? "", eol, false),
-        order
-      })
+      appended.push(change)
     }
     applied.push({ heading: change.heading, mode: "added" })
+  }
+
+  // 末尾へ足すセクションは、契約 §4-1 の順にまとめて 1 つの差し込みにする。
+  // 区切りは、同じ stage で消すセクションを除いた最後の行で決める。
+  if (appended.length > 0) {
+    let lastIndex = lines.length - 1
+    while (lastIndex >= 0 && isRemovedLine(lastIndex)) lastIndex--
+    const last = lastIndex >= 0 ? lines[lastIndex] : undefined
+    let prefix = ""
+    if (last !== undefined) {
+      if (!last.raw.endsWith("\n")) prefix += eol
+      if (last.text.trim() !== "") prefix += eol
+    }
+    const body = [...appended]
+      .sort((a, b) => canonicalIndex(a.heading) - canonicalIndex(b.heading))
+      .map((c) => buildSectionText(c.heading, c.body ?? "", eol, true))
+      .join("")
+    ops.push({
+      start: lines.length,
+      end: lines.length,
+      text: prefix + body,
+      order: Number.MAX_SAFE_INTEGER,
+      touchesEnd: true
+    })
   }
 
   // 後ろから適用して行番号のずれを避ける。同じ位置に複数を差し込む場合は、
@@ -876,7 +924,14 @@ export function applySectionChanges(
   ops.sort((a, b) => b.start - a.start || b.order - a.order)
   for (const op of ops) chunks.splice(op.start, op.end - op.start, op.text)
 
-  const next = chunks.join("")
+  let next = chunks.join("")
+  // 最後のセクションを消すと、その前のセクションの区切りの空行が文書の末尾に残る。
+  // 最後のセクションを消すか差し替えたときだけ、文書の末尾の改行を 1 つにそろえる。
+  if (ops.some((op) => op.touchesEnd === true)) {
+    // 改行コードは元の文書の末尾のものを保つ(混在する文書で書き換えない)。
+    const endEol = /\r\n$/.test(text) ? "\r\n" : /\n$/.test(text) ? "\n" : eol
+    next = next.replace(/(?:[ \t]*\r?\n)+$/, endEol)
+  }
   return (
     rejectBrokenResult(text, next, warnings) ?? {
       ok: true,
@@ -892,7 +947,7 @@ export function applySectionChanges(
 // 差し込む前の本文だけを見ても分からない。壊れた文書を保存すると、閉じていないフェンスの
 // 後ろは CLI 自身も書き換えられなくなる。
 // ドメインマップは、変更前に読めていた(またはブロックが無かった)ときだけ見る。
-// 変更前から壊れている文書で他のセクションの更新や stage-adr を止めると、直す手段まで塞ぐ。
+// 変更前から壊れている文書で他のセクションの更新を止めると、直す手段まで塞ぐ。
 function rejectBrokenResult(
   before: string,
   text: string,
@@ -918,18 +973,22 @@ function rejectBrokenResult(
       warnings
     }
   }
-  return null
-}
-
-// `## ADR 一覧` のセクションの数と、最初のセクションの原文(末尾の空白を除く)を返す。
-// 無ければ数は 0、原文は空文字列。数も比べるので、原文は最初の 1 つを見れば足りる。
-function adrSectionSnapshot(text: string): { count: number; raw: string } {
-  const doc = parseArchitecture(text)
-  const section = findSection(doc, ADR_HEADING)
-  return {
-    count: doc.sections.filter((s) => s.heading === ADR_HEADING).length,
-    raw: section === undefined ? "" : section.raw.replace(/\s+$/, "")
+  const checksError = (doc: string): string | null => {
+    const { block } = findMarkedBlock(doc, CHECKS_MARKER)
+    if (block === null) return null
+    const parsed = parseChecksContent(block.content)
+    return parsed.ok ? null : parsed.message
   }
+  const afterChecks = checksError(text)
+  if (afterChecks !== null && checksError(before) === null) {
+    return {
+      ok: false,
+      error: "invalid_checks",
+      message: `差し替えた後の文書の \`${CHECKS_MARKER}\` ブロックを読めません: ${afterChecks}`,
+      warnings
+    }
+  }
+  return null
 }
 
 /**
@@ -1019,6 +1078,20 @@ export function prepareArchitectureUpdate(
         warnings
       }
     }
+    // body の中の `## ` 見出しは、全文を読み直すと別のセクションとして分かれる。
+    // 対象のセクションが空になり、許可リストに無い見出しが残る。
+    const bodyScan = scanFences(body)
+    const stray = bodyScan.lines.findIndex(
+      (line, i) => !bodyScan.insideFence[i] && HEADING_RE.test(line.text)
+    )
+    if (stray >= 0) {
+      return {
+        ok: false,
+        error: "invalid_body",
+        message: `「${validated.heading}」の body に \`## \` の見出し(${bodyScan.lines[stray].text.trim()})があります。小見出しは \`### \` 以下で書いてください。`,
+        warnings
+      }
+    }
     normalizedChanges.push({ heading: validated.heading, body })
   }
 
@@ -1073,21 +1146,6 @@ export function prepareArchitectureUpdate(
   }
 
   const result = applySectionChanges(current, normalizedChanges)
-  if (result.ok) {
-    // `## ADR 一覧` は stage-architecture の対象にできない。body に見出しや ADR を
-    // 書き込んで、stage-adr の採番と状態の値域を迂回させない。正当な更新で ADR 一覧の
-    // バイト列が変わるのは末尾の空行だけなので、末尾の空白を除いて比べる。
-    const before = adrSectionSnapshot(current ?? "")
-    const after = adrSectionSnapshot(result.text)
-    if (before.count !== after.count || before.raw !== after.raw) {
-      return {
-        ok: false,
-        error: "invalid_body",
-        message: `body から \`## ${ADR_HEADING}\` を変えることはできません。body に \`## ${ADR_HEADING}\` の見出しや ADR を書かず、ADR の追加・状態変更は stage-adr を使ってください。`,
-        warnings: [...warnings, ...result.warnings]
-      }
-    }
-  }
   return { ...result, warnings: [...warnings, ...result.warnings] }
 }
 
@@ -1131,4 +1189,20 @@ export function readArchitectureFile(filePath: string): ArchitectureFile {
     doc,
     warnings: [...warnings, ...doc.warnings]
   }
+}
+
+/** 文書から検査の定義(`metatron:checks`)を読む。 */
+export function extractChecks(
+  text: string
+): ChecksParse & { warnings: string[] } {
+  const { block, warnings } = findMarkedBlock(text, CHECKS_MARKER)
+  if (block === null) {
+    return {
+      ok: false,
+      reason: "block_not_found",
+      message: `\`${CHECKS_MARKER}\` ブロックが見つかりません。`,
+      warnings
+    }
+  }
+  return { ...parseChecksContent(block.content), warnings }
 }

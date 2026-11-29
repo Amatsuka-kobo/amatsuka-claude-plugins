@@ -23,21 +23,37 @@ import { findDocRoot } from "./config.js"
 // ---------------------------------------------------------------------------
 
 /**
- * 契約 §4-1 の 7 セクション。見出し名と順序を固定する。
+ * 契約 §4-1 の 8 セクション。見出し名と順序を固定する。
  *
  * `architecture.ts` の `ARCHITECTURE_HEADINGS` の独立複製である。片方だけを
  * 変えると「stage-architecture は通るが diff-architecture が見落とす」非対称と、
- * 移行済みプロジェクトでの `section_missing` の偽陽性が同時に起きる(設計書 §9-2・§9-4)。
+ * `section_missing` の偽陽性が同時に起きる(設計書 §9-2・§9-4)。
  */
 export const ARCHITECTURE_SECTIONS = [
   "システム概要",
   "技術スタック",
-  "レイヤー構造",
-  "ディレクトリ構成と責務",
+  "ディレクトリ構成",
   "ドメインマップ",
   "コマンド定義",
-  "ADR 一覧"
+  "テスト方針",
+  "禁止事項",
+  "変更時の追随"
 ] as const
+
+/**
+ * 廃止したセクションと、残っていたときの `legacy_section` の detail。
+ * 見出しと移し先は `architecture.ts` の `LEGACY_HEADINGS` と対応させる。
+ */
+export const LEGACY_SECTIONS: Readonly<Record<string, string>> = {
+  レイヤー構造:
+    '## レイヤー構造 は 0.6.4 で廃止した旧見出しです。レイヤーと許される依存方向は ## ディレクトリ構成 へ、禁止する依存方向は ## 禁止事項 へ移し、旧見出しは stage-architecture の { "heading": "レイヤー構造", "remove": true } で削除します。',
+  ディレクトリ構成と責務:
+    '## ディレクトリ構成と責務 は 0.6.4 で廃止した旧見出しです。本文を ## ディレクトリ構成 へ移し、旧見出しは stage-architecture の { "heading": "ディレクトリ構成と責務", "remove": true } で削除します。',
+  保護パス:
+    '## 保護パス は 0.6.4 で廃止した旧見出しです。触らないパスは ## 禁止事項 へ、変更に慎重を要するパスは ## 変更時の追随 へ移し、旧見出しは stage-architecture の { "heading": "保護パス", "remove": true } で削除します。',
+  "ADR 一覧":
+    '## ADR 一覧 が残っています。metatron は ADR 機能を廃止したため、このセクションを管理しません。本文を残すなら別のファイルへ写してから、stage-architecture の { "heading": "ADR 一覧", "remove": true } で削除できます。'
+}
 
 /**
  * 走査から除外するディレクトリ名。
@@ -346,6 +362,7 @@ export interface ScanResult {
 
 export type DiffFindingKind =
   | "section_missing"
+  | "legacy_section"
   | "domain_gap"
   | "domain_dead_glob"
 
@@ -383,7 +400,7 @@ export interface DiffArchitectureInput {
   sections: ArchitectureSections
   /**
    * ARCHITECTURE が存在したか。既定は `sections` が 1 つ以上あるかで判定する。
-   * `false` のときは 10 セクションすべてを `section_missing` として返す。
+   * `false` のときは 8 セクションすべてを `section_missing` として返す。
    */
   architectureExists?: boolean
   /**
@@ -393,11 +410,6 @@ export interface DiffArchitectureInput {
    * どちらもドメイン関連の検出を行わない。
    */
   domains?: Record<string, string[]> | null
-  /**
-   * ADR の記録が有効か。既定は `true`。`false` のときは `## ADR 一覧` が無くても
-   * `section_missing` にしない(ADR を記録しないプロジェクトでは欠落が正常な姿である)。
-   */
-  adrEnabled?: boolean
 }
 
 export interface DiffArchitectureResult {
@@ -1407,6 +1419,7 @@ export function scan(startDir?: string, options: ScanOptions = {}): ScanResult {
 
 const FINDING_ORDER: Record<DiffFindingKind, number> = {
   section_missing: 0,
+  legacy_section: 1,
   domain_gap: 7,
   domain_dead_glob: 8
 }
@@ -1564,10 +1577,10 @@ function segmentMayMatchExcluded(segment: string): boolean {
 
 function diffDirectories(
   result: ScanResult,
+  section: string,
   body: string | undefined,
   skipped: string[]
 ): void {
-  const section = "ディレクトリ構成と責務"
   if (body === undefined) return
 
   // 書式は全ディレクトリの網羅を求めない。書かれていないディレクトリは乖離にせず、
@@ -1595,7 +1608,7 @@ function diffDirectories(
     const token = raw.replace(/\/+$/, "")
     if (token === "" || seen.has(token)) continue
     seen.add(token)
-    // ワイルドカードを含むものは保護パス等の glob なので見ない。
+    // ワイルドカードを含むものはディレクトリではなく glob なので見ない。
     if (/[*?[\]{}]/.test(token)) continue
     if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(token)) continue
     // `/` を含まない 1 語はパスかどうかを区別できないため見ない。
@@ -1708,7 +1721,6 @@ function diffArchitectureInner(
   const exists = input.architectureExists ?? sections.size > 0
 
   for (const heading of ARCHITECTURE_SECTIONS) {
-    if (heading === "ADR 一覧" && input.adrEnabled === false) continue
     if (exists && sections.has(heading)) continue
     findings.push({
       kind: "section_missing",
@@ -1720,21 +1732,32 @@ function diffArchitectureInner(
     })
   }
 
+  for (const [heading, detail] of Object.entries(LEGACY_SECTIONS)) {
+    if (!exists || !sections.has(heading)) continue
+    findings.push({
+      kind: "legacy_section",
+      section: heading,
+      subject: heading,
+      detail
+    })
+  }
+
   const sources = collectSources(input.scan, skipped)
   skipped.push(
     "技術スタック / コマンド定義の突き合わせ: 要約として書く節のため機械的には検出しません。書かれた技術とコマンドが sources に残っているかを読んで確かめてください。"
   )
 
-  diffDirectories(input.scan, sections.get("ディレクトリ構成と責務"), skipped)
+  // 新しい見出しを正とし、移行前の文書だけ旧見出しの本文で突き合わせる。
+  const directorySection = sections.has("ディレクトリ構成")
+    ? "ディレクトリ構成"
+    : "ディレクトリ構成と責務"
+  diffDirectories(
+    input.scan,
+    directorySection,
+    sections.get(directorySection),
+    skipped
+  )
   diffDomains(input.scan, input.domains, findings, skipped)
-
-  // 決定的に検出できないため、この関数では扱わない項目(設計書 §9-3)。
-  skipped.push(
-    "保護パスの不整合: Raguel の設定の解析を伴うため、この関数では検出しません。"
-  )
-  skipped.push(
-    "ADR の状態の陳腐化: ADR の解析(adr.ts)を伴うため、この関数では検出しません。"
-  )
 
   findings.sort(
     (a, b) =>

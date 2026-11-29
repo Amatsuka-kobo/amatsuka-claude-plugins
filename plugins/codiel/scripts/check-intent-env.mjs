@@ -12,8 +12,6 @@ import path from "node:path";
 var DOC_CONFIG_FILENAME = "metatron.config.json";
 var DOC_CONFIG_SUPPORTED_VERSION = 1;
 var DEFAULT_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
-var DEFAULT_GOTCHAS_PATH = "docs/GOTCHAS.md";
-var DEFAULT_RULES_DIR = ".claude/rules/metatron";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -30,6 +28,12 @@ function existsSafe(target) {
   } catch {
     return false;
   }
+}
+function hasDocConfig(dir) {
+  return existsSafe(path.join(dir, DOC_CONFIG_FILENAME));
+}
+function existsGit(dir) {
+  return existsSafe(path.join(dir, ".git"));
 }
 function gitToplevel(cwd) {
   try {
@@ -49,14 +53,16 @@ function gitToplevel(cwd) {
 }
 function findDocRoot(startDir2) {
   const start = realpathOrSelf(path.resolve(startDir2 ?? process.cwd()));
+  if (hasDocConfig(start)) return start;
+  const top = gitToplevel(start);
   let dir = start;
   while (true) {
-    if (existsSafe(path.join(dir, DOC_CONFIG_FILENAME))) return dir;
+    if (hasDocConfig(dir)) return dir;
+    if (top ? dir === top : existsGit(dir)) break;
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
-  const top = gitToplevel(start);
   if (top) return top;
   return start;
 }
@@ -156,27 +162,6 @@ function resolveDocPaths(startDir2) {
       paths?.architecture,
       DEFAULT_ARCHITECTURE_PATH,
       "architecture",
-      warnings
-    ),
-    gotchas: resolveConfiguredPath(
-      docRoot2,
-      paths?.gotchas,
-      DEFAULT_GOTCHAS_PATH,
-      "gotchas",
-      warnings
-    ),
-    warnings
-  };
-}
-function resolveRulesDir(startDir2) {
-  const { docRoot: docRoot2, paths, warnings } = loadPathsConfig(startDir2);
-  return {
-    docRoot: docRoot2,
-    rulesDir: resolveConfiguredPath(
-      docRoot2,
-      paths?.rulesDir,
-      DEFAULT_RULES_DIR,
-      "rulesDir",
       warnings
     ),
     warnings
@@ -280,16 +265,6 @@ function readDomainsResult(startDir2) {
 
 // src/check-intent-env.ts
 var GIT_TIMEOUT_MS = 5e3;
-var ENABLE_VALUES = /* @__PURE__ */ new Set(["1", "true", "on"]);
-function featureEnabled(env, name) {
-  return ENABLE_VALUES.has((env[name] ?? "").trim().toLowerCase());
-}
-function readKnowledgeRecording(env) {
-  return {
-    adr: featureEnabled(env, "AMATSUKA_METATRON_ENABLE_ADR"),
-    gotchas: featureEnabled(env, "AMATSUKA_METATRON_ENABLE_GOTCHAS")
-  };
-}
 function isFile(target) {
   try {
     return fs2.statSync(target).isFile();
@@ -300,15 +275,6 @@ function isFile(target) {
 function isDir(target) {
   try {
     return fs2.statSync(target).isDirectory();
-  } catch {
-    return false;
-  }
-}
-function isReadableDir(target) {
-  if (!isDir(target)) return false;
-  try {
-    fs2.accessSync(target, fs2.constants.R_OK | fs2.constants.X_OK);
-    return true;
   } catch {
     return false;
   }
@@ -445,8 +411,7 @@ if (tplDir) {
 var docPaths = resolveDocPaths(startDir);
 var docRoot = docPaths.docRoot;
 var architecturePath = isFile(docPaths.architecture) ? docPaths.architecture : null;
-var gotchasPath = isFile(docPaths.gotchas) ? docPaths.gotchas : null;
-var metatronRules = isReadableDir(resolveRulesDir(startDir).rulesDir);
+var metatronConfig = isFile(path2.join(docRoot, DOC_CONFIG_FILENAME));
 var domains = readDomainsResult(startDir);
 var configWarnings = [...docPaths.warnings, ...domains.warnings];
 var intentsDirPath = repoRoot ? path2.join(repoRoot, "docs", "intents") : null;
@@ -508,12 +473,10 @@ console.log(
       configWarnings,
       projectDocs: {
         architecture: architecturePath,
-        gotchas: gotchasPath,
-        metatronRules,
+        metatronConfig,
         domainsReadable: domains.domains !== null,
         domainCount: domains.domains ? Object.keys(domains.domains).length : 0
       },
-      knowledgeRecording: readKnowledgeRecording(process.env),
       intentsDir,
       existingIntents,
       contextDocs

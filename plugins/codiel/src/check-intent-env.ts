@@ -8,41 +8,25 @@
 //
 // 使い方: node check-intent-env.mjs [projectDir]
 //
-// 文書のルート(docRoot)と ARCHITECTURE / GOTCHAS のパスの解決、ドメインマップの読み取りは
+// 文書のルート(docRoot)と ARCHITECTURE のパスの解決、ドメインマップの読み取りは
 // `hooks/lib.ts` の findDocRoot / resolveDocPaths / readDomainsResult に任せ、ここに写しを持たない。
 // 規則の正本は metatron の `src/lib/config.ts` と `src/lib/architecture.ts` で、
 // lib.ts との一致は契約 §14 の 2 者比較テストが確かめる。
 //
 // 基準は 2 つあり、どちらか一方に寄せない。
 //   - intent 文書(docs/intents/)と Issue テンプレート : repoRoot(git ルート)
-//   - ARCHITECTURE / GOTCHAS のパスと contextDocs      : docRoot(契約 §3 規則 1)
+//   - ARCHITECTURE のパスと contextDocs                : docRoot(契約 §3 規則 1)
 // 2 つが別のディレクトリを指すのは正常な状態であり、フィールド名で区別する。
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import {
+  DOC_CONFIG_FILENAME,
   readDomainsResult,
-  resolveDocPaths,
-  resolveRulesDir
+  resolveDocPaths
 } from "./hooks/lib.js"
 
 const GIT_TIMEOUT_MS = 5000
-
-// ADR と GOTCHAS の記録を有効にする環境変数。値を trim して小文字にし、1 / true / on のどれかなら有効。
-// metatron の src/lib/features.ts と同じ規則を独立に持つ(値域のずれは 2 者比較テストが確かめる)。
-const ENABLE_VALUES = new Set(["1", "true", "on"])
-function featureEnabled(env: NodeJS.ProcessEnv, name: string): boolean {
-  return ENABLE_VALUES.has((env[name] ?? "").trim().toLowerCase())
-}
-function readKnowledgeRecording(env: NodeJS.ProcessEnv): {
-  adr: boolean
-  gotchas: boolean
-} {
-  return {
-    adr: featureEnabled(env, "AMATSUKA_METATRON_ENABLE_ADR"),
-    gotchas: featureEnabled(env, "AMATSUKA_METATRON_ENABLE_GOTCHAS")
-  }
-}
 
 // ---------------------------------------------------------------------------
 // ファイルシステムの安全なラッパ(失敗は既定値へ落とし、例外を外へ出さない)
@@ -59,16 +43,6 @@ function isFile(target: string): boolean {
 function isDir(target: string): boolean {
   try {
     return fs.statSync(target).isDirectory()
-  } catch {
-    return false
-  }
-}
-
-function isReadableDir(target: string): boolean {
-  if (!isDir(target)) return false
-  try {
-    fs.accessSync(target, fs.constants.R_OK | fs.constants.X_OK)
-    return true
   } catch {
     return false
   }
@@ -275,10 +249,8 @@ const docRoot = docPaths.docRoot
 const architecturePath = isFile(docPaths.architecture)
   ? docPaths.architecture
   : null
-const gotchasPath = isFile(docPaths.gotchas) ? docPaths.gotchas : null
-// metatron の rules ディレクトリがあり、中を読めるか。knowledgeTarget の判定に使う。
-// 読めないディレクトリを true にすると、metatron へ写すと決めた後に写せない。
-const metatronRules = isReadableDir(resolveRulesDir(startDir).rulesDir)
+// docRoot に metatron.config.json があるか。knowledgeTarget の判定に使う。
+const metatronConfig = isFile(path.join(docRoot, DOC_CONFIG_FILENAME))
 
 const domains = readDomainsResult(startDir)
 // 契約 §1: 警告は経路を問わず返す。読み取り専用のこのスクリプトも黙って落とさない。
@@ -347,7 +319,7 @@ if (intentsDir) {
 }
 
 // ---------------------------------------------------------------------------
-// ASIS 探索の初期材料(docRoot 直下の CLAUDE.md / README.md。ARCHITECTURE / GOTCHAS は含めない)
+// ASIS 探索の初期材料(docRoot 直下の CLAUDE.md / README.md。ARCHITECTURE は含めない)
 // ---------------------------------------------------------------------------
 
 // 並びは capturing-intent の読む順(CLAUDE.md → README.md)に合わせる。
@@ -378,12 +350,10 @@ console.log(
       configWarnings,
       projectDocs: {
         architecture: architecturePath,
-        gotchas: gotchasPath,
-        metatronRules,
+        metatronConfig,
         domainsReadable: domains.domains !== null,
         domainCount: domains.domains ? Object.keys(domains.domains).length : 0
       },
-      knowledgeRecording: readKnowledgeRecording(process.env),
       intentsDir,
       existingIntents,
       contextDocs

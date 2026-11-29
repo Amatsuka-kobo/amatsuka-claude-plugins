@@ -8,12 +8,13 @@ import {
   applySectionChanges,
   extractDomains,
   findSection,
-  MOVED_HEADINGS,
+  LEGACY_HEADINGS,
   parseArchitecture,
   parseArchitectureForRead,
   parseArchitectureForWrite,
   parseDomainsContent,
   prepareArchitectureUpdate,
+  type SectionChange,
   UNCLOSED_FENCE_WARNING,
   validateHeadingKey
 } from "../architecture.js"
@@ -23,7 +24,7 @@ function doc(...lines: string[]): string {
   return lines.join("\n")
 }
 
-const SEVEN_SECTIONS = doc(
+const ALL_SECTIONS = doc(
   "# ARCHITECTURE",
   "",
   "## システム概要",
@@ -41,14 +42,10 @@ const SEVEN_SECTIONS = doc(
   "| --- | --- |",
   "| 言語 | TypeScript |",
   "",
-  "## レイヤー構造",
-  "",
-  "- UI 層 → ドメイン層 → データ層",
-  "- ドメイン層は UI 層を参照しない。",
-  "",
-  "## ディレクトリ構成と責務",
+  "## ディレクトリ構成",
   "",
   "- `src/` 実装",
+  "- UI 層 → ドメイン層 → データ層",
   "",
   "## ドメインマップ",
   "",
@@ -65,12 +62,41 @@ const SEVEN_SECTIONS = doc(
   "| --- | --- |",
   "| test | pnpm test |",
   "",
+  "## テスト方針",
+  "",
+  "- ユニットテストは vitest で書く。",
+  "",
+  "## 禁止事項",
+  "",
+  "- ドメイン層は UI 層を参照しない。",
+  "- `dist/` を手で編集しない。",
+  "",
+  "## 変更時の追随",
+  "",
+  "- `src/` を変更したらビルドする。",
+  ""
+)
+
+// ADR 機能の廃止前に作られた文書。末尾に許可リストへ無い `## ADR 一覧` が残る。
+const WITH_LEGACY_ADR = doc(
+  ALL_SECTIONS.replace(/\n$/, ""),
+  "",
   "## ADR 一覧",
   "",
   "### ADR-001: 最初の判断",
   "",
   "- 状態: 採用",
   "- 決定日: 2026-08-16",
+  ""
+)
+
+// ALL_SECTIONS の末尾へ、許可リストに無い古いセクションを足したフィクスチャ。
+const WITH_UNLISTED = doc(
+  ALL_SECTIONS.replace(/\n$/, ""),
+  "",
+  "## 旧メモ",
+  "",
+  "- 以前の書式で書いた本文。",
   ""
 )
 
@@ -130,8 +156,8 @@ function expectOk(
   return result
 }
 
-test("A1: 7 セクションの分解 — 見出し単位に正しく分割される", () => {
-  const parsed = parseArchitecture(SEVEN_SECTIONS)
+test("A1: 8 セクションの分解 — 見出し単位に正しく分割される", () => {
+  const parsed = parseArchitecture(ALL_SECTIONS)
 
   expect(parsed.error).toBeNull()
   expect(parsed.warnings).toEqual([])
@@ -140,24 +166,24 @@ test("A1: 7 セクションの分解 — 見出し単位に正しく分割され
   ])
   // 分解は可逆であること(前置き + 全セクションの原文 = 元テキスト)。
   expect(parsed.preamble + parsed.sections.map((s) => s.raw).join("")).toBe(
-    SEVEN_SECTIONS
+    ALL_SECTIONS
   )
   expect(parsed.preamble).toBe("# ARCHITECTURE\n\n")
-  expect(findSection(parsed, "ディレクトリ構成と責務")?.body).toBe(
-    "\n- `src/` 実装\n\n"
+  expect(findSection(parsed, "ディレクトリ構成")?.body).toBe(
+    "\n- `src/` 実装\n- UI 層 → ドメイン層 → データ層\n\n"
   )
 })
 
 describe("A2: セクション置換 — 対象セクション以外がバイト単位で不変", () => {
   test("既存セクションの差し替え", () => {
     const result = expectOk(
-      prepareArchitectureUpdate(SEVEN_SECTIONS, [
+      prepareArchitectureUpdate(ALL_SECTIONS, [
         { heading: "技術スタック", body: "- 言語: Rust\n- ランタイム: なし" }
       ])
     )
 
     expect(untouchedBytes(result.text, "技術スタック")).toBe(
-      untouchedBytes(SEVEN_SECTIONS, "技術スタック")
+      untouchedBytes(ALL_SECTIONS, "技術スタック")
     )
     expect(headings(result.text)).toEqual([...ARCHITECTURE_HEADINGS])
     expect(
@@ -171,25 +197,25 @@ describe("A2: セクション置換 — 対象セクション以外がバイト�
   test("先頭セクションと末尾セクションでも成り立つ", () => {
     for (const heading of ["システム概要", "コマンド定義"]) {
       const result = expectOk(
-        prepareArchitectureUpdate(SEVEN_SECTIONS, [
+        prepareArchitectureUpdate(ALL_SECTIONS, [
           { heading, body: `差し替え後の ${heading}` }
         ])
       )
       expect(untouchedBytes(result.text, heading)).toBe(
-        untouchedBytes(SEVEN_SECTIONS, heading)
+        untouchedBytes(ALL_SECTIONS, heading)
       )
     }
   })
 
   test("複数セクションの同時差し替えでも他は不変", () => {
     const result = expectOk(
-      prepareArchitectureUpdate(SEVEN_SECTIONS, [
-        { heading: "ディレクトリ構成と責務", body: "- 変更後" },
+      prepareArchitectureUpdate(ALL_SECTIONS, [
+        { heading: "ディレクトリ構成", body: "- 変更後" },
         { heading: "技術スタック", body: "- 変更後" }
       ])
     )
-    const skip = new Set(["ディレクトリ構成と責務", "技術スタック"])
-    const before = parseArchitecture(SEVEN_SECTIONS)
+    const skip = new Set(["ディレクトリ構成", "技術スタック"])
+    const before = parseArchitecture(ALL_SECTIONS)
     const after = parseArchitecture(result.text)
     expect(after.preamble).toBe(before.preamble)
     for (const section of before.sections) {
@@ -200,7 +226,7 @@ describe("A2: セクション置換 — 対象セクション以外がバイト�
 })
 
 test("A3: metatron:domains の抽出 — 正しい JSON を返す", () => {
-  const result = extractDomains(SEVEN_SECTIONS)
+  const result = extractDomains(ALL_SECTIONS)
 
   expect(result.ok).toBe(true)
   expect(result.domains).toEqual({
@@ -250,7 +276,7 @@ describe("A5: ドメインマップの検証 4 項目", () => {
 
       // stage も拒否する(壊れたブロックは stage すらできない)。
       const body = doc("```json metatron:domains", content, "```", "")
-      const result = prepareArchitectureUpdate(SEVEN_SECTIONS, [
+      const result = prepareArchitectureUpdate(ALL_SECTIONS, [
         { heading: "ドメインマップ", body }
       ])
       expect(result.ok).toBe(false)
@@ -269,19 +295,19 @@ describe("A5: ドメインマップの検証 4 項目", () => {
       ""
     )
     const result = expectOk(
-      prepareArchitectureUpdate(SEVEN_SECTIONS, [
+      prepareArchitectureUpdate(ALL_SECTIONS, [
         { heading: "ドメインマップ", body }
       ])
     )
     expect(extractDomains(result.text).domains).toEqual({ generic: ["**"] })
     expect(untouchedBytes(result.text, "ドメインマップ")).toBe(
-      untouchedBytes(SEVEN_SECTIONS, "ドメインマップ")
+      untouchedBytes(ALL_SECTIONS, "ドメインマップ")
     )
   })
 })
 
 test("A6: 未知の見出しを stage → エラー", () => {
-  const result = prepareArchitectureUpdate(SEVEN_SECTIONS, [
+  const result = prepareArchitectureUpdate(ALL_SECTIONS, [
     { heading: "パフォーマンス方針", body: "本文" }
   ])
 
@@ -363,14 +389,12 @@ test("A9: システム概要の更新 — Mermaid を含んでも分割が壊れ
   )
 
   const result = expectOk(
-    prepareArchitectureUpdate(SEVEN_SECTIONS, [
-      { heading: "システム概要", body }
-    ])
+    prepareArchitectureUpdate(ALL_SECTIONS, [{ heading: "システム概要", body }])
   )
 
   expect(headings(result.text)).toEqual([...ARCHITECTURE_HEADINGS])
   expect(untouchedBytes(result.text, "システム概要")).toBe(
-    untouchedBytes(SEVEN_SECTIONS, "システム概要")
+    untouchedBytes(ALL_SECTIONS, "システム概要")
   )
   expect(result.text).toContain("  CLI[## CLI] --> Hook")
   expect(parseArchitecture(result.text).error).toBeNull()
@@ -378,7 +402,7 @@ test("A9: システム概要の更新 — Mermaid を含んでも分割が壊れ
 
 test("A10: overview 疑似キーを指定 → エラー(廃止済み)", () => {
   for (const key of ["overview", "Overview", " overview "]) {
-    const result = prepareArchitectureUpdate(SEVEN_SECTIONS, [
+    const result = prepareArchitectureUpdate(ALL_SECTIONS, [
       { heading: key, body: "本文" }
     ])
     expect(result.ok).toBe(false)
@@ -414,53 +438,29 @@ test("A11: タイトルと最初の ## の間に本文 → stage は成功し警
   expect(parseArchitecture(result.text).preamble).toBe(parsed.preamble)
 })
 
-describe("A12: 新設 3 節(システム概要 / レイヤー構造 / ADR 一覧)", () => {
+describe("A12: 禁止事項と ### の小見出し", () => {
   test("他と同じ規則で分割される", () => {
-    const parsed = parseArchitecture(SEVEN_SECTIONS)
-    expect(findSection(parsed, "レイヤー構造")?.body).toContain(
+    const parsed = parseArchitecture(ALL_SECTIONS)
+    expect(findSection(parsed, "禁止事項")?.body).toContain(
       "ドメイン層は UI 層を参照しない。"
     )
-    expect(findSection(parsed, "ADR 一覧")?.body).toContain(
+    // `###` は節内の小見出しであり、セクション見出しにしない。
+    const legacy = parseArchitecture(WITH_LEGACY_ADR)
+    expect(findSection(legacy, "ADR 一覧")?.body).toContain(
       "### ADR-001: 最初の判断"
     )
-    // `###` は節内の小見出しであり、セクション見出しにしない。
-    expect(headings(SEVEN_SECTIONS)).not.toContain("ADR-001: 最初の判断")
+    expect(headings(WITH_LEGACY_ADR)).not.toContain("ADR-001: 最初の判断")
   })
 
-  test("レイヤー構造は stage-architecture で置換できる", () => {
+  test("禁止事項は stage-architecture で置換できる", () => {
     const result = expectOk(
-      prepareArchitectureUpdate(SEVEN_SECTIONS, [
-        { heading: "レイヤー構造", body: "- 1 層のみ" }
+      prepareArchitectureUpdate(ALL_SECTIONS, [
+        { heading: "禁止事項", body: "- なし" }
       ])
     )
-    expect(untouchedBytes(result.text, "レイヤー構造")).toBe(
-      untouchedBytes(SEVEN_SECTIONS, "レイヤー構造")
+    expect(untouchedBytes(result.text, "禁止事項")).toBe(
+      untouchedBytes(ALL_SECTIONS, "禁止事項")
     )
-  })
-
-  test("ADR 一覧は低位 API(adr.ts 用)で置換できる", () => {
-    const result = applySectionChanges(SEVEN_SECTIONS, [
-      {
-        heading: "ADR 一覧",
-        body: doc(
-          "### ADR-001: 最初の判断",
-          "",
-          "- 状態: 採用",
-          "- 決定日: 2026-08-16",
-          "",
-          "### ADR-002: 次の判断",
-          "",
-          "- 状態: 提案"
-        )
-      }
-    ])
-
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(untouchedBytes(result.text, "ADR 一覧")).toBe(
-      untouchedBytes(SEVEN_SECTIONS, "ADR 一覧")
-    )
-    expect(result.text).toContain("### ADR-002: 次の判断")
   })
 })
 
@@ -484,17 +484,6 @@ test("A13: Mermaid ブロック内の ## を見出しにしない", () => {
 
   expect(headings(withFakeHeading)).toEqual(["システム概要", "規約"])
   expect(parseArchitecture(withFakeHeading).error).toBeNull()
-})
-
-test("A14: heading に ADR 一覧 → エラー。stage-adr へ誘導する", () => {
-  const result = prepareArchitectureUpdate(SEVEN_SECTIONS, [
-    { heading: "ADR 一覧", body: "### ADR-999: 差し替え" }
-  ])
-
-  expect(result.ok).toBe(false)
-  if (result.ok) return
-  expect(result.error).toBe("adr_heading")
-  expect(result.message).toContain("stage-adr")
 })
 
 test("A15: ~~~ フェンス内の ## も見出しとして扱わない", () => {
@@ -610,9 +599,9 @@ test("A17: 未閉フェンス → 書き込み経路は unclosed_fence で拒否
   if (staged.ok) return
   expect(staged.error).toBe("unclosed_fence")
 
-  // adr.ts が使う低位 API も同様に拒否する(stage-adr の経路)。
+  // 低位 API も同様に拒否する。
   const applied = applySectionChanges(UNCLOSED, [
-    { heading: "ADR 一覧", body: "### ADR-001: x" }
+    { heading: "技術スタック", body: "- biome" }
   ])
   expect(applied.ok).toBe(false)
 })
@@ -668,7 +657,7 @@ test("A19: 同名の ## 見出しが 2 つ → 最初を採り、stage は警告
 
 describe("追加: 契約 §4-2 の行の正規化", () => {
   test("CRLF の文書でも判定が割れず、改行コードが保たれる", () => {
-    const crlf = SEVEN_SECTIONS.replace(/\n/g, "\r\n")
+    const crlf = ALL_SECTIONS.replace(/\n/g, "\r\n")
     const parsed = parseArchitecture(crlf)
 
     expect(parsed.error).toBeNull()
@@ -679,13 +668,13 @@ describe("追加: 契約 §4-2 の行の正規化", () => {
 
     const result = expectOk(
       prepareArchitectureUpdate(crlf, [
-        { heading: "ディレクトリ構成と責務", body: "- 変更後" }
+        { heading: "ディレクトリ構成", body: "- 変更後" }
       ])
     )
     expect(result.text).toContain("\r\n- 変更後\r\n")
     expect(result.text).not.toMatch(/[^\r]\n/)
-    expect(untouchedBytes(result.text, "ディレクトリ構成と責務")).toBe(
-      untouchedBytes(crlf, "ディレクトリ構成と責務")
+    expect(untouchedBytes(result.text, "ディレクトリ構成")).toBe(
+      untouchedBytes(crlf, "ディレクトリ構成")
     )
   })
 
@@ -847,67 +836,66 @@ describe("追加: metatron:domains の位置と多重定義", () => {
   })
 })
 
-test("A25: ARCHITECTURE_HEADINGS は 7 要素で、移行した 3 節を含まない", () => {
-  expect(ARCHITECTURE_HEADINGS).toHaveLength(7)
-  for (const moved of ["テスト方針", "保護パス", "規約"]) {
-    expect([...ARCHITECTURE_HEADINGS]).not.toContain(moved)
+test("A25: ARCHITECTURE_HEADINGS は 8 要素で、禁止事項・変更時の追随が末尾に並び、旧見出し・規約・ADR 一覧を含まない", () => {
+  expect(ARCHITECTURE_HEADINGS).toHaveLength(8)
+  for (const retired of ["規約", "ADR 一覧", ...Object.keys(LEGACY_HEADINGS)]) {
+    expect([...ARCHITECTURE_HEADINGS]).not.toContain(retired)
   }
+  expect(ARCHITECTURE_HEADINGS.slice(6)).toStrictEqual([
+    "禁止事項",
+    "変更時の追随"
+  ])
 })
 
-test("A24: 移行した 3 節へ body を書こうとすると unknown_heading。メッセージが移行先を示す", () => {
-  for (const [heading, file] of Object.entries(MOVED_HEADINGS)) {
-    const result = prepareArchitectureUpdate(SEVEN_SECTIONS, [
-      { heading, body: "本文" }
-    ])
-    expect(result.ok, heading).toBe(false)
-    if (result.ok) continue
-    expect(result.error, heading).toBe("unknown_heading")
-    expect(result.message, heading).toContain(file)
-    expect(result.message, heading).toContain("stage-rules")
+test("A24: 禁止事項・変更時の追随へ body を書ける。無いセクションは順序の位置に差し込む", () => {
+  for (const heading of ["禁止事項", "変更時の追随"]) {
+    const result = expectOk(
+      prepareArchitectureUpdate(ALL_SECTIONS, [{ heading, body: "- 変更後" }])
+    )
+    expect(
+      findSection(parseArchitecture(result.text), heading)?.body
+    ).toContain("\n- 変更後\n")
   }
+  const withoutRules = expectOk(
+    prepareArchitectureUpdate(ALL_SECTIONS, [
+      { heading: "禁止事項", remove: true },
+      { heading: "テスト方針", remove: true }
+    ])
+  ).text
+  const added = expectOk(
+    prepareArchitectureUpdate(withoutRules, [
+      { heading: "禁止事項", body: "- 追加" }
+    ])
+  )
+  const order = headings(added.text)
+  expect(order.indexOf("禁止事項")).toBe(order.indexOf("コマンド定義") + 1)
 })
 
 // ---------------------------------------------------------------------------
 // 節の削除(設計書 §6-2)
 // ---------------------------------------------------------------------------
 
-// SEVEN_SECTIONS の末尾へ、移行対象の 3 節を組み直したフィクスチャ。
-const WITH_MOVED = doc(
-  SEVEN_SECTIONS.replace(/\n$/, ""),
-  "",
-  "## テスト方針",
-  "",
-  "- ユニットテストは vitest で書く。",
-  "",
-  "## 保護パス",
-  "",
-  "- `dist/` を手で編集しない。",
-  "",
-  "## 規約",
-  "",
-  "- ブランチを切らない。",
-  ""
-)
-
 test("A20: remove: true で既存セクションが消え、他のセクションはバイト単位で不変", () => {
-  const result = prepareArchitectureUpdate(WITH_MOVED, [
-    { heading: "規約", remove: true }
+  const result = prepareArchitectureUpdate(WITH_UNLISTED, [
+    { heading: "禁止事項", remove: true }
   ])
   expect(result.ok).toBe(true)
   if (!result.ok) return
-  expect(result.applied).toStrictEqual([{ heading: "規約", mode: "removed" }])
-  expect(headings(result.text)).not.toContain("規約")
+  expect(result.applied).toStrictEqual([
+    { heading: "禁止事項", mode: "removed" }
+  ])
+  expect(headings(result.text)).not.toContain("禁止事項")
   // 残ったセクションはそれぞれバイト単位で不変。
   for (const heading of headings(result.text)) {
     expect(sectionRaw(result.text, heading), heading).toBe(
-      sectionRaw(WITH_MOVED, heading)
+      sectionRaw(WITH_UNLISTED, heading)
     )
   }
 })
 
 test("A21: 存在しないセクションの remove は section_not_found で拒否する", () => {
-  const result = prepareArchitectureUpdate(SEVEN_SECTIONS, [
-    { heading: "規約", remove: true }
+  const result = prepareArchitectureUpdate(ALL_SECTIONS, [
+    { heading: "旧メモ", remove: true }
   ])
   expect(result.ok).toBe(false)
   if (result.ok) return
@@ -915,36 +903,203 @@ test("A21: 存在しないセクションの remove は section_not_found で拒
 })
 
 test("A22: body と remove の同時指定は invalid_input で拒否する", () => {
-  const result = prepareArchitectureUpdate(WITH_MOVED, [
-    { heading: "規約", body: "本文", remove: true }
+  const result = prepareArchitectureUpdate(WITH_UNLISTED, [
+    { heading: "禁止事項", body: "本文", remove: true }
   ])
   expect(result.ok).toBe(false)
   if (result.ok) return
   expect(result.error).toBe("invalid_input")
 })
 
-test("A23: 許可リストに無い見出しでも remove できる(移行の要)", () => {
-  expect([...ARCHITECTURE_HEADINGS]).not.toContain("規約")
+test("A23: 許可リストに無い見出しでも remove できる", () => {
+  expect([...ARCHITECTURE_HEADINGS]).not.toContain("旧メモ")
+  const result = prepareArchitectureUpdate(WITH_UNLISTED, [
+    { heading: "旧メモ", body: "本文" }
+  ])
+  expect(result.ok).toBe(false)
+  if (!result.ok) expect(result.error).toBe("unknown_heading")
   expect(
-    prepareArchitectureUpdate(WITH_MOVED, [{ heading: "規約", remove: true }])
-      .ok
+    prepareArchitectureUpdate(WITH_UNLISTED, [
+      { heading: "旧メモ", remove: true }
+    ]).ok
   ).toBe(true)
 })
 
-test("A26: remove: true でも ADR 一覧 は adr_heading で拒否する", () => {
-  const result = prepareArchitectureUpdate(SEVEN_SECTIONS, [
-    { heading: "ADR 一覧", remove: true }
+test("A26: ADR 一覧 の削除(remove: true)は通り、他のセクションのバイト列は変わらない", () => {
+  const result = expectOk(
+    prepareArchitectureUpdate(WITH_LEGACY_ADR, [
+      { heading: "ADR 一覧", remove: true }
+    ])
+  )
+
+  expect(result.applied).toStrictEqual([
+    { heading: "ADR 一覧", mode: "removed" }
   ])
-  expect(result.ok).toBe(false)
-  if (result.ok) return
-  expect(result.error).toBe("adr_heading")
+  expect(headings(result.text)).toEqual([...ARCHITECTURE_HEADINGS])
+  const remaining = headings(result.text)
+  for (const heading of remaining) {
+    // 最後のセクションを消すと、新しく最後になったセクションの末尾の空行だけが消える(A35)。
+    // それ以外のセクションはバイト単位で比べる。
+    const isLast = heading === remaining[remaining.length - 1]
+    const trim = (raw: string | undefined) =>
+      isLast ? raw?.replace(/\n+$/, "") : raw
+    expect(trim(sectionRaw(result.text, heading)), heading).toBe(
+      trim(sectionRaw(WITH_LEGACY_ADR, heading))
+    )
+  }
 })
 
-test("A27: 3 節をまとめて 1 回の remove で消せる(移行の実形)", () => {
-  const result = prepareArchitectureUpdate(WITH_MOVED, [
+test("A34: ADR 一覧 の差し替え(body)は unknown_heading で拒否する", () => {
+  for (const current of [WITH_LEGACY_ADR, ALL_SECTIONS]) {
+    const result = prepareArchitectureUpdate(current, [
+      { heading: "ADR 一覧", body: "### ADR-999: 差し替え" }
+    ])
+    expect(result.ok).toBe(false)
+    if (result.ok) continue
+    expect(result.error).toBe("unknown_heading")
+  }
+})
+
+// 0.6.4 より前の構成の文書。旧見出し 3 つを持ち、保護パスが最後のセクションにある。
+const LEGACY_LAYOUT = doc(
+  "# ARCHITECTURE",
+  "",
+  "## システム概要",
+  "",
+  "概要。",
+  "",
+  "## レイヤー構造",
+  "",
+  "- UI 層 → ドメイン層",
+  "",
+  "## ディレクトリ構成と責務",
+  "",
+  "- `src/` 実装",
+  "",
+  "## ドメインマップ",
+  "",
+  "```json metatron:domains",
+  '{ "generic": ["**"] }',
+  "```",
+  "",
+  "## テスト方針",
+  "",
+  "- vitest",
+  "",
+  "## 保護パス",
+  "",
+  "- `dist/` を手で編集しない。",
+  ""
+)
+
+test("A40: 旧見出しの body 付き stage は unknown_heading で拒否し、移し先と削除の方法を添える", () => {
+  for (const [heading, destination] of Object.entries(LEGACY_HEADINGS)) {
+    const result = prepareArchitectureUpdate(LEGACY_LAYOUT, [
+      { heading, body: "- 変更後" }
+    ])
+    expect(result.ok).toBe(false)
+    if (result.ok) continue
+    expect(result.error).toBe("unknown_heading")
+    expect(result.message).toContain(destination)
+    expect(result.message).toContain(`"remove": true`)
+  }
+  // 旧見出しでない未知の見出しには移し先を添えない。
+  const other = prepareArchitectureUpdate(LEGACY_LAYOUT, [
+    { heading: "旧メモ", body: "- a" }
+  ])
+  expect(!other.ok && other.message.includes("旧見出し")).toBe(false)
+})
+
+test("A41: 新しい見出しの追加と旧見出しの削除を 1 回で stage すると、新構成の順に並び、空行が崩れない", () => {
+  const result = expectOk(
+    prepareArchitectureUpdate(LEGACY_LAYOUT, [
+      { heading: "ディレクトリ構成", body: "- `src/` 実装" },
+      { heading: "禁止事項", body: "- `dist/` を手で編集しない。" },
+      { heading: "変更時の追随", body: "- `src/` を変更したらビルドする。" },
+      { heading: "レイヤー構造", remove: true },
+      { heading: "ディレクトリ構成と責務", remove: true },
+      { heading: "保護パス", remove: true }
+    ])
+  )
+  expect(headings(result.text)).toStrictEqual([
+    "システム概要",
+    "ディレクトリ構成",
+    "ドメインマップ",
+    "テスト方針",
+    "禁止事項",
+    "変更時の追随"
+  ])
+  expectSeparatedByOneBlank(result.text)
+  expect(result.text.endsWith("ビルドする。\n")).toBe(true)
+})
+
+// 見出しの前にはちょうど 1 行の空行があり、空行は 2 行以上続かず、末尾の改行は 1 つ。
+function expectSeparatedByOneBlank(text: string): void {
+  const lf = text.replace(/\r\n/g, "\n")
+  expect(lf).not.toMatch(/\n\n\n/)
+  expect(lf).not.toMatch(/[^\n]\n## /)
+  expect(lf.startsWith("\n")).toBe(false)
+  expect(lf.endsWith("\n\n")).toBe(false)
+}
+
+test("A42: 末尾へ複数のセクションを足しても、区切りの空行は 1 行になる", () => {
+  const lastRemoved =
+    "# ARCHITECTURE\n\n## システム概要\n\nS\n\n## コマンド定義\n\nC\n\n## 保護パス\n\nP\n"
+  const cases: { text: string; changes: SectionChange[] }[] = [
+    {
+      text: lastRemoved,
+      changes: [
+        { heading: "禁止事項", body: "NF" },
+        { heading: "変更時の追随", body: "CF" },
+        { heading: "保護パス", remove: true }
+      ]
+    },
+    {
+      text: lastRemoved.replace(/\n/g, "\r\n"),
+      changes: [
+        { heading: "禁止事項", body: "NF" },
+        { heading: "変更時の追随", body: "CF" },
+        { heading: "保護パス", remove: true }
+      ]
+    },
+    {
+      text: lastRemoved,
+      changes: [
+        { heading: "禁止事項", body: "" },
+        { heading: "変更時の追随", body: "" },
+        { heading: "保護パス", remove: true }
+      ]
+    },
+    {
+      text: "# ARCHITECTURE\n\n## システム概要\n\nT\n\n",
+      changes: [
+        { heading: "変更時の追随", body: "CF" },
+        { heading: "禁止事項", body: "NF" }
+      ]
+    },
+    {
+      text: "## 保護パス\n\nP\n",
+      changes: [
+        { heading: "禁止事項", body: "NF" },
+        { heading: "保護パス", remove: true }
+      ]
+    }
+  ]
+  for (const { text, changes } of cases) {
+    const result = expectOk(prepareArchitectureUpdate(text, changes))
+    expectSeparatedByOneBlank(result.text)
+    const order = headings(result.text)
+    if (order.includes("変更時の追随")) {
+      expect(order.indexOf("変更時の追随")).toBe(order.indexOf("禁止事項") + 1)
+    }
+  }
+})
+
+test("A27: 複数のセクションをまとめて 1 回の remove で消せる", () => {
+  const result = prepareArchitectureUpdate(WITH_UNLISTED, [
     { heading: "テスト方針", remove: true },
-    { heading: "保護パス", remove: true },
-    { heading: "規約", remove: true }
+    { heading: "禁止事項", remove: true },
+    { heading: "旧メモ", remove: true }
   ])
   expect(result.ok).toBe(true)
   if (!result.ok) return
@@ -953,22 +1108,27 @@ test("A27: 3 節をまとめて 1 回の remove で消せる(移行の実形)", 
     "removed",
     "removed"
   ])
-  expect(headings(result.text)).toStrictEqual(headings(SEVEN_SECTIONS))
-  // 残った 7 節の中身はバイト単位で不変。
-  // (末尾の 3 節を消したため、節を隔てていた区切りの空行 1 行だけが直前の節の
-  //  末尾に残る。節の追加が境界へ空行を 1 行入れるのと対称の挙動である。)
-  const trimTrailingBlank = (text: string | undefined): string =>
-    (text ?? "").replace(/(\r?\n)+$/, "\n")
-  for (const heading of headings(result.text)) {
-    expect(trimTrailingBlank(sectionRaw(result.text, heading)), heading).toBe(
-      trimTrailingBlank(sectionRaw(SEVEN_SECTIONS, heading))
+  expect(headings(result.text)).toStrictEqual(
+    headings(WITH_UNLISTED).filter(
+      (h) => !["テスト方針", "禁止事項", "旧メモ"].includes(h)
+    )
+  )
+  const remaining = headings(result.text)
+  for (const heading of remaining) {
+    // 最後のセクションを消すと、新しく最後になったセクションの末尾の空行だけが消える(A35)。
+    // それ以外のセクションはバイト単位で比べる。
+    const isLast = heading === remaining[remaining.length - 1]
+    const trim = (raw: string | undefined) =>
+      isLast ? raw?.replace(/\n+$/, "") : raw
+    expect(trim(sectionRaw(result.text, heading)), heading).toBe(
+      trim(sectionRaw(WITH_UNLISTED, heading))
     )
   }
 })
 
 test("A28: 末尾のセクションを remove しても末尾の改行が壊れない", () => {
-  const result = prepareArchitectureUpdate(WITH_MOVED, [
-    { heading: "規約", remove: true }
+  const result = prepareArchitectureUpdate(WITH_UNLISTED, [
+    { heading: "旧メモ", remove: true }
   ])
   expect(result.ok).toBe(true)
   if (!result.ok) return
@@ -977,7 +1137,7 @@ test("A28: 末尾のセクションを remove しても末尾の改行が壊れ�
 })
 
 test("A29: フェンス内に ## を持つ節の隣を remove しても巻き込まない", () => {
-  const result = prepareArchitectureUpdate(WITH_MOVED, [
+  const result = prepareArchitectureUpdate(WITH_UNLISTED, [
     { heading: "技術スタック", remove: true }
   ])
   expect(result.ok).toBe(true)
@@ -985,14 +1145,14 @@ test("A29: フェンス内に ## を持つ節の隣を remove しても巻き込
   expect(headings(result.text)).toContain("システム概要")
   expect(result.text).toContain("A[## これは見出しではない] --> B")
   expect(sectionRaw(result.text, "システム概要")).toBe(
-    sectionRaw(WITH_MOVED, "システム概要")
+    sectionRaw(WITH_UNLISTED, "システム概要")
   )
 })
 
 test("A30: remove に true 以外の値を渡すと invalid_input で拒否する", () => {
   for (const bad of [false, "true", 1]) {
-    const result = prepareArchitectureUpdate(WITH_MOVED, [
-      { heading: "規約", remove: bad } as unknown as {
+    const result = prepareArchitectureUpdate(WITH_UNLISTED, [
+      { heading: "禁止事項", remove: bad } as unknown as {
         heading: string
         remove?: boolean
       }
@@ -1005,7 +1165,7 @@ test("A30: remove に true 以外の値を渡すと invalid_input で拒否す�
 
 describe("A31: 組み上げた後の全文を読み直し、壊れた文書を stage しない", () => {
   test("body に `## ADR 一覧` を入れると invalid_body で拒否する", () => {
-    for (const current of [SEVEN_SECTIONS, MINIMAL_DOMAINS_ONLY, null]) {
+    for (const current of [ALL_SECTIONS, MINIMAL_DOMAINS_ONLY, null]) {
       const result = prepareArchitectureUpdate(current, [
         {
           heading: "システム概要",
@@ -1019,7 +1179,7 @@ describe("A31: 組み上げた後の全文を読み直し、壊れた文書を s
   })
 
   test("body に閉じていないフェンスを入れると unclosed_fence で拒否する", () => {
-    for (const current of [SEVEN_SECTIONS, null]) {
+    for (const current of [ALL_SECTIONS, null]) {
       const result = prepareArchitectureUpdate(current, [
         { heading: "技術スタック", body: "```ts\nconst a = 1" }
       ])
@@ -1031,7 +1191,7 @@ describe("A31: 組み上げた後の全文を読み直し、壊れた文書を s
 
   test("ドメインマップ以外の body に不正なドメインマップを入れると invalid_domains で拒否する", () => {
     // ドメインマップのセクションより前に置くと、文書の最初のブロックになる。
-    const result = prepareArchitectureUpdate(SEVEN_SECTIONS, [
+    const result = prepareArchitectureUpdate(ALL_SECTIONS, [
       {
         heading: "技術スタック",
         body: "```json metatron:domains\n{ 壊れた JSON\n```"
@@ -1042,7 +1202,7 @@ describe("A31: 組み上げた後の全文を読み直し、壊れた文書を s
     expect(result.error).toBe("invalid_domains")
   })
 
-  test("回帰: ADR 一覧の無い既存文書の更新と、ADR 一覧の後ろへの追加は通る", () => {
+  test("回帰: ADR 一覧の無い既存文書の更新と、ADR 一覧が残る文書の他セクションの更新は通る", () => {
     const minimal = expectOk(
       prepareArchitectureUpdate(MINIMAL_DOMAINS_ONLY, [
         { heading: "システム概要", body: "概要。" },
@@ -1055,20 +1215,20 @@ describe("A31: 組み上げた後の全文を読み直し、壊れた文書を s
       "コマンド定義"
     ])
 
-    // ADR 一覧が末尾にある文書へ、順序の外の見出しを足す経路は ADR 一覧の末尾に空行を足す。
-    const seven = expectOk(
-      prepareArchitectureUpdate(SEVEN_SECTIONS, [
+    // ADR 一覧が末尾に残る文書でも、他のセクションの更新で ADR 一覧は変わらない。
+    const legacy = expectOk(
+      prepareArchitectureUpdate(WITH_LEGACY_ADR, [
         { heading: "技術スタック", body: "| 言語 | Go |" }
       ])
     )
-    expect(sectionRaw(seven.text, "ADR 一覧")).toBe(
-      sectionRaw(SEVEN_SECTIONS, "ADR 一覧")
+    expect(sectionRaw(legacy.text, "ADR 一覧")).toBe(
+      sectionRaw(WITH_LEGACY_ADR, "ADR 一覧")
     )
   })
 })
 
 test("A32: 回帰: 変更前からドメインマップが壊れた文書でも、他のセクションの更新と、ドメインマップの差し替えは通る", () => {
-  const broken = SEVEN_SECTIONS.replace(
+  const broken = ALL_SECTIONS.replace(
     '  "backend": ["src/server/**"]',
     '  "backend": []'
   )
@@ -1094,7 +1254,7 @@ test("A32: 回帰: 変更前からドメインマップが壊れた文書でも�
 
 describe("A33: 単独の CR と CRLF は検証の前に LF へ揃え、検証と保存で同じ行の構造を使う", () => {
   test("再現: CR で区切った閉じフェンスは、検証でも開いたフェンスとして拒否する", () => {
-    const result = prepareArchitectureUpdate(SEVEN_SECTIONS, [
+    const result = prepareArchitectureUpdate(ALL_SECTIONS, [
       { heading: "システム概要", body: "overview\r```" },
       { heading: "技術スタック", body: "stack\r```" }
     ])
@@ -1105,18 +1265,140 @@ describe("A33: 単独の CR と CRLF は検証の前に LF へ揃え、検証と
 
   test("LF・CR・CRLF で同じ判定になる", () => {
     for (const eol of ["\n", "\r", "\r\n"]) {
-      const bad = prepareArchitectureUpdate(SEVEN_SECTIONS, [
+      const bad = prepareArchitectureUpdate(ALL_SECTIONS, [
         { heading: "システム概要", body: `overview${eol}\`\`\`` }
       ])
       expect(bad.ok, JSON.stringify(eol)).toBe(false)
 
       const good = expectOk(
-        prepareArchitectureUpdate(SEVEN_SECTIONS, [
+        prepareArchitectureUpdate(ALL_SECTIONS, [
           { heading: "システム概要", body: `一行目${eol}二行目` }
         ])
       )
       expect(good.text, JSON.stringify(eol)).toContain("一行目\n二行目")
-      expect(headings(good.text)).toEqual(headings(SEVEN_SECTIONS))
+      expect(headings(good.text)).toEqual(headings(ALL_SECTIONS))
     }
   })
+})
+
+test("A32: body に ## の見出しがあれば invalid_body で拒否し、フェンスの中の ## は通す", () => {
+  const bad = prepareArchitectureUpdate(ALL_SECTIONS, [
+    { heading: "禁止事項", body: "## 触らないパス\n\n- a" }
+  ])
+  expect(bad.ok).toBe(false)
+  if (!bad.ok) expect(bad.error).toBe("invalid_body")
+  expect(
+    prepareArchitectureUpdate(ALL_SECTIONS, [
+      { heading: "禁止事項", body: "### 触らないパス\n\n```\n## 例\n```" }
+    ]).ok
+  ).toBe(true)
+})
+
+test("A35: 最後のセクションを消すと、文書の末尾の改行は 1 つになる", () => {
+  for (const eol of ["\n", "\r\n"]) {
+    const doc = [
+      "# ARCHITECTURE",
+      "",
+      "## システム概要",
+      "",
+      "概要。",
+      "",
+      "## ADR 一覧",
+      "",
+      "### ADR-001: 古い判断",
+      ""
+    ].join(eol)
+    const result = prepareArchitectureUpdate(doc, [
+      { heading: "ADR 一覧", remove: true }
+    ])
+    expect(result.ok, JSON.stringify(eol)).toBe(true)
+    if (!result.ok) continue
+    expect(result.text).toBe(
+      ["# ARCHITECTURE", "", "## システム概要", "", "概要。", ""].join(eol)
+    )
+  }
+})
+
+test("A36: 最後でないセクションを消しても、文書の末尾は変えない", () => {
+  const doc =
+    "# ARCHITECTURE\n\n## システム概要\n\n概要。\n\n## 独自\n\n本文。\n\n## テスト方針\n\n- vitest\n\n"
+  const removed = prepareArchitectureUpdate(doc, [
+    { heading: "独自", remove: true }
+  ])
+  expect(removed.ok).toBe(true)
+  if (removed.ok) {
+    expect(removed.text).toBe(
+      "# ARCHITECTURE\n\n## システム概要\n\n概要。\n\n## テスト方針\n\n- vitest\n\n"
+    )
+  }
+})
+
+test("A37: 最後のセクションを差し替えると、文書の末尾の余分な空行が 1 つの改行にそろう", () => {
+  const doc =
+    "# ARCHITECTURE\n\n## システム概要\n\n概要。\n\n## テスト方針\n\n- vitest\n\n"
+  const result = prepareArchitectureUpdate(doc, [
+    { heading: "テスト方針", body: "- vitest" }
+  ])
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(result.text).toBe(
+    "# ARCHITECTURE\n\n## システム概要\n\n概要。\n\n## テスト方針\n\n- vitest\n"
+  )
+  // 最後でないセクションの差し替えは、末尾を変えない
+  const other = prepareArchitectureUpdate(doc, [
+    { heading: "システム概要", body: "新しい概要。" }
+  ])
+  expect(other.ok).toBe(true)
+  if (other.ok) expect(other.text.endsWith("- vitest\n\n")).toBe(true)
+})
+
+test("A38: 最後のセクションの差し替えの CRLF、削除と差し替えの組み合わせ、空の本文", () => {
+  const crlf =
+    "# ARCHITECTURE\r\n\r\n## システム概要\r\n\r\n概要。\r\n\r\n## テスト方針\r\n\r\n- vitest\r\n\r\n"
+  const r1 = prepareArchitectureUpdate(crlf, [
+    { heading: "テスト方針", body: "- vitest" }
+  ])
+  expect(r1.ok && r1.text.endsWith("- vitest\r\n")).toBe(true)
+  expect(r1.ok && r1.text.endsWith("\r\n\r\n")).toBe(false)
+
+  const lf =
+    "# ARCHITECTURE\n\n## システム概要\n\n概要。\n\n## 保護パス\n\n- なし\n\n## テスト方針\n\n- vitest\n\n"
+  const r2 = prepareArchitectureUpdate(lf, [
+    { heading: "システム概要", body: "新しい概要。" },
+    { heading: "テスト方針", remove: true }
+  ])
+  expect(r2.ok).toBe(true)
+  if (r2.ok) {
+    expect(r2.text).toBe(
+      "# ARCHITECTURE\n\n## システム概要\n\n新しい概要。\n\n## 保護パス\n\n- なし\n"
+    )
+  }
+
+  const r3 = prepareArchitectureUpdate(lf, [
+    { heading: "テスト方針", body: "" }
+  ])
+  expect(r3.ok).toBe(true)
+  if (r3.ok) expect(r3.text.endsWith("## テスト方針\n")).toBe(true)
+})
+
+test("A39: 末尾の空白だけの行も除き、混在する文書では末尾の改行コードを保つ", () => {
+  const spaces =
+    "# ARCHITECTURE\n\n## システム概要\n\n概要。\n\n## テスト方針\n\n- a\n  \n"
+  const r1 = prepareArchitectureUpdate(spaces, [
+    { heading: "テスト方針", body: "- b" }
+  ])
+  expect(r1.ok && r1.text.endsWith("- b\n")).toBe(true)
+
+  // CRLF を含むが末尾は LF の文書
+  const mixed =
+    "# ARCHITECTURE\r\n\r\n## システム概要\r\n\r\n概要。\r\n\r\n## テスト方針\n\n- a\n\n"
+  const r2 = prepareArchitectureUpdate(mixed, [
+    { heading: "テスト方針", body: "- b" }
+  ])
+  expect(r2.ok).toBe(true)
+  if (r2.ok) {
+    expect(r2.text.endsWith("\n")).toBe(true)
+    expect(r2.text.endsWith("\r\n")).toBe(false)
+    expect(r2.text.endsWith("\n\n")).toBe(false)
+  }
 })

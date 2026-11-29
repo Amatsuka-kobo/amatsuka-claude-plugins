@@ -1,14 +1,10 @@
 [
   {
-    "query": "`ADR-0015` として、単一クライアント化に伴い GraphQL から REST へ移行する選択を後から追える形に残したいです。関連する `ADR-0004` は根拠が失われているため、理由を整理して廃止扱いへ変更し、ARCHITECTURE との整合も確認してください。",
-    "should_trigger": true
-  },
-  {
     "query": "ドメインマップの `src/legacy/**` は削除済みで、`src/billing/` はどの区分にも載っていません。実在しない参照先と分類漏れを調べ、現在のディレクトリ構成が正しく表れるよう ARCHITECTURE の該当箇所を改めてください。",
     "should_trigger": true
   },
   {
-    "query": "AI が既存の ARCHITECTURE の古い説明を正しいものとして扱い、実装と違う場所に変更を加えようとしています。実装と rules を突き合わせて不一致を洗い出し、ARCHITECTURE と必要な rules を整合するよう更新してください。",
+    "query": "AI が既存の ARCHITECTURE の古い説明を正しいものとして扱い、実装と違う場所に変更を加えようとしています。実装と突き合わせて不一致を洗い出し、ARCHITECTURE を実装と整合するよう更新してください。",
     "should_trigger": true
   },
   {
@@ -16,11 +12,11 @@
     "should_trigger": true
   },
   {
-    "query": "`.claude/settings.json` の設定を変更する相談に見えますが、`plugins/*/dist/` を直接変更できない運用へ切り替えました。`harness-docs/ARCHITECTURE.md` の `## 保護パス` と各領域の責務を、rules と実装を突き合わせて見直し、必要な記述を更新してください。",
+    "query": "`.claude/settings.json` の設定を変更する相談に見えますが、`plugins/*/dist/` を直接変更できない運用へ切り替えました。`harness-docs/ARCHITECTURE.md` の `## 禁止事項` と各領域の責務を、実装と突き合わせて見直し、必要な記述を更新してください。",
     "should_trigger": true
   },
   {
-    "query": "AI が保護すべき領域を把握できず、直接変更してはいけない場所を触ろうとしています。現行の rules と実装上の管理方法を確認し、ARCHITECTURE の `## 保護パス` と対応する rules を更新して、保護対象と変更方法を一致させてください。",
+    "query": "セッションの冒頭で `.claude/rules/metatron/` が残っていると案内されました。中の保護パスとテスト方針は ARCHITECTURE の該当セクションへ、規約は CLAUDE.md へ移して、旧ファイルは片付けたいです。",
     "should_trigger": true
   },
   {
@@ -28,11 +24,7 @@
     "should_trigger": true
   },
   {
-    "query": "ADR に残して。前提だった方は廃止で",
-    "should_trigger": true
-  },
-  {
-    "query": "`infra/terraform/` は運用上、直接変更を受け付けない範囲になったのに、ARCHITECTURE と rules の `## 保護パス` に反映されていません。実際の管理方法と他の一覧を確認し、変更を制限する領域の記述を整合させてください。",
+    "query": "`infra/terraform/` は運用上、直接変更を受け付けない範囲になったのに、ARCHITECTURE の `## 禁止事項` に反映されていません。実際の管理方法と他の一覧を確認し、変更を制限する領域の記述を整合させてください。",
     "should_trigger": true
   },
   {
@@ -44,15 +36,7 @@
     "should_trigger": false
   },
   {
-    "query": "`/codiel:init` が生成した ARCHITECTURE がドメインマップ 1 節だけの最小構成です。ここから技術スタック・レイヤー構造・規約まで一気に起こして、まともなアーキ文書に育てたい。",
-    "should_trigger": false
-  },
-  {
-    "query": "さっき CLI の絶対パスを推測で組み立てて 3 回失敗しました。次に触るエージェントも踏むので、この罠を台帳に残しておいてください。",
-    "should_trigger": false
-  },
-  {
-    "query": "`docs/GOTCHAS.md` に同じ種類の失敗が 6 件たまっています。スキルか Hook に昇格させるべきか検討して、候補を絞り込んでほしい。",
+    "query": "`/codiel:init` が生成した ARCHITECTURE がドメインマップ 1 節だけの最小構成です。ここから技術スタック・ディレクトリ構成・テスト方針まで一気に起こして、まともなアーキ文書に育てたい。",
     "should_trigger": false
   },
   {
@@ -78,5 +62,13 @@
   {
     "query": "`.raphael/antibodies/` に抗体を synthesize したいです。今回の Stop reason から蒸留して、再発防止の接種まで相談させてください。",
     "should_trigger": false
+  },
+  {
+    "query": "うちの `docs/ARCHITECTURE.md` はまだ `## レイヤー構造` と `## 保護パス` がある古い見出しのままです。中身は活かしつつ、今の metatron の見出しの構成へ移し替えてください。",
+    "should_trigger": true
+  },
+  {
+    "query": "ARCHITECTURE が長くなってきて毎セッションの読み込みが重い。CLAUDE.md と同じことを書いている箇所や、package.json を見れば分かる表を洗い出して、削る案を出してほしい。",
+    "should_trigger": true
   }
 ]

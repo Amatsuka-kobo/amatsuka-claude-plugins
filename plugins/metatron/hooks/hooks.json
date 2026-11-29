@@ -1,18 +1,7 @@
 {
-  "description": "metatron: SessionStart と SubagentStart で ARCHITECTURE/GOTCHAS を注入し、PreToolUse で正本への直接編集を拒否する",
+  "description": "metatron: SessionStart で CLI の絶対パス・更新の案内・指示の置き場を決めるスキルの案内を出し、PreToolUse で ARCHITECTURE への直接編集を拒否する",
   "hooks": {
     "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs\"",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "SubagentStart": [
       {
         "hooks": [
           {
