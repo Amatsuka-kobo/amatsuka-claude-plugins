@@ -9,6 +9,12 @@ description: codiel の指示書(skills・references・commands)や run の手�
 
 ## 採取する
 
+run は 1 本ごとに Docker Sandboxes(sbx)の sandbox を作り、その中で回る。採取の前に次を確かめる。
+
+- `sbx template ls` に `codiel-ab-base:v1` がある。無ければ `python3 tools/codiel_ab.py template` で作る。
+- リポジトリのルートに `sandbox.local.env` があり、`CLAUDE_CODE_OAUTH_TOKEN` に値がある。無ければ、`sandbox.local.example.env` をコピーして値を書くようユーザーに頼む。
+- `sbx` が使えないときは採取せず、ユーザーに伝える。
+
 リポジトリのルートで実行する。次は例示であり、値は実際の内容に置き換える。
 
 ```bash
@@ -28,6 +34,7 @@ setsid nohup python3 tools/codiel_ab.py run \
 - run は 1 本ずつ順に回り、1 本に数時間かかる。セッションから切り離して起動し、ログの `end` の行で進み具合を確かめる。
 - 新しい比較は、まだ無い `--out` で始める。`--out` はリポジトリの外の、再起動で消えない場所に置く。
 - 途中で止まった採取は、同じ引数と同じ `--out` でもう一度実行する。終わった run は採り直されない。
+- ログが `採取を止めた` で終わったときは、sandbox か認証の失敗である。理由を直してから同じ引数で再実行する。
 - 題材は `<out>/work` の下へ複製されるので、元の題材のリポジトリは変わらない。
 
 ## 人への質問に代理で答える規則
@@ -85,7 +92,7 @@ python3 tools/codiel_ab.py ledger --ledger .claude/skills/codiel-ab/assets/ledge
 
 - 報告の前に、比較の結果を台帳に残す。`--title` は同じ日の別の比較と区別できる題にする。
 - 同じコミット同士を比べた結果は、題を「<日付> ぶれの基準(<規模>)」にして残す。
-- codiel の手順・代理回答の規則・題材・モデルの解決先のどれかが変わった後は、ぶれの基準を採り直す。
+- codiel の手順・代理回答の規則・題材・モデルの解決先・sandbox の template のどれかが変わった後は、ぶれの基準を採り直す。
 - `ledger` が出す表は、過去の比較と同じ列で並ぶ。
 
 ## 報告する

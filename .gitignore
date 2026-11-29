@@ -20,7 +20,7 @@ cliproxyapi.config.yaml
 # ローカルファイル
 private/
 *.local.*
-!.claude/settings.local.example.json
+!*.local.example.*
 
 # 会話記録
 docs/chat/

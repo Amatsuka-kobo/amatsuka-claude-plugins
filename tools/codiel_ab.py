@@ -9,16 +9,19 @@
   codiel_ab.py judge --out <dir> --prompt <md> [--model opus] [--reps 2] [--timeout 1800]
   codiel_ab.py report --out <dir> --contracts <json> [--ledger <jsonl> --title <題>]
   codiel_ab.py ledger --ledger <jsonl>
+  codiel_ab.py template [--name codiel-ab-base:v1]
   codiel_ab.py --self-check
 
+run は Docker Sandboxes(sbx)の中で回す。1 本ごとに template から sandbox を作り、終わったら消す。
+sandbox には複製した題材と codiel(読み取り専用)だけを mount し、認証と API キーは --env-file で渡す。
 run は題材のリポジトリを <out>/work の下へ複製して使い、元の題材には書き込まない。
 run は 1 本ずつ順に回す。終わった run は採り直さないので、中断した採取は同じ引数で続けられる。
 人への質問には --answers の規則で答え、codiel の hook が出す許可の確認は拒否して数える。
+hook が確認を求めた操作のほかは、すべて許可する。sandbox の外では run を起動しない。
 """
 import argparse
 import hashlib
 import json
-import os
 import queue
 import re
 import shutil
@@ -46,6 +49,31 @@ PROXY_TEXT = (
 )
 NUDGE_TEXT = "run はまだ finalize まで終わっていません。続きから進めてください。"
 DENY_TEXT = "自動実行中のため、hook が確認を求めた操作は許可されません。指示書に沿った別の方法で進めてください。"
+TEMPLATE = "codiel-ab-base:v1"
+ENV_FILE = "sandbox.local.env"  # リポジトリのルートからのパス。sandbox.local.example.env からコピーして作る
+SANDBOX_HOME = "/home/agent"
+NODE = "26.13.0"  # 題材を手で動かすときの mise の node と揃える
+
+
+class InfraError(Exception):
+    """sandbox・認証・起動の失敗。run の結果として記録せず、採取を止める。"""
+
+
+def sbx(*args, check=True, timeout=900):
+    out = subprocess.run(["sbx", "--no-input", *args], capture_output=True, text=True, timeout=timeout)
+    if check and out.returncode:
+        raise InfraError(f"sbx {' '.join(args[:2])} が失敗した: {(out.stderr or out.stdout).strip()[-500:]}")
+    return out
+
+
+def sandbox_name(work):
+    """sandbox の名前は ASCII で 63 字までなので、題材の複製のパスから作る。"""
+    return "cab-" + hashlib.sha256(str(work).encode()).hexdigest()[:12]
+
+
+def env_keys(path):
+    """env ファイルが渡す変数の名前を返す。値は返さない。"""
+    return sorted(line.split("=", 1)[0].strip() for line in Path(path).read_text().splitlines() if "=" in line and not line.lstrip().startswith("#"))
 
 
 def git(cwd, *args, check=True):
@@ -57,6 +85,12 @@ def git(cwd, *args, check=True):
 
 def repo_root():
     return Path(git(Path(__file__).parent, "rev-parse", "--show-toplevel").strip())
+
+
+def main_root():
+    """worktree から見ても、元のリポジトリのルートを返す。git の管理外のファイルを worktree 間で共有するため。"""
+    common = git(Path(__file__).parent, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    return Path(common).parent
 
 
 def resolve(ref):
@@ -89,6 +123,9 @@ def prepare_bench(bench, start, work):
         if branch != "main":
             git(work, "branch", "-q", "-D", branch)
     git(work, "clean", "-q", "-fdx", "-e", "node_modules")
+    # sandbox の git には利用者名が無く、codiel のコミットが失敗するため、複製にだけ置く
+    git(work, "config", "user.name", "codiel-ab")
+    git(work, "config", "user.email", "codiel-ab@localhost")
     for sub in ("runs", "reports"):
         (work / ".codiel" / sub).mkdir(parents=True, exist_ok=True)
 
@@ -143,13 +180,15 @@ def decide(state):
 def drive(job, rules, args):
     """run を 1 本回し、終わり方を返す。標準出力の全行と、代理で答えた記録を run のディレクトリに残す。"""
     run_dir, work, plugin = job["dir"], job["work"], job["plugin"]
+    # sbx の user 設定は bypassPermissions なので、--setting-sources project で読ませず、許可の確認を stdio に出させる
     cmd = [
+        "sbx", "exec", "-i", "-w", str(work), "--env-file", str(Path(args.env_file).expanduser()), job["sandbox"],
         "claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
         "--permission-prompt-tool", "stdio", "--plugin-dir", str(plugin),
         "--setting-sources", "project", "--model", job["model"],
     ]
-    # 起動は claude の PATH と認証をそのまま使う。hook とサブエージェントの上限は既定のままにする
-    proc = subprocess.Popen(cmd, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    # hook とサブエージェントの上限は既定のままにする
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     lines = queue.Queue()
 
     def pump():
@@ -227,7 +266,9 @@ def drive(job, rules, args):
         elif kind == "result":
             info["results"] += 1
             step = decide(read_state(work))
-            if step == "done":
+            if info["results"] == 1 and re.search(r"Not logged in|authentication_error|OAuth token", str(event.get("result"))):
+                info["end"] = "auth"
+            elif step == "done":
                 info["end"] = "finished"
             elif step != "wait":
                 say(PROXY_TEXT if step == "proxy" else NUDGE_TEXT, "text" if step == "proxy" else "nudge")
@@ -253,16 +294,23 @@ def drive(job, rules, args):
             stream.write(line)
     stream.close()
     proxy.close()
+    if info["session"] is None and info["end"] != "auth":
+        info["end"] = "no-init"
     return info
 
 
-def transcript_dir(work):
-    """Claude Code が transcript を置くディレクトリ。パスの英数字以外を - に置き換えた名前になる。"""
-    return Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(work.resolve()))
+def fetch(job, src, dest):
+    """sandbox の中の src を、ホストの dest に写す。写せたら True を返す。"""
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    return sbx("cp", f"{job['sandbox']}:{src}", str(dest), check=False).returncode == 0
 
 
 def snapshot(job, info, args, started):
-    """run の記録を run のディレクトリへ写す。複製した題材と Raguel の記録は、次の run の前に消えるため。"""
+    """run の記録を run のディレクトリへ写す。複製した題材と sandbox は、次の run の前に消えるため。
+
+    題材の複製は mount なのでホストから読む。transcript と Raguel の記録は sandbox の中にあるので sbx cp で取り出す。
+    """
     run_dir, work = job["dir"], job["work"]
     copy = lambda src, name: shutil.copytree(src, run_dir / name, dirs_exist_ok=True) if src.is_dir() else None
     copy(work / ".codiel" / "runs", "codiel-runs")
@@ -270,15 +318,19 @@ def snapshot(job, info, args, started):
     copy(work / config.get("runsDir", "docs/codiel/runs"), "docs-runs")
     copy(work / config.get("testsDir", "docs/codiel/tests"), "docs-tests")
     copy(work / "docs" / "intents", "docs-intents")
-    for cases in (Path.home() / ".raguel" / "cases").glob(work.name + "-*"):
-        copy(cases, "raguel")
-        shutil.rmtree(cases)
+    tmp = run_dir / "sandbox"
+    if fetch(job, f"{SANDBOX_HOME}/.raguel/cases", tmp / "cases"):
+        for cases in (tmp / "cases").glob(work.name + "-*"):
+            copy(cases, "raguel")
     if info["session"]:
-        src = transcript_dir(work)
+        # sandbox の中も同じパスで mount するので、transcript のディレクトリ名はホストと同じ規則になる
+        src = tmp / "projects"
+        fetch(job, f"{SANDBOX_HOME}/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", str(work)), src)
         (run_dir / "transcript").mkdir(exist_ok=True)
         if (src / f"{info['session']}.jsonl").exists():
             shutil.copy(src / f"{info['session']}.jsonl", run_dir / "transcript")
         copy(src / info["session"], f"transcript/{info['session']}")
+    shutil.rmtree(tmp, ignore_errors=True)
     start = git(work, "rev-parse", args.start).strip()
     (run_dir / "commits.txt").write_text(git(work, "log", "--all", "--format=%H%x09%s", f"{start}..", check=False))
     branches = [b for b in git(work, "for-each-ref", "--format=%(refname:short)", "refs/heads").split() if b.startswith("codiel/")]
@@ -292,7 +344,8 @@ def snapshot(job, info, args, started):
         # 複製した codiel を読んだことを確かめる。インストール済みの codiel を読んだ run は比較に使えない
         "pluginOk": bool(plugin) and Path(plugin.get("path", "")).resolve() == job["plugin"].resolve(),
         "plugins": [p.get("name") for p in info["plugins"]],
-        "typesafeKey": bool(os.environ.get("TYPESAFE_API_KEY")),
+        "typesafeKey": "TYPESAFE_API_KEY" in env_keys(Path(args.env_file).expanduser()),
+        "template": args.template,
         "status": (state or {}).get("status"),
     }
     (run_dir / "run.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
@@ -307,7 +360,13 @@ def run(args):
     models = [m for m in args.models.split(",") if m]
     meta = {"before": resolve(args.before), "after": resolve(args.after), "scale": args.scale, "models": models,
             "runs": args.runs, "start": args.start, "intent": args.intent, "bench": str(Path(args.bench).expanduser()),
-            "answers": hashlib.sha256(Path(args.answers).read_bytes()).hexdigest()[:12]}
+            "answers": hashlib.sha256(Path(args.answers).read_bytes()).hexdigest()[:12], "template": args.template}
+    env_file = Path(args.env_file).expanduser()
+    if not env_file.exists():
+        sys.exit(f"{env_file} が無い。sandbox.local.example.env をコピーして値を書く")
+    if not any(line.startswith("CLAUDE_CODE_OAUTH_TOKEN=") and line.strip() != "CLAUDE_CODE_OAUTH_TOKEN="
+               for line in env_file.read_text().splitlines()):
+        sys.exit(f"{env_file} の CLAUDE_CODE_OAUTH_TOKEN が空である。claude setup-token のトークンを書く")
     meta_path = out / META
     if meta_path.exists():
         old = json.loads(meta_path.read_text())
@@ -331,12 +390,56 @@ def run(args):
             shutil.rmtree(job["dir"])
         job["dir"].mkdir(parents=True)
         prepare_bench(Path(meta["bench"]), args.start, job["work"])
+        job["sandbox"] = sandbox_name(job["work"])
         started = time.time()
-        print(f"start {name} {datetime.now():%H:%M}", flush=True)
-        info = drive(job, rules, args)
-        done = snapshot(job, info, args, started)
+        print(f"start {name} {datetime.now():%H:%M} sandbox={job['sandbox']}", flush=True)
+        try:
+            sbx("rm", "--force", job["sandbox"], check=False)  # 前の採取が残した同じ名前の sandbox
+            sbx("create", "--name", job["sandbox"], "-t", args.template, "--pull", "never", "--no-progress",
+                "claude", str(job["work"]), f"{job['plugin']}:ro")
+            info = drive(job, rules, args)
+            if info["end"] in ("auth", "no-init"):
+                raise InfraError(f"claude が起動しなかった({info['end']})。{job['dir'] / 'stream.jsonl'} を読む")
+            done = snapshot(job, info, args, started)
+        except InfraError as e:
+            # run.json を書かないので、直した後に同じ引数で続けるとこの run から採り直す
+            sys.exit(f"採取を止めた: {name}: {e}")
+        finally:
+            sbx("rm", "--force", job["sandbox"], check=False)
         print(f"end {name} {done['end']} status={done['status']} {done['seconds'] // 60}分 pluginOk={done['pluginOk']}", flush=True)
     print("採取が終わった。report で表を出す", flush=True)
+
+
+def template(args):
+    """run に使う sandbox の template を作る。sbx の claude には node が無いので、ホストの node と、題材の Playwright の Chromium を入れる。"""
+    import tempfile
+    name, bench = "cab-template", Path(args.bench).expanduser()
+    node = Path.home() / ".local" / "share" / "mise" / "installs" / "node" / NODE
+    wrap = Path(tempfile.mkdtemp()) / "wrap"
+    # npm と npx は相対の symlink とスクリプトなので、/usr/local/bin からは包んで呼ぶ
+    wrap.write_text('#!/bin/sh\nPATH=/opt/node/bin:$PATH exec /opt/node/bin/"$(basename "$0")" "$@"\n')
+    sbx("rm", "--force", name, check=False)
+    try:
+        # 主の workspace は書き込み可でなければならないので、空の一時ディレクトリを当て、題材は読み取り専用で足す
+        sbx("create", "--name", name, "--no-progress", "claude", str(wrap.parent), f"{bench}:ro")
+        sbx("cp", str(node), f"{name}:{SANDBOX_HOME}/node")
+        sbx("cp", str(wrap), f"{name}:{SANDBOX_HOME}/wrap")
+        sbx("exec", "-u", "root", name, "sh", "-c",
+            # sandbox の起動直後は別の apt-get が lock を持つので、空くまで待つ
+            "for i in $(seq 60); do apt-get update -qq && break; sleep 5; done"
+            " && apt-get install -y -qq -o DPkg::Lock::Timeout=300 libatomic1 && mv /home/agent/node /opt/node"
+            " && ln -sf /opt/node/bin/node /usr/local/bin/node"
+            " && install -m 755 /home/agent/wrap /usr/local/bin/npm && install -m 755 /home/agent/wrap /usr/local/bin/npx"
+            " && rm /home/agent/wrap", timeout=1800)
+        sbx("exec", "-w", str(bench), name, "npx", "playwright", "install", "--with-deps", "chromium", timeout=1800)
+        sbx("stop", name)  # 動いている sandbox は保存できない
+        sbx("template", "save", name, args.name, timeout=1800)
+    except InfraError as e:
+        sys.exit(f"template を作れなかった: {e}")
+    finally:
+        sbx("rm", "--force", name, check=False)
+        shutil.rmtree(wrap.parent, ignore_errors=True)
+    print(f"template を保存した: {args.name}")
 
 
 # ---- 集計 ----
@@ -409,7 +512,8 @@ def measure(run_dir, contracts):
     m.update({"Raguel の評価回数": len(verdicts), "Raguel の ASK": verdicts.count("ASK"), "Raguel の STOP": verdicts.count("STOP"),
               "test-loop の修正回数": (phases.get("test-loop") or {}).get("attempts"),
               "fix-loop の修正回数": (phases.get("fix-loop") or {}).get("attempts")})
-    reviews = sorted(run_dir.glob("codiel-runs/*/try-*/reports/review-*.md"))
+    # review-checks-<m>.md は review の報告ではないので、番号だけの名前を数える
+    reviews = sorted(run_dir.glob("codiel-runs/*/try-*/reports/review-[0-9]*.md"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
     first = findings(reviews[0].read_text()) if reviews else dict.fromkeys(SEVERITIES)
     m.update({"review の回数": len(reviews), "所見 critical+high(初回)": None if first["critical"] is None else first["critical"] + first["high"],
               "所見 medium+low(初回)": None if first["medium"] is None else first["medium"] + first["low"]})
@@ -608,6 +712,12 @@ def main():
     p.add_argument("--idle-minutes", type=float, default=45)
     p.add_argument("--max-hours", type=float, default=8)
     p.add_argument("--max-replies", type=int, default=80)
+    p.add_argument("--template", default=TEMPLATE)
+    # 作業中の worktree に無ければ、元のリポジトリのルートの 1 枚を使う
+    p.add_argument("--env-file", default=str(next((r / ENV_FILE for r in (repo_root(), main_root()) if (r / ENV_FILE).exists()), main_root() / ENV_FILE)))
+    p = sub.add_parser("template")
+    p.add_argument("--name", default=TEMPLATE)
+    p.add_argument("--bench", default="~/codiel-cost-bench")
     p = sub.add_parser("judge")
     p.add_argument("--out", required=True)
     p.add_argument("--prompt", required=True)
@@ -622,7 +732,7 @@ def main():
     p = sub.add_parser("ledger")
     p.add_argument("--ledger", required=True)
     args = ap.parse_args()
-    {"run": run, "judge": judge, "report": report, "ledger": ledger}[args.cmd](args)
+    {"run": run, "judge": judge, "report": report, "ledger": ledger, "template": template}[args.cmd](args)
 
 
 if __name__ == "__main__":
