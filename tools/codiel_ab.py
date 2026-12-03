@@ -353,9 +353,12 @@ def no_links(directory, names):
     """copytree の ignore に渡す。通常のファイルとディレクトリだけを写す。
 
     リンクは辿るとホストのファイルを読み、残すと後で辿られる。FIFO などの特殊ファイルは、開くと止まったまま戻らない。
+    読めないものは、写すと copytree が途中で失敗し、run の結果を失うので落とす。
     """
     kept = (stat.S_ISREG, stat.S_ISDIR)
-    return [n for n in names if not any(ok(os.lstat(os.path.join(directory, n)).st_mode) for ok in kept)]
+    path = lambda n: os.path.join(directory, n)
+    return [n for n in names
+            if not any(ok(os.lstat(path(n)).st_mode) for ok in kept) or not os.access(path(n), os.R_OK | (os.X_OK if os.path.isdir(path(n)) else 0))]
 
 
 def copy_tree(src, dest, root):
@@ -491,6 +494,8 @@ def run(args):
             sbx("rm", "--force", job["sandbox"], check=False)  # 前の採取が残した同じ名前の sandbox
             sbx("create", "--name", job["sandbox"], "-t", args.template, "--pull", "never", "--no-progress",
                 "claude", str(job["work"]), f"{job['plugin']}:ro")
+            # snapshot が sandbox の中の git で開始コミットを引けるかを、run を回す前に確かめる
+            sgit(job, "rev-parse", "--verify", "-q", f"{args.start}^{{commit}}")
             info = drive(job, rules, args)
             if info["end"] in ("auth", "no-init", "sbx-error"):
                 raise InfraError(f"claude が起動しなかったか、途中で異常終了した({info['end']})。{job['dir'] / 'stream.jsonl'} を読む")
@@ -819,6 +824,13 @@ def self_check():
         os.mkfifo(run_dir / "w" / "d" / "fifo")
         copy_tree(run_dir / "w" / "d", run_dir / "o3", run_dir / "w")
         assert sorted(p.name for p in (run_dir / "o3").iterdir()) == ["a.md"]
+        # 読めないファイルは落とし、copytree を止めない
+        (run_dir / "w" / "d" / "secret").write_text("s")
+        (run_dir / "w" / "d" / "secret").chmod(0)
+        if not os.access(run_dir / "w" / "d" / "secret", os.R_OK):  # root では読めてしまうので確かめない
+            copy_tree(run_dir / "w" / "d", run_dir / "o4", run_dir / "w")
+            assert sorted(p.name for p in (run_dir / "o4").iterdir()) == ["a.md"]
+        (run_dir / "w" / "d" / "secret").chmod(0o600)
         (run_dir / "host" / "s" / "try-1").mkdir(parents=True)
         (run_dir / "host" / "s" / "try-1" / "state.json").write_text('{"status": "leak"}')
         (run_dir / "w" / "runs").symlink_to(run_dir / "host")
