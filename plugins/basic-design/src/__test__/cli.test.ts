@@ -1,11 +1,5 @@
 import { execFile } from "node:child_process"
-import {
-  access,
-  mkdtemp,
-  readdir,
-  readFile,
-  writeFile
-} from "node:fs/promises"
+import { access, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -201,11 +195,20 @@ test("html only", async () => {
 test("out-dir writes outputs there and creates it", async () => {
   const { dir, specPath } = await writeSpec(erSpec)
   const outDir = path.join(dir, "docs", "design", "er")
-  const result = await invoke([specPath, "--out-dir", outDir, "--format", "both"])
+  const result = await invoke([
+    specPath,
+    "--out-dir",
+    outDir,
+    "--format",
+    "both"
+  ])
   expect(result.code).toBe(0)
   expect(expectOneJsonLine(result)).toEqual({
     ok: true,
-    files: [path.join(outDir, "sample.drawio"), path.join(outDir, "sample.html")]
+    files: [
+      path.join(outDir, "sample.drawio"),
+      path.join(outDir, "sample.html")
+    ]
   })
   expect(await readdir(outDir)).toEqual(["sample.drawio", "sample.html"])
 })
