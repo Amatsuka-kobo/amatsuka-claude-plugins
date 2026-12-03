@@ -258,11 +258,11 @@ LSP プラグインは言語ごとに導入が必要だが、cogni-code はプ�
 
 上の表に無いキーは読み飛ばす。公式のサーバー定義をそのまま写して置ける。
 
-内蔵の対応表は次の17件とする。
+内蔵の対応表は次の19件とする。
 
 - `tsc` と `vtsls` を除く上の12件は、`~/.claude/plugins/marketplaces/claude-plugins-official/` にある公式マーケットプレイスの LSP プラグインが、2026-12-04の時点で持つ値を写した。
 - `tsc` と `vtsls` は、TypeScript 7と6以前の両方を設定なしで扱うために加えた。3つの順はユーザーが選んだ。TypeScript 7は言語サーバーを同梱し、`typescript-language-server` では起動に失敗する。6以前の `tsc` は `--lsp` を持たず、即座に終了する。`vtsls` は TypeScript を同梱し、プロジェクトに TypeScript が無くても動く。
-- 下の3件は、ユーザーが言語を指定し、コマンド・拡張子・言語 ID をこちらで決めた。
+- 下の5件は、ユーザーが言語を指定し、コマンド・拡張子・言語 ID をこちらで決めた。`html`・`css`・`json`・`markdown` の4つのコマンドは、npm の `vscode-langservers-extracted` 4.10.0 が提供する。【要確認】この4つは実測しておらず、実装のときに導入して確かめる。
 
 | サーバー名 | コマンドと引数 | 拡張子と言語 ID |
 | --- | --- | --- |
@@ -282,6 +282,8 @@ LSP プラグインは言語ごとに導入が必要だが、cogni-code はプ�
 | `sourcekit-lsp` | `sourcekit-lsp` | `.swift` は `swift` |
 | `html` | `vscode-html-language-server --stdio` | `.html` `.htm` は `html` |
 | `css` | `vscode-css-language-server --stdio` | `.css` は `css`。`.scss` は `scss`。`.less` は `less` |
+| `json` | `vscode-json-language-server --stdio` | `.json` は `json`。`.jsonc` は `jsonc` |
+| `markdown` | `vscode-markdown-language-server --stdio` | `.md` は `markdown` |
 | `bash` | `bash-language-server start` | `.sh` `.bash` は `shellscript` |
 
 - 言語サーバーは、利用者が導入して PATH に置いたものを起動する。同梱も自動取得もしない。ユーザーが選んだ。
