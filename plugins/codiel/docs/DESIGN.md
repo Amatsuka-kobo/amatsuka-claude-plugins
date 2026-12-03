@@ -184,7 +184,7 @@
     として `record_outcome(approved)`。偽なら squash merge・未取り込み・却下を履歴だけでは
     区別できないため、ユーザーに聞いて判定する。
 - **incident(PROCEED したのに実害が出た)だけは自動検知できない**ため、人間が明示的に申告したときに
-  `record_outcome(incident)` を記録する。最も価値の高い失敗判例なので、`.claude/rules/codiel.md` に申告の運用ルールを書く(§9)。
+  `record_outcome(incident)` を記録する。最も価値の高い失敗判例なので、CLAUDE.md の `## Codiel` に申告の運用ルールを書く(§9)。
 
 ### verdict 別ハンドリング
 
@@ -643,14 +643,15 @@ dev-plan のドメインも同じ考え方である。hooks はエージェン�
 機械的に配置し(`.codiel/config.json` は無ければ既定の 2 つのキーで作る)、Raguel の設定は聞き取り(保護パス)の
 回答から `.codiel/config.json` の `raguel` へ書く。以前の版の YAML の設定が残っていれば、承認を得て
 `raguel` へ移し、承認を得て消す。`.gitignore` には `codiel-state gitignore` の `missing` の行を、差分を示して
-承認を得てから足す。運用の規律は
-`assets/rules/codiel.md` を固定文言のまま `.claude/rules/codiel.md` に置き、CLAUDE.md には
-`CLAUDE.example.md` の「## Codiel」セクションをそのまま追記する(既存ファイルは不足分のみ追記。
-旧セクション「## Codiel ハーネス運用ルール」があれば承認を得て取り除く)。
+承認を得てから足す。置き場の地図と運用の規律は、
+`CLAUDE.example.md` の「## Codiel」セクションを固定文言のまま CLAUDE.md に追記する。既存の「## Codiel」が
+同梱の文面と違えば、差分を示して承認を得て置き換える。旧セクション「## Codiel ハーネス運用ルール」があれば
+承認を得て取り除く。以前の版が置いた `.claude/rules/codiel.md` は、「## Codiel」が同梱の文面と一致しているときだけ、
+承認を得て消す(置き換えを断られたまま消すと、規律の置き場が無くなる)。
 ARCHITECTURE は `/codiel:init` の対象ではない。ドメインマップの生成は metatron が行う。codiel は
 ドメインマップを作らない。
 GOTCHAS は `/codiel:init` の対象ではない。codiel は台帳を作らない。
-`/codiel:run` は資産配置を行わず、B + C + D が揃っていることを初期化済みと判定する。B は `.claude/rules/codiel.md` が存在し、かつ `CLAUDE.md` に行全体が(前後の空白を除き)`## Codiel` と一致する行があること。C は `.codiel/config.json` が JSON のオブジェクトとして読め、`raguel` がオブジェクトであること(空のオブジェクトでよい)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。C と D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。以前の版で初期化したプロジェクトは C と D を満たさないので、`/codiel:init` をやり直す(§3)。
+`/codiel:run` は資産配置を行わず、B + C + D が揃っていることを初期化済みと判定する。B は `CLAUDE.md` に行全体が(前後の空白を除き)`## Codiel` と一致する行があること。`/codiel:init` の B は、これに加えて「## Codiel」セクションが同梱の文面と一致し、`.claude/rules/codiel.md` が無いことを見る。C は `.codiel/config.json` が JSON のオブジェクトとして読め、`raguel` がオブジェクトであること(空のオブジェクトでよい)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。C と D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。以前の版で初期化したプロジェクトは C と D を満たさないので、`/codiel:init` をやり直す(§3)。
 
 以下 2 節の見出しは既定パスであり、`metatron.config.json` で変更されうる。
 本節が記す ARCHITECTURE の節構成と GOTCHAS のエントリ書式は執筆当時の設計であり、
@@ -745,17 +746,24 @@ K12 の直後の codiel は、run の中で起きた失敗を何も残さなか�
 - 設計資料(`docs/intents/design/`)に置かないのは、書式が変更の経緯を書かないと決めていて、fix-loop が
   intent-sync の後に走るためである。
 
-### `.claude/rules/codiel.md`(← `assets/rules/codiel.md`)
+### CLAUDE.md の `## Codiel`(← `CLAUDE.example.md`)
 
-Codiel ハーネスを適切に運用するための決まり。ARCHITECTURE は metatron の資産であり、
-codiel はこれに触れないので、rules にも書かない。metatron が有る環境では、この
-存在と扱い方は CLAUDE.md の @メンションと SessionStart の案内文を通して伝わる。
+置き場の地図・入口のコマンド・Codiel ハーネスを適切に運用するための決まりを、1 つのセクションに置く。
+1.1.8 までは決まりを `.claude/rules/codiel.md`(`paths` の指定なし)に分けていた(決定 70)。`paths` の指定の無い
+rules も毎セッション読み込まれるので分ける利点が無く、地図と内容が重なっていたため、CLAUDE.md に統一した
+(2026-12-04 ユーザー判断、Issue #116)。固定文言は `CLAUDE.example.md` の「## Codiel」セクションを参照。
+
+ARCHITECTURE は metatron の資産であり、codiel はこれに触れないので、このセクションにも書かない。
+metatron が有る環境では、その存在と扱い方は CLAUDE.md の @メンションと SessionStart の案内文を通して伝わる。
+
+置き場の地図: intent 文書・持続層・run の状態・テスト仕様書・保護パスの置き場と、
+`/codiel:run`・`/codiel:init`・`/codiel:test` の入口を示す。
 
 文書の扱い:
 
 - intent 文書(`docs/intents/`)の原文のセクション(`## ASIS` / `## TOBE`)はユーザーの言葉のまま
   にし、要約・書き換えをせず、日付・話者・出所つきで末尾に追記する
-- 持続層(`docs/intents/domains/`)は intent-sync フェーズでだけ書き換える。例外は、finalize で失敗の記録を
+- 持続層(`docs/intents/domains/`・`docs/intents/design/`)は intent-sync フェーズでだけ書き換える。例外は、finalize で失敗の記録を
   書き足すことである
 - テスト仕様書(`<testsDir>/`)は機能の一部。機能を変えたら仕様書とケースも更新する
 
@@ -772,20 +780,11 @@ ARCHITECTURE / GOTCHAS を読む規律と、失敗を台帳へ記録する手順
 `orchestrating-runs` に残るのは、§0 のドメインマップの抽出と、review の単位へ ARCHITECTURE のパスを渡す
 作業の契約の行だけである。
 
-### CLAUDE.md の `## Codiel`(← `CLAUDE.example.md`)
-
-CLAUDE.md はセッションの最初にだけ読まれるので、規律の全文ではなく置き場の地図と入口の
-コマンドだけを置く。intent 文書・持続層・run の状態・テスト仕様書・保護パスの置き場と、
-`/codiel:run`・`/codiel:init`・`/codiel:test` の入口を示す(固定文言は `CLAUDE.example.md` の
-「## Codiel」セクションを参照)。
-
 ## 10. ディレクトリ構成(プラグイン側)
 
 ```
 plugins/codiel/
   .claude-plugin/plugin.json
-  assets/
-    rules/codiel.md             # `/codiel:init` が `.claude/rules/codiel.md` へ置く雛形(決定 70)
   commands/
     init.md                    # /codiel:init(薄い入口。initializing-harness を起動)
     run.md                     # /codiel:run [<Issue番号> | <intentパス>](薄い入口。orchestrating-runs を起動)
