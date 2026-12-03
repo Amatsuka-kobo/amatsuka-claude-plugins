@@ -27,6 +27,7 @@ import os
 import queue
 import re
 import shutil
+import stat
 import statistics
 import subprocess
 import sys
@@ -138,10 +139,17 @@ def prepare_bench(bench, start, work):
         (work / ".codiel" / sub).mkdir(parents=True, exist_ok=True)
 
 
-def latest_state(runs):
-    """runs の下で最後に更新された state を返す。無ければ None。run の中の判定と集計で同じ選び方をする。"""
-    # エージェントが置いたリンクを辿ってホストのファイルを読まないよう、リンクの state は選ばない
-    files = sorted((p for p in runs.glob("*/try-*/state.json") if not p.is_symlink()), key=lambda p: p.stat().st_mtime)
+def inside(path, root):
+    """path が、途中のリンクを解いても root の中にあれば True を返す。"""
+    return path.resolve().is_relative_to(root.resolve())
+
+
+def latest_state(runs, root):
+    """runs の下で最後に更新された state を返す。無ければ None。run の中の判定と集計で同じ選び方をする。
+
+    エージェントが置いたリンクを辿ってホストのファイルを読まないよう、root の外に解決される state は選ばない。
+    """
+    files = sorted((p for p in runs.glob("*/try-*/state.json") if inside(p, root) and p.is_file()), key=lambda p: p.stat().st_mtime)
     if not files:
         return None
     try:
@@ -152,7 +160,7 @@ def latest_state(runs):
 
 def read_state(work):
     """複製した題材の中で、最後に更新された run の state を返す。無ければ None。"""
-    return latest_state(work / ".codiel" / "runs")
+    return latest_state(work / ".codiel" / "runs", work)
 
 
 def answer(questions, rules, scale):
@@ -342,62 +350,78 @@ def fetch(job, src, dest):
 
 
 def no_links(directory, names):
-    """copytree の ignore に渡す。シンボリックリンクを写さない。辿るとホストのファイルを読み、残すと後で辿られる。"""
-    return [n for n in names if os.path.islink(os.path.join(directory, n))]
+    """copytree の ignore に渡す。通常のファイルとディレクトリだけを写す。
+
+    リンクは辿るとホストのファイルを読み、残すと後で辿られる。FIFO などの特殊ファイルは、開くと止まったまま戻らない。
+    """
+    kept = (stat.S_ISREG, stat.S_ISDIR)
+    return [n for n in names if not any(ok(os.lstat(os.path.join(directory, n)).st_mode) for ok in kept)]
 
 
 def copy_tree(src, dest, root):
     """root の中にある src だけを、シンボリックリンクを除いて dest へ写す。"""
-    if src.is_symlink() or not src.is_dir() or not src.resolve().is_relative_to(root.resolve()):
+    if src.is_symlink() or not src.is_dir() or not inside(src, root):
         return
     shutil.copytree(src, dest, dirs_exist_ok=True, ignore=no_links)
 
 
-def sgit(job, *args):
+def sgit(job, *args, check=True):
     """sandbox の中で git を動かす。題材の複製はエージェントが .git/config を書き換えられるので、ホストの git で読まない。"""
     out = sbx("exec", "-w", str(job["work"]), job["sandbox"], "git", *args, check=False)
+    if check and out.returncode:
+        raise InfraError(f"sandbox の中の git {' '.join(args[:1])} が失敗した: {out.stderr.strip()[-300:]}")
     return out.stdout if out.returncode == 0 else ""
 
 
 def snapshot(job, info, args, started):
     """run の記録を run のディレクトリへ写す。複製した題材と sandbox は、次の run の前に消えるため。
 
-    題材の複製は mount なのでホストから読む。transcript と Raguel の記録は sandbox の中にあるので sbx cp で取り出す。
-    git は sandbox を消す前に、sandbox の中で動かす。
+    sandbox を使う作業(sbx cp での取り出しと git)を先に済ませ、sandbox を止めてからホストで写す。
+    止めた後は中のプロセスが題材の複製を書き換えないので、検査と複製の間にリンクへ差し替えられない。
     """
     run_dir, work = job["dir"], job["work"]
+    tmp = run_dir / "sandbox"
+    fetched = fetch(job, f"{SANDBOX_HOME}/.raguel/cases", tmp / "cases")
+    if info["session"]:
+        # sandbox の中も同じパスで mount するので、transcript のディレクトリ名はホストと同じ規則になる
+        fetch(job, f"{SANDBOX_HOME}/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", str(work)), tmp / "projects")
+    start = sgit(job, "rev-parse", "--verify", "-q", f"{args.start}^{{commit}}", check=False).strip()
+    if not start:
+        raise InfraError(f"sandbox の中で開始コミット {args.start} を引けなかった")
+    commits = sgit(job, "log", "--all", "--format=%H%x09%s", f"{start}..")
+    # run が切ったブランチは state に記録されている。state はエージェントが書けるので、名前の形とブランチの実在を確かめる
+    branch = str((read_state(work) or {}).get("branch") or "")
+    exists = lambda ref: bool(sgit(job, "rev-parse", "--verify", "-q", ref, check=False).strip())
+    tip = f"refs/heads/{branch}" if re.fullmatch(r"codiel/[\w./-]+", branch) and exists(f"refs/heads/{branch}") else "refs/heads/main"
+    if not exists(tip):
+        raise InfraError("sandbox の中で比べるブランチを引けなかった")
+    diff = sgit(job, "diff", "--no-ext-diff", "--no-textconv", start, tip, "--", ".", ":!docs/codiel", ":!.codiel")
+    sbx("stop", job["sandbox"])
     copy_tree(work / ".codiel" / "runs", run_dir / "codiel-runs", work)
     config_path = work / ".codiel" / "config.json"
-    config = {} if config_path.is_symlink() else json.loads(config_path.read_text())
+    try:
+        config = json.loads(config_path.read_text()) if inside(config_path, work) and config_path.is_file() else {}
+    except ValueError:
+        config = {}
     # runsDir と testsDir が題材の外を指しても、copy_tree が写さない
-    copy_tree(work / config.get("runsDir", "docs/codiel/runs"), run_dir / "docs-runs", work)
-    copy_tree(work / config.get("testsDir", "docs/codiel/tests"), run_dir / "docs-tests", work)
+    copy_tree(work / str(config.get("runsDir", "docs/codiel/runs")), run_dir / "docs-runs", work)
+    copy_tree(work / str(config.get("testsDir", "docs/codiel/tests")), run_dir / "docs-tests", work)
     copy_tree(work / "docs" / "intents", run_dir / "docs-intents", work)
-    tmp = run_dir / "sandbox"
-    if fetch(job, f"{SANDBOX_HOME}/.raguel/cases", tmp / "cases"):
+    if fetched:
         for cases in (tmp / "cases").glob(work.name + "-*"):
             copy_tree(cases, run_dir / "raguel", tmp)
     if info["session"]:
-        # sandbox の中も同じパスで mount するので、transcript のディレクトリ名はホストと同じ規則になる
         src = tmp / "projects"
-        fetch(job, f"{SANDBOX_HOME}/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", str(work)), src)
         main = src / f"{info['session']}.jsonl"
         if main.is_symlink() or not main.is_file():
-            # transcript が無いとコストを採れない。sandbox が消える前に止め、この run を採り直させる
+            # transcript が無いとコストを採れない。run.json を書かずに止め、この run を採り直させる
             raise InfraError(f"sandbox から transcript を取り出せなかった: {info['session']}")
         (run_dir / "transcript").mkdir(exist_ok=True)
         shutil.copy(main, run_dir / "transcript")
         copy_tree(src / info["session"], run_dir / "transcript" / info["session"], tmp)
     shutil.rmtree(tmp, ignore_errors=True)
-    start = sgit(job, "rev-parse", "--verify", "-q", f"{args.start}^{{commit}}").strip()
-    if not start:
-        raise InfraError(f"sandbox の中で開始コミット {args.start} を引けなかった")
-    (run_dir / "commits.txt").write_text(sgit(job, "log", "--all", "--format=%H%x09%s", f"{start}.."))
-    # run が切ったブランチは state に記録されている。state はエージェントが書けるので、名前の形とブランチの実在を確かめる
-    branch = str((read_state(work) or {}).get("branch") or "")
-    ok = re.fullmatch(r"codiel/[\w./-]+", branch) and sgit(job, "rev-parse", "--verify", "-q", f"refs/heads/{branch}").strip()
-    tip = f"refs/heads/{branch}" if ok else "refs/heads/main"
-    (run_dir / "diff.patch").write_text(sgit(job, "diff", "--no-ext-diff", "--no-textconv", start, tip, "--", ".", ":!docs/codiel", ":!.codiel"))
+    (run_dir / "commits.txt").write_text(commits)
+    (run_dir / "diff.patch").write_text(diff)
     plugin = next((p for p in info["plugins"] if p.get("name") == "codiel"), None)
     state = read_state(work)
     meta = {
@@ -571,7 +595,7 @@ def empty_contracts(run_dir, contracts):
 def measure(run_dir, contracts):
     """run 1 本の指標を返す。採れなかった指標は None にする。"""
     meta = json.loads((run_dir / "run.json").read_text())
-    state = latest_state(run_dir / "codiel-runs") or {}  # copytree は更新時刻を保つ
+    state = latest_state(run_dir / "codiel-runs", run_dir) or {}  # copytree は更新時刻を保つ
     phases = state.get("phases") or {}
     transcript = bool(meta["session"]) and (run_dir / "transcript" / f"{meta['session']}.jsonl").exists()
     # transcript の無い run はコストを採れないので、比較に使えない
@@ -719,8 +743,11 @@ def judge(args):
             sides = {"A": "after" if flip else "before", "B": "before" if flip else "after"}
             # 判定役が上の階層を探ると前後が分かるので、<out> の外の一時ディレクトリで判定させる
             work = Path(tempfile.mkdtemp(prefix="cab-judge-"))
+            # 成果物はエージェントが書いた文章なので、判定役が中の指示に従っても作業ディレクトリの外を読めないようにする。
+            # Read を許可に入れると外も読めるので入れない。作業ディレクトリの中は許可なしで読める
             cmd = ["claude", "-p", prompt, "--model", args.model, "--setting-sources", "project", "--strict-mcp-config",
-                   "--allowedTools", "Read,Grep,Glob", "--output-format", "json", "--no-session-persistence"]
+                   "--disallowedTools", "Bash,Write,Edit,NotebookEdit,WebFetch,WebSearch,Agent",
+                   "--output-format", "json", "--no-session-persistence"]
             try:
                 for side, label in sides.items():
                     src = out / "runs" / label / before.name
@@ -788,6 +815,14 @@ def self_check():
         assert sorted(p.name for p in (run_dir / "o1").iterdir()) == ["a.md"]
         copy_tree(run_dir / "w" / "d" / ".." / "..", run_dir / "o2", run_dir / "w")
         assert not (run_dir / "o2").exists()
+        # FIFO は写さない。途中のディレクトリがリンクの state は読まない
+        os.mkfifo(run_dir / "w" / "d" / "fifo")
+        copy_tree(run_dir / "w" / "d", run_dir / "o3", run_dir / "w")
+        assert sorted(p.name for p in (run_dir / "o3").iterdir()) == ["a.md"]
+        (run_dir / "host" / "s" / "try-1").mkdir(parents=True)
+        (run_dir / "host" / "s" / "try-1" / "state.json").write_text('{"status": "leak"}')
+        (run_dir / "w" / "runs").symlink_to(run_dir / "host")
+        assert latest_state(run_dir / "w" / "runs", run_dir / "w") is None
     # 2026-12-04 に sandbox で、Write に ask を返す hook を当てて採った要求の形
     hook_req = {"subtype": "can_use_tool", "tool_name": "Write", "decision_reason": "probe ask", "decision_reason_type": "hook",
                 "decision_reason_hook_event": "PreToolUse", "decision_reason_hook_source": "plugin:askprobe"}
