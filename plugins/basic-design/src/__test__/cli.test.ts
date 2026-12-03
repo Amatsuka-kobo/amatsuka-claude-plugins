@@ -1,5 +1,11 @@
 import { execFile } from "node:child_process"
-import { access, mkdtemp, readFile, writeFile } from "node:fs/promises"
+import {
+  access,
+  mkdtemp,
+  readdir,
+  readFile,
+  writeFile
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -99,7 +105,7 @@ test("usage failure", async () => {
   expect(expectOneJsonLine(result)).toEqual({
     ok: false,
     errors: [
-      "usage: node design-gen.mjs <spec.json> --format <drawio|html|both>"
+      "usage: node design-gen.mjs <spec.json> --format <drawio|html|both> [--out-dir <dir>]"
     ]
   })
 })
@@ -190,6 +196,39 @@ test("html only", async () => {
   expect(await readFile(path.join(dir, "sample.html"), "utf8")).toMatch(
     /^<!doctype html>/
   )
+})
+
+test("out-dir writes outputs there and creates it", async () => {
+  const { dir, specPath } = await writeSpec(erSpec)
+  const outDir = path.join(dir, "docs", "design", "er")
+  const result = await invoke([specPath, "--out-dir", outDir, "--format", "both"])
+  expect(result.code).toBe(0)
+  expect(expectOneJsonLine(result)).toEqual({
+    ok: true,
+    files: [path.join(outDir, "sample.drawio"), path.join(outDir, "sample.html")]
+  })
+  expect(await readdir(outDir)).toEqual(["sample.drawio", "sample.html"])
+})
+
+test("out-dir before spec", async () => {
+  const { dir, specPath } = await writeSpec(erSpec)
+  const outDir = path.join(dir, "out")
+  const result = await invoke(["--out-dir", outDir, specPath])
+  expect(result.code).toBe(0)
+  expect(expectOneJsonLine(result).files).toEqual([
+    path.join(outDir, "sample.drawio"),
+    path.join(outDir, "sample.html")
+  ])
+})
+
+test("missing out-dir value", async () => {
+  const { specPath } = await writeSpec(erSpec)
+  const result = await invoke([specPath, "--out-dir"])
+  expect(result.code).toBe(1)
+  expect(expectOneJsonLine(result)).toEqual({
+    ok: false,
+    errors: ["--out-dir: 出力先のディレクトリを指定してください"]
+  })
 })
 
 test.each([
