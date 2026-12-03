@@ -104,7 +104,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/aggregate.mjs" [--days <n>] [--since <YYYY-M
 | --- | --- |
 | hook_success | stdout が JSON なら `hookSpecificOutput.additionalContext`。JSON でなく、イベントが SessionStart か UserPromptSubmit なら `content`(無ければ stdout)。それ以外は注入文なし |
 | hook_blocking_error | `blockingError.blockingError` |
-| hook_additional_context | `content` の各要素。同じセッションで同じ `hookEvent` の hook_success が 1 件も無いときだけ使う |
+| hook_additional_context | `content` の各要素。同じ記録のファイルで同じ `hookEvent` の hook_success が 1 件も無いときだけ使う。SubagentStart の hook_success と hook_additional_context は、どちらもサブエージェントの記録に残る |
 
 - hook_additional_context の使い方は、レビューで実データの全件と照らし、二重計上が起きないことを確かめた。SessionStart・Stop・SubagentStart の本文は hook_success の本文と同じか一部なので、hook_success が 1 件でもあれば捨ててよい。
 - stop_hook_summary は使わない。添字で hook と本文を対応付けられないためである。
@@ -136,9 +136,11 @@ hook_success と hook_blocking_error は、`hookEvent` と `command` を、定�
 - `command` が `/^command hook( \d+)?$/` に当たるラベルは `unknown` とする。ラベルはイベントの中の順番しか表さず、別の hook が同じ組に入り得るので、`distinctContents` と `sameEveryTime` を null にする。
 - hook_additional_context はコマンドを持たないので、次の順で推定する。
   1. `hookKinds` に `<plugin>@<marketplace>` の形の名前があれば、それとする。
-  2. 本文を候補のプラグインのファイルと照らす。候補は、そのイベントの hook を定義する有効なプラグインと、その古いバージョンである。照らすのはテキストファイル(`.mjs`・`.js`・`.cjs`・`.ts`・`.sh`・`.py`・`.md`・`.json`、1 ファイル 1MB まで)である。本文の先頭から 12 コードポイント以上の連続した区間を取り、その区間を含むファイルを持つプラグインが 1 つだけなら、それとする。区間は、本文の先頭の行を、括弧や引用符や空白の手前で切って作る。実行時に文字列を連結して組み立てる注入文も、固定の部分で当たる。
+  2. 本文を候補のプラグインのファイルと照らす。候補は、そのイベントの hook を定義する有効なプラグインと、その古いバージョンである。照らすのはテキストファイル(`.mjs`・`.js`・`.cjs`・`.ts`・`.sh`・`.py`・`.md`・`.json`、1 ファイル 1MB まで)である。本文の最初の行を、括弧・引用符・空白・句読点で区間に切り、6 コードポイント以上の区間を長い順に照らす。その区間を含むファイルを持つプラグインが 1 つだけなら、それとする。実行時に文字列を連結して組み立てる注入文も、固定の部分で当たる。例として「原始人モード有効 (通常)。」は「原始人モード有効」(8 コードポイント)で照らす。
   3. 絞れなければ `unknown` とし、候補と本文の先頭 40 コードポイント(`excerpt`)を返す。利用者の判断(2026-12-04)により、`unknown` のときに限って本文の先頭を出力に載せる。
+- `ambiguous` になった注入文は、上の 2 の照合を候補のプラグインの中だけで行い、1 つに絞れたら `inferred` にする。
 - 照合は今の設定とキャッシュで行うので、キャッシュからも消えたプラグインの hook は `unknown` になる。報告の側でそう注記する。
+- 2026-12-04 にこのリポジトリの記録(既定の 30 日)で試すと、UserPromptSubmit の注入 2,645 件はすべて `inferred` になった。`unknown` に残ったのは 2.1.319 のラベルと、更新で消えた metatron の SubagentStart の hook(525 件)である。
 
 ## 7. トークンは message.id で重複を除き、主要・サブエージェント・advisor を分ける
 
@@ -240,8 +242,8 @@ plugins/raziel/
     ├── lib/records.ts           JSONL を 1 行ずつ読み、レコードを分類する
     ├── lib/hook-sources.ts      hook の定義の一覧と出どころの割り出し
     ├── lib/summarize.ts         集計
-    ├── lib/__test__/*.test.ts
-    ├── __test__/aggregate.test.ts   入口の統合テスト
+    ├── __test__/aggregate.test.ts   入口の統合テスト(fixtures で全モジュールを通す)
+    ├── __test__/helpers/fixture.ts  fixtures を一時ディレクトリへ写し、パスを埋める
     └── fixtures/                形だけを写した記録と、設定・プラグインの固定データ
 ```
 
