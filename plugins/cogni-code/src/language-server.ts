@@ -46,6 +46,8 @@ export type SyncResult = {
 }
 
 const STDERR_TAIL_LINES = 20
+/** 標準エラー出力の1行のうち、保持する末尾の文字数 */
+const STDERR_LINE_CHARS = 8192
 const MAX_OPEN_DOCUMENTS = 50
 const MAX_RETRIES = 3
 const CONTENT_MODIFIED = -32801
@@ -81,17 +83,18 @@ type OpenDocument = {
   usedAt: number
 }
 
-/** 標準エラー出力の末尾の行だけを保持する */
+/** 標準エラー出力の末尾の行だけを保持する。改行の無い長い出力は、行の末尾だけを残す */
 class StderrTail {
   private lines: string[] = []
   private partial = ""
 
   push(chunk: string): void {
     const parts = (this.partial + chunk).split("\n")
-    this.partial = parts.pop() ?? ""
-    this.lines.push(...parts)
-    if (this.lines.length > STDERR_TAIL_LINES)
+    this.partial = (parts.pop() ?? "").slice(-STDERR_LINE_CHARS)
+    for (const line of parts) this.lines.push(line.slice(-STDERR_LINE_CHARS))
+    if (this.lines.length > STDERR_TAIL_LINES) {
       this.lines = this.lines.slice(-STDERR_TAIL_LINES)
+    }
   }
 
   text(): string {
@@ -129,25 +132,40 @@ export class LanguageServer {
     private readonly timings: Timings,
     private readonly child: ChildProcess,
     private readonly stderr: StderrTail,
-    closed: Promise<void>
+    /** 標準入出力がすべて閉じたら解決する。子プロセスがパイプを握っていると解決しない */
+    private readonly closed: Promise<void>
   ) {
     this.name = definition.name
-    // biome-ignore lint/style/noNonNullAssertion: stdio を pipe で起動している
-    this.connection = new JsonRpcConnection(child.stdout!, child.stdin!)
+    this.connection = new JsonRpcConnection(
+      // biome-ignore lint/style/noNonNullAssertion: stdio を pipe で起動している
+      child.stdout!,
+      // biome-ignore lint/style/noNonNullAssertion: stdio を pipe で起動している
+      child.stdin!,
+      // 出力が壊れた言語サーバーは読み続けられない。止めて、次の呼び出しで起動し直させる
+      () => this.kill("SIGKILL")
+    )
     this.connection.onRequest((method, params) => this.answer(method, params))
     this.connection.onNotification((method, params) =>
       this.receive(method, params)
     )
-    this.exited = closed.then(() => {
-      this.exitedFlag = true
-      this.connection.close(new ServerExitedError(this.name))
+    // 終了は exit で判定する。close は、言語サーバーの子プロセスがパイプを握っていると来ない
+    this.exited = new Promise<void>((resolve) => {
+      child.once("exit", () => {
+        this.exitedFlag = true
+        this.connection.close(new ServerExitedError(this.name))
+        // 同じプロセスグループに残った子プロセスを止める
+        this.kill("SIGKILL")
+        resolve()
+      })
     })
   }
 
   static async start(
     definition: ServerDefinition,
     root: string,
-    timings: Timings
+    timings: Timings,
+    /** 中断されたら、起動中のプロセスを止めて StartError で失敗する */
+    signal?: AbortSignal
   ): Promise<LanguageServer> {
     const fail = (failure: StartFailure, detail: string) =>
       new StartError(definition.name, definition.command, failure, detail)
@@ -195,6 +213,9 @@ export class LanguageServer {
       stderr,
       closed
     )
+    const abort = () => server.kill("SIGKILL")
+    if (signal?.aborted) abort()
+    signal?.addEventListener("abort", abort, { once: true })
     const rootUri = pathToFileURL(root).href
     const startupMs = definition.startupTimeout ?? timings.startupMs
     const params: Record<string, unknown> = {
@@ -212,16 +233,16 @@ export class LanguageServer {
       }>("initialize", params, startupMs)
       server.capabilitiesValue = result?.capabilities ?? {}
     } catch (err) {
-      if (err instanceof ServerExitedError) {
-        await closed
-        throw fail("exited", stderr.text())
-      }
-      server.kill("SIGKILL")
-      await closed
+      if (!(err instanceof ServerExitedError)) server.kill("SIGKILL")
+      // 標準エラー出力を読み切るのを待つ。パイプを握る子プロセスが残っても、上限で打ち切る
+      await server.drainStderr()
+      if (err instanceof ServerExitedError) throw fail("exited", stderr.text())
       if (err instanceof JsonRpcError) {
         throw fail("initialize-error", `${err.message}\n${stderr.text()}`)
       }
       throw fail("timeout", stderr.text())
+    } finally {
+      signal?.removeEventListener("abort", abort)
     }
     server.connection.notify("initialized", {})
     if (definition.settings !== undefined) {
@@ -270,7 +291,10 @@ export class LanguageServer {
       if (openFile === file) continue
       let current: string | undefined
       try {
-        current = (await fs.readFile(openFile)).toString("utf8")
+        // 通常のファイルでなくなった文書(FIFO など)は、読むと止まるので消えたものとして扱う
+        if ((await fs.stat(openFile)).isFile()) {
+          current = (await fs.readFile(openFile)).toString("utf8")
+        }
       } catch {
         current = undefined
       }
@@ -398,7 +422,23 @@ export class LanguageServer {
     this.kill("SIGTERM")
     if (await waitExit()) return
     this.kill("SIGKILL")
-    await this.exited
+    await waitExit()
+    // 別のセッションへ抜けた子プロセスがパイプを握っていても、こちらの読み口は閉じる
+    this.child.stdout?.destroy()
+    this.child.stderr?.destroy()
+    this.child.stdin?.destroy()
+  }
+
+  /** 標準入出力が閉じるのを、停止の1段階の上限まで待つ */
+  private async drainStderr(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([
+      this.closed,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, this.timings.stopStepMs)
+      })
+    ])
+    clearTimeout(timer)
   }
 
   /** プロセスグループにシグナルを送る。既に居なければ何もしない */

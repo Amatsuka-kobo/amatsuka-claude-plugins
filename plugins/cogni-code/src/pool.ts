@@ -21,6 +21,14 @@ export class AllCandidatesFailedError extends Error {
   }
 }
 
+/** 停止した Pool に呼び出しが来た */
+export class PoolStoppedError extends Error {
+  constructor() {
+    super("cogni-code は停止の処理中である")
+    this.name = "PoolStoppedError"
+  }
+}
+
 type Entry = {
   /** 起動の結果。同じ組への同時の呼び出しが共有する */
   starting: Promise<LanguageServer>
@@ -38,6 +46,8 @@ type Entry = {
 export class Pool {
   private readonly entries = new Map<string, Entry>()
   private idleTimer: NodeJS.Timeout | undefined
+  /** stopAll で中断する。起動中の言語サーバーを止め、候補の切り替えを打ち切る */
+  private readonly aborter = new AbortController()
 
   constructor(private readonly timings: Timings) {}
 
@@ -55,6 +65,7 @@ export class Pool {
     candidates: ServerDefinition[],
     fn: (server: LanguageServer) => Promise<T>
   ): Promise<T> {
+    if (this.aborter.signal.aborted) throw new PoolStoppedError()
     const { entry, server } = await this.acquire(root, candidates)
     entry.active++
     const previous = entry.tail
@@ -66,7 +77,15 @@ export class Pool {
       await previous
       // 待っている間に終了したプロセスには、fn を呼ばない
       if (server.hasExited) throw new ServerExitedError(server.name)
-      return await fn(server)
+      // fn がリクエストを待っていなくても、プロセスの終了で失敗させる
+      const result = fn(server)
+      result.catch(() => {})
+      return await Promise.race([
+        result,
+        server.exited.then(() => {
+          throw new ServerExitedError(server.name)
+        })
+      ])
     } finally {
       entry.active--
       entry.lastDone = Date.now()
@@ -76,6 +95,7 @@ export class Pool {
 
   async stopAll(): Promise<void> {
     this.stopIdleTimer()
+    this.aborter.abort()
     const entries = [...this.entries.values()]
     this.entries.clear()
     await Promise.all(
@@ -102,6 +122,8 @@ export class Pool {
     }
     const failures: StartError[] = []
     for (const candidate of candidates) {
+      // 停止した後は、次の候補を起動しない
+      if (this.aborter.signal.aborted) throw new PoolStoppedError()
       const key = this.key(root, candidate.name)
       let entry = this.entries.get(key)
       if (entry?.server?.hasExited) {
@@ -125,7 +147,12 @@ export class Pool {
     root: string
   ): Entry {
     const entry: Entry = {
-      starting: LanguageServer.start(definition, root, this.timings),
+      starting: LanguageServer.start(
+        definition,
+        root,
+        this.timings,
+        this.aborter.signal
+      ),
       server: undefined,
       tail: Promise.resolve(),
       active: 0,

@@ -37719,9 +37719,15 @@ var JsonRpcTimeoutError = class extends Error {
 var METHOD_NOT_FOUND = -32601;
 var INTERNAL_ERROR = -32603;
 var HEADER_END = Buffer.from("\r\n\r\n");
+var MAX_MESSAGE_BYTES = 256 * 1024 * 1024;
 var JsonRpcConnection = class {
-  constructor(input2, output2) {
+  /**
+   * onBroken は、相手の出力が壊れていて読み続けられないときに1度だけ呼ばれる。
+   * 呼ばれた時点で接続は閉じてあり、待っていたリクエストは同じ error で失敗している。
+   */
+  constructor(input2, output2, onBroken) {
     this.output = output2;
+    this.onBroken = onBroken;
     input2.on(
       "data",
       (chunk) => this.receive(Buffer.from(chunk))
@@ -37732,6 +37738,7 @@ var JsonRpcConnection = class {
     });
   }
   output;
+  onBroken;
   static {
     __name(this, "JsonRpcConnection");
   }
@@ -37799,6 +37806,7 @@ var JsonRpcConnection = class {
     }
   }
   receive(chunk) {
+    if (this.closedWith) return;
     this.buffer = Buffer.concat([this.buffer, chunk]);
     for (; ; ) {
       const headerEnd = this.buffer.indexOf(HEADER_END);
@@ -37810,6 +37818,15 @@ var JsonRpcConnection = class {
         this.buffer = this.buffer.subarray(bodyStart);
         continue;
       }
+      if (length > MAX_MESSAGE_BYTES) {
+        const error62 = new Error(
+          `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C ${length} \u30D0\u30A4\u30C8\u306E\u30E1\u30C3\u30BB\u30FC\u30B8\u3092\u5BA3\u8A00\u3057\u305F\u3002\u51FA\u529B\u304C\u58CA\u308C\u3066\u3044\u308B`
+        );
+        this.buffer = Buffer.alloc(0);
+        this.close(error62);
+        this.onBroken?.(error62);
+        return;
+      }
       if (this.buffer.length < bodyStart + length) return;
       const body = this.buffer.subarray(bodyStart, bodyStart + length).toString("utf8");
       this.buffer = this.buffer.subarray(bodyStart + length);
@@ -37819,7 +37836,11 @@ var JsonRpcConnection = class {
       } catch {
         continue;
       }
-      this.dispatch(message);
+      if (typeof message !== "object" || message === null) continue;
+      try {
+        this.dispatch(message);
+      } catch {
+      }
     }
   }
   dispatch(message) {
@@ -37883,6 +37904,7 @@ var ServerExitedError = class extends Error {
   }
 };
 var STDERR_TAIL_LINES = 20;
+var STDERR_LINE_CHARS = 8192;
 var MAX_OPEN_DOCUMENTS = 50;
 var MAX_RETRIES = 3;
 var CONTENT_MODIFIED = -32801;
@@ -37915,10 +37937,11 @@ var StderrTail = class {
   partial = "";
   push(chunk) {
     const parts = (this.partial + chunk).split("\n");
-    this.partial = parts.pop() ?? "";
-    this.lines.push(...parts);
-    if (this.lines.length > STDERR_TAIL_LINES)
+    this.partial = (parts.pop() ?? "").slice(-STDERR_LINE_CHARS);
+    for (const line of parts) this.lines.push(line.slice(-STDERR_LINE_CHARS));
+    if (this.lines.length > STDERR_TAIL_LINES) {
       this.lines = this.lines.slice(-STDERR_TAIL_LINES);
+    }
   }
   text() {
     const all = this.partial === "" ? this.lines : [...this.lines, this.partial];
@@ -37933,15 +37956,27 @@ var LanguageServer = class _LanguageServer {
     this.timings = timings;
     this.child = child;
     this.stderr = stderr;
+    this.closed = closed;
     this.name = definition.name;
-    this.connection = new JsonRpcConnection(child.stdout, child.stdin);
+    this.connection = new JsonRpcConnection(
+      // biome-ignore lint/style/noNonNullAssertion: stdio を pipe で起動している
+      child.stdout,
+      // biome-ignore lint/style/noNonNullAssertion: stdio を pipe で起動している
+      child.stdin,
+      // 出力が壊れた言語サーバーは読み続けられない。止めて、次の呼び出しで起動し直させる
+      () => this.kill("SIGKILL")
+    );
     this.connection.onRequest((method, params) => this.answer(method, params));
     this.connection.onNotification(
       (method, params) => this.receive(method, params)
     );
-    this.exited = closed.then(() => {
-      this.exitedFlag = true;
-      this.connection.close(new ServerExitedError(this.name));
+    this.exited = new Promise((resolve) => {
+      child.once("exit", () => {
+        this.exitedFlag = true;
+        this.connection.close(new ServerExitedError(this.name));
+        this.kill("SIGKILL");
+        resolve();
+      });
     });
   }
   definition;
@@ -37949,6 +37984,7 @@ var LanguageServer = class _LanguageServer {
   timings;
   child;
   stderr;
+  closed;
   static {
     __name(this, "LanguageServer");
   }
@@ -37966,7 +38002,7 @@ var LanguageServer = class _LanguageServer {
   useCounter = 0;
   notificationHandlers = /* @__PURE__ */ new Map();
   stopping;
-  static async start(definition, root, timings) {
+  static async start(definition, root, timings, signal) {
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
     const child = spawn(definition.command, definition.args, {
       cwd: root,
@@ -38009,6 +38045,9 @@ var LanguageServer = class _LanguageServer {
       stderr,
       closed
     );
+    const abort = /* @__PURE__ */ __name(() => server.kill("SIGKILL"), "abort");
+    if (signal?.aborted) abort();
+    signal?.addEventListener("abort", abort, { once: true });
     const rootUri = pathToFileURL(root).href;
     const startupMs = definition.startupTimeout ?? timings.startupMs;
     const params = {
@@ -38024,17 +38063,16 @@ var LanguageServer = class _LanguageServer {
       const result = await server.connection.request("initialize", params, startupMs);
       server.capabilitiesValue = result?.capabilities ?? {};
     } catch (err) {
-      if (err instanceof ServerExitedError) {
-        await closed;
-        throw fail("exited", stderr.text());
-      }
-      server.kill("SIGKILL");
-      await closed;
+      if (!(err instanceof ServerExitedError)) server.kill("SIGKILL");
+      await server.drainStderr();
+      if (err instanceof ServerExitedError) throw fail("exited", stderr.text());
       if (err instanceof JsonRpcError) {
         throw fail("initialize-error", `${err.message}
 ${stderr.text()}`);
       }
       throw fail("timeout", stderr.text());
+    } finally {
+      signal?.removeEventListener("abort", abort);
     }
     server.connection.notify("initialized", {});
     if (definition.settings !== void 0) {
@@ -38072,7 +38110,9 @@ ${stderr.text()}`);
       if (openFile === file2) continue;
       let current;
       try {
-        current = (await fs.readFile(openFile)).toString("utf8");
+        if ((await fs.stat(openFile)).isFile()) {
+          current = (await fs.readFile(openFile)).toString("utf8");
+        }
       } catch {
         current = void 0;
       }
@@ -38187,7 +38227,21 @@ ${stderr.text()}`);
     this.kill("SIGTERM");
     if (await waitExit()) return;
     this.kill("SIGKILL");
-    await this.exited;
+    await waitExit();
+    this.child.stdout?.destroy();
+    this.child.stderr?.destroy();
+    this.child.stdin?.destroy();
+  }
+  /** 標準入出力が閉じるのを、停止の1段階の上限まで待つ */
+  async drainStderr() {
+    let timer;
+    await Promise.race([
+      this.closed,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, this.timings.stopStepMs);
+      })
+    ]);
+    clearTimeout(timer);
   }
   /** プロセスグループにシグナルを送る。既に居なければ何もしない */
   kill(signal) {
@@ -38299,6 +38353,15 @@ ${f.detail}`
     __name(this, "AllCandidatesFailedError");
   }
 };
+var PoolStoppedError = class extends Error {
+  static {
+    __name(this, "PoolStoppedError");
+  }
+  constructor() {
+    super("cogni-code \u306F\u505C\u6B62\u306E\u51E6\u7406\u4E2D\u3067\u3042\u308B");
+    this.name = "PoolStoppedError";
+  }
+};
 var Pool = class {
   constructor(timings) {
     this.timings = timings;
@@ -38309,6 +38372,8 @@ var Pool = class {
   }
   entries = /* @__PURE__ */ new Map();
   idleTimer;
+  /** stopAll で中断する。起動中の言語サーバーを止め、候補の切り替えを打ち切る */
+  aborter = new AbortController();
   /** アイドルを調べるタイマーが動いていれば true。テストで確かめるために公開する */
   get hasIdleTimer() {
     return this.idleTimer !== void 0;
@@ -38318,6 +38383,7 @@ var Pool = class {
    * 同じプロセスへの fn は1件ずつ実行する。プロセスが違えば並列に実行する。
    */
   async run(root, candidates, fn) {
+    if (this.aborter.signal.aborted) throw new PoolStoppedError();
     const { entry, server } = await this.acquire(root, candidates);
     entry.active++;
     const previous = entry.tail;
@@ -38329,7 +38395,15 @@ var Pool = class {
     try {
       await previous;
       if (server.hasExited) throw new ServerExitedError(server.name);
-      return await fn(server);
+      const result = fn(server);
+      result.catch(() => {
+      });
+      return await Promise.race([
+        result,
+        server.exited.then(() => {
+          throw new ServerExitedError(server.name);
+        })
+      ]);
     } finally {
       entry.active--;
       entry.lastDone = Date.now();
@@ -38338,6 +38412,7 @@ var Pool = class {
   }
   async stopAll() {
     this.stopIdleTimer();
+    this.aborter.abort();
     const entries = [...this.entries.values()];
     this.entries.clear();
     await Promise.all(
@@ -38358,6 +38433,7 @@ var Pool = class {
     }
     const failures = [];
     for (const candidate of candidates) {
+      if (this.aborter.signal.aborted) throw new PoolStoppedError();
       const key = this.key(root, candidate.name);
       let entry = this.entries.get(key);
       if (entry?.server?.hasExited) {
@@ -38376,7 +38452,12 @@ var Pool = class {
   }
   startEntry(key, definition, root) {
     const entry = {
-      starting: LanguageServer.start(definition, root, this.timings),
+      starting: LanguageServer.start(
+        definition,
+        root,
+        this.timings,
+        this.aborter.signal
+      ),
       server: void 0,
       tail: Promise.resolve(),
       active: 0,
@@ -38469,7 +38550,8 @@ async function tryRealpath(p) {
 __name(tryRealpath, "tryRealpath");
 function isSameOrUnder(child, parent) {
   const rel = path2.relative(parent, child);
-  return rel === "" || !rel.startsWith("..") && !path2.isAbsolute(rel);
+  if (rel === "") return true;
+  return rel !== ".." && !rel.startsWith(`..${path2.sep}`) && !path2.isAbsolute(rel);
 }
 __name(isSameOrUnder, "isSameOrUnder");
 async function listWorktrees(cwd, gitMs) {
@@ -38483,21 +38565,35 @@ async function listWorktrees(cwd, gitMs) {
   return paths;
 }
 __name(listWorktrees, "listWorktrees");
+async function commonDir(cwd, gitMs) {
+  const out = await runGit(
+    cwd,
+    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    gitMs
+  );
+  return tryRealpath(out.replace(/\r?\n$/, ""));
+}
+__name(commonDir, "commonDir");
 async function resolveWorkspace(file2, allowedDirs, gitMs) {
   if (!path2.isAbsolute(file2))
     throw new WorkspaceError(`file \u306F\u7D76\u5BFE\u30D1\u30B9\u3067\u6307\u5B9A\u3059\u308B: ${file2}`);
   const realFile = await tryRealpath(file2);
   if (realFile === void 0)
     throw new WorkspaceError(`\u30D5\u30A1\u30A4\u30EB\u304C\u5B58\u5728\u3057\u306A\u3044: ${file2}`);
+  if (!(await fs2.stat(realFile)).isFile())
+    throw new WorkspaceError(`\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044: ${file2}`);
   const top = await runGit(
     path2.dirname(realFile),
     ["rev-parse", "--show-toplevel"],
     gitMs
   );
-  const root = await tryRealpath(top.trim());
+  const topPath = top.replace(/\r?\n$/, "");
+  const root = await tryRealpath(topPath);
   if (root === void 0)
+    throw new WorkspaceError(`\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u30EB\u30FC\u30C8\u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${topPath}`);
+  if (!isSameOrUnder(realFile, root))
     throw new WorkspaceError(
-      `\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u30EB\u30FC\u30C8\u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${top.trim()}`
+      `\u30D5\u30A1\u30A4\u30EB\u304C\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u30EB\u30FC\u30C8\u306E\u4E0B\u306B\u7121\u3044: ${realFile}(\u30EB\u30FC\u30C8: ${root})`
     );
   const allowed = [];
   for (const dir of allowedDirs) {
@@ -38522,10 +38618,14 @@ async function isAllowed(root, allowed, gitMs) {
   for (const a of allowed) {
     try {
       const aTop = await tryRealpath(
-        (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).trim()
+        (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
+          /\r?\n$/,
+          ""
+        )
       );
       if (aTop === root) return true;
-      if ((await listWorktrees(a, gitMs)).includes(root)) return true;
+      if ((await listWorktrees(a, gitMs)).includes(root) && await commonDir(root, gitMs) === await commonDir(a, gitMs))
+        return true;
     } catch (e) {
       if (!(e instanceof WorkspaceError)) throw e;
     }
@@ -38543,6 +38643,7 @@ var Context = class {
     this.pool = new Pool(timings);
     roots.onChanged(() => {
       this.cachedRoots = void 0;
+      this.rootsGeneration++;
     });
   }
   roots;
@@ -38554,10 +38655,13 @@ var Context = class {
   pool;
   /** roots/list が成功したときの結果。変更の通知で捨てる */
   cachedRoots;
+  /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
+  rootsGeneration = 0;
   /** 許可ディレクトリ。realpath 前の値を返す */
   async allowedDirs() {
     if (this.cachedRoots) return this.cachedRoots;
     let timer;
+    const generation = this.rootsGeneration;
     try {
       const listed = await Promise.race([
         this.roots.listRoots(),
@@ -38568,6 +38672,7 @@ var Context = class {
           );
         })
       ]);
+      if (generation !== this.rootsGeneration) return this.allowedDirs();
       this.cachedRoots = listed;
       return listed;
     } catch {
@@ -38591,9 +38696,9 @@ var Context = class {
       workspace.file,
       configLocations(workspace.root, workspace.mainWorktree, this.env)
     );
-    const text = (await fs3.readFile(workspace.file)).toString("utf8");
-    const lines = text.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
     return this.pool.run(workspace.root, candidates, async (server) => {
+      const text = (await fs3.readFile(workspace.file)).toString("utf8");
+      const lines = text.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
       const definition = candidates.find(
         (candidate) => candidate.name === server.name
       );

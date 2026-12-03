@@ -192,6 +192,59 @@ describe("resolveWorkspace", () => {
   })
 })
 
+describe("許可の抜け道", () => {
+  test("消した worktree の跡地に作った別のリポジトリは WorkspaceError", async () => {
+    const allowed = mkRepo()
+    const wt = path.join(mkdir(), "wt")
+    git(allowed, "worktree", "add", wt)
+    // worktree を remove も prune もせずに消し、同じパスに無関係なリポジトリを置く
+    fs.rmSync(wt, { recursive: true, force: true })
+    fs.mkdirSync(wt)
+    git(wt, "init", "-b", "main")
+    const file = path.join(wt, "x.ts")
+    fs.writeFileSync(file, "")
+    await expect(
+      resolveWorkspace(file, [allowed], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+
+  test("core.worktree で許可されたリポジトリを指す、許可外のリポジトリのファイルは WorkspaceError", async () => {
+    const allowed = mkRepo()
+    const evil = mkdir()
+    git(evil, "init", "-b", "main")
+    git(evil, "config", "core.worktree", allowed)
+    const file = path.join(evil, "x.ts")
+    fs.writeFileSync(file, "")
+    await expect(
+      resolveWorkspace(file, [allowed], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+
+  test("名前の末尾が空白のリポジトリを、空白の無い許可ディレクトリと取り違えない", async () => {
+    const base = mkdir()
+    const allowed = path.join(base, "proj")
+    const lookalike = path.join(base, "proj ")
+    for (const dir of [allowed, lookalike]) {
+      fs.mkdirSync(dir)
+      git(dir, "init", "-b", "main")
+    }
+    const file = path.join(lookalike, "y.ts")
+    fs.writeFileSync(file, "")
+    await expect(
+      resolveWorkspace(file, [allowed], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+
+  test("通常のファイルでない対象は WorkspaceError", async () => {
+    const repo = mkRepo()
+    const fifo = path.join(repo, "p.ts")
+    execFileSync("mkfifo", [fifo])
+    await expect(resolveWorkspace(fifo, [repo], GIT_MS)).rejects.toBeInstanceOf(
+      WorkspaceError
+    )
+  })
+})
+
 describe("runGit", () => {
   test("runGit は、受け継いだ GIT_DIR に左右されない", async () => {
     const repo = mkRepo()

@@ -105,10 +105,11 @@ function roots(list: () => Promise<string[]>): Roots {
 
 function context(
   source: RootsSource,
-  env: Record<string, string> = {}
+  env: Record<string, string> = {},
+  timings: Timings = T
 ): Context {
   // 開発者の ~/.claude/cogni-code.json に左右されないよう、設定のディレクトリを一時ディレクトリに向ける
-  const c = new Context(source, { CLAUDE_CONFIG_DIR: mkdir(), ...env }, T)
+  const c = new Context(source, { CLAUDE_CONFIG_DIR: mkdir(), ...env }, timings)
   contexts.push(c)
   return c
 }
@@ -189,7 +190,9 @@ test("同期と fn は1件ずつ実行され、別の withDocument の同期が 
     await d.server.request("test/echo", "first done")
   })
   await sleep(50)
-  const second = c.withDocument(b, async () => {})
+  const second = c.withDocument(b, async (d) => {
+    await d.server.request("test/echo", "second done")
+  })
   await Promise.all([first, second])
   const order = fs
     .readFileSync(repo.logPath, "utf8")
@@ -206,8 +209,43 @@ test("同期と fn は1件ずつ実行され、別の withDocument の同期が 
   expect(order).toEqual([
     "textDocument/didOpen",
     "test/echo",
-    "textDocument/didOpen"
+    "textDocument/didOpen",
+    "test/echo"
   ])
+})
+
+test("待ち行列で待つ間にファイルが変わったら、順番が来た時点の内容を同期する", async () => {
+  const repo = mkRepo()
+  const a = path.join(repo.root, "a.txt")
+  const b = path.join(repo.root, "b.txt")
+  fs.writeFileSync(a, "a")
+  fs.writeFileSync(b, "v1")
+  const c = context(roots(async () => [repo.root]))
+  const first = c.withDocument(a, async () => {
+    await sleep(200)
+  })
+  await sleep(50)
+  const second = c.withDocument(b, async (d) => d.text)
+  await sleep(50)
+  fs.writeFileSync(b, "v2")
+  await first
+  expect(await second).toBe("v2")
+})
+
+test("roots の取得中に変更の通知が来たら、古い結果を保持しない", async () => {
+  let current = ["/old"]
+  const source = roots(async () => {
+    const snapshot = current
+    await sleep(100)
+    return snapshot
+  })
+  const c = context(source, {}, { ...T, rootsMs: 1000 })
+  const first = c.allowedDirs()
+  await sleep(20)
+  current = ["/new"]
+  source.fire()
+  await first
+  expect(await c.allowedDirs()).toEqual(["/new"])
 })
 
 test("listRoots が成功したら結果を保持し、次の呼び出しでは呼ばない", async () => {

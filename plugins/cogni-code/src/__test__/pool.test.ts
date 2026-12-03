@@ -195,6 +195,51 @@ test("fn の実行中にサーバーが終了したら、その run は ServerEx
   expect(err).toBeInstanceOf(ServerExitedError)
 })
 
+test("fn がリクエストを待っていなくても、プロセスが終了したら ServerExitedError で失敗する", async () => {
+  const p = pool()
+  const began = Date.now()
+  const err = await p
+    .run(mkdir(), [def("a")], async (server) => {
+      server.notify("$/test/exit", null)
+      // 通知を待つ処理を模す。リクエストは送らない
+      await sleep(2000)
+      return "done"
+    })
+    .catch((e: unknown) => e)
+  expect(err).toBeInstanceOf(ServerExitedError)
+  expect(Date.now() - began).toBeLessThan(1500)
+})
+
+test("候補の切り替え中に stopAll を呼ぶと、すぐに終わり、次の候補を起動しない", async () => {
+  const p = pool()
+  const marker = path.join(mkdir(), "second.log")
+  const hanging = path.join(mkdir(), "first.log")
+  const result = p
+    .run(
+      mkdir(),
+      [
+        def("slow", [`--log=${hanging}`, "--fail=hang"]),
+        def("next", [`--log=${marker}`])
+      ],
+      async (server) => server.name
+    )
+    .catch((e: unknown) => e)
+  await sleep(150)
+  const firstPid = (
+    JSON.parse(fs.readFileSync(hanging, "utf8").split("\n")[0] as string) as {
+      boot: { pid: number }
+    }
+  ).boot.pid
+  const began = Date.now()
+  await p.stopAll()
+  // 起動の上限(2秒)を待たずに終わる
+  expect(Date.now() - began).toBeLessThan(1000)
+  expect(await result).toBeInstanceOf(Error)
+  await sleep(300)
+  expect(fs.existsSync(marker)).toBe(false)
+  expect(isAlive(firstPid)).toBe(false)
+})
+
 test("待機中の run も ServerExitedError ですぐに失敗する", async () => {
   const p = pool()
   const root = mkdir()

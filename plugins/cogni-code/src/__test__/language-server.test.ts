@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -148,7 +149,7 @@ describe("起動", () => {
       }
     })
     expect(params).not.toHaveProperty("initializationOptions")
-    expect(methods(log())).toContain("initialized")
+    await until(() => methods(log()).includes("initialized"))
   })
 
   test("カレントディレクトリは root、PATH の先頭は <root>/node_modules/.bin", async () => {
@@ -237,6 +238,113 @@ describe("起動", () => {
       (_, i) => `line ${4981 + i}`
     ).join("\n")
     expect(err.detail).toBe(expected)
+  })
+})
+
+describe("子プロセスを持つ言語サーバー", () => {
+  /** sh が子プロセス(sleep)を残して、偽の言語サーバーに置き換わる。setsid を付けると子は別のセッションへ抜ける */
+  function wrapped(args: string[], detachChild: boolean): Env {
+    const e = env(args)
+    const quoted = e.def.args.map((a) => `'${a}'`).join(" ")
+    const child = detachChild ? "setsid sleep 5" : "sleep 5"
+    return {
+      ...e,
+      def: {
+        ...e.def,
+        command: "sh",
+        args: ["-c", `${child} & exec '${process.execPath}' ${quoted}`]
+      }
+    }
+  }
+  const within = <T>(p: Promise<T>, ms: number): Promise<T | "timeout"> =>
+    Promise.race([
+      p,
+      new Promise<"timeout">((r) => setTimeout(() => r("timeout"), ms))
+    ])
+
+  test("子プロセスが標準出力を持ち続けても、本体の終了を検知する", async () => {
+    const e = wrapped([], false)
+    const server = await LanguageServer.start(e.def, e.root, T)
+    started.push(server)
+    server.notify("$/test/exit", null)
+    expect(await within(server.exited, 1000)).not.toBe("timeout")
+    expect(server.hasExited).toBe(true)
+    const began = Date.now()
+    await expect(server.request("test/echo", 1)).rejects.toBeInstanceOf(
+      ServerExitedError
+    )
+    expect(Date.now() - began).toBeLessThan(100)
+  })
+
+  test("別のセッションへ抜けた子プロセスが残っても、stop が上限で終わる", async () => {
+    const e = wrapped(
+      ["--hang=shutdown", "--ignore-exit", "--ignore-sigterm"],
+      true
+    )
+    const server = await LanguageServer.start(e.def, e.root, T)
+    started.push(server)
+    expect(await within(server.stop(), T.stopStepMs * 4 + 1500)).not.toBe(
+      "timeout"
+    )
+    expect(server.hasExited).toBe(true)
+  })
+
+  test("別のセッションへ抜けた子プロセスが残っても、起動の失敗が上限で返る", async () => {
+    const e = wrapped(["--fail=hang"], true)
+    const result = await within(
+      startError(LanguageServer.start(e.def, e.root, { ...T, startupMs: 300 })),
+      2000
+    )
+    expect(result).not.toBe("timeout")
+    expect((result as StartError).failure).toBe("timeout")
+  })
+})
+
+describe("壊れた出力と中断", () => {
+  test("改行の無い長い標準エラー出力でも、detail は短い", async () => {
+    const e = env(["--fail=exit", "--stderr-bytes=2000000"])
+    const err = await startError(LanguageServer.start(e.def, e.root, T))
+    expect(err.failure).toBe("exited")
+    expect(err.detail.length).toBeLessThan(200_000)
+    expect(err.detail.endsWith("x")).toBe(true)
+  })
+
+  test("巨大な Content-Length を送る言語サーバーは、停止して終了として扱う", async () => {
+    const { server } = await start(["--bogus-length"])
+    await until(() => server.hasExited)
+    await expect(server.request("test/echo", 1)).rejects.toBeInstanceOf(
+      ServerExitedError
+    )
+  })
+
+  test("起動中に signal が中断されたら、すぐに StartError で失敗し、プロセスが残らない", async () => {
+    const e = env(["--fail=hang"])
+    const controller = new AbortController()
+    const pending = startError(
+      LanguageServer.start(e.def, e.root, T, controller.signal)
+    )
+    await until(() => e.log().length > 0)
+    const pid = e.log()[0]?.boot?.pid as number
+    const began = Date.now()
+    controller.abort()
+    const err = await pending
+    expect(Date.now() - began).toBeLessThan(1000)
+    expect(err).toBeInstanceOf(StartError)
+    expect(() => process.kill(pid, 0)).toThrow()
+  })
+
+  test("開いている文書が通常のファイルでなくなったら、待たずに didClose を送る", async () => {
+    const { server, root, log } = await start()
+    const a = write(root, "a.txt", "a1")
+    const b = write(root, "b.txt", "b1")
+    await server.sync(a, "plaintext", "a1")
+    fs.rmSync(a)
+    execFileSync("mkfifo", [a])
+    await server.sync(b, "plaintext", "b1")
+    await server.request("test/echo", null)
+    expect(received(log(), "textDocument/didClose")).toEqual([
+      { textDocument: { uri: pathToFileURL(a).href } }
+    ])
   })
 })
 
@@ -550,6 +658,6 @@ describe("リクエストと停止", () => {
     await server.stop()
     expect(server.hasExited).toBe(true)
     expect(Date.now() - began).toBeGreaterThanOrEqual(T.stopStepMs * 2 - 20)
-    expect(Date.now() - began).toBeLessThan(T.stopStepMs * 3 + 500)
+    expect(Date.now() - began).toBeLessThan(T.stopStepMs * 3 - 10)
   })
 })

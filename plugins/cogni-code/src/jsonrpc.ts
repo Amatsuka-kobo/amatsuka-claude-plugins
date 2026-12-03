@@ -20,6 +20,8 @@ export class JsonRpcTimeoutError extends Error {
 export const METHOD_NOT_FOUND = -32601
 const INTERNAL_ERROR = -32603
 const HEADER_END = Buffer.from("\r\n\r\n")
+/** これを超える長さの宣言は、壊れた出力として扱う */
+const MAX_MESSAGE_BYTES = 256 * 1024 * 1024
 
 type Id = number | string
 type Pending = {
@@ -48,9 +50,14 @@ export class JsonRpcConnection {
     | ((method: string, params: unknown) => void)
     | undefined
 
+  /**
+   * onBroken は、相手の出力が壊れていて読み続けられないときに1度だけ呼ばれる。
+   * 呼ばれた時点で接続は閉じてあり、待っていたリクエストは同じ error で失敗している。
+   */
   constructor(
     input: NodeJS.ReadableStream,
-    private readonly output: NodeJS.WritableStream
+    private readonly output: NodeJS.WritableStream,
+    private readonly onBroken?: (error: Error) => void
   ) {
     input.on("data", (chunk: Buffer | string) =>
       this.receive(Buffer.from(chunk))
@@ -123,6 +130,7 @@ export class JsonRpcConnection {
   }
 
   private receive(chunk: Buffer): void {
+    if (this.closedWith) return
     this.buffer = Buffer.concat([this.buffer, chunk])
     for (;;) {
       const headerEnd = this.buffer.indexOf(HEADER_END)
@@ -135,6 +143,16 @@ export class JsonRpcConnection {
         this.buffer = this.buffer.subarray(bodyStart)
         continue
       }
+      if (length > MAX_MESSAGE_BYTES) {
+        // 本文が届く見込みの無い長さ。待ち続けると以後の応答をすべて取りこぼす
+        const error = new Error(
+          `言語サーバーが ${length} バイトのメッセージを宣言した。出力が壊れている`
+        )
+        this.buffer = Buffer.alloc(0)
+        this.close(error)
+        this.onBroken?.(error)
+        return
+      }
       if (this.buffer.length < bodyStart + length) return
       const body = this.buffer
         .subarray(bodyStart, bodyStart + length)
@@ -146,7 +164,13 @@ export class JsonRpcConnection {
       } catch {
         continue
       }
-      this.dispatch(message)
+      // 形の違うメッセージと handler の例外で、プロセスを落とさない
+      if (typeof message !== "object" || message === null) continue
+      try {
+        this.dispatch(message)
+      } catch {
+        // 次のメッセージを読み続ける
+      }
     }
   }
 

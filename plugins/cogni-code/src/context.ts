@@ -29,6 +29,8 @@ export class Context {
   private readonly pool: Pool
   /** roots/list が成功したときの結果。変更の通知で捨てる */
   private cachedRoots: string[] | undefined
+  /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
+  private rootsGeneration = 0
 
   constructor(
     private readonly roots: RootsSource,
@@ -38,6 +40,7 @@ export class Context {
     this.pool = new Pool(timings)
     roots.onChanged(() => {
       this.cachedRoots = undefined
+      this.rootsGeneration++
     })
   }
 
@@ -45,6 +48,7 @@ export class Context {
   async allowedDirs(): Promise<string[]> {
     if (this.cachedRoots) return this.cachedRoots
     let timer: NodeJS.Timeout | undefined
+    const generation = this.rootsGeneration
     try {
       const listed = await Promise.race([
         this.roots.listRoots(),
@@ -55,6 +59,8 @@ export class Context {
           )
         })
       ])
+      // 取得中に変更の通知が来ていたら、古い一覧なので取り直す
+      if (generation !== this.rootsGeneration) return this.allowedDirs()
       this.cachedRoots = listed
       return listed
     } catch {
@@ -83,12 +89,13 @@ export class Context {
       workspace.file,
       configLocations(workspace.root, workspace.mainWorktree, this.env)
     )
-    // BOM は除かない。UTF-8 として不正なバイトは U+FFFD になる
-    const text = (await fs.readFile(workspace.file)).toString("utf8")
-    const lines = text
-      .split("\n")
-      .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line))
     return this.pool.run(workspace.root, candidates, async (server) => {
+      // 順番が来てから読む。待っている間の変更を取りこぼさない
+      // BOM は除かない。UTF-8 として不正なバイトは U+FFFD になる
+      const text = (await fs.readFile(workspace.file)).toString("utf8")
+      const lines = text
+        .split("\n")
+        .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line))
       const definition = candidates.find(
         (candidate) => candidate.name === server.name
       )

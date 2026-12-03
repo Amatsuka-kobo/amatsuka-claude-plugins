@@ -85,6 +85,49 @@ describe("受信", () => {
   })
 })
 
+describe("壊れた入力", () => {
+  const rawFrame = (body: string) =>
+    Buffer.from(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`)
+
+  test("本文が null や配列のメッセージを捨てて、次のメッセージを読む", async () => {
+    const { conn, toConn } = setup()
+    const got: string[] = []
+    conn.onNotification((method) => got.push(method))
+    toConn.write(rawFrame("null"))
+    toConn.write(rawFrame("[1,2]"))
+    toConn.write(rawFrame('"text"'))
+    toConn.write(frame({ method: "after" }))
+    await tick()
+    expect(got).toEqual(["after"])
+  })
+
+  test("通知の handler が例外を投げても、次のメッセージを読む", async () => {
+    const { conn, toConn } = setup()
+    const got: string[] = []
+    conn.onNotification((method) => {
+      if (method === "bad") throw new Error("handler failed")
+      got.push(method)
+    })
+    toConn.write(frame({ method: "bad" }))
+    toConn.write(frame({ method: "after" }))
+    await tick()
+    expect(got).toEqual(["after"])
+  })
+
+  test("上限を超える Content-Length を受けたら onBroken を呼び、待っているリクエストを失敗させる", async () => {
+    const toConn = new PassThrough()
+    const fromConn = new PassThrough()
+    fromConn.resume()
+    const broken: Error[] = []
+    const conn = new JsonRpcConnection(toConn, fromConn, (e) => broken.push(e))
+    const pending = conn.request("m", null, 60_000).catch((e: unknown) => e)
+    toConn.write(Buffer.from("Content-Length: 99999999999\r\n\r\n"))
+    const err = await pending
+    expect(broken).toHaveLength(1)
+    expect(err).toBe(broken[0])
+  })
+})
+
 describe("送信", () => {
   test("長さをバイトで数える", async () => {
     const { conn, raw, waitSent } = setup()

@@ -27,6 +27,9 @@ const log = (entry) => {
 if (has("ignore-sigterm")) process.on("SIGTERM", () => {})
 // 書いた直後に終了しても末尾が欠けないよう、同期的に書く
 for (let i = 1; i <= stderrLines; i++) writeSync(2, `line ${i}\n`)
+// 改行の無い長い出力
+const stderrBytes = Number(values("stderr-bytes")[0] ?? 0)
+for (let rest = stderrBytes; rest > 0; rest -= 65536) writeSync(2, "x".repeat(Math.min(rest, 65536)))
 log({ boot: { pid: process.pid, cwd: process.cwd(), env: process.env } })
 
 const send = (message) => {
@@ -44,6 +47,8 @@ const request = (method, params) => {
 }
 
 const afterInitialized = () => {
+  // 本文の届かない、巨大な長さのヘッダだけを送る
+  if (has("bogus-length")) process.stdout.write("Content-Length: 99999999999\r\n\r\n")
   for (const method of sendRequests) request(method, { items: [{ section: "a" }] })
   registers.forEach((method, index) => {
     request("client/registerCapability", {

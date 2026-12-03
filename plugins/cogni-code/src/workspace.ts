@@ -55,7 +55,10 @@ async function tryRealpath(p: string): Promise<string | undefined> {
 
 function isSameOrUnder(child: string, parent: string): boolean {
   const rel = path.relative(parent, child)
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))
+  if (rel === "") return true
+  return (
+    rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+  )
 }
 
 /** git worktree list --porcelain の worktree 行を realpath に通して返す。realpath が失敗する行は読み飛ばす */
@@ -68,6 +71,19 @@ async function listWorktrees(cwd: string, gitMs: number): Promise<string[]> {
     if (real !== undefined) paths.push(real)
   }
   return paths
+}
+
+/** git の共通ディレクトリを realpath に通して返す。求められなければ undefined */
+async function commonDir(
+  cwd: string,
+  gitMs: number
+): Promise<string | undefined> {
+  const out = await runGit(
+    cwd,
+    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    gitMs
+  )
+  return tryRealpath(out.replace(/\r?\n$/, ""))
 }
 
 /**
@@ -85,16 +101,24 @@ export async function resolveWorkspace(
   const realFile = await tryRealpath(file)
   if (realFile === undefined)
     throw new WorkspaceError(`ファイルが存在しない: ${file}`)
+  // FIFO やディレクトリは、読むと止まるか読めない
+  if (!(await fs.stat(realFile)).isFile())
+    throw new WorkspaceError(`通常のファイルではない: ${file}`)
 
   const top = await runGit(
     path.dirname(realFile),
     ["rev-parse", "--show-toplevel"],
     gitMs
   )
-  const root = await tryRealpath(top.trim())
+  // 末尾の改行だけを除く。trim すると、名前の末尾が空白のディレクトリを別のディレクトリと取り違える
+  const topPath = top.replace(/\r?\n$/, "")
+  const root = await tryRealpath(topPath)
   if (root === undefined)
+    throw new WorkspaceError(`ワークスペースルートを解決できない: ${topPath}`)
+  // core.worktree の設定などで、ファイルを含まないルートが返ることがある
+  if (!isSameOrUnder(realFile, root))
     throw new WorkspaceError(
-      `ワークスペースルートを解決できない: ${top.trim()}`
+      `ファイルがワークスペースルートの下に無い: ${realFile}(ルート: ${root})`
     )
 
   const allowed: string[] = []
@@ -130,11 +154,20 @@ async function isAllowed(
     try {
       // 条件2: 許可ディレクトリを含むリポジトリのトップレベル
       const aTop = await tryRealpath(
-        (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).trim()
+        (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
+          /\r?\n$/,
+          ""
+        )
       )
       if (aTop === root) return true
-      // 条件3: 許可ディレクトリの git worktree list に載っている
-      if ((await listWorktrees(a, gitMs)).includes(root)) return true
+      // 条件3: 許可ディレクトリの git worktree list に載っていて、同じリポジトリを共有している。
+      // 一覧に載るだけでは足りない。消した worktree の跡地に別のリポジトリが置かれても、一覧にはパスが残る。
+      // 共有の確認だけでも足りない。.git ファイルを置けば、別のディレクトリが同じリポジトリを指せる
+      if (
+        (await listWorktrees(a, gitMs)).includes(root) &&
+        (await commonDir(root, gitMs)) === (await commonDir(a, gitMs))
+      )
+        return true
     } catch (e) {
       if (!(e instanceof WorkspaceError)) throw e
     }
