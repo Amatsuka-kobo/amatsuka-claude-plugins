@@ -88,7 +88,7 @@ run(試行)があれば自動的に再開します。人の確認を待って `a
                                                                 ▶ Raguel: evaluate_code(修正の都度)
 [intent-sync]    承認済みの受け入れ基準の変更と、途中で追記された原文を派生文へ反映。持続層と設計資料を更新
                                                                 ▶ Raguel: evaluate_design
-[pr]             github: `codiel` ラベル付きで PR 作成(テスト green かつコード PROCEED を hooks が検証) / local: 記録だけで終える
+[pr]             github: `codiel` ラベル付きで PR 作成(test-loop が passed であることを hooks が検証) / local: 記録だけで終える
 [review]         変更パスと内容に当たる観点(frontend/backend/data/infra)+ 毎回選ぶ doc/security を並列
                  にレビュー(どれにも当たらない変更パスがあるときだけ generic を足す)、所見を統合
                  (github は PR にも投稿、local は投稿しない)
