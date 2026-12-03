@@ -60,7 +60,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/design-gen.mjs" <一時ディレクトリ>/<
 ```
 
 - 出力 JSON が `ok: true` なら、生成されたファイル一覧を確認し、一時ディレクトリを消す
-- `ok: false` なら `errors` を読み、spec JSON を修正して再実行する。2 回修正しても解消しない場合は、エラー全文をユーザーに報告して STOP
+- `ok: false` なら `errors` を読み、spec JSON を修正して再実行する。2 回修正しても解消しない場合は、一時ディレクトリを消し、エラー全文をユーザーに報告して STOP
 
 ### 5. 完了報告
 
