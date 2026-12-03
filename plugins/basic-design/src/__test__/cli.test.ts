@@ -234,6 +234,16 @@ test("missing out-dir value", async () => {
   })
 })
 
+test("out-dir followed by another option", async () => {
+  const { specPath } = await writeSpec(erSpec)
+  const result = await invoke(["--out-dir", "--format", "both", specPath])
+  expect(result.code).toBe(1)
+  expect(expectOneJsonLine(result)).toEqual({
+    ok: false,
+    errors: ["--out-dir: 出力先のディレクトリを指定してください"]
+  })
+})
+
 test.each([
   ["screen-flow success", screenFlowSpec],
   ["architecture success", architectureSpec],
