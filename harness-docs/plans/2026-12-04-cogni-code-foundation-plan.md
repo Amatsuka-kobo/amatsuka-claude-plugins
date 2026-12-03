@@ -100,6 +100,7 @@ Task 5 が作り、Task 5・6・7 のテストが使う。パスは `plugins/cog
 | `--exit-on=<method>` | その method のリクエストを受け取った時点で、応答せずに終了コード1で終了する |
 | `--flaky=<n>` | `test/echo` の最初の n 回に code -32801 のエラーを返す |
 | `--stderr-lines=<n>` | 起動時に標準エラー出力へ `line 1` から `line n` までを書く |
+| `--ignore-exit` | `exit` の通知を受け取っても終了しない |
 | `--ignore-sigterm` | SIGTERM を無視する |
 
 ログの1行は、次のどれかである。
