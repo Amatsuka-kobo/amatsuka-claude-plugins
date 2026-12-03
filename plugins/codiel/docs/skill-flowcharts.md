@@ -157,7 +157,7 @@ digraph writing_dev_plans {
   split_check [label="1件の変更が\n複数ドメインにまたがる?", shape=diamond];
   split [label="ドメインごとに変更内容を分割", shape=box];
   order [label="依存関係を踏まえ\nステップ順序を決める", shape=box];
-  write_steps [label="各ステップを出力書式で記述\n(変更ファイル/内容/ユニットテスト/\n完了条件/検証コマンド)", shape=box];
+  write_steps [label="各ステップを出力書式で記述\n(触るファイル/前提ステップ/内容/\n通すテスト/完了条件/検証コマンド)", shape=box];
   check_commands [label="検証コマンドは\nコマンド定義に存在するか?", shape=diamond];
   fix_commands [label="コマンド定義にある\nコマンドに差し替え", shape=box];
   coverage [label="design.mdの変更対象が\n全てステップに現れるか?", shape=diamond];
@@ -203,9 +203,9 @@ digraph implementing {
   run_tests [label="brief/依頼文が挙げた\n通すテスト(ユニット+E2E)を実行", shape=box];
   env_check [label="失敗の理由は環境か?", shape=diamond];
   env_report [label="環境の失敗として\n最終の返答の報告に挙げる\n(通すテストの失敗にも\nプロダクトの失敗にも数えない)", shape=box, style=filled, fillcolor="#fff2cc"];
-  tidy [label="通すテストがパスしたら\nステップの範囲内で重複・可読性を整理し\n通すテストを再実行", shape=box];
   verify [label="完了条件を満たすか?", shape=diamond];
-  commit_step [label="worktree の中で git commit\ncodiel(implement): <ステップ名> (<slug> try-M)\n(整理は別のコミット)", shape=box];
+  commit_step [label="worktree の中で git commit\ncodiel(implement): <ステップ名> (<slug> try-M)", shape=box];
+  tidy [label="変更した範囲に重複・読みにくい箇所があれば\n振る舞いを変えずに整理し、通すテストを再実行\nパスしたら整理だけを git commit\nパスしなければ整理を取り消す", shape=box];
   more_steps [label="ほかに未完了ステップが残る?", shape=diamond];
 
   receive_a [label="(a)test-loop の NG 由来:\nNGケースID+再現手順+\n期待結果+実際の結果", shape=box];
@@ -227,12 +227,11 @@ digraph implementing {
 
   install -> next_step -> implement_code -> run_tests -> env_check;
   env_check -> env_report [label="Yes"];
-  env_check -> tidy [label="No"];
-  env_report -> tidy;
-  tidy -> verify;
+  env_check -> verify [label="No"];
+  env_report -> verify;
   verify -> implement_code [label="No"];
   verify -> commit_step [label="Yes"];
-  commit_step -> more_steps;
+  commit_step -> tidy -> more_steps;
   more_steps -> next_step [label="Yes"];
   more_steps -> report [label="No"];
 
