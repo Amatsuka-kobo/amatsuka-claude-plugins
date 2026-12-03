@@ -28,7 +28,7 @@
     "should_trigger": true
   },
   {
-    "query": "PR #93 の差分、サブエージェントに見てもらって high 以上が無くなるまで直して。各巡の結果はPRコメントで",
+    "query": "PR #93 、別のレビュアー立てて high 以上が出なくなるまで潰して。毎回の結果はPRに書き残して",
     "should_trigger": true
   },
   {
