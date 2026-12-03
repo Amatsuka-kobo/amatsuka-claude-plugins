@@ -1,0 +1,82 @@
+[
+  {
+    "query": "plugins/codiel/skills/implementing/SKILL.md の手順を半分くらいに削った。run が前より崩れてないか、削る前と後で比べたい",
+    "should_trigger": true
+  },
+  {
+    "query": "codielの改修前後でrun回して、コストと品質どう変わったか表で見せて",
+    "should_trigger": true
+  },
+  {
+    "query": "サンドボックスのテンプレートを作り直したから、codiel の run のばらつきの基準を採り直しておいて",
+    "should_trigger": true
+  },
+  {
+    "query": "orchestrating-runs の references を整理しました。これで Raguel の ASK や hook の確認待ちが増えていないか、整理前のコミットと並べて測ってもらえますか",
+    "should_trigger": true
+  },
+  {
+    "query": "codiel の指示書の改修が効いたか、run を回して確かめてください。",
+    "should_trigger": true
+  },
+  {
+    "query": "#17 の小スキル3本の改修おわった。feat/codiel-slim の HEAD と main で run 比較おねがい。sonnet と opus 両方",
+    "should_trigger": true
+  },
+  {
+    "query": "codiel の skills をスリム化したけど、出てくる設計書やテストの出来が落ちてないか心配。同じ題材を前と今の codiel にやらせて、どっちが良いか判定させてほしい",
+    "should_trigger": true
+  },
+  {
+    "query": "まだコミットしてない codiel の変更と HEAD とで、run の進み方がどう違うか見たい。規模は軽量でいい",
+    "should_trigger": true
+  },
+  {
+    "query": "前後の測定やってください。codiel の writing-design-docs を書き換えた分です",
+    "should_trigger": true
+  },
+  {
+    "query": "codiel 1.1.2 で削った規律、トークンは減ったと思うけど代わりに違反が増えてない？実際に走らせて確かめて",
+    "should_trigger": true
+  },
+  {
+    "query": "~/codiel-cost-bench の todo-title-search の run、全部で何トークン使ったか集計して。サブエージェント込みで",
+    "should_trigger": false
+  },
+  {
+    "query": "native-japanese の reminder.md を直したので、直す前と後で同じ題材を書かせて効果を測って",
+    "should_trigger": false
+  },
+  {
+    "query": "codiel の run を1回だけ回して、docs/intents/2026-10-02-todo-title-search.md が finalize まで通るか見てほしい",
+    "should_trigger": false
+  },
+  {
+    "query": "codiel の implementing スキル、description の発火率を測って直して",
+    "should_trigger": false
+  },
+  {
+    "query": "codiel の orchestrating-runs/SKILL.md を改修した差分をレビューして。冗長な規律が残ってないか見てほしい",
+    "should_trigger": false
+  },
+  {
+    "query": "codiel:test で記録済みのテストだけ回して、全部パスするか確認して",
+    "should_trigger": false
+  },
+  {
+    "query": "Raguel の evaluate_plan が ASK ばっかり返してくる。なんでか調べて",
+    "should_trigger": false
+  },
+  {
+    "query": "metatron の updating-architecture を直したので、直す前後で ARCHITECTURE の出力がどう変わるか比べたい",
+    "should_trigger": false
+  },
+  {
+    "query": "sbx の sandbox に node が入ってないので、template に Node 26 を入れる手順を教えて",
+    "should_trigger": false
+  },
+  {
+    "query": "昨日の codiel の run が test-loop で止まってた。stream.jsonl を読んでどこで詰まったか教えて",
+    "should_trigger": false
+  }
+]
