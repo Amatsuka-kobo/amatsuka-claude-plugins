@@ -18,8 +18,20 @@ async function readRegularFile(file: string): Promise<string> {
       file,
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
     )
-    if (!(await handle.stat()).isFile()) {
+    const opened = await handle.stat()
+    if (!opened.isFile()) {
       throw new WorkspaceError(`通常のファイルではない: ${file}`)
+    }
+    // 親ディレクトリがリンクに差し替えられていないかを、開いた後に確かめる
+    const now = await fs.stat(file)
+    if (
+      (await fs.realpath(file)) !== file ||
+      now.dev !== opened.dev ||
+      now.ino !== opened.ino
+    ) {
+      throw new WorkspaceError(
+        `許可を確かめた後に、ファイルが別のものに替わった: ${file}`
+      )
     }
     return (await handle.readFile()).toString("utf8")
   } catch (err) {
@@ -113,34 +125,44 @@ export class Context {
     )
     const candidates = await resolveCandidates(
       workspace.file,
-      configLocations(workspace.root, workspace.mainWorktree, this.env)
+      configLocations(
+        workspace.root,
+        workspace.mainWorktree,
+        this.env,
+        workspace.trusted
+      )
     )
-    return this.pool.run(workspace.root, candidates, async (server) => {
-      // 順番が来てから読む。待っている間の変更を取りこぼさない
-      // BOM は除かない。UTF-8 として不正なバイトは U+FFFD になる
-      const text = await readRegularFile(workspace.file)
-      const lines = text
-        .split("\n")
-        .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line))
-      const definition = candidates.find(
-        (candidate) => candidate.name === server.name
-      )
-      // 稼働中のプロセスは候補のどれかなので、必ず見つかる
-      const languageId = languageIdOf(
-        definition ?? (candidates[0] as (typeof candidates)[number]),
-        workspace.file
-      )
-      const sync = await server.sync(workspace.file, languageId, text)
-      return fn({
-        server,
-        file: workspace.file,
-        uri: sync.uri,
-        languageId,
-        text,
-        lines,
-        sync
-      })
-    })
+    return this.pool.run(
+      workspace.root,
+      candidates,
+      async (server) => {
+        // 順番が来てから読む。待っている間の変更を取りこぼさない
+        // BOM は除かない。UTF-8 として不正なバイトは U+FFFD になる
+        const text = await readRegularFile(workspace.file)
+        const lines = text
+          .split("\n")
+          .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line))
+        const definition = candidates.find(
+          (candidate) => candidate.name === server.name
+        )
+        // 稼働中のプロセスは候補のどれかなので、必ず見つかる
+        const languageId = languageIdOf(
+          definition ?? (candidates[0] as (typeof candidates)[number]),
+          workspace.file
+        )
+        const sync = await server.sync(workspace.file, languageId, text)
+        return fn({
+          server,
+          file: workspace.file,
+          uri: sync.uri,
+          languageId,
+          text,
+          lines,
+          sync
+        })
+      },
+      workspace.trusted
+    )
   }
 
   stop(): Promise<void> {

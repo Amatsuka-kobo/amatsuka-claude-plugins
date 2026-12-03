@@ -265,3 +265,26 @@ describe("設定ファイルの検証", () => {
     })
   })
 })
+
+test("project を持たない locations では、プロジェクトの設定を読まない", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cogni-cfg-untrusted-"))
+  try {
+    const locations = configLocations(
+      dir,
+      dir,
+      { CLAUDE_CONFIG_DIR: dir },
+      false
+    )
+    expect(locations.projectLocal).toEqual([])
+    expect(locations.project).toBeUndefined()
+    expect(locations.user).toBe(join(dir, "cogni-code.json"))
+    const candidates = await resolveCandidates(join(dir, "a.ts"), locations)
+    expect(candidates.map((c) => c.name)).toEqual([
+      "tsc",
+      "typescript",
+      "vtsls"
+    ])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

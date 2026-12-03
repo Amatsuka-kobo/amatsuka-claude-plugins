@@ -161,6 +161,17 @@ describe("起動", () => {
     )
   })
 
+  test("preferLocalBin が false なら、PATH の先頭に node_modules/.bin を加えない", async () => {
+    const e = env()
+    const server = await LanguageServer.start(e.def, e.root, T, {
+      preferLocalBin: false
+    })
+    started.push(server)
+    const first = e.log()[0]?.boot?.env.PATH?.split(path.delimiter)[0]
+    expect(first).not.toBe(path.join(e.root, "node_modules", ".bin"))
+    expect(first).toBe(process.env.PATH?.split(path.delimiter)[0])
+  })
+
   test("initializationOptions と env をサーバー定義から渡す", async () => {
     const { log } = await start([], {
       initializationOptions: { a: 1 },
@@ -321,7 +332,7 @@ describe("壊れた出力と中断", () => {
     const e = env(["--fail=hang"])
     const controller = new AbortController()
     const pending = startError(
-      LanguageServer.start(e.def, e.root, T, controller.signal)
+      LanguageServer.start(e.def, e.root, T, { signal: controller.signal })
     )
     await until(() => e.log().length > 0)
     const pid = e.log()[0]?.boot?.pid as number

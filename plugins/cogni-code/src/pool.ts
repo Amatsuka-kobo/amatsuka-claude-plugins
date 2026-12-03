@@ -63,10 +63,16 @@ export class Pool {
   async run<T>(
     root: string,
     candidates: ServerDefinition[],
-    fn: (server: LanguageServer) => Promise<T>
+    fn: (server: LanguageServer) => Promise<T>,
+    /** ワークスペースの node_modules/.bin を PATH の先頭に加えるか。既定は true */
+    preferLocalBin = true
   ): Promise<T> {
     if (this.aborter.signal.aborted) throw new PoolStoppedError()
-    const { entry, server } = await this.acquire(root, candidates)
+    const { entry, server } = await this.acquire(
+      root,
+      candidates,
+      preferLocalBin
+    )
     entry.active++
     const previous = entry.tail
     let release: () => void = () => {}
@@ -112,7 +118,8 @@ export class Pool {
 
   private async acquire(
     root: string,
-    candidates: ServerDefinition[]
+    candidates: ServerDefinition[],
+    preferLocalBin: boolean
   ): Promise<{ entry: Entry; server: LanguageServer }> {
     // 稼働中の候補があれば、先頭でなくてもそれを使う
     for (const candidate of candidates) {
@@ -130,7 +137,7 @@ export class Pool {
         this.entries.delete(key)
         entry = undefined
       }
-      entry ??= this.startEntry(key, candidate, root)
+      entry ??= this.startEntry(key, candidate, root, preferLocalBin)
       try {
         return { entry, server: await entry.starting }
       } catch (err) {
@@ -144,15 +151,14 @@ export class Pool {
   private startEntry(
     key: string,
     definition: ServerDefinition,
-    root: string
+    root: string,
+    preferLocalBin: boolean
   ): Entry {
     const entry: Entry = {
-      starting: LanguageServer.start(
-        definition,
-        root,
-        this.timings,
-        this.aborter.signal
-      ),
+      starting: LanguageServer.start(definition, root, this.timings, {
+        signal: this.aborter.signal,
+        preferLocalBin
+      }),
       server: undefined,
       tail: Promise.resolve(),
       active: 0,

@@ -4,7 +4,16 @@ import * as path from "node:path"
 
 export class WorkspaceError extends Error {}
 
-export type Workspace = { file: string; root: string; mainWorktree: string }
+export type Workspace = {
+  file: string
+  root: string
+  mainWorktree: string
+  /**
+   * セッションのリポジトリか、その worktree なら true。
+   * 許可ディレクトリの下に置かれただけの別のリポジトリは false で、プロジェクトの設定と node_modules/.bin を使わない
+   */
+  trusted: boolean
+}
 
 /** cwd で git を実行し、標準出力を返す。timeoutMs で打ち切り、失敗は WorkspaceError */
 export function runGit(
@@ -130,7 +139,8 @@ export async function resolveWorkspace(
   if (allowed.length === 0)
     throw new WorkspaceError("許可されたディレクトリが無い")
 
-  if (!(await isAllowed(root, allowed, gitMs))) {
+  const permission = await isAllowed(root, allowed, gitMs)
+  if (permission === "denied") {
     throw new WorkspaceError(
       `許可されていないワークスペースのため言語サーバーを起動しない: ${root}`
     )
@@ -139,7 +149,12 @@ export async function resolveWorkspace(
   const mainWorktree = (await listWorktrees(root, gitMs))[0]
   if (mainWorktree === undefined)
     throw new WorkspaceError(`メインの worktree を解決できない: ${root}`)
-  return { file: realFile, root, mainWorktree }
+  return {
+    file: realFile,
+    root,
+    mainWorktree,
+    trusted: permission === "trusted"
+  }
 }
 
 /** 許可の判定。条件3は、一覧に載ることと共通ディレクトリが同じことの両方を求める */
@@ -147,9 +162,7 @@ async function isAllowed(
   root: string,
   allowed: string[],
   gitMs: number
-): Promise<boolean> {
-  // 条件1: 許可ディレクトリと同じか、その下にある
-  if (allowed.some((a) => isSameOrUnder(root, a))) return true
+): Promise<"trusted" | "allowed" | "denied"> {
   for (const a of allowed) {
     // 許可ディレクトリが git の管理下に無ければ、条件2と3は飛ばす
     try {
@@ -160,7 +173,7 @@ async function isAllowed(
           ""
         )
       )
-      if (aTop === root) return true
+      if (aTop === root) return "trusted"
       // 条件3: 許可ディレクトリの git worktree list に載っていて、同じリポジトリを共有している。
       // 一覧に載るだけでは足りない。消した worktree の跡地に別のリポジトリが置かれても、一覧にはパスが残る。
       // 共有の確認だけでも足りない。.git ファイルを置けば、別のディレクトリが同じリポジトリを指せる
@@ -168,10 +181,12 @@ async function isAllowed(
         (await listWorktrees(a, gitMs)).includes(root) &&
         (await commonDir(root, gitMs)) === (await commonDir(a, gitMs))
       )
-        return true
+        return "trusted"
     } catch (e) {
       if (!(e instanceof WorkspaceError)) throw e
     }
   }
-  return false
+  // 条件1: 許可ディレクトリと同じか、その下にある。セッションのリポジトリとは別のリポジトリである
+  if (allowed.some((a) => isSameOrUnder(root, a))) return "allowed"
+  return "denied"
 }

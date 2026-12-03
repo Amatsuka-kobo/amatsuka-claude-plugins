@@ -127,24 +127,31 @@ export const BUILTIN_SERVERS: readonly ServerDefinition[] = [
 
 export type ConfigLocations = {
   projectLocal: string[]
-  project: string
+  /** プロジェクトの設定を信頼しないワークスペースでは undefined */
+  project: string | undefined
   user: string
 }
 
-/** projectLocal は [<root>/.claude/cogni-code.local.json, <mainWorktree>/.claude/cogni-code.local.json]。最初に存在するものだけを読む */
+/**
+ * projectLocal は [<root>/.claude/cogni-code.local.json, <mainWorktree>/.claude/cogni-code.local.json]。最初に存在するものだけを読む。
+ * trusted が false のワークスペースでは、プロジェクトの2つの設定を読まない。設定の command をそのまま起動するためである。
+ */
 export function configLocations(
   root: string,
   mainWorktree: string,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  trusted = true
 ): ConfigLocations {
   const userDir = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude")
+  const user = join(userDir, "cogni-code.json")
+  if (!trusted) return { projectLocal: [], project: undefined, user }
   return {
     projectLocal: [
       join(root, ".claude", "cogni-code.local.json"),
       join(mainWorktree, ".claude", "cogni-code.local.json")
     ],
     project: join(root, ".claude", "cogni-code.json"),
-    user: join(userDir, "cogni-code.json")
+    user
   }
 }
 
@@ -214,7 +221,9 @@ async function loadAll(
   }
   const sources = [
     local,
-    (await readConfig(locations.project)) ?? [],
+    locations.project === undefined
+      ? []
+      : ((await readConfig(locations.project)) ?? []),
     (await readConfig(locations.user)) ?? [],
     BUILTIN_SERVERS
   ]

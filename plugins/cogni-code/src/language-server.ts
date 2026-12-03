@@ -38,6 +38,13 @@ export class ServerExitedError extends Error {
   }
 }
 
+export type StartOptions = {
+  /** 中断されたら、起動中のプロセスを止めて StartError で失敗する */
+  signal?: AbortSignal
+  /** ワークスペースの node_modules/.bin を PATH の先頭に加える。既定は true */
+  preferLocalBin?: boolean
+}
+
 export type SyncResult = {
   uri: string
   version: number
@@ -164,9 +171,10 @@ export class LanguageServer {
     definition: ServerDefinition,
     root: string,
     timings: Timings,
-    /** 中断されたら、起動中のプロセスを止めて StartError で失敗する */
-    signal?: AbortSignal
+    options: StartOptions = {}
   ): Promise<LanguageServer> {
+    const { signal, preferLocalBin = true } = options
+    const inheritedPath = definition.env?.PATH ?? process.env.PATH ?? ""
     const fail = (failure: StartFailure, detail: string) =>
       new StartError(definition.name, definition.command, failure, detail)
     const child = spawn(definition.command, definition.args, {
@@ -177,10 +185,11 @@ export class LanguageServer {
       env: {
         ...process.env,
         ...definition.env,
-        PATH: [
-          path.join(root, "node_modules", ".bin"),
-          definition.env?.PATH ?? process.env.PATH ?? ""
-        ].join(path.delimiter)
+        PATH: preferLocalBin
+          ? [path.join(root, "node_modules", ".bin"), inheritedPath].join(
+              path.delimiter
+            )
+          : inheritedPath
       }
     })
     const stderr = new StderrTail()

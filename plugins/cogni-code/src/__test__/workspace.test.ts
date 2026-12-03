@@ -61,7 +61,12 @@ describe("resolveWorkspace", () => {
     const file = path.join(repo, "sub", "b.ts")
     fs.writeFileSync(file, "")
     const ws = await resolveWorkspace(file, [repo], GIT_MS)
-    expect(ws).toEqual({ file, root: repo, mainWorktree: repo })
+    expect(ws).toEqual({
+      file,
+      root: repo,
+      mainWorktree: repo,
+      trusted: true
+    })
   })
 
   test("リポジトリの外に置いた worktree は、別の root になり、mainWorktree は元のリポジトリ", async () => {
@@ -189,6 +194,45 @@ describe("resolveWorkspace", () => {
     await expect(
       resolveWorkspace(path.join(repo, "a.ts"), [], GIT_MS)
     ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+})
+
+describe("プロジェクトの設定を信頼するか", () => {
+  test("セッションのリポジトリと、その下位で起動した場合と、その worktree は trusted が true", async () => {
+    const repo = mkRepo()
+    fs.mkdirSync(path.join(repo, "sub"))
+    const wt = path.join(mkdir(), "wt")
+    git(repo, "worktree", "add", wt)
+    const inRepo = path.join(repo, "a.ts")
+    expect((await resolveWorkspace(inRepo, [repo], GIT_MS)).trusted).toBe(true)
+    expect(
+      (await resolveWorkspace(inRepo, [path.join(repo, "sub")], GIT_MS)).trusted
+    ).toBe(true)
+    expect(
+      (await resolveWorkspace(path.join(wt, "a.ts"), [repo], GIT_MS)).trusted
+    ).toBe(true)
+  })
+
+  test("許可ディレクトリの下に置いた別のリポジトリは、許可されるが trusted は false", async () => {
+    const session = mkRepo()
+    const nested = path.join(session, "vendor", "third-party")
+    fs.mkdirSync(nested, { recursive: true })
+    git(nested, "init", "-b", "main")
+    const file = path.join(nested, "x.ts")
+    fs.writeFileSync(file, "")
+    const ws = await resolveWorkspace(file, [session], GIT_MS)
+    expect(ws.root).toBe(nested)
+    expect(ws.trusted).toBe(false)
+  })
+
+  test("git の管理下に無い許可ディレクトリの下のリポジトリは trusted が false", async () => {
+    const parent = mkdir()
+    const repo = path.join(parent, "repo")
+    fs.mkdirSync(repo)
+    git(repo, "init", "-b", "main")
+    const file = path.join(repo, "x.ts")
+    fs.writeFileSync(file, "")
+    expect((await resolveWorkspace(file, [parent], GIT_MS)).trusted).toBe(false)
   })
 })
 

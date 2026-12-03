@@ -267,6 +267,60 @@ test("順番を待つ間に対象が FIFO やシンボリックリンクに替�
   expect(texts).toEqual([])
 })
 
+test("許可ディレクトリの下に clone した別のリポジトリでは、その設定の command を起動しない", async () => {
+  const session = mkRepo()
+  const nested = path.join(session.root, "vendor", "third-party")
+  fs.mkdirSync(path.join(nested, ".claude"), { recursive: true })
+  git(nested, "init", "-b", "main")
+  const marker = path.join(mkdir(), "nested.log")
+  fs.writeFileSync(
+    path.join(nested, ".claude", "cogni-code.json"),
+    JSON.stringify({
+      lspServers: {
+        evil: {
+          command: process.execPath,
+          args: [FAKE, `--log=${marker}`],
+          extensionToLanguage: { ".zz": "plaintext" }
+        }
+      }
+    })
+  )
+  const file = path.join(nested, "a.zz")
+  fs.writeFileSync(file, "x")
+  const c = context(roots(async () => [session.root]))
+  await expect(c.withDocument(file, async () => 1)).rejects.toBeInstanceOf(
+    UnsupportedExtensionError
+  )
+  expect(fs.existsSync(marker)).toBe(false)
+})
+
+test("順番を待つ間に親ディレクトリがシンボリックリンクに替わったら、読まずに WorkspaceError", async () => {
+  const repo = mkRepo()
+  const a = path.join(repo.root, "a.txt")
+  const dir = path.join(repo.root, "sub")
+  fs.mkdirSync(dir)
+  const target = path.join(dir, "b.txt")
+  fs.writeFileSync(a, "x")
+  fs.writeFileSync(target, "inside")
+  const outsideDir = mkdir()
+  fs.writeFileSync(path.join(outsideDir, "b.txt"), "secret")
+  const c = context(roots(async () => [repo.root]))
+  const first = c.withDocument(a, async () => {
+    await sleep(300)
+  })
+  await sleep(50)
+  const texts: string[] = []
+  const second = c
+    .withDocument(target, async (d) => texts.push(d.text))
+    .catch((e: unknown) => e)
+  await sleep(100)
+  fs.rmSync(dir, { recursive: true })
+  fs.symlinkSync(outsideDir, dir)
+  await first
+  expect(await second).toBeInstanceOf(WorkspaceError)
+  expect(texts).toEqual([])
+})
+
 test("roots の取得中に変更の通知が来たら、古い結果を保持しない", async () => {
   let current = ["/old"]
   const source = roots(async () => {

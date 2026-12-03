@@ -37587,15 +37587,17 @@ var BUILTIN_SERVERS = [
     ".bash": "shellscript"
   })
 ];
-function configLocations(root, mainWorktree, env) {
+function configLocations(root, mainWorktree, env, trusted = true) {
   const userDir = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+  const user = join(userDir, "cogni-code.json");
+  if (!trusted) return { projectLocal: [], project: void 0, user };
   return {
     projectLocal: [
       join(root, ".claude", "cogni-code.local.json"),
       join(mainWorktree, ".claude", "cogni-code.local.json")
     ],
     project: join(root, ".claude", "cogni-code.json"),
-    user: join(userDir, "cogni-code.json")
+    user
   };
 }
 __name(configLocations, "configLocations");
@@ -37651,7 +37653,7 @@ async function loadAll(locations) {
   }
   const sources = [
     local,
-    await readConfig(locations.project) ?? [],
+    locations.project === void 0 ? [] : await readConfig(locations.project) ?? [],
     await readConfig(locations.user) ?? [],
     BUILTIN_SERVERS
   ];
@@ -38003,7 +38005,9 @@ var LanguageServer = class _LanguageServer {
   useCounter = 0;
   notificationHandlers = /* @__PURE__ */ new Map();
   stopping;
-  static async start(definition, root, timings, signal) {
+  static async start(definition, root, timings, options = {}) {
+    const { signal, preferLocalBin = true } = options;
+    const inheritedPath = definition.env?.PATH ?? process.env.PATH ?? "";
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
     const child = spawn(definition.command, definition.args, {
       cwd: root,
@@ -38013,10 +38017,9 @@ var LanguageServer = class _LanguageServer {
       env: {
         ...process.env,
         ...definition.env,
-        PATH: [
-          path.join(root, "node_modules", ".bin"),
-          definition.env?.PATH ?? process.env.PATH ?? ""
-        ].join(path.delimiter)
+        PATH: preferLocalBin ? [path.join(root, "node_modules", ".bin"), inheritedPath].join(
+          path.delimiter
+        ) : inheritedPath
       }
     });
     const stderr = new StderrTail();
@@ -38383,9 +38386,13 @@ var Pool = class {
    * root で candidates のどれかが稼働していればそれを、無ければ先頭から順に起動して最初に起動できたものを使い、fn を実行する。
    * 同じプロセスへの fn は1件ずつ実行する。プロセスが違えば並列に実行する。
    */
-  async run(root, candidates, fn) {
+  async run(root, candidates, fn, preferLocalBin = true) {
     if (this.aborter.signal.aborted) throw new PoolStoppedError();
-    const { entry, server } = await this.acquire(root, candidates);
+    const { entry, server } = await this.acquire(
+      root,
+      candidates,
+      preferLocalBin
+    );
     entry.active++;
     const previous = entry.tail;
     let release = /* @__PURE__ */ __name(() => {
@@ -38426,7 +38433,7 @@ var Pool = class {
   key(root, name) {
     return `${root}\0${name}`;
   }
-  async acquire(root, candidates) {
+  async acquire(root, candidates, preferLocalBin) {
     for (const candidate of candidates) {
       const entry = this.entries.get(this.key(root, candidate.name));
       if (entry?.server && !entry.server.hasExited)
@@ -38441,7 +38448,7 @@ var Pool = class {
         this.entries.delete(key);
         entry = void 0;
       }
-      entry ??= this.startEntry(key, candidate, root);
+      entry ??= this.startEntry(key, candidate, root, preferLocalBin);
       try {
         return { entry, server: await entry.starting };
       } catch (err) {
@@ -38451,14 +38458,12 @@ var Pool = class {
     }
     throw new AllCandidatesFailedError(failures);
   }
-  startEntry(key, definition, root) {
+  startEntry(key, definition, root, preferLocalBin) {
     const entry = {
-      starting: LanguageServer.start(
-        definition,
-        root,
-        this.timings,
-        this.aborter.signal
-      ),
+      starting: LanguageServer.start(definition, root, this.timings, {
+        signal: this.aborter.signal,
+        preferLocalBin
+      }),
       server: void 0,
       tail: Promise.resolve(),
       active: 0,
@@ -38606,7 +38611,8 @@ async function resolveWorkspace(file2, allowedDirs, gitMs) {
   }
   if (allowed.length === 0)
     throw new WorkspaceError("\u8A31\u53EF\u3055\u308C\u305F\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u304C\u7121\u3044");
-  if (!await isAllowed(root, allowed, gitMs)) {
+  const permission = await isAllowed(root, allowed, gitMs);
+  if (permission === "denied") {
     throw new WorkspaceError(
       `\u8A31\u53EF\u3055\u308C\u3066\u3044\u306A\u3044\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u305F\u3081\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u8D77\u52D5\u3057\u306A\u3044: ${root}`
     );
@@ -38614,11 +38620,15 @@ async function resolveWorkspace(file2, allowedDirs, gitMs) {
   const mainWorktree = (await listWorktrees(root, gitMs))[0];
   if (mainWorktree === void 0)
     throw new WorkspaceError(`\u30E1\u30A4\u30F3\u306E worktree \u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${root}`);
-  return { file: realFile, root, mainWorktree };
+  return {
+    file: realFile,
+    root,
+    mainWorktree,
+    trusted: permission === "trusted"
+  };
 }
 __name(resolveWorkspace, "resolveWorkspace");
 async function isAllowed(root, allowed, gitMs) {
-  if (allowed.some((a) => isSameOrUnder(root, a))) return true;
   for (const a of allowed) {
     try {
       const aTop = await tryRealpath(
@@ -38627,14 +38637,15 @@ async function isAllowed(root, allowed, gitMs) {
           ""
         )
       );
-      if (aTop === root) return true;
+      if (aTop === root) return "trusted";
       if ((await listWorktrees(a, gitMs)).includes(root) && await commonDir(root, gitMs) === await commonDir(a, gitMs))
-        return true;
+        return "trusted";
     } catch (e) {
       if (!(e instanceof WorkspaceError)) throw e;
     }
   }
-  return false;
+  if (allowed.some((a) => isSameOrUnder(root, a))) return "allowed";
+  return "denied";
 }
 __name(isAllowed, "isAllowed");
 
@@ -38646,8 +38657,15 @@ async function readRegularFile(file2) {
       file2,
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
     );
-    if (!(await handle.stat()).isFile()) {
+    const opened = await handle.stat();
+    if (!opened.isFile()) {
       throw new WorkspaceError(`\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044: ${file2}`);
+    }
+    const now = await fs3.stat(file2);
+    if (await fs3.realpath(file2) !== file2 || now.dev !== opened.dev || now.ino !== opened.ino) {
+      throw new WorkspaceError(
+        `\u8A31\u53EF\u3092\u78BA\u304B\u3081\u305F\u5F8C\u306B\u3001\u30D5\u30A1\u30A4\u30EB\u304C\u5225\u306E\u3082\u306E\u306B\u66FF\u308F\u3063\u305F: ${file2}`
+      );
     }
     return (await handle.readFile()).toString("utf8");
   } catch (err) {
@@ -38718,29 +38736,39 @@ var Context = class {
     );
     const candidates = await resolveCandidates(
       workspace.file,
-      configLocations(workspace.root, workspace.mainWorktree, this.env)
+      configLocations(
+        workspace.root,
+        workspace.mainWorktree,
+        this.env,
+        workspace.trusted
+      )
     );
-    return this.pool.run(workspace.root, candidates, async (server) => {
-      const text = await readRegularFile(workspace.file);
-      const lines = text.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
-      const definition = candidates.find(
-        (candidate) => candidate.name === server.name
-      );
-      const languageId = languageIdOf(
-        definition ?? candidates[0],
-        workspace.file
-      );
-      const sync = await server.sync(workspace.file, languageId, text);
-      return fn({
-        server,
-        file: workspace.file,
-        uri: sync.uri,
-        languageId,
-        text,
-        lines,
-        sync
-      });
-    });
+    return this.pool.run(
+      workspace.root,
+      candidates,
+      async (server) => {
+        const text = await readRegularFile(workspace.file);
+        const lines = text.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
+        const definition = candidates.find(
+          (candidate) => candidate.name === server.name
+        );
+        const languageId = languageIdOf(
+          definition ?? candidates[0],
+          workspace.file
+        );
+        const sync = await server.sync(workspace.file, languageId, text);
+        return fn({
+          server,
+          file: workspace.file,
+          uri: sync.uri,
+          languageId,
+          text,
+          lines,
+          sync
+        });
+      },
+      workspace.trusted
+    );
   }
   stop() {
     return this.pool.stopAll();
