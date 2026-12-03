@@ -18,6 +18,7 @@ run は 1 本ごとに Docker Sandboxes(sbx)の sandbox を作り、その中で
 リポジトリのルートで実行する。次は例示であり、値は実際の内容に置き換える。
 
 ```bash
+mkdir -p ~/codiel-ab-out
 setsid nohup python3 tools/codiel_ab.py run \
   --before <変更前のコミット> --after <変更後のコミット> \
   --out ~/codiel-ab-out/<日付>-<題> \
@@ -28,10 +29,10 @@ setsid nohup python3 tools/codiel_ab.py run \
 
 - 採取の前に、run の本数(モデルの数 × 回数 × 2)と、1 本が数千万トークンを使うことをユーザーに示し、承認を得る。
 - `--before` には指示書を変えた最初のコミットの親を、`--after` には最後のコミットを渡す。
-- 変更をまだコミットしていないときは、`--after WORKTREE` を渡す。
+- 変更をまだコミットしていないときは、`--after WORKTREE` を渡す。作業ツリーは最初の実行で複製され、同じ `--out` で続けても後の変更は入らない。
 - 変えたスキルが読まれる規模を `--scale` に渡す。`軽量` の run は discuss と design を通らない。
 - モデルには Sonnet と上位モデルの両方を含める。
-- run は 1 本ずつ順に回り、1 本に数時間かかる。セッションから切り離して起動し、ログの `end` の行で進み具合を確かめる。
+- run は 1 本ずつ順に回り、1 本に十数分から数時間かかる。セッションから切り離して起動し、ログの `end` の行で進み具合を確かめる。
 - 新しい比較は、まだ無い `--out` で始める。`--out` はリポジトリの外の、再起動で消えない場所に置く。
 - 途中で止まった採取は、同じ引数と同じ `--out` でもう一度実行する。終わった run は採り直されない。
 - ログが `採取を止めた` で終わったときは、sandbox か認証の失敗である。理由を直してから同じ引数で再実行する。
@@ -56,6 +57,7 @@ run の中の質問には、`assets/answers.json` の規則が上から順に当
 python3 tools/codiel_ab.py judge --out <out> --prompt .claude/skills/codiel-ab/assets/judge.md --reps 2
 ```
 
+- 判定はホストの `claude -p` で動き、組の数 × `--reps` 回トークンを使う。回数をユーザーに示してから実行する。
 - 判定は回ごとに左右を入れ替える。`--reps` は偶数にする。
 - 判定の観点を変えるときは `assets/judge.md` を直す。直した後は、`<out>/judge` を消して判定し直す。
 
@@ -65,9 +67,9 @@ python3 tools/codiel_ab.py judge --out <out> --prompt .claude/skills/codiel-ab/a
 python3 tools/codiel_ab.py report --out <out> --contracts .claude/skills/codiel-ab/assets/contracts.json
 ```
 
-- 「有効な run」が 0 の run は、複製した codiel を読んでいない。比較から外し、原因を直して採り直す。
+- 「有効な run」が 0 の run は、複製した codiel を読んでいないか、transcript が無い。比較から外し、原因を直して採り直す。
 - 「finalize まで完走」が 0 の run は、「run ごとの記録」の終わり方と止めた理由を読む。
-- 終わり方が `idle`・`max-hours`・`max-replies` の run は、道具が打ち切った run である。`<out>/runs/<前後>/<モデル>-<回>/stream.jsonl` の末尾を読み、止まった場面を報告する。
+- 終わり方が `idle`・`max-hours`・`max-replies` の run はツールが打ち切った run であり、`exited` の run は finalize の前に claude が終わった run である。`<out>/runs/<前後>/<モデル>-<回>/stream.jsonl` の末尾を読み、止まった場面を報告する。
 - 前後の差は、台帳にある「ぶれの基準」の同じ指標の差と比べる。ぶれの基準の差を超えない差は、差があると判定しない。
 - 「契約の違反」と「hook が確認を求めた操作」が改修後だけで増えたときは、「run ごとの記録」の内容を読み、削った規律との対応を報告する。
 - 質の判定は、改修後の勝ちと改修前の勝ちの数を、ぶれの基準の同じ観点の数と比べる。
@@ -81,6 +83,7 @@ python3 tools/codiel_ab.py report --out <out> --contracts .claude/skills/codiel-
 - `require` には全部が当たるべき正規表現を、`forbid` には当たってはならない正規表現を書く。
 - `skip` に当たる対象は検査しない。
 - 足した検査が改修前の run でも違反になるときは、検査の正規表現が誤っている。正規表現を直す。
+- 「run ごとの記録」の「対象が無かった契約」に出た検査は、その規模で通らないフェーズの検査でなければ、`target` の glob を直す。
 
 ## 台帳に残す
 

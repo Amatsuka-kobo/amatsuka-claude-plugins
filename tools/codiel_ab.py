@@ -20,6 +20,7 @@ run は 1 本ずつ順に回す。終わった run は採り直さないので�
 hook が確認を求めた操作のほかは、すべて許可する。sandbox の外では run を起動しない。
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import queue
@@ -28,6 +29,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -60,7 +62,10 @@ class InfraError(Exception):
 
 
 def sbx(*args, check=True, timeout=900):
-    out = subprocess.run(["sbx", "--no-input", *args], capture_output=True, text=True, timeout=timeout)
+    try:
+        out = subprocess.run(["sbx", "--no-input", *args], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise InfraError(f"sbx {' '.join(args[:2])} を実行できなかった: {e}") from e
     if check and out.returncode:
         raise InfraError(f"sbx {' '.join(args[:2])} が失敗した: {(out.stderr or out.stdout).strip()[-500:]}")
     return out
@@ -77,7 +82,9 @@ def env_keys(path):
 
 
 def git(cwd, *args, check=True):
-    out = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True)
+    # 題材の複製は sandbox の中のエージェントが .git/config を書き換えられる。ホストでコマンドを起こす設定を無効にして読む
+    safe = ["-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "diff.external=", "-c", "core.hooksPath=/dev/null"]
+    out = subprocess.run(["git", *safe, "-C", str(cwd), *args], capture_output=True, text=True)
     if check and out.returncode:
         sys.exit(f"git {' '.join(args)} が失敗した: {out.stderr.strip()}")
     return out.stdout
@@ -130,15 +137,20 @@ def prepare_bench(bench, start, work):
         (work / ".codiel" / sub).mkdir(parents=True, exist_ok=True)
 
 
-def read_state(work):
-    """複製した題材の中で、最後に更新された run の state を返す。無ければ None。"""
-    files = sorted((work / ".codiel" / "runs").glob("*/try-*/state.json"), key=lambda p: p.stat().st_mtime)
+def latest_state(runs):
+    """runs の下で最後に更新された state を返す。無ければ None。run の中の判定と集計で同じ選び方をする。"""
+    files = sorted(runs.glob("*/try-*/state.json"), key=lambda p: p.stat().st_mtime)
     if not files:
         return None
     try:
         return json.loads(files[-1].read_text())
     except ValueError:
         return None
+
+
+def read_state(work):
+    """複製した題材の中で、最後に更新された run の state を返す。無ければ None。"""
+    return latest_state(work / ".codiel" / "runs")
 
 
 def answer(questions, rules, scale):
@@ -177,6 +189,15 @@ def decide(state):
     return "wait" if state.get("waits") else "nudge"
 
 
+def classify(req):
+    """許可の要求を、代理で答える質問・hook の確認・それ以外に分ける。hook の確認は decision_reason_type が hook で届く。"""
+    if req.get("subtype") != "can_use_tool":
+        return "other"
+    if req.get("tool_name") == "AskUserQuestion":
+        return "question"
+    return "hook" if req.get("decision_reason_type") == "hook" else "allow"
+
+
 def drive(job, rules, args):
     """run を 1 本回し、終わり方を返す。標準出力の全行と、代理で答えた記録を run のディレクトリに残す。"""
     run_dir, work, plugin = job["dir"], job["work"], job["plugin"]
@@ -198,7 +219,7 @@ def drive(job, rules, args):
 
     threading.Thread(target=pump, daemon=True).start()
     stream, proxy = (run_dir / "stream.jsonl").open("w"), (run_dir / "proxy.jsonl").open("w")
-    info = {"session": None, "plugins": [], "replies": 0, "results": 0, "end": None}
+    info = {"session": None, "plugins": [], "replies": 0, "results": 0, "end": None, "errors": 0}
 
     def send(obj):
         try:
@@ -215,17 +236,17 @@ def drive(job, rules, args):
 
     def permit(event):
         req = event["request"]
-        if req.get("subtype") != "can_use_tool":
+        kind, tool, tool_input = classify(req), req.get("tool_name"), req.get("input") or {}
+        if kind == "other":
             return {}
-        tool, tool_input = req.get("tool_name"), req.get("input") or {}
-        if tool == "AskUserQuestion":
+        if kind == "question":
             answers, log = answer(tool_input.get("questions", []), rules, args.scale)
             for row in log:
                 proxy.write(json.dumps(row, ensure_ascii=False) + "\n")
             info["replies"] += 1
             proxy.flush()
             return {"behavior": "allow", "updatedInput": dict(tool_input, answers=answers)}
-        if req.get("decision_reason_type") == "hook":
+        if kind == "hook":
             row = {"kind": "hook-ask", "tool": tool, "reason": req.get("decision_reason"),
                    "target": tool_input.get("file_path") or str(tool_input.get("command", ""))[:300]}
             proxy.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -265,8 +286,12 @@ def drive(job, rules, args):
                 "subtype": "success", "request_id": event.get("request_id"), "response": permit(event)}})
         elif kind == "result":
             info["results"] += 1
-            step = decide(read_state(work))
-            if info["results"] == 1 and re.search(r"Not logged in|authentication_error|OAuth token", str(event.get("result"))):
+            state = read_state(work)
+            step = decide(state)
+            # run を作る前のエラーの続きは、認証や利用上限の失敗とみなす。run の結果として記録しない
+            info["errors"] = info["errors"] + 1 if event.get("is_error") and state is None else 0
+            if (info["results"] == 1 and re.search(r"Not logged in|/login|authentication_error|OAuth token|Invalid API key", str(event.get("result")))) \
+                    or info["errors"] >= 2:
                 info["end"] = "auth"
             elif step == "done":
                 info["end"] = "finished"
@@ -284,7 +309,13 @@ def drive(job, rules, args):
         # 終わった run は残りの出力を待つ。打ち切った run はすぐ止める
         proc.wait(timeout=900 if info["end"] == "finished" else 5)
     except subprocess.TimeoutExpired:
+        # sbx exec を止めても sandbox の中の claude は残るので、中で止めてから記録を写す
+        sbx("exec", job["sandbox"], "pkill", "-f", "claude -p", check=False)
         proc.terminate()
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
     while True:
         try:
             line = lines.get_nowait()
@@ -296,6 +327,8 @@ def drive(job, rules, args):
     proxy.close()
     if info["session"] is None and info["end"] != "auth":
         info["end"] = "no-init"
+    elif info["end"] == "exited" and proc.returncode and decide(read_state(work)) != "done":
+        info["end"] = "sbx-error"  # sbx exec が異常終了した。run の結果ではない
     return info
 
 
@@ -312,7 +345,8 @@ def snapshot(job, info, args, started):
     題材の複製は mount なのでホストから読む。transcript と Raguel の記録は sandbox の中にあるので sbx cp で取り出す。
     """
     run_dir, work = job["dir"], job["work"]
-    copy = lambda src, name: shutil.copytree(src, run_dir / name, dirs_exist_ok=True) if src.is_dir() else None
+    # エージェントが置いたシンボリックリンクを辿ってホストのファイルを写さないよう、リンクのまま写す
+    copy = lambda src, name: shutil.copytree(src, run_dir / name, dirs_exist_ok=True, symlinks=True) if src.is_dir() else None
     copy(work / ".codiel" / "runs", "codiel-runs")
     config = json.loads((work / ".codiel" / "config.json").read_text())
     copy(work / config.get("runsDir", "docs/codiel/runs"), "docs-runs")
@@ -326,16 +360,19 @@ def snapshot(job, info, args, started):
         # sandbox の中も同じパスで mount するので、transcript のディレクトリ名はホストと同じ規則になる
         src = tmp / "projects"
         fetch(job, f"{SANDBOX_HOME}/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", str(work)), src)
+        if not (src / f"{info['session']}.jsonl").exists():
+            # transcript が無いとコストを採れない。sandbox が消える前に止め、この run を採り直させる
+            raise InfraError(f"sandbox から transcript を取り出せなかった: {info['session']}")
         (run_dir / "transcript").mkdir(exist_ok=True)
-        if (src / f"{info['session']}.jsonl").exists():
-            shutil.copy(src / f"{info['session']}.jsonl", run_dir / "transcript")
+        shutil.copy(src / f"{info['session']}.jsonl", run_dir / "transcript")
         copy(src / info["session"], f"transcript/{info['session']}")
     shutil.rmtree(tmp, ignore_errors=True)
     start = git(work, "rev-parse", args.start).strip()
     (run_dir / "commits.txt").write_text(git(work, "log", "--all", "--format=%H%x09%s", f"{start}..", check=False))
-    branches = [b for b in git(work, "for-each-ref", "--format=%(refname:short)", "refs/heads").split() if b.startswith("codiel/")]
-    tip = sorted(branches, key=len)[0] if branches else "main"
-    (run_dir / "diff.patch").write_text(git(work, "diff", start, tip, "--", ".", ":!docs/codiel", ":!.codiel", check=False))
+    # run が切ったブランチは state に記録されている。無ければ main を比べる
+    branch = (read_state(work) or {}).get("branch")
+    tip = branch if branch and git(work, "rev-parse", "--verify", "-q", branch, check=False).strip() else "main"
+    (run_dir / "diff.patch").write_text(git(work, "diff", "--no-ext-diff", "--no-textconv", start, tip, "--", ".", ":!docs/codiel", ":!.codiel", check=False))
     plugin = next((p for p in info["plugins"] if p.get("name") == "codiel"), None)
     state = read_state(work)
     meta = {
@@ -367,16 +404,24 @@ def run(args):
     if not any(line.startswith("CLAUDE_CODE_OAUTH_TOKEN=") and line.strip() != "CLAUDE_CODE_OAUTH_TOKEN="
                for line in env_file.read_text().splitlines()):
         sys.exit(f"{env_file} の CLAUDE_CODE_OAUTH_TOKEN が空である。claude setup-token のトークンを書く")
+    # 同じ --out を 2 つのプロセスで回すと、同じ名前の sandbox を互いに消してしまう
+    lock = (out / ".lock").open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(f"{out} は別のプロセスが採取中である")
     meta_path = out / META
     if meta_path.exists():
         old = json.loads(meta_path.read_text())
         if {k: old.get(k) for k in meta} != meta:
             sys.exit(f"{out} は別の条件で採取済みである。新しい --out を使う")
     else:
-        meta["created"] = datetime.now().strftime("%Y-%m-%d")
-        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2))
+        # codiel の複製を終えてから meta を書く。途中で止まっても、再実行で複製からやり直せる
+        shutil.rmtree(out / "plugin", ignore_errors=True)
         for label in LABELS:
             export_plugin(meta[label], out / "plugin" / label)
+        meta["created"] = datetime.now().strftime("%Y-%m-%d")
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2))
     # 前後を交互に回し、時間帯による偏りが片方に寄らないようにする
     jobs = [{"label": label, "model": model, "n": n, "plugin": out / "plugin" / label,
              "dir": out / "runs" / label / f"{model}-{n}", "work": out / "work" / f"cab-{out.name}-{label}-{model}-{n}"}
@@ -398,14 +443,17 @@ def run(args):
             sbx("create", "--name", job["sandbox"], "-t", args.template, "--pull", "never", "--no-progress",
                 "claude", str(job["work"]), f"{job['plugin']}:ro")
             info = drive(job, rules, args)
-            if info["end"] in ("auth", "no-init"):
-                raise InfraError(f"claude が起動しなかった({info['end']})。{job['dir'] / 'stream.jsonl'} を読む")
+            if info["end"] in ("auth", "no-init", "sbx-error"):
+                raise InfraError(f"claude が起動しなかったか、途中で異常終了した({info['end']})。{job['dir'] / 'stream.jsonl'} を読む")
             done = snapshot(job, info, args, started)
         except InfraError as e:
             # run.json を書かないので、直した後に同じ引数で続けるとこの run から採り直す
             sys.exit(f"採取を止めた: {name}: {e}")
         finally:
-            sbx("rm", "--force", job["sandbox"], check=False)
+            try:
+                sbx("rm", "--force", job["sandbox"], check=False)
+            except InfraError as e:
+                print(f"sandbox を消せなかった: {job['sandbox']}: {e}", flush=True)
         print(f"end {name} {done['end']} status={done['status']} {done['seconds'] // 60}分 pluginOk={done['pluginOk']}", flush=True)
     print("採取が終わった。report で表を出す", flush=True)
 
@@ -490,17 +538,23 @@ def check_contracts(run_dir, contracts):
     return broken
 
 
+def empty_contracts(run_dir, contracts):
+    """対象のファイルが 1 件も無い契約の id を返す。glob の書き間違いと、その規模で通らないフェーズを見分けるため。"""
+    return [c["id"] for c in contracts if c["target"] != "commits" and not any(p.is_file() for p in run_dir.glob(c["target"]))]
+
+
 def measure(run_dir, contracts):
     """run 1 本の指標を返す。採れなかった指標は None にする。"""
     meta = json.loads((run_dir / "run.json").read_text())
-    states = sorted(run_dir.glob("codiel-runs/*/try-*/state.json"))
-    state = json.loads(states[-1].read_text()) if states else {}
+    state = latest_state(run_dir / "codiel-runs") or {}  # copytree は更新時刻を保つ
     phases = state.get("phases") or {}
-    m = {"有効な run": int(meta["pluginOk"]), "finalize まで完走": int((phases.get("finalize") or {}).get("status") == "passed"),
+    transcript = bool(meta["session"]) and (run_dir / "transcript" / f"{meta['session']}.jsonl").exists()
+    # transcript の無い run はコストを採れないので、比較に使えない
+    m = {"有効な run": int(meta["pluginOk"] and transcript), "finalize まで完走": int((phases.get("finalize") or {}).get("status") == "passed"),
          "通過したフェーズ数": sum(1 for p in phases.values() if p.get("status") == "passed"),
          "所要時間(分)": round(meta["seconds"] / 60)}
     tokens = turns = median = None
-    if meta["session"] and (run_dir / "transcript" / f"{meta['session']}.jsonl").exists():
+    if transcript:
         ctx = contexts(run_dir / "transcript" / f"{meta['session']}.jsonl")
         turns, median = len(ctx), (round(statistics.median(ctx)) if ctx else None)
         try:
@@ -525,6 +579,7 @@ def measure(run_dir, contracts):
     broken = check_contracts(run_dir, contracts)
     m["契約の違反"] = len(broken)
     return m, {"end": meta["end"], "status": meta["status"], "stopReason": state.get("stopReason"), "broken": broken,
+               "empty": empty_contracts(run_dir, contracts),
                "unmatched": [r["question"] for r in proxy if r.get("rule") == "unmatched"],
                "hookAsks": [f"{r['tool']} {r['target']}" for r in proxy if r["kind"] == "hook-ask"]}
 
@@ -567,7 +622,7 @@ def report(args):
                 table.setdefault(model, {}).setdefault(key, {l: [] for l in LABELS})[label].append(value)
             detail = [f"終わり方 {extra['end']}", f"status {extra['status']}"]
             detail += [f"止めた理由 {extra['stopReason']}"] if extra["stopReason"] else []
-            for name, items in (("契約の違反", extra["broken"]), ("規則に無い質問", extra["unmatched"]), ("hook が確認を求めた操作", extra["hookAsks"])):
+            for name, items in (("契約の違反", extra["broken"]), ("対象が無かった契約", extra["empty"]), ("規則に無い質問", extra["unmatched"]), ("hook が確認を求めた操作", extra["hookAsks"])):
                 detail += [f"{name}: " + "; ".join(items)] if items else []
             notes.append(f"- {NAMES[label]} {run_dir.name}: " + "、".join(detail))
     print(f"改修前 {meta['before'][:9]} / 改修後 {meta['after'][:9]} / 規模 {meta['scale']} / 題材 {meta['intent']}\n")
@@ -590,9 +645,14 @@ def report(args):
     if args.ledger:
         if not args.title:
             sys.exit("--ledger には --title が要る")
+        # 規則と template が違う行同士は比べられないので、行に残す
         row = {"date": meta.get("created"), "title": args.title, "before": meta["before"], "after": meta["after"],
-               "scale": meta["scale"], "runs": meta["runs"], "metrics": summary, "judge": tally}
+               "scale": meta["scale"], "runs": meta["runs"], "answers": meta.get("answers"), "template": meta.get("template"),
+               "metrics": summary, "judge": tally}
         ledger = Path(args.ledger)
+        lines = ledger.read_text().splitlines() if ledger.exists() else []
+        if len(jsonl(ledger)) != sum(1 for line in lines if line.strip()):
+            sys.exit(f"{ledger} に読めない行がある。直してから記録する")  # 書き直すと壊れた行が消えるため
         kept = [r for r in jsonl(ledger) if r.get("title") != args.title]
         ledger.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept + [row]))
         print(f"\n台帳に記録した: {args.title}")
@@ -603,13 +663,15 @@ LEDGER_KEYS = ("finalize まで完走", "1ターンのコンテキスト(中央�
 
 
 def ledger(args):
-    print("| 日付 | 題 | 規模 | モデル | " + " | ".join(LEDGER_KEYS) + " | 質(総合) |\n" + "| --- " * (len(LEDGER_KEYS) + 5) + "|")
+    cell = lambda v: "-" if v is None else v
+    print("| 日付 | 題 | 規模 | 規則 | template | モデル | " + " | ".join(LEDGER_KEYS) + " | 質(総合) |\n" + "| --- " * (len(LEDGER_KEYS) + 7) + "|")
     for row in jsonl(Path(args.ledger)):
         for model, metrics in row["metrics"].items():
-            cells = [f"{metrics.get(k, {}).get('before', '-')} → {metrics.get(k, {}).get('after', '-')}" for k in LEDGER_KEYS]
+            cells = [f"{cell(metrics.get(k, {}).get('before'))} → {cell(metrics.get(k, {}).get('after'))}" for k in LEDGER_KEYS]
             quality = (row.get("judge") or {}).get(model, {}).get("overall")
             cells.append(" / ".join(map(str, quality)) if quality else "-")
-            print(f"| {row['date']} | {row['title']} | {row['scale']} | {model} | " + " | ".join(cells) + " |")
+            print(f"| {row['date']} | {row['title']} | {row['scale']} | {row.get('answers', '-')} | {row.get('template', '-')} | {model} | "
+                  + " | ".join(cells) + " |")
 
 
 # ---- 質の判定 ----
@@ -630,9 +692,8 @@ def judge(args):
             # 名前と回から左右を決める。同じ組でも回が変われば入れ替わる
             flip = (int(hashlib.sha256(before.name.encode()).hexdigest(), 16) + rep) % 2
             sides = {"A": "after" if flip else "before", "B": "before" if flip else "after"}
-            work = pair / f"rep-{rep}"
-            if work.exists():
-                shutil.rmtree(work)
+            # 判定役が上の階層を探ると前後が分かるので、<out> の外の一時ディレクトリで判定させる
+            work = Path(tempfile.mkdtemp(prefix="cab-judge-"))
             for side, label in sides.items():
                 src = out / "runs" / label / before.name
                 for name in ("docs-runs", "docs-tests", "docs-intents"):
@@ -646,6 +707,9 @@ def judge(args):
                 verdict = parse_verdict(json.loads(proc.stdout).get("result") or "")
             except (subprocess.TimeoutExpired, ValueError):
                 verdict = None
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+            pair.mkdir(parents=True, exist_ok=True)
             if verdict is None:
                 print(f"判定を採れなかった: {before.name} rep-{rep}", flush=True)
                 continue
@@ -690,6 +754,12 @@ def self_check():
         assert check_contracts(run_dir, commit) == ["commit: fix typo"]
         (run_dir / "design.md").write_text("# d\n(候補: x)\n")
         assert check_contracts(run_dir, [{"id": "cand", "target": "*.md", "forbid": [r"\(候補:"]}]) == ["cand: design.md"]
+        assert empty_contracts(run_dir, [{"id": "spec", "target": "docs-tests/**/spec.md"}] + commit) == ["spec"]
+    # 2026-12-04 に sandbox で、Write に ask を返す hook を当てて採った要求の形
+    hook_req = {"subtype": "can_use_tool", "tool_name": "Write", "decision_reason": "probe ask", "decision_reason_type": "hook",
+                "decision_reason_hook_event": "PreToolUse", "decision_reason_hook_source": "plugin:askprobe"}
+    assert classify(hook_req) == "hook" and classify(dict(hook_req, decision_reason_type="other")) == "allow"
+    assert classify({"subtype": "can_use_tool", "tool_name": "AskUserQuestion"}) == "question" and classify({"subtype": "x"}) == "other"
     print("self-check ok")
 
 
