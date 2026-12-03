@@ -159,59 +159,14 @@ git commit -m "feat(webcraft): 案内文を組み立てる関数を追加する"
 
 - [ ] **Step 1: 失敗するテストを書く**
 
-`src/inject.ts` を子プロセスで起動し、実物の案内文とスキルの雛形で結線を確かめる。
+`src/inject.ts` を子プロセスで起動し、実物の案内文とスキルの雛形で結線を確かめる。テストは次の6つを確かめる。
 
-```ts
-import { execFileSync } from "node:child_process"
-import fs from "node:fs"
-import { createRequire } from "node:module"
-import { fileURLToPath } from "node:url"
-import { expect, test } from "vitest"
-
-const TSX_CLI = createRequire(import.meta.url).resolve("tsx/cli")
-const SCRIPT = fileURLToPath(new URL("../inject.ts", import.meta.url))
-const DOMAINS = ["frontend", "backend", "infra", "data", "security"]
-
-function inject(event: string): string {
-  return execFileSync(process.execPath, [TSX_CLI, SCRIPT], {
-    encoding: "utf8",
-    input: JSON.stringify({ hook_event_name: event })
-  })
-}
-
-const context: string = JSON.parse(inject("SubagentStart")).hookSpecificOutput
-  .additionalContext
-
-test("案内文は2,000文字以内で、目印を残さない", () => {
-  expect([...context].length).toBeLessThanOrEqual(2000)
-  expect(context).not.toContain("{{")
-})
-
-test.each(DOMAINS)("案内文は %s のスキル名と、実在する SKILL.md のパスを持つ", (domain) => {
-  expect(context).toContain(`webcraft:${domain}`)
-  const found = context.match(
-    new RegExp(`\\S+/skills/${domain}/SKILL\\.md`)
-  )?.[0]
-  expect(found && fs.existsSync(found)).toBe(true)
-})
-
-test.each(DOMAINS)("%s の SKILL.md は確認の出る frontmatter のキーを持たず、印の意味を持つ", (domain) => {
-  const skill = fs.readFileSync(
-    new URL(`../../skills/${domain}/SKILL.md`, import.meta.url),
-    "utf8"
-  )
-  const frontmatter = skill.split("---")[1]
-  expect(frontmatter).toContain(`name: ${domain}`)
-  expect(frontmatter).not.toMatch(/^(allowed-tools|disallowed-tools|hooks):/m)
-  expect(skill).toContain("(既存より優先)")
-})
-
-test("対象外のイベントでは何も出力しない", () => {
-  expect(inject("Stop")).toBe("")
-})
-```
-
-パスの検査は、案内文がパスを空白で区切って書くことを前提にする。パスに空白を含む場所で開発するときは、この検査が失敗する。
+- `references/guide.md` が2,000文字以内である。埋め込む絶対パスの長さは置き場で変わるので、目印を置き換える前の文字数で確かめる。
+- 注入した案内文に、目印 `{{` が残らない。
+- 注入した案内文が、領域ごとに `webcraft:<領域>` と、`skills/<領域>/SKILL.md` の絶対パスを含む。期待する絶対パスは、テストのファイルの位置から `fileURLToPath(new URL(...))` で求め、文字列の一致で確かめる。案内文からパスを正規表現で取り出すと、パスの囲み方や空白で結果が変わる。
+- 5つの `SKILL.md` が、frontmatter に `name: <領域>` を持ち、`allowed-tools`・`disallowed-tools`・`hooks` を持たず、本文に `(既存より優先)` を含む。
+- 対象外のイベントでは何も出力しない。
+- ビルドした `scripts/inject.mjs` が、`src/inject.ts` と同じ出力を返す。ビルドし忘れた配布物と、ビルドの設定の変更でずれた相対パスを検出する。
 
 - [ ] **Step 2: テストが失敗することを確かめる**
 
@@ -225,7 +180,7 @@ Expected: `inject.ts` が無く FAIL。
 - 読む条件。Web システムのコードや構成を変更するかレビューするとき、作業の前に、当たる領域のベストプラクティスを読む。
 - 領域の判定規則3項目。設計書のセクション4の箇条書きのとおりにする。
 - 5領域の表。列は領域・範囲・スキル名(`webcraft:<領域>`)・パス(`{{SKILLS_DIR}}/<領域>/SKILL.md`)とする。範囲は設計書のセクション4の表のとおりにする。
-- 読み方3項目。Skill ツールがあればスキル名で起動する。無ければパスを Read で読む。Read が拒否されたら本文なしで作業を続け、読めなかった領域を報告に書く。
+- 読み方3項目。Skill ツールがあればスキル名で起動する。無ければパスを Read で読む。Read で読めなかったら本文なしで作業を続け、読めなかった領域を報告に書く。許可の確認による拒否と、ファイルの不在の両方が当たる。
 
 - [ ] **Step 4: 5つの `SKILL.md` の雛形を書く**
 
@@ -292,7 +247,7 @@ git commit -m "feat(webcraft): 案内文の注入 hook とスキルの雛形を�
 - Modify: `plugins/better-agentics/README.md`(「更新で変わる挙動」のセクションを追加)
 - Modify: `plugins/better-agentics/.claude-plugin/plugin.json` と `plugins/better-agentics/package.json`(`0.0.6-dev` から `0.0.7-dev`)
 
-実装後のレビューを受けて、この Task の「起動時に注入された文」は「hook が起動時に注入した文」に絞った。MCP サーバーの説明文や CLAUDE.md が示したスキルは対象にしない。
+スキルを示せる出どころは「hook が起動時に注入した文」に限る。MCP サーバーの説明文や CLAUDE.md が示したスキルは対象にしない。当初の計画は出どころを限っていなかったが、実装後のレビューを受けて絞った。
 
 スキルの読み込みの規律を書いているのは、上の `subagent-policy.md` と orchestration スキルの2か所だけである。役割断片(`assets/roles/`)に同じ規律は無いので、言語ごとの文面の追随は要らない。`subagent-policy.md` は実行時に読まれるので、ビルドの出力は変わらない。
 
@@ -300,7 +255,7 @@ git commit -m "feat(webcraft): 案内文の注入 hook とスキルの雛形を�
 
 `prompt-smith:prompt-smith` を起動してから書く。3項目の意味を次のとおりにする。
 
-- 読んでよいのは、依頼文か、起動時に注入された文が、名前と SKILL.md のパスで示したスキルである。読み方(Skill ツールがあればロードし、無ければパスから Read で読む)は変えない。
+- 読んでよいのは、依頼文か、hook が起動時に注入した文が、名前と SKILL.md のパスで示したスキルである。MCP サーバーの説明文や CLAUDE.md が示したスキルは、これに当たらない。読み方(Skill ツールがあればロードし、無ければパスから Read で読む)は変えない。
 - description が作業に当てはまっても、どちらにも示されていないスキルは読まない。
 - 3項目目の「必要なら報告して差し戻す」は変えない。
 
@@ -308,15 +263,19 @@ git commit -m "feat(webcraft): 案内文の注入 hook とスキルの雛形を�
 
 `prompt-smith:prompt-smith` を起動してから書く。「依頼文」のセクションにある文「示していないスキルを、委譲先は読まない。」を、次の意味に直す。
 
-- 委譲先は、依頼文も起動時に注入された文も示していないスキルを読まない。
+- 委譲先は、依頼文も、hook が起動時に注入した文も示していないスキルを読まない。
 
 同じ項目の他の文と、配下の箇条書きは変えない。
 
 - [ ] **Step 3: README に「更新で変わる挙動(0.0.7-dev)」を追加する**
 
-「更新で変わる挙動(0.0.6-dev)」のセクションの直後に置き、次の1項目を書く。
+「更新で変わる挙動(0.0.6-dev)」のセクションの直後に置き、次の3項目を書く。
 
-- 起動時に注入された文が、スキルを名前と SKILL.md のパスで示すことがある。委譲先は、このスキルも読むようになった。description を見て自分から読み込む動きは、今までどおり行わない。
+- hook が起動時に注入した文が、スキルを名前と SKILL.md のパスで示すことがある。委譲先は、このスキルも Skill ツールか Read で読むようになった。プラグインの hook も、設定ファイルの hook も対象である。
+- MCP サーバーの説明文や CLAUDE.md が示したスキルは、対象にならない。
+- description を見て自分から読み込む動きは、今までどおり行わない。
+
+あわせて、判断と採らなかった案を `plugins/better-agentics/docs/rationale.md` に記録する。
 
 - [ ] **Step 4: バージョンを上げ、検査を通す**
 
@@ -327,5 +286,5 @@ Expected: すべて成功する。`plugins/better-agentics/scripts/` に差分�
 
 ```bash
 git add plugins/better-agentics
-git commit -m "fix(better-agentics): 起動時に注入された文が示すスキルを委譲先が読めるようにする"
+git commit -m "fix(better-agentics): hook が起動時に注入した文が示すスキルを委譲先が読めるようにする"
 ```
