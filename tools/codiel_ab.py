@@ -23,6 +23,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import os
 import queue
 import re
 import shutil
@@ -139,7 +140,8 @@ def prepare_bench(bench, start, work):
 
 def latest_state(runs):
     """runs の下で最後に更新された state を返す。無ければ None。run の中の判定と集計で同じ選び方をする。"""
-    files = sorted(runs.glob("*/try-*/state.json"), key=lambda p: p.stat().st_mtime)
+    # エージェントが置いたリンクを辿ってホストのファイルを読まないよう、リンクの state は選ばない
+    files = sorted((p for p in runs.glob("*/try-*/state.json") if not p.is_symlink()), key=lambda p: p.stat().st_mtime)
     if not files:
         return None
     try:
@@ -288,10 +290,10 @@ def drive(job, rules, args):
             info["results"] += 1
             state = read_state(work)
             step = decide(state)
-            # run を作る前のエラーの続きは、認証や利用上限の失敗とみなす。run の結果として記録しない
-            info["errors"] = info["errors"] + 1 if event.get("is_error") and state is None else 0
-            if (info["results"] == 1 and re.search(r"Not logged in|/login|authentication_error|OAuth token|Invalid API key", str(event.get("result")))) \
-                    or info["errors"] >= 2:
+            # エラーの result が続くときは、認証や利用上限の失敗とみなす。run の結果として記録しない
+            info["errors"] = info["errors"] + 1 if event.get("is_error") else 0
+            if (info["errors"] == 1 and info["results"] == 1 and re.search(r"Not logged in|/login|authentication_error|OAuth token|Invalid API key", str(event.get("result")))) \
+                    or info["errors"] >= (2 if state is None else 3):
                 info["end"] = "auth"
             elif step == "done":
                 info["end"] = "finished"
@@ -339,40 +341,63 @@ def fetch(job, src, dest):
     return sbx("cp", f"{job['sandbox']}:{src}", str(dest), check=False).returncode == 0
 
 
+def no_links(directory, names):
+    """copytree の ignore に渡す。シンボリックリンクを写さない。辿るとホストのファイルを読み、残すと後で辿られる。"""
+    return [n for n in names if os.path.islink(os.path.join(directory, n))]
+
+
+def copy_tree(src, dest, root):
+    """root の中にある src だけを、シンボリックリンクを除いて dest へ写す。"""
+    if src.is_symlink() or not src.is_dir() or not src.resolve().is_relative_to(root.resolve()):
+        return
+    shutil.copytree(src, dest, dirs_exist_ok=True, ignore=no_links)
+
+
+def sgit(job, *args):
+    """sandbox の中で git を動かす。題材の複製はエージェントが .git/config を書き換えられるので、ホストの git で読まない。"""
+    out = sbx("exec", "-w", str(job["work"]), job["sandbox"], "git", *args, check=False)
+    return out.stdout if out.returncode == 0 else ""
+
+
 def snapshot(job, info, args, started):
     """run の記録を run のディレクトリへ写す。複製した題材と sandbox は、次の run の前に消えるため。
 
     題材の複製は mount なのでホストから読む。transcript と Raguel の記録は sandbox の中にあるので sbx cp で取り出す。
+    git は sandbox を消す前に、sandbox の中で動かす。
     """
     run_dir, work = job["dir"], job["work"]
-    # エージェントが置いたシンボリックリンクを辿ってホストのファイルを写さないよう、リンクのまま写す
-    copy = lambda src, name: shutil.copytree(src, run_dir / name, dirs_exist_ok=True, symlinks=True) if src.is_dir() else None
-    copy(work / ".codiel" / "runs", "codiel-runs")
-    config = json.loads((work / ".codiel" / "config.json").read_text())
-    copy(work / config.get("runsDir", "docs/codiel/runs"), "docs-runs")
-    copy(work / config.get("testsDir", "docs/codiel/tests"), "docs-tests")
-    copy(work / "docs" / "intents", "docs-intents")
+    copy_tree(work / ".codiel" / "runs", run_dir / "codiel-runs", work)
+    config_path = work / ".codiel" / "config.json"
+    config = {} if config_path.is_symlink() else json.loads(config_path.read_text())
+    # runsDir と testsDir が題材の外を指しても、copy_tree が写さない
+    copy_tree(work / config.get("runsDir", "docs/codiel/runs"), run_dir / "docs-runs", work)
+    copy_tree(work / config.get("testsDir", "docs/codiel/tests"), run_dir / "docs-tests", work)
+    copy_tree(work / "docs" / "intents", run_dir / "docs-intents", work)
     tmp = run_dir / "sandbox"
     if fetch(job, f"{SANDBOX_HOME}/.raguel/cases", tmp / "cases"):
         for cases in (tmp / "cases").glob(work.name + "-*"):
-            copy(cases, "raguel")
+            copy_tree(cases, run_dir / "raguel", tmp)
     if info["session"]:
         # sandbox の中も同じパスで mount するので、transcript のディレクトリ名はホストと同じ規則になる
         src = tmp / "projects"
         fetch(job, f"{SANDBOX_HOME}/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", str(work)), src)
-        if not (src / f"{info['session']}.jsonl").exists():
+        main = src / f"{info['session']}.jsonl"
+        if main.is_symlink() or not main.is_file():
             # transcript が無いとコストを採れない。sandbox が消える前に止め、この run を採り直させる
             raise InfraError(f"sandbox から transcript を取り出せなかった: {info['session']}")
         (run_dir / "transcript").mkdir(exist_ok=True)
-        shutil.copy(src / f"{info['session']}.jsonl", run_dir / "transcript")
-        copy(src / info["session"], f"transcript/{info['session']}")
+        shutil.copy(main, run_dir / "transcript")
+        copy_tree(src / info["session"], run_dir / "transcript" / info["session"], tmp)
     shutil.rmtree(tmp, ignore_errors=True)
-    start = git(work, "rev-parse", args.start).strip()
-    (run_dir / "commits.txt").write_text(git(work, "log", "--all", "--format=%H%x09%s", f"{start}..", check=False))
-    # run が切ったブランチは state に記録されている。無ければ main を比べる
-    branch = (read_state(work) or {}).get("branch")
-    tip = branch if branch and git(work, "rev-parse", "--verify", "-q", branch, check=False).strip() else "main"
-    (run_dir / "diff.patch").write_text(git(work, "diff", "--no-ext-diff", "--no-textconv", start, tip, "--", ".", ":!docs/codiel", ":!.codiel", check=False))
+    start = sgit(job, "rev-parse", "--verify", "-q", f"{args.start}^{{commit}}").strip()
+    if not start:
+        raise InfraError(f"sandbox の中で開始コミット {args.start} を引けなかった")
+    (run_dir / "commits.txt").write_text(sgit(job, "log", "--all", "--format=%H%x09%s", f"{start}.."))
+    # run が切ったブランチは state に記録されている。state はエージェントが書けるので、名前の形とブランチの実在を確かめる
+    branch = str((read_state(work) or {}).get("branch") or "")
+    ok = re.fullmatch(r"codiel/[\w./-]+", branch) and sgit(job, "rev-parse", "--verify", "-q", f"refs/heads/{branch}").strip()
+    tip = f"refs/heads/{branch}" if ok else "refs/heads/main"
+    (run_dir / "diff.patch").write_text(sgit(job, "diff", "--no-ext-diff", "--no-textconv", start, tip, "--", ".", ":!docs/codiel", ":!.codiel"))
     plugin = next((p for p in info["plugins"] if p.get("name") == "codiel"), None)
     state = read_state(work)
     meta = {
@@ -528,7 +553,7 @@ def check_contracts(run_dir, contracts):
         if c["target"] == "commits":
             texts = [(line.split("\t", 1)[1], line.split("\t", 1)[1]) for line in (run_dir / "commits.txt").read_text().splitlines() if "\t" in line]
         else:
-            texts = [(str(p.relative_to(run_dir)), p.read_text(errors="replace")) for p in sorted(run_dir.glob(c["target"])) if p.is_file()]
+            texts = [(str(p.relative_to(run_dir)), p.read_text(errors="replace")) for p in sorted(run_dir.glob(c["target"])) if p.is_file() and not p.is_symlink()]
         for name, text in texts:
             if re.search(c.get("skip", r"(?!)"), text):
                 continue
@@ -694,15 +719,15 @@ def judge(args):
             sides = {"A": "after" if flip else "before", "B": "before" if flip else "after"}
             # 判定役が上の階層を探ると前後が分かるので、<out> の外の一時ディレクトリで判定させる
             work = Path(tempfile.mkdtemp(prefix="cab-judge-"))
-            for side, label in sides.items():
-                src = out / "runs" / label / before.name
-                for name in ("docs-runs", "docs-tests", "docs-intents"):
-                    if (src / name).is_dir():
-                        shutil.copytree(src / name, work / side / name)
-                shutil.copy(src / "diff.patch", work / side / "diff.patch")
             cmd = ["claude", "-p", prompt, "--model", args.model, "--setting-sources", "project", "--strict-mcp-config",
                    "--allowedTools", "Read,Grep,Glob", "--output-format", "json", "--no-session-persistence"]
             try:
+                for side, label in sides.items():
+                    src = out / "runs" / label / before.name
+                    for name in ("docs-runs", "docs-tests", "docs-intents"):
+                        copy_tree(src / name, work / side / name, src)
+                    if (src / "diff.patch").is_file() and not (src / "diff.patch").is_symlink():
+                        shutil.copy(src / "diff.patch", work / side / "diff.patch")
                 proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=args.timeout)
                 verdict = parse_verdict(json.loads(proc.stdout).get("result") or "")
             except (subprocess.TimeoutExpired, ValueError):
@@ -755,6 +780,14 @@ def self_check():
         (run_dir / "design.md").write_text("# d\n(候補: x)\n")
         assert check_contracts(run_dir, [{"id": "cand", "target": "*.md", "forbid": [r"\(候補:"]}]) == ["cand: design.md"]
         assert empty_contracts(run_dir, [{"id": "spec", "target": "docs-tests/**/spec.md"}] + commit) == ["spec"]
+        # 題材の中のリンクと、題材の外を指す src は写さない
+        (run_dir / "w" / "d").mkdir(parents=True)
+        (run_dir / "w" / "d" / "a.md").write_text("a")
+        (run_dir / "w" / "d" / "leak").symlink_to(run_dir / "commits.txt")
+        copy_tree(run_dir / "w" / "d", run_dir / "o1", run_dir / "w")
+        assert sorted(p.name for p in (run_dir / "o1").iterdir()) == ["a.md"]
+        copy_tree(run_dir / "w" / "d" / ".." / "..", run_dir / "o2", run_dir / "w")
+        assert not (run_dir / "o2").exists()
     # 2026-12-04 に sandbox で、Write に ask を返す hook を当てて採った要求の形
     hook_req = {"subtype": "can_use_tool", "tool_name": "Write", "decision_reason": "probe ask", "decision_reason_type": "hook",
                 "decision_reason_hook_event": "PreToolUse", "decision_reason_hook_source": "plugin:askprobe"}
