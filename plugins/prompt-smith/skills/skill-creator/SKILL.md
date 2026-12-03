@@ -151,7 +151,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run-loop.mjs" \
 ```
 
 - eval セットは 20 問以上にする。
-- 発動する場面ごとに `should_trigger: true` を 1 問、紛らわしい隣のスキルごとに `should_trigger: false` を 1 問以上割り当てられないときは、20 問より増やす。
+- 発動する場面ごとに `should_trigger: true` を 1 問以上入れる。場面は description が挙げる発動する場面として数える。
+- 紛らわしい隣のスキルごとに `should_trigger: false` を 1 問以上入れる。隣のスキルは、語や概念を共有する他のスキルとして数える。
+- 20 問で場面と隣のスキルを覆いきれないときは、覆えるまで増やす。
 - `should_trigger: true` と `should_trigger: false` は半数ずつにし、差は 2 問までにする。
 - クエリは具体的で現実的にする。
 - クエリにはファイルパス・仕事や状況の背景・列名と値・会社名・URL・短い前置きのような手がかりを混ぜる。
@@ -190,7 +192,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run-loop.mjs" \
 8. ユーザーがエクスポートの完了を告げた後に `~/Downloads/` の `eval_set*.json` を探す。
 9. 更新時刻が最も新しいファイルを回収する。
 10. 回収した内容を検査する。
-  - 機械的に、問数、内訳、JSON 形式の条件を満たすかを確かめる。
+  - 機械的に、20 問以上であること、`should_trigger: true` と `false` の差が 2 問以内であること、JSON 形式であることを確かめる。
+  - 人が、発動する場面と紛らわしい隣のスキルのそれぞれに 1 問以上入っていることを確認する。
   - 人が、短い問に対象を指す語が 1 つ残っていることを確認する。
   - 人が、`description` が使う語だけで `should_trigger: true` の問を作っていないことを確認する。
   - 人が、別のスキルが担当しそうに見えて実はこのスキルが担当する依頼を `should_trigger: true` に入れていることを確認する。
