@@ -1,0 +1,293 @@
+import { execFileSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { afterEach, expect, test } from "vitest"
+import { ConfigError, UnsupportedExtensionError } from "../config.js"
+import { Context, type RootsSource } from "../context.js"
+import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
+import { WorkspaceError } from "../workspace.js"
+
+const FAKE = fileURLToPath(
+  new URL("../testing/fake-language-server.mjs", import.meta.url)
+)
+const T: Timings = {
+  ...DEFAULT_TIMINGS,
+  startupMs: 2000,
+  requestMs: 300,
+  stopStepMs: 100,
+  retryDelayMs: 10,
+  gitMs: 5000,
+  rootsMs: 100
+}
+
+const contexts: Context[] = []
+const dirs: string[] = []
+
+afterEach(async () => {
+  await Promise.all(contexts.splice(0).map((c) => c.stop()))
+  for (const dir of dirs.splice(0))
+    fs.rmSync(dir, { recursive: true, force: true })
+})
+
+function mkdir(): string {
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cogni-ctx-"))
+  )
+  dirs.push(dir)
+  return dir
+}
+
+/** 受け継いだ GIT_DIR などに左右されないよう、環境から外して git を実行する */
+function git(cwd: string, ...args: string[]): void {
+  const env = { ...process.env }
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+    delete env[key]
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      ...args
+    ],
+    { cwd, env, stdio: "ignore" }
+  )
+}
+
+type Repo = { root: string; logPath: string; started: () => boolean }
+
+/** .txt を偽の言語サーバーに対応させたリポジトリを作る */
+function mkRepo(config?: string): Repo {
+  const root = mkdir()
+  git(root, "init", "-b", "main")
+  const logPath = path.join(mkdir(), "log.jsonl")
+  fs.mkdirSync(path.join(root, ".claude"))
+  fs.writeFileSync(
+    path.join(root, ".claude", "cogni-code.json"),
+    config ??
+      JSON.stringify({
+        lspServers: {
+          fake: {
+            command: process.execPath,
+            args: [FAKE, `--log=${logPath}`],
+            extensionToLanguage: { ".txt": "plaintext" }
+          }
+        }
+      })
+  )
+  return { root, logPath, started: () => fs.existsSync(logPath) }
+}
+
+type Roots = RootsSource & { calls: number; fire: () => void }
+
+function roots(list: () => Promise<string[]>): Roots {
+  let handler: (() => void) | undefined
+  const source: Roots = {
+    calls: 0,
+    listRoots() {
+      source.calls++
+      return list()
+    },
+    onChanged(h) {
+      handler = h
+    },
+    fire() {
+      handler?.()
+    }
+  }
+  return source
+}
+
+function context(
+  source: RootsSource,
+  env: Record<string, string> = {}
+): Context {
+  // 開発者の ~/.claude/cogni-code.json に左右されないよう、設定のディレクトリを一時ディレクトリに向ける
+  const c = new Context(source, { CLAUDE_CONFIG_DIR: mkdir(), ...env }, T)
+  contexts.push(c)
+  return c
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+test("withDocument は、同期した文書と同じ text を fn に渡す", async () => {
+  const repo = mkRepo()
+  const file = path.join(repo.root, "a.txt")
+  fs.writeFileSync(file, "hello\nworld\n")
+  const c = context(roots(async () => [repo.root]))
+  const doc = await c.withDocument(file, async (d) => {
+    await d.server.request("test/echo", null)
+    return { ...d, server: d.server.name }
+  })
+  expect(doc).toMatchObject({
+    server: "fake",
+    file,
+    languageId: "plaintext",
+    text: "hello\nworld\n",
+    sync: { version: 1, opened: true, sentAny: true }
+  })
+  const opened = fs
+    .readFileSync(repo.logPath, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map(
+      (line) =>
+        JSON.parse(line) as {
+          in?: { method: string; params: { textDocument: { text: string } } }
+        }
+    )
+    .find((e) => e.in?.method === "textDocument/didOpen")
+  expect(opened?.in?.params.textDocument.text).toBe(doc.text)
+})
+
+test("lines は LF で分け、行末の CR を含まない", async () => {
+  const repo = mkRepo()
+  const file = path.join(repo.root, "a.txt")
+  fs.writeFileSync(file, "a\r\nb\nc")
+  const c = context(roots(async () => [repo.root]))
+  const { text, lines } = await c.withDocument(file, async (d) => ({
+    text: d.text,
+    lines: d.lines
+  }))
+  expect(text).toBe("a\r\nb\nc")
+  expect(lines).toEqual(["a", "b", "c"])
+})
+
+test("BOM 付きのファイルは、text の先頭に U+FEFF を残す", async () => {
+  const repo = mkRepo()
+  const file = path.join(repo.root, "a.txt")
+  fs.writeFileSync(
+    file,
+    Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("x\n")])
+  )
+  const c = context(roots(async () => [repo.root]))
+  expect(await c.withDocument(file, async (d) => d.text)).toBe("﻿x\n")
+})
+
+test("UTF-8 として不正なバイトは U+FFFD に置き換え、例外にならない", async () => {
+  const repo = mkRepo()
+  const file = path.join(repo.root, "a.txt")
+  fs.writeFileSync(file, Buffer.from([0x61, 0xff, 0x62]))
+  const c = context(roots(async () => [repo.root]))
+  expect(await c.withDocument(file, async (d) => d.text)).toBe("a�b")
+})
+
+test("同期と fn は1件ずつ実行され、別の withDocument の同期が fn の途中に割り込まない", async () => {
+  const repo = mkRepo()
+  const a = path.join(repo.root, "a.txt")
+  const b = path.join(repo.root, "b.txt")
+  fs.writeFileSync(a, "a")
+  fs.writeFileSync(b, "b")
+  const c = context(roots(async () => [repo.root]))
+  const first = c.withDocument(a, async (d) => {
+    await sleep(150)
+    await d.server.request("test/echo", "first done")
+  })
+  await sleep(50)
+  const second = c.withDocument(b, async () => {})
+  await Promise.all([first, second])
+  const order = fs
+    .readFileSync(repo.logPath, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map(
+      (line) =>
+        JSON.parse(line) as { in?: { method: string; params?: unknown } }
+    )
+    .flatMap((e) =>
+      e.in && /didOpen|test\/echo/.test(e.in.method) ? [e.in.method] : []
+    )
+  // b の didOpen は、a の fn の中のリクエストより後に届く
+  expect(order).toEqual([
+    "textDocument/didOpen",
+    "test/echo",
+    "textDocument/didOpen"
+  ])
+})
+
+test("listRoots が成功したら結果を保持し、次の呼び出しでは呼ばない", async () => {
+  const source = roots(async () => ["/x"])
+  const c = context(source)
+  expect(await c.allowedDirs()).toEqual(["/x"])
+  expect(await c.allowedDirs()).toEqual(["/x"])
+  expect(source.calls).toBe(1)
+})
+
+test("onChanged の後の呼び出しでは、listRoots を呼び直す", async () => {
+  let current = ["/x"]
+  const source = roots(async () => current)
+  const c = context(source)
+  await c.allowedDirs()
+  current = ["/y"]
+  source.fire()
+  expect(await c.allowedDirs()).toEqual(["/y"])
+  expect(source.calls).toBe(2)
+})
+
+test("listRoots が rootsMs を過ぎたら、CLAUDE_PROJECT_DIR を許可ディレクトリにする", async () => {
+  const source = roots(() => new Promise<string[]>(() => {}))
+  const c = context(source, { CLAUDE_PROJECT_DIR: "/project" })
+  const began = Date.now()
+  expect(await c.allowedDirs()).toEqual(["/project"])
+  expect(Date.now() - began).toBeLessThan(1000)
+})
+
+test("listRoots が失敗したときの結果は保持せず、次の呼び出しで listRoots を呼び直す", async () => {
+  let fail = true
+  const source = roots(async () => {
+    if (fail) throw new Error("no roots")
+    return ["/x"]
+  })
+  const c = context(source, { CLAUDE_PROJECT_DIR: "/project" })
+  expect(await c.allowedDirs()).toEqual(["/project"])
+  fail = false
+  expect(await c.allowedDirs()).toEqual(["/x"])
+  expect(source.calls).toBe(2)
+})
+
+test("listRoots が失敗し CLAUDE_PROJECT_DIR も無ければ WorkspaceError", async () => {
+  const c = context(
+    roots(async () => {
+      throw new Error("no roots")
+    })
+  )
+  await expect(c.allowedDirs()).rejects.toBeInstanceOf(WorkspaceError)
+})
+
+test("許可されていないワークスペースのファイルは WorkspaceError で、言語サーバーを起動しない", async () => {
+  const repo = mkRepo()
+  const file = path.join(repo.root, "a.txt")
+  fs.writeFileSync(file, "x")
+  const c = context(roots(async () => [mkdir()]))
+  await expect(c.withDocument(file, async () => 1)).rejects.toBeInstanceOf(
+    WorkspaceError
+  )
+  expect(repo.started()).toBe(false)
+})
+
+test("対応表に無い拡張子は UnsupportedExtensionError で、言語サーバーを起動しない", async () => {
+  const repo = mkRepo()
+  const file = path.join(repo.root, "a.unknownext")
+  fs.writeFileSync(file, "x")
+  const c = context(roots(async () => [repo.root]))
+  await expect(c.withDocument(file, async () => 1)).rejects.toBeInstanceOf(
+    UnsupportedExtensionError
+  )
+  expect(repo.started()).toBe(false)
+})
+
+test("プロジェクトの設定が壊れていれば ConfigError で、言語サーバーを起動しない", async () => {
+  const repo = mkRepo("{ broken")
+  const file = path.join(repo.root, "a.txt")
+  fs.writeFileSync(file, "x")
+  const c = context(roots(async () => [repo.root]))
+  await expect(c.withDocument(file, async () => 1)).rejects.toBeInstanceOf(
+    ConfigError
+  )
+  expect(repo.started()).toBe(false)
+})
