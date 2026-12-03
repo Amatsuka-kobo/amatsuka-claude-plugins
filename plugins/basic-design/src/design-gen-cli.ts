@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { decorateLayout } from "./decorate.js"
 import {
@@ -27,16 +27,32 @@ function fail(errors: string[]): never {
 
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const formatIndex = argv.indexOf("--format")
+  const outDirIndex = argv.indexOf("--out-dir")
+  const optionValues = [formatIndex, outDirIndex]
+    .filter((index) => index !== -1)
+    .map((index) => index + 1)
   const specArg = argv.find(
-    (arg, index) =>
-      !arg.startsWith("--") && (formatIndex === -1 || index !== formatIndex + 1)
+    (arg, index) => !arg.startsWith("--") && !optionValues.includes(index)
   )
   const format = formatIndex === -1 ? "both" : argv[formatIndex + 1]
+  const outDir = outDirIndex === -1 ? undefined : argv[outDirIndex + 1]
 
+  const unknownOption = argv.find(
+    (arg, index) =>
+      arg.startsWith("--") &&
+      !optionValues.includes(index) &&
+      arg !== "--format" &&
+      arg !== "--out-dir"
+  )
+  if (unknownOption) fail([`不明なオプションです: ${unknownOption}`])
   if (!specArg)
-    fail(["usage: node design-gen.mjs <spec.json> --format <drawio|html|both>"])
+    fail([
+      "usage: node design-gen.mjs <spec.json> --format <drawio|html|both> [--out-dir <dir>]"
+    ])
   if (!FORMATS.includes(format as never))
     fail([`--format: "${format}" は不正です(対応: ${FORMATS.join(", ")})`])
+  if (outDirIndex !== -1 && (!outDir || outDir.startsWith("--")))
+    fail(["--out-dir: 出力先のディレクトリを指定してください"])
 
   let unknown: unknown
   try {
@@ -51,7 +67,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   try {
     const layout = decorateLayout(spec, await LAYOUTS[spec.type](spec as never))
-    const dir = path.dirname(path.resolve(specArg))
+    const dir = outDir
+      ? path.resolve(outDir)
+      : path.dirname(path.resolve(specArg))
+    mkdirSync(dir, { recursive: true })
     const name = path.basename(specArg)
     const base = name.endsWith(".spec.json")
       ? name.slice(0, -".spec.json".length)

@@ -126,7 +126,8 @@
                セクションへ人の確認つきで反映する(原文のセクション自体は書き換えない)。
                `docs/intents/domains/` の持続層と、run が当たる種別の `docs/intents/design/` の設計資料を更新する
                (当たる種別が無い run では更新しない)。`basicDesignDir`(既定 `docs/design`)の下にファイルがあれば、
-               設計資料は basic-design のスキルで basic-design 側の成果物を更新し、`docs/intents/design/` には書かない(1.1.1)。
+               設計資料は basic-design 側の成果物を更新し、`docs/intents/design/` には書かない(1.1.1)。
+               既にある成果物は直接編集し、無い種別だけを basic-design のスキルで作る(1.1.8)。
                どちらもオーケストレーターが書き、ゲート通過の直後にコミットする。intent の `status` は変えない
                (`done` を付けるのは finalize だけである)。
                ▶ Raguel: evaluate_design

@@ -31,7 +31,26 @@ intent-sync の時点では実装が済んでいる。`design.md` や `## 実装
 
 `.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルが 1 つでもあれば、設計資料は basic-design 側に書き、`docs/intents/design/` には書かない。
 
-- 手順 2〜4 の代わりに、basic-design プラグインのスキルで種別ごとの成果物を更新するか、新しく作る。
+種別と、`basicDesignDir` の下のディレクトリの対応は次のとおりである。
+
+| 種別 | ディレクトリ | 成果物 |
+| --- | --- | --- |
+| データモデル | `er/` | `.drawio`・`.html` |
+| API 一覧 | `api/` | `.md` |
+| 画面遷移 | `screen-flow/` | `.drawio`・`.html` |
+| システム構成 | `architecture/` | `.drawio`・`.html` |
+| シーケンス | `sequence/` | `.drawio`・`.html` |
+| 非機能要件 | `nfr/` | `.md` |
+
+- 手順 2〜4 の代わりに、種別のディレクトリにある成果物を編集し、run の差分が変えた箇所だけを今の姿に書き換える。
+- ディレクトリに成果物が複数あるときは、run の差分に関わるものだけを直す。どれが関わるか決められなければ、人に聞く。
+- 同じ名前の `.drawio` と `.html` が並ぶときは、両方を同じ内容に直す。`.html` は、埋め込まれた JSON(`design-spec`・`design-layout`)も同じ内容に直す。
+- 図に要素を追加するときは、既にある要素と重ならない座標を決め、`.drawio` と `.html` で同じ座標にする。座標を決めきれないときは、人に聞く。
+- 既にある `.spec.json` は編集せず、成果物の今の姿を決める元として扱わない。
+- 成果物が無い種別は、basic-design プラグインのスキルで新しく作る。
+  - 図の出力形式は、ほかの図の種別にある `.drawio` と `.html` の組み合わせに合わせる。図の成果物がまだ無ければ、人に聞く。
+  - コミットはスキルの手順に従わず、codiel のゲート直後のコミットに含める。
+  - スキルの最後にある Google Drive へのアップロードの確認は行わない。
 - 人に聞くときは、`mark-ask intent-sync --slug <slug> --kind confirm` の後に聞き、答えを得たら `resume` する。
 
 ## 手順

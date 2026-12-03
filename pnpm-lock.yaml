@@ -318,6 +318,8 @@ importers:
 
   plugins/raphael: {}
 
+  plugins/webcraft: {}
+
 packages:
 
   '@biomejs/biome@2.5.3':

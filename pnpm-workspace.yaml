@@ -15,5 +15,6 @@ packages:
   - plugins/native-japanese
   - plugins/better-agentics
   - plugins/cogni-code
+  - plugins/webcraft
 allowBuilds:
   esbuild: true

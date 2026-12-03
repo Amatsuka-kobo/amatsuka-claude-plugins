@@ -92084,7 +92084,7 @@ var require_elk_bundled = __commonJS({
 });
 
 // src/design-gen-cli.ts
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 // src/decorate.ts
@@ -93308,14 +93308,25 @@ function fail(errors) {
 }
 async function main(argv = process.argv.slice(2)) {
   const formatIndex = argv.indexOf("--format");
+  const outDirIndex = argv.indexOf("--out-dir");
+  const optionValues = [formatIndex, outDirIndex].filter((index) => index !== -1).map((index) => index + 1);
   const specArg = argv.find(
-    (arg, index) => !arg.startsWith("--") && (formatIndex === -1 || index !== formatIndex + 1)
+    (arg, index) => !arg.startsWith("--") && !optionValues.includes(index)
   );
   const format = formatIndex === -1 ? "both" : argv[formatIndex + 1];
+  const outDir = outDirIndex === -1 ? void 0 : argv[outDirIndex + 1];
+  const unknownOption = argv.find(
+    (arg, index) => arg.startsWith("--") && !optionValues.includes(index) && arg !== "--format" && arg !== "--out-dir"
+  );
+  if (unknownOption) fail([`\u4E0D\u660E\u306A\u30AA\u30D7\u30B7\u30E7\u30F3\u3067\u3059: ${unknownOption}`]);
   if (!specArg)
-    fail(["usage: node design-gen.mjs <spec.json> --format <drawio|html|both>"]);
+    fail([
+      "usage: node design-gen.mjs <spec.json> --format <drawio|html|both> [--out-dir <dir>]"
+    ]);
   if (!FORMATS.includes(format))
     fail([`--format: "${format}" \u306F\u4E0D\u6B63\u3067\u3059(\u5BFE\u5FDC: ${FORMATS.join(", ")})`]);
+  if (outDirIndex !== -1 && (!outDir || outDir.startsWith("--")))
+    fail(["--out-dir: \u51FA\u529B\u5148\u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044"]);
   let unknown;
   try {
     unknown = JSON.parse(readFileSync(specArg, "utf8"));
@@ -93327,7 +93338,8 @@ async function main(argv = process.argv.slice(2)) {
   const spec = unknown;
   try {
     const layout = decorateLayout(spec, await LAYOUTS[spec.type](spec));
-    const dir = path.dirname(path.resolve(specArg));
+    const dir = outDir ? path.resolve(outDir) : path.dirname(path.resolve(specArg));
+    mkdirSync(dir, { recursive: true });
     const name = path.basename(specArg);
     const base = name.endsWith(".spec.json") ? name.slice(0, -".spec.json".length) : name.replace(/\.json$/, "");
     const files = [];

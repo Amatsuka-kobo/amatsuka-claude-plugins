@@ -50,6 +50,7 @@
       "Bash(mkdir -p *)",
       "Bash(rm /tmp/**/*)",
       "EnterWorktree(*/.claude/worktrees/*)",
+      "ExitWorktree",
       "Workflow",
       "mcp__serena__find_symbol",
       "mcp__serena__read_memory",

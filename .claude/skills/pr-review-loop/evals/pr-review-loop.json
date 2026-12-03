@@ -1,0 +1,82 @@
+[
+  {
+    "query": "feat/cache-ttl でPR作り終わった。#91 をレビューループに回しといて",
+    "should_trigger": true
+  },
+  {
+    "query": "このブランチの変更でPR出して、critical/highが消えるまでレビューと修正を回して",
+    "should_trigger": true
+  },
+  {
+    "query": "PR #88 にレビューのコメント残しながら直していって。nitも含めて全部",
+    "should_trigger": true
+  },
+  {
+    "query": "gh pr create したところ。次はサブエージェントにレビューさせて、指摘をPRに書いてから直して、また見てもらう流れで",
+    "should_trigger": true
+  },
+  {
+    "query": "人に見せる前に PR #102 をセルフレビューで詰めたい。重大な指摘がなくなるまで修正繰り返して、経過はPRに残して",
+    "should_trigger": true
+  },
+  {
+    "query": "prレビュー→修正→再レビューのループ、#77で頼む",
+    "should_trigger": true
+  },
+  {
+    "query": "実装終わったのでドラフトPRを作って、そのあとレビュー指摘の対応まで自走して",
+    "should_trigger": true
+  },
+  {
+    "query": "PR #93 、別のレビュアー立てて high 以上が出なくなるまで潰して。毎回の結果はPRに書き残して",
+    "should_trigger": true
+  },
+  {
+    "query": "指摘と対応の履歴がPRに残るようにして、#64 を仕上げて",
+    "should_trigger": true
+  },
+  {
+    "query": "PR立てたんでいつものレビューループよろしく https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/pull/95",
+    "should_trigger": true
+  },
+  {
+    "query": "PR #88 をレビューして指摘を一覧で出して。直すのは自分でやるからコードは触らないで",
+    "should_trigger": false
+  },
+  {
+    "query": "git diff HEAD~3 の変更をレビューして直して。PRはまだ作らない",
+    "should_trigger": false
+  },
+  {
+    "query": "PR #90 に付いた Copilot のレビューコメントに返信して、言われたとこ直して",
+    "should_trigger": false
+  },
+  {
+    "query": "他チームの PR https://github.com/foo/bar/pull/12 をレビューしてコメント付けてあげて",
+    "should_trigger": false
+  },
+  {
+    "query": "PR #91 のCIが落ちてる。lintとtestのエラー直してpushして",
+    "should_trigger": false
+  },
+  {
+    "query": "codiel run で #80 を進めて。設計からレビューまで全部",
+    "should_trigger": false
+  },
+  {
+    "query": "PR #85 の説明文、変更点と確認手順が分かるように書き直して",
+    "should_trigger": false
+  },
+  {
+    "query": "PR #85 の差分を依存順に読んでいくコードリーディングツアーにして",
+    "should_trigger": false
+  },
+  {
+    "query": "レビュー指摘の重大度 critical〜nitpick の定義を、判断基準つきでドキュメントにまとめて",
+    "should_trigger": false
+  },
+  {
+    "query": "PR #70 のレビューコメントが溜まってるので、未解決のスレッドだけ一覧にして",
+    "should_trigger": false
+  }
+]
