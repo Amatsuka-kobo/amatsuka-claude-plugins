@@ -31,7 +31,8 @@ intent-sync の時点では実装が済んでいる。`design.md` や `## 実装
 
 `.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルが 1 つでもあれば、設計資料は basic-design 側に書き、`docs/intents/design/` には書かない。
 
-- 手順 2〜4 の代わりに、basic-design プラグインのスキルで種別ごとの成果物を更新するか、新しく作る。
+- 手順 2〜4 の代わりに、`basicDesignDir` の下にある種別ごとの成果物を編集し、run の差分が変えた箇所だけを今の姿に書き換える。
+- 成果物が無い種別は、basic-design プラグインのスキルで新しく作る。
 - 人に聞くときは、`mark-ask intent-sync --slug <slug> --kind confirm` の後に聞き、答えを得たら `resume` する。
 
 ## 手順
