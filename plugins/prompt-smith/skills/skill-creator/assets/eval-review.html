@@ -59,9 +59,9 @@
   <section class="criteria" aria-labelledby="criteria-heading">
     <h2 id="criteria-heading">Eval Set Creation Criteria</h2>
     <ol>
-      <li>eval セットは 20 問にする。</li>
-      <li>should_trigger: true は 8〜10 問にする。</li>
-      <li>should_trigger: false は 8〜10 問にする。</li>
+      <li>eval セットは 20 問以上にする。</li>
+      <li>発動する場面ごとに should_trigger: true を 1 問、紛らわしい隣のスキルごとに should_trigger: false を 1 問以上割り当てられないときは、20 問より増やす。</li>
+      <li>should_trigger: true と should_trigger: false は半数ずつにし、差は 2 問までにする。</li>
       <li>クエリは具体的で現実的にする。</li>
       <li>クエリにはファイルパス・仕事や状況の背景・列名と値・会社名・URL・短い前置きのような手がかりを混ぜる。</li>
       <li>小文字・略語・タイプミス・口語を混ぜる。</li>
