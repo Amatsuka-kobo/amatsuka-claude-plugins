@@ -1,0 +1,27 @@
+{
+  "description": "セッションの開始時とサブエージェントの起動時に、Web システム開発のベストプラクティスのスキルの案内を注入する",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

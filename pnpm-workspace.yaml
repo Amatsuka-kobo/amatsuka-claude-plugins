@@ -14,5 +14,6 @@ packages:
   - plugins/jevriel
   - plugins/native-japanese
   - plugins/better-agentics
+  - plugins/webcraft
 allowBuilds:
   esbuild: true
