@@ -44,9 +44,9 @@ description: Codiel のハーネス初期化で、セッション本体が保護
 | L | GitHub の `codiel` ラベル | `gh repo view` が失敗する(GitHub のリポジトリでない、`gh` が無い、未認証)か、`gh label list --search codiel --json name` の結果に、名前が大文字小文字を区別せずに `codiel` と一致するものがある |
 
 - 4 点すべて揃っていれば「初期化済み。作業なし」と報告して**終了する**(何も書き込まない)。
-- B の比較コマンドは次のとおりである。`## Codiel` の行から次の `## ` 見出しの直前(無ければ末尾)までを両方のファイルから取り出し、空行の違いを除いて比べる。
+- B の比較コマンドは次のとおりである。`## Codiel` の行から次の `## ` 見出しの直前(無ければ末尾)までを両方のファイルから取り出し、行末の CR と空行の違いを除いて比べる。見出しの判定では行頭の空白を許す。
   ```bash
-  sec() { awk '/^## Codiel[[:space:]]*$/{f=1;print;next} f&&/^## /{f=0} f' "$1"; }
+  sec() { awk '{sub(/\r$/,"")} /^[[:space:]]*## Codiel[[:space:]]*$/{f=1;print;next} f&&/^[[:space:]]*## /{f=0} f' "$1"; }
   diff -B <(sec CLAUDE.md) <(sec <plugin-root>/CLAUDE.example.md)
   ```
 - 手順 4(a) で置き換えを断られたとき、または手順 4(c) で削除を断られたか削除を聞かなかったときは、その違いを初期化の欠落として扱わない。ほかの項目が揃っていれば「初期化済み」と報告する。
@@ -124,7 +124,7 @@ git に載せない置き場(`.codiel/runs/`・`.codiel/reports/`・E2E のレ�
 
 ## 4. `CLAUDE.md` の `## Codiel` の追記・置き換え、旧 `.claude/rules/codiel.md` の削除、`codiel` ラベルの作成
 
-`## Codiel` セクションは、`## Codiel` の行から次の `## ` 見出しの直前(無ければ末尾)までを指す。同梱の文面は `<plugin-root>/CLAUDE.example.md` の同セクションであり、冒頭の HTML コメントは含めない。使う前に必ず Read する。
+`## Codiel` セクションは、`## Codiel` の行から次の `## ` 見出しの直前(無ければ末尾)までを指す。同梱の文面は `<plugin-root>/CLAUDE.example.md` の同セクションである。使う前に必ず Read する。
 
 ### (a) `CLAUDE.md` の `## Codiel` の追記・置き換え
 

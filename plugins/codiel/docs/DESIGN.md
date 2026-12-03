@@ -749,7 +749,7 @@ K12 の直後の codiel は、run の中で起きた失敗を何も残さなか�
 ### CLAUDE.md の `## Codiel`(← `CLAUDE.example.md`)
 
 置き場の地図・入口のコマンド・Codiel ハーネスを適切に運用するための決まりを、1 つのセクションに置く。
-1.1.8 までは決まりを `.claude/rules/codiel.md`(`paths` の指定なし)に分けていた(決定 70)。`paths` の指定の無い
+1.1.7 までは決まりを `.claude/rules/codiel.md`(`paths` の指定なし)に分けていた(決定 70)。`paths` の指定の無い
 rules も毎セッション読み込まれるので分ける利点が無く、地図と内容が重なっていたため、CLAUDE.md に統一した
 (2026-12-04 ユーザー判断、Issue #116)。固定文言は `CLAUDE.example.md` の「## Codiel」セクションを参照。
 
