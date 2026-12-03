@@ -74,6 +74,11 @@
       "name": "better-agentics",
       "source": "./plugins/better-agentics",
       "description": "オーケストレーターが調査・設計・実装を自分で行い、レビュー・分担・行き詰まりのときだけサブエージェントへ委譲するエージェント運用方針。委譲先は各 Agent 定義の選択基準をもとに、TYPESAFE_API_KEY があれば TypeSafe AI の判断モデル Jev が、無ければオーケストレーターが選ぶ。"
+    },
+    {
+      "name": "test-driven-development",
+      "source": "./plugins/test-driven-development",
+      "description": "テストを先に書いて失敗を確かめてから実装し、パスした後に構造を整えるテスト駆動開発の進め方を、エージェント向けのスキルで渡すプラグイン"
     }
   ]
 }
