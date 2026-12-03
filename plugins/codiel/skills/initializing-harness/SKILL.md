@@ -1,6 +1,6 @@
 ---
 name: initializing-harness
-description: Codiel のハーネス初期化で、セッション本体が保護パスをユーザーに確認しながら .codiel/・config.json の raguel・.gitignore・.claude/rules/codiel.md・CLAUDE.md の ## Codiel を生成・補完するときに使う。/codiel:init が名指しで起動する。
+description: Codiel のハーネス初期化で、セッション本体が保護パスをユーザーに確認しながら .codiel/・config.json の raguel・.gitignore・CLAUDE.md の ## Codiel を生成・補完するときに使う。/codiel:init が名指しで起動する。
 ---
 
 # Codiel ハーネス初期化
@@ -19,7 +19,7 @@ description: Codiel のハーネス初期化で、セッション本体が保護
 - [ ] 1. **`.codiel/` の配置**
 - [ ] 2. **`.codiel/config.json` の `raguel` の生成**(保護パス)
 - [ ] 3. **`.gitignore` の整備**
-- [ ] 4. **`.claude/rules/codiel.md` の配置と `CLAUDE.md` への `## Codiel` の追記**、`codiel` ラベルの作成
+- [ ] 4. **`CLAUDE.md` の `## Codiel` の追記・置き換え**、旧 `.claude/rules/codiel.md` の削除、`codiel` ラベルの作成
 - [ ] 5. **検証**
 - [ ] 6. **完了報告**
 
@@ -38,12 +38,18 @@ description: Codiel のハーネス初期化で、セッション本体が保護
 
 | # | 確認対象 | 「揃っている」の判定 |
 |---|---|---|
-| B | `.claude/rules/codiel.md` / `CLAUDE.md` | `.claude/rules/codiel.md` が存在して内容が `<plugin-root>/assets/rules/codiel.md` と一致し(`cmp -s` が成功する)、かつ `CLAUDE.md` に、行全体が(前後の空白を除き)`## Codiel` と一致する行がある |
+| B | `CLAUDE.md` / `.claude/rules/codiel.md` | 後述の比較コマンドが成功し(`CLAUDE.md` の `## Codiel` セクションが同梱の文面と一致し)、かつ `.claude/rules/codiel.md` が存在しない |
 | C | `.codiel/config.json` | JSON のオブジェクトとして読め、`raguel` がオブジェクトである(空のオブジェクトでよい)。`raguel.config.yaml` は見ない |
 | D | `.codiel/runs` / `.codiel/reports` / `.gitignore` | `.codiel/runs` と `.codiel/reports` の 2 ディレクトリが存在し、`node <plugin-root>/scripts/codiel-state.mjs gitignore` が返す `missing` が空である |
 | L | GitHub の `codiel` ラベル | `gh repo view` が失敗する(GitHub のリポジトリでない、`gh` が無い、未認証)か、`gh label list --search codiel --json name` の結果に、名前が大文字小文字を区別せずに `codiel` と一致するものがある |
 
 - 4 点すべて揃っていれば「初期化済み。作業なし」と報告して**終了する**(何も書き込まない)。
+- B の比較コマンドは次のとおりである。`## Codiel` の行から次の `## ` 見出しの直前(無ければ末尾)までを両方のファイルから取り出し、行末の CR と空行の違いを除いて比べる。見出しの判定では行頭の空白を許す。
+  ```bash
+  sec() { awk '{sub(/\r$/,"")} /^[[:space:]]*## Codiel[[:space:]]*$/{f=1;print;next} f&&/^[[:space:]]*## /{f=0} f' "$1"; }
+  diff -B <(sec CLAUDE.md) <(sec <plugin-root>/CLAUDE.example.md)
+  ```
+- 手順 4(a) で置き換えを断られたとき、または手順 4(c) で削除を断られたか削除を聞かなかったときは、その違いを初期化の欠落として扱わない。ほかの項目が揃っていれば「初期化済み」と報告する。
 - 手順 4(d) で作らないと答えたとき、または作成が失敗したときは、ラベルが無いことを初期化の欠落として扱わない。ほかの 3 点が揃っていれば「初期化済み」と報告する。完了報告には、ラベルを作らなかったこと(失敗したときはエラーの文言)と、run の pr フェーズと次の `/codiel:init` で再び聞くことを書く。
 - 一部が欠けていれば、欠けている項目に対応する手順だけを実施する。
 - `codiel-state gitignore` が失敗したとき(config.json が不正なとき)は、標準エラー出力の理由を控え、D は揃っていないものとして扱う。
@@ -116,32 +122,32 @@ git に載せない置き場(`.codiel/runs/`・`.codiel/reports/`・E2E のレ�
 
 `<runsDir>/` は git で共有するので、`.gitignore` に行を置かない。
 
-## 4. `.claude/rules/codiel.md` の配置、`CLAUDE.md` への `## Codiel` の追記、`codiel` ラベルの作成
+## 4. `CLAUDE.md` の `## Codiel` の追記・置き換え、旧 `.claude/rules/codiel.md` の削除、`codiel` ラベルの作成
 
-### (a) `.claude/rules/codiel.md` の配置
+`## Codiel` セクションは、`## Codiel` の行から次の `## ` 見出しの直前(無ければ末尾)までを指す。同梱の文面は `<plugin-root>/CLAUDE.example.md` の同セクションである。使う前に必ず Read する。
 
-- `.claude/rules/codiel.md` が無ければ、`<plugin-root>/assets/rules/codiel.md` を
-  **固定文言のまま** Write で置く(置く前に必ず Read する)。
-- 既にあり、内容が `<plugin-root>/assets/rules/codiel.md` と同じなら触らない。
-- 既にあり、内容が違うときは、既存のファイルから同梱のファイルへの差分を提示し、置き換えるかを AskUserQuestion で聞く。承認を得たら同梱のファイルの内容で置き換える。断られたら置き換えず、内容の違いを初期化の欠落として扱わない(ほかの項目が揃っていれば「初期化済み」と報告する)。完了報告に、置き換えなかったことと、次の `/codiel:init` で再び聞くことを書く。
-- 新規ファイルの全文を提示して承認を得てから書き込む。
+### (a) `CLAUDE.md` の `## Codiel` の追記・置き換え
 
-### (b) `CLAUDE.md` への `## Codiel` の追記
-
-- `CLAUDE.md` に、行全体が(前後の空白を除き)`## Codiel` と一致する行が無ければ、
-  `<plugin-root>/CLAUDE.example.md` の `## Codiel` セクションを**固定文言のまま**使う
-  (追記前に必ず Read する)。冒頭の HTML コメントはコピーしない。旧見出し「## Codiel
-  ハーネス運用ルール」は先頭が `## Codiel` と一致するが行全体は一致しないため、この判定
-  では「無い」行として扱う。
-- `CLAUDE.md` が無ければ `# CLAUDE.md` 見出し + 同セクションで新規作成する。
-- 既にあり同見出しが無ければ**末尾に追記**する。あれば触らない。
+- `CLAUDE.md` に、行全体が(前後の空白を除き)`## Codiel` と一致する行が無ければ、同梱の文面を**固定文言のまま**末尾に追記する。旧見出し「## Codiel ハーネス運用ルール」は行全体が一致しないため、この判定では「無い」行として扱う。
+- `CLAUDE.md` が無ければ `# CLAUDE.md` 見出し + 同梱の文面で新規作成する。
 - 追記する差分(新規作成のときは全文)を提示して承認を得てから書き込む。
+- `## Codiel` 行があり、B の比較コマンドが差分を出すときは、既存のセクションから同梱の文面への差分を提示し、置き換えるかを AskUserQuestion で聞く。承認を得たら、そのセクションの範囲だけを同梱の文面で置き換える。
+- 置き換えを断られたら置き換えない。完了報告に、置き換えなかったことと、次の `/codiel:init` で再び聞くことを書く。
 
-### (c) 旧セクション「## Codiel ハーネス運用ルール」の取り除き
+### (b) 旧セクション「## Codiel ハーネス運用ルール」の取り除き
 
 - `CLAUDE.md` に旧セクション `## Codiel ハーネス運用ルール` があれば、それを取り除く差分を
   提示し、承認を得てから取り除く。
 - 承認されなければ残し、完了報告にその旨を書く。
+
+### (c) 旧 `.claude/rules/codiel.md` の削除
+
+運用の規律は (a) の `## Codiel` に含まれる。以前の版の init が置いた `.claude/rules/codiel.md` は、(a) を終えた時点で次のとおり扱う。
+
+- `.claude/rules/codiel.md` が無ければ、この手順を行わない。
+- B の比較コマンドが成功するときだけ、消すファイルのパスを示し、削除するかを AskUserQuestion で聞く。承認を得てから Bash の `rm` で消す。
+- 比較コマンドが差分を出すとき((a) の置き換えを断られたとき)は、削除を聞かずに残す。規律の置き場が無くなるのを防ぐためである。
+- 残したときは、完了報告に、残したことと次の `/codiel:init` で再び聞くことを書く。
 
 ### (d) `codiel` ラベルの作成
 
@@ -149,25 +155,23 @@ git に載せない置き場(`.codiel/runs/`・`.codiel/reports/`・E2E のレ�
 - 承認を得てから実行する。断られたら作らず、完了報告に、run の pr フェーズで再び聞くことを書く。
 - コマンドが失敗したら、エラーの文言を完了報告に書き、ほかの手順を続ける。
 
-(a)(b)(c)(d) のいずれも、既存の他セクションは一切変更しない。例外は (a) の `.claude/rules/codiel.md` の置き換えと、
-(c) の旧セクション「## Codiel ハーネス運用ルール」の取り除きだけであり、承認を得た場合に限る。
+(a)(b)(c)(d) のいずれも、`CLAUDE.md` の既存の他セクションは一切変更しない。例外は (a) の `## Codiel` セクションの置き換えと、
+(b) の旧セクション「## Codiel ハーネス運用ルール」の取り除きと、(c) の `.claude/rules/codiel.md` の削除だけであり、承認を得た場合に限る。
 
 ## 5. 検証
 
 - 手順 2 を実行したときは `.codiel/config.json` を Read し、`raguel` に承認された内容
   (保護パスの glob、または YAML から写した中身)がそのまま入っていて、既存のキーが変わっていないことを確認する。
 - 手順 3 を実行したときは `codiel-state gitignore` をもう一度実行し、`missing` が空であることを確認する。
-- 手順 4(a) で置いたか置き換えたときは `.claude/rules/codiel.md` を Read し、`<plugin-root>/assets/rules/codiel.md`
-  と同じ内容であることを確認する。
-- 手順 4(b) を実行したときは `CLAUDE.md` を Read し、`## Codiel` 見出しと 6 行の内容が
-  追記されていることを確認する。
+- 手順 4(a) で追記したか置き換えたときは、B の比較コマンドが成功することを確認する。
+- 手順 4(c) で削除したときは、`.claude/rules/codiel.md` が無いことを確認する。
 - 手順 4(d) でラベルの作成が成功したときは、`gh label list --search codiel --json name` でラベルがあることを確認する。作成が失敗したときは検証の対象にせず、完了報告に書く。
 - 環境変数 `TYPESAFE_API_KEY` の有無を `test -n "$TYPESAFE_API_KEY"` で確かめる。値は表示しない。無くても初期化は失敗にせず、完了報告で伝える。
 - 検証に失敗したら該当ファイルを修正して再検証する。**失敗のまま完了報告しない**。
 
 ## 6. 完了報告
 
-報告の前に、この実行で書き込んだファイル(`.codiel/config.json`・`.gitignore`・`.claude/rules/codiel.md`・`CLAUDE.md` のうち実際に書いたものだけ)をコミットしてよいかを、AskUserQuestion で聞く。書いたファイルが無ければ聞かない。
+報告の前に、この実行で書き込んだか削除したファイル(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・`.claude/rules/codiel.md` のうち実際に変えたものだけ)をコミットしてよいかを、AskUserQuestion で聞く。書いたファイルが無ければ聞かない。
 承認されたら、書いたファイルのパスを指定して `git add -- <パス>` を行い、`git commit -m "codiel(init): ハーネスを初期化する" -- <パス>` でそのファイルだけをコミットする。ステージ済みのほかの変更は巻き込まない。
 断られたら、コミットは利用者に任せる。未コミットのまま run を始めると、code 系のゲート(`evaluate_code`)が未コミットの変更を評価できずに止まることを伝える。
 
@@ -176,10 +180,11 @@ git に載せない置き場(`.codiel/runs/`・`.codiel/reports/`・E2E のレ�
 - 配置・生成・追記したファイルの一覧(skip したものは skip と明記)
 - ユーザーが不明と答えて未記入のまま残した項目
 - 手順 2 で `raguel.config.yaml` を消す承認が得られず残ったときは、Raguel が読まないファイルであること
-- 手順 4(a) の `.claude/rules/codiel.md` の置き換えが承認されず、同梱の内容と違うまま残った場合はその旨
-- 手順 4(c) の旧セクションの取り除きが承認されず残った場合はその旨
+- 手順 4(a) の `## Codiel` の置き換えが承認されず、同梱の文面と違うまま残った場合はその旨
+- 手順 4(b) の旧セクションの取り除きが承認されず残った場合はその旨
+- 手順 4(c) で `.claude/rules/codiel.md` を消さずに残した場合はその旨
 - 手順 4(d) で `codiel` ラベルを作ったか、断られて作らなかったか、作成が失敗したか(エラーの文言)
-- `.codiel/config.json`・`.gitignore`・`.claude/rules/codiel.md`・`CLAUDE.md` は run の外のファイルである。コミットしたか、断られて利用者に任せたかを書く
+- `.codiel/config.json`・`.gitignore`・`CLAUDE.md`・`.claude/rules/codiel.md` は run の外のファイルである。コミットしたか、断られて利用者に任せたかを書く
 - `TYPESAFE_API_KEY` が無いときは、Raguel が Jev による内容の判定と文脈の補正をせず、ルール層だけで判定すること。有効にするには、キーをシェルの環境変数 `TYPESAFE_API_KEY` に設定して Claude Code を起動し直す(手順は `jevriel` プラグインの README に従う)
 - 次のアクション: `/codiel:run [<Issue番号> | <intent パス> | 省略]` で run を開始できること
 
@@ -194,8 +199,8 @@ git に載せない置き場(`.codiel/runs/`・`.codiel/reports/`・E2E のレ�
 - **承認なしに書き込まない**。ドラフト全文(新規ファイル)または追記差分(既存ファイル)の
   提示と承認の取得を省略しない。手順 4(d) の `codiel` ラベルの作成も、承認を得てから行う。提示は応答の本文に出すことであり、承認を聞くより前に行う。
 - **既存記述を削除・改変しない**。変更は不足分の追記だけにする
-  (「修復の例外」で明示承認を得た置換と、手順 4(a) で承認を得た `.claude/rules/codiel.md` の置き換えと、手順 4(c) で承認を得た旧セクション
-  「## Codiel ハーネス運用ルール」の取り除きと、手順 2 で承認を得た `raguel.config.yaml` の削除を除く)。
+  (「修復の例外」で明示承認を得た置換と、手順 4(a) で承認を得た `## Codiel` セクションの置き換えと、手順 4(b) で承認を得た旧セクション
+  「## Codiel ハーネス運用ルール」の取り除きと、手順 4(c) で承認を得た `.claude/rules/codiel.md` の削除と、手順 2 で承認を得た `raguel.config.yaml` の削除を除く)。
 - **検証(手順 5)を省略して完了報告しない**。
 - **聞いた保護パスをコードベースの解析結果で置き換えない**。保護パスはユーザーの回答からのみ
   生成する。不明ならユーザーに聞く。
@@ -206,8 +211,8 @@ git に載せない置き場(`.codiel/runs/`・`.codiel/reports/`・E2E のレ�
 | 思考 | 現実 |
 |---|---|
 | 「ドメイン分割を答えてもらったのだから、そのまま書き込んでよい」 | 回答はドラフトの入力であって承認ではない。全文提示と承認は別の手順。 |
-| 「小さいプロジェクトだからドラフト提示を飛ばして直接書いていい」 | CLAUDE.md はプロジェクトの恒久資産。手順 4(b) のとおり、追記差分の提示と承認の後に書く。 |
+| 「小さいプロジェクトだからドラフト提示を飛ばして直接書いていい」 | CLAUDE.md はプロジェクトの恒久資産。手順 4(a) のとおり、追記差分の提示と承認の後に書く。 |
 | 「metatron が入っているか確かめてから分岐しよう」 | インストール検出はしない。見るのはファイルが契約を満たすかと `/metatron:init` が利用可能コマンドにあるかの 2 点だけ。 |
-| 「既存 CLAUDE.md の古い記述もついでに直してあげよう」 | スコープ外。追記のみが許可された変更。例外は手順 4(c) の旧セクション「## Codiel ハーネス運用ルール」の取り除きだけで、承認を得てから行う。それ以外の気づいた問題は報告に留める。 |
+| 「既存 CLAUDE.md の古い記述もついでに直してあげよう」 | スコープ外。追記のみが許可された変更。例外は手順 4 の `## Codiel` セクションの置き換え・旧セクション「## Codiel ハーネス運用ルール」の取り除き・`.claude/rules/codiel.md` の削除だけで、承認を得てから行う。それ以外の気づいた問題は報告に留める。 |
 | 「差分は考えの中でまとめたから、AskUserQuestion で『示した内容のとおりに書いてよいか』と聞けばよい」 | ユーザーには考えの中が見えない。本文に出していない差分は示していないのと同じで、その承認は内容を見ないままの承認になる。 |
 | 「YAML を写し終えたから、確認なしで消してよい」 | 消すのも承認を要する変更。写した中身を Read で確かめ、消すことを示して承認を得てから消す。 |

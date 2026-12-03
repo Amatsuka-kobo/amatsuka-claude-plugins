@@ -76,7 +76,7 @@ Marketplace を追加後、このリポジトリにあるプラグインをイ�
 
 変更ごとの intent とは別に、領域ごとの持続層(`docs/intents/domains/<領域>.md`)に目的と意図的な制約を残し、次の run の聞き取り・設計・レビューの前提にします。run の変更で古くなった持続層の記述は、承認を得て改訂・削除します。run で決まった設計は、データモデル・API 一覧・画面遷移などの種別ごとに `docs/intents/design/` の設計資料へ残します。basic-design の設計資料があるプロジェクトでは、`docs/intents/design/` の代わりに basic-design の成果物を更新します。GitHub と連携するときは、Codiel が対応する Issue と PR にラベル `codiel` を付けます。
 
-Codiel を使って開発するには、`/codiel:init` でCodiel のルールなどが記載された CLAUDE.md と Rules 、Codiel 専用の設定ファイル、.gitignore などの最低限のハーネスを構築することが前提になります。
+Codiel を使って開発するには、`/codiel:init` でCodiel のルールなどが記載された CLAUDE.md、Codiel 専用の設定ファイル、.gitignore などの最低限のハーネスを構築することが前提になります。
 
 `/codiel:run` で開発を始めます。GitHub の Issue 番号と、前回の run で作成された intent 文書のパスを渡すことができます。何も渡さない場合、何を達成したいか(TOBE)と、現在何が問題か(ASIS)の聞き取りが発生します。Issue の内容と聞き取りの内容から Intent 文書としてユーザーがこの run を通して何をしたいかを最初に確定させます。
 

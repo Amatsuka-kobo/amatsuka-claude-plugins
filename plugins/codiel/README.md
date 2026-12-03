@@ -15,13 +15,15 @@ Claude Code 本体はネイティブバイナリで配布され Node.js を同�
 
 対象プロジェクトに Codiel ハーネスを初期化します。対話で保護パスを聞き取り、
 `.codiel/config.json`(testsDir・runsDir・Raguel の設定)と `.gitignore` の Codiel 用の行、
-`.claude/rules/codiel.md`、`CLAUDE.md` の `## Codiel` セクション、
+`CLAUDE.md` の `## Codiel` セクション(置き場の地図と運用の規律)、
 `.codiel/` 配下のディレクトリを用意します。`.gitignore` に足す行は差分を示して承認を得てから書きます。
-既存ファイルへの変更は不足分の追記に限り、旧セクション
-「## Codiel ハーネス運用ルール」があるときだけ承認を得て取り除くため、再実行は安全です。旧セクション
-のまま初期化していたプロジェクトは `.claude/rules/codiel.md` を持たないため、更新後の `/codiel:run`
-が未初期化と判定します。そのときは `/codiel:init` をもう一度実行すると、`.claude/rules/codiel.md`
-などの不足分が追記されます。内部では `initializing-harness` スキルの手順に従います。
+既存ファイルへの変更は不足分の追記を基本とし、次の 3 つだけを承認を得てから行うため、再実行は安全です。
+
+- `## Codiel` セクションが同梱の文面と違うときの置き換え
+- 旧セクション「## Codiel ハーネス運用ルール」の取り除き
+- 以前の版が置いた `.claude/rules/codiel.md` の削除。`## Codiel` セクションが同梱の文面と一致しているときだけ聞きます
+
+内部では `initializing-harness` スキルの手順に従います。
 
 Codiel は単体で完結します。技術スタック・ディレクトリ構成・禁止事項・変更時の追随といった、より豊かな
 前提をプロジェクトに持たせたい場合は、ARCHITECTURE を専門に扱う metatron の併用を
@@ -51,7 +53,7 @@ carry-over と fix-loop で採った修正判断は、intent 文書の `## 合�
 
 1.1.3 で、ADR 候補と GOTCHAS 候補を廃止しました。1.1.2 以前から使っているプロジェクトでは、次の点に注意してください。
 
-- `/codiel:init` をもう一度実行し、`.claude/rules/codiel.md` を新しい文面に更新してください。
+- `/codiel:init` をもう一度実行し、`CLAUDE.md` の `## Codiel` を新しい文面に更新してください。
 - 環境変数 `AMATSUKA_METATRON_ENABLE_ADR` と `AMATSUKA_METATRON_ENABLE_GOTCHAS` は読まれません。
 - 領域ファイルに残る `## GOTCHAS 候補` と、手元の `reports/gotcha-candidates.md`・`reports/adr-candidates.md` は
   読まれません。残したい記録は、手で `## 失敗の記録` へ移してください。書式は `references/intent-format.md` の
@@ -151,7 +153,7 @@ Raguel の設定が `.codiel/config.json` の `raguel` に無く、`.gitignore` 
 移した元のファイルは承認を得て消します。`.gitignore` に足りない行も同じ機会に足されます。
 `/codiel:init` の成果物は run の外のファイルなので、コミットは利用者が行ってください。
 
-1.1 へ上げたら、`/codiel:init` をやり直してください。`.claude/rules/codiel.md` が同梱の内容と違えば差分を示して置き換えるかを聞き、GitHub のリポジトリで `codiel` ラベルが無ければ作るかを聞きます。置き換えなくても run は止まらず、設計資料も intent-sync で書かれます。ただし、run の外で作業する AI に設計資料の置き場(`docs/intents/design/`)と、それを intent-sync の外で書き換えない規則が伝わりません。
+1.1 へ上げたら、`/codiel:init` をやり直してください。`CLAUDE.md` の `## Codiel` が同梱の文面と違えば差分を示して置き換えるかを聞き、GitHub のリポジトリで `codiel` ラベルが無ければ作るかを聞きます。置き換えなくても run は止まらず、設計資料も intent-sync で書かれます。ただし、run の外で作業する AI に設計資料の置き場(`docs/intents/design/`)と、それを intent-sync の外で書き換えない規則が伝わりません。
 
 1.0.x では修正のループに 5 回の上限があり、超えると run が `awaiting_human` で止まりました。1.1 では上限を外したので、そのように止まった run は `/codiel:run` で再開すると、そのまま修正を続けます。上限が無いので、修正が収束しない run は、Raguel の `common/resubmission-loop` が前の評価と似た提出(既定で類似度 0.85 以上)を検知して ASK を返したときか、人が止めたときに止まります。
 
@@ -193,7 +195,7 @@ codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操�
 
 1. このプラグインを Claude Code にインストールします(marketplace 経由、または `--plugin-dir` で直接指定)。
 2. 対象プロジェクトのルートで `/codiel:init` を実行します。対話に答えると、
-   `.claude/rules/codiel.md` / `CLAUDE.md` / `.codiel/config.json` / `.gitignore` の Codiel 用の行 /
+   `CLAUDE.md` / `.codiel/config.json` / `.gitignore` の Codiel 用の行 /
    `.codiel/` 配下のディレクトリが用意されます。
 3. `/codiel:run [<Issue番号> | <intentパス>]` で run を開始します。未初期化のまま `/codiel:run` を実行した場合は
    `/codiel:init` の実行を案内して終了します(フェイルクローズド)。

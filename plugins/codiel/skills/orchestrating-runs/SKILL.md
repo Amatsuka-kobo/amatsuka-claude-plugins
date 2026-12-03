@@ -90,7 +90,7 @@ run を開始する前に、初期化の外形とドメインマップの状態�
 
    | 記号 | 確認対象 | 「揃っている」の判定 |
    | --- | --- | --- |
-   | B | `.claude/rules/codiel.md` / `CLAUDE.md` | `.claude/rules/codiel.md` が存在し、かつ `CLAUDE.md` に、行全体が(前後の空白を除き)`## Codiel` と一致する行がある |
+   | B | `CLAUDE.md` | 行全体が(前後の空白を除き)`## Codiel` と一致する行がある |
    | C | `.codiel/config.json` | JSON のオブジェクトとして読め、`raguel` がオブジェクトである(空のオブジェクトでよい) |
    | D | `.codiel/runs` / `.codiel/reports` / `.gitignore` | 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空である |
 
@@ -273,7 +273,7 @@ run を開始する前に、初期化の外形とドメインマップの状態�
     `pr` を開始しない。E2E のレポートはオーケストレーターがコミットする。ほかは、その単位を
     委譲していれば、委譲に使った手段(SendMessage など)で委譲先の続きを起こしてコミットを求め(続きを起こせなければ自分でコミットする)、自分で作業した単位なら自分でコミットする。
   - それ以外は run の外のファイルとして扱う。`/codiel:init` の成果物(`.codiel/config.json`・`.gitignore`・
-    `.claude/rules/codiel.md`・`CLAUDE.md`)、利用者のファイル、run に関係の無い記録が当たり、判定が付か
+    `CLAUDE.md`)、利用者のファイル、run に関係の無い記録が当たり、判定が付か
     ないものも含める。run の外のファイルはコミットも退避もしない。`start-phase pr` の後に
     `mark-ask pr --slug <slug> --kind confirm` で待ち、一覧を示して AskUserQuestion で「残したまま pr を
     続ける(PR には入らない)」か「ユーザーが自分で扱ってから続ける」かを聞く。答えを得たら `resume` する。
