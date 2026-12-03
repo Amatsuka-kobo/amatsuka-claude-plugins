@@ -23,8 +23,16 @@ function inject(event: string, command = [TSX_CLI, SCRIPT]): string {
 const context: string = JSON.parse(inject("SubagentStart")).hookSpecificOutput
   .additionalContext
 
-test("案内文は2,000文字以内で、目印を残さない", () => {
-  expect([...context].length).toBeLessThanOrEqual(2000)
+// 埋め込む絶対パスの長さは置き場で変わるので、上限は目印を置き換える前の案内文で確かめる。
+test("references/guide.md は2,000文字以内である", () => {
+  const guide = fs.readFileSync(
+    new URL("../../references/guide.md", import.meta.url),
+    "utf8"
+  )
+  expect([...guide].length).toBeLessThanOrEqual(2000)
+})
+
+test("注入した案内文は目印を残さない", () => {
   expect(context).not.toContain("{{")
 })
 
