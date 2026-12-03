@@ -15,5 +15,6 @@ packages:
   - plugins/native-japanese
   - plugins/better-agentics
   - plugins/webcraft
+  - plugins/raziel
 allowBuilds:
   esbuild: true

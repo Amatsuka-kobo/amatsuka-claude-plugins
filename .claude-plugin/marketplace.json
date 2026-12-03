@@ -74,6 +74,11 @@
       "name": "better-agentics",
       "source": "./plugins/better-agentics",
       "description": "オーケストレーターが調査・設計・実装を自分で行い、レビュー・分担・行き詰まりのときだけサブエージェントへ委譲するエージェント運用方針。委譲先は各 Agent 定義の選択基準をもとに、TYPESAFE_API_KEY があれば TypeSafe AI の判断モデル Jev が、無ければオーケストレーターが選ぶ。"
+    },
+    {
+      "name": "raziel",
+      "source": "./plugins/raziel",
+      "description": "セッションの記録を集計し、hook・スキル・エージェント・指示書が読み込まれた量と使われた実績を示す"
     }
   ]
 }
