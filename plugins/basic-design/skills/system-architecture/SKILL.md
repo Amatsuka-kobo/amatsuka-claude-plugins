@@ -65,7 +65,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/design-gen.mjs" <一時ディレクトリ>/<
 
 ### 5. 完了報告
 
-生成したファイルのパス一覧と開き方を報告する:
+生成したファイルのパス一覧と開き方を報告し、以後は `.drawio` / `.html` を直接編集できると伝える:
 
 - `.drawio`: app.diagrams.net で「File > Open from > Device」、または GitHub 連携(「Open from GitHub」)で開ける
 - `.html`: ブラウザでそのまま開ける(ダブルクリック / `file://`)
