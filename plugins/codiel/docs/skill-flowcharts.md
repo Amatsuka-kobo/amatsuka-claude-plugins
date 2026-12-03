@@ -203,8 +203,9 @@ digraph implementing {
   run_tests [label="brief/依頼文が挙げた\n通すテスト(ユニット+E2E)を実行", shape=box];
   env_check [label="失敗の理由は環境か?", shape=diamond];
   env_report [label="環境の失敗として\n最終の返答の報告に挙げる\n(通すテストの失敗にも\nプロダクトの失敗にも数えない)", shape=box, style=filled, fillcolor="#fff2cc"];
+  tidy [label="通すテストがパスしたら\nステップの範囲内で重複・可読性を整理し\n通すテストを再実行", shape=box];
   verify [label="完了条件を満たすか?", shape=diamond];
-  commit_step [label="worktree の中で git commit\ncodiel(implement): <ステップ名> (<slug> try-M)", shape=box];
+  commit_step [label="worktree の中で git commit\ncodiel(implement): <ステップ名> (<slug> try-M)\n(整理は別のコミット)", shape=box];
   more_steps [label="ほかに未完了ステップが残る?", shape=diamond];
 
   receive_a [label="(a)test-loop の NG 由来:\nNGケースID+再現手順+\n期待結果+実際の結果", shape=box];
@@ -226,8 +227,9 @@ digraph implementing {
 
   install -> next_step -> implement_code -> run_tests -> env_check;
   env_check -> env_report [label="Yes"];
-  env_check -> verify [label="No"];
-  env_report -> verify;
+  env_check -> tidy [label="No"];
+  env_report -> tidy;
+  tidy -> verify;
   verify -> implement_code [label="No"];
   verify -> commit_step [label="Yes"];
   commit_step -> more_steps;
