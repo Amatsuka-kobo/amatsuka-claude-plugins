@@ -450,11 +450,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants2) {
         if (!names[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names, constants);
+          this.rhs = optimizeExpr(this.rhs, names, constants2);
         return this;
       }
       get names() {
@@ -474,10 +474,10 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants2) {
         if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names, constants);
+        this.rhs = optimizeExpr(this.rhs, names, constants2);
         return this;
       }
       get names() {
@@ -553,8 +553,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names, constants) {
-        this.code = optimizeExpr(this.code, names, constants);
+      optimizeNames(names, constants2) {
+        this.code = optimizeExpr(this.code, names, constants2);
         return this;
       }
       get names() {
@@ -586,12 +586,12 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants2) {
         const { nodes } = this;
         let i = nodes.length;
         while (i--) {
           const n = nodes[i];
-          if (n.optimizeNames(names, constants))
+          if (n.optimizeNames(names, constants2))
             continue;
           subtractNames(names, n.names);
           nodes.splice(i, 1);
@@ -656,12 +656,12 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants2) {
         var _a3;
-        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants);
-        if (!(super.optimizeNames(names, constants) || this.else))
+        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants2);
+        if (!(super.optimizeNames(names, constants2) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names, constants);
+        this.condition = optimizeExpr(this.condition, names, constants2);
         return this;
       }
       get names() {
@@ -690,10 +690,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names, constants) {
-        if (!super.optimizeNames(names, constants))
+      optimizeNames(names, constants2) {
+        if (!super.optimizeNames(names, constants2))
           return;
-        this.iteration = optimizeExpr(this.iteration, names, constants);
+        this.iteration = optimizeExpr(this.iteration, names, constants2);
         return this;
       }
       get names() {
@@ -735,10 +735,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names, constants) {
-        if (!super.optimizeNames(names, constants))
+      optimizeNames(names, constants2) {
+        if (!super.optimizeNames(names, constants2))
           return;
-        this.iterable = optimizeExpr(this.iterable, names, constants);
+        this.iterable = optimizeExpr(this.iterable, names, constants2);
         return this;
       }
       get names() {
@@ -789,11 +789,11 @@ var require_codegen = __commonJS({
         (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNodes();
         return this;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants2) {
         var _a3, _b;
-        super.optimizeNames(names, constants);
-        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants);
-        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants);
+        super.optimizeNames(names, constants2);
+        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants2);
+        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants2);
         return this;
       }
       get names() {
@@ -1105,7 +1105,7 @@ var require_codegen = __commonJS({
       return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
     }
     __name(addExprNames, "addExprNames");
-    function optimizeExpr(expr, names, constants) {
+    function optimizeExpr(expr, names, constants2) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -1120,7 +1120,7 @@ var require_codegen = __commonJS({
         return items;
       }, []));
       function replaceName(n) {
-        const c = constants[n.str];
+        const c = constants2[n.str];
         if (c === void 0 || names[n.str] !== 1)
           return n;
         delete names[n.str];
@@ -1128,7 +1128,7 @@ var require_codegen = __commonJS({
       }
       __name(replaceName, "replaceName");
       function canOptimize(e) {
-        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants[c.str] !== void 0);
+        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants2[c.str] !== void 0);
       }
       __name(canOptimize, "canOptimize");
     }
@@ -37476,6 +37476,7 @@ var StdioServerTransport = class {
 };
 
 // src/context.ts
+import { constants } from "node:fs";
 import fs3 from "node:fs/promises";
 
 // src/config.ts
@@ -38571,7 +38572,10 @@ async function commonDir(cwd, gitMs) {
     ["rev-parse", "--path-format=absolute", "--git-common-dir"],
     gitMs
   );
-  return tryRealpath(out.replace(/\r?\n$/, ""));
+  const real = await tryRealpath(out.replace(/\r?\n$/, ""));
+  if (real === void 0)
+    throw new WorkspaceError(`git \u306E\u5171\u901A\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${cwd}`);
+  return real;
 }
 __name(commonDir, "commonDir");
 async function resolveWorkspace(file2, allowedDirs, gitMs) {
@@ -38635,6 +38639,26 @@ async function isAllowed(root, allowed, gitMs) {
 __name(isAllowed, "isAllowed");
 
 // src/context.ts
+async function readRegularFile(file2) {
+  let handle;
+  try {
+    handle = await fs3.open(
+      file2,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    );
+    if (!(await handle.stat()).isFile()) {
+      throw new WorkspaceError(`\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044: ${file2}`);
+    }
+    return (await handle.readFile()).toString("utf8");
+  } catch (err) {
+    if (err instanceof WorkspaceError) throw err;
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new WorkspaceError(`\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u3081\u306A\u3044: ${file2}(${reason})`);
+  } finally {
+    await handle?.close();
+  }
+}
+__name(readRegularFile, "readRegularFile");
 var Context = class {
   constructor(roots, env, timings) {
     this.roots = roots;
@@ -38697,7 +38721,7 @@ var Context = class {
       configLocations(workspace.root, workspace.mainWorktree, this.env)
     );
     return this.pool.run(workspace.root, candidates, async (server) => {
-      const text = (await fs3.readFile(workspace.file)).toString("utf8");
+      const text = await readRegularFile(workspace.file);
       const lines = text.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
       const definition = candidates.find(
         (candidate) => candidate.name === server.name

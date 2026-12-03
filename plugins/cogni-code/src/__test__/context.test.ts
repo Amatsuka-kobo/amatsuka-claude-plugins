@@ -232,6 +232,41 @@ test("待ち行列で待つ間にファイルが変わったら、順番が来�
   expect(await second).toBe("v2")
 })
 
+test("順番を待つ間に対象が FIFO やシンボリックリンクに替わったら、読まずに WorkspaceError", async () => {
+  const repo = mkRepo()
+  const a = path.join(repo.root, "a.txt")
+  const fifo = path.join(repo.root, "fifo.txt")
+  const link = path.join(repo.root, "link.txt")
+  const outside = path.join(mkdir(), "secret.txt")
+  fs.writeFileSync(outside, "secret")
+  for (const file of [a, fifo, link]) fs.writeFileSync(file, "x")
+  const c = context(roots(async () => [repo.root]))
+  const first = c.withDocument(a, async () => {
+    await sleep(300)
+  })
+  await sleep(50)
+  const texts: string[] = []
+  const viaFifo = c
+    .withDocument(fifo, async (d) => texts.push(d.text))
+    .catch((e: unknown) => e)
+  const viaLink = c
+    .withDocument(link, async (d) => texts.push(d.text))
+    .catch((e: unknown) => e)
+  await sleep(100)
+  // 許可の確認が済んだ後、順番が来る前に差し替える
+  fs.rmSync(fifo)
+  execFileSync("mkfifo", [fifo])
+  fs.rmSync(link)
+  fs.symlinkSync(outside, link)
+  await first
+  const timeout = new Promise<"timeout">((r) =>
+    setTimeout(() => r("timeout"), 3000)
+  )
+  expect(await Promise.race([viaFifo, timeout])).toBeInstanceOf(WorkspaceError)
+  expect(await Promise.race([viaLink, timeout])).toBeInstanceOf(WorkspaceError)
+  expect(texts).toEqual([])
+})
+
 test("roots の取得中に変更の通知が来たら、古い結果を保持しない", async () => {
   let current = ["/old"]
   const source = roots(async () => {

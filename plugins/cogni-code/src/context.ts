@@ -1,9 +1,35 @@
+import { constants } from "node:fs"
 import fs from "node:fs/promises"
 import { configLocations, languageIdOf, resolveCandidates } from "./config.js"
 import type { LanguageServer, SyncResult } from "./language-server.js"
 import { Pool } from "./pool.js"
 import type { Timings } from "./timings.js"
 import { resolveWorkspace, WorkspaceError } from "./workspace.js"
+
+/**
+ * 通常のファイルだけを UTF-8 として読む。
+ * 許可の確認から読み取りまでの間に、FIFO やシンボリックリンクへ差し替えられることがある。
+ * リンクをたどらず、止まらない方法で開き、開いたものが通常のファイルかを確かめてから読む。
+ */
+async function readRegularFile(file: string): Promise<string> {
+  let handle: fs.FileHandle | undefined
+  try {
+    handle = await fs.open(
+      file,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    )
+    if (!(await handle.stat()).isFile()) {
+      throw new WorkspaceError(`通常のファイルではない: ${file}`)
+    }
+    return (await handle.readFile()).toString("utf8")
+  } catch (err) {
+    if (err instanceof WorkspaceError) throw err
+    const reason = err instanceof Error ? err.message : String(err)
+    throw new WorkspaceError(`ファイルを読めない: ${file}(${reason})`)
+  } finally {
+    await handle?.close()
+  }
+}
 
 /** セッションが許可したディレクトリの取得元。MCP の roots/list を包む */
 export type RootsSource = {
@@ -92,7 +118,7 @@ export class Context {
     return this.pool.run(workspace.root, candidates, async (server) => {
       // 順番が来てから読む。待っている間の変更を取りこぼさない
       // BOM は除かない。UTF-8 として不正なバイトは U+FFFD になる
-      const text = (await fs.readFile(workspace.file)).toString("utf8")
+      const text = await readRegularFile(workspace.file)
       const lines = text
         .split("\n")
         .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line))

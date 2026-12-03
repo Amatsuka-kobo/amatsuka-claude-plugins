@@ -363,10 +363,11 @@ Expected: FAIL
 - 許可の判定は次の順。どれかに当たれば通す。
   1. `root` が、`realpath` 済みの許可ディレクトリと同じか、その下にある。
   2. 許可ディレクトリでの `git rev-parse --show-toplevel` を `realpath` に通した値が、`root` と同じ。
-  3. 許可ディレクトリでの `git worktree list --porcelain` の `worktree ` の行を `realpath` に通した値の中に、`root` がある。
+  3. 許可ディレクトリでの `git worktree list --porcelain` の `worktree ` の行を `realpath` に通した値の中に、`root` があるうえで、`root` と許可ディレクトリの `git rev-parse --path-format=absolute --git-common-dir` が同じである。どちらかを求められなければ許可しない。
 - `mainWorktree` は、`root` での `git worktree list --porcelain` の先頭の `worktree ` の行を `realpath` に通した値。
 - 許可ディレクトリが git の管理下に無いときは、2と3を飛ばす。`realpath` が失敗する行は読み飛ばす。
-- worktree かどうかを、`root` の `.git` や `--git-common-dir` からは判定しない。
+- 一覧に載ることと、共通ディレクトリが同じことの両方を求める。片方だけでは抜け道が残る。
+- `file` が `root` の下に無いときと、通常のファイルでないときは `WorkspaceError` にする。
 
 - [ ] **Step 4: パスを確かめる**
 

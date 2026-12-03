@@ -73,17 +73,18 @@ async function listWorktrees(cwd: string, gitMs: number): Promise<string[]> {
   return paths
 }
 
-/** git の共通ディレクトリを realpath に通して返す。求められなければ undefined */
-async function commonDir(
-  cwd: string,
-  gitMs: number
-): Promise<string | undefined> {
+/** git の共通ディレクトリを realpath に通して返す。求められなければ WorkspaceError */
+async function commonDir(cwd: string, gitMs: number): Promise<string> {
   const out = await runGit(
     cwd,
     ["rev-parse", "--path-format=absolute", "--git-common-dir"],
     gitMs
   )
-  return tryRealpath(out.replace(/\r?\n$/, ""))
+  const real = await tryRealpath(out.replace(/\r?\n$/, ""))
+  // 求められないときに undefined 同士を「同じ」と判定しないよう、失敗にする
+  if (real === undefined)
+    throw new WorkspaceError(`git の共通ディレクトリを解決できない: ${cwd}`)
+  return real
 }
 
 /**
@@ -141,7 +142,7 @@ export async function resolveWorkspace(
   return { file: realFile, root, mainWorktree }
 }
 
-/** 許可の判定。worktree かどうかを root の .git からは判定しない(.git ファイルは偽装できる) */
+/** 許可の判定。条件3は、一覧に載ることと共通ディレクトリが同じことの両方を求める */
 async function isAllowed(
   root: string,
   allowed: string[],
