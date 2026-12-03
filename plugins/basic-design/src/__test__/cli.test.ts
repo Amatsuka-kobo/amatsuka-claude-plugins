@@ -244,6 +244,16 @@ test("out-dir followed by another option", async () => {
   })
 })
 
+test("unknown option", async () => {
+  const { dir, specPath } = await writeSpec(erSpec)
+  const result = await invoke([specPath, `--out-dir=${dir}/out`])
+  expect(result.code).toBe(1)
+  expect(expectOneJsonLine(result)).toEqual({
+    ok: false,
+    errors: [`不明なオプションです: --out-dir=${dir}/out`]
+  })
+})
+
 test.each([
   ["screen-flow success", screenFlowSpec],
   ["architecture success", architectureSpec],

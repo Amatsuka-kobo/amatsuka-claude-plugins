@@ -93315,6 +93315,10 @@ async function main(argv = process.argv.slice(2)) {
   );
   const format = formatIndex === -1 ? "both" : argv[formatIndex + 1];
   const outDir = outDirIndex === -1 ? void 0 : argv[outDirIndex + 1];
+  const unknownOption = argv.find(
+    (arg, index) => arg.startsWith("--") && !optionValues.includes(index) && arg !== "--format" && arg !== "--out-dir"
+  );
+  if (unknownOption) fail([`\u4E0D\u660E\u306A\u30AA\u30D7\u30B7\u30E7\u30F3\u3067\u3059: ${unknownOption}`]);
   if (!specArg)
     fail([
       "usage: node design-gen.mjs <spec.json> --format <drawio|html|both> [--out-dir <dir>]"

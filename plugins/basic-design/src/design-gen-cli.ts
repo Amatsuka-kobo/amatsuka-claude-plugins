@@ -37,6 +37,14 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const format = formatIndex === -1 ? "both" : argv[formatIndex + 1]
   const outDir = outDirIndex === -1 ? undefined : argv[outDirIndex + 1]
 
+  const unknownOption = argv.find(
+    (arg, index) =>
+      arg.startsWith("--") &&
+      !optionValues.includes(index) &&
+      arg !== "--format" &&
+      arg !== "--out-dir"
+  )
+  if (unknownOption) fail([`不明なオプションです: ${unknownOption}`])
   if (!specArg)
     fail([
       "usage: node design-gen.mjs <spec.json> --format <drawio|html|both> [--out-dir <dir>]"
