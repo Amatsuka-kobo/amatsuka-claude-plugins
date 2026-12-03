@@ -1,6 +1,6 @@
 ---
 name: system-architecture
-description: ユーザーがシステム構成図(アーキテクチャ図・インフラ構成図)の作成・更新を依頼したときに必ず使用するスキル。ユーザーとのブレインストーミングでゾーン・ノード・通信経路を練り上げ、Draw.io 形式(.drawio)またはインタラクティブ HTML として docs/design/architecture/ に生成する。明示的な依頼があったときのみ使い、自律的には発動しない。
+description: ユーザーがシステム構成図(アーキテクチャ図・インフラ構成図)の作成を依頼したときに必ず使用するスキル。ユーザーとのブレインストーミングでゾーン・ノード・通信経路を練り上げ、Draw.io 形式(.drawio)またはインタラクティブ HTML として docs/design/architecture/ に生成する。明示的な依頼があったときのみ使い、自律的には発動しない。
 ---
 
 # System Architecture — システム構成図の作成
@@ -54,18 +54,18 @@ AskUserQuestion で次を確認する:
 
 - 各ノードの視覚種別 `kind` を確認する。ユーザーが判断しない場合はラベル・icon・ゾーンから推定候補を提示して確認し、確定値を spec に明示する。推奨値は `generic` / `user` / `api` / `data` / `messaging` / `external` / `screen` / `entity`(API サーバーは `api`)。
 
-承認された内容を `references/spec-schema.md` のスキーマに従って spec JSON にまとめ、保存先に `<図の名前>.spec.json` として書き出す。ファイル名はケバブケース(例: `order-system.spec.json`)。
+承認された内容を `references/spec-schema.md` のスキーマに従って spec JSON にまとめ、`mktemp -d` で作った一時ディレクトリに `<図の名前>.spec.json` として書き出す。ファイル名はケバブケース(例: `order-system.spec.json`)。spec は保存先に置かない。生成物の名前は、spec のファイル名から `.spec.json` を除いたものになる。保存先に同名の `.drawio` / `.html` が既にあるときは、上書きせず別の名前をユーザーと決める。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/design-gen.mjs" <保存先>/<名前>.spec.json --format <drawio|html|both>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/design-gen.mjs" <一時ディレクトリ>/<名前>.spec.json --out-dir <保存先> --format <drawio|html|both>
 ```
 
-- 出力 JSON が `ok: true` なら、生成されたファイル一覧を確認する
-- `ok: false` なら `errors` を読み、spec JSON を修正して再実行する。2 回修正しても解消しない場合は、エラー全文をユーザーに報告して STOP
+- 出力 JSON が `ok: true` なら、生成されたファイル一覧を確認し、`mktemp -d` で作った一時ディレクトリだけを `rm -r -- <一時ディレクトリ>` で消す
+- `ok: false` なら `errors` を読み、spec JSON を修正して再実行する。2 回修正しても解消しない場合は、同じコマンドで一時ディレクトリを消し、エラー全文をユーザーに報告して STOP
 
 ### 5. 完了報告
 
-生成したファイルのパス一覧と開き方を報告する:
+生成したファイルのパス一覧と開き方を報告し、以後は `.drawio` / `.html` を直接編集できると伝える:
 
 - `.drawio`: app.diagrams.net で「File > Open from > Device」、または GitHub 連携(「Open from GitHub」)で開ける
 - `.html`: ブラウザでそのまま開ける(ダブルクリック / `file://`)
@@ -73,7 +73,3 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/design-gen.mjs" <保存先>/<名前>.spec.js
 git コミットはユーザーの指示があったときのみ行う。
 
 ローカル保存の完了後、`${CLAUDE_PLUGIN_ROOT}/references/drive-upload.md` の手順で Google Drive へのアップロードを確認する(設定が無ければ何も起きない)。
-
-## 既存図の更新
-
-同名の `.spec.json` が既にある場合は、それを読み込んで現状を把握し、差分をブレストしてから spec を更新・再生成する。`.drawio` に手修正が入っている可能性をユーザーに確認し、手修正があるなら上書きせず別名での生成を提案する(spec が正 / 手修正後は .drawio が正、の原則)。
