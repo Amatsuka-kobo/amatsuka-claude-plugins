@@ -185,10 +185,12 @@ const onNotification = (method, params) => {
         text = change.text
         continue
       }
-      const lines = text.split(/\r\n|\r|\n/)
+      // --line-breaks=unicode なら、tsserver と同じく、U+2028 と U+2029 も行の区切りに数える
+      const breakPattern = values("line-breaks").includes("unicode") ? "\\r\\n|[\\r\\n\\u2028\\u2029]" : "\\r\\n|\\r|\\n"
+      const lines = text.split(new RegExp(breakPattern))
       const offsetOf = ({ line, character }) => {
         let offset = 0
-        const breaks = text.match(/\r\n|\r|\n/g) ?? []
+        const breaks = text.match(new RegExp(breakPattern, "g")) ?? []
         for (let i = 0; i < line; i++) offset += lines[i].length + breaks[i].length
         return offset + character
       }

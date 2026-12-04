@@ -60,6 +60,8 @@ const STDERR_TAIL_LINES = 20
 /** 標準エラー出力の1行のうち、保持する末尾の文字数 */
 const STDERR_LINE_CHARS = 8192
 const MAX_OPEN_DOCUMENTS = 50
+/** CR と LF のほかに、行の区切りに数える言語サーバーがある文字。VT・FF・FS・GS・RS・NEL・LS・PS */
+const AMBIGUOUS_BREAKS = /[\v\f\x1c-\x1e\x85\p{Zl}\p{Zp}]/u
 /** 通知の uri からパスを引いた結果を持つ数 */
 const MAX_RESOLVED_URIS = 1000
 const MAX_RETRIES = 3
@@ -571,7 +573,37 @@ export class LanguageServer {
     return kind === 2
   }
 
+  /**
+   * 文書を閉じて、新しい内容で開き直す。範囲を計算しないので、行の数え方が言語サーバーと違っても、内容がずれない。
+   * 順3の規則では、開き直した文書として扱う
+   */
+  private reopen(file: string, doc: OpenDocument, text: string): void {
+    this.connection.notify("textDocument/didClose", {
+      textDocument: { uri: doc.uri }
+    })
+    this.publishedByFile.delete(file)
+    doc.text = text
+    doc.sentAfterSeq = this.publishSeq
+    doc.reopened = true
+    this.connection.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: doc.uri,
+        languageId: doc.languageId,
+        version: this.nextVersion(file),
+        text
+      }
+    })
+    this.saved(doc.uri, text)
+  }
+
   private change(file: string, doc: OpenDocument, text: string): void {
+    // 範囲の終わりは、こちらの行の数え方(CR LF・CR・LF)で計算する。
+    // 古い内容が、言語サーバーによっては行の区切りに数える文字を含むと、範囲がずれて、古い行が残る。
+    // 実測では、tsserver が U+2028 と U+2029 を行の区切りに数える
+    if (this.incremental && AMBIGUOUS_BREAKS.test(doc.text)) {
+      this.reopen(file, doc, text)
+      return
+    }
     // 差分の同期を宣言した言語サーバーには、古い内容の全体を範囲にして送る。
     // 実測では、vtsls が、2つの文書を開いた状態で全文だけの変更を受けると、終了する
     const lines = doc.text.split(/\r\n|\r|\n/)

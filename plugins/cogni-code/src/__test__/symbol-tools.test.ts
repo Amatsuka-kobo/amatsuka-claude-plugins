@@ -413,7 +413,7 @@ describe("definition・implementation・references", () => {
     const file = s.write("a.txt", TEXT)
     expect(
       body(await s.tools.definition({ file, line: 3, symbol: "foo" }))
-    ).toEqual(["定義 1件", "jdt://x/Y.class"])
+    ).toEqual(["定義 1件", 'URI "jdt://x/Y.class"'])
   })
 
   test("definition は、50件で打ち切り、総数を書く", async () => {
@@ -914,9 +914,10 @@ describe("inspect", () => {
       "  | doc line",
       "定義 1件",
       `${file}:1:5`,
-      "    def foo",
-      "      body",
-      "    foo()",
+      "    | def foo",
+      "    |   body",
+      "    | foo()",
+      "    …(定義の範囲は分からない。定義の行から最大40行を載せた)",
       "参照 2件",
       `${file}:1:5`,
       "    def foo",
@@ -962,9 +963,9 @@ describe("inspect", () => {
     expect(lines.slice(from, from + 6)).toEqual([
       "定義 1件",
       `${other}:2:5`,
-      "    def far",
-      "      one",
-      "      two",
+      "    | def far",
+      "    |   one",
+      "    |   two",
       "参照 4件"
     ])
   })
@@ -976,9 +977,12 @@ describe("inspect", () => {
     const lines = body(await s.tools.inspect({ file, line: 62, symbol: "foo" }))
     const from = lines.indexOf("定義 1件")
     const to = lines.findIndex((l) => l.startsWith("参照 "))
-    // 位置の1行と、本文の40行
-    expect(to - from - 1).toBe(41)
-    expect(lines[to - 1]).toBe("    l38")
+    // 位置の1行と、本文の40行と、範囲が分からない旨の1行
+    expect(to - from - 1).toBe(42)
+    expect(lines[to - 2]).toBe("    | l38")
+    expect(lines[to - 1]).toBe(
+      "    …(定義の範囲は分からない。定義の行から最大40行を載せた)"
+    )
   })
 
   test("定義の本文は、範囲が40行を超えたら打ち切り、全体の行数を書く", async () => {
@@ -999,7 +1003,7 @@ describe("inspect", () => {
     const s = setup({ replies: { "textDocument/definition": [{ result }] } })
     const lines = body(await s.tools.inspect(at(s.write("a.txt", TEXT))))
     const to = lines.findIndex((l) => l.startsWith("参照 "))
-    expect(lines[to - 2]).toBe("    l39")
+    expect(lines[to - 2]).toBe("    | l39")
     expect(lines[to - 1]).toBe("    …(40行で打ち切り。全60行)")
   })
 
@@ -1011,10 +1015,11 @@ describe("inspect", () => {
     const to = lines.findIndex((l) => l.startsWith("参照 "))
     expect(lines.slice(from + 1, to)).toEqual([
       `${file}:1:5`,
-      "    def foo",
-      "      body",
-      "    def foo",
-      "    foo()",
+      "    | def foo",
+      "    |   body",
+      "    | def foo",
+      "    | foo()",
+      "    …(定義の範囲は分からない。定義の行から最大40行を載せた)",
       `${file}:3:5`,
       "    def foo"
     ])
@@ -1069,6 +1074,8 @@ describe("inspect", () => {
     for (const line of failed) expect(line).toMatch(/: エラー: .*boom/)
     const none = setup({ args: ["--diag=static"] })
     const text = await none.tools.inspect(at(none.write("a.txt", TEXT)))
+    // どれにも対応しない言語サーバーには、診断も要求しない
+    expect(none.methods()).toEqual([])
     expect(text.split("\n")[1]).toMatch(/^言語サーバー: fake0/)
     expect(body(text)).toEqual([
       "型とドキュメント: 言語サーバー fake0 は hover に対応していない",
@@ -1115,8 +1122,116 @@ describe("inspect", () => {
     const lines = body(await s.tools.inspect({ file, line: 5, symbol: "foo" }))
     const from = lines.indexOf("定義 1件")
     const to = lines.findIndex((l) => l.startsWith("参照 "))
-    for (const line of lines.slice(from + 2, to))
-      expect(line.startsWith("    ")).toBe(true)
-    expect(lines).toContain("    \tx y".replace("\t", " "))
+    // 本文の行は、構造の行(打ち切りの行など)と違う印で始まる
+    for (const line of lines.slice(from + 2, to - 1))
+      expect(line.startsWith("    | ")).toBe(true)
+    expect(lines).toContain("    |  x y")
+    expect(lines).toContain("    | 参照 99件")
+  })
+})
+
+describe("レビューで見つかった場合", () => {
+  test("inspect の途中で言語サーバーが終了したら、呼び出しの全体をエラーにする", async () => {
+    const s = setup({
+      args: ["--diag=static", "--lsp=all", "--exit-on=textDocument/references"]
+    })
+    const file = s.write("a.txt", TEXT)
+    const lines = (
+      await s.tools.inspect({ file, line: 3, symbol: "foo" })
+    ).split("\n")
+    expect(lines[1]).toMatch(/^言語サーバー: fake0/)
+    expect(lines[2]).toMatch(/^エラー: .*終了した/)
+    expect(lines).toHaveLength(3)
+  })
+
+  test("symbols は、深い入れ子でも失敗しない", async () => {
+    type Node = {
+      name: string
+      kind: number
+      range: unknown
+      selectionRange: unknown
+      children: Node[]
+    }
+    const root: Node = {
+      name: "n0",
+      kind: 12,
+      range: range(0, 0),
+      selectionRange: range(0, 0),
+      children: []
+    }
+    let node = root
+    for (let i = 1; i < 6000; i++) {
+      const child: Node = {
+        name: `n${i}`,
+        kind: 12,
+        range: range(0, 0),
+        selectionRange: range(0, 0),
+        children: []
+      }
+      node.children.push(child)
+      node = child
+    }
+    // 偽の言語サーバーの JSON の深さの上限を避けるため、応答はファイルではなく、平らな形から組み立てない。
+    // 深さ900の木と、兄弟600件で、再帰の深さと件数の両方を確かめる
+    let shallow: Node = {
+      name: "leaf",
+      kind: 12,
+      range: range(0, 0),
+      selectionRange: range(0, 0),
+      children: []
+    }
+    for (let i = 0; i < 900; i++)
+      shallow = {
+        name: `d${i}`,
+        kind: 12,
+        range: range(0, 0),
+        selectionRange: range(0, 0),
+        children: [shallow]
+      }
+    void root
+    const s = setup({
+      replies: { "textDocument/documentSymbol": [{ result: [shallow] }] }
+    })
+    const lines = body(await s.tools.symbols({ file: s.write("a.txt", TEXT) }))
+    expect(lines[0]).toBe("シンボル 500件を表示(全901件)")
+    // 字下げは、深さ50までで止める
+    expect(lines.at(-1)?.startsWith(" ".repeat(101))).toBe(false)
+  })
+
+  test("行の区切りに数えられることのある文字を含む文書では、位置がずれるかもしれない旨を添える", async () => {
+    const s = setup()
+    const mark = String.fromCodePoint(0x2028)
+    const file = s.write("a.txt", `// note${mark}tail\ndef foo\nfoo()\n`)
+    const lines = body(await s.tools.symbols({ file }))
+    expect(lines[0]).toBe(
+      "この文書は、行の区切りに数える言語サーバーがある文字(U+2028 など)を含む。行と列がずれているかもしれない"
+    )
+    const plain = s.write("b.txt", TEXT)
+    expect(body(await s.tools.symbols({ file: plain }))[0]).toBe("シンボル 2件")
+  })
+
+  test("名前の無いシンボルの行の末尾に、空白を残さない", async () => {
+    const s = setup({
+      replies: {
+        "textDocument/documentSymbol": [
+          {
+            result: [
+              { kind: 12, range: range(0, 0), selectionRange: range(0, 0) },
+              {
+                name: null,
+                kind: 12,
+                range: range(0, 0),
+                selectionRange: range(0, 0)
+              }
+            ]
+          }
+        ]
+      }
+    })
+    const file = s.write("a.txt", TEXT)
+    expect(body(await s.tools.symbols({ file })).slice(1)).toEqual([
+      `${file}:1:1 function`,
+      `${file}:1:1 function`
+    ])
   })
 })

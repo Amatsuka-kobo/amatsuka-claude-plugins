@@ -88,6 +88,21 @@ describe("findSymbol", () => {
     expect(findSymbol("i++", "++", "ts")).toEqual([1])
   })
 
+  test("$ と結合文字も、識別子の文字に数える", () => {
+    expect(findSymbol("const $foo = foo", "foo", "ts")).toEqual([13])
+    expect(findSymbol("$el el", "el", "ts")).toEqual([4])
+    expect(findSymbol("$el el", "$el", "ts")).toEqual([0])
+    // 分解形の「é」は、e と結合文字の2つの符号位置である
+    const accent = String.fromCodePoint(0x301)
+    expect(findSymbol(`cafe${accent} cafe`, "cafe", "ts")).toEqual([6])
+  })
+
+  test("対にならないサロゲートを含む symbol は、どこにも一致しない", () => {
+    const smile = String.fromCodePoint(0x1f600)
+    expect(findSymbol(`${smile}x`, smile.slice(1), "ts")).toEqual([])
+    expect(findSymbol(`${smile}x`, smile, "ts")).toEqual([0])
+  })
+
   test("一致は重ならない", () => {
     expect(findSymbol("+++", "++", "ts")).toEqual([0])
     expect(findSymbol("aaa", "aa", "ts")).toEqual([])

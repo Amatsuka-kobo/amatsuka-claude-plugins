@@ -53,7 +53,10 @@ export class PositionError extends Error {
   }
 }
 
-const IDENTIFIER = /[\p{L}\p{N}_]/u
+// Letter・Number・結合文字・_・$。$ は、JavaScript や PHP やシェルで、識別子の一部になる
+const IDENTIFIER = /[\p{L}\p{N}\p{M}_$]/u
+/** 対にならないサロゲート */
+const LONE_SURROGATE = /\p{Cs}/u
 /** - も識別子の文字に数える言語 */
 const HYPHEN_LANGUAGES = new Set(["css", "scss", "less", "html"])
 /** エラーに添える行の内容の上限 */
@@ -86,7 +89,8 @@ export function findSymbol(
   symbol: string,
   languageId: string
 ): number[] {
-  if (symbol === "") return []
+  // 対にならないサロゲートは、絵文字の途中に一致してしまう
+  if (symbol === "" || LONE_SURROGATE.test(symbol)) return []
   const hyphen = HYPHEN_LANGUAGES.has(languageId)
   const isIdentifier = (c: string) =>
     c !== "" && (IDENTIFIER.test(c) || (hyphen && c === "-"))

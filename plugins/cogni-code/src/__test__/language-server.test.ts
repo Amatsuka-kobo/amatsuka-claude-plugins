@@ -1231,6 +1231,39 @@ describe("差分の同期を宣言した言語サーバー", () => {
     expect(report.items.map((i) => i.message)).toEqual(["bad: WARN here"])
   })
 
+  test("行の区切りに数えられることのある文字を含む文書は、範囲を計算せずに、閉じて開き直す", async () => {
+    // tsserver は、U+2028 と U+2029 も行の区切りに数える。こちらの行の数え方で範囲を計算すると、古い行が残る
+    const marks = [0x2028, 0x2029, 0x85, 0x0b, 0x0c].map((n) =>
+      String.fromCodePoint(n)
+    )
+    for (const mark of marks) {
+      const { server, root, log } = await start([
+        "--sync=incremental",
+        "--line-breaks=unicode",
+        "--diag=static"
+      ])
+      const before = `x${mark}y\nWARN old\n`
+      const a = write(root, "a.txt", before)
+      const { uri } = await server.sync(a, "plaintext", before)
+      const second = await server.sync(a, "plaintext", "ok\n")
+      const report = await server.request<{ items: unknown[] }>(
+        "textDocument/diagnostic",
+        { textDocument: { uri } }
+      )
+      expect(report.items, mark.codePointAt(0)?.toString(16)).toEqual([])
+      expect(received(log(), "textDocument/didChange")).toEqual([])
+      expect(received(log(), "textDocument/didClose")).toHaveLength(1)
+      const opens = received(log(), "textDocument/didOpen")
+      expect(opens).toHaveLength(2)
+      expect(opens[1].textDocument).toMatchObject({ version: 2, text: "ok\n" })
+      expect(second.version).toBe(2)
+      // 開き直した後の内容は、範囲つきの変更で送れる
+      await server.sync(a, "plaintext", "ERR\n")
+      await server.request("test/echo", null)
+      expect(received(log(), "textDocument/didChange")).toHaveLength(1)
+    }
+  })
+
   test("全文の同期を宣言した言語サーバーには、全文だけを送る", async () => {
     const { server, root, log } = await start(["--diag=static"])
     const a = write(root, "a.txt", "one")

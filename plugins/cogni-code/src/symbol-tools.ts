@@ -8,6 +8,7 @@ import {
   LineReader,
   locationLines,
   type Position,
+  placeText,
   positionText,
   readRange,
   readTargets,
@@ -143,10 +144,16 @@ type Outcome = { lines: string[]; retry?: boolean }
 const NOT_READY = "読み込みが終わっておらず、結果が欠けているかもしれない"
 const BUSY = "索引の作成中で、結果が欠けているかもしれない"
 const TRUNCATED = "…(出力の上限を超えたので打ち切り)"
+const AMBIGUOUS_LINES =
+  "この文書は、行の区切りに数える言語サーバーがある文字(U+2028 など)を含む。行と列がずれているかもしれない"
+/** CR と LF のほかに、行の区切りに数える言語サーバーがある文字。実測では、tsserver が U+2028 と U+2029 を数える */
+const AMBIGUOUS_BREAKS = /[\v\f\x1c-\x1e\x85\p{Zl}\p{Zp}]/u
 /** hover の本文の行の上限 */
 const MAX_HOVER_LINES = 100
 /** hover の本文の1行の上限。符号位置の数 */
 const MAX_HOVER_LINE_CHARS = 500
+/** hover の本文のうち、行に分ける先頭の長さ。上限の行数と1行の長さから決まる */
+const MAX_HOVER_SCAN_CHARS = MAX_HOVER_LINES * (MAX_HOVER_LINE_CHARS * 2 + 2)
 /** vtsls が、プロジェクトの読み込み中の hover に付ける印 */
 const LOADING = "(loading...)"
 /** definition と implementation で返す位置の上限 */
@@ -156,6 +163,8 @@ const MAX_REFERENCES = 200
 
 /** symbols で返すシンボルの上限 */
 const MAX_SYMBOLS = 500
+/** symbols の字下げで表す階層の上限。これより深い階層は、同じ字下げで書く */
+const MAX_SYMBOL_DEPTH = 50
 /** workspace_symbols で返すシンボルの上限 */
 const MAX_WORKSPACE_SYMBOLS = 100
 /** call_hierarchy で返す、呼び出し元と呼び出し先のそれぞれの上限 */
@@ -212,12 +221,14 @@ function symbolLabel(value: Record<string, unknown>): string {
     typeof value.kind === "number"
       ? (SYMBOL_KINDS[value.kind - 1] ?? `kind ${value.kind}`)
       : "kind ?"
-  const name = oneLine(String(value.name ?? ""), MAX_NAME_CHARS)
+  const name =
+    typeof value.name === "string" ? oneLine(value.name, MAX_NAME_CHARS) : ""
   const container =
     typeof value.containerName === "string" && value.containerName !== ""
       ? `(${oneLine(value.containerName, MAX_NAME_CHARS)})`
       : ""
-  return `${kind} ${name}${container}`
+  // 名前が無ければ、種類だけを書く
+  return `${kind} ${name}${container}`.trimEnd()
 }
 
 /** 一覧の見出し。max を超えたら、総数を書く */
@@ -253,12 +264,9 @@ async function symbolLine(
 ): Promise<string> {
   if (!isObject(value)) throw new SymbolsError()
   const spot = spotOf(value, uri)
-  let position: string
-  if (spot.at) position = await positionText(call.reader, spot.uri, spot.at)
-  else {
-    const { path: file } = await call.reader.read(spot.uri)
-    position = file === undefined ? oneLine(spot.uri, 500) : showPath(file)
-  }
+  const position = spot.at
+    ? await positionText(call.reader, spot.uri, spot.at)
+    : await placeText(call.reader, spot.uri)
   return `${position} ${symbolLabel(value)}`
 }
 
@@ -272,7 +280,7 @@ const SCAN_CHARS = 65_536
 /**
  * 定義の位置と、その本文。
  * 本文は、言語サーバーが定義の全体の範囲(full)を返したときはその範囲を、返さなかったときは定義の行から、上限の行数まで返す。
- * 字下げを保ち、各行の先頭に4文字の字下げを付ける。ファイルの内容で、結果の行を偽装できなくする
+ * 字下げを保ち、各行の先頭に「    | 」を付ける。ファイルの内容で、打ち切りの行などの、結果のほかの行を偽装できなくする
  */
 async function definitionBody(call: Call, target: Target): Promise<string[]> {
   const head = await positionText(call.reader, target.uri, target.range.start)
@@ -289,12 +297,24 @@ async function definitionBody(call: Call, target: Target): Promise<string[]> {
   const out = [head]
   for (let i = start; i < start + Math.min(total, MAX_BODY_LINES); i++)
     out.push(
-      `    ${oneLine(lines[i].slice(0, SCAN_CHARS), MAX_LINE_CHARS).trimEnd()}`
+      `    | ${oneLine(lines[i].slice(0, SCAN_CHARS), MAX_LINE_CHARS)}`.trimEnd()
     )
-  if (target.full && total > MAX_BODY_LINES)
+  if (!target.full)
+    out.push(
+      `    …(定義の範囲は分からない。定義の行から最大${MAX_BODY_LINES}行を載せた)`
+    )
+  else if (total > MAX_BODY_LINES)
     out.push(`    …(${MAX_BODY_LINES}行で打ち切り。全${total}行)`)
   return out
 }
+
+/** inspect が返す4つの部分の、見出しと操作。この順に並べる */
+const INSPECT_PARTS: [string, Operation][] = [
+  ["型とドキュメント", HOVER],
+  ["定義", DEFINITION],
+  ["参照", REFERENCES],
+  ["実装", IMPLEMENTATION]
+]
 
 /** 対応の有無。initialize の応答の capabilities で判定する */
 function supports(doc: OpenDocument, operation: Operation): boolean {
@@ -346,12 +366,15 @@ function hoverText(result: unknown): string {
 
 /** 複数行の本文を、印を付けた行にする。言語サーバーが返した文面で、別の行を偽装できなくする */
 function quoted(text: string): string[] {
+  // 巨大な本文の全体を分けないよう、先に、載せ得る長さで切る
+  const scanned = text.slice(0, MAX_HOVER_SCAN_CHARS)
   // 行を分ける文字で分ける。残りの制御文字は、oneLine が空白にする
-  const all = text.split(/\r\n|[\n\r\v\f\x85\p{Zl}\p{Zp}]/u)
+  const all = scanned.split(/\r\n|[\n\r\v\f\x85\p{Zl}\p{Zp}]/u)
   const lines = all
     .slice(0, MAX_HOVER_LINES)
     .map((line) => `  | ${oneLine(line, MAX_HOVER_LINE_CHARS)}`)
-  if (all.length > MAX_HOVER_LINES) lines.push("  | …(打ち切り)")
+  if (all.length > MAX_HOVER_LINES || text.length > scanned.length)
+    lines.push("  | …(打ち切り)")
   return lines
 }
 
@@ -381,13 +404,15 @@ export class SymbolTools {
 
   /**
    * ファイルを開き、位置を求め、読み込みを待ってから fn を呼ぶ。結果の先頭に、見出しと注記を置く。
-   * 位置を求められないときと、required のどれにも対応していないときは、言語サーバーへ何も送らない
+   * 位置を求められないときと、required のどれにも対応していないときは、言語サーバーへ何も送らない。診断も要求しない
    */
   private async run(
     file: string,
     at: PositionArgs | undefined,
-    required: Operation[] | undefined,
-    fn: (call: Call, second: boolean) => Promise<Outcome>
+    required: Operation[],
+    fn: (call: Call, second: boolean) => Promise<Outcome>,
+    /** required のどれにも対応していないときに返す行。省くと、先頭の操作の1行 */
+    whenUnsupported?: (doc: OpenDocument) => string[]
   ): Promise<string> {
     if (!path.isAbsolute(file))
       return [
@@ -414,8 +439,11 @@ export class SymbolTools {
               `${at.line}行目に ${call.symbol} が${found.matches}件あった。左端を使った`
             )
         }
-        if (required && !required.some((op) => supports(doc, op)))
-          return capped([...header, unsupported(doc, required[0])])
+        if (!required.some((op) => supports(doc, op)))
+          return capped([
+            ...header,
+            ...(whenUnsupported?.(doc) ?? [unsupported(doc, required[0])])
+          ])
         // 通知待ちに使う時間は、呼び出しごとに数える
         const budget = { remainingMs: this.timings.pushBudgetMs }
         let primed = await this.diagnostics.prime(doc, budget)
@@ -426,6 +454,7 @@ export class SymbolTools {
         }
         if (!primed.ready || outcome.retry) notes.push(NOT_READY)
         if (doc.server.isBusy()) notes.push(BUSY)
+        if (AMBIGUOUS_BREAKS.test(doc.text)) notes.push(AMBIGUOUS_LINES)
         return capped([...header, ...notes, ...outcome.lines])
       })
     } catch (err) {
@@ -541,19 +570,22 @@ export class SymbolTools {
       if (!Array.isArray(result)) throw new SymbolsError()
       // 階層をたどる順(親、その子、次の親)に並べる
       const flat: { value: unknown; depth: number }[] = []
-      const walk = (items: unknown[], depth: number) => {
-        for (const value of items) {
-          flat.push({ value, depth })
-          const children = isObject(value) ? value.children : undefined
-          if (Array.isArray(children)) walk(children, depth + 1)
-        }
+      // 再帰を使わない。深い入れ子の応答で、スタックがあふれる
+      const stack: { value: unknown; depth: number }[] = result
+        .map((value) => ({ value, depth: 0 }))
+        .reverse()
+      for (let next = stack.pop(); next; next = stack.pop()) {
+        flat.push(next)
+        const children = isObject(next.value) ? next.value.children : undefined
+        if (!Array.isArray(children)) continue
+        for (let i = children.length - 1; i >= 0; i--)
+          stack.push({ value: children[i], depth: next.depth + 1 })
       }
-      walk(result, 0)
       if (flat.length === 0) return { lines: ["シンボルは無い"] }
       const lines = [countText("シンボル", flat.length, MAX_SYMBOLS)]
       for (const { value, depth } of flat.slice(0, MAX_SYMBOLS))
         lines.push(
-          `${"  ".repeat(depth)}${await symbolLine(call, value, call.doc.uri)}`
+          `${"  ".repeat(Math.min(depth, MAX_SYMBOL_DEPTH))}${await symbolLine(call, value, call.doc.uri)}`
         )
       return { lines }
     })
@@ -678,86 +710,96 @@ export class SymbolTools {
    * 4つのリクエストを並列に送る。一部が失敗したときと、言語サーバーが対応しないときは、その部分に理由を書き、残りを返す
    */
   inspect(args: PositionArgs): Promise<string> {
-    return this.run(args.file, args, undefined, async (call) => {
-      const { doc } = call
-      const ask = (method: string, extra: Record<string, unknown> = {}) =>
-        doc.server.request<unknown>(method, { ...this.at(call), ...extra })
-      let retry = false
-      const parts: [string, Operation, () => Promise<string[]>][] = [
-        [
-          "型とドキュメント",
-          HOVER,
-          async () => {
-            const hover = await this.hoverLines(call)
-            retry = hover.retry === true
-            return hover.empty
-              ? ["型とドキュメント: 情報は無い"]
-              : ["型とドキュメント", ...hover.lines]
-          }
-        ],
-        [
-          "定義",
-          DEFINITION,
-          async () => {
-            const targets = readTargets(await ask("textDocument/definition"))
-            if (targets.length === 0)
-              return [`${call.symbol} の定義は見つからない`]
-            const lines = [countText("定義", targets.length, MAX_TARGETS)]
-            // 本文は、先頭の1件にだけ添える
-            lines.push(...(await definitionBody(call, targets[0])))
-            for (const target of targets.slice(1, MAX_TARGETS))
-              lines.push(...(await locationLines(call.reader, target)))
-            return lines
-          }
-        ],
-        [
-          "参照",
-          REFERENCES,
-          async () => {
-            const targets = readTargets(
-              await ask("textDocument/references", {
-                context: { includeDeclaration: true }
-              })
-            )
-            if (targets.length === 0)
-              return [`${call.symbol} の参照は見つからない`]
-            const shown = targets.slice(0, MAX_INSPECT_REFERENCES)
-            const lines = [
-              targets.length > shown.length
-                ? `参照 ${targets.length}件(先頭の${shown.length}件)`
-                : `参照 ${targets.length}件`
-            ]
-            for (const target of shown)
-              lines.push(...(await locationLines(call.reader, target)))
-            return lines
-          }
-        ],
-        [
-          "実装",
-          IMPLEMENTATION,
-          async () => {
-            const targets = readTargets(
-              await ask("textDocument/implementation")
-            )
-            if (targets.length === 0)
-              return [`${call.symbol} の実装は見つからない`]
-            return listed(call, "実装", targets, MAX_TARGETS)
-          }
+    return this.run(
+      args.file,
+      args,
+      INSPECT_PARTS.map(([, operation]) => operation),
+      async (call) => {
+        const { doc } = call
+        const ask = (method: string, extra: Record<string, unknown> = {}) =>
+          doc.server.request<unknown>(method, { ...this.at(call), ...extra })
+        let retry = false
+        const parts: [string, Operation, () => Promise<string[]>][] = [
+          [
+            "型とドキュメント",
+            HOVER,
+            async () => {
+              const hover = await this.hoverLines(call)
+              retry = hover.retry === true
+              return hover.empty
+                ? ["型とドキュメント: 情報は無い"]
+                : ["型とドキュメント", ...hover.lines]
+            }
+          ],
+          [
+            "定義",
+            DEFINITION,
+            async () => {
+              const targets = readTargets(await ask("textDocument/definition"))
+              if (targets.length === 0)
+                return [`${call.symbol} の定義は見つからない`]
+              const lines = [countText("定義", targets.length, MAX_TARGETS)]
+              // 本文は、先頭の1件にだけ添える
+              lines.push(...(await definitionBody(call, targets[0])))
+              for (const target of targets.slice(1, MAX_TARGETS))
+                lines.push(...(await locationLines(call.reader, target)))
+              return lines
+            }
+          ],
+          [
+            "参照",
+            REFERENCES,
+            async () => {
+              const targets = readTargets(
+                await ask("textDocument/references", {
+                  context: { includeDeclaration: true }
+                })
+              )
+              if (targets.length === 0)
+                return [`${call.symbol} の参照は見つからない`]
+              const shown = targets.slice(0, MAX_INSPECT_REFERENCES)
+              const lines = [
+                targets.length > shown.length
+                  ? `参照 ${targets.length}件(先頭の${shown.length}件)`
+                  : `参照 ${targets.length}件`
+              ]
+              for (const target of shown)
+                lines.push(...(await locationLines(call.reader, target)))
+              return lines
+            }
+          ],
+          [
+            "実装",
+            IMPLEMENTATION,
+            async () => {
+              const targets = readTargets(
+                await ask("textDocument/implementation")
+              )
+              if (targets.length === 0)
+                return [`${call.symbol} の実装は見つからない`]
+              return listed(call, "実装", targets, MAX_TARGETS)
+            }
+          ]
         ]
-      ]
-      const settled = await Promise.allSettled(
-        parts.map(([label, operation, work]) =>
-          supports(doc, operation)
-            ? work()
-            : Promise.resolve([`${label}: ${unsupported(doc, operation)}`])
+        const settled = await Promise.allSettled(
+          parts.map(([label, operation, work]) =>
+            supports(doc, operation)
+              ? work()
+              : Promise.resolve([`${label}: ${unsupported(doc, operation)}`])
+          )
         )
-      )
-      const lines: string[] = []
-      for (const [index, result] of settled.entries()) {
-        if (result.status === "fulfilled") lines.push(...result.value)
-        else lines.push(failedPart(parts[index][0], result.reason))
-      }
-      return { lines, retry }
-    })
+        const lines: string[] = []
+        for (const [index, result] of settled.entries()) {
+          if (result.status === "fulfilled") lines.push(...result.value)
+          else lines.push(failedPart(parts[index][0], result.reason))
+        }
+        return { lines, retry }
+      },
+      // どれにも対応しない言語サーバーには、診断も要求しない
+      (doc) =>
+        INSPECT_PARTS.map(
+          ([label, operation]) => `${label}: ${unsupported(doc, operation)}`
+        )
+    )
   }
 }
