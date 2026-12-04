@@ -100,8 +100,7 @@ describe("findSymbol", () => {
       "javascriptreact",
       "typescript",
       "typescriptreact",
-      "java",
-      "kotlin"
+      "java"
     ]) {
       expect(findSymbol("const $foo = foo", "foo", id), id).toEqual([13])
       expect(findSymbol("$el el", "$el", id), id).toEqual([0])
@@ -111,6 +110,11 @@ describe("findSymbol", () => {
       6, 12
     ])
     expect(findSymbol("$x = x", "x", "php")).toEqual([1, 5])
+    // Kotlin の $ は、文字列テンプレートの始まりである。識別子の文字ではない
+    expect(findSymbol('println("Hello, $name")', "name", "kotlin")).toEqual([
+      17
+    ])
+    expect(findSymbol('val s = "$a$b"', "b", "kotlin")).toEqual([12])
   })
 
   test("対にならないサロゲートを含む symbol は、どこにも一致しない", () => {

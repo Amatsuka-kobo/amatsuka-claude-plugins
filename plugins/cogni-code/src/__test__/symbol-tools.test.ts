@@ -134,7 +134,7 @@ const range = (line: number, start: number, end = start + 1) => ({
 /** 見出しの2行(パスと言語サーバー)の後ろ */
 const body = (text: string) => text.split("\n").slice(2)
 const UNREAD =
-  "行の内容を読まなかったファイルがある。そのファイルの行と列は、言語サーバーが返した値のままで、確かめていない"
+  "行の内容を読まなかったファイルがある。そのファイルの行と列は、言語サーバーが返した値に1を足したもので、確かめていない。列は UTF-16 の位置である"
 /** body から、読まなかったファイルの注記を除いたもの。存在しないファイルを指す応答を使うテスト用 */
 const main = (text: string) => body(text).filter((line) => line !== UNREAD)
 
@@ -1153,7 +1153,7 @@ describe("レビューで見つかった場合", () => {
     const file = s.write("a.txt", TEXT)
     const lines = body(await s.tools.inspect({ file, line: 3, symbol: "foo" }))
     const hover = lines.filter((line) => line.startsWith("  | "))
-    expect(hover.join("\n").length).toBeLessThan(9000)
+    expect(hover.join("\n").length).toBeLessThanOrEqual(8000)
     expect(lines).toContain("  …(打ち切り)")
     expect(lines).toContain("定義 1件")
     expect(lines).toContain("実装 1件")
@@ -1179,6 +1179,27 @@ describe("レビューで見つかった場合", () => {
         other
       ).toEqual([UNREAD, "定義 1件", `${other}:4:1`])
     }
+    // やり直しの1回目だけが、読まなかったファイルを指した。結果に無いファイルの注記を、残さない
+    const retried = setup({
+      args: ["--diag=static", "--lsp=all", "--hover-loading=1"],
+      replies: {
+        "textDocument/definition": [
+          {
+            result: [{ uri: pathToFileURL(missing).href, range: range(0, 0) }]
+          },
+          { result: [] }
+        ]
+      }
+    })
+    const again = body(
+      await retried.tools.inspect({
+        file: retried.write("a.txt", TEXT),
+        line: 3,
+        symbol: "foo"
+      })
+    )
+    expect(retried.received("textDocument/definition")).toHaveLength(2)
+    expect(again).not.toContain(UNREAD)
     // 読めたファイルだけなら、添えない
     const s = setup()
     const file = s.write("a.txt", TEXT)

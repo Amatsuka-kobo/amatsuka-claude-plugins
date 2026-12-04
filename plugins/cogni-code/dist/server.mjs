@@ -38666,9 +38666,14 @@ var AMBIGUOUS_BREAKS = /* @__PURE__ */ new Set([
   8232,
   8233
 ]);
+var CARRIAGE_RETURN = 13;
+var LINE_FEED = 10;
 function hasAmbiguousBreaks(text2) {
   for (let i = 0; i < text2.length; i++) {
-    if (AMBIGUOUS_BREAKS.has(text2.charCodeAt(i))) return true;
+    const code = text2.charCodeAt(i);
+    if (AMBIGUOUS_BREAKS.has(code)) return true;
+    if (code === CARRIAGE_RETURN && text2.charCodeAt(i + 1) !== LINE_FEED)
+      return true;
   }
   return false;
 }
@@ -39769,9 +39774,9 @@ var DOLLAR_LANGUAGES = /* @__PURE__ */ new Set([
   "javascriptreact",
   "typescript",
   "typescriptreact",
-  // Java と Kotlin は、言語の仕様から加えた。言語サーバーでは確かめていない
-  "java",
-  "kotlin"
+  // Java は、言語の仕様から加えた。言語サーバーでは確かめていない。
+  // Kotlin は入れない。Kotlin の $ は文字列テンプレートの始まりで、識別子の文字ではない
+  "java"
 ]);
 var SHOWN_LINE_CHARS = 200;
 var LINE_BREAKING2 = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
@@ -40676,7 +40681,7 @@ var NOT_READY = "\u8AAD\u307F\u8FBC\u307F\u304C\u7D42\u308F\u3063\u3066\u304A\u3
 var BUSY = "\u7D22\u5F15\u306E\u4F5C\u6210\u4E2D\u3067\u3001\u7D50\u679C\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u306A\u3044";
 var TRUNCATED = "\u2026(\u51FA\u529B\u306E\u4E0A\u9650\u3092\u8D85\u3048\u305F\u306E\u3067\u6253\u3061\u5207\u308A)";
 var UNSURE_FILES = "U+2028 \u304B U+2029 \u3092\u542B\u3080\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308B\u3002\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u3088\u3063\u3066\u884C\u306E\u6570\u3048\u65B9\u304C\u9055\u3046\u306E\u3067\u3001\u305D\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u884C\u3068\u5217\u306F\u300C?\u300D\u3068\u66F8\u304D\u3001\u884C\u306E\u5185\u5BB9\u306F\u6DFB\u3048\u306A\u3044";
-var UNREAD_FILES = "\u884C\u306E\u5185\u5BB9\u3092\u8AAD\u307E\u306A\u304B\u3063\u305F\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308B\u3002\u305D\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u884C\u3068\u5217\u306F\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u8FD4\u3057\u305F\u5024\u306E\u307E\u307E\u3067\u3001\u78BA\u304B\u3081\u3066\u3044\u306A\u3044";
+var UNREAD_FILES = "\u884C\u306E\u5185\u5BB9\u3092\u8AAD\u307E\u306A\u304B\u3063\u305F\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308B\u3002\u305D\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u884C\u3068\u5217\u306F\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u8FD4\u3057\u305F\u5024\u306B1\u3092\u8DB3\u3057\u305F\u3082\u306E\u3067\u3001\u78BA\u304B\u3081\u3066\u3044\u306A\u3044\u3002\u5217\u306F UTF-16 \u306E\u4F4D\u7F6E\u3067\u3042\u308B";
 var UNSURE_DOCUMENT = "\u3053\u306E\u6587\u66F8\u306F U+2028 \u304B U+2029 \u3092\u542B\u3080\u3002\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u3088\u3063\u3066\u884C\u306E\u6570\u3048\u65B9\u304C\u9055\u3044\u3001\u6307\u5B9A\u3057\u305F\u4F4D\u7F6E\u3092\u6B63\u3057\u304F\u554F\u3048\u306A\u3044\u306E\u3067\u3001\u7B54\u3048\u306A\u3044";
 var MAX_HOVER_LINES = 100;
 var MAX_HOVER_LINE_CHARS = 500;
@@ -40838,12 +40843,12 @@ function quoted(text2) {
   let cut = all.length > MAX_HOVER_LINES || text2.length > scanned.length;
   for (const line of all.slice(0, MAX_HOVER_LINES)) {
     const shown = `  | ${oneLine(line, MAX_HOVER_LINE_CHARS)}`;
-    if (total + shown.length > MAX_HOVER_CHARS) {
+    if (total + shown.length + 1 > MAX_HOVER_CHARS) {
       cut = true;
       break;
     }
     lines.push(shown);
-    total += shown.length;
+    total += shown.length + 1;
   }
   if (cut) lines.push("  \u2026(\u6253\u3061\u5207\u308A)");
   return lines;
@@ -40911,6 +40916,7 @@ var SymbolTools = class {
         let outcome = await fn(call, false);
         if (outcome.retry) {
           primed = await this.diagnostics.prime(doc, budget);
+          call.reader = new LineReader(doc);
           outcome = await fn(call, true);
         }
         if (!primed.ready || outcome.retry) notes.push(NOT_READY);
