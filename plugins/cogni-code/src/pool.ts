@@ -1,4 +1,11 @@
-import type { ServerDefinition } from "./config.js"
+import type { ApprovalOutcome } from "./approval.js"
+import {
+  canonicalDefinition,
+  needsApproval,
+  type ServerDefinition,
+  type UnreadableConfig,
+  unreadableNote
+} from "./config.js"
 import {
   LanguageServer,
   ServerExitedError,
@@ -6,15 +13,50 @@ import {
 } from "./language-server.js"
 import type { Timings } from "./timings.js"
 
-/** 同じ拡張子の候補が、すべて起動に失敗した */
+/** 承認されなかったために飛ばした候補 */
+export type SkippedCandidate = {
+  definition: ServerDefinition
+  outcome: "declined" | "cancelled"
+}
+
+export type RunOptions = {
+  /** ワークスペースの node_modules/.bin を PATH の先頭に加えるか */
+  preferLocalBin: boolean
+  /** 候補を起動してよいかを返す。Approvals.check を渡す。同時の呼び出しを1回の問いにまとめるのは、渡す関数の責任である */
+  approve: (definition: ServerDefinition) => Promise<ApprovalOutcome>
+}
+
+const SKIP_GUIDE = {
+  cancelled:
+    "承認の答えを得られなかった。対話のできるセッションで、メインエージェントが呼ぶとダイアログが出る",
+  declined: "利用者が承認を断った。MCP サーバーを再起動すると、もう一度尋ねる"
+} as const
+
+/** 飛ばした候補を、結果やエラーに添える1行の文面にする。リポジトリが決めた値は JSON の形で見せる */
+export function skippedNote({ definition, outcome }: SkippedCandidate): string {
+  const name = JSON.stringify(definition.name)
+  const command = JSON.stringify(definition.command)
+  const path = JSON.stringify(definition.sourcePath ?? "")
+  return `${name}(コマンド: ${command}、設定ファイル: ${path}): 承認されていないので起動しなかった。${SKIP_GUIDE[outcome]}`
+}
+
+/** 候補がすべて、起動の失敗か承認されないことで使えなかった */
 export class AllCandidatesFailedError extends Error {
-  constructor(readonly failures: StartError[]) {
+  constructor(
+    readonly failures: StartError[],
+    readonly skipped: SkippedCandidate[],
+    readonly unreadableConfigs: UnreadableConfig[] = []
+  ) {
     super(
       [
-        "言語サーバーを起動できなかった。候補ごとの理由は次のとおり。",
+        "言語サーバーを使えなかった。候補ごとの理由は次のとおり。",
         ...failures.map(
           (f) => `- ${f.serverName}(${f.command}): ${f.failure}\n${f.detail}`
-        )
+        ),
+        ...skipped.map((s) => `- ${skippedNote(s)}`),
+        ...(unreadableConfigs.length === 0
+          ? []
+          : [unreadableNote(unreadableConfigs)])
       ].join("\n")
     )
     this.name = "AllCandidatesFailedError"
@@ -40,9 +82,11 @@ type Entry = {
   active: number
   /** 最後の呼び出しが終わった時刻 */
   lastDone: number
+  /** この組が稼働している間は試し直さない、起動に失敗した組の鍵 */
+  failed: Set<string>
 }
 
-/** ワークスペースルートとサーバー名の組ごとに、言語サーバーのプロセスを保持する */
+/** ワークスペースルートとサーバー定義の組ごとに、言語サーバーのプロセスを保持する */
 export class Pool {
   private readonly entries = new Map<string, Entry>()
   private idleTimer: NodeJS.Timeout | undefined
@@ -58,20 +102,21 @@ export class Pool {
 
   /**
    * root で candidates のどれかが稼働していればそれを、無ければ先頭から順に起動して最初に起動できたものを使い、fn を実行する。
+   * 起動する候補は、その直前に options.approve で確かめ、承認されなければ飛ばす。fn の第2引数に、この呼び出しで飛ばした候補を渡す。
    * 同じプロセスへの fn は1件ずつ実行する。プロセスが違えば並列に実行する。
    */
   async run<T>(
     root: string,
     candidates: ServerDefinition[],
-    fn: (server: LanguageServer) => Promise<T>,
-    /** ワークスペースの node_modules/.bin を PATH の先頭に加えるか。渡し忘れを型で止めるため、既定を持たない */
-    preferLocalBin: boolean
+    fn: (server: LanguageServer, skipped: SkippedCandidate[]) => Promise<T>,
+    /** 渡し忘れを型で止めるため、既定を持たない */
+    options: RunOptions
   ): Promise<T> {
     if (this.aborter.signal.aborted) throw new PoolStoppedError()
-    const { entry, server } = await this.acquire(
+    const { entry, server, skipped } = await this.acquire(
       root,
       candidates,
-      preferLocalBin
+      options
     )
     entry.active++
     const previous = entry.tail
@@ -84,7 +129,7 @@ export class Pool {
       // 待っている間に終了したプロセスには、fn を呼ばない
       if (server.hasExited) throw new ServerExitedError(server.name)
       // fn がリクエストを待っていなくても、プロセスの終了で失敗させる
-      const result = fn(server)
+      const result = fn(server, skipped)
       result.catch(() => {})
       return await Promise.race([
         result,
@@ -112,42 +157,116 @@ export class Pool {
     )
   }
 
-  private key(root: string, name: string): string {
-    return `${root}\0${name}`
+  /** 名前が同じでも内容の違う定義は、別のプロセスにする */
+  private key(root: string, definition: ServerDefinition): string {
+    return `${root}\0${canonicalDefinition(definition)}`
   }
 
   private async acquire(
     root: string,
     candidates: ServerDefinition[],
-    preferLocalBin: boolean
-  ): Promise<{ entry: Entry; server: LanguageServer }> {
-    // 稼働中の候補があれば、先頭でなくてもそれを使う
-    for (const candidate of candidates) {
-      const entry = this.entries.get(this.key(root, candidate.name))
-      if (entry?.server && !entry.server.hasExited)
-        return { entry, server: entry.server }
+    options: RunOptions,
+    /** この呼び出しで得た、承認されなかった答え。同じ内容の定義を2度尋ねない */
+    refused = new Map<string, SkippedCandidate["outcome"]>(),
+    /** この呼び出しで起動に失敗した組の鍵と、その理由。選び直しに引き継ぐ */
+    failedKeys: string[] = [],
+    failures: StartError[] = []
+  ): Promise<{
+    entry: Entry
+    server: LanguageServer
+    skipped: SkippedCandidate[]
+  }> {
+    const keys = candidates.map((candidate) => this.key(root, candidate))
+    // 稼働中の候補があれば、先頭でなくてもそれを使う。
+    // その前に、それより優先の高い候補のうち、承認が要るものだけを確かめる。取り消しの後に尋ね直すためである
+    const runningIndex = keys.findIndex((key) => {
+      const entry = this.entries.get(key)
+      return entry?.server !== undefined && !entry.server.hasExited
+    })
+    const running =
+      runningIndex < 0 ? undefined : this.entries.get(keys[runningIndex])
+    const end = running ? runningIndex : candidates.length
+    const skipped: SkippedCandidate[] = []
+    // 承認を待つ間、予備の候補をアイドルで停止させない
+    if (running) running.active++
+    try {
+      for (let i = 0; i < end; i++) {
+        const candidate = candidates[i]
+        const key = keys[i]
+        // 予備が稼働している間は、承認の要らない定義と起動に失敗した定義を試し直さない
+        if (running && (!needsApproval(candidate) || running.failed.has(key)))
+          continue
+        // 同じ内容の定義が、この呼び出しで起動に失敗している
+        if (failedKeys.includes(key)) continue
+        // 停止した後は、次の候補を起動しない
+        if (this.aborter.signal.aborted) throw new PoolStoppedError()
+        // 承認の答えを使い回すのは、承認が要る定義だけ。同じ内容でも、ユーザーの設定と内蔵の定義は起動する
+        const answered = needsApproval(candidate) ? refused.get(key) : undefined
+        if (answered) {
+          skipped.push({ definition: candidate, outcome: answered })
+          continue
+        }
+        let entry = this.liveEntry(key)
+        if (!entry) {
+          // 起動中でも稼働中でもない候補だけ、起動の前に承認を確かめる
+          const outcome = await options.approve(candidate)
+          // 承認は長く待つ。その間の停止と、他の呼び出しによる起動を確かめ直す
+          if (this.aborter.signal.aborted) throw new PoolStoppedError()
+          if (outcome !== "approved") {
+            refused.set(key, outcome)
+            skipped.push({ definition: candidate, outcome })
+            continue
+          }
+          entry =
+            this.liveEntry(key) ??
+            this.startEntry(key, candidate, root, options.preferLocalBin)
+        }
+        try {
+          const server = await entry.starting
+          for (const failedKey of [...failedKeys, ...(running?.failed ?? [])])
+            entry.failed.add(failedKey)
+          return { entry, server, skipped }
+        } catch (err) {
+          if (!(err instanceof StartError)) throw err
+          failures.push(err)
+          failedKeys.push(key)
+          running?.failed.add(key)
+        }
+      }
+    } finally {
+      if (running) {
+        running.active--
+        running.lastDone = Date.now()
+      }
     }
-    const failures: StartError[] = []
-    for (const candidate of candidates) {
-      // 停止した後は、次の候補を起動しない
-      if (this.aborter.signal.aborted) throw new PoolStoppedError()
-      const key = this.key(root, candidate.name)
-      let entry = this.entries.get(key)
-      if (entry?.server?.hasExited) {
-        this.entries.delete(key)
-        entry = undefined
-      }
-      entry ??= this.startEntry(key, candidate, root, preferLocalBin)
-      try {
-        return { entry, server: await entry.starting }
-      } catch (err) {
-        if (!(err instanceof StartError)) throw err
-        failures.push(err)
-      }
+    if (running) {
+      if (
+        running.server &&
+        !running.server.hasExited &&
+        this.entries.get(keys[runningIndex]) === running
+      )
+        return { entry: running, server: running.server, skipped }
+      // 承認を待つ間に、予備の候補が終了した。先頭から選び直す
+      return this.acquire(
+        root,
+        candidates,
+        options,
+        refused,
+        failedKeys,
+        failures
+      )
     }
     // 停止による中断で失敗した候補を、候補の全滅として報告しない
     if (this.aborter.signal.aborted) throw new PoolStoppedError()
-    throw new AllCandidatesFailedError(failures)
+    throw new AllCandidatesFailedError(failures, skipped)
+  }
+
+  /** 起動中か稼働中の組を返す。終了したプロセスの組は消す */
+  private liveEntry(key: string): Entry | undefined {
+    const entry = this.entries.get(key)
+    if (!entry?.server?.hasExited) return entry
+    this.entries.delete(key)
+    return undefined
   }
 
   private startEntry(
@@ -164,7 +283,8 @@ export class Pool {
       server: undefined,
       tail: Promise.resolve(),
       active: 0,
-      lastDone: Date.now()
+      lastDone: Date.now(),
+      failed: new Set()
     }
     this.entries.set(key, entry)
     const forget = () => {

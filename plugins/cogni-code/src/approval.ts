@@ -1,0 +1,196 @@
+import { createHash, randomBytes } from "node:crypto"
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { homedir } from "node:os"
+import { dirname, join } from "node:path"
+import {
+  canonicalDefinition,
+  needsApproval,
+  type ServerDefinition
+} from "./config.js"
+
+/** 承認・断り・取り消し */
+export type ApprovalOutcome = "approved" | "declined" | "cancelled"
+
+/** 利用者に尋ねる処理。message を見せ、答えを返す。尋ねられないときは "cancelled" を返すか、例外を投げる */
+export type Asker = (message: string) => Promise<ApprovalOutcome>
+
+/** JSON.stringify(mainWorktree)、改行、canonicalDefinition(def) を連結した文字列の SHA-256。16進の64文字 */
+export function approvalKey(
+  mainWorktree: string,
+  def: ServerDefinition
+): string {
+  return createHash("sha256")
+    .update(`${JSON.stringify(mainWorktree)}\n${canonicalDefinition(def)}`)
+    .digest("hex")
+}
+
+// JSON.stringify がそのまま出力する文字のうち、表示を変え得るもの。
+// 制御文字・書式の文字・行と段落の区切り・私用と未割り当ての文字・対にならないサロゲート・結合文字と、
+// 既定で表示されない文字(幅の無い文字、異体字セレクタ、空白に見える字母)、点字の空白。
+// 文字を列挙すると漏れるので、Unicode のカテゴリと性質で指定する
+const DISPLAY_UNSAFE =
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\p{Mn}\p{Me}\p{Default_Ignorable_Code_Point}\u2800]/gu
+
+/** JSON の文字列に残る、表示を変え得る文字を \uXXXX の形に置き換える。BMP の外は、サロゲートペアの2つにする */
+function displaySafe(json: string): string {
+  return json.replace(DISPLAY_UNSAFE, (c) =>
+    Array.from(
+      { length: c.length },
+      (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`
+    ).join("")
+  )
+}
+
+/** ダイアログに見せる文面。リポジトリが決めた値は、JSON の形で1行にして見せる */
+export function approvalMessage(def: ServerDefinition): string {
+  return [
+    "cogni-code: プロジェクトの設定が、次の言語サーバーを起動しようとしている。",
+    `設定ファイル: ${displaySafe(JSON.stringify(def.sourcePath ?? ""))}`,
+    `サーバー定義: ${displaySafe(canonicalDefinition(def))}`,
+    "承認すると、このリポジトリとその worktree で、この定義のコマンドが起動する。"
+  ].join("\n")
+}
+
+/** CLAUDE_PLUGIN_DATA があれば <その値>/approvals.json。無ければ <CLAUDE_CONFIG_DIR か ~/.claude>/cogni-code-approvals.json */
+export function approvalStorePath(env: NodeJS.ProcessEnv): string {
+  if (env.CLAUDE_PLUGIN_DATA)
+    return join(env.CLAUDE_PLUGIN_DATA, "approvals.json")
+  return join(
+    env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
+    "cogni-code-approvals.json"
+  )
+}
+
+type Entry = {
+  mainWorktree: string
+  name: string
+  sourcePath: string | undefined
+  command: string
+  approvedAt: string
+}
+type Store = { approved: Record<string, Entry>; broken: boolean }
+
+export class Approvals {
+  /** このプロセスで断られた鍵 */
+  private readonly declined = new Set<string>()
+  /** 承認されたが、記録に書けなかった鍵 */
+  private readonly unsaved = new Set<string>()
+  /** 記録を読んでから答えを記録するまでの間の鍵 */
+  private readonly deciding = new Map<string, Promise<ApprovalOutcome>>()
+  /** 記録への書き込みを1つずつ行うための列 */
+  private writing: Promise<void> = Promise.resolve()
+
+  constructor(
+    private readonly storePath: string,
+    private readonly ask: Asker,
+    private readonly now: () => Date = () => new Date()
+  ) {}
+
+  /**
+   * def を起動してよいかを返す。
+   * 承認が要らない定義は、尋ねずに "approved" を返す。
+   * 記録を読み直し、鍵があれば "approved" を返す。記録への書き込みに失敗した承認は、このインスタンスが覚えていて "approved" を返す。
+   * このインスタンスで断られていれば、尋ねずに "declined" を返す。
+   * それ以外は、ask に approvalMessage(def) を渡して尋ねる。同じ鍵への同時の呼び出しは、1回の ask の答えを共有する
+   */
+  async check(
+    def: ServerDefinition,
+    mainWorktree: string
+  ): Promise<ApprovalOutcome> {
+    if (!needsApproval(def)) return "approved"
+    const key = approvalKey(mainWorktree, def)
+    // 記録を読む前に登録する。答えの記録の前後に来た呼び出しが、古い記録を見て尋ね直さない
+    const running = this.deciding.get(key)
+    if (running) return running
+    const decided = this.decide(key, def, mainWorktree).finally(() =>
+      this.deciding.delete(key)
+    )
+    this.deciding.set(key, decided)
+    return decided
+  }
+
+  private async decide(
+    key: string,
+    def: ServerDefinition,
+    mainWorktree: string
+  ): Promise<ApprovalOutcome> {
+    const store = await this.read()
+    if (Object.hasOwn(store.approved, key)) return "approved"
+    if (this.unsaved.has(key)) return "approved"
+    if (this.declined.has(key)) return "declined"
+    return this.askAndRecord(key, def, mainWorktree)
+  }
+
+  private async askAndRecord(
+    key: string,
+    def: ServerDefinition,
+    mainWorktree: string
+  ): Promise<ApprovalOutcome> {
+    let outcome: ApprovalOutcome
+    try {
+      outcome = await this.ask(approvalMessage(def))
+    } catch {
+      return "cancelled"
+    }
+    if (outcome === "declined") this.declined.add(key)
+    if (outcome !== "approved") return outcome
+    const entry: Entry = {
+      mainWorktree,
+      name: def.name,
+      sourcePath: def.sourcePath,
+      command: def.command,
+      approvedAt: this.now().toISOString()
+    }
+    const saved = this.writing.then(() => this.save(key, entry))
+    this.writing = saved.catch(() => {})
+    try {
+      await saved
+    } catch {
+      // 書けなくても、このプロセスの間は承認として扱う
+      this.unsaved.add(key)
+    }
+    return "approved"
+  }
+
+  /** 記録を読む。無ければ0件。読めない・形が違うときは、壊れた記録として0件 */
+  private async read(): Promise<Store> {
+    let text: string
+    try {
+      text = await readFile(this.storePath, "utf8")
+    } catch (e) {
+      const missing = (e as NodeJS.ErrnoException).code === "ENOENT"
+      return { approved: {}, broken: !missing }
+    }
+    try {
+      const json: unknown = JSON.parse(text)
+      const approved = (json as { approved?: unknown } | null)?.approved
+      if (
+        approved !== null &&
+        typeof approved === "object" &&
+        !Array.isArray(approved)
+      )
+        return { approved: approved as Record<string, Entry>, broken: false }
+    } catch {
+      // 下で壊れた記録として扱う
+    }
+    return { approved: {}, broken: true }
+  }
+
+  /** 記録を読み直して1件を足し、一時ファイルに書いてから置き換える */
+  private async save(key: string, entry: Entry): Promise<void> {
+    const store = await this.read()
+    await mkdir(dirname(this.storePath), { recursive: true })
+    if (store.broken) await rename(this.storePath, `${this.storePath}.broken`)
+    const body = { version: 1, approved: { ...store.approved, [key]: entry } }
+    const tmp = `${this.storePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`
+    try {
+      await writeFile(tmp, `${JSON.stringify(body, null, 2)}\n`, {
+        mode: 0o600
+      })
+      await rename(tmp, this.storePath)
+    } catch (e) {
+      await rm(tmp, { force: true }).catch(() => {})
+      throw e
+    }
+  }
+}

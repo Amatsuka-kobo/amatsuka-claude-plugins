@@ -4,8 +4,10 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, expect, test } from "vitest"
-import { ConfigError, UnsupportedExtensionError } from "../config.js"
+import type { ApprovalOutcome, Asker } from "../approval.js"
+import { UnsupportedExtensionError } from "../config.js"
 import { Context, type RootsSource } from "../context.js"
+import { AllCandidatesFailedError } from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { WorkspaceError } from "../workspace.js"
 
@@ -106,12 +108,58 @@ function roots(list: () => Promise<string[]>): Roots {
 function context(
   source: RootsSource,
   env: Record<string, string> = {},
-  timings: Timings = T
+  timings: Timings = T,
+  ask: Asker = async () => "approved"
 ): Context {
-  // 開発者の ~/.claude/cogni-code.json に左右されないよう、設定のディレクトリを一時ディレクトリに向ける
-  const c = new Context(source, { CLAUDE_CONFIG_DIR: mkdir(), ...env }, timings)
+  // 開発者の設定と承認の記録に左右されないよう、どちらも一時ディレクトリに向ける
+  const c = new Context(
+    source,
+    { CLAUDE_CONFIG_DIR: mkdir(), CLAUDE_PLUGIN_DATA: mkdir(), ...env },
+    timings,
+    ask
+  )
   contexts.push(c)
   return c
+}
+
+/** 答えを決め、呼ばれた回数を記録する、偽の尋ねる処理 */
+function asker(answer: ApprovalOutcome) {
+  const state = { calls: 0 }
+  const ask: Asker = async () => {
+    state.calls++
+    return answer
+  }
+  return { ask, state }
+}
+
+/** .txt を偽の言語サーバーに対応させた設定の JSON */
+function fakeConfig(
+  logPath: string,
+  options: { name?: string; args?: string[]; languageId?: string } = {}
+): string {
+  return JSON.stringify({
+    lspServers: {
+      [options.name ?? "fake"]: {
+        command: process.execPath,
+        args: [FAKE, `--log=${logPath}`, ...(options.args ?? [])],
+        extensionToLanguage: { ".txt": options.languageId ?? "plaintext" }
+      }
+    }
+  })
+}
+
+/** ユーザーの設定を持つ設定のディレクトリを作る */
+function mkUserDir(config: string): string {
+  const dir = mkdir()
+  fs.writeFileSync(path.join(dir, "cogni-code.json"), config)
+  return dir
+}
+
+/** リポジトリに a.txt を置き、そのパスを返す */
+function mkFile(repo: Repo): string {
+  const file = path.join(repo.root, "a.txt")
+  fs.writeFileSync(file, "x")
+  return file
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -470,13 +518,284 @@ test("対応表に無い拡張子は UnsupportedExtensionError で、言語サ�
   expect(repo.started()).toBe(false)
 })
 
-test("プロジェクトの設定が壊れていれば ConfigError で、言語サーバーを起動しない", async () => {
+test("プロジェクトの設定が壊れていれば読み飛ばし、他に候補が無ければ UnsupportedExtensionError に載る", async () => {
   const repo = mkRepo("{ broken")
   const file = path.join(repo.root, "a.txt")
   fs.writeFileSync(file, "x")
   const c = context(roots(async () => [repo.root]))
-  await expect(c.withDocument(file, async () => 1)).rejects.toBeInstanceOf(
-    ConfigError
-  )
+  const err = await c.withDocument(file, async () => 1).catch((e) => e)
+  expect(err).toBeInstanceOf(UnsupportedExtensionError)
+  expect(
+    (err as UnsupportedExtensionError).unreadableConfigs.map((u) => u.path)
+  ).toEqual([path.join(repo.root, ".claude", "cogni-code.json")])
   expect(repo.started()).toBe(false)
+})
+
+test("プロジェクトの設定の定義は、ask が approved を返したら起動し、記録に残る", async () => {
+  const repo = mkRepo()
+  const data = mkdir()
+  const { ask, state } = asker("approved")
+  const c = context(
+    roots(async () => [repo.root]),
+    { CLAUDE_PLUGIN_DATA: data },
+    T,
+    ask
+  )
+  const doc = await c.withDocument(mkFile(repo), async (d) => d)
+  expect(doc.server.definition.source).toBe("project")
+  expect(doc.skipped).toEqual([])
+  expect(doc.unreadableConfigs).toEqual([])
+  expect(state.calls).toBe(1)
+  const record = JSON.parse(
+    fs.readFileSync(path.join(data, "approvals.json"), "utf8")
+  )
+  const entries = Object.values(record.approved) as { mainWorktree: string }[]
+  expect(entries).toHaveLength(1)
+  expect(entries[0].mainWorktree).toBe(repo.root)
+})
+
+test("2回目の呼び出しでは ask を呼ばない", async () => {
+  const repo = mkRepo()
+  const { ask, state } = asker("approved")
+  const c = context(
+    roots(async () => [repo.root]),
+    {},
+    T,
+    ask
+  )
+  const file = mkFile(repo)
+  await c.withDocument(file, async () => 1)
+  await c.withDocument(file, async () => 1)
+  expect(state.calls).toBe(1)
+})
+
+test("ask が declined なら、ユーザーの設定の定義で結果を返し、skipped に飛ばした定義が入る", async () => {
+  const repo = mkRepo()
+  const userLog = path.join(mkdir(), "user.jsonl")
+  const userDir = mkUserDir(fakeConfig(userLog, { name: "user-fake" }))
+  const { ask } = asker("declined")
+  const c = context(
+    roots(async () => [repo.root]),
+    { CLAUDE_CONFIG_DIR: userDir },
+    T,
+    ask
+  )
+  const doc = await c.withDocument(mkFile(repo), async (d) => d)
+  expect(doc.server.name).toBe("user-fake")
+  expect(
+    doc.skipped.map((s) => [s.definition.name, s.definition.source, s.outcome])
+  ).toEqual([["fake", "project", "declined"]])
+  expect(repo.started()).toBe(false)
+})
+
+test("プロジェクトの設定がユーザーの設定と同じ名前を使い declined なら、ユーザーの設定の定義で結果を返す", async () => {
+  const repo = mkRepo()
+  const userLog = path.join(mkdir(), "user.jsonl")
+  const userDir = mkUserDir(fakeConfig(userLog))
+  const { ask } = asker("declined")
+  const c = context(
+    roots(async () => [repo.root]),
+    { CLAUDE_CONFIG_DIR: userDir },
+    T,
+    ask
+  )
+  const doc = await c.withDocument(mkFile(repo), async (d) => d)
+  expect(doc.server.name).toBe("fake")
+  expect(doc.server.definition.source).toBe("user")
+  expect(repo.started()).toBe(false)
+  expect(fs.existsSync(userLog)).toBe(true)
+})
+
+test("ask が declined で他に候補が無ければ AllCandidatesFailedError で、skipped に入る", async () => {
+  const repo = mkRepo()
+  const { ask } = asker("declined")
+  const c = context(
+    roots(async () => [repo.root]),
+    {},
+    T,
+    ask
+  )
+  const err = await c.withDocument(mkFile(repo), async () => 1).catch((e) => e)
+  expect(err).toBeInstanceOf(AllCandidatesFailedError)
+  expect(err.failures).toEqual([])
+  expect(err.skipped).toHaveLength(1)
+  expect(repo.started()).toBe(false)
+})
+
+test("ask が cancelled なら記録せず、次の呼び出しでもう一度尋ねる", async () => {
+  const repo = mkRepo()
+  const { ask, state } = asker("cancelled")
+  const c = context(
+    roots(async () => [repo.root]),
+    {},
+    T,
+    ask
+  )
+  const file = mkFile(repo)
+  await c.withDocument(file, async () => 1).catch(() => {})
+  await c.withDocument(file, async () => 1).catch(() => {})
+  expect(state.calls).toBe(2)
+  expect(repo.started()).toBe(false)
+})
+
+test("壊れたプロジェクトの設定は読み飛ばし、ユーザーの設定の定義で結果を返し、unreadableConfigs に入る", async () => {
+  const repo = mkRepo("{ broken")
+  const userDir = mkUserDir(fakeConfig(path.join(mkdir(), "user.jsonl")))
+  const c = context(
+    roots(async () => [repo.root]),
+    {
+      CLAUDE_CONFIG_DIR: userDir
+    }
+  )
+  const doc = await c.withDocument(mkFile(repo), async (d) => d)
+  expect(doc.server.definition.source).toBe("user")
+  expect(doc.unreadableConfigs.map((u) => u.path)).toEqual([
+    path.join(repo.root, ".claude", "cogni-code.json")
+  ])
+})
+
+test("壊れたプロジェクトの設定があり、候補がすべて使えなければ、AllCandidatesFailedError の unreadableConfigs に入る", async () => {
+  const repo = mkRepo("{ broken")
+  const userDir = mkUserDir(
+    fakeConfig(path.join(mkdir(), "user.jsonl"), { args: ["--fail=exit"] })
+  )
+  const c = context(
+    roots(async () => [repo.root]),
+    {
+      CLAUDE_CONFIG_DIR: userDir
+    }
+  )
+  const err = await c.withDocument(mkFile(repo), async () => 1).catch((e) => e)
+  expect(err).toBeInstanceOf(AllCandidatesFailedError)
+  expect(err.failures).toHaveLength(1)
+  const configPath = path.join(repo.root, ".claude", "cogni-code.json")
+  expect(
+    (err as AllCandidatesFailedError).unreadableConfigs.map((u) => u.path)
+  ).toEqual([configPath])
+  expect(err.message).toContain(configPath)
+})
+
+test("worktree では、メインの worktree で承認した定義を、尋ねずに起動する", async () => {
+  const session = mkRepo()
+  git(session.root, "add", ".claude/cogni-code.json")
+  git(session.root, "commit", "-m", "config")
+  const wt = path.join(mkdir(), "wt")
+  git(session.root, "worktree", "add", wt)
+  const { ask, state } = asker("approved")
+  const c = context(
+    roots(async () => [session.root]),
+    {},
+    T,
+    ask
+  )
+  await c.withDocument(mkFile(session), async () => 1)
+  expect(state.calls).toBe(1)
+  const file = path.join(wt, "a.txt")
+  fs.writeFileSync(file, "x")
+  const doc = await c.withDocument(file, async (d) => d)
+  expect(doc.server.root).toBe(wt)
+  expect(doc.server.definition.sourcePath).toBe(
+    path.join(wt, ".claude", "cogni-code.json")
+  )
+  expect(state.calls).toBe(1)
+})
+
+test("ユーザーの設定の定義は、ask を呼ばずに起動する", async () => {
+  const repo = mkRepo(JSON.stringify({ lspServers: {} }))
+  const userDir = mkUserDir(fakeConfig(path.join(mkdir(), "user.jsonl")))
+  const { ask, state } = asker("declined")
+  const c = context(
+    roots(async () => [repo.root]),
+    { CLAUDE_CONFIG_DIR: userDir },
+    T,
+    ask
+  )
+  const doc = await c.withDocument(mkFile(repo), async (d) => d)
+  expect(doc.server.definition.source).toBe("user")
+  expect(state.calls).toBe(0)
+})
+
+test("languageId は、起動した定義の extensionToLanguage から引く", async () => {
+  const repo = mkRepo(
+    fakeConfig(path.join(mkdir(), "p.jsonl"), { languageId: "lang-project" })
+  )
+  const userDir = mkUserDir(
+    fakeConfig(path.join(mkdir(), "u.jsonl"), { languageId: "lang-user" })
+  )
+  const { ask } = asker("declined")
+  const c = context(
+    roots(async () => [repo.root]),
+    { CLAUDE_CONFIG_DIR: userDir },
+    T,
+    ask
+  )
+  const doc = await c.withDocument(mkFile(repo), async (d) => d)
+  expect(doc.languageId).toBe("lang-user")
+})
+
+test("取り消しの後は、予備の候補が稼働していても、次の呼び出しで尋ね直す", async () => {
+  const repo = mkRepo()
+  const userDir = mkUserDir(
+    fakeConfig(path.join(mkdir(), "user.jsonl"), { name: "user-fake" })
+  )
+  let answer: ApprovalOutcome = "cancelled"
+  let calls = 0
+  const c = context(
+    roots(async () => [repo.root]),
+    { CLAUDE_CONFIG_DIR: userDir },
+    T,
+    async () => {
+      calls++
+      return answer
+    }
+  )
+  const file = mkFile(repo)
+  expect(await c.withDocument(file, async (d) => d.server.name)).toBe(
+    "user-fake"
+  )
+  answer = "approved"
+  expect(await c.withDocument(file, async (d) => d.server.name)).toBe("fake")
+  expect(calls).toBe(2)
+})
+
+test("断りの後は尋ね直さず、予備が答える呼び出しのたびに skipped に載る", async () => {
+  const repo = mkRepo()
+  const userDir = mkUserDir(
+    fakeConfig(path.join(mkdir(), "user.jsonl"), { name: "user-fake" })
+  )
+  const { ask, state } = asker("declined")
+  const c = context(
+    roots(async () => [repo.root]),
+    { CLAUDE_CONFIG_DIR: userDir },
+    T,
+    ask
+  )
+  const file = mkFile(repo)
+  for (let i = 0; i < 3; i++) {
+    const doc = await c.withDocument(file, async (d) => d)
+    expect(doc.server.name).toBe("user-fake")
+    expect(doc.skipped.map((s) => s.outcome)).toEqual(["declined"])
+  }
+  expect(state.calls).toBe(1)
+})
+
+test("同時の呼び出しでは、ダイアログが1つだけ出て、プロセスも1つになる", async () => {
+  const repo = mkRepo()
+  let calls = 0
+  const c = context(
+    roots(async () => [repo.root]),
+    {},
+    T,
+    async () => {
+      calls++
+      await sleep(50)
+      return "approved"
+    }
+  )
+  const file = mkFile(repo)
+  const pids = await Promise.all(
+    [1, 2, 3, 4, 5].map(() => c.withDocument(file, async (d) => d.server.pid))
+  )
+  expect(new Set(pids).size).toBe(1)
+  expect(calls).toBe(1)
 })

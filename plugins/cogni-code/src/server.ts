@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
 import { Context, type RootsSource } from "./context.js"
+import { APPROVAL_SCHEMA, createAsker } from "./elicit.js"
 import { DEFAULT_TIMINGS } from "./timings.js"
 
 /** MCP の roots/list を、許可ディレクトリの取得元として包む */
@@ -30,7 +31,17 @@ function rootsSource(server: McpServer): RootsSource {
 
 export async function main(): Promise<void> {
   const server = new McpServer({ name: "cogni-code", version: "0.1.0-dev" })
-  const context = new Context(rootsSource(server), process.env, DEFAULT_TIMINGS)
+  const context = new Context(
+    rootsSource(server),
+    process.env,
+    DEFAULT_TIMINGS,
+    createAsker((message, timeoutMs) =>
+      server.server.elicitInput(
+        { message, requestedSchema: APPROVAL_SCHEMA },
+        { timeout: timeoutMs }
+      )
+    )
+  )
 
   let stopping = false
   const shutdown = () => {

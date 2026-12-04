@@ -78,6 +78,7 @@ function env(
     command: process.execPath,
     args: [FAKE, `--log=${logPath}`, ...args],
     extensionToLanguage: { ".txt": "plaintext" },
+    source: "user",
     ...overrides
   }
   const log = (): LogEntry[] =>
@@ -339,6 +340,13 @@ describe("壊れた出力と中断", () => {
     await expect(server.request("test/echo", 1)).rejects.toBeInstanceOf(
       ServerExitedError
     )
+  })
+
+  test("spawn が同期で例外を投げる定義は、StartError で失敗する", async () => {
+    const e = env([], { env: { A: `x${String.fromCharCode(0)}` } })
+    const err = await startError(startServer(e.def, e.root, T))
+    expect(err).toBeInstanceOf(StartError)
+    expect(err.failure).toBe("exited")
   })
 
   test("起動中に signal が中断されたら、すぐに StartError で失敗し、プロセスが残らない", async () => {

@@ -450,11 +450,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names, constants2) {
+      optimizeNames(names, constants3) {
         if (!names[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names, constants2);
+          this.rhs = optimizeExpr(this.rhs, names, constants3);
         return this;
       }
       get names() {
@@ -474,10 +474,10 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names, constants2) {
+      optimizeNames(names, constants3) {
         if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names, constants2);
+        this.rhs = optimizeExpr(this.rhs, names, constants3);
         return this;
       }
       get names() {
@@ -553,8 +553,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names, constants2) {
-        this.code = optimizeExpr(this.code, names, constants2);
+      optimizeNames(names, constants3) {
+        this.code = optimizeExpr(this.code, names, constants3);
         return this;
       }
       get names() {
@@ -586,12 +586,12 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names, constants2) {
+      optimizeNames(names, constants3) {
         const { nodes } = this;
         let i = nodes.length;
         while (i--) {
           const n = nodes[i];
-          if (n.optimizeNames(names, constants2))
+          if (n.optimizeNames(names, constants3))
             continue;
           subtractNames(names, n.names);
           nodes.splice(i, 1);
@@ -656,12 +656,12 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names, constants2) {
+      optimizeNames(names, constants3) {
         var _a3;
-        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants2);
-        if (!(super.optimizeNames(names, constants2) || this.else))
+        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants3);
+        if (!(super.optimizeNames(names, constants3) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names, constants2);
+        this.condition = optimizeExpr(this.condition, names, constants3);
         return this;
       }
       get names() {
@@ -690,10 +690,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names, constants2) {
-        if (!super.optimizeNames(names, constants2))
+      optimizeNames(names, constants3) {
+        if (!super.optimizeNames(names, constants3))
           return;
-        this.iteration = optimizeExpr(this.iteration, names, constants2);
+        this.iteration = optimizeExpr(this.iteration, names, constants3);
         return this;
       }
       get names() {
@@ -735,10 +735,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names, constants2) {
-        if (!super.optimizeNames(names, constants2))
+      optimizeNames(names, constants3) {
+        if (!super.optimizeNames(names, constants3))
           return;
-        this.iterable = optimizeExpr(this.iterable, names, constants2);
+        this.iterable = optimizeExpr(this.iterable, names, constants3);
         return this;
       }
       get names() {
@@ -789,11 +789,11 @@ var require_codegen = __commonJS({
         (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNodes();
         return this;
       }
-      optimizeNames(names, constants2) {
+      optimizeNames(names, constants3) {
         var _a3, _b;
-        super.optimizeNames(names, constants2);
-        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants2);
-        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants2);
+        super.optimizeNames(names, constants3);
+        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants3);
+        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants3);
         return this;
       }
       get names() {
@@ -1105,7 +1105,7 @@ var require_codegen = __commonJS({
       return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
     }
     __name(addExprNames, "addExprNames");
-    function optimizeExpr(expr, names, constants2) {
+    function optimizeExpr(expr, names, constants3) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -1120,7 +1120,7 @@ var require_codegen = __commonJS({
         return items;
       }, []));
       function replaceName(n) {
-        const c = constants2[n.str];
+        const c = constants3[n.str];
         if (c === void 0 || names[n.str] !== 1)
           return n;
         delete names[n.str];
@@ -1128,7 +1128,7 @@ var require_codegen = __commonJS({
       }
       __name(replaceName, "replaceName");
       function canOptimize(e) {
-        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants2[c.str] !== void 0);
+        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants3[c.str] !== void 0);
       }
       __name(canOptimize, "canOptimize");
     }
@@ -37475,32 +37475,53 @@ var StdioServerTransport = class {
   }
 };
 
+// src/approval.ts
+import { createHash, randomBytes } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir as homedir2 } from "node:os";
+import { dirname, join as join2 } from "node:path";
+
 // src/config.ts
-import { readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open as open2 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
+function displayExtension(extension) {
+  return /^\.[A-Za-z0-9_+-]+$/.test(extension) ? extension : JSON.stringify(extension);
+}
+__name(displayExtension, "displayExtension");
+function unreadableNote(configs) {
+  if (configs.length === 0) return "";
+  const list = configs.map((c) => `${JSON.stringify(c.path)}: ${JSON.stringify(c.reason)}`).join("; ");
+  return `\u58CA\u308C\u3066\u3044\u305F\u305F\u3081\u306B\u8AAD\u307F\u98DB\u3070\u3057\u305F\u8A2D\u5B9A: ${list}`;
+}
+__name(unreadableNote, "unreadableNote");
 var ConfigError = class extends Error {
   constructor(path3, reason) {
     super(`${path3}: ${reason}`);
     this.path = path3;
+    this.reason = reason;
     this.name = "ConfigError";
   }
   path;
+  reason;
   static {
     __name(this, "ConfigError");
   }
 };
 var UnsupportedExtensionError = class extends Error {
-  constructor(extension, supported) {
+  constructor(extension, supported, unreadableConfigs) {
     super(
-      `\u62E1\u5F35\u5B50 "${extension}" \u306B\u5BFE\u5FDC\u3059\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u7121\u3044\u3002\u5BFE\u5FDC\u3059\u308B\u62E1\u5F35\u5B50: ${supported.join(" ")}`
+      `\u62E1\u5F35\u5B50 ${JSON.stringify(extension)} \u306B\u5BFE\u5FDC\u3059\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u7121\u3044\u3002\u5BFE\u5FDC\u3059\u308B\u62E1\u5F35\u5B50: ${supported.map(displayExtension).join(" ")}${unreadableConfigs.length === 0 ? "" : `\u3002${unreadableNote(unreadableConfigs)}`}`
     );
     this.extension = extension;
     this.supported = supported;
+    this.unreadableConfigs = unreadableConfigs;
     this.name = "UnsupportedExtensionError";
   }
   extension;
   supported;
+  unreadableConfigs;
   static {
     __name(this, "UnsupportedExtensionError");
   }
@@ -37520,7 +37541,8 @@ var def = /* @__PURE__ */ __name((name, command, args, extensionToLanguage, star
   command,
   args,
   extensionToLanguage,
-  ...startupTimeout === void 0 ? {} : { startupTimeout }
+  ...startupTimeout === void 0 ? {} : { startupTimeout },
+  source: "builtin"
 }), "def");
 var BUILTIN_SERVERS = [
   def("tsc", "tsc", ["--lsp", "--stdio"], TS_EXT),
@@ -37607,86 +37629,340 @@ var serverSchema = external_exports.object({
   startupTimeout: external_exports.number().positive().optional()
 });
 var fileSchema = external_exports.object({ lspServers: external_exports.record(external_exports.string(), serverSchema) });
-async function readConfig(path3) {
+var MAX_CONFIG_BYTES = 1024 * 1024;
+async function readConfigText(path3) {
+  const handle = await open2(
+    path3,
+    constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
+  );
+  try {
+    const stat2 = await handle.stat();
+    if (!stat2.isFile()) throw new ConfigError(path3, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044");
+    const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        length,
+        buffer.length - length,
+        length
+      );
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    if (length > MAX_CONFIG_BYTES)
+      throw new ConfigError(path3, "1MiB \u3092\u8D85\u3048\u3066\u3044\u308B");
+    return buffer.toString("utf8", 0, length);
+  } finally {
+    await handle.close();
+  }
+}
+__name(readConfigText, "readConfigText");
+var SCHEMA_KEYS = /* @__PURE__ */ new Set([
+  "lspServers",
+  "command",
+  "args",
+  "extensionToLanguage",
+  "env",
+  "initializationOptions",
+  "settings",
+  "startupTimeout"
+]);
+var MAX_ISSUES = 5;
+function shapeReason(error62) {
+  const shown = error62.issues.slice(0, MAX_ISSUES).map((issue2) => {
+    const where = issue2.path.map(
+      (key) => typeof key === "string" && SCHEMA_KEYS.has(key) ? key : "*"
+    ).join(".");
+    return `${where || "(\u30EB\u30FC\u30C8)"}: ${issue2.message}`;
+  });
+  const rest = error62.issues.length - shown.length;
+  return rest > 0 ? `${shown.join("; ")}; \u307B\u304B${rest}\u4EF6` : shown.join("; ");
+}
+__name(shapeReason, "shapeReason");
+async function readConfig(path3, source) {
   let text;
   try {
-    text = await readFile(path3, "utf8");
+    text = await readConfigText(path3);
   } catch (e) {
-    if (e.code === "ENOENT") return null;
+    if (e instanceof ConfigError) throw e;
+    const code = e.code;
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
     throw new ConfigError(path3, `\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${e.message}`);
   }
   let json2;
   try {
     json2 = JSON.parse(text);
-  } catch (e) {
-    throw new ConfigError(path3, `JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044: ${e.message}`);
+  } catch {
+    throw new ConfigError(path3, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
   }
-  const parsed = fileSchema.safeParse(json2);
-  if (!parsed.success) {
-    const reason = parsed.error.issues.map((i) => `${i.path.join(".") || "(\u30EB\u30FC\u30C8)"}: ${i.message}`).join("; ");
-    throw new ConfigError(path3, reason);
+  let parsed;
+  try {
+    parsed = fileSchema.safeParse(json2);
+  } catch {
+    throw new ConfigError(path3, "\u5B9A\u7FA9\u306E\u5F62\u3092\u691C\u67FB\u3067\u304D\u306A\u3044");
   }
-  return Object.entries(parsed.data.lspServers).map(([name, s]) => ({
-    name,
-    command: s.command,
-    args: s.args ?? [],
-    extensionToLanguage: s.extensionToLanguage,
-    ...s.env === void 0 ? {} : { env: s.env },
-    ...s.initializationOptions === void 0 ? {} : { initializationOptions: s.initializationOptions },
-    ...s.settings === void 0 ? {} : { settings: s.settings },
-    ...s.startupTimeout === void 0 ? {} : { startupTimeout: s.startupTimeout }
-  }));
+  if (!parsed.success) throw new ConfigError(path3, shapeReason(parsed.error));
+  const definitions = Object.entries(parsed.data.lspServers).map(
+    ([name, s]) => ({
+      name,
+      command: s.command,
+      args: s.args ?? [],
+      extensionToLanguage: s.extensionToLanguage,
+      ...s.env === void 0 ? {} : { env: s.env },
+      ...s.initializationOptions === void 0 ? {} : { initializationOptions: s.initializationOptions },
+      ...s.settings === void 0 ? {} : { settings: s.settings },
+      ...s.startupTimeout === void 0 ? {} : { startupTimeout: s.startupTimeout },
+      source,
+      sourcePath: path3
+    })
+  );
+  for (const definition of definitions) {
+    try {
+      canonicalDefinition(definition);
+    } catch (e) {
+      if (!(e instanceof TooDeepError)) throw e;
+      throw new ConfigError(path3, "\u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B\u5B9A\u7FA9\u304C\u3042\u308B");
+    }
+  }
+  return definitions;
 }
 __name(readConfig, "readConfig");
 async function loadAll(locations) {
+  const unreadableConfigs = [];
+  const readProject = /* @__PURE__ */ __name(async (path3, source) => {
+    try {
+      return await readConfig(path3, source);
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      unreadableConfigs.push({ path: e.path, reason: e.reason });
+      return [];
+    }
+  }, "readProject");
   let local = [];
   for (const p of locations.projectLocal) {
-    const r = await readConfig(p);
+    const r = await readProject(p, "projectLocal");
     if (r) {
       local = r;
       break;
     }
   }
-  const sources = [
-    local,
-    locations.project === void 0 ? [] : await readConfig(locations.project) ?? [],
-    await readConfig(locations.user) ?? [],
-    BUILTIN_SERVERS
-  ];
-  const seen = /* @__PURE__ */ new Set();
-  const all = [];
-  for (const d of sources.flat()) {
-    if (seen.has(d.name)) continue;
-    seen.add(d.name);
-    all.push(d);
-  }
-  return all;
+  const project = locations.project === void 0 ? [] : await readProject(locations.project, "project") ?? [];
+  const user = await readConfig(locations.user, "user") ?? [];
+  return {
+    all: [...local, ...project, ...user, ...BUILTIN_SERVERS],
+    unreadableConfigs
+  };
 }
 __name(loadAll, "loadAll");
 async function resolveCandidates(file2, locations) {
-  const all = await loadAll(locations);
+  const { all, unreadableConfigs } = await loadAll(locations);
   const ext = extname(file2);
-  const found = all.filter((d) => Object.hasOwn(d.extensionToLanguage, ext));
-  if (found.length === 0) {
+  const candidates = all.filter(
+    (d) => Object.hasOwn(d.extensionToLanguage, ext)
+  );
+  if (candidates.length === 0) {
     const supported = [
       ...new Set(all.flatMap((d) => Object.keys(d.extensionToLanguage)))
     ].sort();
-    throw new UnsupportedExtensionError(ext, supported);
+    throw new UnsupportedExtensionError(ext, supported, unreadableConfigs);
   }
-  return found;
+  return { candidates, unreadableConfigs };
 }
 __name(resolveCandidates, "resolveCandidates");
+var MAX_DEPTH = 64;
+var TooDeepError = class extends Error {
+  static {
+    __name(this, "TooDeepError");
+  }
+};
+function canonicalJson(value, depth = 0) {
+  if (value !== null && typeof value === "object" && depth > MAX_DEPTH)
+    throw new TooDeepError();
+  if (Array.isArray(value))
+    return `[${value.map((v) => canonicalJson(v, depth + 1)).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const o = value;
+    const members2 = Object.keys(o).filter((k) => o[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k], depth + 1)}`);
+    return `{${members2.join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+__name(canonicalJson, "canonicalJson");
+function canonicalDefinition(def2) {
+  return canonicalJson({
+    name: def2.name,
+    command: def2.command,
+    args: def2.args,
+    extensionToLanguage: def2.extensionToLanguage,
+    env: def2.env,
+    initializationOptions: def2.initializationOptions,
+    settings: def2.settings,
+    startupTimeout: def2.startupTimeout
+  });
+}
+__name(canonicalDefinition, "canonicalDefinition");
+function needsApproval(def2) {
+  return def2.source === "projectLocal" || def2.source === "project";
+}
+__name(needsApproval, "needsApproval");
 function languageIdOf(def2, file2) {
   const ext = extname(file2);
   if (!Object.hasOwn(def2.extensionToLanguage, ext)) {
     throw new UnsupportedExtensionError(
       ext,
-      Object.keys(def2.extensionToLanguage)
+      Object.keys(def2.extensionToLanguage),
+      []
     );
   }
   return def2.extensionToLanguage[ext];
 }
 __name(languageIdOf, "languageIdOf");
+
+// src/approval.ts
+function approvalKey(mainWorktree, def2) {
+  return createHash("sha256").update(`${JSON.stringify(mainWorktree)}
+${canonicalDefinition(def2)}`).digest("hex");
+}
+__name(approvalKey, "approvalKey");
+var DISPLAY_UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\p{Mn}\p{Me}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+function displaySafe(json2) {
+  return json2.replace(
+    DISPLAY_UNSAFE,
+    (c) => Array.from(
+      { length: c.length },
+      (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`
+    ).join("")
+  );
+}
+__name(displaySafe, "displaySafe");
+function approvalMessage(def2) {
+  return [
+    "cogni-code: \u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u8A2D\u5B9A\u304C\u3001\u6B21\u306E\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u8D77\u52D5\u3057\u3088\u3046\u3068\u3057\u3066\u3044\u308B\u3002",
+    `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${displaySafe(JSON.stringify(def2.sourcePath ?? ""))}`,
+    `\u30B5\u30FC\u30D0\u30FC\u5B9A\u7FA9: ${displaySafe(canonicalDefinition(def2))}`,
+    "\u627F\u8A8D\u3059\u308B\u3068\u3001\u3053\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u3068\u305D\u306E worktree \u3067\u3001\u3053\u306E\u5B9A\u7FA9\u306E\u30B3\u30DE\u30F3\u30C9\u304C\u8D77\u52D5\u3059\u308B\u3002"
+  ].join("\n");
+}
+__name(approvalMessage, "approvalMessage");
+function approvalStorePath(env) {
+  if (env.CLAUDE_PLUGIN_DATA)
+    return join2(env.CLAUDE_PLUGIN_DATA, "approvals.json");
+  return join2(
+    env.CLAUDE_CONFIG_DIR || join2(homedir2(), ".claude"),
+    "cogni-code-approvals.json"
+  );
+}
+__name(approvalStorePath, "approvalStorePath");
+var Approvals = class {
+  constructor(storePath, ask, now = () => /* @__PURE__ */ new Date()) {
+    this.storePath = storePath;
+    this.ask = ask;
+    this.now = now;
+  }
+  storePath;
+  ask;
+  now;
+  static {
+    __name(this, "Approvals");
+  }
+  /** このプロセスで断られた鍵 */
+  declined = /* @__PURE__ */ new Set();
+  /** 承認されたが、記録に書けなかった鍵 */
+  unsaved = /* @__PURE__ */ new Set();
+  /** 記録を読んでから答えを記録するまでの間の鍵 */
+  deciding = /* @__PURE__ */ new Map();
+  /** 記録への書き込みを1つずつ行うための列 */
+  writing = Promise.resolve();
+  /**
+   * def を起動してよいかを返す。
+   * 承認が要らない定義は、尋ねずに "approved" を返す。
+   * 記録を読み直し、鍵があれば "approved" を返す。記録への書き込みに失敗した承認は、このインスタンスが覚えていて "approved" を返す。
+   * このインスタンスで断られていれば、尋ねずに "declined" を返す。
+   * それ以外は、ask に approvalMessage(def) を渡して尋ねる。同じ鍵への同時の呼び出しは、1回の ask の答えを共有する
+   */
+  async check(def2, mainWorktree) {
+    if (!needsApproval(def2)) return "approved";
+    const key = approvalKey(mainWorktree, def2);
+    const running = this.deciding.get(key);
+    if (running) return running;
+    const decided = this.decide(key, def2, mainWorktree).finally(
+      () => this.deciding.delete(key)
+    );
+    this.deciding.set(key, decided);
+    return decided;
+  }
+  async decide(key, def2, mainWorktree) {
+    const store = await this.read();
+    if (Object.hasOwn(store.approved, key)) return "approved";
+    if (this.unsaved.has(key)) return "approved";
+    if (this.declined.has(key)) return "declined";
+    return this.askAndRecord(key, def2, mainWorktree);
+  }
+  async askAndRecord(key, def2, mainWorktree) {
+    let outcome;
+    try {
+      outcome = await this.ask(approvalMessage(def2));
+    } catch {
+      return "cancelled";
+    }
+    if (outcome === "declined") this.declined.add(key);
+    if (outcome !== "approved") return outcome;
+    const entry = {
+      mainWorktree,
+      name: def2.name,
+      sourcePath: def2.sourcePath,
+      command: def2.command,
+      approvedAt: this.now().toISOString()
+    };
+    const saved = this.writing.then(() => this.save(key, entry));
+    this.writing = saved.catch(() => {
+    });
+    try {
+      await saved;
+    } catch {
+      this.unsaved.add(key);
+    }
+    return "approved";
+  }
+  /** 記録を読む。無ければ0件。読めない・形が違うときは、壊れた記録として0件 */
+  async read() {
+    let text;
+    try {
+      text = await readFile(this.storePath, "utf8");
+    } catch (e) {
+      const missing = e.code === "ENOENT";
+      return { approved: {}, broken: !missing };
+    }
+    try {
+      const json2 = JSON.parse(text);
+      const approved = json2?.approved;
+      if (approved !== null && typeof approved === "object" && !Array.isArray(approved))
+        return { approved, broken: false };
+    } catch {
+    }
+    return { approved: {}, broken: true };
+  }
+  /** 記録を読み直して1件を足し、一時ファイルに書いてから置き換える */
+  async save(key, entry) {
+    const store = await this.read();
+    await mkdir(dirname(this.storePath), { recursive: true });
+    if (store.broken) await rename(this.storePath, `${this.storePath}.broken`);
+    const body = { version: 1, approved: { ...store.approved, [key]: entry } };
+    const tmp = `${this.storePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+    try {
+      await writeFile(tmp, `${JSON.stringify(body, null, 2)}
+`, {
+        mode: 384
+      });
+      await rename(tmp, this.storePath);
+    } catch (e) {
+      await rm(tmp, { force: true }).catch(() => {
+      });
+      throw e;
+    }
+  }
+};
 
 // src/language-server.ts
 import { spawn } from "node:child_process";
@@ -37900,7 +38176,7 @@ var JsonRpcConnection = class {
 };
 
 // src/read-file.ts
-import { constants } from "node:fs";
+import { constants as constants2 } from "node:fs";
 import fs from "node:fs/promises";
 var NotRegularFileError = class extends Error {
   static {
@@ -37916,7 +38192,7 @@ async function readRegularFile(file2) {
   try {
     handle = await fs.open(
       file2,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+      constants2.O_RDONLY | constants2.O_NOFOLLOW | constants2.O_NONBLOCK
     );
     const opened = await handle.stat();
     if (!opened.isFile()) {
@@ -38068,19 +38344,24 @@ var LanguageServer = class _LanguageServer {
     const { signal, preferLocalBin } = options;
     const inheritedPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path.delimiter).filter((entry) => path.isAbsolute(entry)).join(path.delimiter);
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
-    const child = spawn(definition.command, definition.args, {
-      cwd: root,
-      // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける
-      detached: true,
-      stdio: ["pipe", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        ...definition.env,
-        PATH: preferLocalBin ? [path.join(root, "node_modules", ".bin"), inheritedPath].join(
-          path.delimiter
-        ) : inheritedPath
-      }
-    });
+    let child;
+    try {
+      child = spawn(definition.command, definition.args, {
+        cwd: root,
+        // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける
+        detached: true,
+        stdio: ["pipe", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          ...definition.env,
+          PATH: preferLocalBin ? [path.join(root, "node_modules", ".bin"), inheritedPath].join(
+            path.delimiter
+          ) : inheritedPath
+        }
+      });
+    } catch (err) {
+      throw fail("exited", err instanceof Error ? err.message : String(err));
+    }
     const stderr = new StderrTail();
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk) => stderr.push(chunk));
@@ -38398,21 +38679,38 @@ ${stderr.text()}`);
 };
 
 // src/pool.ts
+var SKIP_GUIDE = {
+  cancelled: "\u627F\u8A8D\u306E\u7B54\u3048\u3092\u5F97\u3089\u308C\u306A\u304B\u3063\u305F\u3002\u5BFE\u8A71\u306E\u3067\u304D\u308B\u30BB\u30C3\u30B7\u30E7\u30F3\u3067\u3001\u30E1\u30A4\u30F3\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u547C\u3076\u3068\u30C0\u30A4\u30A2\u30ED\u30B0\u304C\u51FA\u308B",
+  declined: "\u5229\u7528\u8005\u304C\u627F\u8A8D\u3092\u65AD\u3063\u305F\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B"
+};
+function skippedNote({ definition, outcome }) {
+  const name = JSON.stringify(definition.name);
+  const command = JSON.stringify(definition.command);
+  const path3 = JSON.stringify(definition.sourcePath ?? "");
+  return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path3}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
+}
+__name(skippedNote, "skippedNote");
 var AllCandidatesFailedError = class extends Error {
-  constructor(failures) {
+  constructor(failures, skipped, unreadableConfigs = []) {
     super(
       [
-        "\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u8D77\u52D5\u3067\u304D\u306A\u304B\u3063\u305F\u3002\u5019\u88DC\u3054\u3068\u306E\u7406\u7531\u306F\u6B21\u306E\u3068\u304A\u308A\u3002",
+        "\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u4F7F\u3048\u306A\u304B\u3063\u305F\u3002\u5019\u88DC\u3054\u3068\u306E\u7406\u7531\u306F\u6B21\u306E\u3068\u304A\u308A\u3002",
         ...failures.map(
           (f) => `- ${f.serverName}(${f.command}): ${f.failure}
 ${f.detail}`
-        )
+        ),
+        ...skipped.map((s) => `- ${skippedNote(s)}`),
+        ...unreadableConfigs.length === 0 ? [] : [unreadableNote(unreadableConfigs)]
       ].join("\n")
     );
     this.failures = failures;
+    this.skipped = skipped;
+    this.unreadableConfigs = unreadableConfigs;
     this.name = "AllCandidatesFailedError";
   }
   failures;
+  skipped;
+  unreadableConfigs;
   static {
     __name(this, "AllCandidatesFailedError");
   }
@@ -38444,14 +38742,15 @@ var Pool = class {
   }
   /**
    * root で candidates のどれかが稼働していればそれを、無ければ先頭から順に起動して最初に起動できたものを使い、fn を実行する。
+   * 起動する候補は、その直前に options.approve で確かめ、承認されなければ飛ばす。fn の第2引数に、この呼び出しで飛ばした候補を渡す。
    * 同じプロセスへの fn は1件ずつ実行する。プロセスが違えば並列に実行する。
    */
-  async run(root, candidates, fn, preferLocalBin) {
+  async run(root, candidates, fn, options) {
     if (this.aborter.signal.aborted) throw new PoolStoppedError();
-    const { entry, server } = await this.acquire(
+    const { entry, server, skipped } = await this.acquire(
       root,
       candidates,
-      preferLocalBin
+      options
     );
     entry.active++;
     const previous = entry.tail;
@@ -38463,7 +38762,7 @@ var Pool = class {
     try {
       await previous;
       if (server.hasExited) throw new ServerExitedError(server.name);
-      const result = fn(server);
+      const result = fn(server, skipped);
       result.catch(() => {
       });
       return await Promise.race([
@@ -38490,34 +38789,83 @@ var Pool = class {
       })
     );
   }
-  key(root, name) {
-    return `${root}\0${name}`;
+  /** 名前が同じでも内容の違う定義は、別のプロセスにする */
+  key(root, definition) {
+    return `${root}\0${canonicalDefinition(definition)}`;
   }
-  async acquire(root, candidates, preferLocalBin) {
-    for (const candidate of candidates) {
-      const entry = this.entries.get(this.key(root, candidate.name));
-      if (entry?.server && !entry.server.hasExited)
-        return { entry, server: entry.server };
+  async acquire(root, candidates, options, refused = /* @__PURE__ */ new Map(), failedKeys = [], failures = []) {
+    const keys = candidates.map((candidate) => this.key(root, candidate));
+    const runningIndex = keys.findIndex((key) => {
+      const entry = this.entries.get(key);
+      return entry?.server !== void 0 && !entry.server.hasExited;
+    });
+    const running = runningIndex < 0 ? void 0 : this.entries.get(keys[runningIndex]);
+    const end = running ? runningIndex : candidates.length;
+    const skipped = [];
+    if (running) running.active++;
+    try {
+      for (let i = 0; i < end; i++) {
+        const candidate = candidates[i];
+        const key = keys[i];
+        if (running && (!needsApproval(candidate) || running.failed.has(key)))
+          continue;
+        if (failedKeys.includes(key)) continue;
+        if (this.aborter.signal.aborted) throw new PoolStoppedError();
+        const answered = needsApproval(candidate) ? refused.get(key) : void 0;
+        if (answered) {
+          skipped.push({ definition: candidate, outcome: answered });
+          continue;
+        }
+        let entry = this.liveEntry(key);
+        if (!entry) {
+          const outcome = await options.approve(candidate);
+          if (this.aborter.signal.aborted) throw new PoolStoppedError();
+          if (outcome !== "approved") {
+            refused.set(key, outcome);
+            skipped.push({ definition: candidate, outcome });
+            continue;
+          }
+          entry = this.liveEntry(key) ?? this.startEntry(key, candidate, root, options.preferLocalBin);
+        }
+        try {
+          const server = await entry.starting;
+          for (const failedKey of [...failedKeys, ...running?.failed ?? []])
+            entry.failed.add(failedKey);
+          return { entry, server, skipped };
+        } catch (err) {
+          if (!(err instanceof StartError)) throw err;
+          failures.push(err);
+          failedKeys.push(key);
+          running?.failed.add(key);
+        }
+      }
+    } finally {
+      if (running) {
+        running.active--;
+        running.lastDone = Date.now();
+      }
     }
-    const failures = [];
-    for (const candidate of candidates) {
-      if (this.aborter.signal.aborted) throw new PoolStoppedError();
-      const key = this.key(root, candidate.name);
-      let entry = this.entries.get(key);
-      if (entry?.server?.hasExited) {
-        this.entries.delete(key);
-        entry = void 0;
-      }
-      entry ??= this.startEntry(key, candidate, root, preferLocalBin);
-      try {
-        return { entry, server: await entry.starting };
-      } catch (err) {
-        if (!(err instanceof StartError)) throw err;
-        failures.push(err);
-      }
+    if (running) {
+      if (running.server && !running.server.hasExited && this.entries.get(keys[runningIndex]) === running)
+        return { entry: running, server: running.server, skipped };
+      return this.acquire(
+        root,
+        candidates,
+        options,
+        refused,
+        failedKeys,
+        failures
+      );
     }
     if (this.aborter.signal.aborted) throw new PoolStoppedError();
-    throw new AllCandidatesFailedError(failures);
+    throw new AllCandidatesFailedError(failures, skipped);
+  }
+  /** 起動中か稼働中の組を返す。終了したプロセスの組は消す */
+  liveEntry(key) {
+    const entry = this.entries.get(key);
+    if (!entry?.server?.hasExited) return entry;
+    this.entries.delete(key);
+    return void 0;
   }
   startEntry(key, definition, root, preferLocalBin) {
     const entry = {
@@ -38528,7 +38876,8 @@ var Pool = class {
       server: void 0,
       tail: Promise.resolve(),
       active: 0,
-      lastDone: Date.now()
+      lastDone: Date.now(),
+      failed: /* @__PURE__ */ new Set()
     };
     this.entries.set(key, entry);
     const forget = /* @__PURE__ */ __name(() => {
@@ -38719,11 +39068,12 @@ __name(isAllowed, "isAllowed");
 
 // src/context.ts
 var Context = class {
-  constructor(roots, env, timings) {
+  constructor(roots, env, timings, ask) {
     this.roots = roots;
     this.env = env;
     this.timings = timings;
     this.pool = new Pool(timings);
+    this.approvals = new Approvals(approvalStorePath(env), ask);
     roots.onChanged(() => {
       this.cachedRoots = void 0;
       this.rootsGeneration++;
@@ -38736,6 +39086,7 @@ var Context = class {
     __name(this, "Context");
   }
   pool;
+  approvals;
   /** roots/list が成功したときの結果。変更の通知で捨てる */
   cachedRoots;
   /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
@@ -38778,7 +39129,7 @@ var Context = class {
       await this.allowedDirs(),
       this.timings.gitMs
     );
-    const candidates = await resolveCandidates(
+    const { candidates, unreadableConfigs } = await resolveCandidates(
       workspace.file,
       configLocations(
         workspace.root,
@@ -38787,10 +39138,10 @@ var Context = class {
         workspace.trusted
       )
     );
-    return this.pool.run(
+    const running = this.pool.run(
       workspace.root,
       candidates,
-      async (server) => {
+      async (server, skipped) => {
         const text = await readRegularFile(workspace.file).catch(
           (err) => {
             throw new WorkspaceError(
@@ -38799,13 +39150,7 @@ var Context = class {
           }
         );
         const lines = text.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
-        const definition = candidates.find(
-          (candidate) => candidate.name === server.name
-        );
-        const languageId = languageIdOf(
-          definition ?? candidates[0],
-          workspace.file
-        );
+        const languageId = languageIdOf(server.definition, workspace.file);
         const sync = await server.sync(workspace.file, languageId, text);
         return fn({
           server,
@@ -38814,16 +39159,58 @@ var Context = class {
           languageId,
           text,
           lines,
-          sync
+          sync,
+          skipped,
+          unreadableConfigs
         });
       },
-      workspace.trusted
+      {
+        preferLocalBin: workspace.trusted,
+        approve: /* @__PURE__ */ __name((definition) => this.approvals.check(definition, workspace.mainWorktree), "approve")
+      }
     );
+    if (unreadableConfigs.length === 0) return running;
+    return running.catch((err) => {
+      if (!(err instanceof AllCandidatesFailedError)) throw err;
+      throw new AllCandidatesFailedError(
+        err.failures,
+        err.skipped,
+        unreadableConfigs
+      );
+    });
   }
   stop() {
     return this.pool.stopAll();
   }
 };
+
+// src/elicit.ts
+var APPROVAL_SCHEMA = {
+  type: "object",
+  properties: {
+    approve: {
+      type: "boolean",
+      title: "\u3053\u306E\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306E\u8D77\u52D5\u3092\u627F\u8A8D\u3059\u308B",
+      default: false
+    }
+  },
+  required: ["approve"]
+};
+var APPROVAL_TIMEOUT_MS = 6e5;
+function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
+  return async (message) => {
+    let result;
+    try {
+      result = await elicit(message, timeoutMs);
+    } catch {
+      return "cancelled";
+    }
+    if (result.action === "cancel") return "cancelled";
+    if (result.action === "decline") return "declined";
+    return result.content?.approve === true ? "approved" : "declined";
+  };
+}
+__name(createAsker, "createAsker");
 
 // src/timings.ts
 var DEFAULT_TIMINGS = {
@@ -38861,7 +39248,17 @@ function rootsSource(server) {
 __name(rootsSource, "rootsSource");
 async function main() {
   const server = new McpServer({ name: "cogni-code", version: "0.1.0-dev" });
-  const context = new Context(rootsSource(server), process.env, DEFAULT_TIMINGS);
+  const context = new Context(
+    rootsSource(server),
+    process.env,
+    DEFAULT_TIMINGS,
+    createAsker(
+      (message, timeoutMs) => server.server.elicitInput(
+        { message, requestedSchema: APPROVAL_SCHEMA },
+        { timeout: timeoutMs }
+      )
+    )
+  );
   let stopping = false;
   const shutdown = /* @__PURE__ */ __name(() => {
     if (stopping) return;

@@ -1,7 +1,10 @@
-import { readFile } from "node:fs/promises"
+import { constants } from "node:fs"
+import { open } from "node:fs/promises"
 import { homedir } from "node:os"
 import { extname, join } from "node:path"
 import { z } from "zod"
+
+export type DefinitionSource = "projectLocal" | "project" | "user" | "builtin"
 
 export type ServerDefinition = {
   name: string
@@ -12,12 +15,41 @@ export type ServerDefinition = {
   initializationOptions?: unknown
   settings?: unknown
   startupTimeout?: number
+  /** どこから読んだか */
+  source: DefinitionSource
+  /** 読んだ設定ファイルのパス。内蔵の対応表では undefined */
+  sourcePath?: string
+}
+
+/** 読み飛ばしたプロジェクトの設定 */
+export type UnreadableConfig = { path: string; reason: string }
+
+export type ResolvedCandidates = {
+  candidates: ServerDefinition[]
+  unreadableConfigs: UnreadableConfig[]
+}
+
+/** 設定が決めた拡張子を、エラーの文面に載せる形にする。英数字だけのものはそのまま、ほかは JSON の形にする */
+function displayExtension(extension: string): string {
+  return /^\.[A-Za-z0-9_+-]+$/.test(extension)
+    ? extension
+    : JSON.stringify(extension)
+}
+
+/** 読み飛ばした設定を、エラーの文面に添える1文にする。無ければ空文字 */
+export function unreadableNote(configs: UnreadableConfig[]): string {
+  if (configs.length === 0) return ""
+  // パスと理由は、リポジトリが決めた文字列を含む。JSON の形にして、行を偽装できなくする
+  const list = configs
+    .map((c) => `${JSON.stringify(c.path)}: ${JSON.stringify(c.reason)}`)
+    .join("; ")
+  return `壊れていたために読み飛ばした設定: ${list}`
 }
 
 export class ConfigError extends Error {
   constructor(
     readonly path: string,
-    reason: string
+    readonly reason: string
   ) {
     super(`${path}: ${reason}`)
     this.name = "ConfigError"
@@ -27,10 +59,11 @@ export class ConfigError extends Error {
 export class UnsupportedExtensionError extends Error {
   constructor(
     readonly extension: string,
-    readonly supported: string[]
+    readonly supported: string[],
+    readonly unreadableConfigs: UnreadableConfig[]
   ) {
     super(
-      `拡張子 "${extension}" に対応する言語サーバーが無い。対応する拡張子: ${supported.join(" ")}`
+      `拡張子 ${JSON.stringify(extension)} に対応する言語サーバーが無い。対応する拡張子: ${supported.map(displayExtension).join(" ")}${unreadableConfigs.length === 0 ? "" : `。${unreadableNote(unreadableConfigs)}`}`
     )
     this.name = "UnsupportedExtensionError"
   }
@@ -59,7 +92,8 @@ const def = (
   command,
   args,
   extensionToLanguage,
-  ...(startupTimeout === undefined ? {} : { startupTimeout })
+  ...(startupTimeout === undefined ? {} : { startupTimeout }),
+  source: "builtin"
 })
 
 /** 設計書の表の順に並べた19件 */
@@ -169,89 +203,242 @@ const serverSchema = z.object({
 })
 const fileSchema = z.object({ lspServers: z.record(z.string(), serverSchema) })
 
+/** 設定ファイルの大きさの上限。1MiB */
+const MAX_CONFIG_BYTES = 1024 * 1024
+
+/**
+ * 設定ファイルの内容を読む。通常のファイルでないものと、上限を超えるものは ConfigError。
+ * リポジトリは、FIFO や標準入力へのリンクを設定の位置に置ける。待たされないよう、ブロックしない開き方で種類を確かめてから読む
+ */
+async function readConfigText(path: string): Promise<string> {
+  // O_NOCTTY: 端末デバイスへのリンクを開いても、制御端末として取得しない
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
+  )
+  try {
+    const stat = await handle.stat()
+    if (!stat.isFile()) throw new ConfigError(path, "通常のファイルでない")
+    // 大きさは、読んだバイト数で確かめる。/proc のファイルは、大きさを0と報告して長い内容を返す
+    const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1)
+    let length = 0
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        length,
+        buffer.length - length,
+        length
+      )
+      if (bytesRead === 0) break
+      length += bytesRead
+    }
+    if (length > MAX_CONFIG_BYTES)
+      throw new ConfigError(path, "1MiB を超えている")
+    return buffer.toString("utf8", 0, length)
+  } finally {
+    await handle.close()
+  }
+}
+
+/** 設定の形が定めるキー。読み飛ばしの理由には、これ以外のキー名を載せない */
+const SCHEMA_KEYS = new Set([
+  "lspServers",
+  "command",
+  "args",
+  "extensionToLanguage",
+  "env",
+  "initializationOptions",
+  "settings",
+  "startupTimeout"
+])
+
+/** 理由に載せる検査の指摘の数 */
+const MAX_ISSUES = 5
+
+/**
+ * 形の違いを、読み飛ばしの理由にする。
+ * ファイルが決めたキー名(サーバー名・拡張子・環境変数の名前)と添字は `*` にし、先頭の数件だけを載せる。
+ * 設定が別のファイルへのリンクのとき、その中身が結果に載るのを避ける
+ */
+function shapeReason(error: z.ZodError): string {
+  const shown = error.issues.slice(0, MAX_ISSUES).map((issue) => {
+    const where = issue.path
+      .map((key) =>
+        typeof key === "string" && SCHEMA_KEYS.has(key) ? key : "*"
+      )
+      .join(".")
+    return `${where || "(ルート)"}: ${issue.message}`
+  })
+  const rest = error.issues.length - shown.length
+  return rest > 0 ? `${shown.join("; ")}; ほか${rest}件` : shown.join("; ")
+}
+
 /** 設定ファイルを読む。無ければ null。キャッシュしない */
-async function readConfig(path: string): Promise<ServerDefinition[] | null> {
+async function readConfig(
+  path: string,
+  source: DefinitionSource
+): Promise<ServerDefinition[] | null> {
   let text: string
   try {
-    text = await readFile(path, "utf8")
+    text = await readConfigText(path)
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null
+    if (e instanceof ConfigError) throw e
+    // ENOTDIR は、.claude がディレクトリでないとき。設定が無いのと同じに扱う
+    const code = (e as NodeJS.ErrnoException).code
+    if (code === "ENOENT" || code === "ENOTDIR") return null
     throw new ConfigError(path, `読み込めない: ${(e as Error).message}`)
   }
   let json: unknown
   try {
     json = JSON.parse(text)
-  } catch (e) {
-    throw new ConfigError(path, `JSON として読めない: ${(e as Error).message}`)
+  } catch {
+    // 例外の文はファイルの先頭を含む。設定が別のファイルへのリンクのとき、その中身を理由に載せない
+    throw new ConfigError(path, "JSON として読めない")
   }
-  const parsed = fileSchema.safeParse(json)
-  if (!parsed.success) {
-    const reason = parsed.error.issues
-      .map((i) => `${i.path.join(".") || "(ルート)"}: ${i.message}`)
-      .join("; ")
-    throw new ConfigError(path, reason)
+  let parsed: ReturnType<typeof fileSchema.safeParse>
+  try {
+    parsed = fileSchema.safeParse(json)
+  } catch {
+    // 形の違う要素が十数万件あると、検査の中でスタックがあふれる
+    throw new ConfigError(path, "定義の形を検査できない")
   }
-  return Object.entries(parsed.data.lspServers).map(([name, s]) => ({
-    name,
-    command: s.command,
-    args: s.args ?? [],
-    extensionToLanguage: s.extensionToLanguage,
-    ...(s.env === undefined ? {} : { env: s.env }),
-    ...(s.initializationOptions === undefined
-      ? {}
-      : { initializationOptions: s.initializationOptions }),
-    ...(s.settings === undefined ? {} : { settings: s.settings }),
-    ...(s.startupTimeout === undefined
-      ? {}
-      : { startupTimeout: s.startupTimeout })
-  }))
+  if (!parsed.success) throw new ConfigError(path, shapeReason(parsed.error))
+  const definitions = Object.entries(parsed.data.lspServers).map(
+    ([name, s]): ServerDefinition => ({
+      name,
+      command: s.command,
+      args: s.args ?? [],
+      extensionToLanguage: s.extensionToLanguage,
+      ...(s.env === undefined ? {} : { env: s.env }),
+      ...(s.initializationOptions === undefined
+        ? {}
+        : { initializationOptions: s.initializationOptions }),
+      ...(s.settings === undefined ? {} : { settings: s.settings }),
+      ...(s.startupTimeout === undefined
+        ? {}
+        : { startupTimeout: s.startupTimeout }),
+      source,
+      sourcePath: path
+    })
+  )
+  for (const definition of definitions) {
+    try {
+      // 鍵と表示に使う正規の JSON を作れない定義は、候補にしない
+      canonicalDefinition(definition)
+    } catch (e) {
+      if (!(e instanceof TooDeepError)) throw e
+      throw new ConfigError(path, "入れ子が深すぎる定義がある")
+    }
+  }
+  return definitions
 }
 
-/** 個人用 → プロジェクト → ユーザー → 内蔵の順に並べ、同名は先に出た(優先の高い)定義だけを残す */
+/**
+ * 個人用 → プロジェクト → ユーザー → 内蔵の順に並べる。同じ名前の定義も、置き換えずにすべて残す。
+ * 壊れたプロジェクトの設定は0件として扱い、unreadableConfigs に入れる。壊れたユーザーの設定は ConfigError を投げる
+ */
 async function loadAll(
   locations: ConfigLocations
-): Promise<ServerDefinition[]> {
+): Promise<{ all: ServerDefinition[]; unreadableConfigs: UnreadableConfig[] }> {
+  const unreadableConfigs: UnreadableConfig[] = []
+  /** 無ければ null。壊れていれば読み飛ばして [] */
+  const readProject = async (
+    path: string,
+    source: DefinitionSource
+  ): Promise<ServerDefinition[] | null> => {
+    try {
+      return await readConfig(path, source)
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e
+      unreadableConfigs.push({ path: e.path, reason: e.reason })
+      return []
+    }
+  }
   let local: ServerDefinition[] = []
   for (const p of locations.projectLocal) {
-    const r = await readConfig(p)
+    // 壊れたファイルも「存在する」ので、メインの worktree のものへは進まない
+    const r = await readProject(p, "projectLocal")
     if (r) {
       local = r
       break
     }
   }
-  const sources = [
-    local,
+  const project =
     locations.project === undefined
       ? []
-      : ((await readConfig(locations.project)) ?? []),
-    (await readConfig(locations.user)) ?? [],
-    BUILTIN_SERVERS
-  ]
-  const seen = new Set<string>()
-  const all: ServerDefinition[] = []
-  for (const d of sources.flat()) {
-    if (seen.has(d.name)) continue
-    seen.add(d.name)
-    all.push(d)
+      : ((await readProject(locations.project, "project")) ?? [])
+  const user = (await readConfig(locations.user, "user")) ?? []
+  return {
+    all: [...local, ...project, ...user, ...BUILTIN_SERVERS],
+    unreadableConfigs
   }
-  return all
 }
 
-/** file の拡張子に対応する候補を優先順に返す。1件以上。無ければ UnsupportedExtensionError */
+/**
+ * file の拡張子に対応する候補を優先順に返す。同じ名前の定義も、置き換えずにすべて返す。
+ * 候補が無ければ UnsupportedExtensionError。読み飛ばした設定があれば、そのエラーに載せる
+ */
 export async function resolveCandidates(
   file: string,
   locations: ConfigLocations
-): Promise<ServerDefinition[]> {
-  const all = await loadAll(locations)
+): Promise<ResolvedCandidates> {
+  const { all, unreadableConfigs } = await loadAll(locations)
   const ext = extname(file)
-  const found = all.filter((d) => Object.hasOwn(d.extensionToLanguage, ext))
-  if (found.length === 0) {
+  const candidates = all.filter((d) =>
+    Object.hasOwn(d.extensionToLanguage, ext)
+  )
+  if (candidates.length === 0) {
     const supported = [
       ...new Set(all.flatMap((d) => Object.keys(d.extensionToLanguage)))
     ].sort()
-    throw new UnsupportedExtensionError(ext, supported)
+    throw new UnsupportedExtensionError(ext, supported, unreadableConfigs)
   }
-  return found
+  return { candidates, unreadableConfigs }
+}
+
+/** サーバー定義の入れ子の上限。定義そのものを0階層と数える */
+const MAX_DEPTH = 64
+
+class TooDeepError extends Error {}
+
+/** キーを文字コードの順に並べ、空白を入れない JSON。配列の順は変えない。MAX_DEPTH を超える入れ子は TooDeepError */
+function canonicalJson(value: unknown, depth = 0): string {
+  if (value !== null && typeof value === "object" && depth > MAX_DEPTH)
+    throw new TooDeepError()
+  if (Array.isArray(value))
+    return `[${value.map((v) => canonicalJson(v, depth + 1)).join(",")}]`
+  if (value !== null && typeof value === "object") {
+    // オブジェクトを作り直して JSON.stringify に渡すと、整数に見えるキーが数の順に並び替わる
+    const o = value as Record<string, unknown>
+    const members = Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k], depth + 1)}`)
+    return `{${members.join(",")}}`
+  }
+  return JSON.stringify(value) ?? "null"
+}
+
+/**
+ * サーバー定義の正規の JSON。name を含み、source と sourcePath は含めない。
+ * オブジェクトのキーを文字コードの順に並べ、空白を入れない。配列の順は変えない
+ */
+export function canonicalDefinition(def: ServerDefinition): string {
+  return canonicalJson({
+    name: def.name,
+    command: def.command,
+    args: def.args,
+    extensionToLanguage: def.extensionToLanguage,
+    env: def.env,
+    initializationOptions: def.initializationOptions,
+    settings: def.settings,
+    startupTimeout: def.startupTimeout
+  })
+}
+
+/** プロジェクトの設定とプロジェクトの個人用の設定から読んだ定義なら true */
+export function needsApproval(def: ServerDefinition): boolean {
+  return def.source === "projectLocal" || def.source === "project"
 }
 
 /** def の extensionToLanguage から、file の拡張子の言語 ID を引く */
@@ -260,7 +447,8 @@ export function languageIdOf(def: ServerDefinition, file: string): string {
   if (!Object.hasOwn(def.extensionToLanguage, ext)) {
     throw new UnsupportedExtensionError(
       ext,
-      Object.keys(def.extensionToLanguage)
+      Object.keys(def.extensionToLanguage),
+      []
     )
   }
   return def.extensionToLanguage[ext]

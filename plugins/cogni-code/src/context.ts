@@ -1,6 +1,16 @@
-import { configLocations, languageIdOf, resolveCandidates } from "./config.js"
+import { Approvals, type Asker, approvalStorePath } from "./approval.js"
+import {
+  configLocations,
+  languageIdOf,
+  resolveCandidates,
+  type UnreadableConfig
+} from "./config.js"
 import type { LanguageServer, SyncResult } from "./language-server.js"
-import { Pool } from "./pool.js"
+import {
+  AllCandidatesFailedError,
+  Pool,
+  type SkippedCandidate
+} from "./pool.js"
 import { readRegularFile } from "./read-file.js"
 import type { Timings } from "./timings.js"
 import { resolveWorkspace, WorkspaceError } from "./workspace.js"
@@ -22,11 +32,16 @@ export type OpenDocument = {
   /** text を LF で分け、各行の末尾の CR を除いたもの */
   lines: string[]
   sync: SyncResult
+  /** 承認されなかったために飛ばした候補 */
+  skipped: SkippedCandidate[]
+  /** 壊れていたために読み飛ばしたプロジェクトの設定 */
+  unreadableConfigs: UnreadableConfig[]
 }
 
 /** ファイルを読む・ワークスペースを決める・候補を選ぶ・同期する、という全ツール共通の手順 */
 export class Context {
   private readonly pool: Pool
+  private readonly approvals: Approvals
   /** roots/list が成功したときの結果。変更の通知で捨てる */
   private cachedRoots: string[] | undefined
   /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
@@ -35,9 +50,12 @@ export class Context {
   constructor(
     private readonly roots: RootsSource,
     private readonly env: NodeJS.ProcessEnv,
-    private readonly timings: Timings
+    private readonly timings: Timings,
+    /** 利用者に承認を尋ねる処理 */
+    ask: Asker
   ) {
     this.pool = new Pool(timings)
+    this.approvals = new Approvals(approvalStorePath(env), ask)
     roots.onChanged(() => {
       this.cachedRoots = undefined
       this.rootsGeneration++
@@ -88,7 +106,7 @@ export class Context {
       await this.allowedDirs(),
       this.timings.gitMs
     )
-    const candidates = await resolveCandidates(
+    const { candidates, unreadableConfigs } = await resolveCandidates(
       workspace.file,
       configLocations(
         workspace.root,
@@ -97,10 +115,10 @@ export class Context {
         workspace.trusted
       )
     )
-    return this.pool.run(
+    const running = this.pool.run(
       workspace.root,
       candidates,
-      async (server) => {
+      async (server, skipped) => {
         // 順番が来てから読む。待っている間の変更を取りこぼさない
         // BOM は除かない。UTF-8 として不正なバイトは U+FFFD になる
         const text = await readRegularFile(workspace.file).catch(
@@ -114,14 +132,7 @@ export class Context {
         const lines = text
           .split("\n")
           .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line))
-        const definition = candidates.find(
-          (candidate) => candidate.name === server.name
-        )
-        // 稼働中のプロセスは候補のどれかなので、必ず見つかる
-        const languageId = languageIdOf(
-          definition ?? (candidates[0] as (typeof candidates)[number]),
-          workspace.file
-        )
+        const languageId = languageIdOf(server.definition, workspace.file)
         const sync = await server.sync(workspace.file, languageId, text)
         return fn({
           server,
@@ -130,11 +141,27 @@ export class Context {
           languageId,
           text,
           lines,
-          sync
+          sync,
+          skipped,
+          unreadableConfigs
         })
       },
-      workspace.trusted
+      {
+        preferLocalBin: workspace.trusted,
+        approve: (definition) =>
+          this.approvals.check(definition, workspace.mainWorktree)
+      }
     )
+    if (unreadableConfigs.length === 0) return running
+    // 候補が残らなかったときも、読み飛ばした設定を呼び出し元へ伝える
+    return running.catch((err: unknown) => {
+      if (!(err instanceof AllCandidatesFailedError)) throw err
+      throw new AllCandidatesFailedError(
+        err.failures,
+        err.skipped,
+        unreadableConfigs
+      )
+    })
   }
 
   stop(): Promise<void> {
