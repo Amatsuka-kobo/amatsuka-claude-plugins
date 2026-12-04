@@ -596,3 +596,22 @@ test("答えが無かった候補のほかに候補が無ければ、理由と�
     "MCP サーバーを再起動すると、もう一度尋ねる"
   )
 })
+
+test("名前だけを変えた定義を並べても、時間切れの後は、残りの定義を尋ねない", async () => {
+  let asked = 0
+  const s = setup({
+    project: ["p1", "p2", "p3", "p4", "p5"].map((name) => ({
+      args: ["--diag=static"],
+      name
+    })),
+    user: [{ args: ["--diag=static"], name: "mine" }],
+    ask: async () => {
+      asked++
+      return "timed-out"
+    }
+  })
+  const text = await s.run([s.write("a.txt", "fine")])
+  expect(asked).toBe(1)
+  expect(text).toContain("言語サーバー: mine")
+  expect(text.split("\n").at(-1)).toBe("指摘なし")
+})

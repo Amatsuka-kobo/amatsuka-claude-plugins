@@ -57,11 +57,17 @@ export function createAsker(
 ): Asker {
   return async (message) => {
     let result: ElicitResultLike
+    const began = Date.now()
     try {
       result = await elicit(message, timeoutMs)
     } catch (err) {
-      // 上限まで答えが無かった。利用者が見ていないので、次の呼び出しでは尋ね直さない
-      if ((err as { code?: unknown } | null)?.code === REQUEST_TIMEOUT_CODE)
+      // 上限まで答えが無かった。利用者が見ていないので、次の呼び出しでは尋ね直さない。
+      // 符号だけでは、クライアントが返した同じ符号のエラーと区別できないので、待った時間も確かめる。
+      // タイマーは指定より少し早く切れることがあるので、1割の幅を持たせる
+      if (
+        (err as { code?: unknown } | null)?.code === REQUEST_TIMEOUT_CODE &&
+        Date.now() - began >= timeoutMs * 0.9
+      )
         return "timed-out"
       // クライアントが elicitation に対応しない、接続の切断
       return "cancelled"

@@ -1,7 +1,10 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js"
+import {
+  ElicitRequestSchema,
+  McpError
+} from "@modelcontextprotocol/sdk/types.js"
 import { expect, test } from "vitest"
 import {
   APPROVAL_SCHEMA,
@@ -75,11 +78,22 @@ test("入力は必須の真偽値1つで、既定は偽", () => {
   expect(APPROVAL_SCHEMA.required).toEqual(["approve"])
 })
 
-test("elicit が、上限を超えた旨の例外(符号 -32001)を投げたら timed-out", async () => {
-  const ask = createAsker(async () => {
-    throw Object.assign(new Error("Request timed out"), { code: -32001 })
-  })
+const timeoutError = () =>
+  Object.assign(new Error("Request timed out"), { code: -32001 })
+
+test("上限の時間が過ぎた後に、上限を超えた旨の例外(符号 -32001)を受け取ったら timed-out", async () => {
+  const ask = createAsker(async (_message, timeoutMs) => {
+    await new Promise((r) => setTimeout(r, timeoutMs + 10))
+    throw timeoutError()
+  }, 30)
   expect(await ask("m")).toBe("timed-out")
+})
+
+test("上限の時間が過ぎる前に受け取った符号 -32001 の例外は、cancelled", async () => {
+  const ask = createAsker(async () => {
+    throw timeoutError()
+  }, 5000)
+  expect(await ask("m")).toBe("cancelled")
 })
 
 test("接続が切れた旨の例外(符号 -32000)は cancelled", async () => {
@@ -121,4 +135,19 @@ test("SDK のクライアントが承認を返せば approved", async () => {
   const server = await connected({ elicitation: {} }, true)
   const ask = createAsker(elicitThrough(server.server), 2000)
   expect(await ask("m")).toBe("approved")
+})
+
+test("SDK のクライアントが、すぐに符号 -32001 のエラーを返しても、cancelled", async () => {
+  const server = new McpServer({ name: "s", version: "0" })
+  const client = new Client(
+    { name: "c", version: "0" },
+    { capabilities: { elicitation: {} } }
+  )
+  client.setRequestHandler(ElicitRequestSchema, async () => {
+    throw new McpError(-32001, "クライアントが返したエラー")
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(a), client.connect(b)])
+  const ask = createAsker(elicitThrough(server.server), 5000)
+  expect(await ask("m")).toBe("cancelled")
 })
