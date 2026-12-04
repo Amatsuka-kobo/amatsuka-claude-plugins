@@ -218,7 +218,7 @@ digraph implementing {
   verify_fix [label="通すテストを再実行し\n通るか確認", shape=diamond];
   commit_fix [label="git commit\ncodiel(<test-loop|fix-loop>): <修正内容> (<slug> try-M)", shape=box];
 
-  report [label="完了報告\n(実施ステップ/変更ファイル/\n実行した通すテストと結果/\n実行しなかった通すテスト/コミットハッシュ)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
+  report [label="完了報告\n(実施ステップ/変更ファイル/\n実行した通すテストと結果/\n実行しなかった通すテスト/\nコミットハッシュ(整理を含む全件)/\n整理した内容(無ければその旨))", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   read_plan -> read_arch -> mode;
   mode -> install [label="通常モード(worktree で並列)"];
