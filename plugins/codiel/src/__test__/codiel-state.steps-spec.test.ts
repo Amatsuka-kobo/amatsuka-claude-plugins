@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import path from "node:path"
 import { expect, test } from "vitest"
 import {
   init,
@@ -12,7 +13,65 @@ import {
   UNTIL_REVIEW
 } from "./helpers/codiel-state-fixtures.js"
 
+const readState = (root: string) =>
+  JSON.parse(fs.readFileSync(statePath(root, "demo"), "utf8"))
+
+const STEPS = ".codiel/runs/demo/try-1/steps"
+const STEPS_DIR = `${STEPS}/unit`
+
+// 単位の報告かタスクレビューの結果を置き、repoRoot 相対のパスを返す
+function stepFile(
+  root: string,
+  name: string,
+  body = "所見なし\n",
+  dir = STEPS_DIR
+): string {
+  const rel = `${dir}/${name}`
+  fs.mkdirSync(path.join(root, dir), { recursive: true })
+  fs.writeFileSync(path.join(root, rel), body)
+  return rel
+}
+
+// 要素の今の記録。検査は、worktree の名前と修正ラウンドの数に合うファイルを求める
+function element(root: string, id: string, extra: string[]) {
+  const kind = extra[extra.indexOf("--kind") + 1]
+  const st = readState(root)
+  if (extra.includes("--kind") && kind === "test-code")
+    return st.testCode?.units?.[id]
+  if (extra.includes("--kind") && kind === "test-loop")
+    return st.testLoop?.units?.[id]
+  return st.implement?.steps?.[id]
+}
+
+// reviewing と merged への遷移が求めるファイル(Issue #144)は、ここで置いて渡す。
+// 検査そのもののテストは stepUpdateRaw を使う。
 function stepUpdate(
+  root: string,
+  id: string,
+  status: string,
+  extra: string[] = []
+) {
+  const files: string[] = []
+  const el = element(root, id, extra)
+  const dir = el?.worktree
+    ? `${STEPS}/${path.basename(el.worktree)}`
+    : STEPS_DIR
+  if (status === "reviewing")
+    files.push("--report", stepFile(root, "report.md", undefined, dir))
+  if (status === "merged")
+    files.push(
+      "--review",
+      stepFile(
+        root,
+        `task-review-${(el?.attempts ?? 0) + 1}.md`,
+        undefined,
+        dir
+      )
+    )
+  return stepUpdateRaw(root, id, status, [...extra, ...files])
+}
+
+function stepUpdateRaw(
   root: string,
   id: string,
   status: string,
@@ -150,6 +209,116 @@ test("step-update は計画書 §6.2 の表の遷移だけを許し、記録の�
   expect(stepUpdate(root, "9", "running").code).not.toBe(0)
   stepAdd(root, "2", ["src/b/**"])
   expect(stepUpdate(root, "2", "done").code).not.toBe(0)
+})
+
+test("step-update は reviewing へ進む前に報告を、merged へ進む前にタスクレビューの結果を求める", () => {
+  const root = tmpProject()
+  init(root)
+  stepAdd(root, "1", ["src/a/**"])
+  stepUpdate(root, "1", "running")
+  // 報告を渡さない・置いていない・空・置き場が違う
+  const noFlag = stepUpdateRaw(root, "1", "reviewing")
+  expect(noFlag.code).toBe(1)
+  expect(noFlag.err).toMatch(/--report が必要です/)
+  expect(noFlag.err).toMatch(/steps\/<単位の名前>\/report\.md/)
+  const report = `${STEPS_DIR}/report.md`
+  const missing = stepUpdateRaw(root, "1", "reviewing", ["--report", report])
+  expect(missing.err).toMatch(/--report のファイルがありません/)
+  stepFile(root, "report.md", " \n")
+  const empty = stepUpdateRaw(root, "1", "reviewing", ["--report", report])
+  expect(empty.err).toMatch(/--report のファイルが空です/)
+  fs.writeFileSync(path.join(root, "report.md"), "x")
+  for (const wrong of [
+    "report.md",
+    ".codiel/runs/demo/try-1/report.md",
+    `${STEPS_DIR}/notes.md`,
+    `${STEPS_DIR}/deep/report.md`,
+    `${STEPS_DIR}/../../report.md`,
+    path.join(root, "report.md")
+  ]) {
+    const r = stepUpdateRaw(root, "1", "reviewing", ["--report", wrong])
+    expect(r.err, wrong).toMatch(/--report の置き場が違います/)
+  }
+  expect(readState(root).implement.steps["1"].status).toBe("running")
+  stepFile(root, "report.md", "実施したステップ: 1\n")
+  expect(stepUpdateRaw(root, "1", "reviewing", ["--report", report]).code).toBe(
+    0
+  )
+  // タスクレビューの結果が無いと merged へ進めない。報告のファイルでは代用できない
+  const head = ["--head", "h"]
+  const noReview = stepUpdateRaw(root, "1", "merged", head)
+  expect(noReview.code).toBe(1)
+  expect(noReview.err).toMatch(/--review が必要です/)
+  expect(noReview.err).toMatch(/task-review-1\.md/)
+  const asReport = stepUpdateRaw(root, "1", "merged", [
+    ...head,
+    "--review",
+    report
+  ])
+  expect(asReport.err).toMatch(/--review の置き場が違います/)
+  expect(readState(root).implement.steps["1"].status).toBe("reviewing")
+  const review = stepFile(root, "task-review-1.md")
+  expect(
+    stepUpdateRaw(root, "1", "merged", [...head, "--review", review]).code
+  ).toBe(0)
+})
+
+test("step-update は、worktree の名前と違う単位のファイルと、前のラウンドのタスクレビューの結果を受け付けない", () => {
+  const root = tmpProject()
+  init(root)
+  stepAdd(root, "1", ["src/a/**"])
+  stepUpdate(root, "1", "running", [
+    "--worktree",
+    ".codiel/worktrees/demo/step-1"
+  ])
+  // 別の単位の報告は使い回せない
+  const other = stepFile(root, "report.md", "x\n", `${STEPS}/merge-test-1`)
+  const wrongUnit = stepUpdateRaw(root, "1", "reviewing", ["--report", other])
+  expect(wrongUnit.err).toMatch(/--report の置き場が違います/)
+  expect(wrongUnit.err).toMatch(/steps\/step-1\/report\.md/)
+  const dir = `${STEPS}/step-1`
+  const report = stepFile(root, "report.md", "x\n", dir)
+  const toReview = () =>
+    stepUpdateRaw(root, "1", "reviewing", ["--report", report])
+  expect(toReview().code).toBe(0)
+  // 1 回目のレビューで所見が出て、修正のラウンドに入る
+  const first = stepFile(root, "task-review-1.md", "所見あり\n", dir)
+  expect(stepUpdateRaw(root, "1", "running").code).toBe(0)
+  expect(toReview().code).toBe(0)
+  // 2 回目のレビューの結果を書かないと merged へ進めない
+  const head = ["--head", "h"]
+  const stale = stepUpdateRaw(root, "1", "merged", [...head, "--review", first])
+  expect(stale.code).toBe(1)
+  expect(stale.err).toMatch(/task-review-2\.md/)
+  for (const name of ["task-review-abc.md", "task-review-3.md"]) {
+    const r = stepUpdateRaw(root, "1", "merged", [
+      ...head,
+      "--review",
+      stepFile(root, name, "x\n", dir)
+    ])
+    expect(r.err, name).toMatch(/--review の置き場が違います/)
+  }
+  const second = stepFile(root, "task-review-2.md", "所見なし\n", dir)
+  expect(
+    stepUpdateRaw(root, "1", "merged", [...head, "--review", second]).code
+  ).toBe(0)
+})
+
+test("step-update --kind test-loop は merged へ進むときにタスクレビューの結果を求めない", () => {
+  const root = tmpProject()
+  init(root)
+  const id = "units/src/lib/foo.ts"
+  specAdd(root, "test-loop", id)
+  specAdd(root, "test-code", id)
+  for (const kind of ["test-loop", "test-code"]) {
+    const k = ["--kind", kind]
+    stepUpdate(root, id, "running", [...k, "--worktree", `w-${kind}`])
+    // 報告は test-loop でも求める
+    expect(stepUpdateRaw(root, id, "reviewing", k).code, kind).toBe(1)
+    expect(stepUpdate(root, id, "reviewing", k).code, kind).toBe(0)
+    const merged = stepUpdateRaw(root, id, "merged", [...k, "--head", "h"])
+    expect(merged.code, kind).toBe(kind === "test-loop" ? 0 : 1)
+  }
 })
 
 test("step-update は failed から pending で worktree・branch・commits を null に戻し、attempts は残す", () => {

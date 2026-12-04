@@ -827,6 +827,45 @@ function waitReport(latest: LatestTry, id: string): string {
   return path.join(path.dirname(latest.statePath), "waits", `${id}.md`)
 }
 
+// step-update の遷移の前に、単位の報告かタスクレビューの結果のファイルを確かめる。
+// 置き場は try のディレクトリの steps/<単位の名前>/<ファイル> に限る。
+// unit は、worktree を記録した要素の単位の名前(worktree の名前)。記録が無ければ null で、名前は見ない。
+function requireStepFile(
+  root: string,
+  latest: LatestTry,
+  value: string | undefined,
+  spec: {
+    flag: string
+    file: string
+    pattern: RegExp
+    what: string
+    unit: string | null
+  }
+): undefined {
+  const steps = path.join(path.dirname(latest.statePath), "steps")
+  const place = `${path.relative(root, steps)}/${spec.unit ?? "<単位の名前>"}/${spec.file}`
+  const hint = `${spec.what}を ${place} に書いてから、--${spec.flag} <そのパス> を付けて呼んでください`
+  if (!value) return fail(`--${spec.flag} が必要です。${hint}`)
+  const abs = path.resolve(root, value)
+  const parts = path.relative(steps, abs).split(path.sep)
+  if (
+    !abs.startsWith(steps + path.sep) ||
+    parts.length !== 2 ||
+    (spec.unit !== null && parts[0] !== spec.unit) ||
+    !spec.pattern.test(parts[1] ?? "")
+  )
+    fail(`--${spec.flag} の置き場が違います: ${value}。${hint}`)
+  let body = ""
+  try {
+    body = fs.readFileSync(abs, "utf8")
+  } catch {
+    fail(`--${spec.flag} のファイルがありません: ${value}。${hint}`)
+  }
+  if (body.trim() === "")
+    fail(`--${spec.flag} のファイルが空です: ${value}。${hint}`)
+  return undefined
+}
+
 export function main(argv: string[], root: string = process.cwd()): undefined {
   const { pos, flags, bools } = parseArgs(argv)
   const cmd = pos[0]
@@ -1539,6 +1578,37 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const accepts = STEP_TRANSITIONS[`${step.status}>${to}`]
     if (!accepts)
       fail(`${kind} ${id} は ${step.status} から ${to} へ遷移できません`)
+    // 報告とタスクレビューを書かずに状態だけを進める run を止める(Issue #144)。
+    // 見るのはファイルの存在と空でないことだけで、内容は検査しない。
+    // worktree を記録した要素は、報告の置き場の名前が worktree の名前に決まる(delegation-env.md)
+    const unit =
+      step.worktree === null
+        ? null
+        : path.posix.basename(normalizeRel(step.worktree))
+    if (step.status === "running" && to === "reviewing")
+      requireStepFile(root, latest, flags.report, {
+        flag: "report",
+        file: "report.md",
+        pattern: /^report\.md$/,
+        what: `${kind} ${id} の報告`,
+        unit
+      })
+    // test-loop の要素はタスクレビューを持たない(phase-test-loop.md)。
+    // 回の番号を修正ラウンドの数に合わせ、前のラウンドの結果の使い回しを止める。
+    if (
+      step.status === "reviewing" &&
+      to === "merged" &&
+      kind !== "test-loop"
+    ) {
+      const round = step.attempts + 1
+      requireStepFile(root, latest, flags.review, {
+        flag: "review",
+        file: `task-review-${round}.md`,
+        pattern: new RegExp(`^task-review-${round}\\.md$`),
+        what: `${kind} ${id} のタスクレビューの結果(${round} 回目)`,
+        unit
+      })
+    }
     const record: Record<string, string> = {}
     for (const name of STEP_RECORD_FLAGS) {
       if (!(name in flags)) continue
