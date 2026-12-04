@@ -434,7 +434,7 @@ test("前の候補が起動できたら、後ろの候補の approve を呼ば�
   expect(calls).toEqual(["a"])
 })
 
-test("稼働中の候補があれば、approve を呼ばずにそれを使う", async () => {
+test("予備の候補が稼働中なら、承認の要らない優先の高い候補は確かめない", async () => {
   const p = pool()
   const root = mkdir()
   const candidates = [def("a"), def("b")]
@@ -582,7 +582,7 @@ test("unreadableConfigs を渡すと、文面に設定ファイルのパスと�
   const unreadable = [{ path: "/repo/.claude/cogni-code.json", reason: "壊れ" }]
   const err = new AllCandidatesFailedError([], [], unreadable)
   expect(err.unreadableConfigs).toEqual(unreadable)
-  expect(err.message).toContain("/repo/.claude/cogni-code.json: 壊れ")
+  expect(err.message).toContain('"/repo/.claude/cogni-code.json": "壊れ"')
   expect(new AllCandidatesFailedError([], []).unreadableConfigs).toEqual([])
 })
 
@@ -717,4 +717,73 @@ test("同じ内容の定義が2つ並ぶと、1回の呼び出しで approve を
     { definition: project, outcome: "cancelled" }
   ])
   expect(fs.existsSync(log)).toBe(false)
+})
+
+test("プロジェクトの定義が承認されなくても、同じ内容の承認の要らない定義は起動する", async () => {
+  for (const outcome of ["declined", "cancelled"] as const) {
+    const p = pool()
+    const project = def("a", [], { source: "project", sourcePath: "/x" })
+    const builtin = def("a", [], { source: "builtin" })
+    const { approve } = approver((d) =>
+      d.source === "project" ? outcome : "approved"
+    )
+    const result = await p.run(
+      mkdir(),
+      [project, builtin],
+      async (server, skipped) => ({ definition: server.definition, skipped }),
+      { approve }
+    )
+    expect(result.definition).toBe(builtin)
+    expect(result.skipped).toEqual([{ definition: project, outcome }])
+  }
+})
+
+test("同じ内容の定義が2つあり起動に失敗したら、1回の呼び出しで起動を1度だけ試す", async () => {
+  const p = pool()
+  const local = def("a", ["--fail=exit"], { source: "projectLocal" })
+  const project = def("a", ["--fail=exit"], { source: "project" })
+  const { approve, calls } = approver(() => "approved")
+  const err = await p
+    .run(mkdir(), [local, project], async () => 1, { approve })
+    .catch((e) => e)
+  expect(err).toBeInstanceOf(AllCandidatesFailedError)
+  expect(err.failures).toHaveLength(1)
+  expect(calls).toEqual(["a"])
+})
+
+test("稼働中の候補が入れ替わっても、起動に失敗した候補を試し直さない", async () => {
+  const p = pool()
+  const root = mkdir()
+  const local = def("l", ["--fail=exit"], { source: "projectLocal" })
+  const project = def("p", [], { source: "project" })
+  const candidates = [local, project, def("b")]
+  let asked = 0
+  const { approve, calls } = approver((d) =>
+    d.name === "p" && asked++ === 0 ? "cancelled" : "approved"
+  )
+  const name = () => p.run(root, candidates, async (s) => s.name, { approve })
+  expect(await name()).toBe("b")
+  expect(await name()).toBe("p")
+  expect(calls).toEqual(["l", "p", "b", "p"])
+  expect(await name()).toBe("p")
+  expect(await name()).toBe("p")
+  expect(calls).toEqual(["l", "p", "b", "p"])
+})
+
+test("承認を待つ間は、予備の候補をアイドルで停止しない", async () => {
+  const p = pool(IDLE)
+  const root = mkdir()
+  const project = def("a", [], { source: "project", command: "never-run" })
+  const candidates = [project, def("b", ["--hang=shutdown"])]
+  let delay = 0
+  const { approve } = approver(async (d) => {
+    if (d.source !== "project") return "approved"
+    await sleep(delay)
+    return "cancelled"
+  })
+  const pid = () => p.run(root, candidates, async (s) => s.pid, { approve })
+  const first = await pid()
+  delay = 400
+  expect(await pid()).toBe(first)
+  expect(isAlive(first)).toBe(true)
 })

@@ -186,47 +186,64 @@ export class Pool {
     const failures: StartError[] = []
     const failedKeys: string[] = []
     const skipped: SkippedCandidate[] = []
-    for (let i = 0; i < end; i++) {
-      const candidate = candidates[i]
-      const key = keys[i]
-      // 予備が稼働している間は、承認の要らない定義と起動に失敗した定義を試し直さない
-      if (running && (!needsApproval(candidate) || running.failed.has(key)))
-        continue
-      // 停止した後は、次の候補を起動しない
-      if (this.aborter.signal.aborted) throw new PoolStoppedError()
-      const answered = refused.get(key)
-      if (answered) {
-        skipped.push({ definition: candidate, outcome: answered })
-        continue
-      }
-      let entry = this.liveEntry(key)
-      if (!entry) {
-        // 起動中でも稼働中でもない候補だけ、起動の前に承認を確かめる
-        const outcome = await options.approve(candidate)
-        // 承認は長く待つ。その間の停止と、他の呼び出しによる起動を確かめ直す
+    // 承認を待つ間、予備の候補をアイドルで停止させない
+    if (running) running.active++
+    try {
+      for (let i = 0; i < end; i++) {
+        const candidate = candidates[i]
+        const key = keys[i]
+        // 予備が稼働している間は、承認の要らない定義と起動に失敗した定義を試し直さない
+        if (running && (!needsApproval(candidate) || running.failed.has(key)))
+          continue
+        // 同じ内容の定義が、この呼び出しで起動に失敗している
+        if (failedKeys.includes(key)) continue
+        // 停止した後は、次の候補を起動しない
         if (this.aborter.signal.aborted) throw new PoolStoppedError()
-        if (outcome !== "approved") {
-          refused.set(key, outcome)
-          skipped.push({ definition: candidate, outcome })
+        // 承認の答えを使い回すのは、承認が要る定義だけ。同じ内容でも、ユーザーの設定と内蔵の定義は起動する
+        const answered = needsApproval(candidate) ? refused.get(key) : undefined
+        if (answered) {
+          skipped.push({ definition: candidate, outcome: answered })
           continue
         }
-        entry =
-          this.liveEntry(key) ??
-          this.startEntry(key, candidate, root, options.preferLocalBin)
+        let entry = this.liveEntry(key)
+        if (!entry) {
+          // 起動中でも稼働中でもない候補だけ、起動の前に承認を確かめる
+          const outcome = await options.approve(candidate)
+          // 承認は長く待つ。その間の停止と、他の呼び出しによる起動を確かめ直す
+          if (this.aborter.signal.aborted) throw new PoolStoppedError()
+          if (outcome !== "approved") {
+            refused.set(key, outcome)
+            skipped.push({ definition: candidate, outcome })
+            continue
+          }
+          entry =
+            this.liveEntry(key) ??
+            this.startEntry(key, candidate, root, options.preferLocalBin)
+        }
+        try {
+          const server = await entry.starting
+          for (const failedKey of [...failedKeys, ...(running?.failed ?? [])])
+            entry.failed.add(failedKey)
+          return { entry, server, skipped }
+        } catch (err) {
+          if (!(err instanceof StartError)) throw err
+          failures.push(err)
+          failedKeys.push(key)
+          running?.failed.add(key)
+        }
       }
-      try {
-        const server = await entry.starting
-        for (const failedKey of failedKeys) entry.failed.add(failedKey)
-        return { entry, server, skipped }
-      } catch (err) {
-        if (!(err instanceof StartError)) throw err
-        failures.push(err)
-        failedKeys.push(key)
-        running?.failed.add(key)
+    } finally {
+      if (running) {
+        running.active--
+        running.lastDone = Date.now()
       }
     }
     if (running) {
-      if (running.server && !running.server.hasExited)
+      if (
+        running.server &&
+        !running.server.hasExited &&
+        this.entries.get(keys[runningIndex]) === running
+      )
         return { entry: running, server: running.server, skipped }
       // 承認を待つ間に、予備の候補が終了した。先頭から選び直す
       return this.acquire(root, candidates, options, refused)

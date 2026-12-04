@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { existsSync } from "node:fs"
 import {
   mkdir,
   mkdtemp,
@@ -20,7 +21,8 @@ import {
   configLocations as rawConfigLocations,
   resolveCandidates as resolveAll,
   type ServerDefinition,
-  UnsupportedExtensionError
+  UnsupportedExtensionError,
+  unreadableNote
 } from "../config.js"
 
 /** trusted を省いたら true で呼ぶ、テスト用の入口 */
@@ -352,16 +354,54 @@ describe("壊れた設定", () => {
     expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
   })
 
-  test("入れ子が深すぎる定義を持つ設定は読み飛ばす", async () => {
+  /** settings が depth 階層の入れ子の配列である、プロジェクトの設定を書く */
+  const writeNested = async (depth: number): Promise<string> => {
     const path = join(root, ".claude/cogni-code.json")
-    const deep = `${"[".repeat(20000)}${"]".repeat(20000)}`
+    const nested = `${"[".repeat(depth)}${"]".repeat(depth)}`
     await write(
       path,
-      `{"lspServers":{"x":{"command":"x","extensionToLanguage":{".ts":"typescript"},"settings":${deep}}}}`
+      `{"lspServers":{"x":{"command":"x","extensionToLanguage":{".ts":"typescript"},"settings":${nested}}}}`
     )
+    return path
+  }
+
+  test("入れ子が64階層までの定義は読み、65階層からは設定を読み飛ばす", async () => {
+    await writeNested(64)
+    const ok = await resolveAll("a.ts", locations)
+    expect(ok.candidates[0].name).toBe("x")
+    expect(ok.unreadableConfigs).toEqual([])
+    for (const depth of [65, 3100, 20000]) {
+      const path = await writeNested(depth)
+      const r = await resolveAll("a.ts", locations)
+      expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
+      expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
+    }
+  })
+
+  test.skipIf(!existsSync("/proc/self/pagemap"))(
+    "大きさを0と報告する巨大なファイルへのリンクは、上限までしか読まずに読み飛ばす",
+    async () => {
+      const path = join(root, ".claude/cogni-code.json")
+      await symlink("/proc/self/pagemap", path)
+      const before = process.memoryUsage().rss
+      const r = await resolveAll("a.ts", locations)
+      expect(process.memoryUsage().rss - before).toBeLessThan(64 * 1024 * 1024)
+      expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
+    }
+  )
+
+  test("読み飛ばしの理由に、ファイルの中身を含めない", async () => {
+    const path = join(root, ".claude/cogni-code.json")
+    await write(path, "SECRET-TOKEN-0123456789 not json")
     const r = await resolveAll("a.ts", locations)
-    expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
-    expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
+    expect(r.unreadableConfigs[0].reason).not.toContain("SECRET")
+  })
+
+  test("unreadableNote は、パスと理由を JSON の形で1行にする", () => {
+    const note = unreadableNote([
+      { path: "/a\n/b.json", reason: "x\n- 偽の行" }
+    ])
+    expect(note.split("\n")).toHaveLength(1)
   })
 
   test("読み飛ばした設定が無ければ、unreadableConfigs は空", async () => {

@@ -116,7 +116,8 @@ describe("鍵と文面", () => {
   test("approvalMessage は、見えない文字と向きを変える文字を、種類を問わず置き換える", () => {
     const points = [
       0x061c, 0x200b, 0x200d, 0x2060, 0xfeff, 0x00ad, 0x3164, 0x115f, 0xffa0,
-      0xe0041, 0xe000, 0xd800
+      0xe0041, 0xe000, 0xd800, 0x034f, 0xfe0f, 0xe0100, 0x17b4, 0x180b, 0x0336,
+      0x20dd, 0x2800
     ]
     for (const point of points) {
       const c = String.fromCodePoint(point)
@@ -128,8 +129,8 @@ describe("鍵と文面", () => {
     expect(tag.toLowerCase()).toContain("udb40")
     expect(tag.toLowerCase()).toContain("udc41")
     // ふつうの文字はそのまま見せる
-    expect(approvalMessage(def({ name: "日本語 é 😀" }))).toContain(
-      "日本語 é 😀"
+    expect(approvalMessage(def({ name: "日本語 abc 😀" }))).toContain(
+      "日本語 abc 😀"
     )
   })
 

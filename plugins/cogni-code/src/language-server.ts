@@ -186,21 +186,27 @@ export class LanguageServer {
       .join(path.delimiter)
     const fail = (failure: StartFailure, detail: string) =>
       new StartError(definition.name, definition.command, failure, detail)
-    const child = spawn(definition.command, definition.args, {
-      cwd: root,
-      // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける
-      detached: true,
-      stdio: ["pipe", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        ...definition.env,
-        PATH: preferLocalBin
-          ? [path.join(root, "node_modules", ".bin"), inheritedPath].join(
-              path.delimiter
-            )
-          : inheritedPath
-      }
-    })
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(definition.command, definition.args, {
+        cwd: root,
+        // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける
+        detached: true,
+        stdio: ["pipe", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          ...definition.env,
+          PATH: preferLocalBin
+            ? [path.join(root, "node_modules", ".bin"), inheritedPath].join(
+                path.delimiter
+              )
+            : inheritedPath
+        }
+      })
+    } catch (err) {
+      // NUL を含む引数や環境変数では、spawn が同期で例外を投げる
+      throw fail("exited", err instanceof Error ? err.message : String(err))
+    }
     const stderr = new StderrTail()
     child.stderr?.setEncoding("utf8")
     child.stderr?.on("data", (chunk: string) => stderr.push(chunk))

@@ -342,6 +342,13 @@ describe("壊れた出力と中断", () => {
     )
   })
 
+  test("spawn が同期で例外を投げる定義は、StartError で失敗する", async () => {
+    const e = env([], { env: { A: `x${String.fromCharCode(0)}` } })
+    const err = await startError(startServer(e.def, e.root, T))
+    expect(err).toBeInstanceOf(StartError)
+    expect(err.failure).toBe("exited")
+  })
+
   test("起動中に signal が中断されたら、すぐに StartError で失敗し、プロセスが残らない", async () => {
     const e = env(["--fail=hang"])
     const controller = new AbortController()

@@ -37488,7 +37488,7 @@ import { homedir } from "node:os";
 import { extname, join } from "node:path";
 function unreadableNote(configs) {
   if (configs.length === 0) return "";
-  const list = configs.map((c) => `${c.path}: ${c.reason}`).join("; ");
+  const list = configs.map((c) => `${JSON.stringify(c.path)}: ${JSON.stringify(c.reason)}`).join("; ");
   return `\u58CA\u308C\u3066\u3044\u305F\u305F\u3081\u306B\u8AAD\u307F\u98DB\u3070\u3057\u305F\u8A2D\u5B9A: ${list}`;
 }
 __name(unreadableNote, "unreadableNote");
@@ -37631,9 +37631,21 @@ async function readConfigText(path3) {
   try {
     const stat2 = await handle.stat();
     if (!stat2.isFile()) throw new ConfigError(path3, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044");
-    if (stat2.size > MAX_CONFIG_BYTES)
+    const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        length,
+        buffer.length - length,
+        length
+      );
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    if (length > MAX_CONFIG_BYTES)
       throw new ConfigError(path3, "1MiB \u3092\u8D85\u3048\u3066\u3044\u308B");
-    return await handle.readFile("utf8");
+    return buffer.toString("utf8", 0, length);
   } finally {
     await handle.close();
   }
@@ -37651,8 +37663,8 @@ async function readConfig(path3, source) {
   let json2;
   try {
     json2 = JSON.parse(text);
-  } catch (e) {
-    throw new ConfigError(path3, `JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044: ${e.message}`);
+  } catch {
+    throw new ConfigError(path3, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
   }
   const parsed = fileSchema.safeParse(json2);
   if (!parsed.success) {
@@ -37676,7 +37688,8 @@ async function readConfig(path3, source) {
   for (const definition of definitions) {
     try {
       canonicalDefinition(definition);
-    } catch {
+    } catch (e) {
+      if (!(e instanceof TooDeepError)) throw e;
       throw new ConfigError(path3, `${definition.name}: \u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B`);
     }
   }
@@ -37725,11 +37738,20 @@ async function resolveCandidates(file2, locations) {
   return { candidates, unreadableConfigs };
 }
 __name(resolveCandidates, "resolveCandidates");
-function canonicalJson(value) {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+var MAX_DEPTH = 64;
+var TooDeepError = class extends Error {
+  static {
+    __name(this, "TooDeepError");
+  }
+};
+function canonicalJson(value, depth = 0) {
+  if (value !== null && typeof value === "object" && depth > MAX_DEPTH)
+    throw new TooDeepError();
+  if (Array.isArray(value))
+    return `[${value.map((v) => canonicalJson(v, depth + 1)).join(",")}]`;
   if (value !== null && typeof value === "object") {
     const o = value;
-    const members2 = Object.keys(o).filter((k) => o[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`);
+    const members2 = Object.keys(o).filter((k) => o[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k], depth + 1)}`);
     return `{${members2.join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";
@@ -37771,7 +37793,7 @@ function approvalKey(mainWorktree, def2) {
 ${canonicalDefinition(def2)}`).digest("hex");
 }
 __name(approvalKey, "approvalKey");
-var DISPLAY_UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\u3164\u115f\u1160\uffa0]/gu;
+var DISPLAY_UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\p{Mn}\p{Me}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 function displaySafe(json2) {
   return json2.replace(
     DISPLAY_UNSAFE,
@@ -38290,19 +38312,24 @@ var LanguageServer = class _LanguageServer {
     const { signal, preferLocalBin } = options;
     const inheritedPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path.delimiter).filter((entry) => path.isAbsolute(entry)).join(path.delimiter);
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
-    const child = spawn(definition.command, definition.args, {
-      cwd: root,
-      // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける
-      detached: true,
-      stdio: ["pipe", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        ...definition.env,
-        PATH: preferLocalBin ? [path.join(root, "node_modules", ".bin"), inheritedPath].join(
-          path.delimiter
-        ) : inheritedPath
-      }
-    });
+    let child;
+    try {
+      child = spawn(definition.command, definition.args, {
+        cwd: root,
+        // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける
+        detached: true,
+        stdio: ["pipe", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          ...definition.env,
+          PATH: preferLocalBin ? [path.join(root, "node_modules", ".bin"), inheritedPath].join(
+            path.delimiter
+          ) : inheritedPath
+        }
+      });
+    } catch (err) {
+      throw fail("exited", err instanceof Error ? err.message : String(err));
+    }
     const stderr = new StderrTail();
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk) => stderr.push(chunk));
@@ -38745,41 +38772,51 @@ var Pool = class {
     const failures = [];
     const failedKeys = [];
     const skipped = [];
-    for (let i = 0; i < end; i++) {
-      const candidate = candidates[i];
-      const key = keys[i];
-      if (running && (!needsApproval(candidate) || running.failed.has(key)))
-        continue;
-      if (this.aborter.signal.aborted) throw new PoolStoppedError();
-      const answered = refused.get(key);
-      if (answered) {
-        skipped.push({ definition: candidate, outcome: answered });
-        continue;
-      }
-      let entry = this.liveEntry(key);
-      if (!entry) {
-        const outcome = await options.approve(candidate);
+    if (running) running.active++;
+    try {
+      for (let i = 0; i < end; i++) {
+        const candidate = candidates[i];
+        const key = keys[i];
+        if (running && (!needsApproval(candidate) || running.failed.has(key)))
+          continue;
+        if (failedKeys.includes(key)) continue;
         if (this.aborter.signal.aborted) throw new PoolStoppedError();
-        if (outcome !== "approved") {
-          refused.set(key, outcome);
-          skipped.push({ definition: candidate, outcome });
+        const answered = needsApproval(candidate) ? refused.get(key) : void 0;
+        if (answered) {
+          skipped.push({ definition: candidate, outcome: answered });
           continue;
         }
-        entry = this.liveEntry(key) ?? this.startEntry(key, candidate, root, options.preferLocalBin);
+        let entry = this.liveEntry(key);
+        if (!entry) {
+          const outcome = await options.approve(candidate);
+          if (this.aborter.signal.aborted) throw new PoolStoppedError();
+          if (outcome !== "approved") {
+            refused.set(key, outcome);
+            skipped.push({ definition: candidate, outcome });
+            continue;
+          }
+          entry = this.liveEntry(key) ?? this.startEntry(key, candidate, root, options.preferLocalBin);
+        }
+        try {
+          const server = await entry.starting;
+          for (const failedKey of [...failedKeys, ...running?.failed ?? []])
+            entry.failed.add(failedKey);
+          return { entry, server, skipped };
+        } catch (err) {
+          if (!(err instanceof StartError)) throw err;
+          failures.push(err);
+          failedKeys.push(key);
+          running?.failed.add(key);
+        }
       }
-      try {
-        const server = await entry.starting;
-        for (const failedKey of failedKeys) entry.failed.add(failedKey);
-        return { entry, server, skipped };
-      } catch (err) {
-        if (!(err instanceof StartError)) throw err;
-        failures.push(err);
-        failedKeys.push(key);
-        running?.failed.add(key);
+    } finally {
+      if (running) {
+        running.active--;
+        running.lastDone = Date.now();
       }
     }
     if (running) {
-      if (running.server && !running.server.hasExited)
+      if (running.server && !running.server.hasExited && this.entries.get(keys[runningIndex]) === running)
         return { entry: running, server: running.server, skipped };
       return this.acquire(root, candidates, options, refused);
     }

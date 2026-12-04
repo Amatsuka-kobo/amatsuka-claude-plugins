@@ -32,7 +32,10 @@ export type ResolvedCandidates = {
 /** 読み飛ばした設定を、エラーの文面に添える1文にする。無ければ空文字 */
 export function unreadableNote(configs: UnreadableConfig[]): string {
   if (configs.length === 0) return ""
-  const list = configs.map((c) => `${c.path}: ${c.reason}`).join("; ")
+  // パスと理由は、リポジトリが決めた文字列を含む。JSON の形にして、行を偽装できなくする
+  const list = configs
+    .map((c) => `${JSON.stringify(c.path)}: ${JSON.stringify(c.reason)}`)
+    .join("; ")
   return `壊れていたために読み飛ばした設定: ${list}`
 }
 
@@ -205,9 +208,22 @@ async function readConfigText(path: string): Promise<string> {
   try {
     const stat = await handle.stat()
     if (!stat.isFile()) throw new ConfigError(path, "通常のファイルでない")
-    if (stat.size > MAX_CONFIG_BYTES)
+    // 大きさは、読んだバイト数で確かめる。/proc のファイルは、大きさを0と報告して長い内容を返す
+    const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1)
+    let length = 0
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        length,
+        buffer.length - length,
+        length
+      )
+      if (bytesRead === 0) break
+      length += bytesRead
+    }
+    if (length > MAX_CONFIG_BYTES)
       throw new ConfigError(path, "1MiB を超えている")
-    return await handle.readFile("utf8")
+    return buffer.toString("utf8", 0, length)
   } finally {
     await handle.close()
   }
@@ -229,8 +245,9 @@ async function readConfig(
   let json: unknown
   try {
     json = JSON.parse(text)
-  } catch (e) {
-    throw new ConfigError(path, `JSON として読めない: ${(e as Error).message}`)
+  } catch {
+    // 例外の文はファイルの先頭を含む。設定が別のファイルへのリンクのとき、その中身を理由に載せない
+    throw new ConfigError(path, "JSON として読めない")
   }
   const parsed = fileSchema.safeParse(json)
   if (!parsed.success) {
@@ -261,7 +278,8 @@ async function readConfig(
     try {
       // 鍵と表示に使う正規の JSON を作れない定義は、候補にしない
       canonicalDefinition(definition)
-    } catch {
+    } catch (e) {
+      if (!(e instanceof TooDeepError)) throw e
       throw new ConfigError(path, `${definition.name}: 入れ子が深すぎる`)
     }
   }
@@ -331,16 +349,24 @@ export async function resolveCandidates(
   return { candidates, unreadableConfigs }
 }
 
-/** キーを文字コードの順に並べ、空白を入れない JSON。配列の順は変えない */
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
+/** サーバー定義の入れ子の上限。定義そのものを0階層と数える */
+const MAX_DEPTH = 64
+
+class TooDeepError extends Error {}
+
+/** キーを文字コードの順に並べ、空白を入れない JSON。配列の順は変えない。MAX_DEPTH を超える入れ子は TooDeepError */
+function canonicalJson(value: unknown, depth = 0): string {
+  if (value !== null && typeof value === "object" && depth > MAX_DEPTH)
+    throw new TooDeepError()
+  if (Array.isArray(value))
+    return `[${value.map((v) => canonicalJson(v, depth + 1)).join(",")}]`
   if (value !== null && typeof value === "object") {
     // オブジェクトを作り直して JSON.stringify に渡すと、整数に見えるキーが数の順に並び替わる
     const o = value as Record<string, unknown>
     const members = Object.keys(o)
       .filter((k) => o[k] !== undefined)
       .sort()
-      .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k], depth + 1)}`)
     return `{${members.join(",")}}`
   }
   return JSON.stringify(value) ?? "null"

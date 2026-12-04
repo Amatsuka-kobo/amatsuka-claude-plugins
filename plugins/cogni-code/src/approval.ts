@@ -25,10 +25,11 @@ export function approvalKey(
 }
 
 // JSON.stringify がそのまま出力する文字のうち、表示を変え得るもの。
-// 制御文字・書式の文字・行と段落の区切り・私用と未割り当ての文字・対にならないサロゲートと、空白に見える字母。
-// 文字を列挙すると漏れるので、Unicode のカテゴリで指定する
+// 制御文字・書式の文字・行と段落の区切り・私用と未割り当ての文字・対にならないサロゲート・結合文字と、
+// 既定で表示されない文字(幅の無い文字、異体字セレクタ、空白に見える字母)、点字の空白。
+// 文字を列挙すると漏れるので、Unicode のカテゴリと性質で指定する
 const DISPLAY_UNSAFE =
-  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\u3164\u115f\u1160\uffa0]/gu
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\p{Mn}\p{Me}\p{Default_Ignorable_Code_Point}\u2800]/gu
 
 /** JSON の文字列に残る、表示を変え得る文字を \uXXXX の形に置き換える。BMP の外は、サロゲートペアの2つにする */
 function displaySafe(json: string): string {
