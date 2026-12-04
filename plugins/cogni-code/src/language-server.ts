@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process"
+import { realpathSync } from "node:fs"
 import path from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import type { ServerCapabilities } from "vscode-languageserver-protocol"
 import type { ServerDefinition } from "./config.js"
 import { JsonRpcConnection, JsonRpcError, METHOD_NOT_FOUND } from "./jsonrpc.js"
@@ -59,6 +60,8 @@ const STDERR_TAIL_LINES = 20
 /** 標準エラー出力の1行のうち、保持する末尾の文字数 */
 const STDERR_LINE_CHARS = 8192
 const MAX_OPEN_DOCUMENTS = 50
+/** 通知の uri からパスを引いた結果を持つ数 */
+const MAX_RESOLVED_URIS = 1000
 const MAX_RETRIES = 3
 const CONTENT_MODIFIED = -32801
 const SERVER_CANCELLED = -32802
@@ -91,6 +94,33 @@ type OpenDocument = {
   text: string
   /** 最後に使った順。大きいほど新しい */
   usedAt: number
+  /** 今の version を送った時点で、最後に受け取っていた診断の通知の通し番号 */
+  sentAfterSeq: number
+  /** 閉じた直後に開き直した文書なら true。次に内容を送るまで保つ */
+  reopened: boolean
+}
+
+/** 受け取った publishDiagnostics の1件 */
+export type Published = {
+  /** 通知の uri に当たる、開いている文書のパス。開いている文書に当たらない通知は、記録しない */
+  file: string
+  version: number | undefined
+  diagnostics: unknown[]
+  /** 受け取った順の通し番号。1始まり */
+  seq: number
+}
+
+/** 開いている文書の、今の状態 */
+export type DocumentState = {
+  /** 最後に送った version */
+  version: number
+  /** その version を送った時点で、最後に受け取っていた通知の通し番号。まだ無ければ0 */
+  sentAfterSeq: number
+  /**
+   * 閉じた直後に開き直した文書で、その後に内容を送っていなければ true。
+   * 文書を閉じたときに、version の無い空の通知を返す言語サーバーがある。その通知は、開き直した後に届く
+   */
+  reopened: boolean
 }
 
 /** 標準エラー出力の末尾の行だけを保持する。改行の無い長い出力は、行の末尾だけを残す */
@@ -130,6 +160,18 @@ export class LanguageServer {
   /** 文書ごとの version。閉じても消さず、増やし続ける */
   private readonly versions = new Map<string, number>()
   private useCounter = 0
+  /** 開いている文書の、最後に受け取った診断の通知 */
+  private readonly publishedByFile = new Map<string, Published>()
+  /** 開いている文書の uri からパスを引く */
+  private readonly openByUri = new Map<string, string>()
+  /** 通知の uri から、実体のパスを引いた結果。リンクを通る uri を、通知のたびに解決しないために持つ */
+  private readonly resolvedUris = new Map<string, string>()
+  /** 閉じた文書と、閉じた時刻。開き直しを見分けるために持つ */
+  private readonly closedAt = new Map<string, number>()
+  private publishSeq = 0
+  private sawVersioned = false
+  /** 次の診断の通知を待っている呼び出し */
+  private readonly publishWaiters = new Set<() => void>()
   private readonly notificationHandlers = new Map<
     string,
     Set<(params: unknown) => void>
@@ -164,6 +206,8 @@ export class LanguageServer {
       child.once("exit", () => {
         this.exitedFlag = true
         this.connection.close(new ServerExitedError(this.name))
+        // 通知を待っている呼び出しを、上限まで待たせない
+        for (const done of [...this.publishWaiters]) done()
         // 同じプロセスグループに残った子プロセスを止める
         this.kill("SIGKILL")
         resolve()
@@ -297,6 +341,40 @@ export class LanguageServer {
     return false
   }
 
+  /** file を開いていれば、その今の状態。開いていなければ undefined */
+  documentState(file: string): DocumentState | undefined {
+    const doc = this.documents.get(file)
+    if (!doc) return undefined
+    return {
+      version: this.versions.get(file) ?? 0,
+      sentAfterSeq: doc.sentAfterSeq,
+      reopened: doc.reopened
+    }
+  }
+
+  /** file の、最後に受け取った診断の通知。無ければ undefined */
+  published(file: string): Published | undefined {
+    return this.publishedByFile.get(file)
+  }
+
+  /** version 付きの診断の通知を一度でも受け取っていれば true */
+  get sawVersionedPublish(): boolean {
+    return this.sawVersioned
+  }
+
+  /** 次の publishDiagnostics を受け取るか、ms が過ぎるまで待つ */
+  waitForPublish(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        this.publishWaiters.delete(done)
+        resolve()
+      }
+      const timer = setTimeout(done, ms)
+      this.publishWaiters.add(done)
+    })
+  }
+
   /** $/progress の開始が終了より多ければ true */
   isBusy(): boolean {
     return this.progressDepth > 0
@@ -339,8 +417,11 @@ export class LanguageServer {
         uri,
         languageId,
         text,
-        usedAt: ++this.useCounter
+        usedAt: ++this.useCounter,
+        sentAfterSeq: this.publishSeq,
+        reopened: this.wasJustClosed(file)
       })
+      this.openByUri.set(uri, file)
       this.connection.notify("textDocument/didOpen", {
         textDocument: { uri, languageId, version, text }
       })
@@ -485,6 +566,8 @@ export class LanguageServer {
 
   private change(file: string, doc: OpenDocument, text: string): void {
     doc.text = text
+    doc.sentAfterSeq = this.publishSeq
+    doc.reopened = false
     this.connection.notify("textDocument/didChange", {
       textDocument: { uri: doc.uri, version: this.nextVersion(file) },
       contentChanges: [{ text }]
@@ -496,6 +579,12 @@ export class LanguageServer {
     const doc = this.documents.get(file)
     if (!doc) return
     this.documents.delete(file)
+    this.openByUri.delete(doc.uri)
+    // 閉じた文書の通知は持たない。プロジェクト全体の診断を送る言語サーバーで、記録が増え続けない
+    this.publishedByFile.delete(file)
+    // 記録が増え続けないよう、上限に達したらすべて消す。消えても、version の無い空の通知が「指摘なし」になることは無い
+    if (this.closedAt.size >= MAX_RESOLVED_URIS) this.closedAt.clear()
+    this.closedAt.set(file, Date.now())
     this.connection.notify("textDocument/didClose", {
       textDocument: { uri: doc.uri }
     })
@@ -568,7 +657,60 @@ export class LanguageServer {
       else if (kind === "end")
         this.progressDepth = Math.max(0, this.progressDepth - 1)
     }
+    // 他のハンドラより先に記録する。ハンドラが published を読める
+    if (method === "textDocument/publishDiagnostics") this.recordPublish(params)
     for (const handler of this.notificationHandlers.get(method) ?? [])
       handler(params)
+  }
+
+  /** file を、待ち1回の上限より短い時間の前に閉じていれば true。記録は消す */
+  private wasJustClosed(file: string): boolean {
+    const at = this.closedAt.get(file)
+    this.closedAt.delete(file)
+    return at !== undefined && Date.now() - at < this.timings.pushWaitMs
+  }
+
+  /** 通知の uri から、開いている文書のパスを引く。開いていなければ undefined */
+  private openFileOf(uri: string): string | undefined {
+    const direct = this.openByUri.get(uri)
+    if (direct !== undefined) return direct
+    let file = this.resolvedUris.get(uri)
+    if (file === undefined) {
+      try {
+        // 通知の uri は、リンクを通るパスのことがある。文書と照合できるよう、実体のパスに直す
+        file = realpathSync(fileURLToPath(uri))
+      } catch {
+        // file: でない uri と、消えたファイル
+        file = ""
+      }
+      // 言語サーバーが多数の uri を送っても、増え続けないようにする
+      if (this.resolvedUris.size >= MAX_RESOLVED_URIS) this.resolvedUris.clear()
+      this.resolvedUris.set(uri, file)
+    }
+    return this.documents.has(file) ? file : undefined
+  }
+
+  private recordPublish(params: unknown): void {
+    const p = params as
+      | { uri?: unknown; version?: unknown; diagnostics?: unknown }
+      | undefined
+    if (typeof p?.uri !== "string") return
+    const version = typeof p.version === "number" ? p.version : undefined
+    // どの文書の通知でも、version を付ける言語サーバーだと分かる
+    if (version !== undefined) this.sawVersioned = true
+    const file = this.openFileOf(p.uri)
+    // 開いていない文書の通知は記録しない
+    if (file === undefined) return
+    // version 付きの通知を送る言語サーバーでは、version の無い通知を捨てる。文書を閉じたときの空の通知がこれに当たる
+    if (version === undefined && this.sawVersioned) return
+    // 診断が配列でない通知は、空の診断として扱わない。「指摘なし」と取り違えない
+    if (!Array.isArray(p.diagnostics)) return
+    this.publishedByFile.set(file, {
+      file,
+      version,
+      diagnostics: p.diagnostics,
+      seq: ++this.publishSeq
+    })
+    for (const done of [...this.publishWaiters]) done()
   }
 }

@@ -194,7 +194,7 @@ test("withDocument は、同期した文書と同じ text を fn に渡す", asy
   expect(opened?.in?.params.textDocument.text).toBe(doc.text)
 })
 
-test("lines は LF で分け、行末の CR を含まない", async () => {
+test("lines は、CR LF と LF で分け、行末の CR を含まない", async () => {
   const repo = mkRepo()
   const file = path.join(repo.root, "a.txt")
   fs.writeFileSync(file, "a\r\nb\nc")
@@ -798,4 +798,239 @@ test("同時の呼び出しでは、ダイアログが1つだけ出て、プロ�
   )
   expect(new Set(pids).size).toBe(1)
   expect(calls).toBe(1)
+})
+
+/** 偽の言語サーバーが受け取った、method の通知の params を返す */
+function receivedBy(
+  logPath: string,
+  method: string
+): Record<string, unknown>[] {
+  if (!fs.existsSync(logPath)) return []
+  return fs
+    .readFileSync(logPath, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map(
+      (line) =>
+        JSON.parse(line) as {
+          in?: { method: string; params: Record<string, unknown> }
+        }
+    )
+    .filter((entry) => entry.in?.method === method)
+    .map((entry) => entry.in?.params as Record<string, unknown>)
+}
+
+const WATCH = "workspace/didChangeWatchedFiles"
+
+/** ユーザーの設定の偽の言語サーバーが .txt に答える Context を作る */
+function watching(args: string[]) {
+  const repo = mkRepo(JSON.stringify({ lspServers: {} }))
+  const logPath = path.join(mkdir(), "user.jsonl")
+  const c = context(
+    roots(async () => [repo.root]),
+    {
+      CLAUDE_CONFIG_DIR: mkUserDir(fakeConfig(logPath, { args }))
+    }
+  )
+  const file = mkFile(repo)
+  /** 呼び出しを1回行い、登録が届くのを待つ */
+  const call = (registered = true) =>
+    c.withDocument(file, async (doc) => {
+      const deadline = Date.now() + 2000
+      while (registered && !doc.server.hasRegistration(WATCH)) {
+        if (Date.now() > deadline) throw new Error("登録が届かなかった")
+        await sleep(10)
+      }
+      return doc
+    })
+  /** 受け取った通知の変更を、ルートからの相対パスと種類の組にする */
+  const changes = () =>
+    receivedBy(logPath, WATCH).map((params) =>
+      (params.changes as { uri: string; type: number }[]).map((change) => [
+        path.relative(repo.root, fileURLToPath(change.uri)),
+        change.type
+      ])
+    )
+  return { repo, c, file, call, changes, logPath }
+}
+
+test("didChangeWatchedFiles を登録した言語サーバーに、前回の後に変わったファイルを通知する", async () => {
+  const w = watching([`--register=${WATCH}`])
+  await w.call()
+  fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
+  await w.call()
+  await sleep(50)
+  expect(w.changes()).toEqual([[["b.txt", 1]]])
+})
+
+test("最初の呼び出しでも、その後の呼び出しでも、変わったファイルが無ければ通知しない", async () => {
+  const w = watching([`--register=${WATCH}`])
+  await w.call()
+  await w.call()
+  await sleep(50)
+  expect(w.changes()).toEqual([])
+})
+
+test("言語サーバーの起動の間に変わったファイルを通知する", async () => {
+  const w = watching([`--register=${WATCH}`, "--init-delay=300"])
+  const first = w.call()
+  await sleep(150)
+  fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
+  await first
+  await w.call()
+  await sleep(50)
+  expect(w.changes().flat()).toEqual([["b.txt", 1]])
+})
+
+test("起動中の言語サーバーに後から合流した呼び出しが先に進んでも、起動の直前の状態を基準にする", async () => {
+  const w = watching([`--register=${WATCH}`, "--init-delay=300"])
+  const first = w.call()
+  await sleep(100)
+  const second = w.call()
+  await sleep(50)
+  fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
+  await Promise.all([first, second])
+  await w.call()
+  await sleep(50)
+  expect(w.changes().flat()).toEqual([["b.txt", 1]])
+})
+
+test("登録していない言語サーバーには通知しない", async () => {
+  const w = watching([])
+  await w.call(false)
+  fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
+  await w.call(false)
+  await sleep(50)
+  expect(w.changes()).toEqual([])
+})
+
+test("登録していない間の変更は、登録された後の呼び出しでまとめて通知する", async () => {
+  const w = watching([])
+  await w.call(false)
+  fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
+  const doc = await w.call(false)
+  fs.writeFileSync(path.join(w.repo.root, "c.txt"), "new")
+  doc.server.notify("$/test/register-watch", {})
+  await w.call()
+  await sleep(50)
+  expect(w.changes()).toEqual([
+    [
+      ["b.txt", 1],
+      ["c.txt", 1]
+    ]
+  ])
+  // 通知した後は、基準が進む
+  await w.call()
+  await sleep(50)
+  expect(w.changes()).toHaveLength(1)
+})
+
+test("通知は、対象の文書の同期の後に送る", async () => {
+  const w = watching([`--register=${WATCH}`])
+  await w.call()
+  fs.writeFileSync(w.file, "changed")
+  fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
+  await w.call()
+  await sleep(50)
+  const methods = fs
+    .readFileSync(w.logPath, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => (JSON.parse(line) as { in?: { method: string } }).in?.method)
+  expect(methods.indexOf("textDocument/didChange")).toBeGreaterThan(-1)
+  expect(methods.indexOf(WATCH)).toBeGreaterThan(
+    methods.indexOf("textDocument/didChange")
+  )
+})
+
+test("通知の uri は file: の URI で、日本語のファイル名を含められる", async () => {
+  const w = watching([`--register=${WATCH}`])
+  await w.call()
+  fs.writeFileSync(path.join(w.repo.root, "日本語.txt"), "new")
+  await w.call()
+  await sleep(50)
+  expect(w.changes()).toEqual([[["日本語.txt", 1]]])
+})
+
+test("lines は、CR だけの改行でも分ける", async () => {
+  const repo = mkRepo()
+  const file = path.join(repo.root, "a.txt")
+  fs.writeFileSync(file, "a\rb\r\nc\nd")
+  const c = context(roots(async () => [repo.root]))
+  expect(await c.withDocument(file, async (d) => d.lines)).toEqual([
+    "a",
+    "b",
+    "c",
+    "d"
+  ])
+})
+
+test("変わったファイルを通知した呼び出しでは、sync.sentAny が true になる", async () => {
+  const w = watching([`--register=${WATCH}`])
+  await w.call()
+  expect((await w.call()).sync.sentAny).toBe(false)
+  fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
+  expect((await w.call()).sync.sentAny).toBe(true)
+})
+
+test("信頼しないワークスペースでは、git の状態を取らない", async () => {
+  // git status は、リポジトリの設定 core.fsmonitor のコマンドを実行する
+  const session = mkRepo(JSON.stringify({ lspServers: {} }))
+  const other = path.join(session.root, "vendor", "other")
+  fs.mkdirSync(other, { recursive: true })
+  git(other, "init", "-b", "main")
+  const marker = path.join(mkdir(), "ran")
+  const hook = path.join(mkdir(), "hook.sh")
+  fs.writeFileSync(hook, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 })
+  git(other, "config", "core.fsmonitor", hook)
+  const logPath = path.join(mkdir(), "user.jsonl")
+  const c = context(
+    roots(async () => [session.root]),
+    {
+      CLAUDE_CONFIG_DIR: mkUserDir(
+        fakeConfig(logPath, { args: [`--register=${WATCH}`] })
+      )
+    }
+  )
+  const file = path.join(other, "a.txt")
+  fs.writeFileSync(file, "x")
+  const call = () =>
+    c.withDocument(file, async (doc) => {
+      const deadline = Date.now() + 2000
+      while (!doc.server.hasRegistration(WATCH) && Date.now() < deadline)
+        await sleep(10)
+      return doc
+    })
+  await call()
+  fs.writeFileSync(path.join(other, "b.txt"), "new")
+  const doc = await call()
+  await sleep(50)
+  expect(fs.existsSync(marker)).toBe(false)
+  // 変わったファイルは伝えない。伝えていないことを、呼び出し元が知れる
+  expect(receivedBy(logPath, WATCH)).toEqual([])
+  expect(doc.changesTracked).toBe(false)
+})
+
+test("セッションのリポジトリでは、changesTracked が true になる", async () => {
+  const w = watching([`--register=${WATCH}`])
+  expect((await w.call()).changesTracked).toBe(true)
+})
+
+test("順番を待つ間に言語サーバーが終了した呼び出しのエラーからも、文書の情報を引ける", async () => {
+  const repo = mkRepo()
+  const c = context(roots(async () => [repo.root]))
+  const file = mkFile(repo)
+  const first = c
+    .withDocument(file, async (doc) => {
+      await sleep(1000)
+      process.kill(doc.server.pid, "SIGKILL")
+      await sleep(300)
+    })
+    .catch((e) => e)
+  await sleep(100)
+  const err = await c.withDocument(file, async () => 1).catch((e) => e)
+  await first
+  expect(err).toBeInstanceOf(Error)
+  expect(c.documentInfoOf(err)?.definition.name).toBe("fake")
+  expect(c.documentInfoOf(err)?.file).toBe(file)
 })

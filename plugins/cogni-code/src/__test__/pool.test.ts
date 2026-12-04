@@ -812,3 +812,63 @@ test("承認を待つ間に予備が終了して選び直すとき、この呼�
   expect(next).not.toBe(spare)
   expect(calls.filter((name) => name === "f")).toHaveLength(2)
 })
+
+test("beforeStart は、起動する候補ごとに、承認の後、起動の前に1度呼ばれる", async () => {
+  const p = pool()
+  const log = path.join(mkdir(), "a.jsonl")
+  const a = def("a", [`--log=${log}`])
+  const events: string[] = []
+  await p.run(mkdir(), [a], async () => 1, {
+    approve: async (d) => {
+      events.push(`approve:${d.name}`)
+      return "approved"
+    },
+    beforeStart: async (d) => {
+      events.push(`before:${d.name}:${fs.existsSync(log)}`)
+    }
+  })
+  expect(events).toEqual(["approve:a", "before:a:false"])
+  expect(fs.existsSync(log)).toBe(true)
+})
+
+test("起動に失敗して次の候補へ進むと、次の候補でも beforeStart が呼ばれる", async () => {
+  const p = pool()
+  const called: string[] = []
+  await p.run(mkdir(), [def("bad", ["--fail=exit"]), def("b")], async () => 1, {
+    beforeStart: async (d) => {
+      called.push(d.name)
+    }
+  })
+  expect(called).toEqual(["bad", "b"])
+})
+
+test("稼働中の候補を使う呼び出しと、承認されなかった候補では、beforeStart を呼ばない", async () => {
+  const p = pool()
+  const root = mkdir()
+  const called: string[] = []
+  const options = {
+    approve: async (d: ServerDefinition): Promise<ApprovalOutcome> =>
+      d.source === "project" ? "declined" : "approved",
+    beforeStart: async (d: ServerDefinition) => {
+      called.push(d.name)
+    }
+  }
+  const candidates = [def("p", [], { source: "project" }), def("b")]
+  await p.run(root, candidates, async () => 1, options)
+  await p.run(root, candidates, async () => 1, options)
+  expect(called).toEqual(["b"])
+})
+
+test("beforeStart を待つ間に他の呼び出しが同じ候補を起動しても、プロセスは1つになる", async () => {
+  const p = pool()
+  const root = mkdir()
+  const candidates = [def("a")]
+  const pids = await Promise.all(
+    [1, 2, 3].map(() =>
+      p.run(root, candidates, async (s) => s.pid, {
+        beforeStart: () => sleep(50)
+      })
+    )
+  )
+  expect(new Set(pids).size).toBe(1)
+})
