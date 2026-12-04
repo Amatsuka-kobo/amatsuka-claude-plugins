@@ -294,6 +294,68 @@ test("許可ディレクトリの下に clone した別のリポジトリでは�
   expect(fs.existsSync(marker)).toBe(false)
 })
 
+/** ユーザーの設定で、.txt を偽の言語サーバーに対応させる */
+function userConfig(logPath: string): string {
+  const dir = mkdir()
+  fs.writeFileSync(
+    path.join(dir, "cogni-code.json"),
+    JSON.stringify({
+      lspServers: {
+        userfake: {
+          command: process.execPath,
+          args: [FAKE, `--log=${logPath}`],
+          extensionToLanguage: { ".txt": "plaintext" }
+        }
+      }
+    })
+  )
+  return dir
+}
+
+const bootPath = (logPath: string): string[] =>
+  (
+    JSON.parse(fs.readFileSync(logPath, "utf8").split("\n")[0] as string) as {
+      boot: { env: { PATH: string } }
+    }
+  ).boot.env.PATH.split(path.delimiter)
+
+test("許可ディレクトリの下の別のリポジトリでは、PATH の先頭に node_modules/.bin を加えない", async () => {
+  const session = mkRepo()
+  const nested = path.join(session.root, "vendor", "third-party")
+  fs.mkdirSync(nested, { recursive: true })
+  git(nested, "init", "-b", "main")
+  const file = path.join(nested, "a.txt")
+  fs.writeFileSync(file, "x")
+  const logPath = path.join(mkdir(), "user.log")
+  const c = context(
+    roots(async () => [session.root]),
+    {
+      CLAUDE_CONFIG_DIR: userConfig(logPath)
+    }
+  )
+  expect(await c.withDocument(file, async (d) => d.server.name)).toBe(
+    "userfake"
+  )
+  expect(bootPath(logPath)[0]).not.toBe(
+    path.join(nested, "node_modules", ".bin")
+  )
+})
+
+test("worktree では、worktree のプロジェクトの設定と node_modules/.bin を使う", async () => {
+  const session = mkRepo()
+  git(session.root, "add", ".claude/cogni-code.json")
+  git(session.root, "commit", "-m", "config")
+  const wt = path.join(mkdir(), "wt")
+  git(session.root, "worktree", "add", wt)
+  const file = path.join(wt, "a.txt")
+  fs.writeFileSync(file, "x")
+  const c = context(roots(async () => [session.root]))
+  expect(await c.withDocument(file, async (d) => d.server.name)).toBe("fake")
+  expect(bootPath(session.logPath)[0]).toBe(
+    path.join(wt, "node_modules", ".bin")
+  )
+})
+
 test("順番を待つ間に親ディレクトリがシンボリックリンクに替わったら、読まずに WorkspaceError", async () => {
   const repo = mkRepo()
   const a = path.join(repo.root, "a.txt")

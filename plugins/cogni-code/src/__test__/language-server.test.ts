@@ -9,7 +9,8 @@ import { JsonRpcError, JsonRpcTimeoutError } from "../jsonrpc.js"
 import {
   LanguageServer,
   ServerExitedError,
-  StartError
+  StartError,
+  type StartOptions
 } from "../language-server.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 
@@ -29,6 +30,18 @@ type LogEntry = {
   in?: { method: string; params: Record<string, unknown> }
   reply?: { method: string; result?: unknown; error?: { code: number } }
 }
+
+/** preferLocalBin を省いたら true で起動する、テスト用の入口 */
+const startServer = (
+  def: ServerDefinition,
+  root: string,
+  timings: Timings,
+  options: Partial<StartOptions> = {}
+) =>
+  LanguageServer.start(def, root, timings, {
+    preferLocalBin: true,
+    ...options
+  })
 
 const started: LanguageServer[] = []
 const dirs: string[] = []
@@ -84,7 +97,7 @@ async function start(
   timings: Timings = T
 ): Promise<Env & { server: LanguageServer }> {
   const e = env(args, overrides)
-  const server = await LanguageServer.start(e.def, e.root, timings)
+  const server = await startServer(e.def, e.root, timings)
   started.push(server)
   return { ...e, server }
 }
@@ -163,7 +176,7 @@ describe("起動", () => {
 
   test("preferLocalBin が false なら、PATH の先頭に node_modules/.bin を加えない", async () => {
     const e = env()
-    const server = await LanguageServer.start(e.def, e.root, T, {
+    const server = await startServer(e.def, e.root, T, {
       preferLocalBin: false
     })
     started.push(server)
@@ -204,7 +217,7 @@ describe("起動", () => {
 
   test("コマンドが無ければ StartError で failure は not-found、detail はコマンド名", async () => {
     const e = env([], { command: "cogni-code-no-such-command" })
-    const err = await startError(LanguageServer.start(e.def, e.root, T))
+    const err = await startError(startServer(e.def, e.root, T))
     expect(err).toBeInstanceOf(StartError)
     expect(err.failure).toBe("not-found")
     expect(err.detail).toBe("cogni-code-no-such-command")
@@ -213,19 +226,19 @@ describe("起動", () => {
 
   test("--fail=exit は failure exited、--fail=hang は timeout", async () => {
     const a = env(["--fail=exit"])
-    expect(
-      (await startError(LanguageServer.start(a.def, a.root, T))).failure
-    ).toBe("exited")
+    expect((await startError(startServer(a.def, a.root, T))).failure).toBe(
+      "exited"
+    )
     const b = env(["--fail=hang"])
     const err = await startError(
-      LanguageServer.start(b.def, b.root, { ...T, startupMs: 200 })
+      startServer(b.def, b.root, { ...T, startupMs: 200 })
     )
     expect(err.failure).toBe("timeout")
   })
 
   test("--fail=init-error は initialize-error で、detail が boom を含む", async () => {
     const e = env(["--fail=init-error", "--stderr-lines=3"])
-    const err = await startError(LanguageServer.start(e.def, e.root, T))
+    const err = await startError(startServer(e.def, e.root, T))
     expect(err.failure).toBe("initialize-error")
     expect(err.detail).toContain("boom")
     expect(err.detail).toContain("line 3")
@@ -235,7 +248,7 @@ describe("起動", () => {
     const e = env(["--fail=hang"], { startupTimeout: 100 })
     const began = Date.now()
     const err = await startError(
-      LanguageServer.start(e.def, e.root, { ...T, startupMs: 10_000 })
+      startServer(e.def, e.root, { ...T, startupMs: 10_000 })
     )
     expect(err.failure).toBe("timeout")
     expect(Date.now() - began).toBeLessThan(1000)
@@ -243,7 +256,7 @@ describe("起動", () => {
 
   test("--stderr-lines=5000 と --fail=exit で、detail は line 4981 から line 5000 の20行", async () => {
     const e = env(["--fail=exit", "--stderr-lines=5000"])
-    const err = await startError(LanguageServer.start(e.def, e.root, T))
+    const err = await startError(startServer(e.def, e.root, T))
     const expected = Array.from(
       { length: 20 },
       (_, i) => `line ${4981 + i}`
@@ -275,7 +288,7 @@ describe("子プロセスを持つ言語サーバー", () => {
 
   test("子プロセスが標準出力を持ち続けても、本体の終了を検知する", async () => {
     const e = wrapped([], false)
-    const server = await LanguageServer.start(e.def, e.root, T)
+    const server = await startServer(e.def, e.root, T)
     started.push(server)
     server.notify("$/test/exit", null)
     expect(await within(server.exited, 1000)).not.toBe("timeout")
@@ -292,7 +305,7 @@ describe("子プロセスを持つ言語サーバー", () => {
       ["--hang=shutdown", "--ignore-exit", "--ignore-sigterm"],
       true
     )
-    const server = await LanguageServer.start(e.def, e.root, T)
+    const server = await startServer(e.def, e.root, T)
     started.push(server)
     expect(await within(server.stop(), T.stopStepMs * 4 + 1500)).not.toBe(
       "timeout"
@@ -303,7 +316,7 @@ describe("子プロセスを持つ言語サーバー", () => {
   test("別のセッションへ抜けた子プロセスが残っても、起動の失敗が上限で返る", async () => {
     const e = wrapped(["--fail=hang"], true)
     const result = await within(
-      startError(LanguageServer.start(e.def, e.root, { ...T, startupMs: 300 })),
+      startError(startServer(e.def, e.root, { ...T, startupMs: 300 })),
       2000
     )
     expect(result).not.toBe("timeout")
@@ -314,7 +327,7 @@ describe("子プロセスを持つ言語サーバー", () => {
 describe("壊れた出力と中断", () => {
   test("改行の無い長い標準エラー出力でも、detail は短い", async () => {
     const e = env(["--fail=exit", "--stderr-bytes=2000000"])
-    const err = await startError(LanguageServer.start(e.def, e.root, T))
+    const err = await startError(startServer(e.def, e.root, T))
     expect(err.failure).toBe("exited")
     expect(err.detail.length).toBeLessThan(200_000)
     expect(err.detail.endsWith("x")).toBe(true)
@@ -332,7 +345,7 @@ describe("壊れた出力と中断", () => {
     const e = env(["--fail=hang"])
     const controller = new AbortController()
     const pending = startError(
-      LanguageServer.start(e.def, e.root, T, { signal: controller.signal })
+      startServer(e.def, e.root, T, { signal: controller.signal })
     )
     await until(() => e.log().length > 0)
     const pid = e.log()[0]?.boot?.pid as number
@@ -356,6 +369,93 @@ describe("壊れた出力と中断", () => {
     expect(received(log(), "textDocument/didClose")).toEqual([
       { textDocument: { uri: pathToFileURL(a).href } }
     ])
+  })
+})
+
+describe("信頼しない入力", () => {
+  test("PATH の空の要素と相対パスの要素を、子プロセスに渡さない", async () => {
+    const original = process.env.PATH
+    const nodeDir = path.dirname(process.execPath)
+    process.env.PATH = [
+      "",
+      "./node_modules/.bin",
+      "rel/bin",
+      nodeDir,
+      "/usr/bin",
+      ""
+    ].join(path.delimiter)
+    try {
+      const untrusted = env()
+      const a = await startServer(untrusted.def, untrusted.root, T, {
+        preferLocalBin: false
+      })
+      started.push(a)
+      expect(untrusted.log()[0]?.boot?.env.PATH?.split(path.delimiter)).toEqual(
+        [nodeDir, "/usr/bin"]
+      )
+      const trusted = env()
+      const b = await startServer(trusted.def, trusted.root, T, {
+        preferLocalBin: true
+      })
+      started.push(b)
+      expect(trusted.log()[0]?.boot?.env.PATH?.split(path.delimiter)).toEqual([
+        path.join(trusted.root, "node_modules", ".bin"),
+        nodeDir,
+        "/usr/bin"
+      ])
+    } finally {
+      process.env.PATH = original
+    }
+  })
+
+  test("サーバー定義の env の PATH からも、絶対パスでない要素を除く", async () => {
+    const e = env([], {
+      env: { PATH: `:rel:${path.dirname(process.execPath)}` }
+    })
+    const server = await startServer(e.def, e.root, T, {
+      preferLocalBin: false
+    })
+    started.push(server)
+    expect(e.log()[0]?.boot?.env.PATH).toBe(path.dirname(process.execPath))
+  })
+
+  test("開いている文書がシンボリックリンクに替わったら、リンク先を読まずに didClose を送る", async () => {
+    const { server, root, log } = await start()
+    const outside = path.join(mkdir(), "secret.txt")
+    fs.writeFileSync(outside, "SECRET-OUTSIDE")
+    const a = write(root, "a.txt", "a1")
+    const b = write(root, "b.txt", "b1")
+    await server.sync(a, "plaintext", "a1")
+    fs.rmSync(a)
+    fs.symlinkSync(outside, a)
+    await server.sync(b, "plaintext", "b1")
+    await server.request("test/echo", null)
+    expect(received(log(), "textDocument/didChange")).toEqual([])
+    expect(received(log(), "textDocument/didClose")).toEqual([
+      { textDocument: { uri: pathToFileURL(a).href } }
+    ])
+    expect(JSON.stringify(log())).not.toContain("SECRET-OUTSIDE")
+  })
+
+  test("save が includeText を宣言していれば、didSave に text を付ける", async () => {
+    const { server, root, log } = await start(["--save-include-text"])
+    const file = write(root, "a.txt", "one")
+    await server.sync(file, "plaintext", "one")
+    await server.request("test/echo", null)
+    expect(received(log(), "textDocument/didSave")).toEqual([
+      { textDocument: { uri: pathToFileURL(file).href }, text: "one" }
+    ])
+  })
+
+  test("initialize のエラーを返した直後に終了しても、エラーの文面を取りこぼさない", async () => {
+    for (let i = 0; i < 30; i++) {
+      const e = env(["--fail=init-error-exit"])
+      const err = await startError(
+        startServer(e.def, e.root, T, { preferLocalBin: true })
+      )
+      expect(err.failure).toBe("initialize-error")
+      expect(err.detail).toContain("boom")
+    }
   })
 })
 

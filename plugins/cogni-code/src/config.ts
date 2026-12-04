@@ -140,7 +140,7 @@ export function configLocations(
   root: string,
   mainWorktree: string,
   env: NodeJS.ProcessEnv,
-  trusted = true
+  trusted: boolean
 ): ConfigLocations {
   const userDir = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude")
   const user = join(userDir, "cogni-code.json")

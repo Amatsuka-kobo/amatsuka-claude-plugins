@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, expect, test } from "vitest"
 import type { ServerDefinition } from "../config.js"
 import { type LanguageServer, ServerExitedError } from "../language-server.js"
-import { AllCandidatesFailedError, Pool } from "../pool.js"
+import { AllCandidatesFailedError, Pool, PoolStoppedError } from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 
 const FAKE = fileURLToPath(
@@ -37,8 +37,20 @@ function mkdir(): string {
   return dir
 }
 
-function pool(timings: Timings = T): Pool {
-  const p = new Pool(timings)
+/** preferLocalBin を省いたら true で呼ぶ、テスト用の Pool */
+class TestPool extends Pool {
+  override run<R>(
+    root: string,
+    candidates: ServerDefinition[],
+    fn: (server: LanguageServer) => Promise<R>,
+    preferLocalBin = true
+  ): Promise<R> {
+    return super.run(root, candidates, fn, preferLocalBin)
+  }
+}
+
+function pool(timings: Timings = T): TestPool {
+  const p = new TestPool(timings)
   pools.push(p)
   return p
 }
@@ -58,7 +70,7 @@ function def(
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-const pidOf = (p: Pool, root: string, candidates: ServerDefinition[]) =>
+const pidOf = (p: TestPool, root: string, candidates: ServerDefinition[]) =>
   p.run(root, candidates, async (server) => server.pid)
 const isAlive = (pid: number): boolean => {
   try {
@@ -234,10 +246,20 @@ test("候補の切り替え中に stopAll を呼ぶと、すぐに終わり、�
   await p.stopAll()
   // 起動の上限(2秒)を待たずに終わる
   expect(Date.now() - began).toBeLessThan(1000)
-  expect(await result).toBeInstanceOf(Error)
+  expect(await result).toBeInstanceOf(PoolStoppedError)
   await sleep(300)
   expect(fs.existsSync(marker)).toBe(false)
   expect(isAlive(firstPid)).toBe(false)
+})
+
+test("最後の候補の起動中に stopAll を呼ぶと、候補の全滅ではなく PoolStoppedError で失敗する", async () => {
+  const p = pool()
+  const result = p
+    .run(mkdir(), [def("only", ["--fail=hang"])], async () => 1, true)
+    .catch((e: unknown) => e)
+  await sleep(150)
+  await p.stopAll()
+  expect(await result).toBeInstanceOf(PoolStoppedError)
 })
 
 test("待機中の run も ServerExitedError ですぐに失敗する", async () => {

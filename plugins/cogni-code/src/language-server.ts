@@ -1,10 +1,10 @@
 import { type ChildProcess, spawn } from "node:child_process"
-import fs from "node:fs/promises"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import type { ServerCapabilities } from "vscode-languageserver-protocol"
 import type { ServerDefinition } from "./config.js"
 import { JsonRpcConnection, JsonRpcError, METHOD_NOT_FOUND } from "./jsonrpc.js"
+import { readRegularFile } from "./read-file.js"
 import type { Timings } from "./timings.js"
 
 export type StartFailure =
@@ -41,8 +41,11 @@ export class ServerExitedError extends Error {
 export type StartOptions = {
   /** 中断されたら、起動中のプロセスを止めて StartError で失敗する */
   signal?: AbortSignal
-  /** ワークスペースの node_modules/.bin を PATH の先頭に加える。既定は true */
-  preferLocalBin?: boolean
+  /**
+   * ワークスペースの node_modules/.bin を PATH の先頭に加えるか。
+   * セッションのリポジトリとその worktree でだけ true にする。渡し忘れを型で止めるため、既定を持たない
+   */
+  preferLocalBin: boolean
 }
 
 export type SyncResult = {
@@ -149,7 +152,7 @@ export class LanguageServer {
       // biome-ignore lint/style/noNonNullAssertion: stdio を pipe で起動している
       child.stdin!,
       // 出力が壊れた言語サーバーは読み続けられない。止めて、次の呼び出しで起動し直させる
-      () => this.kill("SIGKILL")
+      { onBroken: () => this.kill("SIGKILL"), bodyTimeoutMs: timings.requestMs }
     )
     this.connection.onRequest((method, params) => this.answer(method, params))
     this.connection.onNotification((method, params) =>
@@ -171,10 +174,15 @@ export class LanguageServer {
     definition: ServerDefinition,
     root: string,
     timings: Timings,
-    options: StartOptions = {}
+    options: StartOptions
   ): Promise<LanguageServer> {
-    const { signal, preferLocalBin = true } = options
-    const inheritedPath = definition.env?.PATH ?? process.env.PATH ?? ""
+    const { signal, preferLocalBin } = options
+    // カレントディレクトリがワークスペースルートになるので、PATH の空の要素と相対パスの要素は
+    // ワークスペースの中を指す。信頼しないリポジトリの実行ファイルを起動しないよう、絶対パスだけを渡す
+    const inheritedPath = (definition.env?.PATH ?? process.env.PATH ?? "")
+      .split(path.delimiter)
+      .filter((entry) => path.isAbsolute(entry))
+      .join(path.delimiter)
     const fail = (failure: StartFailure, detail: string) =>
       new StartError(definition.name, definition.command, failure, detail)
     const child = spawn(definition.command, definition.args, {
@@ -300,10 +308,8 @@ export class LanguageServer {
       if (openFile === file) continue
       let current: string | undefined
       try {
-        // 通常のファイルでなくなった文書(FIFO など)は、読むと止まるので消えたものとして扱う
-        if ((await fs.stat(openFile)).isFile()) {
-          current = (await fs.readFile(openFile)).toString("utf8")
-        }
+        // FIFO やリンクに替わった文書は、読まずに消えたものとして扱う
+        current = await readRegularFile(openFile)
       } catch {
         current = undefined
       }
@@ -331,7 +337,7 @@ export class LanguageServer {
       this.connection.notify("textDocument/didOpen", {
         textDocument: { uri, languageId, version, text }
       })
-      this.saved(uri)
+      this.saved(uri, text)
       opened = true
       sentAny = true
     } else {
@@ -476,7 +482,7 @@ export class LanguageServer {
       textDocument: { uri: doc.uri, version: this.nextVersion(file) },
       contentChanges: [{ text }]
     })
-    this.saved(doc.uri)
+    this.saved(doc.uri, text)
   }
 
   private close(file: string): void {
@@ -489,11 +495,15 @@ export class LanguageServer {
   }
 
   /** 言語サーバーが保存の通知を受けると宣言していれば didSave を送る。送る内容はディスクと同じである */
-  private saved(uri: string): void {
+  private saved(uri: string, text: string): void {
     const sync = this.capabilitiesValue.textDocumentSync
-    if (typeof sync === "object" && sync !== null && sync.save) {
-      this.connection.notify("textDocument/didSave", { textDocument: { uri } })
-    }
+    if (typeof sync !== "object" || sync === null || !sync.save) return
+    // includeText を宣言した言語サーバーには、本文を付ける決まりである
+    const includeText = typeof sync.save === "object" && sync.save.includeText
+    this.connection.notify("textDocument/didSave", {
+      textDocument: { uri },
+      ...(includeText ? { text } : {})
+    })
   }
 
   private answer(method: string, params: unknown): unknown {

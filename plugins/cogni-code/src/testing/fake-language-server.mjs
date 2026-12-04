@@ -76,12 +76,19 @@ const onRequest = (id, method, params) => {
   if (method === "initialize") {
     if (fail === "exit") process.exit(1)
     if (fail === "hang") return
+    if (fail === "init-error-exit") {
+      // エラーを返した直後に終了する。応答を書き切ってから終了コード1で終わる
+      const body = JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32603, message: "boom" } })
+      writeSync(1, `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`)
+      process.exit(1)
+    }
     if (fail === "init-error") {
       send({ id, error: { code: -32603, message: "boom" } })
       return
     }
     const sync = { openClose: true, change: 1 }
     if (has("save")) sync.save = true
+    if (has("save-include-text")) sync.save = { includeText: true }
     send({ id, result: { capabilities: { textDocumentSync: sync } } })
     return
   }

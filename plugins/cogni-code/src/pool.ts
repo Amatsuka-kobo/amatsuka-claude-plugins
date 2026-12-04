@@ -64,8 +64,8 @@ export class Pool {
     root: string,
     candidates: ServerDefinition[],
     fn: (server: LanguageServer) => Promise<T>,
-    /** ワークスペースの node_modules/.bin を PATH の先頭に加えるか。既定は true */
-    preferLocalBin = true
+    /** ワークスペースの node_modules/.bin を PATH の先頭に加えるか。渡し忘れを型で止めるため、既定を持たない */
+    preferLocalBin: boolean
   ): Promise<T> {
     if (this.aborter.signal.aborted) throw new PoolStoppedError()
     const { entry, server } = await this.acquire(
@@ -145,6 +145,8 @@ export class Pool {
         failures.push(err)
       }
     }
+    // 停止による中断で失敗した候補を、候補の全滅として報告しない
+    if (this.aborter.signal.aborted) throw new PoolStoppedError()
     throw new AllCandidatesFailedError(failures)
   }
 

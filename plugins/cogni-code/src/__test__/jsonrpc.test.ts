@@ -119,12 +119,72 @@ describe("壊れた入力", () => {
     const fromConn = new PassThrough()
     fromConn.resume()
     const broken: Error[] = []
-    const conn = new JsonRpcConnection(toConn, fromConn, (e) => broken.push(e))
+    const conn = new JsonRpcConnection(toConn, fromConn, {
+      onBroken: (e) => broken.push(e)
+    })
     const pending = conn.request("m", null, 60_000).catch((e: unknown) => e)
     toConn.write(Buffer.from("Content-Length: 99999999999\r\n\r\n"))
     const err = await pending
     expect(broken).toHaveLength(1)
     expect(err).toBe(broken[0])
+  })
+})
+
+describe("壊れた入力の上限", () => {
+  const broken = (options: { bodyTimeoutMs?: number } = {}) => {
+    const toConn = new PassThrough()
+    const fromConn = new PassThrough()
+    fromConn.resume()
+    const errors: Error[] = []
+    const conn = new JsonRpcConnection(toConn, fromConn, {
+      onBroken: (e) => errors.push(e),
+      ...options
+    })
+    return { conn, toConn, errors }
+  }
+
+  test("宣言した長さの本文が bodyTimeoutMs のうちに揃わなければ onBroken を呼ぶ", async () => {
+    const { conn, toConn, errors } = broken({ bodyTimeoutMs: 50 })
+    const pending = conn.request("m", null, 60_000).catch((e: unknown) => e)
+    toConn.write(Buffer.from("Content-Length: 200000000\r\n\r\n{"))
+    const err = await pending
+    expect(errors).toHaveLength(1)
+    expect(err).toBe(errors[0])
+  })
+
+  test("本文が時間内に揃えば onBroken を呼ばない", async () => {
+    const { conn, toConn, errors } = broken({ bodyTimeoutMs: 50 })
+    const got: string[] = []
+    conn.onNotification((method) => got.push(method))
+    const bytes = frame({ method: "slow" })
+    toConn.write(bytes.subarray(0, bytes.length - 3))
+    await tick(20)
+    toConn.write(bytes.subarray(bytes.length - 3))
+    await tick(80)
+    expect(got).toEqual(["slow"])
+    expect(errors).toEqual([])
+  })
+
+  test("ヘッダの終わりが届かないまま 64KB を超えたら onBroken を呼ぶ", async () => {
+    const { toConn, errors } = broken()
+    toConn.write(Buffer.from("not a language server\n".repeat(4000)))
+    await tick()
+    expect(errors).toHaveLength(1)
+  })
+
+  test("Content-Length は行頭のヘッダだけを読む", async () => {
+    const { conn, toConn, errors } = broken()
+    const got: string[] = []
+    conn.onNotification((method) => got.push(method))
+    const body = JSON.stringify({ jsonrpc: "2.0", method: "ok" })
+    toConn.write(
+      Buffer.from(
+        `X-Content-Length: 3\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
+      )
+    )
+    await tick()
+    expect(got).toEqual(["ok"])
+    expect(errors).toEqual([])
   })
 })
 

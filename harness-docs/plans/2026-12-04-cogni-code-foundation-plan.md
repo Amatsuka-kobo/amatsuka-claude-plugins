@@ -8,6 +8,18 @@
 
 **Tech Stack:** TypeScript 6(ESM)、Node.js 26、`@modelcontextprotocol/sdk`、`zod`、esbuild、vitest。LSP の型は `vscode-languageserver-protocol` を `devDependencies` に置いて型だけ import する。
 
+**レビュー後の変更:** 実装のレビューで、公開の面を次のように変えた。本計画の各 Task の Interfaces とテストの一覧は、変更の前のままである。食い違うときは、設計書と実装を正とする。
+
+| 対象 | 変更 |
+| --- | --- |
+| `JsonRpcConnection` の constructor | 第3引数に `{ onBroken?, bodyTimeoutMs? }` を取る |
+| `ConfigLocations.project` | `string \| undefined`。`configLocations` は第4引数に `trusted` を取る |
+| `Workspace` | `trusted` を持つ。許可の判定は、条件2と3を先に確かめて `trusted` を決め、最後に条件1を確かめる |
+| `LanguageServer.start` | 第4引数に `{ signal?, preferLocalBin }` を取る。PATH の先頭に `node_modules/.bin` を加えるのは、`preferLocalBin` が true のときだけである |
+| `Pool.run` | 第4引数に `preferLocalBin` を取る。停止の後は `PoolStoppedError` で失敗する |
+| `Context.withDocument` | 失敗に `PoolStoppedError` が加わる。対象のファイルは、順番が来てから読む |
+| `src/read-file.ts` | 追加した。通常のファイルだけを、リンクをたどらず止まらない方法で読む |
+
 **Spec:** `harness-docs/design/2026-12-04-cogni-code-design.md`。本計画の範囲は、次のセクションである。
 
 - 「言語サーバーを起動するワークスペースは、セッションが許可したディレクトリに限る」

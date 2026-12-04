@@ -37,6 +37,20 @@ type Incoming = {
   error?: { code: number; message: string }
 }
 
+/** ヘッダの終わりが来ないまま溜めてよい長さ */
+const MAX_HEADER_BYTES = 64 * 1024
+const DEFAULT_BODY_TIMEOUT_MS = 60_000
+
+export type JsonRpcOptions = {
+  /**
+   * 相手の出力が壊れていて読み続けられないときに1度だけ呼ばれる。
+   * 呼ばれた時点で接続は閉じてあり、待っていたリクエストは同じ error で失敗している。
+   */
+  onBroken?: (error: Error) => void
+  /** ヘッダを受け取ってから本文が揃うまでの上限。既定は60秒 */
+  bodyTimeoutMs?: number
+}
+
 /** Content-Length で区切る JSON-RPC 2.0 の接続 */
 export class JsonRpcConnection {
   private buffer: Buffer = Buffer.alloc(0)
@@ -50,15 +64,18 @@ export class JsonRpcConnection {
     | ((method: string, params: unknown) => void)
     | undefined
 
-  /**
-   * onBroken は、相手の出力が壊れていて読み続けられないときに1度だけ呼ばれる。
-   * 呼ばれた時点で接続は閉じてあり、待っていたリクエストは同じ error で失敗している。
-   */
+  private readonly onBroken: ((error: Error) => void) | undefined
+  private readonly bodyTimeoutMs: number
+  /** ヘッダを受け取ってから本文が揃うまでの上限。本文が揃ったら止める */
+  private bodyTimer: NodeJS.Timeout | undefined
+
   constructor(
     input: NodeJS.ReadableStream,
     private readonly output: NodeJS.WritableStream,
-    private readonly onBroken?: (error: Error) => void
+    options: JsonRpcOptions = {}
   ) {
+    this.onBroken = options.onBroken
+    this.bodyTimeoutMs = options.bodyTimeoutMs ?? DEFAULT_BODY_TIMEOUT_MS
     input.on("data", (chunk: Buffer | string) =>
       this.receive(Buffer.from(chunk))
     )
@@ -104,6 +121,9 @@ export class JsonRpcConnection {
   close(error: Error): void {
     if (this.closedWith) return
     this.closedWith = error
+    clearTimeout(this.bodyTimer)
+    this.bodyTimer = undefined
+    this.buffer = Buffer.alloc(0)
     for (const { reject, timer } of this.pending.values()) {
       clearTimeout(timer)
       reject(error)
@@ -134,9 +154,19 @@ export class JsonRpcConnection {
     this.buffer = Buffer.concat([this.buffer, chunk])
     for (;;) {
       const headerEnd = this.buffer.indexOf(HEADER_END)
-      if (headerEnd < 0) return
+      if (headerEnd < 0) {
+        // 言語サーバーでない出力は、ヘッダの終わりが来ないまま溜まり続ける
+        if (this.buffer.length > MAX_HEADER_BYTES) {
+          this.broken(
+            `言語サーバーの出力に、${MAX_HEADER_BYTES} バイトを超えてもヘッダの終わりが無い`
+          )
+        }
+        return
+      }
       const header = this.buffer.subarray(0, headerEnd).toString("ascii")
-      const length = Number(/Content-Length: *(\d+)/i.exec(header)?.[1])
+      const length = Number(
+        /(?:^|\r\n)Content-Length: *(\d+)/i.exec(header)?.[1]
+      )
       const bodyStart = headerEnd + HEADER_END.length
       if (Number.isNaN(length)) {
         // 長さの無いヘッダは読めない。そこまでを捨てて続きを読む
@@ -145,15 +175,22 @@ export class JsonRpcConnection {
       }
       if (length > MAX_MESSAGE_BYTES) {
         // 本文が届く見込みの無い長さ。待ち続けると以後の応答をすべて取りこぼす
-        const error = new Error(
+        this.broken(
           `言語サーバーが ${length} バイトのメッセージを宣言した。出力が壊れている`
         )
-        this.buffer = Buffer.alloc(0)
-        this.close(error)
-        this.onBroken?.(error)
         return
       }
-      if (this.buffer.length < bodyStart + length) return
+      if (this.buffer.length < bodyStart + length) {
+        // 上限より小さくても、届かない長さを宣言されると以後の応答をすべて取りこぼす
+        this.bodyTimer ??= setTimeout(() => {
+          this.broken(
+            `言語サーバーが宣言した ${length} バイトの本文が、${this.bodyTimeoutMs}ms のうちに揃わなかった`
+          )
+        }, this.bodyTimeoutMs)
+        return
+      }
+      clearTimeout(this.bodyTimer)
+      this.bodyTimer = undefined
       const body = this.buffer
         .subarray(bodyStart, bodyStart + length)
         .toString("utf8")
@@ -172,6 +209,13 @@ export class JsonRpcConnection {
         // 次のメッセージを読み続ける
       }
     }
+  }
+
+  /** 壊れた出力として接続を閉じ、onBroken を呼ぶ */
+  private broken(reason: string): void {
+    const error = new Error(reason)
+    this.close(error)
+    this.onBroken?.(error)
   }
 
   private dispatch(message: Incoming): void {

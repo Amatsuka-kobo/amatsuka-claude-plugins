@@ -82,6 +82,25 @@ async function listWorktrees(cwd: string, gitMs: number): Promise<string[]> {
   return paths
 }
 
+/**
+ * メインの worktree を返す。worktree の一覧の先頭の行である。
+ * 先頭の行を realpath できないときは、次の行に繰り上げずに WorkspaceError にする
+ */
+async function resolveMainWorktree(
+  root: string,
+  gitMs: number
+): Promise<string> {
+  const out = await runGit(root, ["worktree", "list", "--porcelain"], gitMs)
+  const first = out.split("\n").find((line) => line.startsWith("worktree "))
+  const real =
+    first === undefined
+      ? undefined
+      : await tryRealpath(first.slice("worktree ".length))
+  if (real === undefined)
+    throw new WorkspaceError(`メインの worktree を解決できない: ${root}`)
+  return real
+}
+
 /** git の共通ディレクトリを realpath に通して返す。求められなければ WorkspaceError */
 async function commonDir(cwd: string, gitMs: number): Promise<string> {
   const out = await runGit(
@@ -146,9 +165,7 @@ export async function resolveWorkspace(
     )
   }
 
-  const mainWorktree = (await listWorktrees(root, gitMs))[0]
-  if (mainWorktree === undefined)
-    throw new WorkspaceError(`メインの worktree を解決できない: ${root}`)
+  const mainWorktree = await resolveMainWorktree(root, gitMs)
   return {
     file: realFile,
     root,

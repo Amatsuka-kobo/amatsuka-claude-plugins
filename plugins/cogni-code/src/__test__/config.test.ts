@@ -6,11 +6,19 @@ import {
   BUILTIN_SERVERS,
   ConfigError,
   type ConfigLocations,
-  configLocations,
   languageIdOf,
+  configLocations as rawConfigLocations,
   resolveCandidates,
   UnsupportedExtensionError
 } from "../config.js"
+
+/** trusted を省いたら true で呼ぶ、テスト用の入口 */
+const configLocations = (
+  root: string,
+  mainWorktree: string,
+  env: NodeJS.ProcessEnv,
+  trusted = true
+) => rawConfigLocations(root, mainWorktree, env, trusted)
 
 let tmp: string
 let root: string

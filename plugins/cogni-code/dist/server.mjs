@@ -7278,12 +7278,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs4, exportName) {
+    function addFormats(ajv, list, fs3, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs4[f]);
+        ajv.addFormat(f, fs3[f]);
     }
     __name(addFormats, "addFormats");
     module.exports = exports = formatsPlugin;
@@ -37475,10 +37475,6 @@ var StdioServerTransport = class {
   }
 };
 
-// src/context.ts
-import { constants } from "node:fs";
-import fs3 from "node:fs/promises";
-
 // src/config.ts
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -37587,7 +37583,7 @@ var BUILTIN_SERVERS = [
     ".bash": "shellscript"
   })
 ];
-function configLocations(root, mainWorktree, env, trusted = true) {
+function configLocations(root, mainWorktree, env, trusted) {
   const userDir = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   const user = join(userDir, "cogni-code.json");
   if (!trusted) return { projectLocal: [], project: void 0, user };
@@ -37694,7 +37690,6 @@ __name(languageIdOf, "languageIdOf");
 
 // src/language-server.ts
 import { spawn } from "node:child_process";
-import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -37723,14 +37718,13 @@ var METHOD_NOT_FOUND = -32601;
 var INTERNAL_ERROR = -32603;
 var HEADER_END = Buffer.from("\r\n\r\n");
 var MAX_MESSAGE_BYTES = 256 * 1024 * 1024;
+var MAX_HEADER_BYTES = 64 * 1024;
+var DEFAULT_BODY_TIMEOUT_MS = 6e4;
 var JsonRpcConnection = class {
-  /**
-   * onBroken は、相手の出力が壊れていて読み続けられないときに1度だけ呼ばれる。
-   * 呼ばれた時点で接続は閉じてあり、待っていたリクエストは同じ error で失敗している。
-   */
-  constructor(input2, output2, onBroken) {
+  constructor(input2, output2, options = {}) {
     this.output = output2;
-    this.onBroken = onBroken;
+    this.onBroken = options.onBroken;
+    this.bodyTimeoutMs = options.bodyTimeoutMs ?? DEFAULT_BODY_TIMEOUT_MS;
     input2.on(
       "data",
       (chunk) => this.receive(Buffer.from(chunk))
@@ -37741,7 +37735,6 @@ var JsonRpcConnection = class {
     });
   }
   output;
-  onBroken;
   static {
     __name(this, "JsonRpcConnection");
   }
@@ -37751,6 +37744,10 @@ var JsonRpcConnection = class {
   closedWith;
   requestHandler;
   notificationHandler;
+  onBroken;
+  bodyTimeoutMs;
+  /** ヘッダを受け取ってから本文が揃うまでの上限。本文が揃ったら止める */
+  bodyTimer;
   /** 応答を待つ。timeoutMs を過ぎたら $/cancelRequest を送り JsonRpcTimeoutError で失敗する。close の後は、close に渡した error ですぐに失敗する */
   request(method, params, timeoutMs) {
     if (this.closedWith) return Promise.reject(this.closedWith);
@@ -37784,6 +37781,9 @@ var JsonRpcConnection = class {
   close(error62) {
     if (this.closedWith) return;
     this.closedWith = error62;
+    clearTimeout(this.bodyTimer);
+    this.bodyTimer = void 0;
+    this.buffer = Buffer.alloc(0);
     for (const { reject, timer } of this.pending.values()) {
       clearTimeout(timer);
       reject(error62);
@@ -37813,24 +37813,39 @@ var JsonRpcConnection = class {
     this.buffer = Buffer.concat([this.buffer, chunk]);
     for (; ; ) {
       const headerEnd = this.buffer.indexOf(HEADER_END);
-      if (headerEnd < 0) return;
+      if (headerEnd < 0) {
+        if (this.buffer.length > MAX_HEADER_BYTES) {
+          this.broken(
+            `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306E\u51FA\u529B\u306B\u3001${MAX_HEADER_BYTES} \u30D0\u30A4\u30C8\u3092\u8D85\u3048\u3066\u3082\u30D8\u30C3\u30C0\u306E\u7D42\u308F\u308A\u304C\u7121\u3044`
+          );
+        }
+        return;
+      }
       const header = this.buffer.subarray(0, headerEnd).toString("ascii");
-      const length = Number(/Content-Length: *(\d+)/i.exec(header)?.[1]);
+      const length = Number(
+        /(?:^|\r\n)Content-Length: *(\d+)/i.exec(header)?.[1]
+      );
       const bodyStart = headerEnd + HEADER_END.length;
       if (Number.isNaN(length)) {
         this.buffer = this.buffer.subarray(bodyStart);
         continue;
       }
       if (length > MAX_MESSAGE_BYTES) {
-        const error62 = new Error(
+        this.broken(
           `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C ${length} \u30D0\u30A4\u30C8\u306E\u30E1\u30C3\u30BB\u30FC\u30B8\u3092\u5BA3\u8A00\u3057\u305F\u3002\u51FA\u529B\u304C\u58CA\u308C\u3066\u3044\u308B`
         );
-        this.buffer = Buffer.alloc(0);
-        this.close(error62);
-        this.onBroken?.(error62);
         return;
       }
-      if (this.buffer.length < bodyStart + length) return;
+      if (this.buffer.length < bodyStart + length) {
+        this.bodyTimer ??= setTimeout(() => {
+          this.broken(
+            `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u5BA3\u8A00\u3057\u305F ${length} \u30D0\u30A4\u30C8\u306E\u672C\u6587\u304C\u3001${this.bodyTimeoutMs}ms \u306E\u3046\u3061\u306B\u63C3\u308F\u306A\u304B\u3063\u305F`
+          );
+        }, this.bodyTimeoutMs);
+        return;
+      }
+      clearTimeout(this.bodyTimer);
+      this.bodyTimer = void 0;
       const body = this.buffer.subarray(bodyStart, bodyStart + length).toString("utf8");
       this.buffer = this.buffer.subarray(bodyStart + length);
       let message;
@@ -37845,6 +37860,12 @@ var JsonRpcConnection = class {
       } catch {
       }
     }
+  }
+  /** 壊れた出力として接続を閉じ、onBroken を呼ぶ */
+  broken(reason) {
+    const error62 = new Error(reason);
+    this.close(error62);
+    this.onBroken?.(error62);
   }
   dispatch(message) {
     if (message.method !== void 0) {
@@ -37877,6 +37898,44 @@ var JsonRpcConnection = class {
     }
   }
 };
+
+// src/read-file.ts
+import { constants } from "node:fs";
+import fs from "node:fs/promises";
+var NotRegularFileError = class extends Error {
+  static {
+    __name(this, "NotRegularFileError");
+  }
+  constructor(file2, reason) {
+    super(`${file2}: ${reason}`);
+    this.name = "NotRegularFileError";
+  }
+};
+async function readRegularFile(file2) {
+  let handle;
+  try {
+    handle = await fs.open(
+      file2,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    );
+    const opened = await handle.stat();
+    if (!opened.isFile()) {
+      throw new NotRegularFileError(file2, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044");
+    }
+    const now = await fs.stat(file2);
+    if (await fs.realpath(file2) !== file2 || now.dev !== opened.dev || now.ino !== opened.ino) {
+      throw new NotRegularFileError(file2, "\u78BA\u304B\u3081\u305F\u5F8C\u306B\u3001\u5225\u306E\u3082\u306E\u306B\u66FF\u308F\u3063\u305F");
+    }
+    return (await handle.readFile()).toString("utf8");
+  } catch (err) {
+    if (err instanceof NotRegularFileError) throw err;
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new NotRegularFileError(file2, `\u8AAD\u3081\u306A\u3044(${reason})`);
+  } finally {
+    await handle?.close();
+  }
+}
+__name(readRegularFile, "readRegularFile");
 
 // src/language-server.ts
 var StartError = class extends Error {
@@ -37967,7 +38026,7 @@ var LanguageServer = class _LanguageServer {
       // biome-ignore lint/style/noNonNullAssertion: stdio を pipe で起動している
       child.stdin,
       // 出力が壊れた言語サーバーは読み続けられない。止めて、次の呼び出しで起動し直させる
-      () => this.kill("SIGKILL")
+      { onBroken: /* @__PURE__ */ __name(() => this.kill("SIGKILL"), "onBroken"), bodyTimeoutMs: timings.requestMs }
     );
     this.connection.onRequest((method, params) => this.answer(method, params));
     this.connection.onNotification(
@@ -38005,9 +38064,9 @@ var LanguageServer = class _LanguageServer {
   useCounter = 0;
   notificationHandlers = /* @__PURE__ */ new Map();
   stopping;
-  static async start(definition, root, timings, options = {}) {
-    const { signal, preferLocalBin = true } = options;
-    const inheritedPath = definition.env?.PATH ?? process.env.PATH ?? "";
+  static async start(definition, root, timings, options) {
+    const { signal, preferLocalBin } = options;
+    const inheritedPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path.delimiter).filter((entry) => path.isAbsolute(entry)).join(path.delimiter);
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
     const child = spawn(definition.command, definition.args, {
       cwd: root,
@@ -38114,9 +38173,7 @@ ${stderr.text()}`);
       if (openFile === file2) continue;
       let current;
       try {
-        if ((await fs.stat(openFile)).isFile()) {
-          current = (await fs.readFile(openFile)).toString("utf8");
-        }
+        current = await readRegularFile(openFile);
       } catch {
         current = void 0;
       }
@@ -38143,7 +38200,7 @@ ${stderr.text()}`);
       this.connection.notify("textDocument/didOpen", {
         textDocument: { uri: uri2, languageId, version: version2, text }
       });
-      this.saved(uri2);
+      this.saved(uri2, text);
       opened = true;
       sentAny = true;
     } else {
@@ -38269,7 +38326,7 @@ ${stderr.text()}`);
       textDocument: { uri: doc.uri, version: this.nextVersion(file2) },
       contentChanges: [{ text }]
     });
-    this.saved(doc.uri);
+    this.saved(doc.uri, text);
   }
   close(file2) {
     const doc = this.documents.get(file2);
@@ -38280,11 +38337,14 @@ ${stderr.text()}`);
     });
   }
   /** 言語サーバーが保存の通知を受けると宣言していれば didSave を送る。送る内容はディスクと同じである */
-  saved(uri) {
+  saved(uri, text) {
     const sync = this.capabilitiesValue.textDocumentSync;
-    if (typeof sync === "object" && sync !== null && sync.save) {
-      this.connection.notify("textDocument/didSave", { textDocument: { uri } });
-    }
+    if (typeof sync !== "object" || sync === null || !sync.save) return;
+    const includeText = typeof sync.save === "object" && sync.save.includeText;
+    this.connection.notify("textDocument/didSave", {
+      textDocument: { uri },
+      ...includeText ? { text } : {}
+    });
   }
   answer(method, params) {
     switch (method) {
@@ -38386,7 +38446,7 @@ var Pool = class {
    * root で candidates のどれかが稼働していればそれを、無ければ先頭から順に起動して最初に起動できたものを使い、fn を実行する。
    * 同じプロセスへの fn は1件ずつ実行する。プロセスが違えば並列に実行する。
    */
-  async run(root, candidates, fn, preferLocalBin = true) {
+  async run(root, candidates, fn, preferLocalBin) {
     if (this.aborter.signal.aborted) throw new PoolStoppedError();
     const { entry, server } = await this.acquire(
       root,
@@ -38456,6 +38516,7 @@ var Pool = class {
         failures.push(err);
       }
     }
+    if (this.aborter.signal.aborted) throw new PoolStoppedError();
     throw new AllCandidatesFailedError(failures);
   }
   startEntry(key, definition, root, preferLocalBin) {
@@ -38571,6 +38632,15 @@ async function listWorktrees(cwd, gitMs) {
   return paths;
 }
 __name(listWorktrees, "listWorktrees");
+async function resolveMainWorktree(root, gitMs) {
+  const out = await runGit(root, ["worktree", "list", "--porcelain"], gitMs);
+  const first = out.split("\n").find((line) => line.startsWith("worktree "));
+  const real = first === void 0 ? void 0 : await tryRealpath(first.slice("worktree ".length));
+  if (real === void 0)
+    throw new WorkspaceError(`\u30E1\u30A4\u30F3\u306E worktree \u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${root}`);
+  return real;
+}
+__name(resolveMainWorktree, "resolveMainWorktree");
 async function commonDir(cwd, gitMs) {
   const out = await runGit(
     cwd,
@@ -38617,9 +38687,7 @@ async function resolveWorkspace(file2, allowedDirs, gitMs) {
       `\u8A31\u53EF\u3055\u308C\u3066\u3044\u306A\u3044\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u305F\u3081\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u8D77\u52D5\u3057\u306A\u3044: ${root}`
     );
   }
-  const mainWorktree = (await listWorktrees(root, gitMs))[0];
-  if (mainWorktree === void 0)
-    throw new WorkspaceError(`\u30E1\u30A4\u30F3\u306E worktree \u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${root}`);
+  const mainWorktree = await resolveMainWorktree(root, gitMs);
   return {
     file: realFile,
     root,
@@ -38650,33 +38718,6 @@ async function isAllowed(root, allowed, gitMs) {
 __name(isAllowed, "isAllowed");
 
 // src/context.ts
-async function readRegularFile(file2) {
-  let handle;
-  try {
-    handle = await fs3.open(
-      file2,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
-    );
-    const opened = await handle.stat();
-    if (!opened.isFile()) {
-      throw new WorkspaceError(`\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044: ${file2}`);
-    }
-    const now = await fs3.stat(file2);
-    if (await fs3.realpath(file2) !== file2 || now.dev !== opened.dev || now.ino !== opened.ino) {
-      throw new WorkspaceError(
-        `\u8A31\u53EF\u3092\u78BA\u304B\u3081\u305F\u5F8C\u306B\u3001\u30D5\u30A1\u30A4\u30EB\u304C\u5225\u306E\u3082\u306E\u306B\u66FF\u308F\u3063\u305F: ${file2}`
-      );
-    }
-    return (await handle.readFile()).toString("utf8");
-  } catch (err) {
-    if (err instanceof WorkspaceError) throw err;
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new WorkspaceError(`\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u3081\u306A\u3044: ${file2}(${reason})`);
-  } finally {
-    await handle?.close();
-  }
-}
-__name(readRegularFile, "readRegularFile");
 var Context = class {
   constructor(roots, env, timings) {
     this.roots = roots;
@@ -38727,7 +38768,10 @@ var Context = class {
       clearTimeout(timer);
     }
   }
-  /** file を1度だけ読み、ワークスペースと候補を決め、1回の pool.run の中で同期と fn を続けて実行する */
+  /**
+   * file を1度だけ読み、ワークスペースと候補を決め、1回の pool.run の中で同期と fn を続けて実行する。
+   * fn の中から withDocument を呼ばない。同じ言語サーバーへの呼び出しは1件ずつ処理するので、入れ子の呼び出しは戻らない
+   */
   async withDocument(file2, fn) {
     const workspace = await resolveWorkspace(
       file2,
@@ -38747,7 +38791,13 @@ var Context = class {
       workspace.root,
       candidates,
       async (server) => {
-        const text = await readRegularFile(workspace.file);
+        const text = await readRegularFile(workspace.file).catch(
+          (err) => {
+            throw new WorkspaceError(
+              err instanceof Error ? err.message : String(err)
+            );
+          }
+        );
         const lines = text.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
         const definition = candidates.find(
           (candidate) => candidate.name === server.name
