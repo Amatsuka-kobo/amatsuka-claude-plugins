@@ -30,7 +30,13 @@ function rootsSource(server: McpServer): RootsSource {
 
 export async function main(): Promise<void> {
   const server = new McpServer({ name: "cogni-code", version: "0.1.0-dev" })
-  const context = new Context(rootsSource(server), process.env, DEFAULT_TIMINGS)
+  const context = new Context(
+    rootsSource(server),
+    process.env,
+    DEFAULT_TIMINGS,
+    // Task 5 で elicitation につなぐ。それまでは、承認が要る定義を起動しない
+    async () => "cancelled"
+  )
 
   let stopping = false
   const shutdown = () => {

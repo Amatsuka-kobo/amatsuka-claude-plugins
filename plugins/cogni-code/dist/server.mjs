@@ -37475,6 +37475,12 @@ var StdioServerTransport = class {
   }
 };
 
+// src/approval.ts
+import { createHash, randomBytes } from "node:crypto";
+import { mkdir, readFile as readFile2, rename, rm, writeFile } from "node:fs/promises";
+import { homedir as homedir2 } from "node:os";
+import { dirname, join as join2 } from "node:path";
+
 // src/config.ts
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -37716,6 +37722,10 @@ function canonicalDefinition(def2) {
   });
 }
 __name(canonicalDefinition, "canonicalDefinition");
+function needsApproval(def2) {
+  return def2.source === "projectLocal" || def2.source === "project";
+}
+__name(needsApproval, "needsApproval");
 function languageIdOf(def2, file2) {
   const ext = extname(file2);
   if (!Object.hasOwn(def2.extensionToLanguage, ext)) {
@@ -37728,6 +37738,144 @@ function languageIdOf(def2, file2) {
   return def2.extensionToLanguage[ext];
 }
 __name(languageIdOf, "languageIdOf");
+
+// src/approval.ts
+function approvalKey(mainWorktree, def2) {
+  return createHash("sha256").update(`${JSON.stringify(mainWorktree)}
+${canonicalDefinition(def2)}`).digest("hex");
+}
+__name(approvalKey, "approvalKey");
+var DISPLAY_UNSAFE = /[\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+function displaySafe(json2) {
+  return json2.replace(
+    DISPLAY_UNSAFE,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+}
+__name(displaySafe, "displaySafe");
+function approvalMessage(def2) {
+  return [
+    "cogni-code: \u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u8A2D\u5B9A\u304C\u3001\u6B21\u306E\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u8D77\u52D5\u3057\u3088\u3046\u3068\u3057\u3066\u3044\u308B\u3002",
+    `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${displaySafe(JSON.stringify(def2.sourcePath ?? ""))}`,
+    `\u30B5\u30FC\u30D0\u30FC\u5B9A\u7FA9: ${displaySafe(canonicalDefinition(def2))}`,
+    "\u627F\u8A8D\u3059\u308B\u3068\u3001\u3053\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u3068\u305D\u306E worktree \u3067\u3001\u3053\u306E\u5B9A\u7FA9\u306E\u30B3\u30DE\u30F3\u30C9\u304C\u8D77\u52D5\u3059\u308B\u3002"
+  ].join("\n");
+}
+__name(approvalMessage, "approvalMessage");
+function approvalStorePath(env) {
+  if (env.CLAUDE_PLUGIN_DATA)
+    return join2(env.CLAUDE_PLUGIN_DATA, "approvals.json");
+  return join2(
+    env.CLAUDE_CONFIG_DIR || join2(homedir2(), ".claude"),
+    "cogni-code-approvals.json"
+  );
+}
+__name(approvalStorePath, "approvalStorePath");
+var Approvals = class {
+  constructor(storePath, ask, now = () => /* @__PURE__ */ new Date()) {
+    this.storePath = storePath;
+    this.ask = ask;
+    this.now = now;
+  }
+  storePath;
+  ask;
+  now;
+  static {
+    __name(this, "Approvals");
+  }
+  /** このプロセスで断られた鍵 */
+  declined = /* @__PURE__ */ new Set();
+  /** 承認されたが、記録に書けなかった鍵 */
+  unsaved = /* @__PURE__ */ new Set();
+  /** 尋ねている最中の鍵 */
+  asking = /* @__PURE__ */ new Map();
+  /** 記録への書き込みを1つずつ行うための列 */
+  writing = Promise.resolve();
+  /**
+   * def を起動してよいかを返す。
+   * 承認が要らない定義は、尋ねずに "approved" を返す。
+   * 記録を読み直し、鍵があれば "approved" を返す。記録への書き込みに失敗した承認は、このインスタンスが覚えていて "approved" を返す。
+   * このインスタンスで断られていれば、尋ねずに "declined" を返す。
+   * それ以外は、ask に approvalMessage(def) を渡して尋ねる。同じ鍵への同時の呼び出しは、1回の ask の答えを共有する
+   */
+  async check(def2, mainWorktree) {
+    if (!needsApproval(def2)) return "approved";
+    const key = approvalKey(mainWorktree, def2);
+    const store = await this.read();
+    if (Object.hasOwn(store.approved, key)) return "approved";
+    if (this.unsaved.has(key)) return "approved";
+    if (this.declined.has(key)) return "declined";
+    const running = this.asking.get(key);
+    if (running) return running;
+    const asked = this.askAndRecord(key, def2, mainWorktree).finally(
+      () => this.asking.delete(key)
+    );
+    this.asking.set(key, asked);
+    return asked;
+  }
+  async askAndRecord(key, def2, mainWorktree) {
+    let outcome;
+    try {
+      outcome = await this.ask(approvalMessage(def2));
+    } catch {
+      return "cancelled";
+    }
+    if (outcome === "declined") this.declined.add(key);
+    if (outcome !== "approved") return outcome;
+    const entry = {
+      mainWorktree,
+      name: def2.name,
+      sourcePath: def2.sourcePath,
+      command: def2.command,
+      approvedAt: this.now().toISOString()
+    };
+    const saved = this.writing.then(() => this.save(key, entry));
+    this.writing = saved.catch(() => {
+    });
+    try {
+      await saved;
+    } catch {
+      this.unsaved.add(key);
+    }
+    return "approved";
+  }
+  /** 記録を読む。無い・読めない・形が違うときは0件 */
+  async read() {
+    let text;
+    try {
+      text = await readFile2(this.storePath, "utf8");
+    } catch {
+      return { approved: {}, broken: false };
+    }
+    try {
+      const json2 = JSON.parse(text);
+      const approved = json2?.approved;
+      if (approved !== null && typeof approved === "object" && !Array.isArray(approved))
+        return { approved, broken: false };
+    } catch {
+    }
+    return { approved: {}, broken: true };
+  }
+  /** 記録を読み直して1件を足し、一時ファイルに書いてから置き換える */
+  async save(key, entry) {
+    const store = await this.read();
+    await mkdir(dirname(this.storePath), { recursive: true });
+    if (store.broken) await rename(this.storePath, `${this.storePath}.broken`);
+    const body = { version: 1, approved: { ...store.approved, [key]: entry } };
+    const tmp = `${this.storePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+    try {
+      await writeFile(tmp, `${JSON.stringify(body, null, 2)}
+`, {
+        mode: 384
+      });
+      await rename(tmp, this.storePath);
+    } catch (e) {
+      await rm(tmp, { force: true }).catch(() => {
+      });
+      throw e;
+    }
+  }
+};
 
 // src/language-server.ts
 import { spawn } from "node:child_process";
@@ -38785,11 +38933,12 @@ __name(isAllowed, "isAllowed");
 
 // src/context.ts
 var Context = class {
-  constructor(roots, env, timings) {
+  constructor(roots, env, timings, ask) {
     this.roots = roots;
     this.env = env;
     this.timings = timings;
     this.pool = new Pool(timings);
+    this.approvals = new Approvals(approvalStorePath(env), ask);
     roots.onChanged(() => {
       this.cachedRoots = void 0;
       this.rootsGeneration++;
@@ -38802,6 +38951,7 @@ var Context = class {
     __name(this, "Context");
   }
   pool;
+  approvals;
   /** roots/list が成功したときの結果。変更の通知で捨てる */
   cachedRoots;
   /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
@@ -38844,7 +38994,7 @@ var Context = class {
       await this.allowedDirs(),
       this.timings.gitMs
     );
-    const { candidates } = await resolveCandidates(
+    const { candidates, unreadableConfigs } = await resolveCandidates(
       workspace.file,
       configLocations(
         workspace.root,
@@ -38853,10 +39003,10 @@ var Context = class {
         workspace.trusted
       )
     );
-    return this.pool.run(
+    const running = this.pool.run(
       workspace.root,
       candidates,
-      async (server) => {
+      async (server, skipped) => {
         const text = await readRegularFile(workspace.file).catch(
           (err) => {
             throw new WorkspaceError(
@@ -38874,15 +39024,25 @@ var Context = class {
           languageId,
           text,
           lines,
-          sync
+          sync,
+          skipped,
+          unreadableConfigs
         });
       },
       {
         preferLocalBin: workspace.trusted,
-        // Task 4 で Approvals.check につなぐ
-        approve: /* @__PURE__ */ __name(async () => "approved", "approve")
+        approve: /* @__PURE__ */ __name((definition) => this.approvals.check(definition, workspace.mainWorktree), "approve")
       }
     );
+    if (unreadableConfigs.length === 0) return running;
+    return running.catch((err) => {
+      if (!(err instanceof AllCandidatesFailedError)) throw err;
+      throw new AllCandidatesFailedError(
+        err.failures,
+        err.skipped,
+        unreadableConfigs
+      );
+    });
   }
   stop() {
     return this.pool.stopAll();
@@ -38925,7 +39085,13 @@ function rootsSource(server) {
 __name(rootsSource, "rootsSource");
 async function main() {
   const server = new McpServer({ name: "cogni-code", version: "0.1.0-dev" });
-  const context = new Context(rootsSource(server), process.env, DEFAULT_TIMINGS);
+  const context = new Context(
+    rootsSource(server),
+    process.env,
+    DEFAULT_TIMINGS,
+    // Task 5 で elicitation につなぐ。それまでは、承認が要る定義を起動しない
+    async () => "cancelled"
+  );
   let stopping = false;
   const shutdown = /* @__PURE__ */ __name(() => {
     if (stopping) return;
