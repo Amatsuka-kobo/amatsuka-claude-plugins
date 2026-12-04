@@ -16,5 +16,6 @@ packages:
   - plugins/better-agentics
   - plugins/cogni-code
   - plugins/webcraft
+  - plugins/raziel
 allowBuilds:
   esbuild: true

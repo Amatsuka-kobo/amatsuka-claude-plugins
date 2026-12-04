@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "plugins": {
+    "demo@mkt": [
+      {
+        "scope": "user",
+        "installPath": "__CONFIG__/plugins/cache/mkt/demo/9.9.9",
+        "version": "9.9.9"
+      },
+      {
+        "scope": "project",
+        "projectPath": "__ROOT__",
+        "installPath": "__CONFIG__/plugins/cache/mkt/demo/1.0.0",
+        "version": "1.0.0"
+      }
+    ],
+    "other@mkt": [
+      {
+        "scope": "user",
+        "installPath": "__CONFIG__/plugins/cache/mkt/other/1.0.0",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

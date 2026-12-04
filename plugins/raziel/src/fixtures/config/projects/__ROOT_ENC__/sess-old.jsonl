@@ -1,0 +1,2 @@
+{"type":"ai-title","aiTitle":"...","sessionId":"sess-old"}
+{"parentUuid":null,"isSidechain":false,"userType":"external","cwd":"__ROOT__","sessionId":"sess-old","version":"2.1.336","timestamp":"2026-09-01T00:00:00.000Z","uuid":"00000000-0000-0000-0000-000000000039","type":"assistant","message":{"id":"msg_old","model":"claude-opus-5-5","role":"assistant","content":[{"type":"text","text":"..."}],"usage":{"input_tokens":9,"output_tokens":9,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}
