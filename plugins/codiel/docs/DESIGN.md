@@ -460,8 +460,14 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
     しなかった。過去の run のコードは、呼べる関数になっていないことが多い。上の条件に直した
     試行では、3 本とも既存の関数を新しい関数を呼ぶ形に直して整理のコミットを出し、Raguel の
     implement の判定は PROCEED だった。
-  - 残る制約は 2 つある。通すテストが実行していない行との重複は解消できない。移した行は
-    `code/max-diff-lines` に削除と追加の 2 回分で数えられる。
+    - 通すテストが行を実行していても、アサーションがその結果を確かめているとは限らない。
+      前からある関数の引数と戻り値を変えないことで、「触るファイル」の外の呼び出し元を守る。
+  - 残る制約は 3 つある。
+    - 通すテストが実行していない行との重複は解消できない。
+    - 移した行は `code/max-diff-lines` に削除と追加の 2 回分で数えられる。
+    - 指示書が挙げていない種類の行(`git push --force` など)を動かすと、`code/destructive-ops` が
+      検出する。テストでないファイルでは重大度が STOP のままなので、implement のゲートが
+      止まり、人が誤検知と裁定して通す。
   - タスクレビューは、作業者が完了報告に挙げた整理のコミットを、手順 4-5 の範囲に収まって
     いれば、計画外の変更に数えない(`phase-implement.md`)。
 - **変更の前のテストの整理**: test-code の作業者は、既存のテストファイルに新しいケースを書く
@@ -482,8 +488,8 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
   - 整理の前の実行で動かなかったコードは変えない。skip されたテストと、そのテストから呼ぶ
     ヘルパーは、壊しても前後の実行では検出できない。`code/test-deletion` は diff の追加行に
     ある skip を ASK にするので、skip の行を動かすだけでも test-code のゲートが止まる。
-  - データを削除する操作を含む行は変えない。テストの準備コードには `DELETE`・`TRUNCATE` が
-    入りやすく、行を移すと `code/destructive-ops` が追加行として検出する。テストファイルでは
+  - データを削除する操作を含む行は変えない。テストの準備コードには WHERE の無い
+    `DELETE FROM` や `TRUNCATE` が入りやすく、行を移すと `code/destructive-ops` が追加行として検出する。テストファイルでは
     重大度が ASK に下がるが、人の裁定待ちになる。指示書が挙げていない種類の行(`eval` など)を
     動かしたときも ASK になり、人が裁定する。
   - タスクレビューが整理に所見を挙げたときは、所見の箇所だけを整理の前の内容に戻す。
@@ -600,7 +606,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 | `writing-test-specs` | (独自) | 仕様のディレクトリの同定・命名規則(§4)、`<testsDir>/<ID>/` の spec.md → cases.md の新規作成・**更新と再生成**の手順。実装詳細ではなく振る舞いをテストする。期待結果は受け入れ基準から導出する。新しい画面の名前の候補を出す(決定 81)。テストコードには触れない(test-code フェーズの `scripting-tests` が書く)。軽量な run では design.md の代わりに intent の `## 受け入れ基準` と持続層を入力にする。本文の規律:「書き込みは `<testsDir>/<ID>/` の spec.md と cases.md だけ」「テストコードに触れない」「Bash を使わない」 |
 | `writing-dev-plans` | writing-plans | 設計書を工程分解した開発手順書。各ステップに「触るファイル・前提ステップ・内容・**通すテスト(仕様のディレクトリの ID)**・完了条件・検証コマンド・**ドメインタグ(frontend/backend/data)**」を書き、文書の先頭に `## 環境準備`(worktree での依存インストール)と `## 生成物`(ビルド生成物を方式 a/b のどちらで扱うか)を置く。オーケストレーターはこの手順書を `codiel-state waves` で wave に分割する。軽量な run では design.md の代わりに intent の `## 実装方針` と持続層を入力にする |
 | `implementing` | executing-plans + test-driven-development | dev-plan の対象ステップの「通すテスト」(ユニットと E2E の両方。決定 80)を通す実装。依存の無いステップは worktree で並列に進み、環境の失敗は理由と出力の抜粋を報告に挙げ、報告は最終の返答で返す(`report.md` はオーケストレーターが書く)。手順逸脱の禁止。手順 4-5 の範囲の整理は行い(§4)、その範囲の外の「ついでのリファクタ」は禁止。3 ドメインの実装に共通の規律 + ドメイン別の注意事項と infra の観点(`skills/implementing/references/` に記載)。観点ファイルは、オーケストレーターが変更の中身から選んで契約に書く |
-| `scripting-tests` | (独自) | test-code フェーズで、`cases.md` から実装より先にテストコード(ユニットと E2E)を書いて実行し、失敗すること(Red)を確かめる規約。置いたパスを `spec.md` の `tests` に記録する。期待結果が変わらず通ってしまったケースは「cases.md の誤り」として報告し、cases.md 自体は書き換えない。本文の規律:「Red を消すための実装の先取り・期待値の緩和の禁止」「`cases.md`・`spec.md` の本文・プロダクトコードを変更しない」 |
+| `scripting-tests` | (独自) | test-code フェーズで、`cases.md` から実装より先にテストコード(ユニットと E2E)を書いて実行し、失敗すること(Red)を確かめる規約。既存のテストファイルに書くときは、新しいケースの前に準備コードとヘルパーを整理し、別のコミットにする(§4)。置いたパスを `spec.md` の `tests` に記録する。期待結果が変わらず通ってしまったケースは「cases.md の誤り」として報告し、cases.md 自体は書き換えない。本文の規律:「Red を消すための実装の先取り・期待値の緩和の禁止」「`cases.md`・`spec.md` の本文・プロダクトコードを変更しない」 |
 | `running-regression-tests` | verification-before-completion | 記録された全テスト(`<testsDir>/**/spec.md` の `tests`)とプロジェクトの test コマンドの回帰を確認し、判定(green/red/broken)を出す規約(§5)。テストを書く手順は持たない。NG の修正・broken の人への確認はオーケストレーターが担う。`/codiel:test` の単独実行にも使う。本文の規律:「出力を見ずに合格を主張しない」「broken と NG を混同しない」「単独実行では修正の単位を始めない」 |
 | `fixing-failures` | systematic-debugging | test-loop の NG 修正、fix-loop のレビュー所見修正を担う。根本原因特定→最小修正。**テストコード・`spec.md`・`cases.md` を触る修正の禁止**(所見がテストに向くときは `set-test-edit` の間だけ解除される)。「テストの方が間違っている」と思ったら ASK へ |
 | `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達と持続層の制約違反は high)、github では `gh pr review` / `gh pr comment` での投稿(local では投稿しない)。観点(infra を含む)ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
