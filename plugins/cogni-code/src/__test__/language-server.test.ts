@@ -1193,12 +1193,12 @@ describe("差分の同期を宣言した言語サーバー", () => {
       const a = write(
         root,
         "a.txt",
-        "one\r\ntwo\rあ" + String.fromCodePoint(0x1f600)
+        `one\r\ntwo\rあ${String.fromCodePoint(0x1f600)}`
       )
       await server.sync(
         a,
         "plaintext",
-        "one\r\ntwo\rあ" + String.fromCodePoint(0x1f600)
+        `one\r\ntwo\rあ${String.fromCodePoint(0x1f600)}`
       )
       await server.sync(a, "plaintext", "x\n")
       await server.sync(a, "plaintext", "")

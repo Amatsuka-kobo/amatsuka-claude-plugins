@@ -941,9 +941,12 @@ describe("inspect", () => {
     const began = Date.now()
     await s.tools.inspect(at(file))
     expect(Date.now() - began).toBeLessThan(900)
+    // 落ちたときに、受け取った並びの全体が出る形で表明する
     const methods = s.methods()
-    expect(methods[0]).toBe("textDocument/diagnostic")
-    expect([...methods.slice(1)].sort()).toEqual([...FOUR].sort())
+    expect([methods[0], ...methods.slice(1).sort()]).toEqual([
+      "textDocument/diagnostic",
+      ...[...FOUR].sort()
+    ])
   })
 
   test("定義の本文は、LocationLink の targetRange の範囲を返す", async () => {

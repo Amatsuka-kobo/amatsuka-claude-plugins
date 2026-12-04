@@ -38656,7 +38656,22 @@ var ServerExitedError = class extends Error {
 var STDERR_TAIL_LINES = 20;
 var STDERR_LINE_CHARS = 8192;
 var MAX_OPEN_DOCUMENTS = 50;
-var AMBIGUOUS_BREAKS = /[\v\f\x1c-\x1e\x85\p{Zl}\p{Zp}]/u;
+var AMBIGUOUS_BREAKS = /* @__PURE__ */ new Set([
+  11,
+  12,
+  28,
+  29,
+  30,
+  133,
+  8232,
+  8233
+]);
+function hasAmbiguousBreaks(text2) {
+  for (let i = 0; i < text2.length; i++)
+    if (AMBIGUOUS_BREAKS.has(text2.charCodeAt(i))) return true;
+  return false;
+}
+__name(hasAmbiguousBreaks, "hasAmbiguousBreaks");
 var MAX_RESOLVED_URIS = 1e3;
 var MAX_RETRIES = 3;
 var CONTENT_MODIFIED = -32801;
@@ -39091,7 +39106,7 @@ ${stderr.text()}`);
     this.saved(doc.uri, text2);
   }
   change(file2, doc, text2) {
-    if (this.incremental && AMBIGUOUS_BREAKS.test(doc.text)) {
+    if (this.incremental && hasAmbiguousBreaks(doc.text)) {
       this.reopen(file2, doc, text2);
       return;
     }
@@ -40609,7 +40624,6 @@ var NOT_READY = "\u8AAD\u307F\u8FBC\u307F\u304C\u7D42\u308F\u3063\u3066\u304A\u3
 var BUSY = "\u7D22\u5F15\u306E\u4F5C\u6210\u4E2D\u3067\u3001\u7D50\u679C\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u306A\u3044";
 var TRUNCATED = "\u2026(\u51FA\u529B\u306E\u4E0A\u9650\u3092\u8D85\u3048\u305F\u306E\u3067\u6253\u3061\u5207\u308A)";
 var AMBIGUOUS_LINES = "\u3053\u306E\u6587\u66F8\u306F\u3001\u884C\u306E\u533A\u5207\u308A\u306B\u6570\u3048\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3042\u308B\u6587\u5B57(U+2028 \u306A\u3069)\u3092\u542B\u3080\u3002\u884C\u3068\u5217\u304C\u305A\u308C\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u306A\u3044";
-var AMBIGUOUS_BREAKS2 = /[\v\f\x1c-\x1e\x85\p{Zl}\p{Zp}]/u;
 var MAX_HOVER_LINES = 100;
 var MAX_HOVER_LINE_CHARS = 500;
 var MAX_HOVER_SCAN_CHARS = MAX_HOVER_LINES * (MAX_HOVER_LINE_CHARS * 2 + 2);
@@ -40833,7 +40847,7 @@ var SymbolTools = class {
         }
         if (!primed.ready || outcome.retry) notes.push(NOT_READY);
         if (doc.server.isBusy()) notes.push(BUSY);
-        if (AMBIGUOUS_BREAKS2.test(doc.text)) notes.push(AMBIGUOUS_LINES);
+        if (hasAmbiguousBreaks(doc.text)) notes.push(AMBIGUOUS_LINES);
         return capped([...header, ...notes, ...outcome.lines]);
       });
     } catch (err) {

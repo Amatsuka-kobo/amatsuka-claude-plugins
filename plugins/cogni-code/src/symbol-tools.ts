@@ -3,7 +3,7 @@ import { z } from "zod"
 import { safeJson } from "./config.js"
 import type { Context, OpenDocument } from "./context.js"
 import type { Diagnostics } from "./diagnostics.js"
-import { ServerExitedError } from "./language-server.js"
+import { hasAmbiguousBreaks, ServerExitedError } from "./language-server.js"
 import {
   LineReader,
   locationLines,
@@ -146,8 +146,6 @@ const BUSY = "索引の作成中で、結果が欠けているかもしれない
 const TRUNCATED = "…(出力の上限を超えたので打ち切り)"
 const AMBIGUOUS_LINES =
   "この文書は、行の区切りに数える言語サーバーがある文字(U+2028 など)を含む。行と列がずれているかもしれない"
-/** CR と LF のほかに、行の区切りに数える言語サーバーがある文字。実測では、tsserver が U+2028 と U+2029 を数える */
-const AMBIGUOUS_BREAKS = /[\v\f\x1c-\x1e\x85\p{Zl}\p{Zp}]/u
 /** hover の本文の行の上限 */
 const MAX_HOVER_LINES = 100
 /** hover の本文の1行の上限。符号位置の数 */
@@ -454,7 +452,7 @@ export class SymbolTools {
         }
         if (!primed.ready || outcome.retry) notes.push(NOT_READY)
         if (doc.server.isBusy()) notes.push(BUSY)
-        if (AMBIGUOUS_BREAKS.test(doc.text)) notes.push(AMBIGUOUS_LINES)
+        if (hasAmbiguousBreaks(doc.text)) notes.push(AMBIGUOUS_LINES)
         return capped([...header, ...notes, ...outcome.lines])
       })
     } catch (err) {
