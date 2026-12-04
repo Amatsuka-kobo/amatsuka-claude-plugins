@@ -60,6 +60,8 @@ const STDERR_TAIL_LINES = 20
 /** 標準エラー出力の1行のうち、保持する末尾の文字数 */
 const STDERR_LINE_CHARS = 8192
 const MAX_OPEN_DOCUMENTS = 50
+/** 通知の uri からパスを引いた結果を持つ数 */
+const MAX_RESOLVED_URIS = 1000
 const MAX_RETRIES = 3
 const CONTENT_MODIFIED = -32801
 const SERVER_CANCELLED = -32802
@@ -104,6 +106,11 @@ export type Published = {
   diagnostics: unknown[]
   /** 受け取った順の通し番号。1始まり */
   seq: number
+  /**
+   * version の無い通知で、今の内容より前の送信に対するものかもしれなければ true。
+   * 前の送信に通知が届かないうちに次の内容を送った文書で、その後に届いた通知に付く
+   */
+  doubtful: boolean
 }
 
 /** 開いている文書の、今の状態 */
@@ -151,8 +158,14 @@ export class LanguageServer {
   /** 文書ごとの version。閉じても消さず、増やし続ける */
   private readonly versions = new Map<string, number>()
   private useCounter = 0
-  /** ファイルごとの、最後に受け取った診断の通知 */
+  /** 開いている文書の、最後に受け取った診断の通知 */
   private readonly publishedByFile = new Map<string, Published>()
+  /** 開いている文書の uri からパスを引く */
+  private readonly openByUri = new Map<string, string>()
+  /** 通知の uri から、実体のパスを引いた結果。リンクを通る uri を、通知のたびに解決しないために持つ */
+  private readonly resolvedUris = new Map<string, string>()
+  /** ファイルごとの、通知がまだ届いていない送信の時刻。閉じても消さない */
+  private readonly unanswered = new Map<string, number[]>()
   private publishSeq = 0
   private sawVersioned = false
   /** 次の診断の通知を待っている呼び出し */
@@ -191,6 +204,8 @@ export class LanguageServer {
       child.once("exit", () => {
         this.exitedFlag = true
         this.connection.close(new ServerExitedError(this.name))
+        // 通知を待っている呼び出しを、上限まで待たせない
+        for (const done of [...this.publishWaiters]) done()
         // 同じプロセスグループに残った子プロセスを止める
         this.kill("SIGKILL")
         resolve()
@@ -402,6 +417,8 @@ export class LanguageServer {
         usedAt: ++this.useCounter,
         sentAfterSeq: this.publishSeq
       })
+      this.openByUri.set(uri, file)
+      this.sent(file)
       this.connection.notify("textDocument/didOpen", {
         textDocument: { uri, languageId, version, text }
       })
@@ -547,6 +564,7 @@ export class LanguageServer {
   private change(file: string, doc: OpenDocument, text: string): void {
     doc.text = text
     doc.sentAfterSeq = this.publishSeq
+    this.sent(file)
     this.connection.notify("textDocument/didChange", {
       textDocument: { uri: doc.uri, version: this.nextVersion(file) },
       contentChanges: [{ text }]
@@ -558,6 +576,9 @@ export class LanguageServer {
     const doc = this.documents.get(file)
     if (!doc) return
     this.documents.delete(file)
+    this.openByUri.delete(doc.uri)
+    // 閉じた文書の通知は持たない。プロジェクト全体の診断を送る言語サーバーで、記録が増え続けない
+    this.publishedByFile.delete(file)
     this.connection.notify("textDocument/didClose", {
       textDocument: { uri: doc.uri }
     })
@@ -636,25 +657,63 @@ export class LanguageServer {
       handler(params)
   }
 
+  /** 通知の届いていない送信を記録する。古い送信は、通知が届かなかったものとして数えない */
+  private sent(file: string): void {
+    const now = Date.now()
+    const list = this.liveSends(file, now)
+    list.push(now)
+    this.unanswered.set(file, list)
+  }
+
+  /** file の、通知の届いていない送信のうち、まだ通知が届くかもしれないもの */
+  private liveSends(file: string, now: number): number[] {
+    const forgetMs = this.timings.pushWaitMs * 6
+    return (this.unanswered.get(file) ?? []).filter((at) => now - at < forgetMs)
+  }
+
+  /** 通知の uri から、開いている文書のパスを引く。開いていなければ undefined */
+  private openFileOf(uri: string): string | undefined {
+    const direct = this.openByUri.get(uri)
+    if (direct !== undefined) return direct
+    let file = this.resolvedUris.get(uri)
+    if (file === undefined) {
+      try {
+        // 通知の uri は、リンクを通るパスのことがある。文書と照合できるよう、実体のパスに直す
+        file = realpathSync(fileURLToPath(uri))
+      } catch {
+        // file: でない uri と、消えたファイル
+        file = ""
+      }
+      // 言語サーバーが多数の uri を送っても、増え続けないようにする
+      if (this.resolvedUris.size >= MAX_RESOLVED_URIS) this.resolvedUris.clear()
+      this.resolvedUris.set(uri, file)
+    }
+    return this.documents.has(file) ? file : undefined
+  }
+
   private recordPublish(params: unknown): void {
     const p = params as
       | { uri?: unknown; version?: unknown; diagnostics?: unknown }
       | undefined
     if (typeof p?.uri !== "string") return
-    let file = p.uri
-    try {
-      // 通知の uri は、リンクを通るパスのことがある。文書と照合できるよう、実体のパスに直す
-      file = realpathSync(fileURLToPath(p.uri))
-    } catch {
-      // file: でない uri と、消えたファイルは、uri のまま持つ
-    }
+    const file = this.openFileOf(p.uri)
+    // 開いていない文書の通知は記録しない
+    if (file === undefined) return
     const version = typeof p.version === "number" ? p.version : undefined
     if (version !== undefined) this.sawVersioned = true
+    // version 付きの通知を送る言語サーバーでは、version の無い通知を捨てる。文書を閉じたときの空の通知がこれに当たる
+    else if (this.sawVersioned) return
+    // 通知が1件届くたびに、最も古い送信に届いたものとして数える。まだ送信が残っていれば、今の内容の通知とは限らない
+    const sends = this.liveSends(file, Date.now())
+    const doubtful = version === undefined && sends.length >= 2
+    sends.shift()
+    this.unanswered.set(file, sends)
     this.publishedByFile.set(file, {
       file,
       version,
       diagnostics: Array.isArray(p.diagnostics) ? p.diagnostics : [],
-      seq: ++this.publishSeq
+      seq: ++this.publishSeq,
+      doubtful
     })
     for (const done of [...this.publishWaiters]) done()
   }

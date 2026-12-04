@@ -24,6 +24,8 @@ async function mtimeOf(file: string): Promise<number | null> {
   }
 }
 
+const ZERO_OBJECT = /^0+$/
+
 /** root の今の状態を取る。git が失敗したら undefined */
 export async function takeSnapshot(
   root: string,
@@ -31,6 +33,7 @@ export async function takeSnapshot(
 ): Promise<Snapshot | undefined> {
   let status: string
   try {
+    // --porcelain=v2 --branch: HEAD のコミットと、パスごとの HEAD のオブジェクトを、1回の実行で取る
     // --untracked-files=all: 未追跡のディレクトリの中のファイルを、個別に挙げさせる
     // -z: 日本語や改行を含むファイル名を、エスケープせずに受け取る
     // --no-optional-locks: エージェント自身の git commit を、index のロックで失敗させない
@@ -39,7 +42,8 @@ export async function takeSnapshot(
       [
         "--no-optional-locks",
         "status",
-        "--porcelain",
+        "--porcelain=v2",
+        "--branch",
         "-z",
         "--untracked-files=all"
       ],
@@ -48,32 +52,56 @@ export async function takeSnapshot(
   } catch {
     return undefined
   }
-  const head = await runGit(
-    root,
-    ["rev-parse", "--verify", "--quiet", "HEAD"],
-    gitMs
-  ).then(
-    (out) => out.trim(),
-    // コミットの無いリポジトリ
-    () => ""
-  )
+  let head = ""
   const listed: string[] = []
-  const added = new Set<string>()
+  const inHead = new Set<string>()
+  const notInHead = new Set<string>()
+  /** 先頭の count 個の欄の後ろを、パスとして取り出す。パスは空白を含むことがある */
+  const pathAfter = (entry: string, count: number) =>
+    path.join(root, entry.split(" ").slice(count).join(" "))
   const entries = status.split("\0")
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]
-    // 1件は「XY <パス>」の形である
-    if (entry.length < 4) continue
-    const [index, worktree] = entry
-    const file = path.join(root, entry.slice(3))
-    listed.push(file)
-    const renamed = "RC".includes(index) || "RC".includes(worktree)
-    // 未追跡、ステージした新しいファイル、名前を変えた先は、HEAD に無い
-    if (index === "?" || index === "A" || renamed) added.add(file)
+    if (entry.startsWith("# branch.oid ")) {
+      const oid = entry.slice("# branch.oid ".length)
+      // コミットの無いリポジトリでは (initial) になる
+      head = oid === "(initial)" ? "" : oid
+      continue
+    }
+    const kind = entry[0]
+    if (kind === "?") {
+      const file = path.join(root, entry.slice(2))
+      listed.push(file)
+      notInHead.add(file)
+      continue
+    }
+    if (kind !== "1" && kind !== "2" && kind !== "u") continue
+    const fields = entry.split(" ")
     // 名前の変更とコピーは、新しいパスの次に、古いパスが続く
-    if (renamed) {
-      const old = entries[++i]
-      if (old) listed.push(path.join(root, old))
+    const original = kind === "2" ? entries[++i] : undefined
+    // サブモジュールは、中のファイルではなくディレクトリが1件だけ挙がる。通知しない
+    if (fields[2]?.startsWith("S")) continue
+    if (kind === "1") {
+      const file = pathAfter(entry, 8)
+      listed.push(file)
+      // 欄7は、HEAD にあるオブジェクト。0だけなら、HEAD に無い
+      if (ZERO_OBJECT.test(fields[6])) notInHead.add(file)
+      else inHead.add(file)
+    } else if (kind === "2") {
+      const file = pathAfter(entry, 9)
+      listed.push(file)
+      notInHead.add(file)
+      if (original) {
+        const old = path.join(root, original)
+        listed.push(old)
+        inHead.add(old)
+      }
+    } else {
+      // マージの衝突。欄9は、こちらのブランチ(HEAD)のオブジェクト
+      const file = pathAfter(entry, 10)
+      listed.push(file)
+      if (ZERO_OBJECT.test(fields[8])) notInHead.add(file)
+      else inHead.add(file)
     }
   }
   const paths = new Map<string, number | null>()
@@ -82,6 +110,8 @@ export async function takeSnapshot(
       paths.set(file, await mtimeOf(file))
     })
   )
+  // git rm --cached したファイルは、追跡済みの項目と未追跡の項目の両方に挙がる。HEAD にあるので、加えない
+  const added = new Set([...notInHead].filter((file) => !inHead.has(file)))
   return { head, paths, added }
 }
 
@@ -135,8 +165,10 @@ export async function changedFiles(
    */
   const existedBefore = (file: string): boolean => {
     if (before.paths.has(file)) return before.paths.get(file) !== null
-    // 一覧に無かったパス。その後のコミットが加えたか、今は HEAD に無いなら、存在しなかった
-    if (committed.get(file) === "A") return false
+    // 一覧に無かったパス。その後のコミットが変えたパスは、加えられたものだけが、存在しなかった
+    const status = committed.get(file)
+    if (status !== undefined) return status !== "A"
+    // コミットに関わらないパスは、今 HEAD に無ければ、存在しなかった
     return !after.added.has(file)
   }
   const changes: FileChange[] = []

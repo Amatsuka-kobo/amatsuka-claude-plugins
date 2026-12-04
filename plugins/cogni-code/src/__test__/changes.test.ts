@@ -232,3 +232,97 @@ test("コミットの無いリポジトリでも、状態を取れる", async ()
 test("git のリポジトリでないディレクトリでは、takeSnapshot が undefined を返す", async () => {
   expect(await takeSnapshot(mkdir(), GIT_MS)).toBeUndefined()
 })
+
+test("マージの衝突の状態のファイルを書き換えると、type 2で挙がる", async () => {
+  // AA は、2つのブランチがそれぞれ同じ名前のファイルを加えた状態。UU は、両方が書き換えた状態
+  for (const shared of [false, true]) {
+    const root = mkRepo()
+    if (shared) {
+      write(root, "y.txt", "base")
+      git(root, "add", "-A")
+      git(root, "commit", "-m", "base")
+    }
+    git(root, "checkout", "-q", "-b", "other")
+    write(root, "y.txt", "theirs")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "theirs")
+    git(root, "checkout", "-q", "main")
+    write(root, "y.txt", "ours")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "ours")
+    const before = await snap(root)
+    try {
+      git(root, "merge", "other")
+    } catch {
+      // 衝突するので、終了コードは0でない
+    }
+    const status = execFileSync("git", ["status", "--porcelain"], {
+      cwd: root,
+      encoding: "utf8"
+    })
+    expect(status.slice(0, 2)).toBe(shared ? "UU" : "AA")
+    write(root, "y.txt", "resolved")
+    const changes = await changedFiles(root, before, await snap(root), GIT_MS)
+    expect(changes.map((c) => [path.relative(root, c.file), c.type])).toEqual([
+      ["y.txt", 2]
+    ])
+  }
+})
+
+test("git add -N した新しいファイルが type 1で挙がる", async () => {
+  const root = mkRepo()
+  const changes = await diff(root, () => {
+    write(root, "n.txt", "x")
+    git(root, "add", "-N", "n.txt")
+  })
+  expect(changes).toEqual([["n.txt", 1]])
+})
+
+test("git rm --cached したファイルは、存在していたので type 2で挙がる", async () => {
+  const root = mkRepo()
+  expect(
+    await diff(root, () => git(root, "rm", "-q", "--cached", "a.txt"))
+  ).toEqual([["a.txt", 2]])
+})
+
+test("コミットで消した後に作り直したファイルは、type 2で挙がる", async () => {
+  const root = mkRepo()
+  const changes = await diff(root, () => {
+    git(root, "rm", "-q", "a.txt")
+    git(root, "commit", "-m", "remove")
+    write(root, "a.txt", "again")
+  })
+  expect(changes).toEqual([["a.txt", 2]])
+})
+
+test("サブモジュールの中の変更は挙げない", async () => {
+  const sub = mkRepo()
+  const root = mkRepo()
+  git(
+    root,
+    "-c",
+    "protocol.file.allow=always",
+    "submodule",
+    "add",
+    "-q",
+    sub,
+    "lib"
+  )
+  git(root, "commit", "-m", "sub")
+  expect(await diff(root, () => write(root, "lib/a.txt", "changed"))).toEqual(
+    []
+  )
+})
+
+test("空白と矢印を含むファイル名の、名前の変更を読める", async () => {
+  const root = mkRepo()
+  write(root, "a b -> c.txt", "1")
+  git(root, "add", "-A")
+  git(root, "commit", "-m", "odd")
+  expect(
+    await diff(root, () => git(root, "mv", "a b -> c.txt", "d e.txt"))
+  ).toEqual([
+    ["a b -> c.txt", 3],
+    ["d e.txt", 1]
+  ])
+})

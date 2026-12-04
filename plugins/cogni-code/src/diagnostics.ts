@@ -1,5 +1,9 @@
 import type { OpenDocument } from "./context.js"
-import type { LanguageServer, Published } from "./language-server.js"
+import {
+  type LanguageServer,
+  type Published,
+  ServerExitedError
+} from "./language-server.js"
 import { columnOf } from "./position.js"
 import type { Timings } from "./timings.js"
 
@@ -62,16 +66,25 @@ const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null
 
+/** 位置を、0以上で、1を足しても安全な整数にする */
+function clampIndex(value: number): number {
+  if (!Number.isFinite(value) || value < 0) return 0
+  return Math.min(Math.trunc(value), Number.MAX_SAFE_INTEGER - 1)
+}
+
 /** 行(0始まり)と UTF-16 の位置(0始まり)を、1始まりの行と符号位置の列に直す */
 function position(
   doc: OpenDocument,
   line0: number,
   utf16: number
 ): { line: number; column: number } {
-  const text = doc.lines[line0]
+  // 言語サーバーが負・小数・無限大の位置を返しても、0以上の整数にする
+  const line = clampIndex(line0)
+  const offset = clampIndex(utf16)
+  const text = doc.lines[line]
   return {
-    line: line0 + 1,
-    column: text === undefined ? utf16 + 1 : columnOf(text, utf16)
+    line: line + 1,
+    column: text === undefined ? offset + 1 : columnOf(text, offset)
   }
 }
 
@@ -89,8 +102,10 @@ export function fromLsp(doc: OpenDocument, item: unknown): Diagnostic {
   return {
     ...position(doc, start.line, start.character),
     severity:
-      (typeof item.severity === "number" && LSP_SEVERITY[item.severity]) ||
-      "error",
+      typeof item.severity === "number" &&
+      Object.hasOwn(LSP_SEVERITY, item.severity)
+        ? LSP_SEVERITY[item.severity]
+        : "error",
     message: item.message,
     ...(typeof item.code === "string" || typeof item.code === "number"
       ? { code: String(item.code) }
@@ -113,8 +128,10 @@ function fromTsserver(doc: OpenDocument, item: unknown): Diagnostic {
   return {
     ...position(doc, start.line - 1, start.offset - 1),
     severity:
-      (typeof item.category === "string" && TS_CATEGORY[item.category]) ||
-      "error",
+      typeof item.category === "string" &&
+      Object.hasOwn(TS_CATEGORY, item.category)
+        ? TS_CATEGORY[item.category]
+        : "error",
     message: item.text,
     ...(typeof item.code === "string" || typeof item.code === "number"
       ? { code: String(item.code) }
@@ -151,7 +168,8 @@ export class Diagnostics {
     const capabilities = server.capabilities
     if (capabilities.diagnosticProvider || server.hasRegistration(PULL))
       return "pull"
-    if (capabilities.executeCommandProvider?.commands?.includes(TS_REQUEST))
+    const commands = capabilities.executeCommandProvider?.commands
+    if (Array.isArray(commands) && commands.includes(TS_REQUEST))
       return "tsserver"
     return "push"
   }
@@ -201,10 +219,7 @@ export class Diagnostics {
   }
 
   /** doc の今の内容に対応する通知。まだ無ければ undefined */
-  private accepted(
-    doc: OpenDocument,
-    reopened: boolean
-  ): Published | undefined {
+  private accepted(doc: OpenDocument): Published | undefined {
     const published = doc.server.published(doc.file)
     const state = doc.server.documentState(doc.file)
     if (!published || !state) return undefined
@@ -214,8 +229,10 @@ export class Diagnostics {
     // 送らない言語サーバーでは、今の内容を送った後に届いたものを採る
     if (doc.server.sawVersionedPublish) return undefined
     if (published.seq <= state.sentAfterSeq) return undefined
-    // 文書を閉じたときに空の通知を返す言語サーバーがある。開き直しの後は「指摘なし」と取り違えない
-    if (reopened && published.diagnostics.length === 0) return undefined
+    // 前の送信に対する通知かもしれないものは、空なら採らない。「指摘なし」と取り違えない。
+    // 文書を閉じたときの空の通知と、前の内容に対する遅れた通知が、これに当たる
+    if (published.doubtful && published.diagnostics.length === 0)
+      return undefined
     return published
   }
 
@@ -229,14 +246,16 @@ export class Diagnostics {
     const deadline =
       began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs))
     try {
-      let found = this.accepted(doc, reopened)
+      let found = this.accepted(doc)
       // 受け取り済みで、この呼び出しの同期で何も送っていなければ、後続を待たない
       if (found && !reopened && !doc.sync.sentAny) return found
       while (!found) {
         const rest = deadline - Date.now()
         if (rest <= 0) return undefined
         await doc.server.waitForPublish(rest)
-        found = this.accepted(doc, reopened)
+        // 終了した言語サーバーを、上限まで待たない
+        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name)
+        found = this.accepted(doc)
       }
       // 採った後も、しばらくは後続の通知を待ち、最後に届いたものを返す
       const settleEnd = Math.min(
@@ -245,7 +264,7 @@ export class Diagnostics {
       )
       for (let rest = settleEnd - Date.now(); rest > 0; ) {
         await doc.server.waitForPublish(rest)
-        found = this.accepted(doc, reopened) ?? found
+        found = this.accepted(doc) ?? found
         rest = settleEnd - Date.now()
       }
       return found

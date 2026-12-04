@@ -899,8 +899,8 @@ describe("診断の通知の記録", () => {
     ])
   })
 
-  test("偽の言語サーバーは --close-publishes-empty で、閉じた文書に version の無い空の通知を送る", async () => {
-    const { server, root } = await start([
+  test("閉じた文書の通知は記録せず、閉じた時点で記録を消す", async () => {
+    const { server, root, log } = await start([
       "--diag=push",
       "--close-publishes-empty"
     ])
@@ -908,7 +908,88 @@ describe("診断の通知の記録", () => {
     await server.sync(a, "plaintext", "ERR")
     await until(() => server.published(a)?.version === 1)
     server.closeDocument(a)
-    await until(() => server.published(a)?.version === undefined)
-    expect(server.published(a)?.diagnostics).toEqual([])
+    expect(server.published(a)).toBeUndefined()
+    await server.request("test/echo", null)
+    await until(() => received(log(), "textDocument/didClose").length === 1)
+    expect(server.published(a)).toBeUndefined()
+  })
+
+  test("開いていない文書の通知は記録しない", async () => {
+    const linkParent = mkdir()
+    const { server, root } = await start([
+      "--diag=push",
+      `--diag-uri-via=${path.join(linkParent, "nowhere")}`
+    ])
+    const a = write(root, "a.txt", "ERR")
+    await server.sync(a, "plaintext", "ERR")
+    await server.waitForPublish(300)
+    expect(server.published(a)).toBeUndefined()
+    expect(
+      server.published(path.join(linkParent, "nowhere", "a.txt"))
+    ).toBeUndefined()
+  })
+
+  test("version 付きの通知を受け取った後は、version の無い通知で記録を上書きしない", async () => {
+    const { server, root } = await start([
+      "--diag=push",
+      "--close-publishes-empty"
+    ])
+    const a = write(root, "a.txt", "ERR")
+    const b = write(root, "b.txt", "ERR")
+    await server.sync(a, "plaintext", "ERR")
+    await until(() => server.published(a)?.version === 1)
+    // b を閉じて開き直す。閉じたときの version の無い空の通知が、開き直した後に届く
+    await server.sync(b, "plaintext", "ERR")
+    await until(() => server.published(b)?.version === 1)
+    server.closeDocument(b)
+    await server.sync(b, "plaintext", "ERR")
+    await until(() => server.published(b)?.version === 2)
+    await server.request("test/echo", null)
+    expect(server.published(b)?.version).toBe(2)
+  })
+
+  test("前の送信に通知が届かないうちに次を送ると、その後の version の無い通知に doubtful が付く", async () => {
+    const { server, root } = await start([
+      "--diag=push-unversioned",
+      "--diag-delay=150"
+    ])
+    const a = write(root, "a.txt", "1")
+    // 通知は続けて届くので、届くたびに記録を読む
+    const flags: (boolean | undefined)[] = []
+    server.onNotification("textDocument/publishDiagnostics", () =>
+      flags.push(server.published(a)?.doubtful)
+    )
+    await server.sync(a, "plaintext", "1")
+    await server.sync(a, "plaintext", "2")
+    await until(() => flags.length === 2)
+    await server.sync(a, "plaintext", "3")
+    await until(() => flags.length === 3)
+    // 1件目は、内容 1 に対するものかもしれない。2件目と3件目は、今の内容に対するもの
+    expect(flags).toEqual([true, false, false])
+  })
+
+  test("通知の届かなかった送信は、pushWaitMs の6倍が過ぎたら数えない", async () => {
+    const { server, root } = await start(
+      ["--diag=push-unversioned", "--diag-skip-first=1"],
+      {},
+      { ...T, pushWaitMs: 20 }
+    )
+    const a = write(root, "a.txt", "1")
+    await server.sync(a, "plaintext", "1")
+    await new Promise((r) => setTimeout(r, 200))
+    await server.sync(a, "plaintext", "2")
+    await until(() => server.published(a) !== undefined)
+    expect(server.published(a)?.doubtful).toBe(false)
+  })
+
+  test("言語サーバーが終了したら、waitForPublish の待ちを終える", async () => {
+    const { server, root } = await start()
+    const a = write(root, "a.txt", "1")
+    await server.sync(a, "plaintext", "1")
+    const began = Date.now()
+    const waiting = server.waitForPublish(5000)
+    server.notify("$/test/exit", {})
+    await waiting
+    expect(Date.now() - began).toBeLessThan(2000)
   })
 })

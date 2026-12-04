@@ -1,13 +1,14 @@
 import path from "node:path"
 import { z } from "zod"
-import { type ServerDefinition, unreadableNote } from "./config.js"
+import { type ServerDefinition, safeJson, unreadableNote } from "./config.js"
 import type { Context, OpenDocument } from "./context.js"
 import type {
   Diagnostic,
   DiagnosticMethod,
   Diagnostics,
   DiagnosticsResult,
-  PushBudget
+  PushBudget,
+  Severity
 } from "./diagnostics.js"
 import { skippedNote } from "./pool.js"
 import type { Timings } from "./timings.js"
@@ -18,6 +19,10 @@ export const MAX_FILES = 20
 export const MAX_DIAGNOSTICS = 100
 /** 診断に添える行の内容の上限。符号位置の数 */
 const MAX_LINE_CHARS = 200
+/** 診断の文面の上限。符号位置の数 */
+const MAX_MESSAGE_CHARS = 500
+/** 診断のコードの上限。符号位置の数 */
+const MAX_CODE_CHARS = 50
 
 /**
  * diagnostics ツールの入力の形。文字列の配列で、1〜20件であることだけを確かめる。
@@ -51,6 +56,9 @@ const METHOD_TEXT: Record<DiagnosticMethod, string> = {
   push: "通知待ち。内容が古いか、欠けているかもしれない"
 }
 
+/** 重大度の高い順 */
+const SEVERITIES: Severity[] = ["error", "warning", "info", "hint"]
+
 // 制御文字と、行と段落の区切り。結果のテキストの行を分ける文字である
 const LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]+/gu
 
@@ -59,69 +67,102 @@ function oneLine(text: string): string {
   return text.replace(LINE_BREAKING, " ")
 }
 
+/** 符号位置の数が max を超えたら、切り詰めて「…」を付ける */
+function truncate(text: string, max: number): string {
+  const points = [...text]
+  return points.length > max ? `${points.slice(0, max).join("")}…` : text
+}
+
 /** パスを結果に載せる形にする。行を分ける文字を含むパスは、JSON の形にする */
 function showPath(file: string): string {
-  return oneLine(file) === file ? file : JSON.stringify(file)
+  return oneLine(file) === file ? file : safeJson(file)
 }
 
 /** サーバー名と出どころ。プロジェクトの設定が決めた値で、結果の行を偽装できない形にする */
 function describeServer(definition: ServerDefinition): string {
   const name = /^[A-Za-z0-9_.-]+$/.test(definition.name)
     ? definition.name
-    : JSON.stringify(definition.name)
+    : safeJson(definition.name)
   if (definition.source === "builtin") return `${name}(内蔵の対応表)`
   const origin =
     definition.source === "user" ? "ユーザーの設定" : "プロジェクトの設定"
-  return `${name}(${origin} ${JSON.stringify(definition.sourcePath ?? "")})`
+  return `${name}(${origin} ${safeJson(definition.sourcePath ?? "")})`
 }
 
-/** 診断の1件を、位置と文面の行と、その行の内容の行にする */
-function diagnosticLines(doc: OpenDocument, d: Diagnostic): string[] {
-  const code = d.code === undefined ? "" : ` ${oneLine(d.code)}:`
-  const head = `${showPath(doc.file)}:${d.line}:${d.column} ${d.severity}${code} ${oneLine(d.message)}`
-  const source = doc.lines[d.line - 1]
-  if (source === undefined) return [head]
-  const points = [...oneLine(source).trim()]
-  const content =
-    points.length > MAX_LINE_CHARS
-      ? `${points.slice(0, MAX_LINE_CHARS).join("")}…`
-      : points.join("")
-  return [head, `    ${content}`]
-}
-
-function formatResult(doc: OpenDocument, result: DiagnosticsResult): string {
+/**
+ * ファイルの結果の先頭に置く行。ファイル、答えた言語サーバー、飛ばした候補、読み飛ばした設定を書く。
+ * 言語サーバーに問い合わせるツールは、どれもこの行で結果を始める。detail は、言語サーバーの行の末尾に添える
+ */
+export function headerLines(doc: OpenDocument, detail?: string): string[] {
+  const server = `言語サーバー: ${describeServer(doc.server.definition)}`
   const lines = [
     showPath(doc.file),
-    `言語サーバー: ${describeServer(doc.server.definition)}、診断の取り方: ${METHOD_TEXT[result.method]}`,
+    detail === undefined ? server : `${server}、${detail}`,
     ...doc.skipped.map((skipped) => `飛ばした候補: ${skippedNote(skipped)}`)
   ]
   if (doc.unreadableConfigs.length > 0)
     lines.push(unreadableNote(doc.unreadableConfigs))
+  return lines
+}
+
+/** エラーの文面を、結果の行にする。2行目からは字下げして、別のファイルの結果と取り違えないようにする */
+export function errorLines(err: unknown): string[] {
+  const message = err instanceof Error ? err.message : String(err)
+  const [first, ...rest] = message.split("\n")
+  return [
+    `エラー: ${oneLine(first)}`,
+    ...rest.map((line) => `  ${oneLine(line)}`)
+  ]
+}
+
+/** 重大度ごとの件数を「error 2件、hint 5件」の形にする。0件の重大度は書かない */
+function countBySeverity(list: Diagnostic[]): string {
+  return SEVERITIES.map(
+    (severity) =>
+      [severity, list.filter((d) => d.severity === severity).length] as const
+  )
+    .filter(([, count]) => count > 0)
+    .map(([severity, count]) => `${severity} ${count}件`)
+    .join("、")
+}
+
+/** 診断の1件を、位置と文面の行と、その行の内容の行にする */
+function diagnosticLines(doc: OpenDocument, d: Diagnostic): string[] {
+  const code =
+    d.code === undefined ? "" : ` ${truncate(oneLine(d.code), MAX_CODE_CHARS)}:`
+  const message = truncate(oneLine(d.message), MAX_MESSAGE_CHARS)
+  const head = `${showPath(doc.file)}:${d.line}:${d.column} ${d.severity}${code} ${message}`
+  const source = doc.lines[d.line - 1]
+  if (source === undefined) return [head]
+  return [head, `    ${truncate(oneLine(source).trim(), MAX_LINE_CHARS)}`]
+}
+
+function formatResult(doc: OpenDocument, result: DiagnosticsResult): string {
+  const lines = headerLines(doc, `診断の取り方: ${METHOD_TEXT[result.method]}`)
   if (result.status === "undetermined") {
     lines.push("言語サーバーから診断が届かず、判定できなかった")
     return lines.join("\n")
   }
-  const total = result.diagnostics.length
-  if (total === 0) {
+  const all = result.diagnostics
+  if (all.length === 0) {
     lines.push("指摘なし")
     return lines.join("\n")
   }
-  lines.push(`${total}件`)
-  for (const d of result.diagnostics.slice(0, MAX_DIAGNOSTICS))
+  if (all.length <= MAX_DIAGNOSTICS) {
+    lines.push(`${all.length}件`)
+    for (const d of all) lines.push(...diagnosticLines(doc, d))
+    return lines.join("\n")
+  }
+  // 上限を超えたら、重大度の高い順に載せる。位置の順のまま切ると、後ろのエラーが隠れる
+  const ranked = [...all].sort(
+    (a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity)
+  )
+  lines.push(`${all.length}件(${countBySeverity(all)})`)
+  for (const d of ranked.slice(0, MAX_DIAGNOSTICS))
     lines.push(...diagnosticLines(doc, d))
-  if (total > MAX_DIAGNOSTICS) lines.push(`ほか${total - MAX_DIAGNOSTICS}件`)
+  const rest = ranked.slice(MAX_DIAGNOSTICS)
+  lines.push(`ほか${rest.length}件(${countBySeverity(rest)})`)
   return lines.join("\n")
-}
-
-/** エラーを、ファイルの結果にする。2行目からは字下げして、別のファイルの結果と取り違えないようにする */
-function formatError(file: string, err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err)
-  const [first, ...rest] = message.split("\n")
-  return [
-    showPath(file),
-    `エラー: ${oneLine(first)}`,
-    ...rest.map((line) => `  ${oneLine(line)}`)
-  ].join("\n")
 }
 
 /** files のそれぞれの診断を取り、結果のテキストを返す。あるファイルが失敗しても、他のファイルの結果を返す */
@@ -135,19 +176,26 @@ export async function runDiagnostics(
   const budget: PushBudget = { remainingMs: timings.pushBudgetMs }
   const sections: string[] = []
   for (const file of new Set(files)) {
+    let lines: string[]
     if (!path.isAbsolute(file)) {
-      sections.push(formatError(file, new Error("絶対パスで指定する")))
-      continue
+      lines = [showPath(file), ...errorLines(new Error("絶対パスで指定する"))]
+    } else {
+      try {
+        lines = [
+          await context.withDocument(file, async (doc) => {
+            try {
+              return formatResult(doc, await diagnostics.collect(doc, budget))
+            } catch (err) {
+              // 言語サーバーが答えた後のエラーにも、どの言語サーバーかを添える
+              return [...headerLines(doc), ...errorLines(err)].join("\n")
+            }
+          })
+        ]
+      } catch (err) {
+        lines = [showPath(file), ...errorLines(err)]
+      }
     }
-    try {
-      sections.push(
-        await context.withDocument(file, async (doc) =>
-          formatResult(doc, await diagnostics.collect(doc, budget))
-        )
-      )
-    } catch (err) {
-      sections.push(formatError(file, err))
-    }
+    sections.push(lines.join("\n"))
   }
   return sections.join("\n\n")
 }

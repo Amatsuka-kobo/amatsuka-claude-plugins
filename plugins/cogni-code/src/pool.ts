@@ -3,6 +3,7 @@ import {
   canonicalDefinition,
   needsApproval,
   type ServerDefinition,
+  safeJson,
   type UnreadableConfig,
   unreadableNote
 } from "./config.js"
@@ -36,9 +37,9 @@ const SKIP_GUIDE = {
 
 /** 飛ばした候補を、結果やエラーに添える1行の文面にする。リポジトリが決めた値は JSON の形で見せる */
 export function skippedNote({ definition, outcome }: SkippedCandidate): string {
-  const name = JSON.stringify(definition.name)
-  const command = JSON.stringify(definition.command)
-  const path = JSON.stringify(definition.sourcePath ?? "")
+  const name = safeJson(definition.name)
+  const command = safeJson(definition.command)
+  const path = safeJson(definition.sourcePath ?? "")
   return `${name}(コマンド: ${command}、設定ファイル: ${path}): 承認されていないので起動しなかった。${SKIP_GUIDE[outcome]}`
 }
 

@@ -951,3 +951,24 @@ test("通知の uri は file: の URI で、日本語のファイル名を含め
   await sleep(50)
   expect(w.changes()).toEqual([[["日本語.txt", 1]]])
 })
+
+test("lines は、CR だけの改行でも分ける", async () => {
+  const repo = mkRepo()
+  const file = path.join(repo.root, "a.txt")
+  fs.writeFileSync(file, "a\rb\r\nc\nd")
+  const c = context(roots(async () => [repo.root]))
+  expect(await c.withDocument(file, async (d) => d.lines)).toEqual([
+    "a",
+    "b",
+    "c",
+    "d"
+  ])
+})
+
+test("変わったファイルを通知した呼び出しでは、sync.sentAny が true になる", async () => {
+  const w = watching([`--register=${WATCH}`])
+  await w.call()
+  expect((await w.call()).sync.sentAny).toBe(false)
+  fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
+  expect((await w.call()).sync.sentAny).toBe(true)
+})

@@ -143,12 +143,13 @@ export class Context {
             )
           }
         )
-        const lines = text
-          .split("\n")
-          .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line))
+        // LSP は、CR LF・CR・LF のどれも行の区切りとして数える
+        const lines = text.split(/\r\n|\r|\n/)
         const languageId = languageIdOf(server.definition, workspace.file)
-        const sync = await server.sync(workspace.file, languageId, text)
-        await this.notifyChanges(server)
+        const synced = await server.sync(workspace.file, languageId, text)
+        // 変わったファイルを伝えたら、開いている文書の診断も変わり得る。何かを送った呼び出しとして扱う
+        const notified = await this.notifyChanges(server)
+        const sync = { ...synced, sentAny: synced.sentAny || notified }
         return fn({
           server,
           file: workspace.file,
@@ -170,11 +171,10 @@ export class Context {
             workspace.root,
             this.timings.gitMs
           )
-          if (snapshot)
-            this.pendingBaselines.set(
-              baselineKey(workspace.root, definition),
-              snapshot
-            )
+          const key = baselineKey(workspace.root, definition)
+          // 同時の起動では、先に取った状態を残す。後の状態で上書きすると、基準が起動より後ろにずれる
+          if (snapshot && !this.pendingBaselines.has(key))
+            this.pendingBaselines.set(key, snapshot)
         }
       }
     )
@@ -194,7 +194,7 @@ export class Context {
    * 設計書の同期の手順5。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送る。
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
-  private async notifyChanges(server: LanguageServer): Promise<void> {
+  private async notifyChanges(server: LanguageServer): Promise<boolean> {
     const root = server.root
     let base = this.baselines.get(server)
     if (!base) {
@@ -203,22 +203,23 @@ export class Context {
       this.pendingBaselines.delete(key)
       // 起動の直前の状態が無ければ、今の状態を基準にする
       base ??= await takeSnapshot(root, this.timings.gitMs)
-      if (!base) return
+      if (!base) return false
       this.baselines.set(server, base)
     }
-    if (!server.hasRegistration(WATCHED_FILES)) return
+    if (!server.hasRegistration(WATCHED_FILES)) return false
     const now = await takeSnapshot(root, this.timings.gitMs)
     // git が失敗したら、通知せず、基準も変えない
-    if (!now) return
+    if (!now) return false
     const changes = await changedFiles(root, base, now, this.timings.gitMs)
     this.baselines.set(server, now)
-    if (changes.length === 0) return
+    if (changes.length === 0) return false
     server.notify(WATCHED_FILES, {
       changes: changes.map((change) => ({
         uri: pathToFileURL(change.file).href,
         type: change.type
       }))
     })
+    return true
   }
 
   stop(): Promise<void> {

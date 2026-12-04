@@ -36,12 +36,26 @@ function displayExtension(extension: string): string {
     : JSON.stringify(extension)
 }
 
+const LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]/gu
+
+/**
+ * 値を、結果やエラーの文面に載せる JSON にする。
+ * JSON.stringify がそのまま出力する文字のうち、行を分けるもの(C1 の制御文字、行と段落の区切り)を \uXXXX に置き換える。
+ * リポジトリが決めた値で、文面の行を偽装できなくする
+ */
+export function safeJson(value: unknown): string {
+  return (JSON.stringify(value) ?? "null").replace(
+    LINE_BREAKING,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
+  )
+}
+
 /** 読み飛ばした設定を、エラーの文面に添える1文にする。無ければ空文字 */
 export function unreadableNote(configs: UnreadableConfig[]): string {
   if (configs.length === 0) return ""
   // パスと理由は、リポジトリが決めた文字列を含む。JSON の形にして、行を偽装できなくする
   const list = configs
-    .map((c) => `${JSON.stringify(c.path)}: ${JSON.stringify(c.reason)}`)
+    .map((c) => `${safeJson(c.path)}: ${safeJson(c.reason)}`)
     .join("; ")
   return `壊れていたために読み飛ばした設定: ${list}`
 }

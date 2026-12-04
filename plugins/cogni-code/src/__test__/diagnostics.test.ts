@@ -9,7 +9,8 @@ import {
   type Diagnostic,
   Diagnostics,
   DiagnosticsError,
-  type DiagnosticsResult
+  type DiagnosticsResult,
+  fromLsp
 } from "../diagnostics.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 
@@ -524,5 +525,100 @@ describe("push", () => {
     const r = await s.collect(s.write("a.txt", "ERR"))
     expect(r.status).toBe("ok")
     expect(brief(r)).toEqual(["1:1 error"])
+  })
+})
+
+describe("「指摘なし」を誤って返さない", () => {
+  const falselyClean = (r: DiagnosticsResult) =>
+    r.status === "ok" && r.diagnostics.length === 0
+
+  test("判定できなかった直後に同じファイルを呼び直しても、閉じたときの空の通知を採らない", async () => {
+    const s = setup([
+      "--diag=push",
+      "--diag-skip-first=9",
+      "--close-publishes-empty"
+    ])
+    const file = s.write("a.txt", "ERR")
+    expect((await s.collect(file)).status).toBe("undetermined")
+    expect((await s.collect(file)).status).toBe("undetermined")
+    expect((await s.collect(file)).status).toBe("undetermined")
+  })
+
+  test("遅い言語サーバーで判定できなかった後も、「指摘なし」を返さない", async () => {
+    for (const mode of ["push", "push-unversioned"]) {
+      // 遅延は、起動の直後の登録の待ちと2回の待ちの合計(900ms)より長くする
+      const s = setup([
+        `--diag=${mode}`,
+        "--diag-delay=1300",
+        "--close-publishes-empty"
+      ])
+      const file = s.write("a.txt", "ERR here")
+      expect((await s.collect(file)).status).toBe("undetermined")
+      expect(falselyClean(await s.collect(file))).toBe(false)
+    }
+  })
+
+  test("version を付けない言語サーバーで、前の内容に対する遅れた空の通知を採らない", async () => {
+    const s = setup(["--diag=push-unversioned", "--diag-delay=1300"])
+    const file = s.write("a.txt", "clean")
+    expect((await s.collect(file)).status).toBe("undetermined")
+    fs.writeFileSync(file, "ERR now")
+    expect(falselyClean(await s.collect(file))).toBe(false)
+    await sleep(2000)
+    expect(brief(await s.collect(file))).toEqual(["1:1 error"])
+  })
+
+  test("変わったファイルを通知した呼び出しでは、受け取り済みの通知をすぐに返さず、後続を待つ", async () => {
+    const s = setup(["--diag=push"])
+    const file = s.write("a.txt", "ERR")
+    await s.collect(file)
+    const quick = await s.collect(file)
+    expect(quick.elapsed).toBeLessThan(T.pushSettleMs - 10)
+    const waited = await s.withDoc(file, async (doc) => {
+      const began = Date.now()
+      await s.diagnostics.collect(
+        { ...doc, sync: { ...doc.sync, sentAny: true } },
+        { remainingMs: T.pushBudgetMs }
+      )
+      return Date.now() - began
+    })
+    expect(waited).toBeGreaterThanOrEqual(T.pushSettleMs - 10)
+  })
+})
+
+describe("想定しない応答", () => {
+  test("severity と category が toString などでも、error として扱う", async () => {
+    const s = setup(["--diag=static"])
+    const file = s.write("a.txt", "x")
+    const result = await s.withDoc(file, async (doc) =>
+      fromLsp(doc, {
+        range: { start: { line: 0, character: 0 } },
+        message: "m",
+        severity: "toString"
+      })
+    )
+    expect(result.severity).toBe("error")
+  })
+
+  test("負・小数・無限大の位置は、0以上の整数に丸める", async () => {
+    const s = setup(["--diag=static"])
+    const file = s.write("a.txt", "x")
+    const at = (line: number, character: number) =>
+      s.withDoc(file, async (doc) => {
+        const d = fromLsp(doc, {
+          range: { start: { line, character } },
+          message: "m"
+        })
+        return [d.line, d.column]
+      })
+    expect(await at(-5, -3)).toEqual([1, 1])
+    expect(await at(1.7, 0.9)).toEqual([2, 1])
+    for (const [line, column] of [
+      await at(Number.POSITIVE_INFINITY, Number.NaN),
+      await at(1e308, 1e308)
+    ]) {
+      expect(Number.isSafeInteger(line)).toBe(true)
+      expect(Number.isSafeInteger(column)).toBe(true)
+    }
   })
 })

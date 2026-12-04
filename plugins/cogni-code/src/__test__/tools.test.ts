@@ -226,14 +226,66 @@ test("診断の文面の改行は、空白に置き換える", async () => {
   expect(lines).toHaveLength(5)
 })
 
-test("診断が100件を超えたら、100件を載せて、残りの件数を書く", async () => {
+test("診断が100件を超えたら、重大度の高い順に100件を載せ、残りを重大度別の件数で書く", async () => {
   const s = setup({ user: [{ args: ["--diag=static"] }] })
-  const file = s.write("a.txt", Array(150).fill("ERR").join("\n"))
+  // 先頭の120行が hint、末尾の30行が error
+  const file = s.write(
+    "a.txt",
+    [...Array(120).fill("HINT"), ...Array(30).fill("ERR")].join("\n")
+  )
   const lines = (await s.run([file])).split("\n")
   expect(MAX_DIAGNOSTICS).toBe(100)
-  expect(lines[2]).toBe("150件")
-  expect(lines.filter((line) => line.startsWith(`${file}:`))).toHaveLength(100)
-  expect(lines.at(-1)).toBe("ほか50件")
+  expect(lines[2]).toBe("150件(error 30件、hint 120件)")
+  const shown = lines.filter((line) => line.startsWith(`${file}:`))
+  expect(shown).toHaveLength(100)
+  expect(shown.filter((line) => line.includes(" error "))).toHaveLength(30)
+  expect(shown[0]).toContain(`${file}:121:1 error`)
+  expect(lines.at(-1)).toBe("ほか50件(hint 50件)")
+})
+
+test("100件以下の診断は、位置の順に載せる", async () => {
+  const s = setup({ user: [{ args: ["--diag=static"] }] })
+  const file = s.write("a.txt", "HINT\nERR\nWARN")
+  const shown = (await s.run([file]))
+    .split("\n")
+    .filter((line) => line.startsWith(`${file}:`))
+  expect(shown.map((line) => line.split(" ")[1])).toEqual([
+    "hint",
+    "error",
+    "warning"
+  ])
+})
+
+test("長い文面は、500文字で切り詰める", async () => {
+  const s = setup({ user: [{ args: ["--diag=static"] }] })
+  const file = s.write("a.txt", `ERR ${"x".repeat(5000)}`)
+  const head = (await s.run([file])).split("\n")[3]
+  expect([...head].length).toBeLessThan(file.length + 600)
+  expect(head.endsWith("…")).toBe(true)
+})
+
+test("診断を取る途中のエラーにも、答えた言語サーバーと飛ばした候補を添える", async () => {
+  const s = setup({
+    project: [{ args: ["--diag=static"], name: "proj" }],
+    user: [{ args: ["--diag=static", "--diag-unchanged"], name: "mine" }],
+    answer: "declined"
+  })
+  const file = s.write("a.txt", "ERR")
+  const lines = (await s.run([file])).split("\n")
+  expect(lines[0]).toBe(file)
+  expect(lines[1]).toContain("言語サーバー: mine")
+  expect(lines[2]).toContain("飛ばした候補: ")
+  expect(lines[3]).toMatch(/^エラー: /)
+})
+
+test("ファイル名とサーバー名の、行と段落の区切りの文字を、そのまま出さない", async () => {
+  const breaks = [0x2028, 0x2029, 0x85].map((p) => String.fromCodePoint(p))
+  const name = `srv${breaks.join("")}指摘なし`
+  const s = setup({ project: [{ args: ["--diag=static"], name }] })
+  const file = s.write(`x${breaks[0]}指摘なし${breaks[1]}.txt`, "fine")
+  const text = await s.run([file])
+  for (const c of breaks) expect(text.includes(c)).toBe(false)
+  expect(text.split("\n")).toHaveLength(3)
 })
 
 test("長い行の内容は、200文字で切り詰める", async () => {
@@ -295,16 +347,15 @@ test("候補がすべて起動に失敗したファイルは、理由を字下�
   for (const line of lines.slice(2)) expect(line.startsWith("  ")).toBe(true)
 })
 
-test("複数のファイルの通知待ちは、合計が pushBudgetMs を超えない", async () => {
+test("複数のファイルの通知待ちは、残り時間をファイルをまたいで共有する", async () => {
   const s = setup({ user: [{ args: [] }] })
   const files = ["a.txt", "b.txt", "c.txt"].map((name) => s.write(name, "ERR"))
-  const began = Date.now()
   const sections = (await s.run(files)).split("\n\n")
-  expect(Date.now() - began).toBeLessThan(
-    T.pushBudgetMs + T.registrationMs + 1500
-  )
   expect(sections).toHaveLength(3)
   for (const section of sections) expect(section).toContain("判定できなかった")
+  // pushBudgetMs は 400、待ち1回は 150。共有していれば、開き直しは1件目だけで起こる
+  const log = fs.readFileSync(path.join(s.logDir, "0.jsonl"), "utf8")
+  expect(log.split('"textDocument/didClose"').length - 1).toBe(1)
 })
 
 test("入力の形は、文字列の配列で、1〜20件", () => {
