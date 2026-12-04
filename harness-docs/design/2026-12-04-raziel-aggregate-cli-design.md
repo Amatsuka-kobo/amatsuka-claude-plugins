@@ -136,8 +136,12 @@ hook_success と hook_blocking_error は、`hookEvent` と `command` を、定�
 - `command` が `/^command hook( \d+)?$/` に当たるラベルは `unknown` とする。ラベルはイベントの中の順番しか表さず、別の hook が同じ組に入り得るので、`distinctContents` と `sameEveryTime` を null にする。
 - hook_additional_context はコマンドを持たないので、次の順で推定する。
   1. `hookKinds` に `<plugin>@<marketplace>` の形の名前があれば、それとする。
-  2. 本文を候補のプラグインのファイルと照らす。候補は、そのイベントの hook を定義する有効なプラグインと、その古いバージョンである。照らすのはテキストファイル(`.mjs`・`.js`・`.cjs`・`.ts`・`.sh`・`.py`・`.md`・`.json`、1 ファイル 1MB まで)である。本文の最初の行を、括弧・引用符・空白・句読点で区間に切り、6 コードポイント以上の区間を長い順に照らす。その区間を含むファイルを持つプラグインが 1 つだけなら、それとする。実行時に文字列を連結して組み立てる注入文も、固定の部分で当たる。例として「原始人モード有効 (通常)。」は「原始人モード有効」(8 コードポイント)で照らす。
-  3. 絞れなければ `unknown` とし、候補と本文の先頭 40 コードポイント(`excerpt`)を返す。利用者の判断(2026-12-04)により、`unknown` のときに限って本文の先頭を出力に載せる。
+  2. 本文を有効なプラグインのファイルと照らす。照らす先は、各プラグインの今のバージョンと古いバージョンの下のテキストファイル(`.mjs`・`.js`・`.cjs`・`.ts`・`.sh`・`.py`・`.md`・`.json`、1 ファイル 1MB まで)である。hook の定義を持たないプラグインも照らす。genshijin のように、定義の場所が一覧の外にあるプラグインを拾うためである。
+     - 本文の最初の行を、括弧・引用符・空白・句読点で区間に切り、6 コードポイント以上の区間を長い順に照らす。例として「原始人モード有効 (通常)。」は「原始人モード有効」(8 コードポイント)で照らす。実行時に文字列を連結して組み立てる注入文も、固定の部分で当たる。
+     - 区間を含むプラグインが 1 つだけなら、それとする。
+     - 複数に当たったら、以後の短い区間はその中だけで照らす。短い区間は一般的な語になりやすく、別のプラグインに当たって誤って 1 つに決まるのを防ぐためである。最後まで 1 つに絞れなければ `ambiguous` とし、候補を返す。
+  3. どれにも当たらなければ `unknown` とする。
+- 本文でしか見分けられない注入文(hook_additional_context 由来)が `unknown` か `ambiguous` になったときは、本文の先頭 40 コードポイントを `excerpt` で返す。本文の先頭を出力に載せるのは、利用者の判断(2026-12-04)による。
 - `ambiguous` になった注入文は、上の 2 の照合を候補のプラグインの中だけで行い、1 つに絞れたら `inferred` にする。
 - 照合は今の設定とキャッシュで行うので、キャッシュからも消えたプラグインの hook は `unknown` になる。報告の側でそう注記する。
 - 2026-12-04 にこのリポジトリの記録(既定の 30 日)で試すと、UserPromptSubmit の注入 2,645 件はすべて `inferred` になった。`unknown` に残ったのは 2.1.319 のラベルと、更新で消えた metatron の SubagentStart の hook(525 件)である。
@@ -223,7 +227,8 @@ hook_success と hook_blocking_error は、`hookEvent` と `command` を、定�
 
 - `hooks` は `scope`・`event`・`record`・`command`・出どころの組ごとに 1 件とする。hook_additional_context 由来は、さらに本文の sha256 ごとに分ける。コマンドが無く、同じイベントの別の hook の注入文が 1 つの組に混ざるのを防ぐためである。
 - `source.kind` は `plugin`・`settings`・`unknown` のどれかである。`settings` のときの `name` は settings ファイルのパスとする。
-- `excerpt` は `attribution` が `unknown` のときだけ値を持つ。
+- `excerpt` は、`record` が `hook_additional_context` で `attribution` が `unknown` か `ambiguous` のときだけ値を持つ。
+- `sessions.count` と `sessions.subagentFiles` は、`timestamp` が期間内のレコードを 1 件以上持つ記録のファイルだけを数える。
 - `retention.rangeStartsBeforeOldest` は、期間の始まりが最古の記録より前のとき true になる。報告の側は、期間の一部が消えている可能性があると示す。
 - `command` は記録の `command` 欄をそのまま返す。settings の hook の command に秘密が直書きされていれば、それも出力に入る。出力は手元のセッションの中だけで使うので、伏せない。
 
