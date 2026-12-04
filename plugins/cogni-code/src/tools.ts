@@ -23,7 +23,7 @@ export const MAX_FILES = 20
 /** 1件のファイルで結果に載せる診断の上限 */
 export const MAX_DIAGNOSTICS = 100
 /** 診断に添える行の内容の上限。符号位置の数 */
-const MAX_LINE_CHARS = 200
+export const MAX_LINE_CHARS = 200
 /** 診断の文面の上限。符号位置の数 */
 const MAX_MESSAGE_CHARS = 500
 /** 診断のコードの上限。符号位置の数 */
@@ -84,7 +84,7 @@ const SEVERITIES: Severity[] = ["error", "warning", "info", "hint"]
 const LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]+/gu
 
 /** 言語サーバーが決めた文面を、1行にして、符号位置の数が max を超えたら切り詰める */
-function oneLine(text: string, max?: number): string {
+export function oneLine(text: string, max?: number): string {
   if (max === undefined) return text.replace(LINE_BREAKING, " ")
   // 制御文字の連続を縮めてから切る。巨大な文字列の全体は処理しない
   const flat = text.slice(0, SCAN_CHARS).replace(LINE_BREAKING, " ")
@@ -93,7 +93,7 @@ function oneLine(text: string, max?: number): string {
 }
 
 /** パスを結果に載せる形にする。行を分ける文字を含むパスは、JSON の形にする */
-function showPath(file: string): string {
+export function showPath(file: string): string {
   return oneLine(file) === file ? file : safeJson(file)
 }
 
