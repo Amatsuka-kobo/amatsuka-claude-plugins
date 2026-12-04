@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
-// src/aggregate.ts
-import { existsSync as existsSync3, realpathSync, statSync as statSync3 } from "node:fs";
+// src/lib/aggregate.ts
+import { existsSync as existsSync3, readdirSync as readdirSync3, realpathSync, statSync as statSync3 } from "node:fs";
+import path3 from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -155,27 +156,34 @@ function pluginDefs(dir, owner, current) {
 }
 function loadSettings(config, root) {
   const files = [
-    path.join(config, "settings.json"),
-    path.join(root, ".claude", "settings.json"),
-    path.join(root, ".claude", "settings.local.json")
+    ["user", path.join(config, "settings.json")],
+    ["project", path.join(root, ".claude", "settings.json")],
+    ["local", path.join(root, ".claude", "settings.local.json")]
   ];
   const enabled = /* @__PURE__ */ new Map();
   let cleanupPeriodDays = 30;
   const defs = [];
-  for (const file of files) {
+  for (const [scope, file] of files) {
     const json = readJson(file);
     if (!isObj(json)) continue;
     if (isObj(json.enabledPlugins))
       for (const [k, v] of Object.entries(json.enabledPlugins))
-        enabled.set(k, v === true);
+        enabled.set(k, { on: v === true, file, scope });
     if (typeof json.cleanupPeriodDays === "number")
       cleanupPeriodDays = json.cleanupPeriodDays;
     defs.push(
       ...defsFromMap(json.hooks, { kind: "settings", name: file }, true)
     );
   }
+  const plugins = [...enabled].filter(([, v]) => v.on).map(([key, v]) => ({
+    key,
+    name: key.split("@")[0],
+    settingsFile: v.file,
+    scope: v.scope
+  }));
   return {
-    enabledPlugins: [...enabled].filter(([, v]) => v).map(([k]) => k),
+    enabledPlugins: plugins.map((p) => p.key),
+    plugins,
     cleanupPeriodDays,
     defs
   };
@@ -428,6 +436,12 @@ var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // src/lib/summarize.ts
 import { readFileSync as readFileSync2 } from "node:fs";
+function mcpServerOf(tool) {
+  const p = tool.match(/^mcp__plugin_([^_]+)_(.+?)__/);
+  if (p) return { plugin: p[1], server: p[2] };
+  const s = tool.match(/^mcp__(.+?)__/);
+  return s ? { plugin: null, server: s[1] } : null;
+}
 var zeroTokens = () => ({
   input: 0,
   output: 0,
@@ -448,14 +462,19 @@ function additionalContextOf(stdout) {
 }
 var num = (v) => typeof v === "number" ? v : 0;
 var Summary = class {
-  constructor(project, range, sources) {
+  constructor(project, range, sources, skillContext = {
+    pluginNames: /* @__PURE__ */ new Set(),
+    origins: /* @__PURE__ */ new Map()
+  }) {
     this.project = project;
     this.range = range;
     this.sources = sources;
+    this.skillContext = skillContext;
   }
   project;
   range;
   sources;
+  skillContext;
   skipped = {
     unparseableLines: 0,
     malformedRecords: {},
@@ -475,6 +494,7 @@ var Summary = class {
   sessionIds = /* @__PURE__ */ new Set();
   uuids = /* @__PURE__ */ new Set();
   subagentFiles = 0;
+  mcpTools = /* @__PURE__ */ new Map();
   malformed(kind) {
     this.skipped.malformedRecords[kind] = (this.skipped.malformedRecords[kind] ?? 0) + 1;
   }
@@ -729,6 +749,12 @@ var Summary = class {
           const type = isStr(part.input.subagent_type) ? part.input.subagent_type : "general-purpose";
           this.bump(this.agentsInvoked, `${scope}\0tool_use\0${type}`);
         }
+        const mcp = mcpServerOf(part.name);
+        if (mcp)
+          this.bump(
+            this.mcpTools,
+            `${scope}\0${mcp.plugin ?? ""}\0${mcp.server}`
+          );
       }
     if (!("usage" in m)) return;
     const usage = m.usage;
@@ -830,8 +856,9 @@ var Summary = class {
     map.set(key, (map.get(key) ?? 0) + 1);
   }
   result() {
+    const { pluginNames, origins } = this.skillContext;
     for (const { scope, name } of this.slashCommands)
-      if (this.skillsListed.has(name))
+      if (this.skillsListed.has(name) || origins.has(name) || name.includes(":") && pluginNames.has(name.split(":")[0]))
         this.bump(this.skillsInvoked, `${scope}\0${name}`);
     this.slashCommands = [];
     const invokedNames = new Set(
@@ -856,8 +883,13 @@ var Summary = class {
           const [scope, name] = k.split("\0");
           return { scope, name, count };
         }).sort((a, b) => b.count - a.count),
-        neverInvoked: [...this.skillsListed].filter((n) => !invokedNames.has(n)).sort()
+        neverInvoked: [...this.skillsListed].filter((n) => !invokedNames.has(n)).sort(),
+        origins: Object.fromEntries([...origins].sort())
       },
+      mcpTools: [...this.mcpTools].map(([k, count]) => {
+        const [scope, plugin, server] = k.split("\0");
+        return { scope, plugin: plugin || null, server, count };
+      }).sort((a, b) => b.count - a.count),
       agents: {
         listed: [...this.agentsListed].sort(),
         invoked: [...this.agentsInvoked].map(([k, count]) => {
@@ -886,7 +918,7 @@ function addTokens(t, u) {
   t.cacheRead += num(u.cache_read_input_tokens);
 }
 
-// src/aggregate.ts
+// src/lib/aggregate.ts
 var ArgError = class extends Error {
 };
 var DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -896,6 +928,20 @@ function localDay(s, name) {
   if (!d || d.getMonth() !== Number(m?.[2]) - 1 || d.getDate() !== Number(m?.[3]))
     throw new ArgError(`${name} \u306F YYYY-MM-DD \u3067\u6307\u5B9A\u3059\u308B: ${s}`);
   return d;
+}
+function skillOrigins(config, root) {
+  const origins = /* @__PURE__ */ new Map();
+  const dirs = [
+    ["user", path3.join(config, "skills")],
+    ["project", path3.join(root, ".claude", "skills")]
+  ];
+  for (const [origin, dir] of dirs) {
+    if (!existsSync3(dir)) continue;
+    for (const name of readdirSync3(dir))
+      if (existsSync3(path3.join(dir, name, "SKILL.md")))
+        origins.set(name, origin);
+  }
+  return origins;
 }
 var addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 function parseRange(values, now = /* @__PURE__ */ new Date()) {
@@ -951,7 +997,10 @@ async function aggregate(argv, env = process.env, now = /* @__PURE__ */ new Date
   const config = configDir(env);
   const { sources, settings } = HookSources.load(config, project.root);
   const { dirs, sessions } = await findSessions(project, config);
-  const summary = new Summary(project, range, sources);
+  const summary = new Summary(project, range, sources, {
+    pluginNames: new Set(settings.plugins.map((p) => p.name)),
+    origins: skillOrigins(config, project.root)
+  });
   const stale = (f) => statSync3(f).mtimeMs < range.since;
   for (const s of sessions) {
     if (stale(s.sessionFile)) await summary.noteOldest(s.sessionFile);
@@ -983,6 +1032,7 @@ async function aggregate(argv, env = process.env, now = /* @__PURE__ */ new Date
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
       },
       project: { root: project.root, recordDirs: dirs },
+      plugins: settings.plugins,
       retention: {
         cleanupPeriodDays: settings.cleanupPeriodDays,
         oldestRecord: oldest === null ? null : new Date(oldest).toISOString(),
@@ -993,14 +1043,16 @@ async function aggregate(argv, env = process.env, now = /* @__PURE__ */ new Date
     }
   };
 }
-var isEntry = () => {
+var isEntry = (moduleUrl) => {
   try {
-    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(moduleUrl));
   } catch {
     return false;
   }
 };
-if (isEntry()) {
+
+// src/aggregate.ts
+if (isEntry(import.meta.url)) {
   try {
     const { code, output } = await aggregate(process.argv.slice(2));
     process.stdout.write(`${JSON.stringify(output)}
@@ -1018,7 +1070,3 @@ if (isEntry()) {
     process.exitCode = 1;
   }
 }
-export {
-  aggregate,
-  parseRange
-};

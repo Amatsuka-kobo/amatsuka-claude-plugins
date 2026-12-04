@@ -16,6 +16,9 @@ import { fileURLToPath } from "node:url"
 import { encodePath } from "../../lib/locate.js"
 
 const FIXTURE = fileURLToPath(new URL("../../fixtures/config", import.meta.url))
+const ROOT_FIXTURE = fileURLToPath(
+  new URL("../../fixtures/root", import.meta.url)
+)
 
 // 期間より前に最後の書き込みがあったことにする記録。集計は最初の timestamp だけを読む。
 const STALE = /sess-old/
@@ -33,6 +36,7 @@ export function setupFixture(): {
   const root = path.join(tmp, "root")
   mkdirSync(root)
   cpSync(FIXTURE, config, { recursive: true })
+  cpSync(ROOT_FIXTURE, root, { recursive: true })
   const replace = (s: string): string =>
     s
       .replaceAll("__ROOT_ENC__", encodePath(root))

@@ -31,8 +31,20 @@ export interface PluginInstall {
   versionDirs: string[]
 }
 
+export type SettingsScope = "user" | "project" | "local"
+
+export interface EnabledPlugin {
+  // name@marketplace
+  key: string
+  name: string
+  // 最後に有効にした settings ファイル。user < project < local の順に後が勝つ
+  settingsFile: string
+  scope: SettingsScope
+}
+
 export interface Settings {
   enabledPlugins: string[]
+  plugins: EnabledPlugin[]
   cleanupPeriodDays: number
   defs: HookDef[]
 }
@@ -83,28 +95,40 @@ function pluginDefs(dir: string, owner: Owner, current: boolean): HookDef[] {
 }
 
 export function loadSettings(config: string, root: string): Settings {
-  const files = [
-    path.join(config, "settings.json"),
-    path.join(root, ".claude", "settings.json"),
-    path.join(root, ".claude", "settings.local.json")
+  const files: [SettingsScope, string][] = [
+    ["user", path.join(config, "settings.json")],
+    ["project", path.join(root, ".claude", "settings.json")],
+    ["local", path.join(root, ".claude", "settings.local.json")]
   ]
-  const enabled = new Map<string, boolean>()
+  const enabled = new Map<
+    string,
+    { on: boolean; file: string; scope: SettingsScope }
+  >()
   let cleanupPeriodDays = 30
   const defs: HookDef[] = []
-  for (const file of files) {
+  for (const [scope, file] of files) {
     const json = readJson(file)
     if (!isObj(json)) continue
     if (isObj(json.enabledPlugins))
       for (const [k, v] of Object.entries(json.enabledPlugins))
-        enabled.set(k, v === true)
+        enabled.set(k, { on: v === true, file, scope })
     if (typeof json.cleanupPeriodDays === "number")
       cleanupPeriodDays = json.cleanupPeriodDays
     defs.push(
       ...defsFromMap(json.hooks, { kind: "settings", name: file }, true)
     )
   }
+  const plugins = [...enabled]
+    .filter(([, v]) => v.on)
+    .map(([key, v]) => ({
+      key,
+      name: key.split("@")[0],
+      settingsFile: v.file,
+      scope: v.scope
+    }))
   return {
-    enabledPlugins: [...enabled].filter(([, v]) => v).map(([k]) => k),
+    enabledPlugins: plugins.map((p) => p.key),
+    plugins,
     cleanupPeriodDays,
     defs
   }

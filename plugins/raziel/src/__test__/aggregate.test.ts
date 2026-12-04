@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { aggregate, parseRange } from "../aggregate.js"
+import { aggregate, parseRange } from "../lib/aggregate.js"
 import { setupFixture } from "./helpers/fixture.js"
 
 // テストは TZ=Asia/Tokyo で動く(vitest.config.ts)。
@@ -205,13 +205,58 @@ describe("aggregate", () => {
     ).toBe(false)
   })
 
-  it("スキルの一覧・起動・起動されなかったものを返す。組み込みコマンドは数えない", () => {
+  it("スキルの一覧・起動・起動されなかったもの・利用者が置いたスキルを返す", () => {
     expect(out.skills).toEqual({
-      listedMax: 2,
-      listed: ["demo:skill-a", "demo:skill-b", "demo:skill-c"],
-      invoked: [{ scope: "main", name: "demo:skill-a", count: 2 }],
-      neverInvoked: ["demo:skill-b", "demo:skill-c"]
+      listedMax: 5,
+      listed: [
+        "bundled-x",
+        "demo:skill-a",
+        "demo:skill-b",
+        "demo:skill-c",
+        "idle:tool",
+        "my-skill"
+      ],
+      invoked: [
+        { scope: "main", name: "demo:skill-a", count: 2 },
+        { scope: "main", name: "demo:hidden", count: 1 },
+        { scope: "main", name: "proj-skill", count: 1 }
+      ],
+      neverInvoked: [
+        "bundled-x",
+        "demo:skill-c",
+        "demo:skill-b",
+        "idle:tool",
+        "my-skill"
+      ].sort(),
+      origins: { "my-skill": "user", "proj-skill": "project" }
     })
+  })
+
+  it("一覧に載らないスキルのスラッシュ起動は、有効なプラグインか利用者のスキルなら数え、組み込みコマンドは数えない", () => {
+    const names = out.skills.invoked.map((s: Out) => s.name)
+    expect(names).toEqual(expect.arrayContaining(["demo:hidden", "proj-skill"]))
+    expect(names).not.toContain("model")
+  })
+
+  it("有効なプラグインを、有効にしている settings ファイルと一緒に返す", () => {
+    const byKey = Object.fromEntries(out.plugins.map((p: Out) => [p.key, p]))
+    expect(Object.keys(byKey).sort()).toEqual([
+      "demo@mkt",
+      "idle@mkt",
+      "official-x@claude-plugins-official",
+      "other@mkt"
+    ])
+    expect(byKey["idle@mkt"]).toMatchObject({ name: "idle", scope: "project" })
+    expect(byKey["demo@mkt"]).toMatchObject({ name: "demo", scope: "user" })
+  })
+
+  it("MCP のツールの使用を、プラグインとサーバーごとに数える", () => {
+    expect(out.mcpTools).toEqual(
+      expect.arrayContaining([
+        { scope: "main", plugin: "other", server: "srv", count: 1 },
+        { scope: "main", plugin: null, server: "claude_ai_X", count: 1 }
+      ])
+    )
   })
 
   it("エージェントの一覧に差分を当て、起動を tool_use と Workflow に分けて数える", () => {
@@ -294,5 +339,34 @@ describe("CLI", () => {
       ok: false,
       error: "invalid-args"
     })
+  })
+
+  it("報告の入口は、引数の誤りでも終了コード 0 で誤りの文を返す", () => {
+    // コマンドの !`…` は 0 以外の終了コードで呼び出し全体を中断する
+    const report = fileURLToPath(new URL("../report.ts", import.meta.url))
+    const stdout = execFileSync(
+      process.execPath,
+      [tsx, report, "--days", "x"],
+      { encoding: "utf8" }
+    )
+    expect(stdout).toBe(
+      "集計できなかった: --days は 1 以上の整数で指定する: x\n"
+    )
+  })
+
+  it("集計の入口と報告の入口は、それぞれ自分の出力だけを返す", () => {
+    const fx = setupFixture()
+    try {
+      const env = { ...process.env, CLAUDE_CONFIG_DIR: fx.config }
+      const report = fileURLToPath(new URL("../report.ts", import.meta.url))
+      const out = execFileSync(
+        process.execPath,
+        [tsx, report, "--project", fx.root],
+        { encoding: "utf8", env }
+      )
+      expect(out.startsWith("# raziel 利用実績の報告")).toBe(true)
+    } finally {
+      fx.cleanup()
+    }
   })
 })
