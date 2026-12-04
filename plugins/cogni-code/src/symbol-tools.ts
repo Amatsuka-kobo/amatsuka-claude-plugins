@@ -3,11 +3,13 @@ import { z } from "zod"
 import { safeJson } from "./config.js"
 import type { Context, OpenDocument } from "./context.js"
 import type { Diagnostics } from "./diagnostics.js"
+import { ServerExitedError } from "./language-server.js"
 import {
   LineReader,
   locationLines,
   type Position,
   positionText,
+  readRange,
   readTargets,
   type Target
 } from "./locations.js"
@@ -64,6 +66,27 @@ const REFERENCES: Operation = {
   provider: "referencesProvider"
 }
 
+const SYMBOLS: Operation = {
+  tool: "symbols",
+  provider: "documentSymbolProvider"
+}
+const WORKSPACE_SYMBOLS: Operation = {
+  tool: "workspace_symbols",
+  provider: "workspaceSymbolProvider"
+}
+const CALL_HIERARCHY: Operation = {
+  tool: "call_hierarchy",
+  provider: "callHierarchyProvider"
+}
+
+export const FILE_INPUT = { file: z.string().describe("絶対パス") }
+export const WORKSPACE_SYMBOLS_INPUT = {
+  file: z
+    .string()
+    .describe("絶対パス。ワークスペースと言語サーバーを決めるためだけに使う"),
+  query: z.string().min(1).max(200).describe("シンボルの名前の検索語")
+}
+
 type Call = {
   doc: OpenDocument
   reader: LineReader
@@ -89,6 +112,114 @@ const MAX_TARGETS = 50
 /** references で返す位置の上限 */
 const MAX_REFERENCES = 200
 
+/** symbols で返すシンボルの上限 */
+const MAX_SYMBOLS = 500
+/** workspace_symbols で返すシンボルの上限 */
+const MAX_WORKSPACE_SYMBOLS = 100
+/** call_hierarchy で返す、呼び出し元と呼び出し先のそれぞれの上限 */
+const MAX_CALLS = 100
+/** call_hierarchy で返す、1件の呼び出しの位置の上限 */
+const MAX_CALL_SITES = 5
+/** シンボルの名前の上限。符号位置の数 */
+const MAX_NAME_CHARS = 200
+
+/** LSP の SymbolKind の1〜26 */
+const SYMBOL_KINDS = [
+  "file",
+  "module",
+  "namespace",
+  "package",
+  "class",
+  "method",
+  "property",
+  "field",
+  "constructor",
+  "enum",
+  "interface",
+  "function",
+  "variable",
+  "constant",
+  "string",
+  "number",
+  "boolean",
+  "array",
+  "object",
+  "key",
+  "null",
+  "enum member",
+  "struct",
+  "event",
+  "operator",
+  "type parameter"
+]
+
+/** 言語サーバーが、シンボルでない値を返した */
+class SymbolsError extends Error {
+  constructor() {
+    super("言語サーバーが、シンボルでない値を返した")
+    this.name = "SymbolsError"
+  }
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+/** 種類と名前。言語サーバーが決めた名前で、結果の行を偽装できない形にする */
+function symbolLabel(value: Record<string, unknown>): string {
+  const kind =
+    typeof value.kind === "number"
+      ? (SYMBOL_KINDS[value.kind - 1] ?? `kind ${value.kind}`)
+      : "kind ?"
+  const name = oneLine(String(value.name ?? ""), MAX_NAME_CHARS)
+  const container =
+    typeof value.containerName === "string" && value.containerName !== ""
+      ? `(${oneLine(value.containerName, MAX_NAME_CHARS)})`
+      : ""
+  return `${kind} ${name}${container}`
+}
+
+/** 一覧の見出し。max を超えたら、総数を書く */
+const countText = (label: string, total: number, max: number): string =>
+  total > max ? `${label} ${max}件を表示(全${total}件)` : `${label} ${total}件`
+
+/** シンボルの位置。uri と、range が無ければ undefined の at */
+type Spot = { uri: string; at: Position | undefined }
+
+/** DocumentSymbol・SymbolInformation・WorkspaceSymbol・CallHierarchyItem の位置を読む */
+function spotOf(value: Record<string, unknown>, uri: string): Spot {
+  if (isObject(value.location)) {
+    if (typeof value.location.uri !== "string") throw new SymbolsError()
+    return {
+      uri: value.location.uri,
+      at:
+        value.location.range === undefined
+          ? undefined
+          : readRange(value.location.range).start
+    }
+  }
+  return {
+    uri: typeof value.uri === "string" ? value.uri : uri,
+    at: readRange(value.selectionRange ?? value.range).start
+  }
+}
+
+/** `<位置> <種類> <名前>` の1行 */
+async function symbolLine(
+  call: Call,
+  value: unknown,
+  uri: string
+): Promise<string> {
+  if (!isObject(value)) throw new SymbolsError()
+  const spot = spotOf(value, uri)
+  let position: string
+  if (spot.at) position = await positionText(call.reader, spot.uri, spot.at)
+  else {
+    const { path: file } = await call.reader.read(spot.uri)
+    position = file === undefined ? oneLine(spot.uri, 500) : showPath(file)
+  }
+  return `${position} ${symbolLabel(value)}`
+}
+
 /** 対応の有無。initialize の応答の capabilities で判定する */
 function supports(doc: OpenDocument, operation: Operation): boolean {
   const capabilities = doc.server.capabilities as Record<string, unknown>
@@ -97,6 +228,16 @@ function supports(doc: OpenDocument, operation: Operation): boolean {
 
 function unsupported(doc: OpenDocument, operation: Operation): string {
   return `言語サーバー ${serverLabel(doc.server.definition)} は ${operation.tool} に対応していない`
+}
+
+/**
+ * 結果の一部が失敗したときの1行。言語サーバーが終了していたら、呼び出しの全体をエラーにする。
+ * 終了した言語サーバーからは、残りの部分も取れない
+ */
+function failedPart(label: string, reason: unknown): string {
+  if (reason instanceof ServerExitedError) throw reason
+  const message = reason instanceof Error ? reason.message : String(reason)
+  return `${label}: エラー: ${oneLine(message, 500)}`
 }
 
 /** 行の合計が上限を超える手前で止め、打ち切った旨を足す */
@@ -309,5 +450,138 @@ export class SymbolTools {
       // 宣言も含める
       { context: { includeDeclaration: true } }
     )
+  }
+
+  symbols(args: { file: string }): Promise<string> {
+    return this.run(args.file, undefined, [SYMBOLS], async (call) => {
+      const result = await call.doc.server.request<unknown>(
+        "textDocument/documentSymbol",
+        { textDocument: { uri: call.doc.uri } }
+      )
+      if (result === null || result === undefined)
+        return { lines: ["シンボルは無い"] }
+      if (!Array.isArray(result)) throw new SymbolsError()
+      // 階層をたどる順(親、その子、次の親)に並べる
+      const flat: { value: unknown; depth: number }[] = []
+      const walk = (items: unknown[], depth: number) => {
+        for (const value of items) {
+          flat.push({ value, depth })
+          const children = isObject(value) ? value.children : undefined
+          if (Array.isArray(children)) walk(children, depth + 1)
+        }
+      }
+      walk(result, 0)
+      if (flat.length === 0) return { lines: ["シンボルは無い"] }
+      const lines = [countText("シンボル", flat.length, MAX_SYMBOLS)]
+      for (const { value, depth } of flat.slice(0, MAX_SYMBOLS))
+        lines.push(
+          `${"  ".repeat(depth)}${await symbolLine(call, value, call.doc.uri)}`
+        )
+      return { lines }
+    })
+  }
+
+  workspaceSymbols(args: { file: string; query: string }): Promise<string> {
+    const query = safeJson(args.query)
+    return this.run(args.file, undefined, [WORKSPACE_SYMBOLS], async (call) => {
+      const result = await call.doc.server.request<unknown>(
+        "workspace/symbol",
+        { query: args.query }
+      )
+      if (result !== null && result !== undefined && !Array.isArray(result))
+        throw new SymbolsError()
+      const all = result ?? []
+      if (all.length === 0)
+        return { lines: [`${query} に一致するシンボルは見つからない`] }
+      const lines = [
+        countText(
+          `${query} に一致するシンボル`,
+          all.length,
+          MAX_WORKSPACE_SYMBOLS
+        )
+      ]
+      for (const value of all.slice(0, MAX_WORKSPACE_SYMBOLS))
+        lines.push(await symbolLine(call, value, call.doc.uri))
+      return { lines }
+    })
+  }
+
+  /**
+   * 呼び出し元か呼び出し先の一覧。
+   * 呼び出しの位置(fromRanges)は、どちらも呼び出す方の文書の中の範囲である。
+   * 呼び出し元では from の文書、呼び出し先では、問い合わせた項目の文書を指す
+   */
+  private async calls(
+    call: Call,
+    label: string,
+    key: "from" | "to",
+    itemUri: string,
+    result: unknown
+  ): Promise<string[]> {
+    if (result !== null && result !== undefined && !Array.isArray(result))
+      throw new SymbolsError()
+    const all = result ?? []
+    const lines = [countText(label, all.length, MAX_CALLS)]
+    for (const entry of all.slice(0, MAX_CALLS)) {
+      if (!isObject(entry) || !isObject(entry[key])) throw new SymbolsError()
+      const symbol = entry[key]
+      lines.push(await symbolLine(call, symbol, itemUri))
+      const sites = Array.isArray(entry.fromRanges) ? entry.fromRanges : []
+      if (sites.length === 0) continue
+      const uri =
+        key === "from" && typeof symbol.uri === "string" ? symbol.uri : itemUri
+      lines.push("    呼び出しの位置")
+      for (const site of sites.slice(0, MAX_CALL_SITES)) {
+        const found = await locationLines(call.reader, {
+          uri,
+          range: readRange(site)
+        })
+        lines.push(...found.map((line) => `    ${line}`))
+      }
+      if (sites.length > MAX_CALL_SITES)
+        lines.push(`    …ほか${sites.length - MAX_CALL_SITES}件`)
+    }
+    return lines
+  }
+
+  callHierarchy(args: PositionArgs): Promise<string> {
+    return this.run(args.file, args, [CALL_HIERARCHY], async (call) => {
+      const { server } = call.doc
+      const prepared = await server.request<unknown>(
+        "textDocument/prepareCallHierarchy",
+        this.at(call)
+      )
+      const items = Array.isArray(prepared) ? prepared : []
+      const item = items[0]
+      if (!isObject(item))
+        return { lines: [`${call.symbol} の呼び出しの階層は取れない`] }
+      const itemUri = typeof item.uri === "string" ? item.uri : call.doc.uri
+      const lines: string[] = []
+      if (items.length > 1)
+        lines.push(
+          `呼び出しの階層の項目が${items.length}件あった。先頭を使った`
+        )
+      // 呼び出し元と呼び出し先を、並列に取る。一方の失敗で、もう一方を捨てない
+      const parts = [
+        ["呼び出し元", "from", "callHierarchy/incomingCalls"],
+        ["呼び出し先", "to", "callHierarchy/outgoingCalls"]
+      ] as const
+      const settled = await Promise.allSettled(
+        parts.map(async ([label, key, method]) =>
+          this.calls(
+            call,
+            label,
+            key,
+            itemUri,
+            await server.request<unknown>(method, { item })
+          )
+        )
+      )
+      for (const [index, result] of settled.entries()) {
+        if (result.status === "fulfilled") lines.push(...result.value)
+        else lines.push(failedPart(parts[index][0], result.reason))
+      }
+      return { lines }
+    })
   }
 }

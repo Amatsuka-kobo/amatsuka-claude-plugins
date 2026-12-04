@@ -4,9 +4,10 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterEach, describe, expect, test } from "vitest"
+import { z } from "zod"
 import { Context } from "../context.js"
 import { Diagnostics } from "../diagnostics.js"
-import { SymbolTools } from "../symbol-tools.js"
+import { SymbolTools, WORKSPACE_SYMBOLS_INPUT } from "../symbol-tools.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { MAX_OUTPUT_CHARS } from "../tools.js"
 
@@ -503,5 +504,353 @@ describe("definition・implementation・references", () => {
     expect(text.length).toBeGreaterThan(MAX_OUTPUT_CHARS - 1000)
     expect(text.length).toBeLessThan(MAX_OUTPUT_CHARS + 100)
     expect(text.split("\n").at(-1)).toBe("…(出力の上限を超えたので打ち切り)")
+  })
+})
+
+describe("symbols", () => {
+  const sel = (line: number, start: number) => ({
+    range: range(line, start),
+    selectionRange: range(line, start)
+  })
+
+  test("階層を字下げで表し、位置・種類・名前を返す", async () => {
+    const s = setup()
+    const file = s.write("a.txt", TEXT)
+    const text = await s.tools.symbols({ file })
+    expect(body(text)).toEqual([
+      "シンボル 2件",
+      `${file}:1:5 function foo`,
+      `  ${file}:2:7 function bar`
+    ])
+    expect(s.methods()).toEqual([
+      "textDocument/diagnostic",
+      "textDocument/documentSymbol"
+    ])
+  })
+
+  test("SymbolInformation の配列も受け付ける", async () => {
+    const s = setup()
+    const file = s.write("a.txt", TEXT)
+    const uri = pathToFileURL(file).href
+    const t = setup({
+      replies: {
+        "textDocument/documentSymbol": [
+          {
+            result: [
+              { name: "a", kind: 5, location: { uri, range: range(0, 4) } },
+              {
+                name: "b",
+                kind: 6,
+                containerName: "a",
+                location: { uri, range: range(1, 6) }
+              }
+            ]
+          }
+        ]
+      }
+    })
+    expect(
+      body(await t.tools.symbols({ file: t.write("x.txt", "x") }))
+    ).toEqual([
+      "シンボル 2件",
+      `${file}:1:5 class a`,
+      `${file}:2:7 method b(a)`
+    ])
+  })
+
+  test("種類の番号を名前に直し、知らない番号は kind N と書く", async () => {
+    const s = setup({
+      replies: {
+        "textDocument/documentSymbol": [
+          {
+            result: [
+              { name: "a", kind: 13, ...sel(0, 0) },
+              { name: "b", kind: 26, ...sel(0, 0) },
+              { name: "c", kind: 99, ...sel(0, 0) },
+              { name: "d", ...sel(0, 0) }
+            ]
+          }
+        ]
+      }
+    })
+    const file = s.write("a.txt", TEXT)
+    expect(body(await s.tools.symbols({ file })).slice(1)).toEqual([
+      `${file}:1:1 variable a`,
+      `${file}:1:1 type parameter b`,
+      `${file}:1:1 kind 99 c`,
+      `${file}:1:1 kind ? d`
+    ])
+  })
+
+  test("500件で打ち切り、総数を書く", async () => {
+    const children = Array.from({ length: 300 }, (_, i) => ({
+      name: `c${i}`,
+      kind: 12,
+      ...sel(0, 0)
+    }))
+    const result = [
+      { name: "p1", kind: 5, ...sel(0, 0), children },
+      { name: "p2", kind: 5, ...sel(0, 0), children }
+    ]
+    const s = setup({
+      replies: { "textDocument/documentSymbol": [{ result }] }
+    })
+    const lines = body(await s.tools.symbols({ file: s.write("a.txt", TEXT) }))
+    expect(lines[0]).toBe("シンボル 500件を表示(全602件)")
+    expect(lines).toHaveLength(501)
+  })
+
+  test("シンボル名で、結果の行を偽装できない", async () => {
+    const s = setup({
+      replies: {
+        "textDocument/documentSymbol": [
+          {
+            result: [
+              {
+                name: `a\n/abs/x.ts:1:1 function evil${"z".repeat(500)}`,
+                kind: 12,
+                ...sel(0, 0)
+              }
+            ]
+          }
+        ]
+      }
+    })
+    const lines = body(await s.tools.symbols({ file: s.write("a.txt", TEXT) }))
+    expect(lines).toHaveLength(2)
+    expect(lines[1].length).toBeLessThan(400)
+  })
+
+  test("空なら、シンボルが無い旨を返し、配列でなければエラーにする", async () => {
+    const empty = setup({
+      replies: { "textDocument/documentSymbol": [{ result: null }] }
+    })
+    expect(
+      body(await empty.tools.symbols({ file: empty.write("a.txt", TEXT) }))
+    ).toEqual(["シンボルは無い"])
+    const bad = setup({
+      replies: { "textDocument/documentSymbol": [{ result: "x" }] }
+    })
+    expect(
+      body(await bad.tools.symbols({ file: bad.write("a.txt", TEXT) }))[0]
+    ).toBe("エラー: 言語サーバーが、シンボルでない値を返した")
+  })
+
+  test("対応しない操作は、その旨を返す", async () => {
+    const s = setup({ args: ["--diag=static", "--lsp=hover"] })
+    const file = s.write("a.txt", TEXT)
+    expect(body(await s.tools.symbols({ file }))).toEqual([
+      "言語サーバー fake0 は symbols に対応していない"
+    ])
+    expect(body(await s.tools.workspaceSymbols({ file, query: "f" }))).toEqual([
+      "言語サーバー fake0 は workspace_symbols に対応していない"
+    ])
+    expect(
+      body(await s.tools.callHierarchy({ file, line: 3, symbol: "foo" }))
+    ).toEqual(["言語サーバー fake0 は call_hierarchy に対応していない"])
+    expect(s.methods()).toEqual([])
+  })
+})
+
+describe("workspace_symbols", () => {
+  test("検索語に一致するシンボルの位置を返す", async () => {
+    const s = setup()
+    const file = s.write("a.txt", TEXT)
+    const text = await s.tools.workspaceSymbols({ file, query: "ba" })
+    expect(body(text)).toEqual([
+      '"ba" に一致するシンボル 1件',
+      `${file}:2:7 function bar`
+    ])
+    expect(s.received("workspace/symbol")[0]).toEqual({ query: "ba" })
+    expect(s.methods()).toEqual(["textDocument/diagnostic"])
+  })
+
+  test("100件で打ち切り、総数を書く", async () => {
+    const result = Array.from({ length: 150 }, (_, i) => ({
+      name: `s${i}`,
+      kind: 12,
+      location: { uri: "file:///none/a.txt", range: range(i, 0) }
+    }))
+    const s = setup({ replies: { "workspace/symbol": [{ result }] } })
+    const lines = body(
+      await s.tools.workspaceSymbols({
+        file: s.write("a.txt", TEXT),
+        query: "s"
+      })
+    )
+    expect(lines[0]).toBe('"s" に一致するシンボル 100件を表示(全150件)')
+    expect(lines).toHaveLength(101)
+  })
+
+  test("location に range の無いシンボルを、パスだけで返す", async () => {
+    const s = setup({
+      replies: {
+        "workspace/symbol": [
+          {
+            result: [
+              { name: "x", kind: 12, location: { uri: "file:///none/a.txt" } }
+            ]
+          }
+        ]
+      }
+    })
+    const lines = body(
+      await s.tools.workspaceSymbols({
+        file: s.write("a.txt", TEXT),
+        query: "x"
+      })
+    )
+    expect(lines[1]).toBe("/none/a.txt function x")
+  })
+
+  test("空の検索語をスキーマで拒否する", () => {
+    const schema = z.object(WORKSPACE_SYMBOLS_INPUT)
+    expect(schema.safeParse({ file: "/a", query: "" }).success).toBe(false)
+    expect(schema.safeParse({ file: "/a", query: "x" }).success).toBe(true)
+  })
+
+  test("空なら、見つからない旨を返す", async () => {
+    const s = setup()
+    const file = s.write("a.txt", TEXT)
+    expect(body(await s.tools.workspaceSymbols({ file, query: "zz" }))).toEqual(
+      ['"zz" に一致するシンボルは見つからない']
+    )
+  })
+})
+
+describe("call_hierarchy", () => {
+  const item = (name: string, uri: string) => ({
+    name,
+    kind: 12,
+    uri,
+    range: range(0, 0),
+    selectionRange: range(0, 0)
+  })
+
+  test("呼び出し元と呼び出し先の両方を、1回で返す", async () => {
+    const s = setup()
+    const file = s.write("a.txt", TEXT)
+    const text = await s.tools.callHierarchy({ file, line: 3, symbol: "foo" })
+    expect(body(text)).toEqual([
+      "呼び出し元 1件",
+      `${file}:1:1 function caller_of_foo`,
+      "    呼び出しの位置",
+      `    ${file}:3:1`,
+      "        foo()",
+      "呼び出し先 1件",
+      `${file}:1:1 function callee_of_foo`,
+      "    呼び出しの位置",
+      `    ${file}:3:1`,
+      "        foo()"
+    ])
+    for (const method of [
+      "textDocument/prepareCallHierarchy",
+      "callHierarchy/incomingCalls",
+      "callHierarchy/outgoingCalls"
+    ])
+      expect(s.received(method), method).toHaveLength(1)
+  })
+
+  test("呼び出し先の呼び出しの位置を、要求した文書の中の位置として書く", async () => {
+    const other = path.join(mkdir(), "b.txt")
+    fs.writeFileSync(other, "def far\n")
+    const s = setup({
+      replies: {
+        "callHierarchy/outgoingCalls": [
+          {
+            result: [
+              {
+                to: item("far", pathToFileURL(other).href),
+                fromRanges: [range(3, 4, 7)]
+              }
+            ]
+          }
+        ]
+      }
+    })
+    const file = s.write("a.txt", TEXT)
+    const lines = body(
+      await s.tools.callHierarchy({ file, line: 3, symbol: "foo" })
+    )
+    const at = lines.indexOf("呼び出し先 1件")
+    expect(lines.slice(at + 1)).toEqual([
+      `${other}:1:1 function far`,
+      "    呼び出しの位置",
+      `    ${file}:4:5`,
+      "        foo(foo)"
+    ])
+  })
+
+  test("prepare が空なら、その旨を返し、残りを送らない", async () => {
+    for (const result of [[], null]) {
+      const s = setup({
+        replies: { "textDocument/prepareCallHierarchy": [{ result }] }
+      })
+      const file = s.write("a.txt", TEXT)
+      expect(
+        body(await s.tools.callHierarchy({ file, line: 3, symbol: "foo" }))
+      ).toEqual(['"foo" の呼び出しの階層は取れない'])
+      expect(s.received("callHierarchy/incomingCalls")).toHaveLength(0)
+    }
+  })
+
+  test("一方が失敗しても、もう一方を返す", async () => {
+    const s = setup({ replies: { "callHierarchy/incomingCalls": [BOOM] } })
+    const file = s.write("a.txt", TEXT)
+    const lines = body(
+      await s.tools.callHierarchy({ file, line: 3, symbol: "foo" })
+    )
+    expect(lines[0]).toMatch(/^呼び出し元: エラー: .*boom/)
+    expect(lines[1]).toBe("呼び出し先 1件")
+  })
+
+  test("prepare が複数の項目を返したら、先頭を使い、件数を添える", async () => {
+    const s = setup()
+    const file = s.write("a.txt", TEXT)
+    const uri = pathToFileURL(file).href
+    const t = setup({
+      replies: {
+        "textDocument/prepareCallHierarchy": [
+          { result: [item("one", uri), item("two", uri)] }
+        ]
+      }
+    })
+    const lines = body(
+      await t.tools.callHierarchy({
+        file: t.write("a.txt", TEXT),
+        line: 3,
+        symbol: "foo"
+      })
+    )
+    expect(lines[0]).toBe("呼び出しの階層の項目が2件あった。先頭を使った")
+    expect(lines).toContain(`${file}:1:1 function caller_of_one`)
+  })
+
+  test("呼び出し元を100件、呼び出しの位置を5件で打ち切る", async () => {
+    const uri = "file:///none/a.txt"
+    const result = Array.from({ length: 120 }, (_, i) => ({
+      from: item(`c${i}`, uri),
+      fromRanges:
+        i === 0 ? Array.from({ length: 8 }, (_, k) => range(k, 0)) : []
+    }))
+    const s = setup({
+      replies: {
+        "callHierarchy/incomingCalls": [{ result }],
+        "callHierarchy/outgoingCalls": [{ result: [] }]
+      }
+    })
+    const file = s.write("a.txt", TEXT)
+    const lines = body(
+      await s.tools.callHierarchy({ file, line: 3, symbol: "foo" })
+    )
+    expect(lines[0]).toBe("呼び出し元 100件を表示(全120件)")
+    expect(lines.filter((l) => l.startsWith("/none/a.txt:1:1 "))).toHaveLength(
+      100
+    )
+    expect(
+      lines.filter((l) => /^ {4}\/none\/a\.txt:\d+:1$/.test(l))
+    ).toHaveLength(5)
+    expect(lines).toContain("    …ほか3件")
+    expect(lines.at(-1)).toBe("呼び出し先 0件")
   })
 })
