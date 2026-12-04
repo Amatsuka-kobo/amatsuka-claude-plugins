@@ -171,6 +171,15 @@ test("判定できなかったファイルは「判定できなかった」と�
   expect(text).not.toContain("指摘なし")
 })
 
+test("version の無い空の通知は「指摘なし」と書かず、確かめられないと書く", async () => {
+  const s = setup({ user: [{ args: ["--diag=push-unversioned"] }] })
+  const text = await s.run([s.write("a.txt", "fine")])
+  expect(text).not.toContain("指摘なし")
+  expect(text.split("\n")[2]).toBe(
+    "診断は届いていない。ただし、言語サーバーが通知に version を付けないので、今の内容に対する結果かは確かめられない"
+  )
+})
+
 test("code が無い診断は、コロンごと省く", async () => {
   const s = setup({ user: [{ args: ["--diag=push", "--diag-again=10"] }] })
   const file = s.write("a.txt", "fine")
@@ -373,4 +382,55 @@ test("入力の形は、文字列の配列で、1〜20件", () => {
 test("instructions に、diagnostics の使いどころを書く", () => {
   expect(INSTRUCTIONS).toContain("diagnostics")
   expect(INSTRUCTIONS.split("\n").length).toBeLessThanOrEqual(8)
+})
+
+test("言語サーバーが途中で終了したエラーにも、答えた言語サーバーと飛ばした候補を添える", async () => {
+  const s = setup({
+    project: [{ args: ["--diag=static"], name: "proj" }],
+    user: [
+      {
+        args: ["--diag=static", "--exit-on=textDocument/diagnostic"],
+        name: "mine"
+      }
+    ],
+    answer: "declined"
+  })
+  const lines = (await s.run([s.write("a.txt", "ERR")])).split("\n")
+  expect(lines[1]).toContain("言語サーバー: mine")
+  expect(lines[2]).toContain("飛ばした候補: ")
+  expect(lines[3]).toMatch(/^エラー: /)
+})
+
+test("言語サーバーが途中で終了したエラーにも、読み飛ばした設定を添える", async () => {
+  const s = setup({
+    projectConfig: "{ broken",
+    user: [{ args: ["--diag=static", "--exit-on=textDocument/diagnostic"] }]
+  })
+  const lines = (await s.run([s.write("a.txt", "ERR")])).split("\n")
+  expect(lines[1]).toContain("言語サーバー: fake0")
+  expect(lines[2]).toContain("壊れていたために読み飛ばした設定")
+  expect(lines[3]).toMatch(/^エラー: /)
+})
+
+test("セッションのリポジトリの外のファイルの結果には、変更を伝えていないことを書く", async () => {
+  const s = setup({ user: [{ args: ["--diag=static"] }] })
+  const other = path.join(s.root, "vendor", "other")
+  fs.mkdirSync(other, { recursive: true })
+  const env = { ...process.env }
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+    delete env[key]
+  execFileSync("git", ["init", "-b", "main"], {
+    cwd: other,
+    env,
+    stdio: "ignore"
+  })
+  const file = path.join(other, "a.txt")
+  fs.writeFileSync(file, "fine")
+  const lines = (await s.run([file])).split("\n")
+  expect(lines[2]).toContain(
+    "開いていないファイルの変更は言語サーバーへ伝えていない"
+  )
+  expect(lines[3]).toBe("指摘なし")
+  // セッションのリポジトリのファイルには書かない
+  expect(await s.run([s.write("a.txt", "fine")])).not.toContain("伝えていない")
 })

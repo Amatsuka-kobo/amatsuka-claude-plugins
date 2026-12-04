@@ -186,6 +186,7 @@ const onNotification = (method, params) => {
       send({ method: "textDocument/publishDiagnostics", params: { uri: outUri(uri), diagnostics: [] } })
     }
   }
+  if (method === "$/test/publish") send({ method: "textDocument/publishDiagnostics", params })
   if (method === "$/test/register") registerDiagnostic("diag-1")
   if (method === "$/test/register-watch") {
     request("client/registerCapability", {

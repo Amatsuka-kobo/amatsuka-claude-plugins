@@ -469,7 +469,7 @@ describe("push", () => {
     expect(r.diagnostics).toEqual([])
   })
 
-  test("開き直しの後は、version の無い空の通知を採らない", async () => {
+  test("開き直しの後は、version の無い空の通知を採らない(1回目の呼び出し)", async () => {
     const s = setup([
       "--diag=push",
       "--diag-skip-first=9",
@@ -529,22 +529,52 @@ describe("push", () => {
 })
 
 describe("「指摘なし」を誤って返さない", () => {
-  const falselyClean = (r: DiagnosticsResult) =>
-    r.status === "ok" && r.diagnostics.length === 0
+  /** エラーのあるファイルに返してはならない結果 */
+  const clean = (r: DiagnosticsResult) =>
+    r.diagnostics.length === 0 && r.status !== "undetermined"
 
-  test("判定できなかった直後に同じファイルを呼び直しても、閉じたときの空の通知を採らない", async () => {
-    const s = setup([
-      "--diag=push",
-      "--diag-skip-first=9",
-      "--close-publishes-empty"
-    ])
-    const file = s.write("a.txt", "ERR")
-    expect((await s.collect(file)).status).toBe("undetermined")
-    expect((await s.collect(file)).status).toBe("undetermined")
-    expect((await s.collect(file)).status).toBe("undetermined")
+  test("version の一致した空の通知だけが、status ok の「指摘なし」になる", async () => {
+    const s = setup(["--diag=push"])
+    const r = await s.collect(s.write("a.txt", "fine"))
+    expect([r.status, r.diagnostics.length]).toEqual(["ok", 0])
   })
 
-  test("遅い言語サーバーで判定できなかった後も、「指摘なし」を返さない", async () => {
+  test("version の無い空の通知は、status unverified になる", async () => {
+    const s = setup(["--diag=push-unversioned"])
+    const file = s.write("a.txt", "fine")
+    const first = await s.collect(file)
+    expect([first.status, first.diagnostics.length]).toEqual(["unverified", 0])
+    const second = await s.collect(file)
+    expect(second.status).toBe("unverified")
+    // 待ちと開き直しをせずに返る。1回目は、起動の直後の登録の待ちを含む
+    expect(first.elapsed).toBeLessThan(T.registrationMs + T.pushWaitMs)
+    expect(second.elapsed).toBeLessThan(T.pushWaitMs)
+  })
+
+  test("version の無い通知でも、診断が1件以上あれば status ok で返す", async () => {
+    const s = setup(["--diag=push-unversioned"])
+    const r = await s.collect(s.write("a.txt", "ERR"))
+    expect([r.status, r.diagnostics.length]).toEqual(["ok", 1])
+  })
+
+  test("判定できなかった後に同じファイルを呼び直しても、閉じたときの空の通知を採らない", async () => {
+    for (const mode of ["push", "push-unversioned"]) {
+      const s = setup([
+        `--diag=${mode}`,
+        "--diag-skip-first=99",
+        "--close-publishes-empty"
+      ])
+      const file = s.write("a.txt", "ERR")
+      expect((await s.collect(file)).status).toBe("undetermined")
+      // 続けて呼ぶ場合と、待ち1回の上限の6倍より後に呼ぶ場合
+      expect((await s.collect(file)).status).toBe("undetermined")
+      await sleep(T.pushWaitMs * 6 + 200)
+      expect((await s.collect(file)).status).toBe("undetermined")
+      expect((await s.collect(file)).status).toBe("undetermined")
+    }
+  })
+
+  test("遅い言語サーバーで判定できなかった後も、エラーのあるファイルに空の結果を返さない", async () => {
     for (const mode of ["push", "push-unversioned"]) {
       // 遅延は、起動の直後の登録の待ちと2回の待ちの合計(900ms)より長くする
       const s = setup([
@@ -554,16 +584,25 @@ describe("「指摘なし」を誤って返さない", () => {
       ])
       const file = s.write("a.txt", "ERR here")
       expect((await s.collect(file)).status).toBe("undetermined")
-      expect(falselyClean(await s.collect(file))).toBe(false)
+      for (let i = 0; i < 3; i++)
+        expect(clean(await s.collect(file))).toBe(false)
     }
   })
 
-  test("version を付けない言語サーバーで、前の内容に対する遅れた空の通知を採らない", async () => {
-    const s = setup(["--diag=push-unversioned", "--diag-delay=1300"])
+  test("内容を書き換えた後に、前の内容に対する遅れた空の通知を「指摘なし」として返さない", async () => {
+    const s = setup([
+      "--diag=push-unversioned",
+      "--diag-delay=1300",
+      "--close-publishes-empty"
+    ])
     const file = s.write("a.txt", "clean")
     expect((await s.collect(file)).status).toBe("undetermined")
     fs.writeFileSync(file, "ERR now")
-    expect(falselyClean(await s.collect(file))).toBe(false)
+    for (let i = 0; i < 4; i++) {
+      const r = await s.collect(file)
+      // version の無い空の通知は、確かめられない結果としてだけ返る
+      expect(r.status === "ok" && r.diagnostics.length === 0).toBe(false)
+    }
     await sleep(2000)
     expect(brief(await s.collect(file))).toEqual(["1:1 error"])
   })

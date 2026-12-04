@@ -23,8 +23,11 @@ export type Diagnostic = {
 
 export type DiagnosticsResult = {
   method: DiagnosticMethod
-  /** undetermined は、通知が届かず判定できなかった */
-  status: "ok" | "undetermined"
+  /**
+   * undetermined は、通知が届かず判定できなかった。
+   * unverified は、version の無い空の通知を受け取った。今の内容に対するものかを確かめられないので、「指摘なし」とは言えない
+   */
+  status: "ok" | "undetermined" | "unverified"
   diagnostics: Diagnostic[]
 }
 
@@ -211,7 +214,11 @@ export class Diagnostics {
     if (!found) return undetermined
     return {
       method: "push",
-      status: "ok",
+      // version の無い通知は、どの内容に対するものかを確かめられない。空なら「指摘なし」としない
+      status:
+        found.version === undefined && found.diagnostics.length === 0
+          ? "unverified"
+          : "ok",
       diagnostics: sortDiagnostics(
         found.diagnostics.map((item) => fromLsp(doc, item))
       )
@@ -229,10 +236,8 @@ export class Diagnostics {
     // 送らない言語サーバーでは、今の内容を送った後に届いたものを採る
     if (doc.server.sawVersionedPublish) return undefined
     if (published.seq <= state.sentAfterSeq) return undefined
-    // 前の送信に対する通知かもしれないものは、空なら採らない。「指摘なし」と取り違えない。
-    // 文書を閉じたときの空の通知と、前の内容に対する遅れた通知が、これに当たる
-    if (published.doubtful && published.diagnostics.length === 0)
-      return undefined
+    // 開き直した文書に届く空の通知は、閉じたときのものかもしれない。次に内容を送るまで採らない
+    if (state.reopened && published.diagnostics.length === 0) return undefined
     return published
   }
 

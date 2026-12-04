@@ -972,3 +972,46 @@ test("変わったファイルを通知した呼び出しでは、sync.sentAny �
   fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
   expect((await w.call()).sync.sentAny).toBe(true)
 })
+
+test("信頼しないワークスペースでは、git の状態を取らない", async () => {
+  // git status は、リポジトリの設定 core.fsmonitor のコマンドを実行する
+  const session = mkRepo(JSON.stringify({ lspServers: {} }))
+  const other = path.join(session.root, "vendor", "other")
+  fs.mkdirSync(other, { recursive: true })
+  git(other, "init", "-b", "main")
+  const marker = path.join(mkdir(), "ran")
+  const hook = path.join(mkdir(), "hook.sh")
+  fs.writeFileSync(hook, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 })
+  git(other, "config", "core.fsmonitor", hook)
+  const logPath = path.join(mkdir(), "user.jsonl")
+  const c = context(
+    roots(async () => [session.root]),
+    {
+      CLAUDE_CONFIG_DIR: mkUserDir(
+        fakeConfig(logPath, { args: [`--register=${WATCH}`] })
+      )
+    }
+  )
+  const file = path.join(other, "a.txt")
+  fs.writeFileSync(file, "x")
+  const call = () =>
+    c.withDocument(file, async (doc) => {
+      const deadline = Date.now() + 2000
+      while (!doc.server.hasRegistration(WATCH) && Date.now() < deadline)
+        await sleep(10)
+      return doc
+    })
+  await call()
+  fs.writeFileSync(path.join(other, "b.txt"), "new")
+  const doc = await call()
+  await sleep(50)
+  expect(fs.existsSync(marker)).toBe(false)
+  // 変わったファイルは伝えない。伝えていないことを、呼び出し元が知れる
+  expect(receivedBy(logPath, WATCH)).toEqual([])
+  expect(doc.changesTracked).toBe(false)
+})
+
+test("セッションのリポジトリでは、changesTracked が true になる", async () => {
+  const w = watching([`--register=${WATCH}`])
+  expect((await w.call()).changesTracked).toBe(true)
+})

@@ -38643,8 +38643,8 @@ var LanguageServer = class _LanguageServer {
   openByUri = /* @__PURE__ */ new Map();
   /** 通知の uri から、実体のパスを引いた結果。リンクを通る uri を、通知のたびに解決しないために持つ */
   resolvedUris = /* @__PURE__ */ new Map();
-  /** ファイルごとの、通知がまだ届いていない送信の時刻。閉じても消さない */
-  unanswered = /* @__PURE__ */ new Map();
+  /** 閉じた文書と、閉じた時刻。開き直しを見分けるために持つ */
+  closedAt = /* @__PURE__ */ new Map();
   publishSeq = 0;
   sawVersioned = false;
   /** 次の診断の通知を待っている呼び出し */
@@ -38759,7 +38759,8 @@ ${stderr.text()}`);
     if (!doc) return void 0;
     return {
       version: this.versions.get(file2) ?? 0,
-      sentAfterSeq: doc.sentAfterSeq
+      sentAfterSeq: doc.sentAfterSeq,
+      reopened: doc.reopened
     };
   }
   /** file の、最後に受け取った診断の通知。無ければ undefined */
@@ -38817,10 +38818,10 @@ ${stderr.text()}`);
         languageId,
         text,
         usedAt: ++this.useCounter,
-        sentAfterSeq: this.publishSeq
+        sentAfterSeq: this.publishSeq,
+        reopened: this.wasJustClosed(file2)
       });
       this.openByUri.set(uri2, file2);
-      this.sent(file2);
       this.connection.notify("textDocument/didOpen", {
         textDocument: { uri: uri2, languageId, version: version2, text }
       });
@@ -38947,7 +38948,7 @@ ${stderr.text()}`);
   change(file2, doc, text) {
     doc.text = text;
     doc.sentAfterSeq = this.publishSeq;
-    this.sent(file2);
+    doc.reopened = false;
     this.connection.notify("textDocument/didChange", {
       textDocument: { uri: doc.uri, version: this.nextVersion(file2) },
       contentChanges: [{ text }]
@@ -38960,6 +38961,8 @@ ${stderr.text()}`);
     this.documents.delete(file2);
     this.openByUri.delete(doc.uri);
     this.publishedByFile.delete(file2);
+    if (this.closedAt.size >= MAX_RESOLVED_URIS) this.closedAt.clear();
+    this.closedAt.set(file2, Date.now());
     this.connection.notify("textDocument/didClose", {
       textDocument: { uri: doc.uri }
     });
@@ -39024,17 +39027,11 @@ ${stderr.text()}`);
     for (const handler of this.notificationHandlers.get(method) ?? [])
       handler(params);
   }
-  /** 通知の届いていない送信を記録する。古い送信は、通知が届かなかったものとして数えない */
-  sent(file2) {
-    const now = Date.now();
-    const list = this.liveSends(file2, now);
-    list.push(now);
-    this.unanswered.set(file2, list);
-  }
-  /** file の、通知の届いていない送信のうち、まだ通知が届くかもしれないもの */
-  liveSends(file2, now) {
-    const forgetMs = this.timings.pushWaitMs * 6;
-    return (this.unanswered.get(file2) ?? []).filter((at) => now - at < forgetMs);
+  /** file を、待ち1回の上限より短い時間の前に閉じていれば true。記録は消す */
+  wasJustClosed(file2) {
+    const at = this.closedAt.get(file2);
+    this.closedAt.delete(file2);
+    return at !== void 0 && Date.now() - at < this.timings.pushWaitMs;
   }
   /** 通知の uri から、開いている文書のパスを引く。開いていなければ undefined */
   openFileOf(uri) {
@@ -39060,16 +39057,12 @@ ${stderr.text()}`);
     const version2 = typeof p.version === "number" ? p.version : void 0;
     if (version2 !== void 0) this.sawVersioned = true;
     else if (this.sawVersioned) return;
-    const sends = this.liveSends(file2, Date.now());
-    const doubtful = version2 === void 0 && sends.length >= 2;
-    sends.shift();
-    this.unanswered.set(file2, sends);
+    if (!Array.isArray(p.diagnostics)) return;
     this.publishedByFile.set(file2, {
       file: file2,
       version: version2,
-      diagnostics: Array.isArray(p.diagnostics) ? p.diagnostics : [],
-      seq: ++this.publishSeq,
-      doubtful
+      diagnostics: p.diagnostics,
+      seq: ++this.publishSeq
     });
     for (const done of [...this.publishWaiters]) done();
   }
@@ -39346,8 +39339,10 @@ var Context = class {
   approvals;
   /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
   baselines = /* @__PURE__ */ new WeakMap();
-  /** 起動の直前に取った状態。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
+  /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   pendingBaselines = /* @__PURE__ */ new Map();
+  /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
+  failedDocuments = /* @__PURE__ */ new WeakMap();
   /** roots/list が成功したときの結果。変更の通知で捨てる */
   cachedRoots;
   /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
@@ -39399,10 +39394,19 @@ var Context = class {
         workspace.trusted
       )
     );
+    const changesTracked = workspace.trusted;
+    let info;
     const running = this.pool.run(
       workspace.root,
       candidates,
       async (server, skipped) => {
+        info = {
+          file: workspace.file,
+          definition: server.definition,
+          skipped,
+          unreadableConfigs,
+          changesTracked
+        };
         const text = await readRegularFile(workspace.file).catch(
           (err) => {
             throw new WorkspaceError(
@@ -39413,7 +39417,7 @@ var Context = class {
         const lines = text.split(/\r\n|\r|\n/);
         const languageId = languageIdOf(server.definition, workspace.file);
         const synced = await server.sync(workspace.file, languageId, text);
-        const notified = await this.notifyChanges(server);
+        const notified = changesTracked ? await this.notifyChanges(server) : false;
         const sync = { ...synced, sentAny: synced.sentAny || notified };
         return fn({
           server,
@@ -39424,32 +39428,43 @@ var Context = class {
           lines,
           sync,
           skipped,
-          unreadableConfigs
+          unreadableConfigs,
+          changesTracked
         });
       },
       {
         preferLocalBin: workspace.trusted,
         approve: /* @__PURE__ */ __name((definition) => this.approvals.check(definition, workspace.mainWorktree), "approve"),
         beforeStart: /* @__PURE__ */ __name(async (definition) => {
+          if (!changesTracked) return;
+          const key = baselineKey(workspace.root, definition);
+          const pending = this.pendingBaselines.get(key);
+          if (pending && Date.now() - pending.at < this.timings.startupMs)
+            return;
           const snapshot = await takeSnapshot(
             workspace.root,
             this.timings.gitMs
           );
-          const key = baselineKey(workspace.root, definition);
-          if (snapshot && !this.pendingBaselines.has(key))
-            this.pendingBaselines.set(key, snapshot);
+          if (snapshot)
+            this.pendingBaselines.set(key, { snapshot, at: Date.now() });
+          else this.pendingBaselines.delete(key);
         }, "beforeStart")
       }
     );
-    if (unreadableConfigs.length === 0) return running;
     return running.catch((err) => {
-      if (!(err instanceof AllCandidatesFailedError)) throw err;
-      throw new AllCandidatesFailedError(
+      const failure2 = err instanceof AllCandidatesFailedError && unreadableConfigs.length > 0 ? new AllCandidatesFailedError(
         err.failures,
         err.skipped,
         unreadableConfigs
-      );
+      ) : err;
+      if (info && typeof failure2 === "object" && failure2 !== null)
+        this.failedDocuments.set(failure2, info);
+      throw failure2;
     });
+  }
+  /** withDocument が投げたエラーから、文書と言語サーバーの情報を引く。言語サーバーを得る前の失敗なら undefined */
+  documentInfoOf(err) {
+    return typeof err === "object" && err !== null ? this.failedDocuments.get(err) : void 0;
   }
   /**
    * 設計書の同期の手順5。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送る。
@@ -39460,7 +39475,7 @@ var Context = class {
     let base = this.baselines.get(server);
     if (!base) {
       const key = baselineKey(root, server.definition);
-      base = this.pendingBaselines.get(key);
+      base = this.pendingBaselines.get(key)?.snapshot;
       this.pendingBaselines.delete(key);
       base ??= await takeSnapshot(root, this.timings.gitMs);
       if (!base) return false;
@@ -39637,7 +39652,8 @@ var Diagnostics = class {
     if (!found) return undetermined;
     return {
       method: "push",
-      status: "ok",
+      // version の無い通知は、どの内容に対するものかを確かめられない。空なら「指摘なし」としない
+      status: found.version === void 0 && found.diagnostics.length === 0 ? "unverified" : "ok",
       diagnostics: sortDiagnostics(
         found.diagnostics.map((item) => fromLsp(doc, item))
       )
@@ -39652,8 +39668,7 @@ var Diagnostics = class {
       return published.version === state.version ? published : void 0;
     if (doc.server.sawVersionedPublish) return void 0;
     if (published.seq <= state.sentAfterSeq) return void 0;
-    if (published.doubtful && published.diagnostics.length === 0)
-      return void 0;
+    if (state.reopened && published.diagnostics.length === 0) return void 0;
     return published;
   }
   /** 採れる通知を待つ。待った時間を budget から引く。上限に達したら undefined */
@@ -39803,18 +39818,32 @@ function describeServer(definition) {
   return `${name}(${origin} ${safeJson(definition.sourcePath ?? "")})`;
 }
 __name(describeServer, "describeServer");
-function headerLines(doc, detail) {
-  const server = `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC: ${describeServer(doc.server.definition)}`;
+function headerLines(info, detail) {
+  const server = `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC: ${describeServer(info.definition)}`;
   const lines = [
-    showPath(doc.file),
+    showPath(info.file),
     detail === void 0 ? server : `${server}\u3001${detail}`,
-    ...doc.skipped.map((skipped) => `\u98DB\u3070\u3057\u305F\u5019\u88DC: ${skippedNote(skipped)}`)
+    ...info.skipped.map((skipped) => `\u98DB\u3070\u3057\u305F\u5019\u88DC: ${skippedNote(skipped)}`)
   ];
-  if (doc.unreadableConfigs.length > 0)
-    lines.push(unreadableNote(doc.unreadableConfigs));
+  if (info.unreadableConfigs.length > 0)
+    lines.push(unreadableNote(info.unreadableConfigs));
+  if (!info.changesTracked)
+    lines.push(
+      "\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u5916\u306E\u30D5\u30A1\u30A4\u30EB\u306A\u306E\u3067\u3001\u958B\u3044\u3066\u3044\u306A\u3044\u30D5\u30A1\u30A4\u30EB\u306E\u5909\u66F4\u306F\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3078\u4F1D\u3048\u3066\u3044\u306A\u3044\u3002\u7D50\u679C\u304C\u53E4\u3044\u304B\u3082\u3057\u308C\u306A\u3044"
+    );
   return lines;
 }
 __name(headerLines, "headerLines");
+function infoOf(doc) {
+  return {
+    file: doc.file,
+    definition: doc.server.definition,
+    skipped: doc.skipped,
+    unreadableConfigs: doc.unreadableConfigs,
+    changesTracked: doc.changesTracked
+  };
+}
+__name(infoOf, "infoOf");
 function errorLines(err) {
   const message = err instanceof Error ? err.message : String(err);
   const [first, ...rest] = message.split("\n");
@@ -39840,9 +39869,18 @@ function diagnosticLines(doc, d) {
 }
 __name(diagnosticLines, "diagnosticLines");
 function formatResult(doc, result) {
-  const lines = headerLines(doc, `\u8A3A\u65AD\u306E\u53D6\u308A\u65B9: ${METHOD_TEXT[result.method]}`);
+  const lines = headerLines(
+    infoOf(doc),
+    `\u8A3A\u65AD\u306E\u53D6\u308A\u65B9: ${METHOD_TEXT[result.method]}`
+  );
   if (result.status === "undetermined") {
     lines.push("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304B\u3089\u8A3A\u65AD\u304C\u5C4A\u304B\u305A\u3001\u5224\u5B9A\u3067\u304D\u306A\u304B\u3063\u305F");
+    return lines.join("\n");
+  }
+  if (result.status === "unverified") {
+    lines.push(
+      "\u8A3A\u65AD\u306F\u5C4A\u3044\u3066\u3044\u306A\u3044\u3002\u305F\u3060\u3057\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u901A\u77E5\u306B version \u3092\u4ED8\u3051\u306A\u3044\u306E\u3067\u3001\u4ECA\u306E\u5185\u5BB9\u306B\u5BFE\u3059\u308B\u7D50\u679C\u304B\u306F\u78BA\u304B\u3081\u3089\u308C\u306A\u3044"
+    );
     return lines.join("\n");
   }
   const all = result.diagnostics;
@@ -39876,16 +39914,17 @@ async function runDiagnostics(context, diagnostics, files, timings) {
     } else {
       try {
         lines = [
-          await context.withDocument(file2, async (doc) => {
-            try {
-              return formatResult(doc, await diagnostics.collect(doc, budget));
-            } catch (err) {
-              return [...headerLines(doc), ...errorLines(err)].join("\n");
-            }
-          })
+          await context.withDocument(
+            file2,
+            async (doc) => formatResult(doc, await diagnostics.collect(doc, budget))
+          )
         ];
       } catch (err) {
-        lines = [showPath(file2), ...errorLines(err)];
+        const info = context.documentInfoOf(err);
+        lines = [
+          ...info ? headerLines(info) : [showPath(file2)],
+          ...errorLines(err)
+        ];
       }
     }
     sections.push(lines.join("\n"));

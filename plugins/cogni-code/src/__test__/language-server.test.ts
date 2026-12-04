@@ -819,10 +819,18 @@ describe("診断の通知の記録", () => {
     const { server, root } = await start(["--diag=push"])
     const a = write(root, "a.txt", "1")
     await server.sync(a, "plaintext", "1")
-    expect(server.documentState(a)).toEqual({ version: 1, sentAfterSeq: 0 })
+    expect(server.documentState(a)).toEqual({
+      version: 1,
+      sentAfterSeq: 0,
+      reopened: false
+    })
     await until(() => server.published(a) !== undefined)
     await server.sync(a, "plaintext", "2")
-    expect(server.documentState(a)).toEqual({ version: 2, sentAfterSeq: 1 })
+    expect(server.documentState(a)).toEqual({
+      version: 2,
+      sentAfterSeq: 1,
+      reopened: false
+    })
   })
 
   test("内容の変わらない文書を sync しても、documentState は変わらない", async () => {
@@ -831,7 +839,11 @@ describe("診断の通知の記録", () => {
     await server.sync(a, "plaintext", "1")
     await until(() => server.published(a) !== undefined)
     await server.sync(a, "plaintext", "1")
-    expect(server.documentState(a)).toEqual({ version: 1, sentAfterSeq: 0 })
+    expect(server.documentState(a)).toEqual({
+      version: 1,
+      sentAfterSeq: 0,
+      reopened: false
+    })
   })
 
   test("開いていない文書の documentState は undefined", async () => {
@@ -948,38 +960,51 @@ describe("診断の通知の記録", () => {
     expect(server.published(b)?.version).toBe(2)
   })
 
-  test("前の送信に通知が届かないうちに次を送ると、その後の version の無い通知に doubtful が付く", async () => {
-    const { server, root } = await start([
-      "--diag=push-unversioned",
-      "--diag-delay=150"
-    ])
+  test("閉じた直後に開き直した文書は、次に内容が変わるまで reopened が true になる", async () => {
+    const { server, root } = await start()
     const a = write(root, "a.txt", "1")
-    // 通知は続けて届くので、届くたびに記録を読む
-    const flags: (boolean | undefined)[] = []
-    server.onNotification("textDocument/publishDiagnostics", () =>
-      flags.push(server.published(a)?.doubtful)
-    )
     await server.sync(a, "plaintext", "1")
+    expect(server.documentState(a)?.reopened).toBe(false)
+    server.closeDocument(a)
+    await server.sync(a, "plaintext", "1")
+    expect(server.documentState(a)?.reopened).toBe(true)
+    await server.sync(a, "plaintext", "1")
+    expect(server.documentState(a)?.reopened).toBe(true)
     await server.sync(a, "plaintext", "2")
-    await until(() => flags.length === 2)
-    await server.sync(a, "plaintext", "3")
-    await until(() => flags.length === 3)
-    // 1件目は、内容 1 に対するものかもしれない。2件目と3件目は、今の内容に対するもの
-    expect(flags).toEqual([true, false, false])
+    expect(server.documentState(a)?.reopened).toBe(false)
   })
 
-  test("通知の届かなかった送信は、pushWaitMs の6倍が過ぎたら数えない", async () => {
-    const { server, root } = await start(
-      ["--diag=push-unversioned", "--diag-skip-first=1"],
-      {},
-      { ...T, pushWaitMs: 20 }
-    )
+  test("閉じてから pushWaitMs より後に開いた文書は、reopened にならない", async () => {
+    const { server, root } = await start([], {}, { ...T, pushWaitMs: 30 })
     const a = write(root, "a.txt", "1")
     await server.sync(a, "plaintext", "1")
-    await new Promise((r) => setTimeout(r, 200))
-    await server.sync(a, "plaintext", "2")
-    await until(() => server.published(a) !== undefined)
-    expect(server.published(a)?.doubtful).toBe(false)
+    server.closeDocument(a)
+    await new Promise((r) => setTimeout(r, 80))
+    await server.sync(a, "plaintext", "1")
+    expect(server.documentState(a)?.reopened).toBe(false)
+  })
+
+  test("diagnostics が配列でない通知は記録しない", async () => {
+    const { server, root } = await start()
+    const a = write(root, "a.txt", "1")
+    const sync = await server.sync(a, "plaintext", "1")
+    for (const diagnostics of [{ 0: {} }, null, undefined, "x"]) {
+      server.notify("$/test/publish", {
+        uri: sync.uri,
+        version: 1,
+        diagnostics
+      })
+    }
+    await server.request("test/echo", null)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(server.published(a)).toBeUndefined()
+    server.notify("$/test/publish", {
+      uri: sync.uri,
+      version: 1,
+      diagnostics: []
+    })
+    await server.waitForPublish(1000)
+    expect(server.published(a)?.diagnostics).toEqual([])
   })
 
   test("言語サーバーが終了したら、waitForPublish の待ちを終える", async () => {

@@ -96,6 +96,8 @@ type OpenDocument = {
   usedAt: number
   /** 今の version を送った時点で、最後に受け取っていた診断の通知の通し番号 */
   sentAfterSeq: number
+  /** 閉じた直後に開き直した文書なら true。次に内容を送るまで保つ */
+  reopened: boolean
 }
 
 /** 受け取った publishDiagnostics の1件 */
@@ -106,11 +108,6 @@ export type Published = {
   diagnostics: unknown[]
   /** 受け取った順の通し番号。1始まり */
   seq: number
-  /**
-   * version の無い通知で、今の内容より前の送信に対するものかもしれなければ true。
-   * 前の送信に通知が届かないうちに次の内容を送った文書で、その後に届いた通知に付く
-   */
-  doubtful: boolean
 }
 
 /** 開いている文書の、今の状態 */
@@ -119,6 +116,11 @@ export type DocumentState = {
   version: number
   /** その version を送った時点で、最後に受け取っていた通知の通し番号。まだ無ければ0 */
   sentAfterSeq: number
+  /**
+   * 閉じた直後に開き直した文書で、その後に内容を送っていなければ true。
+   * 文書を閉じたときに、version の無い空の通知を返す言語サーバーがある。その通知は、開き直した後に届く
+   */
+  reopened: boolean
 }
 
 /** 標準エラー出力の末尾の行だけを保持する。改行の無い長い出力は、行の末尾だけを残す */
@@ -164,8 +166,8 @@ export class LanguageServer {
   private readonly openByUri = new Map<string, string>()
   /** 通知の uri から、実体のパスを引いた結果。リンクを通る uri を、通知のたびに解決しないために持つ */
   private readonly resolvedUris = new Map<string, string>()
-  /** ファイルごとの、通知がまだ届いていない送信の時刻。閉じても消さない */
-  private readonly unanswered = new Map<string, number[]>()
+  /** 閉じた文書と、閉じた時刻。開き直しを見分けるために持つ */
+  private readonly closedAt = new Map<string, number>()
   private publishSeq = 0
   private sawVersioned = false
   /** 次の診断の通知を待っている呼び出し */
@@ -345,7 +347,8 @@ export class LanguageServer {
     if (!doc) return undefined
     return {
       version: this.versions.get(file) ?? 0,
-      sentAfterSeq: doc.sentAfterSeq
+      sentAfterSeq: doc.sentAfterSeq,
+      reopened: doc.reopened
     }
   }
 
@@ -415,10 +418,10 @@ export class LanguageServer {
         languageId,
         text,
         usedAt: ++this.useCounter,
-        sentAfterSeq: this.publishSeq
+        sentAfterSeq: this.publishSeq,
+        reopened: this.wasJustClosed(file)
       })
       this.openByUri.set(uri, file)
-      this.sent(file)
       this.connection.notify("textDocument/didOpen", {
         textDocument: { uri, languageId, version, text }
       })
@@ -564,7 +567,7 @@ export class LanguageServer {
   private change(file: string, doc: OpenDocument, text: string): void {
     doc.text = text
     doc.sentAfterSeq = this.publishSeq
-    this.sent(file)
+    doc.reopened = false
     this.connection.notify("textDocument/didChange", {
       textDocument: { uri: doc.uri, version: this.nextVersion(file) },
       contentChanges: [{ text }]
@@ -579,6 +582,9 @@ export class LanguageServer {
     this.openByUri.delete(doc.uri)
     // 閉じた文書の通知は持たない。プロジェクト全体の診断を送る言語サーバーで、記録が増え続けない
     this.publishedByFile.delete(file)
+    // 記録が増え続けないよう、古いものを消してから加える
+    if (this.closedAt.size >= MAX_RESOLVED_URIS) this.closedAt.clear()
+    this.closedAt.set(file, Date.now())
     this.connection.notify("textDocument/didClose", {
       textDocument: { uri: doc.uri }
     })
@@ -657,18 +663,11 @@ export class LanguageServer {
       handler(params)
   }
 
-  /** 通知の届いていない送信を記録する。古い送信は、通知が届かなかったものとして数えない */
-  private sent(file: string): void {
-    const now = Date.now()
-    const list = this.liveSends(file, now)
-    list.push(now)
-    this.unanswered.set(file, list)
-  }
-
-  /** file の、通知の届いていない送信のうち、まだ通知が届くかもしれないもの */
-  private liveSends(file: string, now: number): number[] {
-    const forgetMs = this.timings.pushWaitMs * 6
-    return (this.unanswered.get(file) ?? []).filter((at) => now - at < forgetMs)
+  /** file を、待ち1回の上限より短い時間の前に閉じていれば true。記録は消す */
+  private wasJustClosed(file: string): boolean {
+    const at = this.closedAt.get(file)
+    this.closedAt.delete(file)
+    return at !== undefined && Date.now() - at < this.timings.pushWaitMs
   }
 
   /** 通知の uri から、開いている文書のパスを引く。開いていなければ undefined */
@@ -703,17 +702,13 @@ export class LanguageServer {
     if (version !== undefined) this.sawVersioned = true
     // version 付きの通知を送る言語サーバーでは、version の無い通知を捨てる。文書を閉じたときの空の通知がこれに当たる
     else if (this.sawVersioned) return
-    // 通知が1件届くたびに、最も古い送信に届いたものとして数える。まだ送信が残っていれば、今の内容の通知とは限らない
-    const sends = this.liveSends(file, Date.now())
-    const doubtful = version === undefined && sends.length >= 2
-    sends.shift()
-    this.unanswered.set(file, sends)
+    // 診断が配列でない通知は、空の診断として扱わない。「指摘なし」と取り違えない
+    if (!Array.isArray(p.diagnostics)) return
     this.publishedByFile.set(file, {
       file,
       version,
-      diagnostics: Array.isArray(p.diagnostics) ? p.diagnostics : [],
-      seq: ++this.publishSeq,
-      doubtful
+      diagnostics: p.diagnostics,
+      seq: ++this.publishSeq
     })
     for (const done of [...this.publishWaiters]) done()
   }

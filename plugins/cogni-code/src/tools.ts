@@ -1,7 +1,7 @@
 import path from "node:path"
 import { z } from "zod"
 import { type ServerDefinition, safeJson, unreadableNote } from "./config.js"
-import type { Context, OpenDocument } from "./context.js"
+import type { Context, DocumentInfo, OpenDocument } from "./context.js"
 import type {
   Diagnostic,
   DiagnosticMethod,
@@ -93,16 +93,31 @@ function describeServer(definition: ServerDefinition): string {
  * ファイルの結果の先頭に置く行。ファイル、答えた言語サーバー、飛ばした候補、読み飛ばした設定を書く。
  * 言語サーバーに問い合わせるツールは、どれもこの行で結果を始める。detail は、言語サーバーの行の末尾に添える
  */
-export function headerLines(doc: OpenDocument, detail?: string): string[] {
-  const server = `言語サーバー: ${describeServer(doc.server.definition)}`
+export function headerLines(info: DocumentInfo, detail?: string): string[] {
+  const server = `言語サーバー: ${describeServer(info.definition)}`
   const lines = [
-    showPath(doc.file),
+    showPath(info.file),
     detail === undefined ? server : `${server}、${detail}`,
-    ...doc.skipped.map((skipped) => `飛ばした候補: ${skippedNote(skipped)}`)
+    ...info.skipped.map((skipped) => `飛ばした候補: ${skippedNote(skipped)}`)
   ]
-  if (doc.unreadableConfigs.length > 0)
-    lines.push(unreadableNote(doc.unreadableConfigs))
+  if (info.unreadableConfigs.length > 0)
+    lines.push(unreadableNote(info.unreadableConfigs))
+  if (!info.changesTracked)
+    lines.push(
+      "セッションのリポジトリの外のファイルなので、開いていないファイルの変更は言語サーバーへ伝えていない。結果が古いかもしれない"
+    )
   return lines
+}
+
+/** OpenDocument から、見出しに書く情報を取り出す */
+export function infoOf(doc: OpenDocument): DocumentInfo {
+  return {
+    file: doc.file,
+    definition: doc.server.definition,
+    skipped: doc.skipped,
+    unreadableConfigs: doc.unreadableConfigs,
+    changesTracked: doc.changesTracked
+  }
 }
 
 /** エラーの文面を、結果の行にする。2行目からは字下げして、別のファイルの結果と取り違えないようにする */
@@ -138,9 +153,18 @@ function diagnosticLines(doc: OpenDocument, d: Diagnostic): string[] {
 }
 
 function formatResult(doc: OpenDocument, result: DiagnosticsResult): string {
-  const lines = headerLines(doc, `診断の取り方: ${METHOD_TEXT[result.method]}`)
+  const lines = headerLines(
+    infoOf(doc),
+    `診断の取り方: ${METHOD_TEXT[result.method]}`
+  )
   if (result.status === "undetermined") {
     lines.push("言語サーバーから診断が届かず、判定できなかった")
+    return lines.join("\n")
+  }
+  if (result.status === "unverified") {
+    lines.push(
+      "診断は届いていない。ただし、言語サーバーが通知に version を付けないので、今の内容に対する結果かは確かめられない"
+    )
     return lines.join("\n")
   }
   const all = result.diagnostics
@@ -182,17 +206,17 @@ export async function runDiagnostics(
     } else {
       try {
         lines = [
-          await context.withDocument(file, async (doc) => {
-            try {
-              return formatResult(doc, await diagnostics.collect(doc, budget))
-            } catch (err) {
-              // 言語サーバーが答えた後のエラーにも、どの言語サーバーかを添える
-              return [...headerLines(doc), ...errorLines(err)].join("\n")
-            }
-          })
+          await context.withDocument(file, async (doc) =>
+            formatResult(doc, await diagnostics.collect(doc, budget))
+          )
         ]
       } catch (err) {
-        lines = [showPath(file), ...errorLines(err)]
+        // 言語サーバーを得た後のエラーには、どの言語サーバーかを添える
+        const info = context.documentInfoOf(err)
+        lines = [
+          ...(info ? headerLines(info) : [showPath(file)]),
+          ...errorLines(err)
+        ]
       }
     }
     sections.push(lines.join("\n"))
