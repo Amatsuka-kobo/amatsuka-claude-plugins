@@ -29,6 +29,13 @@ export type ResolvedCandidates = {
   unreadableConfigs: UnreadableConfig[]
 }
 
+/** 設定が決めた拡張子を、エラーの文面に載せる形にする。英数字だけのものはそのまま、ほかは JSON の形にする */
+function displayExtension(extension: string): string {
+  return /^\.[A-Za-z0-9_+-]+$/.test(extension)
+    ? extension
+    : JSON.stringify(extension)
+}
+
 /** 読み飛ばした設定を、エラーの文面に添える1文にする。無ければ空文字 */
 export function unreadableNote(configs: UnreadableConfig[]): string {
   if (configs.length === 0) return ""
@@ -56,7 +63,7 @@ export class UnsupportedExtensionError extends Error {
     readonly unreadableConfigs: UnreadableConfig[]
   ) {
     super(
-      `拡張子 "${extension}" に対応する言語サーバーが無い。対応する拡張子: ${supported.join(" ")}${unreadableConfigs.length === 0 ? "" : `。${unreadableNote(unreadableConfigs)}`}`
+      `拡張子 ${JSON.stringify(extension)} に対応する言語サーバーが無い。対応する拡張子: ${supported.map(displayExtension).join(" ")}${unreadableConfigs.length === 0 ? "" : `。${unreadableNote(unreadableConfigs)}`}`
     )
     this.name = "UnsupportedExtensionError"
   }
@@ -204,7 +211,11 @@ const MAX_CONFIG_BYTES = 1024 * 1024
  * リポジトリは、FIFO や標準入力へのリンクを設定の位置に置ける。待たされないよう、ブロックしない開き方で種類を確かめてから読む
  */
 async function readConfigText(path: string): Promise<string> {
-  const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
+  // O_NOCTTY: 端末デバイスへのリンクを開いても、制御端末として取得しない
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
+  )
   try {
     const stat = await handle.stat()
     if (!stat.isFile()) throw new ConfigError(path, "通常のファイルでない")
@@ -229,6 +240,39 @@ async function readConfigText(path: string): Promise<string> {
   }
 }
 
+/** 設定の形が定めるキー。読み飛ばしの理由には、これ以外のキー名を載せない */
+const SCHEMA_KEYS = new Set([
+  "lspServers",
+  "command",
+  "args",
+  "extensionToLanguage",
+  "env",
+  "initializationOptions",
+  "settings",
+  "startupTimeout"
+])
+
+/** 理由に載せる検査の指摘の数 */
+const MAX_ISSUES = 5
+
+/**
+ * 形の違いを、読み飛ばしの理由にする。
+ * ファイルが決めたキー名(サーバー名・拡張子・環境変数の名前)と添字は `*` にし、先頭の数件だけを載せる。
+ * 設定が別のファイルへのリンクのとき、その中身が結果に載るのを避ける
+ */
+function shapeReason(error: z.ZodError): string {
+  const shown = error.issues.slice(0, MAX_ISSUES).map((issue) => {
+    const where = issue.path
+      .map((key) =>
+        typeof key === "string" && SCHEMA_KEYS.has(key) ? key : "*"
+      )
+      .join(".")
+    return `${where || "(ルート)"}: ${issue.message}`
+  })
+  const rest = error.issues.length - shown.length
+  return rest > 0 ? `${shown.join("; ")}; ほか${rest}件` : shown.join("; ")
+}
+
 /** 設定ファイルを読む。無ければ null。キャッシュしない */
 async function readConfig(
   path: string,
@@ -239,7 +283,9 @@ async function readConfig(
     text = await readConfigText(path)
   } catch (e) {
     if (e instanceof ConfigError) throw e
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null
+    // ENOTDIR は、.claude がディレクトリでないとき。設定が無いのと同じに扱う
+    const code = (e as NodeJS.ErrnoException).code
+    if (code === "ENOENT" || code === "ENOTDIR") return null
     throw new ConfigError(path, `読み込めない: ${(e as Error).message}`)
   }
   let json: unknown
@@ -249,13 +295,14 @@ async function readConfig(
     // 例外の文はファイルの先頭を含む。設定が別のファイルへのリンクのとき、その中身を理由に載せない
     throw new ConfigError(path, "JSON として読めない")
   }
-  const parsed = fileSchema.safeParse(json)
-  if (!parsed.success) {
-    const reason = parsed.error.issues
-      .map((i) => `${i.path.join(".") || "(ルート)"}: ${i.message}`)
-      .join("; ")
-    throw new ConfigError(path, reason)
+  let parsed: ReturnType<typeof fileSchema.safeParse>
+  try {
+    parsed = fileSchema.safeParse(json)
+  } catch {
+    // 形の違う要素が十数万件あると、検査の中でスタックがあふれる
+    throw new ConfigError(path, "定義の形を検査できない")
   }
+  if (!parsed.success) throw new ConfigError(path, shapeReason(parsed.error))
   const definitions = Object.entries(parsed.data.lspServers).map(
     ([name, s]): ServerDefinition => ({
       name,
@@ -280,7 +327,7 @@ async function readConfig(
       canonicalDefinition(definition)
     } catch (e) {
       if (!(e instanceof TooDeepError)) throw e
-      throw new ConfigError(path, `${definition.name}: 入れ子が深すぎる`)
+      throw new ConfigError(path, "入れ子が深すぎる定義がある")
     }
   }
   return definitions

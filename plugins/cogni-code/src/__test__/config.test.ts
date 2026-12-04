@@ -397,6 +397,91 @@ describe("壊れた設定", () => {
     expect(r.unreadableConfigs[0].reason).not.toContain("SECRET")
   })
 
+  test("形の違う要素を大量に並べた設定は、例外にならずに読み飛ばす", async () => {
+    const path = join(root, ".claude/cogni-code.json")
+    await write(
+      path,
+      `{"lspServers":{"a":{"command":"ok","extensionToLanguage":{".ts":"x"},"args":[${"0,".repeat(150000)}0]}}}`
+    )
+    const r = await resolveAll("a.ts", locations)
+    expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
+    expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
+    expect(r.unreadableConfigs[0].reason.length).toBeLessThan(2000)
+  })
+
+  test("読み飛ばしの理由に、ファイルのキー名を含めず、長さを抑える", async () => {
+    const path = join(root, ".claude/cogni-code.json")
+    const servers: Record<string, unknown> = {}
+    for (let i = 0; i < 5000; i++) servers[`SECRET_NAME_${i}`] = 0
+    servers.x = {
+      command: "x",
+      extensionToLanguage: { SECRETKEY: "a" },
+      env: { SECRET_ENV: 1 }
+    }
+    await write(path, { lspServers: servers })
+    const { reason } = (await resolveAll("a.ts", locations))
+      .unreadableConfigs[0]
+    expect(reason).not.toContain("SECRET")
+    expect(reason).toContain("lspServers")
+    expect(reason.length).toBeLessThan(2000)
+  })
+
+  test("入れ子が深すぎる理由に、サーバー名を含めない", async () => {
+    const path = join(root, ".claude/cogni-code.json")
+    const nested = `${"[".repeat(100)}${"]".repeat(100)}`
+    await write(
+      path,
+      `{"lspServers":{"SECRET_SERVER":{"command":"x","extensionToLanguage":{".ts":"t"},"settings":${nested}}}}`
+    )
+    const { reason } = (await resolveAll("a.ts", locations))
+      .unreadableConfigs[0]
+    expect(reason).not.toContain("SECRET")
+  })
+
+  test("ちょうど 1MiB の設定は読み、1バイト超えると読み飛ばす", async () => {
+    const path = join(root, ".claude/cogni-code.json")
+    const body = (pad: number) =>
+      `{"lspServers":{"x":{"command":"x","extensionToLanguage":{".ts":"t"}}}}${" ".repeat(pad)}`
+    const base = body(0).length
+    await write(path, body(1024 * 1024 - base))
+    expect((await resolveAll("a.ts", locations)).candidates[0].name).toBe("x")
+    await write(path, body(1024 * 1024 - base + 1))
+    expect(
+      (await resolveAll("a.ts", locations)).unreadableConfigs.map((u) => u.path)
+    ).toEqual([path])
+  })
+
+  test("ディレクトリとデバイスへのリンクの設定は、通常のファイルでないとして読み飛ばす", async () => {
+    const path = join(root, ".claude/cogni-code.json")
+    for (const target of [tmp, "/dev/zero", "/dev/null"]) {
+      await rm(path, { force: true })
+      await symlink(target, path)
+      const r = await resolveAll("a.ts", locations)
+      expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
+      expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
+    }
+  })
+
+  test(".claude が通常のファイルなら、設定が無いものとして扱う", async () => {
+    await rm(join(root, ".claude"), { recursive: true })
+    await write(join(root, ".claude"), "x")
+    const r = await resolveAll("a.ts", locations)
+    expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
+    expect(r.unreadableConfigs).toEqual([])
+  })
+
+  test("対応する拡張子の一覧は、ふつうの形でない拡張子を JSON の形にする", async () => {
+    await write(join(userDir, "cogni-code.json"), {
+      lspServers: {
+        x: { command: "x", extensionToLanguage: { ".q\n- 偽の行": "q" } }
+      }
+    })
+    const err = await resolveAll("a.zzz", locations).catch((e) => e)
+    expect(err).toBeInstanceOf(UnsupportedExtensionError)
+    expect(err.message.split("\n")).toHaveLength(1)
+    expect(err.message).toContain(" .ts ")
+  })
+
   test("unreadableNote は、パスと理由を JSON の形で1行にする", () => {
     const note = unreadableNote([
       { path: "/a\n/b.json", reason: "x\n- 偽の行" }

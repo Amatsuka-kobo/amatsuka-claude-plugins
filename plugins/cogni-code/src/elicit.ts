@@ -6,6 +6,19 @@ export type ElicitResultLike = {
   content?: Record<string, unknown>
 }
 
+/** ダイアログの入力の形。真偽値1つで、既定は偽にする。Enter の連打で承認にならない */
+export const APPROVAL_SCHEMA = {
+  type: "object" as const,
+  properties: {
+    approve: {
+      type: "boolean" as const,
+      title: "この言語サーバーの起動を承認する",
+      default: false
+    }
+  },
+  required: ["approve"]
+}
+
 /** 承認のダイアログを待つ上限。10分 */
 export const APPROVAL_TIMEOUT_MS = 600_000
 

@@ -37486,6 +37486,10 @@ import { constants } from "node:fs";
 import { open as open2 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
+function displayExtension(extension) {
+  return /^\.[A-Za-z0-9_+-]+$/.test(extension) ? extension : JSON.stringify(extension);
+}
+__name(displayExtension, "displayExtension");
 function unreadableNote(configs) {
   if (configs.length === 0) return "";
   const list = configs.map((c) => `${JSON.stringify(c.path)}: ${JSON.stringify(c.reason)}`).join("; ");
@@ -37508,7 +37512,7 @@ var ConfigError = class extends Error {
 var UnsupportedExtensionError = class extends Error {
   constructor(extension, supported, unreadableConfigs) {
     super(
-      `\u62E1\u5F35\u5B50 "${extension}" \u306B\u5BFE\u5FDC\u3059\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u7121\u3044\u3002\u5BFE\u5FDC\u3059\u308B\u62E1\u5F35\u5B50: ${supported.join(" ")}${unreadableConfigs.length === 0 ? "" : `\u3002${unreadableNote(unreadableConfigs)}`}`
+      `\u62E1\u5F35\u5B50 ${JSON.stringify(extension)} \u306B\u5BFE\u5FDC\u3059\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u7121\u3044\u3002\u5BFE\u5FDC\u3059\u308B\u62E1\u5F35\u5B50: ${supported.map(displayExtension).join(" ")}${unreadableConfigs.length === 0 ? "" : `\u3002${unreadableNote(unreadableConfigs)}`}`
     );
     this.extension = extension;
     this.supported = supported;
@@ -37627,7 +37631,10 @@ var serverSchema = external_exports.object({
 var fileSchema = external_exports.object({ lspServers: external_exports.record(external_exports.string(), serverSchema) });
 var MAX_CONFIG_BYTES = 1024 * 1024;
 async function readConfigText(path3) {
-  const handle = await open2(path3, constants.O_RDONLY | constants.O_NONBLOCK);
+  const handle = await open2(
+    path3,
+    constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
+  );
   try {
     const stat2 = await handle.stat();
     if (!stat2.isFile()) throw new ConfigError(path3, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044");
@@ -37651,13 +37658,36 @@ async function readConfigText(path3) {
   }
 }
 __name(readConfigText, "readConfigText");
+var SCHEMA_KEYS = /* @__PURE__ */ new Set([
+  "lspServers",
+  "command",
+  "args",
+  "extensionToLanguage",
+  "env",
+  "initializationOptions",
+  "settings",
+  "startupTimeout"
+]);
+var MAX_ISSUES = 5;
+function shapeReason(error62) {
+  const shown = error62.issues.slice(0, MAX_ISSUES).map((issue2) => {
+    const where = issue2.path.map(
+      (key) => typeof key === "string" && SCHEMA_KEYS.has(key) ? key : "*"
+    ).join(".");
+    return `${where || "(\u30EB\u30FC\u30C8)"}: ${issue2.message}`;
+  });
+  const rest = error62.issues.length - shown.length;
+  return rest > 0 ? `${shown.join("; ")}; \u307B\u304B${rest}\u4EF6` : shown.join("; ");
+}
+__name(shapeReason, "shapeReason");
 async function readConfig(path3, source) {
   let text;
   try {
     text = await readConfigText(path3);
   } catch (e) {
     if (e instanceof ConfigError) throw e;
-    if (e.code === "ENOENT") return null;
+    const code = e.code;
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
     throw new ConfigError(path3, `\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${e.message}`);
   }
   let json2;
@@ -37666,11 +37696,13 @@ async function readConfig(path3, source) {
   } catch {
     throw new ConfigError(path3, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
   }
-  const parsed = fileSchema.safeParse(json2);
-  if (!parsed.success) {
-    const reason = parsed.error.issues.map((i) => `${i.path.join(".") || "(\u30EB\u30FC\u30C8)"}: ${i.message}`).join("; ");
-    throw new ConfigError(path3, reason);
+  let parsed;
+  try {
+    parsed = fileSchema.safeParse(json2);
+  } catch {
+    throw new ConfigError(path3, "\u5B9A\u7FA9\u306E\u5F62\u3092\u691C\u67FB\u3067\u304D\u306A\u3044");
   }
+  if (!parsed.success) throw new ConfigError(path3, shapeReason(parsed.error));
   const definitions = Object.entries(parsed.data.lspServers).map(
     ([name, s]) => ({
       name,
@@ -37690,7 +37722,7 @@ async function readConfig(path3, source) {
       canonicalDefinition(definition);
     } catch (e) {
       if (!(e instanceof TooDeepError)) throw e;
-      throw new ConfigError(path3, `${definition.name}: \u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B`);
+      throw new ConfigError(path3, "\u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B\u5B9A\u7FA9\u304C\u3042\u308B");
     }
   }
   return definitions;
@@ -38761,7 +38793,7 @@ var Pool = class {
   key(root, definition) {
     return `${root}\0${canonicalDefinition(definition)}`;
   }
-  async acquire(root, candidates, options, refused = /* @__PURE__ */ new Map()) {
+  async acquire(root, candidates, options, refused = /* @__PURE__ */ new Map(), failedKeys = [], failures = []) {
     const keys = candidates.map((candidate) => this.key(root, candidate));
     const runningIndex = keys.findIndex((key) => {
       const entry = this.entries.get(key);
@@ -38769,8 +38801,6 @@ var Pool = class {
     });
     const running = runningIndex < 0 ? void 0 : this.entries.get(keys[runningIndex]);
     const end = running ? runningIndex : candidates.length;
-    const failures = [];
-    const failedKeys = [];
     const skipped = [];
     if (running) running.active++;
     try {
@@ -38818,7 +38848,14 @@ var Pool = class {
     if (running) {
       if (running.server && !running.server.hasExited && this.entries.get(keys[runningIndex]) === running)
         return { entry: running, server: running.server, skipped };
-      return this.acquire(root, candidates, options, refused);
+      return this.acquire(
+        root,
+        candidates,
+        options,
+        refused,
+        failedKeys,
+        failures
+      );
     }
     if (this.aborter.signal.aborted) throw new PoolStoppedError();
     throw new AllCandidatesFailedError(failures, skipped);
@@ -39148,6 +39185,17 @@ var Context = class {
 };
 
 // src/elicit.ts
+var APPROVAL_SCHEMA = {
+  type: "object",
+  properties: {
+    approve: {
+      type: "boolean",
+      title: "\u3053\u306E\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306E\u8D77\u52D5\u3092\u627F\u8A8D\u3059\u308B",
+      default: false
+    }
+  },
+  required: ["approve"]
+};
 var APPROVAL_TIMEOUT_MS = 6e5;
 function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
   return async (message) => {
@@ -39204,23 +39252,9 @@ async function main() {
     rootsSource(server),
     process.env,
     DEFAULT_TIMINGS,
-    // 入力は真偽値1つで、既定は偽にする。Enter の連打で承認にならない
     createAsker(
       (message, timeoutMs) => server.server.elicitInput(
-        {
-          message,
-          requestedSchema: {
-            type: "object",
-            properties: {
-              approve: {
-                type: "boolean",
-                title: "\u3053\u306E\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306E\u8D77\u52D5\u3092\u627F\u8A8D\u3059\u308B",
-                default: false
-              }
-            },
-            required: ["approve"]
-          }
-        },
+        { message, requestedSchema: APPROVAL_SCHEMA },
         { timeout: timeoutMs }
       )
     )

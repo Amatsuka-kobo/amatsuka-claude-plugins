@@ -1,5 +1,6 @@
 import { expect, test } from "vitest"
 import {
+  APPROVAL_SCHEMA,
   APPROVAL_TIMEOUT_MS,
   createAsker,
   type ElicitResultLike
@@ -59,4 +60,12 @@ test("timeoutMs を渡すと、その値を elicit に渡す", async () => {
   }, 50)
   await ask("m")
   expect(calls).toEqual([50])
+})
+
+test("入力は必須の真偽値1つで、既定は偽", () => {
+  expect(APPROVAL_SCHEMA.type).toBe("object")
+  expect(Object.keys(APPROVAL_SCHEMA.properties)).toEqual(["approve"])
+  expect(APPROVAL_SCHEMA.properties.approve.type).toBe("boolean")
+  expect(APPROVAL_SCHEMA.properties.approve.default).toBe(false)
+  expect(APPROVAL_SCHEMA.required).toEqual(["approve"])
 })

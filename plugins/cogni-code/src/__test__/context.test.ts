@@ -732,3 +732,70 @@ test("languageId は、起動した定義の extensionToLanguage から引く", 
   const doc = await c.withDocument(mkFile(repo), async (d) => d)
   expect(doc.languageId).toBe("lang-user")
 })
+
+test("取り消しの後は、予備の候補が稼働していても、次の呼び出しで尋ね直す", async () => {
+  const repo = mkRepo()
+  const userDir = mkUserDir(
+    fakeConfig(path.join(mkdir(), "user.jsonl"), { name: "user-fake" })
+  )
+  let answer: ApprovalOutcome = "cancelled"
+  let calls = 0
+  const c = context(
+    roots(async () => [repo.root]),
+    { CLAUDE_CONFIG_DIR: userDir },
+    T,
+    async () => {
+      calls++
+      return answer
+    }
+  )
+  const file = mkFile(repo)
+  expect(await c.withDocument(file, async (d) => d.server.name)).toBe(
+    "user-fake"
+  )
+  answer = "approved"
+  expect(await c.withDocument(file, async (d) => d.server.name)).toBe("fake")
+  expect(calls).toBe(2)
+})
+
+test("断りの後は尋ね直さず、予備が答える呼び出しのたびに skipped に載る", async () => {
+  const repo = mkRepo()
+  const userDir = mkUserDir(
+    fakeConfig(path.join(mkdir(), "user.jsonl"), { name: "user-fake" })
+  )
+  const { ask, state } = asker("declined")
+  const c = context(
+    roots(async () => [repo.root]),
+    { CLAUDE_CONFIG_DIR: userDir },
+    T,
+    ask
+  )
+  const file = mkFile(repo)
+  for (let i = 0; i < 3; i++) {
+    const doc = await c.withDocument(file, async (d) => d)
+    expect(doc.server.name).toBe("user-fake")
+    expect(doc.skipped.map((s) => s.outcome)).toEqual(["declined"])
+  }
+  expect(state.calls).toBe(1)
+})
+
+test("同時の呼び出しでは、ダイアログが1つだけ出て、プロセスも1つになる", async () => {
+  const repo = mkRepo()
+  let calls = 0
+  const c = context(
+    roots(async () => [repo.root]),
+    {},
+    T,
+    async () => {
+      calls++
+      await sleep(50)
+      return "approved"
+    }
+  )
+  const file = mkFile(repo)
+  const pids = await Promise.all(
+    [1, 2, 3, 4, 5].map(() => c.withDocument(file, async (d) => d.server.pid))
+  )
+  expect(new Set(pids).size).toBe(1)
+  expect(calls).toBe(1)
+})

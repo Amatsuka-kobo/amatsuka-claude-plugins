@@ -600,7 +600,7 @@ test("同じ候補への同時の run は、起動を1回だけ行う", async ()
     )
   )
   expect(new Set(pids).size).toBe(1)
-  expect(calls.length).toBeGreaterThanOrEqual(1)
+  expect(calls).toHaveLength(3)
 })
 
 test("approve を待つ間に stopAll が呼ばれたら、候補を起動せずに PoolStoppedError で失敗する", async () => {
@@ -786,4 +786,29 @@ test("承認を待つ間は、予備の候補をアイドルで停止しない",
   delay = 400
   expect(await pid()).toBe(first)
   expect(isAlive(first)).toBe(true)
+})
+
+test("承認を待つ間に予備が終了して選び直すとき、この呼び出しで起動に失敗した候補を試し直さない", async () => {
+  const p = pool()
+  const root = mkdir()
+  const failing = def("f", ["--fail=exit"], { source: "project" })
+  const waiting = def("w", [], { source: "project", command: "never-run" })
+  const candidates = [failing, waiting, def("b")]
+  let round = 0
+  let spare = 0
+  const { approve, calls } = approver(async (d) => {
+    if (d.source !== "project") return "approved"
+    if (round === 0) return "cancelled"
+    if (d.name === "f") return "approved"
+    // 予備を終了させてから答える
+    process.kill(spare, "SIGKILL")
+    await sleep(200)
+    return "cancelled"
+  })
+  const pid = () => p.run(root, candidates, async (s) => s.pid, { approve })
+  spare = await pid()
+  round = 1
+  const next = await pid()
+  expect(next).not.toBe(spare)
+  expect(calls.filter((name) => name === "f")).toHaveLength(2)
 })

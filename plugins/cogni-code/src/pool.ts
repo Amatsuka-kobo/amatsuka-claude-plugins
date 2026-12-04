@@ -167,7 +167,10 @@ export class Pool {
     candidates: ServerDefinition[],
     options: RunOptions,
     /** この呼び出しで得た、承認されなかった答え。同じ内容の定義を2度尋ねない */
-    refused = new Map<string, SkippedCandidate["outcome"]>()
+    refused = new Map<string, SkippedCandidate["outcome"]>(),
+    /** この呼び出しで起動に失敗した組の鍵と、その理由。選び直しに引き継ぐ */
+    failedKeys: string[] = [],
+    failures: StartError[] = []
   ): Promise<{
     entry: Entry
     server: LanguageServer
@@ -183,8 +186,6 @@ export class Pool {
     const running =
       runningIndex < 0 ? undefined : this.entries.get(keys[runningIndex])
     const end = running ? runningIndex : candidates.length
-    const failures: StartError[] = []
-    const failedKeys: string[] = []
     const skipped: SkippedCandidate[] = []
     // 承認を待つ間、予備の候補をアイドルで停止させない
     if (running) running.active++
@@ -246,7 +247,14 @@ export class Pool {
       )
         return { entry: running, server: running.server, skipped }
       // 承認を待つ間に、予備の候補が終了した。先頭から選び直す
-      return this.acquire(root, candidates, options, refused)
+      return this.acquire(
+        root,
+        candidates,
+        options,
+        refused,
+        failedKeys,
+        failures
+      )
     }
     // 停止による中断で失敗した候補を、候補の全滅として報告しない
     if (this.aborter.signal.aborted) throw new PoolStoppedError()
