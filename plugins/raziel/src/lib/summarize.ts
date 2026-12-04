@@ -586,6 +586,26 @@ export class Summary {
     g.bytes += size.bytes
     if (size.chars > OVERSIZED) g.oversized++
     g.hashes.add(hash)
+    if (this.captured) {
+      const texts = this.captured.get(key) ?? new Map<string, string>()
+      texts.set(hash, inj.text)
+      this.captured.set(key, texts)
+    }
+  }
+
+  // 衝突の検出のため、hook の行ごとに異なる本文を残す。集計だけのときは残さない。
+  private captured: Map<string, Map<string, string>> | null = null
+
+  captureTexts(): void {
+    this.captured = new Map()
+  }
+
+  // captureTexts の後に読んだ記録の、hook の行と、その行の異なる本文。
+  capturedInjections(): (HookRow & { texts: string[] })[] {
+    return [...this.hooks.entries()].map(([key, g]) => ({
+      ...toHookRow(g),
+      texts: [...(this.captured?.get(key)?.values() ?? [])]
+    }))
   }
 
   private bump(map: Map<string, number>, key: string): void {
@@ -609,11 +629,7 @@ export class Summary {
       [...this.skillsInvoked.keys()].map((k) => k.split("\0")[1])
     )
     const hooks: HookRow[] = [...this.hooks.values()]
-      .map(({ hashes, labeled, ...g }) => ({
-        ...g,
-        distinctContents: labeled ? null : hashes.size,
-        sameEveryTime: labeled ? null : g.recorded >= 2 && hashes.size === 1
-      }))
+      .map(toHookRow)
       .sort((a, b) => b.chars - a.chars)
     return {
       sessions: {
@@ -667,6 +683,14 @@ export class Summary {
         }))
         .sort((a, b) => (a.start ?? "").localeCompare(b.start ?? ""))
     }
+  }
+}
+
+function toHookRow({ hashes, labeled, ...g }: HookGroup): HookRow {
+  return {
+    ...g,
+    distinctContents: labeled ? null : hashes.size,
+    sameEveryTime: labeled ? null : g.recorded >= 2 && hashes.size === 1
   }
 }
 

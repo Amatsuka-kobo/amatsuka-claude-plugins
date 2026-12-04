@@ -856,6 +856,23 @@ var Summary = class {
     g.bytes += size.bytes;
     if (size.chars > OVERSIZED) g.oversized++;
     g.hashes.add(hash);
+    if (this.captured) {
+      const texts = this.captured.get(key) ?? /* @__PURE__ */ new Map();
+      texts.set(hash, inj.text);
+      this.captured.set(key, texts);
+    }
+  }
+  // 衝突の検出のため、hook の行ごとに異なる本文を残す。集計だけのときは残さない。
+  captured = null;
+  captureTexts() {
+    this.captured = /* @__PURE__ */ new Map();
+  }
+  // captureTexts の後に読んだ記録の、hook の行と、その行の異なる本文。
+  capturedInjections() {
+    return [...this.hooks.entries()].map(([key, g]) => ({
+      ...toHookRow(g),
+      texts: [...this.captured?.get(key)?.values() ?? []]
+    }));
   }
   bump(map, key) {
     map.set(key, (map.get(key) ?? 0) + 1);
@@ -869,11 +886,7 @@ var Summary = class {
     const invokedNames = new Set(
       [...this.skillsInvoked.keys()].map((k) => k.split("\0")[1])
     );
-    const hooks = [...this.hooks.values()].map(({ hashes, labeled, ...g }) => ({
-      ...g,
-      distinctContents: labeled ? null : hashes.size,
-      sameEveryTime: labeled ? null : g.recorded >= 2 && hashes.size === 1
-    })).sort((a, b) => b.chars - a.chars);
+    const hooks = [...this.hooks.values()].map(toHookRow).sort((a, b) => b.chars - a.chars);
     return {
       sessions: {
         count: this.sessionIds.size,
@@ -916,6 +929,13 @@ var Summary = class {
     };
   }
 };
+function toHookRow({ hashes, labeled, ...g }) {
+  return {
+    ...g,
+    distinctContents: labeled ? null : hashes.size,
+    sameEveryTime: labeled ? null : g.recorded >= 2 && hashes.size === 1
+  };
+}
 function addTokens(t, u) {
   t.input += num(u.input_tokens);
   t.output += num(u.output_tokens);
