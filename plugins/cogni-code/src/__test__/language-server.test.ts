@@ -1,0 +1,774 @@
+import { execFileSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
+import { afterEach, describe, expect, test } from "vitest"
+import type { ServerDefinition } from "../config.js"
+import { JsonRpcError, JsonRpcTimeoutError } from "../jsonrpc.js"
+import {
+  LanguageServer,
+  ServerExitedError,
+  StartError,
+  type StartOptions
+} from "../language-server.js"
+import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
+
+const FAKE = fileURLToPath(
+  new URL("../testing/fake-language-server.mjs", import.meta.url)
+)
+const T: Timings = {
+  ...DEFAULT_TIMINGS,
+  startupMs: 2000,
+  requestMs: 300,
+  stopStepMs: 100,
+  retryDelayMs: 10
+}
+
+type LogEntry = {
+  boot?: { pid: number; cwd: string; env: Record<string, string> }
+  in?: { method: string; params: Record<string, unknown> }
+  reply?: { method: string; result?: unknown; error?: { code: number } }
+}
+
+/** preferLocalBin を省いたら true で起動する、テスト用の入口 */
+const startServer = (
+  def: ServerDefinition,
+  root: string,
+  timings: Timings,
+  options: Partial<StartOptions> = {}
+) =>
+  LanguageServer.start(def, root, timings, {
+    preferLocalBin: true,
+    ...options
+  })
+
+const started: LanguageServer[] = []
+const dirs: string[] = []
+
+afterEach(async () => {
+  await Promise.all(started.splice(0).map((s) => s.stop()))
+  for (const dir of dirs.splice(0))
+    fs.rmSync(dir, { recursive: true, force: true })
+})
+
+function mkdir(): string {
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cogni-ls-"))
+  )
+  dirs.push(dir)
+  return dir
+}
+
+type Env = {
+  root: string
+  logPath: string
+  def: ServerDefinition
+  log: () => LogEntry[]
+}
+
+function env(
+  args: string[] = [],
+  overrides: Partial<ServerDefinition> = {}
+): Env {
+  const root = mkdir()
+  const logPath = path.join(mkdir(), "log.jsonl")
+  const def: ServerDefinition = {
+    name: "fake",
+    command: process.execPath,
+    args: [FAKE, `--log=${logPath}`, ...args],
+    extensionToLanguage: { ".txt": "plaintext" },
+    ...overrides
+  }
+  const log = (): LogEntry[] =>
+    fs.existsSync(logPath)
+      ? fs
+          .readFileSync(logPath, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as LogEntry)
+      : []
+  return { root, logPath, def, log }
+}
+
+async function start(
+  args: string[] = [],
+  overrides: Partial<ServerDefinition> = {},
+  timings: Timings = T
+): Promise<Env & { server: LanguageServer }> {
+  const e = env(args, overrides)
+  const server = await startServer(e.def, e.root, timings)
+  started.push(server)
+  return { ...e, server }
+}
+
+/** 条件が真になるまで待つ。偽の言語サーバーがログを書くのを待つために使う */
+async function until(cond: () => boolean, ms = 2000): Promise<void> {
+  const deadline = Date.now() + ms
+  while (!cond()) {
+    if (Date.now() > deadline) throw new Error("条件が満たされなかった")
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
+const received = (log: LogEntry[], method: string) =>
+  log
+    .filter((e) => e.in?.method === method)
+    .map((e) => e.in?.params as Record<string, unknown>)
+const methods = (log: LogEntry[]) =>
+  log.flatMap((e) => (e.in ? [e.in.method] : []))
+const startError = (p: Promise<unknown>) =>
+  p.then(
+    () => {
+      throw new Error("起動に成功してしまった")
+    },
+    (e: unknown) => e as StartError
+  )
+
+function write(root: string, name: string, text: string): string {
+  const file = path.join(root, name)
+  fs.writeFileSync(file, text)
+  return file
+}
+
+describe("起動", () => {
+  test("initialize に processId・rootUri・workspaceFolders と、設計書の表の capabilities を送る", async () => {
+    const { root, log } = await start()
+    const [params] = received(log(), "initialize")
+    const rootUri = pathToFileURL(root).href
+    expect(params).toMatchObject({
+      processId: process.pid,
+      rootUri,
+      workspaceFolders: [{ uri: rootUri }],
+      capabilities: {
+        textDocument: {
+          synchronization: { didSave: true },
+          publishDiagnostics: { versionSupport: true },
+          diagnostic: { dynamicRegistration: true },
+          hover: { contentFormat: ["markdown", "plaintext"] },
+          definition: { linkSupport: true },
+          references: {},
+          implementation: { linkSupport: true },
+          documentSymbol: { hierarchicalDocumentSymbolSupport: true },
+          callHierarchy: {}
+        },
+        workspace: {
+          configuration: true,
+          workspaceFolders: true,
+          didChangeWatchedFiles: { dynamicRegistration: true },
+          symbol: {}
+        },
+        window: { workDoneProgress: true }
+      }
+    })
+    expect(params).not.toHaveProperty("initializationOptions")
+    await until(() => methods(log()).includes("initialized"))
+  })
+
+  test("カレントディレクトリは root、PATH の先頭は <root>/node_modules/.bin", async () => {
+    const { root, log } = await start()
+    const boot = log()[0]?.boot
+    expect(boot?.cwd).toBe(root)
+    expect(boot?.env.PATH?.split(path.delimiter)[0]).toBe(
+      path.join(root, "node_modules", ".bin")
+    )
+  })
+
+  test("preferLocalBin が false なら、PATH の先頭に node_modules/.bin を加えない", async () => {
+    const e = env()
+    const server = await startServer(e.def, e.root, T, {
+      preferLocalBin: false
+    })
+    started.push(server)
+    const first = e.log()[0]?.boot?.env.PATH?.split(path.delimiter)[0]
+    expect(first).not.toBe(path.join(e.root, "node_modules", ".bin"))
+    expect(first).toBe(process.env.PATH?.split(path.delimiter)[0])
+  })
+
+  test("initializationOptions と env をサーバー定義から渡す", async () => {
+    const { log } = await start([], {
+      initializationOptions: { a: 1 },
+      env: { COGNI_TEST: "yes" }
+    })
+    expect(received(log(), "initialize")[0]?.initializationOptions).toEqual({
+      a: 1
+    })
+    expect(log()[0]?.boot?.env.COGNI_TEST).toBe("yes")
+  })
+
+  test("settings があれば initialized の後に workspace/didChangeConfiguration を送る", async () => {
+    const { log } = await start([], { settings: { a: { x: 1 } } })
+    await until(() =>
+      methods(log()).includes("workspace/didChangeConfiguration")
+    )
+    const order = methods(log())
+    expect(order.indexOf("workspace/didChangeConfiguration")).toBeGreaterThan(
+      order.indexOf("initialized")
+    )
+    expect(received(log(), "workspace/didChangeConfiguration")[0]).toEqual({
+      settings: { a: { x: 1 } }
+    })
+  })
+
+  test("pid は偽のサーバーの boot.pid と同じ", async () => {
+    const { server, log } = await start()
+    expect(server.pid).toBe(log()[0]?.boot?.pid)
+  })
+
+  test("コマンドが無ければ StartError で failure は not-found、detail はコマンド名", async () => {
+    const e = env([], { command: "cogni-code-no-such-command" })
+    const err = await startError(startServer(e.def, e.root, T))
+    expect(err).toBeInstanceOf(StartError)
+    expect(err.failure).toBe("not-found")
+    expect(err.detail).toBe("cogni-code-no-such-command")
+    expect(err.serverName).toBe("fake")
+  })
+
+  test("--fail=exit は failure exited、--fail=hang は timeout", async () => {
+    const a = env(["--fail=exit"])
+    expect((await startError(startServer(a.def, a.root, T))).failure).toBe(
+      "exited"
+    )
+    const b = env(["--fail=hang"])
+    const err = await startError(
+      startServer(b.def, b.root, { ...T, startupMs: 200 })
+    )
+    expect(err.failure).toBe("timeout")
+  })
+
+  test("--fail=init-error は initialize-error で、detail が boom を含む", async () => {
+    const e = env(["--fail=init-error", "--stderr-lines=3"])
+    const err = await startError(startServer(e.def, e.root, T))
+    expect(err.failure).toBe("initialize-error")
+    expect(err.detail).toContain("boom")
+    expect(err.detail).toContain("line 3")
+  })
+
+  test("startupTimeout があれば、Timings.startupMs より優先する", async () => {
+    const e = env(["--fail=hang"], { startupTimeout: 100 })
+    const began = Date.now()
+    const err = await startError(
+      startServer(e.def, e.root, { ...T, startupMs: 10_000 })
+    )
+    expect(err.failure).toBe("timeout")
+    expect(Date.now() - began).toBeLessThan(1000)
+  })
+
+  test("--stderr-lines=5000 と --fail=exit で、detail は line 4981 から line 5000 の20行", async () => {
+    const e = env(["--fail=exit", "--stderr-lines=5000"])
+    const err = await startError(startServer(e.def, e.root, T))
+    const expected = Array.from(
+      { length: 20 },
+      (_, i) => `line ${4981 + i}`
+    ).join("\n")
+    expect(err.detail).toBe(expected)
+  })
+})
+
+describe("子プロセスを持つ言語サーバー", () => {
+  /** sh が子プロセス(sleep)を残して、偽の言語サーバーに置き換わる。setsid を付けると子は別のセッションへ抜ける */
+  function wrapped(args: string[], detachChild: boolean): Env {
+    const e = env(args)
+    const quoted = e.def.args.map((a) => `'${a}'`).join(" ")
+    const child = detachChild ? "setsid sleep 5" : "sleep 5"
+    return {
+      ...e,
+      def: {
+        ...e.def,
+        command: "sh",
+        args: ["-c", `${child} & exec '${process.execPath}' ${quoted}`]
+      }
+    }
+  }
+  const within = <T>(p: Promise<T>, ms: number): Promise<T | "timeout"> =>
+    Promise.race([
+      p,
+      new Promise<"timeout">((r) => setTimeout(() => r("timeout"), ms))
+    ])
+
+  test("子プロセスが標準出力を持ち続けても、本体の終了を検知する", async () => {
+    const e = wrapped([], false)
+    const server = await startServer(e.def, e.root, T)
+    started.push(server)
+    server.notify("$/test/exit", null)
+    expect(await within(server.exited, 1000)).not.toBe("timeout")
+    expect(server.hasExited).toBe(true)
+    const began = Date.now()
+    await expect(server.request("test/echo", 1)).rejects.toBeInstanceOf(
+      ServerExitedError
+    )
+    expect(Date.now() - began).toBeLessThan(100)
+  })
+
+  test("別のセッションへ抜けた子プロセスが残っても、stop が上限で終わる", async () => {
+    const e = wrapped(
+      ["--hang=shutdown", "--ignore-exit", "--ignore-sigterm"],
+      true
+    )
+    const server = await startServer(e.def, e.root, T)
+    started.push(server)
+    expect(await within(server.stop(), T.stopStepMs * 4 + 1500)).not.toBe(
+      "timeout"
+    )
+    expect(server.hasExited).toBe(true)
+  })
+
+  test("別のセッションへ抜けた子プロセスが残っても、起動の失敗が上限で返る", async () => {
+    const e = wrapped(["--fail=hang"], true)
+    const result = await within(
+      startError(startServer(e.def, e.root, { ...T, startupMs: 300 })),
+      2000
+    )
+    expect(result).not.toBe("timeout")
+    expect((result as StartError).failure).toBe("timeout")
+  })
+})
+
+describe("壊れた出力と中断", () => {
+  test("改行の無い長い標準エラー出力でも、detail は短い", async () => {
+    const e = env(["--fail=exit", "--stderr-bytes=2000000"])
+    const err = await startError(startServer(e.def, e.root, T))
+    expect(err.failure).toBe("exited")
+    expect(err.detail.length).toBeLessThan(200_000)
+    expect(err.detail.endsWith("x")).toBe(true)
+  })
+
+  test("巨大な Content-Length を送る言語サーバーは、停止して終了として扱う", async () => {
+    const { server } = await start(["--bogus-length"])
+    await until(() => server.hasExited)
+    await expect(server.request("test/echo", 1)).rejects.toBeInstanceOf(
+      ServerExitedError
+    )
+  })
+
+  test("起動中に signal が中断されたら、すぐに StartError で失敗し、プロセスが残らない", async () => {
+    const e = env(["--fail=hang"])
+    const controller = new AbortController()
+    const pending = startError(
+      startServer(e.def, e.root, T, { signal: controller.signal })
+    )
+    await until(() => e.log().length > 0)
+    const pid = e.log()[0]?.boot?.pid as number
+    const began = Date.now()
+    controller.abort()
+    const err = await pending
+    expect(Date.now() - began).toBeLessThan(1000)
+    expect(err).toBeInstanceOf(StartError)
+    expect(() => process.kill(pid, 0)).toThrow()
+  })
+
+  test("開いている文書が通常のファイルでなくなったら、待たずに didClose を送る", async () => {
+    const { server, root, log } = await start()
+    const a = write(root, "a.txt", "a1")
+    const b = write(root, "b.txt", "b1")
+    await server.sync(a, "plaintext", "a1")
+    fs.rmSync(a)
+    execFileSync("mkfifo", [a])
+    await server.sync(b, "plaintext", "b1")
+    await server.request("test/echo", null)
+    expect(received(log(), "textDocument/didClose")).toEqual([
+      { textDocument: { uri: pathToFileURL(a).href } }
+    ])
+  })
+})
+
+describe("信頼しない入力", () => {
+  test("PATH の空の要素と相対パスの要素を、子プロセスに渡さない", async () => {
+    const original = process.env.PATH
+    const nodeDir = path.dirname(process.execPath)
+    process.env.PATH = [
+      "",
+      "./node_modules/.bin",
+      "rel/bin",
+      nodeDir,
+      "/usr/bin",
+      ""
+    ].join(path.delimiter)
+    try {
+      const untrusted = env()
+      const a = await startServer(untrusted.def, untrusted.root, T, {
+        preferLocalBin: false
+      })
+      started.push(a)
+      expect(untrusted.log()[0]?.boot?.env.PATH?.split(path.delimiter)).toEqual(
+        [nodeDir, "/usr/bin"]
+      )
+      const trusted = env()
+      const b = await startServer(trusted.def, trusted.root, T, {
+        preferLocalBin: true
+      })
+      started.push(b)
+      expect(trusted.log()[0]?.boot?.env.PATH?.split(path.delimiter)).toEqual([
+        path.join(trusted.root, "node_modules", ".bin"),
+        nodeDir,
+        "/usr/bin"
+      ])
+    } finally {
+      process.env.PATH = original
+    }
+  })
+
+  test("サーバー定義の env の PATH からも、絶対パスでない要素を除く", async () => {
+    const e = env([], {
+      env: { PATH: `:rel:${path.dirname(process.execPath)}` }
+    })
+    const server = await startServer(e.def, e.root, T, {
+      preferLocalBin: false
+    })
+    started.push(server)
+    expect(e.log()[0]?.boot?.env.PATH).toBe(path.dirname(process.execPath))
+  })
+
+  test("開いている文書がシンボリックリンクに替わったら、リンク先を読まずに didClose を送る", async () => {
+    const { server, root, log } = await start()
+    const outside = path.join(mkdir(), "secret.txt")
+    fs.writeFileSync(outside, "SECRET-OUTSIDE")
+    const a = write(root, "a.txt", "a1")
+    const b = write(root, "b.txt", "b1")
+    await server.sync(a, "plaintext", "a1")
+    fs.rmSync(a)
+    fs.symlinkSync(outside, a)
+    await server.sync(b, "plaintext", "b1")
+    await server.request("test/echo", null)
+    expect(received(log(), "textDocument/didChange")).toEqual([])
+    expect(received(log(), "textDocument/didClose")).toEqual([
+      { textDocument: { uri: pathToFileURL(a).href } }
+    ])
+    expect(JSON.stringify(log())).not.toContain("SECRET-OUTSIDE")
+  })
+
+  test("save が includeText を宣言していれば、didSave に text を付ける", async () => {
+    const { server, root, log } = await start(["--save-include-text"])
+    const file = write(root, "a.txt", "one")
+    await server.sync(file, "plaintext", "one")
+    await server.request("test/echo", null)
+    expect(received(log(), "textDocument/didSave")).toEqual([
+      { textDocument: { uri: pathToFileURL(file).href }, text: "one" }
+    ])
+  })
+
+  test("initialize のエラーを返した直後に終了しても、エラーの文面を取りこぼさない", async () => {
+    for (let i = 0; i < 30; i++) {
+      const e = env(["--fail=init-error-exit"])
+      const err = await startError(
+        startServer(e.def, e.root, T, { preferLocalBin: true })
+      )
+      expect(err.failure).toBe("initialize-error")
+      expect(err.detail).toContain("boom")
+    }
+  })
+})
+
+describe("サーバーからのリクエスト", () => {
+  const reply = (log: LogEntry[], method: string) =>
+    log.find((e) => e.reply?.method === method)?.reply
+
+  test("workspace/configuration に、settings の該当セクションか null を返す", async () => {
+    const a = await start(["--send-request=workspace/configuration"], {
+      settings: { a: { x: 1 } }
+    })
+    await until(() => reply(a.log(), "workspace/configuration") !== undefined)
+    expect(reply(a.log(), "workspace/configuration")?.result).toEqual([
+      { x: 1 }
+    ])
+    const b = await start(["--send-request=workspace/configuration"])
+    await until(() => reply(b.log(), "workspace/configuration") !== undefined)
+    expect(reply(b.log(), "workspace/configuration")?.result).toEqual([null])
+  })
+
+  test("window/workDoneProgress/create と workspace/diagnostic/refresh に null を返す", async () => {
+    const { log } = await start([
+      "--send-request=window/workDoneProgress/create",
+      "--send-request=workspace/diagnostic/refresh"
+    ])
+    await until(() => log().filter((e) => e.reply).length === 2)
+    expect(reply(log(), "window/workDoneProgress/create")).toEqual({
+      method: "window/workDoneProgress/create",
+      result: null
+    })
+    expect(reply(log(), "workspace/diagnostic/refresh")?.result).toBeNull()
+  })
+
+  test("workspace/workspaceFolders に、root の1件を返す", async () => {
+    const { root, log } = await start([
+      "--send-request=workspace/workspaceFolders"
+    ])
+    await until(() => reply(log(), "workspace/workspaceFolders") !== undefined)
+    expect(reply(log(), "workspace/workspaceFolders")?.result).toMatchObject([
+      { uri: pathToFileURL(root).href }
+    ])
+  })
+
+  test("未知のリクエストに code -32601 のエラーを返す", async () => {
+    const { log } = await start(["--send-request=test/unknown"])
+    await until(() => reply(log(), "test/unknown") !== undefined)
+    expect(reply(log(), "test/unknown")?.error).toEqual({ code: -32601 })
+  })
+
+  test("client/registerCapability で hasRegistration が true になり、解除で false になる", async () => {
+    const { server } = await start(["--register=textDocument/diagnostic"])
+    await until(() => server.hasRegistration("textDocument/diagnostic"))
+    expect(server.hasRegistration("workspace/didChangeWatchedFiles")).toBe(
+      false
+    )
+    server.notify("$/test/unregister", { index: 0 })
+    await until(() => !server.hasRegistration("textDocument/diagnostic"))
+  })
+
+  test("同じ method の登録が2件あるとき、1件を解除しても true のまま", async () => {
+    const { server, log } = await start([
+      "--register=textDocument/diagnostic",
+      "--register=textDocument/diagnostic"
+    ])
+    await until(
+      () =>
+        log().filter((e) => e.reply?.method === "client/registerCapability")
+          .length === 2
+    )
+    server.notify("$/test/unregister", { index: 0 })
+    await until(() =>
+      log().some((e) => e.reply?.method === "client/unregisterCapability")
+    )
+    expect(server.hasRegistration("textDocument/diagnostic")).toBe(true)
+    server.notify("$/test/unregister", { index: 1 })
+    await until(() => !server.hasRegistration("textDocument/diagnostic"))
+  })
+
+  test("$/progress の開始で isBusy が true、終了で false", async () => {
+    const { server } = await start()
+    expect(server.isBusy()).toBe(false)
+    server.notify("$/test/progress", { kind: "begin" })
+    await until(() => server.isBusy())
+    server.notify("$/test/progress", { kind: "end" })
+    await until(() => !server.isBusy())
+  })
+})
+
+describe("同期", () => {
+  const docEvents = (log: LogEntry[]) =>
+    log.flatMap((e) =>
+      e.in?.method.startsWith("textDocument/")
+        ? [
+            {
+              method: e.in.method.slice("textDocument/".length),
+              uri: (e.in.params.textDocument as { uri: string }).uri,
+              version: (e.in.params.textDocument as { version?: number })
+                .version
+            }
+          ]
+        : []
+    )
+  /** 偽のサーバーが、送った通知をすべて記録し終えるのを待つ */
+  const settle = async (server: LanguageServer) => {
+    await server.request("test/echo", null)
+  }
+
+  test("初回の sync は didOpen を version 1 で送り、opened は true", async () => {
+    const { server, root, log } = await start()
+    const file = write(root, "a.txt", "hello")
+    const result = await server.sync(file, "plaintext", "hello")
+    await settle(server)
+    const uri = pathToFileURL(file).href
+    expect(result).toEqual({ uri, version: 1, opened: true, sentAny: true })
+    const [params] = received(log(), "textDocument/didOpen")
+    expect(params?.textDocument).toEqual({
+      uri,
+      languageId: "plaintext",
+      version: 1,
+      text: "hello"
+    })
+  })
+
+  test("内容が同じなら何も送らず、sentAny は false", async () => {
+    const { server, root, log } = await start()
+    const file = write(root, "a.txt", "hello")
+    await server.sync(file, "plaintext", "hello")
+    const result = await server.sync(file, "plaintext", "hello")
+    await settle(server)
+    expect(result).toMatchObject({ version: 1, opened: false, sentAny: false })
+    expect(docEvents(log()).map((e) => e.method)).toEqual(["didOpen"])
+  })
+
+  test("内容が変われば全文の didChange を送り、version が1増える", async () => {
+    const { server, root, log } = await start()
+    const file = write(root, "a.txt", "one")
+    await server.sync(file, "plaintext", "one")
+    fs.writeFileSync(file, "two")
+    const result = await server.sync(file, "plaintext", "two")
+    await settle(server)
+    expect(result).toMatchObject({ version: 2, opened: false, sentAny: true })
+    const [params] = received(log(), "textDocument/didChange")
+    expect(params).toEqual({
+      textDocument: { uri: pathToFileURL(file).href, version: 2 },
+      contentChanges: [{ text: "two" }]
+    })
+  })
+
+  test("開いたままの別の文書がディスクで変わっていれば、その文書にも didChange を送る", async () => {
+    const { server, root, log } = await start()
+    const a = write(root, "a.txt", "a1")
+    const b = write(root, "b.txt", "b1")
+    await server.sync(a, "plaintext", "a1")
+    await server.sync(b, "plaintext", "b1")
+    fs.writeFileSync(b, "b2")
+    const result = await server.sync(a, "plaintext", "a1")
+    await settle(server)
+    expect(result).toMatchObject({ version: 1, opened: false, sentAny: true })
+    expect(received(log(), "textDocument/didChange")).toEqual([
+      {
+        textDocument: { uri: pathToFileURL(b).href, version: 2 },
+        contentChanges: [{ text: "b2" }]
+      }
+    ])
+  })
+
+  test("ディスクから消えた文書に didClose を送る", async () => {
+    const { server, root, log } = await start()
+    const a = write(root, "a.txt", "a1")
+    const b = write(root, "b.txt", "b1")
+    await server.sync(a, "plaintext", "a1")
+    await server.sync(b, "plaintext", "b1")
+    fs.rmSync(b)
+    await server.sync(a, "plaintext", "a1")
+    await settle(server)
+    expect(received(log(), "textDocument/didClose")).toEqual([
+      { textDocument: { uri: pathToFileURL(b).href } }
+    ])
+  })
+
+  test("--save のときだけ、didOpen と didChange の後に didSave を送る", async () => {
+    const withSave = await start(["--save"])
+    const file = write(withSave.root, "a.txt", "one")
+    await withSave.server.sync(file, "plaintext", "one")
+    fs.writeFileSync(file, "two")
+    await withSave.server.sync(file, "plaintext", "two")
+    await settle(withSave.server)
+    expect(docEvents(withSave.log()).map((e) => e.method)).toEqual([
+      "didOpen",
+      "didSave",
+      "didChange",
+      "didSave"
+    ])
+    const without = await start()
+    const other = write(without.root, "a.txt", "one")
+    await without.server.sync(other, "plaintext", "one")
+    await settle(without.server)
+    expect(docEvents(without.log()).map((e) => e.method)).toEqual(["didOpen"])
+  })
+
+  test("51件目を開くと、最も長く使っていない文書に didClose を送る", async () => {
+    const { server, root, log } = await start()
+    const files = Array.from({ length: 51 }, (_, i) =>
+      write(root, `f${i}.txt`, `${i}`)
+    )
+    for (const [i, file] of files.slice(0, 50).entries())
+      await server.sync(file, "plaintext", `${i}`)
+    // 0番を使い直すと、最も長く使っていないのは1番になる
+    await server.sync(files[0] as string, "plaintext", "0")
+    await server.sync(files[50] as string, "plaintext", "50")
+    await settle(server)
+    expect(received(log(), "textDocument/didClose")).toEqual([
+      { textDocument: { uri: pathToFileURL(files[1] as string).href } }
+    ])
+  })
+
+  test("closeDocument の後の sync は didOpen を送り、version は1に戻らない", async () => {
+    const { server, root, log } = await start()
+    const file = write(root, "a.txt", "one")
+    await server.sync(file, "plaintext", "one")
+    server.closeDocument(file)
+    const result = await server.sync(file, "plaintext", "one")
+    await settle(server)
+    expect(result).toMatchObject({ version: 2, opened: true, sentAny: true })
+    expect(docEvents(log()).map((e) => [e.method, e.version])).toEqual([
+      ["didOpen", 1],
+      ["didClose", undefined],
+      ["didOpen", 2]
+    ])
+  })
+
+  test("U+FEFF で始まる text と、\\r\\n を含む text を、そのまま送る", async () => {
+    const { server, root, log } = await start()
+    const text = "﻿a\r\nb�\r\n"
+    const file = write(root, "a.txt", text)
+    await server.sync(file, "plaintext", text)
+    await settle(server)
+    const [params] = received(log(), "textDocument/didOpen")
+    expect(params?.textDocument).toMatchObject({ text })
+  })
+})
+
+describe("リクエストと停止", () => {
+  test("--hang=test/echo のリクエストは requestMs で JsonRpcTimeoutError になる", async () => {
+    const { server } = await start(["--hang=test/echo"])
+    await expect(server.request("test/echo", 1)).rejects.toBeInstanceOf(
+      JsonRpcTimeoutError
+    )
+  })
+
+  test("--flaky=2 は送り直して成功し、--flaky=4 は JsonRpcError で失敗する", async () => {
+    const ok = await start(["--flaky=2"])
+    expect(await ok.server.request("test/echo", { v: 1 })).toEqual({ v: 1 })
+    const ng = await start(["--flaky=4"])
+    const err = await ng.server.request("test/echo", 1).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(JsonRpcError)
+    expect((err as JsonRpcError).code).toBe(-32801)
+    // 最初の1回と送り直しの3回で、4回目のエラーを受けて諦める
+    expect(received(ng.log(), "test/echo")).toHaveLength(4)
+  })
+
+  test("--exit-on=test/echo で、処理中の request が ServerExitedError で失敗し、exited が解決する", async () => {
+    const { server } = await start(["--exit-on=test/echo"])
+    await expect(server.request("test/echo", 1)).rejects.toBeInstanceOf(
+      ServerExitedError
+    )
+    await server.exited
+    expect(server.hasExited).toBe(true)
+  })
+
+  test("終了した後の request と sync は、すぐに ServerExitedError で失敗する", async () => {
+    const { server, root } = await start()
+    server.notify("$/test/exit", null)
+    await server.exited
+    const began = Date.now()
+    await expect(server.request("test/echo", 1)).rejects.toBeInstanceOf(
+      ServerExitedError
+    )
+    const file = write(root, "a.txt", "x")
+    await expect(server.sync(file, "plaintext", "x")).rejects.toBeInstanceOf(
+      ServerExitedError
+    )
+    expect(Date.now() - began).toBeLessThan(100)
+  })
+
+  test("stop は shutdown と exit を送り、プロセスが終了する", async () => {
+    const { server, log } = await start()
+    await server.stop()
+    expect(server.hasExited).toBe(true)
+    const order = methods(log())
+    expect(order.slice(-2)).toEqual(["shutdown", "exit"])
+  })
+
+  test("--hang=shutdown --ignore-exit --ignore-sigterm でも、stop が stopStepMs の4倍 + 1000ms 以内に終わる", async () => {
+    const { server } = await start([
+      "--hang=shutdown",
+      "--ignore-exit",
+      "--ignore-sigterm"
+    ])
+    const began = Date.now()
+    await server.stop()
+    expect(server.hasExited).toBe(true)
+    expect(Date.now() - began).toBeLessThan(T.stopStepMs * 4 + 1000)
+    // shutdown・exit・SIGTERM の3段階を待ち切って、SIGKILL で終了している
+    expect(Date.now() - began).toBeGreaterThanOrEqual(T.stopStepMs * 3 - 20)
+  })
+
+  test("--hang=shutdown --ignore-exit は、SIGTERM の段階で終了する", async () => {
+    const { server } = await start(["--hang=shutdown", "--ignore-exit"])
+    const began = Date.now()
+    await server.stop()
+    expect(server.hasExited).toBe(true)
+    expect(Date.now() - began).toBeGreaterThanOrEqual(T.stopStepMs * 2 - 20)
+    expect(Date.now() - began).toBeLessThan(T.stopStepMs * 3 - 10)
+  })
+})
