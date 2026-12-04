@@ -79,6 +79,11 @@
       "name": "raziel",
       "source": "./plugins/raziel",
       "description": "セッションの記録を集計し、hook・スキル・エージェント・指示書が読み込まれた量と使われた実績を示す"
+    },
+    {
+      "name": "webcraft",
+      "source": "./plugins/webcraft",
+      "description": "Web システム開発のベストプラクティスを、frontend・backend・infra・data・security の5つのスキルとして提供する。セッションの開始時とサブエージェントの起動時に案内文を注入し、作業の領域に合うスキルを読んでから実装とレビューを行わせる。"
     }
   ]
 }
