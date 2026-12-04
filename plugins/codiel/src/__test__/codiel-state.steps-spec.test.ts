@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import path from "node:path"
 import { expect, test } from "vitest"
 import {
   init,
@@ -12,7 +13,36 @@ import {
   UNTIL_REVIEW
 } from "./helpers/codiel-state-fixtures.js"
 
+const readState = (root: string) =>
+  JSON.parse(fs.readFileSync(statePath(root, "demo"), "utf8"))
+
+const STEPS_DIR = ".codiel/runs/demo/try-1/steps/unit"
+
+// 単位の報告かタスクレビューの結果を置き、repoRoot 相対のパスを返す
+function stepFile(root: string, name: string, body = "所見なし\n"): string {
+  const rel = `${STEPS_DIR}/${name}`
+  fs.mkdirSync(path.join(root, STEPS_DIR), { recursive: true })
+  fs.writeFileSync(path.join(root, rel), body)
+  return rel
+}
+
+// reviewing と merged への遷移が求めるファイル(Issue #144)は、ここで置いて渡す。
+// 検査そのもののテストは stepUpdateRaw を使う。
 function stepUpdate(
+  root: string,
+  id: string,
+  status: string,
+  extra: string[] = []
+) {
+  const files: string[] = []
+  if (status === "reviewing")
+    files.push("--report", stepFile(root, "report.md"))
+  if (status === "merged")
+    files.push("--review", stepFile(root, "task-review-1.md"))
+  return stepUpdateRaw(root, id, status, [...extra, ...files])
+}
+
+function stepUpdateRaw(
   root: string,
   id: string,
   status: string,
@@ -150,6 +180,73 @@ test("step-update は計画書 §6.2 の表の遷移だけを許し、記録の�
   expect(stepUpdate(root, "9", "running").code).not.toBe(0)
   stepAdd(root, "2", ["src/b/**"])
   expect(stepUpdate(root, "2", "done").code).not.toBe(0)
+})
+
+test("step-update は reviewing へ進む前に報告を、merged へ進む前にタスクレビューの結果を求める", () => {
+  const root = tmpProject()
+  init(root)
+  stepAdd(root, "1", ["src/a/**"])
+  stepUpdate(root, "1", "running")
+  // 報告を渡さない・置いていない・空・置き場が違う
+  const noFlag = stepUpdateRaw(root, "1", "reviewing")
+  expect(noFlag.code).toBe(1)
+  expect(noFlag.err).toMatch(/--report が必要です/)
+  expect(noFlag.err).toMatch(/steps\/<単位の名前>\/report\.md/)
+  const report = `${STEPS_DIR}/report.md`
+  const missing = stepUpdateRaw(root, "1", "reviewing", ["--report", report])
+  expect(missing.err).toMatch(/--report のファイルがありません/)
+  stepFile(root, "report.md", " \n")
+  const empty = stepUpdateRaw(root, "1", "reviewing", ["--report", report])
+  expect(empty.err).toMatch(/--report のファイルが空です/)
+  fs.writeFileSync(path.join(root, "report.md"), "x")
+  for (const wrong of [
+    "report.md",
+    ".codiel/runs/demo/try-1/report.md",
+    `${STEPS_DIR}/notes.md`,
+    `${STEPS_DIR}/deep/report.md`
+  ]) {
+    const r = stepUpdateRaw(root, "1", "reviewing", ["--report", wrong])
+    expect(r.err, wrong).toMatch(/--report の置き場が違います/)
+  }
+  expect(readState(root).implement.steps["1"].status).toBe("running")
+  stepFile(root, "report.md", "実施したステップ: 1\n")
+  expect(stepUpdateRaw(root, "1", "reviewing", ["--report", report]).code).toBe(
+    0
+  )
+  // タスクレビューの結果が無いと merged へ進めない。報告のファイルでは代用できない
+  const head = ["--head", "h"]
+  const noReview = stepUpdateRaw(root, "1", "merged", head)
+  expect(noReview.code).toBe(1)
+  expect(noReview.err).toMatch(/--review が必要です/)
+  expect(noReview.err).toMatch(/task-review-<回>\.md/)
+  const asReport = stepUpdateRaw(root, "1", "merged", [
+    ...head,
+    "--review",
+    report
+  ])
+  expect(asReport.err).toMatch(/--review の置き場が違います/)
+  expect(readState(root).implement.steps["1"].status).toBe("reviewing")
+  const review = stepFile(root, "task-review-1.md")
+  expect(
+    stepUpdateRaw(root, "1", "merged", [...head, "--review", review]).code
+  ).toBe(0)
+})
+
+test("step-update --kind test-loop は merged へ進むときにタスクレビューの結果を求めない", () => {
+  const root = tmpProject()
+  init(root)
+  const id = "units/src/lib/foo.ts"
+  specAdd(root, "test-loop", id)
+  specAdd(root, "test-code", id)
+  for (const kind of ["test-loop", "test-code"]) {
+    const k = ["--kind", kind]
+    stepUpdate(root, id, "running", [...k, "--worktree", `w-${kind}`])
+    // 報告は test-loop でも求める
+    expect(stepUpdateRaw(root, id, "reviewing", k).code, kind).toBe(1)
+    expect(stepUpdate(root, id, "reviewing", k).code, kind).toBe(0)
+    const merged = stepUpdateRaw(root, id, "merged", [...k, "--head", "h"])
+    expect(merged.code, kind).toBe(kind === "test-loop" ? 0 : 1)
+  }
 })
 
 test("step-update は failed から pending で worktree・branch・commits を null に戻し、attempts は残す", () => {

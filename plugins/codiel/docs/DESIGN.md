@@ -329,6 +329,8 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   - フェーズ順序のスキップ不可(intent → carry-over → discuss → design → … の順序を強制)
   - 試行カウンタはインクリメントのみ(リセット不可)
 - **並列実装・test-code・test-loop のステップ**は `step-add --kind step|test-code|test-loop` で登録し、
+  `reviewing` へ進むときは単位の報告(`--report`)を、`merged` へ進むときはタスクレビューの結果
+  (`--review`)を求める(下の「報告とタスクレビューの検査」)。
   `pending → running → reviewing → merged / failed` の順でのみ遷移する(test-loop は `merged` の要素を
   次の巡で `pending` に登録し直せる)。実行順は `codiel-state waves` が、触るファイルの重なり・前提
   ステップ・lockfile の有無から wave(最大 4 ステップの並列グループ、または 1 ステップの直列グループ)
@@ -337,6 +339,29 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   これが「フェーズ飛ばし」「ゲート偽装」への構造的防壁。
 - **再開**: `/codiel:run` を Issue 番号・intent パス・省略のいずれかで再実行すると、対応する
   run の state.json を読み、未完了フェーズから自動再開する(解決の手順は orchestrating-runs)。
+
+### 報告とタスクレビューの検査(Issue #144)
+
+`step-update` は、次の 2 つの遷移の前にファイルを確かめる。
+
+| 遷移 | 求めるファイル | 対象 |
+| --- | --- | --- |
+| `running` → `reviewing` | `--report` で渡す `steps/<単位の名前>/report.md` | step・test-code・test-loop |
+| `reviewing` → `merged` | `--review` で渡す `steps/<単位の名前>/task-review-<回>.md` | step・test-code |
+
+- 置き場が try のディレクトリの `steps/<単位の名前>/` の直下でないとき、ファイルが無いとき、
+  空のときは失敗する。エラーメッセージは、書くべきファイルの置き場を示す。
+- test-loop の要素はタスクレビューを持たないので、`merged` へ進むときに `--review` を求めない。
+- 渡されたパスは state に記録しない。
+
+入れた理由は、オーケストレーターが自分で作業した run で、報告とタスクレビューが省かれたことで
+ある。標準の規模の run を数えると、Sonnet の 10 本のうち 4 本が、test-code と implement の
+報告を 1 件も書いていなかった(Opus の 4 本はすべて書いていた)。省いた run では、`running`・
+`reviewing`・`merged` の記録を 1 つのスクリプトで続けて実行していた。遷移の順だけを見る
+検査では、これを止められない。タスクレビューの結果は、置き場が手順のどこにも無かった。
+
+検査が見るのは、ファイルの存在と空でないことだけである。中身の無いファイルを書けば通る。
+内容の検査は入れていない。報告の項目は単位の種類で違い、機械で判定できる形に決めていない。
 
 ### 持続層(`docs/intents/domains/<領域>.md`)
 
