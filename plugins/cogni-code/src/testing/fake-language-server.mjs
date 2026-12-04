@@ -178,7 +178,23 @@ const onNotification = (method, params) => {
   }
   if (method === "textDocument/didChange") {
     const { uri, version } = params.textDocument
-    docs.set(uri, { version, text: params.contentChanges[0].text })
+    // 範囲つきの変更は、今の本文の範囲を置き換える
+    let text = docs.get(uri)?.text ?? ""
+    for (const change of params.contentChanges) {
+      if (!change.range) {
+        text = change.text
+        continue
+      }
+      const lines = text.split(/\r\n|\r|\n/)
+      const offsetOf = ({ line, character }) => {
+        let offset = 0
+        const breaks = text.match(/\r\n|\r|\n/g) ?? []
+        for (let i = 0; i < line; i++) offset += lines[i].length + breaks[i].length
+        return offset + character
+      }
+      text = text.slice(0, offsetOf(change.range.start)) + change.text + text.slice(offsetOf(change.range.end))
+    }
+    docs.set(uri, { version, text })
     publish(uri)
   }
   if (method === "textDocument/didClose") {
@@ -332,10 +348,12 @@ const onRequest = (id, method, params) => {
       send({ id, error: { code: -32603, message: "boom" } })
       return
     }
-    const sync = { openClose: true, change: 1 }
+    // --sync=incremental なら、差分の同期を宣言する。--sync=number なら、種類を数だけで宣言する
+    const kind = values("sync").includes("incremental") ? 2 : 1
+    const sync = { openClose: true, change: kind }
     if (has("save")) sync.save = true
     if (has("save-include-text")) sync.save = { includeText: true }
-    const capabilities = { textDocumentSync: sync }
+    const capabilities = { textDocumentSync: values("sync").includes("number") ? kind : sync }
     if (diag.has("static")) {
       capabilities.diagnosticProvider = { interFileDependencies: false, workspaceDiagnostics: false }
     }

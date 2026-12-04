@@ -564,13 +564,28 @@ export class LanguageServer {
     return version
   }
 
+  /** 言語サーバーが、差分の同期(TextDocumentSyncKind.Incremental)を宣言しているか */
+  private get incremental(): boolean {
+    const sync = this.capabilitiesValue.textDocumentSync
+    const kind = typeof sync === "object" && sync !== null ? sync.change : sync
+    return kind === 2
+  }
+
   private change(file: string, doc: OpenDocument, text: string): void {
+    // 差分の同期を宣言した言語サーバーには、古い内容の全体を範囲にして送る。
+    // 実測では、vtsls が、2つの文書を開いた状態で全文だけの変更を受けると、終了する
+    const lines = doc.text.split(/\r\n|\r|\n/)
+    const whole = {
+      start: { line: 0, character: 0 },
+      end: { line: lines.length - 1, character: lines[lines.length - 1].length }
+    }
+    const change = this.incremental ? { range: whole, text } : { text }
     doc.text = text
     doc.sentAfterSeq = this.publishSeq
     doc.reopened = false
     this.connection.notify("textDocument/didChange", {
       textDocument: { uri: doc.uri, version: this.nextVersion(file) },
-      contentChanges: [{ text }]
+      contentChanges: [change]
     })
     this.saved(doc.uri, text)
   }

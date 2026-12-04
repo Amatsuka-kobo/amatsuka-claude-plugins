@@ -1173,3 +1173,72 @@ describe("偽の言語サーバーの、シンボルを調べる操作", () => {
     expect(outgoing[0].to.name).toBe("callee_of_foo")
   })
 })
+
+describe("差分の同期を宣言した言語サーバー", () => {
+  const range = (endLine: number, endCharacter: number) => ({
+    start: { line: 0, character: 0 },
+    end: { line: endLine, character: endCharacter }
+  })
+
+  test("変更を、古い内容の全体を範囲にして送る", async () => {
+    // 実測では、vtsls が、全文だけの変更を受けて終了することがある
+    for (const flag of [
+      "--sync=incremental",
+      "--sync=incremental --sync=number"
+    ]) {
+      const { server, root, log } = await start([
+        ...flag.split(" "),
+        "--diag=static"
+      ])
+      const a = write(
+        root,
+        "a.txt",
+        "one\r\ntwo\rあ" + String.fromCodePoint(0x1f600)
+      )
+      await server.sync(
+        a,
+        "plaintext",
+        "one\r\ntwo\rあ" + String.fromCodePoint(0x1f600)
+      )
+      await server.sync(a, "plaintext", "x\n")
+      await server.sync(a, "plaintext", "")
+      await server.sync(a, "plaintext", "last")
+      await server.request("test/echo", null)
+      expect(
+        received(log(), "textDocument/didChange").map((p) => p.contentChanges),
+        flag
+      ).toEqual([
+        // 3行目は「あ」と絵文字で、UTF-16 では3
+        [{ range: range(2, 3), text: "x\n" }],
+        [{ range: range(1, 0), text: "" }],
+        [{ range: range(0, 0), text: "last" }]
+      ])
+    }
+  })
+
+  test("範囲つきの変更の後も、言語サーバーの持つ内容が、送った内容と同じになる", async () => {
+    const { server, root } = await start([
+      "--sync=incremental",
+      "--diag=static"
+    ])
+    const a = write(root, "a.txt", "ERR\nok\n")
+    const { uri } = await server.sync(a, "plaintext", "ERR\nok\n")
+    await server.sync(a, "plaintext", "ok\nWARN here\n")
+    const report = await server.request<{ items: { message: string }[] }>(
+      "textDocument/diagnostic",
+      { textDocument: { uri } }
+    )
+    expect(report.items.map((i) => i.message)).toEqual(["bad: WARN here"])
+  })
+
+  test("全文の同期を宣言した言語サーバーには、全文だけを送る", async () => {
+    const { server, root, log } = await start(["--diag=static"])
+    const a = write(root, "a.txt", "one")
+    await server.sync(a, "plaintext", "one")
+    await server.sync(a, "plaintext", "two")
+    await server.request("test/echo", null)
+    expect(
+      received(log(), "textDocument/didChange").map((p) => p.contentChanges)
+    ).toEqual([[{ text: "two" }]])
+  })
+})

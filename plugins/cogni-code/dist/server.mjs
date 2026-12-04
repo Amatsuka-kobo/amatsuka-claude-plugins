@@ -39061,13 +39061,25 @@ ${stderr.text()}`);
     this.versions.set(file2, version2);
     return version2;
   }
+  /** 言語サーバーが、差分の同期(TextDocumentSyncKind.Incremental)を宣言しているか */
+  get incremental() {
+    const sync = this.capabilitiesValue.textDocumentSync;
+    const kind = typeof sync === "object" && sync !== null ? sync.change : sync;
+    return kind === 2;
+  }
   change(file2, doc, text2) {
+    const lines = doc.text.split(/\r\n|\r|\n/);
+    const whole = {
+      start: { line: 0, character: 0 },
+      end: { line: lines.length - 1, character: lines[lines.length - 1].length }
+    };
+    const change = this.incremental ? { range: whole, text: text2 } : { text: text2 };
     doc.text = text2;
     doc.sentAfterSeq = this.publishSeq;
     doc.reopened = false;
     this.connection.notify("textDocument/didChange", {
       textDocument: { uri: doc.uri, version: this.nextVersion(file2) },
-      contentChanges: [{ text: text2 }]
+      contentChanges: [change]
     });
     this.saved(doc.uri, text2);
   }
