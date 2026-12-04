@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 // src/aggregate.ts
-import { existsSync as existsSync3 } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { existsSync as existsSync3, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 // src/lib/hook-sources.ts
@@ -276,6 +276,8 @@ var HookSources = class _HookSources {
     return unknownSource(old.map((o) => o.name));
   }
   // 本文から出どころを推定する。candidates を渡すと、その中だけから選ぶ。
+  // 長い区間から順に照らし、複数に当たったら以後はその中だけで絞る。
+  // 短い区間で別のプラグインに当たって、誤った 1 つに決まるのを防ぐ。
   byContent(text, hookKind, candidates) {
     const named = hookKind?.match(/(\S+)@\S+$/);
     if (named)
@@ -285,16 +287,33 @@ var HookSources = class _HookSources {
         attribution: "inferred",
         candidates: []
       };
+    let pool = this.installs.filter(
+      (p) => !candidates || candidates.includes(p.name)
+    );
+    let narrowed = false;
     for (const frag of fragmentsOf(text)) {
-      const hits = this.installs.filter((p) => !candidates || candidates.includes(p.name)).filter((p) => this.texts(p).some((t) => t.includes(frag))).map((p) => p.name);
+      const hits = pool.filter(
+        (p) => this.texts(p).some((t) => t.includes(frag))
+      );
       if (hits.length === 1)
         return {
           kind: "plugin",
-          name: hits[0],
+          name: hits[0].name,
           attribution: "inferred",
           candidates: []
         };
+      if (hits.length > 1) {
+        pool = hits;
+        narrowed = true;
+      }
     }
+    if (narrowed)
+      return {
+        kind: "unknown",
+        name: null,
+        attribution: "ambiguous",
+        candidates: pool.map((p) => p.name)
+      };
     return unknownSource();
   }
   texts(p) {
@@ -447,10 +466,8 @@ var Summary = class {
   }
   // 1 ファイル(主要の記録か、サブエージェントの記録 1 件)を読む。
   async addFile(file, scope, workflow = false) {
-    if (scope === "subagent") {
-      this.subagentFiles++;
-      if (workflow) this.countWorkflowAgent(file);
-    }
+    let inRange = false;
+    let fileSessionId;
     const injections = [];
     const additional = [];
     const eventsWithSuccess = /* @__PURE__ */ new Set();
@@ -474,9 +491,10 @@ var Summary = class {
         if (this.oldestRecord === null || at < this.oldestRecord)
           this.oldestRecord = at;
         if (at < this.range.since || at > this.range.until) continue;
+        inRange = true;
       }
       const sessionId = isStr(rec.sessionId) ? rec.sessionId : void 0;
-      if (sessionId && scope === "main") this.sessionIds.add(sessionId);
+      fileSessionId ??= sessionId;
       if (rec.type === "attachment") {
         const a = rec.attachment;
         if (!isObj(a) || !isStr(a.type)) {
@@ -506,6 +524,13 @@ var Summary = class {
       if (!eventsWithSuccess.has(inj.event)) injections.push(inj);
     for (const inj of injections) this.addInjection(inj, scope);
     for (const t of agentList) this.agentsListed.add(t);
+    if (!inRange) return;
+    if (scope === "main") {
+      if (fileSessionId) this.sessionIds.add(fileSessionId);
+    } else {
+      this.subagentFiles++;
+      if (workflow) this.countWorkflowAgent(file);
+    }
   }
   addAttachment(a, scope, sessionId, at, ctx) {
     switch (a.type) {
@@ -722,10 +747,10 @@ var Summary = class {
         void 0,
         source.candidates
       );
-      if (narrowed.attribution !== "unknown") source = narrowed;
+      if (narrowed.attribution === "inferred") source = narrowed;
     }
     const hash = digest(inj.text);
-    const excerpt = source.attribution === "unknown" && inj.command === null ? excerptOf(inj.text) : null;
+    const excerpt = inj.command === null && (source.attribution === "unknown" || source.attribution === "ambiguous") ? excerptOf(inj.text) : null;
     const key = [
       scope,
       inj.event,
@@ -918,7 +943,14 @@ async function aggregate(argv, env = process.env, now = /* @__PURE__ */ new Date
     }
   };
 }
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+var isEntry = () => {
+  try {
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+if (isEntry()) {
   try {
     const { code, output } = await aggregate(process.argv.slice(2));
     process.stdout.write(`${JSON.stringify(output)}

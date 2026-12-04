@@ -58,9 +58,13 @@ describe("aggregate", () => {
   }
 
   it("ルートと worktree の記録を集め、cwd が外の兄弟のディレクトリは除く", () => {
-    expect(out.sessions).toEqual({ count: 2, subagentFiles: 2 })
     expect(out.project.recordDirs).toHaveLength(2)
     expect(out.tokens.some((t: Out) => t.sessionId === "sess-c")).toBe(false)
+  })
+
+  it("期間内のレコードを持たないセッションとサブエージェントの記録は数えない", () => {
+    expect(out.sessions).toEqual({ count: 2, subagentFiles: 2 })
+    expect(out.tokens.some((t: Out) => t.sessionId === "sess-old")).toBe(false)
   })
 
   it("読み飛ばしを理由ごとに数える", () => {
@@ -123,7 +127,16 @@ describe("aggregate", () => {
     )
     expect([...h.excerpt].length).toBe(40)
     expect(h.excerpt.startsWith("誰も知らない注入文")).toBe(true)
-    expect(out.hooks.filter((h: Out) => h.excerpt !== null)).toHaveLength(1)
+    expect(out.hooks.filter((h: Out) => h.excerpt !== null)).toHaveLength(2)
+  })
+
+  it("長い区間が複数のプラグインに当たったら、短い区間で別のプラグインに決めず ambiguous にする", () => {
+    const h = hook(
+      (h) =>
+        h.event === "UserPromptSubmit" && h.source.attribution === "ambiguous"
+    )
+    expect(h.source.candidates).toEqual(["demo", "other"])
+    expect(h.excerpt.startsWith("SHARED-LONG-FRAGMENT")).toBe(true)
   })
 
   it("hook_blocking_error を数える", () => {
@@ -233,8 +246,10 @@ describe("aggregate", () => {
     })
   })
 
-  it("利用者の発言の本文を出力に含めない", () => {
-    expect(JSON.stringify(out)).not.toContain("command-message")
+  it("発言・ツールの結果・委譲の依頼文・スキルの説明を出力に含めない", () => {
+    const json = JSON.stringify(out)
+    expect(json).not.toContain("SECRET-SENTINEL")
+    expect(json).not.toContain("command-message")
   })
 })
 

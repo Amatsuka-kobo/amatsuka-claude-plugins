@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // セッションの記録を集計し、JSON を標準出力に返す。記録は読むだけで、外部へ送らない。
 // 使い方: node aggregate.mjs [--days <n>] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--project <path>]
-import { existsSync } from "node:fs"
-import { pathToFileURL } from "node:url"
+import { existsSync, realpathSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import { HookSources } from "./lib/hook-sources.js"
 import { configDir, findSessions, resolveProject } from "./lib/locate.js"
@@ -122,7 +122,19 @@ export async function aggregate(
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+// シンボリックリンク経由で起動されても入口と分かるよう、実体のパスで比べる。
+const isEntry = (): boolean => {
+  try {
+    return (
+      realpathSync(process.argv[1] ?? "") ===
+      realpathSync(fileURLToPath(import.meta.url))
+    )
+  } catch {
+    return false
+  }
+}
+
+if (isEntry()) {
   try {
     const { code, output } = await aggregate(process.argv.slice(2))
     process.stdout.write(`${JSON.stringify(output)}\n`)

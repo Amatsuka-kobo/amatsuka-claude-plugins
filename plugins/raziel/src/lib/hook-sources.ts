@@ -245,6 +245,8 @@ export class HookSources {
   }
 
   // 本文から出どころを推定する。candidates を渡すと、その中だけから選ぶ。
+  // 長い区間から順に照らし、複数に当たったら以後はその中だけで絞る。
+  // 短い区間で別のプラグインに当たって、誤った 1 つに決まるのを防ぐ。
   byContent(text: string, hookKind?: string, candidates?: string[]): Source {
     const named = hookKind?.match(/(\S+)@\S+$/)
     if (named)
@@ -254,19 +256,33 @@ export class HookSources {
         attribution: "inferred",
         candidates: []
       }
+    let pool = this.installs.filter(
+      (p) => !candidates || candidates.includes(p.name)
+    )
+    let narrowed = false
     for (const frag of fragmentsOf(text)) {
-      const hits = this.installs
-        .filter((p) => !candidates || candidates.includes(p.name))
-        .filter((p) => this.texts(p).some((t) => t.includes(frag)))
-        .map((p) => p.name)
+      const hits = pool.filter((p) =>
+        this.texts(p).some((t) => t.includes(frag))
+      )
       if (hits.length === 1)
         return {
           kind: "plugin",
-          name: hits[0],
+          name: hits[0].name,
           attribution: "inferred",
           candidates: []
         }
+      if (hits.length > 1) {
+        pool = hits
+        narrowed = true
+      }
     }
+    if (narrowed)
+      return {
+        kind: "unknown",
+        name: null,
+        attribution: "ambiguous",
+        candidates: pool.map((p) => p.name)
+      }
     return unknownSource()
   }
 

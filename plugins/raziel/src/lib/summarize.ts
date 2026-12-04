@@ -140,10 +140,9 @@ export class Summary {
 
   // 1 ファイル(主要の記録か、サブエージェントの記録 1 件)を読む。
   async addFile(file: string, scope: Scope, workflow = false): Promise<void> {
-    if (scope === "subagent") {
-      this.subagentFiles++
-      if (workflow) this.countWorkflowAgent(file)
-    }
+    // timestamp が期間内のレコードを 1 件でも持つファイルだけを、セッションとして数える
+    let inRange = false
+    let fileSessionId: string | undefined
     const injections: Injection[] = []
     const additional: Injection[] = []
     const eventsWithSuccess = new Set<string>()
@@ -168,9 +167,10 @@ export class Summary {
         if (this.oldestRecord === null || at < this.oldestRecord)
           this.oldestRecord = at
         if (at < this.range.since || at > this.range.until) continue
+        inRange = true
       }
       const sessionId = isStr(rec.sessionId) ? rec.sessionId : undefined
-      if (sessionId && scope === "main") this.sessionIds.add(sessionId)
+      fileSessionId ??= sessionId
 
       if (rec.type === "attachment") {
         const a = rec.attachment
@@ -204,6 +204,13 @@ export class Summary {
       if (!eventsWithSuccess.has(inj.event)) injections.push(inj)
     for (const inj of injections) this.addInjection(inj, scope)
     for (const t of agentList) this.agentsListed.add(t)
+    if (!inRange) return
+    if (scope === "main") {
+      if (fileSessionId) this.sessionIds.add(fileSessionId)
+    } else {
+      this.subagentFiles++
+      if (workflow) this.countWorkflowAgent(file)
+    }
   }
 
   private addAttachment(
@@ -468,11 +475,13 @@ export class Summary {
         undefined,
         source.candidates
       )
-      if (narrowed.attribution !== "unknown") source = narrowed
+      if (narrowed.attribution === "inferred") source = narrowed
     }
     const hash = digest(inj.text)
+    // 本文でしか見分けられない注入文で、1 つに決まらなかったものだけ先頭を載せる。
     const excerpt =
-      source.attribution === "unknown" && inj.command === null
+      inj.command === null &&
+      (source.attribution === "unknown" || source.attribution === "ambiguous")
         ? excerptOf(inj.text)
         : null
     const key = [
