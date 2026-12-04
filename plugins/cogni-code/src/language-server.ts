@@ -65,17 +65,10 @@ const AMBIGUOUS_BREAKS = new Set([
   0x0b, 0x0c, 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029
 ])
 
-const CARRIAGE_RETURN = 0x0d
-const LINE_FEED = 0x0a
-
 /** text が、言語サーバーによっては行の区切りに数える文字を含むか。実測では、tsserver が U+2028 と U+2029 を数える */
 export function hasAmbiguousBreaks(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    if (AMBIGUOUS_BREAKS.has(code)) return true
-    // CR だけの改行。CR を行の区切りに数えない言語サーバーがあるかは、確かめていない
-    if (code === CARRIAGE_RETURN && text.charCodeAt(i + 1) !== LINE_FEED)
-      return true
+    if (AMBIGUOUS_BREAKS.has(text.charCodeAt(i))) return true
   }
   return false
 }

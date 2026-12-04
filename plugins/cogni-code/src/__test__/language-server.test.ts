@@ -1282,19 +1282,30 @@ describe("差分の同期を宣言した言語サーバー", () => {
     expect(published === undefined || published.version === 2).toBe(true)
   })
 
-  test("CR だけの改行を含む文書も、範囲を計算せずに、開き直す", async () => {
+  test("CR だけの改行を含む文書は、開き直さずに、範囲つきの変更で送る", async () => {
+    // CR は、LSP の仕様で行の区切りである。実測でも、4つの言語サーバーが、CR を行の区切りに数えた
     const { server, root, log } = await start([
       "--sync=incremental",
       "--diag=static"
     ])
     const a = write(root, "a.txt", "one\rtwo\n")
     await server.sync(a, "plaintext", "one\rtwo\n")
-    await server.sync(a, "plaintext", "x\r\ny\n")
     await server.sync(a, "plaintext", "z\n")
     await server.request("test/echo", null)
-    // CR LF は、行の数え方が言語サーバーで変わらないので、範囲つきの変更で送る
-    expect(received(log(), "textDocument/didOpen")).toHaveLength(2)
-    expect(received(log(), "textDocument/didChange")).toHaveLength(1)
+    expect(received(log(), "textDocument/didOpen")).toHaveLength(1)
+    expect(
+      received(log(), "textDocument/didChange").map((p) => p.contentChanges)
+    ).toEqual([
+      [
+        {
+          range: {
+            start: { line: 0, character: 0 },
+            end: { line: 2, character: 0 }
+          },
+          text: "z\n"
+        }
+      ]
+    ])
   })
 
   test("全文の同期を宣言した言語サーバーでは、行の区切りに数えられる文字があっても、開き直さない", async () => {

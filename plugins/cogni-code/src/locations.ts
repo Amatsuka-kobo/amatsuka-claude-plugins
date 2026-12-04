@@ -114,14 +114,28 @@ export class LineReader {
   private readonly budget = { remaining: MAX_TOTAL_BYTES }
   private readonly own: FileLines
   private sawUnsure = false
+  private sawUnread = false
 
   constructor(private readonly doc: OpenDocument) {
     this.own = { lines: doc.lines, unsure: hasLineSeparators(doc.text) }
   }
 
   /** 行と列を確かめられないファイルの位置を、結果に書いたか */
-  get ambiguous(): boolean {
+  get wroteUnsure(): boolean {
     return this.sawUnsure
+  }
+
+  /**
+   * 行の内容を読まなかったファイルの位置を、結果に書いたか。
+   * 読まなかったファイルは、U+2028 か U+2029 を含むかを確かめられない
+   */
+  get wroteUnread(): boolean {
+    return this.sawUnread
+  }
+
+  /** 行の内容を読まなかったファイルの位置を、結果に書いた */
+  noteUnread(): void {
+    this.sawUnread = true
   }
 
   /** 行と列を確かめられないファイルの位置を、結果に書いた */
@@ -255,6 +269,7 @@ export async function positionText(
     reader.noteUnsure()
     return `${shownPath(path)}:?:?`
   }
+  if (lines === undefined) reader.noteUnread()
   const lineText = lines?.[at.line]
   // 行の内容が無いときと、行の先頭から遠い位置は、UTF-16 の位置に1を足した値にする。
   // 遠い位置を位置ごとに先頭から数えると、長い行に多数の位置があるときに、長く止まる

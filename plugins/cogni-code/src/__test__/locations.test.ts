@@ -314,11 +314,23 @@ describe("locationLines", () => {
   test("U+2028 か U+2029 を含むファイルの位置は、行と列を「?」と書き、行の内容を添えない", async () => {
     const mark = String.fromCodePoint(0x2028)
     const { file, doc, reader } = open(`a${mark}b\nsecond`)
-    expect(reader.ambiguous).toBe(false)
+    expect(reader.wroteUnsure).toBe(false)
     expect(
       await locationLines(reader, { uri: doc.uri, range: range(1, 0) })
     ).toEqual([`${file}:?:?`])
-    expect(reader.ambiguous).toBe(true)
+    expect(reader.wroteUnsure).toBe(true)
+  })
+
+  test("行の内容を読まなかったファイルの位置を書いたことを、覚える", async () => {
+    const { dir, doc, reader } = open("x")
+    await positionText(reader, doc.uri, { line: 0, character: 0 })
+    await positionText(reader, "jdt://x/Y.class", { line: 0, character: 0 })
+    expect(reader.wroteUnread).toBe(false)
+    const missing = uriOf(path.join(dir, "none.txt"))
+    expect(await positionText(reader, missing, { line: 2, character: 3 })).toBe(
+      `${path.join(dir, "none.txt")}:3:4`
+    )
+    expect(reader.wroteUnread).toBe(true)
   })
 
   test("長いパスを切る", async () => {

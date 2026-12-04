@@ -69,7 +69,10 @@ const DOLLAR_LANGUAGES = new Set([
   "javascript",
   "javascriptreact",
   "typescript",
-  "typescriptreact"
+  "typescriptreact",
+  // Java と Kotlin は、言語の仕様から加えた。言語サーバーでは確かめていない
+  "java",
+  "kotlin"
 ])
 /** エラーに添える行の内容の上限 */
 const SHOWN_LINE_CHARS = 200

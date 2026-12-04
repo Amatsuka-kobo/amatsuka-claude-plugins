@@ -38666,14 +38666,9 @@ var AMBIGUOUS_BREAKS = /* @__PURE__ */ new Set([
   8232,
   8233
 ]);
-var CARRIAGE_RETURN = 13;
-var LINE_FEED = 10;
 function hasAmbiguousBreaks(text2) {
   for (let i = 0; i < text2.length; i++) {
-    const code = text2.charCodeAt(i);
-    if (AMBIGUOUS_BREAKS.has(code)) return true;
-    if (code === CARRIAGE_RETURN && text2.charCodeAt(i + 1) !== LINE_FEED)
-      return true;
+    if (AMBIGUOUS_BREAKS.has(text2.charCodeAt(i))) return true;
   }
   return false;
 }
@@ -39773,7 +39768,10 @@ var DOLLAR_LANGUAGES = /* @__PURE__ */ new Set([
   "javascript",
   "javascriptreact",
   "typescript",
-  "typescriptreact"
+  "typescriptreact",
+  // Java と Kotlin は、言語の仕様から加えた。言語サーバーでは確かめていない
+  "java",
+  "kotlin"
 ]);
 var SHOWN_LINE_CHARS = 200;
 var LINE_BREAKING2 = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
@@ -40464,9 +40462,21 @@ var LineReader = class {
   budget = { remaining: MAX_TOTAL_BYTES };
   own;
   sawUnsure = false;
+  sawUnread = false;
   /** 行と列を確かめられないファイルの位置を、結果に書いたか */
-  get ambiguous() {
+  get wroteUnsure() {
     return this.sawUnsure;
+  }
+  /**
+   * 行の内容を読まなかったファイルの位置を、結果に書いたか。
+   * 読まなかったファイルは、U+2028 か U+2029 を含むかを確かめられない
+   */
+  get wroteUnread() {
+    return this.sawUnread;
+  }
+  /** 行の内容を読まなかったファイルの位置を、結果に書いた */
+  noteUnread() {
+    this.sawUnread = true;
   }
   /** 行と列を確かめられないファイルの位置を、結果に書いた */
   noteUnsure() {
@@ -40558,6 +40568,7 @@ async function positionText(reader, uri, at) {
     reader.noteUnsure();
     return `${shownPath(path6)}:?:?`;
   }
+  if (lines === void 0) reader.noteUnread();
   const lineText = lines?.[at.line];
   const column = lineText === void 0 || at.character > SCAN_CHARS2 ? at.character + 1 : columnOf(lineText, at.character);
   return `${shownPath(path6)}:${at.line + 1}:${column}`;
@@ -40665,9 +40676,11 @@ var NOT_READY = "\u8AAD\u307F\u8FBC\u307F\u304C\u7D42\u308F\u3063\u3066\u304A\u3
 var BUSY = "\u7D22\u5F15\u306E\u4F5C\u6210\u4E2D\u3067\u3001\u7D50\u679C\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u306A\u3044";
 var TRUNCATED = "\u2026(\u51FA\u529B\u306E\u4E0A\u9650\u3092\u8D85\u3048\u305F\u306E\u3067\u6253\u3061\u5207\u308A)";
 var UNSURE_FILES = "U+2028 \u304B U+2029 \u3092\u542B\u3080\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308B\u3002\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u3088\u3063\u3066\u884C\u306E\u6570\u3048\u65B9\u304C\u9055\u3046\u306E\u3067\u3001\u305D\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u884C\u3068\u5217\u306F\u300C?\u300D\u3068\u66F8\u304D\u3001\u884C\u306E\u5185\u5BB9\u306F\u6DFB\u3048\u306A\u3044";
+var UNREAD_FILES = "\u884C\u306E\u5185\u5BB9\u3092\u8AAD\u307E\u306A\u304B\u3063\u305F\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308B\u3002\u305D\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u884C\u3068\u5217\u306F\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u8FD4\u3057\u305F\u5024\u306E\u307E\u307E\u3067\u3001\u78BA\u304B\u3081\u3066\u3044\u306A\u3044";
 var UNSURE_DOCUMENT = "\u3053\u306E\u6587\u66F8\u306F U+2028 \u304B U+2029 \u3092\u542B\u3080\u3002\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u3088\u3063\u3066\u884C\u306E\u6570\u3048\u65B9\u304C\u9055\u3044\u3001\u6307\u5B9A\u3057\u305F\u4F4D\u7F6E\u3092\u6B63\u3057\u304F\u554F\u3048\u306A\u3044\u306E\u3067\u3001\u7B54\u3048\u306A\u3044";
 var MAX_HOVER_LINES = 100;
 var MAX_HOVER_LINE_CHARS = 500;
+var MAX_HOVER_CHARS = 8e3;
 var MAX_HOVER_SCAN_CHARS = MAX_HOVER_LINES * (MAX_HOVER_LINE_CHARS * 2 + 2);
 var LOADING = "(loading...)";
 var MAX_TARGETS = 50;
@@ -40761,7 +40774,7 @@ async function definitionBody(call, target) {
   for (let i = start; i < start + Math.min(total, MAX_BODY_LINES); i++)
     out.push(
       // タブの字下げは、空白4つにする。oneLine は、制御文字の連続を空白1つにする
-      `    | ${oneLine(lines[i].slice(0, SCAN_CHARS3).replaceAll("	", "    "), MAX_LINE_CHARS)}`.trimEnd()
+      `    | ${oneLine(lines[i].slice(0, SCAN_CHARS3).replaceAll("	", "    "), MAX_LINE_CHARS).trimEnd()}`
     );
   if (!target.full)
     out.push(
@@ -40820,9 +40833,19 @@ __name(hoverText, "hoverText");
 function quoted(text2) {
   const scanned = text2.slice(0, MAX_HOVER_SCAN_CHARS);
   const all = scanned.split(/\r\n|[\n\r\v\f\x85\p{Zl}\p{Zp}]/u);
-  const lines = all.slice(0, MAX_HOVER_LINES).map((line) => `  | ${oneLine(line, MAX_HOVER_LINE_CHARS)}`);
-  if (all.length > MAX_HOVER_LINES || text2.length > scanned.length)
-    lines.push("  \u2026(\u6253\u3061\u5207\u308A)");
+  const lines = [];
+  let total = 0;
+  let cut = all.length > MAX_HOVER_LINES || text2.length > scanned.length;
+  for (const line of all.slice(0, MAX_HOVER_LINES)) {
+    const shown = `  | ${oneLine(line, MAX_HOVER_LINE_CHARS)}`;
+    if (total + shown.length > MAX_HOVER_CHARS) {
+      cut = true;
+      break;
+    }
+    lines.push(shown);
+    total += shown.length;
+  }
+  if (cut) lines.push("  \u2026(\u6253\u3061\u5207\u308A)");
   return lines;
 }
 __name(quoted, "quoted");
@@ -40848,7 +40871,8 @@ var SymbolTools = class {
   }
   /**
    * ファイルを開き、位置を求め、読み込みを待ってから fn を呼ぶ。結果の先頭に、見出しと注記を置く。
-   * 位置を求められないときと、required のどれにも対応していないときは、言語サーバーへ何も送らない。診断も要求しない
+   * 位置を求められないときと、required のどれにも対応していないときは、言語サーバーへリクエストを送らない。診断も要求しない。
+   * 文書を開く通知と、変わったファイルの通知は、その前に送っている
    */
   async run(file2, at, required2, fn, whenUnsupported) {
     if (!path5.isAbsolute(file2))
@@ -40891,7 +40915,8 @@ var SymbolTools = class {
         }
         if (!primed.ready || outcome.retry) notes.push(NOT_READY);
         if (doc.server.isBusy()) notes.push(BUSY);
-        if (call.reader.ambiguous) notes.push(UNSURE_FILES);
+        if (call.reader.wroteUnsure) notes.push(UNSURE_FILES);
+        if (call.reader.wroteUnread) notes.push(UNREAD_FILES);
         return capped([...header, ...notes, ...outcome.lines]);
       });
     } catch (err) {

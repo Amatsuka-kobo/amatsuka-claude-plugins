@@ -133,6 +133,10 @@ const range = (line: number, start: number, end = start + 1) => ({
 })
 /** 見出しの2行(パスと言語サーバー)の後ろ */
 const body = (text: string) => text.split("\n").slice(2)
+const UNREAD =
+  "行の内容を読まなかったファイルがある。そのファイルの行と列は、言語サーバーが返した値のままで、確かめていない"
+/** body から、読まなかったファイルの注記を除いたもの。存在しないファイルを指す応答を使うテスト用 */
+const main = (text: string) => body(text).filter((line) => line !== UNREAD)
 
 describe("パスと位置の検査", () => {
   test("相対パス・存在しないファイル・対応表に無い拡張子・許可されていないワークスペースは、理由を示すエラーにする", async () => {
@@ -163,7 +167,7 @@ describe("パスと位置の検査", () => {
     expect(denied.split("\n")[1]).toMatch(/^エラー: .*許可/)
   })
 
-  test("symbol が行に無ければ、行の内容を添えたエラーを返し、言語サーバーへ何も送らない", async () => {
+  test("symbol が行に無ければ、行の内容を添えたエラーを返し、言語サーバーへリクエストを送らない", async () => {
     const s = setup()
     const file = s.write("a.txt", TEXT)
     const text = await s.tools.hover({ file, line: 3, symbol: "nope" })
@@ -425,14 +429,14 @@ describe("definition・implementation・references", () => {
     }))
     const s = setup({ replies: { "textDocument/definition": [{ result }] } })
     const file = s.write("a.txt", TEXT)
-    const lines = body(
+    const lines = main(
       await s.tools.definition({ file, line: 3, symbol: "foo" })
     )
     expect(lines[0]).toBe("定義 50件を表示(全60件)")
     expect(lines).toHaveLength(51)
   })
 
-  test("対応しない操作は、何も送らずに、その旨を返す", async () => {
+  test("対応しない操作は、リクエストを送らずに、その旨を返す", async () => {
     const s = setup({ args: ["--diag=static", "--lsp=hover"] })
     const file = s.write("a.txt", TEXT)
     const text = await s.tools.implementation({ file, line: 3, symbol: "foo" })
@@ -686,7 +690,7 @@ describe("workspace_symbols", () => {
       location: { uri: "file:///none/a.txt", range: range(i, 0) }
     }))
     const s = setup({ replies: { "workspace/symbol": [{ result }] } })
-    const lines = body(
+    const lines = main(
       await s.tools.workspaceSymbols({
         file: s.write("a.txt", TEXT),
         query: "s"
@@ -880,7 +884,7 @@ describe("call_hierarchy", () => {
       }
     })
     const file = s.write("a.txt", TEXT)
-    const lines = body(
+    const lines = main(
       await s.tools.callHierarchy({ file, line: 3, symbol: "foo" })
     )
     expect(lines[0]).toBe("呼び出し元 100件を表示(全120件)")
@@ -1138,6 +1142,51 @@ describe("inspect", () => {
 })
 
 describe("レビューで見つかった場合", () => {
+  test("絵文字の多い hover の本文だけで、inspect のほかの部分を消せない", async () => {
+    // 絵文字は、符号位置では1、文字列の長さでは2に数える
+    const value = Array(100)
+      .fill(String.fromCodePoint(0x1f600).repeat(500))
+      .join("\n")
+    const s = setup({
+      replies: { "textDocument/hover": [{ result: { contents: { value } } }] }
+    })
+    const file = s.write("a.txt", TEXT)
+    const lines = body(await s.tools.inspect({ file, line: 3, symbol: "foo" }))
+    const hover = lines.filter((line) => line.startsWith("  | "))
+    expect(hover.join("\n").length).toBeLessThan(9000)
+    expect(lines).toContain("  …(打ち切り)")
+    expect(lines).toContain("定義 1件")
+    expect(lines).toContain("実装 1件")
+    expect(lines.at(-1)).not.toBe("…(出力の上限を超えたので打ち切り)")
+  })
+
+  test("行の内容を読まなかったファイルの位置を書いたときは、確かめていない旨を添える", async () => {
+    const dir = mkdir()
+    const big = path.join(dir, "big.txt")
+    fs.writeFileSync(big, "y".repeat(2 * 1024 * 1024 + 1))
+    const missing = path.join(dir, "none.txt")
+    for (const other of [big, missing]) {
+      const s = setup({
+        replies: {
+          "textDocument/definition": [
+            { result: [{ uri: pathToFileURL(other).href, range: range(3, 0) }] }
+          ]
+        }
+      })
+      const file = s.write("a.txt", TEXT)
+      expect(
+        body(await s.tools.definition({ file, line: 3, symbol: "foo" })),
+        other
+      ).toEqual([UNREAD, "定義 1件", `${other}:4:1`])
+    }
+    // 読めたファイルだけなら、添えない
+    const s = setup()
+    const file = s.write("a.txt", TEXT)
+    expect(
+      body(await s.tools.definition({ file, line: 3, symbol: "foo" }))
+    ).not.toContain(UNREAD)
+  })
+
   test("inspect の途中で言語サーバーが終了したら、呼び出しの全体をエラーにする", async () => {
     const s = setup({
       args: ["--diag=static", "--lsp=all", "--exit-on=textDocument/references"]
@@ -1205,7 +1254,7 @@ describe("レビューで見つかった場合", () => {
     expect(lines.at(-1)?.startsWith(" ".repeat(101))).toBe(false)
   })
 
-  test("U+2028 か U+2029 を含む文書では、位置を問うツールは、何も送らずにエラーにする", async () => {
+  test("U+2028 か U+2029 を含む文書では、位置を問うツールは、リクエストを送らずにエラーにする", async () => {
     // 実測では、vtsls が、U+2028 の後ろの行を1行ずれて数え、別のシンボルの結果を返した
     for (const point of [0x2028, 0x2029]) {
       const s = setup()
@@ -1291,7 +1340,7 @@ describe("レビューで見つかった場合", () => {
         ]
       }
     })
-    const lines = body(
+    const lines = main(
       await t.tools.references({
         file: t.write("a.txt", TEXT),
         line: 3,

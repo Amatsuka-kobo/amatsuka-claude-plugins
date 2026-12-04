@@ -147,12 +147,16 @@ const BUSY = "索引の作成中で、結果が欠けているかもしれない
 const TRUNCATED = "…(出力の上限を超えたので打ち切り)"
 const UNSURE_FILES =
   "U+2028 か U+2029 を含むファイルがある。言語サーバーによって行の数え方が違うので、そのファイルの行と列は「?」と書き、行の内容は添えない"
+const UNREAD_FILES =
+  "行の内容を読まなかったファイルがある。そのファイルの行と列は、言語サーバーが返した値のままで、確かめていない"
 const UNSURE_DOCUMENT =
   "この文書は U+2028 か U+2029 を含む。言語サーバーによって行の数え方が違い、指定した位置を正しく問えないので、答えない"
 /** hover の本文の行の上限 */
 const MAX_HOVER_LINES = 100
 /** hover の本文の1行の上限。符号位置の数 */
 const MAX_HOVER_LINE_CHARS = 500
+/** hover の本文の合計の上限。文字列の長さ */
+const MAX_HOVER_CHARS = 8000
 /** hover の本文のうち、行に分ける先頭の長さ。上限の行数と1行の長さから決まる */
 const MAX_HOVER_SCAN_CHARS = MAX_HOVER_LINES * (MAX_HOVER_LINE_CHARS * 2 + 2)
 /** vtsls が、プロジェクトの読み込み中の hover に付ける印 */
@@ -300,7 +304,7 @@ async function definitionBody(call: Call, target: Target): Promise<string[]> {
   for (let i = start; i < start + Math.min(total, MAX_BODY_LINES); i++)
     out.push(
       // タブの字下げは、空白4つにする。oneLine は、制御文字の連続を空白1つにする
-      `    | ${oneLine(lines[i].slice(0, SCAN_CHARS).replaceAll("\t", "    "), MAX_LINE_CHARS)}`.trimEnd()
+      `    | ${oneLine(lines[i].slice(0, SCAN_CHARS).replaceAll("\t", "    "), MAX_LINE_CHARS).trimEnd()}`
     )
   if (!target.full)
     out.push(
@@ -373,11 +377,21 @@ function quoted(text: string): string[] {
   const scanned = text.slice(0, MAX_HOVER_SCAN_CHARS)
   // 行を分ける文字で分ける。残りの制御文字は、oneLine が空白にする
   const all = scanned.split(/\r\n|[\n\r\v\f\x85\p{Zl}\p{Zp}]/u)
-  const lines = all
-    .slice(0, MAX_HOVER_LINES)
-    .map((line) => `  | ${oneLine(line, MAX_HOVER_LINE_CHARS)}`)
-  if (all.length > MAX_HOVER_LINES || text.length > scanned.length)
-    lines.push("  …(打ち切り)")
+  const lines: string[] = []
+  // 本文の合計を、文字列の長さで数える。結果の合計の上限と同じ数え方である。
+  // 符号位置で数えると、絵文字の多い本文だけで、結果の合計の上限を使い切れる
+  let total = 0
+  let cut = all.length > MAX_HOVER_LINES || text.length > scanned.length
+  for (const line of all.slice(0, MAX_HOVER_LINES)) {
+    const shown = `  | ${oneLine(line, MAX_HOVER_LINE_CHARS)}`
+    if (total + shown.length > MAX_HOVER_CHARS) {
+      cut = true
+      break
+    }
+    lines.push(shown)
+    total += shown.length
+  }
+  if (cut) lines.push("  …(打ち切り)")
   return lines
 }
 
@@ -407,7 +421,8 @@ export class SymbolTools {
 
   /**
    * ファイルを開き、位置を求め、読み込みを待ってから fn を呼ぶ。結果の先頭に、見出しと注記を置く。
-   * 位置を求められないときと、required のどれにも対応していないときは、言語サーバーへ何も送らない。診断も要求しない
+   * 位置を求められないときと、required のどれにも対応していないときは、言語サーバーへリクエストを送らない。診断も要求しない。
+   * 文書を開く通知と、変わったファイルの通知は、その前に送っている
    */
   private async run(
     file: string,
@@ -460,7 +475,8 @@ export class SymbolTools {
         }
         if (!primed.ready || outcome.retry) notes.push(NOT_READY)
         if (doc.server.isBusy()) notes.push(BUSY)
-        if (call.reader.ambiguous) notes.push(UNSURE_FILES)
+        if (call.reader.wroteUnsure) notes.push(UNSURE_FILES)
+        if (call.reader.wroteUnread) notes.push(UNREAD_FILES)
         return capped([...header, ...notes, ...outcome.lines])
       })
     } catch (err) {

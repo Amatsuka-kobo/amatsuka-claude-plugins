@@ -94,12 +94,14 @@ describe("findSymbol", () => {
     expect(findSymbol(`cafe${accent} cafe`, "cafe", "ts")).toEqual([6])
   })
 
-  test("$ は、JavaScript と TypeScript の系統の言語でだけ、識別子の文字に数える", () => {
+  test("$ は、言語の仕様で識別子の文字である言語でだけ、識別子の文字に数える", () => {
     for (const id of [
       "javascript",
       "javascriptreact",
       "typescript",
-      "typescriptreact"
+      "typescriptreact",
+      "java",
+      "kotlin"
     ]) {
       expect(findSymbol("const $foo = foo", "foo", id), id).toEqual([13])
       expect(findSymbol("$el el", "$el", id), id).toEqual([0])
