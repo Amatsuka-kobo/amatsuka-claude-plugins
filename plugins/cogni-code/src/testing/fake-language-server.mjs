@@ -120,6 +120,7 @@ const outUri = (uri) => (diagUriVia ? pathToFileURL(join(diagUriVia, basename(fi
 // --deps=stale-on-open: pyright と同じく、ほかのファイルの内容を覚え、開いている文書への変わったファイルの通知を使わない。
 // 文書の「use NAME」の行は、同じディレクトリの NAME を使う。NAME の内容が BREAK を含むと、その行が診断になる
 const depsStaleOnOpen = values("deps").includes("stale-on-open")
+// didOpen では、覚えた内容を更新しない。pyright が、開いた時点の内容を、それを使う文書の解析に反映しないことを模す
 /** uri から、解析に使ったファイルの内容を引く */
 const analyzed = new Map()
 const contentOf = (uri) => {

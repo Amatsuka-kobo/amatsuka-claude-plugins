@@ -57,6 +57,8 @@ export type DocumentInfo = {
 }
 
 const WATCHED_FILES = "workspace/didChangeWatchedFiles"
+/** FileChangeType.Changed */
+const CHANGED = 2
 
 function baselineKey(root: string, definition: ServerDefinition): string {
   return `${root}\0${canonicalDefinition(definition)}`
@@ -68,6 +70,8 @@ export class Context {
   private readonly approvals: Approvals
   /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
   private readonly baselines = new WeakMap<LanguageServer, Snapshot>()
+  /** 1度でも同期した言語サーバー。古い内容を覚えているかもしれない */
+  private readonly synced = new WeakSet<LanguageServer>()
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   private readonly pendingBaselines = new Map<
     string,
@@ -171,9 +175,23 @@ export class Context {
         const languageId = languageIdOf(server.definition, workspace.file)
         // 変わったファイルは、対象の文書を開く前に伝える。pyright は、開いている文書への通知を使わない。
         // 対象の文書を読んだ後に状態を取る。読んだ後の変更は、次の呼び出しが didChange で送る
-        const notified = changesTracked
-          ? await this.notifyChanges(server)
-          : false
+        const changed = changesTracked ? await this.notifyChanges(server) : []
+        // これから開く文書は、git が挙げていなくても、変わったファイルとして伝える。
+        // git の失敗、.gitignore のファイル、信頼しないワークスペースでは、git から変更を求められない。
+        // 起動したばかりの言語サーバーは、古い内容を覚えていないので、伝えない
+        const stale =
+          this.synced.has(server) &&
+          !server.documentState(workspace.file) &&
+          !changed.includes(workspace.file) &&
+          server.hasRegistration(WATCHED_FILES)
+        this.synced.add(server)
+        if (stale)
+          server.notify(WATCHED_FILES, {
+            changes: [
+              { uri: pathToFileURL(workspace.file).href, type: CHANGED }
+            ]
+          })
+        const notified = changed.length > 0 || stale
         const synced = await server.sync(workspace.file, languageId, text)
         // 変わったファイルを伝えたら、開いている文書の診断も変わり得る。何かを送った呼び出しとして扱う
         const sync = { ...synced, sentAny: synced.sentAny || notified }
@@ -250,10 +268,10 @@ export class Context {
   }
 
   /**
-   * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送る。
+   * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
-  private async notifyChanges(server: LanguageServer): Promise<boolean> {
+  private async notifyChanges(server: LanguageServer): Promise<string[]> {
     const root = server.root
     let base = this.baselines.get(server)
     if (!base) {
@@ -262,25 +280,25 @@ export class Context {
       this.pendingBaselines.delete(key)
       // 起動の直前の状態が無ければ、今の状態を基準にする
       base ??= await takeSnapshot(root, this.timings.gitMs)
-      if (!base) return false
+      if (!base) return []
       this.baselines.set(server, base)
     }
-    if (!server.hasRegistration(WATCHED_FILES)) return false
+    if (!server.hasRegistration(WATCHED_FILES)) return []
     const now = await takeSnapshot(root, this.timings.gitMs)
     // git が失敗したら、通知せず、基準も変えない
-    if (!now) return false
+    if (!now) return []
     const changes = await changedFiles(root, base, now, this.timings.gitMs)
     // コミットの差分を取れなかった。基準を進めると、その分の変更を通知しないままになる
-    if (!changes) return false
+    if (!changes) return []
     this.baselines.set(server, now)
-    if (changes.length === 0) return false
+    if (changes.length === 0) return []
     server.notify(WATCHED_FILES, {
       changes: changes.map((change) => ({
         uri: pathToFileURL(change.file).href,
         type: change.type
       }))
     })
-    return true
+    return changes.map((change) => change.file)
   }
 
   stop(): Promise<void> {

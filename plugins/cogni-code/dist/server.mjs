@@ -39491,6 +39491,7 @@ var Pool = class {
 
 // src/context.ts
 var WATCHED_FILES = "workspace/didChangeWatchedFiles";
+var CHANGED = 2;
 function baselineKey(root, definition) {
   return `${root}\0${canonicalDefinition(definition)}`;
 }
@@ -39517,6 +39518,8 @@ var Context = class {
   approvals;
   /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
   baselines = /* @__PURE__ */ new WeakMap();
+  /** 1度でも同期した言語サーバー。古い内容を覚えているかもしれない */
+  synced = /* @__PURE__ */ new WeakSet();
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   pendingBaselines = /* @__PURE__ */ new Map();
   /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
@@ -39587,7 +39590,16 @@ var Context = class {
         );
         const lines = text2.split(/\r\n|\r|\n/);
         const languageId = languageIdOf(server.definition, workspace.file);
-        const notified = changesTracked ? await this.notifyChanges(server) : false;
+        const changed = changesTracked ? await this.notifyChanges(server) : [];
+        const stale = this.synced.has(server) && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES);
+        this.synced.add(server);
+        if (stale)
+          server.notify(WATCHED_FILES, {
+            changes: [
+              { uri: pathToFileURL2(workspace.file).href, type: CHANGED }
+            ]
+          });
+        const notified = changed.length > 0 || stale;
         const synced = await server.sync(workspace.file, languageId, text2);
         const sync = { ...synced, sentAny: synced.sentAny || notified };
         return fn({
@@ -39650,7 +39662,7 @@ var Context = class {
     return typeof err === "object" && err !== null ? this.failedDocuments.get(err) : void 0;
   }
   /**
-   * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送る。
+   * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
   async notifyChanges(server) {
@@ -39661,23 +39673,23 @@ var Context = class {
       base = this.pendingBaselines.get(key)?.snapshot;
       this.pendingBaselines.delete(key);
       base ??= await takeSnapshot(root, this.timings.gitMs);
-      if (!base) return false;
+      if (!base) return [];
       this.baselines.set(server, base);
     }
-    if (!server.hasRegistration(WATCHED_FILES)) return false;
+    if (!server.hasRegistration(WATCHED_FILES)) return [];
     const now = await takeSnapshot(root, this.timings.gitMs);
-    if (!now) return false;
+    if (!now) return [];
     const changes = await changedFiles(root, base, now, this.timings.gitMs);
-    if (!changes) return false;
+    if (!changes) return [];
     this.baselines.set(server, now);
-    if (changes.length === 0) return false;
+    if (changes.length === 0) return [];
     server.notify(WATCHED_FILES, {
       changes: changes.map((change) => ({
         uri: pathToFileURL2(change.file).href,
         type: change.type
       }))
     });
-    return true;
+    return changes.map((change) => change.file);
   }
   stop() {
     return this.pool.stopAll();
