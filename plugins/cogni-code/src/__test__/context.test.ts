@@ -4,7 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, expect, test } from "vitest"
-import { ConfigError, UnsupportedExtensionError } from "../config.js"
+import { UnsupportedExtensionError } from "../config.js"
 import { Context, type RootsSource } from "../context.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { WorkspaceError } from "../workspace.js"
@@ -470,13 +470,15 @@ test("対応表に無い拡張子は UnsupportedExtensionError で、言語サ�
   expect(repo.started()).toBe(false)
 })
 
-test("プロジェクトの設定が壊れていれば ConfigError で、言語サーバーを起動しない", async () => {
+test("プロジェクトの設定が壊れていれば読み飛ばし、他に候補が無ければ UnsupportedExtensionError に載る", async () => {
   const repo = mkRepo("{ broken")
   const file = path.join(repo.root, "a.txt")
   fs.writeFileSync(file, "x")
   const c = context(roots(async () => [repo.root]))
-  await expect(c.withDocument(file, async () => 1)).rejects.toBeInstanceOf(
-    ConfigError
-  )
+  const err = await c.withDocument(file, async () => 1).catch((e) => e)
+  expect(err).toBeInstanceOf(UnsupportedExtensionError)
+  expect(
+    (err as UnsupportedExtensionError).unreadableConfigs.map((u) => u.path)
+  ).toEqual([path.join(repo.root, ".claude", "cogni-code.json")])
   expect(repo.started()).toBe(false)
 })

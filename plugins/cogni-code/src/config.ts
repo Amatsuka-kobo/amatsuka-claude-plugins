@@ -3,6 +3,8 @@ import { homedir } from "node:os"
 import { extname, join } from "node:path"
 import { z } from "zod"
 
+export type DefinitionSource = "projectLocal" | "project" | "user" | "builtin"
+
 export type ServerDefinition = {
   name: string
   command: string
@@ -12,12 +14,31 @@ export type ServerDefinition = {
   initializationOptions?: unknown
   settings?: unknown
   startupTimeout?: number
+  /** どこから読んだか */
+  source: DefinitionSource
+  /** 読んだ設定ファイルのパス。内蔵の対応表では undefined */
+  sourcePath?: string
+}
+
+/** 読み飛ばしたプロジェクトの設定 */
+export type UnreadableConfig = { path: string; reason: string }
+
+export type ResolvedCandidates = {
+  candidates: ServerDefinition[]
+  unreadableConfigs: UnreadableConfig[]
+}
+
+/** 読み飛ばした設定を、エラーの文面の末尾に添える形にする。無ければ空文字 */
+export function unreadableNote(configs: UnreadableConfig[]): string {
+  if (configs.length === 0) return ""
+  const list = configs.map((c) => `${c.path}: ${c.reason}`).join("; ")
+  return `。壊れていたために読み飛ばした設定: ${list}`
 }
 
 export class ConfigError extends Error {
   constructor(
     readonly path: string,
-    reason: string
+    readonly reason: string
   ) {
     super(`${path}: ${reason}`)
     this.name = "ConfigError"
@@ -27,10 +48,11 @@ export class ConfigError extends Error {
 export class UnsupportedExtensionError extends Error {
   constructor(
     readonly extension: string,
-    readonly supported: string[]
+    readonly supported: string[],
+    readonly unreadableConfigs: UnreadableConfig[]
   ) {
     super(
-      `拡張子 "${extension}" に対応する言語サーバーが無い。対応する拡張子: ${supported.join(" ")}`
+      `拡張子 "${extension}" に対応する言語サーバーが無い。対応する拡張子: ${supported.join(" ")}${unreadableNote(unreadableConfigs)}`
     )
     this.name = "UnsupportedExtensionError"
   }
@@ -59,7 +81,8 @@ const def = (
   command,
   args,
   extensionToLanguage,
-  ...(startupTimeout === undefined ? {} : { startupTimeout })
+  ...(startupTimeout === undefined ? {} : { startupTimeout }),
+  source: "builtin"
 })
 
 /** 設計書の表の順に並べた19件 */
@@ -170,7 +193,10 @@ const serverSchema = z.object({
 const fileSchema = z.object({ lspServers: z.record(z.string(), serverSchema) })
 
 /** 設定ファイルを読む。無ければ null。キャッシュしない */
-async function readConfig(path: string): Promise<ServerDefinition[] | null> {
+async function readConfig(
+  path: string,
+  source: DefinitionSource
+): Promise<ServerDefinition[] | null> {
   let text: string
   try {
     text = await readFile(path, "utf8")
@@ -203,55 +229,110 @@ async function readConfig(path: string): Promise<ServerDefinition[] | null> {
     ...(s.settings === undefined ? {} : { settings: s.settings }),
     ...(s.startupTimeout === undefined
       ? {}
-      : { startupTimeout: s.startupTimeout })
+      : { startupTimeout: s.startupTimeout }),
+    source,
+    sourcePath: path
   }))
 }
 
-/** 個人用 → プロジェクト → ユーザー → 内蔵の順に並べ、同名は先に出た(優先の高い)定義だけを残す */
+/**
+ * 個人用 → プロジェクト → ユーザー → 内蔵の順に並べる。同じ名前の定義も、置き換えずにすべて残す。
+ * 壊れたプロジェクトの設定は0件として扱い、unreadableConfigs に入れる。壊れたユーザーの設定は ConfigError を投げる
+ */
 async function loadAll(
   locations: ConfigLocations
-): Promise<ServerDefinition[]> {
+): Promise<{ all: ServerDefinition[]; unreadableConfigs: UnreadableConfig[] }> {
+  const unreadableConfigs: UnreadableConfig[] = []
+  /** 無ければ null。壊れていれば読み飛ばして [] */
+  const readProject = async (
+    path: string,
+    source: DefinitionSource
+  ): Promise<ServerDefinition[] | null> => {
+    try {
+      return await readConfig(path, source)
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e
+      unreadableConfigs.push({ path: e.path, reason: e.reason })
+      return []
+    }
+  }
   let local: ServerDefinition[] = []
   for (const p of locations.projectLocal) {
-    const r = await readConfig(p)
+    // 壊れたファイルも「存在する」ので、メインの worktree のものへは進まない
+    const r = await readProject(p, "projectLocal")
     if (r) {
       local = r
       break
     }
   }
-  const sources = [
-    local,
+  const project =
     locations.project === undefined
       ? []
-      : ((await readConfig(locations.project)) ?? []),
-    (await readConfig(locations.user)) ?? [],
-    BUILTIN_SERVERS
-  ]
-  const seen = new Set<string>()
-  const all: ServerDefinition[] = []
-  for (const d of sources.flat()) {
-    if (seen.has(d.name)) continue
-    seen.add(d.name)
-    all.push(d)
+      : ((await readProject(locations.project, "project")) ?? [])
+  const user = (await readConfig(locations.user, "user")) ?? []
+  return {
+    all: [...local, ...project, ...user, ...BUILTIN_SERVERS],
+    unreadableConfigs
   }
-  return all
 }
 
-/** file の拡張子に対応する候補を優先順に返す。1件以上。無ければ UnsupportedExtensionError */
+/**
+ * file の拡張子に対応する候補を優先順に返す。同じ名前の定義も、置き換えずにすべて返す。
+ * 候補が無ければ UnsupportedExtensionError。読み飛ばした設定があれば、そのエラーに載せる
+ */
 export async function resolveCandidates(
   file: string,
   locations: ConfigLocations
-): Promise<ServerDefinition[]> {
-  const all = await loadAll(locations)
+): Promise<ResolvedCandidates> {
+  const { all, unreadableConfigs } = await loadAll(locations)
   const ext = extname(file)
-  const found = all.filter((d) => Object.hasOwn(d.extensionToLanguage, ext))
-  if (found.length === 0) {
+  const candidates = all.filter((d) =>
+    Object.hasOwn(d.extensionToLanguage, ext)
+  )
+  if (candidates.length === 0) {
     const supported = [
       ...new Set(all.flatMap((d) => Object.keys(d.extensionToLanguage)))
     ].sort()
-    throw new UnsupportedExtensionError(ext, supported)
+    throw new UnsupportedExtensionError(ext, supported, unreadableConfigs)
   }
-  return found
+  return { candidates, unreadableConfigs }
+}
+
+/** キーを文字コードの順に並べ、空白を入れない JSON。配列の順は変えない */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
+  if (value !== null && typeof value === "object") {
+    // オブジェクトを作り直して JSON.stringify に渡すと、整数に見えるキーが数の順に並び替わる
+    const o = value as Record<string, unknown>
+    const members = Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
+    return `{${members.join(",")}}`
+  }
+  return JSON.stringify(value) ?? "null"
+}
+
+/**
+ * サーバー定義の正規の JSON。name を含み、source と sourcePath は含めない。
+ * オブジェクトのキーを文字コードの順に並べ、空白を入れない。配列の順は変えない
+ */
+export function canonicalDefinition(def: ServerDefinition): string {
+  return canonicalJson({
+    name: def.name,
+    command: def.command,
+    args: def.args,
+    extensionToLanguage: def.extensionToLanguage,
+    env: def.env,
+    initializationOptions: def.initializationOptions,
+    settings: def.settings,
+    startupTimeout: def.startupTimeout
+  })
+}
+
+/** プロジェクトの設定とプロジェクトの個人用の設定から読んだ定義なら true */
+export function needsApproval(def: ServerDefinition): boolean {
+  return def.source === "projectLocal" || def.source === "project"
 }
 
 /** def の extensionToLanguage から、file の拡張子の言語 ID を引く */
@@ -260,7 +341,8 @@ export function languageIdOf(def: ServerDefinition, file: string): string {
   if (!Object.hasOwn(def.extensionToLanguage, ext)) {
     throw new UnsupportedExtensionError(
       ext,
-      Object.keys(def.extensionToLanguage)
+      Object.keys(def.extensionToLanguage),
+      []
     )
   }
   return def.extensionToLanguage[ext]

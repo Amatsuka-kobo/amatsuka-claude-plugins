@@ -88,7 +88,7 @@ export class Context {
       await this.allowedDirs(),
       this.timings.gitMs
     )
-    const candidates = await resolveCandidates(
+    const { candidates } = await resolveCandidates(
       workspace.file,
       configLocations(
         workspace.root,

@@ -6,9 +6,12 @@ import {
   BUILTIN_SERVERS,
   ConfigError,
   type ConfigLocations,
+  canonicalDefinition,
   languageIdOf,
+  needsApproval,
   configLocations as rawConfigLocations,
-  resolveCandidates,
+  resolveCandidates as resolveAll,
+  type ServerDefinition,
   UnsupportedExtensionError
 } from "../config.js"
 
@@ -53,6 +56,10 @@ function tsServers(...names: string[]): unknown {
   return { lspServers }
 }
 
+/** 候補だけを取り出す */
+const resolveCandidates = async (file: string, l: ConfigLocations) =>
+  (await resolveAll(file, l)).candidates
+
 const names = (defs: { name: string }[]) => defs.map((d) => d.name)
 
 describe("内蔵の対応表", () => {
@@ -94,17 +101,57 @@ describe("内蔵の対応表", () => {
 })
 
 describe("設定ファイルの合成", () => {
-  test("ユーザーの設定の同名のサーバーは、内蔵の定義を丸ごと置き換える", async () => {
-    await write(join(userDir, "cogni-code.json"), {
-      lspServers: {
-        typescript: { command: "my-ts", extensionToLanguage: { ".ts": "ts" } }
-      }
-    })
+  test("サーバー定義に source と sourcePath が付く", async () => {
+    const localPath = join(root, ".claude/cogni-code.local.json")
+    const projectPath = join(root, ".claude/cogni-code.json")
+    const userPath = join(userDir, "cogni-code.json")
+    await write(localPath, tsServers("l"))
+    await write(projectPath, tsServers("p"))
+    await write(userPath, tsServers("u"))
     const c = await resolveCandidates("a.ts", locations)
-    const def = c.find((d) => d.name === "typescript")
-    expect(def?.command).toBe("my-ts")
-    expect(def?.args).toEqual([])
-    expect(def?.extensionToLanguage).toEqual({ ".ts": "ts" })
+    expect(c.slice(0, 4).map((d) => [d.name, d.source, d.sourcePath])).toEqual([
+      ["l", "projectLocal", localPath],
+      ["p", "project", projectPath],
+      ["u", "user", userPath],
+      ["tsc", "builtin", undefined]
+    ])
+  })
+
+  test("同じ名前の定義は置き換えず、優先の順にすべて返す", async () => {
+    const py = {
+      lspServers: {
+        pyright: { command: "my-py", extensionToLanguage: { ".py": "python" } }
+      }
+    }
+    await write(join(root, ".claude/cogni-code.local.json"), py)
+    await write(join(root, ".claude/cogni-code.json"), py)
+    await write(join(userDir, "cogni-code.json"), py)
+    const c = await resolveCandidates("a.py", locations)
+    expect(names(c)).toEqual(["pyright", "pyright", "pyright", "pyright"])
+    expect(c.map((d) => d.source)).toEqual([
+      "projectLocal",
+      "project",
+      "user",
+      "builtin"
+    ])
+    expect(c.map((d) => d.command)).toEqual([
+      "my-py",
+      "my-py",
+      "my-py",
+      "pyright-langserver"
+    ])
+  })
+
+  test(".ts の候補は、プロジェクトの設定が typescript を持つとき、その定義・tsc・typescript・vtsls の順", async () => {
+    await write(join(root, ".claude/cogni-code.json"), tsServers("typescript"))
+    const c = await resolveCandidates("a.ts", locations)
+    expect(names(c)).toEqual(["typescript", "tsc", "typescript", "vtsls"])
+    expect(c.map((d) => d.source)).toEqual([
+      "project",
+      "builtin",
+      "builtin",
+      "builtin"
+    ])
   })
 
   test("候補の順は、個人用・プロジェクト・ユーザー・内蔵", async () => {
@@ -122,19 +169,6 @@ describe("設定ファイルの合成", () => {
     ])
   })
 
-  test("同名は優先の高い設定で置き換わり、候補の位置も優先の高い方になる", async () => {
-    await write(
-      join(root, ".claude/cogni-code.local.json"),
-      tsServers("other", "vtsls")
-    )
-    await write(join(userDir, "cogni-code.json"), tsServers("vtsls", "user"))
-    const c = await resolveCandidates("a.ts", locations)
-    expect(names(c)).toEqual(["other", "vtsls", "user", "tsc", "typescript"])
-    // 個人用の定義(args なし)に置き換わっている
-    expect(c[1].command).toBe("vtsls")
-    expect(c[1].args).toEqual([])
-  })
-
   test("ルートに個人用の設定が無ければ、メインの worktree のものを読む", async () => {
     await write(
       join(main, ".claude/cogni-code.local.json"),
@@ -142,6 +176,7 @@ describe("設定ファイルの合成", () => {
     )
     const c = await resolveCandidates("a.ts", locations)
     expect(c[0].name).toBe("from-main")
+    expect(c[0].sourcePath).toBe(join(main, ".claude/cogni-code.local.json"))
   })
 
   test("ルートに個人用の設定があれば、メインの worktree のものは読まない", async () => {
@@ -193,7 +228,8 @@ describe("設定ファイルの合成", () => {
   })
 
   test("任意のキーは定義に引き継がれる", async () => {
-    await write(join(root, ".claude/cogni-code.json"), {
+    const path = join(root, ".claude/cogni-code.json")
+    await write(path, {
       lspServers: {
         x: {
           command: "x",
@@ -215,16 +251,72 @@ describe("設定ファイルの合成", () => {
       env: { A: "1" },
       initializationOptions: { k: 1 },
       settings: { s: 2 },
-      startupTimeout: 5000
+      startupTimeout: 5000,
+      source: "project",
+      sourcePath: path
     })
   })
 })
 
+describe("壊れた設定", () => {
+  test("壊れたプロジェクトの設定は読み飛ばし、unreadableConfigs に path と reason を返す", async () => {
+    const path = join(root, ".claude/cogni-code.json")
+    await write(join(userDir, "cogni-code.json"), tsServers("user"))
+    for (const body of ["{ not json", { lspServers: { x: {} } }]) {
+      await write(path, body)
+      const r = await resolveAll("a.ts", locations)
+      expect(names(r.candidates)).toEqual([
+        "user",
+        "tsc",
+        "typescript",
+        "vtsls"
+      ])
+      expect(r.unreadableConfigs).toHaveLength(1)
+      expect(r.unreadableConfigs[0].path).toBe(path)
+      expect(r.unreadableConfigs[0].reason).not.toBe("")
+    }
+  })
+
+  test("壊れた個人用の設定も読み飛ばし、メインの worktree のものには進まない", async () => {
+    const path = join(root, ".claude/cogni-code.local.json")
+    await write(path, "{ not json")
+    await write(
+      join(main, ".claude/cogni-code.local.json"),
+      tsServers("from-main")
+    )
+    const r = await resolveAll("a.ts", locations)
+    expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
+    expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
+  })
+
+  test("壊れたユーザーの設定は ConfigError のまま", async () => {
+    const path = join(userDir, "cogni-code.json")
+    await write(path, "{ not json")
+    const err = await resolveAll("a.ts", locations).catch((e) => e)
+    expect(err).toBeInstanceOf(ConfigError)
+    expect(err.path).toBe(path)
+  })
+
+  test("候補が無く、読み飛ばした設定があれば、UnsupportedExtensionError の unreadableConfigs と文面に載る", async () => {
+    const path = join(root, ".claude/cogni-code.json")
+    await write(path, "{ not json")
+    const err = await resolveAll("a.zzz", locations).catch((e) => e)
+    expect(err).toBeInstanceOf(UnsupportedExtensionError)
+    expect(err.unreadableConfigs.map((u: { path: string }) => u.path)).toEqual([
+      path
+    ])
+    expect(err.message).toContain(path)
+  })
+
+  test("読み飛ばした設定が無ければ、unreadableConfigs は空", async () => {
+    const r = await resolveAll("a.ts", locations)
+    expect(r.unreadableConfigs).toEqual([])
+  })
+})
+
 describe("設定ファイルの検証", () => {
-  const bad = async (
-    body: unknown,
-    file = join(root, ".claude/cogni-code.json")
-  ) => {
+  const bad = async (body: unknown) => {
+    const file = join(userDir, "cogni-code.json")
     await write(file, body)
     const err = await resolveCandidates("a.ts", locations).catch((e) => e)
     expect(err).toBeInstanceOf(ConfigError)
@@ -235,7 +327,6 @@ describe("設定ファイルの検証", () => {
 
   test("読めない JSON は ConfigError で、path がそのファイルを指す", async () => {
     await bad("{ not json")
-    await bad("{ not json", join(userDir, "cogni-code.json"))
   })
 
   test("lspServers が無い・command が無い・extensionToLanguage が空は ConfigError", async () => {
@@ -271,6 +362,75 @@ describe("設定ファイルの検証", () => {
         }
       }
     })
+  })
+})
+
+describe("canonicalDefinition と needsApproval", () => {
+  const base: ServerDefinition = {
+    name: "x",
+    command: "x",
+    args: ["--a", "--b"],
+    extensionToLanguage: { ".ts": "typescript", ".js": "javascript" },
+    env: { A: "1" },
+    initializationOptions: { k: 1 },
+    settings: { outer: { inner: "v" } },
+    startupTimeout: 5000,
+    source: "project",
+    sourcePath: "/repo/.claude/cogni-code.json"
+  }
+
+  test("canonicalDefinition は、キーの順と空白に左右されない", () => {
+    const reordered: ServerDefinition = {
+      sourcePath: base.sourcePath,
+      source: "project",
+      startupTimeout: 5000,
+      settings: { outer: { inner: "v" } },
+      initializationOptions: { k: 1 },
+      env: { A: "1" },
+      extensionToLanguage: { ".js": "javascript", ".ts": "typescript" },
+      args: ["--a", "--b"],
+      command: "x",
+      name: "x"
+    }
+    expect(canonicalDefinition(reordered)).toBe(canonicalDefinition(base))
+    expect(canonicalDefinition(base)).not.toMatch(/\s/)
+    expect(JSON.parse(canonicalDefinition(base)).name).toBe("x")
+  })
+
+  test("canonicalDefinition は、どの値の変更でも変わる", () => {
+    const variants: ServerDefinition[] = [
+      { ...base, name: "y" },
+      { ...base, command: "y" },
+      { ...base, args: ["--b", "--a"] },
+      { ...base, env: { A: "2" } },
+      { ...base, settings: { outer: { inner: "w" } } },
+      { ...base, initializationOptions: { k: 2 } },
+      { ...base, extensionToLanguage: { ".ts": "typescript" } },
+      { ...base, startupTimeout: 5001 }
+    ]
+    const all = new Set([base, ...variants].map((d) => canonicalDefinition(d)))
+    expect(all.size).toBe(variants.length + 1)
+  })
+
+  test("canonicalDefinition は、整数に見えるキーも文字コードの順に並べる", () => {
+    const c = canonicalDefinition({ ...base, settings: { "9": 2, "10": 1 } })
+    expect(c).toContain('"settings":{"10":1,"9":2}')
+  })
+
+  test("canonicalDefinition は、source と sourcePath を含まない", () => {
+    expect(
+      canonicalDefinition({ ...base, source: "user", sourcePath: "/other" })
+    ).toBe(canonicalDefinition(base))
+    expect(canonicalDefinition(base)).not.toContain("sourcePath")
+  })
+
+  test("needsApproval は projectLocal と project だけ true", () => {
+    const of = (source: ServerDefinition["source"]) =>
+      needsApproval({ ...base, source })
+    expect(of("projectLocal")).toBe(true)
+    expect(of("project")).toBe(true)
+    expect(of("user")).toBe(false)
+    expect(of("builtin")).toBe(false)
   })
 })
 

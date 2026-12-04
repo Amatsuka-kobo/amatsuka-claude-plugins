@@ -65,6 +65,7 @@ function def(
     command: process.execPath,
     args: [FAKE, ...args],
     extensionToLanguage: { ".txt": "plaintext" },
+    source: "user",
     ...overrides
   }
 }

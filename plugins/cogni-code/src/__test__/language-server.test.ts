@@ -78,6 +78,7 @@ function env(
     command: process.execPath,
     args: [FAKE, `--log=${logPath}`, ...args],
     extensionToLanguage: { ".txt": "plaintext" },
+    source: "user",
     ...overrides
   }
   const log = (): LogEntry[] =>

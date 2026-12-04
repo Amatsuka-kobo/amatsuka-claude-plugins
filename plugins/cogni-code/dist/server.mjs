@@ -37479,28 +37479,38 @@ var StdioServerTransport = class {
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
+function unreadableNote(configs) {
+  if (configs.length === 0) return "";
+  const list = configs.map((c) => `${c.path}: ${c.reason}`).join("; ");
+  return `\u3002\u58CA\u308C\u3066\u3044\u305F\u305F\u3081\u306B\u8AAD\u307F\u98DB\u3070\u3057\u305F\u8A2D\u5B9A: ${list}`;
+}
+__name(unreadableNote, "unreadableNote");
 var ConfigError = class extends Error {
   constructor(path3, reason) {
     super(`${path3}: ${reason}`);
     this.path = path3;
+    this.reason = reason;
     this.name = "ConfigError";
   }
   path;
+  reason;
   static {
     __name(this, "ConfigError");
   }
 };
 var UnsupportedExtensionError = class extends Error {
-  constructor(extension, supported) {
+  constructor(extension, supported, unreadableConfigs) {
     super(
-      `\u62E1\u5F35\u5B50 "${extension}" \u306B\u5BFE\u5FDC\u3059\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u7121\u3044\u3002\u5BFE\u5FDC\u3059\u308B\u62E1\u5F35\u5B50: ${supported.join(" ")}`
+      `\u62E1\u5F35\u5B50 "${extension}" \u306B\u5BFE\u5FDC\u3059\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u7121\u3044\u3002\u5BFE\u5FDC\u3059\u308B\u62E1\u5F35\u5B50: ${supported.join(" ")}${unreadableNote(unreadableConfigs)}`
     );
     this.extension = extension;
     this.supported = supported;
+    this.unreadableConfigs = unreadableConfigs;
     this.name = "UnsupportedExtensionError";
   }
   extension;
   supported;
+  unreadableConfigs;
   static {
     __name(this, "UnsupportedExtensionError");
   }
@@ -37520,7 +37530,8 @@ var def = /* @__PURE__ */ __name((name, command, args, extensionToLanguage, star
   command,
   args,
   extensionToLanguage,
-  ...startupTimeout === void 0 ? {} : { startupTimeout }
+  ...startupTimeout === void 0 ? {} : { startupTimeout },
+  source: "builtin"
 }), "def");
 var BUILTIN_SERVERS = [
   def("tsc", "tsc", ["--lsp", "--stdio"], TS_EXT),
@@ -37607,7 +37618,7 @@ var serverSchema = external_exports.object({
   startupTimeout: external_exports.number().positive().optional()
 });
 var fileSchema = external_exports.object({ lspServers: external_exports.record(external_exports.string(), serverSchema) });
-async function readConfig(path3) {
+async function readConfig(path3, source) {
   let text;
   try {
     text = await readFile(path3, "utf8");
@@ -37634,46 +37645,52 @@ async function readConfig(path3) {
     ...s.env === void 0 ? {} : { env: s.env },
     ...s.initializationOptions === void 0 ? {} : { initializationOptions: s.initializationOptions },
     ...s.settings === void 0 ? {} : { settings: s.settings },
-    ...s.startupTimeout === void 0 ? {} : { startupTimeout: s.startupTimeout }
+    ...s.startupTimeout === void 0 ? {} : { startupTimeout: s.startupTimeout },
+    source,
+    sourcePath: path3
   }));
 }
 __name(readConfig, "readConfig");
 async function loadAll(locations) {
+  const unreadableConfigs = [];
+  const readProject = /* @__PURE__ */ __name(async (path3, source) => {
+    try {
+      return await readConfig(path3, source);
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      unreadableConfigs.push({ path: e.path, reason: e.reason });
+      return [];
+    }
+  }, "readProject");
   let local = [];
   for (const p of locations.projectLocal) {
-    const r = await readConfig(p);
+    const r = await readProject(p, "projectLocal");
     if (r) {
       local = r;
       break;
     }
   }
-  const sources = [
-    local,
-    locations.project === void 0 ? [] : await readConfig(locations.project) ?? [],
-    await readConfig(locations.user) ?? [],
-    BUILTIN_SERVERS
-  ];
-  const seen = /* @__PURE__ */ new Set();
-  const all = [];
-  for (const d of sources.flat()) {
-    if (seen.has(d.name)) continue;
-    seen.add(d.name);
-    all.push(d);
-  }
-  return all;
+  const project = locations.project === void 0 ? [] : await readProject(locations.project, "project") ?? [];
+  const user = await readConfig(locations.user, "user") ?? [];
+  return {
+    all: [...local, ...project, ...user, ...BUILTIN_SERVERS],
+    unreadableConfigs
+  };
 }
 __name(loadAll, "loadAll");
 async function resolveCandidates(file2, locations) {
-  const all = await loadAll(locations);
+  const { all, unreadableConfigs } = await loadAll(locations);
   const ext = extname(file2);
-  const found = all.filter((d) => Object.hasOwn(d.extensionToLanguage, ext));
-  if (found.length === 0) {
+  const candidates = all.filter(
+    (d) => Object.hasOwn(d.extensionToLanguage, ext)
+  );
+  if (candidates.length === 0) {
     const supported = [
       ...new Set(all.flatMap((d) => Object.keys(d.extensionToLanguage)))
     ].sort();
-    throw new UnsupportedExtensionError(ext, supported);
+    throw new UnsupportedExtensionError(ext, supported, unreadableConfigs);
   }
-  return found;
+  return { candidates, unreadableConfigs };
 }
 __name(resolveCandidates, "resolveCandidates");
 function languageIdOf(def2, file2) {
@@ -37681,7 +37698,8 @@ function languageIdOf(def2, file2) {
   if (!Object.hasOwn(def2.extensionToLanguage, ext)) {
     throw new UnsupportedExtensionError(
       ext,
-      Object.keys(def2.extensionToLanguage)
+      Object.keys(def2.extensionToLanguage),
+      []
     );
   }
   return def2.extensionToLanguage[ext];
@@ -38778,7 +38796,7 @@ var Context = class {
       await this.allowedDirs(),
       this.timings.gitMs
     );
-    const candidates = await resolveCandidates(
+    const { candidates } = await resolveCandidates(
       workspace.file,
       configLocations(
         workspace.root,
