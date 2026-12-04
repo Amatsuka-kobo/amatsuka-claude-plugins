@@ -83,6 +83,8 @@ function setup(options: {
   user?: Server[]
   project?: Server[]
   answer?: ApprovalOutcome
+  /** 承認の答えを、呼ばれるたびに決める */
+  ask?: () => Promise<ApprovalOutcome>
   projectConfig?: string
 }) {
   const root = mkdir()
@@ -113,7 +115,7 @@ function setup(options: {
     { listRoots: async () => [root], onChanged() {} },
     { CLAUDE_CONFIG_DIR: userDir, CLAUDE_PLUGIN_DATA: mkdir() },
     T,
-    async () => options.answer ?? "approved"
+    options.ask ?? (async () => options.answer ?? "approved")
   )
   contexts.push(context)
   const diagnostics = new Diagnostics(T)
@@ -559,4 +561,38 @@ test("許可されていないワークスペースのファイルは、許可�
 test("例外で終わった言語サーバーの理由には、原因の行が残る", async () => {
   const s = setup({ user: [{ args: ["--fail=throw"] }] })
   expect(await s.run([s.write("a.txt", "x")])).toContain("CAUSE_LINE")
+})
+
+test("承認のダイアログに答えが無かった候補は、2回目の呼び出しでは尋ねずに飛ばし、予備の言語サーバーで答える", async () => {
+  let asked = 0
+  const s = setup({
+    project: [{ args: ["--diag=static"], name: "proj" }],
+    user: [{ args: ["--diag=static"], name: "mine" }],
+    ask: async () => {
+      asked++
+      return "timed-out"
+    }
+  })
+  const file = s.write("a.txt", "fine")
+  for (const _ of [1, 2]) {
+    const text = await s.run([file])
+    expect(text).toContain("言語サーバー: mine")
+    expect(text).toContain('飛ばした候補: "proj"')
+    expect(text).toContain("答えが無かった")
+    expect(text.split("\n").at(-1)).toBe("指摘なし")
+  }
+  expect(asked).toBe(1)
+})
+
+test("答えが無かった候補のほかに候補が無ければ、理由と尋ね直す方法を書いたエラーにする", async () => {
+  const s = setup({
+    project: [{ args: ["--diag=static"], name: "proj" }],
+    answer: "timed-out"
+  })
+  const lines = (await s.run([s.write("a.txt", "fine")])).split("\n")
+  expect(lines[1]).toMatch(/^エラー: 言語サーバーを使えなかった/)
+  expect(lines.join("\n")).toContain("答えが無かった")
+  expect(lines.join("\n")).toContain(
+    "MCP サーバーを再起動すると、もう一度尋ねる"
+  )
 })

@@ -17,7 +17,7 @@ import type { Timings } from "./timings.js"
 /** 承認されなかったために飛ばした候補 */
 export type SkippedCandidate = {
   definition: ServerDefinition
-  outcome: "declined" | "cancelled"
+  outcome: "declined" | "cancelled" | "timed-out"
 }
 
 export type RunOptions = {
@@ -34,7 +34,9 @@ export type RunOptions = {
 const SKIP_GUIDE = {
   cancelled:
     "承認の答えを得られなかった。対話のできるセッションで、メインエージェントが呼ぶとダイアログが出る",
-  declined: "利用者が承認を断った。MCP サーバーを再起動すると、もう一度尋ねる"
+  declined: "利用者が承認を断った。MCP サーバーを再起動すると、もう一度尋ねる",
+  "timed-out":
+    "承認のダイアログに、上限まで答えが無かった。ダイアログが画面に残っていても、そこで承認しても届かない。MCP サーバーを再起動すると、もう一度尋ねる"
 } as const
 
 /** 飛ばした候補を、結果やエラーに添える1行の文面にする。リポジトリが決めた値は JSON の形で見せる */

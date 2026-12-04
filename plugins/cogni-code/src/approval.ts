@@ -8,8 +8,12 @@ import {
   type ServerDefinition
 } from "./config.js"
 
-/** 承認・断り・取り消し */
-export type ApprovalOutcome = "approved" | "declined" | "cancelled"
+/** 承認・断り・取り消し・時間切れ(上限まで答えが無かった) */
+export type ApprovalOutcome =
+  | "approved"
+  | "declined"
+  | "cancelled"
+  | "timed-out"
 
 /** 利用者に尋ねる処理。message を見せ、答えを返す。尋ねられないときは "cancelled" を返すか、例外を投げる */
 export type Asker = (message: string) => Promise<ApprovalOutcome>
@@ -41,12 +45,32 @@ function displaySafe(json: string): string {
   )
 }
 
-/** ダイアログに見せる文面。リポジトリが決めた値は、JSON の形で1行にして見せる */
+/** リポジトリが決めた値を、JSON の形で1行にする */
+const shown = (value: unknown): string => displaySafe(JSON.stringify(value))
+
+/** コマンドと引数のほかに、起動に関わる項目があるかを書く。項目の名前と件数だけを書き、リポジトリが決めた文字列は書かない */
+function otherFields(def: ServerDefinition): string {
+  const fields: string[] = []
+  if (def.env !== undefined) fields.push(`env ${Object.keys(def.env).length}件`)
+  if (def.initializationOptions !== undefined)
+    fields.push("initializationOptions あり")
+  if (def.settings !== undefined) fields.push("settings あり")
+  if (def.startupTimeout !== undefined)
+    fields.push(`startupTimeout ${Number(def.startupTimeout)}`)
+  return fields.length === 0 ? "なし" : fields.join("、")
+}
+
+/**
+ * ダイアログに見せる文面。5行で、行の数は定義の内容で変わらない。リポジトリが決めた値は、JSON の形で1行にして見せる。
+ * Claude Code は、先頭の3行だけを表示し、各行を端末の幅で切り詰める。
+ * 先頭の3行に、サーバー名・コマンド・引数・ほかの項目の有無を、判断に要る順に置く。定義の全体は4行目に置く
+ */
 export function approvalMessage(def: ServerDefinition): string {
   return [
-    "cogni-code: プロジェクトの設定が、次の言語サーバーを起動しようとしている。",
-    `設定ファイル: ${displaySafe(JSON.stringify(def.sourcePath ?? ""))}`,
-    `サーバー定義: ${displaySafe(canonicalDefinition(def))}`,
+    `cogni-code: 言語サーバー ${shown(def.name)} の起動を承認するか。設定ファイル: ${shown(def.sourcePath ?? "")}`,
+    `コマンド: ${shown(def.command)} 引数: ${shown(def.args)}`,
+    `ほかの項目: ${otherFields(def)}。表示が切れている場合がある。全体は設定ファイルで確かめる。`,
+    `サーバー定義の全体: ${displaySafe(canonicalDefinition(def))}`,
     "承認すると、このリポジトリとその worktree で、この定義のコマンドが起動する。"
   ].join("\n")
 }
@@ -73,6 +97,8 @@ type Store = { approved: Record<string, Entry>; broken: boolean }
 export class Approvals {
   /** このプロセスで断られた鍵 */
   private readonly declined = new Set<string>()
+  /** このプロセスで、上限まで答えが無かった鍵 */
+  private readonly timedOut = new Set<string>()
   /** 承認されたが、記録に書けなかった鍵 */
   private readonly unsaved = new Set<string>()
   /** 記録を読んでから答えを記録するまでの間の鍵 */
@@ -91,6 +117,7 @@ export class Approvals {
    * 承認が要らない定義は、尋ねずに "approved" を返す。
    * 記録を読み直し、鍵があれば "approved" を返す。記録への書き込みに失敗した承認は、このインスタンスが覚えていて "approved" を返す。
    * このインスタンスで断られていれば、尋ねずに "declined" を返す。
+   * このインスタンスで上限まで答えが無かった定義は、尋ねずに "timed-out" を返す。利用者が見ていない間の呼び出しを、毎回止めない。
    * それ以外は、ask に approvalMessage(def) を渡して尋ねる。同じ鍵への同時の呼び出しは、1回の ask の答えを共有する
    */
   async check(
@@ -118,6 +145,7 @@ export class Approvals {
     if (Object.hasOwn(store.approved, key)) return "approved"
     if (this.unsaved.has(key)) return "approved"
     if (this.declined.has(key)) return "declined"
+    if (this.timedOut.has(key)) return "timed-out"
     return this.askAndRecord(key, def, mainWorktree)
   }
 
@@ -133,6 +161,7 @@ export class Approvals {
       return "cancelled"
     }
     if (outcome === "declined") this.declined.add(key)
+    if (outcome === "timed-out") this.timedOut.add(key)
     if (outcome !== "approved") return outcome
     const entry: Entry = {
       mainWorktree,

@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
 import { Context, type RootsSource } from "./context.js"
 import { Diagnostics } from "./diagnostics.js"
-import { APPROVAL_SCHEMA, createAsker } from "./elicit.js"
+import { createAsker, elicitThrough } from "./elicit.js"
 import { DEFAULT_TIMINGS } from "./timings.js"
 import {
   DIAGNOSTICS_DESCRIPTION,
@@ -45,12 +45,7 @@ export async function main(): Promise<void> {
     rootsSource(server),
     process.env,
     DEFAULT_TIMINGS,
-    createAsker((message, timeoutMs) =>
-      server.server.elicitInput(
-        { message, requestedSchema: APPROVAL_SCHEMA },
-        { timeout: timeoutMs }
-      )
-    )
+    createAsker(elicitThrough(server.server))
   )
 
   const diagnostics = new Diagnostics(DEFAULT_TIMINGS)

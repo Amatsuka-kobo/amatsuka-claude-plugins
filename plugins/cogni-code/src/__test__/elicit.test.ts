@@ -1,9 +1,14 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js"
 import { expect, test } from "vitest"
 import {
   APPROVAL_SCHEMA,
   APPROVAL_TIMEOUT_MS,
   createAsker,
-  type ElicitResultLike
+  type ElicitResultLike,
+  elicitThrough
 } from "../elicit.js"
 
 const asker = (result: ElicitResultLike) => createAsker(async () => result)
@@ -41,15 +46,15 @@ test("elicit が例外を投げたら cancelled", async () => {
   expect(await ask("m")).toBe("cancelled")
 })
 
-test("elicit に、文面と上限の 600000 を渡す", async () => {
+test("elicit に、文面と上限の 120000 を渡す", async () => {
   const calls: [string, number][] = []
   const ask = createAsker(async (message, timeoutMs) => {
     calls.push([message, timeoutMs])
     return { action: "cancel" }
   })
   await ask("文面")
-  expect(APPROVAL_TIMEOUT_MS).toBe(600_000)
-  expect(calls).toEqual([["文面", 600_000]])
+  expect(APPROVAL_TIMEOUT_MS).toBe(120_000)
+  expect(calls).toEqual([["文面", 120_000]])
 })
 
 test("timeoutMs を渡すと、その値を elicit に渡す", async () => {
@@ -68,4 +73,52 @@ test("入力は必須の真偽値1つで、既定は偽", () => {
   expect(APPROVAL_SCHEMA.properties.approve.type).toBe("boolean")
   expect(APPROVAL_SCHEMA.properties.approve.default).toBe(false)
   expect(APPROVAL_SCHEMA.required).toEqual(["approve"])
+})
+
+test("elicit が、上限を超えた旨の例外(符号 -32001)を投げたら timed-out", async () => {
+  const ask = createAsker(async () => {
+    throw Object.assign(new Error("Request timed out"), { code: -32001 })
+  })
+  expect(await ask("m")).toBe("timed-out")
+})
+
+test("接続が切れた旨の例外(符号 -32000)は cancelled", async () => {
+  const ask = createAsker(async () => {
+    throw Object.assign(new Error("Connection closed"), { code: -32000 })
+  })
+  expect(await ask("m")).toBe("cancelled")
+})
+
+/** SDK のサーバーとクライアントを、メモリの中でつなぐ */
+async function connected(capabilities: object, answers: boolean) {
+  const server = new McpServer({ name: "s", version: "0" })
+  const client = new Client({ name: "c", version: "0" }, { capabilities })
+  if (answers)
+    client.setRequestHandler(ElicitRequestSchema, async () => ({
+      action: "accept" as const,
+      content: { approve: true }
+    }))
+  else if ("elicitation" in capabilities)
+    client.setRequestHandler(ElicitRequestSchema, () => new Promise(() => {}))
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(a), client.connect(b)])
+  return server
+}
+
+test("SDK のクライアントが答えないまま上限を過ぎたら timed-out", async () => {
+  const server = await connected({ elicitation: {} }, false)
+  const ask = createAsker(elicitThrough(server.server), 200)
+  expect(await ask("m")).toBe("timed-out")
+})
+
+test("SDK のクライアントが elicitation に対応しなければ cancelled", async () => {
+  const server = await connected({}, false)
+  const ask = createAsker(elicitThrough(server.server), 200)
+  expect(await ask("m")).toBe("cancelled")
+})
+
+test("SDK のクライアントが承認を返せば approved", async () => {
+  const server = await connected({ elicitation: {} }, true)
+  const ask = createAsker(elicitThrough(server.server), 2000)
+  expect(await ask("m")).toBe("approved")
 })
