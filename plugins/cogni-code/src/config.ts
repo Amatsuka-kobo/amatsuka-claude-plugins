@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises"
+import { constants } from "node:fs"
+import { open } from "node:fs/promises"
 import { homedir } from "node:os"
 import { extname, join } from "node:path"
 import { z } from "zod"
@@ -28,11 +29,11 @@ export type ResolvedCandidates = {
   unreadableConfigs: UnreadableConfig[]
 }
 
-/** 読み飛ばした設定を、エラーの文面の末尾に添える形にする。無ければ空文字 */
+/** 読み飛ばした設定を、エラーの文面に添える1文にする。無ければ空文字 */
 export function unreadableNote(configs: UnreadableConfig[]): string {
   if (configs.length === 0) return ""
   const list = configs.map((c) => `${c.path}: ${c.reason}`).join("; ")
-  return `。壊れていたために読み飛ばした設定: ${list}`
+  return `壊れていたために読み飛ばした設定: ${list}`
 }
 
 export class ConfigError extends Error {
@@ -52,7 +53,7 @@ export class UnsupportedExtensionError extends Error {
     readonly unreadableConfigs: UnreadableConfig[]
   ) {
     super(
-      `拡張子 "${extension}" に対応する言語サーバーが無い。対応する拡張子: ${supported.join(" ")}${unreadableNote(unreadableConfigs)}`
+      `拡張子 "${extension}" に対応する言語サーバーが無い。対応する拡張子: ${supported.join(" ")}${unreadableConfigs.length === 0 ? "" : `。${unreadableNote(unreadableConfigs)}`}`
     )
     this.name = "UnsupportedExtensionError"
   }
@@ -192,6 +193,26 @@ const serverSchema = z.object({
 })
 const fileSchema = z.object({ lspServers: z.record(z.string(), serverSchema) })
 
+/** 設定ファイルの大きさの上限。1MiB */
+const MAX_CONFIG_BYTES = 1024 * 1024
+
+/**
+ * 設定ファイルの内容を読む。通常のファイルでないものと、上限を超えるものは ConfigError。
+ * リポジトリは、FIFO や標準入力へのリンクを設定の位置に置ける。待たされないよう、ブロックしない開き方で種類を確かめてから読む
+ */
+async function readConfigText(path: string): Promise<string> {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
+  try {
+    const stat = await handle.stat()
+    if (!stat.isFile()) throw new ConfigError(path, "通常のファイルでない")
+    if (stat.size > MAX_CONFIG_BYTES)
+      throw new ConfigError(path, "1MiB を超えている")
+    return await handle.readFile("utf8")
+  } finally {
+    await handle.close()
+  }
+}
+
 /** 設定ファイルを読む。無ければ null。キャッシュしない */
 async function readConfig(
   path: string,
@@ -199,8 +220,9 @@ async function readConfig(
 ): Promise<ServerDefinition[] | null> {
   let text: string
   try {
-    text = await readFile(path, "utf8")
+    text = await readConfigText(path)
   } catch (e) {
+    if (e instanceof ConfigError) throw e
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null
     throw new ConfigError(path, `読み込めない: ${(e as Error).message}`)
   }
@@ -217,22 +239,33 @@ async function readConfig(
       .join("; ")
     throw new ConfigError(path, reason)
   }
-  return Object.entries(parsed.data.lspServers).map(([name, s]) => ({
-    name,
-    command: s.command,
-    args: s.args ?? [],
-    extensionToLanguage: s.extensionToLanguage,
-    ...(s.env === undefined ? {} : { env: s.env }),
-    ...(s.initializationOptions === undefined
-      ? {}
-      : { initializationOptions: s.initializationOptions }),
-    ...(s.settings === undefined ? {} : { settings: s.settings }),
-    ...(s.startupTimeout === undefined
-      ? {}
-      : { startupTimeout: s.startupTimeout }),
-    source,
-    sourcePath: path
-  }))
+  const definitions = Object.entries(parsed.data.lspServers).map(
+    ([name, s]): ServerDefinition => ({
+      name,
+      command: s.command,
+      args: s.args ?? [],
+      extensionToLanguage: s.extensionToLanguage,
+      ...(s.env === undefined ? {} : { env: s.env }),
+      ...(s.initializationOptions === undefined
+        ? {}
+        : { initializationOptions: s.initializationOptions }),
+      ...(s.settings === undefined ? {} : { settings: s.settings }),
+      ...(s.startupTimeout === undefined
+        ? {}
+        : { startupTimeout: s.startupTimeout }),
+      source,
+      sourcePath: path
+    })
+  )
+  for (const definition of definitions) {
+    try {
+      // 鍵と表示に使う正規の JSON を作れない定義は、候補にしない
+      canonicalDefinition(definition)
+    } catch {
+      throw new ConfigError(path, `${definition.name}: 入れ子が深すぎる`)
+    }
+  }
+  return definitions
 }
 
 /**

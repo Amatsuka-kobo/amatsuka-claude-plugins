@@ -1,4 +1,12 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { execFileSync } from "node:child_process"
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile
+} from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
@@ -306,6 +314,54 @@ describe("壊れた設定", () => {
       path
     ])
     expect(err.message).toContain(path)
+  })
+
+  test("プロジェクトの設定が FIFO へのリンクなら、読まずに読み飛ばす", async () => {
+    const fifo = join(tmp, "fifo")
+    execFileSync("mkfifo", [fifo])
+    const path = join(root, ".claude/cogni-code.json")
+    await symlink(fifo, path)
+    const began = Date.now()
+    const r = await resolveAll("a.ts", locations)
+    expect(Date.now() - began).toBeLessThan(1000)
+    expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
+    expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
+  })
+
+  test("通常のファイルへのリンクの設定は読む", async () => {
+    const real = join(tmp, "real.json")
+    await write(real, tsServers("linked"))
+    await symlink(real, join(userDir, "cogni-code.json"))
+    const c = await resolveCandidates("a.ts", locations)
+    expect(c[0].name).toBe("linked")
+  })
+
+  test("1MiB を超える設定は読み飛ばす", async () => {
+    const path = join(root, ".claude/cogni-code.json")
+    await write(path, {
+      lspServers: {
+        x: {
+          command: "x",
+          extensionToLanguage: { ".ts": "typescript" },
+          settings: "a".repeat(1024 * 1024)
+        }
+      }
+    })
+    const r = await resolveAll("a.ts", locations)
+    expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
+    expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
+  })
+
+  test("入れ子が深すぎる定義を持つ設定は読み飛ばす", async () => {
+    const path = join(root, ".claude/cogni-code.json")
+    const deep = `${"[".repeat(20000)}${"]".repeat(20000)}`
+    await write(
+      path,
+      `{"lspServers":{"x":{"command":"x","extensionToLanguage":{".ts":"typescript"},"settings":${deep}}}}`
+    )
+    const r = await resolveAll("a.ts", locations)
+    expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
+    expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
   })
 
   test("読み飛ばした設定が無ければ、unreadableConfigs は空", async () => {

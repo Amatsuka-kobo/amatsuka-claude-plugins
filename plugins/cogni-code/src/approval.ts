@@ -25,15 +25,18 @@ export function approvalKey(
 }
 
 // JSON.stringify がそのまま出力する文字のうち、表示を変え得るもの。
-// DEL と C1 制御文字、行と段落の区切り、文字の向きを変える文字
+// 制御文字・書式の文字・行と段落の区切り・私用と未割り当ての文字・対にならないサロゲートと、空白に見える字母。
+// 文字を列挙すると漏れるので、Unicode のカテゴリで指定する
 const DISPLAY_UNSAFE =
-  /[\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\u3164\u115f\u1160\uffa0]/gu
 
-/** JSON の文字列に残る、表示を変え得る文字を \uXXXX の形に置き換える */
+/** JSON の文字列に残る、表示を変え得る文字を \uXXXX の形に置き換える。BMP の外は、サロゲートペアの2つにする */
 function displaySafe(json: string): string {
-  return json.replace(
-    DISPLAY_UNSAFE,
-    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
+  return json.replace(DISPLAY_UNSAFE, (c) =>
+    Array.from(
+      { length: c.length },
+      (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`
+    ).join("")
   )
 }
 
@@ -71,8 +74,8 @@ export class Approvals {
   private readonly declined = new Set<string>()
   /** 承認されたが、記録に書けなかった鍵 */
   private readonly unsaved = new Set<string>()
-  /** 尋ねている最中の鍵 */
-  private readonly asking = new Map<string, Promise<ApprovalOutcome>>()
+  /** 記録を読んでから答えを記録するまでの間の鍵 */
+  private readonly deciding = new Map<string, Promise<ApprovalOutcome>>()
   /** 記録への書き込みを1つずつ行うための列 */
   private writing: Promise<void> = Promise.resolve()
 
@@ -95,18 +98,26 @@ export class Approvals {
   ): Promise<ApprovalOutcome> {
     if (!needsApproval(def)) return "approved"
     const key = approvalKey(mainWorktree, def)
+    // 記録を読む前に登録する。答えの記録の前後に来た呼び出しが、古い記録を見て尋ね直さない
+    const running = this.deciding.get(key)
+    if (running) return running
+    const decided = this.decide(key, def, mainWorktree).finally(() =>
+      this.deciding.delete(key)
+    )
+    this.deciding.set(key, decided)
+    return decided
+  }
+
+  private async decide(
+    key: string,
+    def: ServerDefinition,
+    mainWorktree: string
+  ): Promise<ApprovalOutcome> {
     const store = await this.read()
-    // ここから asking への登録までは同期で進む。同時の呼び出しが二重に尋ねない
     if (Object.hasOwn(store.approved, key)) return "approved"
     if (this.unsaved.has(key)) return "approved"
     if (this.declined.has(key)) return "declined"
-    const running = this.asking.get(key)
-    if (running) return running
-    const asked = this.askAndRecord(key, def, mainWorktree).finally(() =>
-      this.asking.delete(key)
-    )
-    this.asking.set(key, asked)
-    return asked
+    return this.askAndRecord(key, def, mainWorktree)
   }
 
   private async askAndRecord(
@@ -140,13 +151,14 @@ export class Approvals {
     return "approved"
   }
 
-  /** 記録を読む。無い・読めない・形が違うときは0件 */
+  /** 記録を読む。無ければ0件。読めない・形が違うときは、壊れた記録として0件 */
   private async read(): Promise<Store> {
     let text: string
     try {
       text = await readFile(this.storePath, "utf8")
-    } catch {
-      return { approved: {}, broken: false }
+    } catch (e) {
+      const missing = (e as NodeJS.ErrnoException).code === "ENOENT"
+      return { approved: {}, broken: !missing }
     }
     try {
       const json: unknown = JSON.parse(text)

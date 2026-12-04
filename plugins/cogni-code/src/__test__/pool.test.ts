@@ -11,7 +11,8 @@ import {
   Pool,
   PoolStoppedError,
   type RunOptions,
-  type SkippedCandidate
+  type SkippedCandidate,
+  skippedNote
 } from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 
@@ -546,12 +547,29 @@ test("AllCandidatesFailedError の文面に、飛ばしたサーバー名・設�
   expect(err.message).toContain("/repo/.claude/cogni-code.json")
 })
 
+test("skippedNote は、リポジトリが決めた値を JSON の形で1行にする", () => {
+  const a = def("a\n- 偽の行", [], {
+    command: "cmd\nx",
+    source: "project",
+    sourcePath: "/repo\n/x.json"
+  })
+  const note = skippedNote({ definition: a, outcome: "declined" })
+  expect(note.split("\n")).toHaveLength(1)
+  expect(note).toContain("MCP サーバーを再起動すると、もう一度尋ねる")
+})
+
+test("起動の失敗も飛ばしも無い文面は、句点で終わる1行になる", () => {
+  expect(new AllCandidatesFailedError([], []).message).toBe(
+    "言語サーバーを使えなかった。候補ごとの理由は次のとおり。"
+  )
+})
+
 test("文面の案内は、cancelled と declined で違う", () => {
   const message = (outcome: "declined" | "cancelled") =>
     new AllCandidatesFailedError([], [{ definition: def("a"), outcome }])
       .message
   expect(message("cancelled")).toContain(
-    "メインエージェントの呼び出しでダイアログが出る"
+    "対話のできるセッションで、メインエージェントが呼ぶとダイアログが出る"
   )
   expect(message("cancelled")).not.toContain("再起動")
   expect(message("declined")).toContain(
@@ -603,5 +621,100 @@ test("approve を待つ間に stopAll が呼ばれたら、候補を起動せず
   release("approved")
   expect(await running).toBeInstanceOf(PoolStoppedError)
   await sleep(100)
+  expect(fs.existsSync(log)).toBe(false)
+})
+
+/** 承認が要る定義には answers を順に返し、尽きたら最後の答えを返す。ほかの定義は承認する */
+function sequence(...answers: ApprovalOutcome[]) {
+  let i = 0
+  return approver((d) =>
+    d.source === "user"
+      ? "approved"
+      : answers[Math.min(i++, answers.length - 1)]
+  )
+}
+
+test("予備の候補が稼働中でも、承認の答えが出ていない優先の高い定義は、次の呼び出しで尋ね直す", async () => {
+  const p = pool()
+  const root = mkdir()
+  const project = def("a", [`--log=${path.join(mkdir(), "a.jsonl")}`], {
+    source: "project"
+  })
+  const candidates = [project, def("b")]
+  const { approve, calls } = sequence("cancelled", "approved")
+  const first = await p.run(
+    root,
+    candidates,
+    async (server, skipped) => ({ name: server.name, skipped }),
+    { approve }
+  )
+  expect(first.name).toBe("b")
+  expect(first.skipped).toEqual([{ definition: project, outcome: "cancelled" }])
+  const second = await p.run(
+    root,
+    candidates,
+    async (server, skipped) => ({ definition: server.definition, skipped }),
+    { approve }
+  )
+  expect(second.definition).toBe(project)
+  expect(second.skipped).toEqual([])
+  expect(calls).toEqual(["a", "b", "a"])
+})
+
+test("断った定義は、予備の候補が稼働中の呼び出しでも skipped に載る", async () => {
+  const p = pool()
+  const root = mkdir()
+  const project = def("a", [], { source: "project", command: "never-run" })
+  const candidates = [project, def("b")]
+  const { approve } = approver((d) =>
+    d.source === "project" ? "declined" : "approved"
+  )
+  const run = () =>
+    p.run(
+      root,
+      candidates,
+      async (server, skipped) => ({ pid: server.pid, skipped }),
+      { approve }
+    )
+  const first = await run()
+  const second = await run()
+  expect(second.pid).toBe(first.pid)
+  expect(second.skipped).toEqual([{ definition: project, outcome: "declined" }])
+})
+
+test("予備の候補が稼働中に、承認の要らない定義と起動に失敗した定義は試し直さない", async () => {
+  const p = pool()
+  const root = mkdir()
+  const project = def("a", ["--fail=exit"], { source: "project" })
+  const candidates = [def("bad", ["--fail=exit"]), project, def("b")]
+  const { approve, calls } = sequence("cancelled", "approved")
+  const name = () => p.run(root, candidates, async (s) => s.name, { approve })
+  expect(await name()).toBe("b")
+  expect(calls).toEqual(["bad", "a", "b"])
+  // 2回目に承認されて起動に失敗する。3回目は尋ねも試しもしない
+  expect(await name()).toBe("b")
+  expect(calls).toEqual(["bad", "a", "b", "a"])
+  expect(await name()).toBe("b")
+  expect(calls).toEqual(["bad", "a", "b", "a"])
+})
+
+test("同じ内容の定義が2つ並ぶと、1回の呼び出しで approve を1回だけ呼び、取り消した定義を起動しない", async () => {
+  const p = pool()
+  const log = path.join(mkdir(), "a.jsonl")
+  const local = def("a", [`--log=${log}`], { source: "projectLocal" })
+  const project = def("a", [`--log=${log}`], { source: "project" })
+  const { approve, calls } = sequence("cancelled", "approved")
+  const result = await p.run(
+    mkdir(),
+    [local, project, def("b")],
+    async (server, skipped) => ({ name: server.name, skipped }),
+    { approve }
+  )
+  expect(result.name).toBe("b")
+  expect(calls).toEqual(["a", "b"])
+  expect(result.skipped).toEqual([
+    { definition: local, outcome: "cancelled" },
+    { definition: project, outcome: "cancelled" }
+  ])
   expect(fs.existsSync(log)).toBe(false)
 })

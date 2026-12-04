@@ -113,6 +113,26 @@ describe("鍵と文面", () => {
     expect(m).toContain("\\u009b")
   })
 
+  test("approvalMessage は、見えない文字と向きを変える文字を、種類を問わず置き換える", () => {
+    const points = [
+      0x061c, 0x200b, 0x200d, 0x2060, 0xfeff, 0x00ad, 0x3164, 0x115f, 0xffa0,
+      0xe0041, 0xe000, 0xd800
+    ]
+    for (const point of points) {
+      const c = String.fromCodePoint(point)
+      const m = approvalMessage(def({ name: `x${c}y`, command: `c${c}d` }))
+      expect(m.includes(c), point.toString(16)).toBe(false)
+    }
+    // BMP の外は、サロゲートペアの2つのエスケープになる
+    const tag = approvalMessage(def({ name: String.fromCodePoint(0xe0041) }))
+    expect(tag.toLowerCase()).toContain("udb40")
+    expect(tag.toLowerCase()).toContain("udc41")
+    // ふつうの文字はそのまま見せる
+    expect(approvalMessage(def({ name: "日本語 é 😀" }))).toContain(
+      "日本語 é 😀"
+    )
+  })
+
   test("approvalStorePath は CLAUDE_PLUGIN_DATA を優先し、無ければ設定のディレクトリを使う", () => {
     expect(
       approvalStorePath({ CLAUDE_PLUGIN_DATA: "/d", CLAUDE_CONFIG_DIR: "/c" })
@@ -222,6 +242,25 @@ describe("尋ねる", () => {
     expect(messages).toHaveLength(1)
   })
 
+  test("承認の答えの前後に始まった check は、もう一度尋ねない", async () => {
+    for (let round = 0; round < 40; round++) {
+      const s = join(dir, `round-${round}`, "approvals.json")
+      const { ask, messages } = fakeAsk("approved")
+      const a = new Approvals(s, ask)
+      let done = false
+      const first = a.check(def(), MAIN).finally(() => {
+        done = true
+      })
+      const others: Promise<ApprovalOutcome>[] = []
+      while (!done) {
+        others.push(a.check(def(), MAIN))
+        await new Promise((r) => setImmediate(r))
+      }
+      await Promise.all([first, ...others])
+      expect(messages).toHaveLength(1)
+    }
+  })
+
   test("鍵の違う定義への同時の check は、それぞれ尋ね、両方が記録に残る", async () => {
     const { ask, messages } = fakeAsk("approved")
     const a = new Approvals(store, ask)
@@ -283,6 +322,15 @@ describe("記録", () => {
         approvalKey(MAIN, def())
       ])
     }
+  })
+
+  test("記録のパスが読めないものなら、退避してから書く", async () => {
+    const { mkdirSync, statSync } = await import("node:fs")
+    mkdirSync(store, { recursive: true })
+    const { ask } = fakeAsk("approved")
+    expect(await new Approvals(store, ask).check(def(), MAIN)).toBe("approved")
+    expect(statSync(`${store}.broken`).isDirectory()).toBe(true)
+    expect(Object.keys(readStore().approved)).toHaveLength(1)
   })
 
   test("壊れた記録は、断っただけでは退避しない", async () => {
