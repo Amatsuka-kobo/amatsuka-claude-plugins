@@ -40778,7 +40778,8 @@ var SymbolTools = class {
     );
     if (text2.trim() === "")
       return { lines: [`${call.symbol} \u306E\u60C5\u5831\u306F\u7121\u3044`], empty: true };
-    return { lines: quoted(text2), retry: text2.includes(LOADING) };
+    const trimmed = text2.replace(/^(?:[^\S\n]*\n)+/, "").trimEnd();
+    return { lines: quoted(trimmed), retry: text2.includes(LOADING) };
   }
   hover(args) {
     return this.run(args.file, args, [HOVER], async (call) => {
@@ -40900,7 +40901,14 @@ var SymbolTools = class {
       if (!isObject4(entry) || !isObject4(entry[key])) throw new SymbolsError();
       const symbol2 = entry[key];
       lines.push(await symbolLine(call, symbol2, itemUri));
-      const sites = Array.isArray(entry.fromRanges) ? entry.fromRanges : [];
+      const seen = /* @__PURE__ */ new Set();
+      const sites = (Array.isArray(entry.fromRanges) ? entry.fromRanges : []).filter((site) => {
+        const { start } = readRange(site);
+        const at = `${start.line}:${start.character}`;
+        if (seen.has(at)) return false;
+        seen.add(at);
+        return true;
+      });
       if (sites.length === 0) continue;
       const uri = key === "from" && typeof symbol2.uri === "string" ? symbol2.uri : itemUri;
       lines.push("    \u547C\u3073\u51FA\u3057\u306E\u4F4D\u7F6E");

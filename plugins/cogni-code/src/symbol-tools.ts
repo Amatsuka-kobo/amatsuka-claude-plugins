@@ -458,7 +458,9 @@ export class SymbolTools {
     )
     if (text.trim() === "")
       return { lines: [`${call.symbol} の情報は無い`], empty: true }
-    return { lines: quoted(text), retry: text.includes(LOADING) }
+    // 先頭と末尾の空の行は、載せない。先頭の行の字下げは残す
+    const trimmed = text.replace(/^(?:[^\S\n]*\n)+/, "").trimEnd()
+    return { lines: quoted(trimmed), retry: text.includes(LOADING) }
   }
 
   hover(args: PositionArgs): Promise<string> {
@@ -602,7 +604,17 @@ export class SymbolTools {
       if (!isObject(entry) || !isObject(entry[key])) throw new SymbolsError()
       const symbol = entry[key]
       lines.push(await symbolLine(call, symbol, itemUri))
-      const sites = Array.isArray(entry.fromRanges) ? entry.fromRanges : []
+      // 始まりが同じ範囲を、1度だけ書く。実測では、tsc が、同じ呼び出しに範囲を2つ返す
+      const seen = new Set<string>()
+      const sites = (
+        Array.isArray(entry.fromRanges) ? entry.fromRanges : []
+      ).filter((site) => {
+        const { start } = readRange(site)
+        const at = `${start.line}:${start.character}`
+        if (seen.has(at)) return false
+        seen.add(at)
+        return true
+      })
       if (sites.length === 0) continue
       const uri =
         key === "from" && typeof symbol.uri === "string" ? symbol.uri : itemUri

@@ -308,6 +308,20 @@ describe("hover", () => {
     expect(lines[0]).toBe("索引の作成中で、結果が欠けているかもしれない")
   })
 
+  test("本文の先頭と末尾の空の行を、載せない", async () => {
+    const s = setup({
+      replies: {
+        "textDocument/hover": [
+          { result: { contents: { value: "\n \n  a\n\nb\n\n  \n" } } }
+        ]
+      }
+    })
+    const file = s.write("a.txt", TEXT)
+    expect(
+      body(await s.tools.hover({ file, line: 3, symbol: "foo" })).slice(1)
+    ).toEqual(["  |   a", "  | ", "  | b"])
+  })
+
   test("空なら、情報が無い旨を返す", async () => {
     const s = setup({ replies: { "textDocument/hover": [{ result: null }] } })
     const file = s.write("a.txt", TEXT)
@@ -778,6 +792,32 @@ describe("call_hierarchy", () => {
       "    呼び出しの位置",
       `    ${file}:4:5`,
       "        foo(foo)"
+    ])
+  })
+
+  test("始まりが同じ呼び出しの位置を、1度だけ書く", async () => {
+    const s = setup({
+      replies: {
+        "callHierarchy/incomingCalls": [
+          {
+            result: [
+              {
+                from: item("c", "file:///none/a.txt"),
+                fromRanges: [range(2, 0, 3), range(2, 0, 8), range(3, 0, 3)]
+              }
+            ]
+          }
+        ],
+        "callHierarchy/outgoingCalls": [{ result: [] }]
+      }
+    })
+    const file = s.write("a.txt", TEXT)
+    const lines = body(
+      await s.tools.callHierarchy({ file, line: 3, symbol: "foo" })
+    )
+    expect(lines.filter((l) => l.startsWith("    /none/a.txt:"))).toEqual([
+      "    /none/a.txt:3:1",
+      "    /none/a.txt:4:1"
     ])
   })
 
