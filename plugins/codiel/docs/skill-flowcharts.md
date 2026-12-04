@@ -268,7 +268,7 @@ digraph scripting_tests {
   env_fail [label="環境の失敗として\n最終の返答の報告に挙げる\n(Red にも NG にも数えない)", shape=box, style=filled, fillcolor="#fff2cc"];
   test_bug [label="テストの記述の誤りを\n直して再実行", shape=box];
   red_ok [label="未実装による失敗\n= Red(期待どおり)", shape=box];
-  tidy_after [label="書いた後の整理\nそのファイルの準備コードの重複を整理\n(制約は scripting-tests の「書いた後の整理」)\nテストごとの結果と失敗の理由が同じなら\n整理だけをコミット", shape=box];
+  tidy_after [label="書いた後の整理\nそのファイルの準備コードの重複を整理\n(どのテストの本体も実行されないときと\nRed の対象でないテストが失敗しているときは整理しない)\n(制約は scripting-tests の「書いた後の整理」)\nテストごとの結果と失敗の理由が同じなら\n整理だけをコミット", shape=box];
   cases_wrong [label="Red の対象なのに通った\n(期待結果を検出していてなお通る)\n=> cases.md の誤りとして記録\n(cases.md は書き換えない)", shape=box, style=filled, fillcolor="#ffe0b3"];
   record_tests [label="spec.md の frontmatter tests に\nテストファイルのパスを Edit で追記", shape=box];
   commit [label="worktree の中で\ncodiel(test-code): ... とコミット", shape=box];
