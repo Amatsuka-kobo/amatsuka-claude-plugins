@@ -1,0 +1,344 @@
+import { execFileSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { afterEach, describe, expect, test } from "vitest"
+import { Context, type OpenDocument } from "../context.js"
+import {
+  type Diagnostic,
+  Diagnostics,
+  DiagnosticsError,
+  type DiagnosticsResult
+} from "../diagnostics.js"
+import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
+
+const FAKE = fileURLToPath(
+  new URL("../testing/fake-language-server.mjs", import.meta.url)
+)
+const T: Timings = {
+  ...DEFAULT_TIMINGS,
+  startupMs: 2000,
+  requestMs: 1000,
+  stopStepMs: 100,
+  retryDelayMs: 10,
+  gitMs: 5000,
+  rootsMs: 100,
+  registrationMs: 300,
+  pushSettleMs: 50,
+  pushWaitMs: 300,
+  pushBudgetMs: 700
+}
+
+const contexts: Context[] = []
+const dirs: string[] = []
+
+afterEach(async () => {
+  await Promise.all(contexts.splice(0).map((c) => c.stop()))
+  for (const dir of dirs.splice(0))
+    fs.rmSync(dir, { recursive: true, force: true })
+})
+
+function mkdir(): string {
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cogni-diag-"))
+  )
+  dirs.push(dir)
+  return dir
+}
+
+type LogEntry = { in?: { method: string; params: Record<string, unknown> } }
+
+/** 偽の言語サーバーを .txt に対応させたユーザーの設定で、Context と Diagnostics を作る */
+function setup(args: string[], timings: Timings = T) {
+  const root = mkdir()
+  const env = { ...process.env }
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+    delete env[key]
+  execFileSync("git", ["init", "-b", "main"], {
+    cwd: root,
+    env,
+    stdio: "ignore"
+  })
+  const logPath = path.join(mkdir(), "log.jsonl")
+  const userDir = mkdir()
+  fs.writeFileSync(
+    path.join(userDir, "cogni-code.json"),
+    JSON.stringify({
+      lspServers: {
+        fake: {
+          command: process.execPath,
+          args: [FAKE, `--log=${logPath}`, ...args],
+          extensionToLanguage: { ".txt": "plaintext" }
+        }
+      }
+    })
+  )
+  const context = new Context(
+    { listRoots: async () => [root], onChanged() {} },
+    { CLAUDE_CONFIG_DIR: userDir, CLAUDE_PLUGIN_DATA: mkdir() },
+    timings,
+    async () => "approved"
+  )
+  contexts.push(context)
+  const diagnostics = new Diagnostics(timings)
+  const write = (name: string, text: string): string => {
+    const file = path.join(root, name)
+    fs.writeFileSync(file, text)
+    return file
+  }
+  const withDoc = <R>(file: string, fn: (doc: OpenDocument) => Promise<R>) =>
+    context.withDocument(file, fn)
+  /** 診断を取る。elapsed は collect だけにかかった時間 */
+  const collect = (file: string, remainingMs = timings.pushBudgetMs) =>
+    withDoc(file, async (doc) => {
+      const budget = { remainingMs }
+      const began = Date.now()
+      const result = await diagnostics.collect(doc, budget)
+      return { ...result, elapsed: Date.now() - began, budget }
+    })
+  const choose = (file: string) =>
+    withDoc(file, async (doc) => {
+      const began = Date.now()
+      const method = await diagnostics.chooseMethod(doc.server)
+      return { method, elapsed: Date.now() - began }
+    })
+  const received = (method: string) =>
+    (fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as LogEntry)
+      .filter((e) => e.in?.method === method)
+      .map((e) => e.in?.params as Record<string, unknown>)
+  return { root, write, withDoc, collect, choose, received, diagnostics }
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+async function until(cond: () => boolean, ms = 2000): Promise<void> {
+  const deadline = Date.now() + ms
+  while (!cond()) {
+    if (Date.now() > deadline) throw new Error("条件が満たされなかった")
+    await sleep(10)
+  }
+}
+const brief = (r: DiagnosticsResult) =>
+  r.diagnostics.map((d: Diagnostic) => `${d.line}:${d.column} ${d.severity}`)
+const FACE = String.fromCodePoint(0x1f600)
+
+describe("方法の選択", () => {
+  test("diagnosticProvider があれば pull を選ぶ", async () => {
+    const s = setup(["--diag=static"])
+    expect((await s.choose(s.write("a.txt", "x"))).method).toBe("pull")
+  })
+
+  test("textDocument/diagnostic が動的に登録されていれば pull を選ぶ", async () => {
+    const s = setup(["--diag=dynamic"])
+    expect((await s.choose(s.write("a.txt", "x"))).method).toBe("pull")
+  })
+
+  test("typescript.tsserverRequest があれば tsserver を選ぶ", async () => {
+    const s = setup(["--diag=tsserver"])
+    expect((await s.choose(s.write("a.txt", "x"))).method).toBe("tsserver")
+  })
+
+  test("diagnosticProvider と tsserverRequest の両方があれば pull を選ぶ", async () => {
+    const s = setup(["--diag=static", "--diag=tsserver"])
+    expect((await s.choose(s.write("a.txt", "x"))).method).toBe("pull")
+  })
+
+  test("どちらも無ければ push を選ぶ", async () => {
+    const s = setup(["--diag=push"])
+    expect((await s.choose(s.write("a.txt", "x"))).method).toBe("push")
+  })
+
+  test("最初の呼び出しでは、動的な登録を registrationMs まで待ってから選ぶ", async () => {
+    const s = setup(["--diag=dynamic", "--diag-register-delay=100"])
+    const r = await s.choose(s.write("a.txt", "x"))
+    expect(r.method).toBe("pull")
+    expect(r.elapsed).toBeLessThan(T.registrationMs)
+  })
+
+  test("登録が届かなければ、registrationMs だけ待って push を選ぶ", async () => {
+    const s = setup([])
+    const r = await s.choose(s.write("a.txt", "x"))
+    expect(r.method).toBe("push")
+    expect(r.elapsed).toBeGreaterThanOrEqual(T.registrationMs - 20)
+  })
+
+  test("2回目の呼び出しでは、登録を待たない", async () => {
+    const s = setup([])
+    const file = s.write("a.txt", "x")
+    await s.choose(file)
+    const second = await s.choose(file)
+    expect(second.method).toBe("push")
+    expect(second.elapsed).toBeLessThan(100)
+  })
+
+  test("tsserver を選べるときは、最初の呼び出しでも登録を待たない", async () => {
+    const s = setup(["--diag=tsserver"])
+    expect((await s.choose(s.write("a.txt", "x"))).elapsed).toBeLessThan(100)
+  })
+
+  test("登録が解除された後は push を選び、登録し直されたら pull を選ぶ", async () => {
+    const s = setup(["--diag=dynamic"])
+    const file = s.write("a.txt", "x")
+    const methods = await s.withDoc(file, async (doc) => {
+      const seen = [await s.diagnostics.chooseMethod(doc.server)]
+      doc.server.notify("$/test/unregister-diag", {})
+      await until(() => !doc.server.hasRegistration("textDocument/diagnostic"))
+      seen.push(await s.diagnostics.chooseMethod(doc.server))
+      doc.server.notify("$/test/register", {})
+      await until(() => doc.server.hasRegistration("textDocument/diagnostic"))
+      seen.push(await s.diagnostics.chooseMethod(doc.server))
+      return seen
+    })
+    expect(methods).toEqual(["pull", "push", "pull"])
+  })
+})
+
+describe("pull", () => {
+  test("pull は、ERR の行の診断を、1始まりの行と符号位置の列で返す", async () => {
+    const s = setup(["--diag=static"])
+    const r = await s.collect(s.write("a.txt", `ok\nあ${FACE} ERR`))
+    expect(r.method).toBe("pull")
+    expect(r.status).toBe("ok")
+    expect(r.diagnostics).toEqual([
+      {
+        line: 2,
+        column: 4,
+        severity: "error",
+        message: `bad: あ${FACE} ERR`,
+        code: "E1",
+        source: "fake"
+      }
+    ])
+  })
+
+  test("pull は、エラーの無いファイルに status ok と空の配列を返す", async () => {
+    const s = setup(["--diag=static"])
+    const r = await s.collect(s.write("a.txt", "fine"))
+    expect(r.status).toBe("ok")
+    expect(r.diagnostics).toEqual([])
+    expect(r.elapsed).toBeLessThan(T.pushSettleMs + 200)
+  })
+
+  test("pull は、要求に previousResultId を付けない", async () => {
+    const s = setup(["--diag=static"])
+    const file = s.write("a.txt", "ERR")
+    await s.collect(file)
+    await s.collect(file)
+    const sent = s.received("textDocument/diagnostic")
+    expect(sent).toHaveLength(2)
+    for (const params of sent)
+      expect(Object.keys(params)).toEqual(["textDocument"])
+  })
+
+  test("pull は、kind が unchanged の応答を DiagnosticsError にする", async () => {
+    const s = setup(["--diag=static", "--diag-unchanged"])
+    await expect(s.collect(s.write("a.txt", "ERR"))).rejects.toBeInstanceOf(
+      DiagnosticsError
+    )
+  })
+
+  test("pull は、items が配列でない応答を DiagnosticsError にする", async () => {
+    const s = setup(["--diag=static", "--diag-bad-items"])
+    await expect(s.collect(s.write("a.txt", "ERR"))).rejects.toBeInstanceOf(
+      DiagnosticsError
+    )
+  })
+
+  test("severity の1〜4が error・warning・info・hint になり、無ければ error になる", async () => {
+    const s = setup(["--diag=static"])
+    const r = await s.collect(s.write("a.txt", "ERR\nWARN\nINFO\nHINT\nNOSEV"))
+    expect(brief(r)).toEqual([
+      "1:1 error",
+      "2:1 warning",
+      "3:1 info",
+      "4:1 hint",
+      "5:1 error"
+    ])
+  })
+
+  test("code が数値でも文字列として返る", async () => {
+    const s = setup(["--diag=static"])
+    const r = await s.collect(s.write("a.txt", "NUMCODE"))
+    expect(r.diagnostics[0].code).toBe("7")
+  })
+
+  test("診断は、行、列の順に並ぶ", async () => {
+    const s = setup(["--diag=static"])
+    const r = await s.collect(s.write("a.txt", "WARN ERR\nERR"))
+    expect(brief(r)).toEqual(["1:1 warning", "1:6 error", "2:1 error"])
+  })
+
+  test("動的に登録した言語サーバーでも、pull で診断を取る", async () => {
+    const s = setup(["--diag=dynamic", "--diag-register-delay=50"])
+    const r = await s.collect(s.write("a.txt", "ERR"))
+    expect(r.method).toBe("pull")
+    expect(brief(r)).toEqual(["1:1 error"])
+  })
+})
+
+describe("tsserver", () => {
+  test("tsserver は、構文・型・提案の3つを取って合わせる", async () => {
+    const s = setup(["--diag=tsserver"])
+    const r = await s.collect(s.write("a.txt", "ERR\nWARN\nHINT"))
+    expect(r.method).toBe("tsserver")
+    expect(r.status).toBe("ok")
+    expect(brief(r)).toEqual(["1:1 error", "2:1 warning", "3:1 hint"])
+    expect(r.diagnostics[0]).toEqual({
+      line: 1,
+      column: 1,
+      severity: "error",
+      message: "bad: ERR",
+      code: "2322"
+    })
+  })
+
+  test("tsserver の arguments は、コマンド名と { file: 絶対パス } の2つ", async () => {
+    const s = setup(["--diag=tsserver"])
+    const file = s.write("a.txt", "x")
+    await s.collect(file)
+    expect(s.received("workspace/executeCommand")).toEqual(
+      [
+        "syntacticDiagnosticsSync",
+        "semanticDiagnosticsSync",
+        "suggestionDiagnosticsSync"
+      ].map((command) => ({
+        command: "typescript.tsserverRequest",
+        arguments: [command, { file }]
+      }))
+    )
+  })
+
+  test("tsserver は、start の中の1始まりの offset を、符号位置の列に直す", async () => {
+    const s = setup(["--diag=tsserver"])
+    const r = await s.collect(s.write("a.txt", `あ${FACE} ERR`))
+    expect(brief(r)).toEqual(["1:4 error"])
+  })
+
+  test("tsserver は、エラーの無いファイルに status ok と空の配列を返す", async () => {
+    const s = setup(["--diag=tsserver"])
+    const r = await s.collect(s.write("a.txt", "fine"))
+    expect(r.status).toBe("ok")
+    expect(r.diagnostics).toEqual([])
+  })
+
+  test("tsserver は、body の無い応答を DiagnosticsError にする", async () => {
+    const s = setup(["--diag=tsserver", "--diag-no-body"])
+    await expect(s.collect(s.write("a.txt", "ERR"))).rejects.toBeInstanceOf(
+      DiagnosticsError
+    )
+  })
+
+  test("category の error・warning・suggestion・message が error・warning・hint・info になる", async () => {
+    const s = setup(["--diag=tsserver"])
+    const r = await s.collect(s.write("a.txt", "ERR\nWARN\nHINT\nMSG"))
+    expect(brief(r)).toEqual([
+      "1:1 error",
+      "2:1 warning",
+      "3:1 hint",
+      "4:1 info"
+    ])
+  })
+})
