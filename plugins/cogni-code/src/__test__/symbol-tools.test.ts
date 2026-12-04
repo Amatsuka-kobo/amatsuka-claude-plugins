@@ -854,3 +854,229 @@ describe("call_hierarchy", () => {
     expect(lines.at(-1)).toBe("呼び出し先 0件")
   })
 })
+
+describe("inspect", () => {
+  const FOUR = [
+    "textDocument/hover",
+    "textDocument/definition",
+    "textDocument/references",
+    "textDocument/implementation"
+  ]
+  const at = (file: string) => ({ file, line: 3, symbol: "foo" })
+
+  test("型とドキュメント・定義・参照・実装を、1回で返す", async () => {
+    const s = setup()
+    const file = s.write("a.txt", "def foo\n  body\nfoo()\n")
+    expect(body(await s.tools.inspect(at(file)))).toEqual([
+      "型とドキュメント",
+      "  | type of foo",
+      "  | ",
+      "  | doc line",
+      "定義 1件",
+      `${file}:1:5`,
+      "    def foo",
+      "      body",
+      "    foo()",
+      "参照 2件",
+      `${file}:1:5`,
+      "    def foo",
+      `${file}:3:1`,
+      "    foo()",
+      "実装 1件",
+      `${file}:1:5`,
+      "    def foo"
+    ])
+  })
+
+  test("4つのリクエストを並列に送り、やり直しが無ければ、診断の要求を1回だけ先に送る", async () => {
+    const s = setup({
+      args: [
+        "--diag=static",
+        "--lsp=all",
+        ...FOUR.map((method) => `--slow=${method}:300`)
+      ]
+    })
+    const file = s.write("a.txt", TEXT)
+    const began = Date.now()
+    await s.tools.inspect(at(file))
+    expect(Date.now() - began).toBeLessThan(900)
+    const methods = s.methods()
+    expect(methods[0]).toBe("textDocument/diagnostic")
+    expect([...methods.slice(1)].sort()).toEqual([...FOUR].sort())
+  })
+
+  test("定義の本文は、LocationLink の targetRange の範囲を返す", async () => {
+    const s0 = setup()
+    const other = s0.write("b.txt", "x\ndef far\n  one\n  two\nafter\n")
+    const result = [
+      {
+        targetUri: pathToFileURL(other).href,
+        targetRange: range(1, 0, 5),
+        targetSelectionRange: range(1, 4, 7)
+      }
+    ]
+    result[0].targetRange.end.line = 3
+    const s = setup({ replies: { "textDocument/definition": [{ result }] } })
+    const lines = body(await s.tools.inspect(at(s.write("a.txt", TEXT))))
+    const from = lines.indexOf("定義 1件")
+    expect(lines.slice(from, from + 6)).toEqual([
+      "定義 1件",
+      `${other}:2:5`,
+      "    def far",
+      "      one",
+      "      two",
+      "参照 4件"
+    ])
+  })
+
+  test("定義の本文は、範囲が無ければ、定義の行から40行までを返す", async () => {
+    const s = setup()
+    const text = `def foo\n${Array.from({ length: 60 }, (_, i) => `l${i}`).join("\n")}\nfoo()\n`
+    const file = s.write("a.txt", text)
+    const lines = body(await s.tools.inspect({ file, line: 62, symbol: "foo" }))
+    const from = lines.indexOf("定義 1件")
+    const to = lines.findIndex((l) => l.startsWith("参照 "))
+    // 位置の1行と、本文の40行
+    expect(to - from - 1).toBe(41)
+    expect(lines[to - 1]).toBe("    l38")
+  })
+
+  test("定義の本文は、範囲が40行を超えたら打ち切り、全体の行数を書く", async () => {
+    const s0 = setup()
+    const file0 = s0.write(
+      "b.txt",
+      Array.from({ length: 80 }, (_, i) => `l${i}`).join("\n")
+    )
+    const full = range(0, 0)
+    full.end.line = 59
+    const result = [
+      {
+        targetUri: pathToFileURL(file0).href,
+        targetRange: full,
+        targetSelectionRange: range(0, 0)
+      }
+    ]
+    const s = setup({ replies: { "textDocument/definition": [{ result }] } })
+    const lines = body(await s.tools.inspect(at(s.write("a.txt", TEXT))))
+    const to = lines.findIndex((l) => l.startsWith("参照 "))
+    expect(lines[to - 2]).toBe("    l39")
+    expect(lines[to - 1]).toBe("    …(40行で打ち切り。全60行)")
+  })
+
+  test("定義が複数あれば、本文は先頭の1件だけに添える", async () => {
+    const s = setup()
+    const file = s.write("a.txt", "def foo\n  body\ndef foo\nfoo()\n")
+    const lines = body(await s.tools.inspect({ file, line: 4, symbol: "foo" }))
+    const from = lines.indexOf("定義 2件")
+    const to = lines.findIndex((l) => l.startsWith("参照 "))
+    expect(lines.slice(from + 1, to)).toEqual([
+      `${file}:1:5`,
+      "    def foo",
+      "      body",
+      "    def foo",
+      "    foo()",
+      `${file}:3:5`,
+      "    def foo"
+    ])
+  })
+
+  test("参照は、件数と先頭の20件を返す", async () => {
+    const s = setup({ args: ["--diag=static", "--lsp=all", "--refs=30"] })
+    const file = s.write("a.txt", "def foo\nfoo()\n")
+    const lines = body(await s.tools.inspect({ file, line: 2, symbol: "foo" }))
+    const from = lines.indexOf("参照 32件(先頭の20件)")
+    const to = lines.findIndex((l) => l.startsWith("実装 "))
+    expect(from).toBeGreaterThan(0)
+    expect(to - from - 1).toBe(40)
+  })
+
+  test("一部が失敗したら、その部分に理由を書き、残りを返す", async () => {
+    const s = setup({ replies: { "textDocument/references": [BOOM] } })
+    const lines = body(await s.tools.inspect(at(s.write("a.txt", TEXT))))
+    expect(lines).toContain("型とドキュメント")
+    expect(lines).toContain("定義 1件")
+    expect(lines).toContain("実装 1件")
+    expect(lines.find((l) => l.startsWith("参照"))).toMatch(
+      /^参照: エラー: .*boom/
+    )
+  })
+
+  test("対応しない操作は、その部分に書き、残りを返す", async () => {
+    const s = setup({
+      args: ["--diag=static", "--lsp=hover", "--lsp=definition"]
+    })
+    const lines = body(await s.tools.inspect(at(s.write("a.txt", TEXT))))
+    expect(lines).toContain("型とドキュメント")
+    expect(lines).toContain("定義 1件")
+    expect(lines).toContain(
+      "参照: 言語サーバー fake0 は references に対応していない"
+    )
+    expect(lines).toContain(
+      "実装: 言語サーバー fake0 は implementation に対応していない"
+    )
+    expect(s.received("textDocument/references")).toHaveLength(0)
+    expect(s.received("textDocument/implementation")).toHaveLength(0)
+  })
+
+  test("全部が失敗しても、どれにも対応していなくても、見出しと各部分の理由を返す", async () => {
+    const failing = setup({
+      replies: Object.fromEntries(FOUR.map((method) => [method, [BOOM]]))
+    })
+    const failed = body(
+      await failing.tools.inspect(at(failing.write("a.txt", TEXT)))
+    )
+    expect(failed).toHaveLength(4)
+    for (const line of failed) expect(line).toMatch(/: エラー: .*boom/)
+    const none = setup({ args: ["--diag=static"] })
+    const text = await none.tools.inspect(at(none.write("a.txt", TEXT)))
+    expect(text.split("\n")[1]).toMatch(/^言語サーバー: fake0/)
+    expect(body(text)).toEqual([
+      "型とドキュメント: 言語サーバー fake0 は hover に対応していない",
+      "定義: 言語サーバー fake0 は definition に対応していない",
+      "参照: 言語サーバー fake0 は references に対応していない",
+      "実装: 言語サーバー fake0 は implementation に対応していない"
+    ])
+  })
+
+  test("空の結果は、その部分に、見つからない旨を書く", async () => {
+    const s = setup({
+      replies: {
+        "textDocument/hover": [{ result: null }],
+        "textDocument/definition": [{ result: [] }],
+        "textDocument/references": [{ result: null }],
+        "textDocument/implementation": [{ result: [] }]
+      }
+    })
+    expect(body(await s.tools.inspect(at(s.write("a.txt", TEXT))))).toEqual([
+      "型とドキュメント: 情報は無い",
+      '"foo" の定義は見つからない',
+      '"foo" の参照は見つからない',
+      '"foo" の実装は見つからない'
+    ])
+  })
+
+  test("hover に (loading...) が含まれていたら、診断の要求から1回やり直し、4つとも取り直す", async () => {
+    const s = setup({
+      args: ["--diag=static", "--lsp=all", "--hover-loading=1"]
+    })
+    const text = await s.tools.inspect(at(s.write("a.txt", TEXT)))
+    for (const method of [...FOUR, "textDocument/diagnostic"])
+      expect(s.received(method), method).toHaveLength(2)
+    expect(text).not.toContain("(loading...)")
+    expect(text).not.toContain("欠けているかもしれない")
+  })
+
+  test("定義の本文で、結果の行を偽装できない", async () => {
+    const s = setup()
+    const file = s.write(
+      "a.txt",
+      "def foo\n参照 99件\n/abs/evil.ts:1:1\n\tx\u000by\nfoo()\n"
+    )
+    const lines = body(await s.tools.inspect({ file, line: 5, symbol: "foo" }))
+    const from = lines.indexOf("定義 1件")
+    const to = lines.findIndex((l) => l.startsWith("参照 "))
+    for (const line of lines.slice(from + 2, to))
+      expect(line.startsWith("    ")).toBe(true)
+    expect(lines).toContain("    \tx y".replace("\t", " "))
+  })
+})

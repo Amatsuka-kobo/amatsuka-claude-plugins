@@ -19,6 +19,7 @@ import {
   errorLines,
   headerLines,
   infoOf,
+  MAX_LINE_CHARS,
   MAX_OUTPUT_CHARS,
   oneLine,
   serverLabel,
@@ -220,6 +221,40 @@ async function symbolLine(
   return `${position} ${symbolLabel(value)}`
 }
 
+/** inspect で返す参照の上限 */
+const MAX_INSPECT_REFERENCES = 20
+/** inspect で返す定義の本文の行の上限 */
+const MAX_BODY_LINES = 40
+/** 行の内容のうち、整形のために処理する先頭の長さ */
+const SCAN_CHARS = 65_536
+
+/**
+ * 定義の位置と、その本文。
+ * 本文は、言語サーバーが定義の全体の範囲(full)を返したときはその範囲を、返さなかったときは定義の行から、上限の行数まで返す。
+ * 字下げを保ち、各行の先頭に4文字の字下げを付ける。ファイルの内容で、結果の行を偽装できなくする
+ */
+async function definitionBody(call: Call, target: Target): Promise<string[]> {
+  const head = await positionText(call.reader, target.uri, target.range.start)
+  const { path: file, lines } = await call.reader.read(target.uri)
+  if (file === undefined || !lines) return [head]
+  // ファイルが改行で終わるとき、最後の空の要素は、行に数えない
+  const count = lines.at(-1) === "" ? lines.length - 1 : lines.length
+  const start = (target.full ?? target.range).start.line
+  const end = target.full
+    ? Math.min(target.full.end.line, count - 1)
+    : count - 1
+  if (start > end) return [head]
+  const total = end - start + 1
+  const out = [head]
+  for (let i = start; i < start + Math.min(total, MAX_BODY_LINES); i++)
+    out.push(
+      `    ${oneLine(lines[i].slice(0, SCAN_CHARS), MAX_LINE_CHARS).trimEnd()}`
+    )
+  if (target.full && total > MAX_BODY_LINES)
+    out.push(`    …(${MAX_BODY_LINES}行で打ち切り。全${total}行)`)
+  return out
+}
+
 /** 対応の有無。initialize の応答の capabilities で判定する */
 function supports(doc: OpenDocument, operation: Operation): boolean {
   const capabilities = doc.server.capabilities as Record<string, unknown>
@@ -373,22 +408,22 @@ export class SymbolTools {
     }
   }
 
-  private async hoverLines(call: Call): Promise<Outcome> {
+  private async hoverLines(call: Call): Promise<Outcome & { empty?: boolean }> {
     const text = hoverText(
       await call.doc.server.request<unknown>(
         "textDocument/hover",
         this.at(call)
       )
     )
-    if (text.trim() === "") return { lines: [`${call.symbol} の情報は無い`] }
+    if (text.trim() === "")
+      return { lines: [`${call.symbol} の情報は無い`], empty: true }
     return { lines: quoted(text), retry: text.includes(LOADING) }
   }
 
   hover(args: PositionArgs): Promise<string> {
     return this.run(args.file, args, [HOVER], async (call) => {
       const outcome = await this.hoverLines(call)
-      if (outcome.lines.length === 1 && !outcome.lines[0].startsWith("  | "))
-        return outcome
+      if (outcome.empty) return outcome
       const head = `hover ${await positionText(
         call.reader,
         call.doc.uri,
@@ -582,6 +617,94 @@ export class SymbolTools {
         else lines.push(failedPart(parts[index][0], result.reason))
       }
       return { lines }
+    })
+  }
+
+  /**
+   * 型とドキュメント、定義の位置と本文、参照、実装を、1回で返す。
+   * 4つのリクエストを並列に送る。一部が失敗したときと、言語サーバーが対応しないときは、その部分に理由を書き、残りを返す
+   */
+  inspect(args: PositionArgs): Promise<string> {
+    return this.run(args.file, args, undefined, async (call) => {
+      const { doc } = call
+      const ask = (method: string, extra: Record<string, unknown> = {}) =>
+        doc.server.request<unknown>(method, { ...this.at(call), ...extra })
+      let retry = false
+      const parts: [string, Operation, () => Promise<string[]>][] = [
+        [
+          "型とドキュメント",
+          HOVER,
+          async () => {
+            const hover = await this.hoverLines(call)
+            retry = hover.retry === true
+            return hover.empty
+              ? ["型とドキュメント: 情報は無い"]
+              : ["型とドキュメント", ...hover.lines]
+          }
+        ],
+        [
+          "定義",
+          DEFINITION,
+          async () => {
+            const targets = readTargets(await ask("textDocument/definition"))
+            if (targets.length === 0)
+              return [`${call.symbol} の定義は見つからない`]
+            const lines = [countText("定義", targets.length, MAX_TARGETS)]
+            // 本文は、先頭の1件にだけ添える
+            lines.push(...(await definitionBody(call, targets[0])))
+            for (const target of targets.slice(1, MAX_TARGETS))
+              lines.push(...(await locationLines(call.reader, target)))
+            return lines
+          }
+        ],
+        [
+          "参照",
+          REFERENCES,
+          async () => {
+            const targets = readTargets(
+              await ask("textDocument/references", {
+                context: { includeDeclaration: true }
+              })
+            )
+            if (targets.length === 0)
+              return [`${call.symbol} の参照は見つからない`]
+            const shown = targets.slice(0, MAX_INSPECT_REFERENCES)
+            const lines = [
+              targets.length > shown.length
+                ? `参照 ${targets.length}件(先頭の${shown.length}件)`
+                : `参照 ${targets.length}件`
+            ]
+            for (const target of shown)
+              lines.push(...(await locationLines(call.reader, target)))
+            return lines
+          }
+        ],
+        [
+          "実装",
+          IMPLEMENTATION,
+          async () => {
+            const targets = readTargets(
+              await ask("textDocument/implementation")
+            )
+            if (targets.length === 0)
+              return [`${call.symbol} の実装は見つからない`]
+            return listed(call, "実装", targets, MAX_TARGETS)
+          }
+        ]
+      ]
+      const settled = await Promise.allSettled(
+        parts.map(([label, operation, work]) =>
+          supports(doc, operation)
+            ? work()
+            : Promise.resolve([`${label}: ${unsupported(doc, operation)}`])
+        )
+      )
+      const lines: string[] = []
+      for (const [index, result] of settled.entries()) {
+        if (result.status === "fulfilled") lines.push(...result.value)
+        else lines.push(failedPart(parts[index][0], result.reason))
+      }
+      return { lines, retry }
     })
   }
 }
