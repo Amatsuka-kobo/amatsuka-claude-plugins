@@ -8,8 +8,8 @@
   {"id": "triage-skip", "when": "見送", "pick": "見送"},
   {"id": "triage-draft-first", "question": "intent 草案", "pick": "."},
   {"id": "spec-dir-name-first", "question": "e2e/[a-z]+/<", "pick": "."},
-  {"id": "spec-name-first", "question": "仕様の名前は", "pick": "."},
-  {"id": "discuss-final", "question": "design へ進みますか", "pick": "進|確定"},
+  {"id": "spec-name-first", "question": "仕様の名前", "pick": "."},
+  {"id": "discuss-final", "question": "design へ進", "when": "design|確定", "pick": "design|確定"},
   {"id": "recommended", "when": "推奨|Recommended", "pick": "推奨|Recommended"},
   {"id": "proceed", "when": ".", "pick": "続行|続ける|進め|はい|許可|承認|よい|実行"}
 ]
