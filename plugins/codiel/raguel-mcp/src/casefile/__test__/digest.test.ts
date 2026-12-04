@@ -45,17 +45,17 @@ describe("署名", () => {
       "874526f9205a8ef823bb162242dcb223dd356fc97ab1e2b01b033727cf43cf7a"
     )
     expect(d.signature.slice(0, 4)).toEqual([
-      169063135, 230591718, 37588604, 198952518
+      176648587, 127758176, 6256934, 91681988
     ])
-    expect(d.signature.slice(-2)).toEqual([276154998, 29210277])
-    expect(d.signature.reduce((a, b) => a + b, 0)).toBe(25576047555)
+    expect(d.signature.slice(-2)).toEqual([127042377, 78953727])
+    expect(d.signature.reduce((a, b) => a + b, 0)).toBe(24941132424)
 
     const abc = computeDigest("abc")
     expect(abc.sha256).toBe(
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     )
     expect(abc.signature.slice(0, 4)).toEqual([
-      245511616, 2474636465, 3118637631, 3817346540
+      2175426425, 543180772, 2075818274, 4170479162
     ])
   })
 
@@ -65,10 +65,17 @@ describe("署名", () => {
       `${"abcab".repeat(400)}${" 日本語 xyz ".repeat(30)}`
     )
     expect(d.signature.slice(0, 4)).toEqual([
-      192794227, 213546831, 135092688, 434258204
+      9899181, 556789798, 716383544, 209058289
     ])
-    expect(d.signature.slice(-2)).toEqual([159020569, 278591902])
-    expect(d.signature.reduce((a, b) => a + b, 0)).toBe(33771184736)
+    expect(d.signature.slice(-2)).toEqual([643408412, 112116364])
+    expect(d.signature.reduce((a, b) => a + b, 0)).toBe(32746095468)
+  })
+
+  it("同じ本文を続けて渡すと、計算し直さず同じダイジェストを返す", () => {
+    const text = "1 回の評価で同じ本文を何度も渡す"
+    const first = computeDigest(text)
+    expect(computeDigest(text)).toBe(first)
+    expect(computeDigest(`${text}。`)).not.toBe(first)
   })
 
   it("5 コードポイント未満は全体を 1 つの 5-gram として扱う", () => {
@@ -135,6 +142,28 @@ describe("類似度", () => {
       signature: a.signature.map((v, i) => (i < 32 ? v + 1 : v))
     }
     expect(digestSimilarity(a, b)).toBe(96 / 128)
+  })
+
+  it("推定値が 5-gram の厳密な Jaccard 係数から 0.12 以上ずれない", () => {
+    // 決定論の疑似乱数で作った 16 進の本文の一部を置き換え、厳密な値と比べる
+    let s = 1
+    const hex = (n: number) =>
+      Array.from({ length: n }, () => {
+        s = (Math.imul(s, 1103515245) + 12345) >>> 0
+        return (s >>> 24).toString(16).padStart(2, "0")
+      }).join("")
+    const gramSet = (t: string) =>
+      new Set(Array.from({ length: t.length - 4 }, (_, i) => t.slice(i, i + 5)))
+    const a = hex(2000)
+    for (const cut of [200, 600, 1500]) {
+      const b = a.slice(0, a.length - cut) + hex(cut / 2)
+      const ga = gramSet(a)
+      const gb = gramSet(b)
+      const inter = [...ga].filter((g) => gb.has(g)).length
+      const exact = inter / (ga.size + gb.size - inter)
+      const est = digestSimilarity(computeDigest(a), computeDigest(b)) ?? -1
+      expect(Math.abs(est - exact)).toBeLessThan(0.12)
+    }
   })
 
   it("schemaVersion が違うダイジェストは比べず null を返す", () => {

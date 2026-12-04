@@ -7146,11 +7146,11 @@ var require_utils2 = __commonJS({
     };
     exports.basename = (path10, { windows } = {}) => {
       const segs = path10.split(windows ? /[\\/]/ : "/");
-      const last = segs[segs.length - 1];
-      if (last === "") {
+      const last2 = segs[segs.length - 1];
+      if (last2 === "") {
         return segs[segs.length - 2];
       }
-      return last;
+      return last2;
     };
   }
 });
@@ -21611,11 +21611,11 @@ var capitalizeFirstCharacter = (text) => {
 };
 function getUnitTypeFromNumber(number4) {
   const abs = Math.abs(number4);
-  const last = abs % 10;
-  const last2 = abs % 100;
-  if (last2 >= 11 && last2 <= 19 || last === 0)
+  const last2 = abs % 10;
+  const last22 = abs % 100;
+  if (last22 >= 11 && last22 <= 19 || last2 === 0)
     return "many";
-  if (last === 1)
+  if (last2 === 1)
     return "one";
   return "few";
 }
@@ -38688,13 +38688,13 @@ function stripRetiredKeys(raw) {
   const retiredKeys = [];
   for (const path10 of RETIRED_KEYS) {
     const keys = path10.split(".");
-    const last = keys.pop();
+    const last2 = keys.pop();
     let parent = out;
     for (const key of keys) {
       parent = isPlainObject3(parent) ? parent[key] : void 0;
     }
-    if (isPlainObject3(parent) && last in parent) {
-      delete parent[last];
+    if (isPlainObject3(parent) && last2 in parent) {
+      delete parent[last2];
       retiredKeys.push(path10);
     }
   }
@@ -38815,12 +38815,10 @@ import path8 from "node:path";
 
 // src/casefile/digest.ts
 import { createHash as createHash3 } from "node:crypto";
-var DIGEST_SCHEMA_VERSION = 1;
+var DIGEST_SCHEMA_VERSION = 2;
 var NUM_HASHES = 128;
 var GRAM = 5;
 var MASK32 = 4294967295;
-var TWO32 = 4294967296;
-var P = 4294967311;
 var SEED = 1380009813;
 function mulberry32(seed) {
   let s = seed >>> 0;
@@ -38832,14 +38830,10 @@ function mulberry32(seed) {
     return (t ^ t >>> 14) >>> 0;
   };
 }
-var A = [];
-var B = [];
+var S = [];
 {
   const rand = mulberry32(SEED);
-  for (let i = 0; i < NUM_HASHES; i++) {
-    A.push(rand() % (P - 1) + 1);
-    B.push(rand() % P);
-  }
+  for (let i = 0; i < NUM_HASHES; i++) S.push(rand());
 }
 function normalizeText(text) {
   return text.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
@@ -38851,11 +38845,13 @@ function fnv1a32(s) {
   return h;
 }
 function hashAt(i, x) {
-  const a = A[i];
-  const hi = Math.floor(x / 65536);
-  const lo = x % 65536;
-  const ax = (a * hi % P * 65536 + a * lo) % P;
-  return (ax + B[i]) % P % TWO32;
+  let h = (x ^ S[i]) >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 2246822507);
+  h ^= h >>> 13;
+  h = Math.imul(h, 3266489909);
+  h ^= h >>> 16;
+  return h >>> 0;
 }
 function grams(normalized) {
   const cps = Array.from(normalized);
@@ -38866,7 +38862,14 @@ function grams(normalized) {
     out.push(cps.slice(i, i + GRAM).join(""));
   return out;
 }
+var last = null;
 function computeDigest(text) {
+  if (last?.text === text) return last.digest;
+  const digest = computeDigestUncached(text);
+  last = { text, digest };
+  return digest;
+}
+function computeDigestUncached(text) {
   const normalized = normalizeText(text);
   const signature = new Array(NUM_HASHES).fill(MASK32);
   for (const x of new Set(grams(normalized).map(fnv1a32))) {
