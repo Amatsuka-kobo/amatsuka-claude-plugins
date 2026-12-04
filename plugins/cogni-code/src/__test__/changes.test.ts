@@ -85,11 +85,29 @@ test("前の時点で変更済みだったファイルをさらに変えると�
   ])
 })
 
-test("前の時点できれいだった追跡済みのファイルを変えると、type 1で挙がる", async () => {
+test("前の時点で変更の無かった追跡済みのファイルを変えると、type 2で挙がる", async () => {
+  // git の一覧に無くても、ファイルは存在していた。作成として通知すると、tsc --lsp は無視する
   const root = mkRepo()
   expect(await diff(root, () => write(root, "a.txt", "2"))).toEqual([
+    ["a.txt", 2]
+  ])
+})
+
+test("前の時点で消えていたファイルを作り直すと、type 1で挙がる", async () => {
+  const root = mkRepo()
+  fs.rmSync(path.join(root, "a.txt"))
+  expect(await diff(root, () => write(root, "a.txt", "again"))).toEqual([
     ["a.txt", 1]
   ])
+})
+
+test("ステージした新しいファイルが type 1で挙がる", async () => {
+  const root = mkRepo()
+  const changes = await diff(root, () => {
+    write(root, "staged.txt", "x")
+    git(root, "add", "staged.txt")
+  })
+  expect(changes).toEqual([["staged.txt", 1]])
 })
 
 test("新しく作ったファイルが type 1で挙がる", async () => {
@@ -152,9 +170,29 @@ test("HEAD が動いたら、2つのコミットの差分のファイルが挙�
   })
   // コミットの後は作業ツリーがきれいで、git status には何も挙がらない
   expect(changes).toEqual([
-    ["a.txt", 1],
+    ["a.txt", 2],
     ["c.txt", 1]
   ])
+})
+
+test("新しいコミットが加えたファイルを、その後に書き換えていても、type 1で挙がる", async () => {
+  const root = mkRepo()
+  const changes = await diff(root, () => {
+    write(root, "c.txt", "new")
+    git(root, "add", "-A")
+    git(root, "commit", "-m", "second")
+    write(root, "c.txt", "edited")
+  })
+  expect(changes).toEqual([["c.txt", 1]])
+})
+
+test("新しいコミットが消したファイルは、type 3で挙がる", async () => {
+  const root = mkRepo()
+  const changes = await diff(root, () => {
+    git(root, "rm", "-q", "a.txt")
+    git(root, "commit", "-m", "remove")
+  })
+  expect(changes).toEqual([["a.txt", 3]])
 })
 
 test("名前を変えてコミットしたファイルは、古い名前が type 3で挙がる", async () => {

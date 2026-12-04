@@ -38155,52 +38155,71 @@ async function takeSnapshot(root, gitMs) {
     // コミットの無いリポジトリ
     () => ""
   );
-  const relatives = [];
+  const listed = [];
+  const added = /* @__PURE__ */ new Set();
   const entries = status.split("\0");
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     if (entry.length < 4) continue;
-    relatives.push(entry.slice(3));
-    if ("RC".includes(entry[0]) || "RC".includes(entry[1])) {
+    const [index, worktree] = entry;
+    const file2 = path2.join(root, entry.slice(3));
+    listed.push(file2);
+    const renamed = "RC".includes(index) || "RC".includes(worktree);
+    if (index === "?" || index === "A" || renamed) added.add(file2);
+    if (renamed) {
       const old = entries[++i];
-      if (old) relatives.push(old);
+      if (old) listed.push(path2.join(root, old));
     }
   }
   const paths = /* @__PURE__ */ new Map();
   await Promise.all(
-    relatives.map(async (relative2) => {
-      const file2 = path2.join(root, relative2);
+    listed.map(async (file2) => {
       paths.set(file2, await mtimeOf(file2));
     })
   );
-  return { head, paths };
+  return { head, paths, added };
 }
 __name(takeSnapshot, "takeSnapshot");
+async function committedChanges(root, from, to, gitMs) {
+  const result = /* @__PURE__ */ new Map();
+  if (from === to || from === "" || to === "") return result;
+  let out;
+  try {
+    out = await runGit(
+      root,
+      ["diff", "--name-status", "--no-renames", "-z", from, to],
+      gitMs
+    );
+  } catch {
+    return result;
+  }
+  const fields = out.split("\0");
+  for (let i = 0; i + 1 < fields.length; i += 2)
+    if (fields[i + 1]) result.set(path2.join(root, fields[i + 1]), fields[i]);
+  return result;
+}
+__name(committedChanges, "committedChanges");
 async function changedFiles(root, before, after, gitMs) {
-  const candidates = /* @__PURE__ */ new Set();
+  const committed = await committedChanges(root, before.head, after.head, gitMs);
+  const candidates = new Set(committed.keys());
   for (const [file2, mtime] of after.paths)
     if (!before.paths.has(file2) || before.paths.get(file2) !== mtime)
       candidates.add(file2);
   for (const file2 of before.paths.keys())
     if (!after.paths.has(file2)) candidates.add(file2);
-  if (before.head !== after.head && before.head !== "" && after.head !== "") {
-    try {
-      const out = await runGit(
-        root,
-        ["diff", "--name-only", "--no-renames", "-z", before.head, after.head],
-        gitMs
-      );
-      for (const relative2 of out.split("\0"))
-        if (relative2) candidates.add(path2.join(root, relative2));
-    } catch {
-    }
-  }
-  const changes = await Promise.all(
+  const existedBefore = /* @__PURE__ */ __name((file2) => {
+    if (before.paths.has(file2)) return before.paths.get(file2) !== null;
+    if (committed.get(file2) === "A") return false;
+    return !after.added.has(file2);
+  }, "existedBefore");
+  const changes = [];
+  await Promise.all(
     [...candidates].map(async (file2) => {
       const known = after.paths.get(file2);
       const exists = known === void 0 ? await mtimeOf(file2) !== null : known !== null;
-      const type = !exists ? 3 : before.paths.has(file2) ? 2 : 1;
-      return { file: file2, type };
+      const existed = existedBefore(file2);
+      if (exists) changes.push({ file: file2, type: existed ? 2 : 1 });
+      else if (existed) changes.push({ file: file2, type: 3 });
     })
   );
   return changes.sort(
