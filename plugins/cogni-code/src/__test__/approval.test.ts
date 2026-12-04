@@ -121,9 +121,9 @@ describe("鍵と文面", () => {
     )
     const local = head3({ source: "projectLocal" })
     expect(local[0]).toContain(".claude/cogni-code.local.json を確認。")
-    // null は、無いものとして書く
+    // null は、言語サーバーへ送るので、有ると書く
     expect(head3({ settings: null, initializationOptions: null })[2]).toContain(
-      "settings 無、initializationOptions 無。"
+      "settings 有、initializationOptions 有。"
     )
     const bare = head3({ env: undefined, settings: undefined })
     expect(bare[2]).toBe(
@@ -455,6 +455,12 @@ describe("尋ねる", () => {
     await new Promise((r) => setTimeout(r, 400))
     expect(existsSync(store)).toBe(false)
     expect(await a.check(def({ name: "B" }), MAIN)).toBe("timed-out")
+  })
+
+  test("尋ね終えたダイアログの打ち切りの登録を、残さない", async () => {
+    const a = new Approvals(store, fakeAsk("cancelled").ask)
+    for (let i = 0; i < 50; i++) await a.check(def(), MAIN)
+    expect(a.pendingAsks).toBe(0)
   })
 
   test("timed-out は、別のインスタンスではもう一度尋ねる", async () => {

@@ -227,10 +227,11 @@ export class LanguageServer {
     const searchPath = (definition.env?.PATH ?? process.env.PATH ?? "")
       .split(path.delimiter)
       .filter((entry) => path.isAbsolute(entry))
+    // 要素が残らないと、PATH が空になり、カレントディレクトリから探される。node のあるディレクトリを入れる。
+    // node_modules/.bin のスクリプトが node を見つけるためにも要る
+    if (searchPath.length === 0) searchPath.push(path.dirname(process.execPath))
     if (preferLocalBin)
       searchPath.unshift(path.join(root, "node_modules", ".bin"))
-    // 要素が残らないと、PATH が空になり、カレントディレクトリから探される。node のあるディレクトリを入れる
-    if (searchPath.length === 0) searchPath.push(path.dirname(process.execPath))
     const fail = (failure: StartFailure, detail: string) =>
       new StartError(definition.name, definition.command, failure, detail)
     let child: ReturnType<typeof spawn>

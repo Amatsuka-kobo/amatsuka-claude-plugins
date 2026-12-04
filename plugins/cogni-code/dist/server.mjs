@@ -37908,7 +37908,7 @@ function shownEnvKeys(def2) {
   return keys.length > ENV_KEYS_CHARS ? `${takeHead(units(keys), ENV_KEYS_CHARS)} \u2026(\u7701\u7565)` : keys;
 }
 __name(shownEnvKeys, "shownEnvKeys");
-var has = /* @__PURE__ */ __name((value) => value === void 0 || value === null ? "\u7121" : "\u6709", "has");
+var has = /* @__PURE__ */ __name((value) => value === void 0 ? "\u7121" : "\u6709", "has");
 function approvalMessage(def2) {
   const file2 = def2.source === "projectLocal" ? ".claude/cogni-code.local.json" : ".claude/cogni-code.json";
   return [
@@ -37935,9 +37935,6 @@ var Approvals = class {
     this.storePath = storePath;
     this.ask = ask;
     this.now = now;
-    this.whenAbsent = new Promise((resolve) => {
-      this.markAbsent = () => resolve("timed-out");
-    });
   }
   storePath;
   ask;
@@ -37956,12 +37953,14 @@ var Approvals = class {
   unsaved = /* @__PURE__ */ new Set();
   /** 記録を読んでから答えを記録するまでの間の鍵 */
   deciding = /* @__PURE__ */ new Map();
-  /** absent になった時点で、出ているダイアログの待ちを打ち切るための合図 */
-  whenAbsent;
-  markAbsent = /* @__PURE__ */ __name(() => {
-  }, "markAbsent");
+  /** 出ているダイアログの待ちを打ち切る関数。尋ねている間だけ登録する。残すと、尋ねた回数に比例してメモリが増える */
+  asking = /* @__PURE__ */ new Set();
   /** 記録への書き込みを1つずつ行うための列 */
   writing = Promise.resolve();
+  /** 答えを待っているダイアログの数 */
+  get pendingAsks() {
+    return this.asking.size;
+  }
   /**
    * def を起動してよいかを返す。
    * 承認が要らない定義は、尋ねずに "approved" を返す。
@@ -37993,17 +37992,27 @@ var Approvals = class {
   async askAndRecord(key, def2, mainWorktree) {
     let outcome;
     try {
-      const asking = this.ask(approvalMessage(def2));
-      asking.catch(() => {
+      let stop = /* @__PURE__ */ __name(() => {
+      }, "stop");
+      const stopped = new Promise((resolve) => {
+        stop = /* @__PURE__ */ __name(() => resolve("timed-out"), "stop");
       });
-      outcome = await Promise.race([asking, this.whenAbsent]);
+      this.asking.add(stop);
+      try {
+        const answer = this.ask(approvalMessage(def2));
+        answer.catch(() => {
+        });
+        outcome = await Promise.race([answer, stopped]);
+      } finally {
+        this.asking.delete(stop);
+      }
     } catch {
       return "cancelled";
     }
     if (outcome === "declined") this.declined.add(key);
     if (outcome === "timed-out") {
       this.absent = true;
-      this.markAbsent();
+      for (const stop of this.asking) stop();
     }
     if (outcome !== "approved") return outcome;
     const entry = {
@@ -38760,9 +38769,9 @@ var LanguageServer = class _LanguageServer {
   static async start(definition, root, timings, options) {
     const { signal, preferLocalBin } = options;
     const searchPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path3.delimiter).filter((entry) => path3.isAbsolute(entry));
+    if (searchPath.length === 0) searchPath.push(path3.dirname(process.execPath));
     if (preferLocalBin)
       searchPath.unshift(path3.join(root, "node_modules", ".bin"));
-    if (searchPath.length === 0) searchPath.push(path3.dirname(process.execPath));
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
     let child;
     try {

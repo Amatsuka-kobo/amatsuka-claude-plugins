@@ -439,6 +439,13 @@ describe("信頼しない入力", () => {
         for (const entry of entries)
           expect(path.isAbsolute(entry), `${value}: ${entry}`).toBe(true)
       }
+    // node_modules/.bin のスクリプトが node を見つけられるよう、node のあるディレクトリを残す
+    const e = env([], { env: { PATH: "" } })
+    started.push(await startServer(e.def, e.root, T, { preferLocalBin: true }))
+    expect(e.log()[0]?.boot?.env.PATH?.split(path.delimiter)).toEqual([
+      path.join(e.root, "node_modules", ".bin"),
+      path.dirname(process.execPath)
+    ])
   })
 
   test("開いている文書がシンボリックリンクに替わったら、リンク先を読まずに didClose を送る", async () => {

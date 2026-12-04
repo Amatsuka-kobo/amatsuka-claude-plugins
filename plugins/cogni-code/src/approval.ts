@@ -153,8 +153,8 @@ function shownEnvKeys(def: ServerDefinition): string {
     : keys
 }
 
-const has = (value: unknown): string =>
-  value === undefined || value === null ? "無" : "有"
+/** null は、言語サーバーへ送るので、有ると書く */
+const has = (value: unknown): string => (value === undefined ? "無" : "有")
 
 /**
  * ダイアログに見せる文面。6行で、行の数は定義の内容で変わらない。
@@ -211,9 +211,8 @@ export class Approvals {
   private readonly unsaved = new Set<string>()
   /** 記録を読んでから答えを記録するまでの間の鍵 */
   private readonly deciding = new Map<string, Promise<ApprovalOutcome>>()
-  /** absent になった時点で、出ているダイアログの待ちを打ち切るための合図 */
-  private readonly whenAbsent: Promise<"timed-out">
-  private markAbsent: () => void = () => {}
+  /** 出ているダイアログの待ちを打ち切る関数。尋ねている間だけ登録する。残すと、尋ねた回数に比例してメモリが増える */
+  private readonly asking = new Set<() => void>()
   /** 記録への書き込みを1つずつ行うための列 */
   private writing: Promise<void> = Promise.resolve()
 
@@ -221,10 +220,11 @@ export class Approvals {
     private readonly storePath: string,
     private readonly ask: Asker,
     private readonly now: () => Date = () => new Date()
-  ) {
-    this.whenAbsent = new Promise((resolve) => {
-      this.markAbsent = () => resolve("timed-out")
-    })
+  ) {}
+
+  /** 答えを待っているダイアログの数 */
+  get pendingAsks(): number {
+    return this.asking.size
   }
 
   /**
@@ -275,16 +275,25 @@ export class Approvals {
     try {
       // ほかの定義のダイアログが時間切れになったら、このダイアログの答えも待たない。
       // 待つと、1回の呼び出しが上限の2倍近く止まる。打ち切った後に届いた答えは、捨てる
-      const asking = this.ask(approvalMessage(def))
-      asking.catch(() => {})
-      outcome = await Promise.race([asking, this.whenAbsent])
+      let stop: () => void = () => {}
+      const stopped = new Promise<"timed-out">((resolve) => {
+        stop = () => resolve("timed-out")
+      })
+      this.asking.add(stop)
+      try {
+        const answer = this.ask(approvalMessage(def))
+        answer.catch(() => {})
+        outcome = await Promise.race([answer, stopped])
+      } finally {
+        this.asking.delete(stop)
+      }
     } catch {
       return "cancelled"
     }
     if (outcome === "declined") this.declined.add(key)
     if (outcome === "timed-out") {
       this.absent = true
-      this.markAbsent()
+      for (const stop of this.asking) stop()
     }
     if (outcome !== "approved") return outcome
     const entry: Entry = {
