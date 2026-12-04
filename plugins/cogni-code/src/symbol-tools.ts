@@ -3,8 +3,9 @@ import { z } from "zod"
 import { safeJson } from "./config.js"
 import type { Context, OpenDocument } from "./context.js"
 import type { Diagnostics } from "./diagnostics.js"
-import { hasAmbiguousBreaks, ServerExitedError } from "./language-server.js"
+import { ServerExitedError } from "./language-server.js"
 import {
+  hasLineSeparators,
   LineReader,
   locationLines,
   type Position,
@@ -144,8 +145,10 @@ type Outcome = { lines: string[]; retry?: boolean }
 const NOT_READY = "読み込みが終わっておらず、結果が欠けているかもしれない"
 const BUSY = "索引の作成中で、結果が欠けているかもしれない"
 const TRUNCATED = "…(出力の上限を超えたので打ち切り)"
-const AMBIGUOUS_LINES =
-  "この文書は、行の区切りに数える言語サーバーがある文字(U+2028 など)を含む。行と列がずれているかもしれない"
+const UNSURE_FILES =
+  "U+2028 か U+2029 を含むファイルがある。言語サーバーによって行の数え方が違うので、そのファイルの行と列は「?」と書き、行の内容は添えない"
+const UNSURE_DOCUMENT =
+  "この文書は U+2028 か U+2029 を含む。言語サーバーによって行の数え方が違い、指定した位置を正しく問えないので、答えない"
 /** hover の本文の行の上限 */
 const MAX_HOVER_LINES = 100
 /** hover の本文の1行の上限。符号位置の数 */
@@ -282,8 +285,9 @@ const SCAN_CHARS = 65_536
  */
 async function definitionBody(call: Call, target: Target): Promise<string[]> {
   const head = await positionText(call.reader, target.uri, target.range.start)
-  const { path: file, lines } = await call.reader.read(target.uri)
-  if (file === undefined || !lines) return [head]
+  const { path: file, lines, unsure } = await call.reader.read(target.uri)
+  // 行を確かめられないファイルの本文は、載せない
+  if (file === undefined || !lines || unsure) return [head]
   // ファイルが改行で終わるとき、最後の空の要素は、行に数えない
   const count = lines.at(-1) === "" ? lines.length - 1 : lines.length
   const start = (target.full ?? target.range).start.line
@@ -295,7 +299,8 @@ async function definitionBody(call: Call, target: Target): Promise<string[]> {
   const out = [head]
   for (let i = start; i < start + Math.min(total, MAX_BODY_LINES); i++)
     out.push(
-      `    | ${oneLine(lines[i].slice(0, SCAN_CHARS), MAX_LINE_CHARS)}`.trimEnd()
+      // タブの字下げは、空白4つにする。oneLine は、制御文字の連続を空白1つにする
+      `    | ${oneLine(lines[i].slice(0, SCAN_CHARS).replaceAll("\t", "    "), MAX_LINE_CHARS)}`.trimEnd()
     )
   if (!target.full)
     out.push(
@@ -372,7 +377,7 @@ function quoted(text: string): string[] {
     .slice(0, MAX_HOVER_LINES)
     .map((line) => `  | ${oneLine(line, MAX_HOVER_LINE_CHARS)}`)
   if (all.length > MAX_HOVER_LINES || text.length > scanned.length)
-    lines.push("  | …(打ち切り)")
+    lines.push("  …(打ち切り)")
   return lines
 }
 
@@ -430,6 +435,9 @@ export class SymbolTools {
             at.occurrence,
             doc.languageId
           )
+          // 実測では、vtsls が、U+2028 の後ろの行を1行ずれて数え、別のシンボルの結果を返した。
+          // 見出しは指定した位置のまま、中身が別のシンボルになるので、注記では済まない
+          if (hasLineSeparators(doc.text)) throw new Error(UNSURE_DOCUMENT)
           call.position = found.position
           call.symbol = safeJson(at.symbol)
           if (at.occurrence === undefined && found.matches > 1)
@@ -452,7 +460,7 @@ export class SymbolTools {
         }
         if (!primed.ready || outcome.retry) notes.push(NOT_READY)
         if (doc.server.isBusy()) notes.push(BUSY)
-        if (hasAmbiguousBreaks(doc.text)) notes.push(AMBIGUOUS_LINES)
+        if (call.reader.ambiguous) notes.push(UNSURE_FILES)
         return capped([...header, ...notes, ...outcome.lines])
       })
     } catch (err) {

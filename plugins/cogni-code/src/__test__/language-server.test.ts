@@ -1193,12 +1193,12 @@ describe("差分の同期を宣言した言語サーバー", () => {
       const a = write(
         root,
         "a.txt",
-        `one\r\ntwo\rあ${String.fromCodePoint(0x1f600)}`
+        `one\r\nあ${String.fromCodePoint(0x1f600)}`
       )
       await server.sync(
         a,
         "plaintext",
-        `one\r\ntwo\rあ${String.fromCodePoint(0x1f600)}`
+        `one\r\nあ${String.fromCodePoint(0x1f600)}`
       )
       await server.sync(a, "plaintext", "x\n")
       await server.sync(a, "plaintext", "")
@@ -1208,8 +1208,8 @@ describe("差分の同期を宣言した言語サーバー", () => {
         received(log(), "textDocument/didChange").map((p) => p.contentChanges),
         flag
       ).toEqual([
-        // 3行目は「あ」と絵文字で、UTF-16 では3
-        [{ range: range(2, 3), text: "x\n" }],
+        // 2行目は「あ」と絵文字で、UTF-16 では3
+        [{ range: range(1, 3), text: "x\n" }],
         [{ range: range(1, 0), text: "" }],
         [{ range: range(0, 0), text: "last" }]
       ])
@@ -1262,6 +1262,52 @@ describe("差分の同期を宣言した言語サーバー", () => {
       await server.request("test/echo", null)
       expect(received(log(), "textDocument/didChange")).toHaveLength(1)
     }
+  })
+
+  test("開き直した文書は、開き直した文書として扱い、古い通知の記録を持たない", async () => {
+    const mark = String.fromCodePoint(0x0c)
+    const { server, root } = await start(["--sync=incremental", "--diag=push"])
+    const before = `ERR${mark}x\n`
+    const a = write(root, "a.txt", before)
+    await server.sync(a, "plaintext", before)
+    await until(() => server.published(a) !== undefined)
+    expect(server.documentState(a)?.reopened).toBe(false)
+    await server.sync(a, "plaintext", "ok\n")
+    expect(server.documentState(a)).toMatchObject({
+      version: 2,
+      reopened: true
+    })
+    // 開き直す前の内容への通知を、持ち越さない
+    const published = server.published(a)
+    expect(published === undefined || published.version === 2).toBe(true)
+  })
+
+  test("CR だけの改行を含む文書も、範囲を計算せずに、開き直す", async () => {
+    const { server, root, log } = await start([
+      "--sync=incremental",
+      "--diag=static"
+    ])
+    const a = write(root, "a.txt", "one\rtwo\n")
+    await server.sync(a, "plaintext", "one\rtwo\n")
+    await server.sync(a, "plaintext", "x\r\ny\n")
+    await server.sync(a, "plaintext", "z\n")
+    await server.request("test/echo", null)
+    // CR LF は、行の数え方が言語サーバーで変わらないので、範囲つきの変更で送る
+    expect(received(log(), "textDocument/didOpen")).toHaveLength(2)
+    expect(received(log(), "textDocument/didChange")).toHaveLength(1)
+  })
+
+  test("全文の同期を宣言した言語サーバーでは、行の区切りに数えられる文字があっても、開き直さない", async () => {
+    const mark = String.fromCodePoint(0x2028)
+    const { server, root, log } = await start(["--diag=static"])
+    const a = write(root, "a.txt", `x${mark}y`)
+    await server.sync(a, "plaintext", `x${mark}y`)
+    await server.sync(a, "plaintext", "two")
+    await server.request("test/echo", null)
+    expect(received(log(), "textDocument/didClose")).toEqual([])
+    expect(
+      received(log(), "textDocument/didChange").map((p) => p.contentChanges)
+    ).toEqual([[{ text: "two" }]])
   })
 
   test("全文の同期を宣言した言語サーバーには、全文だけを送る", async () => {

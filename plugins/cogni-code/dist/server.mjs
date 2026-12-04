@@ -38666,9 +38666,15 @@ var AMBIGUOUS_BREAKS = /* @__PURE__ */ new Set([
   8232,
   8233
 ]);
+var CARRIAGE_RETURN = 13;
+var LINE_FEED = 10;
 function hasAmbiguousBreaks(text2) {
-  for (let i = 0; i < text2.length; i++)
-    if (AMBIGUOUS_BREAKS.has(text2.charCodeAt(i))) return true;
+  for (let i = 0; i < text2.length; i++) {
+    const code = text2.charCodeAt(i);
+    if (AMBIGUOUS_BREAKS.has(code)) return true;
+    if (code === CARRIAGE_RETURN && text2.charCodeAt(i + 1) !== LINE_FEED)
+      return true;
+  }
   return false;
 }
 __name(hasAmbiguousBreaks, "hasAmbiguousBreaks");
@@ -39760,9 +39766,15 @@ var PositionError = class extends Error {
     this.name = "PositionError";
   }
 };
-var IDENTIFIER = /[\p{L}\p{N}\p{M}_$]/u;
+var IDENTIFIER = /[\p{L}\p{N}\p{M}_]/u;
 var LONE_SURROGATE = new RegExp("\\p{Cs}", "u");
 var HYPHEN_LANGUAGES = /* @__PURE__ */ new Set(["css", "scss", "less", "html"]);
+var DOLLAR_LANGUAGES = /* @__PURE__ */ new Set([
+  "javascript",
+  "javascriptreact",
+  "typescript",
+  "typescriptreact"
+]);
 var SHOWN_LINE_CHARS = 200;
 var LINE_BREAKING2 = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
 function pointAt(text2, index) {
@@ -39780,7 +39792,8 @@ __name(pointBefore, "pointBefore");
 function findSymbol(lineText, symbol2, languageId) {
   if (symbol2 === "" || LONE_SURROGATE.test(symbol2)) return [];
   const hyphen = HYPHEN_LANGUAGES.has(languageId);
-  const isIdentifier = /* @__PURE__ */ __name((c) => c !== "" && (IDENTIFIER.test(c) || hyphen && c === "-"), "isIdentifier");
+  const dollar = DOLLAR_LANGUAGES.has(languageId);
+  const isIdentifier = /* @__PURE__ */ __name((c) => c !== "" && (IDENTIFIER.test(c) || hyphen && c === "-" || dollar && c === "$"), "isIdentifier");
   const checkBefore = isIdentifier(pointAt(symbol2, 0));
   const checkAfter = isIdentifier(pointBefore(symbol2, symbol2.length));
   const found = [];
@@ -39811,7 +39824,7 @@ function locate(lines, line, symbol2, occurrence, languageId) {
     throw new PositionError(`${line}\u884C\u76EE\u306F\u7121\u3044\u3002\u30D5\u30A1\u30A4\u30EB\u306F${count}\u884C`);
   const lineText = lines[line - 1];
   const found = findSymbol(lineText, symbol2, languageId);
-  const name = JSON.stringify(symbol2.slice(0, SHOWN_LINE_CHARS));
+  const name = safeJson(symbol2.slice(0, SHOWN_LINE_CHARS));
   const shown = `    ${shownLine(lineText)}`;
   if (found.length === 0)
     throw new PositionError(`${line}\u884C\u76EE\u306B ${name} \u306F\u7121\u3044
@@ -40390,16 +40403,25 @@ var MAX_FILES2 = 100;
 var MAX_FILE_BYTES = 2 * 1024 * 1024;
 var MAX_TOTAL_BYTES = 8 * 1024 * 1024;
 var MAX_URI_CHARS = 500;
+var MAX_PATH_CHARS = 1e3;
 var SCAN_CHARS2 = 65536;
+var LINE_SEPARATOR2 = 8232;
+var PARAGRAPH_SEPARATOR2 = 8233;
+var BYTE_ORDER_MARK = 65279;
+function hasLineSeparators(text2) {
+  for (let i = 0; i < text2.length; i++) {
+    const code = text2.charCodeAt(i);
+    if (code === LINE_SEPARATOR2 || code === PARAGRAPH_SEPARATOR2) return true;
+  }
+  return false;
+}
+__name(hasLineSeparators, "hasLineSeparators");
 var isObject3 = /* @__PURE__ */ __name((value) => typeof value === "object" && value !== null && !Array.isArray(value), "isObject");
 var isIndex = /* @__PURE__ */ __name((value) => Number.isSafeInteger(value) && value >= 0, "isIndex");
 function readPosition(value) {
   if (!isObject3(value) || !isIndex(value.line) || !isIndex(value.character))
     throw new LocationsError();
-  return {
-    line: Math.floor(value.line),
-    character: Math.floor(value.character)
-  };
+  return { line: value.line, character: value.character };
 }
 __name(readPosition, "readPosition");
 function readRange(value) {
@@ -40428,6 +40450,7 @@ __name(readTargets, "readTargets");
 var LineReader = class {
   constructor(doc) {
     this.doc = doc;
+    this.own = { lines: doc.lines, unsure: hasLineSeparators(doc.text) };
   }
   doc;
   static {
@@ -40437,9 +40460,18 @@ var LineReader = class {
   byUri = /* @__PURE__ */ new Map();
   /** パスから、読んだ行を引く。書き方の違う URI が、同じファイルを何度も読ませない */
   byPath = /* @__PURE__ */ new Map();
-  /** これまでに読んだバイト数 */
-  readBytes = 0;
-  /** uri のパスと行。file: でない URI は path が undefined。読めないファイルと、上限を超えたファイルは lines が undefined */
+  /** 読むバイト数の残り。同時に読むファイルも数えるよう、読む前に引く */
+  budget = { remaining: MAX_TOTAL_BYTES };
+  own;
+  sawUnsure = false;
+  /** 行と列を確かめられないファイルの位置を、結果に書いたか */
+  get ambiguous() {
+    return this.sawUnsure;
+  }
+  /** 行と列を確かめられないファイルの位置を、結果に書いた */
+  noteUnsure() {
+    this.sawUnsure = true;
+  }
   read(uri) {
     let reading = this.byUri.get(uri);
     if (!reading) {
@@ -40448,40 +40480,43 @@ var LineReader = class {
     }
     return reading;
   }
+  document() {
+    return { path: this.doc.file, ...this.own };
+  }
   async load(uri) {
-    if (uri === this.doc.uri)
-      return { path: this.doc.file, lines: this.doc.lines };
+    if (uri === this.doc.uri) return this.document();
     let file2;
     try {
-      if (!uri.startsWith("file:")) return { path: void 0, lines: void 0 };
+      if (!uri.startsWith("file:"))
+        return { path: void 0, lines: void 0, unsure: false };
       file2 = fileURLToPath2(uri);
     } catch {
-      return { path: void 0, lines: void 0 };
+      return { path: void 0, lines: void 0, unsure: false };
     }
-    if (file2 === this.doc.file) return { path: file2, lines: this.doc.lines };
-    let lines = this.byPath.get(file2);
-    if (!lines) {
-      lines = this.readOther(file2);
-      this.byPath.set(file2, lines);
+    if (file2 === this.doc.file) return this.document();
+    let reading = this.byPath.get(file2);
+    if (!reading) {
+      reading = this.readOther(file2);
+      this.byPath.set(file2, reading);
     }
-    const read = await lines;
-    return read === SAME_AS_DOCUMENT ? { path: this.doc.file, lines: this.doc.lines } : { path: file2, lines: read };
+    const read = await reading;
+    if (read === "document") return this.document();
+    return read ? { path: file2, ...read } : { path: file2, lines: void 0, unsure: false };
   }
-  /** 対象の文書でないファイルを読む。対象の文書を指すリンクなら SAME_AS_DOCUMENT を返す */
+  /** 対象の文書でないファイルを読む。対象の文書を指すリンクなら "document" を返す */
   async readOther(file2) {
     const real = await realpath2(file2).catch(() => void 0);
-    if (real === this.doc.file) return SAME_AS_DOCUMENT;
+    if (real === this.doc.file) return "document";
     if (real === void 0 || PSEUDO_FILESYSTEM.test(real)) return void 0;
     if (this.byPath.size > MAX_FILES2) return void 0;
-    const text2 = await readText(real, MAX_TOTAL_BYTES - this.readBytes);
+    let text2 = await readText(real, this.budget);
     if (text2 === void 0) return void 0;
-    this.readBytes += Buffer.byteLength(text2);
-    return text2.split(/\r\n|\r|\n/);
+    if (text2.charCodeAt(0) === BYTE_ORDER_MARK) text2 = text2.slice(1);
+    return { lines: text2.split(/\r\n|\r|\n/), unsure: hasLineSeparators(text2) };
   }
 };
-var SAME_AS_DOCUMENT = [];
 var PSEUDO_FILESYSTEM = /^\/(?:proc|sys|dev)(?:\/|$)/;
-async function readText(file2, remaining) {
+async function readText(file2, budget) {
   let handle;
   try {
     handle = await open3(
@@ -40489,8 +40524,9 @@ async function readText(file2, remaining) {
       constants3.O_RDONLY | constants3.O_NONBLOCK | constants3.O_NOCTTY
     );
     const stat2 = await handle.stat();
-    if (!stat2.isFile() || stat2.size > Math.min(MAX_FILE_BYTES, remaining))
+    if (!stat2.isFile() || stat2.size > Math.min(MAX_FILE_BYTES, budget.remaining))
       return void 0;
+    budget.remaining -= stat2.size;
     const buffer = Buffer.alloc(stat2.size + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -40514,17 +40550,22 @@ async function readText(file2, remaining) {
 }
 __name(readText, "readText");
 var shownUri = /* @__PURE__ */ __name((uri) => `URI ${shortJson(uri, MAX_URI_CHARS)}`, "shownUri");
+var shownPath = /* @__PURE__ */ __name((file2) => file2.length > MAX_PATH_CHARS ? shortJson(file2, MAX_PATH_CHARS) : showPath(file2), "shownPath");
 async function positionText(reader, uri, at) {
-  const { path: path6, lines } = await reader.read(uri);
+  const { path: path6, lines, unsure } = await reader.read(uri);
   if (path6 === void 0) return shownUri(uri);
+  if (unsure) {
+    reader.noteUnsure();
+    return `${shownPath(path6)}:?:?`;
+  }
   const lineText = lines?.[at.line];
   const column = lineText === void 0 || at.character > SCAN_CHARS2 ? at.character + 1 : columnOf(lineText, at.character);
-  return `${showPath(path6)}:${at.line + 1}:${column}`;
+  return `${shownPath(path6)}:${at.line + 1}:${column}`;
 }
 __name(positionText, "positionText");
 async function placeText(reader, uri) {
   const { path: path6 } = await reader.read(uri);
-  return path6 === void 0 ? shownUri(uri) : showPath(path6);
+  return path6 === void 0 ? shownUri(uri) : shownPath(path6);
 }
 __name(placeText, "placeText");
 function shownContent(lineText) {
@@ -40536,11 +40577,11 @@ function shownContent(lineText) {
 __name(shownContent, "shownContent");
 async function locationLines(reader, target) {
   const head = await positionText(reader, target.uri, target.range.start);
-  const { path: path6, lines } = await reader.read(target.uri);
-  const lineText = path6 === void 0 ? void 0 : lines?.[target.range.start.line];
+  const { path: path6, lines, unsure } = await reader.read(target.uri);
+  const lineText = path6 === void 0 || unsure ? void 0 : lines?.[target.range.start.line];
   if (lineText === void 0) return [head];
   const content = shownContent(lineText);
-  return content === "" ? [head] : [head, `    ${content}`];
+  return content === "" ? [head] : [head, `    | ${content}`];
 }
 __name(locationLines, "locationLines");
 
@@ -40623,7 +40664,8 @@ var WORKSPACE_SYMBOLS_INPUT = {
 var NOT_READY = "\u8AAD\u307F\u8FBC\u307F\u304C\u7D42\u308F\u3063\u3066\u304A\u3089\u305A\u3001\u7D50\u679C\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u306A\u3044";
 var BUSY = "\u7D22\u5F15\u306E\u4F5C\u6210\u4E2D\u3067\u3001\u7D50\u679C\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u306A\u3044";
 var TRUNCATED = "\u2026(\u51FA\u529B\u306E\u4E0A\u9650\u3092\u8D85\u3048\u305F\u306E\u3067\u6253\u3061\u5207\u308A)";
-var AMBIGUOUS_LINES = "\u3053\u306E\u6587\u66F8\u306F\u3001\u884C\u306E\u533A\u5207\u308A\u306B\u6570\u3048\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3042\u308B\u6587\u5B57(U+2028 \u306A\u3069)\u3092\u542B\u3080\u3002\u884C\u3068\u5217\u304C\u305A\u308C\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u306A\u3044";
+var UNSURE_FILES = "U+2028 \u304B U+2029 \u3092\u542B\u3080\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308B\u3002\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u3088\u3063\u3066\u884C\u306E\u6570\u3048\u65B9\u304C\u9055\u3046\u306E\u3067\u3001\u305D\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u884C\u3068\u5217\u306F\u300C?\u300D\u3068\u66F8\u304D\u3001\u884C\u306E\u5185\u5BB9\u306F\u6DFB\u3048\u306A\u3044";
+var UNSURE_DOCUMENT = "\u3053\u306E\u6587\u66F8\u306F U+2028 \u304B U+2029 \u3092\u542B\u3080\u3002\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u3088\u3063\u3066\u884C\u306E\u6570\u3048\u65B9\u304C\u9055\u3044\u3001\u6307\u5B9A\u3057\u305F\u4F4D\u7F6E\u3092\u6B63\u3057\u304F\u554F\u3048\u306A\u3044\u306E\u3067\u3001\u7B54\u3048\u306A\u3044";
 var MAX_HOVER_LINES = 100;
 var MAX_HOVER_LINE_CHARS = 500;
 var MAX_HOVER_SCAN_CHARS = MAX_HOVER_LINES * (MAX_HOVER_LINE_CHARS * 2 + 2);
@@ -40708,8 +40750,8 @@ var MAX_BODY_LINES = 40;
 var SCAN_CHARS3 = 65536;
 async function definitionBody(call, target) {
   const head = await positionText(call.reader, target.uri, target.range.start);
-  const { path: file2, lines } = await call.reader.read(target.uri);
-  if (file2 === void 0 || !lines) return [head];
+  const { path: file2, lines, unsure } = await call.reader.read(target.uri);
+  if (file2 === void 0 || !lines || unsure) return [head];
   const count = lines.at(-1) === "" ? lines.length - 1 : lines.length;
   const start = (target.full ?? target.range).start.line;
   const end = target.full ? Math.min(target.full.end.line, count - 1) : count - 1;
@@ -40718,7 +40760,8 @@ async function definitionBody(call, target) {
   const out = [head];
   for (let i = start; i < start + Math.min(total, MAX_BODY_LINES); i++)
     out.push(
-      `    | ${oneLine(lines[i].slice(0, SCAN_CHARS3), MAX_LINE_CHARS)}`.trimEnd()
+      // タブの字下げは、空白4つにする。oneLine は、制御文字の連続を空白1つにする
+      `    | ${oneLine(lines[i].slice(0, SCAN_CHARS3).replaceAll("	", "    "), MAX_LINE_CHARS)}`.trimEnd()
     );
   if (!target.full)
     out.push(
@@ -40779,7 +40822,7 @@ function quoted(text2) {
   const all = scanned.split(/\r\n|[\n\r\v\f\x85\p{Zl}\p{Zp}]/u);
   const lines = all.slice(0, MAX_HOVER_LINES).map((line) => `  | ${oneLine(line, MAX_HOVER_LINE_CHARS)}`);
   if (all.length > MAX_HOVER_LINES || text2.length > scanned.length)
-    lines.push("  | \u2026(\u6253\u3061\u5207\u308A)");
+    lines.push("  \u2026(\u6253\u3061\u5207\u308A)");
   return lines;
 }
 __name(quoted, "quoted");
@@ -40826,6 +40869,7 @@ var SymbolTools = class {
             at.occurrence,
             doc.languageId
           );
+          if (hasLineSeparators(doc.text)) throw new Error(UNSURE_DOCUMENT);
           call.position = found.position;
           call.symbol = safeJson(at.symbol);
           if (at.occurrence === void 0 && found.matches > 1)
@@ -40847,7 +40891,7 @@ var SymbolTools = class {
         }
         if (!primed.ready || outcome.retry) notes.push(NOT_READY);
         if (doc.server.isBusy()) notes.push(BUSY);
-        if (hasAmbiguousBreaks(doc.text)) notes.push(AMBIGUOUS_LINES);
+        if (call.reader.ambiguous) notes.push(UNSURE_FILES);
         return capped([...header, ...notes, ...outcome.lines]);
       });
     } catch (err) {

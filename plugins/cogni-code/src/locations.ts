@@ -25,10 +25,27 @@ const MAX_FILES = 100
 const MAX_FILE_BYTES = 2 * 1024 * 1024
 /** 1回の呼び出しで、行の内容のために読むバイト数の合計の上限 */
 const MAX_TOTAL_BYTES = 8 * 1024 * 1024
-/** URI を1行にして載せるときの上限 */
+/** URI を載せるときの上限 */
 const MAX_URI_CHARS = 500
+/** パスを載せるときの上限 */
+const MAX_PATH_CHARS = 1000
 /** 行の内容のうち、整形のために処理する先頭の長さ */
 const SCAN_CHARS = 65_536
+const LINE_SEPARATOR = 0x2028
+const PARAGRAPH_SEPARATOR = 0x2029
+const BYTE_ORDER_MARK = 0xfeff
+
+/**
+ * text が U+2028 か U+2029 を含むか。
+ * 実測では、tsserver がこの2つを行の区切りに数える。CR LF・CR・LF で数えた行と、言語サーバーの行がずれる
+ */
+export function hasLineSeparators(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code === LINE_SEPARATOR || code === PARAGRAPH_SEPARATOR) return true
+  }
+  return false
+}
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -40,10 +57,7 @@ const isIndex = (value: unknown): value is number =>
 function readPosition(value: unknown): Position {
   if (!isObject(value) || !isIndex(value.line) || !isIndex(value.character))
     throw new LocationsError()
-  return {
-    line: Math.floor(value.line),
-    character: Math.floor(value.character)
-  }
+  return { line: value.line, character: value.character }
 }
 
 /** 形を確かめて Range にする。違えば LocationsError */
@@ -72,7 +86,15 @@ export function readTargets(value: unknown): Target[] {
   return [readTarget(value)]
 }
 
-type Read = { path: string | undefined; lines: string[] | undefined }
+/** 読んだファイル。unsure が真なら、言語サーバーの行と、こちらの行がずれているかもしれない */
+type FileLines = { lines: string[]; unsure: boolean }
+type Read = {
+  /** file: でない URI は undefined */
+  path: string | undefined
+  /** 読めないファイルと、上限を超えたファイルは undefined */
+  lines: string[] | undefined
+  unsure: boolean
+}
 
 /**
  * 1回の呼び出しの中で、ファイルの行を読んで覚える。
@@ -84,13 +106,29 @@ export class LineReader {
   /** URI から、パスと行を引く */
   private readonly byUri = new Map<string, Promise<Read>>()
   /** パスから、読んだ行を引く。書き方の違う URI が、同じファイルを何度も読ませない */
-  private readonly byPath = new Map<string, Promise<string[] | undefined>>()
-  /** これまでに読んだバイト数 */
-  private readBytes = 0
+  private readonly byPath = new Map<
+    string,
+    Promise<FileLines | "document" | undefined>
+  >()
+  /** 読むバイト数の残り。同時に読むファイルも数えるよう、読む前に引く */
+  private readonly budget = { remaining: MAX_TOTAL_BYTES }
+  private readonly own: FileLines
+  private sawUnsure = false
 
-  constructor(private readonly doc: OpenDocument) {}
+  constructor(private readonly doc: OpenDocument) {
+    this.own = { lines: doc.lines, unsure: hasLineSeparators(doc.text) }
+  }
 
-  /** uri のパスと行。file: でない URI は path が undefined。読めないファイルと、上限を超えたファイルは lines が undefined */
+  /** 行と列を確かめられないファイルの位置を、結果に書いたか */
+  get ambiguous(): boolean {
+    return this.sawUnsure
+  }
+
+  /** 行と列を確かめられないファイルの位置を、結果に書いた */
+  noteUnsure(): void {
+    this.sawUnsure = true
+  }
+
   read(uri: string): Promise<Read> {
     let reading = this.byUri.get(uri)
     if (!reading) {
@@ -100,52 +138,58 @@ export class LineReader {
     return reading
   }
 
-  private async load(uri: string): Promise<Read> {
-    if (uri === this.doc.uri)
-      return { path: this.doc.file, lines: this.doc.lines }
-    let file: string
-    try {
-      if (!uri.startsWith("file:")) return { path: undefined, lines: undefined }
-      file = fileURLToPath(uri)
-    } catch {
-      return { path: undefined, lines: undefined }
-    }
-    if (file === this.doc.file) return { path: file, lines: this.doc.lines }
-    let lines = this.byPath.get(file)
-    if (!lines) {
-      lines = this.readOther(file)
-      this.byPath.set(file, lines)
-    }
-    const read = await lines
-    // リンクを通って対象の文書を指す URI は、対象の文書として扱う
-    return read === SAME_AS_DOCUMENT
-      ? { path: this.doc.file, lines: this.doc.lines }
-      : { path: file, lines: read }
+  private document(): Read {
+    return { path: this.doc.file, ...this.own }
   }
 
-  /** 対象の文書でないファイルを読む。対象の文書を指すリンクなら SAME_AS_DOCUMENT を返す */
-  private async readOther(file: string): Promise<string[] | undefined> {
+  private async load(uri: string): Promise<Read> {
+    if (uri === this.doc.uri) return this.document()
+    let file: string
+    try {
+      if (!uri.startsWith("file:"))
+        return { path: undefined, lines: undefined, unsure: false }
+      file = fileURLToPath(uri)
+    } catch {
+      return { path: undefined, lines: undefined, unsure: false }
+    }
+    if (file === this.doc.file) return this.document()
+    let reading = this.byPath.get(file)
+    if (!reading) {
+      reading = this.readOther(file)
+      this.byPath.set(file, reading)
+    }
+    const read = await reading
+    // リンクを通って対象の文書を指す URI は、対象の文書として扱う
+    if (read === "document") return this.document()
+    return read
+      ? { path: file, ...read }
+      : { path: file, lines: undefined, unsure: false }
+  }
+
+  /** 対象の文書でないファイルを読む。対象の文書を指すリンクなら "document" を返す */
+  private async readOther(
+    file: string
+  ): Promise<FileLines | "document" | undefined> {
     const real = await realpath(file).catch(() => undefined)
-    if (real === this.doc.file) return SAME_AS_DOCUMENT
+    if (real === this.doc.file) return "document"
     // OS の状態を見せるファイルは読まない。/proc/self/environ は、このプロセスの環境変数である
     if (real === undefined || PSEUDO_FILESYSTEM.test(real)) return undefined
     if (this.byPath.size > MAX_FILES) return undefined
-    const text = await readText(real, MAX_TOTAL_BYTES - this.readBytes)
+    let text = await readText(real, this.budget)
     if (text === undefined) return undefined
-    this.readBytes += Buffer.byteLength(text)
-    return text.split(/\r\n|\r|\n/)
+    // 実測では、vtsls が、ディスクから読むファイルの BOM を除いて、位置を数える
+    if (text.charCodeAt(0) === BYTE_ORDER_MARK) text = text.slice(1)
+    return { lines: text.split(/\r\n|\r|\n/), unsure: hasLineSeparators(text) }
   }
 }
 
-/** readOther が返す印。ファイルが、対象の文書を指すリンクだった */
-const SAME_AS_DOCUMENT: string[] = []
 /** OS が、プロセスや機器の状態を見せるために置くファイルの場所 */
 const PSEUDO_FILESYSTEM = /^\/(?:proc|sys|dev)(?:\/|$)/
 
 /** 通常のファイルを、上限までの大きさなら読む。読めなければ undefined */
 async function readText(
   file: string,
-  remaining: number
+  budget: { remaining: number }
 ): Promise<string | undefined> {
   let handle: Awaited<ReturnType<typeof open>> | undefined
   try {
@@ -155,8 +199,13 @@ async function readText(
       constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
     )
     const stat = await handle.stat()
-    if (!stat.isFile() || stat.size > Math.min(MAX_FILE_BYTES, remaining))
+    if (
+      !stat.isFile() ||
+      stat.size > Math.min(MAX_FILE_BYTES, budget.remaining)
+    )
       return undefined
+    // 読む前に、大きさの分を引く。同時に読むほかのファイルが、同じ残りを見ない
+    budget.remaining -= stat.size
     const buffer = Buffer.alloc(stat.size + 1)
     let length = 0
     while (length < buffer.length) {
@@ -185,14 +234,27 @@ async function readText(
  */
 const shownUri = (uri: string): string => `URI ${shortJson(uri, MAX_URI_CHARS)}`
 
-/** `絶対パス:行:列` の文字列。file: でない URI は、URI だけを書く */
+/** パスを、結果に載せる形にする。長いパスは切る。1件の長いパスで、結果の合計の上限を使い切らせない */
+const shownPath = (file: string): string =>
+  file.length > MAX_PATH_CHARS
+    ? shortJson(file, MAX_PATH_CHARS)
+    : showPath(file)
+
+/**
+ * `絶対パス:行:列` の文字列。file: でない URI は、URI だけを書く。
+ * U+2028 か U+2029 を含むファイルは、行と列を「?」と書く。言語サーバーによって行の数え方が違い、確かめられない
+ */
 export async function positionText(
   reader: LineReader,
   uri: string,
   at: Position
 ): Promise<string> {
-  const { path, lines } = await reader.read(uri)
+  const { path, lines, unsure } = await reader.read(uri)
   if (path === undefined) return shownUri(uri)
+  if (unsure) {
+    reader.noteUnsure()
+    return `${shownPath(path)}:?:?`
+  }
   const lineText = lines?.[at.line]
   // 行の内容が無いときと、行の先頭から遠い位置は、UTF-16 の位置に1を足した値にする。
   // 遠い位置を位置ごとに先頭から数えると、長い行に多数の位置があるときに、長く止まる
@@ -200,7 +262,7 @@ export async function positionText(
     lineText === undefined || at.character > SCAN_CHARS
       ? at.character + 1
       : columnOf(lineText, at.character)
-  return `${showPath(path)}:${at.line + 1}:${column}`
+  return `${shownPath(path)}:${at.line + 1}:${column}`
 }
 
 /** 位置の無いシンボルの場所。パスか、file: でない URI */
@@ -209,7 +271,7 @@ export async function placeText(
   uri: string
 ): Promise<string> {
   const { path } = await reader.read(uri)
-  return path === undefined ? shownUri(uri) : showPath(path)
+  return path === undefined ? shownUri(uri) : shownPath(path)
 }
 
 /** 行の内容を、結果に載せる形にする。字下げを除いて切り、行を分ける文字を空白にする */
@@ -220,17 +282,20 @@ export function shownContent(lineText: string): string {
   ).trimEnd()
 }
 
-/** positionText の1行と、4文字の字下げを付けた行の内容。行の内容が無ければ1行だけ */
+/**
+ * positionText の1行と、行の内容の1行。行の内容が無ければ1行だけ。
+ * 行の内容は、4文字の字下げと、引用の印「| 」で始める。ファイルの内容で、結果のほかの行を偽装できなくする
+ */
 export async function locationLines(
   reader: LineReader,
   target: Target
 ): Promise<string[]> {
   const head = await positionText(reader, target.uri, target.range.start)
-  const { path, lines } = await reader.read(target.uri)
+  const { path, lines, unsure } = await reader.read(target.uri)
   const lineText =
-    path === undefined ? undefined : lines?.[target.range.start.line]
+    path === undefined || unsure ? undefined : lines?.[target.range.start.line]
   if (lineText === undefined) return [head]
   const content = shownContent(lineText)
   // 空の行には、行の内容を添えない
-  return content === "" ? [head] : [head, `    ${content}`]
+  return content === "" ? [head] : [head, `    | ${content}`]
 }

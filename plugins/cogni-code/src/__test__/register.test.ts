@@ -162,5 +162,5 @@ test("instructions は、9つのツールの使いどころを書く", () => {
   expect(INSTRUCTIONS).toContain("line")
   expect(INSTRUCTIONS).toContain("symbol")
   expect(INSTRUCTIONS).toContain("occurrence")
-  expect(INSTRUCTIONS.split("\n").length).toBeLessThanOrEqual(14)
+  expect(INSTRUCTIONS.split("\n").length).toBeLessThanOrEqual(8)
 })

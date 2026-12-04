@@ -88,13 +88,27 @@ describe("findSymbol", () => {
     expect(findSymbol("i++", "++", "ts")).toEqual([1])
   })
 
-  test("$ と結合文字も、識別子の文字に数える", () => {
-    expect(findSymbol("const $foo = foo", "foo", "ts")).toEqual([13])
-    expect(findSymbol("$el el", "el", "ts")).toEqual([4])
-    expect(findSymbol("$el el", "$el", "ts")).toEqual([0])
+  test("結合文字も、識別子の文字に数える", () => {
     // 分解形の「é」は、e と結合文字の2つの符号位置である
     const accent = String.fromCodePoint(0x301)
     expect(findSymbol(`cafe${accent} cafe`, "cafe", "ts")).toEqual([6])
+  })
+
+  test("$ は、JavaScript と TypeScript の系統の言語でだけ、識別子の文字に数える", () => {
+    for (const id of [
+      "javascript",
+      "javascriptreact",
+      "typescript",
+      "typescriptreact"
+    ]) {
+      expect(findSymbol("const $foo = foo", "foo", id), id).toEqual([13])
+      expect(findSymbol("$el el", "$el", id), id).toEqual([0])
+    }
+    // シェルの $name は、name で指定する。言語サーバーは、$ の次の文字を変数の位置とする
+    expect(findSymbol("echo $beta; beta=1", "beta", "shellscript")).toEqual([
+      6, 12
+    ])
+    expect(findSymbol("$x = x", "x", "php")).toEqual([1, 5])
   })
 
   test("対にならないサロゲートを含む symbol は、どこにも一致しない", () => {

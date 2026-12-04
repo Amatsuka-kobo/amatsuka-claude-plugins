@@ -65,12 +65,21 @@ const AMBIGUOUS_BREAKS = new Set([
   0x0b, 0x0c, 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029
 ])
 
+const CARRIAGE_RETURN = 0x0d
+const LINE_FEED = 0x0a
+
 /** text が、言語サーバーによっては行の区切りに数える文字を含むか。実測では、tsserver が U+2028 と U+2029 を数える */
 export function hasAmbiguousBreaks(text: string): boolean {
-  for (let i = 0; i < text.length; i++)
-    if (AMBIGUOUS_BREAKS.has(text.charCodeAt(i))) return true
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (AMBIGUOUS_BREAKS.has(code)) return true
+    // CR だけの改行。CR を行の区切りに数えない言語サーバーがあるかは、確かめていない
+    if (code === CARRIAGE_RETURN && text.charCodeAt(i + 1) !== LINE_FEED)
+      return true
+  }
   return false
 }
+
 /** 通知の uri からパスを引いた結果を持つ数 */
 const MAX_RESOLVED_URIS = 1000
 const MAX_RETRIES = 3
@@ -418,7 +427,7 @@ export class LanguageServer {
       }
     }
     this.assertAlive()
-    // 手順2と3: 対象の文書を開くか、変わっていれば全文を送る
+    // 手順2と3: 対象の文書を開くか、変わっていれば変更を送る
     const existing = this.documents.get(file)
     let opened = false
     if (!existing) {

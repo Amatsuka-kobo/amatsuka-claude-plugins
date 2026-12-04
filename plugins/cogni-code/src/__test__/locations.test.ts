@@ -128,7 +128,7 @@ describe("locationLines", () => {
     const { file, doc, reader } = open('x\n  const 名前 = "あ"\n')
     expect(
       await locationLines(reader, { uri: doc.uri, range: range(1, 8, 10) })
-    ).toEqual([`${file}:2:9`, '    const 名前 = "あ"'])
+    ).toEqual([`${file}:2:9`, '    | const 名前 = "あ"'])
   })
 
   test("サロゲートペアの後ろの列を、符号位置で数える", async () => {
@@ -143,7 +143,7 @@ describe("locationLines", () => {
     fs.writeFileSync(file, "after")
     expect(
       (await locationLines(reader, { uri: doc.uri, range: range(0, 0) }))[1]
-    ).toBe("    before")
+    ).toBe("    | before")
   })
 
   test("doc を指すリンクの URI も、doc の位置として扱う", async () => {
@@ -153,7 +153,7 @@ describe("locationLines", () => {
     fs.writeFileSync(file, "after")
     expect(
       await locationLines(reader, { uri: uriOf(link), range: range(0, 0) })
-    ).toEqual([`${doc.file}:1:1`, "    before"])
+    ).toEqual([`${doc.file}:1:1`, "    | before"])
   })
 
   test("ほかのファイルの行を、ディスクから1度だけ読む", async () => {
@@ -163,10 +163,10 @@ describe("locationLines", () => {
     const target = { uri: uriOf(other), range: range(2, 0) }
     expect(await locationLines(reader, target)).toEqual([
       `${other}:3:1`,
-      "    three"
+      "    | three"
     ])
     fs.writeFileSync(other, "changed\nchanged\nchanged")
-    expect((await locationLines(reader, target))[1]).toBe("    three")
+    expect((await locationLines(reader, target))[1]).toBe("    | three")
   })
 
   test("シンボリックリンクを通るファイルの行も読む", async () => {
@@ -177,7 +177,7 @@ describe("locationLines", () => {
     fs.symlinkSync(real, link)
     expect(
       await locationLines(reader, { uri: uriOf(link), range: range(0, 0) })
-    ).toEqual([`${link}:1:1`, "    linked line"])
+    ).toEqual([`${link}:1:1`, "    | linked line"])
   })
 
   test("範囲外の行では、位置だけを返す", async () => {
@@ -288,6 +288,49 @@ describe("locationLines", () => {
       ).toEqual([`${file}:${line + 1}:1`])
   })
 
+  test("同時に読んでも、読むバイト数の合計が8MiB を超えない", async () => {
+    const { dir, reader } = open("x")
+    const files = Array.from({ length: 6 }, (_, i) => {
+      const file = path.join(dir, `par${i}.txt`)
+      fs.writeFileSync(file, "y".repeat(2 * 1024 * 1024))
+      return file
+    })
+    const results = await Promise.all(
+      files.map((file) => reader.read(uriOf(file)))
+    )
+    expect(results.filter((r) => r.lines !== undefined)).toHaveLength(4)
+  })
+
+  test("ほかのファイルの先頭の BOM を除く", async () => {
+    // 実測では、vtsls が、ディスクから読むファイルの BOM を除いて、位置を数える
+    const { dir, reader } = open("x")
+    const other = path.join(dir, "bom.txt")
+    fs.writeFileSync(other, `${String.fromCodePoint(0xfeff)}abc def`)
+    expect(
+      await locationLines(reader, { uri: uriOf(other), range: range(0, 4) })
+    ).toEqual([`${other}:1:5`, "    | abc def"])
+  })
+
+  test("U+2028 か U+2029 を含むファイルの位置は、行と列を「?」と書き、行の内容を添えない", async () => {
+    const mark = String.fromCodePoint(0x2028)
+    const { file, doc, reader } = open(`a${mark}b\nsecond`)
+    expect(reader.ambiguous).toBe(false)
+    expect(
+      await locationLines(reader, { uri: doc.uri, range: range(1, 0) })
+    ).toEqual([`${file}:?:?`])
+    expect(reader.ambiguous).toBe(true)
+  })
+
+  test("長いパスを切る", async () => {
+    const { reader } = open("x")
+    const text = await positionText(reader, `file:///${"x".repeat(70000)}.ts`, {
+      line: 0,
+      character: 0
+    })
+    expect(text.length).toBeLessThan(1200)
+    expect(text.endsWith(":1:1")).toBe(true)
+  })
+
   test("100件を超えるファイルを読まない", async () => {
     const { dir, reader } = open("x")
     const files = Array.from({ length: 101 }, (_, i) => {
@@ -308,8 +351,8 @@ describe("locationLines", () => {
       uri: doc.uri,
       range: range(0, 0)
     })
-    expect(content.startsWith("    a b")).toBe(true)
-    expect(content.length).toBeLessThan(210)
+    expect(content.startsWith("    | a b")).toBe(true)
+    expect(content.length).toBeLessThan(212)
     expect(content.endsWith("…")).toBe(true)
   })
 

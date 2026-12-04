@@ -1,3 +1,5 @@
+import { safeJson } from "./config.js"
+
 /**
  * 行の中の UTF-16 の位置(0始まり)を、符号位置の数で数えた列(1始まり)に直す。
  * 行の長さを超える位置は、行末の次の列にする。サロゲートペアの途中の位置は、その文字の列にする
@@ -53,12 +55,22 @@ export class PositionError extends Error {
   }
 }
 
-// Letter・Number・結合文字・_・$。$ は、JavaScript や PHP やシェルで、識別子の一部になる
-const IDENTIFIER = /[\p{L}\p{N}\p{M}_$]/u
+// Letter・Number・結合文字・_
+const IDENTIFIER = /[\p{L}\p{N}\p{M}_]/u
 /** 対にならないサロゲート */
 const LONE_SURROGATE = /\p{Cs}/u
 /** - も識別子の文字に数える言語 */
 const HYPHEN_LANGUAGES = new Set(["css", "scss", "less", "html"])
+/**
+ * $ も識別子の文字に数える言語。
+ * 言語の仕様で、$ が識別子の文字であるものに限る。シェルや PHP の $name は、言語サーバーが $ の次の文字を変数の位置とする
+ */
+const DOLLAR_LANGUAGES = new Set([
+  "javascript",
+  "javascriptreact",
+  "typescript",
+  "typescriptreact"
+])
 /** エラーに添える行の内容の上限 */
 const SHOWN_LINE_CHARS = 200
 const LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]+/gu
@@ -92,8 +104,10 @@ export function findSymbol(
   // 対にならないサロゲートは、絵文字の途中に一致してしまう
   if (symbol === "" || LONE_SURROGATE.test(symbol)) return []
   const hyphen = HYPHEN_LANGUAGES.has(languageId)
+  const dollar = DOLLAR_LANGUAGES.has(languageId)
   const isIdentifier = (c: string) =>
-    c !== "" && (IDENTIFIER.test(c) || (hyphen && c === "-"))
+    c !== "" &&
+    (IDENTIFIER.test(c) || (hyphen && c === "-") || (dollar && c === "$"))
   const checkBefore = isIdentifier(pointAt(symbol, 0))
   const checkAfter = isIdentifier(pointBefore(symbol, symbol.length))
   const found: number[] = []
@@ -143,7 +157,7 @@ export function locate(
     throw new PositionError(`${line}行目は無い。ファイルは${count}行`)
   const lineText = lines[line - 1]
   const found = findSymbol(lineText, symbol, languageId)
-  const name = JSON.stringify(symbol.slice(0, SHOWN_LINE_CHARS))
+  const name = safeJson(symbol.slice(0, SHOWN_LINE_CHARS))
   const shown = `    ${shownLine(lineText)}`
   if (found.length === 0)
     throw new PositionError(`${line}行目に ${name} は無い\n${shown}`)
