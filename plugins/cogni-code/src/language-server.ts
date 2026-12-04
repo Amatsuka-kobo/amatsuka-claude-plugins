@@ -1,0 +1,567 @@
+import { type ChildProcess, spawn } from "node:child_process"
+import path from "node:path"
+import { pathToFileURL } from "node:url"
+import type { ServerCapabilities } from "vscode-languageserver-protocol"
+import type { ServerDefinition } from "./config.js"
+import { JsonRpcConnection, JsonRpcError, METHOD_NOT_FOUND } from "./jsonrpc.js"
+import { readRegularFile } from "./read-file.js"
+import type { Timings } from "./timings.js"
+
+export type StartFailure =
+  | "not-found"
+  | "exited"
+  | "initialize-error"
+  | "timeout"
+
+/**
+ * 言語サーバーを起動できなかった。detail は failure ごとに次の内容になる。
+ * not-found はコマンド名。exited と timeout は標準エラー出力の末尾20行。
+ * initialize-error は initialize のエラーの文面、改行、標準エラー出力の末尾20行。
+ */
+export class StartError extends Error {
+  constructor(
+    readonly serverName: string,
+    readonly command: string,
+    readonly failure: StartFailure,
+    readonly detail: string
+  ) {
+    super(`${serverName}(${command})を起動できなかった: ${failure}\n${detail}`)
+    this.name = "StartError"
+  }
+}
+
+/** 言語サーバーのプロセスが終了している */
+export class ServerExitedError extends Error {
+  constructor(serverName: string) {
+    super(`言語サーバー ${serverName} が終了した`)
+    this.name = "ServerExitedError"
+  }
+}
+
+export type StartOptions = {
+  /** 中断されたら、起動中のプロセスを止めて StartError で失敗する */
+  signal?: AbortSignal
+  /**
+   * ワークスペースの node_modules/.bin を PATH の先頭に加えるか。
+   * セッションのリポジトリとその worktree でだけ true にする。渡し忘れを型で止めるため、既定を持たない
+   */
+  preferLocalBin: boolean
+}
+
+export type SyncResult = {
+  uri: string
+  version: number
+  opened: boolean
+  sentAny: boolean
+}
+
+const STDERR_TAIL_LINES = 20
+/** 標準エラー出力の1行のうち、保持する末尾の文字数 */
+const STDERR_LINE_CHARS = 8192
+const MAX_OPEN_DOCUMENTS = 50
+const MAX_RETRIES = 3
+const CONTENT_MODIFIED = -32801
+const SERVER_CANCELLED = -32802
+
+const CLIENT_CAPABILITIES = {
+  textDocument: {
+    synchronization: { didSave: true },
+    publishDiagnostics: { versionSupport: true },
+    diagnostic: { dynamicRegistration: true },
+    hover: { contentFormat: ["markdown", "plaintext"] },
+    definition: { linkSupport: true },
+    references: {},
+    implementation: { linkSupport: true },
+    documentSymbol: { hierarchicalDocumentSymbolSupport: true },
+    callHierarchy: {}
+  },
+  workspace: {
+    configuration: true,
+    workspaceFolders: true,
+    didChangeWatchedFiles: { dynamicRegistration: true },
+    symbol: {}
+  },
+  window: { workDoneProgress: true }
+}
+
+type OpenDocument = {
+  uri: string
+  languageId: string
+  /** 最後に送った全文 */
+  text: string
+  /** 最後に使った順。大きいほど新しい */
+  usedAt: number
+}
+
+/** 標準エラー出力の末尾の行だけを保持する。改行の無い長い出力は、行の末尾だけを残す */
+class StderrTail {
+  private lines: string[] = []
+  private partial = ""
+
+  push(chunk: string): void {
+    const parts = (this.partial + chunk).split("\n")
+    this.partial = (parts.pop() ?? "").slice(-STDERR_LINE_CHARS)
+    for (const line of parts) this.lines.push(line.slice(-STDERR_LINE_CHARS))
+    if (this.lines.length > STDERR_TAIL_LINES) {
+      this.lines = this.lines.slice(-STDERR_TAIL_LINES)
+    }
+  }
+
+  text(): string {
+    const all = this.partial === "" ? this.lines : [...this.lines, this.partial]
+    return all.slice(-STDERR_TAIL_LINES).join("\n")
+  }
+}
+
+const delay = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** 言語サーバーの1プロセス。起動・初期化・文書の同期・リクエスト・停止を担う */
+export class LanguageServer {
+  readonly name: string
+  readonly exited: Promise<void>
+  private exitedFlag = false
+  private capabilitiesValue: ServerCapabilities = {}
+  private readonly connection: JsonRpcConnection
+  /** 登録の ID から method を引く */
+  private readonly registrations = new Map<string, string>()
+  private progressDepth = 0
+  private readonly documents = new Map<string, OpenDocument>()
+  /** 文書ごとの version。閉じても消さず、増やし続ける */
+  private readonly versions = new Map<string, number>()
+  private useCounter = 0
+  private readonly notificationHandlers = new Map<
+    string,
+    Set<(params: unknown) => void>
+  >()
+  private stopping: Promise<void> | undefined
+
+  private constructor(
+    private readonly definition: ServerDefinition,
+    readonly root: string,
+    private readonly timings: Timings,
+    private readonly child: ChildProcess,
+    private readonly stderr: StderrTail,
+    /** 標準入出力がすべて閉じたら解決する。子プロセスがパイプを握っていると解決しない */
+    private readonly closed: Promise<void>
+  ) {
+    this.name = definition.name
+    this.connection = new JsonRpcConnection(
+      // biome-ignore lint/style/noNonNullAssertion: stdio を pipe で起動している
+      child.stdout!,
+      // biome-ignore lint/style/noNonNullAssertion: stdio を pipe で起動している
+      child.stdin!,
+      // 出力が壊れた言語サーバーは読み続けられない。止めて、次の呼び出しで起動し直させる
+      { onBroken: () => this.kill("SIGKILL"), bodyTimeoutMs: timings.requestMs }
+    )
+    this.connection.onRequest((method, params) => this.answer(method, params))
+    this.connection.onNotification((method, params) =>
+      this.receive(method, params)
+    )
+    // 終了は exit で判定する。close は、言語サーバーの子プロセスがパイプを握っていると来ない
+    this.exited = new Promise<void>((resolve) => {
+      child.once("exit", () => {
+        this.exitedFlag = true
+        this.connection.close(new ServerExitedError(this.name))
+        // 同じプロセスグループに残った子プロセスを止める
+        this.kill("SIGKILL")
+        resolve()
+      })
+    })
+  }
+
+  static async start(
+    definition: ServerDefinition,
+    root: string,
+    timings: Timings,
+    options: StartOptions
+  ): Promise<LanguageServer> {
+    const { signal, preferLocalBin } = options
+    // カレントディレクトリがワークスペースルートになるので、PATH の空の要素と相対パスの要素は
+    // ワークスペースの中を指す。信頼しないリポジトリの実行ファイルを起動しないよう、絶対パスだけを渡す
+    const inheritedPath = (definition.env?.PATH ?? process.env.PATH ?? "")
+      .split(path.delimiter)
+      .filter((entry) => path.isAbsolute(entry))
+      .join(path.delimiter)
+    const fail = (failure: StartFailure, detail: string) =>
+      new StartError(definition.name, definition.command, failure, detail)
+    const child = spawn(definition.command, definition.args, {
+      cwd: root,
+      // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける
+      detached: true,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        ...definition.env,
+        PATH: preferLocalBin
+          ? [path.join(root, "node_modules", ".bin"), inheritedPath].join(
+              path.delimiter
+            )
+          : inheritedPath
+      }
+    })
+    const stderr = new StderrTail()
+    child.stderr?.setEncoding("utf8")
+    child.stderr?.on("data", (chunk: string) => stderr.push(chunk))
+    // close は、標準エラー出力を読み切った後に来る。exit は読み切る前に来ることがある
+    const closed = new Promise<void>((resolve) =>
+      child.once("close", () => resolve())
+    )
+    const spawnError = new Promise<NodeJS.ErrnoException>((resolve) =>
+      child.once("error", resolve)
+    )
+
+    const spawned = await Promise.race([
+      new Promise<"ok">((resolve) => child.once("spawn", () => resolve("ok"))),
+      spawnError
+    ])
+    if (spawned !== "ok") {
+      throw fail(
+        spawned.code === "ENOENT" ? "not-found" : "exited",
+        definition.command
+      )
+    }
+
+    const server = new LanguageServer(
+      definition,
+      root,
+      timings,
+      child,
+      stderr,
+      closed
+    )
+    const abort = () => server.kill("SIGKILL")
+    if (signal?.aborted) abort()
+    signal?.addEventListener("abort", abort, { once: true })
+    const rootUri = pathToFileURL(root).href
+    const startupMs = definition.startupTimeout ?? timings.startupMs
+    const params: Record<string, unknown> = {
+      processId: process.pid,
+      rootUri,
+      workspaceFolders: [{ uri: rootUri, name: path.basename(root) }],
+      capabilities: CLIENT_CAPABILITIES
+    }
+    if (definition.initializationOptions !== undefined) {
+      params.initializationOptions = definition.initializationOptions
+    }
+    try {
+      const result = await server.connection.request<{
+        capabilities?: ServerCapabilities
+      }>("initialize", params, startupMs)
+      server.capabilitiesValue = result?.capabilities ?? {}
+    } catch (err) {
+      if (!(err instanceof ServerExitedError)) server.kill("SIGKILL")
+      // 標準エラー出力を読み切るのを待つ。パイプを握る子プロセスが残っても、上限で打ち切る
+      await server.drainStderr()
+      if (err instanceof ServerExitedError) throw fail("exited", stderr.text())
+      if (err instanceof JsonRpcError) {
+        throw fail("initialize-error", `${err.message}\n${stderr.text()}`)
+      }
+      throw fail("timeout", stderr.text())
+    } finally {
+      signal?.removeEventListener("abort", abort)
+    }
+    server.connection.notify("initialized", {})
+    if (definition.settings !== undefined) {
+      server.connection.notify("workspace/didChangeConfiguration", {
+        settings: definition.settings
+      })
+    }
+    return server
+  }
+
+  get pid(): number {
+    return this.child.pid ?? -1
+  }
+
+  get capabilities(): ServerCapabilities {
+    return this.capabilitiesValue
+  }
+
+  /** プロセスが終了していれば true */
+  get hasExited(): boolean {
+    return this.exitedFlag
+  }
+
+  /** client/registerCapability で登録され、解除されていない登録が1件でもあれば true */
+  hasRegistration(method: string): boolean {
+    for (const registered of this.registrations.values())
+      if (registered === method) return true
+    return false
+  }
+
+  /** $/progress の開始が終了より多ければ true */
+  isBusy(): boolean {
+    return this.progressDepth > 0
+  }
+
+  /** 設計書の同期の手順1〜4 */
+  async sync(
+    file: string,
+    languageId: string,
+    text: string
+  ): Promise<SyncResult> {
+    this.assertAlive()
+    let sentAny = false
+    // 手順1: 開いている文書をディスクと照合する。対象の文書は引数の text を使う
+    for (const [openFile, doc] of [...this.documents]) {
+      if (openFile === file) continue
+      let current: string | undefined
+      try {
+        // FIFO やリンクに替わった文書は、読まずに消えたものとして扱う
+        current = await readRegularFile(openFile)
+      } catch {
+        current = undefined
+      }
+      if (current === undefined) {
+        this.close(openFile)
+        sentAny = true
+      } else if (current !== doc.text) {
+        this.change(openFile, doc, current)
+        sentAny = true
+      }
+    }
+    this.assertAlive()
+    // 手順2と3: 対象の文書を開くか、変わっていれば全文を送る
+    const existing = this.documents.get(file)
+    let opened = false
+    if (!existing) {
+      const uri = pathToFileURL(file).href
+      const version = this.nextVersion(file)
+      this.documents.set(file, {
+        uri,
+        languageId,
+        text,
+        usedAt: ++this.useCounter
+      })
+      this.connection.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId, version, text }
+      })
+      this.saved(uri, text)
+      opened = true
+      sentAny = true
+    } else {
+      existing.usedAt = ++this.useCounter
+      if (existing.text !== text) {
+        this.change(file, existing, text)
+        sentAny = true
+      }
+    }
+    // 手順4: 上限を超えたら、最も長く使っていない文書から閉じる
+    while (this.documents.size > MAX_OPEN_DOCUMENTS) {
+      let oldest: string | undefined
+      let oldestUsedAt = Number.POSITIVE_INFINITY
+      for (const [openFile, doc] of this.documents) {
+        if (doc.usedAt < oldestUsedAt) {
+          oldest = openFile
+          oldestUsedAt = doc.usedAt
+        }
+      }
+      if (oldest === undefined) break
+      this.close(oldest)
+    }
+    const uri = pathToFileURL(file).href
+    return { uri, version: this.versions.get(file) ?? 0, opened, sentAny }
+  }
+
+  /** requestMs で打ち切る。ContentModified と ServerCancelled は retryDelayMs おいて3回まで送り直す */
+  async request<T>(method: string, params: unknown): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      this.assertAlive()
+      try {
+        return await this.connection.request<T>(
+          method,
+          params,
+          this.timings.requestMs
+        )
+      } catch (err) {
+        const retryable =
+          err instanceof JsonRpcError &&
+          (err.code === CONTENT_MODIFIED || err.code === SERVER_CANCELLED)
+        if (!retryable || attempt >= MAX_RETRIES) throw err
+        await delay(this.timings.retryDelayMs)
+      }
+    }
+  }
+
+  notify(method: string, params: unknown): void {
+    this.connection.notify(method, params)
+  }
+
+  /** 戻り値を呼ぶと登録を外す */
+  onNotification(
+    method: string,
+    handler: (params: unknown) => void
+  ): () => void {
+    let handlers = this.notificationHandlers.get(method)
+    if (!handlers) {
+      handlers = new Set()
+      this.notificationHandlers.set(method, handlers)
+    }
+    handlers.add(handler)
+    return () => {
+      handlers.delete(handler)
+    }
+  }
+
+  /** 対象の文書に didClose を送り、次の sync で開き直させる。version は増やし続ける */
+  closeDocument(file: string): void {
+    if (this.documents.has(file)) this.close(file)
+  }
+
+  /** shutdown、exit、SIGTERM、SIGKILL の順。各段階を stopStepMs で打ち切る */
+  stop(): Promise<void> {
+    this.stopping ??= this.runStop()
+    return this.stopping
+  }
+
+  private async runStop(): Promise<void> {
+    const step = this.timings.stopStepMs
+    /** プロセスが終了するか、1段階の上限が過ぎるまで待つ。終了していれば true */
+    const waitExit = async (): Promise<boolean> => {
+      let timer: NodeJS.Timeout | undefined
+      await Promise.race([
+        this.exited,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, step)
+        })
+      ])
+      clearTimeout(timer)
+      return this.exitedFlag
+    }
+    if (this.exitedFlag) return
+    await this.connection.request("shutdown", null, step).catch(() => {})
+    if (this.exitedFlag) return
+    this.connection.notify("exit", null)
+    if (await waitExit()) return
+    this.kill("SIGTERM")
+    if (await waitExit()) return
+    this.kill("SIGKILL")
+    await waitExit()
+    // 別のセッションへ抜けた子プロセスがパイプを握っていても、こちらの読み口は閉じる
+    this.child.stdout?.destroy()
+    this.child.stderr?.destroy()
+    this.child.stdin?.destroy()
+  }
+
+  /** 標準入出力が閉じるのを、停止の1段階の上限まで待つ */
+  private async drainStderr(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([
+      this.closed,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, this.timings.stopStepMs)
+      })
+    ])
+    clearTimeout(timer)
+  }
+
+  /** プロセスグループにシグナルを送る。既に居なければ何もしない */
+  private kill(signal: NodeJS.Signals): void {
+    if (this.child.pid === undefined) return
+    try {
+      process.kill(-this.child.pid, signal)
+    } catch {
+      // 既に終了している
+    }
+  }
+
+  private assertAlive(): void {
+    if (this.exitedFlag) throw new ServerExitedError(this.name)
+  }
+
+  private nextVersion(file: string): number {
+    const version = (this.versions.get(file) ?? 0) + 1
+    this.versions.set(file, version)
+    return version
+  }
+
+  private change(file: string, doc: OpenDocument, text: string): void {
+    doc.text = text
+    this.connection.notify("textDocument/didChange", {
+      textDocument: { uri: doc.uri, version: this.nextVersion(file) },
+      contentChanges: [{ text }]
+    })
+    this.saved(doc.uri, text)
+  }
+
+  private close(file: string): void {
+    const doc = this.documents.get(file)
+    if (!doc) return
+    this.documents.delete(file)
+    this.connection.notify("textDocument/didClose", {
+      textDocument: { uri: doc.uri }
+    })
+  }
+
+  /** 言語サーバーが保存の通知を受けると宣言していれば didSave を送る。送る内容はディスクと同じである */
+  private saved(uri: string, text: string): void {
+    const sync = this.capabilitiesValue.textDocumentSync
+    if (typeof sync !== "object" || sync === null || !sync.save) return
+    // includeText を宣言した言語サーバーには、本文を付ける決まりである
+    const includeText = typeof sync.save === "object" && sync.save.includeText
+    this.connection.notify("textDocument/didSave", {
+      textDocument: { uri },
+      ...(includeText ? { text } : {})
+    })
+  }
+
+  private answer(method: string, params: unknown): unknown {
+    switch (method) {
+      case "workspace/configuration": {
+        const items =
+          (params as { items?: Array<{ section?: string }> } | undefined)
+            ?.items ?? []
+        return items.map((item) => this.settingsSection(item.section))
+      }
+      case "client/registerCapability": {
+        const list = (
+          params as { registrations?: Array<{ id: string; method: string }> }
+        ).registrations
+        for (const registration of list ?? [])
+          this.registrations.set(registration.id, registration.method)
+        return null
+      }
+      case "client/unregisterCapability": {
+        // LSP の仕様の綴りは unregisterations である
+        const list = (params as { unregisterations?: Array<{ id: string }> })
+          .unregisterations
+        for (const registration of list ?? [])
+          this.registrations.delete(registration.id)
+        return null
+      }
+      case "window/workDoneProgress/create":
+      case "workspace/diagnostic/refresh":
+        return null
+      case "workspace/workspaceFolders":
+        return [
+          { uri: pathToFileURL(this.root).href, name: path.basename(this.root) }
+        ]
+      default:
+        throw new JsonRpcError(METHOD_NOT_FOUND, `${method} は扱えない`)
+    }
+  }
+
+  /** settings から、ドットで区切ったセクションの値を引く。無ければ null */
+  private settingsSection(section: string | undefined): unknown {
+    let value: unknown = this.definition.settings
+    if (section === undefined || section === "") return value ?? null
+    for (const key of section.split(".")) {
+      if (typeof value !== "object" || value === null) return null
+      value = (value as Record<string, unknown>)[key]
+    }
+    return value ?? null
+  }
+
+  private receive(method: string, params: unknown): void {
+    if (method === "$/progress") {
+      const kind = (params as { value?: { kind?: string } } | undefined)?.value
+        ?.kind
+      if (kind === "begin") this.progressDepth++
+      else if (kind === "end")
+        this.progressDepth = Math.max(0, this.progressDepth - 1)
+    }
+    for (const handler of this.notificationHandlers.get(method) ?? [])
+      handler(params)
+  }
+}

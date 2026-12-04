@@ -1,0 +1,312 @@
+import { execFileSync } from "node:child_process"
+import * as fs from "node:fs"
+import * as os from "node:os"
+import * as path from "node:path"
+import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { resolveWorkspace, runGit, WorkspaceError } from "../workspace.js"
+
+const GIT_MS = 5000
+const IDENT = [
+  "-c",
+  "user.name=t",
+  "-c",
+  "user.email=t@example.invalid",
+  "-c",
+  "commit.gpgsign=false"
+]
+
+// 受け継いだ GIT_* を外して git を同期実行する(テストの準備用)
+function git(cwd: string, ...args: string[]): string {
+  const env = { ...process.env }
+  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k]
+  return execFileSync("git", [...IDENT, ...args], {
+    cwd,
+    env,
+    encoding: "utf8"
+  })
+}
+
+let tmp: string
+let tmpDirs: string[]
+
+function mkdir(): string {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cogni-ws-")))
+  tmpDirs.push(d)
+  return d
+}
+
+/** コミット済みのリポジトリを作る */
+function mkRepo(): string {
+  const d = mkdir()
+  git(d, "init", "-b", "main")
+  fs.writeFileSync(path.join(d, "a.ts"), "export {}\n")
+  git(d, "add", "a.ts")
+  git(d, "commit", "-m", "init")
+  return d
+}
+
+beforeEach(() => {
+  tmpDirs = []
+  tmp = mkdir()
+})
+
+afterEach(() => {
+  for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true })
+})
+
+describe("resolveWorkspace", () => {
+  test("ファイルのあるリポジトリのトップレベルを root として返す", async () => {
+    const repo = mkRepo()
+    fs.mkdirSync(path.join(repo, "sub"))
+    const file = path.join(repo, "sub", "b.ts")
+    fs.writeFileSync(file, "")
+    const ws = await resolveWorkspace(file, [repo], GIT_MS)
+    expect(ws).toEqual({
+      file,
+      root: repo,
+      mainWorktree: repo,
+      trusted: true
+    })
+  })
+
+  test("リポジトリの外に置いた worktree は、別の root になり、mainWorktree は元のリポジトリ", async () => {
+    const repo = mkRepo()
+    const wt = path.join(mkdir(), "wt")
+    git(repo, "worktree", "add", wt, "-b", "feature")
+    const file = path.join(wt, "a.ts")
+    const ws = await resolveWorkspace(file, [repo], GIT_MS)
+    expect(ws.root).toBe(wt)
+    expect(ws.mainWorktree).toBe(repo)
+    expect(ws.file).toBe(file)
+  })
+
+  test("未追跡のファイルも対象になる", async () => {
+    const repo = mkRepo()
+    const file = path.join(repo, "untracked.ts")
+    fs.writeFileSync(file, "")
+    const ws = await resolveWorkspace(file, [repo], GIT_MS)
+    expect(ws.root).toBe(repo)
+  })
+
+  test("相対パスは WorkspaceError", async () => {
+    const repo = mkRepo()
+    await expect(
+      resolveWorkspace("a.ts", [repo], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+
+  test("存在しないファイルは WorkspaceError", async () => {
+    const repo = mkRepo()
+    await expect(
+      resolveWorkspace(path.join(repo, "none.ts"), [repo], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+
+  test("git の管理下に無いファイルは WorkspaceError", async () => {
+    const d = mkdir()
+    const file = path.join(d, "x.ts")
+    fs.writeFileSync(file, "")
+    await expect(resolveWorkspace(file, [d], GIT_MS)).rejects.toBeInstanceOf(
+      WorkspaceError
+    )
+  })
+
+  test("条件1: 許可ディレクトリの下にある別のリポジトリは通る", async () => {
+    const parent = mkdir()
+    const inner = path.join(parent, "inner")
+    fs.mkdirSync(inner)
+    git(inner, "init", "-b", "main")
+    const file = path.join(inner, "x.ts")
+    fs.writeFileSync(file, "")
+    const ws = await resolveWorkspace(file, [parent], GIT_MS)
+    expect(ws.root).toBe(inner)
+  })
+
+  test("条件2: 許可ディレクトリがリポジトリの下位のとき、トップレベルが通る", async () => {
+    const repo = mkRepo()
+    const sub = path.join(repo, "sub")
+    fs.mkdirSync(sub)
+    const file = path.join(repo, "a.ts")
+    const ws = await resolveWorkspace(file, [sub], GIT_MS)
+    expect(ws.root).toBe(repo)
+  })
+
+  test("条件3: 許可ディレクトリの git worktree list に載る worktree が通る", async () => {
+    const repo = mkRepo()
+    const wt = path.join(mkdir(), "wt")
+    git(repo, "worktree", "add", wt, "-b", "feature")
+    // wt を許可ディレクトリにせず、元のリポジトリだけを許可する
+    const ws = await resolveWorkspace(path.join(wt, "a.ts"), [repo], GIT_MS)
+    expect(ws.root).toBe(wt)
+  })
+
+  test("許可ディレクトリと無関係のリポジトリは WorkspaceError", async () => {
+    const allowed = mkRepo()
+    const other = mkRepo()
+    await expect(
+      resolveWorkspace(path.join(other, "a.ts"), [allowed], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+
+  test(".git ファイルだけを置いて許可されたリポジトリを指すディレクトリは WorkspaceError", async () => {
+    const allowed = mkRepo()
+    const fake = mkdir()
+    fs.writeFileSync(
+      path.join(fake, ".git"),
+      `gitdir: ${path.join(allowed, ".git")}\n`
+    )
+    const file = path.join(fake, "x.ts")
+    fs.writeFileSync(file, "")
+    await expect(
+      resolveWorkspace(file, [allowed], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+
+  test("file がシンボリックリンクを経由するパスでも、実体のパスで判定する", async () => {
+    const repo = mkRepo()
+    const link = path.join(mkdir(), "link")
+    fs.symlinkSync(repo, link)
+    const ws = await resolveWorkspace(path.join(link, "a.ts"), [repo], GIT_MS)
+    expect(ws.root).toBe(repo)
+    expect(ws.file).toBe(path.join(repo, "a.ts"))
+  })
+
+  test("許可ディレクトリがシンボリックリンクでも、実体のパスで判定する", async () => {
+    const repo = mkRepo()
+    const link = path.join(mkdir(), "link")
+    fs.symlinkSync(repo, link)
+    const ws = await resolveWorkspace(path.join(repo, "a.ts"), [link], GIT_MS)
+    expect(ws.root).toBe(repo)
+  })
+
+  test("存在しない許可ディレクトリは読み飛ばし、残りで判定する", async () => {
+    const repo = mkRepo()
+    const ws = await resolveWorkspace(
+      path.join(repo, "a.ts"),
+      [path.join(tmp, "missing"), repo],
+      GIT_MS
+    )
+    expect(ws.root).toBe(repo)
+  })
+
+  test("allowedDirs が空なら WorkspaceError", async () => {
+    const repo = mkRepo()
+    await expect(
+      resolveWorkspace(path.join(repo, "a.ts"), [], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+})
+
+describe("プロジェクトの設定を信頼するか", () => {
+  test("セッションのリポジトリと、その下位で起動した場合と、その worktree は trusted が true", async () => {
+    const repo = mkRepo()
+    fs.mkdirSync(path.join(repo, "sub"))
+    const wt = path.join(mkdir(), "wt")
+    git(repo, "worktree", "add", wt)
+    const inRepo = path.join(repo, "a.ts")
+    expect((await resolveWorkspace(inRepo, [repo], GIT_MS)).trusted).toBe(true)
+    expect(
+      (await resolveWorkspace(inRepo, [path.join(repo, "sub")], GIT_MS)).trusted
+    ).toBe(true)
+    expect(
+      (await resolveWorkspace(path.join(wt, "a.ts"), [repo], GIT_MS)).trusted
+    ).toBe(true)
+  })
+
+  test("許可ディレクトリの下に置いた別のリポジトリは、許可されるが trusted は false", async () => {
+    const session = mkRepo()
+    const nested = path.join(session, "vendor", "third-party")
+    fs.mkdirSync(nested, { recursive: true })
+    git(nested, "init", "-b", "main")
+    const file = path.join(nested, "x.ts")
+    fs.writeFileSync(file, "")
+    const ws = await resolveWorkspace(file, [session], GIT_MS)
+    expect(ws.root).toBe(nested)
+    expect(ws.trusted).toBe(false)
+  })
+
+  test("git の管理下に無い許可ディレクトリの下のリポジトリは trusted が false", async () => {
+    const parent = mkdir()
+    const repo = path.join(parent, "repo")
+    fs.mkdirSync(repo)
+    git(repo, "init", "-b", "main")
+    const file = path.join(repo, "x.ts")
+    fs.writeFileSync(file, "")
+    expect((await resolveWorkspace(file, [parent], GIT_MS)).trusted).toBe(false)
+  })
+})
+
+describe("許可の抜け道", () => {
+  test("消した worktree の跡地に作った別のリポジトリは WorkspaceError", async () => {
+    const allowed = mkRepo()
+    const wt = path.join(mkdir(), "wt")
+    git(allowed, "worktree", "add", wt)
+    // worktree を remove も prune もせずに消し、同じパスに無関係なリポジトリを置く
+    fs.rmSync(wt, { recursive: true, force: true })
+    fs.mkdirSync(wt)
+    git(wt, "init", "-b", "main")
+    const file = path.join(wt, "x.ts")
+    fs.writeFileSync(file, "")
+    await expect(
+      resolveWorkspace(file, [allowed], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+
+  test("core.worktree で許可されたリポジトリを指す、許可外のリポジトリのファイルは WorkspaceError", async () => {
+    const allowed = mkRepo()
+    const evil = mkdir()
+    git(evil, "init", "-b", "main")
+    git(evil, "config", "core.worktree", allowed)
+    const file = path.join(evil, "x.ts")
+    fs.writeFileSync(file, "")
+    await expect(
+      resolveWorkspace(file, [allowed], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+
+  test("名前の末尾が空白のリポジトリを、空白の無い許可ディレクトリと取り違えない", async () => {
+    const base = mkdir()
+    const allowed = path.join(base, "proj")
+    const lookalike = path.join(base, "proj ")
+    for (const dir of [allowed, lookalike]) {
+      fs.mkdirSync(dir)
+      git(dir, "init", "-b", "main")
+    }
+    const file = path.join(lookalike, "y.ts")
+    fs.writeFileSync(file, "")
+    await expect(
+      resolveWorkspace(file, [allowed], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+
+  test("通常のファイルでない対象は WorkspaceError", async () => {
+    const repo = mkRepo()
+    const fifo = path.join(repo, "p.ts")
+    execFileSync("mkfifo", [fifo])
+    await expect(resolveWorkspace(fifo, [repo], GIT_MS)).rejects.toBeInstanceOf(
+      WorkspaceError
+    )
+  })
+})
+
+describe("runGit", () => {
+  test("runGit は、受け継いだ GIT_DIR に左右されない", async () => {
+    const repo = mkRepo()
+    const other = mkRepo()
+    const saved = process.env.GIT_DIR
+    process.env.GIT_DIR = path.join(other, ".git")
+    try {
+      const top = await runGit(repo, ["rev-parse", "--show-toplevel"], GIT_MS)
+      expect(fs.realpathSync(top.trim())).toBe(repo)
+    } finally {
+      if (saved === undefined) delete process.env.GIT_DIR
+      else process.env.GIT_DIR = saved
+    }
+  })
+
+  test("失敗は WorkspaceError", async () => {
+    await expect(
+      runGit(tmp, ["rev-parse", "--show-toplevel"], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+})

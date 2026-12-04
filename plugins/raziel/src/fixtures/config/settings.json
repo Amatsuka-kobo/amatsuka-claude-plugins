@@ -1,0 +1,21 @@
+{
+  "enabledPlugins": {
+    "demo@mkt": true,
+    "other@mkt": true,
+    "official-x@claude-plugins-official": true,
+    "disabled@mkt": false
+  },
+  "cleanupPeriodDays": 14,
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo settings-start"
+          }
+        ]
+      }
+    ]
+  }
+}
