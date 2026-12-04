@@ -43,9 +43,13 @@ plugins/raziel/
 ├── build.ts                 entry に report を加える
 ├── scripts/report.mjs       ビルド出力
 └── src/
-    ├── report.ts            入口。aggregate を呼び、renderReport の結果を出力する
+    ├── aggregate.ts         集計の入口。lib/aggregate.ts を呼んで JSON を出力するだけにする
+    ├── report.ts            報告の入口。lib/aggregate.ts を呼び、renderReport の結果を出力する
+    ├── lib/aggregate.ts     集計の処理(src/aggregate.ts から移す)
     └── lib/render.ts        集計の JSON から Markdown を作る純粋関数
 ```
+
+集計の処理を `lib/` へ移すのは、`report.ts` が入口の `aggregate.ts` を import すると、バンドルした `report.mjs` の中で集計の入口の判定も成り立ち、JSON も出力されるためである。バンドルの後は、どの入口のモジュールも同じ `import.meta.url` を持つ。
 
 ## 3. 集計の CLI の出力に、候補の判定に要る項目を加える
 
@@ -110,5 +114,6 @@ plugins/raziel/
 - `renderReport` を、fixtures から作った集計の JSON で確かめる。セクションの見出し・候補の条件・方法の書き分け・数値の一致・`unknown` の表示・0件のときの出力を見る。
 - `report.mjs` の入口が、引数の誤りでも終了コード0で誤りの文を返すことを確かめる。
 - `claude -p "/raziel:usage --days 1" --plugin-dir plugins/raziel` を一度実行し、報告が表示されること、引数が CLI に渡ることを確かめる。
+  - 2026-12-04 に `--days 3` で実行し、期間が3日になった(`$ARGUMENTS` は `` !`…` `` の実行より先に置換される)。モデルが示した報告は、CLI を直接実行した出力と、数字を伏せて189行すべて一致した。数字の違いは、実行の間に増えたセッション1件の分だった。
 - `plugins/raziel/README.md` にコマンドの使い方を書き、ルートの `README.md` の説明を直す。
 - バージョンは `0.1.0-dev` のまま据え置く(dev から main にまだ出ていないため)。
