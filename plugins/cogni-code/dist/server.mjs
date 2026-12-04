@@ -2435,8 +2435,8 @@ var require_resolve = __commonJS({
       return count;
     }
     __name(countKeys, "countKeys");
-    function getFullPath(resolver, id = "", normalize2) {
-      if (normalize2 !== false)
+    function getFullPath(resolver, id = "", normalize) {
+      if (normalize !== false)
         id = normalizeId(id);
       const p = resolver.parse(id);
       return _getFullPath(resolver, p);
@@ -3920,7 +3920,7 @@ var require_fast_uri = __commonJS({
     "use strict";
     var { normalizeIPv6, removeDotSegments, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, escapePreservingEscapes, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils();
     var { SCHEMES, getSchemeHandler } = require_schemes();
-    function normalize2(uri, options) {
+    function normalize(uri, options) {
       if (typeof uri === "string") {
         uri = /** @type {T} */
         normalizeString(uri, options);
@@ -3930,7 +3930,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    __name(normalize2, "normalize");
+    __name(normalize, "normalize");
     function resolve(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const resolved = resolveComponent(parse3(baseURI, schemelessOptions), parse3(relativeURI, schemelessOptions), schemelessOptions, true);
@@ -4198,7 +4198,7 @@ var require_fast_uri = __commonJS({
     __name(normalizeComparableURI, "normalizeComparableURI");
     var fastUri = {
       SCHEMES,
-      normalize: normalize2,
+      normalize,
       resolve,
       resolveComponent,
       equal,
@@ -37482,7 +37482,7 @@ import { pathToFileURL as pathToFileURL2 } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { dirname, join as join2, normalize } from "node:path";
+import { dirname, join as join2 } from "node:path";
 
 // src/config.ts
 import { constants } from "node:fs";
@@ -37858,15 +37858,21 @@ var COMMAND_CHARS = 40;
 var COMMAND_HEAD_CHARS = 12;
 var ENV_KEYS = 3;
 var ENV_KEY_CHARS = 24;
+function hasDotSegments(command) {
+  if (!command.includes("/")) return false;
+  const segments = command.split("/");
+  return segments.some((segment, index) => {
+    if (segment === "..") return true;
+    if (segment === ".") return index > 0;
+    return segment === "" && index > 0 && index < segments.length - 1;
+  });
+}
+__name(hasDotSegments, "hasDotSegments");
 function shownCommand(command) {
-  let text = command;
-  if (command.includes("/")) {
-    text = normalize(command);
-    if (!text.startsWith("/") && !text.startsWith("..")) text = `./${text}`;
-  }
-  if (text.length <= COMMAND_CHARS) return shown(text);
+  const label = hasDotSegments(command) ? "\u30B3\u30DE\u30F3\u30C9(\u30D1\u30B9\u304C . \u3084 .. \u3092\u542B\u3080): " : "\u30B3\u30DE\u30F3\u30C9: ";
+  if (command.length <= COMMAND_CHARS) return `${label}${shown(command)}`;
   const tail = COMMAND_CHARS - COMMAND_HEAD_CHARS;
-  return `${shown(text.slice(0, COMMAND_HEAD_CHARS))} \u2026(${text.length - COMMAND_CHARS}\u6587\u5B57\u3092\u7701\u7565)\u2026 ${shown(text.slice(-tail))}`;
+  return `${label}${shown(command.slice(0, COMMAND_HEAD_CHARS))} \u2026(${command.length - COMMAND_CHARS}\u6587\u5B57\u3092\u7701\u7565)\u2026 ${shown(command.slice(-tail))}`;
 }
 __name(shownCommand, "shownCommand");
 function otherFields(def2) {
@@ -37889,7 +37895,7 @@ function approvalMessage(def2) {
   const kind = def2.source === "projectLocal" ? "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u500B\u4EBA\u7528\u306E\u8A2D\u5B9A" : "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u8A2D\u5B9A";
   return [
     `cogni-code: ${kind}\u304C\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC ${shown(clip(def2.name, NAME_CHARS))} \u3092\u8D77\u52D5\u3057\u3088\u3046\u3068\u3057\u3066\u3044\u308B\u3002\u627F\u8A8D\u3059\u308B\u304B\u3002`,
-    `\u30B3\u30DE\u30F3\u30C9: ${shownCommand(def2.command)} \u5F15\u6570 ${def2.args.length}\u4EF6: ${shown(def2.args)}`,
+    `${shownCommand(def2.command)} \u5F15\u6570 ${def2.args.length}\u4EF6: ${shown(def2.args)}`,
     `\u307B\u304B\u306E\u9805\u76EE: ${otherFields(def2)}\u3002\u8868\u793A\u304C\u5207\u308C\u3066\u3044\u308B\u5834\u5408\u304C\u3042\u308B\u3002\u5168\u4F53\u306F\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3067\u78BA\u304B\u3081\u308B\u3002`,
     `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${shown(def2.sourcePath ?? "")}`,
     `\u30B5\u30FC\u30D0\u30FC\u5B9A\u7FA9\u306E\u5168\u4F53: ${displaySafe(canonicalDefinition(def2))}`,

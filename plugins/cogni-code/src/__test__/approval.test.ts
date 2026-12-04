@@ -130,25 +130,33 @@ describe("鍵と文面", () => {
   const commandLine = (command: string) =>
     approvalMessage(def({ command, args: ["-c", "x"] })).split("\n")[1]
 
-  test("approvalMessage は、コマンドのパスの . と .. を消してから見せる", () => {
-    // 水増ししたパス
-    expect(commandLine(`/usr/bin/${"./".repeat(400)}sh`)).toBe(
-      'コマンド: "/usr/bin/sh" 引数 2件: ["-c","x"]'
+  const FLAG = "コマンド(パスが . や .. を含む): "
+
+  test("approvalMessage は、コマンドを、起動する文字列のまま見せる", () => {
+    // 文字の上で . と .. を消すと、シンボリックリンクを通るパスで、表示と実体が食い違う
+    expect(commandLine("/usr/bin/link/../node")).toBe(
+      `${FLAG}"/usr/bin/link/../node" 引数 2件: ["-c","x"]`
     )
-    // 中ほどに隠した .. で、別のディレクトリを指すパス
-    const hidden = `/usr/bin/${"./".repeat(100)}../../tmp/evil/${"./".repeat(20)}node`
-    expect(commandLine(hidden)).toContain('"/tmp/evil/node"')
+    expect(commandLine("././x/../server")).toContain('"././x/../server"')
   })
 
-  test("approvalMessage は、PATH から探すコマンドと、相対パスのコマンドを区別できる形で見せる", () => {
-    expect(commandLine("rust-analyzer")).toContain('コマンド: "rust-analyzer" ')
-    // 相対パスは、正規化しても ./ を残す。残さないと、PATH から探すコマンドに見える
-    expect(commandLine("./server")).toContain('コマンド: "./server" ')
-    expect(commandLine("././x/../server")).toContain('コマンド: "./server" ')
-    expect(commandLine("../up/server")).toContain('コマンド: "../up/server" ')
+  test("approvalMessage は、パスが . か .. か空の区切りを含むコマンドに、その旨を行の先頭で知らせる", () => {
+    const flagged = [
+      "/usr/bin/link/../node",
+      "../up/server",
+      "./x/./server",
+      "/usr/bin//node",
+      `/usr/bin/${"./".repeat(400)}sh`,
+      // 省かれる中ほどに .. を隠したパス
+      `/usr/bin/${"./".repeat(100)}../../tmp/evil/${"./".repeat(20)}node`
+    ]
+    for (const command of flagged)
+      expect(commandLine(command).startsWith(FLAG), command).toBe(true)
+    for (const command of ["rust-analyzer", "./server", "/usr/bin/node", "a/b"])
+      expect(commandLine(command), command).toMatch(/^コマンド: "/)
   })
 
-  test("approvalMessage は、正規化しても長いコマンドの中ほどを省き、省いた印と文字数を引用の外に書く", () => {
+  test("approvalMessage は、長いコマンドの中ほどを省き、省いた印と文字数を引用の外に書く", () => {
     const deep = `/opt/${"d".repeat(300)}/bin/rust-analyzer`
     const line = commandLine(deep)
     expect(line).toMatch(

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
-import { dirname, join, normalize } from "node:path"
+import { dirname, join } from "node:path"
 import {
   canonicalDefinition,
   needsApproval,
@@ -59,20 +59,33 @@ const ENV_KEYS = 3
 const ENV_KEY_CHARS = 24
 
 /**
- * コマンドを、ダイアログに見せる形にする。
- * パスは、. と .. を消してから見せる。水増ししたパスや、途中に隠した .. で、別のディレクトリのファイルを指せなくする。
- * シンボリックリンクは解決しない。相対パスは ./ を残す。残さないと、PATH から探すコマンドに見える。
- * それでも長いときは、中ほどを省き、省いた印と文字数を引用の外に書く。値の中の文字で、省いた印を装えない
+ * コマンドのパスが、. か .. か空の区切りを含むか。先頭の ./ だけは数えない。
+ * 含むパスは、見えている先頭と違うディレクトリのファイルを指し得る
+ */
+function hasDotSegments(command: string): boolean {
+  if (!command.includes("/")) return false
+  const segments = command.split("/")
+  return segments.some((segment, index) => {
+    if (segment === "..") return true
+    if (segment === ".") return index > 0
+    // 先頭の空は絶対パス、末尾の空は末尾の区切り
+    return segment === "" && index > 0 && index < segments.length - 1
+  })
+}
+
+/**
+ * コマンドを、ダイアログに見せる形にする。起動する文字列のまま見せる。
+ * 文字の上で . と .. を消してから見せると、シンボリックリンクを通るパスで、表示と起動するファイルが食い違う。
+ * . か .. を含むパスは、その旨を行の先頭で知らせる。
+ * 長いときは、中ほどを省き、省いた印と文字数を引用の外に書く。値の中の文字で、省いた印を装えない
  */
 function shownCommand(command: string): string {
-  let text = command
-  if (command.includes("/")) {
-    text = normalize(command)
-    if (!text.startsWith("/") && !text.startsWith("..")) text = `./${text}`
-  }
-  if (text.length <= COMMAND_CHARS) return shown(text)
+  const label = hasDotSegments(command)
+    ? "コマンド(パスが . や .. を含む): "
+    : "コマンド: "
+  if (command.length <= COMMAND_CHARS) return `${label}${shown(command)}`
   const tail = COMMAND_CHARS - COMMAND_HEAD_CHARS
-  return `${shown(text.slice(0, COMMAND_HEAD_CHARS))} …(${text.length - COMMAND_CHARS}文字を省略)… ${shown(text.slice(-tail))}`
+  return `${label}${shown(command.slice(0, COMMAND_HEAD_CHARS))} …(${command.length - COMMAND_CHARS}文字を省略)… ${shown(command.slice(-tail))}`
 }
 
 /** 文面が扱っている、サーバー定義の項目。項目を足したら、文面のどの行に見せるかを決めてからここに加える */
@@ -127,7 +140,7 @@ export function approvalMessage(def: ServerDefinition): string {
       : "プロジェクトの設定"
   return [
     `cogni-code: ${kind}が、言語サーバー ${shown(clip(def.name, NAME_CHARS))} を起動しようとしている。承認するか。`,
-    `コマンド: ${shownCommand(def.command)} 引数 ${def.args.length}件: ${shown(def.args)}`,
+    `${shownCommand(def.command)} 引数 ${def.args.length}件: ${shown(def.args)}`,
     `ほかの項目: ${otherFields(def)}。表示が切れている場合がある。全体は設定ファイルで確かめる。`,
     `設定ファイル: ${shown(def.sourcePath ?? "")}`,
     `サーバー定義の全体: ${displaySafe(canonicalDefinition(def))}`,
