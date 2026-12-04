@@ -3500,8 +3500,8 @@ var require_utils = __commonJS({
       return ind;
     }
     __name(findToken, "findToken");
-    function removeDotSegments(path4) {
-      let input2 = path4;
+    function removeDotSegments(path5) {
+      let input2 = path5;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3764,8 +3764,8 @@ var require_schemes = __commonJS({
         wsComponent.secure = void 0;
       }
       if (wsComponent.resourceName) {
-        const [path4, query] = wsComponent.resourceName.split("?");
-        wsComponent.path = path4 && path4 !== "/" ? path4 : void 0;
+        const [path5, query] = wsComponent.resourceName.split("?");
+        wsComponent.path = path5 && path5 !== "/" ? path5 : void 0;
         wsComponent.query = query;
         wsComponent.resourceName = void 0;
       }
@@ -7676,8 +7676,8 @@ __name(getErrorMap, "getErrorMap");
 
 // ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = /* @__PURE__ */ __name((params) => {
-  const { data, path: path4, errorMaps, issueData } = params;
-  const fullPath = [...path4, ...issueData.path || []];
+  const { data, path: path5, errorMaps, issueData } = params;
+  const fullPath = [...path5, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7799,11 +7799,11 @@ var ParseInputLazyPath = class {
   static {
     __name(this, "ParseInputLazyPath");
   }
-  constructor(parent, value, path4, key) {
+  constructor(parent, value, path5, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path4;
+    this._path = path5;
     this._key = key;
   }
   get path() {
@@ -11910,10 +11910,10 @@ function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
 __name(cloneDef, "cloneDef");
-function getElementAtPath(obj, path4) {
-  if (!path4)
+function getElementAtPath(obj, path5) {
+  if (!path5)
     return obj;
-  return path4.reduce((acc, key) => acc?.[key], obj);
+  return path5.reduce((acc, key) => acc?.[key], obj);
 }
 __name(getElementAtPath, "getElementAtPath");
 function promiseAllObject(promisesObj) {
@@ -12279,11 +12279,11 @@ function explicitlyAborted(x, startIndex = 0) {
   return false;
 }
 __name(explicitlyAborted, "explicitlyAborted");
-function prefixIssues(path4, issues) {
+function prefixIssues(path5, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path4);
+    iss.path.unshift(path5);
     return iss;
   });
 }
@@ -12780,16 +12780,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 __name(flattenError, "flattenError");
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = /* @__PURE__ */ __name((error63, path4 = []) => {
+  const processError = /* @__PURE__ */ __name((error63, path5 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else {
-        const fullpath = [...path4, ...issue2.path];
+        const fullpath = [...path5, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12829,17 +12829,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 __name(formatError, "formatError");
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = /* @__PURE__ */ __name((error63, path4 = []) => {
+  const processError = /* @__PURE__ */ __name((error63, path5 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else {
-        const fullpath = [...path4, ...issue2.path];
+        const fullpath = [...path5, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12879,8 +12879,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 __name(treeifyError, "treeifyError");
 function toDotPath(_path) {
   const segs = [];
-  const path4 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path4) {
+  const path5 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path5) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -14730,7 +14730,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def2) => {
     }
     return propValues;
   });
-  const isObject2 = isObject;
+  const isObject3 = isObject;
   const catchall = def2.catchall;
   let value;
   const memo2 = globalConfig.memoizer;
@@ -14738,7 +14738,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def2) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject3(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -14874,7 +14874,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def2) =
     return doc.compile();
   }, "generateFastpass");
   let fastpass;
-  const isObject2 = isObject;
+  const isObject3 = isObject;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -14883,7 +14883,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def2) =
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject3(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -28830,11 +28830,11 @@ function normalizeObjectSchema(schema) {
   return void 0;
 }
 __name(normalizeObjectSchema, "normalizeObjectSchema");
-function getDotPath(path4) {
-  if (path4.length === 0) {
+function getDotPath(path5) {
+  if (path5.length === 0) {
     return "object root";
   }
-  return path4.reduce((acc, seg, index) => {
+  return path5.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -31173,13 +31173,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path4 = ref.slice(1).split("/").filter(Boolean);
-  if (path4.length === 0) {
+  const path5 = ref.slice(1).split("/").filter(Boolean);
+  if (path5.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path4[0] === defsKey) {
-    const key = path4[1] === void 0 ? void 0 : decodeJSONPointerSegment(path4[1]);
+  if (path5[0] === defsKey) {
+    const key = path5[1] === void 0 ? void 0 : decodeJSONPointerSegment(path5[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -37500,9 +37500,9 @@ function unreadableNote(configs) {
 }
 __name(unreadableNote, "unreadableNote");
 var ConfigError = class extends Error {
-  constructor(path4, reason) {
-    super(`${path4}: ${reason}`);
-    this.path = path4;
+  constructor(path5, reason) {
+    super(`${path5}: ${reason}`);
+    this.path = path5;
     this.reason = reason;
     this.name = "ConfigError";
   }
@@ -37633,14 +37633,14 @@ var serverSchema = external_exports.object({
 });
 var fileSchema = external_exports.object({ lspServers: external_exports.record(external_exports.string(), serverSchema) });
 var MAX_CONFIG_BYTES = 1024 * 1024;
-async function readConfigText(path4) {
+async function readConfigText(path5) {
   const handle = await open2(
-    path4,
+    path5,
     constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
   );
   try {
     const stat2 = await handle.stat();
-    if (!stat2.isFile()) throw new ConfigError(path4, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044");
+    if (!stat2.isFile()) throw new ConfigError(path5, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044");
     const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -37654,7 +37654,7 @@ async function readConfigText(path4) {
       length += bytesRead;
     }
     if (length > MAX_CONFIG_BYTES)
-      throw new ConfigError(path4, "1MiB \u3092\u8D85\u3048\u3066\u3044\u308B");
+      throw new ConfigError(path5, "1MiB \u3092\u8D85\u3048\u3066\u3044\u308B");
     return buffer.toString("utf8", 0, length);
   } finally {
     await handle.close();
@@ -37683,29 +37683,29 @@ function shapeReason(error62) {
   return rest > 0 ? `${shown.join("; ")}; \u307B\u304B${rest}\u4EF6` : shown.join("; ");
 }
 __name(shapeReason, "shapeReason");
-async function readConfig(path4, source) {
+async function readConfig(path5, source) {
   let text;
   try {
-    text = await readConfigText(path4);
+    text = await readConfigText(path5);
   } catch (e) {
     if (e instanceof ConfigError) throw e;
     const code = e.code;
     if (code === "ENOENT" || code === "ENOTDIR") return null;
-    throw new ConfigError(path4, `\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${e.message}`);
+    throw new ConfigError(path5, `\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${e.message}`);
   }
   let json2;
   try {
     json2 = JSON.parse(text);
   } catch {
-    throw new ConfigError(path4, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
+    throw new ConfigError(path5, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
   }
   let parsed;
   try {
     parsed = fileSchema.safeParse(json2);
   } catch {
-    throw new ConfigError(path4, "\u5B9A\u7FA9\u306E\u5F62\u3092\u691C\u67FB\u3067\u304D\u306A\u3044");
+    throw new ConfigError(path5, "\u5B9A\u7FA9\u306E\u5F62\u3092\u691C\u67FB\u3067\u304D\u306A\u3044");
   }
-  if (!parsed.success) throw new ConfigError(path4, shapeReason(parsed.error));
+  if (!parsed.success) throw new ConfigError(path5, shapeReason(parsed.error));
   const definitions = Object.entries(parsed.data.lspServers).map(
     ([name, s]) => ({
       name,
@@ -37717,7 +37717,7 @@ async function readConfig(path4, source) {
       ...s.settings === void 0 ? {} : { settings: s.settings },
       ...s.startupTimeout === void 0 ? {} : { startupTimeout: s.startupTimeout },
       source,
-      sourcePath: path4
+      sourcePath: path5
     })
   );
   for (const definition of definitions) {
@@ -37725,7 +37725,7 @@ async function readConfig(path4, source) {
       canonicalDefinition(definition);
     } catch (e) {
       if (!(e instanceof TooDeepError)) throw e;
-      throw new ConfigError(path4, "\u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B\u5B9A\u7FA9\u304C\u3042\u308B");
+      throw new ConfigError(path5, "\u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B\u5B9A\u7FA9\u304C\u3042\u308B");
     }
   }
   return definitions;
@@ -37733,9 +37733,9 @@ async function readConfig(path4, source) {
 __name(readConfig, "readConfig");
 async function loadAll(locations) {
   const unreadableConfigs = [];
-  const readProject = /* @__PURE__ */ __name(async (path4, source) => {
+  const readProject = /* @__PURE__ */ __name(async (path5, source) => {
     try {
-      return await readConfig(path4, source);
+      return await readConfig(path5, source);
     } catch (e) {
       if (!(e instanceof ConfigError)) throw e;
       unreadableConfigs.push({ path: e.path, reason: e.reason });
@@ -38988,8 +38988,8 @@ var SKIP_GUIDE = {
 function skippedNote({ definition, outcome }) {
   const name = JSON.stringify(definition.name);
   const command = JSON.stringify(definition.command);
-  const path4 = JSON.stringify(definition.sourcePath ?? "");
-  return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path4}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
+  const path5 = JSON.stringify(definition.sourcePath ?? "");
+  return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path5}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
 }
 __name(skippedNote, "skippedNote");
 var AllCandidatesFailedError = class extends Error {
@@ -39390,6 +39390,222 @@ var Context = class {
   }
 };
 
+// src/position.ts
+function columnOf(lineText, utf16Offset) {
+  const end = Math.max(0, Math.min(utf16Offset, lineText.length));
+  let column = 1;
+  for (let i = 0; i < end; ) {
+    const point = lineText.codePointAt(i) ?? 0;
+    const width = point > 65535 ? 2 : 1;
+    if (i + width > end) break;
+    i += width;
+    column++;
+  }
+  return column;
+}
+__name(columnOf, "columnOf");
+
+// src/diagnostics.ts
+var DiagnosticsError = class extends Error {
+  static {
+    __name(this, "DiagnosticsError");
+  }
+  constructor(message) {
+    super(message);
+    this.name = "DiagnosticsError";
+  }
+};
+var PULL = "textDocument/diagnostic";
+var TS_REQUEST = "typescript.tsserverRequest";
+var TS_COMMANDS = [
+  "syntacticDiagnosticsSync",
+  "semanticDiagnosticsSync",
+  "suggestionDiagnosticsSync"
+];
+var POLL_MS = 20;
+var LSP_SEVERITY = {
+  1: "error",
+  2: "warning",
+  3: "info",
+  4: "hint"
+};
+var TS_CATEGORY = {
+  error: "error",
+  warning: "warning",
+  suggestion: "hint",
+  message: "info"
+};
+var delay2 = /* @__PURE__ */ __name((ms) => new Promise((r) => setTimeout(r, ms)), "delay");
+var isObject2 = /* @__PURE__ */ __name((v) => typeof v === "object" && v !== null, "isObject");
+function position(doc, line0, utf16) {
+  const text = doc.lines[line0];
+  return {
+    line: line0 + 1,
+    column: text === void 0 ? utf16 + 1 : columnOf(text, utf16)
+  };
+}
+__name(position, "position");
+function fromLsp(doc, item) {
+  const start = isObject2(item) && isObject2(item.range) && item.range.start;
+  if (!isObject2(item) || !isObject2(start) || typeof start.line !== "number" || typeof start.character !== "number" || typeof item.message !== "string")
+    throw new DiagnosticsError("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001\u8A3A\u65AD\u3067\u306A\u3044\u5024\u3092\u8FD4\u3057\u305F");
+  return {
+    ...position(doc, start.line, start.character),
+    severity: typeof item.severity === "number" && LSP_SEVERITY[item.severity] || "error",
+    message: item.message,
+    ...typeof item.code === "string" || typeof item.code === "number" ? { code: String(item.code) } : {},
+    ...typeof item.source === "string" ? { source: item.source } : {}
+  };
+}
+__name(fromLsp, "fromLsp");
+function fromTsserver(doc, item) {
+  const start = isObject2(item) && item.start;
+  if (!isObject2(item) || !isObject2(start) || typeof start.line !== "number" || typeof start.offset !== "number" || typeof item.text !== "string")
+    throw new DiagnosticsError("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001\u8A3A\u65AD\u3067\u306A\u3044\u5024\u3092\u8FD4\u3057\u305F");
+  return {
+    ...position(doc, start.line - 1, start.offset - 1),
+    severity: typeof item.category === "string" && TS_CATEGORY[item.category] || "error",
+    message: item.text,
+    ...typeof item.code === "string" || typeof item.code === "number" ? { code: String(item.code) } : {}
+  };
+}
+__name(fromTsserver, "fromTsserver");
+function sortDiagnostics(list) {
+  return list.sort((a, b) => a.line - b.line || a.column - b.column);
+}
+__name(sortDiagnostics, "sortDiagnostics");
+var Diagnostics = class {
+  constructor(timings) {
+    this.timings = timings;
+  }
+  timings;
+  static {
+    __name(this, "Diagnostics");
+  }
+  /** 一度でも方法を選んだ言語サーバー。登録を待つのは、最初の1回だけ */
+  seen = /* @__PURE__ */ new WeakSet();
+  /** 言語サーバーの今の状態から、診断の取り方を選ぶ。起動の直後の最初の呼び出しだけ、動的な登録を待つ */
+  async chooseMethod(server) {
+    const first = !this.seen.has(server);
+    this.seen.add(server);
+    let method = this.pick(server);
+    if (!first) return method;
+    const deadline = Date.now() + this.timings.registrationMs;
+    while (method === "push" && Date.now() < deadline) {
+      await delay2(Math.min(POLL_MS, Math.max(0, deadline - Date.now())));
+      method = this.pick(server);
+    }
+    return method;
+  }
+  pick(server) {
+    const capabilities = server.capabilities;
+    if (capabilities.diagnosticProvider || server.hasRegistration(PULL))
+      return "pull";
+    if (capabilities.executeCommandProvider?.commands?.includes(TS_REQUEST))
+      return "tsserver";
+    return "push";
+  }
+  /** doc の診断を取る。withDocument の fn の中から呼ぶ */
+  async collect(doc, budget) {
+    const method = await this.chooseMethod(doc.server);
+    if (method === "pull")
+      return { method, status: "ok", diagnostics: await this.pull(doc) };
+    if (method === "tsserver")
+      return { method, status: "ok", diagnostics: await this.tsserver(doc) };
+    return this.push(doc, budget);
+  }
+  /**
+   * 通知(publishDiagnostics)を待って取る。予備の経路である。
+   * 届かなければ、文書を開き直してもう1回だけ待つ。それでも届かなければ、判定できなかったと返す
+   */
+  async push(doc, budget) {
+    const undetermined = {
+      method: "push",
+      status: "undetermined",
+      diagnostics: []
+    };
+    let found = await this.awaitPublish(doc, budget, false);
+    if (!found) {
+      if (budget.remainingMs <= 0) return undetermined;
+      doc.server.closeDocument(doc.file);
+      await doc.server.sync(doc.file, doc.languageId, doc.text);
+      found = await this.awaitPublish(doc, budget, true);
+    }
+    if (!found) return undetermined;
+    return {
+      method: "push",
+      status: "ok",
+      diagnostics: sortDiagnostics(
+        found.diagnostics.map((item) => fromLsp(doc, item))
+      )
+    };
+  }
+  /** doc の今の内容に対応する通知。まだ無ければ undefined */
+  accepted(doc, reopened) {
+    const published = doc.server.published(doc.file);
+    const state = doc.server.documentState(doc.file);
+    if (!published || !state) return void 0;
+    if (published.version !== void 0)
+      return published.version === state.version ? published : void 0;
+    if (doc.server.sawVersionedPublish) return void 0;
+    if (published.seq <= state.sentAfterSeq) return void 0;
+    if (reopened && published.diagnostics.length === 0) return void 0;
+    return published;
+  }
+  /** 採れる通知を待つ。待った時間を budget から引く。上限に達したら undefined */
+  async awaitPublish(doc, budget, reopened) {
+    const began = Date.now();
+    const deadline = began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs));
+    try {
+      let found = this.accepted(doc, reopened);
+      if (found && !reopened && !doc.sync.sentAny) return found;
+      while (!found) {
+        const rest = deadline - Date.now();
+        if (rest <= 0) return void 0;
+        await doc.server.waitForPublish(rest);
+        found = this.accepted(doc, reopened);
+      }
+      const settleEnd = Math.min(
+        Date.now() + this.timings.pushSettleMs,
+        deadline
+      );
+      for (let rest = settleEnd - Date.now(); rest > 0; ) {
+        await doc.server.waitForPublish(rest);
+        found = this.accepted(doc, reopened) ?? found;
+        rest = settleEnd - Date.now();
+      }
+      return found;
+    } finally {
+      budget.remainingMs -= Date.now() - began;
+    }
+  }
+  async pull(doc) {
+    const report = await doc.server.request(PULL, {
+      textDocument: { uri: doc.uri }
+    });
+    if (!isObject2(report) || report.kind !== "full" || !Array.isArray(report.items))
+      throw new DiagnosticsError(
+        `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001${PULL} \u306B\u5168\u4F53\u306E\u8A3A\u65AD\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F`
+      );
+    return sortDiagnostics(report.items.map((item) => fromLsp(doc, item)));
+  }
+  async tsserver(doc) {
+    const all = [];
+    for (const command of TS_COMMANDS) {
+      const response = await doc.server.request(
+        "workspace/executeCommand",
+        { command: TS_REQUEST, arguments: [command, { file: doc.file }] }
+      );
+      if (!isObject2(response) || !Array.isArray(response.body))
+        throw new DiagnosticsError(
+          `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001${command} \u306B\u8A3A\u65AD\u306E\u4E00\u89A7\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F`
+        );
+      for (const item of response.body) all.push(fromTsserver(doc, item));
+    }
+    return sortDiagnostics(all);
+  }
+};
+
 // src/elicit.ts
 var APPROVAL_SCHEMA = {
   type: "object",
@@ -39434,6 +39650,113 @@ var DEFAULT_TIMINGS = {
   pushBudgetMs: 3e4
 };
 
+// src/tools.ts
+import path4 from "node:path";
+var MAX_FILES = 20;
+var MAX_DIAGNOSTICS = 100;
+var MAX_LINE_CHARS = 200;
+var DIAGNOSTICS_INPUT = {
+  files: external_exports.array(external_exports.string()).min(1).max(MAX_FILES).describe(`\u8A3A\u65AD\u3092\u53D6\u308B\u30D5\u30A1\u30A4\u30EB\u306E\u7D76\u5BFE\u30D1\u30B9\u30021\u301C${MAX_FILES}\u4EF6`)
+};
+var DIAGNOSTICS_DESCRIPTION = [
+  "\u30D5\u30A1\u30A4\u30EB\u306E\u8A3A\u65AD(\u578B\u30A8\u30E9\u30FC\u3001\u69CB\u6587\u30A8\u30E9\u30FC\u3001\u672A\u4F7F\u7528\u306E\u6307\u6458\u306A\u3069)\u3092\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304B\u3089\u53D6\u3063\u3066\u8FD4\u3059\u3002",
+  "\u30D5\u30A1\u30A4\u30EB\u3092\u7DE8\u96C6\u3057\u305F\u5F8C\u306B\u3001\u30A8\u30E9\u30FC\u304C\u6B8B\u3063\u3066\u3044\u306A\u3044\u304B\u3092\u78BA\u304B\u3081\u308B\u305F\u3081\u306B\u4F7F\u3046\u3002\u30C7\u30A3\u30B9\u30AF\u306E\u4ECA\u306E\u5185\u5BB9\u3092\u8AAD\u3080\u306E\u3067\u3001\u4FDD\u5B58\u3057\u305F\u5F8C\u306B\u547C\u3076\u3002",
+  `\u30D5\u30A1\u30A4\u30EB\u306F\u7D76\u5BFE\u30D1\u30B9\u3067\u30011\u56DE\u306B${MAX_FILES}\u4EF6\u307E\u3067\u6E21\u305B\u308B\u3002\u7D50\u679C\u306F\u30D5\u30A1\u30A4\u30EB\u3054\u3068\u306B\u5206\u304B\u308C\u3001\u3042\u308B\u30D5\u30A1\u30A4\u30EB\u304C\u5931\u6557\u3057\u3066\u3082\u3001\u4ED6\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u7D50\u679C\u306F\u8FD4\u308B\u3002`
+].join("\n");
+var INSTRUCTIONS = [
+  "cogni-code \u306F\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u554F\u3044\u5408\u308F\u305B\u3066\u3001\u30B3\u30FC\u30C9\u306E\u8A3A\u65AD\u3092\u8FD4\u3059\u3002",
+  "\u30D5\u30A1\u30A4\u30EB\u3092\u7DE8\u96C6\u3057\u305F\u5F8C\u306F\u3001diagnostics \u306B\u7DE8\u96C6\u3057\u305F\u30D5\u30A1\u30A4\u30EB\u306E\u7D76\u5BFE\u30D1\u30B9\u3092\u6E21\u3057\u3066\u3001\u578B\u30A8\u30E9\u30FC\u3084\u69CB\u6587\u30A8\u30E9\u30FC\u304C\u6B8B\u3063\u3066\u3044\u306A\u3044\u304B\u3092\u78BA\u304B\u3081\u308B\u3002",
+  "\u30D0\u30C3\u30AF\u30B0\u30E9\u30A6\u30F3\u30C9\u306E\u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3068\u3001\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u9014\u4E2D\u3067\u4F5C\u3063\u305F worktree \u306E\u30D5\u30A1\u30A4\u30EB\u306B\u3082\u4F7F\u3048\u308B\u3002",
+  "\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306F\u3001PATH \u306B\u3042\u308B\u3082\u306E\u3092\u4F7F\u3046\u3002\u5BFE\u5FDC\u3059\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u7121\u3044\u30D5\u30A1\u30A4\u30EB\u306F\u3001\u7406\u7531\u3092\u793A\u3059\u30A8\u30E9\u30FC\u306B\u306A\u308B\u3002"
+].join("\n");
+var METHOD_TEXT = {
+  pull: "\u8981\u6C42(textDocument/diagnostic)",
+  tsserver: "\u8981\u6C42(typescript.tsserverRequest)",
+  push: "\u901A\u77E5\u5F85\u3061\u3002\u5185\u5BB9\u304C\u53E4\u3044\u304B\u3001\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u306A\u3044"
+};
+var LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+function oneLine(text) {
+  return text.replace(LINE_BREAKING, " ");
+}
+__name(oneLine, "oneLine");
+function showPath(file2) {
+  return oneLine(file2) === file2 ? file2 : JSON.stringify(file2);
+}
+__name(showPath, "showPath");
+function describeServer(definition) {
+  const name = /^[A-Za-z0-9_.-]+$/.test(definition.name) ? definition.name : JSON.stringify(definition.name);
+  if (definition.source === "builtin") return `${name}(\u5185\u8535\u306E\u5BFE\u5FDC\u8868)`;
+  const origin = definition.source === "user" ? "\u30E6\u30FC\u30B6\u30FC\u306E\u8A2D\u5B9A" : "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u8A2D\u5B9A";
+  return `${name}(${origin} ${JSON.stringify(definition.sourcePath ?? "")})`;
+}
+__name(describeServer, "describeServer");
+function diagnosticLines(doc, d) {
+  const code = d.code === void 0 ? "" : ` ${oneLine(d.code)}:`;
+  const head = `${showPath(doc.file)}:${d.line}:${d.column} ${d.severity}${code} ${oneLine(d.message)}`;
+  const source = doc.lines[d.line - 1];
+  if (source === void 0) return [head];
+  const points = [...oneLine(source).trim()];
+  const content = points.length > MAX_LINE_CHARS ? `${points.slice(0, MAX_LINE_CHARS).join("")}\u2026` : points.join("");
+  return [head, `    ${content}`];
+}
+__name(diagnosticLines, "diagnosticLines");
+function formatResult(doc, result) {
+  const lines = [
+    showPath(doc.file),
+    `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC: ${describeServer(doc.server.definition)}\u3001\u8A3A\u65AD\u306E\u53D6\u308A\u65B9: ${METHOD_TEXT[result.method]}`,
+    ...doc.skipped.map((skipped) => `\u98DB\u3070\u3057\u305F\u5019\u88DC: ${skippedNote(skipped)}`)
+  ];
+  if (doc.unreadableConfigs.length > 0)
+    lines.push(unreadableNote(doc.unreadableConfigs));
+  if (result.status === "undetermined") {
+    lines.push("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304B\u3089\u8A3A\u65AD\u304C\u5C4A\u304B\u305A\u3001\u5224\u5B9A\u3067\u304D\u306A\u304B\u3063\u305F");
+    return lines.join("\n");
+  }
+  const total = result.diagnostics.length;
+  if (total === 0) {
+    lines.push("\u6307\u6458\u306A\u3057");
+    return lines.join("\n");
+  }
+  lines.push(`${total}\u4EF6`);
+  for (const d of result.diagnostics.slice(0, MAX_DIAGNOSTICS))
+    lines.push(...diagnosticLines(doc, d));
+  if (total > MAX_DIAGNOSTICS) lines.push(`\u307B\u304B${total - MAX_DIAGNOSTICS}\u4EF6`);
+  return lines.join("\n");
+}
+__name(formatResult, "formatResult");
+function formatError2(file2, err) {
+  const message = err instanceof Error ? err.message : String(err);
+  const [first, ...rest] = message.split("\n");
+  return [
+    showPath(file2),
+    `\u30A8\u30E9\u30FC: ${oneLine(first)}`,
+    ...rest.map((line) => `  ${oneLine(line)}`)
+  ].join("\n");
+}
+__name(formatError2, "formatError");
+async function runDiagnostics(context, diagnostics, files, timings) {
+  const budget = { remainingMs: timings.pushBudgetMs };
+  const sections = [];
+  for (const file2 of new Set(files)) {
+    if (!path4.isAbsolute(file2)) {
+      sections.push(formatError2(file2, new Error("\u7D76\u5BFE\u30D1\u30B9\u3067\u6307\u5B9A\u3059\u308B")));
+      continue;
+    }
+    try {
+      sections.push(
+        await context.withDocument(
+          file2,
+          async (doc) => formatResult(doc, await diagnostics.collect(doc, budget))
+        )
+      );
+    } catch (err) {
+      sections.push(formatError2(file2, err));
+    }
+  }
+  return sections.join("\n\n");
+}
+__name(runDiagnostics, "runDiagnostics");
+
 // src/server.ts
 function rootsSource(server) {
   return {
@@ -39457,7 +39780,10 @@ function rootsSource(server) {
 }
 __name(rootsSource, "rootsSource");
 async function main() {
-  const server = new McpServer({ name: "cogni-code", version: "0.1.0-dev" });
+  const server = new McpServer(
+    { name: "cogni-code", version: "0.1.0-dev" },
+    { instructions: INSTRUCTIONS }
+  );
   const context = new Context(
     rootsSource(server),
     process.env,
@@ -39468,6 +39794,28 @@ async function main() {
         { timeout: timeoutMs }
       )
     )
+  );
+  const diagnostics = new Diagnostics(DEFAULT_TIMINGS);
+  server.registerTool(
+    "diagnostics",
+    {
+      description: DIAGNOSTICS_DESCRIPTION,
+      inputSchema: DIAGNOSTICS_INPUT,
+      annotations: { readOnlyHint: true }
+    },
+    async ({ files }) => ({
+      content: [
+        {
+          type: "text",
+          text: await runDiagnostics(
+            context,
+            diagnostics,
+            files,
+            DEFAULT_TIMINGS
+          )
+        }
+      ]
+    })
   );
   let stopping = false;
   const shutdown = /* @__PURE__ */ __name(() => {
