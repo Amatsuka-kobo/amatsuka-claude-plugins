@@ -78,14 +78,23 @@ function grams(normalized: string): string[] {
   return out
 }
 
-/** 直前の入力と結果。1 回の評価は同じ本文で 4 回呼ぶので、2 回目以降は計算しない */
-let last: { text: string; digest: Digest } | null = null
+/**
+ * 最近の入力と結果。1 回の評価は comparisonContent の同じ本文で 4 回呼ぶ(ルール層・再提出の判定 2 回・
+ * submission-digest.json)。間の await で別の評価が割り込んでも追い出されないよう、数件を持つ。
+ */
+const cache = new Map<string, Digest>()
+const CACHE_SIZE = 4
 
-/** 返す Digest は呼び出し間で共有するので、呼び出し側は書き換えない */
+/** 返す Digest は呼び出し間で共有するので凍結する */
 export function computeDigest(text: string): Digest {
-  if (last?.text === text) return last.digest
+  const hit = cache.get(text)
+  if (hit) return hit
   const digest = computeDigestUncached(text)
-  last = { text, digest }
+  Object.freeze(digest.signature)
+  Object.freeze(digest)
+  if (cache.size >= CACHE_SIZE)
+    cache.delete(cache.keys().next().value as string)
+  cache.set(text, digest)
   return digest
 }
 

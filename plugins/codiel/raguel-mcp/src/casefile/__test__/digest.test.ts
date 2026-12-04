@@ -71,11 +71,13 @@ describe("署名", () => {
     expect(d.signature.reduce((a, b) => a + b, 0)).toBe(32746095468)
   })
 
-  it("同じ本文を続けて渡すと、計算し直さず同じダイジェストを返す", () => {
+  it("同じ本文を渡すと、間に別の本文を挟んでも計算し直さず同じダイジェストを返す", () => {
     const text = "1 回の評価で同じ本文を何度も渡す"
     const first = computeDigest(text)
     expect(computeDigest(text)).toBe(first)
     expect(computeDigest(`${text}。`)).not.toBe(first)
+    expect(computeDigest(text)).toBe(first)
+    expect(Object.isFrozen(first.signature)).toBe(true)
   })
 
   it("5 コードポイント未満は全体を 1 つの 5-gram として扱う", () => {
@@ -114,12 +116,14 @@ describe("類似度", () => {
     "The quick brown fox jumps over the lazy dog. ".repeat(20) +
     "日本語の文章も混ぜておく。".repeat(10)
 
-  it("同じ本文で 1 になる", () => {
-    expect(digestSimilarity(computeDigest(base), computeDigest(base))).toBe(1)
+  it("正規化すると同じになる本文で 1 になる", () => {
+    expect(
+      digestSimilarity(computeDigest(base), computeDigest(`${base} `))
+    ).toBe(1)
   })
 
-  it("空同士も 1 になる", () => {
-    expect(digestSimilarity(computeDigest(""), computeDigest(""))).toBe(1)
+  it("空と空白だけの本文で 1 になる", () => {
+    expect(digestSimilarity(computeDigest(""), computeDigest(" "))).toBe(1)
   })
 
   it("少し変えた本文は高く、無関係な本文は低い", () => {
@@ -144,8 +148,9 @@ describe("類似度", () => {
     expect(digestSimilarity(a, b)).toBe(96 / 128)
   })
 
-  it("推定値が 5-gram の厳密な Jaccard 係数から 0.12 以上ずれない", () => {
-    // 決定論の疑似乱数で作った 16 進の本文の一部を置き換え、厳密な値と比べる
+  it("健全性の確認: 推定値が 5-gram の厳密な Jaccard 係数から 0.12 以上ずれない", () => {
+    // 決定論の疑似乱数で作った 16 進の本文の一部を置き換え、厳密な値と比べる。
+    // ハッシュが壊れたことを見つけるためのもので、旧式との精度の差は見分けない
     let s = 1
     const hex = (n: number) =>
       Array.from({ length: n }, () => {

@@ -7146,11 +7146,11 @@ var require_utils2 = __commonJS({
     };
     exports.basename = (path10, { windows } = {}) => {
       const segs = path10.split(windows ? /[\\/]/ : "/");
-      const last2 = segs[segs.length - 1];
-      if (last2 === "") {
+      const last = segs[segs.length - 1];
+      if (last === "") {
         return segs[segs.length - 2];
       }
-      return last2;
+      return last;
     };
   }
 });
@@ -21611,11 +21611,11 @@ var capitalizeFirstCharacter = (text) => {
 };
 function getUnitTypeFromNumber(number4) {
   const abs = Math.abs(number4);
-  const last2 = abs % 10;
-  const last22 = abs % 100;
-  if (last22 >= 11 && last22 <= 19 || last2 === 0)
+  const last = abs % 10;
+  const last2 = abs % 100;
+  if (last2 >= 11 && last2 <= 19 || last === 0)
     return "many";
-  if (last2 === 1)
+  if (last === 1)
     return "one";
   return "few";
 }
@@ -29291,21 +29291,21 @@ function visit(schema, fnOrHandlers) {
     const h = fnOrHandlers[node2._zod.def.type];
     return h ? h(node2, rewritten) : node2;
   };
-  const cache = /* @__PURE__ */ new Map();
+  const cache2 = /* @__PURE__ */ new Map();
   function run(s) {
-    const cached2 = cache.get(s);
+    const cached2 = cache2.get(s);
     if (cached2 === RESOLVING) {
       return new $ZodLazy({
         type: "lazy",
-        getter: () => cache.get(s)
+        getter: () => cache2.get(s)
       });
     }
     if (cached2 !== void 0)
       return cached2;
-    cache.set(s, RESOLVING);
+    cache2.set(s, RESOLVING);
     const inner = mapInner(s);
     const mapped = fn(inner, inner !== s);
-    cache.set(s, mapped);
+    cache2.set(s, mapped);
     return mapped;
   }
   function mapInner(s) {
@@ -38688,13 +38688,13 @@ function stripRetiredKeys(raw) {
   const retiredKeys = [];
   for (const path10 of RETIRED_KEYS) {
     const keys = path10.split(".");
-    const last2 = keys.pop();
+    const last = keys.pop();
     let parent = out;
     for (const key of keys) {
       parent = isPlainObject3(parent) ? parent[key] : void 0;
     }
-    if (isPlainObject3(parent) && last2 in parent) {
-      delete parent[last2];
+    if (isPlainObject3(parent) && last in parent) {
+      delete parent[last];
       retiredKeys.push(path10);
     }
   }
@@ -38862,11 +38862,17 @@ function grams(normalized) {
     out.push(cps.slice(i, i + GRAM).join(""));
   return out;
 }
-var last = null;
+var cache = /* @__PURE__ */ new Map();
+var CACHE_SIZE = 4;
 function computeDigest(text) {
-  if (last?.text === text) return last.digest;
+  const hit = cache.get(text);
+  if (hit) return hit;
   const digest = computeDigestUncached(text);
-  last = { text, digest };
+  Object.freeze(digest.signature);
+  Object.freeze(digest);
+  if (cache.size >= CACHE_SIZE)
+    cache.delete(cache.keys().next().value);
+  cache.set(text, digest);
   return digest;
 }
 function computeDigestUncached(text) {
