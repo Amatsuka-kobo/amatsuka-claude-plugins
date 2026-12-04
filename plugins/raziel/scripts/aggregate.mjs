@@ -436,9 +436,14 @@ var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // src/lib/summarize.ts
 import { readFileSync as readFileSync2 } from "node:fs";
-function mcpServerOf(tool) {
-  const p = tool.match(/^mcp__plugin_([^_]+)_(.+?)__/);
-  if (p) return { plugin: p[1], server: p[2] };
+function mcpServerOf(tool, pluginNames = []) {
+  if (tool.startsWith("mcp__plugin_")) {
+    const rest = tool.slice("mcp__plugin_".length);
+    const known = [...pluginNames].filter((p) => rest.startsWith(`${p}_`)).sort((a, b) => b.length - a.length)[0];
+    const plugin = known ?? rest.split("_")[0];
+    const server = rest.slice(plugin.length + 1).split("__")[0];
+    if (server) return { plugin, server };
+  }
   const s = tool.match(/^mcp__(.+?)__/);
   return s ? { plugin: null, server: s[1] } : null;
 }
@@ -749,7 +754,7 @@ var Summary = class {
           const type = isStr(part.input.subagent_type) ? part.input.subagent_type : "general-purpose";
           this.bump(this.agentsInvoked, `${scope}\0tool_use\0${type}`);
         }
-        const mcp = mcpServerOf(part.name);
+        const mcp = mcpServerOf(part.name, this.skillContext.pluginNames);
         if (mcp)
           this.bump(
             this.mcpTools,

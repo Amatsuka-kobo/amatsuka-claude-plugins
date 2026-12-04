@@ -436,9 +436,14 @@ var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // src/lib/summarize.ts
 import { readFileSync as readFileSync2 } from "node:fs";
-function mcpServerOf(tool) {
-  const p = tool.match(/^mcp__plugin_([^_]+)_(.+?)__/);
-  if (p) return { plugin: p[1], server: p[2] };
+function mcpServerOf(tool, pluginNames = []) {
+  if (tool.startsWith("mcp__plugin_")) {
+    const rest = tool.slice("mcp__plugin_".length);
+    const known = [...pluginNames].filter((p) => rest.startsWith(`${p}_`)).sort((a, b) => b.length - a.length)[0];
+    const plugin = known ?? rest.split("_")[0];
+    const server = rest.slice(plugin.length + 1).split("__")[0];
+    if (server) return { plugin, server };
+  }
   const s = tool.match(/^mcp__(.+?)__/);
   return s ? { plugin: null, server: s[1] } : null;
 }
@@ -749,7 +754,7 @@ var Summary = class {
           const type = isStr(part.input.subagent_type) ? part.input.subagent_type : "general-purpose";
           this.bump(this.agentsInvoked, `${scope}\0tool_use\0${type}`);
         }
-        const mcp = mcpServerOf(part.name);
+        const mcp = mcpServerOf(part.name, this.skillContext.pluginNames);
         if (mcp)
           this.bump(
             this.mcpTools,
@@ -1055,24 +1060,34 @@ var isEntry = (moduleUrl) => {
 var n = (v) => v.toLocaleString("en-US");
 var cell = (s) => s.replaceAll("|", "\\|").replaceAll("\n", " ").replaceAll("`", "'");
 var code = (s) => `\`${cell(s)}\``;
-var table = (head, rows) => [
-  `| ${head.join(" | ")} |`,
-  `| ${head.map(() => "---").join(" | ")} |`,
-  ...rows.map((r) => `| ${r.join(" | ")} |`)
-].join("\n");
+var MAX_ROWS = 30;
+var table = (head, rows) => {
+  const shown = rows.slice(0, MAX_ROWS);
+  const lines = [
+    `| ${head.join(" | ")} |`,
+    `| ${head.map(() => "---").join(" | ")} |`,
+    ...shown.map((r) => `| ${r.join(" | ")} |`)
+  ].join("\n");
+  const rest = rows.length - shown.length;
+  return rest > 0 ? `${lines}
+
+\u307B\u304B ${n(rest)}\u4EF6\u306F\u7701\u3044\u305F\u3002\u96C6\u8A08\u306E JSON(\`scripts/aggregate.mjs\`)\u3067\u78BA\u304B\u3081\u3089\u308C\u308B\u3002` : lines;
+};
+var HINT_MAX = 80;
+var clip = (s) => [...s].length > HINT_MAX ? `${[...s].slice(0, HINT_MAX).join("")}\u2026` : s;
 var day = (iso, timezone) => new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date(iso));
 function sourceLabel(h) {
   const s = h.source;
   switch (s.attribution) {
     case "exact":
-      return s.kind === "settings" ? `\u8A2D\u5B9A ${code(s.name ?? "")}` : `${s.name}`;
+      return s.kind === "settings" ? `\u8A2D\u5B9A ${code(s.name ?? "")}` : cell(s.name ?? "");
     case "inferred":
-      return `${s.name}(\u63A8\u5B9A)`;
+      return `${cell(s.name ?? "")}(\u63A8\u5B9A)`;
     case "ambiguous":
-      return `\u5019\u88DC: ${s.candidates.join(", ")}`;
+      return `\u5019\u88DC: ${cell(s.candidates.join(", "))}`;
     default: {
       const hint = h.command ?? h.excerpt;
-      return hint ? `\u4E0D\u660E ${code(hint)}` : "\u4E0D\u660E";
+      return hint ? `\u4E0D\u660E ${code(clip(hint))}` : "\u4E0D\u660E";
     }
   }
 }
@@ -1086,21 +1101,26 @@ var HOOK_HEAD = [
 ];
 function hookTable(rows) {
   if (!rows.length) return "\u8A18\u9332\u3055\u308C\u3066\u3044\u306A\u3044\u3002";
-  const body = table(
+  return table(
     HOOK_HEAD,
     rows.map((h) => [
       sourceLabel(h),
-      h.event,
+      cell(h.event),
       n(h.recorded),
       n(h.chars),
       n(Math.round(h.chars / h.recorded)),
       h.distinctContents === null ? "-" : n(h.distinctContents)
     ])
   );
-  return body;
 }
 var UNKNOWN_NOTE = "\u51FA\u3069\u3053\u308D\u304C\u300C\u4E0D\u660E\u300D\u306E\u884C\u306F\u3001\u30AD\u30E3\u30C3\u30B7\u30E5\u304B\u3089\u3082\u6D88\u3048\u305F\u30D7\u30E9\u30B0\u30A4\u30F3\u306E hook \u304B\u3001Claude Code 2.1.319 \u306E\u8A18\u9332(\u30B3\u30DE\u30F3\u30C9\u306E\u4EE3\u308F\u308A\u306B\u756A\u53F7\u304C\u6B8B\u308B)\u3067\u3042\u308B\u3002";
 var EVERY_TURN = /* @__PURE__ */ new Set(["UserPromptSubmit", "Stop"]);
+var TOOL_EVENTS = /* @__PURE__ */ new Set([
+  "PreToolUse",
+  "PostToolUse",
+  "PostToolUseFailure",
+  "PostToolBatch"
+]);
 var repeatsSameText = (h) => h.distinctContents !== null && h.recorded >= 2 && h.distinctContents * 2 <= h.recorded;
 var prefixOf = (name) => name.includes(":") ? name.split(":")[0] : null;
 var SCOPE_LABEL = {
@@ -1165,13 +1185,15 @@ function renderReport(r) {
     "### \u30B9\u30AD\u30EB\u306E\u4E00\u89A7",
     `1\u3064\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u4E00\u89A7\u306F\u6700\u5927 ${n(r.skills.listedMax)}\u4EF6\u3002\u671F\u9593\u4E2D\u306B\u4E00\u89A7\u306B\u8F09\u3063\u305F\u540D\u524D\u306F ${n(r.skills.listed.length)}\u4EF6\u3002`
   );
+  const others = main.filter(
+    (h) => h.event !== "SessionStart" && !EVERY_TURN.has(h.event) && !TOOL_EVENTS.has(h.event)
+  );
   out.push(
     "## \u6BCE\u30BF\u30FC\u30F3\u6CE8\u5165\u3055\u308C\u308B\u3082\u306E",
     hookTable(main.filter((h) => EVERY_TURN.has(h.event))),
     "## \u30C4\u30FC\u30EB\u306E\u5B9F\u884C\u3054\u3068\u306B\u6CE8\u5165\u3055\u308C\u308B\u3082\u306E",
-    hookTable(
-      main.filter((h) => h.event !== "SessionStart" && !EVERY_TURN.has(h.event))
-    ),
+    hookTable(main.filter((h) => TOOL_EVENTS.has(h.event))),
+    ...others.length ? ["## \u305D\u306E\u4ED6\u306E\u30A4\u30D9\u30F3\u30C8\u3067\u6CE8\u5165\u3055\u308C\u308B\u3082\u306E", hookTable(others)] : [],
     "## \u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3067\u6CE8\u5165\u3055\u308C\u308B\u3082\u306E",
     hookTable(sub),
     `\u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u8A18\u9332\u3067\u8AAD\u307F\u8FBC\u307E\u308C\u305F\u6307\u793A\u66F8\u306F ${n(r.instructions.filter((i) => i.scope === "subagent").length)}\u4EF6\u3002`
@@ -1207,10 +1229,10 @@ function renderReport(r) {
       ])
     ) : "\u8D77\u52D5\u3055\u308C\u305F\u30B9\u30AD\u30EB\u306F\u7121\u3044\u3002",
     "\u4E00\u89A7\u306B\u8F09\u3063\u305F\u30B9\u30AD\u30EB\u3092\u51FA\u3069\u3053\u308D\u3054\u3068\u306B\u6570\u3048\u308B\u3068\u3001\u6B21\u306E\u3068\u304A\u308A\u3002\u30D7\u30E9\u30B0\u30A4\u30F3\u306E\u30B9\u30AD\u30EB\u306F1\u3064\u305A\u3064\u7121\u52B9\u306B\u3067\u304D\u306A\u3044\u306E\u3067\u3001\u8D77\u52D5\u3055\u308C\u306A\u304B\u3063\u305F\u6570\u306F\u53C2\u8003\u3068\u3057\u3066\u793A\u3059\u3002",
-    table(
+    groups.size ? table(
       ["\u51FA\u3069\u3053\u308D", "\u4E00\u89A7\u306B\u8F09\u3063\u305F", "\u8D77\u52D5\u3055\u308C\u306A\u304B\u3063\u305F"],
-      [...groups].sort((a, b) => b[1].listed - a[1].listed).map(([g, v]) => [g, n(v.listed), n(v.unused)])
-    ),
+      [...groups].sort((a, b) => b[1].listed - a[1].listed).map(([g, v]) => [cell(g), n(v.listed), n(v.unused)])
+    ) : "\u30B9\u30AD\u30EB\u306E\u4E00\u89A7\u306F\u8A18\u9332\u3055\u308C\u3066\u3044\u306A\u3044\u3002",
     "### \u30A8\u30FC\u30B8\u30A7\u30F3\u30C8",
     `\u671F\u9593\u4E2D\u306B\u4E00\u89A7\u306B\u8F09\u3063\u305F\u7A2E\u985E\u306F ${n(r.agents.listed.length)}\u4EF6\u3002`,
     r.agents.invoked.length ? table(
@@ -1227,7 +1249,7 @@ function renderReport(r) {
       ["\u30B5\u30FC\u30D0\u30FC", "\u30D7\u30E9\u30B0\u30A4\u30F3", "\u8A18\u9332", "\u4F7F\u7528\u306E\u56DE\u6570"],
       r.mcpTools.map((m) => [
         code(m.server),
-        m.plugin ?? "-",
+        cell(m.plugin ?? "-"),
         m.scope === "main" ? "\u4E3B\u8981" : "\u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8",
         n(m.count)
       ])
@@ -1301,7 +1323,7 @@ function renderReport(r) {
         hookRows.map((h) => [
           sourceLabel(h),
           h.scope === "main" ? "\u4E3B\u8981" : "\u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8",
-          h.event,
+          cell(h.event),
           n(h.recorded),
           n(h.distinctContents ?? 0),
           n(h.chars),
@@ -1318,8 +1340,7 @@ function renderReport(r) {
 async function report(argv, env = process.env, now = /* @__PURE__ */ new Date()) {
   try {
     const { output } = await aggregate(argv, env, now);
-    const o = output;
-    if (!o.ok) return `\u96C6\u8A08\u3067\u304D\u306A\u304B\u3063\u305F: ${o.message}
+    if (!output.ok) return `\u96C6\u8A08\u3067\u304D\u306A\u304B\u3063\u305F: ${output.message}
 `;
     return renderReport(output);
   } catch (e) {

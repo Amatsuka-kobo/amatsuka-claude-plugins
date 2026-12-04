@@ -25,11 +25,21 @@ export interface SkillContext {
 }
 
 // mcp__plugin_<plugin>_<server>__<tool> と mcp__<server>__<tool> を分ける。
+// プラグイン名に _ が入り得るので、有効なプラグインの名前と最長一致で照らす。
+// どれにも当たらなければ、最初の _ までをプラグイン名とみなす。
 export function mcpServerOf(
-  tool: string
+  tool: string,
+  pluginNames: Iterable<string> = []
 ): { plugin: string | null; server: string } | null {
-  const p = tool.match(/^mcp__plugin_([^_]+)_(.+?)__/)
-  if (p) return { plugin: p[1], server: p[2] }
+  if (tool.startsWith("mcp__plugin_")) {
+    const rest = tool.slice("mcp__plugin_".length)
+    const known = [...pluginNames]
+      .filter((p) => rest.startsWith(`${p}_`))
+      .sort((a, b) => b.length - a.length)[0]
+    const plugin = known ?? rest.split("_")[0]
+    const server = rest.slice(plugin.length + 1).split("__")[0]
+    if (server) return { plugin, server }
+  }
   const s = tool.match(/^mcp__(.+?)__/)
   return s ? { plugin: null, server: s[1] } : null
 }
@@ -464,7 +474,7 @@ export class Summary {
             : "general-purpose"
           this.bump(this.agentsInvoked, `${scope}\0tool_use\0${type}`)
         }
-        const mcp = mcpServerOf(part.name)
+        const mcp = mcpServerOf(part.name, this.skillContext.pluginNames)
         if (mcp)
           this.bump(
             this.mcpTools,

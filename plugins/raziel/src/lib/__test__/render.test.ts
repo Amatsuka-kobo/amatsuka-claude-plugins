@@ -1,8 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { setupFixture } from "../../__test__/helpers/fixture.js"
 import { aggregate } from "../aggregate.js"
-import { type Report, renderReport, repeatsSameText } from "../render.js"
-import type { HookRow } from "../summarize.js"
+import {
+  MAX_ROWS,
+  type Report,
+  renderReport,
+  repeatsSameText
+} from "../render.js"
+import { type HookRow, mcpServerOf } from "../summarize.js"
 
 const NOW = new Date(2026, 11, 4, 12, 0, 0)
 
@@ -153,6 +158,92 @@ describe("renderReport", () => {
       ]
     })
     expect(md2).toContain("不明 `a \\| b c`")
+  })
+})
+
+describe("報告の長さと、記録に由来する文字列の扱い", () => {
+  let report: Report
+  let cleanup = (): void => {}
+  afterAll(() => cleanup())
+  beforeAll(async () => {
+    const fx = setupFixture()
+    cleanup = fx.cleanup
+    report = (
+      await aggregate(
+        ["--project", fx.root],
+        { CLAUDE_CONFIG_DIR: fx.config },
+        NOW
+      )
+    ).output as Report
+  })
+
+  const unknownHook = (over: Partial<HookRow>): HookRow => ({
+    ...report.hooks[0],
+    scope: "main",
+    event: "Stop",
+    command: "x",
+    excerpt: null,
+    source: {
+      kind: "unknown",
+      name: null,
+      attribution: "unknown",
+      candidates: []
+    },
+    ...over
+  })
+
+  it(`表は上位 ${MAX_ROWS}行だけを出し、残りの件数を書く`, () => {
+    const md = renderReport({
+      ...report,
+      instructions: Array.from({ length: MAX_ROWS + 5 }, (_, i) => ({
+        ...report.instructions[0],
+        scope: "main",
+        path: `rules/r${i}.md`
+      }))
+    })
+    expect(md).toContain(`rules/r${MAX_ROWS - 1}.md`)
+    expect(md).not.toContain(`rules/r${MAX_ROWS}.md`)
+    expect(md).toContain("ほか 5件は省いた。")
+  })
+
+  it("出どころが不明の hook の command は先頭 80字で切る", () => {
+    const md = renderReport({
+      ...report,
+      hooks: [unknownHook({ command: `echo ${"s".repeat(200)}` })]
+    })
+    expect(md).toContain(`不明 \`echo ${"s".repeat(75)}…\``)
+    expect(md).not.toContain("s".repeat(76))
+  })
+
+  it("ツールのイベント以外は「その他のイベント」に分ける", () => {
+    const md = renderReport({
+      ...report,
+      hooks: [
+        unknownHook({ event: "Notification" }),
+        unknownHook({ event: "PreToolUse" })
+      ]
+    })
+    const tool = section(md, "## ツールの実行ごとに注入されるもの")
+    expect(tool).toContain("PreToolUse")
+    expect(tool).not.toContain("Notification")
+    expect(section(md, "## その他のイベントで注入されるもの")).toContain(
+      "Notification"
+    )
+  })
+})
+
+describe("mcpServerOf", () => {
+  it.each([
+    ["mcp__plugin_context7_context7__query-docs", [], "context7", "context7"],
+    ["mcp__plugin_my_tool_srv__x", ["my_tool"], "my_tool", "srv"],
+    ["mcp__plugin_my_tool_srv__x", ["my", "my_tool"], "my_tool", "srv"],
+    ["mcp__claude_ai_Figma__get", [], null, "claude_ai_Figma"]
+  ])("%s → %s / %s", (tool, names, plugin, server) => {
+    expect(mcpServerOf(tool, names)).toEqual({ plugin, server })
+  })
+
+  it("MCP のツールでなければ null", () => {
+    expect(mcpServerOf("Bash")).toBeNull()
   })
 })
 

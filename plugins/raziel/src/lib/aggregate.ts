@@ -3,7 +3,7 @@ import { existsSync, readdirSync, realpathSync, statSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
-import { HookSources } from "./hook-sources.js"
+import { type EnabledPlugin, HookSources } from "./hook-sources.js"
 import { configDir, findSessions, resolveProject } from "./locate.js"
 import { type Range, Summary } from "./summarize.js"
 
@@ -75,11 +75,28 @@ export function parseRange(
   }
 }
 
+export type AggregateReport = {
+  ok: true
+  range: { since: string; until: string; timezone: string }
+  project: { root: string; recordDirs: string[] }
+  plugins: EnabledPlugin[]
+  retention: {
+    cleanupPeriodDays: number
+    oldestRecord: string | null
+    rangeStartsBeforeOldest: boolean
+  }
+  warnings: string[]
+} & ReturnType<Summary["result"]>
+
+export type AggregateOutput =
+  | AggregateReport
+  | { ok: false; error: "invalid-args"; message: string }
+
 export async function aggregate(
   argv: string[],
   env = process.env,
   now = new Date()
-): Promise<{ code: number; output: unknown }> {
+): Promise<{ code: number; output: AggregateOutput }> {
   let values: Record<string, string | undefined>
   let range: Range
   try {

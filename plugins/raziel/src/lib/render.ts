@@ -1,64 +1,39 @@
 // 集計の JSON から、利用実績の報告の Markdown を作る。数値は集計の値をそのまま書く。
-import type { EnabledPlugin, Source } from "./hook-sources.js"
+import type { AggregateReport } from "./aggregate.js"
+import type { Source } from "./hook-sources.js"
 import type { HookRow } from "./summarize.js"
 
-export interface Report {
-  range: { since: string; until: string; timezone: string }
-  retention: {
-    cleanupPeriodDays: number
-    oldestRecord: string | null
-    rangeStartsBeforeOldest: boolean
-  }
-  sessions: { count: number; subagentFiles: number }
-  skipped: {
-    unparseableLines: number
-    malformedRecords: Record<string, number>
-    unknownTypes: Record<string, number>
-  }
-  warnings: string[]
-  plugins: EnabledPlugin[]
-  hooks: HookRow[]
-  skills: {
-    listedMax: number
-    listed: string[]
-    invoked: { scope: string; name: string; count: number }[]
-    neverInvoked: string[]
-    origins: Record<string, "user" | "project">
-  }
-  agents: {
-    listed: string[]
-    invoked: { scope: string; via: string; type: string; count: number }[]
-  }
-  mcpTools: {
-    scope: string
-    plugin: string | null
-    server: string
-    count: number
-  }[]
-  instructions: {
-    scope: string
-    path: string
-    kind: string
-    isRule: boolean
-    sessions: number
-    chars: number
-  }[]
-}
+export type Report = AggregateReport
 
 const n = (v: number): string => v.toLocaleString("en-US")
 
 // 表のセルに入れる。縦棒と改行で表が崩れないようにし、バッククォートを外す。
+// 記録に由来する文字列は、名前を含めてすべてこれを通す。
 const cell = (s: string): string =>
   s.replaceAll("|", "\\|").replaceAll("\n", " ").replaceAll("`", "'")
 
 const code = (s: string): string => `\`${cell(s)}\``
 
-const table = (head: string[], rows: string[][]): string =>
-  [
+// 報告はモデルが書き写して示すので、長くしすぎない。表は多い順に並べた上位だけを出す。
+export const MAX_ROWS = 30
+
+const table = (head: string[], rows: string[][]): string => {
+  const shown = rows.slice(0, MAX_ROWS)
+  const lines = [
     `| ${head.join(" | ")} |`,
     `| ${head.map(() => "---").join(" | ")} |`,
-    ...rows.map((r) => `| ${r.join(" | ")} |`)
+    ...shown.map((r) => `| ${r.join(" | ")} |`)
   ].join("\n")
+  const rest = rows.length - shown.length
+  return rest > 0
+    ? `${lines}\n\nほか ${n(rest)}件は省いた。集計の JSON(\`scripts/aggregate.mjs\`)で確かめられる。`
+    : lines
+}
+
+// 出どころが不明の hook の command は、秘密が直書きされていても長く出ないよう先頭で切る。
+const HINT_MAX = 80
+const clip = (s: string): string =>
+  [...s].length > HINT_MAX ? `${[...s].slice(0, HINT_MAX).join("")}…` : s
 
 const day = (iso: string, timezone: string): string =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date(iso))
@@ -67,14 +42,16 @@ function sourceLabel(h: HookRow): string {
   const s: Source = h.source
   switch (s.attribution) {
     case "exact":
-      return s.kind === "settings" ? `設定 ${code(s.name ?? "")}` : `${s.name}`
+      return s.kind === "settings"
+        ? `設定 ${code(s.name ?? "")}`
+        : cell(s.name ?? "")
     case "inferred":
-      return `${s.name}(推定)`
+      return `${cell(s.name ?? "")}(推定)`
     case "ambiguous":
-      return `候補: ${s.candidates.join(", ")}`
+      return `候補: ${cell(s.candidates.join(", "))}`
     default: {
       const hint = h.command ?? h.excerpt
-      return hint ? `不明 ${code(hint)}` : "不明"
+      return hint ? `不明 ${code(clip(hint))}` : "不明"
     }
   }
 }
@@ -90,24 +67,29 @@ const HOOK_HEAD = [
 
 function hookTable(rows: HookRow[]): string {
   if (!rows.length) return "記録されていない。"
-  const body = table(
+  return table(
     HOOK_HEAD,
     rows.map((h) => [
       sourceLabel(h),
-      h.event,
+      cell(h.event),
       n(h.recorded),
       n(h.chars),
       n(Math.round(h.chars / h.recorded)),
       h.distinctContents === null ? "-" : n(h.distinctContents)
     ])
   )
-  return body
 }
 
 const UNKNOWN_NOTE =
   "出どころが「不明」の行は、キャッシュからも消えたプラグインの hook か、Claude Code 2.1.319 の記録(コマンドの代わりに番号が残る)である。"
 
 const EVERY_TURN = new Set(["UserPromptSubmit", "Stop"])
+const TOOL_EVENTS = new Set([
+  "PreToolUse",
+  "PostToolUse",
+  "PostToolUseFailure",
+  "PostToolBatch"
+])
 
 // 同じ本文を繰り返し注入しているか。出どころが同じ固定の hook が 2 本あると本文は 2 種類になるので、
 // 種類が回数の半分以下なら繰り返しとみなす。本文が毎回変わる hook は種類が回数に近い。
@@ -198,13 +180,20 @@ export function renderReport(r: Report): string {
     `1つのセッションの一覧は最大 ${n(r.skills.listedMax)}件。期間中に一覧に載った名前は ${n(r.skills.listed.length)}件。`
   )
 
+  const others = main.filter(
+    (h) =>
+      h.event !== "SessionStart" &&
+      !EVERY_TURN.has(h.event) &&
+      !TOOL_EVENTS.has(h.event)
+  )
   out.push(
     "## 毎ターン注入されるもの",
     hookTable(main.filter((h) => EVERY_TURN.has(h.event))),
     "## ツールの実行ごとに注入されるもの",
-    hookTable(
-      main.filter((h) => h.event !== "SessionStart" && !EVERY_TURN.has(h.event))
-    ),
+    hookTable(main.filter((h) => TOOL_EVENTS.has(h.event))),
+    ...(others.length
+      ? ["## その他のイベントで注入されるもの", hookTable(others)]
+      : []),
     "## サブエージェントで注入されるもの",
     hookTable(sub),
     `サブエージェントの記録で読み込まれた指示書は ${n(r.instructions.filter((i) => i.scope === "subagent").length)}件。`
@@ -244,12 +233,14 @@ export function renderReport(r: Report): string {
         )
       : "起動されたスキルは無い。",
     "一覧に載ったスキルを出どころごとに数えると、次のとおり。プラグインのスキルは1つずつ無効にできないので、起動されなかった数は参考として示す。",
-    table(
-      ["出どころ", "一覧に載った", "起動されなかった"],
-      [...groups]
-        .sort((a, b) => b[1].listed - a[1].listed)
-        .map(([g, v]) => [g, n(v.listed), n(v.unused)])
-    ),
+    groups.size
+      ? table(
+          ["出どころ", "一覧に載った", "起動されなかった"],
+          [...groups]
+            .sort((a, b) => b[1].listed - a[1].listed)
+            .map(([g, v]) => [cell(g), n(v.listed), n(v.unused)])
+        )
+      : "スキルの一覧は記録されていない。",
     "### エージェント",
     `期間中に一覧に載った種類は ${n(r.agents.listed.length)}件。`,
     r.agents.invoked.length
@@ -269,7 +260,7 @@ export function renderReport(r: Report): string {
           ["サーバー", "プラグイン", "記録", "使用の回数"],
           r.mcpTools.map((m) => [
             code(m.server),
-            m.plugin ?? "-",
+            cell(m.plugin ?? "-"),
             m.scope === "main" ? "主要" : "サブエージェント",
             n(m.count)
           ])
@@ -361,7 +352,7 @@ export function renderReport(r: Report): string {
             hookRows.map((h) => [
               sourceLabel(h),
               h.scope === "main" ? "主要" : "サブエージェント",
-              h.event,
+              cell(h.event),
               n(h.recorded),
               n(h.distinctContents ?? 0),
               n(h.chars),
