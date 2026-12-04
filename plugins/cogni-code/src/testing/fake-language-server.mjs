@@ -1,7 +1,7 @@
 // テスト用の偽の言語サーバー。標準入出力で JSON-RPC を話す。依存を持たない。
 // 引数とログの形式は harness-docs/plans/2026-12-04-cogni-code-foundation-plan.md の
 // 「偽の言語サーバーの契約」が定める。
-import { appendFileSync, writeSync } from "node:fs"
+import { appendFileSync, readFileSync, writeSync } from "node:fs"
 import { basename, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -151,6 +151,8 @@ const registerDiagnostic = (id) =>
   })
 
 const afterInitialized = () => {
+  // 作業中を知らせたまま、終了を送らない
+  if (has("progress")) send({ method: "$/progress", params: { token: "t", value: { kind: "begin" } } })
   if (diag.has("dynamic")) later(Number(values("diag-register-delay")[0] ?? 0), () => registerDiagnostic("diag-0"))
   // 本文の届かない、巨大な長さのヘッダだけを送る
   if (has("bogus-length")) process.stdout.write("Content-Length: 99999999999\r\n\r\n")
@@ -205,6 +207,114 @@ const onNotification = (method, params) => {
   }
 }
 
+// ---- シンボルを調べる操作 ----
+// 引数と既定の応答は harness-docs/plans/2026-12-04-cogni-code-symbol-tools-plan.md の
+// 「偽の言語サーバーに加える引数」が定める。
+const OPERATIONS = ["hover", "definition", "implementation", "references", "documentSymbol", "workspaceSymbol", "callHierarchy"]
+const lsp = new Set(values("lsp"))
+/** method ごとの、差し替える応答の列。先頭から使い、最後の1つは繰り返す */
+const replies = values("replies")[0] ? JSON.parse(readFileSync(values("replies")[0], "utf8")) : {}
+const slow = new Map(
+  values("slow").map((value) => {
+    const at = value.lastIndexOf(":")
+    return [value.slice(0, at), Number(value.slice(at + 1))]
+  })
+)
+let hoverLoading = Number(values("hover-loading")[0] ?? 0)
+const refsExtra = Number(values("refs")[0] ?? 0)
+const WORD = /[\p{L}\p{N}_]/u
+const rangeOf = (line, start, length) => ({
+  start: { line, character: start },
+  end: { line, character: start + length }
+})
+const linesOf = (uri) => (docs.get(uri)?.text ?? "").split("\n")
+/** 位置にある識別子と、その範囲 */
+const wordAt = (uri, position) => {
+  const line = linesOf(uri)[position.line] ?? ""
+  let start = position.character
+  let end = position.character
+  while (start > 0 && WORD.test(line[start - 1])) start--
+  while (end < line.length && WORD.test(line[end])) end++
+  return { word: line.slice(start, end), range: rangeOf(position.line, start, end - start) }
+}
+/** 開いている文書の「def NAME」の行 */
+const definitions = () =>
+  [...docs.keys()].flatMap((uri) =>
+    linesOf(uri).flatMap((line, i) => {
+      const found = /^(\s*)def ([\p{L}\p{N}_]+)/u.exec(line)
+      if (!found) return []
+      return [{ uri, name: found[2], indent: found[1].length, range: rangeOf(i, found[1].length + 4, found[2].length) }]
+    })
+  )
+/** 開いている文書の中で、word が識別子の境界で現れる位置 */
+const occurrences = (word) =>
+  word === ""
+    ? []
+    : [...docs.keys()].flatMap((uri) =>
+        linesOf(uri).flatMap((line, i) => {
+          const found = []
+          for (let from = 0; ; ) {
+            const at = line.indexOf(word, from)
+            if (at < 0) break
+            const before = line[at - 1] ?? ""
+            const after = line[at + word.length] ?? ""
+            if (!WORD.test(before) && !WORD.test(after)) found.push({ uri, range: rangeOf(i, at, word.length) })
+            from = at + word.length
+          }
+          return found
+        })
+      )
+const callItem = (name, uri) => ({ name, kind: 12, uri, range: rangeOf(0, 0, 1), selectionRange: rangeOf(0, 0, 1) })
+
+/** 既定の応答。扱わない method は undefined */
+const defaultReply = (method, params) => {
+  const uri = params?.textDocument?.uri
+  if (method === "textDocument/hover") {
+    const { word } = wordAt(uri, params.position)
+    const loading = hoverLoading > 0
+    if (loading) hoverLoading--
+    return { contents: { kind: "markdown", value: `${loading ? "(loading...)\n" : ""}type of ${word}\n\ndoc line` } }
+  }
+  if (method === "textDocument/definition" || method === "textDocument/implementation") {
+    const { word } = wordAt(uri, params.position)
+    return definitions()
+      .filter((d) => d.name === word)
+      .map((d) => ({ uri: d.uri, range: d.range }))
+  }
+  if (method === "textDocument/references") {
+    const { word } = wordAt(uri, params.position)
+    const extra = Array.from({ length: refsExtra }, () => ({ uri, range: rangeOf(0, 0, 1) }))
+    return [...occurrences(word), ...extra]
+  }
+  if (method === "textDocument/documentSymbol") {
+    const top = []
+    for (const d of definitions().filter((x) => x.uri === uri)) {
+      const symbol = { name: d.name, kind: 12, range: d.range, selectionRange: d.range, children: [] }
+      if (d.indent > 0 && top.length > 0) top.at(-1).children.push(symbol)
+      else top.push(symbol)
+    }
+    return top
+  }
+  if (method === "workspace/symbol") {
+    return definitions()
+      .filter((d) => d.name.includes(params.query))
+      .map((d) => ({ name: d.name, kind: 12, location: { uri: d.uri, range: d.range } }))
+  }
+  if (method === "textDocument/prepareCallHierarchy") {
+    const { word, range } = wordAt(uri, params.position)
+    return [{ name: word, kind: 12, uri, range, selectionRange: range }]
+  }
+  if (method === "callHierarchy/incomingCalls") {
+    const { item } = params
+    return [{ from: callItem(`caller_of_${item.name}`, item.uri), fromRanges: [item.selectionRange] }]
+  }
+  if (method === "callHierarchy/outgoingCalls") {
+    const { item } = params
+    return [{ to: callItem(`callee_of_${item.name}`, item.uri), fromRanges: [item.selectionRange] }]
+  }
+  return undefined
+}
+
 const onRequest = (id, method, params) => {
   if (exitOn.has(method)) process.exit(1)
   if (method === "initialize") {
@@ -232,12 +342,19 @@ const onRequest = (id, method, params) => {
     if (diag.has("tsserver")) {
       capabilities.executeCommandProvider = { commands: ["typescript.tsserverRequest"] }
     }
+    for (const name of OPERATIONS) if (lsp.has("all") || lsp.has(name)) capabilities[`${name}Provider`] = true
     later(Number(values("init-delay")[0] ?? 0), () => send({ id, result: { capabilities } }))
     return
   }
   if (hang.has(method)) return
   if (method === "shutdown") {
     send({ id, result: null })
+    return
+  }
+  const scripted = replies[method]
+  if (scripted) {
+    const reply = scripted.length > 1 ? scripted.shift() : scripted[0]
+    later(slow.get(method) ?? 0, () => send("error" in reply ? { id, error: reply.error } : { id, result: reply.result }))
     return
   }
   if (method === "textDocument/diagnostic" && pulls) {
@@ -265,6 +382,11 @@ const onRequest = (id, method, params) => {
       return
     }
     send({ id, result: params ?? null })
+    return
+  }
+  const result = defaultReply(method, params)
+  if (result !== undefined) {
+    later(slow.get(method) ?? 0, () => send({ id, result }))
     return
   }
   send({ id, error: { code: -32601, message: `unknown method: ${method}` } })

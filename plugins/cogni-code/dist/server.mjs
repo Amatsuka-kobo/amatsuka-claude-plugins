@@ -39825,6 +39825,40 @@ var Diagnostics = class {
     return this.push(doc, budget);
   }
   /**
+   * リクエストの前に、言語サーバーの読み込みを待つ。withDocument の fn の中から呼ぶ。
+   * 診断を要求して応答を待つと、その後の hover や定義のリクエストが、欠けずに返る。診断の内容は使わない。
+   * ready が false なら、読み込みが終わっていないかもしれない。
+   * 順3では、文書を初めて開いた呼び出しに限り、最初の通知を待つ。診断を取る処理と違い、開き直さず、version も確かめない
+   */
+  async prime(doc, budget) {
+    const method = await this.chooseMethod(doc.server);
+    if (method !== "push") {
+      try {
+        if (method === "pull") await this.pull(doc);
+        else await this.tsserver(doc);
+        return { method, ready: true };
+      } catch (err) {
+        if (err instanceof ServerExitedError || doc.server.hasExited) throw err;
+        return { method, ready: false };
+      }
+    }
+    if (!doc.sync.opened) return { method, ready: true };
+    const began = Date.now();
+    const deadline = began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs));
+    try {
+      while (!doc.server.published(doc.file)) {
+        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
+        const rest = deadline - Date.now();
+        if (rest <= 0) return { method, ready: false };
+        await doc.server.waitForPublish(rest);
+        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
+      }
+      return { method, ready: true };
+    } finally {
+      budget.remainingMs -= Date.now() - began;
+    }
+  }
+  /**
    * 通知(publishDiagnostics)を待って取る。予備の経路である。
    * 届かなければ、文書を開き直してもう1回だけ待つ。それでも届かなければ、判定できなかったと返す
    */

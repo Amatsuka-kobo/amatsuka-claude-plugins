@@ -1054,3 +1054,122 @@ describe("診断の通知の記録", () => {
     expect(Date.now() - began).toBeLessThan(2000)
   })
 })
+
+describe("偽の言語サーバーの、シンボルを調べる操作", () => {
+  const TEXT = "def foo\n  def bar\nfoo()\n"
+  const at = (uri: string, line: number, character: number) => ({
+    textDocument: { uri },
+    position: { line, character }
+  })
+  type Hover = { contents: { value: string } } | null
+
+  test("--lsp=hover で、hover に対応すると示し、位置の語を返す", async () => {
+    const { server, root } = await start(["--lsp=hover"])
+    const caps = server.capabilities as Record<string, unknown>
+    expect(caps.hoverProvider).toBe(true)
+    expect(caps.definitionProvider).toBeUndefined()
+    const { uri } = await server.sync(
+      write(root, "a.txt", TEXT),
+      "plaintext",
+      TEXT
+    )
+    const hover = await server.request<Hover>(
+      "textDocument/hover",
+      at(uri, 2, 1)
+    )
+    expect(hover?.contents.value).toBe("type of foo\n\ndoc line")
+  })
+
+  test("--hover-loading=1 で、最初の hover にだけ (loading...) を付ける", async () => {
+    const { server, root } = await start(["--lsp=all", "--hover-loading=1"])
+    const { uri } = await server.sync(
+      write(root, "a.txt", TEXT),
+      "plaintext",
+      TEXT
+    )
+    const ask = () => server.request<Hover>("textDocument/hover", at(uri, 2, 1))
+    expect((await ask())?.contents.value.startsWith("(loading...)\n")).toBe(
+      true
+    )
+    expect((await ask())?.contents.value).not.toContain("(loading...)")
+  })
+
+  test("--replies で、応答を順に差し替え、最後の応答を繰り返す", async () => {
+    const replies = path.join(mkdir(), "replies.json")
+    fs.writeFileSync(
+      replies,
+      JSON.stringify({
+        "textDocument/hover": [
+          { result: null },
+          { error: { code: -32603, message: "boom" } }
+        ]
+      })
+    )
+    const { server, root } = await start(["--lsp=all", `--replies=${replies}`])
+    const { uri } = await server.sync(
+      write(root, "a.txt", TEXT),
+      "plaintext",
+      TEXT
+    )
+    const ask = () => server.request<Hover>("textDocument/hover", at(uri, 2, 1))
+    expect(await ask()).toBeNull()
+    await expect(ask()).rejects.toThrow("boom")
+    await expect(ask()).rejects.toThrow("boom")
+    // 差し替えていない method は、既定の応答を返す
+    const defs = await server.request<unknown[]>(
+      "textDocument/definition",
+      at(uri, 2, 1)
+    )
+    expect(defs).toHaveLength(1)
+  })
+
+  test("定義・参照・シンボル・呼び出しの階層の、既定の応答を返す", async () => {
+    const { server, root } = await start(["--lsp=all", "--refs=2"])
+    const { uri } = await server.sync(
+      write(root, "a.txt", TEXT),
+      "plaintext",
+      TEXT
+    )
+    const range = (line: number, start: number, end: number) => ({
+      start: { line, character: start },
+      end: { line, character: end }
+    })
+    expect(
+      await server.request("textDocument/definition", at(uri, 2, 1))
+    ).toEqual([{ uri, range: range(0, 4, 7) }])
+    expect(
+      await server.request("textDocument/references", {
+        ...at(uri, 2, 1),
+        context: { includeDeclaration: true }
+      })
+    ).toEqual([
+      { uri, range: range(0, 4, 7) },
+      { uri, range: range(2, 0, 3) },
+      { uri, range: range(0, 0, 1) },
+      { uri, range: range(0, 0, 1) }
+    ])
+    const symbols = await server.request<
+      { name: string; children: { name: string }[] }[]
+    >("textDocument/documentSymbol", { textDocument: { uri } })
+    expect(symbols.map((x) => x.name)).toEqual(["foo"])
+    expect(symbols[0].children.map((x) => x.name)).toEqual(["bar"])
+    expect(await server.request("workspace/symbol", { query: "ba" })).toEqual([
+      { name: "bar", kind: 12, location: { uri, range: range(1, 6, 9) } }
+    ])
+    const items = await server.request<{ name: string }[]>(
+      "textDocument/prepareCallHierarchy",
+      at(uri, 2, 1)
+    )
+    expect(items.map((x) => x.name)).toEqual(["foo"])
+    const incoming = await server.request<
+      { from: { name: string }; fromRanges: unknown[] }[]
+    >("callHierarchy/incomingCalls", { item: items[0] })
+    expect(incoming[0].from.name).toBe("caller_of_foo")
+    expect(incoming[0].fromRanges).toEqual([range(2, 0, 3)])
+    const outgoing = await server.request<{ to: { name: string } }[]>(
+      "callHierarchy/outgoingCalls",
+      { item: items[0] }
+    )
+    expect(outgoing[0].to.name).toBe("callee_of_foo")
+  })
+})
