@@ -817,6 +817,11 @@ def self_check():
         (run_dir / "commits.txt").write_text("a\tcodiel(implement): 検索欄 (slug try-1)\nb\tfix typo\nc\tstep-1 をマージ\n")
         commit = [{"id": "commit", "target": "commits", "skip": "をマージ$", "require": [r"^codiel\([a-z-]+\): .+ \(\S+ try-\d+\)$"]}]
         assert check_contracts(run_dir, commit) == ["commit: fix typo"]
+        # assets/contracts.json の除外。マージコミットの件名だけを除き、codiel の形式の件名は検査する
+        merge_skip = r"^(?!codiel\().*をマージ|^[Mm]erge[ :]"
+        (run_dir / "commits.txt").write_text("a\tmerge step-1\nb\tmerge: step-2 (slug try-1)\nc\tMerge branch 'x'\nd\tstep-3 をマージ\ne\tcodiel(implement): 一覧をマージする\nf\tmerge-base を直す\n")
+        merged = [{"id": "commit", "target": "commits", "skip": merge_skip, "require": [r"^codiel\([a-z-]+\): .+ \(\S+ try-\d+\)$"]}]
+        assert check_contracts(run_dir, merged) == ["commit: codiel(implement): 一覧をマージする", "commit: merge-base を直す"]
         (run_dir / "design.md").write_text("# d\n(候補: x)\n")
         assert check_contracts(run_dir, [{"id": "cand", "target": "*.md", "forbid": [r"\(候補:"]}]) == ["cand: design.md"]
         assert empty_contracts(run_dir, [{"id": "spec", "target": "docs-tests/**/spec.md"}] + commit) == ["spec"]
