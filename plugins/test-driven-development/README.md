@@ -32,5 +32,4 @@
 
 - Kent Beck「Canon TDD」 https://newsletter.kentbeck.com/p/canon-tdd
 - Martin Fowler「Test Driven Development」 https://www.martinfowler.com/bliki/TestDrivenDevelopment.html
-- Martin Fowler「Mocks Aren't Stubs」 https://martinfowler.com/articles/mocksArentStubs.html
 - Birgitta Böckeler「TDD inside the agent loop」 https://martinfowler.com/articles/exploring-gen-ai/tdd-in-the-agent-loop.html
