@@ -114,7 +114,10 @@ async function readSessionState(
       if (isStr(s)) {
         try {
           s = JSON.parse(s)
-        } catch {}
+        } catch {
+          // 解釈できない文字列は、外したのか分からないので直前の値を残す
+          continue
+        }
       }
       // style が null の記録は、output style を外したことを表す
       style =
@@ -186,6 +189,25 @@ export const rowKey = (h: HookRow): string =>
 export const isDynamic = (h: HookRow): boolean =>
   h.recorded >= 3 && h.distinctContents === h.recorded
 
+// 本文が毎回変わる行のキー。出どころが ambiguous の注入文は本文ごとに別の行になるので、
+// 同じキーの行の回数と本文の種類を合算してから判定する。
+export function dynamicRowKeys(rows: HookRow[]): Set<string> {
+  const sums = new Map<string, { recorded: number; distinct: number }>()
+  for (const h of rows) {
+    if (h.distinctContents === null) continue
+    const k = rowKey(h)
+    const s = sums.get(k) ?? { recorded: 0, distinct: 0 }
+    s.recorded += h.recorded
+    s.distinct += h.distinctContents
+    sums.set(k, s)
+  }
+  return new Set(
+    [...sums]
+      .filter(([, s]) => s.recorded >= 3 && s.distinct === s.recorded)
+      .map(([k]) => k)
+  )
+}
+
 export interface Excluded {
   blocking: number
   unknown: number
@@ -199,11 +221,13 @@ export function hookRaws(
   dynamicKeys: Set<string> = new Set(),
   excluded: Excluded = { blocking: 0, unknown: 0, dynamic: 0 }
 ): Raw[] {
+  const local = dynamicRowKeys(rows)
   return rows
     .filter((h) => {
       if (h.record === "hook_blocking_error") excluded.blocking++
       else if (h.source.attribution === "unknown") excluded.unknown++
-      else if (isDynamic(h) || dynamicKeys.has(rowKey(h))) excluded.dynamic++
+      else if (local.has(rowKey(h)) || dynamicKeys.has(rowKey(h)))
+        excluded.dynamic++
       else return true
       return false
     })
@@ -336,7 +360,7 @@ async function dynamicKeys(
     await summary.addFile(s.sessionFile, "main")
     for (const f of s.subagentFiles) await summary.addFile(f, "subagent")
   }
-  return new Set(summary.result().hooks.filter(isDynamic).map(rowKey))
+  return dynamicRowKeys(summary.result().hooks)
 }
 
 export async function collect(

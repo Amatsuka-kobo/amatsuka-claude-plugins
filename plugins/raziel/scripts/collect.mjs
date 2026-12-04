@@ -1025,6 +1025,7 @@ async function readSessionState(file, project, at) {
         try {
           s = JSON.parse(s);
         } catch {
+          continue;
         }
       }
       style = isObj(s) && isStr(s.prompt) ? { name: isStr(s.name) ? s.name : "\u4E0D\u660E", prompt: s.prompt } : null;
@@ -1083,12 +1084,27 @@ var rowKey = (h) => [
   h.source.kind,
   h.source.name ?? ""
 ].join("\0");
-var isDynamic = (h) => h.recorded >= 3 && h.distinctContents === h.recorded;
+function dynamicRowKeys(rows) {
+  const sums = /* @__PURE__ */ new Map();
+  for (const h of rows) {
+    if (h.distinctContents === null) continue;
+    const k = rowKey(h);
+    const s = sums.get(k) ?? { recorded: 0, distinct: 0 };
+    s.recorded += h.recorded;
+    s.distinct += h.distinctContents;
+    sums.set(k, s);
+  }
+  return new Set(
+    [...sums].filter(([, s]) => s.recorded >= 3 && s.distinct === s.recorded).map(([k]) => k)
+  );
+}
 function hookRaws(rows, dynamicKeys2 = /* @__PURE__ */ new Set(), excluded = { blocking: 0, unknown: 0, dynamic: 0 }) {
+  const local = dynamicRowKeys(rows);
   return rows.filter((h) => {
     if (h.record === "hook_blocking_error") excluded.blocking++;
     else if (h.source.attribution === "unknown") excluded.unknown++;
-    else if (isDynamic(h) || dynamicKeys2.has(rowKey(h))) excluded.dynamic++;
+    else if (local.has(rowKey(h)) || dynamicKeys2.has(rowKey(h)))
+      excluded.dynamic++;
     else return true;
     return false;
   }).flatMap(
@@ -1191,7 +1207,7 @@ async function dynamicKeys(project, sessions, sources, skillContext, at) {
     await summary.addFile(s.sessionFile, "main");
     for (const f of s.subagentFiles) await summary.addFile(f, "subagent");
   }
-  return new Set(summary.result().hooks.filter(isDynamic).map(rowKey));
+  return dynamicRowKeys(summary.result().hooks);
 }
 async function collect(project, session, sessions, sources, skillContext, at) {
   const summary = new Summary(

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { setupFixture } from "../../__test__/helpers/fixture.js"
 import { run } from "../../collect.js"
@@ -9,6 +12,7 @@ import {
   type Item,
   PAGE_MAX,
   paginate,
+  pickSession,
   renderIndex,
   renderPage,
   rowKey,
@@ -45,7 +49,12 @@ describe("hookRaws", () => {
     const rows = [
       hook({ texts: ["残る本文"] }),
       hook({ record: "hook_blocking_error", texts: ["検査の結果"] }),
-      hook({ recorded: 3, distinctContents: 3, texts: ["a", "b", "c"] }),
+      hook({
+        command: "node dynamic.mjs",
+        recorded: 3,
+        distinctContents: 3,
+        texts: ["a", "b", "c"]
+      }),
       hook({
         source: {
           kind: "unknown",
@@ -68,8 +77,18 @@ describe("hookRaws", () => {
 
   it("2回だけで本文が違う行と、本文の種類が回数より少ない行は残す", () => {
     const rows = [
-      hook({ recorded: 2, distinctContents: 2, texts: ["一", "二"] }),
-      hook({ recorded: 5, distinctContents: 2, texts: ["三", "四"] })
+      hook({
+        command: "node twice.mjs",
+        recorded: 2,
+        distinctContents: 2,
+        texts: ["一", "二"]
+      }),
+      hook({
+        command: "node repeat.mjs",
+        recorded: 5,
+        distinctContents: 2,
+        texts: ["三", "四"]
+      })
     ]
     expect(hookRaws(rows)).toHaveLength(4)
   })
@@ -83,6 +102,59 @@ describe("hookRaws", () => {
     expect(f({ event: "SessionStart", scope: "subagent" })).toBe(
       "サブエージェント"
     )
+  })
+})
+
+describe("出どころが ambiguous の行", () => {
+  it("本文ごとに分かれた行を合算し、毎回変わるなら外す", () => {
+    const amb = (text: string) =>
+      hook({
+        event: "Stop",
+        command: "node x.mjs",
+        source: {
+          kind: "unknown",
+          name: null,
+          attribution: "ambiguous",
+          candidates: ["a", "b"]
+        },
+        recorded: 1,
+        distinctContents: 1,
+        texts: [text]
+      })
+    const excluded = { blocking: 0, unknown: 0, dynamic: 0 }
+    expect(
+      hookRaws(
+        [amb("一回目"), amb("二回目"), amb("三回目")],
+        new Set(),
+        excluded
+      )
+    ).toHaveLength(0)
+    expect(excluded.dynamic).toBe(3)
+    // 2回だけなら判定できないので残す
+    expect(hookRaws([amb("一回目"), amb("二回目")])).toHaveLength(2)
+  })
+})
+
+describe("pickSession", () => {
+  let dir: string
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "raziel-pick-"))
+  })
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  const file = (name: string, mtime: string) => {
+    const p = path.join(dir, `${name}.jsonl`)
+    writeFileSync(p, "{}\n")
+    utimesSync(p, new Date(mtime), new Date(mtime))
+    return { dir, sessionFile: p, subagentFiles: [] }
+  }
+
+  it("ID を指定すればそのセッション、省けば最後に書き込まれたセッションを選ぶ", () => {
+    const old = file("old", "2026-12-01T00:00:00Z")
+    const recent = file("recent", "2026-12-03T00:00:00Z")
+    expect(pickSession([recent, old], "old")).toBe(old)
+    expect(pickSession([old, recent])).toBe(recent)
+    expect(pickSession([old, recent], "none")).toBeUndefined()
   })
 })
 
