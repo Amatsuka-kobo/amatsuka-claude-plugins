@@ -12,7 +12,7 @@
 
 対象の Issue は #95 と #96 である。次の作業はこの計画の対象外で、括弧内の Issue で行う。
 
-- 5領域の規律の本文と `docs/sources.md`(#97〜#101)。
+- 5領域の規律の本文と `docs/sources/<領域>.md`(#97〜#101)。
 - description の作り直しと `evals/`、marketplace への登録、ルートの README、Serena のメモリ、ARCHITECTURE の追随(#102)。
 - プラグインのキャッシュにある `SKILL.md` の Read に許可の確認が出るかの実機確認(#102)。キャッシュに入るのは marketplace への登録後である。
 
