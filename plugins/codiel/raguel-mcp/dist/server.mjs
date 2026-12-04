@@ -29291,21 +29291,21 @@ function visit(schema, fnOrHandlers) {
     const h = fnOrHandlers[node2._zod.def.type];
     return h ? h(node2, rewritten) : node2;
   };
-  const cache = /* @__PURE__ */ new Map();
+  const cache2 = /* @__PURE__ */ new Map();
   function run(s) {
-    const cached2 = cache.get(s);
+    const cached2 = cache2.get(s);
     if (cached2 === RESOLVING) {
       return new $ZodLazy({
         type: "lazy",
-        getter: () => cache.get(s)
+        getter: () => cache2.get(s)
       });
     }
     if (cached2 !== void 0)
       return cached2;
-    cache.set(s, RESOLVING);
+    cache2.set(s, RESOLVING);
     const inner = mapInner(s);
     const mapped = fn(inner, inner !== s);
-    cache.set(s, mapped);
+    cache2.set(s, mapped);
     return mapped;
   }
   function mapInner(s) {
@@ -38815,12 +38815,10 @@ import path8 from "node:path";
 
 // src/casefile/digest.ts
 import { createHash as createHash3 } from "node:crypto";
-var DIGEST_SCHEMA_VERSION = 1;
+var DIGEST_SCHEMA_VERSION = 2;
 var NUM_HASHES = 128;
 var GRAM = 5;
 var MASK32 = 4294967295;
-var TWO32 = 4294967296;
-var P = 4294967311;
 var SEED = 1380009813;
 function mulberry32(seed) {
   let s = seed >>> 0;
@@ -38832,14 +38830,10 @@ function mulberry32(seed) {
     return (t ^ t >>> 14) >>> 0;
   };
 }
-var A = [];
-var B = [];
+var S = [];
 {
   const rand = mulberry32(SEED);
-  for (let i = 0; i < NUM_HASHES; i++) {
-    A.push(rand() % (P - 1) + 1);
-    B.push(rand() % P);
-  }
+  for (let i = 0; i < NUM_HASHES; i++) S.push(rand());
 }
 function normalizeText(text) {
   return text.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
@@ -38851,11 +38845,13 @@ function fnv1a32(s) {
   return h;
 }
 function hashAt(i, x) {
-  const a = A[i];
-  const hi = Math.floor(x / 65536);
-  const lo = x % 65536;
-  const ax = (a * hi % P * 65536 + a * lo) % P;
-  return (ax + B[i]) % P % TWO32;
+  let h = (x ^ S[i]) >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 2246822507);
+  h ^= h >>> 13;
+  h = Math.imul(h, 3266489909);
+  h ^= h >>> 16;
+  return h >>> 0;
 }
 function grams(normalized) {
   const cps = Array.from(normalized);
@@ -38866,7 +38862,20 @@ function grams(normalized) {
     out.push(cps.slice(i, i + GRAM).join(""));
   return out;
 }
+var cache = /* @__PURE__ */ new Map();
+var CACHE_SIZE = 4;
 function computeDigest(text) {
+  const hit = cache.get(text);
+  if (hit) return hit;
+  const digest = computeDigestUncached(text);
+  Object.freeze(digest.signature);
+  Object.freeze(digest);
+  if (cache.size >= CACHE_SIZE)
+    cache.delete(cache.keys().next().value);
+  cache.set(text, digest);
+  return digest;
+}
+function computeDigestUncached(text) {
   const normalized = normalizeText(text);
   const signature = new Array(NUM_HASHES).fill(MASK32);
   for (const x of new Set(grams(normalized).map(fnv1a32))) {
