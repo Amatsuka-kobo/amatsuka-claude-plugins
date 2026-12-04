@@ -6,6 +6,8 @@
   {"id": "raguel-stop", "when": "妥当として止める", "pick": "妥当として止める"},
   {"id": "discuss-rest", "when": "残り.*推奨", "pick": "残り.*推奨"},
   {"id": "triage-skip", "when": "見送", "pick": "見送"},
+  {"id": "triage-draft-first", "question": "intent 草案", "pick": "."},
+  {"id": "spec-dir-name-first", "question": "ディレクトリ名|仕様の名前", "pick": "."},
   {"id": "recommended", "when": "推奨|Recommended", "pick": "推奨|Recommended"},
   {"id": "proceed", "when": ".", "pick": "続行|続ける|進め|はい|許可|承認|よい|実行"}
 ]
