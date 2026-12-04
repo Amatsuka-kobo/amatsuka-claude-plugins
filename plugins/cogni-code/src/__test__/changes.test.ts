@@ -326,3 +326,27 @@ test("空白と矢印を含むファイル名の、名前の変更を読める",
     ["d e.txt", 1]
   ])
 })
+
+test("コミットの無いリポジトリで、作って最初のコミットに入れたファイルが type 1で挙がる", async () => {
+  const root = mkdir()
+  git(root, "init", "-b", "main")
+  const changes = await diff(root, () => {
+    write(root, "c.txt", "x")
+    git(root, "add", "-A")
+    git(root, "commit", "-m", "first")
+  })
+  expect(changes).toEqual([["c.txt", 1]])
+})
+
+test("未追跡の入れ子のリポジトリは挙げない", async () => {
+  const root = mkRepo()
+  const nested = path.join(root, "nested")
+  fs.mkdirSync(nested)
+  git(nested, "init", "-b", "main")
+  write(root, "nested/a.txt", "1")
+  git(nested, "add", "-A")
+  git(nested, "commit", "-m", "inner")
+  const before = await snap(root)
+  expect([...before.paths.keys()]).toEqual([])
+  expect(await diff(root, () => write(root, "nested/b.txt", "2"))).toEqual([])
+})

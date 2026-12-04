@@ -4,7 +4,7 @@ import {
   type Published,
   ServerExitedError
 } from "./language-server.js"
-import { columnOf } from "./position.js"
+import { columnsOf } from "./position.js"
 import type { Timings } from "./timings.js"
 
 export type DiagnosticMethod = "pull" | "tsserver" | "push"
@@ -75,24 +75,43 @@ function clampIndex(value: number): number {
   return Math.min(Math.trunc(value), Number.MAX_SAFE_INTEGER - 1)
 }
 
-/** 行(0始まり)と UTF-16 の位置(0始まり)を、1始まりの行と符号位置の列に直す */
-function position(
-  doc: OpenDocument,
-  line0: number,
-  utf16: number
-): { line: number; column: number } {
-  // 言語サーバーが負・小数・無限大の位置を返しても、0以上の整数にする
-  const line = clampIndex(line0)
-  const offset = clampIndex(utf16)
-  const text = doc.lines[line]
-  return {
-    line: line + 1,
-    column: text === undefined ? offset + 1 : columnOf(text, offset)
-  }
+/** 列を求める前の診断。line と character は、0始まりの行と UTF-16 の位置 */
+type Located = Omit<Diagnostic, "line" | "column"> & {
+  line: number
+  character: number
 }
 
-/** LSP の Diagnostic を直す。形が違えば DiagnosticsError */
-export function fromLsp(doc: OpenDocument, item: unknown): Diagnostic {
+/** 位置を、1始まりの行と符号位置の列に直す。同じ行の診断は、行を1回だけ走査して求める */
+function locate(doc: OpenDocument, list: Located[]): Diagnostic[] {
+  const byLine = new Map<number, number[]>()
+  list.forEach((item, index) => {
+    const indexes = byLine.get(item.line)
+    if (indexes) indexes.push(index)
+    else byLine.set(item.line, [index])
+  })
+  const columns = new Array<number>(list.length)
+  for (const [line, indexes] of byLine) {
+    const text = doc.lines[line]
+    const found =
+      text === undefined
+        ? indexes.map((i) => list[i].character + 1)
+        : columnsOf(
+            text,
+            indexes.map((i) => list[i].character)
+          )
+    indexes.forEach((i, n) => {
+      columns[i] = found[n]
+    })
+  }
+  return list.map(({ character: _character, ...rest }, index) => ({
+    ...rest,
+    line: rest.line + 1,
+    column: columns[index]
+  }))
+}
+
+/** LSP の Diagnostic を読む。形が違えば DiagnosticsError */
+function readLsp(item: unknown): Located {
   const start = isObject(item) && isObject(item.range) && item.range.start
   if (
     !isObject(item) ||
@@ -103,7 +122,9 @@ export function fromLsp(doc: OpenDocument, item: unknown): Diagnostic {
   )
     throw new DiagnosticsError("言語サーバーが、診断でない値を返した")
   return {
-    ...position(doc, start.line, start.character),
+    // 言語サーバーが負・小数・無限大の位置を返しても、0以上の整数にする
+    line: clampIndex(start.line),
+    character: clampIndex(start.character),
     severity:
       typeof item.severity === "number" &&
       Object.hasOwn(LSP_SEVERITY, item.severity)
@@ -117,8 +138,57 @@ export function fromLsp(doc: OpenDocument, item: unknown): Diagnostic {
   }
 }
 
-/** tsserver の診断を直す。位置は start の中にあり、1始まりである */
-function fromTsserver(doc: OpenDocument, item: unknown): Diagnostic {
+/** LSP の Diagnostic の一覧を直す。形の違うものがあれば DiagnosticsError */
+export function fromLspAll(doc: OpenDocument, items: unknown[]): Diagnostic[] {
+  return locate(doc, items.map(readLsp))
+}
+
+/** LSP の Diagnostic を1件直す */
+export function fromLsp(doc: OpenDocument, item: unknown): Diagnostic {
+  return fromLspAll(doc, [item])[0]
+}
+
+const LINE_SEPARATOR = String.fromCharCode(0x2028)
+const PARAGRAPH_SEPARATOR = String.fromCharCode(0x2029)
+/** LSP の行の区切り */
+const LSP_BREAK = /\r\n|\r|\n/g
+/** tsserver の行の区切り。LSP の区切りに加えて、行と段落の区切りの文字も数える */
+const TS_BREAK = new RegExp(
+  `\\r\\n|[\\r\\n${LINE_SEPARATOR}${PARAGRAPH_SEPARATOR}]`,
+  "g"
+)
+
+/** 区切りで分けた各行の、文書の先頭からの位置 */
+function lineStarts(text: string, separator: RegExp): number[] {
+  const starts = [0]
+  for (const match of text.matchAll(separator))
+    starts.push(match.index + match[0].length)
+  return starts
+}
+
+/**
+ * tsserver の位置(1始まりの行と位置)を、LSP の数え方の0始まりの行と UTF-16 の位置に直す。
+ * tsserver は、U+2028 と U+2029 も行の区切りに数える。その文字を含む文書では、行の番号がずれる
+ */
+export function fromTsPosition(
+  text: string,
+  line: number,
+  offset: number
+): { line: number; character: number } {
+  const plain = { line: line - 1, character: offset - 1 }
+  if (!text.includes(LINE_SEPARATOR) && !text.includes(PARAGRAPH_SEPARATOR))
+    return plain
+  const start = lineStarts(text, TS_BREAK)[line - 1]
+  if (start === undefined) return plain
+  const absolute = start + offset - 1
+  const starts = lineStarts(text, LSP_BREAK)
+  let index = starts.length - 1
+  while (index > 0 && starts[index] > absolute) index--
+  return { line: index, character: absolute - starts[index] }
+}
+
+/** tsserver の診断を読む。位置は start の中にあり、1始まりである */
+function readTsserver(doc: OpenDocument, item: unknown): Located {
   const start = isObject(item) && item.start
   if (
     !isObject(item) ||
@@ -128,8 +198,10 @@ function fromTsserver(doc: OpenDocument, item: unknown): Diagnostic {
     typeof item.text !== "string"
   )
     throw new DiagnosticsError("言語サーバーが、診断でない値を返した")
+  const at = fromTsPosition(doc.text, start.line, start.offset)
   return {
-    ...position(doc, start.line - 1, start.offset - 1),
+    line: clampIndex(at.line),
+    character: clampIndex(at.character),
     severity:
       typeof item.category === "string" &&
       Object.hasOwn(TS_CATEGORY, item.category)
@@ -219,9 +291,7 @@ export class Diagnostics {
         found.version === undefined && found.diagnostics.length === 0
           ? "unverified"
           : "ok",
-      diagnostics: sortDiagnostics(
-        found.diagnostics.map((item) => fromLsp(doc, item))
-      )
+      diagnostics: sortDiagnostics(fromLspAll(doc, found.diagnostics))
     }
   }
 
@@ -255,6 +325,8 @@ export class Diagnostics {
       // 受け取り済みで、この呼び出しの同期で何も送っていなければ、後続を待たない
       if (found && !reopened && !doc.sync.sentAny) return found
       while (!found) {
+        // 終了した言語サーバーからは、通知が届かない。上限まで待たない
+        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name)
         const rest = deadline - Date.now()
         if (rest <= 0) return undefined
         await doc.server.waitForPublish(rest)
@@ -291,11 +363,11 @@ export class Diagnostics {
       throw new DiagnosticsError(
         `言語サーバーが、${PULL} に全体の診断を返さなかった`
       )
-    return sortDiagnostics(report.items.map((item) => fromLsp(doc, item)))
+    return sortDiagnostics(fromLspAll(doc, report.items))
   }
 
   private async tsserver(doc: OpenDocument): Promise<Diagnostic[]> {
-    const all: Diagnostic[] = []
+    const all: Located[] = []
     for (const command of TS_COMMANDS) {
       const response = await doc.server.request<unknown>(
         "workspace/executeCommand",
@@ -305,8 +377,8 @@ export class Diagnostics {
         throw new DiagnosticsError(
           `言語サーバーが、${command} に診断の一覧を返さなかった`
         )
-      for (const item of response.body) all.push(fromTsserver(doc, item))
+      for (const item of response.body) all.push(readTsserver(doc, item))
     }
-    return sortDiagnostics(all)
+    return sortDiagnostics(locate(doc, all))
   }
 }

@@ -10,9 +10,11 @@ import { Diagnostics } from "../diagnostics.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import {
   DIAGNOSTICS_INPUT,
+  errorLines,
   INSTRUCTIONS,
   MAX_DIAGNOSTICS,
   MAX_FILES,
+  MAX_OUTPUT_CHARS,
   runDiagnostics
 } from "../tools.js"
 
@@ -433,4 +435,46 @@ test("セッションのリポジトリの外のファイルの結果には、�
   expect(lines[3]).toBe("指摘なし")
   // セッションのリポジトリのファイルには書かない
   expect(await s.run([s.write("a.txt", "fine")])).not.toContain("伝えていない")
+})
+
+test("エラーの文面の2行目からは、印を付けて、空白だけの行を作らない", () => {
+  const lines = errorLines(
+    new Error("timeout\n\n/abs/b.txt\n言語サーバー: x\n指摘なし")
+  )
+  expect(lines[0]).toBe("エラー: timeout")
+  expect(lines).toHaveLength(5)
+  for (const line of lines.slice(1)) expect(line.startsWith("  | ")).toBe(true)
+})
+
+test("エラーの文面は、行数と1行の長さを切り詰める", () => {
+  const long = errorLines(new Error("x".repeat(20_000)))
+  expect(long).toHaveLength(1)
+  expect([...long[0]].length).toBeLessThan(600)
+  const many = errorLines(new Error(Array(500).fill("line").join("\n")))
+  expect(many.length).toBeLessThanOrEqual(22)
+  expect(many.at(-1)).toContain("ほか")
+})
+
+test("結果の合計が上限を超えたら、後のファイルは診断を取らずに、名前だけを並べる", async () => {
+  const s = setup({ user: [{ args: ["--diag=static"] }] })
+  const body = Array(150)
+    .fill(`ERR ${"z".repeat(600)}`)
+    .join("\n")
+  const files = ["a.txt", "b.txt", "c.txt"].map((name) => s.write(name, body))
+  const text = await s.run(files)
+  expect(text.length).toBeGreaterThan(MAX_OUTPUT_CHARS)
+  expect(text.length).toBeLessThan(MAX_OUTPUT_CHARS * 3)
+  const sections = text.split("\n\n")
+  expect(sections).toHaveLength(2)
+  expect(sections[0].split("\n")[0]).toBe(files[0])
+  expect(sections[1]).toContain("出力の上限")
+  expect(sections[1]).toContain(files[1])
+  expect(sections[1]).toContain(files[2])
+  // 省いたファイルは、言語サーバーに開かせていない
+  const log = fs.readFileSync(path.join(s.logDir, "0.jsonl"), "utf8")
+  expect(log.split('"textDocument/didOpen"').length - 1).toBe(1)
+})
+
+test("instructions は、node_modules/.bin の言語サーバーも使うことを書く", () => {
+  expect(INSTRUCTIONS).toContain("node_modules/.bin")
 })

@@ -23,8 +23,11 @@
 | --- | --- |
 | 変わったファイルの種類を、git の一覧にあったかどうかで決める | 前回の時点でファイルが存在したかで決める。`Snapshot` は、`HEAD` に無いパスの集合 `added` を持つ |
 | 状態を `git status --porcelain` と `git rev-parse` で取る | `git status --porcelain=v2 --branch` の1回で取る |
-| 開き直しの後の待ちでは、`version` の無い空の通知を採らない | 前の送信に通知が届かないうちに次の内容を送った文書では、その後に届く `version` の無い空の通知を採らない。呼び出しをまたいで当てる |
-| 通知(`Published`)を、ファイルごとにすべて記録する | 開いている文書の通知だけを記録し、閉じたら消す。`Published` は `doubtful` を持つ |
+| 開き直しの後の待ちでは、`version` の無い空の通知を採らない | 開き直した文書は、次に内容を送るまで、`version` の無い空の通知を採らない。状態は文書に持たせる(`DocumentState.reopened`) |
+| `version` の無い空の通知を採ったら、`status` を `ok` にする | `status` を `unverified` にし、「指摘なし」とは書かない |
+| 変わったファイルを、どのワークスペースでも git から求める | セッションのリポジトリとその worktree でだけ求める。`OpenDocument.changesTracked` で伝える |
+| エラーの結果は、パスとエラーの行だけにする | `Context.documentInfoOf` でエラーから文書の情報を引き、見出しを付ける |
+| 通知(`Published`)を、ファイルごとにすべて記録する | 開いている文書の通知だけを記録し、閉じたら消す |
 | 行を LF で分ける | CR LF・CR・LF で分ける |
 | 診断が100件を超えたら、先頭の100件を載せる | 重大度の高い順に100件を載せ、省いた分を重大度別の件数で書く |
 | 結果の見出しの行を `formatResult` の中で作る | `headerLines` と `errorLines` に分け、エラーの結果にも見出しを付ける |

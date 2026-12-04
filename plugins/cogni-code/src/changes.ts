@@ -70,6 +70,8 @@ export async function takeSnapshot(
     }
     const kind = entry[0]
     if (kind === "?") {
+      // 末尾が / の項目は、未追跡の入れ子のリポジトリ。中のファイルは挙がらないので、通知しない
+      if (entry.endsWith("/")) continue
       const file = path.join(root, entry.slice(2))
       listed.push(file)
       notInHead.add(file)
@@ -123,7 +125,22 @@ async function committedChanges(
   gitMs: number
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>()
-  if (from === to || from === "" || to === "") return result
+  if (from === to || to === "") return result
+  if (from === "") {
+    // コミットの無かったリポジトリの、最初のコミット。入っているファイルは、すべて加えられたもの
+    try {
+      const listed = await runGit(
+        root,
+        ["ls-tree", "-r", "--name-only", "-z", to],
+        gitMs
+      )
+      for (const relative of listed.split("\0"))
+        if (relative) result.set(path.join(root, relative), "A")
+    } catch {
+      // 取れなければ、一覧の違いだけを使う
+    }
+    return result
+  }
   let out: string
   try {
     // --no-renames を付けないと、名前を変えたファイルの古い名前が挙がらない

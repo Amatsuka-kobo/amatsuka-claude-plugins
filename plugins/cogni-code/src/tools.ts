@@ -23,6 +23,13 @@ const MAX_LINE_CHARS = 200
 const MAX_MESSAGE_CHARS = 500
 /** 診断のコードの上限。符号位置の数 */
 const MAX_CODE_CHARS = 50
+/** エラーの文面の、2行目から載せる行の上限 */
+const MAX_ERROR_LINES = 20
+/**
+ * 結果の合計の目安。これを超えたら、後のファイルは診断を取らずに、名前だけを並べる。
+ * クライアントが長い結果を切り詰めると、後ろのファイルの結果が黙って失われる
+ */
+export const MAX_OUTPUT_CHARS = 60_000
 
 /**
  * diagnostics ツールの入力の形。文字列の配列で、1〜20件であることだけを確かめる。
@@ -47,7 +54,7 @@ export const INSTRUCTIONS = [
   "cogni-code は、言語サーバーに問い合わせて、コードの診断を返す。",
   "ファイルを編集した後は、diagnostics に編集したファイルの絶対パスを渡して、型エラーや構文エラーが残っていないかを確かめる。",
   "バックグラウンドのサブエージェントと、セッションの途中で作った worktree のファイルにも使える。",
-  "言語サーバーは、PATH にあるものを使う。対応する言語サーバーが無いファイルは、理由を示すエラーになる。"
+  "言語サーバーは、PATH と、プロジェクトの node_modules/.bin にあるものを使う。対応する言語サーバーが無いファイルは、理由を示すエラーになる。"
 ].join("\n")
 
 const METHOD_TEXT: Record<DiagnosticMethod, string> = {
@@ -62,15 +69,13 @@ const SEVERITIES: Severity[] = ["error", "warning", "info", "hint"]
 // 制御文字と、行と段落の区切り。結果のテキストの行を分ける文字である
 const LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]+/gu
 
-/** 言語サーバーが決めた文面を、1行にする */
-function oneLine(text: string): string {
-  return text.replace(LINE_BREAKING, " ")
-}
-
-/** 符号位置の数が max を超えたら、切り詰めて「…」を付ける */
-function truncate(text: string, max: number): string {
-  const points = [...text]
-  return points.length > max ? `${points.slice(0, max).join("")}…` : text
+/** 言語サーバーが決めた文面を、1行にして、符号位置の数が max を超えたら切り詰める */
+function oneLine(text: string, max?: number): string {
+  if (max === undefined) return text.replace(LINE_BREAKING, " ")
+  // 巨大な文字列の全体を処理しないよう、先に短く切る。UTF-16 の単位の数は、符号位置の数より少なくならない
+  const flat = text.slice(0, max * 2 + 2).replace(LINE_BREAKING, " ")
+  const points = [...flat]
+  return points.length > max ? `${points.slice(0, max).join("")}…` : flat
 }
 
 /** パスを結果に載せる形にする。行を分ける文字を含むパスは、JSON の形にする */
@@ -120,14 +125,19 @@ export function infoOf(doc: OpenDocument): DocumentInfo {
   }
 }
 
-/** エラーの文面を、結果の行にする。2行目からは字下げして、別のファイルの結果と取り違えないようにする */
+/**
+ * エラーの文面を、結果の行にする。
+ * 2行目からは印を付ける。言語サーバーが返した文面で、別のファイルの結果や空の行を偽装できなくする
+ */
 export function errorLines(err: unknown): string[] {
   const message = err instanceof Error ? err.message : String(err)
-  const [first, ...rest] = message.split("\n")
-  return [
-    `エラー: ${oneLine(first)}`,
-    ...rest.map((line) => `  ${oneLine(line)}`)
-  ]
+  const [first, ...rest] = message.slice(0, 200_000).split("\n")
+  const lines = [`エラー: ${oneLine(first, MAX_MESSAGE_CHARS)}`]
+  for (const line of rest.slice(0, MAX_ERROR_LINES))
+    lines.push(`  | ${oneLine(line, MAX_MESSAGE_CHARS)}`)
+  if (rest.length > MAX_ERROR_LINES)
+    lines.push(`  | …ほか${rest.length - MAX_ERROR_LINES}行`)
+  return lines
 }
 
 /** 重大度ごとの件数を「error 2件、hint 5件」の形にする。0件の重大度は書かない */
@@ -144,12 +154,14 @@ function countBySeverity(list: Diagnostic[]): string {
 /** 診断の1件を、位置と文面の行と、その行の内容の行にする */
 function diagnosticLines(doc: OpenDocument, d: Diagnostic): string[] {
   const code =
-    d.code === undefined ? "" : ` ${truncate(oneLine(d.code), MAX_CODE_CHARS)}:`
-  const message = truncate(oneLine(d.message), MAX_MESSAGE_CHARS)
+    d.code === undefined ? "" : ` ${oneLine(d.code, MAX_CODE_CHARS)}:`
+  const message = oneLine(d.message, MAX_MESSAGE_CHARS)
   const head = `${showPath(doc.file)}:${d.line}:${d.column} ${d.severity}${code} ${message}`
   const source = doc.lines[d.line - 1]
   if (source === undefined) return [head]
-  return [head, `    ${truncate(oneLine(source).trim(), MAX_LINE_CHARS)}`]
+  // 行の先頭の字下げを除いてから切り詰める。長い行の全体は処理しない
+  const content = source.slice(0, MAX_LINE_CHARS * 8).trimStart()
+  return [head, `    ${oneLine(content, MAX_LINE_CHARS).trimEnd()}`]
 }
 
 function formatResult(doc: OpenDocument, result: DiagnosticsResult): string {
@@ -199,7 +211,19 @@ export async function runDiagnostics(
   // 通知待ちに使う時間は、ファイルをまたいで合計する
   const budget: PushBudget = { remainingMs: timings.pushBudgetMs }
   const sections: string[] = []
-  for (const file of new Set(files)) {
+  const targets = [...new Set(files)]
+  let total = 0
+  for (const [index, file] of targets.entries()) {
+    if (total > MAX_OUTPUT_CHARS) {
+      // 残りは、言語サーバーに問い合わせない。結果が切り詰められて黙って失われるより、取っていないと伝える
+      sections.push(
+        [
+          "出力の上限を超えたので、次のファイルは診断を取っていない。ファイルを分けて呼び直す",
+          ...targets.slice(index).map((rest) => `  ${showPath(rest)}`)
+        ].join("\n")
+      )
+      break
+    }
     let lines: string[]
     if (!path.isAbsolute(file)) {
       lines = [showPath(file), ...errorLines(new Error("絶対パスで指定する"))]
@@ -219,7 +243,9 @@ export async function runDiagnostics(
         ]
       }
     }
-    sections.push(lines.join("\n"))
+    const section = lines.join("\n")
+    total += section.length
+    sections.push(section)
   }
   return sections.join("\n\n")
 }

@@ -10,7 +10,9 @@ import {
   Diagnostics,
   DiagnosticsError,
   type DiagnosticsResult,
-  fromLsp
+  fromLsp,
+  fromLspAll,
+  fromTsPosition
 } from "../diagnostics.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 
@@ -327,6 +329,20 @@ describe("tsserver", () => {
     const r = await s.collect(s.write("a.txt", "fine"))
     expect(r.status).toBe("ok")
     expect(r.diagnostics).toEqual([])
+    expect(r.elapsed).toBeLessThan(T.pushSettleMs + 200)
+  })
+
+  test("tsserver の行は、U+2028 と U+2029 も区切りに数える。こちらの行と位置に直す", () => {
+    const text = `/* a${String.fromCodePoint(0x2028)}b */\nconst x: number = true\r\nlast${String.fromCodePoint(0x2029)}end`
+    // tsserver の3行目の7文字目は、こちらの2行目(0始まりで1)の位置6
+    expect(fromTsPosition(text, 3, 7)).toEqual({ line: 1, character: 6 })
+    // 区切りの文字の後ろは、同じ行の続きになる
+    expect(fromTsPosition(text, 2, 1)).toEqual({ line: 0, character: 5 })
+    expect(fromTsPosition(text, 5, 2)).toEqual({ line: 2, character: 6 })
+    // 区切りの文字を含まない文書では、そのまま1を引いた値になる
+    expect(fromTsPosition("a\nbc", 2, 2)).toEqual({ line: 1, character: 1 })
+    // 範囲外の行は、そのまま1を引く
+    expect(fromTsPosition("a", 9, 3)).toEqual({ line: 8, character: 2 })
   })
 
   test("tsserver は、body の無い応答を DiagnosticsError にする", async () => {
@@ -626,6 +642,48 @@ describe("「指摘なし」を誤って返さない", () => {
 })
 
 describe("想定しない応答", () => {
+  test("長い1行に多数の診断があっても、すぐに終わる", async () => {
+    const s = setup(["--diag=static"])
+    const line = "y".repeat(1_000_000)
+    const file = s.write("a.txt", line)
+    const elapsed = await s.withDoc(file, async (doc) => {
+      const items = Array.from({ length: 5000 }, (_, i) => ({
+        range: { start: { line: 0, character: line.length - i } },
+        message: "m"
+      }))
+      const began = Date.now()
+      const list = fromLspAll(doc, items)
+      expect(list).toHaveLength(5000)
+      // 渡した順のまま返る。先頭は行末、末尾は行末から4999文字前
+      expect(list[0].column).toBe(line.length + 1)
+      expect(list[4999].column).toBe(line.length - 4999 + 1)
+      return Date.now() - began
+    })
+    expect(elapsed).toBeLessThan(1000)
+  })
+
+  test("言語サーバーが先に終了していたら、通知を待たずに失敗する", async () => {
+    const s = setup(["--diag=push"])
+    const file = s.write("a.txt", "ERR")
+    await s.collect(file)
+    const elapsed = await s
+      .withDoc(file, async (doc) => {
+        process.kill(doc.server.pid, "SIGKILL")
+        await until(() => doc.server.hasExited)
+        const began = Date.now()
+        await s.diagnostics
+          .collect(
+            { ...doc, sync: { ...doc.sync, sentAny: true } },
+            { remainingMs: T.pushBudgetMs }
+          )
+          .catch(() => {})
+        return Date.now() - began
+      })
+      .catch((e) => e)
+    // 外側の呼び出しは、終了のエラーで失敗する。内側が待たなかったことは、その前に確かめられない
+    expect(typeof elapsed === "number" ? elapsed : 0).toBeLessThan(100)
+  })
+
   test("severity と category が toString などでも、error として扱う", async () => {
     const s = setup(["--diag=static"])
     const file = s.write("a.txt", "x")

@@ -38171,6 +38171,7 @@ async function takeSnapshot(root, gitMs) {
     }
     const kind = entry[0];
     if (kind === "?") {
+      if (entry.endsWith("/")) continue;
       const file2 = path2.join(root, entry.slice(2));
       listed.push(file2);
       notInHead.add(file2);
@@ -38213,7 +38214,20 @@ async function takeSnapshot(root, gitMs) {
 __name(takeSnapshot, "takeSnapshot");
 async function committedChanges(root, from, to, gitMs) {
   const result = /* @__PURE__ */ new Map();
-  if (from === to || from === "" || to === "") return result;
+  if (from === to || to === "") return result;
+  if (from === "") {
+    try {
+      const listed = await runGit(
+        root,
+        ["ls-tree", "-r", "--name-only", "-z", to],
+        gitMs
+      );
+      for (const relative2 of listed.split("\0"))
+        if (relative2) result.set(path2.join(root, relative2), "A");
+    } catch {
+    }
+    return result;
+  }
   let out;
   try {
     out = await runGit(
@@ -39501,19 +39515,26 @@ var Context = class {
 };
 
 // src/position.ts
-function columnOf(lineText, utf16Offset) {
-  const end = Math.max(0, Math.min(utf16Offset, lineText.length));
+function columnsOf(lineText, utf16Offsets) {
+  const order = utf16Offsets.map((offset, index) => ({
+    end: Number.isFinite(offset) ? Math.max(0, Math.min(offset, lineText.length)) : 0,
+    index
+  })).sort((a, b) => a.end - b.end);
+  const columns = new Array(utf16Offsets.length);
+  let i = 0;
   let column = 1;
-  for (let i = 0; i < end; ) {
-    const point = lineText.codePointAt(i) ?? 0;
-    const width = point > 65535 ? 2 : 1;
-    if (i + width > end) break;
-    i += width;
-    column++;
+  for (const { end, index } of order) {
+    while (i < end) {
+      const width = (lineText.codePointAt(i) ?? 0) > 65535 ? 2 : 1;
+      if (i + width > end) break;
+      i += width;
+      column++;
+    }
+    columns[index] = column;
   }
-  return column;
+  return columns;
 }
-__name(columnOf, "columnOf");
+__name(columnsOf, "columnsOf");
 
 // src/diagnostics.ts
 var DiagnosticsError = class extends Error {
@@ -39552,41 +39573,91 @@ function clampIndex(value) {
   return Math.min(Math.trunc(value), Number.MAX_SAFE_INTEGER - 1);
 }
 __name(clampIndex, "clampIndex");
-function position(doc, line0, utf16) {
-  const line = clampIndex(line0);
-  const offset = clampIndex(utf16);
-  const text = doc.lines[line];
-  return {
-    line: line + 1,
-    column: text === void 0 ? offset + 1 : columnOf(text, offset)
-  };
+function locate(doc, list) {
+  const byLine = /* @__PURE__ */ new Map();
+  list.forEach((item, index) => {
+    const indexes = byLine.get(item.line);
+    if (indexes) indexes.push(index);
+    else byLine.set(item.line, [index]);
+  });
+  const columns = new Array(list.length);
+  for (const [line, indexes] of byLine) {
+    const text = doc.lines[line];
+    const found = text === void 0 ? indexes.map((i) => list[i].character + 1) : columnsOf(
+      text,
+      indexes.map((i) => list[i].character)
+    );
+    indexes.forEach((i, n) => {
+      columns[i] = found[n];
+    });
+  }
+  return list.map(({ character: _character, ...rest }, index) => ({
+    ...rest,
+    line: rest.line + 1,
+    column: columns[index]
+  }));
 }
-__name(position, "position");
-function fromLsp(doc, item) {
+__name(locate, "locate");
+function readLsp(item) {
   const start = isObject2(item) && isObject2(item.range) && item.range.start;
   if (!isObject2(item) || !isObject2(start) || typeof start.line !== "number" || typeof start.character !== "number" || typeof item.message !== "string")
     throw new DiagnosticsError("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001\u8A3A\u65AD\u3067\u306A\u3044\u5024\u3092\u8FD4\u3057\u305F");
   return {
-    ...position(doc, start.line, start.character),
+    // 言語サーバーが負・小数・無限大の位置を返しても、0以上の整数にする
+    line: clampIndex(start.line),
+    character: clampIndex(start.character),
     severity: typeof item.severity === "number" && Object.hasOwn(LSP_SEVERITY, item.severity) ? LSP_SEVERITY[item.severity] : "error",
     message: item.message,
     ...typeof item.code === "string" || typeof item.code === "number" ? { code: String(item.code) } : {},
     ...typeof item.source === "string" ? { source: item.source } : {}
   };
 }
-__name(fromLsp, "fromLsp");
-function fromTsserver(doc, item) {
+__name(readLsp, "readLsp");
+function fromLspAll(doc, items) {
+  return locate(doc, items.map(readLsp));
+}
+__name(fromLspAll, "fromLspAll");
+var LINE_SEPARATOR = String.fromCharCode(8232);
+var PARAGRAPH_SEPARATOR = String.fromCharCode(8233);
+var LSP_BREAK = /\r\n|\r|\n/g;
+var TS_BREAK = new RegExp(
+  `\\r\\n|[\\r\\n${LINE_SEPARATOR}${PARAGRAPH_SEPARATOR}]`,
+  "g"
+);
+function lineStarts(text, separator) {
+  const starts = [0];
+  for (const match of text.matchAll(separator))
+    starts.push(match.index + match[0].length);
+  return starts;
+}
+__name(lineStarts, "lineStarts");
+function fromTsPosition(text, line, offset) {
+  const plain = { line: line - 1, character: offset - 1 };
+  if (!text.includes(LINE_SEPARATOR) && !text.includes(PARAGRAPH_SEPARATOR))
+    return plain;
+  const start = lineStarts(text, TS_BREAK)[line - 1];
+  if (start === void 0) return plain;
+  const absolute = start + offset - 1;
+  const starts = lineStarts(text, LSP_BREAK);
+  let index = starts.length - 1;
+  while (index > 0 && starts[index] > absolute) index--;
+  return { line: index, character: absolute - starts[index] };
+}
+__name(fromTsPosition, "fromTsPosition");
+function readTsserver(doc, item) {
   const start = isObject2(item) && item.start;
   if (!isObject2(item) || !isObject2(start) || typeof start.line !== "number" || typeof start.offset !== "number" || typeof item.text !== "string")
     throw new DiagnosticsError("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001\u8A3A\u65AD\u3067\u306A\u3044\u5024\u3092\u8FD4\u3057\u305F");
+  const at = fromTsPosition(doc.text, start.line, start.offset);
   return {
-    ...position(doc, start.line - 1, start.offset - 1),
+    line: clampIndex(at.line),
+    character: clampIndex(at.character),
     severity: typeof item.category === "string" && Object.hasOwn(TS_CATEGORY, item.category) ? TS_CATEGORY[item.category] : "error",
     message: item.text,
     ...typeof item.code === "string" || typeof item.code === "number" ? { code: String(item.code) } : {}
   };
 }
-__name(fromTsserver, "fromTsserver");
+__name(readTsserver, "readTsserver");
 function sortDiagnostics(list) {
   return list.sort((a, b) => a.line - b.line || a.column - b.column);
 }
@@ -39654,9 +39725,7 @@ var Diagnostics = class {
       method: "push",
       // version の無い通知は、どの内容に対するものかを確かめられない。空なら「指摘なし」としない
       status: found.version === void 0 && found.diagnostics.length === 0 ? "unverified" : "ok",
-      diagnostics: sortDiagnostics(
-        found.diagnostics.map((item) => fromLsp(doc, item))
-      )
+      diagnostics: sortDiagnostics(fromLspAll(doc, found.diagnostics))
     };
   }
   /** doc の今の内容に対応する通知。まだ無ければ undefined */
@@ -39679,6 +39748,7 @@ var Diagnostics = class {
       let found = this.accepted(doc);
       if (found && !reopened && !doc.sync.sentAny) return found;
       while (!found) {
+        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
         const rest = deadline - Date.now();
         if (rest <= 0) return void 0;
         await doc.server.waitForPublish(rest);
@@ -39707,7 +39777,7 @@ var Diagnostics = class {
       throw new DiagnosticsError(
         `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001${PULL} \u306B\u5168\u4F53\u306E\u8A3A\u65AD\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F`
       );
-    return sortDiagnostics(report.items.map((item) => fromLsp(doc, item)));
+    return sortDiagnostics(fromLspAll(doc, report.items));
   }
   async tsserver(doc) {
     const all = [];
@@ -39720,9 +39790,9 @@ var Diagnostics = class {
         throw new DiagnosticsError(
           `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001${command} \u306B\u8A3A\u65AD\u306E\u4E00\u89A7\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F`
         );
-      for (const item of response.body) all.push(fromTsserver(doc, item));
+      for (const item of response.body) all.push(readTsserver(doc, item));
     }
-    return sortDiagnostics(all);
+    return sortDiagnostics(locate(doc, all));
   }
 };
 
@@ -39777,6 +39847,8 @@ var MAX_DIAGNOSTICS = 100;
 var MAX_LINE_CHARS = 200;
 var MAX_MESSAGE_CHARS = 500;
 var MAX_CODE_CHARS = 50;
+var MAX_ERROR_LINES = 20;
+var MAX_OUTPUT_CHARS = 6e4;
 var DIAGNOSTICS_INPUT = {
   files: external_exports.array(external_exports.string()).min(1).max(MAX_FILES).describe(`\u8A3A\u65AD\u3092\u53D6\u308B\u30D5\u30A1\u30A4\u30EB\u306E\u7D76\u5BFE\u30D1\u30B9\u30021\u301C${MAX_FILES}\u4EF6`)
 };
@@ -39789,7 +39861,7 @@ var INSTRUCTIONS = [
   "cogni-code \u306F\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u554F\u3044\u5408\u308F\u305B\u3066\u3001\u30B3\u30FC\u30C9\u306E\u8A3A\u65AD\u3092\u8FD4\u3059\u3002",
   "\u30D5\u30A1\u30A4\u30EB\u3092\u7DE8\u96C6\u3057\u305F\u5F8C\u306F\u3001diagnostics \u306B\u7DE8\u96C6\u3057\u305F\u30D5\u30A1\u30A4\u30EB\u306E\u7D76\u5BFE\u30D1\u30B9\u3092\u6E21\u3057\u3066\u3001\u578B\u30A8\u30E9\u30FC\u3084\u69CB\u6587\u30A8\u30E9\u30FC\u304C\u6B8B\u3063\u3066\u3044\u306A\u3044\u304B\u3092\u78BA\u304B\u3081\u308B\u3002",
   "\u30D0\u30C3\u30AF\u30B0\u30E9\u30A6\u30F3\u30C9\u306E\u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3068\u3001\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u9014\u4E2D\u3067\u4F5C\u3063\u305F worktree \u306E\u30D5\u30A1\u30A4\u30EB\u306B\u3082\u4F7F\u3048\u308B\u3002",
-  "\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306F\u3001PATH \u306B\u3042\u308B\u3082\u306E\u3092\u4F7F\u3046\u3002\u5BFE\u5FDC\u3059\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u7121\u3044\u30D5\u30A1\u30A4\u30EB\u306F\u3001\u7406\u7531\u3092\u793A\u3059\u30A8\u30E9\u30FC\u306B\u306A\u308B\u3002"
+  "\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306F\u3001PATH \u3068\u3001\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E node_modules/.bin \u306B\u3042\u308B\u3082\u306E\u3092\u4F7F\u3046\u3002\u5BFE\u5FDC\u3059\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u7121\u3044\u30D5\u30A1\u30A4\u30EB\u306F\u3001\u7406\u7531\u3092\u793A\u3059\u30A8\u30E9\u30FC\u306B\u306A\u308B\u3002"
 ].join("\n");
 var METHOD_TEXT = {
   pull: "\u8981\u6C42(textDocument/diagnostic)",
@@ -39798,15 +39870,13 @@ var METHOD_TEXT = {
 };
 var SEVERITIES = ["error", "warning", "info", "hint"];
 var LINE_BREAKING2 = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
-function oneLine(text) {
-  return text.replace(LINE_BREAKING2, " ");
+function oneLine(text, max) {
+  if (max === void 0) return text.replace(LINE_BREAKING2, " ");
+  const flat = text.slice(0, max * 2 + 2).replace(LINE_BREAKING2, " ");
+  const points = [...flat];
+  return points.length > max ? `${points.slice(0, max).join("")}\u2026` : flat;
 }
 __name(oneLine, "oneLine");
-function truncate(text, max) {
-  const points = [...text];
-  return points.length > max ? `${points.slice(0, max).join("")}\u2026` : text;
-}
-__name(truncate, "truncate");
 function showPath(file2) {
   return oneLine(file2) === file2 ? file2 : safeJson(file2);
 }
@@ -39846,11 +39916,13 @@ function infoOf(doc) {
 __name(infoOf, "infoOf");
 function errorLines(err) {
   const message = err instanceof Error ? err.message : String(err);
-  const [first, ...rest] = message.split("\n");
-  return [
-    `\u30A8\u30E9\u30FC: ${oneLine(first)}`,
-    ...rest.map((line) => `  ${oneLine(line)}`)
-  ];
+  const [first, ...rest] = message.slice(0, 2e5).split("\n");
+  const lines = [`\u30A8\u30E9\u30FC: ${oneLine(first, MAX_MESSAGE_CHARS)}`];
+  for (const line of rest.slice(0, MAX_ERROR_LINES))
+    lines.push(`  | ${oneLine(line, MAX_MESSAGE_CHARS)}`);
+  if (rest.length > MAX_ERROR_LINES)
+    lines.push(`  | \u2026\u307B\u304B${rest.length - MAX_ERROR_LINES}\u884C`);
+  return lines;
 }
 __name(errorLines, "errorLines");
 function countBySeverity(list) {
@@ -39860,12 +39932,13 @@ function countBySeverity(list) {
 }
 __name(countBySeverity, "countBySeverity");
 function diagnosticLines(doc, d) {
-  const code = d.code === void 0 ? "" : ` ${truncate(oneLine(d.code), MAX_CODE_CHARS)}:`;
-  const message = truncate(oneLine(d.message), MAX_MESSAGE_CHARS);
+  const code = d.code === void 0 ? "" : ` ${oneLine(d.code, MAX_CODE_CHARS)}:`;
+  const message = oneLine(d.message, MAX_MESSAGE_CHARS);
   const head = `${showPath(doc.file)}:${d.line}:${d.column} ${d.severity}${code} ${message}`;
   const source = doc.lines[d.line - 1];
   if (source === void 0) return [head];
-  return [head, `    ${truncate(oneLine(source).trim(), MAX_LINE_CHARS)}`];
+  const content = source.slice(0, MAX_LINE_CHARS * 8).trimStart();
+  return [head, `    ${oneLine(content, MAX_LINE_CHARS).trimEnd()}`];
 }
 __name(diagnosticLines, "diagnosticLines");
 function formatResult(doc, result) {
@@ -39907,7 +39980,18 @@ __name(formatResult, "formatResult");
 async function runDiagnostics(context, diagnostics, files, timings) {
   const budget = { remainingMs: timings.pushBudgetMs };
   const sections = [];
-  for (const file2 of new Set(files)) {
+  const targets = [...new Set(files)];
+  let total = 0;
+  for (const [index, file2] of targets.entries()) {
+    if (total > MAX_OUTPUT_CHARS) {
+      sections.push(
+        [
+          "\u51FA\u529B\u306E\u4E0A\u9650\u3092\u8D85\u3048\u305F\u306E\u3067\u3001\u6B21\u306E\u30D5\u30A1\u30A4\u30EB\u306F\u8A3A\u65AD\u3092\u53D6\u3063\u3066\u3044\u306A\u3044\u3002\u30D5\u30A1\u30A4\u30EB\u3092\u5206\u3051\u3066\u547C\u3073\u76F4\u3059",
+          ...targets.slice(index).map((rest) => `  ${showPath(rest)}`)
+        ].join("\n")
+      );
+      break;
+    }
     let lines;
     if (!path4.isAbsolute(file2)) {
       lines = [showPath(file2), ...errorLines(new Error("\u7D76\u5BFE\u30D1\u30B9\u3067\u6307\u5B9A\u3059\u308B"))];
@@ -39927,7 +40011,9 @@ async function runDiagnostics(context, diagnostics, files, timings) {
         ];
       }
     }
-    sections.push(lines.join("\n"));
+    const section = lines.join("\n");
+    total += section.length;
+    sections.push(section);
   }
   return sections.join("\n\n");
 }

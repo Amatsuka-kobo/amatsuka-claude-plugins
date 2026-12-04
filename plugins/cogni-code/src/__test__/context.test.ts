@@ -194,7 +194,7 @@ test("withDocument は、同期した文書と同じ text を fn に渡す", asy
   expect(opened?.in?.params.textDocument.text).toBe(doc.text)
 })
 
-test("lines は LF で分け、行末の CR を含まない", async () => {
+test("lines は、CR LF と LF で分け、行末の CR を含まない", async () => {
   const repo = mkRepo()
   const file = path.join(repo.root, "a.txt")
   fs.writeFileSync(file, "a\r\nb\nc")
