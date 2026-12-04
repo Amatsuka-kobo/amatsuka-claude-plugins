@@ -59,6 +59,18 @@ describe("署名", () => {
     ])
   })
 
+  it("同じ 5-gram が繰り返す本文でも、署名の値が変わらない", () => {
+    // 重複した 5-gram を省いて計算しても、最小値の署名は同じになる
+    const d = computeDigest(
+      `${"abcab".repeat(400)}${" 日本語 xyz ".repeat(30)}`
+    )
+    expect(d.signature.slice(0, 4)).toEqual([
+      192794227, 213546831, 135092688, 434258204
+    ])
+    expect(d.signature.slice(-2)).toEqual([159020569, 278591902])
+    expect(d.signature.reduce((a, b) => a + b, 0)).toBe(33771184736)
+  })
+
   it("5 コードポイント未満は全体を 1 つの 5-gram として扱う", () => {
     // 1 つの 5-gram なら、5 コードポイントちょうどの同じ文字列と署名の作り方が同じになる
     expect(computeDigest("abcd").signature).not.toEqual(
