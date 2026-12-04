@@ -4,7 +4,8 @@ await esbuild.build({
   bundle: true,
   entryPoints: {
     aggregate: "./src/aggregate.ts",
-    report: "./src/report.ts"
+    report: "./src/report.ts",
+    collect: "./src/collect.ts"
   },
   outdir: "./scripts",
   outExtension: { ".js": ".mjs" },

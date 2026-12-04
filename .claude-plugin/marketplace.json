@@ -78,7 +78,12 @@
     {
       "name": "raziel",
       "source": "./plugins/raziel",
-      "description": "セッションの記録を集計し、hook・スキル・エージェント・指示書が読み込まれた量と使われた実績を示す"
+      "description": "セッションの記録を集計し、hook・スキル・エージェント・指示書の量と利用の実績、指示どうしの矛盾と重複を示す"
+    },
+    {
+      "name": "test-driven-development",
+      "source": "./plugins/test-driven-development",
+      "description": "テストを先に書いて失敗を確かめてから実装し、パスした後に構造を整えるテスト駆動開発の進め方を、エージェント向けのスキルで渡すプラグイン"
     },
     {
       "name": "webcraft",

@@ -154,9 +154,9 @@ describe("findAddressedButSimilar", () => {
   })
 
   it("閾値は 0.95 を超えて緩められない", () => {
-    // 20 行の本文の末尾の 1 語だけを直した再提出。類似度は 0.95 以上 0.999 未満になる
+    // 30 行の本文の末尾の 1 語だけを直した再提出。類似度は 0.95 以上 0.999 未満になる
     const body = Array.from(
-      { length: 20 },
+      { length: 30 },
       (_, i) => `手順 ${i}: 設定 ${i} を確かめる`
     ).join("\n")
     const content = `${body}\n末尾を直した`

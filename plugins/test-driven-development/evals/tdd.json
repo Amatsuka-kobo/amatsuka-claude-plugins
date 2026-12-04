@@ -1,0 +1,98 @@
+[
+  {
+    "query": "src/orders/discount.ts に会員ランク別の割引を足して。ゴールドは10%、シルバーは5%で、併用は不可",
+    "should_trigger": true
+  },
+  {
+    "query": "csvのインポートで全角数字が入ってると落ちる。parseRow あたりだと思うので直しといて",
+    "should_trigger": true
+  },
+  {
+    "query": "パスワードリセットの有効期限を24時間から1時間に変える仕様変更が来た。期限切れのときのエラーメッセージも分けたい。auth/reset.py を対応させて",
+    "should_trigger": true
+  },
+  {
+    "query": "在庫引当のロジック、テストが1本も無いんだけど、引当の優先順位を倉庫の近い順に変えたい",
+    "should_trigger": true
+  },
+  {
+    "query": "tddでページネーションのカーソル実装して",
+    "should_trigger": true
+  },
+  {
+    "query": "通知の再送処理を作って。メール送信は SendGrid の API を叩く。3回失敗したら管理者に通知",
+    "should_trigger": true
+  },
+  {
+    "query": "月次集計が12月だけ翌年1月に入ってしまうらしい。reports/monthly.go を調べて修正お願いします",
+    "should_trigger": true
+  },
+  {
+    "query": "レートリミッタを書いて。1ユーザーあたり1分に60回まで、超えたら429",
+    "should_trigger": true
+  },
+  {
+    "query": "calcShipping が離島のとき送料0円を返すバグ、issue #482。再発しないようにしておいて",
+    "should_trigger": true
+  },
+  {
+    "query": "古い PriceCalculator クラス、挙動を変えずに税率の計算だけ新しい TaxTable を使うように差し替えたい。今はテストが無い",
+    "should_trigger": true
+  },
+  {
+    "query": "ユーザー検索のAPIに、部署での絞り込みと名前の部分一致を追加",
+    "should_trigger": true
+  },
+  {
+    "query": "予約のキャンセル料を計算する関数が要る。3日前まで無料、前日50%、当日100%。モックどこまで使うかも任せる",
+    "should_trigger": true
+  },
+  {
+    "query": "ヘッダーのロゴの余白をもう少し詰めて、ボタンの色を primary-600 にして",
+    "should_trigger": false
+  },
+  {
+    "query": "npm test が通るか確認して結果だけ教えて",
+    "should_trigger": false
+  },
+  {
+    "query": "config/production.yml のタイムアウトを30秒から60秒に上げて",
+    "should_trigger": false
+  },
+  {
+    "query": "TDD と BDD の違いを、新人向けの勉強会で話せるくらいの長さでまとめて",
+    "should_trigger": false
+  },
+  {
+    "query": "PR #218 のテストコードをレビューして、足りない観点を指摘して。直さなくていい",
+    "should_trigger": false
+  },
+  {
+    "query": "このライブラリで WebSocket がつながるかだけ見たい。捨てる前提の試しコードを spike/ に書いて",
+    "should_trigger": false
+  },
+  {
+    "query": "CI でテストが時々落ちる。どのテストが不安定か、直近20回の実行ログから洗い出して一覧にして",
+    "should_trigger": false
+  },
+  {
+    "query": "README のインストール手順が古いので、pnpm を使う形に書き直して",
+    "should_trigger": false
+  },
+  {
+    "query": "エラーメッセージの文言「入力が不正です」を「入力内容を確認してください」に全部置き換えて",
+    "should_trigger": false
+  },
+  {
+    "query": "テストのカバレッジレポートを出して、70%を切っているディレクトリを教えて",
+    "should_trigger": false
+  },
+  {
+    "query": "決済モジュールの設計書を書きたい。まず論点を洗い出して",
+    "should_trigger": false
+  },
+  {
+    "query": "jest から vitest に移行したい。設定ファイルと package.json の scripts を書き換えて",
+    "should_trigger": false
+  }
+]

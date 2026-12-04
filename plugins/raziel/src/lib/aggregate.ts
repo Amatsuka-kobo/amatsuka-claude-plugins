@@ -26,7 +26,7 @@ function localDay(s: string, name: string): Date {
 }
 
 // 利用者が置いたスキル。<configDir>/skills と <ルート>/.claude/skills の下の、SKILL.md を持つディレクトリ。
-function skillOrigins(
+export function skillOrigins(
   config: string,
   root: string
 ): Map<string, "user" | "project"> {
