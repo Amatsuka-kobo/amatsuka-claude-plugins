@@ -2,7 +2,10 @@ import esbuild from "esbuild"
 
 await esbuild.build({
   bundle: true,
-  entryPoints: { aggregate: "./src/aggregate.ts" },
+  entryPoints: {
+    aggregate: "./src/aggregate.ts",
+    report: "./src/report.ts"
+  },
   outdir: "./scripts",
   outExtension: { ".js": ".mjs" },
   platform: "node",

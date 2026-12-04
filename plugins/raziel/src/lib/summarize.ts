@@ -17,6 +17,33 @@ import {
 
 export type Scope = "main" | "subagent"
 
+export interface SkillContext {
+  // 有効なプラグインの名前(name@marketplace の name)
+  pluginNames: Set<string>
+  // 接頭辞の無いスキル名のうち、利用者が置いたものの置き場所
+  origins: Map<string, "user" | "project">
+}
+
+// mcp__plugin_<plugin>_<server>__<tool> と mcp__<server>__<tool> を分ける。
+// プラグイン名に _ が入り得るので、有効なプラグインの名前と最長一致で照らす。
+// どれにも当たらなければ、最初の _ までをプラグイン名とみなす。
+export function mcpServerOf(
+  tool: string,
+  pluginNames: Iterable<string> = []
+): { plugin: string | null; server: string } | null {
+  if (tool.startsWith("mcp__plugin_")) {
+    const rest = tool.slice("mcp__plugin_".length)
+    const known = [...pluginNames]
+      .filter((p) => rest.startsWith(`${p}_`))
+      .sort((a, b) => b.length - a.length)[0]
+    const plugin = known ?? rest.split("_")[0]
+    const server = rest.slice(plugin.length + 1).split("__")[0]
+    if (server) return { plugin, server }
+  }
+  const s = tool.match(/^mcp__(.+?)__/)
+  return s ? { plugin: null, server: s[1] } : null
+}
+
 export interface Attributor {
   byCommand(event: string, command: string): Source
   byContent(text: string, hookKind?: string, candidates?: string[]): Source
@@ -126,10 +153,17 @@ export class Summary {
   private uuids = new Set<string>()
   subagentFiles = 0
 
+  private mcpTools = new Map<string, number>()
+
   constructor(
     private project: Project,
     private range: Range,
-    private sources: Attributor
+    private sources: Attributor,
+    // スラッシュ起動を数えるための、有効なプラグインの名前と、利用者が置いたスキル
+    private skillContext: SkillContext = {
+      pluginNames: new Set(),
+      origins: new Map()
+    }
   ) {}
 
   private malformed(kind: string): void {
@@ -440,6 +474,12 @@ export class Summary {
             : "general-purpose"
           this.bump(this.agentsInvoked, `${scope}\0tool_use\0${type}`)
         }
+        const mcp = mcpServerOf(part.name, this.skillContext.pluginNames)
+        if (mcp)
+          this.bump(
+            this.mcpTools,
+            `${scope}\0${mcp.plugin ?? ""}\0${mcp.server}`
+          )
       }
     if (!("usage" in m)) return
     const usage = m.usage
@@ -553,8 +593,15 @@ export class Summary {
   }
 
   result() {
+    // 一覧に載らないスキル(disable-model-invocation: true)のスラッシュ起動も数える。
+    // 組み込みコマンド(/model など)は、プラグインの接頭辞も利用者のスキルの名前も持たない。
+    const { pluginNames, origins } = this.skillContext
     for (const { scope, name } of this.slashCommands)
-      if (this.skillsListed.has(name))
+      if (
+        this.skillsListed.has(name) ||
+        origins.has(name) ||
+        (name.includes(":") && pluginNames.has(name.split(":")[0]))
+      )
         this.bump(this.skillsInvoked, `${scope}\0${name}`)
     this.slashCommands = []
 
@@ -586,8 +633,15 @@ export class Summary {
           .sort((a, b) => b.count - a.count),
         neverInvoked: [...this.skillsListed]
           .filter((n) => !invokedNames.has(n))
-          .sort()
+          .sort(),
+        origins: Object.fromEntries([...origins].sort())
       },
+      mcpTools: [...this.mcpTools]
+        .map(([k, count]) => {
+          const [scope, plugin, server] = k.split("\0")
+          return { scope, plugin: plugin || null, server, count }
+        })
+        .sort((a, b) => b.count - a.count),
       agents: {
         listed: [...this.agentsListed].sort(),
         invoked: [...this.agentsInvoked]

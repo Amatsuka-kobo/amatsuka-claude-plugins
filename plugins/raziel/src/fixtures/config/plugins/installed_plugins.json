@@ -20,6 +20,13 @@
         "installPath": "__CONFIG__/plugins/cache/mkt/other/1.0.0",
         "version": "1.0.0"
       }
+    ],
+    "idle@mkt": [
+      {
+        "scope": "user",
+        "installPath": "__CONFIG__/plugins/cache/mkt/idle/1.0.0",
+        "version": "1.0.0"
+      }
     ]
   }
 }
