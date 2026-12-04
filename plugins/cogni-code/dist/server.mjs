@@ -40051,8 +40051,12 @@ function showPath(file2) {
   return oneLine(file2) === file2 ? file2 : safeJson(file2);
 }
 __name(showPath, "showPath");
+function serverLabel(definition) {
+  return /^[A-Za-z0-9_.-]{1,100}$/.test(definition.name) ? definition.name : shortJson(definition.name);
+}
+__name(serverLabel, "serverLabel");
 function describeServer(definition) {
-  const name = /^[A-Za-z0-9_.-]{1,100}$/.test(definition.name) ? definition.name : shortJson(definition.name);
+  const name = serverLabel(definition);
   if (definition.source === "builtin") return `${name}(\u5185\u8535\u306E\u5BFE\u5FDC\u8868)`;
   const origin = definition.source === "user" ? "\u30E6\u30FC\u30B6\u30FC\u306E\u8A2D\u5B9A" : "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u8A2D\u5B9A";
   return `${name}(${origin} ${shortJson(definition.sourcePath ?? "", 500)})`;

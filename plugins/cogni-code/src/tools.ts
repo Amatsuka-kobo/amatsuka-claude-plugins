@@ -97,11 +97,16 @@ export function showPath(file: string): string {
   return oneLine(file) === file ? file : safeJson(file)
 }
 
-/** サーバー名と出どころ。プロジェクトの設定が決めた値で、結果の行を偽装できない形にする */
-function describeServer(definition: ServerDefinition): string {
-  const name = /^[A-Za-z0-9_.-]{1,100}$/.test(definition.name)
+/** サーバー名。プロジェクトの設定が決めた値で、結果の行を偽装できない形にする */
+export function serverLabel(definition: ServerDefinition): string {
+  return /^[A-Za-z0-9_.-]{1,100}$/.test(definition.name)
     ? definition.name
     : shortJson(definition.name)
+}
+
+/** サーバー名と出どころ */
+function describeServer(definition: ServerDefinition): string {
+  const name = serverLabel(definition)
   if (definition.source === "builtin") return `${name}(内蔵の対応表)`
   const origin =
     definition.source === "user" ? "ユーザーの設定" : "プロジェクトの設定"
