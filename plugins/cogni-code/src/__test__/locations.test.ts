@@ -333,6 +333,22 @@ describe("locationLines", () => {
     expect(reader.wroteUnread).toBe(true)
   })
 
+  test("resetNotes は、印だけを消し、読んだ結果と読む量の残りを持ち越す", async () => {
+    const { dir, reader } = open("x")
+    const missing = uriOf(path.join(dir, "none.txt"))
+    const other = path.join(dir, "b.txt")
+    fs.writeFileSync(other, "first")
+    await positionText(reader, missing, { line: 0, character: 0 })
+    expect((await reader.read(uriOf(other))).lines).toEqual(["first"])
+    expect(reader.wroteUnread).toBe(true)
+    reader.resetNotes()
+    expect(reader.wroteUnread).toBe(false)
+    expect(reader.wroteUnsure).toBe(false)
+    // 読み直さない
+    fs.writeFileSync(other, "second")
+    expect((await reader.read(uriOf(other))).lines).toEqual(["first"])
+  })
+
   test("長いパスを切る", async () => {
     const { reader } = open("x")
     const text = await positionText(reader, `file:///${"x".repeat(70000)}.ts`, {

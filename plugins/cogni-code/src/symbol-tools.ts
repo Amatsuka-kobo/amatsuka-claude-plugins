@@ -148,7 +148,7 @@ const TRUNCATED = "…(出力の上限を超えたので打ち切り)"
 const UNSURE_FILES =
   "U+2028 か U+2029 を含むファイルがある。言語サーバーによって行の数え方が違うので、そのファイルの行と列は「?」と書き、行の内容は添えない"
 const UNREAD_FILES =
-  "行の内容を読まなかったファイルがある。そのファイルの行と列は、言語サーバーが返した値に1を足したもので、確かめていない。列は UTF-16 の位置である"
+  "行の内容を読まなかったファイルがある。そのファイルの行と列は、言語サーバーが返した0始まりの値を1始まりにしただけで、確かめていない。列は UTF-16 の位置で、符号位置の数ではない"
 const UNSURE_DOCUMENT =
   "この文書は U+2028 か U+2029 を含む。言語サーバーによって行の数え方が違い、指定した位置を正しく問えないので、答えない"
 /** hover の本文の行の上限 */
@@ -473,7 +473,7 @@ export class SymbolTools {
         if (outcome.retry) {
           primed = await this.diagnostics.prime(doc, budget)
           // 1回目の結果は捨てる。1回目に書いた位置の印を、2回目の結果の注記に残さない
-          call.reader = new LineReader(doc)
+          call.reader.resetNotes()
           outcome = await fn(call, true)
         }
         if (!primed.ready || outcome.retry) notes.push(NOT_READY)

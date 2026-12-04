@@ -134,7 +134,7 @@ const range = (line: number, start: number, end = start + 1) => ({
 /** 見出しの2行(パスと言語サーバー)の後ろ */
 const body = (text: string) => text.split("\n").slice(2)
 const UNREAD =
-  "行の内容を読まなかったファイルがある。そのファイルの行と列は、言語サーバーが返した値に1を足したもので、確かめていない。列は UTF-16 の位置である"
+  "行の内容を読まなかったファイルがある。そのファイルの行と列は、言語サーバーが返した0始まりの値を1始まりにしただけで、確かめていない。列は UTF-16 の位置で、符号位置の数ではない"
 /** body から、読まなかったファイルの注記を除いたもの。存在しないファイルを指す応答を使うテスト用 */
 const main = (text: string) => body(text).filter((line) => line !== UNREAD)
 

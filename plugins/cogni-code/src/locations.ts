@@ -134,6 +134,12 @@ export class LineReader {
   }
 
   /** 行の内容を読まなかったファイルの位置を、結果に書いた */
+  /** 印だけを消す。読んだ結果と、読む量の残りは持ち越す */
+  resetNotes(): void {
+    this.sawUnsure = false
+    this.sawUnread = false
+  }
+
   noteUnread(): void {
     this.sawUnread = true
   }
