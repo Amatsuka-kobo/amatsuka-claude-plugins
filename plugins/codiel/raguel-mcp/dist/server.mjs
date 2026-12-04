@@ -38869,8 +38869,7 @@ function grams(normalized) {
 function computeDigest(text) {
   const normalized = normalizeText(text);
   const signature = new Array(NUM_HASHES).fill(MASK32);
-  for (const g2 of grams(normalized)) {
-    const x = fnv1a32(g2);
+  for (const x of new Set(grams(normalized).map(fnv1a32))) {
     for (let i = 0; i < NUM_HASHES; i++) {
       const h = hashAt(i, x);
       if (h < signature[i]) signature[i] = h;

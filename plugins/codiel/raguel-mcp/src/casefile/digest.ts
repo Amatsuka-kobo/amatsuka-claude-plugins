@@ -83,8 +83,8 @@ function grams(normalized: string): string[] {
 export function computeDigest(text: string): Digest {
   const normalized = normalizeText(text)
   const signature: number[] = new Array(NUM_HASHES).fill(MASK32)
-  for (const g of grams(normalized)) {
-    const x = fnv1a32(g)
+  // 署名は最小値なので、同じハッシュ値の 5-gram は 1 度だけ計算する
+  for (const x of new Set(grams(normalized).map(fnv1a32))) {
     for (let i = 0; i < NUM_HASHES; i++) {
       const h = hashAt(i, x)
       if (h < signature[i]) signature[i] = h
