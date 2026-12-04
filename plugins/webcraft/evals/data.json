@@ -1,0 +1,82 @@
+[
+  {
+    "query": "users テーブルに last_login_at を追加するマイグレーションを書いて。本番は稼働中",
+    "should_trigger": true
+  },
+  {
+    "query": "orders テーブルの status カラムを enum から別テーブル参照に変えたい。稼働中なので止めずにやる手順でマイグレーション書いて",
+    "should_trigger": true
+  },
+  {
+    "query": "注文一覧の API が遅い。発行されてる SQL を見て、インデックスとクエリを直して",
+    "should_trigger": true
+  },
+  {
+    "query": "RAG の検索で、他のテナントの文書が混ざらないようにインデックスの設計を見直して",
+    "should_trigger": true
+  },
+  {
+    "query": "退会したユーザーのデータを消すバッチを書いて。分析用の BigQuery にもコピーがある",
+    "should_trigger": true
+  },
+  {
+    "query": "予約の重複が本番でたまに起きる。空き確認してから insert してるんだけど、同時に来ると両方通るっぽい",
+    "should_trigger": true
+  },
+  {
+    "query": "先週マージしたマイグレーションに間違いがあった(NOT NULL 付け忘れ)。直して",
+    "should_trigger": true
+  },
+  {
+    "query": "金額を float で持ってるカラムがあって端数がずれる。型を直したい。あと予約日時が JST のまま入ってる",
+    "should_trigger": true
+  },
+  {
+    "query": "コメント一覧のページングを OFFSET でやってるけど10万件超えて重い。直して",
+    "should_trigger": true
+  },
+  {
+    "query": "本番の DB をステージングにコピーして検証したい。スクリプト書いて",
+    "should_trigger": true
+  },
+  {
+    "query": "POST /api/orders が二重に実行されることがある。冪等キーを受け付けるようにハンドラを直して",
+    "should_trigger": false
+  },
+  {
+    "query": "本番の DB のバックアップ設定を IaC に追加して。今は手動スナップショットだけ",
+    "should_trigger": false
+  },
+  {
+    "query": "GET /documents/:id で他人の文書が見えてしまうバグ報告が来た。調べて直して",
+    "should_trigger": false
+  },
+  {
+    "query": "検索結果の state 管理がぐちゃぐちゃなので整理したい。fetch した結果を useState にコピーしてる",
+    "should_trigger": false
+  },
+  {
+    "query": "SQL インジェクションの疑いがある箇所を洗い出して直して。文字列連結でクエリ組んでるところ",
+    "should_trigger": false
+  },
+  {
+    "query": "注文確定のとき DB 更新してからメール送信の API 呼んでるんだけど、片方だけ成功することがある",
+    "should_trigger": false
+  },
+  {
+    "query": "pandas で売上 CSV を月次集計するスクリプトを書いて",
+    "should_trigger": false
+  },
+  {
+    "query": "Excel の顧客リストを重複排除して、都道府県ごとのシートに分けるマクロを作って",
+    "should_trigger": false
+  },
+  {
+    "query": "機械学習の学習データを train/val/test に分割するスクリプトを書いて。リークしないように",
+    "should_trigger": false
+  },
+  {
+    "query": "dbt のモデルを追加して、日次の売上マートを作って",
+    "should_trigger": false
+  }
+]

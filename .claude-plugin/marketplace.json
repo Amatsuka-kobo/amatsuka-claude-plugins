@@ -84,6 +84,11 @@
       "name": "test-driven-development",
       "source": "./plugins/test-driven-development",
       "description": "テストを先に書いて失敗を確かめてから実装し、パスした後に構造を整えるテスト駆動開発の進め方を、エージェント向けのスキルで渡すプラグイン"
+    },
+    {
+      "name": "webcraft",
+      "source": "./plugins/webcraft",
+      "description": "Web システム開発のベストプラクティスを、frontend・backend・infra・data・security の5つのスキルとして提供する。セッションの開始時とサブエージェントの起動時に案内文を注入し、作業の領域に合うスキルを読んでから実装とレビューを行わせる。"
     }
   ]
 }

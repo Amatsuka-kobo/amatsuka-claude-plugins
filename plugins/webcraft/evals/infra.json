@@ -1,0 +1,82 @@
+[
+  {
+    "query": "GitHub Actions のデプロイ用ワークフローを新規で作って。AWS には OIDC で入りたい",
+    "should_trigger": true
+  },
+  {
+    "query": "Dockerfile を見直してイメージを小さくしたい。あと root で動いてるのも直して",
+    "should_trigger": true
+  },
+  {
+    "query": "ECS のタスク定義とセキュリティグループを terraform で追加して。新しい worker サービス用",
+    "should_trigger": true
+  },
+  {
+    "query": "terraform plan で RDS が replace になってる。このまま apply していい?差分見て判断して",
+    "should_trigger": true
+  },
+  {
+    "query": "k8s の deployment に probe を足したい。今 liveness しか無くて、DB が落ちると全 pod が再起動ループする",
+    "should_trigger": true
+  },
+  {
+    "query": "CI に脆弱性スキャンと SBOM 生成を入れて",
+    "should_trigger": true
+  },
+  {
+    "query": "PR のタイトルを使ってリリースノートを作るワークフロー、スクリプトに直接 ${{ }} で埋めてるけど大丈夫?レビューして直して",
+    "should_trigger": true
+  },
+  {
+    "query": "本番の DB のバックアップ設定を IaC に追加して。今は手動スナップショットだけ",
+    "should_trigger": true
+  },
+  {
+    "query": "デプロイをカナリアにしたい。今は全台一括。ロールバックの手順も用意して",
+    "should_trigger": true
+  },
+  {
+    "query": "SLO とアラートを定義したい。今は CPU 使用率80%で通知してるだけ",
+    "should_trigger": true
+  },
+  {
+    "query": "外部の在庫 API を呼ぶところ、タイムアウトもリトライも無い。障害のとき全体が詰まるので直して",
+    "should_trigger": false
+  },
+  {
+    "query": "users テーブルに last_login_at を追加するマイグレーションを書いて。本番は稼働中",
+    "should_trigger": false
+  },
+  {
+    "query": "API のログが console.log の文字列連結だらけなので構造化ログに直したい",
+    "should_trigger": false
+  },
+  {
+    "query": "ログイン画面の CSP を nonce 方式で設定して",
+    "should_trigger": false
+  },
+  {
+    "query": "OAuth のリフレッシュトークンのローテーションを実装して",
+    "should_trigger": false
+  },
+  {
+    "query": "ユーザーごとのダッシュボードの集計結果を redis にキャッシュしたい。実装して",
+    "should_trigger": false
+  },
+  {
+    "query": "自宅の NAS に rsync でバックアップを取る cron を書いて",
+    "should_trigger": false
+  },
+  {
+    "query": "社内 Wi-Fi のルーターの VLAN 設定を見直したい。手順をまとめて",
+    "should_trigger": false
+  },
+  {
+    "query": "Unity のビルドを Jenkins で自動化して。成果物は apk",
+    "should_trigger": false
+  },
+  {
+    "query": "ローカルの docker compose で postgres と redis を立てる開発環境を作って",
+    "should_trigger": false
+  }
+]
