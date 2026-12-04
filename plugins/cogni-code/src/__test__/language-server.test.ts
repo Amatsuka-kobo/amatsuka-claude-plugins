@@ -984,6 +984,21 @@ describe("診断の通知の記録", () => {
     expect(server.documentState(a)?.reopened).toBe(false)
   })
 
+  test("開いていない文書の通知でも、version があれば sawVersionedPublish が true になる", async () => {
+    const { server, root } = await start()
+    const a = write(root, "a.txt", "1")
+    await server.sync(a, "plaintext", "1")
+    server.notify("$/test/publish", {
+      uri: "file:///nowhere/else.txt",
+      version: 3,
+      diagnostics: []
+    })
+    await server.request("test/echo", null)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(server.sawVersionedPublish).toBe(true)
+    expect(server.published(a)).toBeUndefined()
+  })
+
   test("diagnostics が配列でない通知は記録しない", async () => {
     const { server, root } = await start()
     const a = write(root, "a.txt", "1")

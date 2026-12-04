@@ -167,28 +167,51 @@ function lineStarts(text: string, separator: RegExp): number[] {
 }
 
 /**
- * tsserver の位置(1始まりの行と位置)を、LSP の数え方の0始まりの行と UTF-16 の位置に直す。
- * tsserver は、U+2028 と U+2029 も行の区切りに数える。その文字を含む文書では、行の番号がずれる
+ * tsserver の位置(1始まりの行と位置)を、LSP の数え方の0始まりの行と UTF-16 の位置に直す関数を作る。
+ * tsserver は、U+2028 と U+2029 も行の区切りに数える。その文字を含む文書では、行の番号がずれる。
+ * 行の先頭の位置は、文書ごとに1回だけ求める。位置ごとに求めると、件数と文書の長さの積の時間がかかる
  */
+export function tsPositionMapper(
+  text: string
+): (line: number, offset: number) => { line: number; character: number } {
+  const plain = (line: number, offset: number) => ({
+    line: line - 1,
+    character: offset - 1
+  })
+  if (!text.includes(LINE_SEPARATOR) && !text.includes(PARAGRAPH_SEPARATOR))
+    return plain
+  const tsStarts = lineStarts(text, TS_BREAK)
+  const starts = lineStarts(text, LSP_BREAK)
+  return (line, offset) => {
+    const start = tsStarts[line - 1]
+    if (start === undefined) return plain(line, offset)
+    const absolute = start + offset - 1
+    // absolute 以下で最も後ろの行頭を、二分探索で引く
+    let low = 0
+    let high = starts.length - 1
+    while (low < high) {
+      const middle = (low + high + 1) >> 1
+      if (starts[middle] <= absolute) low = middle
+      else high = middle - 1
+    }
+    return { line: low, character: absolute - starts[low] }
+  }
+}
+
+/** tsserver の位置を1つ直す */
 export function fromTsPosition(
   text: string,
   line: number,
   offset: number
 ): { line: number; character: number } {
-  const plain = { line: line - 1, character: offset - 1 }
-  if (!text.includes(LINE_SEPARATOR) && !text.includes(PARAGRAPH_SEPARATOR))
-    return plain
-  const start = lineStarts(text, TS_BREAK)[line - 1]
-  if (start === undefined) return plain
-  const absolute = start + offset - 1
-  const starts = lineStarts(text, LSP_BREAK)
-  let index = starts.length - 1
-  while (index > 0 && starts[index] > absolute) index--
-  return { line: index, character: absolute - starts[index] }
+  return tsPositionMapper(text)(line, offset)
 }
 
 /** tsserver の診断を読む。位置は start の中にあり、1始まりである */
-function readTsserver(doc: OpenDocument, item: unknown): Located {
+function readTsserver(
+  toLsp: ReturnType<typeof tsPositionMapper>,
+  item: unknown
+): Located {
   const start = isObject(item) && item.start
   if (
     !isObject(item) ||
@@ -198,7 +221,7 @@ function readTsserver(doc: OpenDocument, item: unknown): Located {
     typeof item.text !== "string"
   )
     throw new DiagnosticsError("言語サーバーが、診断でない値を返した")
-  const at = fromTsPosition(doc.text, start.line, start.offset)
+  const at = toLsp(start.line, start.offset)
   return {
     line: clampIndex(at.line),
     character: clampIndex(at.character),
@@ -368,6 +391,7 @@ export class Diagnostics {
 
   private async tsserver(doc: OpenDocument): Promise<Diagnostic[]> {
     const all: Located[] = []
+    const toLsp = tsPositionMapper(doc.text)
     for (const command of TS_COMMANDS) {
       const response = await doc.server.request<unknown>(
         "workspace/executeCommand",
@@ -377,7 +401,7 @@ export class Diagnostics {
         throw new DiagnosticsError(
           `言語サーバーが、${command} に診断の一覧を返さなかった`
         )
-      for (const item of response.body) all.push(readTsserver(doc, item))
+      for (const item of response.body) all.push(readTsserver(toLsp, item))
     }
     return sortDiagnostics(locate(doc, all))
   }

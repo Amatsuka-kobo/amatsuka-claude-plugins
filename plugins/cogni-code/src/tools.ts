@@ -1,6 +1,11 @@
 import path from "node:path"
 import { z } from "zod"
-import { type ServerDefinition, safeJson, unreadableNote } from "./config.js"
+import {
+  type ServerDefinition,
+  safeJson,
+  shortJson,
+  unreadableNote
+} from "./config.js"
 import type { Context, DocumentInfo, OpenDocument } from "./context.js"
 import type {
   Diagnostic,
@@ -10,7 +15,7 @@ import type {
   PushBudget,
   Severity
 } from "./diagnostics.js"
-import { skippedNote } from "./pool.js"
+import { AllCandidatesFailedError, skippedNote } from "./pool.js"
 import type { Timings } from "./timings.js"
 
 /** diagnostics ツールの入力の上限 */
@@ -25,6 +30,12 @@ const MAX_MESSAGE_CHARS = 500
 const MAX_CODE_CHARS = 50
 /** エラーの文面の、2行目から載せる行の上限 */
 const MAX_ERROR_LINES = 20
+/** 起動に失敗した候補ごとに載せる、理由の行の上限。標準エラー出力の末尾から取る */
+const MAX_FAILURE_DETAIL_LINES = 3
+/** 1件のファイルの結果に、最低限使える長さ。合計の上限に近くても、ここまでは載せる */
+const MIN_SECTION_CHARS = 5_000
+/** 文字列のうち、整形のために処理する先頭の長さ */
+const SCAN_CHARS = 65_536
 /**
  * 結果の合計の目安。これを超えたら、後のファイルは診断を取らずに、名前だけを並べる。
  * クライアントが長い結果を切り詰めると、後ろのファイルの結果が黙って失われる
@@ -72,9 +83,9 @@ const LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]+/gu
 /** 言語サーバーが決めた文面を、1行にして、符号位置の数が max を超えたら切り詰める */
 function oneLine(text: string, max?: number): string {
   if (max === undefined) return text.replace(LINE_BREAKING, " ")
-  // 巨大な文字列の全体を処理しないよう、先に短く切る。UTF-16 の単位の数は、符号位置の数より少なくならない
-  const flat = text.slice(0, max * 2 + 2).replace(LINE_BREAKING, " ")
-  const points = [...flat]
+  // 制御文字の連続を縮めてから切る。巨大な文字列の全体は処理しない
+  const flat = text.slice(0, SCAN_CHARS).replace(LINE_BREAKING, " ")
+  const points = [...flat.slice(0, max * 2 + 2)]
   return points.length > max ? `${points.slice(0, max).join("")}…` : flat
 }
 
@@ -85,13 +96,13 @@ function showPath(file: string): string {
 
 /** サーバー名と出どころ。プロジェクトの設定が決めた値で、結果の行を偽装できない形にする */
 function describeServer(definition: ServerDefinition): string {
-  const name = /^[A-Za-z0-9_.-]+$/.test(definition.name)
+  const name = /^[A-Za-z0-9_.-]{1,100}$/.test(definition.name)
     ? definition.name
-    : safeJson(definition.name)
+    : shortJson(definition.name)
   if (definition.source === "builtin") return `${name}(内蔵の対応表)`
   const origin =
     definition.source === "user" ? "ユーザーの設定" : "プロジェクトの設定"
-  return `${name}(${origin} ${safeJson(definition.sourcePath ?? "")})`
+  return `${name}(${origin} ${shortJson(definition.sourcePath ?? "", 500)})`
 }
 
 /**
@@ -130,6 +141,7 @@ export function infoOf(doc: OpenDocument): DocumentInfo {
  * 2行目からは印を付ける。言語サーバーが返した文面で、別のファイルの結果や空の行を偽装できなくする
  */
 export function errorLines(err: unknown): string[] {
+  if (err instanceof AllCandidatesFailedError) return candidatesFailedLines(err)
   const message = err instanceof Error ? err.message : String(err)
   const [first, ...rest] = message.slice(0, 200_000).split("\n")
   const lines = [`エラー: ${oneLine(first, MAX_MESSAGE_CHARS)}`]
@@ -137,6 +149,28 @@ export function errorLines(err: unknown): string[] {
     lines.push(`  | ${oneLine(line, MAX_MESSAGE_CHARS)}`)
   if (rest.length > MAX_ERROR_LINES)
     lines.push(`  | …ほか${rest.length - MAX_ERROR_LINES}行`)
+  return lines
+}
+
+/**
+ * 候補がすべて使えなかったエラーを、結果の行にする。
+ * 候補ごとの理由は数行に絞る。飛ばした候補と、承認の方法と、読み飛ばした設定は、行数の上限で切らない
+ */
+function candidatesFailedLines(err: AllCandidatesFailedError): string[] {
+  const lines = [
+    "エラー: 言語サーバーを使えなかった。候補ごとの理由は次のとおり。"
+  ]
+  for (const failure of err.failures) {
+    lines.push(
+      `  | - ${shortJson(failure.serverName)}(${shortJson(failure.command)}): ${failure.failure}`
+    )
+    const detail = failure.detail.split("\n").filter((line) => line.trim())
+    for (const line of detail.slice(-MAX_FAILURE_DETAIL_LINES))
+      lines.push(`  |     ${oneLine(line, MAX_MESSAGE_CHARS)}`)
+  }
+  for (const skipped of err.skipped) lines.push(`  | - ${skippedNote(skipped)}`)
+  if (err.unreadableConfigs.length > 0)
+    lines.push(`  | ${unreadableNote(err.unreadableConfigs)}`)
   return lines
 }
 
@@ -160,11 +194,39 @@ function diagnosticLines(doc: OpenDocument, d: Diagnostic): string[] {
   const source = doc.lines[d.line - 1]
   if (source === undefined) return [head]
   // 行の先頭の字下げを除いてから切り詰める。長い行の全体は処理しない
-  const content = source.slice(0, MAX_LINE_CHARS * 8).trimStart()
+  const content = source.slice(0, SCAN_CHARS).trimStart()
   return [head, `    ${oneLine(content, MAX_LINE_CHARS).trimEnd()}`]
 }
 
-function formatResult(doc: OpenDocument, result: DiagnosticsResult): string {
+/**
+ * list の診断を、room 文字に収まる分だけ行にする。収まらなければ、途中で止める。
+ * 1件めは、room を超えても載せる
+ */
+function emit(
+  doc: OpenDocument,
+  list: Diagnostic[],
+  room: number
+): { lines: string[]; shown: number } {
+  const lines: string[] = []
+  let used = 0
+  let shown = 0
+  for (const d of list) {
+    const next = diagnosticLines(doc, d)
+    const length = next.reduce((sum, line) => sum + line.length + 1, 0)
+    if (shown > 0 && used + length > room) break
+    lines.push(...next)
+    used += length
+    shown++
+  }
+  return { lines, shown }
+}
+
+/** room は、この結果の診断の行に使える長さ */
+function formatResult(
+  doc: OpenDocument,
+  result: DiagnosticsResult,
+  room: number
+): string {
   const lines = headerLines(
     infoOf(doc),
     `診断の取り方: ${METHOD_TEXT[result.method]}`
@@ -185,19 +247,24 @@ function formatResult(doc: OpenDocument, result: DiagnosticsResult): string {
     return lines.join("\n")
   }
   if (all.length <= MAX_DIAGNOSTICS) {
-    lines.push(`${all.length}件`)
-    for (const d of all) lines.push(...diagnosticLines(doc, d))
-    return lines.join("\n")
+    // すべて載せられるなら、位置の順に載せる
+    const whole = emit(doc, all, room)
+    if (whole.shown === all.length) {
+      lines.push(`${all.length}件`, ...whole.lines)
+      return lines.join("\n")
+    }
   }
-  // 上限を超えたら、重大度の高い順に載せる。位置の順のまま切ると、後ろのエラーが隠れる
+  // 件数か長さの上限を超えたら、重大度の高い順に載せる。位置の順のまま切ると、後ろのエラーが隠れる
   const ranked = [...all].sort(
     (a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity)
   )
-  lines.push(`${all.length}件(${countBySeverity(all)})`)
-  for (const d of ranked.slice(0, MAX_DIAGNOSTICS))
-    lines.push(...diagnosticLines(doc, d))
-  const rest = ranked.slice(MAX_DIAGNOSTICS)
-  lines.push(`ほか${rest.length}件(${countBySeverity(rest)})`)
+  const part = emit(doc, ranked.slice(0, MAX_DIAGNOSTICS), room)
+  const rest = ranked.slice(part.shown)
+  lines.push(
+    `${all.length}件(${countBySeverity(all)})`,
+    ...part.lines,
+    `ほか${rest.length}件(${countBySeverity(rest)})`
+  )
   return lines.join("\n")
 }
 
@@ -231,7 +298,12 @@ export async function runDiagnostics(
       try {
         lines = [
           await context.withDocument(file, async (doc) =>
-            formatResult(doc, await diagnostics.collect(doc, budget))
+            formatResult(
+              doc,
+              await diagnostics.collect(doc, budget),
+              // 1件のファイルの結果だけで、合計の上限を大きく超えないようにする
+              Math.max(MIN_SECTION_CHARS, MAX_OUTPUT_CHARS - total)
+            )
           )
         ]
       } catch (err) {

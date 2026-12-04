@@ -50,12 +50,17 @@ export function safeJson(value: unknown): string {
   )
 }
 
+/** 文字列を、max 文字で切ってから safeJson にする。設定が決めた長い値で、結果を膨らませない */
+export function shortJson(value: string, max = 200): string {
+  return safeJson(value.length > max ? `${value.slice(0, max)}…` : value)
+}
+
 /** 読み飛ばした設定を、エラーの文面に添える1文にする。無ければ空文字 */
 export function unreadableNote(configs: UnreadableConfig[]): string {
   if (configs.length === 0) return ""
   // パスと理由は、リポジトリが決めた文字列を含む。JSON の形にして、行を偽装できなくする
   const list = configs
-    .map((c) => `${safeJson(c.path)}: ${safeJson(c.reason)}`)
+    .map((c) => `${shortJson(c.path, 500)}: ${shortJson(c.reason, 500)}`)
     .join("; ")
   return `壊れていたために読み飛ばした設定: ${list}`
 }

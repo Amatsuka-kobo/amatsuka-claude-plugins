@@ -45,7 +45,10 @@ export async function takeSnapshot(
         "--porcelain=v2",
         "--branch",
         "-z",
-        "--untracked-files=all"
+        "--untracked-files=all",
+        // サブモジュールと、gitlink として入った入れ子のリポジトリの中で、別の git を起動させない。
+        // 起動すると、その入れ子のリポジトリの設定(core.fsmonitor など)のコマンドが動く
+        "--ignore-submodules=all"
       ],
       gitMs
     )
@@ -117,57 +120,75 @@ export async function takeSnapshot(
   return { head, paths, added }
 }
 
-/** 2つのコミットの間で変わったパスと、その種類(A・M・D など)を返す。取れなければ空 */
+/** rev のコミットに入っているファイルを、絶対パスで返す */
+async function filesIn(
+  root: string,
+  rev: string,
+  gitMs: number
+): Promise<string[]> {
+  const listed = await runGit(
+    root,
+    ["ls-tree", "-r", "--name-only", "-z", rev],
+    gitMs
+  )
+  return listed
+    .split("\0")
+    .filter(Boolean)
+    .map((relative) => path.join(root, relative))
+}
+
+/**
+ * 2つのコミットの間で変わったパスと、その種類(A・M・D など)を返す。
+ * コミットが無い状態(git init の直後、git checkout --orphan の後)は、空の文字列で表す。
+ * git が失敗したら undefined を返す
+ */
 async function committedChanges(
   root: string,
   from: string,
   to: string,
   gitMs: number
-): Promise<Map<string, string>> {
+): Promise<Map<string, string> | undefined> {
   const result = new Map<string, string>()
-  if (from === to || to === "") return result
-  if (from === "") {
-    // コミットの無かったリポジトリの、最初のコミット。入っているファイルは、すべて加えられたもの
-    try {
-      const listed = await runGit(
+  if (from === to) return result
+  try {
+    if (from === "") {
+      // 最初のコミット。入っているファイルは、すべて加えられたもの
+      for (const file of await filesIn(root, to, gitMs)) result.set(file, "A")
+    } else if (to === "") {
+      // HEAD のコミットが無くなった。前のコミットにあったファイルは、存在していた。
+      // 今も在るかは、呼び出し元が確かめる
+      for (const file of await filesIn(root, from, gitMs)) result.set(file, "D")
+    } else {
+      // --no-renames を付けないと、名前を変えたファイルの古い名前が挙がらない
+      const out = await runGit(
         root,
-        ["ls-tree", "-r", "--name-only", "-z", to],
+        ["diff", "--name-status", "--no-renames", "-z", from, to],
         gitMs
       )
-      for (const relative of listed.split("\0"))
-        if (relative) result.set(path.join(root, relative), "A")
-    } catch {
-      // 取れなければ、一覧の違いだけを使う
+      // 「種類 \0 パス \0」の繰り返しである
+      const fields = out.split("\0")
+      for (let i = 0; i + 1 < fields.length; i += 2)
+        if (fields[i + 1]) result.set(path.join(root, fields[i + 1]), fields[i])
     }
-    return result
-  }
-  let out: string
-  try {
-    // --no-renames を付けないと、名前を変えたファイルの古い名前が挙がらない
-    out = await runGit(
-      root,
-      ["diff", "--name-status", "--no-renames", "-z", from, to],
-      gitMs
-    )
   } catch {
-    // 前の HEAD が消えているなど。差分は取らずに、一覧の違いだけを使う
-    return result
+    // 前の HEAD が消えている、時間切れ、など
+    return undefined
   }
-  // 「種類 \0 パス \0」の繰り返しである
-  const fields = out.split("\0")
-  for (let i = 0; i + 1 < fields.length; i += 2)
-    if (fields[i + 1]) result.set(path.join(root, fields[i + 1]), fields[i])
   return result
 }
 
-/** before から after までに変わったファイルを返す。HEAD が動いていれば、2つのコミットの差分も含める */
+/**
+ * before から after までに変わったファイルを返す。HEAD が動いていれば、2つのコミットの差分も含める。
+ * コミットの差分を取れなければ undefined を返す。呼び出し元は、基準を進めずに次の呼び出しでやり直す
+ */
 export async function changedFiles(
   root: string,
   before: Snapshot,
   after: Snapshot,
   gitMs: number
-): Promise<FileChange[]> {
+): Promise<FileChange[] | undefined> {
   const committed = await committedChanges(root, before.head, after.head, gitMs)
+  if (!committed) return undefined
   const candidates = new Set<string>(committed.keys())
   // 一覧に加わったパス、一覧から消えたパス、更新時刻が変わったパス
   for (const [file, mtime] of after.paths)

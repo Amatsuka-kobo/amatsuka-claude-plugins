@@ -3,7 +3,7 @@ import {
   canonicalDefinition,
   needsApproval,
   type ServerDefinition,
-  safeJson,
+  shortJson,
   type UnreadableConfig,
   unreadableNote
 } from "./config.js"
@@ -27,6 +27,8 @@ export type RunOptions = {
   approve: (definition: ServerDefinition) => Promise<ApprovalOutcome>
   /** 候補を起動する直前に、その候補の定義を渡して呼ぶ。承認の後、プロセスを作る前である */
   beforeStart?: (definition: ServerDefinition) => Promise<void>
+  /** 使う言語サーバーが決まった時点で呼ぶ。同じプロセスへの他の呼び出しを待つより前である */
+  onAcquired?: (server: LanguageServer, skipped: SkippedCandidate[]) => void
 }
 
 const SKIP_GUIDE = {
@@ -37,9 +39,9 @@ const SKIP_GUIDE = {
 
 /** 飛ばした候補を、結果やエラーに添える1行の文面にする。リポジトリが決めた値は JSON の形で見せる */
 export function skippedNote({ definition, outcome }: SkippedCandidate): string {
-  const name = safeJson(definition.name)
-  const command = safeJson(definition.command)
-  const path = safeJson(definition.sourcePath ?? "")
+  const name = shortJson(definition.name)
+  const command = shortJson(definition.command)
+  const path = shortJson(definition.sourcePath ?? "", 500)
   return `${name}(コマンド: ${command}、設定ファイル: ${path}): 承認されていないので起動しなかった。${SKIP_GUIDE[outcome]}`
 }
 
@@ -121,6 +123,7 @@ export class Pool {
       candidates,
       options
     )
+    options.onAcquired?.(server, skipped)
     entry.active++
     const previous = entry.tail
     let release: () => void = () => {}

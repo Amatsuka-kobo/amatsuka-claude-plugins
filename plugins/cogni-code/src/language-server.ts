@@ -102,7 +102,7 @@ type OpenDocument = {
 
 /** 受け取った publishDiagnostics の1件 */
 export type Published = {
-  /** 通知の uri をファイルパスに戻し、realpath で実体のパスに直したもの。直せなければ uri のまま */
+  /** 通知の uri に当たる、開いている文書のパス。開いている文書に当たらない通知は、記録しない */
   file: string
   version: number | undefined
   diagnostics: unknown[]
@@ -582,7 +582,7 @@ export class LanguageServer {
     this.openByUri.delete(doc.uri)
     // 閉じた文書の通知は持たない。プロジェクト全体の診断を送る言語サーバーで、記録が増え続けない
     this.publishedByFile.delete(file)
-    // 記録が増え続けないよう、古いものを消してから加える
+    // 記録が増え続けないよう、上限に達したらすべて消す。消えても、version の無い空の通知が「指摘なし」になることは無い
     if (this.closedAt.size >= MAX_RESOLVED_URIS) this.closedAt.clear()
     this.closedAt.set(file, Date.now())
     this.connection.notify("textDocument/didClose", {
@@ -695,13 +695,14 @@ export class LanguageServer {
       | { uri?: unknown; version?: unknown; diagnostics?: unknown }
       | undefined
     if (typeof p?.uri !== "string") return
+    const version = typeof p.version === "number" ? p.version : undefined
+    // どの文書の通知でも、version を付ける言語サーバーだと分かる
+    if (version !== undefined) this.sawVersioned = true
     const file = this.openFileOf(p.uri)
     // 開いていない文書の通知は記録しない
     if (file === undefined) return
-    const version = typeof p.version === "number" ? p.version : undefined
-    if (version !== undefined) this.sawVersioned = true
     // version 付きの通知を送る言語サーバーでは、version の無い通知を捨てる。文書を閉じたときの空の通知がこれに当たる
-    else if (this.sawVersioned) return
+    if (version === undefined && this.sawVersioned) return
     // 診断が配列でない通知は、空の診断として扱わない。「指摘なし」と取り違えない
     if (!Array.isArray(p.diagnostics)) return
     this.publishedByFile.set(file, {

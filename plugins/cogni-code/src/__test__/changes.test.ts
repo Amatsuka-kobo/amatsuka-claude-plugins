@@ -74,6 +74,7 @@ async function diff(root: string, fn: () => void): Promise<[string, number][]> {
   fn()
   const after = await snap(root)
   const changes = await changedFiles(root, before, after, GIT_MS)
+  if (!changes) throw new Error("変わったファイルを求められなかった")
   return changes.map((c: FileChange) => [path.relative(root, c.file), c.type])
 }
 
@@ -145,7 +146,8 @@ test("日本語と改行を含むファイル名が、そのままの絶対パ�
   const names = ["日本語 の名前.txt", "line\nbreak.txt"]
   const before = await snap(root)
   for (const name of names) write(root, name, "x")
-  const changes = await changedFiles(root, before, await snap(root), GIT_MS)
+  const changes =
+    (await changedFiles(root, before, await snap(root), GIT_MS)) ?? []
   expect(changes.map((c) => c.file).sort()).toEqual(
     names.map((name) => path.join(root, name)).sort()
   )
@@ -262,7 +264,8 @@ test("マージの衝突の状態のファイルを書き換えると、type 2�
     })
     expect(status.slice(0, 2)).toBe(shared ? "UU" : "AA")
     write(root, "y.txt", "resolved")
-    const changes = await changedFiles(root, before, await snap(root), GIT_MS)
+    const changes =
+      (await changedFiles(root, before, await snap(root), GIT_MS)) ?? []
     expect(changes.map((c) => [path.relative(root, c.file), c.type])).toEqual([
       ["y.txt", 2]
     ])
@@ -349,4 +352,53 @@ test("未追跡の入れ子のリポジトリは挙げない", async () => {
   const before = await snap(root)
   expect([...before.paths.keys()]).toEqual([])
   expect(await diff(root, () => write(root, "nested/b.txt", "2"))).toEqual([])
+})
+
+test("HEAD のコミットが無くなっても、残っているファイルは type 2、消えたファイルは type 3で挙がる", async () => {
+  // git checkout --orphan は、作業ツリーと index を残す
+  const kept = mkRepo()
+  write(kept, "b.txt", "1")
+  git(kept, "add", "-A")
+  git(kept, "commit", "-m", "b")
+  expect(
+    await diff(kept, () => {
+      git(kept, "checkout", "-q", "--orphan", "o1")
+      write(kept, "b.txt", "2")
+    })
+  ).toEqual([
+    ["a.txt", 2],
+    ["b.txt", 2]
+  ])
+  // git switch --orphan は、追跡済みのファイルを作業ツリーから消す
+  const removed = mkRepo()
+  expect(
+    await diff(removed, () => git(removed, "switch", "-q", "--orphan", "o2"))
+  ).toEqual([["a.txt", 3]])
+})
+
+test("入れ子のリポジトリの中で、別の git を起動しない", async () => {
+  // gitlink として入ったリポジトリがあると、git status はその中で git status を起動し、その設定を読む
+  const root = mkRepo()
+  const nested = path.join(root, "vend")
+  fs.mkdirSync(nested)
+  git(nested, "init", "-b", "main")
+  write(root, "vend/x.txt", "1")
+  git(nested, "add", "-A")
+  git(nested, "commit", "-m", "inner")
+  git(root, "add", "-A")
+  git(root, "commit", "-m", "gitlink")
+  const marker = path.join(mkdir(), "ran")
+  const hook = path.join(mkdir(), "hook.sh")
+  fs.writeFileSync(hook, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 })
+  git(nested, "config", "core.fsmonitor", hook)
+  write(root, "vend/x.txt", "2")
+  await snap(root)
+  expect(fs.existsSync(marker)).toBe(false)
+})
+
+test("コミットの差分を取れなければ、changedFiles は undefined を返す", async () => {
+  const root = mkRepo()
+  const after = await snap(root)
+  const before = { ...after, head: `${"0".repeat(39)}1` }
+  expect(await changedFiles(root, before, after, GIT_MS)).toBeUndefined()
 })

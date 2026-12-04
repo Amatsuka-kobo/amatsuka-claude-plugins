@@ -156,13 +156,6 @@ export class Context {
       workspace.root,
       candidates,
       async (server, skipped) => {
-        info = {
-          file: workspace.file,
-          definition: server.definition,
-          skipped,
-          unreadableConfigs,
-          changesTracked
-        }
         // 順番が来てから読む。待っている間の変更を取りこぼさない
         // BOM は除かない。UTF-8 として不正なバイトは U+FFFD になる
         const text = await readRegularFile(workspace.file).catch(
@@ -211,9 +204,22 @@ export class Context {
             workspace.root,
             this.timings.gitMs
           )
+          // 状態を取っている間に、他の呼び出しが保留を置いていれば、それを残す
+          const placed = this.pendingBaselines.get(key)
+          if (placed && placed !== pending) return
           if (snapshot)
             this.pendingBaselines.set(key, { snapshot, at: Date.now() })
           else this.pendingBaselines.delete(key)
+        },
+        // 言語サーバーを得た時点で、文書の情報を持つ。順番を待つ間に失敗しても、見出しを付けられる
+        onAcquired: (server, skipped) => {
+          info = {
+            file: workspace.file,
+            definition: server.definition,
+            skipped,
+            unreadableConfigs,
+            changesTracked
+          }
         }
       }
     )
@@ -262,6 +268,8 @@ export class Context {
     // git が失敗したら、通知せず、基準も変えない
     if (!now) return false
     const changes = await changedFiles(root, base, now, this.timings.gitMs)
+    // コミットの差分を取れなかった。基準を進めると、その分の変更を通知しないままになる
+    if (!changes) return false
     this.baselines.set(server, now)
     if (changes.length === 0) return false
     server.notify(WATCHED_FILES, {

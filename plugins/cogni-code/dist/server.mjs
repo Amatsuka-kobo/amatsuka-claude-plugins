@@ -37501,9 +37501,13 @@ function safeJson(value) {
   );
 }
 __name(safeJson, "safeJson");
+function shortJson(value, max = 200) {
+  return safeJson(value.length > max ? `${value.slice(0, max)}\u2026` : value);
+}
+__name(shortJson, "shortJson");
 function unreadableNote(configs) {
   if (configs.length === 0) return "";
-  const list = configs.map((c) => `${safeJson(c.path)}: ${safeJson(c.reason)}`).join("; ");
+  const list = configs.map((c) => `${shortJson(c.path, 500)}: ${shortJson(c.reason, 500)}`).join("; ");
   return `\u58CA\u308C\u3066\u3044\u305F\u305F\u3081\u306B\u8AAD\u307F\u98DB\u3070\u3057\u305F\u8A2D\u5B9A: ${list}`;
 }
 __name(unreadableNote, "unreadableNote");
@@ -38149,7 +38153,10 @@ async function takeSnapshot(root, gitMs) {
         "--porcelain=v2",
         "--branch",
         "-z",
-        "--untracked-files=all"
+        "--untracked-files=all",
+        // サブモジュールと、gitlink として入った入れ子のリポジトリの中で、別の git を起動させない。
+        // 起動すると、その入れ子のリポジトリの設定(core.fsmonitor など)のコマンドが動く
+        "--ignore-submodules=all"
       ],
       gitMs
     );
@@ -38212,40 +38219,42 @@ async function takeSnapshot(root, gitMs) {
   return { head, paths, added };
 }
 __name(takeSnapshot, "takeSnapshot");
+async function filesIn(root, rev, gitMs) {
+  const listed = await runGit(
+    root,
+    ["ls-tree", "-r", "--name-only", "-z", rev],
+    gitMs
+  );
+  return listed.split("\0").filter(Boolean).map((relative2) => path2.join(root, relative2));
+}
+__name(filesIn, "filesIn");
 async function committedChanges(root, from, to, gitMs) {
   const result = /* @__PURE__ */ new Map();
-  if (from === to || to === "") return result;
-  if (from === "") {
-    try {
-      const listed = await runGit(
+  if (from === to) return result;
+  try {
+    if (from === "") {
+      for (const file2 of await filesIn(root, to, gitMs)) result.set(file2, "A");
+    } else if (to === "") {
+      for (const file2 of await filesIn(root, from, gitMs)) result.set(file2, "D");
+    } else {
+      const out = await runGit(
         root,
-        ["ls-tree", "-r", "--name-only", "-z", to],
+        ["diff", "--name-status", "--no-renames", "-z", from, to],
         gitMs
       );
-      for (const relative2 of listed.split("\0"))
-        if (relative2) result.set(path2.join(root, relative2), "A");
-    } catch {
+      const fields = out.split("\0");
+      for (let i = 0; i + 1 < fields.length; i += 2)
+        if (fields[i + 1]) result.set(path2.join(root, fields[i + 1]), fields[i]);
     }
-    return result;
-  }
-  let out;
-  try {
-    out = await runGit(
-      root,
-      ["diff", "--name-status", "--no-renames", "-z", from, to],
-      gitMs
-    );
   } catch {
-    return result;
+    return void 0;
   }
-  const fields = out.split("\0");
-  for (let i = 0; i + 1 < fields.length; i += 2)
-    if (fields[i + 1]) result.set(path2.join(root, fields[i + 1]), fields[i]);
   return result;
 }
 __name(committedChanges, "committedChanges");
 async function changedFiles(root, before, after, gitMs) {
   const committed = await committedChanges(root, before.head, after.head, gitMs);
+  if (!committed) return void 0;
   const candidates = new Set(committed.keys());
   for (const [file2, mtime] of after.paths)
     if (!before.paths.has(file2) || before.paths.get(file2) !== mtime)
@@ -39066,11 +39075,11 @@ ${stderr.text()}`);
   recordPublish(params) {
     const p = params;
     if (typeof p?.uri !== "string") return;
-    const file2 = this.openFileOf(p.uri);
-    if (file2 === void 0) return;
     const version2 = typeof p.version === "number" ? p.version : void 0;
     if (version2 !== void 0) this.sawVersioned = true;
-    else if (this.sawVersioned) return;
+    const file2 = this.openFileOf(p.uri);
+    if (file2 === void 0) return;
+    if (version2 === void 0 && this.sawVersioned) return;
     if (!Array.isArray(p.diagnostics)) return;
     this.publishedByFile.set(file2, {
       file: file2,
@@ -39088,9 +39097,9 @@ var SKIP_GUIDE = {
   declined: "\u5229\u7528\u8005\u304C\u627F\u8A8D\u3092\u65AD\u3063\u305F\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B"
 };
 function skippedNote({ definition, outcome }) {
-  const name = safeJson(definition.name);
-  const command = safeJson(definition.command);
-  const path5 = safeJson(definition.sourcePath ?? "");
+  const name = shortJson(definition.name);
+  const command = shortJson(definition.command);
+  const path5 = shortJson(definition.sourcePath ?? "", 500);
   return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path5}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
 }
 __name(skippedNote, "skippedNote");
@@ -39156,6 +39165,7 @@ var Pool = class {
       candidates,
       options
     );
+    options.onAcquired?.(server, skipped);
     entry.active++;
     const previous = entry.tail;
     let release = /* @__PURE__ */ __name(() => {
@@ -39414,13 +39424,6 @@ var Context = class {
       workspace.root,
       candidates,
       async (server, skipped) => {
-        info = {
-          file: workspace.file,
-          definition: server.definition,
-          skipped,
-          unreadableConfigs,
-          changesTracked
-        };
         const text = await readRegularFile(workspace.file).catch(
           (err) => {
             throw new WorkspaceError(
@@ -39459,10 +39462,22 @@ var Context = class {
             workspace.root,
             this.timings.gitMs
           );
+          const placed = this.pendingBaselines.get(key);
+          if (placed && placed !== pending) return;
           if (snapshot)
             this.pendingBaselines.set(key, { snapshot, at: Date.now() });
           else this.pendingBaselines.delete(key);
-        }, "beforeStart")
+        }, "beforeStart"),
+        // 言語サーバーを得た時点で、文書の情報を持つ。順番を待つ間に失敗しても、見出しを付けられる
+        onAcquired: /* @__PURE__ */ __name((server, skipped) => {
+          info = {
+            file: workspace.file,
+            definition: server.definition,
+            skipped,
+            unreadableConfigs,
+            changesTracked
+          };
+        }, "onAcquired")
       }
     );
     return running.catch((err) => {
@@ -39499,6 +39514,7 @@ var Context = class {
     const now = await takeSnapshot(root, this.timings.gitMs);
     if (!now) return false;
     const changes = await changedFiles(root, base, now, this.timings.gitMs);
+    if (!changes) return false;
     this.baselines.set(server, now);
     if (changes.length === 0) return false;
     server.notify(WATCHED_FILES, {
@@ -39631,24 +39647,35 @@ function lineStarts(text, separator) {
   return starts;
 }
 __name(lineStarts, "lineStarts");
-function fromTsPosition(text, line, offset) {
-  const plain = { line: line - 1, character: offset - 1 };
+function tsPositionMapper(text) {
+  const plain = /* @__PURE__ */ __name((line, offset) => ({
+    line: line - 1,
+    character: offset - 1
+  }), "plain");
   if (!text.includes(LINE_SEPARATOR) && !text.includes(PARAGRAPH_SEPARATOR))
     return plain;
-  const start = lineStarts(text, TS_BREAK)[line - 1];
-  if (start === void 0) return plain;
-  const absolute = start + offset - 1;
+  const tsStarts = lineStarts(text, TS_BREAK);
   const starts = lineStarts(text, LSP_BREAK);
-  let index = starts.length - 1;
-  while (index > 0 && starts[index] > absolute) index--;
-  return { line: index, character: absolute - starts[index] };
+  return (line, offset) => {
+    const start = tsStarts[line - 1];
+    if (start === void 0) return plain(line, offset);
+    const absolute = start + offset - 1;
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const middle = low + high + 1 >> 1;
+      if (starts[middle] <= absolute) low = middle;
+      else high = middle - 1;
+    }
+    return { line: low, character: absolute - starts[low] };
+  };
 }
-__name(fromTsPosition, "fromTsPosition");
-function readTsserver(doc, item) {
+__name(tsPositionMapper, "tsPositionMapper");
+function readTsserver(toLsp, item) {
   const start = isObject2(item) && item.start;
   if (!isObject2(item) || !isObject2(start) || typeof start.line !== "number" || typeof start.offset !== "number" || typeof item.text !== "string")
     throw new DiagnosticsError("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001\u8A3A\u65AD\u3067\u306A\u3044\u5024\u3092\u8FD4\u3057\u305F");
-  const at = fromTsPosition(doc.text, start.line, start.offset);
+  const at = toLsp(start.line, start.offset);
   return {
     line: clampIndex(at.line),
     character: clampIndex(at.character),
@@ -39781,6 +39808,7 @@ var Diagnostics = class {
   }
   async tsserver(doc) {
     const all = [];
+    const toLsp = tsPositionMapper(doc.text);
     for (const command of TS_COMMANDS) {
       const response = await doc.server.request(
         "workspace/executeCommand",
@@ -39790,7 +39818,7 @@ var Diagnostics = class {
         throw new DiagnosticsError(
           `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001${command} \u306B\u8A3A\u65AD\u306E\u4E00\u89A7\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F`
         );
-      for (const item of response.body) all.push(readTsserver(doc, item));
+      for (const item of response.body) all.push(readTsserver(toLsp, item));
     }
     return sortDiagnostics(locate(doc, all));
   }
@@ -39848,6 +39876,9 @@ var MAX_LINE_CHARS = 200;
 var MAX_MESSAGE_CHARS = 500;
 var MAX_CODE_CHARS = 50;
 var MAX_ERROR_LINES = 20;
+var MAX_FAILURE_DETAIL_LINES = 3;
+var MIN_SECTION_CHARS = 5e3;
+var SCAN_CHARS = 65536;
 var MAX_OUTPUT_CHARS = 6e4;
 var DIAGNOSTICS_INPUT = {
   files: external_exports.array(external_exports.string()).min(1).max(MAX_FILES).describe(`\u8A3A\u65AD\u3092\u53D6\u308B\u30D5\u30A1\u30A4\u30EB\u306E\u7D76\u5BFE\u30D1\u30B9\u30021\u301C${MAX_FILES}\u4EF6`)
@@ -39872,8 +39903,8 @@ var SEVERITIES = ["error", "warning", "info", "hint"];
 var LINE_BREAKING2 = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
 function oneLine(text, max) {
   if (max === void 0) return text.replace(LINE_BREAKING2, " ");
-  const flat = text.slice(0, max * 2 + 2).replace(LINE_BREAKING2, " ");
-  const points = [...flat];
+  const flat = text.slice(0, SCAN_CHARS).replace(LINE_BREAKING2, " ");
+  const points = [...flat.slice(0, max * 2 + 2)];
   return points.length > max ? `${points.slice(0, max).join("")}\u2026` : flat;
 }
 __name(oneLine, "oneLine");
@@ -39882,10 +39913,10 @@ function showPath(file2) {
 }
 __name(showPath, "showPath");
 function describeServer(definition) {
-  const name = /^[A-Za-z0-9_.-]+$/.test(definition.name) ? definition.name : safeJson(definition.name);
+  const name = /^[A-Za-z0-9_.-]{1,100}$/.test(definition.name) ? definition.name : shortJson(definition.name);
   if (definition.source === "builtin") return `${name}(\u5185\u8535\u306E\u5BFE\u5FDC\u8868)`;
   const origin = definition.source === "user" ? "\u30E6\u30FC\u30B6\u30FC\u306E\u8A2D\u5B9A" : "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u8A2D\u5B9A";
-  return `${name}(${origin} ${safeJson(definition.sourcePath ?? "")})`;
+  return `${name}(${origin} ${shortJson(definition.sourcePath ?? "", 500)})`;
 }
 __name(describeServer, "describeServer");
 function headerLines(info, detail) {
@@ -39915,6 +39946,7 @@ function infoOf(doc) {
 }
 __name(infoOf, "infoOf");
 function errorLines(err) {
+  if (err instanceof AllCandidatesFailedError) return candidatesFailedLines(err);
   const message = err instanceof Error ? err.message : String(err);
   const [first, ...rest] = message.slice(0, 2e5).split("\n");
   const lines = [`\u30A8\u30E9\u30FC: ${oneLine(first, MAX_MESSAGE_CHARS)}`];
@@ -39925,6 +39957,24 @@ function errorLines(err) {
   return lines;
 }
 __name(errorLines, "errorLines");
+function candidatesFailedLines(err) {
+  const lines = [
+    "\u30A8\u30E9\u30FC: \u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u4F7F\u3048\u306A\u304B\u3063\u305F\u3002\u5019\u88DC\u3054\u3068\u306E\u7406\u7531\u306F\u6B21\u306E\u3068\u304A\u308A\u3002"
+  ];
+  for (const failure2 of err.failures) {
+    lines.push(
+      `  | - ${shortJson(failure2.serverName)}(${shortJson(failure2.command)}): ${failure2.failure}`
+    );
+    const detail = failure2.detail.split("\n").filter((line) => line.trim());
+    for (const line of detail.slice(-MAX_FAILURE_DETAIL_LINES))
+      lines.push(`  |     ${oneLine(line, MAX_MESSAGE_CHARS)}`);
+  }
+  for (const skipped of err.skipped) lines.push(`  | - ${skippedNote(skipped)}`);
+  if (err.unreadableConfigs.length > 0)
+    lines.push(`  | ${unreadableNote(err.unreadableConfigs)}`);
+  return lines;
+}
+__name(candidatesFailedLines, "candidatesFailedLines");
 function countBySeverity(list) {
   return SEVERITIES.map(
     (severity) => [severity, list.filter((d) => d.severity === severity).length]
@@ -39937,11 +39987,26 @@ function diagnosticLines(doc, d) {
   const head = `${showPath(doc.file)}:${d.line}:${d.column} ${d.severity}${code} ${message}`;
   const source = doc.lines[d.line - 1];
   if (source === void 0) return [head];
-  const content = source.slice(0, MAX_LINE_CHARS * 8).trimStart();
+  const content = source.slice(0, SCAN_CHARS).trimStart();
   return [head, `    ${oneLine(content, MAX_LINE_CHARS).trimEnd()}`];
 }
 __name(diagnosticLines, "diagnosticLines");
-function formatResult(doc, result) {
+function emit(doc, list, room) {
+  const lines = [];
+  let used = 0;
+  let shown = 0;
+  for (const d of list) {
+    const next = diagnosticLines(doc, d);
+    const length = next.reduce((sum, line) => sum + line.length + 1, 0);
+    if (shown > 0 && used + length > room) break;
+    lines.push(...next);
+    used += length;
+    shown++;
+  }
+  return { lines, shown };
+}
+__name(emit, "emit");
+function formatResult(doc, result, room) {
   const lines = headerLines(
     infoOf(doc),
     `\u8A3A\u65AD\u306E\u53D6\u308A\u65B9: ${METHOD_TEXT[result.method]}`
@@ -39962,18 +40027,22 @@ function formatResult(doc, result) {
     return lines.join("\n");
   }
   if (all.length <= MAX_DIAGNOSTICS) {
-    lines.push(`${all.length}\u4EF6`);
-    for (const d of all) lines.push(...diagnosticLines(doc, d));
-    return lines.join("\n");
+    const whole = emit(doc, all, room);
+    if (whole.shown === all.length) {
+      lines.push(`${all.length}\u4EF6`, ...whole.lines);
+      return lines.join("\n");
+    }
   }
   const ranked = [...all].sort(
     (a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity)
   );
-  lines.push(`${all.length}\u4EF6(${countBySeverity(all)})`);
-  for (const d of ranked.slice(0, MAX_DIAGNOSTICS))
-    lines.push(...diagnosticLines(doc, d));
-  const rest = ranked.slice(MAX_DIAGNOSTICS);
-  lines.push(`\u307B\u304B${rest.length}\u4EF6(${countBySeverity(rest)})`);
+  const part = emit(doc, ranked.slice(0, MAX_DIAGNOSTICS), room);
+  const rest = ranked.slice(part.shown);
+  lines.push(
+    `${all.length}\u4EF6(${countBySeverity(all)})`,
+    ...part.lines,
+    `\u307B\u304B${rest.length}\u4EF6(${countBySeverity(rest)})`
+  );
   return lines.join("\n");
 }
 __name(formatResult, "formatResult");
@@ -40000,7 +40069,12 @@ async function runDiagnostics(context, diagnostics, files, timings) {
         lines = [
           await context.withDocument(
             file2,
-            async (doc) => formatResult(doc, await diagnostics.collect(doc, budget))
+            async (doc) => formatResult(
+              doc,
+              await diagnostics.collect(doc, budget),
+              // 1件のファイルの結果だけで、合計の上限を大きく超えないようにする
+              Math.max(MIN_SECTION_CHARS, MAX_OUTPUT_CHARS - total)
+            )
           )
         ];
       } catch (err) {

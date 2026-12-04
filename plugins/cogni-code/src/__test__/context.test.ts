@@ -1015,3 +1015,22 @@ test("セッションのリポジトリでは、changesTracked が true にな�
   const w = watching([`--register=${WATCH}`])
   expect((await w.call()).changesTracked).toBe(true)
 })
+
+test("順番を待つ間に言語サーバーが終了した呼び出しのエラーからも、文書の情報を引ける", async () => {
+  const repo = mkRepo()
+  const c = context(roots(async () => [repo.root]))
+  const file = mkFile(repo)
+  const first = c
+    .withDocument(file, async (doc) => {
+      await sleep(150)
+      process.kill(doc.server.pid, "SIGKILL")
+      await sleep(300)
+    })
+    .catch((e) => e)
+  await sleep(100)
+  const err = await c.withDocument(file, async () => 1).catch((e) => e)
+  await first
+  expect(err).toBeInstanceOf(Error)
+  expect(c.documentInfoOf(err)?.definition.name).toBe("fake")
+  expect(c.documentInfoOf(err)?.file).toBe(file)
+})

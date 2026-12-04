@@ -462,19 +462,96 @@ test("結果の合計が上限を超えたら、後のファイルは診断を�
     .join("\n")
   const files = ["a.txt", "b.txt", "c.txt"].map((name) => s.write(name, body))
   const text = await s.run(files)
+  // 1件目は上限まで、2件目は最低限の長さまで載せる。合計は、上限を少し超えたところで止まる
   expect(text.length).toBeGreaterThan(MAX_OUTPUT_CHARS)
-  expect(text.length).toBeLessThan(MAX_OUTPUT_CHARS * 3)
+  expect(text.length).toBeLessThan(MAX_OUTPUT_CHARS + 10_000)
   const sections = text.split("\n\n")
-  expect(sections).toHaveLength(2)
+  expect(sections).toHaveLength(3)
   expect(sections[0].split("\n")[0]).toBe(files[0])
-  expect(sections[1]).toContain("出力の上限")
-  expect(sections[1]).toContain(files[1])
-  expect(sections[1]).toContain(files[2])
+  expect(sections[0].split("\n").at(-1)).toMatch(/^ほか\d+件/)
+  expect(sections[1].split("\n")[0]).toBe(files[1])
+  expect(sections[2]).toContain("出力の上限")
+  expect(sections[2]).toContain(files[2])
+  expect(sections[2]).not.toContain(files[1])
   // 省いたファイルは、言語サーバーに開かせていない
   const log = fs.readFileSync(path.join(s.logDir, "0.jsonl"), "utf8")
-  expect(log.split('"textDocument/didOpen"').length - 1).toBe(1)
+  expect(log.split('"textDocument/didOpen"').length - 1).toBe(2)
 })
 
 test("instructions は、node_modules/.bin の言語サーバーも使うことを書く", () => {
   expect(INSTRUCTIONS).toContain("node_modules/.bin")
+})
+
+test("候補がすべて使えなかったエラーは、標準エラー出力が長くても、飛ばした候補と読み飛ばした設定を載せる", async () => {
+  const noisy = { broken: true, args: ["--stderr-lines=25"] }
+  const declined = setup({
+    project: [{ args: ["--diag=static"], name: "proj" }],
+    user: [
+      { ...noisy, name: "one" },
+      { ...noisy, name: "two" }
+    ],
+    answer: "declined"
+  })
+  const first = await declined.run([declined.write("a.txt", "x")])
+  expect(first).toContain("one")
+  expect(first).toContain("two")
+  expect(first).toContain('"proj"')
+  expect(first).toContain("MCP サーバーを再起動すると、もう一度尋ねる")
+  expect(first.split("\n").length).toBeLessThan(30)
+
+  const broken = setup({ projectConfig: "{ broken", user: [noisy] })
+  const second = await broken.run([broken.write("a.txt", "x")])
+  expect(second).toContain("壊れていたために読み飛ばした設定")
+  for (const line of second.split("\n").slice(2))
+    expect(line.startsWith("  | ")).toBe(true)
+})
+
+test("1件のファイルの結果も、合計の上限を大きく超えない", async () => {
+  const s = setup({ user: [{ args: ["--diag=static"] }] })
+  const file = s.write(
+    "a.txt",
+    Array(100)
+      .fill(`ERR ${"z".repeat(2000)}`)
+      .join("\n")
+  )
+  const text = await s.run([file])
+  expect(text.length).toBeLessThan(MAX_OUTPUT_CHARS + 2000)
+  expect(text.split("\n")[2]).toBe("100件(error 100件)")
+  expect(text.split("\n").at(-1)).toMatch(/^ほか\d+件\(error \d+件\)$/)
+})
+
+test("見出しと注記に載せる値は、長くても切り詰める", async () => {
+  const s = setup({
+    project: [{ args: ["--diag=static"], name: "n".repeat(200_000) }],
+    user: [{ args: ["--diag=static"], name: "mine" }],
+    answer: "declined"
+  })
+  const text = await s.run([s.write("a.txt", "fine")])
+  expect(text.length).toBeLessThan(3000)
+  expect(text).toContain("飛ばした候補: ")
+  expect(text.split("\n").at(-1)).toBe("指摘なし")
+})
+
+test("先頭に長い制御文字の連続がある文面でも、本文を載せる", async () => {
+  const s = setup({ user: [{ args: ["--diag=static"] }] })
+  const file = s.write("a.txt", `ERR${"\t".repeat(3000)}TAILWORD`)
+  const lines = (await s.run([file])).split("\n")
+  expect(lines[3]).toContain("bad: ERR TAILWORD")
+  expect(lines[4]).toContain("ERR TAILWORD")
+})
+
+test("許可されていないワークスペースのファイルは、許可されていない旨のエラーにする", async () => {
+  const s = setup({ user: [{ args: ["--diag=static"] }] })
+  const outside = mkdir()
+  const env = { ...process.env }
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+    delete env[key]
+  execFileSync("git", ["init", "-b", "main"], {
+    cwd: outside,
+    env,
+    stdio: "ignore"
+  })
+  const file = path.join(outside, "o.txt")
+  fs.writeFileSync(file, "x")
+  expect((await s.run([file])).split("\n")[1]).toMatch(/^エラー: .*許可/)
 })

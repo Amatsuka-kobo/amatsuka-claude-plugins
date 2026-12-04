@@ -12,7 +12,8 @@ import {
   type DiagnosticsResult,
   fromLsp,
   fromLspAll,
-  fromTsPosition
+  fromTsPosition,
+  tsPositionMapper
 } from "../diagnostics.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 
@@ -642,6 +643,19 @@ describe("「指摘なし」を誤って返さない", () => {
 })
 
 describe("想定しない応答", () => {
+  test("U+2028 を含む大きな文書の多数の位置を、文書を1回だけ走査して直す", () => {
+    const lines = Array.from({ length: 20000 }, (_, i) => `ERR ${i}`)
+    const text = `${String.fromCodePoint(0x2028)}\n${lines.join("\n")}`
+    const began = Date.now()
+    const map = tsPositionMapper(text)
+    const results = lines.map((_, i) => map(i + 3, 1))
+    expect(Date.now() - began).toBeLessThan(500)
+    // tsserver の3行目は、こちらの2行目(0始まりで1)
+    expect(results[0]).toEqual({ line: 1, character: 0 })
+    expect(results[19999]).toEqual({ line: 20000, character: 0 })
+    expect(map(3, 1)).toEqual(fromTsPosition(text, 3, 1))
+  })
+
   test("長い1行に多数の診断があっても、すぐに終わる", async () => {
     const s = setup(["--diag=static"])
     const line = "y".repeat(1_000_000)
