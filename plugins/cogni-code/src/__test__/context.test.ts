@@ -926,8 +926,8 @@ test("git が挙げないファイルを先に開いても、それを使う文�
   fs.writeFileSync(dep, "BREAK\n")
   expect(await diagnose(dep)).toEqual([])
   expect(await diagnose(a)).toEqual(["DEP"])
-  // 開く前に、対象の文書を、変わったファイルとして通知する
-  expect(w.changes()).toEqual([[["c.txt", 2]]])
+  // 開く前に、対象の文書を通知する。最初の呼び出しの後に変わったファイルは、作成として通知する
+  expect(w.changes()).toEqual([[["c.txt", 1]]])
   expect(watchAndOpen(w.logPath)).toEqual([
     "textDocument/didOpen",
     WATCH,
@@ -966,6 +966,31 @@ test("作ったばかりの、git が挙げないファイルを開く前に、�
   expect(await diagnose(dep)).toEqual([])
   expect(await diagnose(a)).toEqual([])
   expect(w.changes()).toEqual([[["c.txt", 1]]])
+})
+
+test("前からあるファイルを、git が挙げない名前へ移して開く前に、作成として通知する", async () => {
+  // rename では、ファイルの作成の時刻は変わらない
+  const w = watching(STALE_ON_OPEN)
+  fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "c.txt\nstaged.txt\n")
+  const { a, dep, diagnose } = dependents(w.c, w.repo.root)
+  const staged = path.join(w.repo.root, "staged.txt")
+  fs.renameSync(dep, staged)
+  expect(await diagnose(a)).toEqual(["MISSING"])
+  await sleep(20)
+  fs.renameSync(staged, dep)
+  expect(await diagnose(dep)).toEqual([])
+  expect(await diagnose(a)).toEqual([])
+  expect(w.changes()).toEqual([[["c.txt", 1]]])
+})
+
+test("最初の呼び出しより前から変わっていないファイルを開く前に、変更として通知する", async () => {
+  const w = watching(STALE_ON_OPEN)
+  fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "c.txt\n")
+  const { a, dep, diagnose } = dependents(w.c, w.repo.root)
+  await sleep(20)
+  expect(await diagnose(a)).toEqual([])
+  expect(await diagnose(dep)).toEqual([])
+  expect(w.changes()).toEqual([[["c.txt", 2]]])
 })
 
 test("言語サーバーの最初の呼び出しでは、対象の文書を通知しない", async () => {

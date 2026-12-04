@@ -39597,12 +39597,12 @@ var Context = class {
         const changed = changesTracked ? await this.notifyChanges(server) : [];
         const stale = firstCall !== void 0 && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES);
         if (stale) {
-          const born = await fs3.stat(workspace.file).then((stat2) => stat2.birthtimeMs).catch(() => 0);
+          const touched = await fs3.stat(workspace.file).then((stat2) => stat2.ctimeMs).catch(() => 0);
           server.notify(WATCHED_FILES, {
             changes: [
               {
                 uri: pathToFileURL2(workspace.file).href,
-                type: born >= firstCall ? CREATED : CHANGED
+                type: touched >= firstCall ? CREATED : CHANGED
               }
             ]
           });
