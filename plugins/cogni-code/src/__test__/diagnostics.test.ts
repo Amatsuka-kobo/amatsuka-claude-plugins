@@ -733,3 +733,89 @@ describe("想定しない応答", () => {
     }
   })
 })
+
+describe("prime", () => {
+  /** 順3のテスト用。登録を待つ間に通知が届くと、待ちの有無を見分けられない */
+  const push = (pushWaitMs: number): Timings => ({
+    ...T,
+    registrationMs: 20,
+    pushWaitMs,
+    pushBudgetMs: 5000
+  })
+  const prime = (
+    s: ReturnType<typeof setup>,
+    file: string,
+    remainingMs = 5000
+  ) =>
+    s.withDoc(file, async (doc) => {
+      const budget = { remainingMs }
+      const began = Date.now()
+      const result = await s.diagnostics.prime(doc, budget)
+      return { ...result, elapsed: Date.now() - began, budget }
+    })
+
+  test("順1で診断を要求し、結果を捨てる", async () => {
+    const s = setup(["--diag=static"])
+    const result = await prime(s, s.write("a.txt", "ERR"))
+    expect(result).toMatchObject({ method: "pull", ready: true })
+    expect(s.received("textDocument/diagnostic")).toHaveLength(1)
+  })
+
+  test("順2で診断を要求する", async () => {
+    const s = setup(["--diag=tsserver"])
+    const result = await prime(s, s.write("a.txt", "ERR"))
+    expect(result).toMatchObject({ method: "tsserver", ready: true })
+    expect(s.received("workspace/executeCommand")).toHaveLength(3)
+  })
+
+  test("順1の診断の要求が失敗しても、例外を投げない", async () => {
+    const replies = path.join(mkdir(), "replies.json")
+    fs.writeFileSync(
+      replies,
+      JSON.stringify({
+        "textDocument/diagnostic": [
+          { error: { code: -32603, message: "boom" } }
+        ]
+      })
+    )
+    const s = setup(["--diag=static", `--replies=${replies}`])
+    const result = await prime(s, s.write("a.txt", "ERR"))
+    expect(result).toMatchObject({ method: "pull", ready: false })
+  })
+
+  test("順3で文書を初めて開いた呼び出しでは、最初の通知を待つ", async () => {
+    const s = setup(["--diag=push", "--diag-delay=300"], push(2000))
+    const result = await prime(s, s.write("a.txt", "ERR"))
+    expect(result).toMatchObject({ method: "push", ready: true })
+    expect(result.elapsed).toBeGreaterThanOrEqual(250)
+  })
+
+  test("順3で通知が届かなければ、開き直さずに ready を偽にする", async () => {
+    const s = setup(["--diag=push", "--diag-delay=5000"], push(150))
+    const file = s.write("a.txt", "ERR")
+    const result = await prime(s, file)
+    expect(result).toMatchObject({ method: "push", ready: false })
+    expect(result.elapsed).toBeGreaterThanOrEqual(130)
+    expect(result.elapsed).toBeLessThan(400)
+    expect(result.budget.remainingMs).toBeLessThanOrEqual(5000 - 130)
+    expect(s.received("textDocument/didClose")).toHaveLength(0)
+    // 開いたままの文書では、待たない
+    const again = await prime(s, file)
+    expect(again).toMatchObject({ method: "push", ready: true })
+    expect(again.elapsed).toBeLessThan(50)
+  })
+
+  test("順3の待ちの途中で言語サーバーが終了したら、エラーにする", async () => {
+    const s = setup(["--diag=push", "--diag-delay=5000"], push(2000))
+    const file = s.write("a.txt", "ERR")
+    const failed = s
+      .withDoc(file, async (doc) => {
+        setTimeout(() => process.kill(doc.server.pid, "SIGKILL"), 80)
+        return s.diagnostics.prime(doc, { remainingMs: 5000 })
+      })
+      .catch((e: unknown) => e)
+    const err = await failed
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).message).toContain("終了した")
+  })
+})

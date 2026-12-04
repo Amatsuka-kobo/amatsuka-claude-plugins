@@ -1054,3 +1054,285 @@ describe("診断の通知の記録", () => {
     expect(Date.now() - began).toBeLessThan(2000)
   })
 })
+
+describe("偽の言語サーバーの、シンボルを調べる操作", () => {
+  const TEXT = "def foo\n  def bar\nfoo()\n"
+  const at = (uri: string, line: number, character: number) => ({
+    textDocument: { uri },
+    position: { line, character }
+  })
+  type Hover = { contents: { value: string } } | null
+
+  test("--lsp=hover で、hover に対応すると示し、位置の語を返す", async () => {
+    const { server, root } = await start(["--lsp=hover"])
+    const caps = server.capabilities as Record<string, unknown>
+    expect(caps.hoverProvider).toBe(true)
+    expect(caps.definitionProvider).toBeUndefined()
+    const { uri } = await server.sync(
+      write(root, "a.txt", TEXT),
+      "plaintext",
+      TEXT
+    )
+    const hover = await server.request<Hover>(
+      "textDocument/hover",
+      at(uri, 2, 1)
+    )
+    expect(hover?.contents.value).toBe("type of foo\n\ndoc line")
+  })
+
+  test("--hover-loading=1 で、最初の hover にだけ (loading...) を付ける", async () => {
+    const { server, root } = await start(["--lsp=all", "--hover-loading=1"])
+    const { uri } = await server.sync(
+      write(root, "a.txt", TEXT),
+      "plaintext",
+      TEXT
+    )
+    const ask = () => server.request<Hover>("textDocument/hover", at(uri, 2, 1))
+    expect((await ask())?.contents.value.startsWith("(loading...)\n")).toBe(
+      true
+    )
+    expect((await ask())?.contents.value).not.toContain("(loading...)")
+  })
+
+  test("--replies で、応答を順に差し替え、最後の応答を繰り返す", async () => {
+    const replies = path.join(mkdir(), "replies.json")
+    fs.writeFileSync(
+      replies,
+      JSON.stringify({
+        "textDocument/hover": [
+          { result: null },
+          { error: { code: -32603, message: "boom" } }
+        ]
+      })
+    )
+    const { server, root } = await start(["--lsp=all", `--replies=${replies}`])
+    const { uri } = await server.sync(
+      write(root, "a.txt", TEXT),
+      "plaintext",
+      TEXT
+    )
+    const ask = () => server.request<Hover>("textDocument/hover", at(uri, 2, 1))
+    expect(await ask()).toBeNull()
+    await expect(ask()).rejects.toThrow("boom")
+    await expect(ask()).rejects.toThrow("boom")
+    // 差し替えていない method は、既定の応答を返す
+    const defs = await server.request<unknown[]>(
+      "textDocument/definition",
+      at(uri, 2, 1)
+    )
+    expect(defs).toHaveLength(1)
+  })
+
+  test("定義・参照・シンボル・呼び出しの階層の、既定の応答を返す", async () => {
+    const { server, root } = await start(["--lsp=all", "--refs=2"])
+    const { uri } = await server.sync(
+      write(root, "a.txt", TEXT),
+      "plaintext",
+      TEXT
+    )
+    const range = (line: number, start: number, end: number) => ({
+      start: { line, character: start },
+      end: { line, character: end }
+    })
+    expect(
+      await server.request("textDocument/definition", at(uri, 2, 1))
+    ).toEqual([{ uri, range: range(0, 4, 7) }])
+    expect(
+      await server.request("textDocument/references", {
+        ...at(uri, 2, 1),
+        context: { includeDeclaration: true }
+      })
+    ).toEqual([
+      { uri, range: range(0, 4, 7) },
+      { uri, range: range(2, 0, 3) },
+      { uri, range: range(0, 0, 1) },
+      { uri, range: range(0, 0, 1) }
+    ])
+    const symbols = await server.request<
+      { name: string; children: { name: string }[] }[]
+    >("textDocument/documentSymbol", { textDocument: { uri } })
+    expect(symbols.map((x) => x.name)).toEqual(["foo"])
+    expect(symbols[0].children.map((x) => x.name)).toEqual(["bar"])
+    expect(await server.request("workspace/symbol", { query: "ba" })).toEqual([
+      { name: "bar", kind: 12, location: { uri, range: range(1, 6, 9) } }
+    ])
+    const items = await server.request<{ name: string }[]>(
+      "textDocument/prepareCallHierarchy",
+      at(uri, 2, 1)
+    )
+    expect(items.map((x) => x.name)).toEqual(["foo"])
+    const incoming = await server.request<
+      { from: { name: string }; fromRanges: unknown[] }[]
+    >("callHierarchy/incomingCalls", { item: items[0] })
+    expect(incoming[0].from.name).toBe("caller_of_foo")
+    expect(incoming[0].fromRanges).toEqual([range(2, 0, 3)])
+    const outgoing = await server.request<{ to: { name: string } }[]>(
+      "callHierarchy/outgoingCalls",
+      { item: items[0] }
+    )
+    expect(outgoing[0].to.name).toBe("callee_of_foo")
+  })
+})
+
+describe("差分の同期を宣言した言語サーバー", () => {
+  const range = (endLine: number, endCharacter: number) => ({
+    start: { line: 0, character: 0 },
+    end: { line: endLine, character: endCharacter }
+  })
+
+  test("変更を、古い内容の全体を範囲にして送る", async () => {
+    // 実測では、vtsls が、全文だけの変更を受けて終了することがある
+    for (const flag of [
+      "--sync=incremental",
+      "--sync=incremental --sync=number"
+    ]) {
+      const { server, root, log } = await start([
+        ...flag.split(" "),
+        "--diag=static"
+      ])
+      const a = write(
+        root,
+        "a.txt",
+        `one\r\nあ${String.fromCodePoint(0x1f600)}`
+      )
+      await server.sync(
+        a,
+        "plaintext",
+        `one\r\nあ${String.fromCodePoint(0x1f600)}`
+      )
+      await server.sync(a, "plaintext", "x\n")
+      await server.sync(a, "plaintext", "")
+      await server.sync(a, "plaintext", "last")
+      await server.request("test/echo", null)
+      expect(
+        received(log(), "textDocument/didChange").map((p) => p.contentChanges),
+        flag
+      ).toEqual([
+        // 2行目は「あ」と絵文字で、UTF-16 では3
+        [{ range: range(1, 3), text: "x\n" }],
+        [{ range: range(1, 0), text: "" }],
+        [{ range: range(0, 0), text: "last" }]
+      ])
+    }
+  })
+
+  test("範囲つきの変更の後も、言語サーバーの持つ内容が、送った内容と同じになる", async () => {
+    const { server, root } = await start([
+      "--sync=incremental",
+      "--diag=static"
+    ])
+    const a = write(root, "a.txt", "ERR\nok\n")
+    const { uri } = await server.sync(a, "plaintext", "ERR\nok\n")
+    await server.sync(a, "plaintext", "ok\nWARN here\n")
+    const report = await server.request<{ items: { message: string }[] }>(
+      "textDocument/diagnostic",
+      { textDocument: { uri } }
+    )
+    expect(report.items.map((i) => i.message)).toEqual(["bad: WARN here"])
+  })
+
+  test("行の区切りに数えられることのある文字を含む文書は、範囲を計算せずに、閉じて開き直す", async () => {
+    // tsserver は、U+2028 と U+2029 も行の区切りに数える。こちらの行の数え方で範囲を計算すると、古い行が残る
+    const marks = [0x2028, 0x2029, 0x85, 0x0b, 0x0c].map((n) =>
+      String.fromCodePoint(n)
+    )
+    for (const mark of marks) {
+      const { server, root, log } = await start([
+        "--sync=incremental",
+        "--line-breaks=unicode",
+        "--diag=static"
+      ])
+      const before = `x${mark}y\nWARN old\n`
+      const a = write(root, "a.txt", before)
+      const { uri } = await server.sync(a, "plaintext", before)
+      const second = await server.sync(a, "plaintext", "ok\n")
+      const report = await server.request<{ items: unknown[] }>(
+        "textDocument/diagnostic",
+        { textDocument: { uri } }
+      )
+      expect(report.items, mark.codePointAt(0)?.toString(16)).toEqual([])
+      expect(received(log(), "textDocument/didChange")).toEqual([])
+      expect(received(log(), "textDocument/didClose")).toHaveLength(1)
+      const opens = received(log(), "textDocument/didOpen")
+      expect(opens).toHaveLength(2)
+      expect(opens[1].textDocument).toMatchObject({ version: 2, text: "ok\n" })
+      expect(second.version).toBe(2)
+      // 開き直した後の内容は、範囲つきの変更で送れる
+      await server.sync(a, "plaintext", "ERR\n")
+      await server.request("test/echo", null)
+      expect(received(log(), "textDocument/didChange")).toHaveLength(1)
+    }
+  })
+
+  test("開き直した文書は、開き直した文書として扱い、古い通知の記録を持たない", async () => {
+    const mark = String.fromCodePoint(0x0c)
+    const { server, root } = await start(["--sync=incremental", "--diag=push"])
+    const before = `ERR${mark}x\n`
+    const a = write(root, "a.txt", before)
+    await server.sync(a, "plaintext", before)
+    await until(() => server.published(a) !== undefined)
+    expect(server.documentState(a)?.reopened).toBe(false)
+    await server.sync(a, "plaintext", "ok\n")
+    expect(server.documentState(a)).toMatchObject({
+      version: 2,
+      reopened: true
+    })
+    // 開き直す前の内容への通知を、持ち越さない
+    const published = server.published(a)
+    expect(published === undefined || published.version === 2).toBe(true)
+  })
+
+  test("CR だけの改行を含む文書も、範囲を計算せずに、開き直す", async () => {
+    // CR を行の区切りに数えない言語サーバーでは、CR も数えて計算した範囲の終わりが、文書の外になる
+    const { server, root, log } = await start([
+      "--sync=incremental",
+      "--diag=static"
+    ])
+    const a = write(root, "a.txt", "one\rtwo\n")
+    await server.sync(a, "plaintext", "one\rtwo\n")
+    await server.sync(a, "plaintext", "x\r\ny\r")
+    await server.sync(a, "plaintext", "p\r\nq\n")
+    await server.sync(a, "plaintext", "z\n")
+    await server.request("test/echo", null)
+    // 1回目と2回目の書き換えは、古い内容が CR だけの改行を含むので、開き直す。
+    // 3回目は、古い内容が CR LF と LF だけなので、範囲つきの変更で送る
+    expect(received(log(), "textDocument/didOpen")).toHaveLength(3)
+    expect(
+      received(log(), "textDocument/didChange").map((p) => p.contentChanges)
+    ).toEqual([
+      [
+        {
+          range: {
+            start: { line: 0, character: 0 },
+            end: { line: 2, character: 0 }
+          },
+          text: "z\n"
+        }
+      ]
+    ])
+  })
+
+  test("全文の同期を宣言した言語サーバーでは、行の区切りに数えられる文字があっても、開き直さない", async () => {
+    const mark = String.fromCodePoint(0x2028)
+    const { server, root, log } = await start(["--diag=static"])
+    const a = write(root, "a.txt", `x${mark}y`)
+    await server.sync(a, "plaintext", `x${mark}y`)
+    await server.sync(a, "plaintext", "two")
+    await server.request("test/echo", null)
+    expect(received(log(), "textDocument/didClose")).toEqual([])
+    expect(
+      received(log(), "textDocument/didChange").map((p) => p.contentChanges)
+    ).toEqual([[{ text: "two" }]])
+  })
+
+  test("全文の同期を宣言した言語サーバーには、全文だけを送る", async () => {
+    const { server, root, log } = await start(["--diag=static"])
+    const a = write(root, "a.txt", "one")
+    await server.sync(a, "plaintext", "one")
+    await server.sync(a, "plaintext", "two")
+    await server.request("test/echo", null)
+    expect(
+      received(log(), "textDocument/didChange").map((p) => p.contentChanges)
+    ).toEqual([[{ text: "two" }]])
+  })
+})

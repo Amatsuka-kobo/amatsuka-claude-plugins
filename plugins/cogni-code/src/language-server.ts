@@ -60,6 +60,30 @@ const STDERR_TAIL_LINES = 20
 /** 標準エラー出力の1行のうち、保持する末尾の文字数 */
 const STDERR_LINE_CHARS = 8192
 const MAX_OPEN_DOCUMENTS = 50
+/** CR と LF のほかに、行の区切りに数える言語サーバーがある文字。VT・FF・FS・GS・RS・NEL・LS・PS */
+const AMBIGUOUS_BREAKS = new Set([
+  0x0b, 0x0c, 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029
+])
+
+const CARRIAGE_RETURN = 0x0d
+const LINE_FEED = 0x0a
+
+/**
+ * text が、行の区切りに数えるかどうかが言語サーバーで分かれる文字を含むか。
+ * 実測では、tsserver が U+2028 と U+2029 を数える。
+ * CR だけの改行も含める。CR は LSP の仕様で行の区切りだが、LF だけを数える言語サーバーでは確かめていない。
+ * CR も数えて計算した範囲の終わりは、LF だけを数える言語サーバーでは、文書の外になる
+ */
+export function hasAmbiguousBreaks(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (AMBIGUOUS_BREAKS.has(code)) return true
+    if (code === CARRIAGE_RETURN && text.charCodeAt(i + 1) !== LINE_FEED)
+      return true
+  }
+  return false
+}
+
 /** 通知の uri からパスを引いた結果を持つ数 */
 const MAX_RESOLVED_URIS = 1000
 const MAX_RETRIES = 3
@@ -407,7 +431,7 @@ export class LanguageServer {
       }
     }
     this.assertAlive()
-    // 手順2と3: 対象の文書を開くか、変わっていれば全文を送る
+    // 手順2と3: 対象の文書を開くか、変わっていれば変更を送る
     const existing = this.documents.get(file)
     let opened = false
     if (!existing) {
@@ -564,13 +588,58 @@ export class LanguageServer {
     return version
   }
 
+  /** 言語サーバーが、差分の同期(TextDocumentSyncKind.Incremental)を宣言しているか */
+  private get incremental(): boolean {
+    const sync = this.capabilitiesValue.textDocumentSync
+    const kind = typeof sync === "object" && sync !== null ? sync.change : sync
+    return kind === 2
+  }
+
+  /**
+   * 文書を閉じて、新しい内容で開き直す。範囲を計算しないので、行の数え方が言語サーバーと違っても、内容がずれない。
+   * 順3の規則では、開き直した文書として扱う
+   */
+  private reopen(file: string, doc: OpenDocument, text: string): void {
+    this.connection.notify("textDocument/didClose", {
+      textDocument: { uri: doc.uri }
+    })
+    this.publishedByFile.delete(file)
+    doc.text = text
+    doc.sentAfterSeq = this.publishSeq
+    doc.reopened = true
+    this.connection.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: doc.uri,
+        languageId: doc.languageId,
+        version: this.nextVersion(file),
+        text
+      }
+    })
+    this.saved(doc.uri, text)
+  }
+
   private change(file: string, doc: OpenDocument, text: string): void {
+    // 範囲の終わりは、こちらの行の数え方(CR LF・CR・LF)で計算する。
+    // 古い内容が、言語サーバーによっては行の区切りに数える文字を含むと、範囲がずれて、古い行が残る。
+    // 実測では、tsserver が U+2028 と U+2029 を行の区切りに数える
+    if (this.incremental && hasAmbiguousBreaks(doc.text)) {
+      this.reopen(file, doc, text)
+      return
+    }
+    // 差分の同期を宣言した言語サーバーには、古い内容の全体を範囲にして送る。
+    // 実測では、vtsls が、2つの文書を開いた状態で全文だけの変更を受けると、終了する
+    const lines = doc.text.split(/\r\n|\r|\n/)
+    const whole = {
+      start: { line: 0, character: 0 },
+      end: { line: lines.length - 1, character: lines[lines.length - 1].length }
+    }
+    const change = this.incremental ? { range: whole, text } : { text }
     doc.text = text
     doc.sentAfterSeq = this.publishSeq
     doc.reopened = false
     this.connection.notify("textDocument/didChange", {
       textDocument: { uri: doc.uri, version: this.nextVersion(file) },
-      contentChanges: [{ text }]
+      contentChanges: [change]
     })
     this.saved(doc.uri, text)
   }

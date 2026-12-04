@@ -450,11 +450,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names, constants3) {
+      optimizeNames(names, constants4) {
         if (!names[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names, constants3);
+          this.rhs = optimizeExpr(this.rhs, names, constants4);
         return this;
       }
       get names() {
@@ -474,10 +474,10 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names, constants3) {
+      optimizeNames(names, constants4) {
         if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names, constants3);
+        this.rhs = optimizeExpr(this.rhs, names, constants4);
         return this;
       }
       get names() {
@@ -553,8 +553,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names, constants3) {
-        this.code = optimizeExpr(this.code, names, constants3);
+      optimizeNames(names, constants4) {
+        this.code = optimizeExpr(this.code, names, constants4);
         return this;
       }
       get names() {
@@ -586,12 +586,12 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names, constants3) {
+      optimizeNames(names, constants4) {
         const { nodes } = this;
         let i = nodes.length;
         while (i--) {
           const n = nodes[i];
-          if (n.optimizeNames(names, constants3))
+          if (n.optimizeNames(names, constants4))
             continue;
           subtractNames(names, n.names);
           nodes.splice(i, 1);
@@ -656,12 +656,12 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names, constants3) {
+      optimizeNames(names, constants4) {
         var _a3;
-        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants3);
-        if (!(super.optimizeNames(names, constants3) || this.else))
+        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants4);
+        if (!(super.optimizeNames(names, constants4) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names, constants3);
+        this.condition = optimizeExpr(this.condition, names, constants4);
         return this;
       }
       get names() {
@@ -690,10 +690,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names, constants3) {
-        if (!super.optimizeNames(names, constants3))
+      optimizeNames(names, constants4) {
+        if (!super.optimizeNames(names, constants4))
           return;
-        this.iteration = optimizeExpr(this.iteration, names, constants3);
+        this.iteration = optimizeExpr(this.iteration, names, constants4);
         return this;
       }
       get names() {
@@ -735,10 +735,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names, constants3) {
-        if (!super.optimizeNames(names, constants3))
+      optimizeNames(names, constants4) {
+        if (!super.optimizeNames(names, constants4))
           return;
-        this.iterable = optimizeExpr(this.iterable, names, constants3);
+        this.iterable = optimizeExpr(this.iterable, names, constants4);
         return this;
       }
       get names() {
@@ -789,11 +789,11 @@ var require_codegen = __commonJS({
         (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNodes();
         return this;
       }
-      optimizeNames(names, constants3) {
+      optimizeNames(names, constants4) {
         var _a3, _b;
-        super.optimizeNames(names, constants3);
-        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants3);
-        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants3);
+        super.optimizeNames(names, constants4);
+        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants4);
+        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants4);
         return this;
       }
       get names() {
@@ -1105,7 +1105,7 @@ var require_codegen = __commonJS({
       return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
     }
     __name(addExprNames, "addExprNames");
-    function optimizeExpr(expr, names, constants3) {
+    function optimizeExpr(expr, names, constants4) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -1120,7 +1120,7 @@ var require_codegen = __commonJS({
         return items;
       }, []));
       function replaceName(n) {
-        const c = constants3[n.str];
+        const c = constants4[n.str];
         if (c === void 0 || names[n.str] !== 1)
           return n;
         delete names[n.str];
@@ -1128,7 +1128,7 @@ var require_codegen = __commonJS({
       }
       __name(replaceName, "replaceName");
       function canOptimize(e) {
-        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants3[c.str] !== void 0);
+        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants4[c.str] !== void 0);
       }
       __name(canOptimize, "canOptimize");
     }
@@ -3500,8 +3500,8 @@ var require_utils = __commonJS({
       return ind;
     }
     __name(findToken, "findToken");
-    function removeDotSegments(path5) {
-      let input2 = path5;
+    function removeDotSegments(path6) {
+      let input2 = path6;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3764,8 +3764,8 @@ var require_schemes = __commonJS({
         wsComponent.secure = void 0;
       }
       if (wsComponent.resourceName) {
-        const [path5, query] = wsComponent.resourceName.split("?");
-        wsComponent.path = path5 && path5 !== "/" ? path5 : void 0;
+        const [path6, query] = wsComponent.resourceName.split("?");
+        wsComponent.path = path6 && path6 !== "/" ? path6 : void 0;
         wsComponent.query = query;
         wsComponent.resourceName = void 0;
       }
@@ -4624,7 +4624,7 @@ var require_core = __commonJS({
       errorsText(errors = this.errors, { separator = ", ", dataVar = "data" } = {}) {
         if (!errors || errors.length === 0)
           return "No errors";
-        return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text, msg) => text + separator + msg);
+        return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text2, msg) => text2 + separator + msg);
       }
       $dataMetaSchema(metaSchema, keywordsJsonPointers) {
         const rules = this.RULES.all;
@@ -7293,7 +7293,7 @@ var require_dist = __commonJS({
 });
 
 // src/server.ts
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/helpers/util.js
 var util;
@@ -7676,8 +7676,8 @@ __name(getErrorMap, "getErrorMap");
 
 // ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = /* @__PURE__ */ __name((params) => {
-  const { data, path: path5, errorMaps, issueData } = params;
-  const fullPath = [...path5, ...issueData.path || []];
+  const { data, path: path6, errorMaps, issueData } = params;
+  const fullPath = [...path6, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7799,11 +7799,11 @@ var ParseInputLazyPath = class {
   static {
     __name(this, "ParseInputLazyPath");
   }
-  constructor(parent, value, path5, key) {
+  constructor(parent, value, path6, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path5;
+    this._path = path6;
     this._key = key;
   }
   get path() {
@@ -11910,10 +11910,10 @@ function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
 __name(cloneDef, "cloneDef");
-function getElementAtPath(obj, path5) {
-  if (!path5)
+function getElementAtPath(obj, path6) {
+  if (!path6)
     return obj;
-  return path5.reduce((acc, key) => acc?.[key], obj);
+  return path6.reduce((acc, key) => acc?.[key], obj);
 }
 __name(getElementAtPath, "getElementAtPath");
 function promiseAllObject(promisesObj) {
@@ -12279,11 +12279,11 @@ function explicitlyAborted(x, startIndex = 0) {
   return false;
 }
 __name(explicitlyAborted, "explicitlyAborted");
-function prefixIssues(path5, issues) {
+function prefixIssues(path6, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path5);
+    iss.path.unshift(path6);
     return iss;
   });
 }
@@ -12780,16 +12780,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 __name(flattenError, "flattenError");
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = /* @__PURE__ */ __name((error63, path5 = []) => {
+  const processError = /* @__PURE__ */ __name((error63, path6 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path5, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12829,17 +12829,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 __name(formatError, "formatError");
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = /* @__PURE__ */ __name((error63, path5 = []) => {
+  const processError = /* @__PURE__ */ __name((error63, path6 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path5, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12879,8 +12879,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 __name(treeifyError, "treeifyError");
 function toDotPath(_path) {
   const segs = [];
-  const path5 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path5) {
+  const path6 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path6) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -14730,7 +14730,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def2) => {
     }
     return propValues;
   });
-  const isObject3 = isObject;
+  const isObject5 = isObject;
   const catchall = def2.catchall;
   let value;
   const memo2 = globalConfig.memoizer;
@@ -14738,7 +14738,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def2) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject3(input2)) {
+    if (!isObject5(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -14874,7 +14874,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def2) =
     return doc.compile();
   }, "generateFastpass");
   let fastpass;
-  const isObject3 = isObject;
+  const isObject5 = isObject;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -14883,7 +14883,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def2) =
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject3(input2)) {
+    if (!isObject5(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -20617,8 +20617,8 @@ function ko_default() {
 __name(ko_default, "default");
 
 // ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/lt.js
-var capitalizeFirstCharacter = /* @__PURE__ */ __name((text) => {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+var capitalizeFirstCharacter = /* @__PURE__ */ __name((text2) => {
+  return text2.charAt(0).toUpperCase() + text2.slice(1);
 }, "capitalizeFirstCharacter");
 function getUnitTypeFromNumber(number4) {
   const abs = Math.abs(number4);
@@ -28830,11 +28830,11 @@ function normalizeObjectSchema(schema) {
   return void 0;
 }
 __name(normalizeObjectSchema, "normalizeObjectSchema");
-function getDotPath(path5) {
-  if (path5.length === 0) {
+function getDotPath(path6) {
+  if (path6.length === 0) {
     return "object root";
   }
-  return path5.reduce((acc, seg, index) => {
+  return path6.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -31173,13 +31173,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path5 = ref.slice(1).split("/").filter(Boolean);
-  if (path5.length === 0) {
+  const path6 = ref.slice(1).split("/").filter(Boolean);
+  if (path6.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path5[0] === defsKey) {
-    const key = path5[1] === void 0 ? void 0 : decodeJSONPointerSegment(path5[1]);
+  if (path6[0] === defsKey) {
+    const key = path6[1] === void 0 ? void 0 : decodeJSONPointerSegment(path6[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -37512,9 +37512,9 @@ function unreadableNote(configs) {
 }
 __name(unreadableNote, "unreadableNote");
 var ConfigError = class extends Error {
-  constructor(path5, reason) {
-    super(`${path5}: ${reason}`);
-    this.path = path5;
+  constructor(path6, reason) {
+    super(`${path6}: ${reason}`);
+    this.path = path6;
     this.reason = reason;
     this.name = "ConfigError";
   }
@@ -37645,14 +37645,14 @@ var serverSchema = external_exports.object({
 });
 var fileSchema = external_exports.object({ lspServers: external_exports.record(external_exports.string(), serverSchema) });
 var MAX_CONFIG_BYTES = 1024 * 1024;
-async function readConfigText(path5) {
+async function readConfigText(path6) {
   const handle = await open2(
-    path5,
+    path6,
     constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
   );
   try {
     const stat2 = await handle.stat();
-    if (!stat2.isFile()) throw new ConfigError(path5, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044");
+    if (!stat2.isFile()) throw new ConfigError(path6, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044");
     const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -37666,7 +37666,7 @@ async function readConfigText(path5) {
       length += bytesRead;
     }
     if (length > MAX_CONFIG_BYTES)
-      throw new ConfigError(path5, "1MiB \u3092\u8D85\u3048\u3066\u3044\u308B");
+      throw new ConfigError(path6, "1MiB \u3092\u8D85\u3048\u3066\u3044\u308B");
     return buffer.toString("utf8", 0, length);
   } finally {
     await handle.close();
@@ -37695,29 +37695,29 @@ function shapeReason(error62) {
   return rest > 0 ? `${shown.join("; ")}; \u307B\u304B${rest}\u4EF6` : shown.join("; ");
 }
 __name(shapeReason, "shapeReason");
-async function readConfig(path5, source) {
-  let text;
+async function readConfig(path6, source) {
+  let text2;
   try {
-    text = await readConfigText(path5);
+    text2 = await readConfigText(path6);
   } catch (e) {
     if (e instanceof ConfigError) throw e;
     const code = e.code;
     if (code === "ENOENT" || code === "ENOTDIR") return null;
-    throw new ConfigError(path5, `\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${e.message}`);
+    throw new ConfigError(path6, `\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${e.message}`);
   }
   let json2;
   try {
-    json2 = JSON.parse(text);
+    json2 = JSON.parse(text2);
   } catch {
-    throw new ConfigError(path5, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
+    throw new ConfigError(path6, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
   }
   let parsed;
   try {
     parsed = fileSchema.safeParse(json2);
   } catch {
-    throw new ConfigError(path5, "\u5B9A\u7FA9\u306E\u5F62\u3092\u691C\u67FB\u3067\u304D\u306A\u3044");
+    throw new ConfigError(path6, "\u5B9A\u7FA9\u306E\u5F62\u3092\u691C\u67FB\u3067\u304D\u306A\u3044");
   }
-  if (!parsed.success) throw new ConfigError(path5, shapeReason(parsed.error));
+  if (!parsed.success) throw new ConfigError(path6, shapeReason(parsed.error));
   const definitions = Object.entries(parsed.data.lspServers).map(
     ([name, s]) => ({
       name,
@@ -37729,7 +37729,7 @@ async function readConfig(path5, source) {
       ...s.settings === void 0 ? {} : { settings: s.settings },
       ...s.startupTimeout === void 0 ? {} : { startupTimeout: s.startupTimeout },
       source,
-      sourcePath: path5
+      sourcePath: path6
     })
   );
   for (const definition of definitions) {
@@ -37737,7 +37737,7 @@ async function readConfig(path5, source) {
       canonicalDefinition(definition);
     } catch (e) {
       if (!(e instanceof TooDeepError)) throw e;
-      throw new ConfigError(path5, "\u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B\u5B9A\u7FA9\u304C\u3042\u308B");
+      throw new ConfigError(path6, "\u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B\u5B9A\u7FA9\u304C\u3042\u308B");
     }
   }
   return definitions;
@@ -37745,9 +37745,9 @@ async function readConfig(path5, source) {
 __name(readConfig, "readConfig");
 async function loadAll(locations) {
   const unreadableConfigs = [];
-  const readProject = /* @__PURE__ */ __name(async (path5, source) => {
+  const readProject = /* @__PURE__ */ __name(async (path6, source) => {
     try {
-      return await readConfig(path5, source);
+      return await readConfig(path6, source);
     } catch (e) {
       if (!(e instanceof ConfigError)) throw e;
       unreadableConfigs.push({ path: e.path, reason: e.reason });
@@ -37894,9 +37894,9 @@ function takeTail(parts, max) {
 }
 __name(takeTail, "takeTail");
 function shownCommand(command) {
-  const quoted = ascii(command);
-  const inner = quoted.slice(1, -1);
-  if (inner.length <= COMMAND_CHARS + OMIT_MARK_CHARS) return quoted;
+  const quoted2 = ascii(command);
+  const inner = quoted2.slice(1, -1);
+  if (inner.length <= COMMAND_CHARS + OMIT_MARK_CHARS) return quoted2;
   const parts = units(inner);
   const head = takeHead(parts, COMMAND_HEAD_CHARS);
   const tail = takeTail(parts, COMMAND_CHARS - COMMAND_HEAD_CHARS);
@@ -38034,15 +38034,15 @@ var Approvals = class {
   }
   /** 記録を読む。無ければ0件。読めない・形が違うときは、壊れた記録として0件 */
   async read() {
-    let text;
+    let text2;
     try {
-      text = await readFile(this.storePath, "utf8");
+      text2 = await readFile(this.storePath, "utf8");
     } catch (e) {
       const missing = e.code === "ENOENT";
       return { approved: {}, broken: !missing };
     }
     try {
-      const json2 = JSON.parse(text);
+      const json2 = JSON.parse(text2);
       const approved = json2?.approved;
       if (approved !== null && typeof approved === "object" && !Array.isArray(approved))
         return { approved, broken: false };
@@ -38256,7 +38256,7 @@ async function takeSnapshot(root, gitMs) {
     return void 0;
   }
   let head = "";
-  const listed = [];
+  const listed2 = [];
   const inHead = /* @__PURE__ */ new Set();
   const notInHead = /* @__PURE__ */ new Set();
   const pathAfter = /* @__PURE__ */ __name((entry, count) => path2.join(root, entry.split(" ").slice(count).join(" ")), "pathAfter");
@@ -38272,7 +38272,7 @@ async function takeSnapshot(root, gitMs) {
     if (kind === "?") {
       if (entry.endsWith("/")) continue;
       const file2 = path2.join(root, entry.slice(2));
-      listed.push(file2);
+      listed2.push(file2);
       notInHead.add(file2);
       continue;
     }
@@ -38282,28 +38282,28 @@ async function takeSnapshot(root, gitMs) {
     if (fields[2]?.startsWith("S")) continue;
     if (kind === "1") {
       const file2 = pathAfter(entry, 8);
-      listed.push(file2);
+      listed2.push(file2);
       if (ZERO_OBJECT.test(fields[6])) notInHead.add(file2);
       else inHead.add(file2);
     } else if (kind === "2") {
       const file2 = pathAfter(entry, 9);
-      listed.push(file2);
+      listed2.push(file2);
       notInHead.add(file2);
       if (original) {
         const old = path2.join(root, original);
-        listed.push(old);
+        listed2.push(old);
         inHead.add(old);
       }
     } else {
       const file2 = pathAfter(entry, 10);
-      listed.push(file2);
+      listed2.push(file2);
       if (ZERO_OBJECT.test(fields[8])) notInHead.add(file2);
       else inHead.add(file2);
     }
   }
   const paths = /* @__PURE__ */ new Map();
   await Promise.all(
-    listed.map(async (file2) => {
+    listed2.map(async (file2) => {
       paths.set(file2, await mtimeOf(file2));
     })
   );
@@ -38312,12 +38312,12 @@ async function takeSnapshot(root, gitMs) {
 }
 __name(takeSnapshot, "takeSnapshot");
 async function filesIn(root, rev, gitMs) {
-  const listed = await runGit(
+  const listed2 = await runGit(
     root,
     ["ls-tree", "-r", "--name-only", "-z", rev],
     gitMs
   );
-  return listed.split("\0").filter(Boolean).map((relative2) => path2.join(root, relative2));
+  return listed2.split("\0").filter(Boolean).map((relative2) => path2.join(root, relative2));
 }
 __name(filesIn, "filesIn");
 async function committedChanges(root, from, to, gitMs) {
@@ -38656,6 +38656,28 @@ var ServerExitedError = class extends Error {
 var STDERR_TAIL_LINES = 20;
 var STDERR_LINE_CHARS = 8192;
 var MAX_OPEN_DOCUMENTS = 50;
+var AMBIGUOUS_BREAKS = /* @__PURE__ */ new Set([
+  11,
+  12,
+  28,
+  29,
+  30,
+  133,
+  8232,
+  8233
+]);
+var CARRIAGE_RETURN = 13;
+var LINE_FEED = 10;
+function hasAmbiguousBreaks(text2) {
+  for (let i = 0; i < text2.length; i++) {
+    const code = text2.charCodeAt(i);
+    if (AMBIGUOUS_BREAKS.has(code)) return true;
+    if (code === CARRIAGE_RETURN && text2.charCodeAt(i + 1) !== LINE_FEED)
+      return true;
+  }
+  return false;
+}
+__name(hasAmbiguousBreaks, "hasAmbiguousBreaks");
 var MAX_RESOLVED_URIS = 1e3;
 var MAX_RETRIES = 3;
 var CONTENT_MODIFIED = -32801;
@@ -38904,7 +38926,7 @@ ${stderr.text()}`);
     return this.progressDepth > 0;
   }
   /** 設計書の同期の手順1〜4 */
-  async sync(file2, languageId, text) {
+  async sync(file2, languageId, text2) {
     this.assertAlive();
     let sentAny = false;
     for (const [openFile, doc] of [...this.documents]) {
@@ -38932,22 +38954,22 @@ ${stderr.text()}`);
       this.documents.set(file2, {
         uri: uri2,
         languageId,
-        text,
+        text: text2,
         usedAt: ++this.useCounter,
         sentAfterSeq: this.publishSeq,
         reopened: this.wasJustClosed(file2)
       });
       this.openByUri.set(uri2, file2);
       this.connection.notify("textDocument/didOpen", {
-        textDocument: { uri: uri2, languageId, version: version2, text }
+        textDocument: { uri: uri2, languageId, version: version2, text: text2 }
       });
-      this.saved(uri2, text);
+      this.saved(uri2, text2);
       opened = true;
       sentAny = true;
     } else {
       existing.usedAt = ++this.useCounter;
-      if (existing.text !== text) {
-        this.change(file2, existing, text);
+      if (existing.text !== text2) {
+        this.change(file2, existing, text2);
         sentAny = true;
       }
     }
@@ -39061,15 +39083,53 @@ ${stderr.text()}`);
     this.versions.set(file2, version2);
     return version2;
   }
-  change(file2, doc, text) {
-    doc.text = text;
+  /** 言語サーバーが、差分の同期(TextDocumentSyncKind.Incremental)を宣言しているか */
+  get incremental() {
+    const sync = this.capabilitiesValue.textDocumentSync;
+    const kind = typeof sync === "object" && sync !== null ? sync.change : sync;
+    return kind === 2;
+  }
+  /**
+   * 文書を閉じて、新しい内容で開き直す。範囲を計算しないので、行の数え方が言語サーバーと違っても、内容がずれない。
+   * 順3の規則では、開き直した文書として扱う
+   */
+  reopen(file2, doc, text2) {
+    this.connection.notify("textDocument/didClose", {
+      textDocument: { uri: doc.uri }
+    });
+    this.publishedByFile.delete(file2);
+    doc.text = text2;
+    doc.sentAfterSeq = this.publishSeq;
+    doc.reopened = true;
+    this.connection.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: doc.uri,
+        languageId: doc.languageId,
+        version: this.nextVersion(file2),
+        text: text2
+      }
+    });
+    this.saved(doc.uri, text2);
+  }
+  change(file2, doc, text2) {
+    if (this.incremental && hasAmbiguousBreaks(doc.text)) {
+      this.reopen(file2, doc, text2);
+      return;
+    }
+    const lines = doc.text.split(/\r\n|\r|\n/);
+    const whole = {
+      start: { line: 0, character: 0 },
+      end: { line: lines.length - 1, character: lines[lines.length - 1].length }
+    };
+    const change = this.incremental ? { range: whole, text: text2 } : { text: text2 };
+    doc.text = text2;
     doc.sentAfterSeq = this.publishSeq;
     doc.reopened = false;
     this.connection.notify("textDocument/didChange", {
       textDocument: { uri: doc.uri, version: this.nextVersion(file2) },
-      contentChanges: [{ text }]
+      contentChanges: [change]
     });
-    this.saved(doc.uri, text);
+    this.saved(doc.uri, text2);
   }
   close(file2) {
     const doc = this.documents.get(file2);
@@ -39084,13 +39144,13 @@ ${stderr.text()}`);
     });
   }
   /** 言語サーバーが保存の通知を受けると宣言していれば didSave を送る。送る内容はディスクと同じである */
-  saved(uri, text) {
+  saved(uri, text2) {
     const sync = this.capabilitiesValue.textDocumentSync;
     if (typeof sync !== "object" || sync === null || !sync.save) return;
     const includeText = typeof sync.save === "object" && sync.save.includeText;
     this.connection.notify("textDocument/didSave", {
       textDocument: { uri },
-      ...includeText ? { text } : {}
+      ...includeText ? { text: text2 } : {}
     });
   }
   answer(method, params) {
@@ -39193,8 +39253,8 @@ var SKIP_GUIDE = {
 function skippedNote({ definition, outcome }) {
   const name = shortJson(definition.name);
   const command = shortJson(definition.command);
-  const path5 = shortJson(definition.sourcePath ?? "", 500);
-  return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path5}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
+  const path6 = shortJson(definition.sourcePath ?? "", 500);
+  return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path6}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
 }
 __name(skippedNote, "skippedNote");
 var AllCandidatesFailedError = class extends Error {
@@ -39471,7 +39531,7 @@ var Context = class {
     let timer;
     const generation = this.rootsGeneration;
     try {
-      const listed = await Promise.race([
+      const listed2 = await Promise.race([
         this.roots.listRoots(),
         new Promise((_, reject) => {
           timer = setTimeout(
@@ -39481,8 +39541,8 @@ var Context = class {
         })
       ]);
       if (generation !== this.rootsGeneration) return this.allowedDirs();
-      this.cachedRoots = listed;
-      return listed;
+      this.cachedRoots = listed2;
+      return listed2;
     } catch {
       const projectDir = this.env.CLAUDE_PROJECT_DIR;
       if (projectDir) return [projectDir];
@@ -39518,16 +39578,16 @@ var Context = class {
       workspace.root,
       candidates,
       async (server, skipped) => {
-        const text = await readRegularFile(workspace.file).catch(
+        const text2 = await readRegularFile(workspace.file).catch(
           (err) => {
             throw new WorkspaceError(
               err instanceof Error ? err.message : String(err)
             );
           }
         );
-        const lines = text.split(/\r\n|\r|\n/);
+        const lines = text2.split(/\r\n|\r|\n/);
         const languageId = languageIdOf(server.definition, workspace.file);
-        const synced = await server.sync(workspace.file, languageId, text);
+        const synced = await server.sync(workspace.file, languageId, text2);
         const notified = changesTracked ? await this.notifyChanges(server) : false;
         const sync = { ...synced, sentAny: synced.sentAny || notified };
         return fn({
@@ -39535,7 +39595,7 @@ var Context = class {
           file: workspace.file,
           uri: sync.uri,
           languageId,
-          text,
+          text: text2,
           lines,
           sync,
           skipped,
@@ -39624,7 +39684,59 @@ var Context = class {
   }
 };
 
+// src/elicit.ts
+var APPROVAL_SCHEMA = {
+  type: "object",
+  properties: {
+    approve: {
+      type: "boolean",
+      title: "\u3053\u306E\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306E\u8D77\u52D5\u3092\u627F\u8A8D\u3059\u308B",
+      default: false
+    }
+  },
+  required: ["approve"]
+};
+var APPROVAL_TIMEOUT_MS = 12e4;
+var REQUEST_TIMEOUT_CODE = -32001;
+function elicitThrough(server) {
+  return (message, timeoutMs) => server.elicitInput(
+    { message, requestedSchema: APPROVAL_SCHEMA },
+    { timeout: timeoutMs }
+  );
+}
+__name(elicitThrough, "elicitThrough");
+function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
+  return async (message) => {
+    let result;
+    const began = performance.now();
+    try {
+      result = await elicit(message, timeoutMs);
+    } catch (err) {
+      if (err?.code === REQUEST_TIMEOUT_CODE && performance.now() - began >= timeoutMs * 0.9)
+        return "timed-out";
+      return "cancelled";
+    }
+    if (result.action === "cancel") return "cancelled";
+    if (result.action === "decline") return "declined";
+    return result.content?.approve === true ? "approved" : "declined";
+  };
+}
+__name(createAsker, "createAsker");
+
 // src/position.ts
+function columnOf(lineText, utf16Offset) {
+  const end = Math.max(0, Math.min(utf16Offset, lineText.length));
+  let column = 1;
+  for (let i = 0; i < end; ) {
+    const point = lineText.codePointAt(i) ?? 0;
+    const width = point > 65535 ? 2 : 1;
+    if (i + width > end) break;
+    i += width;
+    column++;
+  }
+  return column;
+}
+__name(columnOf, "columnOf");
 function columnsOf(lineText, utf16Offsets) {
   const order = utf16Offsets.map((offset, index) => ({
     end: Number.isFinite(offset) ? Math.max(0, Math.min(offset, lineText.length)) : 0,
@@ -39645,6 +39757,93 @@ function columnsOf(lineText, utf16Offsets) {
   return columns;
 }
 __name(columnsOf, "columnsOf");
+var PositionError = class extends Error {
+  static {
+    __name(this, "PositionError");
+  }
+  constructor(message) {
+    super(message);
+    this.name = "PositionError";
+  }
+};
+var IDENTIFIER = /[\p{L}\p{N}\p{M}_]/u;
+var LONE_SURROGATE = new RegExp("\\p{Cs}", "u");
+var HYPHEN_LANGUAGES = /* @__PURE__ */ new Set(["css", "scss", "less", "html"]);
+var DOLLAR_LANGUAGES = /* @__PURE__ */ new Set([
+  "javascript",
+  "javascriptreact",
+  "typescript",
+  "typescriptreact",
+  // Java は、言語の仕様から加えた。言語サーバーでは確かめていない。
+  // Kotlin は入れない。Kotlin の $ は文字列テンプレートの始まりで、識別子の文字ではない
+  "java"
+]);
+var SHOWN_LINE_CHARS = 200;
+var LINE_BREAKING2 = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+function pointAt(text2, index) {
+  const point = text2.codePointAt(index);
+  return point === void 0 ? "" : String.fromCodePoint(point);
+}
+__name(pointAt, "pointAt");
+function pointBefore(text2, index) {
+  if (index <= 0) return "";
+  const low = text2.charCodeAt(index - 1);
+  const isLow = low >= 56320 && low <= 57343;
+  return isLow && index >= 2 ? pointAt(text2, index - 2) : pointAt(text2, index - 1);
+}
+__name(pointBefore, "pointBefore");
+function findSymbol(lineText, symbol2, languageId) {
+  if (symbol2 === "" || LONE_SURROGATE.test(symbol2)) return [];
+  const hyphen = HYPHEN_LANGUAGES.has(languageId);
+  const dollar = DOLLAR_LANGUAGES.has(languageId);
+  const isIdentifier = /* @__PURE__ */ __name((c) => c !== "" && (IDENTIFIER.test(c) || hyphen && c === "-" || dollar && c === "$"), "isIdentifier");
+  const checkBefore = isIdentifier(pointAt(symbol2, 0));
+  const checkAfter = isIdentifier(pointBefore(symbol2, symbol2.length));
+  const found = [];
+  let from = 0;
+  while (from <= lineText.length - symbol2.length) {
+    const at = lineText.indexOf(symbol2, from);
+    if (at < 0) break;
+    const end = at + symbol2.length;
+    const bounded = !(checkBefore && isIdentifier(pointBefore(lineText, at))) && !(checkAfter && isIdentifier(pointAt(lineText, end)));
+    if (bounded) {
+      found.push(at);
+      from = end;
+    } else {
+      from = at + pointAt(lineText, at).length;
+    }
+  }
+  return found;
+}
+__name(findSymbol, "findSymbol");
+function shownLine(lineText) {
+  const flat = lineText.slice(0, SHOWN_LINE_CHARS * 4).replace(LINE_BREAKING2, " ");
+  return flat.length > SHOWN_LINE_CHARS ? `${flat.slice(0, SHOWN_LINE_CHARS)}\u2026` : flat;
+}
+__name(shownLine, "shownLine");
+function locate(lines, line, symbol2, occurrence, languageId) {
+  const count = lines.at(-1) === "" ? lines.length - 1 : lines.length;
+  if (!Number.isInteger(line) || line < 1 || line > count)
+    throw new PositionError(`${line}\u884C\u76EE\u306F\u7121\u3044\u3002\u30D5\u30A1\u30A4\u30EB\u306F${count}\u884C`);
+  const lineText = lines[line - 1];
+  const found = findSymbol(lineText, symbol2, languageId);
+  const name = safeJson(symbol2.slice(0, SHOWN_LINE_CHARS));
+  const shown = `    ${shownLine(lineText)}`;
+  if (found.length === 0)
+    throw new PositionError(`${line}\u884C\u76EE\u306B ${name} \u306F\u7121\u3044
+${shown}`);
+  const index = (occurrence ?? 1) - 1;
+  if (!Number.isInteger(index) || index < 0 || index >= found.length)
+    throw new PositionError(
+      `${line}\u884C\u76EE\u306E ${name} \u306F${found.length}\u4EF6\u3067\u3001${occurrence}\u756A\u76EE\u306F\u7121\u3044
+${shown}`
+    );
+  return {
+    position: { line: line - 1, character: found[index] },
+    matches: found.length
+  };
+}
+__name(locate, "locate");
 
 // src/diagnostics.ts
 var DiagnosticsError = class extends Error {
@@ -39683,7 +39882,7 @@ function clampIndex(value) {
   return Math.min(Math.trunc(value), Number.MAX_SAFE_INTEGER - 1);
 }
 __name(clampIndex, "clampIndex");
-function locate(doc, list) {
+function locate2(doc, list) {
   const byLine = /* @__PURE__ */ new Map();
   list.forEach((item, index) => {
     const indexes = byLine.get(item.line);
@@ -39692,9 +39891,9 @@ function locate(doc, list) {
   });
   const columns = new Array(list.length);
   for (const [line, indexes] of byLine) {
-    const text = doc.lines[line];
-    const found = text === void 0 ? indexes.map((i) => list[i].character + 1) : columnsOf(
-      text,
+    const text2 = doc.lines[line];
+    const found = text2 === void 0 ? indexes.map((i) => list[i].character + 1) : columnsOf(
+      text2,
       indexes.map((i) => list[i].character)
     );
     indexes.forEach((i, n) => {
@@ -39707,7 +39906,7 @@ function locate(doc, list) {
     column: columns[index]
   }));
 }
-__name(locate, "locate");
+__name(locate2, "locate");
 function readLsp(item) {
   const start = isObject2(item) && isObject2(item.range) && item.range.start;
   if (!isObject2(item) || !isObject2(start) || typeof start.line !== "number" || typeof start.character !== "number" || typeof item.message !== "string")
@@ -39724,7 +39923,7 @@ function readLsp(item) {
 }
 __name(readLsp, "readLsp");
 function fromLspAll(doc, items) {
-  return locate(doc, items.map(readLsp));
+  return locate2(doc, items.map(readLsp));
 }
 __name(fromLspAll, "fromLspAll");
 var LINE_SEPARATOR = String.fromCharCode(8232);
@@ -39734,22 +39933,22 @@ var TS_BREAK = new RegExp(
   `\\r\\n|[\\r\\n${LINE_SEPARATOR}${PARAGRAPH_SEPARATOR}]`,
   "g"
 );
-function lineStarts(text, separator) {
+function lineStarts(text2, separator) {
   const starts = [0];
-  for (const match of text.matchAll(separator))
+  for (const match of text2.matchAll(separator))
     starts.push(match.index + match[0].length);
   return starts;
 }
 __name(lineStarts, "lineStarts");
-function tsPositionMapper(text) {
+function tsPositionMapper(text2) {
   const plain = /* @__PURE__ */ __name((line, offset) => ({
     line: line - 1,
     character: offset - 1
   }), "plain");
-  if (!text.includes(LINE_SEPARATOR) && !text.includes(PARAGRAPH_SEPARATOR))
+  if (!text2.includes(LINE_SEPARATOR) && !text2.includes(PARAGRAPH_SEPARATOR))
     return plain;
-  const tsStarts = lineStarts(text, TS_BREAK);
-  const starts = lineStarts(text, LSP_BREAK);
+  const tsStarts = lineStarts(text2, TS_BREAK);
+  const starts = lineStarts(text2, LSP_BREAK);
   return (line, offset) => {
     const start = tsStarts[line - 1];
     if (start === void 0) return plain(line, offset);
@@ -39823,6 +40022,40 @@ var Diagnostics = class {
     if (method === "tsserver")
       return { method, status: "ok", diagnostics: await this.tsserver(doc) };
     return this.push(doc, budget);
+  }
+  /**
+   * リクエストの前に、言語サーバーの読み込みを待つ。withDocument の fn の中から呼ぶ。
+   * 診断を要求して応答を待つと、その後の hover や定義のリクエストが、欠けずに返る。診断の内容は使わない。
+   * ready が false なら、読み込みが終わっていないかもしれない。
+   * 順3では、文書を初めて開いた呼び出しに限り、最初の通知を待つ。診断を取る処理と違い、開き直さず、version も確かめない
+   */
+  async prime(doc, budget) {
+    const method = await this.chooseMethod(doc.server);
+    if (method !== "push") {
+      try {
+        if (method === "pull") await this.pull(doc);
+        else await this.tsserver(doc);
+        return { method, ready: true };
+      } catch (err) {
+        if (err instanceof ServerExitedError || doc.server.hasExited) throw err;
+        return { method, ready: false };
+      }
+    }
+    if (!doc.sync.opened) return { method, ready: true };
+    const began = Date.now();
+    const deadline = began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs));
+    try {
+      while (!doc.server.published(doc.file)) {
+        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
+        const rest = deadline - Date.now();
+        if (rest <= 0) return { method, ready: false };
+        await doc.server.waitForPublish(rest);
+        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
+      }
+      return { method, ready: true };
+    } finally {
+      budget.remainingMs -= Date.now() - began;
+    }
   }
   /**
    * 通知(publishDiagnostics)を待って取る。予備の経路である。
@@ -39914,64 +40147,17 @@ var Diagnostics = class {
         );
       for (const item of response.body) all.push(readTsserver(toLsp, item));
     }
-    return sortDiagnostics(locate(doc, all));
+    return sortDiagnostics(locate2(doc, all));
   }
 };
 
-// src/elicit.ts
-var APPROVAL_SCHEMA = {
-  type: "object",
-  properties: {
-    approve: {
-      type: "boolean",
-      title: "\u3053\u306E\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306E\u8D77\u52D5\u3092\u627F\u8A8D\u3059\u308B",
-      default: false
-    }
-  },
-  required: ["approve"]
-};
-var APPROVAL_TIMEOUT_MS = 12e4;
-var REQUEST_TIMEOUT_CODE = -32001;
-function elicitThrough(server) {
-  return (message, timeoutMs) => server.elicitInput(
-    { message, requestedSchema: APPROVAL_SCHEMA },
-    { timeout: timeoutMs }
-  );
-}
-__name(elicitThrough, "elicitThrough");
-function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
-  return async (message) => {
-    let result;
-    const began = performance.now();
-    try {
-      result = await elicit(message, timeoutMs);
-    } catch (err) {
-      if (err?.code === REQUEST_TIMEOUT_CODE && performance.now() - began >= timeoutMs * 0.9)
-        return "timed-out";
-      return "cancelled";
-    }
-    if (result.action === "cancel") return "cancelled";
-    if (result.action === "decline") return "declined";
-    return result.content?.approve === true ? "approved" : "declined";
-  };
-}
-__name(createAsker, "createAsker");
+// src/symbol-tools.ts
+import path5 from "node:path";
 
-// src/timings.ts
-var DEFAULT_TIMINGS = {
-  startupMs: 6e4,
-  requestMs: 6e4,
-  stopStepMs: 2e3,
-  retryDelayMs: 200,
-  idleMs: 6e5,
-  idleCheckMs: 6e4,
-  gitMs: 1e4,
-  rootsMs: 5e3,
-  registrationMs: 2e3,
-  pushSettleMs: 1e3,
-  pushWaitMs: 1e4,
-  pushBudgetMs: 3e4
-};
+// src/locations.ts
+import { constants as constants3 } from "node:fs";
+import { open as open3, realpath as realpath2 } from "node:fs/promises";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/tools.ts
 import path4 from "node:path";
@@ -39994,8 +40180,12 @@ var DIAGNOSTICS_DESCRIPTION = [
   `\u30D5\u30A1\u30A4\u30EB\u306F\u7D76\u5BFE\u30D1\u30B9\u3067\u30011\u56DE\u306B${MAX_FILES}\u4EF6\u307E\u3067\u6E21\u305B\u308B\u3002\u7D50\u679C\u306F\u30D5\u30A1\u30A4\u30EB\u3054\u3068\u306B\u5206\u304B\u308C\u3001\u3042\u308B\u30D5\u30A1\u30A4\u30EB\u304C\u5931\u6557\u3057\u3066\u3082\u3001\u4ED6\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u7D50\u679C\u306F\u8FD4\u308B\u3002`
 ].join("\n");
 var INSTRUCTIONS = [
-  "cogni-code \u306F\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u554F\u3044\u5408\u308F\u305B\u3066\u3001\u30B3\u30FC\u30C9\u306E\u8A3A\u65AD\u3092\u8FD4\u3059\u3002",
+  "cogni-code \u306F\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u554F\u3044\u5408\u308F\u305B\u3066\u3001\u30B3\u30FC\u30C9\u306E\u8A3A\u65AD\u3068\u3001\u30B7\u30F3\u30DC\u30EB\u306E\u60C5\u5831\u3092\u8FD4\u3059\u3002\u3069\u306E\u30C4\u30FC\u30EB\u3082\u3001\u30D5\u30A1\u30A4\u30EB\u3092\u66F8\u304D\u63DB\u3048\u306A\u3044\u3002",
   "\u30D5\u30A1\u30A4\u30EB\u3092\u7DE8\u96C6\u3057\u305F\u5F8C\u306F\u3001diagnostics \u306B\u7DE8\u96C6\u3057\u305F\u30D5\u30A1\u30A4\u30EB\u306E\u7D76\u5BFE\u30D1\u30B9\u3092\u6E21\u3057\u3066\u3001\u578B\u30A8\u30E9\u30FC\u3084\u69CB\u6587\u30A8\u30E9\u30FC\u304C\u6B8B\u3063\u3066\u3044\u306A\u3044\u304B\u3092\u78BA\u304B\u3081\u308B\u3002",
+  "\u30B7\u30F3\u30DC\u30EB(\u95A2\u6570\u3001\u578B\u3001\u5909\u6570\u306A\u3069)\u3092\u8ABF\u3079\u308B\u3068\u304D\u306F\u3001inspect \u3092\u6700\u521D\u306B\u4F7F\u3046\u3002\u578B\u3068\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3001\u5B9A\u7FA9\u306E\u4F4D\u7F6E\u3068\u672C\u6587\u3001\u53C2\u7167\u3001\u5B9F\u88C5\u3092\u30011\u56DE\u3067\u8FD4\u3059\u3002",
+  "\u4F4D\u7F6E\u306F\u3001file(\u7D76\u5BFE\u30D1\u30B9)\u30FBline(1\u59CB\u307E\u308A\u306E\u884C\u756A\u53F7)\u30FBsymbol(\u305D\u306E\u884C\u306B\u3042\u308B\u8B58\u5225\u5B50)\u3067\u6307\u5B9A\u3059\u308B\u3002\u5217\u306F\u6307\u5B9A\u3057\u306A\u3044\u3002\u540C\u3058\u884C\u306B\u540C\u3058\u8B58\u5225\u5B50\u304C\u8907\u6570\u3042\u308B\u3068\u304D\u306F\u3001occurrence \u3067\u5DE6\u304B\u3089\u4F55\u756A\u76EE\u304B\u3092\u6307\u5B9A\u3059\u308B\u3002",
+  "hover\u30FBdefinition\u30FBimplementation\u30FBreferences \u306F\u3001inspect \u306E\u7D50\u679C\u306E\u4E00\u90E8\u3060\u3051\u304C\u8981\u308B\u3068\u304D\u306B\u4F7F\u3046\u3002references \u306F\u3001inspect \u3088\u308A\u591A\u304F\u306E\u53C2\u7167(200\u4EF6\u307E\u3067)\u3092\u8FD4\u3059\u3002",
+  "symbols \u306F\u3001\u30D5\u30A1\u30A4\u30EB\u306E\u4E2D\u306E\u30B7\u30F3\u30DC\u30EB\u306E\u4E00\u89A7\u3092\u8FD4\u3059\u3002workspace_symbols \u306F\u3001\u540D\u524D\u304B\u3089\u30B7\u30F3\u30DC\u30EB\u3092\u63A2\u3059\u3002call_hierarchy \u306F\u3001\u547C\u3073\u51FA\u3057\u5143\u3068\u547C\u3073\u51FA\u3057\u5148\u3092\u8FD4\u3059\u3002",
   "\u30D0\u30C3\u30AF\u30B0\u30E9\u30A6\u30F3\u30C9\u306E\u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3068\u3001\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u9014\u4E2D\u3067\u4F5C\u3063\u305F worktree \u306E\u30D5\u30A1\u30A4\u30EB\u306B\u3082\u4F7F\u3048\u308B\u3002",
   "\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306F\u3001PATH \u3068\u3001\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E node_modules/.bin \u306B\u3042\u308B\u3082\u306E\u3092\u4F7F\u3046\u3002\u5BFE\u5FDC\u3059\u308B\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u7121\u3044\u30D5\u30A1\u30A4\u30EB\u306F\u3001\u7406\u7531\u3092\u793A\u3059\u30A8\u30E9\u30FC\u306B\u306A\u308B\u3002"
 ].join("\n");
@@ -40005,10 +40195,10 @@ var METHOD_TEXT = {
   push: "\u901A\u77E5\u5F85\u3061\u3002\u5185\u5BB9\u304C\u53E4\u3044\u304B\u3001\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u306A\u3044"
 };
 var SEVERITIES = ["error", "warning", "info", "hint"];
-var LINE_BREAKING2 = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
-function oneLine(text, max) {
-  if (max === void 0) return text.replace(LINE_BREAKING2, " ");
-  const flat = text.slice(0, SCAN_CHARS).replace(LINE_BREAKING2, " ");
+var LINE_BREAKING3 = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+function oneLine(text2, max) {
+  if (max === void 0) return text2.replace(LINE_BREAKING3, " ");
+  const flat = text2.slice(0, SCAN_CHARS).replace(LINE_BREAKING3, " ");
   const points = [...flat.slice(0, max * 2 + 2)];
   return points.length > max ? `${points.slice(0, max).join("")}\u2026` : flat;
 }
@@ -40017,8 +40207,12 @@ function showPath(file2) {
   return oneLine(file2) === file2 ? file2 : safeJson(file2);
 }
 __name(showPath, "showPath");
+function serverLabel(definition) {
+  return /^[A-Za-z0-9_.-]{1,100}$/.test(definition.name) ? definition.name : shortJson(definition.name);
+}
+__name(serverLabel, "serverLabel");
 function describeServer(definition) {
-  const name = /^[A-Za-z0-9_.-]{1,100}$/.test(definition.name) ? definition.name : shortJson(definition.name);
+  const name = serverLabel(definition);
   if (definition.source === "builtin") return `${name}(\u5185\u8535\u306E\u5BFE\u5FDC\u8868)`;
   const origin = definition.source === "user" ? "\u30E6\u30FC\u30B6\u30FC\u306E\u8A2D\u5B9A" : "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u8A2D\u5B9A";
   return `${name}(${origin} ${shortJson(definition.sourcePath ?? "", 500)})`;
@@ -40198,6 +40392,915 @@ async function runDiagnostics(context, diagnostics, files, timings) {
 }
 __name(runDiagnostics, "runDiagnostics");
 
+// src/locations.ts
+var LocationsError = class extends Error {
+  static {
+    __name(this, "LocationsError");
+  }
+  constructor() {
+    super("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001\u4F4D\u7F6E\u3067\u306A\u3044\u5024\u3092\u8FD4\u3057\u305F");
+    this.name = "LocationsError";
+  }
+};
+var MAX_FILES2 = 100;
+var MAX_FILE_BYTES = 2 * 1024 * 1024;
+var MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+var MAX_URI_CHARS = 500;
+var MAX_PATH_CHARS = 1e3;
+var SCAN_CHARS2 = 65536;
+var LINE_SEPARATOR2 = 8232;
+var PARAGRAPH_SEPARATOR2 = 8233;
+var BYTE_ORDER_MARK = 65279;
+function hasLineSeparators(text2) {
+  for (let i = 0; i < text2.length; i++) {
+    const code = text2.charCodeAt(i);
+    if (code === LINE_SEPARATOR2 || code === PARAGRAPH_SEPARATOR2) return true;
+  }
+  return false;
+}
+__name(hasLineSeparators, "hasLineSeparators");
+var isObject3 = /* @__PURE__ */ __name((value) => typeof value === "object" && value !== null && !Array.isArray(value), "isObject");
+var isIndex = /* @__PURE__ */ __name((value) => Number.isSafeInteger(value) && value >= 0, "isIndex");
+function readPosition(value) {
+  if (!isObject3(value) || !isIndex(value.line) || !isIndex(value.character))
+    throw new LocationsError();
+  return { line: value.line, character: value.character };
+}
+__name(readPosition, "readPosition");
+function readRange(value) {
+  if (!isObject3(value)) throw new LocationsError();
+  return { start: readPosition(value.start), end: readPosition(value.end) };
+}
+__name(readRange, "readRange");
+function readTarget(value) {
+  if (!isObject3(value)) throw new LocationsError();
+  if (typeof value.targetUri === "string")
+    return {
+      uri: value.targetUri,
+      range: readRange(value.targetSelectionRange),
+      full: readRange(value.targetRange)
+    };
+  if (typeof value.uri !== "string") throw new LocationsError();
+  return { uri: value.uri, range: readRange(value.range) };
+}
+__name(readTarget, "readTarget");
+function readTargets(value) {
+  if (value === null || value === void 0) return [];
+  if (Array.isArray(value)) return value.map(readTarget);
+  return [readTarget(value)];
+}
+__name(readTargets, "readTargets");
+var LineReader = class {
+  constructor(doc) {
+    this.doc = doc;
+    this.own = { lines: doc.lines, unsure: hasLineSeparators(doc.text) };
+  }
+  doc;
+  static {
+    __name(this, "LineReader");
+  }
+  /** URI から、パスと行を引く */
+  byUri = /* @__PURE__ */ new Map();
+  /** パスから、読んだ行を引く。書き方の違う URI が、同じファイルを何度も読ませない */
+  byPath = /* @__PURE__ */ new Map();
+  /** 読むバイト数の残り。同時に読むファイルも数えるよう、読む前に引く */
+  budget = { remaining: MAX_TOTAL_BYTES };
+  own;
+  sawUnsure = false;
+  sawUnread = false;
+  /** 行と列を確かめられないファイルの位置を、結果に書いたか */
+  get wroteUnsure() {
+    return this.sawUnsure;
+  }
+  /**
+   * 行の内容を読まなかったファイルの位置を、結果に書いたか。
+   * 読まなかったファイルは、U+2028 か U+2029 を含むかを確かめられない
+   */
+  get wroteUnread() {
+    return this.sawUnread;
+  }
+  /** 行の内容を読まなかったファイルの位置を、結果に書いた */
+  /** 印だけを消す。読んだ結果と、読む量の残りは持ち越す */
+  resetNotes() {
+    this.sawUnsure = false;
+    this.sawUnread = false;
+  }
+  noteUnread() {
+    this.sawUnread = true;
+  }
+  /** 行と列を確かめられないファイルの位置を、結果に書いた */
+  noteUnsure() {
+    this.sawUnsure = true;
+  }
+  read(uri) {
+    let reading = this.byUri.get(uri);
+    if (!reading) {
+      reading = this.load(uri);
+      this.byUri.set(uri, reading);
+    }
+    return reading;
+  }
+  document() {
+    return { path: this.doc.file, ...this.own };
+  }
+  async load(uri) {
+    if (uri === this.doc.uri) return this.document();
+    let file2;
+    try {
+      if (!uri.startsWith("file:"))
+        return { path: void 0, lines: void 0, unsure: false };
+      file2 = fileURLToPath2(uri);
+    } catch {
+      return { path: void 0, lines: void 0, unsure: false };
+    }
+    if (file2 === this.doc.file) return this.document();
+    let reading = this.byPath.get(file2);
+    if (!reading) {
+      reading = this.readOther(file2);
+      this.byPath.set(file2, reading);
+    }
+    const read = await reading;
+    if (read === "document") return this.document();
+    return read ? { path: file2, ...read } : { path: file2, lines: void 0, unsure: false };
+  }
+  /** 対象の文書でないファイルを読む。対象の文書を指すリンクなら "document" を返す */
+  async readOther(file2) {
+    const real = await realpath2(file2).catch(() => void 0);
+    if (real === this.doc.file) return "document";
+    if (real === void 0 || PSEUDO_FILESYSTEM.test(real)) return void 0;
+    if (this.byPath.size > MAX_FILES2) return void 0;
+    let text2 = await readText(real, this.budget);
+    if (text2 === void 0) return void 0;
+    if (text2.charCodeAt(0) === BYTE_ORDER_MARK) text2 = text2.slice(1);
+    return { lines: text2.split(/\r\n|\r|\n/), unsure: hasLineSeparators(text2) };
+  }
+};
+var PSEUDO_FILESYSTEM = /^\/(?:proc|sys|dev)(?:\/|$)/;
+async function readText(file2, budget) {
+  let handle;
+  try {
+    handle = await open3(
+      file2,
+      constants3.O_RDONLY | constants3.O_NONBLOCK | constants3.O_NOCTTY
+    );
+    const stat2 = await handle.stat();
+    if (!stat2.isFile() || stat2.size > Math.min(MAX_FILE_BYTES, budget.remaining))
+      return void 0;
+    budget.remaining -= stat2.size;
+    const buffer = Buffer.alloc(stat2.size + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        length,
+        buffer.length - length,
+        length
+      );
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    if (length > stat2.size) return void 0;
+    return buffer.toString("utf8", 0, length);
+  } catch {
+    return void 0;
+  } finally {
+    await handle?.close().catch(() => {
+    });
+  }
+}
+__name(readText, "readText");
+var shownUri = /* @__PURE__ */ __name((uri) => `URI ${shortJson(uri, MAX_URI_CHARS)}`, "shownUri");
+var shownPath = /* @__PURE__ */ __name((file2) => file2.length > MAX_PATH_CHARS ? shortJson(file2, MAX_PATH_CHARS) : showPath(file2), "shownPath");
+async function positionText(reader, uri, at) {
+  const { path: path6, lines, unsure } = await reader.read(uri);
+  if (path6 === void 0) return shownUri(uri);
+  if (unsure) {
+    reader.noteUnsure();
+    return `${shownPath(path6)}:?:?`;
+  }
+  if (lines === void 0) reader.noteUnread();
+  const lineText = lines?.[at.line];
+  const column = lineText === void 0 || at.character > SCAN_CHARS2 ? at.character + 1 : columnOf(lineText, at.character);
+  return `${shownPath(path6)}:${at.line + 1}:${column}`;
+}
+__name(positionText, "positionText");
+async function placeText(reader, uri) {
+  const { path: path6 } = await reader.read(uri);
+  return path6 === void 0 ? shownUri(uri) : shownPath(path6);
+}
+__name(placeText, "placeText");
+function shownContent(lineText) {
+  return oneLine(
+    lineText.slice(0, SCAN_CHARS2).trimStart(),
+    MAX_LINE_CHARS
+  ).trimEnd();
+}
+__name(shownContent, "shownContent");
+async function locationLines(reader, target) {
+  const head = await positionText(reader, target.uri, target.range.start);
+  const { path: path6, lines, unsure } = await reader.read(target.uri);
+  const lineText = path6 === void 0 || unsure ? void 0 : lines?.[target.range.start.line];
+  if (lineText === void 0) return [head];
+  const content = shownContent(lineText);
+  return content === "" ? [head] : [head, `    | ${content}`];
+}
+__name(locationLines, "locationLines");
+
+// src/symbol-tools.ts
+var POSITION_INPUT = {
+  file: external_exports.string().describe("\u7D76\u5BFE\u30D1\u30B9"),
+  line: external_exports.number().int().min(1).describe("1\u59CB\u307E\u308A\u306E\u884C\u756A\u53F7"),
+  symbol: external_exports.string().min(1).max(200).describe("\u305D\u306E\u884C\u306B\u3042\u308B\u8B58\u5225\u5B50\u306E\u6587\u5B57\u5217\u3002\u5217\u306E\u4EE3\u308F\u308A\u306B\u4F7F\u3046"),
+  occurrence: external_exports.number().int().min(1).optional().describe(
+    "\u540C\u3058\u884C\u306B symbol \u304C\u8907\u6570\u3042\u308B\u3068\u304D\u3001\u5DE6\u304B\u3089\u4F55\u756A\u76EE\u304B\u30921\u59CB\u307E\u308A\u3067\u6307\u5B9A\u3059\u308B\u3002\u7701\u304F\u30681"
+  )
+};
+var POSITION_NOTE = "\u4F4D\u7F6E\u306F\u3001file(\u7D76\u5BFE\u30D1\u30B9)\u30FBline(1\u59CB\u307E\u308A\u306E\u884C\u756A\u53F7)\u30FBsymbol(\u305D\u306E\u884C\u306B\u3042\u308B\u8B58\u5225\u5B50)\u3067\u6307\u5B9A\u3059\u308B\u3002\u5217\u306F\u6307\u5B9A\u3057\u306A\u3044\u3002\u540C\u3058\u884C\u306B\u540C\u3058\u8B58\u5225\u5B50\u304C\u8907\u6570\u3042\u308B\u3068\u304D\u306F\u3001occurrence \u3067\u5DE6\u304B\u3089\u4F55\u756A\u76EE\u304B\u3092\u6307\u5B9A\u3059\u308B\u3002";
+var DESCRIPTIONS = {
+  inspect: [
+    "\u30B7\u30F3\u30DC\u30EB\u306E\u578B\u3068\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3001\u5B9A\u7FA9\u306E\u4F4D\u7F6E\u3068\u672C\u6587\u3001\u53C2\u7167\u306E\u4EF6\u6570\u3068\u5148\u982D\u306E20\u4EF6\u3001\u5B9F\u88C5\u306E\u4F4D\u7F6E\u3092\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304B\u3089\u53D6\u3063\u30661\u56DE\u3067\u8FD4\u3059\u3002",
+    "\u30B7\u30F3\u30DC\u30EB\u3092\u8ABF\u3079\u308B\u3068\u304D\u306F\u3001\u6700\u521D\u306B\u3053\u306E\u30C4\u30FC\u30EB\u3092\u4F7F\u3046\u3002hover\u30FBdefinition\u30FBreferences\u30FBimplementation \u3092\u5225\u3005\u306B\u547C\u3076\u5FC5\u8981\u304C\u7121\u304F\u306A\u308B\u3002",
+    POSITION_NOTE
+  ].join("\n"),
+  hover: [
+    "\u30B7\u30F3\u30DC\u30EB\u306E\u578B\u3068\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3092\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304B\u3089\u53D6\u3063\u3066\u8FD4\u3059\u3002\u5B9A\u7FA9\u3084\u53C2\u7167\u3082\u8981\u308B\u3068\u304D\u306F\u3001inspect \u3092\u4F7F\u3046\u3002",
+    POSITION_NOTE
+  ].join("\n"),
+  definition: [
+    "\u30B7\u30F3\u30DC\u30EB\u306E\u5B9A\u7FA9\u306E\u4F4D\u7F6E\u3092\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304B\u3089\u53D6\u3063\u3066\u8FD4\u3059\u3002\u578B\u3084\u53C2\u7167\u3082\u8981\u308B\u3068\u304D\u306F\u3001inspect \u3092\u4F7F\u3046\u3002",
+    POSITION_NOTE
+  ].join("\n"),
+  implementation: [
+    "\u30A4\u30F3\u30BF\u30FC\u30D5\u30A7\u30FC\u30B9\u3084\u62BD\u8C61\u30E1\u30BD\u30C3\u30C9\u306E\u5B9F\u88C5\u306E\u4F4D\u7F6E\u3092\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304B\u3089\u53D6\u3063\u3066\u8FD4\u3059\u3002",
+    POSITION_NOTE
+  ].join("\n"),
+  references: [
+    "\u30B7\u30F3\u30DC\u30EB\u3092\u53C2\u7167\u3057\u3066\u3044\u308B\u4F4D\u7F6E\u306E\u4E00\u89A7\u3092\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304B\u3089\u53D6\u3063\u3066\u8FD4\u3059\u3002\u5BA3\u8A00\u3092\u542B\u3080\u3002200\u4EF6\u307E\u3067\u3092\u8FD4\u3057\u3001\u8D85\u3048\u305F\u3089\u7DCF\u6570\u3092\u66F8\u304F\u3002",
+    "\u540D\u524D\u3092\u5909\u3048\u308B\u524D\u3084\u3001\u4F7F\u308F\u308C\u65B9\u3092\u78BA\u304B\u3081\u308B\u3068\u304D\u306B\u4F7F\u3046\u3002\u6587\u5B57\u5217\u306E\u691C\u7D22\u3068\u9055\u3044\u3001\u540C\u3058\u540D\u524D\u306E\u5225\u306E\u30B7\u30F3\u30DC\u30EB\u3092\u542B\u307E\u306A\u3044\u3002",
+    POSITION_NOTE
+  ].join("\n"),
+  symbols: [
+    "\u30D5\u30A1\u30A4\u30EB\u306E\u4E2D\u306E\u30B7\u30F3\u30DC\u30EB(\u95A2\u6570\u3001\u30AF\u30E9\u30B9\u3001\u5909\u6570\u306A\u3069)\u306E\u968E\u5C64\u3092\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304B\u3089\u53D6\u3063\u3066\u8FD4\u3059\u3002",
+    "\u30D5\u30A1\u30A4\u30EB\u306E\u5168\u4F53\u3092\u8AAD\u307E\u305A\u306B\u3001\u69CB\u6210\u3068\u3001\u5404\u30B7\u30F3\u30DC\u30EB\u306E\u4F4D\u7F6E\u3092\u77E5\u308B\u305F\u3081\u306B\u4F7F\u3046\u3002file \u306F\u7D76\u5BFE\u30D1\u30B9\u3067\u6307\u5B9A\u3059\u308B\u3002"
+  ].join("\n"),
+  workspace_symbols: [
+    "\u540D\u524D\u304C\u691C\u7D22\u8A9E\u306B\u4E00\u81F4\u3059\u308B\u30B7\u30F3\u30DC\u30EB\u3092\u3001\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u5168\u4F53\u304B\u3089\u63A2\u3057\u3066\u8FD4\u3059\u3002100\u4EF6\u307E\u3067\u3092\u8FD4\u3059\u3002",
+    "\u5B9A\u7FA9\u3055\u308C\u3066\u3044\u308B\u30D5\u30A1\u30A4\u30EB\u304C\u5206\u304B\u3089\u306A\u3044\u30B7\u30F3\u30DC\u30EB\u3092\u63A2\u3059\u3068\u304D\u306B\u4F7F\u3046\u3002file \u306F\u3001\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3068\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u6C7A\u3081\u308B\u305F\u3081\u3060\u3051\u306B\u4F7F\u3046\u3002\u63A2\u3059\u8A00\u8A9E\u306E\u30D5\u30A1\u30A4\u30EB\u3092\u3001\u7D76\u5BFE\u30D1\u30B9\u30671\u3064\u6307\u5B9A\u3059\u308B\u3002"
+  ].join("\n"),
+  call_hierarchy: [
+    "\u30B7\u30F3\u30DC\u30EB\u3092\u547C\u3073\u51FA\u3057\u3066\u3044\u308B\u7B87\u6240\u3068\u3001\u30B7\u30F3\u30DC\u30EB\u304C\u547C\u3073\u51FA\u3057\u3066\u3044\u308B\u7B87\u6240\u3092\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304B\u3089\u53D6\u3063\u30661\u56DE\u3067\u8FD4\u3059\u30021\u968E\u5C64\u5206\u3067\u3042\u308B\u3002",
+    POSITION_NOTE
+  ].join("\n")
+};
+var HOVER = { tool: "hover", provider: "hoverProvider" };
+var DEFINITION = {
+  tool: "definition",
+  provider: "definitionProvider"
+};
+var IMPLEMENTATION = {
+  tool: "implementation",
+  provider: "implementationProvider"
+};
+var REFERENCES = {
+  tool: "references",
+  provider: "referencesProvider"
+};
+var SYMBOLS = {
+  tool: "symbols",
+  provider: "documentSymbolProvider"
+};
+var WORKSPACE_SYMBOLS = {
+  tool: "workspace_symbols",
+  provider: "workspaceSymbolProvider"
+};
+var CALL_HIERARCHY = {
+  tool: "call_hierarchy",
+  provider: "callHierarchyProvider"
+};
+var FILE_INPUT = { file: external_exports.string().describe("\u7D76\u5BFE\u30D1\u30B9") };
+var WORKSPACE_SYMBOLS_INPUT = {
+  file: external_exports.string().describe("\u7D76\u5BFE\u30D1\u30B9\u3002\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3068\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u6C7A\u3081\u308B\u305F\u3081\u3060\u3051\u306B\u4F7F\u3046"),
+  query: external_exports.string().min(1).max(200).describe("\u30B7\u30F3\u30DC\u30EB\u306E\u540D\u524D\u306E\u691C\u7D22\u8A9E")
+};
+var NOT_READY = "\u8AAD\u307F\u8FBC\u307F\u304C\u7D42\u308F\u3063\u3066\u304A\u3089\u305A\u3001\u7D50\u679C\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u306A\u3044";
+var BUSY = "\u7D22\u5F15\u306E\u4F5C\u6210\u4E2D\u3067\u3001\u7D50\u679C\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u306A\u3044";
+var TRUNCATED = "\u2026(\u51FA\u529B\u306E\u4E0A\u9650\u3092\u8D85\u3048\u305F\u306E\u3067\u6253\u3061\u5207\u308A)";
+var UNSURE_FILES = "U+2028 \u304B U+2029 \u3092\u542B\u3080\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308B\u3002\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u3088\u3063\u3066\u884C\u306E\u6570\u3048\u65B9\u304C\u9055\u3046\u306E\u3067\u3001\u305D\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u884C\u3068\u5217\u306F\u300C?\u300D\u3068\u66F8\u304D\u3001\u884C\u306E\u5185\u5BB9\u306F\u6DFB\u3048\u306A\u3044";
+var UNREAD_FILES = "\u884C\u306E\u5185\u5BB9\u3092\u8AAD\u307E\u306A\u304B\u3063\u305F\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308B\u3002\u305D\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u884C\u3068\u5217\u306F\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u8FD4\u3057\u305F0\u59CB\u307E\u308A\u306E\u5024\u30921\u59CB\u307E\u308A\u306B\u3057\u305F\u3060\u3051\u3067\u3001\u78BA\u304B\u3081\u3066\u3044\u306A\u3044\u3002\u5217\u306F UTF-16 \u306E\u4F4D\u7F6E\u3067\u3001\u7B26\u53F7\u4F4D\u7F6E\u306E\u6570\u3067\u306F\u306A\u3044";
+var UNSURE_DOCUMENT = "\u3053\u306E\u6587\u66F8\u306F U+2028 \u304B U+2029 \u3092\u542B\u3080\u3002\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306B\u3088\u3063\u3066\u884C\u306E\u6570\u3048\u65B9\u304C\u9055\u3044\u3001\u6307\u5B9A\u3057\u305F\u4F4D\u7F6E\u3092\u6B63\u3057\u304F\u554F\u3048\u306A\u3044\u306E\u3067\u3001\u7B54\u3048\u306A\u3044";
+var MAX_HOVER_LINES = 100;
+var MAX_HOVER_LINE_CHARS = 500;
+var MAX_HOVER_CHARS = 8e3;
+var MAX_HOVER_SCAN_CHARS = MAX_HOVER_LINES * (MAX_HOVER_LINE_CHARS * 2 + 2);
+var LOADING = "(loading...)";
+var MAX_TARGETS = 50;
+var MAX_REFERENCES = 200;
+var MAX_SYMBOLS = 500;
+var MAX_SYMBOL_DEPTH = 50;
+var MAX_WORKSPACE_SYMBOLS = 100;
+var MAX_CALLS = 100;
+var MAX_CALL_SITES = 5;
+var MAX_NAME_CHARS = 200;
+var SYMBOL_KINDS = [
+  "file",
+  "module",
+  "namespace",
+  "package",
+  "class",
+  "method",
+  "property",
+  "field",
+  "constructor",
+  "enum",
+  "interface",
+  "function",
+  "variable",
+  "constant",
+  "string",
+  "number",
+  "boolean",
+  "array",
+  "object",
+  "key",
+  "null",
+  "enum member",
+  "struct",
+  "event",
+  "operator",
+  "type parameter"
+];
+var SymbolsError = class extends Error {
+  static {
+    __name(this, "SymbolsError");
+  }
+  constructor() {
+    super("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001\u30B7\u30F3\u30DC\u30EB\u3067\u306A\u3044\u5024\u3092\u8FD4\u3057\u305F");
+    this.name = "SymbolsError";
+  }
+};
+var isObject4 = /* @__PURE__ */ __name((value) => typeof value === "object" && value !== null && !Array.isArray(value), "isObject");
+function symbolLabel(value) {
+  const kind = typeof value.kind === "number" ? SYMBOL_KINDS[value.kind - 1] ?? `kind ${value.kind}` : "kind ?";
+  const name = typeof value.name === "string" ? oneLine(value.name, MAX_NAME_CHARS) : "";
+  const container = typeof value.containerName === "string" && value.containerName !== "" ? `(${oneLine(value.containerName, MAX_NAME_CHARS)})` : "";
+  return `${kind} ${name}${container}`.trimEnd();
+}
+__name(symbolLabel, "symbolLabel");
+var countText = /* @__PURE__ */ __name((label, total, max) => total > max ? `${label} ${max}\u4EF6\u3092\u8868\u793A(\u5168${total}\u4EF6)` : `${label} ${total}\u4EF6`, "countText");
+function spotOf(value, uri) {
+  if (isObject4(value.location)) {
+    if (typeof value.location.uri !== "string") throw new SymbolsError();
+    return {
+      uri: value.location.uri,
+      at: value.location.range === void 0 ? void 0 : readRange(value.location.range).start
+    };
+  }
+  return {
+    uri: typeof value.uri === "string" ? value.uri : uri,
+    at: readRange(value.selectionRange ?? value.range).start
+  };
+}
+__name(spotOf, "spotOf");
+async function symbolLine(call, value, uri) {
+  if (!isObject4(value)) throw new SymbolsError();
+  const spot = spotOf(value, uri);
+  const position = spot.at ? await positionText(call.reader, spot.uri, spot.at) : await placeText(call.reader, spot.uri);
+  return `${position} ${symbolLabel(value)}`;
+}
+__name(symbolLine, "symbolLine");
+var MAX_INSPECT_REFERENCES = 20;
+var MAX_BODY_LINES = 40;
+var SCAN_CHARS3 = 65536;
+async function definitionBody(call, target) {
+  const head = await positionText(call.reader, target.uri, target.range.start);
+  const { path: file2, lines, unsure } = await call.reader.read(target.uri);
+  if (file2 === void 0 || !lines || unsure) return [head];
+  const count = lines.at(-1) === "" ? lines.length - 1 : lines.length;
+  const start = (target.full ?? target.range).start.line;
+  const end = target.full ? Math.min(target.full.end.line, count - 1) : count - 1;
+  if (start > end) return [head];
+  const total = end - start + 1;
+  const out = [head];
+  for (let i = start; i < start + Math.min(total, MAX_BODY_LINES); i++)
+    out.push(
+      // タブの字下げは、空白4つにする。oneLine は、制御文字の連続を空白1つにする
+      `    | ${oneLine(lines[i].slice(0, SCAN_CHARS3).replaceAll("	", "    "), MAX_LINE_CHARS).trimEnd()}`
+    );
+  if (!target.full)
+    out.push(
+      `    \u2026(\u5B9A\u7FA9\u306E\u7BC4\u56F2\u306F\u5206\u304B\u3089\u306A\u3044\u3002\u5B9A\u7FA9\u306E\u884C\u304B\u3089\u6700\u5927${MAX_BODY_LINES}\u884C\u3092\u8F09\u305B\u305F)`
+    );
+  else if (total > MAX_BODY_LINES)
+    out.push(`    \u2026(${MAX_BODY_LINES}\u884C\u3067\u6253\u3061\u5207\u308A\u3002\u5168${total}\u884C)`);
+  return out;
+}
+__name(definitionBody, "definitionBody");
+var INSPECT_PARTS = [
+  ["\u578B\u3068\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8", HOVER],
+  ["\u5B9A\u7FA9", DEFINITION],
+  ["\u53C2\u7167", REFERENCES],
+  ["\u5B9F\u88C5", IMPLEMENTATION]
+];
+function supports(doc, operation) {
+  const capabilities = doc.server.capabilities;
+  return Boolean(capabilities[operation.provider]);
+}
+__name(supports, "supports");
+function unsupported(doc, operation) {
+  return `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC ${serverLabel(doc.server.definition)} \u306F ${operation.tool} \u306B\u5BFE\u5FDC\u3057\u3066\u3044\u306A\u3044`;
+}
+__name(unsupported, "unsupported");
+function failedPart(label, reason) {
+  if (reason instanceof ServerExitedError) throw reason;
+  const message = reason instanceof Error ? reason.message : String(reason);
+  return `${label}: \u30A8\u30E9\u30FC: ${oneLine(message, 500)}`;
+}
+__name(failedPart, "failedPart");
+function capped(lines) {
+  const kept = [];
+  let total = 0;
+  for (const line of lines) {
+    if (total + line.length + 1 > MAX_OUTPUT_CHARS) {
+      kept.push(TRUNCATED);
+      break;
+    }
+    kept.push(line);
+    total += line.length + 1;
+  }
+  return kept.join("\n");
+}
+__name(capped, "capped");
+function hoverText(result) {
+  const contents = result?.contents;
+  const one = /* @__PURE__ */ __name((value) => {
+    if (typeof value === "string") return value;
+    const text2 = value?.value;
+    return typeof text2 === "string" ? text2 : "";
+  }, "one");
+  return (Array.isArray(contents) ? contents.map(one) : [one(contents)]).filter((text2) => text2 !== "").join("\n");
+}
+__name(hoverText, "hoverText");
+function quoted(text2) {
+  const scanned = text2.slice(0, MAX_HOVER_SCAN_CHARS);
+  const all = scanned.split(/\r\n|[\n\r\v\f\x85\p{Zl}\p{Zp}]/u);
+  const lines = [];
+  let total = 0;
+  let cut = all.length > MAX_HOVER_LINES || text2.length > scanned.length;
+  for (const line of all.slice(0, MAX_HOVER_LINES)) {
+    const shown = `  | ${oneLine(line, MAX_HOVER_LINE_CHARS)}`;
+    if (total + shown.length + 1 > MAX_HOVER_CHARS) {
+      cut = true;
+      break;
+    }
+    lines.push(shown);
+    total += shown.length + 1;
+  }
+  if (cut) lines.push("  \u2026(\u6253\u3061\u5207\u308A)");
+  return lines;
+}
+__name(quoted, "quoted");
+async function listed(call, label, targets, max) {
+  const head = targets.length > max ? `${label} ${max}\u4EF6\u3092\u8868\u793A(\u5168${targets.length}\u4EF6)` : `${label} ${targets.length}\u4EF6`;
+  const lines = [head];
+  for (const target of targets.slice(0, max))
+    lines.push(...await locationLines(call.reader, target));
+  return lines;
+}
+__name(listed, "listed");
+var SymbolTools = class {
+  constructor(context, diagnostics, timings) {
+    this.context = context;
+    this.diagnostics = diagnostics;
+    this.timings = timings;
+  }
+  context;
+  diagnostics;
+  timings;
+  static {
+    __name(this, "SymbolTools");
+  }
+  /**
+   * ファイルを開き、位置を求め、読み込みを待ってから fn を呼ぶ。結果の先頭に、見出しと注記を置く。
+   * 位置を求められないときと、required のどれにも対応していないときは、言語サーバーへリクエストを送らない。診断も要求しない。
+   * 文書を開く通知と、変わったファイルの通知は、その前に送っている
+   */
+  async run(file2, at, required2, fn, whenUnsupported) {
+    if (!path5.isAbsolute(file2))
+      return [
+        showPath(file2),
+        ...errorLines(new Error("\u7D76\u5BFE\u30D1\u30B9\u3067\u6307\u5B9A\u3059\u308B"))
+      ].join("\n");
+    try {
+      return await this.context.withDocument(file2, async (doc) => {
+        const header = headerLines(infoOf(doc));
+        const notes = [];
+        const call = { doc, reader: new LineReader(doc) };
+        if (at) {
+          const found = locate(
+            doc.lines,
+            at.line,
+            at.symbol,
+            at.occurrence,
+            doc.languageId
+          );
+          if (hasLineSeparators(doc.text)) throw new Error(UNSURE_DOCUMENT);
+          call.position = found.position;
+          call.symbol = safeJson(at.symbol);
+          if (at.occurrence === void 0 && found.matches > 1)
+            notes.push(
+              `${at.line}\u884C\u76EE\u306B ${call.symbol} \u304C${found.matches}\u4EF6\u3042\u3063\u305F\u3002\u5DE6\u7AEF\u3092\u4F7F\u3063\u305F`
+            );
+        }
+        if (!required2.some((op) => supports(doc, op)))
+          return capped([
+            ...header,
+            ...whenUnsupported?.(doc) ?? [unsupported(doc, required2[0])]
+          ]);
+        const budget = { remainingMs: this.timings.pushBudgetMs };
+        let primed = await this.diagnostics.prime(doc, budget);
+        let outcome = await fn(call, false);
+        if (outcome.retry) {
+          primed = await this.diagnostics.prime(doc, budget);
+          call.reader.resetNotes();
+          outcome = await fn(call, true);
+        }
+        if (!primed.ready || outcome.retry) notes.push(NOT_READY);
+        if (doc.server.isBusy()) notes.push(BUSY);
+        if (call.reader.wroteUnsure) notes.push(UNSURE_FILES);
+        if (call.reader.wroteUnread) notes.push(UNREAD_FILES);
+        return capped([...header, ...notes, ...outcome.lines]);
+      });
+    } catch (err) {
+      const info = this.context.documentInfoOf(err);
+      return capped([
+        ...info ? headerLines(info) : [showPath(file2)],
+        ...errorLines(err)
+      ]);
+    }
+  }
+  /** 位置のリクエストの引数 */
+  at(call) {
+    return {
+      textDocument: { uri: call.doc.uri },
+      position: call.position ?? { line: 0, character: 0 }
+    };
+  }
+  async hoverLines(call) {
+    const text2 = hoverText(
+      await call.doc.server.request(
+        "textDocument/hover",
+        this.at(call)
+      )
+    );
+    if (text2.trim() === "")
+      return { lines: [`${call.symbol} \u306E\u60C5\u5831\u306F\u7121\u3044`], empty: true };
+    const trimmed = text2.replace(/^(?:[^\S\n]*\n)+/, "").trimEnd();
+    return { lines: quoted(trimmed), retry: text2.includes(LOADING) };
+  }
+  hover(args) {
+    return this.run(args.file, args, [HOVER], async (call) => {
+      const outcome = await this.hoverLines(call);
+      if (outcome.empty) return outcome;
+      const head = `hover ${await positionText(
+        call.reader,
+        call.doc.uri,
+        call.position ?? { line: 0, character: 0 }
+      )}`;
+      return { lines: [head, ...outcome.lines], retry: outcome.retry };
+    });
+  }
+  /** 位置の一覧を返すツール */
+  targets(args, operation, method, label, max, extra = {}) {
+    return this.run(args.file, args, [operation], async (call) => {
+      const targets = readTargets(
+        await call.doc.server.request(method, {
+          ...this.at(call),
+          ...extra
+        })
+      );
+      if (targets.length === 0)
+        return { lines: [`${call.symbol} \u306E${label}\u306F\u898B\u3064\u304B\u3089\u306A\u3044`] };
+      return { lines: await listed(call, label, targets, max) };
+    });
+  }
+  definition(args) {
+    return this.targets(
+      args,
+      DEFINITION,
+      "textDocument/definition",
+      "\u5B9A\u7FA9",
+      MAX_TARGETS
+    );
+  }
+  implementation(args) {
+    return this.targets(
+      args,
+      IMPLEMENTATION,
+      "textDocument/implementation",
+      "\u5B9F\u88C5",
+      MAX_TARGETS
+    );
+  }
+  references(args) {
+    return this.targets(
+      args,
+      REFERENCES,
+      "textDocument/references",
+      "\u53C2\u7167",
+      MAX_REFERENCES,
+      // 宣言も含める
+      { context: { includeDeclaration: true } }
+    );
+  }
+  symbols(args) {
+    return this.run(args.file, void 0, [SYMBOLS], async (call) => {
+      const result = await call.doc.server.request(
+        "textDocument/documentSymbol",
+        { textDocument: { uri: call.doc.uri } }
+      );
+      if (result === null || result === void 0)
+        return { lines: ["\u30B7\u30F3\u30DC\u30EB\u306F\u7121\u3044"] };
+      if (!Array.isArray(result)) throw new SymbolsError();
+      const flat = [];
+      const stack = result.map((value) => ({ value, depth: 0 })).reverse();
+      for (let next = stack.pop(); next; next = stack.pop()) {
+        flat.push(next);
+        const children = isObject4(next.value) ? next.value.children : void 0;
+        if (!Array.isArray(children)) continue;
+        for (let i = children.length - 1; i >= 0; i--)
+          stack.push({ value: children[i], depth: next.depth + 1 });
+      }
+      if (flat.length === 0) return { lines: ["\u30B7\u30F3\u30DC\u30EB\u306F\u7121\u3044"] };
+      const lines = [countText("\u30B7\u30F3\u30DC\u30EB", flat.length, MAX_SYMBOLS)];
+      for (const { value, depth } of flat.slice(0, MAX_SYMBOLS))
+        lines.push(
+          `${"  ".repeat(Math.min(depth, MAX_SYMBOL_DEPTH))}${await symbolLine(call, value, call.doc.uri)}`
+        );
+      return { lines };
+    });
+  }
+  workspaceSymbols(args) {
+    const query = safeJson(args.query);
+    return this.run(args.file, void 0, [WORKSPACE_SYMBOLS], async (call) => {
+      const result = await call.doc.server.request(
+        "workspace/symbol",
+        { query: args.query }
+      );
+      if (result !== null && result !== void 0 && !Array.isArray(result))
+        throw new SymbolsError();
+      const all = result ?? [];
+      if (all.length === 0)
+        return { lines: [`${query} \u306B\u4E00\u81F4\u3059\u308B\u30B7\u30F3\u30DC\u30EB\u306F\u898B\u3064\u304B\u3089\u306A\u3044`] };
+      const lines = [
+        countText(
+          `${query} \u306B\u4E00\u81F4\u3059\u308B\u30B7\u30F3\u30DC\u30EB`,
+          all.length,
+          MAX_WORKSPACE_SYMBOLS
+        )
+      ];
+      for (const value of all.slice(0, MAX_WORKSPACE_SYMBOLS))
+        lines.push(await symbolLine(call, value, call.doc.uri));
+      return { lines };
+    });
+  }
+  /**
+   * 呼び出し元か呼び出し先の一覧。
+   * 呼び出しの位置(fromRanges)は、どちらも呼び出す方の文書の中の範囲である。
+   * 呼び出し元では from の文書、呼び出し先では、問い合わせた項目の文書を指す
+   */
+  async calls(call, label, key, itemUri, result) {
+    if (result !== null && result !== void 0 && !Array.isArray(result))
+      throw new SymbolsError();
+    const all = result ?? [];
+    const lines = [countText(label, all.length, MAX_CALLS)];
+    for (const entry of all.slice(0, MAX_CALLS)) {
+      if (!isObject4(entry) || !isObject4(entry[key])) throw new SymbolsError();
+      const symbol2 = entry[key];
+      lines.push(await symbolLine(call, symbol2, itemUri));
+      const seen = /* @__PURE__ */ new Set();
+      const sites = (Array.isArray(entry.fromRanges) ? entry.fromRanges : []).filter((site) => {
+        const { start } = readRange(site);
+        const at = `${start.line}:${start.character}`;
+        if (seen.has(at)) return false;
+        seen.add(at);
+        return true;
+      });
+      if (sites.length === 0) continue;
+      const uri = key === "from" && typeof symbol2.uri === "string" ? symbol2.uri : itemUri;
+      lines.push("    \u547C\u3073\u51FA\u3057\u306E\u4F4D\u7F6E");
+      for (const site of sites.slice(0, MAX_CALL_SITES)) {
+        const found = await locationLines(call.reader, {
+          uri,
+          range: readRange(site)
+        });
+        lines.push(...found.map((line) => `    ${line}`));
+      }
+      if (sites.length > MAX_CALL_SITES)
+        lines.push(`    \u2026\u307B\u304B${sites.length - MAX_CALL_SITES}\u4EF6`);
+    }
+    return lines;
+  }
+  callHierarchy(args) {
+    return this.run(args.file, args, [CALL_HIERARCHY], async (call) => {
+      const { server } = call.doc;
+      const prepared = await server.request(
+        "textDocument/prepareCallHierarchy",
+        this.at(call)
+      );
+      const items = Array.isArray(prepared) ? prepared : [];
+      const item = items[0];
+      if (!isObject4(item))
+        return { lines: [`${call.symbol} \u306E\u547C\u3073\u51FA\u3057\u306E\u968E\u5C64\u306F\u53D6\u308C\u306A\u3044`] };
+      const itemUri = typeof item.uri === "string" ? item.uri : call.doc.uri;
+      const lines = [];
+      if (items.length > 1)
+        lines.push(
+          `\u547C\u3073\u51FA\u3057\u306E\u968E\u5C64\u306E\u9805\u76EE\u304C${items.length}\u4EF6\u3042\u3063\u305F\u3002\u5148\u982D\u3092\u4F7F\u3063\u305F`
+        );
+      const parts = [
+        ["\u547C\u3073\u51FA\u3057\u5143", "from", "callHierarchy/incomingCalls"],
+        ["\u547C\u3073\u51FA\u3057\u5148", "to", "callHierarchy/outgoingCalls"]
+      ];
+      const settled = await Promise.allSettled(
+        parts.map(
+          async ([label, key, method]) => this.calls(
+            call,
+            label,
+            key,
+            itemUri,
+            await server.request(method, { item })
+          )
+        )
+      );
+      for (const [index, result] of settled.entries()) {
+        if (result.status === "fulfilled") lines.push(...result.value);
+        else lines.push(failedPart(parts[index][0], result.reason));
+      }
+      return { lines };
+    });
+  }
+  /**
+   * 型とドキュメント、定義の位置と本文、参照、実装を、1回で返す。
+   * 4つのリクエストを並列に送る。一部が失敗したときと、言語サーバーが対応しないときは、その部分に理由を書き、残りを返す
+   */
+  inspect(args) {
+    return this.run(
+      args.file,
+      args,
+      INSPECT_PARTS.map(([, operation]) => operation),
+      async (call) => {
+        const { doc } = call;
+        const ask = /* @__PURE__ */ __name((method, extra = {}) => doc.server.request(method, { ...this.at(call), ...extra }), "ask");
+        let retry = false;
+        const parts = [
+          [
+            "\u578B\u3068\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8",
+            HOVER,
+            async () => {
+              const hover = await this.hoverLines(call);
+              retry = hover.retry === true;
+              return hover.empty ? ["\u578B\u3068\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8: \u60C5\u5831\u306F\u7121\u3044"] : ["\u578B\u3068\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8", ...hover.lines];
+            }
+          ],
+          [
+            "\u5B9A\u7FA9",
+            DEFINITION,
+            async () => {
+              const targets = readTargets(await ask("textDocument/definition"));
+              if (targets.length === 0)
+                return [`${call.symbol} \u306E\u5B9A\u7FA9\u306F\u898B\u3064\u304B\u3089\u306A\u3044`];
+              const lines2 = [countText("\u5B9A\u7FA9", targets.length, MAX_TARGETS)];
+              lines2.push(...await definitionBody(call, targets[0]));
+              for (const target of targets.slice(1, MAX_TARGETS))
+                lines2.push(...await locationLines(call.reader, target));
+              return lines2;
+            }
+          ],
+          [
+            "\u53C2\u7167",
+            REFERENCES,
+            async () => {
+              const targets = readTargets(
+                await ask("textDocument/references", {
+                  context: { includeDeclaration: true }
+                })
+              );
+              if (targets.length === 0)
+                return [`${call.symbol} \u306E\u53C2\u7167\u306F\u898B\u3064\u304B\u3089\u306A\u3044`];
+              const shown = targets.slice(0, MAX_INSPECT_REFERENCES);
+              const lines2 = [
+                targets.length > shown.length ? `\u53C2\u7167 ${targets.length}\u4EF6(\u5148\u982D\u306E${shown.length}\u4EF6)` : `\u53C2\u7167 ${targets.length}\u4EF6`
+              ];
+              for (const target of shown)
+                lines2.push(...await locationLines(call.reader, target));
+              return lines2;
+            }
+          ],
+          [
+            "\u5B9F\u88C5",
+            IMPLEMENTATION,
+            async () => {
+              const targets = readTargets(
+                await ask("textDocument/implementation")
+              );
+              if (targets.length === 0)
+                return [`${call.symbol} \u306E\u5B9F\u88C5\u306F\u898B\u3064\u304B\u3089\u306A\u3044`];
+              return listed(call, "\u5B9F\u88C5", targets, MAX_TARGETS);
+            }
+          ]
+        ];
+        const settled = await Promise.allSettled(
+          parts.map(
+            ([label, operation, work]) => supports(doc, operation) ? work() : Promise.resolve([`${label}: ${unsupported(doc, operation)}`])
+          )
+        );
+        const lines = [];
+        for (const [index, result] of settled.entries()) {
+          if (result.status === "fulfilled") lines.push(...result.value);
+          else lines.push(failedPart(parts[index][0], result.reason));
+        }
+        return { lines, retry };
+      },
+      // どれにも対応しない言語サーバーには、診断も要求しない
+      (doc) => INSPECT_PARTS.map(
+        ([label, operation]) => `${label}: ${unsupported(doc, operation)}`
+      )
+    );
+  }
+};
+
+// src/register.ts
+var text = /* @__PURE__ */ __name((value) => ({
+  content: [{ type: "text", text: value }]
+}), "text");
+var READ_ONLY = { readOnlyHint: true };
+function registerTools(server, context, timings) {
+  const diagnostics = new Diagnostics(timings);
+  const symbols = new SymbolTools(context, diagnostics, timings);
+  server.registerTool(
+    "diagnostics",
+    {
+      description: DIAGNOSTICS_DESCRIPTION,
+      inputSchema: DIAGNOSTICS_INPUT,
+      annotations: READ_ONLY
+    },
+    async ({ files }) => text(await runDiagnostics(context, diagnostics, files, timings))
+  );
+  const positional = {
+    inspect: /* @__PURE__ */ __name((args) => symbols.inspect(args), "inspect"),
+    hover: /* @__PURE__ */ __name((args) => symbols.hover(args), "hover"),
+    definition: /* @__PURE__ */ __name((args) => symbols.definition(args), "definition"),
+    implementation: /* @__PURE__ */ __name((args) => symbols.implementation(args), "implementation"),
+    references: /* @__PURE__ */ __name((args) => symbols.references(args), "references"),
+    call_hierarchy: /* @__PURE__ */ __name((args) => symbols.callHierarchy(args), "call_hierarchy")
+  };
+  for (const [name, run] of Object.entries(positional))
+    server.registerTool(
+      name,
+      {
+        description: DESCRIPTIONS[name],
+        inputSchema: POSITION_INPUT,
+        annotations: READ_ONLY
+      },
+      async (args) => text(await run(args))
+    );
+  server.registerTool(
+    "symbols",
+    {
+      description: DESCRIPTIONS.symbols,
+      inputSchema: FILE_INPUT,
+      annotations: READ_ONLY
+    },
+    async (args) => text(await symbols.symbols(args))
+  );
+  server.registerTool(
+    "workspace_symbols",
+    {
+      description: DESCRIPTIONS.workspace_symbols,
+      inputSchema: WORKSPACE_SYMBOLS_INPUT,
+      annotations: READ_ONLY
+    },
+    async (args) => text(await symbols.workspaceSymbols(args))
+  );
+}
+__name(registerTools, "registerTools");
+
+// src/timings.ts
+var DEFAULT_TIMINGS = {
+  startupMs: 6e4,
+  requestMs: 6e4,
+  stopStepMs: 2e3,
+  retryDelayMs: 200,
+  idleMs: 6e5,
+  idleCheckMs: 6e4,
+  gitMs: 1e4,
+  rootsMs: 5e3,
+  registrationMs: 2e3,
+  pushSettleMs: 1e3,
+  pushWaitMs: 1e4,
+  pushBudgetMs: 3e4
+};
+
 // src/server.ts
 function rootsSource(server) {
   return {
@@ -40205,7 +41308,7 @@ function rootsSource(server) {
       const { roots } = await server.server.listRoots();
       return roots.flatMap((root) => {
         try {
-          return root.uri.startsWith("file:") ? [fileURLToPath2(root.uri)] : [];
+          return root.uri.startsWith("file:") ? [fileURLToPath3(root.uri)] : [];
         } catch {
           return [];
         }
@@ -40231,28 +41334,7 @@ async function main() {
     DEFAULT_TIMINGS,
     createAsker(elicitThrough(server.server))
   );
-  const diagnostics = new Diagnostics(DEFAULT_TIMINGS);
-  server.registerTool(
-    "diagnostics",
-    {
-      description: DIAGNOSTICS_DESCRIPTION,
-      inputSchema: DIAGNOSTICS_INPUT,
-      annotations: { readOnlyHint: true }
-    },
-    async ({ files }) => ({
-      content: [
-        {
-          type: "text",
-          text: await runDiagnostics(
-            context,
-            diagnostics,
-            files,
-            DEFAULT_TIMINGS
-          )
-        }
-      ]
-    })
-  );
+  registerTools(server, context, DEFAULT_TIMINGS);
   let stopping = false;
   const shutdown = /* @__PURE__ */ __name(() => {
     if (stopping) return;

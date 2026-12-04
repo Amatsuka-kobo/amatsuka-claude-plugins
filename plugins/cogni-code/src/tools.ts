@@ -23,7 +23,7 @@ export const MAX_FILES = 20
 /** 1件のファイルで結果に載せる診断の上限 */
 export const MAX_DIAGNOSTICS = 100
 /** 診断に添える行の内容の上限。符号位置の数 */
-const MAX_LINE_CHARS = 200
+export const MAX_LINE_CHARS = 200
 /** 診断の文面の上限。符号位置の数 */
 const MAX_MESSAGE_CHARS = 500
 /** 診断のコードの上限。符号位置の数 */
@@ -65,8 +65,12 @@ export const DIAGNOSTICS_DESCRIPTION = [
 
 /** MCP サーバーの instructions */
 export const INSTRUCTIONS = [
-  "cogni-code は、言語サーバーに問い合わせて、コードの診断を返す。",
+  "cogni-code は、言語サーバーに問い合わせて、コードの診断と、シンボルの情報を返す。どのツールも、ファイルを書き換えない。",
   "ファイルを編集した後は、diagnostics に編集したファイルの絶対パスを渡して、型エラーや構文エラーが残っていないかを確かめる。",
+  "シンボル(関数、型、変数など)を調べるときは、inspect を最初に使う。型とドキュメント、定義の位置と本文、参照、実装を、1回で返す。",
+  "位置は、file(絶対パス)・line(1始まりの行番号)・symbol(その行にある識別子)で指定する。列は指定しない。同じ行に同じ識別子が複数あるときは、occurrence で左から何番目かを指定する。",
+  "hover・definition・implementation・references は、inspect の結果の一部だけが要るときに使う。references は、inspect より多くの参照(200件まで)を返す。",
+  "symbols は、ファイルの中のシンボルの一覧を返す。workspace_symbols は、名前からシンボルを探す。call_hierarchy は、呼び出し元と呼び出し先を返す。",
   "バックグラウンドのサブエージェントと、セッションの途中で作った worktree のファイルにも使える。",
   "言語サーバーは、PATH と、プロジェクトの node_modules/.bin にあるものを使う。対応する言語サーバーが無いファイルは、理由を示すエラーになる。"
 ].join("\n")
@@ -84,7 +88,7 @@ const SEVERITIES: Severity[] = ["error", "warning", "info", "hint"]
 const LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]+/gu
 
 /** 言語サーバーが決めた文面を、1行にして、符号位置の数が max を超えたら切り詰める */
-function oneLine(text: string, max?: number): string {
+export function oneLine(text: string, max?: number): string {
   if (max === undefined) return text.replace(LINE_BREAKING, " ")
   // 制御文字の連続を縮めてから切る。巨大な文字列の全体は処理しない
   const flat = text.slice(0, SCAN_CHARS).replace(LINE_BREAKING, " ")
@@ -93,15 +97,20 @@ function oneLine(text: string, max?: number): string {
 }
 
 /** パスを結果に載せる形にする。行を分ける文字を含むパスは、JSON の形にする */
-function showPath(file: string): string {
+export function showPath(file: string): string {
   return oneLine(file) === file ? file : safeJson(file)
 }
 
-/** サーバー名と出どころ。プロジェクトの設定が決めた値で、結果の行を偽装できない形にする */
-function describeServer(definition: ServerDefinition): string {
-  const name = /^[A-Za-z0-9_.-]{1,100}$/.test(definition.name)
+/** サーバー名。プロジェクトの設定が決めた値で、結果の行を偽装できない形にする */
+export function serverLabel(definition: ServerDefinition): string {
+  return /^[A-Za-z0-9_.-]{1,100}$/.test(definition.name)
     ? definition.name
     : shortJson(definition.name)
+}
+
+/** サーバー名と出どころ */
+function describeServer(definition: ServerDefinition): string {
+  const name = serverLabel(definition)
   if (definition.source === "builtin") return `${name}(内蔵の対応表)`
   const origin =
     definition.source === "user" ? "ユーザーの設定" : "プロジェクトの設定"
