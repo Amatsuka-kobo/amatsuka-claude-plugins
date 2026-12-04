@@ -97,6 +97,7 @@ python3 tools/codiel_ab.py ledger --ledger .claude/skills/codiel-ab/assets/ledge
 
 - judge を終えてから、報告の前に、比較の結果を台帳に残す。`--title` には、同じ日の別の比較と区別できる題を付ける。
 - 同じコミット同士を比べた結果は、題を「<日付> ぶれの基準(<規模>)」にして残す。
+- 題材を `--start` で替えた採取は、題の括弧の中に題材を添える。
 - codiel の手順・代理回答の規則・題材・モデルの解決先・sandbox の template のどれかが変わった後は、ぶれの基準を採り直す。
 
 ## 報告する
