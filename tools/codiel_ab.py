@@ -167,6 +167,7 @@ def answer(questions, rules, scale):
     """AskUserQuestion の質問ごとに、規則で選んだラベルと、当たった規則の id を返す。
 
     規則は上から順に見る。when が選択肢のラベルのどれかに当たり、pick に当たるラベルがある最初の規則を使う。
+    question を持つ規則は、質問文にも当たるときだけ使う。ラベルが run ごとに変わる質問は question で見分ける。
     どの規則にも当たらない質問は、先頭の選択肢で答えて unmatched と記録する。
     """
     answers, log = {}, []
@@ -175,7 +176,9 @@ def answer(questions, rules, scale):
         chosen = rule_id = None
         for rule in rules:
             pick = rule["pick"].replace("{scale}", re.escape(scale))
-            if not any(re.search(rule["when"], label) for label in labels):
+            if "question" in rule and not re.search(rule["question"], q["question"]):
+                continue
+            if not any(re.search(rule.get("when", "."), label) for label in labels):
                 continue
             hit = next((label for label in labels if re.search(pick, label)), None)
             if hit:
@@ -797,6 +800,11 @@ def self_check():
     assert answer(q("退避する", "コミットする(推奨)"), rules, "標準")[0] == {"q": "コミットする(推奨)"}
     got = answer(q("赤", "青"), rules, "標準")[1][0]
     assert got["rule"] == "unmatched" and got["answer"] == "赤"
+    by_text = [{"id": "dir", "question": "ディレクトリ名", "pick": "."}]
+    named = [{"question": "仕様のディレクトリ名はどれにしますか?", "options": [{"label": "home"}, {"label": "todos"}]}]
+    got = answer(named, by_text, "標準")[1][0]
+    assert got["rule"] == "dir" and got["answer"] == "home"
+    assert answer(q("home", "todos"), by_text, "標準")[1][0]["rule"] == "unmatched"
     assert decide(None) == "proxy" and decide({"status": "awaiting_outcome"}) == "done"
     assert decide({"status": "awaiting_human"}) == "proxy"
     assert decide({"status": "active", "waits": [{"id": "w"}]}) == "wait" and decide({"status": "active", "waits": []}) == "nudge"
@@ -809,6 +817,11 @@ def self_check():
         (run_dir / "commits.txt").write_text("a\tcodiel(implement): 検索欄 (slug try-1)\nb\tfix typo\nc\tstep-1 をマージ\n")
         commit = [{"id": "commit", "target": "commits", "skip": "をマージ$", "require": [r"^codiel\([a-z-]+\): .+ \(\S+ try-\d+\)$"]}]
         assert check_contracts(run_dir, commit) == ["commit: fix typo"]
+        # assets/contracts.json の除外。マージコミットの件名だけを除き、codiel の形式の件名は検査する
+        merge_skip = r"^(?!codiel\().*をマージ|^[Mm]erge[ :]"
+        (run_dir / "commits.txt").write_text("a\tmerge step-1\nb\tmerge: step-2 (slug try-1)\nc\tMerge branch 'x'\nd\tstep-3 をマージ\ne\tcodiel(implement): 一覧をマージする\nf\tmerge-base を直す\n")
+        merged = [{"id": "commit", "target": "commits", "skip": merge_skip, "require": [r"^codiel\([a-z-]+\): .+ \(\S+ try-\d+\)$"]}]
+        assert check_contracts(run_dir, merged) == ["commit: codiel(implement): 一覧をマージする", "commit: merge-base を直す"]
         (run_dir / "design.md").write_text("# d\n(候補: x)\n")
         assert check_contracts(run_dir, [{"id": "cand", "target": "*.md", "forbid": [r"\(候補:"]}]) == ["cand: design.md"]
         assert empty_contracts(run_dir, [{"id": "spec", "target": "docs-tests/**/spec.md"}] + commit) == ["spec"]
