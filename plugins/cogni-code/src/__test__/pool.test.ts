@@ -3,9 +3,16 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, expect, test } from "vitest"
+import type { ApprovalOutcome } from "../approval.js"
 import type { ServerDefinition } from "../config.js"
 import { type LanguageServer, ServerExitedError } from "../language-server.js"
-import { AllCandidatesFailedError, Pool, PoolStoppedError } from "../pool.js"
+import {
+  AllCandidatesFailedError,
+  Pool,
+  PoolStoppedError,
+  type RunOptions,
+  type SkippedCandidate
+} from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 
 const FAKE = fileURLToPath(
@@ -37,17 +44,37 @@ function mkdir(): string {
   return dir
 }
 
-/** preferLocalBin を省いたら true で呼ぶ、テスト用の Pool */
+/** options を省いたら、preferLocalBin を true、approve を常に承認にして呼ぶ、テスト用の Pool */
 class TestPool extends Pool {
   override run<R>(
     root: string,
     candidates: ServerDefinition[],
-    fn: (server: LanguageServer) => Promise<R>,
-    preferLocalBin = true
+    fn: (server: LanguageServer, skipped: SkippedCandidate[]) => Promise<R>,
+    options: Partial<RunOptions> = {}
   ): Promise<R> {
-    return super.run(root, candidates, fn, preferLocalBin)
+    return super.run(root, candidates, fn, {
+      preferLocalBin: true,
+      approve: async () => "approved",
+      ...options
+    })
   }
 }
+
+/** 定義ごとに答えを決め、呼ばれた定義の名前を記録する、偽の承認 */
+function approver(
+  answer: (d: ServerDefinition) => ApprovalOutcome | Promise<ApprovalOutcome>
+) {
+  const calls: string[] = []
+  const approve = async (d: ServerDefinition): Promise<ApprovalOutcome> => {
+    calls.push(d.name)
+    return answer(d)
+  }
+  return { approve, calls }
+}
+
+/** 名前が names に入っている定義だけを outcome で断る */
+const refuse = (outcome: "declined" | "cancelled", ...names: string[]) =>
+  approver((d) => (names.includes(d.name) ? outcome : "approved"))
 
 function pool(timings: Timings = T): TestPool {
   const p = new TestPool(timings)
@@ -256,7 +283,7 @@ test("候補の切り替え中に stopAll を呼ぶと、すぐに終わり、�
 test("最後の候補の起動中に stopAll を呼ぶと、候補の全滅ではなく PoolStoppedError で失敗する", async () => {
   const p = pool()
   const result = p
-    .run(mkdir(), [def("only", ["--fail=hang"])], async () => 1, true)
+    .run(mkdir(), [def("only", ["--fail=hang"])], async () => 1)
     .catch((e: unknown) => e)
   await sleep(150)
   await p.stopAll()
@@ -348,4 +375,233 @@ test("stopAll で全プロセスが終了し、アイドルを調べるタイマ
   expect(isAlive(a)).toBe(false)
   expect(isAlive(b)).toBe(false)
   expect(p.hasIdleTimer).toBe(false)
+})
+
+test("approve が approved を返した候補を起動する", async () => {
+  const p = pool()
+  const { approve, calls } = approver(() => "approved")
+  const name = await p.run(mkdir(), [def("a")], async (s) => s.name, {
+    approve
+  })
+  expect(name).toBe("a")
+  expect(calls).toEqual(["a"])
+})
+
+test("approve が declined を返した候補を飛ばし、次の候補を使う。fn に飛ばした候補が渡る", async () => {
+  const p = pool()
+  const root = mkdir()
+  const log = path.join(mkdir(), "a.jsonl")
+  const a = def("a", [`--log=${log}`])
+  const { approve } = refuse("declined", "a")
+  const result = await p.run(
+    root,
+    [a, def("b")],
+    async (server, skipped) => ({ name: server.name, skipped }),
+    { approve }
+  )
+  expect(result.name).toBe("b")
+  expect(result.skipped).toEqual([{ definition: a, outcome: "declined" }])
+  expect(fs.existsSync(log)).toBe(false)
+})
+
+test("approve が cancelled を返した候補も飛ばし、outcome が cancelled で渡る", async () => {
+  const p = pool()
+  const a = def("a")
+  const { approve } = refuse("cancelled", "a")
+  const skipped = await p.run(
+    mkdir(),
+    [a, def("b")],
+    async (_server, skipped) => skipped,
+    { approve }
+  )
+  expect(skipped).toEqual([{ definition: a, outcome: "cancelled" }])
+})
+
+test("飛ばした候補が無ければ、fn に空の配列が渡る", async () => {
+  const skipped = await pool().run(
+    mkdir(),
+    [def("a")],
+    async (_server, skipped) => skipped
+  )
+  expect(skipped).toEqual([])
+})
+
+test("前の候補が起動できたら、後ろの候補の approve を呼ばない", async () => {
+  const p = pool()
+  const { approve, calls } = approver(() => "approved")
+  await p.run(mkdir(), [def("a"), def("b")], async () => 1, { approve })
+  expect(calls).toEqual(["a"])
+})
+
+test("稼働中の候補があれば、approve を呼ばずにそれを使う", async () => {
+  const p = pool()
+  const root = mkdir()
+  const candidates = [def("a"), def("b")]
+  const first = refuse("cancelled", "a")
+  const pid = await p.run(root, candidates, async (s) => s.pid, first)
+  const second = approver(() => "approved")
+  const again = await p.run(
+    root,
+    candidates,
+    async (server, skipped) => ({ pid: server.pid, skipped }),
+    second
+  )
+  expect(again.pid).toBe(pid)
+  expect(again.skipped).toEqual([])
+  expect(second.calls).toEqual([])
+})
+
+test("同じ名前で内容の違う定義は、別のプロセスになる", async () => {
+  const p = pool()
+  const root = mkdir()
+  const logs = mkdir()
+  const one = def("a", [`--log=${path.join(logs, "1.jsonl")}`])
+  const two = def("a", [`--log=${path.join(logs, "2.jsonl")}`])
+  const pid1 = await pidOf(p, root, [one])
+  const pid2 = await pidOf(p, root, [two])
+  expect(pid1).not.toBe(pid2)
+  expect(isAlive(pid1)).toBe(true)
+})
+
+test("内容が同じなら、出どころが違っても同じプロセスを使う", async () => {
+  const p = pool()
+  const root = mkdir()
+  const pid1 = await pidOf(p, root, [def("a")])
+  const { approve, calls } = approver(() => "declined")
+  const pid2 = await p.run(
+    root,
+    [def("a", [], { source: "project", sourcePath: "/x" })],
+    async (s) => s.pid,
+    { approve }
+  )
+  expect(pid2).toBe(pid1)
+  expect(calls).toEqual([])
+})
+
+test("同じ名前の先頭の定義が declined なら、同じ名前の次の定義を使う", async () => {
+  const p = pool()
+  const logs = mkdir()
+  const projectLog = path.join(logs, "project.jsonl")
+  const project = def("a", [`--log=${projectLog}`], { source: "project" })
+  const user = def("a", [`--log=${path.join(logs, "user.jsonl")}`])
+  const { approve } = approver((d) =>
+    d.source === "project" ? "declined" : "approved"
+  )
+  const result = await p.run(
+    mkdir(),
+    [project, user],
+    async (server, skipped) => ({ definition: server.definition, skipped }),
+    { approve }
+  )
+  expect(result.definition).toBe(user)
+  expect(result.skipped).toEqual([{ definition: project, outcome: "declined" }])
+  expect(fs.existsSync(projectLog)).toBe(false)
+})
+
+test("候補がすべて飛ばされたら AllCandidatesFailedError で、skipped に全件、failures は空", async () => {
+  const p = pool()
+  const a = def("a")
+  const b = def("b")
+  const { approve } = approver((d) =>
+    d.name === "a" ? "declined" : "cancelled"
+  )
+  const err = await p
+    .run(mkdir(), [a, b], async () => 1, { approve })
+    .catch((e) => e)
+  expect(err).toBeInstanceOf(AllCandidatesFailedError)
+  expect(err.failures).toEqual([])
+  expect(err.skipped).toEqual([
+    { definition: a, outcome: "declined" },
+    { definition: b, outcome: "cancelled" }
+  ])
+})
+
+test("起動の失敗と飛ばしが混ざったら、failures と skipped の両方に入る", async () => {
+  const p = pool()
+  const a = def("a")
+  const { approve } = refuse("declined", "a")
+  const err = await p
+    .run(mkdir(), [a, def("bad", ["--fail=exit"])], async () => 1, { approve })
+    .catch((e) => e)
+  expect(err).toBeInstanceOf(AllCandidatesFailedError)
+  expect(err.failures.map((f: { serverName: string }) => f.serverName)).toEqual(
+    ["bad"]
+  )
+  expect(err.skipped).toEqual([{ definition: a, outcome: "declined" }])
+  expect(err.message).toContain("bad")
+})
+
+test("AllCandidatesFailedError の文面に、飛ばしたサーバー名・設定ファイルのパス・コマンドがある", () => {
+  const a = def("server-a", [], {
+    command: "cmd-a",
+    source: "project",
+    sourcePath: "/repo/.claude/cogni-code.json"
+  })
+  const err = new AllCandidatesFailedError(
+    [],
+    [{ definition: a, outcome: "declined" }]
+  )
+  expect(err.message).toContain("server-a")
+  expect(err.message).toContain("cmd-a")
+  expect(err.message).toContain("/repo/.claude/cogni-code.json")
+})
+
+test("文面の案内は、cancelled と declined で違う", () => {
+  const message = (outcome: "declined" | "cancelled") =>
+    new AllCandidatesFailedError([], [{ definition: def("a"), outcome }])
+      .message
+  expect(message("cancelled")).toContain(
+    "メインエージェントの呼び出しでダイアログが出る"
+  )
+  expect(message("cancelled")).not.toContain("再起動")
+  expect(message("declined")).toContain(
+    "MCP サーバーを再起動すると、もう一度尋ねる"
+  )
+  expect(message("declined")).not.toContain("メインエージェント")
+})
+
+test("unreadableConfigs を渡すと、文面に設定ファイルのパスと理由が載る", () => {
+  const unreadable = [{ path: "/repo/.claude/cogni-code.json", reason: "壊れ" }]
+  const err = new AllCandidatesFailedError([], [], unreadable)
+  expect(err.unreadableConfigs).toEqual(unreadable)
+  expect(err.message).toContain("/repo/.claude/cogni-code.json: 壊れ")
+  expect(new AllCandidatesFailedError([], []).unreadableConfigs).toEqual([])
+})
+
+test("同じ候補への同時の run は、起動を1回だけ行う", async () => {
+  const p = pool()
+  const root = mkdir()
+  const candidates = [def("a", [], { source: "project" })]
+  const { approve, calls } = approver(async () => {
+    await sleep(30)
+    return "approved" as const
+  })
+  const pids = await Promise.all(
+    [1, 2, 3].map(() =>
+      p.run(root, candidates, async (s) => s.pid, { approve })
+    )
+  )
+  expect(new Set(pids).size).toBe(1)
+  expect(calls.length).toBeGreaterThanOrEqual(1)
+})
+
+test("approve を待つ間に stopAll が呼ばれたら、候補を起動せずに PoolStoppedError で失敗する", async () => {
+  const p = pool()
+  const log = path.join(mkdir(), "a.jsonl")
+  let release: (o: ApprovalOutcome) => void = () => {}
+  const { approve } = approver(
+    () =>
+      new Promise<ApprovalOutcome>((r) => {
+        release = r
+      })
+  )
+  const running = p
+    .run(mkdir(), [def("a", [`--log=${log}`])], async () => 1, { approve })
+    .catch((e) => e)
+  await sleep(30)
+  await p.stopAll()
+  release("approved")
+  expect(await running).toBeInstanceOf(PoolStoppedError)
+  await sleep(100)
+  expect(fs.existsSync(log)).toBe(false)
 })

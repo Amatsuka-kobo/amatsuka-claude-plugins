@@ -37693,6 +37693,29 @@ async function resolveCandidates(file2, locations) {
   return { candidates, unreadableConfigs };
 }
 __name(resolveCandidates, "resolveCandidates");
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const o = value;
+    const members2 = Object.keys(o).filter((k) => o[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`);
+    return `{${members2.join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+__name(canonicalJson, "canonicalJson");
+function canonicalDefinition(def2) {
+  return canonicalJson({
+    name: def2.name,
+    command: def2.command,
+    args: def2.args,
+    extensionToLanguage: def2.extensionToLanguage,
+    env: def2.env,
+    initializationOptions: def2.initializationOptions,
+    settings: def2.settings,
+    startupTimeout: def2.startupTimeout
+  });
+}
+__name(canonicalDefinition, "canonicalDefinition");
 function languageIdOf(def2, file2) {
   const ext = extname(file2);
   if (!Object.hasOwn(def2.extensionToLanguage, ext)) {
@@ -38416,21 +38439,32 @@ ${stderr.text()}`);
 };
 
 // src/pool.ts
+var SKIP_GUIDE = {
+  cancelled: "\u627F\u8A8D\u3092\u5C0B\u306D\u3089\u308C\u306A\u304B\u3063\u305F\u3002\u30E1\u30A4\u30F3\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u547C\u3073\u51FA\u3057\u3067\u30C0\u30A4\u30A2\u30ED\u30B0\u304C\u51FA\u308B",
+  declined: "\u5229\u7528\u8005\u304C\u627F\u8A8D\u3092\u65AD\u3063\u305F\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B"
+};
 var AllCandidatesFailedError = class extends Error {
-  constructor(failures) {
+  constructor(failures, skipped, unreadableConfigs = []) {
     super(
       [
-        "\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u8D77\u52D5\u3067\u304D\u306A\u304B\u3063\u305F\u3002\u5019\u88DC\u3054\u3068\u306E\u7406\u7531\u306F\u6B21\u306E\u3068\u304A\u308A\u3002",
+        `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u4F7F\u3048\u306A\u304B\u3063\u305F\u3002\u5019\u88DC\u3054\u3068\u306E\u7406\u7531\u306F\u6B21\u306E\u3068\u304A\u308A${unreadableNote(unreadableConfigs)}`,
         ...failures.map(
           (f) => `- ${f.serverName}(${f.command}): ${f.failure}
 ${f.detail}`
+        ),
+        ...skipped.map(
+          ({ definition: d, outcome }) => `- ${d.name}(${d.command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${d.sourcePath ?? "\u306A\u3057"}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`
         )
       ].join("\n")
     );
     this.failures = failures;
+    this.skipped = skipped;
+    this.unreadableConfigs = unreadableConfigs;
     this.name = "AllCandidatesFailedError";
   }
   failures;
+  skipped;
+  unreadableConfigs;
   static {
     __name(this, "AllCandidatesFailedError");
   }
@@ -38462,14 +38496,15 @@ var Pool = class {
   }
   /**
    * root で candidates のどれかが稼働していればそれを、無ければ先頭から順に起動して最初に起動できたものを使い、fn を実行する。
+   * 起動する候補は、その直前に options.approve で確かめ、承認されなければ飛ばす。fn の第2引数に、この呼び出しで飛ばした候補を渡す。
    * 同じプロセスへの fn は1件ずつ実行する。プロセスが違えば並列に実行する。
    */
-  async run(root, candidates, fn, preferLocalBin) {
+  async run(root, candidates, fn, options) {
     if (this.aborter.signal.aborted) throw new PoolStoppedError();
-    const { entry, server } = await this.acquire(
+    const { entry, server, skipped } = await this.acquire(
       root,
       candidates,
-      preferLocalBin
+      options
     );
     entry.active++;
     const previous = entry.tail;
@@ -38481,7 +38516,7 @@ var Pool = class {
     try {
       await previous;
       if (server.hasExited) throw new ServerExitedError(server.name);
-      const result = fn(server);
+      const result = fn(server, skipped);
       result.catch(() => {
       });
       return await Promise.race([
@@ -38508,34 +38543,47 @@ var Pool = class {
       })
     );
   }
-  key(root, name) {
-    return `${root}\0${name}`;
+  /** 名前が同じでも内容の違う定義は、別のプロセスにする */
+  key(root, definition) {
+    return `${root}\0${canonicalDefinition(definition)}`;
   }
-  async acquire(root, candidates, preferLocalBin) {
+  async acquire(root, candidates, options) {
     for (const candidate of candidates) {
-      const entry = this.entries.get(this.key(root, candidate.name));
+      const entry = this.entries.get(this.key(root, candidate));
       if (entry?.server && !entry.server.hasExited)
-        return { entry, server: entry.server };
+        return { entry, server: entry.server, skipped: [] };
     }
     const failures = [];
+    const skipped = [];
     for (const candidate of candidates) {
       if (this.aborter.signal.aborted) throw new PoolStoppedError();
-      const key = this.key(root, candidate.name);
-      let entry = this.entries.get(key);
-      if (entry?.server?.hasExited) {
-        this.entries.delete(key);
-        entry = void 0;
+      const key = this.key(root, candidate);
+      let entry = this.liveEntry(key);
+      if (!entry) {
+        const outcome = await options.approve(candidate);
+        if (this.aborter.signal.aborted) throw new PoolStoppedError();
+        if (outcome !== "approved") {
+          skipped.push({ definition: candidate, outcome });
+          continue;
+        }
+        entry = this.liveEntry(key) ?? this.startEntry(key, candidate, root, options.preferLocalBin);
       }
-      entry ??= this.startEntry(key, candidate, root, preferLocalBin);
       try {
-        return { entry, server: await entry.starting };
+        return { entry, server: await entry.starting, skipped };
       } catch (err) {
         if (!(err instanceof StartError)) throw err;
         failures.push(err);
       }
     }
     if (this.aborter.signal.aborted) throw new PoolStoppedError();
-    throw new AllCandidatesFailedError(failures);
+    throw new AllCandidatesFailedError(failures, skipped);
+  }
+  /** 起動中か稼働中の組を返す。終了したプロセスの組は消す */
+  liveEntry(key) {
+    const entry = this.entries.get(key);
+    if (!entry?.server?.hasExited) return entry;
+    this.entries.delete(key);
+    return void 0;
   }
   startEntry(key, definition, root, preferLocalBin) {
     const entry = {
@@ -38817,13 +38865,7 @@ var Context = class {
           }
         );
         const lines = text.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
-        const definition = candidates.find(
-          (candidate) => candidate.name === server.name
-        );
-        const languageId = languageIdOf(
-          definition ?? candidates[0],
-          workspace.file
-        );
+        const languageId = languageIdOf(server.definition, workspace.file);
         const sync = await server.sync(workspace.file, languageId, text);
         return fn({
           server,
@@ -38835,7 +38877,11 @@ var Context = class {
           sync
         });
       },
-      workspace.trusted
+      {
+        preferLocalBin: workspace.trusted,
+        // Task 4 で Approvals.check につなぐ
+        approve: /* @__PURE__ */ __name(async () => "approved", "approve")
+      }
     );
   }
   stop() {

@@ -1,4 +1,10 @@
-import type { ServerDefinition } from "./config.js"
+import type { ApprovalOutcome } from "./approval.js"
+import {
+  canonicalDefinition,
+  type ServerDefinition,
+  type UnreadableConfig,
+  unreadableNote
+} from "./config.js"
 import {
   LanguageServer,
   ServerExitedError,
@@ -6,14 +12,41 @@ import {
 } from "./language-server.js"
 import type { Timings } from "./timings.js"
 
-/** 同じ拡張子の候補が、すべて起動に失敗した */
+/** 承認されなかったために飛ばした候補 */
+export type SkippedCandidate = {
+  definition: ServerDefinition
+  outcome: "declined" | "cancelled"
+}
+
+export type RunOptions = {
+  /** ワークスペースの node_modules/.bin を PATH の先頭に加えるか */
+  preferLocalBin: boolean
+  /** 候補を起動してよいかを返す。Approvals.check を渡す。同時の呼び出しを1回の問いにまとめるのは、渡す関数の責任である */
+  approve: (definition: ServerDefinition) => Promise<ApprovalOutcome>
+}
+
+const SKIP_GUIDE = {
+  cancelled:
+    "承認を尋ねられなかった。メインエージェントの呼び出しでダイアログが出る",
+  declined: "利用者が承認を断った。MCP サーバーを再起動すると、もう一度尋ねる"
+} as const
+
+/** 候補がすべて、起動の失敗か承認されないことで使えなかった */
 export class AllCandidatesFailedError extends Error {
-  constructor(readonly failures: StartError[]) {
+  constructor(
+    readonly failures: StartError[],
+    readonly skipped: SkippedCandidate[],
+    readonly unreadableConfigs: UnreadableConfig[] = []
+  ) {
     super(
       [
-        "言語サーバーを起動できなかった。候補ごとの理由は次のとおり。",
+        `言語サーバーを使えなかった。候補ごとの理由は次のとおり${unreadableNote(unreadableConfigs)}`,
         ...failures.map(
           (f) => `- ${f.serverName}(${f.command}): ${f.failure}\n${f.detail}`
+        ),
+        ...skipped.map(
+          ({ definition: d, outcome }) =>
+            `- ${d.name}(${d.command}、設定ファイル: ${d.sourcePath ?? "なし"}): 承認されていないので起動しなかった。${SKIP_GUIDE[outcome]}`
         )
       ].join("\n")
     )
@@ -42,7 +75,7 @@ type Entry = {
   lastDone: number
 }
 
-/** ワークスペースルートとサーバー名の組ごとに、言語サーバーのプロセスを保持する */
+/** ワークスペースルートとサーバー定義の組ごとに、言語サーバーのプロセスを保持する */
 export class Pool {
   private readonly entries = new Map<string, Entry>()
   private idleTimer: NodeJS.Timeout | undefined
@@ -58,20 +91,21 @@ export class Pool {
 
   /**
    * root で candidates のどれかが稼働していればそれを、無ければ先頭から順に起動して最初に起動できたものを使い、fn を実行する。
+   * 起動する候補は、その直前に options.approve で確かめ、承認されなければ飛ばす。fn の第2引数に、この呼び出しで飛ばした候補を渡す。
    * 同じプロセスへの fn は1件ずつ実行する。プロセスが違えば並列に実行する。
    */
   async run<T>(
     root: string,
     candidates: ServerDefinition[],
-    fn: (server: LanguageServer) => Promise<T>,
-    /** ワークスペースの node_modules/.bin を PATH の先頭に加えるか。渡し忘れを型で止めるため、既定を持たない */
-    preferLocalBin: boolean
+    fn: (server: LanguageServer, skipped: SkippedCandidate[]) => Promise<T>,
+    /** 渡し忘れを型で止めるため、既定を持たない */
+    options: RunOptions
   ): Promise<T> {
     if (this.aborter.signal.aborted) throw new PoolStoppedError()
-    const { entry, server } = await this.acquire(
+    const { entry, server, skipped } = await this.acquire(
       root,
       candidates,
-      preferLocalBin
+      options
     )
     entry.active++
     const previous = entry.tail
@@ -84,7 +118,7 @@ export class Pool {
       // 待っている間に終了したプロセスには、fn を呼ばない
       if (server.hasExited) throw new ServerExitedError(server.name)
       // fn がリクエストを待っていなくても、プロセスの終了で失敗させる
-      const result = fn(server)
+      const result = fn(server, skipped)
       result.catch(() => {})
       return await Promise.race([
         result,
@@ -112,34 +146,48 @@ export class Pool {
     )
   }
 
-  private key(root: string, name: string): string {
-    return `${root}\0${name}`
+  /** 名前が同じでも内容の違う定義は、別のプロセスにする */
+  private key(root: string, definition: ServerDefinition): string {
+    return `${root}\0${canonicalDefinition(definition)}`
   }
 
   private async acquire(
     root: string,
     candidates: ServerDefinition[],
-    preferLocalBin: boolean
-  ): Promise<{ entry: Entry; server: LanguageServer }> {
-    // 稼働中の候補があれば、先頭でなくてもそれを使う
+    options: RunOptions
+  ): Promise<{
+    entry: Entry
+    server: LanguageServer
+    skipped: SkippedCandidate[]
+  }> {
+    // 稼働中の候補があれば、先頭でなくてもそれを使う。承認は尋ねない
     for (const candidate of candidates) {
-      const entry = this.entries.get(this.key(root, candidate.name))
+      const entry = this.entries.get(this.key(root, candidate))
       if (entry?.server && !entry.server.hasExited)
-        return { entry, server: entry.server }
+        return { entry, server: entry.server, skipped: [] }
     }
     const failures: StartError[] = []
+    const skipped: SkippedCandidate[] = []
     for (const candidate of candidates) {
       // 停止した後は、次の候補を起動しない
       if (this.aborter.signal.aborted) throw new PoolStoppedError()
-      const key = this.key(root, candidate.name)
-      let entry = this.entries.get(key)
-      if (entry?.server?.hasExited) {
-        this.entries.delete(key)
-        entry = undefined
+      const key = this.key(root, candidate)
+      let entry = this.liveEntry(key)
+      if (!entry) {
+        // 起動中でも稼働中でもない候補だけ、起動の前に承認を確かめる
+        const outcome = await options.approve(candidate)
+        // 承認は長く待つ。その間の停止と、他の呼び出しによる起動を確かめ直す
+        if (this.aborter.signal.aborted) throw new PoolStoppedError()
+        if (outcome !== "approved") {
+          skipped.push({ definition: candidate, outcome })
+          continue
+        }
+        entry =
+          this.liveEntry(key) ??
+          this.startEntry(key, candidate, root, options.preferLocalBin)
       }
-      entry ??= this.startEntry(key, candidate, root, preferLocalBin)
       try {
-        return { entry, server: await entry.starting }
+        return { entry, server: await entry.starting, skipped }
       } catch (err) {
         if (!(err instanceof StartError)) throw err
         failures.push(err)
@@ -147,7 +195,15 @@ export class Pool {
     }
     // 停止による中断で失敗した候補を、候補の全滅として報告しない
     if (this.aborter.signal.aborted) throw new PoolStoppedError()
-    throw new AllCandidatesFailedError(failures)
+    throw new AllCandidatesFailedError(failures, skipped)
+  }
+
+  /** 起動中か稼働中の組を返す。終了したプロセスの組は消す */
+  private liveEntry(key: string): Entry | undefined {
+    const entry = this.entries.get(key)
+    if (!entry?.server?.hasExited) return entry
+    this.entries.delete(key)
+    return undefined
   }
 
   private startEntry(

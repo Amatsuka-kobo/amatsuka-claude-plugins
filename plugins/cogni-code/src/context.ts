@@ -114,14 +114,7 @@ export class Context {
         const lines = text
           .split("\n")
           .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line))
-        const definition = candidates.find(
-          (candidate) => candidate.name === server.name
-        )
-        // 稼働中のプロセスは候補のどれかなので、必ず見つかる
-        const languageId = languageIdOf(
-          definition ?? (candidates[0] as (typeof candidates)[number]),
-          workspace.file
-        )
+        const languageId = languageIdOf(server.definition, workspace.file)
         const sync = await server.sync(workspace.file, languageId, text)
         return fn({
           server,
@@ -133,7 +126,11 @@ export class Context {
           sync
         })
       },
-      workspace.trusted
+      {
+        preferLocalBin: workspace.trusted,
+        // Task 4 で Approvals.check につなぐ
+        approve: async () => "approved"
+      }
     )
   }
 

@@ -137,7 +137,8 @@ export class LanguageServer {
   private stopping: Promise<void> | undefined
 
   private constructor(
-    private readonly definition: ServerDefinition,
+    /** 起動に使ったサーバー定義 */
+    readonly definition: ServerDefinition,
     readonly root: string,
     private readonly timings: Timings,
     private readonly child: ChildProcess,
