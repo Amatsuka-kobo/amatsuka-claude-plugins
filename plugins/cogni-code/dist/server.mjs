@@ -38925,7 +38925,7 @@ ${stderr.text()}`);
   isBusy() {
     return this.progressDepth > 0;
   }
-  /** 設計書の同期の手順1〜4 */
+  /** 設計書の同期の手順2〜5 */
   async sync(file2, languageId, text2) {
     this.assertAlive();
     let sentAny = false;
@@ -39587,8 +39587,8 @@ var Context = class {
         );
         const lines = text2.split(/\r\n|\r|\n/);
         const languageId = languageIdOf(server.definition, workspace.file);
-        const synced = await server.sync(workspace.file, languageId, text2);
         const notified = changesTracked ? await this.notifyChanges(server) : false;
+        const synced = await server.sync(workspace.file, languageId, text2);
         const sync = { ...synced, sentAny: synced.sentAny || notified };
         return fn({
           server,
@@ -39650,7 +39650,7 @@ var Context = class {
     return typeof err === "object" && err !== null ? this.failedDocuments.get(err) : void 0;
   }
   /**
-   * 設計書の同期の手順5。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送る。
+   * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送る。
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
   async notifyChanges(server) {

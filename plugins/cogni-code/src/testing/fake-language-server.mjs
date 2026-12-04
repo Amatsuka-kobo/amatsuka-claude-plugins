@@ -117,6 +117,37 @@ const tsDiagnosticsOf = (command, text) =>
 
 const outUri = (uri) => (diagUriVia ? pathToFileURL(join(diagUriVia, basename(fileURLToPath(uri)))).href : uri)
 
+// --deps=stale-on-open: pyright と同じく、ほかのファイルの内容を覚え、開いている文書への変わったファイルの通知を使わない。
+// 文書の「use NAME」の行は、同じディレクトリの NAME を使う。NAME の内容が BREAK を含むと、その行が診断になる
+const depsStaleOnOpen = values("deps").includes("stale-on-open")
+/** uri から、解析に使ったファイルの内容を引く */
+const analyzed = new Map()
+const contentOf = (uri) => {
+  if (!analyzed.has(uri)) {
+    let text = docs.get(uri)?.text
+    if (text === undefined) {
+      try {
+        text = readFileSync(fileURLToPath(uri), "utf8")
+      } catch {
+        text = ""
+      }
+    }
+    analyzed.set(uri, text)
+  }
+  return analyzed.get(uri)
+}
+const depDiagnosticsOf = (uri, text) =>
+  !depsStaleOnOpen
+    ? []
+    : text.split("\n").flatMap((line, i) => {
+        const found = /^use (\S+)/.exec(line)
+        if (!found) return []
+        const dep = pathToFileURL(join(fileURLToPath(uri), "..", found[1])).href
+        if (!contentOf(dep).includes("BREAK")) return []
+        return [{ range: rangeOfLine(i, line), severity: 1, code: "DEP", source: "fake", message: `broken: ${found[1]}` }]
+      })
+const rangeOfLine = (i, line) => ({ start: { line: i, character: 0 }, end: { line: i, character: line.length } })
+
 /** didOpen と didChange の後に、診断の通知を送る */
 const publish = (uri) => {
   if (!pushes) return
@@ -197,7 +228,12 @@ const onNotification = (method, params) => {
       text = text.slice(0, offsetOf(change.range.start)) + change.text + text.slice(offsetOf(change.range.end))
     }
     docs.set(uri, { version, text })
+    analyzed.set(uri, text)
     publish(uri)
+  }
+  if (method === "workspace/didChangeWatchedFiles") {
+    // 開いていないファイルだけ、次の解析で読み直す
+    for (const change of params.changes) if (!docs.has(change.uri)) analyzed.delete(change.uri)
   }
   if (method === "textDocument/didClose") {
     const { uri } = params.textDocument
@@ -382,7 +418,7 @@ const onRequest = (id, method, params) => {
     later(diagDelay, () => {
       if (has("diag-unchanged")) send({ id, result: { kind: "unchanged", resultId: "r" } })
       else if (has("diag-bad-items")) send({ id, result: { kind: "full", items: "x" } })
-      else send({ id, result: { kind: "full", items: diagnosticsOf(text) } })
+      else send({ id, result: { kind: "full", items: [...diagnosticsOf(text), ...depDiagnosticsOf(params.textDocument.uri, text)] } })
     })
     return
   }

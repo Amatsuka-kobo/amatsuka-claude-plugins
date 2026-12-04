@@ -169,11 +169,13 @@ export class Context {
         // LSP は、CR LF・CR・LF のどれも行の区切りとして数える
         const lines = text.split(/\r\n|\r|\n/)
         const languageId = languageIdOf(server.definition, workspace.file)
-        const synced = await server.sync(workspace.file, languageId, text)
-        // 変わったファイルを伝えたら、開いている文書の診断も変わり得る。何かを送った呼び出しとして扱う
+        // 変わったファイルは、対象の文書を開く前に伝える。pyright は、開いている文書への通知を使わない。
+        // 対象の文書を読んだ後に状態を取る。読んだ後の変更は、次の呼び出しが didChange で送る
         const notified = changesTracked
           ? await this.notifyChanges(server)
           : false
+        const synced = await server.sync(workspace.file, languageId, text)
+        // 変わったファイルを伝えたら、開いている文書の診断も変わり得る。何かを送った呼び出しとして扱う
         const sync = { ...synced, sentAny: synced.sentAny || notified }
         return fn({
           server,
@@ -248,7 +250,7 @@ export class Context {
   }
 
   /**
-   * 設計書の同期の手順5。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送る。
+   * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送る。
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
   private async notifyChanges(server: LanguageServer): Promise<boolean> {

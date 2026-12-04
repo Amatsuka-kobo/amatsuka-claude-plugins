@@ -863,6 +863,45 @@ test("didChangeWatchedFiles を登録した言語サーバーに、前回の後�
   expect(w.changes()).toEqual([[["b.txt", 1]]])
 })
 
+test("変わったファイルを先に開いても、それを使う文書の診断が古くならない", async () => {
+  // pyright は、開いている文書への変わったファイルの通知を使わない。対象の文書を開く前に通知する
+  const w = watching([
+    `--register=${WATCH}`,
+    "--diag=static",
+    "--deps=stale-on-open"
+  ])
+  const a = path.join(w.repo.root, "a.txt")
+  const c = path.join(w.repo.root, "c.txt")
+  fs.writeFileSync(a, "use c.txt\n")
+  fs.writeFileSync(c, "fine\n")
+  const diagnose = (file: string) =>
+    w.c.withDocument(file, async (doc) => {
+      const deadline = Date.now() + 2000
+      while (!doc.server.hasRegistration(WATCH)) {
+        if (Date.now() > deadline) throw new Error("登録が届かなかった")
+        await sleep(10)
+      }
+      const report = await doc.server.request<{ items: { code: string }[] }>(
+        "textDocument/diagnostic",
+        { textDocument: { uri: doc.uri } }
+      )
+      return report.items.map((item) => item.code)
+    })
+  expect(await diagnose(a)).toEqual([])
+  fs.writeFileSync(c, "BREAK\n")
+  expect(await diagnose(c)).toEqual([])
+  expect(await diagnose(a)).toEqual(["DEP"])
+  // 通知は、対象の文書を開く通知より前に届く
+  const order = fs
+    .readFileSync(w.logPath, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { in?: { method: string } })
+    .map((entry) => entry.in?.method)
+    .filter((m) => m === WATCH || m === "textDocument/didOpen")
+  expect(order).toEqual(["textDocument/didOpen", WATCH, "textDocument/didOpen"])
+})
+
 test("最初の呼び出しでも、その後の呼び出しでも、変わったファイルが無ければ通知しない", async () => {
   const w = watching([`--register=${WATCH}`])
   await w.call()
@@ -925,7 +964,7 @@ test("登録していない間の変更は、登録された後の呼び出し�
   expect(w.changes()).toHaveLength(1)
 })
 
-test("通知は、対象の文書の同期の後に送る", async () => {
+test("通知は、対象の文書の同期の前に送る", async () => {
   const w = watching([`--register=${WATCH}`])
   await w.call()
   fs.writeFileSync(w.file, "changed")
@@ -937,9 +976,9 @@ test("通知は、対象の文書の同期の後に送る", async () => {
     .split("\n")
     .filter(Boolean)
     .map((line) => (JSON.parse(line) as { in?: { method: string } }).in?.method)
-  expect(methods.indexOf("textDocument/didChange")).toBeGreaterThan(-1)
-  expect(methods.indexOf(WATCH)).toBeGreaterThan(
-    methods.indexOf("textDocument/didChange")
+  expect(methods.indexOf(WATCH)).toBeGreaterThan(-1)
+  expect(methods.indexOf("textDocument/didChange")).toBeGreaterThan(
+    methods.indexOf(WATCH)
   )
 })
 
