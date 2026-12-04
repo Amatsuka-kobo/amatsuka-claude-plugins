@@ -12336,11 +12336,11 @@ function getSizableOrigin(input2) {
 __name(getSizableOrigin, "getSizableOrigin");
 var highSurrogate = /[\uD800-\uDBFF]/;
 function codePointLength(str) {
-  const units = str.length;
+  const units2 = str.length;
   if (!highSurrogate.test(str))
-    return units;
-  let count = units;
-  for (let i = 0; i < units - 1; i++) {
+    return units2;
+  let count = units2;
+  for (let i = 0; i < units2 - 1; i++) {
     if ((str.charCodeAt(i) & 64512) === 55296 && (str.charCodeAt(i + 1) & 64512) === 56320) {
       count--;
       i++;
@@ -13495,8 +13495,8 @@ var $ZodCheckMaxLength = /* @__PURE__ */ $constructor("$ZodCheckMaxLength", (ins
   (_a3 = inst._zod.def).when ?? (_a3.when = _whenHasLength);
   inst._zod.check = (payload) => {
     const input2 = payload.value;
-    const units = input2.length;
-    const length = typeof input2 === "string" && units > def2.maximum ? codePointLength(input2) : units;
+    const units2 = input2.length;
+    const length = typeof input2 === "string" && units2 > def2.maximum ? codePointLength(input2) : units2;
     if (length <= def2.maximum)
       return;
     const origin = getLengthableOrigin(input2);
@@ -13517,8 +13517,8 @@ var $ZodCheckMinLength = /* @__PURE__ */ $constructor("$ZodCheckMinLength", (ins
   (_a3 = inst._zod.def).when ?? (_a3.when = _whenHasLength);
   inst._zod.check = (payload) => {
     const input2 = payload.value;
-    const units = input2.length;
-    const length = typeof input2 === "string" && units >= def2.minimum && units < def2.minimum * 2 ? codePointLength(input2) : units;
+    const units2 = input2.length;
+    const length = typeof input2 === "string" && units2 >= def2.minimum && units2 < def2.minimum * 2 ? codePointLength(input2) : units2;
     if (length >= def2.minimum)
       return;
     const origin = getLengthableOrigin(input2);
@@ -13539,8 +13539,8 @@ var $ZodCheckLengthEquals = /* @__PURE__ */ $constructor("$ZodCheckLengthEquals"
   (_a3 = inst._zod.def).when ?? (_a3.when = _whenHasLength);
   inst._zod.check = (payload) => {
     const input2 = payload.value;
-    const units = input2.length;
-    const length = typeof input2 === "string" && units >= def2.length && units <= def2.length * 2 ? codePointLength(input2) : units;
+    const units2 = input2.length;
+    const length = typeof input2 === "string" && units2 >= def2.length && units2 <= def2.length * 2 ? codePointLength(input2) : units2;
     if (length === def2.length)
       return;
     const origin = getLengthableOrigin(input2);
@@ -37857,6 +37857,7 @@ var ascii = /* @__PURE__ */ __name((value) => JSON.stringify(value).replace(
 ), "ascii");
 var COMMAND_CHARS = 40;
 var COMMAND_HEAD_CHARS = 12;
+var OMIT_MARK_CHARS = 16;
 var ENV_KEYS_CHARS = 80;
 function hasDotSegments(command) {
   const segments = command.split("/");
@@ -37873,25 +37874,45 @@ function commandKind(command) {
   return hasDotSegments(command) ? `${kind}\u3001. \u3084 .. \u3084 // \u3092\u542B\u3080` : kind;
 }
 __name(commandKind, "commandKind");
+var units = /* @__PURE__ */ __name((escaped) => escaped.match(/\\u[0-9a-f]{4}|\\.|[^\\]/g) ?? [], "units");
+function takeHead(parts, max) {
+  let out = "";
+  for (const part of parts) {
+    if (out.length + part.length > max) break;
+    out += part;
+  }
+  return out;
+}
+__name(takeHead, "takeHead");
+function takeTail(parts, max) {
+  let out = "";
+  for (let i = parts.length - 1; i >= 0; i--) {
+    if (out.length + parts[i].length > max) break;
+    out = parts[i] + out;
+  }
+  return out;
+}
+__name(takeTail, "takeTail");
 function shownCommand(command) {
   const quoted = ascii(command);
-  if (quoted.length <= COMMAND_CHARS + 2) return quoted;
   const inner = quoted.slice(1, -1);
-  const head = inner.slice(0, COMMAND_HEAD_CHARS);
-  const tail = inner.slice(COMMAND_HEAD_CHARS - COMMAND_CHARS);
-  return `"${head}" \u2026(${inner.length - COMMAND_CHARS}\u6587\u5B57\u3092\u7701\u7565)\u2026 "${tail}"`;
+  if (inner.length <= COMMAND_CHARS + OMIT_MARK_CHARS) return quoted;
+  const parts = units(inner);
+  const head = takeHead(parts, COMMAND_HEAD_CHARS);
+  const tail = takeTail(parts, COMMAND_CHARS - COMMAND_HEAD_CHARS);
+  return `"${head}" \u2026(${inner.length - head.length - tail.length}\u6841\u3092\u7701\u7565)\u2026 "${tail}"`;
 }
 __name(shownCommand, "shownCommand");
 function shownEnvKeys(def2) {
   const keys = ascii(Object.keys(def2.env ?? {}));
-  return keys.length > ENV_KEYS_CHARS ? `${keys.slice(0, ENV_KEYS_CHARS)} \u2026(\u7701\u7565)` : keys;
+  return keys.length > ENV_KEYS_CHARS ? `${takeHead(units(keys), ENV_KEYS_CHARS)} \u2026(\u7701\u7565)` : keys;
 }
 __name(shownEnvKeys, "shownEnvKeys");
-var has = /* @__PURE__ */ __name((value) => value === void 0 ? "\u7121" : "\u6709", "has");
+var has = /* @__PURE__ */ __name((value) => value === void 0 || value === null ? "\u7121" : "\u6709", "has");
 function approvalMessage(def2) {
   const file2 = def2.source === "projectLocal" ? ".claude/cogni-code.local.json" : ".claude/cogni-code.json";
   return [
-    `\u627F\u8A8D\u306E\u524D\u306B ${file2} \u3092\u78BA\u304B\u3081\u308B\u3002\u30B5\u30FC\u30D0\u30FC: ${ascii(def2.name)}`,
+    `\u627F\u8A8D\u306E\u524D\u306B ${file2} \u3092\u78BA\u8A8D\u3002\u30B5\u30FC\u30D0\u30FC: ${ascii(def2.name)}`,
     `\u5F15\u6570 ${def2.args.length}\u4EF6\u3001${commandKind(def2.command)}\u3002\u30B3\u30DE\u30F3\u30C9: ${shownCommand(def2.command)} \u5F15\u6570: ${ascii(def2.args)}`,
     `env ${Object.keys(def2.env ?? {}).length}\u4EF6\u3001settings ${has(def2.settings)}\u3001initializationOptions ${has(def2.initializationOptions)}\u3002\u30AD\u30FC: ${shownEnvKeys(def2)}`,
     `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${displaySafe(JSON.stringify(def2.sourcePath ?? ""))}`,
@@ -37914,6 +37935,9 @@ var Approvals = class {
     this.storePath = storePath;
     this.ask = ask;
     this.now = now;
+    this.whenAbsent = new Promise((resolve) => {
+      this.markAbsent = () => resolve("timed-out");
+    });
   }
   storePath;
   ask;
@@ -37932,6 +37956,10 @@ var Approvals = class {
   unsaved = /* @__PURE__ */ new Set();
   /** 記録を読んでから答えを記録するまでの間の鍵 */
   deciding = /* @__PURE__ */ new Map();
+  /** absent になった時点で、出ているダイアログの待ちを打ち切るための合図 */
+  whenAbsent;
+  markAbsent = /* @__PURE__ */ __name(() => {
+  }, "markAbsent");
   /** 記録への書き込みを1つずつ行うための列 */
   writing = Promise.resolve();
   /**
@@ -37965,12 +37993,18 @@ var Approvals = class {
   async askAndRecord(key, def2, mainWorktree) {
     let outcome;
     try {
-      outcome = await this.ask(approvalMessage(def2));
+      const asking = this.ask(approvalMessage(def2));
+      asking.catch(() => {
+      });
+      outcome = await Promise.race([asking, this.whenAbsent]);
     } catch {
       return "cancelled";
     }
     if (outcome === "declined") this.declined.add(key);
-    if (outcome === "timed-out") this.absent = true;
+    if (outcome === "timed-out") {
+      this.absent = true;
+      this.markAbsent();
+    }
     if (outcome !== "approved") return outcome;
     const entry = {
       mainWorktree,
@@ -38725,7 +38759,10 @@ var LanguageServer = class _LanguageServer {
   stopping;
   static async start(definition, root, timings, options) {
     const { signal, preferLocalBin } = options;
-    const inheritedPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path3.delimiter).filter((entry) => path3.isAbsolute(entry)).join(path3.delimiter);
+    const searchPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path3.delimiter).filter((entry) => path3.isAbsolute(entry));
+    if (preferLocalBin)
+      searchPath.unshift(path3.join(root, "node_modules", ".bin"));
+    if (searchPath.length === 0) searchPath.push(path3.dirname(process.execPath));
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
     let child;
     try {
@@ -38737,9 +38774,7 @@ var LanguageServer = class _LanguageServer {
         env: {
           ...process.env,
           ...definition.env,
-          PATH: preferLocalBin ? [path3.join(root, "node_modules", ".bin"), inheritedPath].join(
-            path3.delimiter
-          ) : inheritedPath
+          PATH: searchPath.join(path3.delimiter)
         }
       });
     } catch (err) {

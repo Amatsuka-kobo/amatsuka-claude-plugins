@@ -93,7 +93,7 @@ describe("鍵と文面", () => {
 
   // 先頭の3行の、リポジトリが決められない部分。件数・有無・知らせを先に置き、値を最後に置く
   const LINE1 =
-    /^承認の前に \.claude\/cogni-code(\.local)?\.json を確かめる。サーバー: /
+    /^承認の前に \.claude\/cogni-code(\.local)?\.json を確認。サーバー: /
   const LINE2 =
     /^引数 (\d+)件、(絶対パス|相対パス|名前\(node_modules\/\.bin か PATH\))(、\. や \.\. や \/\/ を含む)?。コマンド: /
   const LINE3 =
@@ -111,7 +111,7 @@ describe("鍵と文面", () => {
       initializationOptions: { a: 1 }
     })
     expect(lines[0]).toBe(
-      '承認の前に .claude/cogni-code.json を確かめる。サーバー: "ra"'
+      '承認の前に .claude/cogni-code.json を確認。サーバー: "ra"'
     )
     expect(lines[1]).toBe(
       '引数 1件、名前(node_modules/.bin か PATH)。コマンド: "rust-analyzer" 引数: ["--x"]'
@@ -120,7 +120,11 @@ describe("鍵と文面", () => {
       'env 1件、settings 有、initializationOptions 有。キー: ["TOKEN"]'
     )
     const local = head3({ source: "projectLocal" })
-    expect(local[0]).toContain(".claude/cogni-code.local.json を確かめる")
+    expect(local[0]).toContain(".claude/cogni-code.local.json を確認。")
+    // null は、無いものとして書く
+    expect(head3({ settings: null, initializationOptions: null })[2]).toContain(
+      "settings 無、initializationOptions 無。"
+    )
     const bare = head3({ env: undefined, settings: undefined })
     expect(bare[2]).toBe(
       "env 0件、settings 無、initializationOptions 無。キー: []"
@@ -163,12 +167,34 @@ describe("鍵と文面", () => {
   test("approvalMessage は、長いコマンドの中ほどを省き、省いた印を引用の外に書く", () => {
     const line = commandLine(`/opt/${"d".repeat(300)}/bin/rust-analyzer`)
     expect(line).toMatch(
-      /コマンド: "\/opt\/d+" …\(\d+文字を省略\)… "d*\/bin\/rust-analyzer" 引数: /
+      /コマンド: "\/opt\/d+" …\(\d+桁を省略\)… "d*\/bin\/rust-analyzer" 引数: /
     )
     // 値の中の引用符と「…」は、エスケープされて引用の中に残る。省いた印を装えない
-    const fake = commandLine('/x" …(9文字を省略)… "node')
+    const fake = commandLine('/x" …(9桁を省略)… "node')
     expect(fake).not.toContain("…(9")
     expect(fake).toContain('"/x\\" \\u2026')
+    // 省いた印より短い分は、省かない
+    expect(commandLine(`/${"a".repeat(50)}`)).not.toContain("省略")
+  })
+
+  test("approvalMessage は、値をエスケープの途中で切らない", () => {
+    // 切る位置に引用符と日本語を置いたコマンド。エスケープが割れると、省いた印が値の中にあるように見える
+    for (let pad = 0; pad < 8; pad++) {
+      const command = `/${"a".repeat(pad)}${'"あ'.repeat(30)}/bin/node`
+      const line = commandLine(command)
+      const m = /コマンド: "(.*)" …\(\d+桁を省略\)… "(.*)" 引数: /.exec(line)
+      expect(m, line).toBeTruthy()
+      for (const part of [m?.[1] ?? "", m?.[2] ?? ""])
+        expect(part, line).toMatch(/^(\\u[0-9a-f]{4}|\\.|[^\\])*$/)
+    }
+    const keys = Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [`${"k".repeat(i)}"あ"${i}`, "v"])
+    )
+    const keyLine = head3({ env: keys })[2]
+    expect(keyLine).toMatch(/ …\(省略\)$/)
+    expect(keyLine.replace(/^.*キー: /, "").replace(/ …\(省略\)$/, "")).toMatch(
+      /^(\\u[0-9a-f]{4}|\\.|[^\\])*$/
+    )
   })
 
   test("approvalMessage の先頭の3行は、どんな値でも、固定の前置きと正しい件数で始まり、値は印字できる ASCII になる", () => {
@@ -208,7 +234,11 @@ describe("鍵と文面", () => {
       settings: { check: { overrideCommand: ["sh"] } },
       initializationOptions: {}
     })
-    for (const overrides of cases) {
+    const both = cases.flatMap((c) => [
+      c,
+      { ...c, source: "projectLocal" as const }
+    ])
+    for (const overrides of both) {
       const d = def(overrides)
       const lines = approvalMessage(d).split("\n")
       const label = JSON.stringify(overrides).slice(0, 80)
@@ -236,7 +266,7 @@ describe("鍵と文面", () => {
       ]
       expect(rest[0], label).toMatch(/^[\x20-\x7e]*$/)
       expect(
-        rest[1].replace(/" …\(\d+文字を省略\)… "/, '""').replace(" 引数: ", ""),
+        rest[1].replace(/" …\(\d+桁を省略\)… "/, '""').replace(" 引数: ", ""),
         label
       ).toMatch(/^[\x20-\x7e]*$/)
       expect(rest[2].replace(/ …\(省略\)$/, ""), label).toMatch(
@@ -404,6 +434,27 @@ describe("尋ねる", () => {
     expect(await a.check(def({ name: "B" }), MAIN)).toBe("timed-out")
     expect(Date.now() - began).toBeLessThan(300)
     await other
+  })
+
+  test("timed-out になったら、出ているほかの定義のダイアログの待ちも打ち切る", async () => {
+    // A のダイアログは100ミリ秒で時間切れになる。B のダイアログは、400ミリ秒の後に承認が返る
+    const a = new Approvals(store, async (message) => {
+      const isA = message.includes('"A"')
+      await new Promise((r) => setTimeout(r, isA ? 100 : 400))
+      return isA ? "timed-out" : "approved"
+    })
+    const began = Date.now()
+    const [b, first] = await Promise.all([
+      a.check(def({ name: "B" }), MAIN),
+      a.check(def({ name: "A" }), MAIN)
+    ])
+    expect(first).toBe("timed-out")
+    expect(b).toBe("timed-out")
+    expect(Date.now() - began).toBeLessThan(300)
+    // 打ち切った後に届いた承認は、記録しない
+    await new Promise((r) => setTimeout(r, 400))
+    expect(existsSync(store)).toBe(false)
+    expect(await a.check(def({ name: "B" }), MAIN)).toBe("timed-out")
   })
 
   test("timed-out は、別のインスタンスではもう一度尋ねる", async () => {

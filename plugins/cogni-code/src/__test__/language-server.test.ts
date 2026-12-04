@@ -427,6 +427,20 @@ describe("信頼しない入力", () => {
     expect(e.log()[0]?.boot?.env.PATH).toBe(path.dirname(process.execPath))
   })
 
+  test("絶対パスの要素が残らない PATH でも、子プロセスの PATH に空の要素を作らない", async () => {
+    // 空の要素は、カレントディレクトリ(ワークスペースルート)を指す
+    for (const value of ["", "bin", ":rel:"])
+      for (const preferLocalBin of [false, true]) {
+        const e = env([], { env: { PATH: value } })
+        const server = await startServer(e.def, e.root, T, { preferLocalBin })
+        started.push(server)
+        const entries = e.log()[0]?.boot?.env.PATH?.split(path.delimiter) ?? []
+        expect(entries.length, value).toBeGreaterThan(0)
+        for (const entry of entries)
+          expect(path.isAbsolute(entry), `${value}: ${entry}`).toBe(true)
+      }
+  })
+
   test("開いている文書がシンボリックリンクに替わったら、リンク先を読まずに didClose を送る", async () => {
     const { server, root, log } = await start()
     const outside = path.join(mkdir(), "secret.txt")

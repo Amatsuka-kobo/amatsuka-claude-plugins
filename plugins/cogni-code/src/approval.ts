@@ -58,6 +58,8 @@ const ascii = (value: unknown): string =>
 
 const COMMAND_CHARS = 40
 const COMMAND_HEAD_CHARS = 12
+/** 省いた印「 …(N桁を省略)… 」のおよその桁数 */
+const OMIT_MARK_CHARS = 16
 const ENV_KEYS_CHARS = 80
 
 /** 文面が扱っている、サーバー定義の項目。項目を足したら、文面のどの行に見せるかを決めてからここに加える */
@@ -103,30 +105,56 @@ function commandKind(command: string): string {
   return hasDotSegments(command) ? `${kind}、. や .. や // を含む` : kind
 }
 
+/** エスケープの後の文字列を、エスケープのまとまりに分ける。まとまりの途中で切ると、引用符のエスケープが割れる */
+const units = (escaped: string): string[] =>
+  escaped.match(/\\u[0-9a-f]{4}|\\.|[^\\]/g) ?? []
+
+/** まとまりを、先頭から max 桁まで取る */
+function takeHead(parts: string[], max: number): string {
+  let out = ""
+  for (const part of parts) {
+    if (out.length + part.length > max) break
+    out += part
+  }
+  return out
+}
+
+/** まとまりを、末尾から max 桁まで取る */
+function takeTail(parts: string[], max: number): string {
+  let out = ""
+  for (let i = parts.length - 1; i >= 0; i--) {
+    if (out.length + parts[i].length > max) break
+    out = parts[i] + out
+  }
+  return out
+}
+
 /**
  * コマンドを見せる形にする。起動する文字列のまま見せる。
  * 文字の上で . と .. を消してから見せると、シンボリックリンクを通るパスで、表示と起動するファイルが食い違う。
- * 長いときは、中ほどを省き、省いた印を引用の外に書く
+ * 長いときは、中ほどを省き、省いた印を引用の外に書く。数えるのは、エスケープの後の桁である
  */
 function shownCommand(command: string): string {
   const quoted = ascii(command)
-  if (quoted.length <= COMMAND_CHARS + 2) return quoted
-  // エスケープの後の文字列を切る。1文字が1桁なので、見える長さが決まる
   const inner = quoted.slice(1, -1)
-  const head = inner.slice(0, COMMAND_HEAD_CHARS)
-  const tail = inner.slice(COMMAND_HEAD_CHARS - COMMAND_CHARS)
-  return `"${head}" …(${inner.length - COMMAND_CHARS}文字を省略)… "${tail}"`
+  // 省いた印より短い分は、省かない
+  if (inner.length <= COMMAND_CHARS + OMIT_MARK_CHARS) return quoted
+  const parts = units(inner)
+  const head = takeHead(parts, COMMAND_HEAD_CHARS)
+  const tail = takeTail(parts, COMMAND_CHARS - COMMAND_HEAD_CHARS)
+  return `"${head}" …(${inner.length - head.length - tail.length}桁を省略)… "${tail}"`
 }
 
 /** env のキー名。値は書かない。長ければ後ろを省く。件数は、行の先頭に別に書く */
 function shownEnvKeys(def: ServerDefinition): string {
   const keys = ascii(Object.keys(def.env ?? {}))
   return keys.length > ENV_KEYS_CHARS
-    ? `${keys.slice(0, ENV_KEYS_CHARS)} …(省略)`
+    ? `${takeHead(units(keys), ENV_KEYS_CHARS)} …(省略)`
     : keys
 }
 
-const has = (value: unknown): string => (value === undefined ? "無" : "有")
+const has = (value: unknown): string =>
+  value === undefined || value === null ? "無" : "有"
 
 /**
  * ダイアログに見せる文面。6行で、行の数は定義の内容で変わらない。
@@ -143,7 +171,7 @@ export function approvalMessage(def: ServerDefinition): string {
       ? ".claude/cogni-code.local.json"
       : ".claude/cogni-code.json"
   return [
-    `承認の前に ${file} を確かめる。サーバー: ${ascii(def.name)}`,
+    `承認の前に ${file} を確認。サーバー: ${ascii(def.name)}`,
     `引数 ${def.args.length}件、${commandKind(def.command)}。コマンド: ${shownCommand(def.command)} 引数: ${ascii(def.args)}`,
     `env ${Object.keys(def.env ?? {}).length}件、settings ${has(def.settings)}、initializationOptions ${has(def.initializationOptions)}。キー: ${shownEnvKeys(def)}`,
     `設定ファイル: ${displaySafe(JSON.stringify(def.sourcePath ?? ""))}`,
@@ -183,6 +211,9 @@ export class Approvals {
   private readonly unsaved = new Set<string>()
   /** 記録を読んでから答えを記録するまでの間の鍵 */
   private readonly deciding = new Map<string, Promise<ApprovalOutcome>>()
+  /** absent になった時点で、出ているダイアログの待ちを打ち切るための合図 */
+  private readonly whenAbsent: Promise<"timed-out">
+  private markAbsent: () => void = () => {}
   /** 記録への書き込みを1つずつ行うための列 */
   private writing: Promise<void> = Promise.resolve()
 
@@ -190,7 +221,11 @@ export class Approvals {
     private readonly storePath: string,
     private readonly ask: Asker,
     private readonly now: () => Date = () => new Date()
-  ) {}
+  ) {
+    this.whenAbsent = new Promise((resolve) => {
+      this.markAbsent = () => resolve("timed-out")
+    })
+  }
 
   /**
    * def を起動してよいかを返す。
@@ -238,12 +273,19 @@ export class Approvals {
   ): Promise<ApprovalOutcome> {
     let outcome: ApprovalOutcome
     try {
-      outcome = await this.ask(approvalMessage(def))
+      // ほかの定義のダイアログが時間切れになったら、このダイアログの答えも待たない。
+      // 待つと、1回の呼び出しが上限の2倍近く止まる。打ち切った後に届いた答えは、捨てる
+      const asking = this.ask(approvalMessage(def))
+      asking.catch(() => {})
+      outcome = await Promise.race([asking, this.whenAbsent])
     } catch {
       return "cancelled"
     }
     if (outcome === "declined") this.declined.add(key)
-    if (outcome === "timed-out") this.absent = true
+    if (outcome === "timed-out") {
+      this.absent = true
+      this.markAbsent()
+    }
     if (outcome !== "approved") return outcome
     const entry: Entry = {
       mainWorktree,
