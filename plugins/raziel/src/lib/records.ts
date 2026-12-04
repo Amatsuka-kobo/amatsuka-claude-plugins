@@ -5,18 +5,22 @@ import { createInterface } from "node:readline"
 // 記録の 1 行。JSON として読めない行は ok: false で返す。
 export type Line = { ok: true; value: unknown } | { ok: false }
 
+// 呼び出し側が途中で抜けてもファイルを閉じる。閉じないと記録の数だけ fd が残る。
 export async function* readJsonl(file: string): AsyncGenerator<Line> {
-  const rl = createInterface({
-    input: createReadStream(file, { encoding: "utf8" }),
-    crlfDelay: Number.POSITIVE_INFINITY
-  })
-  for await (const line of rl) {
-    if (!line.trim()) continue
-    try {
-      yield { ok: true, value: JSON.parse(line) }
-    } catch {
-      yield { ok: false }
+  const input = createReadStream(file, { encoding: "utf8" })
+  const rl = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY })
+  try {
+    for await (const line of rl) {
+      if (!line.trim()) continue
+      try {
+        yield { ok: true, value: JSON.parse(line) }
+      } catch {
+        yield { ok: false }
+      }
     }
+  } finally {
+    rl.close()
+    input.destroy()
   }
 }
 

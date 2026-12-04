@@ -73,17 +73,19 @@ interface Injection {
 const OVERSIZED = 10_000
 
 // additionalContext を JSON の stdout から取り出す。JSON でなければ undefined。
+// JSON のオブジェクトでない stdout(`123` のようなスカラーを含む)は undefined を返す。
 function additionalContextOf(stdout: string): string | null | undefined {
+  let json: unknown
   try {
-    const json = JSON.parse(stdout)
-    const ctx =
-      isObj(json) && isObj(json.hookSpecificOutput)
-        ? json.hookSpecificOutput.additionalContext
-        : undefined
-    return isStr(ctx) ? ctx : null
+    json = JSON.parse(stdout)
   } catch {
     return undefined
   }
+  if (!isObj(json)) return undefined
+  const ctx = isObj(json.hookSpecificOutput)
+    ? json.hookSpecificOutput.additionalContext
+    : undefined
+  return isStr(ctx) ? ctx : null
 }
 
 const num = (v: unknown): number => (typeof v === "number" ? v : 0)
@@ -121,6 +123,7 @@ export class Summary {
     { start: number; main: Tokens; subagent: Tokens; advisor: Tokens }
   >()
   private sessionIds = new Set<string>()
+  private uuids = new Set<string>()
   subagentFiles = 0
 
   constructor(
@@ -138,6 +141,20 @@ export class Summary {
     this.skipped.unknownTypes[kind] = (this.skipped.unknownTypes[kind] ?? 0) + 1
   }
 
+  // 最後の書き込みが期間より前のファイルは、集計に使うレコードを持たない。
+  // 記録は時刻の順に追記されるので、最初の timestamp だけを読んで最古の記録に反映する。
+  async noteOldest(file: string): Promise<void> {
+    for await (const line of readJsonl(file)) {
+      if (!line.ok || !isObj(line.value) || !isStr(line.value.timestamp))
+        continue
+      const at = Date.parse(line.value.timestamp)
+      if (Number.isNaN(at)) continue
+      if (this.oldestRecord === null || at < this.oldestRecord)
+        this.oldestRecord = at
+      return
+    }
+  }
+
   // 1 ファイル(主要の記録か、サブエージェントの記録 1 件)を読む。
   async addFile(file: string, scope: Scope, workflow = false): Promise<void> {
     // timestamp が期間内のレコードを 1 件でも持つファイルだけを、セッションとして数える
@@ -145,7 +162,7 @@ export class Summary {
     let fileSessionId: string | undefined
     const injections: Injection[] = []
     const additional: Injection[] = []
-    const eventsWithSuccess = new Set<string>()
+    const successTexts = new Map<string, string[]>()
     let agentList = new Set<string>()
 
     for await (const line of readJsonl(file)) {
@@ -161,6 +178,11 @@ export class Summary {
       if (!KNOWN_TOP_TYPES.has(rec.type)) {
         this.unknownType(rec.type)
         continue
+      }
+      // 同じセッションの記録が 2 つのディレクトリにあっても、レコードを二重に数えない
+      if (isStr(rec.uuid)) {
+        if (this.uuids.has(rec.uuid)) continue
+        this.uuids.add(rec.uuid)
       }
       const at = isStr(rec.timestamp) ? Date.parse(rec.timestamp) : Number.NaN
       if (!Number.isNaN(at)) {
@@ -185,7 +207,7 @@ export class Summary {
         this.addAttachment(a, scope, sessionId, at, {
           injections,
           additional,
-          eventsWithSuccess,
+          successTexts,
           agentList: () => agentList,
           resetAgentList: () => {
             agentList = new Set()
@@ -199,9 +221,10 @@ export class Summary {
     }
 
     // SessionStart などの本文は hook_success と hook_additional_context の両方に残る。
-    // 同じファイルで同じイベントの hook_success が無いときだけ hook_additional_context を使う。
+    // 同じファイルで同じイベントの hook_success の注入文に含まれる本文は、二重に数えない。
     for (const inj of additional)
-      if (!eventsWithSuccess.has(inj.event)) injections.push(inj)
+      if (!successTexts.get(inj.event)?.some((t) => t.includes(inj.text)))
+        injections.push(inj)
     for (const inj of injections) this.addInjection(inj, scope)
     for (const t of agentList) this.agentsListed.add(t)
     if (!inRange) return
@@ -221,7 +244,7 @@ export class Summary {
     ctx: {
       injections: Injection[]
       additional: Injection[]
-      eventsWithSuccess: Set<string>
+      successTexts: Map<string, string[]>
       agentList: () => Set<string>
       resetAgentList: () => void
     }
@@ -232,7 +255,6 @@ export class Summary {
           this.malformed("hook_success")
           return
         }
-        ctx.eventsWithSuccess.add(a.hookEvent)
         const stdout = isStr(a.stdout) ? a.stdout : ""
         let text = additionalContextOf(stdout)
         if (
@@ -240,13 +262,17 @@ export class Summary {
           (a.hookEvent === "SessionStart" || a.hookEvent === "UserPromptSubmit")
         )
           text = isStr(a.content) && a.content ? a.content : stdout
-        if (text)
+        if (text) {
           ctx.injections.push({
             event: a.hookEvent,
             record: "hook_success",
             command: a.command,
             text
           })
+          const texts = ctx.successTexts.get(a.hookEvent) ?? []
+          texts.push(text)
+          ctx.successTexts.set(a.hookEvent, texts)
+        }
         return
       }
       case "hook_blocking_error": {
@@ -478,12 +504,13 @@ export class Summary {
       if (narrowed.attribution === "inferred") source = narrowed
     }
     const hash = digest(inj.text)
-    // 本文でしか見分けられない注入文で、1 つに決まらなかったものだけ先頭を載せる。
-    const excerpt =
-      inj.command === null &&
+    // 本文でしか見分けられない注入文で、出どころが 1 つに決まらなかったものだけ、
+    // 本文ごとに行を分けて先頭を載せる。出どころの決まった行は本文の違いを
+    // distinctContents に数え、毎回同じ内容かを示せるようにする。
+    const unresolved =
+      inj.record === "hook_additional_context" &&
       (source.attribution === "unknown" || source.attribution === "ambiguous")
-        ? excerptOf(inj.text)
-        : null
+    const excerpt = unresolved ? excerptOf(inj.text) : null
     const key = [
       scope,
       inj.event,
@@ -492,7 +519,8 @@ export class Summary {
       source.kind,
       source.name ?? "",
       source.attribution,
-      inj.command === null ? hash : ""
+      source.candidates.join(","),
+      unresolved ? hash : ""
     ].join("\0")
     let g = this.hooks.get(key)
     if (!g) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // src/aggregate.ts
-import { existsSync as existsSync3, realpathSync } from "node:fs";
+import { existsSync as existsSync3, realpathSync, statSync as statSync3 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -14,17 +14,20 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 async function* readJsonl(file) {
-  const rl = createInterface({
-    input: createReadStream(file, { encoding: "utf8" }),
-    crlfDelay: Number.POSITIVE_INFINITY
-  });
-  for await (const line of rl) {
-    if (!line.trim()) continue;
-    try {
-      yield { ok: true, value: JSON.parse(line) };
-    } catch {
-      yield { ok: false };
+  const input = createReadStream(file, { encoding: "utf8" });
+  const rl = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
+  try {
+    for await (const line of rl) {
+      if (!line.trim()) continue;
+      try {
+        yield { ok: true, value: JSON.parse(line) };
+      } catch {
+        yield { ok: false };
+      }
     }
+  } finally {
+    rl.close();
+    input.destroy();
   }
 }
 var KNOWN_TOP_TYPES = /* @__PURE__ */ new Set([
@@ -189,9 +192,9 @@ function loadPlugins(config, root, enabledPlugins) {
     ) ?? entries.find((e) => e.scope === "user");
     if (!entry || !isStr(entry.installPath)) continue;
     const current = entry.installPath;
-    const parent = path.dirname(current);
-    const others = existsSync(parent) ? readdirSync(parent).map((d) => path.join(parent, d)).filter((d) => d !== current && statSync(d).isDirectory()) : [];
     const name = key.split("@")[0];
+    const parent = path.dirname(current);
+    const others = path.basename(parent) === name && existsSync(parent) ? readdirSync(parent).map((d) => path.join(parent, d)).filter((d) => d !== current && statSync(d).isDirectory()) : [];
     const owner = { kind: "plugin", name };
     installs.push({ name, versionDirs: [current, ...others] });
     defs.push(...pluginDefs(current, owner, true));
@@ -239,6 +242,7 @@ var HookSources = class _HookSources {
   defs;
   installs;
   corpus = /* @__PURE__ */ new Map();
+  contentCache = /* @__PURE__ */ new Map();
   static load(config, root) {
     const settings = loadSettings(config, root);
     const plugins = loadPlugins(config, root, settings.enabledPlugins);
@@ -278,7 +282,17 @@ var HookSources = class _HookSources {
   // 本文から出どころを推定する。candidates を渡すと、その中だけから選ぶ。
   // 長い区間から順に照らし、複数に当たったら以後はその中だけで絞る。
   // 短い区間で別のプラグインに当たって、誤った 1 つに決まるのを防ぐ。
+  // 同じ本文は注入のたびに現れるので、結果を本文ごとに覚える。
   byContent(text, hookKind, candidates) {
+    const key = `${hookKind ?? ""}\0${candidates?.join(",") ?? ""}\0${text}`;
+    let source = this.contentCache.get(key);
+    if (!source) {
+      source = this.matchContent(text, hookKind, candidates);
+      this.contentCache.set(key, source);
+    }
+    return source;
+  }
+  matchContent(text, hookKind, candidates) {
     const named = hookKind?.match(/(\S+)@\S+$/);
     if (named)
       return {
@@ -422,13 +436,15 @@ var zeroTokens = () => ({
 });
 var OVERSIZED = 1e4;
 function additionalContextOf(stdout) {
+  let json;
   try {
-    const json = JSON.parse(stdout);
-    const ctx = isObj(json) && isObj(json.hookSpecificOutput) ? json.hookSpecificOutput.additionalContext : void 0;
-    return isStr(ctx) ? ctx : null;
+    json = JSON.parse(stdout);
   } catch {
     return void 0;
   }
+  if (!isObj(json)) return void 0;
+  const ctx = isObj(json.hookSpecificOutput) ? json.hookSpecificOutput.additionalContext : void 0;
+  return isStr(ctx) ? ctx : null;
 }
 var num = (v) => typeof v === "number" ? v : 0;
 var Summary = class {
@@ -457,6 +473,7 @@ var Summary = class {
   messageIds = /* @__PURE__ */ new Set();
   tokens = /* @__PURE__ */ new Map();
   sessionIds = /* @__PURE__ */ new Set();
+  uuids = /* @__PURE__ */ new Set();
   subagentFiles = 0;
   malformed(kind) {
     this.skipped.malformedRecords[kind] = (this.skipped.malformedRecords[kind] ?? 0) + 1;
@@ -464,13 +481,26 @@ var Summary = class {
   unknownType(kind) {
     this.skipped.unknownTypes[kind] = (this.skipped.unknownTypes[kind] ?? 0) + 1;
   }
+  // 最後の書き込みが期間より前のファイルは、集計に使うレコードを持たない。
+  // 記録は時刻の順に追記されるので、最初の timestamp だけを読んで最古の記録に反映する。
+  async noteOldest(file) {
+    for await (const line of readJsonl(file)) {
+      if (!line.ok || !isObj(line.value) || !isStr(line.value.timestamp))
+        continue;
+      const at = Date.parse(line.value.timestamp);
+      if (Number.isNaN(at)) continue;
+      if (this.oldestRecord === null || at < this.oldestRecord)
+        this.oldestRecord = at;
+      return;
+    }
+  }
   // 1 ファイル(主要の記録か、サブエージェントの記録 1 件)を読む。
   async addFile(file, scope, workflow = false) {
     let inRange = false;
     let fileSessionId;
     const injections = [];
     const additional = [];
-    const eventsWithSuccess = /* @__PURE__ */ new Set();
+    const successTexts = /* @__PURE__ */ new Map();
     let agentList = /* @__PURE__ */ new Set();
     for await (const line of readJsonl(file)) {
       if (!line.ok) {
@@ -485,6 +515,10 @@ var Summary = class {
       if (!KNOWN_TOP_TYPES.has(rec.type)) {
         this.unknownType(rec.type);
         continue;
+      }
+      if (isStr(rec.uuid)) {
+        if (this.uuids.has(rec.uuid)) continue;
+        this.uuids.add(rec.uuid);
       }
       const at = isStr(rec.timestamp) ? Date.parse(rec.timestamp) : Number.NaN;
       if (!Number.isNaN(at)) {
@@ -508,7 +542,7 @@ var Summary = class {
         this.addAttachment(a, scope, sessionId, at, {
           injections,
           additional,
-          eventsWithSuccess,
+          successTexts,
           agentList: () => agentList,
           resetAgentList: () => {
             agentList = /* @__PURE__ */ new Set();
@@ -521,7 +555,8 @@ var Summary = class {
       }
     }
     for (const inj of additional)
-      if (!eventsWithSuccess.has(inj.event)) injections.push(inj);
+      if (!successTexts.get(inj.event)?.some((t) => t.includes(inj.text)))
+        injections.push(inj);
     for (const inj of injections) this.addInjection(inj, scope);
     for (const t of agentList) this.agentsListed.add(t);
     if (!inRange) return;
@@ -539,18 +574,21 @@ var Summary = class {
           this.malformed("hook_success");
           return;
         }
-        ctx.eventsWithSuccess.add(a.hookEvent);
         const stdout = isStr(a.stdout) ? a.stdout : "";
         let text = additionalContextOf(stdout);
         if (text === void 0 && (a.hookEvent === "SessionStart" || a.hookEvent === "UserPromptSubmit"))
           text = isStr(a.content) && a.content ? a.content : stdout;
-        if (text)
+        if (text) {
           ctx.injections.push({
             event: a.hookEvent,
             record: "hook_success",
             command: a.command,
             text
           });
+          const texts = ctx.successTexts.get(a.hookEvent) ?? [];
+          texts.push(text);
+          ctx.successTexts.set(a.hookEvent, texts);
+        }
         return;
       }
       case "hook_blocking_error": {
@@ -750,7 +788,8 @@ var Summary = class {
       if (narrowed.attribution === "inferred") source = narrowed;
     }
     const hash = digest(inj.text);
-    const excerpt = inj.command === null && (source.attribution === "unknown" || source.attribution === "ambiguous") ? excerptOf(inj.text) : null;
+    const unresolved = inj.record === "hook_additional_context" && (source.attribution === "unknown" || source.attribution === "ambiguous");
+    const excerpt = unresolved ? excerptOf(inj.text) : null;
     const key = [
       scope,
       inj.event,
@@ -759,7 +798,8 @@ var Summary = class {
       source.kind,
       source.name ?? "",
       source.attribution,
-      inj.command === null ? hash : ""
+      source.candidates.join(","),
+      unresolved ? hash : ""
     ].join("\0");
     let g = this.hooks.get(key);
     if (!g) {
@@ -853,7 +893,7 @@ var DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 function localDay(s, name) {
   const m = s.match(DAY);
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
-  if (!d || d.getDate() !== Number(m?.[3]))
+  if (!d || d.getMonth() !== Number(m?.[2]) - 1 || d.getDate() !== Number(m?.[3]))
     throw new ArgError(`${name} \u306F YYYY-MM-DD \u3067\u6307\u5B9A\u3059\u308B: ${s}`);
   return d;
 }
@@ -871,6 +911,8 @@ function parseRange(values, now = /* @__PURE__ */ new Date()) {
       throw new ArgError(`--days \u306F 1 \u4EE5\u4E0A\u306E\u6574\u6570\u3067\u6307\u5B9A\u3059\u308B: ${values.days}`);
     sinceDay = addDays(untilDay, -(days - 1));
   }
+  if (!Number.isFinite(sinceDay.getTime()))
+    throw new ArgError(`--days \u304C\u5927\u304D\u3059\u304E\u308B: ${values.days}`);
   if (sinceDay > untilDay)
     throw new ArgError("--since \u304C --until \u3088\u308A\u5F8C\u306B\u306A\u3063\u3066\u3044\u308B");
   return {
@@ -910,10 +952,18 @@ async function aggregate(argv, env = process.env, now = /* @__PURE__ */ new Date
   const { sources, settings } = HookSources.load(config, project.root);
   const { dirs, sessions } = await findSessions(project, config);
   const summary = new Summary(project, range, sources);
+  const stale = (f) => statSync3(f).mtimeMs < range.since;
   for (const s of sessions) {
-    await summary.addFile(s.sessionFile, "main");
+    if (stale(s.sessionFile)) await summary.noteOldest(s.sessionFile);
+    else await summary.addFile(s.sessionFile, "main");
     for (const f of s.subagentFiles)
-      await summary.addFile(f, "subagent", f.includes("/subagents/workflows/"));
+      if (stale(f)) await summary.noteOldest(f);
+      else
+        await summary.addFile(
+          f,
+          "subagent",
+          f.includes("/subagents/workflows/")
+        );
   }
   const warnings = [];
   if (env.CLAUDE_CODE_PROJECT_DIR_NAME)

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { fileURLToPath } from "node:url"
-import { beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { aggregate, parseRange } from "../aggregate.js"
 import { setupFixture } from "./helpers/fixture.js"
 
@@ -29,6 +29,9 @@ describe("parseRange", () => {
     [{ days: "0" }],
     [{ since: "2026-12-05", until: "2026-12-04" }],
     [{ since: "2026-02-30" }],
+    [{ since: "2026-13-01" }],
+    [{ since: "2026-00-10" }],
+    [{ days: "1e9" }],
     [{ until: "12/04" }]
   ])("誤った指定を拒む: %o", (v) => {
     expect(() => parseRange(v, NOW)).toThrow()
@@ -38,10 +41,14 @@ describe("parseRange", () => {
 describe("aggregate", () => {
   let out: Out
   let root: string
+  let cleanup = (): void => {}
+
+  afterAll(() => cleanup())
 
   beforeAll(async () => {
     const fx = setupFixture()
     root = fx.root
+    cleanup = fx.cleanup
     const res = await aggregate(
       ["--project", root],
       { CLAUDE_CONFIG_DIR: fx.config },
@@ -75,18 +82,31 @@ describe("aggregate", () => {
     })
   })
 
-  it("保持期間と最古の記録を返す", () => {
+  it("保持期間と最古の記録を返す。最後の書き込みが期間より前の記録も最古の記録に入れる", () => {
     expect(out.retention).toEqual({
       cleanupPeriodDays: 14,
-      oldestRecord: "2026-10-01T00:00:00.000Z",
+      oldestRecord: "2026-09-01T00:00:00.000Z",
       rangeStartsBeforeOldest: false
     })
   })
 
-  it("SessionStart の注入は hook_success から数え、hook_additional_context と二重にしない", () => {
+  it("SessionStart の注入は hook_success から数え、本文が含まれる hook_additional_context と二重にしない", () => {
     const start = out.hooks.filter((h: Out) => h.event === "SessionStart")
-    expect(start).toHaveLength(2)
-    expect(start.every((h: Out) => h.record === "hook_success")).toBe(true)
+    expect(start.map((h: Out) => h.record).sort()).toEqual([
+      "hook_additional_context",
+      "hook_success",
+      "hook_success",
+      "hook_success"
+    ])
+    // hook_success に本文の無い hook_additional_context だけが残る
+    expect(
+      hook(
+        (h) =>
+          h.event === "SessionStart" && h.record === "hook_additional_context"
+      ).excerpt
+    ).toBe("ONLY-IN-ADDITIONAL 本文")
+    // JSON のスカラーとして読める stdout も、プレーンな注入文として数える
+    expect(hook((h) => h.command?.includes("scalar.mjs")).chars).toBe(3)
     const json = hook((h) => h.command?.includes("start.mjs"))
     expect(json).toMatchObject({
       source: { kind: "plugin", name: "demo", attribution: "exact" },
@@ -99,7 +119,7 @@ describe("aggregate", () => {
     )
   })
 
-  it("UserPromptSubmit は本文の固定の区間で出どころを推定し、毎回同じ内容かを示す", () => {
+  it("UserPromptSubmit は本文の固定の区間で出どころを推定し、本文の違いを数える", () => {
     const h = hook(
       (h) => h.event === "UserPromptSubmit" && h.source.name === "demo"
     )
@@ -108,9 +128,9 @@ describe("aggregate", () => {
       command: null,
       excerpt: null,
       source: { attribution: "inferred" },
-      recorded: 2,
-      distinctContents: 1,
-      sameEveryTime: true
+      recorded: 3,
+      distinctContents: 2,
+      sameEveryTime: false
     })
   })
 
@@ -127,7 +147,7 @@ describe("aggregate", () => {
     )
     expect([...h.excerpt].length).toBe(40)
     expect(h.excerpt.startsWith("誰も知らない注入文")).toBe(true)
-    expect(out.hooks.filter((h: Out) => h.excerpt !== null)).toHaveLength(2)
+    expect(out.hooks.filter((h: Out) => h.excerpt !== null)).toHaveLength(3)
   })
 
   it("長い区間が複数のプラグインに当たったら、短い区間で別のプラグインに決めず ambiguous にする", () => {

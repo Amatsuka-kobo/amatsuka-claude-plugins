@@ -5,7 +5,9 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
+  utimesSync,
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -15,9 +17,17 @@ import { encodePath } from "../../lib/locate.js"
 
 const FIXTURE = fileURLToPath(new URL("../../fixtures/config", import.meta.url))
 
+// 期間より前に最後の書き込みがあったことにする記録。集計は最初の timestamp だけを読む。
+const STALE = /sess-old/
+const STALE_MTIME = new Date("2026-09-02T00:00:00.000Z")
+
 // fixtures/config を一時ディレクトリへ写し、プレースホルダーを実際のパスに置き換える。
 // __ROOT_ENC__ はルートのエンコード、__ROOT__ はルート、__CONFIG__ は設定のディレクトリ。
-export function setupFixture(): { config: string; root: string } {
+export function setupFixture(): {
+  config: string
+  root: string
+  cleanup: () => void
+} {
   const tmp = mkdtempSync(path.join(tmpdir(), "raziel-"))
   const config = path.join(tmp, "config")
   const root = path.join(tmp, "root")
@@ -37,9 +47,16 @@ export function setupFixture(): { config: string; root: string } {
         p = renamed
       }
       if (statSync(p).isDirectory()) walk(p)
-      else writeFileSync(p, replace(readFileSync(p, "utf8")))
+      else {
+        writeFileSync(p, replace(readFileSync(p, "utf8")))
+        if (STALE.test(p)) utimesSync(p, STALE_MTIME, STALE_MTIME)
+      }
     }
   }
   walk(config)
-  return { config, root }
+  return {
+    config,
+    root,
+    cleanup: () => rmSync(tmp, { recursive: true, force: true })
+  }
 }

@@ -131,13 +131,16 @@ export function loadPlugins(
       ) ?? entries.find((e: Obj) => e.scope === "user")
     if (!entry || !isStr(entry.installPath)) continue
     const current = entry.installPath
-    const parent = path.dirname(current)
-    const others = existsSync(parent)
-      ? readdirSync(parent)
-          .map((d) => path.join(parent, d))
-          .filter((d) => d !== current && statSync(d).isDirectory())
-      : []
     const name = key.split("@")[0]
+    // cache/<marketplace>/<name>/<version> の形のときだけ、兄弟を古いバージョンとみなす。
+    // ローカルのパスを直接指す導入先では、兄弟は無関係なディレクトリである。
+    const parent = path.dirname(current)
+    const others =
+      path.basename(parent) === name && existsSync(parent)
+        ? readdirSync(parent)
+            .map((d) => path.join(parent, d))
+            .filter((d) => d !== current && statSync(d).isDirectory())
+        : []
     const owner: Owner = { kind: "plugin", name }
     installs.push({ name, versionDirs: [current, ...others] })
     defs.push(...pluginDefs(current, owner, true))
@@ -193,6 +196,7 @@ const unknownSource = (candidates: string[] = []): Source => ({
 
 export class HookSources {
   private corpus = new Map<string, string[]>()
+  private contentCache = new Map<string, Source>()
 
   constructor(
     private defs: HookDef[],
@@ -247,7 +251,22 @@ export class HookSources {
   // 本文から出どころを推定する。candidates を渡すと、その中だけから選ぶ。
   // 長い区間から順に照らし、複数に当たったら以後はその中だけで絞る。
   // 短い区間で別のプラグインに当たって、誤った 1 つに決まるのを防ぐ。
+  // 同じ本文は注入のたびに現れるので、結果を本文ごとに覚える。
   byContent(text: string, hookKind?: string, candidates?: string[]): Source {
+    const key = `${hookKind ?? ""}\0${candidates?.join(",") ?? ""}\0${text}`
+    let source = this.contentCache.get(key)
+    if (!source) {
+      source = this.matchContent(text, hookKind, candidates)
+      this.contentCache.set(key, source)
+    }
+    return source
+  }
+
+  private matchContent(
+    text: string,
+    hookKind?: string,
+    candidates?: string[]
+  ): Source {
     const named = hookKind?.match(/(\S+)@\S+$/)
     if (named)
       return {

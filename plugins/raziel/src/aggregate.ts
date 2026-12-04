@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // セッションの記録を集計し、JSON を標準出力に返す。記録は読むだけで、外部へ送らない。
 // 使い方: node aggregate.mjs [--days <n>] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--project <path>]
-import { existsSync, realpathSync } from "node:fs"
+import { existsSync, realpathSync, statSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import { HookSources } from "./lib/hook-sources.js"
@@ -16,7 +16,12 @@ const DAY = /^(\d{4})-(\d{2})-(\d{2})$/
 function localDay(s: string, name: string): Date {
   const m = s.match(DAY)
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
-  if (!d || d.getDate() !== Number(m?.[3]))
+  // Date は 13 月や 2 月 30 日を繰り上げるので、月と日が入力のままかを確かめる
+  if (
+    !d ||
+    d.getMonth() !== Number(m?.[2]) - 1 ||
+    d.getDate() !== Number(m?.[3])
+  )
     throw new ArgError(`${name} は YYYY-MM-DD で指定する: ${s}`)
   return d
 }
@@ -42,6 +47,8 @@ export function parseRange(
       throw new ArgError(`--days は 1 以上の整数で指定する: ${values.days}`)
     sinceDay = addDays(untilDay, -(days - 1))
   }
+  if (!Number.isFinite(sinceDay.getTime()))
+    throw new ArgError(`--days が大きすぎる: ${values.days}`)
   if (sinceDay > untilDay)
     throw new ArgError("--since が --until より後になっている")
   return {
@@ -87,10 +94,19 @@ export async function aggregate(
   const { sources, settings } = HookSources.load(config, project.root)
   const { dirs, sessions } = await findSessions(project, config)
   const summary = new Summary(project, range, sources)
+  // 最後の書き込みが期間より前のファイルは、全体を読まずに最古の記録だけを取る
+  const stale = (f: string): boolean => statSync(f).mtimeMs < range.since
   for (const s of sessions) {
-    await summary.addFile(s.sessionFile, "main")
+    if (stale(s.sessionFile)) await summary.noteOldest(s.sessionFile)
+    else await summary.addFile(s.sessionFile, "main")
     for (const f of s.subagentFiles)
-      await summary.addFile(f, "subagent", f.includes("/subagents/workflows/"))
+      if (stale(f)) await summary.noteOldest(f)
+      else
+        await summary.addFile(
+          f,
+          "subagent",
+          f.includes("/subagents/workflows/")
+        )
   }
 
   const warnings: string[] = []

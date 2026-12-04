@@ -69,6 +69,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/aggregate.mjs" [--days <n>] [--since <YYYY-M
 - 日付の境界は実行環境のローカルの時刻帯(`Intl.DateTimeFormat().resolvedOptions().timeZone`)で解釈し、記録の `timestamp`(UTC)と比べる。例として Asia/Tokyo で 2026-12-04 に既定で実行すると、範囲は `2026-11-04T15:00:00.000Z` から `2026-12-04T14:59:59.999Z` になる。
 - 既定を 30 日にしたのは、既定の保持期間と揃えるためである。
 - 期間で絞る単位はレコードである。`timestamp` を持たないレコードは期間で絞らない。
+- 最後の書き込み(ファイルの mtime)が期間の始まりより前のファイルは、集計に使うレコードを持たない。全体を読まず、最初の `timestamp` だけを読んで最古の記録に反映する。記録は時刻の順に追記されるからである。
 - 結果は標準出力に JSON 1 つで返し、終了コードは 0 とする。記録のディレクトリが 1 つも無いときも、件数 0 の結果と警告を返す。
 - 引数の誤りは `{"ok":false,"error":"invalid-args","message":"…"}`、それ以外で続けられない誤りは `{"ok":false,"error":"failed","message":"…"}` を返し、終了コードは 1 とする。
 - ネットワークに接続しない。ファイルは読むだけで書かない。
@@ -104,9 +105,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/aggregate.mjs" [--days <n>] [--since <YYYY-M
 | --- | --- |
 | hook_success | stdout が JSON なら `hookSpecificOutput.additionalContext`。JSON でなく、イベントが SessionStart か UserPromptSubmit なら `content`(無ければ stdout)。それ以外は注入文なし |
 | hook_blocking_error | `blockingError.blockingError` |
-| hook_additional_context | `content` の各要素。同じ記録のファイルで同じ `hookEvent` の hook_success が 1 件も無いときだけ使う。SubagentStart の hook_success と hook_additional_context は、どちらもサブエージェントの記録に残る |
+| hook_additional_context | `content` の各要素。同じ記録のファイルで、同じ `hookEvent` の hook_success の注入文のどれにも本文が含まれないときだけ使う。SubagentStart の hook_success と hook_additional_context は、どちらもサブエージェントの記録に残る |
 
-- hook_additional_context の使い方は、レビューで実データの全件と照らし、二重計上が起きないことを確かめた。SessionStart・Stop・SubagentStart の本文は hook_success の本文と同じか一部なので、hook_success が 1 件でもあれば捨ててよい。
+- SessionStart・Stop・SubagentStart の hook_additional_context の本文は、hook_success の本文と同じか一部である。レビューで実データの全件と照らし、本文の包含で捨てても取りこぼしと二重計上が起きないことを確かめた。イベント単位で丸ごと捨てると、同じイベントに hook_success の無い hook が混ざったときに取りこぼす。
 - stop_hook_summary は使わない。添字で hook と本文を対応付けられないためである。
 - `systemMessage` は数えない。モデルではなく利用者に表示する文である。
 - 注入文の量は、コードポイント数と UTF-8 のバイト数で数える。JavaScript の文字列の length は使わない。
@@ -122,7 +123,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/aggregate.mjs" [--days <n>] [--since <YYYY-M
 - 有効なプラグイン(同じ settings ファイルの `enabledPlugins` が true のもの)の、今の導入先。
   - 導入先は `<configDir>/plugins/installed_plugins.json` の項目から選ぶ。`scope` が `project` か `local` で `projectPath` がルートのものを優先し、無ければ `scope: "user"` のものを使う。
   - `installPath` の `hooks/hooks.json` と、`.claude-plugin/plugin.json` の `hooks` を読む。`hooks` はオブジェクトのほか、ファイルのパスの文字列か、その配列のことがある。
-- 同じプラグインの、キャッシュに残る古いバージョン(`installPath` の親ディレクトリの下の各バージョン)。更新で消えた hook を拾うためである。
+- 同じプラグインの、キャッシュに残る古いバージョン(`installPath` の親ディレクトリの下の各バージョン)。更新で消えた hook を拾うためである。親ディレクトリの名前がプラグイン名のとき(`cache/<marketplace>/<name>/<version>` の形)だけ集める。ローカルのパスを直接指す導入先では、兄弟は無関係なディレクトリだからである。
 
 hook_success と hook_blocking_error は、`hookEvent` と `command` を、定義のイベントと `command` または `statusMessage` に完全一致で照らす。結果は `attribution` で返す。
 
@@ -225,7 +226,8 @@ hook_success と hook_blocking_error は、`hookEvent` と `command` を、定�
 }
 ```
 
-- `hooks` は `scope`・`event`・`record`・`command`・出どころの組ごとに 1 件とする。hook_additional_context 由来は、さらに本文の sha256 ごとに分ける。コマンドが無く、同じイベントの別の hook の注入文が 1 つの組に混ざるのを防ぐためである。
+- `hooks` は `scope`・`event`・`record`・`command`・出どころ(候補を含む)の組ごとに 1 件とする。
+- hook_additional_context 由来で出どころが `unknown` か `ambiguous` の行だけは、さらに本文の sha256 ごとに分け、`excerpt` を本文ごとに示す。コマンドが無いので、分けないと別の hook の注入文が 1 つの行に混ざる。出どころが決まった行は分けず、本文の違いを `distinctContents` に数える。
 - `source.kind` は `plugin`・`settings`・`unknown` のどれかである。`settings` のときの `name` は settings ファイルのパスとする。
 - `excerpt` は、`record` が `hook_additional_context` で `attribution` が `unknown` か `ambiguous` のときだけ値を持つ。
 - `sessions.count` と `sessions.subagentFiles` は、`timestamp` が期間内のレコードを 1 件以上持つ記録のファイルだけを数える。
