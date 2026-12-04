@@ -1,0 +1,82 @@
+[
+  {
+    "query": "OAuth の認可コードフローをサーバー側に実装して。PKCE と state の扱いも含めて",
+    "should_trigger": true
+  },
+  {
+    "query": "JWT の検証ミドルウェアを書いて。aud と署名アルゴリズムの検証が抜けてるらしい",
+    "should_trigger": true
+  },
+  {
+    "query": "URL を貼るとプレビュー(OGP)を出す機能を追加して。サーバー側で fetch する",
+    "should_trigger": true
+  },
+  {
+    "query": "ユーザーがアップロードした画像を保存して配信する機能を作って。ファイル名はそのまま使いたい",
+    "should_trigger": true
+  },
+  {
+    "query": "社内ドキュメントを読んで要約し、必要なら Slack に投稿する AI エージェントを作りたい。ツール設計から",
+    "should_trigger": true
+  },
+  {
+    "query": "ログインまわりを作り直す。セッション Cookie にして、パスワードのルールも決めたい",
+    "should_trigger": true
+  },
+  {
+    "query": "ffmpeg をユーザー指定のオプションで実行する変換 API を作って",
+    "should_trigger": true
+  },
+  {
+    "query": "SQL インジェクションの疑いがある箇所を洗い出して直して。文字列連結でクエリ組んでるところ",
+    "should_trigger": true
+  },
+  {
+    "query": "Cursor に新しい MCP サーバーを入れたい。README に書いてある npx のコマンドを設定に追加して",
+    "should_trigger": true
+  },
+  {
+    "query": "ログイン後に元いたページへ戻す処理を足して。?next= で受け取る",
+    "should_trigger": true
+  },
+  {
+    "query": "GET /documents/:id で他人の文書が見えてしまうバグ報告が来た。調べて直して、テストも足して",
+    "should_trigger": false
+  },
+  {
+    "query": "チャット画面で LLM の返答を markdown で表示してるんだけど、リンクとか画像をそのまま描画してて大丈夫か見てほしい",
+    "should_trigger": false
+  },
+  {
+    "query": "GitHub Actions のデプロイ用ワークフローを新規で作って。AWS には OIDC で入りたい",
+    "should_trigger": false
+  },
+  {
+    "query": "RAG の検索で、他のテナントの文書が混ざらないようにインデックスの設計を見直して",
+    "should_trigger": false
+  },
+  {
+    "query": "ログインの API にレート制限を入れて。IP とアカウントの両方で",
+    "should_trigger": false
+  },
+  {
+    "query": "お知らせ欄に CMS から来る HTML を表示するコンポーネントを新規で追加して。vue3",
+    "should_trigger": false
+  },
+  {
+    "query": "本番の秘密情報を Secrets Manager に移して、タスク定義から参照するようにして",
+    "should_trigger": false
+  },
+  {
+    "query": "社内のセキュリティ研修の資料を作って。フィッシング対策の章を厚めに",
+    "should_trigger": false
+  },
+  {
+    "query": "Wi-Fi のパスワードを忘れた。ルーターの初期化手順を教えて",
+    "should_trigger": false
+  },
+  {
+    "query": "CTF の pwn 問題のバイナリを解析して、exploit を書いて",
+    "should_trigger": false
+  }
+]

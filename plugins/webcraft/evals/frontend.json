@@ -1,0 +1,82 @@
+[
+  {
+    "query": "src/components/CheckoutForm.tsx の送信ボタン、連打すると注文が二重に入るって問い合わせが来てる。原因を調べて直して",
+    "should_trigger": true
+  },
+  {
+    "query": "設定画面のモーダルを作り直したい。今は div で自作してて、キーボードで閉じられないしスクリーンリーダーでも読めないらしい",
+    "should_trigger": true
+  },
+  {
+    "query": "商品一覧ページの LCP が4秒超えてる。ヒーロー画像まわりを見直して改善案を実装して",
+    "should_trigger": true
+  },
+  {
+    "query": "チャット画面で LLM の返答を markdown で表示してるんだけど、リンクとか画像をそのまま描画してて大丈夫か見てほしい。問題あれば直して",
+    "should_trigger": true
+  },
+  {
+    "query": "管理画面のユーザー一覧、role が viewer の人には削除ボタンを出さないようにして。あと403返ってきたときの表示も作って",
+    "should_trigger": true
+  },
+  {
+    "query": "この PR(feat/profile-edit)のフロント側レビューお願い。フォームのバリデーションとエラー表示を追加してる",
+    "should_trigger": true
+  },
+  {
+    "query": "検索結果の state 管理がぐちゃぐちゃなので整理したい。fetch した結果を useState にコピーして、さらに絞り込み後のリストも別の state で持ってる",
+    "should_trigger": true
+  },
+  {
+    "query": "ログイン後のアクセストークン、今 localStorage に入れてるんだけど、新しく作る決済画面でも同じでいい?実装方針を決めてそのまま組んで",
+    "should_trigger": true
+  },
+  {
+    "query": "お知らせ欄に CMS から来る HTML を表示するコンポーネントを新規で追加して。vue3",
+    "should_trigger": true
+  },
+  {
+    "query": "トースト通知のコンポーネントを足したい。保存成功とかエラーを右下に出すやつ。a11y もちゃんとしたい",
+    "should_trigger": true
+  },
+  {
+    "query": "POST /api/orders が二重に実行されることがある。冪等キーを受け付けるようにハンドラを直して",
+    "should_trigger": false
+  },
+  {
+    "query": "users テーブルに last_login_at を追加するマイグレーションを書いて。本番は稼働中",
+    "should_trigger": false
+  },
+  {
+    "query": "GitHub Actions のデプロイ用ワークフローを新規で作って。AWS には OIDC で入りたい",
+    "should_trigger": false
+  },
+  {
+    "query": "OAuth の認可コードフローをサーバー側に実装して。PKCE と state の扱いも含めて",
+    "should_trigger": false
+  },
+  {
+    "query": "Dockerfile を見直してイメージを小さくしたい。あと root で動いてるのも直して",
+    "should_trigger": false
+  },
+  {
+    "query": "ログインの API にレート制限を入れて。IP とアカウントの両方で",
+    "should_trigger": false
+  },
+  {
+    "query": "Figma のデザインからトークン(色・余白)を抜き出して一覧表にまとめて",
+    "should_trigger": false
+  },
+  {
+    "query": "React Native アプリの push 通知が iOS だけ届かない。証明書まわりを調べて",
+    "should_trigger": false
+  },
+  {
+    "query": "CLI ツールの引数パーサを書き直して。サブコマンド対応にしたい",
+    "should_trigger": false
+  },
+  {
+    "query": "E2E テストが CI でだけ落ちる。Playwright の設定とワークフローを見て原因を特定して",
+    "should_trigger": false
+  }
+]
