@@ -562,7 +562,9 @@ test("skippedNote は、答えが無かった候補に、残ったダイアロ�
   const a = def("a", [], { source: "project", sourcePath: "/repo/x.json" })
   const note = skippedNote({ definition: a, outcome: "timed-out" })
   expect(note.split("\n")).toHaveLength(1)
-  expect(note).toContain("答えが無かった")
+  expect(note).toContain(
+    "このセッションの承認のダイアログに、上限まで答えが無かった"
+  )
   expect(note).toContain("どの定義も尋ねない")
   expect(note).toContain("そこで承認しても届かない")
   expect(note).toContain("MCP サーバーを再起動すると、もう一度尋ねる")

@@ -57,7 +57,8 @@ export function createAsker(
 ): Asker {
   return async (message) => {
     let result: ElicitResultLike
-    const began = Date.now()
+    // 壁時計は、待っている間に戻ることがある
+    const began = performance.now()
     try {
       result = await elicit(message, timeoutMs)
     } catch (err) {
@@ -66,7 +67,7 @@ export function createAsker(
       // タイマーは指定より少し早く切れることがあるので、1割の幅を持たせる
       if (
         (err as { code?: unknown } | null)?.code === REQUEST_TIMEOUT_CODE &&
-        Date.now() - began >= timeoutMs * 0.9
+        performance.now() - began >= timeoutMs * 0.9
       )
         return "timed-out"
       // クライアントが elicitation に対応しない、接続の切断

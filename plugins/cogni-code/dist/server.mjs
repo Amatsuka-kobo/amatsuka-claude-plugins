@@ -2435,8 +2435,8 @@ var require_resolve = __commonJS({
       return count;
     }
     __name(countKeys, "countKeys");
-    function getFullPath(resolver, id = "", normalize2) {
-      if (normalize2 !== false)
+    function getFullPath(resolver, id = "", normalize) {
+      if (normalize !== false)
         id = normalizeId(id);
       const p = resolver.parse(id);
       return _getFullPath(resolver, p);
@@ -3920,7 +3920,7 @@ var require_fast_uri = __commonJS({
     "use strict";
     var { normalizeIPv6, removeDotSegments, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, escapePreservingEscapes, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils();
     var { SCHEMES, getSchemeHandler } = require_schemes();
-    function normalize2(uri, options) {
+    function normalize(uri, options) {
       if (typeof uri === "string") {
         uri = /** @type {T} */
         normalizeString(uri, options);
@@ -3930,7 +3930,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    __name(normalize2, "normalize");
+    __name(normalize, "normalize");
     function resolve(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const resolved = resolveComponent(parse3(baseURI, schemelessOptions), parse3(relativeURI, schemelessOptions), schemelessOptions, true);
@@ -4198,7 +4198,7 @@ var require_fast_uri = __commonJS({
     __name(normalizeComparableURI, "normalizeComparableURI");
     var fastUri = {
       SCHEMES,
-      normalize: normalize2,
+      normalize,
       resolve,
       resolveComponent,
       equal,
@@ -12336,11 +12336,11 @@ function getSizableOrigin(input2) {
 __name(getSizableOrigin, "getSizableOrigin");
 var highSurrogate = /[\uD800-\uDBFF]/;
 function codePointLength(str) {
-  const units = str.length;
+  const units2 = str.length;
   if (!highSurrogate.test(str))
-    return units;
-  let count = units;
-  for (let i = 0; i < units - 1; i++) {
+    return units2;
+  let count = units2;
+  for (let i = 0; i < units2 - 1; i++) {
     if ((str.charCodeAt(i) & 64512) === 55296 && (str.charCodeAt(i + 1) & 64512) === 56320) {
       count--;
       i++;
@@ -13495,8 +13495,8 @@ var $ZodCheckMaxLength = /* @__PURE__ */ $constructor("$ZodCheckMaxLength", (ins
   (_a3 = inst._zod.def).when ?? (_a3.when = _whenHasLength);
   inst._zod.check = (payload) => {
     const input2 = payload.value;
-    const units = input2.length;
-    const length = typeof input2 === "string" && units > def2.maximum ? codePointLength(input2) : units;
+    const units2 = input2.length;
+    const length = typeof input2 === "string" && units2 > def2.maximum ? codePointLength(input2) : units2;
     if (length <= def2.maximum)
       return;
     const origin = getLengthableOrigin(input2);
@@ -13517,8 +13517,8 @@ var $ZodCheckMinLength = /* @__PURE__ */ $constructor("$ZodCheckMinLength", (ins
   (_a3 = inst._zod.def).when ?? (_a3.when = _whenHasLength);
   inst._zod.check = (payload) => {
     const input2 = payload.value;
-    const units = input2.length;
-    const length = typeof input2 === "string" && units >= def2.minimum && units < def2.minimum * 2 ? codePointLength(input2) : units;
+    const units2 = input2.length;
+    const length = typeof input2 === "string" && units2 >= def2.minimum && units2 < def2.minimum * 2 ? codePointLength(input2) : units2;
     if (length >= def2.minimum)
       return;
     const origin = getLengthableOrigin(input2);
@@ -13539,8 +13539,8 @@ var $ZodCheckLengthEquals = /* @__PURE__ */ $constructor("$ZodCheckLengthEquals"
   (_a3 = inst._zod.def).when ?? (_a3.when = _whenHasLength);
   inst._zod.check = (payload) => {
     const input2 = payload.value;
-    const units = input2.length;
-    const length = typeof input2 === "string" && units >= def2.length && units <= def2.length * 2 ? codePointLength(input2) : units;
+    const units2 = input2.length;
+    const length = typeof input2 === "string" && units2 >= def2.length && units2 <= def2.length * 2 ? codePointLength(input2) : units2;
     if (length === def2.length)
       return;
     const origin = getLengthableOrigin(input2);
@@ -37482,7 +37482,7 @@ import { pathToFileURL as pathToFileURL2 } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { dirname, join as join2, normalize } from "node:path";
+import { dirname, join as join2 } from "node:path";
 
 // src/config.ts
 import { constants } from "node:fs";
@@ -37685,14 +37685,14 @@ var SCHEMA_KEYS = /* @__PURE__ */ new Set([
 ]);
 var MAX_ISSUES = 5;
 function shapeReason(error62) {
-  const shown2 = error62.issues.slice(0, MAX_ISSUES).map((issue2) => {
+  const shown = error62.issues.slice(0, MAX_ISSUES).map((issue2) => {
     const where = issue2.path.map(
       (key) => typeof key === "string" && SCHEMA_KEYS.has(key) ? key : "*"
     ).join(".");
     return `${where || "(\u30EB\u30FC\u30C8)"}: ${issue2.message}`;
   });
-  const rest = error62.issues.length - shown2.length;
-  return rest > 0 ? `${shown2.join("; ")}; \u307B\u304B${rest}\u4EF6` : shown2.join("; ");
+  const rest = error62.issues.length - shown.length;
+  return rest > 0 ? `${shown.join("; ")}; \u307B\u304B${rest}\u4EF6` : shown.join("; ");
 }
 __name(shapeReason, "shapeReason");
 async function readConfig(path5, source) {
@@ -37851,47 +37851,71 @@ function displaySafe(json2) {
   );
 }
 __name(displaySafe, "displaySafe");
-var shown = /* @__PURE__ */ __name((value) => displaySafe(JSON.stringify(value)), "shown");
-var clip = /* @__PURE__ */ __name((text, max) => text.length > max ? `${text.slice(0, max)}\u2026` : text, "clip");
-var NAME_CHARS = 40;
+var ascii = /* @__PURE__ */ __name((value) => JSON.stringify(value).replace(
+  /[^ -~]/g,
+  (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
+), "ascii");
 var COMMAND_CHARS = 40;
 var COMMAND_HEAD_CHARS = 12;
-var ENV_KEYS = 3;
-var ENV_KEY_CHARS = 24;
-function shownCommand(command) {
-  let text = command;
-  if (command.includes("/")) {
-    text = normalize(command);
-    if (!text.startsWith("/") && !text.startsWith("..")) text = `./${text}`;
+var OMIT_MARK_CHARS = 16;
+var ENV_KEYS_CHARS = 80;
+function hasDotSegments(command) {
+  const segments = command.split("/");
+  return segments.some((segment, index) => {
+    if (segment === "..") return true;
+    if (segment === ".") return index > 0;
+    return segment === "" && index > 0 && index < segments.length - 1;
+  });
+}
+__name(hasDotSegments, "hasDotSegments");
+function commandKind(command) {
+  if (!command.includes("/")) return "\u540D\u524D(node_modules/.bin \u304B PATH)";
+  const kind = command.startsWith("/") ? "\u7D76\u5BFE\u30D1\u30B9" : "\u76F8\u5BFE\u30D1\u30B9";
+  return hasDotSegments(command) ? `${kind}\u3001. \u3084 .. \u3084 // \u3092\u542B\u3080` : kind;
+}
+__name(commandKind, "commandKind");
+var units = /* @__PURE__ */ __name((escaped) => escaped.match(/\\u[0-9a-f]{4}|\\.|[^\\]/g) ?? [], "units");
+function takeHead(parts, max) {
+  let out = "";
+  for (const part of parts) {
+    if (out.length + part.length > max) break;
+    out += part;
   }
-  if (text.length <= COMMAND_CHARS) return shown(text);
-  const tail = COMMAND_CHARS - COMMAND_HEAD_CHARS;
-  return `${shown(text.slice(0, COMMAND_HEAD_CHARS))} \u2026(${text.length - COMMAND_CHARS}\u6587\u5B57\u3092\u7701\u7565)\u2026 ${shown(text.slice(-tail))}`;
+  return out;
+}
+__name(takeHead, "takeHead");
+function takeTail(parts, max) {
+  let out = "";
+  for (let i = parts.length - 1; i >= 0; i--) {
+    if (out.length + parts[i].length > max) break;
+    out = parts[i] + out;
+  }
+  return out;
+}
+__name(takeTail, "takeTail");
+function shownCommand(command) {
+  const quoted = ascii(command);
+  const inner = quoted.slice(1, -1);
+  if (inner.length <= COMMAND_CHARS + OMIT_MARK_CHARS) return quoted;
+  const parts = units(inner);
+  const head = takeHead(parts, COMMAND_HEAD_CHARS);
+  const tail = takeTail(parts, COMMAND_CHARS - COMMAND_HEAD_CHARS);
+  return `"${head}" \u2026(${inner.length - head.length - tail.length}\u6841\u3092\u7701\u7565)\u2026 "${tail}"`;
 }
 __name(shownCommand, "shownCommand");
-function otherFields(def2) {
-  const fields = [];
-  if (def2.env !== void 0) {
-    const keys = Object.keys(def2.env);
-    const head = keys.slice(0, ENV_KEYS).map((k) => clip(k, ENV_KEY_CHARS));
-    const rest = keys.length - head.length;
-    fields.push(`env ${shown(head)}${rest > 0 ? ` \u307B\u304B${rest}\u4EF6` : ""}`);
-  }
-  if (def2.initializationOptions !== void 0)
-    fields.push("initializationOptions \u3042\u308A");
-  if (def2.settings !== void 0) fields.push("settings \u3042\u308A");
-  if (def2.startupTimeout !== void 0)
-    fields.push(`startupTimeout ${Number(def2.startupTimeout)}`);
-  return fields.length === 0 ? "\u306A\u3057" : fields.join("\u3001");
+function shownEnvKeys(def2) {
+  const keys = ascii(Object.keys(def2.env ?? {}));
+  return keys.length > ENV_KEYS_CHARS ? `${takeHead(units(keys), ENV_KEYS_CHARS)} \u2026(\u7701\u7565)` : keys;
 }
-__name(otherFields, "otherFields");
+__name(shownEnvKeys, "shownEnvKeys");
+var has = /* @__PURE__ */ __name((value) => value === void 0 ? "\u7121" : "\u6709", "has");
 function approvalMessage(def2) {
-  const kind = def2.source === "projectLocal" ? "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u500B\u4EBA\u7528\u306E\u8A2D\u5B9A" : "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u8A2D\u5B9A";
+  const file2 = def2.source === "projectLocal" ? ".claude/cogni-code.local.json" : ".claude/cogni-code.json";
   return [
-    `cogni-code: ${kind}\u304C\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC ${shown(clip(def2.name, NAME_CHARS))} \u3092\u8D77\u52D5\u3057\u3088\u3046\u3068\u3057\u3066\u3044\u308B\u3002\u627F\u8A8D\u3059\u308B\u304B\u3002`,
-    `\u30B3\u30DE\u30F3\u30C9: ${shownCommand(def2.command)} \u5F15\u6570 ${def2.args.length}\u4EF6: ${shown(def2.args)}`,
-    `\u307B\u304B\u306E\u9805\u76EE: ${otherFields(def2)}\u3002\u8868\u793A\u304C\u5207\u308C\u3066\u3044\u308B\u5834\u5408\u304C\u3042\u308B\u3002\u5168\u4F53\u306F\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3067\u78BA\u304B\u3081\u308B\u3002`,
-    `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${shown(def2.sourcePath ?? "")}`,
+    `\u627F\u8A8D\u306E\u524D\u306B ${file2} \u3092\u78BA\u8A8D\u3002\u30B5\u30FC\u30D0\u30FC: ${ascii(def2.name)}`,
+    `\u5F15\u6570 ${def2.args.length}\u4EF6\u3001${commandKind(def2.command)}\u3002\u30B3\u30DE\u30F3\u30C9: ${shownCommand(def2.command)} \u5F15\u6570: ${ascii(def2.args)}`,
+    `env ${Object.keys(def2.env ?? {}).length}\u4EF6\u3001settings ${has(def2.settings)}\u3001initializationOptions ${has(def2.initializationOptions)}\u3002\u30AD\u30FC: ${shownEnvKeys(def2)}`,
+    `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${displaySafe(JSON.stringify(def2.sourcePath ?? ""))}`,
     `\u30B5\u30FC\u30D0\u30FC\u5B9A\u7FA9\u306E\u5168\u4F53: ${displaySafe(canonicalDefinition(def2))}`,
     "\u627F\u8A8D\u3059\u308B\u3068\u3001\u3053\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u3068\u305D\u306E worktree \u3067\u3001\u3053\u306E\u5B9A\u7FA9\u306E\u30B3\u30DE\u30F3\u30C9\u304C\u8D77\u52D5\u3059\u308B\u3002"
   ].join("\n");
@@ -37929,8 +37953,14 @@ var Approvals = class {
   unsaved = /* @__PURE__ */ new Set();
   /** 記録を読んでから答えを記録するまでの間の鍵 */
   deciding = /* @__PURE__ */ new Map();
+  /** 出ているダイアログの待ちを打ち切る関数。尋ねている間だけ登録する。残すと、尋ねた回数に比例してメモリが増える */
+  asking = /* @__PURE__ */ new Set();
   /** 記録への書き込みを1つずつ行うための列 */
   writing = Promise.resolve();
+  /** 答えを待っているダイアログの数 */
+  get pendingAsks() {
+    return this.asking.size;
+  }
   /**
    * def を起動してよいかを返す。
    * 承認が要らない定義は、尋ねずに "approved" を返す。
@@ -37943,6 +37973,7 @@ var Approvals = class {
     if (!needsApproval(def2)) return "approved";
     const key = approvalKey(mainWorktree, def2);
     const running = this.deciding.get(key);
+    if (this.absent) return this.decide(key, def2, mainWorktree);
     if (running) return running;
     const decided = this.decide(key, def2, mainWorktree).finally(
       () => this.deciding.delete(key)
@@ -37961,12 +37992,28 @@ var Approvals = class {
   async askAndRecord(key, def2, mainWorktree) {
     let outcome;
     try {
-      outcome = await this.ask(approvalMessage(def2));
+      let stop = /* @__PURE__ */ __name(() => {
+      }, "stop");
+      const stopped = new Promise((resolve) => {
+        stop = /* @__PURE__ */ __name(() => resolve("timed-out"), "stop");
+      });
+      this.asking.add(stop);
+      try {
+        const answer = this.ask(approvalMessage(def2));
+        answer.catch(() => {
+        });
+        outcome = await Promise.race([answer, stopped]);
+      } finally {
+        this.asking.delete(stop);
+      }
     } catch {
       return "cancelled";
     }
     if (outcome === "declined") this.declined.add(key);
-    if (outcome === "timed-out") this.absent = true;
+    if (outcome === "timed-out") {
+      this.absent = true;
+      for (const stop of this.asking) stop();
+    }
     if (outcome !== "approved") return outcome;
     const entry = {
       mainWorktree,
@@ -38721,7 +38768,10 @@ var LanguageServer = class _LanguageServer {
   stopping;
   static async start(definition, root, timings, options) {
     const { signal, preferLocalBin } = options;
-    const inheritedPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path3.delimiter).filter((entry) => path3.isAbsolute(entry)).join(path3.delimiter);
+    const searchPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path3.delimiter).filter((entry) => path3.isAbsolute(entry));
+    if (searchPath.length === 0) searchPath.push(path3.dirname(process.execPath));
+    if (preferLocalBin)
+      searchPath.unshift(path3.join(root, "node_modules", ".bin"));
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
     let child;
     try {
@@ -38733,9 +38783,7 @@ var LanguageServer = class _LanguageServer {
         env: {
           ...process.env,
           ...definition.env,
-          PATH: preferLocalBin ? [path3.join(root, "node_modules", ".bin"), inheritedPath].join(
-            path3.delimiter
-          ) : inheritedPath
+          PATH: searchPath.join(path3.delimiter)
         }
       });
     } catch (err) {
@@ -39140,7 +39188,7 @@ ${stderr.text()}`);
 var SKIP_GUIDE = {
   cancelled: "\u627F\u8A8D\u306E\u7B54\u3048\u3092\u5F97\u3089\u308C\u306A\u304B\u3063\u305F\u3002\u5BFE\u8A71\u306E\u3067\u304D\u308B\u30BB\u30C3\u30B7\u30E7\u30F3\u3067\u3001\u30E1\u30A4\u30F3\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u547C\u3076\u3068\u30C0\u30A4\u30A2\u30ED\u30B0\u304C\u51FA\u308B",
   declined: "\u5229\u7528\u8005\u304C\u627F\u8A8D\u3092\u65AD\u3063\u305F\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B",
-  "timed-out": "\u627F\u8A8D\u306E\u30C0\u30A4\u30A2\u30ED\u30B0\u306B\u3001\u4E0A\u9650\u307E\u3067\u7B54\u3048\u304C\u7121\u304B\u3063\u305F\u3002\u4EE5\u5F8C\u306F\u3001\u3069\u306E\u5B9A\u7FA9\u3082\u5C0B\u306D\u306A\u3044\u3002\u30C0\u30A4\u30A2\u30ED\u30B0\u304C\u753B\u9762\u306B\u6B8B\u3063\u3066\u3044\u3066\u3082\u3001\u305D\u3053\u3067\u627F\u8A8D\u3057\u3066\u3082\u5C4A\u304B\u306A\u3044\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B"
+  "timed-out": "\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u627F\u8A8D\u306E\u30C0\u30A4\u30A2\u30ED\u30B0\u306B\u3001\u4E0A\u9650\u307E\u3067\u7B54\u3048\u304C\u7121\u304B\u3063\u305F\u3002\u4EE5\u5F8C\u306F\u3001\u3069\u306E\u5B9A\u7FA9\u3082\u5C0B\u306D\u306A\u3044\u3002\u30C0\u30A4\u30A2\u30ED\u30B0\u304C\u753B\u9762\u306B\u6B8B\u3063\u3066\u3044\u3066\u3082\u3001\u305D\u3053\u3067\u627F\u8A8D\u3057\u3066\u3082\u5C4A\u304B\u306A\u3044\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B"
 };
 function skippedNote({ definition, outcome }) {
   const name = shortJson(definition.name);
@@ -39894,11 +39942,11 @@ __name(elicitThrough, "elicitThrough");
 function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
   return async (message) => {
     let result;
-    const began = Date.now();
+    const began = performance.now();
     try {
       result = await elicit(message, timeoutMs);
     } catch (err) {
-      if (err?.code === REQUEST_TIMEOUT_CODE && Date.now() - began >= timeoutMs * 0.9)
+      if (err?.code === REQUEST_TIMEOUT_CODE && performance.now() - began >= timeoutMs * 0.9)
         return "timed-out";
       return "cancelled";
     }
@@ -40051,16 +40099,16 @@ __name(diagnosticLines, "diagnosticLines");
 function emit(doc, list, room) {
   const lines = [];
   let used = 0;
-  let shown2 = 0;
+  let shown = 0;
   for (const d of list) {
     const next = diagnosticLines(doc, d);
     const length = next.reduce((sum, line) => sum + line.length + 1, 0);
-    if (shown2 > 0 && used + length > room) break;
+    if (shown > 0 && used + length > room) break;
     lines.push(...next);
     used += length;
-    shown2++;
+    shown++;
   }
-  return { lines, shown: shown2 };
+  return { lines, shown };
 }
 __name(emit, "emit");
 function formatResult(doc, result, room) {

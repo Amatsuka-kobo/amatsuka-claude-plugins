@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
-import { dirname, join, normalize } from "node:path"
+import { dirname, join } from "node:path"
 import {
   canonicalDefinition,
   needsApproval,
@@ -45,35 +45,22 @@ function displaySafe(json: string): string {
   )
 }
 
-/** リポジトリが決めた値を、JSON の形で1行にする */
-const shown = (value: unknown): string => displaySafe(JSON.stringify(value))
+/**
+ * リポジトリが決めた値を、先頭の3行に載せる形にする。JSON の形にし、印字できる ASCII のほかを \uXXXX の形に置き換える。
+ * 似た引用符、全角の空白、幅の無い文字、全角の文字で、固定の語や省いた印を装えない。1文字が1桁になるので、長さで桁数が決まる。
+ * 代償として、日本語の値はエスケープの並びになる。読める形は、5行目の定義の全体と設定ファイルにある
+ */
+const ascii = (value: unknown): string =>
+  JSON.stringify(value).replace(
+    /[^ -~]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
+  )
 
-/** 長い値の後ろを省く。後ろに続く固定の文言を、端末の幅の外へ押し出させない */
-const clip = (text: string, max: number): string =>
-  text.length > max ? `${text.slice(0, max)}…` : text
-
-const NAME_CHARS = 40
 const COMMAND_CHARS = 40
 const COMMAND_HEAD_CHARS = 12
-const ENV_KEYS = 3
-const ENV_KEY_CHARS = 24
-
-/**
- * コマンドを、ダイアログに見せる形にする。
- * パスは、. と .. を消してから見せる。水増ししたパスや、途中に隠した .. で、別のディレクトリのファイルを指せなくする。
- * シンボリックリンクは解決しない。相対パスは ./ を残す。残さないと、PATH から探すコマンドに見える。
- * それでも長いときは、中ほどを省き、省いた印と文字数を引用の外に書く。値の中の文字で、省いた印を装えない
- */
-function shownCommand(command: string): string {
-  let text = command
-  if (command.includes("/")) {
-    text = normalize(command)
-    if (!text.startsWith("/") && !text.startsWith("..")) text = `./${text}`
-  }
-  if (text.length <= COMMAND_CHARS) return shown(text)
-  const tail = COMMAND_CHARS - COMMAND_HEAD_CHARS
-  return `${shown(text.slice(0, COMMAND_HEAD_CHARS))} …(${text.length - COMMAND_CHARS}文字を省略)… ${shown(text.slice(-tail))}`
-}
+/** 省いた印「 …(N桁を省略)… 」のおよその桁数 */
+const OMIT_MARK_CHARS = 16
+const ENV_KEYS_CHARS = 80
 
 /** 文面が扱っている、サーバー定義の項目。項目を足したら、文面のどの行に見せるかを決めてからここに加える */
 type Shown =
@@ -94,42 +81,100 @@ const ALL_FIELDS_SHOWN: Exclude<keyof ServerDefinition, Shown> extends never
 void ALL_FIELDS_SHOWN
 
 /**
- * コマンドと引数のほかに、起動に関わる項目を書く。
- * env は、キー名を見せる。NODE_OPTIONS や LD_PRELOAD のように、コマンドが同じでも起動の中身を変えるものがある。値は書かない。
- * ほかの項目は、有無だけを書く
+ * コマンドのパスが、. か .. か空の区切りを含むか。先頭の ./ だけは数えない。
+ * 含むパスは、見えている先頭と違うディレクトリのファイルを指し得る
  */
-function otherFields(def: ServerDefinition): string {
-  const fields: string[] = []
-  if (def.env !== undefined) {
-    const keys = Object.keys(def.env)
-    const head = keys.slice(0, ENV_KEYS).map((k) => clip(k, ENV_KEY_CHARS))
-    const rest = keys.length - head.length
-    fields.push(`env ${shown(head)}${rest > 0 ? ` ほか${rest}件` : ""}`)
-  }
-  if (def.initializationOptions !== undefined)
-    fields.push("initializationOptions あり")
-  if (def.settings !== undefined) fields.push("settings あり")
-  if (def.startupTimeout !== undefined)
-    fields.push(`startupTimeout ${Number(def.startupTimeout)}`)
-  return fields.length === 0 ? "なし" : fields.join("、")
+function hasDotSegments(command: string): boolean {
+  const segments = command.split("/")
+  return segments.some((segment, index) => {
+    if (segment === "..") return true
+    if (segment === ".") return index > 0
+    // 先頭の空は絶対パス、末尾の空は末尾の区切り
+    return segment === "" && index > 0 && index < segments.length - 1
+  })
 }
 
 /**
- * ダイアログに見せる文面。6行で、行の数は定義の内容で変わらない。リポジトリが決めた値は、JSON の形で1行にして見せる。
- * Claude Code は、文面の先頭の数行(実測では3行か4行)だけを表示し、各行を端末の幅で切り詰める。
- * 先頭の3行に、設定の種類・サーバー名・コマンド・引数・ほかの項目を、判断に要る順に置く。
- * 設定ファイルのパスは4行目、定義の全体は5行目に置く
+ * コマンドの探し方を、文字列の形だけで決める。ファイルシステムは引かない。
+ * 引いて見せると、見せた時点と起動する時点で結果が違い得る。
+ * 名前だけのコマンドは、ワークスペースの node_modules/.bin か PATH から探す。/ で始まらないパスは、ワークスペースの中のファイルを指す
+ */
+function commandKind(command: string): string {
+  if (!command.includes("/")) return "名前(node_modules/.bin か PATH)"
+  const kind = command.startsWith("/") ? "絶対パス" : "相対パス"
+  return hasDotSegments(command) ? `${kind}、. や .. や // を含む` : kind
+}
+
+/** エスケープの後の文字列を、エスケープのまとまりに分ける。まとまりの途中で切ると、引用符のエスケープが割れる */
+const units = (escaped: string): string[] =>
+  escaped.match(/\\u[0-9a-f]{4}|\\.|[^\\]/g) ?? []
+
+/** まとまりを、先頭から max 桁まで取る */
+function takeHead(parts: string[], max: number): string {
+  let out = ""
+  for (const part of parts) {
+    if (out.length + part.length > max) break
+    out += part
+  }
+  return out
+}
+
+/** まとまりを、末尾から max 桁まで取る */
+function takeTail(parts: string[], max: number): string {
+  let out = ""
+  for (let i = parts.length - 1; i >= 0; i--) {
+    if (out.length + parts[i].length > max) break
+    out = parts[i] + out
+  }
+  return out
+}
+
+/**
+ * コマンドを見せる形にする。起動する文字列のまま見せる。
+ * 文字の上で . と .. を消してから見せると、シンボリックリンクを通るパスで、表示と起動するファイルが食い違う。
+ * 長いときは、中ほどを省き、省いた印を引用の外に書く。数えるのは、エスケープの後の桁である
+ */
+function shownCommand(command: string): string {
+  const quoted = ascii(command)
+  const inner = quoted.slice(1, -1)
+  // 省いた印より短い分は、省かない
+  if (inner.length <= COMMAND_CHARS + OMIT_MARK_CHARS) return quoted
+  const parts = units(inner)
+  const head = takeHead(parts, COMMAND_HEAD_CHARS)
+  const tail = takeTail(parts, COMMAND_CHARS - COMMAND_HEAD_CHARS)
+  return `"${head}" …(${inner.length - head.length - tail.length}桁を省略)… "${tail}"`
+}
+
+/** env のキー名。値は書かない。長ければ後ろを省く。件数は、行の先頭に別に書く */
+function shownEnvKeys(def: ServerDefinition): string {
+  const keys = ascii(Object.keys(def.env ?? {}))
+  return keys.length > ENV_KEYS_CHARS
+    ? `${takeHead(units(keys), ENV_KEYS_CHARS)} …(省略)`
+    : keys
+}
+
+/** null は、言語サーバーへ送るので、有ると書く */
+const has = (value: unknown): string => (value === undefined ? "無" : "有")
+
+/**
+ * ダイアログに見せる文面。6行で、行の数は定義の内容で変わらない。
+ * Claude Code は、文面の先頭の数行(実測では3行か4行)だけを表示し、各行を端末の幅で切り詰める。端末の幅は分からない。
+ * 先頭の3行は、次の規則で作る。
+ * - 行の先頭に、リポジトリが決められない語(設定ファイルの名前、件数、有無、知らせ)を置く。リポジトリの値は、行の最後に置く。
+ *   どの幅で切れても、消えるのは値だけになる。
+ * - リポジトリの値は、起動に使う文字列そのものを、印字できる ASCII にして見せる。表示のために変換せず、ファイルシステムも引かない。
+ * 先頭の3行が保証するのは、設定ファイルの名前・件数・有無・知らせまでである。値の全体は、設定ファイルで確かめる
  */
 export function approvalMessage(def: ServerDefinition): string {
-  const kind =
+  const file =
     def.source === "projectLocal"
-      ? "プロジェクトの個人用の設定"
-      : "プロジェクトの設定"
+      ? ".claude/cogni-code.local.json"
+      : ".claude/cogni-code.json"
   return [
-    `cogni-code: ${kind}が、言語サーバー ${shown(clip(def.name, NAME_CHARS))} を起動しようとしている。承認するか。`,
-    `コマンド: ${shownCommand(def.command)} 引数 ${def.args.length}件: ${shown(def.args)}`,
-    `ほかの項目: ${otherFields(def)}。表示が切れている場合がある。全体は設定ファイルで確かめる。`,
-    `設定ファイル: ${shown(def.sourcePath ?? "")}`,
+    `承認の前に ${file} を確認。サーバー: ${ascii(def.name)}`,
+    `引数 ${def.args.length}件、${commandKind(def.command)}。コマンド: ${shownCommand(def.command)} 引数: ${ascii(def.args)}`,
+    `env ${Object.keys(def.env ?? {}).length}件、settings ${has(def.settings)}、initializationOptions ${has(def.initializationOptions)}。キー: ${shownEnvKeys(def)}`,
+    `設定ファイル: ${displaySafe(JSON.stringify(def.sourcePath ?? ""))}`,
     `サーバー定義の全体: ${displaySafe(canonicalDefinition(def))}`,
     "承認すると、このリポジトリとその worktree で、この定義のコマンドが起動する。"
   ].join("\n")
@@ -166,6 +211,8 @@ export class Approvals {
   private readonly unsaved = new Set<string>()
   /** 記録を読んでから答えを記録するまでの間の鍵 */
   private readonly deciding = new Map<string, Promise<ApprovalOutcome>>()
+  /** 出ているダイアログの待ちを打ち切る関数。尋ねている間だけ登録する。残すと、尋ねた回数に比例してメモリが増える */
+  private readonly asking = new Set<() => void>()
   /** 記録への書き込みを1つずつ行うための列 */
   private writing: Promise<void> = Promise.resolve()
 
@@ -174,6 +221,11 @@ export class Approvals {
     private readonly ask: Asker,
     private readonly now: () => Date = () => new Date()
   ) {}
+
+  /** 答えを待っているダイアログの数 */
+  get pendingAsks(): number {
+    return this.asking.size
+  }
 
   /**
    * def を起動してよいかを返す。
@@ -191,6 +243,8 @@ export class Approvals {
     const key = approvalKey(mainWorktree, def)
     // 記録を読む前に登録する。答えの記録の前後に来た呼び出しが、古い記録を見て尋ね直さない
     const running = this.deciding.get(key)
+    // 時間切れの後は、ほかの呼び出しが出しているダイアログの答えを待たない。待つと、1回の呼び出しが上限の2倍近く止まる
+    if (this.absent) return this.decide(key, def, mainWorktree)
     if (running) return running
     const decided = this.decide(key, def, mainWorktree).finally(() =>
       this.deciding.delete(key)
@@ -219,12 +273,28 @@ export class Approvals {
   ): Promise<ApprovalOutcome> {
     let outcome: ApprovalOutcome
     try {
-      outcome = await this.ask(approvalMessage(def))
+      // ほかの定義のダイアログが時間切れになったら、このダイアログの答えも待たない。
+      // 待つと、1回の呼び出しが上限の2倍近く止まる。打ち切った後に届いた答えは、捨てる
+      let stop: () => void = () => {}
+      const stopped = new Promise<"timed-out">((resolve) => {
+        stop = () => resolve("timed-out")
+      })
+      this.asking.add(stop)
+      try {
+        const answer = this.ask(approvalMessage(def))
+        answer.catch(() => {})
+        outcome = await Promise.race([answer, stopped])
+      } finally {
+        this.asking.delete(stop)
+      }
     } catch {
       return "cancelled"
     }
     if (outcome === "declined") this.declined.add(key)
-    if (outcome === "timed-out") this.absent = true
+    if (outcome === "timed-out") {
+      this.absent = true
+      for (const stop of this.asking) stop()
+    }
     if (outcome !== "approved") return outcome
     const entry: Entry = {
       mainWorktree,

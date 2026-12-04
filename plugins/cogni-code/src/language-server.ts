@@ -224,10 +224,14 @@ export class LanguageServer {
     const { signal, preferLocalBin } = options
     // カレントディレクトリがワークスペースルートになるので、PATH の空の要素と相対パスの要素は
     // ワークスペースの中を指す。信頼しないリポジトリの実行ファイルを起動しないよう、絶対パスだけを渡す
-    const inheritedPath = (definition.env?.PATH ?? process.env.PATH ?? "")
+    const searchPath = (definition.env?.PATH ?? process.env.PATH ?? "")
       .split(path.delimiter)
       .filter((entry) => path.isAbsolute(entry))
-      .join(path.delimiter)
+    // 要素が残らないと、PATH が空になり、カレントディレクトリから探される。node のあるディレクトリを入れる。
+    // node_modules/.bin のスクリプトが node を見つけるためにも要る
+    if (searchPath.length === 0) searchPath.push(path.dirname(process.execPath))
+    if (preferLocalBin)
+      searchPath.unshift(path.join(root, "node_modules", ".bin"))
     const fail = (failure: StartFailure, detail: string) =>
       new StartError(definition.name, definition.command, failure, detail)
     let child: ReturnType<typeof spawn>
@@ -240,11 +244,7 @@ export class LanguageServer {
         env: {
           ...process.env,
           ...definition.env,
-          PATH: preferLocalBin
-            ? [path.join(root, "node_modules", ".bin"), inheritedPath].join(
-                path.delimiter
-              )
-            : inheritedPath
+          PATH: searchPath.join(path.delimiter)
         }
       })
     } catch (err) {
