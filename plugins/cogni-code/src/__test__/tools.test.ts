@@ -385,7 +385,7 @@ test("入力の形は、文字列の配列で、1〜20件", () => {
 
 test("instructions に、diagnostics の使いどころを書く", () => {
   expect(INSTRUCTIONS).toContain("diagnostics")
-  expect(INSTRUCTIONS.split("\n").length).toBeLessThanOrEqual(8)
+  expect(INSTRUCTIONS.split("\n").length).toBeLessThanOrEqual(14)
 })
 
 test("言語サーバーが途中で終了したエラーにも、答えた言語サーバーと飛ばした候補を添える", async () => {

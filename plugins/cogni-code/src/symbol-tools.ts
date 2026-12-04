@@ -51,6 +51,47 @@ export type PositionArgs = {
   occurrence?: number
 }
 
+const POSITION_NOTE =
+  "位置は、file(絶対パス)・line(1始まりの行番号)・symbol(その行にある識別子)で指定する。列は指定しない。同じ行に同じ識別子が複数あるときは、occurrence で左から何番目かを指定する。"
+
+/** 8つのツールの説明文 */
+export const DESCRIPTIONS = {
+  inspect: [
+    "シンボルの型とドキュメント、定義の位置と本文、参照の件数と先頭の20件、実装の位置を、言語サーバーから取って1回で返す。",
+    "シンボルを調べるときは、最初にこのツールを使う。hover・definition・references・implementation を別々に呼ぶ必要が無くなる。",
+    POSITION_NOTE
+  ].join("\n"),
+  hover: [
+    "シンボルの型とドキュメントを、言語サーバーから取って返す。定義や参照も要るときは、inspect を使う。",
+    POSITION_NOTE
+  ].join("\n"),
+  definition: [
+    "シンボルの定義の位置を、言語サーバーから取って返す。型や参照も要るときは、inspect を使う。",
+    POSITION_NOTE
+  ].join("\n"),
+  implementation: [
+    "インターフェースや抽象メソッドの実装の位置を、言語サーバーから取って返す。",
+    POSITION_NOTE
+  ].join("\n"),
+  references: [
+    "シンボルを参照している位置の一覧を、言語サーバーから取って返す。宣言を含む。200件までを返し、超えたら総数を書く。",
+    "名前を変える前や、使われ方を確かめるときに使う。文字列の検索と違い、同じ名前の別のシンボルを含まない。",
+    POSITION_NOTE
+  ].join("\n"),
+  symbols: [
+    "ファイルの中のシンボル(関数、クラス、変数など)の階層を、言語サーバーから取って返す。",
+    "ファイルの全体を読まずに、構成と、各シンボルの位置を知るために使う。file は絶対パスで指定する。"
+  ].join("\n"),
+  workspace_symbols: [
+    "名前が検索語に一致するシンボルを、ワークスペースの全体から探して返す。100件までを返す。",
+    "定義されているファイルが分からないシンボルを探すときに使う。file は、ワークスペースと言語サーバーを決めるためだけに使う。探す言語のファイルを、絶対パスで1つ指定する。"
+  ].join("\n"),
+  call_hierarchy: [
+    "シンボルを呼び出している箇所と、シンボルが呼び出している箇所を、言語サーバーから取って1回で返す。1階層分である。",
+    POSITION_NOTE
+  ].join("\n")
+} satisfies Record<string, string>
+
 /** ツールが使う操作。provider は、capabilities のキー */
 type Operation = { tool: string; provider: string }
 const HOVER: Operation = { tool: "hover", provider: "hoverProvider" }

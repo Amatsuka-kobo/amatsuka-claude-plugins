@@ -3,15 +3,10 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
 import { Context, type RootsSource } from "./context.js"
-import { Diagnostics } from "./diagnostics.js"
 import { createAsker, elicitThrough } from "./elicit.js"
+import { registerTools } from "./register.js"
 import { DEFAULT_TIMINGS } from "./timings.js"
-import {
-  DIAGNOSTICS_DESCRIPTION,
-  DIAGNOSTICS_INPUT,
-  INSTRUCTIONS,
-  runDiagnostics
-} from "./tools.js"
+import { INSTRUCTIONS } from "./tools.js"
 
 /** MCP の roots/list を、許可ディレクトリの取得元として包む */
 function rootsSource(server: McpServer): RootsSource {
@@ -48,28 +43,7 @@ export async function main(): Promise<void> {
     createAsker(elicitThrough(server.server))
   )
 
-  const diagnostics = new Diagnostics(DEFAULT_TIMINGS)
-  server.registerTool(
-    "diagnostics",
-    {
-      description: DIAGNOSTICS_DESCRIPTION,
-      inputSchema: DIAGNOSTICS_INPUT,
-      annotations: { readOnlyHint: true }
-    },
-    async ({ files }) => ({
-      content: [
-        {
-          type: "text",
-          text: await runDiagnostics(
-            context,
-            diagnostics,
-            files,
-            DEFAULT_TIMINGS
-          )
-        }
-      ]
-    })
-  )
+  registerTools(server, context, DEFAULT_TIMINGS)
 
   let stopping = false
   const shutdown = () => {

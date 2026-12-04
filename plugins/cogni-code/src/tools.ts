@@ -65,8 +65,12 @@ export const DIAGNOSTICS_DESCRIPTION = [
 
 /** MCP サーバーの instructions */
 export const INSTRUCTIONS = [
-  "cogni-code は、言語サーバーに問い合わせて、コードの診断を返す。",
+  "cogni-code は、言語サーバーに問い合わせて、コードの診断と、シンボルの情報を返す。どのツールも、ファイルを書き換えない。",
   "ファイルを編集した後は、diagnostics に編集したファイルの絶対パスを渡して、型エラーや構文エラーが残っていないかを確かめる。",
+  "シンボル(関数、型、変数など)を調べるときは、inspect を最初に使う。型とドキュメント、定義の位置と本文、参照、実装を、1回で返す。",
+  "位置は、file(絶対パス)・line(1始まりの行番号)・symbol(その行にある識別子)で指定する。列は指定しない。同じ行に同じ識別子が複数あるときは、occurrence で左から何番目かを指定する。",
+  "hover・definition・implementation・references は、inspect の結果の一部だけが要るときに使う。references は、inspect より多くの参照(200件まで)を返す。",
+  "symbols は、ファイルの中のシンボルの一覧を返す。workspace_symbols は、名前からシンボルを探す。call_hierarchy は、呼び出し元と呼び出し先を返す。",
   "バックグラウンドのサブエージェントと、セッションの途中で作った worktree のファイルにも使える。",
   "言語サーバーは、PATH と、プロジェクトの node_modules/.bin にあるものを使う。対応する言語サーバーが無いファイルは、理由を示すエラーになる。"
 ].join("\n")
