@@ -1,3 +1,4 @@
+import fs from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 import { Approvals, type Asker, approvalStorePath } from "./approval.js"
 import { changedFiles, type Snapshot, takeSnapshot } from "./changes.js"
@@ -57,7 +58,8 @@ export type DocumentInfo = {
 }
 
 const WATCHED_FILES = "workspace/didChangeWatchedFiles"
-/** FileChangeType.Changed */
+/** FileChangeType の Created と Changed */
+const CREATED = 1
 const CHANGED = 2
 
 function baselineKey(root: string, definition: ServerDefinition): string {
@@ -70,8 +72,8 @@ export class Context {
   private readonly approvals: Approvals
   /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
   private readonly baselines = new WeakMap<LanguageServer, Snapshot>()
-  /** 1度でも同期した言語サーバー。古い内容を覚えているかもしれない */
-  private readonly synced = new WeakSet<LanguageServer>()
+  /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
+  private readonly firstCalls = new WeakMap<LanguageServer, number>()
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   private readonly pendingBaselines = new Map<
     string,
@@ -160,6 +162,8 @@ export class Context {
       workspace.root,
       candidates,
       async (server, skipped) => {
+        const firstCall = this.firstCalls.get(server)
+        if (firstCall === undefined) this.firstCalls.set(server, Date.now())
         // 順番が来てから読む。待っている間の変更を取りこぼさない
         // BOM は除かない。UTF-8 として不正なバイトは U+FFFD になる
         const text = await readRegularFile(workspace.file).catch(
@@ -180,17 +184,26 @@ export class Context {
         // git の失敗、.gitignore のファイル、信頼しないワークスペースでは、git から変更を求められない。
         // 起動したばかりの言語サーバーは、古い内容を覚えていないので、伝えない
         const stale =
-          this.synced.has(server) &&
+          firstCall !== undefined &&
           !server.documentState(workspace.file) &&
           !changed.includes(workspace.file) &&
           server.hasRegistration(WATCHED_FILES)
-        this.synced.add(server)
-        if (stale)
+        if (stale) {
+          // 最初の呼び出しの後に作られたファイルは、作成として伝える。pyright は、無かったファイルを、変更の通知では読み直さない。
+          // 作成の時刻を取れないファイルシステムでは、変更として伝える
+          const born = await fs
+            .stat(workspace.file)
+            .then((stat) => stat.birthtimeMs)
+            .catch(() => 0)
           server.notify(WATCHED_FILES, {
             changes: [
-              { uri: pathToFileURL(workspace.file).href, type: CHANGED }
+              {
+                uri: pathToFileURL(workspace.file).href,
+                type: born >= firstCall ? CREATED : CHANGED
+              }
             ]
           })
+        }
         const notified = changed.length > 0 || stale
         const synced = await server.sync(workspace.file, languageId, text)
         // 変わったファイルを伝えたら、開いている文書の診断も変わり得る。何かを送った呼び出しとして扱う

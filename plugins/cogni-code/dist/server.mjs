@@ -7278,12 +7278,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs3, exportName) {
+    function addFormats(ajv, list, fs4, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs3[f]);
+        ajv.addFormat(f, fs4[f]);
     }
     __name(addFormats, "addFormats");
     module.exports = exports = formatsPlugin;
@@ -37476,6 +37476,7 @@ var StdioServerTransport = class {
 };
 
 // src/context.ts
+import fs3 from "node:fs/promises";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 
 // src/approval.ts
@@ -39491,6 +39492,7 @@ var Pool = class {
 
 // src/context.ts
 var WATCHED_FILES = "workspace/didChangeWatchedFiles";
+var CREATED = 1;
 var CHANGED = 2;
 function baselineKey(root, definition) {
   return `${root}\0${canonicalDefinition(definition)}`;
@@ -39518,8 +39520,8 @@ var Context = class {
   approvals;
   /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
   baselines = /* @__PURE__ */ new WeakMap();
-  /** 1度でも同期した言語サーバー。古い内容を覚えているかもしれない */
-  synced = /* @__PURE__ */ new WeakSet();
+  /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
+  firstCalls = /* @__PURE__ */ new WeakMap();
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   pendingBaselines = /* @__PURE__ */ new Map();
   /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
@@ -39581,6 +39583,8 @@ var Context = class {
       workspace.root,
       candidates,
       async (server, skipped) => {
+        const firstCall = this.firstCalls.get(server);
+        if (firstCall === void 0) this.firstCalls.set(server, Date.now());
         const text2 = await readRegularFile(workspace.file).catch(
           (err) => {
             throw new WorkspaceError(
@@ -39591,14 +39595,18 @@ var Context = class {
         const lines = text2.split(/\r\n|\r|\n/);
         const languageId = languageIdOf(server.definition, workspace.file);
         const changed = changesTracked ? await this.notifyChanges(server) : [];
-        const stale = this.synced.has(server) && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES);
-        this.synced.add(server);
-        if (stale)
+        const stale = firstCall !== void 0 && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES);
+        if (stale) {
+          const born = await fs3.stat(workspace.file).then((stat2) => stat2.birthtimeMs).catch(() => 0);
           server.notify(WATCHED_FILES, {
             changes: [
-              { uri: pathToFileURL2(workspace.file).href, type: CHANGED }
+              {
+                uri: pathToFileURL2(workspace.file).href,
+                type: born >= firstCall ? CREATED : CHANGED
+              }
             ]
           });
+        }
         const notified = changed.length > 0 || stale;
         const synced = await server.sync(workspace.file, languageId, text2);
         const sync = { ...synced, sentAny: synced.sentAny || notified };

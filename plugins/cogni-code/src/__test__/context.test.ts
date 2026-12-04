@@ -954,6 +954,20 @@ test("信頼しないワークスペースでも、先に開いたファイル�
   expect(await diagnose(a)).toEqual(["DEP"])
 })
 
+test("作ったばかりの、git が挙げないファイルを開く前に、作成として通知する", async () => {
+  // pyright は、無かったファイルを、変更の通知では読み直さない
+  const w = watching(STALE_ON_OPEN)
+  fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "c.txt\n")
+  const { a, dep, diagnose } = dependents(w.c, w.repo.root)
+  fs.rmSync(dep)
+  expect(await diagnose(a)).toEqual(["MISSING"])
+  await sleep(20)
+  fs.writeFileSync(dep, "fine\n")
+  expect(await diagnose(dep)).toEqual([])
+  expect(await diagnose(a)).toEqual([])
+  expect(w.changes()).toEqual([[["c.txt", 1]]])
+})
+
 test("言語サーバーの最初の呼び出しでは、対象の文書を通知しない", async () => {
   // 起動したばかりの言語サーバーは、古い内容を覚えていない
   const w = watching([`--register=${WATCH}`, "--init-delay=1"])
