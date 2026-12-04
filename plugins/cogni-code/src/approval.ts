@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, normalize } from "node:path"
 import {
   canonicalDefinition,
   needsApproval,
@@ -52,14 +52,28 @@ const shown = (value: unknown): string => displaySafe(JSON.stringify(value))
 const clip = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max)}…` : text
 
-/** 長い値の中ほどを省き、末尾を残す。コマンドのパスを水増ししても、実行ファイルの名前が見える */
-const clipMiddle = (text: string, max: number): string =>
-  text.length > max ? `${text.slice(0, 12)}…${text.slice(13 - max)}` : text
-
 const NAME_CHARS = 40
 const COMMAND_CHARS = 40
+const COMMAND_HEAD_CHARS = 12
 const ENV_KEYS = 3
 const ENV_KEY_CHARS = 24
+
+/**
+ * コマンドを、ダイアログに見せる形にする。
+ * パスは、. と .. を消してから見せる。水増ししたパスや、途中に隠した .. で、別のディレクトリのファイルを指せなくする。
+ * シンボリックリンクは解決しない。相対パスは ./ を残す。残さないと、PATH から探すコマンドに見える。
+ * それでも長いときは、中ほどを省き、省いた印と文字数を引用の外に書く。値の中の文字で、省いた印を装えない
+ */
+function shownCommand(command: string): string {
+  let text = command
+  if (command.includes("/")) {
+    text = normalize(command)
+    if (!text.startsWith("/") && !text.startsWith("..")) text = `./${text}`
+  }
+  if (text.length <= COMMAND_CHARS) return shown(text)
+  const tail = COMMAND_CHARS - COMMAND_HEAD_CHARS
+  return `${shown(text.slice(0, COMMAND_HEAD_CHARS))} …(${text.length - COMMAND_CHARS}文字を省略)… ${shown(text.slice(-tail))}`
+}
 
 /** 文面が扱っている、サーバー定義の項目。項目を足したら、文面のどの行に見せるかを決めてからここに加える */
 type Shown =
@@ -113,7 +127,7 @@ export function approvalMessage(def: ServerDefinition): string {
       : "プロジェクトの設定"
   return [
     `cogni-code: ${kind}が、言語サーバー ${shown(clip(def.name, NAME_CHARS))} を起動しようとしている。承認するか。`,
-    `コマンド: ${shown(clipMiddle(def.command, COMMAND_CHARS))} 引数 ${def.args.length}件: ${shown(def.args)}`,
+    `コマンド: ${shownCommand(def.command)} 引数 ${def.args.length}件: ${shown(def.args)}`,
     `ほかの項目: ${otherFields(def)}。表示が切れている場合がある。全体は設定ファイルで確かめる。`,
     `設定ファイル: ${shown(def.sourcePath ?? "")}`,
     `サーバー定義の全体: ${displaySafe(canonicalDefinition(def))}`,

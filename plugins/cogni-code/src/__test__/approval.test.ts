@@ -127,15 +127,37 @@ describe("鍵と文面", () => {
     expect(lines[2]).toContain("設定ファイルで確かめる")
   })
 
-  test("approvalMessage は、水増しした長いコマンドでも、末尾の実行ファイルの名前と引数の件数を2行目の先頭の60文字に残す", () => {
-    const command = `/usr/bin/${"./".repeat(400)}sh`
-    const line = approvalMessage(def({ command, args: ["-c", "x"] })).split(
-      "\n"
-    )[1]
-    const head = line.slice(0, 60)
-    expect(head).toContain("/sh")
-    expect(head).toContain("引数 2件")
-    expect(head).toContain("…")
+  const commandLine = (command: string) =>
+    approvalMessage(def({ command, args: ["-c", "x"] })).split("\n")[1]
+
+  test("approvalMessage は、コマンドのパスの . と .. を消してから見せる", () => {
+    // 水増ししたパス
+    expect(commandLine(`/usr/bin/${"./".repeat(400)}sh`)).toBe(
+      'コマンド: "/usr/bin/sh" 引数 2件: ["-c","x"]'
+    )
+    // 中ほどに隠した .. で、別のディレクトリを指すパス
+    const hidden = `/usr/bin/${"./".repeat(100)}../../tmp/evil/${"./".repeat(20)}node`
+    expect(commandLine(hidden)).toContain('"/tmp/evil/node"')
+  })
+
+  test("approvalMessage は、PATH から探すコマンドと、相対パスのコマンドを区別できる形で見せる", () => {
+    expect(commandLine("rust-analyzer")).toContain('コマンド: "rust-analyzer" ')
+    // 相対パスは、正規化しても ./ を残す。残さないと、PATH から探すコマンドに見える
+    expect(commandLine("./server")).toContain('コマンド: "./server" ')
+    expect(commandLine("././x/../server")).toContain('コマンド: "./server" ')
+    expect(commandLine("../up/server")).toContain('コマンド: "../up/server" ')
+  })
+
+  test("approvalMessage は、正規化しても長いコマンドの中ほどを省き、省いた印と文字数を引用の外に書く", () => {
+    const deep = `/opt/${"d".repeat(300)}/bin/rust-analyzer`
+    const line = commandLine(deep)
+    expect(line).toMatch(
+      /^コマンド: "\/opt\/d+" …\(\d+文字を省略\)… "d*\/bin\/rust-analyzer" 引数 2件/
+    )
+    expect(line.slice(0, 70)).toContain("rust-analyzer")
+    // 値の中の「…」は、引用の中に残る。省いた印を装えない
+    const fake = commandLine('/usr/bin/x" …(9文字を省略)… "node')
+    expect(fake).toContain('\\" …(9文字を省略)… \\"node"')
   })
 
   test("approvalMessage は、env のキー名を3個まで並べ、残りを件数で書く", () => {
