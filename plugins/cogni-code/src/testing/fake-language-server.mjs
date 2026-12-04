@@ -187,6 +187,11 @@ const onNotification = (method, params) => {
     }
   }
   if (method === "$/test/register") registerDiagnostic("diag-1")
+  if (method === "$/test/register-watch") {
+    request("client/registerCapability", {
+      registrations: [{ id: "watch-late", method: "workspace/didChangeWatchedFiles", registerOptions: {} }]
+    })
+  }
   if (method === "$/test/unregister-diag") {
     request("client/unregisterCapability", {
       unregisterations: ["diag-0", "diag-1"].map((id) => ({ id, method: "textDocument/diagnostic" }))
@@ -224,7 +229,7 @@ const onRequest = (id, method, params) => {
     if (diag.has("tsserver")) {
       capabilities.executeCommandProvider = { commands: ["typescript.tsserverRequest"] }
     }
-    send({ id, result: { capabilities } })
+    later(Number(values("init-delay")[0] ?? 0), () => send({ id, result: { capabilities } }))
     return
   }
   if (hang.has(method)) return

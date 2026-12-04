@@ -3500,8 +3500,8 @@ var require_utils = __commonJS({
       return ind;
     }
     __name(findToken, "findToken");
-    function removeDotSegments(path3) {
-      let input2 = path3;
+    function removeDotSegments(path4) {
+      let input2 = path4;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3764,8 +3764,8 @@ var require_schemes = __commonJS({
         wsComponent.secure = void 0;
       }
       if (wsComponent.resourceName) {
-        const [path3, query] = wsComponent.resourceName.split("?");
-        wsComponent.path = path3 && path3 !== "/" ? path3 : void 0;
+        const [path4, query] = wsComponent.resourceName.split("?");
+        wsComponent.path = path4 && path4 !== "/" ? path4 : void 0;
         wsComponent.query = query;
         wsComponent.resourceName = void 0;
       }
@@ -7676,8 +7676,8 @@ __name(getErrorMap, "getErrorMap");
 
 // ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = /* @__PURE__ */ __name((params) => {
-  const { data, path: path3, errorMaps, issueData } = params;
-  const fullPath = [...path3, ...issueData.path || []];
+  const { data, path: path4, errorMaps, issueData } = params;
+  const fullPath = [...path4, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7799,11 +7799,11 @@ var ParseInputLazyPath = class {
   static {
     __name(this, "ParseInputLazyPath");
   }
-  constructor(parent, value, path3, key) {
+  constructor(parent, value, path4, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path3;
+    this._path = path4;
     this._key = key;
   }
   get path() {
@@ -11910,10 +11910,10 @@ function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
 __name(cloneDef, "cloneDef");
-function getElementAtPath(obj, path3) {
-  if (!path3)
+function getElementAtPath(obj, path4) {
+  if (!path4)
     return obj;
-  return path3.reduce((acc, key) => acc?.[key], obj);
+  return path4.reduce((acc, key) => acc?.[key], obj);
 }
 __name(getElementAtPath, "getElementAtPath");
 function promiseAllObject(promisesObj) {
@@ -12279,11 +12279,11 @@ function explicitlyAborted(x, startIndex = 0) {
   return false;
 }
 __name(explicitlyAborted, "explicitlyAborted");
-function prefixIssues(path3, issues) {
+function prefixIssues(path4, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path3);
+    iss.path.unshift(path4);
     return iss;
   });
 }
@@ -12780,16 +12780,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 __name(flattenError, "flattenError");
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = /* @__PURE__ */ __name((error63, path3 = []) => {
+  const processError = /* @__PURE__ */ __name((error63, path4 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path3, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else {
-        const fullpath = [...path3, ...issue2.path];
+        const fullpath = [...path4, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12829,17 +12829,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 __name(formatError, "formatError");
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = /* @__PURE__ */ __name((error63, path3 = []) => {
+  const processError = /* @__PURE__ */ __name((error63, path4 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path3, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else {
-        const fullpath = [...path3, ...issue2.path];
+        const fullpath = [...path4, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12879,8 +12879,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 __name(treeifyError, "treeifyError");
 function toDotPath(_path) {
   const segs = [];
-  const path3 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path3) {
+  const path4 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path4) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -28830,11 +28830,11 @@ function normalizeObjectSchema(schema) {
   return void 0;
 }
 __name(normalizeObjectSchema, "normalizeObjectSchema");
-function getDotPath(path3) {
-  if (path3.length === 0) {
+function getDotPath(path4) {
+  if (path4.length === 0) {
     return "object root";
   }
-  return path3.reduce((acc, seg, index) => {
+  return path4.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -31173,13 +31173,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path3 = ref.slice(1).split("/").filter(Boolean);
-  if (path3.length === 0) {
+  const path4 = ref.slice(1).split("/").filter(Boolean);
+  if (path4.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path3[0] === defsKey) {
-    const key = path3[1] === void 0 ? void 0 : decodeJSONPointerSegment(path3[1]);
+  if (path4[0] === defsKey) {
+    const key = path4[1] === void 0 ? void 0 : decodeJSONPointerSegment(path4[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -37475,6 +37475,9 @@ var StdioServerTransport = class {
   }
 };
 
+// src/context.ts
+import { pathToFileURL as pathToFileURL2 } from "node:url";
+
 // src/approval.ts
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -37497,9 +37500,9 @@ function unreadableNote(configs) {
 }
 __name(unreadableNote, "unreadableNote");
 var ConfigError = class extends Error {
-  constructor(path3, reason) {
-    super(`${path3}: ${reason}`);
-    this.path = path3;
+  constructor(path4, reason) {
+    super(`${path4}: ${reason}`);
+    this.path = path4;
     this.reason = reason;
     this.name = "ConfigError";
   }
@@ -37630,14 +37633,14 @@ var serverSchema = external_exports.object({
 });
 var fileSchema = external_exports.object({ lspServers: external_exports.record(external_exports.string(), serverSchema) });
 var MAX_CONFIG_BYTES = 1024 * 1024;
-async function readConfigText(path3) {
+async function readConfigText(path4) {
   const handle = await open2(
-    path3,
+    path4,
     constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
   );
   try {
     const stat2 = await handle.stat();
-    if (!stat2.isFile()) throw new ConfigError(path3, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044");
+    if (!stat2.isFile()) throw new ConfigError(path4, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044");
     const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -37651,7 +37654,7 @@ async function readConfigText(path3) {
       length += bytesRead;
     }
     if (length > MAX_CONFIG_BYTES)
-      throw new ConfigError(path3, "1MiB \u3092\u8D85\u3048\u3066\u3044\u308B");
+      throw new ConfigError(path4, "1MiB \u3092\u8D85\u3048\u3066\u3044\u308B");
     return buffer.toString("utf8", 0, length);
   } finally {
     await handle.close();
@@ -37680,29 +37683,29 @@ function shapeReason(error62) {
   return rest > 0 ? `${shown.join("; ")}; \u307B\u304B${rest}\u4EF6` : shown.join("; ");
 }
 __name(shapeReason, "shapeReason");
-async function readConfig(path3, source) {
+async function readConfig(path4, source) {
   let text;
   try {
-    text = await readConfigText(path3);
+    text = await readConfigText(path4);
   } catch (e) {
     if (e instanceof ConfigError) throw e;
     const code = e.code;
     if (code === "ENOENT" || code === "ENOTDIR") return null;
-    throw new ConfigError(path3, `\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${e.message}`);
+    throw new ConfigError(path4, `\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${e.message}`);
   }
   let json2;
   try {
     json2 = JSON.parse(text);
   } catch {
-    throw new ConfigError(path3, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
+    throw new ConfigError(path4, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
   }
   let parsed;
   try {
     parsed = fileSchema.safeParse(json2);
   } catch {
-    throw new ConfigError(path3, "\u5B9A\u7FA9\u306E\u5F62\u3092\u691C\u67FB\u3067\u304D\u306A\u3044");
+    throw new ConfigError(path4, "\u5B9A\u7FA9\u306E\u5F62\u3092\u691C\u67FB\u3067\u304D\u306A\u3044");
   }
-  if (!parsed.success) throw new ConfigError(path3, shapeReason(parsed.error));
+  if (!parsed.success) throw new ConfigError(path4, shapeReason(parsed.error));
   const definitions = Object.entries(parsed.data.lspServers).map(
     ([name, s]) => ({
       name,
@@ -37714,7 +37717,7 @@ async function readConfig(path3, source) {
       ...s.settings === void 0 ? {} : { settings: s.settings },
       ...s.startupTimeout === void 0 ? {} : { startupTimeout: s.startupTimeout },
       source,
-      sourcePath: path3
+      sourcePath: path4
     })
   );
   for (const definition of definitions) {
@@ -37722,7 +37725,7 @@ async function readConfig(path3, source) {
       canonicalDefinition(definition);
     } catch (e) {
       if (!(e instanceof TooDeepError)) throw e;
-      throw new ConfigError(path3, "\u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B\u5B9A\u7FA9\u304C\u3042\u308B");
+      throw new ConfigError(path4, "\u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B\u5B9A\u7FA9\u304C\u3042\u308B");
     }
   }
   return definitions;
@@ -37730,9 +37733,9 @@ async function readConfig(path3, source) {
 __name(readConfig, "readConfig");
 async function loadAll(locations) {
   const unreadableConfigs = [];
-  const readProject = /* @__PURE__ */ __name(async (path3, source) => {
+  const readProject = /* @__PURE__ */ __name(async (path4, source) => {
     try {
-      return await readConfig(path3, source);
+      return await readConfig(path4, source);
     } catch (e) {
       if (!(e instanceof ConfigError)) throw e;
       unreadableConfigs.push({ path: e.path, reason: e.reason });
@@ -37964,10 +37967,252 @@ var Approvals = class {
   }
 };
 
+// src/changes.ts
+import { lstat } from "node:fs/promises";
+import path2 from "node:path";
+
+// src/workspace.ts
+import { execFile } from "node:child_process";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+var WorkspaceError = class extends Error {
+  static {
+    __name(this, "WorkspaceError");
+  }
+};
+function runGit(cwd, args, timeoutMs) {
+  const env = { ...process.env };
+  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k];
+  return new Promise((resolve, reject) => {
+    execFile(
+      "git",
+      args,
+      {
+        cwd,
+        env,
+        timeout: timeoutMs,
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024
+      },
+      (err, stdout, stderr) => {
+        if (err) {
+          const reason = err.killed ? `${timeoutMs}ms \u3067\u6253\u3061\u5207\u3063\u305F` : stderr.trim() || err.message;
+          reject(
+            new WorkspaceError(
+              `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): ${reason}`
+            )
+          );
+          return;
+        }
+        resolve(stdout);
+      }
+    );
+  });
+}
+__name(runGit, "runGit");
+async function tryRealpath(p) {
+  try {
+    return await fs.realpath(p);
+  } catch {
+    return void 0;
+  }
+}
+__name(tryRealpath, "tryRealpath");
+function isSameOrUnder(child, parent) {
+  const rel = path.relative(parent, child);
+  if (rel === "") return true;
+  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+__name(isSameOrUnder, "isSameOrUnder");
+async function listWorktrees(cwd, gitMs) {
+  const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
+  const paths = [];
+  for (const line of out.split("\n")) {
+    if (!line.startsWith("worktree ")) continue;
+    const real = await tryRealpath(line.slice("worktree ".length));
+    if (real !== void 0) paths.push(real);
+  }
+  return paths;
+}
+__name(listWorktrees, "listWorktrees");
+async function resolveMainWorktree(root, gitMs) {
+  const out = await runGit(root, ["worktree", "list", "--porcelain"], gitMs);
+  const first = out.split("\n").find((line) => line.startsWith("worktree "));
+  const real = first === void 0 ? void 0 : await tryRealpath(first.slice("worktree ".length));
+  if (real === void 0)
+    throw new WorkspaceError(`\u30E1\u30A4\u30F3\u306E worktree \u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${root}`);
+  return real;
+}
+__name(resolveMainWorktree, "resolveMainWorktree");
+async function commonDir(cwd, gitMs) {
+  const out = await runGit(
+    cwd,
+    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    gitMs
+  );
+  const real = await tryRealpath(out.replace(/\r?\n$/, ""));
+  if (real === void 0)
+    throw new WorkspaceError(`git \u306E\u5171\u901A\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${cwd}`);
+  return real;
+}
+__name(commonDir, "commonDir");
+async function resolveWorkspace(file2, allowedDirs, gitMs) {
+  if (!path.isAbsolute(file2))
+    throw new WorkspaceError(`file \u306F\u7D76\u5BFE\u30D1\u30B9\u3067\u6307\u5B9A\u3059\u308B: ${file2}`);
+  const realFile = await tryRealpath(file2);
+  if (realFile === void 0)
+    throw new WorkspaceError(`\u30D5\u30A1\u30A4\u30EB\u304C\u5B58\u5728\u3057\u306A\u3044: ${file2}`);
+  if (!(await fs.stat(realFile)).isFile())
+    throw new WorkspaceError(`\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044: ${file2}`);
+  const top = await runGit(
+    path.dirname(realFile),
+    ["rev-parse", "--show-toplevel"],
+    gitMs
+  );
+  const topPath = top.replace(/\r?\n$/, "");
+  const root = await tryRealpath(topPath);
+  if (root === void 0)
+    throw new WorkspaceError(`\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u30EB\u30FC\u30C8\u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${topPath}`);
+  if (!isSameOrUnder(realFile, root))
+    throw new WorkspaceError(
+      `\u30D5\u30A1\u30A4\u30EB\u304C\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u30EB\u30FC\u30C8\u306E\u4E0B\u306B\u7121\u3044: ${realFile}(\u30EB\u30FC\u30C8: ${root})`
+    );
+  const allowed = [];
+  for (const dir of allowedDirs) {
+    const real = await tryRealpath(dir);
+    if (real !== void 0) allowed.push(real);
+  }
+  if (allowed.length === 0)
+    throw new WorkspaceError("\u8A31\u53EF\u3055\u308C\u305F\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u304C\u7121\u3044");
+  const permission = await isAllowed(root, allowed, gitMs);
+  if (permission === "denied") {
+    throw new WorkspaceError(
+      `\u8A31\u53EF\u3055\u308C\u3066\u3044\u306A\u3044\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u305F\u3081\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u8D77\u52D5\u3057\u306A\u3044: ${root}`
+    );
+  }
+  const mainWorktree = await resolveMainWorktree(root, gitMs);
+  return {
+    file: realFile,
+    root,
+    mainWorktree,
+    trusted: permission === "trusted"
+  };
+}
+__name(resolveWorkspace, "resolveWorkspace");
+async function isAllowed(root, allowed, gitMs) {
+  for (const a of allowed) {
+    try {
+      const aTop = await tryRealpath(
+        (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
+          /\r?\n$/,
+          ""
+        )
+      );
+      if (aTop === root) return "trusted";
+      if ((await listWorktrees(a, gitMs)).includes(root) && await commonDir(root, gitMs) === await commonDir(a, gitMs))
+        return "trusted";
+    } catch (e) {
+      if (!(e instanceof WorkspaceError)) throw e;
+    }
+  }
+  if (allowed.some((a) => isSameOrUnder(root, a))) return "allowed";
+  return "denied";
+}
+__name(isAllowed, "isAllowed");
+
+// src/changes.ts
+async function mtimeOf(file2) {
+  try {
+    return (await lstat(file2)).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+__name(mtimeOf, "mtimeOf");
+async function takeSnapshot(root, gitMs) {
+  let status;
+  try {
+    status = await runGit(
+      root,
+      [
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "-z",
+        "--untracked-files=all"
+      ],
+      gitMs
+    );
+  } catch {
+    return void 0;
+  }
+  const head = await runGit(
+    root,
+    ["rev-parse", "--verify", "--quiet", "HEAD"],
+    gitMs
+  ).then(
+    (out) => out.trim(),
+    // コミットの無いリポジトリ
+    () => ""
+  );
+  const relatives = [];
+  const entries = status.split("\0");
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (entry.length < 4) continue;
+    relatives.push(entry.slice(3));
+    if ("RC".includes(entry[0]) || "RC".includes(entry[1])) {
+      const old = entries[++i];
+      if (old) relatives.push(old);
+    }
+  }
+  const paths = /* @__PURE__ */ new Map();
+  await Promise.all(
+    relatives.map(async (relative2) => {
+      const file2 = path2.join(root, relative2);
+      paths.set(file2, await mtimeOf(file2));
+    })
+  );
+  return { head, paths };
+}
+__name(takeSnapshot, "takeSnapshot");
+async function changedFiles(root, before, after, gitMs) {
+  const candidates = /* @__PURE__ */ new Set();
+  for (const [file2, mtime] of after.paths)
+    if (!before.paths.has(file2) || before.paths.get(file2) !== mtime)
+      candidates.add(file2);
+  for (const file2 of before.paths.keys())
+    if (!after.paths.has(file2)) candidates.add(file2);
+  if (before.head !== after.head && before.head !== "" && after.head !== "") {
+    try {
+      const out = await runGit(
+        root,
+        ["diff", "--name-only", "--no-renames", "-z", before.head, after.head],
+        gitMs
+      );
+      for (const relative2 of out.split("\0"))
+        if (relative2) candidates.add(path2.join(root, relative2));
+    } catch {
+    }
+  }
+  const changes = await Promise.all(
+    [...candidates].map(async (file2) => {
+      const known = after.paths.get(file2);
+      const exists = known === void 0 ? await mtimeOf(file2) !== null : known !== null;
+      const type = !exists ? 3 : before.paths.has(file2) ? 2 : 1;
+      return { file: file2, type };
+    })
+  );
+  return changes.sort(
+    (a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : 0
+  );
+}
+__name(changedFiles, "changedFiles");
+
 // src/language-server.ts
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
-import path from "node:path";
+import path3 from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // src/jsonrpc.ts
@@ -38178,7 +38423,7 @@ var JsonRpcConnection = class {
 
 // src/read-file.ts
 import { constants as constants2 } from "node:fs";
-import fs from "node:fs/promises";
+import fs2 from "node:fs/promises";
 var NotRegularFileError = class extends Error {
   static {
     __name(this, "NotRegularFileError");
@@ -38191,7 +38436,7 @@ var NotRegularFileError = class extends Error {
 async function readRegularFile(file2) {
   let handle;
   try {
-    handle = await fs.open(
+    handle = await fs2.open(
       file2,
       constants2.O_RDONLY | constants2.O_NOFOLLOW | constants2.O_NONBLOCK
     );
@@ -38199,8 +38444,8 @@ async function readRegularFile(file2) {
     if (!opened.isFile()) {
       throw new NotRegularFileError(file2, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044");
     }
-    const now = await fs.stat(file2);
-    if (await fs.realpath(file2) !== file2 || now.dev !== opened.dev || now.ino !== opened.ino) {
+    const now = await fs2.stat(file2);
+    if (await fs2.realpath(file2) !== file2 || now.dev !== opened.dev || now.ino !== opened.ino) {
       throw new NotRegularFileError(file2, "\u78BA\u304B\u3081\u305F\u5F8C\u306B\u3001\u5225\u306E\u3082\u306E\u306B\u66FF\u308F\u3063\u305F");
     }
     return (await handle.readFile()).toString("utf8");
@@ -38349,7 +38594,7 @@ var LanguageServer = class _LanguageServer {
   stopping;
   static async start(definition, root, timings, options) {
     const { signal, preferLocalBin } = options;
-    const inheritedPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path.delimiter).filter((entry) => path.isAbsolute(entry)).join(path.delimiter);
+    const inheritedPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path3.delimiter).filter((entry) => path3.isAbsolute(entry)).join(path3.delimiter);
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
     let child;
     try {
@@ -38361,8 +38606,8 @@ var LanguageServer = class _LanguageServer {
         env: {
           ...process.env,
           ...definition.env,
-          PATH: preferLocalBin ? [path.join(root, "node_modules", ".bin"), inheritedPath].join(
-            path.delimiter
+          PATH: preferLocalBin ? [path3.join(root, "node_modules", ".bin"), inheritedPath].join(
+            path3.delimiter
           ) : inheritedPath
         }
       });
@@ -38404,7 +38649,7 @@ var LanguageServer = class _LanguageServer {
     const params = {
       processId: process.pid,
       rootUri,
-      workspaceFolders: [{ uri: rootUri, name: path.basename(root) }],
+      workspaceFolders: [{ uri: rootUri, name: path3.basename(root) }],
       capabilities: CLIENT_CAPABILITIES
     };
     if (definition.initializationOptions !== void 0) {
@@ -38688,7 +38933,7 @@ ${stderr.text()}`);
         return null;
       case "workspace/workspaceFolders":
         return [
-          { uri: pathToFileURL(this.root).href, name: path.basename(this.root) }
+          { uri: pathToFileURL(this.root).href, name: path3.basename(this.root) }
         ];
       default:
         throw new JsonRpcError(METHOD_NOT_FOUND, `${method} \u306F\u6271\u3048\u306A\u3044`);
@@ -38743,8 +38988,8 @@ var SKIP_GUIDE = {
 function skippedNote({ definition, outcome }) {
   const name = JSON.stringify(definition.name);
   const command = JSON.stringify(definition.command);
-  const path3 = JSON.stringify(definition.sourcePath ?? "");
-  return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path3}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
+  const path4 = JSON.stringify(definition.sourcePath ?? "");
+  return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path4}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
 }
 __name(skippedNote, "skippedNote");
 var AllCandidatesFailedError = class extends Error {
@@ -38882,6 +39127,10 @@ var Pool = class {
             skipped.push({ definition: candidate, outcome });
             continue;
           }
+          if (options.beforeStart && !this.liveEntry(key)) {
+            await options.beforeStart(candidate);
+            if (this.aborter.signal.aborted) throw new PoolStoppedError();
+          }
           entry = this.liveEntry(key) ?? this.startEntry(key, candidate, root, options.preferLocalBin);
         }
         try {
@@ -38974,156 +39223,12 @@ var Pool = class {
   }
 };
 
-// src/workspace.ts
-import { execFile } from "node:child_process";
-import * as fs2 from "node:fs/promises";
-import * as path2 from "node:path";
-var WorkspaceError = class extends Error {
-  static {
-    __name(this, "WorkspaceError");
-  }
-};
-function runGit(cwd, args, timeoutMs) {
-  const env = { ...process.env };
-  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k];
-  return new Promise((resolve, reject) => {
-    execFile(
-      "git",
-      args,
-      {
-        cwd,
-        env,
-        timeout: timeoutMs,
-        encoding: "utf8",
-        maxBuffer: 64 * 1024 * 1024
-      },
-      (err, stdout, stderr) => {
-        if (err) {
-          const reason = err.killed ? `${timeoutMs}ms \u3067\u6253\u3061\u5207\u3063\u305F` : stderr.trim() || err.message;
-          reject(
-            new WorkspaceError(
-              `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): ${reason}`
-            )
-          );
-          return;
-        }
-        resolve(stdout);
-      }
-    );
-  });
-}
-__name(runGit, "runGit");
-async function tryRealpath(p) {
-  try {
-    return await fs2.realpath(p);
-  } catch {
-    return void 0;
-  }
-}
-__name(tryRealpath, "tryRealpath");
-function isSameOrUnder(child, parent) {
-  const rel = path2.relative(parent, child);
-  if (rel === "") return true;
-  return rel !== ".." && !rel.startsWith(`..${path2.sep}`) && !path2.isAbsolute(rel);
-}
-__name(isSameOrUnder, "isSameOrUnder");
-async function listWorktrees(cwd, gitMs) {
-  const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
-  const paths = [];
-  for (const line of out.split("\n")) {
-    if (!line.startsWith("worktree ")) continue;
-    const real = await tryRealpath(line.slice("worktree ".length));
-    if (real !== void 0) paths.push(real);
-  }
-  return paths;
-}
-__name(listWorktrees, "listWorktrees");
-async function resolveMainWorktree(root, gitMs) {
-  const out = await runGit(root, ["worktree", "list", "--porcelain"], gitMs);
-  const first = out.split("\n").find((line) => line.startsWith("worktree "));
-  const real = first === void 0 ? void 0 : await tryRealpath(first.slice("worktree ".length));
-  if (real === void 0)
-    throw new WorkspaceError(`\u30E1\u30A4\u30F3\u306E worktree \u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${root}`);
-  return real;
-}
-__name(resolveMainWorktree, "resolveMainWorktree");
-async function commonDir(cwd, gitMs) {
-  const out = await runGit(
-    cwd,
-    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    gitMs
-  );
-  const real = await tryRealpath(out.replace(/\r?\n$/, ""));
-  if (real === void 0)
-    throw new WorkspaceError(`git \u306E\u5171\u901A\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${cwd}`);
-  return real;
-}
-__name(commonDir, "commonDir");
-async function resolveWorkspace(file2, allowedDirs, gitMs) {
-  if (!path2.isAbsolute(file2))
-    throw new WorkspaceError(`file \u306F\u7D76\u5BFE\u30D1\u30B9\u3067\u6307\u5B9A\u3059\u308B: ${file2}`);
-  const realFile = await tryRealpath(file2);
-  if (realFile === void 0)
-    throw new WorkspaceError(`\u30D5\u30A1\u30A4\u30EB\u304C\u5B58\u5728\u3057\u306A\u3044: ${file2}`);
-  if (!(await fs2.stat(realFile)).isFile())
-    throw new WorkspaceError(`\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044: ${file2}`);
-  const top = await runGit(
-    path2.dirname(realFile),
-    ["rev-parse", "--show-toplevel"],
-    gitMs
-  );
-  const topPath = top.replace(/\r?\n$/, "");
-  const root = await tryRealpath(topPath);
-  if (root === void 0)
-    throw new WorkspaceError(`\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u30EB\u30FC\u30C8\u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${topPath}`);
-  if (!isSameOrUnder(realFile, root))
-    throw new WorkspaceError(
-      `\u30D5\u30A1\u30A4\u30EB\u304C\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u30EB\u30FC\u30C8\u306E\u4E0B\u306B\u7121\u3044: ${realFile}(\u30EB\u30FC\u30C8: ${root})`
-    );
-  const allowed = [];
-  for (const dir of allowedDirs) {
-    const real = await tryRealpath(dir);
-    if (real !== void 0) allowed.push(real);
-  }
-  if (allowed.length === 0)
-    throw new WorkspaceError("\u8A31\u53EF\u3055\u308C\u305F\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u304C\u7121\u3044");
-  const permission = await isAllowed(root, allowed, gitMs);
-  if (permission === "denied") {
-    throw new WorkspaceError(
-      `\u8A31\u53EF\u3055\u308C\u3066\u3044\u306A\u3044\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u305F\u3081\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u8D77\u52D5\u3057\u306A\u3044: ${root}`
-    );
-  }
-  const mainWorktree = await resolveMainWorktree(root, gitMs);
-  return {
-    file: realFile,
-    root,
-    mainWorktree,
-    trusted: permission === "trusted"
-  };
-}
-__name(resolveWorkspace, "resolveWorkspace");
-async function isAllowed(root, allowed, gitMs) {
-  for (const a of allowed) {
-    try {
-      const aTop = await tryRealpath(
-        (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
-          /\r?\n$/,
-          ""
-        )
-      );
-      if (aTop === root) return "trusted";
-      if ((await listWorktrees(a, gitMs)).includes(root) && await commonDir(root, gitMs) === await commonDir(a, gitMs))
-        return "trusted";
-    } catch (e) {
-      if (!(e instanceof WorkspaceError)) throw e;
-    }
-  }
-  if (allowed.some((a) => isSameOrUnder(root, a))) return "allowed";
-  return "denied";
-}
-__name(isAllowed, "isAllowed");
-
 // src/context.ts
+var WATCHED_FILES = "workspace/didChangeWatchedFiles";
+function baselineKey(root, definition) {
+  return `${root}\0${canonicalDefinition(definition)}`;
+}
+__name(baselineKey, "baselineKey");
 var Context = class {
   constructor(roots, env, timings, ask) {
     this.roots = roots;
@@ -39144,6 +39249,10 @@ var Context = class {
   }
   pool;
   approvals;
+  /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
+  baselines = /* @__PURE__ */ new WeakMap();
+  /** 起動の直前に取った状態。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
+  pendingBaselines = /* @__PURE__ */ new Map();
   /** roots/list が成功したときの結果。変更の通知で捨てる */
   cachedRoots;
   /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
@@ -39209,6 +39318,7 @@ var Context = class {
         const lines = text.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
         const languageId = languageIdOf(server.definition, workspace.file);
         const sync = await server.sync(workspace.file, languageId, text);
+        await this.notifyChanges(server);
         return fn({
           server,
           file: workspace.file,
@@ -39223,7 +39333,18 @@ var Context = class {
       },
       {
         preferLocalBin: workspace.trusted,
-        approve: /* @__PURE__ */ __name((definition) => this.approvals.check(definition, workspace.mainWorktree), "approve")
+        approve: /* @__PURE__ */ __name((definition) => this.approvals.check(definition, workspace.mainWorktree), "approve"),
+        beforeStart: /* @__PURE__ */ __name(async (definition) => {
+          const snapshot = await takeSnapshot(
+            workspace.root,
+            this.timings.gitMs
+          );
+          if (snapshot)
+            this.pendingBaselines.set(
+              baselineKey(workspace.root, definition),
+              snapshot
+            );
+        }, "beforeStart")
       }
     );
     if (unreadableConfigs.length === 0) return running;
@@ -39234,6 +39355,34 @@ var Context = class {
         err.skipped,
         unreadableConfigs
       );
+    });
+  }
+  /**
+   * 設計書の同期の手順5。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送る。
+   * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
+   */
+  async notifyChanges(server) {
+    const root = server.root;
+    let base = this.baselines.get(server);
+    if (!base) {
+      const key = baselineKey(root, server.definition);
+      base = this.pendingBaselines.get(key);
+      this.pendingBaselines.delete(key);
+      base ??= await takeSnapshot(root, this.timings.gitMs);
+      if (!base) return;
+      this.baselines.set(server, base);
+    }
+    if (!server.hasRegistration(WATCHED_FILES)) return;
+    const now = await takeSnapshot(root, this.timings.gitMs);
+    if (!now) return;
+    const changes = await changedFiles(root, base, now, this.timings.gitMs);
+    this.baselines.set(server, now);
+    if (changes.length === 0) return;
+    server.notify(WATCHED_FILES, {
+      changes: changes.map((change) => ({
+        uri: pathToFileURL2(change.file).href,
+        type: change.type
+      }))
     });
   }
   stop() {

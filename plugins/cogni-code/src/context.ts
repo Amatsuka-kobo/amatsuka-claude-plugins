@@ -1,8 +1,12 @@
+import { pathToFileURL } from "node:url"
 import { Approvals, type Asker, approvalStorePath } from "./approval.js"
+import { changedFiles, type Snapshot, takeSnapshot } from "./changes.js"
 import {
+  canonicalDefinition,
   configLocations,
   languageIdOf,
   resolveCandidates,
+  type ServerDefinition,
   type UnreadableConfig
 } from "./config.js"
 import type { LanguageServer, SyncResult } from "./language-server.js"
@@ -38,10 +42,20 @@ export type OpenDocument = {
   unreadableConfigs: UnreadableConfig[]
 }
 
+const WATCHED_FILES = "workspace/didChangeWatchedFiles"
+
+function baselineKey(root: string, definition: ServerDefinition): string {
+  return `${root}\0${canonicalDefinition(definition)}`
+}
+
 /** ファイルを読む・ワークスペースを決める・候補を選ぶ・同期する、という全ツール共通の手順 */
 export class Context {
   private readonly pool: Pool
   private readonly approvals: Approvals
+  /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
+  private readonly baselines = new WeakMap<LanguageServer, Snapshot>()
+  /** 起動の直前に取った状態。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
+  private readonly pendingBaselines = new Map<string, Snapshot>()
   /** roots/list が成功したときの結果。変更の通知で捨てる */
   private cachedRoots: string[] | undefined
   /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
@@ -134,6 +148,7 @@ export class Context {
           .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line))
         const languageId = languageIdOf(server.definition, workspace.file)
         const sync = await server.sync(workspace.file, languageId, text)
+        await this.notifyChanges(server)
         return fn({
           server,
           file: workspace.file,
@@ -149,7 +164,18 @@ export class Context {
       {
         preferLocalBin: workspace.trusted,
         approve: (definition) =>
-          this.approvals.check(definition, workspace.mainWorktree)
+          this.approvals.check(definition, workspace.mainWorktree),
+        beforeStart: async (definition) => {
+          const snapshot = await takeSnapshot(
+            workspace.root,
+            this.timings.gitMs
+          )
+          if (snapshot)
+            this.pendingBaselines.set(
+              baselineKey(workspace.root, definition),
+              snapshot
+            )
+        }
       }
     )
     if (unreadableConfigs.length === 0) return running
@@ -161,6 +187,37 @@ export class Context {
         err.skipped,
         unreadableConfigs
       )
+    })
+  }
+
+  /**
+   * 設計書の同期の手順5。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送る。
+   * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
+   */
+  private async notifyChanges(server: LanguageServer): Promise<void> {
+    const root = server.root
+    let base = this.baselines.get(server)
+    if (!base) {
+      const key = baselineKey(root, server.definition)
+      base = this.pendingBaselines.get(key)
+      this.pendingBaselines.delete(key)
+      // 起動の直前の状態が無ければ、今の状態を基準にする
+      base ??= await takeSnapshot(root, this.timings.gitMs)
+      if (!base) return
+      this.baselines.set(server, base)
+    }
+    if (!server.hasRegistration(WATCHED_FILES)) return
+    const now = await takeSnapshot(root, this.timings.gitMs)
+    // git が失敗したら、通知せず、基準も変えない
+    if (!now) return
+    const changes = await changedFiles(root, base, now, this.timings.gitMs)
+    this.baselines.set(server, now)
+    if (changes.length === 0) return
+    server.notify(WATCHED_FILES, {
+      changes: changes.map((change) => ({
+        uri: pathToFileURL(change.file).href,
+        type: change.type
+      }))
     })
   }
 

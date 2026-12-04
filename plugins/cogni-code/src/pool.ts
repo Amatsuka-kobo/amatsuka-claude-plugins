@@ -24,6 +24,8 @@ export type RunOptions = {
   preferLocalBin: boolean
   /** 候補を起動してよいかを返す。Approvals.check を渡す。同時の呼び出しを1回の問いにまとめるのは、渡す関数の責任である */
   approve: (definition: ServerDefinition) => Promise<ApprovalOutcome>
+  /** 候補を起動する直前に、その候補の定義を渡して呼ぶ。承認の後、プロセスを作る前である */
+  beforeStart?: (definition: ServerDefinition) => Promise<void>
 }
 
 const SKIP_GUIDE = {
@@ -217,6 +219,11 @@ export class Pool {
             skipped.push({ definition: candidate, outcome })
             continue
           }
+          if (options.beforeStart && !this.liveEntry(key)) {
+            await options.beforeStart(candidate)
+            if (this.aborter.signal.aborted) throw new PoolStoppedError()
+          }
+          // 待っている間に、他の呼び出しが同じ候補を起動していれば、それを使う
           entry =
             this.liveEntry(key) ??
             this.startEntry(key, candidate, root, options.preferLocalBin)

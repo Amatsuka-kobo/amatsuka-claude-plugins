@@ -1,0 +1,196 @@
+import { execFileSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { afterEach, expect, test } from "vitest"
+import { changedFiles, type FileChange, takeSnapshot } from "../changes.js"
+
+const GIT_MS = 5000
+const dirs: string[] = []
+
+afterEach(() => {
+  for (const dir of dirs.splice(0))
+    fs.rmSync(dir, { recursive: true, force: true })
+})
+
+function mkdir(): string {
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cogni-changes-"))
+  )
+  dirs.push(dir)
+  return dir
+}
+
+/** 受け継いだ GIT_DIR などに左右されないよう、環境から外して git を実行する */
+function git(cwd: string, ...args: string[]): void {
+  const env = { ...process.env }
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+    delete env[key]
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      ...args
+    ],
+    { cwd, env, stdio: "ignore" }
+  )
+}
+
+/** a.txt を1件コミットしたリポジトリを作る */
+function mkRepo(): string {
+  const root = mkdir()
+  git(root, "init", "-b", "main")
+  fs.writeFileSync(path.join(root, "a.txt"), "1")
+  git(root, "add", "-A")
+  git(root, "commit", "-m", "first")
+  return root
+}
+
+let clock = Date.now() / 1000
+/** ファイルを書き、更新時刻を必ず前と違う値にする */
+function write(root: string, name: string, text: string): string {
+  const file = path.join(root, name)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, text)
+  clock += 10
+  fs.utimesSync(file, clock, clock)
+  return file
+}
+
+async function snap(root: string) {
+  const snapshot = await takeSnapshot(root, GIT_MS)
+  if (!snapshot) throw new Error("状態を取れなかった")
+  return snapshot
+}
+
+/** fn の前後の状態を比べ、変わったファイルを、ルートからの相対パスで返す */
+async function diff(root: string, fn: () => void): Promise<[string, number][]> {
+  const before = await snap(root)
+  fn()
+  const after = await snap(root)
+  const changes = await changedFiles(root, before, after, GIT_MS)
+  return changes.map((c: FileChange) => [path.relative(root, c.file), c.type])
+}
+
+test("前の時点で変更済みだったファイルをさらに変えると、type 2で挙がる", async () => {
+  const root = mkRepo()
+  write(root, "a.txt", "2")
+  expect(await diff(root, () => write(root, "a.txt", "3"))).toEqual([
+    ["a.txt", 2]
+  ])
+})
+
+test("前の時点できれいだった追跡済みのファイルを変えると、type 1で挙がる", async () => {
+  const root = mkRepo()
+  expect(await diff(root, () => write(root, "a.txt", "2"))).toEqual([
+    ["a.txt", 1]
+  ])
+})
+
+test("新しく作ったファイルが type 1で挙がる", async () => {
+  const root = mkRepo()
+  expect(await diff(root, () => write(root, "new.txt", "x"))).toEqual([
+    ["new.txt", 1]
+  ])
+})
+
+test("消したファイルが type 3で挙がる", async () => {
+  const root = mkRepo()
+  expect(await diff(root, () => fs.rmSync(path.join(root, "a.txt")))).toEqual([
+    ["a.txt", 3]
+  ])
+})
+
+test("未追跡のファイルを消すと、type 3で挙がる", async () => {
+  const root = mkRepo()
+  write(root, "tmp.txt", "x")
+  expect(await diff(root, () => fs.rmSync(path.join(root, "tmp.txt")))).toEqual(
+    [["tmp.txt", 3]]
+  )
+})
+
+test("未追跡のディレクトリの中のファイルの変更が挙がる", async () => {
+  const root = mkRepo()
+  write(root, "dir/sub/x.txt", "1")
+  expect(await diff(root, () => write(root, "dir/sub/x.txt", "2"))).toEqual([
+    ["dir/sub/x.txt", 2]
+  ])
+})
+
+test("日本語と改行を含むファイル名が、そのままの絶対パスで挙がる", async () => {
+  const root = mkRepo()
+  const names = ["日本語 の名前.txt", "line\nbreak.txt"]
+  const before = await snap(root)
+  for (const name of names) write(root, name, "x")
+  const changes = await changedFiles(root, before, await snap(root), GIT_MS)
+  expect(changes.map((c) => c.file).sort()).toEqual(
+    names.map((name) => path.join(root, name)).sort()
+  )
+  expect(changes.every((c) => c.type === 1)).toBe(true)
+})
+
+test("名前を変えたファイルは、古い名前が type 3、新しい名前が type 1で挙がる", async () => {
+  const root = mkRepo()
+  expect(await diff(root, () => git(root, "mv", "a.txt", "b.txt"))).toEqual([
+    ["a.txt", 3],
+    ["b.txt", 1]
+  ])
+})
+
+test("HEAD が動いたら、2つのコミットの差分のファイルが挙がる", async () => {
+  const root = mkRepo()
+  const changes = await diff(root, () => {
+    write(root, "a.txt", "2")
+    write(root, "c.txt", "new")
+    git(root, "add", "-A")
+    git(root, "commit", "-m", "second")
+  })
+  // コミットの後は作業ツリーがきれいで、git status には何も挙がらない
+  expect(changes).toEqual([
+    ["a.txt", 1],
+    ["c.txt", 1]
+  ])
+})
+
+test("名前を変えてコミットしたファイルは、古い名前が type 3で挙がる", async () => {
+  const root = mkRepo()
+  const changes = await diff(root, () => {
+    git(root, "mv", "a.txt", "b.txt")
+    git(root, "commit", "-m", "rename")
+  })
+  expect(changes).toEqual([
+    ["a.txt", 3],
+    ["b.txt", 1]
+  ])
+})
+
+test(".gitignore が除外するパスの変更は挙がらない", async () => {
+  const root = mkRepo()
+  write(root, ".gitignore", "ignored/\n")
+  git(root, "add", "-A")
+  git(root, "commit", "-m", "ignore")
+  expect(await diff(root, () => write(root, "ignored/x.txt", "x"))).toEqual([])
+})
+
+test("変わっていなければ空の配列を返す", async () => {
+  const root = mkRepo()
+  write(root, "a.txt", "2")
+  expect(await diff(root, () => {})).toEqual([])
+})
+
+test("コミットの無いリポジトリでも、状態を取れる", async () => {
+  const root = mkdir()
+  git(root, "init", "-b", "main")
+  expect(await diff(root, () => write(root, "x.txt", "x"))).toEqual([
+    ["x.txt", 1]
+  ])
+})
+
+test("git のリポジトリでないディレクトリでは、takeSnapshot が undefined を返す", async () => {
+  expect(await takeSnapshot(mkdir(), GIT_MS)).toBeUndefined()
+})
