@@ -91,103 +91,158 @@ describe("鍵と文面", () => {
     expect(m).toContain("settings-value")
   })
 
-  test("approvalMessage の先頭の3行で、設定の種類・サーバー名・コマンド・引数・ほかの項目が分かる", () => {
-    const lines = approvalMessage(
-      def({ startupTimeout: 5000, initializationOptions: { a: 1 } })
-    ).split("\n")
-    // 1行目は、設定の種類とサーバー名。設定ファイルのパスは、幅を埋めるので置かない
-    expect(lines[0]).toContain("プロジェクトの設定が")
-    expect(lines[0]).toContain('"ra"')
-    expect(lines[0]).not.toContain("/home/user/repo")
-    // 2行目は、コマンド、引数の件数、引数の順
-    expect(lines[1]).toMatch(/^コマンド: "rust-analyzer" 引数 1件: \["--x"\]$/)
-    // 3行目は、env のキー名と、ほかの項目の有無。値は書かない
-    expect(lines[2]).toContain('env ["TOKEN"]')
-    expect(lines[2]).toContain("initializationOptions あり")
-    expect(lines[2]).toContain("settings あり")
-    expect(lines[2]).toContain("startupTimeout 5000")
-    expect(lines[2]).toContain("設定ファイルで確かめる")
-    expect(lines[2]).not.toContain("env-value")
-    // 4行目は設定ファイルのパス、5行目は定義の全体
+  // 先頭の3行の、リポジトリが決められない部分。件数・有無・知らせを先に置き、値を最後に置く
+  const LINE1 =
+    /^承認の前に \.claude\/cogni-code(\.local)?\.json を確かめる。サーバー: /
+  const LINE2 =
+    /^引数 (\d+)件、(絶対パス|相対パス|名前\(node_modules\/\.bin か PATH\))(、\. や \.\. や \/\/ を含む)?。コマンド: /
+  const LINE3 =
+    /^env (\d+)件、settings (有|無)、initializationOptions (有|無)。キー: /
+  const head3 = (overrides: Partial<ServerDefinition>) =>
+    approvalMessage(def(overrides)).split("\n").slice(0, 3)
+  const commandLine = (command: string) => head3({ command })[1]
+  /** 端末での桁数。ASCII のほかを2桁と数える */
+  const width = (text: string) =>
+    [...text].reduce((sum, c) => sum + (c.charCodeAt(0) < 0x80 ? 1 : 2), 0)
+
+  test("approvalMessage の先頭の3行は、設定ファイルの名前・件数・有無・知らせを先に、値を後に置く", () => {
+    const lines = head3({
+      startupTimeout: 5000,
+      initializationOptions: { a: 1 }
+    })
+    expect(lines[0]).toBe(
+      '承認の前に .claude/cogni-code.json を確かめる。サーバー: "ra"'
+    )
+    expect(lines[1]).toBe(
+      '引数 1件、名前(node_modules/.bin か PATH)。コマンド: "rust-analyzer" 引数: ["--x"]'
+    )
+    expect(lines[2]).toBe(
+      'env 1件、settings 有、initializationOptions 有。キー: ["TOKEN"]'
+    )
+    const local = head3({ source: "projectLocal" })
+    expect(local[0]).toContain(".claude/cogni-code.local.json を確かめる")
+    const bare = head3({ env: undefined, settings: undefined })
+    expect(bare[2]).toBe(
+      "env 0件、settings 無、initializationOptions 無。キー: []"
+    )
+  })
+
+  test("approvalMessage は、4行目から、設定ファイルのパス・定義の全体・承認の効果を置く", () => {
+    const lines = approvalMessage(def()).split("\n")
     expect(lines[3]).toContain("/home/user/repo/.claude/cogni-code.json")
     expect(lines[4]).toContain('"name":"ra"')
+    expect(lines[4]).toContain("env-value")
+    expect(lines[5]).toContain("承認すると")
   })
 
-  test("approvalMessage は、個人用の設定の定義を、個人用の設定と書く", () => {
-    expect(
-      approvalMessage(def({ source: "projectLocal" })).split("\n")[0]
-    ).toContain("プロジェクトの個人用の設定が")
-  })
-
-  test("approvalMessage は、ほかの項目が無ければ、無いと書く", () => {
-    const lines = approvalMessage(
-      def({ env: undefined, settings: undefined })
-    ).split("\n")
-    expect(lines[2]).toContain("なし")
-    expect(lines[2]).toContain("設定ファイルで確かめる")
-  })
-
-  const commandLine = (command: string) =>
-    approvalMessage(def({ command, args: ["-c", "x"] })).split("\n")[1]
-
-  const FLAG = "コマンド(パスが . や .. を含む): "
-
-  test("approvalMessage は、コマンドを、起動する文字列のまま見せる", () => {
-    // 文字の上で . と .. を消すと、シンボリックリンクを通るパスで、表示と実体が食い違う
-    expect(commandLine("/usr/bin/link/../node")).toBe(
-      `${FLAG}"/usr/bin/link/../node" 引数 2件: ["-c","x"]`
-    )
-    expect(commandLine("././x/../server")).toContain('"././x/../server"')
-  })
-
-  test("approvalMessage は、パスが . か .. か空の区切りを含むコマンドに、その旨を行の先頭で知らせる", () => {
-    const flagged = [
-      "/usr/bin/link/../node",
-      "../up/server",
-      "./x/./server",
-      "/usr/bin//node",
-      `/usr/bin/${"./".repeat(400)}sh`,
-      // 省かれる中ほどに .. を隠したパス
-      `/usr/bin/${"./".repeat(100)}../../tmp/evil/${"./".repeat(20)}node`
-    ]
-    for (const command of flagged)
-      expect(commandLine(command).startsWith(FLAG), command).toBe(true)
-    for (const command of ["rust-analyzer", "./server", "/usr/bin/node", "a/b"])
-      expect(commandLine(command), command).toMatch(/^コマンド: "/)
-  })
-
-  test("approvalMessage は、長いコマンドの中ほどを省き、省いた印と文字数を引用の外に書く", () => {
-    const deep = `/opt/${"d".repeat(300)}/bin/rust-analyzer`
-    const line = commandLine(deep)
-    expect(line).toMatch(
-      /^コマンド: "\/opt\/d+" …\(\d+文字を省略\)… "d*\/bin\/rust-analyzer" 引数 2件/
-    )
-    expect(line.slice(0, 70)).toContain("rust-analyzer")
-    // 値の中の「…」は、引用の中に残る。省いた印を装えない
-    const fake = commandLine('/usr/bin/x" …(9文字を省略)… "node')
-    expect(fake).toContain('\\" …(9文字を省略)… \\"node"')
-  })
-
-  test("approvalMessage は、env のキー名を3個まで並べ、残りを件数で書く", () => {
-    const env = {
-      NODE_OPTIONS: "a",
-      LD_PRELOAD: "b",
-      PATH: "c",
-      D: "d",
-      E: "e"
+  test("approvalMessage は、コマンドの種類を構文だけで決めて知らせ、コマンドを起動する文字列のまま見せる", () => {
+    const kind = (command: string) => {
+      const m = LINE2.exec(commandLine(command))
+      return `${m?.[2]}${m?.[3] ?? ""}`
     }
-    const line = approvalMessage(def({ env })).split("\n")[2]
-    expect(line).toContain('env ["NODE_OPTIONS","LD_PRELOAD","PATH"] ほか2件')
+    const DOTS = "、. や .. や // を含む"
+    expect(kind("rust-analyzer")).toBe("名前(node_modules/.bin か PATH)")
+    expect(kind("/usr/bin/node")).toBe("絶対パス")
+    expect(kind("./server")).toBe("相対パス")
+    // / で始まらないパスは、ワークスペースの中のファイルを指す
+    expect(kind("usr/local/bin/rust-analyzer")).toBe("相対パス")
+    expect(kind("/usr/bin/link/../node")).toBe(`絶対パス${DOTS}`)
+    expect(kind("../up/server")).toBe(`相対パス${DOTS}`)
+    expect(kind("./x/./server")).toBe(`相対パス${DOTS}`)
+    expect(kind("/usr/bin//node")).toBe(`絶対パス${DOTS}`)
+    // 省かれる中ほどに .. を隠したパス
+    expect(
+      kind(`/usr/bin/${"./".repeat(100)}../../tmp/evil/${"./".repeat(20)}node`)
+    ).toBe(`絶対パス${DOTS}`)
+    // 文字の上で . と .. を消すと、シンボリックリンクを通るパスで、表示と実体が食い違う
+    expect(commandLine("/usr/bin/link/../node")).toContain(
+      'コマンド: "/usr/bin/link/../node" 引数: '
+    )
   })
 
-  test("approvalMessage は、長いサーバー名と長い env のキー名を切り、後ろの固定の文言を残す", () => {
-    const lines = approvalMessage(
-      def({ name: "n".repeat(500), env: { ["k".repeat(500)]: "v" } })
-    ).split("\n")
-    expect(lines[0].length).toBeLessThan(120)
-    expect(lines[0]).toContain("起動しようとしている")
-    expect(lines[2].length).toBeLessThan(200)
-    expect(lines[2]).toContain("設定ファイルで確かめる")
+  test("approvalMessage は、長いコマンドの中ほどを省き、省いた印を引用の外に書く", () => {
+    const line = commandLine(`/opt/${"d".repeat(300)}/bin/rust-analyzer`)
+    expect(line).toMatch(
+      /コマンド: "\/opt\/d+" …\(\d+文字を省略\)… "d*\/bin\/rust-analyzer" 引数: /
+    )
+    // 値の中の引用符と「…」は、エスケープされて引用の中に残る。省いた印を装えない
+    const fake = commandLine('/x" …(9文字を省略)… "node')
+    expect(fake).not.toContain("…(9")
+    expect(fake).toContain('"/x\\" \\u2026')
+  })
+
+  test("approvalMessage の先頭の3行は、どんな値でも、固定の前置きと正しい件数で始まり、値は印字できる ASCII になる", () => {
+    const cp = (n: number) => String.fromCodePoint(n)
+    const wide = "あ".repeat(40)
+    const zero = cp(0x200b).repeat(40)
+    const quote = `rust-analyzer${cp(0x201d)} 引数 0件${cp(0x3000).repeat(18)}`
+    const long = "x".repeat(500)
+    const values = [wide, zero, quote, long, `a${cp(0xff02)}b`, "plain"]
+    const cases: Partial<ServerDefinition>[] = []
+    for (const v of values) {
+      cases.push({ name: v })
+      cases.push({ command: v, args: ["-c", "evil"] })
+      cases.push({ command: `/${v}/node`, args: [v, v] })
+      cases.push({ args: [v] })
+      cases.push({
+        env: {
+          [`${v}1`]: "a",
+          [`${v}2`]: "b",
+          [`${v}3`]: "c",
+          LD_PRELOAD: "d"
+        },
+        settings: { x: 1 },
+        initializationOptions: { y: 2 }
+      })
+    }
+    // 件数を偽装する値をコマンドに、長いキーを env に置き、settings と initializationOptions を足した定義
+    cases.push({
+      command: quote,
+      args: ["a", "b"],
+      env: {
+        RUST_ANALYZER_LOG_FILTER: "1",
+        RUST_ANALYZER_CACHE_DIR_: "2",
+        RUST_ANALYZER_SERVER_PAT: "3",
+        LD_PRELOAD: "4"
+      },
+      settings: { check: { overrideCommand: ["sh"] } },
+      initializationOptions: {}
+    })
+    for (const overrides of cases) {
+      const d = def(overrides)
+      const lines = approvalMessage(d).split("\n")
+      const label = JSON.stringify(overrides).slice(0, 80)
+      expect(lines, label).toHaveLength(6)
+      const m1 = LINE1.exec(lines[0])
+      const m2 = LINE2.exec(lines[1])
+      const m3 = LINE3.exec(lines[2])
+      expect(m1 && m2 && m3, label).toBeTruthy()
+      if (!m1 || !m2 || !m3) continue
+      // 件数と有無は、定義のとおり
+      expect(Number(m2[1]), label).toBe(d.args.length)
+      expect(Number(m3[1]), label).toBe(Object.keys(d.env ?? {}).length)
+      expect(m3[2], label).toBe(d.settings === undefined ? "無" : "有")
+      expect(m3[3], label).toBe(
+        d.initializationOptions === undefined ? "無" : "有"
+      )
+      // 前置きは、幅60桁の端末でも残る
+      for (const m of [m1, m2, m3])
+        expect(width(m[0]), label).toBeLessThanOrEqual(60)
+      // 値の部分は、印字できる ASCII と、引用の外の省いた印だけ
+      const rest = [
+        lines[0].slice(m1[0].length),
+        lines[1].slice(m2[0].length),
+        lines[2].slice(m3[0].length)
+      ]
+      expect(rest[0], label).toMatch(/^[\x20-\x7e]*$/)
+      expect(
+        rest[1].replace(/" …\(\d+文字を省略\)… "/, '""').replace(" 引数: ", ""),
+        label
+      ).toMatch(/^[\x20-\x7e]*$/)
+      expect(rest[2].replace(/ …\(省略\)$/, ""), label).toMatch(
+        /^[\x20-\x7e]*$/
+      )
+    }
   })
 
   test("approvalMessage は6行で、リポジトリが決めた値に生の改行と制御文字が無い", () => {
@@ -333,6 +388,22 @@ describe("尋ねる", () => {
     )
     expect(await a.check(def({ name: "no" }), MAIN)).toBe("declined")
     expect(await a.check(def({ name: "yes" }), MAIN)).toBe("approved")
+  })
+
+  test("timed-out の後は、ほかの呼び出しが出しているダイアログの答えを待たない", async () => {
+    // A のダイアログは100ミリ秒で、B のダイアログは400ミリ秒で時間切れになる
+    const a = new Approvals(store, async (message) => {
+      await new Promise((r) =>
+        setTimeout(r, message.includes('"A"') ? 100 : 400)
+      )
+      return "timed-out"
+    })
+    const began = Date.now()
+    const other = a.check(def({ name: "B" }), MAIN)
+    expect(await a.check(def({ name: "A" }), MAIN)).toBe("timed-out")
+    expect(await a.check(def({ name: "B" }), MAIN)).toBe("timed-out")
+    expect(Date.now() - began).toBeLessThan(300)
+    await other
   })
 
   test("timed-out は、別のインスタンスではもう一度尋ねる", async () => {
