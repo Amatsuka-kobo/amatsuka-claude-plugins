@@ -50,8 +50,12 @@ function mkdir(): string {
 type LogEntry = { in?: { method: string; params: Record<string, unknown> } }
 
 /** 偽の言語サーバーを .txt に対応させたユーザーの設定で、Context と Diagnostics を作る */
-function setup(args: string[], timings: Timings = T) {
+function setup(
+  argsOf: string[] | ((root: string) => string[]),
+  timings: Timings = T
+) {
   const root = mkdir()
+  const args = typeof argsOf === "function" ? argsOf(root) : argsOf
   const env = { ...process.env }
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
     delete env[key]
@@ -340,5 +344,185 @@ describe("tsserver", () => {
       "3:1 hint",
       "4:1 info"
     ])
+  })
+})
+
+describe("push", () => {
+  const messages = (r: DiagnosticsResult) => r.diagnostics.map((d) => d.message)
+
+  test("push は、今の version と同じ version の通知を採る", async () => {
+    const s = setup(["--diag=push"])
+    const r = await s.collect(s.write("a.txt", "ok\nERR"))
+    expect(r.method).toBe("push")
+    expect(r.status).toBe("ok")
+    expect(brief(r)).toEqual(["2:1 error"])
+  })
+
+  test("push は、エラーの無いファイルに status ok と空の配列を返す", async () => {
+    const s = setup(["--diag=push"])
+    const r = await s.collect(s.write("a.txt", "fine"))
+    expect(r.status).toBe("ok")
+    expect(r.diagnostics).toEqual([])
+  })
+
+  test("起動の直後でも、1つ前の version の通知を採らない", async () => {
+    const s = setup(["--diag=push", "--stale-then=100"])
+    const r = await s.collect(s.write("a.txt", "ERR"))
+    expect(r.status).toBe("ok")
+    expect(brief(r)).toEqual(["1:1 error"])
+  })
+
+  test("push は、1つ前の version の通知を採らず、今の version の通知を待つ", async () => {
+    const s = setup(["--diag=push", "--stale-then=100"])
+    const file = s.write("a.txt", "fine")
+    await s.collect(file)
+    fs.writeFileSync(file, "ERR")
+    const r = await s.collect(file)
+    expect(brief(r)).toEqual(["1:1 error"])
+    expect(r.elapsed).toBeGreaterThanOrEqual(90)
+  })
+
+  test("version 付きの通知を受け取った言語サーバーでは、version の無い通知を捨てる", async () => {
+    const s = setup([
+      "--diag=push",
+      "--diag-only-first=1",
+      "--close-publishes-empty"
+    ])
+    const file = s.write("a.txt", "ERR")
+    expect((await s.collect(file)).status).toBe("ok")
+    fs.writeFileSync(file, "ERR\nERR")
+    // 通知は届かない。開き直しで届くのは、閉じたときの version の無い空の通知だけ
+    const r = await s.collect(file)
+    expect(r.status).toBe("undetermined")
+    expect(r.diagnostics).toEqual([])
+  })
+
+  test("version を付けない言語サーバーでは、今の内容を送った後に届いた通知を採る", async () => {
+    const s = setup(["--diag=push-unversioned"])
+    const file = s.write("a.txt", "ERR")
+    expect(brief(await s.collect(file))).toEqual(["1:1 error"])
+    fs.writeFileSync(file, "ok\nWARN")
+    expect(brief(await s.collect(file))).toEqual(["2:1 warning"])
+  })
+
+  test("version を付けない言語サーバーでは、今の内容を送る前に届いていた通知を採らない", async () => {
+    const s = setup(["--diag=push-unversioned", "--diag-only-first=1"])
+    const file = s.write("a.txt", "ERR")
+    expect((await s.collect(file)).status).toBe("ok")
+    fs.writeFileSync(file, "fine")
+    const r = await s.collect(file)
+    expect(r.status).toBe("undetermined")
+    expect(r.diagnostics).toEqual([])
+  })
+
+  test("version を付けない言語サーバーでも、内容の変わらない2回目の呼び出しは、受け取り済みの通知を待たずに返す", async () => {
+    const s = setup(["--diag=push-unversioned"])
+    const file = s.write("a.txt", "ERR")
+    await s.collect(file)
+    const r = await s.collect(file)
+    expect(brief(r)).toEqual(["1:1 error"])
+    expect(r.elapsed).toBeLessThan(T.pushSettleMs - 10)
+  })
+
+  test("採った通知の後、pushSettleMs の間に届いた通知があれば、最後のものを返す", async () => {
+    const s = setup(["--diag=push", "--diag-again=20"])
+    const r = await s.collect(s.write("a.txt", "ERR"))
+    expect(messages(r)).toEqual(["bad: ERR", "late"])
+  })
+
+  test("今の version の通知を受け取り済みで、同期で何も送らなかったら、待たずに返す", async () => {
+    const s = setup(["--diag=push"])
+    const file = s.write("a.txt", "ERR")
+    await s.collect(file)
+    const r = await s.collect(file)
+    expect(brief(r)).toEqual(["1:1 error"])
+    expect(r.elapsed).toBeLessThan(T.pushSettleMs - 10)
+  })
+
+  test("pushWaitMs の間に届かなければ、文書を閉じて開き直し、もう1回待つ", async () => {
+    const s = setup(["--diag=push", "--diag-skip-first=1"])
+    const file = s.write("a.txt", "ERR")
+    const r = await s.collect(file)
+    expect(r.status).toBe("ok")
+    expect(brief(r)).toEqual(["1:1 error"])
+    expect(r.elapsed).toBeGreaterThanOrEqual(T.pushWaitMs - 20)
+    expect(s.received("textDocument/didClose")).toHaveLength(1)
+    expect(s.received("textDocument/didOpen")).toHaveLength(2)
+  })
+
+  test("開き直しても届かなければ、status が undetermined で、診断は空になる", async () => {
+    const s = setup([])
+    const r = await s.collect(s.write("a.txt", "ERR"))
+    expect(r.method).toBe("push")
+    expect(r.status).toBe("undetermined")
+    expect(r.diagnostics).toEqual([])
+  })
+
+  test("undetermined のとき、以前の診断を返さない", async () => {
+    const s = setup(["--diag=push", "--diag-only-first=1"])
+    const file = s.write("a.txt", "ERR")
+    expect(brief(await s.collect(file))).toEqual(["1:1 error"])
+    fs.writeFileSync(file, "fine")
+    const r = await s.collect(file)
+    expect(r.status).toBe("undetermined")
+    expect(r.diagnostics).toEqual([])
+  })
+
+  test("開き直しの後は、version の無い空の通知を採らない", async () => {
+    const s = setup([
+      "--diag=push",
+      "--diag-skip-first=9",
+      "--close-publishes-empty"
+    ])
+    const r = await s.collect(s.write("a.txt", "ERR"))
+    expect(r.status).toBe("undetermined")
+  })
+
+  test("開き直しの後でも、version の無い空でない通知は採る", async () => {
+    const s = setup(["--diag=push-unversioned", "--diag-skip-first=1"])
+    const r = await s.collect(s.write("a.txt", "ERR"))
+    expect(r.status).toBe("ok")
+    expect(brief(r)).toEqual(["1:1 error"])
+  })
+
+  test("残り時間が尽きた後のファイルは、待たずに undetermined になる", async () => {
+    const s = setup([])
+    const file = s.write("a.txt", "ERR")
+    await s.choose(file)
+    const r = await s.collect(file, 0)
+    expect(r.status).toBe("undetermined")
+    expect(r.elapsed).toBeLessThan(50)
+    expect(s.received("textDocument/didClose")).toHaveLength(0)
+  })
+
+  test("待った時間を、PushBudget から引く", async () => {
+    const s = setup([])
+    const file = s.write("a.txt", "ERR")
+    await s.choose(file)
+    const r = await s.collect(file)
+    expect(r.elapsed).toBeGreaterThanOrEqual(2 * T.pushWaitMs - 40)
+    expect(r.budget.remainingMs).toBeLessThanOrEqual(
+      T.pushBudgetMs - 2 * T.pushWaitMs + 40
+    )
+    expect(r.budget.remainingMs).toBeGreaterThanOrEqual(0)
+  })
+
+  test("残り時間が1回の待ちより短ければ、残り時間で打ち切る", async () => {
+    const s = setup([])
+    const file = s.write("a.txt", "ERR")
+    await s.choose(file)
+    const r = await s.collect(file, 100)
+    expect(r.status).toBe("undetermined")
+    expect(r.elapsed).toBeLessThan(T.pushWaitMs)
+  })
+
+  test("通知の uri がシンボリックリンクを通るパスでも、文書と照合できる", async () => {
+    const linkParent = mkdir()
+    const link = path.join(linkParent, "link")
+    const s = setup(["--diag=push", `--diag-uri-via=${link}`])
+    fs.symlinkSync(s.root, link)
+    const r = await s.collect(s.write("a.txt", "ERR"))
+    expect(r.status).toBe("ok")
+    expect(brief(r)).toEqual(["1:1 error"])
   })
 })

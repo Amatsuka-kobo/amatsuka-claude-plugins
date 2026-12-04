@@ -1,5 +1,5 @@
 import type { OpenDocument } from "./context.js"
-import type { LanguageServer } from "./language-server.js"
+import type { LanguageServer, Published } from "./language-server.js"
 import { columnOf } from "./position.js"
 import type { Timings } from "./timings.js"
 
@@ -159,14 +159,99 @@ export class Diagnostics {
   /** doc の診断を取る。withDocument の fn の中から呼ぶ */
   async collect(
     doc: OpenDocument,
-    _budget: PushBudget
+    budget: PushBudget
   ): Promise<DiagnosticsResult> {
     const method = await this.chooseMethod(doc.server)
     if (method === "pull")
       return { method, status: "ok", diagnostics: await this.pull(doc) }
     if (method === "tsserver")
       return { method, status: "ok", diagnostics: await this.tsserver(doc) }
-    throw new DiagnosticsError("通知待ちは未実装")
+    return this.push(doc, budget)
+  }
+
+  /**
+   * 通知(publishDiagnostics)を待って取る。予備の経路である。
+   * 届かなければ、文書を開き直してもう1回だけ待つ。それでも届かなければ、判定できなかったと返す
+   */
+  private async push(
+    doc: OpenDocument,
+    budget: PushBudget
+  ): Promise<DiagnosticsResult> {
+    const undetermined: DiagnosticsResult = {
+      method: "push",
+      status: "undetermined",
+      diagnostics: []
+    }
+    let found = await this.awaitPublish(doc, budget, false)
+    if (!found) {
+      if (budget.remainingMs <= 0) return undetermined
+      // 起動の直後に続けて開いた文書のうち、後の1件にしか通知を送らない言語サーバーがある
+      doc.server.closeDocument(doc.file)
+      await doc.server.sync(doc.file, doc.languageId, doc.text)
+      found = await this.awaitPublish(doc, budget, true)
+    }
+    if (!found) return undetermined
+    return {
+      method: "push",
+      status: "ok",
+      diagnostics: sortDiagnostics(
+        found.diagnostics.map((item) => fromLsp(doc, item))
+      )
+    }
+  }
+
+  /** doc の今の内容に対応する通知。まだ無ければ undefined */
+  private accepted(
+    doc: OpenDocument,
+    reopened: boolean
+  ): Published | undefined {
+    const published = doc.server.published(doc.file)
+    const state = doc.server.documentState(doc.file)
+    if (!published || !state) return undefined
+    if (published.version !== undefined)
+      return published.version === state.version ? published : undefined
+    // version の無い通知は、version 付きの通知を送る言語サーバーでは捨てる。
+    // 送らない言語サーバーでは、今の内容を送った後に届いたものを採る
+    if (doc.server.sawVersionedPublish) return undefined
+    if (published.seq <= state.sentAfterSeq) return undefined
+    // 文書を閉じたときに空の通知を返す言語サーバーがある。開き直しの後は「指摘なし」と取り違えない
+    if (reopened && published.diagnostics.length === 0) return undefined
+    return published
+  }
+
+  /** 採れる通知を待つ。待った時間を budget から引く。上限に達したら undefined */
+  private async awaitPublish(
+    doc: OpenDocument,
+    budget: PushBudget,
+    reopened: boolean
+  ): Promise<Published | undefined> {
+    const began = Date.now()
+    const deadline =
+      began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs))
+    try {
+      let found = this.accepted(doc, reopened)
+      // 受け取り済みで、この呼び出しの同期で何も送っていなければ、後続を待たない
+      if (found && !reopened && !doc.sync.sentAny) return found
+      while (!found) {
+        const rest = deadline - Date.now()
+        if (rest <= 0) return undefined
+        await doc.server.waitForPublish(rest)
+        found = this.accepted(doc, reopened)
+      }
+      // 採った後も、しばらくは後続の通知を待ち、最後に届いたものを返す
+      const settleEnd = Math.min(
+        Date.now() + this.timings.pushSettleMs,
+        deadline
+      )
+      for (let rest = settleEnd - Date.now(); rest > 0; ) {
+        await doc.server.waitForPublish(rest)
+        found = this.accepted(doc, reopened) ?? found
+        rest = settleEnd - Date.now()
+      }
+      return found
+    } finally {
+      budget.remainingMs -= Date.now() - began
+    }
   }
 
   private async pull(doc: OpenDocument): Promise<Diagnostic[]> {
