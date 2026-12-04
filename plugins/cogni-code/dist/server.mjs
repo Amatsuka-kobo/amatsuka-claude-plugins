@@ -7293,7 +7293,7 @@ var require_dist = __commonJS({
 });
 
 // src/server.ts
-import { fileURLToPath } from "node:url";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/helpers/util.js
 var util;
@@ -37966,8 +37966,9 @@ var Approvals = class {
 
 // src/language-server.ts
 import { spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // src/jsonrpc.ts
 var JsonRpcError = class extends Error {
@@ -38338,6 +38339,12 @@ var LanguageServer = class _LanguageServer {
   /** 文書ごとの version。閉じても消さず、増やし続ける */
   versions = /* @__PURE__ */ new Map();
   useCounter = 0;
+  /** ファイルごとの、最後に受け取った診断の通知 */
+  publishedByFile = /* @__PURE__ */ new Map();
+  publishSeq = 0;
+  sawVersioned = false;
+  /** 次の診断の通知を待っている呼び出し */
+  publishWaiters = /* @__PURE__ */ new Set();
   notificationHandlers = /* @__PURE__ */ new Map();
   stopping;
   static async start(definition, root, timings, options) {
@@ -38442,6 +38449,35 @@ ${stderr.text()}`);
       if (registered === method) return true;
     return false;
   }
+  /** file を開いていれば、その今の状態。開いていなければ undefined */
+  documentState(file2) {
+    const doc = this.documents.get(file2);
+    if (!doc) return void 0;
+    return {
+      version: this.versions.get(file2) ?? 0,
+      sentAfterSeq: doc.sentAfterSeq
+    };
+  }
+  /** file の、最後に受け取った診断の通知。無ければ undefined */
+  published(file2) {
+    return this.publishedByFile.get(file2);
+  }
+  /** version 付きの診断の通知を一度でも受け取っていれば true */
+  get sawVersionedPublish() {
+    return this.sawVersioned;
+  }
+  /** 次の publishDiagnostics を受け取るか、ms が過ぎるまで待つ */
+  waitForPublish(ms) {
+    return new Promise((resolve) => {
+      const done = /* @__PURE__ */ __name(() => {
+        clearTimeout(timer);
+        this.publishWaiters.delete(done);
+        resolve();
+      }, "done");
+      const timer = setTimeout(done, ms);
+      this.publishWaiters.add(done);
+    });
+  }
   /** $/progress の開始が終了より多ければ true */
   isBusy() {
     return this.progressDepth > 0;
@@ -38476,7 +38512,8 @@ ${stderr.text()}`);
         uri: uri2,
         languageId,
         text,
-        usedAt: ++this.useCounter
+        usedAt: ++this.useCounter,
+        sentAfterSeq: this.publishSeq
       });
       this.connection.notify("textDocument/didOpen", {
         textDocument: { uri: uri2, languageId, version: version2, text }
@@ -38603,6 +38640,7 @@ ${stderr.text()}`);
   }
   change(file2, doc, text) {
     doc.text = text;
+    doc.sentAfterSeq = this.publishSeq;
     this.connection.notify("textDocument/didChange", {
       textDocument: { uri: doc.uri, version: this.nextVersion(file2) },
       contentChanges: [{ text }]
@@ -38673,8 +38711,27 @@ ${stderr.text()}`);
       else if (kind === "end")
         this.progressDepth = Math.max(0, this.progressDepth - 1);
     }
+    if (method === "textDocument/publishDiagnostics") this.recordPublish(params);
     for (const handler of this.notificationHandlers.get(method) ?? [])
       handler(params);
+  }
+  recordPublish(params) {
+    const p = params;
+    if (typeof p?.uri !== "string") return;
+    let file2 = p.uri;
+    try {
+      file2 = realpathSync(fileURLToPath(p.uri));
+    } catch {
+    }
+    const version2 = typeof p.version === "number" ? p.version : void 0;
+    if (version2 !== void 0) this.sawVersioned = true;
+    this.publishedByFile.set(file2, {
+      file: file2,
+      version: version2,
+      diagnostics: Array.isArray(p.diagnostics) ? p.diagnostics : [],
+      seq: ++this.publishSeq
+    });
+    for (const done of [...this.publishWaiters]) done();
   }
 };
 
@@ -39221,7 +39278,11 @@ var DEFAULT_TIMINGS = {
   idleMs: 6e5,
   idleCheckMs: 6e4,
   gitMs: 1e4,
-  rootsMs: 5e3
+  rootsMs: 5e3,
+  registrationMs: 2e3,
+  pushSettleMs: 1e3,
+  pushWaitMs: 1e4,
+  pushBudgetMs: 3e4
 };
 
 // src/server.ts
@@ -39231,7 +39292,7 @@ function rootsSource(server) {
       const { roots } = await server.server.listRoots();
       return roots.flatMap((root) => {
         try {
-          return root.uri.startsWith("file:") ? [fileURLToPath(root.uri)] : [];
+          return root.uri.startsWith("file:") ? [fileURLToPath2(root.uri)] : [];
         } catch {
           return [];
         }

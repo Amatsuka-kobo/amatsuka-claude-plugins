@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process"
+import { realpathSync } from "node:fs"
 import path from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import type { ServerCapabilities } from "vscode-languageserver-protocol"
 import type { ServerDefinition } from "./config.js"
 import { JsonRpcConnection, JsonRpcError, METHOD_NOT_FOUND } from "./jsonrpc.js"
@@ -91,6 +92,26 @@ type OpenDocument = {
   text: string
   /** 最後に使った順。大きいほど新しい */
   usedAt: number
+  /** 今の version を送った時点で、最後に受け取っていた診断の通知の通し番号 */
+  sentAfterSeq: number
+}
+
+/** 受け取った publishDiagnostics の1件 */
+export type Published = {
+  /** 通知の uri をファイルパスに戻し、realpath で実体のパスに直したもの。直せなければ uri のまま */
+  file: string
+  version: number | undefined
+  diagnostics: unknown[]
+  /** 受け取った順の通し番号。1始まり */
+  seq: number
+}
+
+/** 開いている文書の、今の状態 */
+export type DocumentState = {
+  /** 最後に送った version */
+  version: number
+  /** その version を送った時点で、最後に受け取っていた通知の通し番号。まだ無ければ0 */
+  sentAfterSeq: number
 }
 
 /** 標準エラー出力の末尾の行だけを保持する。改行の無い長い出力は、行の末尾だけを残す */
@@ -130,6 +151,12 @@ export class LanguageServer {
   /** 文書ごとの version。閉じても消さず、増やし続ける */
   private readonly versions = new Map<string, number>()
   private useCounter = 0
+  /** ファイルごとの、最後に受け取った診断の通知 */
+  private readonly publishedByFile = new Map<string, Published>()
+  private publishSeq = 0
+  private sawVersioned = false
+  /** 次の診断の通知を待っている呼び出し */
+  private readonly publishWaiters = new Set<() => void>()
   private readonly notificationHandlers = new Map<
     string,
     Set<(params: unknown) => void>
@@ -297,6 +324,39 @@ export class LanguageServer {
     return false
   }
 
+  /** file を開いていれば、その今の状態。開いていなければ undefined */
+  documentState(file: string): DocumentState | undefined {
+    const doc = this.documents.get(file)
+    if (!doc) return undefined
+    return {
+      version: this.versions.get(file) ?? 0,
+      sentAfterSeq: doc.sentAfterSeq
+    }
+  }
+
+  /** file の、最後に受け取った診断の通知。無ければ undefined */
+  published(file: string): Published | undefined {
+    return this.publishedByFile.get(file)
+  }
+
+  /** version 付きの診断の通知を一度でも受け取っていれば true */
+  get sawVersionedPublish(): boolean {
+    return this.sawVersioned
+  }
+
+  /** 次の publishDiagnostics を受け取るか、ms が過ぎるまで待つ */
+  waitForPublish(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        this.publishWaiters.delete(done)
+        resolve()
+      }
+      const timer = setTimeout(done, ms)
+      this.publishWaiters.add(done)
+    })
+  }
+
   /** $/progress の開始が終了より多ければ true */
   isBusy(): boolean {
     return this.progressDepth > 0
@@ -339,7 +399,8 @@ export class LanguageServer {
         uri,
         languageId,
         text,
-        usedAt: ++this.useCounter
+        usedAt: ++this.useCounter,
+        sentAfterSeq: this.publishSeq
       })
       this.connection.notify("textDocument/didOpen", {
         textDocument: { uri, languageId, version, text }
@@ -485,6 +546,7 @@ export class LanguageServer {
 
   private change(file: string, doc: OpenDocument, text: string): void {
     doc.text = text
+    doc.sentAfterSeq = this.publishSeq
     this.connection.notify("textDocument/didChange", {
       textDocument: { uri: doc.uri, version: this.nextVersion(file) },
       contentChanges: [{ text }]
@@ -568,7 +630,32 @@ export class LanguageServer {
       else if (kind === "end")
         this.progressDepth = Math.max(0, this.progressDepth - 1)
     }
+    // 他のハンドラより先に記録する。ハンドラが published を読める
+    if (method === "textDocument/publishDiagnostics") this.recordPublish(params)
     for (const handler of this.notificationHandlers.get(method) ?? [])
       handler(params)
+  }
+
+  private recordPublish(params: unknown): void {
+    const p = params as
+      | { uri?: unknown; version?: unknown; diagnostics?: unknown }
+      | undefined
+    if (typeof p?.uri !== "string") return
+    let file = p.uri
+    try {
+      // 通知の uri は、リンクを通るパスのことがある。文書と照合できるよう、実体のパスに直す
+      file = realpathSync(fileURLToPath(p.uri))
+    } catch {
+      // file: でない uri と、消えたファイルは、uri のまま持つ
+    }
+    const version = typeof p.version === "number" ? p.version : undefined
+    if (version !== undefined) this.sawVersioned = true
+    this.publishedByFile.set(file, {
+      file,
+      version,
+      diagnostics: Array.isArray(p.diagnostics) ? p.diagnostics : [],
+      seq: ++this.publishSeq
+    })
+    for (const done of [...this.publishWaiters]) done()
   }
 }

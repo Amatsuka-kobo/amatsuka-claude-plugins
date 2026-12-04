@@ -780,3 +780,135 @@ describe("リクエストと停止", () => {
     expect(Date.now() - began).toBeLessThan(T.stopStepMs * 3 - 10)
   })
 })
+
+describe("診断の通知の記録", () => {
+  test("publishDiagnostics を受け取ると、published がファイルごとの最後の1件を返す", async () => {
+    const { server, root } = await start(["--diag=push"])
+    const a = write(root, "a.txt", "ok\nERR here")
+    expect(server.published(a)).toBeUndefined()
+    await server.sync(a, "plaintext", "ok\nERR here")
+    await until(() => server.published(a) !== undefined)
+    const first = server.published(a)
+    expect(first?.file).toBe(a)
+    expect(first?.version).toBe(1)
+    expect(first?.diagnostics).toHaveLength(1)
+    expect(first?.seq).toBe(1)
+    await server.sync(a, "plaintext", "ok")
+    await until(() => server.published(a)?.version === 2)
+    expect(server.published(a)?.diagnostics).toEqual([])
+    expect(server.published(a)?.seq).toBe(2)
+  })
+
+  test("version 付きの通知を受け取ると、sawVersionedPublish が true になる", async () => {
+    const versioned = await start(["--diag=push"])
+    const a = write(versioned.root, "a.txt", "x")
+    expect(versioned.server.sawVersionedPublish).toBe(false)
+    await versioned.server.sync(a, "plaintext", "x")
+    await until(() => versioned.server.published(a) !== undefined)
+    expect(versioned.server.sawVersionedPublish).toBe(true)
+
+    const plain = await start(["--diag=push-unversioned"])
+    const b = write(plain.root, "b.txt", "x")
+    await plain.server.sync(b, "plaintext", "x")
+    await until(() => plain.server.published(b) !== undefined)
+    expect(plain.server.published(b)?.version).toBeUndefined()
+    expect(plain.server.sawVersionedPublish).toBe(false)
+  })
+
+  test("documentState は、今の version と、それを送った時点の通知の通し番号を返す", async () => {
+    const { server, root } = await start(["--diag=push"])
+    const a = write(root, "a.txt", "1")
+    await server.sync(a, "plaintext", "1")
+    expect(server.documentState(a)).toEqual({ version: 1, sentAfterSeq: 0 })
+    await until(() => server.published(a) !== undefined)
+    await server.sync(a, "plaintext", "2")
+    expect(server.documentState(a)).toEqual({ version: 2, sentAfterSeq: 1 })
+  })
+
+  test("内容の変わらない文書を sync しても、documentState は変わらない", async () => {
+    const { server, root } = await start(["--diag=push"])
+    const a = write(root, "a.txt", "1")
+    await server.sync(a, "plaintext", "1")
+    await until(() => server.published(a) !== undefined)
+    await server.sync(a, "plaintext", "1")
+    expect(server.documentState(a)).toEqual({ version: 1, sentAfterSeq: 0 })
+  })
+
+  test("開いていない文書の documentState は undefined", async () => {
+    const { server, root } = await start()
+    const a = write(root, "a.txt", "1")
+    expect(server.documentState(a)).toBeUndefined()
+    await server.sync(a, "plaintext", "1")
+    server.closeDocument(a)
+    expect(server.documentState(a)).toBeUndefined()
+  })
+
+  test("waitForPublish は、通知が届いたら待ちを終え、届かなければ時間で終える", async () => {
+    const { server, root } = await start(["--diag=push", "--diag-delay=60"])
+    const a = write(root, "a.txt", "1")
+    await server.sync(a, "plaintext", "1")
+    const began = Date.now()
+    await server.waitForPublish(2000)
+    expect(Date.now() - began).toBeLessThan(1500)
+    expect(server.published(a)).toBeDefined()
+    const again = Date.now()
+    await server.waitForPublish(80)
+    expect(Date.now() - again).toBeGreaterThanOrEqual(70)
+  })
+
+  test("通知の uri がリンクを通るパスでも、published は実体のパスで引ける", async () => {
+    const linkParent = mkdir()
+    const { server, root } = await start([
+      "--diag=push",
+      `--diag-uri-via=${path.join(linkParent, "link")}`
+    ])
+    fs.symlinkSync(root, path.join(linkParent, "link"))
+    const a = write(root, "a.txt", "ERR")
+    await server.sync(a, "plaintext", "ERR")
+    await until(() => server.published(a) !== undefined)
+    expect(server.published(a)?.file).toBe(a)
+  })
+
+  test("偽の言語サーバーは --diag=push で、ERR の行ごとに1件の診断を version 付きで送る", async () => {
+    const { server, root } = await start(["--diag=push"])
+    const text = "ok\n  ERR one\nWARN two"
+    const a = write(root, "a.txt", text)
+    await server.sync(a, "plaintext", text)
+    await until(() => server.published(a) !== undefined)
+    expect(server.published(a)?.diagnostics).toEqual([
+      {
+        range: {
+          start: { line: 1, character: 2 },
+          end: { line: 1, character: 5 }
+        },
+        severity: 1,
+        code: "E1",
+        source: "fake",
+        message: "bad:   ERR one"
+      },
+      {
+        range: {
+          start: { line: 2, character: 0 },
+          end: { line: 2, character: 4 }
+        },
+        severity: 2,
+        code: "E1",
+        source: "fake",
+        message: "bad: WARN two"
+      }
+    ])
+  })
+
+  test("偽の言語サーバーは --close-publishes-empty で、閉じた文書に version の無い空の通知を送る", async () => {
+    const { server, root } = await start([
+      "--diag=push",
+      "--close-publishes-empty"
+    ])
+    const a = write(root, "a.txt", "ERR")
+    await server.sync(a, "plaintext", "ERR")
+    await until(() => server.published(a)?.version === 1)
+    server.closeDocument(a)
+    await until(() => server.published(a)?.version === undefined)
+    expect(server.published(a)?.diagnostics).toEqual([])
+  })
+})
