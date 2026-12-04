@@ -205,7 +205,7 @@ digraph implementing {
   env_report [label="環境の失敗として\n最終の返答の報告に挙げる\n(通すテストの失敗にも\nプロダクトの失敗にも数えない)", shape=box, style=filled, fillcolor="#fff2cc"];
   verify [label="完了条件を満たすか?", shape=diamond];
   commit_step [label="worktree の中で git commit\ncodiel(implement): <ステップ名> (<slug> try-M)", shape=box];
-  tidy [label="変更した範囲に重複・読みにくい箇所があれば\n振る舞いを変えずに整理し、通すテストを再実行\nパスしたら整理だけを git commit\nパスしなければ整理を取り消す", shape=box];
+  tidy [label="このステップで変更した行の重複・読みにくい箇所と\n触るファイルに前からあるコードとの重複を\n振る舞いを変えずに整理\n(変えてよい行は implementing の手順 4-5)\n通すテストを再実行\nパスしたら整理だけを git commit\nパスしなければ整理を取り消す", shape=box];
   more_steps [label="ほかに未完了ステップが残る?", shape=diamond];
 
   receive_a [label="(a)test-loop の NG 由来:\nNGケースID+再現手順+\n期待結果+実際の結果", shape=box];
@@ -260,6 +260,7 @@ digraph scripting_tests {
   install [label="worktree(test-code-<k>)の中で\n依存をインストール", shape=box];
   exists [label="テストコードが既存か?", shape=diamond];
   create [label="新規作成\n(1 ケース ID = 1 テスト)", shape=box];
+  tidy_tests [label="そのファイルのテストを実行\n(失敗があれば整理せず報告)\n新しいケースで使う準備コードとヘルパーを整理\n(制約は scripting-tests の「既存のテストの整理」)\n再実行でパスしたら整理だけをコミット", shape=box];
   update [label="既存を Read してから\nEdit で追随", shape=box];
   map_expect [label="期待結果を cases.md から\n一字も改変せず写像", shape=box];
   run [label="テストを実行\n(Red の対象は git diff で決まる)", shape=box];
@@ -276,7 +277,8 @@ digraph scripting_tests {
 
   read_inputs -> decide_place -> install -> exists;
   exists -> create [label="なし"];
-  exists -> update [label="あり"];
+  exists -> tidy_tests [label="あり"];
+  tidy_tests -> update;
   create -> map_expect;
   update -> map_expect;
   map_expect -> run -> reason;
