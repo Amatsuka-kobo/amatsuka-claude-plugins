@@ -30,8 +30,11 @@ const MAX_MESSAGE_CHARS = 500
 const MAX_CODE_CHARS = 50
 /** エラーの文面の、2行目から載せる行の上限 */
 const MAX_ERROR_LINES = 20
-/** 起動に失敗した候補ごとに載せる、理由の行の上限。標準エラー出力の末尾から取る */
-const MAX_FAILURE_DETAIL_LINES = 3
+/**
+ * 起動に失敗した候補ごとに載せる、理由の行の上限。標準エラー出力の末尾から取る。
+ * 例外で終わったプロセスは、原因の行の後にスタックの行を10行ほど出すので、数行に絞ると原因が落ちる
+ */
+const MAX_FAILURE_DETAIL_LINES = 20
 /** 1件のファイルの結果に、最低限使える長さ。合計の上限に近くても、ここまでは載せる */
 const MIN_SECTION_CHARS = 5_000
 /** 文字列のうち、整形のために処理する先頭の長さ */
@@ -154,7 +157,7 @@ export function errorLines(err: unknown): string[] {
 
 /**
  * 候補がすべて使えなかったエラーを、結果の行にする。
- * 候補ごとの理由は数行に絞る。飛ばした候補と、承認の方法と、読み飛ばした設定は、行数の上限で切らない
+ * 候補ごとの理由は、候補ごとに上限を当てる。飛ばした候補と、承認の方法と、読み飛ばした設定は、行数の上限で切らない
  */
 function candidatesFailedLines(err: AllCandidatesFailedError): string[] {
   const lines = [

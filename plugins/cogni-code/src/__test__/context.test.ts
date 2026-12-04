@@ -1022,7 +1022,7 @@ test("順番を待つ間に言語サーバーが終了した呼び出しのエ�
   const file = mkFile(repo)
   const first = c
     .withDocument(file, async (doc) => {
-      await sleep(150)
+      await sleep(1000)
       process.kill(doc.server.pid, "SIGKILL")
       await sleep(300)
     })

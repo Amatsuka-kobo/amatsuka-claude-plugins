@@ -209,6 +209,8 @@ const onRequest = (id, method, params) => {
   if (exitOn.has(method)) process.exit(1)
   if (method === "initialize") {
     if (fail === "exit") process.exit(1)
+    // 捕まえない例外で終わる。標準エラー出力は、原因の行の後にスタックの行が続く
+    if (fail === "throw") throw new Error("CAUSE_LINE")
     if (fail === "hang") return
     if (fail === "init-error-exit") {
       // エラーを返した直後に終了する。応答を書き切ってから終了コード1で終わる

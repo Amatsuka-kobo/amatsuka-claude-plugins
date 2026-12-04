@@ -497,7 +497,7 @@ test("候補がすべて使えなかったエラーは、標準エラー出力�
   expect(first).toContain("two")
   expect(first).toContain('"proj"')
   expect(first).toContain("MCP サーバーを再起動すると、もう一度尋ねる")
-  expect(first.split("\n").length).toBeLessThan(30)
+  expect(first.split("\n").length).toBeLessThan(50)
 
   const broken = setup({ projectConfig: "{ broken", user: [noisy] })
   const second = await broken.run([broken.write("a.txt", "x")])
@@ -554,4 +554,9 @@ test("許可されていないワークスペースのファイルは、許可�
   const file = path.join(outside, "o.txt")
   fs.writeFileSync(file, "x")
   expect((await s.run([file])).split("\n")[1]).toMatch(/^エラー: .*許可/)
+})
+
+test("例外で終わった言語サーバーの理由には、原因の行が残る", async () => {
+  const s = setup({ user: [{ args: ["--fail=throw"] }] })
+  expect(await s.run([s.write("a.txt", "x")])).toContain("CAUSE_LINE")
 })
