@@ -1,15 +1,19 @@
 import { createHash, randomBytes } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, normalize } from "node:path"
 import {
   canonicalDefinition,
   needsApproval,
   type ServerDefinition
 } from "./config.js"
 
-/** 承認・断り・取り消し */
-export type ApprovalOutcome = "approved" | "declined" | "cancelled"
+/** 承認・断り・取り消し・時間切れ(上限まで答えが無かった) */
+export type ApprovalOutcome =
+  | "approved"
+  | "declined"
+  | "cancelled"
+  | "timed-out"
 
 /** 利用者に尋ねる処理。message を見せ、答えを返す。尋ねられないときは "cancelled" を返すか、例外を投げる */
 export type Asker = (message: string) => Promise<ApprovalOutcome>
@@ -41,12 +45,92 @@ function displaySafe(json: string): string {
   )
 }
 
-/** ダイアログに見せる文面。リポジトリが決めた値は、JSON の形で1行にして見せる */
+/** リポジトリが決めた値を、JSON の形で1行にする */
+const shown = (value: unknown): string => displaySafe(JSON.stringify(value))
+
+/** 長い値の後ろを省く。後ろに続く固定の文言を、端末の幅の外へ押し出させない */
+const clip = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max)}…` : text
+
+const NAME_CHARS = 40
+const COMMAND_CHARS = 40
+const COMMAND_HEAD_CHARS = 12
+const ENV_KEYS = 3
+const ENV_KEY_CHARS = 24
+
+/**
+ * コマンドを、ダイアログに見せる形にする。
+ * パスは、. と .. を消してから見せる。水増ししたパスや、途中に隠した .. で、別のディレクトリのファイルを指せなくする。
+ * シンボリックリンクは解決しない。相対パスは ./ を残す。残さないと、PATH から探すコマンドに見える。
+ * それでも長いときは、中ほどを省き、省いた印と文字数を引用の外に書く。値の中の文字で、省いた印を装えない
+ */
+function shownCommand(command: string): string {
+  let text = command
+  if (command.includes("/")) {
+    text = normalize(command)
+    if (!text.startsWith("/") && !text.startsWith("..")) text = `./${text}`
+  }
+  if (text.length <= COMMAND_CHARS) return shown(text)
+  const tail = COMMAND_CHARS - COMMAND_HEAD_CHARS
+  return `${shown(text.slice(0, COMMAND_HEAD_CHARS))} …(${text.length - COMMAND_CHARS}文字を省略)… ${shown(text.slice(-tail))}`
+}
+
+/** 文面が扱っている、サーバー定義の項目。項目を足したら、文面のどの行に見せるかを決めてからここに加える */
+type Shown =
+  | "name"
+  | "command"
+  | "args"
+  | "extensionToLanguage"
+  | "env"
+  | "initializationOptions"
+  | "settings"
+  | "startupTimeout"
+  | "source"
+  | "sourcePath"
+/** 文面が扱っていない項目があると、型検査が落ちる */
+const ALL_FIELDS_SHOWN: Exclude<keyof ServerDefinition, Shown> extends never
+  ? true
+  : never = true
+void ALL_FIELDS_SHOWN
+
+/**
+ * コマンドと引数のほかに、起動に関わる項目を書く。
+ * env は、キー名を見せる。NODE_OPTIONS や LD_PRELOAD のように、コマンドが同じでも起動の中身を変えるものがある。値は書かない。
+ * ほかの項目は、有無だけを書く
+ */
+function otherFields(def: ServerDefinition): string {
+  const fields: string[] = []
+  if (def.env !== undefined) {
+    const keys = Object.keys(def.env)
+    const head = keys.slice(0, ENV_KEYS).map((k) => clip(k, ENV_KEY_CHARS))
+    const rest = keys.length - head.length
+    fields.push(`env ${shown(head)}${rest > 0 ? ` ほか${rest}件` : ""}`)
+  }
+  if (def.initializationOptions !== undefined)
+    fields.push("initializationOptions あり")
+  if (def.settings !== undefined) fields.push("settings あり")
+  if (def.startupTimeout !== undefined)
+    fields.push(`startupTimeout ${Number(def.startupTimeout)}`)
+  return fields.length === 0 ? "なし" : fields.join("、")
+}
+
+/**
+ * ダイアログに見せる文面。6行で、行の数は定義の内容で変わらない。リポジトリが決めた値は、JSON の形で1行にして見せる。
+ * Claude Code は、文面の先頭の数行(実測では3行か4行)だけを表示し、各行を端末の幅で切り詰める。
+ * 先頭の3行に、設定の種類・サーバー名・コマンド・引数・ほかの項目を、判断に要る順に置く。
+ * 設定ファイルのパスは4行目、定義の全体は5行目に置く
+ */
 export function approvalMessage(def: ServerDefinition): string {
+  const kind =
+    def.source === "projectLocal"
+      ? "プロジェクトの個人用の設定"
+      : "プロジェクトの設定"
   return [
-    "cogni-code: プロジェクトの設定が、次の言語サーバーを起動しようとしている。",
-    `設定ファイル: ${displaySafe(JSON.stringify(def.sourcePath ?? ""))}`,
-    `サーバー定義: ${displaySafe(canonicalDefinition(def))}`,
+    `cogni-code: ${kind}が、言語サーバー ${shown(clip(def.name, NAME_CHARS))} を起動しようとしている。承認するか。`,
+    `コマンド: ${shownCommand(def.command)} 引数 ${def.args.length}件: ${shown(def.args)}`,
+    `ほかの項目: ${otherFields(def)}。表示が切れている場合がある。全体は設定ファイルで確かめる。`,
+    `設定ファイル: ${shown(def.sourcePath ?? "")}`,
+    `サーバー定義の全体: ${displaySafe(canonicalDefinition(def))}`,
     "承認すると、このリポジトリとその worktree で、この定義のコマンドが起動する。"
   ].join("\n")
 }
@@ -73,6 +157,11 @@ type Store = { approved: Record<string, Entry>; broken: boolean }
 export class Approvals {
   /** このプロセスで断られた鍵 */
   private readonly declined = new Set<string>()
+  /**
+   * このプロセスで、ダイアログに上限まで答えが無かったか。
+   * 定義ごとに覚えると、名前だけを変えた定義を並べたリポジトリが、定義の数だけ呼び出しを止められる
+   */
+  private absent = false
   /** 承認されたが、記録に書けなかった鍵 */
   private readonly unsaved = new Set<string>()
   /** 記録を読んでから答えを記録するまでの間の鍵 */
@@ -91,6 +180,7 @@ export class Approvals {
    * 承認が要らない定義は、尋ねずに "approved" を返す。
    * 記録を読み直し、鍵があれば "approved" を返す。記録への書き込みに失敗した承認は、このインスタンスが覚えていて "approved" を返す。
    * このインスタンスで断られていれば、尋ねずに "declined" を返す。
+   * このインスタンスで1度でも上限まで答えが無かったら、以後はどの定義も尋ねずに "timed-out" を返す。利用者が見ていない間の呼び出しを、何度も止めない。
    * それ以外は、ask に approvalMessage(def) を渡して尋ねる。同じ鍵への同時の呼び出しは、1回の ask の答えを共有する
    */
   async check(
@@ -118,6 +208,7 @@ export class Approvals {
     if (Object.hasOwn(store.approved, key)) return "approved"
     if (this.unsaved.has(key)) return "approved"
     if (this.declined.has(key)) return "declined"
+    if (this.absent) return "timed-out"
     return this.askAndRecord(key, def, mainWorktree)
   }
 
@@ -133,6 +224,7 @@ export class Approvals {
       return "cancelled"
     }
     if (outcome === "declined") this.declined.add(key)
+    if (outcome === "timed-out") this.absent = true
     if (outcome !== "approved") return outcome
     const entry: Entry = {
       mainWorktree,

@@ -558,6 +558,16 @@ test("skippedNote は、リポジトリが決めた値を JSON の形で1行に�
   expect(note).toContain("MCP サーバーを再起動すると、もう一度尋ねる")
 })
 
+test("skippedNote は、答えが無かった候補に、残ったダイアログでは承認できないことと、尋ね直す方法を書く", () => {
+  const a = def("a", [], { source: "project", sourcePath: "/repo/x.json" })
+  const note = skippedNote({ definition: a, outcome: "timed-out" })
+  expect(note.split("\n")).toHaveLength(1)
+  expect(note).toContain("答えが無かった")
+  expect(note).toContain("どの定義も尋ねない")
+  expect(note).toContain("そこで承認しても届かない")
+  expect(note).toContain("MCP サーバーを再起動すると、もう一度尋ねる")
+})
+
 test("起動の失敗も飛ばしも無い文面は、句点で終わる1行になる", () => {
   expect(new AllCandidatesFailedError([], []).message).toBe(
     "言語サーバーを使えなかった。候補ごとの理由は次のとおり。"

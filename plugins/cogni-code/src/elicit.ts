@@ -19,12 +19,37 @@ export const APPROVAL_SCHEMA = {
   required: ["approve"]
 }
 
-/** 承認のダイアログを待つ上限。10分 */
-export const APPROVAL_TIMEOUT_MS = 600_000
+/**
+ * 承認のダイアログを待つ上限。2分。
+ * 利用者が見ていない間のサブエージェントの呼び出しを、長く止めない。実測では、待ちは指定より1割ほど長くなる
+ */
+export const APPROVAL_TIMEOUT_MS = 120_000
+
+/** SDK が、リクエストの上限を過ぎたときに投げる McpError の符号(ErrorCode.RequestTimeout) */
+const REQUEST_TIMEOUT_CODE = -32001
+
+/** SDK のサーバーのうち、ダイアログを出すのに使う部分 */
+type Elicitor = {
+  elicitInput(
+    params: { message: string; requestedSchema: typeof APPROVAL_SCHEMA },
+    options: { timeout: number }
+  ): Promise<ElicitResultLike>
+}
+
+/** SDK のサーバーの elicitInput を、createAsker に渡す形に包む */
+export function elicitThrough(
+  server: Elicitor
+): (message: string, timeoutMs: number) => Promise<ElicitResultLike> {
+  return (message, timeoutMs) =>
+    server.elicitInput(
+      { message, requestedSchema: APPROVAL_SCHEMA },
+      { timeout: timeoutMs }
+    )
+}
 
 /**
- * elicitation の結果を、承認・断り・取り消しに直す Asker を作る。
- * elicit は、SDK の server.elicitInput を包んだ関数。timeoutMs を過ぎたら例外を投げる
+ * elicitation の結果を、承認・断り・取り消し・時間切れに直す Asker を作る。
+ * elicit は、elicitThrough が返す関数。timeoutMs を過ぎたら、符号 -32001 の例外を投げる
  */
 export function createAsker(
   elicit: (message: string, timeoutMs: number) => Promise<ElicitResultLike>,
@@ -32,10 +57,19 @@ export function createAsker(
 ): Asker {
   return async (message) => {
     let result: ElicitResultLike
+    const began = Date.now()
     try {
       result = await elicit(message, timeoutMs)
-    } catch {
-      // クライアントが elicitation に対応しない、時間切れ、接続の切断
+    } catch (err) {
+      // 上限まで答えが無かった。利用者が見ていないので、次の呼び出しでは尋ね直さない。
+      // 符号だけでは、クライアントが返した同じ符号のエラーと区別できないので、待った時間も確かめる。
+      // タイマーは指定より少し早く切れることがあるので、1割の幅を持たせる
+      if (
+        (err as { code?: unknown } | null)?.code === REQUEST_TIMEOUT_CODE &&
+        Date.now() - began >= timeoutMs * 0.9
+      )
+        return "timed-out"
+      // クライアントが elicitation に対応しない、接続の切断
       return "cancelled"
     }
     if (result.action === "cancel") return "cancelled"

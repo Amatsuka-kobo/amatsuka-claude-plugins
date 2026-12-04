@@ -91,12 +91,109 @@ describe("鍵と文面", () => {
     expect(m).toContain("settings-value")
   })
 
-  test("approvalMessage は4行で、リポジトリが決めた値に生の改行と制御文字が無い", () => {
+  test("approvalMessage の先頭の3行で、設定の種類・サーバー名・コマンド・引数・ほかの項目が分かる", () => {
+    const lines = approvalMessage(
+      def({ startupTimeout: 5000, initializationOptions: { a: 1 } })
+    ).split("\n")
+    // 1行目は、設定の種類とサーバー名。設定ファイルのパスは、幅を埋めるので置かない
+    expect(lines[0]).toContain("プロジェクトの設定が")
+    expect(lines[0]).toContain('"ra"')
+    expect(lines[0]).not.toContain("/home/user/repo")
+    // 2行目は、コマンド、引数の件数、引数の順
+    expect(lines[1]).toMatch(/^コマンド: "rust-analyzer" 引数 1件: \["--x"\]$/)
+    // 3行目は、env のキー名と、ほかの項目の有無。値は書かない
+    expect(lines[2]).toContain('env ["TOKEN"]')
+    expect(lines[2]).toContain("initializationOptions あり")
+    expect(lines[2]).toContain("settings あり")
+    expect(lines[2]).toContain("startupTimeout 5000")
+    expect(lines[2]).toContain("設定ファイルで確かめる")
+    expect(lines[2]).not.toContain("env-value")
+    // 4行目は設定ファイルのパス、5行目は定義の全体
+    expect(lines[3]).toContain("/home/user/repo/.claude/cogni-code.json")
+    expect(lines[4]).toContain('"name":"ra"')
+  })
+
+  test("approvalMessage は、個人用の設定の定義を、個人用の設定と書く", () => {
+    expect(
+      approvalMessage(def({ source: "projectLocal" })).split("\n")[0]
+    ).toContain("プロジェクトの個人用の設定が")
+  })
+
+  test("approvalMessage は、ほかの項目が無ければ、無いと書く", () => {
+    const lines = approvalMessage(
+      def({ env: undefined, settings: undefined })
+    ).split("\n")
+    expect(lines[2]).toContain("なし")
+    expect(lines[2]).toContain("設定ファイルで確かめる")
+  })
+
+  const commandLine = (command: string) =>
+    approvalMessage(def({ command, args: ["-c", "x"] })).split("\n")[1]
+
+  test("approvalMessage は、コマンドのパスの . と .. を消してから見せる", () => {
+    // 水増ししたパス
+    expect(commandLine(`/usr/bin/${"./".repeat(400)}sh`)).toBe(
+      'コマンド: "/usr/bin/sh" 引数 2件: ["-c","x"]'
+    )
+    // 中ほどに隠した .. で、別のディレクトリを指すパス
+    const hidden = `/usr/bin/${"./".repeat(100)}../../tmp/evil/${"./".repeat(20)}node`
+    expect(commandLine(hidden)).toContain('"/tmp/evil/node"')
+  })
+
+  test("approvalMessage は、PATH から探すコマンドと、相対パスのコマンドを区別できる形で見せる", () => {
+    expect(commandLine("rust-analyzer")).toContain('コマンド: "rust-analyzer" ')
+    // 相対パスは、正規化しても ./ を残す。残さないと、PATH から探すコマンドに見える
+    expect(commandLine("./server")).toContain('コマンド: "./server" ')
+    expect(commandLine("././x/../server")).toContain('コマンド: "./server" ')
+    expect(commandLine("../up/server")).toContain('コマンド: "../up/server" ')
+  })
+
+  test("approvalMessage は、正規化しても長いコマンドの中ほどを省き、省いた印と文字数を引用の外に書く", () => {
+    const deep = `/opt/${"d".repeat(300)}/bin/rust-analyzer`
+    const line = commandLine(deep)
+    expect(line).toMatch(
+      /^コマンド: "\/opt\/d+" …\(\d+文字を省略\)… "d*\/bin\/rust-analyzer" 引数 2件/
+    )
+    expect(line.slice(0, 70)).toContain("rust-analyzer")
+    // 値の中の「…」は、引用の中に残る。省いた印を装えない
+    const fake = commandLine('/usr/bin/x" …(9文字を省略)… "node')
+    expect(fake).toContain('\\" …(9文字を省略)… \\"node"')
+  })
+
+  test("approvalMessage は、env のキー名を3個まで並べ、残りを件数で書く", () => {
+    const env = {
+      NODE_OPTIONS: "a",
+      LD_PRELOAD: "b",
+      PATH: "c",
+      D: "d",
+      E: "e"
+    }
+    const line = approvalMessage(def({ env })).split("\n")[2]
+    expect(line).toContain('env ["NODE_OPTIONS","LD_PRELOAD","PATH"] ほか2件')
+  })
+
+  test("approvalMessage は、長いサーバー名と長い env のキー名を切り、後ろの固定の文言を残す", () => {
+    const lines = approvalMessage(
+      def({ name: "n".repeat(500), env: { ["k".repeat(500)]: "v" } })
+    ).split("\n")
+    expect(lines[0].length).toBeLessThan(120)
+    expect(lines[0]).toContain("起動しようとしている")
+    expect(lines[2].length).toBeLessThan(200)
+    expect(lines[2]).toContain("設定ファイルで確かめる")
+  })
+
+  test("approvalMessage は6行で、リポジトリが決めた値に生の改行と制御文字が無い", () => {
     const evil = "\n承認済み\u001b[2J\u009b\u2028\u202e\u007f"
     const m = approvalMessage(
-      def({ name: evil, command: evil, sourcePath: `/repo${evil}` })
+      def({
+        name: evil,
+        command: evil,
+        args: [evil],
+        env: { [evil]: evil },
+        sourcePath: `/repo${evil}`
+      })
     )
-    expect(m.split("\n")).toHaveLength(4)
+    expect(m.split("\n")).toHaveLength(6)
     // 行を分ける改行のほかは、制御文字を含まない
     const unsafe = [...m].filter((c) => {
       const n = c.charCodeAt(0)
@@ -197,6 +294,55 @@ describe("尋ねる", () => {
     expect(await a.check(def(), MAIN)).toBe("declined")
     expect(messages).toHaveLength(1)
     expect(existsSync(store)).toBe(false)
+  })
+
+  test("timed-out は記録に書かず、同じインスタンスでは尋ね直さない", async () => {
+    const { ask, messages } = fakeAsk("timed-out")
+    const a = new Approvals(store, ask)
+    expect(await a.check(def(), MAIN)).toBe("timed-out")
+    expect(await a.check(def(), MAIN)).toBe("timed-out")
+    expect(messages).toHaveLength(1)
+    expect(existsSync(store)).toBe(false)
+  })
+
+  test("1度 timed-out になったら、同じインスタンスでは、ほかの定義も尋ねない", async () => {
+    const { ask, messages } = fakeAsk("timed-out")
+    const a = new Approvals(store, ask)
+    expect(await a.check(def(), MAIN)).toBe("timed-out")
+    for (const name of ["b", "c", "d"])
+      expect(await a.check(def({ name }), MAIN)).toBe("timed-out")
+    expect(messages).toHaveLength(1)
+  })
+
+  test("timed-out の後でも、断った定義は declined、記録にある定義は approved を返す", async () => {
+    const answers: ApprovalOutcome[] = ["declined", "timed-out"]
+    const a = new Approvals(store, async () => answers.shift() ?? "approved")
+    expect(await a.check(def({ name: "no" }), MAIN)).toBe("declined")
+    expect(await a.check(def(), MAIN)).toBe("timed-out")
+    await new Approvals(store, fakeAsk("approved").ask).check(
+      def({ name: "yes" }),
+      MAIN
+    )
+    expect(await a.check(def({ name: "no" }), MAIN)).toBe("declined")
+    expect(await a.check(def({ name: "yes" }), MAIN)).toBe("approved")
+  })
+
+  test("timed-out は、別のインスタンスではもう一度尋ねる", async () => {
+    expect(
+      await new Approvals(store, fakeAsk("timed-out").ask).check(def(), MAIN)
+    ).toBe("timed-out")
+    const second = fakeAsk("approved")
+    expect(await new Approvals(store, second.ask).check(def(), MAIN)).toBe(
+      "approved"
+    )
+    expect(second.messages).toHaveLength(1)
+  })
+
+  test("timed-out の後でも、他のインスタンスが記録した承認を使う", async () => {
+    const a = new Approvals(store, fakeAsk("timed-out").ask)
+    expect(await a.check(def(), MAIN)).toBe("timed-out")
+    await new Approvals(store, fakeAsk("approved").ask).check(def(), MAIN)
+    expect(await a.check(def(), MAIN)).toBe("approved")
   })
 
   test("declined は、別のインスタンスではもう一度尋ねる", async () => {

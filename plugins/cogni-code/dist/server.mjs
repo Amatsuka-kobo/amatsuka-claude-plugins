@@ -2435,8 +2435,8 @@ var require_resolve = __commonJS({
       return count;
     }
     __name(countKeys, "countKeys");
-    function getFullPath(resolver, id = "", normalize) {
-      if (normalize !== false)
+    function getFullPath(resolver, id = "", normalize2) {
+      if (normalize2 !== false)
         id = normalizeId(id);
       const p = resolver.parse(id);
       return _getFullPath(resolver, p);
@@ -3920,7 +3920,7 @@ var require_fast_uri = __commonJS({
     "use strict";
     var { normalizeIPv6, removeDotSegments, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, escapePreservingEscapes, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils();
     var { SCHEMES, getSchemeHandler } = require_schemes();
-    function normalize(uri, options) {
+    function normalize2(uri, options) {
       if (typeof uri === "string") {
         uri = /** @type {T} */
         normalizeString(uri, options);
@@ -3930,7 +3930,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    __name(normalize, "normalize");
+    __name(normalize2, "normalize");
     function resolve(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const resolved = resolveComponent(parse3(baseURI, schemelessOptions), parse3(relativeURI, schemelessOptions), schemelessOptions, true);
@@ -4198,7 +4198,7 @@ var require_fast_uri = __commonJS({
     __name(normalizeComparableURI, "normalizeComparableURI");
     var fastUri = {
       SCHEMES,
-      normalize,
+      normalize: normalize2,
       resolve,
       resolveComponent,
       equal,
@@ -37482,7 +37482,7 @@ import { pathToFileURL as pathToFileURL2 } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { dirname, join as join2 } from "node:path";
+import { dirname, join as join2, normalize } from "node:path";
 
 // src/config.ts
 import { constants } from "node:fs";
@@ -37685,14 +37685,14 @@ var SCHEMA_KEYS = /* @__PURE__ */ new Set([
 ]);
 var MAX_ISSUES = 5;
 function shapeReason(error62) {
-  const shown = error62.issues.slice(0, MAX_ISSUES).map((issue2) => {
+  const shown2 = error62.issues.slice(0, MAX_ISSUES).map((issue2) => {
     const where = issue2.path.map(
       (key) => typeof key === "string" && SCHEMA_KEYS.has(key) ? key : "*"
     ).join(".");
     return `${where || "(\u30EB\u30FC\u30C8)"}: ${issue2.message}`;
   });
-  const rest = error62.issues.length - shown.length;
-  return rest > 0 ? `${shown.join("; ")}; \u307B\u304B${rest}\u4EF6` : shown.join("; ");
+  const rest = error62.issues.length - shown2.length;
+  return rest > 0 ? `${shown2.join("; ")}; \u307B\u304B${rest}\u4EF6` : shown2.join("; ");
 }
 __name(shapeReason, "shapeReason");
 async function readConfig(path5, source) {
@@ -37851,11 +37851,48 @@ function displaySafe(json2) {
   );
 }
 __name(displaySafe, "displaySafe");
+var shown = /* @__PURE__ */ __name((value) => displaySafe(JSON.stringify(value)), "shown");
+var clip = /* @__PURE__ */ __name((text, max) => text.length > max ? `${text.slice(0, max)}\u2026` : text, "clip");
+var NAME_CHARS = 40;
+var COMMAND_CHARS = 40;
+var COMMAND_HEAD_CHARS = 12;
+var ENV_KEYS = 3;
+var ENV_KEY_CHARS = 24;
+function shownCommand(command) {
+  let text = command;
+  if (command.includes("/")) {
+    text = normalize(command);
+    if (!text.startsWith("/") && !text.startsWith("..")) text = `./${text}`;
+  }
+  if (text.length <= COMMAND_CHARS) return shown(text);
+  const tail = COMMAND_CHARS - COMMAND_HEAD_CHARS;
+  return `${shown(text.slice(0, COMMAND_HEAD_CHARS))} \u2026(${text.length - COMMAND_CHARS}\u6587\u5B57\u3092\u7701\u7565)\u2026 ${shown(text.slice(-tail))}`;
+}
+__name(shownCommand, "shownCommand");
+function otherFields(def2) {
+  const fields = [];
+  if (def2.env !== void 0) {
+    const keys = Object.keys(def2.env);
+    const head = keys.slice(0, ENV_KEYS).map((k) => clip(k, ENV_KEY_CHARS));
+    const rest = keys.length - head.length;
+    fields.push(`env ${shown(head)}${rest > 0 ? ` \u307B\u304B${rest}\u4EF6` : ""}`);
+  }
+  if (def2.initializationOptions !== void 0)
+    fields.push("initializationOptions \u3042\u308A");
+  if (def2.settings !== void 0) fields.push("settings \u3042\u308A");
+  if (def2.startupTimeout !== void 0)
+    fields.push(`startupTimeout ${Number(def2.startupTimeout)}`);
+  return fields.length === 0 ? "\u306A\u3057" : fields.join("\u3001");
+}
+__name(otherFields, "otherFields");
 function approvalMessage(def2) {
+  const kind = def2.source === "projectLocal" ? "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u500B\u4EBA\u7528\u306E\u8A2D\u5B9A" : "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u8A2D\u5B9A";
   return [
-    "cogni-code: \u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u8A2D\u5B9A\u304C\u3001\u6B21\u306E\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u8D77\u52D5\u3057\u3088\u3046\u3068\u3057\u3066\u3044\u308B\u3002",
-    `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${displaySafe(JSON.stringify(def2.sourcePath ?? ""))}`,
-    `\u30B5\u30FC\u30D0\u30FC\u5B9A\u7FA9: ${displaySafe(canonicalDefinition(def2))}`,
+    `cogni-code: ${kind}\u304C\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC ${shown(clip(def2.name, NAME_CHARS))} \u3092\u8D77\u52D5\u3057\u3088\u3046\u3068\u3057\u3066\u3044\u308B\u3002\u627F\u8A8D\u3059\u308B\u304B\u3002`,
+    `\u30B3\u30DE\u30F3\u30C9: ${shownCommand(def2.command)} \u5F15\u6570 ${def2.args.length}\u4EF6: ${shown(def2.args)}`,
+    `\u307B\u304B\u306E\u9805\u76EE: ${otherFields(def2)}\u3002\u8868\u793A\u304C\u5207\u308C\u3066\u3044\u308B\u5834\u5408\u304C\u3042\u308B\u3002\u5168\u4F53\u306F\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3067\u78BA\u304B\u3081\u308B\u3002`,
+    `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${shown(def2.sourcePath ?? "")}`,
+    `\u30B5\u30FC\u30D0\u30FC\u5B9A\u7FA9\u306E\u5168\u4F53: ${displaySafe(canonicalDefinition(def2))}`,
     "\u627F\u8A8D\u3059\u308B\u3068\u3001\u3053\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u3068\u305D\u306E worktree \u3067\u3001\u3053\u306E\u5B9A\u7FA9\u306E\u30B3\u30DE\u30F3\u30C9\u304C\u8D77\u52D5\u3059\u308B\u3002"
   ].join("\n");
 }
@@ -37883,6 +37920,11 @@ var Approvals = class {
   }
   /** このプロセスで断られた鍵 */
   declined = /* @__PURE__ */ new Set();
+  /**
+   * このプロセスで、ダイアログに上限まで答えが無かったか。
+   * 定義ごとに覚えると、名前だけを変えた定義を並べたリポジトリが、定義の数だけ呼び出しを止められる
+   */
+  absent = false;
   /** 承認されたが、記録に書けなかった鍵 */
   unsaved = /* @__PURE__ */ new Set();
   /** 記録を読んでから答えを記録するまでの間の鍵 */
@@ -37894,6 +37936,7 @@ var Approvals = class {
    * 承認が要らない定義は、尋ねずに "approved" を返す。
    * 記録を読み直し、鍵があれば "approved" を返す。記録への書き込みに失敗した承認は、このインスタンスが覚えていて "approved" を返す。
    * このインスタンスで断られていれば、尋ねずに "declined" を返す。
+   * このインスタンスで1度でも上限まで答えが無かったら、以後はどの定義も尋ねずに "timed-out" を返す。利用者が見ていない間の呼び出しを、何度も止めない。
    * それ以外は、ask に approvalMessage(def) を渡して尋ねる。同じ鍵への同時の呼び出しは、1回の ask の答えを共有する
    */
   async check(def2, mainWorktree) {
@@ -37912,6 +37955,7 @@ var Approvals = class {
     if (Object.hasOwn(store.approved, key)) return "approved";
     if (this.unsaved.has(key)) return "approved";
     if (this.declined.has(key)) return "declined";
+    if (this.absent) return "timed-out";
     return this.askAndRecord(key, def2, mainWorktree);
   }
   async askAndRecord(key, def2, mainWorktree) {
@@ -37922,6 +37966,7 @@ var Approvals = class {
       return "cancelled";
     }
     if (outcome === "declined") this.declined.add(key);
+    if (outcome === "timed-out") this.absent = true;
     if (outcome !== "approved") return outcome;
     const entry = {
       mainWorktree,
@@ -39094,7 +39139,8 @@ ${stderr.text()}`);
 // src/pool.ts
 var SKIP_GUIDE = {
   cancelled: "\u627F\u8A8D\u306E\u7B54\u3048\u3092\u5F97\u3089\u308C\u306A\u304B\u3063\u305F\u3002\u5BFE\u8A71\u306E\u3067\u304D\u308B\u30BB\u30C3\u30B7\u30E7\u30F3\u3067\u3001\u30E1\u30A4\u30F3\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u547C\u3076\u3068\u30C0\u30A4\u30A2\u30ED\u30B0\u304C\u51FA\u308B",
-  declined: "\u5229\u7528\u8005\u304C\u627F\u8A8D\u3092\u65AD\u3063\u305F\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B"
+  declined: "\u5229\u7528\u8005\u304C\u627F\u8A8D\u3092\u65AD\u3063\u305F\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B",
+  "timed-out": "\u627F\u8A8D\u306E\u30C0\u30A4\u30A2\u30ED\u30B0\u306B\u3001\u4E0A\u9650\u307E\u3067\u7B54\u3048\u304C\u7121\u304B\u3063\u305F\u3002\u4EE5\u5F8C\u306F\u3001\u3069\u306E\u5B9A\u7FA9\u3082\u5C0B\u306D\u306A\u3044\u3002\u30C0\u30A4\u30A2\u30ED\u30B0\u304C\u753B\u9762\u306B\u6B8B\u3063\u3066\u3044\u3066\u3082\u3001\u305D\u3053\u3067\u627F\u8A8D\u3057\u3066\u3082\u5C4A\u304B\u306A\u3044\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B"
 };
 function skippedNote({ definition, outcome }) {
   const name = shortJson(definition.name);
@@ -39836,13 +39882,24 @@ var APPROVAL_SCHEMA = {
   },
   required: ["approve"]
 };
-var APPROVAL_TIMEOUT_MS = 6e5;
+var APPROVAL_TIMEOUT_MS = 12e4;
+var REQUEST_TIMEOUT_CODE = -32001;
+function elicitThrough(server) {
+  return (message, timeoutMs) => server.elicitInput(
+    { message, requestedSchema: APPROVAL_SCHEMA },
+    { timeout: timeoutMs }
+  );
+}
+__name(elicitThrough, "elicitThrough");
 function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
   return async (message) => {
     let result;
+    const began = Date.now();
     try {
       result = await elicit(message, timeoutMs);
-    } catch {
+    } catch (err) {
+      if (err?.code === REQUEST_TIMEOUT_CODE && Date.now() - began >= timeoutMs * 0.9)
+        return "timed-out";
       return "cancelled";
     }
     if (result.action === "cancel") return "cancelled";
@@ -39994,16 +40051,16 @@ __name(diagnosticLines, "diagnosticLines");
 function emit(doc, list, room) {
   const lines = [];
   let used = 0;
-  let shown = 0;
+  let shown2 = 0;
   for (const d of list) {
     const next = diagnosticLines(doc, d);
     const length = next.reduce((sum, line) => sum + line.length + 1, 0);
-    if (shown > 0 && used + length > room) break;
+    if (shown2 > 0 && used + length > room) break;
     lines.push(...next);
     used += length;
-    shown++;
+    shown2++;
   }
-  return { lines, shown };
+  return { lines, shown: shown2 };
 }
 __name(emit, "emit");
 function formatResult(doc, result, room) {
@@ -40124,12 +40181,7 @@ async function main() {
     rootsSource(server),
     process.env,
     DEFAULT_TIMINGS,
-    createAsker(
-      (message, timeoutMs) => server.server.elicitInput(
-        { message, requestedSchema: APPROVAL_SCHEMA },
-        { timeout: timeoutMs }
-      )
-    )
+    createAsker(elicitThrough(server.server))
   );
   const diagnostics = new Diagnostics(DEFAULT_TIMINGS);
   server.registerTool(
