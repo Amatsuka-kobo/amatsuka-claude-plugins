@@ -355,7 +355,15 @@ describe("壊れた出力と中断", () => {
     const err = await pending
     expect(Date.now() - began).toBeLessThan(1000)
     expect(err).toBeInstanceOf(StartError)
-    expect(() => process.kill(pid, 0)).toThrow()
+    // シグナルを送った直後は、プロセスがまだ消えていないことがある
+    await until(() => {
+      try {
+        process.kill(pid, 0)
+        return false
+      } catch {
+        return true
+      }
+    })
   })
 
   test("開いている文書が通常のファイルでなくなったら、待たずに didClose を送る", async () => {

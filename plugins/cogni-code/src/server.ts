@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
 import { Context, type RootsSource } from "./context.js"
+import { createAsker } from "./elicit.js"
 import { DEFAULT_TIMINGS } from "./timings.js"
 
 /** MCP の roots/list を、許可ディレクトリの取得元として包む */
@@ -34,8 +35,26 @@ export async function main(): Promise<void> {
     rootsSource(server),
     process.env,
     DEFAULT_TIMINGS,
-    // Task 5 で elicitation につなぐ。それまでは、承認が要る定義を起動しない
-    async () => "cancelled"
+    // 入力は真偽値1つで、既定は偽にする。Enter の連打で承認にならない
+    createAsker((message, timeoutMs) =>
+      server.server.elicitInput(
+        {
+          message,
+          requestedSchema: {
+            type: "object",
+            properties: {
+              approve: {
+                type: "boolean",
+                title: "この言語サーバーの起動を承認する",
+                default: false
+              }
+            },
+            required: ["approve"]
+          }
+        },
+        { timeout: timeoutMs }
+      )
+    )
   )
 
   let stopping = false

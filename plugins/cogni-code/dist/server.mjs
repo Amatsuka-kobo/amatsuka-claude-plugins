@@ -39049,6 +39049,23 @@ var Context = class {
   }
 };
 
+// src/elicit.ts
+var APPROVAL_TIMEOUT_MS = 6e5;
+function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
+  return async (message) => {
+    let result;
+    try {
+      result = await elicit(message, timeoutMs);
+    } catch {
+      return "cancelled";
+    }
+    if (result.action === "cancel") return "cancelled";
+    if (result.action === "decline") return "declined";
+    return result.content?.approve === true ? "approved" : "declined";
+  };
+}
+__name(createAsker, "createAsker");
+
 // src/timings.ts
 var DEFAULT_TIMINGS = {
   startupMs: 6e4,
@@ -39089,8 +39106,26 @@ async function main() {
     rootsSource(server),
     process.env,
     DEFAULT_TIMINGS,
-    // Task 5 で elicitation につなぐ。それまでは、承認が要る定義を起動しない
-    async () => "cancelled"
+    // 入力は真偽値1つで、既定は偽にする。Enter の連打で承認にならない
+    createAsker(
+      (message, timeoutMs) => server.server.elicitInput(
+        {
+          message,
+          requestedSchema: {
+            type: "object",
+            properties: {
+              approve: {
+                type: "boolean",
+                title: "\u3053\u306E\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306E\u8D77\u52D5\u3092\u627F\u8A8D\u3059\u308B",
+                default: false
+              }
+            },
+            required: ["approve"]
+          }
+        },
+        { timeout: timeoutMs }
+      )
+    )
   );
   let stopping = false;
   const shutdown = /* @__PURE__ */ __name(() => {
