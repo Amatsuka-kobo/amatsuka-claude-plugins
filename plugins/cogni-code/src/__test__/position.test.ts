@@ -1,5 +1,11 @@
-import { expect, test } from "vitest"
-import { columnOf, columnsOf } from "../position.js"
+import { describe, expect, test } from "vitest"
+import {
+  columnOf,
+  columnsOf,
+  findSymbol,
+  locate,
+  PositionError
+} from "../position.js"
 
 test("ASCII だけの行では、位置に1を足した値になる", () => {
   expect(columnOf("const a = 1", 0)).toBe(1)
@@ -41,4 +47,109 @@ test("columnsOf は、長い行の多数の位置を、1回の走査で求める
   expect(Date.now() - began).toBeLessThan(500)
   expect(columns[0]).toBe(line.length + 1)
   expect(columns[4999]).toBe(line.length - 4999 + 1)
+})
+
+describe("findSymbol", () => {
+  test("識別子の境界で照合する", () => {
+    expect(findSymbol("const userId = id", "id", "typescript")).toEqual([15])
+  })
+
+  test("前後が識別子の文字なら一致しない", () => {
+    expect(findSymbol("ids id_ 1id", "id", "typescript")).toEqual([])
+  })
+
+  test("同じ行の複数の一致を、左から返す", () => {
+    expect(findSymbol("a(a, a)", "a", "typescript")).toEqual([0, 2, 5])
+  })
+
+  test("日本語の識別子と、日本語の後ろの識別子", () => {
+    expect(findSymbol("const 名前 = 値 + x", "x", "ts")).toEqual([15])
+    expect(findSymbol("const 名前 = 値 + x", "名前", "ts")).toEqual([6])
+  })
+
+  test("サロゲートペアの後ろの位置", () => {
+    const line = `${String.fromCodePoint(0x1f600)} x`
+    expect(findSymbol(line, "x", "ts")).toEqual([3])
+  })
+
+  test("CSS では - も識別子の文字", () => {
+    for (const id of ["css", "scss", "less", "html"])
+      expect(findSymbol("margin-top: top", "top", id), id).toEqual([12])
+    expect(findSymbol("margin-top: top", "top", "typescript")).toEqual([7, 12])
+  })
+
+  test("正規表現の特殊な文字を、文字として扱う", () => {
+    expect(findSymbol("a.b(x) a+b", "a.b", "ts")).toEqual([0])
+    expect(findSymbol("a.b(x) a+b", "a+b", "ts")).toEqual([7])
+  })
+
+  test("記号だけの symbol は、前後が識別子の文字でも一致する", () => {
+    expect(findSymbol("a.b", ".", "ts")).toEqual([1])
+    expect(findSymbol("i++", "++", "ts")).toEqual([1])
+  })
+
+  test("一致は重ならない", () => {
+    expect(findSymbol("+++", "++", "ts")).toEqual([0])
+    expect(findSymbol("aaa", "aa", "ts")).toEqual([])
+  })
+})
+
+describe("locate", () => {
+  const message = (run: () => unknown): string => {
+    try {
+      run()
+    } catch (err) {
+      expect(err).toBeInstanceOf(PositionError)
+      return (err as Error).message
+    }
+    throw new Error("例外が投げられなかった")
+  }
+
+  test("1始まりの行と occurrence を受け取る", () => {
+    expect(locate(["x", "f(a, a)"], 2, "a", 2, "ts")).toEqual({
+      position: { line: 1, character: 5 },
+      matches: 2
+    })
+  })
+
+  test("occurrence を省くと左端", () => {
+    expect(locate(["f(a, a)"], 1, "a", undefined, "ts")).toEqual({
+      position: { line: 0, character: 2 },
+      matches: 2
+    })
+  })
+
+  test("行が範囲外なら、行数を書いたエラー", () => {
+    expect(message(() => locate(["x"], 2, "x", 1, "ts"))).toContain(
+      "2行目は無い。ファイルは1行"
+    )
+  })
+
+  test("末尾の改行でできた空の要素を、行に数えない", () => {
+    expect(message(() => locate(["x", ""], 2, "x", 1, "ts"))).toContain(
+      "ファイルは1行"
+    )
+    expect(message(() => locate([""], 1, "x", 1, "ts"))).toContain(
+      "ファイルは0行"
+    )
+  })
+
+  test("symbol が行に無ければ、行の内容を添えたエラー", () => {
+    const m = message(() => locate(["const a = 1"], 1, "b", 1, "ts"))
+    expect(m).toContain('1行目に "b" は無い')
+    expect(m).toContain("const a = 1")
+  })
+
+  test("occurrence が一致の件数を超えたら、件数と行の内容を添えたエラー", () => {
+    const m = message(() => locate(["a a"], 1, "a", 3, "ts"))
+    expect(m).toContain('"a" は2件')
+    expect(m).toContain("a a")
+  })
+
+  test("エラーに添える行の内容と symbol を、1行にして切る", () => {
+    const long = message(() => locate(["y".repeat(1000)], 1, "b", 1, "ts"))
+    expect(long.length).toBeLessThan(500)
+    const lines = message(() => locate(["a\tb"], 1, "x\ny", 1, "ts"))
+    expect(lines.split("\n")).toHaveLength(2)
+  })
 })
