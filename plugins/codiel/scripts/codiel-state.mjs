@@ -812,12 +812,12 @@ function waitReport(latest, id) {
 }
 function requireStepFile(root, latest, value, spec) {
   const steps = path3.join(path3.dirname(latest.statePath), "steps");
-  const place = `${path3.relative(root, steps)}/<\u5358\u4F4D\u306E\u540D\u524D>/${spec.file}`;
+  const place = `${path3.relative(root, steps)}/${spec.unit ?? "<\u5358\u4F4D\u306E\u540D\u524D>"}/${spec.file}`;
   const hint = `${spec.what}\u3092 ${place} \u306B\u66F8\u3044\u3066\u304B\u3089\u3001--${spec.flag} <\u305D\u306E\u30D1\u30B9> \u3092\u4ED8\u3051\u3066\u547C\u3093\u3067\u304F\u3060\u3055\u3044`;
   if (!value) return fail(`--${spec.flag} \u304C\u5FC5\u8981\u3067\u3059\u3002${hint}`);
   const abs = path3.resolve(root, value);
   const parts = path3.relative(steps, abs).split(path3.sep);
-  if (parts.length !== 2 || parts[0] === ".." || !spec.pattern.test(parts[1] ?? ""))
+  if (!abs.startsWith(steps + path3.sep) || parts.length !== 2 || spec.unit !== null && parts[0] !== spec.unit || !spec.pattern.test(parts[1] ?? ""))
     fail(`--${spec.flag} \u306E\u7F6E\u304D\u5834\u304C\u9055\u3044\u307E\u3059: ${value}\u3002${hint}`);
   let body = "";
   try {
@@ -1410,20 +1410,25 @@ function main(argv, root = process.cwd()) {
     const accepts = STEP_TRANSITIONS[`${step.status}>${to}`];
     if (!accepts)
       fail(`${kind} ${id} \u306F ${step.status} \u304B\u3089 ${to} \u3078\u9077\u79FB\u3067\u304D\u307E\u305B\u3093`);
+    const unit = step.worktree === null ? null : path3.posix.basename(normalizeRel(step.worktree));
     if (step.status === "running" && to === "reviewing")
       requireStepFile(root, latest, flags.report, {
         flag: "report",
         file: "report.md",
         pattern: /^report\.md$/,
-        what: `${kind} ${id} \u306E\u5831\u544A`
+        what: `${kind} ${id} \u306E\u5831\u544A`,
+        unit
       });
-    if (step.status === "reviewing" && to === "merged" && kind !== "test-loop")
+    if (step.status === "reviewing" && to === "merged" && kind !== "test-loop") {
+      const round = step.attempts + 1;
       requireStepFile(root, latest, flags.review, {
         flag: "review",
-        file: "task-review-<\u56DE>.md",
-        pattern: /^task-review-\d+\.md$/,
-        what: `${kind} ${id} \u306E\u30BF\u30B9\u30AF\u30EC\u30D3\u30E5\u30FC\u306E\u7D50\u679C`
+        file: `task-review-${round}.md`,
+        pattern: new RegExp(`^task-review-${round}\\.md$`),
+        what: `${kind} ${id} \u306E\u30BF\u30B9\u30AF\u30EC\u30D3\u30E5\u30FC\u306E\u7D50\u679C(${round} \u56DE\u76EE)`,
+        unit
       });
+    }
     const record = {};
     for (const name of STEP_RECORD_FLAGS) {
       if (!(name in flags)) continue;
