@@ -14,14 +14,21 @@ run は採取の後に report も出す。保存済みの応答は採り直さ�
 --bare を渡すと、プラグインを読み込まず hook も切った素の出力も採り、表に「素」の列を足す。
 題材に "fixture" の欄があると、--prompts の隣の fixtures/<名前>/ を <out>/fixtures/<名前>/ に複製し、その中で採る。
 複製のときに、ファイル名の末尾の .fixture を外す(CLAUDE.md.fixture は CLAUDE.md になる)。
+題材の "prompt" を文字列の配列にすると、1 つのセッションに順に送る複数ターンの題材になる。"plant" を書くと、1 ターン目の応答をその文に差し替えてから残りのターンを送り、残りのターンの応答だけを数える。
 report は応答の本文を <out>/text/<before|after>/<モデル>/<題材>-<回>.txt にも書き出す。
 """
 import argparse
 import json
+import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
+import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -60,9 +67,11 @@ def export_plugin(ref, dest):
     subprocess.run(["tar", "-x", "-C", str(dest), "--strip-components=2"], input=archive.stdout, check=True)
 
 
-def parse_stream(text):
-    """stream-json の出力から、最後の応答の本文と、Skill ツールで japanese-writing を起動したかを取り出す。空の本文は None にする。"""
-    result, skill = None, False
+def parse_stream(text, turns=1):
+    """stream-json の出力から、応答の本文と、Skill ツールで japanese-writing を起動したかを取り出す。
+    複数ターンの題材は、各ターンの応答を空行でつないで 1 本にする。
+    どれかのターンが空か失敗のとき、応答の数が turns と違うときは None にする。"""
+    results, failed, skill = [], False, False
     for line in text.splitlines():
         try:
             event = json.loads(line)
@@ -70,37 +79,143 @@ def parse_stream(text):
             continue
         if not isinstance(event, dict):
             continue
-        if event.get("type") == "result" and not event.get("is_error"):
-            result = event.get("result") or None
+        if event.get("type") == "result":
+            if event.get("is_error") or not event.get("result"):
+                failed = True
+            else:
+                results.append(event["result"])
         message = event.get("message")
         for block in (message.get("content") if isinstance(message, dict) else None) or []:
             if not (isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Skill"):
                 continue
             if "japanese-writing" in json.dumps(block.get("input")):
                 skill = True
-    return result, skill
+    if failed or not results or len(results) != turns:
+        return None, skill
+    return "\n\n".join(results), skill
+
+
+def plant_reply(session, text):
+    """保存したセッションの応答の本文を text に差し替える。
+    本文のブロックが複数あれば最後の 1 つに text を置き、ほかは取り除く。中身が空になった応答のイベントも取り除く。
+    --resume は parentUuid の鎖をたどるので、取り除いたイベントの子は、取り除いたイベントの親につなぎ直す。"""
+    events = [json.loads(line) for line in session.read_text().splitlines() if line.strip()]
+    texts = [
+        (e, b) for e in events if e.get("type") == "assistant"
+        for b in e.get("message", {}).get("content", []) if isinstance(b, dict) and b.get("type") == "text"
+    ]
+    if not texts:
+        return False
+    last = texts[-1][1]
+    last["text"] = text
+    kept, moved = [], {}
+    for e in events:
+        if e.get("parentUuid") in moved:
+            e["parentUuid"] = moved[e["parentUuid"]]
+        if e.get("type") == "assistant":
+            content = e["message"]["content"]
+            e["message"]["content"] = [b for b in content if not (isinstance(b, dict) and b.get("type") == "text") or b is last]
+            if not e["message"]["content"]:
+                if e.get("uuid"):
+                    moved[e["uuid"]] = e.get("parentUuid")
+                continue
+        kept.append(e)
+    session.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in kept))
+    return True
+
+
+def turn_count(prompt, plant):
+    """題材が返すはずの応答の数。plant の題材は 1 ターン目を数えない。"""
+    return len(prompt) - (1 if plant else 0) if isinstance(prompt, list) else 1
+
+
+def converse(cmd, cwd, turns, timeout):
+    """stream-json の入力で、前のターンの応答が返ってから次の依頼文を送る。
+    まとめて送ると、処理中に届いた依頼文が次のターンに合流する。1 ターンごとに timeout 秒を待ち、超えたら止めて TimeoutError を出す。"""
+    proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    lines = queue.Queue()
+
+    def read():
+        for line in proc.stdout:
+            lines.put(line)
+        lines.put(None)
+
+    threading.Thread(target=read, daemon=True).start()
+    out = []
+
+    def wait_for(stop):
+        deadline = time.monotonic() + timeout
+        while True:
+            line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
+            if line is None:
+                return False
+            out.append(line)
+            if stop(line):
+                return True
+
+    def is_result(line):
+        try:
+            return json.loads(line).get("type") == "result"
+        except (ValueError, AttributeError):
+            return False
+
+    try:
+        for t in turns:
+            proc.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": t}}, ensure_ascii=False) + "\n")
+            proc.stdin.flush()
+            if not wait_for(is_result):
+                break
+        proc.stdin.close()
+        wait_for(lambda line: False)
+    except queue.Empty:
+        proc.kill()
+        proc.wait()
+        raise TimeoutError from None
+    except BrokenPipeError:
+        pass
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+    return "".join(out)
+
+
+def config_dir():
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
 def sample(job):
-    path, plugin_dir, cwd, model, prompt, timeout = job
-    if path.exists() and parse_stream(path.read_text())[0]:
+    path, plugin_dir, cwd, model, prompt, plant, timeout = job
+    expected = turn_count(prompt, plant)
+    if path.exists() and parse_stream(path.read_text(), expected)[0]:
         return "skip"
     # plugin_dir が無いのは素の採取で、プラグインを読み込まず hook も切る
     source = ["--plugin-dir", str(plugin_dir)] if plugin_dir else ["--settings", '{"disableAllHooks":true}']
-    cmd = [
-        "claude", "-p", prompt, *source,
-        "--setting-sources", "project",
-        "--strict-mcp-config",
-        "--output-format", "stream-json", "--verbose",
-        "--no-session-persistence",
-        "--model", model,
-    ]
+    base = [*source, "--setting-sources", "project", "--strict-mcp-config", "--model", model]
+    out = ["--output-format", "stream-json", "--verbose", "--no-session-persistence"]
+    sid = str(uuid.uuid4()) if plant else None
     try:
-        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
+        if not isinstance(prompt, list):
+            text = subprocess.run(["claude", "-p", prompt, *base, *out], cwd=cwd, capture_output=True, text=True, timeout=timeout).stdout
+        else:
+            turns, resume = prompt, []
+            if plant:
+                # 1 ターン目を保存して応答を plant に差し替え、残りのターンだけを続けて送る。数えるのは残りのターンの応答である
+                first = subprocess.run(["claude", "-p", turns[0], *base, "--session-id", sid], cwd=cwd, capture_output=True, text=True, timeout=timeout)
+                found = list((config_dir() / "projects").glob(f"*/{sid}.jsonl"))
+                if first.returncode or not found or not plant_reply(found[0], plant):
+                    return "error"
+                turns, resume = turns[1:], ["--resume", sid]
+            text = converse(["claude", "-p", "--input-format", "stream-json", *base, *resume, *out], cwd, turns, timeout)
+    except (subprocess.TimeoutExpired, TimeoutError):
         return "timeout"
-    path.write_text(proc.stdout)
-    return "ok" if parse_stream(proc.stdout)[0] else "error"
+    finally:
+        if sid:
+            for f in (config_dir() / "projects").glob(f"*/{sid}.jsonl"):
+                f.unlink(missing_ok=True)
+    path.write_text(text)
+    return "ok" if parse_stream(text, expected)[0] else "error"
 
 
 def labels(meta):
@@ -126,6 +241,10 @@ def run(args):
     patterns = json.loads(Path(args.patterns).read_text())
     pattern_ids = check_patterns(patterns)
     prompt_ids = check_ids(prompts, "題材")
+    for item in prompts:
+        p = item["prompt"]
+        if not (isinstance(p, str) and p or isinstance(p, list) and p and all(isinstance(t, str) and t for t in p)):
+            sys.exit(f"題材 {item['id']} の prompt は、空でない文字列か、空でない文字列の配列にする")
     # 採取の後で止まらないように、型と目安が指す題材の id を先に確かめる
     for item in patterns:
         if [i for i in scope_ids(item) if i not in prompt_ids]:
@@ -149,6 +268,14 @@ def run(args):
             sys.exit(f"fixture のディレクトリが無い: {source / name}")
     if fixtures:
         meta["fixtures"] = fixtures
+    # plant は 2 ターン以上の依頼文の配列にだけ書ける。1 ターン目の応答をこの文に差し替える
+    plants = {item["id"]: item["plant"] for item in prompts if "plant" in item}
+    for i, text in plants.items():
+        turns = next(item["prompt"] for item in prompts if item["id"] == i)
+        if not (isinstance(text, str) and text and isinstance(turns, list) and len(turns) >= 2):
+            sys.exit(f"題材 {i} の plant は、2 ターン以上の依頼文の配列を持つ題材に、空でない文字列で書く")
+    if plants:
+        meta["plants"] = plants
     if args.bare:
         meta["bare"] = True
     if (out / META).exists():
@@ -183,7 +310,7 @@ def run(args):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     plugin_dir = None if label == "bare" else out / "plugin" / label
                     cwd = out / "fixtures" / fixtures[item["id"]] if item["id"] in fixtures else out / "cwd"
-                    jobs.append((path, plugin_dir, cwd, model, item["prompt"], args.timeout))
+                    jobs.append((path, plugin_dir, cwd, model, item["prompt"], item.get("plant"), args.timeout))
     with ThreadPoolExecutor(args.workers) as pool:
         states = list(pool.map(sample, jobs))
     for state in sorted(set(states)):
@@ -272,10 +399,12 @@ def touten(texts):
     return f"{100 * body.count('、') / chars:.2f}" if chars else "-"
 
 
-def load(out, label):
+def load(out, label, meta):
     texts, skills = [], 0
+    plants = meta.get("plants", {})
     for path in sorted((out / "raw" / label).glob("*/*.jsonl")):
-        text, skill = parse_stream(path.read_text())
+        pid = prompt_id(path)
+        text, skill = parse_stream(path.read_text(), turn_count(meta["prompts"].get(pid, ""), plants.get(pid)))
         if text is None:
             continue
         texts.append((path, text))
@@ -421,7 +550,7 @@ def report(args):
     hide = getattr(args, "before_only", False)
     if hide:
         cols.remove("after")
-    data = {label: load(out, label) for label in cols}
+    data = {label: load(out, label, meta) for label in cols}
     show = getattr(args, "show", None)
     if show:
         if show not in ids:
@@ -484,6 +613,41 @@ def self_check():
     assert parse_stream(json.dumps(other)) == (None, False)
     assert parse_stream(json.dumps({"type": "result", "is_error": True, "result": "x"})) == (None, False)
     assert parse_stream(json.dumps({"type": "result", "result": ""})) == (None, False)
+    two = [json.dumps({"type": "result", "result": r}) for r in ("一つ目です。", "二つ目です。")]
+    assert parse_stream("\n".join(two), 2) == ("一つ目です。\n\n二つ目です。", False)
+    # 応答の数がターンの数と違えば、ターンが合流したか欠けたものとして採れなかった扱いにする
+    assert parse_stream("\n".join(two)) == (None, False)
+    assert parse_stream(two[0], 2) == (None, False)
+    assert parse_stream("\n".join([two[0], json.dumps({"type": "result", "is_error": True})]), 2) == (None, False)
+    assert turn_count("依頼", None) == 1 and turn_count(["a", "b", "c"], None) == 3 and turn_count(["a", "b", "c"], "植える") == 2
+    with tempfile.TemporaryDirectory() as d:
+        session = Path(d) / "s.jsonl"
+        session.write_text("\n".join(json.dumps(e) for e in [
+            {"type": "user", "uuid": "u1", "parentUuid": None, "message": {"content": "質問"}},
+            {"type": "assistant", "uuid": "a1", "parentUuid": "u1", "message": {"content": [{"type": "text", "text": "確認します"}]}},
+            {"type": "assistant", "uuid": "a2", "parentUuid": "a1", "message": {"content": [{"type": "thinking", "thinking": "x"}, {"type": "text", "text": "二つ目"}]}},
+        ]) + "\n")
+        assert plant_reply(session, "前の版です。")
+        # 空になった応答のイベントは取り除き、空の本文のブロックを残さない。鎖は取り除いたイベントの親につなぎ直す
+        events = [json.loads(line) for line in session.read_text().splitlines()]
+        assert [(e["uuid"], e["parentUuid"]) for e in events] == [("u1", None), ("a2", "u1")]
+        assert [b.get("text") for b in events[1]["message"]["content"]] == [None, "前の版です。"]
+        session.write_text(json.dumps({"type": "user", "message": {"content": "質問"}}) + "\n")
+        assert not plant_reply(session, "前の版です。")
+    # converse は前のターンの応答を待ってから次を送る。偽の子プロセスは、届いた依頼文ごとに 1 つ応答を返す
+    child = (
+        "import sys, json\n"
+        "for n, line in enumerate(sys.stdin, 1):\n"
+        "    t = json.loads(line)['message']['content']\n"
+        "    print(json.dumps({'type': 'result', 'result': f'{n}:{t}'}), flush=True)\n"
+    )
+    got = converse([sys.executable, "-c", child], None, ["一", "二", "三"], 10)
+    assert parse_stream(got, 3) == ("1:一\n\n2:二\n\n3:三", False)
+    try:
+        converse([sys.executable, "-c", "import time; time.sleep(30)"], None, ["一"], 1)
+        raise AssertionError("応答が返らない子プロセスで TimeoutError にならなかった")
+    except TimeoutError:
+        pass
 
     text = "結果を確認します。\n設定は、変更しました。\n```\n設定は、コードの中です。\n```\n| 設定は、表の中です。 |\n"
     assert sentences(text) == ["結果を確認します。", "設定は、変更しました。"]

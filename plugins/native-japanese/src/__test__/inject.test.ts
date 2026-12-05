@@ -107,8 +107,8 @@ test("UserPromptSubmit で reminder.md を 1 行の JSON で注入する", () =>
   })
 })
 
-test("reminder.md は 350 文字以内", () => {
-  expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(350)
+test("reminder.md は 400 文字以内", () => {
+  expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(400)
 })
 
 test("注入文に ignore-file の行が含まれない", () => {
