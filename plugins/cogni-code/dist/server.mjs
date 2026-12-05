@@ -38638,24 +38638,29 @@ function taskkillPath(env = process.env) {
   );
 }
 __name(taskkillPath, "taskkillPath");
-var TASKKILL_TIMEOUT_MS = 1e4;
+function taskkillCommand(pid, env = process.env) {
+  return {
+    file: taskkillPath(env),
+    args: ["/pid", String(pid), "/T", "/F"],
+    options: { stdio: "ignore", windowsHide: true }
+  };
+}
+__name(taskkillCommand, "taskkillCommand");
 function launchTaskkill(pid) {
-  return spawn(taskkillPath(), ["/pid", String(pid), "/T", "/F"], {
-    stdio: "ignore",
-    windowsHide: true,
-    // 終わらない taskkill を残さない。打ち切ると、終了コードが null の exit が出る
-    timeout: TASKKILL_TIMEOUT_MS
-  });
+  const { file: file2, args, options } = taskkillCommand(pid);
+  return spawn(file2, args, options);
 }
 __name(launchTaskkill, "launchTaskkill");
 var WindowsTreeKill = class {
-  constructor(target, exited, launch = launchTaskkill) {
+  constructor(target, exited, timeoutMs, launch = launchTaskkill) {
     this.target = target;
     this.exited = exited;
+    this.timeoutMs = timeoutMs;
     this.launch = launch;
   }
   target;
   exited;
+  timeoutMs;
   launch;
   static {
     __name(this, "WindowsTreeKill");
@@ -38675,12 +38680,18 @@ var WindowsTreeKill = class {
     }
     this.running = killer;
     const done = /* @__PURE__ */ __name((worked) => {
+      clearTimeout(timer);
       if (this.running !== killer) return;
       this.running = void 0;
       if (!worked) this.stopTargetOnly();
     }, "done");
-    killer.once("error", () => done(false));
-    killer.once("exit", (code) => done(code === 0));
+    const timer = setTimeout(() => {
+      done(false);
+      killer.kill();
+    }, this.timeoutMs);
+    timer.unref();
+    killer.on("error", () => done(false));
+    killer.on("exit", (code) => done(code === 0));
     killer.unref();
   }
   stopTargetOnly() {
@@ -38796,7 +38807,12 @@ var LanguageServer = class _LanguageServer {
     this.closed = closed;
     this.name = definition.name;
     if (ON_WINDOWS)
-      this.treeKill = new WindowsTreeKill(child, () => this.exitedFlag);
+      this.treeKill = new WindowsTreeKill(
+        child,
+        () => this.exitedFlag,
+        // 停止が待つ1段階の中で、taskkill の失敗を知る
+        timings.stopStepMs
+      );
     child.on("error", () => {
     });
     this.connection = new JsonRpcConnection(

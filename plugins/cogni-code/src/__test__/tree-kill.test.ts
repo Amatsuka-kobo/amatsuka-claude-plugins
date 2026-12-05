@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events"
 import { describe, expect, test } from "vitest"
-import { taskkillPath, WindowsTreeKill } from "../tree-kill.js"
+import { taskkillCommand, taskkillPath, WindowsTreeKill } from "../tree-kill.js"
 
 describe("taskkillPath", () => {
   test("SystemRoot の下の System32 の taskkill.exe を指す", () => {
@@ -33,13 +33,32 @@ describe("taskkillPath", () => {
   })
 })
 
+describe("taskkillCommand", () => {
+  test("pid のプロセスと、その子プロセスを、強制的に終了する引数を作る", () => {
+    const command = taskkillCommand(4242, { SystemRoot: "C:\\Windows" })
+    expect(command.file).toBe("C:\\Windows\\System32\\taskkill.exe")
+    expect(command.args).toEqual(["/pid", "4242", "/T", "/F"])
+    // シェルを経由せず、標準入出力を持たせず、ウィンドウを出さない
+    expect(command.options).toEqual({ stdio: "ignore", windowsHide: true })
+  })
+})
+
 /** 偽の taskkill。終了とエラーを、テストから起こす */
 class FakeKiller extends EventEmitter {
+  killed = 0
   unref(): void {}
+  kill(): boolean {
+    this.killed++
+    return true
+  }
 }
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
 /** 偽の言語サーバーのプロセスと、起動した偽の taskkill を持つ */
-function setup(options: { pid?: number; launchThrows?: boolean } = {}) {
+function setup(
+  options: { pid?: number; launchThrows?: boolean; timeoutMs?: number } = {}
+) {
   const state = { exited: false, killed: 0 }
   const launched: { pid: number; killer: FakeKiller }[] = []
   const target = {
@@ -52,6 +71,7 @@ function setup(options: { pid?: number; launchThrows?: boolean } = {}) {
   const tree = new WindowsTreeKill(
     target,
     () => state.exited,
+    options.timeoutMs ?? 60_000,
     (pid) => {
       if (options.launchThrows) throw new Error("spawn EINVAL")
       const killer = new FakeKiller()
@@ -91,7 +111,6 @@ describe("WindowsTreeKill", () => {
   })
 
   test("taskkill が失敗で終わったら、言語サーバーのプロセスだけを止める", () => {
-    // 0でない終了コードと、上限の時間で打ち切られた場合(終了コードが null)
     for (const code of [1, 128, null]) {
       const s = setup()
       s.tree.kill()
@@ -112,6 +131,32 @@ describe("WindowsTreeKill", () => {
     expect(() => thrown.tree.kill()).not.toThrow()
     expect(thrown.state.killed).toBe(1)
     expect(thrown.launched).toHaveLength(0)
+  })
+
+  test("taskkill が上限の時間で終わらなければ、taskkill を止めて、言語サーバーのプロセスだけを止める", async () => {
+    const s = setup({ timeoutMs: 30 })
+    s.tree.kill()
+    await sleep(15)
+    expect(s.state.killed).toBe(0)
+    expect(s.launched[0].killer.killed).toBe(0)
+    await sleep(60)
+    expect(s.launched[0].killer.killed).toBe(1)
+    expect(s.state.killed).toBe(1)
+    // 記録は消えていて、次の試みは taskkill を起動する
+    s.tree.kill()
+    expect(s.launched).toHaveLength(2)
+    // 打ち切った taskkill の、遅れた終了では、もう1度は止めない
+    s.launched[0].killer.emit("exit", null)
+    expect(s.state.killed).toBe(1)
+  })
+
+  test("taskkill が上限の時間より前に終われば、打ち切らない", async () => {
+    const s = setup({ timeoutMs: 30 })
+    s.tree.kill()
+    s.launched[0].killer.emit("exit", 0)
+    await sleep(60)
+    expect(s.launched[0].killer.killed).toBe(0)
+    expect(s.state.killed).toBe(0)
   })
 
   test("言語サーバーが終了した後は、taskkill を起動せず、プロセスも止めない", () => {
@@ -141,6 +186,15 @@ describe("WindowsTreeKill", () => {
     first.emit("error", new Error("late"))
     s.tree.kill()
     expect(s.launched).toHaveLength(2)
+  })
+
+  test("taskkill が error を2度出しても、例外にならない", () => {
+    const s = setup()
+    s.tree.kill()
+    const killer = s.launched[0].killer
+    killer.emit("error", new Error("first"))
+    expect(() => killer.emit("error", new Error("second"))).not.toThrow()
+    expect(s.state.killed).toBe(1)
   })
 
   test("pid が無ければ、何もしない", () => {

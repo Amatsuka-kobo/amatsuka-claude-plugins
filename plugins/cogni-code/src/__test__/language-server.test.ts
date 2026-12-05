@@ -374,15 +374,17 @@ describe("言語サーバーが起動した子プロセス", () => {
     await until(() => !alive(pid), 5000)
   })
 
-  test("自分で終了した言語サーバーの子プロセスも残らない", async () => {
-    // Windows では、言語サーバーが先に終了すると、残った子プロセスを止められない
-    if (process.platform === "win32") return
-    const e = await start(["--spawn-child"])
-    const pid = await childOf(e)
-    e.server.notify("$/test/exit", null)
-    await e.server.exited
-    await until(() => !alive(pid), 5000)
-  })
+  // Windows では、言語サーバーが先に終了すると、残った子プロセスを止められない
+  test.skipIf(process.platform === "win32")(
+    "自分で終了した言語サーバーの子プロセスも残らない",
+    async () => {
+      const e = await start(["--spawn-child"])
+      const pid = await childOf(e)
+      e.server.notify("$/test/exit", null)
+      await e.server.exited
+      await until(() => !alive(pid), 5000)
+    }
+  )
 
   // Linux と macOS では、起動の失敗の処理が止めなくても、終了の後の処理が子プロセスを止める。
   // 起動の失敗の処理だけを確かめられるのは、Windows である

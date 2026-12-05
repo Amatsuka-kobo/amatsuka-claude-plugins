@@ -14,26 +14,35 @@ export function taskkillPath(env: NodeJS.ProcessEnv = process.env): string {
   )
 }
 
-/** 止める相手のプロセス。kill は、そのプロセスだけを止める */
-type Target = { pid?: number | undefined; kill(): boolean }
-/** 起動した taskkill。exit と error のどちらかを、1度だけ出す */
-type Killer = {
-  once(event: "exit", listener: (code: number | null) => void): unknown
-  once(event: "error", listener: (err: Error) => void): unknown
-  unref(): void
+/** pid のプロセスと、そこから親子でたどれるプロセスを、強制的に終了する taskkill の起動の仕方 */
+export function taskkillCommand(
+  pid: number,
+  env: NodeJS.ProcessEnv = process.env
+): {
+  file: string
+  args: string[]
+  options: { stdio: "ignore"; windowsHide: true }
+} {
+  return {
+    file: taskkillPath(env),
+    args: ["/pid", String(pid), "/T", "/F"],
+    options: { stdio: "ignore", windowsHide: true }
+  }
 }
 
-/** taskkill が終わらないときに、打ち切るまでの時間 */
-const TASKKILL_TIMEOUT_MS = 10_000
+/** 止める相手のプロセス。kill は、そのプロセスだけを止める */
+type Target = { pid?: number | undefined; kill(): boolean }
+/** 起動した taskkill */
+type Killer = {
+  on(event: "exit", listener: (code: number | null) => void): unknown
+  on(event: "error", listener: (err: Error) => void): unknown
+  unref(): void
+  kill(): boolean
+}
 
-/** pid のプロセスと、そこから親子でたどれるプロセスを、強制的に終了する taskkill を起動する */
 function launchTaskkill(pid: number): Killer {
-  return spawn(taskkillPath(), ["/pid", String(pid), "/T", "/F"], {
-    stdio: "ignore",
-    windowsHide: true,
-    // 終わらない taskkill を残さない。打ち切ると、終了コードが null の exit が出る
-    timeout: TASKKILL_TIMEOUT_MS
-  })
+  const { file, args, options } = taskkillCommand(pid)
+  return spawn(file, args, options)
 }
 
 /**
@@ -48,6 +57,8 @@ export class WindowsTreeKill {
     private readonly target: Target,
     /** 止める相手が、終了していれば true */
     private readonly exited: () => boolean,
+    /** taskkill が終わらないときに、打ち切るまでの時間。呼び出し元が停止を待つ1段階の時間に合わせる */
+    private readonly timeoutMs: number,
     private readonly launch: (pid: number) => Killer = launchTaskkill
   ) {}
 
@@ -68,13 +79,21 @@ export class WindowsTreeKill {
     this.running = killer
     /** taskkill が終わった。働かなかったなら、相手のプロセスだけを止める。子プロセスは残る */
     const done = (worked: boolean) => {
-      // 新しい taskkill の記録を、古い taskkill の遅れたイベントで消さない
+      clearTimeout(timer)
+      // 新しい taskkill の記録を、古い taskkill の遅れたイベントで消さない。打ち切った後の終了も、ここで戻る
       if (this.running !== killer) return
       this.running = undefined
       if (!worked) this.stopTargetOnly()
     }
-    killer.once("error", () => done(false))
-    killer.once("exit", (code) => done(code === 0))
+    // 終わらない taskkill を残さない。プロセスの終了を妨げないように、unref する
+    const timer = setTimeout(() => {
+      done(false)
+      killer.kill()
+    }, this.timeoutMs)
+    timer.unref()
+    // error は、1つの taskkill が2度出すことがある。受ける先を外さない
+    killer.on("error", () => done(false))
+    killer.on("exit", (code) => done(code === 0))
     killer.unref()
   }
 

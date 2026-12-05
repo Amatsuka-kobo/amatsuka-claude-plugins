@@ -219,7 +219,12 @@ export class LanguageServer {
   ) {
     this.name = definition.name
     if (ON_WINDOWS)
-      this.treeKill = new WindowsTreeKill(child, () => this.exitedFlag)
+      this.treeKill = new WindowsTreeKill(
+        child,
+        () => this.exitedFlag,
+        // 停止が待つ1段階の中で、taskkill の失敗を知る
+        timings.stopStepMs
+      )
     // 起動の後の error を、受ける先が無いままにしない。プロセスを止める処理の失敗でも、error が出る
     child.on("error", () => {})
     this.connection = new JsonRpcConnection(
