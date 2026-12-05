@@ -61,7 +61,8 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
   }, 180000)
 
   test("npm で入れた実物の言語サーバーを、名前だけのコマンドで起動して、止める", async () => {
-    const bin = npmInstall("typescript-language-server", "typescript")
+    // TypeScript 7 は tsserver.js を持たず、typescript-language-server が使えない
+    const bin = npmInstall("typescript-language-server", "typescript@5")
     // 言語サーバーは、ワークスペースの node_modules から TypeScript を探す
     const root = path.dirname(path.dirname(bin))
     const definition: ServerDefinition = {
