@@ -74,6 +74,15 @@ function descendants(pid: number): Process[] {
   return found
 }
 
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function until(cond: () => boolean, ms: number): Promise<boolean> {
   const deadline = Date.now() + ms
   while (!cond()) {
@@ -151,15 +160,22 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
       children.filter(isTsserver).length,
       children.map((p) => p.commandLine).join("\n")
     ).toBeGreaterThan(0)
+    // 止めた後の検査は、コマンドラインの中の、一時ディレクトリの名前に頼る。tsserver のコマンドラインが、その名前を含むことを、先に確かめる
+    const marker = path.basename(root).toLowerCase()
+    const named = (p: Process) => p.commandLine.toLowerCase().includes(marker)
+    const tsservers = children.filter(isTsserver)
+    expect(tsservers.filter(named), tsservers[0]?.commandLine).toEqual(
+      tsservers
+    )
     await server.stop()
     expect(server.hasExited).toBe(true)
-    // 止めた後に、このワークスペースのプロセスが、1つも残らない。
-    // コマンドラインに、一時ディレクトリの名前を含むプロセスを数える。親子の関係が切れたプロセスも、見つかる
-    const marker = path.basename(root)
-    const leftovers = () =>
-      processes().filter((p) => p.commandLine.includes(marker))
+    // 止めた後に、このワークスペースのプロセスが、1つも残らない。親子の関係が切れたプロセスも、見つかる
+    const leftovers = () => processes().filter(named)
     await until(() => leftovers().length === 0, 15000)
     expect(leftovers().map((p) => p.commandLine)).toEqual([])
+    // コマンドラインに名前の入らない子孫も、残らない
+    await until(() => !children.some((p) => alive(p.pid)), 10000)
+    expect(children.filter((p) => alive(p.pid))).toEqual([])
     // 強制的に終了した後も、同じワークスペースで起動し直せる
     const again = await LanguageServer.start(
       definition,
