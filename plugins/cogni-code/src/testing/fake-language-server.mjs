@@ -34,9 +34,16 @@ for (let i = 1; i <= stderrLines; i++) writeSync(2, `line ${i}\n`)
 const stderrBytes = Number(values("stderr-bytes")[0] ?? 0)
 for (let rest = stderrBytes; rest > 0; rest -= 65536) writeSync(2, "x".repeat(Math.min(rest, 65536)))
 log({ boot: { pid: process.pid, cwd: process.cwd(), env: process.env } })
-// --spawn-child: 何もせずに動き続ける子プロセスを起動して、その pid をログに書く。標準入出力は持たせない
+// --spawn-child: 何もせずに動き続ける子プロセスを起動して、その pid をログに書く。標準入出力は持たせない。
+// Windows の Node.js は、起動した子プロセスを、自分の終了と一緒に終了させる。Node.js でない言語サーバーの子プロセスは、
+// 親が終了しても残る。その場合を再現するために、Windows では、親の終了に縛られない形(detached)で起動する。
+// Linux と macOS では、同じプロセスグループに置く
 if (has("spawn-child")) {
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" })
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    stdio: "ignore",
+    detached: process.platform === "win32",
+    windowsHide: true
+  })
   log({ child: { pid: child.pid } })
 }
 
