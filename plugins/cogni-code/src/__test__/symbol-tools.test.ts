@@ -893,9 +893,11 @@ describe("call_hierarchy", () => {
     expect(lines.filter((l) => l.startsWith(`${NONE_PATH}:1:1 `))).toHaveLength(
       100
     )
+    // 呼び出しの位置の行は、字下げ・パス・行・列だけである
+    const site = `    ${NONE_PATH}:`
     expect(
       lines.filter(
-        (l) => l.startsWith(`    ${NONE_PATH}:`) && /:\d+:1$/.test(l)
+        (l) => l.startsWith(site) && /^\d+:1$/.test(l.slice(site.length))
       )
     ).toHaveLength(5)
     expect(lines).toContain("    …ほか3件")

@@ -471,7 +471,15 @@ test("結果の合計が上限を超えたら、後のファイルは診断を�
   // 1件目の結果が上限を超えたら、2件目から省く。超えなければ、2件目を最低限の長さまで載せて、3件目から省く。
   // どちらになるかは、結果に書くパスの長さで変わる
   const diagnosed = sections.length - 1
-  expect([1, 2]).toContain(diagnosed)
+  // 2件目を取るかは、1件目の結果が上限を超えたかで決まる
+  expect(diagnosed).toBe(sections[0].length > MAX_OUTPUT_CHARS ? 1 : 2)
+  // 1件目に載せた診断の長さの合計は、上限を超えない。見出しの行と、末尾の「ほか」の行は数えない
+  const first = sections[0].split("\n")
+  const shown = first.slice(first.findIndex((l) => /^\d+件/.test(l)) + 1, -1)
+  expect(shown.length).toBeGreaterThan(0)
+  expect(shown.reduce((sum, l) => sum + l.length + 1, 0)).toBeLessThanOrEqual(
+    MAX_OUTPUT_CHARS
+  )
   expect(sections[0].split("\n")[0]).toBe(files[0])
   expect(sections[0].split("\n").at(-1)).toMatch(/^ほか\d+件/)
   if (diagnosed === 2) expect(sections[1].split("\n")[0]).toBe(files[1])

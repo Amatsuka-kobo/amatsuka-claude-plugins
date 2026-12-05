@@ -420,17 +420,20 @@ describe("locationLines", () => {
     expect(content.endsWith("…")).toBe(true)
   })
 
-  // Windows では、改行を含む名前のファイルを作れない
-  test.skipIf(process.platform === "win32")(
-    "パスが行を分ける文字を含むなら、JSON の形にする",
-    async () => {
-      const { doc, reader } = open("x", "a\nb.txt")
-      const text = await positionText(reader, doc.uri, {
-        line: 0,
-        character: 0
-      })
-      expect(text).not.toContain("\n")
-      expect(text.endsWith(":1:1")).toBe(true)
-    }
-  )
+  test("パスが行を分ける文字を含むなら、JSON の形にする", async () => {
+    // Windows では、改行を含む名前のファイルを作れない。開いている文書の位置は、ディスクを読まずに書くので、ファイルを作らない
+    const file = path.join(mkdir(), "a\nb.txt")
+    const doc = {
+      file,
+      uri: pathToFileURL(file).href,
+      text: "x",
+      lines: ["x"]
+    } as OpenDocument
+    const text = await positionText(new LineReader(doc), doc.uri, {
+      line: 0,
+      character: 0
+    })
+    expect(text).not.toContain("\n")
+    expect(text.endsWith(":1:1")).toBe(true)
+  })
 })
