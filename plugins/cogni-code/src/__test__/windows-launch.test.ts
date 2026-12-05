@@ -127,11 +127,11 @@ describe("planWindowsLaunch", () => {
     })
   })
 
-  test(".cmd の隣に node.exe があれば、それを使う", () => {
+  test(".cmd の隣に node.exe があれば、探す場所の先頭の node より、それを使う", () => {
     expect(
       planWindowsLaunch(
         "semver",
-        PATH,
+        ["C:\\node", "C:\\npm"],
         ROOT,
         io({
           "C:\\npm\\semver.cmd": NPM_SHIM,
