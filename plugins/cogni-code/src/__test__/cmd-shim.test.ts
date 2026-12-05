@@ -3,12 +3,18 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterAll, describe, expect, test } from "vitest"
+import type { ServerDefinition } from "../config.js"
+import { LanguageServer } from "../language-server.js"
+import { DEFAULT_TIMINGS } from "../timings.js"
+import { shimTarget } from "../windows-command.js"
 import { RM } from "./helpers/rm.js"
 
 const ON_CI_WINDOWS = process.platform === "win32" && !!process.env.CI
 const dirs: string[] = []
+const started: LanguageServer[] = []
 
-afterAll(() => {
+afterAll(async () => {
+  await Promise.all(started.map((server) => server.stop()))
   for (const dir of dirs) fs.rmSync(dir, RM)
 })
 
@@ -21,44 +27,63 @@ const npmCli = path.join(
   "npm-cli.js"
 )
 
-// パッケージマネージャーが作る .cmd の中身を、Windows のランナーで実測する
-describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーの .cmd の実測", () => {
-  test("pnpm が作る .cmd", () => {
+/** 一時ディレクトリに、npm でパッケージを入れる。node_modules/.bin を返す */
+function npmInstall(...packages: string[]): string {
+  const dir = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cogni-shim-"))
+  )
+  dirs.push(dir)
+  fs.writeFileSync(path.join(dir, "package.json"), '{"private":true}')
+  execFileSync(
+    process.execPath,
+    [npmCli, "install", "--no-audit", "--no-fund", ...packages],
+    { cwd: dir, stdio: "pipe", timeout: 150000 }
+  )
+  return path.join(dir, "node_modules", ".bin")
+}
+
+// パッケージマネージャーが作る .cmd を、Windows のランナーで作って確かめる。ネットワークを使う
+describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd", () => {
+  test("pnpm が作る .cmd から、スクリプトを読める", () => {
     const bin = path.resolve("node_modules", ".bin")
     const name = fs.readdirSync(bin).find((entry) => /^tsc\.cmd$/i.test(entry))
     expect(name).toBeDefined()
-    console.info(
-      `[pnpm shim] ${name}\n${fs.readFileSync(path.join(bin, name ?? ""), "utf8")}\n[end]`
-    )
+    const text = fs.readFileSync(path.join(bin, name ?? ""), "utf8")
+    expect(shimTarget(text), text).toBe("..\\typescript\\bin\\tsc")
   })
 
-  test("npm が作る .cmd", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cogni-shim-"))
-    dirs.push(dir)
-    fs.writeFileSync(path.join(dir, "package.json"), '{"private":true}')
-    execFileSync(
-      process.execPath,
-      [npmCli, "install", "--no-audit", "--no-fund", "semver"],
-      { cwd: dir, stdio: "pipe", timeout: 100000 }
+  test("npm が作る .cmd から、スクリプトを読める。.cmd は、そのままでは起動できない", () => {
+    const bin = npmInstall("semver")
+    const shim = path.join(bin, "semver.cmd")
+    const text = fs.readFileSync(shim, "utf8")
+    expect(shimTarget(text), text).toBe("..\\semver\\bin\\semver.js")
+    expect(() => execFileSync(shim, ["1.2.3"])).toThrow(/EINVAL/)
+  }, 180000)
+
+  test("npm で入れた実物の言語サーバーを、名前だけのコマンドで起動して、止める", async () => {
+    const bin = npmInstall("typescript-language-server", "typescript")
+    const root = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "cogni-tsls-"))
     )
-    const bin = path.join(dir, "node_modules", ".bin")
-    console.info(`[npm bin] ${fs.readdirSync(bin).join(" ")}`)
-    console.info(
-      `[npm shim]\n${fs.readFileSync(path.join(bin, "semver.cmd"), "utf8")}\n[end]`
-    )
-    // そのまま起動できるかも、記録する
-    for (const [label, run] of [
-      [
-        "spawn .cmd",
-        () => execFileSync(path.join(bin, "semver.cmd"), ["1.2.3"])
-      ],
-      ["spawn 名前", () => execFileSync("semver", ["1.2.3"], { cwd: bin })]
-    ] as const) {
-      try {
-        console.info(`[${label}] ok ${String(run()).trim()}`)
-      } catch (err) {
-        console.info(`[${label}] ${(err as NodeJS.ErrnoException).code}`)
-      }
+    dirs.push(root)
+    const definition: ServerDefinition = {
+      name: "typescript",
+      command: "typescript-language-server",
+      args: ["--stdio"],
+      extensionToLanguage: { ".ts": "typescript" },
+      env: { PATH: [bin, path.dirname(process.execPath)].join(path.delimiter) },
+      source: "user"
     }
-  }, 120000)
+    const server = await LanguageServer.start(
+      definition,
+      root,
+      DEFAULT_TIMINGS,
+      { preferLocalBin: false }
+    )
+    started.push(server)
+    expect(server.hasExited).toBe(false)
+    expect(server.capabilities.hoverProvider).toBeTruthy()
+    await server.stop()
+    expect(server.hasExited).toBe(true)
+  }, 240000)
 })

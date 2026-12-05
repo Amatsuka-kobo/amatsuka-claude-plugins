@@ -37836,7 +37836,7 @@ function languageIdOf(def2, file2) {
 __name(languageIdOf, "languageIdOf");
 
 // src/windows-command.ts
-import { statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { win32 } from "node:path";
 function isBareName(command) {
   return !/[\\/:]/.test(command);
@@ -37855,12 +37855,13 @@ var isRegularFile = /* @__PURE__ */ __name((file2) => {
     return false;
   }
 }, "isRegularFile");
-var EXTENSIONS = [".com", ".exe"];
-function findOnPath(command, searchPath, isFile = isRegularFile) {
+var EXECUTABLES = [".com", ".exe"];
+var LAUNCHABLES = [".com", ".exe", ".bat", ".cmd"];
+function findOnPath(command, searchPath, isFile = isRegularFile, extensions = EXECUTABLES) {
   if (!isBareName(command) || command === "") return void 0;
   const names = [
     ...win32.extname(command) === "" ? [] : [command],
-    ...EXTENSIONS.map((ext) => command + ext)
+    ...extensions.map((ext) => command + ext)
   ];
   for (const dir of searchPath) {
     if (!isFixed(dir)) continue;
@@ -37872,6 +37873,54 @@ function findOnPath(command, searchPath, isFile = isRegularFile) {
   return void 0;
 }
 __name(findOnPath, "findOnPath");
+var SHIM_LAUNCH = /^(?:@|endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & )?(?:"%_prog%"|"%~dp0\\node\.exe"|"%dp0%\\node\.exe"|node)\s+"%(?:~dp0|dp0%)\\([^"%]+)"\s+%\*$/;
+function shimTarget(text2) {
+  const lines = text2.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.includes("%*"));
+  const targets = new Set(
+    lines.map((line) => SHIM_LAUNCH.exec(line)?.[1])
+  );
+  if (targets.size !== 1) return void 0;
+  return [...targets][0];
+}
+__name(shimTarget, "shimTarget");
+var MAX_SHIM_BYTES = 64 * 1024;
+var readSmallText = /* @__PURE__ */ __name((file2) => {
+  let fd;
+  try {
+    fd = openSync(file2, "r");
+    const buffer = Buffer.alloc(MAX_SHIM_BYTES + 1);
+    const length = readSync(fd, buffer, 0, buffer.length, 0);
+    return length > MAX_SHIM_BYTES ? "" : buffer.subarray(0, length).toString("utf8");
+  } catch {
+    return void 0;
+  } finally {
+    if (fd !== void 0) closeSync(fd);
+  }
+}, "readSmallText");
+function planWindowsLaunch(command, searchPath, root, io = { isFile: isRegularFile, readText: readSmallText }) {
+  let file2 = command;
+  if (isBareName(command)) {
+    const found = findOnPath(command, searchPath, io.isFile, LAUNCHABLES);
+    if (found === void 0) return { failure: "not-found", detail: command };
+    file2 = found;
+  }
+  if (!/\.(?:cmd|bat)$/i.test(file2)) return { file: file2, args: [] };
+  const script = win32.resolve(root, file2);
+  const text2 = io.readText(script);
+  if (text2 === void 0) return { failure: "not-found", detail: command };
+  const target = shimTarget(text2);
+  if (target === void 0)
+    return {
+      failure: "unsupported-script",
+      detail: `${script} \u306F\u3001npm\u30FBpnpm\u30FByarn \u304C\u4F5C\u308B\u5F62\u306E .cmd \u3067\u306F\u306A\u3044\u3002.cmd \u3068 .bat \u306F\u3001\u30B7\u30A7\u30EB\u3092\u901A\u3055\u305A\u306B\u8D77\u52D5\u3067\u304D\u306A\u3044\u3002\u6307\u3057\u3066\u3044\u308B\u5B9F\u884C\u30D5\u30A1\u30A4\u30EB\u304B\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u3001\u30B3\u30DE\u30F3\u30C9\u306B\u66F8\u304F`
+    };
+  const dir = win32.dirname(script);
+  const beside = win32.join(dir, "node.exe");
+  const node2 = io.isFile(beside) ? beside : findOnPath("node", searchPath, io.isFile);
+  if (node2 === void 0) return { failure: "not-found", detail: "node" };
+  return { file: node2, args: [win32.resolve(dir, target)] };
+}
+__name(planWindowsLaunch, "planWindowsLaunch");
 
 // src/approval.ts
 function approvalKey(mainWorktree, def2) {
@@ -39028,11 +39077,17 @@ var LanguageServer = class _LanguageServer {
         "untrusted-path",
         "\u30B3\u30DE\u30F3\u30C9\u304C\u3001\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u4E2D\u3092\u6307\u3057\u5F97\u308B\u30D1\u30B9\u3067\u3042\u308B\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u3068\u305D\u306E worktree \u3067\u3060\u3051\u8D77\u52D5\u3059\u308B\u3002\u307B\u304B\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3067\u3082\u4F7F\u3046\u306B\u306F\u3001\u540D\u524D\u304B\u7D76\u5BFE\u30D1\u30B9\u3067\u66F8\u304F"
       );
-    const command = ON_WINDOWS && isBareName(definition.command) ? findOnPath(definition.command, searchPath) : definition.command;
-    if (command === void 0) throw fail("not-found", definition.command);
+    let file2 = definition.command;
+    let args = definition.args;
+    if (ON_WINDOWS) {
+      const plan = planWindowsLaunch(definition.command, searchPath, root);
+      if ("failure" in plan) throw fail(plan.failure, plan.detail);
+      file2 = plan.file;
+      args = [...plan.args, ...definition.args];
+    }
     let child;
     try {
-      child = spawn2(command, definition.args, {
+      child = spawn2(file2, args, {
         cwd: root,
         // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける。
         // Windows には、プロセスグループへのシグナルが無い。別のコンソールも開かせない

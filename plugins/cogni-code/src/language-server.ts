@@ -8,22 +8,19 @@ import { JsonRpcConnection, JsonRpcError, METHOD_NOT_FOUND } from "./jsonrpc.js"
 import { localFileOf, readRegularFile } from "./read-file.js"
 import type { Timings } from "./timings.js"
 import { WindowsTreeKill } from "./tree-kill.js"
-import {
-  findOnPath,
-  isBareName,
-  pointsIntoWorkspace
-} from "./windows-command.js"
+import { planWindowsLaunch, pointsIntoWorkspace } from "./windows-command.js"
 
 export type StartFailure =
   | "not-found"
   | "untrusted-path"
+  | "unsupported-script"
   | "exited"
   | "initialize-error"
   | "timeout"
 
 /**
  * 言語サーバーを起動できなかった。detail は failure ごとに次の内容になる。
- * not-found はコマンド名。untrusted-path は起動しない理由。exited と timeout は標準エラー出力の末尾20行。
+ * not-found はコマンド名。untrusted-path と unsupported-script は起動しない理由。exited と timeout は標準エラー出力の末尾20行。
  * initialize-error は initialize のエラーの文面、改行、標準エラー出力の末尾20行。
  */
 export class StartError extends Error {
@@ -286,15 +283,18 @@ export class LanguageServer {
         "コマンドが、ワークスペースの中を指し得るパスである。セッションのリポジトリとその worktree でだけ起動する。ほかのワークスペースでも使うには、名前か絶対パスで書く"
       )
     // Windows は、名前だけのコマンドを、カレントディレクトリ(ワークスペースのルート)からも探す。
-    // OS に探させず、探す場所から自分で探して、絶対パスで起動する
-    const command =
-      ON_WINDOWS && isBareName(definition.command)
-        ? findOnPath(definition.command, searchPath)
-        : definition.command
-    if (command === undefined) throw fail("not-found", definition.command)
+    // OS に探させず、探す場所から自分で探して、絶対パスで起動する。.cmd は、指すスクリプトを node で起動する
+    let file = definition.command
+    let args = definition.args
+    if (ON_WINDOWS) {
+      const plan = planWindowsLaunch(definition.command, searchPath, root)
+      if ("failure" in plan) throw fail(plan.failure, plan.detail)
+      file = plan.file
+      args = [...plan.args, ...definition.args]
+    }
     let child: ReturnType<typeof spawn>
     try {
-      child = spawn(command, definition.args, {
+      child = spawn(file, args, {
         cwd: root,
         // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける。
         // Windows には、プロセスグループへのシグナルが無い。別のコンソールも開かせない
