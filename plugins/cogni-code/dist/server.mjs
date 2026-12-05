@@ -7293,7 +7293,7 @@ var require_dist = __commonJS({
 });
 
 // src/server.ts
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/helpers/util.js
 var util;
@@ -38380,7 +38380,7 @@ __name(changedFiles, "changedFiles");
 import { spawn as spawn2 } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path4 from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 // src/jsonrpc.ts
 var JsonRpcError = class extends Error {
@@ -38591,6 +38591,7 @@ var JsonRpcConnection = class {
 // src/read-file.ts
 import { constants as constants2 } from "node:fs";
 import fs2 from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 var NotRegularFileError = class extends Error {
   static {
     __name(this, "NotRegularFileError");
@@ -38600,22 +38601,31 @@ var NotRegularFileError = class extends Error {
     this.name = "NotRegularFileError";
   }
 };
+function localFileOf(uri, windows = process.platform === "win32") {
+  if (!uri.startsWith("file:")) return void 0;
+  try {
+    const file2 = fileURLToPath(uri, { windows });
+    return file2.startsWith("\\\\") ? void 0 : file2;
+  } catch {
+    return void 0;
+  }
+}
+__name(localFileOf, "localFileOf");
 async function readRegularFile(file2) {
   let handle;
   try {
     handle = await fs2.open(
       file2,
-      constants2.O_RDONLY | constants2.O_NOFOLLOW | constants2.O_NONBLOCK
+      constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0) | (constants2.O_NONBLOCK ?? 0)
     );
     const opened = await handle.stat({ bigint: true });
     if (!opened.isFile()) {
       throw new NotRegularFileError(file2, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044");
     }
-    const now = await fs2.stat(file2, { bigint: true });
-    if (await fs2.realpath(file2) !== file2 || now.dev !== opened.dev || now.ino !== opened.ino) {
-      throw new NotRegularFileError(file2, "\u78BA\u304B\u3081\u305F\u5F8C\u306B\u3001\u5225\u306E\u3082\u306E\u306B\u66FF\u308F\u3063\u305F");
-    }
-    return (await handle.readFile()).toString("utf8");
+    await verifyOpened(file2, handle, opened);
+    const text2 = (await handle.readFile()).toString("utf8");
+    await verifyOpened(file2, handle, opened);
+    return text2;
   } catch (err) {
     if (err instanceof NotRegularFileError) throw err;
     const reason = err instanceof Error ? err.message : String(err);
@@ -38625,6 +38635,15 @@ async function readRegularFile(file2) {
   }
 }
 __name(readRegularFile, "readRegularFile");
+async function verifyOpened(file2, handle, opened) {
+  const now = await fs2.stat(file2, { bigint: true });
+  const same = now.dev === opened.dev && now.ino === opened.ino && await fs2.realpath(file2) === file2 && // 上の2つは、別々の時点のパスを見る。間で親のディレクトリを戻されると、両方を通る
+  (process.platform !== "linux" || await fs2.readlink(`/proc/self/fd/${handle.fd}`) === file2);
+  if (!same) {
+    throw new NotRegularFileError(file2, "\u78BA\u304B\u3081\u305F\u5F8C\u306B\u3001\u5225\u306E\u3082\u306E\u306B\u66FF\u308F\u3063\u305F");
+  }
+}
+__name(verifyOpened, "verifyOpened");
 
 // src/tree-kill.ts
 import { spawn } from "node:child_process";
@@ -39323,7 +39342,8 @@ ${stderr.text()}`);
     let file2 = this.resolvedUris.get(uri);
     if (file2 === void 0) {
       try {
-        file2 = realpathSync(fileURLToPath(uri));
+        const local = localFileOf(uri);
+        file2 = local === void 0 ? "" : realpathSync(local);
       } catch {
         file2 = "";
       }
@@ -40283,7 +40303,6 @@ import path6 from "node:path";
 // src/locations.ts
 import { constants as constants3 } from "node:fs";
 import { open as open3, realpath as realpath2 } from "node:fs/promises";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/tools.ts
 import path5 from "node:path";
@@ -40635,14 +40654,9 @@ var LineReader = class {
   }
   async load(uri) {
     if (uri === this.doc.uri) return this.document();
-    let file2;
-    try {
-      if (!uri.startsWith("file:"))
-        return { path: void 0, lines: void 0, unsure: false };
-      file2 = fileURLToPath2(uri);
-    } catch {
+    const file2 = localFileOf(uri);
+    if (file2 === void 0)
       return { path: void 0, lines: void 0, unsure: false };
-    }
     if (file2 === this.doc.file) return this.document();
     let reading = this.byPath.get(file2);
     if (!reading) {
@@ -41438,7 +41452,7 @@ function rootsSource(server) {
       const { roots } = await server.server.listRoots();
       return roots.flatMap((root) => {
         try {
-          return root.uri.startsWith("file:") ? [fileURLToPath3(root.uri)] : [];
+          return root.uri.startsWith("file:") ? [fileURLToPath2(root.uri)] : [];
         } catch {
           return [];
         }

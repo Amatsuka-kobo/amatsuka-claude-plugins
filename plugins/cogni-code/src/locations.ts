@@ -1,9 +1,9 @@
 import { constants } from "node:fs"
 import { open, realpath } from "node:fs/promises"
-import { fileURLToPath } from "node:url"
 import { shortJson } from "./config.js"
 import type { OpenDocument } from "./context.js"
 import { columnOf } from "./position.js"
+import { localFileOf } from "./read-file.js"
 import { MAX_LINE_CHARS, oneLine, showPath } from "./tools.js"
 
 export type Position = { line: number; character: number }
@@ -171,14 +171,9 @@ export class LineReader {
 
   private async load(uri: string): Promise<Read> {
     if (uri === this.doc.uri) return this.document()
-    let file: string
-    try {
-      if (!uri.startsWith("file:"))
-        return { path: undefined, lines: undefined, unsure: false }
-      file = fileURLToPath(uri)
-    } catch {
+    const file = localFileOf(uri)
+    if (file === undefined)
       return { path: undefined, lines: undefined, unsure: false }
-    }
     if (file === this.doc.file) return this.document()
     let reading = this.byPath.get(file)
     if (!reading) {

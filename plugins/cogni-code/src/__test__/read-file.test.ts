@@ -1,13 +1,20 @@
+import { execFileSync } from "node:child_process"
 import fs from "node:fs"
+import fsp from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, describe, expect, test } from "vitest"
-import { NotRegularFileError, readRegularFile } from "../read-file.js"
+import { afterEach, describe, expect, test, vi } from "vitest"
+import {
+  localFileOf,
+  NotRegularFileError,
+  readRegularFile
+} from "../read-file.js"
 import { RM } from "./helpers/rm.js"
 
 const dirs: string[] = []
 
 afterEach(() => {
+  vi.restoreAllMocks()
   for (const dir of dirs.splice(0)) fs.rmSync(dir, RM)
 })
 
@@ -69,6 +76,9 @@ describe("readRegularFile", () => {
       await expect(readRegularFile(link)).rejects.toBeInstanceOf(
         NotRegularFileError
       )
+      // Windows には、リンクをたどらない指定が無い。開いた後の照合が拒む
+      if (process.platform === "win32")
+        await expect(readRegularFile(link)).rejects.toThrow("別のもの")
       // リンクの先は、読める
       expect(await readRegularFile(real)).toBe("secret")
     }
@@ -82,8 +92,115 @@ describe("readRegularFile", () => {
       fs.writeFileSync(path.join(outside, "a.txt"), "secret")
       const link = path.join(dir, "linked")
       fs.symlinkSync(outside, link, "dir")
+      // どの OS でも、親のディレクトリのリンクは、開いた後の照合が拒む
+      await expect(readRegularFile(path.join(link, "a.txt"))).rejects.toThrow(
+        "別のもの"
+      )
+    }
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "FIFO は、止まらずに拒む",
+    async () => {
+      const fifo = path.join(mkdir(), "fifo")
+      execFileSync("mkfifo", [fifo])
+      await expect(readRegularFile(fifo)).rejects.toBeInstanceOf(
+        NotRegularFileError
+      )
+    },
+    5000
+  )
+
+  describe.skipIf(!canSymlink)(
+    "照合の間に、親のディレクトリを差し替える",
+    () => {
+      /** sub を外へのリンクにして始める。restore で、本物のディレクトリへ戻す */
+      function swapped(): { file: string; restore: () => void } {
+        const dir = mkdir()
+        const outside = mkdir()
+        fs.writeFileSync(path.join(outside, "a.txt"), "secret")
+        const real = path.join(dir, "real")
+        fs.mkdirSync(real)
+        fs.writeFileSync(path.join(real, "a.txt"), "public")
+        const sub = path.join(dir, "sub")
+        fs.symlinkSync(outside, sub, "dir")
+        let restored = false
+        return {
+          file: path.join(sub, "a.txt"),
+          restore: () => {
+            if (restored) return
+            restored = true
+            fs.rmSync(sub)
+            fs.renameSync(real, sub)
+          }
+        }
+      }
+
+      test("開いた後、番号を比べる前に戻しても、リンクの先を読まない", async () => {
+        const { file, restore } = swapped()
+        const stat = fsp.stat.bind(fsp)
+        vi.spyOn(fsp, "stat").mockImplementation(((...args: unknown[]) => {
+          restore()
+          return (stat as (...a: unknown[]) => unknown)(...args)
+        }) as typeof fsp.stat)
+        await expect(readRegularFile(file)).rejects.toBeInstanceOf(
+          NotRegularFileError
+        )
+      })
+
+      test("番号を比べた後、実体のパスを比べる前に戻しても、リンクの先を読まない", async () => {
+        const { file, restore } = swapped()
+        const realpath = fsp.realpath.bind(fsp)
+        vi.spyOn(fsp, "realpath").mockImplementation(((...args: unknown[]) => {
+          restore()
+          return (realpath as (...a: unknown[]) => unknown)(...args)
+        }) as typeof fsp.realpath)
+        await expect(readRegularFile(file)).rejects.toBeInstanceOf(
+          NotRegularFileError
+        )
+      })
+    }
+  )
+
+  // macOS と Windows には、開いたものの場所を聞く手段が無く、この競合は残る
+  test.skipIf(process.platform !== "linux" || !canSymlink)(
+    "照合のたびに親のディレクトリを入れ替えても、リンクの先を読まない",
+    async () => {
+      const dir = mkdir()
+      const outside = mkdir()
+      fs.writeFileSync(path.join(outside, "a.txt"), "secret")
+      const real = path.join(dir, "real")
+      fs.mkdirSync(real)
+      fs.writeFileSync(path.join(real, "a.txt"), "public")
+      const sub = path.join(dir, "sub")
+      let linked = false
+      const toLink = () => {
+        if (linked) return
+        fs.renameSync(sub, real)
+        fs.symlinkSync(outside, sub, "dir")
+        linked = true
+      }
+      const toReal = () => {
+        if (!linked) return
+        fs.rmSync(sub)
+        fs.renameSync(real, sub)
+        linked = false
+      }
+      fs.renameSync(real, sub)
+      toLink()
+      // 番号を比べるときはリンクに、実体のパスを比べるときは本物にする
+      const stat = fsp.stat.bind(fsp)
+      vi.spyOn(fsp, "stat").mockImplementation(((...args: unknown[]) => {
+        toLink()
+        return (stat as (...a: unknown[]) => unknown)(...args)
+      }) as typeof fsp.stat)
+      const realpath = fsp.realpath.bind(fsp)
+      vi.spyOn(fsp, "realpath").mockImplementation(((...args: unknown[]) => {
+        toReal()
+        return (realpath as (...a: unknown[]) => unknown)(...args)
+      }) as typeof fsp.realpath)
       await expect(
-        readRegularFile(path.join(link, "a.txt"))
+        readRegularFile(path.join(sub, "a.txt"))
       ).rejects.toBeInstanceOf(NotRegularFileError)
     }
   )
@@ -106,6 +223,26 @@ describe("readRegularFile", () => {
   test("canSymlink: この環境で、リンクのテストを実行したかを記録する", () => {
     // 飛ばした場合に、気づけるようにする。GitHub Actions の3つの OS では、作れる見込みである
     console.info(`symlink: ${canSymlink ? "作れる" : "作れない"}`)
-    expect(typeof canSymlink).toBe("boolean")
+    // ワークフローでは、リンクのテストを飛ばさない
+    if (process.env.CI) expect(canSymlink).toBe(true)
+  })
+})
+
+describe("localFileOf", () => {
+  test("file: の URI を、パスに直す", () => {
+    expect(localFileOf("file:///C:/a/b.ts", true)).toBe("C:\\a\\b.ts")
+    expect(localFileOf("file:///a/b.ts", false)).toBe("/a/b.ts")
+  })
+
+  test("file: でない URI と、壊れた URI は、undefined", () => {
+    expect(localFileOf("untitled:a", false)).toBeUndefined()
+    expect(localFileOf("file:///a/%2Fb", false)).toBeUndefined()
+  })
+
+  test("ほかのホストを指す URI は、パスに直さない", () => {
+    // Windows では \\host\share\x になり、開くと、そのホストへ接続する
+    expect(localFileOf("file://host/share/x.ts", true)).toBeUndefined()
+    expect(localFileOf("file://host/share/x.ts", false)).toBeUndefined()
+    expect(localFileOf("file://localhost/C:/a.ts", true)).toBe("C:\\a.ts")
   })
 })
