@@ -11,6 +11,7 @@ import {
   positionText,
   readTargets
 } from "../locations.js"
+import { CASE_INSENSITIVE, oddUri } from "./helpers/case.js"
 import { RM } from "./helpers/rm.js"
 
 const dirs: string[] = []
@@ -25,6 +26,21 @@ function mkdir(): string {
   dirs.push(dir)
   return dir
 }
+
+/**
+ * Windows の管理共有(\\127.0.0.1\C$)を通る、同じパス。共有に届かなければ undefined。
+ * ホストが localhost だと、URI は file://localhost/C$/… になる。Node.js は、この URI をパスに直せない
+ */
+function viaShare(dir: string): string | undefined {
+  if (process.platform !== "win32" || !/^[A-Za-z]:\\/.test(dir))
+    return undefined
+  const shared = `\\\\127.0.0.1\\${dir[0]}$${dir.slice(2)}`
+  return fs.existsSync(shared) ? shared : undefined
+}
+
+/** 管理共有に届く環境か。管理者でない Windows では、届かない */
+const SHARE_REACHABLE =
+  viaShare(fs.realpathSync.native(os.tmpdir())) !== undefined
 
 /** ディスクに書いたファイルを、開いた文書として扱う */
 function open(text: string, name = "a.txt") {
@@ -268,6 +284,70 @@ describe("locationLines", () => {
       expect((await second.read(uriOf(link))).lines).toBeUndefined()
     }
   })
+
+  test.skipIf(!CASE_INSENSITIVE)(
+    "表記だけが違う URI(大文字と小文字、%3A)は、同じファイルとして読む",
+    async () => {
+      const { dir, file, doc, reader } = open("x\ny")
+      // 対象の文書
+      const own = await reader.read(oddUri(file))
+      expect(own.path).toBe(doc.file)
+      expect(own.lines).toEqual(["x", "y"])
+      // ほかのファイル
+      const other = path.join(dir, "other.txt")
+      fs.writeFileSync(other, "o1\no2")
+      expect((await reader.read(oddUri(other))).lines).toEqual(["o1", "o2"])
+    }
+  )
+
+  test.skipIf(process.platform !== "win32")(
+    "Windows のパスは、ドライブ文字と \\ のまま、行と列を続けて書く",
+    async () => {
+      const { file, doc, reader } = open("abc")
+      expect(file).toMatch(/^[A-Za-z]:\\/)
+      expect(
+        await positionText(reader, doc.uri, { line: 0, character: 1 })
+      ).toBe(`${file}:1:2`)
+    }
+  )
+
+  test.skipIf(process.platform !== "win32" || !process.env.CI)(
+    "ワークフローの Windows では、共有のテストを飛ばさない",
+    () => {
+      expect(SHARE_REACHABLE).toBe(true)
+    }
+  )
+
+  test.skipIf(!SHARE_REACHABLE)(
+    "共有の上の文書でも、同じ共有のほかのファイルを読む",
+    async () => {
+      const dir = mkdir()
+      const real = fs.realpathSync.native(viaShare(dir) ?? "")
+      // 実体のパスは、共有の形のままである
+      expect(real.startsWith("\\\\127.0.0.1\\")).toBe(true)
+      fs.writeFileSync(path.join(dir, "a.txt"), "x")
+      fs.writeFileSync(path.join(dir, "other.txt"), "o1\no2")
+      const file = path.join(real, "a.txt")
+      const doc = {
+        file,
+        uri: uriOf(file),
+        text: "x",
+        lines: ["x"]
+      } as OpenDocument
+      const reader = new LineReader(doc)
+      const otherUri = uriOf(path.join(real, "other.txt"))
+      expect(otherUri.startsWith("file://127.0.0.1/")).toBe(true)
+      const read = await reader.read(otherUri)
+      expect(read.lines).toEqual(["o1", "o2"])
+      // 別の共有を指す URI は、読まない
+      const elsewhere = otherUri.replace(
+        /^file:\/\/[^/]+\/[^/]+\//,
+        "file://127.0.0.1/IPC$/"
+      )
+      expect(elsewhere).not.toBe(otherUri)
+      expect((await reader.read(elsewhere)).lines).toBeUndefined()
+    }
+  )
 
   test("行の先頭から65536を超える位置は、数えずに、UTF-16 の位置で書く", async () => {
     const smile = String.fromCodePoint(0x1f600)

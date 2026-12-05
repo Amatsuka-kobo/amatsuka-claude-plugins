@@ -7,6 +7,7 @@ import {
   needsApproval,
   type ServerDefinition
 } from "./config.js"
+import { isBareName } from "./windows-command.js"
 
 /** 承認・断り・取り消し・時間切れ(上限まで答えが無かった) */
 export type ApprovalOutcome =
@@ -80,29 +81,70 @@ const ALL_FIELDS_SHOWN: Exclude<keyof ServerDefinition, Shown> extends never
   : never = true
 void ALL_FIELDS_SHOWN
 
+const NAME = "名前(node_modules/.bin か PATH)"
+const DOTS = "、. や .. や // を含む"
+
 /**
  * コマンドのパスが、. か .. か空の区切りを含むか。先頭の ./ だけは数えない。
  * 含むパスは、見えている先頭と違うディレクトリのファイルを指し得る
  */
 function hasDotSegments(command: string): boolean {
-  const segments = command.split("/")
+  const root = command.startsWith("/") ? "/" : ""
+  const segments = command.slice(root.length).split("/")
   return segments.some((segment, index) => {
     if (segment === "..") return true
-    if (segment === ".") return index > 0
-    // 先頭の空は絶対パス、末尾の空は末尾の区切り
-    return segment === "" && index > 0 && index < segments.length - 1
+    if (segment === ".") return root !== "" || index > 0
+    // 末尾の空は、末尾の区切り
+    return segment === "" && index < segments.length - 1
   })
+}
+
+/**
+ * Windows のコマンドの探し方。\ も区切りである。
+ * 絶対パスは、ドライブと区切りで始まるもの(C:\…)と、ホストと共有の名前のあるもの(\\host\share\…)に限る。
+ * C:name と \name と \\host は、今のドライブや、ドライブごとの今のディレクトリで、指す先が変わる
+ */
+function windowsCommandKind(command: string): string {
+  if (isBareName(command)) return NAME
+  // 1:\x のように、1文字目が英字でないドライブの形は、Windows がどう読むかを確かめていない。絶対パスとしない
+  const drive = /^[^\\/:]:/.test(command)
+  const letter = /^[A-Za-z]:/.test(command)
+  const rest = drive ? command.slice(2) : command
+  const lead = /^[\\/]*/.exec(rest)?.[0].length ?? 0
+  const segments = rest.slice(lead).split(/[\\/]/)
+  const shared = !drive && lead === 2
+  let kind = "相対パス"
+  if (drive) kind = letter && lead > 0 ? "絶対パス" : "場所の決まらないパス"
+  else if (
+    shared &&
+    segments.length > 1 &&
+    segments[0] !== "" &&
+    segments[1] !== ""
+  )
+    kind = "絶対パス"
+  else if (lead > 0) kind = "場所の決まらないパス"
+  // 先頭の区切りは、ドライブの後に1つ、共有の前に2つまでである
+  const doubled = lead > (drive ? 1 : 2)
+  const dots = segments.some((segment, index) => {
+    if (segment === "..") return true
+    // \\.\ は、機器の名前の空間の印である
+    if (segment === ".")
+      return !(index === 0 && (shared || (!drive && lead === 0)))
+    return segment === "" && index < segments.length - 1
+  })
+  return doubled || dots ? `${kind}${DOTS}` : kind
 }
 
 /**
  * コマンドの探し方を、文字列の形だけで決める。ファイルシステムは引かない。
  * 引いて見せると、見せた時点と起動する時点で結果が違い得る。
- * 名前だけのコマンドは、ワークスペースの node_modules/.bin か PATH から探す。/ で始まらないパスは、ワークスペースの中のファイルを指す
+ * 名前だけのコマンドは、ワークスペースの node_modules/.bin か PATH から探す。相対パスは、ワークスペースの中のファイルを指す
  */
-function commandKind(command: string): string {
-  if (!command.includes("/")) return "名前(node_modules/.bin か PATH)"
+function commandKind(command: string, windows: boolean): string {
+  if (windows) return windowsCommandKind(command)
+  if (!command.includes("/")) return NAME
   const kind = command.startsWith("/") ? "絶対パス" : "相対パス"
-  return hasDotSegments(command) ? `${kind}、. や .. や // を含む` : kind
+  return hasDotSegments(command) ? `${kind}${DOTS}` : kind
 }
 
 /** エスケープの後の文字列を、エスケープのまとまりに分ける。まとまりの途中で切ると、引用符のエスケープが割れる */
@@ -165,14 +207,17 @@ const has = (value: unknown): string => (value === undefined ? "無" : "有")
  * - リポジトリの値は、起動に使う文字列そのものを、印字できる ASCII にして見せる。表示のために変換せず、ファイルシステムも引かない。
  * 先頭の3行が保証するのは、設定ファイルの名前・件数・有無・知らせまでである。値の全体は、設定ファイルで確かめる
  */
-export function approvalMessage(def: ServerDefinition): string {
+export function approvalMessage(
+  def: ServerDefinition,
+  windows = process.platform === "win32"
+): string {
   const file =
     def.source === "projectLocal"
       ? ".claude/cogni-code.local.json"
       : ".claude/cogni-code.json"
   return [
     `承認の前に ${file} を確認。サーバー: ${ascii(def.name)}`,
-    `引数 ${def.args.length}件、${commandKind(def.command)}。コマンド: ${shownCommand(def.command)} 引数: ${ascii(def.args)}`,
+    `引数 ${def.args.length}件、${commandKind(def.command, windows)}。コマンド: ${shownCommand(def.command)} 引数: ${ascii(def.args)}`,
     `env ${Object.keys(def.env ?? {}).length}件、settings ${has(def.settings)}、initializationOptions ${has(def.initializationOptions)}。キー: ${shownEnvKeys(def)}`,
     `設定ファイル: ${displaySafe(JSON.stringify(def.sourcePath ?? ""))}`,
     `サーバー定義の全体: ${displaySafe(canonicalDefinition(def))}`,

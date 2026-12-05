@@ -3,7 +3,14 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
-import { resolveWorkspace, runGit, WorkspaceError } from "../workspace.js"
+import {
+  cachedGitCommand,
+  gitCommandFor,
+  resolveWorkspace,
+  runGit,
+  WorkspaceError
+} from "../workspace.js"
+import { CASE_INSENSITIVE, swapCase } from "./helpers/case.js"
 import { RM } from "./helpers/rm.js"
 
 const GIT_MS = 5000
@@ -200,6 +207,31 @@ describe("resolveWorkspace", () => {
   })
 })
 
+// Windows と macOS の既定のファイルシステムは、大文字と小文字を区別しない。ドライブ文字も区別しない
+describe.skipIf(!CASE_INSENSITIVE)("大文字と小文字だけが違うパス", () => {
+  test("許可ディレクトリの中のファイルは、実体のパスで、同じ判定になる", async () => {
+    const repo = mkRepo()
+    const file = path.join(repo, "a.ts")
+    expect(
+      await resolveWorkspace(swapCase(file), [swapCase(repo)], GIT_MS)
+    ).toEqual({ file, root: repo, mainWorktree: repo, trusted: true })
+    expect(await resolveWorkspace(swapCase(file), [repo], GIT_MS)).toEqual({
+      file,
+      root: repo,
+      mainWorktree: repo,
+      trusted: true
+    })
+  })
+
+  test("許可していないリポジトリは、表記を変えても通らない", async () => {
+    const allowed = mkRepo()
+    const other = mkRepo()
+    await expect(
+      resolveWorkspace(swapCase(path.join(other, "a.ts")), [allowed], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+})
+
 describe("プロジェクトの設定を信頼するか", () => {
   test("セッションのリポジトリと、その下位で起動した場合と、その worktree は trusted が true", async () => {
     const repo = mkRepo()
@@ -289,6 +321,93 @@ describe("許可の抜け道", () => {
     await expect(resolveWorkspace(fifo, [repo], GIT_MS)).rejects.toBeInstanceOf(
       WorkspaceError
     )
+  })
+})
+
+describe("gitCommandFor", () => {
+  const files = (...paths: string[]) => {
+    const set = new Set(paths.map((p) => p.toLowerCase()))
+    return (p: string) => set.has(p.toLowerCase())
+  }
+
+  test("Linux と macOS では、名前のまま OS に探させる", () => {
+    expect(gitCommandFor("linux", "/usr/bin")).toBe("git")
+    expect(gitCommandFor("darwin", "")).toBe("git")
+  })
+
+  test("Windows では、PATH から探した絶対パスにする", () => {
+    const isFile = files("C:\\Git\\cmd\\git.exe")
+    expect(gitCommandFor("win32", "C:\\Windows;C:\\Git\\cmd", isFile)).toBe(
+      "C:\\Git\\cmd\\git.exe"
+    )
+  })
+
+  test("Windows で、絶対パスでない PATH の要素は使わない。見つからなければ undefined", () => {
+    const isFile = files(".\\git.exe", "git.exe", "bin\\git.exe")
+    expect(gitCommandFor("win32", ".;;bin", isFile)).toBeUndefined()
+    expect(gitCommandFor("win32", "", isFile)).toBeUndefined()
+  })
+})
+
+describe("cachedGitCommand", () => {
+  test("PATH が同じ間は、探し直さない。PATH か、覚えたファイルの有無が変われば、探し直す", () => {
+    let present = new Set(["c:\\git\\cmd\\git.exe"])
+    const isFile = (p: string) => present.has(p.toLowerCase())
+    let searches = 0
+    const find = (pathEnv: string) => {
+      searches++
+      return gitCommandFor("win32", pathEnv, isFile)
+    }
+    const cache = cachedGitCommand(find, isFile)
+    expect(cache("C:\\Git\\cmd")).toBe("C:\\Git\\cmd\\git.exe")
+    expect(cache("C:\\Git\\cmd")).toBe("C:\\Git\\cmd\\git.exe")
+    expect(searches).toBe(1)
+    // PATH が変わった
+    expect(cache("C:\\Other;C:\\Git\\cmd")).toBe("C:\\Git\\cmd\\git.exe")
+    expect(searches).toBe(2)
+    // 覚えたファイルが無くなり、別の場所に入った
+    present = new Set(["c:\\other\\git.exe"])
+    expect(cache("C:\\Other;C:\\Git\\cmd")).toBe("C:\\Other\\git.exe")
+    expect(searches).toBe(3)
+    // 見つからなかった結果は、覚えない
+    present = new Set()
+    expect(cache("C:\\Other;C:\\Git\\cmd")).toBeUndefined()
+    expect(cache("C:\\Other;C:\\Git\\cmd")).toBeUndefined()
+    expect(searches).toBe(5)
+  })
+
+  test("名前のままの git は、ファイルを確かめずに覚える", () => {
+    let searches = 0
+    const cache = cachedGitCommand(
+      (pathEnv) => {
+        searches++
+        return gitCommandFor("linux", pathEnv)
+      },
+      () => false
+    )
+    expect(cache("/usr/bin")).toBe("git")
+    expect(cache("/usr/bin")).toBe("git")
+    expect(searches).toBe(1)
+  })
+})
+
+describe("git の探し方", () => {
+  test("git を、ファイルのあるディレクトリから探さない", async () => {
+    // 信頼しないディレクトリが、git と同じ名前の実行ファイルを置いた場合である。
+    // Windows は、名前だけのコマンドを、カレントディレクトリからも探す
+    const repo = mkRepo()
+    const exe = process.platform === "win32" ? ".exe" : ""
+    const planted = path.join(repo, `git${exe}`)
+    fs.copyFileSync(process.execPath, planted)
+    fs.chmodSync(planted, 0o755)
+    const file = path.join(repo, "a.ts")
+    // 置いたファイル(node)が git として起動されると、rev-parse が失敗する
+    expect(await resolveWorkspace(file, [repo], GIT_MS)).toEqual({
+      file,
+      root: repo,
+      mainWorktree: repo,
+      trusted: true
+    })
   })
 })
 

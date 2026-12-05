@@ -218,7 +218,9 @@ async function readText(
     // FIFO を開いても止まらないよう、ブロックしない指定で開く
     handle = await open(
       file,
-      constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
+      constants.O_RDONLY |
+        (constants.O_NONBLOCK ?? 0) |
+        (constants.O_NOCTTY ?? 0)
     )
     const stat = await handle.stat()
     if (

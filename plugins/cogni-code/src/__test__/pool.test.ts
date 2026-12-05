@@ -187,6 +187,36 @@ test("先頭の候補が起動に失敗したら、次の候補を使う", async
   expect(name).toBe("good")
 })
 
+test("信頼しないワークスペースで、相対パスの候補は起動せず、次の候補を使う。信頼の値を、起動まで渡す", async () => {
+  const relative = { ...def("relative"), command: "bin/ra" }
+  const untrusted = pool()
+  expect(
+    await untrusted.run(
+      mkdir(),
+      [relative, def("good")],
+      async (server) => server.name,
+      { preferLocalBin: false }
+    )
+  ).toBe("good")
+  // 候補が残らなければ、起動しなかった理由が、エラーに入る
+  const err = await untrusted
+    .run(mkdir(), [relative], async () => "x", { preferLocalBin: false })
+    .catch((e: unknown) => e)
+  expect(err).toBeInstanceOf(AllCandidatesFailedError)
+  const failed = (err as AllCandidatesFailedError).failures[0]
+  expect(failed?.failure).toBe("untrusted-path")
+  expect((err as AllCandidatesFailedError).message).toContain(
+    "セッションのリポジトリ"
+  )
+  // 信頼するワークスペースでは、起動を試みる。ファイルが無いので、見つからない
+  const trusted = await pool()
+    .run(mkdir(), [relative], async () => "x")
+    .catch((e: unknown) => e)
+  expect((trusted as AllCandidatesFailedError).failures[0]?.failure).toBe(
+    "not-found"
+  )
+})
+
 test("稼働中の候補があれば、先頭でなくてもそれを使い、先頭を試し直さない", async () => {
   const p = pool()
   const root = mkdir()

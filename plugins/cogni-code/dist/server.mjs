@@ -37649,7 +37649,7 @@ var MAX_CONFIG_BYTES = 1024 * 1024;
 async function readConfigText(path7) {
   const handle = await open2(
     path7,
-    constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
+    constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOCTTY ?? 0)
   );
   try {
     const stat2 = await handle.stat();
@@ -37835,6 +37835,44 @@ function languageIdOf(def2, file2) {
 }
 __name(languageIdOf, "languageIdOf");
 
+// src/windows-command.ts
+import { statSync } from "node:fs";
+import { win32 } from "node:path";
+function isBareName(command) {
+  return !/[\\/:]/.test(command);
+}
+__name(isBareName, "isBareName");
+var isFixed = /* @__PURE__ */ __name((dir) => /^[A-Za-z]:[\\/]/.test(dir) || /^[\\/]{2}[^\\/]/.test(dir), "isFixed");
+function pointsIntoWorkspace(command, windows = process.platform === "win32") {
+  if (windows) return !isBareName(command) && !isFixed(command);
+  return command.includes("/") && !command.startsWith("/");
+}
+__name(pointsIntoWorkspace, "pointsIntoWorkspace");
+var isRegularFile = /* @__PURE__ */ __name((file2) => {
+  try {
+    return statSync(file2).isFile();
+  } catch {
+    return false;
+  }
+}, "isRegularFile");
+var EXTENSIONS = [".com", ".exe"];
+function findOnPath(command, searchPath, isFile = isRegularFile) {
+  if (!isBareName(command) || command === "") return void 0;
+  const names = [
+    ...win32.extname(command) === "" ? [] : [command],
+    ...EXTENSIONS.map((ext) => command + ext)
+  ];
+  for (const dir of searchPath) {
+    if (!isFixed(dir)) continue;
+    for (const name of names) {
+      const file2 = win32.join(dir, name);
+      if (isFile(file2)) return file2;
+    }
+  }
+  return void 0;
+}
+__name(findOnPath, "findOnPath");
+
 // src/approval.ts
 function approvalKey(mainWorktree, def2) {
   return createHash("sha256").update(`${JSON.stringify(mainWorktree)}
@@ -37860,19 +37898,46 @@ var COMMAND_CHARS = 40;
 var COMMAND_HEAD_CHARS = 12;
 var OMIT_MARK_CHARS = 16;
 var ENV_KEYS_CHARS = 80;
+var NAME = "\u540D\u524D(node_modules/.bin \u304B PATH)";
+var DOTS = "\u3001. \u3084 .. \u3084 // \u3092\u542B\u3080";
 function hasDotSegments(command) {
-  const segments = command.split("/");
+  const root = command.startsWith("/") ? "/" : "";
+  const segments = command.slice(root.length).split("/");
   return segments.some((segment, index) => {
     if (segment === "..") return true;
-    if (segment === ".") return index > 0;
-    return segment === "" && index > 0 && index < segments.length - 1;
+    if (segment === ".") return root !== "" || index > 0;
+    return segment === "" && index < segments.length - 1;
   });
 }
 __name(hasDotSegments, "hasDotSegments");
-function commandKind(command) {
-  if (!command.includes("/")) return "\u540D\u524D(node_modules/.bin \u304B PATH)";
+function windowsCommandKind(command) {
+  if (isBareName(command)) return NAME;
+  const drive = /^[^\\/:]:/.test(command);
+  const letter = /^[A-Za-z]:/.test(command);
+  const rest = drive ? command.slice(2) : command;
+  const lead = /^[\\/]*/.exec(rest)?.[0].length ?? 0;
+  const segments = rest.slice(lead).split(/[\\/]/);
+  const shared = !drive && lead === 2;
+  let kind = "\u76F8\u5BFE\u30D1\u30B9";
+  if (drive) kind = letter && lead > 0 ? "\u7D76\u5BFE\u30D1\u30B9" : "\u5834\u6240\u306E\u6C7A\u307E\u3089\u306A\u3044\u30D1\u30B9";
+  else if (shared && segments.length > 1 && segments[0] !== "" && segments[1] !== "")
+    kind = "\u7D76\u5BFE\u30D1\u30B9";
+  else if (lead > 0) kind = "\u5834\u6240\u306E\u6C7A\u307E\u3089\u306A\u3044\u30D1\u30B9";
+  const doubled = lead > (drive ? 1 : 2);
+  const dots = segments.some((segment, index) => {
+    if (segment === "..") return true;
+    if (segment === ".")
+      return !(index === 0 && (shared || !drive && lead === 0));
+    return segment === "" && index < segments.length - 1;
+  });
+  return doubled || dots ? `${kind}${DOTS}` : kind;
+}
+__name(windowsCommandKind, "windowsCommandKind");
+function commandKind(command, windows) {
+  if (windows) return windowsCommandKind(command);
+  if (!command.includes("/")) return NAME;
   const kind = command.startsWith("/") ? "\u7D76\u5BFE\u30D1\u30B9" : "\u76F8\u5BFE\u30D1\u30B9";
-  return hasDotSegments(command) ? `${kind}\u3001. \u3084 .. \u3084 // \u3092\u542B\u3080` : kind;
+  return hasDotSegments(command) ? `${kind}${DOTS}` : kind;
 }
 __name(commandKind, "commandKind");
 var units = /* @__PURE__ */ __name((escaped) => escaped.match(/\\u[0-9a-f]{4}|\\.|[^\\]/g) ?? [], "units");
@@ -37910,11 +37975,11 @@ function shownEnvKeys(def2) {
 }
 __name(shownEnvKeys, "shownEnvKeys");
 var has = /* @__PURE__ */ __name((value) => value === void 0 ? "\u7121" : "\u6709", "has");
-function approvalMessage(def2) {
+function approvalMessage(def2, windows = process.platform === "win32") {
   const file2 = def2.source === "projectLocal" ? ".claude/cogni-code.local.json" : ".claude/cogni-code.json";
   return [
     `\u627F\u8A8D\u306E\u524D\u306B ${file2} \u3092\u78BA\u8A8D\u3002\u30B5\u30FC\u30D0\u30FC: ${ascii(def2.name)}`,
-    `\u5F15\u6570 ${def2.args.length}\u4EF6\u3001${commandKind(def2.command)}\u3002\u30B3\u30DE\u30F3\u30C9: ${shownCommand(def2.command)} \u5F15\u6570: ${ascii(def2.args)}`,
+    `\u5F15\u6570 ${def2.args.length}\u4EF6\u3001${commandKind(def2.command, windows)}\u3002\u30B3\u30DE\u30F3\u30C9: ${shownCommand(def2.command)} \u5F15\u6570: ${ascii(def2.args)}`,
     `env ${Object.keys(def2.env ?? {}).length}\u4EF6\u3001settings ${has(def2.settings)}\u3001initializationOptions ${has(def2.initializationOptions)}\u3002\u30AD\u30FC: ${shownEnvKeys(def2)}`,
     `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${displaySafe(JSON.stringify(def2.sourcePath ?? ""))}`,
     `\u30B5\u30FC\u30D0\u30FC\u5B9A\u7FA9\u306E\u5168\u4F53: ${displaySafe(canonicalDefinition(def2))}`,
@@ -38085,12 +38150,38 @@ var WorkspaceError = class extends Error {
     __name(this, "WorkspaceError");
   }
 };
+function gitCommandFor(platform, pathEnv, isFile) {
+  if (platform !== "win32") return "git";
+  return findOnPath("git", pathEnv.split(path.win32.delimiter), isFile);
+}
+__name(gitCommandFor, "gitCommandFor");
+function cachedGitCommand(find, isFile = isRegularFile) {
+  let found;
+  return (pathEnv) => {
+    if (found?.pathEnv === pathEnv && (found.command === "git" || isFile(found.command)))
+      return found.command;
+    const command = find(pathEnv);
+    found = command === void 0 ? void 0 : { pathEnv, command };
+    return command;
+  };
+}
+__name(cachedGitCommand, "cachedGitCommand");
+var gitCommand = cachedGitCommand(
+  (pathEnv) => gitCommandFor(process.platform, pathEnv)
+);
 function runGit(cwd, args, timeoutMs) {
   const env = { ...process.env };
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k];
+  const command = gitCommand(process.env.PATH ?? "");
+  if (command === void 0)
+    return Promise.reject(
+      new WorkspaceError(
+        `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): git \u304C PATH \u306B\u898B\u3064\u304B\u3089\u306A\u3044`
+      )
+    );
   return new Promise((resolve, reject) => {
     execFile(
-      "git",
+      command,
       args,
       {
         cwd,
@@ -38932,9 +39023,16 @@ var LanguageServer = class _LanguageServer {
     if (preferLocalBin)
       searchPath.unshift(path4.join(root, "node_modules", ".bin"));
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
+    if (!preferLocalBin && pointsIntoWorkspace(definition.command))
+      throw fail(
+        "untrusted-path",
+        "\u30B3\u30DE\u30F3\u30C9\u304C\u3001\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u4E2D\u3092\u6307\u3057\u5F97\u308B\u30D1\u30B9\u3067\u3042\u308B\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u3068\u305D\u306E worktree \u3067\u3060\u3051\u8D77\u52D5\u3059\u308B\u3002\u307B\u304B\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3067\u3082\u4F7F\u3046\u306B\u306F\u3001\u540D\u524D\u304B\u7D76\u5BFE\u30D1\u30B9\u3067\u66F8\u304F"
+      );
+    const command = ON_WINDOWS && isBareName(definition.command) ? findOnPath(definition.command, searchPath) : definition.command;
+    if (command === void 0) throw fail("not-found", definition.command);
     let child;
     try {
-      child = spawn2(definition.command, definition.args, {
+      child = spawn2(command, definition.args, {
         cwd: root,
         // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける。
         // Windows には、プロセスグループへのシグナルが無い。別のコンソールも開かせない
@@ -39374,7 +39472,7 @@ ${stderr.text()}`);
     if (file2 === void 0) {
       try {
         const local = localFileOf(uri, this.root);
-        file2 = local === void 0 ? "" : realpathSync(local);
+        file2 = local === void 0 ? "" : realpathSync.native(local);
       } catch {
         file2 = "";
       }
@@ -40716,7 +40814,7 @@ async function readText(file2, budget) {
   try {
     handle = await open3(
       file2,
-      constants3.O_RDONLY | constants3.O_NONBLOCK | constants3.O_NOCTTY
+      constants3.O_RDONLY | (constants3.O_NONBLOCK ?? 0) | (constants3.O_NOCTTY ?? 0)
     );
     const stat2 = await handle.stat();
     if (!stat2.isFile() || stat2.size > Math.min(MAX_FILE_BYTES, budget.remaining))

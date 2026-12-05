@@ -21,7 +21,10 @@ export type SkippedCandidate = {
 }
 
 export type RunOptions = {
-  /** ワークスペースの node_modules/.bin を PATH の先頭に加えるか */
+  /**
+   * ワークスペースの node_modules/.bin を PATH の先頭に加えるか。ワークスペースの中を指すパスのコマンドを起動するか。
+   * セッションのリポジトリとその worktree でだけ true にする
+   */
   preferLocalBin: boolean
   /** 候補を起動してよいかを返す。Approvals.check を渡す。同時の呼び出しを1回の問いにまとめるのは、渡す関数の責任である */
   approve: (definition: ServerDefinition) => Promise<ApprovalOutcome>

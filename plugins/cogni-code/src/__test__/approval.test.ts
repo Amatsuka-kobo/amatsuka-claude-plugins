@@ -96,11 +96,12 @@ describe("鍵と文面", () => {
   const LINE1 =
     /^承認の前に \.claude\/cogni-code(\.local)?\.json を確認。サーバー: /
   const LINE2 =
-    /^引数 (\d+)件、(絶対パス|相対パス|名前\(node_modules\/\.bin か PATH\))(、\. や \.\. や \/\/ を含む)?。コマンド: /
+    /^引数 (\d+)件、(絶対パス|相対パス|場所の決まらないパス|名前\(node_modules\/\.bin か PATH\))(、\. や \.\. や \/\/ を含む)?。コマンド: /
   const LINE3 =
     /^env (\d+)件、settings (有|無)、initializationOptions (有|無)。キー: /
+  // テストのパスは、Linux と macOS の形である。どの OS で実行しても、その規則で分類する
   const head3 = (overrides: Partial<ServerDefinition>) =>
-    approvalMessage(def(overrides)).split("\n").slice(0, 3)
+    approvalMessage(def(overrides), false).split("\n").slice(0, 3)
   const commandLine = (command: string) => head3({ command })[1]
   /** 端末での桁数。ASCII のほかを2桁と数える */
   const width = (text: string) =>
@@ -140,6 +141,83 @@ describe("鍵と文面", () => {
     expect(lines[5]).toContain("承認すると")
   })
 
+  describe("Windows のコマンドの分類", () => {
+    const kind = (command: string) => {
+      const line = approvalMessage(def({ command }), true).split("\n")[1] ?? ""
+      return /^引数 \d+件、(.*?)。コマンド: /.exec(line)?.[1]
+    }
+    const NAME = "名前(node_modules/.bin か PATH)"
+    const UNFIXED = "場所の決まらないパス"
+    const DOTS = "、. や .. や // を含む"
+
+    test("\\ とドライブ文字も、パスとして分類する", () => {
+      expect(kind("rust-analyzer")).toBe(NAME)
+      expect(kind("rust-analyzer.exe")).toBe(NAME)
+      expect(kind("C:\\tools\\ra.exe")).toBe("絶対パス")
+      expect(kind("c:/tools/ra.exe")).toBe("絶対パス")
+      expect(kind("\\\\host\\share\\ra.exe")).toBe("絶対パス")
+      expect(kind("//host/share/ra.exe")).toBe("絶対パス")
+      expect(kind(".\\bin\\ra.exe")).toBe("相対パス")
+      expect(kind("bin\\ra.exe")).toBe("相対パス")
+      expect(kind("bin/ra.exe")).toBe("相対パス")
+    })
+
+    test("コロンを含む文字列は、名前としない", () => {
+      // ワークスペースの中のファイルの、別のデータの領域を指す
+      expect(kind("ab:c")).toBe("相対パス")
+      expect(kind("tool:x.exe")).toBe("相対パス")
+    })
+
+    test("ドライブかディレクトリが文字列で決まらないパスは、絶対パスとも相対パスともしない", () => {
+      // そのドライブの、今のディレクトリから探す
+      expect(kind("C:ra.exe")).toBe(UNFIXED)
+      expect(kind("D:bin\\ra.exe")).toBe(UNFIXED)
+      // 今のドライブのルートから探す
+      expect(kind("\\tools\\ra.exe")).toBe(UNFIXED)
+      expect(kind("/tools/ra.exe")).toBe(UNFIXED)
+      // 1文字目が英字でないドライブの形。Windows がどう読むかを、確かめていない
+      expect(kind("1:\\tools\\ra.exe")).toBe(UNFIXED)
+      expect(kind("@:/tools/ra.exe")).toBe(UNFIXED)
+      expect(kind("1:ra.exe")).toBe(UNFIXED)
+      // 共有の名前が無い
+      expect(kind("\\\\host")).toBe(UNFIXED)
+      expect(kind("//host")).toBe(UNFIXED)
+    })
+
+    test(". や .. や区切りの重なりを、ルートの中でも見つける", () => {
+      expect(kind("C:\\tools\\..\\evil\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("C:/tools/../ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("..\\up\\ra.exe")).toBe(`相対パス${DOTS}`)
+      expect(kind(".\\x\\.\\ra.exe")).toBe(`相対パス${DOTS}`)
+      expect(kind("C:\\tools\\\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("C:\\\\tools\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("C:.\\ra.exe")).toBe(`${UNFIXED}${DOTS}`)
+      expect(kind("\\\\\\tools\\ra.exe")).toBe(`${UNFIXED}${DOTS}`)
+      // 共有の名前とホストの名前の位置
+      expect(kind("\\\\host\\..\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("\\\\..\\share\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("\\\\host\\.\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      // 文字の上で、共有の名前が空である
+      expect(kind("\\\\host\\\\share\\ra.exe")).toBe(`${UNFIXED}${DOTS}`)
+      expect(kind("\\\\host\\share\\..\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      // 省かれる中ほどに .. を隠した、共有のパス
+      expect(kind(`\\\\${"h".repeat(30)}\\..\\${"y".repeat(30)}`)).toBe(
+        `絶対パス${DOTS}`
+      )
+      // 機器の名前の空間の印(\\.\ と \\?\)は、. に数えない
+      expect(kind("\\\\.\\C:\\tools\\ra.exe")).toBe("絶対パス")
+      expect(kind("\\\\?\\C:\\tools\\ra.exe")).toBe("絶対パス")
+      expect(kind("\\\\?\\C:\\tools\\..\\ra.exe")).toBe(`絶対パス${DOTS}`)
+    })
+
+    test("OS の指定を省くと、実行している OS の規則で分類する", () => {
+      const line = approvalMessage(def({ command: "bin\\ra" })).split("\n")[1]
+      expect(line).toContain(
+        process.platform === "win32" ? "、相対パス。" : `、${NAME}。`
+      )
+    })
+  })
+
   test("approvalMessage は、コマンドの種類を構文だけで決めて知らせ、コマンドを起動する文字列のまま見せる", () => {
     const kind = (command: string) => {
       const m = LINE2.exec(commandLine(command))
@@ -159,6 +237,8 @@ describe("鍵と文面", () => {
     expect(
       kind(`/usr/bin/${"./".repeat(100)}../../tmp/evil/${"./".repeat(20)}node`)
     ).toBe(`絶対パス${DOTS}`)
+    // Linux と macOS では、\ は名前の文字である
+    expect(kind("bin\\server")).toBe("名前(node_modules/.bin か PATH)")
     // 文字の上で . と .. を消すと、シンボリックリンクを通るパスで、表示と実体が食い違う
     expect(commandLine("/usr/bin/link/../node")).toContain(
       'コマンド: "/usr/bin/link/../node" 引数: '
@@ -239,10 +319,15 @@ describe("鍵と文面", () => {
       c,
       { ...c, source: "projectLocal" as const }
     ])
-    for (const overrides of both) {
+    // Linux と macOS の規則と、Windows の規則の両方で確かめる
+    const rules = both.flatMap((c) => [
+      { overrides: c, windows: false },
+      { overrides: c, windows: true }
+    ])
+    for (const { overrides, windows } of rules) {
       const d = def(overrides)
-      const lines = approvalMessage(d).split("\n")
-      const label = JSON.stringify(overrides).slice(0, 80)
+      const lines = approvalMessage(d, windows).split("\n")
+      const label = `${windows} ${JSON.stringify(overrides).slice(0, 80)}`
       expect(lines, label).toHaveLength(6)
       const m1 = LINE1.exec(lines[0])
       const m2 = LINE2.exec(lines[1])

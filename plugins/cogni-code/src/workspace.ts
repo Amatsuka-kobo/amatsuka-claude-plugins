@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process"
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
+import { findOnPath, isRegularFile } from "./windows-command.js"
 
 export class WorkspaceError extends Error {}
 
@@ -15,6 +16,45 @@ export type Workspace = {
   trusted: boolean
 }
 
+/**
+ * git の実行ファイル。Windows では、PATH から自分で探した絶対パスにする。見つからなければ undefined。
+ * Windows は、名前だけのコマンドを、カレントディレクトリからも探す。
+ * 最初の問い合わせのカレントディレクトリは、問い合わせるファイルのあるディレクトリで、許可を確かめる前である
+ */
+export function gitCommandFor(
+  platform: NodeJS.Platform,
+  pathEnv: string,
+  isFile?: (file: string) => boolean
+): string | undefined {
+  if (platform !== "win32") return "git"
+  return findOnPath("git", pathEnv.split(path.win32.delimiter), isFile)
+}
+
+/**
+ * 探した git を、PATH の文字列と組にして覚える。git は、1回の呼び出しで何度も起動する。
+ * PATH が変わるか、覚えたファイルが無くなったら、探し直す。見つからなかった結果は、覚えない。後から入れた git を使えるようにする
+ */
+export function cachedGitCommand(
+  find: (pathEnv: string) => string | undefined,
+  isFile: (file: string) => boolean = isRegularFile
+): (pathEnv: string) => string | undefined {
+  let found: { pathEnv: string; command: string } | undefined
+  return (pathEnv) => {
+    if (
+      found?.pathEnv === pathEnv &&
+      (found.command === "git" || isFile(found.command))
+    )
+      return found.command
+    const command = find(pathEnv)
+    found = command === undefined ? undefined : { pathEnv, command }
+    return command
+  }
+}
+
+const gitCommand = cachedGitCommand((pathEnv) =>
+  gitCommandFor(process.platform, pathEnv)
+)
+
 /** cwd で git を実行し、標準出力を返す。timeoutMs で打ち切り、失敗は WorkspaceError */
 export function runGit(
   cwd: string,
@@ -24,9 +64,16 @@ export function runGit(
   // 受け継いだ環境変数で、別のリポジトリを見に行かないようにする
   const env = { ...process.env }
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k]
+  const command = gitCommand(process.env.PATH ?? "")
+  if (command === undefined)
+    return Promise.reject(
+      new WorkspaceError(
+        `git ${args.join(" ")} が失敗した(${cwd}): git が PATH に見つからない`
+      )
+    )
   return new Promise((resolve, reject) => {
     execFile(
-      "git",
+      command,
       args,
       {
         cwd,

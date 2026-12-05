@@ -16,6 +16,7 @@ import {
   tsPositionMapper
 } from "../diagnostics.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
+import { CASE_INSENSITIVE } from "./helpers/case.js"
 import { RM } from "./helpers/rm.js"
 
 const FAKE = fileURLToPath(
@@ -539,6 +540,15 @@ describe("push", () => {
     const link = path.join(linkParent, "link")
     const s = setup(["--diag=push", `--diag-uri-via=${link}`])
     fs.symlinkSync(s.root, link)
+    const r = await s.collect(s.write("a.txt", "ERR"))
+    expect(r.status).toBe("ok")
+    expect(brief(r)).toEqual(["1:1 error"])
+  })
+})
+
+describe.skipIf(!CASE_INSENSITIVE)("通知の uri の表記", () => {
+  test("大文字と小文字、%3A の表記が違っても、文書と照合できる", async () => {
+    const s = setup(["--diag=push", "--diag-uri-odd"])
     const r = await s.collect(s.write("a.txt", "ERR"))
     expect(r.status).toBe("ok")
     expect(brief(r)).toEqual(["1:1 error"])

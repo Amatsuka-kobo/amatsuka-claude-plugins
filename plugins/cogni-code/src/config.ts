@@ -233,7 +233,7 @@ async function readConfigText(path: string): Promise<string> {
   // O_NOCTTY: 端末デバイスへのリンクを開いても、制御端末として取得しない
   const handle = await open(
     path,
-    constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
+    constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOCTTY ?? 0)
   )
   try {
     const stat = await handle.stat()

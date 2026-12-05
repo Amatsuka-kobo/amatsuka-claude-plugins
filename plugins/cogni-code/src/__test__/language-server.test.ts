@@ -226,6 +226,71 @@ describe("起動", () => {
     expect(err.serverName).toBe("fake")
   })
 
+  test("名前だけのコマンドを、ワークスペースのルートから探さない", async () => {
+    // 信頼しないリポジトリが、ルートに、言語サーバーと同じ名前の実行ファイルを置いた場合である。
+    // Windows の CreateProcess は、名前だけのコマンドを、カレントディレクトリからも探す
+    const e = env([], { command: "cogni-code-probe" })
+    const exe = process.platform === "win32" ? ".exe" : ""
+    const planted = path.join(e.root, `cogni-code-probe${exe}`)
+    fs.copyFileSync(process.execPath, planted)
+    fs.chmodSync(planted, 0o755)
+    const err = await startError(startServer(e.def, e.root, T))
+    expect(err).toBeInstanceOf(StartError)
+    expect(err.failure).toBe("not-found")
+    expect(e.log()).toEqual([])
+  })
+
+  describe("ワークスペースの中を指すパスのコマンド", () => {
+    /** ルートの bin に、node を置く。コマンドは、ルートからの相対パス */
+    function planted() {
+      const e = env()
+      const exe = process.platform === "win32" ? ".exe" : ""
+      fs.mkdirSync(path.join(e.root, "bin"))
+      const file = path.join(e.root, "bin", `node${exe}`)
+      fs.copyFileSync(process.execPath, file)
+      fs.chmodSync(file, 0o755)
+      return { ...e, def: { ...e.def, command: `bin/node${exe}` } }
+    }
+
+    test("信頼しないワークスペースでは、起動しない", async () => {
+      // ユーザーの設定は、承認なしで起動する。リポジトリが、同じパスにファイルを置ける
+      const e = planted()
+      const err = await startError(
+        startServer(e.def, e.root, T, { preferLocalBin: false })
+      )
+      expect(err).toBeInstanceOf(StartError)
+      expect(err.failure).toBe("untrusted-path")
+      expect(err.detail).toContain("セッションのリポジトリ")
+      expect(e.log()).toEqual([])
+    })
+
+    test("セッションのリポジトリとその worktree では、ルートから解決して起動する", async () => {
+      const e = planted()
+      const server = await startServer(e.def, e.root, T)
+      started.push(server)
+      expect(server.pid).toBe(e.log()[0]?.boot?.pid)
+    })
+
+    test("信頼しないワークスペースでも、絶対パスのコマンドは起動する", async () => {
+      const e = env()
+      const server = await startServer(e.def, e.root, T, {
+        preferLocalBin: false
+      })
+      started.push(server)
+      expect(path.isAbsolute(e.def.command)).toBe(true)
+      expect(server.pid).toBe(e.log()[0]?.boot?.pid)
+    })
+  })
+
+  test("名前だけのコマンドを、PATH から探して起動する", async () => {
+    const name = path.basename(process.execPath, ".exe")
+    const { server, log } = await start([], {
+      command: name,
+      env: { PATH: path.dirname(process.execPath) }
+    })
+    expect(server.pid).toBe(log()[0]?.boot?.pid)
+  })
+
   test("--fail=exit は failure exited、--fail=hang は timeout", async () => {
     const a = env(["--fail=exit"])
     expect((await startError(startServer(a.def, a.root, T))).failure).toBe(

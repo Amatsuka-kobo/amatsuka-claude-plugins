@@ -128,7 +128,11 @@ const tsDiagnosticsOf = (command, text) =>
     })
   )
 
-const outUri = (uri) => (diagUriVia ? pathToFileURL(join(diagUriVia, basename(fileURLToPath(uri)))).href : uri)
+// --diag-uri-odd: 同じファイルを指す、表記の違う uri で通知する。大文字と小文字を入れ替え、Windows ではドライブ文字の後のコロンを %3A にする
+const swapCase = (text) => text.replace(/[a-zA-Z]/g, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()))
+const oddUri = (uri) => pathToFileURL(swapCase(fileURLToPath(uri))).href.replace(/^file:\/\/\/([a-zA-Z]):/, "file:///$1%3A")
+const outUri = (uri) =>
+  diagUriVia ? pathToFileURL(join(diagUriVia, basename(fileURLToPath(uri)))).href : has("diag-uri-odd") ? oddUri(uri) : uri
 
 // --deps=stale-on-open: pyright と同じく、ほかのファイルの内容を覚え、開いている文書への変わったファイルの通知を使わない。
 // 文書の「use NAME」の行は、同じディレクトリの NAME を使う。NAME の内容が BREAK を含むと、その行が診断になる。
