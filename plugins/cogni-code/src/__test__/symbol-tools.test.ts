@@ -894,7 +894,9 @@ describe("call_hierarchy", () => {
       100
     )
     expect(
-      lines.filter((l) => /^ {4}\/none\/a\.txt:\d+:1$/.test(l))
+      lines.filter(
+        (l) => l.startsWith(`    ${NONE_PATH}:`) && /:\d+:1$/.test(l)
+      )
     ).toHaveLength(5)
     expect(lines).toContain("    …ほか3件")
     expect(lines.at(-1)).toBe("呼び出し先 0件")
