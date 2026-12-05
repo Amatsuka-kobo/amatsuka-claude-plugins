@@ -470,7 +470,9 @@ test("結果の合計が上限を超えたら、後のファイルは診断を�
   const sections = text.split("\n\n")
   expect(
     sections,
-    sections.map((part) => part.slice(0, 160)).join(" ## ")
+    JSON.stringify(
+      sections.map((part) => `${part.slice(0, 90)} … ${part.slice(-260)}`)
+    )
   ).toHaveLength(3)
   expect(sections[0].split("\n")[0]).toBe(files[0])
   expect(sections[0].split("\n").at(-1)).toMatch(/^ほか\d+件/)
