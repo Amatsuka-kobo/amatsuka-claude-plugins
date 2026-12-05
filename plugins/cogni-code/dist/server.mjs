@@ -38607,11 +38607,11 @@ async function readRegularFile(file2) {
       file2,
       constants2.O_RDONLY | constants2.O_NOFOLLOW | constants2.O_NONBLOCK
     );
-    const opened = await handle.stat();
+    const opened = await handle.stat({ bigint: true });
     if (!opened.isFile()) {
       throw new NotRegularFileError(file2, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044");
     }
-    const now = await fs2.stat(file2);
+    const now = await fs2.stat(file2, { bigint: true });
     if (await fs2.realpath(file2) !== file2 || now.dev !== opened.dev || now.ino !== opened.ino) {
       throw new NotRegularFileError(file2, "\u78BA\u304B\u3081\u305F\u5F8C\u306B\u3001\u5225\u306E\u3082\u306E\u306B\u66FF\u308F\u3063\u305F");
     }
