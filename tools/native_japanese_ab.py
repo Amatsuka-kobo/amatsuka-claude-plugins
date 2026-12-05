@@ -14,6 +14,7 @@ run は採取の後に report も出す。保存済みの応答は採り直さ�
 --bare を渡すと、プラグインを読み込まず hook も切った素の出力も採り、表に「素」の列を足す。
 題材に "fixture" の欄があると、--prompts の隣の fixtures/<名前>/ を <out>/fixtures/<名前>/ に複製し、その中で採る。
 複製のときに、ファイル名の末尾の .fixture を外す(CLAUDE.md.fixture は CLAUDE.md になる)。
+題材の "prompt" を文字列の配列にすると、1 つのセッションに順に送る複数ターンの題材になる。"plant" を書くと、1 ターン目の応答をその文に差し替えてから残りのターンを送り、残りのターンの応答だけを数える。
 report は応答の本文を <out>/text/<before|after>/<モデル>/<題材>-<回>.txt にも書き出す。
 """
 import argparse
@@ -22,6 +23,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -85,21 +88,48 @@ def parse_stream(text):
     return (None if failed or not results else "\n\n".join(results)), skill
 
 
+def plant_reply(session, text):
+    """保存したセッションの応答の本文を text に差し替える。本文のブロックが複数あれば、最後の 1 つに text を置き、ほかは空にする。"""
+    events = [json.loads(line) for line in session.read_text().splitlines() if line.strip()]
+    blocks = [
+        b for e in events if e.get("type") == "assistant"
+        for b in e.get("message", {}).get("content", []) if isinstance(b, dict) and b.get("type") == "text"
+    ]
+    if not blocks:
+        return False
+    for b in blocks:
+        b["text"] = ""
+    blocks[-1]["text"] = text
+    session.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events))
+    return True
+
+
 def sample(job):
-    path, plugin_dir, cwd, model, prompt, timeout = job
+    path, plugin_dir, cwd, model, prompt, plant, timeout = job
     if path.exists() and parse_stream(path.read_text())[0]:
         return "skip"
     # plugin_dir が無いのは素の採取で、プラグインを読み込まず hook も切る
     source = ["--plugin-dir", str(plugin_dir)] if plugin_dir else ["--settings", '{"disableAllHooks":true}']
+    base = [*source, "--setting-sources", "project", "--strict-mcp-config", "--model", model]
     # 依頼文の配列は複数ターンの題材で、1 つのセッションに順に送る
     turns = prompt if isinstance(prompt, list) else None
+    resume, session = [], None
+    if plant:
+        # 1 ターン目を保存して応答を plant に差し替え、残りのターンだけを続けて送る。数えるのは残りのターンの応答である
+        sid = str(uuid.uuid4())
+        try:
+            subprocess.run(["claude", "-p", turns[0], *base, "--session-id", sid], cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return "timeout"
+        found = list((Path.home() / ".claude" / "projects").glob(f"*/{sid}.jsonl"))
+        session = found[0] if found else None
+        if not session or not plant_reply(session, plant):
+            return "error"
+        turns, resume = turns[1:], ["--resume", sid]
     cmd = [
-        "claude", "-p", *(["--input-format", "stream-json"] if turns else [prompt]), *source,
-        "--setting-sources", "project",
-        "--strict-mcp-config",
+        "claude", "-p", *(["--input-format", "stream-json"] if turns else [prompt]), *base, *resume,
         "--output-format", "stream-json", "--verbose",
         "--no-session-persistence",
-        "--model", model,
     ]
     stdin = "".join(
         json.dumps({"type": "user", "message": {"role": "user", "content": t}}, ensure_ascii=False) + "\n" for t in turns
@@ -108,6 +138,9 @@ def sample(job):
         proc = subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True, timeout=timeout * len(turns or [1]))
     except subprocess.TimeoutExpired:
         return "timeout"
+    finally:
+        if session:
+            session.unlink(missing_ok=True)
     path.write_text(proc.stdout)
     return "ok" if parse_stream(proc.stdout)[0] else "error"
 
@@ -158,6 +191,14 @@ def run(args):
             sys.exit(f"fixture のディレクトリが無い: {source / name}")
     if fixtures:
         meta["fixtures"] = fixtures
+    # plant は 2 ターン以上の依頼文の配列にだけ書ける。1 ターン目の応答をこの文に差し替える
+    plants = {item["id"]: item["plant"] for item in prompts if "plant" in item}
+    for i, text in plants.items():
+        turns = next(item["prompt"] for item in prompts if item["id"] == i)
+        if not (isinstance(text, str) and text and isinstance(turns, list) and len(turns) >= 2):
+            sys.exit(f"題材 {i} の plant は、2 ターン以上の依頼文の配列を持つ題材に、空でない文字列で書く")
+    if plants:
+        meta["plants"] = plants
     if args.bare:
         meta["bare"] = True
     if (out / META).exists():
@@ -192,7 +233,7 @@ def run(args):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     plugin_dir = None if label == "bare" else out / "plugin" / label
                     cwd = out / "fixtures" / fixtures[item["id"]] if item["id"] in fixtures else out / "cwd"
-                    jobs.append((path, plugin_dir, cwd, model, item["prompt"], args.timeout))
+                    jobs.append((path, plugin_dir, cwd, model, item["prompt"], item.get("plant"), args.timeout))
     with ThreadPoolExecutor(args.workers) as pool:
         states = list(pool.map(sample, jobs))
     for state in sorted(set(states)):
@@ -496,6 +537,18 @@ def self_check():
     two = [json.dumps({"type": "result", "result": r}) for r in ("一つ目です。", "二つ目です。")]
     assert parse_stream("\n".join(two)) == ("一つ目です。\n\n二つ目です。", False)
     assert parse_stream("\n".join([two[0], json.dumps({"type": "result", "is_error": True})])) == (None, False)
+    with tempfile.TemporaryDirectory() as d:
+        session = Path(d) / "s.jsonl"
+        texts = [{"type": "text", "text": "一つ目"}, {"type": "text", "text": "二つ目"}]
+        session.write_text("\n".join(json.dumps(e) for e in [
+            {"type": "user", "message": {"content": "質問"}},
+            {"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "x"}, *texts]}},
+        ]) + "\n")
+        assert plant_reply(session, "前の版です。")
+        got = [b.get("text") for b in json.loads(session.read_text().splitlines()[1])["message"]["content"]]
+        assert got == [None, "", "前の版です。"]
+        session.write_text(json.dumps({"type": "user", "message": {"content": "質問"}}) + "\n")
+        assert not plant_reply(session, "前の版です。")
 
     text = "結果を確認します。\n設定は、変更しました。\n```\n設定は、コードの中です。\n```\n| 設定は、表の中です。 |\n"
     assert sentences(text) == ["結果を確認します。", "設定は、変更しました。"]
