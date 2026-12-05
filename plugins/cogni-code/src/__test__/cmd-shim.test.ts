@@ -92,6 +92,12 @@ async function until(cond: () => boolean, ms: number): Promise<boolean> {
   return true
 }
 
+// 入れるバージョンを固定する。新しいリリースで、関係の無い変更のジョブが落ちないようにする。依存の先のバージョンは、固定していない
+const SEMVER = "semver@7.8.6"
+const TS_LANGUAGE_SERVER = "typescript-language-server@6.1.0"
+// TypeScript 7 は tsserver.js を持たず、typescript-language-server が使えない
+const TYPESCRIPT = "typescript@5.9.3"
+
 /** 一時ディレクトリに、npm でパッケージを入れる。node_modules/.bin を返す */
 function npmInstall(...packages: string[]): string {
   const dir = fs.realpathSync.native(
@@ -118,16 +124,39 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
   })
 
   test("npm が作る .cmd から、スクリプトを読める。.cmd は、そのままでは起動できない", () => {
-    const bin = npmInstall("semver")
+    const bin = npmInstall(SEMVER)
     const shim = path.join(bin, "semver.cmd")
     const text = fs.readFileSync(shim, "utf8")
     expect(shimTarget(text), text).toBe("..\\semver\\bin\\semver.js")
     expect(() => execFileSync(shim, ["1.2.3"])).toThrow(/EINVAL/)
   }, 180000)
 
+  // 言語サーバーは、npm install -g で入れることが多い。.cmd の置き場所と、指すパスの形が、ローカルと違う
+  test("npm がグローバルに入れて作る .cmd から、スクリプトを読める", () => {
+    const prefix = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "cogni-global-"))
+    )
+    dirs.push(prefix)
+    execFileSync(
+      process.execPath,
+      [
+        npmCli,
+        "install",
+        "--global",
+        "--prefix",
+        prefix,
+        "--no-audit",
+        "--no-fund",
+        SEMVER
+      ],
+      { stdio: "pipe", timeout: 150000 }
+    )
+    const text = fs.readFileSync(path.join(prefix, "semver.cmd"), "utf8")
+    expect(shimTarget(text), text).toBe("node_modules\\semver\\bin\\semver.js")
+  }, 180000)
+
   test("npm で入れた実物の言語サーバーを、名前だけのコマンドで起動して、止める", async () => {
-    // TypeScript 7 は tsserver.js を持たず、typescript-language-server が使えない
-    const bin = npmInstall("typescript-language-server", "typescript@5")
+    const bin = npmInstall(TS_LANGUAGE_SERVER, TYPESCRIPT)
     // 言語サーバーは、ワークスペースの node_modules から TypeScript を探す
     const root = path.dirname(path.dirname(bin))
     const definition: ServerDefinition = {
