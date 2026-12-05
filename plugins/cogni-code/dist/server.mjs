@@ -38601,13 +38601,18 @@ var NotRegularFileError = class extends Error {
     this.name = "NotRegularFileError";
   }
 };
-var ReplacedWhileReadingError = class extends NotRegularFileError {
+var ReplacedError = class extends NotRegularFileError {
   static {
-    __name(this, "ReplacedWhileReadingError");
+    __name(this, "ReplacedError");
+  }
+  constructor(file2) {
+    super(file2, "\u78BA\u304B\u3081\u305F\u5F8C\u306B\u3001\u5225\u306E\u3082\u306E\u306B\u66FF\u308F\u3063\u305F");
   }
 };
 function shareOf(file2) {
-  return /^\\\\[^\\]+\\[^\\]+/.exec(file2)?.[0].toLowerCase();
+  const share = /^\\\\[^\\]+\\[^\\]+/.exec(file2)?.[0];
+  if (share === void 0 || /^\\\\[.?]\\/.test(share)) return void 0;
+  return share.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 __name(shareOf, "shareOf");
 function localFileOf(uri, base, windows = process.platform === "win32") {
@@ -38627,7 +38632,7 @@ async function readRegularFile(file2) {
   try {
     return await readOnce(file2);
   } catch (err) {
-    if (!(err instanceof ReplacedWhileReadingError)) throw err;
+    if (!(err instanceof ReplacedError)) throw err;
     return await readOnce(file2);
   }
 }
@@ -38643,29 +38648,24 @@ async function readOnce(file2) {
     if (!opened.isFile()) {
       throw new NotRegularFileError(file2, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044");
     }
-    if (!await isOpenedAt(file2, handle, opened)) {
-      throw new NotRegularFileError(file2, "\u78BA\u304B\u3081\u305F\u5F8C\u306B\u3001\u5225\u306E\u3082\u306E\u306B\u66FF\u308F\u3063\u305F");
-    }
+    if (!await isOpenedAt(file2, handle, opened)) throw new ReplacedError(file2);
     const text2 = (await handle.readFile()).toString("utf8");
-    if (!await isOpenedAt(file2, handle, opened)) {
-      throw new ReplacedWhileReadingError(
-        file2,
-        "\u8AAD\u3093\u3067\u3044\u308B\u9593\u306B\u3001\u5225\u306E\u3082\u306E\u306B\u66FF\u308F\u3063\u305F"
-      );
-    }
+    if (!await isOpenedAt(file2, handle, opened)) throw new ReplacedError(file2);
     return text2;
   } catch (err) {
     if (err instanceof NotRegularFileError) throw err;
     const reason = err instanceof Error ? err.message : String(err);
     throw new NotRegularFileError(file2, `\u8AAD\u3081\u306A\u3044(${reason})`);
   } finally {
-    await handle?.close();
+    await handle?.close().catch(() => {
+    });
   }
 }
 __name(readOnce, "readOnce");
 async function isOpenedAt(file2, handle, opened) {
-  const now = await fs2.stat(file2, { bigint: true });
-  return now.dev === opened.dev && now.ino === opened.ino && await fs2.realpath(file2) === file2 && // 上の2つは、別々の時点のパスを見る。間で親のディレクトリを戻されると、両方を通る
+  const now = await fs2.stat(file2, { bigint: true }).catch(() => void 0);
+  if (now === void 0) return false;
+  return now.dev === opened.dev && now.ino === opened.ino && await fs2.realpath(file2).catch(() => void 0) === file2 && // 上の2つは、別々の時点のパスを見る。間で親のディレクトリを戻されると、両方を通る
   (process.platform !== "linux" || await fs2.readlink(`/proc/self/fd/${handle.fd}`) === file2);
 }
 __name(isOpenedAt, "isOpenedAt");

@@ -10,12 +10,20 @@ export class NotRegularFileError extends Error {
   }
 }
 
-/** 読んでいる間に、ファイルが別のものに替わった */
-class ReplacedWhileReadingError extends NotRegularFileError {}
+/** 開いた後に、ファイルが別のものに替わった */
+class ReplacedError extends NotRegularFileError {
+  constructor(file: string) {
+    super(file, "確かめた後に、別のものに替わった")
+  }
+}
 
 /** \\\\host\\share\\… の形のパスの、ホストと共有の部分。小文字にして返す。その形でなければ undefined */
 function shareOf(file: string): string | undefined {
-  return /^\\\\[^\\]+\\[^\\]+/.exec(file)?.[0].toLowerCase()
+  const share = /^\\\\[^\\]+\\[^\\]+/.exec(file)?.[0]
+  // \\.\ と \\?\ は、機器の名前の空間である。後ろに、別のホストを書ける
+  if (share === undefined || /^\\\\[.?]\\/.test(share)) return undefined
+  // 小文字にすると同じになる別の文字(U+212A など)を、同じ名前にしない
+  return share.replace(/[A-Z]/g, (c) => c.toLowerCase())
 }
 
 /**
@@ -52,8 +60,8 @@ export async function readRegularFile(file: string): Promise<string> {
   try {
     return await readOnce(file)
   } catch (err) {
-    // エディタや git は、rename で上書きする。読んでいる間に替わったら、1度だけ読み直す
-    if (!(err instanceof ReplacedWhileReadingError)) throw err
+    // エディタは、ファイルを置き換えて保存する。開いた後に替わったら、1度だけ読み直す
+    if (!(err instanceof ReplacedError)) throw err
     return await readOnce(file)
   }
 }
@@ -73,23 +81,17 @@ async function readOnce(file: string): Promise<string> {
     if (!opened.isFile()) {
       throw new NotRegularFileError(file, "通常のファイルではない")
     }
-    if (!(await isOpenedAt(file, handle, opened))) {
-      throw new NotRegularFileError(file, "確かめた後に、別のものに替わった")
-    }
+    if (!(await isOpenedAt(file, handle, opened))) throw new ReplacedError(file)
     const text = (await handle.readFile()).toString("utf8")
-    if (!(await isOpenedAt(file, handle, opened))) {
-      throw new ReplacedWhileReadingError(
-        file,
-        "読んでいる間に、別のものに替わった"
-      )
-    }
+    if (!(await isOpenedAt(file, handle, opened))) throw new ReplacedError(file)
     return text
   } catch (err) {
     if (err instanceof NotRegularFileError) throw err
     const reason = err instanceof Error ? err.message : String(err)
     throw new NotRegularFileError(file, `読めない(${reason})`)
   } finally {
-    await handle?.close()
+    // 閉じるときの失敗で、上の例外を消さない
+    await handle?.close().catch(() => {})
   }
 }
 
@@ -99,11 +101,13 @@ async function isOpenedAt(
   handle: fs.FileHandle,
   opened: { dev: bigint; ino: bigint }
 ): Promise<boolean> {
-  const now = await fs.stat(file, { bigint: true })
+  // 消してから作る形の置き換えでは、間で、パスにファイルが無い
+  const now = await fs.stat(file, { bigint: true }).catch(() => undefined)
+  if (now === undefined) return false
   return (
     now.dev === opened.dev &&
     now.ino === opened.ino &&
-    (await fs.realpath(file)) === file &&
+    (await fs.realpath(file).catch(() => undefined)) === file &&
     // 上の2つは、別々の時点のパスを見る。間で親のディレクトリを戻されると、両方を通る
     (process.platform !== "linux" ||
       (await fs.readlink(`/proc/self/fd/${handle.fd}`)) === file)

@@ -152,7 +152,7 @@ describe("readRegularFile", () => {
           restore()
           return (stat as (...a: unknown[]) => unknown)(...args)
         }) as typeof fsp.stat)
-        expect(await outcome(file)).not.toBe("secret")
+        expect([undefined, "public"]).toContain(await outcome(file))
       })
 
       test("番号を比べた後、実体のパスを比べる前に戻しても、リンクの先を読まない", async () => {
@@ -162,7 +162,7 @@ describe("readRegularFile", () => {
           restore()
           return (realpath as (...a: unknown[]) => unknown)(...args)
         }) as typeof fsp.realpath)
-        expect(await outcome(file)).not.toBe("secret")
+        expect([undefined, "public"]).toContain(await outcome(file))
       })
     }
   )
@@ -171,7 +171,10 @@ describe("readRegularFile", () => {
   describe.skipIf(process.platform === "win32")(
     "読んでいる間に、ファイルが rename で上書きされる",
     () => {
-      /** 照合のうち、指定した回の直前に、file を新しい内容のファイルで上書きする */
+      /**
+       * 照合のうち、指定した回の直前に、file を新しい内容のファイルで上書きする。
+       * 1度の読み取りは、照合を2回行う。読む前が奇数の回、読んだ後が偶数の回である
+       */
       function overwriteOn(file: string, calls: number[]): void {
         let call = 0
         let version = 0
@@ -202,6 +205,58 @@ describe("readRegularFile", () => {
         overwriteOn(file, [2, 4])
         await expect(readRegularFile(file)).rejects.toThrow("別のもの")
       })
+
+      test("読む前の照合の前に上書きされても、読み直して、新しい内容を返す", async () => {
+        const file = path.join(mkdir(), "a.txt")
+        fs.writeFileSync(file, "v0")
+        overwriteOn(file, [1])
+        expect(await readRegularFile(file)).toBe("v1")
+      })
+
+      test("消してから作る形の上書きも、読み直して、新しい内容を返す", async () => {
+        const file = path.join(mkdir(), "a.txt")
+        fs.writeFileSync(file, "v0")
+        let call = 0
+        const stat = fsp.stat.bind(fsp)
+        vi.spyOn(fsp, "stat").mockImplementation((async (
+          ...args: unknown[]
+        ) => {
+          // 2回目の照合(読んだ後)の間だけ、ファイルが無い
+          if (++call !== 2)
+            return (stat as (...a: unknown[]) => unknown)(...args)
+          fs.rmSync(file)
+          try {
+            return await (stat as (...a: unknown[]) => unknown)(...args)
+          } finally {
+            fs.writeFileSync(file, "v1")
+          }
+        }) as typeof fsp.stat)
+        expect(await readRegularFile(file)).toBe("v1")
+      })
+
+      test.skipIf(!canSymlink)(
+        "読んだ後に、外へのリンクで上書きされたら、リンクの先を読まない",
+        async () => {
+          const dir = mkdir()
+          const secret = path.join(mkdir(), "secret.txt")
+          fs.writeFileSync(secret, "secret")
+          const file = path.join(dir, "a.txt")
+          fs.writeFileSync(file, "public")
+          let call = 0
+          const stat = fsp.stat.bind(fsp)
+          vi.spyOn(fsp, "stat").mockImplementation(((...args: unknown[]) => {
+            if (++call === 2) {
+              const link = `${file}.link`
+              fs.symlinkSync(secret, link, "file")
+              fs.renameSync(link, file)
+            }
+            return (stat as (...a: unknown[]) => unknown)(...args)
+          }) as typeof fsp.stat)
+          await expect(readRegularFile(file)).rejects.toBeInstanceOf(
+            NotRegularFileError
+          )
+        }
+      )
     }
   )
 
@@ -325,6 +380,28 @@ describe("localFileOf", () => {
     )
     expect(
       localFileOf("file://wsl.localhost/Ubuntu2/x.ts", base, true)
+    ).toBeUndefined()
+  })
+
+  test("機器の名前の空間のパスは、基準が同じ形でも、直さない", () => {
+    // \\\\.\\UNC\\host\\share は、. と UNC が、ホストと共有に見える
+    expect(
+      localFileOf(
+        "file://./UNC/evil/share/x",
+        "\\\\.\\UNC\\host\\share\\ws",
+        true
+      )
+    ).toBeUndefined()
+  })
+
+  test("共有の名前は、ASCII の範囲だけ、大文字と小文字を区別しない", () => {
+    // U+212A(ケルビン)は、小文字にすると k になる
+    expect(
+      localFileOf(
+        "file://host/%E2%84%AAshare/x",
+        "\\\\host\\kshare\\ws\\a.ts",
+        true
+      )
     ).toBeUndefined()
   })
 })
