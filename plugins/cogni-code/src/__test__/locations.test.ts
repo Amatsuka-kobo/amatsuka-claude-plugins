@@ -269,6 +269,17 @@ describe("locationLines", () => {
     }
   })
 
+  // Windows には、/proc・/sys・/dev が無い。どのディレクトリの NUL も、NUL デバイスを指す
+  test.skipIf(process.platform !== "win32")(
+    "Windows の NUL デバイスを指すパスを読まない",
+    async () => {
+      const { dir, reader } = open("x")
+      expect(
+        (await reader.read(uriOf(path.join(dir, "NUL")))).lines
+      ).toBeUndefined()
+    }
+  )
+
   test("行の先頭から65536を超える位置は、数えずに、UTF-16 の位置で書く", async () => {
     const smile = String.fromCodePoint(0x1f600)
     const { file, doc, reader } = open(smile.repeat(40000))

@@ -38679,13 +38679,14 @@ var WindowsTreeKill = class {
       return;
     }
     this.running = killer;
+    let timer;
     const done = /* @__PURE__ */ __name((worked) => {
       clearTimeout(timer);
       if (this.running !== killer) return;
       this.running = void 0;
       if (!worked) this.stopTargetOnly();
     }, "done");
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       done(false);
       killer.kill();
     }, this.timeoutMs);
