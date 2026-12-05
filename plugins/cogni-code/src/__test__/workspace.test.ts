@@ -30,7 +30,9 @@ let tmp: string
 let tmpDirs: string[]
 
 function mkdir(): string {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cogni-ws-")))
+  const d = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cogni-ws-"))
+  )
   tmpDirs.push(d)
   return d
 }
@@ -297,7 +299,7 @@ describe("runGit", () => {
     process.env.GIT_DIR = path.join(other, ".git")
     try {
       const top = await runGit(repo, ["rev-parse", "--show-toplevel"], GIT_MS)
-      expect(fs.realpathSync(top.trim())).toBe(repo)
+      expect(fs.realpathSync.native(top.trim())).toBe(repo)
     } finally {
       if (saved === undefined) delete process.env.GIT_DIR
       else process.env.GIT_DIR = saved

@@ -327,9 +327,9 @@ describe("鍵と文面", () => {
   test("approvalStorePath は CLAUDE_PLUGIN_DATA を優先し、無ければ設定のディレクトリを使う", () => {
     expect(
       approvalStorePath({ CLAUDE_PLUGIN_DATA: "/d", CLAUDE_CONFIG_DIR: "/c" })
-    ).toBe("/d/approvals.json")
+    ).toBe(join("/d", "approvals.json"))
     expect(approvalStorePath({ CLAUDE_CONFIG_DIR: "/c" })).toBe(
-      "/c/cogni-code-approvals.json"
+      join("/c", "cogni-code-approvals.json")
     )
     expect(approvalStorePath({})).toBe(
       join(homedir(), ".claude", "cogni-code-approvals.json")

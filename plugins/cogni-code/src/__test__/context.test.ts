@@ -34,7 +34,7 @@ afterEach(async () => {
 })
 
 function mkdir(): string {
-  const dir = fs.realpathSync(
+  const dir = fs.realpathSync.native(
     fs.mkdtempSync(path.join(os.tmpdir(), "cogni-ctx-"))
   )
   dirs.push(dir)

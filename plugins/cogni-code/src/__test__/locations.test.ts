@@ -19,7 +19,7 @@ afterEach(() => {
 })
 
 function mkdir(): string {
-  const dir = fs.realpathSync(
+  const dir = fs.realpathSync.native(
     fs.mkdtempSync(path.join(os.tmpdir(), "cogni-loc-"))
   )
   dirs.push(dir)
@@ -422,10 +422,17 @@ describe("locationLines", () => {
     expect(content.endsWith("…")).toBe(true)
   })
 
-  test("パスが行を分ける文字を含むなら、JSON の形にする", async () => {
-    const { doc, reader } = open("x", "a\nb.txt")
-    const text = await positionText(reader, doc.uri, { line: 0, character: 0 })
-    expect(text).not.toContain("\n")
-    expect(text.endsWith(":1:1")).toBe(true)
-  })
+  // Windows では、改行を含む名前のファイルを作れない
+  test.skipIf(process.platform === "win32")(
+    "パスが行を分ける文字を含むなら、JSON の形にする",
+    async () => {
+      const { doc, reader } = open("x", "a\nb.txt")
+      const text = await positionText(reader, doc.uri, {
+        line: 0,
+        character: 0
+      })
+      expect(text).not.toContain("\n")
+      expect(text.endsWith(":1:1")).toBe(true)
+    }
+  )
 })
