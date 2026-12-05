@@ -331,6 +331,55 @@ describe.skipIf(!hasSh)("子プロセスを持つ言語サーバー", () => {
   })
 })
 
+describe("言語サーバーが起動した子プロセス", () => {
+  /** 偽の言語サーバーが起動した子プロセスの pid */
+  const childOf = async (e: Env): Promise<number> => {
+    const pid = () =>
+      (
+        e.log().find((entry) => "child" in entry) as
+          | { child: { pid: number } }
+          | undefined
+      )?.child.pid
+    await until(() => pid() !== undefined)
+    return pid() as number
+  }
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  test("shutdown と exit に応じる言語サーバーを止めると、子プロセスも残らない", async () => {
+    const e = await start(["--spawn-child"])
+    const pid = await childOf(e)
+    expect(alive(pid)).toBe(true)
+    await e.server.stop()
+    expect(e.server.hasExited).toBe(true)
+    await until(() => !alive(pid), 5000)
+  })
+
+  test("shutdown と exit に応じない言語サーバーを止めても、子プロセスは残らない", async () => {
+    const e = await start(["--spawn-child", "--hang=shutdown", "--ignore-exit"])
+    const pid = await childOf(e)
+    await e.server.stop()
+    expect(e.server.hasExited).toBe(true)
+    await until(() => !alive(pid), 5000)
+  })
+
+  test("起動に失敗した言語サーバーの子プロセスも残らない", async () => {
+    const e = env(["--spawn-child", "--fail=hang"])
+    const err = await startError(
+      startServer(e.def, e.root, { ...T, startupMs: 300 })
+    )
+    expect(err.failure).toBe("timeout")
+    const pid = await childOf(e)
+    await until(() => !alive(pid), 5000)
+  })
+})
+
 describe("壊れた出力と中断", () => {
   test("改行の無い長い標準エラー出力でも、detail は短い", async () => {
     const e = env(["--fail=exit", "--stderr-bytes=2000000"])
