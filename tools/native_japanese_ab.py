@@ -12,6 +12,8 @@ run は採取の後に report も出す。保存済みの応答は採り直さ�
 --targets を渡すと、指標・目安・改修前・改修後・判定の表を出す。判定には目安までの差と、合否が変わったときの後退か改善かが付く。
 --before-only を渡すと、run と report は改修後の列と判定を出さない。目安の値を決める前に、改修前の値だけを見るために使う。
 --bare を渡すと、プラグインを読み込まず hook も切った素の出力も採り、表に「素」の列を足す。
+題材に "fixture" の欄があると、--prompts の隣の fixtures/<名前>/ を <out>/fixtures/<名前>/ に複製し、その中で採る。
+複製のときに、ファイル名の末尾の .fixture を外す(CLAUDE.md.fixture は CLAUDE.md になる)。
 report は応答の本文を <out>/text/<before|after>/<モデル>/<題材>-<回>.txt にも書き出す。
 """
 import argparse
@@ -138,6 +140,15 @@ def run(args):
         "models": models,
         "runs": args.runs,
     }
+    # 題材の fixture は、台帳の隣の fixtures/<名前>/ を作業ディレクトリに複製して使う
+    fixtures = {item["id"]: item["fixture"] for item in prompts if "fixture" in item}
+    check_ids([{"id": name} for name in set(fixtures.values())], "fixture")
+    source = Path(args.prompts).resolve().parent / "fixtures"
+    for name in set(fixtures.values()):
+        if not (source / name).is_dir():
+            sys.exit(f"fixture のディレクトリが無い: {source / name}")
+    if fixtures:
+        meta["fixtures"] = fixtures
     if args.bare:
         meta["bare"] = True
     if (out / META).exists():
@@ -150,11 +161,18 @@ def run(args):
             sys.exit(f"--out は空か、まだ無いディレクトリにする: {out}")
         out.mkdir(parents=True, exist_ok=True)
         (out / MARK).touch()
-        for name in ("plugin", "cwd"):
+        for name in ("plugin", "cwd", "fixtures"):
             shutil.rmtree(out / name, ignore_errors=True)
         for label in LABELS:
             export_plugin(meta["refs"][label], out / "plugin" / label)
         (out / "cwd").mkdir()
+        for name in set(fixtures.values()):
+            shutil.copytree(source / name, out / "fixtures" / name)
+            # 台帳では CLAUDE.md.fixture のように置き、リポジトリを開いたセッションが指示書として読まないようにする
+            for path in list((out / "fixtures" / name).rglob("*.fixture")):
+                if path.with_suffix("").exists():
+                    sys.exit(f"fixture に同じ名前のファイルがある: {path.with_suffix('').name} と {path.name}")
+                path.rename(path.with_suffix(""))
         (out / META).write_text(json.dumps(meta, ensure_ascii=False))
     jobs = []
     for label in labels(meta):
@@ -164,7 +182,8 @@ def run(args):
                     path = out / "raw" / label / model / f"{item['id']}-{n}.jsonl"
                     path.parent.mkdir(parents=True, exist_ok=True)
                     plugin_dir = None if label == "bare" else out / "plugin" / label
-                    jobs.append((path, plugin_dir, out / "cwd", model, item["prompt"], args.timeout))
+                    cwd = out / "fixtures" / fixtures[item["id"]] if item["id"] in fixtures else out / "cwd"
+                    jobs.append((path, plugin_dir, cwd, model, item["prompt"], args.timeout))
     with ThreadPoolExecutor(args.workers) as pool:
         states = list(pool.map(sample, jobs))
     for state in sorted(set(states)):
@@ -501,7 +520,10 @@ def self_check():
     ledger = Path(__file__).resolve().parent.parent / ".claude/skills/native-japanese-ab/assets"
     types = {item["id"]: item for item in json.loads((ledger / "patterns.json").read_text())}
     check_patterns(list(types.values()))
-    prompt_ids = check_ids(json.loads((ledger / "prompts.json").read_text()), "題材")
+    ledger_prompts = json.loads((ledger / "prompts.json").read_text())
+    prompt_ids = check_ids(ledger_prompts, "題材")
+    for item in ledger_prompts:
+        assert "fixture" not in item or (ledger / "fixtures" / item["fixture"]).is_dir(), item["id"]
     check_targets(json.loads((ledger / "targets.json").read_text()), list(types.values()), prompt_ids)
     for bad in (
         {"metric": "share", "patterns": ["kakko-no-bun"]}, {"metric": "ratio", "patterns": ["keitai"]},
