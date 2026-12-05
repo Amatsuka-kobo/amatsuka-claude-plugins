@@ -13173,8 +13173,8 @@ function emoji() {
 __name(emoji, "emoji");
 var ipv4 = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$/;
 var ipv6 = /^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))$/;
-var mac = /* @__PURE__ */ __name((delimiter2) => {
-  const escapedDelim = escapeRegex(delimiter2 ?? ":");
+var mac = /* @__PURE__ */ __name((delimiter) => {
+  const escapedDelim = escapeRegex(delimiter ?? ":");
   return new RegExp(`^(?:[0-9A-F]{2}${escapedDelim}){5}[0-9A-F]{2}$|^(?:[0-9a-f]{2}${escapedDelim}){5}[0-9a-f]{2}$`);
 }, "mac");
 var cidrv4 = /^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\/([0-9]|[1-2][0-9]|3[0-2])$/;
@@ -37843,6 +37843,11 @@ function isBareName(command) {
 }
 __name(isBareName, "isBareName");
 var isFixed = /* @__PURE__ */ __name((dir) => /^[A-Za-z]:[\\/]/.test(dir) || /^[\\/]{2}[^\\/]/.test(dir), "isFixed");
+function pointsIntoWorkspace(command, windows = process.platform === "win32") {
+  if (windows) return !isBareName(command) && !isFixed(command);
+  return command.includes("/") && !command.startsWith("/");
+}
+__name(pointsIntoWorkspace, "pointsIntoWorkspace");
 var isRegularFile = /* @__PURE__ */ __name((file2) => {
   try {
     return statSync(file2).isFile();
@@ -37908,12 +37913,13 @@ __name(hasDotSegments, "hasDotSegments");
 function windowsCommandKind(command) {
   if (isBareName(command)) return NAME;
   const drive = /^[^\\/:]:/.test(command);
+  const letter = /^[A-Za-z]:/.test(command);
   const rest = drive ? command.slice(2) : command;
   const lead = /^[\\/]*/.exec(rest)?.[0].length ?? 0;
   const segments = rest.slice(lead).split(/[\\/]/);
   const shared = !drive && lead === 2;
   let kind = "\u76F8\u5BFE\u30D1\u30B9";
-  if (drive) kind = lead > 0 ? "\u7D76\u5BFE\u30D1\u30B9" : "\u5834\u6240\u306E\u6C7A\u307E\u3089\u306A\u3044\u30D1\u30B9";
+  if (drive) kind = letter && lead > 0 ? "\u7D76\u5BFE\u30D1\u30B9" : "\u5834\u6240\u306E\u6C7A\u307E\u3089\u306A\u3044\u30D1\u30B9";
   else if (shared && segments.length > 1 && segments[0] !== "" && segments[1] !== "")
     kind = "\u7D76\u5BFE\u30D1\u30B9";
   else if (lead > 0) kind = "\u5834\u6240\u306E\u6C7A\u307E\u3089\u306A\u3044\u30D1\u30B9";
@@ -38144,23 +38150,33 @@ var WorkspaceError = class extends Error {
     __name(this, "WorkspaceError");
   }
 };
+function gitCommandFor(platform, pathEnv, isFile) {
+  if (platform !== "win32") return "git";
+  return findOnPath("git", pathEnv.split(path.win32.delimiter), isFile);
+}
+__name(gitCommandFor, "gitCommandFor");
+var found;
 function gitCommand() {
-  if (process.platform !== "win32") return "git";
-  const found = findOnPath(
-    "git",
-    (process.env.PATH ?? "").split(path.delimiter)
-  );
-  if (found === void 0)
-    throw new WorkspaceError("git \u304C PATH \u306B\u898B\u3064\u304B\u3089\u306A\u3044");
-  return found;
+  const pathEnv = process.env.PATH ?? "";
+  if (found?.pathEnv === pathEnv) return found.command;
+  const command = gitCommandFor(process.platform, pathEnv);
+  if (command !== void 0) found = { pathEnv, command };
+  return command;
 }
 __name(gitCommand, "gitCommand");
 function runGit(cwd, args, timeoutMs) {
   const env = { ...process.env };
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k];
+  const command = gitCommand();
+  if (command === void 0)
+    return Promise.reject(
+      new WorkspaceError(
+        `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): git \u304C PATH \u306B\u898B\u3064\u304B\u3089\u306A\u3044`
+      )
+    );
   return new Promise((resolve, reject) => {
     execFile(
-      gitCommand(),
+      command,
       args,
       {
         cwd,
@@ -39002,6 +39018,11 @@ var LanguageServer = class _LanguageServer {
     if (preferLocalBin)
       searchPath.unshift(path4.join(root, "node_modules", ".bin"));
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
+    if (!preferLocalBin && pointsIntoWorkspace(definition.command))
+      throw fail(
+        "untrusted-path",
+        "\u30B3\u30DE\u30F3\u30C9\u304C\u3001\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u4E2D\u3092\u6307\u3057\u5F97\u308B\u30D1\u30B9\u3067\u3042\u308B\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u3068\u305D\u306E worktree \u3067\u3060\u3051\u8D77\u52D5\u3059\u308B\u3002\u307B\u304B\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3067\u3082\u4F7F\u3046\u306B\u306F\u3001\u540D\u524D\u304B\u7D76\u5BFE\u30D1\u30B9\u3067\u66F8\u304F"
+      );
     const command = ON_WINDOWS && isBareName(definition.command) ? findOnPath(definition.command, searchPath) : definition.command;
     if (command === void 0) throw fail("not-found", definition.command);
     let child;
@@ -40048,7 +40069,7 @@ function findSymbol(lineText, symbol2, languageId) {
   const isIdentifier = /* @__PURE__ */ __name((c) => c !== "" && (IDENTIFIER.test(c) || hyphen && c === "-" || dollar && c === "$"), "isIdentifier");
   const checkBefore = isIdentifier(pointAt(symbol2, 0));
   const checkAfter = isIdentifier(pointBefore(symbol2, symbol2.length));
-  const found = [];
+  const found2 = [];
   let from = 0;
   while (from <= lineText.length - symbol2.length) {
     const at = lineText.indexOf(symbol2, from);
@@ -40056,13 +40077,13 @@ function findSymbol(lineText, symbol2, languageId) {
     const end = at + symbol2.length;
     const bounded = !(checkBefore && isIdentifier(pointBefore(lineText, at))) && !(checkAfter && isIdentifier(pointAt(lineText, end)));
     if (bounded) {
-      found.push(at);
+      found2.push(at);
       from = end;
     } else {
       from = at + pointAt(lineText, at).length;
     }
   }
-  return found;
+  return found2;
 }
 __name(findSymbol, "findSymbol");
 function shownLine(lineText) {
@@ -40075,21 +40096,21 @@ function locate(lines, line, symbol2, occurrence, languageId) {
   if (!Number.isInteger(line) || line < 1 || line > count)
     throw new PositionError(`${line}\u884C\u76EE\u306F\u7121\u3044\u3002\u30D5\u30A1\u30A4\u30EB\u306F${count}\u884C`);
   const lineText = lines[line - 1];
-  const found = findSymbol(lineText, symbol2, languageId);
+  const found2 = findSymbol(lineText, symbol2, languageId);
   const name = safeJson(symbol2.slice(0, SHOWN_LINE_CHARS));
   const shown = `    ${shownLine(lineText)}`;
-  if (found.length === 0)
+  if (found2.length === 0)
     throw new PositionError(`${line}\u884C\u76EE\u306B ${name} \u306F\u7121\u3044
 ${shown}`);
   const index = (occurrence ?? 1) - 1;
-  if (!Number.isInteger(index) || index < 0 || index >= found.length)
+  if (!Number.isInteger(index) || index < 0 || index >= found2.length)
     throw new PositionError(
-      `${line}\u884C\u76EE\u306E ${name} \u306F${found.length}\u4EF6\u3067\u3001${occurrence}\u756A\u76EE\u306F\u7121\u3044
+      `${line}\u884C\u76EE\u306E ${name} \u306F${found2.length}\u4EF6\u3067\u3001${occurrence}\u756A\u76EE\u306F\u7121\u3044
 ${shown}`
     );
   return {
-    position: { line: line - 1, character: found[index] },
-    matches: found.length
+    position: { line: line - 1, character: found2[index] },
+    matches: found2.length
   };
 }
 __name(locate, "locate");
@@ -40141,12 +40162,12 @@ function locate2(doc, list) {
   const columns = new Array(list.length);
   for (const [line, indexes] of byLine) {
     const text2 = doc.lines[line];
-    const found = text2 === void 0 ? indexes.map((i) => list[i].character + 1) : columnsOf(
+    const found2 = text2 === void 0 ? indexes.map((i) => list[i].character + 1) : columnsOf(
       text2,
       indexes.map((i) => list[i].character)
     );
     indexes.forEach((i, n) => {
-      columns[i] = found[n];
+      columns[i] = found2[n];
     });
   }
   return list.map(({ character: _character, ...rest }, index) => ({
@@ -40316,19 +40337,19 @@ var Diagnostics = class {
       status: "undetermined",
       diagnostics: []
     };
-    let found = await this.awaitPublish(doc, budget, false);
-    if (!found) {
+    let found2 = await this.awaitPublish(doc, budget, false);
+    if (!found2) {
       if (budget.remainingMs <= 0) return undetermined;
       doc.server.closeDocument(doc.file);
       await doc.server.sync(doc.file, doc.languageId, doc.text);
-      found = await this.awaitPublish(doc, budget, true);
+      found2 = await this.awaitPublish(doc, budget, true);
     }
-    if (!found) return undetermined;
+    if (!found2) return undetermined;
     return {
       method: "push",
       // version の無い通知は、どの内容に対するものかを確かめられない。空なら「指摘なし」としない
-      status: found.version === void 0 && found.diagnostics.length === 0 ? "unverified" : "ok",
-      diagnostics: sortDiagnostics(fromLspAll(doc, found.diagnostics))
+      status: found2.version === void 0 && found2.diagnostics.length === 0 ? "unverified" : "ok",
+      diagnostics: sortDiagnostics(fromLspAll(doc, found2.diagnostics))
     };
   }
   /** doc の今の内容に対応する通知。まだ無ければ undefined */
@@ -40348,15 +40369,15 @@ var Diagnostics = class {
     const began = Date.now();
     const deadline = began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs));
     try {
-      let found = this.accepted(doc);
-      if (found && !reopened && !doc.sync.sentAny) return found;
-      while (!found) {
+      let found2 = this.accepted(doc);
+      if (found2 && !reopened && !doc.sync.sentAny) return found2;
+      while (!found2) {
         if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
         const rest = deadline - Date.now();
         if (rest <= 0) return void 0;
         await doc.server.waitForPublish(rest);
         if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
-        found = this.accepted(doc);
+        found2 = this.accepted(doc);
       }
       const settleEnd = Math.min(
         Date.now() + this.timings.pushSettleMs,
@@ -40364,10 +40385,10 @@ var Diagnostics = class {
       );
       for (let rest = settleEnd - Date.now(); rest > 0; ) {
         await doc.server.waitForPublish(rest);
-        found = this.accepted(doc) ?? found;
+        found2 = this.accepted(doc) ?? found2;
         rest = settleEnd - Date.now();
       }
-      return found;
+      return found2;
     } finally {
       budget.remainingMs -= Date.now() - began;
     }
@@ -41144,18 +41165,18 @@ var SymbolTools = class {
         const call = { doc, reader: new LineReader(doc) };
         if (at) {
           if (hasLineSeparators(doc.text)) throw new Error(UNSURE_DOCUMENT);
-          const found = locate(
+          const found2 = locate(
             doc.lines,
             at.line,
             at.symbol,
             at.occurrence,
             doc.languageId
           );
-          call.position = found.position;
+          call.position = found2.position;
           call.symbol = safeJson(at.symbol);
-          if (at.occurrence === void 0 && found.matches > 1)
+          if (at.occurrence === void 0 && found2.matches > 1)
             notes.push(
-              `${at.line}\u884C\u76EE\u306B ${call.symbol} \u304C${found.matches}\u4EF6\u3042\u3063\u305F\u3002\u5DE6\u7AEF\u3092\u4F7F\u3063\u305F`
+              `${at.line}\u884C\u76EE\u306B ${call.symbol} \u304C${found2.matches}\u4EF6\u3042\u3063\u305F\u3002\u5DE6\u7AEF\u3092\u4F7F\u3063\u305F`
             );
         }
         if (!required2.some((op) => supports(doc, op)))
@@ -41336,11 +41357,11 @@ var SymbolTools = class {
       const uri = key === "from" && typeof symbol2.uri === "string" ? symbol2.uri : itemUri;
       lines.push("    \u547C\u3073\u51FA\u3057\u306E\u4F4D\u7F6E");
       for (const site of sites.slice(0, MAX_CALL_SITES)) {
-        const found = await locationLines(call.reader, {
+        const found2 = await locationLines(call.reader, {
           uri,
           range: readRange(site)
         });
-        lines.push(...found.map((line) => `    ${line}`));
+        lines.push(...found2.map((line) => `    ${line}`));
       }
       if (sites.length > MAX_CALL_SITES)
         lines.push(`    \u2026\u307B\u304B${sites.length - MAX_CALL_SITES}\u4EF6`);

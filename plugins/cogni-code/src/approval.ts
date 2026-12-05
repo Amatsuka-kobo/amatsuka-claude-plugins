@@ -106,14 +106,15 @@ function hasDotSegments(command: string): boolean {
  */
 function windowsCommandKind(command: string): string {
   if (isBareName(command)) return NAME
-  // Windows は、2文字目がコロンなら、1文字目が英字でなくても、ドライブと見なす
+  // 1:\x のように、1文字目が英字でないドライブの形は、Windows がどう読むかを確かめていない。絶対パスとしない
   const drive = /^[^\\/:]:/.test(command)
+  const letter = /^[A-Za-z]:/.test(command)
   const rest = drive ? command.slice(2) : command
   const lead = /^[\\/]*/.exec(rest)?.[0].length ?? 0
   const segments = rest.slice(lead).split(/[\\/]/)
   const shared = !drive && lead === 2
   let kind = "相対パス"
-  if (drive) kind = lead > 0 ? "絶対パス" : "場所の決まらないパス"
+  if (drive) kind = letter && lead > 0 ? "絶対パス" : "場所の決まらないパス"
   else if (
     shared &&
     segments.length > 1 &&

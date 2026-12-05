@@ -3,7 +3,12 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
-import { resolveWorkspace, runGit, WorkspaceError } from "../workspace.js"
+import {
+  gitCommandFor,
+  resolveWorkspace,
+  runGit,
+  WorkspaceError
+} from "../workspace.js"
 import { CASE_INSENSITIVE, swapCase } from "./helpers/case.js"
 import { RM } from "./helpers/rm.js"
 
@@ -315,6 +320,31 @@ describe("許可の抜け道", () => {
     await expect(resolveWorkspace(fifo, [repo], GIT_MS)).rejects.toBeInstanceOf(
       WorkspaceError
     )
+  })
+})
+
+describe("gitCommandFor", () => {
+  const files = (...paths: string[]) => {
+    const set = new Set(paths.map((p) => p.toLowerCase()))
+    return (p: string) => set.has(p.toLowerCase())
+  }
+
+  test("Linux と macOS では、名前のまま OS に探させる", () => {
+    expect(gitCommandFor("linux", "/usr/bin")).toBe("git")
+    expect(gitCommandFor("darwin", "")).toBe("git")
+  })
+
+  test("Windows では、PATH から探した絶対パスにする", () => {
+    const isFile = files("C:\\Git\\cmd\\git.exe")
+    expect(gitCommandFor("win32", "C:\\Windows;C:\\Git\\cmd", isFile)).toBe(
+      "C:\\Git\\cmd\\git.exe"
+    )
+  })
+
+  test("Windows で、絶対パスでない PATH の要素は使わない。見つからなければ undefined", () => {
+    const isFile = files(".\\git.exe", "git.exe", "bin\\git.exe")
+    expect(gitCommandFor("win32", ".;;bin", isFile)).toBeUndefined()
+    expect(gitCommandFor("win32", "", isFile)).toBeUndefined()
   })
 })
 

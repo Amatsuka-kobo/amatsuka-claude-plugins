@@ -8,17 +8,22 @@ import { JsonRpcConnection, JsonRpcError, METHOD_NOT_FOUND } from "./jsonrpc.js"
 import { localFileOf, readRegularFile } from "./read-file.js"
 import type { Timings } from "./timings.js"
 import { WindowsTreeKill } from "./tree-kill.js"
-import { findOnPath, isBareName } from "./windows-command.js"
+import {
+  findOnPath,
+  isBareName,
+  pointsIntoWorkspace
+} from "./windows-command.js"
 
 export type StartFailure =
   | "not-found"
+  | "untrusted-path"
   | "exited"
   | "initialize-error"
   | "timeout"
 
 /**
  * 言語サーバーを起動できなかった。detail は failure ごとに次の内容になる。
- * not-found はコマンド名。exited と timeout は標準エラー出力の末尾20行。
+ * not-found はコマンド名。untrusted-path は起動しない理由。exited と timeout は標準エラー出力の末尾20行。
  * initialize-error は initialize のエラーの文面、改行、標準エラー出力の末尾20行。
  */
 export class StartError extends Error {
@@ -45,7 +50,7 @@ export type StartOptions = {
   /** 中断されたら、起動中のプロセスを止めて StartError で失敗する */
   signal?: AbortSignal
   /**
-   * ワークスペースの node_modules/.bin を PATH の先頭に加えるか。
+   * ワークスペースの node_modules/.bin を PATH の先頭に加えるか。ワークスペースの中を指すパスのコマンドを起動するか。
    * セッションのリポジトリとその worktree でだけ true にする。渡し忘れを型で止めるため、既定を持たない
    */
   preferLocalBin: boolean
@@ -273,6 +278,13 @@ export class LanguageServer {
       searchPath.unshift(path.join(root, "node_modules", ".bin"))
     const fail = (failure: StartFailure, detail: string) =>
       new StartError(definition.name, definition.command, failure, detail)
+    // ユーザーの設定のコマンドは、承認なしで起動する。ワークスペースの中を指すパスは、
+    // セッションのリポジトリとその worktree でだけ起動する。ほかのリポジトリは、同じパスにファイルを置ける
+    if (!preferLocalBin && pointsIntoWorkspace(definition.command))
+      throw fail(
+        "untrusted-path",
+        "コマンドが、ワークスペースの中を指し得るパスである。セッションのリポジトリとその worktree でだけ起動する。ほかのワークスペースでも使うには、名前か絶対パスで書く"
+      )
     // Windows は、名前だけのコマンドを、カレントディレクトリ(ワークスペースのルート)からも探す。
     // OS に探させず、探す場所から自分で探して、絶対パスで起動する
     const command =

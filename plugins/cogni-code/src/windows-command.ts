@@ -17,6 +17,19 @@ export function isBareName(command: string): boolean {
 const isFixed = (dir: string): boolean =>
   /^[A-Za-z]:[\\/]/.test(dir) || /^[\\/]{2}[^\\/]/.test(dir)
 
+/**
+ * コマンドが、ワークスペースの中のファイルを指し得るか。名前でも、場所の決まる絶対パスでもないものが当たる。
+ * 言語サーバーは、ワークスペースルートをカレントディレクトリにして起動するので、ルートからの相対で解決される。
+ * Windows の C:name と \name も、今のドライブや、ドライブごとの今のディレクトリで、指す先が変わる
+ */
+export function pointsIntoWorkspace(
+  command: string,
+  windows = process.platform === "win32"
+): boolean {
+  if (windows) return !isBareName(command) && !isFixed(command)
+  return command.includes("/") && !command.startsWith("/")
+}
+
 const isRegularFile = (file: string): boolean => {
   try {
     return statSync(file).isFile()

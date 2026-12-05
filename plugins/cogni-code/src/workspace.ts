@@ -17,19 +17,29 @@ export type Workspace = {
 }
 
 /**
- * git の実行ファイル。Windows では、PATH から自分で探した絶対パスにする。
+ * git の実行ファイル。Windows では、PATH から自分で探した絶対パスにする。見つからなければ undefined。
  * Windows は、名前だけのコマンドを、カレントディレクトリからも探す。
- * git のカレントディレクトリは、問い合わせるファイルのあるディレクトリで、許可を確かめる前である
+ * 最初の問い合わせのカレントディレクトリは、問い合わせるファイルのあるディレクトリで、許可を確かめる前である
  */
-function gitCommand(): string {
-  if (process.platform !== "win32") return "git"
-  const found = findOnPath(
-    "git",
-    (process.env.PATH ?? "").split(path.delimiter)
-  )
-  if (found === undefined)
-    throw new WorkspaceError("git が PATH に見つからない")
-  return found
+export function gitCommandFor(
+  platform: NodeJS.Platform,
+  pathEnv: string,
+  isFile?: (file: string) => boolean
+): string | undefined {
+  if (platform !== "win32") return "git"
+  return findOnPath("git", pathEnv.split(path.win32.delimiter), isFile)
+}
+
+/** 前に探した PATH と、その結果。git は、1回の呼び出しで何度も起動する */
+let found: { pathEnv: string; command: string } | undefined
+
+function gitCommand(): string | undefined {
+  const pathEnv = process.env.PATH ?? ""
+  if (found?.pathEnv === pathEnv) return found.command
+  const command = gitCommandFor(process.platform, pathEnv)
+  // 見つからなかった結果は、覚えない。後から入れた git を使えるようにする
+  if (command !== undefined) found = { pathEnv, command }
+  return command
 }
 
 /** cwd で git を実行し、標準出力を返す。timeoutMs で打ち切り、失敗は WorkspaceError */
@@ -41,9 +51,16 @@ export function runGit(
   // 受け継いだ環境変数で、別のリポジトリを見に行かないようにする
   const env = { ...process.env }
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k]
+  const command = gitCommand()
+  if (command === undefined)
+    return Promise.reject(
+      new WorkspaceError(
+        `git ${args.join(" ")} が失敗した(${cwd}): git が PATH に見つからない`
+      )
+    )
   return new Promise((resolve, reject) => {
     execFile(
-      gitCommand(),
+      command,
       args,
       {
         cwd,

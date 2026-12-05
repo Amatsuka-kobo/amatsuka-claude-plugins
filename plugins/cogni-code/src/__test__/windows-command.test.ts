@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest"
-import { findOnPath, isBareName } from "../windows-command.js"
+import {
+  findOnPath,
+  isBareName,
+  pointsIntoWorkspace
+} from "../windows-command.js"
 
 describe("isBareName", () => {
   test("区切りもコロンも含まない文字列だけが、名前である", () => {
@@ -58,5 +62,34 @@ describe("findOnPath", () => {
     )
     expect(findOnPath("..\\evil\\ra", PATH, isFile)).toBeUndefined()
     expect(findOnPath("sub\\ra", PATH, isFile)).toBeUndefined()
+  })
+})
+
+describe("pointsIntoWorkspace", () => {
+  test("Linux と macOS では、/ を含み、/ で始まらないコマンドが当たる", () => {
+    expect(pointsIntoWorkspace("bin/ra", false)).toBe(true)
+    expect(pointsIntoWorkspace("./ra", false)).toBe(true)
+    expect(pointsIntoWorkspace(".venv/bin/pyright-langserver", false)).toBe(
+      true
+    )
+    expect(pointsIntoWorkspace("rust-analyzer", false)).toBe(false)
+    expect(pointsIntoWorkspace("/usr/bin/ra", false)).toBe(false)
+    // \ は、名前の文字である
+    expect(pointsIntoWorkspace("bin\\ra", false)).toBe(false)
+  })
+
+  test("Windows では、名前でも、ドライブか共有で始まるパスでもないコマンドが当たる", () => {
+    expect(pointsIntoWorkspace("bin\\ra.exe", true)).toBe(true)
+    expect(pointsIntoWorkspace("bin/ra.exe", true)).toBe(true)
+    expect(pointsIntoWorkspace(".\\ra", true)).toBe(true)
+    expect(pointsIntoWorkspace("ab:c", true)).toBe(true)
+    // 今のドライブや、ドライブごとの今のディレクトリで、指す先が変わる
+    expect(pointsIntoWorkspace("C:ra.exe", true)).toBe(true)
+    expect(pointsIntoWorkspace("\\tools\\ra.exe", true)).toBe(true)
+    expect(pointsIntoWorkspace("1:\\tools\\ra.exe", true)).toBe(true)
+    expect(pointsIntoWorkspace("rust-analyzer", true)).toBe(false)
+    expect(pointsIntoWorkspace("C:\\tools\\ra.exe", true)).toBe(false)
+    expect(pointsIntoWorkspace("c:/tools/ra.exe", true)).toBe(false)
+    expect(pointsIntoWorkspace("\\\\host\\share\\ra.exe", true)).toBe(false)
   })
 })
