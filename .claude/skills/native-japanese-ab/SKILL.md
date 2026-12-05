@@ -17,7 +17,7 @@ description: native-japanese の規律(references の discipline.md と reminder
 - 題材は、変えた項目が当たる場面を会話の依頼文として書く。数値・条件・固有の名前を依頼文に含める。依頼文はそのままモデルへ渡る。
 - 題材は 1 項目につき 2〜3 本足す。
 - 指示書や文書が文脈にある場面を測る題材には、`"fixture"` に `assets/fixtures/` の下のディレクトリ名を書く。採取はそのディレクトリの複製の中で動く。
-- fixture に置く CLAUDE.md は `CLAUDE.md.fixture` の名前で置く。複製のときに `.fixture` が外れる。
+- fixture に置く CLAUDE.md と `.claude/rules/*.md` は、名前の末尾に `.fixture` を付けて置く(`CLAUDE.md.fixture`)。複製のときに `.fixture` が外れる。
 - fixture のファイルを変えたら、題材を足したときと同じく新しい `--out` で採る。
 - 題材の話題は、規律の本文にある例文の話題と、台帳にある題材の話題に重ねない。
 - 型は、減らしたい形と増やしたい形の両方を正規表現で書く。型には `"item"` に、その型で測る項目の名前を書く。`item` は台帳を読む人のための欄で、表には出ない。
