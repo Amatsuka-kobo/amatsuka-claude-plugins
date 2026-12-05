@@ -39065,6 +39065,7 @@ ${stderr.text()}`);
       this.kill("SIGKILL");
       if (await waitExit()) return;
       this.kill("SIGKILL");
+      if (await waitExit()) return;
       await waitExit();
     } else {
       this.connection.notify("exit", null);

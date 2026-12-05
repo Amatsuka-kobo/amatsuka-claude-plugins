@@ -568,8 +568,10 @@ export class LanguageServer {
       // shutdown で後始末を済ませた言語サーバーを、生きている間に、子プロセスごと終了する
       this.kill("SIGKILL")
       if (await waitExit()) return
-      // taskkill が失敗していたときのために、もう1度だけ試す
+      // taskkill が失敗していたときのために、もう1度だけ試す。動いている taskkill があれば、起動しない
       this.kill("SIGKILL")
+      if (await waitExit()) return
+      // taskkill の起動には、時間がかかる。Linux と macOS と同じく、shutdown の後に3段階まで待つ
       await waitExit()
     } else {
       this.connection.notify("exit", null)
