@@ -138,6 +138,15 @@ def run(args):
         "models": models,
         "runs": args.runs,
     }
+    # 題材の fixture は、台帳の隣の fixtures/<名前>/ を作業ディレクトリに複製して使う
+    fixtures = {item["id"]: item["fixture"] for item in prompts if "fixture" in item}
+    check_ids([{"id": name} for name in set(fixtures.values())], "fixture")
+    source = Path(args.prompts).resolve().parent / "fixtures"
+    for name in set(fixtures.values()):
+        if not (source / name).is_dir():
+            sys.exit(f"fixture のディレクトリが無い: {source / name}")
+    if fixtures:
+        meta["fixtures"] = fixtures
     if args.bare:
         meta["bare"] = True
     if (out / META).exists():
@@ -155,6 +164,11 @@ def run(args):
         for label in LABELS:
             export_plugin(meta["refs"][label], out / "plugin" / label)
         (out / "cwd").mkdir()
+        for name in set(fixtures.values()):
+            shutil.copytree(source / name, out / "cwd" / name)
+            # 台帳では CLAUDE.md.fixture のように置き、リポジトリを開いたセッションが指示書として読まないようにする
+            for path in (out / "cwd" / name).rglob("*.fixture"):
+                path.rename(path.with_suffix(""))
         (out / META).write_text(json.dumps(meta, ensure_ascii=False))
     jobs = []
     for label in labels(meta):
@@ -164,7 +178,8 @@ def run(args):
                     path = out / "raw" / label / model / f"{item['id']}-{n}.jsonl"
                     path.parent.mkdir(parents=True, exist_ok=True)
                     plugin_dir = None if label == "bare" else out / "plugin" / label
-                    jobs.append((path, plugin_dir, out / "cwd", model, item["prompt"], args.timeout))
+                    cwd = out / "cwd" / fixtures[item["id"]] if item["id"] in fixtures else out / "cwd"
+                    jobs.append((path, plugin_dir, cwd, model, item["prompt"], args.timeout))
     with ThreadPoolExecutor(args.workers) as pool:
         states = list(pool.map(sample, jobs))
     for state in sorted(set(states)):
