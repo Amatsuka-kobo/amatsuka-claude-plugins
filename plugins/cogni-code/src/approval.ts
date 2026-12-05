@@ -1,12 +1,13 @@
 import { createHash, randomBytes } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
-import { dirname, join, win32 } from "node:path"
+import { dirname, join } from "node:path"
 import {
   canonicalDefinition,
   needsApproval,
   type ServerDefinition
 } from "./config.js"
+import { isBareName } from "./windows-command.js"
 
 /** 承認・断り・取り消し・時間切れ(上限まで答えが無かった) */
 export type ApprovalOutcome =
@@ -80,18 +81,16 @@ const ALL_FIELDS_SHOWN: Exclude<keyof ServerDefinition, Shown> extends never
   : never = true
 void ALL_FIELDS_SHOWN
 
+const NAME = "名前(node_modules/.bin か PATH)"
+const DOTS = "、. や .. や // を含む"
+
 /**
  * コマンドのパスが、. か .. か空の区切りを含むか。先頭の ./ だけは数えない。
  * 含むパスは、見えている先頭と違うディレクトリのファイルを指し得る
  */
-function hasDotSegments(command: string, windows: boolean): boolean {
-  // 先頭のルート(/、C:\、\\host\share\ など)は、区切りの重なりに数えない
-  const root = windows
-    ? win32.parse(command).root
-    : command.startsWith("/")
-      ? "/"
-      : ""
-  const segments = command.slice(root.length).split(windows ? /[\\/]/ : "/")
+function hasDotSegments(command: string): boolean {
+  const root = command.startsWith("/") ? "/" : ""
+  const segments = command.slice(root.length).split("/")
   return segments.some((segment, index) => {
     if (segment === "..") return true
     if (segment === ".") return root !== "" || index > 0
@@ -101,24 +100,49 @@ function hasDotSegments(command: string, windows: boolean): boolean {
 }
 
 /**
+ * Windows のコマンドの探し方。\ も区切りである。
+ * 絶対パスは、ドライブと区切りで始まるもの(C:\…)と、ホストと共有の名前のあるもの(\\host\share\…)に限る。
+ * C:name と \name と \\host は、今のドライブや、ドライブごとの今のディレクトリで、指す先が変わる
+ */
+function windowsCommandKind(command: string): string {
+  if (isBareName(command)) return NAME
+  const drive = /^[A-Za-z]:/.test(command)
+  const rest = drive ? command.slice(2) : command
+  const lead = /^[\\/]*/.exec(rest)?.[0].length ?? 0
+  const segments = rest.slice(lead).split(/[\\/]/)
+  const shared = !drive && lead === 2
+  let kind = "相対パス"
+  if (drive) kind = lead > 0 ? "絶対パス" : "場所の決まらないパス"
+  else if (
+    shared &&
+    segments.length > 1 &&
+    segments[0] !== "" &&
+    segments[1] !== ""
+  )
+    kind = "絶対パス"
+  else if (lead > 0) kind = "場所の決まらないパス"
+  // 先頭の区切りは、ドライブの後に1つ、共有の前に2つまでである
+  const doubled = lead > (drive ? 1 : 2)
+  const dots = segments.some((segment, index) => {
+    if (segment === "..") return true
+    // \\.\ は、機器の名前の空間の印である
+    if (segment === ".")
+      return !(index === 0 && (shared || (!drive && lead === 0)))
+    return segment === "" && index < segments.length - 1
+  })
+  return doubled || dots ? `${kind}${DOTS}` : kind
+}
+
+/**
  * コマンドの探し方を、文字列の形だけで決める。ファイルシステムは引かない。
  * 引いて見せると、見せた時点と起動する時点で結果が違い得る。
- * 名前だけのコマンドは、ワークスペースの node_modules/.bin か PATH から探す。絶対パスでないパスは、ワークスペースの中のファイルを指す。
- * Windows では、\ も区切りである。C:name のようにドライブ文字で始まるものも、パスとして探される
+ * 名前だけのコマンドは、ワークスペースの node_modules/.bin か PATH から探す。相対パスは、ワークスペースの中のファイルを指す
  */
 function commandKind(command: string, windows: boolean): string {
-  const isPath = windows
-    ? /[\\/]/.test(command) || /^[A-Za-z]:/.test(command)
-    : command.includes("/")
-  if (!isPath) return "名前(node_modules/.bin か PATH)"
-  // \tools\x は、今のドライブのルートから探す。ドライブが決まらないので、絶対パスとしない
-  const absolute = windows
-    ? win32.isAbsolute(command) && !/^[\\/](?![\\/])/.test(command)
-    : command.startsWith("/")
-  const kind = absolute ? "絶対パス" : "相対パス"
-  return hasDotSegments(command, windows)
-    ? `${kind}、. や .. や // を含む`
-    : kind
+  if (windows) return windowsCommandKind(command)
+  if (!command.includes("/")) return NAME
+  const kind = command.startsWith("/") ? "絶対パス" : "相対パス"
+  return hasDotSegments(command) ? `${kind}${DOTS}` : kind
 }
 
 /** エスケープの後の文字列を、エスケープのまとまりに分ける。まとまりの途中で切ると、引用符のエスケープが割れる */

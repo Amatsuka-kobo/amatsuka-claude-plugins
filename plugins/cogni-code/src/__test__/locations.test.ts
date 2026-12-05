@@ -27,6 +27,21 @@ function mkdir(): string {
   return dir
 }
 
+/**
+ * Windows の管理共有(\\127.0.0.1\C$)を通る、同じパス。共有に届かなければ undefined。
+ * ホストが localhost だと、URI は file://localhost/C$/… になる。Node.js は、この URI をパスに直せない
+ */
+function viaShare(dir: string): string | undefined {
+  if (process.platform !== "win32" || !/^[A-Za-z]:\\/.test(dir))
+    return undefined
+  const shared = `\\\\127.0.0.1\\${dir[0]}$${dir.slice(2)}`
+  return fs.existsSync(shared) ? shared : undefined
+}
+
+/** 管理共有に届く環境か。管理者でない Windows では、届かない */
+const SHARE_REACHABLE =
+  viaShare(fs.realpathSync.native(os.tmpdir())) !== undefined
+
 /** ディスクに書いたファイルを、開いた文書として扱う */
 function open(text: string, name = "a.txt") {
   const dir = mkdir()
@@ -286,19 +301,30 @@ describe("locationLines", () => {
   )
 
   test.skipIf(process.platform !== "win32")(
+    "Windows のパスは、ドライブ文字と \\ のまま、行と列を続けて書く",
+    async () => {
+      const { file, doc, reader } = open("abc")
+      expect(file).toMatch(/^[A-Za-z]:\\/)
+      expect(
+        await positionText(reader, doc.uri, { line: 0, character: 1 })
+      ).toBe(`${file}:1:2`)
+    }
+  )
+
+  test.skipIf(process.platform !== "win32" || !process.env.CI)(
+    "ワークフローの Windows では、共有のテストを飛ばさない",
+    () => {
+      expect(SHARE_REACHABLE).toBe(true)
+    }
+  )
+
+  test.skipIf(!SHARE_REACHABLE)(
     "共有の上の文書でも、同じ共有のほかのファイルを読む",
     async () => {
       const dir = mkdir()
-      // 管理共有(\\127.0.0.1\C$)を通る、同じディレクトリのパス。
-      // ホストが localhost だと、URI は file://localhost/C$/… になる。Node.js は、この URI をパスに直せない
-      const shared = `\\\\127.0.0.1\\${dir[0]}$${dir.slice(2)}`
-      const real = fs.existsSync(shared)
-        ? fs.realpathSync.native(shared)
-        : undefined
-      // 実体のパスが共有の形のままかを、ログで確かめる
-      console.info(`shared realpath: ${real}`)
-      expect(real).toBeDefined()
-      if (real === undefined) return
+      const real = fs.realpathSync.native(viaShare(dir) ?? "")
+      // 実体のパスは、共有の形のままである
+      expect(real.startsWith("\\\\127.0.0.1\\")).toBe(true)
       fs.writeFileSync(path.join(dir, "a.txt"), "x")
       fs.writeFileSync(path.join(dir, "other.txt"), "o1\no2")
       const file = path.join(real, "a.txt")
@@ -310,7 +336,7 @@ describe("locationLines", () => {
       } as OpenDocument
       const reader = new LineReader(doc)
       const otherUri = uriOf(path.join(real, "other.txt"))
-      console.info(`shared uri: ${otherUri}`)
+      expect(otherUri.startsWith("file://127.0.0.1/")).toBe(true)
       const read = await reader.read(otherUri)
       expect(read.lines).toEqual(["o1", "o2"])
       // 別の共有を指す URI は、読まない

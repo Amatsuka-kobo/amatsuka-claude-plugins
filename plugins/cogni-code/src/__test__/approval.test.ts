@@ -141,30 +141,77 @@ describe("鍵と文面", () => {
     expect(lines[5]).toContain("承認すると")
   })
 
-  test("Windows では、\\ とドライブ文字も、パスとして分類する", () => {
+  describe("Windows のコマンドの分類", () => {
     const kind = (command: string) => {
       const line = approvalMessage(def({ command }), true).split("\n")[1] ?? ""
-      const m = LINE2.exec(line)
-      return `${m?.[2]}${m?.[3] ?? ""}`
+      return /^引数 \d+件、(.*?)。コマンド: /.exec(line)?.[1]
     }
+    const NAME = "名前(node_modules/.bin か PATH)"
+    const UNFIXED = "場所の決まらないパス"
     const DOTS = "、. や .. や // を含む"
-    expect(kind("rust-analyzer")).toBe("名前(node_modules/.bin か PATH)")
-    expect(kind("rust-analyzer.exe")).toBe("名前(node_modules/.bin か PATH)")
-    expect(kind("C:\\tools\\ra.exe")).toBe("絶対パス")
-    expect(kind("c:/tools/ra.exe")).toBe("絶対パス")
-    expect(kind("\\\\host\\share\\ra.exe")).toBe("絶対パス")
-    expect(kind(".\\bin\\ra.exe")).toBe("相対パス")
-    expect(kind("bin\\ra.exe")).toBe("相対パス")
-    expect(kind("bin/ra.exe")).toBe("相対パス")
-    // ドライブ文字だけのパスは、そのドライブのカレントディレクトリから探す
-    expect(kind("C:ra.exe")).toBe("相対パス")
-    // ドライブの無い、区切りで始まるパスは、今のドライブのルートから探す
-    expect(kind("\\tools\\ra.exe")).toBe("相対パス")
-    expect(kind("C:\\tools\\..\\evil\\ra.exe")).toBe(`絶対パス${DOTS}`)
-    expect(kind("..\\up\\ra.exe")).toBe(`相対パス${DOTS}`)
-    expect(kind(".\\x\\.\\ra.exe")).toBe(`相対パス${DOTS}`)
-    expect(kind("C:\\tools\\\\ra.exe")).toBe(`絶対パス${DOTS}`)
-    expect(kind("C:/tools/../ra.exe")).toBe(`絶対パス${DOTS}`)
+
+    test("\\ とドライブ文字も、パスとして分類する", () => {
+      expect(kind("rust-analyzer")).toBe(NAME)
+      expect(kind("rust-analyzer.exe")).toBe(NAME)
+      expect(kind("C:\\tools\\ra.exe")).toBe("絶対パス")
+      expect(kind("c:/tools/ra.exe")).toBe("絶対パス")
+      expect(kind("\\\\host\\share\\ra.exe")).toBe("絶対パス")
+      expect(kind("//host/share/ra.exe")).toBe("絶対パス")
+      expect(kind(".\\bin\\ra.exe")).toBe("相対パス")
+      expect(kind("bin\\ra.exe")).toBe("相対パス")
+      expect(kind("bin/ra.exe")).toBe("相対パス")
+    })
+
+    test("コロンを含む文字列は、名前としない", () => {
+      // ワークスペースの中のファイルの、別のデータの領域を指す
+      expect(kind("ab:c")).toBe("相対パス")
+      expect(kind("tool:x.exe")).toBe("相対パス")
+    })
+
+    test("ドライブかディレクトリが文字列で決まらないパスは、絶対パスとも相対パスともしない", () => {
+      // そのドライブの、今のディレクトリから探す
+      expect(kind("C:ra.exe")).toBe(UNFIXED)
+      expect(kind("D:bin\\ra.exe")).toBe(UNFIXED)
+      // 今のドライブのルートから探す
+      expect(kind("\\tools\\ra.exe")).toBe(UNFIXED)
+      expect(kind("/tools/ra.exe")).toBe(UNFIXED)
+      // 共有の名前が無い
+      expect(kind("\\\\host")).toBe(UNFIXED)
+      expect(kind("//host")).toBe(UNFIXED)
+    })
+
+    test(". や .. や区切りの重なりを、ルートの中でも見つける", () => {
+      expect(kind("C:\\tools\\..\\evil\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("C:/tools/../ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("..\\up\\ra.exe")).toBe(`相対パス${DOTS}`)
+      expect(kind(".\\x\\.\\ra.exe")).toBe(`相対パス${DOTS}`)
+      expect(kind("C:\\tools\\\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("C:\\\\tools\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("C:.\\ra.exe")).toBe(`${UNFIXED}${DOTS}`)
+      expect(kind("\\\\\\tools\\ra.exe")).toBe(`${UNFIXED}${DOTS}`)
+      // 共有の名前とホストの名前の位置
+      expect(kind("\\\\host\\..\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("\\\\..\\share\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      expect(kind("\\\\host\\.\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      // 文字の上で、共有の名前が空である
+      expect(kind("\\\\host\\\\share\\ra.exe")).toBe(`${UNFIXED}${DOTS}`)
+      expect(kind("\\\\host\\share\\..\\ra.exe")).toBe(`絶対パス${DOTS}`)
+      // 省かれる中ほどに .. を隠した、共有のパス
+      expect(kind(`\\\\${"h".repeat(30)}\\..\\${"y".repeat(30)}`)).toBe(
+        `絶対パス${DOTS}`
+      )
+      // 機器の名前の空間の印(\\.\ と \\?\)は、. に数えない
+      expect(kind("\\\\.\\C:\\tools\\ra.exe")).toBe("絶対パス")
+      expect(kind("\\\\?\\C:\\tools\\ra.exe")).toBe("絶対パス")
+      expect(kind("\\\\?\\C:\\tools\\..\\ra.exe")).toBe(`絶対パス${DOTS}`)
+    })
+
+    test("OS の指定を省くと、実行している OS の規則で分類する", () => {
+      const line = approvalMessage(def({ command: "bin\\ra" })).split("\n")[1]
+      expect(line).toContain(
+        process.platform === "win32" ? "、相対パス。" : `、${NAME}。`
+      )
+    })
   })
 
   test("approvalMessage は、コマンドの種類を構文だけで決めて知らせ、コマンドを起動する文字列のまま見せる", () => {

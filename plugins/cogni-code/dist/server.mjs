@@ -37483,7 +37483,7 @@ import { pathToFileURL as pathToFileURL2 } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { dirname, join as join2, win32 } from "node:path";
+import { dirname, join as join2 } from "node:path";
 
 // src/config.ts
 import { constants } from "node:fs";
@@ -37835,6 +37835,39 @@ function languageIdOf(def2, file2) {
 }
 __name(languageIdOf, "languageIdOf");
 
+// src/windows-command.ts
+import { statSync } from "node:fs";
+import { win32 } from "node:path";
+function isBareName(command) {
+  return !/[\\/:]/.test(command);
+}
+__name(isBareName, "isBareName");
+var isFixed = /* @__PURE__ */ __name((dir) => /^[A-Za-z]:[\\/]/.test(dir) || /^[\\/]{2}[^\\/]/.test(dir), "isFixed");
+var isRegularFile = /* @__PURE__ */ __name((file2) => {
+  try {
+    return statSync(file2).isFile();
+  } catch {
+    return false;
+  }
+}, "isRegularFile");
+var EXTENSIONS = [".com", ".exe"];
+function findOnPath(command, searchPath, isFile = isRegularFile) {
+  if (!isBareName(command) || command === "") return void 0;
+  const names = [
+    ...win32.extname(command) === "" ? [] : [command],
+    ...EXTENSIONS.map((ext) => command + ext)
+  ];
+  for (const dir of searchPath) {
+    if (!isFixed(dir)) continue;
+    for (const name of names) {
+      const file2 = win32.join(dir, name);
+      if (isFile(file2)) return file2;
+    }
+  }
+  return void 0;
+}
+__name(findOnPath, "findOnPath");
+
 // src/approval.ts
 function approvalKey(mainWorktree, def2) {
   return createHash("sha256").update(`${JSON.stringify(mainWorktree)}
@@ -37860,9 +37893,11 @@ var COMMAND_CHARS = 40;
 var COMMAND_HEAD_CHARS = 12;
 var OMIT_MARK_CHARS = 16;
 var ENV_KEYS_CHARS = 80;
-function hasDotSegments(command, windows) {
-  const root = windows ? win32.parse(command).root : command.startsWith("/") ? "/" : "";
-  const segments = command.slice(root.length).split(windows ? /[\\/]/ : "/");
+var NAME = "\u540D\u524D(node_modules/.bin \u304B PATH)";
+var DOTS = "\u3001. \u3084 .. \u3084 // \u3092\u542B\u3080";
+function hasDotSegments(command) {
+  const root = command.startsWith("/") ? "/" : "";
+  const segments = command.slice(root.length).split("/");
   return segments.some((segment, index) => {
     if (segment === "..") return true;
     if (segment === ".") return root !== "" || index > 0;
@@ -37870,12 +37905,33 @@ function hasDotSegments(command, windows) {
   });
 }
 __name(hasDotSegments, "hasDotSegments");
+function windowsCommandKind(command) {
+  if (isBareName(command)) return NAME;
+  const drive = /^[A-Za-z]:/.test(command);
+  const rest = drive ? command.slice(2) : command;
+  const lead = /^[\\/]*/.exec(rest)?.[0].length ?? 0;
+  const segments = rest.slice(lead).split(/[\\/]/);
+  const shared = !drive && lead === 2;
+  let kind = "\u76F8\u5BFE\u30D1\u30B9";
+  if (drive) kind = lead > 0 ? "\u7D76\u5BFE\u30D1\u30B9" : "\u5834\u6240\u306E\u6C7A\u307E\u3089\u306A\u3044\u30D1\u30B9";
+  else if (shared && segments.length > 1 && segments[0] !== "" && segments[1] !== "")
+    kind = "\u7D76\u5BFE\u30D1\u30B9";
+  else if (lead > 0) kind = "\u5834\u6240\u306E\u6C7A\u307E\u3089\u306A\u3044\u30D1\u30B9";
+  const doubled = lead > (drive ? 1 : 2);
+  const dots = segments.some((segment, index) => {
+    if (segment === "..") return true;
+    if (segment === ".")
+      return !(index === 0 && (shared || !drive && lead === 0));
+    return segment === "" && index < segments.length - 1;
+  });
+  return doubled || dots ? `${kind}${DOTS}` : kind;
+}
+__name(windowsCommandKind, "windowsCommandKind");
 function commandKind(command, windows) {
-  const isPath = windows ? /[\\/]/.test(command) || /^[A-Za-z]:/.test(command) : command.includes("/");
-  if (!isPath) return "\u540D\u524D(node_modules/.bin \u304B PATH)";
-  const absolute = windows ? win32.isAbsolute(command) && !/^[\\/](?![\\/])/.test(command) : command.startsWith("/");
-  const kind = absolute ? "\u7D76\u5BFE\u30D1\u30B9" : "\u76F8\u5BFE\u30D1\u30B9";
-  return hasDotSegments(command, windows) ? `${kind}\u3001. \u3084 .. \u3084 // \u3092\u542B\u3080` : kind;
+  if (windows) return windowsCommandKind(command);
+  if (!command.includes("/")) return NAME;
+  const kind = command.startsWith("/") ? "\u7D76\u5BFE\u30D1\u30B9" : "\u76F8\u5BFE\u30D1\u30B9";
+  return hasDotSegments(command) ? `${kind}${DOTS}` : kind;
 }
 __name(commandKind, "commandKind");
 var units = /* @__PURE__ */ __name((escaped) => escaped.match(/\\u[0-9a-f]{4}|\\.|[^\\]/g) ?? [], "units");
@@ -38752,39 +38808,6 @@ var WindowsTreeKill = class {
     if (!this.exited()) this.target.kill();
   }
 };
-
-// src/windows-command.ts
-import { statSync } from "node:fs";
-import { win32 as win322 } from "node:path";
-function isBareName(command) {
-  return !/[\\/:]/.test(command);
-}
-__name(isBareName, "isBareName");
-var isFixed = /* @__PURE__ */ __name((dir) => /^[A-Za-z]:[\\/]/.test(dir) || /^[\\/]{2}[^\\/]/.test(dir), "isFixed");
-var isRegularFile = /* @__PURE__ */ __name((file2) => {
-  try {
-    return statSync(file2).isFile();
-  } catch {
-    return false;
-  }
-}, "isRegularFile");
-var EXTENSIONS = [".com", ".exe"];
-function findOnPath(command, searchPath, isFile = isRegularFile) {
-  if (!isBareName(command) || command === "") return void 0;
-  const names = [
-    ...win322.extname(command) === "" ? [] : [command],
-    ...EXTENSIONS.map((ext) => command + ext)
-  ];
-  for (const dir of searchPath) {
-    if (!isFixed(dir)) continue;
-    for (const name of names) {
-      const file2 = win322.join(dir, name);
-      if (isFile(file2)) return file2;
-    }
-  }
-  return void 0;
-}
-__name(findOnPath, "findOnPath");
 
 // src/language-server.ts
 var StartError = class extends Error {
