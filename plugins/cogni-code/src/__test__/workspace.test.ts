@@ -4,6 +4,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { resolveWorkspace, runGit, WorkspaceError } from "../workspace.js"
+import { CASE_INSENSITIVE, swapCase } from "./helpers/case.js"
 import { RM } from "./helpers/rm.js"
 
 const GIT_MS = 5000
@@ -196,6 +197,31 @@ describe("resolveWorkspace", () => {
     const repo = mkRepo()
     await expect(
       resolveWorkspace(path.join(repo, "a.ts"), [], GIT_MS)
+    ).rejects.toBeInstanceOf(WorkspaceError)
+  })
+})
+
+// Windows と macOS の既定のファイルシステムは、大文字と小文字を区別しない。ドライブ文字も区別しない
+describe.skipIf(!CASE_INSENSITIVE)("大文字と小文字だけが違うパス", () => {
+  test("許可ディレクトリの中のファイルは、実体のパスで、同じ判定になる", async () => {
+    const repo = mkRepo()
+    const file = path.join(repo, "a.ts")
+    expect(
+      await resolveWorkspace(swapCase(file), [swapCase(repo)], GIT_MS)
+    ).toEqual({ file, root: repo, mainWorktree: repo, trusted: true })
+    expect(await resolveWorkspace(swapCase(file), [repo], GIT_MS)).toEqual({
+      file,
+      root: repo,
+      mainWorktree: repo,
+      trusted: true
+    })
+  })
+
+  test("許可していないリポジトリは、表記を変えても通らない", async () => {
+    const allowed = mkRepo()
+    const other = mkRepo()
+    await expect(
+      resolveWorkspace(swapCase(path.join(other, "a.ts")), [allowed], GIT_MS)
     ).rejects.toBeInstanceOf(WorkspaceError)
   })
 })

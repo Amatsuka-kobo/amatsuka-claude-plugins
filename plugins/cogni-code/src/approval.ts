@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, win32 } from "node:path"
 import {
   canonicalDefinition,
   needsApproval,
@@ -84,25 +84,41 @@ void ALL_FIELDS_SHOWN
  * コマンドのパスが、. か .. か空の区切りを含むか。先頭の ./ だけは数えない。
  * 含むパスは、見えている先頭と違うディレクトリのファイルを指し得る
  */
-function hasDotSegments(command: string): boolean {
-  const segments = command.split("/")
+function hasDotSegments(command: string, windows: boolean): boolean {
+  // 先頭のルート(/、C:\、\\host\share\ など)は、区切りの重なりに数えない
+  const root = windows
+    ? win32.parse(command).root
+    : command.startsWith("/")
+      ? "/"
+      : ""
+  const segments = command.slice(root.length).split(windows ? /[\\/]/ : "/")
   return segments.some((segment, index) => {
     if (segment === "..") return true
-    if (segment === ".") return index > 0
-    // 先頭の空は絶対パス、末尾の空は末尾の区切り
-    return segment === "" && index > 0 && index < segments.length - 1
+    if (segment === ".") return root !== "" || index > 0
+    // 末尾の空は、末尾の区切り
+    return segment === "" && index < segments.length - 1
   })
 }
 
 /**
  * コマンドの探し方を、文字列の形だけで決める。ファイルシステムは引かない。
  * 引いて見せると、見せた時点と起動する時点で結果が違い得る。
- * 名前だけのコマンドは、ワークスペースの node_modules/.bin か PATH から探す。/ で始まらないパスは、ワークスペースの中のファイルを指す
+ * 名前だけのコマンドは、ワークスペースの node_modules/.bin か PATH から探す。絶対パスでないパスは、ワークスペースの中のファイルを指す。
+ * Windows では、\ も区切りである。C:name のようにドライブ文字で始まるものも、パスとして探される
  */
-function commandKind(command: string): string {
-  if (!command.includes("/")) return "名前(node_modules/.bin か PATH)"
-  const kind = command.startsWith("/") ? "絶対パス" : "相対パス"
-  return hasDotSegments(command) ? `${kind}、. や .. や // を含む` : kind
+function commandKind(command: string, windows: boolean): string {
+  const isPath = windows
+    ? /[\\/]/.test(command) || /^[A-Za-z]:/.test(command)
+    : command.includes("/")
+  if (!isPath) return "名前(node_modules/.bin か PATH)"
+  // \tools\x は、今のドライブのルートから探す。ドライブが決まらないので、絶対パスとしない
+  const absolute = windows
+    ? win32.isAbsolute(command) && !/^[\\/](?![\\/])/.test(command)
+    : command.startsWith("/")
+  const kind = absolute ? "絶対パス" : "相対パス"
+  return hasDotSegments(command, windows)
+    ? `${kind}、. や .. や // を含む`
+    : kind
 }
 
 /** エスケープの後の文字列を、エスケープのまとまりに分ける。まとまりの途中で切ると、引用符のエスケープが割れる */
@@ -165,14 +181,17 @@ const has = (value: unknown): string => (value === undefined ? "無" : "有")
  * - リポジトリの値は、起動に使う文字列そのものを、印字できる ASCII にして見せる。表示のために変換せず、ファイルシステムも引かない。
  * 先頭の3行が保証するのは、設定ファイルの名前・件数・有無・知らせまでである。値の全体は、設定ファイルで確かめる
  */
-export function approvalMessage(def: ServerDefinition): string {
+export function approvalMessage(
+  def: ServerDefinition,
+  windows = process.platform === "win32"
+): string {
   const file =
     def.source === "projectLocal"
       ? ".claude/cogni-code.local.json"
       : ".claude/cogni-code.json"
   return [
     `承認の前に ${file} を確認。サーバー: ${ascii(def.name)}`,
-    `引数 ${def.args.length}件、${commandKind(def.command)}。コマンド: ${shownCommand(def.command)} 引数: ${ascii(def.args)}`,
+    `引数 ${def.args.length}件、${commandKind(def.command, windows)}。コマンド: ${shownCommand(def.command)} 引数: ${ascii(def.args)}`,
     `env ${Object.keys(def.env ?? {}).length}件、settings ${has(def.settings)}、initializationOptions ${has(def.initializationOptions)}。キー: ${shownEnvKeys(def)}`,
     `設定ファイル: ${displaySafe(JSON.stringify(def.sourcePath ?? ""))}`,
     `サーバー定義の全体: ${displaySafe(canonicalDefinition(def))}`,

@@ -11,6 +11,7 @@ import {
   positionText,
   readTargets
 } from "../locations.js"
+import { CASE_INSENSITIVE, oddUri } from "./helpers/case.js"
 import { RM } from "./helpers/rm.js"
 
 const dirs: string[] = []
@@ -268,6 +269,21 @@ describe("locationLines", () => {
       expect((await second.read(uriOf(link))).lines).toBeUndefined()
     }
   })
+
+  test.skipIf(!CASE_INSENSITIVE)(
+    "表記だけが違う URI(大文字と小文字、%3A)は、同じファイルとして読む",
+    async () => {
+      const { dir, file, doc, reader } = open("x\ny")
+      // 対象の文書
+      const own = await reader.read(oddUri(file))
+      expect(own.path).toBe(doc.file)
+      expect(own.lines).toEqual(["x", "y"])
+      // ほかのファイル
+      const other = path.join(dir, "other.txt")
+      fs.writeFileSync(other, "o1\no2")
+      expect((await reader.read(oddUri(other))).lines).toEqual(["o1", "o2"])
+    }
+  )
 
   test("行の先頭から65536を超える位置は、数えずに、UTF-16 の位置で書く", async () => {
     const smile = String.fromCodePoint(0x1f600)

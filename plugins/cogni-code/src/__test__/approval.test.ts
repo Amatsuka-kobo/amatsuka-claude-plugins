@@ -140,6 +140,32 @@ describe("鍵と文面", () => {
     expect(lines[5]).toContain("承認すると")
   })
 
+  test("Windows では、\\ とドライブ文字も、パスとして分類する", () => {
+    const kind = (command: string) => {
+      const line = approvalMessage(def({ command }), true).split("\n")[1] ?? ""
+      const m = LINE2.exec(line)
+      return `${m?.[2]}${m?.[3] ?? ""}`
+    }
+    const DOTS = "、. や .. や // を含む"
+    expect(kind("rust-analyzer")).toBe("名前(node_modules/.bin か PATH)")
+    expect(kind("rust-analyzer.exe")).toBe("名前(node_modules/.bin か PATH)")
+    expect(kind("C:\\tools\\ra.exe")).toBe("絶対パス")
+    expect(kind("c:/tools/ra.exe")).toBe("絶対パス")
+    expect(kind("\\\\host\\share\\ra.exe")).toBe("絶対パス")
+    expect(kind(".\\bin\\ra.exe")).toBe("相対パス")
+    expect(kind("bin\\ra.exe")).toBe("相対パス")
+    expect(kind("bin/ra.exe")).toBe("相対パス")
+    // ドライブ文字だけのパスは、そのドライブのカレントディレクトリから探す
+    expect(kind("C:ra.exe")).toBe("相対パス")
+    // ドライブの無い、区切りで始まるパスは、今のドライブのルートから探す
+    expect(kind("\\tools\\ra.exe")).toBe("相対パス")
+    expect(kind("C:\\tools\\..\\evil\\ra.exe")).toBe(`絶対パス${DOTS}`)
+    expect(kind("..\\up\\ra.exe")).toBe(`相対パス${DOTS}`)
+    expect(kind(".\\x\\.\\ra.exe")).toBe(`相対パス${DOTS}`)
+    expect(kind("C:\\tools\\\\ra.exe")).toBe(`絶対パス${DOTS}`)
+    expect(kind("C:/tools/../ra.exe")).toBe(`絶対パス${DOTS}`)
+  })
+
   test("approvalMessage は、コマンドの種類を構文だけで決めて知らせ、コマンドを起動する文字列のまま見せる", () => {
     const kind = (command: string) => {
       const m = LINE2.exec(commandLine(command))
@@ -159,6 +185,8 @@ describe("鍵と文面", () => {
     expect(
       kind(`/usr/bin/${"./".repeat(100)}../../tmp/evil/${"./".repeat(20)}node`)
     ).toBe(`絶対パス${DOTS}`)
+    // Linux と macOS では、\ は名前の文字である
+    expect(kind("bin\\server")).toBe("名前(node_modules/.bin か PATH)")
     // 文字の上で . と .. を消すと、シンボリックリンクを通るパスで、表示と実体が食い違う
     expect(commandLine("/usr/bin/link/../node")).toContain(
       'コマンド: "/usr/bin/link/../node" 引数: '
