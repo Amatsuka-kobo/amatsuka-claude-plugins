@@ -30,7 +30,7 @@ export function pointsIntoWorkspace(
   return command.includes("/") && !command.startsWith("/")
 }
 
-const isRegularFile = (file: string): boolean => {
+export const isRegularFile = (file: string): boolean => {
   try {
     return statSync(file).isFile()
   } catch {

@@ -4,6 +4,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import {
+  cachedGitCommand,
   gitCommandFor,
   resolveWorkspace,
   runGit,
@@ -345,6 +346,48 @@ describe("gitCommandFor", () => {
     const isFile = files(".\\git.exe", "git.exe", "bin\\git.exe")
     expect(gitCommandFor("win32", ".;;bin", isFile)).toBeUndefined()
     expect(gitCommandFor("win32", "", isFile)).toBeUndefined()
+  })
+})
+
+describe("cachedGitCommand", () => {
+  test("PATH が同じ間は、探し直さない。PATH か、覚えたファイルの有無が変われば、探し直す", () => {
+    let present = new Set(["c:\\git\\cmd\\git.exe"])
+    const isFile = (p: string) => present.has(p.toLowerCase())
+    let searches = 0
+    const find = (pathEnv: string) => {
+      searches++
+      return gitCommandFor("win32", pathEnv, isFile)
+    }
+    const cache = cachedGitCommand(find, isFile)
+    expect(cache("C:\\Git\\cmd")).toBe("C:\\Git\\cmd\\git.exe")
+    expect(cache("C:\\Git\\cmd")).toBe("C:\\Git\\cmd\\git.exe")
+    expect(searches).toBe(1)
+    // PATH が変わった
+    expect(cache("C:\\Other;C:\\Git\\cmd")).toBe("C:\\Git\\cmd\\git.exe")
+    expect(searches).toBe(2)
+    // 覚えたファイルが無くなり、別の場所に入った
+    present = new Set(["c:\\other\\git.exe"])
+    expect(cache("C:\\Other;C:\\Git\\cmd")).toBe("C:\\Other\\git.exe")
+    expect(searches).toBe(3)
+    // 見つからなかった結果は、覚えない
+    present = new Set()
+    expect(cache("C:\\Other;C:\\Git\\cmd")).toBeUndefined()
+    expect(cache("C:\\Other;C:\\Git\\cmd")).toBeUndefined()
+    expect(searches).toBe(5)
+  })
+
+  test("名前のままの git は、ファイルを確かめずに覚える", () => {
+    let searches = 0
+    const cache = cachedGitCommand(
+      (pathEnv) => {
+        searches++
+        return gitCommandFor("linux", pathEnv)
+      },
+      () => false
+    )
+    expect(cache("/usr/bin")).toBe("git")
+    expect(cache("/usr/bin")).toBe("git")
+    expect(searches).toBe(1)
   })
 })
 

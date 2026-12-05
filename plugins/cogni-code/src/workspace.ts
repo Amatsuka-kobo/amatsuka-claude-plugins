@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
-import { findOnPath } from "./windows-command.js"
+import { findOnPath, isRegularFile } from "./windows-command.js"
 
 export class WorkspaceError extends Error {}
 
@@ -30,17 +30,30 @@ export function gitCommandFor(
   return findOnPath("git", pathEnv.split(path.win32.delimiter), isFile)
 }
 
-/** 前に探した PATH と、その結果。git は、1回の呼び出しで何度も起動する */
-let found: { pathEnv: string; command: string } | undefined
-
-function gitCommand(): string | undefined {
-  const pathEnv = process.env.PATH ?? ""
-  if (found?.pathEnv === pathEnv) return found.command
-  const command = gitCommandFor(process.platform, pathEnv)
-  // 見つからなかった結果は、覚えない。後から入れた git を使えるようにする
-  if (command !== undefined) found = { pathEnv, command }
-  return command
+/**
+ * 探した git を、PATH の文字列と組にして覚える。git は、1回の呼び出しで何度も起動する。
+ * PATH が変わるか、覚えたファイルが無くなったら、探し直す。見つからなかった結果は、覚えない。後から入れた git を使えるようにする
+ */
+export function cachedGitCommand(
+  find: (pathEnv: string) => string | undefined,
+  isFile: (file: string) => boolean = isRegularFile
+): (pathEnv: string) => string | undefined {
+  let found: { pathEnv: string; command: string } | undefined
+  return (pathEnv) => {
+    if (
+      found?.pathEnv === pathEnv &&
+      (found.command === "git" || isFile(found.command))
+    )
+      return found.command
+    const command = find(pathEnv)
+    found = command === undefined ? undefined : { pathEnv, command }
+    return command
+  }
 }
+
+const gitCommand = cachedGitCommand((pathEnv) =>
+  gitCommandFor(process.platform, pathEnv)
+)
 
 /** cwd で git を実行し、標準出力を返す。timeoutMs で打ち切り、失敗は WorkspaceError */
 export function runGit(
@@ -51,7 +64,7 @@ export function runGit(
   // 受け継いだ環境変数で、別のリポジトリを見に行かないようにする
   const env = { ...process.env }
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k]
-  const command = gitCommand()
+  const command = gitCommand(process.env.PATH ?? "")
   if (command === undefined)
     return Promise.reject(
       new WorkspaceError(
