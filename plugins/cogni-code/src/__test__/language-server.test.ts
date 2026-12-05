@@ -226,6 +226,20 @@ describe("起動", () => {
     expect(err.serverName).toBe("fake")
   })
 
+  test("名前だけのコマンドを、ワークスペースのルートから探さない", async () => {
+    // 信頼しないリポジトリが、ルートに、言語サーバーと同じ名前の実行ファイルを置いた場合である。
+    // Windows の CreateProcess は、名前だけのコマンドを、カレントディレクトリからも探す
+    const e = env([], { command: "cogni-code-probe" })
+    const exe = process.platform === "win32" ? ".exe" : ""
+    const planted = path.join(e.root, `cogni-code-probe${exe}`)
+    fs.copyFileSync(process.execPath, planted)
+    fs.chmodSync(planted, 0o755)
+    const err = await startError(startServer(e.def, e.root, T))
+    expect(err).toBeInstanceOf(StartError)
+    expect(err.failure).toBe("not-found")
+    expect(e.log()).toEqual([])
+  })
+
   test("--fail=exit は failure exited、--fail=hang は timeout", async () => {
     const a = env(["--fail=exit"])
     expect((await startError(startServer(a.def, a.root, T))).failure).toBe(
