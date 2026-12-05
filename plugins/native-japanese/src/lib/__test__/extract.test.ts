@@ -353,19 +353,19 @@ describe("extractBlocks: HTML", () => {
 
 describe("isDisciplineFile", () => {
   test.each([
-    "plugins/native-japanese/skills/japanese-writing/SKILL.md",
-    "/home/u/.claude/plugins/cache/m/native-japanese/0.2.7-dev/skills/japanese-writing/SKILL.md",
-    "skills/japanese-writing/SKILL.md",
-    "C:\\plugins\\native-japanese\\skills\\japanese-writing\\SKILL.md"
+    "plugins/native-japanese/references/discipline.md",
+    "/home/u/.claude/plugins/cache/m/native-japanese/0.2.7-dev/references/discipline.md",
+    "references/discipline.md",
+    "C:\\plugins\\native-japanese\\references\\discipline.md"
   ])("%s は真", (path) => {
     expect(isDisciplineFile({ path, text: "" })).toBe(true)
   })
 
   test.each([
-    "plugins/native-japanese/skills/other/SKILL.md",
-    "skills/japanese-writing/README.md",
-    "xskills/japanese-writing/SKILL.md",
-    "skills/japanese-writing/SKILL.md.bak"
+    "plugins/native-japanese/references/reminder.md",
+    "discipline.md",
+    "xreferences/discipline.md",
+    "references/discipline.md.bak"
   ])("%s は偽", (path) => {
     expect(isDisciplineFile({ path, text: "" })).toBe(false)
   })

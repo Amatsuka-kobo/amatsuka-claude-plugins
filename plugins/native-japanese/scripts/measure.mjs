@@ -321,7 +321,7 @@ function htmlBlocks(text) {
   return blocks;
 }
 function isDisciplineFile(src) {
-  return /(^|[\\/])skills[\\/]japanese-writing[\\/]SKILL\.md$/.test(src.path);
+  return /(^|[\\/])references[\\/]discipline\.md$/.test(src.path);
 }
 function hasIgnoreMarker(src) {
   const lang = langOf(src);
@@ -1061,7 +1061,7 @@ if (values.since !== void 0 && values.transcripts === void 0)
   fail("--since \u306F --transcripts \u3068\u4E00\u7DD2\u306B\u4F7F\u3046");
 var rules = buildRules(
   fs2.readFileSync(
-    new URL("../skills/japanese-writing/SKILL.md", import.meta.url),
+    new URL("../references/discipline.md", import.meta.url),
     "utf8"
   )
 );

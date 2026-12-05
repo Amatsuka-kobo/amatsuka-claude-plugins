@@ -1,6 +1,6 @@
 ---
 name: native-japanese-ab
-description: native-japanese の規律(japanese-writing の SKILL.md、reminder.md、session-start.md)を変更したとき、同じ題材を claude -p で書かせて改修前後の出力を比べ、効果を測り、台帳の目安に届いたかを表で判定するために使う。「前後比較して」「変更が効いたか測って」「目安に届いたか出して」などが該当する。違反を数えるだけの検査、他のプラグインの測定、このスキル自体の発火の確認には使わない。
+description: native-japanese の規律(references の discipline.md と reminder.md)を変更したとき、同じ題材を claude -p で書かせて改修前後の出力を比べ、効果を測り、台帳の目安に届いたかを表で判定するために使う。「前後比較して」「変更が効いたか測って」「目安に届いたか出して」などが該当する。違反を数えるだけの検査、他のプラグインの測定、このスキル自体の発火の確認には使わない。
 ---
 
 # native-japanese の前後比較
@@ -54,7 +54,7 @@ description: native-japanese の規律(japanese-writing の SKILL.md、reminder.
 
 | `metric` | 値 | 要る欄 |
 | --- | --- | --- |
-| `skill` | japanese-writing を起動した応答の割合(%)。題材では絞れない | なし |
+| `skill` | Skill ツールで japanese-writing を起動した応答の割合(%)。規律をスキルで渡していた 0.2.16-dev 以前の時点にだけ値が出る。題材では絞れない | なし |
 | `touten` | 読点の 100 字あたりの数。字数は `prose` の本文から空白を除いて数える | なし |
 | `share` | `unit` が `sentence` の型に当たった文が、対象の文に占める割合(%) | `patterns` |
 | `ratio` | 1 つ目の型の件数が、1 つ目と 2 つ目の合計に占める割合(%) | `patterns` に 2 つ |

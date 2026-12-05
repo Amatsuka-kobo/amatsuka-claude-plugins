@@ -272,16 +272,13 @@ test("ignore-file の目印を持つファイルでは何も出さない", () =>
   ).toBe("")
 })
 
-test("skills/japanese-writing/SKILL.md への書き込みは、違反があっても差し戻さない", () => {
+test("references/discipline.md への書き込みは、違反があっても差し戻さない", () => {
   const text = "時間を短縮することができる。大切なのは速さだ。\n"
-  fs.mkdirSync(path.join(work, "skills", "japanese-writing"), {
-    recursive: true
-  })
-  const p = write(path.join("skills", "japanese-writing", "SKILL.md"), text)
+  fs.mkdirSync(path.join(work, "references"), { recursive: true })
+  const p = write(path.join("references", "discipline.md"), text)
   expect(run(writeInput(p, text))).toBe("")
-  // 対照: 別のスキルの SKILL.md は検査する
-  fs.mkdirSync(path.join(work, "skills", "other"), { recursive: true })
-  const q = write(path.join("skills", "other", "SKILL.md"), text)
+  // 対照: 同じディレクトリの別のファイルは検査する
+  const q = write(path.join("references", "other.md"), text)
   block(run(writeInput(q, text)))
 })
 
