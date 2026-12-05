@@ -37,10 +37,16 @@ jobs:
       # Windows でも、改行を LF のまま取り出す。テストの固定データの改行を変えない
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # テストを実行するだけで、push しない。トークンを残さない
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: mise.toml
-      # pnpm のバージョンは、mise.toml の値を使う
-      - run: npm install --global "pnpm@$(sed -n 's/^pnpm = "\(.*\)"$/\1/p' mise.toml)"
+      # pnpm のバージョンは、mise.toml の値を使う。mise.toml の書き方が変わって読めなければ、ここで失敗する
+      - run: |
+          version="$(sed -n 's/^pnpm = "\(.*\)"$/\1/p' mise.toml)"
+          test -n "$version"
+          npm install --global "pnpm@$version"
       - run: pnpm install --frozen-lockfile
       - run: pnpm vitest run plugins/cogni-code
