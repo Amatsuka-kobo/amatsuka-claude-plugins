@@ -859,7 +859,9 @@ describe("リクエストと停止", () => {
     await server.stop()
     expect(server.hasExited).toBe(true)
     const order = methods(log())
-    expect(order.slice(-2)).toEqual(["shutdown", "exit"])
+    // Windows では、shutdown の後に、exit を送らずに、子プロセスごと終了する
+    if (process.platform === "win32") expect(order.at(-1)).toBe("shutdown")
+    else expect(order.slice(-2)).toEqual(["shutdown", "exit"])
   })
 
   test("--hang=shutdown --ignore-exit --ignore-sigterm でも、stop が stopStepMs の4倍 + 1000ms 以内に終わる", async () => {
