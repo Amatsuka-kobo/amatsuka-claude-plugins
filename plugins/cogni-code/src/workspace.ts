@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process"
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
+import { findOnPath } from "./windows-command.js"
 
 export class WorkspaceError extends Error {}
 
@@ -15,6 +16,22 @@ export type Workspace = {
   trusted: boolean
 }
 
+/**
+ * git の実行ファイル。Windows では、PATH から自分で探した絶対パスにする。
+ * Windows は、名前だけのコマンドを、カレントディレクトリからも探す。
+ * git のカレントディレクトリは、問い合わせるファイルのあるディレクトリで、許可を確かめる前である
+ */
+function gitCommand(): string {
+  if (process.platform !== "win32") return "git"
+  const found = findOnPath(
+    "git",
+    (process.env.PATH ?? "").split(path.delimiter)
+  )
+  if (found === undefined)
+    throw new WorkspaceError("git が PATH に見つからない")
+  return found
+}
+
 /** cwd で git を実行し、標準出力を返す。timeoutMs で打ち切り、失敗は WorkspaceError */
 export function runGit(
   cwd: string,
@@ -26,7 +43,7 @@ export function runGit(
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k]
   return new Promise((resolve, reject) => {
     execFile(
-      "git",
+      gitCommand(),
       args,
       {
         cwd,

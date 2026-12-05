@@ -106,7 +106,8 @@ function hasDotSegments(command: string): boolean {
  */
 function windowsCommandKind(command: string): string {
   if (isBareName(command)) return NAME
-  const drive = /^[A-Za-z]:/.test(command)
+  // Windows は、2文字目がコロンなら、1文字目が英字でなくても、ドライブと見なす
+  const drive = /^[^\\/:]:/.test(command)
   const rest = drive ? command.slice(2) : command
   const lead = /^[\\/]*/.exec(rest)?.[0].length ?? 0
   const segments = rest.slice(lead).split(/[\\/]/)

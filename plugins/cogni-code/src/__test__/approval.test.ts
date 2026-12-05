@@ -175,6 +175,10 @@ describe("鍵と文面", () => {
       // 今のドライブのルートから探す
       expect(kind("\\tools\\ra.exe")).toBe(UNFIXED)
       expect(kind("/tools/ra.exe")).toBe(UNFIXED)
+      // 2文字目がコロンなら、1文字目が英字でなくても、ドライブと見なされる
+      expect(kind("1:\\tools\\ra.exe")).toBe("絶対パス")
+      expect(kind("@:/tools/ra.exe")).toBe("絶対パス")
+      expect(kind("1:ra.exe")).toBe(UNFIXED)
       // 共有の名前が無い
       expect(kind("\\\\host")).toBe(UNFIXED)
       expect(kind("//host")).toBe(UNFIXED)

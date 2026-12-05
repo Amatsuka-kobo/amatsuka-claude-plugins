@@ -13173,8 +13173,8 @@ function emoji() {
 __name(emoji, "emoji");
 var ipv4 = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$/;
 var ipv6 = /^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))$/;
-var mac = /* @__PURE__ */ __name((delimiter) => {
-  const escapedDelim = escapeRegex(delimiter ?? ":");
+var mac = /* @__PURE__ */ __name((delimiter2) => {
+  const escapedDelim = escapeRegex(delimiter2 ?? ":");
   return new RegExp(`^(?:[0-9A-F]{2}${escapedDelim}){5}[0-9A-F]{2}$|^(?:[0-9a-f]{2}${escapedDelim}){5}[0-9a-f]{2}$`);
 }, "mac");
 var cidrv4 = /^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\/([0-9]|[1-2][0-9]|3[0-2])$/;
@@ -37907,7 +37907,7 @@ function hasDotSegments(command) {
 __name(hasDotSegments, "hasDotSegments");
 function windowsCommandKind(command) {
   if (isBareName(command)) return NAME;
-  const drive = /^[A-Za-z]:/.test(command);
+  const drive = /^[^\\/:]:/.test(command);
   const rest = drive ? command.slice(2) : command;
   const lead = /^[\\/]*/.exec(rest)?.[0].length ?? 0;
   const segments = rest.slice(lead).split(/[\\/]/);
@@ -38144,12 +38144,23 @@ var WorkspaceError = class extends Error {
     __name(this, "WorkspaceError");
   }
 };
+function gitCommand() {
+  if (process.platform !== "win32") return "git";
+  const found = findOnPath(
+    "git",
+    (process.env.PATH ?? "").split(path.delimiter)
+  );
+  if (found === void 0)
+    throw new WorkspaceError("git \u304C PATH \u306B\u898B\u3064\u304B\u3089\u306A\u3044");
+  return found;
+}
+__name(gitCommand, "gitCommand");
 function runGit(cwd, args, timeoutMs) {
   const env = { ...process.env };
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k];
   return new Promise((resolve, reject) => {
     execFile(
-      "git",
+      gitCommand(),
       args,
       {
         cwd,
