@@ -117,6 +117,41 @@ const tsDiagnosticsOf = (command, text) =>
 
 const outUri = (uri) => (diagUriVia ? pathToFileURL(join(diagUriVia, basename(fileURLToPath(uri)))).href : uri)
 
+// --deps=stale-on-open: pyright と同じく、ほかのファイルの内容を覚え、開いている文書への変わったファイルの通知を使わない。
+// 文書の「use NAME」の行は、同じディレクトリの NAME を使う。NAME の内容が BREAK を含むと、その行が診断になる。
+// NAME が無いと、code が MISSING の診断になる。無かったファイルは、作成の通知(種類1)でだけ読み直す
+const depsStaleOnOpen = values("deps").includes("stale-on-open")
+/** uri から、解析に使ったファイルの内容を引く */
+const analyzed = new Map()
+const MISSING = Symbol("missing")
+const contentOf = (uri) => {
+  if (!analyzed.has(uri)) {
+    let text = docs.get(uri)?.text
+    if (text === undefined) {
+      try {
+        text = readFileSync(fileURLToPath(uri), "utf8")
+      } catch {
+        text = MISSING
+      }
+    }
+    analyzed.set(uri, text)
+  }
+  return analyzed.get(uri)
+}
+const depDiagnosticsOf = (uri, text) =>
+  !depsStaleOnOpen
+    ? []
+    : text.split("\n").flatMap((line, i) => {
+        const found = /^use (\S+)/.exec(line)
+        if (!found) return []
+        const dep = pathToFileURL(join(fileURLToPath(uri), "..", found[1])).href
+        const content = contentOf(dep)
+        if (content !== MISSING && !content.includes("BREAK")) return []
+        const code = content === MISSING ? "MISSING" : "DEP"
+        return [{ range: rangeOfLine(i, line), severity: 1, code, source: "fake", message: `broken: ${found[1]}` }]
+      })
+const rangeOfLine = (i, line) => ({ start: { line: i, character: 0 }, end: { line: i, character: line.length } })
+
 /** didOpen と didChange の後に、診断の通知を送る */
 const publish = (uri) => {
   if (!pushes) return
@@ -173,6 +208,7 @@ const onNotification = (method, params) => {
   }
   if (method === "textDocument/didOpen") {
     const { uri, version, text } = params.textDocument
+    // 覚えた内容(analyzed)は更新しない。pyright が、開いた時点の内容を、それを使う文書の解析に反映しないことを模す
     docs.set(uri, { version, text })
     publish(uri)
   }
@@ -197,7 +233,16 @@ const onNotification = (method, params) => {
       text = text.slice(0, offsetOf(change.range.start)) + change.text + text.slice(offsetOf(change.range.end))
     }
     docs.set(uri, { version, text })
+    analyzed.set(uri, text)
     publish(uri)
+  }
+  if (method === "workspace/didChangeWatchedFiles") {
+    // 開いていないファイルだけ、次の解析で読み直す。無かったファイルは、変更の通知(種類2)では読み直さない
+    for (const change of params.changes) {
+      if (docs.has(change.uri)) continue
+      if (analyzed.get(change.uri) === MISSING && change.type !== 1) continue
+      analyzed.delete(change.uri)
+    }
   }
   if (method === "textDocument/didClose") {
     const { uri } = params.textDocument
@@ -382,7 +427,7 @@ const onRequest = (id, method, params) => {
     later(diagDelay, () => {
       if (has("diag-unchanged")) send({ id, result: { kind: "unchanged", resultId: "r" } })
       else if (has("diag-bad-items")) send({ id, result: { kind: "full", items: "x" } })
-      else send({ id, result: { kind: "full", items: diagnosticsOf(text) } })
+      else send({ id, result: { kind: "full", items: [...diagnosticsOf(text), ...depDiagnosticsOf(params.textDocument.uri, text)] } })
     })
     return
   }

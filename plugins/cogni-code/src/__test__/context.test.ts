@@ -863,6 +863,147 @@ test("didChangeWatchedFiles を登録した言語サーバーに、前回の後�
   expect(w.changes()).toEqual([[["b.txt", 1]]])
 })
 
+const STALE_ON_OPEN = [
+  `--register=${WATCH}`,
+  "--diag=static",
+  "--deps=stale-on-open"
+]
+
+/** dir に、c.txt を使う a.txt を置く。diagnose は、文書の診断の code を返す */
+function dependents(c: Context, dir: string) {
+  const a = path.join(dir, "a.txt")
+  const dep = path.join(dir, "c.txt")
+  fs.writeFileSync(a, "use c.txt\n")
+  fs.writeFileSync(dep, "fine\n")
+  const diagnose = (file: string) =>
+    c.withDocument(file, async (doc) => {
+      const deadline = Date.now() + 2000
+      while (!doc.server.hasRegistration(WATCH)) {
+        if (Date.now() > deadline) throw new Error("登録が届かなかった")
+        await sleep(10)
+      }
+      const report = await doc.server.request<{ items: { code: string }[] }>(
+        "textDocument/diagnostic",
+        { textDocument: { uri: doc.uri } }
+      )
+      return report.items.map((item) => item.code)
+    })
+  return { a, dep, diagnose }
+}
+
+/** 受け取った、変わったファイルの通知と didOpen の順 */
+function watchAndOpen(logPath: string): (string | undefined)[] {
+  return fs
+    .readFileSync(logPath, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => (JSON.parse(line) as { in?: { method: string } }).in?.method)
+    .filter((m) => m === WATCH || m === "textDocument/didOpen")
+}
+
+test("変わったファイルを先に開いても、それを使う文書の診断が古くならない", async () => {
+  // pyright は、開いている文書への変わったファイルの通知を使わない
+  const w = watching(STALE_ON_OPEN)
+  const { a, dep, diagnose } = dependents(w.c, w.repo.root)
+  expect(await diagnose(a)).toEqual([])
+  fs.writeFileSync(dep, "BREAK\n")
+  expect(await diagnose(dep)).toEqual([])
+  expect(await diagnose(a)).toEqual(["DEP"])
+  // 通知は、対象の文書を開く通知より前に届く。git が挙げた対象の文書を、重ねて通知しない
+  expect(watchAndOpen(w.logPath)).toEqual([
+    "textDocument/didOpen",
+    WATCH,
+    "textDocument/didOpen"
+  ])
+})
+
+test("git が挙げないファイルを先に開いても、それを使う文書の診断が古くならない", async () => {
+  // .gitignore のファイルは、git の一覧に出ない。git の失敗と時間切れでも、同じく通知できない
+  const w = watching(STALE_ON_OPEN)
+  fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "c.txt\n")
+  const { a, dep, diagnose } = dependents(w.c, w.repo.root)
+  expect(await diagnose(a)).toEqual([])
+  fs.writeFileSync(dep, "BREAK\n")
+  expect(await diagnose(dep)).toEqual([])
+  expect(await diagnose(a)).toEqual(["DEP"])
+  // 開く前に、対象の文書を通知する。最初の呼び出しの後に変わったファイルは、作成として通知する
+  expect(w.changes()).toEqual([[["c.txt", 1]]])
+  expect(watchAndOpen(w.logPath)).toEqual([
+    "textDocument/didOpen",
+    WATCH,
+    "textDocument/didOpen"
+  ])
+})
+
+test("信頼しないワークスペースでも、先に開いたファイルを使う文書の診断が古くならない", async () => {
+  const session = mkRepo(JSON.stringify({ lspServers: {} }))
+  const other = path.join(session.root, "vendor", "other")
+  fs.mkdirSync(other, { recursive: true })
+  git(other, "init", "-b", "main")
+  const logPath = path.join(mkdir(), "user.jsonl")
+  const c = context(
+    roots(async () => [session.root]),
+    {
+      CLAUDE_CONFIG_DIR: mkUserDir(fakeConfig(logPath, { args: STALE_ON_OPEN }))
+    }
+  )
+  const { a, dep, diagnose } = dependents(c, other)
+  expect(await diagnose(a)).toEqual([])
+  fs.writeFileSync(dep, "BREAK\n")
+  expect(await diagnose(dep)).toEqual([])
+  expect(await diagnose(a)).toEqual(["DEP"])
+})
+
+test("作ったばかりの、git が挙げないファイルを開く前に、作成として通知する", async () => {
+  // pyright は、無かったファイルを、変更の通知では読み直さない
+  const w = watching(STALE_ON_OPEN)
+  fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "c.txt\n")
+  const { a, dep, diagnose } = dependents(w.c, w.repo.root)
+  fs.rmSync(dep)
+  expect(await diagnose(a)).toEqual(["MISSING"])
+  await sleep(20)
+  fs.writeFileSync(dep, "fine\n")
+  expect(await diagnose(dep)).toEqual([])
+  expect(await diagnose(a)).toEqual([])
+  expect(w.changes()).toEqual([[["c.txt", 1]]])
+})
+
+test("前からあるファイルを、git が挙げない名前へ移して開く前に、作成として通知する", async () => {
+  // rename では、ファイルの作成の時刻は変わらない
+  const w = watching(STALE_ON_OPEN)
+  fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "c.txt\nstaged.txt\n")
+  const { a, dep, diagnose } = dependents(w.c, w.repo.root)
+  const staged = path.join(w.repo.root, "staged.txt")
+  fs.renameSync(dep, staged)
+  expect(await diagnose(a)).toEqual(["MISSING"])
+  await sleep(20)
+  fs.renameSync(staged, dep)
+  expect(await diagnose(dep)).toEqual([])
+  expect(await diagnose(a)).toEqual([])
+  expect(w.changes()).toEqual([[["c.txt", 1]]])
+})
+
+test("最初の呼び出しより前から変わっていないファイルを開く前に、変更として通知する", async () => {
+  const w = watching(STALE_ON_OPEN)
+  fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "c.txt\n")
+  const { a, dep, diagnose } = dependents(w.c, w.repo.root)
+  await sleep(20)
+  expect(await diagnose(a)).toEqual([])
+  expect(await diagnose(dep)).toEqual([])
+  expect(w.changes()).toEqual([[["c.txt", 2]]])
+})
+
+test("言語サーバーの最初の呼び出しでは、対象の文書を通知しない", async () => {
+  // 起動したばかりの言語サーバーは、古い内容を覚えていない
+  const w = watching([`--register=${WATCH}`, "--init-delay=1"])
+  const first = await w.call()
+  // 登録が届いた後の呼び出しで、開いている文書を通知しない
+  await w.call()
+  await sleep(50)
+  expect(first.sync.opened).toBe(true)
+  expect(w.changes()).toEqual([])
+})
+
 test("最初の呼び出しでも、その後の呼び出しでも、変わったファイルが無ければ通知しない", async () => {
   const w = watching([`--register=${WATCH}`])
   await w.call()
@@ -925,7 +1066,7 @@ test("登録していない間の変更は、登録された後の呼び出し�
   expect(w.changes()).toHaveLength(1)
 })
 
-test("通知は、対象の文書の同期の後に送る", async () => {
+test("通知は、対象の文書の同期の前に送る", async () => {
   const w = watching([`--register=${WATCH}`])
   await w.call()
   fs.writeFileSync(w.file, "changed")
@@ -937,9 +1078,9 @@ test("通知は、対象の文書の同期の後に送る", async () => {
     .split("\n")
     .filter(Boolean)
     .map((line) => (JSON.parse(line) as { in?: { method: string } }).in?.method)
-  expect(methods.indexOf("textDocument/didChange")).toBeGreaterThan(-1)
-  expect(methods.indexOf(WATCH)).toBeGreaterThan(
-    methods.indexOf("textDocument/didChange")
+  expect(methods.indexOf(WATCH)).toBeGreaterThan(-1)
+  expect(methods.indexOf("textDocument/didChange")).toBeGreaterThan(
+    methods.indexOf(WATCH)
   )
 })
 

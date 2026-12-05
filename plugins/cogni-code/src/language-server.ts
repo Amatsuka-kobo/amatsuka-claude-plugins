@@ -404,7 +404,7 @@ export class LanguageServer {
     return this.progressDepth > 0
   }
 
-  /** 設計書の同期の手順1〜4 */
+  /** 設計書の同期の手順2〜5 */
   async sync(
     file: string,
     languageId: string,
@@ -412,7 +412,7 @@ export class LanguageServer {
   ): Promise<SyncResult> {
     this.assertAlive()
     let sentAny = false
-    // 手順1: 開いている文書をディスクと照合する。対象の文書は引数の text を使う
+    // 手順2: 開いている文書をディスクと照合する。対象の文書は引数の text を使う
     for (const [openFile, doc] of [...this.documents]) {
       if (openFile === file) continue
       let current: string | undefined
@@ -431,7 +431,7 @@ export class LanguageServer {
       }
     }
     this.assertAlive()
-    // 手順2と3: 対象の文書を開くか、変わっていれば変更を送る
+    // 手順3と4: 対象の文書を開くか、変わっていれば変更を送る
     const existing = this.documents.get(file)
     let opened = false
     if (!existing) {
@@ -459,7 +459,7 @@ export class LanguageServer {
         sentAny = true
       }
     }
-    // 手順4: 上限を超えたら、最も長く使っていない文書から閉じる
+    // 手順5: 上限を超えたら、最も長く使っていない文書から閉じる
     while (this.documents.size > MAX_OPEN_DOCUMENTS) {
       let oldest: string | undefined
       let oldestUsedAt = Number.POSITIVE_INFINITY
