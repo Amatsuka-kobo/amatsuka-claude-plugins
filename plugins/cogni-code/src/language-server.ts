@@ -7,6 +7,7 @@ import type { ServerDefinition } from "./config.js"
 import { JsonRpcConnection, JsonRpcError, METHOD_NOT_FOUND } from "./jsonrpc.js"
 import { readRegularFile } from "./read-file.js"
 import type { Timings } from "./timings.js"
+import { WindowsTreeKill } from "./tree-kill.js"
 
 export type StartFailure =
   | "not-found"
@@ -69,19 +70,6 @@ const CARRIAGE_RETURN = 0x0d
 const LINE_FEED = 0x0a
 
 const ON_WINDOWS = process.platform === "win32"
-/**
- * Windows に付属する taskkill のパス。PATH に頼らない。
- * SystemRoot がドライブから始まる絶対パスでなければ、既定の場所を使う。空や相対パスだと、カレントディレクトリから探される
- */
-export function taskkillPath(env: NodeJS.ProcessEnv = process.env): string {
-  const root = env.SystemRoot
-  return path.win32.join(
-    root !== undefined && /^[A-Za-z]:[\\/]/.test(root) ? root : "C:\\Windows",
-    "System32",
-    "taskkill.exe"
-  )
-}
-
 /**
  * text が、行の区切りに数えるかどうかが言語サーバーで分かれる文字を含むか。
  * 実測では、tsserver が U+2028 と U+2029 を数える。
@@ -216,8 +204,8 @@ export class LanguageServer {
   >()
   private stopping: Promise<void> | undefined
 
-  /** Windows で、動いている taskkill。無ければ undefined */
-  private taskkill: ChildProcess | undefined
+  /** Windows で、言語サーバーを子プロセスごと止める。ほかの OS では undefined */
+  private readonly treeKill: WindowsTreeKill | undefined
 
   private constructor(
     /** 起動に使ったサーバー定義 */
@@ -230,6 +218,10 @@ export class LanguageServer {
     private readonly closed: Promise<void>
   ) {
     this.name = definition.name
+    if (ON_WINDOWS)
+      this.treeKill = new WindowsTreeKill(child, () => this.exitedFlag)
+    // 起動の後の error を、受ける先が無いままにしない。プロセスを止める処理の失敗でも、error が出る
+    child.on("error", () => {})
     this.connection = new JsonRpcConnection(
       // biome-ignore lint/style/noNonNullAssertion: stdio を pipe で起動している
       child.stdout!,
@@ -540,7 +532,10 @@ export class LanguageServer {
     if (this.documents.has(file)) this.close(file)
   }
 
-  /** shutdown、exit、SIGTERM、SIGKILL の順。各段階を stopStepMs で打ち切る */
+  /**
+   * shutdown、exit、SIGTERM、SIGKILL の順。各段階を stopStepMs で打ち切る。
+   * Windows では、shutdown の後に、exit を送らずに、子プロセスごと強制的に終了する。その後、3段階まで終了を待つ
+   */
   stop(): Promise<void> {
     this.stopping ??= this.runStop()
     return this.stopping
@@ -568,7 +563,7 @@ export class LanguageServer {
       // shutdown で後始末を済ませた言語サーバーを、生きている間に、子プロセスごと終了する
       this.kill("SIGKILL")
       if (await waitExit()) return
-      // taskkill が失敗していたときのために、もう1度だけ試す。動いている taskkill があれば、起動しない
+      // taskkill が失敗で終わっていたときのために、もう1度だけ試す。taskkill が動いていれば、何もしない
       this.kill("SIGKILL")
       if (await waitExit()) return
       // taskkill の起動には、時間がかかる。Linux と macOS と同じく、shutdown の後に3段階まで待つ
@@ -605,31 +600,8 @@ export class LanguageServer {
    */
   private kill(signal: NodeJS.Signals): void {
     if (this.child.pid === undefined) return
-    if (ON_WINDOWS) {
-      // 終了した後は、子プロセスをたどれない。同じ pid を、別のプロセスが使っているかもしれない。
-      // 動いている taskkill は、1つまでにする。2つ目が動き出す前に、1つ目が言語サーバーを止めると、pid が空く
-      if (this.exitedFlag || this.taskkill) return
-      /** taskkill が働かなかった。子プロセスは残るが、言語サーバーのプロセスだけは止める */
-      const fallback = () => {
-        this.taskkill = undefined
-        if (!this.exitedFlag) this.child.kill()
-      }
-      try {
-        const killer = spawn(
-          taskkillPath(),
-          ["/pid", String(this.child.pid), "/T", "/F"],
-          { stdio: "ignore", windowsHide: true }
-        )
-        this.taskkill = killer
-        killer.once("error", fallback)
-        killer.once("exit", (code) => {
-          if (code === 0) this.taskkill = undefined
-          else fallback()
-        })
-        killer.unref()
-      } catch {
-        fallback()
-      }
+    if (this.treeKill) {
+      this.treeKill.kill()
       return
     }
     try {

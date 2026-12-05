@@ -116,12 +116,14 @@ Task 5 が作り、Task 5・6・7 のテストが使う。パスは `plugins/cog
 | `--bogus-length` | `initialized` の後に、本文の届かない `Content-Length: 99999999999` のヘッダだけを送る |
 | `--ignore-exit` | `exit` の通知を受け取っても終了しない |
 | `--ignore-sigterm` | SIGTERM を無視する |
+| `--spawn-child` | 起動時に、何もせずに動き続ける子プロセスを起動する。標準入出力は持たせない。Windows では、親の終了に縛られない形(`detached`)で起動する。Linux と macOS では、同じプロセスグループに置く |
 
 ログの1行は、次のどれかである。
 
 | 形 | 書く時点 |
 | --- | --- |
 | `{ "boot": { "pid": <数値>, "cwd": <文字列>, "env": <process.env の全体> } }` | 起動時 |
+| `{ "child": { "pid": <数値> } }` | `--spawn-child` で、子プロセスを起動したとき |
 | `{ "in": { "method": <文字列>, "params": <受け取った params の全体> } }` | リクエストか通知を受け取ったとき |
 | `{ "reply": { "method": <送ったリクエストの method>, "result": <値> } }` か `{ "reply": { "method": ..., "error": { "code": <数値> } } }` | `--send-request` で送ったリクエストの応答を受け取ったとき |
 
