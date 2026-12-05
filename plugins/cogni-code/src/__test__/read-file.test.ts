@@ -60,8 +60,8 @@ describe("readRegularFile", () => {
     // Windows では、どのディレクトリの NUL も、NUL デバイスを指す
     const device =
       process.platform === "win32" ? path.join(mkdir(), "NUL") : "/dev/null"
-    await expect(readRegularFile(device)).rejects.toBeInstanceOf(
-      NotRegularFileError
+    await expect(readRegularFile(device)).rejects.toThrow(
+      "通常のファイルではない"
     )
   })
 
@@ -162,6 +162,40 @@ describe("readRegularFile", () => {
     }
   )
 
+  describe("読んでいる間に、ファイルが rename で上書きされる", () => {
+    /** 照合のうち、指定した回の直前に、file を新しい内容のファイルで上書きする */
+    function overwriteOn(file: string, calls: number[]): void {
+      let call = 0
+      let version = 0
+      const stat = fsp.stat.bind(fsp)
+      vi.spyOn(fsp, "stat").mockImplementation(((...args: unknown[]) => {
+        call++
+        if (calls.includes(call)) {
+          version++
+          const next = `${file}.next`
+          fs.writeFileSync(next, `v${version}`)
+          fs.renameSync(next, file)
+        }
+        return (stat as (...a: unknown[]) => unknown)(...args)
+      }) as typeof fsp.stat)
+    }
+
+    test("1度の上書きは、読み直して、新しい内容を返す", async () => {
+      const file = path.join(mkdir(), "a.txt")
+      fs.writeFileSync(file, "v0")
+      // 2回目の照合は、読んだ後の照合である
+      overwriteOn(file, [2])
+      expect(await readRegularFile(file)).toBe("v1")
+    })
+
+    test("読み直しても上書きされたら、拒む", async () => {
+      const file = path.join(mkdir(), "a.txt")
+      fs.writeFileSync(file, "v0")
+      overwriteOn(file, [2, 4])
+      await expect(readRegularFile(file)).rejects.toThrow("別のもの")
+    })
+  })
+
   // macOS と Windows には、開いたものの場所を聞く手段が無く、この競合は残る
   test.skipIf(process.platform !== "linux" || !canSymlink)(
     "照合のたびに親のディレクトリを入れ替えても、リンクの先を読まない",
@@ -230,19 +264,56 @@ describe("readRegularFile", () => {
 
 describe("localFileOf", () => {
   test("file: の URI を、パスに直す", () => {
-    expect(localFileOf("file:///C:/a/b.ts", true)).toBe("C:\\a\\b.ts")
-    expect(localFileOf("file:///a/b.ts", false)).toBe("/a/b.ts")
+    expect(localFileOf("file:///C:/a/b.ts", undefined, true)).toBe(
+      "C:\\a\\b.ts"
+    )
+    expect(localFileOf("file:///a/b.ts", undefined, false)).toBe("/a/b.ts")
+    // スキームは、大文字と小文字を区別しない
+    expect(localFileOf("FILE:///a/b.ts", undefined, false)).toBe("/a/b.ts")
   })
 
   test("file: でない URI と、壊れた URI は、undefined", () => {
-    expect(localFileOf("untitled:a", false)).toBeUndefined()
-    expect(localFileOf("file:///a/%2Fb", false)).toBeUndefined()
+    expect(localFileOf("untitled:a", undefined, false)).toBeUndefined()
+    expect(localFileOf("file:///a/%2Fb", undefined, false)).toBeUndefined()
   })
 
   test("ほかのホストを指す URI は、パスに直さない", () => {
-    // Windows では \\host\share\x になり、開くと、そのホストへ接続する
-    expect(localFileOf("file://host/share/x.ts", true)).toBeUndefined()
-    expect(localFileOf("file://host/share/x.ts", false)).toBeUndefined()
-    expect(localFileOf("file://localhost/C:/a.ts", true)).toBe("C:\\a.ts")
+    // Windows では \\host\share\x になり、開くと、そのホストへ接続すると推定する
+    expect(
+      localFileOf("file://host/share/x.ts", undefined, true)
+    ).toBeUndefined()
+    expect(
+      localFileOf("file://host/share/x.ts", "C:\\ws\\a.ts", true)
+    ).toBeUndefined()
+    expect(
+      localFileOf("file://host/share/x.ts", undefined, false)
+    ).toBeUndefined()
+    expect(localFileOf("file://localhost/C:/a.ts", undefined, true)).toBe(
+      "C:\\a.ts"
+    )
+  })
+
+  test("基準のパスと同じホストの同じ共有にあるパスは、直す", () => {
+    // ワークスペースが共有にあるとき、言語サーバーは、そのホストへ既に接続している
+    const base = "\\\\wsl.localhost\\Ubuntu\\home\\ws\\a.ts"
+    expect(
+      localFileOf("file://wsl.localhost/Ubuntu/home/ws/b.ts", base, true)
+    ).toBe("\\\\wsl.localhost\\Ubuntu\\home\\ws\\b.ts")
+    expect(
+      localFileOf("file://WSL.localhost/ubuntu/usr/lib/c.ts", base, true)
+    ).toBe("\\\\wsl.localhost\\ubuntu\\usr\\lib\\c.ts")
+    // 同じホストの別の共有と、別のホストは、直さない
+    expect(
+      localFileOf("file://wsl.localhost/Debian/x.ts", base, true)
+    ).toBeUndefined()
+    expect(
+      localFileOf("file://wsl.localhost.evil/Ubuntu/x.ts", base, true)
+    ).toBeUndefined()
+    expect(localFileOf("file://wsl.localhost/Ubuntu", base, true)).toBe(
+      "\\\\wsl.localhost\\Ubuntu"
+    )
+    expect(
+      localFileOf("file://wsl.localhost/Ubuntu2/x.ts", base, true)
+    ).toBeUndefined()
   })
 })

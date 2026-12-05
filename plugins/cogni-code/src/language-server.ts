@@ -785,7 +785,7 @@ export class LanguageServer {
     if (file === undefined) {
       try {
         // 通知の uri は、リンクを通るパスのことがある。文書と照合できるよう、実体のパスに直す
-        const local = localFileOf(uri)
+        const local = localFileOf(uri, this.root)
         file = local === undefined ? "" : realpathSync(local)
       } catch {
         // 消えたファイル

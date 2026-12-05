@@ -10,18 +10,31 @@ export class NotRegularFileError extends Error {
   }
 }
 
+/** 読んでいる間に、ファイルが別のものに替わった */
+class ReplacedWhileReadingError extends NotRegularFileError {}
+
+/** \\\\host\\share\\… の形のパスの、ホストと共有の部分。小文字にして返す。その形でなければ undefined */
+function shareOf(file: string): string | undefined {
+  return /^\\\\[^\\]+\\[^\\]+/.exec(file)?.[0].toLowerCase()
+}
+
 /**
  * file: の URI を、この機器のパスに直す。直せなければ undefined。
- * ほかのホストを指す URI は、直さない。Windows では \\\\host\\share の形のパスになり、開くだけで、そのホストへ接続する。
+ * ほかのホストを指す URI は、直さない。Windows では \\\\host\\share の形のパスになり、開くと、そのホストへ接続すると推定する。
+ * base(対象の文書やワークスペースのパス)と同じホストの同じ共有にあるパスは、直す。そのホストへは、既に接続している。
  */
 export function localFileOf(
   uri: string,
+  base?: string,
   windows = process.platform === "win32"
 ): string | undefined {
-  if (!uri.startsWith("file:")) return undefined
+  if (!/^file:/i.test(uri)) return undefined
   try {
     const file = fileURLToPath(uri, { windows })
-    return file.startsWith("\\\\") ? undefined : file
+    if (!file.startsWith("\\\\")) return file
+    const share = shareOf(file)
+    const allowed = base === undefined ? undefined : shareOf(base)
+    return share !== undefined && share === allowed ? file : undefined
   } catch {
     return undefined
   }
@@ -36,6 +49,16 @@ export function localFileOf(
  * BOM は除かない。UTF-8 として不正なバイトは U+FFFD になる。
  */
 export async function readRegularFile(file: string): Promise<string> {
+  try {
+    return await readOnce(file)
+  } catch (err) {
+    // エディタや git は、rename で上書きする。読んでいる間に替わったら、1度だけ読み直す
+    if (!(err instanceof ReplacedWhileReadingError)) throw err
+    return await readOnce(file)
+  }
+}
+
+async function readOnce(file: string): Promise<string> {
   let handle: fs.FileHandle | undefined
   try {
     // Windows には O_NOFOLLOW と O_NONBLOCK の定数が無い。リンクは、開いた後の照合で拒む
@@ -50,9 +73,16 @@ export async function readRegularFile(file: string): Promise<string> {
     if (!opened.isFile()) {
       throw new NotRegularFileError(file, "通常のファイルではない")
     }
-    await verifyOpened(file, handle, opened)
+    if (!(await isOpenedAt(file, handle, opened))) {
+      throw new NotRegularFileError(file, "確かめた後に、別のものに替わった")
+    }
     const text = (await handle.readFile()).toString("utf8")
-    await verifyOpened(file, handle, opened)
+    if (!(await isOpenedAt(file, handle, opened))) {
+      throw new ReplacedWhileReadingError(
+        file,
+        "読んでいる間に、別のものに替わった"
+      )
+    }
     return text
   } catch (err) {
     if (err instanceof NotRegularFileError) throw err
@@ -63,21 +93,19 @@ export async function readRegularFile(file: string): Promise<string> {
   }
 }
 
-/** 開いたものが、今も file の場所にある同じファイルかを確かめる。違えば例外にする */
-async function verifyOpened(
+/** 開いたものが、今も file の場所にある同じファイルかを確かめる */
+async function isOpenedAt(
   file: string,
   handle: fs.FileHandle,
   opened: { dev: bigint; ino: bigint }
-): Promise<void> {
+): Promise<boolean> {
   const now = await fs.stat(file, { bigint: true })
-  const same =
+  return (
     now.dev === opened.dev &&
     now.ino === opened.ino &&
     (await fs.realpath(file)) === file &&
     // 上の2つは、別々の時点のパスを見る。間で親のディレクトリを戻されると、両方を通る
     (process.platform !== "linux" ||
       (await fs.readlink(`/proc/self/fd/${handle.fd}`)) === file)
-  if (!same) {
-    throw new NotRegularFileError(file, "確かめた後に、別のものに替わった")
-  }
+  )
 }

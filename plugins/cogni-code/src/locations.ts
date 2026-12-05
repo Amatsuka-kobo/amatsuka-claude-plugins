@@ -171,7 +171,7 @@ export class LineReader {
 
   private async load(uri: string): Promise<Read> {
     if (uri === this.doc.uri) return this.document()
-    const file = localFileOf(uri)
+    const file = localFileOf(uri, this.doc.file)
     if (file === undefined)
       return { path: undefined, lines: undefined, unsure: false }
     if (file === this.doc.file) return this.document()
