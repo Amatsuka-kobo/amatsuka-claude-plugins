@@ -347,6 +347,19 @@ describe("gitCommandFor", () => {
     expect(gitCommandFor("win32", ".;;bin", isFile)).toBeUndefined()
     expect(gitCommandFor("win32", "", isFile)).toBeUndefined()
   })
+
+  test("Windows で、引用符で囲まれた PATH の要素は、引用符を外して使う", () => {
+    const isFile = files("C:\\Program Files\\Git\\cmd\\git.exe")
+    expect(
+      gitCommandFor("win32", '"C:\\Program Files\\Git\\cmd";C:\\x', isFile)
+    ).toBe("C:\\Program Files\\Git\\cmd\\git.exe")
+  })
+
+  test("Windows で、git.cmd と git.bat は使わない。そのままでは起動できない", () => {
+    const isFile = files("C:\\x\\git.cmd", "C:\\x\\git.bat", "C:\\y\\git.exe")
+    expect(gitCommandFor("win32", "C:\\x", isFile)).toBeUndefined()
+    expect(gitCommandFor("win32", "C:\\x;C:\\y", isFile)).toBe("C:\\y\\git.exe")
+  })
 })
 
 describe("cachedGitCommand", () => {

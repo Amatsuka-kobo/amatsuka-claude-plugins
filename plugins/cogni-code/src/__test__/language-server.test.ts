@@ -28,7 +28,12 @@ const T: Timings = {
 }
 
 type LogEntry = {
-  boot?: { pid: number; cwd: string; env: Record<string, string> }
+  boot?: {
+    pid: number
+    cwd: string
+    env: Record<string, string>
+    argv: string[]
+  }
   in?: { method: string; params: Record<string, unknown> }
   reply?: { method: string; result?: unknown; error?: { code: number } }
 }
@@ -238,6 +243,107 @@ describe("起動", () => {
     expect(err).toBeInstanceOf(StartError)
     expect(err.failure).toBe("not-found")
     expect(e.log()).toEqual([])
+  })
+
+  describe("引数の受け渡し", () => {
+    /** シェルが解釈する記号を含む引数 */
+    const ODD = [
+      "a&b",
+      "c|d",
+      "%PATH%",
+      "%CD%",
+      '"q"',
+      "^x",
+      "a b",
+      "<in",
+      ">out",
+      "!v!",
+      "(p)",
+      "e\\",
+      'f\\"g',
+      "日本語",
+      ""
+    ]
+
+    test("設定の args は、記号を含んでも、解釈を変えられずに渡る", async () => {
+      const e = env(ODD)
+      const server = await startServer(e.def, e.root, T)
+      started.push(server)
+      expect(e.log()[0]?.boot?.argv.slice(1)).toEqual(ODD)
+    })
+
+    // npm が作る形の .cmd を、探す場所に置く。指すスクリプトは、偽の言語サーバーである
+    test.skipIf(process.platform !== "win32")(
+      "Windows で、.cmd のコマンドを、シェルを通さずに起動する。記号を含む args も、そのまま渡る",
+      async () => {
+        const e = env(ODD)
+        const base = mkdir()
+        fs.mkdirSync(path.join(base, "bin"))
+        fs.mkdirSync(path.join(base, "pkg"))
+        fs.copyFileSync(FAKE, path.join(base, "pkg", "fake.mjs"))
+        fs.writeFileSync(
+          path.join(base, "bin", "fakels.cmd"),
+          [
+            "@ECHO off",
+            "GOTO start",
+            ":find_dp0",
+            "SET dp0=%~dp0",
+            "EXIT /b",
+            ":start",
+            "SETLOCAL",
+            "CALL :find_dp0",
+            "",
+            'IF EXIST "%dp0%\\node.exe" (',
+            '  SET "_prog=%dp0%\\node.exe"',
+            ") ELSE (",
+            '  SET "_prog=node"',
+            "  SET PATHEXT=%PATHEXT:;.JS;=;%",
+            ")",
+            "",
+            'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\..\\pkg\\fake.mjs" %*',
+            ""
+          ].join("\r\n")
+        )
+        const def = {
+          ...e.def,
+          command: "fakels",
+          // 偽の言語サーバーのパスは、.cmd が指す。args には書かない
+          args: e.def.args.slice(1),
+          env: {
+            PATH: [path.join(base, "bin"), path.dirname(process.execPath)].join(
+              path.delimiter
+            )
+          }
+        }
+        const server = await startServer(def, e.root, T)
+        started.push(server)
+        const boot = e.log()[0]?.boot
+        expect(boot?.pid).toBe(server.pid)
+        expect(boot?.argv.slice(1)).toEqual(ODD)
+      }
+    )
+
+    test.skipIf(process.platform !== "win32")(
+      "Windows で、読めない形の .cmd は、起動せずに unsupported-script",
+      async () => {
+        const e = env()
+        const bin = mkdir()
+        const marker = path.join(mkdir(), "ran.txt")
+        fs.writeFileSync(
+          path.join(bin, "plain.cmd"),
+          `@echo ran> "${marker}"\r\n`
+        )
+        const err = await startError(
+          startServer(
+            { ...e.def, command: "plain", env: { PATH: bin } },
+            e.root,
+            T
+          )
+        )
+        expect(err.failure).toBe("unsupported-script")
+        expect(fs.existsSync(marker)).toBe(false)
+      }
+    )
   })
 
   describe("ワークスペースの中を指すパスのコマンド", () => {
@@ -523,12 +629,17 @@ describe("信頼しない入力", () => {
   test("PATH の空の要素と相対パスの要素を、子プロセスに渡さない", async () => {
     const original = process.env.PATH
     const nodeDir = path.dirname(process.execPath)
+    // どの OS でも、場所の決まる絶対パスである
+    const other = os.tmpdir()
+    // Windows では、区切りで始まるパスは、今のドライブで指す先が変わる。除く
+    const rooted = process.platform === "win32" ? ["\\rooted\\bin"] : []
     process.env.PATH = [
       "",
       "./node_modules/.bin",
       "rel/bin",
       nodeDir,
-      "/usr/bin",
+      ...rooted,
+      other,
       ""
     ].join(path.delimiter)
     try {
@@ -538,7 +649,7 @@ describe("信頼しない入力", () => {
       })
       started.push(a)
       expect(untrusted.log()[0]?.boot?.env.PATH?.split(path.delimiter)).toEqual(
-        [nodeDir, "/usr/bin"]
+        [nodeDir, other]
       )
       const trusted = env()
       const b = await startServer(trusted.def, trusted.root, T, {
@@ -548,7 +659,7 @@ describe("信頼しない入力", () => {
       expect(trusted.log()[0]?.boot?.env.PATH?.split(path.delimiter)).toEqual([
         path.join(trusted.root, "node_modules", ".bin"),
         nodeDir,
-        "/usr/bin"
+        other
       ])
     } finally {
       process.env.PATH = original

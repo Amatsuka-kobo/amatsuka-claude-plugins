@@ -122,7 +122,7 @@ Task 5 が作り、Task 5・6・7 のテストが使う。パスは `plugins/cog
 
 | 形 | 書く時点 |
 | --- | --- |
-| `{ "boot": { "pid": <数値>, "cwd": <文字列>, "env": <process.env の全体> } }` | 起動時 |
+| `{ "boot": { "pid": <数値>, "cwd": <文字列>, "env": <process.env の全体>, "argv": <スクリプトのパスより後の引数の配列> } }` | 起動時 |
 | `{ "child": { "pid": <数値> } }` | `--spawn-child` で、子プロセスを起動したとき |
 | `{ "in": { "method": <文字列>, "params": <受け取った params の全体> } }` | リクエストか通知を受け取ったとき |
 | `{ "reply": { "method": <送ったリクエストの method>, "result": <値> } }` か `{ "reply": { "method": ..., "error": { "code": <数値> } } }` | `--send-request` で送ったリクエストの応答を受け取ったとき |

@@ -277,7 +277,7 @@ var require_scope = __commonJS({
       }
     };
     exports.ValueScopeName = ValueScopeName;
-    var line = (0, code_1._)`\n`;
+    var line2 = (0, code_1._)`\n`;
     var ValueScope = class extends Scope {
       static {
         __name(this, "ValueScope");
@@ -286,7 +286,7 @@ var require_scope = __commonJS({
         super(opts);
         this._values = {};
         this._scope = opts.scope;
-        this.opts = { ...opts, _n: opts.lines ? line : code_1.nil };
+        this.opts = { ...opts, _n: opts.lines ? line2 : code_1.nil };
       }
       get() {
         return this._scope;
@@ -13758,8 +13758,8 @@ var Doc = class {
     const lines = content.split("\n").filter((x) => x);
     const minIndent = Math.min(...lines.map((x) => x.length - x.trimStart().length));
     const dedented = lines.map((x) => x.slice(minIndent)).map((x) => " ".repeat(this.indent * 2) + x);
-    for (const line of dedented) {
-      this.content.push(line);
+    for (const line2 of dedented) {
+      this.content.push(line2);
     }
   }
   compile() {
@@ -37388,16 +37388,16 @@ var ReadBuffer = class {
     if (index === -1) {
       return null;
     }
-    const line = this._buffer.toString("utf8", 0, index).replace(/\r$/, "");
+    const line2 = this._buffer.toString("utf8", 0, index).replace(/\r$/, "");
     this._buffer = this._buffer.subarray(index + 1);
-    return deserializeMessage(line);
+    return deserializeMessage(line2);
   }
   clear() {
     this._buffer = void 0;
   }
 };
-function deserializeMessage(line) {
-  return JSONRPCMessageSchema.parse(JSON.parse(line));
+function deserializeMessage(line2) {
+  return JSONRPCMessageSchema.parse(JSON.parse(line2));
 }
 __name(deserializeMessage, "deserializeMessage");
 function serializeMessage(message) {
@@ -37836,7 +37836,7 @@ function languageIdOf(def2, file2) {
 __name(languageIdOf, "languageIdOf");
 
 // src/windows-command.ts
-import { statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { win32 } from "node:path";
 function isBareName(command) {
   return !/[\\/:]/.test(command);
@@ -37855,12 +37855,17 @@ var isRegularFile = /* @__PURE__ */ __name((file2) => {
     return false;
   }
 }, "isRegularFile");
-var EXTENSIONS = [".com", ".exe"];
-function findOnPath(command, searchPath, isFile = isRegularFile) {
+var EXECUTABLES = [".com", ".exe"];
+var LAUNCHABLES = [".com", ".exe", ".bat", ".cmd"];
+function windowsPathEntries(value) {
+  return value.split(win32.delimiter).map((entry) => entry.replace(/^"(.*)"$/, "$1")).filter(isFixed);
+}
+__name(windowsPathEntries, "windowsPathEntries");
+function findOnPath(command, searchPath, isFile = isRegularFile, extensions = EXECUTABLES) {
   if (!isBareName(command) || command === "") return void 0;
   const names = [
     ...win32.extname(command) === "" ? [] : [command],
-    ...EXTENSIONS.map((ext) => command + ext)
+    ...extensions.map((ext) => command + ext)
   ];
   for (const dir of searchPath) {
     if (!isFixed(dir)) continue;
@@ -37872,6 +37877,99 @@ function findOnPath(command, searchPath, isFile = isRegularFile) {
   return void 0;
 }
 __name(findOnPath, "findOnPath");
+var NAME = "[A-Za-z0-9._@~+ -]+";
+var TARGET = String.raw`(${NAME}(?:\\${NAME})*)`;
+var NODE_PATH = String.raw`[^"%!^&|<>\u0000-\u001f\u007f-\u009f\u2028\u2029\ufffd]*`;
+var MAX_SHIM_LINE = 4e3;
+var line = /* @__PURE__ */ __name((source) => new RegExp(`^${source}$`), "line");
+var NPM_SHIM = [
+  "@ECHO off",
+  "GOTO start",
+  ":find_dp0",
+  "SET dp0=%~dp0",
+  String.raw`EXIT \/b`,
+  ":start",
+  "SETLOCAL",
+  "CALL :find_dp0",
+  "",
+  String.raw`IF EXIST "%dp0%\\node\.exe" \(`,
+  String.raw`  SET "_prog=%dp0%\\node\.exe"`,
+  String.raw`\) ELSE \(`,
+  '  SET "_prog=node"',
+  String.raw`  SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  String.raw`\)`,
+  "",
+  String.raw`endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & "%_prog%" {2}"%dp0%\\${TARGET}" %\*`
+].map(line);
+var PNPM_SHIM = [
+  "@SETLOCAL",
+  String.raw`@IF NOT DEFINED NODE_PATH \(`,
+  `  @SET "NODE_PATH=${NODE_PATH}"`,
+  String.raw`\) ELSE \(`,
+  `  @SET "NODE_PATH=${NODE_PATH};%NODE_PATH%"`,
+  String.raw`\)`,
+  String.raw`@IF EXIST "%~dp0\\node\.exe" \(`,
+  String.raw`  "%~dp0\\node\.exe" {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\) ELSE \(`,
+  String.raw`  @SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  String.raw`  node {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\)`
+].map(line);
+function shimTarget(text2) {
+  const lines = text2.split(/\r?\n/);
+  while (lines.at(-1) === "") lines.pop();
+  if (lines.some((l) => Buffer.byteLength(l, "utf8") > MAX_SHIM_LINE))
+    return void 0;
+  for (const shim of [NPM_SHIM, PNPM_SHIM]) {
+    if (shim.length !== lines.length) continue;
+    const matches = shim.map((pattern, index) => pattern.exec(lines[index]));
+    if (matches.some((match) => match === null)) continue;
+    const targets = new Set(
+      matches.flatMap((match) => match?.[1] === void 0 ? [] : [match[1]])
+    );
+    if (targets.size === 1) return [...targets][0];
+  }
+  return void 0;
+}
+__name(shimTarget, "shimTarget");
+var MAX_SHIM_BYTES = 64 * 1024;
+var readSmallText = /* @__PURE__ */ __name((file2) => {
+  let fd;
+  try {
+    fd = openSync(file2, "r");
+    const buffer = Buffer.alloc(MAX_SHIM_BYTES + 1);
+    const length = readSync(fd, buffer, 0, buffer.length, 0);
+    return length > MAX_SHIM_BYTES ? "" : buffer.subarray(0, length).toString("utf8");
+  } catch {
+    return void 0;
+  } finally {
+    if (fd !== void 0) closeSync(fd);
+  }
+}, "readSmallText");
+function planWindowsLaunch(command, searchPath, root, io = { isFile: isRegularFile, readText: readSmallText }) {
+  let file2 = command;
+  if (isBareName(command)) {
+    const found = findOnPath(command, searchPath, io.isFile, LAUNCHABLES);
+    if (found === void 0) return { failure: "not-found", detail: command };
+    file2 = found;
+  }
+  const script = win32.resolve(root, file2);
+  if (!/\.(?:cmd|bat)[. ]*$/i.test(script)) return { file: file2, args: [] };
+  const text2 = io.readText(script);
+  if (text2 === void 0) return { failure: "not-found", detail: command };
+  const target = shimTarget(text2);
+  if (target === void 0)
+    return {
+      failure: "unsupported-script",
+      detail: `${script} \u306F\u3001npm \u304B pnpm \u304C\u4F5C\u308B\u5F62\u306E .cmd \u3067\u306F\u306A\u3044\u3002.cmd \u3068 .bat \u306F\u3001\u30B7\u30A7\u30EB\u3092\u901A\u3055\u305A\u306B\u8D77\u52D5\u3067\u304D\u306A\u3044\u3002\u6307\u3057\u3066\u3044\u308B\u5B9F\u884C\u30D5\u30A1\u30A4\u30EB\u304B\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u3001\u30B3\u30DE\u30F3\u30C9\u306B\u66F8\u304F`
+    };
+  const dir = win32.dirname(script);
+  const beside = win32.join(dir, "node.exe");
+  const node2 = io.isFile(beside) ? beside : findOnPath("node", searchPath, io.isFile);
+  if (node2 === void 0) return { failure: "not-found", detail: "node" };
+  return { file: node2, args: [win32.join(dir, target)] };
+}
+__name(planWindowsLaunch, "planWindowsLaunch");
 
 // src/approval.ts
 function approvalKey(mainWorktree, def2) {
@@ -37898,7 +37996,7 @@ var COMMAND_CHARS = 40;
 var COMMAND_HEAD_CHARS = 12;
 var OMIT_MARK_CHARS = 16;
 var ENV_KEYS_CHARS = 80;
-var NAME = "\u540D\u524D(node_modules/.bin \u304B PATH)";
+var NAME2 = "\u540D\u524D(node_modules/.bin \u304B PATH)";
 var DOTS = "\u3001. \u3084 .. \u3084 // \u3092\u542B\u3080";
 function hasDotSegments(command) {
   const root = command.startsWith("/") ? "/" : "";
@@ -37911,7 +38009,7 @@ function hasDotSegments(command) {
 }
 __name(hasDotSegments, "hasDotSegments");
 function windowsCommandKind(command) {
-  if (isBareName(command)) return NAME;
+  if (isBareName(command)) return NAME2;
   const drive = /^[^\\/:]:/.test(command);
   const letter = /^[A-Za-z]:/.test(command);
   const rest = drive ? command.slice(2) : command;
@@ -37935,7 +38033,7 @@ function windowsCommandKind(command) {
 __name(windowsCommandKind, "windowsCommandKind");
 function commandKind(command, windows) {
   if (windows) return windowsCommandKind(command);
-  if (!command.includes("/")) return NAME;
+  if (!command.includes("/")) return NAME2;
   const kind = command.startsWith("/") ? "\u7D76\u5BFE\u30D1\u30B9" : "\u76F8\u5BFE\u30D1\u30B9";
   return hasDotSegments(command) ? `${kind}${DOTS}` : kind;
 }
@@ -38152,7 +38250,7 @@ var WorkspaceError = class extends Error {
 };
 function gitCommandFor(platform, pathEnv, isFile) {
   if (platform !== "win32") return "git";
-  return findOnPath("git", pathEnv.split(path.win32.delimiter), isFile);
+  return findOnPath("git", windowsPathEntries(pathEnv), isFile);
 }
 __name(gitCommandFor, "gitCommandFor");
 function cachedGitCommand(find, isFile = isRegularFile) {
@@ -38223,9 +38321,9 @@ __name(isSameOrUnder, "isSameOrUnder");
 async function listWorktrees(cwd, gitMs) {
   const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
   const paths = [];
-  for (const line of out.split("\n")) {
-    if (!line.startsWith("worktree ")) continue;
-    const real = await tryRealpath(line.slice("worktree ".length));
+  for (const line2 of out.split("\n")) {
+    if (!line2.startsWith("worktree ")) continue;
+    const real = await tryRealpath(line2.slice("worktree ".length));
     if (real !== void 0) paths.push(real);
   }
   return paths;
@@ -38233,7 +38331,7 @@ async function listWorktrees(cwd, gitMs) {
 __name(listWorktrees, "listWorktrees");
 async function resolveMainWorktree(root, gitMs) {
   const out = await runGit(root, ["worktree", "list", "--porcelain"], gitMs);
-  const first = out.split("\n").find((line) => line.startsWith("worktree "));
+  const first = out.split("\n").find((line2) => line2.startsWith("worktree "));
   const real = first === void 0 ? void 0 : await tryRealpath(first.slice("worktree ".length));
   if (real === void 0)
     throw new WorkspaceError(`\u30E1\u30A4\u30F3\u306E worktree \u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${root}`);
@@ -38679,6 +38777,26 @@ var JsonRpcConnection = class {
   }
 };
 
+// src/launch-env.ts
+import { posix, win32 as win322 } from "node:path";
+function launchEnv(options) {
+  const { definitionEnv, processEnv, root, execDir, preferLocalBin, windows } = options;
+  const merged = /* @__PURE__ */ new Map();
+  for (const source of [processEnv, definitionEnv ?? {}])
+    for (const [name, value2] of Object.entries(source))
+      merged.set(windows ? name.toUpperCase() : name, [name, value2]);
+  const value = merged.get("PATH")?.[1] ?? "";
+  const paths = windows ? windowsPathEntries(value) : value.split(posix.delimiter).filter((entry) => entry.startsWith("/"));
+  if (paths.length === 0) paths.push(execDir);
+  if (preferLocalBin)
+    paths.unshift((windows ? win322 : posix).join(root, "node_modules", ".bin"));
+  merged.delete("PATH");
+  const env = Object.fromEntries(merged.values());
+  env.PATH = paths.join(windows ? win322.delimiter : posix.delimiter);
+  return { searchPath: paths, env };
+}
+__name(launchEnv, "launchEnv");
+
 // src/read-file.ts
 import { constants as constants2 } from "node:fs";
 import fs2 from "node:fs/promises";
@@ -38928,7 +39046,7 @@ var StderrTail = class {
   push(chunk) {
     const parts = (this.partial + chunk).split("\n");
     this.partial = (parts.pop() ?? "").slice(-STDERR_LINE_CHARS);
-    for (const line of parts) this.lines.push(line.slice(-STDERR_LINE_CHARS));
+    for (const line2 of parts) this.lines.push(line2.slice(-STDERR_LINE_CHARS));
     if (this.lines.length > STDERR_TAIL_LINES) {
       this.lines = this.lines.slice(-STDERR_TAIL_LINES);
     }
@@ -39018,32 +39136,38 @@ var LanguageServer = class _LanguageServer {
   treeKill;
   static async start(definition, root, timings, options) {
     const { signal, preferLocalBin } = options;
-    const searchPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path4.delimiter).filter((entry) => path4.isAbsolute(entry));
-    if (searchPath.length === 0) searchPath.push(path4.dirname(process.execPath));
-    if (preferLocalBin)
-      searchPath.unshift(path4.join(root, "node_modules", ".bin"));
+    const { searchPath, env } = launchEnv({
+      definitionEnv: definition.env,
+      processEnv: process.env,
+      root,
+      execDir: path4.dirname(process.execPath),
+      preferLocalBin,
+      windows: ON_WINDOWS
+    });
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
     if (!preferLocalBin && pointsIntoWorkspace(definition.command))
       throw fail(
         "untrusted-path",
         "\u30B3\u30DE\u30F3\u30C9\u304C\u3001\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u4E2D\u3092\u6307\u3057\u5F97\u308B\u30D1\u30B9\u3067\u3042\u308B\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u3068\u305D\u306E worktree \u3067\u3060\u3051\u8D77\u52D5\u3059\u308B\u3002\u307B\u304B\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3067\u3082\u4F7F\u3046\u306B\u306F\u3001\u540D\u524D\u304B\u7D76\u5BFE\u30D1\u30B9\u3067\u66F8\u304F"
       );
-    const command = ON_WINDOWS && isBareName(definition.command) ? findOnPath(definition.command, searchPath) : definition.command;
-    if (command === void 0) throw fail("not-found", definition.command);
+    let file2 = definition.command;
+    let args = definition.args;
+    if (ON_WINDOWS) {
+      const plan = planWindowsLaunch(definition.command, searchPath, root);
+      if ("failure" in plan) throw fail(plan.failure, plan.detail);
+      file2 = plan.file;
+      args = [...plan.args, ...definition.args];
+    }
     let child;
     try {
-      child = spawn2(command, definition.args, {
+      child = spawn2(file2, args, {
         cwd: root,
         // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける。
         // Windows には、プロセスグループへのシグナルが無い。別のコンソールも開かせない
         detached: !ON_WINDOWS,
         windowsHide: true,
         stdio: ["pipe", "pipe", "pipe"],
-        env: {
-          ...process.env,
-          ...definition.env,
-          PATH: searchPath.join(path4.delimiter)
-        }
+        env
       });
     } catch (err) {
       throw fail("exited", err instanceof Error ? err.message : String(err));
@@ -40096,25 +40220,25 @@ function shownLine(lineText) {
   return flat.length > SHOWN_LINE_CHARS ? `${flat.slice(0, SHOWN_LINE_CHARS)}\u2026` : flat;
 }
 __name(shownLine, "shownLine");
-function locate(lines, line, symbol2, occurrence, languageId) {
+function locate(lines, line2, symbol2, occurrence, languageId) {
   const count = lines.at(-1) === "" ? lines.length - 1 : lines.length;
-  if (!Number.isInteger(line) || line < 1 || line > count)
-    throw new PositionError(`${line}\u884C\u76EE\u306F\u7121\u3044\u3002\u30D5\u30A1\u30A4\u30EB\u306F${count}\u884C`);
-  const lineText = lines[line - 1];
+  if (!Number.isInteger(line2) || line2 < 1 || line2 > count)
+    throw new PositionError(`${line2}\u884C\u76EE\u306F\u7121\u3044\u3002\u30D5\u30A1\u30A4\u30EB\u306F${count}\u884C`);
+  const lineText = lines[line2 - 1];
   const found = findSymbol(lineText, symbol2, languageId);
   const name = safeJson(symbol2.slice(0, SHOWN_LINE_CHARS));
   const shown = `    ${shownLine(lineText)}`;
   if (found.length === 0)
-    throw new PositionError(`${line}\u884C\u76EE\u306B ${name} \u306F\u7121\u3044
+    throw new PositionError(`${line2}\u884C\u76EE\u306B ${name} \u306F\u7121\u3044
 ${shown}`);
   const index = (occurrence ?? 1) - 1;
   if (!Number.isInteger(index) || index < 0 || index >= found.length)
     throw new PositionError(
-      `${line}\u884C\u76EE\u306E ${name} \u306F${found.length}\u4EF6\u3067\u3001${occurrence}\u756A\u76EE\u306F\u7121\u3044
+      `${line2}\u884C\u76EE\u306E ${name} \u306F${found.length}\u4EF6\u3067\u3001${occurrence}\u756A\u76EE\u306F\u7121\u3044
 ${shown}`
     );
   return {
-    position: { line: line - 1, character: found[index] },
+    position: { line: line2 - 1, character: found[index] },
     matches: found.length
   };
 }
@@ -40165,8 +40289,8 @@ function locate2(doc, list) {
     else byLine.set(item.line, [index]);
   });
   const columns = new Array(list.length);
-  for (const [line, indexes] of byLine) {
-    const text2 = doc.lines[line];
+  for (const [line2, indexes] of byLine) {
+    const text2 = doc.lines[line2];
     const found = text2 === void 0 ? indexes.map((i) => list[i].character + 1) : columnsOf(
       text2,
       indexes.map((i) => list[i].character)
@@ -40216,17 +40340,17 @@ function lineStarts(text2, separator) {
 }
 __name(lineStarts, "lineStarts");
 function tsPositionMapper(text2) {
-  const plain = /* @__PURE__ */ __name((line, offset) => ({
-    line: line - 1,
+  const plain = /* @__PURE__ */ __name((line2, offset) => ({
+    line: line2 - 1,
     character: offset - 1
   }), "plain");
   if (!text2.includes(LINE_SEPARATOR) && !text2.includes(PARAGRAPH_SEPARATOR))
     return plain;
   const tsStarts = lineStarts(text2, TS_BREAK);
   const starts = lineStarts(text2, LSP_BREAK);
-  return (line, offset) => {
-    const start = tsStarts[line - 1];
-    if (start === void 0) return plain(line, offset);
+  return (line2, offset) => {
+    const start = tsStarts[line2 - 1];
+    if (start === void 0) return plain(line2, offset);
     const absolute = start + offset - 1;
     let low = 0;
     let high = starts.length - 1;
@@ -40523,8 +40647,8 @@ function errorLines(err) {
   const message = err instanceof Error ? err.message : String(err);
   const [first, ...rest] = message.slice(0, 2e5).split("\n");
   const lines = [`\u30A8\u30E9\u30FC: ${oneLine(first, MAX_MESSAGE_CHARS)}`];
-  for (const line of rest.slice(0, MAX_ERROR_LINES))
-    lines.push(`  | ${oneLine(line, MAX_MESSAGE_CHARS)}`);
+  for (const line2 of rest.slice(0, MAX_ERROR_LINES))
+    lines.push(`  | ${oneLine(line2, MAX_MESSAGE_CHARS)}`);
   if (rest.length > MAX_ERROR_LINES)
     lines.push(`  | \u2026\u307B\u304B${rest.length - MAX_ERROR_LINES}\u884C`);
   return lines;
@@ -40538,9 +40662,9 @@ function candidatesFailedLines(err) {
     lines.push(
       `  | - ${shortJson(failure2.serverName)}(${shortJson(failure2.command)}): ${failure2.failure}`
     );
-    const detail = failure2.detail.split("\n").filter((line) => line.trim());
-    for (const line of detail.slice(-MAX_FAILURE_DETAIL_LINES))
-      lines.push(`  |     ${oneLine(line, MAX_MESSAGE_CHARS)}`);
+    const detail = failure2.detail.split("\n").filter((line2) => line2.trim());
+    for (const line2 of detail.slice(-MAX_FAILURE_DETAIL_LINES))
+      lines.push(`  |     ${oneLine(line2, MAX_MESSAGE_CHARS)}`);
   }
   for (const skipped of err.skipped) lines.push(`  | - ${skippedNote(skipped)}`);
   if (err.unreadableConfigs.length > 0)
@@ -40570,7 +40694,7 @@ function emit(doc, list, room) {
   let shown = 0;
   for (const d of list) {
     const next = diagnosticLines(doc, d);
-    const length = next.reduce((sum, line) => sum + line.length + 1, 0);
+    const length = next.reduce((sum, line2) => sum + line2.length + 1, 0);
     if (shown > 0 && used + length > room) break;
     lines.push(...next);
     used += length;
@@ -41092,13 +41216,13 @@ __name(failedPart, "failedPart");
 function capped(lines) {
   const kept = [];
   let total = 0;
-  for (const line of lines) {
-    if (total + line.length + 1 > MAX_OUTPUT_CHARS) {
+  for (const line2 of lines) {
+    if (total + line2.length + 1 > MAX_OUTPUT_CHARS) {
       kept.push(TRUNCATED);
       break;
     }
-    kept.push(line);
-    total += line.length + 1;
+    kept.push(line2);
+    total += line2.length + 1;
   }
   return kept.join("\n");
 }
@@ -41119,8 +41243,8 @@ function quoted(text2) {
   const lines = [];
   let total = 0;
   let cut = all.length > MAX_HOVER_LINES || text2.length > scanned.length;
-  for (const line of all.slice(0, MAX_HOVER_LINES)) {
-    const shown = `  | ${oneLine(line, MAX_HOVER_LINE_CHARS)}`;
+  for (const line2 of all.slice(0, MAX_HOVER_LINES)) {
+    const shown = `  | ${oneLine(line2, MAX_HOVER_LINE_CHARS)}`;
     if (total + shown.length + 1 > MAX_HOVER_CHARS) {
       cut = true;
       break;
@@ -41366,7 +41490,7 @@ var SymbolTools = class {
           uri,
           range: readRange(site)
         });
-        lines.push(...found.map((line) => `    ${line}`));
+        lines.push(...found.map((line2) => `    ${line2}`));
       }
       if (sites.length > MAX_CALL_SITES)
         lines.push(`    \u2026\u307B\u304B${sites.length - MAX_CALL_SITES}\u4EF6`);
