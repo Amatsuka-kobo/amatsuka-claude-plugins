@@ -12,7 +12,7 @@ import { buildRules } from "../rules.js"
 
 const RULES = buildRules(
   fs.readFileSync(
-    new URL("../../../skills/japanese-writing/SKILL.md", import.meta.url),
+    new URL("../../../references/discipline.md", import.meta.url),
     "utf8"
   )
 )

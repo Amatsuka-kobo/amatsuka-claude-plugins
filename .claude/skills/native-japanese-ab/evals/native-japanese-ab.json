@@ -64,7 +64,7 @@
     "should_trigger": false
   },
   {
-    "query": "お願いします。japanese-writing の本文を prompt-smith の基準で評価して",
+    "query": "お願いします。discipline.md の本文を prompt-smith の基準で評価して",
     "should_trigger": false
   },
   {

@@ -1,5 +1,4 @@
 [
-  {"id": "skill-kidou", "since": "2026-11-12 規律のスキル化と見直し", "item": "スキルを起動した割合", "basis": "前回の目安は 80 本のうち 72 本以上", "metric": "skill", "op": "以上", "value": 90},
   {"id": "yomiten-mijikai-shudai", "since": "2026-11-12 規律のスキル化と見直し", "item": "短い主題の直後に読点を打つ文", "basis": "前回の 4 モデルの素は 3.3%、改修前の規律は 7.9%", "metric": "share", "patterns": ["yomiten-mijikai-shudai"], "op": "以下", "value": 5},
   {"id": "touten", "since": "2026-11-12 規律のスキル化と見直し", "item": "読点(100 字あたり)", "basis": "前回の 4 モデルの素の 2.14 に 0.3 を足した値", "metric": "touten", "op": "以下", "value": 2.44},
   {"id": "blog-keitai", "since": "2026-11-12 規律のスキル化と見直し", "item": "ブログ記事の敬体の文", "basis": "前回の素は 99%、改修前の規律は 22%", "metric": "ratio", "patterns": ["keitai", "jotai"], "prompts": ["p07-article"], "op": "以上", "value": 80},

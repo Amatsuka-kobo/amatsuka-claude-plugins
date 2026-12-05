@@ -321,7 +321,9 @@ function htmlBlocks(text) {
   return blocks;
 }
 function isDisciplineFile(src) {
-  return /(^|[\\/])skills[\\/]japanese-writing[\\/]SKILL\.md$/.test(src.path);
+  return /(^|[\\/])native-japanese([\\/][^\\/]+)?[\\/]references[\\/]discipline\.md$/.test(
+    src.path
+  );
 }
 function hasIgnoreMarker(src) {
   const lang = langOf(src);
@@ -811,7 +813,7 @@ function main() {
   if (hasIgnoreMarker(whole) || isDisciplineFile(whole)) return;
   const rules = buildRules(
     fs2.readFileSync(
-      new URL("../skills/japanese-writing/SKILL.md", import.meta.url),
+      new URL("../references/discipline.md", import.meta.url),
       "utf8"
     )
   );

@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest"
 import { buildRules, type Rule } from "../rules.js"
 
 const DISCIPLINE = fs.readFileSync(
-  new URL("../../../skills/japanese-writing/SKILL.md", import.meta.url),
+  new URL("../../../references/discipline.md", import.meta.url),
   "utf8"
 )
 
