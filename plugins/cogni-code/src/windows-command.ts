@@ -14,7 +14,7 @@ export function isBareName(command: string): boolean {
 }
 
 /** ドライブか共有で始まり、カレントディレクトリとカレントドライブに左右されないパスか */
-const isFixed = (dir: string): boolean =>
+export const isFixed = (dir: string): boolean =>
   /^[A-Za-z]:[\\/]/.test(dir) || /^[\\/]{2}[^\\/]/.test(dir)
 
 /**

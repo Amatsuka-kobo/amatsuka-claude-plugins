@@ -38728,6 +38728,25 @@ var JsonRpcConnection = class {
   }
 };
 
+// src/launch-env.ts
+import { posix, win32 as win323 } from "node:path";
+function launchEnv(options) {
+  const { definitionEnv, processEnv, root, execDir, preferLocalBin, windows } = options;
+  const merged = /* @__PURE__ */ new Map();
+  for (const source of [processEnv, definitionEnv ?? {}])
+    for (const [name, value] of Object.entries(source))
+      merged.set(windows ? name.toUpperCase() : name, [name, value]);
+  const paths = (merged.get("PATH")?.[1] ?? "").split(windows ? win323.delimiter : posix.delimiter).map((entry) => windows ? entry.replace(/^"(.*)"$/, "$1") : entry).filter((entry) => windows ? isFixed(entry) : entry.startsWith("/"));
+  if (paths.length === 0) paths.push(execDir);
+  if (preferLocalBin)
+    paths.unshift((windows ? win323 : posix).join(root, "node_modules", ".bin"));
+  merged.delete("PATH");
+  const env = Object.fromEntries(merged.values());
+  env.PATH = paths.join(windows ? win323.delimiter : posix.delimiter);
+  return { searchPath: paths, env };
+}
+__name(launchEnv, "launchEnv");
+
 // src/read-file.ts
 import { constants as constants2 } from "node:fs";
 import fs2 from "node:fs/promises";
@@ -39067,10 +39086,14 @@ var LanguageServer = class _LanguageServer {
   treeKill;
   static async start(definition, root, timings, options) {
     const { signal, preferLocalBin } = options;
-    const searchPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path4.delimiter).filter((entry) => path4.isAbsolute(entry));
-    if (searchPath.length === 0) searchPath.push(path4.dirname(process.execPath));
-    if (preferLocalBin)
-      searchPath.unshift(path4.join(root, "node_modules", ".bin"));
+    const { searchPath, env } = launchEnv({
+      definitionEnv: definition.env,
+      processEnv: process.env,
+      root,
+      execDir: path4.dirname(process.execPath),
+      preferLocalBin,
+      windows: ON_WINDOWS
+    });
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
     if (!preferLocalBin && pointsIntoWorkspace(definition.command))
       throw fail(
@@ -39094,11 +39117,7 @@ var LanguageServer = class _LanguageServer {
         detached: !ON_WINDOWS,
         windowsHide: true,
         stdio: ["pipe", "pipe", "pipe"],
-        env: {
-          ...process.env,
-          ...definition.env,
-          PATH: searchPath.join(path4.delimiter)
-        }
+        env
       });
     } catch (err) {
       throw fail("exited", err instanceof Error ? err.message : String(err));
