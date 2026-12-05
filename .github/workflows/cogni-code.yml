@@ -1,0 +1,52 @@
+# cogni-code のテストを、Linux・Windows・macOS で実行する。
+# cogni-code は、プロセスの起動と停止、ファイルの読み取り、パスの照合で OS に頼る。
+# ほかのプラグインの変更では実行しない。マージの必須の検査にもしない。
+# パスの指定で飛ばされた検査は Pending のままになり、必須にすると関係ない PR を止める。
+name: cogni-code
+
+on:
+  pull_request:
+    paths:
+      - "plugins/cogni-code/**"
+      - ".github/workflows/cogni-code.yml"
+  # ルートの設定や Node.js のバージョンを変えたときに、手で実行する。既定のブランチに入ってから使える
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cogni-code-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # 止まらない言語サーバーのプロセスを待ち続けない
+    timeout-minutes: 20
+    strategy:
+      # 1つの OS で落ちても、ほかの OS の結果を取る
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Windows でも、改行を LF のまま取り出す。テストの固定データの改行を変えない
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # テストを実行するだけで、push しない。トークンを残さない
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: mise.toml
+      # pnpm のバージョンは、mise.toml の値を使う。mise.toml の書き方が変わって読めなければ、ここで失敗する
+      - run: |
+          version="$(sed -n 's/^pnpm = "\(.*\)"$/\1/p' mise.toml)"
+          test -n "$version"
+          npm install --global "pnpm@$version"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run plugins/cogni-code
