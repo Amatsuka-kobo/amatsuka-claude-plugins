@@ -290,7 +290,7 @@ describe("locationLines", () => {
     async () => {
       const dir = mkdir()
       // 管理共有(\\127.0.0.1\C$)を通る、同じディレクトリのパス。
-      // ホストを localhost にすると、URI が file://localhost/C$/… になり、Node.js がパスに直せない
+      // ホストが localhost だと、URI は file://localhost/C$/… になる。Node.js は、この URI をパスに直せない
       const shared = `\\\\127.0.0.1\\${dir[0]}$${dir.slice(2)}`
       const real = fs.existsSync(shared)
         ? fs.realpathSync.native(shared)
