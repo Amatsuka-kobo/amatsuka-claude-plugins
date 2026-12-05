@@ -62,10 +62,8 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
 
   test("npm で入れた実物の言語サーバーを、名前だけのコマンドで起動して、止める", async () => {
     const bin = npmInstall("typescript-language-server", "typescript")
-    const root = fs.realpathSync.native(
-      fs.mkdtempSync(path.join(os.tmpdir(), "cogni-tsls-"))
-    )
-    dirs.push(root)
+    // 言語サーバーは、ワークスペースの node_modules から TypeScript を探す
+    const root = path.dirname(path.dirname(bin))
     const definition: ServerDefinition = {
       name: "typescript",
       command: "typescript-language-server",
