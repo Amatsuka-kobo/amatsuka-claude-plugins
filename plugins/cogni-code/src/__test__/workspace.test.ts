@@ -318,6 +318,26 @@ describe("許可の抜け道", () => {
   })
 })
 
+describe("git の探し方", () => {
+  test("git を、ファイルのあるディレクトリから探さない", async () => {
+    // 信頼しないディレクトリが、git と同じ名前の実行ファイルを置いた場合である。
+    // Windows は、名前だけのコマンドを、カレントディレクトリからも探す
+    const repo = mkRepo()
+    const exe = process.platform === "win32" ? ".exe" : ""
+    const planted = path.join(repo, `git${exe}`)
+    fs.copyFileSync(process.execPath, planted)
+    fs.chmodSync(planted, 0o755)
+    const file = path.join(repo, "a.ts")
+    // 置いたファイル(node)が git として起動されると、rev-parse が失敗する
+    expect(await resolveWorkspace(file, [repo], GIT_MS)).toEqual({
+      file,
+      root: repo,
+      mainWorktree: repo,
+      trusted: true
+    })
+  })
+})
+
 describe("runGit", () => {
   test("runGit は、受け継いだ GIT_DIR に左右されない", async () => {
     const repo = mkRepo()
