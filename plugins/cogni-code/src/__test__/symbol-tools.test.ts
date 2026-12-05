@@ -38,7 +38,7 @@ afterEach(async () => {
 })
 
 function mkdir(): string {
-  const dir = fs.realpathSync(
+  const dir = fs.realpathSync.native(
     fs.mkdtempSync(path.join(os.tmpdir(), "cogni-sym-"))
   )
   dirs.push(dir)
@@ -125,6 +125,10 @@ function setup(
       .map((e) => e.in?.params as Record<string, unknown>)
   return { root, tools, write, methods, received }
 }
+
+/** 存在しないファイル。Windows では、ドライブの無い file: の URI をパスに直せないので、パスから URI を作る */
+const NONE_PATH = path.resolve("/none/a.txt")
+const NONE_URI = pathToFileURL(NONE_PATH).href
 
 const TEXT = "def foo\n  def bar\nfoo()\nfoo(foo)\n"
 const range = (line: number, start: number, end = start + 1) => ({
@@ -687,7 +691,7 @@ describe("workspace_symbols", () => {
     const result = Array.from({ length: 150 }, (_, i) => ({
       name: `s${i}`,
       kind: 12,
-      location: { uri: "file:///none/a.txt", range: range(i, 0) }
+      location: { uri: NONE_URI, range: range(i, 0) }
     }))
     const s = setup({ replies: { "workspace/symbol": [{ result }] } })
     const lines = main(
@@ -705,9 +709,7 @@ describe("workspace_symbols", () => {
       replies: {
         "workspace/symbol": [
           {
-            result: [
-              { name: "x", kind: 12, location: { uri: "file:///none/a.txt" } }
-            ]
+            result: [{ name: "x", kind: 12, location: { uri: NONE_URI } }]
           }
         ]
       }
@@ -718,7 +720,7 @@ describe("workspace_symbols", () => {
         query: "x"
       })
     )
-    expect(lines[1]).toBe("/none/a.txt function x")
+    expect(lines[1]).toBe(`${NONE_PATH} function x`)
   })
 
   test("空の検索語をスキーマで拒否する", () => {
@@ -806,7 +808,7 @@ describe("call_hierarchy", () => {
           {
             result: [
               {
-                from: item("c", "file:///none/a.txt"),
+                from: item("c", NONE_URI),
                 fromRanges: [range(2, 0, 3), range(2, 0, 8), range(3, 0, 3)]
               }
             ]
@@ -819,9 +821,9 @@ describe("call_hierarchy", () => {
     const lines = body(
       await s.tools.callHierarchy({ file, line: 3, symbol: "foo" })
     )
-    expect(lines.filter((l) => l.startsWith("    /none/a.txt:"))).toEqual([
-      "    /none/a.txt:3:1",
-      "    /none/a.txt:4:1"
+    expect(lines.filter((l) => l.startsWith(`    ${NONE_PATH}:`))).toEqual([
+      `    ${NONE_PATH}:3:1`,
+      `    ${NONE_PATH}:4:1`
     ])
   })
 
@@ -871,7 +873,7 @@ describe("call_hierarchy", () => {
   })
 
   test("呼び出し元を100件、呼び出しの位置を5件で打ち切る", async () => {
-    const uri = "file:///none/a.txt"
+    const uri = NONE_URI
     const result = Array.from({ length: 120 }, (_, i) => ({
       from: item(`c${i}`, uri),
       fromRanges:
@@ -888,11 +890,15 @@ describe("call_hierarchy", () => {
       await s.tools.callHierarchy({ file, line: 3, symbol: "foo" })
     )
     expect(lines[0]).toBe("呼び出し元 100件を表示(全120件)")
-    expect(lines.filter((l) => l.startsWith("/none/a.txt:1:1 "))).toHaveLength(
+    expect(lines.filter((l) => l.startsWith(`${NONE_PATH}:1:1 `))).toHaveLength(
       100
     )
+    // 呼び出しの位置の行は、字下げ・パス・行・列だけである
+    const site = `    ${NONE_PATH}:`
     expect(
-      lines.filter((l) => /^ {4}\/none\/a\.txt:\d+:1$/.test(l))
+      lines.filter(
+        (l) => l.startsWith(site) && /^\d+:1$/.test(l.slice(site.length))
+      )
     ).toHaveLength(5)
     expect(lines).toContain("    …ほか3件")
     expect(lines.at(-1)).toBe("呼び出し先 0件")

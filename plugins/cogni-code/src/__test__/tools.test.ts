@@ -45,7 +45,7 @@ afterEach(async () => {
 })
 
 function mkdir(): string {
-  const dir = fs.realpathSync(
+  const dir = fs.realpathSync.native(
     fs.mkdtempSync(path.join(os.tmpdir(), "cogni-tools-"))
   )
   dirs.push(dir)
@@ -464,20 +464,33 @@ test("結果の合計が上限を超えたら、後のファイルは診断を�
     .join("\n")
   const files = ["a.txt", "b.txt", "c.txt"].map((name) => s.write(name, body))
   const text = await s.run(files)
-  // 1件目は上限まで、2件目は最低限の長さまで載せる。合計は、上限を少し超えたところで止まる
+  // 合計は、上限を少し超えたところで止まる
   expect(text.length).toBeGreaterThan(MAX_OUTPUT_CHARS)
   expect(text.length).toBeLessThan(MAX_OUTPUT_CHARS + 10_000)
   const sections = text.split("\n\n")
-  expect(sections).toHaveLength(3)
+  // 1件目の結果が上限を超えたら、2件目から省く。超えなければ、2件目を最低限の長さまで載せて、3件目から省く。
+  // どちらになるかは、結果に書くパスの長さで変わる
+  const diagnosed = sections.length - 1
+  // 2件目を取るかは、1件目の結果が上限を超えたかで決まる
+  expect(diagnosed).toBe(sections[0].length > MAX_OUTPUT_CHARS ? 1 : 2)
+  // 1件目に載せた診断の長さの合計は、上限を超えない。見出しの行と、末尾の「ほか」の行は数えない
+  const first = sections[0].split("\n")
+  const shown = first.slice(first.findIndex((l) => /^\d+件/.test(l)) + 1, -1)
+  expect(shown.length).toBeGreaterThan(0)
+  expect(shown.reduce((sum, l) => sum + l.length + 1, 0)).toBeLessThanOrEqual(
+    MAX_OUTPUT_CHARS
+  )
   expect(sections[0].split("\n")[0]).toBe(files[0])
   expect(sections[0].split("\n").at(-1)).toMatch(/^ほか\d+件/)
-  expect(sections[1].split("\n")[0]).toBe(files[1])
-  expect(sections[2]).toContain("出力の上限")
-  expect(sections[2]).toContain(files[2])
-  expect(sections[2]).not.toContain(files[1])
+  if (diagnosed === 2) expect(sections[1].split("\n")[0]).toBe(files[1])
+  const skipped = sections.at(-1) ?? ""
+  expect(skipped).toContain("出力の上限")
+  expect(skipped.split("\n").slice(1)).toEqual(
+    files.slice(diagnosed).map((file) => `  ${file}`)
+  )
   // 省いたファイルは、言語サーバーに開かせていない
   const log = fs.readFileSync(path.join(s.logDir, "0.jsonl"), "utf8")
-  expect(log.split('"textDocument/didOpen"').length - 1).toBe(2)
+  expect(log.split('"textDocument/didOpen"').length - 1).toBe(diagnosed)
 })
 
 test("instructions は、node_modules/.bin の言語サーバーも使うことを書く", () => {

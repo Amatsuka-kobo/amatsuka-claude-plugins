@@ -315,20 +315,24 @@ describe("壊れた設定", () => {
     expect(err.unreadableConfigs.map((u: { path: string }) => u.path)).toEqual([
       path
     ])
-    expect(err.message).toContain(path)
+    expect(err.message).toContain(JSON.stringify(path))
   })
 
-  test("プロジェクトの設定が FIFO へのリンクなら、読まずに読み飛ばす", async () => {
-    const fifo = join(tmp, "fifo")
-    execFileSync("mkfifo", [fifo])
-    const path = join(root, ".claude/cogni-code.json")
-    await symlink(fifo, path)
-    const began = Date.now()
-    const r = await resolveAll("a.ts", locations)
-    expect(Date.now() - began).toBeLessThan(1000)
-    expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
-    expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
-  })
+  // Windows には、FIFO が無い
+  test.skipIf(process.platform === "win32")(
+    "プロジェクトの設定が FIFO へのリンクなら、読まずに読み飛ばす",
+    async () => {
+      const fifo = join(tmp, "fifo")
+      execFileSync("mkfifo", [fifo])
+      const path = join(root, ".claude/cogni-code.json")
+      await symlink(fifo, path)
+      const began = Date.now()
+      const r = await resolveAll("a.ts", locations)
+      expect(Date.now() - began).toBeLessThan(1000)
+      expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
+      expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
+    }
+  )
 
   test("通常のファイルへのリンクの設定は読む", async () => {
     const real = join(tmp, "real.json")
@@ -453,7 +457,10 @@ describe("壊れた設定", () => {
 
   test("ディレクトリとデバイスへのリンクの設定は、通常のファイルでないとして読み飛ばす", async () => {
     const path = join(root, ".claude/cogni-code.json")
-    for (const target of [tmp, "/dev/zero", "/dev/null"]) {
+    // Windows には、/dev のデバイスが無い。ディレクトリへのリンクだけを確かめる
+    const targets =
+      process.platform === "win32" ? [tmp] : [tmp, "/dev/zero", "/dev/null"]
+    for (const target of targets) {
       await rm(path, { force: true })
       await symlink(target, path)
       const r = await resolveAll("a.ts", locations)

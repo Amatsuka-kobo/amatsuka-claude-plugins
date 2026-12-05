@@ -19,7 +19,7 @@ afterEach(() => {
 })
 
 function mkdir(): string {
-  const dir = fs.realpathSync(
+  const dir = fs.realpathSync.native(
     fs.mkdtempSync(path.join(os.tmpdir(), "cogni-loc-"))
   )
   dirs.push(dir)
@@ -388,11 +388,9 @@ describe("locationLines", () => {
   })
 
   test("長いパスを切る", async () => {
-    const { reader } = open("x")
-    const text = await positionText(reader, `file:///${"x".repeat(70000)}.ts`, {
-      line: 0,
-      character: 0
-    })
+    const { dir, reader } = open("x")
+    const long = uriOf(path.join(dir, `${"x".repeat(70000)}.ts`))
+    const text = await positionText(reader, long, { line: 0, character: 0 })
     expect(text.length).toBeLessThan(1200)
     expect(text.endsWith(":1:1")).toBe(true)
   })
@@ -423,8 +421,18 @@ describe("locationLines", () => {
   })
 
   test("パスが行を分ける文字を含むなら、JSON の形にする", async () => {
-    const { doc, reader } = open("x", "a\nb.txt")
-    const text = await positionText(reader, doc.uri, { line: 0, character: 0 })
+    // Windows では、改行を含む名前のファイルを作れない。開いている文書の位置は、ディスクを読まずに書くので、ファイルを作らない
+    const file = path.join(mkdir(), "a\nb.txt")
+    const doc = {
+      file,
+      uri: pathToFileURL(file).href,
+      text: "x",
+      lines: ["x"]
+    } as OpenDocument
+    const text = await positionText(new LineReader(doc), doc.uri, {
+      line: 0,
+      character: 0
+    })
     expect(text).not.toContain("\n")
     expect(text.endsWith(":1:1")).toBe(true)
   })

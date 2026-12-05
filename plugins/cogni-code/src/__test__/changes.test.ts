@@ -14,7 +14,7 @@ afterEach(() => {
 })
 
 function mkdir(): string {
-  const dir = fs.realpathSync(
+  const dir = fs.realpathSync.native(
     fs.mkdtempSync(path.join(os.tmpdir(), "cogni-changes-"))
   )
   dirs.push(dir)
@@ -137,13 +137,17 @@ test("未追跡のディレクトリの中のファイルの変更が挙がる",
   const root = mkRepo()
   write(root, "dir/sub/x.txt", "1")
   expect(await diff(root, () => write(root, "dir/sub/x.txt", "2"))).toEqual([
-    ["dir/sub/x.txt", 2]
+    [path.join("dir", "sub", "x.txt"), 2]
   ])
 })
 
 test("日本語と改行を含むファイル名が、そのままの絶対パスで挙がる", async () => {
   const root = mkRepo()
-  const names = ["日本語 の名前.txt", "line\nbreak.txt"]
+  // Windows では、改行を含む名前のファイルを作れない
+  const names =
+    process.platform === "win32"
+      ? ["日本語 の名前.txt"]
+      : ["日本語 の名前.txt", "line\nbreak.txt"]
   const before = await snap(root)
   for (const name of names) write(root, name, "x")
   const changes =
@@ -317,18 +321,22 @@ test("サブモジュールの中の変更は挙げない", async () => {
   )
 })
 
-test("空白と矢印を含むファイル名の、名前の変更を読める", async () => {
-  const root = mkRepo()
-  write(root, "a b -> c.txt", "1")
-  git(root, "add", "-A")
-  git(root, "commit", "-m", "odd")
-  expect(
-    await diff(root, () => git(root, "mv", "a b -> c.txt", "d e.txt"))
-  ).toEqual([
-    ["a b -> c.txt", 3],
-    ["d e.txt", 1]
-  ])
-})
+// Windows では、> を含む名前のファイルを作れない
+test.skipIf(process.platform === "win32")(
+  "空白と矢印を含むファイル名の、名前の変更を読める",
+  async () => {
+    const root = mkRepo()
+    write(root, "a b -> c.txt", "1")
+    git(root, "add", "-A")
+    git(root, "commit", "-m", "odd")
+    expect(
+      await diff(root, () => git(root, "mv", "a b -> c.txt", "d e.txt"))
+    ).toEqual([
+      ["a b -> c.txt", 3],
+      ["d e.txt", 1]
+    ])
+  }
+)
 
 test("コミットの無いリポジトリで、作って最初のコミットに入れたファイルが type 1で挙がる", async () => {
   const root = mkdir()
