@@ -158,7 +158,9 @@ test("root が違えば別のプロセスになり、並列に実行する", asy
   })
   await Promise.all([first, second])
   expect(pidA).not.toBe(pidB)
-  expect(events).toEqual(["A start", "B start", "A end"])
+  // B は、A の終わりを待たずに始まる。A と B のどちらが先に始まるかは、プロセスの起動の速さで変わる
+  expect([...events].sort()).toEqual(["A end", "A start", "B start"])
+  expect(events.indexOf("B start")).toBeLessThan(events.indexOf("A end"))
 })
 
 test("同じ root でも、サーバーが違えば起動を待たせない", async () => {
