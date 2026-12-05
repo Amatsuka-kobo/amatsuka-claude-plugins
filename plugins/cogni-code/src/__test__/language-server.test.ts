@@ -790,8 +790,12 @@ describe("リクエストと停止", () => {
     await server.stop()
     expect(server.hasExited).toBe(true)
     expect(Date.now() - began).toBeLessThan(T.stopStepMs * 4 + 1000)
-    // shutdown・exit・SIGTERM の3段階を待ち切って、SIGKILL で終了している
-    expect(Date.now() - began).toBeGreaterThanOrEqual(T.stopStepMs * 3 - 20)
+    // shutdown・exit・SIGTERM の3段階を待ち切って、SIGKILL で終了している。
+    // Windows では、SIGTERM の段階で強制的に終了する。SIGTERM を無視できない
+    const waited = process.platform === "win32" ? 2 : 3
+    expect(Date.now() - began).toBeGreaterThanOrEqual(
+      T.stopStepMs * waited - 20
+    )
   })
 
   test("--hang=shutdown --ignore-exit は、SIGTERM の段階で終了する", async () => {
