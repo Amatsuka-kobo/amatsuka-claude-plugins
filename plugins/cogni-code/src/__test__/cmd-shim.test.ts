@@ -27,8 +27,10 @@ const npmCli = path.join(
   "npm-cli.js"
 )
 
-/** pid のプロセスの、子孫の pid。PowerShell で、親の pid から引く */
-function descendants(pid: number): number[] {
+type Descendant = { pid: number; commandLine: string }
+
+/** pid のプロセスの、子孫の pid とコマンドライン。PowerShell で、親の pid から引く */
+function descendants(pid: number): Descendant[] {
   const out = execFileSync(
     path.join(
       process.env.SystemRoot ?? "C:\\Windows",
@@ -41,22 +43,27 @@ function descendants(pid: number): number[] {
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'
+      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }'
     ],
     { encoding: "utf8", timeout: 60000 }
   )
-  const children = new Map<number, number[]>()
+  const children = new Map<number, Descendant[]>()
   for (const row of out.split(/\r?\n/)) {
-    const [child, parent] = row.trim().split(" ").map(Number)
-    if (!Number.isInteger(child) || !Number.isInteger(parent)) continue
-    children.set(parent, [...(children.get(parent) ?? []), child])
+    const [child, parent, ...rest] = row.trim().split(" ")
+    const childPid = Number(child)
+    const parentPid = Number(parent)
+    if (!Number.isInteger(childPid) || !Number.isInteger(parentPid)) continue
+    children.set(parentPid, [
+      ...(children.get(parentPid) ?? []),
+      { pid: childPid, commandLine: rest.join(" ") }
+    ])
   }
-  const found: number[] = []
+  const found: Descendant[] = []
   const queue = [pid]
   for (let next = queue.shift(); next !== undefined; next = queue.shift())
     for (const child of children.get(next) ?? []) {
       found.push(child)
-      queue.push(child)
+      queue.push(child.pid)
     }
   return found
 }
@@ -135,19 +142,24 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
     started.push(server)
     expect(server.hasExited).toBe(false)
     expect(server.capabilities.hoverProvider).toBeTruthy()
-    // 言語サーバーは、tsserver を子プロセスとして起動する
+    // 言語サーバーは、tsserver を子プロセスとして起動する。tsserver が現れるまで待つ。その間に見えた子孫を、全部覚える
     const pid = server.pid ?? 0
-    let children: number[] = []
+    const seen = new Map<number, string>()
+    const isTsserver = (commandLine: string) => /tsserver/i.test(commandLine)
     await until(() => {
-      children = descendants(pid)
-      return children.length > 0
-    }, 30000)
-    expect(children.length).toBeGreaterThan(0)
+      for (const child of descendants(pid))
+        seen.set(child.pid, child.commandLine)
+      return [...seen.values()].some(isTsserver)
+    }, 60000)
+    const tsservers = [...seen].filter(([, commandLine]) =>
+      isTsserver(commandLine)
+    )
+    expect(tsservers.length, [...seen.values()].join("\n")).toBeGreaterThan(0)
     await server.stop()
     expect(server.hasExited).toBe(true)
-    // 止めた後に、子プロセスが残らない
-    await until(() => !children.some(alive), 10000)
-    expect(children.filter(alive)).toEqual([])
+    // 止めた後に、tsserver を含む、見えた子孫が残らない
+    await until(() => ![...seen.keys()].some(alive), 10000)
+    expect([...seen].filter(([child]) => alive(child))).toEqual([])
     // 強制的に終了した後も、同じワークスペースで起動し直せる
     const again = await LanguageServer.start(
       definition,

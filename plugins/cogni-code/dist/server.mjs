@@ -37879,7 +37879,8 @@ function findOnPath(command, searchPath, isFile = isRegularFile, extensions = EX
 __name(findOnPath, "findOnPath");
 var NAME = "[A-Za-z0-9._@~+ -]+";
 var TARGET = String.raw`(${NAME}(?:\\${NAME})*)`;
-var NODE_PATH = '[^"%!^&|<>]*';
+var NODE_PATH = String.raw`[^"%!^&|<>\u0000-\u001f\u007f-\u009f  �]*`;
+var MAX_SHIM_LINE = 4e3;
 var line = /* @__PURE__ */ __name((source) => new RegExp(`^${source}$`), "line");
 var NPM_SHIM = [
   "@ECHO off",
@@ -37892,10 +37893,10 @@ var NPM_SHIM = [
   "CALL :find_dp0",
   "",
   String.raw`IF EXIST "%dp0%\\node\.exe" \(`,
-  String.raw`SET "_prog=%dp0%\\node\.exe"`,
+  String.raw`  SET "_prog=%dp0%\\node\.exe"`,
   String.raw`\) ELSE \(`,
-  'SET "_prog=node"',
-  String.raw`SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  '  SET "_prog=node"',
+  String.raw`  SET PATHEXT=%PATHEXT:;\.JS;=;%`,
   String.raw`\)`,
   "",
   String.raw`endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & "%_prog%" {2}"%dp0%\\${TARGET}" %\*`
@@ -37903,20 +37904,21 @@ var NPM_SHIM = [
 var PNPM_SHIM = [
   "@SETLOCAL",
   String.raw`@IF NOT DEFINED NODE_PATH \(`,
-  `@SET "NODE_PATH=${NODE_PATH}"`,
+  `  @SET "NODE_PATH=${NODE_PATH}"`,
   String.raw`\) ELSE \(`,
-  `@SET "NODE_PATH=${NODE_PATH};%NODE_PATH%"`,
+  `  @SET "NODE_PATH=${NODE_PATH};%NODE_PATH%"`,
   String.raw`\)`,
   String.raw`@IF EXIST "%~dp0\\node\.exe" \(`,
-  String.raw`"%~dp0\\node\.exe" {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`  "%~dp0\\node\.exe" {2}"%~dp0\\${TARGET}" %\*`,
   String.raw`\) ELSE \(`,
-  String.raw`@SET PATHEXT=%PATHEXT:;\.JS;=;%`,
-  String.raw`node {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`  @SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  String.raw`  node {2}"%~dp0\\${TARGET}" %\*`,
   String.raw`\)`
 ].map(line);
 function shimTarget(text2) {
-  const lines = text2.split(/\r?\n/).map((l) => l.replace(/^[ \t]+|[ \t]+$/g, ""));
+  const lines = text2.split(/\r?\n/);
   while (lines.at(-1) === "") lines.pop();
+  if (lines.some((l) => l.length > MAX_SHIM_LINE)) return void 0;
   for (const shim of [NPM_SHIM, PNPM_SHIM]) {
     if (shim.length !== lines.length) continue;
     const matches = shim.map((pattern, index) => pattern.exec(lines[index]));
@@ -37950,8 +37952,8 @@ function planWindowsLaunch(command, searchPath, root, io = { isFile: isRegularFi
     if (found === void 0) return { failure: "not-found", detail: command };
     file2 = found;
   }
-  if (!/\.(?:cmd|bat)[. ]*$/i.test(file2)) return { file: file2, args: [] };
   const script = win32.resolve(root, file2);
+  if (!/\.(?:cmd|bat)[. ]*$/i.test(script)) return { file: file2, args: [] };
   const text2 = io.readText(script);
   if (text2 === void 0) return { failure: "not-found", detail: command };
   const target = shimTarget(text2);

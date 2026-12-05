@@ -120,6 +120,61 @@ describe("shimTarget", () => {
       expect(shimTarget(text), text).toBeUndefined()
   })
 
+  test("行の前後の空白と、字下げの違いも、形の違いとして扱う", () => {
+    // SET は、行末の空白を、値に含める
+    for (const extra of [" ", "\t"]) {
+      expect(
+        shimTarget(NPM_SHIM.replace("SET dp0=%~dp0", `SET dp0=%~dp0${extra}`))
+      ).toBeUndefined()
+      expect(
+        shimTarget(NPM_SHIM.replace("@ECHO off", `${extra}@ECHO off`))
+      ).toBeUndefined()
+      expect(
+        shimTarget(PNPM_SHIM.replace("@SETLOCAL", `@SETLOCAL${extra}`))
+      ).toBeUndefined()
+    }
+    expect(
+      shimTarget(NPM_SHIM.replace('  SET "_prog=node"', 'SET "_prog=node"'))
+    ).toBeUndefined()
+  })
+
+  test("pnpm の .cmd の NODE_PATH の値に、制御文字と行の区切りは通さない", () => {
+    // cmd.exe は、Ctrl-Z を改行として読む
+    for (const char of [
+      "\u0000",
+      "\u000b",
+      "\u000c",
+      "\r",
+      "\u001a",
+      "\u001b",
+      "\u007f",
+      "\u0085",
+      "\u2028",
+      "\u2029",
+      "\ufffd"
+    ])
+      expect(
+        shimTarget(PNPM_SHIM.replace("D:\\a\\repo", `D:\\a${char}repo`)),
+        JSON.stringify(char)
+      ).toBeUndefined()
+    // 利用者の名前などの、ASCII でない文字は通す
+    expect(
+      shimTarget(PNPM_SHIM.replaceAll("D:\\a\\repo", "C:\\Users\\山田\\proj"))
+    ).toBe("..\\typescript\\bin\\tsc")
+  })
+
+  test("長すぎる行のある .cmd は、読まない", () => {
+    // cmd.exe の1行は、8191文字までである
+    expect(
+      shimTarget(PNPM_SHIM.replaceAll("D:\\a\\repo", `D:\\${"a".repeat(5000)}`))
+    ).toBeUndefined()
+    expect(
+      shimTarget(
+        NPM_SHIM.replace("..\\semver\\bin", `..\\${"a".repeat(5000)}\\bin`)
+      )
+    ).toBeUndefined()
+  })
+
   test("pnpm の .cmd の NODE_PATH の値は、読まずに通す", () => {
     expect(
       shimTarget(
@@ -290,6 +345,24 @@ describe("planWindowsLaunch", () => {
       "C:\\t\\x.cmd.",
       "C:\\t\\x.bat ",
       "C:\\t\\x.CMD. ."
+    ]) {
+      const plan = planWindowsLaunch(
+        command,
+        PATH,
+        ROOT,
+        io({ "C:\\node\\node.exe": "" })
+      )
+      expect("failure" in plan, command).toBe(true)
+    }
+  })
+
+  test("Windows が .cmd に縮めるパスも、そのままでは起動しない", () => {
+    for (const command of [
+      "C:\\d\\x.cmd\\a\\..",
+      "C:/d/x.cmd/a/..",
+      "C:\\d\\x.bat.\\a\\..",
+      "C:\\d\\x.cmd\\.",
+      "C:\\d\\x.cmd\\a\\..\\"
     ]) {
       const plan = planWindowsLaunch(
         command,

@@ -87,12 +87,22 @@ export function findOnPath(
  */
 const NAME = "[A-Za-z0-9._@~+ -]+"
 const TARGET = String.raw`(${NAME}(?:\\${NAME})*)`
-/** pnpm の .cmd が NODE_PATH に設定する値。読まずに通す。値を抜け出す引用符と、変数の展開と、cmd.exe の記号は、通さない */
-const NODE_PATH = '[^"%!^&|<>]*'
+/**
+ * pnpm の .cmd が NODE_PATH に設定する値。読まずに通す。
+ * 値を抜け出す引用符と、変数の展開と、cmd.exe の記号は、通さない。制御文字と、行の区切りになる文字も、通さない。
+ * cmd.exe は、Ctrl-Z を改行として読む。利用者の名前などの、ASCII でない文字は、通す
+ */
+const NODE_PATH = String.raw`[^"%!^&|<>\u0000-\u001f\u007f-\u009f  �]*`
+
+/** 1行の上限。cmd.exe の1行は、8191文字までである。超えた分がどう実行されるかを、確かめていない */
+const MAX_SHIM_LINE = 4000
 
 const line = (source: string): RegExp => new RegExp(`^${source}$`)
 
-/** npm が作る .cmd の全体。GitHub Actions の Windows のランナーで、npm 11 が作ったものである(2026-12-06) */
+/**
+ * npm が作る .cmd の全体。GitHub Actions の Windows のランナーで、npm 11 が作ったものである(2026-12-06)。
+ * 字下げと行末も、そのまま照らす。SET は、行末の空白を、値に含める
+ */
 const NPM_SHIM = [
   "@ECHO off",
   "GOTO start",
@@ -104,10 +114,10 @@ const NPM_SHIM = [
   "CALL :find_dp0",
   "",
   String.raw`IF EXIST "%dp0%\\node\.exe" \(`,
-  String.raw`SET "_prog=%dp0%\\node\.exe"`,
+  String.raw`  SET "_prog=%dp0%\\node\.exe"`,
   String.raw`\) ELSE \(`,
-  'SET "_prog=node"',
-  String.raw`SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  '  SET "_prog=node"',
+  String.raw`  SET PATHEXT=%PATHEXT:;\.JS;=;%`,
   String.raw`\)`,
   "",
   String.raw`endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & "%_prog%" {2}"%dp0%\\${TARGET}" %\*`
@@ -117,15 +127,15 @@ const NPM_SHIM = [
 const PNPM_SHIM = [
   "@SETLOCAL",
   String.raw`@IF NOT DEFINED NODE_PATH \(`,
-  `@SET "NODE_PATH=${NODE_PATH}"`,
+  `  @SET "NODE_PATH=${NODE_PATH}"`,
   String.raw`\) ELSE \(`,
-  `@SET "NODE_PATH=${NODE_PATH};%NODE_PATH%"`,
+  `  @SET "NODE_PATH=${NODE_PATH};%NODE_PATH%"`,
   String.raw`\)`,
   String.raw`@IF EXIST "%~dp0\\node\.exe" \(`,
-  String.raw`"%~dp0\\node\.exe" {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`  "%~dp0\\node\.exe" {2}"%~dp0\\${TARGET}" %\*`,
   String.raw`\) ELSE \(`,
-  String.raw`@SET PATHEXT=%PATHEXT:;\.JS;=;%`,
-  String.raw`node {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`  @SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  String.raw`  node {2}"%~dp0\\${TARGET}" %\*`,
   String.raw`\)`
 ].map(line)
 
@@ -133,15 +143,13 @@ const PNPM_SHIM = [
  * npm と pnpm が作る .cmd が、node で起動するスクリプトのパスを返す。.cmd のあるディレクトリからの相対である。
  * .cmd と .bat は、シェルを通さないと起動できない。シェルを通すと、引数の記号が、別のコマンドとして実行され得る。
  * .cmd を読み、指すスクリプトを、node で直接起動する。
- * .cmd の全体が、実測した形と、行ごとに一致するときだけ返す。1行でも違えば、返さない。
+ * .cmd の全体が、実測した形と、行ごとに一致するときだけ返す。1行でも違えば、返さない。空白と BOM も、除かずに照らす。
  * cmd.exe で実行した場合と、起動するものを食い違わせない。承認のダイアログに出ないものを、起動に混ぜない
  */
 export function shimTarget(text: string): string | undefined {
-  // 行の前後の、空白とタブだけを除く。BOM は除かない。BOM が付くと、cmd.exe は先頭の行を実行できない
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.replace(/^[ \t]+|[ \t]+$/g, ""))
+  const lines = text.split(/\r?\n/)
   while (lines.at(-1) === "") lines.pop()
+  if (lines.some((l) => l.length > MAX_SHIM_LINE)) return undefined
   for (const shim of [NPM_SHIM, PNPM_SHIM]) {
     if (shim.length !== lines.length) continue
     const matches = shim.map((pattern, index) => pattern.exec(lines[index]))
@@ -182,7 +190,8 @@ export type WindowsLaunch =
 /**
  * Windows で、コマンドを起動する実行ファイルと、先頭に足す引数を決める。
  * 名前だけのコマンドは、探す場所から探す。.cmd と .bat は、台本を読んで、指すスクリプトを node で起動する。
- * node は、.cmd の隣の node.exe か、探す場所の node を使う。台本と同じ選び方である
+ * node は、.cmd の隣の node.exe があればそれを、無ければ、探す場所の node.com か node.exe を使う。
+ * .cmd は、PATHEXT で探すので、探す場所に node.cmd があると、それを使う。そこは、合わせない
  */
 export function planWindowsLaunch(
   command: string,
@@ -199,9 +208,9 @@ export function planWindowsLaunch(
     if (found === undefined) return { failure: "not-found", detail: command }
     file = found
   }
-  // Windows は、ファイルの名前の末尾のドットと空白を削る
-  if (!/\.(?:cmd|bat)[. ]*$/i.test(file)) return { file, args: [] }
+  // Windows は、開く前に、パスの . と .. を畳み、名前の末尾のドットと空白を削る。畳んだ後の名前で見る
   const script = win32.resolve(root, file)
+  if (!/\.(?:cmd|bat)[. ]*$/i.test(script)) return { file, args: [] }
   const text = io.readText(script)
   if (text === undefined) return { failure: "not-found", detail: command }
   const target = shimTarget(text)
