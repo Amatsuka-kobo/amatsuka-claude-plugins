@@ -621,12 +621,17 @@ describe("信頼しない入力", () => {
   test("PATH の空の要素と相対パスの要素を、子プロセスに渡さない", async () => {
     const original = process.env.PATH
     const nodeDir = path.dirname(process.execPath)
+    // どの OS でも、場所の決まる絶対パスである
+    const other = os.tmpdir()
+    // Windows では、区切りで始まるパスは、今のドライブで指す先が変わる。除く
+    const rooted = process.platform === "win32" ? ["\\rooted\\bin"] : []
     process.env.PATH = [
       "",
       "./node_modules/.bin",
       "rel/bin",
       nodeDir,
-      "/usr/bin",
+      ...rooted,
+      other,
       ""
     ].join(path.delimiter)
     try {
@@ -636,7 +641,7 @@ describe("信頼しない入力", () => {
       })
       started.push(a)
       expect(untrusted.log()[0]?.boot?.env.PATH?.split(path.delimiter)).toEqual(
-        [nodeDir, "/usr/bin"]
+        [nodeDir, other]
       )
       const trusted = env()
       const b = await startServer(trusted.def, trusted.root, T, {
@@ -646,7 +651,7 @@ describe("信頼しない入力", () => {
       expect(trusted.log()[0]?.boot?.env.PATH?.split(path.delimiter)).toEqual([
         path.join(trusted.root, "node_modules", ".bin"),
         nodeDir,
-        "/usr/bin"
+        other
       ])
     } finally {
       process.env.PATH = original
