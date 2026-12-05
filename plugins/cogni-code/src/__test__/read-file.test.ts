@@ -39,6 +39,11 @@ const canSymlink = (() => {
   }
 })()
 
+/** errno を持つ、仕込みの失敗 */
+function failing(code: string): NodeJS.ErrnoException {
+  return Object.assign(new Error(`${code}: 仕込んだ失敗`), { code })
+}
+
 describe("readRegularFile", () => {
   test("通常のファイルを、UTF-8 として読む", async () => {
     const file = path.join(mkdir(), "a.txt")
@@ -261,10 +266,6 @@ describe("readRegularFile", () => {
   )
 
   describe("照合の中の失敗", () => {
-    function failing(code: string): NodeJS.ErrnoException {
-      return Object.assign(new Error(`${code}: 仕込んだ失敗`), { code })
-    }
-
     test("実体のパスを調べる間だけファイルが無くても、読み直して、内容を返す", async () => {
       const file = path.join(mkdir(), "a.txt")
       fs.writeFileSync(file, "v0")
@@ -273,6 +274,15 @@ describe("readRegularFile", () => {
       expect(await readRegularFile(file)).toBe("v0")
       // 読み直しの、読む前と読んだ後の照合を含む
       expect(realpath).toHaveBeenCalledTimes(3)
+    })
+
+    test("親がディレクトリでない失敗(ENOTDIR)も、読み直す", async () => {
+      const file = path.join(mkdir(), "a.txt")
+      fs.writeFileSync(file, "v0")
+      const stat = vi.spyOn(fsp, "stat")
+      stat.mockRejectedValueOnce(failing("ENOTDIR"))
+      expect(await readRegularFile(file)).toBe("v0")
+      expect(stat).toHaveBeenCalledTimes(3)
     })
 
     test("ファイルが無い以外の失敗は、原因を残して拒む", async () => {
@@ -286,27 +296,27 @@ describe("readRegularFile", () => {
       vi.spyOn(fsp, "realpath").mockRejectedValue(failing("EIO"))
       await expect(readRegularFile(file)).rejects.toThrow("読めない(EIO")
     })
+  })
 
-    test("閉じるときの失敗で、読んだ内容を捨てない", async () => {
-      const file = path.join(mkdir(), "a.txt")
-      fs.writeFileSync(file, "v0")
-      const open = fsp.open.bind(fsp)
-      const handles: fsp.FileHandle[] = []
-      vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
-        const handle = await (
-          open as (...a: unknown[]) => Promise<fsp.FileHandle>
-        )(...args)
-        handles.push(handle)
-        const close = handle.close.bind(handle)
-        handle.close = async () => {
-          await close()
-          throw failing("EIO")
-        }
-        return handle
-      }) as typeof fsp.open)
-      expect(await readRegularFile(file)).toBe("v0")
-      expect(handles).toHaveLength(1)
-    })
+  test("閉じるときの失敗で、読んだ内容を捨てない", async () => {
+    const file = path.join(mkdir(), "a.txt")
+    fs.writeFileSync(file, "v0")
+    const open = fsp.open.bind(fsp)
+    const handles: fsp.FileHandle[] = []
+    vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+      const handle = await (
+        open as (...a: unknown[]) => Promise<fsp.FileHandle>
+      )(...args)
+      handles.push(handle)
+      const close = handle.close.bind(handle)
+      handle.close = async () => {
+        await close()
+        throw failing("EIO")
+      }
+      return handle
+    }) as typeof fsp.open)
+    expect(await readRegularFile(file)).toBe("v0")
+    expect(handles).toHaveLength(1)
   })
 
   // macOS と Windows には、開いたものの場所を聞く手段が無く、この競合は残る

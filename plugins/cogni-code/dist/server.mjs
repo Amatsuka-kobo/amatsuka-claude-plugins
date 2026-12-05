@@ -37649,7 +37649,7 @@ var MAX_CONFIG_BYTES = 1024 * 1024;
 async function readConfigText(path7) {
   const handle = await open2(
     path7,
-    constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY
+    constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOCTTY ?? 0)
   );
   try {
     const stat2 = await handle.stat();
@@ -40719,7 +40719,7 @@ async function readText(file2, budget) {
   try {
     handle = await open3(
       file2,
-      constants3.O_RDONLY | constants3.O_NONBLOCK | constants3.O_NOCTTY
+      constants3.O_RDONLY | (constants3.O_NONBLOCK ?? 0) | (constants3.O_NOCTTY ?? 0)
     );
     const stat2 = await handle.stat();
     if (!stat2.isFile() || stat2.size > Math.min(MAX_FILE_BYTES, budget.remaining))
