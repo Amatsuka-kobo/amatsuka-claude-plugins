@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -268,7 +268,11 @@ describe("起動", () => {
   })
 })
 
-describe("子プロセスを持つ言語サーバー", () => {
+// sh で、子プロセスを持つ言語サーバーを作る。Windows では、Git に付属する sh が PATH にあるときだけ実行する。
+// Windows には、プロセスのセッションが無い。setsid を付けても、子プロセスごと止められることだけを確かめる
+const hasSh = spawnSync("sh", ["-c", "exit 0"]).status === 0
+
+describe.skipIf(!hasSh)("子プロセスを持つ言語サーバー", () => {
   /** sh が子プロセス(sleep)を残して、偽の言語サーバーに置き換わる。setsid を付けると子は別のセッションへ抜ける */
   function wrapped(args: string[], detachChild: boolean): Env {
     const e = env(args)
