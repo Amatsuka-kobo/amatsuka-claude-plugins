@@ -61,8 +61,9 @@ def export_plugin(ref, dest):
 
 
 def parse_stream(text):
-    """stream-json の出力から、最後の応答の本文と、Skill ツールで japanese-writing を起動したかを取り出す。空の本文は None にする。"""
-    result, skill = None, False
+    """stream-json の出力から、応答の本文と、Skill ツールで japanese-writing を起動したかを取り出す。
+    複数ターンの題材は、各ターンの応答を空行でつないで 1 本にする。どれかのターンが空か失敗なら None にする。"""
+    results, failed, skill = [], False, False
     for line in text.splitlines():
         try:
             event = json.loads(line)
@@ -70,15 +71,18 @@ def parse_stream(text):
             continue
         if not isinstance(event, dict):
             continue
-        if event.get("type") == "result" and not event.get("is_error"):
-            result = event.get("result") or None
+        if event.get("type") == "result":
+            if event.get("is_error") or not event.get("result"):
+                failed = True
+            else:
+                results.append(event["result"])
         message = event.get("message")
         for block in (message.get("content") if isinstance(message, dict) else None) or []:
             if not (isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Skill"):
                 continue
             if "japanese-writing" in json.dumps(block.get("input")):
                 skill = True
-    return result, skill
+    return (None if failed or not results else "\n\n".join(results)), skill
 
 
 def sample(job):
@@ -87,16 +91,21 @@ def sample(job):
         return "skip"
     # plugin_dir が無いのは素の採取で、プラグインを読み込まず hook も切る
     source = ["--plugin-dir", str(plugin_dir)] if plugin_dir else ["--settings", '{"disableAllHooks":true}']
+    # 依頼文の配列は複数ターンの題材で、1 つのセッションに順に送る
+    turns = prompt if isinstance(prompt, list) else None
     cmd = [
-        "claude", "-p", prompt, *source,
+        "claude", "-p", *(["--input-format", "stream-json"] if turns else [prompt]), *source,
         "--setting-sources", "project",
         "--strict-mcp-config",
         "--output-format", "stream-json", "--verbose",
         "--no-session-persistence",
         "--model", model,
     ]
+    stdin = "".join(
+        json.dumps({"type": "user", "message": {"role": "user", "content": t}}, ensure_ascii=False) + "\n" for t in turns
+    ) if turns else None
     try:
-        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True, timeout=timeout * len(turns or [1]))
     except subprocess.TimeoutExpired:
         return "timeout"
     path.write_text(proc.stdout)
@@ -484,6 +493,9 @@ def self_check():
     assert parse_stream(json.dumps(other)) == (None, False)
     assert parse_stream(json.dumps({"type": "result", "is_error": True, "result": "x"})) == (None, False)
     assert parse_stream(json.dumps({"type": "result", "result": ""})) == (None, False)
+    two = [json.dumps({"type": "result", "result": r}) for r in ("一つ目です。", "二つ目です。")]
+    assert parse_stream("\n".join(two)) == ("一つ目です。\n\n二つ目です。", False)
+    assert parse_stream("\n".join([two[0], json.dumps({"type": "result", "is_error": True})])) == (None, False)
 
     text = "結果を確認します。\n設定は、変更しました。\n```\n設定は、コードの中です。\n```\n| 設定は、表の中です。 |\n"
     assert sentences(text) == ["結果を確認します。", "設定は、変更しました。"]
