@@ -173,7 +173,7 @@ describe("readRegularFile", () => {
     () => {
       /**
        * 照合のうち、指定した回の直前に、file を新しい内容のファイルで上書きする。
-       * 1度の読み取りは、照合を2回行う。読む前が奇数の回、読んだ後が偶数の回である
+       * 照合は、読む前と読んだ後に行う。1回目の読み取りでは、読む前が1回目、読んだ後が2回目である
        */
       function overwriteOn(file: string, calls: number[]): void {
         let call = 0
@@ -259,6 +259,55 @@ describe("readRegularFile", () => {
       )
     }
   )
+
+  describe("照合の中の失敗", () => {
+    function failing(code: string): NodeJS.ErrnoException {
+      return Object.assign(new Error(`${code}: 仕込んだ失敗`), { code })
+    }
+
+    test("実体のパスを調べる間だけファイルが無くても、読み直して、内容を返す", async () => {
+      const file = path.join(mkdir(), "a.txt")
+      fs.writeFileSync(file, "v0")
+      const realpath = vi.spyOn(fsp, "realpath")
+      realpath.mockRejectedValueOnce(failing("ENOENT"))
+      expect(await readRegularFile(file)).toBe("v0")
+      // 読み直しの、読む前と読んだ後の照合を含む
+      expect(realpath).toHaveBeenCalledTimes(3)
+    })
+
+    test("ファイルが無い以外の失敗は、原因を残して拒む", async () => {
+      const file = path.join(mkdir(), "a.txt")
+      fs.writeFileSync(file, "v0")
+      const stat = vi.spyOn(fsp, "stat").mockRejectedValue(failing("EACCES"))
+      await expect(readRegularFile(file)).rejects.toThrow("読めない(EACCES")
+      // 読み直さない
+      expect(stat).toHaveBeenCalledTimes(1)
+      vi.restoreAllMocks()
+      vi.spyOn(fsp, "realpath").mockRejectedValue(failing("EIO"))
+      await expect(readRegularFile(file)).rejects.toThrow("読めない(EIO")
+    })
+
+    test("閉じるときの失敗で、読んだ内容を捨てない", async () => {
+      const file = path.join(mkdir(), "a.txt")
+      fs.writeFileSync(file, "v0")
+      const open = fsp.open.bind(fsp)
+      const handles: fsp.FileHandle[] = []
+      vi.spyOn(fsp, "open").mockImplementation((async (...args: unknown[]) => {
+        const handle = await (
+          open as (...a: unknown[]) => Promise<fsp.FileHandle>
+        )(...args)
+        handles.push(handle)
+        const close = handle.close.bind(handle)
+        handle.close = async () => {
+          await close()
+          throw failing("EIO")
+        }
+        return handle
+      }) as typeof fsp.open)
+      expect(await readRegularFile(file)).toBe("v0")
+      expect(handles).toHaveLength(1)
+    })
+  })
 
   // macOS と Windows には、開いたものの場所を聞く手段が無く、この競合は残る
   test.skipIf(process.platform !== "linux" || !canSymlink)(

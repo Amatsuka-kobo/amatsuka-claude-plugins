@@ -1889,13 +1889,13 @@ var require_code2 = __commonJS({
     }
     __name(checkReportMissingProp, "checkReportMissingProp");
     exports.checkReportMissingProp = checkReportMissingProp;
-    function checkMissingProp({ gen, data, it: { opts } }, properties, missing) {
-      return (0, codegen_1.or)(...properties.map((prop) => (0, codegen_1.and)(noPropertyInData(gen, data, prop, opts.ownProperties), (0, codegen_1._)`${missing} = ${prop}`)));
+    function checkMissingProp({ gen, data, it: { opts } }, properties, missing2) {
+      return (0, codegen_1.or)(...properties.map((prop) => (0, codegen_1.and)(noPropertyInData(gen, data, prop, opts.ownProperties), (0, codegen_1._)`${missing2} = ${prop}`)));
     }
     __name(checkMissingProp, "checkMissingProp");
     exports.checkMissingProp = checkMissingProp;
-    function reportMissingProp(cxt, missing) {
-      cxt.setParams({ missingProperty: missing }, true);
+    function reportMissingProp(cxt, missing2) {
+      cxt.setParams({ missingProperty: missing2 }, true);
       cxt.error();
     }
     __name(reportMissingProp, "reportMissingProp");
@@ -5257,14 +5257,14 @@ var require_required = __commonJS({
         }
         __name(allErrorsMode, "allErrorsMode");
         function exitOnErrorMode() {
-          const missing = gen.let("missing");
+          const missing2 = gen.let("missing");
           if (useLoop || $data) {
             const valid = gen.let("valid", true);
-            cxt.block$data(valid, () => loopUntilMissing(missing, valid));
+            cxt.block$data(valid, () => loopUntilMissing(missing2, valid));
             cxt.ok(valid);
           } else {
-            gen.if((0, code_1.checkMissingProp)(cxt, schema, missing));
-            (0, code_1.reportMissingProp)(cxt, missing);
+            gen.if((0, code_1.checkMissingProp)(cxt, schema, missing2));
+            (0, code_1.reportMissingProp)(cxt, missing2);
             gen.else();
           }
         }
@@ -5276,10 +5276,10 @@ var require_required = __commonJS({
           });
         }
         __name(loopAllRequired, "loopAllRequired");
-        function loopUntilMissing(missing, valid) {
-          cxt.setParams({ missingProperty: missing });
-          gen.forOf(missing, schemaCode, () => {
-            gen.assign(valid, (0, code_1.propertyInData)(gen, data, missing, opts.ownProperties));
+        function loopUntilMissing(missing2, valid) {
+          cxt.setParams({ missingProperty: missing2 });
+          gen.forOf(missing2, schemaCode, () => {
+            gen.assign(valid, (0, code_1.propertyInData)(gen, data, missing2, opts.ownProperties));
             gen.if((0, codegen_1.not)(valid), () => {
               cxt.error();
               gen.break();
@@ -5832,7 +5832,7 @@ var require_dependencies = __commonJS({
       const { gen, data, it } = cxt;
       if (Object.keys(propertyDeps).length === 0)
         return;
-      const missing = gen.let("missing");
+      const missing2 = gen.let("missing");
       for (const prop in propertyDeps) {
         const deps = propertyDeps[prop];
         if (deps.length === 0)
@@ -5850,8 +5850,8 @@ var require_dependencies = __commonJS({
             }
           });
         } else {
-          gen.if((0, codegen_1._)`${hasProperty} && (${(0, code_1.checkMissingProp)(cxt, deps, missing)})`);
-          (0, code_1.reportMissingProp)(cxt, missing);
+          gen.if((0, codegen_1._)`${hasProperty} && (${(0, code_1.checkMissingProp)(cxt, deps, missing2)})`);
+          (0, code_1.reportMissingProp)(cxt, missing2);
           gen.else();
         }
       }
@@ -38039,8 +38039,8 @@ var Approvals = class {
     try {
       text2 = await readFile(this.storePath, "utf8");
     } catch (e) {
-      const missing = e.code === "ENOENT";
-      return { approved: {}, broken: !missing };
+      const missing2 = e.code === "ENOENT";
+      return { approved: {}, broken: !missing2 };
     }
     try {
       const json2 = JSON.parse(text2);
@@ -38662,10 +38662,16 @@ async function readOnce(file2) {
   }
 }
 __name(readOnce, "readOnce");
+function missing(err) {
+  const code = err?.code;
+  if (code === "ENOENT" || code === "ENOTDIR") return void 0;
+  throw err;
+}
+__name(missing, "missing");
 async function isOpenedAt(file2, handle, opened) {
-  const now = await fs2.stat(file2, { bigint: true }).catch(() => void 0);
+  const now = await fs2.stat(file2, { bigint: true }).catch(missing);
   if (now === void 0) return false;
-  return now.dev === opened.dev && now.ino === opened.ino && await fs2.realpath(file2).catch(() => void 0) === file2 && // 上の2つは、別々の時点のパスを見る。間で親のディレクトリを戻されると、両方を通る
+  return now.dev === opened.dev && now.ino === opened.ino && await fs2.realpath(file2).catch(missing) === file2 && // 上の2つは、別々の時点のパスを見る。間で親のディレクトリを戻されると、両方を通る
   (process.platform !== "linux" || await fs2.readlink(`/proc/self/fd/${handle.fd}`) === file2);
 }
 __name(isOpenedAt, "isOpenedAt");

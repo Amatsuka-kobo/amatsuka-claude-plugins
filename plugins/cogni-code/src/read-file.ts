@@ -17,7 +17,7 @@ class ReplacedError extends NotRegularFileError {
   }
 }
 
-/** \\\\host\\share\\… の形のパスの、ホストと共有の部分。小文字にして返す。その形でなければ undefined */
+/** \\\\host\\share\\… の形のパスの、ホストと共有の部分。ASCII の大文字を小文字にして返す。その形でなければ undefined */
 function shareOf(file: string): string | undefined {
   const share = /^\\\\[^\\]+\\[^\\]+/.exec(file)?.[0]
   // \\.\ と \\?\ は、機器の名前の空間である。後ろに、別のホストを書ける
@@ -95,6 +95,13 @@ async function readOnce(file: string): Promise<string> {
   }
 }
 
+/** パスにファイルが無いことを表すエラーなら undefined を返し、ほかは投げ直す */
+function missing(err: unknown): undefined {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code
+  if (code === "ENOENT" || code === "ENOTDIR") return undefined
+  throw err
+}
+
 /** 開いたものが、今も file の場所にある同じファイルかを確かめる */
 async function isOpenedAt(
   file: string,
@@ -102,12 +109,12 @@ async function isOpenedAt(
   opened: { dev: bigint; ino: bigint }
 ): Promise<boolean> {
   // 消してから作る形の置き換えでは、間で、パスにファイルが無い
-  const now = await fs.stat(file, { bigint: true }).catch(() => undefined)
+  const now = await fs.stat(file, { bigint: true }).catch(missing)
   if (now === undefined) return false
   return (
     now.dev === opened.dev &&
     now.ino === opened.ino &&
-    (await fs.realpath(file).catch(() => undefined)) === file &&
+    (await fs.realpath(file).catch(missing)) === file &&
     // 上の2つは、別々の時点のパスを見る。間で親のディレクトリを戻されると、両方を通る
     (process.platform !== "linux" ||
       (await fs.readlink(`/proc/self/fd/${handle.fd}`)) === file)
