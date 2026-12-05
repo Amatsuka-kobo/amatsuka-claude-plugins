@@ -10,9 +10,7 @@ import { Diagnostics } from "../diagnostics.js"
 import { SymbolTools, WORKSPACE_SYMBOLS_INPUT } from "../symbol-tools.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { MAX_OUTPUT_CHARS } from "../tools.js"
-
-// Windows では、止めた直後のプロセスが、少しの間ディレクトリを使い続ける。消せるまで、やり直す
-const RM = { recursive: true, force: true, maxRetries: 40, retryDelay: 50 }
+import { RM } from "./helpers/rm.js"
 
 const FAKE = fileURLToPath(
   new URL("../testing/fake-language-server.mjs", import.meta.url)

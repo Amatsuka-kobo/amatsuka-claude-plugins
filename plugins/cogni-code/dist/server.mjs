@@ -38670,11 +38670,15 @@ var AMBIGUOUS_BREAKS = /* @__PURE__ */ new Set([
 var CARRIAGE_RETURN = 13;
 var LINE_FEED = 10;
 var ON_WINDOWS = process.platform === "win32";
-var TASKKILL = path3.join(
-  process.env.SystemRoot ?? "C:\\Windows",
-  "System32",
-  "taskkill.exe"
-);
+function taskkillPath(env = process.env) {
+  const root = env.SystemRoot;
+  return path3.win32.join(
+    root !== void 0 && /^[A-Za-z]:[\\/]/.test(root) ? root : "C:\\Windows",
+    "System32",
+    "taskkill.exe"
+  );
+}
+__name(taskkillPath, "taskkillPath");
 function hasAmbiguousBreaks(text2) {
   for (let i = 0; i < text2.length; i++) {
     const code = text2.charCodeAt(i);
@@ -38795,6 +38799,8 @@ var LanguageServer = class _LanguageServer {
   publishWaiters = /* @__PURE__ */ new Set();
   notificationHandlers = /* @__PURE__ */ new Map();
   stopping;
+  /** Windows で、動いている taskkill。無ければ undefined */
+  taskkill;
   static async start(definition, root, timings, options) {
     const { signal, preferLocalBin } = options;
     const searchPath = (definition.env?.PATH ?? process.env.PATH ?? "").split(path3.delimiter).filter((entry) => path3.isAbsolute(entry));
@@ -39055,12 +39061,19 @@ ${stderr.text()}`);
     await this.connection.request("shutdown", null, step).catch(() => {
     });
     if (this.exitedFlag) return;
-    this.connection.notify("exit", null);
-    if (await waitExit()) return;
-    this.kill("SIGTERM");
-    if (await waitExit()) return;
-    this.kill("SIGKILL");
-    await waitExit();
+    if (ON_WINDOWS) {
+      this.kill("SIGKILL");
+      if (await waitExit()) return;
+      this.kill("SIGKILL");
+      await waitExit();
+    } else {
+      this.connection.notify("exit", null);
+      if (await waitExit()) return;
+      this.kill("SIGTERM");
+      if (await waitExit()) return;
+      this.kill("SIGKILL");
+      await waitExit();
+    }
     this.child.stdout?.destroy();
     this.child.stderr?.destroy();
     this.child.stdin?.destroy();
@@ -39083,14 +39096,26 @@ ${stderr.text()}`);
   kill(signal) {
     if (this.child.pid === void 0) return;
     if (ON_WINDOWS) {
-      if (this.exitedFlag) return;
+      if (this.exitedFlag || this.taskkill) return;
+      const fallback = /* @__PURE__ */ __name(() => {
+        this.taskkill = void 0;
+        if (!this.exitedFlag) this.child.kill();
+      }, "fallback");
       try {
-        spawn(TASKKILL, ["/pid", String(this.child.pid), "/T", "/F"], {
-          stdio: "ignore",
-          windowsHide: true
-        }).on("error", () => {
-        }).unref();
+        const killer = spawn(
+          taskkillPath(),
+          ["/pid", String(this.child.pid), "/T", "/F"],
+          { stdio: "ignore", windowsHide: true }
+        );
+        this.taskkill = killer;
+        killer.once("error", fallback);
+        killer.once("exit", (code) => {
+          if (code === 0) this.taskkill = void 0;
+          else fallback();
+        });
+        killer.unref();
       } catch {
+        fallback();
       }
       return;
     }

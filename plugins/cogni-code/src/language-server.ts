@@ -69,12 +69,18 @@ const CARRIAGE_RETURN = 0x0d
 const LINE_FEED = 0x0a
 
 const ON_WINDOWS = process.platform === "win32"
-/** PATH に頼らずに、Windows に付属する taskkill を指す */
-const TASKKILL = path.join(
-  process.env.SystemRoot ?? "C:\\Windows",
-  "System32",
-  "taskkill.exe"
-)
+/**
+ * Windows に付属する taskkill のパス。PATH に頼らない。
+ * SystemRoot がドライブから始まる絶対パスでなければ、既定の場所を使う。空や相対パスだと、カレントディレクトリから探される
+ */
+export function taskkillPath(env: NodeJS.ProcessEnv = process.env): string {
+  const root = env.SystemRoot
+  return path.win32.join(
+    root !== undefined && /^[A-Za-z]:[\\/]/.test(root) ? root : "C:\\Windows",
+    "System32",
+    "taskkill.exe"
+  )
+}
 
 /**
  * text が、行の区切りに数えるかどうかが言語サーバーで分かれる文字を含むか。
@@ -209,6 +215,9 @@ export class LanguageServer {
     Set<(params: unknown) => void>
   >()
   private stopping: Promise<void> | undefined
+
+  /** Windows で、動いている taskkill。無ければ undefined */
+  private taskkill: ChildProcess | undefined
 
   private constructor(
     /** 起動に使ったサーバー定義 */
@@ -554,12 +563,22 @@ export class LanguageServer {
     if (this.exitedFlag) return
     await this.connection.request("shutdown", null, step).catch(() => {})
     if (this.exitedFlag) return
-    this.connection.notify("exit", null)
-    if (await waitExit()) return
-    this.kill("SIGTERM")
-    if (await waitExit()) return
-    this.kill("SIGKILL")
-    await waitExit()
+    if (ON_WINDOWS) {
+      // Windows では、exit を送らない。言語サーバーが先に終了すると、残った子プロセスをたどれない。
+      // shutdown で後始末を済ませた言語サーバーを、生きている間に、子プロセスごと終了する
+      this.kill("SIGKILL")
+      if (await waitExit()) return
+      // taskkill が失敗していたときのために、もう1度だけ試す
+      this.kill("SIGKILL")
+      await waitExit()
+    } else {
+      this.connection.notify("exit", null)
+      if (await waitExit()) return
+      this.kill("SIGTERM")
+      if (await waitExit()) return
+      this.kill("SIGKILL")
+      await waitExit()
+    }
     // 別のセッションへ抜けた子プロセスがパイプを握っていても、こちらの読み口は閉じる
     this.child.stdout?.destroy()
     this.child.stderr?.destroy()
@@ -585,17 +604,29 @@ export class LanguageServer {
   private kill(signal: NodeJS.Signals): void {
     if (this.child.pid === undefined) return
     if (ON_WINDOWS) {
-      // 終了した後は、子プロセスをたどれない。同じ pid を、別のプロセスが使っているかもしれない
-      if (this.exitedFlag) return
+      // 終了した後は、子プロセスをたどれない。同じ pid を、別のプロセスが使っているかもしれない。
+      // 動いている taskkill は、1つまでにする。2つ目が動き出す前に、1つ目が言語サーバーを止めると、pid が空く
+      if (this.exitedFlag || this.taskkill) return
+      /** taskkill が働かなかった。子プロセスは残るが、言語サーバーのプロセスだけは止める */
+      const fallback = () => {
+        this.taskkill = undefined
+        if (!this.exitedFlag) this.child.kill()
+      }
       try {
-        spawn(TASKKILL, ["/pid", String(this.child.pid), "/T", "/F"], {
-          stdio: "ignore",
-          windowsHide: true
+        const killer = spawn(
+          taskkillPath(),
+          ["/pid", String(this.child.pid), "/T", "/F"],
+          { stdio: "ignore", windowsHide: true }
+        )
+        this.taskkill = killer
+        killer.once("error", fallback)
+        killer.once("exit", (code) => {
+          if (code === 0) this.taskkill = undefined
+          else fallback()
         })
-          .on("error", () => {})
-          .unref()
+        killer.unref()
       } catch {
-        // taskkill を起動できない。プロセスは残る
+        fallback()
       }
       return
     }
