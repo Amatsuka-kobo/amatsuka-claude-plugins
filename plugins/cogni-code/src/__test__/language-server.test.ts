@@ -240,6 +240,15 @@ describe("起動", () => {
     expect(e.log()).toEqual([])
   })
 
+  test("名前だけのコマンドを、PATH から探して起動する", async () => {
+    const name = path.basename(process.execPath, ".exe")
+    const { server, log } = await start([], {
+      command: name,
+      env: { PATH: path.dirname(process.execPath) }
+    })
+    expect(server.pid).toBe(log()[0]?.boot?.pid)
+  })
+
   test("--fail=exit は failure exited、--fail=hang は timeout", async () => {
     const a = env(["--fail=exit"])
     expect((await startError(startServer(a.def, a.root, T))).failure).toBe(

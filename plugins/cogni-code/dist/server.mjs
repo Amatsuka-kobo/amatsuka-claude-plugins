@@ -38753,6 +38753,39 @@ var WindowsTreeKill = class {
   }
 };
 
+// src/windows-command.ts
+import { statSync } from "node:fs";
+import { win32 as win322 } from "node:path";
+function isBareName(command) {
+  return !/[\\/:]/.test(command);
+}
+__name(isBareName, "isBareName");
+var isFixed = /* @__PURE__ */ __name((dir) => /^[A-Za-z]:[\\/]/.test(dir) || /^[\\/]{2}[^\\/]/.test(dir), "isFixed");
+var isRegularFile = /* @__PURE__ */ __name((file2) => {
+  try {
+    return statSync(file2).isFile();
+  } catch {
+    return false;
+  }
+}, "isRegularFile");
+var EXTENSIONS = [".com", ".exe"];
+function findOnPath(command, searchPath, isFile = isRegularFile) {
+  if (!isBareName(command) || command === "") return void 0;
+  const names = [
+    ...win322.extname(command) === "" ? [] : [command],
+    ...EXTENSIONS.map((ext) => command + ext)
+  ];
+  for (const dir of searchPath) {
+    if (!isFixed(dir)) continue;
+    for (const name of names) {
+      const file2 = win322.join(dir, name);
+      if (isFile(file2)) return file2;
+    }
+  }
+  return void 0;
+}
+__name(findOnPath, "findOnPath");
+
 // src/language-server.ts
 var StartError = class extends Error {
   constructor(serverName, command, failure2, detail) {
@@ -38935,9 +38968,11 @@ var LanguageServer = class _LanguageServer {
     if (preferLocalBin)
       searchPath.unshift(path4.join(root, "node_modules", ".bin"));
     const fail = /* @__PURE__ */ __name((failure2, detail) => new StartError(definition.name, definition.command, failure2, detail), "fail");
+    const command = ON_WINDOWS && isBareName(definition.command) ? findOnPath(definition.command, searchPath) : definition.command;
+    if (command === void 0) throw fail("not-found", definition.command);
     let child;
     try {
-      child = spawn2(definition.command, definition.args, {
+      child = spawn2(command, definition.args, {
         cwd: root,
         // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける。
         // Windows には、プロセスグループへのシグナルが無い。別のコンソールも開かせない

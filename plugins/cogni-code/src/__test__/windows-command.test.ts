@@ -1,0 +1,62 @@
+import { describe, expect, test } from "vitest"
+import { findOnPath, isBareName } from "../windows-command.js"
+
+describe("isBareName", () => {
+  test("区切りもコロンも含まない文字列だけが、名前である", () => {
+    expect(isBareName("rust-analyzer")).toBe(true)
+    expect(isBareName("rust-analyzer.exe")).toBe(true)
+    expect(isBareName("bin\\ra")).toBe(false)
+    expect(isBareName("bin/ra")).toBe(false)
+    expect(isBareName("C:ra")).toBe(false)
+    // ファイルの、別のデータの領域を指す
+    expect(isBareName("ab:c")).toBe(false)
+  })
+})
+
+describe("findOnPath", () => {
+  const files = (...paths: string[]) => {
+    const set = new Set(paths.map((p) => p.toLowerCase()))
+    return (p: string) => set.has(p.toLowerCase())
+  }
+  const PATH = ["C:\\tools", "C:\\Windows\\System32"]
+
+  test("探す場所の順に、.com と .exe を付けて探す", () => {
+    const isFile = files(
+      "C:\\Windows\\System32\\ra.exe",
+      "C:\\tools\\ra.exe",
+      "C:\\tools\\other.com"
+    )
+    expect(findOnPath("ra", PATH, isFile)).toBe("C:\\tools\\ra.exe")
+    expect(findOnPath("other", PATH, isFile)).toBe("C:\\tools\\other.com")
+  })
+
+  test("拡張子の付いた名前は、そのままの名前を先に探す", () => {
+    const isFile = files("C:\\tools\\ra.exe", "C:\\tools\\ra.exe.exe")
+    expect(findOnPath("ra.exe", PATH, isFile)).toBe("C:\\tools\\ra.exe")
+    // 拡張子の無い名前は、そのままの名前を探さない。実行できるファイルではない
+    expect(findOnPath("ra", PATH, files("C:\\tools\\ra"))).toBeUndefined()
+  })
+
+  test("探す場所に無ければ undefined。カレントディレクトリは探さない", () => {
+    expect(
+      findOnPath("ra", PATH, files("C:\\ws\\ra.exe", "ra.exe", ".\\ra.exe"))
+    ).toBeUndefined()
+    expect(findOnPath("ra", [], files("ra.exe"))).toBeUndefined()
+  })
+
+  test("絶対パスでない探す場所は、使わない", () => {
+    const isFile = files("bin\\ra.exe", ".\\ra.exe", "\\tools\\ra.exe")
+    expect(
+      findOnPath("ra", ["bin", ".", "", "\\tools"], isFile)
+    ).toBeUndefined()
+  })
+
+  test("名前でない文字列は、探さない", () => {
+    const isFile = files(
+      "C:\\tools\\..\\evil\\ra.exe",
+      "C:\\tools\\sub\\ra.exe"
+    )
+    expect(findOnPath("..\\evil\\ra", PATH, isFile)).toBeUndefined()
+    expect(findOnPath("sub\\ra", PATH, isFile)).toBeUndefined()
+  })
+})
