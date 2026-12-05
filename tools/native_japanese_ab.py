@@ -97,7 +97,8 @@ def parse_stream(text, turns=1):
 
 def plant_reply(session, text):
     """保存したセッションの応答の本文を text に差し替える。
-    本文のブロックが複数あれば最後の 1 つに text を置き、ほかは取り除く。中身が空になった応答のイベントも取り除く。"""
+    本文のブロックが複数あれば最後の 1 つに text を置き、ほかは取り除く。中身が空になった応答のイベントも取り除く。
+    --resume は parentUuid の鎖をたどるので、取り除いたイベントの子は、取り除いたイベントの親につなぎ直す。"""
     events = [json.loads(line) for line in session.read_text().splitlines() if line.strip()]
     texts = [
         (e, b) for e in events if e.get("type") == "assistant"
@@ -107,12 +108,16 @@ def plant_reply(session, text):
         return False
     last = texts[-1][1]
     last["text"] = text
-    kept = []
+    kept, moved = [], {}
     for e in events:
+        if e.get("parentUuid") in moved:
+            e["parentUuid"] = moved[e["parentUuid"]]
         if e.get("type") == "assistant":
             content = e["message"]["content"]
             e["message"]["content"] = [b for b in content if not (isinstance(b, dict) and b.get("type") == "text") or b is last]
             if not e["message"]["content"]:
+                if e.get("uuid"):
+                    moved[e["uuid"]] = e.get("parentUuid")
                 continue
         kept.append(e)
     session.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in kept))
@@ -164,10 +169,15 @@ def converse(cmd, cwd, turns, timeout):
         wait_for(lambda line: False)
     except queue.Empty:
         proc.kill()
+        proc.wait()
         raise TimeoutError from None
     except BrokenPipeError:
         pass
-    proc.wait()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
     return "".join(out)
 
 
@@ -613,17 +623,31 @@ def self_check():
     with tempfile.TemporaryDirectory() as d:
         session = Path(d) / "s.jsonl"
         session.write_text("\n".join(json.dumps(e) for e in [
-            {"type": "user", "message": {"content": "質問"}},
-            {"type": "assistant", "message": {"content": [{"type": "text", "text": "確認します"}]}},
-            {"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "x"}, {"type": "text", "text": "二つ目"}]}},
+            {"type": "user", "uuid": "u1", "parentUuid": None, "message": {"content": "質問"}},
+            {"type": "assistant", "uuid": "a1", "parentUuid": "u1", "message": {"content": [{"type": "text", "text": "確認します"}]}},
+            {"type": "assistant", "uuid": "a2", "parentUuid": "a1", "message": {"content": [{"type": "thinking", "thinking": "x"}, {"type": "text", "text": "二つ目"}]}},
         ]) + "\n")
         assert plant_reply(session, "前の版です。")
-        # 空になった応答のイベントは取り除き、空の本文のブロックを残さない
+        # 空になった応答のイベントは取り除き、空の本文のブロックを残さない。鎖は取り除いたイベントの親につなぎ直す
         events = [json.loads(line) for line in session.read_text().splitlines()]
-        assert len(events) == 2
+        assert [(e["uuid"], e["parentUuid"]) for e in events] == [("u1", None), ("a2", "u1")]
         assert [b.get("text") for b in events[1]["message"]["content"]] == [None, "前の版です。"]
         session.write_text(json.dumps({"type": "user", "message": {"content": "質問"}}) + "\n")
         assert not plant_reply(session, "前の版です。")
+    # converse は前のターンの応答を待ってから次を送る。偽の子プロセスは、届いた依頼文ごとに 1 つ応答を返す
+    child = (
+        "import sys, json\n"
+        "for n, line in enumerate(sys.stdin, 1):\n"
+        "    t = json.loads(line)['message']['content']\n"
+        "    print(json.dumps({'type': 'result', 'result': f'{n}:{t}'}), flush=True)\n"
+    )
+    got = converse([sys.executable, "-c", child], None, ["一", "二", "三"], 10)
+    assert parse_stream(got, 3) == ("1:一\n\n2:二\n\n3:三", False)
+    try:
+        converse([sys.executable, "-c", "import time; time.sleep(30)"], None, ["一"], 1)
+        raise AssertionError("応答が返らない子プロセスで TimeoutError にならなかった")
+    except TimeoutError:
+        pass
 
     text = "結果を確認します。\n設定は、変更しました。\n```\n設定は、コードの中です。\n```\n| 設定は、表の中です。 |\n"
     assert sentences(text) == ["結果を確認します。", "設定は、変更しました。"]
