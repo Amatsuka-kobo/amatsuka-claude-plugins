@@ -38669,6 +38669,12 @@ var AMBIGUOUS_BREAKS = /* @__PURE__ */ new Set([
 ]);
 var CARRIAGE_RETURN = 13;
 var LINE_FEED = 10;
+var ON_WINDOWS = process.platform === "win32";
+var TASKKILL = path3.join(
+  process.env.SystemRoot ?? "C:\\Windows",
+  "System32",
+  "taskkill.exe"
+);
 function hasAmbiguousBreaks(text2) {
   for (let i = 0; i < text2.length; i++) {
     const code = text2.charCodeAt(i);
@@ -38800,8 +38806,10 @@ var LanguageServer = class _LanguageServer {
     try {
       child = spawn(definition.command, definition.args, {
         cwd: root,
-        // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける
-        detached: true,
+        // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける。
+        // Windows には、プロセスグループへのシグナルが無い。別のコンソールも開かせない
+        detached: !ON_WINDOWS,
+        windowsHide: true,
         stdio: ["pipe", "pipe", "pipe"],
         env: {
           ...process.env,
@@ -39068,9 +39076,24 @@ ${stderr.text()}`);
     ]);
     clearTimeout(timer);
   }
-  /** プロセスグループにシグナルを送る。既に居なければ何もしない */
+  /**
+   * プロセスグループにシグナルを送る。既に居なければ何もしない。
+   * Windows では、taskkill で、言語サーバーとその子プロセスを強制的に終了する。SIGTERM と SIGKILL の区別は無い
+   */
   kill(signal) {
     if (this.child.pid === void 0) return;
+    if (ON_WINDOWS) {
+      if (this.exitedFlag) return;
+      try {
+        spawn(TASKKILL, ["/pid", String(this.child.pid), "/T", "/F"], {
+          stdio: "ignore",
+          windowsHide: true
+        }).on("error", () => {
+        }).unref();
+      } catch {
+      }
+      return;
+    }
     try {
       process.kill(-this.child.pid, signal);
     } catch {

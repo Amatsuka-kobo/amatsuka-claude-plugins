@@ -68,6 +68,14 @@ const AMBIGUOUS_BREAKS = new Set([
 const CARRIAGE_RETURN = 0x0d
 const LINE_FEED = 0x0a
 
+const ON_WINDOWS = process.platform === "win32"
+/** PATH に頼らずに、Windows に付属する taskkill を指す */
+const TASKKILL = path.join(
+  process.env.SystemRoot ?? "C:\\Windows",
+  "System32",
+  "taskkill.exe"
+)
+
 /**
  * text が、行の区切りに数えるかどうかが言語サーバーで分かれる文字を含むか。
  * 実測では、tsserver が U+2028 と U+2029 を数える。
@@ -262,8 +270,10 @@ export class LanguageServer {
     try {
       child = spawn(definition.command, definition.args, {
         cwd: root,
-        // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける
-        detached: true,
+        // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける。
+        // Windows には、プロセスグループへのシグナルが無い。別のコンソールも開かせない
+        detached: !ON_WINDOWS,
+        windowsHide: true,
         stdio: ["pipe", "pipe", "pipe"],
         env: {
           ...process.env,
@@ -568,9 +578,27 @@ export class LanguageServer {
     clearTimeout(timer)
   }
 
-  /** プロセスグループにシグナルを送る。既に居なければ何もしない */
+  /**
+   * プロセスグループにシグナルを送る。既に居なければ何もしない。
+   * Windows では、taskkill で、言語サーバーとその子プロセスを強制的に終了する。SIGTERM と SIGKILL の区別は無い
+   */
   private kill(signal: NodeJS.Signals): void {
     if (this.child.pid === undefined) return
+    if (ON_WINDOWS) {
+      // 終了した後は、子プロセスをたどれない。同じ pid を、別のプロセスが使っているかもしれない
+      if (this.exitedFlag) return
+      try {
+        spawn(TASKKILL, ["/pid", String(this.child.pid), "/T", "/F"], {
+          stdio: "ignore",
+          windowsHide: true
+        })
+          .on("error", () => {})
+          .unref()
+      } catch {
+        // taskkill を起動できない。プロセスは残る
+      }
+      return
+    }
     try {
       process.kill(-this.child.pid, signal)
     } catch {
