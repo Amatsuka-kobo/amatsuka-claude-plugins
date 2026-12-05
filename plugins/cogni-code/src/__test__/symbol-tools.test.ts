@@ -1301,6 +1301,24 @@ describe("レビューで見つかった場合", () => {
     }
   })
 
+  test("位置を確かめられない文書では、行と識別子を照合する前に、エラーにする", async () => {
+    // 言語サーバーと同じく LF だけで数えた行を渡すと、こちらの行では、識別子が無いか、行が無い
+    const s = setup()
+    const cr = String.fromCodePoint(0x0d)
+    const file = s.write("a.txt", `x${cr}foo()\nbar\n`)
+    for (const at of [
+      { file, line: 1, symbol: "foo" },
+      { file, line: 9, symbol: "bar" }
+    ]) {
+      const lines = (await s.tools.definition(at)).split("\n")
+      expect(lines[2]).toBe(
+        "エラー: この文書は U+2028・U+2029・CR だけの改行のどれかを含む。言語サーバーによって行の数え方が違い、指定した位置を正しく問えないので、答えない。その文字を除くか、改行を LF か CR LF にそろえると、答える"
+      )
+      expect(lines).toHaveLength(3)
+    }
+    expect(s.methods()).toEqual([])
+  })
+
   test("U+2028 を含むファイルの位置は、行と列を書かず、行の内容も添えない", async () => {
     const mark = String.fromCodePoint(0x2028)
     const other = path.join(mkdir(), "b.txt")

@@ -923,6 +923,8 @@ test("git が挙げないファイルを先に開いても、それを使う文�
   fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "c.txt\n")
   const { a, dep, diagnose } = dependents(w.c, w.repo.root)
   expect(await diagnose(a)).toEqual([])
+  // ファイルの時刻は粗い時計で付く。最初の呼び出しの直後に書くと、その前の時刻になることがある
+  await sleep(20)
   fs.writeFileSync(dep, "BREAK\n")
   expect(await diagnose(dep)).toEqual([])
   expect(await diagnose(a)).toEqual(["DEP"])

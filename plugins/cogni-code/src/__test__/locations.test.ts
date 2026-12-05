@@ -349,6 +349,16 @@ describe("locationLines", () => {
     expect(crlf.reader.wroteUnsure).toBe(false)
   })
 
+  test("ディスクから読んだほかのファイルが CR だけの改行を含むときも、行と列を「?」と書く", async () => {
+    const { dir, reader } = open("x")
+    const other = path.join(dir, "b.txt")
+    fs.writeFileSync(other, `SECRET${String.fromCodePoint(0x0d)}y\nz`)
+    expect(
+      await locationLines(reader, { uri: uriOf(other), range: range(1, 0) })
+    ).toEqual([`${other}:?:?`])
+    expect(reader.wroteUnsure).toBe(true)
+  })
+
   test("行の内容を読まなかったファイルの位置を書いたことを、覚える", async () => {
     const { dir, doc, reader } = open("x")
     await positionText(reader, doc.uri, { line: 0, character: 0 })
