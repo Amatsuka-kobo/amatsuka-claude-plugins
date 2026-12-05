@@ -289,8 +289,9 @@ describe("locationLines", () => {
     "共有の上の文書でも、同じ共有のほかのファイルを読む",
     async () => {
       const dir = mkdir()
-      // 管理共有(\\localhost\C$)を通る、同じディレクトリのパス
-      const shared = `\\\\localhost\\${dir[0]}$${dir.slice(2)}`
+      // 管理共有(\\127.0.0.1\C$)を通る、同じディレクトリのパス。
+      // ホストを localhost にすると、URI が file://localhost/C$/… になり、Node.js がパスに直せない
+      const shared = `\\\\127.0.0.1\\${dir[0]}$${dir.slice(2)}`
       const real = fs.existsSync(shared)
         ? fs.realpathSync.native(shared)
         : undefined
@@ -308,8 +309,17 @@ describe("locationLines", () => {
         lines: ["x"]
       } as OpenDocument
       const reader = new LineReader(doc)
-      const read = await reader.read(uriOf(path.join(real, "other.txt")))
+      const otherUri = uriOf(path.join(real, "other.txt"))
+      console.info(`shared uri: ${otherUri}`)
+      const read = await reader.read(otherUri)
       expect(read.lines).toEqual(["o1", "o2"])
+      // 別の共有を指す URI は、読まない
+      const elsewhere = otherUri.replace(
+        /^file:\/\/[^/]+\/[^/]+\//,
+        "file://127.0.0.1/IPC$/"
+      )
+      expect(elsewhere).not.toBe(otherUri)
+      expect((await reader.read(elsewhere)).lines).toBeUndefined()
     }
   )
 
