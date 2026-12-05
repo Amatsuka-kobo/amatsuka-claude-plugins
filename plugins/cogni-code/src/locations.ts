@@ -35,14 +35,21 @@ const LINE_SEPARATOR = 0x2028
 const PARAGRAPH_SEPARATOR = 0x2029
 const BYTE_ORDER_MARK = 0xfeff
 
+const CARRIAGE_RETURN = 0x0d
+const LINE_FEED = 0x0a
+
 /**
- * text が U+2028 か U+2029 を含むか。
- * 実測では、tsserver がこの2つを行の区切りに数える。CR LF・CR・LF で数えた行と、言語サーバーの行がずれる
+ * text が、U+2028・U+2029・CR だけの改行(LF が続かない CR)のどれかを含むか。
+ * 実測では、tsserver が U+2028 と U+2029 を行の区切りに数える。
+ * gopls と rust-analyzer は、CR だけの改行を数えない。clangd は、返す位置では数え、受け取る位置では数えない。
+ * CR LF・CR・LF で数えた行と、言語サーバーの行がずれる
  */
 export function hasLineSeparators(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i)
     if (code === LINE_SEPARATOR || code === PARAGRAPH_SEPARATOR) return true
+    if (code === CARRIAGE_RETURN && text.charCodeAt(i + 1) !== LINE_FEED)
+      return true
   }
   return false
 }
@@ -127,7 +134,7 @@ export class LineReader {
 
   /**
    * 行の内容を読まなかったファイルの位置を、結果に書いたか。
-   * 読まなかったファイルは、U+2028 か U+2029 を含むかを確かめられない
+   * 読まなかったファイルは、U+2028・U+2029・CR だけの改行を含むかを確かめられない
    */
   get wroteUnread(): boolean {
     return this.sawUnread
@@ -262,7 +269,7 @@ const shownPath = (file: string): string =>
 
 /**
  * `絶対パス:行:列` の文字列。file: でない URI は、URI だけを書く。
- * U+2028 か U+2029 を含むファイルは、行と列を「?」と書く。言語サーバーによって行の数え方が違い、確かめられない
+ * U+2028・U+2029・CR だけの改行のどれかを含むファイルは、行と列を「?」と書く。言語サーバーによって行の数え方が違い、確かめられない
  */
 export async function positionText(
   reader: LineReader,

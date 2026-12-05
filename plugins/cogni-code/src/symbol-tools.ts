@@ -146,11 +146,11 @@ const NOT_READY = "読み込みが終わっておらず、結果が欠けてい�
 const BUSY = "索引の作成中で、結果が欠けているかもしれない"
 const TRUNCATED = "…(出力の上限を超えたので打ち切り)"
 const UNSURE_FILES =
-  "U+2028 か U+2029 を含むファイルがある。言語サーバーによって行の数え方が違うので、そのファイルの行と列は「?」と書き、行の内容は添えない"
+  "U+2028・U+2029・CR だけの改行のどれかを含むファイルがある。言語サーバーによって行の数え方が違うので、そのファイルの行と列は「?」と書き、行の内容は添えない"
 const UNREAD_FILES =
   "行の内容を読まなかったファイルがある。そのファイルの行と列は、言語サーバーが返した0始まりの値を1始まりにしただけで、確かめていない。列は UTF-16 の位置で、符号位置の数ではない"
 const UNSURE_DOCUMENT =
-  "この文書は U+2028 か U+2029 を含む。言語サーバーによって行の数え方が違い、指定した位置を正しく問えないので、答えない"
+  "この文書は U+2028・U+2029・CR だけの改行のどれかを含む。言語サーバーによって行の数え方が違い、指定した位置を正しく問えないので、答えない。その文字を除くか、改行を LF か CR LF にそろえると、答える"
 /** hover の本文の行の上限 */
 const MAX_HOVER_LINES = 100
 /** hover の本文の1行の上限。符号位置の数 */
@@ -444,6 +444,11 @@ export class SymbolTools {
         const notes: string[] = []
         const call: Call = { doc, reader: new LineReader(doc) }
         if (at) {
+          // 実測では、vtsls が、U+2028 の後ろの行を1行ずれて数え、別のシンボルの結果を返した。
+          // gopls・rust-analyzer・clangd は、CR だけの改行の後ろの行で、隣の行のシンボルの結果を返した。
+          // 見出しは指定した位置のまま、中身が別のシンボルになるので、注記では済まない。
+          // 行と識別子の照合より前に確かめる。呼び出し元が数えた行は、こちらの行とずれているかもしれない
+          if (hasLineSeparators(doc.text)) throw new Error(UNSURE_DOCUMENT)
           const found = locate(
             doc.lines,
             at.line,
@@ -451,9 +456,6 @@ export class SymbolTools {
             at.occurrence,
             doc.languageId
           )
-          // 実測では、vtsls が、U+2028 の後ろの行を1行ずれて数え、別のシンボルの結果を返した。
-          // 見出しは指定した位置のまま、中身が別のシンボルになるので、注記では済まない
-          if (hasLineSeparators(doc.text)) throw new Error(UNSURE_DOCUMENT)
           call.position = found.position
           call.symbol = safeJson(at.symbol)
           if (at.occurrence === undefined && found.matches > 1)
