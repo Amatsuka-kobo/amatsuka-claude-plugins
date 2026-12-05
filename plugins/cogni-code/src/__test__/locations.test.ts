@@ -159,7 +159,7 @@ describe("locationLines", () => {
   test("ほかのファイルの行を、ディスクから1度だけ読む", async () => {
     const { dir, reader } = open("x")
     const other = path.join(dir, "b.txt")
-    fs.writeFileSync(other, "one\r\ntwo\rthree")
+    fs.writeFileSync(other, "one\r\ntwo\nthree")
     const target = { uri: uriOf(other), range: range(2, 0) }
     expect(await locationLines(reader, target)).toEqual([
       `${other}:3:1`,
@@ -319,6 +319,34 @@ describe("locationLines", () => {
       await locationLines(reader, { uri: doc.uri, range: range(1, 0) })
     ).toEqual([`${file}:?:?`])
     expect(reader.wroteUnsure).toBe(true)
+  })
+
+  test("CR だけの改行を含むファイルの位置も、行と列を「?」と書く。CR LF だけなら書く", async () => {
+    const cr = String.fromCodePoint(0x0d)
+    const lone = open(`a${cr}b\nsecond`)
+    expect(
+      await locationLines(lone.reader, {
+        uri: lone.doc.uri,
+        range: range(1, 0)
+      })
+    ).toEqual([`${lone.file}:?:?`])
+    expect(lone.reader.wroteUnsure).toBe(true)
+    // 末尾の CR も、CR だけの改行である
+    const tail = open(`a\nb${cr}`)
+    expect(
+      await locationLines(tail.reader, {
+        uri: tail.doc.uri,
+        range: range(1, 0)
+      })
+    ).toEqual([`${tail.file}:?:?`])
+    const crlf = open(`a${cr}\nb${cr}\n`)
+    expect(
+      await locationLines(crlf.reader, {
+        uri: crlf.doc.uri,
+        range: range(1, 0)
+      })
+    ).toEqual([`${crlf.file}:2:1`, "    | b"])
+    expect(crlf.reader.wroteUnsure).toBe(false)
   })
 
   test("行の内容を読まなかったファイルの位置を書いたことを、覚える", async () => {

@@ -1275,9 +1275,10 @@ describe("レビューで見つかった場合", () => {
     expect(lines.at(-1)?.startsWith(" ".repeat(101))).toBe(false)
   })
 
-  test("U+2028 か U+2029 を含む文書では、位置を問うツールは、リクエストを送らずにエラーにする", async () => {
-    // 実測では、vtsls が、U+2028 の後ろの行を1行ずれて数え、別のシンボルの結果を返した
-    for (const point of [0x2028, 0x2029]) {
+  test("U+2028・U+2029・CR だけの改行を含む文書では、位置を問うツールは、リクエストを送らずにエラーにする", async () => {
+    // 実測では、vtsls が、U+2028 の後ろの行を1行ずれて数え、別のシンボルの結果を返した。
+    // gopls・rust-analyzer・clangd は、CR だけの改行を数えずに位置を受け取り、隣の行のシンボルの結果を返した
+    for (const point of [0x2028, 0x2029, 0x0d]) {
       const s = setup()
       const mark = String.fromCodePoint(point)
       const file = s.write("a.txt", `// note${mark}tail\ndef foo\nfoo()\n`)
@@ -1291,7 +1292,9 @@ describe("レビューで見つかった場合", () => {
       ]) {
         const lines = (await call()).split("\n")
         expect(lines[1]).toMatch(/^言語サーバー: fake0/)
-        expect(lines[2]).toMatch(/^エラー: .*U\+2028 か U\+2029 を含む/)
+        expect(lines[2]).toMatch(
+          /^エラー: この文書は U\+2028・U\+2029・CR だけの改行のどれかを含む/
+        )
         expect(lines).toHaveLength(3)
       }
       expect(s.methods()).toEqual([])
@@ -1323,7 +1326,7 @@ describe("レビューで見つかった場合", () => {
       await s.tools.definition({ file, line: 3, symbol: "foo" })
     )
     expect(lines).toEqual([
-      "U+2028 か U+2029 を含むファイルがある。言語サーバーによって行の数え方が違うので、そのファイルの行と列は「?」と書き、行の内容は添えない",
+      "U+2028・U+2029・CR だけの改行のどれかを含むファイルがある。言語サーバーによって行の数え方が違うので、そのファイルの行と列は「?」と書き、行の内容は添えない",
       "定義 1件",
       `${other}:?:?`
     ])
