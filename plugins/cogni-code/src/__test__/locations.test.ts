@@ -388,11 +388,9 @@ describe("locationLines", () => {
   })
 
   test("長いパスを切る", async () => {
-    const { reader } = open("x")
-    const text = await positionText(reader, `file:///${"x".repeat(70000)}.ts`, {
-      line: 0,
-      character: 0
-    })
+    const { dir, reader } = open("x")
+    const long = uriOf(path.join(dir, `${"x".repeat(70000)}.ts`))
+    const text = await positionText(reader, long, { line: 0, character: 0 })
     expect(text.length).toBeLessThan(1200)
     expect(text.endsWith(":1:1")).toBe(true)
   })

@@ -315,7 +315,7 @@ describe("壊れた設定", () => {
     expect(err.unreadableConfigs.map((u: { path: string }) => u.path)).toEqual([
       path
     ])
-    expect(err.message).toContain(path)
+    expect(err.message).toContain(JSON.stringify(path))
   })
 
   // Windows には、FIFO が無い

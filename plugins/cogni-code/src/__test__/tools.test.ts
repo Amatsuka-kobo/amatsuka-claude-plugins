@@ -468,7 +468,7 @@ test("結果の合計が上限を超えたら、後のファイルは診断を�
   expect(text.length).toBeGreaterThan(MAX_OUTPUT_CHARS)
   expect(text.length).toBeLessThan(MAX_OUTPUT_CHARS + 10_000)
   const sections = text.split("\n\n")
-  expect(sections).toHaveLength(3)
+  expect(sections, text.slice(-800)).toHaveLength(3)
   expect(sections[0].split("\n")[0]).toBe(files[0])
   expect(sections[0].split("\n").at(-1)).toMatch(/^ほか\d+件/)
   expect(sections[1].split("\n")[0]).toBe(files[1])

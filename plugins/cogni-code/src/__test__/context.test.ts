@@ -672,7 +672,7 @@ test("壊れたプロジェクトの設定があり、候補がすべて使え�
   expect(
     (err as AllCandidatesFailedError).unreadableConfigs.map((u) => u.path)
   ).toEqual([configPath])
-  expect(err.message).toContain(configPath)
+  expect(err.message).toContain(JSON.stringify(configPath))
 })
 
 test("worktree では、メインの worktree で承認した定義を、尋ねずに起動する", async () => {
