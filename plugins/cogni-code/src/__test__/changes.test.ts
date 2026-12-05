@@ -4,13 +4,13 @@ import os from "node:os"
 import path from "node:path"
 import { afterEach, expect, test } from "vitest"
 import { changedFiles, type FileChange, takeSnapshot } from "../changes.js"
+import { RM } from "./helpers/rm.js"
 
 const GIT_MS = 5000
 const dirs: string[] = []
 
 afterEach(() => {
-  for (const dir of dirs.splice(0))
-    fs.rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, RM)
 })
 
 function mkdir(): string {

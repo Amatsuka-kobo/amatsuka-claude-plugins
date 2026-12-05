@@ -7,6 +7,7 @@ import type { ServerDefinition } from "./config.js"
 import { JsonRpcConnection, JsonRpcError, METHOD_NOT_FOUND } from "./jsonrpc.js"
 import { readRegularFile } from "./read-file.js"
 import type { Timings } from "./timings.js"
+import { WindowsTreeKill } from "./tree-kill.js"
 
 export type StartFailure =
   | "not-found"
@@ -68,6 +69,7 @@ const AMBIGUOUS_BREAKS = new Set([
 const CARRIAGE_RETURN = 0x0d
 const LINE_FEED = 0x0a
 
+const ON_WINDOWS = process.platform === "win32"
 /**
  * text が、行の区切りに数えるかどうかが言語サーバーで分かれる文字を含むか。
  * 実測では、tsserver が U+2028 と U+2029 を数える。
@@ -202,6 +204,9 @@ export class LanguageServer {
   >()
   private stopping: Promise<void> | undefined
 
+  /** Windows で、言語サーバーを子プロセスごと止める。ほかの OS では undefined */
+  private readonly treeKill: WindowsTreeKill | undefined
+
   private constructor(
     /** 起動に使ったサーバー定義 */
     readonly definition: ServerDefinition,
@@ -213,6 +218,15 @@ export class LanguageServer {
     private readonly closed: Promise<void>
   ) {
     this.name = definition.name
+    if (ON_WINDOWS)
+      this.treeKill = new WindowsTreeKill(
+        child,
+        () => this.exitedFlag,
+        // 停止が待つ1段階の中で、taskkill の失敗を知る
+        timings.stopStepMs
+      )
+    // 起動の後の error を、受ける先が無いままにしない。プロセスを止める処理の失敗でも、error が出る
+    child.on("error", () => {})
     this.connection = new JsonRpcConnection(
       // biome-ignore lint/style/noNonNullAssertion: stdio を pipe で起動している
       child.stdout!,
@@ -262,8 +276,10 @@ export class LanguageServer {
     try {
       child = spawn(definition.command, definition.args, {
         cwd: root,
-        // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける
-        detached: true,
+        // 停止のシグナルを、言語サーバーが起動した子プロセスにも届ける。
+        // Windows には、プロセスグループへのシグナルが無い。別のコンソールも開かせない
+        detached: !ON_WINDOWS,
+        windowsHide: true,
         stdio: ["pipe", "pipe", "pipe"],
         env: {
           ...process.env,
@@ -521,7 +537,10 @@ export class LanguageServer {
     if (this.documents.has(file)) this.close(file)
   }
 
-  /** shutdown、exit、SIGTERM、SIGKILL の順。各段階を stopStepMs で打ち切る */
+  /**
+   * shutdown、exit、SIGTERM、SIGKILL の順。各段階を stopStepMs で打ち切る。
+   * Windows では、shutdown の後に、exit を送らずに、子プロセスごと強制的に終了する。その後、3段階まで終了を待つ
+   */
   stop(): Promise<void> {
     this.stopping ??= this.runStop()
     return this.stopping
@@ -544,12 +563,24 @@ export class LanguageServer {
     if (this.exitedFlag) return
     await this.connection.request("shutdown", null, step).catch(() => {})
     if (this.exitedFlag) return
-    this.connection.notify("exit", null)
-    if (await waitExit()) return
-    this.kill("SIGTERM")
-    if (await waitExit()) return
-    this.kill("SIGKILL")
-    await waitExit()
+    if (ON_WINDOWS) {
+      // Windows では、exit を送らない。言語サーバーが先に終了すると、残った子プロセスをたどれない。
+      // shutdown で後始末を済ませた言語サーバーを、生きている間に、子プロセスごと終了する
+      this.kill("SIGKILL")
+      if (await waitExit()) return
+      // taskkill が失敗で終わっていたときのために、もう1度だけ試す。taskkill が動いていれば、何もしない
+      this.kill("SIGKILL")
+      if (await waitExit()) return
+      // taskkill の起動には、時間がかかる。Linux と macOS と同じく、shutdown の後に3段階まで待つ
+      await waitExit()
+    } else {
+      this.connection.notify("exit", null)
+      if (await waitExit()) return
+      this.kill("SIGTERM")
+      if (await waitExit()) return
+      this.kill("SIGKILL")
+      await waitExit()
+    }
     // 別のセッションへ抜けた子プロセスがパイプを握っていても、こちらの読み口は閉じる
     this.child.stdout?.destroy()
     this.child.stderr?.destroy()
@@ -568,9 +599,16 @@ export class LanguageServer {
     clearTimeout(timer)
   }
 
-  /** プロセスグループにシグナルを送る。既に居なければ何もしない */
+  /**
+   * プロセスグループにシグナルを送る。既に居なければ何もしない。
+   * Windows では、taskkill で、言語サーバーとその子プロセスを強制的に終了する。SIGTERM と SIGKILL の区別は無い
+   */
   private kill(signal: NodeJS.Signals): void {
     if (this.child.pid === undefined) return
+    if (this.treeKill) {
+      this.treeKill.kill()
+      return
+    }
     try {
       process.kill(-this.child.pid, signal)
     } catch {

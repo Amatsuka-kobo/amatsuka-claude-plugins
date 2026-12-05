@@ -16,6 +16,7 @@ import {
   approvalStorePath
 } from "../approval.js"
 import type { ServerDefinition } from "../config.js"
+import { RM } from "./helpers/rm.js"
 
 const MAIN = "/home/user/repo"
 
@@ -50,7 +51,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, RM)
 })
 
 const readStore = () => JSON.parse(readFileSync(store, "utf8"))

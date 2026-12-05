@@ -16,6 +16,7 @@ import {
   tsPositionMapper
 } from "../diagnostics.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
+import { RM } from "./helpers/rm.js"
 
 const FAKE = fileURLToPath(
   new URL("../testing/fake-language-server.mjs", import.meta.url)
@@ -39,8 +40,7 @@ const dirs: string[] = []
 
 afterEach(async () => {
   await Promise.all(contexts.splice(0).map((c) => c.stop()))
-  for (const dir of dirs.splice(0))
-    fs.rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, RM)
 })
 
 function mkdir(): string {

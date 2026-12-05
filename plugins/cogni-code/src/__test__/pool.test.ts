@@ -15,6 +15,7 @@ import {
   skippedNote
 } from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
+import { RM } from "./helpers/rm.js"
 
 const FAKE = fileURLToPath(
   new URL("../testing/fake-language-server.mjs", import.meta.url)
@@ -33,8 +34,7 @@ const dirs: string[] = []
 
 afterEach(async () => {
   await Promise.all(pools.splice(0).map((p) => p.stopAll()))
-  for (const dir of dirs.splice(0))
-    fs.rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, RM)
 })
 
 function mkdir(): string {
@@ -158,7 +158,9 @@ test("root が違えば別のプロセスになり、並列に実行する", asy
   })
   await Promise.all([first, second])
   expect(pidA).not.toBe(pidB)
-  expect(events).toEqual(["A start", "B start", "A end"])
+  // B は、A の終わりを待たずに始まる。A と B のどちらが先に始まるかは、プロセスの起動の速さで変わる
+  expect([...events].sort()).toEqual(["A end", "A start", "B start"])
+  expect(events.indexOf("B start")).toBeLessThan(events.indexOf("A end"))
 })
 
 test("同じ root でも、サーバーが違えば起動を待たせない", async () => {

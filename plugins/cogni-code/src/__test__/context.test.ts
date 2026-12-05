@@ -10,6 +10,7 @@ import { Context, type RootsSource } from "../context.js"
 import { AllCandidatesFailedError } from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { WorkspaceError } from "../workspace.js"
+import { RM } from "./helpers/rm.js"
 
 const FAKE = fileURLToPath(
   new URL("../testing/fake-language-server.mjs", import.meta.url)
@@ -29,8 +30,7 @@ const dirs: string[] = []
 
 afterEach(async () => {
   await Promise.all(contexts.splice(0).map((c) => c.stop()))
-  for (const dir of dirs.splice(0))
-    fs.rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, RM)
 })
 
 function mkdir(): string {
@@ -851,7 +851,21 @@ function watching(args: string[]) {
         change.type
       ])
     )
-  return { repo, c, file, call, changes, logPath }
+  /**
+   * 言語サーバーのプロセスが起動するまで待つ。起動の直前の状態は、その前に取り終えている。
+   * 固定の時間を待つと、git の起動が遅い Windows では、状態を取る前に進む
+   */
+  const booted = async () => {
+    const deadline = Date.now() + 10_000
+    while (
+      !fs.existsSync(logPath) ||
+      !fs.readFileSync(logPath, "utf8").includes('"boot"')
+    ) {
+      if (Date.now() > deadline) throw new Error("言語サーバーが起動しなかった")
+      await sleep(10)
+    }
+  }
+  return { repo, c, file, call, changes, logPath, booted }
 }
 
 test("didChangeWatchedFiles を登録した言語サーバーに、前回の後に変わったファイルを通知する", async () => {
@@ -1017,7 +1031,7 @@ test("最初の呼び出しでも、その後の呼び出しでも、変わっ�
 test("言語サーバーの起動の間に変わったファイルを通知する", async () => {
   const w = watching([`--register=${WATCH}`, "--init-delay=300"])
   const first = w.call()
-  await sleep(150)
+  await w.booted()
   fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
   await first
   await w.call()
@@ -1028,7 +1042,7 @@ test("言語サーバーの起動の間に変わったファイルを通知す�
 test("起動中の言語サーバーに後から合流した呼び出しが先に進んでも、起動の直前の状態を基準にする", async () => {
   const w = watching([`--register=${WATCH}`, "--init-delay=300"])
   const first = w.call()
-  await sleep(100)
+  await w.booted()
   const second = w.call()
   await sleep(50)
   fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")

@@ -1,6 +1,7 @@
 // テスト用の偽の言語サーバー。標準入出力で JSON-RPC を話す。依存を持たない。
 // 引数とログの形式は harness-docs/plans/2026-12-04-cogni-code-foundation-plan.md の
 // 「偽の言語サーバーの契約」が定める。
+import { spawn } from "node:child_process"
 import { appendFileSync, readFileSync, writeSync } from "node:fs"
 import { basename, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -33,6 +34,18 @@ for (let i = 1; i <= stderrLines; i++) writeSync(2, `line ${i}\n`)
 const stderrBytes = Number(values("stderr-bytes")[0] ?? 0)
 for (let rest = stderrBytes; rest > 0; rest -= 65536) writeSync(2, "x".repeat(Math.min(rest, 65536)))
 log({ boot: { pid: process.pid, cwd: process.cwd(), env: process.env } })
+// --spawn-child: 何もせずに動き続ける子プロセスを起動して、その pid をログに書く。標準入出力は持たせない。
+// Windows の Node.js は、起動した子プロセスを、自分の終了と一緒に終了させる。Node.js でない言語サーバーの子プロセスは、
+// 親が終了しても残る。その場合を再現するために、Windows では、親の終了に縛られない形(detached)で起動する。
+// Linux と macOS では、同じプロセスグループに置く
+if (has("spawn-child")) {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    stdio: "ignore",
+    detached: process.platform === "win32",
+    windowsHide: true
+  })
+  log({ child: { pid: child.pid } })
+}
 
 const send = (message) => {
   const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...message }), "utf8")
