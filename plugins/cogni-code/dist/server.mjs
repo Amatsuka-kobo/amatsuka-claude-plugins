@@ -39377,7 +39377,7 @@ ${stderr.text()}`);
     if (file2 === void 0) {
       try {
         const local = localFileOf(uri, this.root);
-        file2 = local === void 0 ? "" : realpathSync(local);
+        file2 = local === void 0 ? "" : realpathSync.native(local);
       } catch {
         file2 = "";
       }

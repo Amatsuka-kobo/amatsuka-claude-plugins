@@ -99,8 +99,9 @@ describe("鍵と文面", () => {
     /^引数 (\d+)件、(絶対パス|相対パス|名前\(node_modules\/\.bin か PATH\))(、\. や \.\. や \/\/ を含む)?。コマンド: /
   const LINE3 =
     /^env (\d+)件、settings (有|無)、initializationOptions (有|無)。キー: /
+  // テストのパスは、Linux と macOS の形である。どの OS で実行しても、その規則で分類する
   const head3 = (overrides: Partial<ServerDefinition>) =>
-    approvalMessage(def(overrides)).split("\n").slice(0, 3)
+    approvalMessage(def(overrides), false).split("\n").slice(0, 3)
   const commandLine = (command: string) => head3({ command })[1]
   /** 端末での桁数。ASCII のほかを2桁と数える */
   const width = (text: string) =>

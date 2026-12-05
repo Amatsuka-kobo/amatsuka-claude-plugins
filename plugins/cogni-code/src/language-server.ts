@@ -786,7 +786,8 @@ export class LanguageServer {
       try {
         // 通知の uri は、リンクを通るパスのことがある。文書と照合できるよう、実体のパスに直す
         const local = localFileOf(uri, this.root)
-        file = local === undefined ? "" : realpathSync(local)
+        // JS の実装の realpathSync は、Windows と macOS で、大文字と小文字の表記を直さない
+        file = local === undefined ? "" : realpathSync.native(local)
       } catch {
         // 消えたファイル
         file = ""
