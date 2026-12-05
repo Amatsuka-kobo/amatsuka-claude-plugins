@@ -285,6 +285,34 @@ describe("locationLines", () => {
     }
   )
 
+  test.skipIf(process.platform !== "win32")(
+    "共有の上の文書でも、同じ共有のほかのファイルを読む",
+    async () => {
+      const dir = mkdir()
+      // 管理共有(\\localhost\C$)を通る、同じディレクトリのパス
+      const shared = `\\\\localhost\\${dir[0]}$${dir.slice(2)}`
+      const real = fs.existsSync(shared)
+        ? fs.realpathSync.native(shared)
+        : undefined
+      // 実体のパスが共有の形のままかを、ログで確かめる
+      console.info(`shared realpath: ${real}`)
+      expect(real).toBeDefined()
+      if (real === undefined) return
+      fs.writeFileSync(path.join(dir, "a.txt"), "x")
+      fs.writeFileSync(path.join(dir, "other.txt"), "o1\no2")
+      const file = path.join(real, "a.txt")
+      const doc = {
+        file,
+        uri: uriOf(file),
+        text: "x",
+        lines: ["x"]
+      } as OpenDocument
+      const reader = new LineReader(doc)
+      const read = await reader.read(uriOf(path.join(real, "other.txt")))
+      expect(read.lines).toEqual(["o1", "o2"])
+    }
+  )
+
   test("行の先頭から65536を超える位置は、数えずに、UTF-16 の位置で書く", async () => {
     const smile = String.fromCodePoint(0x1f600)
     const { file, doc, reader } = open(smile.repeat(40000))
