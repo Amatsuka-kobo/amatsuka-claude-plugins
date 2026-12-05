@@ -63,10 +63,10 @@ describe("直訳語", () => {
     expect(hitIds(literalRules, text)).toContain(id)
   })
 
-  test("直訳語の規則は 10 本で、規則の id は重複しない", () => {
+  test("直訳語の規則は 11 本で、規則の id は重複しない", () => {
     const ids = rules.map((r) => r.id)
     expect(new Set(ids).size).toBe(ids.length)
-    expect(literalRules).toHaveLength(10)
+    expect(literalRules).toHaveLength(11)
     expect(literalRules.map((r) => r.id)).toEqual(
       expect.arrayContaining(["literal:段", "literal:契機", "literal:節"])
     )
@@ -107,7 +107,12 @@ describe("直訳語", () => {
     "ぎこちない節もある",
     "節々が痛い",
     "お節料理",
-    "かつお節を削る"
+    "かつお節を削る",
+    "製品を出荷する",
+    "本日の出荷は30件です",
+    "出荷判定を通す",
+    "出荷の記録に残す",
+    "変更を反映した製品を出荷する"
   ])("慣用の語「%s」は違反にしない", (text) => {
     expect(hitIds(literalRules, text), text).toEqual([])
   })
@@ -118,7 +123,10 @@ describe("直訳語", () => {
     ["literal:節", "その節で述べた"],
     ["literal:節", "その節に書いた"],
     ["literal:節", "次の節で述べる"],
-    ["literal:根", "システムの根を確認する"]
+    ["literal:根", "システムの根を確認する"],
+    ["literal:出荷", "変更は小さく刻んで出荷する"],
+    ["literal:出荷", "機能の出荷を2回に分ける"],
+    ["literal:出荷", "修正を今週中に出荷します"]
   ])("%s は「%s」で違反のまま残る", (id, text) => {
     expect(hitIds(literalRules, text)).toContain(id)
   })

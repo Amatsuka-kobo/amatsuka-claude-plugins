@@ -353,6 +353,9 @@ def verdict(target, before, after):
         text += "、改善" if m >= 0 else "、後退"
     if m < 0 and target.get("note"):
         text += f"。{target['note']}"
+    # open は、届かないことを受け入れていない目安に付ける。note と違い、直す対象として残っていることを示す
+    if m < 0 and target.get("open"):
+        text += f"。未解決: {target['open']}"
     return text
 
 
@@ -511,6 +514,8 @@ def self_check():
     assert verdict(low, 4, 4.3) == "届いた(余裕 0.70)"
     assert verdict(low, 4, 6) == "届かない(不足 1.00)、後退。現状のままと決定済み"
     assert verdict(low, 6, 4) == "届いた(余裕 1.00)、改善" and verdict(low, None, None) == "測れない"
+    unresolved = {"metric": "share", "op": "以下", "value": 5, "open": "30 本のうち 24 本"}
+    assert verdict(unresolved, 6, 6) == "届かない(不足 1.00)。未解決: 30 本のうち 24 本" and verdict(unresolved, 6, 4) == "届いた(余裕 1.00)、改善"
     assert [goal(low), goal({"metric": "in_range", "op": "以下", "value": 0}), goal({"metric": "touten", "op": "以下", "value": 2.44}),
             goal({"metric": "per100", "op": "以下", "value": 5})] == ["5% 以下", "無い", "2.44 以下", "100 本に 5 件以下"]
     pending = {"id": "t", "metric": "touten"}
