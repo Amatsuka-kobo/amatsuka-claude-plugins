@@ -321,7 +321,9 @@ function htmlBlocks(text) {
   return blocks;
 }
 function isDisciplineFile(src) {
-  return /(^|[\\/])references[\\/]discipline\.md$/.test(src.path);
+  return /(^|[\\/])native-japanese([\\/][^\\/]+)?[\\/]references[\\/]discipline\.md$/.test(
+    src.path
+  );
 }
 function hasIgnoreMarker(src) {
   const lang = langOf(src);

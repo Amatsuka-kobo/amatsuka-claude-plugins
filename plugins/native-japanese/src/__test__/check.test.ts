@@ -272,13 +272,15 @@ test("ignore-file の目印を持つファイルでは何も出さない", () =>
   ).toBe("")
 })
 
-test("references/discipline.md への書き込みは、違反があっても差し戻さない", () => {
+test("native-japanese/references/discipline.md への書き込みは、違反があっても差し戻さない", () => {
   const text = "時間を短縮することができる。大切なのは速さだ。\n"
-  fs.mkdirSync(path.join(work, "references"), { recursive: true })
-  const p = write(path.join("references", "discipline.md"), text)
+  const own = path.join("native-japanese", "references")
+  fs.mkdirSync(path.join(work, own), { recursive: true })
+  const p = write(path.join(own, "discipline.md"), text)
   expect(run(writeInput(p, text))).toBe("")
-  // 対照: 同じディレクトリの別のファイルは検査する
-  const q = write(path.join("references", "other.md"), text)
+  // 対照: プラグインの外にある同名のファイルは検査する
+  fs.mkdirSync(path.join(work, "references"), { recursive: true })
+  const q = write(path.join("references", "discipline.md"), text)
   block(run(writeInput(q, text)))
 })
 

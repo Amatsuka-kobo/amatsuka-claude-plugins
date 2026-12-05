@@ -355,7 +355,7 @@ describe("isDisciplineFile", () => {
   test.each([
     "plugins/native-japanese/references/discipline.md",
     "/home/u/.claude/plugins/cache/m/native-japanese/0.2.7-dev/references/discipline.md",
-    "references/discipline.md",
+    "native-japanese/references/discipline.md",
     "C:\\plugins\\native-japanese\\references\\discipline.md"
   ])("%s は真", (path) => {
     expect(isDisciplineFile({ path, text: "" })).toBe(true)
@@ -363,7 +363,9 @@ describe("isDisciplineFile", () => {
 
   test.each([
     "plugins/native-japanese/references/reminder.md",
-    "discipline.md",
+    "references/discipline.md",
+    "docs/references/discipline.md",
+    "native-japanese/a/b/references/discipline.md",
     "xreferences/discipline.md",
     "references/discipline.md.bak"
   ])("%s は偽", (path) => {
