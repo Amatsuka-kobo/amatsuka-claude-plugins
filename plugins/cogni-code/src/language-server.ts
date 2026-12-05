@@ -1,11 +1,11 @@
 import { type ChildProcess, spawn } from "node:child_process"
 import { realpathSync } from "node:fs"
 import path from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { pathToFileURL } from "node:url"
 import type { ServerCapabilities } from "vscode-languageserver-protocol"
 import type { ServerDefinition } from "./config.js"
 import { JsonRpcConnection, JsonRpcError, METHOD_NOT_FOUND } from "./jsonrpc.js"
-import { readRegularFile } from "./read-file.js"
+import { localFileOf, readRegularFile } from "./read-file.js"
 import type { Timings } from "./timings.js"
 import { WindowsTreeKill } from "./tree-kill.js"
 
@@ -785,9 +785,10 @@ export class LanguageServer {
     if (file === undefined) {
       try {
         // 通知の uri は、リンクを通るパスのことがある。文書と照合できるよう、実体のパスに直す
-        file = realpathSync(fileURLToPath(uri))
+        const local = localFileOf(uri, this.root)
+        file = local === undefined ? "" : realpathSync(local)
       } catch {
-        // file: でない uri と、消えたファイル
+        // 消えたファイル
         file = ""
       }
       // 言語サーバーが多数の uri を送っても、増え続けないようにする

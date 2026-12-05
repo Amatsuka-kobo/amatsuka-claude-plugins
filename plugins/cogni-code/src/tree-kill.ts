@@ -77,6 +77,7 @@ export class WindowsTreeKill {
       return
     }
     this.running = killer
+    let timer: NodeJS.Timeout | undefined
     /** taskkill が終わった。働かなかったなら、相手のプロセスだけを止める。子プロセスは残る */
     const done = (worked: boolean) => {
       clearTimeout(timer)
@@ -86,7 +87,7 @@ export class WindowsTreeKill {
       if (!worked) this.stopTargetOnly()
     }
     // 終わらない taskkill を残さない。プロセスの終了を妨げないように、unref する
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       done(false)
       killer.kill()
     }, this.timeoutMs)
