@@ -27,10 +27,10 @@ const npmCli = path.join(
   "npm-cli.js"
 )
 
-type Descendant = { pid: number; commandLine: string }
+type Process = { pid: number; parent: number; commandLine: string }
 
-/** pid のプロセスの、子孫の pid とコマンドライン。PowerShell で、親の pid から引く */
-function descendants(pid: number): Descendant[] {
+/** 動いているプロセスの、pid・親の pid・コマンドライン。PowerShell で取る */
+function processes(): Process[] {
   const out = execFileSync(
     path.join(
       process.env.SystemRoot ?? "C:\\Windows",
@@ -47,34 +47,31 @@ function descendants(pid: number): Descendant[] {
     ],
     { encoding: "utf8", timeout: 60000 }
   )
-  const children = new Map<number, Descendant[]>()
+  const found: Process[] = []
   for (const row of out.split(/\r?\n/)) {
-    const [child, parent, ...rest] = row.trim().split(" ")
-    const childPid = Number(child)
-    const parentPid = Number(parent)
-    if (!Number.isInteger(childPid) || !Number.isInteger(parentPid)) continue
-    children.set(parentPid, [
-      ...(children.get(parentPid) ?? []),
-      { pid: childPid, commandLine: rest.join(" ") }
-    ])
+    const [pid, parent, ...rest] = row.trim().split(" ")
+    if (!Number.isInteger(Number(pid)) || !Number.isInteger(Number(parent)))
+      continue
+    found.push({
+      pid: Number(pid),
+      parent: Number(parent),
+      commandLine: rest.join(" ")
+    })
   }
-  const found: Descendant[] = []
+  return found
+}
+
+/** pid のプロセスの、子孫 */
+function descendants(pid: number): Process[] {
+  const all = processes()
+  const found: Process[] = []
   const queue = [pid]
   for (let next = queue.shift(); next !== undefined; next = queue.shift())
-    for (const child of children.get(next) ?? []) {
+    for (const child of all.filter((p) => p.parent === next)) {
       found.push(child)
       queue.push(child.pid)
     }
   return found
-}
-
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
 }
 
 async function until(cond: () => boolean, ms: number): Promise<boolean> {
@@ -142,24 +139,27 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
     started.push(server)
     expect(server.hasExited).toBe(false)
     expect(server.capabilities.hoverProvider).toBeTruthy()
-    // 言語サーバーは、tsserver を子プロセスとして起動する。tsserver が現れるまで待つ。その間に見えた子孫を、全部覚える
+    // 言語サーバーは、tsserver を子プロセスとして起動する。tsserver が現れるまで待つ
     const pid = server.pid ?? 0
-    const seen = new Map<number, string>()
-    const isTsserver = (commandLine: string) => /tsserver/i.test(commandLine)
+    const isTsserver = (p: Process) => /tsserver/i.test(p.commandLine)
+    let children: Process[] = []
     await until(() => {
-      for (const child of descendants(pid))
-        seen.set(child.pid, child.commandLine)
-      return [...seen.values()].some(isTsserver)
+      children = descendants(pid)
+      return children.some(isTsserver)
     }, 60000)
-    const tsservers = [...seen].filter(([, commandLine]) =>
-      isTsserver(commandLine)
-    )
-    expect(tsservers.length, [...seen.values()].join("\n")).toBeGreaterThan(0)
+    expect(
+      children.filter(isTsserver).length,
+      children.map((p) => p.commandLine).join("\n")
+    ).toBeGreaterThan(0)
     await server.stop()
     expect(server.hasExited).toBe(true)
-    // 止めた後に、tsserver を含む、見えた子孫が残らない
-    await until(() => ![...seen.keys()].some(alive), 10000)
-    expect([...seen].filter(([child]) => alive(child))).toEqual([])
+    // 止めた後に、このワークスペースのプロセスが、1つも残らない。
+    // コマンドラインに、一時ディレクトリの名前を含むプロセスを数える。親子の関係が切れたプロセスも、見つかる
+    const marker = path.basename(root)
+    const leftovers = () =>
+      processes().filter((p) => p.commandLine.includes(marker))
+    await until(() => leftovers().length === 0, 15000)
+    expect(leftovers().map((p) => p.commandLine)).toEqual([])
     // 強制的に終了した後も、同じワークスペースで起動し直せる
     const again = await LanguageServer.start(
       definition,

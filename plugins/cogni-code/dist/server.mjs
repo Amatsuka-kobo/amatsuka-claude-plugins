@@ -37879,7 +37879,7 @@ function findOnPath(command, searchPath, isFile = isRegularFile, extensions = EX
 __name(findOnPath, "findOnPath");
 var NAME = "[A-Za-z0-9._@~+ -]+";
 var TARGET = String.raw`(${NAME}(?:\\${NAME})*)`;
-var NODE_PATH = String.raw`[^"%!^&|<>\u0000-\u001f\u007f-\u009f  �]*`;
+var NODE_PATH = String.raw`[^"%!^&|<>\u0000-\u001f\u007f-\u009f\u2028\u2029\ufffd]*`;
 var MAX_SHIM_LINE = 4e3;
 var line = /* @__PURE__ */ __name((source) => new RegExp(`^${source}$`), "line");
 var NPM_SHIM = [
@@ -37918,7 +37918,8 @@ var PNPM_SHIM = [
 function shimTarget(text2) {
   const lines = text2.split(/\r?\n/);
   while (lines.at(-1) === "") lines.pop();
-  if (lines.some((l) => l.length > MAX_SHIM_LINE)) return void 0;
+  if (lines.some((l) => Buffer.byteLength(l, "utf8") > MAX_SHIM_LINE))
+    return void 0;
   for (const shim of [NPM_SHIM, PNPM_SHIM]) {
     if (shim.length !== lines.length) continue;
     const matches = shim.map((pattern, index) => pattern.exec(lines[index]));

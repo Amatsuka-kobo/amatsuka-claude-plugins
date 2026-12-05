@@ -92,9 +92,12 @@ const TARGET = String.raw`(${NAME}(?:\\${NAME})*)`
  * 値を抜け出す引用符と、変数の展開と、cmd.exe の記号は、通さない。制御文字と、行の区切りになる文字も、通さない。
  * cmd.exe は、Ctrl-Z を改行として読む。利用者の名前などの、ASCII でない文字は、通す
  */
-const NODE_PATH = String.raw`[^"%!^&|<>\u0000-\u001f\u007f-\u009f  �]*`
+const NODE_PATH = String.raw`[^"%!^&|<>\u0000-\u001f\u007f-\u009f\u2028\u2029\ufffd]*`
 
-/** 1行の上限。cmd.exe の1行は、8191文字までである。超えた分がどう実行されるかを、確かめていない */
+/**
+ * 1行の上限。UTF-8 のバイトで数える。cmd.exe の1行は、8191文字までと知られている。
+ * cmd.exe が1バイトのコードページで読むと、1バイトが1文字になる。超えた分がどう実行されるかを、確かめていない
+ */
 const MAX_SHIM_LINE = 4000
 
 const line = (source: string): RegExp => new RegExp(`^${source}$`)
@@ -149,7 +152,8 @@ const PNPM_SHIM = [
 export function shimTarget(text: string): string | undefined {
   const lines = text.split(/\r?\n/)
   while (lines.at(-1) === "") lines.pop()
-  if (lines.some((l) => l.length > MAX_SHIM_LINE)) return undefined
+  if (lines.some((l) => Buffer.byteLength(l, "utf8") > MAX_SHIM_LINE))
+    return undefined
   for (const shim of [NPM_SHIM, PNPM_SHIM]) {
     if (shim.length !== lines.length) continue
     const matches = shim.map((pattern, index) => pattern.exec(lines[index]))
@@ -208,7 +212,7 @@ export function planWindowsLaunch(
     if (found === undefined) return { failure: "not-found", detail: command }
     file = found
   }
-  // Windows は、開く前に、パスの . と .. を畳み、名前の末尾のドットと空白を削る。畳んだ後の名前で見る
+  // Windows は、開く前に、パスの . と .. を畳み、名前の末尾のドットと空白を削ると推定する。畳んだ後の名前で見る
   const script = win32.resolve(root, file)
   if (!/\.(?:cmd|bat)[. ]*$/i.test(script)) return { file, args: [] }
   const text = io.readText(script)

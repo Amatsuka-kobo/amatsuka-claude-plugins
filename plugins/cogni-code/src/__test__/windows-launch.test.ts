@@ -164,7 +164,18 @@ describe("shimTarget", () => {
   })
 
   test("長すぎる行のある .cmd は、読まない", () => {
-    // cmd.exe の1行は、8191文字までである
+    // cmd.exe の1行は、8191文字までである。長さは、UTF-8 のバイトで数える。
+    // cmd.exe が1バイトのコードページで読むと、1バイトが1文字になる
+    expect(
+      shimTarget(
+        PNPM_SHIM.replaceAll("D:\\a\\repo", `D:\\${"あ".repeat(2000)}`)
+      )
+    ).toBeUndefined()
+    expect(
+      shimTarget(
+        PNPM_SHIM.replaceAll("D:\\a\\repo", `D:\\${"あ".repeat(1000)}`)
+      )
+    ).toBe("..\\typescript\\bin\\tsc")
     expect(
       shimTarget(PNPM_SHIM.replaceAll("D:\\a\\repo", `D:\\${"a".repeat(5000)}`))
     ).toBeUndefined()
@@ -372,6 +383,20 @@ describe("planWindowsLaunch", () => {
       )
       expect("failure" in plan, command).toBe(true)
     }
+  })
+
+  test("畳むと .cmd になるパスは、畳んだ後の .cmd を読んで、node で起動する", () => {
+    expect(
+      planWindowsLaunch(
+        "C:\\npm\\semver.cmd\\a\\..",
+        PATH,
+        ROOT,
+        io({ "C:\\npm\\semver.cmd": NPM_SHIM, "C:\\node\\node.exe": "" })
+      )
+    ).toEqual({
+      file: "C:\\node\\node.exe",
+      args: ["C:\\semver\\bin\\semver.js"]
+    })
   })
 
   test("見つからなければ not-found", () => {
