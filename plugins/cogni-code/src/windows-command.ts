@@ -44,6 +44,17 @@ const EXECUTABLES = [".com", ".exe"]
 const LAUNCHABLES = [".com", ".exe", ".bat", ".cmd"]
 
 /**
+ * Windows の PATH の値を、探す場所の一覧にする。引用符で囲まれた要素は、引用符を外す。
+ * ドライブと区切りで始まる要素と、区切り2つで始まる要素だけを残す。ほかは、カレントディレクトリやカレントドライブで、指す先が変わる
+ */
+export function windowsPathEntries(value: string): string[] {
+  return value
+    .split(win32.delimiter)
+    .map((entry) => entry.replace(/^"(.*)"$/, "$1"))
+    .filter(isFixed)
+}
+
+/**
  * 名前だけのコマンドを、探す場所の順に探し、見つけた実行ファイルの絶対パスを返す。無ければ undefined。
  * 絶対パスでない探す場所は、使わない。名前でない文字列は、探さない
  */
@@ -69,27 +80,79 @@ export function findOnPath(
   return undefined
 }
 
-/** node でスクリプトを起動する行。先頭は、npm の台本が付ける決まった前置きか、@ か、何も無い */
-const SHIM_LAUNCH =
-  /^(?:@|endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & )?(?:"%_prog%"|"%~dp0\\node\.exe"|"%dp0%\\node\.exe"|node)\s+"%(?:~dp0|dp0%)\\([^"%]+)"\s+%\*$/
+/**
+ * スクリプトの相対パス。.cmd のあるディレクトリから、名前をたどる形だけを通す。
+ * 区切りで始まるパスと、ドライブを含むパスは、cmd.exe が文字をつないだ結果と、違う場所として解決される。
+ * 変数の展開(% と !)、cmd.exe の記号、ASCII でない文字も、通さない。cmd.exe は、コンソールのコードページで読む
+ */
+const NAME = "[A-Za-z0-9._@~+ -]+"
+const TARGET = String.raw`(${NAME}(?:\\${NAME})*)`
+/** pnpm の .cmd が NODE_PATH に設定する値。読まずに通す。値を抜け出す引用符と、変数の展開と、cmd.exe の記号は、通さない */
+const NODE_PATH = '[^"%!^&|<>]*'
+
+const line = (source: string): RegExp => new RegExp(`^${source}$`)
+
+/** npm が作る .cmd の全体。GitHub Actions の Windows のランナーで、npm 11 が作ったものである(2026-12-06) */
+const NPM_SHIM = [
+  "@ECHO off",
+  "GOTO start",
+  ":find_dp0",
+  "SET dp0=%~dp0",
+  String.raw`EXIT \/b`,
+  ":start",
+  "SETLOCAL",
+  "CALL :find_dp0",
+  "",
+  String.raw`IF EXIST "%dp0%\\node\.exe" \(`,
+  String.raw`SET "_prog=%dp0%\\node\.exe"`,
+  String.raw`\) ELSE \(`,
+  'SET "_prog=node"',
+  String.raw`SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  String.raw`\)`,
+  "",
+  String.raw`endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & "%_prog%" {2}"%dp0%\\${TARGET}" %\*`
+].map(line)
+
+/** pnpm が作る .cmd の全体。同じランナーで、pnpm 12 が作ったものである */
+const PNPM_SHIM = [
+  "@SETLOCAL",
+  String.raw`@IF NOT DEFINED NODE_PATH \(`,
+  `@SET "NODE_PATH=${NODE_PATH}"`,
+  String.raw`\) ELSE \(`,
+  `@SET "NODE_PATH=${NODE_PATH};%NODE_PATH%"`,
+  String.raw`\)`,
+  String.raw`@IF EXIST "%~dp0\\node\.exe" \(`,
+  String.raw`"%~dp0\\node\.exe" {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\) ELSE \(`,
+  String.raw`@SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  String.raw`node {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\)`
+].map(line)
 
 /**
- * npm・pnpm・yarn が作る .cmd が、node で起動するスクリプトのパスを返す。.cmd のあるディレクトリからの相対である。
+ * npm と pnpm が作る .cmd が、node で起動するスクリプトのパスを返す。.cmd のあるディレクトリからの相対である。
  * .cmd と .bat は、シェルを通さないと起動できない。シェルを通すと、引数の記号が、別のコマンドとして実行され得る。
- * 台本を読み、指すスクリプトを node で直接起動する。
- * 引数を受け渡す行(%* を含む行)が、どれも「node で、同じスクリプトを、引数をそのまま付けて起動する」形のときだけ返す。
- * 台本が足す引数や、続けて実行するコマンドがあれば、返さない。承認のダイアログに出ないものを、起動に混ぜない
+ * .cmd を読み、指すスクリプトを、node で直接起動する。
+ * .cmd の全体が、実測した形と、行ごとに一致するときだけ返す。1行でも違えば、返さない。
+ * cmd.exe で実行した場合と、起動するものを食い違わせない。承認のダイアログに出ないものを、起動に混ぜない
  */
 export function shimTarget(text: string): string | undefined {
+  // 行の前後の、空白とタブだけを除く。BOM は除かない。BOM が付くと、cmd.exe は先頭の行を実行できない
   const lines = text
     .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.includes("%*"))
-  const targets = new Set<string | undefined>(
-    lines.map((line) => SHIM_LAUNCH.exec(line)?.[1])
-  )
-  if (targets.size !== 1) return undefined
-  return [...targets][0]
+    .map((l) => l.replace(/^[ \t]+|[ \t]+$/g, ""))
+  while (lines.at(-1) === "") lines.pop()
+  for (const shim of [NPM_SHIM, PNPM_SHIM]) {
+    if (shim.length !== lines.length) continue
+    const matches = shim.map((pattern, index) => pattern.exec(lines[index]))
+    if (matches.some((match) => match === null)) continue
+    // pnpm の .cmd は、起動の行が2つある。指すスクリプトが食い違えば、返さない
+    const targets = new Set(
+      matches.flatMap((match) => (match?.[1] === undefined ? [] : [match[1]]))
+    )
+    if (targets.size === 1) return [...targets][0]
+  }
+  return undefined
 }
 
 /** 台本として読む上限。パッケージマネージャーの .cmd は、数百バイトである */
@@ -136,7 +199,8 @@ export function planWindowsLaunch(
     if (found === undefined) return { failure: "not-found", detail: command }
     file = found
   }
-  if (!/\.(?:cmd|bat)$/i.test(file)) return { file, args: [] }
+  // Windows は、ファイルの名前の末尾のドットと空白を削る
+  if (!/\.(?:cmd|bat)[. ]*$/i.test(file)) return { file, args: [] }
   const script = win32.resolve(root, file)
   const text = io.readText(script)
   if (text === undefined) return { failure: "not-found", detail: command }
@@ -144,7 +208,7 @@ export function planWindowsLaunch(
   if (target === undefined)
     return {
       failure: "unsupported-script",
-      detail: `${script} は、npm・pnpm・yarn が作る形の .cmd ではない。.cmd と .bat は、シェルを通さずに起動できない。指している実行ファイルかスクリプトを、コマンドに書く`
+      detail: `${script} は、npm か pnpm が作る形の .cmd ではない。.cmd と .bat は、シェルを通さずに起動できない。指している実行ファイルかスクリプトを、コマンドに書く`
     }
   const dir = win32.dirname(script)
   const beside = win32.join(dir, "node.exe")
@@ -152,5 +216,6 @@ export function planWindowsLaunch(
     ? beside
     : findOnPath("node", searchPath, io.isFile)
   if (node === undefined) return { failure: "not-found", detail: "node" }
-  return { file: node, args: [win32.resolve(dir, target)] }
+  // cmd.exe と同じく、.cmd のあるディレクトリに、相対パスをつなぐ
+  return { file: node, args: [win32.join(dir, target)] }
 }

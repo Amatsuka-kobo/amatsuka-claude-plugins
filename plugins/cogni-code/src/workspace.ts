@@ -1,7 +1,11 @@
 import { execFile } from "node:child_process"
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
-import { findOnPath, isRegularFile } from "./windows-command.js"
+import {
+  findOnPath,
+  isRegularFile,
+  windowsPathEntries
+} from "./windows-command.js"
 
 export class WorkspaceError extends Error {}
 
@@ -27,7 +31,7 @@ export function gitCommandFor(
   isFile?: (file: string) => boolean
 ): string | undefined {
   if (platform !== "win32") return "git"
-  return findOnPath("git", pathEnv.split(path.win32.delimiter), isFile)
+  return findOnPath("git", windowsPathEntries(pathEnv), isFile)
 }
 
 /**

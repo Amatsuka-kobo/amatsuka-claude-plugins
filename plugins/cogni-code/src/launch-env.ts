@@ -1,5 +1,5 @@
 import { posix, win32 } from "node:path"
-import { isFixed } from "./windows-command.js"
+import { windowsPathEntries } from "./windows-command.js"
 
 type Env = Record<string, string | undefined>
 
@@ -26,11 +26,10 @@ export function launchEnv(options: {
   for (const source of [processEnv, definitionEnv ?? {}])
     for (const [name, value] of Object.entries(source))
       merged.set(windows ? name.toUpperCase() : name, [name, value])
-  const paths = (merged.get("PATH")?.[1] ?? "")
-    .split(windows ? win32.delimiter : posix.delimiter)
-    // Windows の PATH の要素は、引用符で囲める
-    .map((entry) => (windows ? entry.replace(/^"(.*)"$/, "$1") : entry))
-    .filter((entry) => (windows ? isFixed(entry) : entry.startsWith("/")))
+  const value = merged.get("PATH")?.[1] ?? ""
+  const paths = windows
+    ? windowsPathEntries(value)
+    : value.split(posix.delimiter).filter((entry) => entry.startsWith("/"))
   // 要素が残らないと、PATH が空になり、カレントディレクトリから探される。node のあるディレクトリを入れる。
   // node_modules/.bin のスクリプトが node を見つけるためにも要る
   if (paths.length === 0) paths.push(execDir)

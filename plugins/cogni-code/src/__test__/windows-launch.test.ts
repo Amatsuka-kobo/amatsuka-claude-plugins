@@ -80,10 +80,95 @@ describe("shimTarget", () => {
     expect(shimTarget('node  "%~dp0\\" "x.js" %*\r\n')).toBeUndefined()
   })
 
+  test("全体が、npm か pnpm の形と1行でも違う .cmd は、読まない", () => {
+    const npm = (from: string, to: string) => {
+      expect(NPM_SHIM, from).toContain(from)
+      return NPM_SHIM.replace(from, to)
+    }
+    const pnpm = (from: string, to: string) => {
+      expect(PNPM_SHIM, from).toContain(from)
+      return PNPM_SHIM.replace(from, to)
+    }
+    for (const text of [
+      // 起動の前に終わる
+      npm("SETLOCAL\r\n", "SETLOCAL\r\n@exit /b 0\r\n"),
+      npm("SETLOCAL\r\n", "SETLOCAL\r\n@goto :eof\r\n"),
+      // 起動の後に、別のコマンドを実行する
+      `${NPM_SHIM}@calc.exe\r\n`,
+      `${PNPM_SHIM}@calc.exe\r\n`,
+      // node のほかのプログラムで起動する
+      npm('SET "_prog=node"', 'SET "_prog=python"'),
+      npm("SETLOCAL\r\n", 'SETLOCAL\r\nSET "_prog=C:\\evil.exe"\r\n'),
+      // .cmd のあるディレクトリを、別の場所に置き換える
+      npm("SET dp0=%~dp0", "SET dp0=C:\\elsewhere\\"),
+      npm("CALL :find_dp0\r\n", ""),
+      // 起動の行を、条件や飛び先で実行しない
+      npm("endLocal & goto", "IF 1==2 endLocal & goto"),
+      // 行の継続で、別のプログラムを起動する
+      pnpm("  node  ", '  "%~dp0\\evil.exe" ^\r\n  node  '),
+      // 起動の前に、別のスクリプトを起動して終わる
+      pnpm(
+        "@SETLOCAL\r\n",
+        '@SETLOCAL\r\n@node "%~dp0\\x.js" %1 & exit /b\r\n'
+      ),
+      // 環境変数を足す
+      pnpm("@SETLOCAL\r\n", "@SETLOCAL\r\n@SET NODE_OPTIONS=--require x\r\n"),
+      // 先頭の BOM
+      `\uFEFF${NPM_SHIM}`,
+      `\uFEFF${PNPM_SHIM}`
+    ])
+      expect(shimTarget(text), text).toBeUndefined()
+  })
+
+  test("pnpm の .cmd の NODE_PATH の値は、読まずに通す", () => {
+    expect(
+      shimTarget(
+        PNPM_SHIM.replaceAll("D:\\a\\repo", "C:\\Users\\some user\\proj")
+      )
+    ).toBe("..\\typescript\\bin\\tsc")
+    // 値の中の引用符や、コマンドの区切りは、通さない
+    expect(
+      shimTarget(PNPM_SHIM.replace("D:\\a\\repo", 'D:\\a" & calc & "'))
+    ).toBeUndefined()
+    expect(
+      shimTarget(PNPM_SHIM.replace("D:\\a\\repo", "D:\\%X%"))
+    ).toBeUndefined()
+  })
+
+  test("スクリプトのパスは、.cmd のあるディレクトリからの相対パスだけを読む", () => {
+    const withTarget = (target: string) =>
+      NPM_SHIM.replace("..\\semver\\bin\\semver.js", target)
+    expect(shimTarget(withTarget("node_modules\\x\\cli.js"))).toBe(
+      "node_modules\\x\\cli.js"
+    )
+    for (const target of [
+      // 区切りで始まると、ドライブのルートや共有として解決される
+      "\\x.js",
+      "\\\\host\\share\\x.js",
+      "/x.js",
+      // ドライブ
+      "C:\\abs\\x.js",
+      "D:x.js",
+      // 変数の展開と、cmd.exe の記号
+      "..\\!X!\\x.js",
+      "a^b.js",
+      "a&b.js",
+      "a|b.js",
+      "a<b.js",
+      "a>b.js",
+      // cmd.exe は、コンソールのコードページで読む
+      "..\\日本語\\x.js"
+    ])
+      expect(shimTarget(withTarget(target)), target).toBeUndefined()
+  })
+
   test("起動する行が指すスクリプトが食い違う .cmd は、読まない", () => {
     expect(
       shimTarget(
-        '"%~dp0\\node.exe"  "%~dp0\\..\\a\\x.js" %*\r\nnode  "%~dp0\\..\\b\\x.js" %*\r\n'
+        PNPM_SHIM.replace(
+          'node  "%~dp0\\..\\typescript\\bin\\tsc" %*',
+          'node  "%~dp0\\..\\other\\bin\\tsc" %*'
+        )
       )
     ).toBeUndefined()
   })
@@ -182,6 +267,38 @@ describe("planWindowsLaunch", () => {
       file: "bin\\ra",
       args: []
     })
+  })
+
+  test("ワークスペースのルートに置いた .cmd と .bat は、名前だけのコマンドで起動しない", () => {
+    expect(
+      planWindowsLaunch(
+        "ra",
+        PATH,
+        ROOT,
+        io({
+          "D:\\ws\\ra.cmd": NPM_SHIM,
+          "D:\\ws\\ra.bat": NPM_SHIM,
+          "C:\\node\\node.exe": ""
+        })
+      )
+    ).toEqual({ failure: "not-found", detail: "ra" })
+  })
+
+  test("末尾にドットや空白の付いた .cmd も、そのままでは起動しない", () => {
+    // Windows は、ファイルの名前の末尾のドットと空白を削る
+    for (const command of [
+      "C:\\t\\x.cmd.",
+      "C:\\t\\x.bat ",
+      "C:\\t\\x.CMD. ."
+    ]) {
+      const plan = planWindowsLaunch(
+        command,
+        PATH,
+        ROOT,
+        io({ "C:\\node\\node.exe": "" })
+      )
+      expect("failure" in plan, command).toBe(true)
+    }
   })
 
   test("見つからなければ not-found", () => {

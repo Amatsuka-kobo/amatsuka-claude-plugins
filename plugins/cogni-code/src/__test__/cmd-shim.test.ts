@@ -27,6 +27,58 @@ const npmCli = path.join(
   "npm-cli.js"
 )
 
+/** pid のプロセスの、子孫の pid。PowerShell で、親の pid から引く */
+function descendants(pid: number): number[] {
+  const out = execFileSync(
+    path.join(
+      process.env.SystemRoot ?? "C:\\Windows",
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe"
+    ),
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'
+    ],
+    { encoding: "utf8", timeout: 60000 }
+  )
+  const children = new Map<number, number[]>()
+  for (const row of out.split(/\r?\n/)) {
+    const [child, parent] = row.trim().split(" ").map(Number)
+    if (!Number.isInteger(child) || !Number.isInteger(parent)) continue
+    children.set(parent, [...(children.get(parent) ?? []), child])
+  }
+  const found: number[] = []
+  const queue = [pid]
+  for (let next = queue.shift(); next !== undefined; next = queue.shift())
+    for (const child of children.get(next) ?? []) {
+      found.push(child)
+      queue.push(child)
+    }
+  return found
+}
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function until(cond: () => boolean, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms
+  while (!cond()) {
+    if (Date.now() > deadline) return false
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  return true
+}
+
 /** 一時ディレクトリに、npm でパッケージを入れる。node_modules/.bin を返す */
 function npmInstall(...packages: string[]): string {
   const dir = fs.realpathSync.native(
@@ -73,16 +125,39 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
       env: { PATH: [bin, path.dirname(process.execPath)].join(path.delimiter) },
       source: "user"
     }
+    const options = { preferLocalBin: false }
     const server = await LanguageServer.start(
       definition,
       root,
       DEFAULT_TIMINGS,
-      { preferLocalBin: false }
+      options
     )
     started.push(server)
     expect(server.hasExited).toBe(false)
     expect(server.capabilities.hoverProvider).toBeTruthy()
+    // 言語サーバーは、tsserver を子プロセスとして起動する
+    const pid = server.pid ?? 0
+    let children: number[] = []
+    await until(() => {
+      children = descendants(pid)
+      return children.length > 0
+    }, 30000)
+    expect(children.length).toBeGreaterThan(0)
     await server.stop()
     expect(server.hasExited).toBe(true)
+    // 止めた後に、子プロセスが残らない
+    await until(() => !children.some(alive), 10000)
+    expect(children.filter(alive)).toEqual([])
+    // 強制的に終了した後も、同じワークスペースで起動し直せる
+    const again = await LanguageServer.start(
+      definition,
+      root,
+      DEFAULT_TIMINGS,
+      options
+    )
+    started.push(again)
+    expect(again.capabilities.hoverProvider).toBeTruthy()
+    await again.stop()
+    expect(again.hasExited).toBe(true)
   }, 240000)
 })
