@@ -14,6 +14,9 @@ import {
 } from "../language-server.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 
+// Windows では、止めた直後のプロセスが、少しの間ディレクトリを使い続ける。消せるまで、やり直す
+const RM = { recursive: true, force: true, maxRetries: 40, retryDelay: 50 }
+
 const FAKE = fileURLToPath(
   new URL("../testing/fake-language-server.mjs", import.meta.url)
 )
@@ -48,8 +51,7 @@ const dirs: string[] = []
 
 afterEach(async () => {
   await Promise.all(started.splice(0).map((s) => s.stop()))
-  for (const dir of dirs.splice(0))
-    fs.rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, RM)
 })
 
 function mkdir(): string {
@@ -798,7 +800,9 @@ describe("リクエストと停止", () => {
     await server.stop()
     expect(server.hasExited).toBe(true)
     expect(Date.now() - began).toBeGreaterThanOrEqual(T.stopStepMs * 2 - 20)
-    expect(Date.now() - began).toBeLessThan(T.stopStepMs * 3 - 10)
+    // Windows では、taskkill の起動に時間がかかり、次の段階の間に終了する。SIGTERM と SIGKILL の区別も無い
+    const steps = process.platform === "win32" ? 4 : 3
+    expect(Date.now() - began).toBeLessThan(T.stopStepMs * steps - 10)
   })
 })
 

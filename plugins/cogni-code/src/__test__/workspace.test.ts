@@ -5,6 +5,9 @@ import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { resolveWorkspace, runGit, WorkspaceError } from "../workspace.js"
 
+// Windows では、止めた直後のプロセスが、少しの間ディレクトリを使い続ける。消せるまで、やり直す
+const RM = { recursive: true, force: true, maxRetries: 40, retryDelay: 50 }
+
 const GIT_MS = 5000
 const IDENT = [
   "-c",
@@ -53,7 +56,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true })
+  for (const d of tmpDirs) fs.rmSync(d, RM)
 })
 
 describe("resolveWorkspace", () => {
@@ -244,7 +247,7 @@ describe("許可の抜け道", () => {
     const wt = path.join(mkdir(), "wt")
     git(allowed, "worktree", "add", wt)
     // worktree を remove も prune もせずに消し、同じパスに無関係なリポジトリを置く
-    fs.rmSync(wt, { recursive: true, force: true })
+    fs.rmSync(wt, RM)
     fs.mkdirSync(wt)
     git(wt, "init", "-b", "main")
     const file = path.join(wt, "x.ts")

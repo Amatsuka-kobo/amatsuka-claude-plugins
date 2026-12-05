@@ -11,6 +11,9 @@ import { AllCandidatesFailedError } from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { WorkspaceError } from "../workspace.js"
 
+// Windows では、止めた直後のプロセスが、少しの間ディレクトリを使い続ける。消せるまで、やり直す
+const RM = { recursive: true, force: true, maxRetries: 40, retryDelay: 50 }
+
 const FAKE = fileURLToPath(
   new URL("../testing/fake-language-server.mjs", import.meta.url)
 )
@@ -29,8 +32,7 @@ const dirs: string[] = []
 
 afterEach(async () => {
   await Promise.all(contexts.splice(0).map((c) => c.stop()))
-  for (const dir of dirs.splice(0))
-    fs.rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, RM)
 })
 
 function mkdir(): string {

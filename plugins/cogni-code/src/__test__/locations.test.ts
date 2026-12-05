@@ -12,10 +12,12 @@ import {
   readTargets
 } from "../locations.js"
 
+// Windows では、止めた直後のプロセスが、少しの間ディレクトリを使い続ける。消せるまで、やり直す
+const RM = { recursive: true, force: true, maxRetries: 40, retryDelay: 50 }
+
 const dirs: string[] = []
 afterEach(() => {
-  for (const dir of dirs.splice(0))
-    fs.rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, RM)
 })
 
 function mkdir(): string {

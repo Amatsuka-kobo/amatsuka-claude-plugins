@@ -17,6 +17,9 @@ import {
 } from "../approval.js"
 import type { ServerDefinition } from "../config.js"
 
+// Windows では、止めた直後のプロセスが、少しの間ディレクトリを使い続ける。消せるまで、やり直す
+const RM = { recursive: true, force: true, maxRetries: 40, retryDelay: 50 }
+
 const MAIN = "/home/user/repo"
 
 const def = (overrides: Partial<ServerDefinition> = {}): ServerDefinition => ({
@@ -50,7 +53,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, RM)
 })
 
 const readStore = () => JSON.parse(readFileSync(store, "utf8"))
