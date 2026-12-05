@@ -56,10 +56,9 @@ describe("readRegularFile", () => {
     )
   })
 
-  test("機器を指すパスは、読まない", async () => {
-    // Windows では、どのディレクトリの NUL も、NUL デバイスを指す
-    const device =
-      process.platform === "win32" ? path.join(mkdir(), "NUL") : "/dev/null"
+  test("機器を指すパスは、開いた後の検査で拒む", async () => {
+    // Windows のランナーでは、<ディレクトリ>\\NUL は、無いファイルになる。機器は \\\\.\\NUL で指す
+    const device = process.platform === "win32" ? "\\\\.\\NUL" : "/dev/null"
     await expect(readRegularFile(device)).rejects.toThrow(
       "通常のファイルではない"
     )
@@ -114,6 +113,16 @@ describe("readRegularFile", () => {
   describe.skipIf(!canSymlink)(
     "照合の間に、親のディレクトリを差し替える",
     () => {
+      /** 読めた内容。拒まれたら undefined。本物へ戻した後に、本物の内容を返すのは正しい */
+      async function outcome(file: string): Promise<string | undefined> {
+        try {
+          return await readRegularFile(file)
+        } catch (err) {
+          expect(err).toBeInstanceOf(NotRegularFileError)
+          return undefined
+        }
+      }
+
       /** sub を外へのリンクにして始める。restore で、本物のディレクトリへ戻す */
       function swapped(): { file: string; restore: () => void } {
         const dir = mkdir()
@@ -143,9 +152,7 @@ describe("readRegularFile", () => {
           restore()
           return (stat as (...a: unknown[]) => unknown)(...args)
         }) as typeof fsp.stat)
-        await expect(readRegularFile(file)).rejects.toBeInstanceOf(
-          NotRegularFileError
-        )
+        expect(await outcome(file)).not.toBe("secret")
       })
 
       test("番号を比べた後、実体のパスを比べる前に戻しても、リンクの先を読まない", async () => {
@@ -155,46 +162,48 @@ describe("readRegularFile", () => {
           restore()
           return (realpath as (...a: unknown[]) => unknown)(...args)
         }) as typeof fsp.realpath)
-        await expect(readRegularFile(file)).rejects.toBeInstanceOf(
-          NotRegularFileError
-        )
+        expect(await outcome(file)).not.toBe("secret")
       })
     }
   )
 
-  describe("読んでいる間に、ファイルが rename で上書きされる", () => {
-    /** 照合のうち、指定した回の直前に、file を新しい内容のファイルで上書きする */
-    function overwriteOn(file: string, calls: number[]): void {
-      let call = 0
-      let version = 0
-      const stat = fsp.stat.bind(fsp)
-      vi.spyOn(fsp, "stat").mockImplementation(((...args: unknown[]) => {
-        call++
-        if (calls.includes(call)) {
-          version++
-          const next = `${file}.next`
-          fs.writeFileSync(next, `v${version}`)
-          fs.renameSync(next, file)
-        }
-        return (stat as (...a: unknown[]) => unknown)(...args)
-      }) as typeof fsp.stat)
+  // Windows では、開いているファイルを rename で上書きできない(EPERM)
+  describe.skipIf(process.platform === "win32")(
+    "読んでいる間に、ファイルが rename で上書きされる",
+    () => {
+      /** 照合のうち、指定した回の直前に、file を新しい内容のファイルで上書きする */
+      function overwriteOn(file: string, calls: number[]): void {
+        let call = 0
+        let version = 0
+        const stat = fsp.stat.bind(fsp)
+        vi.spyOn(fsp, "stat").mockImplementation(((...args: unknown[]) => {
+          call++
+          if (calls.includes(call)) {
+            version++
+            const next = `${file}.next`
+            fs.writeFileSync(next, `v${version}`)
+            fs.renameSync(next, file)
+          }
+          return (stat as (...a: unknown[]) => unknown)(...args)
+        }) as typeof fsp.stat)
+      }
+
+      test("1度の上書きは、読み直して、新しい内容を返す", async () => {
+        const file = path.join(mkdir(), "a.txt")
+        fs.writeFileSync(file, "v0")
+        // 2回目の照合は、読んだ後の照合である
+        overwriteOn(file, [2])
+        expect(await readRegularFile(file)).toBe("v1")
+      })
+
+      test("読み直しても上書きされたら、拒む", async () => {
+        const file = path.join(mkdir(), "a.txt")
+        fs.writeFileSync(file, "v0")
+        overwriteOn(file, [2, 4])
+        await expect(readRegularFile(file)).rejects.toThrow("別のもの")
+      })
     }
-
-    test("1度の上書きは、読み直して、新しい内容を返す", async () => {
-      const file = path.join(mkdir(), "a.txt")
-      fs.writeFileSync(file, "v0")
-      // 2回目の照合は、読んだ後の照合である
-      overwriteOn(file, [2])
-      expect(await readRegularFile(file)).toBe("v1")
-    })
-
-    test("読み直しても上書きされたら、拒む", async () => {
-      const file = path.join(mkdir(), "a.txt")
-      fs.writeFileSync(file, "v0")
-      overwriteOn(file, [2, 4])
-      await expect(readRegularFile(file)).rejects.toThrow("別のもの")
-    })
-  })
+  )
 
   // macOS と Windows には、開いたものの場所を聞く手段が無く、この競合は残る
   test.skipIf(process.platform !== "linux" || !canSymlink)(
@@ -288,6 +297,8 @@ describe("localFileOf", () => {
     expect(
       localFileOf("file://host/share/x.ts", undefined, false)
     ).toBeUndefined()
+    // \\\\.\\NUL のような、機器を指すパスになる URI
+    expect(localFileOf("file://./NUL", undefined, true)).toBeUndefined()
     expect(localFileOf("file://localhost/C:/a.ts", undefined, true)).toBe(
       "C:\\a.ts"
     )
