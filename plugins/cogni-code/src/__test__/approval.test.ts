@@ -96,7 +96,7 @@ describe("鍵と文面", () => {
   const LINE1 =
     /^承認の前に \.claude\/cogni-code(\.local)?\.json を確認。サーバー: /
   const LINE2 =
-    /^引数 (\d+)件、(絶対パス|相対パス|名前\(node_modules\/\.bin か PATH\))(、\. や \.\. や \/\/ を含む)?。コマンド: /
+    /^引数 (\d+)件、(絶対パス|相対パス|場所の決まらないパス|名前\(node_modules\/\.bin か PATH\))(、\. や \.\. や \/\/ を含む)?。コマンド: /
   const LINE3 =
     /^env (\d+)件、settings (有|無)、initializationOptions (有|無)。キー: /
   // テストのパスは、Linux と macOS の形である。どの OS で実行しても、その規則で分類する
@@ -315,10 +315,15 @@ describe("鍵と文面", () => {
       c,
       { ...c, source: "projectLocal" as const }
     ])
-    for (const overrides of both) {
+    // Linux と macOS の規則と、Windows の規則の両方で確かめる
+    const rules = both.flatMap((c) => [
+      { overrides: c, windows: false },
+      { overrides: c, windows: true }
+    ])
+    for (const { overrides, windows } of rules) {
       const d = def(overrides)
-      const lines = approvalMessage(d).split("\n")
-      const label = JSON.stringify(overrides).slice(0, 80)
+      const lines = approvalMessage(d, windows).split("\n")
+      const label = `${windows} ${JSON.stringify(overrides).slice(0, 80)}`
       expect(lines, label).toHaveLength(6)
       const m1 = LINE1.exec(lines[0])
       const m2 = LINE2.exec(lines[1])
