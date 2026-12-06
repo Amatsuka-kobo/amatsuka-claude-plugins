@@ -6,8 +6,8 @@ import { runGit } from "./workspace.js"
 export type Snapshot = {
   /** HEAD のコミット。コミットの無いリポジトリでは空の文字列 */
   head: string
-  /** 絶対パスから、ファイルの状態の印。存在しないパスは null */
-  paths: Map<string, string | null>
+  /** 絶対パスから更新時刻(ミリ秒)。存在しないパスは null */
+  paths: Map<string, number | null>
   /** paths のうち、HEAD に無いパス。未追跡のファイル、ステージした新しいファイル、名前を変えた先 */
   added: Set<string>
 }
@@ -15,15 +15,10 @@ export type Snapshot = {
 /** 1: 作成、2: 変更、3: 削除。LSP の FileChangeType と同じ値 */
 export type FileChange = { file: string; type: 1 | 2 | 3 }
 
-/**
- * ファイルの状態の印を返す。存在しなければ null。
- * 更新の時刻だけでは、時刻を保ったままの書き換え(touch -r、cp -p、rsync -a)を見落とす。
- * inode の変更の時刻(ctime)は、利用者のプログラムからは戻せない
- */
-async function stampOf(file: string): Promise<string | null> {
+/** 更新時刻を返す。存在しなければ null */
+async function mtimeOf(file: string): Promise<number | null> {
   try {
-    const stat = await lstat(file)
-    return `${stat.mtimeMs}:${stat.ctimeMs}`
+    return (await lstat(file)).mtimeMs
   } catch {
     return null
   }
@@ -148,10 +143,10 @@ export async function takeSnapshot(
       else inHead.add(file)
     }
   }
-  const paths = new Map<string, string | null>()
+  const paths = new Map<string, number | null>()
   await Promise.all(
     listed.map(async (file) => {
-      paths.set(file, await stampOf(file))
+      paths.set(file, await mtimeOf(file))
     })
   )
   // git rm --cached したファイルは、追跡済みの項目と未追跡の項目の両方に挙がる。HEAD にあるので、加えない
@@ -229,9 +224,9 @@ export async function changedFiles(
   const committed = await committedChanges(root, before.head, after.head, gitMs)
   if (!committed) return undefined
   const candidates = new Set<string>(committed.keys())
-  // 一覧に加わったパス、一覧から消えたパス、状態の印が変わったパス
-  for (const [file, stamp] of after.paths)
-    if (!before.paths.has(file) || before.paths.get(file) !== stamp)
+  // 一覧に加わったパス、一覧から消えたパス、更新時刻が変わったパス
+  for (const [file, mtime] of after.paths)
+    if (!before.paths.has(file) || before.paths.get(file) !== mtime)
       candidates.add(file)
   for (const file of before.paths.keys())
     if (!after.paths.has(file)) candidates.add(file)
@@ -253,7 +248,7 @@ export async function changedFiles(
     [...candidates].map(async (file) => {
       const known = after.paths.get(file)
       const exists =
-        known === undefined ? (await stampOf(file)) !== null : known !== null
+        known === undefined ? (await mtimeOf(file)) !== null : known !== null
       const existed = existedBefore(file)
       if (exists) changes.push({ file, type: existed ? 2 : 1 })
       else if (existed) changes.push({ file, type: 3 })

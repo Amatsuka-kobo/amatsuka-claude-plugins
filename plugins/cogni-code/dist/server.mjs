@@ -38448,15 +38448,14 @@ async function isAllowed(root, allowed, gitMs) {
 __name(isAllowed, "isAllowed");
 
 // src/changes.ts
-async function stampOf(file2) {
+async function mtimeOf(file2) {
   try {
-    const stat2 = await lstat(file2);
-    return `${stat2.mtimeMs}:${stat2.ctimeMs}`;
+    return (await lstat(file2)).mtimeMs;
   } catch {
     return null;
   }
 }
-__name(stampOf, "stampOf");
+__name(mtimeOf, "mtimeOf");
 async function seenByGit(root, file2, gitMs) {
   try {
     const listed2 = await runGit(
@@ -38551,7 +38550,7 @@ async function takeSnapshot(root, gitMs) {
   const paths = /* @__PURE__ */ new Map();
   await Promise.all(
     listed2.map(async (file2) => {
-      paths.set(file2, await stampOf(file2));
+      paths.set(file2, await mtimeOf(file2));
     })
   );
   const added = new Set([...notInHead].filter((file2) => !inHead.has(file2)));
@@ -38595,8 +38594,8 @@ async function changedFiles(root, before, after, gitMs) {
   const committed = await committedChanges(root, before.head, after.head, gitMs);
   if (!committed) return void 0;
   const candidates = new Set(committed.keys());
-  for (const [file2, stamp] of after.paths)
-    if (!before.paths.has(file2) || before.paths.get(file2) !== stamp)
+  for (const [file2, mtime] of after.paths)
+    if (!before.paths.has(file2) || before.paths.get(file2) !== mtime)
       candidates.add(file2);
   for (const file2 of before.paths.keys())
     if (!after.paths.has(file2)) candidates.add(file2);
@@ -38610,7 +38609,7 @@ async function changedFiles(root, before, after, gitMs) {
   await Promise.all(
     [...candidates].map(async (file2) => {
       const known = after.paths.get(file2);
-      const exists = known === void 0 ? await stampOf(file2) !== null : known !== null;
+      const exists = known === void 0 ? await mtimeOf(file2) !== null : known !== null;
       const existed = existedBefore(file2);
       if (exists) changes.push({ file: file2, type: existed ? 2 : 1 });
       else if (existed) changes.push({ file: file2, type: 3 });
