@@ -210,20 +210,21 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
     return path.join(dir, "node_modules", ".bin")
   }
 
-  /** PATH の .cmd が指すスクリプトを、node で実行する。pnpm.cmd は、spawn で起動できない */
-  function runShim(name: string, args: string[], cwd: string): void {
-    const found = (process.env.PATH ?? "")
+  /**
+   * PATH の pnpm を、node で実行する。pnpm.cmd は、spawn で起動できない。
+   * ランナーの pnpm.cmd は、npm が作ったもので、スクリプトでなく pnpm.exe を指す。読める形ではない。隣の本体を使う
+   */
+  function runPnpm(args: string[], cwd: string): void {
+    const cli = (process.env.PATH ?? "")
       .split(path.delimiter)
-      .map((dir) => path.join(dir, `${name}.cmd`))
+      .map((dir) => path.join(dir, "node_modules", "pnpm", "bin", "pnpm.mjs"))
       .find((file) => fs.existsSync(file))
-    if (!found) throw new Error(`${name}.cmd が PATH に無い`)
-    const target = shimTarget(fs.readFileSync(found, "utf8"))
-    if (!target) throw new Error(`${found} を読めない`)
-    execFileSync(
-      process.execPath,
-      [path.join(path.dirname(found), target), ...args],
-      { cwd, stdio: "pipe", timeout: 200000 }
-    )
+    if (!cli) throw new Error("pnpm の本体が、PATH の隣に無い")
+    execFileSync(process.execPath, [cli, ...args], {
+      cwd,
+      stdio: "pipe",
+      timeout: 200000
+    })
   }
 
   const PYRIGHT = "pyright@1.1.414"
@@ -237,8 +238,7 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
   test("pnpm で入れた実物の言語サーバーを、起動して、止める", async () => {
     // pnpm の .cmd は、NODE_PATH を設定する。設定せずに、起動できる
     const bin = installWith(
-      (dir) =>
-        runShim("pnpm", ["add", TS_LANGUAGE_SERVER, TYPESCRIPT, PYRIGHT], dir),
+      (dir) => runPnpm(["add", TS_LANGUAGE_SERVER, TYPESCRIPT, PYRIGHT], dir),
       // 一時ディレクトリを、ほかのワークスペースの一部として扱わせない
       { "pnpm-workspace.yaml": "packages: []\n" }
     )
