@@ -973,7 +973,15 @@ describe("同期", () => {
   })
 
   test("51件目を開くと、最も長く使っていない文書に didClose を送る", async () => {
-    const { server, root, log } = await start()
+    // 52件の通知の後の、届いたことを確かめる要求を、短い上限(300ミリ秒)で打ち切らない。Windows のランナーで、打ち切られた
+    const { server, root, log } = await start(
+      [],
+      {},
+      {
+        ...T,
+        requestMs: 10_000
+      }
+    )
     const files = Array.from({ length: 51 }, (_, i) =>
       write(root, `f${i}.txt`, `${i}`)
     )

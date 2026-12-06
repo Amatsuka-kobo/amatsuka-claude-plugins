@@ -52,3 +52,23 @@ attempt("dll search", () => {
   results.realNextToExeFakeInCwd = { status: r.status, out: (r.stdout ?? "").trim() }
   return results
 })
+
+// PATH の pnpm.cmd の形
+attempt("pnpm shim", () => {
+  const found = (process.env.PATH ?? "")
+    .split(path.delimiter)
+    .map((dir) => path.join(dir, "pnpm.cmd"))
+    .filter((file) => fs.existsSync(file))
+  return found.map((file) => ({
+    file,
+    text: fs.readFileSync(file, "utf8"),
+    siblings: fs.readdirSync(path.dirname(file)).slice(0, 40),
+    bin: (() => {
+      try {
+        return fs.readdirSync(path.join(path.dirname(file), "node_modules", "pnpm", "bin"))
+      } catch (err) {
+        return String(err.code)
+      }
+    })()
+  }))
+})
