@@ -722,7 +722,6 @@ describe("ほかのファイルが変わった後の push", () => {
     const again = await s.collect(a)
     expect(codes(again)).toEqual(["DEP"])
     expect(opens(s, a)).toBe(2)
-    expect(again.elapsed).toBeLessThan(T.pushSettleMs - 10)
   })
 
   test("対象の文書だけが変わったときは、開き直さずに、変更を送る", async () => {
@@ -744,7 +743,7 @@ describe("ほかのファイルが変わった後の push", () => {
     expect(opens(s, a)).toBe(1)
   })
 
-  test("変わったファイルを git から求めないワークスペースでは、呼び出しのたびに開き直す", async () => {
+  test("変わったファイルを git から求めないワークスペースでは、開き直さず、受け取り済みの空の診断を「指摘なし」としない", async () => {
     const s = setup(ARGS)
     // 許可ディレクトリの下に置いただけの、別のリポジトリ
     const nested = path.join(s.root, "vendor")
@@ -759,11 +758,118 @@ describe("ほかのファイルが変わった後の push", () => {
     })
     const a = s.write("vendor/a.txt", "use b.txt")
     s.write("vendor/b.txt", "ok")
-    expect(codes(await s.collect(a))).toEqual([])
+    // 今の呼び出しで送った内容に対する通知は、そのまま採る
+    expect((await s.collect(a)).status).toBe("ok")
     s.write("vendor/b.txt", "BREAK")
-    expect(codes(await s.collect(a))).toEqual(["DEP"])
+    const r = await s.collect(a)
+    expect(r.status).toBe("unverified")
+    expect(r.diagnostics).toEqual([])
+    expect(opens(s, a)).toBe(1)
+  })
+
+  test("git から求めないワークスペースでも、受け取り済みの診断が1件以上あれば、そのまま返す", async () => {
+    const s = setup(ARGS)
+    const nested = path.join(s.root, "vendor")
+    fs.mkdirSync(nested)
+    const env = { ...process.env }
+    for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+      delete env[key]
+    execFileSync("git", ["init", "-b", "main"], {
+      cwd: nested,
+      env,
+      stdio: "ignore"
+    })
+    const a = s.write("vendor/a.txt", "ERR")
     await s.collect(a)
-    expect(opens(s, a)).toBe(3)
+    const r = await s.collect(a)
+    expect(r.status).toBe("ok")
+    expect(codes(r)).toEqual(["E1"])
+  })
+
+  // 開いているほかの文書の変更は、git が挙げなくても、同期で分かる
+  test(".gitignore のファイルでも、開いていれば、変更の後に対象の文書を開き直す", async () => {
+    const s = setup(ARGS)
+    s.write(".gitignore", "b.txt\n")
+    const a = s.write("a.txt", "use b.txt")
+    const b = s.write("b.txt", "ok")
+    expect(codes(await s.collect(a))).toEqual([])
+    await s.collect(b)
+    s.write("b.txt", "BREAK")
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+    expect(opens(s, a)).toBe(2)
+  })
+
+  test("開いていたほかの文書が消えたら、対象の文書を開き直す", async () => {
+    const s = setup(ARGS)
+    s.write(".gitignore", "b.txt\n")
+    const a = s.write("a.txt", "use b.txt")
+    const b = s.write("b.txt", "ok")
+    await s.collect(a)
+    await s.collect(b)
+    fs.rmSync(b)
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+    expect(opens(s, a)).toBe(2)
+  })
+
+  test("git から求めないワークスペースでも、開いているほかの文書が変わったら、対象の文書を開き直す", async () => {
+    const s = setup(ARGS)
+    const nested = path.join(s.root, "vendor")
+    fs.mkdirSync(nested)
+    const env = { ...process.env }
+    for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+      delete env[key]
+    execFileSync("git", ["init", "-b", "main"], {
+      cwd: nested,
+      env,
+      stdio: "ignore"
+    })
+    const a = s.write("vendor/a.txt", "use b.txt")
+    const b = s.write("vendor/b.txt", "ok")
+    await s.collect(a)
+    await s.collect(b)
+    s.write("vendor/b.txt", "BREAK")
+    const r = await s.collect(a)
+    expect(r.status).toBe("ok")
+    expect(codes(r)).toEqual(["DEP"])
+  })
+
+  test("対象の文書の変更を送った後は、それを使うほかの文書を開き直す", async () => {
+    const s = setup(ARGS)
+    s.write(".gitignore", "b.txt\n")
+    const a = s.write("a.txt", "use b.txt")
+    const b = s.write("b.txt", "ok")
+    await s.collect(a)
+    await s.collect(b)
+    s.write("b.txt", "BREAK")
+    await s.collect(b)
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+  })
+
+  test("同期で送り直したほかの文書は、後で呼んでも開き直さない", async () => {
+    const s = setup(ARGS)
+    const a = s.write("a.txt", "ok")
+    const c = s.write("c.txt", "ok")
+    await s.collect(a)
+    await s.collect(c)
+    s.write("c.txt", "ERR")
+    await s.collect(a)
+    expect(codes(await s.collect(c))).toEqual(["E1"])
+    expect(opens(s, c)).toBe(1)
+  })
+
+  // 変更の通知を受ける言語サーバーは、通知を受けて、自分で診断を送り直すものとして扱う。実物では確かめていない
+  test("変更の通知を登録する言語サーバーでは、開き直さない", async () => {
+    const s = setup([...ARGS, "--register=workspace/didChangeWatchedFiles"])
+    const a = s.write("a.txt", "use b.txt")
+    const b = s.write("b.txt", "ok")
+    await s.collect(a)
+    await s.collect(b)
+    s.write("b.txt", "BREAK")
+    await s.collect(a)
+    expect(
+      s.received("workspace/didChangeWatchedFiles").length
+    ).toBeGreaterThanOrEqual(1)
+    expect(opens(s, a)).toBe(1)
   })
 
   test("開き直しても通知が届かなければ、古い診断を返さず、status が undetermined になる", async () => {

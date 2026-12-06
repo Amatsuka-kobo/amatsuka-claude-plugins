@@ -39297,6 +39297,7 @@ ${stderr.text()}`);
   async sync(file2, languageId, text2) {
     this.assertAlive();
     let sentAny = false;
+    const resent = [];
     for (const [openFile, doc] of [...this.documents]) {
       if (openFile === file2) continue;
       let current;
@@ -39313,11 +39314,14 @@ ${stderr.text()}`);
         this.change(openFile, doc, current);
         sentAny = true;
         this.epoch++;
+        resent.push(doc);
       }
     }
+    for (const doc of resent) doc.sentEpoch = this.epoch;
     this.assertAlive();
     const existing = this.documents.get(file2);
     let opened = false;
+    let sentTarget = false;
     if (!existing) {
       const uri2 = pathToFileURL(file2).href;
       const version2 = this.nextVersion(file2);
@@ -39337,11 +39341,13 @@ ${stderr.text()}`);
       this.saved(uri2, text2);
       opened = true;
       sentAny = true;
+      sentTarget = true;
     } else {
       existing.usedAt = ++this.useCounter;
       if (existing.text !== text2) {
         this.change(file2, existing, text2);
         sentAny = true;
+        sentTarget = true;
         this.epoch++;
         const sent = this.documents.get(file2);
         if (sent) sent.sentEpoch = this.epoch;
@@ -39360,7 +39366,13 @@ ${stderr.text()}`);
       this.close(oldest);
     }
     const uri = pathToFileURL(file2).href;
-    return { uri, version: this.versions.get(file2) ?? 0, opened, sentAny };
+    return {
+      uri,
+      version: this.versions.get(file2) ?? 0,
+      opened,
+      sentAny,
+      sentTarget
+    };
   }
   /** requestMs で打ち切る。ContentModified と ServerCancelled は retryDelayMs おいて3回まで送り直す */
   async request(method, params) {
@@ -39908,6 +39920,7 @@ function sortDiagnostics(list) {
   return list.sort((a, b) => a.line - b.line || a.column - b.column);
 }
 __name(sortDiagnostics, "sortDiagnostics");
+var WATCHED_FILES = "workspace/didChangeWatchedFiles";
 function pickMethod(server) {
   const capabilities = server.capabilities;
   if (capabilities.diagnosticProvider || server.hasRegistration(PULL))
@@ -39997,7 +40010,8 @@ var Diagnostics = class {
       status: "undetermined",
       diagnostics: []
     };
-    if (doc.server.sawVersionedPublish && doc.server.isStale(doc.file)) {
+    const rechecks = doc.server.sawVersionedPublish && !doc.server.hasRegistration(WATCHED_FILES);
+    if (rechecks && doc.server.isStale(doc.file)) {
       if (budget.remainingMs <= 0) return undetermined;
       doc.server.closeDocument(doc.file);
       await doc.server.sync(doc.file, doc.languageId, doc.text);
@@ -40005,14 +40019,19 @@ var Diagnostics = class {
       return fresh ? this.pushed(doc, fresh) : undetermined;
     }
     let found = await this.awaitPublish(doc, budget, false);
+    let sentNow = doc.sync.sentTarget;
     if (!found) {
       if (budget.remainingMs <= 0) return undetermined;
+      sentNow = true;
       doc.server.closeDocument(doc.file);
       await doc.server.sync(doc.file, doc.languageId, doc.text);
       found = await this.awaitPublish(doc, budget, true);
     }
     if (!found) return undetermined;
-    return this.pushed(doc, found);
+    const result = this.pushed(doc, found);
+    if (rechecks && !doc.changesKnown && !sentNow && result.diagnostics.length === 0)
+      return { ...result, status: "unverified" };
+    return result;
   }
   pushed(doc, found) {
     return {
@@ -40337,7 +40356,7 @@ var Pool = class {
 };
 
 // src/context.ts
-var WATCHED_FILES = "workspace/didChangeWatchedFiles";
+var WATCHED_FILES2 = "workspace/didChangeWatchedFiles";
 var CREATED = 1;
 var CHANGED = 2;
 function baselineKey(root, definition) {
@@ -40442,13 +40461,11 @@ var Context = class {
         );
         const lines = text2.split(/\r\n|\r|\n/);
         const languageId = languageIdOf(server.definition, workspace.file);
-        const changed = changesTracked ? await this.notifyChanges(server) : [];
-        if (!changesTracked && pickMethod(server) === "push")
-          server.noteChanged();
-        const stale = firstCall !== void 0 && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES);
+        const { files: changed, known: changesKnown } = changesTracked ? await this.notifyChanges(server) : { files: [], known: false };
+        const stale = firstCall !== void 0 && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES2);
         if (stale) {
           const touched = await fs3.stat(workspace.file).then((stat2) => stat2.ctimeMs).catch(() => 0);
-          server.notify(WATCHED_FILES, {
+          server.notify(WATCHED_FILES2, {
             changes: [
               {
                 uri: pathToFileURL2(workspace.file).href,
@@ -40470,7 +40487,8 @@ var Context = class {
           sync,
           skipped,
           unreadableConfigs,
-          changesTracked
+          changesTracked,
+          changesKnown
         });
       },
       {
@@ -40524,6 +40542,7 @@ var Context = class {
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
   async notifyChanges(server) {
+    const none = /* @__PURE__ */ __name((known) => ({ files: [], known }), "none");
     const root = server.root;
     let base = this.baselines.get(server);
     if (!base) {
@@ -40531,46 +40550,41 @@ var Context = class {
       base = this.pendingBaselines.get(key)?.snapshot;
       this.pendingBaselines.delete(key);
       base ??= await takeSnapshot(root, this.timings.gitMs);
-      if (!base) {
-        if (pickMethod(server) === "push") server.noteChanged();
-        return [];
-      }
+      if (!base) return none(false);
       this.baselines.set(server, base);
     }
-    if (!server.hasRegistration(WATCHED_FILES)) {
-      if (pickMethod(server) === "push") await this.detectForPush(server, base);
-      return [];
-    }
+    if (!server.hasRegistration(WATCHED_FILES2))
+      return none(
+        pickMethod(server) === "push" ? await this.detectForPush(server, base) : true
+      );
     const now = await takeSnapshot(root, this.timings.gitMs);
-    if (!now) return [];
+    if (!now) return none(false);
     const changes = await changedFiles(root, base, now, this.timings.gitMs);
-    if (!changes) return [];
+    if (!changes) return none(false);
     this.baselines.set(server, now);
-    if (changes.length === 0) return [];
-    server.noteChanged();
-    server.notify(WATCHED_FILES, {
+    if (changes.length === 0) return none(true);
+    server.notify(WATCHED_FILES2, {
       changes: changes.map((change) => ({
         uri: pathToFileURL2(change.file).href,
         type: change.type
       }))
     });
-    return changes.map((change) => change.file);
+    return { files: changes.map((change) => change.file), known: true };
   }
   /**
    * 変更の通知を登録しない、通知待ちの言語サーバーのために、前の呼び出しの後にファイルが変わったかを git から求める。
    * 変わっていれば、言語サーバーに知らせず、変更の世代だけを進める。受け取り済みの診断を、診断を取る処理が使わなくなる。
-   * 基準は、通知のための基準と別に持つ。起動の直後は、登録がまだ届いていないだけの言語サーバーも、ここを通る
+   * 基準は、通知のための基準と別に持つ。起動の直後は、登録がまだ届いていないだけの言語サーバーも、ここを通る。
+   * git から求められなければ false を返す。番号も基準も進めない
    */
   async detectForPush(server, base) {
     const previous = this.pushBaselines.get(server) ?? base;
     const now = await takeSnapshot(server.root, this.timings.gitMs);
     const changes = now ? await changedFiles(server.root, previous, now, this.timings.gitMs) : void 0;
-    if (!now || !changes) {
-      server.noteChanged();
-      return;
-    }
+    if (!now || !changes) return false;
     this.pushBaselines.set(server, now);
     if (changes.length > 0) server.noteChanged();
+    return true;
   }
   stop() {
     return this.pool.stopAll();

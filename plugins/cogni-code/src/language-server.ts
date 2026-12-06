@@ -59,6 +59,8 @@ export type SyncResult = {
   version: number
   opened: boolean
   sentAny: boolean
+  /** この同期で、対象の文書の内容を送った(開いたか、変更を送った)なら true */
+  sentTarget: boolean
 }
 
 const STDERR_TAIL_LINES = 20
@@ -447,6 +449,8 @@ export class LanguageServer {
   ): Promise<SyncResult> {
     this.assertAlive()
     let sentAny = false
+    /** この同期で送り直した、対象のほかの文書 */
+    const resent: OpenDocument[] = []
     // 手順2: 開いている文書をディスクと照合する。対象の文書は引数の text を使う
     for (const [openFile, doc] of [...this.documents]) {
       if (openFile === file) continue
@@ -465,12 +469,16 @@ export class LanguageServer {
         this.change(openFile, doc, current)
         sentAny = true
         this.epoch++
+        resent.push(doc)
       }
     }
+    // 送り直した文書は、今のディスクの内容で解析し直される。後に送り直した文書の分も含めて、古くない
+    for (const doc of resent) doc.sentEpoch = this.epoch
     this.assertAlive()
     // 手順3と4: 対象の文書を開くか、変わっていれば変更を送る
     const existing = this.documents.get(file)
     let opened = false
+    let sentTarget = false
     if (!existing) {
       const uri = pathToFileURL(file).href
       const version = this.nextVersion(file)
@@ -490,11 +498,13 @@ export class LanguageServer {
       this.saved(uri, text)
       opened = true
       sentAny = true
+      sentTarget = true
     } else {
       existing.usedAt = ++this.useCounter
       if (existing.text !== text) {
         this.change(file, existing, text)
         sentAny = true
+        sentTarget = true
         // 対象の文書の変更は、それを使うほかの文書の診断を古くする。対象の文書は、今の内容を送ったので、古くない
         this.epoch++
         const sent = this.documents.get(file)
@@ -515,7 +525,13 @@ export class LanguageServer {
       this.close(oldest)
     }
     const uri = pathToFileURL(file).href
-    return { uri, version: this.versions.get(file) ?? 0, opened, sentAny }
+    return {
+      uri,
+      version: this.versions.get(file) ?? 0,
+      opened,
+      sentAny,
+      sentTarget
+    }
   }
 
   /** requestMs で打ち切る。ContentModified と ServerCancelled は retryDelayMs おいて3回まで送り直す */

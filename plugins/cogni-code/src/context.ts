@@ -47,6 +47,11 @@ export type OpenDocument = {
    * セッションのリポジトリとその worktree だけが対象である。ほかのワークスペースでは、開いていないファイルの変更が言語サーバーに届かないことがある
    */
   changesTracked: boolean
+  /**
+   * 前の呼び出しの後にファイルが変わったかを、git から求められたなら true。
+   * 偽になるのは、変わったファイルを git から求めないワークスペースと、git が失敗したときである
+   */
+  changesKnown: boolean
 }
 
 /** 結果の見出しに書く、文書と言語サーバーの情報。エラーになった呼び出しでも取れる */
@@ -182,11 +187,9 @@ export class Context {
         const languageId = languageIdOf(server.definition, workspace.file)
         // 変わったファイルは、対象の文書を開く前に伝える。pyright は、開いている文書への通知を使わない。
         // 対象の文書を読んだ後に状態を取る。読んだ後の変更は、次の呼び出しが didChange で送る
-        const changed = changesTracked ? await this.notifyChanges(server) : []
-        // 変わったファイルを git から求めないワークスペースでは、変わっていないと言えない。
-        // 通知待ちの言語サーバーには、受け取り済みの診断を使わせない
-        if (!changesTracked && pickMethod(server) === "push")
-          server.noteChanged()
+        const { files: changed, known: changesKnown } = changesTracked
+          ? await this.notifyChanges(server)
+          : { files: [], known: false }
         // これから開く文書は、git が挙げていなくても、変わったファイルとして伝える。
         // git の失敗、.gitignore のファイル、信頼しないワークスペースでは、git から変更を求められない。
         // 起動したばかりの言語サーバーは、古い内容を覚えていないので、伝えない
@@ -226,7 +229,8 @@ export class Context {
           sync,
           skipped,
           unreadableConfigs,
-          changesTracked
+          changesTracked,
+          changesKnown
         })
       },
       {
@@ -292,7 +296,10 @@ export class Context {
    * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
-  private async notifyChanges(server: LanguageServer): Promise<string[]> {
+  private async notifyChanges(
+    server: LanguageServer
+  ): Promise<{ files: string[]; known: boolean }> {
+    const none = (known: boolean) => ({ files: [], known })
     const root = server.root
     let base = this.baselines.get(server)
     if (!base) {
@@ -301,55 +308,51 @@ export class Context {
       this.pendingBaselines.delete(key)
       // 起動の直前の状態が無ければ、今の状態を基準にする
       base ??= await takeSnapshot(root, this.timings.gitMs)
-      if (!base) {
-        if (pickMethod(server) === "push") server.noteChanged()
-        return []
-      }
+      if (!base) return none(false)
       this.baselines.set(server, base)
     }
-    if (!server.hasRegistration(WATCHED_FILES)) {
-      if (pickMethod(server) === "push") await this.detectForPush(server, base)
-      return []
-    }
+    if (!server.hasRegistration(WATCHED_FILES))
+      return none(
+        pickMethod(server) === "push"
+          ? await this.detectForPush(server, base)
+          : true
+      )
     const now = await takeSnapshot(root, this.timings.gitMs)
     // git が失敗したら、通知せず、基準も変えない
-    if (!now) return []
+    if (!now) return none(false)
     const changes = await changedFiles(root, base, now, this.timings.gitMs)
     // コミットの差分を取れなかった。基準を進めると、その分の変更を通知しないままになる
-    if (!changes) return []
+    if (!changes) return none(false)
     this.baselines.set(server, now)
-    if (changes.length === 0) return []
-    server.noteChanged()
+    if (changes.length === 0) return none(true)
     server.notify(WATCHED_FILES, {
       changes: changes.map((change) => ({
         uri: pathToFileURL(change.file).href,
         type: change.type
       }))
     })
-    return changes.map((change) => change.file)
+    return { files: changes.map((change) => change.file), known: true }
   }
 
   /**
    * 変更の通知を登録しない、通知待ちの言語サーバーのために、前の呼び出しの後にファイルが変わったかを git から求める。
    * 変わっていれば、言語サーバーに知らせず、変更の世代だけを進める。受け取り済みの診断を、診断を取る処理が使わなくなる。
-   * 基準は、通知のための基準と別に持つ。起動の直後は、登録がまだ届いていないだけの言語サーバーも、ここを通る
+   * 基準は、通知のための基準と別に持つ。起動の直後は、登録がまだ届いていないだけの言語サーバーも、ここを通る。
+   * git から求められなければ false を返す。番号も基準も進めない
    */
   private async detectForPush(
     server: LanguageServer,
     base: Snapshot
-  ): Promise<void> {
+  ): Promise<boolean> {
     const previous = this.pushBaselines.get(server) ?? base
     const now = await takeSnapshot(server.root, this.timings.gitMs)
     const changes = now
       ? await changedFiles(server.root, previous, now, this.timings.gitMs)
       : undefined
-    // git から求められなければ、変わっていないと言えない
-    if (!now || !changes) {
-      server.noteChanged()
-      return
-    }
+    if (!now || !changes) return false
     this.pushBaselines.set(server, now)
     if (changes.length > 0) server.noteChanged()
+    return true
   }
 
   stop(): Promise<void> {

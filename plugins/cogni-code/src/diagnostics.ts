@@ -241,6 +241,8 @@ export function sortDiagnostics(list: Diagnostic[]): Diagnostic[] {
   return list.sort((a, b) => a.line - b.line || a.column - b.column)
 }
 
+const WATCHED_FILES = "workspace/didChangeWatchedFiles"
+
 /** 言語サーバーの今の状態から、診断の取り方を選ぶ。動的な登録は待たない */
 export function pickMethod(server: LanguageServer): DiagnosticMethod {
   const capabilities = server.capabilities
@@ -345,8 +347,12 @@ export class Diagnostics {
     }
     // 文書を受け取ったときだけ解析する言語サーバーがある。実測では、bash-language-server は、source 先が変わっても通知を送り直さない。
     // 内容を送った後にほかのファイルが変わっていれば、受け取り済みの診断を使わず、開き直して解析させる。
-    // version を付けない言語サーバーは、対象にしない。開き直すと、エラーの無いファイルの空の通知を採れなくなる
-    if (doc.server.sawVersionedPublish && doc.server.isStale(doc.file)) {
+    // version を付けない言語サーバーは、対象にしない。開き直すと、エラーの無いファイルの空の通知を採れなくなる。
+    // 変更の通知を登録する言語サーバーも、対象にしない。通知を受けて、自分で診断を送り直すものとして扱う。実物では確かめていない
+    const rechecks =
+      doc.server.sawVersionedPublish &&
+      !doc.server.hasRegistration(WATCHED_FILES)
+    if (rechecks && doc.server.isStale(doc.file)) {
       if (budget.remainingMs <= 0) return undetermined
       doc.server.closeDocument(doc.file)
       await doc.server.sync(doc.file, doc.languageId, doc.text)
@@ -355,15 +361,28 @@ export class Diagnostics {
       return fresh ? this.pushed(doc, fresh) : undetermined
     }
     let found = await this.awaitPublish(doc, budget, false)
+    /** この呼び出しで、対象の文書の内容を送った。届いた通知は、今のディスクの内容で解析した結果である */
+    let sentNow = doc.sync.sentTarget
     if (!found) {
       if (budget.remainingMs <= 0) return undetermined
+      sentNow = true
       // 起動の直後に続けて開いた文書のうち、後の1件にしか通知を送らない言語サーバーがある
       doc.server.closeDocument(doc.file)
       await doc.server.sync(doc.file, doc.languageId, doc.text)
       found = await this.awaitPublish(doc, budget, true)
     }
     if (!found) return undetermined
-    return this.pushed(doc, found)
+    const result = this.pushed(doc, found)
+    // ほかのファイルが変わったかを求められないワークスペースでは、開き直さない。呼び出しのたびに開き直すと、複数のファイルで合計の上限に当たる。
+    // 代わりに、受け取り済みの空の診断を「指摘なし」としない
+    if (
+      rechecks &&
+      !doc.changesKnown &&
+      !sentNow &&
+      result.diagnostics.length === 0
+    )
+      return { ...result, status: "unverified" }
+    return result
   }
 
   private pushed(doc: OpenDocument, found: Published): DiagnosticsResult {
