@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterEach, describe, expect, test } from "vitest"
 import { Context, type OpenDocument } from "../context.js"
 import {
@@ -649,6 +649,132 @@ describe("「指摘なし」を誤って返さない", () => {
       return Date.now() - began
     })
     expect(waited).toBeGreaterThanOrEqual(T.pushSettleMs - 10)
+  })
+})
+
+describe("ほかのファイルが変わった後の push", () => {
+  // bash-language-server は、文書を受け取ったときだけ解析する。source 先が変わっても、通知を送り直さない
+  const ARGS = ["--diag=push", "--deps=on-lint"]
+  const codes = (r: DiagnosticsResult) => r.diagnostics.map((d) => d.code)
+  const opens = (s: ReturnType<typeof setup>, file: string) =>
+    s
+      .received("textDocument/didOpen")
+      .filter(
+        (p) =>
+          (p.textDocument as { uri: string }).uri === pathToFileURL(file).href
+      ).length
+
+  test("開いている別の文書が変わったら、対象の文書を開き直して、新しい診断を返す", async () => {
+    const s = setup(ARGS)
+    const a = s.write("a.txt", "use b.txt")
+    const b = s.write("b.txt", "ok")
+    expect(codes(await s.collect(a))).toEqual([])
+    await s.collect(b)
+    s.write("b.txt", "BREAK")
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+    expect(opens(s, a)).toBe(2)
+  })
+
+  test("開いていないファイルが変わったときも、対象の文書を開き直して、新しい診断を返す", async () => {
+    const s = setup(ARGS)
+    const a = s.write("a.txt", "use b.txt")
+    s.write("b.txt", "ok")
+    expect(codes(await s.collect(a))).toEqual([])
+    s.write("b.txt", "BREAK")
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+    expect(opens(s, a)).toBe(2)
+  })
+
+  test("変更の後に呼んだ文書は、どれも開き直す。先に呼んだ文書だけでは終わらない", async () => {
+    const s = setup(ARGS)
+    const a = s.write("a.txt", "use b.txt")
+    const a2 = s.write("a2.txt", "use b.txt")
+    s.write("b.txt", "ok")
+    await s.collect(a)
+    await s.collect(a2)
+    s.write("b.txt", "BREAK")
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+    expect(codes(await s.collect(a2))).toEqual(["DEP"])
+  })
+
+  test("変更の後に、先に関係の無い文書を呼んでも、後で呼んだ文書を開き直す", async () => {
+    const s = setup(ARGS)
+    const a = s.write("a.txt", "use b.txt")
+    const x = s.write("x.txt", "ok")
+    s.write("b.txt", "ok")
+    await s.collect(a)
+    await s.collect(x)
+    s.write("b.txt", "BREAK")
+    await s.collect(x)
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+  })
+
+  test("何も変わっていなければ、開き直さない。変更の後の2回目の呼び出しも、開き直さない", async () => {
+    const s = setup(ARGS)
+    const a = s.write("a.txt", "use b.txt")
+    s.write("b.txt", "ok")
+    await s.collect(a)
+    await s.collect(a)
+    expect(opens(s, a)).toBe(1)
+    s.write("b.txt", "BREAK")
+    await s.collect(a)
+    expect(opens(s, a)).toBe(2)
+    const again = await s.collect(a)
+    expect(codes(again)).toEqual(["DEP"])
+    expect(opens(s, a)).toBe(2)
+    expect(again.elapsed).toBeLessThan(T.pushSettleMs - 10)
+  })
+
+  test("対象の文書だけが変わったときは、開き直さずに、変更を送る", async () => {
+    const s = setup(ARGS)
+    const a = s.write("a.txt", "ok")
+    await s.collect(a)
+    s.write("a.txt", "ERR")
+    expect(codes(await s.collect(a))).toEqual(["E1"])
+    expect(opens(s, a)).toBe(1)
+  })
+
+  test("version を付けない言語サーバーでは、開き直さない", async () => {
+    const s = setup(["--diag=push-unversioned", "--deps=on-lint"])
+    const a = s.write("a.txt", "use b.txt")
+    s.write("b.txt", "ok")
+    await s.collect(a)
+    s.write("b.txt", "BREAK")
+    await s.collect(a)
+    expect(opens(s, a)).toBe(1)
+  })
+
+  test("変わったファイルを git から求めないワークスペースでは、呼び出しのたびに開き直す", async () => {
+    const s = setup(ARGS)
+    // 許可ディレクトリの下に置いただけの、別のリポジトリ
+    const nested = path.join(s.root, "vendor")
+    fs.mkdirSync(nested)
+    const env = { ...process.env }
+    for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+      delete env[key]
+    execFileSync("git", ["init", "-b", "main"], {
+      cwd: nested,
+      env,
+      stdio: "ignore"
+    })
+    const a = s.write("vendor/a.txt", "use b.txt")
+    s.write("vendor/b.txt", "ok")
+    expect(codes(await s.collect(a))).toEqual([])
+    s.write("vendor/b.txt", "BREAK")
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+    await s.collect(a)
+    expect(opens(s, a)).toBe(3)
+  })
+
+  test("開き直しても通知が届かなければ、古い診断を返さず、status が undetermined になる", async () => {
+    const s = setup([...ARGS, "--diag-only-first=1"])
+    const a = s.write("a.txt", "use b.txt")
+    s.write("b.txt", "ok")
+    expect((await s.collect(a)).status).toBe("ok")
+    s.write("b.txt", "BREAK")
+    const r = await s.collect(a)
+    expect(r.status).toBe("undetermined")
+    expect(r.diagnostics).toEqual([])
   })
 })
 

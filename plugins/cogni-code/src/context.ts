@@ -10,6 +10,7 @@ import {
   type ServerDefinition,
   type UnreadableConfig
 } from "./config.js"
+import { pickMethod } from "./diagnostics.js"
 import type { LanguageServer, SyncResult } from "./language-server.js"
 import {
   AllCandidatesFailedError,
@@ -72,6 +73,8 @@ export class Context {
   private readonly approvals: Approvals
   /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
   private readonly baselines = new WeakMap<LanguageServer, Snapshot>()
+  /** 変更の通知を登録しない、通知待ちの言語サーバーごとの、変更を求める基準 */
+  private readonly pushBaselines = new WeakMap<LanguageServer, Snapshot>()
   /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
   private readonly firstCalls = new WeakMap<LanguageServer, number>()
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
@@ -180,6 +183,10 @@ export class Context {
         // 変わったファイルは、対象の文書を開く前に伝える。pyright は、開いている文書への通知を使わない。
         // 対象の文書を読んだ後に状態を取る。読んだ後の変更は、次の呼び出しが didChange で送る
         const changed = changesTracked ? await this.notifyChanges(server) : []
+        // 変わったファイルを git から求めないワークスペースでは、変わっていないと言えない。
+        // 通知待ちの言語サーバーには、受け取り済みの診断を使わせない
+        if (!changesTracked && pickMethod(server) === "push")
+          server.noteChanged()
         // これから開く文書は、git が挙げていなくても、変わったファイルとして伝える。
         // git の失敗、.gitignore のファイル、信頼しないワークスペースでは、git から変更を求められない。
         // 起動したばかりの言語サーバーは、古い内容を覚えていないので、伝えない
@@ -294,10 +301,16 @@ export class Context {
       this.pendingBaselines.delete(key)
       // 起動の直前の状態が無ければ、今の状態を基準にする
       base ??= await takeSnapshot(root, this.timings.gitMs)
-      if (!base) return []
+      if (!base) {
+        if (pickMethod(server) === "push") server.noteChanged()
+        return []
+      }
       this.baselines.set(server, base)
     }
-    if (!server.hasRegistration(WATCHED_FILES)) return []
+    if (!server.hasRegistration(WATCHED_FILES)) {
+      if (pickMethod(server) === "push") await this.detectForPush(server, base)
+      return []
+    }
     const now = await takeSnapshot(root, this.timings.gitMs)
     // git が失敗したら、通知せず、基準も変えない
     if (!now) return []
@@ -306,6 +319,7 @@ export class Context {
     if (!changes) return []
     this.baselines.set(server, now)
     if (changes.length === 0) return []
+    server.noteChanged()
     server.notify(WATCHED_FILES, {
       changes: changes.map((change) => ({
         uri: pathToFileURL(change.file).href,
@@ -313,6 +327,29 @@ export class Context {
       }))
     })
     return changes.map((change) => change.file)
+  }
+
+  /**
+   * 変更の通知を登録しない、通知待ちの言語サーバーのために、前の呼び出しの後にファイルが変わったかを git から求める。
+   * 変わっていれば、言語サーバーに知らせず、変更の世代だけを進める。受け取り済みの診断を、診断を取る処理が使わなくなる。
+   * 基準は、通知のための基準と別に持つ。起動の直後は、登録がまだ届いていないだけの言語サーバーも、ここを通る
+   */
+  private async detectForPush(
+    server: LanguageServer,
+    base: Snapshot
+  ): Promise<void> {
+    const previous = this.pushBaselines.get(server) ?? base
+    const now = await takeSnapshot(server.root, this.timings.gitMs)
+    const changes = now
+      ? await changedFiles(server.root, previous, now, this.timings.gitMs)
+      : undefined
+    // git から求められなければ、変わっていないと言えない
+    if (!now || !changes) {
+      server.noteChanged()
+      return
+    }
+    this.pushBaselines.set(server, now)
+    if (changes.length > 0) server.noteChanged()
   }
 
   stop(): Promise<void> {

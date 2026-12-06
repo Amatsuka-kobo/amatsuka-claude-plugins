@@ -241,6 +241,17 @@ export function sortDiagnostics(list: Diagnostic[]): Diagnostic[] {
   return list.sort((a, b) => a.line - b.line || a.column - b.column)
 }
 
+/** 言語サーバーの今の状態から、診断の取り方を選ぶ。動的な登録は待たない */
+export function pickMethod(server: LanguageServer): DiagnosticMethod {
+  const capabilities = server.capabilities
+  if (capabilities.diagnosticProvider || server.hasRegistration(PULL))
+    return "pull"
+  const commands = capabilities.executeCommandProvider?.commands
+  if (Array.isArray(commands) && commands.includes(TS_REQUEST))
+    return "tsserver"
+  return "push"
+}
+
 export class Diagnostics {
   /** 一度でも方法を選んだ言語サーバー。登録を待つのは、最初の1回だけ */
   private readonly seen = new WeakSet<LanguageServer>()
@@ -263,13 +274,7 @@ export class Diagnostics {
   }
 
   private pick(server: LanguageServer): DiagnosticMethod {
-    const capabilities = server.capabilities
-    if (capabilities.diagnosticProvider || server.hasRegistration(PULL))
-      return "pull"
-    const commands = capabilities.executeCommandProvider?.commands
-    if (Array.isArray(commands) && commands.includes(TS_REQUEST))
-      return "tsserver"
-    return "push"
+    return pickMethod(server)
   }
 
   /** doc の診断を取る。withDocument の fn の中から呼ぶ */
@@ -338,6 +343,17 @@ export class Diagnostics {
       status: "undetermined",
       diagnostics: []
     }
+    // 文書を受け取ったときだけ解析する言語サーバーがある。実測では、bash-language-server は、source 先が変わっても通知を送り直さない。
+    // 内容を送った後にほかのファイルが変わっていれば、受け取り済みの診断を使わず、開き直して解析させる。
+    // version を付けない言語サーバーは、対象にしない。開き直すと、エラーの無いファイルの空の通知を採れなくなる
+    if (doc.server.sawVersionedPublish && doc.server.isStale(doc.file)) {
+      if (budget.remainingMs <= 0) return undetermined
+      doc.server.closeDocument(doc.file)
+      await doc.server.sync(doc.file, doc.languageId, doc.text)
+      const fresh = await this.awaitPublish(doc, budget, true)
+      // 届かなければ、古い診断を返さない
+      return fresh ? this.pushed(doc, fresh) : undetermined
+    }
     let found = await this.awaitPublish(doc, budget, false)
     if (!found) {
       if (budget.remainingMs <= 0) return undetermined
@@ -347,6 +363,10 @@ export class Diagnostics {
       found = await this.awaitPublish(doc, budget, true)
     }
     if (!found) return undetermined
+    return this.pushed(doc, found)
+  }
+
+  private pushed(doc: OpenDocument, found: Published): DiagnosticsResult {
     return {
       method: "push",
       // version の無い通知は、どの内容に対するものかを確かめられない。空なら「指摘なし」としない

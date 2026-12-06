@@ -169,6 +169,24 @@ const depDiagnosticsOf = (uri, text) =>
       })
 const rangeOfLine = (i, line) => ({ start: { line: i, character: 0 }, end: { line: i, character: line.length } })
 
+// --deps=on-lint: bash-language-server と同じく、文書を受け取ったときだけ解析し、そのときに、ほかのファイルをディスクから読む。
+// 文書の「use NAME」の行は、同じディレクトリの NAME を使う。NAME の内容が BREAK を含むか、NAME が無いと、その行が診断になる。
+// NAME が変わっても、文書を受け取り直すまで、通知を送らない
+const depsOnLint = values("deps").includes("on-lint")
+const lintDepsOf = (uri, text) =>
+  !depsOnLint
+    ? []
+    : text.split("\n").flatMap((line, i) => {
+        const found = /^use (\S+)/.exec(line)
+        if (!found) return []
+        let content = "BREAK"
+        try {
+          content = readFileSync(join(fileURLToPath(uri), "..", found[1]), "utf8")
+        } catch {}
+        if (!content.includes("BREAK")) return []
+        return [{ range: rangeOfLine(i, line), severity: 1, code: "DEP", source: "fake", message: `broken: ${found[1]}` }]
+      })
+
 /** didOpen と didChange の後に、診断の通知を送る */
 const publish = (uri) => {
   if (!pushes) return
@@ -183,7 +201,7 @@ const publish = (uri) => {
       params: { uri: outUri(uri), ...(versioned ? { version: v } : {}), diagnostics }
     })
   later(diagDelay, () => {
-    const diagnostics = diagnosticsOf(text)
+    const diagnostics = [...diagnosticsOf(text), ...lintDepsOf(uri, text)]
     if (staleThen !== undefined) {
       notify(version - 1, [])
       setTimeout(() => notify(version, diagnostics), Number(staleThen))

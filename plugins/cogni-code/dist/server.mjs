@@ -39132,6 +39132,8 @@ var LanguageServer = class _LanguageServer {
   /** 閉じた文書と、閉じた時刻。開き直しを見分けるために持つ */
   closedAt = /* @__PURE__ */ new Map();
   publishSeq = 0;
+  /** 変更の世代。ワークスペースのファイルが変わるたびに進む。文書が受け取り済みの診断が古いかを、文書ごとに見分ける */
+  epoch = 0;
   sawVersioned = false;
   /** 次の診断の通知を待っている呼び出し */
   publishWaiters = /* @__PURE__ */ new Set();
@@ -39306,9 +39308,11 @@ ${stderr.text()}`);
       if (current === void 0) {
         this.close(openFile);
         sentAny = true;
+        this.epoch++;
       } else if (current !== doc.text) {
         this.change(openFile, doc, current);
         sentAny = true;
+        this.epoch++;
       }
     }
     this.assertAlive();
@@ -39323,7 +39327,8 @@ ${stderr.text()}`);
         text: text2,
         usedAt: ++this.useCounter,
         sentAfterSeq: this.publishSeq,
-        reopened: this.wasJustClosed(file2)
+        reopened: this.wasJustClosed(file2),
+        sentEpoch: this.epoch
       });
       this.openByUri.set(uri2, file2);
       this.connection.notify("textDocument/didOpen", {
@@ -39337,6 +39342,9 @@ ${stderr.text()}`);
       if (existing.text !== text2) {
         this.change(file2, existing, text2);
         sentAny = true;
+        this.epoch++;
+        const sent = this.documents.get(file2);
+        if (sent) sent.sentEpoch = this.epoch;
       }
     }
     while (this.documents.size > MAX_OPEN_DOCUMENTS) {
@@ -39385,6 +39393,18 @@ ${stderr.text()}`);
     return () => {
       handlers.delete(handler);
     };
+  }
+  /** ワークスペースのファイルが変わった。開いている文書が受け取り済みの診断は、古いかもしれない */
+  noteChanged() {
+    this.epoch++;
+  }
+  /**
+   * file の内容を送った後に、ほかのファイルが変わっていれば true。
+   * 通知待ちの言語サーバーは、文書を受け取ったときだけ解析するものがある。受け取り済みの診断は、ほかのファイルの変更を反映しない
+   */
+  isStale(file2) {
+    const doc = this.documents.get(file2);
+    return doc !== void 0 && doc.sentEpoch < this.epoch;
   }
   /** 対象の文書に didClose を送り、次の sync で開き直させる。version は増やし続ける */
   closeDocument(file2) {
@@ -39626,6 +39646,448 @@ ${stderr.text()}`);
       seq: ++this.publishSeq
     });
     for (const done of [...this.publishWaiters]) done();
+  }
+};
+
+// src/position.ts
+function columnOf(lineText, utf16Offset) {
+  const end = Math.max(0, Math.min(utf16Offset, lineText.length));
+  let column = 1;
+  for (let i = 0; i < end; ) {
+    const point = lineText.codePointAt(i) ?? 0;
+    const width = point > 65535 ? 2 : 1;
+    if (i + width > end) break;
+    i += width;
+    column++;
+  }
+  return column;
+}
+__name(columnOf, "columnOf");
+function columnsOf(lineText, utf16Offsets) {
+  const order = utf16Offsets.map((offset, index) => ({
+    end: Number.isFinite(offset) ? Math.max(0, Math.min(offset, lineText.length)) : 0,
+    index
+  })).sort((a, b) => a.end - b.end);
+  const columns = new Array(utf16Offsets.length);
+  let i = 0;
+  let column = 1;
+  for (const { end, index } of order) {
+    while (i < end) {
+      const width = (lineText.codePointAt(i) ?? 0) > 65535 ? 2 : 1;
+      if (i + width > end) break;
+      i += width;
+      column++;
+    }
+    columns[index] = column;
+  }
+  return columns;
+}
+__name(columnsOf, "columnsOf");
+var PositionError = class extends Error {
+  static {
+    __name(this, "PositionError");
+  }
+  constructor(message) {
+    super(message);
+    this.name = "PositionError";
+  }
+};
+var IDENTIFIER = /[\p{L}\p{N}\p{M}_]/u;
+var LONE_SURROGATE = new RegExp("\\p{Cs}", "u");
+var HYPHEN_LANGUAGES = /* @__PURE__ */ new Set(["css", "scss", "less", "html"]);
+var DOLLAR_LANGUAGES = /* @__PURE__ */ new Set([
+  "javascript",
+  "javascriptreact",
+  "typescript",
+  "typescriptreact",
+  // Java は、言語の仕様から加えた。言語サーバーでは確かめていない。
+  // Kotlin は入れない。Kotlin の $ は文字列テンプレートの始まりで、識別子の文字ではない
+  "java"
+]);
+var SHOWN_LINE_CHARS = 200;
+var LINE_BREAKING2 = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+function pointAt(text2, index) {
+  const point = text2.codePointAt(index);
+  return point === void 0 ? "" : String.fromCodePoint(point);
+}
+__name(pointAt, "pointAt");
+function pointBefore(text2, index) {
+  if (index <= 0) return "";
+  const low = text2.charCodeAt(index - 1);
+  const isLow = low >= 56320 && low <= 57343;
+  return isLow && index >= 2 ? pointAt(text2, index - 2) : pointAt(text2, index - 1);
+}
+__name(pointBefore, "pointBefore");
+function findSymbol(lineText, symbol2, languageId) {
+  if (symbol2 === "" || LONE_SURROGATE.test(symbol2)) return [];
+  const hyphen = HYPHEN_LANGUAGES.has(languageId);
+  const dollar = DOLLAR_LANGUAGES.has(languageId);
+  const isIdentifier = /* @__PURE__ */ __name((c) => c !== "" && (IDENTIFIER.test(c) || hyphen && c === "-" || dollar && c === "$"), "isIdentifier");
+  const checkBefore = isIdentifier(pointAt(symbol2, 0));
+  const checkAfter = isIdentifier(pointBefore(symbol2, symbol2.length));
+  const found = [];
+  let from = 0;
+  while (from <= lineText.length - symbol2.length) {
+    const at = lineText.indexOf(symbol2, from);
+    if (at < 0) break;
+    const end = at + symbol2.length;
+    const bounded = !(checkBefore && isIdentifier(pointBefore(lineText, at))) && !(checkAfter && isIdentifier(pointAt(lineText, end)));
+    if (bounded) {
+      found.push(at);
+      from = end;
+    } else {
+      from = at + pointAt(lineText, at).length;
+    }
+  }
+  return found;
+}
+__name(findSymbol, "findSymbol");
+function shownLine(lineText) {
+  const flat = lineText.slice(0, SHOWN_LINE_CHARS * 4).replace(LINE_BREAKING2, " ");
+  return flat.length > SHOWN_LINE_CHARS ? `${flat.slice(0, SHOWN_LINE_CHARS)}\u2026` : flat;
+}
+__name(shownLine, "shownLine");
+function locate(lines, line2, symbol2, occurrence, languageId) {
+  const count = lines.at(-1) === "" ? lines.length - 1 : lines.length;
+  if (!Number.isInteger(line2) || line2 < 1 || line2 > count)
+    throw new PositionError(`${line2}\u884C\u76EE\u306F\u7121\u3044\u3002\u30D5\u30A1\u30A4\u30EB\u306F${count}\u884C`);
+  const lineText = lines[line2 - 1];
+  const found = findSymbol(lineText, symbol2, languageId);
+  const name = safeJson(symbol2.slice(0, SHOWN_LINE_CHARS));
+  const shown = `    ${shownLine(lineText)}`;
+  if (found.length === 0)
+    throw new PositionError(`${line2}\u884C\u76EE\u306B ${name} \u306F\u7121\u3044
+${shown}`);
+  const index = (occurrence ?? 1) - 1;
+  if (!Number.isInteger(index) || index < 0 || index >= found.length)
+    throw new PositionError(
+      `${line2}\u884C\u76EE\u306E ${name} \u306F${found.length}\u4EF6\u3067\u3001${occurrence}\u756A\u76EE\u306F\u7121\u3044
+${shown}`
+    );
+  return {
+    position: { line: line2 - 1, character: found[index] },
+    matches: found.length
+  };
+}
+__name(locate, "locate");
+
+// src/diagnostics.ts
+var DiagnosticsError = class extends Error {
+  static {
+    __name(this, "DiagnosticsError");
+  }
+  constructor(message) {
+    super(message);
+    this.name = "DiagnosticsError";
+  }
+};
+var PULL = "textDocument/diagnostic";
+var TS_REQUEST = "typescript.tsserverRequest";
+var TS_COMMANDS = [
+  "syntacticDiagnosticsSync",
+  "semanticDiagnosticsSync",
+  "suggestionDiagnosticsSync"
+];
+var POLL_MS = 20;
+var LSP_SEVERITY = {
+  1: "error",
+  2: "warning",
+  3: "info",
+  4: "hint"
+};
+var TS_CATEGORY = {
+  error: "error",
+  warning: "warning",
+  suggestion: "hint",
+  message: "info"
+};
+var delay2 = /* @__PURE__ */ __name((ms) => new Promise((r) => setTimeout(r, ms)), "delay");
+var isObject2 = /* @__PURE__ */ __name((v) => typeof v === "object" && v !== null, "isObject");
+function clampIndex(value) {
+  if (!Number.isFinite(value) || value < 0) return 0;
+  return Math.min(Math.trunc(value), Number.MAX_SAFE_INTEGER - 1);
+}
+__name(clampIndex, "clampIndex");
+function locate2(doc, list) {
+  const byLine = /* @__PURE__ */ new Map();
+  list.forEach((item, index) => {
+    const indexes = byLine.get(item.line);
+    if (indexes) indexes.push(index);
+    else byLine.set(item.line, [index]);
+  });
+  const columns = new Array(list.length);
+  for (const [line2, indexes] of byLine) {
+    const text2 = doc.lines[line2];
+    const found = text2 === void 0 ? indexes.map((i) => list[i].character + 1) : columnsOf(
+      text2,
+      indexes.map((i) => list[i].character)
+    );
+    indexes.forEach((i, n) => {
+      columns[i] = found[n];
+    });
+  }
+  return list.map(({ character: _character, ...rest }, index) => ({
+    ...rest,
+    line: rest.line + 1,
+    column: columns[index]
+  }));
+}
+__name(locate2, "locate");
+function readLsp(item) {
+  const start = isObject2(item) && isObject2(item.range) && item.range.start;
+  if (!isObject2(item) || !isObject2(start) || typeof start.line !== "number" || typeof start.character !== "number" || typeof item.message !== "string")
+    throw new DiagnosticsError("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001\u8A3A\u65AD\u3067\u306A\u3044\u5024\u3092\u8FD4\u3057\u305F");
+  return {
+    // 言語サーバーが負・小数・無限大の位置を返しても、0以上の整数にする
+    line: clampIndex(start.line),
+    character: clampIndex(start.character),
+    severity: typeof item.severity === "number" && Object.hasOwn(LSP_SEVERITY, item.severity) ? LSP_SEVERITY[item.severity] : "error",
+    message: item.message,
+    ...typeof item.code === "string" || typeof item.code === "number" ? { code: String(item.code) } : {},
+    ...typeof item.source === "string" ? { source: item.source } : {}
+  };
+}
+__name(readLsp, "readLsp");
+function fromLspAll(doc, items) {
+  return locate2(doc, items.map(readLsp));
+}
+__name(fromLspAll, "fromLspAll");
+var LINE_SEPARATOR = String.fromCharCode(8232);
+var PARAGRAPH_SEPARATOR = String.fromCharCode(8233);
+var LSP_BREAK = /\r\n|\r|\n/g;
+var TS_BREAK = new RegExp(
+  `\\r\\n|[\\r\\n${LINE_SEPARATOR}${PARAGRAPH_SEPARATOR}]`,
+  "g"
+);
+function lineStarts(text2, separator) {
+  const starts = [0];
+  for (const match of text2.matchAll(separator))
+    starts.push(match.index + match[0].length);
+  return starts;
+}
+__name(lineStarts, "lineStarts");
+function tsPositionMapper(text2) {
+  const plain = /* @__PURE__ */ __name((line2, offset) => ({
+    line: line2 - 1,
+    character: offset - 1
+  }), "plain");
+  if (!text2.includes(LINE_SEPARATOR) && !text2.includes(PARAGRAPH_SEPARATOR))
+    return plain;
+  const tsStarts = lineStarts(text2, TS_BREAK);
+  const starts = lineStarts(text2, LSP_BREAK);
+  return (line2, offset) => {
+    const start = tsStarts[line2 - 1];
+    if (start === void 0) return plain(line2, offset);
+    const absolute = start + offset - 1;
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const middle = low + high + 1 >> 1;
+      if (starts[middle] <= absolute) low = middle;
+      else high = middle - 1;
+    }
+    return { line: low, character: absolute - starts[low] };
+  };
+}
+__name(tsPositionMapper, "tsPositionMapper");
+function readTsserver(toLsp, item) {
+  const start = isObject2(item) && item.start;
+  if (!isObject2(item) || !isObject2(start) || typeof start.line !== "number" || typeof start.offset !== "number" || typeof item.text !== "string")
+    throw new DiagnosticsError("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001\u8A3A\u65AD\u3067\u306A\u3044\u5024\u3092\u8FD4\u3057\u305F");
+  const at = toLsp(start.line, start.offset);
+  return {
+    line: clampIndex(at.line),
+    character: clampIndex(at.character),
+    severity: typeof item.category === "string" && Object.hasOwn(TS_CATEGORY, item.category) ? TS_CATEGORY[item.category] : "error",
+    message: item.text,
+    ...typeof item.code === "string" || typeof item.code === "number" ? { code: String(item.code) } : {}
+  };
+}
+__name(readTsserver, "readTsserver");
+function sortDiagnostics(list) {
+  return list.sort((a, b) => a.line - b.line || a.column - b.column);
+}
+__name(sortDiagnostics, "sortDiagnostics");
+function pickMethod(server) {
+  const capabilities = server.capabilities;
+  if (capabilities.diagnosticProvider || server.hasRegistration(PULL))
+    return "pull";
+  const commands = capabilities.executeCommandProvider?.commands;
+  if (Array.isArray(commands) && commands.includes(TS_REQUEST))
+    return "tsserver";
+  return "push";
+}
+__name(pickMethod, "pickMethod");
+var Diagnostics = class {
+  constructor(timings) {
+    this.timings = timings;
+  }
+  timings;
+  static {
+    __name(this, "Diagnostics");
+  }
+  /** 一度でも方法を選んだ言語サーバー。登録を待つのは、最初の1回だけ */
+  seen = /* @__PURE__ */ new WeakSet();
+  /** 言語サーバーの今の状態から、診断の取り方を選ぶ。起動の直後の最初の呼び出しだけ、動的な登録を待つ */
+  async chooseMethod(server) {
+    const first = !this.seen.has(server);
+    this.seen.add(server);
+    let method = this.pick(server);
+    if (!first) return method;
+    const deadline = Date.now() + this.timings.registrationMs;
+    while (method === "push" && Date.now() < deadline) {
+      await delay2(Math.min(POLL_MS, Math.max(0, deadline - Date.now())));
+      method = this.pick(server);
+    }
+    return method;
+  }
+  pick(server) {
+    return pickMethod(server);
+  }
+  /** doc の診断を取る。withDocument の fn の中から呼ぶ */
+  async collect(doc, budget) {
+    const method = await this.chooseMethod(doc.server);
+    if (method === "pull")
+      return { method, status: "ok", diagnostics: await this.pull(doc) };
+    if (method === "tsserver")
+      return { method, status: "ok", diagnostics: await this.tsserver(doc) };
+    return this.push(doc, budget);
+  }
+  /**
+   * リクエストの前に、言語サーバーの読み込みを待つ。withDocument の fn の中から呼ぶ。
+   * 診断を要求して応答を待つと、その後の hover や定義のリクエストが、欠けずに返る。診断の内容は使わない。
+   * ready が false なら、読み込みが終わっていないかもしれない。
+   * 順3では、文書を初めて開いた呼び出しに限り、最初の通知を待つ。診断を取る処理と違い、開き直さず、version も確かめない
+   */
+  async prime(doc, budget) {
+    const method = await this.chooseMethod(doc.server);
+    if (method !== "push") {
+      try {
+        if (method === "pull") await this.pull(doc);
+        else await this.tsserver(doc);
+        return { method, ready: true };
+      } catch (err) {
+        if (err instanceof ServerExitedError || doc.server.hasExited) throw err;
+        return { method, ready: false };
+      }
+    }
+    if (!doc.sync.opened) return { method, ready: true };
+    const began = Date.now();
+    const deadline = began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs));
+    try {
+      while (!doc.server.published(doc.file)) {
+        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
+        const rest = deadline - Date.now();
+        if (rest <= 0) return { method, ready: false };
+        await doc.server.waitForPublish(rest);
+        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
+      }
+      return { method, ready: true };
+    } finally {
+      budget.remainingMs -= Date.now() - began;
+    }
+  }
+  /**
+   * 通知(publishDiagnostics)を待って取る。予備の経路である。
+   * 届かなければ、文書を開き直してもう1回だけ待つ。それでも届かなければ、判定できなかったと返す
+   */
+  async push(doc, budget) {
+    const undetermined = {
+      method: "push",
+      status: "undetermined",
+      diagnostics: []
+    };
+    if (doc.server.sawVersionedPublish && doc.server.isStale(doc.file)) {
+      if (budget.remainingMs <= 0) return undetermined;
+      doc.server.closeDocument(doc.file);
+      await doc.server.sync(doc.file, doc.languageId, doc.text);
+      const fresh = await this.awaitPublish(doc, budget, true);
+      return fresh ? this.pushed(doc, fresh) : undetermined;
+    }
+    let found = await this.awaitPublish(doc, budget, false);
+    if (!found) {
+      if (budget.remainingMs <= 0) return undetermined;
+      doc.server.closeDocument(doc.file);
+      await doc.server.sync(doc.file, doc.languageId, doc.text);
+      found = await this.awaitPublish(doc, budget, true);
+    }
+    if (!found) return undetermined;
+    return this.pushed(doc, found);
+  }
+  pushed(doc, found) {
+    return {
+      method: "push",
+      // version の無い通知は、どの内容に対するものかを確かめられない。空なら「指摘なし」としない
+      status: found.version === void 0 && found.diagnostics.length === 0 ? "unverified" : "ok",
+      diagnostics: sortDiagnostics(fromLspAll(doc, found.diagnostics))
+    };
+  }
+  /** doc の今の内容に対応する通知。まだ無ければ undefined */
+  accepted(doc) {
+    const published = doc.server.published(doc.file);
+    const state = doc.server.documentState(doc.file);
+    if (!published || !state) return void 0;
+    if (published.version !== void 0)
+      return published.version === state.version ? published : void 0;
+    if (doc.server.sawVersionedPublish) return void 0;
+    if (published.seq <= state.sentAfterSeq) return void 0;
+    if (state.reopened && published.diagnostics.length === 0) return void 0;
+    return published;
+  }
+  /** 採れる通知を待つ。待った時間を budget から引く。上限に達したら undefined */
+  async awaitPublish(doc, budget, reopened) {
+    const began = Date.now();
+    const deadline = began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs));
+    try {
+      let found = this.accepted(doc);
+      if (found && !reopened && !doc.sync.sentAny) return found;
+      while (!found) {
+        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
+        const rest = deadline - Date.now();
+        if (rest <= 0) return void 0;
+        await doc.server.waitForPublish(rest);
+        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
+        found = this.accepted(doc);
+      }
+      const settleEnd = Math.min(
+        Date.now() + this.timings.pushSettleMs,
+        deadline
+      );
+      for (let rest = settleEnd - Date.now(); rest > 0; ) {
+        await doc.server.waitForPublish(rest);
+        found = this.accepted(doc) ?? found;
+        rest = settleEnd - Date.now();
+      }
+      return found;
+    } finally {
+      budget.remainingMs -= Date.now() - began;
+    }
+  }
+  async pull(doc) {
+    const report = await doc.server.request(PULL, {
+      textDocument: { uri: doc.uri }
+    });
+    if (!isObject2(report) || report.kind !== "full" || !Array.isArray(report.items))
+      throw new DiagnosticsError(
+        `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001${PULL} \u306B\u5168\u4F53\u306E\u8A3A\u65AD\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F`
+      );
+    return sortDiagnostics(fromLspAll(doc, report.items));
+  }
+  async tsserver(doc) {
+    const all = [];
+    const toLsp = tsPositionMapper(doc.text);
+    for (const command of TS_COMMANDS) {
+      const response = await doc.server.request(
+        "workspace/executeCommand",
+        { command: TS_REQUEST, arguments: [command, { file: doc.file }] }
+      );
+      if (!isObject2(response) || !Array.isArray(response.body))
+        throw new DiagnosticsError(
+          `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001${command} \u306B\u8A3A\u65AD\u306E\u4E00\u89A7\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F`
+        );
+      for (const item of response.body) all.push(readTsserver(toLsp, item));
+    }
+    return sortDiagnostics(locate2(doc, all));
   }
 };
 
@@ -39904,6 +40366,8 @@ var Context = class {
   approvals;
   /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
   baselines = /* @__PURE__ */ new WeakMap();
+  /** 変更の通知を登録しない、通知待ちの言語サーバーごとの、変更を求める基準 */
+  pushBaselines = /* @__PURE__ */ new WeakMap();
   /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
   firstCalls = /* @__PURE__ */ new WeakMap();
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
@@ -39979,6 +40443,8 @@ var Context = class {
         const lines = text2.split(/\r\n|\r|\n/);
         const languageId = languageIdOf(server.definition, workspace.file);
         const changed = changesTracked ? await this.notifyChanges(server) : [];
+        if (!changesTracked && pickMethod(server) === "push")
+          server.noteChanged();
         const stale = firstCall !== void 0 && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES);
         if (stale) {
           const touched = await fs3.stat(workspace.file).then((stat2) => stat2.ctimeMs).catch(() => 0);
@@ -40065,16 +40531,23 @@ var Context = class {
       base = this.pendingBaselines.get(key)?.snapshot;
       this.pendingBaselines.delete(key);
       base ??= await takeSnapshot(root, this.timings.gitMs);
-      if (!base) return [];
+      if (!base) {
+        if (pickMethod(server) === "push") server.noteChanged();
+        return [];
+      }
       this.baselines.set(server, base);
     }
-    if (!server.hasRegistration(WATCHED_FILES)) return [];
+    if (!server.hasRegistration(WATCHED_FILES)) {
+      if (pickMethod(server) === "push") await this.detectForPush(server, base);
+      return [];
+    }
     const now = await takeSnapshot(root, this.timings.gitMs);
     if (!now) return [];
     const changes = await changedFiles(root, base, now, this.timings.gitMs);
     if (!changes) return [];
     this.baselines.set(server, now);
     if (changes.length === 0) return [];
+    server.noteChanged();
     server.notify(WATCHED_FILES, {
       changes: changes.map((change) => ({
         uri: pathToFileURL2(change.file).href,
@@ -40082,6 +40555,22 @@ var Context = class {
       }))
     });
     return changes.map((change) => change.file);
+  }
+  /**
+   * 変更の通知を登録しない、通知待ちの言語サーバーのために、前の呼び出しの後にファイルが変わったかを git から求める。
+   * 変わっていれば、言語サーバーに知らせず、変更の世代だけを進める。受け取り済みの診断を、診断を取る処理が使わなくなる。
+   * 基準は、通知のための基準と別に持つ。起動の直後は、登録がまだ届いていないだけの言語サーバーも、ここを通る
+   */
+  async detectForPush(server, base) {
+    const previous = this.pushBaselines.get(server) ?? base;
+    const now = await takeSnapshot(server.root, this.timings.gitMs);
+    const changes = now ? await changedFiles(server.root, previous, now, this.timings.gitMs) : void 0;
+    if (!now || !changes) {
+      server.noteChanged();
+      return;
+    }
+    this.pushBaselines.set(server, now);
+    if (changes.length > 0) server.noteChanged();
   }
   stop() {
     return this.pool.stopAll();
@@ -40126,434 +40615,6 @@ function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
   };
 }
 __name(createAsker, "createAsker");
-
-// src/position.ts
-function columnOf(lineText, utf16Offset) {
-  const end = Math.max(0, Math.min(utf16Offset, lineText.length));
-  let column = 1;
-  for (let i = 0; i < end; ) {
-    const point = lineText.codePointAt(i) ?? 0;
-    const width = point > 65535 ? 2 : 1;
-    if (i + width > end) break;
-    i += width;
-    column++;
-  }
-  return column;
-}
-__name(columnOf, "columnOf");
-function columnsOf(lineText, utf16Offsets) {
-  const order = utf16Offsets.map((offset, index) => ({
-    end: Number.isFinite(offset) ? Math.max(0, Math.min(offset, lineText.length)) : 0,
-    index
-  })).sort((a, b) => a.end - b.end);
-  const columns = new Array(utf16Offsets.length);
-  let i = 0;
-  let column = 1;
-  for (const { end, index } of order) {
-    while (i < end) {
-      const width = (lineText.codePointAt(i) ?? 0) > 65535 ? 2 : 1;
-      if (i + width > end) break;
-      i += width;
-      column++;
-    }
-    columns[index] = column;
-  }
-  return columns;
-}
-__name(columnsOf, "columnsOf");
-var PositionError = class extends Error {
-  static {
-    __name(this, "PositionError");
-  }
-  constructor(message) {
-    super(message);
-    this.name = "PositionError";
-  }
-};
-var IDENTIFIER = /[\p{L}\p{N}\p{M}_]/u;
-var LONE_SURROGATE = new RegExp("\\p{Cs}", "u");
-var HYPHEN_LANGUAGES = /* @__PURE__ */ new Set(["css", "scss", "less", "html"]);
-var DOLLAR_LANGUAGES = /* @__PURE__ */ new Set([
-  "javascript",
-  "javascriptreact",
-  "typescript",
-  "typescriptreact",
-  // Java は、言語の仕様から加えた。言語サーバーでは確かめていない。
-  // Kotlin は入れない。Kotlin の $ は文字列テンプレートの始まりで、識別子の文字ではない
-  "java"
-]);
-var SHOWN_LINE_CHARS = 200;
-var LINE_BREAKING2 = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
-function pointAt(text2, index) {
-  const point = text2.codePointAt(index);
-  return point === void 0 ? "" : String.fromCodePoint(point);
-}
-__name(pointAt, "pointAt");
-function pointBefore(text2, index) {
-  if (index <= 0) return "";
-  const low = text2.charCodeAt(index - 1);
-  const isLow = low >= 56320 && low <= 57343;
-  return isLow && index >= 2 ? pointAt(text2, index - 2) : pointAt(text2, index - 1);
-}
-__name(pointBefore, "pointBefore");
-function findSymbol(lineText, symbol2, languageId) {
-  if (symbol2 === "" || LONE_SURROGATE.test(symbol2)) return [];
-  const hyphen = HYPHEN_LANGUAGES.has(languageId);
-  const dollar = DOLLAR_LANGUAGES.has(languageId);
-  const isIdentifier = /* @__PURE__ */ __name((c) => c !== "" && (IDENTIFIER.test(c) || hyphen && c === "-" || dollar && c === "$"), "isIdentifier");
-  const checkBefore = isIdentifier(pointAt(symbol2, 0));
-  const checkAfter = isIdentifier(pointBefore(symbol2, symbol2.length));
-  const found = [];
-  let from = 0;
-  while (from <= lineText.length - symbol2.length) {
-    const at = lineText.indexOf(symbol2, from);
-    if (at < 0) break;
-    const end = at + symbol2.length;
-    const bounded = !(checkBefore && isIdentifier(pointBefore(lineText, at))) && !(checkAfter && isIdentifier(pointAt(lineText, end)));
-    if (bounded) {
-      found.push(at);
-      from = end;
-    } else {
-      from = at + pointAt(lineText, at).length;
-    }
-  }
-  return found;
-}
-__name(findSymbol, "findSymbol");
-function shownLine(lineText) {
-  const flat = lineText.slice(0, SHOWN_LINE_CHARS * 4).replace(LINE_BREAKING2, " ");
-  return flat.length > SHOWN_LINE_CHARS ? `${flat.slice(0, SHOWN_LINE_CHARS)}\u2026` : flat;
-}
-__name(shownLine, "shownLine");
-function locate(lines, line2, symbol2, occurrence, languageId) {
-  const count = lines.at(-1) === "" ? lines.length - 1 : lines.length;
-  if (!Number.isInteger(line2) || line2 < 1 || line2 > count)
-    throw new PositionError(`${line2}\u884C\u76EE\u306F\u7121\u3044\u3002\u30D5\u30A1\u30A4\u30EB\u306F${count}\u884C`);
-  const lineText = lines[line2 - 1];
-  const found = findSymbol(lineText, symbol2, languageId);
-  const name = safeJson(symbol2.slice(0, SHOWN_LINE_CHARS));
-  const shown = `    ${shownLine(lineText)}`;
-  if (found.length === 0)
-    throw new PositionError(`${line2}\u884C\u76EE\u306B ${name} \u306F\u7121\u3044
-${shown}`);
-  const index = (occurrence ?? 1) - 1;
-  if (!Number.isInteger(index) || index < 0 || index >= found.length)
-    throw new PositionError(
-      `${line2}\u884C\u76EE\u306E ${name} \u306F${found.length}\u4EF6\u3067\u3001${occurrence}\u756A\u76EE\u306F\u7121\u3044
-${shown}`
-    );
-  return {
-    position: { line: line2 - 1, character: found[index] },
-    matches: found.length
-  };
-}
-__name(locate, "locate");
-
-// src/diagnostics.ts
-var DiagnosticsError = class extends Error {
-  static {
-    __name(this, "DiagnosticsError");
-  }
-  constructor(message) {
-    super(message);
-    this.name = "DiagnosticsError";
-  }
-};
-var PULL = "textDocument/diagnostic";
-var TS_REQUEST = "typescript.tsserverRequest";
-var TS_COMMANDS = [
-  "syntacticDiagnosticsSync",
-  "semanticDiagnosticsSync",
-  "suggestionDiagnosticsSync"
-];
-var POLL_MS = 20;
-var LSP_SEVERITY = {
-  1: "error",
-  2: "warning",
-  3: "info",
-  4: "hint"
-};
-var TS_CATEGORY = {
-  error: "error",
-  warning: "warning",
-  suggestion: "hint",
-  message: "info"
-};
-var delay2 = /* @__PURE__ */ __name((ms) => new Promise((r) => setTimeout(r, ms)), "delay");
-var isObject2 = /* @__PURE__ */ __name((v) => typeof v === "object" && v !== null, "isObject");
-function clampIndex(value) {
-  if (!Number.isFinite(value) || value < 0) return 0;
-  return Math.min(Math.trunc(value), Number.MAX_SAFE_INTEGER - 1);
-}
-__name(clampIndex, "clampIndex");
-function locate2(doc, list) {
-  const byLine = /* @__PURE__ */ new Map();
-  list.forEach((item, index) => {
-    const indexes = byLine.get(item.line);
-    if (indexes) indexes.push(index);
-    else byLine.set(item.line, [index]);
-  });
-  const columns = new Array(list.length);
-  for (const [line2, indexes] of byLine) {
-    const text2 = doc.lines[line2];
-    const found = text2 === void 0 ? indexes.map((i) => list[i].character + 1) : columnsOf(
-      text2,
-      indexes.map((i) => list[i].character)
-    );
-    indexes.forEach((i, n) => {
-      columns[i] = found[n];
-    });
-  }
-  return list.map(({ character: _character, ...rest }, index) => ({
-    ...rest,
-    line: rest.line + 1,
-    column: columns[index]
-  }));
-}
-__name(locate2, "locate");
-function readLsp(item) {
-  const start = isObject2(item) && isObject2(item.range) && item.range.start;
-  if (!isObject2(item) || !isObject2(start) || typeof start.line !== "number" || typeof start.character !== "number" || typeof item.message !== "string")
-    throw new DiagnosticsError("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001\u8A3A\u65AD\u3067\u306A\u3044\u5024\u3092\u8FD4\u3057\u305F");
-  return {
-    // 言語サーバーが負・小数・無限大の位置を返しても、0以上の整数にする
-    line: clampIndex(start.line),
-    character: clampIndex(start.character),
-    severity: typeof item.severity === "number" && Object.hasOwn(LSP_SEVERITY, item.severity) ? LSP_SEVERITY[item.severity] : "error",
-    message: item.message,
-    ...typeof item.code === "string" || typeof item.code === "number" ? { code: String(item.code) } : {},
-    ...typeof item.source === "string" ? { source: item.source } : {}
-  };
-}
-__name(readLsp, "readLsp");
-function fromLspAll(doc, items) {
-  return locate2(doc, items.map(readLsp));
-}
-__name(fromLspAll, "fromLspAll");
-var LINE_SEPARATOR = String.fromCharCode(8232);
-var PARAGRAPH_SEPARATOR = String.fromCharCode(8233);
-var LSP_BREAK = /\r\n|\r|\n/g;
-var TS_BREAK = new RegExp(
-  `\\r\\n|[\\r\\n${LINE_SEPARATOR}${PARAGRAPH_SEPARATOR}]`,
-  "g"
-);
-function lineStarts(text2, separator) {
-  const starts = [0];
-  for (const match of text2.matchAll(separator))
-    starts.push(match.index + match[0].length);
-  return starts;
-}
-__name(lineStarts, "lineStarts");
-function tsPositionMapper(text2) {
-  const plain = /* @__PURE__ */ __name((line2, offset) => ({
-    line: line2 - 1,
-    character: offset - 1
-  }), "plain");
-  if (!text2.includes(LINE_SEPARATOR) && !text2.includes(PARAGRAPH_SEPARATOR))
-    return plain;
-  const tsStarts = lineStarts(text2, TS_BREAK);
-  const starts = lineStarts(text2, LSP_BREAK);
-  return (line2, offset) => {
-    const start = tsStarts[line2 - 1];
-    if (start === void 0) return plain(line2, offset);
-    const absolute = start + offset - 1;
-    let low = 0;
-    let high = starts.length - 1;
-    while (low < high) {
-      const middle = low + high + 1 >> 1;
-      if (starts[middle] <= absolute) low = middle;
-      else high = middle - 1;
-    }
-    return { line: low, character: absolute - starts[low] };
-  };
-}
-__name(tsPositionMapper, "tsPositionMapper");
-function readTsserver(toLsp, item) {
-  const start = isObject2(item) && item.start;
-  if (!isObject2(item) || !isObject2(start) || typeof start.line !== "number" || typeof start.offset !== "number" || typeof item.text !== "string")
-    throw new DiagnosticsError("\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001\u8A3A\u65AD\u3067\u306A\u3044\u5024\u3092\u8FD4\u3057\u305F");
-  const at = toLsp(start.line, start.offset);
-  return {
-    line: clampIndex(at.line),
-    character: clampIndex(at.character),
-    severity: typeof item.category === "string" && Object.hasOwn(TS_CATEGORY, item.category) ? TS_CATEGORY[item.category] : "error",
-    message: item.text,
-    ...typeof item.code === "string" || typeof item.code === "number" ? { code: String(item.code) } : {}
-  };
-}
-__name(readTsserver, "readTsserver");
-function sortDiagnostics(list) {
-  return list.sort((a, b) => a.line - b.line || a.column - b.column);
-}
-__name(sortDiagnostics, "sortDiagnostics");
-var Diagnostics = class {
-  constructor(timings) {
-    this.timings = timings;
-  }
-  timings;
-  static {
-    __name(this, "Diagnostics");
-  }
-  /** 一度でも方法を選んだ言語サーバー。登録を待つのは、最初の1回だけ */
-  seen = /* @__PURE__ */ new WeakSet();
-  /** 言語サーバーの今の状態から、診断の取り方を選ぶ。起動の直後の最初の呼び出しだけ、動的な登録を待つ */
-  async chooseMethod(server) {
-    const first = !this.seen.has(server);
-    this.seen.add(server);
-    let method = this.pick(server);
-    if (!first) return method;
-    const deadline = Date.now() + this.timings.registrationMs;
-    while (method === "push" && Date.now() < deadline) {
-      await delay2(Math.min(POLL_MS, Math.max(0, deadline - Date.now())));
-      method = this.pick(server);
-    }
-    return method;
-  }
-  pick(server) {
-    const capabilities = server.capabilities;
-    if (capabilities.diagnosticProvider || server.hasRegistration(PULL))
-      return "pull";
-    const commands = capabilities.executeCommandProvider?.commands;
-    if (Array.isArray(commands) && commands.includes(TS_REQUEST))
-      return "tsserver";
-    return "push";
-  }
-  /** doc の診断を取る。withDocument の fn の中から呼ぶ */
-  async collect(doc, budget) {
-    const method = await this.chooseMethod(doc.server);
-    if (method === "pull")
-      return { method, status: "ok", diagnostics: await this.pull(doc) };
-    if (method === "tsserver")
-      return { method, status: "ok", diagnostics: await this.tsserver(doc) };
-    return this.push(doc, budget);
-  }
-  /**
-   * リクエストの前に、言語サーバーの読み込みを待つ。withDocument の fn の中から呼ぶ。
-   * 診断を要求して応答を待つと、その後の hover や定義のリクエストが、欠けずに返る。診断の内容は使わない。
-   * ready が false なら、読み込みが終わっていないかもしれない。
-   * 順3では、文書を初めて開いた呼び出しに限り、最初の通知を待つ。診断を取る処理と違い、開き直さず、version も確かめない
-   */
-  async prime(doc, budget) {
-    const method = await this.chooseMethod(doc.server);
-    if (method !== "push") {
-      try {
-        if (method === "pull") await this.pull(doc);
-        else await this.tsserver(doc);
-        return { method, ready: true };
-      } catch (err) {
-        if (err instanceof ServerExitedError || doc.server.hasExited) throw err;
-        return { method, ready: false };
-      }
-    }
-    if (!doc.sync.opened) return { method, ready: true };
-    const began = Date.now();
-    const deadline = began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs));
-    try {
-      while (!doc.server.published(doc.file)) {
-        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
-        const rest = deadline - Date.now();
-        if (rest <= 0) return { method, ready: false };
-        await doc.server.waitForPublish(rest);
-        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
-      }
-      return { method, ready: true };
-    } finally {
-      budget.remainingMs -= Date.now() - began;
-    }
-  }
-  /**
-   * 通知(publishDiagnostics)を待って取る。予備の経路である。
-   * 届かなければ、文書を開き直してもう1回だけ待つ。それでも届かなければ、判定できなかったと返す
-   */
-  async push(doc, budget) {
-    const undetermined = {
-      method: "push",
-      status: "undetermined",
-      diagnostics: []
-    };
-    let found = await this.awaitPublish(doc, budget, false);
-    if (!found) {
-      if (budget.remainingMs <= 0) return undetermined;
-      doc.server.closeDocument(doc.file);
-      await doc.server.sync(doc.file, doc.languageId, doc.text);
-      found = await this.awaitPublish(doc, budget, true);
-    }
-    if (!found) return undetermined;
-    return {
-      method: "push",
-      // version の無い通知は、どの内容に対するものかを確かめられない。空なら「指摘なし」としない
-      status: found.version === void 0 && found.diagnostics.length === 0 ? "unverified" : "ok",
-      diagnostics: sortDiagnostics(fromLspAll(doc, found.diagnostics))
-    };
-  }
-  /** doc の今の内容に対応する通知。まだ無ければ undefined */
-  accepted(doc) {
-    const published = doc.server.published(doc.file);
-    const state = doc.server.documentState(doc.file);
-    if (!published || !state) return void 0;
-    if (published.version !== void 0)
-      return published.version === state.version ? published : void 0;
-    if (doc.server.sawVersionedPublish) return void 0;
-    if (published.seq <= state.sentAfterSeq) return void 0;
-    if (state.reopened && published.diagnostics.length === 0) return void 0;
-    return published;
-  }
-  /** 採れる通知を待つ。待った時間を budget から引く。上限に達したら undefined */
-  async awaitPublish(doc, budget, reopened) {
-    const began = Date.now();
-    const deadline = began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs));
-    try {
-      let found = this.accepted(doc);
-      if (found && !reopened && !doc.sync.sentAny) return found;
-      while (!found) {
-        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
-        const rest = deadline - Date.now();
-        if (rest <= 0) return void 0;
-        await doc.server.waitForPublish(rest);
-        if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
-        found = this.accepted(doc);
-      }
-      const settleEnd = Math.min(
-        Date.now() + this.timings.pushSettleMs,
-        deadline
-      );
-      for (let rest = settleEnd - Date.now(); rest > 0; ) {
-        await doc.server.waitForPublish(rest);
-        found = this.accepted(doc) ?? found;
-        rest = settleEnd - Date.now();
-      }
-      return found;
-    } finally {
-      budget.remainingMs -= Date.now() - began;
-    }
-  }
-  async pull(doc) {
-    const report = await doc.server.request(PULL, {
-      textDocument: { uri: doc.uri }
-    });
-    if (!isObject2(report) || report.kind !== "full" || !Array.isArray(report.items))
-      throw new DiagnosticsError(
-        `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001${PULL} \u306B\u5168\u4F53\u306E\u8A3A\u65AD\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F`
-      );
-    return sortDiagnostics(fromLspAll(doc, report.items));
-  }
-  async tsserver(doc) {
-    const all = [];
-    const toLsp = tsPositionMapper(doc.text);
-    for (const command of TS_COMMANDS) {
-      const response = await doc.server.request(
-        "workspace/executeCommand",
-        { command: TS_REQUEST, arguments: [command, { file: doc.file }] }
-      );
-      if (!isObject2(response) || !Array.isArray(response.body))
-        throw new DiagnosticsError(
-          `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u3001${command} \u306B\u8A3A\u65AD\u306E\u4E00\u89A7\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F`
-        );
-      for (const item of response.body) all.push(readTsserver(toLsp, item));
-    }
-    return sortDiagnostics(locate2(doc, all));
-  }
-};
 
 // src/symbol-tools.ts
 import path6 from "node:path";

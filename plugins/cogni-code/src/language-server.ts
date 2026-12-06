@@ -128,6 +128,8 @@ type OpenDocument = {
   sentAfterSeq: number
   /** 閉じた直後に開き直した文書なら true。次に内容を送るまで保つ */
   reopened: boolean
+  /** 今の内容を送った時点の、変更の世代 */
+  sentEpoch: number
 }
 
 /** 受け取った publishDiagnostics の1件 */
@@ -199,6 +201,8 @@ export class LanguageServer {
   /** 閉じた文書と、閉じた時刻。開き直しを見分けるために持つ */
   private readonly closedAt = new Map<string, number>()
   private publishSeq = 0
+  /** 変更の世代。ワークスペースのファイルが変わるたびに進む。文書が受け取り済みの診断が古いかを、文書ごとに見分ける */
+  private epoch = 0
   private sawVersioned = false
   /** 次の診断の通知を待っている呼び出し */
   private readonly publishWaiters = new Set<() => void>()
@@ -456,9 +460,11 @@ export class LanguageServer {
       if (current === undefined) {
         this.close(openFile)
         sentAny = true
+        this.epoch++
       } else if (current !== doc.text) {
         this.change(openFile, doc, current)
         sentAny = true
+        this.epoch++
       }
     }
     this.assertAlive()
@@ -474,7 +480,8 @@ export class LanguageServer {
         text,
         usedAt: ++this.useCounter,
         sentAfterSeq: this.publishSeq,
-        reopened: this.wasJustClosed(file)
+        reopened: this.wasJustClosed(file),
+        sentEpoch: this.epoch
       })
       this.openByUri.set(uri, file)
       this.connection.notify("textDocument/didOpen", {
@@ -488,6 +495,10 @@ export class LanguageServer {
       if (existing.text !== text) {
         this.change(file, existing, text)
         sentAny = true
+        // 対象の文書の変更は、それを使うほかの文書の診断を古くする。対象の文書は、今の内容を送ったので、古くない
+        this.epoch++
+        const sent = this.documents.get(file)
+        if (sent) sent.sentEpoch = this.epoch
       }
     }
     // 手順5: 上限を超えたら、最も長く使っていない文書から閉じる
@@ -545,6 +556,20 @@ export class LanguageServer {
     return () => {
       handlers.delete(handler)
     }
+  }
+
+  /** ワークスペースのファイルが変わった。開いている文書が受け取り済みの診断は、古いかもしれない */
+  noteChanged(): void {
+    this.epoch++
+  }
+
+  /**
+   * file の内容を送った後に、ほかのファイルが変わっていれば true。
+   * 通知待ちの言語サーバーは、文書を受け取ったときだけ解析するものがある。受け取り済みの診断は、ほかのファイルの変更を反映しない
+   */
+  isStale(file: string): boolean {
+    const doc = this.documents.get(file)
+    return doc !== undefined && doc.sentEpoch < this.epoch
   }
 
   /** 対象の文書に didClose を送り、次の sync で開き直させる。version は増やし続ける */
