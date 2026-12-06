@@ -22,7 +22,7 @@ Issue の操作には GitHub CLI(`gh`)のインストールと認証が必要で
 
 ## issue-split スキル
 
-既存の親 Issue(番号/URL 指定)をユーザーとのディスカッションでタスク分解し、子 Issue を起票して GitHub 公式の Sub-issues として親にリンクする(明示発動型)。親 Issue の本文は変更しない。環境チェックは issue-craft と共通の `scripts/check-issue-env.mjs`、Sub-issues リンクの REST API 2 ステップ(子の内部 ID 取得 → 親へ POST)は `scripts/link-sub-issue.mjs` に閉じている。詳細は `skills/issue-split/SKILL.md` を参照。
+既存の親 Issue(番号/URL 指定)をユーザーとのディスカッションでタスク分解し、子 Issue を起票して GitHub 公式の Sub-issues として親にリンクする(明示発動型)。親 Issue の本文は変更しない。子 Issue は、1つのタスクとしてまとまり、子同士の作業内容が重ならず並行して着手できる単位で切る。作業時間は人間の開発者が AI を使わずに作業したときの時間で見積もり、上限8時間を目安にする。環境チェックは issue-craft と共通の `scripts/check-issue-env.mjs`、Sub-issues リンクの REST API 2 ステップ(子の内部 ID 取得 → 親へ POST)は `scripts/link-sub-issue.mjs` に閉じている。詳細は `skills/issue-split/SKILL.md` を参照。
 
 ## issue-triage スキル
 
