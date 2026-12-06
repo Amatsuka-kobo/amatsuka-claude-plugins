@@ -38484,6 +38484,11 @@ __name(listWorktrees, "listWorktrees");
 async function listWorktreesNow(cwd, common, gitMs) {
   const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
   const listed2 = out.split("\n").filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length));
+  const first = listed2[0];
+  if (first === void 0 || await tryRealpath(first) !== common && await tryRealpath(path.join(first, ".git")) !== common)
+    throw new WorkspaceError(
+      `git worktree list \u304C\u3001\u5225\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E00\u89A7\u3092\u8FD4\u3057\u305F: ${cwd}`
+    );
   const admins = await worktreeAdmins(common);
   const reals = await Promise.all(listed2.map((item) => tryRealpath(item)));
   const adminOf = /* @__PURE__ */ __name((item) => admins.get(path.resolve(item)), "adminOf");
@@ -38597,14 +38602,12 @@ async function isAllowed(root, allowed, gitMs) {
       return { common, top, paths: await lists.get(a) };
     })
   );
-  let rootCommon;
   for (const { common, top, paths } of facts) {
     if (top === void 0) continue;
     if (top.path === root) return "trusted";
     if (common === void 0 || !paths?.includes(root)) continue;
     try {
-      rootCommon ??= commonDir(root, gitMs);
-      if (await rootCommon === common && !await isVanished(common, root))
+      if (await commonDir(root, gitMs) === common && !await isVanished(common, root))
         return "trusted";
     } catch (e) {
       skipped(e);

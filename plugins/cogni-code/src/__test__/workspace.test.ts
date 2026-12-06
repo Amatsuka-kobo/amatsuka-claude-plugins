@@ -777,6 +777,30 @@ describe("信頼しないリポジトリの設定", () => {
     }
   )
 
+  test.skipIf(process.platform === "win32")(
+    "無くなっていた worktree と、生きている worktree を、同じディレクトリへのシンボリックリンクに替えても、信頼しない",
+    async () => {
+      // 一覧の、まだ見ていない行が、記録したパスと、同じ場所に解決される。記録とは、解決したパスで照らす
+      const w = repoWithWorktree()
+      const wt2 = path.join(mkdir(), "wt2")
+      git(w.repo, "worktree", "add", "-b", "w2", wt2)
+      const pointer = fs.readFileSync(path.join(w.wt, ".git"), "utf8")
+      fs.rmSync(w.wt, RM)
+      await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+      const planted = path.join(mkdir(), "d")
+      fs.mkdirSync(planted)
+      fs.writeFileSync(path.join(planted, ".git"), pointer)
+      const file = path.join(planted, "x.ts")
+      fs.writeFileSync(file, "export {}\n")
+      fs.symlinkSync(planted, w.wt)
+      fs.renameSync(wt2, `${wt2}.away`)
+      fs.symlinkSync(planted, wt2)
+      await expect(resolveWorkspace(file, [w.repo], GIT_MS)).rejects.toThrow(
+        "許可されていないワークスペース"
+      )
+    }
+  )
+
   test("別のリポジトリの一覧では、無くなっていた worktree の記録を、忘れない", async () => {
     // 許可ディレクトリの .git を差し替えて、別のリポジトリの一覧を見せても、同じである
     const w = repoWithWorktree()
@@ -1057,6 +1081,70 @@ describe("git の打ち切り", () => {
   )
 
   test.skipIf(process.platform === "win32")(
+    "一覧を取る前に、許可ディレクトリが、別のリポジトリになっても、その一覧で、記録を直さない",
+    async () => {
+      // 共通ディレクトリと一覧は、別々の git で取る。その間に、許可ディレクトリに .git が置かれると、一覧は、別のリポジトリのものになる
+      const repo = mkRepo()
+      const sub = path.join(repo, "sub")
+      fs.mkdirSync(sub)
+      const wt = path.join(mkdir(), "wt")
+      git(repo, "worktree", "add", "-b", "w", wt)
+      const inWt = path.join(wt, "x.ts")
+      fs.writeFileSync(inWt, "export {}\n")
+      const inRepo = path.join(repo, "a.ts")
+      // 無くなっていることを、見ておく
+      fs.renameSync(wt, `${wt}.gone`)
+      await resolveWorkspace(inRepo, [sub], 20_000)
+      const restore = slowWorktreeList(sub, 3)
+      try {
+        const during = resolveWorkspace(inRepo, [sub], 20_000)
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        git(sub, "init", "-q", "-b", "main")
+        await during
+      } finally {
+        restore()
+      }
+      fs.renameSync(path.join(sub, ".git"), path.join(sub, "git.away"))
+      fs.renameSync(`${wt}.gone`, wt)
+      await expect(resolveWorkspace(inWt, [sub], 20_000)).rejects.toThrow(
+        "許可されていないワークスペース"
+      )
+    },
+    30_000
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "ワークスペースの共通ディレクトリを求める git が、1回失敗しても、次の許可ディレクトリで、信頼する",
+    async () => {
+      const repo = mkRepo()
+      const wt = path.join(mkdir(), "wt")
+      const wt2 = path.join(mkdir(), "wt2")
+      git(repo, "worktree", "add", "-b", "w", wt)
+      git(repo, "worktree", "add", "-b", "w2", wt2)
+      const inWt = path.join(wt, "x.ts")
+      fs.writeFileSync(inWt, "export {}\n")
+      // wt を cwd にした、共通ディレクトリを求める git が、最初の1回だけ、失敗する
+      const bin = mkdir()
+      const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+      fs.writeFileSync(
+        path.join(bin, "git"),
+        `#!/bin/sh\ncase "$PWD" in "${wt}") for a in "$@"; do if [ "$a" = --git-common-dir ] && [ ! -e "${bin}/done" ]; then : > "${bin}/done"; exit 128; fi; done;; esac\nexec "${real}" "$@"\n`,
+        { mode: 0o755 }
+      )
+      const original = process.env.PATH
+      process.env.PATH = `${bin}${path.delimiter}${original}`
+      try {
+        expect(
+          (await resolveWorkspace(inWt, [repo, wt2], GIT_MS)).trusted
+        ).toBe(true)
+        expect(fs.existsSync(path.join(bin, "done"))).toBe(true)
+      } finally {
+        process.env.PATH = original
+      }
+    }
+  )
+
+  test.skipIf(process.platform === "win32")(
     "信頼すると決める最後の git の間に、無くなったと記録された worktree は、信頼しない",
     async () => {
       const repo = mkRepo()
@@ -1123,7 +1211,8 @@ describe("git の打ち切り", () => {
             )
           ).trusted
         ).toBe(true)
-        // 1回ぶんは2秒、2回ぶんは4秒
+        // 1回ぶんは2秒、2回ぶんは4秒。固まった git を、打ち切っている
+        expect(performance.now() - began).toBeGreaterThan(1800)
         expect(performance.now() - began).toBeLessThan(3500)
       } finally {
         process.env.PATH = original
@@ -1133,7 +1222,7 @@ describe("git の打ち切り", () => {
   )
 
   test.skipIf(process.platform === "win32")(
-    "一覧の取得を分け合う呼び出しは、先に並んだ呼び出しの許可ディレクトリが消えても、信頼できる",
+    "先に並んだ、別の許可ディレクトリの一覧の取得が失敗しても、後の呼び出しは、信頼できる",
     async () => {
       const repo = mkRepo()
       const tmp = path.join(repo, "tmpdir")
@@ -1174,7 +1263,8 @@ describe("git の打ち切り", () => {
         await Promise.all(
           [0, 1, 2, 3].map(() => resolveWorkspace(file, [fast, slow], 20_000))
         )
-        // 分け合えば、2回ぶん(約6秒)。1件ずつ列になると、4回ぶん(約12秒)
+        // 分け合えば、2回ぶん(約6秒)。1件ずつ列になると、4回ぶん(約12秒)。遅い一覧の取得を、待っている
+        expect(performance.now() - began).toBeGreaterThan(2500)
         expect(performance.now() - began).toBeLessThan(9000)
       } finally {
         restore()
@@ -1201,6 +1291,10 @@ describe("git の打ち切り", () => {
         const began = performance.now()
         await resolveWorkspace(path.join(fast, "a.ts"), [fast], 20_000)
         expect(performance.now() - began).toBeLessThan(2500)
+        // 遅い方は、まだ終わっていない
+        expect(await Promise.race([slowCall, Promise.resolve("pending")])).toBe(
+          "pending"
+        )
         await slowCall
       } finally {
         restore()

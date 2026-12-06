@@ -287,6 +287,18 @@ async function listWorktreesNow(
     .split("\n")
     .filter((line) => line.startsWith("worktree "))
     .map((line) => line.slice("worktree ".length))
+  // 一覧が、common のリポジトリのものかを、確かめる。共通ディレクトリを求めた後に、cwd が、別のリポジトリになっていると、
+  // 別のリポジトリの一覧が返る。その一覧で、記録を直さない。最初の行は、メインの worktree である。git は、その行を、
+  // 共通ディレクトリから作る。共通ディレクトリそのものか、末尾の /.git を除いたものになる
+  const first = listed[0]
+  if (
+    first === undefined ||
+    ((await tryRealpath(first)) !== common &&
+      (await tryRealpath(path.join(first, ".git"))) !== common)
+  )
+    throw new WorkspaceError(
+      `git worktree list が、別のリポジトリの一覧を返した: ${cwd}`
+    )
   // 管理用のディレクトリは、先に読む。無いことを見てから、記録するまでの間を、空けない
   const admins = await worktreeAdmins(common)
   const reals = await Promise.all(listed.map((item) => tryRealpath(item)))
@@ -451,8 +463,6 @@ async function isAllowed(
       return { common, top, paths: await lists.get(a) }
     })
   )
-  /** ワークスペースの共通ディレクトリ。求めるのは、1回だけ */
-  let rootCommon: Promise<string> | undefined
   for (const { common, top, paths } of facts) {
     // トップレベルを求められない許可ディレクトリ(.git の中、bare リポジトリ、git の管理下に無い)では、条件2と3は飛ばす
     if (top === undefined) continue
@@ -464,8 +474,11 @@ async function isAllowed(
       // 一覧に載るだけでは足りない。消した worktree の跡地に別のリポジトリが置かれても、一覧にはパスが残る。
       // 共有の確認だけでも足りない。.git ファイルを置けば、別のディレクトリが同じリポジトリを指せる。
       // 一覧を取ってから、ここまでの間に、別の呼び出しが、無くなっていることを見たかもしれない。最後に、今の記録とも照らす
-      rootCommon ??= commonDir(root, gitMs)
-      if ((await rootCommon) === common && !(await isVanished(common, root)))
+      // ワークスペースの共通ディレクトリは、許可ディレクトリごとに求め直す。1回の失敗を、ほかの許可ディレクトリに持ち越さない
+      if (
+        (await commonDir(root, gitMs)) === common &&
+        !(await isVanished(common, root))
+      )
         return "trusted"
     } catch (e) {
       skipped(e)

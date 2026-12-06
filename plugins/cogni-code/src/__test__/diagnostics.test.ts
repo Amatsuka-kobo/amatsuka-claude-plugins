@@ -937,11 +937,14 @@ describe("ほかのファイルが変わった後の push", () => {
 
   // 実物の gopls は、変更の通知の後に、診断を送り直すが、すぐには届かない。直後の呼び出しが、古い診断を返した(#181 で実測した)
   test("変更の通知を登録する言語サーバーでも、gopls は、開き直す", async () => {
-    const s = setup([
-      ...ARGS,
-      "--register=workspace/didChangeWatchedFiles",
-      "--server-name=gopls"
-    ])
+    const s = setup(
+      [
+        ...ARGS,
+        "--register=workspace/didChangeWatchedFiles",
+        "--server-name=gopls"
+      ],
+      PATIENT
+    )
     const a = s.write("a.txt", "use b.txt")
     // b.txt は、開かない。開いている文書の送り直しでなく、変わったファイルの通知だけで、開き直すことを見る
     s.write("b.txt", "ok")
