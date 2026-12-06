@@ -130,7 +130,8 @@ const NODE_PATH = String.raw`[^"%!^&|<>\u0000-\u001f\u007f-\u009f\u2028\u2029\uf
 
 /**
  * 1行の上限。UTF-8 のバイトで数える。cmd.exe の1行は、8191文字までと知られている。
- * cmd.exe が1バイトのコードページで読むと、1バイトが1文字になる。超えた分がどう実行されるかを、確かめていない
+ * cmd.exe が1バイトのコードページで読むと、1バイトが1文字になる。
+ * Windows のランナーでは、2万文字の行も、切られずに実行された(#179)。パッケージマネージャーの .cmd の行は、数百バイトである
  */
 const MAX_SHIM_LINE = 4000
 
@@ -243,7 +244,8 @@ export type WindowsLaunch =
  * Windows で、コマンドを起動する実行ファイルと、先頭に足す引数を決める。
  * 名前だけのコマンドは、探す場所から探す。.cmd と .bat は、台本を読んで、指すスクリプトを node で起動する。
  * node は、.cmd の隣の node.exe があればそれを、無ければ、探す場所の node.com か node.exe を使う。
- * .cmd は、PATHEXT で探すので、探す場所に node.cmd があると、それを使う。そこは、合わせない
+ * cmd.exe は、.cmd の中の node を、カレントディレクトリからも、PATHEXT のほかの拡張子(.bat・.cmd など)でも探す。そこは、合わせない。
+ * yarn 1 と pnpm の .cmd は、node を起動する前に、PATHEXT から .JS を外す。それも、合わせない
  */
 export function planWindowsLaunch(
   command: string,
