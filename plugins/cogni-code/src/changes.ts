@@ -24,6 +24,40 @@ async function mtimeOf(file: string): Promise<number | null> {
   }
 }
 
+/**
+ * git が file を見ているか。追跡済みのファイルと、未追跡で除外されないファイルで、true になる。
+ * 見ているファイルは、変われば、状態の一覧に挙がる。.gitignore が除外するファイルと、入れ子のリポジトリの中のファイルは、挙がらない。
+ * git が失敗したら undefined
+ */
+export async function seenByGit(
+  root: string,
+  file: string,
+  gitMs: number
+): Promise<boolean | undefined> {
+  try {
+    // --literal-pathspecs: ファイルの名前の * や [ を、パターンとして扱わせない
+    const listed = await runGit(
+      root,
+      [
+        "--no-optional-locks",
+        "--literal-pathspecs",
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        file
+      ],
+      gitMs
+    )
+    // 見ているファイルなら、そのファイルだけを挙げる。見ないファイルには、何も挙げない
+    return listed !== ""
+  } catch {
+    return undefined
+  }
+}
+
 const ZERO_OBJECT = /^0+$/
 
 /** root の今の状態を取る。git が失敗したら undefined */

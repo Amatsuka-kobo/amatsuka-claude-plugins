@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, expect, test } from "vitest"
 import type { ApprovalOutcome, Asker } from "../approval.js"
 import { UnsupportedExtensionError } from "../config.js"
-import { Context, type RootsSource } from "../context.js"
+import { Context, type OpenDocument, type RootsSource } from "../context.js"
 import { AllCandidatesFailedError } from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { WorkspaceError } from "../workspace.js"
@@ -1150,14 +1150,137 @@ test("前からあるファイルを、git が挙げない名前へ移して開�
   expect(w.changes()).toEqual([[["c.txt", 1]]])
 })
 
-test("最初の呼び出しより前から変わっていないファイルを開く前に、変更として通知する", async () => {
+test("git が見ないファイルは、変わっていなくても、初めて開く前に、作成として通知する", async () => {
+  // 言語サーバーが、そのパスを知っていたかは、分からない。知らないパスを変更で通知すると、pyright は読み直さない
   const w = watching(STALE_ON_OPEN)
   fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "c.txt\n")
   const { a, dep, diagnose } = dependents(w.c, w.repo.root)
-  await sleep(20)
   expect(await diagnose(a)).toEqual([])
   expect(await diagnose(dep)).toEqual([])
-  expect(w.changes()).toEqual([[["c.txt", 2]]])
+  expect(w.changes()).toEqual([[["c.txt", 1]]])
+})
+
+/** file を開き、登録が届くのを待つ。fn があれば、開いた文書で呼ぶ */
+function openIn(c: Context, file: string, fn?: (doc: OpenDocument) => void) {
+  return c.withDocument(file, async (doc) => {
+    const deadline = Date.now() + 2000
+    while (!doc.server.hasRegistration(WATCH)) {
+      if (Date.now() > deadline) throw new Error("登録が届かなかった")
+      await sleep(10)
+    }
+    fn?.(doc)
+  })
+}
+
+test("git が見ないディレクトリを、ディレクトリごと移して置くと、中のファイルを開く前に、作成として通知する", async () => {
+  // ディレクトリの rename では、中のファイルの時刻は、どれも変わらない
+  const w = watching([`--register=${WATCH}`])
+  const root = w.repo.root
+  fs.writeFileSync(path.join(root, ".gitignore"), "gen/\ngen_tmp/\n")
+  fs.mkdirSync(path.join(root, "gen_tmp"))
+  fs.writeFileSync(path.join(root, "gen_tmp", "d.txt"), "x")
+  await w.call()
+  await sleep(20)
+  fs.renameSync(path.join(root, "gen_tmp"), path.join(root, "gen"))
+  await openIn(w.c, path.join(root, "gen", "d.txt"))
+  await w.flush()
+  expect(w.changes()).toEqual([[[path.join("gen", "d.txt"), 1]]])
+})
+
+test("開いたことのある、git が見ないファイルを、消して作り直すと、開く前に、作成として通知する", async () => {
+  // 消えた文書には、didClose を送る。pyright は、そのパスを、無いものとして扱う
+  const w = watching([`--register=${WATCH}`])
+  const root = w.repo.root
+  fs.writeFileSync(path.join(root, ".gitignore"), "c.txt\n")
+  const dep = path.join(root, "c.txt")
+  fs.writeFileSync(dep, "x")
+  await w.call()
+  await openIn(w.c, dep)
+  fs.rmSync(dep)
+  await w.call()
+  await sleep(20)
+  fs.writeFileSync(dep, "y")
+  await openIn(w.c, dep)
+  await w.flush()
+  expect(w.changes()).toEqual([[["c.txt", 1]], [["c.txt", 1]]])
+})
+
+test("追跡済みでも、最初の呼び出しの後に現れたファイルは、開く前に、作成として通知する", async () => {
+  // skip-worktree を立てたファイルは、消しても、作り直しても、git status に挙がらない。sparse checkout の解除でも、同じである
+  const w = watching([`--register=${WATCH}`])
+  const root = w.repo.root
+  const hidden = path.join(root, "hidden.txt")
+  fs.writeFileSync(hidden, "x")
+  git(root, "add", "hidden.txt")
+  git(root, "commit", "-m", "hidden")
+  git(root, "update-index", "--skip-worktree", "hidden.txt")
+  fs.rmSync(hidden)
+  await w.call()
+  await sleep(20)
+  fs.writeFileSync(hidden, "x")
+  await openIn(w.c, hidden)
+  await w.flush()
+  expect(w.changes()).toEqual([[["hidden.txt", 1]]])
+})
+
+test("信頼しないワークスペースでは、git に尋ねず、ファイルの時刻で、通知の種類を決める", async () => {
+  const session = mkRepo(JSON.stringify({ lspServers: {} }))
+  const other = path.join(session.root, "vendor", "other")
+  fs.mkdirSync(other, { recursive: true })
+  git(other, "init", "-b", "main")
+  // git に尋ねると、old.txt は、git が見ないパスなので、作成になる
+  fs.writeFileSync(path.join(other, ".gitignore"), "old.txt\n")
+  const logPath = path.join(mkdir(), "user.jsonl")
+  const c = context(
+    roots(async () => [session.root]),
+    {
+      CLAUDE_CONFIG_DIR: mkUserDir(
+        fakeConfig(logPath, { args: [`--register=${WATCH}`] })
+      )
+    },
+    { ...T, requestMs: 10_000 }
+  )
+  const [a, old, fresh] = ["a.txt", "old.txt", "fresh.txt"].map((name) =>
+    path.join(other, name)
+  )
+  fs.writeFileSync(a, "x")
+  fs.writeFileSync(old, "x")
+  await openIn(c, a)
+  await sleep(20)
+  fs.writeFileSync(fresh, "x")
+  await openIn(c, old)
+  let server: OpenDocument["server"] | undefined
+  await openIn(c, fresh, (doc) => {
+    server = doc.server
+  })
+  await server?.request("test/echo", null)
+  // 最初の呼び出しより前からあるファイルは変更、後に作ったファイルは作成
+  expect(
+    receivedBy(logPath, WATCH).map((params) =>
+      (params.changes as { uri: string; type: number }[]).map((change) => [
+        path.relative(other, fileURLToPath(change.uri)),
+        change.type
+      ])
+    )
+  ).toEqual([[["old.txt", 2]], [["fresh.txt", 1]]])
+})
+
+test("git が見ている、最初の呼び出しより前からあるファイルは、開く前に、変更として通知する", async () => {
+  // 作成の通知で、pyright は、全体を解析し直す。変わっていないファイルを開くたびに、解析し直させない
+  const w = watching([`--register=${WATCH}`])
+  const root = w.repo.root
+  const tracked = path.join(root, "tracked.txt")
+  const untracked = path.join(root, "untracked.txt")
+  fs.writeFileSync(tracked, "x")
+  git(root, "add", "tracked.txt")
+  git(root, "commit", "-m", "tracked")
+  fs.writeFileSync(untracked, "x")
+  await sleep(20)
+  await w.call()
+  await openIn(w.c, tracked)
+  await openIn(w.c, untracked)
+  await w.flush()
+  expect(w.changes()).toEqual([[["tracked.txt", 2]], [["untracked.txt", 2]]])
 })
 
 test("言語サーバーの最初の呼び出しでは、対象の文書を通知しない", async () => {

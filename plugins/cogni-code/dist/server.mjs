@@ -38456,6 +38456,29 @@ async function mtimeOf(file2) {
   }
 }
 __name(mtimeOf, "mtimeOf");
+async function seenByGit(root, file2, gitMs) {
+  try {
+    const listed2 = await runGit(
+      root,
+      [
+        "--no-optional-locks",
+        "--literal-pathspecs",
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        file2
+      ],
+      gitMs
+    );
+    return listed2 !== "";
+  } catch {
+    return void 0;
+  }
+}
+__name(seenByGit, "seenByGit");
 var ZERO_OBJECT = /^0+$/;
 async function takeSnapshot(root, gitMs) {
   let status;
@@ -40505,17 +40528,20 @@ var Context = class {
         const languageId = languageIdOf(server.definition, workspace.file);
         const { files: changed, known: changesKnown } = changesTracked ? await this.notifyChanges(server) : { files: [], known: false };
         const stale = firstCall !== void 0 && !server.documentState(workspace.file) && server.hasRegistration(WATCHED_FILES2) && !changed.includes(workspace.file) && !await listsSameFile(changed, workspace.file);
-        if (stale) {
-          const touched = await fs3.stat(workspace.file).then((stat2) => stat2.ctimeMs).catch(() => 0);
+        if (stale)
           server.notify(WATCHED_FILES2, {
             changes: [
               {
                 uri: pathToFileURL2(workspace.file).href,
-                type: touched >= firstCall ? CREATED : CHANGED
+                type: await this.kindOnOpen(
+                  server,
+                  workspace.file,
+                  firstCall,
+                  changesKnown
+                )
               }
             ]
           });
-        }
         const notified = changed.length > 0 || stale;
         const synced = await server.sync(workspace.file, languageId, text2);
         const sync = { ...synced, sentAny: synced.sentAny || notified };
@@ -40578,6 +40604,24 @@ var Context = class {
   /** withDocument が投げたエラーから、文書と言語サーバーの情報を引く。言語サーバーを得る前の失敗なら undefined */
   documentInfoOf(err) {
     return typeof err === "object" && err !== null ? this.failedDocuments.get(err) : void 0;
+  }
+  /**
+   * これから開く、git が挙げなかった文書を、作成と変更のどちらで通知するかを決める。
+   * 言語サーバーが知らないパスは、作成で通知する。pyright は、無かったファイルを、変更の通知では読み直さない。
+   * 作成の通知で、pyright は、全体を解析し直す。知っているパスは、変更で通知する。
+   * - 最初の呼び出しの後に変わったファイルは、作成にする。変わったかは、inode の変更の時刻(ctime)で見る。
+   *   書き込みのほか、rename とリンクでも、chmod などのメタデータの変更でも更新される。作成の時刻は、rename とリンクでは変わらない。
+   *   git が見ているファイルにも当てる。sparse checkout の解除などで、git status に挙がらないまま、現れることがある
+   * - git が見ないパス(.gitignore が除外するファイル)は、時刻が古くても、作成にする。
+   *   ディレクトリごとの rename で現れたファイルは、時刻が変わらない。git が見ているパスなら、git が挙げる
+   * - git から求められないとき(信頼しないワークスペース、git の失敗)は、時刻だけで決める。ディレクトリごとの rename は、見落とす
+   */
+  async kindOnOpen(server, file2, firstCall, changesKnown) {
+    const touched = await fs3.stat(file2).then((stat2) => stat2.ctimeMs).catch(() => 0);
+    if (touched >= firstCall) return CREATED;
+    if (!changesKnown) return CHANGED;
+    const seen = await seenByGit(server.root, file2, this.timings.gitMs);
+    return seen === false ? CREATED : CHANGED;
   }
   /**
    * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。

@@ -1,7 +1,12 @@
 import fs from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 import { Approvals, type Asker, approvalStorePath } from "./approval.js"
-import { changedFiles, type Snapshot, takeSnapshot } from "./changes.js"
+import {
+  changedFiles,
+  type Snapshot,
+  seenByGit,
+  takeSnapshot
+} from "./changes.js"
 import {
   canonicalDefinition,
   configLocations,
@@ -224,23 +229,20 @@ export class Context {
           server.hasRegistration(WATCHED_FILES) &&
           !changed.includes(workspace.file) &&
           !(await listsSameFile(changed, workspace.file))
-        if (stale) {
-          // 最初の呼び出しの後に変わったファイルは、作成として伝える。pyright は、無かったファイルを、変更の通知では読み直さない。
-          // 変わったかは、inode の変更の時刻(ctime)で見る。書き込みのほか、rename とリンクでも、chmod などのメタデータの変更でも更新される。
-          // 作成の時刻は、rename とリンクでは変わらない
-          const touched = await fs
-            .stat(workspace.file)
-            .then((stat) => stat.ctimeMs)
-            .catch(() => 0)
+        if (stale)
           server.notify(WATCHED_FILES, {
             changes: [
               {
                 uri: pathToFileURL(workspace.file).href,
-                type: touched >= firstCall ? CREATED : CHANGED
+                type: await this.kindOnOpen(
+                  server,
+                  workspace.file,
+                  firstCall,
+                  changesKnown
+                )
               }
             ]
           })
-        }
         const notified = changed.length > 0 || stale
         const synced = await server.sync(workspace.file, languageId, text)
         // 変わったファイルを伝えたら、開いている文書の診断も変わり得る。何かを送った呼び出しとして扱う
@@ -316,6 +318,33 @@ export class Context {
     return typeof err === "object" && err !== null
       ? this.failedDocuments.get(err)
       : undefined
+  }
+
+  /**
+   * これから開く、git が挙げなかった文書を、作成と変更のどちらで通知するかを決める。
+   * 言語サーバーが知らないパスは、作成で通知する。pyright は、無かったファイルを、変更の通知では読み直さない。
+   * 作成の通知で、pyright は、全体を解析し直す。知っているパスは、変更で通知する。
+   * - 最初の呼び出しの後に変わったファイルは、作成にする。変わったかは、inode の変更の時刻(ctime)で見る。
+   *   書き込みのほか、rename とリンクでも、chmod などのメタデータの変更でも更新される。作成の時刻は、rename とリンクでは変わらない。
+   *   git が見ているファイルにも当てる。sparse checkout の解除などで、git status に挙がらないまま、現れることがある
+   * - git が見ないパス(.gitignore が除外するファイル)は、時刻が古くても、作成にする。
+   *   ディレクトリごとの rename で現れたファイルは、時刻が変わらない。git が見ているパスなら、git が挙げる
+   * - git から求められないとき(信頼しないワークスペース、git の失敗)は、時刻だけで決める。ディレクトリごとの rename は、見落とす
+   */
+  private async kindOnOpen(
+    server: LanguageServer,
+    file: string,
+    firstCall: number,
+    changesKnown: boolean
+  ): Promise<typeof CREATED | typeof CHANGED> {
+    const touched = await fs
+      .stat(file)
+      .then((stat) => stat.ctimeMs)
+      .catch(() => 0)
+    if (touched >= firstCall) return CREATED
+    if (!changesKnown) return CHANGED
+    const seen = await seenByGit(server.root, file, this.timings.gitMs)
+    return seen === false ? CREATED : CHANGED
   }
 
   /**
