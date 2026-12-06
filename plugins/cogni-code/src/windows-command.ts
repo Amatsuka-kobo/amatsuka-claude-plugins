@@ -260,7 +260,7 @@ export function planWindowsLaunch(
     if (found === undefined) return { failure: "not-found", detail: command }
     file = found
   }
-  // Windows は、開く前に、パスの . と .. を畳み、名前の末尾のドットと空白を削ると推定する。畳んだ後の名前で見る
+  // Windows は、起動のときに、パスの最後の名前の末尾のドットと空白を削る(ランナーで実測した)。. と .. を畳んだ後の名前で見る
   const script = win32.resolve(root, file)
   if (!/\.(?:cmd|bat)[. ]*$/i.test(script)) return { file, args: [] }
   const text = io.readText(script)
@@ -269,7 +269,7 @@ export function planWindowsLaunch(
   if (target === undefined)
     return {
       failure: "unsupported-script",
-      detail: `${script} は、npm か pnpm が作る形の .cmd ではない。.cmd と .bat は、シェルを通さずに起動できない。指している実行ファイルかスクリプトを、コマンドに書く`
+      detail: `${script} は、npm・pnpm・yarn 1 が作る、スクリプトを起動する形の .cmd ではない。.cmd と .bat は、シェルを通さずに起動できない。指している実行ファイルかスクリプトを、コマンドに書く`
     }
   const dir = win32.dirname(script)
   const beside = win32.join(dir, "node.exe")

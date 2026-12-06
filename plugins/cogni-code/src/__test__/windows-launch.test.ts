@@ -50,7 +50,25 @@ const YARN_SHIM = [
   ")"
 ].join("\r\n")
 
+// 同じランナーの pnpm.cmd。npm 11 が、グローバルに入れて作った。実行物が Node.js のスクリプトでないときの形である
+const EXE_SHIM = [
+  "@ECHO off",
+  "GOTO start",
+  ":find_dp0",
+  "SET dp0=%~dp0",
+  "EXIT /b",
+  ":start",
+  "SETLOCAL",
+  "CALL :find_dp0",
+  '"%dp0%\\node_modules\\pnpm\\pnpm.exe"   %*',
+  ""
+].join("\r\n")
+
 describe("shimTarget", () => {
+  test("実行ファイルを指す npm の .cmd は、読まない", () => {
+    expect(shimTarget(EXE_SHIM)).toBeUndefined()
+  })
+
   test("yarn 1 の .cmd から、node で起動するスクリプトの相対パスを読む", () => {
     expect(shimTarget(YARN_SHIM)).toBe("..\\pyright\\langserver.index.js")
     expect(shimTarget(`${YARN_SHIM}\r\n`)).toBe(
