@@ -715,6 +715,9 @@ describe("「指摘なし」を誤って返さない", () => {
 describe("ほかのファイルが変わった後の push", () => {
   // bash-language-server は、文書を受け取ったときだけ解析する。source 先が変わっても、通知を送り直さない
   const ARGS = ["--diag=push", "--deps=on-lint"]
+  // このまとまりは、開き直した後の結果を確かめる。待つ時間は、確かめない。通知待ちの上限を、長くする。
+  // 300ミリ秒の上限では、Windows のジョブで、開き直した後の通知が間に合わず、診断が空になることがあった
+  const PATIENT = { ...T, pushWaitMs: 5000, pushBudgetMs: 12_000 }
   const codes = (r: DiagnosticsResult) => r.diagnostics.map((d) => d.code)
   const opens = (s: ReturnType<typeof setup>, file: string) =>
     s
@@ -725,7 +728,7 @@ describe("ほかのファイルが変わった後の push", () => {
       ).length
 
   test("開いている別の文書が変わったら、対象の文書を開き直して、新しい診断を返す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     const b = s.write("b.txt", "ok")
     expect(codes(await s.collect(a))).toEqual([])
@@ -736,7 +739,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("開いていないファイルが変わったときも、対象の文書を開き直して、新しい診断を返す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     s.write("b.txt", "ok")
     expect(codes(await s.collect(a))).toEqual([])
@@ -746,7 +749,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("変更の後に呼んだ文書は、どれも開き直す。先に呼んだ文書だけでは終わらない", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     const a2 = s.write("a2.txt", "use b.txt")
     s.write("b.txt", "ok")
@@ -758,7 +761,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("変更の後に、先に関係の無い文書を呼んでも、後で呼んだ文書を開き直す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     const x = s.write("x.txt", "ok")
     s.write("b.txt", "ok")
@@ -770,7 +773,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("何も変わっていなければ、開き直さない。変更の後の2回目の呼び出しも、開き直さない", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     s.write("b.txt", "ok")
     await s.collect(a)
@@ -785,7 +788,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("対象の文書だけが変わったときは、開き直さずに、変更を送る", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "ok")
     await s.collect(a)
     s.write("a.txt", "ERR")
@@ -804,7 +807,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("変わったファイルを git から求めないワークスペースでは、開き直さず、受け取り済みの空の診断を「指摘なし」としない", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     // 許可ディレクトリの下に置いただけの、別のリポジトリ
     const nested = path.join(s.root, "vendor")
     fs.mkdirSync(nested)
@@ -828,7 +831,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("git から求めないワークスペースでも、受け取り済みの診断が1件以上あれば、そのまま返す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const nested = path.join(s.root, "vendor")
     fs.mkdirSync(nested)
     const env = { ...process.env }
@@ -848,7 +851,7 @@ describe("ほかのファイルが変わった後の push", () => {
 
   // 開いているほかの文書の変更は、git が挙げなくても、同期で分かる
   test(".gitignore のファイルでも、開いていれば、変更の後に対象の文書を開き直す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     s.write(".gitignore", "b.txt\n")
     const a = s.write("a.txt", "use b.txt")
     const b = s.write("b.txt", "ok")
@@ -860,7 +863,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("開いていたほかの文書が消えたら、対象の文書を開き直す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     s.write(".gitignore", "b.txt\n")
     const a = s.write("a.txt", "use b.txt")
     const b = s.write("b.txt", "ok")
@@ -872,7 +875,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("git から求めないワークスペースでも、開いているほかの文書が変わったら、対象の文書を開き直す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const nested = path.join(s.root, "vendor")
     fs.mkdirSync(nested)
     const env = { ...process.env }
@@ -894,7 +897,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("対象の文書の変更を送った後は、それを使うほかの文書を開き直す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     s.write(".gitignore", "b.txt\n")
     const a = s.write("a.txt", "use b.txt")
     const b = s.write("b.txt", "ok")
@@ -906,7 +909,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("同期で送り直したほかの文書は、後で呼んでも開き直さない", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "ok")
     const c = s.write("c.txt", "ok")
     await s.collect(a)
@@ -952,7 +955,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("最初の呼び出しで git が失敗し、後の呼び出しで基準を取ったときは、その間の変更を取りこぼさない", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     s.write("b.txt", "ok")
     // 壊れた index では、git status が失敗する。rev-parse は通る
@@ -965,7 +968,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("前の HEAD のコミットが消えて差分を取れなくても、次の呼び出しからは、変更を求められる", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     s.write("b.txt", "ok")
     const env = { ...process.env }
