@@ -244,9 +244,9 @@ test("更新の時刻を保ったまま書き換えたファイルも、type 2�
 test("seenByGit は、追跡済みのファイルと、未追跡で除外されないファイルに、true を返す", async () => {
   const root = mkRepo()
   write(root, "new.txt", "x")
-  // パスの指定に使う記号を含む名前も、そのままの名前として扱う
-  write(root, "[a]*.txt", "x")
-  for (const name of ["a.txt", "new.txt", "[a]*.txt"])
+  // パスの指定に使う記号を含む名前も、そのままの名前として扱う。* は、Windows のファイルの名前に使えない
+  write(root, "[a]1.txt", "x")
+  for (const name of ["a.txt", "new.txt", "[a]1.txt"])
     expect(await seenByGit(root, path.join(root, name), GIT_MS)).toBe(true)
 })
 
@@ -270,13 +270,15 @@ test("seenByGit は、.gitignore が除外するファイルと、入れ子の�
 })
 
 test("seenByGit は、ファイルの名前の記号を、パターンとして扱わない", async () => {
-  // [a]*.gen は、パターンとして読むと、見ているファイルの a1.gen に当たる
+  // [ab]1.gen は、パターンとして読むと、見ているファイルの a1.gen に当たる
   const root = mkRepo()
   write(root, ".gitignore", "*.gen\n!a1.gen\n")
   write(root, "a1.gen", "x")
-  write(root, "[a]*.gen", "x")
+  write(root, "[ab]1.gen", "x")
   expect(await seenByGit(root, path.join(root, "a1.gen"), GIT_MS)).toBe(true)
-  expect(await seenByGit(root, path.join(root, "[a]*.gen"), GIT_MS)).toBe(false)
+  expect(await seenByGit(root, path.join(root, "[ab]1.gen"), GIT_MS)).toBe(
+    false
+  )
 })
 
 test("seenByGit は、git のリポジトリでないディレクトリでは、undefined を返す", async () => {
