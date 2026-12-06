@@ -174,3 +174,33 @@ test("ケース 16f: ネストした git リポジトリ", () => {
   expectTwoWayMatch(sub, "ネストした git リポジトリ")
   expect(loadConfig(sub).docRoot).toBe(inner)
 })
+
+test("ケース 16f: 既定の配置はルートの ARCHITECTURE.md で、旧既定の docs/ARCHITECTURE.md だけがあればそれを使う", () => {
+  const root = gitRepo()
+  expectTwoWayMatch(root, "既定の配置")
+  expect(loadConfig(root).architectureRelative).toBe("ARCHITECTURE.md")
+
+  const legacy = gitRepo()
+  write(legacy, "docs/ARCHITECTURE.md", "# ARCHITECTURE\n")
+  expectTwoWayMatch(legacy, "旧既定だけがある")
+  const resolved = loadConfig(legacy)
+  expect(resolved.architectureRelative).toBe("docs/ARCHITECTURE.md")
+  expect(resolved.warnings).toHaveLength(1)
+
+  // ルートにもあればルートを使い、警告を出さない。
+  write(legacy, "ARCHITECTURE.md", "# ARCHITECTURE\n")
+  expectTwoWayMatch(legacy, "ルートと旧既定の両方がある")
+  expect(loadConfig(legacy).architectureRelative).toBe("ARCHITECTURE.md")
+  expect(loadConfig(legacy).warnings).toStrictEqual([])
+
+  // paths.architecture を設定していれば旧既定を見ない。
+  const configured = gitRepo()
+  write(configured, "docs/ARCHITECTURE.md", "# ARCHITECTURE\n")
+  write(
+    configured,
+    "metatron.config.json",
+    JSON.stringify({ version: 1, paths: { architecture: "arch/A.md" } })
+  )
+  expectTwoWayMatch(configured, "設定で上書きしている")
+  expect(loadConfig(configured).architectureRelative).toBe("arch/A.md")
+})

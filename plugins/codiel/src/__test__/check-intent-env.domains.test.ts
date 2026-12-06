@@ -82,7 +82,7 @@ test("ケース 16f: 重複ブロックで 2 実装が揃って警告を返し�
   })
 
   // 2 実装とも警告 1 件。読み取り経路なので拒否はしない(契約 §1)。
-  const architecturePath = path.join(dir, "docs/ARCHITECTURE.md")
+  const architecturePath = path.join(dir, "ARCHITECTURE.md")
   const text = fs.readFileSync(architecturePath, "utf8")
   expect(extractDomains(text).warnings.length).toBe(1)
   expect(readDomainsResult(dir).warnings.length).toBe(1)

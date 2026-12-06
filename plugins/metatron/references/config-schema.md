@@ -17,7 +17,7 @@
 {
   "version": 1,
   "paths": {
-    "architecture": "docs/ARCHITECTURE.md"
+    "architecture": "ARCHITECTURE.md"
   }
 }
 ```
@@ -25,7 +25,7 @@
 | キー | 型 | 既定値 | 意味 |
 | --- | --- | --- | --- |
 | `version` | number | `1` | スキーマバージョン |
-| `paths.architecture` | string | `docs/ARCHITECTURE.md` | ARCHITECTURE のパス |
+| `paths.architecture` | string | `ARCHITECTURE.md` | ARCHITECTURE のパス |
 
 未知キーは無視する。`$schema` が書かれていても未知キーとして無視する。廃止したキーの `paths.gotchas` も未知キーと同じく、警告を出さずに無視する。この規則により、`paths` にキーを足しても、そのキーを知らない他プラグインの config 実装は追随を要さない。
 
@@ -71,12 +71,13 @@
 - `..` で `docRoot` の外へ出るパスは拒否する。`docRoot` 自身を指すパスも拒否する。
 - 空文字列と文字列でない値は拒否する。
 - 拒否した項目だけを既定値へ落とし、理由を `warnings` へ積む。他の項目は落とさない。
+- `paths.architecture` が既定値に落ちたとき(未設定を含む)、`docRoot` に `ARCHITECTURE.md` が無く `docs/ARCHITECTURE.md` があれば、`docs/ARCHITECTURE.md` を使う。このとき、ルートへの移動を促す警告を `warnings` へ 1 件積む。
 
 ## 既定パス
 
 | 文書 | 既定パス | 基準 |
 | --- | --- | --- |
-| ARCHITECTURE | `docs/ARCHITECTURE.md` | `docRoot`。設定で変更できる |
+| ARCHITECTURE | `ARCHITECTURE.md` | `docRoot`。設定で変更できる |
 | intent 文書 | `docs/intents/YYYY-MM-DD-<slug>.md` | `repoRoot`(git ルート)。設定を持たない |
 | 持続層 | `docs/intents/domains/<領域>.md` | `repoRoot`(git ルート)。設定を持たない。置き場の正本は codiel `references/intent-format.md` |
 

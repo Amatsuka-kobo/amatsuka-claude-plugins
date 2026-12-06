@@ -45,7 +45,7 @@ function snapshot(dir: string): string[] {
 
 test("ケース 20: 実行前後で対象ディレクトリの内容が変化しない", () => {
   const dir = gitRepo("git@github.com:owner/repo.git")
-  write(dir, "docs/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   write(dir, "CLAUDE.md", "# CLAUDE\n")
   write(dir, "README.md", "# README\n")
   write(dir, "metatron.config.json", JSON.stringify({ version: 1 }))
@@ -72,7 +72,7 @@ test("ケース 20: 実行前後で対象ディレクトリの内容が変化し
 
 test("ケース 21: contextDocs は存在するものだけを列挙する", () => {
   const dir = gitRepo()
-  write(dir, "docs/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   write(dir, "CLAUDE.md", "# CLAUDE\n")
   write(dir, "README.md", "# README\n")
   const out = runScript(dir)
@@ -89,7 +89,7 @@ test("ケース 21: contextDocs は存在するものだけを列挙する", () 
 
 test("ケース 24: 読み取り権限の無いエントリがあっても exit 0", () => {
   const dir = gitRepo()
-  write(dir, "docs/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   write(
     dir,
     "docs/intents/2026-08-16-ok.md",
@@ -181,11 +181,11 @@ test("契約 §14: Windows 形式の区切りを含む paths も同じパスへ�
 test("契約 §14: 壊れた設定・未知の version は全項目を既定値に落とす", () => {
   const broken = gitRepo()
   write(broken, "metatron.config.json", "{ this is not json")
-  write(broken, "docs/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(broken, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   const brokenOut = runScript(broken)
   expect(brokenOut.docRoot).toBe(broken)
   expect(brokenOut.projectDocs.architecture).toBe(
-    path.join(broken, "docs/ARCHITECTURE.md")
+    path.join(broken, "ARCHITECTURE.md")
   )
   expect(brokenOut.configWarnings.length).toBe(1)
 
@@ -196,10 +196,10 @@ test("契約 §14: 壊れた設定・未知の version は全項目を既定値�
     JSON.stringify({ version: 99, paths: { architecture: "arch/MAIN.md" } })
   )
   write(future, "arch/MAIN.md", DOMAINS_ARCHITECTURE)
-  write(future, "docs/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(future, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   const futureOut = runScript(future)
   expect(futureOut.projectDocs.architecture).toBe(
-    path.join(future, "docs/ARCHITECTURE.md")
+    path.join(future, "ARCHITECTURE.md")
   )
   expect(futureOut.configWarnings.length).toBe(1)
 

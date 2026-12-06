@@ -48,7 +48,10 @@ function notebookEdit(cwd: string, notebookPath: string): HookOutput | null {
 
 // 一時プロジェクトを作る。config を必ず置くのは、findDocRoot の段 1(inclusive)で
 // docRoot をこのディレクトリに固定し、祖先や git の状態にテストが依存しないようにするため。
-function project(config = '{"version":1}'): string {
+// 既定の config は ARCHITECTURE を docs/ 下に置く。シンボリックリンクの検査がディレクトリを要るため。
+function project(
+  config = '{"version":1,"paths":{"architecture":"docs/ARCHITECTURE.md"}}'
+): string {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "metatron-guard-"))
   )
@@ -436,10 +439,10 @@ test("D12: 設定が壊れていても既定パスで判定を継続する", () 
   for (const broken of ["{ not json", "[1,2,3]", "null", '"文字列"']) {
     const root = project(broken)
     expect(
-      write(root, path.join(root, "docs/ARCHITECTURE.md"))?.permissionDecision
+      write(root, path.join(root, "ARCHITECTURE.md"))?.permissionDecision
     ).toBe("deny")
     expect(
-      edit(root, path.join(root, "docs/ARCHITECTURE.md"))?.permissionDecision
+      edit(root, path.join(root, "ARCHITECTURE.md"))?.permissionDecision
     ).toBe("deny")
     expect(write(root, path.join(root, "src/index.ts"))).toBe(null)
   }
@@ -539,6 +542,6 @@ test("D25: 設定の paths.gotchas に書いたパスへの書き込みも素通
   expect(write(root, path.join(root, "internal/GOT.md"))).toBe(null)
   // 未知キーは無視され、ARCHITECTURE の拒否は変わらない。
   expect(
-    write(root, path.join(root, "docs/ARCHITECTURE.md"))?.permissionDecision
+    write(root, path.join(root, "ARCHITECTURE.md"))?.permissionDecision
   ).toBe("deny")
 })

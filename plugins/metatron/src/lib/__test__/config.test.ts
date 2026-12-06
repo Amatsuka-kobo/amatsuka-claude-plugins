@@ -64,9 +64,7 @@ test("C1: 設定ファイル無し → 全項目が既定値", () => {
 
   expect(cfg.configExists).toBe(false)
   expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
-  expect(cfg.architecturePath).toBe(
-    path.join(cfg.docRoot, "docs", "ARCHITECTURE.md")
-  )
+  expect(cfg.architecturePath).toBe(path.join(cfg.docRoot, "ARCHITECTURE.md"))
   // 「設定ファイルが無い」は正常な状態であり、警告にしない
   expect(cfg.warnings).toStrictEqual([])
 })
@@ -118,7 +116,7 @@ test("C5: 絶対パス指定 → 拒否され既定値、理由を返す", () =>
   const cfg = loadConfig(dir)
 
   expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
-  expect(cfg.architecturePath).toBe(path.join(dir, "docs", "ARCHITECTURE.md"))
+  expect(cfg.architecturePath).toBe(path.join(dir, "ARCHITECTURE.md"))
   // 拒否された項目は警告 1 行になる
   expect(cfg.warnings).toHaveLength(1)
   expect(cfg.warnings[0]).toContain("絶対パス")
@@ -151,7 +149,7 @@ test("C6: ../ でルート外を指す → 拒否され既定値、理由を返�
   const cfg = loadConfig(dir)
 
   expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
-  expect(cfg.architecturePath).toBe(path.join(dir, "docs", "ARCHITECTURE.md"))
+  expect(cfg.architecturePath).toBe(path.join(dir, "ARCHITECTURE.md"))
   expect(cfg.warnings.some((w) => w.includes("ルート外"))).toBe(true)
 })
 
@@ -176,7 +174,7 @@ test("C8: 設定無し + git リポジトリ → リポジトリルートが基�
   expect(findDocRoot(sub)).toBe(root)
   const cfg = loadConfig(sub)
   expect(cfg.docRoot).toBe(root)
-  expect(cfg.architecturePath).toBe(path.join(root, "docs", "ARCHITECTURE.md"))
+  expect(cfg.architecturePath).toBe(path.join(root, "ARCHITECTURE.md"))
   expect(cfg.warnings).toStrictEqual([])
 })
 
@@ -353,7 +351,7 @@ test("R4-f: Windows 形式の区切りでのルート脱出も拒否される", 
 
 test("トップレベルが配列の JSON も壊れた JSON として扱う", () => {
   const dir = mkTmp()
-  writeConfig(dir, '["docs/ARCHITECTURE.md"]')
+  writeConfig(dir, '["ARCHITECTURE.md"]')
   const cfg = loadConfig(dir)
 
   expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)

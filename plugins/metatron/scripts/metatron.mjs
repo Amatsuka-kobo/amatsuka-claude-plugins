@@ -1085,7 +1085,8 @@ import fs2 from "node:fs";
 import path2 from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
-var DEFAULT_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
+var DEFAULT_ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -1150,11 +1151,25 @@ function looksAbsolute(value) {
 function toPosix2(value) {
   return value.split(path2.sep).join("/");
 }
+function legacyFallback(docRoot, fallback, warnings) {
+  if (fallback !== DEFAULT_ARCHITECTURE_PATH) return null;
+  const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
+  try {
+    if (fs2.existsSync(path2.resolve(docRoot, fallback))) return null;
+    if (!fs2.existsSync(legacy)) return null;
+  } catch {
+    return null;
+  }
+  warnings.push(
+    `ARCHITECTURE \u304C\u65E7\u65E2\u5B9A\u306E ${LEGACY_ARCHITECTURE_PATH} \u306B\u3042\u308A\u307E\u3059\u3002\u65E2\u5B9A\u306E\u914D\u7F6E\u306F ${DEFAULT_ARCHITECTURE_PATH} \u3067\u3059\u3002/metatron:update \u3067\u79FB\u3059\u307E\u3067 ${LEGACY_ARCHITECTURE_PATH} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
+  );
+  return { relative: LEGACY_ARCHITECTURE_PATH, absolute: legacy };
+}
 function resolveConfiguredPath(docRoot, raw, fallback, label, warnings) {
-  const useFallback = () => ({
+  const useFallback = () => legacyFallback(docRoot, fallback, warnings) ?? {
     relative: fallback,
     absolute: path2.resolve(docRoot, fallback)
-  });
+  };
   if (raw === void 0) return useFallback();
   if (typeof raw !== "string" || raw.trim() === "") {
     warnings.push(

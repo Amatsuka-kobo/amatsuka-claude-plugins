@@ -116,14 +116,14 @@ test("R1: readDomains は json metatron:domains ブロックを抽出できる",
     "```",
     ""
   ].join("\n")
-  writeFile(path.join(root, "docs", "ARCHITECTURE.md"), body)
+  writeFile(path.join(root, "ARCHITECTURE.md"), body)
   expect(readDomains(root)).toStrictEqual({ domains: ["auth", "billing"] })
 })
 
 test("readDomains: json metatron:domains ブロックがなければ null", () => {
   const root = mkTmp("lib-domains-")
   writeFile(
-    path.join(root, "docs", "ARCHITECTURE.md"),
+    path.join(root, "ARCHITECTURE.md"),
     "# Architecture\n\nno domains block here\n"
   )
   expect(readDomains(root)).toBe(null)
@@ -134,7 +134,7 @@ test("readDomains: 壊れた JSON なら null", () => {
   const body = ["```json metatron:domains", "{not valid json", "```", ""].join(
     "\n"
   )
-  writeFile(path.join(root, "docs", "ARCHITECTURE.md"), body)
+  writeFile(path.join(root, "ARCHITECTURE.md"), body)
   expect(readDomains(root)).toBe(null)
 })
 
@@ -153,7 +153,7 @@ test("R2: 旧マーカー codiel:domains は読まない(互換読みは無い)"
     "```",
     ""
   ].join("\n")
-  writeFile(path.join(root, "docs", "ARCHITECTURE.md"), body)
+  writeFile(path.join(root, "ARCHITECTURE.md"), body)
   expect(readDomains(root)).toBe(null)
 })
 
@@ -165,7 +165,7 @@ test("R3: 設定ファイルでパスを変えた ARCHITECTURE を読む", () =>
   })
   // 既定パスにはダミーを置き、設定側が優先されることを確かめる
   writeFile(
-    path.join(root, "docs", "ARCHITECTURE.md"),
+    path.join(root, "ARCHITECTURE.md"),
     ["```json metatron:domains", '{"domains": ["default"]}', "```", ""].join(
       "\n"
     )
@@ -194,7 +194,7 @@ test("R8: 最小 ARCHITECTURE(ドメインマップだけ)を readDomains が読
     "```",
     ""
   ].join("\n")
-  writeFile(path.join(root, "docs", "ARCHITECTURE.md"), body)
+  writeFile(path.join(root, "ARCHITECTURE.md"), body)
   expect(readDomains(root)).toStrictEqual({ generic: ["**"] })
 })
 
@@ -207,10 +207,7 @@ test("R8: 最小 ARCHITECTURE(ドメインマップだけ)を readDomains が読
 // ---------------------------------------------------------------------------
 
 function writeArchitecture(root: string, lines: string[], eol = "\n"): void {
-  writeFile(
-    path.join(root, "docs", "ARCHITECTURE.md"),
-    `${lines.join(eol)}${eol}`
-  )
+  writeFile(path.join(root, "ARCHITECTURE.md"), `${lines.join(eol)}${eol}`)
 }
 
 test("R9: CRLF 改行の ARCHITECTURE からドメインマップを読める", () => {
@@ -418,10 +415,7 @@ test("R11: ブロックが 2 個以上あれば警告を返す(採るのは最�
   expect(result.warnings.length).toBe(1)
   expect(result.warnings[0]).toContain("metatron:domains")
   // 警告の有無と件数を metatron と揃える(文言の一致までは求めない)。
-  const text = fs.readFileSync(
-    path.join(root, "docs", "ARCHITECTURE.md"),
-    "utf8"
-  )
+  const text = fs.readFileSync(path.join(root, "ARCHITECTURE.md"), "utf8")
   expect(result.warnings.length).toBe(extractDomains(text).warnings.length)
 })
 
@@ -469,10 +463,7 @@ test("R11: 無関係な未閉フェンスにマーカーが呑まれたら警告
   expect(result.domains).toBe(null)
   expect(result.warnings.length).toBe(1)
   // 警告の有無と件数を metatron と揃える(文言の一致までは求めない)。
-  const text = fs.readFileSync(
-    path.join(root, "docs", "ARCHITECTURE.md"),
-    "utf8"
-  )
+  const text = fs.readFileSync(path.join(root, "ARCHITECTURE.md"), "utf8")
   expect(result.warnings.length).toBe(extractDomains(text).warnings.length)
 })
 
@@ -567,7 +558,7 @@ test("DomainsRead.unreadable は読めない 5 状態を区別する", () => {
   }
 
   const readErrorRoot = mkTmp("lib-domains-reason-read-error-")
-  fs.mkdirSync(path.join(readErrorRoot, "docs", "ARCHITECTURE.md"), {
+  fs.mkdirSync(path.join(readErrorRoot, "ARCHITECTURE.md"), {
     recursive: true
   })
   expect(readDomainsResult(readErrorRoot).unreadable).toBe("read_error")
@@ -686,7 +677,7 @@ test("R10: paths が絶対パスなら既定値に落ち、理由を warnings �
     paths: { architecture: "/etc/ARCHITECTURE.md" }
   })
   const resolved = resolveDocPaths(root)
-  expect(resolved.architecture).toBe(path.join(root, "docs", "ARCHITECTURE.md"))
+  expect(resolved.architecture).toBe(path.join(root, "ARCHITECTURE.md"))
   expect(resolved.warnings.length).toBe(1)
   expect(resolved.warnings.join("\n")).toContain("paths.architecture")
 })
@@ -702,7 +693,7 @@ test("R10: ドライブレターと UNC の絶対パスも既定値に落ち、�
     writeConfig(root, { version: 1, paths: { architecture } })
     const resolved = resolveDocPaths(root)
     expect(resolved.architecture, architecture).toBe(
-      path.join(root, "docs", "ARCHITECTURE.md")
+      path.join(root, "ARCHITECTURE.md")
     )
     expect(resolved.warnings.length, architecture).toBe(1)
   }
@@ -715,7 +706,7 @@ test("R10: paths がルート脱出なら既定値に落ち、理由を warnings
     paths: { architecture: "../outside/ARCHITECTURE.md" }
   })
   const resolved = resolveDocPaths(root)
-  expect(resolved.architecture).toBe(path.join(root, "docs", "ARCHITECTURE.md"))
+  expect(resolved.architecture).toBe(path.join(root, "ARCHITECTURE.md"))
   expect(resolved.warnings.length).toBe(1)
 })
 
@@ -723,7 +714,7 @@ test("R10: 壊れた JSON なら全項目が既定値になり、理由を warni
   const root = mkTmp("lib-warn-broken-")
   writeFile(path.join(root, "metatron.config.json"), "{ not json")
   const resolved = resolveDocPaths(root)
-  expect(resolved.architecture).toBe(path.join(root, "docs", "ARCHITECTURE.md"))
+  expect(resolved.architecture).toBe(path.join(root, "ARCHITECTURE.md"))
   expect(resolved.warnings.length).toBe(1)
 
   // トップレベルがオブジェクトでない場合も「壊れた JSON」に含める(契約 §2)。
@@ -736,7 +727,7 @@ test("R10: 未知の version なら全項目が既定値になり、理由を wa
   const root = mkTmp("lib-warn-version-")
   writeConfig(root, { version: 99, paths: { architecture: "arch/MAIN.md" } })
   const resolved = resolveDocPaths(root)
-  expect(resolved.architecture).toBe(path.join(root, "docs", "ARCHITECTURE.md"))
+  expect(resolved.architecture).toBe(path.join(root, "ARCHITECTURE.md"))
   expect(resolved.warnings.length).toBe(1)
 })
 
@@ -744,7 +735,7 @@ test("R10: paths の型不整合はその項目だけ既定値に落とし、理
   const root = mkTmp("lib-warn-typed-")
   writeConfig(root, { version: 1, paths: { architecture: 42 } })
   const resolved = resolveDocPaths(root)
-  expect(resolved.architecture).toBe(path.join(root, "docs", "ARCHITECTURE.md"))
+  expect(resolved.architecture).toBe(path.join(root, "ARCHITECTURE.md"))
   expect(resolved.warnings.length).toBe(1)
 })
 
@@ -790,7 +781,7 @@ test("R5: findDocRoot と findProjectRoot は別ディレクトリを返す", ()
   expect(findProjectRoot(sub)).toBe(sub)
   expect(findDocRoot(sub)).not.toBe(findProjectRoot(sub))
   expect(resolveDocPaths(sub).architecture).toBe(
-    path.join(root, "docs", "ARCHITECTURE.md")
+    path.join(root, "ARCHITECTURE.md")
   )
 })
 
@@ -839,7 +830,7 @@ test("R4: paths が絶対パス / ルート脱出のとき既定値に落ちて�
   })
   expectSameResolution(abs, "絶対パス")
   expect(resolveDocPaths(abs).architecture).toBe(
-    path.join(abs, "docs", "ARCHITECTURE.md")
+    path.join(abs, "ARCHITECTURE.md")
   )
 
   const esc = mkTmp("lib-cmp-escape-")

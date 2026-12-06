@@ -111,7 +111,9 @@ export function globToRegExp(glob: string): RegExp {
 
 export const DOC_CONFIG_FILENAME = "metatron.config.json"
 export const DOC_CONFIG_SUPPORTED_VERSION = 1
-export const DEFAULT_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
+export const DEFAULT_ARCHITECTURE_PATH = "ARCHITECTURE.md"
+/** metatron 0.6 までの既定の配置。既定値に落ちたとき、ルートに無くここにあれば使う。 */
+export const LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
 
 export interface DocPaths {
   /** 契約 §3 規則 1 で解決したルート(絶対パス)。 */
@@ -254,6 +256,23 @@ function looksAbsolute(value: string): boolean {
   )
 }
 
+// 既定値に落ちたとき、ルートに既定の文書が無く旧既定の配置にだけあれば、旧既定を使って
+// 警告を積む。metatron の config.ts が同じ規則を独立に持つ。警告の有無と件数を揃える。
+function legacyFallback(
+  docRoot: string,
+  fallback: string,
+  warnings: string[]
+): string | null {
+  if (fallback !== DEFAULT_ARCHITECTURE_PATH) return null
+  const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
+  if (existsSafe(path.resolve(docRoot, fallback))) return null
+  if (!existsSafe(legacy)) return null
+  warnings.push(
+    `ARCHITECTURE が旧既定の ${LEGACY_ARCHITECTURE_PATH} にあります。既定の配置は ${DEFAULT_ARCHITECTURE_PATH} です。移すまで ${LEGACY_ARCHITECTURE_PATH} を使用します。`
+  )
+  return legacy
+}
+
 // 契約 §3 規則 2・規則 3。
 // 絶対パスとルート外への脱出は拒否し、その項目だけ既定値に落とす。
 // 拒否したときは**理由を呼び出し元へ返す**(warnings へ積む)。黙って既定値に落とさない。
@@ -264,7 +283,9 @@ function resolveConfiguredPath(
   label: string,
   warnings: string[]
 ): string {
-  const useFallback = (): string => path.resolve(docRoot, fallback)
+  const useFallback = (): string =>
+    legacyFallback(docRoot, fallback, warnings) ??
+    path.resolve(docRoot, fallback)
 
   // 未設定は正常な状態なので警告にしない。
   if (raw === undefined) return useFallback()

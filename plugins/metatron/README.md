@@ -1,6 +1,6 @@
 # Metatron 📜
 
-プロジェクトの技術的前提(`docs/ARCHITECTURE.md`)を管理するプラグインです。文書はプロジェクトの `CLAUDE.md` に書いた @メンション(`@docs/ARCHITECTURE.md` など)で毎セッション読み込まれ、サブエージェントにも同じ経路で届きます。
+プロジェクトの技術的前提(ルートの `ARCHITECTURE.md`)を管理するプラグインです。文書はプロジェクトの `CLAUDE.md` に書いた @メンション(`@ARCHITECTURE.md` など)で毎セッション読み込まれ、サブエージェントにも同じ経路で届きます。
 
 名前は天の書記天使 Metatron に由来します。神の記録を司り、人の行いを書き留める役です。プロジェクトの前提を書き留め続けるという、このプラグインの役割そのものを表しています。
 
@@ -153,7 +153,7 @@ node <metatron のプラグインルート>/scripts/metatron.mjs <サブコマ�
 
 PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経由の書き込みだけ**です。次は対象外です。
 
-- **Bash のリダイレクト**(`echo >> docs/ARCHITECTURE.md` など)。matcher に掛かりません。
+- **Bash のリダイレクト**(`echo >> ARCHITECTURE.md` など)。matcher に掛かりません。
 - **人間のエディタでの編集**。hook は AI のツール呼び出しにのみ介在します。人間が普通に読み書きできることは Markdown で保存している目的そのものであり、これは正しい挙動です。
 - **hook 自身が失敗したとき**。metatron の不具合であらゆる編集が止まる損害のほうが大きいため、素通しします(フェイルオープン)。
 - **`metatron.config.json` の書き換え**。設定ファイルは hook の対象外です。Bash などで正本のパスを別の場所へ向けると、元の場所の正本は保護されなくなります。
@@ -171,12 +171,14 @@ PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経
 {
   "version": 1,
   "paths": {
-    "architecture": "docs/ARCHITECTURE.md"
+    "architecture": "ARCHITECTURE.md"
   }
 }
 ```
 
 上の内容は既定値そのものです。`paths.architecture` が文書の位置です。パスを変えたら、`CLAUDE.md` の @メンションも合わせて直します(`/metatron:update` が欠けを案内します)。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection` は無視されます。
+
+0.6.3 までの既定値は `docs/ARCHITECTURE.md` でした。`paths.architecture` を書かず、ルートに `ARCHITECTURE.md` が無く `docs/ARCHITECTURE.md` があるときは、移すまで `docs/ARCHITECTURE.md` を使い、移動を促す警告を出します。
 
 - パスは設定ファイルのある位置(git リポジトリルートにフォールバック)からの**相対パス**です。絶対パスとルート外へ出るパスは拒否され、その項目だけ既定値に戻ります。ルートの外かどうかは字句で判定し、symlink の実体がルートの外でも拒否しません。
 - 環境変数によるパス指定はありません。共有資産の位置は、リポジトリにコミットされる場所で宣言します。

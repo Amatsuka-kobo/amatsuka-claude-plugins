@@ -17,7 +17,9 @@ import path from "node:path"
 export const CONFIG_FILENAME = "metatron.config.json"
 export const SUPPORTED_VERSION = 1
 
-export const DEFAULT_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
+export const DEFAULT_ARCHITECTURE_PATH = "ARCHITECTURE.md"
+/** 0.6 までの既定の配置。既定値に落ちたとき、ルートに無くここにあれば移すまで使う。 */
+export const LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
 
 export interface ResolvedConfig {
   /** 契約 §3 規則 1 で解決したルート(絶対パス)。 */
@@ -157,6 +159,27 @@ interface ResolvedPath {
   absolute: string
 }
 
+// 既定値に落ちたとき、ルートに既定の文書が無く旧既定の配置にだけあれば、旧既定を使って
+// 移動を促す警告を積む。codiel の resolveDocPaths が同じ規則を独立に持つ。
+function legacyFallback(
+  docRoot: string,
+  fallback: string,
+  warnings: string[]
+): ResolvedPath | null {
+  if (fallback !== DEFAULT_ARCHITECTURE_PATH) return null
+  const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
+  try {
+    if (fs.existsSync(path.resolve(docRoot, fallback))) return null
+    if (!fs.existsSync(legacy)) return null
+  } catch {
+    return null
+  }
+  warnings.push(
+    `ARCHITECTURE が旧既定の ${LEGACY_ARCHITECTURE_PATH} にあります。既定の配置は ${DEFAULT_ARCHITECTURE_PATH} です。/metatron:update で移すまで ${LEGACY_ARCHITECTURE_PATH} を使用します。`
+  )
+  return { relative: LEGACY_ARCHITECTURE_PATH, absolute: legacy }
+}
+
 // 契約 §3 規則 2・規則 3。
 // 絶対パスとルート外への脱出は拒否し、その項目だけ既定値に落として理由を積む。
 function resolveConfiguredPath(
@@ -166,10 +189,11 @@ function resolveConfiguredPath(
   label: string,
   warnings: string[]
 ): ResolvedPath {
-  const useFallback = (): ResolvedPath => ({
-    relative: fallback,
-    absolute: path.resolve(docRoot, fallback)
-  })
+  const useFallback = (): ResolvedPath =>
+    legacyFallback(docRoot, fallback, warnings) ?? {
+      relative: fallback,
+      absolute: path.resolve(docRoot, fallback)
+    }
 
   if (raw === undefined) return useFallback()
 
