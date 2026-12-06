@@ -1293,6 +1293,142 @@ test("git が見ている、最初の呼び出しより前からあるファイ�
   expect(w.changes()).toEqual([[["tracked.txt", 2]], [["untracked.txt", 2]]])
 })
 
+/**
+ * git のサブコマンドの1つ(既定は status)だけを失敗させる、偽の git を、PATH の先頭に置く。failing が真の間だけ、失敗する。
+ * 許可の判定に使う git(rev-parse、worktree list)は、そのまま通す
+ */
+function gitStatusFailure(subcommand = "status") {
+  const dir = mkdir()
+  const flag = path.join(dir, "fail")
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+  fs.writeFileSync(
+    path.join(dir, "git"),
+    `#!/bin/sh\nif [ -e "${flag}" ]; then for a in "$@"; do if [ "$a" = ${subcommand} ]; then echo simulated >&2; exit 128; fi; done; fi\nexec "${real}" "$@"\n`,
+    { mode: 0o755 }
+  )
+  const original = process.env.PATH
+  process.env.PATH = `${dir}${path.delimiter}${original}`
+  return {
+    set: (failing: boolean) =>
+      failing ? fs.writeFileSync(flag, "") : fs.rmSync(flag, { force: true }),
+    restore: () => {
+      process.env.PATH = original
+    }
+  }
+}
+
+test.skipIf(process.platform === "win32")(
+  "git が失敗した呼び出しの後の、最初の通知では、在るファイルを、変更と作成の両方で通知する",
+  async () => {
+    // 失敗した呼び出しの間に、言語サーバーが、ファイルが消えたのを見ているかもしれない。
+    // pyright は、無かったファイルを、変更の通知では読み直さない。tsc --lsp は、知っているファイルの作成の通知を無視する。
+    // 実物の tsc --lsp は、作成、変更の順では、書き換えを反映しなかった。変更、作成の順にする
+    const stub = gitStatusFailure()
+    try {
+      const w = watching([`--register=${WATCH}`])
+      const b = path.join(w.repo.root, "b.txt")
+      fs.writeFileSync(b, "1")
+      await w.call()
+      stub.set(true)
+      expect((await w.call()).changesKnown).toBe(false)
+      stub.set(false)
+      await sleep(20)
+      fs.writeFileSync(b, "22")
+      await w.call()
+      await w.flush()
+      expect(w.changes()).toEqual([
+        [
+          ["b.txt", 2],
+          ["b.txt", 1]
+        ]
+      ])
+      // 次からは、変更だけで通知する
+      await sleep(20)
+      fs.writeFileSync(b, "333")
+      await w.call()
+      await w.flush()
+      expect(w.changes().at(-1)).toEqual([["b.txt", 2]])
+    } finally {
+      stub.restore()
+    }
+  }
+)
+
+test.skipIf(process.platform === "win32")(
+  "git が失敗した呼び出しをまたいで、消えて、更新の時刻を保ったまま戻ったファイルを、作成でも通知する",
+  async () => {
+    const stub = gitStatusFailure()
+    try {
+      const w = watching([`--register=${WATCH}`])
+      const b = path.join(w.repo.root, "b.txt")
+      const away = path.join(mkdir(), "b.txt")
+      fs.writeFileSync(b, "1")
+      await w.call()
+      await sleep(20)
+      fs.renameSync(b, away)
+      stub.set(true)
+      await w.call()
+      stub.set(false)
+      // rename は、更新の時刻を変えない
+      fs.renameSync(away, b)
+      await w.call()
+      await w.flush()
+      expect(w.changes().flat()).toContainEqual(["b.txt", 1])
+    } finally {
+      stub.restore()
+    }
+  }
+)
+
+test.skipIf(process.platform === "win32")(
+  "コミットの差分を取れなくても、前の HEAD のコミットがあれば、基準を進めずに、次の呼び出しで通知する",
+  async () => {
+    // 時間切れなどの、一時的な失敗である。基準を進めると、その間の変更を、通知しないままになる
+    const stub = gitStatusFailure("diff")
+    try {
+      const w = watching([`--register=${WATCH}`])
+      const root = w.repo.root
+      const b = path.join(root, "b.txt")
+      fs.writeFileSync(b, "1")
+      git(root, "add", "-A")
+      git(root, "commit", "-m", "second")
+      await w.call()
+      fs.writeFileSync(b, "2")
+      git(root, "commit", "-a", "-m", "third")
+      stub.set(true)
+      expect((await w.call()).changesKnown).toBe(false)
+      stub.set(false)
+      expect((await w.call()).changesKnown).toBe(true)
+      await w.flush()
+      expect(w.changes().flat()).toContainEqual(["b.txt", 2])
+    } finally {
+      stub.restore()
+    }
+  }
+)
+
+test("前の HEAD のコミットが無くなっても、その後の変更を通知する", async () => {
+  const w = watching([`--register=${WATCH}`])
+  const root = w.repo.root
+  const b = path.join(root, "b.txt")
+  fs.writeFileSync(b, "1")
+  git(root, "add", "-A")
+  git(root, "commit", "-m", "second")
+  await w.call()
+  // 前の HEAD を、amend で外して、リポジトリから消す
+  fs.writeFileSync(b, "2")
+  git(root, "commit", "-a", "--amend", "-m", "amended")
+  git(root, "reflog", "expire", "--expire=now", "--all")
+  git(root, "gc", "--prune=now", "--quiet")
+  // 差分を取れない呼び出し。基準を、今の状態に進める
+  expect((await w.call()).changesKnown).toBe(false)
+  await sleep(20)
+  fs.writeFileSync(b, "3")
+  expect((await w.call()).changesKnown).toBe(true)
+  await w.flush()
+  expect(w.changes().flat()).toContainEqual(["b.txt", 2])
+})
+
 test("言語サーバーの最初の呼び出しでは、対象の文書を通知しない", async () => {
   // 起動したばかりの言語サーバーは、古い内容を覚えていない
   const w = watching([`--register=${WATCH}`, "--init-delay=1"])

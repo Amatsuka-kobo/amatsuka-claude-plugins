@@ -38504,14 +38504,24 @@ async function isAllowed(root, allowed, gitMs) {
 __name(isAllowed, "isAllowed");
 
 // src/changes.ts
-async function mtimeOf(file2) {
+async function stampOf(file2) {
   try {
-    return (await lstat(file2)).mtimeMs;
+    const stat2 = await lstat(file2);
+    return `${stat2.mtimeMs}:${stat2.ctimeMs}`;
   } catch {
     return null;
   }
 }
-__name(mtimeOf, "mtimeOf");
+__name(stampOf, "stampOf");
+async function commitExists(root, rev, gitMs) {
+  try {
+    await runGit(root, ["cat-file", "-e", `${rev}^{commit}`], gitMs);
+    return true;
+  } catch {
+    return false;
+  }
+}
+__name(commitExists, "commitExists");
 async function seenByGit(root, file2, gitMs) {
   try {
     const listed2 = await runGit(
@@ -38606,7 +38616,7 @@ async function takeSnapshot(root, gitMs) {
   const paths = /* @__PURE__ */ new Map();
   await Promise.all(
     listed2.map(async (file2) => {
-      paths.set(file2, await mtimeOf(file2));
+      paths.set(file2, await stampOf(file2));
     })
   );
   const added = new Set([...notInHead].filter((file2) => !inHead.has(file2)));
@@ -38650,8 +38660,8 @@ async function changedFiles(root, before, after, gitMs) {
   const committed = await committedChanges(root, before.head, after.head, gitMs);
   if (!committed) return void 0;
   const candidates = new Set(committed.keys());
-  for (const [file2, mtime] of after.paths)
-    if (!before.paths.has(file2) || before.paths.get(file2) !== mtime)
+  for (const [file2, stamp] of after.paths)
+    if (!before.paths.has(file2) || before.paths.get(file2) !== stamp)
       candidates.add(file2);
   for (const file2 of before.paths.keys())
     if (!after.paths.has(file2)) candidates.add(file2);
@@ -38665,7 +38675,7 @@ async function changedFiles(root, before, after, gitMs) {
   await Promise.all(
     [...candidates].map(async (file2) => {
       const known = after.paths.get(file2);
-      const exists = known === void 0 ? await mtimeOf(file2) !== null : known !== null;
+      const exists = known === void 0 ? await stampOf(file2) !== null : known !== null;
       const existed = existedBefore(file2);
       if (exists) changes.push({ file: file2, type: existed ? 2 : 1 });
       else if (existed) changes.push({ file: file2, type: 3 });
@@ -40514,6 +40524,12 @@ var Context = class {
   pushBaselines = /* @__PURE__ */ new WeakMap();
   /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
   firstCalls = /* @__PURE__ */ new WeakMap();
+  /**
+   * 変わったファイルを、git から求められなかった呼び出しがあった言語サーバー。次に通知できたときに、外す。
+   * 求められなかった呼び出しの間に、言語サーバーが、ファイルが消えたのを見ているかもしれない。
+   * 基準の時点で在ったファイルも、言語サーバーにとっては、新しく現れたファイルかもしれない
+   */
+  gaps = /* @__PURE__ */ new WeakSet();
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   pendingBaselines = /* @__PURE__ */ new Map();
   /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
@@ -40706,16 +40722,30 @@ var Context = class {
         pickMethod(server) === "push" ? await this.detectForPush(server, base) : true
       );
     const now = await takeSnapshot(root, this.timings.gitMs);
-    if (!now) return none(false);
+    if (!now) {
+      this.gaps.add(server);
+      return none(false);
+    }
     const changes = await changedFiles(root, base, now, this.timings.gitMs);
-    if (!changes) return none(false);
+    if (!changes) {
+      this.gaps.add(server);
+      if (base.head !== "" && !await commitExists(root, base.head, this.timings.gitMs)) {
+        this.baselines.set(server, now);
+        server.noteChanged();
+      }
+      return none(false);
+    }
     this.baselines.set(server, now);
+    const afterGap = this.gaps.delete(server);
     if (changes.length === 0) return none(true);
     server.notify(WATCHED_FILES2, {
-      changes: changes.map((change) => ({
-        uri: pathToFileURL2(change.file).href,
-        type: change.type
-      }))
+      changes: changes.flatMap((change) => {
+        const uri = pathToFileURL2(change.file).href;
+        return afterGap && change.type === CHANGED ? [
+          { uri, type: CHANGED },
+          { uri, type: CREATED }
+        ] : [{ uri, type: change.type }];
+      })
     });
     return { files: changes.map((change) => change.file), known: true };
   }

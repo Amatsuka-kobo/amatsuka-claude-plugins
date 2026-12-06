@@ -272,6 +272,27 @@ test("seenByGit は、git のリポジトリでないディレクトリでは、
   expect(await seenByGit(dir, file, GIT_MS)).toBeUndefined()
 })
 
+test("更新の時刻を保ったまま書き換えたファイルも、type 2で挙がる", async () => {
+  // touch -r、cp -p、rsync -a は、更新の時刻を保つ。inode の変更の時刻(ctime)は、戻せない
+  const root = mkRepo()
+  for (const name of ["a.txt", "untracked.txt"]) {
+    // write は、更新の時刻を、秒の単位の clock にする。同じ値を渡せば、細かい桁まで、元に戻る
+    const file = write(root, name, "before")
+    const kept = clock
+    const before = await snap(root)
+    // ファイルの時刻は、粗い時計で付く。ctime が、前と同じ値にならないように、待つ
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    fs.writeFileSync(file, "after!")
+    fs.utimesSync(file, kept, kept)
+    expect(fs.statSync(file).mtimeMs).toBe(kept * 1000)
+    const after = await snap(root)
+    const changes = await changedFiles(root, before, after, GIT_MS)
+    expect(
+      changes?.map((c: FileChange) => [path.relative(root, c.file), c.type])
+    ).toEqual([[name, 2]])
+  }
+})
+
 test("変わっていなければ空の配列を返す", async () => {
   const root = mkRepo()
   write(root, "a.txt", "2")

@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url"
 import { Approvals, type Asker, approvalStorePath } from "./approval.js"
 import {
   changedFiles,
+  commitExists,
   type Snapshot,
   seenByGit,
   takeSnapshot
@@ -112,6 +113,12 @@ export class Context {
   private readonly pushBaselines = new WeakMap<LanguageServer, Snapshot>()
   /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
   private readonly firstCalls = new WeakMap<LanguageServer, number>()
+  /**
+   * 変わったファイルを、git から求められなかった呼び出しがあった言語サーバー。次に通知できたときに、外す。
+   * 求められなかった呼び出しの間に、言語サーバーが、ファイルが消えたのを見ているかもしれない。
+   * 基準の時点で在ったファイルも、言語サーバーにとっては、新しく現れたファイルかもしれない
+   */
+  private readonly gaps = new WeakSet<LanguageServer>()
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   private readonly pendingBaselines = new Map<
     string,
@@ -378,17 +385,41 @@ export class Context {
       )
     const now = await takeSnapshot(root, this.timings.gitMs)
     // git が失敗したら、通知せず、基準も変えない
-    if (!now) return none(false)
+    if (!now) {
+      this.gaps.add(server)
+      return none(false)
+    }
     const changes = await changedFiles(root, base, now, this.timings.gitMs)
-    // コミットの差分を取れなかった。基準を進めると、その分の変更を通知しないままになる
-    if (!changes) return none(false)
+    if (!changes) {
+      this.gaps.add(server)
+      // コミットの差分を取れなかった。基準を進めると、その分の変更を通知しないままになるので、進めない。
+      // ただし、前の HEAD のコミットが無くなっていたら(amend の後の gc など)、待っても取れない。
+      // 基準を今の状態に進めて、次の呼び出しから、変更を求められるようにする。この間の変更は、通知できない
+      if (
+        base.head !== "" &&
+        !(await commitExists(root, base.head, this.timings.gitMs))
+      ) {
+        this.baselines.set(server, now)
+        server.noteChanged()
+      }
+      return none(false)
+    }
     this.baselines.set(server, now)
+    // 求められなかった呼び出しの後の、最初の通知。在るファイルは、変更と作成の両方で通知する。
+    // pyright は、無かったファイルを、変更の通知では読み直さない。tsc --lsp は、知っているファイルの作成の通知を無視する。
+    // 順は、変更、作成にする。実物の tsc --lsp(7.0.2)は、作成、変更の順では、書き換えを反映しなかった
+    const afterGap = this.gaps.delete(server)
     if (changes.length === 0) return none(true)
     server.notify(WATCHED_FILES, {
-      changes: changes.map((change) => ({
-        uri: pathToFileURL(change.file).href,
-        type: change.type
-      }))
+      changes: changes.flatMap((change) => {
+        const uri = pathToFileURL(change.file).href
+        return afterGap && change.type === CHANGED
+          ? [
+              { uri, type: CHANGED },
+              { uri, type: CREATED }
+            ]
+          : [{ uri, type: change.type }]
+      })
     })
     return { files: changes.map((change) => change.file), known: true }
   }
