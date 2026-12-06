@@ -510,7 +510,7 @@ describe.skipIf(process.platform === "win32" && !hasSh)(
       )
       const server = await startServer(e.def, e.root, T)
       started.push(server)
-      expect(await within(server.stop(), T.stopStepMs * 4 + 1500)).not.toBe(
+      expect(await within(server.stop(), T.stopStepMs * 4 + 10_000)).not.toBe(
         "timeout"
       )
       expect(server.hasExited).toBe(true)
@@ -1067,7 +1067,7 @@ describe("リクエストと停止", () => {
     else expect(order.slice(-2)).toEqual(["shutdown", "exit"])
   })
 
-  test("--hang=shutdown --ignore-exit --ignore-sigterm でも、stop が stopStepMs の4倍 + 1000ms 以内に終わる", async () => {
+  test("--hang=shutdown --ignore-exit --ignore-sigterm でも、stop が段階ごとの上限で終わる", async () => {
     const { server } = await start([
       "--hang=shutdown",
       "--ignore-exit",
@@ -1085,23 +1085,27 @@ describe("リクエストと停止", () => {
   })
 
   test("--hang=shutdown --ignore-exit は、SIGTERM の段階で終了する", async () => {
-    const { server, log } = await start([
-      "--hang=shutdown",
-      "--ignore-exit",
-      "--log-sigterm"
-    ])
+    // 段階の数を、時間で見る。1段階を2秒にして、2段階と3段階の間に、秒の単位の余裕を作る。
+    // Windows では、shutdown の後に強制的に終了する。段階を確かめないので、延ばさない
+    const win = process.platform === "win32"
+    const step = win ? T.stopStepMs : 2000
+    const { server, log } = await start(
+      ["--hang=shutdown", "--ignore-exit", "--log-sigterm"],
+      {},
+      { ...T, stopStepMs: step }
+    )
     const began = Date.now()
     await server.stop()
+    const elapsed = Date.now() - began
     expect(server.hasExited).toBe(true)
-    // Windows では、shutdown の後に強制的に終了する。段階を確かめない。全体の上限だけを確かめる
-    if (process.platform === "win32") {
-      expect(Date.now() - began).toBeLessThan(T.stopStepMs * 4 + 10_000)
+    if (win) {
+      expect(elapsed).toBeLessThan(step * 4 + 10_000)
       return
     }
-    // shutdown と exit の2段階を、待ち切っている
-    expect(Date.now() - began).toBeGreaterThanOrEqual(T.stopStepMs * 2 - 20)
-    // SIGTERM を受け取って終了した。3段階目を待ち切って SIGKILL で終了したのなら、SIGTERM の後のログが残らない。
-    // 時間の上限(3段階より短い)で見分けると、負荷で外れる
+    // shutdown と exit の2段階を待ち切り、3段階目を待ち切る前に終わる。段階が増えても、延びても、外れる
+    expect(elapsed).toBeGreaterThanOrEqual(step * 2 - 20)
+    expect(elapsed).toBeLessThan(step * 3)
+    // SIGTERM を受け取って終了した
     expect(log().some((entry) => entry.signal === "SIGTERM")).toBe(true)
   })
 })

@@ -167,9 +167,10 @@ test("root が違えば別のプロセスになり、並列に実行する", asy
 })
 
 test("同じ root でも、サーバーが違えば起動を待たせない", async () => {
-  const p = pool()
+  // B の起動が、A の起動の失敗より先に終わることを見る。A の起動の上限を、B の起動より、秒の単位で長くする
+  const p = pool({ ...T, startupMs: 6000 })
   const root = mkdir()
-  // A の起動は上限の2秒まで終わらない
+  // A の起動は上限の6秒まで終わらない
   const log = path.join(mkdir(), "a.jsonl")
   const slow = p
     .run(root, [def("a", [`--log=${log}`, "--fail=hang"])], async () => "a")
@@ -395,7 +396,8 @@ test("アイドルのプロセスを停止し、次の run で先頭の候補か
     fs.readFileSync(marker, "utf8").split("\n").filter(Boolean).length
   const first = await pidOf(p, root, candidates)
   const before = starts()
-  await until(() => !isAlive(first), "アイドルでの停止")
+  // アイドルの時間(100ミリ秒)の後に止まる。止まらない場合と、秒の単位で遅れる場合を、見分ける
+  await until(() => !isAlive(first), "アイドルでの停止", 1500)
   const second = await pidOf(p, root, candidates)
   expect(second).not.toBe(first)
   expect(starts()).toBeGreaterThan(before)

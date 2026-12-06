@@ -17,6 +17,7 @@ import {
 } from "../approval.js"
 import type { ServerDefinition } from "../config.js"
 import { RM } from "./helpers/rm.js"
+import { signal, sleep, until } from "./helpers/wait.js"
 
 const MAIN = "/home/user/repo"
 
@@ -524,13 +525,17 @@ describe("尋ねる", () => {
   })
 
   test("timed-out になったら、出ているほかの定義のダイアログの待ちも打ち切る", async () => {
-    // A のダイアログは100ミリ秒で時間切れになる。B のダイアログは、3秒の後に承認が返る
+    // A のダイアログは100ミリ秒で時間切れになる。B のダイアログは、テストが合図を出すまで答えない
     let finishedB = false
+    const release = signal()
     const a = new Approvals(store, async (message) => {
-      const isA = message.includes('"A"')
-      await new Promise((r) => setTimeout(r, isA ? 100 : 3000))
-      if (!isA) finishedB = true
-      return isA ? "timed-out" : "approved"
+      if (message.includes('"A"')) {
+        await sleep(100)
+        return "timed-out"
+      }
+      await release.promise
+      finishedB = true
+      return "approved"
     })
     const [b, first] = await Promise.all([
       a.check(def({ name: "B" }), MAIN),
@@ -540,8 +545,11 @@ describe("尋ねる", () => {
     expect(b).toBe("timed-out")
     // B のダイアログが終わるのを、待っていない
     expect(finishedB).toBe(false)
-    // 打ち切った後に届いた承認は、記録しない
-    await new Promise((r) => setTimeout(r, 400))
+    // 打ち切った後に、B の承認が届く
+    release.fire()
+    await until(() => finishedB, "B の承認")
+    // 打ち切った後に届いた承認は、記録しない。記録するなら、承認が届いた後の、非同期の書き込みになる。書き込みの時間を空ける
+    await sleep(200)
     expect(existsSync(store)).toBe(false)
     expect(await a.check(def({ name: "B" }), MAIN)).toBe("timed-out")
   })

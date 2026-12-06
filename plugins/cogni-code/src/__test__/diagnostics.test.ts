@@ -557,11 +557,19 @@ describe("push", () => {
     expect(r.budget.remainingMs).toBeGreaterThanOrEqual(
       T.pushBudgetMs - r.elapsed - 5
     )
-    // 2回目の待ちに渡す上限は、1回目の待ちの分だけ、残りが減っている
+  })
+
+  test("2回目の待ちに渡す上限は、1回目に待った分だけ、短くなる", async () => {
+    // 残り時間(500)を、待ち2回分(600)より短くする。2回目の待ちは、残りの200で打ち切る
+    const s = setup([], { ...T, pushBudgetMs: 500 })
+    const file = s.write("a.txt", "ERR")
+    await s.choose(file)
+    const r = await s.collect(file)
+    expect(r.status).toBe("undetermined")
     expect(r.waits.length).toBeGreaterThanOrEqual(2)
-    expect(r.waits.at(-1)).toBeLessThanOrEqual(
-      T.pushBudgetMs - T.pushWaitMs + 40
-    )
+    expect(r.waits[0]).toBeGreaterThan(T.pushWaitMs - 40)
+    expect(r.waits.at(-1)).toBeGreaterThan(0)
+    expect(r.waits.at(-1)).toBeLessThanOrEqual(500 - T.pushWaitMs + 40)
   })
 
   test("残り時間が1回の待ちより短ければ、残り時間で打ち切る", async () => {
@@ -643,10 +651,10 @@ describe("「指摘なし」を誤って返さない", () => {
 
   test("遅い言語サーバーで判定できなかった後も、エラーのあるファイルに空の結果を返さない", async () => {
     for (const mode of ["push", "push-unversioned"]) {
-      // 遅延は、起動の直後の登録の待ちと2回の待ちの合計(900ms)より長くする
+      // 遅延は、起動の直後の登録の待ちと2回の待ちの合計(900ms)より、秒の単位で長くする
       const s = setup([
         `--diag=${mode}`,
-        "--diag-delay=1300",
+        "--diag-delay=3000",
         "--close-publishes-empty"
       ])
       const file = s.write("a.txt", "ERR here")
@@ -659,7 +667,7 @@ describe("「指摘なし」を誤って返さない", () => {
   test("内容を書き換えた後に、前の内容に対する遅れた空の通知を「指摘なし」として返さない", async () => {
     const s = setup([
       "--diag=push-unversioned",
-      "--diag-delay=1300",
+      "--diag-delay=3000",
       "--close-publishes-empty"
     ])
     const file = s.write("a.txt", "clean")
@@ -670,7 +678,8 @@ describe("「指摘なし」を誤って返さない", () => {
       // version の無い空の通知は、確かめられない結果としてだけ返る
       expect(r.status === "ok" && r.diagnostics.length === 0).toBe(false)
     }
-    await sleep(2000)
+    // 書き換えた後の内容に対する通知が、遅延(3秒)の後に届くのを待つ
+    await sleep(3500)
     expect(brief(await s.collect(file))).toEqual(["1:1 error"])
   })
 
@@ -680,17 +689,19 @@ describe("「指摘なし」を誤って返さない", () => {
     await s.collect(file)
     const quick = await s.collect(file)
     expect(quick.waits).toEqual([])
-    const waits = await s.withDoc(file, async (doc) => {
-      const recorded = recordWaits(doc)
+    const waited = await s.withDoc(file, async (doc) => {
+      const waits = recordWaits(doc)
+      const began = Date.now()
       await s.diagnostics.collect(
         { ...doc, sync: { ...doc.sync, sentAny: true } },
         { remainingMs: T.pushBudgetMs }
       )
-      return recorded
+      return { waits, elapsed: Date.now() - began }
     })
-    // 後続の通知を、pushSettleMs まで待つ
-    expect(waits.length).toBeGreaterThan(0)
-    expect(Math.max(...waits)).toBeLessThanOrEqual(T.pushSettleMs)
+    // 後続の通知を、pushSettleMs だけ待つ。待った時間の下限は、負荷で延びても外れない
+    expect(waited.elapsed).toBeGreaterThanOrEqual(T.pushSettleMs - 10)
+    expect(waited.waits.length).toBeGreaterThan(0)
+    expect(Math.max(...waited.waits)).toBeLessThanOrEqual(T.pushSettleMs)
   })
 })
 
@@ -1142,6 +1153,7 @@ describe("prime", () => {
     expect(result).toMatchObject({ method: "push", ready: false })
     expect(result.elapsed).toBeGreaterThanOrEqual(130)
     // 待ちに渡す上限は、pushWaitMs(150)を超えない。開き直して待ち直さない
+    expect(result.waits.length).toBeGreaterThan(0)
     expect(Math.max(...result.waits)).toBeLessThanOrEqual(150)
     expect(result.budget.remainingMs).toBeLessThanOrEqual(5000 - 130)
     expect(s.received("textDocument/didClose")).toHaveLength(0)
@@ -1154,14 +1166,21 @@ describe("prime", () => {
   test("順3の待ちの途中で言語サーバーが終了したら、エラーにする", async () => {
     const s = setup(["--diag=push", "--diag-delay=5000"], push(2000))
     const file = s.write("a.txt", "ERR")
-    const failed = s
-      .withDoc(file, async (doc) => {
+    // 外側の呼び出しは、言語サーバーの終了で、内側の prime より先に失敗する。内側の結果を、別に待つ。
+    // 外側のエラーだけを見ると、prime が何を返しても、期待が通ってしまう
+    let inner: Promise<{ rejected: string } | { resolved: unknown }> | undefined
+    await s
+      .withDoc(file, (doc) => {
         setTimeout(() => process.kill(doc.server.pid, "SIGKILL"), 80)
-        return s.diagnostics.prime(doc, { remainingMs: 5000 })
+        inner = s.diagnostics.prime(doc, { remainingMs: 5000 }).then(
+          (resolved) => ({ resolved }),
+          (e: unknown) => ({ rejected: String(e) })
+        )
+        return inner
       })
       .catch((e: unknown) => e)
-    const err = await failed
-    expect(err).toBeInstanceOf(Error)
-    expect((err as Error).message).toContain("終了した")
+    expect(await inner).toEqual({
+      rejected: expect.stringContaining("終了した")
+    })
   })
 })

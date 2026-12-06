@@ -942,6 +942,8 @@ describe("inspect", () => {
 
   test("4つのリクエストを並列に送り、やり直しが無ければ、診断の要求を1回だけ先に送る", async () => {
     const s = setup({
+      // 遅い応答(1.5秒)を、リクエストの上限で打ち切らない
+      timings: { ...T, requestMs: 10_000 },
       args: [
         "--diag=static",
         "--lsp=all",

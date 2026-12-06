@@ -868,8 +868,12 @@ function watching(args: string[]) {
   )
   const file = mkFile(repo)
   /** 呼び出しを1回行い、登録が届くのを待つ */
+  let server:
+    | { request(method: string, params: unknown): Promise<unknown> }
+    | undefined
   const call = (registered = true) =>
     c.withDocument(file, async (doc) => {
+      server = doc.server
       const deadline = Date.now() + 2000
       while (registered && !doc.server.hasRegistration(WATCH)) {
         if (Date.now() > deadline) throw new Error("登録が届かなかった")
@@ -902,12 +906,13 @@ function watching(args: string[]) {
   /**
    * 言語サーバーへ送った通知が、全部届くまで待つ。要求を1つ送り、応答を待つ。
    * 偽の言語サーバーは、受け取った順に、ログを同期で書く。応答が返れば、それより前の通知は、ログに入っている。
-   * 開いている file への呼び出しなので、変わったファイルが無ければ、新しい通知は送らない
+   * withDocument を通さず、call が得た言語サーバーへ、直接送る。withDocument を通すと、変わったファイルの通知を、もう1回送ってしまう。
+   * 前の呼び出しが送らなかった通知を、ここで送ると、通知が1回遅れる製品でも、テストが通る
    */
-  const flush = () =>
-    c.withDocument(file, async (doc) => {
-      await doc.server.request("test/echo", null)
-    })
+  const flush = async () => {
+    if (!server) throw new Error("flush の前に、call を呼ぶ")
+    await server.request("test/echo", null)
+  }
   return { repo, c, file, call, changes, logPath, booted, flush }
 }
 
@@ -1324,8 +1329,9 @@ test("順番を待つ間に言語サーバーが終了した呼び出しのエ�
   const first = c
     .withDocument(file, async (doc) => {
       entered.fire()
-      // 次の呼び出しが、行列に入るのを待つ。入ったことは、外から見られないので、時間で待つ
-      await sleep(500)
+      // 次の呼び出しが、行列に入るのを待つ。入ったことは、外から見られないので、時間で待つ。
+      // 入る前に終了させると、次の呼び出しは、起動し直した言語サーバーで成功して、テストが落ちる。秒の単位で待つ
+      await sleep(2000)
       process.kill(doc.server.pid, "SIGKILL")
       await sleep(300)
     })
