@@ -508,6 +508,117 @@ describe("git の探し方", () => {
   })
 })
 
+describe("信頼しないリポジトリの設定", () => {
+  // 許可を確かめる前に、問い合わせるファイルのあるディレクトリで git を実行する。
+  // リポジトリの設定とフックが、その git に、子プロセスを起動させないことを確かめる。
+  // git のバージョンで変わり得るので、3つの OS のジョブで走らせる。印を書くスクリプトはシェルなので、Windows では飛ばす
+  test.skipIf(process.platform === "win32")(
+    "コマンドを取る設定のキーとフックを全部仕込んでも、許可の前の git は、子プロセスを起動しない",
+    async () => {
+      const allowed = mkdir()
+      const repo = path.join(allowed, "vendor")
+      fs.mkdirSync(repo)
+      git(repo, "init", "-b", "main")
+      const file = path.join(repo, "a.ts")
+      fs.writeFileSync(file, "export {}\n")
+      const marker = path.join(mkdir(), "MARKER")
+      const probe = path.join(mkdir(), "probe.sh")
+      fs.writeFileSync(probe, `#!/bin/sh\necho "$0 $*" >> "${marker}"\n`, {
+        mode: 0o755
+      })
+      const config = path.join(repo, ".git", "config")
+      const quiet = (...args: string[]): boolean => {
+        try {
+          git(repo, ...args)
+          return true
+        } catch {
+          return false
+        }
+      }
+      // git が知っている設定のキーのうち、コマンドを取りそうな名前のものを、全部、印を書くスクリプトにする
+      const keys = git(repo, "help", "--config")
+        .split("\n")
+        .filter((key) =>
+          /command|cmd|program|helper|hook|editor|pager|proxy|fsmonitor|askpass|external|textconv|driver|gpg|ssh|browser|exec|tool|filter|sendmail|credential|process|smudge|clean/i.test(
+            key
+          )
+        )
+        .map((key) => key.replace(/<[^>]*>|\*/g, "x"))
+      expect(keys.length).toBeGreaterThan(50)
+      let written = 0
+      for (const [key, value] of [
+        ...keys.map((key) => [key, probe]),
+        ["core.hooksPath", path.join(repo, ".git", "hooks")],
+        ["alias.rev-parse", `!${probe}`],
+        ["alias.worktree", `!${probe}`]
+      ]) {
+        if (!quiet("config", "-f", config, key, value)) continue
+        // 値の形が合わないキー(真偽値など)は、git がコマンドを止めるので、外す。
+        // status で確かめる。止まるキーが残ると、status が設定のコマンドを起動する前に終わり、このテストが何も検出できなくなる
+        if (quiet("status", "--porcelain")) written++
+        else quiet("config", "-f", config, "--unset", key)
+      }
+      expect(written).toBeGreaterThan(50)
+      for (const hook of [
+        "pre-commit",
+        "post-checkout",
+        "post-index-change",
+        "reference-transaction",
+        "fsmonitor-watchman",
+        "pre-auto-gc"
+      ])
+        fs.copyFileSync(probe, path.join(repo, ".git", "hooks", hook))
+      // 準備の git が起動した分を消す
+      fs.rmSync(marker, { force: true })
+
+      // 許可ディレクトリの下に置いただけのリポジトリ。git status は実行しない
+      expect((await resolveWorkspace(file, [allowed], GIT_MS)).trusted).toBe(
+        false
+      )
+      // 許可ディレクトリの外のリポジトリ。許可を確かめる前の git だけが走る
+      await expect(resolveWorkspace(file, [mkRepo()], GIT_MS)).rejects.toThrow(
+        "許可されていないワークスペース"
+      )
+      expect(fs.existsSync(marker) ? fs.readFileSync(marker, "utf8") : "").toBe(
+        ""
+      )
+    },
+    60_000
+  )
+
+  test("消した worktree の跡地に、コミットで届く形(裸のリポジトリの形のディレクトリ)を置いても、リポジトリの外では、信頼しない", async () => {
+    const repo = mkRepo()
+    const leftover = path.join(mkdir(), "wt")
+    git(repo, "worktree", "add", "-b", "w", leftover)
+    // git worktree remove を使わずに消す。一覧には、パスが残る
+    fs.rmSync(leftover, RM)
+    fs.mkdirSync(leftover)
+    const inner = path.join(leftover, "g")
+    git(leftover, "init", "--bare", "-b", "main", inner)
+    git(
+      leftover,
+      "config",
+      "-f",
+      path.join(inner, "config"),
+      "core.bare",
+      "false"
+    )
+    git(
+      leftover,
+      "config",
+      "-f",
+      path.join(inner, "config"),
+      "core.worktree",
+      ".."
+    )
+    const file = path.join(inner, "x.ts")
+    fs.writeFileSync(file, "export {}\n")
+    await expect(resolveWorkspace(file, [repo], GIT_MS)).rejects.toThrow(
+      "許可されていないワークスペース"
+    )
+  })
+})
+
 describe("runGit", () => {
   test("runGit は、受け継いだ GIT_DIR に左右されない", async () => {
     const repo = mkRepo()

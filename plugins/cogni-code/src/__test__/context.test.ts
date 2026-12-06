@@ -10,6 +10,7 @@ import { Context, type RootsSource } from "../context.js"
 import { AllCandidatesFailedError } from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { WorkspaceError } from "../workspace.js"
+import { CASE_INSENSITIVE } from "./helpers/case.js"
 import { RM } from "./helpers/rm.js"
 
 const FAKE = fileURLToPath(
@@ -876,6 +877,38 @@ test("didChangeWatchedFiles を登録した言語サーバーに、前回の後�
   await sleep(50)
   expect(w.changes()).toEqual([[["b.txt", 1]]])
 })
+
+// 大文字と小文字を区別しないファイルシステムでは、git の索引の表記と、ディスクの表記が食い違うことがある。
+// git は索引の表記でパスを返し、対象の文書のパスは、ディスクの表記(realpath)である
+test.skipIf(!CASE_INSENSITIVE)(
+  "git の返すパスと、ディスクの表記が、大文字と小文字だけ違っても、対象の文書の変更を、重ねて通知しない",
+  async () => {
+    const w = watching([`--register=${WATCH}`])
+    const old = path.join(w.repo.root, "Dir")
+    fs.mkdirSync(old)
+    fs.writeFileSync(path.join(old, "x.txt"), "one")
+    git(w.repo.root, "add", "-A")
+    git(w.repo.root, "commit", "-m", "x")
+    // ディスクの表記だけを変える。索引は Dir/x.txt のままである
+    fs.renameSync(old, path.join(w.repo.root, "tmp-rename"))
+    fs.renameSync(
+      path.join(w.repo.root, "tmp-rename"),
+      path.join(w.repo.root, "dir")
+    )
+    await w.call()
+    const target = fs.realpathSync.native(
+      path.join(w.repo.root, "dir", "x.txt")
+    )
+    fs.writeFileSync(target, "two")
+    await w.c.withDocument(target, async () => {})
+    await sleep(50)
+    const notified = w
+      .changes()
+      .flat()
+      .filter(([file]) => String(file).toLowerCase().endsWith("x.txt"))
+    expect(notified).toHaveLength(1)
+  }
+)
 
 const STALE_ON_OPEN = [
   `--register=${WATCH}`,
