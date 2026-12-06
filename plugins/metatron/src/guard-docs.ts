@@ -214,14 +214,13 @@ try {
   const config = loadConfig(cwd)
 
   const caseInsensitive = isCaseInsensitiveFs(config.docRoot)
-  // paths.architecture が未設定なら既定と旧既定の両方を守る。正本でない方を作るだけで
-  // 正本が切り替わるためである。
-  const protectedKeys = new Set(
-    config.protectedPaths.map((p) => comparisonKey(p, caseInsensitive))
+  // 正本(ルートの ARCHITECTURE.md)と、paths.architecture に挙げたフォルダごとの文書を守る。
+  const protectedKeys = new Map(
+    config.protectedPaths.map((p) => [comparisonKey(p, caseInsensitive), p])
   )
   const cli = metatronCliPath()
 
-  let hitArchitecture = false
+  let hitPath: string | null = null
   for (const raw of candidates) {
     // キーを 2 つ作り、どちらかが正本に当たれば拒否する。1 つは生の結合パスを実体で辿り、
     // `..` をリンク先の親で畳む(OS が書き込む先)。もう 1 つは path.resolve で字句で畳む。
@@ -233,12 +232,16 @@ try {
       comparisonKey(path.resolve(cwd, slashed), caseInsensitive)
     ]
     for (const key of keys) {
-      if (protectedKeys.has(key)) hitArchitecture = true
+      const hit = protectedKeys.get(key)
+      if (hit !== undefined && hitPath === null) hitPath = hit
     }
   }
 
-  if (hitArchitecture)
-    emit("deny", architectureReason(config.architectureRelative, cli))
+  if (hitPath !== null)
+    emit(
+      "deny",
+      architectureReason(toSlash(path.relative(config.docRoot, hitPath)), cli)
+    )
 
   pass()
 } catch {

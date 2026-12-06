@@ -167,13 +167,13 @@ const ARCHITECTURE_UNCLOSED = [
 function project(): string {
   const root = mkTmp()
   writeFile(root, "metatron.config.json", "{}")
-  writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE)
+  writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
   return root
 }
 
 function docs(root: string): { architecture: string } {
   return {
-    architecture: path.join(root, "docs", "ARCHITECTURE.md")
+    architecture: path.join(root, "ARCHITECTURE.md")
   }
 }
 
@@ -247,7 +247,7 @@ test("S5: ARCHITECTURE が無い環境でも読み取り系は exit 0", () => {
 test("S5: 壊れた設定ファイルでも読み取り系は exit 0(既定値へ落ちる)", () => {
   const root = mkTmp()
   writeFile(root, "metatron.config.json", "{ これは JSON ではない")
-  writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE)
+  writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
   expectAllReadsSucceed(root, "壊れた設定")
 
   const run = runCli(["get", "config"], root)
@@ -255,13 +255,13 @@ test("S5: 壊れた設定ファイルでも読み取り系は exit 0(既定値�
   expect(json.ok).toBe(true)
   expect((json.warnings as string[]).length).toBeGreaterThan(0)
   const architecture = json.architecture as Record<string, unknown>
-  expect(architecture.relative).toBe("docs/ARCHITECTURE.md")
+  expect(architecture.relative).toBe("ARCHITECTURE.md")
 })
 
 test("S5: 未閉フェンスの ARCHITECTURE でも読み取り系は exit 0(警告つきで継続)", () => {
   const root = mkTmp()
   writeFile(root, "metatron.config.json", "{}")
-  writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE_UNCLOSED)
+  writeFile(root, "ARCHITECTURE.md", ARCHITECTURE_UNCLOSED)
   expectAllReadsSucceed(root, "未閉フェンス")
 
   const run = runCli(["get", "architecture"], root)
@@ -363,7 +363,7 @@ test("S6: 書き込み系の拒否は非 0 終了・妥当な JSON・ファイ�
     writeFile(root, "metatron.config.json", "{}")
     writeFile(
       root,
-      "docs/ARCHITECTURE.md",
+      "ARCHITECTURE.md",
       rejection.unclosed === true ? ARCHITECTURE_UNCLOSED : ARCHITECTURE
     )
     const { architecture } = docs(root)
@@ -406,7 +406,7 @@ test("S6: 書き込み系の拒否は非 0 終了・妥当な JSON・ファイ�
 test("stage-architecture → commit-architecture で対象セクションだけが差し替わる", () => {
   const root = mkTmp()
   writeFile(root, "metatron.config.json", "{}")
-  const architecture = writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE)
+  const architecture = writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
   const inputPath = writeFile(
     root,
     "stage.json",
@@ -515,7 +515,7 @@ test("MAX_DIFF_LINES を超える文書では diff の省略が機械的に判�
   const stack = stackLines(MAX_DIFF_LINES + 100)
   const before = architectureWithStack(stack)
   expect(lineCount(before)).toBeGreaterThan(MAX_DIFF_LINES)
-  writeFile(root, "docs/ARCHITECTURE.md", before)
+  writeFile(root, "ARCHITECTURE.md", before)
 
   const diff = stageDiff(root, {
     sections: [{ heading: "技術スタック", body: "- TypeScript\n- Node.js" }],
@@ -533,7 +533,7 @@ test("diff が省略されても sections には完全な before / after が残�
   const root = mkTmp()
   writeFile(root, "metatron.config.json", "{}")
   const stack = stackLines(MAX_DIFF_LINES + 100)
-  writeFile(root, "docs/ARCHITECTURE.md", architectureWithStack(stack))
+  writeFile(root, "ARCHITECTURE.md", architectureWithStack(stack))
 
   const diff = stageDiff(root, {
     sections: [{ heading: "技術スタック", body: "- TypeScript\n- Node.js" }]
@@ -561,7 +561,7 @@ test("MAX_DIFF_LINES 以下なら省略されず unified がそのまま返る",
   const stack = stackLines(MAX_DIFF_LINES - 200)
   const before = architectureWithStack(stack)
   expect(lineCount(before)).toBeLessThanOrEqual(MAX_DIFF_LINES)
-  writeFile(root, "docs/ARCHITECTURE.md", before)
+  writeFile(root, "ARCHITECTURE.md", before)
 
   const diff = stageDiff(root, {
     sections: [
@@ -579,7 +579,7 @@ test("MAX_DIFF_LINES 以下なら省略されず unified がそのまま返る",
 
 test("S9: 廃止した種別の staging は commit-architecture が受け付けず、対象ファイルは不変", () => {
   const root = project()
-  const archPath = path.join(root, "docs", "ARCHITECTURE.md")
+  const archPath = path.join(root, "ARCHITECTURE.md")
   const before = fs.readFileSync(archPath, "utf8")
 
   // 改修前の stage-adr が残した staging を模す。recordHash も打ち直し、改竄ではなく
@@ -607,7 +607,7 @@ test("S9: 廃止した種別の staging は commit-architecture が受け付け�
 
 test("S12: ロックが取られている間、commit-architecture は lock_timeout で失敗し、書き換えない", () => {
   const root = project()
-  const archPath = path.join(root, "docs", "ARCHITECTURE.md")
+  const archPath = path.join(root, "ARCHITECTURE.md")
   const before = fs.readFileSync(archPath, "utf8")
   const input = writeFile(
     root,
@@ -633,7 +633,7 @@ test("S12: ロックが取られている間、commit-architecture は lock_time
 
 test("S13: 廃止したサブコマンドは unknown_subcommand で終了コード 2、get の対象は unknown_target で終了コード 0", () => {
   const root = project()
-  const before = snapshot([path.join(root, "docs", "ARCHITECTURE.md")])
+  const before = snapshot([path.join(root, "ARCHITECTURE.md")])
   for (const subcommand of [
     "stage-adr",
     "stage-gotcha",
@@ -683,7 +683,7 @@ test("S14: get config は gotchas と features を返さず、案内は残るサ
 
 test("S15: 残った ## ADR 一覧 は diff-architecture が legacy_section を出し、stage-architecture の remove で消せる", () => {
   const root = project()
-  const archPath = path.join(root, "docs", "ARCHITECTURE.md")
+  const archPath = path.join(root, "ARCHITECTURE.md")
   const original = fs.readFileSync(archPath, "utf8")
   fs.writeFileSync(
     archPath,
@@ -734,7 +734,7 @@ test("S16: get architecture と stage-architecture は行数を返し、200 行�
         ...body,
         ""
       ].join(eol)
-      writeFile(root, "docs/ARCHITECTURE.md", text)
+      writeFile(root, "ARCHITECTURE.md", text)
       const over = total > 200
 
       const got = runCli(["get", "architecture"], root).json as Record<
@@ -786,7 +786,7 @@ test("S11: 禁止事項・テスト方針が無い ARCHITECTURE で diff-archite
   const root = project()
   writeFile(
     root,
-    "docs/ARCHITECTURE.md",
+    "ARCHITECTURE.md",
     "# ARCHITECTURE\n\n## システム概要\n\n概要。\n\n## コマンド定義\n\n| 種別 | コマンド |\n| --- | --- |\n| test | `pnpm test` |\n"
   )
 
@@ -819,7 +819,7 @@ test("LC1: link-claude-md は ARCHITECTURE が無ければ拒否し、あれば 
   expect(linked.status).toBe(0)
   // GOTCHAS の台帳があっても足すのは ARCHITECTURE だけ。
   expect(fs.readFileSync(path.join(root, "CLAUDE.md"), "utf8")).toBe(
-    "@docs/ARCHITECTURE.md\n"
+    "@ARCHITECTURE.md\n"
   )
   // 設定ファイルがあるプロジェクトでは設定を書き換えない。
   expect(linked.json).toMatchObject({ configCreated: false })
@@ -831,7 +831,7 @@ test("LC1: link-claude-md は ARCHITECTURE が無ければ拒否し、あれば 
 test("LC2: link-claude-md は metatron.config.json が無ければ最小の設定を作る", () => {
   const root = mkTmp()
   fs.mkdirSync(path.join(root, ".git"))
-  writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE)
+  writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
   const linked = runCli(["link-claude-md"], root)
   expect(linked.status).toBe(0)
   expect(linked.json).toMatchObject({ configCreated: true, written: true })
@@ -843,7 +843,7 @@ test("LC2: link-claude-md は metatron.config.json が無ければ最小の設�
 test("LC4: CLAUDE.md の書き込みに失敗したら、作った設定ファイルを消す", () => {
   const root = mkTmp()
   fs.mkdirSync(path.join(root, ".git"))
-  writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE)
+  writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
   // CLAUDE.md がディレクトリだと書き込みに失敗する。
   fs.mkdirSync(path.join(root, "CLAUDE.md"))
   const r = runCli(["link-claude-md"], root)
@@ -852,7 +852,7 @@ test("LC4: CLAUDE.md の書き込みに失敗したら、作った設定ファ�
   expect(fs.existsSync(path.join(root, "metatron.config.json"))).toBe(false)
 })
 
-test("LC3: 空白を含むパスは飛ばし、既存の設定は上書きしない", () => {
+test("LC3: paths.architecture に空白を含むパスがあっても、正本の ARCHITECTURE.md だけを追記し、既存の設定は上書きしない", () => {
   const root = project()
   const config = '{"version":1,"paths":{"architecture":"my docs/A.md"}}'
   writeFile(root, "metatron.config.json", config)
@@ -860,8 +860,8 @@ test("LC3: 空白を含むパスは飛ばし、既存の設定は上書きしな
   const linked = runCli(["link-claude-md"], root)
   expect(linked.status).toBe(0)
   expect(linked.json).toMatchObject({
-    added: [],
-    skipped: ["my docs/A.md"],
+    added: ["ARCHITECTURE.md"],
+    skipped: [],
     configCreated: false
   })
   expect(fs.readFileSync(path.join(root, "metatron.config.json"), "utf8")).toBe(

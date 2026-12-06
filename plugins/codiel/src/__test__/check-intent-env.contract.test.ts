@@ -161,7 +161,7 @@ test("契約 §14: ネストした git リポジトリでは内側がルート�
   expect(out.docRoot).toBe(inner)
 })
 
-test("契約 §14: Windows 形式の区切りを含む paths も同じパスへ解決する", () => {
+test("契約 §14: Windows 形式の区切りを含む paths があっても、正本はルートの ARCHITECTURE.md に固定される", () => {
   const dir = gitRepo()
   write(
     dir,
@@ -171,10 +171,11 @@ test("契約 §14: Windows 形式の区切りを含む paths も同じパスへ�
       paths: { architecture: "arch\\MAIN.md" }
     })
   )
-  write(dir, "arch/MAIN.md", DOMAINS_ARCHITECTURE)
+  write(dir, "arch/MAIN.md", "フォルダの文書\n")
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
 
   const out = runScript(dir)
-  expect(out.projectDocs.architecture).toBe(path.join(dir, "arch/MAIN.md"))
+  expect(out.projectDocs.architecture).toBe(path.join(dir, "ARCHITECTURE.md"))
   expect(out.configWarnings).toEqual([])
 })
 

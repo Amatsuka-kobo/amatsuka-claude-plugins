@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 var DOC_CONFIG_FILENAME = "metatron.config.json";
 var DOC_CONFIG_SUPPORTED_VERSION = 1;
-var DEFAULT_ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var ARCHITECTURE_PATH = "ARCHITECTURE.md";
 var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -73,49 +73,73 @@ function normalizeSeparators(value) {
 function looksAbsolute(value) {
   return path.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
 }
-function legacyFallback(docRoot2, warnings) {
-  const legacy = path.resolve(docRoot2, LEGACY_ARCHITECTURE_PATH);
-  try {
-    if (!fs.statSync(legacy).isFile()) return null;
-  } catch {
-    return null;
-  }
-  warnings.push(
-    `ARCHITECTURE \u304C\u65E7\u65E2\u5B9A\u306E ${LEGACY_ARCHITECTURE_PATH} \u306B\u3042\u308A\u307E\u3059\u3002\u65E2\u5B9A\u306E\u914D\u7F6E\u306F ${DEFAULT_ARCHITECTURE_PATH} \u3067\u3059\u3002\u79FB\u3059\u307E\u3067 ${LEGACY_ARCHITECTURE_PATH} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-  );
-  return legacy;
-}
-function resolveConfiguredPath(docRoot2, raw, fallback, label, warnings) {
-  const useFallback = () => path.resolve(docRoot2, fallback);
-  if (raw === void 0) {
-    if (label === "architecture") {
-      return legacyFallback(docRoot2, warnings) ?? useFallback();
-    }
-    return useFallback();
-  }
+function resolveConfiguredPath(docRoot2, raw, label, warnings) {
   if (typeof raw !== "string" || raw.trim() === "") {
-    warnings.push(
-      `paths.${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-    );
-    return useFallback();
+    warnings.push(`${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`);
+    return null;
   }
   const value = normalizeSeparators(raw);
   if (looksAbsolute(value)) {
-    warnings.push(
-      `paths.${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-    );
-    return useFallback();
+    warnings.push(`${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`);
+    return null;
   }
   const absolute = path.resolve(docRoot2, value);
   const relative = path.relative(docRoot2, absolute);
   const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
   if (escapes) {
     warnings.push(
-      `paths.${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
+      `${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
     );
-    return useFallback();
+    return null;
   }
   return absolute;
+}
+function resolveFolderArchitectures(docRoot2, raw, warnings) {
+  if (raw === void 0) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const root = path.resolve(docRoot2, ARCHITECTURE_PATH);
+  const result = [];
+  items.forEach((item, index) => {
+    const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
+    const absolute = resolveConfiguredPath(docRoot2, item, label, warnings);
+    if (absolute === null || absolute === root || result.includes(absolute))
+      return;
+    result.push(absolute);
+  });
+  return result;
+}
+function isFileSafe(target) {
+  try {
+    return fs.statSync(target).isFile();
+  } catch {
+    return false;
+  }
+}
+function sameFile(a, b) {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+function migrationWarning(docRoot2, folders, warnings) {
+  const root = path.resolve(docRoot2, ARCHITECTURE_PATH);
+  const legacy = path.resolve(docRoot2, LEGACY_ARCHITECTURE_PATH);
+  const candidates = [];
+  if (isFileSafe(legacy) && !folders.includes(legacy) && !(isFileSafe(root) && sameFile(legacy, root))) {
+    candidates.push(legacy);
+  }
+  if (!isFileSafe(root)) {
+    for (const folder of folders) {
+      if (isFileSafe(folder) && !candidates.includes(folder))
+        candidates.push(folder);
+    }
+  }
+  if (candidates.length === 0) return;
+  const names = candidates.map((p) => path.relative(docRoot2, p).split(path.sep).join("/")).join("\u30FB");
+  warnings.push(
+    `ARCHITECTURE \u306E\u6B63\u672C\u306F ${ARCHITECTURE_PATH} \u3067\u3059\u3002${names} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+  );
 }
 function fallbackDocRoot(startDir2) {
   try {
@@ -173,15 +197,15 @@ function loadPathsConfig(startDir2) {
 }
 function resolveDocPaths(startDir2) {
   const { docRoot: docRoot2, paths, warnings } = loadPathsConfig(startDir2);
+  const folders = resolveFolderArchitectures(
+    docRoot2,
+    paths?.architecture,
+    warnings
+  );
+  migrationWarning(docRoot2, folders, warnings);
   return {
     docRoot: docRoot2,
-    architecture: resolveConfiguredPath(
-      docRoot2,
-      paths?.architecture,
-      DEFAULT_ARCHITECTURE_PATH,
-      "architecture",
-      warnings
-    ),
+    architecture: path.resolve(docRoot2, ARCHITECTURE_PATH),
     warnings
   };
 }

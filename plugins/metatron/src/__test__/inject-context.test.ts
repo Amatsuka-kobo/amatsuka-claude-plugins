@@ -77,18 +77,18 @@ function mustInject(...args: Parameters<typeof inject>): string {
   return content
 }
 
-const LINKED_CLAUDE_MD = "@docs/ARCHITECTURE.md\n"
+const LINKED_CLAUDE_MD = "@ARCHITECTURE.md\n"
 
 test("I1: 文書の本文は注入せず、CLI の絶対パスと更新・委譲の案内を出す", () => {
   const root = project({
-    "docs/ARCHITECTURE.md": ARCH,
+    "ARCHITECTURE.md": ARCH,
     "CLAUDE.md": LINKED_CLAUDE_MD
   })
   const content = mustInject(root)
 
   expect(content).not.toContain("ARCH-BODY")
   expect(content).toContain(`M = ${CLI}`)
-  expect(content).toContain("docs/ARCHITECTURE.md は metatron の管理下")
+  expect(content).toContain("ARCHITECTURE.md は metatron の管理下")
   expect(content).toContain(
     "ARCHITECTURE の更新は、Skill ツールで metatron:updating-architecture を起動して行う。"
   )
@@ -102,7 +102,7 @@ test("I1: 文書の本文は注入せず、CLI の絶対パスと更新・委譲
 
 test("I16: ARCHITECTURE の有無に関わらず、置き場を決めるスキルの案内を 1 行出す", () => {
   const withArch = mustInject(
-    project({ "docs/ARCHITECTURE.md": ARCH, "CLAUDE.md": LINKED_CLAUDE_MD })
+    project({ "ARCHITECTURE.md": ARCH, "CLAUDE.md": LINKED_CLAUDE_MD })
   )
   const withoutArch = mustInject(project({}))
   for (const content of [withArch, withoutArch]) {
@@ -125,20 +125,20 @@ test("I2: ARCHITECTURE が無ければ init へ誘導し、CLI の案内も出�
 
 test("I4: CLAUDE.md に @メンションが無ければ、足りないものを挙げて追記を促す", () => {
   const root = project({
-    "docs/ARCHITECTURE.md": ARCH,
+    "ARCHITECTURE.md": ARCH,
     ".claude/CLAUDE.md": "# P\n"
   })
   const content = mustInject(root)
 
   expect(content).toContain(
-    "CLAUDE.md に @docs/ARCHITECTURE.md が無く、文書が読み込まれない。"
+    "CLAUDE.md に @ARCHITECTURE.md が無く、文書が読み込まれない。"
   )
-  expect(systemMessageOf(root)).toContain("@docs/ARCHITECTURE.md が無く")
+  expect(systemMessageOf(root)).toContain("@ARCHITECTURE.md が無く")
 })
 
 test("I5: 旧 rules のディレクトリが残っていれば移行を促す", () => {
   const root = project({
-    "docs/ARCHITECTURE.md": ARCH,
+    "ARCHITECTURE.md": ARCH,
     "CLAUDE.md": LINKED_CLAUDE_MD,
     ".claude/rules/metatron/conventions.md": "# 規約\n"
   })
@@ -150,7 +150,7 @@ test("I5: 旧 rules のディレクトリが残っていれば移行を促す", 
 })
 
 test("I6: 壊れた設定の理由を添える", () => {
-  const root = project({ "docs/ARCHITECTURE.md": ARCH })
+  const root = project({ "ARCHITECTURE.md": ARCH })
   write(root, "metatron.config.json", '{ "version": 1, "paths": ')
   const content = mustInject(root)
 
@@ -158,7 +158,7 @@ test("I6: 壊れた設定の理由を添える", () => {
 })
 
 test("I7: 設定の解決が例外で失敗したら何も出さない(フェイルオープン)", () => {
-  const root = project({ "docs/ARCHITECTURE.md": ARCH })
+  const root = project({ "ARCHITECTURE.md": ARCH })
   expect(
     inject(root, {
       NODE_OPTIONS: `--import ${pathToFileURL(FAULT_CONFIG).href}`
@@ -168,7 +168,7 @@ test("I7: 設定の解決が例外で失敗したら何も出さない(フェイ
 
 test("I8: SubagentStart の入力でも本文は注入しない", () => {
   const root = project({
-    "docs/ARCHITECTURE.md": ARCH,
+    "ARCHITECTURE.md": ARCH,
     "CLAUDE.md": LINKED_CLAUDE_MD
   })
   const content = mustInject(root, {}, "SubagentStart")
@@ -177,7 +177,7 @@ test("I8: SubagentStart の入力でも本文は注入しない", () => {
 
 test("I12: 旧 rules の置き場に 3 ファイルが無ければ、ディレクトリがあっても促さない", () => {
   const root = project({
-    "docs/ARCHITECTURE.md": ARCH,
+    "ARCHITECTURE.md": ARCH,
     "CLAUDE.md": LINKED_CLAUDE_MD,
     ".claude/rules/mine.md": "# 自分の規律\n"
   })
@@ -193,8 +193,8 @@ test("I12: 旧 rules の置き場に 3 ファイルが無ければ、ディレ�
 test("I13: metatron.config.json が無ければ作るよう促す", () => {
   const root = mkTmp()
   fs.mkdirSync(path.join(root, ".git"))
-  write(root, "docs/ARCHITECTURE.md", ARCH)
-  write(root, "CLAUDE.md", "@docs/ARCHITECTURE.md\n")
+  write(root, "ARCHITECTURE.md", ARCH)
+  write(root, "CLAUDE.md", "@ARCHITECTURE.md\n")
   expect(mustInject(root)).toContain("metatron.config.json が無く")
   // 文書の読み込みには影響しないので、画面には出さない
   expect(systemMessageOf(root)).toBe(undefined)
@@ -202,7 +202,7 @@ test("I13: metatron.config.json が無ければ作るよう促す", () => {
 
 test("I9: 旧 config の paths.rulesDir に残る rules も移行を促し、画面にも出す", () => {
   const root = project({
-    "docs/ARCHITECTURE.md": ARCH,
+    "ARCHITECTURE.md": ARCH,
     "CLAUDE.md": LINKED_CLAUDE_MD,
     "ai/rules/conventions.md": "# 規約\n"
   })
@@ -218,7 +218,7 @@ test("I9: 旧 config の paths.rulesDir に残る rules も移行を促し、画
 test('I15: 旧版が拒否した paths.rulesDir("." など)なら、既定の置き場の旧 rules を移行の対象にする', () => {
   for (const rulesDir of [".", "./", "", "/etc/rules", "../outside"]) {
     const root = project({
-      "docs/ARCHITECTURE.md": ARCH,
+      "ARCHITECTURE.md": ARCH,
       "CLAUDE.md": LINKED_CLAUDE_MD,
       ".claude/rules/metatron/conventions.md": "# 規約\n"
     })
@@ -235,29 +235,34 @@ test('I15: 旧版が拒否した paths.rulesDir("." など)なら、既定の置
 
 test("I10: 移行が要らなければ画面への表示は出さない", () => {
   const root = project({
-    "docs/ARCHITECTURE.md": ARCH,
+    "ARCHITECTURE.md": ARCH,
     "CLAUDE.md": LINKED_CLAUDE_MD
   })
   expect(systemMessageOf(root)).toBe(undefined)
 })
 
-test("I11: 空白を含むパスは追記を促さず、paths を変えるよう案内する", () => {
-  const root = project({ "my docs/ARCH.md": ARCH, "CLAUDE.md": "# P\n" })
+test("I11: paths.architecture に空白を含むパスを挙げても、案内の対象は正本のルートの ARCHITECTURE.md だけ", () => {
+  const root = project({
+    "ARCHITECTURE.md": ARCH,
+    "my docs/ARCH.md": ARCH,
+    "CLAUDE.md": "# P\n"
+  })
   write(
     root,
     "metatron.config.json",
     '{"version":1,"paths":{"architecture":"my docs/ARCH.md"}}'
   )
   const content = mustInject(root)
-  expect(content).toContain("my docs/ARCH.md は空白か制御文字を含むため")
-  expect(content).not.toContain("/metatron:update で追記する")
+  expect(content).toContain("CLAUDE.md に @ARCHITECTURE.md が無く")
+  expect(content).not.toContain("空白か制御文字")
+  expect(content).not.toContain("my docs/ARCH.md")
 })
 
 test("I14: ADR・GOTCHAS の記録を促す案内を出さない(GOTCHAS の文書が残っていても)", () => {
   const root = project({
-    "docs/ARCHITECTURE.md": ARCH,
+    "ARCHITECTURE.md": ARCH,
     "docs/GOTCHAS.md": GOTCHAS,
-    "CLAUDE.md": "@docs/ARCHITECTURE.md\n@docs/GOTCHAS.md\n"
+    "CLAUDE.md": "@ARCHITECTURE.md\n@docs/GOTCHAS.md\n"
   })
   // CLI の絶対パスはリポジトリの置き場の名前を含みうるので、除いてから調べる。
   const content = mustInject(root).replaceAll(CLI, "")

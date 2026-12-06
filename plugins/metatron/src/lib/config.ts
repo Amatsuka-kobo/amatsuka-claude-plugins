@@ -17,8 +17,9 @@ import path from "node:path"
 export const CONFIG_FILENAME = "metatron.config.json"
 export const SUPPORTED_VERSION = 1
 
-export const DEFAULT_ARCHITECTURE_PATH = "ARCHITECTURE.md"
-/** 0.6.3 までの既定の配置。paths.architecture が未設定でここにあれば、移すまで使う。 */
+/** ARCHITECTURE の正本。設定によらず常に docRoot 直下のこのファイルである。 */
+export const ARCHITECTURE_PATH = "ARCHITECTURE.md"
+/** 0.6.3 までの既定の配置。paths.architecture に挙げていなければ、ルートへの移動を促す。 */
 export const LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
 
 export interface ResolvedConfig {
@@ -28,25 +29,19 @@ export interface ResolvedConfig {
   configPath: string
   /** 設定ファイルが存在したか。存在しないことは異常ではなく、警告も積まない。 */
   configExists: boolean
-  /** ARCHITECTURE の絶対パス。 */
+  /** ARCHITECTURE の正本(docRoot 直下の ARCHITECTURE.md)の絶対パス。 */
   architecturePath: string
-  /** ARCHITECTURE の docRoot からの相対パス(区切りは常に "/")。 */
+  /** ARCHITECTURE の正本の docRoot からの相対パス(区切りは常に "/")。 */
   architectureRelative: string
   /**
-   * 直接編集を拒否する絶対パス。paths.architecture が未設定のときは、既定と旧既定の両方を含む。
-   * どちらかのファイルを作るだけで正本が切り替わるので、正本でない方も守る。
+   * paths.architecture に挙げた、フォルダごとの ARCHITECTURE.md の絶対パス。
+   * 無効な要素と正本と同じパスは含めない。
    */
+  folderArchitecturePaths: string[]
+  /** 直接編集を拒否する絶対パス。正本とフォルダごとの文書。 */
   protectedPaths: string[]
-  /** 既定値へ落とした理由・設定を読めなかった理由。空配列が正常。 */
+  /** 設定を読めなかった理由・無効な要素を捨てた理由・移動の案内。空配列が正常。 */
   warnings: string[]
-}
-
-// paths.architecture が未設定のときに守る、既定と旧既定の 2 つの絶対パス。
-function unsetCandidates(docRoot: string): string[] {
-  return [
-    path.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH),
-    path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
-  ]
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -167,67 +162,26 @@ function toPosix(value: string): string {
   return value.split(path.sep).join("/")
 }
 
-interface ResolvedPath {
-  relative: string
-  absolute: string
-}
-
-// paths.architecture が未設定で旧既定の配置に文書があれば、ルートの有無によらず旧既定を使い、
-// 移動を促す警告を積む。ルートのファイルの有無で正本を切り替えると、無関係なルートの
-// ARCHITECTURE.md や直接の Write 1 回で正本と保護対象が入れ替わる。
-// 拒否された設定値は旧既定へ落とさない(警告が名指す既定値と食い違うため)。
-// codiel の resolveDocPaths が同じ規則を独立に持つ。
-function legacyFallback(
-  docRoot: string,
-  warnings: string[]
-): ResolvedPath | null {
-  const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
-  try {
-    if (!fs.statSync(legacy).isFile()) return null
-  } catch {
-    return null
-  }
-  warnings.push(
-    `ARCHITECTURE が旧既定の ${LEGACY_ARCHITECTURE_PATH} にあります。既定の配置は ${DEFAULT_ARCHITECTURE_PATH} です。/metatron:update で移すまで ${LEGACY_ARCHITECTURE_PATH} を使用します。`
-  )
-  return { relative: LEGACY_ARCHITECTURE_PATH, absolute: legacy }
-}
-
-// 契約 §3 規則 2・規則 3。
-// 絶対パスとルート外への脱出は拒否し、その項目だけ既定値に落として理由を積む。
+// 契約 §3 規則 2・規則 3。1 要素の検査。
+// 絶対パスとルート外への脱出は拒否し、理由を積んで null を返す(その要素だけ捨てる)。
 function resolveConfiguredPath(
   docRoot: string,
   raw: unknown,
-  fallback: string,
   label: string,
   warnings: string[]
-): ResolvedPath {
-  const useFallback = (): ResolvedPath => ({
-    relative: fallback,
-    absolute: path.resolve(docRoot, fallback)
-  })
-
-  if (raw === undefined) {
-    if (label === "architecture") {
-      return legacyFallback(docRoot, warnings) ?? useFallback()
-    }
-    return useFallback()
-  }
-
+): string | null {
   if (typeof raw !== "string" || raw.trim() === "") {
-    warnings.push(
-      `paths.${label} が空でない文字列でないため、既定値 ${fallback} を使用します。`
-    )
-    return useFallback()
+    warnings.push(`${label} が空でない文字列でないため、この要素を無視します。`)
+    return null
   }
 
   const value = normalizeSeparators(raw)
   if (looksAbsolute(value)) {
     warnings.push(
-      `paths.${label} が絶対パス(${raw})のため、既定値 ${fallback} を使用します。` +
+      `${label} が絶対パス(${raw})のため、この要素を無視します。` +
         `マシン固有の絶対パスはリポジトリの可搬性を失わせるため受け付けません。`
     )
-    return useFallback()
+    return null
   }
 
   const absolute = path.resolve(docRoot, value)
@@ -239,28 +193,117 @@ function resolveConfiguredPath(
     path.isAbsolute(relative)
   if (escapes) {
     warnings.push(
-      `paths.${label} がルート外(${raw})を指すため、既定値 ${fallback} を使用します。`
+      `${label} がルート外(${raw})を指すため、この要素を無視します。`
     )
-    return useFallback()
+    return null
   }
 
-  return { relative: toPosix(relative), absolute }
+  return absolute
+}
+
+// paths.architecture(文字列か配列)をフォルダごとの文書の絶対パスの一覧にする。
+// 無効な要素は捨てて理由を積む。正本と同じパスと重複は除く。
+function resolveFolderArchitectures(
+  docRoot: string,
+  raw: unknown,
+  warnings: string[]
+): string[] {
+  if (raw === undefined) return []
+  const items = Array.isArray(raw) ? raw : [raw]
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH)
+  const result: string[] = []
+  items.forEach((item, index) => {
+    const label = Array.isArray(raw)
+      ? `paths.architecture[${index}]`
+      : "paths.architecture"
+    const absolute = resolveConfiguredPath(docRoot, item, label, warnings)
+    if (absolute === null || absolute === root || result.includes(absolute))
+      return
+    result.push(absolute)
+  })
+  return result
+}
+
+function isFileSafe(target: string): boolean {
+  try {
+    return fs.statSync(target).isFile()
+  } catch {
+    return false
+  }
+}
+
+function sameFile(a: string, b: string): boolean {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b)
+  } catch {
+    return false
+  }
+}
+
+// ルートへの移動を促す警告。次のどちらかに当たる文書を挙げて 1 件だけ積む。
+// - docs/ARCHITECTURE.md があり、paths.architecture に挙げていない。
+//   ただし、移した後に残したリンクがルートを指すときは除く。
+// - ルートに ARCHITECTURE.md が無く、paths.architecture に挙げた文書がある
+// codiel の resolveDocPaths が同じ規則を独立に持つ。警告の有無と件数を揃える。
+function migrationWarning(
+  docRoot: string,
+  folders: string[],
+  warnings: string[]
+): void {
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH)
+  const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
+  const candidates: string[] = []
+  if (
+    isFileSafe(legacy) &&
+    !folders.includes(legacy) &&
+    !(isFileSafe(root) && sameFile(legacy, root))
+  ) {
+    candidates.push(legacy)
+  }
+  if (!isFileSafe(root)) {
+    for (const folder of folders) {
+      if (isFileSafe(folder) && !candidates.includes(folder))
+        candidates.push(folder)
+    }
+  }
+  if (candidates.length === 0) return
+  const names = candidates
+    .map((p) => toPosix(path.relative(docRoot, p)))
+    .join("・")
+  warnings.push(
+    `ARCHITECTURE の正本は ${ARCHITECTURE_PATH} です。${names} を /metatron:update で ${ARCHITECTURE_PATH} へ移してください。フォルダごとの文書として残すなら metatron.config.json の paths.architecture に挙げます。`
+  )
+}
+
+function buildConfig(
+  docRoot: string,
+  configPath: string,
+  configExists: boolean,
+  folders: string[],
+  warnings: string[]
+): ResolvedConfig {
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH)
+  migrationWarning(docRoot, folders, warnings)
+  return {
+    docRoot,
+    configPath,
+    configExists,
+    architecturePath: root,
+    architectureRelative: ARCHITECTURE_PATH,
+    folderArchitecturePaths: folders,
+    protectedPaths: [root, ...folders],
+    warnings
+  }
 }
 
 function defaultsFor(docRoot: string, warnings: string[]): ResolvedConfig {
-  const architecture = legacyFallback(docRoot, warnings) ?? {
-    relative: DEFAULT_ARCHITECTURE_PATH,
-    absolute: path.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH)
-  }
-  return {
+  return buildConfig(
     docRoot,
-    configPath: path.join(docRoot, CONFIG_FILENAME),
-    configExists: false,
-    architecturePath: architecture.absolute,
-    architectureRelative: architecture.relative,
-    protectedPaths: unsetCandidates(docRoot),
+    path.join(docRoot, CONFIG_FILENAME),
+    false,
+    [],
     warnings
-  }
+  )
 }
 
 function loadConfigInner(startDir?: string): ResolvedConfig {
@@ -314,26 +357,13 @@ function loadConfigInner(startDir?: string): ResolvedConfig {
     )
   }
 
-  const architecture = resolveConfiguredPath(
+  const folders = resolveFolderArchitectures(
     docRoot,
     paths?.architecture,
-    DEFAULT_ARCHITECTURE_PATH,
-    "architecture",
     warnings
   )
   // 未知キー($schema と、廃止した paths.gotchas を含む)は無視する。エラーにしない(契約 §2)。
-  return {
-    docRoot,
-    configPath,
-    configExists,
-    architecturePath: architecture.absolute,
-    architectureRelative: architecture.relative,
-    protectedPaths:
-      paths?.architecture === undefined
-        ? unsetCandidates(docRoot)
-        : [architecture.absolute],
-    warnings
-  }
+  return buildConfig(docRoot, configPath, configExists, folders, warnings)
 }
 
 /**

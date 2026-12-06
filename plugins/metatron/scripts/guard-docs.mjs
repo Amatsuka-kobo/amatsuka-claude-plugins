@@ -11,14 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
-var DEFAULT_ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var ARCHITECTURE_PATH = "ARCHITECTURE.md";
 var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
-function unsetCandidates(docRoot) {
-  return [
-    path.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH),
-    path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
-  ];
-}
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -83,67 +77,98 @@ function looksAbsolute(value) {
 function toPosix(value) {
   return value.split(path.sep).join("/");
 }
-function legacyFallback(docRoot, warnings) {
-  const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
-  try {
-    if (!fs.statSync(legacy).isFile()) return null;
-  } catch {
-    return null;
-  }
-  warnings.push(
-    `ARCHITECTURE \u304C\u65E7\u65E2\u5B9A\u306E ${LEGACY_ARCHITECTURE_PATH} \u306B\u3042\u308A\u307E\u3059\u3002\u65E2\u5B9A\u306E\u914D\u7F6E\u306F ${DEFAULT_ARCHITECTURE_PATH} \u3067\u3059\u3002/metatron:update \u3067\u79FB\u3059\u307E\u3067 ${LEGACY_ARCHITECTURE_PATH} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-  );
-  return { relative: LEGACY_ARCHITECTURE_PATH, absolute: legacy };
-}
-function resolveConfiguredPath(docRoot, raw, fallback, label, warnings) {
-  const useFallback = () => ({
-    relative: fallback,
-    absolute: path.resolve(docRoot, fallback)
-  });
-  if (raw === void 0) {
-    if (label === "architecture") {
-      return legacyFallback(docRoot, warnings) ?? useFallback();
-    }
-    return useFallback();
-  }
+function resolveConfiguredPath(docRoot, raw, label, warnings) {
   if (typeof raw !== "string" || raw.trim() === "") {
-    warnings.push(
-      `paths.${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-    );
-    return useFallback();
+    warnings.push(`${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`);
+    return null;
   }
   const value = normalizeSeparators(raw);
   if (looksAbsolute(value)) {
     warnings.push(
-      `paths.${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002\u30DE\u30B7\u30F3\u56FA\u6709\u306E\u7D76\u5BFE\u30D1\u30B9\u306F\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u53EF\u642C\u6027\u3092\u5931\u308F\u305B\u308B\u305F\u3081\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3002`
+      `${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002\u30DE\u30B7\u30F3\u56FA\u6709\u306E\u7D76\u5BFE\u30D1\u30B9\u306F\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u53EF\u642C\u6027\u3092\u5931\u308F\u305B\u308B\u305F\u3081\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3002`
     );
-    return useFallback();
+    return null;
   }
   const absolute = path.resolve(docRoot, value);
   const relative = path.relative(docRoot, absolute);
   const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
   if (escapes) {
     warnings.push(
-      `paths.${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
+      `${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
     );
-    return useFallback();
+    return null;
   }
-  return { relative: toPosix(relative), absolute };
+  return absolute;
 }
-function defaultsFor(docRoot, warnings) {
-  const architecture = legacyFallback(docRoot, warnings) ?? {
-    relative: DEFAULT_ARCHITECTURE_PATH,
-    absolute: path.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH)
-  };
+function resolveFolderArchitectures(docRoot, raw, warnings) {
+  if (raw === void 0) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH);
+  const result = [];
+  items.forEach((item, index) => {
+    const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
+    const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
+    if (absolute === null || absolute === root || result.includes(absolute))
+      return;
+    result.push(absolute);
+  });
+  return result;
+}
+function isFileSafe(target) {
+  try {
+    return fs.statSync(target).isFile();
+  } catch {
+    return false;
+  }
+}
+function sameFile(a, b) {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+function migrationWarning(docRoot, folders, warnings) {
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH);
+  const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
+  const candidates = [];
+  if (isFileSafe(legacy) && !folders.includes(legacy) && !(isFileSafe(root) && sameFile(legacy, root))) {
+    candidates.push(legacy);
+  }
+  if (!isFileSafe(root)) {
+    for (const folder of folders) {
+      if (isFileSafe(folder) && !candidates.includes(folder))
+        candidates.push(folder);
+    }
+  }
+  if (candidates.length === 0) return;
+  const names = candidates.map((p) => toPosix(path.relative(docRoot, p))).join("\u30FB");
+  warnings.push(
+    `ARCHITECTURE \u306E\u6B63\u672C\u306F ${ARCHITECTURE_PATH} \u3067\u3059\u3002${names} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u30D5\u30A9\u30EB\u30C0\u3054\u3068\u306E\u6587\u66F8\u3068\u3057\u3066\u6B8B\u3059\u306A\u3089 metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u307E\u3059\u3002`
+  );
+}
+function buildConfig(docRoot, configPath, configExists, folders, warnings) {
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH);
+  migrationWarning(docRoot, folders, warnings);
   return {
     docRoot,
-    configPath: path.join(docRoot, CONFIG_FILENAME),
-    configExists: false,
-    architecturePath: architecture.absolute,
-    architectureRelative: architecture.relative,
-    protectedPaths: unsetCandidates(docRoot),
+    configPath,
+    configExists,
+    architecturePath: root,
+    architectureRelative: ARCHITECTURE_PATH,
+    folderArchitecturePaths: folders,
+    protectedPaths: [root, ...folders],
     warnings
   };
+}
+function defaultsFor(docRoot, warnings) {
+  return buildConfig(
+    docRoot,
+    path.join(docRoot, CONFIG_FILENAME),
+    false,
+    [],
+    warnings
+  );
 }
 function loadConfigInner(startDir) {
   const warnings = [];
@@ -187,22 +212,12 @@ function loadConfigInner(startDir) {
       "paths \u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u3001\u6587\u66F8\u30D1\u30B9\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
     );
   }
-  const architecture = resolveConfiguredPath(
+  const folders = resolveFolderArchitectures(
     docRoot,
     paths?.architecture,
-    DEFAULT_ARCHITECTURE_PATH,
-    "architecture",
     warnings
   );
-  return {
-    docRoot,
-    configPath,
-    configExists,
-    architecturePath: architecture.absolute,
-    architectureRelative: architecture.relative,
-    protectedPaths: paths?.architecture === void 0 ? unsetCandidates(docRoot) : [architecture.absolute],
-    warnings
-  };
+  return buildConfig(docRoot, configPath, configExists, folders, warnings);
 }
 function loadConfig(startDir) {
   try {
@@ -359,11 +374,11 @@ try {
   const cwd = input.cwd ?? process.cwd();
   const config = loadConfig(cwd);
   const caseInsensitive = isCaseInsensitiveFs(config.docRoot);
-  const protectedKeys = new Set(
-    config.protectedPaths.map((p) => comparisonKey(p, caseInsensitive))
+  const protectedKeys = new Map(
+    config.protectedPaths.map((p) => [comparisonKey(p, caseInsensitive), p])
   );
   const cli = metatronCliPath();
-  let hitArchitecture = false;
+  let hitPath = null;
   for (const raw of candidates) {
     const slashed = toSlash(raw);
     const joined = path2.isAbsolute(slashed) ? slashed : `${cwd}/${slashed}`;
@@ -372,11 +387,15 @@ try {
       comparisonKey(path2.resolve(cwd, slashed), caseInsensitive)
     ];
     for (const key of keys) {
-      if (protectedKeys.has(key)) hitArchitecture = true;
+      const hit = protectedKeys.get(key);
+      if (hit !== void 0 && hitPath === null) hitPath = hit;
     }
   }
-  if (hitArchitecture)
-    emit("deny", architectureReason(config.architectureRelative, cli));
+  if (hitPath !== null)
+    emit(
+      "deny",
+      architectureReason(toSlash(path2.relative(config.docRoot, hitPath)), cli)
+    );
   pass();
 } catch {
   pass();

@@ -157,13 +157,13 @@ test("R2: 旧マーカー codiel:domains は読まない(互換読みは無い)"
   expect(readDomains(root)).toBe(null)
 })
 
-test("R3: 設定ファイルでパスを変えた ARCHITECTURE を読む", () => {
+test("R3: paths.architecture を設定しても、読むのは正本のルートの ARCHITECTURE.md", () => {
   const root = mkTmp("lib-domains-config-")
   writeConfig(root, {
     version: 1,
     paths: { architecture: "arch/MAIN.md" }
   })
-  // 既定パスにはダミーを置き、設定側が優先されることを確かめる
+  // 挙げたフォルダの文書には別のドメインを置き、正本のルートが優先されることを確かめる
   writeFile(
     path.join(root, "ARCHITECTURE.md"),
     ["```json metatron:domains", '{"domains": ["default"]}', "```", ""].join(
@@ -177,7 +177,7 @@ test("R3: 設定ファイルでパスを変えた ARCHITECTURE を読む", () =>
     )
   )
   const sub = mkSub(root, "src", "deep")
-  expect(readDomains(sub)).toStrictEqual({ domains: ["configured"] })
+  expect(readDomains(sub)).toStrictEqual({ domains: ["default"] })
 })
 
 test("R8: 最小 ARCHITECTURE(ドメインマップだけ)を readDomains が読める", () => {
@@ -745,8 +745,10 @@ test("R10: paths.gotchas は警告も解決への影響も無く無視される(
     version: 1,
     paths: { architecture: "arch/MAIN.md", gotchas: "arch/TRAPS.md" }
   })
+  writeFile(path.join(root, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
+  writeFile(path.join(root, "arch", "MAIN.md"), "フォルダの文書\n")
   const resolved = resolveDocPaths(root)
-  expect(resolved.architecture).toBe(path.join(root, "arch", "MAIN.md"))
+  expect(resolved.architecture).toBe(path.join(root, "ARCHITECTURE.md"))
   expect(resolved.warnings.length).toBe(0)
   expectSameResolution(root, "paths.gotchas の無視")
 })

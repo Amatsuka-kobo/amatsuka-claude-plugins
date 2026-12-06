@@ -285,8 +285,10 @@ test("D7g: symlink の後ろの `..` はリンク先の親として解決し den
   expect(write(root, "alias/../ARCHITECTURE.md")?.permissionDecision).toBe(
     "deny"
   )
-  // 字句で畳んだ先(<root>/ARCHITECTURE.md)は正本ではないので素通しのまま。
-  expect(write(root, path.join(root, "ARCHITECTURE.md"))).toBe(null)
+  // 字句で畳んだ先(<root>/ARCHITECTURE.md)も正本だが、理由は実体で辿った docs/ の文書を名指す。
+  expect(
+    write(root, "alias/../ARCHITECTURE.md")?.permissionDecisionReason
+  ).toContain("docs/ARCHITECTURE.md")
 })
 
 // 字句で畳んだパスと実体で辿ったパスが別の場所を指すときは、どちらかが正本に当たれば拒否する。
@@ -546,26 +548,24 @@ test("D25: 設定の paths.gotchas に書いたパスへの書き込みも素通
   ).toBe("deny")
 })
 
-test("D26: paths.architecture が未設定なら、既定と旧既定の両方への書き込みを拒否する", () => {
-  // 正本でない方を作るだけで正本が切り替わるので、どちらも守る。
-  const root = project('{"version":1}')
-  fs.writeFileSync(path.join(root, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
-  for (const target of ["ARCHITECTURE.md", "docs/ARCHITECTURE.md"]) {
-    expect(
-      write(root, path.join(root, target))?.permissionDecision,
-      target
-    ).toBe("deny")
+test("D26: 正本と paths.architecture に挙げた文書を守り、挙げていない docs/ARCHITECTURE.md は守らない", () => {
+  const root = project(
+    '{"version":1,"paths":{"architecture":["packages/a/ARCHITECTURE.md"]}}'
+  )
+  for (const target of ["ARCHITECTURE.md", "packages/a/ARCHITECTURE.md"]) {
+    const result = write(root, path.join(root, target))
+    expect(result?.permissionDecision, target).toBe("deny")
+    // 理由は書こうとした文書を名指す。
+    expect(result?.permissionDecisionReason, target).toContain(
+      `${target} は metatron の管理下`
+    )
   }
+  expect(write(root, path.join(root, "docs/ARCHITECTURE.md"))).toBe(null)
 
-  // 設定で明示したら、そのパスだけを守る。
-  const configured = project(
-    '{"version":1,"paths":{"architecture":"ARCHITECTURE.md"}}'
-  )
+  // 設定が無くても正本は守る。
+  const bare = project('{"version":1}')
   expect(
-    write(configured, path.join(configured, "ARCHITECTURE.md"))
-      ?.permissionDecision
+    write(bare, path.join(bare, "ARCHITECTURE.md"))?.permissionDecision
   ).toBe("deny")
-  expect(write(configured, path.join(configured, "docs/ARCHITECTURE.md"))).toBe(
-    null
-  )
+  expect(write(bare, path.join(bare, "docs/ARCHITECTURE.md"))).toBe(null)
 })

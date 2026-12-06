@@ -43,11 +43,7 @@ test("LK2: 既存の設定ファイルには触れず false を返す", () => {
 test("LK3: 書き込みが済んだ後の出力の失敗では、作った設定ファイルを消さない", () => {
   const dir = mkTmp()
   fs.mkdirSync(path.join(dir, ".git"))
-  fs.mkdirSync(path.join(dir, "docs"))
-  fs.writeFileSync(
-    path.join(dir, "docs", "ARCHITECTURE.md"),
-    "# ARCHITECTURE\n"
-  )
+  fs.writeFileSync(path.join(dir, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
   vi.spyOn(process.stdout, "write").mockImplementation(() => {
     throw new Error("EPIPE")
   })
@@ -55,6 +51,6 @@ test("LK3: 書き込みが済んだ後の出力の失敗では、作った設定
   expect(() => runLinkClaudeMd({ cwd: dir })).toThrow("EPIPE")
   expect(fs.existsSync(path.join(dir, "metatron.config.json"))).toBe(true)
   expect(fs.readFileSync(path.join(dir, "CLAUDE.md"), "utf8")).toContain(
-    "@docs/ARCHITECTURE.md"
+    "@ARCHITECTURE.md"
   )
 })

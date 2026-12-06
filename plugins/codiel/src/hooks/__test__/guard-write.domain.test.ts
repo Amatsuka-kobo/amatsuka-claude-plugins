@@ -73,7 +73,7 @@ test("domain が backend: 担当範囲外(frontend の glob)への書き込み�
   expect(r?.permissionDecisionReason).toContain("src/api/**")
 })
 
-test("ARCHITECTURE が旧既定の docs/ARCHITECTURE.md にあってもドメイン境界を課す", () => {
+test("旧既定の docs/ARCHITECTURE.md にあるドメインマップは読まず、ドメイン境界を課さない(素通し)", () => {
   const root = setupRun()
   advanceToImplement(root)
   writeArchitecture(root, DOMAINS, "docs/ARCHITECTURE.md")
@@ -81,9 +81,7 @@ test("ARCHITECTURE が旧既定の docs/ARCHITECTURE.md にあってもドメイ
     cwd: root
   })
   expect(hook(root, "Edit", path.join(root, "src/server/db.ts"))).toBe(null)
-  expect(
-    hook(root, "Edit", path.join(root, "src/app/page.tsx"))?.permissionDecision
-  ).toBe("ask")
+  expect(hook(root, "Edit", path.join(root, "src/app/page.tsx"))).toBe(null)
 })
 
 test("ドメインマップに無い domain 名は ask(タイポ・記述漏れ)", () => {

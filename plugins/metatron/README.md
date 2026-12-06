@@ -163,7 +163,7 @@ PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経
 
 ## 設定ファイル `metatron.config.json`(任意)
 
-リポジトリのルート直下に置くと、文書のパスを変えられます。無くても全項目が既定値で動き、警告も出ません。`/metatron:init` と `/metatron:update` は、CLAUDE.md に @メンションを追記するときに `{ "version": 1 }` の設定ファイルを作ります。Codiel はこのファイルの有無で Metatron の利用を判定するので、消さずにコミットしてください。
+リポジトリのルート直下に置くと、ルートとは別にフォルダごとの ARCHITECTURE を登録できます。無くても全項目が既定値で動き、警告も出ません。`/metatron:init` と `/metatron:update` は、CLAUDE.md に @メンションを追記するときに `{ "version": 1 }` の設定ファイルを作ります。Codiel はこのファイルの有無で Metatron の利用を判定するので、消さずにコミットしてください。
 
 @メンションが書かれているかの判定は、ルートの `CLAUDE.md` と `.claude/CLAUDE.md` だけを見ます。他のファイル経由の import、`CLAUDE.local.md`、親ディレクトリの CLAUDE.md に書いた @メンションは数えません。
 
@@ -171,16 +171,19 @@ PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経
 {
   "version": 1,
   "paths": {
-    "architecture": "ARCHITECTURE.md"
+    "architecture": ["packages/app/ARCHITECTURE.md"]
   }
 }
 ```
 
-`paths.architecture` が文書の位置で、上の例はルートの `ARCHITECTURE.md` を明示しています。明示すると、下に書く旧既定の `docs/ARCHITECTURE.md` を見ません。パスを変えたら、`CLAUDE.md` の @メンションも合わせて直します(`/metatron:update` が欠けを案内します)。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection` は無視されます。
+ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.md` です。`paths.architecture` には、ルートとは別にフォルダごとに置く `ARCHITECTURE.md` を、パスの文字列か配列で挙げます。挙げた文書も、正本と同じく直接編集を拒否します。そのフォルダのファイルを扱うときに本文を読ませる機能は、0.7.0 で入る予定です。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection` は無視されます。
 
-0.6.3 までの既定値は `docs/ARCHITECTURE.md` でした。`paths.architecture` を書かずに `docs/ARCHITECTURE.md` があるときは、ルートに `ARCHITECTURE.md` があっても、移すまで `docs/ARCHITECTURE.md` を使い、移動を促す警告を出します。ルートに置いた別の文書が正本に入れ替わることはありません。`paths.architecture` を書かない間は、`ARCHITECTURE.md` と `docs/ARCHITECTURE.md` の両方への直接編集を拒否します。どちらかを作るだけで正本が切り替わるためです。`paths.architecture` に拒否される値を書いたときは、`docs/ARCHITECTURE.md` があってもルートの `ARCHITECTURE.md` を使います。
+0.6.3 までは `paths.architecture` が正本の位置で、既定値は `docs/ARCHITECTURE.md` でした。次のどちらかに当たると、`/metatron:update` でルートの `ARCHITECTURE.md` へ移すよう警告します。
 
-- パスは設定ファイルのある位置(git リポジトリルートにフォールバック)からの**相対パス**です。絶対パスとルート外へ出るパスは拒否され、その項目だけ既定値に戻ります。ルートの外かどうかは字句で判定し、symlink の実体がルートの外でも拒否しません。
+- `docs/ARCHITECTURE.md` があり、`paths.architecture` に挙げていない。`docs/` のフォルダの文書として残すなら、`paths.architecture` に挙げます。
+- ルートに `ARCHITECTURE.md` が無く、`paths.architecture` に挙げた文書がある(0.6.3 までに独自のパスを正本にしていた構成)。
+
+- パスは設定ファイルのある位置(git リポジトリルートにフォールバック)からの**相対パス**です。絶対パスとルート外へ出るパスは拒否され、その要素だけ無視します。ルートの外かどうかは字句で判定し、symlink の実体がルートの外でも拒否しません。
 - 環境変数によるパス指定はありません。共有資産の位置は、リポジトリにコミットされる場所で宣言します。
 - 壊れた JSON や未知の `version` でも停止せず、既定値で動作します。
 

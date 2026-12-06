@@ -63,7 +63,7 @@ test("ケース 16a: 旧マーカー codiel:domains は読まない", () => {
   expect(out.projectDocs.domainCount).toBe(0)
 })
 
-test("ケース 16b: metatron.config.json で文書パスを変更できる", () => {
+test("ケース 16b: paths.architecture に挙げたフォルダの文書は正本を変えない", () => {
   const dir = gitRepo()
   write(
     dir,
@@ -73,12 +73,12 @@ test("ケース 16b: metatron.config.json で文書パスを変更できる", ()
       paths: { architecture: "arch/MAIN.md" }
     })
   )
-  write(dir, "arch/MAIN.md", DOMAINS_ARCHITECTURE)
-  write(dir, "ARCHITECTURE.md", "既定パスの方は使われない\n")
+  write(dir, "arch/MAIN.md", "フォルダの文書\n")
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
 
   const out = runScript(dir)
   expect(out.docRoot).toBe(dir)
-  expect(out.projectDocs.architecture).toBe(path.join(dir, "arch/MAIN.md"))
+  expect(out.projectDocs.architecture).toBe(path.join(dir, "ARCHITECTURE.md"))
   expect(out.projectDocs.domainsReadable).toBe(true)
   expect(out.configWarnings).toEqual([])
 })
