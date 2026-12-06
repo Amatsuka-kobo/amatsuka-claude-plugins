@@ -73,10 +73,8 @@ function normalizeSeparators(value) {
 function looksAbsolute(value) {
   return path.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
 }
-function legacyFallback(docRoot2, fallback, warnings) {
-  if (fallback !== DEFAULT_ARCHITECTURE_PATH) return null;
+function legacyFallback(docRoot2, warnings) {
   const legacy = path.resolve(docRoot2, LEGACY_ARCHITECTURE_PATH);
-  if (existsSafe(path.resolve(docRoot2, fallback))) return null;
   if (!existsSafe(legacy)) return null;
   warnings.push(
     `ARCHITECTURE \u304C\u65E7\u65E2\u5B9A\u306E ${LEGACY_ARCHITECTURE_PATH} \u306B\u3042\u308A\u307E\u3059\u3002\u65E2\u5B9A\u306E\u914D\u7F6E\u306F ${DEFAULT_ARCHITECTURE_PATH} \u3067\u3059\u3002\u79FB\u3059\u307E\u3067 ${LEGACY_ARCHITECTURE_PATH} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
@@ -84,8 +82,13 @@ function legacyFallback(docRoot2, fallback, warnings) {
   return legacy;
 }
 function resolveConfiguredPath(docRoot2, raw, fallback, label, warnings) {
-  const useFallback = () => legacyFallback(docRoot2, fallback, warnings) ?? path.resolve(docRoot2, fallback);
-  if (raw === void 0) return useFallback();
+  const useFallback = () => path.resolve(docRoot2, fallback);
+  if (raw === void 0) {
+    if (fallback === DEFAULT_ARCHITECTURE_PATH) {
+      return legacyFallback(docRoot2, warnings) ?? useFallback();
+    }
+    return useFallback();
+  }
   if (typeof raw !== "string" || raw.trim() === "") {
     warnings.push(
       `paths.${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`

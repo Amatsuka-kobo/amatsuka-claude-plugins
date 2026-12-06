@@ -175,7 +175,7 @@ test("ケース 16f: ネストした git リポジトリ", () => {
   expect(loadConfig(sub).docRoot).toBe(inner)
 })
 
-test("ケース 16f: 既定の配置はルートの ARCHITECTURE.md で、旧既定の docs/ARCHITECTURE.md だけがあればそれを使う", () => {
+test("ケース 16f: 既定の配置はルートの ARCHITECTURE.md で、未設定のまま旧既定の docs/ARCHITECTURE.md があればそれを使う", () => {
   const root = gitRepo()
   expectTwoWayMatch(root, "既定の配置")
   expect(loadConfig(root).architectureRelative).toBe("ARCHITECTURE.md")
@@ -187,11 +187,23 @@ test("ケース 16f: 既定の配置はルートの ARCHITECTURE.md で、旧既
   expect(resolved.architectureRelative).toBe("docs/ARCHITECTURE.md")
   expect(resolved.warnings).toHaveLength(1)
 
-  // ルートにもあればルートを使い、警告を出さない。
-  write(legacy, "ARCHITECTURE.md", "# ARCHITECTURE\n")
+  // ルートにもあっても旧既定を使い続ける。ルートのファイルの有無で正本を切り替えない。
+  write(legacy, "ARCHITECTURE.md", "# 無関係な文書\n")
   expectTwoWayMatch(legacy, "ルートと旧既定の両方がある")
-  expect(loadConfig(legacy).architectureRelative).toBe("ARCHITECTURE.md")
-  expect(loadConfig(legacy).warnings).toStrictEqual([])
+  expect(loadConfig(legacy).architectureRelative).toBe("docs/ARCHITECTURE.md")
+  expect(loadConfig(legacy).warnings).toHaveLength(1)
+
+  // 拒否された設定値は旧既定へ落とさず、警告が名指す既定値を使う。
+  const rejected = gitRepo()
+  write(rejected, "docs/ARCHITECTURE.md", "# ARCHITECTURE\n")
+  write(
+    rejected,
+    "metatron.config.json",
+    JSON.stringify({ version: 1, paths: { architecture: "/etc/A.md" } })
+  )
+  expectTwoWayMatch(rejected, "拒否された設定と旧既定")
+  expect(loadConfig(rejected).architectureRelative).toBe("ARCHITECTURE.md")
+  expect(loadConfig(rejected).warnings).toHaveLength(1)
 
   // paths.architecture を設定していれば旧既定を見ない。
   const configured = gitRepo()

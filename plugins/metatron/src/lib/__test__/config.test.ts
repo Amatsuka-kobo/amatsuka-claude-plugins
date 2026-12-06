@@ -251,6 +251,38 @@ test("C13: 旧キー paths.rulesDir は無視し、警告も出さない", () =>
   expect(cfg.warnings).toStrictEqual([])
 })
 
+test("C15: 未設定で旧既定の docs/ARCHITECTURE.md があれば、ルートの有無によらずそれを使い警告を 1 件積む", () => {
+  const dir = mkTmp()
+  writeConfig(dir, { version: 1 })
+  mkSub(dir, "docs")
+  fs.writeFileSync(path.join(dir, "docs/ARCHITECTURE.md"), "# ARCHITECTURE\n")
+
+  const legacyOnly = loadConfig(dir)
+  expect(legacyOnly.architectureRelative).toBe("docs/ARCHITECTURE.md")
+  expect(legacyOnly.architecturePath).toBe(
+    path.join(dir, "docs/ARCHITECTURE.md")
+  )
+  expect(legacyOnly.warnings).toHaveLength(1)
+  expect(legacyOnly.warnings[0]).toContain("/metatron:update")
+
+  // ルートに無関係な ARCHITECTURE.md を置いても正本は切り替わらない。
+  fs.writeFileSync(path.join(dir, "ARCHITECTURE.md"), "# 概要\n")
+  const both = loadConfig(dir)
+  expect(both.architectureRelative).toBe("docs/ARCHITECTURE.md")
+  expect(both.warnings).toHaveLength(1)
+})
+
+test("C16: 拒否された paths.architecture は旧既定へ落とさず、ルートの既定値を使う", () => {
+  const dir = mkTmp()
+  writeConfig(dir, { version: 1, paths: { architecture: "../out.md" } })
+  mkSub(dir, "docs")
+  fs.writeFileSync(path.join(dir, "docs/ARCHITECTURE.md"), "# ARCHITECTURE\n")
+
+  const cfg = loadConfig(dir)
+  expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
+  expect(cfg.warnings).toHaveLength(1)
+})
+
 test("R4-a: 開始ディレクトリ自身に設定ファイルがある(inclusive 探索)", () => {
   const root = mkTmp()
   gitInit(root)

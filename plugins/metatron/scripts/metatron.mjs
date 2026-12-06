@@ -1151,11 +1151,9 @@ function looksAbsolute(value) {
 function toPosix2(value) {
   return value.split(path2.sep).join("/");
 }
-function legacyFallback(docRoot, fallback, warnings) {
-  if (fallback !== DEFAULT_ARCHITECTURE_PATH) return null;
+function legacyFallback(docRoot, warnings) {
   const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
   try {
-    if (fs2.existsSync(path2.resolve(docRoot, fallback))) return null;
     if (!fs2.existsSync(legacy)) return null;
   } catch {
     return null;
@@ -1166,11 +1164,16 @@ function legacyFallback(docRoot, fallback, warnings) {
   return { relative: LEGACY_ARCHITECTURE_PATH, absolute: legacy };
 }
 function resolveConfiguredPath(docRoot, raw, fallback, label, warnings) {
-  const useFallback = () => legacyFallback(docRoot, fallback, warnings) ?? {
+  const useFallback = () => ({
     relative: fallback,
     absolute: path2.resolve(docRoot, fallback)
-  };
-  if (raw === void 0) return useFallback();
+  });
+  if (raw === void 0) {
+    if (fallback === DEFAULT_ARCHITECTURE_PATH) {
+      return legacyFallback(docRoot, warnings) ?? useFallback();
+    }
+    return useFallback();
+  }
   if (typeof raw !== "string" || raw.trim() === "") {
     warnings.push(
       `paths.${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
@@ -1196,12 +1199,16 @@ function resolveConfiguredPath(docRoot, raw, fallback, label, warnings) {
   return { relative: toPosix2(relative), absolute };
 }
 function defaultsFor(docRoot, warnings) {
+  const architecture = legacyFallback(docRoot, warnings) ?? {
+    relative: DEFAULT_ARCHITECTURE_PATH,
+    absolute: path2.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH)
+  };
   return {
     docRoot,
     configPath: path2.join(docRoot, CONFIG_FILENAME),
     configExists: false,
-    architecturePath: path2.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH),
-    architectureRelative: DEFAULT_ARCHITECTURE_PATH,
+    architecturePath: architecture.absolute,
+    architectureRelative: architecture.relative,
     warnings
   };
 }

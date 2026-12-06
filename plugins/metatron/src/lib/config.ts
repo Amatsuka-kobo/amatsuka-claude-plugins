@@ -18,7 +18,7 @@ export const CONFIG_FILENAME = "metatron.config.json"
 export const SUPPORTED_VERSION = 1
 
 export const DEFAULT_ARCHITECTURE_PATH = "ARCHITECTURE.md"
-/** 0.6 までの既定の配置。既定値に落ちたとき、ルートに無くここにあれば移すまで使う。 */
+/** 0.6.3 までの既定の配置。paths.architecture が未設定でここにあれば、移すまで使う。 */
 export const LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
 
 export interface ResolvedConfig {
@@ -159,17 +159,17 @@ interface ResolvedPath {
   absolute: string
 }
 
-// 既定値に落ちたとき、ルートに既定の文書が無く旧既定の配置にだけあれば、旧既定を使って
-// 移動を促す警告を積む。codiel の resolveDocPaths が同じ規則を独立に持つ。
+// paths.architecture が未設定で旧既定の配置に文書があれば、ルートの有無によらず旧既定を使い、
+// 移動を促す警告を積む。ルートのファイルの有無で正本を切り替えると、無関係なルートの
+// ARCHITECTURE.md や直接の Write 1 回で正本と保護対象が入れ替わる。
+// 拒否された設定値は旧既定へ落とさない(警告が名指す既定値と食い違うため)。
+// codiel の resolveDocPaths が同じ規則を独立に持つ。
 function legacyFallback(
   docRoot: string,
-  fallback: string,
   warnings: string[]
 ): ResolvedPath | null {
-  if (fallback !== DEFAULT_ARCHITECTURE_PATH) return null
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
   try {
-    if (fs.existsSync(path.resolve(docRoot, fallback))) return null
     if (!fs.existsSync(legacy)) return null
   } catch {
     return null
@@ -189,13 +189,17 @@ function resolveConfiguredPath(
   label: string,
   warnings: string[]
 ): ResolvedPath {
-  const useFallback = (): ResolvedPath =>
-    legacyFallback(docRoot, fallback, warnings) ?? {
-      relative: fallback,
-      absolute: path.resolve(docRoot, fallback)
-    }
+  const useFallback = (): ResolvedPath => ({
+    relative: fallback,
+    absolute: path.resolve(docRoot, fallback)
+  })
 
-  if (raw === undefined) return useFallback()
+  if (raw === undefined) {
+    if (fallback === DEFAULT_ARCHITECTURE_PATH) {
+      return legacyFallback(docRoot, warnings) ?? useFallback()
+    }
+    return useFallback()
+  }
 
   if (typeof raw !== "string" || raw.trim() === "") {
     warnings.push(
@@ -231,12 +235,16 @@ function resolveConfiguredPath(
 }
 
 function defaultsFor(docRoot: string, warnings: string[]): ResolvedConfig {
+  const architecture = legacyFallback(docRoot, warnings) ?? {
+    relative: DEFAULT_ARCHITECTURE_PATH,
+    absolute: path.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH)
+  }
   return {
     docRoot,
     configPath: path.join(docRoot, CONFIG_FILENAME),
     configExists: false,
-    architecturePath: path.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH),
-    architectureRelative: DEFAULT_ARCHITECTURE_PATH,
+    architecturePath: architecture.absolute,
+    architectureRelative: architecture.relative,
     warnings
   }
 }

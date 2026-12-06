@@ -112,7 +112,7 @@ export function globToRegExp(glob: string): RegExp {
 export const DOC_CONFIG_FILENAME = "metatron.config.json"
 export const DOC_CONFIG_SUPPORTED_VERSION = 1
 export const DEFAULT_ARCHITECTURE_PATH = "ARCHITECTURE.md"
-/** metatron 0.6 までの既定の配置。既定値に落ちたとき、ルートに無くここにあれば使う。 */
+/** metatron 0.6.3 までの既定の配置。paths.architecture が未設定でここにあれば使う。 */
 export const LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
 
 export interface DocPaths {
@@ -256,16 +256,11 @@ function looksAbsolute(value: string): boolean {
   )
 }
 
-// 既定値に落ちたとき、ルートに既定の文書が無く旧既定の配置にだけあれば、旧既定を使って
-// 警告を積む。metatron の config.ts が同じ規則を独立に持つ。警告の有無と件数を揃える。
-function legacyFallback(
-  docRoot: string,
-  fallback: string,
-  warnings: string[]
-): string | null {
-  if (fallback !== DEFAULT_ARCHITECTURE_PATH) return null
+// paths.architecture が未設定で旧既定の配置に文書があれば、ルートの有無によらず旧既定を使い、
+// 警告を積む。ルートのファイルの有無で正本を切り替えない。拒否された設定値は旧既定へ落とさない。
+// metatron の config.ts が同じ規則を独立に持つ。警告の有無と件数を揃える。
+function legacyFallback(docRoot: string, warnings: string[]): string | null {
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
-  if (existsSafe(path.resolve(docRoot, fallback))) return null
   if (!existsSafe(legacy)) return null
   warnings.push(
     `ARCHITECTURE が旧既定の ${LEGACY_ARCHITECTURE_PATH} にあります。既定の配置は ${DEFAULT_ARCHITECTURE_PATH} です。移すまで ${LEGACY_ARCHITECTURE_PATH} を使用します。`
@@ -283,12 +278,15 @@ function resolveConfiguredPath(
   label: string,
   warnings: string[]
 ): string {
-  const useFallback = (): string =>
-    legacyFallback(docRoot, fallback, warnings) ??
-    path.resolve(docRoot, fallback)
+  const useFallback = (): string => path.resolve(docRoot, fallback)
 
-  // 未設定は正常な状態なので警告にしない。
-  if (raw === undefined) return useFallback()
+  // 未設定は正常な状態なので警告にしない。旧既定の配置にあるときだけ移動を促す。
+  if (raw === undefined) {
+    if (fallback === DEFAULT_ARCHITECTURE_PATH) {
+      return legacyFallback(docRoot, warnings) ?? useFallback()
+    }
+    return useFallback()
+  }
 
   if (typeof raw !== "string" || raw.trim() === "") {
     warnings.push(

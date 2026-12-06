@@ -178,7 +178,7 @@ PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経
 
 上の内容は既定値そのものです。`paths.architecture` が文書の位置です。パスを変えたら、`CLAUDE.md` の @メンションも合わせて直します(`/metatron:update` が欠けを案内します)。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection` は無視されます。
 
-0.6.3 までの既定値は `docs/ARCHITECTURE.md` でした。`paths.architecture` を書かず、ルートに `ARCHITECTURE.md` が無く `docs/ARCHITECTURE.md` があるときは、移すまで `docs/ARCHITECTURE.md` を使い、移動を促す警告を出します。
+0.6.3 までの既定値は `docs/ARCHITECTURE.md` でした。`paths.architecture` を書かずに `docs/ARCHITECTURE.md` があるときは、ルートに `ARCHITECTURE.md` があっても、移すまで `docs/ARCHITECTURE.md` を使い、移動を促す警告を出します。ルートに置いた別の文書が正本に入れ替わることはありません。
 
 - パスは設定ファイルのある位置(git リポジトリルートにフォールバック)からの**相対パス**です。絶対パスとルート外へ出るパスは拒否され、その項目だけ既定値に戻ります。ルートの外かどうかは字句で判定し、symlink の実体がルートの外でも拒否しません。
 - 環境変数によるパス指定はありません。共有資産の位置は、リポジトリにコミットされる場所で宣言します。

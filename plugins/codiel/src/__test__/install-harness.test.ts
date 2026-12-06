@@ -61,10 +61,12 @@ test("既存の .codiel/config.json を変更しない", () => {
 test("config.json の raguel と .gitignore は書かない。ARCHITECTURE / CLAUDE.md / raguel.config.yaml も作成しない", () => {
   const root = tmpProject()
   run(root)
-  expect(
-    fs.existsSync(path.join(root, "docs/ARCHITECTURE.md")),
-    "ARCHITECTURE.md を作ってはいけない"
-  ).toBeFalsy()
+  for (const relative of ["ARCHITECTURE.md", "docs/ARCHITECTURE.md"]) {
+    expect(
+      fs.existsSync(path.join(root, relative)),
+      `${relative} を作ってはいけない`
+    ).toBeFalsy()
+  }
   expect(
     fs.existsSync(path.join(root, "CLAUDE.md")),
     "CLAUDE.md を作ってはいけない"

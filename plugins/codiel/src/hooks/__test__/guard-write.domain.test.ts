@@ -73,6 +73,19 @@ test("domain が backend: 担当範囲外(frontend の glob)への書き込み�
   expect(r?.permissionDecisionReason).toContain("src/api/**")
 })
 
+test("ARCHITECTURE が旧既定の docs/ARCHITECTURE.md にあってもドメイン境界を課す", () => {
+  const root = setupRun()
+  advanceToImplement(root)
+  writeArchitecture(root, DOMAINS, "docs/ARCHITECTURE.md")
+  runTs(CLI, ["set-domain", "--slug", SLUG, "--domain", "backend"], {
+    cwd: root
+  })
+  expect(hook(root, "Edit", path.join(root, "src/server/db.ts"))).toBe(null)
+  expect(
+    hook(root, "Edit", path.join(root, "src/app/page.tsx"))?.permissionDecision
+  ).toBe("ask")
+})
+
 test("ドメインマップに無い domain 名は ask(タイポ・記述漏れ)", () => {
   const root = setupRun()
   advanceToImplement(root)
@@ -287,9 +300,8 @@ test("docRoot = codielRoot の通常構成では既存の挙動が変わらな�
 // ドメインマップブロックを 2 つ持つ ARCHITECTURE。採られるのは最初のものだけ
 // (契約 §1)。2 つ目は「もし後勝ちなら素通しになる」形にして、取り違えを検出する。
 function writeDuplicateArchitecture(root: string) {
-  fs.mkdirSync(path.join(root, "docs"), { recursive: true })
   fs.writeFileSync(
-    path.join(root, "docs/ARCHITECTURE.md"),
+    path.join(root, "ARCHITECTURE.md"),
     [
       "# ARCHITECTURE",
       "",
