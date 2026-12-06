@@ -38384,22 +38384,29 @@ function isSameOrUnder(child, parent) {
 }
 __name(isSameOrUnder, "isSameOrUnder");
 var vanishedWorktrees = /* @__PURE__ */ new Map();
-async function listWorktrees(cwd, gitMs) {
-  const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
-  const before = vanishedWorktrees.get(cwd);
-  const vanished = /* @__PURE__ */ new Set();
-  const paths = [];
-  for (const line2 of out.split("\n")) {
-    if (!line2.startsWith("worktree ")) continue;
-    const listed2 = line2.slice("worktree ".length);
-    const real = await tryRealpath(listed2);
-    if (real === void 0 || before?.has(listed2)) vanished.add(listed2);
-    else paths.push(real);
-  }
-  vanishedWorktrees.set(cwd, vanished);
-  return paths;
+var listing = Promise.resolve();
+function listWorktrees(cwd, gitMs) {
+  const run = listing.then(() => listWorktreesNow(cwd, gitMs));
+  listing = run.catch(() => void 0);
+  return run;
 }
 __name(listWorktrees, "listWorktrees");
+async function listWorktreesNow(cwd, gitMs) {
+  const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
+  const listed2 = out.split("\n").filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length));
+  const reals = await Promise.all(listed2.map((item) => tryRealpath(item)));
+  for (const [item, by] of vanishedWorktrees)
+    if (by === cwd && !listed2.includes(item)) vanishedWorktrees.delete(item);
+  const paths = [];
+  for (const [index, item] of listed2.entries()) {
+    const real = reals[index];
+    if (real === void 0 && !vanishedWorktrees.has(item))
+      vanishedWorktrees.set(item, cwd);
+    if (real !== void 0 && !vanishedWorktrees.has(item)) paths.push(real);
+  }
+  return paths;
+}
+__name(listWorktreesNow, "listWorktreesNow");
 async function resolveMainWorktree(root, gitMs) {
   const out = await runGit(root, ["worktree", "list", "--porcelain"], gitMs);
   const first = out.split("\n").find((line2) => line2.startsWith("worktree "));
@@ -38465,9 +38472,19 @@ async function resolveWorkspace(file2, allowedDirs, gitMs) {
 }
 __name(resolveWorkspace, "resolveWorkspace");
 async function isAllowed(root, allowed, gitMs) {
+  const lists = /* @__PURE__ */ new Map();
+  for (const a of allowed)
+    lists.set(
+      a,
+      await listWorktrees(a, gitMs).catch((e) => {
+        if (!(e instanceof WorkspaceError)) throw e;
+        return void 0;
+      })
+    );
   for (const a of allowed) {
+    const worktrees = lists.get(a);
+    if (worktrees === void 0) continue;
     try {
-      const worktrees = await listWorktrees(a, gitMs);
       const aTop = await tryRealpath(
         (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
           /\r?\n$/,

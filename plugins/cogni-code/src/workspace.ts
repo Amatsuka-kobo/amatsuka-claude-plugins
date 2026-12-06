@@ -148,30 +148,45 @@ function isSameOrUnder(child: string, parent: string): boolean {
 
 /** git worktree list --porcelain の worktree 行を realpath に通して返す。realpath が失敗する行は読み飛ばす */
 /**
- * 一覧に載ったまま、無くなっていることを見た worktree のパス。git worktree list を実行したディレクトリごとに持つ。
+ * 一覧に載ったまま、無くなっていることを見た worktree のパス。値は、その一覧を取った、git のディレクトリである。
  * git worktree remove を使わずに消した worktree は、一覧に残る。その跡地に、同じリポジトリを指す .git ファイルを持つ
  * ディレクトリが置かれると、git から見て、修復した worktree と見分けられない。
- * このプロセスが、無くなっていることを見たパスは、後で現れても、信頼しない。一覧から消えたら(prune)、忘れる。
- * 一覧に載せ直せるのは、git を実行できる利用者である。
+ * このプロセスが、無くなっていることを見たパスは、後で現れても、信頼しない。どの許可ディレクトリから着いても、同じである。
+ * 同じディレクトリで取った一覧から消えたら(prune)、忘れる。一覧に載せ直せるのは、git を実行できる利用者である。
  * 呼び出しの無い間に消えて現れたパスと、プロセスの起動の前に用意された跡地は、見分けられない
  */
-const vanishedWorktrees = new Map<string, Set<string>>()
+const vanishedWorktrees = new Map<string, string>()
 
-/** cwd のリポジトリの worktree のうち、信頼できるものの、realpath 済みのパス */
-async function listWorktrees(cwd: string, gitMs: number): Promise<string[]> {
+/** 一覧を取って記録を直す処理を、1つずつ行うための、前の処理 */
+let listing: Promise<unknown> = Promise.resolve()
+
+/**
+ * cwd のリポジトリの worktree のうち、信頼できるものの、realpath 済みのパス。
+ * 1つずつ行う。同時に行うと、先に取った古い一覧が、後から、新しい記録を直してしまう
+ */
+function listWorktrees(cwd: string, gitMs: number): Promise<string[]> {
+  const run = listing.then(() => listWorktreesNow(cwd, gitMs))
+  listing = run.catch(() => undefined)
+  return run
+}
+
+async function listWorktreesNow(cwd: string, gitMs: number): Promise<string[]> {
   const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs)
-  const before = vanishedWorktrees.get(cwd)
-  const vanished = new Set<string>()
+  const listed = out
+    .split("\n")
+    .filter((line) => line.startsWith("worktree "))
+    .map((line) => line.slice("worktree ".length))
+  const reals = await Promise.all(listed.map((item) => tryRealpath(item)))
+  // このディレクトリで取った一覧から消えたパスは、忘れる
+  for (const [item, by] of vanishedWorktrees)
+    if (by === cwd && !listed.includes(item)) vanishedWorktrees.delete(item)
   const paths: string[] = []
-  for (const line of out.split("\n")) {
-    if (!line.startsWith("worktree ")) continue
-    const listed = line.slice("worktree ".length)
-    const real = await tryRealpath(listed)
-    if (real === undefined || before?.has(listed)) vanished.add(listed)
-    else paths.push(real)
+  for (const [index, item] of listed.entries()) {
+    const real = reals[index]
+    if (real === undefined && !vanishedWorktrees.has(item))
+      vanishedWorktrees.set(item, cwd)
+    if (real !== undefined && !vanishedWorktrees.has(item)) paths.push(real)
   }
-  // 今の一覧に無いパスは、ここで忘れる
-  vanishedWorktrees.set(cwd, vanished)
   return paths
 }
 
@@ -273,11 +288,21 @@ async function isAllowed(
   allowed: string[],
   gitMs: number
 ): Promise<"trusted" | "allowed" | "denied"> {
+  // worktree の一覧は、どの条件で決まる場合も、どの許可ディレクトリの分も、先に取る。無くなっている worktree を、見ておく
+  const lists = new Map<string, string[] | undefined>()
+  for (const a of allowed)
+    lists.set(
+      a,
+      await listWorktrees(a, gitMs).catch((e: unknown) => {
+        if (!(e instanceof WorkspaceError)) throw e
+        return undefined
+      })
+    )
   for (const a of allowed) {
     // 許可ディレクトリが git の管理下に無ければ、条件2と3は飛ばす
+    const worktrees = lists.get(a)
+    if (worktrees === undefined) continue
     try {
-      // worktree の一覧は、どの条件で決まる場合も、先に取る。無くなっている worktree を、見ておく
-      const worktrees = await listWorktrees(a, gitMs)
       // 条件2: 許可ディレクトリを含むリポジトリのトップレベル
       const aTop = await tryRealpath(
         (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(

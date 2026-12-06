@@ -637,6 +637,49 @@ describe("信頼しないリポジトリの設定", () => {
     )
   })
 
+  test("許可ディレクトリが複数あっても、どの許可ディレクトリの worktree も、無くなっていることを見る", async () => {
+    // 先の許可ディレクトリで決まる呼び出しでも、後の許可ディレクトリの worktree を見ておく
+    const first = mkRepo()
+    const inFirst = path.join(first, "a.ts")
+    fs.writeFileSync(inFirst, "export {}\n")
+    const w = repoWithWorktree()
+    fs.rmSync(w.wt, RM)
+    await resolveWorkspace(inFirst, [first, w.repo], GIT_MS)
+    w.plant()
+    fs.mkdirSync(path.join(w.repo, ".claude"))
+    for (const allowed of [
+      [first, w.repo],
+      [w.repo, first],
+      // 別の許可ディレクトリ(同じリポジトリの中のディレクトリ)から着いても、同じである
+      [path.join(w.repo, ".claude")]
+    ])
+      await expect(resolveWorkspace(w.inWt, allowed, GIT_MS)).rejects.toThrow(
+        "許可されていないワークスペース"
+      )
+  })
+
+  test("同時の呼び出しでも、無くなっていることを見た worktree を、信頼しない", async () => {
+    const w = repoWithWorktree()
+    fs.rmSync(w.wt, RM)
+    await Promise.all(
+      Array.from({ length: 8 }, () =>
+        resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+      )
+    )
+    w.plant()
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        resolveWorkspace(i % 2 ? w.inRepo : w.inWt, [w.repo], GIT_MS).then(
+          (workspace) => workspace.trusted,
+          (e: unknown) => String(e)
+        )
+      )
+    )
+    for (const [i, result] of results.entries())
+      if (i % 2) expect(result).toBe(true)
+      else expect(result).toContain("許可されていないワークスペース")
+  })
+
   test("無くなっていることを見た worktree も、prune して作り直せば、信頼する", async () => {
     const w = repoWithWorktree()
     fs.rmSync(w.wt, RM)
