@@ -336,6 +336,10 @@ describe("gitCommandFor", () => {
     // 絶対パスの要素が無ければ、起動しない
     expect(gitCommandFor("darwin", "")).toBeUndefined()
     expect(gitCommandFor("linux", ".:bin:")).toBeUndefined()
+    // /proc の cwd を通る要素は、カレントディレクトリを指す
+    expect(
+      gitCommandFor("linux", "/proc/self/cwd:/proc/1/cwd/bin")
+    ).toBeUndefined()
   })
 
   test("Windows では、PATH から探した絶対パスにする", () => {

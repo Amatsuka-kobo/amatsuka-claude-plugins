@@ -4,6 +4,7 @@ import * as path from "node:path"
 import {
   findOnPath,
   isRegularFile,
+  viaProcCwd,
   windowsPathEntries
 } from "./windows-command.js"
 
@@ -73,7 +74,7 @@ export function gitPathEnv(platform: NodeJS.Platform, pathEnv: string): string {
   if (platform === "win32") return pathEnv
   return pathEnv
     .split(path.posix.delimiter)
-    .filter((entry) => entry.startsWith("/"))
+    .filter((entry) => entry.startsWith("/") && !viaProcCwd(entry))
     .join(path.posix.delimiter)
 }
 

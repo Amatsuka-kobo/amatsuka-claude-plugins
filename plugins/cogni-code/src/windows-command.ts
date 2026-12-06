@@ -1,5 +1,5 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs"
-import { win32 } from "node:path"
+import { posix, win32 } from "node:path"
 
 /**
  * Windows は、名前だけのコマンドを、PATH より先に、カレントディレクトリから探す。
@@ -22,12 +22,32 @@ export const isFixed = (dir: string): boolean =>
  * 言語サーバーは、ワークスペースルートをカレントディレクトリにして起動するので、ルートからの相対で解決される。
  * Windows の C:name と \name も、今のドライブや、ドライブごとの今のディレクトリで、指す先が変わる
  */
+/**
+ * Linux の /proc の cwd を通る絶対パスか。/proc/self/cwd は、そのプロセスのカレントディレクトリを指す。
+ * 言語サーバーのカレントディレクトリは、ワークスペースのルートなので、絶対パスの形でも、ワークスペースの中を指す。
+ * /proc/<pid>/root は、ファイルシステムのルートを指すので、読み飛ばして続きを見る
+ */
+export function viaProcCwd(file: string): boolean {
+  if (!file.startsWith("/")) return false
+  let parts = posix.normalize(file).split("/").filter(Boolean)
+  for (;;) {
+    if (parts[0] !== "proc" || parts[1] === undefined) return false
+    // /proc/<pid>/task/<tid>/ は、/proc/<pid>/ と同じ項目を持つ
+    const at = parts[2] === "task" && parts[3] !== undefined ? 4 : 2
+    if (parts[at] === "cwd") return true
+    if (parts[at] !== "root") return false
+    parts = parts.slice(at + 1)
+  }
+}
+
 export function pointsIntoWorkspace(
   command: string,
   windows = process.platform === "win32"
 ): boolean {
   if (windows) return !isBareName(command) && !isFixed(command)
-  return command.includes("/") && !command.startsWith("/")
+  return (
+    command.includes("/") && (!command.startsWith("/") || viaProcCwd(command))
+  )
 }
 
 export const isRegularFile = (file: string): boolean => {

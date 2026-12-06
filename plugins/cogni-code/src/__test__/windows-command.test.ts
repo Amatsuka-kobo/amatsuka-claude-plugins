@@ -66,6 +66,28 @@ describe("findOnPath", () => {
 })
 
 describe("pointsIntoWorkspace", () => {
+  // 言語サーバーのカレントディレクトリは、ワークスペースのルートである。/proc の cwd を通るパスは、絶対パスの形でも、ルートを指す
+  test("Linux の /proc の cwd を通るパスは、ワークスペースの中を指す", () => {
+    for (const command of [
+      "/proc/self/cwd/bin/ra",
+      "/proc/thread-self/cwd/bin/ra",
+      "/proc/1234/cwd/bin/ra",
+      "/proc/self/task/1234/cwd/bin/ra",
+      "/proc//self/./cwd/bin/ra",
+      "/proc/self/root/proc/self/cwd/bin/ra",
+      "/usr/../proc/self/cwd/bin/ra"
+    ])
+      expect(pointsIntoWorkspace(command, false), command).toBe(true)
+    // root は、ファイルシステムのルートを指す。cwd という名前のファイルは、関係しない
+    for (const command of [
+      "/proc/self/root/usr/bin/ra",
+      "/proc/self/exe",
+      "/opt/proc/self/cwd/ra",
+      "/proc/cwd/ra"
+    ])
+      expect(pointsIntoWorkspace(command, false), command).toBe(false)
+  })
+
   test("Linux と macOS では、/ を含み、/ で始まらないコマンドが当たる", () => {
     expect(pointsIntoWorkspace("bin/ra", false)).toBe(true)
     expect(pointsIntoWorkspace("./ra", false)).toBe(true)

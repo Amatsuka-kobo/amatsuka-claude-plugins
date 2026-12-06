@@ -37842,15 +37842,27 @@ __name(languageIdOf, "languageIdOf");
 
 // src/windows-command.ts
 import { closeSync, openSync, readSync, statSync } from "node:fs";
-import { win32 } from "node:path";
+import { posix, win32 } from "node:path";
 function isBareName(command) {
   return !/[\\/:]/.test(command);
 }
 __name(isBareName, "isBareName");
 var isFixed = /* @__PURE__ */ __name((dir) => /^[A-Za-z]:[\\/]/.test(dir) || /^[\\/]{2}[^\\/]/.test(dir), "isFixed");
+function viaProcCwd(file2) {
+  if (!file2.startsWith("/")) return false;
+  let parts = posix.normalize(file2).split("/").filter(Boolean);
+  for (; ; ) {
+    if (parts[0] !== "proc" || parts[1] === void 0) return false;
+    const at = parts[2] === "task" && parts[3] !== void 0 ? 4 : 2;
+    if (parts[at] === "cwd") return true;
+    if (parts[at] !== "root") return false;
+    parts = parts.slice(at + 1);
+  }
+}
+__name(viaProcCwd, "viaProcCwd");
 function pointsIntoWorkspace(command, windows = process.platform === "win32") {
   if (windows) return !isBareName(command) && !isFixed(command);
-  return command.includes("/") && !command.startsWith("/");
+  return command.includes("/") && (!command.startsWith("/") || viaProcCwd(command));
 }
 __name(pointsIntoWorkspace, "pointsIntoWorkspace");
 var isRegularFile = /* @__PURE__ */ __name((file2) => {
@@ -38275,7 +38287,7 @@ var gitCommand = cachedGitCommand(
 );
 function gitPathEnv(platform, pathEnv) {
   if (platform === "win32") return pathEnv;
-  return pathEnv.split(path.posix.delimiter).filter((entry) => entry.startsWith("/")).join(path.posix.delimiter);
+  return pathEnv.split(path.posix.delimiter).filter((entry) => entry.startsWith("/") && !viaProcCwd(entry)).join(path.posix.delimiter);
 }
 __name(gitPathEnv, "gitPathEnv");
 function runGit(cwd, args, timeoutMs) {
@@ -38790,7 +38802,7 @@ var JsonRpcConnection = class {
 };
 
 // src/launch-env.ts
-import { posix as posix2, win32 as win322 } from "node:path";
+import { posix as posix3, win32 as win322 } from "node:path";
 function launchEnv(options) {
   const { definitionEnv, processEnv, root, execDir, preferLocalBin, windows } = options;
   const merged = /* @__PURE__ */ new Map();
@@ -38798,13 +38810,13 @@ function launchEnv(options) {
     for (const [name, value2] of Object.entries(source))
       merged.set(windows ? name.toUpperCase() : name, [name, value2]);
   const value = merged.get("PATH")?.[1] ?? "";
-  const paths = windows ? windowsPathEntries(value) : value.split(posix2.delimiter).filter((entry) => entry.startsWith("/"));
+  const paths = windows ? windowsPathEntries(value) : value.split(posix3.delimiter).filter((entry) => entry.startsWith("/") && !viaProcCwd(entry));
   if (paths.length === 0) paths.push(execDir);
   if (preferLocalBin)
-    paths.unshift((windows ? win322 : posix2).join(root, "node_modules", ".bin"));
+    paths.unshift((windows ? win322 : posix3).join(root, "node_modules", ".bin"));
   merged.delete("PATH");
   const env = Object.fromEntries(merged.values());
-  env.PATH = paths.join(windows ? win322.delimiter : posix2.delimiter);
+  env.PATH = paths.join(windows ? win322.delimiter : posix3.delimiter);
   return { searchPath: paths, env };
 }
 __name(launchEnv, "launchEnv");

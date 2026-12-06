@@ -1,5 +1,5 @@
 import { posix, win32 } from "node:path"
-import { windowsPathEntries } from "./windows-command.js"
+import { viaProcCwd, windowsPathEntries } from "./windows-command.js"
 
 type Env = Record<string, string | undefined>
 
@@ -29,7 +29,10 @@ export function launchEnv(options: {
   const value = merged.get("PATH")?.[1] ?? ""
   const paths = windows
     ? windowsPathEntries(value)
-    : value.split(posix.delimiter).filter((entry) => entry.startsWith("/"))
+    : value
+        .split(posix.delimiter)
+        // /proc の cwd を通る要素は、絶対パスの形でも、カレントディレクトリを指す
+        .filter((entry) => entry.startsWith("/") && !viaProcCwd(entry))
   // 要素が残らないと、PATH が空になり、カレントディレクトリから探される。node のあるディレクトリを入れる。
   // node_modules/.bin のスクリプトが node を見つけるためにも要る
   if (paths.length === 0) paths.push(execDir)
