@@ -38482,7 +38482,11 @@ function listWorktrees(common, gitMs) {
 }
 __name(listWorktrees, "listWorktrees");
 async function listWorktreesNow(common, gitMs) {
-  const out = await runGit(common, ["worktree", "list", "--porcelain"], gitMs);
+  const out = await runGit(
+    common,
+    [`--git-dir=${common}`, "worktree", "list", "--porcelain"],
+    gitMs
+  );
   const listed2 = out.split("\n").filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length));
   const admins = await worktreeAdmins(common);
   const reals = await Promise.all(listed2.map((item) => tryRealpath(item)));
@@ -38585,7 +38589,10 @@ async function isAllowed(root, allowed, gitMs) {
     allowed.map(async (a) => {
       const [common, top] = await Promise.all([
         commonDir(a, gitMs).catch(skipped),
-        runGit(a, ["rev-parse", "--show-toplevel"], gitMs).then((out) => tryRealpath(out.replace(/\r?\n$/, ""))).catch(skipped)
+        // git が失敗したら undefined。パスを解決できなければ、path が undefined
+        runGit(a, ["rev-parse", "--show-toplevel"], gitMs).then(async (out) => ({
+          path: await tryRealpath(out.replace(/\r?\n$/, ""))
+        })).catch(skipped)
       ]);
       if (common !== void 0 && !lists.has(common))
         lists.set(common, listWorktrees(common, gitMs).catch(skipped));
@@ -38593,11 +38600,14 @@ async function isAllowed(root, allowed, gitMs) {
       return { common, top, paths };
     })
   );
+  let rootCommon;
   for (const { common, top, paths } of facts) {
-    if (top === root) return "trusted";
+    if (top === void 0) continue;
+    if (top.path === root) return "trusted";
     if (common === void 0 || !paths?.includes(root)) continue;
     try {
-      if (await commonDir(root, gitMs) === common && !await isVanished(common, root))
+      rootCommon ??= commonDir(root, gitMs);
+      if (await rootCommon === common && !await isVanished(common, root))
         return "trusted";
     } catch (e) {
       skipped(e);

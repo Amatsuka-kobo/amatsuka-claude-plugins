@@ -465,6 +465,7 @@ describe("pyrightSettings", () => {
       ["powershell", ["-File", "C:\\npm\\pyright-langserver.ps1", "--stdio"]],
       ["cmd", ["/c", "pyright-langserver --stdio"]],
       ["cmd", ["/c", '"C:\\x y\\pyright-langserver.cmd" --stdio']],
+      ["cmd", ["/c", '"C:\\Program Files"\\pyright-langserver.cmd --stdio']],
       ["node", ["C:\\a\\node_modules\\pyright\\my dist\\langserver.index.js"]],
       // Windows は、起動のときに、末尾のドットと空白を削る
       ["pyright-langserver.", []],

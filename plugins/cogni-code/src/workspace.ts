@@ -276,8 +276,13 @@ async function listWorktreesNow(
   common: string,
   gitMs: number
 ): Promise<string[]> {
-  // 共通ディレクトリを cwd にする。分け合う処理が、ある呼び出しの許可ディレクトリに頼らない
-  const out = await runGit(common, ["worktree", "list", "--porcelain"], gitMs)
+  // 共通ディレクトリを、--git-dir で指す。分け合う処理が、ある呼び出しの許可ディレクトリに頼らない。
+  // cwd にするだけでは、足りない。safe.bareRepository=explicit の設定があると、git は、.git の中を cwd にした実行を拒む
+  const out = await runGit(
+    common,
+    [`--git-dir=${common}`, "worktree", "list", "--porcelain"],
+    gitMs
+  )
   const listed = out
     .split("\n")
     .filter((line) => line.startsWith("worktree "))
@@ -422,15 +427,19 @@ async function isAllowed(
     if (e instanceof GitTimeoutError) timedOut ??= e
     return undefined
   }
-  // 許可ディレクトリごとの共通ディレクトリとトップレベル、リポジトリごとの一覧を、並べて取る。git の遅い許可ディレクトリが
-  // あっても、この段で待つのは、上限の時間の1回ぶんである。同じリポジトリの許可ディレクトリは、一覧を1回だけ取る
+  // 許可ディレクトリごとの共通ディレクトリとトップレベル、リポジトリごとの一覧を、並べて取る。git が固まった許可ディレクトリが
+  // いくつあっても、ここで待つのは、上限の時間の1回ぶんである。遅いが、打ち切られない許可ディレクトリでは、
+  // 共通ディレクトリと一覧を、順に待つ。同じリポジトリの許可ディレクトリは、一覧を1回だけ取る
   const lists = new Map<string, Promise<string[] | undefined>>()
   const facts = await Promise.all(
     allowed.map(async (a) => {
       const [common, top] = await Promise.all([
         commonDir(a, gitMs).catch(skipped),
+        // git が失敗したら undefined。パスを解決できなければ、path が undefined
         runGit(a, ["rev-parse", "--show-toplevel"], gitMs)
-          .then((out) => tryRealpath(out.replace(/\r?\n$/, "")))
+          .then(async (out) => ({
+            path: await tryRealpath(out.replace(/\r?\n$/, ""))
+          }))
           .catch(skipped)
       ])
       if (common !== undefined && !lists.has(common))
@@ -439,19 +448,21 @@ async function isAllowed(
       return { common, top, paths }
     })
   )
+  /** ワークスペースの共通ディレクトリ。求めるのは、1回だけ */
+  let rootCommon: Promise<string> | undefined
   for (const { common, top, paths } of facts) {
+    // トップレベルを求められない許可ディレクトリ(.git の中、bare リポジトリ、git の管理下に無い)では、条件2と3は飛ばす
+    if (top === undefined) continue
     // 条件2: 許可ディレクトリを含むリポジトリのトップレベル。一覧を取れなくても、確かめる
-    if (top === root) return "trusted"
+    if (top.path === root) return "trusted"
     if (common === undefined || !paths?.includes(root)) continue
     try {
       // 条件3: 許可ディレクトリの git worktree list に載っていて、同じリポジトリを共有している。
       // 一覧に載るだけでは足りない。消した worktree の跡地に別のリポジトリが置かれても、一覧にはパスが残る。
       // 共有の確認だけでも足りない。.git ファイルを置けば、別のディレクトリが同じリポジトリを指せる。
       // 一覧を取ってから、ここまでの間に、別の呼び出しが、無くなっていることを見たかもしれない。最後に、今の記録とも照らす
-      if (
-        (await commonDir(root, gitMs)) === common &&
-        !(await isVanished(common, root))
-      )
+      rootCommon ??= commonDir(root, gitMs)
+      if ((await rootCommon) === common && !(await isVanished(common, root)))
         return "trusted"
     } catch (e) {
       skipped(e)
