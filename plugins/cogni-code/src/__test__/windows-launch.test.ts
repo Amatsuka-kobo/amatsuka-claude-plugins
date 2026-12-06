@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest"
-import { planWindowsLaunch, shimTarget } from "../windows-command.js"
+import {
+  NO_PYTHON,
+  planWindowsLaunch,
+  pyrightSettings,
+  shimTarget
+} from "../windows-command.js"
 
 // GitHub Actions の Windows のランナーで、npm 11 と pnpm 12 が作った .cmd(2026-12-06 に実測)
 const NPM_SHIM = [
@@ -424,6 +429,128 @@ describe("shimTarget", () => {
         )
       )
     ).toBeUndefined()
+  })
+})
+
+describe("pyrightSettings", () => {
+  // pyright は、Python のパスが設定に無いと、python という名前だけのコマンドを、ワークスペースのルートで起動する。
+  // Windows は、名前だけのコマンドを、カレントディレクトリから先に探す。絶対パスを、設定として渡す
+  const PATHS = ["C:\\tools", "C:\\Python312"]
+  const files = (...present: string[]) => {
+    const set = new Set(present.map((file) => file.toLowerCase()))
+    return (file: string) => set.has(file.toLowerCase())
+  }
+  const python = "C:\\Python312\\python.exe"
+
+  test("pyright-langserver には、探す場所で見つけた python の絶対パスを、設定に足す", () => {
+    for (const command of [
+      "pyright-langserver",
+      "pyright-langserver.cmd",
+      "PYRIGHT-LANGSERVER.CMD",
+      "C:\\x\\node_modules\\.bin\\pyright-langserver.cmd",
+      "basedpyright-langserver"
+    ])
+      expect(
+        pyrightSettings(command, undefined, PATHS, files(python)),
+        command
+      ).toEqual({ python: { pythonPath: python } })
+  })
+
+  test("探す場所は、順に見る。ワークスペースのルートは、見ない", () => {
+    expect(
+      pyrightSettings(
+        "pyright-langserver",
+        undefined,
+        PATHS,
+        files("C:\\tools\\python.com", python, "C:\\ws\\python.exe")
+      )
+    ).toEqual({ python: { pythonPath: "C:\\tools\\python.com" } })
+  })
+
+  test("python が見つからなければ、存在しない絶対パスを渡して、名前だけで探させない", () => {
+    expect(
+      pyrightSettings("pyright-langserver", undefined, PATHS, files())
+    ).toEqual({ python: { pythonPath: NO_PYTHON } })
+    expect(NO_PYTHON).toMatch(/^[A-Za-z]:\\/)
+  })
+
+  test("ほかの設定は、残す", () => {
+    expect(
+      pyrightSettings(
+        "pyright-langserver",
+        { python: { analysis: { typeCheckingMode: "strict" } }, other: 1 },
+        PATHS,
+        files(python)
+      )
+    ).toEqual({
+      python: {
+        analysis: { typeCheckingMode: "strict" },
+        pythonPath: python
+      },
+      other: 1
+    })
+  })
+
+  test("利用者が、絶対パスの pythonPath を書いていれば、変えない", () => {
+    const settings = { python: { pythonPath: "D:\\venv\\Scripts\\python.exe" } }
+    expect(
+      pyrightSettings("pyright-langserver", settings, PATHS, files(python))
+    ).toBe(settings)
+  })
+
+  test("pythonPath が、名前だけか、場所の決まらないパスなら、置き換える", () => {
+    // pyright は、python と python3 という値を、設定が無いものとして扱う。相対パスは、ワークスペースの中を指し得る
+    for (const value of [
+      "python",
+      "python3",
+      " python ",
+      "bin\\python.exe",
+      "\\x\\python.exe",
+      "",
+      1,
+      null
+    ])
+      expect(
+        pyrightSettings(
+          "pyright-langserver",
+          { python: { pythonPath: value } },
+          PATHS,
+          files(python)
+        ),
+        String(value)
+      ).toEqual({ python: { pythonPath: python } })
+  })
+
+  test("設定の形が、オブジェクトでなければ、python の設定だけにする", () => {
+    for (const settings of [
+      "text",
+      1,
+      null,
+      [1],
+      { python: "x" },
+      { python: [1] }
+    ])
+      expect(
+        pyrightSettings("pyright-langserver", settings, PATHS, files(python)),
+        JSON.stringify(settings)
+      ).toMatchObject({ python: { pythonPath: python } })
+  })
+
+  test("pyright でない言語サーバーの設定は、変えない", () => {
+    for (const command of [
+      "typescript-language-server",
+      "pyright",
+      "pyright-langserver-wrapper",
+      "C:\\pyright-langserver\\other.exe"
+    ]) {
+      const settings = { a: 1 }
+      expect(pyrightSettings(command, settings, PATHS, files(python))).toBe(
+        settings
+      )
+      expect(
+        pyrightSettings(command, undefined, PATHS, files(python))
+      ).toBeUndefined()
+    }
   })
 })
 

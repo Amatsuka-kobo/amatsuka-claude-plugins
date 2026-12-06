@@ -283,3 +283,47 @@ export function planWindowsLaunch(
   // cmd.exe と同じく、.cmd のあるディレクトリに、相対パスをつなぐ
   return { file: node, args: [win32.join(dir, target)] }
 }
+
+/**
+ * python が探す場所に無いときに、pyright に渡す、存在しないパス。
+ * システムのディレクトリには、管理者でなければ、ファイルを置けない
+ */
+export const NO_PYTHON = win32.join(
+  process.env.SystemRoot ?? "C:\\Windows",
+  "System32",
+  "cogni-code-no-python.exe"
+)
+
+/**
+ * Windows で、pyright に渡す設定を返す。pyright でなければ、settings をそのまま返す。
+ * pyright は、Python のパスが設定に無いと、python という名前だけのコマンドを、ワークスペースのルートをカレントディレクトリにして起動する。
+ * Windows は、名前だけのコマンドを、カレントディレクトリから先に探す。ルートに置かれた python.exe が、承認なしで起動される(#179 で実測した)。
+ * パスが設定にあれば、pyright は、そのパスだけを起動する。探す場所から python を探して、絶対パスを足す。
+ * 見つからなければ、存在しないパスを足す。pyright は、起動に失敗して、Python の情報なしで動く。
+ * pyright は、python と python3 という値を、設定が無いものとして扱う。場所の決まらないパスも、置き換える
+ */
+export function pyrightSettings(
+  command: string,
+  settings: unknown,
+  searchPath: string[],
+  isFile: (file: string) => boolean = isRegularFile
+): unknown {
+  const name = win32.basename(command).toLowerCase()
+  if (!/^(?:based)?pyright-langserver(?:\.(?:cmd|bat|exe|com))?$/.test(name))
+    return settings
+  const record = (value: unknown): Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {}
+  const all = record(settings)
+  const python = record(all.python)
+  if (typeof python.pythonPath === "string" && isFixed(python.pythonPath))
+    return settings
+  return {
+    ...all,
+    python: {
+      ...python,
+      pythonPath: findOnPath("python", searchPath, isFile) ?? NO_PYTHON
+    }
+  }
+}

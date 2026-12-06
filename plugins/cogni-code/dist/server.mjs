@@ -38004,6 +38004,29 @@ function planWindowsLaunch(command, searchPath, root, io = { isFile: isRegularFi
   return { file: node2, args: [win32.join(dir, target)] };
 }
 __name(planWindowsLaunch, "planWindowsLaunch");
+var NO_PYTHON = win32.join(
+  process.env.SystemRoot ?? "C:\\Windows",
+  "System32",
+  "cogni-code-no-python.exe"
+);
+function pyrightSettings(command, settings, searchPath, isFile = isRegularFile) {
+  const name = win32.basename(command).toLowerCase();
+  if (!/^(?:based)?pyright-langserver(?:\.(?:cmd|bat|exe|com))?$/.test(name))
+    return settings;
+  const record2 = /* @__PURE__ */ __name((value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : {}, "record");
+  const all = record2(settings);
+  const python = record2(all.python);
+  if (typeof python.pythonPath === "string" && isFixed(python.pythonPath))
+    return settings;
+  return {
+    ...all,
+    python: {
+      ...python,
+      pythonPath: findOnPath("python", searchPath, isFile) ?? NO_PYTHON
+    }
+  };
+}
+__name(pyrightSettings, "pyrightSettings");
 
 // src/approval.ts
 function approvalKey(mainWorktree, def2) {
@@ -39201,6 +39224,8 @@ var LanguageServer = class _LanguageServer {
   stopping;
   /** Windows で、言語サーバーを子プロセスごと止める。ほかの OS では undefined */
   treeKill;
+  /** 言語サーバーに渡す設定。定義の settings に、起動のときに足したものを含む */
+  settings;
   static async start(definition, root, timings, options) {
     const { signal, preferLocalBin } = options;
     const { searchPath, env } = launchEnv({
@@ -39225,6 +39250,7 @@ var LanguageServer = class _LanguageServer {
       file2 = plan.file;
       args = [...plan.args, ...definition.args];
     }
+    const settings = ON_WINDOWS ? pyrightSettings(definition.command, definition.settings, searchPath) : definition.settings;
     let child;
     try {
       child = spawn2(file2, args, {
@@ -39266,6 +39292,7 @@ var LanguageServer = class _LanguageServer {
       stderr,
       closed
     );
+    server.settings = settings;
     const abort = /* @__PURE__ */ __name(() => server.kill("SIGKILL"), "abort");
     if (signal?.aborted) abort();
     signal?.addEventListener("abort", abort, { once: true });
@@ -39296,9 +39323,9 @@ ${stderr.text()}`);
       signal?.removeEventListener("abort", abort);
     }
     server.connection.notify("initialized", {});
-    if (definition.settings !== void 0) {
+    if (settings !== void 0) {
       server.connection.notify("workspace/didChangeConfiguration", {
-        settings: definition.settings
+        settings
       });
     }
     return server;
@@ -39660,7 +39687,7 @@ ${stderr.text()}`);
   }
   /** settings から、ドットで区切ったセクションの値を引く。無ければ null */
   settingsSection(section) {
-    let value = this.definition.settings;
+    let value = this.settings;
     if (section === void 0 || section === "") return value ?? null;
     for (const key of section.split(".")) {
       if (typeof value !== "object" || value === null) return null;

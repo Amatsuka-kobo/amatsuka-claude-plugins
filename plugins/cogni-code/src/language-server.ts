@@ -9,7 +9,11 @@ import { launchEnv } from "./launch-env.js"
 import { localFileOf, readRegularFile } from "./read-file.js"
 import type { Timings } from "./timings.js"
 import { WindowsTreeKill } from "./tree-kill.js"
-import { planWindowsLaunch, pointsIntoWorkspace } from "./windows-command.js"
+import {
+  planWindowsLaunch,
+  pointsIntoWorkspace,
+  pyrightSettings
+} from "./windows-command.js"
 
 export type StartFailure =
   | "not-found"
@@ -217,6 +221,9 @@ export class LanguageServer {
   /** Windows で、言語サーバーを子プロセスごと止める。ほかの OS では undefined */
   private readonly treeKill: WindowsTreeKill | undefined
 
+  /** 言語サーバーに渡す設定。定義の settings に、起動のときに足したものを含む */
+  private settings: unknown
+
   private constructor(
     /** 起動に使ったサーバー定義 */
     readonly definition: ServerDefinition,
@@ -297,6 +304,11 @@ export class LanguageServer {
       file = plan.file
       args = [...plan.args, ...definition.args]
     }
+    // 言語サーバーに渡す設定。定義は、変えない。定義は、言語サーバーを見分ける鍵に使う。
+    // Windows では、pyright が、ワークスペースのルートの python.exe を起動しないように、Python の絶対パスを足す
+    const settings = ON_WINDOWS
+      ? pyrightSettings(definition.command, definition.settings, searchPath)
+      : definition.settings
     let child: ReturnType<typeof spawn>
     try {
       child = spawn(file, args, {
@@ -342,6 +354,7 @@ export class LanguageServer {
       stderr,
       closed
     )
+    server.settings = settings
     const abort = () => server.kill("SIGKILL")
     if (signal?.aborted) abort()
     signal?.addEventListener("abort", abort, { once: true })
@@ -374,9 +387,9 @@ export class LanguageServer {
       signal?.removeEventListener("abort", abort)
     }
     server.connection.notify("initialized", {})
-    if (definition.settings !== undefined) {
+    if (settings !== undefined) {
       server.connection.notify("workspace/didChangeConfiguration", {
-        settings: definition.settings
+        settings
       })
     }
     return server
@@ -803,7 +816,7 @@ export class LanguageServer {
 
   /** settings から、ドットで区切ったセクションの値を引く。無ければ null */
   private settingsSection(section: string | undefined): unknown {
-    let value: unknown = this.definition.settings
+    let value: unknown = this.settings
     if (section === undefined || section === "") return value ?? null
     for (const key of section.split(".")) {
       if (typeof value !== "object" || value === null) return null
