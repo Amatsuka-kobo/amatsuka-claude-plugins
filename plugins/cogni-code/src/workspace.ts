@@ -182,8 +182,14 @@ function isSameOrUnder(child: string, parent: string): boolean {
  */
 const vanishedWorktrees = new Map<string, Map<string, string | undefined>>()
 
-/** 一覧を取って記録を直す処理を、リポジトリごとに、1つずつ行うための、前の処理。鍵は、共通ディレクトリである */
-const listings = new Map<string, Promise<unknown>>()
+/**
+ * 一覧を取って記録を直す処理の、リポジトリごとの状態。鍵は、共通ディレクトリである。
+ * running は、実行中の処理。queued は、その後に行う、次の処理で、待っている呼び出しが分け合う
+ */
+const listings = new Map<
+  string,
+  { running: Promise<string[]>; queued?: Promise<string[]> }
+>()
 
 /**
  * common のリポジトリの、worktree のパスから、その管理用のディレクトリ(<common>/worktrees/<名前>)を見分ける値への対応。
@@ -233,6 +239,7 @@ export function adminReplaced(
 /**
  * common のリポジトリの worktree のうち、信頼できるものの、realpath 済みのパス。cwd は、そのリポジトリの中のディレクトリ。
  * リポジトリごとに、1つずつ行う。同時に行うと、先に取った古い一覧が、後から、新しい記録を直してしまう。
+ * 実行中の処理があれば、その後の処理を1つだけ並べ、待っている呼び出しで分け合う。分け合う処理は、どの呼び出しよりも後に始まる。
  * 別のリポジトリの git が遅くても、待たない
  */
 function listWorktrees(
@@ -240,14 +247,23 @@ function listWorktrees(
   common: string,
   gitMs: number
 ): Promise<string[]> {
-  const run = (listings.get(common) ?? Promise.resolve()).then(() =>
-    listWorktreesNow(cwd, common, gitMs)
-  )
-  listings.set(
-    common,
-    run.catch(() => undefined)
-  )
-  return run
+  const start = (): Promise<string[]> => {
+    const state: { running: Promise<string[]>; queued?: Promise<string[]> } = {
+      running: listWorktreesNow(cwd, common, gitMs)
+    }
+    listings.set(common, state)
+    // 次の処理が並んでいなければ、状態を消す。並んでいれば、次の処理が、状態を置き換える
+    const done = () => {
+      if (listings.get(common) === state && !state.queued)
+        listings.delete(common)
+    }
+    state.running.then(done, done)
+    return state.running
+  }
+  const state = listings.get(common)
+  if (!state) return start()
+  state.queued ??= state.running.then(start, start)
+  return state.queued
 }
 
 async function listWorktreesNow(
@@ -372,6 +388,17 @@ export async function resolveWorkspace(
   }
 }
 
+/**
+ * root が、common のリポジトリで、無くなっていることを見た worktree か。記録は、一覧のパスで持つ。
+ * 解決したパスで照らす。一覧の別の行が、シンボリックリンクで、記録したパスに解決されることがある
+ */
+async function isVanished(common: string, root: string): Promise<boolean> {
+  for (const item of vanishedWorktrees.get(common)?.keys() ?? [])
+    if (path.resolve(item) === root || (await tryRealpath(item)) === root)
+      return true
+  return false
+}
+
 /** 許可の判定。条件3は、一覧に載ることと共通ディレクトリが同じことの両方を求める */
 async function isAllowed(
   root: string,
@@ -388,26 +415,21 @@ async function isAllowed(
     if (e instanceof GitTimeoutError) timedOut ??= e
     return undefined
   }
-  const lists = new Map<string, { common: string; paths: string[] }>()
-  // 同じリポジトリの許可ディレクトリは、一覧を1回だけ取る
-  const byCommon = new Map<string, string[]>()
-  for (const a of allowed) {
-    try {
-      const common = await commonDir(a, gitMs)
-      const paths =
-        byCommon.get(common) ?? (await listWorktrees(a, common, gitMs))
-      byCommon.set(common, paths)
-      lists.set(a, { common, paths })
-    } catch (e) {
-      skipped(e)
-    }
+  // 許可ディレクトリごとの共通ディレクトリと、リポジトリごとの一覧を、並べて取る。遅い許可ディレクトリがあっても、
+  // 待つのは、いちばん遅い1つの分である。同じリポジトリの許可ディレクトリは、一覧を1回だけ取る
+  const commons = await Promise.all(
+    allowed.map((a) => commonDir(a, gitMs).catch(skipped))
+  )
+  const lists = new Map<string, Promise<string[] | undefined>>()
+  for (const [index, a] of allowed.entries()) {
+    const common = commons[index]
+    if (common !== undefined && !lists.has(common))
+      lists.set(common, listWorktrees(a, common, gitMs).catch(skipped))
   }
-  for (const a of allowed) {
-    // 許可ディレクトリが git の管理下に無ければ、条件2と3は飛ばす
-    const worktrees = lists.get(a)
-    if (worktrees === undefined) continue
+  await Promise.all(lists.values())
+  for (const [index, a] of allowed.entries()) {
     try {
-      // 条件2: 許可ディレクトリを含むリポジトリのトップレベル
+      // 条件2: 許可ディレクトリを含むリポジトリのトップレベル。一覧を取れなくても、確かめる
       const aTop = await tryRealpath(
         (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
           /\r?\n$/,
@@ -417,10 +439,15 @@ async function isAllowed(
       if (aTop === root) return "trusted"
       // 条件3: 許可ディレクトリの git worktree list に載っていて、同じリポジトリを共有している。
       // 一覧に載るだけでは足りない。消した worktree の跡地に別のリポジトリが置かれても、一覧にはパスが残る。
-      // 共有の確認だけでも足りない。.git ファイルを置けば、別のディレクトリが同じリポジトリを指せる
+      // 共有の確認だけでも足りない。.git ファイルを置けば、別のディレクトリが同じリポジトリを指せる。
+      // 一覧を取ってから、ここまでの間に、別の呼び出しが、無くなっていることを見たかもしれない。今の記録とも照らす
+      const common = commons[index]
+      const paths = common === undefined ? undefined : await lists.get(common)
       if (
-        worktrees.paths.includes(root) &&
-        (await commonDir(root, gitMs)) === worktrees.common
+        common !== undefined &&
+        paths?.includes(root) &&
+        !(await isVanished(common, root)) &&
+        (await commonDir(root, gitMs)) === common
       )
         return "trusted"
     } catch (e) {

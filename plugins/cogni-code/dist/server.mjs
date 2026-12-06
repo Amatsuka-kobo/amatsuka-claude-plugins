@@ -38020,11 +38020,13 @@ function noPython(systemRoot = process.env.SystemRoot) {
 }
 __name(noPython, "noPython");
 var NO_PYTHON = noPython();
-var PYRIGHT_COMMAND = /^(?:based)?pyright(?:(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com|js))?|\.langserver)$/;
+var PYRIGHT_COMMAND = /^(?:based)?pyright(?:(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com|js|ps1))?|\.langserver)$/;
 var PYRIGHT_SCRIPT = /(?:^|[\\/])(?:based)?pyright[\\/](?:.*[\\/])?langserver\.index\.js$/;
 function launchesPyright(word) {
-  const lower = word.toLowerCase().replace(/[. ]+$/, "");
-  return PYRIGHT_COMMAND.test(win32.basename(lower)) || PYRIGHT_SCRIPT.test(lower);
+  return word.split(/\s+/).some((part) => {
+    const lower = part.toLowerCase().replace(/[. ]+$/, "").replace(/^-m(?=.)/, "");
+    return PYRIGHT_COMMAND.test(win32.basename(lower)) || PYRIGHT_SCRIPT.test(lower);
+  });
 }
 __name(launchesPyright, "launchesPyright");
 function pyrightSettings(command, settings, searchPath, isFile = isRegularFile, args = []) {
@@ -38452,14 +38454,22 @@ function adminReplaced(before, now) {
 }
 __name(adminReplaced, "adminReplaced");
 function listWorktrees(cwd, common, gitMs) {
-  const run = (listings.get(common) ?? Promise.resolve()).then(
-    () => listWorktreesNow(cwd, common, gitMs)
-  );
-  listings.set(
-    common,
-    run.catch(() => void 0)
-  );
-  return run;
+  const start = /* @__PURE__ */ __name(() => {
+    const state2 = {
+      running: listWorktreesNow(cwd, common, gitMs)
+    };
+    listings.set(common, state2);
+    const done = /* @__PURE__ */ __name(() => {
+      if (listings.get(common) === state2 && !state2.queued)
+        listings.delete(common);
+    }, "done");
+    state2.running.then(done, done);
+    return state2.running;
+  }, "start");
+  const state = listings.get(common);
+  if (!state) return start();
+  state.queued ??= state.running.then(start, start);
+  return state.queued;
 }
 __name(listWorktrees, "listWorktrees");
 async function listWorktreesNow(cwd, common, gitMs) {
@@ -38547,6 +38557,13 @@ async function resolveWorkspace(file2, allowedDirs, gitMs) {
   };
 }
 __name(resolveWorkspace, "resolveWorkspace");
+async function isVanished(common, root) {
+  for (const item of vanishedWorktrees.get(common)?.keys() ?? [])
+    if (path.resolve(item) === root || await tryRealpath(item) === root)
+      return true;
+  return false;
+}
+__name(isVanished, "isVanished");
 async function isAllowed(root, allowed, gitMs) {
   let timedOut;
   const skipped = /* @__PURE__ */ __name((e) => {
@@ -38554,21 +38571,17 @@ async function isAllowed(root, allowed, gitMs) {
     if (e instanceof GitTimeoutError) timedOut ??= e;
     return void 0;
   }, "skipped");
+  const commons = await Promise.all(
+    allowed.map((a) => commonDir(a, gitMs).catch(skipped))
+  );
   const lists = /* @__PURE__ */ new Map();
-  const byCommon = /* @__PURE__ */ new Map();
-  for (const a of allowed) {
-    try {
-      const common = await commonDir(a, gitMs);
-      const paths = byCommon.get(common) ?? await listWorktrees(a, common, gitMs);
-      byCommon.set(common, paths);
-      lists.set(a, { common, paths });
-    } catch (e) {
-      skipped(e);
-    }
+  for (const [index, a] of allowed.entries()) {
+    const common = commons[index];
+    if (common !== void 0 && !lists.has(common))
+      lists.set(common, listWorktrees(a, common, gitMs).catch(skipped));
   }
-  for (const a of allowed) {
-    const worktrees = lists.get(a);
-    if (worktrees === void 0) continue;
+  await Promise.all(lists.values());
+  for (const [index, a] of allowed.entries()) {
     try {
       const aTop = await tryRealpath(
         (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
@@ -38577,7 +38590,9 @@ async function isAllowed(root, allowed, gitMs) {
         )
       );
       if (aTop === root) return "trusted";
-      if (worktrees.paths.includes(root) && await commonDir(root, gitMs) === worktrees.common)
+      const common = commons[index];
+      const paths = common === void 0 ? void 0 : await lists.get(common);
+      if (common !== void 0 && paths?.includes(root) && !await isVanished(common, root) && await commonDir(root, gitMs) === common)
         return "trusted";
     } catch (e) {
       skipped(e);

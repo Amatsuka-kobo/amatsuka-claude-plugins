@@ -302,7 +302,7 @@ export function noPython(systemRoot = process.env.SystemRoot): string {
 export const NO_PYTHON = noPython()
 
 const PYRIGHT_COMMAND =
-  /^(?:based)?pyright(?:(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com|js))?|\.langserver)$/
+  /^(?:based)?pyright(?:(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com|js|ps1))?|\.langserver)$/
 const PYRIGHT_SCRIPT =
   /(?:^|[\\/])(?:based)?pyright[\\/](?:.*[\\/])?langserver\.index\.js$/
 
@@ -311,10 +311,16 @@ const PYRIGHT_SCRIPT =
  * Windows は、起動のときに、名前の末尾のドットと空白を削る
  */
 function launchesPyright(word: string): boolean {
-  const lower = word.toLowerCase().replace(/[. ]+$/, "")
-  return (
-    PYRIGHT_COMMAND.test(win32.basename(lower)) || PYRIGHT_SCRIPT.test(lower)
-  )
+  // 1つの引数にまとめたコマンド行(cmd /c "…")は、空白で分ける。python の -m は、名前とつなげて書ける
+  return word.split(/\s+/).some((part) => {
+    const lower = part
+      .toLowerCase()
+      .replace(/[. ]+$/, "")
+      .replace(/^-m(?=.)/, "")
+    return (
+      PYRIGHT_COMMAND.test(win32.basename(lower)) || PYRIGHT_SCRIPT.test(lower)
+    )
+  })
 }
 
 /**

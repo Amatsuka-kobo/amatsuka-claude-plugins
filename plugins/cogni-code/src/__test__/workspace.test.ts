@@ -741,6 +741,24 @@ describe("信頼しないリポジトリの設定", () => {
     expect(adminReplaced(undefined, undefined)).toBe(false)
   })
 
+  test.skipIf(process.platform === "win32")(
+    "生きている別の worktree を、無くなっていた worktree へのシンボリックリンクに替えても、信頼しない",
+    async () => {
+      const w = repoWithWorktree()
+      const wt2 = path.join(mkdir(), "wt2")
+      git(w.repo, "worktree", "add", "-b", "w2", wt2)
+      fs.rmSync(w.wt, RM)
+      await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+      w.plant()
+      // 一覧の wt2 の行が、跡地に解決される
+      fs.renameSync(wt2, `${wt2}.away`)
+      fs.symlinkSync(w.wt, wt2)
+      await expect(resolveWorkspace(w.inWt, [w.repo], GIT_MS)).rejects.toThrow(
+        "許可されていないワークスペース"
+      )
+    }
+  )
+
   test("別のリポジトリの一覧では、無くなっていた worktree の記録を、忘れない", async () => {
     // 許可ディレクトリの .git を差し替えて、別のリポジトリの一覧を見せても、同じである
     const w = repoWithWorktree()
@@ -836,6 +854,75 @@ describe("git の打ち切り", () => {
       }
     },
     30_000
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "許可ディレクトリで一覧を取れなくても、そのリポジトリのトップレベルは、信頼する",
+    async () => {
+      // 許可ディレクトリは、リポジトリの中のディレクトリ。そこでの一覧の取得だけが、打ち切りになる
+      const repo = mkRepo()
+      const sub = path.join(repo, "sub")
+      fs.mkdirSync(sub)
+      const restore = slowWorktreeList(sub, 5)
+      try {
+        expect(
+          (await resolveWorkspace(path.join(repo, "a.ts"), [sub], 500)).trusted
+        ).toBe(true)
+      } finally {
+        restore()
+      }
+    },
+    30_000
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "ほかの許可ディレクトリを待っている間に、無くなったと記録された worktree は、待っていた呼び出しも、信頼しない",
+    async () => {
+      const repo = mkRepo()
+      const wt = path.join(mkdir(), "wt")
+      git(repo, "worktree", "add", "-b", "w", wt)
+      const inWt = path.join(wt, "x.ts")
+      fs.writeFileSync(inWt, "export {}\n")
+      const slow = mkRepo()
+      const restore = slowWorktreeList(slow, 3)
+      try {
+        // 先の呼び出しは、repo の一覧を取った後、slow の一覧を待つ
+        const waiting = resolveWorkspace(inWt, [repo, slow], 20_000).then(
+          (w) => `trusted=${w.trusted}`,
+          (e: unknown) => String((e as Error).message)
+        )
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        // その間に、worktree が消え、別の呼び出しが、それを見て、跡地が現れる
+        fs.renameSync(wt, `${wt}.gone`)
+        await resolveWorkspace(path.join(repo, "a.ts"), [repo], 20_000)
+        fs.renameSync(`${wt}.gone`, wt)
+        expect(await waiting).toContain("許可されていないワークスペース")
+      } finally {
+        restore()
+      }
+    },
+    30_000
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "遅い許可ディレクトリがあっても、同時の呼び出しは、一覧の取得を分け合い、列にならない",
+    async () => {
+      const slow = mkRepo()
+      const fast = mkRepo()
+      const file = path.join(fast, "a.ts")
+      const restore = slowWorktreeList(slow, 3)
+      try {
+        const began = Date.now()
+        await Promise.all(
+          [0, 1, 2, 3].map(() => resolveWorkspace(file, [fast, slow], 20_000))
+        )
+        // 分け合えば、2回ぶん(約6秒)。1件ずつ列になると、4回ぶん(約12秒)
+        expect(Date.now() - began).toBeLessThan(9000)
+      } finally {
+        restore()
+      }
+    },
+    40_000
   )
 
   test.skipIf(process.platform === "win32")(
