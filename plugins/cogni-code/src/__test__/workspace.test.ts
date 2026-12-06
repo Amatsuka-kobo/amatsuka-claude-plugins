@@ -332,7 +332,10 @@ describe("gitCommandFor", () => {
 
   test("Linux と macOS では、名前のまま OS に探させる", () => {
     expect(gitCommandFor("linux", "/usr/bin")).toBe("git")
-    expect(gitCommandFor("darwin", "")).toBe("git")
+    expect(gitCommandFor("darwin", "/opt/homebrew/bin:/usr/bin")).toBe("git")
+    // 絶対パスの要素が無ければ、起動しない
+    expect(gitCommandFor("darwin", "")).toBeUndefined()
+    expect(gitCommandFor("linux", ".:bin:")).toBeUndefined()
   })
 
   test("Windows では、PATH から探した絶対パスにする", () => {
@@ -405,6 +408,83 @@ describe("cachedGitCommand", () => {
 })
 
 describe("git の探し方", () => {
+  // Linux と macOS は、PATH の空の要素と相対の要素を、カレントディレクトリとして探す。
+  // 最初の git のカレントディレクトリは、問い合わせるファイルのあるディレクトリで、許可を確かめる前である
+  test.skipIf(process.platform === "win32")(
+    "PATH の先頭に空の要素や相対の要素があっても、git を、ファイルのあるディレクトリから探さない",
+    async () => {
+      const repo = mkRepo()
+      const marker = path.join(mkdir(), "MARKER")
+      fs.writeFileSync(
+        path.join(repo, "git"),
+        `#!/bin/sh\necho ran > "${marker}"\nexit 1\n`,
+        { mode: 0o755 }
+      )
+      const file = path.join(repo, "a.ts")
+      const original = process.env.PATH
+      try {
+        for (const lead of ["", "."]) {
+          process.env.PATH = `${lead}${path.delimiter}${original}`
+          expect((await resolveWorkspace(file, [repo], GIT_MS)).root).toBe(repo)
+          expect(fs.existsSync(marker)).toBe(false)
+        }
+      } finally {
+        process.env.PATH = original
+      }
+    }
+  )
+
+  // PATH が空だと、OS は、カレントディレクトリから探す(Linux で実測した)
+  test.skipIf(process.platform === "win32")(
+    "PATH に絶対パスの要素が1つも無ければ、git を起動せずに、エラーにする",
+    async () => {
+      const repo = mkRepo()
+      const marker = path.join(mkdir(), "MARKER")
+      fs.writeFileSync(
+        path.join(repo, "git"),
+        `#!/bin/sh\necho ran > "${marker}"\nexit 1\n`,
+        { mode: 0o755 }
+      )
+      const original = process.env.PATH
+      try {
+        for (const value of ["", ".", `bin${path.delimiter}`]) {
+          process.env.PATH = value
+          await expect(
+            resolveWorkspace(path.join(repo, "a.ts"), [repo], GIT_MS)
+          ).rejects.toThrow("git が PATH に見つからない")
+          expect(fs.existsSync(marker)).toBe(false)
+        }
+      } finally {
+        process.env.PATH = original
+      }
+    }
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "git に渡す PATH も、絶対パスの要素だけにする。git が起動する子プロセスも、カレントディレクトリから探されない",
+    async () => {
+      const repo = mkRepo()
+      const original = process.env.PATH
+      try {
+        process.env.PATH = `.${path.delimiter}${original}${path.delimiter}bin${path.delimiter}`
+        // エイリアスの中のシェルが、git が受け取った PATH を出す
+        const out = await runGit(
+          repo,
+          ["-c", 'alias.p=!printf %s "$PATH"', "p"],
+          GIT_MS
+        )
+        const entries = out.split(path.delimiter)
+        expect(entries.filter((e) => !path.isAbsolute(e))).toEqual([])
+        for (const entry of (original ?? "")
+          .split(path.delimiter)
+          .filter((e) => path.isAbsolute(e)))
+          expect(entries).toContain(entry)
+      } finally {
+        process.env.PATH = original
+      }
+    }
+  )
+
   test("git を、ファイルのあるディレクトリから探さない", async () => {
     // 信頼しないディレクトリが、git と同じ名前の実行ファイルを置いた場合である。
     // Windows は、名前だけのコマンドを、カレントディレクトリからも探す

@@ -38254,7 +38254,8 @@ var WorkspaceError = class extends Error {
   }
 };
 function gitCommandFor(platform, pathEnv, isFile) {
-  if (platform !== "win32") return "git";
+  if (platform !== "win32")
+    return gitPathEnv(platform, pathEnv) === "" ? void 0 : "git";
   return findOnPath("git", windowsPathEntries(pathEnv), isFile);
 }
 __name(gitCommandFor, "gitCommandFor");
@@ -38272,10 +38273,16 @@ __name(cachedGitCommand, "cachedGitCommand");
 var gitCommand = cachedGitCommand(
   (pathEnv) => gitCommandFor(process.platform, pathEnv)
 );
+function gitPathEnv(platform, pathEnv) {
+  if (platform === "win32") return pathEnv;
+  return pathEnv.split(path.posix.delimiter).filter((entry) => entry.startsWith("/")).join(path.posix.delimiter);
+}
+__name(gitPathEnv, "gitPathEnv");
 function runGit(cwd, args, timeoutMs) {
   const env = { ...process.env };
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k];
   const command = gitCommand(process.env.PATH ?? "");
+  env.PATH = gitPathEnv(process.platform, process.env.PATH ?? "");
   if (command === void 0)
     return Promise.reject(
       new WorkspaceError(
@@ -38783,7 +38790,7 @@ var JsonRpcConnection = class {
 };
 
 // src/launch-env.ts
-import { posix, win32 as win322 } from "node:path";
+import { posix as posix2, win32 as win322 } from "node:path";
 function launchEnv(options) {
   const { definitionEnv, processEnv, root, execDir, preferLocalBin, windows } = options;
   const merged = /* @__PURE__ */ new Map();
@@ -38791,13 +38798,13 @@ function launchEnv(options) {
     for (const [name, value2] of Object.entries(source))
       merged.set(windows ? name.toUpperCase() : name, [name, value2]);
   const value = merged.get("PATH")?.[1] ?? "";
-  const paths = windows ? windowsPathEntries(value) : value.split(posix.delimiter).filter((entry) => entry.startsWith("/"));
+  const paths = windows ? windowsPathEntries(value) : value.split(posix2.delimiter).filter((entry) => entry.startsWith("/"));
   if (paths.length === 0) paths.push(execDir);
   if (preferLocalBin)
-    paths.unshift((windows ? win322 : posix).join(root, "node_modules", ".bin"));
+    paths.unshift((windows ? win322 : posix2).join(root, "node_modules", ".bin"));
   merged.delete("PATH");
   const env = Object.fromEntries(merged.values());
-  env.PATH = paths.join(windows ? win322.delimiter : posix.delimiter);
+  env.PATH = paths.join(windows ? win322.delimiter : posix2.delimiter);
   return { searchPath: paths, env };
 }
 __name(launchEnv, "launchEnv");

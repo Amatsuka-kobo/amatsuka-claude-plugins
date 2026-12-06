@@ -22,6 +22,7 @@ export type Workspace = {
 
 /**
  * git の実行ファイル。Windows では、PATH から自分で探した絶対パスにする。見つからなければ undefined。
+ * Linux と macOS では、名前のままにする。PATH に絶対パスの要素が1つも無ければ undefined。
  * Windows は、名前だけのコマンドを、カレントディレクトリからも探す。
  * 最初の問い合わせのカレントディレクトリは、問い合わせるファイルのあるディレクトリで、許可を確かめる前である
  */
@@ -30,7 +31,10 @@ export function gitCommandFor(
   pathEnv: string,
   isFile?: (file: string) => boolean
 ): string | undefined {
-  if (platform !== "win32") return "git"
+  // Linux と macOS では、絞った PATH を渡して、OS に探させる。
+  // 要素が残らないと、PATH が空になり、OS はカレントディレクトリから探す(Linux で実測した)。そのときは、起動しない
+  if (platform !== "win32")
+    return gitPathEnv(platform, pathEnv) === "" ? undefined : "git"
   return findOnPath("git", windowsPathEntries(pathEnv), isFile)
 }
 
@@ -59,6 +63,20 @@ const gitCommand = cachedGitCommand((pathEnv) =>
   gitCommandFor(process.platform, pathEnv)
 )
 
+/**
+ * git に渡す PATH。Linux と macOS では、絶対パスの要素だけを残す。
+ * 空の要素と相対の要素は、カレントディレクトリを指す。git のカレントディレクトリは、問い合わせるファイルのあるディレクトリになる。
+ * 残すと、そのディレクトリに置かれた git という名前のファイルが、許可を確かめる前に起動される。git が起動する子プロセスも、同じである。
+ * Windows では、git を絶対パスで起動するので、変えない
+ */
+export function gitPathEnv(platform: NodeJS.Platform, pathEnv: string): string {
+  if (platform === "win32") return pathEnv
+  return pathEnv
+    .split(path.posix.delimiter)
+    .filter((entry) => entry.startsWith("/"))
+    .join(path.posix.delimiter)
+}
+
 /** cwd で git を実行し、標準出力を返す。timeoutMs で打ち切り、失敗は WorkspaceError */
 export function runGit(
   cwd: string,
@@ -69,6 +87,7 @@ export function runGit(
   const env = { ...process.env }
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k]
   const command = gitCommand(process.env.PATH ?? "")
+  env.PATH = gitPathEnv(process.platform, process.env.PATH ?? "")
   if (command === undefined)
     return Promise.reject(
       new WorkspaceError(
