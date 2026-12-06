@@ -283,3 +283,76 @@ export function planWindowsLaunch(
   // cmd.exe と同じく、.cmd のあるディレクトリに、相対パスをつなぐ
   return { file: node, args: [win32.join(dir, target)] }
 }
+
+/**
+ * python が探す場所に無いときに、pyright に渡す、存在しないパス。
+ * システムのディレクトリには、管理者でなければ、ファイルを置けない。
+ * SystemRoot が、場所の決まるパスでなければ、既定の場所にする。相対パスは、pyright が、ワークスペースのルートから解決する
+ */
+export function noPython(systemRoot = process.env.SystemRoot): string {
+  return win32.join(
+    systemRoot !== undefined && isFixed(systemRoot)
+      ? systemRoot
+      : "C:\\Windows",
+    "System32",
+    "cogni-code-no-python.exe"
+  )
+}
+
+export const NO_PYTHON = noPython()
+
+const PYRIGHT_COMMAND =
+  /^(?:based)?pyright(?:(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com|js|ps1))?|\.langserver)$/
+const PYRIGHT_SCRIPT =
+  /(?:^|[\\/])(?:based)?pyright[\\/](?:.*[\\/])?langserver\.index\.js$/
+
+/**
+ * pyright の言語サーバーを起動する語か。コマンドの名前か、node・npx・uvx などに渡す引数である。
+ * Windows は、起動のときに、名前の末尾のドットと空白を削る
+ */
+function launchesPyright(word: string): boolean {
+  // 1つの引数にまとめたコマンド行(cmd /c "…")は、空白で分けた語も見る。引用符は外す。python の -m は、名前とつなげて書ける
+  return [word, ...word.split(/\s+/)].some((part) => {
+    const lower = part
+      .toLowerCase()
+      .replace(/^["']+|["']+$/g, "")
+      .replace(/[. ]+$/, "")
+      .replace(/^-m(?=.)/, "")
+    return (
+      PYRIGHT_COMMAND.test(win32.basename(lower)) || PYRIGHT_SCRIPT.test(lower)
+    )
+  })
+}
+
+/**
+ * Windows で、pyright に渡す設定を返す。pyright でなければ、settings をそのまま返す。
+ * pyright は、Python のパスが設定に無いと、python という名前だけのコマンドを、ワークスペースのルートをカレントディレクトリにして起動する。
+ * Windows は、名前だけのコマンドを、カレントディレクトリから先に探す。ルートに置かれた python.exe が、承認なしで起動される(#179 で実測した)。
+ * パスが設定にあれば、pyright は、そのパスだけを起動する。探す場所から python を探して、絶対パスを足す。
+ * 見つからなければ、存在しないパスを足す。pyright は、起動に失敗して、Python の情報なしで動く。
+ * pyright は、python と python3 という値を、設定が無いものとして扱う。場所の決まらないパスも、置き換える
+ */
+export function pyrightSettings(
+  command: string,
+  settings: unknown,
+  searchPath: string[],
+  isFile: (file: string) => boolean = isRegularFile,
+  args: string[] = []
+): unknown {
+  if (![command, ...args].some(launchesPyright)) return settings
+  const record = (value: unknown): Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {}
+  const all = record(settings)
+  const python = record(all.python)
+  if (typeof python.pythonPath === "string" && isFixed(python.pythonPath))
+    return settings
+  return {
+    ...all,
+    python: {
+      ...python,
+      pythonPath: findOnPath("python", searchPath, isFile) ?? NO_PYTHON
+    }
+  }
+}

@@ -54,6 +54,11 @@ export type JsonRpcOptions = {
 /** Content-Length で区切る JSON-RPC 2.0 の接続 */
 export class JsonRpcConnection {
   private buffer: Buffer = Buffer.alloc(0)
+  /** まだ buffer につないでいない、届いた分 */
+  private arrived: Buffer[] = []
+  private arrivedBytes = 0
+  /** 読みかけのメッセージが揃う長さ。buffer の先頭から数える。0 は、決まっていない */
+  private wanted = 0
   private nextId = 1
   private readonly pending = new Map<Id, Pending>()
   private closedWith: Error | undefined
@@ -124,6 +129,9 @@ export class JsonRpcConnection {
     clearTimeout(this.bodyTimer)
     this.bodyTimer = undefined
     this.buffer = Buffer.alloc(0)
+    this.arrived = []
+    this.arrivedBytes = 0
+    this.wanted = 0
     for (const { reject, timer } of this.pending.values()) {
       clearTimeout(timer)
       reject(error)
@@ -151,7 +159,14 @@ export class JsonRpcConnection {
 
   private receive(chunk: Buffer): void {
     if (this.closedWith) return
-    this.buffer = Buffer.concat([this.buffer, chunk])
+    // 本文が揃うまでは、届いた分を並べておくだけにする。届くたびに全体をつなぎ直すと、大きな応答で、コピーが長さの2乗になる
+    this.arrived.push(chunk)
+    this.arrivedBytes += chunk.length
+    if (this.buffer.length + this.arrivedBytes < this.wanted) return
+    this.buffer = Buffer.concat([this.buffer, ...this.arrived])
+    this.arrived = []
+    this.arrivedBytes = 0
+    this.wanted = 0
     for (;;) {
       const headerEnd = this.buffer.indexOf(HEADER_END)
       if (headerEnd < 0) {
@@ -181,6 +196,7 @@ export class JsonRpcConnection {
         return
       }
       if (this.buffer.length < bodyStart + length) {
+        this.wanted = bodyStart + length
         // 上限より小さくても、届かない長さを宣言されると以後の応答をすべて取りこぼす
         this.bodyTimer ??= setTimeout(() => {
           this.broken(

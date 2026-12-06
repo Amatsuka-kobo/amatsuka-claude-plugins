@@ -715,6 +715,9 @@ describe("「指摘なし」を誤って返さない", () => {
 describe("ほかのファイルが変わった後の push", () => {
   // bash-language-server は、文書を受け取ったときだけ解析する。source 先が変わっても、通知を送り直さない
   const ARGS = ["--diag=push", "--deps=on-lint"]
+  // このまとまりは、開き直した後の結果を確かめる。待つ時間は、確かめない。通知待ちの上限を、長くする。
+  // 300ミリ秒の上限では、Windows のジョブで、開き直した後の通知が間に合わず、診断が空になることがあった
+  const PATIENT = { ...T, pushWaitMs: 5000, pushBudgetMs: 12_000 }
   const codes = (r: DiagnosticsResult) => r.diagnostics.map((d) => d.code)
   const opens = (s: ReturnType<typeof setup>, file: string) =>
     s
@@ -725,7 +728,7 @@ describe("ほかのファイルが変わった後の push", () => {
       ).length
 
   test("開いている別の文書が変わったら、対象の文書を開き直して、新しい診断を返す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     const b = s.write("b.txt", "ok")
     expect(codes(await s.collect(a))).toEqual([])
@@ -736,7 +739,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("開いていないファイルが変わったときも、対象の文書を開き直して、新しい診断を返す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     s.write("b.txt", "ok")
     expect(codes(await s.collect(a))).toEqual([])
@@ -746,7 +749,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("変更の後に呼んだ文書は、どれも開き直す。先に呼んだ文書だけでは終わらない", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     const a2 = s.write("a2.txt", "use b.txt")
     s.write("b.txt", "ok")
@@ -758,7 +761,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("変更の後に、先に関係の無い文書を呼んでも、後で呼んだ文書を開き直す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     const x = s.write("x.txt", "ok")
     s.write("b.txt", "ok")
@@ -770,7 +773,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("何も変わっていなければ、開き直さない。変更の後の2回目の呼び出しも、開き直さない", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     s.write("b.txt", "ok")
     await s.collect(a)
@@ -785,7 +788,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("対象の文書だけが変わったときは、開き直さずに、変更を送る", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "ok")
     await s.collect(a)
     s.write("a.txt", "ERR")
@@ -804,7 +807,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("変わったファイルを git から求めないワークスペースでは、開き直さず、受け取り済みの空の診断を「指摘なし」としない", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     // 許可ディレクトリの下に置いただけの、別のリポジトリ
     const nested = path.join(s.root, "vendor")
     fs.mkdirSync(nested)
@@ -828,7 +831,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("git から求めないワークスペースでも、受け取り済みの診断が1件以上あれば、そのまま返す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const nested = path.join(s.root, "vendor")
     fs.mkdirSync(nested)
     const env = { ...process.env }
@@ -848,7 +851,7 @@ describe("ほかのファイルが変わった後の push", () => {
 
   // 開いているほかの文書の変更は、git が挙げなくても、同期で分かる
   test(".gitignore のファイルでも、開いていれば、変更の後に対象の文書を開き直す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     s.write(".gitignore", "b.txt\n")
     const a = s.write("a.txt", "use b.txt")
     const b = s.write("b.txt", "ok")
@@ -860,7 +863,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("開いていたほかの文書が消えたら、対象の文書を開き直す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     s.write(".gitignore", "b.txt\n")
     const a = s.write("a.txt", "use b.txt")
     const b = s.write("b.txt", "ok")
@@ -872,7 +875,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("git から求めないワークスペースでも、開いているほかの文書が変わったら、対象の文書を開き直す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const nested = path.join(s.root, "vendor")
     fs.mkdirSync(nested)
     const env = { ...process.env }
@@ -894,7 +897,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("対象の文書の変更を送った後は、それを使うほかの文書を開き直す", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     s.write(".gitignore", "b.txt\n")
     const a = s.write("a.txt", "use b.txt")
     const b = s.write("b.txt", "ok")
@@ -906,7 +909,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("同期で送り直したほかの文書は、後で呼んでも開き直さない", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "ok")
     const c = s.write("c.txt", "ok")
     await s.collect(a)
@@ -932,8 +935,30 @@ describe("ほかのファイルが変わった後の push", () => {
     expect(opens(s, a)).toBe(1)
   })
 
+  // 実物の gopls は、変更の通知の後に、診断を送り直すが、すぐには届かない。直後の呼び出しが、古い診断を返した(#181 で実測した)
+  test("変更の通知を登録する言語サーバーでも、gopls は、開き直す", async () => {
+    const s = setup(
+      [
+        ...ARGS,
+        "--register=workspace/didChangeWatchedFiles",
+        "--server-name=gopls"
+      ],
+      PATIENT
+    )
+    const a = s.write("a.txt", "use b.txt")
+    // b.txt は、開かない。開いている文書の送り直しでなく、変わったファイルの通知だけで、開き直すことを見る
+    s.write("b.txt", "ok")
+    await s.collect(a)
+    s.write("b.txt", "BREAK")
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+    expect(opens(s, a)).toBe(2)
+    // 変わっていなければ、開き直さない
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+    expect(opens(s, a)).toBe(2)
+  })
+
   test("最初の呼び出しで git が失敗し、後の呼び出しで基準を取ったときは、その間の変更を取りこぼさない", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     s.write("b.txt", "ok")
     // 壊れた index では、git status が失敗する。rev-parse は通る
@@ -946,7 +971,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("前の HEAD のコミットが消えて差分を取れなくても、次の呼び出しからは、変更を求められる", async () => {
-    const s = setup(ARGS)
+    const s = setup(ARGS, PATIENT)
     const a = s.write("a.txt", "use b.txt")
     s.write("b.txt", "ok")
     const env = { ...process.env }
@@ -1058,6 +1083,31 @@ describe("想定しない応答", () => {
       })
       .catch((e) => e)
     expect(await inner).toEqual({ waits: [], failed: true })
+  })
+
+  test("言語サーバーが終了していても、今の内容の通知を受け取り済みなら、後続を待たずに、それを返す", async () => {
+    // 終了した言語サーバーからは、後続の通知が届かない。受け取り済みの通知は、今の内容に対するものである
+    const s = setup(["--diag=push"])
+    const file = s.write("a.txt", "ERR")
+    await s.collect(file)
+    let inner: Promise<{ waits: number[]; count: number }> | undefined
+    await s
+      .withDoc(file, (doc) => {
+        inner = (async () => {
+          process.kill(doc.server.pid, "SIGKILL")
+          await until(() => doc.server.hasExited)
+          const waits = recordWaits(doc)
+          // この呼び出しの同期で、ほかの文書を送った場面にする
+          const result = await s.diagnostics.collect(
+            { ...doc, sync: { ...doc.sync, sentAny: true } },
+            { remainingMs: T.pushBudgetMs }
+          )
+          return { waits, count: result.diagnostics.length }
+        })()
+        return inner
+      })
+      .catch((e) => e)
+    expect(await inner).toEqual({ waits: [], count: 1 })
   })
 
   test("severity と category が toString などでも、error として扱う", async () => {

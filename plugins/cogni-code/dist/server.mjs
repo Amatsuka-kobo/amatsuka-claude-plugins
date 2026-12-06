@@ -3242,7 +3242,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve.call(this, root, ref);
+      let _sch = resolve2.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
         const { schemaId } = this.opts;
@@ -3273,13 +3273,13 @@ var require_compile = __commonJS({
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
     __name(sameSchemaEnv, "sameSchemaEnv");
-    function resolve(root, ref) {
+    function resolve2(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
       return sch || this.schemas[ref] || resolveSchema.call(this, root, ref);
     }
-    __name(resolve, "resolve");
+    __name(resolve2, "resolve");
     function resolveSchema(root, ref) {
       const p = this.opts.uriResolver.parse(ref);
       const refPath = (0, resolve_1._getFullPath)(this.opts.uriResolver, p);
@@ -3931,13 +3931,13 @@ var require_fast_uri = __commonJS({
       return uri;
     }
     __name(normalize, "normalize");
-    function resolve(baseURI, relativeURI, options) {
+    function resolve2(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const resolved = resolveComponent(parse3(baseURI, schemelessOptions), parse3(relativeURI, schemelessOptions), schemelessOptions, true);
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    __name(resolve, "resolve");
+    __name(resolve2, "resolve");
     function resolveComponent(base, relative2, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
@@ -4199,7 +4199,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve,
+      resolve: resolve2,
       resolveComponent,
       equal,
       serialize,
@@ -16260,7 +16260,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve) {
+function isRecursive(inst, stack, resolve2) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -16270,7 +16270,7 @@ function isRecursive(inst, stack, resolve) {
   let result = NONE;
   const check2 = /* @__PURE__ */ __name((child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve);
+      const answer = isRecursive(child, stack, resolve2);
       if (answer > result)
         result = answer;
     }
@@ -16281,7 +16281,7 @@ function isRecursive(inst, stack, resolve) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve2) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -16345,7 +16345,7 @@ function isRecursive(inst, stack, resolve) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def2._cachedInner ?? (resolve ? inst._zod.innerType : void 0);
+      const inner = def2._cachedInner ?? (resolve2 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -35308,7 +35308,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve) => setTimeout(resolve, pollInterval));
+        await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error62) {
@@ -35325,7 +35325,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       const earlyReject = /* @__PURE__ */ __name((error62) => {
         reject(error62);
       }, "earlyReject");
@@ -35403,7 +35403,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve(parseResult.data);
+            resolve2(parseResult.data);
           }
         } catch (error62) {
           reject(error62);
@@ -35664,12 +35664,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve, interval);
+      const timeoutId = setTimeout(resolve2, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -36785,7 +36785,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve) => setTimeout(resolve, pollInterval));
+      await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);
@@ -37464,12 +37464,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve) => {
+    return new Promise((resolve2) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve();
+        resolve2();
       } else {
-        this._stdout.once("drain", resolve);
+        this._stdout.once("drain", resolve2);
       }
     });
   }
@@ -37647,7 +37647,8 @@ var serverSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string()).optional(),
   initializationOptions: external_exports.unknown().optional(),
   settings: external_exports.unknown().optional(),
-  startupTimeout: external_exports.number().positive().optional()
+  // setTimeout は、2の31乗ミリ秒以上を、1ミリ秒として扱う
+  startupTimeout: external_exports.number().positive().max(2147483647).optional()
 });
 var fileSchema = external_exports.object({ lspServers: external_exports.record(external_exports.string(), serverSchema) });
 var MAX_CONFIG_BYTES = 1024 * 1024;
@@ -37713,10 +37714,16 @@ async function readConfig(path7, source) {
   }
   let json2;
   try {
-    json2 = JSON.parse(text2);
+    json2 = JSON.parse(text2.replace(/^\ufeff/, ""));
   } catch {
     throw new ConfigError(path7, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
   }
+  const servers = json2?.lspServers;
+  if (typeof servers === "object" && servers !== null && Object.hasOwn(servers, "__proto__"))
+    throw new ConfigError(
+      path7,
+      "lspServers \u306B\u3001__proto__ \u3068\u3044\u3046\u540D\u524D\u306E\u5B9A\u7FA9\u304C\u3042\u308B\u3002\u5225\u306E\u540D\u524D\u306B\u3059\u308B"
+    );
   let parsed;
   try {
     parsed = fileSchema.safeParse(json2);
@@ -38004,6 +38011,40 @@ function planWindowsLaunch(command, searchPath, root, io = { isFile: isRegularFi
   return { file: node2, args: [win32.join(dir, target)] };
 }
 __name(planWindowsLaunch, "planWindowsLaunch");
+function noPython(systemRoot = process.env.SystemRoot) {
+  return win32.join(
+    systemRoot !== void 0 && isFixed(systemRoot) ? systemRoot : "C:\\Windows",
+    "System32",
+    "cogni-code-no-python.exe"
+  );
+}
+__name(noPython, "noPython");
+var NO_PYTHON = noPython();
+var PYRIGHT_COMMAND = /^(?:based)?pyright(?:(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com|js|ps1))?|\.langserver)$/;
+var PYRIGHT_SCRIPT = /(?:^|[\\/])(?:based)?pyright[\\/](?:.*[\\/])?langserver\.index\.js$/;
+function launchesPyright(word) {
+  return [word, ...word.split(/\s+/)].some((part) => {
+    const lower = part.toLowerCase().replace(/^["']+|["']+$/g, "").replace(/[. ]+$/, "").replace(/^-m(?=.)/, "");
+    return PYRIGHT_COMMAND.test(win32.basename(lower)) || PYRIGHT_SCRIPT.test(lower);
+  });
+}
+__name(launchesPyright, "launchesPyright");
+function pyrightSettings(command, settings, searchPath, isFile = isRegularFile, args = []) {
+  if (![command, ...args].some(launchesPyright)) return settings;
+  const record2 = /* @__PURE__ */ __name((value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : {}, "record");
+  const all = record2(settings);
+  const python = record2(all.python);
+  if (typeof python.pythonPath === "string" && isFixed(python.pythonPath))
+    return settings;
+  return {
+    ...all,
+    python: {
+      ...python,
+      pythonPath: findOnPath("python", searchPath, isFile) ?? NO_PYTHON
+    }
+  };
+}
+__name(pyrightSettings, "pyrightSettings");
 
 // src/approval.ts
 function approvalKey(mainWorktree, def2) {
@@ -38192,8 +38233,8 @@ var Approvals = class {
     try {
       let stop = /* @__PURE__ */ __name(() => {
       }, "stop");
-      const stopped = new Promise((resolve) => {
-        stop = /* @__PURE__ */ __name(() => resolve("timed-out"), "stop");
+      const stopped = new Promise((resolve2) => {
+        stop = /* @__PURE__ */ __name(() => resolve2("timed-out"), "stop");
       });
       this.asking.add(stop);
       try {
@@ -38282,6 +38323,26 @@ var WorkspaceError = class extends Error {
     __name(this, "WorkspaceError");
   }
 };
+var GitFailedError = class extends WorkspaceError {
+  constructor(message, exitCode) {
+    super(message);
+    this.exitCode = exitCode;
+    this.name = "GitFailedError";
+  }
+  exitCode;
+  static {
+    __name(this, "GitFailedError");
+  }
+};
+var GitTimeoutError = class extends WorkspaceError {
+  static {
+    __name(this, "GitTimeoutError");
+  }
+  constructor(message) {
+    super(message);
+    this.name = "GitTimeoutError";
+  }
+};
 function gitCommandFor(platform, pathEnv, isFile) {
   if (platform !== "win32")
     return gitPathEnv(platform, pathEnv) === "" ? void 0 : "git";
@@ -38319,30 +38380,41 @@ function runGit(cwd, args, timeoutMs) {
         `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): git \u304C PATH \u306B\u898B\u3064\u304B\u3089\u306A\u3044`
       )
     );
-  return new Promise((resolve, reject) => {
-    execFile(
-      command,
-      args,
-      {
-        cwd,
-        env,
-        timeout: timeoutMs,
-        encoding: "utf8",
-        maxBuffer: 64 * 1024 * 1024
-      },
-      (err, stdout, stderr) => {
-        if (err) {
-          const reason = err.killed ? `${timeoutMs}ms \u3067\u6253\u3061\u5207\u3063\u305F` : stderr.trim() || err.message;
-          reject(
-            new WorkspaceError(
-              `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): ${reason}`
-            )
-          );
-          return;
+  return new Promise((resolve2, reject) => {
+    try {
+      execFile(
+        command,
+        args,
+        {
+          cwd,
+          env,
+          timeout: timeoutMs,
+          encoding: "utf8",
+          maxBuffer: 64 * 1024 * 1024
+        },
+        (err, stdout, stderr) => {
+          if (err) {
+            const reason = err.killed ? `${timeoutMs}ms \u3067\u6253\u3061\u5207\u3063\u305F` : stderr.trim() || err.message;
+            const message = `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): ${reason}`;
+            reject(
+              err.killed ? new GitTimeoutError(message) : new GitFailedError(
+                message,
+                typeof err.code === "number" ? err.code : void 0
+              )
+            );
+            return;
+          }
+          resolve2(stdout);
         }
-        resolve(stdout);
-      }
-    );
+      );
+    } catch (e) {
+      reject(
+        new GitFailedError(
+          `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): ${e instanceof Error ? e.message : String(e)}`,
+          void 0
+        )
+      );
+    }
   });
 }
 __name(runGit, "runGit");
@@ -38360,17 +38432,80 @@ function isSameOrUnder(child, parent) {
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 __name(isSameOrUnder, "isSameOrUnder");
-async function listWorktrees(cwd, gitMs) {
+var vanishedWorktrees = /* @__PURE__ */ new Map();
+var listings = /* @__PURE__ */ new Map();
+async function worktreeAdmins(common) {
+  const admins = /* @__PURE__ */ new Map();
+  const dir = path.join(common, "worktrees");
+  let names;
+  try {
+    names = await fs.readdir(dir);
+  } catch {
+    return admins;
+  }
+  for (const name of names) {
+    try {
+      const admin = path.join(dir, name);
+      const pointer = (await fs.readFile(path.join(admin, "gitdir"), "utf8")).replace(/\r?\n$/, "");
+      const stat2 = await fs.stat(admin, { bigint: true });
+      admins.set(
+        path.dirname(path.resolve(admin, pointer)),
+        `${name}:${stat2.ino}:${stat2.birthtimeNs}`
+      );
+    } catch {
+    }
+  }
+  return admins;
+}
+__name(worktreeAdmins, "worktreeAdmins");
+function adminReplaced(before, now) {
+  return before !== void 0 && now !== void 0 && before !== now;
+}
+__name(adminReplaced, "adminReplaced");
+function listWorktrees(cwd, common, gitMs) {
+  let state = listings.get(common);
+  if (!state) {
+    state = { tail: Promise.resolve(), queued: /* @__PURE__ */ new Map() };
+    listings.set(common, state);
+  }
+  const { queued } = state;
+  const waiting = queued.get(cwd);
+  if (waiting) return waiting;
+  const start = /* @__PURE__ */ __name(() => {
+    queued.delete(cwd);
+    return listWorktreesNow(cwd, common, gitMs);
+  }, "start");
+  const run = state.tail.then(start, start);
+  queued.set(cwd, run);
+  state.tail = run.catch(() => void 0);
+  return run;
+}
+__name(listWorktrees, "listWorktrees");
+async function listWorktreesNow(cwd, common, gitMs) {
   const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
+  const listed2 = out.split("\n").filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length));
+  const first = listed2[0];
+  if (first === void 0 || await tryRealpath(first) !== common && await tryRealpath(path.join(first, ".git")) !== common)
+    throw new WorkspaceError(
+      `git worktree list \u304C\u3001\u5225\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E00\u89A7\u3092\u8FD4\u3057\u305F: ${cwd}`
+    );
+  const admins = await worktreeAdmins(common);
+  const reals = await Promise.all(listed2.map((item) => tryRealpath(item)));
+  const adminOf = /* @__PURE__ */ __name((item) => admins.get(path.resolve(item)), "adminOf");
+  const vanished = vanishedWorktrees.get(common) ?? /* @__PURE__ */ new Map();
+  vanishedWorktrees.set(common, vanished);
+  for (const [item, admin] of vanished)
+    if (adminReplaced(admin, adminOf(item))) vanished.delete(item);
   const paths = [];
-  for (const line2 of out.split("\n")) {
-    if (!line2.startsWith("worktree ")) continue;
-    const real = await tryRealpath(line2.slice("worktree ".length));
-    if (real !== void 0) paths.push(real);
+  for (const [index, item] of listed2.entries()) {
+    const real = reals[index];
+    if (real === void 0 && !vanished.has(item))
+      vanished.set(item, adminOf(item));
+    if (real !== void 0 && !vanished.has(item)) paths.push(real);
   }
   return paths;
 }
-__name(listWorktrees, "listWorktrees");
+__name(listWorktreesNow, "listWorktreesNow");
 async function resolveMainWorktree(root, gitMs) {
   const out = await runGit(root, ["worktree", "list", "--porcelain"], gitMs);
   const first = out.split("\n").find((line2) => line2.startsWith("worktree "));
@@ -38435,36 +38570,73 @@ async function resolveWorkspace(file2, allowedDirs, gitMs) {
   };
 }
 __name(resolveWorkspace, "resolveWorkspace");
+async function isVanished(common, root) {
+  for (const item of vanishedWorktrees.get(common)?.keys() ?? [])
+    if (path.resolve(item) === root || await tryRealpath(item) === root)
+      return true;
+  return false;
+}
+__name(isVanished, "isVanished");
 async function isAllowed(root, allowed, gitMs) {
-  for (const a of allowed) {
+  let timedOut;
+  const skipped = /* @__PURE__ */ __name((e) => {
+    if (!(e instanceof WorkspaceError)) throw e;
+    if (e instanceof GitTimeoutError) timedOut ??= e;
+    return void 0;
+  }, "skipped");
+  const lists = /* @__PURE__ */ new Map();
+  const facts = await Promise.all(
+    allowed.map(async (a) => {
+      const [common, top] = await Promise.all([
+        commonDir(a, gitMs).catch(skipped),
+        // git が失敗したら undefined。パスを解決できなければ、path が undefined
+        runGit(a, ["rev-parse", "--show-toplevel"], gitMs).then(async (out) => ({
+          path: await tryRealpath(out.replace(/\r?\n$/, ""))
+        })).catch(skipped)
+      ]);
+      if (common === void 0 || top === void 0)
+        return { common, top, paths: void 0 };
+      if (!lists.has(a))
+        lists.set(a, listWorktrees(a, common, gitMs).catch(skipped));
+      return { common, top, paths: await lists.get(a) };
+    })
+  );
+  for (const { common, top, paths } of facts) {
+    if (top === void 0) continue;
+    if (top.path === root) return "trusted";
+    if (common === void 0 || !paths?.includes(root)) continue;
     try {
-      const aTop = await tryRealpath(
-        (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
-          /\r?\n$/,
-          ""
-        )
-      );
-      if (aTop === root) return "trusted";
-      if ((await listWorktrees(a, gitMs)).includes(root) && await commonDir(root, gitMs) === await commonDir(a, gitMs))
+      if (await commonDir(root, gitMs) === common && !await isVanished(common, root))
         return "trusted";
     } catch (e) {
-      if (!(e instanceof WorkspaceError)) throw e;
+      skipped(e);
     }
   }
   if (allowed.some((a) => isSameOrUnder(root, a))) return "allowed";
+  if (timedOut) throw timedOut;
   return "denied";
 }
 __name(isAllowed, "isAllowed");
 
 // src/changes.ts
-async function mtimeOf(file2) {
+async function stampOf(file2) {
   try {
-    return (await lstat(file2)).mtimeMs;
+    const stat2 = await lstat(file2);
+    return `${stat2.mtimeMs}:${stat2.ctimeMs}`;
   } catch {
     return null;
   }
 }
-__name(mtimeOf, "mtimeOf");
+__name(stampOf, "stampOf");
+async function commitExists(root, rev, gitMs) {
+  try {
+    await runGit(root, ["cat-file", "-e", rev], gitMs);
+    return true;
+  } catch (e) {
+    return e instanceof GitFailedError && e.exitCode === 1 ? false : void 0;
+  }
+}
+__name(commitExists, "commitExists");
 async function seenByGit(root, file2, gitMs) {
   try {
     const listed2 = await runGit(
@@ -38559,7 +38731,7 @@ async function takeSnapshot(root, gitMs) {
   const paths = /* @__PURE__ */ new Map();
   await Promise.all(
     listed2.map(async (file2) => {
-      paths.set(file2, await mtimeOf(file2));
+      paths.set(file2, await stampOf(file2));
     })
   );
   const added = new Set([...notInHead].filter((file2) => !inHead.has(file2)));
@@ -38603,8 +38775,8 @@ async function changedFiles(root, before, after, gitMs) {
   const committed = await committedChanges(root, before.head, after.head, gitMs);
   if (!committed) return void 0;
   const candidates = new Set(committed.keys());
-  for (const [file2, mtime] of after.paths)
-    if (!before.paths.has(file2) || before.paths.get(file2) !== mtime)
+  for (const [file2, stamp] of after.paths)
+    if (!before.paths.has(file2) || before.paths.get(file2) !== stamp)
       candidates.add(file2);
   for (const file2 of before.paths.keys())
     if (!after.paths.has(file2)) candidates.add(file2);
@@ -38618,7 +38790,7 @@ async function changedFiles(root, before, after, gitMs) {
   await Promise.all(
     [...candidates].map(async (file2) => {
       const known = after.paths.get(file2);
-      const exists = known === void 0 ? await mtimeOf(file2) !== null : known !== null;
+      const exists = known === void 0 ? await stampOf(file2) !== null : known !== null;
       const existed = existedBefore(file2);
       if (exists) changes.push({ file: file2, type: existed ? 2 : 1 });
       else if (existed) changes.push({ file: file2, type: 3 });
@@ -38682,6 +38854,11 @@ var JsonRpcConnection = class {
     __name(this, "JsonRpcConnection");
   }
   buffer = Buffer.alloc(0);
+  /** まだ buffer につないでいない、届いた分 */
+  arrived = [];
+  arrivedBytes = 0;
+  /** 読みかけのメッセージが揃う長さ。buffer の先頭から数える。0 は、決まっていない */
+  wanted = 0;
   nextId = 1;
   pending = /* @__PURE__ */ new Map();
   closedWith;
@@ -38695,14 +38872,14 @@ var JsonRpcConnection = class {
   request(method, params, timeoutMs) {
     if (this.closedWith) return Promise.reject(this.closedWith);
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         this.send({ method: "$/cancelRequest", params: { id } });
         reject(new JsonRpcTimeoutError(method, timeoutMs));
       }, timeoutMs);
       this.pending.set(id, {
-        resolve,
+        resolve: resolve2,
         reject,
         timer
       });
@@ -38727,6 +38904,9 @@ var JsonRpcConnection = class {
     clearTimeout(this.bodyTimer);
     this.bodyTimer = void 0;
     this.buffer = Buffer.alloc(0);
+    this.arrived = [];
+    this.arrivedBytes = 0;
+    this.wanted = 0;
     for (const { reject, timer } of this.pending.values()) {
       clearTimeout(timer);
       reject(error62);
@@ -38753,7 +38933,13 @@ var JsonRpcConnection = class {
   }
   receive(chunk) {
     if (this.closedWith) return;
-    this.buffer = Buffer.concat([this.buffer, chunk]);
+    this.arrived.push(chunk);
+    this.arrivedBytes += chunk.length;
+    if (this.buffer.length + this.arrivedBytes < this.wanted) return;
+    this.buffer = Buffer.concat([this.buffer, ...this.arrived]);
+    this.arrived = [];
+    this.arrivedBytes = 0;
+    this.wanted = 0;
     for (; ; ) {
       const headerEnd = this.buffer.indexOf(HEADER_END);
       if (headerEnd < 0) {
@@ -38780,6 +38966,7 @@ var JsonRpcConnection = class {
         return;
       }
       if (this.buffer.length < bodyStart + length) {
+        this.wanted = bodyStart + length;
         this.bodyTimer ??= setTimeout(() => {
           this.broken(
             `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u5BA3\u8A00\u3057\u305F ${length} \u30D0\u30A4\u30C8\u306E\u672C\u6587\u304C\u3001${this.bodyTimeoutMs}ms \u306E\u3046\u3061\u306B\u63C3\u308F\u306A\u304B\u3063\u305F`
@@ -39121,7 +39308,7 @@ var StderrTail = class {
     return all.slice(-STDERR_TAIL_LINES).join("\n");
   }
 };
-var delay = /* @__PURE__ */ __name((ms) => new Promise((resolve) => setTimeout(resolve, ms)), "delay");
+var delay = /* @__PURE__ */ __name((ms) => new Promise((resolve2) => setTimeout(resolve2, ms)), "delay");
 var LanguageServer = class _LanguageServer {
   constructor(definition, root, timings, child, stderr, closed) {
     this.definition = definition;
@@ -39152,13 +39339,13 @@ var LanguageServer = class _LanguageServer {
     this.connection.onNotification(
       (method, params) => this.receive(method, params)
     );
-    this.exited = new Promise((resolve) => {
+    this.exited = new Promise((resolve2) => {
       child.once("exit", () => {
         this.exitedFlag = true;
         this.connection.close(new ServerExitedError(this.name));
         for (const done of [...this.publishWaiters]) done();
         this.kill("SIGKILL");
-        resolve();
+        resolve2();
       });
     });
   }
@@ -39201,6 +39388,10 @@ var LanguageServer = class _LanguageServer {
   stopping;
   /** Windows で、言語サーバーを子プロセスごと止める。ほかの OS では undefined */
   treeKill;
+  /** 言語サーバーに渡す設定。定義の settings に、起動のときに足したものを含む */
+  settings;
+  /** 言語サーバーが、initialize の応答で名乗った名前(serverInfo.name)。名乗らなければ undefined */
+  infoName;
   static async start(definition, root, timings, options) {
     const { signal, preferLocalBin } = options;
     const { searchPath, env } = launchEnv({
@@ -39225,6 +39416,13 @@ var LanguageServer = class _LanguageServer {
       file2 = plan.file;
       args = [...plan.args, ...definition.args];
     }
+    const settings = ON_WINDOWS ? pyrightSettings(
+      definition.command,
+      definition.settings,
+      searchPath,
+      void 0,
+      definition.args
+    ) : definition.settings;
     let child;
     try {
       child = spawn2(file2, args, {
@@ -39243,13 +39441,13 @@ var LanguageServer = class _LanguageServer {
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk) => stderr.push(chunk));
     const closed = new Promise(
-      (resolve) => child.once("close", () => resolve())
+      (resolve2) => child.once("close", () => resolve2())
     );
     const spawnError = new Promise(
-      (resolve) => child.once("error", resolve)
+      (resolve2) => child.once("error", resolve2)
     );
     const spawned = await Promise.race([
-      new Promise((resolve) => child.once("spawn", () => resolve("ok"))),
+      new Promise((resolve2) => child.once("spawn", () => resolve2("ok"))),
       spawnError
     ]);
     if (spawned !== "ok") {
@@ -39266,6 +39464,7 @@ var LanguageServer = class _LanguageServer {
       stderr,
       closed
     );
+    server.settings = settings;
     const abort = /* @__PURE__ */ __name(() => server.kill("SIGKILL"), "abort");
     if (signal?.aborted) abort();
     signal?.addEventListener("abort", abort, { once: true });
@@ -39283,6 +39482,8 @@ var LanguageServer = class _LanguageServer {
     try {
       const result = await server.connection.request("initialize", params, startupMs);
       server.capabilitiesValue = result?.capabilities ?? {};
+      const infoName = result?.serverInfo?.name;
+      server.infoName = typeof infoName === "string" ? infoName : void 0;
     } catch (err) {
       if (!(err instanceof ServerExitedError)) server.kill("SIGKILL");
       await server.drainStderr();
@@ -39296,9 +39497,9 @@ ${stderr.text()}`);
       signal?.removeEventListener("abort", abort);
     }
     server.connection.notify("initialized", {});
-    if (definition.settings !== void 0) {
+    if (settings !== void 0) {
       server.connection.notify("workspace/didChangeConfiguration", {
-        settings: definition.settings
+        settings
       });
     }
     return server;
@@ -39339,11 +39540,11 @@ ${stderr.text()}`);
   }
   /** 次の publishDiagnostics を受け取るか、ms が過ぎるまで待つ */
   waitForPublish(ms) {
-    return new Promise((resolve) => {
+    return new Promise((resolve2) => {
       const done = /* @__PURE__ */ __name(() => {
         clearTimeout(timer);
         this.publishWaiters.delete(done);
-        resolve();
+        resolve2();
       }, "done");
       const timer = setTimeout(done, ms);
       this.publishWaiters.add(done);
@@ -39496,8 +39697,8 @@ ${stderr.text()}`);
       let timer;
       await Promise.race([
         this.exited,
-        new Promise((resolve) => {
-          timer = setTimeout(resolve, step);
+        new Promise((resolve2) => {
+          timer = setTimeout(resolve2, step);
         })
       ]);
       clearTimeout(timer);
@@ -39530,8 +39731,8 @@ ${stderr.text()}`);
     let timer;
     await Promise.race([
       this.closed,
-      new Promise((resolve) => {
-        timer = setTimeout(resolve, this.timings.stopStepMs);
+      new Promise((resolve2) => {
+        timer = setTimeout(resolve2, this.timings.stopStepMs);
       })
     ]);
     clearTimeout(timer);
@@ -39660,7 +39861,7 @@ ${stderr.text()}`);
   }
   /** settings から、ドットで区切ったセクションの値を引く。無ければ null */
   settingsSection(section) {
-    let value = this.definition.settings;
+    let value = this.settings;
     if (section === void 0 || section === "") return value ?? null;
     for (const key of section.split(".")) {
       if (typeof value !== "object" || value === null) return null;
@@ -39981,6 +40182,7 @@ function sortDiagnostics(list) {
 }
 __name(sortDiagnostics, "sortDiagnostics");
 var WATCHED_FILES = "workspace/didChangeWatchedFiles";
+var RECHECKS_THOUGH_REGISTERED = /* @__PURE__ */ new Set(["gopls"]);
 function pickMethod(server) {
   const capabilities = server.capabilities;
   if (capabilities.diagnosticProvider || server.hasRegistration(PULL))
@@ -40070,7 +40272,7 @@ var Diagnostics = class {
       status: "undetermined",
       diagnostics: []
     };
-    const rechecks = doc.server.sawVersionedPublish && !doc.server.hasRegistration(WATCHED_FILES);
+    const rechecks = doc.server.sawVersionedPublish && (!doc.server.hasRegistration(WATCHED_FILES) || RECHECKS_THOUGH_REGISTERED.has(doc.server.infoName ?? ""));
     if (rechecks && doc.server.isStale(doc.file)) {
       if (budget.remainingMs <= 0) return undetermined;
       doc.server.closeDocument(doc.file);
@@ -40132,7 +40334,7 @@ var Diagnostics = class {
         Date.now() + this.timings.pushSettleMs,
         deadline
       );
-      for (let rest = settleEnd - Date.now(); rest > 0; ) {
+      for (let rest = settleEnd - Date.now(); rest > 0 && !doc.server.hasExited; ) {
         await doc.server.waitForPublish(rest);
         found = this.accepted(doc) ?? found;
         rest = settleEnd - Date.now();
@@ -40250,8 +40452,8 @@ var Pool = class {
     const previous = entry.tail;
     let release = /* @__PURE__ */ __name(() => {
     }, "release");
-    entry.tail = new Promise((resolve) => {
-      release = resolve;
+    entry.tail = new Promise((resolve2) => {
+      release = resolve2;
     });
     try {
       await previous;
@@ -40433,6 +40635,7 @@ async function listsSameFile(files, file2) {
 __name(listsSameFile, "listsSameFile");
 var CREATED = 1;
 var CHANGED = 2;
+var DELETED = 3;
 function baselineKey(root, definition) {
   return `${root}\0${canonicalDefinition(definition)}`;
 }
@@ -40463,6 +40666,14 @@ var Context = class {
   pushBaselines = /* @__PURE__ */ new WeakMap();
   /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
   firstCalls = /* @__PURE__ */ new WeakMap();
+  /**
+   * 変わったファイルを、git から求められなかった呼び出しがあった言語サーバー。次に通知できたときに、外す。
+   * 求められなかった呼び出しの間に、言語サーバーが、ファイルが消えたのを見ているかもしれない。
+   * 基準の時点で在ったファイルも、言語サーバーにとっては、新しく現れたファイルかもしれない
+   */
+  gaps = /* @__PURE__ */ new WeakSet();
+  /** 基準を、起動の後に取った言語サーバーの、その基準に載っていた、在るファイル。次の通知で使って、消す */
+  lateFiles = /* @__PURE__ */ new WeakMap();
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   pendingBaselines = /* @__PURE__ */ new Map();
   /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
@@ -40617,35 +40828,48 @@ var Context = class {
   /**
    * これから開く、git が挙げなかった文書を、作成と変更のどちらで通知するかを決める。
    * 言語サーバーが知らないパスは、作成で通知する。pyright は、無かったファイルを、変更の通知では読み直さない。
-   * 作成の通知で、pyright は、全体を解析し直す。知っているパスは、変更で通知する。
-   * - 最初の呼び出しの後に変わったファイルは、作成にする。変わったかは、inode の変更の時刻(ctime)で見る。
+   * 作成の通知で、pyright は、全体を解析し直す。知っていると言えるパスだけを、変更で通知する。
+   * 変更にするのは、次の全部に当たるときである。
+   * - git から変更を求められた。信頼しないワークスペースと、git の失敗では、知っているかが分からない。
+   *   ディレクトリごとの rename で現れたファイルは、時刻が変わらないので、時刻では決めない
+   * - 最初の呼び出しの後に、変わっていない。変わったかは、inode の変更の時刻(ctime)で見る。
    *   書き込みのほか、rename とリンクでも、chmod などのメタデータの変更でも更新される。作成の時刻は、rename とリンクでは変わらない。
    *   git が見ているファイルにも当てる。sparse checkout の解除などで、git status に挙がらないまま、現れることがある
-   * - git が見ないパス(.gitignore が除外するファイル)は、時刻が古くても、作成にする。
-   *   ディレクトリごとの rename で現れたファイルは、時刻が変わらない。git が見ているパスなら、git が挙げる
-   * - git から求められないとき(信頼しないワークスペース、git の失敗)は、時刻だけで決める。ディレクトリごとの rename は、見落とす
+   * - git が見ているパスである。git が見ないパス(.gitignore が除外するファイル)は、ディレクトリごとの rename で現れても、git が挙げない
    */
   async kindOnOpen(server, file2, firstCall, changesKnown) {
-    const touched = await fs3.stat(file2).then((stat2) => stat2.ctimeMs).catch(() => 0);
+    if (!changesKnown) return CREATED;
+    const touched = await fs3.stat(file2).then((stat2) => stat2.ctimeMs).catch(() => Number.POSITIVE_INFINITY);
     if (touched >= firstCall) return CREATED;
-    if (!changesKnown) return CHANGED;
     const seen = await seenByGit(server.root, file2, this.timings.gitMs);
-    return seen === false ? CREATED : CHANGED;
+    return seen === true ? CHANGED : CREATED;
   }
   /**
    * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
   async notifyChanges(server) {
-    const none = /* @__PURE__ */ __name((known) => ({ files: [], known }), "none");
+    const none = /* @__PURE__ */ __name((known2) => ({ files: [], known: known2 }), "none");
     const root = server.root;
     let base = this.baselines.get(server);
     if (!base) {
       const key = baselineKey(root, server.definition);
       base = this.pendingBaselines.get(key)?.snapshot;
       this.pendingBaselines.delete(key);
-      base ??= await takeSnapshot(root, this.timings.gitMs);
-      if (!base) return none(false);
+      if (!base) {
+        base = await takeSnapshot(root, this.timings.gitMs);
+        if (!base) {
+          this.gaps.add(server);
+          return none(false);
+        }
+        this.gaps.add(server);
+        this.lateFiles.set(
+          server,
+          [...base.paths].flatMap(
+            ([file2, stamp]) => stamp === null ? [] : [file2]
+          )
+        );
+      }
       this.baselines.set(server, base);
       server.noteChanged();
     }
@@ -40654,18 +40878,47 @@ var Context = class {
         pickMethod(server) === "push" ? await this.detectForPush(server, base) : true
       );
     const now = await takeSnapshot(root, this.timings.gitMs);
-    if (!now) return none(false);
-    const changes = await changedFiles(root, base, now, this.timings.gitMs);
-    if (!changes) return none(false);
+    if (!now) {
+      this.gaps.add(server);
+      return none(false);
+    }
+    let changes = await changedFiles(root, base, now, this.timings.gitMs);
+    let known = true;
+    if (!changes) {
+      this.gaps.add(server);
+      if (base.head === "" || await commitExists(root, base.head, this.timings.gitMs) !== false)
+        return none(false);
+      changes = await changedFiles(
+        root,
+        { ...base, head: now.head },
+        now,
+        this.timings.gitMs
+      );
+      if (!changes) return none(false);
+      known = false;
+      server.noteChanged();
+    }
     this.baselines.set(server, now);
-    if (changes.length === 0) return none(true);
+    const afterGap = this.gaps.delete(server);
+    const late2 = this.lateFiles.get(server) ?? [];
+    this.lateFiles.delete(server);
+    const listed2 = new Set(changes.map((change) => change.file));
+    const all = [
+      ...changes,
+      ...late2.filter((file2) => !listed2.has(file2)).map((file2) => ({ file: file2, type: CHANGED }))
+    ];
+    if (all.length === 0) return none(known);
+    server.noteChanged();
     server.notify(WATCHED_FILES2, {
-      changes: changes.map((change) => ({
-        uri: pathToFileURL2(change.file).href,
-        type: change.type
-      }))
+      changes: all.flatMap((change) => {
+        const uri = pathToFileURL2(change.file).href;
+        return afterGap && change.type !== DELETED ? [
+          { uri, type: CHANGED },
+          { uri, type: CREATED }
+        ] : [{ uri, type: change.type }];
+      })
     });
-    return { files: changes.map((change) => change.file), known: true };
+    return { files: all.map((change) => change.file), known };
   }
   /**
    * 変更の通知を登録しない、通知待ちの言語サーバーのために、前の呼び出しの後にファイルが変わったかを git から求める。
@@ -40678,7 +40931,10 @@ var Context = class {
     const previous = this.pushBaselines.get(server) ?? base;
     const now = await takeSnapshot(server.root, this.timings.gitMs);
     const changes = now ? await changedFiles(server.root, previous, now, this.timings.gitMs) : void 0;
-    if (!now) return false;
+    if (!now) {
+      this.gaps.add(server);
+      return false;
+    }
     this.pushBaselines.set(server, now);
     if (!changes || changes.length > 0) server.noteChanged();
     return true;

@@ -14,10 +14,11 @@ const ON_CI_WINDOWS = process.platform === "win32" && !!process.env.CI
 const dirs: string[] = []
 const started: LanguageServer[] = []
 
+// 既定の上限(10秒)では、Windows のジョブで、実物の言語サーバーの停止と、ディレクトリの削除が、終わらないことがあった
 afterAll(async () => {
   await Promise.all(started.map((server) => server.stop()))
   for (const dir of dirs) fs.rmSync(dir, RM)
-})
+}, 120_000)
 
 /** npm の本体。npm.cmd は、spawn で起動できない */
 const npmCli = path.join(
@@ -28,9 +29,15 @@ const npmCli = path.join(
   "npm-cli.js"
 )
 
-type Process = { pid: number; parent: number; commandLine: string }
+/** created は、プロセスが始まった時刻(FILETIME)。pid の使い回しを見分ける */
+type Process = {
+  pid: number
+  parent: number
+  created: number
+  commandLine: string
+}
 
-/** 動いているプロセスの、pid・親の pid・コマンドライン。PowerShell で取る */
+/** 動いているプロセスの、pid・親の pid・始まった時刻・コマンドライン。PowerShell で取る */
 function processes(): Process[] {
   const out = execFileSync(
     path.join(
@@ -44,34 +51,46 @@ function processes(): Process[] {
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }'
+      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToFileTimeUtc()) $($_.CommandLine)" }'
     ],
     { encoding: "utf8", timeout: 60000 }
   )
   const found: Process[] = []
   for (const row of out.split(/\r?\n/)) {
-    const [pid, parent, ...rest] = row.trim().split(" ")
+    const [pid, parent, created, ...rest] = row.trim().split(" ")
     if (!Number.isInteger(Number(pid)) || !Number.isInteger(Number(parent)))
       continue
     found.push({
       pid: Number(pid),
       parent: Number(parent),
+      // 始まった時刻を取れないプロセスは、0にする。どのプロセスの子孫にも、数えない
+      created: Number(created) || 0,
       commandLine: rest.join(" ")
     })
   }
   return found
 }
 
-/** pid のプロセスの、子孫 */
+/**
+ * pid のプロセスの、子孫。親より先に始まったプロセスは、数えない。
+ * Windows は、終了した親の pid を、子の記録に残したまま、その番号を、別のプロセスに使い回す。
+ * 言語サーバーの pid が、winlogon.exe の、終了した親の pid と同じ番号になり、システムのプロセスが、子孫に数えられたことがある
+ */
 function descendants(pid: number): Process[] {
   const all = processes()
+  const root = all.find((p) => p.pid === pid)
+  if (!root) return []
   const found: Process[] = []
-  const queue = [pid]
-  for (let next = queue.shift(); next !== undefined; next = queue.shift())
-    for (const child of all.filter((p) => p.parent === next)) {
+  const queue = [root]
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    const parent = next
+    for (const child of all.filter(
+      (p) => p.parent === parent.pid && p.created >= parent.created
+    )) {
       found.push(child)
-      queue.push(child.pid)
+      queue.push(child)
     }
+  }
   return found
 }
 
@@ -241,11 +260,11 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
     await startAndStop(bin, "pyright-langserver", ".py", "python")
   }, 240000)
 
-  // 今の動きの記録である。直したい動きで、対策は #181 で行う。
   // pyright は、設定に Python のパスが無いと、python という名前だけのコマンドを起動する。
   // Windows は、名前だけのコマンドを、カレントディレクトリから先に探す。言語サーバーのカレントディレクトリは、ワークスペースのルートである。
+  // 対策の前は、ルートに置いた python.exe が、起動された(#179 で実測した)。
   // 承認の経路は、通さない。承認は、言語サーバーの定義に対するもので、言語サーバーが起動する子プロセスには、及ばない
-  test("今の動き: ワークスペースのルートに置いた python.exe を、pyright が起動する", async () => {
+  test("ワークスペースのルートに置いた python.exe を、pyright が起動しない。PATH の python を起動する", async () => {
     const bin = npmInstall(PYRIGHT)
     const root = path.dirname(path.dirname(bin))
     // 印: node.exe を python.exe という名前で置く。起動されると、NODE_OPTIONS で読み込むスクリプトが、自分の実行ファイルを書く
@@ -259,6 +278,12 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
     const PLANTED = ["python.com", "python.exe", "python3.exe", "py.exe"]
     for (const name of PLANTED)
       fs.copyFileSync(process.execPath, path.join(root, name))
+    // PATH の python。pyright が Python を探したことを、これが起動されたことで知る
+    const onPath = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "cogni-python-"))
+    )
+    dirs.push(onPath)
+    fs.copyFileSync(process.execPath, path.join(onPath, "python.exe"))
     const file = path.join(root, "a.py")
     fs.writeFileSync(file, "import os\nx: int = 1\n")
     const definition: ServerDefinition = {
@@ -267,7 +292,9 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
       args: ["--stdio"],
       extensionToLanguage: { ".py": "python" },
       env: {
-        PATH: [bin, path.dirname(process.execPath)].join(path.delimiter),
+        PATH: [bin, path.dirname(process.execPath), onPath].join(
+          path.delimiter
+        ),
         NODE_OPTIONS: `--require ${hook}`
       },
       source: "user"
@@ -290,26 +317,24 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
       fs.existsSync(marker)
         ? fs.readFileSync(marker, "utf8").split("\n").filter(Boolean)
         : []
-    const byNode = (row: string) => /\\node\.exe /i.test(row)
-    // pyright が、Python を探して起動するのを待つ。起動されなければ、上限まで待つ
-    await until(() => rows().some((row) => !byNode(row)), 60000)
+    const startsWith = (row: string, dir: string) =>
+      row.toLowerCase().startsWith(`${dir.toLowerCase()}\\`)
+    // pyright が、PATH の python を起動するのを待つ
+    await until(() => rows().some((row) => startsWith(row, onPath)), 60000)
     await server.stop()
     const ran = rows()
-    // 言語サーバー自身(node.exe)は、印を書く。印の仕組みが働いていることの確かめである
-    expect(ran.some(byNode), ran.join("\n")).toBe(true)
-    const planted = ran.filter((row) => !byNode(row))
     expect(
-      planted.length,
-      `ルートに置いた実行ファイルが、起動されなかった。対策(#181)を入れたのなら、この期待を、0件に変える。印の全体:\n${ran.join("\n")}`
+      ran.filter((row) => startsWith(row, onPath)).length,
+      `pyright が、PATH の python を起動しなかった。印の全体:\n${ran.join("\n")}`
     ).toBeGreaterThan(0)
-    // 起動されたのは、ルートに置いたものである
-    for (const row of planted)
-      expect(
+    // ルートに置いたものは、起動されない
+    expect(
+      ran.filter((row) =>
         PLANTED.some((name) =>
           row.toLowerCase().startsWith(path.join(root, name).toLowerCase())
-        ),
-        row
-      ).toBe(true)
+        )
+      )
+    ).toEqual([])
   }, 240000)
 
   test("pnpm で入れた実物の言語サーバーを、起動して、止める", async () => {

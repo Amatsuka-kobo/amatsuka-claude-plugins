@@ -449,7 +449,9 @@ const onRequest = (id, method, params) => {
       capabilities.executeCommandProvider = { commands: ["typescript.tsserverRequest"] }
     }
     for (const name of OPERATIONS) if (lsp.has("all") || lsp.has(name)) capabilities[`${name}Provider`] = true
-    later(Number(values("init-delay")[0] ?? 0), () => send({ id, result: { capabilities } }))
+    // --server-name=<名前> なら、initialize の応答に、言語サーバーの名前を入れる
+    const serverInfo = values("server-name")[0] ? { serverInfo: { name: values("server-name")[0] } } : {}
+    later(Number(values("init-delay")[0] ?? 0), () => send({ id, result: { capabilities, ...serverInfo } }))
     return
   }
   if (hang.has(method)) return
