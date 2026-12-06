@@ -189,7 +189,7 @@ export class Context {
         // 変わったファイルは、対象の文書を開く前に伝える。pyright は、開いている文書への通知を使わない。
         // 対象の文書を読んだ後に状態を取る。読んだ後の変更は、次の呼び出しが didChange で送る
         const { files: changed, known: changesKnown } = changesTracked
-          ? await this.notifyChanges(server, firstCall === undefined)
+          ? await this.notifyChanges(server)
           : { files: [], known: false }
         // これから開く文書は、git が挙げていなくても、変わったファイルとして伝える。
         // git の失敗、.gitignore のファイル、信頼しないワークスペースでは、git から変更を求められない。
@@ -298,8 +298,7 @@ export class Context {
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
   private async notifyChanges(
-    server: LanguageServer,
-    firstCall: boolean
+    server: LanguageServer
   ): Promise<{ files: string[]; known: boolean }> {
     const none = (known: boolean) => ({ files: [], known })
     const root = server.root
@@ -312,8 +311,9 @@ export class Context {
       base ??= await takeSnapshot(root, this.timings.gitMs)
       if (!base) return none(false)
       this.baselines.set(server, base)
-      // 最初の呼び出しより後に取った基準は、それまでの変更を含まない。開いている文書の診断は、古いかもしれない
-      if (!firstCall) server.noteChanged()
+      // 最初の呼び出しより後に取った基準は、それまでの変更を含まない。開いている文書の診断は、古いかもしれない。
+      // 最初の呼び出しでは、開いている文書が無いので、進めても何も起きない
+      server.noteChanged()
     }
     if (!server.hasRegistration(WATCHED_FILES))
       return none(

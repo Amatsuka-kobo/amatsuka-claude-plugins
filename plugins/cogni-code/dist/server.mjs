@@ -40461,7 +40461,7 @@ var Context = class {
         );
         const lines = text2.split(/\r\n|\r|\n/);
         const languageId = languageIdOf(server.definition, workspace.file);
-        const { files: changed, known: changesKnown } = changesTracked ? await this.notifyChanges(server, firstCall === void 0) : { files: [], known: false };
+        const { files: changed, known: changesKnown } = changesTracked ? await this.notifyChanges(server) : { files: [], known: false };
         const stale = firstCall !== void 0 && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES2);
         if (stale) {
           const touched = await fs3.stat(workspace.file).then((stat2) => stat2.ctimeMs).catch(() => 0);
@@ -40541,7 +40541,7 @@ var Context = class {
    * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
-  async notifyChanges(server, firstCall) {
+  async notifyChanges(server) {
     const none = /* @__PURE__ */ __name((known) => ({ files: [], known }), "none");
     const root = server.root;
     let base = this.baselines.get(server);
@@ -40552,7 +40552,7 @@ var Context = class {
       base ??= await takeSnapshot(root, this.timings.gitMs);
       if (!base) return none(false);
       this.baselines.set(server, base);
-      if (!firstCall) server.noteChanged();
+      server.noteChanged();
     }
     if (!server.hasRegistration(WATCHED_FILES2))
       return none(
