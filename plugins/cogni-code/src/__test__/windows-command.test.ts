@@ -75,7 +75,12 @@ describe("pointsIntoWorkspace", () => {
       "/proc/self/task/1234/cwd/bin/ra",
       "/proc//self/./cwd/bin/ra",
       "/proc/self/root/proc/self/cwd/bin/ra",
-      "/usr/../proc/self/cwd/bin/ra"
+      "/usr/../proc/self/cwd/bin/ra",
+      // /proc/<pid>/root は、ファイルシステムのルートへ飛ぶ。その先の .. は、ルートにとどまる。字面で畳むと、見逃す
+      "/proc/self/root/../proc/self/cwd/bin/ra",
+      "/proc/self/root/../../proc/self/cwd/bin/ra",
+      "/proc/self/root/usr/../../proc/1/task/2/root/../proc/self/cwd",
+      "/../proc/self/cwd/bin/ra"
     ])
       expect(pointsIntoWorkspace(command, false), command).toBe(true)
     // root は、ファイルシステムのルートを指す。cwd という名前のファイルは、関係しない
@@ -83,7 +88,12 @@ describe("pointsIntoWorkspace", () => {
       "/proc/self/root/usr/bin/ra",
       "/proc/self/exe",
       "/opt/proc/self/cwd/ra",
-      "/proc/cwd/ra"
+      "/proc/cwd/ra",
+      "/proc/self/root/../usr/bin/ra",
+      "/proc/self/cwd/../../usr/bin/ra".replace(
+        "/proc/self/cwd/../..",
+        "/proc/self/root/.."
+      )
     ])
       expect(pointsIntoWorkspace(command, false), command).toBe(false)
   })

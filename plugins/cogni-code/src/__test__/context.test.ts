@@ -910,6 +910,31 @@ test.skipIf(!CASE_INSENSITIVE)(
   }
 )
 
+// git の返したパスを、リンクをたどって対象の文書と比べると、リンクの変更を、リンク先の文書の変更として数えてしまう
+test.skipIf(process.platform === "win32")(
+  "追跡しているシンボリックリンクが変わっても、リンク先の文書を、git が挙げたものとして扱わない",
+  async () => {
+    const w = watching([`--register=${WATCH}`])
+    // 対象の文書は、git が挙げない。リンクだけを、git が挙げる
+    fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "ignored.txt\n")
+    const target = path.join(w.repo.root, "ignored.txt")
+    fs.writeFileSync(target, "one")
+    fs.writeFileSync(path.join(w.repo.root, "other.txt"), "x")
+    await w.call()
+    fs.symlinkSync("ignored.txt", path.join(w.repo.root, "link.txt"))
+    fs.writeFileSync(target, "two")
+    await w.c.withDocument(target, async () => {})
+    await sleep(50)
+    // これから開く文書は、git が挙げていないので、開く前に通知する
+    const notified = w
+      .changes()
+      .flat()
+      .map(([file]) => file)
+    expect(notified).toContain("link.txt")
+    expect(notified).toContain("ignored.txt")
+  }
+)
+
 const STALE_ON_OPEN = [
   `--register=${WATCH}`,
   "--diag=static",

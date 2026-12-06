@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import {
   cachedGitCommand,
   gitCommandFor,
+  gitPathEnv,
   resolveWorkspace,
   runGit,
   WorkspaceError
@@ -336,6 +337,11 @@ describe("gitCommandFor", () => {
     // 絶対パスの要素が無ければ、起動しない
     expect(gitCommandFor("darwin", "")).toBeUndefined()
     expect(gitCommandFor("linux", ".:bin:")).toBeUndefined()
+    expect(gitPathEnv("linux", ".:/usr/bin::bin:/opt/x")).toBe(
+      "/usr/bin:/opt/x"
+    )
+    // Windows では、git を絶対パスで起動するので、PATH を変えない
+    expect(gitPathEnv("win32", "C:\\a;rel;")).toBe("C:\\a;rel;")
     // /proc の cwd を通る要素は、カレントディレクトリを指す
     expect(
       gitCommandFor("linux", "/proc/self/cwd:/proc/1/cwd/bin")

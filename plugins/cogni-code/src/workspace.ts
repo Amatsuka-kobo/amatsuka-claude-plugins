@@ -88,7 +88,9 @@ export function runGit(
   const env = { ...process.env }
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k]
   const command = gitCommand(process.env.PATH ?? "")
-  env.PATH = gitPathEnv(process.platform, process.env.PATH ?? "")
+  // Windows の環境変数の名前は Path である。PATH を加えると、大文字と小文字だけが違う名前が並ぶ
+  if (process.platform !== "win32")
+    env.PATH = gitPathEnv(process.platform, process.env.PATH ?? "")
   if (command === undefined)
     return Promise.reject(
       new WorkspaceError(

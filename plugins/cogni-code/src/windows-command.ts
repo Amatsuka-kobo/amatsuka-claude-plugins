@@ -1,5 +1,5 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs"
-import { posix, win32 } from "node:path"
+import { win32 } from "node:path"
 
 /**
  * Windows は、名前だけのコマンドを、PATH より先に、カレントディレクトリから探す。
@@ -18,28 +18,37 @@ export const isFixed = (dir: string): boolean =>
   /^[A-Za-z]:[\\/]/.test(dir) || /^[\\/]{2}[^\\/]/.test(dir)
 
 /**
- * コマンドが、ワークスペースの中のファイルを指し得るか。名前でも、場所の決まる絶対パスでもないものが当たる。
- * 言語サーバーは、ワークスペースルートをカレントディレクトリにして起動するので、ルートからの相対で解決される。
- * Windows の C:name と \name も、今のドライブや、ドライブごとの今のディレクトリで、指す先が変わる
- */
-/**
  * Linux の /proc の cwd を通る絶対パスか。/proc/self/cwd は、そのプロセスのカレントディレクトリを指す。
  * 言語サーバーのカレントディレクトリは、ワークスペースのルートなので、絶対パスの形でも、ワークスペースの中を指す。
- * /proc/<pid>/root は、ファイルシステムのルートを指すので、読み飛ばして続きを見る
+ * /proc/<pid>/root は、ファイルシステムのルートへ飛ぶ。そこから先を、ルートからのパスとして見直す。
+ * パスの全体を先に字面で畳まない。/proc/self/root/../proc/self/cwd は、ルートの .. がルートにとどまるので、/proc/self/cwd を指す
  */
 export function viaProcCwd(file: string): boolean {
   if (!file.startsWith("/")) return false
-  let parts = posix.normalize(file).split("/").filter(Boolean)
-  for (;;) {
-    if (parts[0] !== "proc" || parts[1] === undefined) return false
+  let stack: string[] = []
+  for (const part of file.split("/")) {
+    if (part === "" || part === ".") continue
+    if (part === "..") {
+      stack.pop()
+      continue
+    }
+    stack.push(part)
+    if (stack[0] !== "proc" || stack[1] === undefined) continue
     // /proc/<pid>/task/<tid>/ は、/proc/<pid>/ と同じ項目を持つ
-    const at = parts[2] === "task" && parts[3] !== undefined ? 4 : 2
-    if (parts[at] === "cwd") return true
-    if (parts[at] !== "root") return false
-    parts = parts.slice(at + 1)
+    const at = stack[2] === "task" && stack[3] !== undefined ? 4 : 2
+    if (stack.length !== at + 1) continue
+    if (part === "cwd") return true
+    if (part === "root") stack = []
   }
+  return false
 }
 
+/**
+ * コマンドが、ワークスペースの中のファイルを指し得るか。名前でも、場所の決まる絶対パスでもないものが当たる。
+ * 言語サーバーは、ワークスペースルートをカレントディレクトリにして起動するので、ルートからの相対で解決される。
+ * Windows の C:name と \name も、今のドライブや、ドライブごとの今のディレクトリで、指す先が変わる。
+ * Linux の /proc の cwd を通る絶対パスも、当たる
+ */
 export function pointsIntoWorkspace(
   command: string,
   windows = process.platform === "win32"

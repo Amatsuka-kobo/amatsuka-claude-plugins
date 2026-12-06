@@ -65,6 +65,24 @@ export type DocumentInfo = {
 }
 
 const WATCHED_FILES = "workspace/didChangeWatchedFiles"
+
+/**
+ * files のどれかが、file と同じファイルか。パスの文字列が一致しなかったときに使う。
+ * git は、索引の表記でパスを返す。大文字と小文字を区別しないファイルシステムでは、ディスクの表記(realpath)と違うことがある。
+ * リンクをたどらずに、デバイスと inode の番号で比べる。realpath で比べると、追跡しているシンボリックリンクの変更を、リンク先の変更として数える
+ */
+async function listsSameFile(files: string[], file: string): Promise<boolean> {
+  if (files.length === 0) return false
+  const target = await fs.stat(file, { bigint: true }).catch(() => undefined)
+  if (!target) return false
+  for (const candidate of files) {
+    const stat = await fs
+      .lstat(candidate, { bigint: true })
+      .catch(() => undefined)
+    if (stat && stat.dev === target.dev && stat.ino === target.ino) return true
+  }
+  return false
+}
 /** FileChangeType の Created と Changed */
 const CREATED = 1
 const CHANGED = 2
@@ -197,8 +215,9 @@ export class Context {
         const stale =
           firstCall !== undefined &&
           !server.documentState(workspace.file) &&
+          server.hasRegistration(WATCHED_FILES) &&
           !changed.includes(workspace.file) &&
-          server.hasRegistration(WATCHED_FILES)
+          !(await listsSameFile(changed, workspace.file))
         if (stale) {
           // 最初の呼び出しの後に変わったファイルは、作成として伝える。pyright は、無かったファイルを、変更の通知では読み直さない。
           // 変わったかは、inode の変更の時刻(ctime)で見る。書き込みのほか、rename とリンクでも、chmod などのメタデータの変更でも更新される。
@@ -335,12 +354,7 @@ export class Context {
         type: change.type
       }))
     })
-    // git は、索引の表記でパスを返す。大文字と小文字を区別しないファイルシステムでは、ディスクの表記と違うことがある。
-    // 対象の文書のパス(realpath 済み)と比べられるよう、実体の表記に直す。消えたファイルは、そのまま返す
-    const files = await Promise.all(
-      changes.map((change) => fs.realpath(change.file).catch(() => change.file))
-    )
-    return { files, known: true }
+    return { files: changes.map((change) => change.file), known: true }
   }
 
   /**
