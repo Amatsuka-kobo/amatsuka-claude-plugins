@@ -21,6 +21,17 @@ export type Workspace = {
   trusted: boolean
 }
 
+/** git が、0でない終了コードで終わったか、起動できなかった。exitCode は、終了コード。起動できなければ undefined */
+export class GitFailedError extends WorkspaceError {
+  constructor(
+    message: string,
+    readonly exitCode: number | undefined
+  ) {
+    super(message)
+    this.name = "GitFailedError"
+  }
+}
+
 /** git を、上限の時間で打ち切った。許可の判定の失敗と、区別する */
 export class GitTimeoutError extends WorkspaceError {
   constructor(message: string) {
@@ -128,7 +139,10 @@ export function runGit(
           reject(
             err.killed
               ? new GitTimeoutError(message)
-              : new WorkspaceError(message)
+              : new GitFailedError(
+                  message,
+                  typeof err.code === "number" ? err.code : undefined
+                )
           )
           return
         }
@@ -155,19 +169,55 @@ function isSameOrUnder(child: string, parent: string): boolean {
   )
 }
 
-/** git worktree list --porcelain の worktree 行を realpath に通して返す。realpath が失敗する行は読み飛ばす */
 /**
- * 一覧に載ったまま、無くなっていることを見た worktree のパス。値は、その一覧を取った、git のディレクトリである。
+ * 一覧に載ったまま、無くなっていることを見た worktree。鍵は、一覧のパスである。
  * git worktree remove を使わずに消した worktree は、一覧に残る。その跡地に、同じリポジトリを指す .git ファイルを持つ
  * ディレクトリが置かれると、git から見て、修復した worktree と見分けられない。
  * このプロセスが、無くなっていることを見たパスは、後で現れても、信頼しない。どの許可ディレクトリから着いても、同じである。
- * 同じディレクトリで取った一覧から消えたら(prune)、忘れる。一覧に載せ直せるのは、git を実行できる利用者である。
+ * 忘れるのは、git が、一覧の項目を、消したか、作り直したときである。同じリポジトリの一覧から消えた(prune)か、
+ * リポジトリの中の、worktree の管理用のディレクトリが、別のものになった(prune の後の git worktree add)ときである。
+ * どちらも、git を実行できる利用者にしか、できない。別のリポジトリの一覧では、忘れない。
  * 呼び出しの無い間に消えて現れたパスと、プロセスの起動の前に用意された跡地は、見分けられない
  */
-const vanishedWorktrees = new Map<string, string>()
+const vanishedWorktrees = new Map<
+  string,
+  { common: string; admin: string | undefined }
+>()
 
 /** 一覧を取って記録を直す処理を、1つずつ行うための、前の処理 */
 let listing: Promise<unknown> = Promise.resolve()
+
+/**
+ * common のリポジトリの、worktree のパスから、その管理用のディレクトリ(<common>/worktrees/<名前>)を見分ける値への対応。
+ * 値は、ディレクトリの名前と、inode と、作成の時刻である。git が作り直すと、変わる
+ */
+async function worktreeAdmins(common: string): Promise<Map<string, string>> {
+  const admins = new Map<string, string>()
+  const dir = path.join(common, "worktrees")
+  let names: string[]
+  try {
+    names = await fs.readdir(dir)
+  } catch {
+    return admins
+  }
+  for (const name of names) {
+    try {
+      const admin = path.join(dir, name)
+      // gitdir は、worktree の .git ファイルのパスを持つ
+      const pointer = (
+        await fs.readFile(path.join(admin, "gitdir"), "utf8")
+      ).replace(/\r?\n$/, "")
+      const stat = await fs.stat(admin)
+      admins.set(
+        path.dirname(path.resolve(admin, pointer)),
+        `${name}:${stat.ino}:${stat.birthtimeMs}`
+      )
+    } catch {
+      // 読めない項目は、見分けられない。記録を、忘れない方に倒れる
+    }
+  }
+  return admins
+}
 
 /**
  * cwd のリポジトリの worktree のうち、信頼できるものの、realpath 済みのパス。
@@ -180,20 +230,27 @@ function listWorktrees(cwd: string, gitMs: number): Promise<string[]> {
 }
 
 async function listWorktreesNow(cwd: string, gitMs: number): Promise<string[]> {
+  const common = await commonDir(cwd, gitMs)
   const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs)
   const listed = out
     .split("\n")
     .filter((line) => line.startsWith("worktree "))
     .map((line) => line.slice("worktree ".length))
   const reals = await Promise.all(listed.map((item) => tryRealpath(item)))
-  // このディレクトリで取った一覧から消えたパスは、忘れる
-  for (const [item, by] of vanishedWorktrees)
-    if (by === cwd && !listed.includes(item)) vanishedWorktrees.delete(item)
+  const admins = await worktreeAdmins(common)
+  const adminOf = (item: string) => admins.get(path.resolve(item))
+  // git が、一覧の項目を、消したか、作り直したら、忘れる。別のリポジトリの一覧では、忘れない
+  for (const [item, seen] of vanishedWorktrees)
+    if (
+      seen.common === common &&
+      (!listed.includes(item) || adminOf(item) !== seen.admin)
+    )
+      vanishedWorktrees.delete(item)
   const paths: string[] = []
   for (const [index, item] of listed.entries()) {
     const real = reals[index]
     if (real === undefined && !vanishedWorktrees.has(item))
-      vanishedWorktrees.set(item, cwd)
+      vanishedWorktrees.set(item, { common, admin: adminOf(item) })
     if (real !== undefined && !vanishedWorktrees.has(item)) paths.push(real)
   }
   return paths
@@ -297,18 +354,19 @@ async function isAllowed(
   allowed: string[],
   gitMs: number
 ): Promise<"trusted" | "allowed" | "denied"> {
-  // worktree の一覧は、どの条件で決まる場合も、どの許可ディレクトリの分も、先に取る。無くなっている worktree を、見ておく
+  // worktree の一覧は、どの条件で決まる場合も、どの許可ディレクトリの分も、先に取る。無くなっている worktree を、見ておく。
+  // git を打ち切った許可ディレクトリは、分からないものとして、飛ばす。ほかの許可ディレクトリで決まれば、それを返す。
+  // 決まらなければ、「許可されていない」でなく、打ち切ったことを返す
+  let timedOut: GitTimeoutError | undefined
+  /** WorkspaceError は、git の管理下に無いことを表す。打ち切りは、覚えて、飛ばす */
+  const skipped = (e: unknown): undefined => {
+    if (!(e instanceof WorkspaceError)) throw e
+    if (e instanceof GitTimeoutError) timedOut ??= e
+    return undefined
+  }
   const lists = new Map<string, string[] | undefined>()
   for (const a of allowed)
-    lists.set(
-      a,
-      await listWorktrees(a, gitMs).catch((e: unknown) => {
-        // 打ち切りは、git の管理下に無いことと違う。「許可されていない」にせず、そのまま返す
-        if (!(e instanceof WorkspaceError) || e instanceof GitTimeoutError)
-          throw e
-        return undefined
-      })
-    )
+    lists.set(a, await listWorktrees(a, gitMs).catch(skipped))
   for (const a of allowed) {
     // 許可ディレクトリが git の管理下に無ければ、条件2と3は飛ばす
     const worktrees = lists.get(a)
@@ -331,10 +389,10 @@ async function isAllowed(
       )
         return "trusted"
     } catch (e) {
-      if (!(e instanceof WorkspaceError) || e instanceof GitTimeoutError)
-        throw e
+      skipped(e)
     }
   }
+  if (timedOut) throw timedOut
   // 条件1: 許可ディレクトリと同じか、その下にある。セッションのリポジトリとは別のリポジトリである
   if (allowed.some((a) => isSameOrUnder(root, a))) return "allowed"
   return "denied"

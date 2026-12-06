@@ -694,6 +694,45 @@ describe("信頼しないリポジトリの設定", () => {
     )
   })
 
+  test("prune と作り直しの間に、呼び出しが無くても、作り直した worktree を、信頼する", async () => {
+    // git worktree prune && git worktree add と、続けて実行する、ふつうの手順である
+    const w = repoWithWorktree()
+    fs.rmSync(w.wt, RM)
+    await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+    git(w.repo, "worktree", "prune")
+    git(w.repo, "worktree", "add", "-b", "w2", w.wt)
+    fs.writeFileSync(w.inWt, "export {}\n")
+    expect((await resolveWorkspace(w.inWt, [w.repo], GIT_MS)).trusted).toBe(
+      true
+    )
+  })
+
+  test("記録した後に、許可ディレクトリが変わっても、prune して作り直した worktree を、信頼する", async () => {
+    const w = repoWithWorktree()
+    const sub = path.join(w.repo, "sub")
+    fs.mkdirSync(sub)
+    fs.rmSync(w.wt, RM)
+    await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+    git(w.repo, "worktree", "prune")
+    git(w.repo, "worktree", "add", "-b", "w2", w.wt)
+    fs.writeFileSync(w.inWt, "export {}\n")
+    expect((await resolveWorkspace(w.inWt, [sub], GIT_MS)).trusted).toBe(true)
+  })
+
+  test("別のリポジトリの一覧では、無くなっていた worktree の記録を、忘れない", async () => {
+    // 許可ディレクトリの .git を差し替えて、別のリポジトリの一覧を見せても、同じである
+    const w = repoWithWorktree()
+    const other = mkRepo()
+    const inOther = path.join(other, "a.ts")
+    fs.rmSync(w.wt, RM)
+    await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+    await resolveWorkspace(inOther, [other], GIT_MS)
+    w.plant()
+    await expect(resolveWorkspace(w.inWt, [w.repo], GIT_MS)).rejects.toThrow(
+      "許可されていないワークスペース"
+    )
+  })
+
   test("限界の記録: 呼び出しの無い間に消えて、跡地に置かれた worktree は、信頼する", async () => {
     // 無くなっていることを、見ていない。MCP サーバーの起動の前に用意された跡地も、同じである
     const w = repoWithWorktree()
@@ -738,6 +777,37 @@ describe("信頼しないリポジトリの設定", () => {
 })
 
 describe("git の打ち切り", () => {
+  test.skipIf(process.platform === "win32")(
+    "ほかの許可ディレクトリで git を打ち切っても、決められる呼び出しは、失敗しない",
+    async () => {
+      const slow = mkRepo()
+      const fast = mkRepo()
+      const file = path.join(fast, "a.ts")
+      // slow のリポジトリでだけ、worktree list が、上限より長くかかる、偽の git
+      const dir = mkdir()
+      const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+      fs.writeFileSync(
+        path.join(dir, "git"),
+        `#!/bin/sh\nif [ "$PWD" = "${slow}" ]; then for a in "$@"; do if [ "$a" = worktree ]; then sleep 5; fi; done; fi\nexec "${real}" "$@"\n`,
+        { mode: 0o755 }
+      )
+      const original = process.env.PATH
+      process.env.PATH = `${dir}${path.delimiter}${original}`
+      try {
+        for (const allowed of [
+          [slow, fast],
+          [fast, slow]
+        ])
+          expect((await resolveWorkspace(file, allowed, 500)).trusted).toBe(
+            true
+          )
+      } finally {
+        process.env.PATH = original
+      }
+    },
+    30_000
+  )
+
   test.skipIf(process.platform === "win32")(
     "許可の判定の途中で git を打ち切ったら、「許可されていない」でなく、打ち切ったことを返す",
     async () => {

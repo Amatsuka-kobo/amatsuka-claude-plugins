@@ -309,7 +309,13 @@ export class LanguageServer {
     // 言語サーバーに渡す設定。定義は、変えない。定義は、言語サーバーを見分ける鍵に使う。
     // Windows では、pyright が、ワークスペースのルートの python.exe を起動しないように、Python の絶対パスを足す
     const settings = ON_WINDOWS
-      ? pyrightSettings(definition.command, definition.settings, searchPath)
+      ? pyrightSettings(
+          definition.command,
+          definition.settings,
+          searchPath,
+          undefined,
+          definition.args
+        )
       : definition.settings
     let child: ReturnType<typeof spawn>
     try {

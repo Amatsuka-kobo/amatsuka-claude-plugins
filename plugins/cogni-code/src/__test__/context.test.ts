@@ -1297,13 +1297,14 @@ test("git が見ている、最初の呼び出しより前からあるファイ�
  * git のサブコマンドの1つ(既定は status)だけを失敗させる、偽の git を、PATH の先頭に置く。failing が真の間だけ、失敗する。
  * 許可の判定に使う git(rev-parse、worktree list)は、そのまま通す
  */
-function gitStatusFailure(subcommand = "status") {
+function gitStatusFailure(...subcommands: string[]) {
+  const failing = subcommands.length > 0 ? subcommands : ["status"]
   const dir = mkdir()
   const flag = path.join(dir, "fail")
   const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
   fs.writeFileSync(
     path.join(dir, "git"),
-    `#!/bin/sh\nif [ -e "${flag}" ]; then for a in "$@"; do if [ "$a" = ${subcommand} ]; then echo simulated >&2; exit 128; fi; done; fi\nexec "${real}" "$@"\n`,
+    `#!/bin/sh\nif [ -e "${flag}" ]; then for a in "$@"; do case "$a" in ${failing.join("|")}) echo simulated >&2; exit 128;; esac; done; fi\nexec "${real}" "$@"\n`,
     { mode: 0o755 }
   )
   const original = process.env.PATH
@@ -1407,6 +1408,85 @@ test.skipIf(process.platform === "win32")(
   }
 )
 
+test.skipIf(process.platform === "win32")(
+  "コミットの差分も、コミットがあるかの確かめも、取れなければ、基準を進めない",
+  async () => {
+    // 負荷で、git が、どれも打ち切られる場合である。「無い」と分かったときだけ、基準を進める
+    const stub = gitStatusFailure("diff", "cat-file")
+    try {
+      const w = watching([`--register=${WATCH}`])
+      const root = w.repo.root
+      const b = path.join(root, "b.txt")
+      fs.writeFileSync(b, "1")
+      git(root, "add", "-A")
+      git(root, "commit", "-m", "second")
+      await w.call()
+      fs.writeFileSync(b, "2")
+      git(root, "commit", "-a", "-m", "third")
+      stub.set(true)
+      expect((await w.call()).changesKnown).toBe(false)
+      stub.set(false)
+      expect((await w.call()).changesKnown).toBe(true)
+      await w.flush()
+      expect(w.changes().flat()).toContainEqual(["b.txt", 2])
+    } finally {
+      stub.restore()
+    }
+  }
+)
+
+test.skipIf(process.platform === "win32")(
+  "最初の呼び出しで、git が失敗していて、基準を後から取ったときは、在るファイルを、変更と作成の両方で通知する",
+  async () => {
+    // 起動から、基準を取るまでの間に、言語サーバーが、ファイルが消えたのを見ているかもしれない。
+    // 基準に載るのは、git status が挙げるファイル(未追跡と、変更中)である
+    const stub = gitStatusFailure()
+    try {
+      const w = watching([`--register=${WATCH}`])
+      const b = path.join(w.repo.root, "b.txt")
+      fs.writeFileSync(b, "1")
+      stub.set(true)
+      expect((await w.call()).changesKnown).toBe(false)
+      stub.set(false)
+      await w.call()
+      await w.flush()
+      // 基準に載っている、ほかの未追跡のファイル(設定ファイルなど)も、同じ通知に入る
+      expect(w.changes()).toHaveLength(1)
+      const sent = w.changes()[0]
+      expect(sent.filter(([f]) => f === "b.txt")).toEqual([
+        ["b.txt", 2],
+        ["b.txt", 1]
+      ])
+      // 1度だけである
+      await w.call()
+      await w.flush()
+      expect(w.changes()).toHaveLength(1)
+    } finally {
+      stub.restore()
+    }
+  }
+)
+
+test("前の HEAD のコミットが無くなっても、作業ツリーの変更は、その呼び出しで通知する", async () => {
+  const w = watching([`--register=${WATCH}`])
+  const root = w.repo.root
+  const b = path.join(root, "b.txt")
+  fs.writeFileSync(b, "1")
+  git(root, "add", "-A")
+  git(root, "commit", "-m", "second")
+  await w.call()
+  // 未追跡のファイルを作ってから、前の HEAD を、リポジトリから消す
+  fs.writeFileSync(path.join(root, "u.txt"), "new")
+  fs.writeFileSync(b, "2")
+  git(root, "commit", "-a", "--amend", "-m", "amended")
+  git(root, "reflog", "expire", "--expire=now", "--all")
+  git(root, "gc", "--prune=now", "--quiet")
+  // コミットの間の変更は、求められない。状態の印で分かる変更は、通知する
+  expect((await w.call()).changesKnown).toBe(false)
+  await w.flush()
+  expect(w.changes().flat()).toContainEqual(["u.txt", 1])
+})
+
 test("前の HEAD のコミットが無くなっても、その後の変更を通知する", async () => {
   const w = watching([`--register=${WATCH}`])
   const root = w.repo.root
@@ -1501,6 +1581,34 @@ test("登録していない間の変更は、登録された後の呼び出し�
   await w.flush()
   expect(w.changes()).toHaveLength(1)
 })
+
+test.skipIf(process.platform === "win32")(
+  "登録していない間に git が失敗していたら、登録された後の最初の通知で、変更と作成の両方を送る",
+  async () => {
+    const stub = gitStatusFailure()
+    try {
+      const w = watching(["--diag=push"])
+      const b = path.join(w.repo.root, "b.txt")
+      fs.writeFileSync(b, "1")
+      await w.call(false)
+      stub.set(true)
+      await w.call(false)
+      stub.set(false)
+      await sleep(20)
+      fs.writeFileSync(b, "22")
+      const doc = await w.call(false)
+      doc.server.notify("$/test/register-watch", {})
+      await w.call()
+      await w.flush()
+      expect(w.changes().flat()).toEqual([
+        ["b.txt", 2],
+        ["b.txt", 1]
+      ])
+    } finally {
+      stub.restore()
+    }
+  }
+)
 
 test("通知は、対象の文書の同期の前に送る", async () => {
   const w = watching([`--register=${WATCH}`])

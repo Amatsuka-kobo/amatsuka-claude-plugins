@@ -454,7 +454,11 @@ export class Diagnostics {
         Date.now() + this.timings.pushSettleMs,
         deadline
       )
-      for (let rest = settleEnd - Date.now(); rest > 0; ) {
+      // 終了した言語サーバーからは、後続が届かない。待たずに、受け取り済みの、今の内容に対する通知を返す
+      for (
+        let rest = settleEnd - Date.now();
+        rest > 0 && !doc.server.hasExited;
+      ) {
         await doc.server.waitForPublish(rest)
         found = this.accepted(doc) ?? found
         rest = settleEnd - Date.now()

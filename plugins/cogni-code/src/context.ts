@@ -119,6 +119,8 @@ export class Context {
    * 基準の時点で在ったファイルも、言語サーバーにとっては、新しく現れたファイルかもしれない
    */
   private readonly gaps = new WeakSet<LanguageServer>()
+  /** 基準を、起動の後に取った言語サーバーの、その基準に載っていた、在るファイル。次の通知で使って、消す */
+  private readonly lateFiles = new WeakMap<LanguageServer, string[]>()
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   private readonly pendingBaselines = new Map<
     string,
@@ -369,9 +371,24 @@ export class Context {
       const key = baselineKey(root, server.definition)
       base = this.pendingBaselines.get(key)?.snapshot
       this.pendingBaselines.delete(key)
-      // 起動の直前の状態が無ければ、今の状態を基準にする
-      base ??= await takeSnapshot(root, this.timings.gitMs)
-      if (!base) return none(false)
+      if (!base) {
+        // 起動の直前の状態が無ければ、今の状態を基準にする
+        base = await takeSnapshot(root, this.timings.gitMs)
+        if (!base) {
+          this.gaps.add(server)
+          return none(false)
+        }
+        // 後から取った基準は、起動からここまでの変更を含まない。その間に、言語サーバーが、ファイルが消えたのを見ているかもしれない。
+        // 基準に載っている、在るファイルを、次の通知で、変更と作成の両方で通知する。
+        // 基準に載るのは、git status が挙げるファイルである。変更の無い追跡済みのファイルは、載らない
+        this.gaps.add(server)
+        this.lateFiles.set(
+          server,
+          [...base.paths].flatMap(([file, stamp]) =>
+            stamp === null ? [] : [file]
+          )
+        )
+      }
       this.baselines.set(server, base)
       // 最初の呼び出しより後に取った基準は、それまでの変更を含まない。開いている文書の診断は、古いかもしれない。
       // 最初の呼び出しでは、開いている文書が無いので、進めても何も起きない
@@ -389,31 +406,49 @@ export class Context {
       this.gaps.add(server)
       return none(false)
     }
-    const changes = await changedFiles(root, base, now, this.timings.gitMs)
+    let changes = await changedFiles(root, base, now, this.timings.gitMs)
+    let known = true
     if (!changes) {
       this.gaps.add(server)
       // コミットの差分を取れなかった。基準を進めると、その分の変更を通知しないままになるので、進めない。
       // ただし、前の HEAD のコミットが無くなっていたら(amend の後の gc など)、待っても取れない。
-      // 基準を今の状態に進めて、次の呼び出しから、変更を求められるようにする。この間の変更は、通知できない
+      // 無いと分かったときだけ、コミットの差分を除いて、状態の印の比較で分かる変更を通知し、基準を今の状態に進める。
+      // 次の呼び出しからは、変更を求められる。消えたコミットと今の HEAD の間の変更は、通知できない
       if (
-        base.head !== "" &&
-        !(await commitExists(root, base.head, this.timings.gitMs))
-      ) {
-        this.baselines.set(server, now)
-        server.noteChanged()
-      }
-      return none(false)
+        base.head === "" ||
+        (await commitExists(root, base.head, this.timings.gitMs)) !== false
+      )
+        return none(false)
+      changes = await changedFiles(
+        root,
+        { ...base, head: now.head },
+        now,
+        this.timings.gitMs
+      )
+      if (!changes) return none(false)
+      known = false
+      server.noteChanged()
     }
     this.baselines.set(server, now)
     // 求められなかった呼び出しの後の、最初の通知。在るファイルは、変更と作成の両方で通知する。
     // pyright は、無かったファイルを、変更の通知では読み直さない。tsc --lsp は、知っているファイルの作成の通知を無視する。
     // 順は、変更、作成にする。実物の tsc --lsp(7.0.2)は、作成、変更の順では、書き換えを反映しなかった
     const afterGap = this.gaps.delete(server)
-    if (changes.length === 0) return none(true)
+    // 基準を後から取ったときの、基準に載っていたファイル。変わったファイルに挙がっていなければ、加える
+    const late = this.lateFiles.get(server) ?? []
+    this.lateFiles.delete(server)
+    const listed = new Set(changes.map((change) => change.file))
+    const all = [
+      ...changes,
+      ...late
+        .filter((file) => !listed.has(file))
+        .map((file) => ({ file, type: CHANGED }))
+    ]
+    if (all.length === 0) return none(known)
     // 受け取り済みの診断は、変わる前の内容に対するものである。開き直して検査し直させる言語サーバーのために、世代を進める
     server.noteChanged()
     server.notify(WATCHED_FILES, {
-      changes: changes.flatMap((change) => {
+      changes: all.flatMap((change) => {
         const uri = pathToFileURL(change.file).href
         return afterGap && change.type === CHANGED
           ? [
@@ -423,7 +458,7 @@ export class Context {
           : [{ uri, type: change.type }]
       })
     })
-    return { files: changes.map((change) => change.file), known: true }
+    return { files: all.map((change) => change.file), known }
   }
 
   /**
@@ -442,7 +477,11 @@ export class Context {
     const changes = now
       ? await changedFiles(server.root, previous, now, this.timings.gitMs)
       : undefined
-    if (!now) return false
+    if (!now) {
+      // 後から、変更の通知を登録されたときのために、覚える
+      this.gaps.add(server)
+      return false
+    }
     this.pushBaselines.set(server, now)
     // 今の状態は取れたが、差分を取れなかった(前の HEAD のコミットが消えた、など)。基準を進めないと、以後も取れない。
     // 変わっていないと言えないので、変わったものとして扱う

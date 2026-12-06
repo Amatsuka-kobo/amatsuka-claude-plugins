@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 import {
   NO_PYTHON,
+  noPython,
   planWindowsLaunch,
   pyrightSettings,
   shimTarget
@@ -441,6 +442,50 @@ describe("pyrightSettings", () => {
     return (file: string) => set.has(file.toLowerCase())
   }
   const python = "C:\\Python312\\python.exe"
+
+  test("引数で pyright を起動する定義にも、設定を足す", () => {
+    for (const [command, args] of [
+      [
+        "node",
+        ["C:\\x\\node_modules\\pyright\\langserver.index.js", "--stdio"]
+      ],
+      ["node.exe", ["node_modules/basedpyright/langserver.index.js"]],
+      ["npx", ["pyright-langserver", "--stdio"]],
+      ["npx.cmd", ["-y", "-p", "pyright", "pyright-langserver", "--stdio"]],
+      ["uvx", ["--from", "basedpyright", "basedpyright-langserver", "--stdio"]],
+      ["pyright-python-langserver", ["--stdio"]],
+      // Windows は、起動のときに、末尾のドットと空白を削る
+      ["pyright-langserver.", []],
+      ["pyright-langserver.cmd ", []]
+    ] as const)
+      expect(
+        pyrightSettings(command, undefined, PATHS, files(python), [...args]),
+        `${command} ${args.join(" ")}`
+      ).toEqual({ python: { pythonPath: python } })
+  })
+
+  test("引数に pyright の言語サーバーが無い定義は、変えない", () => {
+    for (const [command, args] of [
+      ["node", ["C:\\x\\server.js", "--stdio"]],
+      ["npx", ["typescript-language-server", "--stdio"]],
+      // pyright という語を含むだけの引数
+      ["node", ["C:\\pyright-notes\\server.js"]]
+    ] as const)
+      expect(
+        pyrightSettings(command, undefined, PATHS, files(python), [...args]),
+        `${command} ${args.join(" ")}`
+      ).toBeUndefined()
+  })
+
+  test("SystemRoot が、場所の決まるパスでなければ、存在しないパスは、既定の場所にする", () => {
+    for (const root of [undefined, "", "Windows", "\\Windows"])
+      expect(noPython(root), String(root)).toBe(
+        "C:\\Windows\\System32\\cogni-code-no-python.exe"
+      )
+    expect(noPython("D:\\WinNT")).toBe(
+      "D:\\WinNT\\System32\\cogni-code-no-python.exe"
+    )
+  })
 
   test("pyright-langserver には、探す場所で見つけた python の絶対パスを、設定に足す", () => {
     for (const command of [

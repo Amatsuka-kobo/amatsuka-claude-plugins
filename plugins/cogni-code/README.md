@@ -241,7 +241,7 @@ Marketplace を追加した後、Claude Code でプラグインをインスト�
 - ワークスペースの `node_modules/.bin` にある言語サーバーは、承認なしで起動します。
 - 許可ディレクトリの下に clone したリポジトリとサブモジュールのファイルを調べるときも、同じです。PATH の `typescript-language-server` は、そのリポジトリの `node_modules/typescript` を、承認なしで実行します。cogni-code は、この経路を止めません。信頼できないリポジトリを、セッションのディレクトリの下に置かないでください。
 - 言語サーバーを起動するのは、セッションが許可したディレクトリ(起動ディレクトリと、追加した作業ディレクトリ)の下、それを含むリポジトリ、そのリポジトリの worktree だけです。
-- worktree のディレクトリを、`git worktree remove` を使わずに消したときは、`git worktree prune` を実行してください。消したパスに、同じリポジトリを指す `.git` ファイルを持つディレクトリが置かれると、信頼するワークスペースとして扱われます。git から見ると、修復した worktree と見分けられません。cogni-code は、動いている間に、無くなっていることを見た worktree を、後で現れても、信頼しません。信頼させるには、`git worktree prune` の後に、`git worktree add` で作り直してください。cogni-code が動く前に消した worktree は、この仕組みでは、見分けられません。
+- worktree のディレクトリを、`git worktree remove` を使わずに消したときは、`git worktree prune` を実行してください。消したパスに、同じリポジトリを指す `.git` ファイルを持つディレクトリが置かれると、信頼するワークスペースとして扱われます。git から見ると、修復した worktree と見分けられません。cogni-code は、動いている間に、無くなっていることを見た worktree を、後で現れても、信頼しません。信頼させるには、`git worktree prune` の後に、`git worktree add` で作り直してください。作り直したことは、リポジトリの中の、worktree の管理用のディレクトリが、別のものになったことで見分けます。cogni-code が動く前に消した worktree は、この仕組みでは、見分けられません。
 
 ### 変更の検出
 
@@ -288,7 +288,7 @@ Windows と macOS は、GitHub Actions のランナーでテストを通して�
 - 読める `.cmd` は、npm・pnpm・yarn 1 が今作る、Node.js のスクリプトを起動する形だけです。実行ファイルを指す `.cmd`(実行ファイルを npm のパッケージとして配る言語サーバー)、手で書いた `.cmd` と `.bat`、古いバージョンの npm と pnpm が作る形は読めません。そのときは、失敗の種類 `unsupported-script` と理由が結果に出ます。指している実行ファイルか、`node` とスクリプトのパスを、設定の `command` と `args` に書いてください。
 - yarn 4 は、Windows で `.cmd` を作りません。yarn 4 で入れた言語サーバーは、名前だけのコマンドでは見つかりません。`node` とスクリプトのパスを、設定に書いてください。
 - Windows のアプリ実行エイリアス(`WindowsApps` の下の `python.exe` など)は、コマンドとして見つけません。実体の実行ファイルの絶対パスを、設定の `command` に書いてください。
-- Windows では、`pyright` に、PATH で見つけた `python.exe` の絶対パスを、設定(`python.pythonPath`)として渡します。`pyright` は、設定が無いと、`python` という名前のコマンドを、ワークスペースのルートから先に探すので、ルートに置かれた `python.exe` を起動します。PATH に無ければ、`pyright` は、Python の情報なしで動きます。Microsoft Store から入れた Python(アプリ実行エイリアス)は、見つけません。使う Python を選ぶには、設定の `settings` に、`{ "python": { "pythonPath": "<絶対パス>" } }` を書いてください。
+- Windows では、`pyright` に、PATH で見つけた `python.exe` の絶対パスを、設定(`python.pythonPath`)として渡します。`pyright` は、設定が無いと、`python` という名前のコマンドを、ワークスペースのルートから先に探すので、ルートに置かれた `python.exe` を起動します。PATH に無ければ、`pyright` は、Python の情報なしで動きます。Microsoft Store から入れた Python(アプリ実行エイリアス)は、見つけません。使う Python を選ぶには、設定の `settings` に、`{ "python": { "pythonPath": "<絶対パス>" } }` を書いてください。 対象は、内蔵の `pyright` と、コマンドの名前か引数が `pyright` の言語サーバー(`pyright-langserver`、`basedpyright-langserver`、`pyright-python-langserver`、`pyright` のパッケージの `langserver.index.js`)を指す定義です。ほかの形で `pyright` を起動する定義では、設定の `python.pythonPath` に、絶対パスを書いてください。`${workspaceFolder}` のような変数を含む値と、相対パスは、置き換えます。
 - Windows は、言語サーバーが読み込む DLL を、ワークスペースのルートからも探します。PATH より先です。言語サーバーが読み込む DLL のうち、実行ファイルと同じディレクトリにも、Windows のシステムのディレクトリにも無いものは、ワークスペースに置かれた同じ名前の DLL が、承認なしで読み込まれます。DLL を、実行ファイルと別のディレクトリに置いて、PATH で見つけさせる入れ方をした言語サーバーが当たります。信頼できないリポジトリでは、そういう言語サーバーを使わないでください。
 - `.cmd` を起動するには、`.cmd` の隣か PATH に `node.exe` が必要です。インストール先のパスに `&` や `%` などの記号を含むと、pnpm の `.cmd` を読めません。
 - Windows では、`git` も PATH から探します。PATH に `git.exe` が無いと、どのツールも使えません。

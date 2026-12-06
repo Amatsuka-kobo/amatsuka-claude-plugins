@@ -3242,7 +3242,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve.call(this, root, ref);
+      let _sch = resolve2.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
         const { schemaId } = this.opts;
@@ -3273,13 +3273,13 @@ var require_compile = __commonJS({
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
     __name(sameSchemaEnv, "sameSchemaEnv");
-    function resolve(root, ref) {
+    function resolve2(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
       return sch || this.schemas[ref] || resolveSchema.call(this, root, ref);
     }
-    __name(resolve, "resolve");
+    __name(resolve2, "resolve");
     function resolveSchema(root, ref) {
       const p = this.opts.uriResolver.parse(ref);
       const refPath = (0, resolve_1._getFullPath)(this.opts.uriResolver, p);
@@ -3931,13 +3931,13 @@ var require_fast_uri = __commonJS({
       return uri;
     }
     __name(normalize, "normalize");
-    function resolve(baseURI, relativeURI, options) {
+    function resolve2(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const resolved = resolveComponent(parse3(baseURI, schemelessOptions), parse3(relativeURI, schemelessOptions), schemelessOptions, true);
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    __name(resolve, "resolve");
+    __name(resolve2, "resolve");
     function resolveComponent(base, relative2, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
@@ -4199,7 +4199,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve,
+      resolve: resolve2,
       resolveComponent,
       equal,
       serialize,
@@ -16260,7 +16260,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve) {
+function isRecursive(inst, stack, resolve2) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -16270,7 +16270,7 @@ function isRecursive(inst, stack, resolve) {
   let result = NONE;
   const check2 = /* @__PURE__ */ __name((child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve);
+      const answer = isRecursive(child, stack, resolve2);
       if (answer > result)
         result = answer;
     }
@@ -16281,7 +16281,7 @@ function isRecursive(inst, stack, resolve) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve2) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -16345,7 +16345,7 @@ function isRecursive(inst, stack, resolve) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def2._cachedInner ?? (resolve ? inst._zod.innerType : void 0);
+      const inner = def2._cachedInner ?? (resolve2 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -35308,7 +35308,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve) => setTimeout(resolve, pollInterval));
+        await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error62) {
@@ -35325,7 +35325,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       const earlyReject = /* @__PURE__ */ __name((error62) => {
         reject(error62);
       }, "earlyReject");
@@ -35403,7 +35403,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve(parseResult.data);
+            resolve2(parseResult.data);
           }
         } catch (error62) {
           reject(error62);
@@ -35664,12 +35664,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve, interval);
+      const timeoutId = setTimeout(resolve2, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -36785,7 +36785,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve) => setTimeout(resolve, pollInterval));
+      await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);
@@ -37464,12 +37464,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve) => {
+    return new Promise((resolve2) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve();
+        resolve2();
       } else {
-        this._stdout.once("drain", resolve);
+        this._stdout.once("drain", resolve2);
       }
     });
   }
@@ -38011,15 +38011,24 @@ function planWindowsLaunch(command, searchPath, root, io = { isFile: isRegularFi
   return { file: node2, args: [win32.join(dir, target)] };
 }
 __name(planWindowsLaunch, "planWindowsLaunch");
-var NO_PYTHON = win32.join(
-  process.env.SystemRoot ?? "C:\\Windows",
-  "System32",
-  "cogni-code-no-python.exe"
-);
-function pyrightSettings(command, settings, searchPath, isFile = isRegularFile) {
-  const name = win32.basename(command).toLowerCase();
-  if (!/^(?:based)?pyright-langserver(?:\.(?:cmd|bat|exe|com))?$/.test(name))
-    return settings;
+function noPython(systemRoot = process.env.SystemRoot) {
+  return win32.join(
+    systemRoot !== void 0 && isFixed(systemRoot) ? systemRoot : "C:\\Windows",
+    "System32",
+    "cogni-code-no-python.exe"
+  );
+}
+__name(noPython, "noPython");
+var NO_PYTHON = noPython();
+var PYRIGHT_COMMAND = /^(?:based)?pyright(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com))?$/;
+var PYRIGHT_SCRIPT = /(?:^|[\\/])(?:based)?pyright[\\/](?:.*[\\/])?langserver\.index\.js$/;
+function launchesPyright(word) {
+  const lower = word.toLowerCase().replace(/[. ]+$/, "");
+  return PYRIGHT_COMMAND.test(win32.basename(lower)) || PYRIGHT_SCRIPT.test(lower);
+}
+__name(launchesPyright, "launchesPyright");
+function pyrightSettings(command, settings, searchPath, isFile = isRegularFile, args = []) {
+  if (![command, ...args].some(launchesPyright)) return settings;
   const record2 = /* @__PURE__ */ __name((value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : {}, "record");
   const all = record2(settings);
   const python = record2(all.python);
@@ -38222,8 +38231,8 @@ var Approvals = class {
     try {
       let stop = /* @__PURE__ */ __name(() => {
       }, "stop");
-      const stopped = new Promise((resolve) => {
-        stop = /* @__PURE__ */ __name(() => resolve("timed-out"), "stop");
+      const stopped = new Promise((resolve2) => {
+        stop = /* @__PURE__ */ __name(() => resolve2("timed-out"), "stop");
       });
       this.asking.add(stop);
       try {
@@ -38312,6 +38321,17 @@ var WorkspaceError = class extends Error {
     __name(this, "WorkspaceError");
   }
 };
+var GitFailedError = class extends WorkspaceError {
+  constructor(message, exitCode) {
+    super(message);
+    this.exitCode = exitCode;
+    this.name = "GitFailedError";
+  }
+  exitCode;
+  static {
+    __name(this, "GitFailedError");
+  }
+};
 var GitTimeoutError = class extends WorkspaceError {
   static {
     __name(this, "GitTimeoutError");
@@ -38358,7 +38378,7 @@ function runGit(cwd, args, timeoutMs) {
         `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): git \u304C PATH \u306B\u898B\u3064\u304B\u3089\u306A\u3044`
       )
     );
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     execFile(
       command,
       args,
@@ -38374,11 +38394,14 @@ function runGit(cwd, args, timeoutMs) {
           const reason = err.killed ? `${timeoutMs}ms \u3067\u6253\u3061\u5207\u3063\u305F` : stderr.trim() || err.message;
           const message = `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): ${reason}`;
           reject(
-            err.killed ? new GitTimeoutError(message) : new WorkspaceError(message)
+            err.killed ? new GitTimeoutError(message) : new GitFailedError(
+              message,
+              typeof err.code === "number" ? err.code : void 0
+            )
           );
           return;
         }
-        resolve(stdout);
+        resolve2(stdout);
       }
     );
   });
@@ -38400,6 +38423,30 @@ function isSameOrUnder(child, parent) {
 __name(isSameOrUnder, "isSameOrUnder");
 var vanishedWorktrees = /* @__PURE__ */ new Map();
 var listing = Promise.resolve();
+async function worktreeAdmins(common) {
+  const admins = /* @__PURE__ */ new Map();
+  const dir = path.join(common, "worktrees");
+  let names;
+  try {
+    names = await fs.readdir(dir);
+  } catch {
+    return admins;
+  }
+  for (const name of names) {
+    try {
+      const admin = path.join(dir, name);
+      const pointer = (await fs.readFile(path.join(admin, "gitdir"), "utf8")).replace(/\r?\n$/, "");
+      const stat2 = await fs.stat(admin);
+      admins.set(
+        path.dirname(path.resolve(admin, pointer)),
+        `${name}:${stat2.ino}:${stat2.birthtimeMs}`
+      );
+    } catch {
+    }
+  }
+  return admins;
+}
+__name(worktreeAdmins, "worktreeAdmins");
 function listWorktrees(cwd, gitMs) {
   const run = listing.then(() => listWorktreesNow(cwd, gitMs));
   listing = run.catch(() => void 0);
@@ -38407,16 +38454,20 @@ function listWorktrees(cwd, gitMs) {
 }
 __name(listWorktrees, "listWorktrees");
 async function listWorktreesNow(cwd, gitMs) {
+  const common = await commonDir(cwd, gitMs);
   const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
   const listed2 = out.split("\n").filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length));
   const reals = await Promise.all(listed2.map((item) => tryRealpath(item)));
-  for (const [item, by] of vanishedWorktrees)
-    if (by === cwd && !listed2.includes(item)) vanishedWorktrees.delete(item);
+  const admins = await worktreeAdmins(common);
+  const adminOf = /* @__PURE__ */ __name((item) => admins.get(path.resolve(item)), "adminOf");
+  for (const [item, seen] of vanishedWorktrees)
+    if (seen.common === common && (!listed2.includes(item) || adminOf(item) !== seen.admin))
+      vanishedWorktrees.delete(item);
   const paths = [];
   for (const [index, item] of listed2.entries()) {
     const real = reals[index];
     if (real === void 0 && !vanishedWorktrees.has(item))
-      vanishedWorktrees.set(item, cwd);
+      vanishedWorktrees.set(item, { common, admin: adminOf(item) });
     if (real !== void 0 && !vanishedWorktrees.has(item)) paths.push(real);
   }
   return paths;
@@ -38487,16 +38538,15 @@ async function resolveWorkspace(file2, allowedDirs, gitMs) {
 }
 __name(resolveWorkspace, "resolveWorkspace");
 async function isAllowed(root, allowed, gitMs) {
+  let timedOut;
+  const skipped = /* @__PURE__ */ __name((e) => {
+    if (!(e instanceof WorkspaceError)) throw e;
+    if (e instanceof GitTimeoutError) timedOut ??= e;
+    return void 0;
+  }, "skipped");
   const lists = /* @__PURE__ */ new Map();
   for (const a of allowed)
-    lists.set(
-      a,
-      await listWorktrees(a, gitMs).catch((e) => {
-        if (!(e instanceof WorkspaceError) || e instanceof GitTimeoutError)
-          throw e;
-        return void 0;
-      })
-    );
+    lists.set(a, await listWorktrees(a, gitMs).catch(skipped));
   for (const a of allowed) {
     const worktrees = lists.get(a);
     if (worktrees === void 0) continue;
@@ -38511,10 +38561,10 @@ async function isAllowed(root, allowed, gitMs) {
       if (worktrees.includes(root) && await commonDir(root, gitMs) === await commonDir(a, gitMs))
         return "trusted";
     } catch (e) {
-      if (!(e instanceof WorkspaceError) || e instanceof GitTimeoutError)
-        throw e;
+      skipped(e);
     }
   }
+  if (timedOut) throw timedOut;
   if (allowed.some((a) => isSameOrUnder(root, a))) return "allowed";
   return "denied";
 }
@@ -38532,10 +38582,10 @@ async function stampOf(file2) {
 __name(stampOf, "stampOf");
 async function commitExists(root, rev, gitMs) {
   try {
-    await runGit(root, ["cat-file", "-e", `${rev}^{commit}`], gitMs);
+    await runGit(root, ["cat-file", "-e", rev], gitMs);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    return e instanceof GitFailedError && e.exitCode === 1 ? false : void 0;
   }
 }
 __name(commitExists, "commitExists");
@@ -38774,14 +38824,14 @@ var JsonRpcConnection = class {
   request(method, params, timeoutMs) {
     if (this.closedWith) return Promise.reject(this.closedWith);
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         this.send({ method: "$/cancelRequest", params: { id } });
         reject(new JsonRpcTimeoutError(method, timeoutMs));
       }, timeoutMs);
       this.pending.set(id, {
-        resolve,
+        resolve: resolve2,
         reject,
         timer
       });
@@ -39210,7 +39260,7 @@ var StderrTail = class {
     return all.slice(-STDERR_TAIL_LINES).join("\n");
   }
 };
-var delay = /* @__PURE__ */ __name((ms) => new Promise((resolve) => setTimeout(resolve, ms)), "delay");
+var delay = /* @__PURE__ */ __name((ms) => new Promise((resolve2) => setTimeout(resolve2, ms)), "delay");
 var LanguageServer = class _LanguageServer {
   constructor(definition, root, timings, child, stderr, closed) {
     this.definition = definition;
@@ -39241,13 +39291,13 @@ var LanguageServer = class _LanguageServer {
     this.connection.onNotification(
       (method, params) => this.receive(method, params)
     );
-    this.exited = new Promise((resolve) => {
+    this.exited = new Promise((resolve2) => {
       child.once("exit", () => {
         this.exitedFlag = true;
         this.connection.close(new ServerExitedError(this.name));
         for (const done of [...this.publishWaiters]) done();
         this.kill("SIGKILL");
-        resolve();
+        resolve2();
       });
     });
   }
@@ -39318,7 +39368,13 @@ var LanguageServer = class _LanguageServer {
       file2 = plan.file;
       args = [...plan.args, ...definition.args];
     }
-    const settings = ON_WINDOWS ? pyrightSettings(definition.command, definition.settings, searchPath) : definition.settings;
+    const settings = ON_WINDOWS ? pyrightSettings(
+      definition.command,
+      definition.settings,
+      searchPath,
+      void 0,
+      definition.args
+    ) : definition.settings;
     let child;
     try {
       child = spawn2(file2, args, {
@@ -39337,13 +39393,13 @@ var LanguageServer = class _LanguageServer {
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk) => stderr.push(chunk));
     const closed = new Promise(
-      (resolve) => child.once("close", () => resolve())
+      (resolve2) => child.once("close", () => resolve2())
     );
     const spawnError = new Promise(
-      (resolve) => child.once("error", resolve)
+      (resolve2) => child.once("error", resolve2)
     );
     const spawned = await Promise.race([
-      new Promise((resolve) => child.once("spawn", () => resolve("ok"))),
+      new Promise((resolve2) => child.once("spawn", () => resolve2("ok"))),
       spawnError
     ]);
     if (spawned !== "ok") {
@@ -39436,11 +39492,11 @@ ${stderr.text()}`);
   }
   /** 次の publishDiagnostics を受け取るか、ms が過ぎるまで待つ */
   waitForPublish(ms) {
-    return new Promise((resolve) => {
+    return new Promise((resolve2) => {
       const done = /* @__PURE__ */ __name(() => {
         clearTimeout(timer);
         this.publishWaiters.delete(done);
-        resolve();
+        resolve2();
       }, "done");
       const timer = setTimeout(done, ms);
       this.publishWaiters.add(done);
@@ -39593,8 +39649,8 @@ ${stderr.text()}`);
       let timer;
       await Promise.race([
         this.exited,
-        new Promise((resolve) => {
-          timer = setTimeout(resolve, step);
+        new Promise((resolve2) => {
+          timer = setTimeout(resolve2, step);
         })
       ]);
       clearTimeout(timer);
@@ -39627,8 +39683,8 @@ ${stderr.text()}`);
     let timer;
     await Promise.race([
       this.closed,
-      new Promise((resolve) => {
-        timer = setTimeout(resolve, this.timings.stopStepMs);
+      new Promise((resolve2) => {
+        timer = setTimeout(resolve2, this.timings.stopStepMs);
       })
     ]);
     clearTimeout(timer);
@@ -40230,7 +40286,7 @@ var Diagnostics = class {
         Date.now() + this.timings.pushSettleMs,
         deadline
       );
-      for (let rest = settleEnd - Date.now(); rest > 0; ) {
+      for (let rest = settleEnd - Date.now(); rest > 0 && !doc.server.hasExited; ) {
         await doc.server.waitForPublish(rest);
         found = this.accepted(doc) ?? found;
         rest = settleEnd - Date.now();
@@ -40348,8 +40404,8 @@ var Pool = class {
     const previous = entry.tail;
     let release = /* @__PURE__ */ __name(() => {
     }, "release");
-    entry.tail = new Promise((resolve) => {
-      release = resolve;
+    entry.tail = new Promise((resolve2) => {
+      release = resolve2;
     });
     try {
       await previous;
@@ -40567,6 +40623,8 @@ var Context = class {
    * 基準の時点で在ったファイルも、言語サーバーにとっては、新しく現れたファイルかもしれない
    */
   gaps = /* @__PURE__ */ new WeakSet();
+  /** 基準を、起動の後に取った言語サーバーの、その基準に載っていた、在るファイル。次の通知で使って、消す */
+  lateFiles = /* @__PURE__ */ new WeakMap();
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   pendingBaselines = /* @__PURE__ */ new Map();
   /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
@@ -40742,15 +40800,27 @@ var Context = class {
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
   async notifyChanges(server) {
-    const none = /* @__PURE__ */ __name((known) => ({ files: [], known }), "none");
+    const none = /* @__PURE__ */ __name((known2) => ({ files: [], known: known2 }), "none");
     const root = server.root;
     let base = this.baselines.get(server);
     if (!base) {
       const key = baselineKey(root, server.definition);
       base = this.pendingBaselines.get(key)?.snapshot;
       this.pendingBaselines.delete(key);
-      base ??= await takeSnapshot(root, this.timings.gitMs);
-      if (!base) return none(false);
+      if (!base) {
+        base = await takeSnapshot(root, this.timings.gitMs);
+        if (!base) {
+          this.gaps.add(server);
+          return none(false);
+        }
+        this.gaps.add(server);
+        this.lateFiles.set(
+          server,
+          [...base.paths].flatMap(
+            ([file2, stamp]) => stamp === null ? [] : [file2]
+          )
+        );
+      }
       this.baselines.set(server, base);
       server.noteChanged();
     }
@@ -40763,21 +40833,35 @@ var Context = class {
       this.gaps.add(server);
       return none(false);
     }
-    const changes = await changedFiles(root, base, now, this.timings.gitMs);
+    let changes = await changedFiles(root, base, now, this.timings.gitMs);
+    let known = true;
     if (!changes) {
       this.gaps.add(server);
-      if (base.head !== "" && !await commitExists(root, base.head, this.timings.gitMs)) {
-        this.baselines.set(server, now);
-        server.noteChanged();
-      }
-      return none(false);
+      if (base.head === "" || await commitExists(root, base.head, this.timings.gitMs) !== false)
+        return none(false);
+      changes = await changedFiles(
+        root,
+        { ...base, head: now.head },
+        now,
+        this.timings.gitMs
+      );
+      if (!changes) return none(false);
+      known = false;
+      server.noteChanged();
     }
     this.baselines.set(server, now);
     const afterGap = this.gaps.delete(server);
-    if (changes.length === 0) return none(true);
+    const late2 = this.lateFiles.get(server) ?? [];
+    this.lateFiles.delete(server);
+    const listed2 = new Set(changes.map((change) => change.file));
+    const all = [
+      ...changes,
+      ...late2.filter((file2) => !listed2.has(file2)).map((file2) => ({ file: file2, type: CHANGED }))
+    ];
+    if (all.length === 0) return none(known);
     server.noteChanged();
     server.notify(WATCHED_FILES2, {
-      changes: changes.flatMap((change) => {
+      changes: all.flatMap((change) => {
         const uri = pathToFileURL2(change.file).href;
         return afterGap && change.type === CHANGED ? [
           { uri, type: CHANGED },
@@ -40785,7 +40869,7 @@ var Context = class {
         ] : [{ uri, type: change.type }];
       })
     });
-    return { files: changes.map((change) => change.file), known: true };
+    return { files: all.map((change) => change.file), known };
   }
   /**
    * 変更の通知を登録しない、通知待ちの言語サーバーのために、前の呼び出しの後にファイルが変わったかを git から求める。
@@ -40798,7 +40882,10 @@ var Context = class {
     const previous = this.pushBaselines.get(server) ?? base;
     const now = await takeSnapshot(server.root, this.timings.gitMs);
     const changes = now ? await changedFiles(server.root, previous, now, this.timings.gitMs) : void 0;
-    if (!now) return false;
+    if (!now) {
+      this.gaps.add(server);
+      return false;
+    }
     this.pushBaselines.set(server, now);
     if (!changes || changes.length > 0) server.noteChanged();
     return true;

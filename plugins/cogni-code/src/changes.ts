@@ -1,6 +1,6 @@
 import { lstat } from "node:fs/promises"
 import path from "node:path"
-import { runGit } from "./workspace.js"
+import { GitFailedError, runGit } from "./workspace.js"
 
 /** ある時点の、git が挙げるパスの状態 */
 export type Snapshot = {
@@ -30,17 +30,21 @@ async function stampOf(file: string): Promise<string | null> {
   }
 }
 
-/** rev のコミットが、リポジトリにあるか。amend の後に gc をすると、前の HEAD は無くなる */
+/**
+ * rev のオブジェクトが、リポジトリにあるか。amend の後に gc をすると、前の HEAD は無くなる。
+ * 無いと分かったときだけ、false を返す。git cat-file -e は、無いときに、終了コード1で終わる。
+ * 打ち切りや、ほかの失敗では、あるかが分からない。undefined を返す
+ */
 export async function commitExists(
   root: string,
   rev: string,
   gitMs: number
-): Promise<boolean> {
+): Promise<boolean | undefined> {
   try {
-    await runGit(root, ["cat-file", "-e", `${rev}^{commit}`], gitMs)
+    await runGit(root, ["cat-file", "-e", rev], gitMs)
     return true
-  } catch {
-    return false
+  } catch (e) {
+    return e instanceof GitFailedError && e.exitCode === 1 ? false : undefined
   }
 }
 

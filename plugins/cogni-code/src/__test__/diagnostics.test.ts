@@ -1079,6 +1079,31 @@ describe("想定しない応答", () => {
     expect(await inner).toEqual({ waits: [], failed: true })
   })
 
+  test("言語サーバーが終了していても、今の内容の通知を受け取り済みなら、後続を待たずに、それを返す", async () => {
+    // 終了した言語サーバーからは、後続の通知が届かない。受け取り済みの通知は、今の内容に対するものである
+    const s = setup(["--diag=push"])
+    const file = s.write("a.txt", "ERR")
+    await s.collect(file)
+    let inner: Promise<{ waits: number[]; count: number }> | undefined
+    await s
+      .withDoc(file, (doc) => {
+        inner = (async () => {
+          process.kill(doc.server.pid, "SIGKILL")
+          await until(() => doc.server.hasExited)
+          const waits = recordWaits(doc)
+          // この呼び出しの同期で、ほかの文書を送った場面にする
+          const result = await s.diagnostics.collect(
+            { ...doc, sync: { ...doc.sync, sentAny: true } },
+            { remainingMs: T.pushBudgetMs }
+          )
+          return { waits, count: result.diagnostics.length }
+        })()
+        return inner
+      })
+      .catch((e) => e)
+    expect(await inner).toEqual({ waits: [], count: 1 })
+  })
+
   test("severity と category が toString などでも、error として扱う", async () => {
     const s = setup(["--diag=static"])
     const file = s.write("a.txt", "x")

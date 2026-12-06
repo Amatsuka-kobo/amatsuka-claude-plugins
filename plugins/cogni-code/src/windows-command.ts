@@ -286,13 +286,36 @@ export function planWindowsLaunch(
 
 /**
  * python が探す場所に無いときに、pyright に渡す、存在しないパス。
- * システムのディレクトリには、管理者でなければ、ファイルを置けない
+ * システムのディレクトリには、管理者でなければ、ファイルを置けない。
+ * SystemRoot が、場所の決まるパスでなければ、既定の場所にする。相対パスは、pyright が、ワークスペースのルートから解決する
  */
-export const NO_PYTHON = win32.join(
-  process.env.SystemRoot ?? "C:\\Windows",
-  "System32",
-  "cogni-code-no-python.exe"
-)
+export function noPython(systemRoot = process.env.SystemRoot): string {
+  return win32.join(
+    systemRoot !== undefined && isFixed(systemRoot)
+      ? systemRoot
+      : "C:\\Windows",
+    "System32",
+    "cogni-code-no-python.exe"
+  )
+}
+
+export const NO_PYTHON = noPython()
+
+const PYRIGHT_COMMAND =
+  /^(?:based)?pyright(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com))?$/
+const PYRIGHT_SCRIPT =
+  /(?:^|[\\/])(?:based)?pyright[\\/](?:.*[\\/])?langserver\.index\.js$/
+
+/**
+ * pyright の言語サーバーを起動する語か。コマンドの名前か、node・npx・uvx などに渡す引数である。
+ * Windows は、起動のときに、名前の末尾のドットと空白を削る
+ */
+function launchesPyright(word: string): boolean {
+  const lower = word.toLowerCase().replace(/[. ]+$/, "")
+  return (
+    PYRIGHT_COMMAND.test(win32.basename(lower)) || PYRIGHT_SCRIPT.test(lower)
+  )
+}
 
 /**
  * Windows で、pyright に渡す設定を返す。pyright でなければ、settings をそのまま返す。
@@ -306,11 +329,10 @@ export function pyrightSettings(
   command: string,
   settings: unknown,
   searchPath: string[],
-  isFile: (file: string) => boolean = isRegularFile
+  isFile: (file: string) => boolean = isRegularFile,
+  args: string[] = []
 ): unknown {
-  const name = win32.basename(command).toLowerCase()
-  if (!/^(?:based)?pyright-langserver(?:\.(?:cmd|bat|exe|com))?$/.test(name))
-    return settings
+  if (![command, ...args].some(launchesPyright)) return settings
   const record = (value: unknown): Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? (value as Record<string, unknown>)
