@@ -454,6 +454,13 @@ describe("pyrightSettings", () => {
       ["npx.cmd", ["-y", "-p", "pyright", "pyright-langserver", "--stdio"]],
       ["uvx", ["--from", "basedpyright", "basedpyright-langserver", "--stdio"]],
       ["pyright-python-langserver", ["--stdio"]],
+      [
+        "node",
+        ["C:\\n\\node_modules\\pyright\\dist\\pyright-langserver.js", "--stdio"]
+      ],
+      ["node", ["node_modules/basedpyright/dist/pyright-langserver.js"]],
+      ["python", ["-m", "pyright.langserver", "--stdio"]],
+      ["python.exe", ["-m", "basedpyright.langserver"]],
       // Windows は、起動のときに、末尾のドットと空白を削る
       ["pyright-langserver.", []],
       ["pyright-langserver.cmd ", []]

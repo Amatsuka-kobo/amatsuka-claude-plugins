@@ -302,7 +302,7 @@ export function noPython(systemRoot = process.env.SystemRoot): string {
 export const NO_PYTHON = noPython()
 
 const PYRIGHT_COMMAND =
-  /^(?:based)?pyright(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com))?$/
+  /^(?:based)?pyright(?:(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com|js))?|\.langserver)$/
 const PYRIGHT_SCRIPT =
   /(?:^|[\\/])(?:based)?pyright[\\/](?:.*[\\/])?langserver\.index\.js$/
 

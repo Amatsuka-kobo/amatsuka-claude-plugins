@@ -4,6 +4,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import {
+  adminReplaced,
   cachedGitCommand,
   gitCommandFor,
   gitPathEnv,
@@ -719,6 +720,27 @@ describe("信頼しないリポジトリの設定", () => {
     expect((await resolveWorkspace(w.inWt, [sub], GIT_MS)).trusted).toBe(true)
   })
 
+  test("無くなっていた worktree のパスに、別のリポジトリの worktree を作ったら、信頼する", async () => {
+    // 記録は、リポジトリごとである。別のリポジトリの worktree には、当てない
+    const w = repoWithWorktree()
+    const other = mkRepo()
+    fs.rmSync(w.wt, RM)
+    await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+    git(w.repo, "worktree", "prune")
+    git(other, "worktree", "add", "-b", "w2", w.wt)
+    fs.writeFileSync(w.inWt, "export {}\n")
+    expect((await resolveWorkspace(w.inWt, [other], GIT_MS)).trusted).toBe(true)
+  })
+
+  test("管理用のディレクトリを見分ける値は、両方が取れて、違うときだけ、作り直したとする", () => {
+    expect(adminReplaced("a:1:1", "a:1:2")).toBe(true)
+    expect(adminReplaced("a:1:1", "a:1:1")).toBe(false)
+    // 読めなかったときは、分からない。記録を、忘れない
+    expect(adminReplaced("a:1:1", undefined)).toBe(false)
+    expect(adminReplaced(undefined, "a:1:1")).toBe(false)
+    expect(adminReplaced(undefined, undefined)).toBe(false)
+  })
+
   test("別のリポジトリの一覧では、無くなっていた worktree の記録を、忘れない", async () => {
     // 許可ディレクトリの .git を差し替えて、別のリポジトリの一覧を見せても、同じである
     const w = repoWithWorktree()
@@ -777,6 +799,71 @@ describe("信頼しないリポジトリの設定", () => {
 })
 
 describe("git の打ち切り", () => {
+  /** dir のリポジトリでだけ、worktree list が seconds 秒かかる、偽の git を PATH の先頭に置く。戻り値で、元に戻す */
+  const slowWorktreeList = (dir: string, seconds: number) => {
+    const bin = mkdir()
+    const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+    fs.writeFileSync(
+      path.join(bin, "git"),
+      `#!/bin/sh\nif [ "$PWD" = "${dir}" ]; then for a in "$@"; do if [ "$a" = worktree ]; then sleep ${seconds}; fi; done; fi\nexec "${real}" "$@"\n`,
+      { mode: 0o755 }
+    )
+    const original = process.env.PATH
+    process.env.PATH = `${bin}${path.delimiter}${original}`
+    return () => {
+      process.env.PATH = original
+    }
+  }
+
+  test.skipIf(process.platform === "win32")(
+    "git を打ち切った許可ディレクトリがあっても、ほかの許可ディレクトリの下のファイルは、信頼しない扱いで通す",
+    async () => {
+      // 打ち切った許可ディレクトリが、信頼する根拠になったかは、分からない。信頼しない方に倒して、呼び出しは通す
+      const slow = mkRepo()
+      const box = mkdir()
+      const inner = path.join(box, "c")
+      fs.mkdirSync(inner)
+      git(inner, "init", "-q")
+      const file = path.join(inner, "a.ts")
+      fs.writeFileSync(file, "export {}\n")
+      const restore = slowWorktreeList(slow, 5)
+      try {
+        expect((await resolveWorkspace(file, [slow, box], 500)).trusted).toBe(
+          false
+        )
+      } finally {
+        restore()
+      }
+    },
+    30_000
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "git の遅いリポジトリがあっても、ほかのリポジトリへの呼び出しは、その後ろで待たない",
+    async () => {
+      const slow = mkRepo()
+      const fast = mkRepo()
+      const restore = slowWorktreeList(slow, 3)
+      try {
+        const slowCall = resolveWorkspace(
+          path.join(slow, "a.ts"),
+          [slow],
+          20_000
+        ).then(() => "slow")
+        // 遅い方が、一覧の取得に入ってから、速い方を始める。偽の git は、一覧の取得で3秒眠る
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        // 1列に並んでいれば、遅い方の一覧の取得(残り約2秒)が終わるまで、待つことになる
+        const began = Date.now()
+        await resolveWorkspace(path.join(fast, "a.ts"), [fast], 20_000)
+        expect(Date.now() - began).toBeLessThan(1500)
+        await slowCall
+      } finally {
+        restore()
+      }
+    },
+    30_000
+  )
+
   test.skipIf(process.platform === "win32")(
     "ほかの許可ディレクトリで git を打ち切っても、決められる呼び出しは、失敗しない",
     async () => {

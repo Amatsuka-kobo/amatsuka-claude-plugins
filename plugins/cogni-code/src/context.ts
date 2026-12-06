@@ -98,6 +98,7 @@ async function listsSameFile(files: string[], file: string): Promise<boolean> {
 /** FileChangeType の Created と Changed */
 const CREATED = 1
 const CHANGED = 2
+const DELETED = 3
 
 function baselineKey(root: string, definition: ServerDefinition): string {
   return `${root}\0${canonicalDefinition(definition)}`
@@ -432,7 +433,9 @@ export class Context {
     this.baselines.set(server, now)
     // 求められなかった呼び出しの後の、最初の通知。在るファイルは、変更と作成の両方で通知する。
     // pyright は、無かったファイルを、変更の通知では読み直さない。tsc --lsp は、知っているファイルの作成の通知を無視する。
-    // 順は、変更、作成にする。実物の tsc --lsp(7.0.2)は、作成、変更の順では、書き換えを反映しなかった
+    // 順は、変更、作成にする。実物の tsc --lsp(7.0.2)は、作成、変更の順では、書き換えを反映しなかった。
+    // 作成と分かったファイルも、両方で通知する。失敗の間に作られたファイルを、言語サーバーが、その間に読んでいるかもしれない。
+    // 変わったファイルが無くても、ここで印を消す。印に ctime を含むので、消えて戻ったファイルは、変わったファイルに挙がる
     const afterGap = this.gaps.delete(server)
     // 基準を後から取ったときの、基準に載っていたファイル。変わったファイルに挙がっていなければ、加える
     const late = this.lateFiles.get(server) ?? []
@@ -450,7 +453,7 @@ export class Context {
     server.notify(WATCHED_FILES, {
       changes: all.flatMap((change) => {
         const uri = pathToFileURL(change.file).href
-        return afterGap && change.type === CHANGED
+        return afterGap && change.type !== DELETED
           ? [
               { uri, type: CHANGED },
               { uri, type: CREATED }

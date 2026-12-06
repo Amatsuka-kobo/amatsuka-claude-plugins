@@ -1583,6 +1583,54 @@ test("登録していない間の変更は、登録された後の呼び出し�
 })
 
 test.skipIf(process.platform === "win32")(
+  "git の失敗の間に消えたファイルは、その後の最初の通知で、削除だけを送る",
+  async () => {
+    const stub = gitStatusFailure()
+    try {
+      const w = watching([`--register=${WATCH}`])
+      const b = path.join(w.repo.root, "b.txt")
+      fs.writeFileSync(b, "1")
+      await w.call()
+      stub.set(true)
+      fs.rmSync(b)
+      await w.call()
+      stub.set(false)
+      await w.call()
+      await w.flush()
+      expect(w.changes()).toEqual([[["b.txt", 3]]])
+    } finally {
+      stub.restore()
+    }
+  }
+)
+
+test.skipIf(process.platform === "win32")(
+  "git の失敗の間に作られたファイルも、その後の最初の通知で、変更と作成の両方を送る",
+  async () => {
+    // 失敗の間に、言語サーバーが、そのファイルを読んでいるかもしれない。tsc --lsp は、知っているファイルの作成の通知を無視する
+    const stub = gitStatusFailure()
+    try {
+      const w = watching([`--register=${WATCH}`])
+      await w.call()
+      stub.set(true)
+      fs.writeFileSync(path.join(w.repo.root, "b.txt"), "1")
+      await w.call()
+      stub.set(false)
+      await w.call()
+      await w.flush()
+      expect(w.changes()).toEqual([
+        [
+          ["b.txt", 2],
+          ["b.txt", 1]
+        ]
+      ])
+    } finally {
+      stub.restore()
+    }
+  }
+)
+
+test.skipIf(process.platform === "win32")(
   "登録していない間に git が失敗していたら、登録された後の最初の通知で、変更と作成の両方を送る",
   async () => {
     const stub = gitStatusFailure()

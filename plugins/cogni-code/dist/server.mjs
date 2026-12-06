@@ -38020,7 +38020,7 @@ function noPython(systemRoot = process.env.SystemRoot) {
 }
 __name(noPython, "noPython");
 var NO_PYTHON = noPython();
-var PYRIGHT_COMMAND = /^(?:based)?pyright(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com))?$/;
+var PYRIGHT_COMMAND = /^(?:based)?pyright(?:(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com|js))?|\.langserver)$/;
 var PYRIGHT_SCRIPT = /(?:^|[\\/])(?:based)?pyright[\\/](?:.*[\\/])?langserver\.index\.js$/;
 function launchesPyright(word) {
   const lower = word.toLowerCase().replace(/[. ]+$/, "");
@@ -38422,7 +38422,7 @@ function isSameOrUnder(child, parent) {
 }
 __name(isSameOrUnder, "isSameOrUnder");
 var vanishedWorktrees = /* @__PURE__ */ new Map();
-var listing = Promise.resolve();
+var listings = /* @__PURE__ */ new Map();
 async function worktreeAdmins(common) {
   const admins = /* @__PURE__ */ new Map();
   const dir = path.join(common, "worktrees");
@@ -38436,10 +38436,10 @@ async function worktreeAdmins(common) {
     try {
       const admin = path.join(dir, name);
       const pointer = (await fs.readFile(path.join(admin, "gitdir"), "utf8")).replace(/\r?\n$/, "");
-      const stat2 = await fs.stat(admin);
+      const stat2 = await fs.stat(admin, { bigint: true });
       admins.set(
         path.dirname(path.resolve(admin, pointer)),
-        `${name}:${stat2.ino}:${stat2.birthtimeMs}`
+        `${name}:${stat2.ino}:${stat2.birthtimeNs}`
       );
     } catch {
     }
@@ -38447,28 +38447,38 @@ async function worktreeAdmins(common) {
   return admins;
 }
 __name(worktreeAdmins, "worktreeAdmins");
-function listWorktrees(cwd, gitMs) {
-  const run = listing.then(() => listWorktreesNow(cwd, gitMs));
-  listing = run.catch(() => void 0);
+function adminReplaced(before, now) {
+  return before !== void 0 && now !== void 0 && before !== now;
+}
+__name(adminReplaced, "adminReplaced");
+function listWorktrees(cwd, common, gitMs) {
+  const run = (listings.get(common) ?? Promise.resolve()).then(
+    () => listWorktreesNow(cwd, common, gitMs)
+  );
+  listings.set(
+    common,
+    run.catch(() => void 0)
+  );
   return run;
 }
 __name(listWorktrees, "listWorktrees");
-async function listWorktreesNow(cwd, gitMs) {
-  const common = await commonDir(cwd, gitMs);
+async function listWorktreesNow(cwd, common, gitMs) {
   const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
   const listed2 = out.split("\n").filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length));
   const reals = await Promise.all(listed2.map((item) => tryRealpath(item)));
   const admins = await worktreeAdmins(common);
   const adminOf = /* @__PURE__ */ __name((item) => admins.get(path.resolve(item)), "adminOf");
-  for (const [item, seen] of vanishedWorktrees)
-    if (seen.common === common && (!listed2.includes(item) || adminOf(item) !== seen.admin))
-      vanishedWorktrees.delete(item);
+  const vanished = vanishedWorktrees.get(common) ?? /* @__PURE__ */ new Map();
+  vanishedWorktrees.set(common, vanished);
+  for (const [item, admin] of vanished)
+    if (!listed2.includes(item) || adminReplaced(admin, adminOf(item)))
+      vanished.delete(item);
   const paths = [];
   for (const [index, item] of listed2.entries()) {
     const real = reals[index];
-    if (real === void 0 && !vanishedWorktrees.has(item))
-      vanishedWorktrees.set(item, { common, admin: adminOf(item) });
-    if (real !== void 0 && !vanishedWorktrees.has(item)) paths.push(real);
+    if (real === void 0 && !vanished.has(item))
+      vanished.set(item, adminOf(item));
+    if (real !== void 0 && !vanished.has(item)) paths.push(real);
   }
   return paths;
 }
@@ -38545,8 +38555,17 @@ async function isAllowed(root, allowed, gitMs) {
     return void 0;
   }, "skipped");
   const lists = /* @__PURE__ */ new Map();
-  for (const a of allowed)
-    lists.set(a, await listWorktrees(a, gitMs).catch(skipped));
+  const byCommon = /* @__PURE__ */ new Map();
+  for (const a of allowed) {
+    try {
+      const common = await commonDir(a, gitMs);
+      const paths = byCommon.get(common) ?? await listWorktrees(a, common, gitMs);
+      byCommon.set(common, paths);
+      lists.set(a, { common, paths });
+    } catch (e) {
+      skipped(e);
+    }
+  }
   for (const a of allowed) {
     const worktrees = lists.get(a);
     if (worktrees === void 0) continue;
@@ -38558,14 +38577,14 @@ async function isAllowed(root, allowed, gitMs) {
         )
       );
       if (aTop === root) return "trusted";
-      if (worktrees.includes(root) && await commonDir(root, gitMs) === await commonDir(a, gitMs))
+      if (worktrees.paths.includes(root) && await commonDir(root, gitMs) === worktrees.common)
         return "trusted";
     } catch (e) {
       skipped(e);
     }
   }
-  if (timedOut) throw timedOut;
   if (allowed.some((a) => isSameOrUnder(root, a))) return "allowed";
+  if (timedOut) throw timedOut;
   return "denied";
 }
 __name(isAllowed, "isAllowed");
@@ -40587,6 +40606,7 @@ async function listsSameFile(files, file2) {
 __name(listsSameFile, "listsSameFile");
 var CREATED = 1;
 var CHANGED = 2;
+var DELETED = 3;
 function baselineKey(root, definition) {
   return `${root}\0${canonicalDefinition(definition)}`;
 }
@@ -40863,7 +40883,7 @@ var Context = class {
     server.notify(WATCHED_FILES2, {
       changes: all.flatMap((change) => {
         const uri = pathToFileURL2(change.file).href;
-        return afterGap && change.type === CHANGED ? [
+        return afterGap && change.type !== DELETED ? [
           { uri, type: CHANGED },
           { uri, type: CREATED }
         ] : [{ uri, type: change.type }];
