@@ -98,6 +98,67 @@ describe("shimTarget", () => {
     expect(yarn("@IF EXIST", "@IF NOT EXIST")).toBeUndefined()
   })
 
+  test("yarn 1 の形の、どの行に手を加えても、読まない", () => {
+    const lines = YARN_SHIM.split("\r\n")
+    expect(lines).toHaveLength(7)
+    const withLine = (index: number, text: string) =>
+      shimTarget(lines.map((l, i) => (i === index ? text : l)).join("\r\n"))
+    for (const [index, original] of lines.entries()) {
+      // 後ろにコマンドを続ける、別のコマンドにする、字下げを変える、大文字と小文字を変える
+      // 記号だけの行は、大文字と小文字を変えても、同じ行になる
+      for (const changed of [
+        `${original} & calc.exe`,
+        `${original} `,
+        "calc.exe",
+        `  ${original}`,
+        original.trimStart() === original ? ` ${original}` : original.trim(),
+        original.toLowerCase() === original
+          ? original.toUpperCase()
+          : original.toLowerCase()
+      ])
+        if (changed !== original)
+          expect(
+            withLine(index, changed),
+            `${index}: ${changed}`
+          ).toBeUndefined()
+    }
+    // IF を閉じて、別のコマンドを挟む
+    expect(withLine(2, ") & calc.exe & IF 1==1 (")).toBeUndefined()
+    // node とスクリプトの間の空白の数
+    for (const index of [1, 5])
+      for (const spaces of [" ", "   "])
+        expect(
+          withLine(
+            index,
+            lines[index].replace('  "%~dp0\\..', `${spaces}"%~dp0\\..`)
+          )
+        ).toBeUndefined()
+  })
+
+  test("yarn 1 の形の、2つの起動の行に、同じ手を加えても、読まない", () => {
+    const both = (to: string) =>
+      shimTarget(YARN_SHIM.replaceAll("..\\pyright\\langserver.index.js", to))
+    expect(both("..\\x\\y.js")).toBe("..\\x\\y.js")
+    for (const target of [
+      // cmd.exe は、変数を展開する
+      "%APPDATA%\\..\\..\\x.js",
+      "!X!\\x.js",
+      // cmd.exe は、Ctrl-Z を改行として読む
+      "..\\pyright\\langserver.index.js\u001acalc.exe\u001arem ",
+      '..\\x.js" & calc.exe & rem "',
+      "..\\x.js^",
+      "C:\\x.js",
+      "\\x.js",
+      "..\\日本語.js"
+    ])
+      expect(both(target), target).toBeUndefined()
+  })
+
+  test("yarn 1 の形の、行の区切りが CR だけなら、読まない", () => {
+    // cmd.exe は、LF までを1行として読む
+    expect(shimTarget(YARN_SHIM.replaceAll("\r\n", "\r"))).toBeUndefined()
+  })
+
   test("npm と pnpm の .cmd から、node で起動するスクリプトの相対パスを読む", () => {
     expect(shimTarget(NPM_SHIM)).toBe("..\\semver\\bin\\semver.js")
     expect(shimTarget(PNPM_SHIM)).toBe("..\\typescript\\bin\\tsc")

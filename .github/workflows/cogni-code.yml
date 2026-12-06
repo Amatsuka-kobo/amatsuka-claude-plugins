@@ -49,4 +49,9 @@ jobs:
           test -n "$version"
           npm install --global "pnpm@$version"
       - run: pnpm install --frozen-lockfile
+      # 一時: #179 の実測。マージの前に消す
+      - if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node plugins/cogni-code/src/testing/win-probe.mjs
       - run: pnpm vitest run plugins/cogni-code

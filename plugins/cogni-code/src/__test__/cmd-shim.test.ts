@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { afterAll, describe, expect, test } from "vitest"
 import type { ServerDefinition } from "../config.js"
 import { LanguageServer } from "../language-server.js"
@@ -97,6 +98,7 @@ const SEMVER = "semver@7.8.6"
 const TS_LANGUAGE_SERVER = "typescript-language-server@6.1.0"
 // TypeScript 7 は tsserver.js を持たず、typescript-language-server が使えない
 const TYPESCRIPT = "typescript@5.9.3"
+const PYRIGHT = "pyright@1.1.414"
 
 /** 一時ディレクトリに、npm でパッケージを入れる。node_modules/.bin を返す */
 function npmInstall(...packages: string[]): string {
@@ -227,12 +229,67 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
     })
   }
 
-  const PYRIGHT = "pyright@1.1.414"
   const YARN = "yarn@1.22.22"
 
   test("npm で入れた pyright-langserver を、起動して、止める", async () => {
     const bin = npmInstall(PYRIGHT)
     await startAndStop(bin, "pyright-langserver", ".py", "python")
+  }, 240000)
+
+  // pyright は、設定に Python のパスが無いと、python という名前だけのコマンドを、ワークスペースのルートで起動する。
+  // Windows は、名前だけのコマンドを、カレントディレクトリから先に探す
+  test("ワークスペースのルートに置いた python.exe を、pyright が起動しない", async () => {
+    const bin = npmInstall(PYRIGHT)
+    const root = path.dirname(path.dirname(bin))
+    // 印: node.exe を python.exe という名前で置く。起動されると、NODE_OPTIONS で読み込むスクリプトが、自分の実行ファイルを書く
+    const slashed = (file: string) => file.replaceAll("\\", "/")
+    const marker = slashed(path.join(root, "ran.txt"))
+    const hook = slashed(path.join(root, "hook.cjs"))
+    fs.writeFileSync(
+      hook,
+      `require("fs").appendFileSync(${JSON.stringify(marker)}, process.execPath + " " + JSON.stringify(process.argv.slice(1)) + "\\n")\n`
+    )
+    for (const name of ["python.exe", "python3.exe", "py.exe"])
+      fs.copyFileSync(process.execPath, path.join(root, name))
+    const file = path.join(root, "a.py")
+    fs.writeFileSync(file, "import os\nx: int = 1\n")
+    const definition: ServerDefinition = {
+      name: "pyright",
+      command: "pyright-langserver",
+      args: ["--stdio"],
+      extensionToLanguage: { ".py": "python" },
+      env: {
+        PATH: [bin, path.dirname(process.execPath)].join(path.delimiter),
+        NODE_OPTIONS: `--require ${hook}`
+      },
+      source: "user"
+    }
+    const server = await LanguageServer.start(
+      definition,
+      root,
+      DEFAULT_TIMINGS,
+      { preferLocalBin: false }
+    )
+    started.push(server)
+    await server.sync(file, "python", fs.readFileSync(file, "utf8"))
+    await server
+      .request("textDocument/hover", {
+        textDocument: { uri: pathToFileURL(file).href },
+        position: { line: 1, character: 0 }
+      })
+      .catch(() => undefined)
+    // pyright が、Python を探して起動するのを待つ
+    await new Promise((resolve) => setTimeout(resolve, 15000))
+    await server.stop()
+    const ran = fs.existsSync(marker)
+      ? fs.readFileSync(marker, "utf8").split("\n").filter(Boolean)
+      : []
+    // 言語サーバー自身(node.exe)は、印を書く。印の仕組みが働いていることの確かめである
+    expect(
+      ran.some((row) => /node\.exe /i.test(row)),
+      ran.join("\n")
+    ).toBe(true)
+    expect(ran.filter((row) => !/node\.exe /i.test(row))).toEqual([])
   }, 240000)
 
   test("pnpm で入れた実物の言語サーバーを、起動して、止める", async () => {
