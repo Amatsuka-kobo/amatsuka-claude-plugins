@@ -598,6 +598,69 @@ describe("信頼しないリポジトリの設定", () => {
     )
   }, 60_000)
 
+  /** リポジトリと、その外に置いた worktree を作る。worktree の .git ファイルの内容も返す */
+  function repoWithWorktree() {
+    const repo = mkRepo()
+    const wt = path.join(mkdir(), "wt")
+    git(repo, "worktree", "add", "-b", "w", wt)
+    const pointer = fs.readFileSync(path.join(wt, ".git"), "utf8")
+    const inRepo = path.join(repo, "a.ts")
+    fs.writeFileSync(inRepo, "export {}\n")
+    const inWt = path.join(wt, "x.ts")
+    /** 跡地に、同じリポジトリを指す .git ファイルを持つディレクトリを置く。git から見ると、修復した worktree と見分けられない */
+    const plant = () => {
+      fs.mkdirSync(wt)
+      fs.writeFileSync(path.join(wt, ".git"), pointer)
+      fs.writeFileSync(inWt, "export {}\n")
+    }
+    fs.writeFileSync(inWt, "export {}\n")
+    return { repo, wt, inRepo, inWt, plant }
+  }
+
+  test("無くなっていることを見た worktree の跡地は、.git ファイルを置かれても、信頼しない", async () => {
+    const w = repoWithWorktree()
+    expect((await resolveWorkspace(w.inWt, [w.repo], GIT_MS)).trusted).toBe(
+      true
+    )
+    // git worktree remove を使わずに消す。一覧には、パスが残る
+    fs.rmSync(w.wt, RM)
+    // 無くなっている間に、呼び出しがある
+    await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+    w.plant()
+    // 許可ディレクトリの外なので、信頼しなければ、許可されない
+    await expect(resolveWorkspace(w.inWt, [w.repo], GIT_MS)).rejects.toThrow(
+      "許可されていないワークスペース"
+    )
+    // 何度呼んでも、同じである
+    await expect(resolveWorkspace(w.inWt, [w.repo], GIT_MS)).rejects.toThrow(
+      "許可されていないワークスペース"
+    )
+  })
+
+  test("無くなっていることを見た worktree も、prune して作り直せば、信頼する", async () => {
+    const w = repoWithWorktree()
+    fs.rmSync(w.wt, RM)
+    await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+    // 一覧から消して、同じパスに、git で作り直す。git を実行できるのは、利用者である
+    git(w.repo, "worktree", "prune")
+    await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+    git(w.repo, "worktree", "add", "-b", "w2", w.wt)
+    fs.writeFileSync(w.inWt, "export {}\n")
+    expect((await resolveWorkspace(w.inWt, [w.repo], GIT_MS)).trusted).toBe(
+      true
+    )
+  })
+
+  test("限界の記録: 呼び出しの無い間に消えて、跡地に置かれた worktree は、信頼する", async () => {
+    // 無くなっていることを、見ていない。MCP サーバーの起動の前に用意された跡地も、同じである
+    const w = repoWithWorktree()
+    fs.rmSync(w.wt, RM)
+    w.plant()
+    expect((await resolveWorkspace(w.inWt, [w.repo], GIT_MS)).trusted).toBe(
+      true
+    )
+  })
+
   test("消した worktree の跡地に、コミットで届く形(裸のリポジトリの形のディレクトリ)を置いても、リポジトリの外では、信頼しない", async () => {
     const repo = mkRepo()
     const leftover = path.join(mkdir(), "wt")

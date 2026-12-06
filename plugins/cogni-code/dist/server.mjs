@@ -38383,14 +38383,20 @@ function isSameOrUnder(child, parent) {
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 __name(isSameOrUnder, "isSameOrUnder");
+var vanishedWorktrees = /* @__PURE__ */ new Map();
 async function listWorktrees(cwd, gitMs) {
   const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
+  const before = vanishedWorktrees.get(cwd);
+  const vanished = /* @__PURE__ */ new Set();
   const paths = [];
   for (const line2 of out.split("\n")) {
     if (!line2.startsWith("worktree ")) continue;
-    const real = await tryRealpath(line2.slice("worktree ".length));
-    if (real !== void 0) paths.push(real);
+    const listed2 = line2.slice("worktree ".length);
+    const real = await tryRealpath(listed2);
+    if (real === void 0 || before?.has(listed2)) vanished.add(listed2);
+    else paths.push(real);
   }
+  vanishedWorktrees.set(cwd, vanished);
   return paths;
 }
 __name(listWorktrees, "listWorktrees");
@@ -38461,6 +38467,7 @@ __name(resolveWorkspace, "resolveWorkspace");
 async function isAllowed(root, allowed, gitMs) {
   for (const a of allowed) {
     try {
+      const worktrees = await listWorktrees(a, gitMs);
       const aTop = await tryRealpath(
         (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
           /\r?\n$/,
@@ -38468,7 +38475,7 @@ async function isAllowed(root, allowed, gitMs) {
         )
       );
       if (aTop === root) return "trusted";
-      if ((await listWorktrees(a, gitMs)).includes(root) && await commonDir(root, gitMs) === await commonDir(a, gitMs))
+      if (worktrees.includes(root) && await commonDir(root, gitMs) === await commonDir(a, gitMs))
         return "trusted";
     } catch (e) {
       if (!(e instanceof WorkspaceError)) throw e;
@@ -40644,20 +40651,21 @@ var Context = class {
   /**
    * これから開く、git が挙げなかった文書を、作成と変更のどちらで通知するかを決める。
    * 言語サーバーが知らないパスは、作成で通知する。pyright は、無かったファイルを、変更の通知では読み直さない。
-   * 作成の通知で、pyright は、全体を解析し直す。知っているパスは、変更で通知する。
-   * - 最初の呼び出しの後に変わったファイルは、作成にする。変わったかは、inode の変更の時刻(ctime)で見る。
+   * 作成の通知で、pyright は、全体を解析し直す。知っていると言えるパスだけを、変更で通知する。
+   * 変更にするのは、次の全部に当たるときである。
+   * - git から変更を求められた。信頼しないワークスペースと、git の失敗では、知っているかが分からない。
+   *   ディレクトリごとの rename で現れたファイルは、時刻が変わらないので、時刻では決めない
+   * - 最初の呼び出しの後に、変わっていない。変わったかは、inode の変更の時刻(ctime)で見る。
    *   書き込みのほか、rename とリンクでも、chmod などのメタデータの変更でも更新される。作成の時刻は、rename とリンクでは変わらない。
    *   git が見ているファイルにも当てる。sparse checkout の解除などで、git status に挙がらないまま、現れることがある
-   * - git が見ないパス(.gitignore が除外するファイル)は、時刻が古くても、作成にする。
-   *   ディレクトリごとの rename で現れたファイルは、時刻が変わらない。git が見ているパスなら、git が挙げる
-   * - git から求められないとき(信頼しないワークスペース、git の失敗)は、時刻だけで決める。ディレクトリごとの rename は、見落とす
+   * - git が見ているパスである。git が見ないパス(.gitignore が除外するファイル)は、ディレクトリごとの rename で現れても、git が挙げない
    */
   async kindOnOpen(server, file2, firstCall, changesKnown) {
-    const touched = await fs3.stat(file2).then((stat2) => stat2.ctimeMs).catch(() => 0);
+    if (!changesKnown) return CREATED;
+    const touched = await fs3.stat(file2).then((stat2) => stat2.ctimeMs).catch(() => Number.POSITIVE_INFINITY);
     if (touched >= firstCall) return CREATED;
-    if (!changesKnown) return CHANGED;
     const seen = await seenByGit(server.root, file2, this.timings.gitMs);
-    return seen === false ? CREATED : CHANGED;
+    return seen === true ? CHANGED : CREATED;
   }
   /**
    * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。

@@ -147,14 +147,31 @@ function isSameOrUnder(child: string, parent: string): boolean {
 }
 
 /** git worktree list --porcelain の worktree 行を realpath に通して返す。realpath が失敗する行は読み飛ばす */
+/**
+ * 一覧に載ったまま、無くなっていることを見た worktree のパス。git worktree list を実行したディレクトリごとに持つ。
+ * git worktree remove を使わずに消した worktree は、一覧に残る。その跡地に、同じリポジトリを指す .git ファイルを持つ
+ * ディレクトリが置かれると、git から見て、修復した worktree と見分けられない。
+ * このプロセスが、無くなっていることを見たパスは、後で現れても、信頼しない。一覧から消えたら(prune)、忘れる。
+ * 一覧に載せ直せるのは、git を実行できる利用者である。
+ * 呼び出しの無い間に消えて現れたパスと、プロセスの起動の前に用意された跡地は、見分けられない
+ */
+const vanishedWorktrees = new Map<string, Set<string>>()
+
+/** cwd のリポジトリの worktree のうち、信頼できるものの、realpath 済みのパス */
 async function listWorktrees(cwd: string, gitMs: number): Promise<string[]> {
   const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs)
+  const before = vanishedWorktrees.get(cwd)
+  const vanished = new Set<string>()
   const paths: string[] = []
   for (const line of out.split("\n")) {
     if (!line.startsWith("worktree ")) continue
-    const real = await tryRealpath(line.slice("worktree ".length))
-    if (real !== undefined) paths.push(real)
+    const listed = line.slice("worktree ".length)
+    const real = await tryRealpath(listed)
+    if (real === undefined || before?.has(listed)) vanished.add(listed)
+    else paths.push(real)
   }
+  // 今の一覧に無いパスは、ここで忘れる
+  vanishedWorktrees.set(cwd, vanished)
   return paths
 }
 
@@ -259,6 +276,8 @@ async function isAllowed(
   for (const a of allowed) {
     // 許可ディレクトリが git の管理下に無ければ、条件2と3は飛ばす
     try {
+      // worktree の一覧は、どの条件で決まる場合も、先に取る。無くなっている worktree を、見ておく
+      const worktrees = await listWorktrees(a, gitMs)
       // 条件2: 許可ディレクトリを含むリポジトリのトップレベル
       const aTop = await tryRealpath(
         (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
@@ -271,7 +290,7 @@ async function isAllowed(
       // 一覧に載るだけでは足りない。消した worktree の跡地に別のリポジトリが置かれても、一覧にはパスが残る。
       // 共有の確認だけでも足りない。.git ファイルを置けば、別のディレクトリが同じリポジトリを指せる
       if (
-        (await listWorktrees(a, gitMs)).includes(root) &&
+        worktrees.includes(root) &&
         (await commonDir(root, gitMs)) === (await commonDir(a, gitMs))
       )
         return "trusted"

@@ -1223,13 +1223,14 @@ test("追跡済みでも、最初の呼び出しの後に現れたファイル�
   expect(w.changes()).toEqual([[["hidden.txt", 1]]])
 })
 
-test("信頼しないワークスペースでは、git に尋ねず、ファイルの時刻で、通知の種類を決める", async () => {
+test("信頼しないワークスペースでは、git に尋ねず、これから開く文書を、作成として通知する", async () => {
+  // git から変更を求められないので、言語サーバーが、そのパスを知っているかが分からない。
+  // ディレクトリごとの rename で現れたファイルは、時刻が変わらない。時刻が古くても、作成にする
   const session = mkRepo(JSON.stringify({ lspServers: {} }))
   const other = path.join(session.root, "vendor", "other")
   fs.mkdirSync(other, { recursive: true })
   git(other, "init", "-b", "main")
-  // git に尋ねると、old.txt は、git が見ないパスなので、作成になる
-  fs.writeFileSync(path.join(other, ".gitignore"), "old.txt\n")
+  // old.txt は、未追跡で、除外されない。git に尋ねると、git が見ているパスなので、変更になる
   const logPath = path.join(mkdir(), "user.jsonl")
   const c = context(
     roots(async () => [session.root]),
@@ -1245,16 +1246,21 @@ test("信頼しないワークスペースでは、git に尋ねず、ファイ�
   )
   fs.writeFileSync(a, "x")
   fs.writeFileSync(old, "x")
+  fs.mkdirSync(path.join(other, "gen_tmp"))
+  fs.writeFileSync(path.join(other, "gen_tmp", "d.txt"), "x")
+  await sleep(20)
   await openIn(c, a)
   await sleep(20)
   fs.writeFileSync(fresh, "x")
+  fs.renameSync(path.join(other, "gen_tmp"), path.join(other, "gen"))
   await openIn(c, old)
+  await openIn(c, path.join(other, "gen", "d.txt"))
   let server: OpenDocument["server"] | undefined
   await openIn(c, fresh, (doc) => {
     server = doc.server
   })
   await server?.request("test/echo", null)
-  // 最初の呼び出しより前からあるファイルは変更、後に作ったファイルは作成
+  // 最初の呼び出しより前からあるファイルも、ディレクトリごと移したファイルも、後に作ったファイルも、作成
   expect(
     receivedBy(logPath, WATCH).map((params) =>
       (params.changes as { uri: string; type: number }[]).map((change) => [
@@ -1262,7 +1268,11 @@ test("信頼しないワークスペースでは、git に尋ねず、ファイ�
         change.type
       ])
     )
-  ).toEqual([[["old.txt", 2]], [["fresh.txt", 1]]])
+  ).toEqual([
+    [["old.txt", 1]],
+    [[path.join("gen", "d.txt"), 1]],
+    [["fresh.txt", 1]]
+  ])
 })
 
 test("git が見ている、最初の呼び出しより前からあるファイルは、開く前に、変更として通知する", async () => {
