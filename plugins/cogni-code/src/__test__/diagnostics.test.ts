@@ -895,7 +895,16 @@ describe("ほかのファイルが変わった後の push", () => {
     const git = (...args: string[]) =>
       execFileSync(
         "git",
-        ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args],
+        [
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.invalid",
+          // 利用者の設定で署名が有効だと、コミットが止まる
+          "-c",
+          "commit.gpgsign=false",
+          ...args
+        ],
         { cwd: s.root, env, stdio: "ignore" }
       )
     git("add", "-A")
