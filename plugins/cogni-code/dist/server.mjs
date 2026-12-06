@@ -37848,9 +37848,29 @@ function isBareName(command) {
 }
 __name(isBareName, "isBareName");
 var isFixed = /* @__PURE__ */ __name((dir) => /^[A-Za-z]:[\\/]/.test(dir) || /^[\\/]{2}[^\\/]/.test(dir), "isFixed");
+function viaProcCwd(file2) {
+  if (!file2.startsWith("/")) return false;
+  let stack = [];
+  for (const part of file2.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (stack[0] === "proc" || stack[0] === "dev") return true;
+      stack.pop();
+      continue;
+    }
+    stack.push(part);
+    if (stack[0] !== "proc" || stack[1] === void 0) continue;
+    const at = stack[2] === "task" && stack[3] !== void 0 ? 4 : 2;
+    if (stack.length !== at + 1) continue;
+    if (part === "cwd") return true;
+    if (part === "root") stack = [];
+  }
+  return false;
+}
+__name(viaProcCwd, "viaProcCwd");
 function pointsIntoWorkspace(command, windows = process.platform === "win32") {
   if (windows) return !isBareName(command) && !isFixed(command);
-  return command.includes("/") && !command.startsWith("/");
+  return command.includes("/") && (!command.startsWith("/") || viaProcCwd(command));
 }
 __name(pointsIntoWorkspace, "pointsIntoWorkspace");
 var isRegularFile = /* @__PURE__ */ __name((file2) => {
@@ -38254,7 +38274,8 @@ var WorkspaceError = class extends Error {
   }
 };
 function gitCommandFor(platform, pathEnv, isFile) {
-  if (platform !== "win32") return "git";
+  if (platform !== "win32")
+    return gitPathEnv(platform, pathEnv) === "" ? void 0 : "git";
   return findOnPath("git", windowsPathEntries(pathEnv), isFile);
 }
 __name(gitCommandFor, "gitCommandFor");
@@ -38272,10 +38293,17 @@ __name(cachedGitCommand, "cachedGitCommand");
 var gitCommand = cachedGitCommand(
   (pathEnv) => gitCommandFor(process.platform, pathEnv)
 );
+function gitPathEnv(platform, pathEnv) {
+  if (platform === "win32") return void 0;
+  return pathEnv.split(path.posix.delimiter).filter((entry) => entry.startsWith("/") && !viaProcCwd(entry)).join(path.posix.delimiter);
+}
+__name(gitPathEnv, "gitPathEnv");
 function runGit(cwd, args, timeoutMs) {
   const env = { ...process.env };
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k];
   const command = gitCommand(process.env.PATH ?? "");
+  const pathEnv = gitPathEnv(process.platform, process.env.PATH ?? "");
+  if (pathEnv !== void 0) env.PATH = pathEnv;
   if (command === void 0)
     return Promise.reject(
       new WorkspaceError(
@@ -38783,7 +38811,7 @@ var JsonRpcConnection = class {
 };
 
 // src/launch-env.ts
-import { posix, win32 as win322 } from "node:path";
+import { posix as posix2, win32 as win322 } from "node:path";
 function launchEnv(options) {
   const { definitionEnv, processEnv, root, execDir, preferLocalBin, windows } = options;
   const merged = /* @__PURE__ */ new Map();
@@ -38791,13 +38819,13 @@ function launchEnv(options) {
     for (const [name, value2] of Object.entries(source))
       merged.set(windows ? name.toUpperCase() : name, [name, value2]);
   const value = merged.get("PATH")?.[1] ?? "";
-  const paths = windows ? windowsPathEntries(value) : value.split(posix.delimiter).filter((entry) => entry.startsWith("/"));
+  const paths = windows ? windowsPathEntries(value) : value.split(posix2.delimiter).filter((entry) => entry.startsWith("/") && !viaProcCwd(entry));
   if (paths.length === 0) paths.push(execDir);
   if (preferLocalBin)
-    paths.unshift((windows ? win322 : posix).join(root, "node_modules", ".bin"));
+    paths.unshift((windows ? win322 : posix2).join(root, "node_modules", ".bin"));
   merged.delete("PATH");
   const env = Object.fromEntries(merged.values());
-  env.PATH = paths.join(windows ? win322.delimiter : posix.delimiter);
+  env.PATH = paths.join(windows ? win322.delimiter : posix2.delimiter);
   return { searchPath: paths, env };
 }
 __name(launchEnv, "launchEnv");
@@ -40357,6 +40385,20 @@ var Pool = class {
 
 // src/context.ts
 var WATCHED_FILES2 = "workspace/didChangeWatchedFiles";
+async function listsSameFile(files, file2) {
+  const fold = /* @__PURE__ */ __name((name) => name.normalize("NFC").toLowerCase(), "fold");
+  const folded = fold(file2);
+  const candidates = files.filter((candidate) => fold(candidate) === folded);
+  if (candidates.length === 0) return false;
+  const target = await fs3.stat(file2, { bigint: true }).catch(() => void 0);
+  if (!target || target.ino === 0n) return false;
+  for (const candidate of candidates) {
+    const stat2 = await fs3.lstat(candidate, { bigint: true }).catch(() => void 0);
+    if (stat2 && stat2.dev === target.dev && stat2.ino === target.ino) return true;
+  }
+  return false;
+}
+__name(listsSameFile, "listsSameFile");
 var CREATED = 1;
 var CHANGED = 2;
 function baselineKey(root, definition) {
@@ -40462,7 +40504,7 @@ var Context = class {
         const lines = text2.split(/\r\n|\r|\n/);
         const languageId = languageIdOf(server.definition, workspace.file);
         const { files: changed, known: changesKnown } = changesTracked ? await this.notifyChanges(server) : { files: [], known: false };
-        const stale = firstCall !== void 0 && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES2);
+        const stale = firstCall !== void 0 && !server.documentState(workspace.file) && server.hasRegistration(WATCHED_FILES2) && !changed.includes(workspace.file) && !await listsSameFile(changed, workspace.file);
         if (stale) {
           const touched = await fs3.stat(workspace.file).then((stat2) => stat2.ctimeMs).catch(() => 0);
           server.notify(WATCHED_FILES2, {

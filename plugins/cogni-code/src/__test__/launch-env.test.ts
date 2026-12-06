@@ -23,6 +23,16 @@ describe("launchEnv(Linux と macOS)", () => {
     expect(env).toEqual({ PATH: "/usr/bin:/opt/x", HOME: "/home/u" })
   })
 
+  test("PATH から、/proc の cwd を通る要素を除く。カレントディレクトリを指す", () => {
+    const { searchPath } = launchEnv({
+      ...posix,
+      processEnv: {
+        PATH: "/proc/self/cwd/bin:/usr/bin:/proc/thread-self/cwd:/proc/self/root/opt/x"
+      }
+    })
+    expect(searchPath).toEqual(["/usr/bin", "/proc/self/root/opt/x"])
+  })
+
   test("設定の env の PATH が、プロセスの PATH より優先する", () => {
     const { searchPath, env } = launchEnv({
       ...posix,

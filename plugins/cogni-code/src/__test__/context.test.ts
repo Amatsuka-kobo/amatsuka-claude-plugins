@@ -10,6 +10,7 @@ import { Context, type RootsSource } from "../context.js"
 import { AllCandidatesFailedError } from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { WorkspaceError } from "../workspace.js"
+import { CASE_INSENSITIVE } from "./helpers/case.js"
 import { RM } from "./helpers/rm.js"
 
 const FAKE = fileURLToPath(
@@ -875,6 +876,106 @@ test("didChangeWatchedFiles を登録した言語サーバーに、前回の後�
   await w.call()
   await sleep(50)
   expect(w.changes()).toEqual([[["b.txt", 1]]])
+})
+
+// 大文字と小文字を区別しないファイルシステムでは、git の索引の表記と、ディスクの表記が食い違うことがある。
+// git は索引の表記でパスを返し、対象の文書のパスは、ディスクの表記(realpath)である
+test.skipIf(!CASE_INSENSITIVE)(
+  "git の返すパスと、ディスクの表記が、大文字と小文字だけ違っても、対象の文書の変更を、重ねて通知しない",
+  async () => {
+    const w = watching([`--register=${WATCH}`])
+    const old = path.join(w.repo.root, "Dir")
+    fs.mkdirSync(old)
+    fs.writeFileSync(path.join(old, "x.txt"), "one")
+    git(w.repo.root, "add", "-A")
+    git(w.repo.root, "commit", "-m", "x")
+    // ディスクの表記だけを変える。索引は Dir/x.txt のままである
+    fs.renameSync(old, path.join(w.repo.root, "tmp-rename"))
+    fs.renameSync(
+      path.join(w.repo.root, "tmp-rename"),
+      path.join(w.repo.root, "dir")
+    )
+    await w.call()
+    const target = fs.realpathSync.native(
+      path.join(w.repo.root, "dir", "x.txt")
+    )
+    fs.writeFileSync(target, "two")
+    await w.c.withDocument(target, async () => {})
+    await sleep(50)
+    const notified = w
+      .changes()
+      .flat()
+      .filter(([file]) => String(file).toLowerCase().endsWith("x.txt"))
+    expect(notified).toHaveLength(1)
+  }
+)
+
+// git の返したパスを、リンクをたどって対象の文書と比べると、リンクの変更を、リンク先の文書の変更として数えてしまう
+test.skipIf(process.platform === "win32")(
+  "追跡しているシンボリックリンクが変わっても、リンク先の文書を、git が挙げたものとして扱わない",
+  async () => {
+    const w = watching([`--register=${WATCH}`])
+    // 対象の文書は、git が挙げない。リンクだけを、git が挙げる
+    fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "ignored.txt\n")
+    const target = path.join(w.repo.root, "ignored.txt")
+    fs.writeFileSync(target, "one")
+    fs.writeFileSync(path.join(w.repo.root, "other.txt"), "x")
+    await w.call()
+    fs.symlinkSync("ignored.txt", path.join(w.repo.root, "link.txt"))
+    fs.writeFileSync(target, "two")
+    await w.c.withDocument(target, async () => {})
+    await sleep(50)
+    // これから開く文書は、git が挙げていないので、開く前に通知する
+    const notified = w
+      .changes()
+      .flat()
+      .map(([file]) => file)
+    expect(notified).toContain("link.txt")
+    expect(notified).toContain("ignored.txt")
+  }
+)
+
+// 大文字と小文字を区別するファイルシステムでは、名前の大文字と小文字だけが違うリンクを、対象の文書の隣に置ける
+test.skipIf(CASE_INSENSITIVE || process.platform === "win32")(
+  "名前の大文字と小文字だけが違うシンボリックリンクが変わっても、リンク先の文書を、git が挙げたものとして扱わない",
+  async () => {
+    const w = watching([`--register=${WATCH}`])
+    fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "ignored.txt\n")
+    const target = path.join(w.repo.root, "ignored.txt")
+    fs.writeFileSync(target, "one")
+    fs.writeFileSync(path.join(w.repo.root, "other.txt"), "x")
+    await w.call()
+    fs.symlinkSync("ignored.txt", path.join(w.repo.root, "IGNORED.txt"))
+    fs.writeFileSync(target, "two")
+    await w.c.withDocument(target, async () => {})
+    await sleep(50)
+    const notified = w
+      .changes()
+      .flat()
+      .map(([file]) => file)
+    expect(notified).toContain("IGNORED.txt")
+    expect(notified).toContain("ignored.txt")
+  }
+)
+
+// 同じファイルかを、inode だけで比べると、対象の文書へのハードリンクも、同じファイルになる
+test("git が挙げたのが、対象の文書へのハードリンクだけなら、対象の文書を、git が挙げたものとして扱わない", async () => {
+  const w = watching([`--register=${WATCH}`])
+  fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "ignored.txt\n")
+  const target = path.join(w.repo.root, "ignored.txt")
+  fs.writeFileSync(target, "one")
+  fs.writeFileSync(path.join(w.repo.root, "other.txt"), "x")
+  await w.call()
+  fs.linkSync(target, path.join(w.repo.root, "hard.txt"))
+  fs.writeFileSync(target, "two")
+  await w.c.withDocument(target, async () => {})
+  await sleep(50)
+  const notified = w
+    .changes()
+    .flat()
+    .map(([file]) => file)
+  expect(notified).toContain("hard.txt")
+  expect(notified).toContain("ignored.txt")
 })
 
 const STALE_ON_OPEN = [

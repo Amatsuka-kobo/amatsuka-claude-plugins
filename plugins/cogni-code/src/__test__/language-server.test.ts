@@ -358,6 +358,24 @@ describe("起動", () => {
       return { ...e, def: { ...e.def, command: `bin/node${exe}` } }
     }
 
+    test.skipIf(process.platform !== "linux")(
+      "信頼しないワークスペースでは、/proc/self/cwd を通る絶対パスのコマンドも、起動しない",
+      async () => {
+        const e = planted()
+        const err = await startError(
+          startServer(
+            { ...e.def, command: "/proc/self/cwd/bin/node" },
+            e.root,
+            T,
+            { preferLocalBin: false }
+          )
+        )
+        expect(err).toBeInstanceOf(StartError)
+        expect(err.failure).toBe("untrusted-path")
+        expect(e.log()).toEqual([])
+      }
+    )
+
     test("信頼しないワークスペースでは、起動しない", async () => {
       // ユーザーの設定は、承認なしで起動する。リポジトリが、同じパスにファイルを置ける
       const e = planted()

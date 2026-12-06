@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import {
   cachedGitCommand,
   gitCommandFor,
+  gitPathEnv,
   resolveWorkspace,
   runGit,
   WorkspaceError
@@ -332,7 +333,20 @@ describe("gitCommandFor", () => {
 
   test("Linux と macOS では、名前のまま OS に探させる", () => {
     expect(gitCommandFor("linux", "/usr/bin")).toBe("git")
-    expect(gitCommandFor("darwin", "")).toBe("git")
+    expect(gitCommandFor("darwin", "/opt/homebrew/bin:/usr/bin")).toBe("git")
+    // 絶対パスの要素が無ければ、起動しない
+    expect(gitCommandFor("darwin", "")).toBeUndefined()
+    expect(gitCommandFor("linux", ".:bin:")).toBeUndefined()
+    expect(gitPathEnv("linux", ".:/usr/bin::bin:/opt/x")).toBe(
+      "/usr/bin:/opt/x"
+    )
+    expect(gitPathEnv("linux", "/dev/fd/../cwd:/usr/bin")).toBe("/usr/bin")
+    // Windows では、git を絶対パスで起動するので、PATH を変えない。環境変数の名前は Path なので、PATH のキーも加えない
+    expect(gitPathEnv("win32", "C:\\a;rel;")).toBeUndefined()
+    // /proc の cwd を通る要素は、カレントディレクトリを指す
+    expect(
+      gitCommandFor("linux", "/proc/self/cwd:/proc/1/cwd/bin")
+    ).toBeUndefined()
   })
 
   test("Windows では、PATH から探した絶対パスにする", () => {
@@ -405,6 +419,83 @@ describe("cachedGitCommand", () => {
 })
 
 describe("git の探し方", () => {
+  // Linux と macOS は、PATH の空の要素と相対の要素を、カレントディレクトリとして探す。
+  // 最初の git のカレントディレクトリは、問い合わせるファイルのあるディレクトリで、許可を確かめる前である
+  test.skipIf(process.platform === "win32")(
+    "PATH の先頭に空の要素や相対の要素があっても、git を、ファイルのあるディレクトリから探さない",
+    async () => {
+      const repo = mkRepo()
+      const marker = path.join(mkdir(), "MARKER")
+      fs.writeFileSync(
+        path.join(repo, "git"),
+        `#!/bin/sh\necho ran > "${marker}"\nexit 1\n`,
+        { mode: 0o755 }
+      )
+      const file = path.join(repo, "a.ts")
+      const original = process.env.PATH
+      try {
+        for (const lead of ["", "."]) {
+          process.env.PATH = `${lead}${path.delimiter}${original}`
+          expect((await resolveWorkspace(file, [repo], GIT_MS)).root).toBe(repo)
+          expect(fs.existsSync(marker)).toBe(false)
+        }
+      } finally {
+        process.env.PATH = original
+      }
+    }
+  )
+
+  // PATH が空だと、OS は、カレントディレクトリから探す(Linux で実測した)
+  test.skipIf(process.platform === "win32")(
+    "PATH に絶対パスの要素が1つも無ければ、git を起動せずに、エラーにする",
+    async () => {
+      const repo = mkRepo()
+      const marker = path.join(mkdir(), "MARKER")
+      fs.writeFileSync(
+        path.join(repo, "git"),
+        `#!/bin/sh\necho ran > "${marker}"\nexit 1\n`,
+        { mode: 0o755 }
+      )
+      const original = process.env.PATH
+      try {
+        for (const value of ["", ".", `bin${path.delimiter}`]) {
+          process.env.PATH = value
+          await expect(
+            resolveWorkspace(path.join(repo, "a.ts"), [repo], GIT_MS)
+          ).rejects.toThrow("git が PATH に見つからない")
+          expect(fs.existsSync(marker)).toBe(false)
+        }
+      } finally {
+        process.env.PATH = original
+      }
+    }
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "git に渡す PATH も、絶対パスの要素だけにする。git が起動する子プロセスも、カレントディレクトリから探されない",
+    async () => {
+      const repo = mkRepo()
+      const original = process.env.PATH
+      try {
+        process.env.PATH = `.${path.delimiter}${original}${path.delimiter}bin${path.delimiter}`
+        // エイリアスの中のシェルが、git が受け取った PATH を出す
+        const out = await runGit(
+          repo,
+          ["-c", 'alias.p=!printf %s "$PATH"', "p"],
+          GIT_MS
+        )
+        const entries = out.split(path.delimiter)
+        expect(entries.filter((e) => !path.isAbsolute(e))).toEqual([])
+        for (const entry of (original ?? "")
+          .split(path.delimiter)
+          .filter((e) => path.isAbsolute(e)))
+          expect(entries).toContain(entry)
+      } finally {
+        process.env.PATH = original
+      }
+    }
+  )
+
   test("git を、ファイルのあるディレクトリから探さない", async () => {
     // 信頼しないディレクトリが、git と同じ名前の実行ファイルを置いた場合である。
     // Windows は、名前だけのコマンドを、カレントディレクトリからも探す
@@ -421,6 +512,117 @@ describe("git の探し方", () => {
       mainWorktree: repo,
       trusted: true
     })
+  })
+})
+
+describe("信頼しないリポジトリの設定", () => {
+  // 許可を確かめる前に、問い合わせるファイルのあるディレクトリで git を実行する。
+  // リポジトリの設定とフックが、その git に、子プロセスを起動させないことを確かめる。
+  // git のバージョンで変わり得るので、3つの OS のジョブで走らせる。印を書くスクリプトはシェルなので、Windows では飛ばす
+  test.skipIf(process.platform === "win32")(
+    "コマンドを取る設定のキーとフックを全部仕込んでも、許可の前の git は、子プロセスを起動しない",
+    async () => {
+      const allowed = mkdir()
+      const repo = path.join(allowed, "vendor")
+      fs.mkdirSync(repo)
+      git(repo, "init", "-b", "main")
+      const file = path.join(repo, "a.ts")
+      fs.writeFileSync(file, "export {}\n")
+      const marker = path.join(mkdir(), "MARKER")
+      const probe = path.join(mkdir(), "probe.sh")
+      fs.writeFileSync(probe, `#!/bin/sh\necho "$0 $*" >> "${marker}"\n`, {
+        mode: 0o755
+      })
+      const config = path.join(repo, ".git", "config")
+      const quiet = (...args: string[]): boolean => {
+        try {
+          git(repo, ...args)
+          return true
+        } catch {
+          return false
+        }
+      }
+      // git が知っている設定のキーのうち、コマンドを取りそうな名前のものを、全部、印を書くスクリプトにする
+      const keys = git(repo, "help", "--config")
+        .split("\n")
+        .filter((key) =>
+          /command|cmd|program|helper|hook|editor|pager|proxy|fsmonitor|askpass|external|textconv|driver|gpg|ssh|browser|exec|tool|filter|sendmail|credential|process|smudge|clean/i.test(
+            key
+          )
+        )
+        .map((key) => key.replace(/<[^>]*>|\*/g, "x"))
+      expect(keys.length).toBeGreaterThan(50)
+      let written = 0
+      for (const [key, value] of [
+        ...keys.map((key) => [key, probe]),
+        ["core.hooksPath", path.join(repo, ".git", "hooks")],
+        ["alias.rev-parse", `!${probe}`],
+        ["alias.worktree", `!${probe}`]
+      ]) {
+        if (!quiet("config", "-f", config, key, value)) continue
+        // 値の形が合わないキー(真偽値など)は、git がコマンドを止めるので、外す。
+        // status で確かめる。止まるキーが残ると、status が設定のコマンドを起動する前に終わり、このテストが何も検出できなくなる
+        if (quiet("status", "--porcelain")) written++
+        else quiet("config", "-f", config, "--unset", key)
+      }
+      expect(written).toBeGreaterThan(50)
+      for (const hook of [
+        "pre-commit",
+        "post-checkout",
+        "post-index-change",
+        "reference-transaction",
+        "fsmonitor-watchman",
+        "pre-auto-gc"
+      ])
+        fs.copyFileSync(probe, path.join(repo, ".git", "hooks", hook))
+      // 準備の git が起動した分を消す
+      fs.rmSync(marker, { force: true })
+
+      // 許可ディレクトリの下に置いただけのリポジトリ。git status は実行しない
+      expect((await resolveWorkspace(file, [allowed], GIT_MS)).trusted).toBe(
+        false
+      )
+      // 許可ディレクトリの外のリポジトリ。許可を確かめる前の git だけが走る
+      await expect(resolveWorkspace(file, [mkRepo()], GIT_MS)).rejects.toThrow(
+        "許可されていないワークスペース"
+      )
+      expect(fs.existsSync(marker) ? fs.readFileSync(marker, "utf8") : "").toBe(
+        ""
+      )
+    },
+    60_000
+  )
+
+  test("消した worktree の跡地に、コミットで届く形(裸のリポジトリの形のディレクトリ)を置いても、リポジトリの外では、信頼しない", async () => {
+    const repo = mkRepo()
+    const leftover = path.join(mkdir(), "wt")
+    git(repo, "worktree", "add", "-b", "w", leftover)
+    // git worktree remove を使わずに消す。一覧には、パスが残る
+    fs.rmSync(leftover, RM)
+    fs.mkdirSync(leftover)
+    const inner = path.join(leftover, "g")
+    git(leftover, "init", "--bare", "-b", "main", inner)
+    git(
+      leftover,
+      "config",
+      "-f",
+      path.join(inner, "config"),
+      "core.bare",
+      "false"
+    )
+    git(
+      leftover,
+      "config",
+      "-f",
+      path.join(inner, "config"),
+      "core.worktree",
+      ".."
+    )
+    const file = path.join(inner, "x.ts")
+    fs.writeFileSync(file, "export {}\n")
+    await expect(resolveWorkspace(file, [repo], GIT_MS)).rejects.toThrow(
+      "許可されていないワークスペース"
+    )
   })
 })
 

@@ -65,6 +65,30 @@ export type DocumentInfo = {
 }
 
 const WATCHED_FILES = "workspace/didChangeWatchedFiles"
+
+/**
+ * files のどれかが、file と同じファイルか。パスの文字列が一致しなかったときに使う。
+ * git は、索引の表記でパスを返す。大文字と小文字を区別しないファイルシステムでは、ディスクの表記(realpath)と違うことがある。
+ * 大文字と小文字を畳んだパスが同じ候補を、リンクをたどらずに、デバイスと inode の番号で比べる。
+ * realpath で比べると、追跡しているシンボリックリンクの変更を、リンク先の変更として数える
+ */
+async function listsSameFile(files: string[], file: string): Promise<boolean> {
+  // 表記だけが違う候補に絞る。inode だけで比べると、対象の文書へのハードリンクも、同じファイルになる
+  const fold = (name: string) => name.normalize("NFC").toLowerCase()
+  const folded = fold(file)
+  const candidates = files.filter((candidate) => fold(candidate) === folded)
+  if (candidates.length === 0) return false
+  const target = await fs.stat(file, { bigint: true }).catch(() => undefined)
+  // inode の番号を持たないファイルシステムでは、比べられない
+  if (!target || target.ino === 0n) return false
+  for (const candidate of candidates) {
+    const stat = await fs
+      .lstat(candidate, { bigint: true })
+      .catch(() => undefined)
+    if (stat && stat.dev === target.dev && stat.ino === target.ino) return true
+  }
+  return false
+}
 /** FileChangeType の Created と Changed */
 const CREATED = 1
 const CHANGED = 2
@@ -197,8 +221,9 @@ export class Context {
         const stale =
           firstCall !== undefined &&
           !server.documentState(workspace.file) &&
+          server.hasRegistration(WATCHED_FILES) &&
           !changed.includes(workspace.file) &&
-          server.hasRegistration(WATCHED_FILES)
+          !(await listsSameFile(changed, workspace.file))
         if (stale) {
           // 最初の呼び出しの後に変わったファイルは、作成として伝える。pyright は、無かったファイルを、変更の通知では読み直さない。
           // 変わったかは、inode の変更の時刻(ctime)で見る。書き込みのほか、rename とリンクでも、chmod などのメタデータの変更でも更新される。
