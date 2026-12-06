@@ -1298,7 +1298,9 @@ test("信頼しないワークスペースでは、git の状態を取らない"
       CLAUDE_CONFIG_DIR: mkUserDir(
         fakeConfig(logPath, { args: [`--register=${WATCH}`] })
       )
-    }
+    },
+    // 言語サーバーへ直接送る要求を、リクエストの上限(300ミリ秒)で打ち切らない
+    { ...T, requestMs: 10_000 }
   )
   const file = path.join(other, "a.txt")
   fs.writeFileSync(file, "x")
