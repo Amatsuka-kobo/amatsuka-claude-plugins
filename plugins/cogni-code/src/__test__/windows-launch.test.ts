@@ -154,6 +154,74 @@ describe("shimTarget", () => {
       expect(both(target), target).toBeUndefined()
   })
 
+  test("yarn 1 の形に、行を足しても、省いても、入れ替えても、読まない", () => {
+    const lines = YARN_SHIM.split("\r\n")
+    const join = (rows: string[]) => shimTarget(rows.join("\r\n"))
+    // 先頭と末尾に、行を足す
+    expect(join(["@calc.exe", ...lines])).toBeUndefined()
+    expect(join([...lines, "@calc.exe"])).toBeUndefined()
+    expect(join([...lines, "@calc.exe", ""])).toBeUndefined()
+    // 空白だけの行は、空の行ではない。NBSP は、cmd.exe が、コマンドの名前として読む
+    expect(join([...lines, " ", ""])).toBeUndefined()
+    expect(join([...lines, "\u00a0", ""])).toBeUndefined()
+    // 行を1つ省く
+    for (const index of lines.keys())
+      expect(
+        join(lines.filter((_, i) => i !== index)),
+        `${index}`
+      ).toBeUndefined()
+    // 2つの起動の行を入れ替える。隣の node.exe があっても、PATH の node を使う形になる
+    const swapped = [...lines]
+    swapped[1] = lines[5]
+    swapped[5] = lines[1]
+    expect(join(swapped)).toBeUndefined()
+    expect(join([lines[5], ...lines.filter((_, i) => i !== 5)])).toBeUndefined()
+  })
+
+  test("yarn 1 の形の、行の中の語を置き換えても、読まない", () => {
+    const yarn = (from: string, to: string) => {
+      expect(YARN_SHIM.split(from)).toHaveLength(2)
+      return shimTarget(YARN_SHIM.replace(from, to))
+    }
+    // 隣の実行ファイルを、別のものにする
+    expect(
+      yarn('  "%~dp0\\node.exe"  ', '  "%~dp0\\calc.exe"  ')
+    ).toBeUndefined()
+    expect(
+      yarn('  "%~dp0\\node.exe"  ', '  "C:\\Windows\\System32\\calc.exe"  ')
+    ).toBeUndefined()
+    expect(yarn('  "%~dp0\\node.exe"  ', '  "%~dp0node.exe"  ')).toBeUndefined()
+    // PATH から探すコマンドを、別のものにする
+    expect(yarn('  node  "', '  python  "')).toBeUndefined()
+    expect(yarn('  node  "', '  node.exe  "')).toBeUndefined()
+    // 確かめる名前と、起動する名前を、食い違わせる
+    expect(
+      yarn('@IF EXIST "%~dp0\\node.exe"', '@IF EXIST "%~dp0\\nodx.exe"')
+    ).toBeUndefined()
+    expect(
+      yarn('@IF EXIST "%~dp0\\node.exe"', '@IF EXIST "%~dp0\\nodeXexe"')
+    ).toBeUndefined()
+    // スクリプトの基点を、.cmd のあるディレクトリでなくする
+    expect(yarn('.exe"  "%~dp0\\..', '.exe"  "%CD%\\..')).toBeUndefined()
+    expect(yarn('node  "%~dp0\\..', 'node  "%CD%\\..')).toBeUndefined()
+    // 渡す引数を変える。%0 は、.cmd 自身のパスである
+    for (const args of ["%0", "%1", "%* %*", ""]) {
+      expect(yarn(" %*\r\n) ELSE (", ` ${args}\r\n) ELSE (`)).toBeUndefined()
+      // 2つ目の起動の行は、最後の行の1つ前にある
+      const last = YARN_SHIM.lastIndexOf(" %*")
+      expect(
+        shimTarget(`${YARN_SHIM.slice(0, last)} ${args}\r\n)`)
+      ).toBeUndefined()
+    }
+    // 環境変数の行を変える
+    expect(yarn("%PATHEXT:;.JS;=;%", "%PATHEXT:;.EXE;=;%")).toBeUndefined()
+    expect(yarn("@SET PATHEXT=", "@SET PATH=")).toBeUndefined()
+    // スクリプトのパスに、引用符を入れる。cmd.exe では、引数が1つ足される
+    expect(
+      shimTarget(YARN_SHIM.replaceAll("langserver.index.js", 'x.js" "y'))
+    ).toBeUndefined()
+  })
+
   test("yarn 1 の形の、行の区切りが CR だけなら、読まない", () => {
     // cmd.exe は、LF までを1行として読む
     expect(shimTarget(YARN_SHIM.replaceAll("\r\n", "\r"))).toBeUndefined()
@@ -283,7 +351,7 @@ describe("shimTarget", () => {
   })
 
   test("長すぎる行のある .cmd は、読まない", () => {
-    // cmd.exe の1行は、8191文字までである。長さは、UTF-8 のバイトで数える。
+    // cmd.exe の1行は、8191文字までと知られている。長さは、UTF-8 のバイトで数える。
     // cmd.exe が1バイトのコードページで読むと、1バイトが1文字になる
     expect(
       shimTarget(

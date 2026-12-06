@@ -241,10 +241,11 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
     await startAndStop(bin, "pyright-langserver", ".py", "python")
   }, 240000)
 
-  // 今の動きの記録である。直したい動きで、対策は #181 で行う。対策を入れたら、最後の期待を、空の配列にする。
-  // pyright は、設定に Python のパスが無いと、python という名前だけのコマンドを、ワークスペースのルートで起動する。
-  // Windows は、名前だけのコマンドを、カレントディレクトリから先に探す
-  test("今の動き: ワークスペースのルートに置いた python.exe を、pyright が、承認なしで起動する", async () => {
+  // 今の動きの記録である。直したい動きで、対策は #181 で行う。
+  // pyright は、設定に Python のパスが無いと、python という名前だけのコマンドを起動する。
+  // Windows は、名前だけのコマンドを、カレントディレクトリから先に探す。言語サーバーのカレントディレクトリは、ワークスペースのルートである。
+  // 承認の経路は、通さない。承認は、言語サーバーの定義に対するもので、言語サーバーが起動する子プロセスには、及ばない
+  test("今の動き: ワークスペースのルートに置いた python.exe を、pyright が起動する", async () => {
     const bin = npmInstall(PYRIGHT)
     const root = path.dirname(path.dirname(bin))
     // 印: node.exe を python.exe という名前で置く。起動されると、NODE_OPTIONS で読み込むスクリプトが、自分の実行ファイルを書く
@@ -255,7 +256,8 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
       hook,
       `require("fs").appendFileSync(${JSON.stringify(marker)}, process.execPath + " " + JSON.stringify(process.argv.slice(1)) + "\\n")\n`
     )
-    for (const name of ["python.exe", "python3.exe", "py.exe"])
+    const PLANTED = ["python.com", "python.exe", "python3.exe", "py.exe"]
+    for (const name of PLANTED)
       fs.copyFileSync(process.execPath, path.join(root, name))
     const file = path.join(root, "a.py")
     fs.writeFileSync(file, "import os\nx: int = 1\n")
@@ -284,20 +286,30 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
         position: { line: 1, character: 0 }
       })
       .catch(() => undefined)
-    // pyright が、Python を探して起動するのを待つ
-    await new Promise((resolve) => setTimeout(resolve, 15000))
+    const rows = () =>
+      fs.existsSync(marker)
+        ? fs.readFileSync(marker, "utf8").split("\n").filter(Boolean)
+        : []
+    const byNode = (row: string) => /\\node\.exe /i.test(row)
+    // pyright が、Python を探して起動するのを待つ。起動されなければ、上限まで待つ
+    await until(() => rows().some((row) => !byNode(row)), 60000)
     await server.stop()
-    const ran = fs.existsSync(marker)
-      ? fs.readFileSync(marker, "utf8").split("\n").filter(Boolean)
-      : []
+    const ran = rows()
     // 言語サーバー自身(node.exe)は、印を書く。印の仕組みが働いていることの確かめである
+    expect(ran.some(byNode), ran.join("\n")).toBe(true)
+    const planted = ran.filter((row) => !byNode(row))
     expect(
-      ran.some((row) => /node\.exe /i.test(row)),
-      ran.join("\n")
-    ).toBe(true)
-    const planted = ran.filter((row) => !/node\.exe /i.test(row))
-    expect(planted.length, ran.join("\n")).toBeGreaterThan(0)
-    for (const row of planted) expect(row).toMatch(/python\.exe /i)
+      planted.length,
+      `ルートに置いた実行ファイルが、起動されなかった。対策(#181)を入れたのなら、この期待を、0件に変える。印の全体:\n${ran.join("\n")}`
+    ).toBeGreaterThan(0)
+    // 起動されたのは、ルートに置いたものである
+    for (const row of planted)
+      expect(
+        PLANTED.some((name) =>
+          row.toLowerCase().startsWith(path.join(root, name).toLowerCase())
+        ),
+        row
+      ).toBe(true)
   }, 240000)
 
   test("pnpm で入れた実物の言語サーバーを、起動して、止める", async () => {
