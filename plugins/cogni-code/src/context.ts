@@ -335,7 +335,12 @@ export class Context {
         type: change.type
       }))
     })
-    return { files: changes.map((change) => change.file), known: true }
+    // git は、索引の表記でパスを返す。大文字と小文字を区別しないファイルシステムでは、ディスクの表記と違うことがある。
+    // 対象の文書のパス(realpath 済み)と比べられるよう、実体の表記に直す。消えたファイルは、そのまま返す
+    const files = await Promise.all(
+      changes.map((change) => fs.realpath(change.file).catch(() => change.file))
+    )
+    return { files, known: true }
   }
 
   /**

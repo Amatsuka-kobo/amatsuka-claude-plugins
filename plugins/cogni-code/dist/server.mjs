@@ -40589,7 +40589,10 @@ var Context = class {
         type: change.type
       }))
     });
-    return { files: changes.map((change) => change.file), known: true };
+    const files = await Promise.all(
+      changes.map((change) => fs3.realpath(change.file).catch(() => change.file))
+    );
+    return { files, known: true };
   }
   /**
    * 変更の通知を登録しない、通知待ちの言語サーバーのために、前の呼び出しの後にファイルが変わったかを git から求める。
