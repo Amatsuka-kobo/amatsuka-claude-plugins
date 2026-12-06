@@ -24,7 +24,8 @@ const FAKE = fileURLToPath(
 )
 const T: Timings = {
   ...DEFAULT_TIMINGS,
-  startupMs: 2000,
+  // 負荷で、偽の言語サーバーの起動が2秒を超えることがある。起動の上限を確かめるテストは、別の値を渡す
+  startupMs: 20_000,
   requestMs: 1000,
   // Windows では、taskkill の起動に100ミリ秒以上かかる。1段階を、それより十分長くする。停止の時間は、このファイルでは確かめない
   stopStepMs: process.platform === "win32" ? 500 : 100,
@@ -560,16 +561,20 @@ describe("push", () => {
   })
 
   test("2回目の待ちに渡す上限は、1回目に待った分だけ、短くなる", async () => {
-    // 残り時間(500)を、待ち2回分(600)より短くする。2回目の待ちは、残りの200で打ち切る
-    const s = setup([], { ...T, pushBudgetMs: 500 })
+    // 残り時間(5秒)を、待ち2回分(6秒)より短くする。2回目の待ちは、残りの2秒で打ち切る。
+    // 1回目の待ちが、2秒遅れて終わると、2回目の待ちに入らない。余裕を、秒の単位にする
+    const SLOW = { ...T, pushWaitMs: 3000, pushBudgetMs: 5000 }
+    const s = setup([], SLOW)
     const file = s.write("a.txt", "ERR")
     await s.choose(file)
     const r = await s.collect(file)
     expect(r.status).toBe("undetermined")
     expect(r.waits.length).toBeGreaterThanOrEqual(2)
-    expect(r.waits[0]).toBeGreaterThan(T.pushWaitMs - 40)
+    expect(r.waits[0]).toBeGreaterThan(SLOW.pushWaitMs - 40)
     expect(r.waits.at(-1)).toBeGreaterThan(0)
-    expect(r.waits.at(-1)).toBeLessThanOrEqual(500 - T.pushWaitMs + 40)
+    expect(r.waits.at(-1)).toBeLessThanOrEqual(
+      SLOW.pushBudgetMs - SLOW.pushWaitMs + 40
+    )
   })
 
   test("残り時間が1回の待ちより短ければ、残り時間で打ち切る", async () => {
@@ -578,9 +583,11 @@ describe("push", () => {
     await s.choose(file)
     const r = await s.collect(file, 100)
     expect(r.status).toBe("undetermined")
-    // 待ちに渡す上限が、残り時間を超えない
+    // 待ちに渡す上限が、残り時間を超えない。待ちを繰り返しても、上限の合計は、残り時間を超えない。
+    // タイマーが早く起きると、短い2回目の待ちが入る。その分の余裕を持たせる
     expect(r.waits.length).toBeGreaterThan(0)
     expect(Math.max(...r.waits)).toBeLessThanOrEqual(100)
+    expect(r.waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(140)
   })
 
   test("通知の uri がシンボリックリンクを通るパスでも、文書と照合できる", async () => {
@@ -1155,6 +1162,10 @@ describe("prime", () => {
     // 待ちに渡す上限は、pushWaitMs(150)を超えない。開き直して待ち直さない
     expect(result.waits.length).toBeGreaterThan(0)
     expect(Math.max(...result.waits)).toBeLessThanOrEqual(150)
+    // 待ちを繰り返しても、上限の合計は、pushWaitMs を超えない。タイマーが早く起きた分の余裕を持たせる
+    expect(result.waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(
+      190
+    )
     expect(result.budget.remainingMs).toBeLessThanOrEqual(5000 - 130)
     expect(s.received("textDocument/didClose")).toHaveLength(0)
     // 開いたままの文書では、待たない

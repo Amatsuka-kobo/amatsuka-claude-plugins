@@ -24,7 +24,8 @@ const FAKE = fileURLToPath(
 )
 const T: Timings = {
   ...DEFAULT_TIMINGS,
-  startupMs: 2000,
+  // 負荷で、偽の言語サーバーの起動が2秒を超えることがある。起動の上限を確かめるテストは、別の値を渡す
+  startupMs: 20_000,
   requestMs: 1000,
   // Windows では、taskkill の起動に100ミリ秒以上かかる。1段階を、それより十分長くする。停止の時間は、このファイルでは確かめない
   stopStepMs: process.platform === "win32" ? 500 : 100,
@@ -515,7 +516,7 @@ test("結果の合計が上限を超えたら、後のファイルは診断を�
   const COUNT = 64
   const dir = fixedDir(s.root, PATH_CHARS)
   const body = Array(COUNT).fill(LONG_LINE).join("\n")
-  const files = ["a.txt", "b.txt"].map((name) =>
+  const files = ["a.txt", "b.txt", "c.txt"].map((name) =>
     s.write(path.join(dir, name), body)
   )
   expect(files[0]).toHaveLength(PATH_CHARS)
@@ -532,7 +533,10 @@ test("結果の合計が上限を超えたら、後のファイルは診断を�
     PATH_CHARS
   )
   expect(sections[1]).toContain("出力の上限")
-  expect(sections[1].split("\n").slice(1)).toEqual([`  ${files[1]}`])
+  expect(sections[1].split("\n").slice(1)).toEqual([
+    `  ${files[1]}`,
+    `  ${files[2]}`
+  ])
   // 省いたファイルは、言語サーバーに開かせていない
   const log = fs.readFileSync(path.join(s.logDir, "0.jsonl"), "utf8")
   expect(log.split('"textDocument/didOpen"').length - 1).toBe(1)

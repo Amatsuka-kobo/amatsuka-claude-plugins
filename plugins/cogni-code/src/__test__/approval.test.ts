@@ -542,9 +542,9 @@ describe("尋ねる", () => {
       a.check(def({ name: "A" }), MAIN)
     ])
     expect(first).toBe("timed-out")
+    // B のダイアログは、まだ答えていない。B の check が返ったのは、打ち切ったからである。
+    // 打ち切らない製品では、上の Promise.all が終わらず、テストの上限で落ちる
     expect(b).toBe("timed-out")
-    // B のダイアログが終わるのを、待っていない
-    expect(finishedB).toBe(false)
     // 打ち切った後に、B の承認が届く
     release.fire()
     await until(() => finishedB, "B の承認")

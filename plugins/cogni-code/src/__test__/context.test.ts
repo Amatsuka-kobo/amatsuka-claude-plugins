@@ -19,7 +19,8 @@ const FAKE = fileURLToPath(
 )
 const T: Timings = {
   ...DEFAULT_TIMINGS,
-  startupMs: 2000,
+  // 負荷で、偽の言語サーバーの起動が2秒を超えることがある。起動の上限を確かめるテストは、別の値を渡す
+  startupMs: 20_000,
   requestMs: 300,
   // Windows では、taskkill の起動に100ミリ秒以上かかる。1段階を、それより十分長くする。停止の時間は、このファイルでは確かめない
   stopStepMs: process.platform === "win32" ? 500 : 100,
@@ -864,7 +865,9 @@ function watching(args: string[]) {
     roots(async () => [repo.root]),
     {
       CLAUDE_CONFIG_DIR: mkUserDir(fakeConfig(logPath, { args }))
-    }
+    },
+    // flush の要求を、リクエストの上限(300ミリ秒)で打ち切らない
+    { ...T, requestMs: 10_000 }
   )
   const file = mkFile(repo)
   /** 呼び出しを1回行い、登録が届くのを待つ */

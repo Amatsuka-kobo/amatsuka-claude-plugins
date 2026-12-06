@@ -23,7 +23,8 @@ const FAKE = fileURLToPath(
 )
 const T: Timings = {
   ...DEFAULT_TIMINGS,
-  startupMs: 2000,
+  // 負荷で、偽の言語サーバーの起動が2秒を超えることがある。起動の上限を確かめるテストは、別の値を渡す
+  startupMs: 20_000,
   requestMs: 300,
   // Windows では、taskkill の起動に100ミリ秒以上かかる。1段階を、それより十分長くする。停止の時間は、このファイルでは確かめない
   stopStepMs: process.platform === "win32" ? 500 : 100,
@@ -385,7 +386,9 @@ test("サーバーが終了した後の run は、起動し直す", async () => 
 })
 
 test("アイドルのプロセスを停止し、次の run で先頭の候補から試し直す", async () => {
-  const p = pool(IDLE)
+  // アイドルの時間を1秒にして、10秒までに止まることを見る。負荷で数秒遅れても、外れない。
+  // アイドルの判定が十数倍に延びた製品は、10秒では止まらない
+  const p = pool({ ...IDLE, idleMs: 1000 })
   const root = mkdir()
   const marker = path.join(mkdir(), "started.log")
   const candidates = [
@@ -396,8 +399,7 @@ test("アイドルのプロセスを停止し、次の run で先頭の候補か
     fs.readFileSync(marker, "utf8").split("\n").filter(Boolean).length
   const first = await pidOf(p, root, candidates)
   const before = starts()
-  // アイドルの時間(100ミリ秒)の後に止まる。止まらない場合と、秒の単位で遅れる場合を、見分ける
-  await until(() => !isAlive(first), "アイドルでの停止", 1500)
+  await until(() => !isAlive(first), "アイドルでの停止", 10_000)
   const second = await pidOf(p, root, candidates)
   expect(second).not.toBe(first)
   expect(starts()).toBeGreaterThan(before)

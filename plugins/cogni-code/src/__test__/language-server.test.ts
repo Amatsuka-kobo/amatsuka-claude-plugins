@@ -20,7 +20,8 @@ const FAKE = fileURLToPath(
 )
 const T: Timings = {
   ...DEFAULT_TIMINGS,
-  startupMs: 2000,
+  // 負荷で、偽の言語サーバーの起動が2秒を超えることがある。起動の上限を確かめるテストは、別の値を渡す
+  startupMs: 20_000,
   requestMs: 300,
   // Windows では、taskkill の起動に100ミリ秒以上かかる。1段階を、それより十分長くする
   stopStepMs: process.platform === "win32" ? 500 : 100,
@@ -1068,20 +1069,26 @@ describe("リクエストと停止", () => {
   })
 
   test("--hang=shutdown --ignore-exit --ignore-sigterm でも、stop が段階ごとの上限で終わる", async () => {
-    const { server } = await start([
-      "--hang=shutdown",
-      "--ignore-exit",
-      "--ignore-sigterm"
-    ])
+    // 段階の数を、時間で見る。1段階を2秒にして、3段階と4段階の間に、秒の単位の余裕を作る。
+    // Windows では、shutdown の後に強制的に終了する。段階を確かめないので、延ばさない
+    const win = process.platform === "win32"
+    const step = win ? T.stopStepMs : 2000
+    const { server } = await start(
+      ["--hang=shutdown", "--ignore-exit", "--ignore-sigterm"],
+      {},
+      { ...T, stopStepMs: step }
+    )
     const began = Date.now()
     await server.stop()
+    const elapsed = Date.now() - began
     expect(server.hasExited).toBe(true)
-    // 段階ごとの上限で、必ず終わる。負荷で延びる分を見込んで、秒の単位の余裕を持たせる
-    expect(Date.now() - began).toBeLessThan(T.stopStepMs * 4 + 10_000)
-    // shutdown・exit・SIGTERM の3段階を待ち切って、SIGKILL で終了している。
-    // Windows では、shutdown の後に強制的に終了する。段階を、時間では確かめない
-    if (process.platform !== "win32")
-      expect(Date.now() - began).toBeGreaterThanOrEqual(T.stopStepMs * 3 - 20)
+    if (win) {
+      expect(elapsed).toBeLessThan(step * 4 + 10_000)
+      return
+    }
+    // shutdown・exit・SIGTERM の3段階を待ち切って、SIGKILL で終了している。SIGTERM の段階だけが延びても、外れる
+    expect(elapsed).toBeGreaterThanOrEqual(step * 3 - 20)
+    expect(elapsed).toBeLessThan(step * 4)
   })
 
   test("--hang=shutdown --ignore-exit は、SIGTERM の段階で終了する", async () => {

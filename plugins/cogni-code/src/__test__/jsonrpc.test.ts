@@ -279,8 +279,8 @@ describe("close", () => {
     const started = Date.now()
     const err = await conn.request("m", null, 60_000).catch((e: unknown) => e)
     expect(err).toBe(reason)
-    // リクエストの上限(60秒)を待たずに失敗する。半分の時間で見分ける
-    expect(Date.now() - started).toBeLessThan(30_000)
+    // リクエストの上限(60秒)を待たずに失敗する。テストの上限(20秒)より短い時間で見分ける
+    expect(Date.now() - started).toBeLessThan(10_000)
   })
 
   test("close の後の notify は例外にならない", () => {
