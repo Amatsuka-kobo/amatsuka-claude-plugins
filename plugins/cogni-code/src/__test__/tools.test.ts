@@ -26,7 +26,8 @@ const T: Timings = {
   ...DEFAULT_TIMINGS,
   startupMs: 2000,
   requestMs: 1000,
-  stopStepMs: 100,
+  // Windows では、taskkill の起動に100ミリ秒以上かかる。1段階を、それより十分長くする。停止の時間は、このファイルでは確かめない
+  stopStepMs: process.platform === "win32" ? 500 : 100,
   retryDelayMs: 10,
   gitMs: 5000,
   rootsMs: 100,
@@ -482,38 +483,50 @@ test("エラーの文面は、行数と1行の長さを切り詰める", () => {
 
 test("結果の合計が上限を超えたら、後のファイルは診断を取らずに、名前だけを並べる", async () => {
   const s = setup({ user: [{ args: ["--diag=static"] }] })
-  const body = Array(150)
+  // 結果は、診断ごとにファイルのパスを書く。どのファイルで上限を超えるかは、パスの長さで変わる。
+  // 一時ディレクトリのパスの長さは、OS で違う。ディレクトリの名前で、ファイルのパスを、ちょうど200文字にそろえる
+  const PATH_CHARS = 200
+  const pad = PATH_CHARS - s.root.length - "/".length - "/a.txt".length
+  expect(pad).toBeGreaterThan(0)
+  const dir = "p".repeat(pad)
+  fs.mkdirSync(path.join(s.root, dir))
+  // 1件の診断は、パスのほかに、およそ720文字になる。50件で、1ファイルが4万6千文字になる
+  const COUNT = 50
+  const body = Array(COUNT)
     .fill(`ERR ${"z".repeat(600)}`)
     .join("\n")
-  const files = ["a.txt", "b.txt", "c.txt"].map((name) => s.write(name, body))
+  const files = ["a.txt", "b.txt", "c.txt", "d.txt"].map((name) =>
+    s.write(path.join(dir, name), body)
+  )
+  expect(files[0]).toHaveLength(PATH_CHARS)
   const text = await s.run(files)
-  // 合計は、上限を少し超えたところで止まる
-  expect(text.length).toBeGreaterThan(MAX_OUTPUT_CHARS)
-  expect(text.length).toBeLessThan(MAX_OUTPUT_CHARS + 10_000)
   const sections = text.split("\n\n")
-  // 1件目の結果が上限を超えたら、2件目から省く。超えなければ、2件目を最低限の長さまで載せて、3件目から省く。
-  // どちらになるかは、結果に書くパスの長さで変わる
-  const diagnosed = sections.length - 1
-  // 2件目を取るかは、1件目の結果が上限を超えたかで決まる
-  expect(diagnosed).toBe(sections[0].length > MAX_OUTPUT_CHARS ? 1 : 2)
-  // 1件目に載せた診断の長さの合計は、上限を超えない。見出しの行と、末尾の「ほか」の行は数えない
-  const first = sections[0].split("\n")
-  const shown = first.slice(first.findIndex((l) => /^\d+件/.test(l)) + 1, -1)
-  expect(shown.length).toBeGreaterThan(0)
-  expect(shown.reduce((sum, l) => sum + l.length + 1, 0)).toBeLessThanOrEqual(
+  // 1件目は、全部を載せる。2件目は、残りの長さまでを載せる。3件目は、最低限の長さだけを載せて、上限を超える。4件目は、診断を取らない
+  expect(sections).toHaveLength(4)
+  const linesOf = (section: string) => section.split("\n")
+  const [first, second, third] = sections.map(linesOf)
+  expect(first[0]).toBe(files[0])
+  expect(first.some((l) => l.startsWith(`${COUNT}件`))).toBe(true)
+  expect(first.some((l) => /^ほか\d+件/.test(l))).toBe(false)
+  expect(sections[0].length).toBeLessThan(MAX_OUTPUT_CHARS)
+  expect(second[0]).toBe(files[1])
+  expect(second.at(-1)).toMatch(/^ほか\d+件/)
+  expect(sections[0].length + sections[1].length).toBeLessThanOrEqual(
     MAX_OUTPUT_CHARS
   )
-  expect(sections[0].split("\n")[0]).toBe(files[0])
-  expect(sections[0].split("\n").at(-1)).toMatch(/^ほか\d+件/)
-  if (diagnosed === 2) expect(sections[1].split("\n")[0]).toBe(files[1])
-  const skipped = sections.at(-1) ?? ""
+  expect(third[0]).toBe(files[2])
+  expect(third.at(-1)).toMatch(/^ほか\d+件/)
+  // 3件目は、2件目より短い。残りが無いので、最低限の長さだけになる
+  expect(sections[2].length).toBeLessThan(sections[1].length)
+  expect(
+    sections[0].length + sections[1].length + sections[2].length
+  ).toBeGreaterThan(MAX_OUTPUT_CHARS)
+  const skipped = sections[3]
   expect(skipped).toContain("出力の上限")
-  expect(skipped.split("\n").slice(1)).toEqual(
-    files.slice(diagnosed).map((file) => `  ${file}`)
-  )
+  expect(skipped.split("\n").slice(1)).toEqual([`  ${files[3]}`])
   // 省いたファイルは、言語サーバーに開かせていない
   const log = fs.readFileSync(path.join(s.logDir, "0.jsonl"), "utf8")
-  expect(log.split('"textDocument/didOpen"').length - 1).toBe(diagnosed)
+  expect(log.split('"textDocument/didOpen"').length - 1).toBe(3)
 })
 
 test("instructions は、node_modules/.bin の言語サーバーも使うことを書く", () => {

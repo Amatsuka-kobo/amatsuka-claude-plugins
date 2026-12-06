@@ -26,7 +26,8 @@ const T: Timings = {
   ...DEFAULT_TIMINGS,
   startupMs: 2000,
   requestMs: 1000,
-  stopStepMs: 100,
+  // Windows では、taskkill の起動に100ミリ秒以上かかる。1段階を、それより十分長くする。停止の時間は、このファイルでは確かめない
+  stopStepMs: process.platform === "win32" ? 500 : 100,
   retryDelayMs: 10,
   gitMs: 5000,
   rootsMs: 100,
