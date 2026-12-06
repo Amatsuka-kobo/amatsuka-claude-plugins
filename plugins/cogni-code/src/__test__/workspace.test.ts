@@ -713,6 +713,61 @@ describe("信頼しないリポジトリの設定", () => {
     )
   })
 
+  test("prune せずに、add -f で作り直した worktree を、信頼する", async () => {
+    // 管理用のディレクトリは、同じ名前で、作り直される。inode は、使い回されることがある。作成の時刻で見分ける
+    const w = repoWithWorktree()
+    fs.rmSync(w.wt, RM)
+    await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+    git(w.repo, "worktree", "add", "-f", "-b", "w2", w.wt)
+    fs.writeFileSync(w.inWt, "export {}\n")
+    expect((await resolveWorkspace(w.inWt, [w.repo], GIT_MS)).trusted).toBe(
+      true
+    )
+  })
+
+  test("別のパスに作って、元のパスへ git worktree move で移した worktree を、信頼する", async () => {
+    // 管理用のディレクトリの名前は、作ったときのパスの末尾から決まる。元のパスの末尾とは、違う名前になる
+    const w = repoWithWorktree()
+    fs.rmSync(w.wt, RM)
+    await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+    git(w.repo, "worktree", "prune")
+    const other = path.join(mkdir(), "z")
+    git(w.repo, "worktree", "add", "-b", "z", other)
+    git(w.repo, "worktree", "move", other, w.wt)
+    fs.writeFileSync(w.inWt, "export {}\n")
+    expect((await resolveWorkspace(w.inWt, [w.repo], GIT_MS)).trusted).toBe(
+      true
+    )
+  })
+
+  test("許可ディレクトリが linked worktree でも、prune して作り直した worktree を、信頼する", async () => {
+    const w = repoWithWorktree()
+    const wt2 = path.join(mkdir(), "wt2")
+    git(w.repo, "worktree", "add", "-b", "w2", wt2)
+    const inWt2 = path.join(wt2, "y.ts")
+    fs.writeFileSync(inWt2, "export {}\n")
+    fs.rmSync(w.wt, RM)
+    await resolveWorkspace(inWt2, [wt2], GIT_MS)
+    git(w.repo, "worktree", "prune")
+    // prune と作り直しの間に、呼び出しがある
+    await resolveWorkspace(inWt2, [wt2], GIT_MS)
+    git(w.repo, "worktree", "add", "-b", "w3", w.wt)
+    fs.writeFileSync(w.inWt, "export {}\n")
+    expect((await resolveWorkspace(w.inWt, [wt2], GIT_MS)).trusted).toBe(true)
+  })
+
+  test("git worktree move で移している間に、呼び出しがあっても、元のパスへ戻した worktree を、信頼する", async () => {
+    // worktree のディレクトリは、無くならない。記録は、付かない
+    const w = repoWithWorktree()
+    const moved = path.join(mkdir(), "moved")
+    git(w.repo, "worktree", "move", w.wt, moved)
+    await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+    git(w.repo, "worktree", "move", moved, w.wt)
+    expect((await resolveWorkspace(w.inWt, [w.repo], GIT_MS)).trusted).toBe(
+      true
+    )
+  })
+
   test("prune と作り直しの間に、呼び出しが無くても、作り直した worktree を、信頼する", async () => {
     // git worktree prune && git worktree add と、続けて実行する、ふつうの手順である
     const w = repoWithWorktree()
@@ -972,6 +1027,26 @@ describe("許可ディレクトリと git の設定の形", () => {
       }
     }
   )
+
+  test("bare リポジトリの worktree を、消して、prune して作り直したら、信頼する", async () => {
+    // 管理用のディレクトリは、共通ディレクトリ(bare リポジトリそのもの)の下にある。メインの worktree の下の .git ではない
+    const seed = mkRepo()
+    const bare = path.join(mkdir(), "p.git")
+    git(seed, "clone", "--bare", seed, bare)
+    const w1 = path.join(mkdir(), "w1")
+    const w2 = path.join(mkdir(), "w2")
+    git(bare, "worktree", "add", "-b", "b1", w1)
+    git(bare, "worktree", "add", "-b", "b2", w2)
+    const inW1 = path.join(w1, "y.ts")
+    fs.writeFileSync(inW1, "export {}\n")
+    fs.rmSync(w2, RM)
+    await resolveWorkspace(inW1, [w1], GIT_MS)
+    git(bare, "worktree", "prune")
+    git(bare, "worktree", "add", "-b", "b3", w2)
+    const file = path.join(w2, "x.ts")
+    fs.writeFileSync(file, "export {}\n")
+    expect((await resolveWorkspace(file, [w1], GIT_MS)).trusted).toBe(true)
+  })
 
   test("bare リポジトリの worktree 同士は、信頼する", async () => {
     const seed = mkRepo()

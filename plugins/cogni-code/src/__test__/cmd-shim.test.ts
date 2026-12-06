@@ -29,9 +29,15 @@ const npmCli = path.join(
   "npm-cli.js"
 )
 
-type Process = { pid: number; parent: number; commandLine: string }
+/** created は、プロセスが始まった時刻(FILETIME)。pid の使い回しを見分ける */
+type Process = {
+  pid: number
+  parent: number
+  created: number
+  commandLine: string
+}
 
-/** 動いているプロセスの、pid・親の pid・コマンドライン。PowerShell で取る */
+/** 動いているプロセスの、pid・親の pid・始まった時刻・コマンドライン。PowerShell で取る */
 function processes(): Process[] {
   const out = execFileSync(
     path.join(
@@ -45,34 +51,46 @@ function processes(): Process[] {
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }'
+      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToFileTimeUtc()) $($_.CommandLine)" }'
     ],
     { encoding: "utf8", timeout: 60000 }
   )
   const found: Process[] = []
   for (const row of out.split(/\r?\n/)) {
-    const [pid, parent, ...rest] = row.trim().split(" ")
+    const [pid, parent, created, ...rest] = row.trim().split(" ")
     if (!Number.isInteger(Number(pid)) || !Number.isInteger(Number(parent)))
       continue
     found.push({
       pid: Number(pid),
       parent: Number(parent),
+      // 始まった時刻を取れないプロセスは、0にする。どのプロセスの子孫にも、数えない
+      created: Number(created) || 0,
       commandLine: rest.join(" ")
     })
   }
   return found
 }
 
-/** pid のプロセスの、子孫 */
+/**
+ * pid のプロセスの、子孫。親より先に始まったプロセスは、数えない。
+ * Windows は、終了した親の pid を、子の記録に残したまま、その番号を、別のプロセスに使い回す。
+ * 言語サーバーの pid が、winlogon.exe の、終了した親の pid と同じ番号になり、システムのプロセスが、子孫に数えられたことがある
+ */
 function descendants(pid: number): Process[] {
   const all = processes()
+  const root = all.find((p) => p.pid === pid)
+  if (!root) return []
   const found: Process[] = []
-  const queue = [pid]
-  for (let next = queue.shift(); next !== undefined; next = queue.shift())
-    for (const child of all.filter((p) => p.parent === next)) {
+  const queue = [root]
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    const parent = next
+    for (const child of all.filter(
+      (p) => p.parent === parent.pid && p.created >= parent.created
+    )) {
       found.push(child)
-      queue.push(child.pid)
+      queue.push(child)
     }
+  }
   return found
 }
 
