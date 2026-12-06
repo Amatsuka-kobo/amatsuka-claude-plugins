@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events"
-import { describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 import { taskkillCommand, taskkillPath, WindowsTreeKill } from "../tree-kill.js"
 
 describe("taskkillPath", () => {
@@ -53,7 +53,10 @@ class FakeKiller extends EventEmitter {
   }
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+// 時計を止めたテストの後で、時計を戻す
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 /** 偽の言語サーバーのプロセスと、起動した偽の taskkill を持つ */
 function setup(
@@ -134,12 +137,14 @@ describe("WindowsTreeKill", () => {
   })
 
   test("taskkill が上限の時間で終わらなければ、taskkill を止めて、言語サーバーのプロセスだけを止める", async () => {
+    // 時計を止めて、上限の手前と、上限を過ぎた所を、決まった時刻で確かめる
+    vi.useFakeTimers()
     const s = setup({ timeoutMs: 30 })
     s.tree.kill()
-    await sleep(15)
+    vi.advanceTimersByTime(29)
     expect(s.state.killed).toBe(0)
     expect(s.launched[0].killer.killed).toBe(0)
-    await sleep(60)
+    vi.advanceTimersByTime(2)
     expect(s.launched[0].killer.killed).toBe(1)
     expect(s.state.killed).toBe(1)
     // 記録は消えていて、次の試みは taskkill を起動する
@@ -151,10 +156,11 @@ describe("WindowsTreeKill", () => {
   })
 
   test("taskkill が上限の時間より前に終われば、打ち切らない", async () => {
+    vi.useFakeTimers()
     const s = setup({ timeoutMs: 30 })
     s.tree.kill()
     s.launched[0].killer.emit("exit", 0)
-    await sleep(60)
+    vi.advanceTimersByTime(1000)
     expect(s.launched[0].killer.killed).toBe(0)
     expect(s.state.killed).toBe(0)
   })

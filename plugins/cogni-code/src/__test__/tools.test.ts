@@ -24,9 +24,11 @@ const FAKE = fileURLToPath(
 )
 const T: Timings = {
   ...DEFAULT_TIMINGS,
-  startupMs: 2000,
+  // 負荷で、偽の言語サーバーの起動が2秒を超えることがある。起動の上限を確かめるテストは、別の値を渡す
+  startupMs: 20_000,
   requestMs: 1000,
-  stopStepMs: 100,
+  // Windows では、taskkill の起動に100ミリ秒以上かかる。1段階を、それより十分長くする。停止の時間は、このファイルでは確かめない
+  stopStepMs: process.platform === "win32" ? 500 : 100,
   retryDelayMs: 10,
   gitMs: 5000,
   rootsMs: 100,
@@ -480,40 +482,87 @@ test("エラーの文面は、行数と1行の長さを切り詰める", () => {
   expect(many.at(-1)).toContain("ほか")
 })
 
+/**
+ * ファイルのパスを、ちょうど chars 文字にそろえるディレクトリを作る。
+ * 結果は、診断ごとにファイルのパスを書く。一時ディレクトリのパスの長さは、OS で違う
+ */
+function fixedDir(root: string, chars: number): string {
+  const pad = chars - root.length - "/".length - "/a.txt".length
+  if (pad <= 0)
+    throw new Error(
+      `一時ディレクトリのパスが長すぎて、ファイルのパスを${chars}文字にそろえられない: ${root}`
+    )
+  const dir = "p".repeat(pad)
+  fs.mkdirSync(path.join(root, dir))
+  return dir
+}
+
+/** 区切りの中の、診断の行の長さの合計。見出しと件数の行と「ほか」の行を除く */
+function diagnosticChars(section: string): number {
+  const lines = section.split("\n")
+  const from = lines.findIndex((l) => /^\d+件/.test(l)) + 1
+  const to = /^ほか\d+件/.test(lines.at(-1) ?? "") ? -1 : undefined
+  return lines.slice(from, to).reduce((sum, l) => sum + l.length + 1, 0)
+}
+
+const LONG_LINE = `ERR ${"z".repeat(600)}`
+
 test("結果の合計が上限を超えたら、後のファイルは診断を取らずに、名前だけを並べる", async () => {
   const s = setup({ user: [{ args: ["--diag=static"] }] })
-  const body = Array(150)
-    .fill(`ERR ${"z".repeat(600)}`)
-    .join("\n")
-  const files = ["a.txt", "b.txt", "c.txt"].map((name) => s.write(name, body))
+  // 1件目の診断の行だけで、上限のすぐ手前になる件数とパスの長さにする。見出しの行を加えると、必ず上限を超える。
+  // 見出しは、ユーザーの設定のパスを含むので、長さが OS で違う。見出しの長さに関わらず、2件目で止まる
+  // 1件の診断は、パスのほかに、およそ724文字になる。パスが213文字で64件なら、59959文字になる
+  const PATH_CHARS = 213
+  const COUNT = 64
+  const dir = fixedDir(s.root, PATH_CHARS)
+  const body = Array(COUNT).fill(LONG_LINE).join("\n")
+  const files = ["a.txt", "b.txt", "c.txt"].map((name) =>
+    s.write(path.join(dir, name), body)
+  )
+  expect(files[0]).toHaveLength(PATH_CHARS)
   const text = await s.run(files)
-  // 合計は、上限を少し超えたところで止まる
-  expect(text.length).toBeGreaterThan(MAX_OUTPUT_CHARS)
-  expect(text.length).toBeLessThan(MAX_OUTPUT_CHARS + 10_000)
   const sections = text.split("\n\n")
-  // 1件目の結果が上限を超えたら、2件目から省く。超えなければ、2件目を最低限の長さまで載せて、3件目から省く。
-  // どちらになるかは、結果に書くパスの長さで変わる
-  const diagnosed = sections.length - 1
-  // 2件目を取るかは、1件目の結果が上限を超えたかで決まる
-  expect(diagnosed).toBe(sections[0].length > MAX_OUTPUT_CHARS ? 1 : 2)
-  // 1件目に載せた診断の長さの合計は、上限を超えない。見出しの行と、末尾の「ほか」の行は数えない
+  expect(sections).toHaveLength(2)
   const first = sections[0].split("\n")
-  const shown = first.slice(first.findIndex((l) => /^\d+件/.test(l)) + 1, -1)
-  expect(shown.length).toBeGreaterThan(0)
-  expect(shown.reduce((sum, l) => sum + l.length + 1, 0)).toBeLessThanOrEqual(
-    MAX_OUTPUT_CHARS
+  expect(first[0]).toBe(files[0])
+  // 1件目は、全部を載せている
+  expect(first).toContain(`${COUNT}件`)
+  // 前提: 診断の行は、上限に収まり、上限との差は、見出しの最初の行(ファイルのパス)より短い
+  expect(diagnosticChars(sections[0])).toBeLessThanOrEqual(MAX_OUTPUT_CHARS)
+  expect(MAX_OUTPUT_CHARS - diagnosticChars(sections[0])).toBeLessThan(
+    PATH_CHARS
   )
-  expect(sections[0].split("\n")[0]).toBe(files[0])
-  expect(sections[0].split("\n").at(-1)).toMatch(/^ほか\d+件/)
-  if (diagnosed === 2) expect(sections[1].split("\n")[0]).toBe(files[1])
-  const skipped = sections.at(-1) ?? ""
-  expect(skipped).toContain("出力の上限")
-  expect(skipped.split("\n").slice(1)).toEqual(
-    files.slice(diagnosed).map((file) => `  ${file}`)
-  )
+  expect(sections[1]).toContain("出力の上限")
+  expect(sections[1].split("\n").slice(1)).toEqual([
+    `  ${files[1]}`,
+    `  ${files[2]}`
+  ])
   // 省いたファイルは、言語サーバーに開かせていない
   const log = fs.readFileSync(path.join(s.logDir, "0.jsonl"), "utf8")
-  expect(log.split('"textDocument/didOpen"').length - 1).toBe(diagnosed)
+  expect(log.split('"textDocument/didOpen"').length - 1).toBe(1)
+})
+
+test("2件目のファイルには、1件目の後の残りの長さまでの診断を載せる", async () => {
+  const s = setup({ user: [{ args: ["--diag=static"] }] })
+  const PATH_CHARS = 200
+  const dir = fixedDir(s.root, PATH_CHARS)
+  // 1件目は、上限の半分ほどを使う。2件目は、1件だけで上限を超える件数にする
+  const files = [
+    s.write(path.join(dir, "a.txt"), Array(30).fill(LONG_LINE).join("\n")),
+    s.write(path.join(dir, "b.txt"), Array(90).fill(LONG_LINE).join("\n"))
+  ]
+  const sections = (await s.run(files)).split("\n\n")
+  expect(sections).toHaveLength(2)
+  expect(sections[0].split("\n")).toContain("30件")
+  const perDiagnostic = diagnosticChars(sections[0]) / 30
+  const second = sections[1].split("\n")
+  expect(second[0]).toBe(files[1])
+  expect(second.at(-1)).toMatch(/^ほか\d+件/)
+  // 残りは、上限から、1件目の区切りの長さを引いた値である。残りに収まる分を載せ、あと1件は入らない
+  const room = MAX_OUTPUT_CHARS - sections[0].length
+  expect(room).toBeGreaterThan(perDiagnostic * 2)
+  expect(diagnosticChars(sections[1])).toBeLessThanOrEqual(room)
+  expect(diagnosticChars(sections[1])).toBeGreaterThan(room - perDiagnostic)
 })
 
 test("instructions は、node_modules/.bin の言語サーバーも使うことを書く", () => {

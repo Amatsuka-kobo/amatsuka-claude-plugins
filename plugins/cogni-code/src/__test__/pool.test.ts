@@ -16,15 +16,18 @@ import {
 } from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { RM } from "./helpers/rm.js"
+import { hasBooted, signal, sleep, until } from "./helpers/wait.js"
 
 const FAKE = fileURLToPath(
   new URL("../testing/fake-language-server.mjs", import.meta.url)
 )
 const T: Timings = {
   ...DEFAULT_TIMINGS,
-  startupMs: 2000,
+  // 負荷で、偽の言語サーバーの起動が2秒を超えることがある。起動の上限を確かめるテストは、別の値を渡す
+  startupMs: 20_000,
   requestMs: 300,
-  stopStepMs: 100,
+  // Windows では、taskkill の起動に100ミリ秒以上かかる。1段階を、それより十分長くする。停止の時間は、このファイルでは確かめない
+  stopStepMs: process.platform === "win32" ? 500 : 100,
   retryDelayMs: 10
 }
 const IDLE: Timings = { ...T, idleMs: 100, idleCheckMs: 20 }
@@ -98,7 +101,6 @@ function def(
   }
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const pidOf = (p: TestPool, root: string, candidates: ServerDefinition[]) =>
   p.run(root, candidates, async (server) => server.pid)
 const isAlive = (pid: number): boolean => {
@@ -145,16 +147,18 @@ test("root が違えば別のプロセスになり、並列に実行する", asy
   const events: string[] = []
   let pidA = 0
   let pidB = 0
+  // A は、B が始まるまで終わらない。並列に実行しないと、B が始まらず、A が上限で終わる
+  const started = signal()
   const first = p.run(mkdir(), candidates, async (server) => {
     pidA = server.pid
     events.push("A start")
-    await sleep(150)
+    await Promise.race([started.promise, sleep(10_000)])
     events.push("A end")
   })
-  await sleep(50)
   const second = p.run(mkdir(), candidates, async (server) => {
     pidB = server.pid
     events.push("B start")
+    started.fire()
   })
   await Promise.all([first, second])
   expect(pidA).not.toBe(pidB)
@@ -164,17 +168,30 @@ test("root が違えば別のプロセスになり、並列に実行する", asy
 })
 
 test("同じ root でも、サーバーが違えば起動を待たせない", async () => {
-  const p = pool()
+  // B の起動が、A の起動の失敗より先に終わることを見る。A の起動の上限を、B の起動より、秒の単位で長くする
+  const p = pool({ ...T, startupMs: 6000 })
   const root = mkdir()
-  // A の起動は上限の2秒まで終わらない
+  // A の起動は上限の6秒まで終わらない
+  const log = path.join(mkdir(), "a.jsonl")
   const slow = p
-    .run(root, [def("a", ["--fail=hang"])], async () => "a")
+    .run(root, [def("a", [`--log=${log}`, "--fail=hang"])], async () => "a")
     .catch((e: unknown) => e)
-  await sleep(50)
-  const began = Date.now()
-  expect(await p.run(root, [def("b")], async () => "b")).toBe("b")
-  expect(Date.now() - began).toBeLessThan(1000)
-  expect(await slow).toBeInstanceOf(AllCandidatesFailedError)
+  await until(() => hasBooted(log), "A の起動")
+  // B は、A の起動の失敗より先に終わる
+  const order: string[] = []
+  const quick = p
+    .run(root, [def("b")], async () => "b")
+    .then((value) => {
+      order.push("b")
+      return value
+    })
+  const failed = slow.then((value) => {
+    order.push("a")
+    return value
+  })
+  expect(await quick).toBe("b")
+  expect(await failed).toBeInstanceOf(AllCandidatesFailedError)
+  expect(order).toEqual(["b", "a"])
 })
 
 test("先頭の候補が起動に失敗したら、次の候補を使う", async () => {
@@ -270,21 +287,24 @@ test("fn の実行中にサーバーが終了したら、その run は ServerEx
 
 test("fn がリクエストを待っていなくても、プロセスが終了したら ServerExitedError で失敗する", async () => {
   const p = pool()
-  const began = Date.now()
+  let finished = false
   const err = await p
     .run(mkdir(), [def("a")], async (server) => {
       server.notify("$/test/exit", null)
       // 通知を待つ処理を模す。リクエストは送らない
-      await sleep(2000)
+      await sleep(5000)
+      finished = true
       return "done"
     })
     .catch((e: unknown) => e)
   expect(err).toBeInstanceOf(ServerExitedError)
-  expect(Date.now() - began).toBeLessThan(1500)
+  // fn が終わるのを待たずに、失敗する
+  expect(finished).toBe(false)
 })
 
 test("候補の切り替え中に stopAll を呼ぶと、すぐに終わり、次の候補を起動しない", async () => {
-  const p = pool()
+  // 起動の上限を長くして、上限を待たずに終わることを、半分の時間で見分ける
+  const p = pool({ ...T, startupMs: 20_000 })
   const marker = path.join(mkdir(), "second.log")
   const hanging = path.join(mkdir(), "first.log")
   const result = p
@@ -297,7 +317,7 @@ test("候補の切り替え中に stopAll を呼ぶと、すぐに終わり、�
       async (server) => server.name
     )
     .catch((e: unknown) => e)
-  await sleep(150)
+  await until(() => hasBooted(hanging), "先頭の候補の起動")
   const firstPid = (
     JSON.parse(fs.readFileSync(hanging, "utf8").split("\n")[0] as string) as {
       boot: { pid: number }
@@ -305,26 +325,29 @@ test("候補の切り替え中に stopAll を呼ぶと、すぐに終わり、�
   ).boot.pid
   const began = Date.now()
   await p.stopAll()
-  // 起動の上限(2秒)を待たずに終わる
-  expect(Date.now() - began).toBeLessThan(1000)
+  // 起動の上限(20秒)を待たずに終わる
+  expect(Date.now() - began).toBeLessThan(10_000)
   expect(await result).toBeInstanceOf(PoolStoppedError)
-  await sleep(300)
+  await until(() => !isAlive(firstPid), "先頭の候補の終了")
+  // 止めた後は、次の候補を起動しない。起動しないことは、待っても確かめきれないので、短く待つだけにする
+  await sleep(100)
   expect(fs.existsSync(marker)).toBe(false)
-  expect(isAlive(firstPid)).toBe(false)
 })
 
 test("最後の候補の起動中に stopAll を呼ぶと、候補の全滅ではなく PoolStoppedError で失敗する", async () => {
   const p = pool()
+  const log = path.join(mkdir(), "only.jsonl")
   const result = p
-    .run(mkdir(), [def("only", ["--fail=hang"])], async () => 1)
+    .run(mkdir(), [def("only", [`--log=${log}`, "--fail=hang"])], async () => 1)
     .catch((e: unknown) => e)
-  await sleep(150)
+  await until(() => hasBooted(log), "候補の起動")
   await p.stopAll()
   expect(await result).toBeInstanceOf(PoolStoppedError)
 })
 
 test("待機中の run も ServerExitedError ですぐに失敗する", async () => {
-  const p = pool()
+  // リクエストの上限を長くして、上限を待たずに失敗することを、半分の時間で見分ける
+  const p = pool({ ...T, requestMs: 10_000 })
   const root = mkdir()
   const candidates = [def("a")]
   const first = p
@@ -343,8 +366,8 @@ test("待機中の run も ServerExitedError ですぐに失敗する", async ()
   await first
   expect(second).toBeInstanceOf(ServerExitedError)
   expect(called).toBe(false)
-  // リクエストの上限(300ms)を待たずに失敗する
-  expect(Date.now() - began).toBeLessThan(250)
+  // リクエストの上限(10秒)を待たずに失敗する
+  expect(Date.now() - began).toBeLessThan(5000)
 })
 
 test("サーバーが終了した後の run は、起動し直す", async () => {
@@ -363,7 +386,9 @@ test("サーバーが終了した後の run は、起動し直す", async () => 
 })
 
 test("アイドルのプロセスを停止し、次の run で先頭の候補から試し直す", async () => {
-  const p = pool(IDLE)
+  // アイドルの時間を1秒にして、10秒までに止まることを見る。負荷で数秒遅れても、外れない。
+  // アイドルの判定が十数倍に延びた製品は、10秒では止まらない
+  const p = pool({ ...IDLE, idleMs: 1000 })
   const root = mkdir()
   const marker = path.join(mkdir(), "started.log")
   const candidates = [
@@ -374,8 +399,7 @@ test("アイドルのプロセスを停止し、次の run で先頭の候補か
     fs.readFileSync(marker, "utf8").split("\n").filter(Boolean).length
   const first = await pidOf(p, root, candidates)
   const before = starts()
-  await sleep(400)
-  expect(isAlive(first)).toBe(false)
+  await until(() => !isAlive(first), "アイドルでの停止", 10_000)
   const second = await pidOf(p, root, candidates)
   expect(second).not.toBe(first)
   expect(starts()).toBeGreaterThan(before)
@@ -651,7 +675,7 @@ test("approve を待つ間に stopAll が呼ばれたら、候補を起動せず
   const p = pool()
   const log = path.join(mkdir(), "a.jsonl")
   let release: (o: ApprovalOutcome) => void = () => {}
-  const { approve } = approver(
+  const { approve, calls } = approver(
     () =>
       new Promise<ApprovalOutcome>((r) => {
         release = r
@@ -660,7 +684,7 @@ test("approve を待つ間に stopAll が呼ばれたら、候補を起動せず
   const running = p
     .run(mkdir(), [def("a", [`--log=${log}`])], async () => 1, { approve })
     .catch((e) => e)
-  await sleep(30)
+  await until(() => calls.length > 0, "承認の問い合わせ")
   await p.stopAll()
   release("approved")
   expect(await running).toBeInstanceOf(PoolStoppedError)
@@ -846,6 +870,8 @@ test("承認を待つ間に予備が終了して選び直すとき、この呼�
     if (d.name === "f") return "approved"
     // 予備を終了させてから答える
     process.kill(spare, "SIGKILL")
+    await until(() => !isAlive(spare), "予備の終了")
+    // 終了を Pool が処理するのを待つ
     await sleep(200)
     return "cancelled"
   })

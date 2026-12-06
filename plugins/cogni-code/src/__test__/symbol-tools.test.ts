@@ -17,9 +17,11 @@ const FAKE = fileURLToPath(
 )
 const T: Timings = {
   ...DEFAULT_TIMINGS,
-  startupMs: 2000,
+  // 負荷で、偽の言語サーバーの起動が2秒を超えることがある。起動の上限を確かめるテストは、別の値を渡す
+  startupMs: 20_000,
   requestMs: 1000,
-  stopStepMs: 100,
+  // Windows では、taskkill の起動に100ミリ秒以上かかる。1段階を、それより十分長くする。停止の時間は、このファイルでは確かめない
+  stopStepMs: process.platform === "win32" ? 500 : 100,
   retryDelayMs: 10,
   gitMs: 5000,
   rootsMs: 100,
@@ -941,10 +943,12 @@ describe("inspect", () => {
 
   test("4つのリクエストを並列に送り、やり直しが無ければ、診断の要求を1回だけ先に送る", async () => {
     const s = setup({
+      // 遅い応答(1.5秒)を、リクエストの上限で打ち切らない
+      timings: { ...T, requestMs: 10_000 },
       args: [
         "--diag=static",
         "--lsp=all",
-        ...FOUR.map((method) => `--slow=${method}:300`)
+        ...FOUR.map((method) => `--slow=${method}:1500`)
       ]
     })
     const file = s.write("a.txt", TEXT)
@@ -953,7 +957,8 @@ describe("inspect", () => {
     const before = s.methods().length
     const began = Date.now()
     await s.tools.inspect(at(file))
-    expect(Date.now() - began).toBeLessThan(900)
+    // 並列なら1.5秒、1件ずつなら6秒かかる。間の時間で見分ける
+    expect(Date.now() - began).toBeLessThan(4000)
     // 落ちたときに、受け取った並びの全体が出る形で表明する
     const methods = s.methods().slice(before)
     expect([methods[0], ...methods.slice(1).sort()]).toEqual([

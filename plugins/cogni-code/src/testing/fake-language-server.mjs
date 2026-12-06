@@ -28,6 +28,12 @@ const log = (entry) => {
 }
 
 if (has("ignore-sigterm")) process.on("SIGTERM", () => {})
+// --log-sigterm: SIGTERM を受け取ったことをログに書いてから、終了する。停止のどの段階で終了したかを、時間でなく、ログで確かめるために使う
+if (has("log-sigterm"))
+  process.on("SIGTERM", () => {
+    log({ signal: "SIGTERM" })
+    process.exit(0)
+  })
 // 書いた直後に終了しても末尾が欠けないよう、同期的に書く
 for (let i = 1; i <= stderrLines; i++) writeSync(2, `line ${i}\n`)
 // 改行の無い長い出力
