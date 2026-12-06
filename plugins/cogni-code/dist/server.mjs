@@ -38451,7 +38451,7 @@ __name(isAllowed, "isAllowed");
 async function stampOf(file2) {
   try {
     const stat2 = await lstat(file2);
-    return `${stat2.mtimeMs}:${stat2.ctimeMs}:${stat2.size}`;
+    return `${stat2.mtimeMs}:${stat2.ctimeMs}`;
   } catch {
     return null;
   }
@@ -40455,8 +40455,6 @@ var Context = class {
   pushBaselines = /* @__PURE__ */ new WeakMap();
   /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
   firstCalls = /* @__PURE__ */ new WeakMap();
-  /** 言語サーバーのプロセスごとの、こちらが開いたことのあるパス。言語サーバーは、これらのパスを知っている */
-  opened = /* @__PURE__ */ new WeakMap();
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   pendingBaselines = /* @__PURE__ */ new Map();
   /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
@@ -40545,12 +40543,6 @@ var Context = class {
               }
             ]
           });
-        let opened = this.opened.get(server);
-        if (!opened) {
-          opened = /* @__PURE__ */ new Set();
-          this.opened.set(server, opened);
-        }
-        opened.add(workspace.file);
         const notified = changed.length > 0 || stale;
         const synced = await server.sync(workspace.file, languageId, text2);
         const sync = { ...synced, sentAny: synced.sentAny || notified };
@@ -40617,19 +40609,20 @@ var Context = class {
   /**
    * これから開く、git が挙げなかった文書を、作成と変更のどちらで通知するかを決める。
    * 言語サーバーが知らないパスは、作成で通知する。pyright は、無かったファイルを、変更の通知では読み直さない。
-   * 知っているパスは、変更で通知する。作成の通知で、pyright は、全体を解析し直す。
-   * - こちらが開いたことのあるパスは、知っている。
-   * - git が見ているパスは、知っている。変わっていれば git が挙げるので、挙げなかったファイルは、起動の時点であった。
-   * - git が見ないパス(.gitignore が除外するファイルなど)は、知っているかが分からない。作成で通知する。
-   * - git から求められないとき(信頼しないワークスペース、git の失敗)は、ファイルの時刻で決める。
-   *   最初の呼び出しの後に変わったファイルを、作成で通知する。ディレクトリごとの rename は、見落とす
+   * 作成の通知で、pyright は、全体を解析し直す。知っているパスは、変更で通知する。
+   * - 最初の呼び出しの後に変わったファイルは、作成にする。変わったかは、inode の変更の時刻(ctime)で見る。
+   *   書き込みのほか、rename とリンクでも、chmod などのメタデータの変更でも更新される。作成の時刻は、rename とリンクでは変わらない。
+   *   git が見ているファイルにも当てる。sparse checkout の解除などで、git status に挙がらないまま、現れることがある
+   * - git が見ないパス(.gitignore が除外するファイル)は、時刻が古くても、作成にする。
+   *   ディレクトリごとの rename で現れたファイルは、時刻が変わらない。git が見ているパスなら、git が挙げる
+   * - git から求められないとき(信頼しないワークスペース、git の失敗)は、時刻だけで決める。ディレクトリごとの rename は、見落とす
    */
   async kindOnOpen(server, file2, firstCall, changesKnown) {
-    if (this.opened.get(server)?.has(file2)) return CHANGED;
-    const seen = changesKnown ? await seenByGit(server.root, file2, this.timings.gitMs) : void 0;
-    if (seen !== void 0) return seen ? CHANGED : CREATED;
     const touched = await fs3.stat(file2).then((stat2) => stat2.ctimeMs).catch(() => 0);
-    return touched >= firstCall ? CREATED : CHANGED;
+    if (touched >= firstCall) return CREATED;
+    if (!changesKnown) return CHANGED;
+    const seen = await seenByGit(server.root, file2, this.timings.gitMs);
+    return seen === false ? CREATED : CHANGED;
   }
   /**
    * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。

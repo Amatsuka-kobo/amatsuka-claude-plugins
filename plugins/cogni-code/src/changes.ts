@@ -18,12 +18,12 @@ export type FileChange = { file: string; type: 1 | 2 | 3 }
 /**
  * ファイルの状態の印を返す。存在しなければ null。
  * 更新の時刻だけでは、時刻を保ったままの書き換え(touch -r、cp -p、rsync -a)を見落とす。
- * inode の変更の時刻(ctime)は、利用者のプログラムからは戻せない。大きさも合わせる
+ * inode の変更の時刻(ctime)は、利用者のプログラムからは戻せない
  */
 async function stampOf(file: string): Promise<string | null> {
   try {
     const stat = await lstat(file)
-    return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`
+    return `${stat.mtimeMs}:${stat.ctimeMs}`
   } catch {
     return null
   }

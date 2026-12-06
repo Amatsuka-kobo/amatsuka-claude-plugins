@@ -1187,20 +1187,40 @@ test("git が見ないディレクトリを、ディレクトリごと移して�
   expect(w.changes()).toEqual([[[path.join("gen", "d.txt"), 1]]])
 })
 
-test("git が見ないファイルを開き直すときは、書き換えていても、変更として通知する", async () => {
-  // 作成の通知で、pyright は、全体を解析し直す。同じパスには、1回だけ送る
+test("開いたことのある、git が見ないファイルを、消して作り直すと、開く前に、作成として通知する", async () => {
+  // 消えた文書には、didClose を送る。pyright は、そのパスを、無いものとして扱う
   const w = watching([`--register=${WATCH}`])
   const root = w.repo.root
   fs.writeFileSync(path.join(root, ".gitignore"), "c.txt\n")
   const dep = path.join(root, "c.txt")
   fs.writeFileSync(dep, "x")
   await w.call()
-  await openIn(w.c, dep, (doc) => doc.server.closeDocument(dep))
+  await openIn(w.c, dep)
+  fs.rmSync(dep)
+  await w.call()
   await sleep(20)
   fs.writeFileSync(dep, "y")
   await openIn(w.c, dep)
   await w.flush()
-  expect(w.changes()).toEqual([[["c.txt", 1]], [["c.txt", 2]]])
+  expect(w.changes()).toEqual([[["c.txt", 1]], [["c.txt", 1]]])
+})
+
+test("追跡済みでも、最初の呼び出しの後に現れたファイルは、開く前に、作成として通知する", async () => {
+  // skip-worktree を立てたファイルは、消しても、作り直しても、git status に挙がらない。sparse checkout の解除でも、同じである
+  const w = watching([`--register=${WATCH}`])
+  const root = w.repo.root
+  const hidden = path.join(root, "hidden.txt")
+  fs.writeFileSync(hidden, "x")
+  git(root, "add", "hidden.txt")
+  git(root, "commit", "-m", "hidden")
+  git(root, "update-index", "--skip-worktree", "hidden.txt")
+  fs.rmSync(hidden)
+  await w.call()
+  await sleep(20)
+  fs.writeFileSync(hidden, "x")
+  await openIn(w.c, hidden)
+  await w.flush()
+  expect(w.changes()).toEqual([[["hidden.txt", 1]]])
 })
 
 test("信頼しないワークスペースでは、git に尋ねず、ファイルの時刻で、通知の種類を決める", async () => {
@@ -1245,9 +1265,8 @@ test("信頼しないワークスペースでは、git に尋ねず、ファイ�
   ).toEqual([[["old.txt", 2]], [["fresh.txt", 1]]])
 })
 
-test("git が見ているファイルは、最初の呼び出しの後に時刻が変わっていても、変更として通知する", async () => {
-  // 追跡済みのファイルと、未追跡で除外されないファイルは、変わっていれば git が挙げる。
-  // 挙げなかったファイルは、言語サーバーの起動の時点で、あった
+test("git が見ている、最初の呼び出しより前からあるファイルは、開く前に、変更として通知する", async () => {
+  // 作成の通知で、pyright は、全体を解析し直す。変わっていないファイルを開くたびに、解析し直させない
   const w = watching([`--register=${WATCH}`])
   const root = w.repo.root
   const tracked = path.join(root, "tracked.txt")
@@ -1256,22 +1275,12 @@ test("git が見ているファイルは、最初の呼び出しの後に時刻�
   git(root, "add", "tracked.txt")
   git(root, "commit", "-m", "tracked")
   fs.writeFileSync(untracked, "x")
-  await w.call()
   await sleep(20)
-  // モードを変えて戻すと、ctime だけが新しくなる。内容も、更新の時刻も、変わらない
-  for (const file of [tracked, untracked]) {
-    fs.chmodSync(file, 0o600)
-    fs.chmodSync(file, 0o644)
-  }
+  await w.call()
   await openIn(w.c, tracked)
   await openIn(w.c, untracked)
   await w.flush()
-  // 未追跡のファイルは、ctime が変わったので、git から求めた変更としても、通知される。どの通知も、変更である
-  const sent = w.changes().flat()
-  expect(new Set(sent.map(([file]) => file))).toEqual(
-    new Set(["tracked.txt", "untracked.txt"])
-  )
-  expect(sent.map(([, type]) => type)).not.toContain(1)
+  expect(w.changes()).toEqual([[["tracked.txt", 2]], [["untracked.txt", 2]]])
 })
 
 test("言語サーバーの最初の呼び出しでは、対象の文書を通知しない", async () => {

@@ -227,15 +227,18 @@ test(".gitignore が除外するパスの変更は挙がらない", async () => 
 })
 
 test("更新の時刻を保ったまま書き換えたファイルも、type 2で挙がる", async () => {
-  // touch -r、cp -p、rsync -a は、更新の時刻を保つ
+  // touch -r、cp -p、rsync -a は、更新の時刻を保つ。inode の変更の時刻(ctime)は、戻せない
   const root = mkRepo()
   for (const name of ["a.txt", "untracked.txt"]) {
+    // write は、更新の時刻を、秒の単位の clock にする。同じ値を渡せば、細かい桁まで、元に戻る
     const file = write(root, name, "before")
-    const { atime, mtime } = fs.statSync(file)
+    const kept = clock
     expect(
       await diff(root, () => {
         fs.writeFileSync(file, "after!")
-        fs.utimesSync(file, atime, mtime)
+        fs.utimesSync(file, kept, kept)
+        // 前提: 更新の時刻は、書き換える前と同じである
+        expect(fs.statSync(file).mtimeMs).toBe(kept * 1000)
       })
     ).toEqual([[name, 2]])
   }
