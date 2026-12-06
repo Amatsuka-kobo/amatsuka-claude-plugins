@@ -37940,12 +37940,21 @@ var PNPM_SHIM = [
   String.raw`  node {2}"%~dp0\\${TARGET}" %\*`,
   String.raw`\)`
 ].map(line);
+var YARN_SHIM = [
+  String.raw`@IF EXIST "%~dp0\\node\.exe" \(`,
+  String.raw`  "%~dp0\\node\.exe" {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\) ELSE \(`,
+  "  @SETLOCAL",
+  String.raw`  @SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  String.raw`  node {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\)`
+].map(line);
 function shimTarget(text2) {
   const lines = text2.split(/\r?\n/);
   while (lines.at(-1) === "") lines.pop();
   if (lines.some((l) => Buffer.byteLength(l, "utf8") > MAX_SHIM_LINE))
     return void 0;
-  for (const shim of [NPM_SHIM, PNPM_SHIM]) {
+  for (const shim of [NPM_SHIM, PNPM_SHIM, YARN_SHIM]) {
     if (shim.length !== lines.length) continue;
     const matches = shim.map((pattern, index) => pattern.exec(lines[index]));
     if (matches.some((match) => match === null)) continue;
@@ -37986,7 +37995,7 @@ function planWindowsLaunch(command, searchPath, root, io = { isFile: isRegularFi
   if (target === void 0)
     return {
       failure: "unsupported-script",
-      detail: `${script} \u306F\u3001npm \u304B pnpm \u304C\u4F5C\u308B\u5F62\u306E .cmd \u3067\u306F\u306A\u3044\u3002.cmd \u3068 .bat \u306F\u3001\u30B7\u30A7\u30EB\u3092\u901A\u3055\u305A\u306B\u8D77\u52D5\u3067\u304D\u306A\u3044\u3002\u6307\u3057\u3066\u3044\u308B\u5B9F\u884C\u30D5\u30A1\u30A4\u30EB\u304B\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u3001\u30B3\u30DE\u30F3\u30C9\u306B\u66F8\u304F`
+      detail: `${script} \u306F\u3001npm\u30FBpnpm\u30FByarn 1 \u304C\u4F5C\u308B\u3001\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u8D77\u52D5\u3059\u308B\u5F62\u306E .cmd \u3067\u306F\u306A\u3044\u3002.cmd \u3068 .bat \u306F\u3001\u30B7\u30A7\u30EB\u3092\u901A\u3055\u305A\u306B\u8D77\u52D5\u3067\u304D\u306A\u3044\u3002\u6307\u3057\u3066\u3044\u308B\u5B9F\u884C\u30D5\u30A1\u30A4\u30EB\u304B\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u3001\u30B3\u30DE\u30F3\u30C9\u306B\u66F8\u304F`
     };
   const dir = win32.dirname(script);
   const beside = win32.join(dir, "node.exe");

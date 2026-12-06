@@ -130,7 +130,9 @@ const NODE_PATH = String.raw`[^"%!^&|<>\u0000-\u001f\u007f-\u009f\u2028\u2029\uf
 
 /**
  * 1行の上限。UTF-8 のバイトで数える。cmd.exe の1行は、8191文字までと知られている。
- * cmd.exe が1バイトのコードページで読むと、1バイトが1文字になる。超えた分がどう実行されるかを、確かめていない
+ * cmd.exe が1バイトのコードページで読むと、1バイトが1文字になる。
+ * Windows のランナーで測った形(% の展開を含まない、括弧の外の @set の行。8000〜20000文字の8通り)では、行は、切られなかった(#179)。
+ * 括弧の中の行と、展開した後の長さは、測っていない。パッケージマネージャーの .cmd の行は、数百バイトである
  */
 const MAX_SHIM_LINE = 4000
 
@@ -177,7 +179,21 @@ const PNPM_SHIM = [
 ].map(line)
 
 /**
- * npm と pnpm が作る .cmd が、node で起動するスクリプトのパスを返す。.cmd のあるディレクトリからの相対である。
+ * yarn 1 が作る .cmd の全体。同じランナーで、yarn 1.22.22 が作ったものである。
+ * yarn 4 は、.cmd を作らない(node_modules の形で入れた場合)
+ */
+const YARN_SHIM = [
+  String.raw`@IF EXIST "%~dp0\\node\.exe" \(`,
+  String.raw`  "%~dp0\\node\.exe" {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\) ELSE \(`,
+  "  @SETLOCAL",
+  String.raw`  @SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  String.raw`  node {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\)`
+].map(line)
+
+/**
+ * npm・pnpm・yarn 1 が作る .cmd が、node で起動するスクリプトのパスを返す。.cmd のあるディレクトリからの相対である。
  * .cmd と .bat は、シェルを通さないと起動できない。シェルを通すと、引数の記号が、別のコマンドとして実行され得る。
  * .cmd を読み、指すスクリプトを、node で直接起動する。
  * .cmd の全体が、実測した形と、行ごとに一致するときだけ返す。1行でも違えば、返さない。空白と BOM も、除かずに照らす。
@@ -188,11 +204,11 @@ export function shimTarget(text: string): string | undefined {
   while (lines.at(-1) === "") lines.pop()
   if (lines.some((l) => Buffer.byteLength(l, "utf8") > MAX_SHIM_LINE))
     return undefined
-  for (const shim of [NPM_SHIM, PNPM_SHIM]) {
+  for (const shim of [NPM_SHIM, PNPM_SHIM, YARN_SHIM]) {
     if (shim.length !== lines.length) continue
     const matches = shim.map((pattern, index) => pattern.exec(lines[index]))
     if (matches.some((match) => match === null)) continue
-    // pnpm の .cmd は、起動の行が2つある。指すスクリプトが食い違えば、返さない
+    // pnpm と yarn の .cmd は、起動の行が2つある。指すスクリプトが食い違えば、返さない
     const targets = new Set(
       matches.flatMap((match) => (match?.[1] === undefined ? [] : [match[1]]))
     )
@@ -229,7 +245,8 @@ export type WindowsLaunch =
  * Windows で、コマンドを起動する実行ファイルと、先頭に足す引数を決める。
  * 名前だけのコマンドは、探す場所から探す。.cmd と .bat は、台本を読んで、指すスクリプトを node で起動する。
  * node は、.cmd の隣の node.exe があればそれを、無ければ、探す場所の node.com か node.exe を使う。
- * .cmd は、PATHEXT で探すので、探す場所に node.cmd があると、それを使う。そこは、合わせない
+ * cmd.exe は、.cmd の中の node を、カレントディレクトリからも、PATHEXT のほかの拡張子(.bat・.cmd など)でも探す。そこは、合わせない。
+ * yarn 1 と pnpm の .cmd は、node を起動する前に、PATHEXT から .JS を外す。それも、合わせない
  */
 export function planWindowsLaunch(
   command: string,
@@ -246,7 +263,7 @@ export function planWindowsLaunch(
     if (found === undefined) return { failure: "not-found", detail: command }
     file = found
   }
-  // Windows は、開く前に、パスの . と .. を畳み、名前の末尾のドットと空白を削ると推定する。畳んだ後の名前で見る
+  // Windows は、起動のときに、パスの最後の名前の末尾のドットと空白を削る(ランナーで実測した)。. と .. を畳んだ後の名前で見る
   const script = win32.resolve(root, file)
   if (!/\.(?:cmd|bat)[. ]*$/i.test(script)) return { file, args: [] }
   const text = io.readText(script)
@@ -255,7 +272,7 @@ export function planWindowsLaunch(
   if (target === undefined)
     return {
       failure: "unsupported-script",
-      detail: `${script} は、npm か pnpm が作る形の .cmd ではない。.cmd と .bat は、シェルを通さずに起動できない。指している実行ファイルかスクリプトを、コマンドに書く`
+      detail: `${script} は、npm・pnpm・yarn 1 が作る、スクリプトを起動する形の .cmd ではない。.cmd と .bat は、シェルを通さずに起動できない。指している実行ファイルかスクリプトを、コマンドに書く`
     }
   const dir = win32.dirname(script)
   const beside = win32.join(dir, "node.exe")
