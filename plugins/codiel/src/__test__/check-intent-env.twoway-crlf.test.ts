@@ -35,10 +35,10 @@ test("ケース 16f: CRLF 改行の ARCHITECTURE は、paths.architecture に挙
     "metatron.config.json",
     JSON.stringify({
       version: 1,
-      paths: { architecture: "arch/MAIN.md" }
+      paths: { architecture: "arch/ARCHITECTURE.md" }
     })
   )
-  write(dir, "arch/MAIN.md", "フォルダの文書\r\n")
+  write(dir, "arch/ARCHITECTURE.md", "フォルダの文書\r\n")
   write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE.replace(/\n/g, "\r\n"))
   const sub = mkdir(dir, "a/b")
   expectTwoWayMatch(sub, "CRLF 改行の正本 + フォルダの文書")
@@ -71,10 +71,10 @@ test("ケース 16f: 正当な Windows 形式のパス区切り(ルート脱出�
     "metatron.config.json",
     JSON.stringify({
       version: 1,
-      paths: { architecture: "docs\\arch\\MAIN.md" }
+      paths: { architecture: "docs\\arch\\ARCHITECTURE.md" }
     })
   )
-  write(dir, "docs/arch/MAIN.md", "フォルダの文書\n")
+  write(dir, "docs/arch/ARCHITECTURE.md", "フォルダの文書\n")
   write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   expectTwoWayMatch(dir, "正当な Windows 形式の区切り")
 
@@ -96,10 +96,10 @@ test("ケース 16f: paths.gotchas を含む設定は警告も解決への影響
     "metatron.config.json",
     JSON.stringify({
       version: 1,
-      paths: { architecture: "arch/MAIN.md", gotchas: "..\\outside.md" }
+      paths: { architecture: "arch/ARCHITECTURE.md", gotchas: "..\\outside.md" }
     })
   )
-  write(dir, "arch/MAIN.md", "フォルダの文書\n")
+  write(dir, "arch/ARCHITECTURE.md", "フォルダの文書\n")
   write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   expectTwoWayMatch(dir, "paths.gotchas の無視")
   expect(loadConfig(dir).warnings, "metatron の警告").toEqual([])
@@ -123,7 +123,10 @@ test("ケース 16f: 壊れた設定・未知の version・型不整合", () => 
   write(
     unknown,
     "metatron.config.json",
-    JSON.stringify({ version: 99, paths: { architecture: "arch/MAIN.md" } })
+    JSON.stringify({
+      version: 99,
+      paths: { architecture: "arch/ARCHITECTURE.md" }
+    })
   )
   expectTwoWayMatch(unknown, "未知の version")
 

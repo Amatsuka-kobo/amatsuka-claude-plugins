@@ -1182,8 +1182,14 @@ function resolveFolderArchitectures(docRoot, raw, warnings) {
   items.forEach((item, index) => {
     const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
     const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
-    if (absolute === null || absolute === root || result.includes(absolute))
+    if (absolute === null) return;
+    if (path2.basename(absolute) !== ARCHITECTURE_PATH) {
+      warnings.push(
+        `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
+      );
       return;
+    }
+    if (absolute === root || result.includes(absolute)) return;
     result.push(absolute);
   });
   return result;
@@ -1205,25 +1211,31 @@ function sameFile(a, b) {
 function migrationWarning(docRoot, folders, warnings) {
   const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
   const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
+  const rootExists = isFileSafe(root);
+  const parts = [];
   const candidates = [];
-  if (isFileSafe(legacy) && !folders.includes(legacy) && !(isFileSafe(root) && sameFile(legacy, root))) {
+  if (isFileSafe(legacy) && !folders.includes(legacy) && ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))) {
     candidates.push(legacy);
+    parts.push(
+      `${LEGACY_ARCHITECTURE_PATH} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002docs/ \u306E\u30D5\u30A9\u30EB\u30C0\u306E\u6587\u66F8\u3068\u3057\u3066\u6B8B\u3059\u306A\u3089 metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u307E\u3059\u3002`
+    );
   }
-  if (!isFileSafe(root)) {
-    for (const folder of folders) {
-      if (isFileSafe(folder) && !candidates.includes(folder))
-        candidates.push(folder);
+  if (!rootExists) {
+    const listed = folders.filter((p) => isFileSafe(p));
+    if (listed.length > 0) {
+      candidates.push(...listed);
+      const names = listed.map((p) => toPosix2(path2.relative(docRoot, p))).join("\u30FB");
+      parts.push(
+        `\u6B63\u672C\u306E ${ARCHITECTURE_PATH} \u304C\u3042\u308A\u307E\u305B\u3093\u3002${names} \u306E\u3046\u3061\u6B63\u672C\u306B\u3059\u308B\u3082\u306E\u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      );
     }
   }
-  if (candidates.length === 0) return;
-  const names = candidates.map((p) => toPosix2(path2.relative(docRoot, p))).join("\u30FB");
-  warnings.push(
-    `ARCHITECTURE \u306E\u6B63\u672C\u306F ${ARCHITECTURE_PATH} \u3067\u3059\u3002${names} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u30D5\u30A9\u30EB\u30C0\u3054\u3068\u306E\u6587\u66F8\u3068\u3057\u3066\u6B8B\u3059\u306A\u3089 metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u307E\u3059\u3002`
-  );
+  if (parts.length > 0) warnings.push(parts.join(""));
+  return candidates.map((p) => toPosix2(path2.relative(docRoot, p)));
 }
 function buildConfig(docRoot, configPath, configExists, folders, warnings) {
   const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
-  migrationWarning(docRoot, folders, warnings);
+  const migrationCandidates = migrationWarning(docRoot, folders, warnings);
   return {
     docRoot,
     configPath,
@@ -1231,6 +1243,7 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings) {
     architecturePath: root,
     architectureRelative: ARCHITECTURE_PATH,
     folderArchitecturePaths: folders,
+    migrationCandidates,
     protectedPaths: [root, ...folders],
     warnings
   };

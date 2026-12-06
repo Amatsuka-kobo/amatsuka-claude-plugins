@@ -168,10 +168,10 @@ test("契約 §14: Windows 形式の区切りを含む paths があっても、�
     "metatron.config.json",
     JSON.stringify({
       version: 1,
-      paths: { architecture: "arch\\MAIN.md" }
+      paths: { architecture: "arch\\ARCHITECTURE.md" }
     })
   )
-  write(dir, "arch/MAIN.md", "フォルダの文書\n")
+  write(dir, "arch/ARCHITECTURE.md", "フォルダの文書\n")
   write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
 
   const out = runScript(dir)
@@ -194,9 +194,12 @@ test("契約 §14: 壊れた設定・未知の version は全項目を既定値�
   write(
     future,
     "metatron.config.json",
-    JSON.stringify({ version: 99, paths: { architecture: "arch/MAIN.md" } })
+    JSON.stringify({
+      version: 99,
+      paths: { architecture: "arch/ARCHITECTURE.md" }
+    })
   )
-  write(future, "arch/MAIN.md", DOMAINS_ARCHITECTURE)
+  write(future, "arch/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   write(future, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   const futureOut = runScript(future)
   expect(futureOut.projectDocs.architecture).toBe(

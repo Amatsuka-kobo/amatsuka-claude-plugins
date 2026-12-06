@@ -29,7 +29,9 @@ Codiel は単体で完結します。技術スタック・ディレクトリ構�
 前提をプロジェクトに持たせたい場合は、ARCHITECTURE を専門に扱う metatron の併用を
 検討してください。ARCHITECTURE は metatron の資産で、読み方と更新の仕方は metatron が伝えます。
 Codiel が使うのは、ARCHITECTURE のドメインマップ(ドメインごとの境界の判定に使う)と、review で
-ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。パスは `metatron.config.json` で変更できます。
+ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。読むのはリポジトリのルートの `ARCHITECTURE.md` だけです。
+metatron 0.6 までのように `docs/ARCHITECTURE.md` などに置いたままだとドメインマップを読めず、ドメインの境界の判定が働きません。
+metatron を併用するときは 0.7.0 以上と組で使い、`/metatron:update` で文書をルートへ移してください。
 
 Codiel は `docs/intents/domains/` に持続層を持ちます。領域ごとに 1 ファイルで、intent をまたいで効き続ける
 意図的な制約と、run で起きた失敗の記録を蓄積します。intent-sync は、今回の run の変更で古くなった

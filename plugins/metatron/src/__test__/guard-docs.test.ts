@@ -73,7 +73,7 @@ function fsIsCaseInsensitive(root: string): boolean {
 
 test("D1: ARCHITECTURE への Write は deny。理由はスキルへ誘導し、CLI 絶対パスを含む", () => {
   const root = project()
-  const r = write(root, path.join(root, "docs/ARCHITECTURE.md"))
+  const r = write(root, path.join(root, "ARCHITECTURE.md"))
   expect(r?.hookEventName).toBe("PreToolUse")
   expect(r?.permissionDecision).toBe("deny")
   const reason = r?.permissionDecisionReason ?? ""
@@ -87,14 +87,12 @@ test("D1: ARCHITECTURE への Write は deny。理由はスキルへ誘導し、
   expect(reason).not.toContain("ADR")
   expect(reason.replaceAll(CLI, "")).not.toMatch(/gotcha/i)
   expect(reason).toContain("/metatron:init")
-  expect(reason).toContain("docs/ARCHITECTURE.md")
+  expect(reason).toContain("ARCHITECTURE.md は metatron の管理下")
 })
 
 test("D3: ARCHITECTURE への NotebookEdit は notebook_path を見て deny", () => {
-  const root = project(
-    '{"version":1,"paths":{"architecture":"docs/ARCH.ipynb"}}'
-  )
-  const r = notebookEdit(root, path.join(root, "docs/ARCH.ipynb"))
+  const root = project('{"version":1}')
+  const r = notebookEdit(root, path.join(root, "ARCHITECTURE.md"))
   expect(r?.permissionDecision).toBe("deny")
   expect(r?.permissionDecisionReason).toContain(SKILL_LINE)
 })
@@ -114,22 +112,18 @@ function notebookEditBoth(
 }
 
 test("D3b: NotebookEdit で file_path が空文字列でも notebook_path が正本なら deny", () => {
-  const root = project(
-    '{"version":1,"paths":{"architecture":"docs/ARCH.ipynb"}}'
-  )
-  const r = notebookEditBoth(root, "", path.join(root, "docs/ARCH.ipynb"))
+  const root = project('{"version":1}')
+  const r = notebookEditBoth(root, "", path.join(root, "ARCHITECTURE.md"))
   expect(r?.permissionDecision).toBe("deny")
   expect(r?.permissionDecisionReason).toContain(SKILL_LINE)
 })
 
 test("D3c: NotebookEdit で file_path が無関係でも notebook_path が正本なら deny", () => {
-  const root = project(
-    '{"version":1,"paths":{"architecture":"docs/ARCH.ipynb"}}'
-  )
+  const root = project('{"version":1}')
   const r = notebookEditBoth(
     root,
     path.join(root, "scratch.ipynb"),
-    path.join(root, "docs/ARCH.ipynb")
+    path.join(root, "ARCHITECTURE.md")
   )
   expect(r?.permissionDecision).toBe("deny")
   expect(r?.permissionDecisionReason).toContain(SKILL_LINE)
@@ -139,7 +133,7 @@ test("D3d: file_path が正本で notebook_path が無関係でも deny(逆方�
   const root = project()
   const r = notebookEditBoth(
     root,
-    path.join(root, "docs/ARCHITECTURE.md"),
+    path.join(root, "ARCHITECTURE.md"),
     path.join(root, "scratch.ipynb")
   )
   expect(r?.permissionDecision).toBe("deny")
@@ -148,7 +142,7 @@ test("D3d: file_path が正本で notebook_path が無関係でも deny(逆方�
   // 片方が GOTCHAS のパスでも、ARCHITECTURE に当たる側で deny する。
   const both = notebookEditBoth(
     root,
-    path.join(root, "docs/ARCHITECTURE.md"),
+    path.join(root, "ARCHITECTURE.md"),
     path.join(root, "docs/GOTCHAS.md")
   )
   expect(both?.permissionDecision).toBe("deny")
@@ -162,14 +156,14 @@ test("D4: 無関係なファイルへの Write は素通し(permissionDecision �
   expect(edit(root, path.join(root, "README.md"))).toBe(null)
 })
 
-test("D5: 設定でパスを変更した正本は変更後のパスが deny される", () => {
+test("D5: paths.architecture に挙げたフォルダの文書は deny される", () => {
   const root = project(
-    '{"version":1,"paths":{"architecture":"internal/ARCH.md"}}'
+    '{"version":1,"paths":{"architecture":"internal/ARCHITECTURE.md"}}'
   )
   expect(
-    write(root, path.join(root, "internal/ARCH.md"))?.permissionDecision
+    write(root, path.join(root, "internal/ARCHITECTURE.md"))?.permissionDecision
   ).toBe("deny")
-  // 既定パスはもはや正本ではないので素通しする。
+  // 挙げていない docs/ARCHITECTURE.md は守らない。
   expect(write(root, path.join(root, "docs/ARCHITECTURE.md"))).toBe(null)
 })
 
@@ -476,7 +470,7 @@ test("D13: 内部エラーは素通し(フェイルオープン。codiel の gua
 test("D14: NFD 表記のパスと NFC 表記の設定値が同一ファイルを指すなら deny", () => {
   // 結合文字を含む名前は NFC と NFD で byte 列が異なる。対象ファイルが未作成だと
   // realpath による実体解決が効かず、生文字列同士の比較になってすり抜ける。
-  const relative = "docs/設計ガイド.md"
+  const relative = "docs/設計ガイド/ARCHITECTURE.md"
   expect(relative.normalize("NFD")).not.toBe(relative.normalize("NFC"))
 
   const root = project(
@@ -552,14 +546,18 @@ test("D26: 正本と paths.architecture に挙げた文書を守り、挙げて�
   const root = project(
     '{"version":1,"paths":{"architecture":["packages/a/ARCHITECTURE.md"]}}'
   )
-  for (const target of ["ARCHITECTURE.md", "packages/a/ARCHITECTURE.md"]) {
-    const result = write(root, path.join(root, target))
-    expect(result?.permissionDecision, target).toBe("deny")
-    // 理由は書こうとした文書を名指す。
-    expect(result?.permissionDecisionReason, target).toContain(
-      `${target} は metatron の管理下`
-    )
-  }
+  const canonical = write(root, path.join(root, "ARCHITECTURE.md"))
+  expect(canonical?.permissionDecision).toBe("deny")
+  expect(canonical?.permissionDecisionReason).toContain(
+    "ARCHITECTURE.md は metatron の管理下"
+  )
+  // フォルダの文書は、まだ更新の手順が無いことを伝え、スキルへは誘導しない。
+  const folder = write(root, path.join(root, "packages/a/ARCHITECTURE.md"))
+  expect(folder?.permissionDecision).toBe("deny")
+  expect(folder?.permissionDecisionReason).toContain(
+    "packages/a/ARCHITECTURE.md は paths.architecture に挙げた"
+  )
+  expect(folder?.permissionDecisionReason).not.toContain(SKILL_LINE)
   expect(write(root, path.join(root, "docs/ARCHITECTURE.md"))).toBe(null)
 
   // 設定が無くても正本は守る。

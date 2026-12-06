@@ -244,18 +244,27 @@ test("I10: 移行が要らなければ画面への表示は出さない", () => 
 test("I11: paths.architecture に空白を含むパスを挙げても、案内の対象は正本のルートの ARCHITECTURE.md だけ", () => {
   const root = project({
     "ARCHITECTURE.md": ARCH,
-    "my docs/ARCH.md": ARCH,
+    "my docs/ARCHITECTURE.md": ARCH,
     "CLAUDE.md": "# P\n"
   })
   write(
     root,
     "metatron.config.json",
-    '{"version":1,"paths":{"architecture":"my docs/ARCH.md"}}'
+    '{"version":1,"paths":{"architecture":"my docs/ARCHITECTURE.md"}}'
   )
   const content = mustInject(root)
   expect(content).toContain("CLAUDE.md に @ARCHITECTURE.md が無く")
   expect(content).not.toContain("空白か制御文字")
-  expect(content).not.toContain("my docs/ARCH.md")
+  expect(content).not.toContain("my docs/ARCHITECTURE.md")
+})
+
+test("I15: 正本が無く移す候補があるときは、init でなく update での移動を案内する", () => {
+  const root = project({ "docs/ARCHITECTURE.md": ARCH })
+  const content = mustInject(root)
+  expect(content).toContain(
+    "新しく作らず、docs/ARCHITECTURE.md を `/metatron:update` で移す"
+  )
+  expect(content).not.toContain("`/metatron:init` で作成する")
 })
 
 test("I14: ADR・GOTCHAS の記録を促す案内を出さない(GOTCHAS の文書が残っていても)", () => {

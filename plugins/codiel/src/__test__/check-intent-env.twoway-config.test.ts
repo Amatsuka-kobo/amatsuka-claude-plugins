@@ -75,7 +75,7 @@ test("ケース 16f: サブディレクトリから実行し祖先に metatron.c
     "metatron.config.json",
     JSON.stringify({
       version: 1,
-      paths: { architecture: "arch/MAIN.md" }
+      paths: { architecture: "arch/ARCHITECTURE.md" }
     })
   )
   const sub = mkdir(dir, "a/b")

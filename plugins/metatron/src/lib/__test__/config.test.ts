@@ -69,7 +69,7 @@ test("C2: paths.architecture はフォルダごとの文書の一覧になり、
   const dir = mkTmp()
   writeConfig(dir, {
     version: 1,
-    paths: { architecture: "documents/ARCH.md" }
+    paths: { architecture: "documents/ARCHITECTURE.md" }
   })
   const cfg = loadConfig(dir)
 
@@ -77,11 +77,11 @@ test("C2: paths.architecture はフォルダごとの文書の一覧になり、
   expect(cfg.configExists).toBe(true)
   expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
   expect(cfg.folderArchitecturePaths).toStrictEqual([
-    path.join(dir, "documents", "ARCH.md")
+    path.join(dir, "documents", "ARCHITECTURE.md")
   ])
   expect(cfg.protectedPaths).toStrictEqual([
     path.join(dir, "ARCHITECTURE.md"),
-    path.join(dir, "documents", "ARCH.md")
+    path.join(dir, "documents", "ARCHITECTURE.md")
   ])
   expect(cfg.warnings).toStrictEqual([])
 })
@@ -125,7 +125,7 @@ test("C4: 未知の version → 全項目既定値 + 警告", () => {
   const dir = mkTmp()
   writeConfig(dir, {
     version: 99,
-    paths: { architecture: "documents/ARCH.md" }
+    paths: { architecture: "documents/ARCHITECTURE.md" }
   })
   const cfg = loadConfig(dir)
 
@@ -181,14 +181,19 @@ test("C7: サブディレクトリから実行 → 最も近い祖先の設定�
   const root = mkTmp()
   const mid = mkSub(root, "a")
   const leaf = mkSub(root, "a", "b")
-  writeConfig(root, { version: 1, paths: { architecture: "ROOT.md" } })
-  writeConfig(mid, { version: 1, paths: { architecture: "MID.md" } })
+  writeConfig(root, {
+    version: 1,
+    paths: { architecture: "r/ARCHITECTURE.md" }
+  })
+  writeConfig(mid, { version: 1, paths: { architecture: "m/ARCHITECTURE.md" } })
 
   expect(findDocRoot(leaf)).toBe(mid)
   const cfg = loadConfig(leaf)
   expect(cfg.docRoot).toBe(mid)
   expect(cfg.architecturePath).toBe(path.join(mid, "ARCHITECTURE.md"))
-  expect(cfg.folderArchitecturePaths).toStrictEqual([path.join(mid, "MID.md")])
+  expect(cfg.folderArchitecturePaths).toStrictEqual([
+    path.join(mid, "m/ARCHITECTURE.md")
+  ])
 })
 
 test("C8: 設定無し + git リポジトリ → リポジトリルートが基準になる", () => {
@@ -232,12 +237,12 @@ test("C11: $schema キーを含む設定 → 未知キーとして無視され�
     $schema: "https://example.com/metatron.schema.json",
     version: 1,
     unknownTopLevel: { nested: true },
-    paths: { architecture: "docs/A.md", unknownPathKey: "x" }
+    paths: { architecture: "docs/a/ARCHITECTURE.md", unknownPathKey: "x" }
   })
   const cfg = loadConfig(dir)
 
   expect(cfg.folderArchitecturePaths).toStrictEqual([
-    path.join(dir, "docs/A.md")
+    path.join(dir, "docs/a/ARCHITECTURE.md")
   ])
   expect(cfg.warnings).toStrictEqual([])
 })
@@ -246,12 +251,12 @@ test("C14: 廃止した paths.gotchas は未知キーとして警告なしで無
   const dir = mkTmp()
   writeConfig(dir, {
     version: 1,
-    paths: { architecture: "docs/A.md", gotchas: "docs/G.md" }
+    paths: { architecture: "docs/a/ARCHITECTURE.md", gotchas: "docs/G.md" }
   })
   const cfg = loadConfig(dir)
 
   expect(cfg.folderArchitecturePaths).toStrictEqual([
-    path.join(dir, "docs/A.md")
+    path.join(dir, "docs/a/ARCHITECTURE.md")
   ])
   expect(cfg.warnings).toHaveLength(0)
   expect("gotchasRelative" in cfg).toBe(false)
@@ -347,6 +352,66 @@ test("C17: docs/ARCHITECTURE.md がルートを指す互換のリンクや同名
   const directory = mkTmp()
   mkSub(directory, "docs", "ARCHITECTURE.md")
   expect(loadConfig(directory).warnings).toStrictEqual([])
+
+  // 挙げたフォルダの文書を指すリンクも、同じ実体なので移す候補にしない。
+  const toFolder = mkTmp()
+  writeConfig(toFolder, {
+    version: 1,
+    paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+  })
+  fs.writeFileSync(path.join(toFolder, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
+  mkSub(toFolder, "pkg")
+  fs.writeFileSync(path.join(toFolder, "pkg/ARCHITECTURE.md"), "# pkg\n")
+  mkSub(toFolder, "docs")
+  fs.symlinkSync(
+    "../pkg/ARCHITECTURE.md",
+    path.join(toFolder, "docs/ARCHITECTURE.md")
+  )
+  expect(loadConfig(toFolder).warnings).toStrictEqual([])
+})
+
+test("C18: paths.architecture はファイル名が ARCHITECTURE.md の要素だけを受け付ける", () => {
+  const dir = mkTmp()
+  writeConfig(dir, {
+    version: 1,
+    paths: { architecture: ["CLAUDE.md", "pkg/ARCHITECTURE.md"] }
+  })
+  const cfg = loadConfig(dir)
+  expect(cfg.folderArchitecturePaths).toStrictEqual([
+    path.join(dir, "pkg/ARCHITECTURE.md")
+  ])
+  expect(cfg.protectedPaths).not.toContain(path.join(dir, "CLAUDE.md"))
+  expect(cfg.warnings).toHaveLength(1)
+  expect(cfg.warnings[0]).toContain("ファイル名")
+})
+
+test("C19: 移動の警告の文言は条件ごとに分け、移す候補を migrationCandidates で返す", () => {
+  // 挙げたフォルダの文書だけがあるときは「挙げれば残せる」を出さない。
+  const folders = mkTmp()
+  writeConfig(folders, {
+    version: 1,
+    paths: { architecture: ["a/ARCHITECTURE.md", "b/ARCHITECTURE.md"] }
+  })
+  for (const name of ["a", "b"]) {
+    mkSub(folders, name)
+    fs.writeFileSync(path.join(folders, name, "ARCHITECTURE.md"), "# x\n")
+  }
+  const cfg = loadConfig(folders)
+  expect(cfg.warnings).toHaveLength(1)
+  expect(cfg.warnings[0]).toContain("正本にするもの")
+  expect(cfg.warnings[0]).not.toContain("paths.architecture に挙げます")
+  expect(cfg.migrationCandidates).toStrictEqual([
+    "a/ARCHITECTURE.md",
+    "b/ARCHITECTURE.md"
+  ])
+
+  // docs/ARCHITECTURE.md の候補には「挙げれば残せる」を添える。
+  const docs = mkTmp()
+  mkSub(docs, "docs")
+  fs.writeFileSync(path.join(docs, "docs/ARCHITECTURE.md"), "# 旧\n")
+  const legacy = loadConfig(docs)
+  expect(legacy.warnings[0]).toContain("paths.architecture に挙げます")
+  expect(legacy.migrationCandidates).toStrictEqual(["docs/ARCHITECTURE.md"])
 })
 
 test("R4-a: 開始ディレクトリ自身に設定ファイルがある(inclusive 探索)", () => {
@@ -362,7 +427,10 @@ test("R4-a: 開始ディレクトリ自身に設定ファイルがある(inclusi
 test("R4-b: シンボリックリンク経由の開始ディレクトリ → 実体パスで解決される", () => {
   const base = mkTmp()
   const real = mkSub(base, "real")
-  writeConfig(real, { version: 1, paths: { architecture: "docs/A.md" } })
+  writeConfig(real, {
+    version: 1,
+    paths: { architecture: "docs/a/ARCHITECTURE.md" }
+  })
   const link = path.join(base, "link")
   fs.symlinkSync(real, link, "dir")
 
@@ -371,7 +439,7 @@ test("R4-b: シンボリックリンク経由の開始ディレクトリ → 実
   expect(cfg.docRoot).toBe(real)
   expect(cfg.architecturePath).toBe(path.join(real, "ARCHITECTURE.md"))
   expect(cfg.folderArchitecturePaths).toStrictEqual([
-    path.join(real, "docs", "A.md")
+    path.join(real, "docs", "a", "ARCHITECTURE.md")
   ])
 })
 
@@ -429,12 +497,12 @@ test("R4-e: Windows 形式の区切りを含む paths → POSIX と同じ位置�
   const dir = mkTmp()
   writeConfig(dir, {
     version: 1,
-    paths: { architecture: "documents\\ARCH.md" }
+    paths: { architecture: "documents\\ARCHITECTURE.md" }
   })
   const cfg = loadConfig(dir)
 
   expect(cfg.folderArchitecturePaths).toStrictEqual([
-    path.join(dir, "documents", "ARCH.md")
+    path.join(dir, "documents", "ARCHITECTURE.md")
   ])
   expect(cfg.warnings).toStrictEqual([])
 })
@@ -483,14 +551,20 @@ test("個別キーの型不整合はその項目だけ既定値に落ちる", ()
 
 test("解決結果をキャッシュしない", () => {
   const dir = mkTmp()
-  writeConfig(dir, { version: 1, paths: { architecture: "docs/A.md" } })
+  writeConfig(dir, {
+    version: 1,
+    paths: { architecture: "docs/a/ARCHITECTURE.md" }
+  })
   expect(loadConfig(dir).folderArchitecturePaths).toStrictEqual([
-    path.join(dir, "docs/A.md")
+    path.join(dir, "docs/a/ARCHITECTURE.md")
   ])
 
-  writeConfig(dir, { version: 1, paths: { architecture: "docs/B.md" } })
+  writeConfig(dir, {
+    version: 1,
+    paths: { architecture: "docs/b/ARCHITECTURE.md" }
+  })
   expect(loadConfig(dir).folderArchitecturePaths).toStrictEqual([
-    path.join(dir, "docs/B.md")
+    path.join(dir, "docs/b/ARCHITECTURE.md")
   ])
 })
 

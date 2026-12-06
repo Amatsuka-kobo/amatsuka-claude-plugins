@@ -309,8 +309,15 @@ function resolveFolderArchitectures(
       ? `paths.architecture[${index}]`
       : "paths.architecture"
     const absolute = resolveConfiguredPath(docRoot, item, label, warnings)
-    if (absolute === null || absolute === root || result.includes(absolute))
+    if (absolute === null) return
+    // フォルダごとの文書は ARCHITECTURE.md に限る(metatron と同じ規則)。
+    if (path.basename(absolute) !== ARCHITECTURE_PATH) {
+      warnings.push(
+        `${label} のファイル名が ${ARCHITECTURE_PATH} でない(${String(item)})ため、この要素を無視します。`
+      )
       return
+    }
+    if (absolute === root || result.includes(absolute)) return
     result.push(absolute)
   })
   return result
@@ -334,7 +341,7 @@ function sameFile(a: string, b: string): boolean {
 
 // ルートへの移動を促す警告。次のどちらかに当たる文書を挙げて 1 件だけ積む。
 // - docs/ARCHITECTURE.md があり、paths.architecture に挙げていない。
-//   ただし、移した後に残したリンクがルートを指すときは除く。
+//   ただし、正本か挙げた文書と同じ実体(移した後に残したリンクなど)のときは除く。
 // - ルートに ARCHITECTURE.md が無く、paths.architecture に挙げた文書がある。
 // metatron の config.ts が同じ規則を独立に持つ。警告の有無と件数を揃える。
 function migrationWarning(
@@ -348,7 +355,7 @@ function migrationWarning(
   if (
     isFileSafe(legacy) &&
     !folders.includes(legacy) &&
-    !(isFileSafe(root) && sameFile(legacy, root))
+    ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))
   ) {
     candidates.push(legacy)
   }

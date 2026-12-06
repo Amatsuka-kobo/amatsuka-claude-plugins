@@ -108,8 +108,14 @@ function resolveFolderArchitectures(docRoot, raw, warnings) {
   items.forEach((item, index) => {
     const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
     const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
-    if (absolute === null || absolute === root || result.includes(absolute))
+    if (absolute === null) return;
+    if (path.basename(absolute) !== ARCHITECTURE_PATH) {
+      warnings.push(
+        `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
+      );
       return;
+    }
+    if (absolute === root || result.includes(absolute)) return;
     result.push(absolute);
   });
   return result;
@@ -131,25 +137,31 @@ function sameFile(a, b) {
 function migrationWarning(docRoot, folders, warnings) {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH);
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
+  const rootExists = isFileSafe(root);
+  const parts = [];
   const candidates = [];
-  if (isFileSafe(legacy) && !folders.includes(legacy) && !(isFileSafe(root) && sameFile(legacy, root))) {
+  if (isFileSafe(legacy) && !folders.includes(legacy) && ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))) {
     candidates.push(legacy);
+    parts.push(
+      `${LEGACY_ARCHITECTURE_PATH} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002docs/ \u306E\u30D5\u30A9\u30EB\u30C0\u306E\u6587\u66F8\u3068\u3057\u3066\u6B8B\u3059\u306A\u3089 metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u307E\u3059\u3002`
+    );
   }
-  if (!isFileSafe(root)) {
-    for (const folder of folders) {
-      if (isFileSafe(folder) && !candidates.includes(folder))
-        candidates.push(folder);
+  if (!rootExists) {
+    const listed = folders.filter((p) => isFileSafe(p));
+    if (listed.length > 0) {
+      candidates.push(...listed);
+      const names = listed.map((p) => toPosix(path.relative(docRoot, p))).join("\u30FB");
+      parts.push(
+        `\u6B63\u672C\u306E ${ARCHITECTURE_PATH} \u304C\u3042\u308A\u307E\u305B\u3093\u3002${names} \u306E\u3046\u3061\u6B63\u672C\u306B\u3059\u308B\u3082\u306E\u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      );
     }
   }
-  if (candidates.length === 0) return;
-  const names = candidates.map((p) => toPosix(path.relative(docRoot, p))).join("\u30FB");
-  warnings.push(
-    `ARCHITECTURE \u306E\u6B63\u672C\u306F ${ARCHITECTURE_PATH} \u3067\u3059\u3002${names} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u30D5\u30A9\u30EB\u30C0\u3054\u3068\u306E\u6587\u66F8\u3068\u3057\u3066\u6B8B\u3059\u306A\u3089 metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u307E\u3059\u3002`
-  );
+  if (parts.length > 0) warnings.push(parts.join(""));
+  return candidates.map((p) => toPosix(path.relative(docRoot, p)));
 }
 function buildConfig(docRoot, configPath, configExists, folders, warnings) {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH);
-  migrationWarning(docRoot, folders, warnings);
+  const migrationCandidates = migrationWarning(docRoot, folders, warnings);
   return {
     docRoot,
     configPath,
@@ -157,6 +169,7 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings) {
     architecturePath: root,
     architectureRelative: ARCHITECTURE_PATH,
     folderArchitecturePaths: folders,
+    migrationCandidates,
     protectedPaths: [root, ...folders],
     warnings
   };
@@ -354,12 +367,21 @@ function comparisonKey(abs, caseInsensitive) {
   return caseInsensitive ? key.toLowerCase() : key;
 }
 var SKILL_LINE = "\u66F4\u65B0\u306F Skill \u30C4\u30FC\u30EB\u3067 metatron:updating-architecture \u3092\u8D77\u52D5\u3057\u3001\u305D\u306E\u624B\u9806\u3067\u884C\u3063\u3066\u304F\u3060\u3055\u3044\u3002";
-function architectureReason(relative, cli) {
+function architectureReason(hit, config, cli) {
+  const cliLine = `CLI \u306E\u7D76\u5BFE\u30D1\u30B9\u3068\u5165\u529B\u306E\u66F8\u5F0F: node ${cli} get config`;
+  if (hit !== config.architectureRelative) {
+    return [
+      `${hit} \u306F paths.architecture \u306B\u6319\u3052\u305F\u30D5\u30A9\u30EB\u30C0\u3054\u3068\u306E ARCHITECTURE \u3067\u3001metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u76F4\u63A5\u7DE8\u96C6\u3067\u304D\u307E\u305B\u3093\u3002`,
+      "\u30D5\u30A9\u30EB\u30C0\u3054\u3068\u306E\u6587\u66F8\u3092\u66F4\u65B0\u3059\u308B\u624B\u9806\u306F\u307E\u3060\u3042\u308A\u307E\u305B\u3093\u3002\u7DE8\u96C6\u304C\u8981\u308B\u3068\u304D\u306F\u5229\u7528\u8005\u306B\u4F1D\u3048\u3066\u304F\u3060\u3055\u3044\u3002",
+      cliLine
+    ].join("\n");
+  }
   return [
-    `${relative} \u306F metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u3001\u76F4\u63A5\u7DE8\u96C6\u3067\u304D\u307E\u305B\u3093(\u30BB\u30AF\u30B7\u30E7\u30F3\u5358\u4F4D\u306E\u5DEE\u5206\u78BA\u8A8D\u3068\u66F8\u5F0F\u691C\u8A3C\u306E\u305F\u3081)\u3002`,
-    "ARCHITECTURE \u304C\u307E\u3060\u7121\u3044\u3068\u304D\u306F /metatron:init \u3067\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+    `${hit} \u306F metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u3001\u76F4\u63A5\u7DE8\u96C6\u3067\u304D\u307E\u305B\u3093(\u30BB\u30AF\u30B7\u30E7\u30F3\u5358\u4F4D\u306E\u5DEE\u5206\u78BA\u8A8D\u3068\u66F8\u5F0F\u691C\u8A3C\u306E\u305F\u3081)\u3002`,
+    // 移す候補があるときに init を案内すると、正本を一から起こして文書が 2 つになる。
+    config.migrationCandidates.length > 0 ? `\u6B63\u672C\u304C\u307E\u3060\u7121\u3044\u3068\u304D\u306F\u3001\u65B0\u3057\u304F\u4F5C\u3089\u305A\u306B ${config.migrationCandidates.join("\u30FB")} \u3092 /metatron:update \u3067\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002` : "ARCHITECTURE \u304C\u307E\u3060\u7121\u3044\u3068\u304D\u306F /metatron:init \u3067\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
     SKILL_LINE,
-    `CLI \u306E\u7D76\u5BFE\u30D1\u30B9\u3068\u5165\u529B\u306E\u66F8\u5F0F: node ${cli} get config`
+    cliLine
   ].join("\n");
 }
 try {
@@ -394,7 +416,11 @@ try {
   if (hitPath !== null)
     emit(
       "deny",
-      architectureReason(toSlash(path2.relative(config.docRoot, hitPath)), cli)
+      architectureReason(
+        toSlash(path2.relative(config.docRoot, hitPath)),
+        config,
+        cli
+      )
     );
   pass();
 } catch {

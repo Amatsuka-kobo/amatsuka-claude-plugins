@@ -156,14 +156,14 @@ PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経
 - **Bash のリダイレクト**(`echo >> ARCHITECTURE.md` など)。matcher に掛かりません。
 - **人間のエディタでの編集**。hook は AI のツール呼び出しにのみ介在します。人間が普通に読み書きできることは Markdown で保存している目的そのものであり、これは正しい挙動です。
 - **hook 自身が失敗したとき**。metatron の不具合であらゆる編集が止まる損害のほうが大きいため、素通しします(フェイルオープン)。
-- **`metatron.config.json` の書き換え**。設定ファイルは hook の対象外です。Bash などで正本のパスを別の場所へ向けると、元の場所の正本は保護されなくなります。
+- **`metatron.config.json` の書き換え**。設定ファイルは hook の対象外です。Bash などで `paths.architecture` からフォルダの文書を外すと、その文書は保護されなくなります。
 - **symlink を通したパスの扱い**。hook はパスを 2 通りに解釈します。字句で畳んだパスか、symlink を辿った実体のパスのどちらかが正本に当たれば拒否します。一方、設定ファイルのパスの検査(ルートの外へ出ないか)と CLI の書き込み先は字句で判定し、symlink の実体は見ません。
 
 「回避を試みる AI を止める」機構ではなく、「知らずに直接編集する AI を正しい窓口へ導く」機構だと考えてください。ファイルは git 管理下にあるため、想定外の書き込みは差分で気づけます。
 
 ## 設定ファイル `metatron.config.json`(任意)
 
-リポジトリのルート直下に置くと、ルートとは別にフォルダごとの ARCHITECTURE を登録できます。無くても全項目が既定値で動き、警告も出ません。`/metatron:init` と `/metatron:update` は、CLAUDE.md に @メンションを追記するときに `{ "version": 1 }` の設定ファイルを作ります。Codiel はこのファイルの有無で Metatron の利用を判定するので、消さずにコミットしてください。
+リポジトリのルート直下に置くと、ルートとは別にフォルダごとの ARCHITECTURE を登録できます。無くても全項目が既定値で動きます。旧既定の `docs/ARCHITECTURE.md` があるときだけ、下に書く移動の警告が出ます。`/metatron:init` と `/metatron:update` は、CLAUDE.md に @メンションを追記するときに `{ "version": 1 }` の設定ファイルを作ります。Codiel はこのファイルの有無で Metatron の利用を判定するので、消さずにコミットしてください。
 
 @メンションが書かれているかの判定は、ルートの `CLAUDE.md` と `.claude/CLAUDE.md` だけを見ます。他のファイル経由の import、`CLAUDE.local.md`、親ディレクトリの CLAUDE.md に書いた @メンションは数えません。
 
@@ -176,7 +176,7 @@ PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経
 }
 ```
 
-ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.md` です。`paths.architecture` には、ルートとは別にフォルダごとに置く `ARCHITECTURE.md` を、パスの文字列か配列で挙げます。挙げた文書も、正本と同じく直接編集を拒否します。そのフォルダのファイルを扱うときに本文を読ませる機能は、0.7.0 で入る予定です。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection` は無視されます。
+ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.md` です。`paths.architecture` には、ルートとは別にフォルダごとに置く `ARCHITECTURE.md` を、パスの文字列か配列で挙げます。ファイル名が `ARCHITECTURE.md` でないものは無視します。挙げた文書も、正本と同じく直接編集を拒否します。そのフォルダのファイルを扱うときに本文を読ませる機能と、AI が挙げた文書を更新する手順は、0.7.0 で入る予定です。それまでは人が編集します。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection` は無視されます。
 
 0.6.3 までは `paths.architecture` が正本の位置で、既定値は `docs/ARCHITECTURE.md` でした。次のどちらかに当たると、`/metatron:update` でルートの `ARCHITECTURE.md` へ移すよう警告します。
 

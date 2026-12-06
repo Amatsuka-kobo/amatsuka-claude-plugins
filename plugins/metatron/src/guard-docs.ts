@@ -18,7 +18,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { loadConfig } from "./lib/config.js"
+import { loadConfig, type ResolvedConfig } from "./lib/config.js"
 import { emit, pass, readStdin } from "./lib/emit.js"
 
 // hook 自身の位置(import.meta.url)からプラグインルートを求め、
@@ -186,12 +186,28 @@ function comparisonKey(abs: string, caseInsensitive: boolean): string {
 const SKILL_LINE =
   "更新は Skill ツールで metatron:updating-architecture を起動し、その手順で行ってください。"
 
-function architectureReason(relative: string, cli: string): string {
+function architectureReason(
+  hit: string,
+  config: ResolvedConfig,
+  cli: string
+): string {
+  const cliLine = `CLI の絶対パスと入力の書式: node ${cli} get config`
+  // paths.architecture に挙げたフォルダごとの文書は、まだ CLI とスキルで更新できない。
+  if (hit !== config.architectureRelative) {
+    return [
+      `${hit} は paths.architecture に挙げたフォルダごとの ARCHITECTURE で、metatron の管理下にあり直接編集できません。`,
+      "フォルダごとの文書を更新する手順はまだありません。編集が要るときは利用者に伝えてください。",
+      cliLine
+    ].join("\n")
+  }
   return [
-    `${relative} は metatron の管理下にあり、直接編集できません(セクション単位の差分確認と書式検証のため)。`,
-    "ARCHITECTURE がまだ無いときは /metatron:init で作成してください。",
+    `${hit} は metatron の管理下にあり、直接編集できません(セクション単位の差分確認と書式検証のため)。`,
+    // 移す候補があるときに init を案内すると、正本を一から起こして文書が 2 つになる。
+    config.migrationCandidates.length > 0
+      ? `正本がまだ無いときは、新しく作らずに ${config.migrationCandidates.join("・")} を /metatron:update で移してください。`
+      : "ARCHITECTURE がまだ無いときは /metatron:init で作成してください。",
     SKILL_LINE,
-    `CLI の絶対パスと入力の書式: node ${cli} get config`
+    cliLine
   ].join("\n")
 }
 
@@ -240,7 +256,11 @@ try {
   if (hitPath !== null)
     emit(
       "deny",
-      architectureReason(toSlash(path.relative(config.docRoot, hitPath)), cli)
+      architectureReason(
+        toSlash(path.relative(config.docRoot, hitPath)),
+        config,
+        cli
+      )
     )
 
   pass()

@@ -70,10 +70,10 @@ test("ケース 16b: paths.architecture に挙げたフォルダの文書は正�
     "metatron.config.json",
     JSON.stringify({
       version: 1,
-      paths: { architecture: "arch/MAIN.md" }
+      paths: { architecture: "arch/ARCHITECTURE.md" }
     })
   )
-  write(dir, "arch/MAIN.md", "フォルダの文書\n")
+  write(dir, "arch/ARCHITECTURE.md", "フォルダの文書\n")
   write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
 
   const out = runScript(dir)

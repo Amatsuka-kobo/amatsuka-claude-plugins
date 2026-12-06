@@ -102,8 +102,14 @@ function resolveFolderArchitectures(docRoot2, raw, warnings) {
   items.forEach((item, index) => {
     const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
     const absolute = resolveConfiguredPath(docRoot2, item, label, warnings);
-    if (absolute === null || absolute === root || result.includes(absolute))
+    if (absolute === null) return;
+    if (path.basename(absolute) !== ARCHITECTURE_PATH) {
+      warnings.push(
+        `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
+      );
       return;
+    }
+    if (absolute === root || result.includes(absolute)) return;
     result.push(absolute);
   });
   return result;
@@ -126,7 +132,7 @@ function migrationWarning(docRoot2, folders, warnings) {
   const root = path.resolve(docRoot2, ARCHITECTURE_PATH);
   const legacy = path.resolve(docRoot2, LEGACY_ARCHITECTURE_PATH);
   const candidates = [];
-  if (isFileSafe(legacy) && !folders.includes(legacy) && !(isFileSafe(root) && sameFile(legacy, root))) {
+  if (isFileSafe(legacy) && !folders.includes(legacy) && ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))) {
     candidates.push(legacy);
   }
   if (!isFileSafe(root)) {

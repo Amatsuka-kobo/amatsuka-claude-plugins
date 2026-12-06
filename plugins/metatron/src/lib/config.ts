@@ -38,6 +38,8 @@ export interface ResolvedConfig {
    * 無効な要素と正本と同じパスは含めない。
    */
   folderArchitecturePaths: string[]
+  /** /metatron:update で正本へ移すよう警告した文書の docRoot からの相対パス。 */
+  migrationCandidates: string[]
   /** 直接編集を拒否する絶対パス。正本とフォルダごとの文書。 */
   protectedPaths: string[]
   /** 設定を読めなかった理由・無効な要素を捨てた理由・移動の案内。空配列が正常。 */
@@ -217,8 +219,15 @@ function resolveFolderArchitectures(
       ? `paths.architecture[${index}]`
       : "paths.architecture"
     const absolute = resolveConfiguredPath(docRoot, item, label, warnings)
-    if (absolute === null || absolute === root || result.includes(absolute))
+    if (absolute === null) return
+    // フォルダごとの文書は ARCHITECTURE.md に限る。他のファイルを挙げると直接編集を拒否してしまう。
+    if (path.basename(absolute) !== ARCHITECTURE_PATH) {
+      warnings.push(
+        `${label} のファイル名が ${ARCHITECTURE_PATH} でない(${String(item)})ため、この要素を無視します。`
+      )
       return
+    }
+    if (absolute === root || result.includes(absolute)) return
     result.push(absolute)
   })
   return result
@@ -242,37 +251,45 @@ function sameFile(a: string, b: string): boolean {
 
 // ルートへの移動を促す警告。次のどちらかに当たる文書を挙げて 1 件だけ積む。
 // - docs/ARCHITECTURE.md があり、paths.architecture に挙げていない。
-//   ただし、移した後に残したリンクがルートを指すときは除く。
-// - ルートに ARCHITECTURE.md が無く、paths.architecture に挙げた文書がある
+//   ただし、正本か挙げた文書と同じ実体(移した後に残したリンクなど)のときは除く。
+// - ルートに ARCHITECTURE.md が無く、paths.architecture に挙げた文書がある。
+// 警告した文書の相対パスを返す。SessionStart と guard-docs が init でなく移動を案内するのに使う。
 // codiel の resolveDocPaths が同じ規則を独立に持つ。警告の有無と件数を揃える。
 function migrationWarning(
   docRoot: string,
   folders: string[],
   warnings: string[]
-): void {
+): string[] {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH)
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
+  const rootExists = isFileSafe(root)
+  const parts: string[] = []
   const candidates: string[] = []
+  // 正本か挙げた文書と同じ実体(移した後に残したリンクなど)は候補にしない。
   if (
     isFileSafe(legacy) &&
     !folders.includes(legacy) &&
-    !(isFileSafe(root) && sameFile(legacy, root))
+    ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))
   ) {
     candidates.push(legacy)
+    parts.push(
+      `${LEGACY_ARCHITECTURE_PATH} を /metatron:update で ${ARCHITECTURE_PATH} へ移してください。docs/ のフォルダの文書として残すなら metatron.config.json の paths.architecture に挙げます。`
+    )
   }
-  if (!isFileSafe(root)) {
-    for (const folder of folders) {
-      if (isFileSafe(folder) && !candidates.includes(folder))
-        candidates.push(folder)
+  if (!rootExists) {
+    const listed = folders.filter((p) => isFileSafe(p))
+    if (listed.length > 0) {
+      candidates.push(...listed)
+      const names = listed
+        .map((p) => toPosix(path.relative(docRoot, p)))
+        .join("・")
+      parts.push(
+        `正本の ${ARCHITECTURE_PATH} がありません。${names} のうち正本にするものを /metatron:update で ${ARCHITECTURE_PATH} へ移してください。`
+      )
     }
   }
-  if (candidates.length === 0) return
-  const names = candidates
-    .map((p) => toPosix(path.relative(docRoot, p)))
-    .join("・")
-  warnings.push(
-    `ARCHITECTURE の正本は ${ARCHITECTURE_PATH} です。${names} を /metatron:update で ${ARCHITECTURE_PATH} へ移してください。フォルダごとの文書として残すなら metatron.config.json の paths.architecture に挙げます。`
-  )
+  if (parts.length > 0) warnings.push(parts.join(""))
+  return candidates.map((p) => toPosix(path.relative(docRoot, p)))
 }
 
 function buildConfig(
@@ -283,7 +300,7 @@ function buildConfig(
   warnings: string[]
 ): ResolvedConfig {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH)
-  migrationWarning(docRoot, folders, warnings)
+  const migrationCandidates = migrationWarning(docRoot, folders, warnings)
   return {
     docRoot,
     configPath,
@@ -291,6 +308,7 @@ function buildConfig(
     architecturePath: root,
     architectureRelative: ARCHITECTURE_PATH,
     folderArchitecturePaths: folders,
+    migrationCandidates,
     protectedPaths: [root, ...folders],
     warnings
   }

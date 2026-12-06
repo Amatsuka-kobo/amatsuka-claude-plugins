@@ -161,7 +161,7 @@ test("R3: paths.architecture を設定しても、読むのは正本のルート
   const root = mkTmp("lib-domains-config-")
   writeConfig(root, {
     version: 1,
-    paths: { architecture: "arch/MAIN.md" }
+    paths: { architecture: "arch/ARCHITECTURE.md" }
   })
   // 挙げたフォルダの文書には別のドメインを置き、正本のルートが優先されることを確かめる
   writeFile(
@@ -171,7 +171,7 @@ test("R3: paths.architecture を設定しても、読むのは正本のルート
     )
   )
   writeFile(
-    path.join(root, "arch", "MAIN.md"),
+    path.join(root, "arch", "ARCHITECTURE.md"),
     ["```json metatron:domains", '{"domains": ["configured"]}', "```", ""].join(
       "\n"
     )
@@ -725,7 +725,10 @@ test("R10: 壊れた JSON なら全項目が既定値になり、理由を warni
 
 test("R10: 未知の version なら全項目が既定値になり、理由を warnings で返す", () => {
   const root = mkTmp("lib-warn-version-")
-  writeConfig(root, { version: 99, paths: { architecture: "arch/MAIN.md" } })
+  writeConfig(root, {
+    version: 99,
+    paths: { architecture: "arch/ARCHITECTURE.md" }
+  })
   const resolved = resolveDocPaths(root)
   expect(resolved.architecture).toBe(path.join(root, "ARCHITECTURE.md"))
   expect(resolved.warnings.length).toBe(1)
@@ -743,10 +746,10 @@ test("R10: paths.gotchas は警告も解決への影響も無く無視される(
   const root = mkTmp("lib-warn-gotchas-")
   writeConfig(root, {
     version: 1,
-    paths: { architecture: "arch/MAIN.md", gotchas: "arch/TRAPS.md" }
+    paths: { architecture: "arch/ARCHITECTURE.md", gotchas: "arch/TRAPS.md" }
   })
   writeFile(path.join(root, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
-  writeFile(path.join(root, "arch", "MAIN.md"), "フォルダの文書\n")
+  writeFile(path.join(root, "arch", "ARCHITECTURE.md"), "フォルダの文書\n")
   const resolved = resolveDocPaths(root)
   expect(resolved.architecture).toBe(path.join(root, "ARCHITECTURE.md"))
   expect(resolved.warnings.length).toBe(0)
@@ -805,7 +808,10 @@ test("R4: 設定ファイル無し(git リポジトリ)で metatron と一致す
 
 test("R4: 祖先の設定ファイル・開始ディレクトリ自身の設定ファイルで一致する", () => {
   const root = mkTmp("lib-cmp-ancestor-")
-  writeConfig(root, { version: 1, paths: { architecture: "arch/MAIN.md" } })
+  writeConfig(root, {
+    version: 1,
+    paths: { architecture: "arch/ARCHITECTURE.md" }
+  })
   const sub = mkSub(root, "a", "b")
   expectSameResolution(sub, "祖先に設定ファイル")
   expectSameResolution(root, "開始ディレクトリ自身に設定ファイル")
@@ -866,7 +872,7 @@ test("R4: 壊れた設定・未知の version・型不整合で一致する", ()
   const unknown = mkTmp("lib-cmp-version-")
   writeConfig(unknown, {
     version: 99,
-    paths: { architecture: "arch/MAIN.md" }
+    paths: { architecture: "arch/ARCHITECTURE.md" }
   })
   expectSameResolution(unknown, "未知の version")
 
@@ -886,7 +892,7 @@ test("R4: Windows 形式の区切りを含む paths で一致する", () => {
   const ok = mkTmp("lib-cmp-winsep-ok-")
   writeConfig(ok, {
     version: 1,
-    paths: { architecture: "docs\\arch\\MAIN.md" }
+    paths: { architecture: "docs\\arch\\ARCHITECTURE.md" }
   })
   expectSameResolution(ok, "Windows 形式の区切り")
 })

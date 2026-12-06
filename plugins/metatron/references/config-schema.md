@@ -72,6 +72,7 @@ ARCHITECTURE の正本は、設定によらず常に `docRoot` 直下の `ARCHIT
 - 絶対パスは拒否する。POSIX の先頭 `/`、Windows のドライブレター、UNC のいずれも絶対パスとみなす。
 - `..` で `docRoot` の外へ出るパスは拒否する。`docRoot` 自身を指すパスも拒否する。
 - 空文字列と文字列でない値は拒否する。
+- ファイル名が `ARCHITECTURE.md` でない要素は拒否する。
 - 拒否した要素だけを捨て、理由を `warnings` へ積む。他の要素は捨てない。
 - 正本(`docRoot` 直下の `ARCHITECTURE.md`)と同じパスの要素と、重複した要素は捨てる。警告は積まない。
 
@@ -79,7 +80,7 @@ ARCHITECTURE の正本は、設定によらず常に `docRoot` 直下の `ARCHIT
 
 次のどちらかに当たる文書があれば、`/metatron:update` で正本へ移すよう促す警告を `warnings` へ 1 件積む。当たる文書が複数あっても 1 件にまとめる。
 
-- `docs/ARCHITECTURE.md` のファイルがあり、`paths.architecture` に挙げていない。未設定・無効な値・壊れた設定はどれも「挙げていない」に当たる。`docs/ARCHITECTURE.md` が正本を指すリンクのときは当たらない。
+- `docs/ARCHITECTURE.md` のファイルがあり、`paths.architecture` に挙げていない。未設定・無効な値・壊れた設定はどれも「挙げていない」に当たる。`docs/ARCHITECTURE.md` が正本か挙げた文書と同じ実体(それらを指すリンクなど)のときは当たらない。
 - 正本のファイルが無く、`paths.architecture` に挙げた文書のファイルがある。
 
 ## 既定パス
