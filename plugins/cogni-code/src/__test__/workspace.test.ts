@@ -578,7 +578,10 @@ describe("信頼しないリポジトリの設定", () => {
     ])
       fs.copyFileSync(probe, path.join(repo, ".git", "hooks", hook))
     // 準備の git status が、仕込んだスクリプトを起動している。この OS の git で、印を書けることを、先に確かめる
-    expect(fs.existsSync(marker)).toBe(true)
+    expect(
+      fs.existsSync(marker),
+      "準備の git status が、仕込んだスクリプトを起動しなかった。後の確かめが、何も検出できない"
+    ).toBe(true)
     // 準備の git が起動した分を消す
     fs.rmSync(marker, { force: true })
 
