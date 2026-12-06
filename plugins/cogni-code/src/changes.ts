@@ -6,8 +6,8 @@ import { runGit } from "./workspace.js"
 export type Snapshot = {
   /** HEAD のコミット。コミットの無いリポジトリでは空の文字列 */
   head: string
-  /** 絶対パスから更新時刻(ミリ秒)。存在しないパスは null */
-  paths: Map<string, number | null>
+  /** 絶対パスから、ファイルの状態の印。存在しないパスは null */
+  paths: Map<string, string | null>
   /** paths のうち、HEAD に無いパス。未追跡のファイル、ステージした新しいファイル、名前を変えた先 */
   added: Set<string>
 }
@@ -15,12 +15,51 @@ export type Snapshot = {
 /** 1: 作成、2: 変更、3: 削除。LSP の FileChangeType と同じ値 */
 export type FileChange = { file: string; type: 1 | 2 | 3 }
 
-/** 更新時刻を返す。存在しなければ null */
-async function mtimeOf(file: string): Promise<number | null> {
+/**
+ * ファイルの状態の印を返す。存在しなければ null。
+ * 更新の時刻だけでは、時刻を保ったままの書き換え(touch -r、cp -p、rsync -a)を見落とす。
+ * inode の変更の時刻(ctime)は、利用者のプログラムからは戻せない。大きさも合わせる
+ */
+async function stampOf(file: string): Promise<string | null> {
   try {
-    return (await lstat(file)).mtimeMs
+    const stat = await lstat(file)
+    return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`
   } catch {
     return null
+  }
+}
+
+/**
+ * git が file を見ているか。追跡済みのファイルと、未追跡で除外されないファイルで、true になる。
+ * 見ているファイルは、変われば、状態の一覧に挙がる。.gitignore が除外するファイルと、入れ子のリポジトリの中のファイルは、挙がらない。
+ * git が失敗したら undefined
+ */
+export async function seenByGit(
+  root: string,
+  file: string,
+  gitMs: number
+): Promise<boolean | undefined> {
+  try {
+    // --literal-pathspecs: ファイルの名前の * や [ を、パターンとして扱わせない
+    const listed = await runGit(
+      root,
+      [
+        "--no-optional-locks",
+        "--literal-pathspecs",
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        file
+      ],
+      gitMs
+    )
+    // 見ているファイルなら、そのファイルだけを挙げる。見ないファイルには、何も挙げない
+    return listed !== ""
+  } catch {
+    return undefined
   }
 }
 
@@ -109,10 +148,10 @@ export async function takeSnapshot(
       else inHead.add(file)
     }
   }
-  const paths = new Map<string, number | null>()
+  const paths = new Map<string, string | null>()
   await Promise.all(
     listed.map(async (file) => {
-      paths.set(file, await mtimeOf(file))
+      paths.set(file, await stampOf(file))
     })
   )
   // git rm --cached したファイルは、追跡済みの項目と未追跡の項目の両方に挙がる。HEAD にあるので、加えない
@@ -190,9 +229,9 @@ export async function changedFiles(
   const committed = await committedChanges(root, before.head, after.head, gitMs)
   if (!committed) return undefined
   const candidates = new Set<string>(committed.keys())
-  // 一覧に加わったパス、一覧から消えたパス、更新時刻が変わったパス
-  for (const [file, mtime] of after.paths)
-    if (!before.paths.has(file) || before.paths.get(file) !== mtime)
+  // 一覧に加わったパス、一覧から消えたパス、状態の印が変わったパス
+  for (const [file, stamp] of after.paths)
+    if (!before.paths.has(file) || before.paths.get(file) !== stamp)
       candidates.add(file)
   for (const file of before.paths.keys())
     if (!after.paths.has(file)) candidates.add(file)
@@ -214,7 +253,7 @@ export async function changedFiles(
     [...candidates].map(async (file) => {
       const known = after.paths.get(file)
       const exists =
-        known === undefined ? (await mtimeOf(file)) !== null : known !== null
+        known === undefined ? (await stampOf(file)) !== null : known !== null
       const existed = existedBefore(file)
       if (exists) changes.push({ file, type: existed ? 2 : 1 })
       else if (existed) changes.push({ file, type: 3 })

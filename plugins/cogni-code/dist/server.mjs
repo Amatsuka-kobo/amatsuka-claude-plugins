@@ -38448,14 +38448,38 @@ async function isAllowed(root, allowed, gitMs) {
 __name(isAllowed, "isAllowed");
 
 // src/changes.ts
-async function mtimeOf(file2) {
+async function stampOf(file2) {
   try {
-    return (await lstat(file2)).mtimeMs;
+    const stat2 = await lstat(file2);
+    return `${stat2.mtimeMs}:${stat2.ctimeMs}:${stat2.size}`;
   } catch {
     return null;
   }
 }
-__name(mtimeOf, "mtimeOf");
+__name(stampOf, "stampOf");
+async function seenByGit(root, file2, gitMs) {
+  try {
+    const listed2 = await runGit(
+      root,
+      [
+        "--no-optional-locks",
+        "--literal-pathspecs",
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        file2
+      ],
+      gitMs
+    );
+    return listed2 !== "";
+  } catch {
+    return void 0;
+  }
+}
+__name(seenByGit, "seenByGit");
 var ZERO_OBJECT = /^0+$/;
 async function takeSnapshot(root, gitMs) {
   let status;
@@ -38527,7 +38551,7 @@ async function takeSnapshot(root, gitMs) {
   const paths = /* @__PURE__ */ new Map();
   await Promise.all(
     listed2.map(async (file2) => {
-      paths.set(file2, await mtimeOf(file2));
+      paths.set(file2, await stampOf(file2));
     })
   );
   const added = new Set([...notInHead].filter((file2) => !inHead.has(file2)));
@@ -38571,8 +38595,8 @@ async function changedFiles(root, before, after, gitMs) {
   const committed = await committedChanges(root, before.head, after.head, gitMs);
   if (!committed) return void 0;
   const candidates = new Set(committed.keys());
-  for (const [file2, mtime] of after.paths)
-    if (!before.paths.has(file2) || before.paths.get(file2) !== mtime)
+  for (const [file2, stamp] of after.paths)
+    if (!before.paths.has(file2) || before.paths.get(file2) !== stamp)
       candidates.add(file2);
   for (const file2 of before.paths.keys())
     if (!after.paths.has(file2)) candidates.add(file2);
@@ -38586,7 +38610,7 @@ async function changedFiles(root, before, after, gitMs) {
   await Promise.all(
     [...candidates].map(async (file2) => {
       const known = after.paths.get(file2);
-      const exists = known === void 0 ? await mtimeOf(file2) !== null : known !== null;
+      const exists = known === void 0 ? await stampOf(file2) !== null : known !== null;
       const existed = existedBefore(file2);
       if (exists) changes.push({ file: file2, type: existed ? 2 : 1 });
       else if (existed) changes.push({ file: file2, type: 3 });
@@ -40431,6 +40455,8 @@ var Context = class {
   pushBaselines = /* @__PURE__ */ new WeakMap();
   /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
   firstCalls = /* @__PURE__ */ new WeakMap();
+  /** 言語サーバーのプロセスごとの、こちらが開いたことのあるパス。言語サーバーは、これらのパスを知っている */
+  opened = /* @__PURE__ */ new WeakMap();
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
   pendingBaselines = /* @__PURE__ */ new Map();
   /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
@@ -40505,17 +40531,26 @@ var Context = class {
         const languageId = languageIdOf(server.definition, workspace.file);
         const { files: changed, known: changesKnown } = changesTracked ? await this.notifyChanges(server) : { files: [], known: false };
         const stale = firstCall !== void 0 && !server.documentState(workspace.file) && server.hasRegistration(WATCHED_FILES2) && !changed.includes(workspace.file) && !await listsSameFile(changed, workspace.file);
-        if (stale) {
-          const touched = await fs3.stat(workspace.file).then((stat2) => stat2.ctimeMs).catch(() => 0);
+        if (stale)
           server.notify(WATCHED_FILES2, {
             changes: [
               {
                 uri: pathToFileURL2(workspace.file).href,
-                type: touched >= firstCall ? CREATED : CHANGED
+                type: await this.kindOnOpen(
+                  server,
+                  workspace.file,
+                  firstCall,
+                  changesKnown
+                )
               }
             ]
           });
+        let opened = this.opened.get(server);
+        if (!opened) {
+          opened = /* @__PURE__ */ new Set();
+          this.opened.set(server, opened);
         }
+        opened.add(workspace.file);
         const notified = changed.length > 0 || stale;
         const synced = await server.sync(workspace.file, languageId, text2);
         const sync = { ...synced, sentAny: synced.sentAny || notified };
@@ -40578,6 +40613,23 @@ var Context = class {
   /** withDocument が投げたエラーから、文書と言語サーバーの情報を引く。言語サーバーを得る前の失敗なら undefined */
   documentInfoOf(err) {
     return typeof err === "object" && err !== null ? this.failedDocuments.get(err) : void 0;
+  }
+  /**
+   * これから開く、git が挙げなかった文書を、作成と変更のどちらで通知するかを決める。
+   * 言語サーバーが知らないパスは、作成で通知する。pyright は、無かったファイルを、変更の通知では読み直さない。
+   * 知っているパスは、変更で通知する。作成の通知で、pyright は、全体を解析し直す。
+   * - こちらが開いたことのあるパスは、知っている。
+   * - git が見ているパスは、知っている。変わっていれば git が挙げるので、挙げなかったファイルは、起動の時点であった。
+   * - git が見ないパス(.gitignore が除外するファイルなど)は、知っているかが分からない。作成で通知する。
+   * - git から求められないとき(信頼しないワークスペース、git の失敗)は、ファイルの時刻で決める。
+   *   最初の呼び出しの後に変わったファイルを、作成で通知する。ディレクトリごとの rename は、見落とす
+   */
+  async kindOnOpen(server, file2, firstCall, changesKnown) {
+    if (this.opened.get(server)?.has(file2)) return CHANGED;
+    const seen = changesKnown ? await seenByGit(server.root, file2, this.timings.gitMs) : void 0;
+    if (seen !== void 0) return seen ? CHANGED : CREATED;
+    const touched = await fs3.stat(file2).then((stat2) => stat2.ctimeMs).catch(() => 0);
+    return touched >= firstCall ? CREATED : CHANGED;
   }
   /**
    * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。
