@@ -38495,8 +38495,7 @@ async function listWorktreesNow(cwd, common, gitMs) {
   const vanished = vanishedWorktrees.get(common) ?? /* @__PURE__ */ new Map();
   vanishedWorktrees.set(common, vanished);
   for (const [item, admin] of vanished)
-    if (!listed2.includes(item) || adminReplaced(admin, adminOf(item)))
-      vanished.delete(item);
+    if (adminReplaced(admin, adminOf(item))) vanished.delete(item);
   const paths = [];
   for (const [index, item] of listed2.entries()) {
     const real = reals[index];

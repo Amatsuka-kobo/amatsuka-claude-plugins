@@ -801,6 +801,38 @@ describe("信頼しないリポジトリの設定", () => {
     }
   )
 
+  test.skipIf(process.platform === "win32")(
+    "git が返した一覧に、パスが無くても、無くなっていた worktree の記録を、忘れない",
+    async () => {
+      // 記録を忘れるのは、管理用のディレクトリが、別のものになったときだけである。git が返す一覧には、頼らない
+      const w = repoWithWorktree()
+      fs.rmSync(w.wt, RM)
+      await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+      // 印のファイルがある間は、一覧の、最初の項目だけを返す、偽の git
+      const bin = mkdir()
+      const flag = path.join(bin, "short")
+      const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+      fs.writeFileSync(
+        path.join(bin, "git"),
+        `#!/bin/sh\nif [ -e "${flag}" ]; then for a in "$@"; do if [ "$a" = worktree ]; then "${real}" "$@" | sed -n '1,/^$/p'; exit 0; fi; done; fi\nexec "${real}" "$@"\n`,
+        { mode: 0o755 }
+      )
+      const original = process.env.PATH
+      process.env.PATH = `${bin}${path.delimiter}${original}`
+      try {
+        fs.writeFileSync(flag, "")
+        await resolveWorkspace(w.inRepo, [w.repo], GIT_MS)
+        fs.rmSync(flag)
+        w.plant()
+        await expect(
+          resolveWorkspace(w.inWt, [w.repo], GIT_MS)
+        ).rejects.toThrow("許可されていないワークスペース")
+      } finally {
+        process.env.PATH = original
+      }
+    }
+  )
+
   test("別のリポジトリの一覧では、無くなっていた worktree の記録を、忘れない", async () => {
     // 許可ディレクトリの .git を差し替えて、別のリポジトリの一覧を見せても、同じである
     const w = repoWithWorktree()
@@ -992,14 +1024,20 @@ describe("git の打ち切り", () => {
     const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
     fs.writeFileSync(
       path.join(bin, "git"),
-      `#!/bin/sh\ncase "$PWD" in "${dir}") for a in "$@"; do if [ "$a" = ${word} ]; then sleep ${seconds}; fi; done;; esac\nexec "${real}" "$@"\n`,
+      `#!/bin/sh\ncase "$PWD" in "${dir}") for a in "$@"; do if [ "$a" = ${word} ]; then : > "${bin}/started"; sleep ${seconds}; fi; done;; esac\nexec "${real}" "$@"\n`,
       { mode: 0o755 }
     )
     const original = process.env.PATH
     process.env.PATH = `${bin}${path.delimiter}${original}`
-    return () => {
+    const restore = () => {
       process.env.PATH = original
     }
+    /** 遅らせる git が、眠り始めるまで待つ */
+    restore.started = async () => {
+      while (!fs.existsSync(path.join(bin, "started")))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    return restore
   }
 
   test.skipIf(process.platform === "win32")(
@@ -1098,7 +1136,8 @@ describe("git の打ち切り", () => {
       const restore = slowWorktreeList(sub, 3)
       try {
         const during = resolveWorkspace(inRepo, [sub], 20_000)
-        await new Promise((resolve) => setTimeout(resolve, 1000))
+        // 共通ディレクトリを求め終えて、一覧の取得に入ってから、.git を置く
+        await restore.started()
         git(sub, "init", "-q", "-b", "main")
         await during
       } finally {
@@ -1109,6 +1148,45 @@ describe("git の打ち切り", () => {
       await expect(resolveWorkspace(inWt, [sub], 20_000)).rejects.toThrow(
         "許可されていないワークスペース"
       )
+    },
+    30_000
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "一覧を取る前に、許可ディレクトリが、別のリポジトリになっても、その一覧に載るパスを、信頼しない",
+    async () => {
+      // 一覧の最初の行を、共通ディレクトリと照らして、別のリポジトリの一覧を捨てる
+      const repo = mkRepo()
+      const sub = path.join(repo, "sub")
+      fs.mkdirSync(sub)
+      const wt = path.join(mkdir(), "wt")
+      git(repo, "worktree", "add", "-b", "w", wt)
+      // sub を、別のリポジトリにして、その worktree を作る。worktree の .git ファイルを、repo の worktree を指すものに替える。
+      // repo の一覧には、載らない。sub のリポジトリの一覧には、載る
+      git(sub, "init", "-q", "-b", "main")
+      fs.writeFileSync(path.join(sub, "n.ts"), "export {}\n")
+      git(sub, "add", "n.ts")
+      git(sub, "commit", "-q", "-m", "n")
+      const planted = path.join(mkdir(), "p")
+      git(sub, "worktree", "add", "-q", "-b", "p", planted)
+      fs.copyFileSync(path.join(wt, ".git"), path.join(planted, ".git"))
+      const file = path.join(planted, "x.ts")
+      fs.writeFileSync(file, "export {}\n")
+      // いったん、sub を、repo の中の、ただのディレクトリに戻す
+      fs.renameSync(path.join(sub, ".git"), path.join(sub, "git.away"))
+      const restore = slowWorktreeList(sub, 3)
+      try {
+        const during = resolveWorkspace(file, [sub], 20_000).then(
+          (w) => `trusted=${w.trusted}`,
+          (e: unknown) => String((e as Error).message)
+        )
+        // 共通ディレクトリを求め終えて、一覧の取得に入ってから、sub を、別のリポジトリにする
+        await restore.started()
+        fs.renameSync(path.join(sub, "git.away"), path.join(sub, ".git"))
+        expect(await during).toContain("許可されていないワークスペース")
+      } finally {
+        restore()
+      }
     },
     30_000
   )

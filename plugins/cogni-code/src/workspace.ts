@@ -185,9 +185,10 @@ function isSameOrUnder(child: string, parent: string): boolean {
  * git worktree remove を使わずに消した worktree は、一覧に残る。その跡地に、同じリポジトリを指す .git ファイルを持つ
  * ディレクトリが置かれると、git から見て、修復した worktree と見分けられない。
  * このプロセスが、無くなっていることを見たパスは、後で現れても、信頼しない。どの許可ディレクトリから着いても、同じである。
- * 忘れるのは、git が、一覧の項目を、消したか、作り直したときである。同じリポジトリの一覧から消えた(prune)か、
- * リポジトリの中の、worktree の管理用のディレクトリが、別のものになった(prune の後の git worktree add)ときである。
- * どちらも、git を実行できる利用者にしか、できない。別のリポジトリの一覧では、忘れない。
+ * 忘れるのは、リポジトリの中の、worktree の管理用のディレクトリが、別のものになった(prune の後の git worktree add)
+ * ときだけである。リポジトリの中を、直接読んで見る。リポジトリの .git の中に書ける利用者にしか、できない。
+ * git が返した一覧に、パスが無いことでは、忘れない。一覧は、許可ディレクトリの状態で変わる。
+ * prune しただけのパスは、記録に残るが、一覧に載らないので、どのみち、信頼しない。
  * 呼び出しの無い間に消えて現れたパスと、プロセスの起動の前に用意された跡地は、見分けられない
  */
 const vanishedWorktrees = new Map<string, Map<string, string | undefined>>()
@@ -252,7 +253,8 @@ export function adminReplaced(
  * 共通ディレクトリや、worktree のトップレベル(core.worktree があると、別の場所になる)からは、取らない。
  * リポジトリごとに、1つずつ行う。同時に行うと、先に取った古い一覧が、後から、新しい記録を直してしまう。
  * まだ始まっていない処理が、同じ許可ディレクトリにあれば、分け合う。分け合う処理は、どの呼び出しよりも後に始まる。
- * 別のリポジトリの git が遅くても、待たない
+ * 別のリポジトリの git が遅くても、待たない。
+ * 取った一覧は、最初の行(メインの worktree)を、common と照らす。合わなければ、WorkspaceError にして、記録も直さない
  */
 function listWorktrees(
   cwd: string,
@@ -306,10 +308,11 @@ async function listWorktreesNow(
   // 記録は、リポジトリごとに持つ。別のリポジトリの worktree には、当てない
   const vanished = vanishedWorktrees.get(common) ?? new Map()
   vanishedWorktrees.set(common, vanished)
-  // git が、一覧の項目を、消したか、作り直したら、忘れる
+  // git が、管理用のディレクトリを、作り直したら、忘れる。管理用のディレクトリは、リポジトリの中を、直接読んで見る。
+  // git が返した一覧に、パスが無いことでは、忘れない。一覧は、cwd の状態で変わるので、記録を消す根拠にしない。
+  // 一覧に無いパスは、どのみち、信頼しない
   for (const [item, admin] of vanished)
-    if (!listed.includes(item) || adminReplaced(admin, adminOf(item)))
-      vanished.delete(item)
+    if (adminReplaced(admin, adminOf(item))) vanished.delete(item)
   const paths: string[] = []
   for (const [index, item] of listed.entries()) {
     const real = reals[index]
