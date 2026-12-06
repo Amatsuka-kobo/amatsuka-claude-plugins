@@ -27,8 +27,7 @@ Subtaskに着手するときは以下の設定を行う。
 
 ## 探索と編集
 
-- コードベースの探索は Serena のシンボルツールで行う。0 件でも結論にせず Grep で裏を取る。
-- TypeScript / JavaScript / Markdown / Python の作成と編集は Serena の編集ツールで行う。
+- シンボルの定義・参照・型・実装は、cogni-code の `inspect` で調べる。0 件でも結論にせず Grep で裏を取る。
 - ライブラリ・フレームワーク・CLI・API の仕様、セットアップ手順、コード生成の方法が要るときは Context7 で取る。Web 検索より優先する。
 
 ## AI 向けの指示書
@@ -50,7 +49,6 @@ Subtaskに着手するときは以下の設定を行う。
 - `pnpm run lint` と `pnpm run typecheck` と `pnpm run test` が通る。
 - プラグインを追加または改修したなら、ルートの `README.md` に反映されている。
 - ARCHITECTURE に影響する変更をしたなら、`/metatron:update` で追随させている。
-- 改修した内容が `.serena/memories/` の記述と食い違うなら、該当メモリを更新している。
 - 編集内容を適切に分けて git にコミットしている。
 
 @harness-docs/ARCHITECTURE.md
