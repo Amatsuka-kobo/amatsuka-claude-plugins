@@ -132,7 +132,11 @@ function looksAbsolute(value) {
 }
 function legacyFallback(docRoot, warnings) {
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
-  if (!existsSafe(legacy)) return null;
+  try {
+    if (!fs.statSync(legacy).isFile()) return null;
+  } catch {
+    return null;
+  }
   warnings.push(
     `ARCHITECTURE \u304C\u65E7\u65E2\u5B9A\u306E ${LEGACY_ARCHITECTURE_PATH} \u306B\u3042\u308A\u307E\u3059\u3002\u65E2\u5B9A\u306E\u914D\u7F6E\u306F ${DEFAULT_ARCHITECTURE_PATH} \u3067\u3059\u3002\u79FB\u3059\u307E\u3067 ${LEGACY_ARCHITECTURE_PATH} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
   );
@@ -141,7 +145,7 @@ function legacyFallback(docRoot, warnings) {
 function resolveConfiguredPath(docRoot, raw, fallback, label, warnings) {
   const useFallback = () => path.resolve(docRoot, fallback);
   if (raw === void 0) {
-    if (fallback === DEFAULT_ARCHITECTURE_PATH) {
+    if (label === "architecture") {
       return legacyFallback(docRoot, warnings) ?? useFallback();
     }
     return useFallback();

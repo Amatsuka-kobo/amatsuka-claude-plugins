@@ -71,7 +71,8 @@
 - `..` で `docRoot` の外へ出るパスは拒否する。`docRoot` 自身を指すパスも拒否する。
 - 空文字列と文字列でない値は拒否する。
 - 拒否した項目だけを既定値へ落とし、理由を `warnings` へ積む。他の項目は落とさない。
-- `paths.architecture` が未設定で `docRoot` に `docs/ARCHITECTURE.md` があれば、ルートの `ARCHITECTURE.md` の有無によらず `docs/ARCHITECTURE.md` を使う。このとき、ルートへの移動を促す警告を `warnings` へ 1 件積む。
+- `paths.architecture` が未設定で `docRoot` に `docs/ARCHITECTURE.md` のファイルがあれば、ルートの `ARCHITECTURE.md` の有無によらず `docs/ARCHITECTURE.md` を使う。このとき、ルートへの移動を促す警告を `warnings` へ 1 件積む。
+- 「壊れた設定の扱い」で全項目か `paths` の配下を既定値に落としたときは、`paths.architecture` を未設定として扱う。
 - 拒否されて既定値へ落ちた `paths.architecture` は、`docs/ARCHITECTURE.md` を見ずにルートの `ARCHITECTURE.md` を使う。
 
 ## 既定パス

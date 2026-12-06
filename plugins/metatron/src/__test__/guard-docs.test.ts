@@ -545,3 +545,27 @@ test("D25: 設定の paths.gotchas に書いたパスへの書き込みも素通
     write(root, path.join(root, "ARCHITECTURE.md"))?.permissionDecision
   ).toBe("deny")
 })
+
+test("D26: paths.architecture が未設定なら、既定と旧既定の両方への書き込みを拒否する", () => {
+  // 正本でない方を作るだけで正本が切り替わるので、どちらも守る。
+  const root = project('{"version":1}')
+  fs.writeFileSync(path.join(root, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
+  for (const target of ["ARCHITECTURE.md", "docs/ARCHITECTURE.md"]) {
+    expect(
+      write(root, path.join(root, target))?.permissionDecision,
+      target
+    ).toBe("deny")
+  }
+
+  // 設定で明示したら、そのパスだけを守る。
+  const configured = project(
+    '{"version":1,"paths":{"architecture":"ARCHITECTURE.md"}}'
+  )
+  expect(
+    write(configured, path.join(configured, "ARCHITECTURE.md"))
+      ?.permissionDecision
+  ).toBe("deny")
+  expect(write(configured, path.join(configured, "docs/ARCHITECTURE.md"))).toBe(
+    null
+  )
+})

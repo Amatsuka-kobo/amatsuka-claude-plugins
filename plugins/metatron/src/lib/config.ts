@@ -32,8 +32,21 @@ export interface ResolvedConfig {
   architecturePath: string
   /** ARCHITECTURE の docRoot からの相対パス(区切りは常に "/")。 */
   architectureRelative: string
+  /**
+   * 直接編集を拒否する絶対パス。paths.architecture が未設定のときは、既定と旧既定の両方を含む。
+   * どちらかのファイルを作るだけで正本が切り替わるので、正本でない方も守る。
+   */
+  protectedPaths: string[]
   /** 既定値へ落とした理由・設定を読めなかった理由。空配列が正常。 */
   warnings: string[]
+}
+
+// paths.architecture が未設定のときに守る、既定と旧既定の 2 つの絶対パス。
+function unsetCandidates(docRoot: string): string[] {
+  return [
+    path.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH),
+    path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
+  ]
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -170,7 +183,7 @@ function legacyFallback(
 ): ResolvedPath | null {
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
   try {
-    if (!fs.existsSync(legacy)) return null
+    if (!fs.statSync(legacy).isFile()) return null
   } catch {
     return null
   }
@@ -195,7 +208,7 @@ function resolveConfiguredPath(
   })
 
   if (raw === undefined) {
-    if (fallback === DEFAULT_ARCHITECTURE_PATH) {
+    if (label === "architecture") {
       return legacyFallback(docRoot, warnings) ?? useFallback()
     }
     return useFallback()
@@ -245,6 +258,7 @@ function defaultsFor(docRoot: string, warnings: string[]): ResolvedConfig {
     configExists: false,
     architecturePath: architecture.absolute,
     architectureRelative: architecture.relative,
+    protectedPaths: unsetCandidates(docRoot),
     warnings
   }
 }
@@ -314,6 +328,10 @@ function loadConfigInner(startDir?: string): ResolvedConfig {
     configExists,
     architecturePath: architecture.absolute,
     architectureRelative: architecture.relative,
+    protectedPaths:
+      paths?.architecture === undefined
+        ? unsetCandidates(docRoot)
+        : [architecture.absolute],
     warnings
   }
 }

@@ -215,4 +215,29 @@ test("ケース 16f: 既定の配置はルートの ARCHITECTURE.md で、未設
   )
   expectTwoWayMatch(configured, "設定で上書きしている")
   expect(loadConfig(configured).architectureRelative).toBe("arch/A.md")
+
+  // 設定全体を捨てたとき(壊れた JSON・未知の version)は未設定と同じく旧既定を使い、
+  // 設定の警告と旧既定の警告の 2 件を積む。
+  for (const [label, body] of [
+    ["壊れた JSON と旧既定", "{ bad"],
+    [
+      "未知の version と旧既定",
+      JSON.stringify({ version: 2, paths: { architecture: "ARCHITECTURE.md" } })
+    ]
+  ]) {
+    const discarded = gitRepo()
+    write(discarded, "docs/ARCHITECTURE.md", "# ARCHITECTURE\n")
+    write(discarded, "metatron.config.json", body)
+    expectTwoWayMatch(discarded, label)
+    expect(loadConfig(discarded).architectureRelative).toBe(
+      "docs/ARCHITECTURE.md"
+    )
+    expect(loadConfig(discarded).warnings).toHaveLength(2)
+  }
+
+  // 旧既定の名前のディレクトリは文書とみなさない。
+  const directory = gitRepo()
+  mkdir(directory, "docs/ARCHITECTURE.md")
+  expectTwoWayMatch(directory, "旧既定の名前のディレクトリ")
+  expect(loadConfig(directory).architectureRelative).toBe("ARCHITECTURE.md")
 })

@@ -1087,6 +1087,12 @@ var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var DEFAULT_ARCHITECTURE_PATH = "ARCHITECTURE.md";
 var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
+function unsetCandidates(docRoot) {
+  return [
+    path2.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH),
+    path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
+  ];
+}
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -1154,7 +1160,7 @@ function toPosix2(value) {
 function legacyFallback(docRoot, warnings) {
   const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
   try {
-    if (!fs2.existsSync(legacy)) return null;
+    if (!fs2.statSync(legacy).isFile()) return null;
   } catch {
     return null;
   }
@@ -1169,7 +1175,7 @@ function resolveConfiguredPath(docRoot, raw, fallback, label, warnings) {
     absolute: path2.resolve(docRoot, fallback)
   });
   if (raw === void 0) {
-    if (fallback === DEFAULT_ARCHITECTURE_PATH) {
+    if (label === "architecture") {
       return legacyFallback(docRoot, warnings) ?? useFallback();
     }
     return useFallback();
@@ -1209,6 +1215,7 @@ function defaultsFor(docRoot, warnings) {
     configExists: false,
     architecturePath: architecture.absolute,
     architectureRelative: architecture.relative,
+    protectedPaths: unsetCandidates(docRoot),
     warnings
   };
 }
@@ -1267,6 +1274,7 @@ function loadConfigInner(startDir) {
     configExists,
     architecturePath: architecture.absolute,
     architectureRelative: architecture.relative,
+    protectedPaths: paths?.architecture === void 0 ? unsetCandidates(docRoot) : [architecture.absolute],
     warnings
   };
 }

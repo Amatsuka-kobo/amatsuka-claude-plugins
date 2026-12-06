@@ -35,7 +35,8 @@ metatron が定める書式と規則を変更したときに、同じコミッ�
 
 - [ ] `plugins/metatron/src/lib/config.ts`(正本の実装)
 - [ ] `plugins/codiel/src/hooks/lib.ts` の `findDocRoot` / `resolveDocPaths`
-- [ ] 2 者比較テスト(metatron のテスト R4 / codiel のケース 16f)
+- [ ] 2 者比較テスト(metatron のテスト R4・C15・C16 / codiel のケース 16f)
+- [ ] 保護するパス(`ResolvedConfig.protectedPaths`)が変わるなら、`src/guard-docs.ts` とテスト D26
 
 2 つのプラグインはこの規則を独立に実装している。写しが割れると、同じカレントディレクトリから別のファイルへ辿り着く。
 

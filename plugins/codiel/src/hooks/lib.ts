@@ -261,7 +261,11 @@ function looksAbsolute(value: string): boolean {
 // metatron の config.ts が同じ規則を独立に持つ。警告の有無と件数を揃える。
 function legacyFallback(docRoot: string, warnings: string[]): string | null {
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
-  if (!existsSafe(legacy)) return null
+  try {
+    if (!fs.statSync(legacy).isFile()) return null
+  } catch {
+    return null
+  }
   warnings.push(
     `ARCHITECTURE が旧既定の ${LEGACY_ARCHITECTURE_PATH} にあります。既定の配置は ${DEFAULT_ARCHITECTURE_PATH} です。移すまで ${LEGACY_ARCHITECTURE_PATH} を使用します。`
   )
@@ -282,7 +286,7 @@ function resolveConfiguredPath(
 
   // 未設定は正常な状態なので警告にしない。旧既定の配置にあるときだけ移動を促す。
   if (raw === undefined) {
-    if (fallback === DEFAULT_ARCHITECTURE_PATH) {
+    if (label === "architecture") {
       return legacyFallback(docRoot, warnings) ?? useFallback()
     }
     return useFallback()

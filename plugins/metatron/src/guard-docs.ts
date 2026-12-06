@@ -214,9 +214,10 @@ try {
   const config = loadConfig(cwd)
 
   const caseInsensitive = isCaseInsensitiveFs(config.docRoot)
-  const architectureKey = comparisonKey(
-    config.architecturePath,
-    caseInsensitive
+  // paths.architecture が未設定なら既定と旧既定の両方を守る。正本でない方を作るだけで
+  // 正本が切り替わるためである。
+  const protectedKeys = new Set(
+    config.protectedPaths.map((p) => comparisonKey(p, caseInsensitive))
   )
   const cli = metatronCliPath()
 
@@ -232,7 +233,7 @@ try {
       comparisonKey(path.resolve(cwd, slashed), caseInsensitive)
     ]
     for (const key of keys) {
-      if (key === architectureKey) hitArchitecture = true
+      if (protectedKeys.has(key)) hitArchitecture = true
     }
   }
 

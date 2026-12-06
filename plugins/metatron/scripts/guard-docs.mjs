@@ -13,6 +13,12 @@ var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var DEFAULT_ARCHITECTURE_PATH = "ARCHITECTURE.md";
 var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
+function unsetCandidates(docRoot) {
+  return [
+    path.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH),
+    path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
+  ];
+}
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -80,7 +86,7 @@ function toPosix(value) {
 function legacyFallback(docRoot, warnings) {
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
   try {
-    if (!fs.existsSync(legacy)) return null;
+    if (!fs.statSync(legacy).isFile()) return null;
   } catch {
     return null;
   }
@@ -95,7 +101,7 @@ function resolveConfiguredPath(docRoot, raw, fallback, label, warnings) {
     absolute: path.resolve(docRoot, fallback)
   });
   if (raw === void 0) {
-    if (fallback === DEFAULT_ARCHITECTURE_PATH) {
+    if (label === "architecture") {
       return legacyFallback(docRoot, warnings) ?? useFallback();
     }
     return useFallback();
@@ -135,6 +141,7 @@ function defaultsFor(docRoot, warnings) {
     configExists: false,
     architecturePath: architecture.absolute,
     architectureRelative: architecture.relative,
+    protectedPaths: unsetCandidates(docRoot),
     warnings
   };
 }
@@ -193,6 +200,7 @@ function loadConfigInner(startDir) {
     configExists,
     architecturePath: architecture.absolute,
     architectureRelative: architecture.relative,
+    protectedPaths: paths?.architecture === void 0 ? unsetCandidates(docRoot) : [architecture.absolute],
     warnings
   };
 }
@@ -351,9 +359,8 @@ try {
   const cwd = input.cwd ?? process.cwd();
   const config = loadConfig(cwd);
   const caseInsensitive = isCaseInsensitiveFs(config.docRoot);
-  const architectureKey = comparisonKey(
-    config.architecturePath,
-    caseInsensitive
+  const protectedKeys = new Set(
+    config.protectedPaths.map((p) => comparisonKey(p, caseInsensitive))
   );
   const cli = metatronCliPath();
   let hitArchitecture = false;
@@ -365,7 +372,7 @@ try {
       comparisonKey(path2.resolve(cwd, slashed), caseInsensitive)
     ];
     for (const key of keys) {
-      if (key === architectureKey) hitArchitecture = true;
+      if (protectedKeys.has(key)) hitArchitecture = true;
     }
   }
   if (hitArchitecture)
