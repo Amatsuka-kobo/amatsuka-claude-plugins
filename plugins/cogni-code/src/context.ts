@@ -190,7 +190,7 @@ export class Context {
           server.hasRegistration(WATCHED_FILES)
         if (stale) {
           // 最初の呼び出しの後に変わったファイルは、作成として伝える。pyright は、無かったファイルを、変更の通知では読み直さない。
-          // 変わったかは、inode の変更の時刻(ctime)で見る。書き込みのほか、rename とリンクでも更新される。
+          // 変わったかは、inode の変更の時刻(ctime)で見る。書き込みのほか、rename とリンクでも、chmod などのメタデータの変更でも更新される。
           // 作成の時刻は、rename とリンクでは変わらない
           const touched = await fs
             .stat(workspace.file)
