@@ -318,6 +318,44 @@ describe("壊れた設定", () => {
     expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
   })
 
+  test("BOM で始まる設定ファイルも、読める", async () => {
+    // Windows のエディタは、UTF-8 のファイルの先頭に、BOM を付けることがある
+    const path = join(userDir, "cogni-code.json")
+    await write(path, `\ufeff${JSON.stringify(tsServers("bom"))}`)
+    expect(names(await resolveCandidates("a.ts", locations))).toContain("bom")
+  })
+
+  test("__proto__ という名前のサーバー定義は、黙って消さずに、ConfigError にする", async () => {
+    const path = join(userDir, "cogni-code.json")
+    await write(
+      path,
+      '{"lspServers":{"__proto__":{"command":"x","extensionToLanguage":{".ts":"typescript"}}}}'
+    )
+    const err = await resolveAll("a.ts", locations).catch((e) => e)
+    expect(err).toBeInstanceOf(ConfigError)
+    expect(String(err.message)).toContain("__proto__")
+  })
+
+  test("startupTimeout が、タイマーの上限を超えるなら、ConfigError にする", async () => {
+    // setTimeout は、2の31乗ミリ秒以上を、1ミリ秒として扱う
+    const path = join(userDir, "cogni-code.json")
+    const config = (startupTimeout: number) => ({
+      lspServers: {
+        slow: {
+          command: "slow",
+          extensionToLanguage: { ".ts": "typescript" },
+          startupTimeout
+        }
+      }
+    })
+    await write(path, config(2 ** 31))
+    expect(await resolveAll("a.ts", locations).catch((e) => e)).toBeInstanceOf(
+      ConfigError
+    )
+    await write(path, config(2 ** 31 - 1))
+    expect(names(await resolveCandidates("a.ts", locations))).toContain("slow")
+  })
+
   test("壊れたユーザーの設定は ConfigError のまま", async () => {
     const path = join(userDir, "cogni-code.json")
     await write(path, "{ not json")

@@ -226,7 +226,8 @@ const serverSchema = z.object({
   env: z.record(z.string(), z.string()).optional(),
   initializationOptions: z.unknown().optional(),
   settings: z.unknown().optional(),
-  startupTimeout: z.number().positive().optional()
+  // setTimeout は、2の31乗ミリ秒以上を、1ミリ秒として扱う
+  startupTimeout: z.number().positive().max(2_147_483_647).optional()
 })
 const fileSchema = z.object({ lspServers: z.record(z.string(), serverSchema) })
 
@@ -317,11 +318,23 @@ async function readConfig(
   }
   let json: unknown
   try {
-    json = JSON.parse(text)
+    // 先頭の BOM は、除く。Windows のエディタが付けることがある
+    json = JSON.parse(text.replace(/^\ufeff/, ""))
   } catch {
     // 例外の文はファイルの先頭を含む。設定が別のファイルへのリンクのとき、その中身を理由に載せない
     throw new ConfigError(path, "JSON として読めない")
   }
+  // __proto__ という名前の定義は、形の検査の中で、オブジェクトの原型への代入になって、黙って消える
+  const servers = (json as { lspServers?: unknown } | null)?.lspServers
+  if (
+    typeof servers === "object" &&
+    servers !== null &&
+    Object.hasOwn(servers, "__proto__")
+  )
+    throw new ConfigError(
+      path,
+      "lspServers に、__proto__ という名前の定義がある。別の名前にする"
+    )
   let parsed: ReturnType<typeof fileSchema.safeParse>
   try {
     parsed = fileSchema.safeParse(json)

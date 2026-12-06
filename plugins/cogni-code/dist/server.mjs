@@ -37647,7 +37647,8 @@ var serverSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string()).optional(),
   initializationOptions: external_exports.unknown().optional(),
   settings: external_exports.unknown().optional(),
-  startupTimeout: external_exports.number().positive().optional()
+  // setTimeout は、2の31乗ミリ秒以上を、1ミリ秒として扱う
+  startupTimeout: external_exports.number().positive().max(2147483647).optional()
 });
 var fileSchema = external_exports.object({ lspServers: external_exports.record(external_exports.string(), serverSchema) });
 var MAX_CONFIG_BYTES = 1024 * 1024;
@@ -37713,10 +37714,16 @@ async function readConfig(path7, source) {
   }
   let json2;
   try {
-    json2 = JSON.parse(text2);
+    json2 = JSON.parse(text2.replace(/^\ufeff/, ""));
   } catch {
     throw new ConfigError(path7, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
   }
+  const servers = json2?.lspServers;
+  if (typeof servers === "object" && servers !== null && Object.hasOwn(servers, "__proto__"))
+    throw new ConfigError(
+      path7,
+      "lspServers \u306B\u3001__proto__ \u3068\u3044\u3046\u540D\u524D\u306E\u5B9A\u7FA9\u304C\u3042\u308B\u3002\u5225\u306E\u540D\u524D\u306B\u3059\u308B"
+    );
   let parsed;
   try {
     parsed = fileSchema.safeParse(json2);
@@ -38305,6 +38312,15 @@ var WorkspaceError = class extends Error {
     __name(this, "WorkspaceError");
   }
 };
+var GitTimeoutError = class extends WorkspaceError {
+  static {
+    __name(this, "GitTimeoutError");
+  }
+  constructor(message) {
+    super(message);
+    this.name = "GitTimeoutError";
+  }
+};
 function gitCommandFor(platform, pathEnv, isFile) {
   if (platform !== "win32")
     return gitPathEnv(platform, pathEnv) === "" ? void 0 : "git";
@@ -38356,10 +38372,9 @@ function runGit(cwd, args, timeoutMs) {
       (err, stdout, stderr) => {
         if (err) {
           const reason = err.killed ? `${timeoutMs}ms \u3067\u6253\u3061\u5207\u3063\u305F` : stderr.trim() || err.message;
+          const message = `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): ${reason}`;
           reject(
-            new WorkspaceError(
-              `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): ${reason}`
-            )
+            err.killed ? new GitTimeoutError(message) : new WorkspaceError(message)
           );
           return;
         }
@@ -38477,7 +38492,8 @@ async function isAllowed(root, allowed, gitMs) {
     lists.set(
       a,
       await listWorktrees(a, gitMs).catch((e) => {
-        if (!(e instanceof WorkspaceError)) throw e;
+        if (!(e instanceof WorkspaceError) || e instanceof GitTimeoutError)
+          throw e;
         return void 0;
       })
     );
@@ -38495,7 +38511,8 @@ async function isAllowed(root, allowed, gitMs) {
       if (worktrees.includes(root) && await commonDir(root, gitMs) === await commonDir(a, gitMs))
         return "trusted";
     } catch (e) {
-      if (!(e instanceof WorkspaceError)) throw e;
+      if (!(e instanceof WorkspaceError) || e instanceof GitTimeoutError)
+        throw e;
     }
   }
   if (allowed.some((a) => isSameOrUnder(root, a))) return "allowed";
@@ -38739,6 +38756,11 @@ var JsonRpcConnection = class {
     __name(this, "JsonRpcConnection");
   }
   buffer = Buffer.alloc(0);
+  /** まだ buffer につないでいない、届いた分 */
+  arrived = [];
+  arrivedBytes = 0;
+  /** 読みかけのメッセージが揃う長さ。buffer の先頭から数える。0 は、決まっていない */
+  wanted = 0;
   nextId = 1;
   pending = /* @__PURE__ */ new Map();
   closedWith;
@@ -38784,6 +38806,9 @@ var JsonRpcConnection = class {
     clearTimeout(this.bodyTimer);
     this.bodyTimer = void 0;
     this.buffer = Buffer.alloc(0);
+    this.arrived = [];
+    this.arrivedBytes = 0;
+    this.wanted = 0;
     for (const { reject, timer } of this.pending.values()) {
       clearTimeout(timer);
       reject(error62);
@@ -38810,7 +38835,13 @@ var JsonRpcConnection = class {
   }
   receive(chunk) {
     if (this.closedWith) return;
-    this.buffer = Buffer.concat([this.buffer, chunk]);
+    this.arrived.push(chunk);
+    this.arrivedBytes += chunk.length;
+    if (this.buffer.length + this.arrivedBytes < this.wanted) return;
+    this.buffer = Buffer.concat([this.buffer, ...this.arrived]);
+    this.arrived = [];
+    this.arrivedBytes = 0;
+    this.wanted = 0;
     for (; ; ) {
       const headerEnd = this.buffer.indexOf(HEADER_END);
       if (headerEnd < 0) {
@@ -38837,6 +38868,7 @@ var JsonRpcConnection = class {
         return;
       }
       if (this.buffer.length < bodyStart + length) {
+        this.wanted = bodyStart + length;
         this.bodyTimer ??= setTimeout(() => {
           this.broken(
             `\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u5BA3\u8A00\u3057\u305F ${length} \u30D0\u30A4\u30C8\u306E\u672C\u6587\u304C\u3001${this.bodyTimeoutMs}ms \u306E\u3046\u3061\u306B\u63C3\u308F\u306A\u304B\u3063\u305F`
@@ -39260,6 +39292,8 @@ var LanguageServer = class _LanguageServer {
   treeKill;
   /** 言語サーバーに渡す設定。定義の settings に、起動のときに足したものを含む */
   settings;
+  /** 言語サーバーが、initialize の応答で名乗った名前(serverInfo.name)。名乗らなければ undefined */
+  infoName;
   static async start(definition, root, timings, options) {
     const { signal, preferLocalBin } = options;
     const { searchPath, env } = launchEnv({
@@ -39344,6 +39378,8 @@ var LanguageServer = class _LanguageServer {
     try {
       const result = await server.connection.request("initialize", params, startupMs);
       server.capabilitiesValue = result?.capabilities ?? {};
+      const infoName = result?.serverInfo?.name;
+      server.infoName = typeof infoName === "string" ? infoName : void 0;
     } catch (err) {
       if (!(err instanceof ServerExitedError)) server.kill("SIGKILL");
       await server.drainStderr();
@@ -40042,6 +40078,7 @@ function sortDiagnostics(list) {
 }
 __name(sortDiagnostics, "sortDiagnostics");
 var WATCHED_FILES = "workspace/didChangeWatchedFiles";
+var RECHECKS_THOUGH_REGISTERED = /* @__PURE__ */ new Set(["gopls"]);
 function pickMethod(server) {
   const capabilities = server.capabilities;
   if (capabilities.diagnosticProvider || server.hasRegistration(PULL))
@@ -40131,7 +40168,7 @@ var Diagnostics = class {
       status: "undetermined",
       diagnostics: []
     };
-    const rechecks = doc.server.sawVersionedPublish && !doc.server.hasRegistration(WATCHED_FILES);
+    const rechecks = doc.server.sawVersionedPublish && (!doc.server.hasRegistration(WATCHED_FILES) || RECHECKS_THOUGH_REGISTERED.has(doc.server.infoName ?? ""));
     if (rechecks && doc.server.isStale(doc.file)) {
       if (budget.remainingMs <= 0) return undetermined;
       doc.server.closeDocument(doc.file);
@@ -40738,6 +40775,7 @@ var Context = class {
     this.baselines.set(server, now);
     const afterGap = this.gaps.delete(server);
     if (changes.length === 0) return none(true);
+    server.noteChanged();
     server.notify(WATCHED_FILES2, {
       changes: changes.flatMap((change) => {
         const uri = pathToFileURL2(change.file).href;

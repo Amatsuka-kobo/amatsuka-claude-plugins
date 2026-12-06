@@ -247,6 +247,11 @@ export function sortDiagnostics(list: Diagnostic[]): Diagnostic[] {
 }
 
 const WATCHED_FILES = "workspace/didChangeWatchedFiles"
+/**
+ * 変更の通知を登録するが、ほかのファイルが変わった後に、文書を開き直して検査し直させる言語サーバー。
+ * initialize の応答で名乗る名前で、見分ける
+ */
+const RECHECKS_THOUGH_REGISTERED = new Set(["gopls"])
 
 /** 言語サーバーの今の状態から、診断の取り方を選ぶ。動的な登録は待たない */
 export function pickMethod(server: LanguageServer): DiagnosticMethod {
@@ -353,10 +358,13 @@ export class Diagnostics {
     // 文書を受け取ったときだけ解析する言語サーバーがある。実測では、bash-language-server は、source 先が変わっても通知を送り直さない。
     // 内容を送った後にほかのファイルが変わっていれば、受け取り済みの診断を使わず、開き直して解析させる。
     // version を付けない言語サーバーは、対象にしない。開き直すと、エラーの無いファイルの空の通知を採れなくなる。
-    // 変更の通知を登録する言語サーバーも、対象にしない。通知を受けて、自分で診断を送り直すものとして扱う。実物では確かめていない
+    // 変更の通知を登録する言語サーバーは、通知を受けて、自分で診断を送り直すものとして扱い、対象にしない。
+    // ただし、gopls は、対象にする。実物の gopls(0.24.0)は、送り直すが、すぐには届かず、直後の呼び出しが、古い診断を返した。
+    // 開き直すと、直後の呼び出しでも、今の内容の診断が返った。ほかの、登録する言語サーバーは、実物で確かめていない
     const rechecks =
       doc.server.sawVersionedPublish &&
-      !doc.server.hasRegistration(WATCHED_FILES)
+      (!doc.server.hasRegistration(WATCHED_FILES) ||
+        RECHECKS_THOUGH_REGISTERED.has(doc.server.infoName ?? ""))
     if (rechecks && doc.server.isStale(doc.file)) {
       if (budget.remainingMs <= 0) return undetermined
       doc.server.closeDocument(doc.file)

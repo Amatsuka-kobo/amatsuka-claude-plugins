@@ -932,6 +932,25 @@ describe("ほかのファイルが変わった後の push", () => {
     expect(opens(s, a)).toBe(1)
   })
 
+  // 実物の gopls は、変更の通知の後に、診断を送り直すが、すぐには届かない。直後の呼び出しが、古い診断を返した(#181 で実測した)
+  test("変更の通知を登録する言語サーバーでも、gopls は、開き直す", async () => {
+    const s = setup([
+      ...ARGS,
+      "--register=workspace/didChangeWatchedFiles",
+      "--server-name=gopls"
+    ])
+    const a = s.write("a.txt", "use b.txt")
+    // b.txt は、開かない。開いている文書の送り直しでなく、変わったファイルの通知だけで、開き直すことを見る
+    s.write("b.txt", "ok")
+    await s.collect(a)
+    s.write("b.txt", "BREAK")
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+    expect(opens(s, a)).toBe(2)
+    // 変わっていなければ、開き直さない
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+    expect(opens(s, a)).toBe(2)
+  })
+
   test("最初の呼び出しで git が失敗し、後の呼び出しで基準を取ったときは、その間の変更を取りこぼさない", async () => {
     const s = setup(ARGS)
     const a = s.write("a.txt", "use b.txt")

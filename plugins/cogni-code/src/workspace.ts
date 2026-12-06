@@ -21,6 +21,14 @@ export type Workspace = {
   trusted: boolean
 }
 
+/** git を、上限の時間で打ち切った。許可の判定の失敗と、区別する */
+export class GitTimeoutError extends WorkspaceError {
+  constructor(message: string) {
+    super(message)
+    this.name = "GitTimeoutError"
+  }
+}
+
 /**
  * git の実行ファイル。Windows では、PATH から自分で探した絶対パスにする。見つからなければ undefined。
  * Linux と macOS では、名前のままにする。PATH に絶対パスの要素が1つも無ければ undefined。
@@ -116,10 +124,11 @@ export function runGit(
           const reason = err.killed
             ? `${timeoutMs}ms で打ち切った`
             : stderr.trim() || err.message
+          const message = `git ${args.join(" ")} が失敗した(${cwd}): ${reason}`
           reject(
-            new WorkspaceError(
-              `git ${args.join(" ")} が失敗した(${cwd}): ${reason}`
-            )
+            err.killed
+              ? new GitTimeoutError(message)
+              : new WorkspaceError(message)
           )
           return
         }
@@ -294,7 +303,9 @@ async function isAllowed(
     lists.set(
       a,
       await listWorktrees(a, gitMs).catch((e: unknown) => {
-        if (!(e instanceof WorkspaceError)) throw e
+        // 打ち切りは、git の管理下に無いことと違う。「許可されていない」にせず、そのまま返す
+        if (!(e instanceof WorkspaceError) || e instanceof GitTimeoutError)
+          throw e
         return undefined
       })
     )
@@ -320,7 +331,8 @@ async function isAllowed(
       )
         return "trusted"
     } catch (e) {
-      if (!(e instanceof WorkspaceError)) throw e
+      if (!(e instanceof WorkspaceError) || e instanceof GitTimeoutError)
+        throw e
     }
   }
   // 条件1: 許可ディレクトリと同じか、その下にある。セッションのリポジトリとは別のリポジトリである

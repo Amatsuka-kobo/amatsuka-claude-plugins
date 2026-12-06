@@ -1,5 +1,5 @@
 import { PassThrough } from "node:stream"
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import {
   JsonRpcConnection,
   JsonRpcError,
@@ -82,6 +82,29 @@ describe("受信", () => {
     )
     await tick()
     expect(got).toEqual(["a", "b"])
+  })
+})
+
+describe("大きな応答", () => {
+  test("分割して届く大きな本文を、届くたびに、全体をコピーしない", async () => {
+    // 届くたびに全体をつなぎ直すと、40MB の応答で、コピーが14秒かかった。つなぐのは、本文が揃ったときだけにする
+    const { conn, toConn } = setup()
+    const got: unknown[] = []
+    conn.onNotification((method, params) => got.push([method, params]))
+    const text = "x".repeat(8 * 1024 * 1024)
+    const message = frame({ method: "big", params: { text } })
+    const concat = vi.spyOn(Buffer, "concat")
+    const CHUNK = 64 * 1024
+    for (let at = 0; at < message.length; at += CHUNK)
+      toConn.write(message.subarray(at, at + CHUNK))
+    toConn.write(frame({ method: "after", params: 1 }))
+    while (got.length < 2) await tick(5)
+    const calls = concat.mock.calls.length
+    concat.mockRestore()
+    expect(got[0]).toEqual(["big", { text }])
+    expect(got[1]).toEqual(["after", 1])
+    // 130個に分かれて届く。つなぐ回数は、分かれた数に比例しない
+    expect(calls).toBeLessThan(10)
   })
 })
 

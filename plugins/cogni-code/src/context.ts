@@ -410,6 +410,8 @@ export class Context {
     // 順は、変更、作成にする。実物の tsc --lsp(7.0.2)は、作成、変更の順では、書き換えを反映しなかった
     const afterGap = this.gaps.delete(server)
     if (changes.length === 0) return none(true)
+    // 受け取り済みの診断は、変わる前の内容に対するものである。開き直して検査し直させる言語サーバーのために、世代を進める
+    server.noteChanged()
     server.notify(WATCHED_FILES, {
       changes: changes.flatMap((change) => {
         const uri = pathToFileURL(change.file).href

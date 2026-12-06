@@ -737,6 +737,39 @@ describe("信頼しないリポジトリの設定", () => {
   })
 })
 
+describe("git の打ち切り", () => {
+  test.skipIf(process.platform === "win32")(
+    "許可の判定の途中で git を打ち切ったら、「許可されていない」でなく、打ち切ったことを返す",
+    async () => {
+      const repo = mkRepo()
+      // リポジトリの外に置いた worktree。一覧に載っていることで、信頼する。一覧を取れないと、許可の判定が決まらない
+      const wt = path.join(mkdir(), "wt")
+      git(repo, "worktree", "add", "-b", "w", wt)
+      const file = path.join(wt, "a.ts")
+      // worktree list だけが、上限より長くかかる、偽の git
+      const dir = mkdir()
+      const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+      fs.writeFileSync(
+        path.join(dir, "git"),
+        `#!/bin/sh\nfor a in "$@"; do if [ "$a" = worktree ]; then sleep 5; fi; done\nexec "${real}" "$@"\n`,
+        { mode: 0o755 }
+      )
+      const original = process.env.PATH
+      process.env.PATH = `${dir}${path.delimiter}${original}`
+      try {
+        const err = await resolveWorkspace(file, [repo], 500).catch(
+          (e: unknown) => e
+        )
+        expect(err).toBeInstanceOf(WorkspaceError)
+        expect(String((err as Error).message)).toContain("打ち切った")
+        expect(String((err as Error).message)).not.toContain("許可されていない")
+      } finally {
+        process.env.PATH = original
+      }
+    }
+  )
+})
+
 describe("runGit", () => {
   test("runGit は、受け継いだ GIT_DIR に左右されない", async () => {
     const repo = mkRepo()

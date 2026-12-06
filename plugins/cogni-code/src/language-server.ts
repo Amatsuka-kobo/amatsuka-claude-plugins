@@ -223,6 +223,8 @@ export class LanguageServer {
 
   /** 言語サーバーに渡す設定。定義の settings に、起動のときに足したものを含む */
   private settings: unknown
+  /** 言語サーバーが、initialize の応答で名乗った名前(serverInfo.name)。名乗らなければ undefined */
+  infoName: string | undefined
 
   private constructor(
     /** 起動に使ったサーバー定義 */
@@ -372,8 +374,11 @@ export class LanguageServer {
     try {
       const result = await server.connection.request<{
         capabilities?: ServerCapabilities
+        serverInfo?: { name?: unknown }
       }>("initialize", params, startupMs)
       server.capabilitiesValue = result?.capabilities ?? {}
+      const infoName = result?.serverInfo?.name
+      server.infoName = typeof infoName === "string" ? infoName : undefined
     } catch (err) {
       if (!(err instanceof ServerExitedError)) server.kill("SIGKILL")
       // 標準エラー出力を読み切るのを待つ。パイプを握る子プロセスが残っても、上限で打ち切る
