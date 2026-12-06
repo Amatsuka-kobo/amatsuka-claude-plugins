@@ -194,7 +194,7 @@ const vanishedWorktrees = new Map<string, Map<string, string | undefined>>()
 
 /**
  * 一覧を取って記録を直す処理の、リポジトリごとの状態。鍵は、共通ディレクトリである。
- * tail は、最後に並べた処理。queued は、まだ始まっていない処理で、鍵は、一覧を取る worktree である
+ * tail は、最後に並べた処理。queued は、まだ始まっていない処理で、鍵は、一覧を取る許可ディレクトリである
  */
 const listings = new Map<
   string,
@@ -248,15 +248,14 @@ export function adminReplaced(
 
 /**
  * common のリポジトリの worktree のうち、信頼できるものの、realpath 済みのパス。
- * 一覧は、許可ディレクトリのある worktree のトップレベル cwd で取る。git が読む設定は、どの worktree で実行するかで変わるので、
- * 共通ディレクトリからは取らない。
+ * 一覧は、許可ディレクトリ cwd を、git の cwd にして取る。git が読む設定と、見つけるリポジトリは、どこで実行するかで変わる。
+ * 共通ディレクトリや、worktree のトップレベル(core.worktree があると、別の場所になる)からは、取らない。
  * リポジトリごとに、1つずつ行う。同時に行うと、先に取った古い一覧が、後から、新しい記録を直してしまう。
- * まだ始まっていない処理が、同じ worktree(where)にあれば、分け合う。分け合う処理は、どの呼び出しよりも後に始まる。
+ * まだ始まっていない処理が、同じ許可ディレクトリにあれば、分け合う。分け合う処理は、どの呼び出しよりも後に始まる。
  * 別のリポジトリの git が遅くても、待たない
  */
 function listWorktrees(
   cwd: string,
-  where: string,
   common: string,
   gitMs: number
 ): Promise<string[]> {
@@ -266,14 +265,14 @@ function listWorktrees(
     listings.set(common, state)
   }
   const { queued } = state
-  const waiting = queued.get(where)
+  const waiting = queued.get(cwd)
   if (waiting) return waiting
   const start = () => {
-    queued.delete(where)
+    queued.delete(cwd)
     return listWorktreesNow(cwd, common, gitMs)
   }
   const run = state.tail.then(start, start)
-  queued.set(where, run)
+  queued.set(cwd, run)
   state.tail = run.catch(() => undefined)
   return run
 }
@@ -428,9 +427,9 @@ async function isAllowed(
     if (e instanceof GitTimeoutError) timedOut ??= e
     return undefined
   }
-  // 許可ディレクトリごとの共通ディレクトリとトップレベル、リポジトリごとの一覧を、並べて取る。git が固まった許可ディレクトリが
-  // いくつあっても、ここで待つのは、上限の時間の1回ぶんである。遅いが、打ち切られない許可ディレクトリでは、
-  // 共通ディレクトリと一覧を、順に待つ。同じ worktree の中の許可ディレクトリは、一覧を1回だけ取る
+  // 許可ディレクトリごとの共通ディレクトリとトップレベルと一覧を、並べて取る。git が固まった、別々のリポジトリの
+  // 許可ディレクトリが、いくつあっても、ここで待つのは、上限の時間の1回ぶんである。遅いが、打ち切られない
+  // 許可ディレクトリでは、共通ディレクトリと一覧を、順に待つ。同じリポジトリの一覧は、1つずつ取るので、その分も待つ
   const lists = new Map<string, Promise<string[] | undefined>>()
   const facts = await Promise.all(
     allowed.map(async (a) => {
@@ -443,19 +442,13 @@ async function isAllowed(
           }))
           .catch(skipped)
       ])
-      // トップレベルを求められない許可ディレクトリ(.git の中、bare リポジトリ)では、一覧を取らない。
-      // 同じ worktree の中の許可ディレクトリは、一覧を1回だけ取る
+      // トップレベルを求められない許可ディレクトリ(.git の中、bare リポジトリ)では、一覧を取らない
       if (common === undefined || top === undefined)
         return { common, top, paths: undefined }
-      const where = top.path ?? a
-      const key = `${common}\0${where}`
-      // 一覧は、worktree のトップレベルで取る。許可ディレクトリが、後で消えても、分け合った呼び出しが困らない
-      if (!lists.has(key))
-        lists.set(
-          key,
-          listWorktrees(where, where, common, gitMs).catch(skipped)
-        )
-      return { common, top, paths: await lists.get(key) }
+      // 一覧は、許可ディレクトリそのものを cwd にして取る。同じ許可ディレクトリが2度あれば、1回だけ取る
+      if (!lists.has(a))
+        lists.set(a, listWorktrees(a, common, gitMs).catch(skipped))
+      return { common, top, paths: await lists.get(a) }
     })
   )
   /** ワークスペースの共通ディレクトリ。求めるのは、1回だけ */

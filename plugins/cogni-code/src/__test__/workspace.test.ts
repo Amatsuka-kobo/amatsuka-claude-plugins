@@ -846,7 +846,7 @@ describe("許可ディレクトリと git の設定の形", () => {
   }
 
   test("safe.bareRepository=explicit の設定があっても、一覧に載る worktree を、信頼する", async () => {
-    // この設定の下では、git は、.git の中を cwd にした実行を拒む。一覧は、--git-dir で取る
+    // この設定の下では、git は、.git の中を cwd にした実行を拒む。一覧は、許可ディレクトリを cwd にして取る
     const w = withWorktree()
     const config = path.join(mkdir(), "gitconfig")
     fs.writeFileSync(config, "[safe]\n\tbareRepository = explicit\n")
@@ -876,6 +876,46 @@ describe("許可ディレクトリと git の設定の形", () => {
     git(w.repo, "config", "core.worktree", "/nonexist1/nonexist2")
     expect((await resolveWorkspace(w.inWt, [wt2], GIT_MS)).trusted).toBe(true)
   })
+
+  test("core.worktree が、リポジトリの外の、在るディレクトリを指していても、一覧に載る worktree を、信頼する", async () => {
+    // 許可ディレクトリのトップレベルは、core.worktree の値になる。一覧は、そこでなく、許可ディレクトリで取る
+    const w = withWorktree()
+    const elsewhere = mkdir()
+    git(w.repo, "config", "core.worktree", elsewhere)
+    expect((await resolveWorkspace(w.inWt, [w.repo], GIT_MS)).trusted).toBe(
+      true
+    )
+  })
+
+  test.skipIf(process.platform === "win32")(
+    "一覧を取れないときは、共通ディレクトリが同じでも、信頼しない",
+    async () => {
+      const w = withWorktree()
+      // 一覧に載らないディレクトリに、同じリポジトリを指す .git ファイルを置く
+      const planted = path.join(mkdir(), "f")
+      fs.mkdirSync(planted)
+      fs.copyFileSync(path.join(w.wt, ".git"), path.join(planted, ".git"))
+      const file = path.join(planted, "a.ts")
+      fs.writeFileSync(file, "export {}\n")
+      // 許可ディレクトリでの一覧の取得だけが、失敗する、偽の git
+      const bin = mkdir()
+      const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+      fs.writeFileSync(
+        path.join(bin, "git"),
+        `#!/bin/sh\ncase "$PWD" in "${w.repo}") for a in "$@"; do if [ "$a" = worktree ]; then exit 1; fi; done;; esac\nexec "${real}" "$@"\n`,
+        { mode: 0o755 }
+      )
+      const original = process.env.PATH
+      process.env.PATH = `${bin}${path.delimiter}${original}`
+      try {
+        await expect(resolveWorkspace(file, [w.repo], GIT_MS)).rejects.toThrow(
+          "許可されていないワークスペース"
+        )
+      } finally {
+        process.env.PATH = original
+      }
+    }
+  )
 
   test("bare リポジトリの worktree 同士は、信頼する", async () => {
     const seed = mkRepo()
@@ -917,20 +957,18 @@ describe("許可ディレクトリと git の設定の形", () => {
 describe("git の打ち切り", () => {
   /**
    * dir を cwd にした git のうち、引数に word を含むものだけが seconds 秒かかる、偽の git を PATH の先頭に置く。
-   * 戻り値で、元に戻す。一覧の取得は、許可ディレクトリのある worktree のトップレベルを cwd にして走る
+   * 戻り値で、元に戻す。一覧の取得は、許可ディレクトリを cwd にして走る
    */
   const slowWorktreeList = (
     dir: string,
     seconds: number,
-    word = "worktree",
-    /** 最初の1回だけを遅らせる */
-    once = false
+    word = "worktree"
   ) => {
     const bin = mkdir()
     const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
     fs.writeFileSync(
       path.join(bin, "git"),
-      `#!/bin/sh\ncase "$PWD" in "${dir}") for a in "$@"; do if [ "$a" = ${word} ]${once ? ` && [ ! -e "${bin}/done" ]` : ""}; then : > "${bin}/done"; sleep ${seconds}; fi; done;; esac\nexec "${real}" "$@"\n`,
+      `#!/bin/sh\ncase "$PWD" in "${dir}") for a in "$@"; do if [ "$a" = ${word} ]; then sleep ${seconds}; fi; done;; esac\nexec "${real}" "$@"\n`,
       { mode: 0o755 }
     )
     const original = process.env.PATH
@@ -953,9 +991,12 @@ describe("git の打ち切り", () => {
       fs.writeFileSync(file, "export {}\n")
       const restore = slowWorktreeList(slow, 5)
       try {
+        const began = performance.now()
         expect((await resolveWorkspace(file, [slow, box], 500)).trusted).toBe(
           false
         )
+        // 一覧の取得を、打ち切っている
+        expect(performance.now() - began).toBeGreaterThan(400)
       } finally {
         restore()
       }
@@ -970,12 +1011,15 @@ describe("git の打ち切り", () => {
       const repo = mkRepo()
       const sub = path.join(repo, "sub")
       fs.mkdirSync(sub)
-      // 一覧の取得は、worktree のトップレベルで走る。その後の、メインの worktree を求める git は、遅らせない
-      const restore = slowWorktreeList(repo, 5, "worktree", true)
+      // 一覧の取得は、許可ディレクトリで走る。メインの worktree を求める git は、トップレベルで走るので、遅れない
+      const restore = slowWorktreeList(sub, 5)
       try {
+        const began = performance.now()
         expect(
           (await resolveWorkspace(path.join(repo, "a.ts"), [sub], 500)).trusted
         ).toBe(true)
+        // 一覧の取得を、打ち切っている
+        expect(performance.now() - began).toBeGreaterThan(400)
       } finally {
         restore()
       }
@@ -1119,31 +1163,6 @@ describe("git の打ち切り", () => {
   )
 
   test.skipIf(process.platform === "win32")(
-    "同じリポジトリの許可ディレクトリが複数あっても、一覧は、1回だけ取る",
-    async () => {
-      const repo = mkRepo()
-      const sub = path.join(repo, "sub")
-      fs.mkdirSync(sub)
-      const other = mkRepo()
-      // repo の一覧の取得が、3秒かかる。メインの worktree を求める git は、別のリポジトリなので、遅れない
-      const restore = slowWorktreeList(repo, 3)
-      try {
-        const began = performance.now()
-        await resolveWorkspace(
-          path.join(other, "a.ts"),
-          [repo, sub, other],
-          20_000
-        )
-        // 1回なら約3秒、許可ディレクトリごとに取ると約6秒
-        expect(performance.now() - began).toBeLessThan(4800)
-      } finally {
-        restore()
-      }
-    },
-    30_000
-  )
-
-  test.skipIf(process.platform === "win32")(
     "遅い許可ディレクトリがあっても、同時の呼び出しは、一覧の取得を分け合い、列にならない",
     async () => {
       const slow = mkRepo()
@@ -1202,10 +1221,14 @@ describe("git の打ち切り", () => {
         for (const allowed of [
           [slow, fast],
           [fast, slow]
-        ])
+        ]) {
+          const began = performance.now()
           expect((await resolveWorkspace(file, allowed, 500)).trusted).toBe(
             true
           )
+          // 一覧の取得を、打ち切っている
+          expect(performance.now() - began).toBeGreaterThan(400)
+        }
       } finally {
         restore()
       }

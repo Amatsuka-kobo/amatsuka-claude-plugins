@@ -38462,21 +38462,21 @@ function adminReplaced(before, now) {
   return before !== void 0 && now !== void 0 && before !== now;
 }
 __name(adminReplaced, "adminReplaced");
-function listWorktrees(cwd, where, common, gitMs) {
+function listWorktrees(cwd, common, gitMs) {
   let state = listings.get(common);
   if (!state) {
     state = { tail: Promise.resolve(), queued: /* @__PURE__ */ new Map() };
     listings.set(common, state);
   }
   const { queued } = state;
-  const waiting = queued.get(where);
+  const waiting = queued.get(cwd);
   if (waiting) return waiting;
   const start = /* @__PURE__ */ __name(() => {
-    queued.delete(where);
+    queued.delete(cwd);
     return listWorktreesNow(cwd, common, gitMs);
   }, "start");
   const run = state.tail.then(start, start);
-  queued.set(where, run);
+  queued.set(cwd, run);
   state.tail = run.catch(() => void 0);
   return run;
 }
@@ -38592,14 +38592,9 @@ async function isAllowed(root, allowed, gitMs) {
       ]);
       if (common === void 0 || top === void 0)
         return { common, top, paths: void 0 };
-      const where = top.path ?? a;
-      const key = `${common}\0${where}`;
-      if (!lists.has(key))
-        lists.set(
-          key,
-          listWorktrees(where, where, common, gitMs).catch(skipped)
-        );
-      return { common, top, paths: await lists.get(key) };
+      if (!lists.has(a))
+        lists.set(a, listWorktrees(a, common, gitMs).catch(skipped));
+      return { common, top, paths: await lists.get(a) };
     })
   );
   let rootCommon;

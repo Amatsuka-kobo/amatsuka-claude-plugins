@@ -14,10 +14,11 @@ const ON_CI_WINDOWS = process.platform === "win32" && !!process.env.CI
 const dirs: string[] = []
 const started: LanguageServer[] = []
 
+// 既定の上限(10秒)では、Windows のジョブで、実物の言語サーバーの停止と、ディレクトリの削除が、終わらないことがあった
 afterAll(async () => {
   await Promise.all(started.map((server) => server.stop()))
   for (const dir of dirs) fs.rmSync(dir, RM)
-})
+}, 120_000)
 
 /** npm の本体。npm.cmd は、spawn で起動できない */
 const npmCli = path.join(
