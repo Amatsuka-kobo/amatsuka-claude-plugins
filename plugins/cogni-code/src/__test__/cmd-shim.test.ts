@@ -155,6 +155,122 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
     expect(shimTarget(text), text).toBe("node_modules\\semver\\bin\\semver.js")
   }, 180000)
 
+  /** 言語サーバーを、名前だけのコマンドで起動し、応答を確かめて、止める。止めた後に、プロセスが残らないことを見る */
+  async function startAndStop(
+    bin: string,
+    command: string,
+    extension: string,
+    languageId: string
+  ): Promise<void> {
+    const root = path.dirname(path.dirname(bin))
+    const definition: ServerDefinition = {
+      name: command,
+      command,
+      args: ["--stdio"],
+      extensionToLanguage: { [extension]: languageId },
+      env: { PATH: [bin, path.dirname(process.execPath)].join(path.delimiter) },
+      source: "user"
+    }
+    const server = await LanguageServer.start(
+      definition,
+      root,
+      DEFAULT_TIMINGS,
+      { preferLocalBin: false }
+    )
+    started.push(server)
+    expect(server.hasExited).toBe(false)
+    expect(server.capabilities.hoverProvider).toBeTruthy()
+    const pid = server.pid ?? 0
+    const children = descendants(pid)
+    await server.stop()
+    expect(server.hasExited).toBe(true)
+    await until(() => !alive(pid) && !children.some((p) => alive(p.pid)), 15000)
+    expect(alive(pid)).toBe(false)
+    expect(children.filter((p) => alive(p.pid))).toEqual([])
+    const marker = path.basename(root).toLowerCase()
+    const leftovers = () =>
+      processes().filter((p) => p.commandLine.toLowerCase().includes(marker))
+    await until(() => leftovers().length === 0, 15000)
+    expect(leftovers().map((p) => p.commandLine)).toEqual([])
+  }
+
+  /** 一時ディレクトリを作り、install で、パッケージを入れる。node_modules/.bin を返す */
+  function installWith(
+    install: (dir: string) => void,
+    files: Record<string, string> = {}
+  ): string {
+    const dir = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "cogni-shim-"))
+    )
+    dirs.push(dir)
+    fs.writeFileSync(path.join(dir, "package.json"), '{"private":true}')
+    for (const [name, text] of Object.entries(files))
+      fs.writeFileSync(path.join(dir, name), text)
+    install(dir)
+    return path.join(dir, "node_modules", ".bin")
+  }
+
+  /** PATH の .cmd が指すスクリプトを、node で実行する。pnpm.cmd は、spawn で起動できない */
+  function runShim(name: string, args: string[], cwd: string): void {
+    const found = (process.env.PATH ?? "")
+      .split(path.delimiter)
+      .map((dir) => path.join(dir, `${name}.cmd`))
+      .find((file) => fs.existsSync(file))
+    if (!found) throw new Error(`${name}.cmd が PATH に無い`)
+    const target = shimTarget(fs.readFileSync(found, "utf8"))
+    if (!target) throw new Error(`${found} を読めない`)
+    execFileSync(
+      process.execPath,
+      [path.join(path.dirname(found), target), ...args],
+      { cwd, stdio: "pipe", timeout: 200000 }
+    )
+  }
+
+  const PYRIGHT = "pyright@1.1.414"
+  const YARN = "yarn@1.22.22"
+
+  test("npm で入れた pyright-langserver を、起動して、止める", async () => {
+    const bin = npmInstall(PYRIGHT)
+    await startAndStop(bin, "pyright-langserver", ".py", "python")
+  }, 240000)
+
+  test("pnpm で入れた実物の言語サーバーを、起動して、止める", async () => {
+    // pnpm の .cmd は、NODE_PATH を設定する。設定せずに、起動できる
+    const bin = installWith(
+      (dir) =>
+        runShim("pnpm", ["add", TS_LANGUAGE_SERVER, TYPESCRIPT, PYRIGHT], dir),
+      // 一時ディレクトリを、ほかのワークスペースの一部として扱わせない
+      { "pnpm-workspace.yaml": "packages: []\n" }
+    )
+    const text = fs.readFileSync(
+      path.join(bin, "pyright-langserver.cmd"),
+      "utf8"
+    )
+    expect(text).toContain("NODE_PATH")
+    expect(shimTarget(text), text).toBe("..\\pyright\\langserver.index.js")
+    await startAndStop(bin, "typescript-language-server", ".ts", "typescript")
+    await startAndStop(bin, "pyright-langserver", ".py", "python")
+  }, 400000)
+
+  test("yarn 1 で入れた実物の言語サーバーを、起動して、止める", async () => {
+    const yarnBin = npmInstall(YARN)
+    const yarnJs = path.join(yarnBin, "..", "yarn", "bin", "yarn.js")
+    const bin = installWith((dir) => {
+      execFileSync(
+        process.execPath,
+        [yarnJs, "add", TS_LANGUAGE_SERVER, TYPESCRIPT, PYRIGHT],
+        { cwd: dir, stdio: "pipe", timeout: 200000 }
+      )
+    })
+    const text = fs.readFileSync(
+      path.join(bin, "pyright-langserver.cmd"),
+      "utf8"
+    )
+    expect(shimTarget(text), text).toBe("..\\pyright\\langserver.index.js")
+    await startAndStop(bin, "typescript-language-server", ".ts", "typescript")
+    await startAndStop(bin, "pyright-langserver", ".py", "python")
+  }, 500000)
+
   test("npm で入れた実物の言語サーバーを、名前だけのコマンドで起動して、止める", async () => {
     const bin = npmInstall(TS_LANGUAGE_SERVER, TYPESCRIPT)
     // 言語サーバーは、ワークスペースの node_modules から TypeScript を探す

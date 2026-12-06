@@ -177,7 +177,21 @@ const PNPM_SHIM = [
 ].map(line)
 
 /**
- * npm と pnpm が作る .cmd が、node で起動するスクリプトのパスを返す。.cmd のあるディレクトリからの相対である。
+ * yarn 1 が作る .cmd の全体。同じランナーで、yarn 1.22.22 が作ったものである。
+ * yarn 4 は、.cmd を作らない(node_modules の形で入れた場合)
+ */
+const YARN_SHIM = [
+  String.raw`@IF EXIST "%~dp0\\node\.exe" \(`,
+  String.raw`  "%~dp0\\node\.exe" {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\) ELSE \(`,
+  "  @SETLOCAL",
+  String.raw`  @SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  String.raw`  node {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\)`
+].map(line)
+
+/**
+ * npm・pnpm・yarn 1 が作る .cmd が、node で起動するスクリプトのパスを返す。.cmd のあるディレクトリからの相対である。
  * .cmd と .bat は、シェルを通さないと起動できない。シェルを通すと、引数の記号が、別のコマンドとして実行され得る。
  * .cmd を読み、指すスクリプトを、node で直接起動する。
  * .cmd の全体が、実測した形と、行ごとに一致するときだけ返す。1行でも違えば、返さない。空白と BOM も、除かずに照らす。
@@ -188,11 +202,11 @@ export function shimTarget(text: string): string | undefined {
   while (lines.at(-1) === "") lines.pop()
   if (lines.some((l) => Buffer.byteLength(l, "utf8") > MAX_SHIM_LINE))
     return undefined
-  for (const shim of [NPM_SHIM, PNPM_SHIM]) {
+  for (const shim of [NPM_SHIM, PNPM_SHIM, YARN_SHIM]) {
     if (shim.length !== lines.length) continue
     const matches = shim.map((pattern, index) => pattern.exec(lines[index]))
     if (matches.some((match) => match === null)) continue
-    // pnpm の .cmd は、起動の行が2つある。指すスクリプトが食い違えば、返さない
+    // pnpm と yarn の .cmd は、起動の行が2つある。指すスクリプトが食い違えば、返さない
     const targets = new Set(
       matches.flatMap((match) => (match?.[1] === undefined ? [] : [match[1]]))
     )

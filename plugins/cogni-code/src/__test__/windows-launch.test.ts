@@ -39,7 +39,47 @@ const PNPM_SHIM = [
   ""
 ].join("\r\n")
 
+// 同じランナーで、yarn 1.22.22 が作った .cmd(2026-12-06 に実測)。末尾に改行が無い
+const YARN_SHIM = [
+  '@IF EXIST "%~dp0\\node.exe" (',
+  '  "%~dp0\\node.exe"  "%~dp0\\..\\pyright\\langserver.index.js" %*',
+  ") ELSE (",
+  "  @SETLOCAL",
+  "  @SET PATHEXT=%PATHEXT:;.JS;=;%",
+  '  node  "%~dp0\\..\\pyright\\langserver.index.js" %*',
+  ")"
+].join("\r\n")
+
 describe("shimTarget", () => {
+  test("yarn 1 の .cmd から、node で起動するスクリプトの相対パスを読む", () => {
+    expect(shimTarget(YARN_SHIM)).toBe("..\\pyright\\langserver.index.js")
+    expect(shimTarget(`${YARN_SHIM}\r\n`)).toBe(
+      "..\\pyright\\langserver.index.js"
+    )
+  })
+
+  test("yarn 1 の形と1行でも違う .cmd は、読まない", () => {
+    const yarn = (from: string, to: string) => {
+      expect(YARN_SHIM).toContain(from)
+      return shimTarget(YARN_SHIM.replace(from, to))
+    }
+    // 起動の行が指すスクリプトが、食い違う
+    expect(
+      yarn(
+        'node  "%~dp0\\..\\pyright\\langserver.index.js"',
+        'node  "%~dp0\\..\\evil\\x.js"'
+      )
+    ).toBeUndefined()
+    // 行を足す、変える、字下げを変える
+    expect(yarn("  @SETLOCAL", "  @SETLOCAL\r\n  calc.exe")).toBeUndefined()
+    expect(yarn("  @SETLOCAL", "  @SET X=1")).toBeUndefined()
+    expect(yarn("  @SETLOCAL", "@SETLOCAL")).toBeUndefined()
+    expect(
+      yarn(" %*\r\n) ELSE (", " %* & calc.exe\r\n) ELSE (")
+    ).toBeUndefined()
+    expect(yarn("@IF EXIST", "@IF NOT EXIST")).toBeUndefined()
+  })
+
   test("npm と pnpm の .cmd から、node で起動するスクリプトの相対パスを読む", () => {
     expect(shimTarget(NPM_SHIM)).toBe("..\\semver\\bin\\semver.js")
     expect(shimTarget(PNPM_SHIM)).toBe("..\\typescript\\bin\\tsc")

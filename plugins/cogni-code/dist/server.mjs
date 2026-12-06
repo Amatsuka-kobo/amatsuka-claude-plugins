@@ -37940,12 +37940,21 @@ var PNPM_SHIM = [
   String.raw`  node {2}"%~dp0\\${TARGET}" %\*`,
   String.raw`\)`
 ].map(line);
+var YARN_SHIM = [
+  String.raw`@IF EXIST "%~dp0\\node\.exe" \(`,
+  String.raw`  "%~dp0\\node\.exe" {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\) ELSE \(`,
+  "  @SETLOCAL",
+  String.raw`  @SET PATHEXT=%PATHEXT:;\.JS;=;%`,
+  String.raw`  node {2}"%~dp0\\${TARGET}" %\*`,
+  String.raw`\)`
+].map(line);
 function shimTarget(text2) {
   const lines = text2.split(/\r?\n/);
   while (lines.at(-1) === "") lines.pop();
   if (lines.some((l) => Buffer.byteLength(l, "utf8") > MAX_SHIM_LINE))
     return void 0;
-  for (const shim of [NPM_SHIM, PNPM_SHIM]) {
+  for (const shim of [NPM_SHIM, PNPM_SHIM, YARN_SHIM]) {
     if (shim.length !== lines.length) continue;
     const matches = shim.map((pattern, index) => pattern.exec(lines[index]));
     if (matches.some((match) => match === null)) continue;
