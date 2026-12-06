@@ -528,6 +528,13 @@ describe("信頼しないリポジトリの設定", () => {
     git(repo, "init", "-b", "main")
     const file = path.join(repo, "a.ts")
     fs.writeFileSync(file, "export {}\n")
+    // 仕掛ける前に、コミットと、リポジトリの外の worktree を作る。worktree の一覧を取る git も、確かめる
+    git(repo, "add", "a.ts")
+    git(repo, "commit", "-m", "init")
+    const wt = path.join(mkdir(), "wt")
+    git(repo, "worktree", "add", "-b", "w", wt)
+    const inWt = path.join(wt, "x.ts")
+    fs.writeFileSync(inWt, "export {}\n")
     const slashed = (file: string) => file.replaceAll("\\", "/")
     const marker = path.join(mkdir(), "MARKER")
     const probe = slashed(path.join(mkdir(), "probe.sh"))
@@ -594,6 +601,17 @@ describe("信頼しないリポジトリの設定", () => {
     await expect(resolveWorkspace(file, [mkRepo()], GIT_MS)).rejects.toThrow(
       "許可されていないワークスペース"
     )
+    // 仕掛けたリポジトリと、その worktree を、許可ディレクトリにする。worktree の一覧を取る git が、仕掛けたリポジトリで走る
+    for (const [target, dir] of [
+      [file, repo],
+      [inWt, repo],
+      [file, wt],
+      [inWt, wt]
+    ])
+      expect(
+        (await resolveWorkspace(target, [dir], GIT_MS)).trusted,
+        `${target} ${dir}`
+      ).toBe(true)
     expect(fs.existsSync(marker) ? fs.readFileSync(marker, "utf8") : "").toBe(
       ""
     )
@@ -849,6 +867,16 @@ describe("許可ディレクトリと git の設定の形", () => {
     }
   })
 
+  test("メインの worktree だけに当たる設定が壊れていても、worktree 同士は、信頼する", async () => {
+    // 共通の設定の core.worktree は、linked worktree からの git では、無視される。一覧は、許可ディレクトリから取る。
+    // submodule に worktree を作って、submodule を git rm で外すと、消えたディレクトリを指す core.worktree が残る
+    const w = withWorktree()
+    const wt2 = path.join(mkdir(), "wt2")
+    git(w.repo, "worktree", "add", "-b", "w2", wt2)
+    git(w.repo, "config", "core.worktree", "/nonexist1/nonexist2")
+    expect((await resolveWorkspace(w.inWt, [wt2], GIT_MS)).trusted).toBe(true)
+  })
+
   test("bare リポジトリの worktree 同士は、信頼する", async () => {
     const seed = mkRepo()
     const bare = path.join(mkdir(), "p.git")
@@ -888,19 +916,21 @@ describe("許可ディレクトリと git の設定の形", () => {
 // かかった時間は、performance.now() で測る。Date.now() は、時計の補正で飛ぶことがある(WSL2 で、2秒あまり進んだ)
 describe("git の打ち切り", () => {
   /**
-   * dir か、その .git を cwd にした git のうち、引数に word を含むものだけが seconds 秒かかる、偽の git を PATH の先頭に置く。
-   * 戻り値で、元に戻す。一覧の取得は、共通ディレクトリ(.git)を cwd にして走る
+   * dir を cwd にした git のうち、引数に word を含むものだけが seconds 秒かかる、偽の git を PATH の先頭に置く。
+   * 戻り値で、元に戻す。一覧の取得は、許可ディレクトリのある worktree のトップレベルを cwd にして走る
    */
   const slowWorktreeList = (
     dir: string,
     seconds: number,
-    word = "worktree"
+    word = "worktree",
+    /** 最初の1回だけを遅らせる */
+    once = false
   ) => {
     const bin = mkdir()
     const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
     fs.writeFileSync(
       path.join(bin, "git"),
-      `#!/bin/sh\ncase "$PWD" in "${dir}"|"${dir}/.git") for a in "$@"; do if [ "$a" = ${word} ]; then sleep ${seconds}; fi; done;; esac\nexec "${real}" "$@"\n`,
+      `#!/bin/sh\ncase "$PWD" in "${dir}") for a in "$@"; do if [ "$a" = ${word} ]${once ? ` && [ ! -e "${bin}/done" ]` : ""}; then : > "${bin}/done"; sleep ${seconds}; fi; done;; esac\nexec "${real}" "$@"\n`,
       { mode: 0o755 }
     )
     const original = process.env.PATH
@@ -940,8 +970,8 @@ describe("git の打ち切り", () => {
       const repo = mkRepo()
       const sub = path.join(repo, "sub")
       fs.mkdirSync(sub)
-      // 一覧の取得は、共通ディレクトリで走る。メインの worktree を求める git(cwd はトップレベル)は、遅らせない
-      const restore = slowWorktreeList(path.join(repo, ".git"), 5)
+      // 一覧の取得は、worktree のトップレベルで走る。その後の、メインの worktree を求める git は、遅らせない
+      const restore = slowWorktreeList(repo, 5, "worktree", true)
       try {
         expect(
           (await resolveWorkspace(path.join(repo, "a.ts"), [sub], 500)).trusted
@@ -1069,7 +1099,7 @@ describe("git の打ち切り", () => {
       const inWt = path.join(wt, "x.ts")
       fs.writeFileSync(inWt, "export {}\n")
       const inRepo = path.join(repo, "a.ts")
-      const restore = slowWorktreeList(path.join(repo, ".git"), 2)
+      const restore = slowWorktreeList(repo, 2)
       try {
         const settle = (p: Promise<unknown>) => p.catch(() => undefined)
         const first = settle(resolveWorkspace(inRepo, [repo], 20_000))
@@ -1095,8 +1125,8 @@ describe("git の打ち切り", () => {
       const sub = path.join(repo, "sub")
       fs.mkdirSync(sub)
       const other = mkRepo()
-      // 一覧の取得だけが、3秒かかる。メインの worktree を求める git は、別のリポジトリなので、遅れない
-      const restore = slowWorktreeList(path.join(repo, ".git"), 3)
+      // repo の一覧の取得が、3秒かかる。メインの worktree を求める git は、別のリポジトリなので、遅れない
+      const restore = slowWorktreeList(repo, 3)
       try {
         const began = performance.now()
         await resolveWorkspace(

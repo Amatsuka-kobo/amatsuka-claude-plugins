@@ -194,11 +194,11 @@ const vanishedWorktrees = new Map<string, Map<string, string | undefined>>()
 
 /**
  * 一覧を取って記録を直す処理の、リポジトリごとの状態。鍵は、共通ディレクトリである。
- * running は、実行中の処理。queued は、その後に行う、次の処理で、待っている呼び出しが分け合う
+ * tail は、最後に並べた処理。queued は、まだ始まっていない処理で、鍵は、一覧を取る worktree である
  */
 const listings = new Map<
   string,
-  { running: Promise<string[]>; queued?: Promise<string[]> }
+  { tail: Promise<unknown>; queued: Map<string, Promise<string[]>> }
 >()
 
 /**
@@ -248,41 +248,42 @@ export function adminReplaced(
 
 /**
  * common のリポジトリの worktree のうち、信頼できるものの、realpath 済みのパス。
+ * 一覧は、許可ディレクトリのある worktree のトップレベル cwd で取る。git が読む設定は、どの worktree で実行するかで変わるので、
+ * 共通ディレクトリからは取らない。
  * リポジトリごとに、1つずつ行う。同時に行うと、先に取った古い一覧が、後から、新しい記録を直してしまう。
- * 実行中の処理があれば、その後の処理を1つだけ並べ、待っている呼び出しで分け合う。分け合う処理は、どの呼び出しよりも後に始まる。
+ * まだ始まっていない処理が、同じ worktree(where)にあれば、分け合う。分け合う処理は、どの呼び出しよりも後に始まる。
  * 別のリポジトリの git が遅くても、待たない
  */
-function listWorktrees(common: string, gitMs: number): Promise<string[]> {
-  const start = (): Promise<string[]> => {
-    const state: { running: Promise<string[]>; queued?: Promise<string[]> } = {
-      running: listWorktreesNow(common, gitMs)
-    }
-    listings.set(common, state)
-    // 次の処理が並んでいなければ、状態を消す。並んでいれば、次の処理が、状態を置き換える
-    const done = () => {
-      if (listings.get(common) === state && !state.queued)
-        listings.delete(common)
-    }
-    state.running.then(done, done)
-    return state.running
-  }
-  const state = listings.get(common)
-  if (!state) return start()
-  state.queued ??= state.running.then(start, start)
-  return state.queued
-}
-
-async function listWorktreesNow(
+function listWorktrees(
+  cwd: string,
+  where: string,
   common: string,
   gitMs: number
 ): Promise<string[]> {
-  // 共通ディレクトリを、--git-dir で指す。分け合う処理が、ある呼び出しの許可ディレクトリに頼らない。
-  // cwd にするだけでは、足りない。safe.bareRepository=explicit の設定があると、git は、.git の中を cwd にした実行を拒む
-  const out = await runGit(
-    common,
-    [`--git-dir=${common}`, "worktree", "list", "--porcelain"],
-    gitMs
-  )
+  let state = listings.get(common)
+  if (!state) {
+    state = { tail: Promise.resolve(), queued: new Map() }
+    listings.set(common, state)
+  }
+  const { queued } = state
+  const waiting = queued.get(where)
+  if (waiting) return waiting
+  const start = () => {
+    queued.delete(where)
+    return listWorktreesNow(cwd, common, gitMs)
+  }
+  const run = state.tail.then(start, start)
+  queued.set(where, run)
+  state.tail = run.catch(() => undefined)
+  return run
+}
+
+async function listWorktreesNow(
+  cwd: string,
+  common: string,
+  gitMs: number
+): Promise<string[]> {
+  const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs)
   const listed = out
     .split("\n")
     .filter((line) => line.startsWith("worktree "))
@@ -429,7 +430,7 @@ async function isAllowed(
   }
   // 許可ディレクトリごとの共通ディレクトリとトップレベル、リポジトリごとの一覧を、並べて取る。git が固まった許可ディレクトリが
   // いくつあっても、ここで待つのは、上限の時間の1回ぶんである。遅いが、打ち切られない許可ディレクトリでは、
-  // 共通ディレクトリと一覧を、順に待つ。同じリポジトリの許可ディレクトリは、一覧を1回だけ取る
+  // 共通ディレクトリと一覧を、順に待つ。同じ worktree の中の許可ディレクトリは、一覧を1回だけ取る
   const lists = new Map<string, Promise<string[] | undefined>>()
   const facts = await Promise.all(
     allowed.map(async (a) => {
@@ -442,10 +443,19 @@ async function isAllowed(
           }))
           .catch(skipped)
       ])
-      if (common !== undefined && !lists.has(common))
-        lists.set(common, listWorktrees(common, gitMs).catch(skipped))
-      const paths = common === undefined ? undefined : await lists.get(common)
-      return { common, top, paths }
+      // トップレベルを求められない許可ディレクトリ(.git の中、bare リポジトリ)では、一覧を取らない。
+      // 同じ worktree の中の許可ディレクトリは、一覧を1回だけ取る
+      if (common === undefined || top === undefined)
+        return { common, top, paths: undefined }
+      const where = top.path ?? a
+      const key = `${common}\0${where}`
+      // 一覧は、worktree のトップレベルで取る。許可ディレクトリが、後で消えても、分け合った呼び出しが困らない
+      if (!lists.has(key))
+        lists.set(
+          key,
+          listWorktrees(where, where, common, gitMs).catch(skipped)
+        )
+      return { common, top, paths: await lists.get(key) }
     })
   )
   /** ワークスペースの共通ディレクトリ。求めるのは、1回だけ */

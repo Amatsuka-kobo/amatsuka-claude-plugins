@@ -38462,31 +38462,27 @@ function adminReplaced(before, now) {
   return before !== void 0 && now !== void 0 && before !== now;
 }
 __name(adminReplaced, "adminReplaced");
-function listWorktrees(common, gitMs) {
+function listWorktrees(cwd, where, common, gitMs) {
+  let state = listings.get(common);
+  if (!state) {
+    state = { tail: Promise.resolve(), queued: /* @__PURE__ */ new Map() };
+    listings.set(common, state);
+  }
+  const { queued } = state;
+  const waiting = queued.get(where);
+  if (waiting) return waiting;
   const start = /* @__PURE__ */ __name(() => {
-    const state2 = {
-      running: listWorktreesNow(common, gitMs)
-    };
-    listings.set(common, state2);
-    const done = /* @__PURE__ */ __name(() => {
-      if (listings.get(common) === state2 && !state2.queued)
-        listings.delete(common);
-    }, "done");
-    state2.running.then(done, done);
-    return state2.running;
+    queued.delete(where);
+    return listWorktreesNow(cwd, common, gitMs);
   }, "start");
-  const state = listings.get(common);
-  if (!state) return start();
-  state.queued ??= state.running.then(start, start);
-  return state.queued;
+  const run = state.tail.then(start, start);
+  queued.set(where, run);
+  state.tail = run.catch(() => void 0);
+  return run;
 }
 __name(listWorktrees, "listWorktrees");
-async function listWorktreesNow(common, gitMs) {
-  const out = await runGit(
-    common,
-    [`--git-dir=${common}`, "worktree", "list", "--porcelain"],
-    gitMs
-  );
+async function listWorktreesNow(cwd, common, gitMs) {
+  const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
   const listed2 = out.split("\n").filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length));
   const admins = await worktreeAdmins(common);
   const reals = await Promise.all(listed2.map((item) => tryRealpath(item)));
@@ -38594,10 +38590,16 @@ async function isAllowed(root, allowed, gitMs) {
           path: await tryRealpath(out.replace(/\r?\n$/, ""))
         })).catch(skipped)
       ]);
-      if (common !== void 0 && !lists.has(common))
-        lists.set(common, listWorktrees(common, gitMs).catch(skipped));
-      const paths = common === void 0 ? void 0 : await lists.get(common);
-      return { common, top, paths };
+      if (common === void 0 || top === void 0)
+        return { common, top, paths: void 0 };
+      const where = top.path ?? a;
+      const key = `${common}\0${where}`;
+      if (!lists.has(key))
+        lists.set(
+          key,
+          listWorktrees(where, where, common, gitMs).catch(skipped)
+        );
+      return { common, top, paths: await lists.get(key) };
     })
   );
   let rootCommon;
