@@ -98,13 +98,17 @@ function setup(
   }
   const withDoc = <R>(file: string, fn: (doc: OpenDocument) => Promise<R>) =>
     context.withDocument(file, fn)
-  /** 診断を取る。elapsed は collect だけにかかった時間 */
+  /**
+   * 診断を取る。elapsed は collect だけにかかった時間。
+   * waits は、通知を待った呼び出しごとの、渡した上限(ミリ秒)。「待たずに返る」を、時間でなく、待ちの回数で確かめるために記録する
+   */
   const collect = (file: string, remainingMs = timings.pushBudgetMs) =>
     withDoc(file, async (doc) => {
       const budget = { remainingMs }
+      const waits = recordWaits(doc)
       const began = Date.now()
       const result = await diagnostics.collect(doc, budget)
-      return { ...result, elapsed: Date.now() - began, budget }
+      return { ...result, elapsed: Date.now() - began, budget, waits }
     })
   const choose = (file: string) =>
     withDoc(file, async (doc) => {
@@ -120,6 +124,17 @@ function setup(
       .filter((e) => e.in?.method === method)
       .map((e) => e.in?.params as Record<string, unknown>)
   return { root, write, withDoc, collect, choose, received, diagnostics }
+}
+
+/** doc の言語サーバーが、通知を待つたびに、渡された上限を記録する。記録の配列を返す */
+function recordWaits(doc: OpenDocument): number[] {
+  const waits: number[] = []
+  const original = doc.server.waitForPublish.bind(doc.server)
+  doc.server.waitForPublish = (ms: number) => {
+    waits.push(ms)
+    return original(ms)
+  }
+  return waits
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -161,10 +176,15 @@ describe("方法の選択", () => {
   })
 
   test("最初の呼び出しでは、動的な登録を registrationMs まで待ってから選ぶ", async () => {
-    const s = setup(["--diag=dynamic", "--diag-register-delay=100"])
+    // 登録が届く前に上限が来ると、push を選ぶ。上限を長くして、負荷で登録が遅れても、届くようにする
+    const s = setup(["--diag=dynamic", "--diag-register-delay=100"], {
+      ...T,
+      registrationMs: 5000
+    })
     const r = await s.choose(s.write("a.txt", "x"))
     expect(r.method).toBe("pull")
-    expect(r.elapsed).toBeLessThan(T.registrationMs)
+    // 届いた時点で選ぶ。上限までは待たない
+    expect(r.elapsed).toBeLessThan(2500)
   })
 
   test("登録が届かなければ、registrationMs だけ待って push を選ぶ", async () => {
@@ -174,18 +194,24 @@ describe("方法の選択", () => {
     expect(r.elapsed).toBeGreaterThanOrEqual(T.registrationMs - 20)
   })
 
+  // 登録の待ちは、テストから数えられない。待ちを2秒にして、待ったかどうかを、半分の時間で見分ける
+  const SLOW_REGISTRATION = { ...T, registrationMs: 2000 }
+
   test("2回目の呼び出しでは、登録を待たない", async () => {
-    const s = setup([])
+    const s = setup([], SLOW_REGISTRATION)
     const file = s.write("a.txt", "x")
-    await s.choose(file)
+    const first = await s.choose(file)
+    expect(first.elapsed).toBeGreaterThanOrEqual(1980)
     const second = await s.choose(file)
     expect(second.method).toBe("push")
-    expect(second.elapsed).toBeLessThan(100)
+    expect(second.elapsed).toBeLessThan(1000)
   })
 
   test("tsserver を選べるときは、最初の呼び出しでも登録を待たない", async () => {
-    const s = setup(["--diag=tsserver"])
-    expect((await s.choose(s.write("a.txt", "x"))).elapsed).toBeLessThan(100)
+    const s = setup(["--diag=tsserver"], SLOW_REGISTRATION)
+    const r = await s.choose(s.write("a.txt", "x"))
+    expect(r.method).toBe("tsserver")
+    expect(r.elapsed).toBeLessThan(1000)
   })
 
   test("登録が解除された後は push を選び、登録し直されたら pull を選ぶ", async () => {
@@ -228,7 +254,8 @@ describe("pull", () => {
     const r = await s.collect(s.write("a.txt", "fine"))
     expect(r.status).toBe("ok")
     expect(r.diagnostics).toEqual([])
-    expect(r.elapsed).toBeLessThan(T.pushSettleMs + 200)
+    // 要求の応答で返る。通知を待たない
+    expect(r.waits).toEqual([])
   })
 
   test("pull は、要求に previousResultId を付けない", async () => {
@@ -331,7 +358,8 @@ describe("tsserver", () => {
     const r = await s.collect(s.write("a.txt", "fine"))
     expect(r.status).toBe("ok")
     expect(r.diagnostics).toEqual([])
-    expect(r.elapsed).toBeLessThan(T.pushSettleMs + 200)
+    // 要求の応答で返る。通知を待たない
+    expect(r.waits).toEqual([])
   })
 
   test("tsserver の行は、U+2028 と U+2029 も区切りに数える。こちらの行と位置に直す", () => {
@@ -440,7 +468,7 @@ describe("push", () => {
     await s.collect(file)
     const r = await s.collect(file)
     expect(brief(r)).toEqual(["1:1 error"])
-    expect(r.elapsed).toBeLessThan(T.pushSettleMs - 10)
+    expect(r.waits).toEqual([])
   })
 
   test("採った通知の後、pushSettleMs の間に届いた通知があれば、最後のものを返す", async () => {
@@ -455,7 +483,7 @@ describe("push", () => {
     await s.collect(file)
     const r = await s.collect(file)
     expect(brief(r)).toEqual(["1:1 error"])
-    expect(r.elapsed).toBeLessThan(T.pushSettleMs - 10)
+    expect(r.waits).toEqual([])
   })
 
   test("pushWaitMs の間に届かなければ、文書を閉じて開き直し、もう1回待つ", async () => {
@@ -510,7 +538,7 @@ describe("push", () => {
     await s.choose(file)
     const r = await s.collect(file, 0)
     expect(r.status).toBe("undetermined")
-    expect(r.elapsed).toBeLessThan(50)
+    expect(r.waits).toEqual([])
     expect(s.received("textDocument/didClose")).toHaveLength(0)
   })
 
@@ -523,7 +551,16 @@ describe("push", () => {
     expect(r.budget.remainingMs).toBeLessThanOrEqual(
       T.pushBudgetMs - 2 * T.pushWaitMs + 40
     )
-    expect(r.budget.remainingMs).toBeGreaterThanOrEqual(0)
+    // 引くのは、待った時間だけである。待った時間は、collect にかかった時間を超えない。
+    // 負荷で待ちが延びると、残りは負になる。0以上を期待にしない
+    expect(r.budget.remainingMs).toBeGreaterThanOrEqual(
+      T.pushBudgetMs - r.elapsed - 5
+    )
+    // 2回目の待ちに渡す上限は、1回目の待ちの分だけ、残りが減っている
+    expect(r.waits.length).toBeGreaterThanOrEqual(2)
+    expect(r.waits.at(-1)).toBeLessThanOrEqual(
+      T.pushBudgetMs - T.pushWaitMs + 40
+    )
   })
 
   test("残り時間が1回の待ちより短ければ、残り時間で打ち切る", async () => {
@@ -532,7 +569,9 @@ describe("push", () => {
     await s.choose(file)
     const r = await s.collect(file, 100)
     expect(r.status).toBe("undetermined")
-    expect(r.elapsed).toBeLessThan(T.pushWaitMs)
+    // 待ちに渡す上限が、残り時間を超えない
+    expect(r.waits.length).toBeGreaterThan(0)
+    expect(Math.max(...r.waits)).toBeLessThanOrEqual(100)
   })
 
   test("通知の uri がシンボリックリンクを通るパスでも、文書と照合できる", async () => {
@@ -573,9 +612,9 @@ describe("「指摘なし」を誤って返さない", () => {
     expect([first.status, first.diagnostics.length]).toEqual(["unverified", 0])
     const second = await s.collect(file)
     expect(second.status).toBe("unverified")
-    // 待ちと開き直しをせずに返る。1回目は、起動の直後の登録の待ちを含む
-    expect(first.elapsed).toBeLessThan(T.registrationMs + T.pushWaitMs)
-    expect(second.elapsed).toBeLessThan(T.pushWaitMs)
+    // 開き直しをせずに返る。2回目は、受け取り済みの通知を、待たずに返す
+    expect(s.received("textDocument/didClose")).toHaveLength(0)
+    expect(second.waits).toEqual([])
   })
 
   test("version の無い通知でも、診断が1件以上あれば status ok で返す", async () => {
@@ -639,16 +678,18 @@ describe("「指摘なし」を誤って返さない", () => {
     const file = s.write("a.txt", "ERR")
     await s.collect(file)
     const quick = await s.collect(file)
-    expect(quick.elapsed).toBeLessThan(T.pushSettleMs - 10)
-    const waited = await s.withDoc(file, async (doc) => {
-      const began = Date.now()
+    expect(quick.waits).toEqual([])
+    const waits = await s.withDoc(file, async (doc) => {
+      const recorded = recordWaits(doc)
       await s.diagnostics.collect(
         { ...doc, sync: { ...doc.sync, sentAny: true } },
         { remainingMs: T.pushBudgetMs }
       )
-      return Date.now() - began
+      return recorded
     })
-    expect(waited).toBeGreaterThanOrEqual(T.pushSettleMs - 10)
+    // 後続の通知を、pushSettleMs まで待つ
+    expect(waits.length).toBeGreaterThan(0)
+    expect(Math.max(...waits)).toBeLessThanOrEqual(T.pushSettleMs)
   })
 })
 
@@ -970,25 +1011,32 @@ describe("想定しない応答", () => {
   })
 
   test("言語サーバーが先に終了していたら、通知を待たずに失敗する", async () => {
-    const s = setup(["--diag=push"])
+    // 2回目の通知は届かない。今の内容の通知を、受け取っていない状態にする
+    const s = setup(["--diag=push", "--diag-only-first=1"])
     const file = s.write("a.txt", "ERR")
     await s.collect(file)
-    const elapsed = await s
-      .withDoc(file, async (doc) => {
-        process.kill(doc.server.pid, "SIGKILL")
-        await until(() => doc.server.hasExited)
-        const began = Date.now()
-        await s.diagnostics
-          .collect(
-            { ...doc, sync: { ...doc.sync, sentAny: true } },
-            { remainingMs: T.pushBudgetMs }
-          )
-          .catch(() => {})
-        return Date.now() - began
+    fs.writeFileSync(file, "ERR\nERR")
+    // 外側の呼び出しは、言語サーバーの終了で、内側の処理より先に失敗する。内側の処理が終わるのを、別に待つ。
+    // 待たずに外側の結果だけを見ると、内側が何をしても、期待が通ってしまう
+    let inner: Promise<{ waits: number[]; failed: boolean }> | undefined
+    await s
+      .withDoc(file, (doc) => {
+        inner = (async () => {
+          process.kill(doc.server.pid, "SIGKILL")
+          await until(() => doc.server.hasExited)
+          const waits = recordWaits(doc)
+          const failed = await s.diagnostics
+            .collect(doc, { remainingMs: T.pushBudgetMs })
+            .then(
+              () => false,
+              () => true
+            )
+          return { waits, failed }
+        })()
+        return inner
       })
       .catch((e) => e)
-    // 外側の呼び出しは、終了のエラーで失敗する。内側が待たなかったことは、その前に確かめられない
-    expect(typeof elapsed === "number" ? elapsed : 0).toBeLessThan(100)
+    expect(await inner).toEqual({ waits: [], failed: true })
   })
 
   test("severity と category が toString などでも、error として扱う", async () => {
@@ -1042,9 +1090,10 @@ describe("prime", () => {
   ) =>
     s.withDoc(file, async (doc) => {
       const budget = { remainingMs }
+      const waits = recordWaits(doc)
       const began = Date.now()
       const result = await s.diagnostics.prime(doc, budget)
-      return { ...result, elapsed: Date.now() - began, budget }
+      return { ...result, elapsed: Date.now() - began, budget, waits }
     })
 
   test("順1で診断を要求し、結果を捨てる", async () => {
@@ -1089,13 +1138,14 @@ describe("prime", () => {
     const result = await prime(s, file)
     expect(result).toMatchObject({ method: "push", ready: false })
     expect(result.elapsed).toBeGreaterThanOrEqual(130)
-    expect(result.elapsed).toBeLessThan(400)
+    // 待ちに渡す上限は、pushWaitMs(150)を超えない。開き直して待ち直さない
+    expect(Math.max(...result.waits)).toBeLessThanOrEqual(150)
     expect(result.budget.remainingMs).toBeLessThanOrEqual(5000 - 130)
     expect(s.received("textDocument/didClose")).toHaveLength(0)
     // 開いたままの文書では、待たない
     const again = await prime(s, file)
     expect(again).toMatchObject({ method: "push", ready: true })
-    expect(again.elapsed).toBeLessThan(50)
+    expect(again.waits).toEqual([])
   })
 
   test("順3の待ちの途中で言語サーバーが終了したら、エラーにする", async () => {
