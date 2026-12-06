@@ -10,6 +10,7 @@ import {
   type ServerDefinition,
   type UnreadableConfig
 } from "./config.js"
+import { pickMethod } from "./diagnostics.js"
 import type { LanguageServer, SyncResult } from "./language-server.js"
 import {
   AllCandidatesFailedError,
@@ -46,6 +47,12 @@ export type OpenDocument = {
    * セッションのリポジトリとその worktree だけが対象である。ほかのワークスペースでは、開いていないファイルの変更が言語サーバーに届かないことがある
    */
   changesTracked: boolean
+  /**
+   * 前の呼び出しの後にファイルが変わったかを、git から求められなかったときだけ false。
+   * 偽になるのは、変わったファイルを git から求めないワークスペースと、git が失敗したときである。
+   * 診断を要求で取る言語サーバーでは、git から求めないが、使わないので true にする
+   */
+  changesKnown: boolean
 }
 
 /** 結果の見出しに書く、文書と言語サーバーの情報。エラーになった呼び出しでも取れる */
@@ -72,6 +79,8 @@ export class Context {
   private readonly approvals: Approvals
   /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
   private readonly baselines = new WeakMap<LanguageServer, Snapshot>()
+  /** 変更の通知を登録しない、通知待ちの言語サーバーごとの、変更を求める基準 */
+  private readonly pushBaselines = new WeakMap<LanguageServer, Snapshot>()
   /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
   private readonly firstCalls = new WeakMap<LanguageServer, number>()
   /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
@@ -179,7 +188,9 @@ export class Context {
         const languageId = languageIdOf(server.definition, workspace.file)
         // 変わったファイルは、対象の文書を開く前に伝える。pyright は、開いている文書への通知を使わない。
         // 対象の文書を読んだ後に状態を取る。読んだ後の変更は、次の呼び出しが didChange で送る
-        const changed = changesTracked ? await this.notifyChanges(server) : []
+        const { files: changed, known: changesKnown } = changesTracked
+          ? await this.notifyChanges(server)
+          : { files: [], known: false }
         // これから開く文書は、git が挙げていなくても、変わったファイルとして伝える。
         // git の失敗、.gitignore のファイル、信頼しないワークスペースでは、git から変更を求められない。
         // 起動したばかりの言語サーバーは、古い内容を覚えていないので、伝えない
@@ -190,7 +201,7 @@ export class Context {
           server.hasRegistration(WATCHED_FILES)
         if (stale) {
           // 最初の呼び出しの後に変わったファイルは、作成として伝える。pyright は、無かったファイルを、変更の通知では読み直さない。
-          // 変わったかは、inode の変更の時刻(ctime)で見る。書き込みのほか、rename とリンクでも更新される。
+          // 変わったかは、inode の変更の時刻(ctime)で見る。書き込みのほか、rename とリンクでも、chmod などのメタデータの変更でも更新される。
           // 作成の時刻は、rename とリンクでは変わらない
           const touched = await fs
             .stat(workspace.file)
@@ -219,7 +230,8 @@ export class Context {
           sync,
           skipped,
           unreadableConfigs,
-          changesTracked
+          changesTracked,
+          changesKnown
         })
       },
       {
@@ -285,7 +297,10 @@ export class Context {
    * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
-  private async notifyChanges(server: LanguageServer): Promise<string[]> {
+  private async notifyChanges(
+    server: LanguageServer
+  ): Promise<{ files: string[]; known: boolean }> {
+    const none = (known: boolean) => ({ files: [], known })
     const root = server.root
     let base = this.baselines.get(server)
     if (!base) {
@@ -294,25 +309,57 @@ export class Context {
       this.pendingBaselines.delete(key)
       // 起動の直前の状態が無ければ、今の状態を基準にする
       base ??= await takeSnapshot(root, this.timings.gitMs)
-      if (!base) return []
+      if (!base) return none(false)
       this.baselines.set(server, base)
+      // 最初の呼び出しより後に取った基準は、それまでの変更を含まない。開いている文書の診断は、古いかもしれない。
+      // 最初の呼び出しでは、開いている文書が無いので、進めても何も起きない
+      server.noteChanged()
     }
-    if (!server.hasRegistration(WATCHED_FILES)) return []
+    if (!server.hasRegistration(WATCHED_FILES))
+      return none(
+        pickMethod(server) === "push"
+          ? await this.detectForPush(server, base)
+          : true
+      )
     const now = await takeSnapshot(root, this.timings.gitMs)
     // git が失敗したら、通知せず、基準も変えない
-    if (!now) return []
+    if (!now) return none(false)
     const changes = await changedFiles(root, base, now, this.timings.gitMs)
     // コミットの差分を取れなかった。基準を進めると、その分の変更を通知しないままになる
-    if (!changes) return []
+    if (!changes) return none(false)
     this.baselines.set(server, now)
-    if (changes.length === 0) return []
+    if (changes.length === 0) return none(true)
     server.notify(WATCHED_FILES, {
       changes: changes.map((change) => ({
         uri: pathToFileURL(change.file).href,
         type: change.type
       }))
     })
-    return changes.map((change) => change.file)
+    return { files: changes.map((change) => change.file), known: true }
+  }
+
+  /**
+   * 変更の通知を登録しない、通知待ちの言語サーバーのために、前の呼び出しの後にファイルが変わったかを git から求める。
+   * 変わっていれば、言語サーバーに知らせず、変更の世代だけを進める。受け取り済みの診断を、診断を取る処理が使わなくなる。
+   * 基準は、通知のための基準と別に持つ。起動の直後は、登録がまだ届いていないだけの言語サーバーも、ここを通る。
+   * 今の状態を取れなければ false を返す。番号も基準も進めない。
+   * 今の状態は取れたが、差分を取れなければ、変わったものとして、番号と基準を進める
+   */
+  private async detectForPush(
+    server: LanguageServer,
+    base: Snapshot
+  ): Promise<boolean> {
+    const previous = this.pushBaselines.get(server) ?? base
+    const now = await takeSnapshot(server.root, this.timings.gitMs)
+    const changes = now
+      ? await changedFiles(server.root, previous, now, this.timings.gitMs)
+      : undefined
+    if (!now) return false
+    this.pushBaselines.set(server, now)
+    // 今の状態は取れたが、差分を取れなかった(前の HEAD のコミットが消えた、など)。基準を進めないと、以後も取れない。
+    // 変わっていないと言えないので、変わったものとして扱う
+    if (!changes || changes.length > 0) server.noteChanged()
+    return true
   }
 
   stop(): Promise<void> {

@@ -249,7 +249,9 @@ function formatResult(
   }
   if (result.status === "unverified") {
     lines.push(
-      "診断は届いていない。ただし、言語サーバーが通知に version を付けないので、今の内容に対する結果かは確かめられない"
+      result.reason === "changes-unknown"
+        ? "診断は届いていない。ただし、ほかのファイルが変わったかを git から求められないので、今の内容に対する結果かは確かめられない"
+        : "診断は届いていない。ただし、言語サーバーが通知に version を付けないので、今の内容に対する結果かは確かめられない"
     )
     return lines.join("\n")
   }

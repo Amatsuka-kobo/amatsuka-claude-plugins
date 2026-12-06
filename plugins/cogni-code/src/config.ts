@@ -115,7 +115,11 @@ const def = (
   source: "builtin"
 })
 
-/** 設計書の表の順に並べた19件 */
+// vscode-css-languageservice は、設定の問い合わせに null が返ると、検証の中で例外になる。
+// そのとき、言語サーバーは空の診断を返すので、誤りのある CSS が「指摘なし」になる
+const CSS_VALIDATE = { validate: true }
+
+/** 設計書の表の順に並べた18件 */
 export const BUILTIN_SERVERS: readonly ServerDefinition[] = [
   def("tsc", "tsc", ["--lsp", "--stdio"], TS_EXT),
   def("typescript", "typescript-language-server", ["--stdio"], TS_EXT),
@@ -156,21 +160,25 @@ export const BUILTIN_SERVERS: readonly ServerDefinition[] = [
   }),
   def("rust-analyzer", "rust-analyzer", [], { ".rs": "rust" }),
   def("sourcekit-lsp", "sourcekit-lsp", [], { ".swift": "swift" }),
-  def("html", "vscode-html-language-server", ["--stdio"], {
-    ".html": "html",
-    ".htm": "html"
-  }),
-  def("css", "vscode-css-language-server", ["--stdio"], {
-    ".css": "css",
-    ".scss": "scss",
-    ".less": "less"
-  }),
+  {
+    ...def("html", "vscode-html-language-server", ["--stdio"], {
+      ".html": "html",
+      ".htm": "html"
+    }),
+    // <style> の中の CSS の検証に使う
+    settings: { css: CSS_VALIDATE }
+  },
+  {
+    ...def("css", "vscode-css-language-server", ["--stdio"], {
+      ".css": "css",
+      ".scss": "scss",
+      ".less": "less"
+    }),
+    settings: { css: CSS_VALIDATE, scss: CSS_VALIDATE, less: CSS_VALIDATE }
+  },
   def("json", "vscode-json-language-server", ["--stdio"], {
     ".json": "json",
     ".jsonc": "jsonc"
-  }),
-  def("markdown", "vscode-markdown-language-server", ["--stdio"], {
-    ".md": "markdown"
   }),
   def("bash", "bash-language-server", ["start"], {
     ".sh": "shellscript",

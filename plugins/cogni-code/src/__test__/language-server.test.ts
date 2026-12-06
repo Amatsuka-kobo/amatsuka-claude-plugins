@@ -848,7 +848,13 @@ describe("同期", () => {
     const result = await server.sync(file, "plaintext", "hello")
     await settle(server)
     const uri = pathToFileURL(file).href
-    expect(result).toEqual({ uri, version: 1, opened: true, sentAny: true })
+    expect(result).toEqual({
+      uri,
+      version: 1,
+      opened: true,
+      sentAny: true,
+      sentTarget: true
+    })
     const [params] = received(log(), "textDocument/didOpen")
     expect(params?.textDocument).toEqual({
       uri,

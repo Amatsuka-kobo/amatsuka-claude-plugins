@@ -37560,6 +37560,7 @@ var def = /* @__PURE__ */ __name((name, command, args, extensionToLanguage, star
   ...startupTimeout === void 0 ? {} : { startupTimeout },
   source: "builtin"
 }), "def");
+var CSS_VALIDATE = { validate: true };
 var BUILTIN_SERVERS = [
   def("tsc", "tsc", ["--lsp", "--stdio"], TS_EXT),
   def("typescript", "typescript-language-server", ["--stdio"], TS_EXT),
@@ -37600,21 +37601,25 @@ var BUILTIN_SERVERS = [
   }),
   def("rust-analyzer", "rust-analyzer", [], { ".rs": "rust" }),
   def("sourcekit-lsp", "sourcekit-lsp", [], { ".swift": "swift" }),
-  def("html", "vscode-html-language-server", ["--stdio"], {
-    ".html": "html",
-    ".htm": "html"
-  }),
-  def("css", "vscode-css-language-server", ["--stdio"], {
-    ".css": "css",
-    ".scss": "scss",
-    ".less": "less"
-  }),
+  {
+    ...def("html", "vscode-html-language-server", ["--stdio"], {
+      ".html": "html",
+      ".htm": "html"
+    }),
+    // <style> の中の CSS の検証に使う
+    settings: { css: CSS_VALIDATE }
+  },
+  {
+    ...def("css", "vscode-css-language-server", ["--stdio"], {
+      ".css": "css",
+      ".scss": "scss",
+      ".less": "less"
+    }),
+    settings: { css: CSS_VALIDATE, scss: CSS_VALIDATE, less: CSS_VALIDATE }
+  },
   def("json", "vscode-json-language-server", ["--stdio"], {
     ".json": "json",
     ".jsonc": "jsonc"
-  }),
-  def("markdown", "vscode-markdown-language-server", ["--stdio"], {
-    ".md": "markdown"
   }),
   def("bash", "bash-language-server", ["start"], {
     ".sh": "shellscript",
@@ -39127,6 +39132,8 @@ var LanguageServer = class _LanguageServer {
   /** 閉じた文書と、閉じた時刻。開き直しを見分けるために持つ */
   closedAt = /* @__PURE__ */ new Map();
   publishSeq = 0;
+  /** 変更の世代。ワークスペースのファイルが変わるたびに進む。文書が受け取り済みの診断が古いかを、文書ごとに見分ける */
+  epoch = 0;
   sawVersioned = false;
   /** 次の診断の通知を待っている呼び出し */
   publishWaiters = /* @__PURE__ */ new Set();
@@ -39290,6 +39297,7 @@ ${stderr.text()}`);
   async sync(file2, languageId, text2) {
     this.assertAlive();
     let sentAny = false;
+    const resent = [];
     for (const [openFile, doc] of [...this.documents]) {
       if (openFile === file2) continue;
       let current;
@@ -39301,14 +39309,19 @@ ${stderr.text()}`);
       if (current === void 0) {
         this.close(openFile);
         sentAny = true;
+        this.epoch++;
       } else if (current !== doc.text) {
         this.change(openFile, doc, current);
         sentAny = true;
+        this.epoch++;
+        resent.push(doc);
       }
     }
+    for (const doc of resent) doc.sentEpoch = this.epoch;
     this.assertAlive();
     const existing = this.documents.get(file2);
     let opened = false;
+    let sentTarget = false;
     if (!existing) {
       const uri2 = pathToFileURL(file2).href;
       const version2 = this.nextVersion(file2);
@@ -39318,7 +39331,8 @@ ${stderr.text()}`);
         text: text2,
         usedAt: ++this.useCounter,
         sentAfterSeq: this.publishSeq,
-        reopened: this.wasJustClosed(file2)
+        reopened: this.wasJustClosed(file2),
+        sentEpoch: this.epoch
       });
       this.openByUri.set(uri2, file2);
       this.connection.notify("textDocument/didOpen", {
@@ -39327,11 +39341,16 @@ ${stderr.text()}`);
       this.saved(uri2, text2);
       opened = true;
       sentAny = true;
+      sentTarget = true;
     } else {
       existing.usedAt = ++this.useCounter;
       if (existing.text !== text2) {
         this.change(file2, existing, text2);
         sentAny = true;
+        sentTarget = true;
+        this.epoch++;
+        const sent = this.documents.get(file2);
+        if (sent) sent.sentEpoch = this.epoch;
       }
     }
     while (this.documents.size > MAX_OPEN_DOCUMENTS) {
@@ -39347,7 +39366,13 @@ ${stderr.text()}`);
       this.close(oldest);
     }
     const uri = pathToFileURL(file2).href;
-    return { uri, version: this.versions.get(file2) ?? 0, opened, sentAny };
+    return {
+      uri,
+      version: this.versions.get(file2) ?? 0,
+      opened,
+      sentAny,
+      sentTarget
+    };
   }
   /** requestMs で打ち切る。ContentModified と ServerCancelled は retryDelayMs おいて3回まで送り直す */
   async request(method, params) {
@@ -39380,6 +39405,18 @@ ${stderr.text()}`);
     return () => {
       handlers.delete(handler);
     };
+  }
+  /** ワークスペースのファイルが変わった。開いている文書が受け取り済みの診断は、古いかもしれない */
+  noteChanged() {
+    this.epoch++;
+  }
+  /**
+   * file の内容を送った後に、ほかのファイルが変わっていれば true。
+   * 通知待ちの言語サーバーは、文書を受け取ったときだけ解析するものがある。受け取り済みの診断は、ほかのファイルの変更を反映しない
+   */
+  isStale(file2) {
+    const doc = this.documents.get(file2);
+    return doc !== void 0 && doc.sentEpoch < this.epoch;
   }
   /** 対象の文書に didClose を送り、次の sync で開き直させる。version は増やし続ける */
   closeDocument(file2) {
@@ -39623,504 +39660,6 @@ ${stderr.text()}`);
     for (const done of [...this.publishWaiters]) done();
   }
 };
-
-// src/pool.ts
-var SKIP_GUIDE = {
-  cancelled: "\u627F\u8A8D\u306E\u7B54\u3048\u3092\u5F97\u3089\u308C\u306A\u304B\u3063\u305F\u3002\u5BFE\u8A71\u306E\u3067\u304D\u308B\u30BB\u30C3\u30B7\u30E7\u30F3\u3067\u3001\u30E1\u30A4\u30F3\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u547C\u3076\u3068\u30C0\u30A4\u30A2\u30ED\u30B0\u304C\u51FA\u308B",
-  declined: "\u5229\u7528\u8005\u304C\u627F\u8A8D\u3092\u65AD\u3063\u305F\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B",
-  "timed-out": "\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u627F\u8A8D\u306E\u30C0\u30A4\u30A2\u30ED\u30B0\u306B\u3001\u4E0A\u9650\u307E\u3067\u7B54\u3048\u304C\u7121\u304B\u3063\u305F\u3002\u4EE5\u5F8C\u306F\u3001\u3069\u306E\u5B9A\u7FA9\u3082\u5C0B\u306D\u306A\u3044\u3002\u30C0\u30A4\u30A2\u30ED\u30B0\u304C\u753B\u9762\u306B\u6B8B\u3063\u3066\u3044\u3066\u3082\u3001\u305D\u3053\u3067\u627F\u8A8D\u3057\u3066\u3082\u5C4A\u304B\u306A\u3044\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B"
-};
-function skippedNote({ definition, outcome }) {
-  const name = shortJson(definition.name);
-  const command = shortJson(definition.command);
-  const path7 = shortJson(definition.sourcePath ?? "", 500);
-  return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path7}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
-}
-__name(skippedNote, "skippedNote");
-var AllCandidatesFailedError = class extends Error {
-  constructor(failures, skipped, unreadableConfigs = []) {
-    super(
-      [
-        "\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u4F7F\u3048\u306A\u304B\u3063\u305F\u3002\u5019\u88DC\u3054\u3068\u306E\u7406\u7531\u306F\u6B21\u306E\u3068\u304A\u308A\u3002",
-        ...failures.map(
-          (f) => `- ${f.serverName}(${f.command}): ${f.failure}
-${f.detail}`
-        ),
-        ...skipped.map((s) => `- ${skippedNote(s)}`),
-        ...unreadableConfigs.length === 0 ? [] : [unreadableNote(unreadableConfigs)]
-      ].join("\n")
-    );
-    this.failures = failures;
-    this.skipped = skipped;
-    this.unreadableConfigs = unreadableConfigs;
-    this.name = "AllCandidatesFailedError";
-  }
-  failures;
-  skipped;
-  unreadableConfigs;
-  static {
-    __name(this, "AllCandidatesFailedError");
-  }
-};
-var PoolStoppedError = class extends Error {
-  static {
-    __name(this, "PoolStoppedError");
-  }
-  constructor() {
-    super("cogni-code \u306F\u505C\u6B62\u306E\u51E6\u7406\u4E2D\u3067\u3042\u308B");
-    this.name = "PoolStoppedError";
-  }
-};
-var Pool = class {
-  constructor(timings) {
-    this.timings = timings;
-  }
-  timings;
-  static {
-    __name(this, "Pool");
-  }
-  entries = /* @__PURE__ */ new Map();
-  idleTimer;
-  /** stopAll で中断する。起動中の言語サーバーを止め、候補の切り替えを打ち切る */
-  aborter = new AbortController();
-  /** アイドルを調べるタイマーが動いていれば true。テストで確かめるために公開する */
-  get hasIdleTimer() {
-    return this.idleTimer !== void 0;
-  }
-  /**
-   * root で candidates のどれかが稼働していればそれを、無ければ先頭から順に起動して最初に起動できたものを使い、fn を実行する。
-   * 起動する候補は、その直前に options.approve で確かめ、承認されなければ飛ばす。fn の第2引数に、この呼び出しで飛ばした候補を渡す。
-   * 同じプロセスへの fn は1件ずつ実行する。プロセスが違えば並列に実行する。
-   */
-  async run(root, candidates, fn, options) {
-    if (this.aborter.signal.aborted) throw new PoolStoppedError();
-    const { entry, server, skipped } = await this.acquire(
-      root,
-      candidates,
-      options
-    );
-    options.onAcquired?.(server, skipped);
-    entry.active++;
-    const previous = entry.tail;
-    let release = /* @__PURE__ */ __name(() => {
-    }, "release");
-    entry.tail = new Promise((resolve) => {
-      release = resolve;
-    });
-    try {
-      await previous;
-      if (server.hasExited) throw new ServerExitedError(server.name);
-      const result = fn(server, skipped);
-      result.catch(() => {
-      });
-      return await Promise.race([
-        result,
-        server.exited.then(() => {
-          throw new ServerExitedError(server.name);
-        })
-      ]);
-    } finally {
-      entry.active--;
-      entry.lastDone = Date.now();
-      release();
-    }
-  }
-  async stopAll() {
-    this.stopIdleTimer();
-    this.aborter.abort();
-    const entries = [...this.entries.values()];
-    this.entries.clear();
-    await Promise.all(
-      entries.map(async (entry) => {
-        const server = await entry.starting.catch(() => void 0);
-        await server?.stop();
-      })
-    );
-  }
-  /** 名前が同じでも内容の違う定義は、別のプロセスにする */
-  key(root, definition) {
-    return `${root}\0${canonicalDefinition(definition)}`;
-  }
-  async acquire(root, candidates, options, refused = /* @__PURE__ */ new Map(), failedKeys = [], failures = []) {
-    const keys = candidates.map((candidate) => this.key(root, candidate));
-    const runningIndex = keys.findIndex((key) => {
-      const entry = this.entries.get(key);
-      return entry?.server !== void 0 && !entry.server.hasExited;
-    });
-    const running = runningIndex < 0 ? void 0 : this.entries.get(keys[runningIndex]);
-    const end = running ? runningIndex : candidates.length;
-    const skipped = [];
-    if (running) running.active++;
-    try {
-      for (let i = 0; i < end; i++) {
-        const candidate = candidates[i];
-        const key = keys[i];
-        if (running && (!needsApproval(candidate) || running.failed.has(key)))
-          continue;
-        if (failedKeys.includes(key)) continue;
-        if (this.aborter.signal.aborted) throw new PoolStoppedError();
-        const answered = needsApproval(candidate) ? refused.get(key) : void 0;
-        if (answered) {
-          skipped.push({ definition: candidate, outcome: answered });
-          continue;
-        }
-        let entry = this.liveEntry(key);
-        if (!entry) {
-          const outcome = await options.approve(candidate);
-          if (this.aborter.signal.aborted) throw new PoolStoppedError();
-          if (outcome !== "approved") {
-            refused.set(key, outcome);
-            skipped.push({ definition: candidate, outcome });
-            continue;
-          }
-          if (options.beforeStart && !this.liveEntry(key)) {
-            await options.beforeStart(candidate);
-            if (this.aborter.signal.aborted) throw new PoolStoppedError();
-          }
-          entry = this.liveEntry(key) ?? this.startEntry(key, candidate, root, options.preferLocalBin);
-        }
-        try {
-          const server = await entry.starting;
-          for (const failedKey of [...failedKeys, ...running?.failed ?? []])
-            entry.failed.add(failedKey);
-          return { entry, server, skipped };
-        } catch (err) {
-          if (!(err instanceof StartError)) throw err;
-          failures.push(err);
-          failedKeys.push(key);
-          running?.failed.add(key);
-        }
-      }
-    } finally {
-      if (running) {
-        running.active--;
-        running.lastDone = Date.now();
-      }
-    }
-    if (running) {
-      if (running.server && !running.server.hasExited && this.entries.get(keys[runningIndex]) === running)
-        return { entry: running, server: running.server, skipped };
-      return this.acquire(
-        root,
-        candidates,
-        options,
-        refused,
-        failedKeys,
-        failures
-      );
-    }
-    if (this.aborter.signal.aborted) throw new PoolStoppedError();
-    throw new AllCandidatesFailedError(failures, skipped);
-  }
-  /** 起動中か稼働中の組を返す。終了したプロセスの組は消す */
-  liveEntry(key) {
-    const entry = this.entries.get(key);
-    if (!entry?.server?.hasExited) return entry;
-    this.entries.delete(key);
-    return void 0;
-  }
-  startEntry(key, definition, root, preferLocalBin) {
-    const entry = {
-      starting: LanguageServer.start(definition, root, this.timings, {
-        signal: this.aborter.signal,
-        preferLocalBin
-      }),
-      server: void 0,
-      tail: Promise.resolve(),
-      active: 0,
-      lastDone: Date.now(),
-      failed: /* @__PURE__ */ new Set()
-    };
-    this.entries.set(key, entry);
-    const forget = /* @__PURE__ */ __name(() => {
-      if (this.entries.get(key) === entry) this.entries.delete(key);
-      if (this.entries.size === 0) this.stopIdleTimer();
-    }, "forget");
-    entry.starting.then((server) => {
-      entry.server = server;
-      entry.lastDone = Date.now();
-      void server.exited.then(forget);
-    }, forget);
-    this.startIdleTimer();
-    return entry;
-  }
-  startIdleTimer() {
-    if (this.idleTimer) return;
-    this.idleTimer = setInterval(
-      () => this.stopIdle(),
-      this.timings.idleCheckMs
-    );
-    this.idleTimer.unref();
-  }
-  stopIdleTimer() {
-    clearInterval(this.idleTimer);
-    this.idleTimer = void 0;
-  }
-  /** 呼び出しが idleMs の間無かったプロセスを停止する。処理中か待機中の呼び出しがあれば停止しない */
-  stopIdle() {
-    const now = Date.now();
-    for (const [key, entry] of this.entries) {
-      if (!entry.server || entry.active > 0) continue;
-      if (now - entry.lastDone < this.timings.idleMs) continue;
-      this.entries.delete(key);
-      void entry.server.stop();
-    }
-    if (this.entries.size === 0) this.stopIdleTimer();
-  }
-};
-
-// src/context.ts
-var WATCHED_FILES = "workspace/didChangeWatchedFiles";
-var CREATED = 1;
-var CHANGED = 2;
-function baselineKey(root, definition) {
-  return `${root}\0${canonicalDefinition(definition)}`;
-}
-__name(baselineKey, "baselineKey");
-var Context = class {
-  constructor(roots, env, timings, ask) {
-    this.roots = roots;
-    this.env = env;
-    this.timings = timings;
-    this.pool = new Pool(timings);
-    this.approvals = new Approvals(approvalStorePath(env), ask);
-    roots.onChanged(() => {
-      this.cachedRoots = void 0;
-      this.rootsGeneration++;
-    });
-  }
-  roots;
-  env;
-  timings;
-  static {
-    __name(this, "Context");
-  }
-  pool;
-  approvals;
-  /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
-  baselines = /* @__PURE__ */ new WeakMap();
-  /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
-  firstCalls = /* @__PURE__ */ new WeakMap();
-  /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
-  pendingBaselines = /* @__PURE__ */ new Map();
-  /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
-  failedDocuments = /* @__PURE__ */ new WeakMap();
-  /** roots/list が成功したときの結果。変更の通知で捨てる */
-  cachedRoots;
-  /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
-  rootsGeneration = 0;
-  /** 許可ディレクトリ。realpath 前の値を返す */
-  async allowedDirs() {
-    if (this.cachedRoots) return this.cachedRoots;
-    let timer;
-    const generation = this.rootsGeneration;
-    try {
-      const listed2 = await Promise.race([
-        this.roots.listRoots(),
-        new Promise((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error("roots/list \u304C\u5FDC\u7B54\u3057\u306A\u304B\u3063\u305F")),
-            this.timings.rootsMs
-          );
-        })
-      ]);
-      if (generation !== this.rootsGeneration) return this.allowedDirs();
-      this.cachedRoots = listed2;
-      return listed2;
-    } catch {
-      const projectDir = this.env.CLAUDE_PROJECT_DIR;
-      if (projectDir) return [projectDir];
-      throw new WorkspaceError(
-        "\u8A31\u53EF\u3055\u308C\u305F\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u53D6\u5F97\u3067\u304D\u306A\u304B\u3063\u305F\u3002roots/list \u304C\u4F7F\u3048\u305A\u3001CLAUDE_PROJECT_DIR \u3082\u7121\u3044"
-      );
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  /**
-   * file を1度だけ読み、ワークスペースと候補を決め、1回の pool.run の中で同期と fn を続けて実行する。
-   * fn の中から withDocument を呼ばない。同じ言語サーバーへの呼び出しは1件ずつ処理するので、入れ子の呼び出しは戻らない
-   */
-  async withDocument(file2, fn) {
-    const workspace = await resolveWorkspace(
-      file2,
-      await this.allowedDirs(),
-      this.timings.gitMs
-    );
-    const { candidates, unreadableConfigs } = await resolveCandidates(
-      workspace.file,
-      configLocations(
-        workspace.root,
-        workspace.mainWorktree,
-        this.env,
-        workspace.trusted
-      )
-    );
-    const changesTracked = workspace.trusted;
-    let info;
-    const running = this.pool.run(
-      workspace.root,
-      candidates,
-      async (server, skipped) => {
-        const firstCall = this.firstCalls.get(server);
-        if (firstCall === void 0) this.firstCalls.set(server, Date.now());
-        const text2 = await readRegularFile(workspace.file).catch(
-          (err) => {
-            throw new WorkspaceError(
-              err instanceof Error ? err.message : String(err)
-            );
-          }
-        );
-        const lines = text2.split(/\r\n|\r|\n/);
-        const languageId = languageIdOf(server.definition, workspace.file);
-        const changed = changesTracked ? await this.notifyChanges(server) : [];
-        const stale = firstCall !== void 0 && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES);
-        if (stale) {
-          const touched = await fs3.stat(workspace.file).then((stat2) => stat2.ctimeMs).catch(() => 0);
-          server.notify(WATCHED_FILES, {
-            changes: [
-              {
-                uri: pathToFileURL2(workspace.file).href,
-                type: touched >= firstCall ? CREATED : CHANGED
-              }
-            ]
-          });
-        }
-        const notified = changed.length > 0 || stale;
-        const synced = await server.sync(workspace.file, languageId, text2);
-        const sync = { ...synced, sentAny: synced.sentAny || notified };
-        return fn({
-          server,
-          file: workspace.file,
-          uri: sync.uri,
-          languageId,
-          text: text2,
-          lines,
-          sync,
-          skipped,
-          unreadableConfigs,
-          changesTracked
-        });
-      },
-      {
-        preferLocalBin: workspace.trusted,
-        approve: /* @__PURE__ */ __name((definition) => this.approvals.check(definition, workspace.mainWorktree), "approve"),
-        beforeStart: /* @__PURE__ */ __name(async (definition) => {
-          if (!changesTracked) return;
-          const key = baselineKey(workspace.root, definition);
-          const pending = this.pendingBaselines.get(key);
-          if (pending && Date.now() - pending.at < this.timings.startupMs)
-            return;
-          const snapshot = await takeSnapshot(
-            workspace.root,
-            this.timings.gitMs
-          );
-          const placed = this.pendingBaselines.get(key);
-          if (placed && placed !== pending) return;
-          if (snapshot)
-            this.pendingBaselines.set(key, { snapshot, at: Date.now() });
-          else this.pendingBaselines.delete(key);
-        }, "beforeStart"),
-        // 言語サーバーを得た時点で、文書の情報を持つ。順番を待つ間に失敗しても、見出しを付けられる
-        onAcquired: /* @__PURE__ */ __name((server, skipped) => {
-          info = {
-            file: workspace.file,
-            definition: server.definition,
-            skipped,
-            unreadableConfigs,
-            changesTracked
-          };
-        }, "onAcquired")
-      }
-    );
-    return running.catch((err) => {
-      const failure2 = err instanceof AllCandidatesFailedError && unreadableConfigs.length > 0 ? new AllCandidatesFailedError(
-        err.failures,
-        err.skipped,
-        unreadableConfigs
-      ) : err;
-      if (info && typeof failure2 === "object" && failure2 !== null)
-        this.failedDocuments.set(failure2, info);
-      throw failure2;
-    });
-  }
-  /** withDocument が投げたエラーから、文書と言語サーバーの情報を引く。言語サーバーを得る前の失敗なら undefined */
-  documentInfoOf(err) {
-    return typeof err === "object" && err !== null ? this.failedDocuments.get(err) : void 0;
-  }
-  /**
-   * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。
-   * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
-   */
-  async notifyChanges(server) {
-    const root = server.root;
-    let base = this.baselines.get(server);
-    if (!base) {
-      const key = baselineKey(root, server.definition);
-      base = this.pendingBaselines.get(key)?.snapshot;
-      this.pendingBaselines.delete(key);
-      base ??= await takeSnapshot(root, this.timings.gitMs);
-      if (!base) return [];
-      this.baselines.set(server, base);
-    }
-    if (!server.hasRegistration(WATCHED_FILES)) return [];
-    const now = await takeSnapshot(root, this.timings.gitMs);
-    if (!now) return [];
-    const changes = await changedFiles(root, base, now, this.timings.gitMs);
-    if (!changes) return [];
-    this.baselines.set(server, now);
-    if (changes.length === 0) return [];
-    server.notify(WATCHED_FILES, {
-      changes: changes.map((change) => ({
-        uri: pathToFileURL2(change.file).href,
-        type: change.type
-      }))
-    });
-    return changes.map((change) => change.file);
-  }
-  stop() {
-    return this.pool.stopAll();
-  }
-};
-
-// src/elicit.ts
-var APPROVAL_SCHEMA = {
-  type: "object",
-  properties: {
-    approve: {
-      type: "boolean",
-      title: "\u3053\u306E\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306E\u8D77\u52D5\u3092\u627F\u8A8D\u3059\u308B",
-      default: false
-    }
-  },
-  required: ["approve"]
-};
-var APPROVAL_TIMEOUT_MS = 12e4;
-var REQUEST_TIMEOUT_CODE = -32001;
-function elicitThrough(server) {
-  return (message, timeoutMs) => server.elicitInput(
-    { message, requestedSchema: APPROVAL_SCHEMA },
-    { timeout: timeoutMs }
-  );
-}
-__name(elicitThrough, "elicitThrough");
-function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
-  return async (message) => {
-    let result;
-    const began = performance.now();
-    try {
-      result = await elicit(message, timeoutMs);
-    } catch (err) {
-      if (err?.code === REQUEST_TIMEOUT_CODE && performance.now() - began >= timeoutMs * 0.9)
-        return "timed-out";
-      return "cancelled";
-    }
-    if (result.action === "cancel") return "cancelled";
-    if (result.action === "decline") return "declined";
-    return result.content?.approve === true ? "approved" : "declined";
-  };
-}
-__name(createAsker, "createAsker");
 
 // src/position.ts
 function columnOf(lineText, utf16Offset) {
@@ -40381,6 +39920,17 @@ function sortDiagnostics(list) {
   return list.sort((a, b) => a.line - b.line || a.column - b.column);
 }
 __name(sortDiagnostics, "sortDiagnostics");
+var WATCHED_FILES = "workspace/didChangeWatchedFiles";
+function pickMethod(server) {
+  const capabilities = server.capabilities;
+  if (capabilities.diagnosticProvider || server.hasRegistration(PULL))
+    return "pull";
+  const commands = capabilities.executeCommandProvider?.commands;
+  if (Array.isArray(commands) && commands.includes(TS_REQUEST))
+    return "tsserver";
+  return "push";
+}
+__name(pickMethod, "pickMethod");
 var Diagnostics = class {
   constructor(timings) {
     this.timings = timings;
@@ -40405,13 +39955,7 @@ var Diagnostics = class {
     return method;
   }
   pick(server) {
-    const capabilities = server.capabilities;
-    if (capabilities.diagnosticProvider || server.hasRegistration(PULL))
-      return "pull";
-    const commands = capabilities.executeCommandProvider?.commands;
-    if (Array.isArray(commands) && commands.includes(TS_REQUEST))
-      return "tsserver";
-    return "push";
+    return pickMethod(server);
   }
   /** doc の診断を取る。withDocument の fn の中から呼ぶ */
   async collect(doc, budget) {
@@ -40466,14 +40010,30 @@ var Diagnostics = class {
       status: "undetermined",
       diagnostics: []
     };
+    const rechecks = doc.server.sawVersionedPublish && !doc.server.hasRegistration(WATCHED_FILES);
+    if (rechecks && doc.server.isStale(doc.file)) {
+      if (budget.remainingMs <= 0) return undetermined;
+      doc.server.closeDocument(doc.file);
+      await doc.server.sync(doc.file, doc.languageId, doc.text);
+      const fresh = await this.awaitPublish(doc, budget, true);
+      return fresh ? this.pushed(doc, fresh) : undetermined;
+    }
     let found = await this.awaitPublish(doc, budget, false);
+    let sentNow = doc.sync.sentTarget;
     if (!found) {
       if (budget.remainingMs <= 0) return undetermined;
+      sentNow = true;
       doc.server.closeDocument(doc.file);
       await doc.server.sync(doc.file, doc.languageId, doc.text);
       found = await this.awaitPublish(doc, budget, true);
     }
     if (!found) return undetermined;
+    const result = this.pushed(doc, found);
+    if (rechecks && !doc.changesKnown && !sentNow && result.diagnostics.length === 0)
+      return { ...result, status: "unverified", reason: "changes-unknown" };
+    return result;
+  }
+  pushed(doc, found) {
     return {
       method: "push",
       // version の無い通知は、どの内容に対するものかを確かめられない。空なら「指摘なし」としない
@@ -40549,6 +40109,528 @@ var Diagnostics = class {
     return sortDiagnostics(locate2(doc, all));
   }
 };
+
+// src/pool.ts
+var SKIP_GUIDE = {
+  cancelled: "\u627F\u8A8D\u306E\u7B54\u3048\u3092\u5F97\u3089\u308C\u306A\u304B\u3063\u305F\u3002\u5BFE\u8A71\u306E\u3067\u304D\u308B\u30BB\u30C3\u30B7\u30E7\u30F3\u3067\u3001\u30E1\u30A4\u30F3\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u547C\u3076\u3068\u30C0\u30A4\u30A2\u30ED\u30B0\u304C\u51FA\u308B",
+  declined: "\u5229\u7528\u8005\u304C\u627F\u8A8D\u3092\u65AD\u3063\u305F\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B",
+  "timed-out": "\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u627F\u8A8D\u306E\u30C0\u30A4\u30A2\u30ED\u30B0\u306B\u3001\u4E0A\u9650\u307E\u3067\u7B54\u3048\u304C\u7121\u304B\u3063\u305F\u3002\u4EE5\u5F8C\u306F\u3001\u3069\u306E\u5B9A\u7FA9\u3082\u5C0B\u306D\u306A\u3044\u3002\u30C0\u30A4\u30A2\u30ED\u30B0\u304C\u753B\u9762\u306B\u6B8B\u3063\u3066\u3044\u3066\u3082\u3001\u305D\u3053\u3067\u627F\u8A8D\u3057\u3066\u3082\u5C4A\u304B\u306A\u3044\u3002MCP \u30B5\u30FC\u30D0\u30FC\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u3001\u3082\u3046\u4E00\u5EA6\u5C0B\u306D\u308B"
+};
+function skippedNote({ definition, outcome }) {
+  const name = shortJson(definition.name);
+  const command = shortJson(definition.command);
+  const path7 = shortJson(definition.sourcePath ?? "", 500);
+  return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path7}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
+}
+__name(skippedNote, "skippedNote");
+var AllCandidatesFailedError = class extends Error {
+  constructor(failures, skipped, unreadableConfigs = []) {
+    super(
+      [
+        "\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u3092\u4F7F\u3048\u306A\u304B\u3063\u305F\u3002\u5019\u88DC\u3054\u3068\u306E\u7406\u7531\u306F\u6B21\u306E\u3068\u304A\u308A\u3002",
+        ...failures.map(
+          (f) => `- ${f.serverName}(${f.command}): ${f.failure}
+${f.detail}`
+        ),
+        ...skipped.map((s) => `- ${skippedNote(s)}`),
+        ...unreadableConfigs.length === 0 ? [] : [unreadableNote(unreadableConfigs)]
+      ].join("\n")
+    );
+    this.failures = failures;
+    this.skipped = skipped;
+    this.unreadableConfigs = unreadableConfigs;
+    this.name = "AllCandidatesFailedError";
+  }
+  failures;
+  skipped;
+  unreadableConfigs;
+  static {
+    __name(this, "AllCandidatesFailedError");
+  }
+};
+var PoolStoppedError = class extends Error {
+  static {
+    __name(this, "PoolStoppedError");
+  }
+  constructor() {
+    super("cogni-code \u306F\u505C\u6B62\u306E\u51E6\u7406\u4E2D\u3067\u3042\u308B");
+    this.name = "PoolStoppedError";
+  }
+};
+var Pool = class {
+  constructor(timings) {
+    this.timings = timings;
+  }
+  timings;
+  static {
+    __name(this, "Pool");
+  }
+  entries = /* @__PURE__ */ new Map();
+  idleTimer;
+  /** stopAll で中断する。起動中の言語サーバーを止め、候補の切り替えを打ち切る */
+  aborter = new AbortController();
+  /** アイドルを調べるタイマーが動いていれば true。テストで確かめるために公開する */
+  get hasIdleTimer() {
+    return this.idleTimer !== void 0;
+  }
+  /**
+   * root で candidates のどれかが稼働していればそれを、無ければ先頭から順に起動して最初に起動できたものを使い、fn を実行する。
+   * 起動する候補は、その直前に options.approve で確かめ、承認されなければ飛ばす。fn の第2引数に、この呼び出しで飛ばした候補を渡す。
+   * 同じプロセスへの fn は1件ずつ実行する。プロセスが違えば並列に実行する。
+   */
+  async run(root, candidates, fn, options) {
+    if (this.aborter.signal.aborted) throw new PoolStoppedError();
+    const { entry, server, skipped } = await this.acquire(
+      root,
+      candidates,
+      options
+    );
+    options.onAcquired?.(server, skipped);
+    entry.active++;
+    const previous = entry.tail;
+    let release = /* @__PURE__ */ __name(() => {
+    }, "release");
+    entry.tail = new Promise((resolve) => {
+      release = resolve;
+    });
+    try {
+      await previous;
+      if (server.hasExited) throw new ServerExitedError(server.name);
+      const result = fn(server, skipped);
+      result.catch(() => {
+      });
+      return await Promise.race([
+        result,
+        server.exited.then(() => {
+          throw new ServerExitedError(server.name);
+        })
+      ]);
+    } finally {
+      entry.active--;
+      entry.lastDone = Date.now();
+      release();
+    }
+  }
+  async stopAll() {
+    this.stopIdleTimer();
+    this.aborter.abort();
+    const entries = [...this.entries.values()];
+    this.entries.clear();
+    await Promise.all(
+      entries.map(async (entry) => {
+        const server = await entry.starting.catch(() => void 0);
+        await server?.stop();
+      })
+    );
+  }
+  /** 名前が同じでも内容の違う定義は、別のプロセスにする */
+  key(root, definition) {
+    return `${root}\0${canonicalDefinition(definition)}`;
+  }
+  async acquire(root, candidates, options, refused = /* @__PURE__ */ new Map(), failedKeys = [], failures = []) {
+    const keys = candidates.map((candidate) => this.key(root, candidate));
+    const runningIndex = keys.findIndex((key) => {
+      const entry = this.entries.get(key);
+      return entry?.server !== void 0 && !entry.server.hasExited;
+    });
+    const running = runningIndex < 0 ? void 0 : this.entries.get(keys[runningIndex]);
+    const end = running ? runningIndex : candidates.length;
+    const skipped = [];
+    if (running) running.active++;
+    try {
+      for (let i = 0; i < end; i++) {
+        const candidate = candidates[i];
+        const key = keys[i];
+        if (running && (!needsApproval(candidate) || running.failed.has(key)))
+          continue;
+        if (failedKeys.includes(key)) continue;
+        if (this.aborter.signal.aborted) throw new PoolStoppedError();
+        const answered = needsApproval(candidate) ? refused.get(key) : void 0;
+        if (answered) {
+          skipped.push({ definition: candidate, outcome: answered });
+          continue;
+        }
+        let entry = this.liveEntry(key);
+        if (!entry) {
+          const outcome = await options.approve(candidate);
+          if (this.aborter.signal.aborted) throw new PoolStoppedError();
+          if (outcome !== "approved") {
+            refused.set(key, outcome);
+            skipped.push({ definition: candidate, outcome });
+            continue;
+          }
+          if (options.beforeStart && !this.liveEntry(key)) {
+            await options.beforeStart(candidate);
+            if (this.aborter.signal.aborted) throw new PoolStoppedError();
+          }
+          entry = this.liveEntry(key) ?? this.startEntry(key, candidate, root, options.preferLocalBin);
+        }
+        try {
+          const server = await entry.starting;
+          for (const failedKey of [...failedKeys, ...running?.failed ?? []])
+            entry.failed.add(failedKey);
+          return { entry, server, skipped };
+        } catch (err) {
+          if (!(err instanceof StartError)) throw err;
+          failures.push(err);
+          failedKeys.push(key);
+          running?.failed.add(key);
+        }
+      }
+    } finally {
+      if (running) {
+        running.active--;
+        running.lastDone = Date.now();
+      }
+    }
+    if (running) {
+      if (running.server && !running.server.hasExited && this.entries.get(keys[runningIndex]) === running)
+        return { entry: running, server: running.server, skipped };
+      return this.acquire(
+        root,
+        candidates,
+        options,
+        refused,
+        failedKeys,
+        failures
+      );
+    }
+    if (this.aborter.signal.aborted) throw new PoolStoppedError();
+    throw new AllCandidatesFailedError(failures, skipped);
+  }
+  /** 起動中か稼働中の組を返す。終了したプロセスの組は消す */
+  liveEntry(key) {
+    const entry = this.entries.get(key);
+    if (!entry?.server?.hasExited) return entry;
+    this.entries.delete(key);
+    return void 0;
+  }
+  startEntry(key, definition, root, preferLocalBin) {
+    const entry = {
+      starting: LanguageServer.start(definition, root, this.timings, {
+        signal: this.aborter.signal,
+        preferLocalBin
+      }),
+      server: void 0,
+      tail: Promise.resolve(),
+      active: 0,
+      lastDone: Date.now(),
+      failed: /* @__PURE__ */ new Set()
+    };
+    this.entries.set(key, entry);
+    const forget = /* @__PURE__ */ __name(() => {
+      if (this.entries.get(key) === entry) this.entries.delete(key);
+      if (this.entries.size === 0) this.stopIdleTimer();
+    }, "forget");
+    entry.starting.then((server) => {
+      entry.server = server;
+      entry.lastDone = Date.now();
+      void server.exited.then(forget);
+    }, forget);
+    this.startIdleTimer();
+    return entry;
+  }
+  startIdleTimer() {
+    if (this.idleTimer) return;
+    this.idleTimer = setInterval(
+      () => this.stopIdle(),
+      this.timings.idleCheckMs
+    );
+    this.idleTimer.unref();
+  }
+  stopIdleTimer() {
+    clearInterval(this.idleTimer);
+    this.idleTimer = void 0;
+  }
+  /** 呼び出しが idleMs の間無かったプロセスを停止する。処理中か待機中の呼び出しがあれば停止しない */
+  stopIdle() {
+    const now = Date.now();
+    for (const [key, entry] of this.entries) {
+      if (!entry.server || entry.active > 0) continue;
+      if (now - entry.lastDone < this.timings.idleMs) continue;
+      this.entries.delete(key);
+      void entry.server.stop();
+    }
+    if (this.entries.size === 0) this.stopIdleTimer();
+  }
+};
+
+// src/context.ts
+var WATCHED_FILES2 = "workspace/didChangeWatchedFiles";
+var CREATED = 1;
+var CHANGED = 2;
+function baselineKey(root, definition) {
+  return `${root}\0${canonicalDefinition(definition)}`;
+}
+__name(baselineKey, "baselineKey");
+var Context = class {
+  constructor(roots, env, timings, ask) {
+    this.roots = roots;
+    this.env = env;
+    this.timings = timings;
+    this.pool = new Pool(timings);
+    this.approvals = new Approvals(approvalStorePath(env), ask);
+    roots.onChanged(() => {
+      this.cachedRoots = void 0;
+      this.rootsGeneration++;
+    });
+  }
+  roots;
+  env;
+  timings;
+  static {
+    __name(this, "Context");
+  }
+  pool;
+  approvals;
+  /** 言語サーバーごとの、変わったファイルを求める基準の状態 */
+  baselines = /* @__PURE__ */ new WeakMap();
+  /** 変更の通知を登録しない、通知待ちの言語サーバーごとの、変更を求める基準 */
+  pushBaselines = /* @__PURE__ */ new WeakMap();
+  /** 言語サーバーへの最初の呼び出しの時刻。その後の呼び出しでは、言語サーバーが古い内容を覚えているかもしれない */
+  firstCalls = /* @__PURE__ */ new WeakMap();
+  /** 起動の直前に取った状態と、取った時刻。ワークスペースルートとサーバー定義の組が鍵。起動した言語サーバーの基準になる */
+  pendingBaselines = /* @__PURE__ */ new Map();
+  /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
+  failedDocuments = /* @__PURE__ */ new WeakMap();
+  /** roots/list が成功したときの結果。変更の通知で捨てる */
+  cachedRoots;
+  /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
+  rootsGeneration = 0;
+  /** 許可ディレクトリ。realpath 前の値を返す */
+  async allowedDirs() {
+    if (this.cachedRoots) return this.cachedRoots;
+    let timer;
+    const generation = this.rootsGeneration;
+    try {
+      const listed2 = await Promise.race([
+        this.roots.listRoots(),
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("roots/list \u304C\u5FDC\u7B54\u3057\u306A\u304B\u3063\u305F")),
+            this.timings.rootsMs
+          );
+        })
+      ]);
+      if (generation !== this.rootsGeneration) return this.allowedDirs();
+      this.cachedRoots = listed2;
+      return listed2;
+    } catch {
+      const projectDir = this.env.CLAUDE_PROJECT_DIR;
+      if (projectDir) return [projectDir];
+      throw new WorkspaceError(
+        "\u8A31\u53EF\u3055\u308C\u305F\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u53D6\u5F97\u3067\u304D\u306A\u304B\u3063\u305F\u3002roots/list \u304C\u4F7F\u3048\u305A\u3001CLAUDE_PROJECT_DIR \u3082\u7121\u3044"
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  /**
+   * file を1度だけ読み、ワークスペースと候補を決め、1回の pool.run の中で同期と fn を続けて実行する。
+   * fn の中から withDocument を呼ばない。同じ言語サーバーへの呼び出しは1件ずつ処理するので、入れ子の呼び出しは戻らない
+   */
+  async withDocument(file2, fn) {
+    const workspace = await resolveWorkspace(
+      file2,
+      await this.allowedDirs(),
+      this.timings.gitMs
+    );
+    const { candidates, unreadableConfigs } = await resolveCandidates(
+      workspace.file,
+      configLocations(
+        workspace.root,
+        workspace.mainWorktree,
+        this.env,
+        workspace.trusted
+      )
+    );
+    const changesTracked = workspace.trusted;
+    let info;
+    const running = this.pool.run(
+      workspace.root,
+      candidates,
+      async (server, skipped) => {
+        const firstCall = this.firstCalls.get(server);
+        if (firstCall === void 0) this.firstCalls.set(server, Date.now());
+        const text2 = await readRegularFile(workspace.file).catch(
+          (err) => {
+            throw new WorkspaceError(
+              err instanceof Error ? err.message : String(err)
+            );
+          }
+        );
+        const lines = text2.split(/\r\n|\r|\n/);
+        const languageId = languageIdOf(server.definition, workspace.file);
+        const { files: changed, known: changesKnown } = changesTracked ? await this.notifyChanges(server) : { files: [], known: false };
+        const stale = firstCall !== void 0 && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES2);
+        if (stale) {
+          const touched = await fs3.stat(workspace.file).then((stat2) => stat2.ctimeMs).catch(() => 0);
+          server.notify(WATCHED_FILES2, {
+            changes: [
+              {
+                uri: pathToFileURL2(workspace.file).href,
+                type: touched >= firstCall ? CREATED : CHANGED
+              }
+            ]
+          });
+        }
+        const notified = changed.length > 0 || stale;
+        const synced = await server.sync(workspace.file, languageId, text2);
+        const sync = { ...synced, sentAny: synced.sentAny || notified };
+        return fn({
+          server,
+          file: workspace.file,
+          uri: sync.uri,
+          languageId,
+          text: text2,
+          lines,
+          sync,
+          skipped,
+          unreadableConfigs,
+          changesTracked,
+          changesKnown
+        });
+      },
+      {
+        preferLocalBin: workspace.trusted,
+        approve: /* @__PURE__ */ __name((definition) => this.approvals.check(definition, workspace.mainWorktree), "approve"),
+        beforeStart: /* @__PURE__ */ __name(async (definition) => {
+          if (!changesTracked) return;
+          const key = baselineKey(workspace.root, definition);
+          const pending = this.pendingBaselines.get(key);
+          if (pending && Date.now() - pending.at < this.timings.startupMs)
+            return;
+          const snapshot = await takeSnapshot(
+            workspace.root,
+            this.timings.gitMs
+          );
+          const placed = this.pendingBaselines.get(key);
+          if (placed && placed !== pending) return;
+          if (snapshot)
+            this.pendingBaselines.set(key, { snapshot, at: Date.now() });
+          else this.pendingBaselines.delete(key);
+        }, "beforeStart"),
+        // 言語サーバーを得た時点で、文書の情報を持つ。順番を待つ間に失敗しても、見出しを付けられる
+        onAcquired: /* @__PURE__ */ __name((server, skipped) => {
+          info = {
+            file: workspace.file,
+            definition: server.definition,
+            skipped,
+            unreadableConfigs,
+            changesTracked
+          };
+        }, "onAcquired")
+      }
+    );
+    return running.catch((err) => {
+      const failure2 = err instanceof AllCandidatesFailedError && unreadableConfigs.length > 0 ? new AllCandidatesFailedError(
+        err.failures,
+        err.skipped,
+        unreadableConfigs
+      ) : err;
+      if (info && typeof failure2 === "object" && failure2 !== null)
+        this.failedDocuments.set(failure2, info);
+      throw failure2;
+    });
+  }
+  /** withDocument が投げたエラーから、文書と言語サーバーの情報を引く。言語サーバーを得る前の失敗なら undefined */
+  documentInfoOf(err) {
+    return typeof err === "object" && err !== null ? this.failedDocuments.get(err) : void 0;
+  }
+  /**
+   * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。
+   * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
+   */
+  async notifyChanges(server) {
+    const none = /* @__PURE__ */ __name((known) => ({ files: [], known }), "none");
+    const root = server.root;
+    let base = this.baselines.get(server);
+    if (!base) {
+      const key = baselineKey(root, server.definition);
+      base = this.pendingBaselines.get(key)?.snapshot;
+      this.pendingBaselines.delete(key);
+      base ??= await takeSnapshot(root, this.timings.gitMs);
+      if (!base) return none(false);
+      this.baselines.set(server, base);
+      server.noteChanged();
+    }
+    if (!server.hasRegistration(WATCHED_FILES2))
+      return none(
+        pickMethod(server) === "push" ? await this.detectForPush(server, base) : true
+      );
+    const now = await takeSnapshot(root, this.timings.gitMs);
+    if (!now) return none(false);
+    const changes = await changedFiles(root, base, now, this.timings.gitMs);
+    if (!changes) return none(false);
+    this.baselines.set(server, now);
+    if (changes.length === 0) return none(true);
+    server.notify(WATCHED_FILES2, {
+      changes: changes.map((change) => ({
+        uri: pathToFileURL2(change.file).href,
+        type: change.type
+      }))
+    });
+    return { files: changes.map((change) => change.file), known: true };
+  }
+  /**
+   * 変更の通知を登録しない、通知待ちの言語サーバーのために、前の呼び出しの後にファイルが変わったかを git から求める。
+   * 変わっていれば、言語サーバーに知らせず、変更の世代だけを進める。受け取り済みの診断を、診断を取る処理が使わなくなる。
+   * 基準は、通知のための基準と別に持つ。起動の直後は、登録がまだ届いていないだけの言語サーバーも、ここを通る。
+   * 今の状態を取れなければ false を返す。番号も基準も進めない。
+   * 今の状態は取れたが、差分を取れなければ、変わったものとして、番号と基準を進める
+   */
+  async detectForPush(server, base) {
+    const previous = this.pushBaselines.get(server) ?? base;
+    const now = await takeSnapshot(server.root, this.timings.gitMs);
+    const changes = now ? await changedFiles(server.root, previous, now, this.timings.gitMs) : void 0;
+    if (!now) return false;
+    this.pushBaselines.set(server, now);
+    if (!changes || changes.length > 0) server.noteChanged();
+    return true;
+  }
+  stop() {
+    return this.pool.stopAll();
+  }
+};
+
+// src/elicit.ts
+var APPROVAL_SCHEMA = {
+  type: "object",
+  properties: {
+    approve: {
+      type: "boolean",
+      title: "\u3053\u306E\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u306E\u8D77\u52D5\u3092\u627F\u8A8D\u3059\u308B",
+      default: false
+    }
+  },
+  required: ["approve"]
+};
+var APPROVAL_TIMEOUT_MS = 12e4;
+var REQUEST_TIMEOUT_CODE = -32001;
+function elicitThrough(server) {
+  return (message, timeoutMs) => server.elicitInput(
+    { message, requestedSchema: APPROVAL_SCHEMA },
+    { timeout: timeoutMs }
+  );
+}
+__name(elicitThrough, "elicitThrough");
+function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
+  return async (message) => {
+    let result;
+    const began = performance.now();
+    try {
+      result = await elicit(message, timeoutMs);
+    } catch (err) {
+      if (err?.code === REQUEST_TIMEOUT_CODE && performance.now() - began >= timeoutMs * 0.9)
+        return "timed-out";
+      return "cancelled";
+    }
+    if (result.action === "cancel") return "cancelled";
+    if (result.action === "decline") return "declined";
+    return result.content?.approve === true ? "approved" : "declined";
+  };
+}
+__name(createAsker, "createAsker");
 
 // src/symbol-tools.ts
 import path6 from "node:path";
@@ -40714,7 +40796,7 @@ function formatResult(doc, result, room) {
   }
   if (result.status === "unverified") {
     lines.push(
-      "\u8A3A\u65AD\u306F\u5C4A\u3044\u3066\u3044\u306A\u3044\u3002\u305F\u3060\u3057\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u901A\u77E5\u306B version \u3092\u4ED8\u3051\u306A\u3044\u306E\u3067\u3001\u4ECA\u306E\u5185\u5BB9\u306B\u5BFE\u3059\u308B\u7D50\u679C\u304B\u306F\u78BA\u304B\u3081\u3089\u308C\u306A\u3044"
+      result.reason === "changes-unknown" ? "\u8A3A\u65AD\u306F\u5C4A\u3044\u3066\u3044\u306A\u3044\u3002\u305F\u3060\u3057\u3001\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u304C\u5909\u308F\u3063\u305F\u304B\u3092 git \u304B\u3089\u6C42\u3081\u3089\u308C\u306A\u3044\u306E\u3067\u3001\u4ECA\u306E\u5185\u5BB9\u306B\u5BFE\u3059\u308B\u7D50\u679C\u304B\u306F\u78BA\u304B\u3081\u3089\u308C\u306A\u3044" : "\u8A3A\u65AD\u306F\u5C4A\u3044\u3066\u3044\u306A\u3044\u3002\u305F\u3060\u3057\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u901A\u77E5\u306B version \u3092\u4ED8\u3051\u306A\u3044\u306E\u3067\u3001\u4ECA\u306E\u5185\u5BB9\u306B\u5BFE\u3059\u308B\u7D50\u679C\u304B\u306F\u78BA\u304B\u3081\u3089\u308C\u306A\u3044"
     );
     return lines.join("\n");
   }
@@ -40881,12 +40963,12 @@ var LineReader = class {
   get wroteUnread() {
     return this.sawUnread;
   }
-  /** 行の内容を読まなかったファイルの位置を、結果に書いた */
   /** 印だけを消す。読んだ結果と、読む量の残りは持ち越す */
   resetNotes() {
     this.sawUnsure = false;
     this.sawUnread = false;
   }
+  /** 行の内容を読まなかったファイルの位置を、結果に書いた */
   noteUnread() {
     this.sawUnread = true;
   }

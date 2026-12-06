@@ -184,6 +184,29 @@ test("version の無い空の通知は「指摘なし」と書かず、確かめ
   )
 })
 
+test("変わったファイルを git から求めないワークスペースの、受け取り済みの空の診断は、version のせいにせず、確かめられないと書く", async () => {
+  const s = setup({ user: [{ args: ["--diag=push"] }] })
+  // 許可ディレクトリの下に置いただけの、別のリポジトリ
+  const nested = path.join(s.root, "vendor")
+  fs.mkdirSync(nested)
+  const env = { ...process.env }
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+    delete env[key]
+  execFileSync("git", ["init", "-b", "main"], {
+    cwd: nested,
+    env,
+    stdio: "ignore"
+  })
+  const file = s.write("vendor/a.txt", "fine")
+  expect(await s.run([file])).toContain("指摘なし")
+  const text = await s.run([file])
+  expect(text).not.toContain("指摘なし")
+  expect(text).not.toContain("version")
+  expect(text).toContain(
+    "診断は届いていない。ただし、ほかのファイルが変わったかを git から求められないので、今の内容に対する結果かは確かめられない"
+  )
+})
+
 test("code が無い診断は、コロンごと省く", async () => {
   const s = setup({ user: [{ args: ["--diag=push", "--diag-again=10"] }] })
   const file = s.write("a.txt", "fine")

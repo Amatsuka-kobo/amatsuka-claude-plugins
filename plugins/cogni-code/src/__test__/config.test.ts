@@ -73,13 +73,32 @@ const resolveCandidates = async (file: string, l: ConfigLocations) =>
 const names = (defs: { name: string }[]) => defs.map((d) => d.name)
 
 describe("内蔵の対応表", () => {
-  test("内蔵の対応表は19件で、先頭が tsc・typescript・vtsls の順", () => {
-    expect(BUILTIN_SERVERS).toHaveLength(19)
+  test("内蔵の対応表は18件で、先頭が tsc・typescript・vtsls の順", () => {
+    expect(BUILTIN_SERVERS).toHaveLength(18)
     expect(BUILTIN_SERVERS.slice(0, 3).map((d) => d.name)).toEqual([
       "tsc",
       "typescript",
       "vtsls"
     ])
+  })
+
+  // vscode-markdown-language-server は、VS Code 専用の要求をクライアントへ送るので、載せない
+  test(".md は、内蔵の対応表に候補が無い", async () => {
+    await expect(
+      resolveCandidates(join(root, "a.md"), locations)
+    ).rejects.toThrow('拡張子 ".md" に対応する言語サーバーが無い')
+  })
+
+  // 設定の問い合わせに null を返すと、CSS の検証が言語サーバーの中で例外になり、誤りのあるファイルに空の診断が返る
+  test("css と html は、CSS の検証が動くように、既定の settings を持つ", () => {
+    const settingsOf = (name: string) =>
+      BUILTIN_SERVERS.find((d) => d.name === name)?.settings
+    expect(settingsOf("css")).toEqual({
+      css: { validate: true },
+      scss: { validate: true },
+      less: { validate: true }
+    })
+    expect(settingsOf("html")).toEqual({ css: { validate: true } })
   })
 
   test(".ts の候補は tsc, typescript, vtsls の順", async () => {
