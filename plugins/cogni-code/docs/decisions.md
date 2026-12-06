@@ -50,7 +50,7 @@
 | ツール | 読み取り専用の9つ。組み込みの読み取り操作をすべて持ち、`diagnostics` と `inspect` を加える | ユーザー |
 | 構成 | セッション内の stdio MCP サーバー1つ | ユーザー |
 | 言語サーバーの入手 | PATH にあるものを起動する。同梱も自動取得もしない | ユーザー |
-| 内蔵の対応表 | 公式マーケットプレイスの12件に、`tsc`・`vtsls`・HTML・CSS・JSON・Markdown・ShellScript を加えた19件 | ユーザー |
+| 内蔵の対応表 | 公式マーケットプレイスの12件に、`tsc`・`vtsls`・HTML・CSS・JSON・ShellScript を加えた18件。Markdown は、#105 の実測の後に外した。`vscode-markdown-language-server` が VS Code 専用のリクエストをクライアントへ送り、VS Code の外では、シンボルも診断も取れない | ユーザー |
 | TypeScript の候補の順 | `tsc --lsp --stdio`、`typescript-language-server`、`vtsls` | ユーザー |
 | 設定ファイル | プロジェクトの個人用、プロジェクト、ユーザーの3つ | ユーザー |
 | プロジェクトの設定の適用範囲 | セッションのリポジトリとその worktree だけ | ユーザー |

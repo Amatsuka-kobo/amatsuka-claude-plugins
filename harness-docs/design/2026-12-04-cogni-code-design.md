@@ -314,11 +314,13 @@ LSP プラグインは言語ごとに導入が必要だが、cogni-code はプ�
 
 上の表に無いキーは読み飛ばす。公式のサーバー定義をそのまま写して置ける。
 
-内蔵の対応表は次の19件とする。
+内蔵の対応表は次の18件とする。
 
 - `tsc` と `vtsls` を除く上の12件は、`~/.claude/plugins/marketplaces/claude-plugins-official/` にある公式マーケットプレイスの LSP プラグインが、2026-12-04の時点で持つ値を写した。
 - `tsc` と `vtsls` は、TypeScript 7と6以前の両方を設定なしで扱うために加えた。3つの順はユーザーが選んだ。TypeScript 7は言語サーバーを同梱し、`typescript-language-server` では起動に失敗する。6以前の `tsc` は `--lsp` を持たず、即座に終了する。`vtsls` は TypeScript を同梱し、プロジェクトに TypeScript が無くても動く。
-- 下の5件は、ユーザーが言語を指定し、コマンド・拡張子・言語 ID をこちらで決めた。`html`・`css`・`json`・`markdown` の4つのコマンドは、npm の `vscode-langservers-extracted` 4.10.0 が提供する。【要確認】この4つは実測しておらず、実装のときに導入して確かめる。
+- 下の4件は、ユーザーが言語を指定し、コマンド・拡張子・言語 ID をこちらで決めた。`html`・`css`・`json` の3つのコマンドは、npm の `vscode-langservers-extracted` 4.10.0 が提供する。#105 で導入して実測し、3つとも、診断を要求(`textDocument/diagnostic`)で取れた。
+- `css` と `html` は、既定の `settings` を持つ。`vscode-css-language-server` は、`workspace/configuration` で `css`・`scss`・`less` のセクションを問い合わせる。応答が `null` だと、検証の中で例外になり、空の診断を返す。誤りのある CSS が「指摘なし」になるので、`{ "validate": true }` を返す。`vscode-html-language-server` は、`<style>` の中の検証のために `css` のセクションを問い合わせ、同じ例外になる。
+- Markdown は、内蔵の対応表に載せない。ユーザーが指定した言語だったが、`vscode-markdown-language-server` は、`markdown/parse` や `markdown/findMarkdownFilesInWorkspace` などの、VS Code 専用のリクエストをクライアントへ送る。cogni-code は答えられず、シンボル・参照・ワークスペースのシンボルがエラーになった。診断は、リンク切れのあるファイルにも空で返った。#105 の実測の後に、ユーザーが外すと決めた。Markdown の言語サーバーを使う利用者は、設定ファイルで加える。
 
 | サーバー名 | コマンドと引数 | 拡張子と言語 ID |
 | --- | --- | --- |
@@ -336,10 +338,9 @@ LSP プラグインは言語ごとに導入が必要だが、cogni-code はプ�
 | `ruby-lsp` | `ruby-lsp` | `.rb` `.rake` `.gemspec` `.ru` は `ruby`。`.erb` は `erb` |
 | `rust-analyzer` | `rust-analyzer` | `.rs` は `rust` |
 | `sourcekit-lsp` | `sourcekit-lsp` | `.swift` は `swift` |
-| `html` | `vscode-html-language-server --stdio` | `.html` `.htm` は `html` |
-| `css` | `vscode-css-language-server --stdio` | `.css` は `css`。`.scss` は `scss`。`.less` は `less` |
+| `html` | `vscode-html-language-server --stdio`。`settings` は `{ "css": { "validate": true } }` | `.html` `.htm` は `html` |
+| `css` | `vscode-css-language-server --stdio`。`settings` は、`css`・`scss`・`less` のそれぞれに `{ "validate": true }` | `.css` は `css`。`.scss` は `scss`。`.less` は `less` |
 | `json` | `vscode-json-language-server --stdio` | `.json` は `json`。`.jsonc` は `jsonc` |
-| `markdown` | `vscode-markdown-language-server --stdio` | `.md` は `markdown` |
 | `bash` | `bash-language-server start` | `.sh` `.bash` は `shellscript` |
 
 - 言語サーバーは、利用者が導入して PATH に置いたものを起動する。同梱も自動取得もしない。ユーザーが選んだ。
