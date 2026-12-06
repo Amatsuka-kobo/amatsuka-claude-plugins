@@ -189,7 +189,7 @@ TypeSafe AI の判断モデル Jev を Claude Code から使う MCP プラグイ
 
 委譲先は 13 の役割の選択基準をもとに選びます。`TYPESAFE_API_KEY` を設定すると TypeSafe AI の判断モデル Jev が選び、オーケストレーターは「いつ委譲するか」だけを判断します。キーが無いときは、オーケストレーターが候補と選択基準を見て選びます。
 
-環境変数 `AMATSUKA_AGENT_ENABLE_ORCHESTRATION=1` を設定すれば、定義を作らなくても、役割ごとのモデルと effort で `general-purpose` に委譲します(Standard Agent モード)。定義を調整したい役割と、使わない役割は `/better-agentics:setup` で決めます。定義を作った役割は、その定義で起動します(Custom Agent モード)。会話の文脈が要る分担は、fork か自分で行います。agent-policy の自動注入(`AMATSUKA_AGENT_AUTO_INJECTION`)とは同時に使えません。
+環境変数 `AMATSUKA_AGENT_ENABLE_ORCHESTRATION=1` を設定すれば、定義を作らなくても、役割ごとのモデルと effort で `general-purpose` に委譲します(Standard Agent モード)。定義を調整したい役割と、使わない役割は `/better-agentics:setup` で決めます。定義を作った役割は、その定義で起動します(Custom Agent モード)。会話の文脈が要る分担は、fork か自分で行います。書き込むファイルが重ならず、互いの成果を待たない作業の単位が 2 つ以上あれば、並列に分担します。agent-policy の自動注入(`AMATSUKA_AGENT_AUTO_INJECTION`)とは同時に使えません。
 
 ### webcraft
 
