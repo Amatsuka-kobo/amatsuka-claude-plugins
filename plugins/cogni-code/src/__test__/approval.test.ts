@@ -507,36 +507,39 @@ describe("尋ねる", () => {
   })
 
   test("timed-out の後は、ほかの呼び出しが出しているダイアログの答えを待たない", async () => {
-    // A のダイアログは100ミリ秒で、B のダイアログは400ミリ秒で時間切れになる
+    // A のダイアログは100ミリ秒で、B のダイアログは3秒で時間切れになる
+    let finishedB = false
     const a = new Approvals(store, async (message) => {
-      await new Promise((r) =>
-        setTimeout(r, message.includes('"A"') ? 100 : 400)
-      )
+      const isA = message.includes('"A"')
+      await new Promise((r) => setTimeout(r, isA ? 100 : 3000))
+      if (!isA) finishedB = true
       return "timed-out"
     })
-    const began = Date.now()
     const other = a.check(def({ name: "B" }), MAIN)
     expect(await a.check(def({ name: "A" }), MAIN)).toBe("timed-out")
     expect(await a.check(def({ name: "B" }), MAIN)).toBe("timed-out")
-    expect(Date.now() - began).toBeLessThan(300)
+    // B のダイアログが終わるのを、待っていない
+    expect(finishedB).toBe(false)
     await other
   })
 
   test("timed-out になったら、出ているほかの定義のダイアログの待ちも打ち切る", async () => {
-    // A のダイアログは100ミリ秒で時間切れになる。B のダイアログは、400ミリ秒の後に承認が返る
+    // A のダイアログは100ミリ秒で時間切れになる。B のダイアログは、3秒の後に承認が返る
+    let finishedB = false
     const a = new Approvals(store, async (message) => {
       const isA = message.includes('"A"')
-      await new Promise((r) => setTimeout(r, isA ? 100 : 400))
+      await new Promise((r) => setTimeout(r, isA ? 100 : 3000))
+      if (!isA) finishedB = true
       return isA ? "timed-out" : "approved"
     })
-    const began = Date.now()
     const [b, first] = await Promise.all([
       a.check(def({ name: "B" }), MAIN),
       a.check(def({ name: "A" }), MAIN)
     ])
     expect(first).toBe("timed-out")
     expect(b).toBe("timed-out")
-    expect(Date.now() - began).toBeLessThan(300)
+    // B のダイアログが終わるのを、待っていない
+    expect(finishedB).toBe(false)
     // 打ち切った後に届いた承認は、記録しない
     await new Promise((r) => setTimeout(r, 400))
     expect(existsSync(store)).toBe(false)

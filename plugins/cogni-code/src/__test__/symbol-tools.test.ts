@@ -944,7 +944,7 @@ describe("inspect", () => {
       args: [
         "--diag=static",
         "--lsp=all",
-        ...FOUR.map((method) => `--slow=${method}:300`)
+        ...FOUR.map((method) => `--slow=${method}:1500`)
       ]
     })
     const file = s.write("a.txt", TEXT)
@@ -953,7 +953,8 @@ describe("inspect", () => {
     const before = s.methods().length
     const began = Date.now()
     await s.tools.inspect(at(file))
-    expect(Date.now() - began).toBeLessThan(900)
+    // 並列なら1.5秒、1件ずつなら6秒かかる。間の時間で見分ける
+    expect(Date.now() - began).toBeLessThan(4000)
     // 落ちたときに、受け取った並びの全体が出る形で表明する
     const methods = s.methods().slice(before)
     expect([methods[0], ...methods.slice(1).sort()]).toEqual([

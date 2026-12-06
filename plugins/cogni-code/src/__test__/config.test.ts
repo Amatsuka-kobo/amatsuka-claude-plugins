@@ -347,7 +347,8 @@ describe("壊れた設定", () => {
       await symlink(fifo, path)
       const began = Date.now()
       const r = await resolveAll("a.ts", locations)
-      expect(Date.now() - began).toBeLessThan(1000)
+      // FIFO を読むと、書き手が現れるまで止まる。止まらずに返ることを見る。秒の単位の余裕を持たせる
+      expect(Date.now() - began).toBeLessThan(10_000)
       expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
       expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
     }

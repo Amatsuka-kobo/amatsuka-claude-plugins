@@ -503,7 +503,8 @@ test("listRoots が rootsMs を過ぎたら、CLAUDE_PROJECT_DIR を許可ディ
   const c = context(source, { CLAUDE_PROJECT_DIR: "/project" })
   const began = Date.now()
   expect(await c.allowedDirs()).toEqual(["/project"])
-  expect(Date.now() - began).toBeLessThan(1000)
+  // listRoots は、終わらない。rootsMs(100ミリ秒)で打ち切って返る。秒の単位の余裕を持たせる
+  expect(Date.now() - began).toBeLessThan(10_000)
 })
 
 test("listRoots が失敗したときの結果は保持せず、次の呼び出しで listRoots を呼び直す", async () => {

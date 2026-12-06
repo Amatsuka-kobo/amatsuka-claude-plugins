@@ -35,6 +35,7 @@ type LogEntry = {
     argv: string[]
   }
   in?: { method: string; params: Record<string, unknown> }
+  signal?: string
   reply?: { method: string; result?: unknown; error?: { code: number } }
 }
 
@@ -110,7 +111,7 @@ async function start(
 }
 
 /** 条件が真になるまで待つ。偽の言語サーバーがログを書くのを待つために使う */
-async function until(cond: () => boolean, ms = 2000): Promise<void> {
+async function until(cond: () => boolean, ms = 10_000): Promise<void> {
   const deadline = Date.now() + ms
   while (!cond()) {
     if (Date.now() > deadline) throw new Error("条件が満たされなかった")
@@ -442,7 +443,8 @@ describe("起動", () => {
       startServer(e.def, e.root, { ...T, startupMs: 10_000 })
     )
     expect(err.failure).toBe("timeout")
-    expect(Date.now() - began).toBeLessThan(1000)
+    // startupMs(10秒)でなく、startupTimeout(100ミリ秒)で打ち切る。半分の時間で見分ける
+    expect(Date.now() - began).toBeLessThan(5000)
   })
 
   test("--stderr-lines=5000 と --fail=exit で、detail は line 4981 から line 5000 の20行", async () => {
@@ -485,16 +487,20 @@ describe.skipIf(process.platform === "win32" && !hasSh)(
 
     test("子プロセスが標準出力を持ち続けても、本体の終了を検知する", async () => {
       const e = wrapped([], false)
-      const server = await startServer(e.def, e.root, T)
+      // リクエストの上限を長くして、上限を待たずに失敗することを、半分の時間で見分ける
+      const server = await startServer(e.def, e.root, {
+        ...T,
+        requestMs: 10_000
+      })
       started.push(server)
       server.notify("$/test/exit", null)
-      expect(await within(server.exited, 1000)).not.toBe("timeout")
+      expect(await within(server.exited, 10_000)).not.toBe("timeout")
       expect(server.hasExited).toBe(true)
       const began = Date.now()
       await expect(server.request("test/echo", 1)).rejects.toBeInstanceOf(
         ServerExitedError
       )
-      expect(Date.now() - began).toBeLessThan(100)
+      expect(Date.now() - began).toBeLessThan(5000)
     })
 
     test("別のセッションへ抜けた子プロセスが残っても、stop が上限で終わる", async () => {
@@ -615,15 +621,21 @@ describe("壊れた出力と中断", () => {
   test("起動中に signal が中断されたら、すぐに StartError で失敗し、プロセスが残らない", async () => {
     const e = env(["--fail=hang"])
     const controller = new AbortController()
+    // 起動の上限を長くして、上限を待たずに失敗することを、半分の時間で見分ける
     const pending = startError(
-      startServer(e.def, e.root, T, { signal: controller.signal })
+      startServer(
+        e.def,
+        e.root,
+        { ...T, startupMs: 20_000 },
+        { signal: controller.signal }
+      )
     )
     await until(() => e.log().length > 0)
     const pid = e.log()[0]?.boot?.pid as number
     const began = Date.now()
     controller.abort()
     const err = await pending
-    expect(Date.now() - began).toBeLessThan(1000)
+    expect(Date.now() - began).toBeLessThan(10_000)
     expect(err).toBeInstanceOf(StartError)
     expect(() => process.kill(pid, 0)).toThrow()
   })
@@ -1030,7 +1042,8 @@ describe("リクエストと停止", () => {
   })
 
   test("終了した後の request と sync は、すぐに ServerExitedError で失敗する", async () => {
-    const { server, root } = await start()
+    // リクエストの上限を長くして、上限を待たずに失敗することを、半分の時間で見分ける
+    const { server, root } = await start([], {}, { ...T, requestMs: 10_000 })
     server.notify("$/test/exit", null)
     await server.exited
     const began = Date.now()
@@ -1041,7 +1054,7 @@ describe("リクエストと停止", () => {
     await expect(server.sync(file, "plaintext", "x")).rejects.toBeInstanceOf(
       ServerExitedError
     )
-    expect(Date.now() - began).toBeLessThan(100)
+    expect(Date.now() - began).toBeLessThan(5000)
   })
 
   test("stop は shutdown と exit を送り、プロセスが終了する", async () => {
@@ -1063,7 +1076,8 @@ describe("リクエストと停止", () => {
     const began = Date.now()
     await server.stop()
     expect(server.hasExited).toBe(true)
-    expect(Date.now() - began).toBeLessThan(T.stopStepMs * 4 + 1000)
+    // 段階ごとの上限で、必ず終わる。負荷で延びる分を見込んで、秒の単位の余裕を持たせる
+    expect(Date.now() - began).toBeLessThan(T.stopStepMs * 4 + 10_000)
     // shutdown・exit・SIGTERM の3段階を待ち切って、SIGKILL で終了している。
     // Windows では、shutdown の後に強制的に終了する。段階を、時間では確かめない
     if (process.platform !== "win32")
@@ -1071,17 +1085,24 @@ describe("リクエストと停止", () => {
   })
 
   test("--hang=shutdown --ignore-exit は、SIGTERM の段階で終了する", async () => {
-    const { server } = await start(["--hang=shutdown", "--ignore-exit"])
+    const { server, log } = await start([
+      "--hang=shutdown",
+      "--ignore-exit",
+      "--log-sigterm"
+    ])
     const began = Date.now()
     await server.stop()
     expect(server.hasExited).toBe(true)
-    // Windows では、shutdown の後に強制的に終了する。段階を、時間では確かめない。全体の上限だけを確かめる
+    // Windows では、shutdown の後に強制的に終了する。段階を確かめない。全体の上限だけを確かめる
     if (process.platform === "win32") {
-      expect(Date.now() - began).toBeLessThan(T.stopStepMs * 4 + 1000)
+      expect(Date.now() - began).toBeLessThan(T.stopStepMs * 4 + 10_000)
       return
     }
+    // shutdown と exit の2段階を、待ち切っている
     expect(Date.now() - began).toBeGreaterThanOrEqual(T.stopStepMs * 2 - 20)
-    expect(Date.now() - began).toBeLessThan(T.stopStepMs * 3 - 10)
+    // SIGTERM を受け取って終了した。3段階目を待ち切って SIGKILL で終了したのなら、SIGTERM の後のログが残らない。
+    // 時間の上限(3段階より短い)で見分けると、負荷で外れる
+    expect(log().some((entry) => entry.signal === "SIGTERM")).toBe(true)
   })
 })
 
@@ -1163,9 +1184,10 @@ describe("診断の通知の記録", () => {
     const { server, root } = await start(["--diag=push", "--diag-delay=60"])
     const a = write(root, "a.txt", "1")
     await server.sync(a, "plaintext", "1")
+    // 届いた時点で終える。上限(20秒)までは待たない
     const began = Date.now()
-    await server.waitForPublish(2000)
-    expect(Date.now() - began).toBeLessThan(1500)
+    await server.waitForPublish(20_000)
+    expect(Date.now() - began).toBeLessThan(10_000)
     expect(server.published(a)).toBeDefined()
     const again = Date.now()
     await server.waitForPublish(80)
@@ -1331,10 +1353,10 @@ describe("診断の通知の記録", () => {
     const a = write(root, "a.txt", "1")
     await server.sync(a, "plaintext", "1")
     const began = Date.now()
-    const waiting = server.waitForPublish(5000)
+    const waiting = server.waitForPublish(20_000)
     server.notify("$/test/exit", {})
     await waiting
-    expect(Date.now() - began).toBeLessThan(2000)
+    expect(Date.now() - began).toBeLessThan(10_000)
   })
 })
 

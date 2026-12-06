@@ -138,7 +138,7 @@ function recordWaits(doc: OpenDocument): number[] {
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-async function until(cond: () => boolean, ms = 2000): Promise<void> {
+async function until(cond: () => boolean, ms = 10_000): Promise<void> {
   const deadline = Date.now() + ms
   while (!cond()) {
     if (Date.now() > deadline) throw new Error("条件が満たされなかった")
@@ -983,7 +983,8 @@ describe("想定しない応答", () => {
     const began = Date.now()
     const map = tsPositionMapper(text)
     const results = lines.map((_, i) => map(i + 3, 1))
-    expect(Date.now() - began).toBeLessThan(500)
+    // 位置ごとに文書を走査すると、2万行×2万回で、分の単位になる。桁の違いを見る
+    expect(Date.now() - began).toBeLessThan(5000)
     // tsserver の3行目は、こちらの2行目(0始まりで1)
     expect(results[0]).toEqual({ line: 1, character: 0 })
     expect(results[19999]).toEqual({ line: 20000, character: 0 })
@@ -1007,7 +1008,8 @@ describe("想定しない応答", () => {
       expect(list[4999].column).toBe(line.length - 4999 + 1)
       return Date.now() - began
     })
-    expect(elapsed).toBeLessThan(1000)
+    // 位置ごとに行の先頭から数えると、5000×100万文字で、分の単位になる。桁の違いを見る
+    expect(elapsed).toBeLessThan(5000)
   })
 
   test("言語サーバーが先に終了していたら、通知を待たずに失敗する", async () => {
