@@ -817,13 +817,20 @@ describe("信頼しないリポジトリの設定", () => {
 })
 
 describe("git の打ち切り", () => {
-  /** dir のリポジトリでだけ、worktree list が seconds 秒かかる、偽の git を PATH の先頭に置く。戻り値で、元に戻す */
-  const slowWorktreeList = (dir: string, seconds: number) => {
+  /**
+   * dir か、その .git を cwd にした git のうち、引数に word を含むものだけが seconds 秒かかる、偽の git を PATH の先頭に置く。
+   * 戻り値で、元に戻す。一覧の取得は、共通ディレクトリ(.git)を cwd にして走る
+   */
+  const slowWorktreeList = (
+    dir: string,
+    seconds: number,
+    word = "worktree"
+  ) => {
     const bin = mkdir()
     const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
     fs.writeFileSync(
       path.join(bin, "git"),
-      `#!/bin/sh\nif [ "$PWD" = "${dir}" ]; then for a in "$@"; do if [ "$a" = worktree ]; then sleep ${seconds}; fi; done; fi\nexec "${real}" "$@"\n`,
+      `#!/bin/sh\ncase "$PWD" in "${dir}"|"${dir}/.git") for a in "$@"; do if [ "$a" = ${word} ]; then sleep ${seconds}; fi; done;; esac\nexec "${real}" "$@"\n`,
       { mode: 0o755 }
     )
     const original = process.env.PATH
@@ -863,7 +870,8 @@ describe("git の打ち切り", () => {
       const repo = mkRepo()
       const sub = path.join(repo, "sub")
       fs.mkdirSync(sub)
-      const restore = slowWorktreeList(sub, 5)
+      // 一覧の取得は、共通ディレクトリで走る。メインの worktree を求める git(cwd はトップレベル)は、遅らせない
+      const restore = slowWorktreeList(path.join(repo, ".git"), 5)
       try {
         expect(
           (await resolveWorkspace(path.join(repo, "a.ts"), [sub], 500)).trusted
@@ -884,19 +892,125 @@ describe("git の打ち切り", () => {
       const inWt = path.join(wt, "x.ts")
       fs.writeFileSync(inWt, "export {}\n")
       const slow = mkRepo()
-      const restore = slowWorktreeList(slow, 3)
+      const restore = slowWorktreeList(slow, 4)
       try {
         // 先の呼び出しは、repo の一覧を取った後、slow の一覧を待つ
         const waiting = resolveWorkspace(inWt, [repo, slow], 20_000).then(
           (w) => `trusted=${w.trusted}`,
           (e: unknown) => String((e as Error).message)
         )
-        await new Promise((resolve) => setTimeout(resolve, 1000))
+        await new Promise((resolve) => setTimeout(resolve, 1500))
         // その間に、worktree が消え、別の呼び出しが、それを見て、跡地が現れる
         fs.renameSync(wt, `${wt}.gone`)
         await resolveWorkspace(path.join(repo, "a.ts"), [repo], 20_000)
         fs.renameSync(`${wt}.gone`, wt)
         expect(await waiting).toContain("許可されていないワークスペース")
+      } finally {
+        restore()
+      }
+    },
+    30_000
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "信頼すると決める最後の git の間に、無くなったと記録された worktree は、信頼しない",
+    async () => {
+      const repo = mkRepo()
+      const wt = path.join(mkdir(), "wt")
+      git(repo, "worktree", "add", "-b", "w", wt)
+      const inWt = path.join(wt, "x.ts")
+      fs.writeFileSync(inWt, "export {}\n")
+      // ワークスペースの共通ディレクトリを求める git だけが、遅い
+      const restore = slowWorktreeList(wt, 4, "--git-common-dir")
+      try {
+        const waiting = resolveWorkspace(inWt, [repo], 20_000).then(
+          (w) => `trusted=${w.trusted}`,
+          (e: unknown) => String((e as Error).message)
+        )
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        fs.renameSync(wt, `${wt}.gone`)
+        await resolveWorkspace(path.join(repo, "a.ts"), [repo], 20_000)
+        fs.renameSync(`${wt}.gone`, wt)
+        expect(await waiting).toContain("許可されていないワークスペース")
+      } finally {
+        restore()
+      }
+    },
+    30_000
+  )
+
+  test("許可ディレクトリに、通常のファイルがあっても、ほかの許可ディレクトリで決める", async () => {
+    // cwd がファイルだと、git を起動できない。git の管理下に無い許可ディレクトリと、同じに扱う
+    const repo = mkRepo()
+    const file = path.join(repo, "a.ts")
+    const note = path.join(mkdir(), "note.txt")
+    fs.writeFileSync(note, "x")
+    for (const allowed of [
+      [repo, note],
+      [note, repo]
+    ])
+      expect((await resolveWorkspace(file, allowed, GIT_MS)).trusted).toBe(true)
+  })
+
+  test.skipIf(process.platform === "win32")(
+    "git が、どの実行でも固まる許可ディレクトリがあっても、待つのは、上限の時間の1回ぶんである",
+    async () => {
+      // 固まる許可ディレクトリは、2つ。順に待つと、その数だけ、待ちが増える
+      const stuck = mkRepo()
+      const stuck2 = mkRepo()
+      const fast = mkRepo()
+      const bin = mkdir()
+      const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+      fs.writeFileSync(
+        path.join(bin, "git"),
+        `#!/bin/sh\ncase "$PWD" in "${stuck}"*|"${stuck2}"*) exec sleep 30;; esac\nexec "${real}" "$@"\n`,
+        { mode: 0o755 }
+      )
+      const original = process.env.PATH
+      process.env.PATH = `${bin}${path.delimiter}${original}`
+      try {
+        const began = Date.now()
+        expect(
+          (
+            await resolveWorkspace(
+              path.join(fast, "a.ts"),
+              [stuck, stuck2, fast],
+              2000
+            )
+          ).trusted
+        ).toBe(true)
+        // 1回ぶんは2秒、2回ぶんは4秒
+        expect(Date.now() - began).toBeLessThan(3500)
+      } finally {
+        process.env.PATH = original
+      }
+    },
+    30_000
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "一覧の取得を分け合う呼び出しは、先に並んだ呼び出しの許可ディレクトリが消えても、信頼できる",
+    async () => {
+      const repo = mkRepo()
+      const tmp = path.join(repo, "tmpdir")
+      fs.mkdirSync(tmp)
+      const wt = path.join(mkdir(), "wt")
+      git(repo, "worktree", "add", "-b", "w", wt)
+      const inWt = path.join(wt, "x.ts")
+      fs.writeFileSync(inWt, "export {}\n")
+      const inRepo = path.join(repo, "a.ts")
+      const restore = slowWorktreeList(path.join(repo, ".git"), 2)
+      try {
+        const settle = (p: Promise<unknown>) => p.catch(() => undefined)
+        const first = settle(resolveWorkspace(inRepo, [repo], 20_000))
+        await new Promise((resolve) => setTimeout(resolve, 400))
+        // 次の処理を並べるのは、tmpdir を許可ディレクトリにした呼び出しである
+        const second = settle(resolveWorkspace(inRepo, [tmp], 20_000))
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        const third = resolveWorkspace(inWt, [repo], 20_000)
+        fs.renameSync(tmp, `${tmp}.gone`)
+        expect((await third).trusted).toBe(true)
+        await Promise.all([first, second])
       } finally {
         restore()
       }
@@ -930,19 +1044,19 @@ describe("git の打ち切り", () => {
     async () => {
       const slow = mkRepo()
       const fast = mkRepo()
-      const restore = slowWorktreeList(slow, 3)
+      const restore = slowWorktreeList(slow, 5)
       try {
         const slowCall = resolveWorkspace(
           path.join(slow, "a.ts"),
           [slow],
           20_000
         ).then(() => "slow")
-        // 遅い方が、一覧の取得に入ってから、速い方を始める。偽の git は、一覧の取得で3秒眠る
+        // 遅い方が、一覧の取得に入ってから、速い方を始める。偽の git は、一覧の取得で5秒眠る
         await new Promise((resolve) => setTimeout(resolve, 1000))
-        // 1列に並んでいれば、遅い方の一覧の取得(残り約2秒)が終わるまで、待つことになる
+        // 1列に並んでいれば、遅い方の一覧の取得(残り約4秒)が終わるまで、待つことになる
         const began = Date.now()
         await resolveWorkspace(path.join(fast, "a.ts"), [fast], 20_000)
-        expect(Date.now() - began).toBeLessThan(1500)
+        expect(Date.now() - began).toBeLessThan(2500)
         await slowCall
       } finally {
         restore()
@@ -958,15 +1072,7 @@ describe("git の打ち切り", () => {
       const fast = mkRepo()
       const file = path.join(fast, "a.ts")
       // slow のリポジトリでだけ、worktree list が、上限より長くかかる、偽の git
-      const dir = mkdir()
-      const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
-      fs.writeFileSync(
-        path.join(dir, "git"),
-        `#!/bin/sh\nif [ "$PWD" = "${slow}" ]; then for a in "$@"; do if [ "$a" = worktree ]; then sleep 5; fi; done; fi\nexec "${real}" "$@"\n`,
-        { mode: 0o755 }
-      )
-      const original = process.env.PATH
-      process.env.PATH = `${dir}${path.delimiter}${original}`
+      const restore = slowWorktreeList(slow, 5)
       try {
         for (const allowed of [
           [slow, fast],
@@ -976,7 +1082,7 @@ describe("git の打ち切り", () => {
             true
           )
       } finally {
-        process.env.PATH = original
+        restore()
       }
     },
     30_000

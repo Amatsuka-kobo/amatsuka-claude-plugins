@@ -311,10 +311,11 @@ const PYRIGHT_SCRIPT =
  * Windows は、起動のときに、名前の末尾のドットと空白を削る
  */
 function launchesPyright(word: string): boolean {
-  // 1つの引数にまとめたコマンド行(cmd /c "…")は、空白で分ける。python の -m は、名前とつなげて書ける
-  return word.split(/\s+/).some((part) => {
+  // 1つの引数にまとめたコマンド行(cmd /c "…")は、空白で分けた語も見る。引用符は外す。python の -m は、名前とつなげて書ける
+  return [word, ...word.split(/\s+/)].some((part) => {
     const lower = part
       .toLowerCase()
+      .replace(/^["']+|["']+$/g, "")
       .replace(/[. ]+$/, "")
       .replace(/^-m(?=.)/, "")
     return (

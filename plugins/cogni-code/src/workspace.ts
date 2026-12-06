@@ -120,35 +120,45 @@ export function runGit(
       )
     )
   return new Promise((resolve, reject) => {
-    execFile(
-      command,
-      args,
-      {
-        cwd,
-        env,
-        timeout: timeoutMs,
-        encoding: "utf8",
-        maxBuffer: 64 * 1024 * 1024
-      },
-      (err, stdout, stderr) => {
-        if (err) {
-          const reason = err.killed
-            ? `${timeoutMs}ms で打ち切った`
-            : stderr.trim() || err.message
-          const message = `git ${args.join(" ")} が失敗した(${cwd}): ${reason}`
-          reject(
-            err.killed
-              ? new GitTimeoutError(message)
-              : new GitFailedError(
-                  message,
-                  typeof err.code === "number" ? err.code : undefined
-                )
-          )
-          return
+    // cwd がディレクトリでないと、execFile は、コールバックを呼ばずに、その場で例外を投げる。git の失敗として扱う
+    try {
+      execFile(
+        command,
+        args,
+        {
+          cwd,
+          env,
+          timeout: timeoutMs,
+          encoding: "utf8",
+          maxBuffer: 64 * 1024 * 1024
+        },
+        (err, stdout, stderr) => {
+          if (err) {
+            const reason = err.killed
+              ? `${timeoutMs}ms で打ち切った`
+              : stderr.trim() || err.message
+            const message = `git ${args.join(" ")} が失敗した(${cwd}): ${reason}`
+            reject(
+              err.killed
+                ? new GitTimeoutError(message)
+                : new GitFailedError(
+                    message,
+                    typeof err.code === "number" ? err.code : undefined
+                  )
+            )
+            return
+          }
+          resolve(stdout)
         }
-        resolve(stdout)
-      }
-    )
+      )
+    } catch (e) {
+      reject(
+        new GitFailedError(
+          `git ${args.join(" ")} が失敗した(${cwd}): ${e instanceof Error ? e.message : String(e)}`,
+          undefined
+        )
+      )
+    }
   })
 }
 
@@ -237,19 +247,15 @@ export function adminReplaced(
 }
 
 /**
- * common のリポジトリの worktree のうち、信頼できるものの、realpath 済みのパス。cwd は、そのリポジトリの中のディレクトリ。
+ * common のリポジトリの worktree のうち、信頼できるものの、realpath 済みのパス。
  * リポジトリごとに、1つずつ行う。同時に行うと、先に取った古い一覧が、後から、新しい記録を直してしまう。
  * 実行中の処理があれば、その後の処理を1つだけ並べ、待っている呼び出しで分け合う。分け合う処理は、どの呼び出しよりも後に始まる。
  * 別のリポジトリの git が遅くても、待たない
  */
-function listWorktrees(
-  cwd: string,
-  common: string,
-  gitMs: number
-): Promise<string[]> {
+function listWorktrees(common: string, gitMs: number): Promise<string[]> {
   const start = (): Promise<string[]> => {
     const state: { running: Promise<string[]>; queued?: Promise<string[]> } = {
-      running: listWorktreesNow(cwd, common, gitMs)
+      running: listWorktreesNow(common, gitMs)
     }
     listings.set(common, state)
     // 次の処理が並んでいなければ、状態を消す。並んでいれば、次の処理が、状態を置き換える
@@ -267,17 +273,18 @@ function listWorktrees(
 }
 
 async function listWorktreesNow(
-  cwd: string,
   common: string,
   gitMs: number
 ): Promise<string[]> {
-  const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs)
+  // 共通ディレクトリを cwd にする。分け合う処理が、ある呼び出しの許可ディレクトリに頼らない
+  const out = await runGit(common, ["worktree", "list", "--porcelain"], gitMs)
   const listed = out
     .split("\n")
     .filter((line) => line.startsWith("worktree "))
     .map((line) => line.slice("worktree ".length))
-  const reals = await Promise.all(listed.map((item) => tryRealpath(item)))
+  // 管理用のディレクトリは、先に読む。無いことを見てから、記録するまでの間を、空けない
   const admins = await worktreeAdmins(common)
+  const reals = await Promise.all(listed.map((item) => tryRealpath(item)))
   const adminOf = (item: string) => admins.get(path.resolve(item))
   // 記録は、リポジトリごとに持つ。別のリポジトリの worktree には、当てない
   const vanished = vanishedWorktrees.get(common) ?? new Map()
@@ -415,39 +422,35 @@ async function isAllowed(
     if (e instanceof GitTimeoutError) timedOut ??= e
     return undefined
   }
-  // 許可ディレクトリごとの共通ディレクトリと、リポジトリごとの一覧を、並べて取る。遅い許可ディレクトリがあっても、
-  // 待つのは、いちばん遅い1つの分である。同じリポジトリの許可ディレクトリは、一覧を1回だけ取る
-  const commons = await Promise.all(
-    allowed.map((a) => commonDir(a, gitMs).catch(skipped))
-  )
+  // 許可ディレクトリごとの共通ディレクトリとトップレベル、リポジトリごとの一覧を、並べて取る。git の遅い許可ディレクトリが
+  // あっても、この段で待つのは、上限の時間の1回ぶんである。同じリポジトリの許可ディレクトリは、一覧を1回だけ取る
   const lists = new Map<string, Promise<string[] | undefined>>()
-  for (const [index, a] of allowed.entries()) {
-    const common = commons[index]
-    if (common !== undefined && !lists.has(common))
-      lists.set(common, listWorktrees(a, common, gitMs).catch(skipped))
-  }
-  await Promise.all(lists.values())
-  for (const [index, a] of allowed.entries()) {
+  const facts = await Promise.all(
+    allowed.map(async (a) => {
+      const [common, top] = await Promise.all([
+        commonDir(a, gitMs).catch(skipped),
+        runGit(a, ["rev-parse", "--show-toplevel"], gitMs)
+          .then((out) => tryRealpath(out.replace(/\r?\n$/, "")))
+          .catch(skipped)
+      ])
+      if (common !== undefined && !lists.has(common))
+        lists.set(common, listWorktrees(common, gitMs).catch(skipped))
+      const paths = common === undefined ? undefined : await lists.get(common)
+      return { common, top, paths }
+    })
+  )
+  for (const { common, top, paths } of facts) {
+    // 条件2: 許可ディレクトリを含むリポジトリのトップレベル。一覧を取れなくても、確かめる
+    if (top === root) return "trusted"
+    if (common === undefined || !paths?.includes(root)) continue
     try {
-      // 条件2: 許可ディレクトリを含むリポジトリのトップレベル。一覧を取れなくても、確かめる
-      const aTop = await tryRealpath(
-        (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
-          /\r?\n$/,
-          ""
-        )
-      )
-      if (aTop === root) return "trusted"
       // 条件3: 許可ディレクトリの git worktree list に載っていて、同じリポジトリを共有している。
       // 一覧に載るだけでは足りない。消した worktree の跡地に別のリポジトリが置かれても、一覧にはパスが残る。
       // 共有の確認だけでも足りない。.git ファイルを置けば、別のディレクトリが同じリポジトリを指せる。
-      // 一覧を取ってから、ここまでの間に、別の呼び出しが、無くなっていることを見たかもしれない。今の記録とも照らす
-      const common = commons[index]
-      const paths = common === undefined ? undefined : await lists.get(common)
+      // 一覧を取ってから、ここまでの間に、別の呼び出しが、無くなっていることを見たかもしれない。最後に、今の記録とも照らす
       if (
-        common !== undefined &&
-        paths?.includes(root) &&
-        !(await isVanished(common, root)) &&
-        (await commonDir(root, gitMs)) === common
+        (await commonDir(root, gitMs)) === common &&
+        !(await isVanished(common, root))
       )
         return "trusted"
     } catch (e) {

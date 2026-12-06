@@ -38023,8 +38023,8 @@ var NO_PYTHON = noPython();
 var PYRIGHT_COMMAND = /^(?:based)?pyright(?:(?:-python)?-langserver(?:\.(?:cmd|bat|exe|com|js|ps1))?|\.langserver)$/;
 var PYRIGHT_SCRIPT = /(?:^|[\\/])(?:based)?pyright[\\/](?:.*[\\/])?langserver\.index\.js$/;
 function launchesPyright(word) {
-  return word.split(/\s+/).some((part) => {
-    const lower = part.toLowerCase().replace(/[. ]+$/, "").replace(/^-m(?=.)/, "");
+  return [word, ...word.split(/\s+/)].some((part) => {
+    const lower = part.toLowerCase().replace(/^["']+|["']+$/g, "").replace(/[. ]+$/, "").replace(/^-m(?=.)/, "");
     return PYRIGHT_COMMAND.test(win32.basename(lower)) || PYRIGHT_SCRIPT.test(lower);
   });
 }
@@ -38381,31 +38381,40 @@ function runGit(cwd, args, timeoutMs) {
       )
     );
   return new Promise((resolve2, reject) => {
-    execFile(
-      command,
-      args,
-      {
-        cwd,
-        env,
-        timeout: timeoutMs,
-        encoding: "utf8",
-        maxBuffer: 64 * 1024 * 1024
-      },
-      (err, stdout, stderr) => {
-        if (err) {
-          const reason = err.killed ? `${timeoutMs}ms \u3067\u6253\u3061\u5207\u3063\u305F` : stderr.trim() || err.message;
-          const message = `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): ${reason}`;
-          reject(
-            err.killed ? new GitTimeoutError(message) : new GitFailedError(
-              message,
-              typeof err.code === "number" ? err.code : void 0
-            )
-          );
-          return;
+    try {
+      execFile(
+        command,
+        args,
+        {
+          cwd,
+          env,
+          timeout: timeoutMs,
+          encoding: "utf8",
+          maxBuffer: 64 * 1024 * 1024
+        },
+        (err, stdout, stderr) => {
+          if (err) {
+            const reason = err.killed ? `${timeoutMs}ms \u3067\u6253\u3061\u5207\u3063\u305F` : stderr.trim() || err.message;
+            const message = `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): ${reason}`;
+            reject(
+              err.killed ? new GitTimeoutError(message) : new GitFailedError(
+                message,
+                typeof err.code === "number" ? err.code : void 0
+              )
+            );
+            return;
+          }
+          resolve2(stdout);
         }
-        resolve2(stdout);
-      }
-    );
+      );
+    } catch (e) {
+      reject(
+        new GitFailedError(
+          `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): ${e instanceof Error ? e.message : String(e)}`,
+          void 0
+        )
+      );
+    }
   });
 }
 __name(runGit, "runGit");
@@ -38453,10 +38462,10 @@ function adminReplaced(before, now) {
   return before !== void 0 && now !== void 0 && before !== now;
 }
 __name(adminReplaced, "adminReplaced");
-function listWorktrees(cwd, common, gitMs) {
+function listWorktrees(common, gitMs) {
   const start = /* @__PURE__ */ __name(() => {
     const state2 = {
-      running: listWorktreesNow(cwd, common, gitMs)
+      running: listWorktreesNow(common, gitMs)
     };
     listings.set(common, state2);
     const done = /* @__PURE__ */ __name(() => {
@@ -38472,11 +38481,11 @@ function listWorktrees(cwd, common, gitMs) {
   return state.queued;
 }
 __name(listWorktrees, "listWorktrees");
-async function listWorktreesNow(cwd, common, gitMs) {
-  const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
+async function listWorktreesNow(common, gitMs) {
+  const out = await runGit(common, ["worktree", "list", "--porcelain"], gitMs);
   const listed2 = out.split("\n").filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length));
-  const reals = await Promise.all(listed2.map((item) => tryRealpath(item)));
   const admins = await worktreeAdmins(common);
+  const reals = await Promise.all(listed2.map((item) => tryRealpath(item)));
   const adminOf = /* @__PURE__ */ __name((item) => admins.get(path.resolve(item)), "adminOf");
   const vanished = vanishedWorktrees.get(common) ?? /* @__PURE__ */ new Map();
   vanishedWorktrees.set(common, vanished);
@@ -38571,28 +38580,24 @@ async function isAllowed(root, allowed, gitMs) {
     if (e instanceof GitTimeoutError) timedOut ??= e;
     return void 0;
   }, "skipped");
-  const commons = await Promise.all(
-    allowed.map((a) => commonDir(a, gitMs).catch(skipped))
-  );
   const lists = /* @__PURE__ */ new Map();
-  for (const [index, a] of allowed.entries()) {
-    const common = commons[index];
-    if (common !== void 0 && !lists.has(common))
-      lists.set(common, listWorktrees(a, common, gitMs).catch(skipped));
-  }
-  await Promise.all(lists.values());
-  for (const [index, a] of allowed.entries()) {
-    try {
-      const aTop = await tryRealpath(
-        (await runGit(a, ["rev-parse", "--show-toplevel"], gitMs)).replace(
-          /\r?\n$/,
-          ""
-        )
-      );
-      if (aTop === root) return "trusted";
-      const common = commons[index];
+  const facts = await Promise.all(
+    allowed.map(async (a) => {
+      const [common, top] = await Promise.all([
+        commonDir(a, gitMs).catch(skipped),
+        runGit(a, ["rev-parse", "--show-toplevel"], gitMs).then((out) => tryRealpath(out.replace(/\r?\n$/, ""))).catch(skipped)
+      ]);
+      if (common !== void 0 && !lists.has(common))
+        lists.set(common, listWorktrees(common, gitMs).catch(skipped));
       const paths = common === void 0 ? void 0 : await lists.get(common);
-      if (common !== void 0 && paths?.includes(root) && !await isVanished(common, root) && await commonDir(root, gitMs) === common)
+      return { common, top, paths };
+    })
+  );
+  for (const { common, top, paths } of facts) {
+    if (top === root) return "trusted";
+    if (common === void 0 || !paths?.includes(root)) continue;
+    try {
+      if (await commonDir(root, gitMs) === common && !await isVanished(common, root))
         return "trusted";
     } catch (e) {
       skipped(e);
