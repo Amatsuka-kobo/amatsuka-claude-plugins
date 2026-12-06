@@ -340,8 +340,9 @@ describe("gitCommandFor", () => {
     expect(gitPathEnv("linux", ".:/usr/bin::bin:/opt/x")).toBe(
       "/usr/bin:/opt/x"
     )
-    // Windows では、git を絶対パスで起動するので、PATH を変えない
-    expect(gitPathEnv("win32", "C:\\a;rel;")).toBe("C:\\a;rel;")
+    expect(gitPathEnv("linux", "/dev/fd/../cwd:/usr/bin")).toBe("/usr/bin")
+    // Windows では、git を絶対パスで起動するので、PATH を変えない。環境変数の名前は Path なので、PATH のキーも加えない
+    expect(gitPathEnv("win32", "C:\\a;rel;")).toBeUndefined()
     // /proc の cwd を通る要素は、カレントディレクトリを指す
     expect(
       gitCommandFor("linux", "/proc/self/cwd:/proc/1/cwd/bin")

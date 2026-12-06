@@ -21,7 +21,11 @@ export const isFixed = (dir: string): boolean =>
  * Linux の /proc の cwd を通る絶対パスか。/proc/self/cwd は、そのプロセスのカレントディレクトリを指す。
  * 言語サーバーのカレントディレクトリは、ワークスペースのルートなので、絶対パスの形でも、ワークスペースの中を指す。
  * /proc/<pid>/root は、ファイルシステムのルートへ飛ぶ。そこから先を、ルートからのパスとして見直す。
- * パスの全体を先に字面で畳まない。/proc/self/root/../proc/self/cwd は、ルートの .. がルートにとどまるので、/proc/self/cwd を指す
+ * パスの全体を先に字面で畳まない。/proc/self/root/../proc/self/cwd は、ルートの .. がルートにとどまるので、/proc/self/cwd を指す。
+ * Linux は、.. を、シンボリックリンクをたどった後の場所から解決する。/dev/fd・/proc/net・/proc/thread-self などは、
+ * /proc/<pid>/ の下を指す、OS が用意するリンクなので、/dev/fd/../cwd も、カレントディレクトリを指す。
+ * リンクは展開しない。代わりに、/proc と /dev の下の .. を、カレントディレクトリを指し得るものとして扱う。
+ * 利用者がほかの場所に作った、/proc を指すリンクは、見分けない
  */
 export function viaProcCwd(file: string): boolean {
   if (!file.startsWith("/")) return false
@@ -29,6 +33,7 @@ export function viaProcCwd(file: string): boolean {
   for (const part of file.split("/")) {
     if (part === "" || part === ".") continue
     if (part === "..") {
+      if (stack[0] === "proc" || stack[0] === "dev") return true
       stack.pop()
       continue
     }

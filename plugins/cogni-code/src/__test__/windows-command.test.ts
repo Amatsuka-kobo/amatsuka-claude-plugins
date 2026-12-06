@@ -80,7 +80,11 @@ describe("pointsIntoWorkspace", () => {
       "/proc/self/root/../proc/self/cwd/bin/ra",
       "/proc/self/root/../../proc/self/cwd/bin/ra",
       "/proc/self/root/usr/../../proc/1/task/2/root/../proc/self/cwd",
-      "/../proc/self/cwd/bin/ra"
+      "/proc/self/task/1/root/../proc/self/cwd",
+      "/proc/self/./root/../proc/self/cwd",
+      "/../proc/self/cwd/bin/ra",
+      // cwd の先の .. は、ワークスペースの親を指す。場所は、カレントディレクトリで決まる
+      "/proc/self/cwd/.."
     ])
       expect(pointsIntoWorkspace(command, false), command).toBe(true)
     // root は、ファイルシステムのルートを指す。cwd という名前のファイルは、関係しない
@@ -90,12 +94,33 @@ describe("pointsIntoWorkspace", () => {
       "/opt/proc/self/cwd/ra",
       "/proc/cwd/ra",
       "/proc/self/root/../usr/bin/ra",
-      "/proc/self/cwd/../../usr/bin/ra".replace(
-        "/proc/self/cwd/../..",
-        "/proc/self/root/.."
-      )
+      "/proc/self/task/1/root/../usr/bin/ra",
+      "/proc/self/root/root/proc/self/cwd",
+      "/proc/self/fd/cwd",
+      "/dev/fd/3",
+      "/dev/null",
+      // /proc と /dev の外の .. は、字面のとおりに戻る
+      "/opt/x/bin/../lib/ra",
+      "/home/u/proc/../bin/ra"
     ])
       expect(pointsIntoWorkspace(command, false), command).toBe(false)
+  })
+
+  // Linux は、.. を、シンボリックリンクをたどった後の場所から解決する。
+  // /dev/fd・/dev/stdin・/proc/net・/proc/thread-self などは、/proc/<pid>/ の下を指す、OS が用意するリンクである。
+  // 字面で1つ戻すと、見逃す。/proc と /dev の下の .. は、カレントディレクトリを指し得るものとして扱う
+  test("/proc と /dev の下で .. を含むパスは、ワークスペースの中を指し得る", () => {
+    for (const command of [
+      "/dev/fd/../cwd/ra",
+      "/dev/stdin/../../cwd/ra",
+      "/proc/net/../cwd/ra",
+      "/proc/thread-self/../../cwd/ra",
+      "/proc/mounts/../cwd",
+      "/proc/self/root/dev/fd/../cwd",
+      "/proc/self/../self/cwd",
+      "/usr/../dev/fd/../cwd"
+    ])
+      expect(pointsIntoWorkspace(command, false), command).toBe(true)
   })
 
   test("Linux と macOS では、/ を含み、/ で始まらないコマンドが当たる", () => {

@@ -69,13 +69,19 @@ const WATCHED_FILES = "workspace/didChangeWatchedFiles"
 /**
  * files のどれかが、file と同じファイルか。パスの文字列が一致しなかったときに使う。
  * git は、索引の表記でパスを返す。大文字と小文字を区別しないファイルシステムでは、ディスクの表記(realpath)と違うことがある。
- * リンクをたどらずに、デバイスと inode の番号で比べる。realpath で比べると、追跡しているシンボリックリンクの変更を、リンク先の変更として数える
+ * 大文字と小文字を畳んだパスが同じ候補を、リンクをたどらずに、デバイスと inode の番号で比べる。
+ * realpath で比べると、追跡しているシンボリックリンクの変更を、リンク先の変更として数える
  */
 async function listsSameFile(files: string[], file: string): Promise<boolean> {
-  if (files.length === 0) return false
+  // 表記だけが違う候補に絞る。inode だけで比べると、対象の文書へのハードリンクも、同じファイルになる
+  const fold = (name: string) => name.normalize("NFC").toLowerCase()
+  const folded = fold(file)
+  const candidates = files.filter((candidate) => fold(candidate) === folded)
+  if (candidates.length === 0) return false
   const target = await fs.stat(file, { bigint: true }).catch(() => undefined)
-  if (!target) return false
-  for (const candidate of files) {
+  // inode の番号を持たないファイルシステムでは、比べられない
+  if (!target || target.ino === 0n) return false
+  for (const candidate of candidates) {
     const stat = await fs
       .lstat(candidate, { bigint: true })
       .catch(() => undefined)

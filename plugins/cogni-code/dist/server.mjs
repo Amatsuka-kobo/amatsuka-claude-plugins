@@ -37854,6 +37854,7 @@ function viaProcCwd(file2) {
   for (const part of file2.split("/")) {
     if (part === "" || part === ".") continue;
     if (part === "..") {
+      if (stack[0] === "proc" || stack[0] === "dev") return true;
       stack.pop();
       continue;
     }
@@ -38293,7 +38294,7 @@ var gitCommand = cachedGitCommand(
   (pathEnv) => gitCommandFor(process.platform, pathEnv)
 );
 function gitPathEnv(platform, pathEnv) {
-  if (platform === "win32") return pathEnv;
+  if (platform === "win32") return void 0;
   return pathEnv.split(path.posix.delimiter).filter((entry) => entry.startsWith("/") && !viaProcCwd(entry)).join(path.posix.delimiter);
 }
 __name(gitPathEnv, "gitPathEnv");
@@ -38301,8 +38302,8 @@ function runGit(cwd, args, timeoutMs) {
   const env = { ...process.env };
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k];
   const command = gitCommand(process.env.PATH ?? "");
-  if (process.platform !== "win32")
-    env.PATH = gitPathEnv(process.platform, process.env.PATH ?? "");
+  const pathEnv = gitPathEnv(process.platform, process.env.PATH ?? "");
+  if (pathEnv !== void 0) env.PATH = pathEnv;
   if (command === void 0)
     return Promise.reject(
       new WorkspaceError(
@@ -40385,10 +40386,13 @@ var Pool = class {
 // src/context.ts
 var WATCHED_FILES2 = "workspace/didChangeWatchedFiles";
 async function listsSameFile(files, file2) {
-  if (files.length === 0) return false;
+  const fold = /* @__PURE__ */ __name((name) => name.normalize("NFC").toLowerCase(), "fold");
+  const folded = fold(file2);
+  const candidates = files.filter((candidate) => fold(candidate) === folded);
+  if (candidates.length === 0) return false;
   const target = await fs3.stat(file2, { bigint: true }).catch(() => void 0);
-  if (!target) return false;
-  for (const candidate of files) {
+  if (!target || target.ino === 0n) return false;
+  for (const candidate of candidates) {
     const stat2 = await fs3.lstat(candidate, { bigint: true }).catch(() => void 0);
     if (stat2 && stat2.dev === target.dev && stat2.ino === target.ino) return true;
   }

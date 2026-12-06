@@ -935,6 +935,49 @@ test.skipIf(process.platform === "win32")(
   }
 )
 
+// 大文字と小文字を区別するファイルシステムでは、名前の大文字と小文字だけが違うリンクを、対象の文書の隣に置ける
+test.skipIf(CASE_INSENSITIVE || process.platform === "win32")(
+  "名前の大文字と小文字だけが違うシンボリックリンクが変わっても、リンク先の文書を、git が挙げたものとして扱わない",
+  async () => {
+    const w = watching([`--register=${WATCH}`])
+    fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "ignored.txt\n")
+    const target = path.join(w.repo.root, "ignored.txt")
+    fs.writeFileSync(target, "one")
+    fs.writeFileSync(path.join(w.repo.root, "other.txt"), "x")
+    await w.call()
+    fs.symlinkSync("ignored.txt", path.join(w.repo.root, "IGNORED.txt"))
+    fs.writeFileSync(target, "two")
+    await w.c.withDocument(target, async () => {})
+    await sleep(50)
+    const notified = w
+      .changes()
+      .flat()
+      .map(([file]) => file)
+    expect(notified).toContain("IGNORED.txt")
+    expect(notified).toContain("ignored.txt")
+  }
+)
+
+// 同じファイルかを、inode だけで比べると、対象の文書へのハードリンクも、同じファイルになる
+test("git が挙げたのが、対象の文書へのハードリンクだけなら、対象の文書を、git が挙げたものとして扱わない", async () => {
+  const w = watching([`--register=${WATCH}`])
+  fs.writeFileSync(path.join(w.repo.root, ".gitignore"), "ignored.txt\n")
+  const target = path.join(w.repo.root, "ignored.txt")
+  fs.writeFileSync(target, "one")
+  fs.writeFileSync(path.join(w.repo.root, "other.txt"), "x")
+  await w.call()
+  fs.linkSync(target, path.join(w.repo.root, "hard.txt"))
+  fs.writeFileSync(target, "two")
+  await w.c.withDocument(target, async () => {})
+  await sleep(50)
+  const notified = w
+    .changes()
+    .flat()
+    .map(([file]) => file)
+  expect(notified).toContain("hard.txt")
+  expect(notified).toContain("ignored.txt")
+})
+
 const STALE_ON_OPEN = [
   `--register=${WATCH}`,
   "--diag=static",
