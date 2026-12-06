@@ -25,9 +25,14 @@ export type DiagnosticsResult = {
   method: DiagnosticMethod
   /**
    * undetermined は、通知が届かず判定できなかった。
-   * unverified は、version の無い空の通知を受け取った。今の内容に対するものかを確かめられないので、「指摘なし」とは言えない
+   * unverified は、空の通知を受け取ったが、今の内容に対するものかを確かめられない。「指摘なし」とは言えない
    */
   status: "ok" | "undetermined" | "unverified"
+  /**
+   * unverified の理由。無ければ、通知に version が無い。
+   * changes-unknown は、内容を送った後にほかのファイルが変わったかを、git から求められなかった
+   */
+  reason?: "changes-unknown"
   diagnostics: Diagnostic[]
 }
 
@@ -381,7 +386,7 @@ export class Diagnostics {
       !sentNow &&
       result.diagnostics.length === 0
     )
-      return { ...result, status: "unverified" }
+      return { ...result, status: "unverified", reason: "changes-unknown" }
     return result
   }
 

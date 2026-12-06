@@ -48,8 +48,9 @@ export type OpenDocument = {
    */
   changesTracked: boolean
   /**
-   * 前の呼び出しの後にファイルが変わったかを、git から求められたなら true。
-   * 偽になるのは、変わったファイルを git から求めないワークスペースと、git が失敗したときである
+   * 前の呼び出しの後にファイルが変わったかを、git から求められなかったときだけ false。
+   * 偽になるのは、変わったファイルを git から求めないワークスペースと、git が失敗したときである。
+   * 診断を要求で取る言語サーバーでは、git から求めないが、使わないので true にする
    */
   changesKnown: boolean
 }
@@ -188,7 +189,7 @@ export class Context {
         // 変わったファイルは、対象の文書を開く前に伝える。pyright は、開いている文書への通知を使わない。
         // 対象の文書を読んだ後に状態を取る。読んだ後の変更は、次の呼び出しが didChange で送る
         const { files: changed, known: changesKnown } = changesTracked
-          ? await this.notifyChanges(server)
+          ? await this.notifyChanges(server, firstCall === undefined)
           : { files: [], known: false }
         // これから開く文書は、git が挙げていなくても、変わったファイルとして伝える。
         // git の失敗、.gitignore のファイル、信頼しないワークスペースでは、git から変更を求められない。
@@ -297,7 +298,8 @@ export class Context {
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
   private async notifyChanges(
-    server: LanguageServer
+    server: LanguageServer,
+    firstCall: boolean
   ): Promise<{ files: string[]; known: boolean }> {
     const none = (known: boolean) => ({ files: [], known })
     const root = server.root
@@ -310,6 +312,8 @@ export class Context {
       base ??= await takeSnapshot(root, this.timings.gitMs)
       if (!base) return none(false)
       this.baselines.set(server, base)
+      // 最初の呼び出しより後に取った基準は、それまでの変更を含まない。開いている文書の診断は、古いかもしれない
+      if (!firstCall) server.noteChanged()
     }
     if (!server.hasRegistration(WATCHED_FILES))
       return none(
@@ -349,9 +353,11 @@ export class Context {
     const changes = now
       ? await changedFiles(server.root, previous, now, this.timings.gitMs)
       : undefined
-    if (!now || !changes) return false
+    if (!now) return false
     this.pushBaselines.set(server, now)
-    if (changes.length > 0) server.noteChanged()
+    // 今の状態は取れたが、差分を取れなかった(前の HEAD のコミットが消えた、など)。基準を進めないと、以後も取れない。
+    // 変わっていないと言えないので、変わったものとして扱う
+    if (!changes || changes.length > 0) server.noteChanged()
     return true
   }
 

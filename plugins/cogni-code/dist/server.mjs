@@ -40030,7 +40030,7 @@ var Diagnostics = class {
     if (!found) return undetermined;
     const result = this.pushed(doc, found);
     if (rechecks && !doc.changesKnown && !sentNow && result.diagnostics.length === 0)
-      return { ...result, status: "unverified" };
+      return { ...result, status: "unverified", reason: "changes-unknown" };
     return result;
   }
   pushed(doc, found) {
@@ -40461,7 +40461,7 @@ var Context = class {
         );
         const lines = text2.split(/\r\n|\r|\n/);
         const languageId = languageIdOf(server.definition, workspace.file);
-        const { files: changed, known: changesKnown } = changesTracked ? await this.notifyChanges(server) : { files: [], known: false };
+        const { files: changed, known: changesKnown } = changesTracked ? await this.notifyChanges(server, firstCall === void 0) : { files: [], known: false };
         const stale = firstCall !== void 0 && !server.documentState(workspace.file) && !changed.includes(workspace.file) && server.hasRegistration(WATCHED_FILES2);
         if (stale) {
           const touched = await fs3.stat(workspace.file).then((stat2) => stat2.ctimeMs).catch(() => 0);
@@ -40541,7 +40541,7 @@ var Context = class {
    * 設計書の同期の手順1。言語サーバーが workspace/didChangeWatchedFiles を登録していれば、前回の通知の後に変わったファイルを送り、送ったファイルのパスを返す。
    * 基準は、言語サーバーを起動する直前の状態から始め、通知したときに進める。登録していない間は進めないので、後から登録されたときに、その間の変更をまとめて送る
    */
-  async notifyChanges(server) {
+  async notifyChanges(server, firstCall) {
     const none = /* @__PURE__ */ __name((known) => ({ files: [], known }), "none");
     const root = server.root;
     let base = this.baselines.get(server);
@@ -40552,6 +40552,7 @@ var Context = class {
       base ??= await takeSnapshot(root, this.timings.gitMs);
       if (!base) return none(false);
       this.baselines.set(server, base);
+      if (!firstCall) server.noteChanged();
     }
     if (!server.hasRegistration(WATCHED_FILES2))
       return none(
@@ -40581,9 +40582,9 @@ var Context = class {
     const previous = this.pushBaselines.get(server) ?? base;
     const now = await takeSnapshot(server.root, this.timings.gitMs);
     const changes = now ? await changedFiles(server.root, previous, now, this.timings.gitMs) : void 0;
-    if (!now || !changes) return false;
+    if (!now) return false;
     this.pushBaselines.set(server, now);
-    if (changes.length > 0) server.noteChanged();
+    if (!changes || changes.length > 0) server.noteChanged();
     return true;
   }
   stop() {
@@ -40794,7 +40795,7 @@ function formatResult(doc, result, room) {
   }
   if (result.status === "unverified") {
     lines.push(
-      "\u8A3A\u65AD\u306F\u5C4A\u3044\u3066\u3044\u306A\u3044\u3002\u305F\u3060\u3057\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u901A\u77E5\u306B version \u3092\u4ED8\u3051\u306A\u3044\u306E\u3067\u3001\u4ECA\u306E\u5185\u5BB9\u306B\u5BFE\u3059\u308B\u7D50\u679C\u304B\u306F\u78BA\u304B\u3081\u3089\u308C\u306A\u3044"
+      result.reason === "changes-unknown" ? "\u8A3A\u65AD\u306F\u5C4A\u3044\u3066\u3044\u306A\u3044\u3002\u305F\u3060\u3057\u3001\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u304C\u5909\u308F\u3063\u305F\u304B\u3092 git \u304B\u3089\u6C42\u3081\u3089\u308C\u306A\u3044\u306E\u3067\u3001\u4ECA\u306E\u5185\u5BB9\u306B\u5BFE\u3059\u308B\u7D50\u679C\u304B\u306F\u78BA\u304B\u3081\u3089\u308C\u306A\u3044" : "\u8A3A\u65AD\u306F\u5C4A\u3044\u3066\u3044\u306A\u3044\u3002\u305F\u3060\u3057\u3001\u8A00\u8A9E\u30B5\u30FC\u30D0\u30FC\u304C\u901A\u77E5\u306B version \u3092\u4ED8\u3051\u306A\u3044\u306E\u3067\u3001\u4ECA\u306E\u5185\u5BB9\u306B\u5BFE\u3059\u308B\u7D50\u679C\u304B\u306F\u78BA\u304B\u3081\u3089\u308C\u306A\u3044"
     );
     return lines.join("\n");
   }

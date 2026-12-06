@@ -872,6 +872,48 @@ describe("ほかのファイルが変わった後の push", () => {
     expect(opens(s, a)).toBe(1)
   })
 
+  test("最初の呼び出しで git が失敗し、後の呼び出しで基準を取ったときは、その間の変更を取りこぼさない", async () => {
+    const s = setup(ARGS)
+    const a = s.write("a.txt", "use b.txt")
+    s.write("b.txt", "ok")
+    // 壊れた index では、git status が失敗する。rev-parse は通る
+    const index = path.join(s.root, ".git", "index")
+    fs.writeFileSync(index, "junk")
+    expect(codes(await s.collect(a))).toEqual([])
+    fs.rmSync(index)
+    s.write("b.txt", "BREAK")
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+  })
+
+  test("前の HEAD のコミットが消えて差分を取れなくても、次の呼び出しからは、変更を求められる", async () => {
+    const s = setup(ARGS)
+    const a = s.write("a.txt", "use b.txt")
+    s.write("b.txt", "ok")
+    const env = { ...process.env }
+    for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+      delete env[key]
+    const git = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args],
+        { cwd: s.root, env, stdio: "ignore" }
+      )
+    git("add", "-A")
+    git("commit", "-m", "one")
+    await s.collect(a)
+    git("commit", "--amend", "-m", "two")
+    git("reflog", "expire", "--expire=now", "--all")
+    git("gc", "--prune=now")
+    // 差分を取れない呼び出し。変わっていないと言えないので、開き直す
+    expect((await s.collect(a)).status).toBe("ok")
+    expect(opens(s, a)).toBe(2)
+    // 基準が進んでいるので、変更を求められる
+    expect((await s.collect(a)).status).toBe("ok")
+    expect(opens(s, a)).toBe(2)
+    s.write("b.txt", "BREAK")
+    expect(codes(await s.collect(a))).toEqual(["DEP"])
+  })
+
   test("開き直しても通知が届かなければ、古い診断を返さず、status が undetermined になる", async () => {
     const s = setup([...ARGS, "--diag-only-first=1"])
     const a = s.write("a.txt", "use b.txt")
