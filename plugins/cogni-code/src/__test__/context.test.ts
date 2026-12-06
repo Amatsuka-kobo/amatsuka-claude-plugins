@@ -12,6 +12,7 @@ import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { WorkspaceError } from "../workspace.js"
 import { CASE_INSENSITIVE } from "./helpers/case.js"
 import { RM } from "./helpers/rm.js"
+import { signal, sleep } from "./helpers/wait.js"
 
 const FAKE = fileURLToPath(
   new URL("../testing/fake-language-server.mjs", import.meta.url)
@@ -163,8 +164,6 @@ function mkFile(repo: Repo): string {
   return file
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-
 test("withDocument は、同期した文書と同じ text を fn に渡す", async () => {
   const repo = mkRepo()
   const file = path.join(repo.root, "a.txt")
@@ -234,14 +233,21 @@ test("同期と fn は1件ずつ実行され、別の withDocument の同期が 
   fs.writeFileSync(a, "a")
   fs.writeFileSync(b, "b")
   const c = context(roots(async () => [repo.root]))
+  // a の fn は、合図が来るまで終わらない。b の呼び出しは、a の fn に入った後に始める
+  const entered = signal()
+  const release = signal()
   const first = c.withDocument(a, async (d) => {
-    await sleep(150)
+    entered.fire()
+    await release.promise
     await d.server.request("test/echo", "first done")
   })
-  await sleep(50)
+  await entered.promise
   const second = c.withDocument(b, async (d) => {
     await d.server.request("test/echo", "second done")
   })
+  // b が割り込むなら、この間に同期が走る。行列に入ったことは、外から見られないので、時間で待つ
+  await sleep(300)
+  release.fire()
   await Promise.all([first, second])
   const order = fs
     .readFileSync(repo.logPath, "utf8")
@@ -270,13 +276,19 @@ test("待ち行列で待つ間にファイルが変わったら、順番が来�
   fs.writeFileSync(a, "a")
   fs.writeFileSync(b, "v1")
   const c = context(roots(async () => [repo.root]))
+  const entered = signal()
+  const release = signal()
   const first = c.withDocument(a, async () => {
-    await sleep(200)
+    entered.fire()
+    await release.promise
   })
-  await sleep(50)
+  await entered.promise
   const second = c.withDocument(b, async (d) => d.text)
-  await sleep(50)
+  // b の呼び出しが、行列に入るのを待つ。入ったことは、外から見られないので、時間で待つ。
+  // 入る前に書き換わっても、結果は同じ v2 になる
+  await sleep(300)
   fs.writeFileSync(b, "v2")
+  release.fire()
   await first
   expect(await second).toBe("v2")
 })
@@ -290,10 +302,13 @@ test("順番を待つ間に対象が FIFO やシンボリックリンクに替�
   fs.writeFileSync(outside, "secret")
   for (const file of [a, fifo, link]) fs.writeFileSync(file, "x")
   const c = context(roots(async () => [repo.root]))
+  const entered = signal()
+  const release = signal()
   const first = c.withDocument(a, async () => {
-    await sleep(300)
+    entered.fire()
+    await release.promise
   })
-  await sleep(50)
+  await entered.promise
   const texts: string[] = []
   const viaFifo = c
     .withDocument(fifo, async (d) => texts.push(d.text))
@@ -301,12 +316,15 @@ test("順番を待つ間に対象が FIFO やシンボリックリンクに替�
   const viaLink = c
     .withDocument(link, async (d) => texts.push(d.text))
     .catch((e: unknown) => e)
-  await sleep(100)
+  // 許可の確認が済むのを待つ。済んだことは、外から見られないので、時間で待つ。
+  // a の fn は合図まで終わらないので、差し替えは、必ず、順番が来る前になる
+  await sleep(500)
   // 許可の確認が済んだ後、順番が来る前に差し替える
   fs.rmSync(fifo)
   execFileSync("mkfifo", [fifo])
   fs.rmSync(link)
   fs.symlinkSync(outside, link)
+  release.fire()
   await first
   const timeout = new Promise<"timeout">((r) =>
     setTimeout(() => r("timeout"), 3000)
@@ -416,17 +434,22 @@ test("順番を待つ間に親ディレクトリがシンボリックリンク�
   const outsideDir = mkdir()
   fs.writeFileSync(path.join(outsideDir, "b.txt"), "secret")
   const c = context(roots(async () => [repo.root]))
+  const entered = signal()
+  const release = signal()
   const first = c.withDocument(a, async () => {
-    await sleep(300)
+    entered.fire()
+    await release.promise
   })
-  await sleep(50)
+  await entered.promise
   const texts: string[] = []
   const second = c
     .withDocument(target, async (d) => texts.push(d.text))
     .catch((e: unknown) => e)
-  await sleep(100)
+  // 許可の確認が済むのを待つ。済んだことは、外から見られないので、時間で待つ
+  await sleep(500)
   fs.rmSync(dir, { recursive: true })
   fs.symlinkSync(outsideDir, dir)
+  release.fire()
   await first
   expect(await second).toBeInstanceOf(WorkspaceError)
   expect(texts).toEqual([])
@@ -434,16 +457,24 @@ test("順番を待つ間に親ディレクトリがシンボリックリンク�
 
 test("roots の取得中に変更の通知が来たら、古い結果を保持しない", async () => {
   let current = ["/old"]
+  // 最初の取得は、合図が来るまで終わらない。その間に、変更を通知する
+  const fetching = signal()
+  const release = signal()
+  let fetches = 0
   const source = roots(async () => {
     const snapshot = current
-    await sleep(100)
+    if (fetches++ === 0) {
+      fetching.fire()
+      await release.promise
+    }
     return snapshot
   })
-  const c = context(source, {}, { ...T, rootsMs: 1000 })
+  const c = context(source, {}, { ...T, rootsMs: 10_000 })
   const first = c.allowedDirs()
-  await sleep(20)
+  await fetching.promise
   current = ["/new"]
   source.fire()
+  release.fire()
   await first
   expect(await c.allowedDirs()).toEqual(["/new"])
 })
@@ -866,7 +897,16 @@ function watching(args: string[]) {
       await sleep(10)
     }
   }
-  return { repo, c, file, call, changes, logPath, booted }
+  /**
+   * 言語サーバーへ送った通知が、全部届くまで待つ。要求を1つ送り、応答を待つ。
+   * 偽の言語サーバーは、受け取った順に、ログを同期で書く。応答が返れば、それより前の通知は、ログに入っている。
+   * 開いている file への呼び出しなので、変わったファイルが無ければ、新しい通知は送らない
+   */
+  const flush = () =>
+    c.withDocument(file, async (doc) => {
+      await doc.server.request("test/echo", null)
+    })
+  return { repo, c, file, call, changes, logPath, booted, flush }
 }
 
 test("didChangeWatchedFiles を登録した言語サーバーに、前回の後に変わったファイルを通知する", async () => {
@@ -874,7 +914,7 @@ test("didChangeWatchedFiles を登録した言語サーバーに、前回の後�
   await w.call()
   fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
   await w.call()
-  await sleep(50)
+  await w.flush()
   expect(w.changes()).toEqual([[["b.txt", 1]]])
 })
 
@@ -901,7 +941,7 @@ test.skipIf(!CASE_INSENSITIVE)(
     )
     fs.writeFileSync(target, "two")
     await w.c.withDocument(target, async () => {})
-    await sleep(50)
+    await w.flush()
     const notified = w
       .changes()
       .flat()
@@ -924,7 +964,7 @@ test.skipIf(process.platform === "win32")(
     fs.symlinkSync("ignored.txt", path.join(w.repo.root, "link.txt"))
     fs.writeFileSync(target, "two")
     await w.c.withDocument(target, async () => {})
-    await sleep(50)
+    await w.flush()
     // これから開く文書は、git が挙げていないので、開く前に通知する
     const notified = w
       .changes()
@@ -948,7 +988,7 @@ test.skipIf(CASE_INSENSITIVE || process.platform === "win32")(
     fs.symlinkSync("ignored.txt", path.join(w.repo.root, "IGNORED.txt"))
     fs.writeFileSync(target, "two")
     await w.c.withDocument(target, async () => {})
-    await sleep(50)
+    await w.flush()
     const notified = w
       .changes()
       .flat()
@@ -969,7 +1009,7 @@ test("git が挙げたのが、対象の文書へのハードリンクだけな�
   fs.linkSync(target, path.join(w.repo.root, "hard.txt"))
   fs.writeFileSync(target, "two")
   await w.c.withDocument(target, async () => {})
-  await sleep(50)
+  await w.flush()
   const notified = w
     .changes()
     .flat()
@@ -1116,7 +1156,7 @@ test("言語サーバーの最初の呼び出しでは、対象の文書を通�
   const first = await w.call()
   // 登録が届いた後の呼び出しで、開いている文書を通知しない
   await w.call()
-  await sleep(50)
+  await w.flush()
   expect(first.sync.opened).toBe(true)
   expect(w.changes()).toEqual([])
 })
@@ -1125,7 +1165,7 @@ test("最初の呼び出しでも、その後の呼び出しでも、変わっ�
   const w = watching([`--register=${WATCH}`])
   await w.call()
   await w.call()
-  await sleep(50)
+  await w.flush()
   expect(w.changes()).toEqual([])
 })
 
@@ -1136,7 +1176,7 @@ test("言語サーバーの起動の間に変わったファイルを通知す�
   fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
   await first
   await w.call()
-  await sleep(50)
+  await w.flush()
   expect(w.changes().flat()).toEqual([["b.txt", 1]])
 })
 
@@ -1149,7 +1189,7 @@ test("起動中の言語サーバーに後から合流した呼び出しが先�
   fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
   await Promise.all([first, second])
   await w.call()
-  await sleep(50)
+  await w.flush()
   expect(w.changes().flat()).toEqual([["b.txt", 1]])
 })
 
@@ -1158,7 +1198,7 @@ test("登録していない言語サーバーには通知しない", async () =>
   await w.call(false)
   fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
   await w.call(false)
-  await sleep(50)
+  await w.flush()
   expect(w.changes()).toEqual([])
 })
 
@@ -1170,7 +1210,7 @@ test("登録していない間の変更は、登録された後の呼び出し�
   fs.writeFileSync(path.join(w.repo.root, "c.txt"), "new")
   doc.server.notify("$/test/register-watch", {})
   await w.call()
-  await sleep(50)
+  await w.flush()
   expect(w.changes()).toEqual([
     [
       ["b.txt", 1],
@@ -1179,7 +1219,7 @@ test("登録していない間の変更は、登録された後の呼び出し�
   ])
   // 通知した後は、基準が進む
   await w.call()
-  await sleep(50)
+  await w.flush()
   expect(w.changes()).toHaveLength(1)
 })
 
@@ -1189,7 +1229,7 @@ test("通知は、対象の文書の同期の前に送る", async () => {
   fs.writeFileSync(w.file, "changed")
   fs.writeFileSync(path.join(w.repo.root, "b.txt"), "new")
   await w.call()
-  await sleep(50)
+  await w.flush()
   const methods = fs
     .readFileSync(w.logPath, "utf8")
     .split("\n")
@@ -1206,7 +1246,7 @@ test("通知の uri は file: の URI で、日本語のファイル名を含め
   await w.call()
   fs.writeFileSync(path.join(w.repo.root, "日本語.txt"), "new")
   await w.call()
-  await sleep(50)
+  await w.flush()
   expect(w.changes()).toEqual([[["日本語.txt", 1]]])
 })
 
@@ -1262,7 +1302,7 @@ test("信頼しないワークスペースでは、git の状態を取らない"
   await call()
   fs.writeFileSync(path.join(other, "b.txt"), "new")
   const doc = await call()
-  await sleep(50)
+  await doc.server.request("test/echo", null)
   expect(fs.existsSync(marker)).toBe(false)
   // 変わったファイルは伝えない。伝えていないことを、呼び出し元が知れる
   expect(receivedBy(logPath, WATCH)).toEqual([])
@@ -1278,14 +1318,17 @@ test("順番を待つ間に言語サーバーが終了した呼び出しのエ�
   const repo = mkRepo()
   const c = context(roots(async () => [repo.root]))
   const file = mkFile(repo)
+  const entered = signal()
   const first = c
     .withDocument(file, async (doc) => {
-      await sleep(1000)
+      entered.fire()
+      // 次の呼び出しが、行列に入るのを待つ。入ったことは、外から見られないので、時間で待つ
+      await sleep(500)
       process.kill(doc.server.pid, "SIGKILL")
       await sleep(300)
     })
     .catch((e) => e)
-  await sleep(100)
+  await entered.promise
   const err = await c.withDocument(file, async () => 1).catch((e) => e)
   await first
   expect(err).toBeInstanceOf(Error)
