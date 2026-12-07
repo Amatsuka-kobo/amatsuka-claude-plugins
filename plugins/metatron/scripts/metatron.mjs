@@ -3085,169 +3085,9 @@ function runCheck(ctx) {
   if (result.violations.length > 0) process.exitCode = EXIT_VIOLATIONS;
 }
 
-// src/cli/claude-md.ts
-import fs8 from "node:fs";
-
-// src/lib/claude-md.ts
+// src/lib/file-lock.ts
 import fs7 from "node:fs";
 import path6 from "node:path";
-var CLAUDE_MD_CANDIDATES = ["CLAUDE.md", ".claude/CLAUDE.md"];
-function readOrNull(filePath) {
-  try {
-    return fs7.readFileSync(filePath, "utf8");
-  } catch {
-    return null;
-  }
-}
-function isMentionablePath(rel) {
-  return rel !== "" && ![...rel].some((c) => {
-    const code = c.charCodeAt(0);
-    return /\s/.test(c) || code < 32 || code === 127;
-  });
-}
-function mentions(text) {
-  const found = /* @__PURE__ */ new Set();
-  const withoutComments = text.replace(/^\uFEFF/, "").replace(/`[^`\n]*`|<!--[\s\S]*?-->/g, (m) => m[0] === "`" ? m : " ");
-  let fence = null;
-  for (const line of withoutComments.split(/\r?\n/)) {
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (marker) {
-      const char = marker[1][0];
-      const length = marker[1].length;
-      if (fence === null) fence = { char, length };
-      else if (char === fence.char && length >= fence.length && line.trim() === marker[1])
-        fence = null;
-      continue;
-    }
-    if (fence !== null) continue;
-    const outsideCode = line.replace(/`[^`]*`/g, " ");
-    for (const match of outsideCode.matchAll(/(?:^|\s)@(\S+)/g)) {
-      const token = match[1].replace(/[.,;:)\]、。」]+$/, "");
-      if (token !== "") found.add(path6.posix.normalize(token));
-    }
-  }
-  return found;
-}
-function existingMentions(docRoot) {
-  const existing = /* @__PURE__ */ new Set();
-  for (const rel of CLAUDE_MD_CANDIDATES) {
-    const text = readOrNull(path6.join(docRoot, rel));
-    if (text === null) continue;
-    for (const m of mentions(text)) {
-      existing.add(
-        rel === "CLAUDE.md" ? m : path6.posix.normalize(`.claude/${m}`)
-      );
-    }
-  }
-  return existing;
-}
-function linkClaudeMd(docRoot, relatives) {
-  const unsafe = relatives.find((rel) => !isMentionablePath(rel));
-  if (unsafe !== void 0) {
-    throw new Error(
-      `\u7A7A\u767D\u304B\u5236\u5FA1\u6587\u5B57\u3092\u542B\u3080\u30D1\u30B9\u306F @\u30E1\u30F3\u30B7\u30E7\u30F3\u306B\u3067\u304D\u307E\u305B\u3093: ${JSON.stringify(unsafe)}`
-    );
-  }
-  const rootText = readOrNull(path6.join(docRoot, "CLAUDE.md"));
-  const dotText = readOrNull(path6.join(docRoot, ".claude/CLAUDE.md"));
-  const useDot = rootText === null && dotText !== null;
-  const target = path6.join(docRoot, useDot ? ".claude/CLAUDE.md" : "CLAUDE.md");
-  const created = (useDot ? dotText : rootText) === null;
-  const current = (useDot ? dotText : rootText) ?? "";
-  const existing = existingMentions(docRoot);
-  const present = relatives.filter((rel) => existing.has(rel));
-  const added = relatives.filter((rel) => !existing.has(rel));
-  if (added.length === 0) {
-    return { path: target, added, present, created: false };
-  }
-  const eol = current.includes("\r\n") ? "\r\n" : "\n";
-  const lines = added.map((rel) => `@${useDot ? `../${rel}` : rel}`);
-  const body = current.replace(/\s*$/, "");
-  const separator = body === "" ? "" : `${eol}${eol}`;
-  writeFileAtomic(target, `${body}${separator}${lines.join(eol)}${eol}`);
-  return { path: target, added, present, created };
-}
-
-// src/cli/claude-md.ts
-function hasContent(filePath) {
-  try {
-    return fs8.readFileSync(filePath, "utf8").trim() !== "";
-  } catch {
-    return false;
-  }
-}
-function runLinkClaudeMd(ctx) {
-  const command = "link-claude-md";
-  const config = loadConfig(ctx.cwd);
-  noteWarnings(config.warnings);
-  if (!hasContent(config.architecturePath)) {
-    emitWriteFailure(
-      command,
-      "architecture_missing",
-      `${config.architectureRelative} \u304C\u307E\u3060\u7121\u3044\u305F\u3081\u8FFD\u8A18\u3057\u307E\u305B\u3093\u3002\u5148\u306B ARCHITECTURE \u3092\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-    );
-    return;
-  }
-  const candidates = [config.architectureRelative];
-  const relatives = candidates.filter(isMentionablePath);
-  const skipped = candidates.filter((rel) => !isMentionablePath(rel));
-  let configCreated = false;
-  let result;
-  try {
-    configCreated = createConfigIfMissing(config.configPath);
-    result = linkClaudeMd(config.docRoot, relatives);
-  } catch (error) {
-    let configRemoveError;
-    if (configCreated) {
-      try {
-        fs8.rmSync(config.configPath, { force: true });
-        configCreated = false;
-      } catch (removeError) {
-        configRemoveError = messageOf(removeError);
-      }
-    }
-    emitWriteFailure(command, "write_failed", messageOf(error), {
-      written: configCreated,
-      configCreated,
-      ...configRemoveError === void 0 ? {} : {
-        configRemoveFailed: true,
-        configRemoveError: `\u4F5C\u3063\u305F\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB ${config.configPath} \u3092\u6D88\u305B\u307E\u305B\u3093\u3067\u3057\u305F: ${configRemoveError}`
-      }
-    });
-    return;
-  }
-  emitResult(command, {
-    ok: true,
-    written: result.added.length > 0 || configCreated,
-    ...result,
-    skipped,
-    configPath: config.configPath,
-    configCreated,
-    warnings: config.warnings
-  });
-}
-function createConfigIfMissing(configPath) {
-  let fd;
-  try {
-    fd = fs8.openSync(configPath, "wx");
-  } catch (error) {
-    if (error.code === "EEXIST") return false;
-    throw error;
-  }
-  try {
-    fs8.writeFileSync(fd, '{\n  "version": 1\n}\n');
-  } catch (error) {
-    fs8.closeSync(fd);
-    fs8.rmSync(configPath, { force: true });
-    throw error;
-  }
-  fs8.closeSync(fd);
-  return true;
-}
-
-// src/lib/file-lock.ts
-import fs9 from "node:fs";
-import path7 from "node:path";
 var LOCK_RETRY_INTERVAL_MS = 50;
 var LOCK_MAX_RETRIES = 20;
 var LOCK_STALE_MS = 6e4;
@@ -3270,12 +3110,12 @@ function errnoCode2(error) {
 }
 function tryCreateLock(lockPath) {
   try {
-    const fd = fs9.openSync(lockPath, "wx");
+    const fd = fs7.openSync(lockPath, "wx");
     try {
-      fs9.writeSync(fd, `${process.pid} ${(/* @__PURE__ */ new Date()).toISOString()}
+      fs7.writeSync(fd, `${process.pid} ${(/* @__PURE__ */ new Date()).toISOString()}
 `);
     } finally {
-      fs9.closeSync(fd);
+      fs7.closeSync(fd);
     }
     return true;
   } catch (error) {
@@ -3285,7 +3125,7 @@ function tryCreateLock(lockPath) {
 }
 function statMtimeMs(lockPath) {
   try {
-    return fs9.statSync(lockPath).mtimeMs;
+    return fs7.statSync(lockPath).mtimeMs;
   } catch {
     return null;
   }
@@ -3295,7 +3135,7 @@ function tryStealStaleLock(lockPath) {
   if (mtimeMs === null) return tryCreateLock(lockPath);
   if (Date.now() - mtimeMs <= LOCK_STALE_MS) return false;
   try {
-    fs9.unlinkSync(lockPath);
+    fs7.unlinkSync(lockPath);
   } catch (error) {
     if (errnoCode2(error) !== "ENOENT") return false;
   }
@@ -3304,7 +3144,7 @@ function tryStealStaleLock(lockPath) {
 function withFileLock(targetPath, fn) {
   const lockPath = lockPathFor(targetPath);
   try {
-    fs9.mkdirSync(path7.dirname(lockPath), { recursive: true });
+    fs7.mkdirSync(path6.dirname(lockPath), { recursive: true });
   } catch {
   }
   let acquired = tryCreateLock(lockPath);
@@ -3326,7 +3166,7 @@ function withFileLock(targetPath, fn) {
     return fn();
   } finally {
     try {
-      fs9.rmSync(lockPath, { force: true });
+      fs7.rmSync(lockPath, { force: true });
     } catch {
     }
   }
@@ -3408,6 +3248,153 @@ function runCommitArchitecture(ctx) {
   });
 }
 
+// src/cli/config-file.ts
+import fs8 from "node:fs";
+import path7 from "node:path";
+function runInitConfig(ctx) {
+  const command = "init-config";
+  const config = loadConfig(ctx.cwd);
+  noteWarnings(config.warnings);
+  let configCreated;
+  try {
+    configCreated = createConfigIfMissing(config.configPath);
+  } catch (error) {
+    emitWriteFailure(command, "write_failed", messageOf(error), {
+      written: false
+    });
+    return;
+  }
+  emitResult(command, {
+    ok: true,
+    written: configCreated,
+    configPath: config.configPath,
+    configCreated,
+    warnings: config.warnings
+  });
+}
+function createConfigIfMissing(configPath) {
+  let fd;
+  try {
+    fd = fs8.openSync(configPath, "wx");
+  } catch (error) {
+    if (error.code === "EEXIST") return false;
+    throw error;
+  }
+  try {
+    fs8.writeFileSync(fd, '{\n  "version": 1\n}\n');
+  } catch (error) {
+    fs8.closeSync(fd);
+    fs8.rmSync(configPath, { force: true });
+    throw error;
+  }
+  fs8.closeSync(fd);
+  return true;
+}
+function toPosix3(value) {
+  return value.split(path7.sep).join("/");
+}
+function withoutFolder(raw, docRoot, target) {
+  const parsed = JSON.parse(raw);
+  const paths = parsed.paths;
+  if (typeof paths !== "object" || paths === null || Array.isArray(paths))
+    return null;
+  const value = paths.architecture;
+  const matches = (item) => typeof item === "string" && path7.resolve(docRoot, item.replace(/\\/g, "/")) === target;
+  if (typeof value === "string") {
+    if (!matches(value)) return null;
+    delete paths.architecture;
+  } else if (Array.isArray(value)) {
+    const rest = value.filter((item) => !matches(item));
+    if (rest.length === value.length) return null;
+    if (rest.length === 0) delete paths.architecture;
+    else paths.architecture = rest;
+  } else {
+    return null;
+  }
+  if (Object.keys(paths).length === 0) delete parsed.paths;
+  return `${JSON.stringify(parsed, null, 2)}
+`;
+}
+function runMoveArchitecture(ctx) {
+  const command = "move-architecture";
+  const config = loadConfig(ctx.cwd);
+  noteWarnings(config.warnings);
+  const from = stringFlag(ctx.flags, "from");
+  if (from === void 0) {
+    emitWriteFailure(
+      command,
+      "invalid_option",
+      "--from <\u76F8\u5BFE\u30D1\u30B9> \u304C\u5FC5\u8981\u3067\u3059\u3002"
+    );
+    return;
+  }
+  const fromRelative = toPosix3(
+    path7.relative(config.docRoot, path7.resolve(config.docRoot, from))
+  );
+  if (!config.migrationCandidates.includes(fromRelative)) {
+    emitWriteFailure(
+      command,
+      "not_a_candidate",
+      `${fromRelative} \u306F\u79FB\u52D5\u306E\u5019\u88DC\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u5019\u88DC: ${config.migrationCandidates.join("\u30FB") || "\u7121\u3057"}`,
+      { written: false, candidates: config.migrationCandidates }
+    );
+    return;
+  }
+  if (fs8.existsSync(config.architecturePath)) {
+    emitWriteFailure(
+      command,
+      "architecture_exists",
+      `${config.architectureRelative} \u304C\u65E2\u306B\u3042\u308A\u307E\u3059\u3002\u4E2D\u8EAB\u3092\u7A81\u304D\u5408\u308F\u305B\u3066 1 \u3064\u306B\u307E\u3068\u3081\u3066\u304B\u3089\u3001\u79FB\u52D5\u306E\u5143\u3092\u6D88\u3057\u3066\u304F\u3060\u3055\u3044\u3002`,
+      { written: false }
+    );
+    return;
+  }
+  const source = path7.resolve(config.docRoot, fromRelative);
+  let nextConfig = null;
+  try {
+    if (fs8.existsSync(config.configPath)) {
+      nextConfig = withoutFolder(
+        fs8.readFileSync(config.configPath, "utf8"),
+        config.docRoot,
+        source
+      );
+    }
+  } catch {
+    nextConfig = null;
+  }
+  try {
+    fs8.renameSync(source, config.architecturePath);
+  } catch (error) {
+    emitWriteFailure(command, "write_failed", messageOf(error), {
+      written: false
+    });
+    return;
+  }
+  let configUpdated = false;
+  if (nextConfig !== null) {
+    try {
+      fs8.writeFileSync(config.configPath, nextConfig);
+      configUpdated = true;
+    } catch (error) {
+      emitWriteFailure(
+        command,
+        "config_write_failed",
+        `\u6587\u66F8\u306F ${config.architectureRelative} \u3078\u79FB\u3057\u307E\u3057\u305F\u304C\u3001${config.configPath} \u306E paths.architecture \u304B\u3089 ${fromRelative} \u3092\u5916\u305B\u307E\u305B\u3093\u3067\u3057\u305F: ${messageOf(error)}`,
+        { written: true, from: fromRelative, to: config.architectureRelative }
+      );
+      return;
+    }
+  }
+  emitResult(command, {
+    ok: true,
+    written: true,
+    from: fromRelative,
+    to: config.architectureRelative,
+    configUpdated,
+    warnings: config.warnings
+  });
+}
+
 // src/cli/paths.ts
 import path8 from "node:path";
 import { fileURLToPath } from "node:url";
@@ -3442,7 +3429,8 @@ var USAGE_LINES = [
   "",
   "\u66F8\u304D\u8FBC\u307F(\u62D2\u5426\u30FB\u5931\u6557\u306F\u975E 0):",
   "  commit-architecture --staging-id <id>",
-  "  link-claude-md",
+  "  init-config",
+  "  move-architecture --from <path>",
   "",
   "\u691C\u67FB(\u9055\u53CD 1\u3001\u5B9A\u7FA9\u3084\u8D70\u67FB\u306E\u554F\u984C 2\u3001\u5185\u90E8\u30A8\u30E9\u30FC 3):",
   "  check"
@@ -3468,11 +3456,14 @@ function runGetConfig(ctx) {
       relative: config.architectureRelative,
       exists: architecture.exists
     },
+    // 移動を促す警告の候補。move-architecture --from に渡す。
+    migrationCandidates: config.migrationCandidates,
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),
       commitArchitecture: commandLine("commit-architecture --staging-id <id>"),
-      linkClaudeMd: commandLine("link-claude-md")
+      initConfig: commandLine("init-config"),
+      moveArchitecture: commandLine("move-architecture --from <path>")
     },
     inputSchemas: INPUT_SCHEMAS,
     warnings
@@ -3862,7 +3853,8 @@ var READ_SUBCOMMANDS = /* @__PURE__ */ new Set(["get", "scan", "diff-architectur
 var WRITE_SUBCOMMANDS = /* @__PURE__ */ new Set([
   "stage-architecture",
   "commit-architecture",
-  "link-claude-md"
+  "init-config",
+  "move-architecture"
 ]);
 var CHECK_SUBCOMMANDS = /* @__PURE__ */ new Set(["check"]);
 function emitUsage(command, message, exitCode) {
@@ -3914,8 +3906,11 @@ function main(argv, cwd = process.cwd()) {
       case "diff-architecture":
         runDiffArchitecture(ctx);
         return;
-      case "link-claude-md":
-        runLinkClaudeMd(ctx);
+      case "init-config":
+        runInitConfig(ctx);
+        return;
+      case "move-architecture":
+        runMoveArchitecture(ctx);
         return;
       case "stage-architecture":
         runStageArchitecture(ctx);

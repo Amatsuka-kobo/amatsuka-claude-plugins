@@ -51,11 +51,14 @@ export function runGetConfig(ctx: GetContext): void {
       relative: config.architectureRelative,
       exists: architecture.exists
     },
+    // 移動を促す警告の候補。move-architecture --from に渡す。
+    migrationCandidates: config.migrationCandidates,
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),
       commitArchitecture: commandLine("commit-architecture --staging-id <id>"),
-      linkClaudeMd: commandLine("link-claude-md")
+      initConfig: commandLine("init-config"),
+      moveArchitecture: commandLine("move-architecture --from <path>")
     },
     inputSchemas: INPUT_SCHEMAS,
     warnings

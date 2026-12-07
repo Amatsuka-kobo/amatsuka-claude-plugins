@@ -165,7 +165,7 @@ function readOrNull(filePath) {
 }
 function mentions(text) {
   const found = /* @__PURE__ */ new Set();
-  const withoutComments = text.replace(/^\uFEFF/, "").replace(/`[^`\n]*`|<!--[\s\S]*?-->/g, (m) => m[0] === "`" ? m : " ");
+  const withoutComments = text.replace(/^﻿/, "").replace(/`[^`\n]*`|<!--[\s\S]*?-->/g, (m) => m[0] === "`" ? m : " ");
   let fence = null;
   for (const line of withoutComments.split(/\r?\n/)) {
     const marker = /^\s*(`{3,}|~{3,})/.exec(line);
