@@ -132,8 +132,23 @@ test.each([
   })
 })
 
+test("MCP の read_file で relative_path の文書を読んだ後にも注入する", () => {
+  const input = JSON.stringify({
+    hook_event_name: "PostToolUse",
+    tool_name: "mcp__plugin_serena_serena__read_file",
+    tool_input: { relative_path: "docs/design.md" }
+  })
+  expect(JSON.parse(inject(input)).hookSpecificOutput.additionalContext).toBe(
+    fs.readFileSync(AFTER_READ, "utf8")
+  )
+})
+
 test.each([
   ["文書でないファイルを Read した", postToolUse("Read", "/work/src/index.ts")],
+  [
+    "MCP の read_file で文書でないファイルを読んだ",
+    postToolUse("mcp__serena__read_file", "src/index.ts")
+  ],
   ["Read 以外のツール", postToolUse("Write", "/work/docs/design.md")],
   ["file_path が文字列でない", postToolUse("Read", 1)],
   [
@@ -146,6 +161,11 @@ test.each([
 
 test("reminder.md は 400 文字以内", () => {
   expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(400)
+})
+
+// 文書を読むたびに入るので、要約と同じ上限に収める
+test("after-read.md は 400 文字以内", () => {
+  expect(fs.readFileSync(AFTER_READ, "utf8").length).toBeLessThanOrEqual(400)
 })
 
 test("注入文に ignore-file の行が含まれない", () => {

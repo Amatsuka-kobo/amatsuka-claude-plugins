@@ -46,7 +46,7 @@
         ]
       },
       {
-        "matcher": "^Read$",
+        "matcher": "^(Read|mcp__.+__read_file)$",
         "hooks": [
           {
             "type": "command",

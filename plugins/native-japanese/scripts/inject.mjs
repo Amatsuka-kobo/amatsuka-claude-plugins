@@ -69,8 +69,8 @@ var readsDocument = false;
 try {
   const input = JSON.parse(fs2.readFileSync(0, "utf8"));
   event = input?.hook_event_name;
-  const filePath = input?.tool_input?.file_path;
-  readsDocument = input?.tool_name === "Read" && typeof filePath === "string" && DOCUMENT.test(filePath);
+  const filePath = input?.tool_input?.file_path ?? input?.tool_input?.relative_path;
+  readsDocument = (input?.tool_name === "Read" || typeof input?.tool_name === "string" && /^mcp__.+__read_file$/.test(input.tool_name)) && typeof filePath === "string" && DOCUMENT.test(filePath);
 } catch {
   process.exit(0);
 }

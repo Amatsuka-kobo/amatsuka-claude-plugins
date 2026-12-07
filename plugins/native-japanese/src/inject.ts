@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SessionStart と SubagentStart では references/discipline.md を、UserPromptSubmit では
-// references/reminder.md を、Read で文書のファイルを読んだ後の PostToolUse では
+// references/reminder.md を、Read か MCP の read_file で文書のファイルを読んだ後の PostToolUse では
 // references/after-read.md を、ignore-file の目印の行を除いて additionalContext として注入する。
 // どの失敗でも何も書かず exit 0 で終える。
 // SessionStart では、形態素解析の取得を切り離した子プロセスで起動する。
@@ -22,12 +22,16 @@ try {
   const input = JSON.parse(fs.readFileSync(0, "utf8")) as {
     hook_event_name?: unknown
     tool_name?: unknown
-    tool_input?: { file_path?: unknown } | null
+    tool_input?: { file_path?: unknown; relative_path?: unknown } | null
   } | null
   event = input?.hook_event_name
-  const filePath = input?.tool_input?.file_path
+  // MCP の read_file(Serena など)はパスを relative_path で受け取る
+  const filePath =
+    input?.tool_input?.file_path ?? input?.tool_input?.relative_path
   readsDocument =
-    input?.tool_name === "Read" &&
+    (input?.tool_name === "Read" ||
+      (typeof input?.tool_name === "string" &&
+        /^mcp__.+__read_file$/.test(input.tool_name))) &&
     typeof filePath === "string" &&
     DOCUMENT.test(filePath)
 } catch {
