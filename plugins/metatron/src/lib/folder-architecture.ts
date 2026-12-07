@@ -54,10 +54,12 @@ export function folderArchitecturesFor(
   config: ResolvedConfig,
   absolutePath: string
 ): string[] {
+  // 挙げたフォルダ自体がシンボリックリンクのこともあるので、文書のパスも実体にしてから比べる。
   return config.folderArchitecturePaths
-    .filter(
-      (doc) => absolutePath !== doc && isInside(path.dirname(doc), absolutePath)
-    )
+    .filter((doc) => {
+      const real = realpathDeepest(doc)
+      return absolutePath !== real && isInside(path.dirname(real), absolutePath)
+    })
     .sort((a, b) => a.length - b.length)
 }
 
@@ -80,21 +82,25 @@ export function markerDir(
   return path.join(data, "folder-injected", name)
 }
 
-// 記録があれば true。無ければ記録して false を返す。記録できなくても注入は続ける。
+// 記録を作る。注入済みなら "injected"、作れたら記録のパス、作れなければ null を返す。
 // 記録名は文書の絶対パスのハッシュにする。別の文書や別のルートの同じ相対パスと重ならない。
 // `wx` で作るので、並列の呼び出しでも記録を作れた 1 つだけが注入する。
-function alreadyInjected(dir: string | null, absolute: string): boolean {
-  if (dir === null) return false
+// 記録できなくても注入は続ける(null)。
+function mark(
+  dir: string | null,
+  absolute: string
+): "injected" | string | null {
+  if (dir === null) return null
   const name = createHash("sha256").update(absolute).digest("hex").slice(0, 32)
   const marker = path.join(dir, name)
   try {
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(marker, "", { flag: "wx" })
+    return marker
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return true
-    // 記録できなくても注入は続ける。
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return "injected"
+    return null
   }
-  return false
 }
 
 export function targetPath(input: HookInput, cwd: string): string | null {
@@ -120,32 +126,58 @@ export function buildFolderContext(
     absolute: string
     doc: ArchitectureDocument
   }[] = []
-  for (const absolute of docs) {
-    const file = readArchitectureFile(absolute)
-    if (!file.exists || file.text.trim() === "") continue
-    if (alreadyInjected(dir, absolute)) continue
-    const relative = path
-      .relative(config.docRoot, absolute)
-      .split(path.sep)
-      .join("/")
-    pending.push({ relative, absolute, doc: file.doc })
+  const created: string[] = []
+  try {
+    for (const absolute of docs) {
+      const file = readArchitectureFile(absolute)
+      if (!file.exists || file.text.trim() === "") continue
+      const marker = mark(dir, absolute)
+      if (marker === "injected") continue
+      if (marker !== null) created.push(marker)
+      const relative = path
+        .relative(config.docRoot, absolute)
+        .split(path.sep)
+        .join("/")
+      pending.push({ relative, absolute, doc: file.doc })
+    }
+    return pending.length === 0 ? null : render(pending)
+  } catch (error) {
+    // 組み立てに失敗したら記録を戻す。記録だけが残ると、その会話では二度と注入されない。
+    for (const marker of created) fs.rmSync(marker, { force: true })
+    throw error
   }
-  if (pending.length === 0) return null
-  const budget = Math.floor(
-    (PLATFORM_MAX_CHARS - SEPARATOR.length * (pending.length - 1)) /
-      pending.length
-  )
-  const guide = (relative: string): string =>
-    [
-      `# metatron: ${relative}`,
-      "",
-      `以下は ${path.posix.dirname(relative)}/ の技術的前提である。前提として読むだけにし、直接編集しない。`
-    ].join("\n")
-  return pending
-    .map((p) =>
-      fitToBudget(guide(p.relative), p.relative, p.absolute, p.doc, budget)
+}
+
+function guide(relative: string): string {
+  return [
+    `# metatron: ${relative}`,
+    "",
+    `以下は ${path.posix.dirname(relative)}/ の技術的前提である。前提として読むだけにし、直接編集しない。`
+  ].join("\n")
+}
+
+// 全文のまま合計が上限に収まるなら、そのまま載せる。収まらないときだけ上限を文書の数で等分する。
+function render(
+  pending: readonly {
+    relative: string
+    absolute: string
+    doc: ArchitectureDocument
+  }[]
+): string {
+  const each = (budget: number): string =>
+    pending
+      .map((p) =>
+        fitToBudget(guide(p.relative), p.relative, p.absolute, p.doc, budget)
+      )
+      .join(SEPARATOR)
+  const full = each(PLATFORM_MAX_CHARS)
+  if (full.length <= PLATFORM_MAX_CHARS) return full
+  return each(
+    Math.floor(
+      (PLATFORM_MAX_CHARS - SEPARATOR.length * (pending.length - 1)) /
+        pending.length
     )
-    .join(SEPARATOR)
+  )
 }
 
 export function forget(dir: string | null): void {

@@ -36,7 +36,8 @@ export function pass(): never {
   process.exit(0)
 }
 
-// SessionStart・SubagentStart・PreToolUse の additionalContext の出力。content はモデルへ、systemMessage はユーザーの画面へ届く。
+// SessionStart・SubagentStart・PreToolUse の additionalContext の出力。
+// content はモデルへ、systemMessage はユーザーの画面へ届く。
 export function injectContext(
   content: string,
   systemMessage?: string,

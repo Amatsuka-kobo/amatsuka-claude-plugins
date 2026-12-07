@@ -543,17 +543,17 @@ ${readAll}\u3002`;
   ].filter((raw) => raw !== "");
   return [head, ...parts].join("\n\n");
 }
-function fitToBudget(guide, relative, absolutePath, doc, max = PLATFORM_MAX_CHARS) {
+function fitToBudget(guide2, relative, absolutePath, doc, max = PLATFORM_MAX_CHARS) {
   const modes = doc.sections.length === 0 ? ["full", "none"] : ARCH_MODES;
   for (const mode of modes) {
-    const content = `${guide}
+    const content = `${guide2}
 
 ${renderArchitecture(relative, absolutePath, doc, mode)}
 `;
     if (content.length <= max) return content;
   }
   return capToBudget(
-    `${guide}
+    `${guide2}
 
 ${renderArchitecture(relative, absolutePath, doc, "none")}
 `,
@@ -587,9 +587,10 @@ function realpathDeepest(absolutePath) {
   }
 }
 function folderArchitecturesFor(config, absolutePath) {
-  return config.folderArchitecturePaths.filter(
-    (doc) => absolutePath !== doc && isInside(path2.dirname(doc), absolutePath)
-  ).sort((a, b) => a.length - b.length);
+  return config.folderArchitecturePaths.filter((doc) => {
+    const real = realpathDeepest(doc);
+    return absolutePath !== real && isInside(path2.dirname(real), absolutePath);
+  }).sort((a, b) => a.length - b.length);
 }
 function markerDir(env, input) {
   const data = env.CLAUDE_PLUGIN_DATA;
@@ -599,17 +600,18 @@ function markerDir(env, input) {
   const name = `${session}__${agent}`.replace(/[^A-Za-z0-9._-]/g, "_");
   return path2.join(data, "folder-injected", name);
 }
-function alreadyInjected(dir, absolute) {
-  if (dir === null) return false;
+function mark(dir, absolute) {
+  if (dir === null) return null;
   const name = createHash("sha256").update(absolute).digest("hex").slice(0, 32);
   const marker = path2.join(dir, name);
   try {
     fs3.mkdirSync(dir, { recursive: true });
     fs3.writeFileSync(marker, "", { flag: "wx" });
+    return marker;
   } catch (error) {
-    if (error.code === "EEXIST") return true;
+    if (error.code === "EEXIST") return "injected";
+    return null;
   }
-  return false;
 }
 function targetPath(input, cwd) {
   const toolInput = input.tool_input;
@@ -624,25 +626,41 @@ function buildFolderContext(config, absolutePaths, dir) {
     ...new Set(absolutePaths.flatMap((p) => folderArchitecturesFor(config, p)))
   ].sort((a, b) => a.length - b.length);
   const pending = [];
-  for (const absolute of docs) {
-    const file = readArchitectureFile(absolute);
-    if (!file.exists || file.text.trim() === "") continue;
-    if (alreadyInjected(dir, absolute)) continue;
-    const relative = path2.relative(config.docRoot, absolute).split(path2.sep).join("/");
-    pending.push({ relative, absolute, doc: file.doc });
+  const created = [];
+  try {
+    for (const absolute of docs) {
+      const file = readArchitectureFile(absolute);
+      if (!file.exists || file.text.trim() === "") continue;
+      const marker = mark(dir, absolute);
+      if (marker === "injected") continue;
+      if (marker !== null) created.push(marker);
+      const relative = path2.relative(config.docRoot, absolute).split(path2.sep).join("/");
+      pending.push({ relative, absolute, doc: file.doc });
+    }
+    return pending.length === 0 ? null : render(pending);
+  } catch (error) {
+    for (const marker of created) fs3.rmSync(marker, { force: true });
+    throw error;
   }
-  if (pending.length === 0) return null;
-  const budget = Math.floor(
-    (PLATFORM_MAX_CHARS - SEPARATOR.length * (pending.length - 1)) / pending.length
-  );
-  const guide = (relative) => [
+}
+function guide(relative) {
+  return [
     `# metatron: ${relative}`,
     "",
     `\u4EE5\u4E0B\u306F ${path2.posix.dirname(relative)}/ \u306E\u6280\u8853\u7684\u524D\u63D0\u3067\u3042\u308B\u3002\u524D\u63D0\u3068\u3057\u3066\u8AAD\u3080\u3060\u3051\u306B\u3057\u3001\u76F4\u63A5\u7DE8\u96C6\u3057\u306A\u3044\u3002`
   ].join("\n");
-  return pending.map(
+}
+function render(pending) {
+  const each = (budget) => pending.map(
     (p) => fitToBudget(guide(p.relative), p.relative, p.absolute, p.doc, budget)
   ).join(SEPARATOR);
+  const full = each(PLATFORM_MAX_CHARS);
+  if (full.length <= PLATFORM_MAX_CHARS) return full;
+  return each(
+    Math.floor(
+      (PLATFORM_MAX_CHARS - SEPARATOR.length * (pending.length - 1)) / pending.length
+    )
+  );
 }
 function forget(dir) {
   if (dir === null) return;
@@ -696,7 +714,7 @@ try {
     const target = targetPath(input, cwd);
     if (target !== null) {
       const config = loadConfig(cwd);
-      const excluded = typeof input.agent_type === "string" && config.excludeAgentTypes.includes(input.agent_type);
+      const excluded = typeof input.agent_id === "string" && input.agent_id !== "" && typeof input.agent_type === "string" && config.excludeAgentTypes.includes(input.agent_type);
       const content = excluded ? null : buildFolderContext(config, [target], dir);
       if (content !== null) injectContext(content, void 0, "PreToolUse");
     }

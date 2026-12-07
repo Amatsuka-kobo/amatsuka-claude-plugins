@@ -299,3 +299,63 @@ test("F10: injection.excludeAgentTypes に挙げたサブエージェントに�
     run(root, data, { ...input, agent_type: "worker" } as Input)
   ).toContain("PKG-BODY")
 })
+
+test("F11: 挙げたフォルダがシンボリックリンクでも、リンクと実体のどちらのパスでも注入する", () => {
+  const root = mkTmp("metatron-folder-")
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+    })
+  )
+  write(root, "real-pkg/ARCHITECTURE.md", doc("PKG-BODY"))
+  fs.symlinkSync(path.join(root, "real-pkg"), path.join(root, "pkg"))
+  expect(
+    run(root, mkTmp("metatron-folder-data-"), read(path.join(root, "pkg/a.ts")))
+  ).toContain("PKG-BODY")
+  expect(
+    run(
+      root,
+      mkTmp("metatron-folder-data-"),
+      read(path.join(root, "real-pkg/a.ts"))
+    )
+  ).toContain("PKG-BODY")
+})
+
+test("F12: 全文のまま合計が上限に収まるときは、どの文書も縮めない", () => {
+  const root = project()
+  const data = mkTmp("metatron-folder-data-")
+  const body = `${"内側の本文の行です。".repeat(30)}\n`.repeat(20)
+  write(
+    root,
+    "pkg/sub/ARCHITECTURE.md",
+    doc("SUB-BODY", `\n## テスト方針\n\n${body}TAIL-MARK\n`)
+  )
+  const content = String(run(root, data, read(path.join(root, "pkg/sub/a.ts"))))
+  expect(content.length).toBeGreaterThan(PLATFORM_MAX_CHARS / 2)
+  expect(content.length).toBeLessThanOrEqual(PLATFORM_MAX_CHARS)
+  expect(content).toContain("PKG-BODY")
+  expect(content).toContain("TAIL-MARK")
+})
+
+test("F13: claude --agent で起動したメインセッションは、agent_type が除外一覧にあっても外さない", () => {
+  const root = project()
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] },
+      injection: { excludeAgentTypes: ["recorder"] }
+    })
+  )
+  const data = mkTmp("metatron-folder-data-")
+  expect(
+    run(root, data, {
+      ...read(path.join(root, "pkg/x.ts")),
+      agent_type: "recorder"
+    })
+  ).toContain("PKG-BODY")
+})

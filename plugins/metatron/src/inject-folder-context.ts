@@ -41,7 +41,10 @@ try {
     if (target !== null) {
       const config = loadConfig(cwd)
       // ルートの文書の注入から外したサブエージェントには、フォルダの文書も注入しない。
+      // `claude --agent X` のメインセッションにも agent_type が入るので、agent_id で絞る。
       const excluded =
+        typeof input.agent_id === "string" &&
+        input.agent_id !== "" &&
         typeof input.agent_type === "string" &&
         config.excludeAgentTypes.includes(input.agent_type)
       const content = excluded
