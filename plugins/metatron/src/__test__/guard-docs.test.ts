@@ -551,13 +551,38 @@ test("D26: 正本と paths.architecture に挙げた文書を守り、挙げて�
   expect(canonical?.permissionDecisionReason).toContain(
     "ARCHITECTURE.md は metatron の管理下"
   )
-  // フォルダの文書は、まだ更新の手順が無いことを伝え、スキルへは誘導しない。
-  const folder = write(root, path.join(root, "packages/a/ARCHITECTURE.md"))
-  expect(folder?.permissionDecision).toBe("deny")
-  expect(folder?.permissionDecisionReason).toContain(
+  // まだ無いフォルダの文書は init へ、あるものは更新のスキルへ誘導し、CLI に渡す --architecture を添える。
+  const folderPath = path.join(root, "packages/a/ARCHITECTURE.md")
+  fs.writeFileSync(path.join(root, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
+  const missing = write(root, folderPath)
+  expect(missing?.permissionDecision).toBe("deny")
+  expect(missing?.permissionDecisionReason).toContain(
     "packages/a/ARCHITECTURE.md は paths.architecture に挙げた"
   )
-  expect(folder?.permissionDecisionReason).not.toContain(SKILL_LINE)
+  expect(missing?.permissionDecisionReason).toContain("/metatron:init")
+  expect(missing?.permissionDecisionReason).not.toContain(SKILL_LINE)
+  fs.mkdirSync(path.dirname(folderPath), { recursive: true })
+  fs.writeFileSync(folderPath, "# ARCHITECTURE\n")
+  const folder = write(root, folderPath)
+  expect(folder?.permissionDecision).toBe("deny")
+  expect(folder?.permissionDecisionReason).toContain(SKILL_LINE)
+  expect(folder?.permissionDecisionReason).toContain(
+    "--architecture 'packages/a/ARCHITECTURE.md'"
+  )
+
+  // ルートの文書が無いときのフォルダの文書は、正本へ移す候補として移行を案内する。
+  fs.rmSync(path.join(root, "ARCHITECTURE.md"), { force: true })
+  const candidate = write(root, folderPath)
+  expect(candidate?.permissionDecision).toBe("deny")
+  expect(candidate?.permissionDecisionReason).toContain("正本へ移す候補")
+  expect(candidate?.permissionDecisionReason).not.toContain(SKILL_LINE)
+  // ルートの文書もフォルダの文書も無いときは、先にルートの文書を用意するよう案内する。
+  fs.rmSync(folderPath)
+  const noRoot = write(root, folderPath)
+  expect(noRoot?.permissionDecision).toBe("deny")
+  expect(noRoot?.permissionDecisionReason).toContain(
+    "先にルートの ARCHITECTURE.md を用意"
+  )
   expect(write(root, path.join(root, "docs/ARCHITECTURE.md"))).toBe(null)
 
   // 設定が無くても正本は守る。

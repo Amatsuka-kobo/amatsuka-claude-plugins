@@ -23,12 +23,12 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 
 ## 対象の文書
 
-`get architecture`・`get domains`・`diff-architecture`・`stage-architecture`・`commit-architecture`・`check` は、`--architecture <path>` で対象の文書を選ぶ。
+`get architecture`・`get domains`・`scan`・`diff-architecture`・`stage-architecture`・`commit-architecture`・`check` は、`--architecture <path>` で対象の文書を選ぶ。
 
 - `<path>` には docRoot からの相対パスを渡す。受け付けるのは、ルートの `ARCHITECTURE.md` と、`get config` の `folderArchitectures` に載った文書だけである。
 - 省くとルートの `ARCHITECTURE.md` を対象にする。
 - 受け付けない文書は `unknown_architecture` で拒否される。読み取り系は exit 0、`stage-architecture`・`commit-architecture`・`check` は exit 2 で終わる。
-- フォルダの文書の `diff-architecture` と `check` は、その文書のあるフォルダを基準に走査し、パスと glob を解決する。
+- フォルダの文書の `scan`・`diff-architecture`・`check` は、その文書のあるフォルダを基準に走査し、パスと glob を解決する。
 - `commit-architecture` の書き込み先は staging が決める。`--architecture` を渡したときは、staging の書き込み先と違えば `architecture_mismatch` で拒否される。
 
 ## 入出力の規約

@@ -1143,6 +1143,16 @@ test("AT4: diff-architecture はフォルダの文書をそのフォルダを基
   expect(
     (result.json?.architecture as { path?: string } | undefined)?.path
   ).toBe(path.join(root, FOLDER_DOC))
+
+  const scanned = runCli(["scan", "--architecture", FOLDER_DOC], root)
+  expect(scanned.status).toBe(0)
+  expect(scanned.json?.root).toBe(path.join(root, "pkg"))
+  const unknown = runCli(
+    ["scan", "--architecture", "other/ARCHITECTURE.md"],
+    root
+  )
+  expect(unknown.status).toBe(0)
+  expect(unknown.json?.error).toBe("unknown_architecture")
 })
 
 test("AT5: commit は staging を読む前に --architecture を検査し、未作成のフォルダの文書は --architecture 付きの stage を案内する", () => {

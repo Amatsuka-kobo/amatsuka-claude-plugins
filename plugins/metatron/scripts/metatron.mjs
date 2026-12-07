@@ -3043,7 +3043,19 @@ function resolveTarget(config, flags) {
 function runScan(ctx) {
   const command = "scan";
   try {
-    const result = scan(ctx.cwd);
+    let root;
+    if (ctx.flags.architecture !== void 0) {
+      const config = loadConfig(ctx.cwd);
+      const resolved = resolveTarget(config, ctx.flags);
+      if (!resolved.ok) {
+        emitReadFailure(command, "unknown_architecture", resolved.message, {
+          warnings: config.warnings
+        });
+        return;
+      }
+      root = resolved.target.baseDir;
+    }
+    const result = scan(ctx.cwd, root === void 0 ? {} : { root });
     noteWarnings(result.warnings);
     emitResult(command, { ok: true, ...result });
   } catch (error) {
@@ -3578,7 +3590,7 @@ var USAGE_LINES = [
   "  get config",
   "  get architecture [--section <\u898B\u51FA\u3057>] [--architecture <path>]",
   "  get domains [--architecture <path>]",
-  "  scan",
+  "  scan [--architecture <path>]",
   "  diff-architecture [--architecture <path>]",
   "",
   "\u6BB5\u968E(\u62D2\u5426\u306F\u975E 0):",

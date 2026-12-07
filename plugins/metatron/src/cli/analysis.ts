@@ -31,7 +31,20 @@ export interface AnalysisContext {
 export function runScan(ctx: AnalysisContext): void {
   const command = "scan"
   try {
-    const result = scan(ctx.cwd)
+    // --architecture にフォルダの文書を渡したときは、そのフォルダを走査する。
+    let root: string | undefined
+    if (ctx.flags.architecture !== undefined) {
+      const config = loadConfig(ctx.cwd)
+      const resolved = resolveTarget(config, ctx.flags)
+      if (!resolved.ok) {
+        emitReadFailure(command, "unknown_architecture", resolved.message, {
+          warnings: config.warnings
+        })
+        return
+      }
+      root = resolved.target.baseDir
+    }
+    const result = scan(ctx.cwd, root === undefined ? {} : { root })
     noteWarnings(result.warnings)
     emitResult(command, { ok: true, ...result })
   } catch (error) {

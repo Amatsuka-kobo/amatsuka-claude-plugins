@@ -66,5 +66,9 @@
   {
     "query": "`docs/api/orders.yaml` の OpenAPI 定義を更新してください。返品受付のエンドポイントを 2 本足して、`order_status` の enum に `returned` を追加します。",
     "should_trigger": false
+  },
+  {
+    "query": "モノレポの `packages/mobile/` だけ前提が違うので、このパッケージ専用の ARCHITECTURE をフォルダの中に作りたいです。解析してたたき台を出してください。",
+    "should_trigger": true
   }
 ]
