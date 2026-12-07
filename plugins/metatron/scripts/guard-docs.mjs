@@ -412,7 +412,7 @@ function architectureReason(hit, config, cli) {
   if (hit !== config.architectureRelative) {
     return [
       `${hit} \u306F paths.architecture \u306B\u6319\u3052\u305F\u30D5\u30A9\u30EB\u30C0\u3054\u3068\u306E ARCHITECTURE \u3067\u3001metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u76F4\u63A5\u7DE8\u96C6\u3067\u304D\u307E\u305B\u3093\u3002`,
-      `${SKILL_LINE} \u5BFE\u8C61\u306E\u6587\u66F8\u306B\u306F ${hit} \u3092\u9078\u3073\u3001CLI \u306B\u306F --architecture ${hit} \u3092\u6E21\u3057\u307E\u3059\u3002`,
+      fs2.existsSync(path2.join(config.docRoot, hit)) ? `${SKILL_LINE} \u5BFE\u8C61\u306E\u6587\u66F8\u306B\u306F ${hit} \u3092\u9078\u3073\u3001CLI \u306B\u306F --architecture "${hit}" \u3092\u6E21\u3057\u307E\u3059\u3002` : `\u307E\u3060\u7121\u3044\u3068\u304D\u306F /metatron:init \u3067 ${hit} \u3092\u5BFE\u8C61\u306B\u3057\u3066\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044\u3002CLI \u306B\u306F --architecture "${hit}" \u3092\u6E21\u3057\u307E\u3059\u3002`,
       cliLine
     ].join("\n");
   }

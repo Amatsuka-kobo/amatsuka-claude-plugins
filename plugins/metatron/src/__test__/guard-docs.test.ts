@@ -551,15 +551,22 @@ test("D26: 正本と paths.architecture に挙げた文書を守り、挙げて�
   expect(canonical?.permissionDecisionReason).toContain(
     "ARCHITECTURE.md は metatron の管理下"
   )
-  // フォルダの文書も更新のスキルへ誘導し、CLI に渡す --architecture を添える。
-  const folder = write(root, path.join(root, "packages/a/ARCHITECTURE.md"))
-  expect(folder?.permissionDecision).toBe("deny")
-  expect(folder?.permissionDecisionReason).toContain(
+  // まだ無いフォルダの文書は init へ、あるものは更新のスキルへ誘導し、CLI に渡す --architecture を添える。
+  const folderPath = path.join(root, "packages/a/ARCHITECTURE.md")
+  const missing = write(root, folderPath)
+  expect(missing?.permissionDecision).toBe("deny")
+  expect(missing?.permissionDecisionReason).toContain(
     "packages/a/ARCHITECTURE.md は paths.architecture に挙げた"
   )
+  expect(missing?.permissionDecisionReason).toContain("/metatron:init")
+  expect(missing?.permissionDecisionReason).not.toContain(SKILL_LINE)
+  fs.mkdirSync(path.dirname(folderPath), { recursive: true })
+  fs.writeFileSync(folderPath, "# ARCHITECTURE\n")
+  const folder = write(root, folderPath)
+  expect(folder?.permissionDecision).toBe("deny")
   expect(folder?.permissionDecisionReason).toContain(SKILL_LINE)
   expect(folder?.permissionDecisionReason).toContain(
-    "--architecture packages/a/ARCHITECTURE.md"
+    '--architecture "packages/a/ARCHITECTURE.md"'
   )
   expect(write(root, path.join(root, "docs/ARCHITECTURE.md"))).toBe(null)
 

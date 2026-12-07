@@ -196,7 +196,9 @@ function architectureReason(
   if (hit !== config.architectureRelative) {
     return [
       `${hit} は paths.architecture に挙げたフォルダごとの ARCHITECTURE で、metatron の管理下にあり直接編集できません。`,
-      `${SKILL_LINE} 対象の文書には ${hit} を選び、CLI には --architecture ${hit} を渡します。`,
+      fs.existsSync(path.join(config.docRoot, hit))
+        ? `${SKILL_LINE} 対象の文書には ${hit} を選び、CLI には --architecture "${hit}" を渡します。`
+        : `まだ無いときは /metatron:init で ${hit} を対象にして作成してください。CLI には --architecture "${hit}" を渡します。`,
       cliLine
     ].join("\n")
   }
