@@ -8,6 +8,7 @@ import { runChecks } from "../lib/checks.js"
 import { loadConfig } from "../lib/config.js"
 import { readDocument } from "./input.js"
 import { emitResult, note, noteWarnings } from "./output.js"
+import { resolveTarget } from "./target.js"
 
 export const EXIT_VIOLATIONS = 1
 export const EXIT_CHECK_UNUSABLE = 2
@@ -27,14 +28,16 @@ function fail(error: string, message: string, warnings: string[]): void {
 
 export function runCheck(ctx: CheckContext): void {
   const config = loadConfig(ctx.cwd)
-  const file = readDocument(config.architecturePath)
+  const resolved = resolveTarget(config, ctx.flags)
+  if (!resolved.ok) {
+    fail("unknown_architecture", resolved.message, [...config.warnings])
+    return
+  }
+  const { target } = resolved
+  const file = readDocument(target.path)
   const warnings = [...config.warnings, ...file.warnings]
   if (!file.exists) {
-    fail(
-      "architecture_missing",
-      `${config.architecturePath} がありません。`,
-      warnings
-    )
+    fail("architecture_missing", `${target.path} がありません。`, warnings)
     return
   }
   const parsed = extractChecks(file.text)
@@ -43,7 +46,7 @@ export function runCheck(ctx: CheckContext): void {
     fail(parsed.reason, parsed.message, warnings)
     return
   }
-  const result = runChecks(config.docRoot, parsed.checks)
+  const result = runChecks(target.baseDir, parsed.checks)
   if (!result.ok) {
     fail(result.reason, result.message, warnings)
     return
