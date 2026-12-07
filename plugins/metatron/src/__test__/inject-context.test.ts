@@ -183,6 +183,33 @@ test("I4: CLAUDE.md に @ARCHITECTURE.md が残っていれば、二重の読み
   }
 })
 
+test("I27: 移した後に指す先が無くなった 0.6 までの @行は消すよう促し、読み込みに使っている @行は数えない", () => {
+  const root = project({
+    "ARCHITECTURE.md": ARCH,
+    "pkg/ARCHITECTURE.md": ARCH,
+    "CLAUDE.md":
+      "@docs/ARCHITECTURE.md\n@design/arch.md\n@pkg/ARCHITECTURE.md\n@docs/GUIDE.md\n"
+  })
+  // 0.6 では独自の名前の design/arch.md を正本にしていた(移した後なので実体は無い)。
+  write(
+    root,
+    "metatron.config.json",
+    '{"version":1,"paths":{"architecture":["pkg/ARCHITECTURE.md","design/arch.md"]}}'
+  )
+  const content = mustInject(root)
+  expect(content).toContain(
+    "CLAUDE.md の @docs/ARCHITECTURE.md・@design/arch.md は指す先が無い"
+  )
+  // フォルダの文書を指す行は、消すと読まれなくなるので案内しない。
+  expect(content).not.toContain("@pkg/ARCHITECTURE.md")
+  expect(content).not.toContain("@docs/GUIDE.md")
+  expect(systemMessageOf(root)).toContain("@docs/ARCHITECTURE.md")
+
+  // 中身の違う docs/ARCHITECTURE.md が残っているなら、その @行は案内しない。
+  write(root, "docs/ARCHITECTURE.md", "# 残した文書\n")
+  expect(mustInject(root)).not.toContain("@docs/ARCHITECTURE.md・")
+})
+
 test("I10: 移行が要らなければ画面への表示は出さない(@メンションが無くてよい)", () => {
   const root = project({ "ARCHITECTURE.md": ARCH, "CLAUDE.md": "# P\n" })
   expect(mustInject(root)).not.toContain("CLAUDE.md に @")

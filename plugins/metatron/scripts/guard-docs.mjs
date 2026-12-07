@@ -120,6 +120,18 @@ function resolveFolderArchitectures(docRoot, raw, warnings) {
   });
   return result;
 }
+function renamedFolders(docRoot, raw) {
+  if (raw === void 0) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const result = [];
+  for (const item of items) {
+    const absolute = resolveConfiguredPath(docRoot, item, "", []);
+    if (absolute === null) continue;
+    if (path.basename(absolute) === ARCHITECTURE_PATH) continue;
+    if (!result.includes(absolute)) result.push(absolute);
+  }
+  return result;
+}
 function isFileSafe(target) {
   try {
     return fs.statSync(target).isFile();
@@ -134,7 +146,7 @@ function sameFile(a, b) {
     return false;
   }
 }
-function migrationWarning(docRoot, folders, warnings) {
+function migrationWarning(docRoot, folders, warnings, renamed = []) {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH);
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
   const rootExists = isFileSafe(root);
@@ -147,7 +159,7 @@ function migrationWarning(docRoot, folders, warnings) {
     );
   }
   if (!rootExists) {
-    const listed = folders.filter((p) => isFileSafe(p));
+    const listed = [...folders, ...renamed].filter((p) => isFileSafe(p));
     if (listed.length > 0) {
       candidates.push(...listed);
       const names = listed.map((p) => toPosix(path.relative(docRoot, p))).join("\u30FB");
@@ -172,9 +184,14 @@ function resolveExcludeAgentTypes(source, warnings) {
   }
   return [...new Set(raw.map((v) => v.trim()))];
 }
-function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = []) {
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH);
-  const migrationCandidates = migrationWarning(docRoot, folders, warnings);
+  const migrationCandidates = migrationWarning(
+    docRoot,
+    folders,
+    warnings,
+    renamed
+  );
   return {
     docRoot,
     configPath,
@@ -251,7 +268,8 @@ function loadConfigInner(startDir) {
     configExists,
     folders,
     warnings,
-    excludeAgentTypes
+    excludeAgentTypes,
+    renamedFolders(docRoot, paths?.architecture)
   );
 }
 function loadConfig(startDir) {

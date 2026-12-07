@@ -49,7 +49,7 @@ Marketplace を追加後、このリポジトリにあるプラグインをイ�
 | 名前              | 説明                                                                                                                | ステータス |
 | --------------- | ----------------------------------------------------------------------------------------------------------------- | ----- |
 | Codiel 👀🌿     | 変更ごとの intent 文書を起点に、設計・開発・テスト・PR起票・レビューを一気通貫で行うオーケストレーター                                                          | リリース   |
-| Metatron 📜     | プロジェクトアーキテクチャを管理し、CLAUDE.md の @メンションで毎セッション AI に読ませるプラグイン                                                        | 開発中   |
+| Metatron 📜     | プロジェクトアーキテクチャを管理し、hook で毎セッション AI に注入するプラグイン                                                                             | 開発中   |
 | agent-policy    | エージェント運用を最適化するプラグイン。Claude のモデル名で役割を固定する "claude" プロファイルと、プロジェクトの Agent 定義に付いた役割マーカーで委譲先を決める "custom" プロファイルを提供する | 開発中   |
 | prompt-smith    | エージェントに渡すプロンプトの無駄を省き、AIが読んでより理解しやすく出力の品質を上げるプロンプト設計・改善・最適化のためのプラグイン                                               | 開発中   |
 | jevriel         | TypeSafe AI の判断モデル Jev を利用し、分類・順位付け・主張の確認・操作の安全性評価とブラウザ・API の動作確認を行う MCP プラグイン                                    | 開発中   |
@@ -96,13 +96,13 @@ Codiel には、AI の暴走を防ぎ、セキュリティを担保するため�
 
 - プロジェクトアーキテクチャ: `ARCHITECTURE.md`(ディレクトリ構成・禁止事項・テスト方針を含む)
 
-ARCHITECTURE はプロジェクトの `CLAUDE.md` に書いた @メンションで毎セッション読み込まれ、サブエージェントにも届きます。SessionStart hook は本文を注入せず、CLI の絶対パスと更新の案内だけを出します。コーディング規約などのプロジェクトの規約は、Metatron の管理外で `CLAUDE.md` に書きます。
+ARCHITECTURE の本文は、SessionStart hook が CLI の絶対パスと更新の案内に続けて毎セッション注入し、SubagentStart hook がサブエージェントにも注入します。`CLAUDE.md` に Metatron 用の行は要りません。コーディング規約などのプロジェクトの規約は、Metatron の管理外で `CLAUDE.md` に書きます。
 
 AI による上記文書への書き込み口を CLI に一本化し、書式の検証と差分の承認を機械的に保証します。直接編集は PreToolUse hook が拒否し、CLI の絶対パス付きで正しい書き込み口へ案内します。
 
-`/metatron:init` でコードベース解析を行い、ARCHITECTURE.md を生成し、`CLAUDE.md` に @メンションを追記します。
+`/metatron:init` でコードベース解析を行い、ルートに ARCHITECTURE.md を生成します。
 
-`/metatron:update` は現行コードとの乖離を検出して更新します。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。
+`/metatron:update` は現行コードとの乖離を検出して更新します。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。0.6 までの配置(`docs/ARCHITECTURE.md` や `paths.architecture` で指定した場所)の文書は、ルートに正本が無ければルートへ移し、正本があればフォルダの文書として残すか正本にまとめるかを選ばせます。`CLAUDE.md` に残った `@ARCHITECTURE.md` の行と、移した後に指す先が無くなった @行は消します。
 
 コードベースの解析と乖離の検出は、`.gitignore` などで git の ignore に当たるファイルとディレクトリを走査しません。
 

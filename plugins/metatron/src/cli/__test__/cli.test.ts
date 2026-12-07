@@ -672,7 +672,8 @@ test("S14: get config は gotchas と features を返さず、案内は残るサ
   expect(json.features).toBeUndefined()
   expect(Object.keys(json.cli as Record<string, unknown>).sort()).toEqual([
     "commitArchitecture",
-    "linkClaudeMd",
+    "initConfig",
+    "moveArchitecture",
     "path",
     "stageArchitecture"
   ])
@@ -806,65 +807,185 @@ test("S11: 禁止事項・テスト方針が無い ARCHITECTURE で diff-archite
   expect(missing).not.toContain("保護パス")
 })
 
-test("LC1: link-claude-md は ARCHITECTURE が無ければ拒否し、あれば CLAUDE.md へ追記する", () => {
-  const empty = mkTmp()
-  writeFile(empty, "metatron.config.json", "{}")
-  const refused = runCli(["link-claude-md"], empty)
-  expect(refused.status).not.toBe(0)
-  expect(refused.json).toMatchObject({ error: "architecture_missing" })
+test("IC1: init-config は metatron.config.json が無ければ最小の設定を作り、あれば書き換えない", () => {
+  const root = mkTmp()
+  fs.mkdirSync(path.join(root, ".git"))
+  const created = runCli(["init-config"], root)
+  expect(created.status).toBe(0)
+  expect(created.json).toMatchObject({ configCreated: true, written: true })
+  expect(
+    JSON.parse(fs.readFileSync(path.join(root, "metatron.config.json"), "utf8"))
+  ).toStrictEqual({ version: 1 })
 
-  const root = project()
-  writeFile(root, "docs/GOTCHAS.md", "# GOTCHAS\n")
-  const linked = runCli(["link-claude-md"], root)
-  expect(linked.status).toBe(0)
-  // GOTCHAS の台帳があっても足すのは ARCHITECTURE だけ。
-  expect(fs.readFileSync(path.join(root, "CLAUDE.md"), "utf8")).toBe(
-    "@ARCHITECTURE.md\n"
-  )
-  // 設定ファイルがあるプロジェクトでは設定を書き換えない。
-  expect(linked.json).toMatchObject({ configCreated: false })
+  writeFile(root, "metatron.config.json", "{}")
+  const again = runCli(["init-config"], root)
+  expect(again.status).toBe(0)
+  expect(again.json).toMatchObject({ configCreated: false, written: false })
   expect(fs.readFileSync(path.join(root, "metatron.config.json"), "utf8")).toBe(
     "{}"
   )
 })
 
-test("LC2: link-claude-md は metatron.config.json が無ければ最小の設定を作る", () => {
+test("MV1: move-architecture は docs/ARCHITECTURE.md を正本へ移す", () => {
   const root = mkTmp()
-  fs.mkdirSync(path.join(root, ".git"))
-  writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
-  const linked = runCli(["link-claude-md"], root)
-  expect(linked.status).toBe(0)
-  expect(linked.json).toMatchObject({ configCreated: true, written: true })
-  expect(
-    JSON.parse(fs.readFileSync(path.join(root, "metatron.config.json"), "utf8"))
-  ).toStrictEqual({ version: 1 })
-})
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE)
+  const config = runCli(["get", "config"], root).json as Record<string, unknown>
+  expect(config.migrationCandidates).toStrictEqual(["docs/ARCHITECTURE.md"])
 
-test("LC4: CLAUDE.md の書き込みに失敗したら、作った設定ファイルを消す", () => {
-  const root = mkTmp()
-  fs.mkdirSync(path.join(root, ".git"))
-  writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
-  // CLAUDE.md がディレクトリだと書き込みに失敗する。
-  fs.mkdirSync(path.join(root, "CLAUDE.md"))
-  const r = runCli(["link-claude-md"], root)
-  expect(r.status).not.toBe(0)
-  expect(r.json).toMatchObject({ error: "write_failed", configCreated: false })
-  expect(fs.existsSync(path.join(root, "metatron.config.json"))).toBe(false)
-})
-
-test("LC3: paths.architecture に空白を含むパスがあっても、正本の ARCHITECTURE.md だけを追記し、既存の設定は上書きしない", () => {
-  const root = project()
-  const config = '{"version":1,"paths":{"architecture":"my docs/A.md"}}'
-  writeFile(root, "metatron.config.json", config)
-  writeFile(root, "my docs/A.md", ARCHITECTURE)
-  const linked = runCli(["link-claude-md"], root)
-  expect(linked.status).toBe(0)
-  expect(linked.json).toMatchObject({
-    added: ["ARCHITECTURE.md"],
-    skipped: [],
-    configCreated: false
+  const moved = runCli(
+    ["move-architecture", "--from", "docs/ARCHITECTURE.md"],
+    root
+  )
+  expect(moved.status).toBe(0)
+  expect(moved.json).toMatchObject({
+    from: "docs/ARCHITECTURE.md",
+    to: "ARCHITECTURE.md",
+    configUpdated: false
   })
+  expect(fs.readFileSync(path.join(root, "ARCHITECTURE.md"), "utf8")).toBe(
+    ARCHITECTURE
+  )
+  expect(fs.existsSync(path.join(root, "docs/ARCHITECTURE.md"))).toBe(false)
+})
+
+test("MV2: 挙げたフォルダの文書を移したら paths.architecture から外す", () => {
+  for (const [architecture, expected] of [
+    ["harness-docs/ARCHITECTURE.md", { version: 1 }],
+    [
+      ["harness-docs/ARCHITECTURE.md", "pkg/ARCHITECTURE.md"],
+      { version: 1, paths: { architecture: ["pkg/ARCHITECTURE.md"] } }
+    ]
+  ] as const) {
+    const root = mkTmp()
+    writeFile(
+      root,
+      "metatron.config.json",
+      JSON.stringify({ version: 1, paths: { architecture } })
+    )
+    writeFile(root, "harness-docs/ARCHITECTURE.md", ARCHITECTURE)
+    const moved = runCli(
+      ["move-architecture", "--from", "harness-docs/ARCHITECTURE.md"],
+      root
+    )
+    expect(moved.status, JSON.stringify(architecture)).toBe(0)
+    expect(moved.json).toMatchObject({ configUpdated: true })
+    expect(
+      JSON.parse(
+        fs.readFileSync(path.join(root, "metatron.config.json"), "utf8")
+      )
+    ).toStrictEqual(expected)
+  }
+})
+
+test("MV3: move-architecture は候補でないファイルと、正本が既にあるときを拒否する", () => {
+  const root = project()
+  writeFile(root, "notes/A.md", "# メモ\n")
+  const notCandidate = runCli(
+    ["move-architecture", "--from", "notes/A.md"],
+    root
+  )
+  expect(notCandidate.status).not.toBe(0)
+  expect(notCandidate.json).toMatchObject({ error: "not_a_candidate" })
+  expect(fs.existsSync(path.join(root, "notes/A.md"))).toBe(true)
+
+  writeFile(root, "docs/ARCHITECTURE.md", "# 旧\n")
+  const exists = runCli(
+    ["move-architecture", "--from", "docs/ARCHITECTURE.md"],
+    root
+  )
+  // ルートに正本があるので docs は候補だが、上書きしない。
+  expect(exists.status).not.toBe(0)
+  expect(exists.json).toMatchObject({ error: "architecture_exists" })
+  expect(fs.readFileSync(path.join(root, "docs/ARCHITECTURE.md"), "utf8")).toBe(
+    "# 旧\n"
+  )
+
+  const noFlag = runCli(["move-architecture"], root)
+  expect(noFlag.status).toBe(2)
+  expect(noFlag.json).toMatchObject({ error: "invalid_option" })
+})
+
+test("MV4: 候補が symlink でも中身を正本へ写し、移した後は移動の警告を返さない", () => {
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  writeFile(root, "shared/arch.md", ARCHITECTURE)
+  fs.mkdirSync(path.join(root, "docs"), { recursive: true })
+  fs.symlinkSync("../shared/arch.md", path.join(root, "docs/ARCHITECTURE.md"))
+  const moved = runCli(
+    ["move-architecture", "--from", "docs/ARCHITECTURE.md"],
+    root
+  )
+  expect(moved.status).toBe(0)
+  expect(moved.json).toMatchObject({ warnings: [] })
+  const target = path.join(root, "ARCHITECTURE.md")
+  expect(fs.lstatSync(target).isSymbolicLink()).toBe(false)
+  expect(fs.readFileSync(target, "utf8")).toBe(ARCHITECTURE)
+  expect(fs.existsSync(path.join(root, "docs/ARCHITECTURE.md"))).toBe(false)
+})
+
+test("MV5: 未知の version の設定は書き換えない", () => {
+  const root = mkTmp()
+  const config =
+    '{"version":2,"paths":{"architecture":"docs/ARCHITECTURE.md"},"n":1.0}'
+  writeFile(root, "metatron.config.json", config)
+  writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE)
+  const moved = runCli(
+    ["move-architecture", "--from", "docs/ARCHITECTURE.md"],
+    root
+  )
+  expect(moved.status).toBe(0)
+  expect(moved.json).toMatchObject({ configUpdated: false })
   expect(fs.readFileSync(path.join(root, "metatron.config.json"), "utf8")).toBe(
     config
   )
+})
+
+test("MV6: リポジトリの外を指す symlink の候補は写さずに拒否する", () => {
+  const outside = mkTmp()
+  writeFile(outside, "secret.md", "秘密\n")
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  fs.mkdirSync(path.join(root, "docs"), { recursive: true })
+  fs.symlinkSync(
+    path.join(outside, "secret.md"),
+    path.join(root, "docs/ARCHITECTURE.md")
+  )
+  const moved = runCli(
+    ["move-architecture", "--from", "docs/ARCHITECTURE.md"],
+    root
+  )
+  expect(moved.status).not.toBe(0)
+  expect(moved.json).toMatchObject({ error: "source_outside_root" })
+  expect(fs.existsSync(path.join(root, "ARCHITECTURE.md"))).toBe(false)
+})
+
+test("MV7: 0.6 の独自の名前の正本も、ルートが無ければ移して設定から外し、字下げを保つ", () => {
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{\n    "version": 1,\n    "paths": {\n        "architecture": "design/arch.md",\n        "rulesDir": "x"\n    }\n}\n'
+  )
+  writeFile(root, "design/arch.md", ARCHITECTURE)
+  const config = runCli(["get", "config"], root).json as Record<string, unknown>
+  expect(config.migrationCandidates).toStrictEqual(["design/arch.md"])
+  const moved = runCli(["move-architecture", "--from", "design/arch.md"], root)
+  expect(moved.status).toBe(0)
+  expect(moved.json).toMatchObject({ configUpdated: true, stillListed: false })
+  expect(fs.readFileSync(path.join(root, "metatron.config.json"), "utf8")).toBe(
+    '{\n    "version": 1,\n    "paths": {\n        "rulesDir": "x"\n    }\n}\n'
+  )
+})
+
+test("IC2: 設定ファイルの場所に切れた symlink があれば、作れないものとして失敗する", () => {
+  const root = mkTmp()
+  fs.mkdirSync(path.join(root, ".git"))
+  fs.symlinkSync(
+    path.join(root, "nowhere.json"),
+    path.join(root, "metatron.config.json")
+  )
+  const r = runCli(["init-config"], root)
+  expect(r.status).not.toBe(0)
+  expect(r.json).toMatchObject({ error: "write_failed" })
 })

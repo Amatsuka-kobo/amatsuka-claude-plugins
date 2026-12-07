@@ -33,7 +33,11 @@ import {
   scanFences
 } from "./lib/architecture.js"
 import { existingMentions } from "./lib/claude-md.js"
-import { loadConfig, type ResolvedConfig } from "./lib/config.js"
+import {
+  LEGACY_ARCHITECTURE_PATH,
+  loadConfig,
+  type ResolvedConfig
+} from "./lib/config.js"
 import { injectContext } from "./lib/emit.js"
 
 /** Claude Code が additionalContext に課す上限。超えると本文の代わりにファイルパスが渡る。 */
@@ -142,13 +146,65 @@ function migrationLines(
       "metatron.config.json が無く、codiel が metatron の利用を判定できない。/metatron:update で作る。"
     )
   }
-  // 本文はこの hook が注入するので、CLAUDE.md の @メンションが残ると二重に読み込まれる。
-  if (existingMentions(config.docRoot).has(config.architectureRelative)) {
-    const line = `CLAUDE.md に @${config.architectureRelative} が残っており、本文が二重に読み込まれる。/metatron:update で消す。`
+  // 本文はこの hook が注入するので、正本を指す @行が残ると二重に読み込まれる。
+  // 0.6 までの link-claude-md は旧既定や独自パスを指す行を書いたので、移した後に指す先が
+  // 無くなった行も探す。フォルダの文書や残した旧既定の文書を指す行は、消すと読まれなく
+  // なるので案内しない。
+  const { duplicate, dangling } = staleMentions(config)
+  if (duplicate.length > 0) {
+    const line = `CLAUDE.md に ${duplicate.map((rel) => `@${rel}`).join("・")} が残っており、本文が二重に読み込まれる。/metatron:update で消す。`
+    lines.push(line)
+    screen.push(line)
+  }
+  if (dangling.length > 0) {
+    const line = `CLAUDE.md の ${dangling.map((rel) => `@${rel}`).join("・")} は指す先が無い(移した後の残り)。/metatron:update で消す。`
     lines.push(line)
     screen.push(line)
   }
   return { lines, screen }
+}
+
+// 設定ファイルの paths.architecture に書かれた値を、名前によらずそのまま集める。
+// 0.6 までは独自の名前のファイルを正本にできたので、その @行を見つけるのに使う。
+function rawArchitecturePaths(config: ResolvedConfig): string[] {
+  try {
+    const raw = JSON.parse(fs.readFileSync(config.configPath, "utf8")) as {
+      paths?: { architecture?: unknown }
+    }
+    const value = raw?.paths?.architecture
+    const items = Array.isArray(value) ? value : [value]
+    return items
+      .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+      .map((v) => path.posix.normalize(v.replace(/\\/g, "/")))
+  } catch {
+    return []
+  }
+}
+
+// CLAUDE.md の @行を 2 つに分けて返す。1 つは正本を指す行(二重の読み込み)である。
+// もう 1 つは ARCHITECTURE の文書を指していたが、指す先が無くなった行である。
+function staleMentions(config: ResolvedConfig): {
+  duplicate: string[]
+  dangling: string[]
+} {
+  const mentions = [...existingMentions(config.docRoot)]
+  const documents = new Set([
+    LEGACY_ARCHITECTURE_PATH,
+    ...rawArchitecturePaths(config)
+  ])
+  const duplicate: string[] = []
+  const dangling: string[] = []
+  for (const rel of mentions) {
+    const absolute = path.resolve(config.docRoot, rel)
+    if (rel === config.architectureRelative) {
+      duplicate.push(rel)
+      continue
+    }
+    const looksLikeArchitecture =
+      documents.has(rel) || path.basename(rel) === config.architectureRelative
+    if (looksLikeArchitecture && !fs.existsSync(absolute)) dangling.push(rel)
+  }
+  return { duplicate, dangling }
 }
 
 // ---------------------------------------------------------------------------

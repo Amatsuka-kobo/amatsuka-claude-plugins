@@ -235,6 +235,22 @@ function resolveFolderArchitectures(
   return result
 }
 
+// paths.architecture のうち、ファイル名が ARCHITECTURE.md でないために外した要素の絶対パス。
+// 0.6 までは独自の名前のファイルを正本にできたので、ルートに正本が無いときは移す候補にする。
+// 警告は resolveFolderArchitectures が積むので、ここでは積まない。
+function renamedFolders(docRoot: string, raw: unknown): string[] {
+  if (raw === undefined) return []
+  const items = Array.isArray(raw) ? raw : [raw]
+  const result: string[] = []
+  for (const item of items) {
+    const absolute = resolveConfiguredPath(docRoot, item, "", [])
+    if (absolute === null) continue
+    if (path.basename(absolute) === ARCHITECTURE_PATH) continue
+    if (!result.includes(absolute)) result.push(absolute)
+  }
+  return result
+}
+
 function isFileSafe(target: string): boolean {
   try {
     return fs.statSync(target).isFile()
@@ -254,13 +270,15 @@ function sameFile(a: string, b: string): boolean {
 // ルートへの移動を促す警告。次のどちらかに当たる文書を挙げて 1 件だけ積む。
 // - docs/ARCHITECTURE.md があり、paths.architecture に挙げていない。
 //   ただし、正本か挙げた文書と同じ実体(移した後に残したリンクなど)のときは除く。
-// - ルートに ARCHITECTURE.md が無く、paths.architecture に挙げた文書がある。
+// - ルートに ARCHITECTURE.md が無く、paths.architecture に挙げた文書がある。ファイル名が
+//   ARCHITECTURE.md でないために外した要素(0.6 までの独自の名前の正本)も含める。
 // 警告した文書の相対パスを返す。SessionStart と guard-docs が init でなく移動を案内するのに使う。
 // codiel の resolveDocPaths が同じ規則を独立に持つ。警告の有無と件数を揃える。
 function migrationWarning(
   docRoot: string,
   folders: string[],
-  warnings: string[]
+  warnings: string[],
+  renamed: string[] = []
 ): string[] {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH)
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
@@ -279,7 +297,7 @@ function migrationWarning(
     )
   }
   if (!rootExists) {
-    const listed = folders.filter((p) => isFileSafe(p))
+    const listed = [...folders, ...renamed].filter((p) => isFileSafe(p))
     if (listed.length > 0) {
       candidates.push(...listed)
       const names = listed
@@ -324,10 +342,16 @@ function buildConfig(
   configExists: boolean,
   folders: string[],
   warnings: string[],
-  excludeAgentTypes: string[] = []
+  excludeAgentTypes: string[] = [],
+  renamed: string[] = []
 ): ResolvedConfig {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH)
-  const migrationCandidates = migrationWarning(docRoot, folders, warnings)
+  const migrationCandidates = migrationWarning(
+    docRoot,
+    folders,
+    warnings,
+    renamed
+  )
   return {
     docRoot,
     configPath,
@@ -416,7 +440,8 @@ function loadConfigInner(startDir?: string): ResolvedConfig {
     configExists,
     folders,
     warnings,
-    excludeAgentTypes
+    excludeAgentTypes,
+    renamedFolders(docRoot, paths?.architecture)
   )
 }
 

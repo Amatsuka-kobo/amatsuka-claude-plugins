@@ -3,6 +3,8 @@
 // この経路は第 2 層(フェイルオープン)である。どんな異常環境でも例外を外へ出さず、
 // **常に exit 0** で「読めなかった」という事実を JSON で返す。
 
+import fs from "node:fs"
+import path from "node:path"
 import {
   ARCHITECTURE_LINE_LIMIT,
   countArchitectureLines,
@@ -51,11 +53,19 @@ export function runGetConfig(ctx: GetContext): void {
       relative: config.architectureRelative,
       exists: architecture.exists
     },
+    // 移動を促す警告の候補。move-architecture --from に渡す。
+    migrationCandidates: config.migrationCandidates,
+    // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
+    folderArchitectures: config.folderArchitecturePaths.map((p) => ({
+      relative: path.relative(config.docRoot, p).split(path.sep).join("/"),
+      exists: fs.existsSync(p)
+    })),
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),
       commitArchitecture: commandLine("commit-architecture --staging-id <id>"),
-      linkClaudeMd: commandLine("link-claude-md")
+      initConfig: commandLine("init-config"),
+      moveArchitecture: commandLine("move-architecture --from <path>")
     },
     inputSchemas: INPUT_SCHEMAS,
     warnings
