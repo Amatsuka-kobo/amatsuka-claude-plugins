@@ -3,7 +3,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 import { Context, type OpenDocument } from "../context.js"
 import {
   type Diagnostic,
@@ -34,9 +34,13 @@ const T: Timings = {
   rootsMs: 100,
   registrationMs: 300,
   pushSettleMs: 50,
-  pushWaitMs: 300,
-  pushBudgetMs: 700
+  // 結果を確かめるテストでは、通知は、すぐ届く。上限は、遅いランナーでも間に合うように、長くする。
+  // 300ミリ秒の上限では、Windows のジョブで、通知が間に合わず、診断が空になることがあった
+  pushWaitMs: 5000,
+  pushBudgetMs: 12_000
 }
+/** 通知が届かず、上限まで待ち切ることを確かめるテストに渡す。待ちを、短くする */
+const QUICK: Timings = { ...T, pushWaitMs: 300, pushBudgetMs: 700 }
 
 const contexts: Context[] = []
 const dirs: string[] = []
@@ -108,15 +112,15 @@ function setup(
     withDoc(file, async (doc) => {
       const budget = { remainingMs }
       const waits = recordWaits(doc)
-      const began = Date.now()
+      const began = performance.now()
       const result = await diagnostics.collect(doc, budget)
-      return { ...result, elapsed: Date.now() - began, budget, waits }
+      return { ...result, elapsed: performance.now() - began, budget, waits }
     })
   const choose = (file: string) =>
     withDoc(file, async (doc) => {
-      const began = Date.now()
+      const began = performance.now()
       const method = await diagnostics.chooseMethod(doc.server)
-      return { method, elapsed: Date.now() - began }
+      return { method, elapsed: performance.now() - began }
     })
   const received = (method: string) =>
     (fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "")
@@ -141,9 +145,9 @@ function recordWaits(doc: OpenDocument): number[] {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 async function until(cond: () => boolean, ms = 10_000): Promise<void> {
-  const deadline = Date.now() + ms
+  const deadline = performance.now() + ms
   while (!cond()) {
-    if (Date.now() > deadline) throw new Error("条件が満たされなかった")
+    if (performance.now() > deadline) throw new Error("条件が満たされなかった")
     await sleep(10)
   }
 }
@@ -432,11 +436,10 @@ describe("push", () => {
   })
 
   test("version 付きの通知を受け取った言語サーバーでは、version の無い通知を捨てる", async () => {
-    const s = setup([
-      "--diag=push",
-      "--diag-only-first=1",
-      "--close-publishes-empty"
-    ])
+    const s = setup(
+      ["--diag=push", "--diag-only-first=1", "--close-publishes-empty"],
+      QUICK
+    )
     const file = s.write("a.txt", "ERR")
     expect((await s.collect(file)).status).toBe("ok")
     fs.writeFileSync(file, "ERR\nERR")
@@ -447,7 +450,7 @@ describe("push", () => {
   })
 
   test("version を付けない言語サーバーでは、今の内容を送った後に届いた通知を採る", async () => {
-    const s = setup(["--diag=push-unversioned"])
+    const s = setup(["--diag=push-unversioned"], QUICK)
     const file = s.write("a.txt", "ERR")
     expect(brief(await s.collect(file))).toEqual(["1:1 error"])
     fs.writeFileSync(file, "ok\nWARN")
@@ -455,7 +458,7 @@ describe("push", () => {
   })
 
   test("version を付けない言語サーバーでは、今の内容を送る前に届いていた通知を採らない", async () => {
-    const s = setup(["--diag=push-unversioned", "--diag-only-first=1"])
+    const s = setup(["--diag=push-unversioned", "--diag-only-first=1"], QUICK)
     const file = s.write("a.txt", "ERR")
     expect((await s.collect(file)).status).toBe("ok")
     fs.writeFileSync(file, "fine")
@@ -489,18 +492,40 @@ describe("push", () => {
   })
 
   test("pushWaitMs の間に届かなければ、文書を閉じて開き直し、もう1回待つ", async () => {
-    const s = setup(["--diag=push", "--diag-skip-first=1"])
+    const s = setup(["--diag=push", "--diag-skip-first=1"], QUICK)
     const file = s.write("a.txt", "ERR")
     const r = await s.collect(file)
     expect(r.status).toBe("ok")
     expect(brief(r)).toEqual(["1:1 error"])
-    expect(r.elapsed).toBeGreaterThanOrEqual(T.pushWaitMs - 20)
+    expect(r.elapsed).toBeGreaterThanOrEqual(QUICK.pushWaitMs - 20)
     expect(s.received("textDocument/didClose")).toHaveLength(1)
     expect(s.received("textDocument/didOpen")).toHaveLength(2)
   })
 
+  test("時計が進んでも、通知待ちを、短く切らない", async () => {
+    // 時計の補正で、performance.now() が、数秒進むことがある(WSL2 で見た)。待ちの上限は、時計の補正に左右されない数え方で数える
+    const s = setup([], QUICK)
+    const file = s.write("a.txt", "ERR")
+    const real = Date.now.bind(Date)
+    let jumped = 0
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => {
+      jumped += 10_000
+      return real() + jumped
+    })
+    try {
+      const began = performance.now()
+      const r = await s.collect(file)
+      expect(r.status).toBe("undetermined")
+      expect(performance.now() - began).toBeGreaterThanOrEqual(
+        2 * QUICK.pushWaitMs - 40
+      )
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   test("開き直しても届かなければ、status が undetermined で、診断は空になる", async () => {
-    const s = setup([])
+    const s = setup([], QUICK)
     const r = await s.collect(s.write("a.txt", "ERR"))
     expect(r.method).toBe("push")
     expect(r.status).toBe("undetermined")
@@ -508,7 +533,7 @@ describe("push", () => {
   })
 
   test("undetermined のとき、以前の診断を返さない", async () => {
-    const s = setup(["--diag=push", "--diag-only-first=1"])
+    const s = setup(["--diag=push", "--diag-only-first=1"], QUICK)
     const file = s.write("a.txt", "ERR")
     expect(brief(await s.collect(file))).toEqual(["1:1 error"])
     fs.writeFileSync(file, "fine")
@@ -518,17 +543,16 @@ describe("push", () => {
   })
 
   test("開き直しの後は、version の無い空の通知を採らない(1回目の呼び出し)", async () => {
-    const s = setup([
-      "--diag=push",
-      "--diag-skip-first=9",
-      "--close-publishes-empty"
-    ])
+    const s = setup(
+      ["--diag=push", "--diag-skip-first=9", "--close-publishes-empty"],
+      QUICK
+    )
     const r = await s.collect(s.write("a.txt", "ERR"))
     expect(r.status).toBe("undetermined")
   })
 
   test("開き直しの後でも、version の無い空でない通知は採る", async () => {
-    const s = setup(["--diag=push-unversioned", "--diag-skip-first=1"])
+    const s = setup(["--diag=push-unversioned", "--diag-skip-first=1"], QUICK)
     const r = await s.collect(s.write("a.txt", "ERR"))
     expect(r.status).toBe("ok")
     expect(brief(r)).toEqual(["1:1 error"])
@@ -545,18 +569,18 @@ describe("push", () => {
   })
 
   test("待った時間を、PushBudget から引く", async () => {
-    const s = setup([])
+    const s = setup([], QUICK)
     const file = s.write("a.txt", "ERR")
     await s.choose(file)
     const r = await s.collect(file)
-    expect(r.elapsed).toBeGreaterThanOrEqual(2 * T.pushWaitMs - 40)
+    expect(r.elapsed).toBeGreaterThanOrEqual(2 * QUICK.pushWaitMs - 40)
     expect(r.budget.remainingMs).toBeLessThanOrEqual(
-      T.pushBudgetMs - 2 * T.pushWaitMs + 40
+      QUICK.pushBudgetMs - 2 * QUICK.pushWaitMs + 40
     )
     // 引くのは、待った時間だけである。待った時間は、collect にかかった時間を超えない。
     // 負荷で待ちが延びると、残りは負になる。0以上を期待にしない
     expect(r.budget.remainingMs).toBeGreaterThanOrEqual(
-      T.pushBudgetMs - r.elapsed - 5
+      QUICK.pushBudgetMs - r.elapsed - 5
     )
   })
 
@@ -641,16 +665,15 @@ describe("「指摘なし」を誤って返さない", () => {
 
   test("判定できなかった後に同じファイルを呼び直しても、閉じたときの空の通知を採らない", async () => {
     for (const mode of ["push", "push-unversioned"]) {
-      const s = setup([
-        `--diag=${mode}`,
-        "--diag-skip-first=99",
-        "--close-publishes-empty"
-      ])
+      const s = setup(
+        [`--diag=${mode}`, "--diag-skip-first=99", "--close-publishes-empty"],
+        QUICK
+      )
       const file = s.write("a.txt", "ERR")
       expect((await s.collect(file)).status).toBe("undetermined")
       // 続けて呼ぶ場合と、待ち1回の上限の6倍より後に呼ぶ場合
       expect((await s.collect(file)).status).toBe("undetermined")
-      await sleep(T.pushWaitMs * 6 + 200)
+      await sleep(QUICK.pushWaitMs * 6 + 200)
       expect((await s.collect(file)).status).toBe("undetermined")
       expect((await s.collect(file)).status).toBe("undetermined")
     }
@@ -659,11 +682,10 @@ describe("「指摘なし」を誤って返さない", () => {
   test("遅い言語サーバーで判定できなかった後も、エラーのあるファイルに空の結果を返さない", async () => {
     for (const mode of ["push", "push-unversioned"]) {
       // 遅延は、起動の直後の登録の待ちと2回の待ちの合計(900ms)より、秒の単位で長くする
-      const s = setup([
-        `--diag=${mode}`,
-        "--diag-delay=3000",
-        "--close-publishes-empty"
-      ])
+      const s = setup(
+        [`--diag=${mode}`, "--diag-delay=3000", "--close-publishes-empty"],
+        QUICK
+      )
       const file = s.write("a.txt", "ERR here")
       expect((await s.collect(file)).status).toBe("undetermined")
       for (let i = 0; i < 3; i++)
@@ -672,11 +694,14 @@ describe("「指摘なし」を誤って返さない", () => {
   })
 
   test("内容を書き換えた後に、前の内容に対する遅れた空の通知を「指摘なし」として返さない", async () => {
-    const s = setup([
-      "--diag=push-unversioned",
-      "--diag-delay=3000",
-      "--close-publishes-empty"
-    ])
+    const s = setup(
+      [
+        "--diag=push-unversioned",
+        "--diag-delay=3000",
+        "--close-publishes-empty"
+      ],
+      QUICK
+    )
     const file = s.write("a.txt", "clean")
     expect((await s.collect(file)).status).toBe("undetermined")
     fs.writeFileSync(file, "ERR now")
@@ -698,12 +723,12 @@ describe("「指摘なし」を誤って返さない", () => {
     expect(quick.waits).toEqual([])
     const waited = await s.withDoc(file, async (doc) => {
       const waits = recordWaits(doc)
-      const began = Date.now()
+      const began = performance.now()
       await s.diagnostics.collect(
         { ...doc, sync: { ...doc.sync, sentAny: true } },
         { remainingMs: T.pushBudgetMs }
       )
-      return { waits, elapsed: Date.now() - began }
+      return { waits, elapsed: performance.now() - began }
     })
     // 後続の通知を、pushSettleMs だけ待つ。待った時間の下限は、負荷で延びても外れない
     expect(waited.elapsed).toBeGreaterThanOrEqual(T.pushSettleMs - 10)
@@ -715,9 +740,8 @@ describe("「指摘なし」を誤って返さない", () => {
 describe("ほかのファイルが変わった後の push", () => {
   // bash-language-server は、文書を受け取ったときだけ解析する。source 先が変わっても、通知を送り直さない
   const ARGS = ["--diag=push", "--deps=on-lint"]
-  // このまとまりは、開き直した後の結果を確かめる。待つ時間は、確かめない。通知待ちの上限を、長くする。
-  // 300ミリ秒の上限では、Windows のジョブで、開き直した後の通知が間に合わず、診断が空になることがあった
-  const PATIENT = { ...T, pushWaitMs: 5000, pushBudgetMs: 12_000 }
+  // このまとまりは、開き直した後の結果を確かめる。待つ時間は、確かめない。通知待ちの上限は、長いままにする
+  const PATIENT = T
   const codes = (r: DiagnosticsResult) => r.diagnostics.map((d) => d.code)
   const opens = (s: ReturnType<typeof setup>, file: string) =>
     s
@@ -1009,7 +1033,7 @@ describe("ほかのファイルが変わった後の push", () => {
   })
 
   test("開き直しても通知が届かなければ、古い診断を返さず、status が undetermined になる", async () => {
-    const s = setup([...ARGS, "--diag-only-first=1"])
+    const s = setup([...ARGS, "--diag-only-first=1"], QUICK)
     const a = s.write("a.txt", "use b.txt")
     s.write("b.txt", "ok")
     expect((await s.collect(a)).status).toBe("ok")
@@ -1024,11 +1048,11 @@ describe("想定しない応答", () => {
   test("U+2028 を含む大きな文書の多数の位置を、文書を1回だけ走査して直す", () => {
     const lines = Array.from({ length: 20000 }, (_, i) => `ERR ${i}`)
     const text = `${String.fromCodePoint(0x2028)}\n${lines.join("\n")}`
-    const began = Date.now()
+    const began = performance.now()
     const map = tsPositionMapper(text)
     const results = lines.map((_, i) => map(i + 3, 1))
     // 位置ごとに文書を走査すると、2万行×2万回で、分の単位になる。桁の違いを見る
-    expect(Date.now() - began).toBeLessThan(5000)
+    expect(performance.now() - began).toBeLessThan(5000)
     // tsserver の3行目は、こちらの2行目(0始まりで1)
     expect(results[0]).toEqual({ line: 1, character: 0 })
     expect(results[19999]).toEqual({ line: 20000, character: 0 })
@@ -1044,13 +1068,13 @@ describe("想定しない応答", () => {
         range: { start: { line: 0, character: line.length - i } },
         message: "m"
       }))
-      const began = Date.now()
+      const began = performance.now()
       const list = fromLspAll(doc, items)
       expect(list).toHaveLength(5000)
       // 渡した順のまま返る。先頭は行末、末尾は行末から4999文字前
       expect(list[0].column).toBe(line.length + 1)
       expect(list[4999].column).toBe(line.length - 4999 + 1)
-      return Date.now() - began
+      return performance.now() - began
     })
     // 位置ごとに行の先頭から数えると、5000×100万文字で、分の単位になる。桁の違いを見る
     expect(elapsed).toBeLessThan(5000)
@@ -1162,9 +1186,9 @@ describe("prime", () => {
     s.withDoc(file, async (doc) => {
       const budget = { remainingMs }
       const waits = recordWaits(doc)
-      const began = Date.now()
+      const began = performance.now()
       const result = await s.diagnostics.prime(doc, budget)
-      return { ...result, elapsed: Date.now() - began, budget, waits }
+      return { ...result, elapsed: performance.now() - began, budget, waits }
     })
 
   test("順1で診断を要求し、結果を捨てる", async () => {

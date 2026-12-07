@@ -104,9 +104,9 @@ const alive = (pid: number): boolean => {
 }
 
 async function until(cond: () => boolean, ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms
+  const deadline = performance.now() + ms
   while (!cond()) {
-    if (Date.now() > deadline) return false
+    if (performance.now() > deadline) return false
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
   return true

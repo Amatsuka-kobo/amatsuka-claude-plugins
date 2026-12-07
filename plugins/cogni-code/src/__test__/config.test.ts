@@ -383,10 +383,10 @@ describe("壊れた設定", () => {
       execFileSync("mkfifo", [fifo])
       const path = join(root, ".claude/cogni-code.json")
       await symlink(fifo, path)
-      const began = Date.now()
+      const began = performance.now()
       const r = await resolveAll("a.ts", locations)
       // FIFO を読むと、書き手が現れるまで止まる。止まらずに返ることを見る。秒の単位の余裕を持たせる
-      expect(Date.now() - began).toBeLessThan(10_000)
+      expect(performance.now() - began).toBeLessThan(10_000)
       expect(names(r.candidates)).toEqual(["tsc", "typescript", "vtsls"])
       expect(r.unreadableConfigs.map((u) => u.path)).toEqual([path])
     }

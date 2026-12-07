@@ -42,10 +42,10 @@ test("columnsOf は、複数の位置の列を、columnOf と同じ値で返す"
 test("columnsOf は、長い行の多数の位置を、1回の走査で求める", () => {
   const line = "x".repeat(2_000_000)
   const offsets = Array.from({ length: 5000 }, (_, i) => line.length - i)
-  const began = Date.now()
+  const began = performance.now()
   const columns = columnsOf(line, offsets)
   // 位置ごとに行の先頭から数えると、5000×200万文字で、分の単位になる。桁の違いを見る
-  expect(Date.now() - began).toBeLessThan(5000)
+  expect(performance.now() - began).toBeLessThan(5000)
   expect(columns[0]).toBe(line.length + 1)
   expect(columns[4999]).toBe(line.length - 4999 + 1)
 })

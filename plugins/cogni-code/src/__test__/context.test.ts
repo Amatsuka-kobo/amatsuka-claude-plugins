@@ -503,10 +503,10 @@ test("onChanged の後の呼び出しでは、listRoots を呼び直す", async 
 test("listRoots が rootsMs を過ぎたら、CLAUDE_PROJECT_DIR を許可ディレクトリにする", async () => {
   const source = roots(() => new Promise<string[]>(() => {}))
   const c = context(source, { CLAUDE_PROJECT_DIR: "/project" })
-  const began = Date.now()
+  const began = performance.now()
   expect(await c.allowedDirs()).toEqual(["/project"])
   // listRoots は、終わらない。rootsMs(100ミリ秒)で打ち切って返る。秒の単位の余裕を持たせる
-  expect(Date.now() - began).toBeLessThan(10_000)
+  expect(performance.now() - began).toBeLessThan(10_000)
 })
 
 test("listRoots が失敗したときの結果は保持せず、次の呼び出しで listRoots を呼び直す", async () => {
@@ -877,9 +877,9 @@ function watching(args: string[]) {
   const call = (registered = true) =>
     c.withDocument(file, async (doc) => {
       server = doc.server
-      const deadline = Date.now() + 2000
+      const deadline = performance.now() + 2000
       while (registered && !doc.server.hasRegistration(WATCH)) {
-        if (Date.now() > deadline) throw new Error("登録が届かなかった")
+        if (performance.now() > deadline) throw new Error("登録が届かなかった")
         await sleep(10)
       }
       return doc
@@ -897,12 +897,13 @@ function watching(args: string[]) {
    * 固定の時間を待つと、git の起動が遅い Windows では、状態を取る前に進む
    */
   const booted = async () => {
-    const deadline = Date.now() + 10_000
+    const deadline = performance.now() + 10_000
     while (
       !fs.existsSync(logPath) ||
       !fs.readFileSync(logPath, "utf8").includes('"boot"')
     ) {
-      if (Date.now() > deadline) throw new Error("言語サーバーが起動しなかった")
+      if (performance.now() > deadline)
+        throw new Error("言語サーバーが起動しなかった")
       await sleep(10)
     }
   }
@@ -1042,9 +1043,9 @@ function dependents(c: Context, dir: string) {
   fs.writeFileSync(dep, "fine\n")
   const diagnose = (file: string) =>
     c.withDocument(file, async (doc) => {
-      const deadline = Date.now() + 2000
+      const deadline = performance.now() + 2000
       while (!doc.server.hasRegistration(WATCH)) {
-        if (Date.now() > deadline) throw new Error("登録が届かなかった")
+        if (performance.now() > deadline) throw new Error("登録が届かなかった")
         await sleep(10)
       }
       const report = await doc.server.request<{ items: { code: string }[] }>(
@@ -1163,9 +1164,9 @@ test("git が見ないファイルは、変わっていなくても、初めて�
 /** file を開き、登録が届くのを待つ。fn があれば、開いた文書で呼ぶ */
 function openIn(c: Context, file: string, fn?: (doc: OpenDocument) => void) {
   return c.withDocument(file, async (doc) => {
-    const deadline = Date.now() + 2000
+    const deadline = performance.now() + 2000
     while (!doc.server.hasRegistration(WATCH)) {
-      if (Date.now() > deadline) throw new Error("登録が届かなかった")
+      if (performance.now() > deadline) throw new Error("登録が届かなかった")
       await sleep(10)
     }
     fn?.(doc)
@@ -1731,8 +1732,8 @@ test("信頼しないワークスペースでは、git の状態を取らない"
   fs.writeFileSync(file, "x")
   const call = () =>
     c.withDocument(file, async (doc) => {
-      const deadline = Date.now() + 2000
-      while (!doc.server.hasRegistration(WATCH) && Date.now() < deadline)
+      const deadline = performance.now() + 2000
+      while (!doc.server.hasRegistration(WATCH) && performance.now() < deadline)
         await sleep(10)
       return doc
     })

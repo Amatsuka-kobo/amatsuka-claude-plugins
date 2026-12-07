@@ -771,7 +771,7 @@ export class LanguageServer {
     this.publishedByFile.delete(file)
     // 記録が増え続けないよう、上限に達したらすべて消す。消えても、version の無い空の通知が「指摘なし」になることは無い
     if (this.closedAt.size >= MAX_RESOLVED_URIS) this.closedAt.clear()
-    this.closedAt.set(file, Date.now())
+    this.closedAt.set(file, performance.now())
     this.connection.notify("textDocument/didClose", {
       textDocument: { uri: doc.uri }
     })
@@ -854,7 +854,7 @@ export class LanguageServer {
   private wasJustClosed(file: string): boolean {
     const at = this.closedAt.get(file)
     this.closedAt.delete(file)
-    return at !== undefined && Date.now() - at < this.timings.pushWaitMs
+    return at !== undefined && performance.now() - at < this.timings.pushWaitMs
   }
 
   /** 通知の uri から、開いている文書のパスを引く。開いていなければ undefined */

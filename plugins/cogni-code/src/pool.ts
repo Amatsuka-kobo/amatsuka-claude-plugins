@@ -150,7 +150,7 @@ export class Pool {
       ])
     } finally {
       entry.active--
-      entry.lastDone = Date.now()
+      entry.lastDone = performance.now()
       release()
     }
   }
@@ -252,7 +252,7 @@ export class Pool {
     } finally {
       if (running) {
         running.active--
-        running.lastDone = Date.now()
+        running.lastDone = performance.now()
       }
     }
     if (running) {
@@ -299,7 +299,7 @@ export class Pool {
       server: undefined,
       tail: Promise.resolve(),
       active: 0,
-      lastDone: Date.now(),
+      lastDone: performance.now(),
       failed: new Set()
     }
     this.entries.set(key, entry)
@@ -309,7 +309,7 @@ export class Pool {
     }
     entry.starting.then((server) => {
       entry.server = server
-      entry.lastDone = Date.now()
+      entry.lastDone = performance.now()
       void server.exited.then(forget)
     }, forget)
     this.startIdleTimer()
@@ -332,7 +332,7 @@ export class Pool {
 
   /** 呼び出しが idleMs の間無かったプロセスを停止する。処理中か待機中の呼び出しがあれば停止しない */
   private stopIdle(): void {
-    const now = Date.now()
+    const now = performance.now()
     for (const [key, entry] of this.entries) {
       if (!entry.server || entry.active > 0) continue
       if (now - entry.lastDone < this.timings.idleMs) continue
