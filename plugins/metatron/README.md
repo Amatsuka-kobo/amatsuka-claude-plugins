@@ -147,7 +147,7 @@ node <metatron のプラグインルート>/scripts/metatron.mjs <サブコマ�
 | hook | 役割 |
 | --- | --- |
 | **SessionStart**(`scripts/inject-context.mjs`) | 案内の後に ARCHITECTURE の本文を注入します。案内には CLI の絶対パスと、委譲の依頼文への注意が載ります。ARCHITECTURE の更新は、CLI の書き込み手順を示さず `updating-architecture` スキルの起動へ誘導します。旧 rules が残っているときと、`CLAUDE.md` に `@ARCHITECTURE.md` が残っていて本文が二重に読み込まれるときは、`/metatron:update` での対応を促します。今後の振る舞いを残す前に `placing-instructions` スキルを起動するよう 1 行で案内します |
-| **SubagentStart**(`scripts/inject-context.mjs`) | サブエージェントに ARCHITECTURE の本文を注入します。`metatron.config.json` の `injection.excludeAgentTypes` に挙げた `agent_type` のサブエージェントには注入しません |
+| **SubagentStart**(`scripts/inject-context.mjs`) | サブエージェントに ARCHITECTURE の本文を注入します。`metatron.config.json` の `injection.excludeAgentTypes` に挙げた `agent_type` のサブエージェントには注入しません。サブエージェントの再開やチームメイトのメッセージでも発火しますが、同じサブエージェントには 1 回だけ注入します |
 | **PreToolUse**(`scripts/guard-docs.mjs`) | ARCHITECTURE への直接編集を拒否します。`updating-architecture` スキルの起動へ誘導し、どの拒否にも CLI の絶対パスが載ります |
 
 ### 拒否の範囲(正直な限界)

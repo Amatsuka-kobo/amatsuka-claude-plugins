@@ -266,9 +266,14 @@ function renderArchitecture(
       })
     ].join("\n")
   }
-  const parts = doc.sections
-    .map((s) => trimEnd(toLf(s.raw)))
-    .filter((raw) => raw !== "")
+  // 最初の `##` より前の本文(前置き)も載せる。タイトル行(`# ...`)だけは見出しと重なるので除く。
+  const preamble = trimEnd(
+    toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")
+  ).trim()
+  const parts = [
+    preamble,
+    ...doc.sections.map((s) => trimEnd(toLf(s.raw)))
+  ].filter((raw) => raw !== "")
   return [head, ...parts].join("\n\n")
 }
 
@@ -278,20 +283,45 @@ function fitToBudget(
   config: ResolvedConfig,
   doc: ArchitectureDocument
 ): string {
-  for (const mode of ARCH_MODES) {
+  // セクションが無い文書では、見出しの一覧に載せるものが無いので全文とパスの案内だけを試す。
+  const modes =
+    doc.sections.length === 0 ? (["full", "none"] as const) : ARCH_MODES
+  for (const mode of modes) {
     const content = `${guide}\n\n${renderArchitecture(config, doc, mode)}\n`
     if (content.length <= PLATFORM_MAX_CHARS) return content
   }
-  return `${guide}\n`
+  return capToBudget(`${guide}\n\n${renderArchitecture(config, doc, "none")}\n`)
 }
 
+// 上限を超える出力を切り詰める。案内が異常に長いとき(壊れた設定の値など)の最後の守りである。
+function capToBudget(content: string): string {
+  return content.length <= PLATFORM_MAX_CHARS
+    ? content
+    : `${content.slice(0, PLATFORM_MAX_CHARS - 1)}\n`
+}
+
+/** 警告 1 行の上限。設定の値をそのまま埋め込む警告が出力を占めないようにする。 */
+const MAX_WARNING_CHARS = 300
+
+function clipWarning(warning: string): string {
+  return warning.length <= MAX_WARNING_CHARS
+    ? warning
+    : `${warning.slice(0, MAX_WARNING_CHARS)}…`
+}
+
+// 文書が無い・読めない・空白だけのとき doc は null。読めなかった理由は warnings に入る。
 function readArchitecture(config: ResolvedConfig): {
-  doc: ArchitectureDocument
+  doc: ArchitectureDocument | null
+  unreadable: boolean
   warnings: string[]
-} | null {
+} {
   const file = readArchitectureFile(config.architecturePath)
-  if (!file.exists || file.text.trim() === "") return null
-  return { doc: file.doc, warnings: file.warnings }
+  const empty = !file.exists || file.text.trim() === ""
+  return {
+    doc: empty ? null : file.doc,
+    unreadable: !file.exists && file.warnings.length > 0,
+    warnings: file.warnings
+  }
 }
 
 function buildSessionStart(
@@ -300,20 +330,22 @@ function buildSessionStart(
 ): { content: string; systemMessage?: string } {
   const cli = metatronCliPath(env)
   const arch = readArchitecture(config)
-  const hasArchitecture = arch !== null
+  const hasArchitecture = arch.doc !== null
 
   const lines = ["# metatron: 案内", ""]
   if (!hasArchitecture) {
-    // 移す候補があるときに init を案内すると、正本を一から起こして文書が 2 つになる。
+    // 読めない正本や移す候補があるときに init を案内すると、正本を一から起こして文書が 2 つになる。
     lines.push(
-      config.migrationCandidates.length > 0
-        ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**`
-        : "このプロジェクトにはまだ ARCHITECTURE が無い。**`/metatron:init` で作成する。**",
+      arch.unreadable
+        ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**`
+        : config.migrationCandidates.length > 0
+          ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**`
+          : "このプロジェクトにはまだ ARCHITECTURE が無い。**`/metatron:init` で作成する。**",
       ...cliLines(cli)
     )
   } else {
     lines.push(
-      `${config.architectureRelative} は metatron の管理下にあり、本文をこの案内の後に載せる。**直接編集は PreToolUse hook が拒否する。**`,
+      `${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。**直接編集は PreToolUse hook が拒否する。**`,
       ...cliLines(cli),
       ...updateLines(),
       "サブエージェントには SubagentStart hook が同じ本文を注入する。委譲の依頼文には、文書の原文も要約も書き写さない。"
@@ -323,35 +355,65 @@ function buildSessionStart(
   const migration = migrationLines(config, hasArchitecture)
   lines.push(...migration.lines)
   // 設定由来の理由(壊れた設定・未知 version・パス不正)は伏せない(契約 §2)。
-  const warnings = [...config.warnings, ...(arch?.warnings ?? [])].slice(
+  const warnings = [...config.warnings, ...arch.warnings].slice(
     0,
     MAX_WARNING_LINES
   )
-  for (const warning of warnings) lines.push(`※注意: ${warning}`)
+  for (const warning of warnings) lines.push(`※注意: ${clipWarning(warning)}`)
   const guide = lines.join("\n")
   // 二重の読み込み・旧 rules は、モデル経由でなく画面にも出す。
   return {
     content:
-      arch === null ? `${guide}\n` : fitToBudget(guide, config, arch.doc),
+      arch.doc === null
+        ? capToBudget(`${guide}\n`)
+        : fitToBudget(guide, config, arch.doc),
     ...(migration.screen.length === 0
       ? {}
       : { systemMessage: `metatron: ${migration.screen.join(" ")}` })
   }
 }
 
-// サブエージェント向け。文書が無いとき・除外一覧にある agent_type のときは何も出さない(null)。
-// 更新と記録はメインセッションが行うので、CLI と更新の案内は載せない。
+// SubagentStart はサブエージェントの再開やチームメイトのメッセージごとにも発火する。
+// 同じサブエージェントに本文を重ねないよう、注入した agent_id をプラグインのデータ領域に記録する。
+// 記録できないとき(データ領域が無い・書けない)は毎回注入する(フェイルオープン)。
+// ponytail: 記録は消さずに溜まる。1 件 0 バイトなので、増えて困ったら古いものを消す処理を足す。
+function alreadyInjected(
+  env: NodeJS.ProcessEnv,
+  sessionId: unknown,
+  agentId: unknown
+): boolean {
+  const data = env.CLAUDE_PLUGIN_DATA
+  if (typeof data !== "string" || data === "") return false
+  if (typeof agentId !== "string" || agentId === "") return false
+  const session = typeof sessionId === "string" ? sessionId : "unknown"
+  const name = `${session}__${agentId}`.replace(/[^A-Za-z0-9._-]/g, "_")
+  const marker = path.join(data, "subagent-injected", name)
+  try {
+    if (fs.existsSync(marker)) return true
+    fs.mkdirSync(path.dirname(marker), { recursive: true })
+    fs.writeFileSync(marker, "")
+  } catch {
+    // 記録できなくても注入は続ける。
+  }
+  return false
+}
+
+// サブエージェント向け。文書が無いとき・除外一覧にある agent_type のとき・同じサブエージェントに
+// 注入済みのときは何も出さない(null)。更新と記録はメインセッションが行うので、CLI と更新の案内は載せない。
 function buildSubagentStart(
   config: ResolvedConfig,
-  agentType: unknown
+  input: InjectHookInput,
+  env: NodeJS.ProcessEnv
 ): string | null {
+  const agentType = input.agent_type
   if (
     typeof agentType === "string" &&
     config.excludeAgentTypes.includes(agentType)
   )
     return null
   const arch = readArchitecture(config)
-  if (arch === null) return null
+  if (arch.doc === null) return null
+  if (alreadyInjected(env, input.session_id, input.agent_id)) return null
   const guide = [
     "# metatron: ARCHITECTURE",
     "",
@@ -367,6 +429,8 @@ function buildSubagentStart(
 interface InjectHookInput {
   cwd?: unknown
   hook_event_name?: unknown
+  session_id?: unknown
+  agent_id?: unknown
   agent_type?: unknown
 }
 
@@ -412,9 +476,12 @@ try {
       ? hookInput.cwd
       : process.cwd()
   const config = loadConfig(startDir)
-  // SubagentStart 以外(無い・読めないを含む)は SessionStart として扱う。
-  if (hookInput.hook_event_name === "SubagentStart") {
-    const content = buildSubagentStart(config, hookInput.agent_type)
+  // イベント名は hooks.json が引数で渡す。stdin を読めないときにサブエージェントへ
+  // SessionStart 向けの案内を出さないためである。引数が無ければ入力の値を使い、
+  // それも SubagentStart でなければ SessionStart として扱う。
+  const event = process.argv[2] ?? hookInput.hook_event_name
+  if (event === "SubagentStart") {
+    const content = buildSubagentStart(config, hookInput, process.env)
     if (content !== null) injectContext(content, undefined, "SubagentStart")
   } else {
     const { content, systemMessage } = buildSessionStart(config, process.env)

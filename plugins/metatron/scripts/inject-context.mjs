@@ -365,7 +365,7 @@ function resolveExcludeAgentTypes(source, warnings) {
     );
     return [];
   }
-  return [...new Set(raw)];
+  return [...new Set(raw.map((v) => v.trim()))];
 }
 function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = []) {
   const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
@@ -633,38 +633,59 @@ ${readAll}\u3002`;
       })
     ].join("\n");
   }
-  const parts = doc.sections.map((s) => trimEnd(toLf(s.raw))).filter((raw) => raw !== "");
+  const preamble = trimEnd(
+    toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")
+  ).trim();
+  const parts = [
+    preamble,
+    ...doc.sections.map((s) => trimEnd(toLf(s.raw)))
+  ].filter((raw) => raw !== "");
   return [head, ...parts].join("\n\n");
 }
 function fitToBudget(guide, config, doc) {
-  for (const mode of ARCH_MODES) {
+  const modes = doc.sections.length === 0 ? ["full", "none"] : ARCH_MODES;
+  for (const mode of modes) {
     const content = `${guide}
 
 ${renderArchitecture(config, doc, mode)}
 `;
     if (content.length <= PLATFORM_MAX_CHARS) return content;
   }
-  return `${guide}
+  return capToBudget(`${guide}
+
+${renderArchitecture(config, doc, "none")}
+`);
+}
+function capToBudget(content) {
+  return content.length <= PLATFORM_MAX_CHARS ? content : `${content.slice(0, PLATFORM_MAX_CHARS - 1)}
 `;
+}
+var MAX_WARNING_CHARS = 300;
+function clipWarning(warning) {
+  return warning.length <= MAX_WARNING_CHARS ? warning : `${warning.slice(0, MAX_WARNING_CHARS)}\u2026`;
 }
 function readArchitecture(config) {
   const file = readArchitectureFile(config.architecturePath);
-  if (!file.exists || file.text.trim() === "") return null;
-  return { doc: file.doc, warnings: file.warnings };
+  const empty = !file.exists || file.text.trim() === "";
+  return {
+    doc: empty ? null : file.doc,
+    unreadable: !file.exists && file.warnings.length > 0,
+    warnings: file.warnings
+  };
 }
 function buildSessionStart(config, env) {
   const cli = metatronCliPath(env);
   const arch = readArchitecture(config);
-  const hasArchitecture = arch !== null;
+  const hasArchitecture = arch.doc !== null;
   const lines = ["# metatron: \u6848\u5185", ""];
   if (!hasArchitecture) {
     lines.push(
-      config.migrationCandidates.length > 0 ? `\u6B63\u672C\u306E ${config.architectureRelative} \u304C\u307E\u3060\u7121\u3044\u3002**\u65B0\u3057\u304F\u4F5C\u3089\u305A\u3001${config.migrationCandidates.join("\u30FB")} \u3092 \`/metatron:update\` \u3067\u79FB\u3059\u3002**` : "\u3053\u306E\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306B\u306F\u307E\u3060 ARCHITECTURE \u304C\u7121\u3044\u3002**`/metatron:init` \u3067\u4F5C\u6210\u3059\u308B\u3002**",
+      arch.unreadable ? `\u6B63\u672C\u306E ${config.architectureRelative} \u3092\u8AAD\u3081\u306A\u3044\u3002\u6A29\u9650\u306A\u3069\u3092\u78BA\u304B\u3081\u308B\u3002**\`/metatron:init\` \u3067\u4F5C\u308A\u76F4\u3055\u306A\u3044\u3002**` : config.migrationCandidates.length > 0 ? `\u6B63\u672C\u306E ${config.architectureRelative} \u304C\u307E\u3060\u7121\u3044\u3002**\u65B0\u3057\u304F\u4F5C\u3089\u305A\u3001${config.migrationCandidates.join("\u30FB")} \u3092 \`/metatron:update\` \u3067\u79FB\u3059\u3002**` : "\u3053\u306E\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306B\u306F\u307E\u3060 ARCHITECTURE \u304C\u7121\u3044\u3002**`/metatron:init` \u3067\u4F5C\u6210\u3059\u308B\u3002**",
       ...cliLines(cli)
     );
   } else {
     lines.push(
-      `${config.architectureRelative} \u306F metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u3001\u672C\u6587\u3092\u3053\u306E\u6848\u5185\u306E\u5F8C\u306B\u8F09\u305B\u308B\u3002**\u76F4\u63A5\u7DE8\u96C6\u306F PreToolUse hook \u304C\u62D2\u5426\u3059\u308B\u3002**`,
+      `${config.architectureRelative} \u306F metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u3001\u672C\u6587(\u4E0A\u9650\u3092\u8D85\u3048\u308B\u3068\u304D\u306F\u77ED\u304F\u3057\u305F\u3082\u306E)\u3092\u3053\u306E\u6848\u5185\u306E\u5F8C\u306B\u8F09\u305B\u308B\u3002**\u76F4\u63A5\u7DE8\u96C6\u306F PreToolUse hook \u304C\u62D2\u5426\u3059\u308B\u3002**`,
       ...cliLines(cli),
       ...updateLines(),
       "\u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u306F SubagentStart hook \u304C\u540C\u3058\u672C\u6587\u3092\u6CE8\u5165\u3059\u308B\u3002\u59D4\u8B72\u306E\u4F9D\u983C\u6587\u306B\u306F\u3001\u6587\u66F8\u306E\u539F\u6587\u3082\u8981\u7D04\u3082\u66F8\u304D\u5199\u3055\u306A\u3044\u3002"
@@ -673,23 +694,40 @@ function buildSessionStart(config, env) {
   lines.push(PLACEMENT_LINE);
   const migration = migrationLines(config, hasArchitecture);
   lines.push(...migration.lines);
-  const warnings = [...config.warnings, ...arch?.warnings ?? []].slice(
+  const warnings = [...config.warnings, ...arch.warnings].slice(
     0,
     MAX_WARNING_LINES
   );
-  for (const warning of warnings) lines.push(`\u203B\u6CE8\u610F: ${warning}`);
+  for (const warning of warnings) lines.push(`\u203B\u6CE8\u610F: ${clipWarning(warning)}`);
   const guide = lines.join("\n");
   return {
-    content: arch === null ? `${guide}
-` : fitToBudget(guide, config, arch.doc),
+    content: arch.doc === null ? capToBudget(`${guide}
+`) : fitToBudget(guide, config, arch.doc),
     ...migration.screen.length === 0 ? {} : { systemMessage: `metatron: ${migration.screen.join(" ")}` }
   };
 }
-function buildSubagentStart(config, agentType) {
+function alreadyInjected(env, sessionId, agentId) {
+  const data = env.CLAUDE_PLUGIN_DATA;
+  if (typeof data !== "string" || data === "") return false;
+  if (typeof agentId !== "string" || agentId === "") return false;
+  const session = typeof sessionId === "string" ? sessionId : "unknown";
+  const name = `${session}__${agentId}`.replace(/[^A-Za-z0-9._-]/g, "_");
+  const marker = path3.join(data, "subagent-injected", name);
+  try {
+    if (fs4.existsSync(marker)) return true;
+    fs4.mkdirSync(path3.dirname(marker), { recursive: true });
+    fs4.writeFileSync(marker, "");
+  } catch {
+  }
+  return false;
+}
+function buildSubagentStart(config, input, env) {
+  const agentType = input.agent_type;
   if (typeof agentType === "string" && config.excludeAgentTypes.includes(agentType))
     return null;
   const arch = readArchitecture(config);
-  if (arch === null) return null;
+  if (arch.doc === null) return null;
+  if (alreadyInjected(env, input.session_id, input.agent_id)) return null;
   const guide = [
     "# metatron: ARCHITECTURE",
     "",
@@ -732,8 +770,9 @@ try {
   const hookInput = await readHookInput();
   const startDir = typeof hookInput.cwd === "string" && hookInput.cwd !== "" ? hookInput.cwd : process.cwd();
   const config = loadConfig(startDir);
-  if (hookInput.hook_event_name === "SubagentStart") {
-    const content = buildSubagentStart(config, hookInput.agent_type);
+  const event = process.argv[2] ?? hookInput.hook_event_name;
+  if (event === "SubagentStart") {
+    const content = buildSubagentStart(config, hookInput, process.env);
     if (content !== null) injectContext(content, void 0, "SubagentStart");
   } else {
     const { content, systemMessage } = buildSessionStart(config, process.env);

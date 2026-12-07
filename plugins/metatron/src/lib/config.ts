@@ -314,7 +314,8 @@ function resolveExcludeAgentTypes(
     )
     return []
   }
-  return [...new Set(raw as string[])]
+  // 照合は agent_type との完全一致なので、前後の空白は格納時に除く。
+  return [...new Set((raw as string[]).map((v) => v.trim()))]
 }
 
 function buildConfig(

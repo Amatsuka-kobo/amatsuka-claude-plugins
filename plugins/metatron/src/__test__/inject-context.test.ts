@@ -400,3 +400,89 @@ test("I14: ADR・GOTCHAS の記録を促す案内を出さない(GOTCHAS の文�
   }
   expect(systemMessageOf(root)).toBe(undefined)
 })
+
+// hooks.json と同じく、イベント名を引数で渡して起動する。
+function runWithEvent(
+  cwd: string,
+  event: string,
+  input: string,
+  extraEnv: NodeJS.ProcessEnv = {}
+): HookOutput | null {
+  const env = { ...process.env }
+  delete env.CLAUDE_PLUGIN_ROOT
+  const out = runTs(HOOK, [event], { cwd, env: { ...env, ...extraEnv }, input })
+  return out.trim() === "" ? null : (JSON.parse(out) as HookOutput)
+}
+
+test("I22: 最初の ## より前の本文も注入し、# だけで書いた文書でも本文が届く", () => {
+  const root = project({
+    "ARCHITECTURE.md":
+      "# ARCHITECTURE\n\n前置きの目印 PREAMBLE-BODY。\n\n# 独自の見出し\n\n本文の目印 HASH-BODY。\n"
+  })
+  const content = mustInject(root)
+  expect(content).toContain("PREAMBLE-BODY")
+  expect(content).toContain("HASH-BODY")
+  // タイトル行は見出しと重なるので載せない。
+  expect(content).not.toContain("\n# ARCHITECTURE\n")
+  expect(injectSubagent(root)).toContain("HASH-BODY")
+})
+
+test("I23: 同じサブエージェントには 2 回目以降注入しない(再開・チームメイトのメッセージ)", () => {
+  const root = project({ "ARCHITECTURE.md": ARCH })
+  const data = mkTmp()
+  const input = (agentId: string): string =>
+    JSON.stringify({
+      cwd: root,
+      hook_event_name: "SubagentStart",
+      session_id: "s1",
+      agent_id: agentId,
+      agent_type: "general-purpose"
+    })
+  const env = { CLAUDE_PLUGIN_DATA: data }
+  expect(
+    runWithEvent(root, "SubagentStart", input("a1"), env)?.hookSpecificOutput
+      .additionalContext
+  ).toContain("ARCH-BODY")
+  expect(runWithEvent(root, "SubagentStart", input("a1"), env)).toBe(null)
+  // 別のサブエージェントには注入する。
+  expect(runWithEvent(root, "SubagentStart", input("a2"), env)).not.toBe(null)
+  // データ領域が無ければ毎回注入する。
+  expect(runWithEvent(root, "SubagentStart", input("a1"))).not.toBe(null)
+})
+
+test("I24: 引数のイベント名を使い、stdin を読めなくてもサブエージェントに SessionStart の案内を出さない", () => {
+  const root = project({ "ARCHITECTURE.md": ARCH })
+  for (const input of ["", '{"cwd":']) {
+    const out = runWithEvent(root, "SubagentStart", input)
+    expect(out?.hookSpecificOutput.hookEventName, input).toBe("SubagentStart")
+    expect(out?.hookSpecificOutput.additionalContext, input).not.toContain(
+      "node M get"
+    )
+  }
+})
+
+test("I25: 正本を読めないときは理由を出し、init へ誘導しない", () => {
+  if (process.getuid?.() === 0) return // root は権限に関係なく読めてしまう
+  const root = project({ "ARCHITECTURE.md": ARCH })
+  fs.chmodSync(path.join(root, "ARCHITECTURE.md"), 0o000)
+  try {
+    const content = mustInject(root)
+    expect(content).toContain("を読めない")
+    expect(content).not.toContain("`/metatron:init` で作成する")
+    expect(content).toContain("※注意:")
+  } finally {
+    fs.chmodSync(path.join(root, "ARCHITECTURE.md"), 0o644)
+  }
+})
+
+test("I26: 設定の値が長くても、出力は上限以内に収まる", () => {
+  const root = project({ "ARCHITECTURE.md": ARCH })
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({ version: "v".repeat(11_000) })
+  )
+  const content = mustInject(root)
+  expect(content.length).toBeLessThanOrEqual(PLATFORM_MAX_CHARS)
+  expect(content).toContain("ARCH-BODY")
+})

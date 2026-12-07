@@ -1244,7 +1244,7 @@ function resolveExcludeAgentTypes(source, warnings) {
     );
     return [];
   }
-  return [...new Set(raw)];
+  return [...new Set(raw.map((v) => v.trim()))];
 }
 function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = []) {
   const root = path2.resolve(docRoot, ARCHITECTURE_PATH);

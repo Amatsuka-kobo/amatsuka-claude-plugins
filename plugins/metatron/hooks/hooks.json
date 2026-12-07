@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs\" SessionStart",
             "timeout": 10
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs\" SubagentStart",
             "timeout": 10
           }
         ]

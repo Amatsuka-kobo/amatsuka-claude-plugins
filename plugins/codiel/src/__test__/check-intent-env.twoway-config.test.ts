@@ -250,7 +250,7 @@ test("ケース 16f: 移動を促す警告の条件で 2 実装が揃う", () =>
   expect(loadConfig(directory).warnings).toStrictEqual([])
 })
 
-test("ケース 16f: injection.excludeAgentTypes の検査で 2 実装の警告が揃う", () => {
+test("ケース 16g: injection.excludeAgentTypes の検査で 2 実装の警告が揃う", () => {
   for (const [label, excludeAgentTypes] of [
     ["正しい一覧", ["Explore"]],
     ["文字列", "Explore"],

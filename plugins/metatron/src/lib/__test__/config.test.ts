@@ -419,7 +419,7 @@ test("C20: injection.excludeAgentTypes は空でない文字列の配列だけ�
   writeConfig(ok, {
     version: 1,
     injection: {
-      excludeAgentTypes: ["Explore", "Explore", "chat-history:chat-recorder"],
+      excludeAgentTypes: [" Explore ", "Explore", "chat-history:chat-recorder"],
       enabled: false,
       maxChars: 9000
     }

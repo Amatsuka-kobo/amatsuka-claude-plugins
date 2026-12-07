@@ -33,7 +33,7 @@
 
 ARCHITECTURE の正本は、設定によらず常に `docRoot` 直下の `ARCHITECTURE.md` である。`paths.architecture` に挙げた文書は、正本と同じく直接編集を拒否する対象になる。
 
-`injection.excludeAgentTypes` が空でない文字列の配列でなければ、理由を `warnings` へ積んで空の一覧として扱う。
+`injection.excludeAgentTypes` が空でない文字列の配列でなければ、理由を `warnings` へ積んで空の一覧として扱う。各要素は前後の空白を除き、SubagentStart の入力の `agent_type` と大文字小文字を区別して完全一致で照合する。プラグインのエージェントは `<プラグイン名>:<エージェント名>` の形で書く。
 
 未知キーは無視する。`$schema` が書かれていても未知キーとして無視する。廃止したキーの `paths.gotchas`・`injection.enabled`・`injection.maxChars` も未知キーと同じく、警告を出さずに無視する。この規則により、`paths` にキーを足しても、そのキーを知らない他プラグインの config 実装は追随を要さない。
 
