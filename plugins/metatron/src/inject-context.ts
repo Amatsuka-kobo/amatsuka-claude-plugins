@@ -27,10 +27,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   type ArchitectureDocument,
-  type ArchitectureSection,
-  type FenceScan,
-  readArchitectureFile,
-  scanFences
+  readArchitectureFile
 } from "./lib/architecture.js"
 import { existingMentions } from "./lib/claude-md.js"
 import {
@@ -39,13 +36,15 @@ import {
   type ResolvedConfig
 } from "./lib/config.js"
 import { injectContext } from "./lib/emit.js"
+import { type HookInput, readHookInput } from "./lib/hook-input.js"
+import {
+  capToBudget,
+  clipWarning,
+  fitToBudget
+} from "./lib/render-architecture.js"
 
-/** Claude Code が additionalContext に課す上限。超えると本文の代わりにファイルパスが渡る。 */
-const PLATFORM_MAX_CHARS = 10_000
 /** 警告行の上限。 */
 const MAX_WARNING_LINES = 3
-/** stdin を待つ上限。stdin が閉じない環境でも hook を固まらせない。 */
-const STDIN_TIMEOUT_MS = 2000
 /** 廃止した rules 3 ファイルの既定の置き場。残っていたら移行を案内する。 */
 const LEGACY_RULES_DIR = ".claude/rules/metatron"
 /** 廃止した rules のファイル名。置き場に他のファイルがあっても、これだけを旧 rules とみなす。 */
@@ -207,164 +206,6 @@ function staleMentions(config: ResolvedConfig): {
   return { duplicate, dangling }
 }
 
-// ---------------------------------------------------------------------------
-// 要約(縮退の 2 つ目のステージ)
-// ---------------------------------------------------------------------------
-
-function toLf(text: string): string {
-  return text.replace(/\r\n/g, "\n")
-}
-
-function trimEnd(text: string): string {
-  return text.replace(/\s+$/, "")
-}
-
-// 文の途中で切らない。句点があればそこまで、無ければ行全体を採る。
-function firstSentence(text: string): string {
-  const at = text.indexOf("。")
-  if (at >= 0) return text.slice(0, at + 1)
-  return text
-}
-
-// 表の区切り行。パイプを含み、罫線の文字(ハイフン・コロン・パイプ・空白)だけからなる。
-function isTableDelimiter(line: string): boolean {
-  return line.includes("|") && /^[-\s|:]+$/.test(line)
-}
-
-// 次の非空行の添字。フェンスに入ったら打ち切る(フェンスの開始行は表の一部になり得ない)。
-function nextNonEmptyLine(scan: FenceScan, from: number): number {
-  for (let i = from; i < scan.lines.length; i++) {
-    if (scan.insideFence[i]) return -1
-    if (scan.lines[i].text.trim() !== "") return i
-  }
-  return -1
-}
-
-// 表の本体行を読み飛ばし、最後に読み飛ばした行の添字を返す。
-// 空行・パイプを含まない行・フェンスの開始で表は終わる。
-function tableEndLine(scan: FenceScan, from: number): number {
-  let i = from
-  while (i < scan.lines.length && !scan.insideFence[i]) {
-    const text = scan.lines[i].text.trim()
-    if (text === "" || !text.includes("|")) break
-    i++
-  }
-  return i - 1
-}
-
-// 要約に採るのは「そのセクションのフェンス外の最初の散文行」。
-// 表・コードフェンス・Mermaid の中身・小見出しは採らない。
-function summarizeSection(section: ArchitectureSection): string | null {
-  const scan = scanFences(section.body)
-  for (let i = 0; i < scan.lines.length; i++) {
-    if (scan.insideFence[i]) continue
-    const line = scan.lines[i].text.trim()
-    if (line === "") continue
-    if (/^#{1,6}\s/.test(line)) continue // 小見出し
-    // パイプを含む行の次の非空行が区切り行ならヘッダー行とみなし、表を丸ごと飛ばす
-    // (GFM は行頭・行末のパイプを省略できるため、先頭パイプの有無で判定してはならない)。
-    if (line.includes("|")) {
-      const delim = nextNonEmptyLine(scan, i + 1)
-      if (delim >= 0 && isTableDelimiter(scan.lines[delim].text.trim())) {
-        i = tableEndLine(scan, delim + 1)
-        continue
-      }
-    }
-    if (line.startsWith("|")) continue // 表の断片(ヘッダーと区切りを伴わない行)
-    if (/^[-=*_\s|:]+$/.test(line)) continue // 表の区切り・水平線・箇条書きの空項目
-    if (line.startsWith("<!--")) continue // コメント
-    const prose = trimEnd(
-      line.replace(/^([-*+]|\d+[.)])\s+/, "").replace(/^>\s?/, "")
-    ).trim()
-    if (prose === "") continue
-    return firstSentence(prose)
-  }
-  return null
-}
-
-// ---------------------------------------------------------------------------
-// 本文の組み立てと縮退
-// ---------------------------------------------------------------------------
-
-type ArchMode = "full" | "outline" | "headings" | "none"
-
-/** 縮退の順。上限に収まった最初のステージを使う。 */
-const ARCH_MODES: readonly ArchMode[] = ["full", "outline", "headings", "none"]
-
-function renderArchitecture(
-  config: ResolvedConfig,
-  doc: ArchitectureDocument,
-  mode: ArchMode
-): string {
-  const head = `## 技術的前提(${config.architectureRelative})`
-  const readAll = `全文は ${config.architecturePath} を Read する`
-  if (mode === "none") return `${head}\n\n${readAll}。`
-  if (mode === "headings") {
-    return [
-      head,
-      "",
-      `${readAll}(以下はセクションの一覧)。`,
-      "",
-      ...doc.sections.map((s) => `- ${s.heading}`)
-    ].join("\n")
-  }
-  if (mode === "outline") {
-    return [
-      head,
-      "",
-      `${readAll}(以下はセクションの一覧と各セクションの要約 1 行)。`,
-      "",
-      ...doc.sections.map((s) => {
-        const summary = summarizeSection(s)
-        return summary === null
-          ? `- ${s.heading}`
-          : `- ${s.heading}: ${summary}`
-      })
-    ].join("\n")
-  }
-  // 最初の `##` より前の本文(前置き)も載せる。タイトル行(`# ...`)だけは見出しと重なるので除く。
-  const preamble = trimEnd(
-    toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")
-  ).trim()
-  const parts = [
-    preamble,
-    ...doc.sections.map((s) => trimEnd(toLf(s.raw)))
-  ].filter((raw) => raw !== "")
-  return [head, ...parts].join("\n\n")
-}
-
-// 案内文の後に本文を置き、上限に収まる最初のステージを使う。どのステージでも収まらないときは案内文だけを出す。
-function fitToBudget(
-  guide: string,
-  config: ResolvedConfig,
-  doc: ArchitectureDocument
-): string {
-  // セクションが無い文書では、見出しの一覧に載せるものが無いので全文とパスの案内だけを試す。
-  const modes =
-    doc.sections.length === 0 ? (["full", "none"] as const) : ARCH_MODES
-  for (const mode of modes) {
-    const content = `${guide}\n\n${renderArchitecture(config, doc, mode)}\n`
-    if (content.length <= PLATFORM_MAX_CHARS) return content
-  }
-  return capToBudget(`${guide}\n\n${renderArchitecture(config, doc, "none")}\n`)
-}
-
-// 上限を超える出力を切り詰める。案内が異常に長いとき(壊れた設定の値など)の最後の守りである。
-function capToBudget(content: string): string {
-  return content.length <= PLATFORM_MAX_CHARS
-    ? content
-    : `${content.slice(0, PLATFORM_MAX_CHARS - 1)}\n`
-}
-
-/** 警告 1 行の上限。設定の値をそのまま埋め込む警告が出力を占めないようにする。 */
-const MAX_WARNING_CHARS = 300
-
-function clipWarning(warning: string): string {
-  return warning.length <= MAX_WARNING_CHARS
-    ? warning
-    : `${warning.slice(0, MAX_WARNING_CHARS)}…`
-}
-
 // 文書が無い・読めない・空白だけのとき doc は null。読めなかった理由は warnings に入る。
 function readArchitecture(config: ResolvedConfig): {
   doc: ArchitectureDocument | null
@@ -422,7 +263,12 @@ function buildSessionStart(
     content:
       arch.doc === null
         ? capToBudget(`${guide}\n`)
-        : fitToBudget(guide, config, arch.doc),
+        : fitToBudget(
+            guide,
+            config.architectureRelative,
+            config.architecturePath,
+            arch.doc
+          ),
     ...(migration.screen.length === 0
       ? {}
       : { systemMessage: `metatron: ${migration.screen.join(" ")}` })
@@ -475,58 +321,27 @@ function buildSubagentStart(
     "",
     "以下はプロジェクトの技術的前提である。前提として読むだけにし、直接編集しない。"
   ].join("\n")
-  return fitToBudget(guide, config, arch.doc)
+  return fitToBudget(
+    guide,
+    config.architectureRelative,
+    config.architecturePath,
+    arch.doc
+  )
 }
 
 // ---------------------------------------------------------------------------
 // 入口
 // ---------------------------------------------------------------------------
 
-interface InjectHookInput {
-  cwd?: unknown
+interface InjectHookInput extends HookInput {
   hook_event_name?: unknown
   session_id?: unknown
   agent_id?: unknown
   agent_type?: unknown
 }
 
-// 入力から cwd・イベント名・agent_type を取る。stdin が閉じない環境で固まらないよう時間で打ち切る。
-function readHookInput(): Promise<InjectHookInput> {
-  return new Promise((resolve) => {
-    let data = ""
-    let settled = false
-    const finish = (value: InjectHookInput): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve(value)
-    }
-    const timer = setTimeout(() => {
-      process.stdin.destroy()
-      finish({})
-    }, STDIN_TIMEOUT_MS)
-    process.stdin.setEncoding("utf8")
-    process.stdin.on("data", (chunk) => {
-      data += chunk
-    })
-    process.stdin.on("end", () => {
-      try {
-        const parsed: unknown = JSON.parse(data)
-        finish(
-          typeof parsed === "object" && parsed !== null
-            ? (parsed as InjectHookInput)
-            : {}
-        )
-      } catch {
-        finish({})
-      }
-    })
-    process.stdin.on("error", () => finish({}))
-  })
-}
-
 try {
-  const hookInput = await readHookInput()
+  const hookInput: InjectHookInput = await readHookInput()
   const startDir =
     typeof hookInput.cwd === "string" && hookInput.cwd !== ""
       ? hookInput.cwd

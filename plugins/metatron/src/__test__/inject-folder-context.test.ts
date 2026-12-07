@@ -1,0 +1,361 @@
+// フォルダの ARCHITECTURE.md の注入 hook の検証。
+// 実行は tsx 経由の子プロセス(stdin に hook の JSON を流し stdout を読む)。
+
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { afterAll, expect, test } from "vitest"
+import { runTs } from "../testing/run-ts.js"
+
+const HOOK = fileURLToPath(
+  new URL("../inject-folder-context.ts", import.meta.url)
+)
+const PLATFORM_MAX_CHARS = 10_000
+
+const tmpDirs: string[] = []
+afterAll(() => {
+  for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true })
+})
+
+function mkTmp(prefix: string): string {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)))
+  tmpDirs.push(dir)
+  return dir
+}
+
+function write(root: string, rel: string, body: string): void {
+  const full = path.join(root, rel)
+  fs.mkdirSync(path.dirname(full), { recursive: true })
+  fs.writeFileSync(full, body, "utf8")
+}
+
+function doc(marker: string, extra = ""): string {
+  return `# ARCHITECTURE\n\n## システム概要\n\n本文の目印 ${marker}。\n${extra}`
+}
+
+/** ルートの文書・pkg と pkg/sub のフォルダの文書を持つ一時プロジェクト。 */
+function project(): string {
+  const root = mkTmp("metatron-folder-")
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: {
+        architecture: ["pkg/ARCHITECTURE.md", "pkg/sub/ARCHITECTURE.md"]
+      }
+    })
+  )
+  write(root, "ARCHITECTURE.md", doc("ROOT-BODY"))
+  write(root, "pkg/ARCHITECTURE.md", doc("PKG-BODY"))
+  write(root, "pkg/sub/ARCHITECTURE.md", doc("SUB-BODY"))
+  return root
+}
+
+interface Input {
+  event?: string
+  tool_name?: string
+  tool_input?: Record<string, unknown>
+  session_id?: string
+  agent_id?: string
+  agent_type?: string
+}
+
+function run(root: string, data: string, input: Input): string | null {
+  const env = { ...process.env, CLAUDE_PLUGIN_DATA: data }
+  const event = input.event ?? "PreToolUse"
+  const out = runTs(HOOK, [event], {
+    cwd: root,
+    env,
+    input: JSON.stringify({
+      cwd: root,
+      hook_event_name: event,
+      session_id: input.session_id ?? "s1",
+      ...input
+    })
+  })
+  if (out.trim() === "") return null
+  const parsed = JSON.parse(out) as {
+    hookSpecificOutput: { hookEventName: string; additionalContext: string }
+  }
+  expect(parsed.hookSpecificOutput.hookEventName).toBe("PreToolUse")
+  return parsed.hookSpecificOutput.additionalContext
+}
+
+function read(file: string): Input {
+  return { tool_name: "Read", tool_input: { file_path: file } }
+}
+
+test("F1: フォルダの中のファイルを扱うと、外側から内側の順にフォルダの文書を載せ、ルートの文書は載せない", () => {
+  const root = project()
+  const data = mkTmp("metatron-folder-data-")
+  const content = run(root, data, read(path.join(root, "pkg/sub/a.ts")))
+  expect(content).not.toBeNull()
+  const text = String(content)
+  expect(text).toContain("PKG-BODY")
+  expect(text).toContain("SUB-BODY")
+  expect(text.indexOf("PKG-BODY")).toBeLessThan(text.indexOf("SUB-BODY"))
+  expect(text).not.toContain("ROOT-BODY")
+})
+
+test("F2: フォルダの外のファイル・パスの無い入力では何も出さない", () => {
+  const root = project()
+  const data = mkTmp("metatron-folder-data-")
+  expect(run(root, data, read(path.join(root, "src/a.ts")))).toBeNull()
+  expect(run(root, data, read(path.join(root, "pkgx/a.ts")))).toBeNull()
+  expect(run(root, data, { tool_name: "Read", tool_input: {} })).toBeNull()
+})
+
+test("F3: 同じ文書は会話ごとに 1 回だけ載せ、メインセッションとサブエージェントは別に数える", () => {
+  const root = project()
+  const data = mkTmp("metatron-folder-data-")
+  const file = path.join(root, "pkg/a.ts")
+  expect(run(root, data, read(file))).toContain("PKG-BODY")
+  expect(run(root, data, read(file))).toBeNull()
+  // 相対パスの指定と Edit・NotebookEdit も同じ文書として数える。
+  expect(
+    run(root, data, {
+      tool_name: "Edit",
+      tool_input: { file_path: "pkg/b.ts" }
+    })
+  ).toBeNull()
+  // 内側の文書だけがまだなら、それだけを載せる。
+  const inner = run(root, data, {
+    tool_name: "NotebookEdit",
+    tool_input: { notebook_path: path.join(root, "pkg/sub/n.ipynb") }
+  })
+  expect(inner).toContain("SUB-BODY")
+  expect(inner).not.toContain("PKG-BODY")
+
+  expect(run(root, data, { ...read(file), agent_id: "agent-1" })).toContain(
+    "PKG-BODY"
+  )
+  expect(run(root, data, { ...read(file), session_id: "s2" })).toContain(
+    "PKG-BODY"
+  )
+})
+
+test("F4: PostCompact と SessionStart の clear・compact の後は、その会話にもう一度載せる", () => {
+  const root = project()
+  const data = mkTmp("metatron-folder-data-")
+  const file = path.join(root, "pkg/a.ts")
+  run(root, data, read(file))
+  run(root, data, { ...read(file), agent_id: "agent-1" })
+
+  expect(run(root, data, { event: "PostCompact" })).toBeNull()
+  expect(run(root, data, read(file))).toContain("PKG-BODY")
+  // 圧縮したのはメインセッションだけなので、サブエージェントの記録は残る。
+  expect(run(root, data, { ...read(file), agent_id: "agent-1" })).toBeNull()
+
+  run(root, data, { event: "PostCompact", agent_id: "agent-1" })
+  expect(run(root, data, { ...read(file), agent_id: "agent-1" })).toContain(
+    "PKG-BODY"
+  )
+
+  expect(run(root, data, { event: "SessionStart" })).toBeNull()
+  expect(run(root, data, read(file))).toContain("PKG-BODY")
+})
+
+test("F5: 文書が上限を超えるときは縮退し、複数の文書を載せても上限に収める", () => {
+  const root = project()
+  const data = mkTmp("metatron-folder-data-")
+  const long = `${"長い本文の行です。".repeat(20)}\n`.repeat(80)
+  write(
+    root,
+    "pkg/ARCHITECTURE.md",
+    doc("PKG-BODY", `\n## テスト方針\n\n${long}`)
+  )
+  write(
+    root,
+    "pkg/sub/ARCHITECTURE.md",
+    doc("SUB-BODY", `\n## テスト方針\n\n${long}`)
+  )
+  const content = String(run(root, data, read(path.join(root, "pkg/sub/a.ts"))))
+  expect(content.length).toBeLessThanOrEqual(PLATFORM_MAX_CHARS)
+  expect(content).toContain("pkg/ARCHITECTURE.md")
+  expect(content).toContain("pkg/sub/ARCHITECTURE.md")
+  expect(content).toContain(
+    `全文は ${path.join(root, "pkg/ARCHITECTURE.md")} を Read する`
+  )
+})
+
+test("F6: データ領域が無いときも扱うたびに注入し、空の文書と無い文書は載せない", () => {
+  const root = project()
+  write(root, "pkg/sub/ARCHITECTURE.md", "  \n")
+  const env = { ...process.env }
+  delete env.CLAUDE_PLUGIN_DATA
+  const once = (file: string): string =>
+    runTs(HOOK, ["PreToolUse"], {
+      cwd: root,
+      env,
+      input: JSON.stringify({ cwd: root, session_id: "s1", ...read(file) })
+    })
+  const sub = path.join(root, "pkg/sub/a.ts")
+  expect(once(sub)).toContain("PKG-BODY")
+  expect(once(sub)).toContain("PKG-BODY")
+  expect(once(sub)).not.toContain("SUB-BODY")
+
+  fs.rmSync(path.join(root, "pkg/ARCHITECTURE.md"))
+  expect(once(sub).trim()).toBe("")
+})
+
+test("F7: 記録はフォルダの名前の文字によらず文書ごとに分かれ、別のルートの同じ相対パスも別に数える", () => {
+  const root = mkTmp("metatron-folder-")
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: {
+        architecture: [
+          "設計/ARCHITECTURE.md",
+          "実装/ARCHITECTURE.md",
+          "a/b/ARCHITECTURE.md",
+          "a_b/ARCHITECTURE.md"
+        ]
+      }
+    })
+  )
+  write(root, "設計/ARCHITECTURE.md", doc("DESIGN-BODY"))
+  write(root, "実装/ARCHITECTURE.md", doc("IMPL-BODY"))
+  write(root, "a/b/ARCHITECTURE.md", doc("AB-BODY"))
+  write(root, "a_b/ARCHITECTURE.md", doc("A_B-BODY"))
+  const data = mkTmp("metatron-folder-data-")
+  expect(run(root, data, read(path.join(root, "設計/x.md")))).toContain(
+    "DESIGN-BODY"
+  )
+  expect(run(root, data, read(path.join(root, "実装/x.md")))).toContain(
+    "IMPL-BODY"
+  )
+  expect(run(root, data, read(path.join(root, "a/b/x.md")))).toContain(
+    "AB-BODY"
+  )
+  expect(run(root, data, read(path.join(root, "a_b/x.md")))).toContain(
+    "A_B-BODY"
+  )
+
+  const other = project()
+  const first = project()
+  expect(run(first, data, read(path.join(first, "pkg/x.ts")))).toContain(
+    "PKG-BODY"
+  )
+  expect(run(other, data, read(path.join(other, "pkg/x.ts")))).toContain(
+    "PKG-BODY"
+  )
+})
+
+test("F8: シンボリックリンクを経由したパスも実体のフォルダで判定する", () => {
+  const root = project()
+  const data = mkTmp("metatron-folder-data-")
+  fs.symlinkSync(path.join(root, "pkg"), path.join(root, "alias"))
+  expect(run(root, data, read(path.join(root, "alias/x.ts")))).toContain(
+    "PKG-BODY"
+  )
+
+  const link = path.join(mkTmp("metatron-folder-link-"), "link")
+  fs.symlinkSync(root, link)
+  const viaLink = runTs(HOOK, ["PreToolUse"], {
+    cwd: root,
+    env: { ...process.env, CLAUDE_PLUGIN_DATA: mkTmp("metatron-folder-data-") },
+    input: JSON.stringify({
+      cwd: link,
+      session_id: "s1",
+      ...read("pkg/sub/new.ts")
+    })
+  })
+  expect(viaLink).toContain("PKG-BODY")
+  expect(viaLink).toContain("SUB-BODY")
+})
+
+test("F9: 名前が .. で始まるファイルはフォルダの中として扱い、文書そのものは対象にしない", () => {
+  const root = project()
+  const data = mkTmp("metatron-folder-data-")
+  const self = run(root, data, read(path.join(root, "pkg/ARCHITECTURE.md")))
+  expect(String(self)).not.toContain("PKG-BODY")
+  expect(run(root, data, read(path.join(root, "pkg/..env")))).toContain(
+    "PKG-BODY"
+  )
+})
+
+test("F10: injection.excludeAgentTypes に挙げたサブエージェントには注入しない", () => {
+  const root = project()
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] },
+      injection: { excludeAgentTypes: ["recorder"] }
+    })
+  )
+  const data = mkTmp("metatron-folder-data-")
+  const file = path.join(root, "pkg/x.ts")
+  const input = { ...read(file), agent_id: "a1" }
+  expect(
+    run(root, data, { ...input, agent_type: "recorder" } as Input)
+  ).toBeNull()
+  expect(
+    run(root, data, { ...input, agent_type: "worker" } as Input)
+  ).toContain("PKG-BODY")
+})
+
+test("F11: 挙げたフォルダがシンボリックリンクでも、リンクと実体のどちらのパスでも注入する", () => {
+  const root = mkTmp("metatron-folder-")
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+    })
+  )
+  write(root, "real-pkg/ARCHITECTURE.md", doc("PKG-BODY"))
+  fs.symlinkSync(path.join(root, "real-pkg"), path.join(root, "pkg"))
+  expect(
+    run(root, mkTmp("metatron-folder-data-"), read(path.join(root, "pkg/a.ts")))
+  ).toContain("PKG-BODY")
+  expect(
+    run(
+      root,
+      mkTmp("metatron-folder-data-"),
+      read(path.join(root, "real-pkg/a.ts"))
+    )
+  ).toContain("PKG-BODY")
+})
+
+test("F12: 全文のまま合計が上限に収まるときは、どの文書も縮めない", () => {
+  const root = project()
+  const data = mkTmp("metatron-folder-data-")
+  const body = `${"内側の本文の行です。".repeat(30)}\n`.repeat(20)
+  write(
+    root,
+    "pkg/sub/ARCHITECTURE.md",
+    doc("SUB-BODY", `\n## テスト方針\n\n${body}TAIL-MARK\n`)
+  )
+  const content = String(run(root, data, read(path.join(root, "pkg/sub/a.ts"))))
+  expect(content.length).toBeGreaterThan(PLATFORM_MAX_CHARS / 2)
+  expect(content.length).toBeLessThanOrEqual(PLATFORM_MAX_CHARS)
+  expect(content).toContain("PKG-BODY")
+  expect(content).toContain("TAIL-MARK")
+})
+
+test("F13: claude --agent で起動したメインセッションは、agent_type が除外一覧にあっても外さない", () => {
+  const root = project()
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] },
+      injection: { excludeAgentTypes: ["recorder"] }
+    })
+  )
+  const data = mkTmp("metatron-folder-data-")
+  expect(
+    run(root, data, {
+      ...read(path.join(root, "pkg/x.ts")),
+      agent_type: "recorder"
+    })
+  ).toContain("PKG-BODY")
+})
