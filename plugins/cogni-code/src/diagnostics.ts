@@ -277,9 +277,9 @@ export class Diagnostics {
     let method = this.pick(server)
     if (!first) return method
     // 動的な登録は、initialized の後に届く。到着を知らせる通知は無いので、繰り返し調べる
-    const deadline = Date.now() + this.timings.registrationMs
-    while (method === "push" && Date.now() < deadline) {
-      await delay(Math.min(POLL_MS, Math.max(0, deadline - Date.now())))
+    const deadline = performance.now() + this.timings.registrationMs
+    while (method === "push" && performance.now() < deadline) {
+      await delay(Math.min(POLL_MS, Math.max(0, deadline - performance.now())))
       method = this.pick(server)
     }
     return method
@@ -325,20 +325,20 @@ export class Diagnostics {
       }
     }
     if (!doc.sync.opened) return { method, ready: true }
-    const began = Date.now()
+    const began = performance.now()
     const deadline =
       began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs))
     try {
       while (!doc.server.published(doc.file)) {
         if (doc.server.hasExited) throw new ServerExitedError(doc.server.name)
-        const rest = deadline - Date.now()
+        const rest = deadline - performance.now()
         if (rest <= 0) return { method, ready: false }
         await doc.server.waitForPublish(rest)
         if (doc.server.hasExited) throw new ServerExitedError(doc.server.name)
       }
       return { method, ready: true }
     } finally {
-      budget.remainingMs -= Date.now() - began
+      budget.remainingMs -= performance.now() - began
     }
   }
 
@@ -432,7 +432,7 @@ export class Diagnostics {
     budget: PushBudget,
     reopened: boolean
   ): Promise<Published | undefined> {
-    const began = Date.now()
+    const began = performance.now()
     const deadline =
       began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs))
     try {
@@ -442,7 +442,7 @@ export class Diagnostics {
       while (!found) {
         // 終了した言語サーバーからは、通知が届かない。上限まで待たない
         if (doc.server.hasExited) throw new ServerExitedError(doc.server.name)
-        const rest = deadline - Date.now()
+        const rest = deadline - performance.now()
         if (rest <= 0) return undefined
         await doc.server.waitForPublish(rest)
         // 終了した言語サーバーを、上限まで待たない
@@ -451,21 +451,21 @@ export class Diagnostics {
       }
       // 採った後も、しばらくは後続の通知を待ち、最後に届いたものを返す
       const settleEnd = Math.min(
-        Date.now() + this.timings.pushSettleMs,
+        performance.now() + this.timings.pushSettleMs,
         deadline
       )
       // 終了した言語サーバーからは、後続が届かない。待たずに、受け取り済みの、今の内容に対する通知を返す
       for (
-        let rest = settleEnd - Date.now();
+        let rest = settleEnd - performance.now();
         rest > 0 && !doc.server.hasExited;
       ) {
         await doc.server.waitForPublish(rest)
         found = this.accepted(doc) ?? found
-        rest = settleEnd - Date.now()
+        rest = settleEnd - performance.now()
       }
       return found
     } finally {
-      budget.remainingMs -= Date.now() - began
+      budget.remainingMs -= performance.now() - began
     }
   }
 

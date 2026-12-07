@@ -211,6 +211,7 @@ export class Context {
       candidates,
       async (server, skipped) => {
         const firstCall = this.firstCalls.get(server)
+        // ファイルの更新の時刻と比べるので、補正されない時計でなく、時刻で持つ
         if (firstCall === undefined) this.firstCalls.set(server, Date.now())
         // 順番が来てから読む。待っている間の変更を取りこぼさない
         // BOM は除かない。UTF-8 として不正なバイトは U+FFFD になる
@@ -281,7 +282,10 @@ export class Context {
           // 同時の起動では、先に取った状態を残す。後の状態で上書きすると、基準が起動より後ろにずれる。
           // 起動の上限より古い保留は、起動に失敗した候補の残りなので、取り直す
           const pending = this.pendingBaselines.get(key)
-          if (pending && Date.now() - pending.at < this.timings.startupMs)
+          if (
+            pending &&
+            performance.now() - pending.at < this.timings.startupMs
+          )
             return
           const snapshot = await takeSnapshot(
             workspace.root,
@@ -291,7 +295,7 @@ export class Context {
           const placed = this.pendingBaselines.get(key)
           if (placed && placed !== pending) return
           if (snapshot)
-            this.pendingBaselines.set(key, { snapshot, at: Date.now() })
+            this.pendingBaselines.set(key, { snapshot, at: performance.now() })
           else this.pendingBaselines.delete(key)
         },
         // 言語サーバーを得た時点で、文書の情報を持つ。順番を待つ間に失敗しても、見出しを付けられる
