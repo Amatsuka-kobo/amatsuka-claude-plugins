@@ -200,9 +200,11 @@ function architectureReason(
       `${hit} は paths.architecture に挙げたフォルダごとの ARCHITECTURE で、metatron の管理下にあり直接編集できません。`,
       config.migrationCandidates.includes(hit)
         ? `ルートの ARCHITECTURE.md がまだ無いので、${hit} は正本へ移す候補です。/metatron:update でルートの ARCHITECTURE.md へ移してください。`
-        : fs.existsSync(path.join(config.docRoot, hit))
-          ? `${SKILL_LINE} 対象の文書には ${hit} を選び、CLI には --architecture ${quoted} を渡します。`
-          : `まだ無いときは /metatron:init で ${hit} を対象にして作成してください。CLI には --architecture ${quoted} を渡します。`,
+        : !fs.existsSync(config.architecturePath)
+          ? `ルートの ARCHITECTURE.md がまだ無いので、${hit} は作れません。先にルートの ARCHITECTURE.md を用意してください(移す候補があれば /metatron:update、無ければ /metatron:init)。`
+          : fs.existsSync(path.join(config.docRoot, hit))
+            ? `${SKILL_LINE} 対象の文書には ${hit} を選び、CLI には --architecture ${quoted} を渡します。`
+            : `まだ無いときは /metatron:init で ${hit} を対象にして作成してください。CLI には --architecture ${quoted} を渡します。`,
       cliLine
     ].join("\n")
   }

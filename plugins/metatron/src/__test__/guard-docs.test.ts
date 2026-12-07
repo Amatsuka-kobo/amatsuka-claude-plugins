@@ -576,6 +576,13 @@ test("D26: 正本と paths.architecture に挙げた文書を守り、挙げて�
   expect(candidate?.permissionDecision).toBe("deny")
   expect(candidate?.permissionDecisionReason).toContain("正本へ移す候補")
   expect(candidate?.permissionDecisionReason).not.toContain(SKILL_LINE)
+  // ルートの文書もフォルダの文書も無いときは、先にルートの文書を用意するよう案内する。
+  fs.rmSync(folderPath)
+  const noRoot = write(root, folderPath)
+  expect(noRoot?.permissionDecision).toBe("deny")
+  expect(noRoot?.permissionDecisionReason).toContain(
+    "先にルートの ARCHITECTURE.md を用意"
+  )
   expect(write(root, path.join(root, "docs/ARCHITECTURE.md"))).toBe(null)
 
   // 設定が無くても正本は守る。
