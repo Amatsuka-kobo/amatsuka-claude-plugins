@@ -102,7 +102,7 @@ AI による上記文書への書き込み口を CLI に一本化し、書式の
 
 `/metatron:init` でコードベース解析を行い、ルートに ARCHITECTURE.md を生成します。
 
-`/metatron:update` は現行コードとの乖離を検出して更新します。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。0.6 までの配置(`docs/ARCHITECTURE.md` や `paths.architecture` で指定した場所)の文書はルートへ移し、`CLAUDE.md` に残った `@ARCHITECTURE.md` の行は消します。
+`/metatron:update` は現行コードとの乖離を検出して更新します。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。0.6 までの配置(`docs/ARCHITECTURE.md` や `paths.architecture` で指定した場所)の文書は、ルートに正本が無ければルートへ移し、正本があればフォルダの文書として残すか正本にまとめるかを選ばせます。`CLAUDE.md` に残った ARCHITECTURE の文書を指す @行は消します。
 
 コードベースの解析と乖離の検出は、`.gitignore` などで git の ignore に当たるファイルとディレクトリを走査しません。
 

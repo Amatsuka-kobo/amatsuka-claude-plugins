@@ -189,7 +189,9 @@ ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.m
 - `docs/ARCHITECTURE.md` があり、`paths.architecture` に挙げていない。`docs/` のフォルダの文書として残すなら、`paths.architecture` に挙げます。
 - ルートに `ARCHITECTURE.md` が無く、`paths.architecture` に挙げた文書がある(0.6.3 までに独自のパスを正本にしていた構成)。
 
-`/metatron:update` は、ルートに正本が無いときは承認を得てから候補の文書を `ARCHITECTURE.md` へ移し、`paths.architecture` に挙げていたならそこから外します。ルートに正本があるのに残った文書は、フォルダの文書として `paths.architecture` に挙げるか、正本にまとめてから消すかを選ばせます。
+`/metatron:update` は、ルートに正本が無いときは承認を得てから候補の文書を `ARCHITECTURE.md` へ移し、`paths.architecture` に挙げていたならそこから外します。ルートに正本があるのに残った文書は、フォルダの文書として `paths.architecture` に挙げるか、正本にまとめてから消すかを選ばせます。`CLAUDE.md` に残った、ARCHITECTURE の文書(旧既定・挙げた文書を含む)を指す @行も消します。
+
+### パスの書き方
 
 - パスは設定ファイルのある位置(git リポジトリルートにフォールバック)からの**相対パス**です。絶対パスとルート外へ出るパスは拒否され、その要素だけ無視します。ルートの外かどうかは字句で判定し、symlink の実体がルートの外でも拒否しません。
 - 環境変数によるパス指定はありません。共有資産の位置は、リポジトリにコミットされる場所で宣言します。

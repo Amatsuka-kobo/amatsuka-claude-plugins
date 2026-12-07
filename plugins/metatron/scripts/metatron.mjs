@@ -3295,6 +3295,9 @@ function toPosix3(value) {
 }
 function withoutFolder(raw, docRoot, target) {
   const parsed = JSON.parse(raw);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    return null;
+  if (parsed.version !== void 0 && parsed.version !== 1) return null;
   const paths = parsed.paths;
   if (typeof paths !== "object" || paths === null || Array.isArray(paths))
     return null;
@@ -3363,11 +3366,22 @@ function runMoveArchitecture(ctx) {
     nextConfig = null;
   }
   try {
-    fs8.renameSync(source, config.architecturePath);
+    fs8.copyFileSync(source, config.architecturePath, fs8.constants.COPYFILE_EXCL);
   } catch (error) {
     emitWriteFailure(command, "write_failed", messageOf(error), {
       written: false
     });
+    return;
+  }
+  try {
+    fs8.unlinkSync(source);
+  } catch (error) {
+    emitWriteFailure(
+      command,
+      "source_remove_failed",
+      `\u6587\u66F8\u306F ${config.architectureRelative} \u3078\u5199\u3057\u307E\u3057\u305F\u304C\u3001\u5143\u306E ${fromRelative} \u3092\u6D88\u305B\u307E\u305B\u3093\u3067\u3057\u305F: ${messageOf(error)}`,
+      { written: true, from: fromRelative, to: config.architectureRelative }
+    );
     return;
   }
   let configUpdated = false;
@@ -3385,13 +3399,14 @@ function runMoveArchitecture(ctx) {
       return;
     }
   }
+  const after = loadConfig(ctx.cwd);
   emitResult(command, {
     ok: true,
     written: true,
     from: fromRelative,
     to: config.architectureRelative,
     configUpdated,
-    warnings: config.warnings
+    warnings: after.warnings
   });
 }
 

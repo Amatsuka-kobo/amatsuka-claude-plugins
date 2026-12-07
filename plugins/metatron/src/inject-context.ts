@@ -33,7 +33,11 @@ import {
   scanFences
 } from "./lib/architecture.js"
 import { existingMentions } from "./lib/claude-md.js"
-import { loadConfig, type ResolvedConfig } from "./lib/config.js"
+import {
+  LEGACY_ARCHITECTURE_PATH,
+  loadConfig,
+  type ResolvedConfig
+} from "./lib/config.js"
 import { injectContext } from "./lib/emit.js"
 
 /** Claude Code が additionalContext に課す上限。超えると本文の代わりにファイルパスが渡る。 */
@@ -142,13 +146,28 @@ function migrationLines(
       "metatron.config.json が無く、codiel が metatron の利用を判定できない。/metatron:update で作る。"
     )
   }
-  // 本文はこの hook が注入するので、CLAUDE.md の @メンションが残ると二重に読み込まれる。
-  if (existingMentions(config.docRoot).has(config.architectureRelative)) {
-    const line = `CLAUDE.md に @${config.architectureRelative} が残っており、本文が二重に読み込まれる。/metatron:update で消す。`
+  // 本文はこの hook が注入するので、正本を指す @行が残ると二重に読み込まれる。0.6 までの
+  // link-claude-md は旧既定や独自パスを指す行を書いたので、それらと移す候補・挙げた文書も探す。
+  const stale = staleMentions(config)
+  if (stale.length > 0) {
+    const line = `CLAUDE.md に ${stale.map((rel) => `@${rel}`).join("・")} が残っている。本文は hook が注入するので、/metatron:update で消す。`
     lines.push(line)
     screen.push(line)
   }
   return { lines, screen }
+}
+
+// CLAUDE.md に残った、ARCHITECTURE の文書を指す @行の相対パス。
+function staleMentions(config: ResolvedConfig): string[] {
+  const targets = new Set([
+    config.architectureRelative,
+    LEGACY_ARCHITECTURE_PATH,
+    ...config.migrationCandidates,
+    ...config.folderArchitecturePaths.map((p) =>
+      path.relative(config.docRoot, p).split(path.sep).join("/")
+    )
+  ])
+  return [...existingMentions(config.docRoot)].filter((rel) => targets.has(rel))
 }
 
 // ---------------------------------------------------------------------------

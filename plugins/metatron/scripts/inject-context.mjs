@@ -165,7 +165,7 @@ function readOrNull(filePath) {
 }
 function mentions(text) {
   const found = /* @__PURE__ */ new Set();
-  const withoutComments = text.replace(/^﻿/, "").replace(/`[^`\n]*`|<!--[\s\S]*?-->/g, (m) => m[0] === "`" ? m : " ");
+  const withoutComments = text.replace(/^\uFEFF/, "").replace(/`[^`\n]*`|<!--[\s\S]*?-->/g, (m) => m[0] === "`" ? m : " ");
   let fence = null;
   for (const line of withoutComments.split(/\r?\n/)) {
     const marker = /^\s*(`{3,}|~{3,})/.exec(line);
@@ -543,12 +543,24 @@ function migrationLines(config, hasArchitecture) {
       "metatron.config.json \u304C\u7121\u304F\u3001codiel \u304C metatron \u306E\u5229\u7528\u3092\u5224\u5B9A\u3067\u304D\u306A\u3044\u3002/metatron:update \u3067\u4F5C\u308B\u3002"
     );
   }
-  if (existingMentions(config.docRoot).has(config.architectureRelative)) {
-    const line = `CLAUDE.md \u306B @${config.architectureRelative} \u304C\u6B8B\u3063\u3066\u304A\u308A\u3001\u672C\u6587\u304C\u4E8C\u91CD\u306B\u8AAD\u307F\u8FBC\u307E\u308C\u308B\u3002/metatron:update \u3067\u6D88\u3059\u3002`;
+  const stale = staleMentions(config);
+  if (stale.length > 0) {
+    const line = `CLAUDE.md \u306B ${stale.map((rel) => `@${rel}`).join("\u30FB")} \u304C\u6B8B\u3063\u3066\u3044\u308B\u3002\u672C\u6587\u306F hook \u304C\u6CE8\u5165\u3059\u308B\u306E\u3067\u3001/metatron:update \u3067\u6D88\u3059\u3002`;
     lines.push(line);
     screen.push(line);
   }
   return { lines, screen };
+}
+function staleMentions(config) {
+  const targets = /* @__PURE__ */ new Set([
+    config.architectureRelative,
+    LEGACY_ARCHITECTURE_PATH,
+    ...config.migrationCandidates,
+    ...config.folderArchitecturePaths.map(
+      (p) => path3.relative(config.docRoot, p).split(path3.sep).join("/")
+    )
+  ]);
+  return [...existingMentions(config.docRoot)].filter((rel) => targets.has(rel));
 }
 function toLf(text) {
   return text.replace(/\r\n/g, "\n");

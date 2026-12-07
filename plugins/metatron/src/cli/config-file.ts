@@ -74,6 +74,10 @@ function withoutFolder(
   target: string
 ): string | null {
   const parsed = JSON.parse(raw) as Record<string, unknown>
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    return null
+  // 未知の version の設定は読めないものとして扱う(契約 §2)。書き換えずに残す。
+  if (parsed.version !== undefined && parsed.version !== 1) return null
   const paths = parsed.paths as Record<string, unknown> | undefined
   if (typeof paths !== "object" || paths === null || Array.isArray(paths))
     return null
@@ -146,12 +150,25 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
     // 設定が壊れていれば書き換えない。移動だけを行う。
     nextConfig = null
   }
+  // 実体の中身を正本へ写してから元を消す。rename だと相対パスの symlink がリンクのまま移って切れる。
+  // COPYFILE_EXCL で、確かめた後に正本が作られていても上書きしない。
   try {
-    fs.renameSync(source, config.architecturePath)
+    fs.copyFileSync(source, config.architecturePath, fs.constants.COPYFILE_EXCL)
   } catch (error) {
     emitWriteFailure(command, "write_failed", messageOf(error), {
       written: false
     })
+    return
+  }
+  try {
+    fs.unlinkSync(source)
+  } catch (error) {
+    emitWriteFailure(
+      command,
+      "source_remove_failed",
+      `文書は ${config.architectureRelative} へ写しましたが、元の ${fromRelative} を消せませんでした: ${messageOf(error)}`,
+      { written: true, from: fromRelative, to: config.architectureRelative }
+    )
     return
   }
   let configUpdated = false
@@ -169,12 +186,14 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
       return
     }
   }
+  // 移す前の移動の警告を返さないよう、移した後の設定で警告を取り直す。
+  const after = loadConfig(ctx.cwd)
   emitResult(command, {
     ok: true,
     written: true,
     from: fromRelative,
     to: config.architectureRelative,
     configUpdated,
-    warnings: config.warnings
+    warnings: after.warnings
   })
 }

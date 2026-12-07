@@ -64,7 +64,9 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 - 候補が 1 件のときは、移す元と移す先(`architecture.relative`)を示して承認を得る。
 - 候補が 2 件以上のときは、どれを正本にするかをユーザーに選ばせる。選ばれなかった候補は移さない。
 - 承認を得てから `move-architecture --from <候補>` を実行し、`get config` を実行し直す。
-- 否認されたときは、正本が無いので更新を続けられないことを報告して終える。
+- `config_write_failed` か `source_remove_failed` で終わったときは、文書は正本へ移っている。やり直さずに手順 2 へ進み、残った `paths.architecture` の要素か元の文書を手順 12 で扱う。
+- `write_failed` で終わったときは、文書は移っていない。出力の `message` を示して終える。
+- 移さないと決まったときは、正本を新しく起こすかを尋ねる。起こすときは `/metatron:init` を案内し、起こさないときは正本が無いので更新を続けられないことを報告して終える。
 
 ## 2. 乖離の検出
 
@@ -97,7 +99,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 - 旧見出しの本文に当たる候補は、別の候補にせず「旧構成の移行」に合流させ、手順 11 の a で移し先のセクションに反映する。移行が選ばれなかったときは、反映できなかった候補として手順 13 で報告する。
 - 依頼された変更が旧見出しの本文に当たるときは、旧見出しには書けないため、「旧構成の移行」も依頼されたものとして扱う。手順 4 で移行を選び直させず、手順 11 の a で依頼された変更を移し先のセクションに反映する。
 - 次のどれかがあれば、「配置の移行」を 1 件の候補に加え、当たったものを併記する。
-  - docRoot の `CLAUDE.md` と `.claude/CLAUDE.md` のコードの外にある、`architecture.relative` を指す `@<相対パス>` の行(`.claude/CLAUDE.md` の行は `../` を付けたパスで書かれている)。本文が二重に読み込まれるので消す。
+  - docRoot の `CLAUDE.md` と `.claude/CLAUDE.md` のコードの外にある、ARCHITECTURE の文書を指す `@<相対パス>` の行(`.claude/CLAUDE.md` の行は `../` を付けたパスで書かれている)。指す先は、`architecture.relative`・`docs/ARCHITECTURE.md`・`migrationCandidates`・`paths.architecture` に挙げた文書・手順 1 で移した元である。本文は hook が注入するので消す。
   - `get config` の `migrationCandidates` に残った文書。正本が既にあるので移せない。
   - `get config` の `configExists` が `false` であること。
 - これらは `diff-architecture` では検出されない。SessionStart の案内文が移行を促していても、ここで自分で確かめる。
@@ -216,13 +218,13 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 
 ## 12. 配置の移行
 
-手順 4 で配置の移行が選ばれたときだけ行う。手順 3 で当たったものごとに、承認を得てから行う。
+手順 4 で配置の移行が選ばれたときだけ行う。手順 3 で当たったものごとに、承認を得てから次の順で行う。
 
+- `metatron.config.json` が無いときは、最初に `init-config` を実行する。
 - CLAUDE.md の @行は、消す行とパスを示して承認を得てから、Edit でその行だけを消す。
-- 正本があるのに `migrationCandidates` に残った文書は、扱いをユーザーに選ばせる。
+- 正本があるのに `migrationCandidates` に残った文書は、手順 4 で扱いをユーザーに選ばせておく。
   - そのフォルダの文書として残すときは、`metatron.config.json` の `paths.architecture` に挙げる。追記する値を示して承認を得てから Edit で書き換える。
-  - 正本にまとめるときは、残したい内容を手順 5〜10 で正本に反映した後、元の文書の削除をユーザーに依頼する。
-- `metatron.config.json` が無いときは、`init-config` を実行する。
+  - 正本にまとめるときは、残したい内容を手順 4 で反映の候補に加えて手順 5〜10 で正本に書き込み、この手順で元の文書の削除をユーザーに依頼する。
 - 行ったことを手順 13 の報告に使う。
 
 ## 13. 報告

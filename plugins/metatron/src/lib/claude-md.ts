@@ -25,7 +25,7 @@ function readOrNull(filePath: string): string | null {
 function mentions(text: string): Set<string> {
   const found = new Set<string>()
   const withoutComments = text
-    .replace(/^﻿/, "")
+    .replace(/^\uFEFF/, "")
     // インラインコードの中の `<!--` は始まりにならないので、コードの範囲はそのまま残す。
     .replace(/`[^`\n]*`|<!--[\s\S]*?-->/g, (m) => (m[0] === "`" ? m : " "))
   let fence: { char: string; length: number } | null = null

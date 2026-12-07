@@ -176,11 +176,28 @@ test("I4: CLAUDE.md に @ARCHITECTURE.md が残っていれば、二重の読み
           ? "@ARCHITECTURE.md\n"
           : "@../ARCHITECTURE.md\n"
     })
-    const expected =
-      "CLAUDE.md に @ARCHITECTURE.md が残っており、本文が二重に読み込まれる。"
+    const expected = "CLAUDE.md に @ARCHITECTURE.md が残っている。"
     expect(mustInject(root), claudeMd).toContain(expected)
     expect(systemMessageOf(root), claudeMd).toContain(expected)
   }
+})
+
+test("I27: 0.6 までの @行(旧既定・挙げた文書)も残っていれば消すよう促し、無関係な @行は数えない", () => {
+  const root = project({
+    "ARCHITECTURE.md": ARCH,
+    "pkg/ARCHITECTURE.md": ARCH,
+    "CLAUDE.md": "@docs/ARCHITECTURE.md\n@pkg/ARCHITECTURE.md\n@docs/GUIDE.md\n"
+  })
+  write(
+    root,
+    "metatron.config.json",
+    '{"version":1,"paths":{"architecture":"pkg/ARCHITECTURE.md"}}'
+  )
+  const content = mustInject(root)
+  expect(content).toContain("@docs/ARCHITECTURE.md")
+  expect(content).toContain("@pkg/ARCHITECTURE.md")
+  expect(content).not.toContain("@docs/GUIDE.md")
+  expect(systemMessageOf(root)).toContain("@docs/ARCHITECTURE.md")
 })
 
 test("I10: 移行が要らなければ画面への表示は出さない(@メンションが無くてよい)", () => {

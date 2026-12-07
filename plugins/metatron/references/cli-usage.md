@@ -29,7 +29,7 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 - 読み取り系の `error: "not_created"` は「文書が未作成」という事実であって異常ではない。
 - 書き込み系は成功で exit 0、拒否・失敗で非 0 で終わる。理由は JSON の `error` に入る。
 - 非 0 は 1(内容の拒否)と 2(呼び出し方の誤り。サブコマンド不明・必須オプション欠落・入力を読めない)に分かれる。
-- 書き込み系が非 0 で終わったとき、対象ファイルは 1 バイトも変わっていない。書き込みの途中で失敗しても同じである。
+- 書き込み系が非 0 で終わったとき、対象ファイルは 1 バイトも変わっていない。書き込みの途中で失敗しても同じである。例外は `move-architecture` の `config_write_failed` と `source_remove_failed` で、このとき文書は正本へ写っている(`written: true`)。
 - ただし `commit-architecture` が `write_failed` で終わったとき、その staging は消費済みになっている。`stage-architecture` からやり直す。
 - `lock_timeout` が返ったときは、同じ文書へ書く別プロセスの完了を待って再実行する。ロックファイルを手で消さない。
 
@@ -42,7 +42,7 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 - Write ツールで書けばファイルの書き込みがシェルを通らず、CLI に渡るのはパス 1 個だけになる。
 - 置き場は OS の一時ディレクトリとする。CLI は読み取り後に削除しない。
 
-## 書き込み系の入力 JSON
+## 書き込み系の入力
 
 ### stage-architecture
 
@@ -80,8 +80,10 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 
 - 移せるのは `get config` の `migrationCandidates` に載った文書だけである。それ以外は `not_a_candidate` で拒否される。
 - 正本の `ARCHITECTURE.md` が既にあるときは `architecture_exists` で拒否される。中身を突き合わせて 1 つにまとめてから、移す元を消す。
-- 移した文書を `paths.architecture` に挙げていたときは、そこから外す。外した後に空になった `paths.architecture` と `paths` は消す。
-- 移した後に設定の書き換えだけが失敗したときは `config_write_failed` で終わる。このとき文書は移っている(`written: true`)。
+- 移す元の中身を正本へ写してから、元を消す。元が symlink のときはリンク先の中身を写す。
+- 移した文書を `paths.architecture` に挙げていたときは、そこから外す。外した後に空になった `paths.architecture` と `paths` は消す。未知の `version` の設定は書き換えない。
+- 写した後に元を消せなかったときは `source_remove_failed` で、設定の書き換えだけが失敗したときは `config_write_failed` で終わる。どちらも文書は正本へ写っている。`get config` を実行し直し、残った元の文書か `paths.architecture` の要素をユーザーに示す。
+- 成功の出力の `warnings` は、移した後の設定で取り直したものである。
 - 実行の前にユーザーの承認を得る。移す元と移す先を示してから実行する。
 
 ## stage から commit の 2 段階

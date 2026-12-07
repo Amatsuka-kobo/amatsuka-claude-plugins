@@ -12,7 +12,7 @@
     "should_trigger": true
   },
   {
-    "query": "`.claude/settings.json` の設定を変更する相談に見えますが、`plugins/*/dist/` を直接変更できない運用へ切り替えました。`harness-docs/ARCHITECTURE.md` の `## 禁止事項` と各領域の責務を、実装と突き合わせて見直し、必要な記述を更新してください。",
+    "query": "`.claude/settings.json` の設定を変更する相談に見えますが、`plugins/*/dist/` を直接変更できない運用へ切り替えました。`ARCHITECTURE.md` の `## 禁止事項` と各領域の責務を、実装と突き合わせて見直し、必要な記述を更新してください。",
     "should_trigger": true
   },
   {
@@ -32,7 +32,7 @@
     "should_trigger": true
   },
   {
-    "query": "このリポジトリにはまだアーキテクチャ文書が 1 枚もありません。コードベースを解析して `docs/ARCHITECTURE.md` を初めて作りたい。節ごとに確認させてください。",
+    "query": "このリポジトリにはまだアーキテクチャ文書が 1 枚もありません。コードベースを解析して `ARCHITECTURE.md` を初めて作りたい。節ごとに確認させてください。",
     "should_trigger": false
   },
   {
@@ -64,11 +64,19 @@
     "should_trigger": false
   },
   {
-    "query": "うちの `docs/ARCHITECTURE.md` はまだ `## レイヤー構造` と `## 保護パス` がある古い見出しのままです。中身は活かしつつ、今の metatron の見出しの構成へ移し替えてください。",
+    "query": "うちの `ARCHITECTURE.md` はまだ `## レイヤー構造` と `## 保護パス` がある古い見出しのままです。中身は活かしつつ、今の metatron の見出しの構成へ移し替えてください。",
     "should_trigger": true
   },
   {
     "query": "ARCHITECTURE が長くなってきて毎セッションの読み込みが重い。CLAUDE.md と同じことを書いている箇所や、package.json を見れば分かる表を洗い出して、削る案を出してほしい。",
+    "should_trigger": true
+  },
+  {
+    "query": "metatron を上げたら、セッションの冒頭で `docs/ARCHITECTURE.md` をルートの `ARCHITECTURE.md` へ移すよう警告が出るようになりました。中身はそのままでいいので、移行を進めてください。",
+    "should_trigger": true
+  },
+  {
+    "query": "CLAUDE.md に昔 metatron が足した `@docs/ARCHITECTURE.md` の行が残っていて、二重に読み込まれていると案内されます。アーキ文書の配置ごと今の方式に整えてください。",
     "should_trigger": true
   }
 ]

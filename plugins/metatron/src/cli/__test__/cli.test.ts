@@ -905,3 +905,38 @@ test("MV3: move-architecture は候補でないファイルと、正本が既に
   expect(noFlag.status).not.toBe(0)
   expect(noFlag.json).toMatchObject({ error: "invalid_option" })
 })
+
+test("MV4: 候補が symlink でも中身を正本へ写し、移した後は移動の警告を返さない", () => {
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  writeFile(root, "shared/arch.md", ARCHITECTURE)
+  fs.mkdirSync(path.join(root, "docs"), { recursive: true })
+  fs.symlinkSync("../shared/arch.md", path.join(root, "docs/ARCHITECTURE.md"))
+  const moved = runCli(
+    ["move-architecture", "--from", "docs/ARCHITECTURE.md"],
+    root
+  )
+  expect(moved.status).toBe(0)
+  expect(moved.json).toMatchObject({ warnings: [] })
+  const target = path.join(root, "ARCHITECTURE.md")
+  expect(fs.lstatSync(target).isSymbolicLink()).toBe(false)
+  expect(fs.readFileSync(target, "utf8")).toBe(ARCHITECTURE)
+  expect(fs.existsSync(path.join(root, "docs/ARCHITECTURE.md"))).toBe(false)
+})
+
+test("MV5: 未知の version の設定は書き換えない", () => {
+  const root = mkTmp()
+  const config =
+    '{"version":2,"paths":{"architecture":"docs/ARCHITECTURE.md"},"n":1.0}'
+  writeFile(root, "metatron.config.json", config)
+  writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE)
+  const moved = runCli(
+    ["move-architecture", "--from", "docs/ARCHITECTURE.md"],
+    root
+  )
+  expect(moved.status).toBe(0)
+  expect(moved.json).toMatchObject({ configUpdated: false })
+  expect(fs.readFileSync(path.join(root, "metatron.config.json"), "utf8")).toBe(
+    config
+  )
+})
