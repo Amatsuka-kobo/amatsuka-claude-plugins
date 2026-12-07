@@ -1,12 +1,23 @@
 {
-  "description": "metatron: SessionStart で CLI の絶対パス・更新の案内・指示の置き場を決めるスキルの案内を出し、PreToolUse で ARCHITECTURE への直接編集を拒否する",
+  "description": "metatron: SessionStart で案内と ARCHITECTURE の本文を、SubagentStart でサブエージェントへ本文を注入し、PreToolUse で ARCHITECTURE への直接編集を拒否する",
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs\" SessionStart",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs\" SubagentStart",
             "timeout": 10
           }
         ]

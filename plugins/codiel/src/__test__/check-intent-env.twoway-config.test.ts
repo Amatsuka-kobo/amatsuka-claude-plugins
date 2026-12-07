@@ -249,3 +249,20 @@ test("ケース 16f: 移動を促す警告の条件で 2 実装が揃う", () =>
   expectTwoWayMatch(directory, "同名のディレクトリ")
   expect(loadConfig(directory).warnings).toStrictEqual([])
 })
+
+test("ケース 16g: injection.excludeAgentTypes の検査で 2 実装の警告が揃う", () => {
+  for (const [label, excludeAgentTypes] of [
+    ["正しい一覧", ["Explore"]],
+    ["文字列", "Explore"],
+    ["空文字列を含む", ["Explore", ""]]
+  ] as const) {
+    const dir = gitRepo()
+    write(dir, "ARCHITECTURE.md", "# ARCHITECTURE\n")
+    write(
+      dir,
+      "metatron.config.json",
+      JSON.stringify({ version: 1, injection: { excludeAgentTypes } })
+    )
+    expectTwoWayMatch(dir, label)
+  }
+})
