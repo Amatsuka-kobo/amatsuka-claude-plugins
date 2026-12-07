@@ -22,7 +22,9 @@ Claude Code 本体はネイティブバイナリで配布され Node.js を同�
 
 ### `/metatron:init`
 
-対象プロジェクトの ARCHITECTURE をルートの `ARCHITECTURE.md` に初回生成します。フォルダの文書を作るときは、そのフォルダで Claude Code を起動して実行します。起動したフォルダに `metatron.config.json` が無ければ、そのフォルダを独立した docRoot にするかを尋ね、するときは設定ファイルを置いてそのフォルダの `ARCHITECTURE.md` を作ります。親の `paths.architecture` への登録は、親で `/metatron:update` を実行して行います。最後に、`metatron.config.json` が無ければ作ります。まず CLI の `scan` がコードベースの事実(パッケージマネージャ・依存・スクリプト・ディレクトリ構造など)を集め、その事実からセクションごとのドラフトを起草します。ドラフトは「こう読み取ったが合っているか」という形でセクション単位に確認し、確定後に差分を全文提示して承認を得てから書き込みます。コーディング規約・ブランチ運用・完了条件は ARCHITECTURE で扱わず、`CLAUDE.md` に書きます。init はこれらを起草しません。既存の ARCHITECTURE に旧見出しがあるときは、初回生成をせず `/metatron:update` を案内して終わります。
+対象プロジェクトの ARCHITECTURE をルートの `ARCHITECTURE.md` に初回生成します。最後に、`metatron.config.json` が無ければ作ります。まず CLI の `scan` がコードベースの事実(パッケージマネージャ・依存・スクリプト・ディレクトリ構造など)を集め、その事実からセクションごとのドラフトを起草します。ドラフトは「こう読み取ったが合っているか」という形でセクション単位に確認し、確定後に差分を全文提示して承認を得てから書き込みます。コーディング規約・ブランチ運用・完了条件は ARCHITECTURE で扱わず、`CLAUDE.md` に書きます。init はこれらを起草しません。既存の ARCHITECTURE に旧見出しがあるときは、初回生成をせず `/metatron:update` を案内して終わります。
+
+フォルダの文書を作るときは、そのフォルダで Claude Code を起動して実行します。起動したフォルダに `metatron.config.json` が無ければ、init はそのフォルダを独立した docRoot にするかを尋ねます。独立させると、設定ファイルを置いてそのフォルダの `ARCHITECTURE.md` を作ります。そのフォルダで起動したセッションには、親の文書は注入されません。親の `paths.architecture` への登録は、親で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しして頼みます。
 
 ### `/metatron:update`
 

@@ -554,6 +554,11 @@ test("D26: 正本と paths.architecture に挙げた文書を守り、挙げて�
   // まだ無いフォルダの文書はそのフォルダで起動する init へ、あるものは更新のスキルへ誘導し、CLI に渡す --architecture を添える。
   const folderPath = path.join(root, "packages/a/ARCHITECTURE.md")
   fs.writeFileSync(path.join(root, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
+  // フォルダも無いときは、フォルダ名を確かめるよう案内する。
+  expect(write(root, folderPath)?.permissionDecisionReason).toContain(
+    "packages/a/ がありません"
+  )
+  fs.mkdirSync(path.dirname(folderPath), { recursive: true })
   const missing = write(root, folderPath)
   expect(missing?.permissionDecision).toBe("deny")
   expect(missing?.permissionDecisionReason).toContain(
