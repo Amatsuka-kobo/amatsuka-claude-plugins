@@ -23,6 +23,7 @@ import {
   noteWarnings
 } from "./output.js"
 import { commandLine, INPUT_SCHEMAS, metatronCliPath } from "./paths.js"
+import { type ArchitectureTarget, resolveTarget } from "./target.js"
 
 export interface GetContext {
   flags: Record<string, string | true>
@@ -31,6 +32,20 @@ export interface GetContext {
 
 function configOf(cwd: string): ResolvedConfig {
   return loadConfig(cwd)
+}
+
+// 読み取りの経路なので、対象を受け付けないときも exit 0 で理由を返す。
+function targetOf(
+  command: string,
+  config: ResolvedConfig,
+  ctx: GetContext
+): ArchitectureTarget | null {
+  const result = resolveTarget(config, ctx.flags)
+  if (result.ok) return result.target
+  emitReadFailure(command, "unknown_architecture", result.message, {
+    warnings: config.warnings
+  })
+  return null
 }
 
 // ---------------------------------------------------------------------------
@@ -79,7 +94,9 @@ export function runGetConfig(ctx: GetContext): void {
 export function runGetArchitecture(ctx: GetContext): void {
   const command = "get architecture"
   const config = configOf(ctx.cwd)
-  const file = readDocument(config.architecturePath)
+  const target = targetOf(command, config, ctx)
+  if (target === null) return
+  const file = readDocument(target.path)
   const doc = parseArchitectureForRead(file.text)
   const warnings = [...config.warnings, ...file.warnings, ...doc.warnings]
   noteWarnings(warnings)
@@ -90,9 +107,9 @@ export function runGetArchitecture(ctx: GetContext): void {
     emitReadFailure(
       command,
       "not_created",
-      `${config.architecturePath} は未作成です。stage-architecture で新規作成の diff を取得できます。`,
+      `${target.path} は未作成です。stage-architecture で新規作成の diff を取得できます。`,
       {
-        path: config.architecturePath,
+        path: target.path,
         exists: false,
         section: section ?? null,
         warnings
@@ -107,9 +124,9 @@ export function runGetArchitecture(ctx: GetContext): void {
       emitReadFailure(
         command,
         "section_not_found",
-        `セクション「${section}」は ${config.architecturePath} にありません。`,
+        `セクション「${section}」は ${target.path} にありません。`,
         {
-          path: config.architecturePath,
+          path: target.path,
           exists: true,
           section,
           headings: doc.sections.map((s) => s.heading),
@@ -120,7 +137,7 @@ export function runGetArchitecture(ctx: GetContext): void {
     }
     emitResult(command, {
       ok: true,
-      path: config.architecturePath,
+      path: target.path,
       exists: true,
       section: {
         heading: found.heading,
@@ -140,7 +157,7 @@ export function runGetArchitecture(ctx: GetContext): void {
   }
   emitResult(command, {
     ok: true,
-    path: config.architecturePath,
+    path: target.path,
     exists: true,
     lineCount,
     lineLimit: ARCHITECTURE_LINE_LIMIT,
@@ -160,7 +177,9 @@ export function runGetArchitecture(ctx: GetContext): void {
 export function runGetDomains(ctx: GetContext): void {
   const command = "get domains"
   const config = configOf(ctx.cwd)
-  const file = readDocument(config.architecturePath)
+  const target = targetOf(command, config, ctx)
+  if (target === null) return
+  const file = readDocument(target.path)
   const result = extractDomains(file.text)
   const warnings = [...config.warnings, ...file.warnings, ...result.warnings]
   noteWarnings(warnings)
@@ -171,7 +190,7 @@ export function runGetDomains(ctx: GetContext): void {
       result.reason ?? "block_not_found",
       result.message ?? "ドメインマップを読めませんでした。",
       {
-        path: config.architecturePath,
+        path: target.path,
         exists: file.exists,
         reason: result.reason,
         domains: null,
@@ -183,7 +202,7 @@ export function runGetDomains(ctx: GetContext): void {
 
   emitResult(command, {
     ok: true,
-    path: config.architecturePath,
+    path: target.path,
     exists: file.exists,
     reason: null,
     domains: result.domains,

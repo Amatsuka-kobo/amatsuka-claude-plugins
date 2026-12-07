@@ -22,6 +22,7 @@ import {
   messageOf,
   noteWarnings
 } from "./output.js"
+import { resolveTarget } from "./target.js"
 
 export interface CommitContext {
   flags: Record<string, string | true>
@@ -60,6 +61,26 @@ function runCommit(ctx: CommitContext, spec: CommitSpec): void {
   }
 
   const targetPath = found.record.targetPath
+  // 書き込み先は staging が決める。--architecture を渡したときは、その文書と一致するかだけを確かめる。
+  if (ctx.flags.architecture !== undefined) {
+    const resolved = resolveTarget(config, ctx.flags)
+    const message = !resolved.ok
+      ? resolved.message
+      : resolved.target.path !== targetPath
+        ? `staging ${stagingId.trim()} の書き込み先は ${targetPath} で、--architecture の ${resolved.target.relative} と一致しません。`
+        : null
+    if (message !== null) {
+      emitWriteFailure(
+        command,
+        resolved.ok ? "architecture_mismatch" : "unknown_architecture",
+        message,
+        { written: false, stagingId: stagingId.trim(), path: targetPath },
+        EXIT_USAGE
+      )
+      return
+    }
+  }
+
   let result: CommitStagingResult
   try {
     result = withFileLock(targetPath, () =>

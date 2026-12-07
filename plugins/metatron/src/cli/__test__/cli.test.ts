@@ -989,3 +989,158 @@ test("IC2: 設定ファイルの場所に切れた symlink があれば、作れ
   expect(r.status).not.toBe(0)
   expect(r.json).toMatchObject({ error: "write_failed" })
 })
+
+// ---------------------------------------------------------------------------
+// --architecture: フォルダの文書を対象にする
+// ---------------------------------------------------------------------------
+
+const FOLDER_DOC = "pkg/ARCHITECTURE.md"
+
+/** ルートの文書と、paths.architecture に挙げたフォルダの文書を持つ一時プロジェクト。 */
+function folderProject(): string {
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    JSON.stringify({ version: 1, paths: { architecture: [FOLDER_DOC] } })
+  )
+  writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
+  writeFile(
+    root,
+    FOLDER_DOC,
+    "# ARCHITECTURE\n\n## システム概要\n\npkg の概要です。\n"
+  )
+  return root
+}
+
+test("AT1: get architecture と get domains は --architecture の文書を読み、省くとルートを読む", () => {
+  const root = folderProject()
+  const folder = runCli(
+    [
+      "get",
+      "architecture",
+      "--section",
+      "システム概要",
+      "--architecture",
+      FOLDER_DOC
+    ],
+    root
+  )
+  expect(folder.status).toBe(0)
+  expect(folder.json?.path).toBe(path.join(root, FOLDER_DOC))
+  expect(
+    String((folder.json?.section as { body?: string } | undefined)?.body).trim()
+  ).toBe("pkg の概要です。")
+
+  const rootDoc = runCli(["get", "architecture"], root)
+  expect(rootDoc.json?.path).toBe(path.join(root, "ARCHITECTURE.md"))
+
+  const domains = runCli(["get", "domains", "--architecture", FOLDER_DOC], root)
+  expect(domains.status).toBe(0)
+  expect(domains.json?.path).toBe(path.join(root, FOLDER_DOC))
+})
+
+test("AT2: 挙げていない文書は、読み取りでは exit 0、stage では exit 2 で拒否する", () => {
+  const root = folderProject()
+  writeFile(root, "other/ARCHITECTURE.md", "# ARCHITECTURE\n")
+  for (const args of [
+    ["get", "architecture"],
+    ["get", "domains"],
+    ["diff-architecture"]
+  ]) {
+    for (const value of [
+      "other/ARCHITECTURE.md",
+      path.join(root, FOLDER_DOC)
+    ]) {
+      const result = runCli([...args, "--architecture", value], root)
+      expect(result.status, args.join(" ")).toBe(0)
+      expect(result.json?.ok).toBe(false)
+      expect(result.json?.error).toBe("unknown_architecture")
+    }
+  }
+
+  const input = writeFile(
+    root,
+    "input.json",
+    JSON.stringify({ sections: [{ heading: "システム概要", body: "x" }] })
+  )
+  const before = snapshot([path.join(root, "other/ARCHITECTURE.md")])
+  const staged = runCli(
+    [
+      "stage-architecture",
+      "--input",
+      input,
+      "--architecture",
+      "other/ARCHITECTURE.md"
+    ],
+    root
+  )
+  expect(staged.status).toBe(2)
+  expect(staged.json?.error).toBe("unknown_architecture")
+  expectUnchanged(before)
+})
+
+test("AT3: stage と commit はフォルダの文書だけを書き換え、commit の --architecture は staging と照らす", () => {
+  const root = folderProject()
+  const input = writeFile(
+    root,
+    "input.json",
+    JSON.stringify({
+      sections: [{ heading: "システム概要", body: "新しい概要です。" }]
+    })
+  )
+  const rootBefore = snapshot([path.join(root, "ARCHITECTURE.md")])
+  const staged = runCli(
+    ["stage-architecture", "--input", input, "--architecture", FOLDER_DOC],
+    root
+  )
+  expect(staged.status).toBe(0)
+  expect(staged.json?.path).toBe(path.join(root, FOLDER_DOC))
+  expect(
+    String((staged.json?.diff as { unified?: string } | undefined)?.unified)
+  ).toContain(`--- ${FOLDER_DOC} (現行)`)
+  const stagingId = String(staged.json?.stagingId)
+
+  const mismatch = runCli(
+    [
+      "commit-architecture",
+      "--staging-id",
+      stagingId,
+      "--architecture",
+      "ARCHITECTURE.md"
+    ],
+    root
+  )
+  expect(mismatch.status).toBe(2)
+  expect(mismatch.json?.error).toBe("architecture_mismatch")
+
+  const committed = runCli(
+    [
+      "commit-architecture",
+      "--staging-id",
+      stagingId,
+      "--architecture",
+      FOLDER_DOC
+    ],
+    root
+  )
+  expect(committed.status).toBe(0)
+  expect(fs.readFileSync(path.join(root, FOLDER_DOC), "utf8")).toContain(
+    "新しい概要です。"
+  )
+  expectUnchanged(rootBefore)
+})
+
+test("AT4: diff-architecture はフォルダの文書をそのフォルダを基準に走査する", () => {
+  const root = folderProject()
+  writeFile(root, "pkg/src/index.ts", "export const a = 1\n")
+  const result = runCli(
+    ["diff-architecture", "--architecture", FOLDER_DOC],
+    root
+  )
+  expect(result.status).toBe(0)
+  expect(result.json?.root).toBe(path.join(root, "pkg"))
+  expect(
+    (result.json?.architecture as { path?: string } | undefined)?.path
+  ).toBe(path.join(root, FOLDER_DOC))
+})

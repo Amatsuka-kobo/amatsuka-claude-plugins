@@ -2995,6 +2995,50 @@ function readDocument(filePath) {
   }
 }
 
+// src/cli/target.ts
+import path6 from "node:path";
+function relativeOf(docRoot, p) {
+  return path6.relative(docRoot, p).split(path6.sep).join("/");
+}
+function acceptedTargets(config) {
+  return [
+    config.architectureRelative,
+    ...config.folderArchitecturePaths.map((p) => relativeOf(config.docRoot, p))
+  ];
+}
+function resolveTarget(config, flags) {
+  const root = {
+    path: config.architecturePath,
+    relative: config.architectureRelative,
+    baseDir: config.docRoot
+  };
+  if (flags.architecture === void 0) return { ok: true, target: root };
+  const raw = stringFlag(flags, "architecture")?.trim() ?? "";
+  const accepted = acceptedTargets(config).join(" / ");
+  if (raw === "" || path6.isAbsolute(raw)) {
+    return {
+      ok: false,
+      message: `--architecture \u306B\u306F docRoot \u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u53D7\u3051\u4ED8\u3051\u308B\u6587\u66F8: ${accepted}`
+    };
+  }
+  const resolved = path6.resolve(config.docRoot, raw);
+  if (resolved === config.architecturePath) return { ok: true, target: root };
+  if (config.folderArchitecturePaths.includes(resolved)) {
+    return {
+      ok: true,
+      target: {
+        path: resolved,
+        relative: relativeOf(config.docRoot, resolved),
+        baseDir: path6.dirname(resolved)
+      }
+    };
+  }
+  return {
+    ok: false,
+    message: `${raw} \u306F metatron \u306E\u5BFE\u8C61\u306E\u6587\u66F8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u53D7\u3051\u4ED8\u3051\u308B\u6587\u66F8: ${accepted}(\u30D5\u30A9\u30EB\u30C0\u306E\u6587\u66F8\u306F metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u308B)`
+  };
+}
+
 // src/cli/analysis.ts
 function runScan(ctx) {
   const command = "scan";
@@ -3010,14 +3054,22 @@ function runDiffArchitecture(ctx) {
   const command = "diff-architecture";
   try {
     const config = loadConfig(ctx.cwd);
-    const file = readDocument(config.architecturePath);
+    const resolved = resolveTarget(config, ctx.flags);
+    if (!resolved.ok) {
+      emitReadFailure(command, "unknown_architecture", resolved.message, {
+        warnings: config.warnings
+      });
+      return;
+    }
+    const { target } = resolved;
+    const file = readDocument(target.path);
     const doc = parseArchitectureForRead(file.text);
     const domains = extractDomains(file.text);
     const sections = doc.sections.map((section) => ({
       heading: section.heading,
       body: section.body
     }));
-    const scanned = scan(ctx.cwd);
+    const scanned = scan(ctx.cwd, { root: target.baseDir });
     const result = diffArchitecture({
       scan: scanned,
       sections,
@@ -3037,7 +3089,7 @@ function runDiffArchitecture(ctx) {
       ok: true,
       root: scanned.root,
       architecture: {
-        path: config.architecturePath,
+        path: target.path,
         exists: file.exists,
         headings: doc.sections.map((s) => s.heading)
       },
@@ -3068,12 +3120,18 @@ function fail(error, message, warnings) {
 }
 function runCheck(ctx) {
   const config = loadConfig(ctx.cwd);
-  const file = readDocument(config.architecturePath);
+  const resolved = resolveTarget(config, ctx.flags);
+  if (!resolved.ok) {
+    fail("unknown_architecture", resolved.message, [...config.warnings]);
+    return;
+  }
+  const { target } = resolved;
+  const file = readDocument(target.path);
   const warnings = [...config.warnings, ...file.warnings];
   if (!file.exists) {
     fail(
       "architecture_missing",
-      `${config.architecturePath} \u304C\u3042\u308A\u307E\u305B\u3093\u3002`,
+      `${target.path} \u304C\u3042\u308A\u307E\u305B\u3093\u3002`,
       warnings
     );
     return;
@@ -3084,7 +3142,7 @@ function runCheck(ctx) {
     fail(parsed.reason, parsed.message, warnings);
     return;
   }
-  const result = runChecks(config.docRoot, parsed.checks);
+  const result = runChecks(target.baseDir, parsed.checks);
   if (!result.ok) {
     fail(result.reason, result.message, warnings);
     return;
@@ -3105,7 +3163,7 @@ function runCheck(ctx) {
 
 // src/lib/file-lock.ts
 import fs7 from "node:fs";
-import path6 from "node:path";
+import path7 from "node:path";
 var LOCK_RETRY_INTERVAL_MS = 50;
 var LOCK_MAX_RETRIES = 20;
 var LOCK_STALE_MS = 6e4;
@@ -3162,7 +3220,7 @@ function tryStealStaleLock(lockPath) {
 function withFileLock(targetPath, fn) {
   const lockPath = lockPathFor(targetPath);
   try {
-    fs7.mkdirSync(path6.dirname(lockPath), { recursive: true });
+    fs7.mkdirSync(path7.dirname(lockPath), { recursive: true });
   } catch {
   }
   let acquired = tryCreateLock(lockPath);
@@ -3214,6 +3272,20 @@ function runCommit(ctx, spec) {
     return;
   }
   const targetPath = found.record.targetPath;
+  if (ctx.flags.architecture !== void 0) {
+    const resolved = resolveTarget(config, ctx.flags);
+    const message = !resolved.ok ? resolved.message : resolved.target.path !== targetPath ? `staging ${stagingId.trim()} \u306E\u66F8\u304D\u8FBC\u307F\u5148\u306F ${targetPath} \u3067\u3001--architecture \u306E ${resolved.target.relative} \u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002` : null;
+    if (message !== null) {
+      emitWriteFailure(
+        command,
+        resolved.ok ? "architecture_mismatch" : "unknown_architecture",
+        message,
+        { written: false, stagingId: stagingId.trim(), path: targetPath },
+        EXIT_USAGE
+      );
+      return;
+    }
+  }
   let result;
   try {
     result = withFileLock(
@@ -3268,7 +3340,7 @@ function runCommitArchitecture(ctx) {
 
 // src/cli/config-file.ts
 import fs8 from "node:fs";
-import path7 from "node:path";
+import path8 from "node:path";
 function runInitConfig(ctx) {
   const command = "init-config";
   const config = loadConfig(ctx.cwd);
@@ -3315,7 +3387,7 @@ function createConfigIfMissing(configPath) {
   return true;
 }
 function toPosix3(value) {
-  return value.split(path7.sep).join("/");
+  return value.split(path8.sep).join("/");
 }
 function indentOf(raw) {
   const match = /\n([ \t]+)"/.exec(raw);
@@ -3331,7 +3403,7 @@ function withoutFolder(raw, docRoot, target) {
   if (typeof paths !== "object" || paths === null || Array.isArray(paths))
     return null;
   const value = paths.architecture;
-  const matches = (item) => typeof item === "string" && path7.resolve(docRoot, item.replace(/\\/g, "/")) === target;
+  const matches = (item) => typeof item === "string" && path8.resolve(docRoot, item.replace(/\\/g, "/")) === target;
   if (typeof value === "string") {
     if (!matches(value)) return null;
     delete paths.architecture;
@@ -3351,8 +3423,8 @@ function insideRoot(source, docRoot) {
   try {
     const real = fs8.realpathSync(source);
     const root = fs8.realpathSync(docRoot);
-    const relative = path7.relative(root, real);
-    return fs8.statSync(real).isFile() && relative !== "" && !relative.startsWith(`..${path7.sep}`) && relative !== ".." && !path7.isAbsolute(relative);
+    const relative = path8.relative(root, real);
+    return fs8.statSync(real).isFile() && relative !== "" && !relative.startsWith(`..${path8.sep}`) && relative !== ".." && !path8.isAbsolute(relative);
   } catch {
     return false;
   }
@@ -3373,7 +3445,7 @@ function runMoveArchitecture(ctx) {
     return;
   }
   const fromRelative = toPosix3(
-    path7.relative(config.docRoot, path7.resolve(config.docRoot, from))
+    path8.relative(config.docRoot, path8.resolve(config.docRoot, from))
   );
   if (!config.migrationCandidates.includes(fromRelative)) {
     noteWarnings(config.warnings);
@@ -3395,7 +3467,7 @@ function runMoveArchitecture(ctx) {
     );
     return;
   }
-  const source = path7.resolve(config.docRoot, fromRelative);
+  const source = path8.resolve(config.docRoot, fromRelative);
   if (!insideRoot(source, config.docRoot)) {
     noteWarnings(config.warnings);
     emitWriteFailure(
@@ -3475,16 +3547,16 @@ function runMoveArchitecture(ctx) {
 
 // src/cli/get.ts
 import fs9 from "node:fs";
-import path9 from "node:path";
+import path10 from "node:path";
 
 // src/cli/paths.ts
-import path8 from "node:path";
+import path9 from "node:path";
 import { fileURLToPath } from "node:url";
 function metatronCliPath() {
   const here = fileURLToPath(import.meta.url);
-  if (path8.basename(here) === "metatron.mjs") return here;
-  const pluginRoot = path8.resolve(path8.dirname(here), "..", "..");
-  return path8.join(pluginRoot, "scripts", "metatron.mjs");
+  if (path9.basename(here) === "metatron.mjs") return here;
+  const pluginRoot = path9.resolve(path9.dirname(here), "..", "..");
+  return path9.join(pluginRoot, "scripts", "metatron.mjs");
 }
 function commandLine(args) {
   return `node ${metatronCliPath()} ${args}`;
@@ -3501,26 +3573,34 @@ var USAGE_LINES = [
   "",
   "\u8AAD\u307F\u53D6\u308A(\u5E38\u306B exit 0):",
   "  get config",
-  "  get architecture [--section <\u898B\u51FA\u3057>]",
-  "  get domains",
+  "  get architecture [--section <\u898B\u51FA\u3057>] [--architecture <path>]",
+  "  get domains [--architecture <path>]",
   "  scan",
-  "  diff-architecture",
+  "  diff-architecture [--architecture <path>]",
   "",
   "\u6BB5\u968E(\u62D2\u5426\u306F\u975E 0):",
-  "  stage-architecture --input <path>",
+  "  stage-architecture --input <path> [--architecture <path>]",
   "",
   "\u66F8\u304D\u8FBC\u307F(\u62D2\u5426\u30FB\u5931\u6557\u306F\u975E 0):",
-  "  commit-architecture --staging-id <id>",
+  "  commit-architecture --staging-id <id> [--architecture <path>]",
   "  init-config",
   "  move-architecture --from <path>",
   "",
   "\u691C\u67FB(\u9055\u53CD 1\u3001\u5B9A\u7FA9\u3084\u8D70\u67FB\u306E\u554F\u984C 2\u3001\u5185\u90E8\u30A8\u30E9\u30FC 3):",
-  "  check"
+  "  check [--architecture <path>]"
 ];
 
 // src/cli/get.ts
 function configOf(cwd) {
   return loadConfig(cwd);
+}
+function targetOf(command, config, ctx) {
+  const result = resolveTarget(config, ctx.flags);
+  if (result.ok) return result.target;
+  emitReadFailure(command, "unknown_architecture", result.message, {
+    warnings: config.warnings
+  });
+  return null;
 }
 function runGetConfig(ctx) {
   const command = "get config";
@@ -3542,7 +3622,7 @@ function runGetConfig(ctx) {
     migrationCandidates: config.migrationCandidates,
     // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
     folderArchitectures: config.folderArchitecturePaths.map((p) => ({
-      relative: path9.relative(config.docRoot, p).split(path9.sep).join("/"),
+      relative: path10.relative(config.docRoot, p).split(path10.sep).join("/"),
       exists: fs9.existsSync(p)
     })),
     cli: {
@@ -3559,7 +3639,9 @@ function runGetConfig(ctx) {
 function runGetArchitecture(ctx) {
   const command = "get architecture";
   const config = configOf(ctx.cwd);
-  const file = readDocument(config.architecturePath);
+  const target = targetOf(command, config, ctx);
+  if (target === null) return;
+  const file = readDocument(target.path);
   const doc = parseArchitectureForRead(file.text);
   const warnings = [...config.warnings, ...file.warnings, ...doc.warnings];
   noteWarnings(warnings);
@@ -3568,9 +3650,9 @@ function runGetArchitecture(ctx) {
     emitReadFailure(
       command,
       "not_created",
-      `${config.architecturePath} \u306F\u672A\u4F5C\u6210\u3067\u3059\u3002stage-architecture \u3067\u65B0\u898F\u4F5C\u6210\u306E diff \u3092\u53D6\u5F97\u3067\u304D\u307E\u3059\u3002`,
+      `${target.path} \u306F\u672A\u4F5C\u6210\u3067\u3059\u3002stage-architecture \u3067\u65B0\u898F\u4F5C\u6210\u306E diff \u3092\u53D6\u5F97\u3067\u304D\u307E\u3059\u3002`,
       {
-        path: config.architecturePath,
+        path: target.path,
         exists: false,
         section: section ?? null,
         warnings
@@ -3584,9 +3666,9 @@ function runGetArchitecture(ctx) {
       emitReadFailure(
         command,
         "section_not_found",
-        `\u30BB\u30AF\u30B7\u30E7\u30F3\u300C${section}\u300D\u306F ${config.architecturePath} \u306B\u3042\u308A\u307E\u305B\u3093\u3002`,
+        `\u30BB\u30AF\u30B7\u30E7\u30F3\u300C${section}\u300D\u306F ${target.path} \u306B\u3042\u308A\u307E\u305B\u3093\u3002`,
         {
-          path: config.architecturePath,
+          path: target.path,
           exists: true,
           section,
           headings: doc.sections.map((s) => s.heading),
@@ -3597,7 +3679,7 @@ function runGetArchitecture(ctx) {
     }
     emitResult(command, {
       ok: true,
-      path: config.architecturePath,
+      path: target.path,
       exists: true,
       section: {
         heading: found.heading,
@@ -3616,7 +3698,7 @@ function runGetArchitecture(ctx) {
   }
   emitResult(command, {
     ok: true,
-    path: config.architecturePath,
+    path: target.path,
     exists: true,
     lineCount,
     lineLimit: ARCHITECTURE_LINE_LIMIT,
@@ -3631,7 +3713,9 @@ function runGetArchitecture(ctx) {
 function runGetDomains(ctx) {
   const command = "get domains";
   const config = configOf(ctx.cwd);
-  const file = readDocument(config.architecturePath);
+  const target = targetOf(command, config, ctx);
+  if (target === null) return;
+  const file = readDocument(target.path);
   const result = extractDomains(file.text);
   const warnings = [...config.warnings, ...file.warnings, ...result.warnings];
   noteWarnings(warnings);
@@ -3641,7 +3725,7 @@ function runGetDomains(ctx) {
       result.reason ?? "block_not_found",
       result.message ?? "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
       {
-        path: config.architecturePath,
+        path: target.path,
         exists: file.exists,
         reason: result.reason,
         domains: null,
@@ -3652,7 +3736,7 @@ function runGetDomains(ctx) {
   }
   emitResult(command, {
     ok: true,
-    path: config.architecturePath,
+    path: target.path,
     exists: file.exists,
     reason: null,
     domains: result.domains,
@@ -3865,7 +3949,19 @@ function runStageArchitecture(ctx) {
     return;
   }
   const config = loadConfig(ctx.cwd);
-  const file = readDocument(config.architecturePath);
+  const resolved = resolveTarget(config, ctx.flags);
+  if (!resolved.ok) {
+    emitWriteFailure(
+      command,
+      "unknown_architecture",
+      resolved.message,
+      { valid: false, stagingId: null },
+      EXIT_USAGE
+    );
+    return;
+  }
+  const { target } = resolved;
+  const file = readDocument(target.path);
   const rawSections = input.value.sections;
   const reason = input.value.reason;
   const changes = rawSections;
@@ -3876,7 +3972,7 @@ function runStageArchitecture(ctx) {
     emitWriteFailure(command, update.error, update.message, {
       valid: false,
       stagingId: null,
-      path: config.architecturePath,
+      path: target.path,
       warnings
     });
     return;
@@ -3884,7 +3980,7 @@ function runStageArchitecture(ctx) {
   const staged = createStaging({
     projectRoot: config.docRoot,
     kind: "architecture",
-    targetPath: config.architecturePath,
+    targetPath: target.path,
     nextContent: update.text,
     baseHash: file.hash,
     meta: {
@@ -3896,14 +3992,14 @@ function runStageArchitecture(ctx) {
     emitWriteFailure(command, staged.error, staged.reasons.join(" / "), {
       valid: false,
       stagingId: null,
-      path: config.architecturePath,
+      path: target.path,
       warnings
     });
     return;
   }
   const diff = unifiedDiff(file.text, update.text, {
-    fromLabel: `${config.architectureRelative} (\u73FE\u884C)`,
-    toLabel: `${config.architectureRelative} (stage)`
+    fromLabel: `${target.relative} (\u73FE\u884C)`,
+    toLabel: `${target.relative} (stage)`
   });
   const lineCount = countArchitectureLines(update.text);
   const lineWarning = lineLimitWarning(lineCount);
@@ -3915,7 +4011,7 @@ function runStageArchitecture(ctx) {
     ok: true,
     valid: true,
     stagingId: staged.stagingId,
-    path: config.architecturePath,
+    path: target.path,
     baseExists: file.exists,
     created: update.created,
     applied: update.applied,
