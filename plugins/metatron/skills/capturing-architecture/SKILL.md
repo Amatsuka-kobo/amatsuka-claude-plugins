@@ -142,6 +142,7 @@ ARCHITECTURE を書き込んだ後に `init-config` を実行する。入力も�
 
 - `metatron.config.json` が無いときだけ `{ "version": 1 }` で作られる。codiel はこのファイルの有無で metatron の利用を判定する。
 - 返った `configCreated` を手順 9 の報告に使う。
+- `write_failed` で終わったときは `message` を示す。手順 9 で、ARCHITECTURE は書き込み済みであること、設定ファイルが無いと codiel が metatron の利用を判定できないこと、後から `/metatron:update` で作れることを報告する。
 
 ## 9. 完了報告
 

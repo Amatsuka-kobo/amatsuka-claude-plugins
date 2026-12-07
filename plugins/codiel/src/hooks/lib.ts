@@ -339,15 +339,32 @@ function sameFile(a: string, b: string): boolean {
   }
 }
 
+// paths.architecture のうち、ファイル名が ARCHITECTURE.md でないために外した要素の絶対パス。
+// 警告は resolveFolderArchitectures が積むので、ここでは積まない。metatron と同じ規則である。
+function renamedFolders(docRoot: string, raw: unknown): string[] {
+  if (raw === undefined) return []
+  const items = Array.isArray(raw) ? raw : [raw]
+  const result: string[] = []
+  for (const item of items) {
+    const absolute = resolveConfiguredPath(docRoot, item, "", [])
+    if (absolute === null) continue
+    if (path.basename(absolute) === ARCHITECTURE_PATH) continue
+    if (!result.includes(absolute)) result.push(absolute)
+  }
+  return result
+}
+
 // ルートへの移動を促す警告。次のどちらかに当たる文書を挙げて 1 件だけ積む。
 // - docs/ARCHITECTURE.md があり、paths.architecture に挙げていない。
 //   ただし、正本か挙げた文書と同じ実体(移した後に残したリンクなど)のときは除く。
-// - ルートに ARCHITECTURE.md が無く、paths.architecture に挙げた文書がある。
+// - ルートに ARCHITECTURE.md が無く、paths.architecture に挙げた文書がある。ファイル名が
+//   ARCHITECTURE.md でないために外した要素(metatron 0.6 までの独自の名前の正本)も含める。
 // metatron の config.ts が同じ規則を独立に持つ。警告の有無と件数を揃える。
 function migrationWarning(
   docRoot: string,
   folders: string[],
-  warnings: string[]
+  warnings: string[],
+  renamed: string[] = []
 ): void {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH)
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
@@ -360,7 +377,7 @@ function migrationWarning(
     candidates.push(legacy)
   }
   if (!isFileSafe(root)) {
-    for (const folder of folders) {
+    for (const folder of [...folders, ...renamed]) {
       if (isFileSafe(folder) && !candidates.includes(folder))
         candidates.push(folder)
     }
@@ -479,7 +496,12 @@ export function resolveDocPaths(startDir?: string): DocPaths {
     paths?.architecture,
     warnings
   )
-  migrationWarning(docRoot, folders, warnings)
+  migrationWarning(
+    docRoot,
+    folders,
+    warnings,
+    renamedFolders(docRoot, paths?.architecture)
+  )
   return {
     docRoot,
     architecture: path.resolve(docRoot, ARCHITECTURE_PATH),

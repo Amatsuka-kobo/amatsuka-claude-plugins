@@ -1194,6 +1194,18 @@ function resolveFolderArchitectures(docRoot, raw, warnings) {
   });
   return result;
 }
+function renamedFolders(docRoot, raw) {
+  if (raw === void 0) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const result = [];
+  for (const item of items) {
+    const absolute = resolveConfiguredPath(docRoot, item, "", []);
+    if (absolute === null) continue;
+    if (path2.basename(absolute) === ARCHITECTURE_PATH) continue;
+    if (!result.includes(absolute)) result.push(absolute);
+  }
+  return result;
+}
 function isFileSafe(target) {
   try {
     return fs2.statSync(target).isFile();
@@ -1208,7 +1220,7 @@ function sameFile(a, b) {
     return false;
   }
 }
-function migrationWarning(docRoot, folders, warnings) {
+function migrationWarning(docRoot, folders, warnings, renamed = []) {
   const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
   const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
   const rootExists = isFileSafe(root);
@@ -1221,7 +1233,7 @@ function migrationWarning(docRoot, folders, warnings) {
     );
   }
   if (!rootExists) {
-    const listed = folders.filter((p) => isFileSafe(p));
+    const listed = [...folders, ...renamed].filter((p) => isFileSafe(p));
     if (listed.length > 0) {
       candidates.push(...listed);
       const names = listed.map((p) => toPosix2(path2.relative(docRoot, p))).join("\u30FB");
@@ -1246,9 +1258,14 @@ function resolveExcludeAgentTypes(source, warnings) {
   }
   return [...new Set(raw.map((v) => v.trim()))];
 }
-function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = []) {
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
   const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
-  const migrationCandidates = migrationWarning(docRoot, folders, warnings);
+  const migrationCandidates = migrationWarning(
+    docRoot,
+    folders,
+    warnings,
+    renamed
+  );
   return {
     docRoot,
     configPath,
@@ -1325,7 +1342,8 @@ function loadConfigInner(startDir) {
     configExists,
     folders,
     warnings,
-    excludeAgentTypes
+    excludeAgentTypes,
+    renamedFolders(docRoot, paths?.architecture)
   );
 }
 function loadConfig(startDir) {
@@ -3277,13 +3295,19 @@ function createConfigIfMissing(configPath) {
   try {
     fd = fs8.openSync(configPath, "wx");
   } catch (error) {
-    if (error.code === "EEXIST") return false;
-    throw error;
+    if (error.code !== "EEXIST") throw error;
+    if (fs8.existsSync(configPath)) return false;
+    throw new Error(
+      `${configPath} \u306B\u8AAD\u3081\u306A\u3044\u3082\u306E(\u5207\u308C\u305F symlink \u306A\u3069)\u304C\u3042\u308B\u305F\u3081\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3092\u4F5C\u308C\u307E\u305B\u3093\u3002`
+    );
   }
   try {
     fs8.writeFileSync(fd, '{\n  "version": 1\n}\n');
   } catch (error) {
-    fs8.closeSync(fd);
+    try {
+      fs8.closeSync(fd);
+    } catch {
+    }
     fs8.rmSync(configPath, { force: true });
     throw error;
   }
@@ -3292,6 +3316,11 @@ function createConfigIfMissing(configPath) {
 }
 function toPosix3(value) {
   return value.split(path7.sep).join("/");
+}
+function indentOf(raw) {
+  const match = /\n([ \t]+)"/.exec(raw);
+  if (match === null) return 2;
+  return match[1].startsWith("	") ? "	" : match[1].length;
 }
 function withoutFolder(raw, docRoot, target) {
   const parsed = JSON.parse(raw);
@@ -3315,19 +3344,31 @@ function withoutFolder(raw, docRoot, target) {
     return null;
   }
   if (Object.keys(paths).length === 0) delete parsed.paths;
-  return `${JSON.stringify(parsed, null, 2)}
+  return `${JSON.stringify(parsed, null, indentOf(raw))}
 `;
+}
+function insideRoot(source, docRoot) {
+  try {
+    const real = fs8.realpathSync(source);
+    const root = fs8.realpathSync(docRoot);
+    const relative = path7.relative(root, real);
+    return fs8.statSync(real).isFile() && relative !== "" && !relative.startsWith(`..${path7.sep}`) && relative !== ".." && !path7.isAbsolute(relative);
+  } catch {
+    return false;
+  }
 }
 function runMoveArchitecture(ctx) {
   const command = "move-architecture";
   const config = loadConfig(ctx.cwd);
-  noteWarnings(config.warnings);
   const from = stringFlag(ctx.flags, "from");
   if (from === void 0) {
+    noteWarnings(config.warnings);
     emitWriteFailure(
       command,
       "invalid_option",
-      "--from <\u76F8\u5BFE\u30D1\u30B9> \u304C\u5FC5\u8981\u3067\u3059\u3002"
+      "--from <\u76F8\u5BFE\u30D1\u30B9> \u304C\u5FC5\u8981\u3067\u3059\u3002",
+      {},
+      EXIT_USAGE
     );
     return;
   }
@@ -3335,6 +3376,7 @@ function runMoveArchitecture(ctx) {
     path7.relative(config.docRoot, path7.resolve(config.docRoot, from))
   );
   if (!config.migrationCandidates.includes(fromRelative)) {
+    noteWarnings(config.warnings);
     emitWriteFailure(
       command,
       "not_a_candidate",
@@ -3344,6 +3386,7 @@ function runMoveArchitecture(ctx) {
     return;
   }
   if (fs8.existsSync(config.architecturePath)) {
+    noteWarnings(config.warnings);
     emitWriteFailure(
       command,
       "architecture_exists",
@@ -3353,6 +3396,16 @@ function runMoveArchitecture(ctx) {
     return;
   }
   const source = path7.resolve(config.docRoot, fromRelative);
+  if (!insideRoot(source, config.docRoot)) {
+    noteWarnings(config.warnings);
+    emitWriteFailure(
+      command,
+      "source_outside_root",
+      `${fromRelative} \u306E\u5B9F\u4F53\u304C\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u4E2D\u8EAB\u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u624B\u3067 ${config.architectureRelative} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`,
+      { written: false }
+    );
+    return;
+  }
   let nextConfig = null;
   try {
     if (fs8.existsSync(config.configPath)) {
@@ -3368,6 +3421,13 @@ function runMoveArchitecture(ctx) {
   try {
     fs8.copyFileSync(source, config.architecturePath, fs8.constants.COPYFILE_EXCL);
   } catch (error) {
+    if (error.code !== "EEXIST") {
+      try {
+        fs8.rmSync(config.architecturePath, { force: true });
+      } catch {
+      }
+    }
+    noteWarnings(config.warnings);
     emitWriteFailure(command, "write_failed", messageOf(error), {
       written: false
     });
@@ -3387,7 +3447,7 @@ function runMoveArchitecture(ctx) {
   let configUpdated = false;
   if (nextConfig !== null) {
     try {
-      fs8.writeFileSync(config.configPath, nextConfig);
+      writeFileAtomic(config.configPath, nextConfig);
       configUpdated = true;
     } catch (error) {
       emitWriteFailure(
@@ -3400,15 +3460,22 @@ function runMoveArchitecture(ctx) {
     }
   }
   const after = loadConfig(ctx.cwd);
+  noteWarnings(after.warnings);
+  const stillListed = after.folderArchitecturePaths.includes(source);
   emitResult(command, {
     ok: true,
     written: true,
     from: fromRelative,
     to: config.architectureRelative,
     configUpdated,
+    stillListed,
     warnings: after.warnings
   });
 }
+
+// src/cli/get.ts
+import fs9 from "node:fs";
+import path9 from "node:path";
 
 // src/cli/paths.ts
 import path8 from "node:path";
@@ -3473,6 +3540,11 @@ function runGetConfig(ctx) {
     },
     // 移動を促す警告の候補。move-architecture --from に渡す。
     migrationCandidates: config.migrationCandidates,
+    // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
+    folderArchitectures: config.folderArchitecturePaths.map((p) => ({
+      relative: path9.relative(config.docRoot, p).split(path9.sep).join("/"),
+      exists: fs9.existsSync(p)
+    })),
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),

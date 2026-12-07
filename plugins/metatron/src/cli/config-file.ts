@@ -4,9 +4,11 @@
 
 import fs from "node:fs"
 import path from "node:path"
+import { writeFileAtomic } from "../lib/atomic-write.js"
 import { loadConfig } from "../lib/config.js"
 import { stringFlag } from "./args.js"
 import {
+  EXIT_USAGE,
   emitResult,
   emitWriteFailure,
   messageOf,
@@ -43,18 +45,26 @@ export function runInitConfig(ctx: ConfigFileContext): void {
 }
 
 // 作れたら true、既にあれば false を返す。作った後の書き込みに失敗したら、作ったファイルを消して投げる。
+// 同名の何か(切れた symlink など)があって読めないときは、作れないものとして投げる。
 export function createConfigIfMissing(configPath: string): boolean {
   let fd: number
   try {
     fd = fs.openSync(configPath, "wx")
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false
-    throw error
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+    if (fs.existsSync(configPath)) return false
+    throw new Error(
+      `${configPath} に読めないもの(切れた symlink など)があるため、設定ファイルを作れません。`
+    )
   }
   try {
     fs.writeFileSync(fd, '{\n  "version": 1\n}\n')
   } catch (error) {
-    fs.closeSync(fd)
+    try {
+      fs.closeSync(fd)
+    } catch {
+      // 閉じられなくても、元のエラーを優先して投げる。
+    }
     fs.rmSync(configPath, { force: true })
     throw error
   }
@@ -64,6 +74,13 @@ export function createConfigIfMissing(configPath: string): boolean {
 
 function toPosix(value: string): string {
   return value.split(path.sep).join("/")
+}
+
+// 元の字下げ(スペースの数かタブ)を読む。整形を保って書き戻すため。
+function indentOf(raw: string): string | number {
+  const match = /\n([ \t]+)"/.exec(raw)
+  if (match === null) return 2
+  return match[1].startsWith("\t") ? "\t" : match[1].length
 }
 
 // paths.architecture から 1 件を外した設定の本文を返す。外すものが無ければ null。
@@ -97,19 +114,40 @@ function withoutFolder(
     return null
   }
   if (Object.keys(paths).length === 0) delete parsed.paths
-  return `${JSON.stringify(parsed, null, 2)}\n`
+  return `${JSON.stringify(parsed, null, indentOf(raw))}\n`
+}
+
+// 写す元の実体が docRoot の中の通常のファイルか。symlink がリポジトリの外(秘密鍵など)を
+// 指していると、その中身をリポジトリへ写してしまう。
+function insideRoot(source: string, docRoot: string): boolean {
+  try {
+    const real = fs.realpathSync(source)
+    const root = fs.realpathSync(docRoot)
+    const relative = path.relative(root, real)
+    return (
+      fs.statSync(real).isFile() &&
+      relative !== "" &&
+      !relative.startsWith(`..${path.sep}`) &&
+      relative !== ".." &&
+      !path.isAbsolute(relative)
+    )
+  } catch {
+    return false
+  }
 }
 
 export function runMoveArchitecture(ctx: ConfigFileContext): void {
   const command = "move-architecture"
   const config = loadConfig(ctx.cwd)
-  noteWarnings(config.warnings)
   const from = stringFlag(ctx.flags, "from")
   if (from === undefined) {
+    noteWarnings(config.warnings)
     emitWriteFailure(
       command,
       "invalid_option",
-      "--from <相対パス> が必要です。"
+      "--from <相対パス> が必要です。",
+      {},
+      EXIT_USAGE
     )
     return
   }
@@ -118,6 +156,7 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
   )
   // 移せるのは移動を促す警告の候補だけである。任意のファイルを正本に入れ替えさせない。
   if (!config.migrationCandidates.includes(fromRelative)) {
+    noteWarnings(config.warnings)
     emitWriteFailure(
       command,
       "not_a_candidate",
@@ -127,6 +166,7 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
     return
   }
   if (fs.existsSync(config.architecturePath)) {
+    noteWarnings(config.warnings)
     emitWriteFailure(
       command,
       "architecture_exists",
@@ -136,6 +176,16 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
     return
   }
   const source = path.resolve(config.docRoot, fromRelative)
+  if (!insideRoot(source, config.docRoot)) {
+    noteWarnings(config.warnings)
+    emitWriteFailure(
+      command,
+      "source_outside_root",
+      `${fromRelative} の実体がリポジトリの中の通常のファイルではありません。中身を確かめてから手で ${config.architectureRelative} へ移してください。`,
+      { written: false }
+    )
+    return
+  }
   // 設定から外すのは移した後に行う。設定を先に書き換えて移動に失敗すると、文書の保護が外れる。
   let nextConfig: string | null = null
   try {
@@ -155,6 +205,15 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
   try {
     fs.copyFileSync(source, config.architecturePath, fs.constants.COPYFILE_EXCL)
   } catch (error) {
+    // 写す途中で失敗したときは書きかけを消す。EEXIST は他が作った正本なので残す。
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      try {
+        fs.rmSync(config.architecturePath, { force: true })
+      } catch {
+        // 消せなくても、元のエラーを返す。
+      }
+    }
+    noteWarnings(config.warnings)
     emitWriteFailure(command, "write_failed", messageOf(error), {
       written: false
     })
@@ -174,7 +233,7 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
   let configUpdated = false
   if (nextConfig !== null) {
     try {
-      fs.writeFileSync(config.configPath, nextConfig)
+      writeFileAtomic(config.configPath, nextConfig)
       configUpdated = true
     } catch (error) {
       emitWriteFailure(
@@ -188,12 +247,17 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
   }
   // 移す前の移動の警告を返さないよう、移した後の設定で警告を取り直す。
   const after = loadConfig(ctx.cwd)
+  noteWarnings(after.warnings)
+  // 設定を書き換えられなかった(壊れている・未知の version など)のに、移した元が
+  // paths.architecture に残っているときは知らせる。
+  const stillListed = after.folderArchitecturePaths.includes(source)
   emitResult(command, {
     ok: true,
     written: true,
     from: fromRelative,
     to: config.architectureRelative,
     configUpdated,
+    stillListed,
     warnings: after.warnings
   })
 }

@@ -315,6 +315,18 @@ function resolveFolderArchitectures(docRoot, raw, warnings) {
   });
   return result;
 }
+function renamedFolders(docRoot, raw) {
+  if (raw === void 0) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const result = [];
+  for (const item of items) {
+    const absolute = resolveConfiguredPath(docRoot, item, "", []);
+    if (absolute === null) continue;
+    if (path2.basename(absolute) === ARCHITECTURE_PATH) continue;
+    if (!result.includes(absolute)) result.push(absolute);
+  }
+  return result;
+}
 function isFileSafe(target) {
   try {
     return fs3.statSync(target).isFile();
@@ -329,7 +341,7 @@ function sameFile(a, b) {
     return false;
   }
 }
-function migrationWarning(docRoot, folders, warnings) {
+function migrationWarning(docRoot, folders, warnings, renamed = []) {
   const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
   const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
   const rootExists = isFileSafe(root);
@@ -342,7 +354,7 @@ function migrationWarning(docRoot, folders, warnings) {
     );
   }
   if (!rootExists) {
-    const listed = folders.filter((p) => isFileSafe(p));
+    const listed = [...folders, ...renamed].filter((p) => isFileSafe(p));
     if (listed.length > 0) {
       candidates.push(...listed);
       const names = listed.map((p) => toPosix(path2.relative(docRoot, p))).join("\u30FB");
@@ -367,9 +379,14 @@ function resolveExcludeAgentTypes(source, warnings) {
   }
   return [...new Set(raw.map((v) => v.trim()))];
 }
-function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = []) {
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
   const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
-  const migrationCandidates = migrationWarning(docRoot, folders, warnings);
+  const migrationCandidates = migrationWarning(
+    docRoot,
+    folders,
+    warnings,
+    renamed
+  );
   return {
     docRoot,
     configPath,
@@ -446,7 +463,8 @@ function loadConfigInner(startDir) {
     configExists,
     folders,
     warnings,
-    excludeAgentTypes
+    excludeAgentTypes,
+    renamedFolders(docRoot, paths?.architecture)
   );
 }
 function loadConfig(startDir) {
@@ -543,24 +561,47 @@ function migrationLines(config, hasArchitecture) {
       "metatron.config.json \u304C\u7121\u304F\u3001codiel \u304C metatron \u306E\u5229\u7528\u3092\u5224\u5B9A\u3067\u304D\u306A\u3044\u3002/metatron:update \u3067\u4F5C\u308B\u3002"
     );
   }
-  const stale = staleMentions(config);
-  if (stale.length > 0) {
-    const line = `CLAUDE.md \u306B ${stale.map((rel) => `@${rel}`).join("\u30FB")} \u304C\u6B8B\u3063\u3066\u3044\u308B\u3002\u672C\u6587\u306F hook \u304C\u6CE8\u5165\u3059\u308B\u306E\u3067\u3001/metatron:update \u3067\u6D88\u3059\u3002`;
+  const { duplicate, dangling } = staleMentions(config);
+  if (duplicate.length > 0) {
+    const line = `CLAUDE.md \u306B ${duplicate.map((rel) => `@${rel}`).join("\u30FB")} \u304C\u6B8B\u3063\u3066\u304A\u308A\u3001\u672C\u6587\u304C\u4E8C\u91CD\u306B\u8AAD\u307F\u8FBC\u307E\u308C\u308B\u3002/metatron:update \u3067\u6D88\u3059\u3002`;
+    lines.push(line);
+    screen.push(line);
+  }
+  if (dangling.length > 0) {
+    const line = `CLAUDE.md \u306E ${dangling.map((rel) => `@${rel}`).join("\u30FB")} \u306F\u6307\u3059\u5148\u304C\u7121\u3044(\u79FB\u3057\u305F\u5F8C\u306E\u6B8B\u308A)\u3002/metatron:update \u3067\u6D88\u3059\u3002`;
     lines.push(line);
     screen.push(line);
   }
   return { lines, screen };
 }
+function rawArchitecturePaths(config) {
+  try {
+    const raw = JSON.parse(fs4.readFileSync(config.configPath, "utf8"));
+    const value = raw?.paths?.architecture;
+    const items = Array.isArray(value) ? value : [value];
+    return items.filter((v) => typeof v === "string" && v.trim() !== "").map((v) => path3.posix.normalize(v.replace(/\\/g, "/")));
+  } catch {
+    return [];
+  }
+}
 function staleMentions(config) {
-  const targets = /* @__PURE__ */ new Set([
-    config.architectureRelative,
+  const mentions2 = [...existingMentions(config.docRoot)];
+  const documents = /* @__PURE__ */ new Set([
     LEGACY_ARCHITECTURE_PATH,
-    ...config.migrationCandidates,
-    ...config.folderArchitecturePaths.map(
-      (p) => path3.relative(config.docRoot, p).split(path3.sep).join("/")
-    )
+    ...rawArchitecturePaths(config)
   ]);
-  return [...existingMentions(config.docRoot)].filter((rel) => targets.has(rel));
+  const duplicate = [];
+  const dangling = [];
+  for (const rel of mentions2) {
+    const absolute = path3.resolve(config.docRoot, rel);
+    if (rel === config.architectureRelative) {
+      duplicate.push(rel);
+      continue;
+    }
+    const looksLikeArchitecture = documents.has(rel) || path3.basename(rel) === config.architectureRelative;
+    if (looksLikeArchitecture && !fs4.existsSync(absolute)) dangling.push(rel);
+  }
+  return { duplicate, dangling };
 }
 function toLf(text) {
   return text.replace(/\r\n/g, "\n");

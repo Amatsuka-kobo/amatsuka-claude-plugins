@@ -902,7 +902,7 @@ test("MV3: move-architecture は候補でないファイルと、正本が既に
   )
 
   const noFlag = runCli(["move-architecture"], root)
-  expect(noFlag.status).not.toBe(0)
+  expect(noFlag.status).toBe(2)
   expect(noFlag.json).toMatchObject({ error: "invalid_option" })
 })
 
@@ -939,4 +939,53 @@ test("MV5: 未知の version の設定は書き換えない", () => {
   expect(fs.readFileSync(path.join(root, "metatron.config.json"), "utf8")).toBe(
     config
   )
+})
+
+test("MV6: リポジトリの外を指す symlink の候補は写さずに拒否する", () => {
+  const outside = mkTmp()
+  writeFile(outside, "secret.md", "秘密\n")
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  fs.mkdirSync(path.join(root, "docs"), { recursive: true })
+  fs.symlinkSync(
+    path.join(outside, "secret.md"),
+    path.join(root, "docs/ARCHITECTURE.md")
+  )
+  const moved = runCli(
+    ["move-architecture", "--from", "docs/ARCHITECTURE.md"],
+    root
+  )
+  expect(moved.status).not.toBe(0)
+  expect(moved.json).toMatchObject({ error: "source_outside_root" })
+  expect(fs.existsSync(path.join(root, "ARCHITECTURE.md"))).toBe(false)
+})
+
+test("MV7: 0.6 の独自の名前の正本も、ルートが無ければ移して設定から外し、字下げを保つ", () => {
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{\n    "version": 1,\n    "paths": {\n        "architecture": "design/arch.md",\n        "rulesDir": "x"\n    }\n}\n'
+  )
+  writeFile(root, "design/arch.md", ARCHITECTURE)
+  const config = runCli(["get", "config"], root).json as Record<string, unknown>
+  expect(config.migrationCandidates).toStrictEqual(["design/arch.md"])
+  const moved = runCli(["move-architecture", "--from", "design/arch.md"], root)
+  expect(moved.status).toBe(0)
+  expect(moved.json).toMatchObject({ configUpdated: true, stillListed: false })
+  expect(fs.readFileSync(path.join(root, "metatron.config.json"), "utf8")).toBe(
+    '{\n    "version": 1,\n    "paths": {\n        "rulesDir": "x"\n    }\n}\n'
+  )
+})
+
+test("IC2: 設定ファイルの場所に切れた symlink があれば、作れないものとして失敗する", () => {
+  const root = mkTmp()
+  fs.mkdirSync(path.join(root, ".git"))
+  fs.symlinkSync(
+    path.join(root, "nowhere.json"),
+    path.join(root, "metatron.config.json")
+  )
+  const r = runCli(["init-config"], root)
+  expect(r.status).not.toBe(0)
+  expect(r.json).toMatchObject({ error: "write_failed" })
 })

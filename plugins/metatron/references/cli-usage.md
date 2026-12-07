@@ -10,7 +10,7 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 
 | サブコマンド | 種別 | 返すもの |
 | --- | --- | --- |
-| `get config` | 読 | `docRoot`・文書の絶対パス・既定値を適用した理由・正本へ移す候補(`migrationCandidates`)・CLI の絶対パス・入力書式 |
+| `get config` | 読 | `docRoot`・文書の絶対パス・既定値を適用した理由・正本へ移す候補(`migrationCandidates`)・挙げたフォルダの文書と存在の有無(`folderArchitectures`)・CLI の絶対パス・入力書式 |
 | `get architecture [--section <見出し>]` | 読 | 全文と見出し一覧と行数(`lineCount`・`lineLimit`)、または指定セクションの本文。全文の行数が `lineLimit` を超えると `warnings` に 1 行が加わる |
 | `get domains` | 読 | `metatron:domains` を構造化したもの。読めないときは理由 |
 | `scan` | 読 | コードベース解析の事実 |
@@ -80,10 +80,11 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 
 - 移せるのは `get config` の `migrationCandidates` に載った文書だけである。それ以外は `not_a_candidate` で拒否される。
 - 正本の `ARCHITECTURE.md` が既にあるときは `architecture_exists` で拒否される。中身を突き合わせて 1 つにまとめてから、移す元を消す。
-- 移す元の中身を正本へ写してから、元を消す。元が symlink のときはリンク先の中身を写す。
-- 移した文書を `paths.architecture` に挙げていたときは、そこから外す。外した後に空になった `paths.architecture` と `paths` は消す。未知の `version` の設定は書き換えない。
+- 移す元の中身を正本へ写してから、元を消す。元が symlink のときはリンク先の中身を写す。リンク先が docRoot の中の通常のファイルでないときは `source_outside_root` で拒否される。
+- 移した文書を `paths.architecture` に挙げていたときは、そこから外す。外した後に空になった `paths.architecture` と `paths` は消す。字下げは元の設定ファイルに合わせる。未知の `version` の設定は書き換えない。
 - 写した後に元を消せなかったときは `source_remove_failed` で、設定の書き換えだけが失敗したときは `config_write_failed` で終わる。どちらも文書は正本へ写っている。`get config` を実行し直し、残った元の文書か `paths.architecture` の要素をユーザーに示す。
-- 成功の出力の `warnings` は、移した後の設定で取り直したものである。
+- 成功の出力の `warnings` は、移した後の設定で取り直したものである。設定を書き換えられず、移した元が `paths.architecture` に残ったときは `stillListed` が `true` になる。
+- `--from` が無いときは、呼び出し方の誤りとして exit 2 で終わる。
 - 実行の前にユーザーの承認を得る。移す元と移す先を示してから実行する。
 
 ## stage から commit の 2 段階

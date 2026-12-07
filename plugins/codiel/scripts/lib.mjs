@@ -182,7 +182,19 @@ function sameFile(a, b) {
     return false;
   }
 }
-function migrationWarning(docRoot, folders, warnings) {
+function renamedFolders(docRoot, raw) {
+  if (raw === void 0) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const result = [];
+  for (const item of items) {
+    const absolute = resolveConfiguredPath(docRoot, item, "", []);
+    if (absolute === null) continue;
+    if (path.basename(absolute) === ARCHITECTURE_PATH) continue;
+    if (!result.includes(absolute)) result.push(absolute);
+  }
+  return result;
+}
+function migrationWarning(docRoot, folders, warnings, renamed = []) {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH);
   const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
   const candidates = [];
@@ -190,7 +202,7 @@ function migrationWarning(docRoot, folders, warnings) {
     candidates.push(legacy);
   }
   if (!isFileSafe(root)) {
-    for (const folder of folders) {
+    for (const folder of [...folders, ...renamed]) {
       if (isFileSafe(folder) && !candidates.includes(folder))
         candidates.push(folder);
     }
@@ -271,7 +283,12 @@ function resolveDocPaths(startDir) {
     paths?.architecture,
     warnings
   );
-  migrationWarning(docRoot, folders, warnings);
+  migrationWarning(
+    docRoot,
+    folders,
+    warnings,
+    renamedFolders(docRoot, paths?.architecture)
+  );
   return {
     docRoot,
     architecture: path.resolve(docRoot, ARCHITECTURE_PATH),
