@@ -1144,3 +1144,29 @@ test("AT4: diff-architecture はフォルダの文書をそのフォルダを基
     (result.json?.architecture as { path?: string } | undefined)?.path
   ).toBe(path.join(root, FOLDER_DOC))
 })
+
+test("AT5: commit は staging を読む前に --architecture を検査し、未作成のフォルダの文書は --architecture 付きの stage を案内する", () => {
+  const root = folderProject()
+  const unknown = runCli(
+    [
+      "commit-architecture",
+      "--staging-id",
+      "missing",
+      "--architecture",
+      "other/ARCHITECTURE.md"
+    ],
+    root
+  )
+  expect(unknown.status).toBe(2)
+  expect(unknown.json?.error).toBe("unknown_architecture")
+
+  fs.rmSync(path.join(root, FOLDER_DOC))
+  const missing = runCli(
+    ["get", "architecture", "--architecture", FOLDER_DOC],
+    root
+  )
+  expect(missing.json?.error).toBe("not_created")
+  expect(String(missing.json?.message)).toContain(
+    `stage-architecture --architecture ${FOLDER_DOC}`
+  )
+})

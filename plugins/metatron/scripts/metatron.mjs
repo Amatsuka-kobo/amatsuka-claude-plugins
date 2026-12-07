@@ -3129,11 +3129,7 @@ function runCheck(ctx) {
   const file = readDocument(target.path);
   const warnings = [...config.warnings, ...file.warnings];
   if (!file.exists) {
-    fail(
-      "architecture_missing",
-      `${target.path} \u304C\u3042\u308A\u307E\u305B\u3093\u3002`,
-      warnings
-    );
+    fail("architecture_missing", `${target.path} \u304C\u3042\u308A\u307E\u305B\u3093\u3002`, warnings);
     return;
   }
   const parsed = extractChecks(file.text);
@@ -3263,6 +3259,17 @@ function runCommit(ctx, spec) {
     return;
   }
   const config = loadConfig(ctx.cwd);
+  const requested = ctx.flags.architecture === void 0 ? null : resolveTarget(config, ctx.flags);
+  if (requested !== null && !requested.ok) {
+    emitWriteFailure(
+      command,
+      "unknown_architecture",
+      requested.message,
+      { written: false, stagingId: stagingId.trim() },
+      EXIT_USAGE
+    );
+    return;
+  }
   const found = readStaging(config.docRoot, stagingId.trim());
   if (!found.ok) {
     emitWriteFailure(command, found.error, found.reason, {
@@ -3272,19 +3279,15 @@ function runCommit(ctx, spec) {
     return;
   }
   const targetPath = found.record.targetPath;
-  if (ctx.flags.architecture !== void 0) {
-    const resolved = resolveTarget(config, ctx.flags);
-    const message = !resolved.ok ? resolved.message : resolved.target.path !== targetPath ? `staging ${stagingId.trim()} \u306E\u66F8\u304D\u8FBC\u307F\u5148\u306F ${targetPath} \u3067\u3001--architecture \u306E ${resolved.target.relative} \u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002` : null;
-    if (message !== null) {
-      emitWriteFailure(
-        command,
-        resolved.ok ? "architecture_mismatch" : "unknown_architecture",
-        message,
-        { written: false, stagingId: stagingId.trim(), path: targetPath },
-        EXIT_USAGE
-      );
-      return;
-    }
+  if (requested !== null && requested.target.path !== targetPath) {
+    emitWriteFailure(
+      command,
+      "architecture_mismatch",
+      `staging ${stagingId.trim()} \u306E\u66F8\u304D\u8FBC\u307F\u5148\u306F ${targetPath} \u3067\u3001--architecture \u306E ${requested.target.relative} \u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002`,
+      { written: false, stagingId: stagingId.trim(), path: targetPath },
+      EXIT_USAGE
+    );
+    return;
   }
   let result;
   try {
@@ -3650,7 +3653,7 @@ function runGetArchitecture(ctx) {
     emitReadFailure(
       command,
       "not_created",
-      `${target.path} \u306F\u672A\u4F5C\u6210\u3067\u3059\u3002stage-architecture \u3067\u65B0\u898F\u4F5C\u6210\u306E diff \u3092\u53D6\u5F97\u3067\u304D\u307E\u3059\u3002`,
+      `${target.path} \u306F\u672A\u4F5C\u6210\u3067\u3059\u3002stage-architecture${target.path === config.architecturePath ? "" : ` --architecture ${target.relative}`} \u3067\u65B0\u898F\u4F5C\u6210\u306E diff \u3092\u53D6\u5F97\u3067\u304D\u307E\u3059\u3002`,
       {
         path: target.path,
         exists: false,

@@ -107,7 +107,7 @@ export function runGetArchitecture(ctx: GetContext): void {
     emitReadFailure(
       command,
       "not_created",
-      `${target.path} は未作成です。stage-architecture で新規作成の diff を取得できます。`,
+      `${target.path} は未作成です。stage-architecture${target.path === config.architecturePath ? "" : ` --architecture ${target.relative}`} で新規作成の diff を取得できます。`,
       {
         path: target.path,
         exists: false,
