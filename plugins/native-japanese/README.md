@@ -38,6 +38,7 @@ Marketplace から `native-japanese` をインストールします。
 - メインセッションには、セッションの開始時に本文の全文を注入します。
 - サブエージェントには、起動時に同じ全文を注入します。Skill ツールを持たないサブエージェントにも同じ規律が届きます。
 - プロンプトを送信するたびに、`references/reminder.md` の要約(400 文字以内)を注入します。口調と文体は別の指示に任せたまま、「日本語の書き方」の規律に従って書くよう促します。
+- Read か MCP の `read_file`(Serena など)で文書のファイル(`.md`・`.mdx`・`.markdown`・`.txt`・`.rst`・`.adoc`)を読んだ後に、`references/after-read.md` の文を注入します。文書だけで通じる意味で使われている語を、普段の名前に置き換えて書くよう促します。
 
 本文は 9,000 文字以内に保ち、次の 6 つのセクションで日本語の書き方を定めています。
 
@@ -50,7 +51,7 @@ Marketplace から `native-japanese` をインストールします。
 
 ## 届くタイミング
 
-SessionStart（起動・再開・`/clear`・`/compact`・fork）と SubagentStart（すべてのサブエージェント）では、規律の本文が届きます。UserPromptSubmit(プロンプトの送信ごと)では要約が届きます。
+SessionStart（起動・再開・`/clear`・`/compact`・fork）と SubagentStart（すべてのサブエージェント）では、規律の本文が届きます。UserPromptSubmit(プロンプトの送信ごと)では要約が届きます。PostToolUse(Read か MCP の `read_file` で文書のファイルを読んだ後)では、文書の語を置き換える文が届きます。
 
 ## 書き込み後の検査
 
