@@ -1318,6 +1318,74 @@ describe("git の打ち切り", () => {
     expect(results.map((w) => w.trusted)).toEqual([true, true, true, true])
   }, 30_000)
 
+  describe("worktree の一覧の、パスの読み方", () => {
+    /** dir に、コミット済みのリポジトリを作る */
+    const initRepo = (dir: string) => {
+      fs.mkdirSync(dir, { recursive: true })
+      git(dir, "init", "-b", "main")
+      fs.writeFileSync(path.join(dir, "a.ts"), "export {}\n")
+      git(dir, "add", "a.ts")
+      git(dir, "commit", "-m", "init")
+      return dir
+    }
+    /** repo の worktree を wt に作り、その中のファイルが、信頼されるかを返す */
+    const trustedIn = async (repo: string, wt: string) => {
+      git(repo, "worktree", "add", "-b", "w", wt)
+      const file = path.join(wt, "x.ts")
+      fs.writeFileSync(file, "export {}\n")
+      return (await resolveWorkspace(file, [repo], GIT_MS)).trusted
+    }
+
+    test("ASCII でない文字を含むパスの worktree を、信頼する", async () => {
+      // git は、一覧のパスを、設定によっては、引用符と8進数の形で出す。そのままでは、パスとして解決できない
+      expect(await trustedIn(mkRepo(), path.join(mkdir(), "作業 ツリー"))).toBe(
+        true
+      )
+    })
+
+    test("メインの worktree のパスが、ASCII でない文字を含んでも、worktree を信頼する", async () => {
+      const repo = initRepo(path.join(mkdir(), "リポジトリ"))
+      expect(await trustedIn(repo, path.join(mkdir(), "wt"))).toBe(true)
+    })
+
+    test.skipIf(process.platform === "win32")(
+      "改行を含むパスの worktree を、信頼する",
+      async () => {
+        expect(await trustedIn(mkRepo(), path.join(mkdir(), "a\nb"))).toBe(true)
+      }
+    )
+
+    test.skipIf(process.platform === "win32")(
+      "メインの worktree のパスが、改行を含んでも、worktree を信頼する",
+      async () => {
+        const repo = initRepo(path.join(mkdir(), "re\npo"))
+        expect(await trustedIn(repo, path.join(mkdir(), "wt"))).toBe(true)
+      }
+    )
+
+    test.skipIf(process.platform === "win32")(
+      "-z を知らない git でも、worktree を信頼する",
+      async () => {
+        // git 2.36 より前は、worktree list の -z を知らず、使い方の誤りとして、終了コード129で終わる
+        const repo = mkRepo()
+        const bin = mkdir()
+        const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+        fs.writeFileSync(
+          path.join(bin, "git"),
+          `#!/bin/sh\nfor a in "$@"; do if [ "$a" = -z ]; then echo "error: unknown switch \\\`z'" >&2; exit 129; fi; done\nexec "${real}" "$@"\n`,
+          { mode: 0o755 }
+        )
+        const original = process.env.PATH
+        process.env.PATH = `${bin}${path.delimiter}${original}`
+        try {
+          expect(await trustedIn(repo, path.join(mkdir(), "wt"))).toBe(true)
+        } finally {
+          process.env.PATH = original
+        }
+      }
+    )
+  })
+
   test.skipIf(process.platform === "win32")(
     "一覧を取る前に、許可ディレクトリが、別のリポジトリになっても、その一覧に載るパスを、信頼しない",
     async () => {

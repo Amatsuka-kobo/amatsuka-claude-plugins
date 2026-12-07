@@ -38481,9 +38481,18 @@ function listWorktrees(cwd, common, gitMs) {
   return run;
 }
 __name(listWorktrees, "listWorktrees");
+async function worktreePaths(cwd, gitMs) {
+  const read = /* @__PURE__ */ __name(async (flags, separator) => (await runGit(cwd, ["worktree", "list", "--porcelain", ...flags], gitMs)).split(separator).filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length)), "read");
+  try {
+    return await read(["-z"], "\0");
+  } catch (e) {
+    if (!(e instanceof GitFailedError) || e.exitCode !== 129) throw e;
+    return read([], "\n");
+  }
+}
+__name(worktreePaths, "worktreePaths");
 async function listWorktreesNow(cwd, common, gitMs) {
-  const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
-  const listed2 = out.split("\n").filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length));
+  const listed2 = await worktreePaths(cwd, gitMs);
   const first = listed2[0];
   if (first === void 0 || await tryRealpath(first) !== common && await tryRealpath(path.join(first, ".git")) !== common)
     throw new WorkspaceError(
@@ -38507,9 +38516,8 @@ async function listWorktreesNow(cwd, common, gitMs) {
 }
 __name(listWorktreesNow, "listWorktreesNow");
 async function resolveMainWorktree(root, gitMs) {
-  const out = await runGit(root, ["worktree", "list", "--porcelain"], gitMs);
-  const first = out.split("\n").find((line2) => line2.startsWith("worktree "));
-  const real = first === void 0 ? void 0 : await tryRealpath(first.slice("worktree ".length));
+  const [first] = await worktreePaths(root, gitMs);
+  const real = first === void 0 ? void 0 : await tryRealpath(first);
   if (real === void 0)
     throw new WorkspaceError(`\u30E1\u30A4\u30F3\u306E worktree \u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${root}`);
   return real;
