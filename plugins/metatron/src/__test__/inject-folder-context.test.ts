@@ -359,3 +359,27 @@ test("F13: claude --agent で起動したメインセッションは、agent_typ
     })
   ).toContain("PKG-BODY")
 })
+
+test("F14: Bash のコマンド中のパスと cd の移動先でフォルダの文書を載せ、パスの無いコマンドでは載せない", () => {
+  const root = project()
+  const bash = (command: string): Input => ({
+    tool_name: "Bash",
+    tool_input: { command }
+  })
+  expect(
+    run(root, mkTmp("metatron-folder-data-"), bash("cat pkg/a.ts"))
+  ).toContain("PKG-BODY")
+  const nested = run(
+    root,
+    mkTmp("metatron-folder-data-"),
+    bash("cd pkg && cd sub && ls")
+  )
+  expect(nested).toContain("PKG-BODY")
+  expect(nested).toContain("SUB-BODY")
+  expect(
+    run(root, mkTmp("metatron-folder-data-"), bash("git status"))
+  ).toBeNull()
+  expect(
+    run(root, mkTmp("metatron-folder-data-"), bash("cat $X/a.ts"))
+  ).toBeNull()
+})

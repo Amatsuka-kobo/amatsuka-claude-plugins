@@ -8,6 +8,7 @@ import {
   type ArchitectureDocument,
   readArchitectureFile
 } from "./architecture.js"
+import { pathsInCommand } from "./bash-paths.js"
 import type { ResolvedConfig } from "./config.js"
 import type { HookInput } from "./hook-input.js"
 import { fitToBudget, PLATFORM_MAX_CHARS } from "./render-architecture.js"
@@ -17,13 +18,11 @@ const MAIN_AGENT = "main"
 /** 文書を連結するつなぎ。予算の計算に入れる。 */
 const SEPARATOR = "\n"
 
+// target が dir そのものでも中とみなす(Bash の `cd pkg` や `ls pkg`)。
 function isInside(dir: string, target: string): boolean {
   const rel = path.relative(dir, target)
   return (
-    rel !== "" &&
-    rel !== ".." &&
-    !rel.startsWith(`..${path.sep}`) &&
-    !path.isAbsolute(rel)
+    rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
   )
 }
 
@@ -103,13 +102,22 @@ function mark(
   }
 }
 
-export function targetPath(input: HookInput, cwd: string): string | null {
+/** ツールが扱うパスの実体。Bash はコマンド中のパスに見える語、ほかは file_path か notebook_path。 */
+export function targetPaths(input: HookInput, cwd: string): string[] {
   const toolInput = input.tool_input
-  if (typeof toolInput !== "object" || toolInput === null) return null
-  const { file_path, notebook_path } = toolInput as Record<string, unknown>
+  if (typeof toolInput !== "object" || toolInput === null) return []
+  const { file_path, notebook_path, command } = toolInput as Record<
+    string,
+    unknown
+  >
+  if (input.tool_name === "Bash") {
+    return typeof command === "string"
+      ? pathsInCommand(command, cwd).map(realpathDeepest)
+      : []
+  }
   const raw = typeof file_path === "string" ? file_path : notebook_path
-  if (typeof raw !== "string" || raw === "") return null
-  return realpathDeepest(path.resolve(cwd, raw))
+  if (typeof raw !== "string" || raw === "") return []
+  return [realpathDeepest(path.resolve(cwd, raw))]
 }
 
 /** absolutePaths に当たるフォルダの文書のうち、まだ注入していないものの本文。無ければ null。 */
