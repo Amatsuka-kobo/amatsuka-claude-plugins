@@ -3,7 +3,7 @@ name: e2e-verifier
 description: E2E 動作検証とブラウザまたは GUI 操作を伴う確認
 model: sonnet
 effort: high
-tools: Read, Grep, Glob, Write, Edit, Bash, Skill, mcp__plugin_jevriel_jevriel, mcp__serena
+tools: Read, Grep, Glob, Write, Edit, Bash, Skill, mcp__plugin_jevriel_jevriel, mcp__plugin_cogni-code_cogni-code
 better-agentics-role: e2e-verify
 better-agentics-hash: eyJkZXNjcmlwdGlvbiI6IjVkYmYzMDllNDRkNzM2MzciLCJwcmVhbWJsZSI6ImFmYjRhNzIzMTU0MmI5MzEiLCJzZWN0aW9ucyI6eyIjIyBXaGVuIHRvIGludm9rZSI6ImVmZDI1Y2YyMmFmMGFmZjgiLCIjIyBDb3JlIFJlc3BvbnNpYmlsaXRpZXMiOiJiMDExMmZhM2RjMTUwMjMyIiwiIyMg5L2c5qWt5omL6aCGIjoiMjM4ZjE0ZTc0MGFhMmI3NCIsIiMjIOWItue0hCI6ImMxZjE1ZDg3MDk3N2YzNGUiLCIjIyBPdXRwdXQgRm9ybWF0IjoiMThmZGE0ZWEzYWNkMjBkNyJ9fQ
 color: blue

@@ -27,3 +27,6 @@ docs/chat/
 
 # テストが一時的に作るバンドル(plugins/*/src/testing/run-ts.ts)
 plugins/*/.test-bundle-*/
+
+# Serena が、動いているセッションで作り直す設定(このリポジトリでは使わない)
+.serena/
