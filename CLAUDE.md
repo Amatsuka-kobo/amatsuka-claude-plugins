@@ -52,5 +52,3 @@ Subtaskに着手するときは以下の設定を行う。
 - ARCHITECTURE に影響する変更をしたなら、`/metatron:update` で追随させている。
 - 改修した内容が `.serena/memories/` の記述と食い違うなら、該当メモリを更新している。
 - 編集内容を適切に分けて git にコミットしている。
-
-@ARCHITECTURE.md
