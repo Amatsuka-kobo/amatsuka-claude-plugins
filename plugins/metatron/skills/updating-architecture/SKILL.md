@@ -35,7 +35,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 
 名指しした文書がルートの文書でも `folderArchitectures` の要素でもなく、上の除外にも当たらないときは、次の順で扱う。
 
-- 文書が無ければ、設定を書き換えずに、そのフォルダで Claude Code を起動して `/metatron:init` を実行するよう案内して終える。
+- 文書が無ければ、設定を書き換えずに、そのフォルダで Claude Code を起動して `/metatron:init` を実行するよう案内して終える。フォルダも無ければ、フォルダ名を確かめる。
 - 文書のパスが `<フォルダ>/ARCHITECTURE.md` の形でなければ、フォルダの文書にできないことを伝え、ルートの文書を対象にするかを尋ねる。
 - どちらでもなければ、`get config` の `configPath` の `paths.architecture` に加える案を示す。
   - 値が文字列なら配列にして足す。`paths` が無ければ作る。

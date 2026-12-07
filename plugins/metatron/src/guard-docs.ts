@@ -204,7 +204,7 @@ function architectureReason(
           ? `ルートの ARCHITECTURE.md がまだ無いので、${hit} は作れません。先にルートの ARCHITECTURE.md を用意してください(移す候補があれば /metatron:update、無ければ /metatron:init)。`
           : fs.existsSync(path.join(config.docRoot, hit))
             ? `${SKILL_LINE} 対象の文書には ${hit} を選び、CLI には --architecture ${quoted} を渡します。`
-            : `まだ無いときは、${path.posix.dirname(hit)}/ で Claude Code を起動して /metatron:init で作成してください。`,
+            : `まだ無いときは、${path.posix.dirname(hit)}/ で Claude Code を起動して /metatron:init で作成してください。独立した docRoot にするかを聞かれたら、独立させる方を選びます。`,
       cliLine
     ].join("\n")
   }
