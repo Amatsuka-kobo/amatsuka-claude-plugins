@@ -56,7 +56,7 @@
   "prompt": ["plugins/*/skills/**", "plugins/*/agents/**", "plugins/*/commands/**", "plugins/*/references/**", "plugins/*/assets/**", ".claude/**"],
   "bundle": ["plugins/*/scripts/**", "plugins/*/dist/**", "plugins/codiel/raguel-mcp/dist/**"],
   "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "pnpm-workspace.yaml", "tsconfig.json", "biome.json", "vitest.config.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**"],
-  "docs": ["ARCHITECTURE.md", "harness-docs/**", "docs/**", "plugins/*/docs/**", "plugins/*/README.md", "README.md", "CLAUDE.md", ".serena/**"]
+  "docs": ["ARCHITECTURE.md", "harness-docs/**", "docs/**", "plugins/*/docs/**", "plugins/*/README.md", "README.md", "CLAUDE.md"]
 }
 ```
 
@@ -80,7 +80,6 @@
 - 実装層は他プラグインの `src/` を import しない。同じ規則が複数のプラグインに要るときは各プラグインで独立に実装し、規則を変えたら同じ規則を持つ全プラグインの実装を追随させる。テスト(`__test__/`)は 2 者比較テストのために除く。
 - 指示層と参照層に、リポジトリルート固有のパスや他プラグインの名前を書かない。参照が要る内容は、プラグイン内に閉じた表現へ書き換える。例外は `codiel` `metatron` `gh-utility` の 3 プラグイン同士の言及だけである。
 - 配布物層(`plugins/*/scripts/`・`plugins/*/dist/`・`plugins/codiel/raguel-mcp/dist/`)を手で編集しない。`src/` を変更して `pnpm run build` で再生成する。例外は ShellScript で書かれた `plugins/codiel/scripts/install-harness.sh` で、直接編集してよい。
-- `.serena/memories/` を直接編集しない。Serena の `write_memory` / `edit_memory` で変更する。
 - ネイティブコードと辞書を、バンドル・git・`package.json` に入れない。初回に取得して `${CLAUDE_PLUGIN_DATA}` に置き、取得元の URL と sha256 をコードに固定する。
 - ルートの `docs/` は読まない。ただし `docs/chat/**/*.md` は chat-recorder と chat-reader のエージェントだけが読み、過去の記録が要るときは `chat-history:recall`、前回セッションの再開には `chat-history:resume` を使う。`docs/prompts/**/*.md` は依頼文で名指しされたときだけ読む。
 

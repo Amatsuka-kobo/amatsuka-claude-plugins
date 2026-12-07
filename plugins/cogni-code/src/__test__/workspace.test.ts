@@ -1228,6 +1228,97 @@ describe("git の打ち切り", () => {
   )
 
   test.skipIf(process.platform === "win32")(
+    "一覧の最初の行の照合を通る、別のリポジトリの一覧に載るパスを、信頼しない",
+    async () => {
+      // 一覧の最初の行は、git が、共通ディレクトリから作る。裸のリポジトリなら、そのディレクトリそのものになる。
+      // その中に、元のリポジトリの .git へのリンクを置くと、最初の行の照合は通る。
+      // 信頼を決める前に、許可ディレクトリの共通ディレクトリを、求め直して、照らす
+      const repo = mkRepo()
+      const sub = path.join(repo, "sub")
+      fs.mkdirSync(sub)
+      const wt = path.join(mkdir(), "wt")
+      git(repo, "worktree", "add", "-b", "w", wt)
+      const other = path.join(sub, "other")
+      git(repo, "clone", "-q", "--bare", repo, other)
+      const listed = path.join(sub, "p")
+      git(other, "worktree", "add", "-q", "-b", "p", listed)
+      // 一覧に載るディレクトリを、元のリポジトリの worktree を名乗る形にする
+      fs.copyFileSync(path.join(wt, ".git"), path.join(listed, ".git"))
+      fs.symlinkSync(path.join(repo, ".git"), path.join(other, ".git"))
+      const file = path.join(listed, "x.ts")
+      fs.writeFileSync(file, "export {}\n")
+      const restore = slowWorktreeList(sub, 3)
+      try {
+        const during = resolveWorkspace(file, [sub], 20_000)
+        // 共通ディレクトリを求め終えて、一覧の取得に入ってから、.git を置く
+        await restore.started()
+        fs.writeFileSync(path.join(sub, ".git"), `gitdir: ${other}\n`)
+        // 許可ディレクトリの下なので、呼び出しは通る。信頼は、しない
+        expect((await during).trusted).toBe(false)
+      } finally {
+        restore()
+      }
+    },
+    30_000
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "ほかの許可ディレクトリの一覧を待つ間に消された worktree の跡地を、先に取った一覧で、信頼しない",
+    async () => {
+      // 一覧は、どの許可ディレクトリの分も、先に取る。遅い一覧を待つ間に、worktree が消されることがある。
+      // 信頼を決める前に、一覧を取り直す
+      const slow = mkRepo()
+      const repo = mkRepo()
+      const wt = path.join(mkdir(), "wt")
+      git(repo, "worktree", "add", "-b", "w", wt)
+      const inWt = path.join(wt, "x.ts")
+      fs.writeFileSync(inWt, "export {}\n")
+      const restore = slowWorktreeList(slow, 4)
+      // repo を cwd にした一覧の取得が終わったら、印のファイルを作る、偽の git を、さらに前に置く
+      const bin = mkdir()
+      const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+      const listed = path.join(bin, "listed")
+      fs.writeFileSync(
+        path.join(bin, "git"),
+        `#!/bin/sh\ncase "$PWD" in "${repo}") for a in "$@"; do if [ "$a" = worktree ]; then "${real}" "$@"; s=$?; : > "${listed}"; exit $s; fi; done;; esac\nexec "${real}" "$@"\n`,
+        { mode: 0o755 }
+      )
+      process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`
+      try {
+        const during = resolveWorkspace(inWt, [slow, repo], 20_000)
+        await restore.started()
+        // repo の一覧が、取り終わるのを待つ
+        while (!fs.existsSync(listed))
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        git(repo, "worktree", "remove", "--force", wt)
+        fs.mkdirSync(wt)
+        fs.writeFileSync(
+          path.join(wt, ".git"),
+          `gitdir: ${path.join(repo, ".git")}\n`
+        )
+        fs.writeFileSync(inWt, "export {}\n")
+        await expect(during).rejects.toThrow("許可されていないワークスペース")
+      } finally {
+        restore()
+      }
+    },
+    30_000
+  )
+
+  test("同じ worktree への同時の呼び出しは、どれも、信頼する", async () => {
+    // 信頼を決める前の、一覧の取り直しは、同時の呼び出しで分け合う。分け合っても、どの呼び出しも、決められる
+    const repo = mkRepo()
+    const wt = path.join(mkdir(), "wt")
+    git(repo, "worktree", "add", "-b", "w", wt)
+    const inWt = path.join(wt, "x.ts")
+    fs.writeFileSync(inWt, "export {}\n")
+    const results = await Promise.all(
+      [0, 1, 2, 3].map(() => resolveWorkspace(inWt, [repo], 20_000))
+    )
+    expect(results.map((w) => w.trusted)).toEqual([true, true, true, true])
+  }, 30_000)
+
+  test.skipIf(process.platform === "win32")(
     "一覧を取る前に、許可ディレクトリが、別のリポジトリになっても、その一覧に載るパスを、信頼しない",
     async () => {
       // 一覧の最初の行を、共通ディレクトリと照らして、別のリポジトリの一覧を捨てる

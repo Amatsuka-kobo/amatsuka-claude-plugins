@@ -3,7 +3,7 @@ name: general-implementer
 description: 通常の実装
 model: sonnet
 effort: medium
-tools: Read, Grep, Glob, Write, Edit, Bash, Skill, mcp__plugin_context7_context7, mcp__serena
+tools: Read, Grep, Glob, Write, Edit, Bash, Skill, mcp__plugin_context7_context7, mcp__plugin_cogni-code_cogni-code
 better-agentics-role: normal-impl
 better-agentics-hash: eyJkZXNjcmlwdGlvbiI6IjFmMTE2NTliMzhiMWIxMWMiLCJwcmVhbWJsZSI6ImQ4ZGMyMTU1NjMzZWI5ZmYiLCJzZWN0aW9ucyI6eyIjIyBXaGVuIHRvIGludm9rZSI6IjMwZDAwOGNjYTQyMjhhYjAiLCIjIyBDb3JlIFJlc3BvbnNpYmlsaXRpZXMiOiJjOTk4ZDhhMGQzMmY1MTJlIiwiIyMg5L2c5qWt5omL6aCGIjoiNTI5MTg2ZDJhODA3NjYxMSIsIiMjIOWItue0hCI6IjYyNTE5NmRmYmQ5M2FkNTMiLCIjIyBPdXRwdXQgRm9ybWF0IjoiZGI2MDI5YjA0MDlmNGY4MSJ9fQ
 color: blue
