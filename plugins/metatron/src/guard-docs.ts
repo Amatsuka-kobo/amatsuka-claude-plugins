@@ -194,11 +194,15 @@ function architectureReason(
   const cliLine = `CLI の絶対パスと入力の書式: node ${cli} get config`
   // paths.architecture に挙げたフォルダごとの文書は、CLI の --architecture で対象にする。
   if (hit !== config.architectureRelative) {
+    // 単一引用符で囲む。設定の値に $( ) があっても、写したコマンド行でシェルが展開しない。
+    const quoted = `'${hit.replace(/'/g, "'\\''")}'`
     return [
       `${hit} は paths.architecture に挙げたフォルダごとの ARCHITECTURE で、metatron の管理下にあり直接編集できません。`,
-      fs.existsSync(path.join(config.docRoot, hit))
-        ? `${SKILL_LINE} 対象の文書には ${hit} を選び、CLI には --architecture "${hit}" を渡します。`
-        : `まだ無いときは /metatron:init で ${hit} を対象にして作成してください。CLI には --architecture "${hit}" を渡します。`,
+      config.migrationCandidates.includes(hit)
+        ? `ルートの ARCHITECTURE.md がまだ無いので、${hit} は正本へ移す候補です。/metatron:update でルートの ARCHITECTURE.md へ移してください。`
+        : fs.existsSync(path.join(config.docRoot, hit))
+          ? `${SKILL_LINE} 対象の文書には ${hit} を選び、CLI には --architecture ${quoted} を渡します。`
+          : `まだ無いときは /metatron:init で ${hit} を対象にして作成してください。CLI には --architecture ${quoted} を渡します。`,
       cliLine
     ].join("\n")
   }

@@ -553,6 +553,7 @@ test("D26: 正本と paths.architecture に挙げた文書を守り、挙げて�
   )
   // まだ無いフォルダの文書は init へ、あるものは更新のスキルへ誘導し、CLI に渡す --architecture を添える。
   const folderPath = path.join(root, "packages/a/ARCHITECTURE.md")
+  fs.writeFileSync(path.join(root, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
   const missing = write(root, folderPath)
   expect(missing?.permissionDecision).toBe("deny")
   expect(missing?.permissionDecisionReason).toContain(
@@ -566,8 +567,15 @@ test("D26: 正本と paths.architecture に挙げた文書を守り、挙げて�
   expect(folder?.permissionDecision).toBe("deny")
   expect(folder?.permissionDecisionReason).toContain(SKILL_LINE)
   expect(folder?.permissionDecisionReason).toContain(
-    '--architecture "packages/a/ARCHITECTURE.md"'
+    "--architecture 'packages/a/ARCHITECTURE.md'"
   )
+
+  // ルートの文書が無いときのフォルダの文書は、正本へ移す候補として移行を案内する。
+  fs.rmSync(path.join(root, "ARCHITECTURE.md"), { force: true })
+  const candidate = write(root, folderPath)
+  expect(candidate?.permissionDecision).toBe("deny")
+  expect(candidate?.permissionDecisionReason).toContain("正本へ移す候補")
+  expect(candidate?.permissionDecisionReason).not.toContain(SKILL_LINE)
   expect(write(root, path.join(root, "docs/ARCHITECTURE.md"))).toBe(null)
 
   // 設定が無くても正本は守る。

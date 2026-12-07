@@ -31,12 +31,17 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 
 作る文書は、ルートの `ARCHITECTURE.md` か、`paths.architecture` に挙げたフォルダの文書のどれか 1 つである。手順 1 の `get config` の後に決める。
 
-- 依頼がフォルダを名指ししていれば、そのフォルダの `ARCHITECTURE.md` を対象にする。名指しが無ければルートの文書を対象にする。
+- 依頼が特定のフォルダ専用の文書を作るよう求めていれば(「`packages/mobile/` 専用の ARCHITECTURE を作って」)、そのフォルダの `ARCHITECTURE.md` を対象にする。
+- フォルダやディレクトリを挙げただけの依頼(「`apps/` と `packages/` がある構成を文書にして」)は、ルートの文書を対象にする。どちらか決められないときは、ユーザーに選ばせる。
 - フォルダの文書を対象にするとき、ルートの文書(`architecture.exists`)が無ければ、フォルダの文書は作らない。先にルートの文書を作るよう伝え、ルートの文書を対象にして進めるかを尋ねる。ルートの文書が無いままフォルダの文書を作ると、その文書が正本へ移す候補として扱われる。
-- 名指ししたフォルダの文書が `get config` の `folderArchitectures` に無いときは、`get config` の `configPath` の `paths.architecture` に `<フォルダ>/ARCHITECTURE.md` を加える案を示す。承認を得てから Edit で加え(設定ファイルが無ければ Write で作り)、`get config` を実行し直す。
-- 加えても `folderArchitectures` に現れないとき(設定を読めない・`version` が未知)は、`warnings` を示して終える。加えることを否認されたときも終える。
+- 名指ししたフォルダが無いときは、フォルダ名を確かめてから進む。
+- 名指ししたフォルダの文書が `get config` の `folderArchitectures` に無いときは、`get config` の `configPath` の `paths.architecture` に `<フォルダ>/ARCHITECTURE.md` を加える案を示す。
+  - 値が文字列なら配列にして足す。設定ファイルが無ければ `{ "version": 1, "paths": { "architecture": ["<フォルダ>/ARCHITECTURE.md"] } }` で作る(値は実際のパスに置き換える)。
+  - 承認を得てから Edit か Write で書き、`get config` を実行し直す。
+- 加えても `folderArchitectures` に現れないとき(設定を読めない・`version` が未知)は、`warnings` と、設定に加えた要素が残っていることを示して終える。加えることを否認されたときは、ルートの文書を対象にするかを尋ねる。
 - 対象がフォルダの文書のときは、`get architecture`・`scan`・`stage-architecture` に `--architecture <対象の相対パス>` を付ける。`commit-architecture` は stage の出力の `next` をそのまま実行する。
-- 対象がフォルダの文書のときは、各セクションをそのフォルダの範囲で書く。ルートの文書に書いてあるリポジトリ全体の前提は書かない。
+- 手順 6 で diff を示す前に、stage の出力の `path` が対象の文書と一致するかを確かめる。一致しなければ、`--architecture` を付けて手順 5 からやり直す。
+- 対象がフォルダの文書のときは、各セクションをそのフォルダの範囲で書く。ルートの文書に書いてあるリポジトリ全体の前提は書かない。ルートの文書の記述で足りる単位は、生成対象から外して完了報告に載せる。
 - 対象がフォルダの文書のときは、手順 1 の移す候補の確認と、手順 3 の旧 rules を材料にする項目を行わない。どちらもルートの文書にだけ関わる。
 
 ## 手順
