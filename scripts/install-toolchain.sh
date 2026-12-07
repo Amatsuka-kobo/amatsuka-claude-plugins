@@ -1,6 +1,6 @@
 #!/bin/bash
 # Volta 経由でこのワークスペースの Node.js と pnpm を導入するスクリプト
-# 加えて Serena が使う uv、AI 用ツールが使う python3-full、GitHub 操作用の gh CLI も導入する
+# 加えて AI 用ツールが使う python3-full、GitHub 操作用の gh CLI も導入する
 
 set -euo pipefail
 
@@ -23,23 +23,6 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 node_version="$(node --version)"
 pnpm_version="$(pnpm --version)"
-
-# uv (Serena MCP が使う Python ツールランナー)
-if command -v uv >/dev/null 2>&1; then
-  echo "uv はすでに導入されています。"
-else
-  echo "uv を導入します。"
-  curl -LsSf https://astral.sh/uv/install.sh | sh
-fi
-
-export PATH="$HOME/.local/bin:$PATH"
-
-if ! command -v uv >/dev/null 2>&1; then
-  echo "uv が見つかりません。シェルを再起動してから再実行してください。" >&2
-  exit 1
-fi
-
-uv_version="$(uv --version)"
 
 # python3-full (AI 用ツール tools/ の Python スクリプトが必要とするフル環境。Debian/Ubuntu 系、sudo が必要)
 if command -v apt >/dev/null 2>&1; then
@@ -83,4 +66,4 @@ else
   echo "apt が見つからないため gh CLI の導入をスキップしました。手動で導入・認証してください。" >&2
 fi
 
-echo "ツールチェーンの導入が完了しました: Node.js ${node_version}, pnpm ${pnpm_version}, uv ${uv_version}"
+echo "ツールチェーンの導入が完了しました: Node.js ${node_version}, pnpm ${pnpm_version}"
