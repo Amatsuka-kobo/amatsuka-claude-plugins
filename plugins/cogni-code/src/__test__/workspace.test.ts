@@ -1274,11 +1274,22 @@ describe("git の打ち切り", () => {
       const inWt = path.join(wt, "x.ts")
       fs.writeFileSync(inWt, "export {}\n")
       const restore = slowWorktreeList(slow, 4)
+      // repo を cwd にした一覧の取得が終わったら、印のファイルを作る、偽の git を、さらに前に置く
+      const bin = mkdir()
+      const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+      const listed = path.join(bin, "listed")
+      fs.writeFileSync(
+        path.join(bin, "git"),
+        `#!/bin/sh\ncase "$PWD" in "${repo}") for a in "$@"; do if [ "$a" = worktree ]; then "${real}" "$@"; s=$?; : > "${listed}"; exit $s; fi; done;; esac\nexec "${real}" "$@"\n`,
+        { mode: 0o755 }
+      )
+      process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`
       try {
         const during = resolveWorkspace(inWt, [slow, repo], 20_000)
         await restore.started()
         // repo の一覧が、取り終わるのを待つ
-        await new Promise((resolve) => setTimeout(resolve, 1500))
+        while (!fs.existsSync(listed))
+          await new Promise((resolve) => setTimeout(resolve, 20))
         git(repo, "worktree", "remove", "--force", wt)
         fs.mkdirSync(wt)
         fs.writeFileSync(
@@ -1293,6 +1304,19 @@ describe("git の打ち切り", () => {
     },
     30_000
   )
+
+  test("同じ worktree への同時の呼び出しは、どれも、信頼する", async () => {
+    // 信頼を決める前の、一覧の取り直しは、同時の呼び出しで分け合う。分け合っても、どの呼び出しも、決められる
+    const repo = mkRepo()
+    const wt = path.join(mkdir(), "wt")
+    git(repo, "worktree", "add", "-b", "w", wt)
+    const inWt = path.join(wt, "x.ts")
+    fs.writeFileSync(inWt, "export {}\n")
+    const results = await Promise.all(
+      [0, 1, 2, 3].map(() => resolveWorkspace(inWt, [repo], 20_000))
+    )
+    expect(results.map((w) => w.trusted)).toEqual([true, true, true, true])
+  }, 30_000)
 
   test.skipIf(process.platform === "win32")(
     "一覧を取る前に、許可ディレクトリが、別のリポジトリになっても、その一覧に載るパスを、信頼しない",
