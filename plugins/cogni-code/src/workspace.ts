@@ -283,7 +283,9 @@ function listWorktrees(
 /**
  * cwd のリポジトリの worktree のパスを、git が挙げる順に返す。最初は、メインの worktree である。
  * -z を付けて、NUL 区切りで読む。行で読むと、改行を含むパスが分かれ、git の設定によっては、パスが引用符付きになる。
- * -z を知らない git(2.36 より前)は、使い方の誤り(終了コード129)で終わる。そのときは、行で読む
+ * -z を知らない git(2.36 より前)は、使い方の誤り(終了コード129)で終わる。そのときは、行で読む。
+ * 行で読む形では、パスや gitdir ファイルの中の「改行 + worktree <ディレクトリ>」が、別の項目になる。
+ * その git では、git を2回起動するので、待ちの上限も、2回ぶんになる
  */
 async function worktreePaths(cwd: string, gitMs: number): Promise<string[]> {
   const read = async (flags: string[], separator: string) =>

@@ -1337,7 +1337,8 @@ describe("git の打ち切り", () => {
     }
 
     test("ASCII でない文字を含むパスの worktree を、信頼する", async () => {
-      // git は、一覧のパスを、設定によっては、引用符と8進数の形で出す。そのままでは、パスとして解決できない
+      // #221 は、git が、パスを引用符付きで出して、解決できなくなると推定していた。git 2.43 では、行で読む形でも通る。
+      // 読み方を変えても、通り続けることを確かめる
       expect(await trustedIn(mkRepo(), path.join(mkdir(), "作業 ツリー"))).toBe(
         true
       )
@@ -1360,6 +1361,55 @@ describe("git の打ち切り", () => {
       async () => {
         const repo = initRepo(path.join(mkdir(), "re\npo"))
         expect(await trustedIn(repo, path.join(mkdir(), "wt"))).toBe(true)
+      }
+    )
+
+    /** repo に worktree wt を作り、その管理用のディレクトリを指す .git ファイルを持つ、一覧に無いディレクトリを作る */
+    const unlisted = (repo: string) => {
+      const wt = path.join(mkdir(), "wt")
+      git(repo, "worktree", "add", "-b", "w", wt)
+      const dir = mkdir()
+      fs.writeFileSync(
+        path.join(dir, ".git"),
+        `gitdir: ${path.join(repo, ".git", "worktrees", "wt")}\n`
+      )
+      const file = path.join(dir, "x.ts")
+      fs.writeFileSync(file, "export {}\n")
+      return { wt, dir, file }
+    }
+
+    test.skipIf(process.platform === "win32")(
+      "worktree のパスの中の、改行と worktree で始まる行を、一覧の項目にしない",
+      async () => {
+        // 行で読むと、パスの中の「改行 + worktree <ディレクトリ>」が、別の項目になる。git が挙げていないディレクトリが、一覧に載る
+        const repo = mkRepo()
+        const { dir, file } = unlisted(repo)
+        git(
+          repo,
+          "worktree",
+          "add",
+          "-b",
+          "w2",
+          path.join(mkdir(), `x\nworktree ${dir}`)
+        )
+        await expect(resolveWorkspace(file, [repo], GIT_MS)).rejects.toThrow(
+          "許可されていないワークスペース"
+        )
+      }
+    )
+
+    test.skipIf(process.platform === "win32")(
+      "gitdir ファイルの中の、改行と worktree で始まる行を、一覧の項目にしない",
+      async () => {
+        const repo = mkRepo()
+        const { wt, dir, file } = unlisted(repo)
+        fs.writeFileSync(
+          path.join(repo, ".git", "worktrees", "wt", "gitdir"),
+          `${wt}/.git\nworktree ${dir}/.git\n`
+        )
+        await expect(resolveWorkspace(file, [repo], GIT_MS)).rejects.toThrow(
+          "許可されていないワークスペース"
+        )
       }
     )
 
