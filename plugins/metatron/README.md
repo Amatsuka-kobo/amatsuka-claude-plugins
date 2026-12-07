@@ -22,7 +22,7 @@ Claude Code 本体はネイティブバイナリで配布され Node.js を同�
 
 ### `/metatron:init`
 
-対象プロジェクトの ARCHITECTURE をルートの `ARCHITECTURE.md` に初回生成します。フォルダを名指しすると、そのフォルダの `ARCHITECTURE.md` を作り、`paths.architecture` にまだ無ければ承認を得て加えます。最後に、`metatron.config.json` が無ければ作ります。まず CLI の `scan` がコードベースの事実(パッケージマネージャ・依存・スクリプト・ディレクトリ構造など)を集め、その事実からセクションごとのドラフトを起草します。ドラフトは「こう読み取ったが合っているか」という形でセクション単位に確認し、確定後に差分を全文提示して承認を得てから書き込みます。コーディング規約・ブランチ運用・完了条件は ARCHITECTURE で扱わず、`CLAUDE.md` に書きます。init はこれらを起草しません。既存の ARCHITECTURE に旧見出しがあるときは、初回生成をせず `/metatron:update` を案内して終わります。
+対象プロジェクトの ARCHITECTURE をルートの `ARCHITECTURE.md` に初回生成します。フォルダの文書を作るときは、そのフォルダで Claude Code を起動して実行します。起動したフォルダに `metatron.config.json` が無ければ、そのフォルダを独立した docRoot にするかを尋ね、するときは設定ファイルを置いてそのフォルダの `ARCHITECTURE.md` を作ります。親の `paths.architecture` への登録は、親で `/metatron:update` を実行して行います。最後に、`metatron.config.json` が無ければ作ります。まず CLI の `scan` がコードベースの事実(パッケージマネージャ・依存・スクリプト・ディレクトリ構造など)を集め、その事実からセクションごとのドラフトを起草します。ドラフトは「こう読み取ったが合っているか」という形でセクション単位に確認し、確定後に差分を全文提示して承認を得てから書き込みます。コーディング規約・ブランチ運用・完了条件は ARCHITECTURE で扱わず、`CLAUDE.md` に書きます。init はこれらを起草しません。既存の ARCHITECTURE に旧見出しがあるときは、初回生成をせず `/metatron:update` を案内して終わります。
 
 ### `/metatron:update`
 
@@ -180,7 +180,7 @@ PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経
 }
 ```
 
-ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.md` です。`paths.architecture` には、ルートとは別にフォルダごとに置く `ARCHITECTURE.md` を、パスの文字列か配列で挙げます。ファイル名が `ARCHITECTURE.md` でないものは無視します。挙げた文書も、正本と同じく直接編集を拒否します。本文は、そのフォルダのファイルを扱うときに注入します(下の「フォルダごとの文書」)。`/metatron:init` と `/metatron:update` は、ルートの文書とフォルダの文書のどちらを作るか・直すかを選び、CLI に `--architecture <パス>` を渡して扱います。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection.enabled`・`injection.maxChars` は無視されます。
+ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.md` です。`paths.architecture` には、ルートとは別にフォルダごとに置く `ARCHITECTURE.md` を、パスの文字列か配列で挙げます。ファイル名が `ARCHITECTURE.md` でないものは無視します。挙げた文書も、正本と同じく直接編集を拒否します。本文は、そのフォルダのファイルを扱うときに注入します(下の「フォルダごとの文書」)。フォルダの文書は、そのフォルダで起動した `/metatron:init` で作り、親の `/metatron:update` で直します。update は、ルートとフォルダの文書のどちらを直すかを選び、CLI に `--architecture <パス>` を渡します。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection.enabled`・`injection.maxChars` は無視されます。
 
 `injection.excludeAgentTypes` に `agent_type` を挙げると、そのサブエージェントには本文を注入しません(例: `["chat-history:chat-recorder"]`)。毎ターン起動される記録用のエージェントのように、技術的前提が要らないものを外すのに使います。
 
