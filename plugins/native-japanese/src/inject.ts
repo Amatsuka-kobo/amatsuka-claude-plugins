@@ -1,24 +1,40 @@
 #!/usr/bin/env node
 // SessionStart と SubagentStart では references/discipline.md を、UserPromptSubmit では
-// references/reminder.md を、ignore-file の目印の行を除いて additionalContext として注入する。
+// references/reminder.md を、Read で文書のファイルを読んだ後の PostToolUse では
+// references/after-read.md を、ignore-file の目印の行を除いて additionalContext として注入する。
 // どの失敗でも何も書かず exit 0 で終える。
 // SessionStart では、形態素解析の取得を切り離した子プロセスで起動する。
 
 import fs from "node:fs"
 import { maybeStartFetch } from "./morph-runtime.js"
 
-const EVENTS = ["SessionStart", "SubagentStart", "UserPromptSubmit"]
+const FILES: Record<string, string> = {
+  SessionStart: "../references/discipline.md",
+  SubagentStart: "../references/discipline.md",
+  UserPromptSubmit: "../references/reminder.md",
+  PostToolUse: "../references/after-read.md"
+}
+const DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i
 
 let event: unknown
+let readsDocument = false
 try {
   const input = JSON.parse(fs.readFileSync(0, "utf8")) as {
     hook_event_name?: unknown
+    tool_name?: unknown
+    tool_input?: { file_path?: unknown } | null
   } | null
   event = input?.hook_event_name
+  const filePath = input?.tool_input?.file_path
+  readsDocument =
+    input?.tool_name === "Read" &&
+    typeof filePath === "string" &&
+    DOCUMENT.test(filePath)
 } catch {
   process.exit(0)
 }
-if (typeof event !== "string" || !EVENTS.includes(event)) process.exit(0)
+if (typeof event !== "string" || !Object.hasOwn(FILES, event)) process.exit(0)
+if (event === "PostToolUse" && !readsDocument) process.exit(0)
 
 // 形態素解析の取得は SessionStart でだけ起動する。失敗しても注入は続ける。
 if (event === "SessionStart") {
@@ -27,13 +43,12 @@ if (event === "SessionStart") {
   } catch {}
 }
 
-const file =
-  event === "UserPromptSubmit"
-    ? "../references/reminder.md"
-    : "../references/discipline.md"
 let body: string
 try {
-  body = fs.readFileSync(new URL(file, import.meta.url), "utf8")
+  body = fs.readFileSync(
+    new URL(FILES[event] as string, import.meta.url),
+    "utf8"
+  )
 } catch {
   process.exit(0)
 }

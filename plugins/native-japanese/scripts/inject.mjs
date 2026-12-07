@@ -25,9 +25,9 @@ function resolveTarget() {
   if (key === "darwin-x64" || key === "darwin-arm64") return key;
   return null;
 }
-function isFresh(file2, ttlMs) {
+function isFresh(file, ttlMs) {
   try {
-    return Date.now() - fs.statSync(file2).mtimeMs < ttlMs;
+    return Date.now() - fs.statSync(file).mtimeMs < ttlMs;
   } catch {
     return false;
   }
@@ -57,25 +57,37 @@ function maybeStartFetch(env) {
 }
 
 // src/inject.ts
-var EVENTS = ["SessionStart", "SubagentStart", "UserPromptSubmit"];
+var FILES = {
+  SessionStart: "../references/discipline.md",
+  SubagentStart: "../references/discipline.md",
+  UserPromptSubmit: "../references/reminder.md",
+  PostToolUse: "../references/after-read.md"
+};
+var DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
 var event;
+var readsDocument = false;
 try {
   const input = JSON.parse(fs2.readFileSync(0, "utf8"));
   event = input?.hook_event_name;
+  const filePath = input?.tool_input?.file_path;
+  readsDocument = input?.tool_name === "Read" && typeof filePath === "string" && DOCUMENT.test(filePath);
 } catch {
   process.exit(0);
 }
-if (typeof event !== "string" || !EVENTS.includes(event)) process.exit(0);
+if (typeof event !== "string" || !Object.hasOwn(FILES, event)) process.exit(0);
+if (event === "PostToolUse" && !readsDocument) process.exit(0);
 if (event === "SessionStart") {
   try {
     maybeStartFetch(process.env);
   } catch {
   }
 }
-var file = event === "UserPromptSubmit" ? "../references/reminder.md" : "../references/discipline.md";
 var body;
 try {
-  body = fs2.readFileSync(new URL(file, import.meta.url), "utf8");
+  body = fs2.readFileSync(
+    new URL(FILES[event], import.meta.url),
+    "utf8"
+  );
 } catch {
   process.exit(0);
 }
