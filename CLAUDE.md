@@ -51,4 +51,4 @@ Subtaskに着手するときは以下の設定を行う。
 - ARCHITECTURE に影響する変更をしたなら、`/metatron:update` で追随させている。
 - 編集内容を適切に分けて git にコミットしている。
 
-@harness-docs/ARCHITECTURE.md
+@ARCHITECTURE.md

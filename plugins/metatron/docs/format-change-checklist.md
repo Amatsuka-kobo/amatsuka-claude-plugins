@@ -34,8 +34,10 @@ metatron が定める書式と規則を変更したときに、同じコミッ�
 この規則を変更したら、次をすべて更新して 2 者比較テストを通す。
 
 - [ ] `plugins/metatron/src/lib/config.ts`(正本の実装)
-- [ ] `plugins/codiel/src/hooks/lib.ts` の `findDocRoot` / `resolveDocPaths`
-- [ ] 2 者比較テスト(metatron のテスト R4 / codiel のケース 16f)
+- [ ] `plugins/codiel/src/hooks/lib.ts` の `findDocRoot` / `resolveDocPaths` / `loadPathsConfig`(`injection.excludeAgentTypes` の検査)
+- [ ] 2 者比較テスト(metatron のテスト R4・C2b・C15〜C20 / codiel のケース 16f・16g)
+- [ ] `injection` のキーを変えたら、`src/inject-context.ts` の SubagentStart の判定とテスト I18
+- [ ] 保護するパス(`ResolvedConfig.protectedPaths`)が変わるなら、`src/guard-docs.ts` とテスト D26
 
 2 つのプラグインはこの規則を独立に実装している。写しが割れると、同じカレントディレクトリから別のファイルへ辿り着く。
 

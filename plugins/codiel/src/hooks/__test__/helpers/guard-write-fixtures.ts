@@ -127,11 +127,13 @@ export const DOMAINS = {
 
 export function writeArchitecture(
   root: string,
-  domains: Record<string, string[]>
+  domains: Record<string, string[]>,
+  relative = "ARCHITECTURE.md"
 ) {
-  fs.mkdirSync(path.join(root, "docs"), { recursive: true })
+  const file = path.join(root, relative)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(
-    path.join(root, "docs/ARCHITECTURE.md"),
+    file,
     [
       "# ARCHITECTURE",
       "",

@@ -58,7 +58,7 @@ node <plugin-root>/scripts/codiel-state.mjs <command> [引数...] --slug <slug>
    run ブランチが無いのは、初めての run、それまでの try がすべて `--intent-only`、利用者がブランチを消した、改修の前に作った run(ブランチ名が `-try-<n>` 付き)のどれかである。作業ツリーが dirty で `git switch` が失敗したときは、`-f` や自動の stash を使わず、失敗の出力を示し、コミットか退避をしてから `/codiel:run` をやり直すよう案内して終了する(この区間は run が無い)。intent フェーズの間は、開始時のブランチの作業ツリーで intent 文書を書く。
 5. 入口が intent パスのときは、手順 2 の前に `references/carry-over-intent.md` を Read して従う。前の try の intent の扱いと、前の try が STOP で止まっていたときの確認を扱う。
 
-`configWarnings` が空でないときは、その項目のパス設定が拒否されて既定値に落ちているか、ドメインマップの読み取りに指摘がある。読めた文書だけで進み、警告の内容を完了報告に残す。
+`configWarnings` が空でないときは、設定の値が拒否されて無視されているか、metatron の文書をリポジトリのルートへ移すよう促されているか、ドメインマップの読み取りに指摘がある。読めた文書だけで進み、警告の内容を完了報告に残す。
 
 ## 2. 入口の分岐
 

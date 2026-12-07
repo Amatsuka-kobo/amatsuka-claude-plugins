@@ -1,6 +1,6 @@
 # Metatron 📜
 
-プロジェクトの技術的前提(`docs/ARCHITECTURE.md`)を管理するプラグインです。文書はプロジェクトの `CLAUDE.md` に書いた @メンション(`@docs/ARCHITECTURE.md` など)で毎セッション読み込まれ、サブエージェントにも同じ経路で届きます。
+プロジェクトの技術的前提(ルートの `ARCHITECTURE.md`)を管理するプラグインです。文書の本文は SessionStart と SubagentStart の hook が毎セッション注入し、サブエージェントにも届きます。`CLAUDE.md` に metatron 用の行は要りません。
 
 名前は天の書記天使 Metatron に由来します。神の記録を司り、人の行いを書き留める役です。プロジェクトの前提を書き留め続けるという、このプラグインの役割そのものを表しています。
 
@@ -8,7 +8,7 @@
 
 - **記録**: 文書の更新は決定的な CLI を通します。書式の検証と、差分の承認を経た書き込みを機械で保証します。
 - **更新**: `/metatron:init` と `/metatron:update` が、コードベース解析から起こしたドラフトをセクション単位で確認しながら文書を育てます。
-- **読み込みと案内**: ARCHITECTURE は `CLAUDE.md` の @メンションで読み込まれます。`/metatron:init` が @メンションを追記します。SessionStart hook は文書の本文を注入せず、CLI の絶対パスと、更新時のスキルの起動を案内します。
+- **読み込みと案内**: SessionStart hook が、CLI の絶対パスと更新時のスキルの起動の案内に続けて、ARCHITECTURE の本文を注入します。SubagentStart hook はサブエージェントに本文を注入します。
 
 ## 動作要件
 
@@ -22,7 +22,7 @@ Claude Code 本体はネイティブバイナリで配布され Node.js を同�
 
 ### `/metatron:init`
 
-対象プロジェクトの ARCHITECTURE を初回生成します。最後に、ARCHITECTURE の @メンションを `CLAUDE.md` に承認を得てから追記します。まず CLI の `scan` がコードベースの事実(パッケージマネージャ・依存・スクリプト・ディレクトリ構造など)を集め、その事実からセクションごとのドラフトを起草します。ドラフトは「こう読み取ったが合っているか」という形でセクション単位に確認し、確定後に差分を全文提示して承認を得てから書き込みます。コーディング規約・ブランチ運用・完了条件は ARCHITECTURE で扱わず、`CLAUDE.md` に書きます。init はこれらを起草しません。既存の ARCHITECTURE に旧見出しがあるときは、初回生成をせず `/metatron:update` を案内して終わります。
+対象プロジェクトの ARCHITECTURE をルートの `ARCHITECTURE.md` に初回生成します。最後に、`metatron.config.json` が無ければ作ります。まず CLI の `scan` がコードベースの事実(パッケージマネージャ・依存・スクリプト・ディレクトリ構造など)を集め、その事実からセクションごとのドラフトを起草します。ドラフトは「こう読み取ったが合っているか」という形でセクション単位に確認し、確定後に差分を全文提示して承認を得てから書き込みます。コーディング規約・ブランチ運用・完了条件は ARCHITECTURE で扱わず、`CLAUDE.md` に書きます。init はこれらを起草しません。既存の ARCHITECTURE に旧見出しがあるときは、初回生成をせず `/metatron:update` を案内して終わります。
 
 ### `/metatron:update`
 
@@ -93,7 +93,8 @@ node <metatron のプラグインルート>/scripts/metatron.mjs <サブコマ�
 | `diff-architecture` | 読 | 現行 ARCHITECTURE との乖離候補と、技術スタック・コマンドの定義のありかを返す。旧見出し(`## ADR 一覧` を含む)は見出しごとに、移し先を添えた `legacy_section` として返す |
 | `stage-architecture --input <path>` | 段階 | セクション更新案を受け取り、書かずに差分と `stagingId` を返す。セクションの削除は `remove: true` で指定する。旧見出しに `body` を付けると `unknown_heading` で拒否し、移し先を添える |
 | `commit-architecture --staging-id <id>` | 書 | `stagingId` を消費して書き込む |
-| `link-claude-md` | 書 | `CLAUDE.md` へ ARCHITECTURE の @メンションを追記し(既にあれば何もしない)、`metatron.config.json` が無ければ作る |
+| `init-config` | 書 | `metatron.config.json` が無ければ `{ "version": 1 }` で作る |
+| `move-architecture --from <path>` | 書 | 移動を促す警告の候補(`get config` の `migrationCandidates`)を正本の `ARCHITECTURE.md` へ移し、`paths.architecture` に挙げていればそこから外す |
 | `check` | 検査 | `## 禁止事項` の `metatron:checks` の定義を LLM なしで実行し、違反を返す。違反があれば exit 1 |
 
 ### なぜ CLI を通すのか
@@ -142,43 +143,57 @@ node <metatron のプラグインルート>/scripts/metatron.mjs <サブコマ�
 - パッケージ名(workspace の名前や tsconfig の paths)を経由した import は見ません。
 - 拡張子の補完とディレクトリの index の解決はしません。`vi.mock("x")` のような import でない参照も見ません。
 
-## 2 つのイベントに掛ける 2 つのスクリプト
+## 3 つのイベントに掛ける 2 つのスクリプト
 
 | hook | 役割 |
 | --- | --- |
-| **SessionStart**(`scripts/inject-context.mjs`) | CLI の絶対パスと、委譲の依頼文への注意を案内します。ARCHITECTURE の更新は、CLI の書き込み手順を示さず `updating-architecture` スキルの起動へ誘導します。旧 rules が残っているときと、`CLAUDE.md` に @メンションが欠けているときは、`/metatron:update` での対応を促します。今後の振る舞いを残す前に `placing-instructions` スキルを起動するよう 1 行で案内します。文書の本文は注入しません |
+| **SessionStart**(`scripts/inject-context.mjs`) | 案内の後に ARCHITECTURE の本文を注入します。案内には CLI の絶対パスと、委譲の依頼文への注意が載ります。ARCHITECTURE の更新は、CLI の書き込み手順を示さず `updating-architecture` スキルの起動へ誘導します。旧 rules が残っているときと、`CLAUDE.md` に `@ARCHITECTURE.md` が残っていて本文が二重に読み込まれるときは、`/metatron:update` での対応を促します。今後の振る舞いを残す前に `placing-instructions` スキルを起動するよう 1 行で案内します |
+| **SubagentStart**(`scripts/inject-context.mjs`) | サブエージェントに ARCHITECTURE の本文を注入します。`metatron.config.json` の `injection.excludeAgentTypes` に挙げた `agent_type` のサブエージェントには注入しません。サブエージェントの再開やチームメイトのメッセージでも発火しますが、同じサブエージェントには 1 回だけ注入します |
 | **PreToolUse**(`scripts/guard-docs.mjs`) | ARCHITECTURE への直接編集を拒否します。`updating-architecture` スキルの起動へ誘導し、どの拒否にも CLI の絶対パスが載ります |
 
 ### 拒否の範囲(正直な限界)
 
 PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経由の書き込みだけ**です。次は対象外です。
 
-- **Bash のリダイレクト**(`echo >> docs/ARCHITECTURE.md` など)。matcher に掛かりません。
+- **Bash のリダイレクト**(`echo >> ARCHITECTURE.md` など)。matcher に掛かりません。
 - **人間のエディタでの編集**。hook は AI のツール呼び出しにのみ介在します。人間が普通に読み書きできることは Markdown で保存している目的そのものであり、これは正しい挙動です。
 - **hook 自身が失敗したとき**。metatron の不具合であらゆる編集が止まる損害のほうが大きいため、素通しします(フェイルオープン)。
-- **`metatron.config.json` の書き換え**。設定ファイルは hook の対象外です。Bash などで正本のパスを別の場所へ向けると、元の場所の正本は保護されなくなります。
+- **`metatron.config.json` の書き換え**。設定ファイルは hook の対象外です。Bash などで `paths.architecture` からフォルダの文書を外すと、その文書は保護されなくなります。
 - **symlink を通したパスの扱い**。hook はパスを 2 通りに解釈します。字句で畳んだパスか、symlink を辿った実体のパスのどちらかが正本に当たれば拒否します。一方、設定ファイルのパスの検査(ルートの外へ出ないか)と CLI の書き込み先は字句で判定し、symlink の実体は見ません。
 
 「回避を試みる AI を止める」機構ではなく、「知らずに直接編集する AI を正しい窓口へ導く」機構だと考えてください。ファイルは git 管理下にあるため、想定外の書き込みは差分で気づけます。
 
 ## 設定ファイル `metatron.config.json`(任意)
 
-リポジトリのルート直下に置くと、文書のパスを変えられます。無くても全項目が既定値で動き、警告も出ません。`/metatron:init` と `/metatron:update` は、CLAUDE.md に @メンションを追記するときに `{ "version": 1 }` の設定ファイルを作ります。Codiel はこのファイルの有無で Metatron の利用を判定するので、消さずにコミットしてください。
+リポジトリのルート直下に置くと、ルートとは別にフォルダごとの ARCHITECTURE を登録できます。無くても全項目が既定値で動きます。旧既定の `docs/ARCHITECTURE.md` があるときだけ、下に書く移動の警告が出ます。`/metatron:init` と `/metatron:update` は、設定ファイルが無ければ `{ "version": 1 }` で作ります。Codiel はこのファイルの有無で Metatron の利用を判定するので、消さずにコミットしてください。
 
-@メンションが書かれているかの判定は、ルートの `CLAUDE.md` と `.claude/CLAUDE.md` だけを見ます。他のファイル経由の import、`CLAUDE.local.md`、親ディレクトリの CLAUDE.md に書いた @メンションは数えません。
+0.6 までの `CLAUDE.md` の `@ARCHITECTURE.md` の行は不要です。残っていると本文が二重に読み込まれるので、`/metatron:update` が承認を得て消します。判定するのはルートの `CLAUDE.md` と `.claude/CLAUDE.md` だけです。
 
 ```json
 {
   "version": 1,
   "paths": {
-    "architecture": "docs/ARCHITECTURE.md"
+    "architecture": ["packages/app/ARCHITECTURE.md"]
   }
 }
 ```
 
-上の内容は既定値そのものです。`paths.architecture` が文書の位置です。パスを変えたら、`CLAUDE.md` の @メンションも合わせて直します(`/metatron:update` が欠けを案内します)。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection` は無視されます。
+ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.md` です。`paths.architecture` には、ルートとは別にフォルダごとに置く `ARCHITECTURE.md` を、パスの文字列か配列で挙げます。ファイル名が `ARCHITECTURE.md` でないものは無視します。挙げた文書も、正本と同じく直接編集を拒否します。そのフォルダのファイルを扱うときに本文を読ませる機能と、AI が挙げた文書を更新する手順は、0.7.0 で入る予定です。それまでは人が編集します。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection.enabled`・`injection.maxChars` は無視されます。
 
-- パスは設定ファイルのある位置(git リポジトリルートにフォールバック)からの**相対パス**です。絶対パスとルート外へ出るパスは拒否され、その項目だけ既定値に戻ります。ルートの外かどうかは字句で判定し、symlink の実体がルートの外でも拒否しません。
+`injection.excludeAgentTypes` に `agent_type` を挙げると、そのサブエージェントには本文を注入しません(例: `["chat-history:chat-recorder"]`)。毎ターン起動される記録用のエージェントのように、技術的前提が要らないものを外すのに使います。
+
+注入する本文は 10,000 文字までです。超えるときは、全文、見出しと各セクションの要約 1 行、見出しだけ、ファイルパスの案内だけ、の順に短くして収めます。案内の部分は短くしません。
+
+0.6.3 までは `paths.architecture` が正本の位置で、既定値は `docs/ARCHITECTURE.md` でした。次のどちらかに当たると、`/metatron:update` でルートの `ARCHITECTURE.md` へ移すよう警告します。
+
+- `docs/ARCHITECTURE.md` があり、`paths.architecture` に挙げていない。`docs/` のフォルダの文書として残すなら、`paths.architecture` に挙げます。
+- ルートに `ARCHITECTURE.md` が無く、`paths.architecture` に挙げた文書がある(0.6.3 までに独自のパスを正本にしていた構成)。
+
+`/metatron:update` は、ルートに正本が無いときは承認を得てから候補の文書を `ARCHITECTURE.md` へ移し、`paths.architecture` に挙げていたならそこから外します。ルートに正本があるのに残った文書は、フォルダの文書として `paths.architecture` に挙げるか、正本にまとめてから消すかを選ばせます。`CLAUDE.md` に残った `@ARCHITECTURE.md` の行(二重に読み込まれる)と、移した後に指す先が無くなった @行も消します。フォルダの文書を指す @行は、消すと読み込まれなくなるので残します。
+
+### パスの書き方
+
+- パスは設定ファイルのある位置(git リポジトリルートにフォールバック)からの**相対パス**です。絶対パスとルート外へ出るパスは拒否され、その要素だけ無視します。ルートの外かどうかは字句で判定し、symlink の実体がルートの外でも拒否しません。
 - 環境変数によるパス指定はありません。共有資産の位置は、リポジトリにコミットされる場所で宣言します。
 - 壊れた JSON や未知の `version` でも停止せず、既定値で動作します。
 

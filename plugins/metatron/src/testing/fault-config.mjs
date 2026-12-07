@@ -19,7 +19,7 @@ registerHooks({
         format: "module",
         shortCircuit: true,
         source:
-          "export function loadConfig() {\n  throw new Error('injected config failure')\n}\n"
+          "export const LEGACY_ARCHITECTURE_PATH = 'docs/ARCHITECTURE.md'\nexport function loadConfig() {\n  throw new Error('injected config failure')\n}\n"
       }
     }
     return nextLoad(url, context)

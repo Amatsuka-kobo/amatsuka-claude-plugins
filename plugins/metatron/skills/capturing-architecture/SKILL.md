@@ -25,7 +25,7 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 - 引数へ本文を直接埋め込まず、一時ファイルのパスだけを渡す。
 - ヒアドキュメントで stdin へ流さず、`--input` でパスを渡す。
 - ARCHITECTURE の書き込みは CLI 経由だけで行う。Edit / Write で直接書き換えない。
-- CLAUDE.md への @メンションの追記は `link-claude-md` だけで行う。Edit / Write で書かない。
+- ARCHITECTURE の本文は hook が毎セッション注入する。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
 
 ## 手順
 
@@ -36,7 +36,7 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 - [ ] 5. stage(`stage-architecture` 1 回)
 - [ ] 6. 提示と承認(1 回)
 - [ ] 7. 書き込み(`commit-architecture` 1 回)
-- [ ] 8. CLAUDE.md への @メンションの追記(承認 1 回・`link-claude-md`)
+- [ ] 8. 設定ファイルの作成(`init-config`)
 - [ ] 9. 完了報告
 
 ## 1. 現状確認
@@ -47,6 +47,9 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 - 既存の内容は「既存の内容」としてウォークスルーに載せ、残りの単位を埋める。
 - 既存の内容を勝手に上書きしない。書き換えが要ると判断したときは、変更案を提示してその単位単独で承認を得る。
 - 対象の 8 単位(下記)がすべて埋まっているときは初回生成ではない。`/metatron:update` を案内して終了する。
+- 正本(`architecture.exists`)が無く、`get config` の `migrationCandidates` が空でないときは、候補の文書を正本へ移すか、新しく起こすかをユーザーに選ばせる。
+  - 移すときは `/metatron:update` を案内して終了する。
+  - 新しく起こすときは手順 2 へ進む。候補の文書はそのまま残る。
 - 既存の ARCHITECTURE に旧見出し(`## レイヤー構造`・`## ディレクトリ構成と責務`・`## 保護パス`)のどれかがあるときも初回生成ではない。旧構成の移行として `/metatron:update` を案内して終了する。
 
 ## 2. 事実の収集
@@ -133,25 +136,21 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 - `file_changed` で失敗したときは stage 後に対象ファイルが変化している。現行内容を読み直し、手順 5 からやり直す。
 - `lock_timeout` で失敗したときは、同じ文書へ書く別プロセスの完了を待って再実行する。ロックファイルを手で消さない。
 
-## 8. CLAUDE.md への @メンションの追記
+## 8. 設定ファイルの作成
 
-ARCHITECTURE がまだ無いとき(手順 6 で否認されたとき)は、この手順を飛ばす。`link-claude-md` が `architecture_missing` で拒否する。
+ARCHITECTURE を書き込んだ後に `init-config` を実行する。入力もオプションも取らない。ARCHITECTURE がまだ無いとき(手順 6 で否認されたとき)は、この手順を飛ばす。
 
-- 追記する行は、`get config` の `architecture.relative` から `@<相対パス>` の形で組み立てる。
-- 追記先は docRoot の `CLAUDE.md` とする。それが無く `.claude/CLAUDE.md` だけがあるときは `.claude/CLAUDE.md` とし、各行のパスに `../` を付ける。どちらも無ければ `CLAUDE.md` が新しく作られる。
-- どちらかの CLAUDE.md のコードの外に同じ @メンションが既にあるときは、その行を追記する行から外す。全部が既にあり、`metatron.config.json` もあるときは、承認を求めずに手順 9 へ進む。
-- `metatron.config.json` が無いときは、`link-claude-md` が `{ "version": 1 }` の設定ファイルも作る。承認を求めるときに、作られる設定ファイルのパスも併せて示す。
-- 追記先のパスと追記する行を示し、追記してよいかの明示的な承認を得る。
-- 承認を得てから `link-claude-md` を実行する。入力もオプションも取らない。
-- 返った `added` と `present` を手順 9 の報告に使う。
-- 否認されたときは追記しない。文書が読み込まれないことと、後から `/metatron:update` で追記できることを手順 9 で伝える。
+- `metatron.config.json` が無いときだけ `{ "version": 1 }` で作られる。codiel はこのファイルの有無で metatron の利用を判定する。
+- 返った `configCreated` を手順 9 の報告に使う。
+- `write_failed` で終わったときは `message` を示す。手順 9 で、ARCHITECTURE は書き込み済みであること、設定ファイルが無いと codiel が metatron の利用を判定できないこと、後から `/metatron:update` で作れることを報告する。
 
 ## 9. 完了報告
 
 - CLAUDE.md へ移す案があれば、その文面を示す。CLAUDE.md への追記は、ユーザーに頼まれたときだけ、追記する位置を示して承認を得てから Edit で行う。
 - 書き込んだファイルのパスと、確定した単位の一覧を報告する。
 - 未記入のまま残した単位があれば一覧で報告する。
-- CLAUDE.md に追記した行、既にあった行、追記しなかったときはその理由を報告する。
+- 設定ファイルを作ったときは、そのパスと、コミットに含めることを報告する。
+- ARCHITECTURE の本文は次のセッションから hook が注入することを報告する。
 - 旧 rules の `.claude/rules/metatron/` が残っているときは、`/metatron:update` で移行することを案内する。
 - 「更新した(未コミット)。コミットするか」の確認を 1 行添える。
 - 呼び出し元のフローがコミットまでを担っているとき(ハーネスの run の一部として起動されたとき)は、この確認を添えない。

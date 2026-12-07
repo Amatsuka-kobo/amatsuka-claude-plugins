@@ -7,11 +7,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterAll, expect, test } from "vitest"
-import {
-  DEFAULT_ARCHITECTURE_PATH,
-  findDocRoot,
-  loadConfig
-} from "../config.js"
+import { ARCHITECTURE_PATH, findDocRoot, loadConfig } from "../config.js"
 
 const tmpDirs: string[] = []
 
@@ -63,27 +59,55 @@ test("C1: 設定ファイル無し → 全項目が既定値", () => {
   const cfg = loadConfig(dir)
 
   expect(cfg.configExists).toBe(false)
-  expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
-  expect(cfg.architecturePath).toBe(
-    path.join(cfg.docRoot, "docs", "ARCHITECTURE.md")
-  )
+  expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
+  expect(cfg.architecturePath).toBe(path.join(cfg.docRoot, "ARCHITECTURE.md"))
   // 「設定ファイルが無い」は正常な状態であり、警告にしない
   expect(cfg.warnings).toStrictEqual([])
 })
 
-test("C2: paths のみ指定 → 指定分だけ上書き、他は既定値", () => {
+test("C2: paths.architecture はフォルダごとの文書の一覧になり、正本はルートのまま", () => {
   const dir = mkTmp()
   writeConfig(dir, {
     version: 1,
-    paths: { architecture: "documents/ARCH.md" }
+    paths: { architecture: "documents/ARCHITECTURE.md" }
   })
   const cfg = loadConfig(dir)
 
   expect(cfg.docRoot).toBe(dir)
   expect(cfg.configExists).toBe(true)
-  expect(cfg.architectureRelative).toBe("documents/ARCH.md")
-  expect(cfg.architecturePath).toBe(path.join(dir, "documents", "ARCH.md"))
+  expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
+  expect(cfg.folderArchitecturePaths).toStrictEqual([
+    path.join(dir, "documents", "ARCHITECTURE.md")
+  ])
+  expect(cfg.protectedPaths).toStrictEqual([
+    path.join(dir, "ARCHITECTURE.md"),
+    path.join(dir, "documents", "ARCHITECTURE.md")
+  ])
   expect(cfg.warnings).toStrictEqual([])
+})
+
+test("C2b: paths.architecture の配列は要素ごとに検査し、無効な要素とルートと重複を除く", () => {
+  const dir = mkTmp()
+  writeConfig(dir, {
+    version: 1,
+    paths: {
+      architecture: [
+        "packages/a/ARCHITECTURE.md",
+        "/etc/X.md",
+        "ARCHITECTURE.md",
+        "packages/a/ARCHITECTURE.md",
+        "packages/b/ARCHITECTURE.md"
+      ]
+    }
+  })
+  const cfg = loadConfig(dir)
+
+  expect(cfg.folderArchitecturePaths).toStrictEqual([
+    path.join(dir, "packages/a/ARCHITECTURE.md"),
+    path.join(dir, "packages/b/ARCHITECTURE.md")
+  ])
+  expect(cfg.warnings).toHaveLength(1)
+  expect(cfg.warnings[0]).toContain("paths.architecture[1]")
 })
 
 test("C3: 壊れた JSON → 既定値 + 警告、例外を投げない", () => {
@@ -93,7 +117,7 @@ test("C3: 壊れた JSON → 既定値 + 警告、例外を投げない", () => 
 
   expect(cfg.docRoot).toBe(dir)
   expect(cfg.configExists).toBe(true)
-  expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
+  expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
   expect(cfg.warnings.length).toBeGreaterThanOrEqual(1)
 })
 
@@ -101,11 +125,11 @@ test("C4: 未知の version → 全項目既定値 + 警告", () => {
   const dir = mkTmp()
   writeConfig(dir, {
     version: 99,
-    paths: { architecture: "documents/ARCH.md" }
+    paths: { architecture: "documents/ARCHITECTURE.md" }
   })
   const cfg = loadConfig(dir)
 
-  expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
+  expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
   expect(cfg.warnings.filter((w) => w.includes("version"))).toHaveLength(1)
 })
 
@@ -117,8 +141,8 @@ test("C5: 絶対パス指定 → 拒否され既定値、理由を返す", () =>
   })
   const cfg = loadConfig(dir)
 
-  expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
-  expect(cfg.architecturePath).toBe(path.join(dir, "docs", "ARCHITECTURE.md"))
+  expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
+  expect(cfg.architecturePath).toBe(path.join(dir, "ARCHITECTURE.md"))
   // 拒否された項目は警告 1 行になる
   expect(cfg.warnings).toHaveLength(1)
   expect(cfg.warnings[0]).toContain("絶対パス")
@@ -134,9 +158,7 @@ test("C5b: ドライブレターと UNC の絶対パスも拒否され既定値�
     const dir = mkTmp()
     writeConfig(dir, { version: 1, paths: { architecture } })
     const cfg = loadConfig(dir)
-    expect(cfg.architectureRelative, architecture).toBe(
-      DEFAULT_ARCHITECTURE_PATH
-    )
+    expect(cfg.architectureRelative, architecture).toBe(ARCHITECTURE_PATH)
     expect(cfg.warnings, architecture).toHaveLength(1)
     expect(cfg.warnings[0], architecture).toContain("絶対パス")
   }
@@ -150,8 +172,8 @@ test("C6: ../ でルート外を指す → 拒否され既定値、理由を返�
   })
   const cfg = loadConfig(dir)
 
-  expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
-  expect(cfg.architecturePath).toBe(path.join(dir, "docs", "ARCHITECTURE.md"))
+  expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
+  expect(cfg.architecturePath).toBe(path.join(dir, "ARCHITECTURE.md"))
   expect(cfg.warnings.some((w) => w.includes("ルート外"))).toBe(true)
 })
 
@@ -159,13 +181,19 @@ test("C7: サブディレクトリから実行 → 最も近い祖先の設定�
   const root = mkTmp()
   const mid = mkSub(root, "a")
   const leaf = mkSub(root, "a", "b")
-  writeConfig(root, { version: 1, paths: { architecture: "ROOT.md" } })
-  writeConfig(mid, { version: 1, paths: { architecture: "MID.md" } })
+  writeConfig(root, {
+    version: 1,
+    paths: { architecture: "r/ARCHITECTURE.md" }
+  })
+  writeConfig(mid, { version: 1, paths: { architecture: "m/ARCHITECTURE.md" } })
 
   expect(findDocRoot(leaf)).toBe(mid)
   const cfg = loadConfig(leaf)
   expect(cfg.docRoot).toBe(mid)
-  expect(cfg.architecturePath).toBe(path.join(mid, "MID.md"))
+  expect(cfg.architecturePath).toBe(path.join(mid, "ARCHITECTURE.md"))
+  expect(cfg.folderArchitecturePaths).toStrictEqual([
+    path.join(mid, "m/ARCHITECTURE.md")
+  ])
 })
 
 test("C8: 設定無し + git リポジトリ → リポジトリルートが基準になる", () => {
@@ -176,7 +204,7 @@ test("C8: 設定無し + git リポジトリ → リポジトリルートが基�
   expect(findDocRoot(sub)).toBe(root)
   const cfg = loadConfig(sub)
   expect(cfg.docRoot).toBe(root)
-  expect(cfg.architecturePath).toBe(path.join(root, "docs", "ARCHITECTURE.md"))
+  expect(cfg.architecturePath).toBe(path.join(root, "ARCHITECTURE.md"))
   expect(cfg.warnings).toStrictEqual([])
 })
 
@@ -209,11 +237,13 @@ test("C11: $schema キーを含む設定 → 未知キーとして無視され�
     $schema: "https://example.com/metatron.schema.json",
     version: 1,
     unknownTopLevel: { nested: true },
-    paths: { architecture: "docs/A.md", unknownPathKey: "x" }
+    paths: { architecture: "docs/a/ARCHITECTURE.md", unknownPathKey: "x" }
   })
   const cfg = loadConfig(dir)
 
-  expect(cfg.architectureRelative).toBe("docs/A.md")
+  expect(cfg.folderArchitecturePaths).toStrictEqual([
+    path.join(dir, "docs/a/ARCHITECTURE.md")
+  ])
   expect(cfg.warnings).toStrictEqual([])
 })
 
@@ -221,11 +251,13 @@ test("C14: 廃止した paths.gotchas は未知キーとして警告なしで無
   const dir = mkTmp()
   writeConfig(dir, {
     version: 1,
-    paths: { architecture: "docs/A.md", gotchas: "docs/G.md" }
+    paths: { architecture: "docs/a/ARCHITECTURE.md", gotchas: "docs/G.md" }
   })
   const cfg = loadConfig(dir)
 
-  expect(cfg.architectureRelative).toBe("docs/A.md")
+  expect(cfg.folderArchitecturePaths).toStrictEqual([
+    path.join(dir, "docs/a/ARCHITECTURE.md")
+  ])
   expect(cfg.warnings).toHaveLength(0)
   expect("gotchasRelative" in cfg).toBe(false)
 })
@@ -253,6 +285,164 @@ test("C13: 旧キー paths.rulesDir は無視し、警告も出さない", () =>
   expect(cfg.warnings).toStrictEqual([])
 })
 
+test("C15: docs/ARCHITECTURE.md を paths.architecture に挙げていなければ、移動を促す警告を 1 件積む", () => {
+  // 未設定・無効な値・挙げていない一覧のどれでも警告する。正本はルートのまま。
+  for (const [label, paths] of [
+    ["未設定", undefined],
+    ["無効な値", { architecture: "../out.md" }],
+    ["挙げていない一覧", { architecture: ["packages/a/ARCHITECTURE.md"] }]
+  ] as const) {
+    const dir = mkTmp()
+    writeConfig(
+      dir,
+      paths === undefined ? { version: 1 } : { version: 1, paths }
+    )
+    fs.writeFileSync(path.join(dir, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
+    mkSub(dir, "docs")
+    fs.writeFileSync(path.join(dir, "docs/ARCHITECTURE.md"), "# 旧\n")
+
+    const cfg = loadConfig(dir)
+    expect(cfg.architectureRelative, label).toBe(ARCHITECTURE_PATH)
+    const migration = cfg.warnings.filter((w) => w.includes("/metatron:update"))
+    expect(migration, label).toHaveLength(1)
+    expect(migration[0], label).toContain("docs/ARCHITECTURE.md")
+  }
+
+  // 挙げていれば警告しない。
+  const listed = mkTmp()
+  writeConfig(listed, {
+    version: 1,
+    paths: { architecture: ["docs/ARCHITECTURE.md"] }
+  })
+  fs.writeFileSync(path.join(listed, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
+  mkSub(listed, "docs")
+  fs.writeFileSync(path.join(listed, "docs/ARCHITECTURE.md"), "# docs\n")
+  expect(loadConfig(listed).warnings).toStrictEqual([])
+})
+
+test("C16: ルートに ARCHITECTURE.md が無く、挙げた文書があれば移動を促す警告を 1 件積む", () => {
+  const dir = mkTmp()
+  writeConfig(dir, {
+    version: 1,
+    paths: { architecture: "harness-docs/ARCHITECTURE.md" }
+  })
+  mkSub(dir, "harness-docs")
+  fs.writeFileSync(
+    path.join(dir, "harness-docs/ARCHITECTURE.md"),
+    "# ARCHITECTURE\n"
+  )
+
+  const cfg = loadConfig(dir)
+  expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
+  expect(cfg.warnings).toHaveLength(1)
+  expect(cfg.warnings[0]).toContain("harness-docs/ARCHITECTURE.md")
+
+  // ルートに置けば警告は消える。
+  fs.writeFileSync(path.join(dir, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
+  expect(loadConfig(dir).warnings).toStrictEqual([])
+})
+
+test("C17: docs/ARCHITECTURE.md がルートを指す互換のリンクや同名のディレクトリなら警告しない", () => {
+  const link = mkTmp()
+  fs.writeFileSync(path.join(link, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
+  mkSub(link, "docs")
+  fs.symlinkSync("../ARCHITECTURE.md", path.join(link, "docs/ARCHITECTURE.md"))
+  expect(loadConfig(link).warnings).toStrictEqual([])
+
+  const directory = mkTmp()
+  mkSub(directory, "docs", "ARCHITECTURE.md")
+  expect(loadConfig(directory).warnings).toStrictEqual([])
+
+  // 挙げたフォルダの文書を指すリンクも、同じ実体なので移す候補にしない。
+  const toFolder = mkTmp()
+  writeConfig(toFolder, {
+    version: 1,
+    paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+  })
+  fs.writeFileSync(path.join(toFolder, "ARCHITECTURE.md"), "# ARCHITECTURE\n")
+  mkSub(toFolder, "pkg")
+  fs.writeFileSync(path.join(toFolder, "pkg/ARCHITECTURE.md"), "# pkg\n")
+  mkSub(toFolder, "docs")
+  fs.symlinkSync(
+    "../pkg/ARCHITECTURE.md",
+    path.join(toFolder, "docs/ARCHITECTURE.md")
+  )
+  expect(loadConfig(toFolder).warnings).toStrictEqual([])
+})
+
+test("C18: paths.architecture はファイル名が ARCHITECTURE.md の要素だけを受け付ける", () => {
+  const dir = mkTmp()
+  writeConfig(dir, {
+    version: 1,
+    paths: { architecture: ["CLAUDE.md", "pkg/ARCHITECTURE.md"] }
+  })
+  const cfg = loadConfig(dir)
+  expect(cfg.folderArchitecturePaths).toStrictEqual([
+    path.join(dir, "pkg/ARCHITECTURE.md")
+  ])
+  expect(cfg.protectedPaths).not.toContain(path.join(dir, "CLAUDE.md"))
+  expect(cfg.warnings).toHaveLength(1)
+  expect(cfg.warnings[0]).toContain("ファイル名")
+})
+
+test("C19: 移動の警告の文言は条件ごとに分け、移す候補を migrationCandidates で返す", () => {
+  // 挙げたフォルダの文書だけがあるときは「挙げれば残せる」を出さない。
+  const folders = mkTmp()
+  writeConfig(folders, {
+    version: 1,
+    paths: { architecture: ["a/ARCHITECTURE.md", "b/ARCHITECTURE.md"] }
+  })
+  for (const name of ["a", "b"]) {
+    mkSub(folders, name)
+    fs.writeFileSync(path.join(folders, name, "ARCHITECTURE.md"), "# x\n")
+  }
+  const cfg = loadConfig(folders)
+  expect(cfg.warnings).toHaveLength(1)
+  expect(cfg.warnings[0]).toContain("正本にするもの")
+  expect(cfg.warnings[0]).not.toContain("paths.architecture に挙げます")
+  expect(cfg.migrationCandidates).toStrictEqual([
+    "a/ARCHITECTURE.md",
+    "b/ARCHITECTURE.md"
+  ])
+
+  // docs/ARCHITECTURE.md の候補には「挙げれば残せる」を添える。
+  const docs = mkTmp()
+  mkSub(docs, "docs")
+  fs.writeFileSync(path.join(docs, "docs/ARCHITECTURE.md"), "# 旧\n")
+  const legacy = loadConfig(docs)
+  expect(legacy.warnings[0]).toContain("paths.architecture に挙げます")
+  expect(legacy.migrationCandidates).toStrictEqual(["docs/ARCHITECTURE.md"])
+})
+
+test("C20: injection.excludeAgentTypes は空でない文字列の配列だけを受け付け、旧キーは警告なしで無視する", () => {
+  const ok = mkTmp()
+  writeConfig(ok, {
+    version: 1,
+    injection: {
+      excludeAgentTypes: [" Explore ", "Explore", "chat-history:chat-recorder"],
+      enabled: false,
+      maxChars: 9000
+    }
+  })
+  const cfg = loadConfig(ok)
+  expect(cfg.excludeAgentTypes).toStrictEqual([
+    "Explore",
+    "chat-history:chat-recorder"
+  ])
+  expect(cfg.warnings).toStrictEqual([])
+
+  for (const bad of ["Explore", ["Explore", ""], [1]]) {
+    const dir = mkTmp()
+    writeConfig(dir, { version: 1, injection: { excludeAgentTypes: bad } })
+    const result = loadConfig(dir)
+    expect(result.excludeAgentTypes, JSON.stringify(bad)).toStrictEqual([])
+    expect(result.warnings, JSON.stringify(bad)).toHaveLength(1)
+  }
+
+  const none = mkTmp()
+  expect(loadConfig(none).excludeAgentTypes).toStrictEqual([])
+})
+
 test("R4-a: 開始ディレクトリ自身に設定ファイルがある(inclusive 探索)", () => {
   const root = mkTmp()
   gitInit(root)
@@ -266,14 +456,20 @@ test("R4-a: 開始ディレクトリ自身に設定ファイルがある(inclusi
 test("R4-b: シンボリックリンク経由の開始ディレクトリ → 実体パスで解決される", () => {
   const base = mkTmp()
   const real = mkSub(base, "real")
-  writeConfig(real, { version: 1, paths: { architecture: "docs/A.md" } })
+  writeConfig(real, {
+    version: 1,
+    paths: { architecture: "docs/a/ARCHITECTURE.md" }
+  })
   const link = path.join(base, "link")
   fs.symlinkSync(real, link, "dir")
 
   expect(findDocRoot(link)).toBe(real)
   const cfg = loadConfig(link)
   expect(cfg.docRoot).toBe(real)
-  expect(cfg.architecturePath).toBe(path.join(real, "docs", "A.md"))
+  expect(cfg.architecturePath).toBe(path.join(real, "ARCHITECTURE.md"))
+  expect(cfg.folderArchitecturePaths).toStrictEqual([
+    path.join(real, "docs", "a", "ARCHITECTURE.md")
+  ])
 })
 
 test("R4-c: git バイナリが無い環境 → 例外を投げず段 3 へ落ちる", () => {
@@ -330,12 +526,13 @@ test("R4-e: Windows 形式の区切りを含む paths → POSIX と同じ位置�
   const dir = mkTmp()
   writeConfig(dir, {
     version: 1,
-    paths: { architecture: "documents\\ARCH.md" }
+    paths: { architecture: "documents\\ARCHITECTURE.md" }
   })
   const cfg = loadConfig(dir)
 
-  expect(cfg.architectureRelative).toBe("documents/ARCH.md")
-  expect(cfg.architecturePath).toBe(path.join(dir, "documents", "ARCH.md"))
+  expect(cfg.folderArchitecturePaths).toStrictEqual([
+    path.join(dir, "documents", "ARCHITECTURE.md")
+  ])
   expect(cfg.warnings).toStrictEqual([])
 })
 
@@ -347,16 +544,16 @@ test("R4-f: Windows 形式の区切りでのルート脱出も拒否される", 
   })
   const cfg = loadConfig(dir)
 
-  expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
+  expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
   expect(cfg.warnings.some((w) => w.includes("ルート外"))).toBe(true)
 })
 
 test("トップレベルが配列の JSON も壊れた JSON として扱う", () => {
   const dir = mkTmp()
-  writeConfig(dir, '["docs/ARCHITECTURE.md"]')
+  writeConfig(dir, '["ARCHITECTURE.md"]')
   const cfg = loadConfig(dir)
 
-  expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
+  expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
   expect(cfg.warnings.length).toBeGreaterThanOrEqual(1)
 })
 
@@ -365,7 +562,7 @@ test("トップレベルが null の JSON も壊れた JSON として扱う", ()
   writeConfig(dir, "null")
   const cfg = loadConfig(dir)
 
-  expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
+  expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
   expect(cfg.warnings.length).toBeGreaterThanOrEqual(1)
 })
 
@@ -377,23 +574,33 @@ test("個別キーの型不整合はその項目だけ既定値に落ちる", ()
   })
   const cfg = loadConfig(dir)
 
-  expect(cfg.architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
+  expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
   expect(cfg.warnings).toHaveLength(1)
 })
 
 test("解決結果をキャッシュしない", () => {
   const dir = mkTmp()
-  writeConfig(dir, { version: 1, paths: { architecture: "docs/A.md" } })
-  expect(loadConfig(dir).architectureRelative).toBe("docs/A.md")
+  writeConfig(dir, {
+    version: 1,
+    paths: { architecture: "docs/a/ARCHITECTURE.md" }
+  })
+  expect(loadConfig(dir).folderArchitecturePaths).toStrictEqual([
+    path.join(dir, "docs/a/ARCHITECTURE.md")
+  ])
 
-  writeConfig(dir, { version: 1, paths: { architecture: "docs/B.md" } })
-  expect(loadConfig(dir).architectureRelative).toBe("docs/B.md")
+  writeConfig(dir, {
+    version: 1,
+    paths: { architecture: "docs/b/ARCHITECTURE.md" }
+  })
+  expect(loadConfig(dir).folderArchitecturePaths).toStrictEqual([
+    path.join(dir, "docs/b/ARCHITECTURE.md")
+  ])
 })
 
 test("存在しない開始ディレクトリでも例外を投げない", () => {
   const dir = path.join(mkTmp(), "no", "such", "dir")
   expect(() => loadConfig(dir)).not.toThrow()
-  expect(loadConfig(dir).architectureRelative).toBe(DEFAULT_ARCHITECTURE_PATH)
+  expect(loadConfig(dir).architectureRelative).toBe(ARCHITECTURE_PATH)
 })
 
 // git を実行できない環境を作る。PATH を空にすると spawnSync("git") が失敗する。

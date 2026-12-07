@@ -70,7 +70,20 @@ deny hook が守るのは「**Edit / Write / NotebookEdit 経由の直接編集�
 この位置づけは「回避しようとする AI を止める設計」ではなく
 「知らずに直接編集する AI を正しい窓口へ導く設計」である。
 
+## 正本をルートに置き、本文の注入に戻す(0.7.0)
+
+0.7.0 で、ARCHITECTURE の正本をルートの `ARCHITECTURE.md` に固定し、本文を SessionStart と SubagentStart の hook で注入する方式に戻した(Story #189)。0.6.0 の「@メンションで読ませる」決定を戻す。
+
+戻した理由は 2 つある。
+
+1. @メンションの運用は、利用者の CLAUDE.md に metatron 用の行を求める。行が欠けると文書が読まれないので、metatron は欠けの検出と追記の CLI(`link-claude-md`)を抱えていた。ルートに置いた文書を hook が読めば、CLAUDE.md に手を入れずに済む。
+2. Claude Code が自動で読む指示ファイルは CLAUDE.md・CLAUDE.local.md・`.claude/rules/`・AGENTS.md だけで、ルートに `ARCHITECTURE.md` を置いても自動では読まれない。CLAUDE.md と同じように毎セッション読ませる手段は、hook の `additionalContext` しかない。
+
+0.6.0 で問題にした縮退は、ARCHITECTURE だけを対象にした 4 つの段階(全文・見出しと要約 1 行・見出しだけ・パスの案内だけ)に絞った。GOTCHAS と ADR の段階は機能ごと廃止したので戻していない。上限を下げる設定(旧 `injection.maxChars`)も持たない。記録用のエージェントは毎ターン起動され、本文を必要としない。このようなサブエージェントは `injection.excludeAgentTypes` で外す。
+
 ## 本文の注入をやめ、CLAUDE.md の @メンションで読ませる(0.6.0)
+
+このセクションは 0.6 までの経緯の記録である。0.7.0 で注入に戻した。
 
 0.6.0 で、ARCHITECTURE の本文を hook で注入するのをやめた。ARCHITECTURE はプロジェクトの CLAUDE.md の `@<パス>` で読み込ませ、SubagentStart の hook は撤去した。SessionStart の hook は残し、CLI の絶対パス・更新スキルの誘導だけを出す。CLI のパスはプラグインのバージョンごとに変わるので、CLAUDE.md に固定で書けないためである。
 

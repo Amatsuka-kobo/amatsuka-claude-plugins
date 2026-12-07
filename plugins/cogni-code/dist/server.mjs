@@ -38595,18 +38595,18 @@ async function isAllowed(root, allowed, gitMs) {
         })).catch(skipped)
       ]);
       if (common === void 0 || top === void 0)
-        return { common, top, paths: void 0 };
+        return { a, common, top, paths: void 0 };
       if (!lists.has(a))
         lists.set(a, listWorktrees(a, common, gitMs).catch(skipped));
-      return { common, top, paths: await lists.get(a) };
+      return { a, common, top, paths: await lists.get(a) };
     })
   );
-  for (const { common, top, paths } of facts) {
+  for (const { a, common, top, paths } of facts) {
     if (top === void 0) continue;
     if (top.path === root) return "trusted";
     if (common === void 0 || !paths?.includes(root)) continue;
     try {
-      if (await commonDir(root, gitMs) === common && !await isVanished(common, root))
+      if ((await listWorktrees(a, common, gitMs)).includes(root) && await commonDir(root, gitMs) === common && await commonDir(a, gitMs) === common && !await isVanished(common, root))
         return "trusted";
     } catch (e) {
       skipped(e);

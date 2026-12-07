@@ -38,7 +38,7 @@ test("metatronConfig: 設定ファイルの有無", () => {
 
 test("契約 §1: metatron:domains が重複していれば警告を返し、最初のブロックを採る", () => {
   const dir = gitRepo()
-  write(dir, "docs/ARCHITECTURE.md", DUPLICATE_DOMAINS_ARCHITECTURE)
+  write(dir, "ARCHITECTURE.md", DUPLICATE_DOMAINS_ARCHITECTURE)
 
   const out = runScript(dir)
   // 最初のブロック(frontend / backend)の 2 件。後ろの data は採らない。
@@ -53,7 +53,7 @@ test("契約 §1: metatron:domains が重複していれば警告を返し、最
 
 test("契約 §4-3: 未閉のドメインブロックは警告を添えて読み取りを続け、exit 0 を保つ", () => {
   const dir = gitRepo()
-  write(dir, "docs/ARCHITECTURE.md", UNCLOSED_DOMAINS_ARCHITECTURE)
+  write(dir, "ARCHITECTURE.md", UNCLOSED_DOMAINS_ARCHITECTURE)
 
   // 読み取り経路はフェイルオープン。例外を投げず(runTs は非 0 終了で throw する)続行する。
   expect(() => runScript(dir)).not.toThrow()
@@ -91,7 +91,7 @@ test("契約 §4-3: ドメインブロックを呑み込む未閉フェンスも
 
   // 手前のフェンスが閉じていないため、ドメインブロックの開始行はフェンス内に呑まれて読めない。
   // 警告が無ければ「ドメインが未定義」と区別できない。
-  const text = fs.readFileSync(path.join(dir, "docs/ARCHITECTURE.md"), "utf8")
+  const text = fs.readFileSync(path.join(dir, "ARCHITECTURE.md"), "utf8")
   expect(extractDomains(text).ok).toBe(false)
   expect(extractDomains(text).warnings.length).toBe(1)
   expect(readDomains(dir)).toBe(null)
