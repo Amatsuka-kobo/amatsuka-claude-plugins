@@ -13,8 +13,8 @@ const MARKER = "<!-- codiel:generated -->"
 // GitHub MCP で Issue・PR へ本文を書き込むツール。本文の引数名はいずれも body である。
 // 対象は 2026-09-27 に次の定義で確かめた。
 // - github/github-mcp-server の README.md(既定のツール)と docs/feature-flags.md
-//   (issues_granular・pull_requests_granular で有効になるツール)。Context7 の
-//   /github/github-mcp-server と、同リポジトリの main の原文で確かめた。
+//   (issues_granular・pull_requests_granular で有効になるツール)。同リポジトリの
+//   main の原文で確かめた。
 // - 旧 @modelcontextprotocol/server-github(servers-archived)の update_issue。
 // サーバー名に github を含むことを条件にし、Linear など別の MCP の同名のツールには掛けない。
 // サーバー名は利用者が付けるので、github の大文字小文字は区別しない(例 mcp__GitHub__…)。

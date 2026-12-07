@@ -677,14 +677,14 @@ function oneOf(flags, name, values) {
 function imageUpload(flags, integration) {
   const v = oneOf(flags, "image-upload", [
     "gh-attach",
-    "chrome",
-    "gh-attach,chrome",
+    "browser",
+    "gh-attach,browser",
     "none"
   ]);
   const github = integration === "github";
   return {
     ghAttach: github && v.includes("gh-attach"),
-    chrome: github && v.includes("chrome")
+    browser: github && v.includes("browser")
   };
 }
 function jsonList(flags, name, required) {

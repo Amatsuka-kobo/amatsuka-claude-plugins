@@ -299,7 +299,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   "branch": "codiel/add-dark-mode-toggle",   // ブランチは slug ごとに 1 本。新しい try は同じブランチを使う
   "integration": "github",                // "github" | "local"。§0 で判定し run の間固定
   "scale": "standard",                    // "standard" | "light"
-  "imageUpload": { "ghAttach": true, "chrome": false },
+  "imageUpload": { "ghAttach": true, "browser": false },
   "knowledgeTarget": "metatron",          // "metatron" | "intents"。プロジェクトが metatron.config.json を持ち、metatron が構造の文書を管理しているか
   "phase": "implement",            // 現在フェーズ
   "phases": {
@@ -721,22 +721,25 @@ codiel が書くのは各フェーズの作業の単位・入出力・書いて�
 原則としていた。2026-09-23 の決定(`docs/old/metatron/ADR.md` の ADR-004)で同梱を 2 体に絞り、intent 駆動化(2026-09-27)で残る
 `codiel-analyst`(init フェーズの廃止に伴い削除)と `codiel-test-designer` も撤去した。
 test-designer の「Bash を持たず、テスト仕様のディレクトリの spec.md と cases.md だけを書く」という
-権限は、test-spec の契約の tools 限定条項と `writing-test-specs` 本文の規律が代わりに担う。
+権限のうち書き込み先の制限は、test-spec の契約の書いてよい範囲の条項と `writing-test-specs` 本文の規律が代わりに担う。
+使ってよいツールを列挙して限る条項は、利用者の環境に入っているツールが決まっていないため置かない(#222)。
 成果物をオーケストレーターがコミットする責務の分配は、「Bash を持たない」ではなく
 「文書系フェーズの単位では git 操作をしない」という規約を根拠にする。
 
 ### MCP ツールの付与方針
 
-Context7 はすべての委譲先に付与する。GitHub は読み取り系ツールだけを列挙して付与する。
+codiel の指示層は特定の MCP サーバーやツールを名指しせず、「ドキュメントを調べるツール」「ブラウザを操作できるツール」のように働きで書く(#222)。
+GitHub は読み取り系ツールだけを列挙して付与する。
 guard-bash hooks の matcher は Bash のみであり、GitHub MCP の書き込みツールは state ゲートを迂回するため、
-サーバー単位では許可しない。Playwright はテスト・実装・レビューの作業を受ける委譲先に必要に応じて付与する。
+サーバー単位では許可しない。ブラウザを操作できるツールは、テスト・実装・レビューの作業を受ける委譲先に必要に応じて付与する。
 どの委譲先に MCP を付与するかは、委譲先の定義側で判断する。未接続の MCP エントリは他に解決する
 ツールがあるため無視されるだけで、未接続環境でも動作に支障はない。
 
 ### 作業の単位と契約
 
-各単位の契約には、作業内容・任せる判断・読むスキルと観点ファイル・入出力・前提(実行モード・ドメイン境界など)・
-書いてよい範囲と使ってよい tools・完了の条件・返し方を含める(`skills/orchestrating-runs/SKILL.md` §3)。
+各単位の契約の項目は `skills/orchestrating-runs/SKILL.md` §3 が定める。
+項目は、作業内容、作業者に任せる判断、作業者が読むスキルと観点ファイル、入出力、前提(実行モード・ドメイン境界など)、
+書き込みの範囲、完了の条件、返し方である。
 委譲するときは契約を依頼文にし、自分で作業するときは契約を自分への作業指示として使う。
 作業者は報告の 1 行目に `result: done`・`result: undecided`・`result: declined` のどれかを書く。
 委譲先が `undecided` か `declined` で返したら、契約の不備なら契約を直してやり直し、それ以外は同じフェーズの
@@ -750,8 +753,8 @@ Kubernetes のマニフェスト・Dockerfile・CI の定義など、インフ�
 
 | 単位の種類 | 主な作業 | 担保する境界 |
 |---|---|---|
-| 成果物を書く単位 | テスト仕様・テストスクリプト・実装・修正 | 契約の tools 限定条項、hooks、各作業スキルの本文の規律 |
-| 読み取りだけの単位 | 現状調査、diff のレビュー、再レビュー | 読み取り系 tools のみ、`reviewing-diffs` 本文の規律 |
+| 成果物を書く単位 | テスト仕様・テストスクリプト・実装・修正 | 契約の書いてよい範囲の条項、hooks、各作業スキルの本文の規律 |
+| 読み取りだけの単位 | 現状調査、diff のレビュー、再レビュー | ファイルを変更しないという契約の条項、`reviewing-diffs` 本文の規律 |
 
 コミットと worktree の扱いは codiel が定める。コード系フェーズでは、作業者が自分の変更を作業しているブランチ
 (並列の単位は worktree のブランチ、直列の単位は run ブランチ)にコミットする。オーケストレーター自身が作業者のときも同じである。
@@ -762,7 +765,7 @@ Kubernetes のマニフェスト・Dockerfile・CI の定義など、インフ�
 ドメインを跨ぐステップは、開発手順書の段階でドメイン単位に分割することを
 `writing-dev-plans` が要求する。
 
-担保するのは固定した Agent 名ではなく、契約の tools 限定条項、各作業スキル本文の規律、hooks による境界制御である。
+担保するのは固定した Agent 名ではなく、契約の書いてよい範囲の条項、各作業スキル本文の規律、hooks による境界制御である。
 自分で作業すると review の独立性が下がり、test-code・implement・review の作業が 1 つのセッションの文脈に載る。
 独立した目で読むかは、運用方針の review の規律に任せる。
 
