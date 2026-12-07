@@ -82,7 +82,7 @@ function architecture(block: string | null): string {
 
 test("K1: 違反が無ければ 0、あれば 1 で、違反をファイルと行で返す", () => {
   const clean = project({
-    "docs/ARCHITECTURE.md": architecture(DEFINITION),
+    "ARCHITECTURE.md": architecture(DEFINITION),
     "src/lib/a.ts": 'import { b } from "./b"\n',
     "src/lib/b.ts": "export const b = 1\n"
   })
@@ -91,7 +91,7 @@ test("K1: 違反が無ければ 0、あれば 1 で、違反をファイルと�
   expect(ok.json?.violations).toEqual([])
 
   const dirty = project({
-    "docs/ARCHITECTURE.md": architecture(DEFINITION),
+    "ARCHITECTURE.md": architecture(DEFINITION),
     "src/lib/a.ts": '\nimport { v } from "../app/view"\n',
     "src/app/view.ts": "export const v = 1\n"
   })
@@ -115,9 +115,9 @@ test("K1: 違反が無ければ 0、あれば 1 で、違反をファイルと�
 test("K2: ARCHITECTURE・ブロック・読める定義・一致するファイルのどれかが無ければ 2", () => {
   const cases: [Record<string, string>, string][] = [
     [{}, "architecture_missing"],
-    [{ "docs/ARCHITECTURE.md": architecture(null) }, "block_not_found"],
-    [{ "docs/ARCHITECTURE.md": architecture("[") }, "invalid_checks"],
-    [{ "docs/ARCHITECTURE.md": architecture(DEFINITION) }, "no_match"]
+    [{ "ARCHITECTURE.md": architecture(null) }, "block_not_found"],
+    [{ "ARCHITECTURE.md": architecture("[") }, "invalid_checks"],
+    [{ "ARCHITECTURE.md": architecture(DEFINITION) }, "no_match"]
   ]
   for (const [files, error] of cases) {
     const result = run(project(files))
@@ -127,7 +127,7 @@ test("K2: ARCHITECTURE・ブロック・読める定義・一致するファイ�
 })
 
 test("K3: 想定外の内部エラーは 3 で、違反の 1 と区別する", () => {
-  const root = project({ "docs/ARCHITECTURE.md": architecture(DEFINITION) })
+  const root = project({ "ARCHITECTURE.md": architecture(DEFINITION) })
   const result = run(root, {
     ...process.env,
     NODE_OPTIONS: `--import ${pathToFileURL(FAULT_CHECKS).href}`

@@ -17,7 +17,7 @@
 {
   "version": 1,
   "paths": {
-    "architecture": "docs/ARCHITECTURE.md"
+    "architecture": ["packages/app/ARCHITECTURE.md"]
   }
 }
 ```
@@ -25,7 +25,9 @@
 | キー | 型 | 既定値 | 意味 |
 | --- | --- | --- | --- |
 | `version` | number | `1` | スキーマバージョン |
-| `paths.architecture` | string | `docs/ARCHITECTURE.md` | ARCHITECTURE のパス |
+| `paths.architecture` | string または string の配列 | 無し | ルートとは別にフォルダごとに置く ARCHITECTURE のパス |
+
+ARCHITECTURE の正本は、設定によらず常に `docRoot` 直下の `ARCHITECTURE.md` である。`paths.architecture` に挙げた文書は、正本と同じく直接編集を拒否する対象になる。
 
 未知キーは無視する。`$schema` が書かれていても未知キーとして無視する。廃止したキーの `paths.gotchas` も未知キーと同じく、警告を出さずに無視する。この規則により、`paths` にキーを足しても、そのキーを知らない他プラグインの config 実装は追随を要さない。
 
@@ -65,19 +67,28 @@
 
 ## パス解決
 
-- `paths.architecture` は `docRoot` からの相対パスとして解決する。
+- `paths.architecture` が文字列なら要素 1 つの配列として扱い、要素ごとに `docRoot` からの相対パスとして解決する。
 - 判定の前に区切り文字を `/` へ正規化する。
 - 絶対パスは拒否する。POSIX の先頭 `/`、Windows のドライブレター、UNC のいずれも絶対パスとみなす。
 - `..` で `docRoot` の外へ出るパスは拒否する。`docRoot` 自身を指すパスも拒否する。
 - 空文字列と文字列でない値は拒否する。
-- 拒否した項目だけを既定値へ落とし、理由を `warnings` へ積む。他の項目は落とさない。
+- ファイル名が `ARCHITECTURE.md` でない要素は拒否する。
+- 拒否した要素だけを捨て、理由を `warnings` へ積む。他の要素は捨てない。
+- 正本(`docRoot` 直下の `ARCHITECTURE.md`)と同じパスの要素と、重複した要素は捨てる。警告は積まない。
+
+## 移動を促す警告
+
+次のどちらかに当たる文書があれば、`/metatron:update` で正本へ移すよう促す警告を `warnings` へ 1 件積む。当たる文書が複数あっても 1 件にまとめる。
+
+- `docs/ARCHITECTURE.md` のファイルがあり、`paths.architecture` に挙げていない。未設定・無効な値・壊れた設定はどれも「挙げていない」に当たる。`docs/ARCHITECTURE.md` が正本か挙げた文書と同じ実体(それらを指すリンクなど)のときは当たらない。
+- 正本のファイルが無く、`paths.architecture` に挙げた文書のファイルがある。
 
 ## 既定パス
 
 | 文書 | 既定パス | 基準 |
 | --- | --- | --- |
-| ARCHITECTURE | `docs/ARCHITECTURE.md` | `docRoot`。設定で変更できる |
+| ARCHITECTURE(正本) | `ARCHITECTURE.md` | `docRoot`。変更できない |
 | intent 文書 | `docs/intents/YYYY-MM-DD-<slug>.md` | `repoRoot`(git ルート)。設定を持たない |
 | 持続層 | `docs/intents/domains/<領域>.md` | `repoRoot`(git ルート)。設定を持たない。置き場の正本は codiel `references/intent-format.md` |
 
-ARCHITECTURE のパスを固定と前提にしない。参照するときは `get config` の出力から取る。
+`docRoot` は設定ファイルの位置で変わる。ARCHITECTURE の絶対パスを参照するときは `get config` の出力から取る。

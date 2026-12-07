@@ -112,9 +112,7 @@ AI による上記文書への書き込み口を CLI に一本化し、書式の
 
 「今後はこうして」「覚えておいて」と頼まれたときは、`placing-instructions` スキルが CLAUDE.md・rules・スキル・hook・memory・ARCHITECTURE のどこに置くかを判定して案を示します。
 
-この文書は、ルートの `metatron.config.json` で置き場所を設定できます。既定値は以下の通りです。
-
-- `paths.architecture`: `docs/ARCHITECTURE.md`
+この文書の正本は常にルートの `ARCHITECTURE.md` です。ルートの `metatron.config.json` の `paths.architecture` に、フォルダごとに置く `ARCHITECTURE.md` を挙げられます。既定値は無しです。
 
 ※ Metatron とは、神の記録を司り人の行いを書き留める天の書記天使の名前です。
 

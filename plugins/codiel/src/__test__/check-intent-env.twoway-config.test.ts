@@ -3,6 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { expect, test } from "vitest"
 import { loadConfig } from "../../../metatron/src/lib/config.js"
+import { resolveDocPaths } from "../hooks/lib.js"
 import {
   expectTwoWayMatch,
   gitRepo,
@@ -74,7 +75,7 @@ test("ケース 16f: サブディレクトリから実行し祖先に metatron.c
     "metatron.config.json",
     JSON.stringify({
       version: 1,
-      paths: { architecture: "arch/MAIN.md" }
+      paths: { architecture: "arch/ARCHITECTURE.md" }
     })
   )
   const sub = mkdir(dir, "a/b")
@@ -173,4 +174,78 @@ test("ケース 16f: ネストした git リポジトリ", () => {
   const sub = mkdir(inner, "sub")
   expectTwoWayMatch(sub, "ネストした git リポジトリ")
   expect(loadConfig(sub).docRoot).toBe(inner)
+})
+
+test("ケース 16f: 正本は設定によらずルートの ARCHITECTURE.md で、paths.architecture は文字列か配列を受け付ける", () => {
+  for (const [label, architecture] of [
+    ["文字列", "packages/a/ARCHITECTURE.md"],
+    ["配列", ["packages/a/ARCHITECTURE.md", "packages/b/ARCHITECTURE.md"]],
+    ["無効な要素を含む配列", ["/etc/X.md", "../out.md", "", 1, "ok/A.md"]],
+    ["ルートを挙げた", "ARCHITECTURE.md"]
+  ] as const) {
+    const dir = gitRepo()
+    write(
+      dir,
+      "metatron.config.json",
+      JSON.stringify({ version: 1, paths: { architecture } })
+    )
+    write(dir, "ARCHITECTURE.md", "# ARCHITECTURE\n")
+    expectTwoWayMatch(dir, label)
+    expect(loadConfig(dir).architectureRelative, label).toBe("ARCHITECTURE.md")
+  }
+})
+
+test("ケース 16f: 移動を促す警告の条件で 2 実装が揃う", () => {
+  const docs = (paths: unknown, label: string): void => {
+    const dir = gitRepo()
+    write(dir, "ARCHITECTURE.md", "# ARCHITECTURE\n")
+    write(dir, "docs/ARCHITECTURE.md", "# 旧\n")
+    if (paths !== undefined)
+      write(dir, "metatron.config.json", JSON.stringify({ version: 1, paths }))
+    expectTwoWayMatch(dir, label)
+  }
+  docs(undefined, "docs があり未設定")
+  docs({ architecture: "/etc/A.md" }, "docs があり無効な値")
+  docs({ architecture: ["packages/a/ARCHITECTURE.md"] }, "docs を挙げていない")
+  docs({ architecture: ["docs/ARCHITECTURE.md"] }, "docs を挙げている")
+
+  // 壊れた設定でも docs を挙げていないので警告する。
+  const broken = gitRepo()
+  write(broken, "ARCHITECTURE.md", "# ARCHITECTURE\n")
+  write(broken, "docs/ARCHITECTURE.md", "# 旧\n")
+  write(broken, "metatron.config.json", "{ bad")
+  expectTwoWayMatch(broken, "docs があり壊れた設定")
+  expect(loadConfig(broken).warnings).toHaveLength(2)
+
+  // ルートが無く、挙げた文書がある(独自のパスを正本にしていた既存の構成)。
+  const custom = gitRepo()
+  write(custom, "harness-docs/ARCHITECTURE.md", "# ARCHITECTURE\n")
+  write(
+    custom,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: "harness-docs/ARCHITECTURE.md" }
+    })
+  )
+  // expectTwoWayMatch は比較の途中でルートに文書を作り条件を崩すので、関数どうしで比べる。
+  const metatronCustom = loadConfig(custom)
+  expect(metatronCustom.warnings).toHaveLength(1)
+  expect(resolveDocPaths(custom).warnings).toHaveLength(1)
+  expect(resolveDocPaths(custom).architecture).toBe(
+    metatronCustom.architecturePath
+  )
+
+  // docs/ARCHITECTURE.md がルートを指すリンクや同名のディレクトリなら警告しない。
+  const link = gitRepo()
+  write(link, "ARCHITECTURE.md", "# ARCHITECTURE\n")
+  mkdir(link, "docs")
+  fs.symlinkSync("../ARCHITECTURE.md", path.join(link, "docs/ARCHITECTURE.md"))
+  expectTwoWayMatch(link, "互換のリンク")
+  expect(loadConfig(link).warnings).toStrictEqual([])
+
+  const directory = gitRepo()
+  mkdir(directory, "docs/ARCHITECTURE.md")
+  expectTwoWayMatch(directory, "同名のディレクトリ")
+  expect(loadConfig(directory).warnings).toStrictEqual([])
 })

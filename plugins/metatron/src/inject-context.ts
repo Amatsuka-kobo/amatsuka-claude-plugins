@@ -163,8 +163,11 @@ function build(
 
   const lines = ["# metatron: 案内", ""]
   if (!hasArchitecture) {
+    // 移す候補があるときに init を案内すると、正本を一から起こして文書が 2 つになる。
     lines.push(
-      "このプロジェクトにはまだ ARCHITECTURE が無い。**`/metatron:init` で作成する。**",
+      config.migrationCandidates.length > 0
+        ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**`
+        : "このプロジェクトにはまだ ARCHITECTURE が無い。**`/metatron:init` で作成する。**",
       ...cliLines(cli)
     )
   } else {

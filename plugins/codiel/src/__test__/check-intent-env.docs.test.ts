@@ -16,7 +16,7 @@ import {
 
 test("T14 回帰 7: ドメインマップの読み取り事実は従来どおり返る", () => {
   const readable = gitRepo()
-  write(readable, "docs/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(readable, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   const readableOut = runScript(readable)
   expect(readableOut.projectDocs.domainsReadable).toBe(true)
   expect(readableOut.projectDocs.domainCount).toBe(2)
@@ -38,7 +38,7 @@ test("ケース 12: ドメイン定義ブロックが壊れた JSON でも exit 
   const dir = gitRepo()
   write(
     dir,
-    "docs/ARCHITECTURE.md",
+    "ARCHITECTURE.md",
     ["```json metatron:domains", '{ "frontend": [', "```", ""].join("\n")
   )
   const out = runScript(dir)
@@ -50,7 +50,7 @@ test("ケース 16a: 旧マーカー codiel:domains は読まない", () => {
   const dir = gitRepo()
   write(
     dir,
-    "docs/ARCHITECTURE.md",
+    "ARCHITECTURE.md",
     [
       "```json codiel:domains",
       '{ "frontend": ["src/app/**"] }',
@@ -63,33 +63,31 @@ test("ケース 16a: 旧マーカー codiel:domains は読まない", () => {
   expect(out.projectDocs.domainCount).toBe(0)
 })
 
-test("ケース 16b: metatron.config.json で文書パスを変更できる", () => {
+test("ケース 16b: paths.architecture に挙げたフォルダの文書は正本を変えない", () => {
   const dir = gitRepo()
   write(
     dir,
     "metatron.config.json",
     JSON.stringify({
       version: 1,
-      paths: { architecture: "arch/MAIN.md" }
+      paths: { architecture: "arch/ARCHITECTURE.md" }
     })
   )
-  write(dir, "arch/MAIN.md", DOMAINS_ARCHITECTURE)
-  write(dir, "docs/ARCHITECTURE.md", "既定パスの方は使われない\n")
+  write(dir, "arch/ARCHITECTURE.md", "フォルダの文書\n")
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
 
   const out = runScript(dir)
   expect(out.docRoot).toBe(dir)
-  expect(out.projectDocs.architecture).toBe(path.join(dir, "arch/MAIN.md"))
+  expect(out.projectDocs.architecture).toBe(path.join(dir, "ARCHITECTURE.md"))
   expect(out.projectDocs.domainsReadable).toBe(true)
   expect(out.configWarnings).toEqual([])
 })
 
 test("ケース 16c: metatron.config.json が無ければ既定値で解決する", () => {
   const dir = gitRepo()
-  write(dir, "docs/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   const out = runScript(dir)
-  expect(out.projectDocs.architecture).toBe(
-    path.join(dir, "docs/ARCHITECTURE.md")
-  )
+  expect(out.projectDocs.architecture).toBe(path.join(dir, "ARCHITECTURE.md"))
   // 設定ファイルが無いことはエラーではなく、報告もしない(契約 §2)
   expect(out.configWarnings).toEqual([])
 })
@@ -102,15 +100,13 @@ test("ケース 16d: サブディレクトリの metatron.config.json は docRoo
     "packages/app/metatron.config.json",
     JSON.stringify({ version: 1 })
   )
-  write(dir, "packages/app/docs/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
-  write(dir, "docs/ARCHITECTURE.md", "ルート側は docRoot ではない\n")
+  write(dir, "packages/app/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(dir, "ARCHITECTURE.md", "ルート側は docRoot ではない\n")
 
   const out = runScript(sub)
   expect(out.docRoot).toBe(sub)
   expect(out.repoRoot).toBe(dir)
-  expect(out.projectDocs.architecture).toBe(
-    path.join(sub, "docs/ARCHITECTURE.md")
-  )
+  expect(out.projectDocs.architecture).toBe(path.join(sub, "ARCHITECTURE.md"))
   expect(out.projectDocs.domainsReadable).toBe(true)
 })
 
@@ -124,12 +120,10 @@ test("ケース 16e: paths が絶対パス / ルート脱出なら既定値に�
       paths: { architecture: "/etc/ARCHITECTURE.md" }
     })
   )
-  write(dir, "docs/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
 
   const out = runScript(dir)
-  expect(out.projectDocs.architecture).toBe(
-    path.join(dir, "docs/ARCHITECTURE.md")
-  )
+  expect(out.projectDocs.architecture).toBe(path.join(dir, "ARCHITECTURE.md"))
   expect(out.configWarnings.length).toBe(1)
   expect(out.configWarnings[0]).toContain("architecture")
 })
