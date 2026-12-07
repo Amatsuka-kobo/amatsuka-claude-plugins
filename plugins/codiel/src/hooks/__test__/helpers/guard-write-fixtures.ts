@@ -56,7 +56,7 @@ export const INIT_DEFAULTS: Record<string, string> = {
   integration: "github",
   scale: "standard",
   "knowledge-target": "metatron",
-  "image-upload": "gh-attach,chrome"
+  "image-upload": "gh-attach,browser"
 }
 
 export function intentPath(root: string): string {

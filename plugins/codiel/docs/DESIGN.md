@@ -299,7 +299,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   "branch": "codiel/add-dark-mode-toggle",   // ブランチは slug ごとに 1 本。新しい try は同じブランチを使う
   "integration": "github",                // "github" | "local"。§0 で判定し run の間固定
   "scale": "standard",                    // "standard" | "light"
-  "imageUpload": { "ghAttach": true, "chrome": false },
+  "imageUpload": { "ghAttach": true, "browser": false },
   "knowledgeTarget": "metatron",          // "metatron" | "intents"。プロジェクトが metatron.config.json を持ち、metatron が構造の文書を管理しているか
   "phase": "implement",            // 現在フェーズ
   "phases": {

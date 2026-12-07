@@ -28,7 +28,7 @@ export const INIT_DEFAULTS: Record<string, string> = {
   integration: "github",
   scale: "standard",
   "knowledge-target": "metatron",
-  "image-upload": "gh-attach,chrome"
+  "image-upload": "gh-attach,browser"
 }
 
 // git のリポジトリ(空のコミット 1 つ)にする。code 系フェーズの start-phase が HEAD を読むため

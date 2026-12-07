@@ -24,7 +24,7 @@ test("init は slug から識別子を作り、version 2 の state を書く", (
   expect(st.integration).toBe("github")
   expect(st.scale).toBe("standard")
   expect(st.knowledgeTarget).toBe("metatron")
-  expect(st.imageUpload).toStrictEqual({ ghAttach: true, chrome: true })
+  expect(st.imageUpload).toStrictEqual({ ghAttach: true, browser: true })
   expect(st.baseBranch).toBe("main")
   expect(st.status).toBe("active")
   expect(st.phase).toBeNull()
@@ -206,11 +206,11 @@ test("candidates を持つ既存の state も、そのまま読める", () => {
 
 test("init は --image-upload の 4 つの値を imageUpload に記録する", () => {
   const root = tmpProject()
-  const cases: [string, { ghAttach: boolean; chrome: boolean }][] = [
-    ["gh-attach", { ghAttach: true, chrome: false }],
-    ["chrome", { ghAttach: false, chrome: true }],
-    ["gh-attach,chrome", { ghAttach: true, chrome: true }],
-    ["none", { ghAttach: false, chrome: false }]
+  const cases: [string, { ghAttach: boolean; browser: boolean }][] = [
+    ["gh-attach", { ghAttach: true, browser: false }],
+    ["browser", { ghAttach: false, browser: true }],
+    ["gh-attach,browser", { ghAttach: true, browser: true }],
+    ["none", { ghAttach: false, browser: false }]
   ]
   cases.forEach(([value, expected], i) => {
     const r = init(root, `img-${i}`, { "image-upload": value })
@@ -225,7 +225,7 @@ test("init は --image-upload の省略と値域の外を拒否する", () => {
   const missing = init(root, "demo", { "image-upload": null })
   expect(missing.code).toBe(1)
   expect(missing.err).toMatch(/--image-upload が必要です/)
-  for (const bad of ["chrome,gh-attach", "all", "gh-attach,", ""]) {
+  for (const bad of ["browser,gh-attach", "all", "gh-attach,", ""]) {
     const r = init(root, "demo", { "image-upload": bad })
     expect(r.code).toBe(1)
     expect(r.err).toMatch(/不正な --image-upload/)
@@ -237,8 +237,8 @@ test("integration が local の run は --image-upload にかかわらず imageU
   const root = tmpProject()
   for (const [i, value] of [
     "gh-attach",
-    "chrome",
-    "gh-attach,chrome"
+    "browser",
+    "gh-attach,browser"
   ].entries()) {
     const r = init(root, `local-${i}`, {
       integration: "local",
@@ -247,7 +247,7 @@ test("integration が local の run は --image-upload にかかわらず imageU
     expect(r.code).toBe(0)
     expect(r.out.state.imageUpload).toStrictEqual({
       ghAttach: false,
-      chrome: false
+      browser: false
     })
     run(root, ["stop", "--slug", `local-${i}`, "--reason", "test"])
   }
@@ -269,13 +269,13 @@ test("set-integration は integration と imageUpload を書き換え、local �
     "--integration",
     "local",
     "--image-upload",
-    "gh-attach,chrome"
+    "gh-attach,browser"
   ])
   expect(toLocal.code).toBe(0)
   expect(toLocal.out.state.integration).toBe("local")
   expect(toLocal.out.state.imageUpload).toStrictEqual({
     ghAttach: false,
-    chrome: false
+    browser: false
   })
   const toGithub = run(root, [
     "set-integration",
@@ -289,7 +289,7 @@ test("set-integration は integration と imageUpload を書き換え、local �
   expect(toGithub.code).toBe(0)
   const saved = run(root, ["get", "--slug", "demo"]).out.state
   expect(saved.integration).toBe("github")
-  expect(saved.imageUpload).toStrictEqual({ ghAttach: true, chrome: false })
+  expect(saved.imageUpload).toStrictEqual({ ghAttach: true, browser: false })
 })
 
 test("set-integration は引数の省略・値域の外・終端の run を拒否する", () => {

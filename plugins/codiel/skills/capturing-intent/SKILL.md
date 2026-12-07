@@ -156,7 +156,7 @@ Issue 起票を選んだときだけ、gh-utility `issue-craft` を持ち込み�
 
 (3) intent 以外の未コミットの変更があるかを確かめる。あるときは `references/uncommitted-changes.md` を Read して従う。
 
-(4) `codiel-state init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|chrome|gh-attach,chrome|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>] [--human-approved]` を実行する。`--intent` は repoRoot 相対のパスで渡す(絶対パスは拒否される)。`branch` は CLI が決める。`--intent-only` なら `null`、それ以外は try によらず `codiel/<slug>` である。`--human-approved` は、手順 1 で前の try の STOP(`raguel-stop` か、`humanApproved` の無い `verdict: "STOP"` のフェーズ)についてユーザーが新しい try を承認したときだけ付ける。
+(4) `codiel-state init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>] [--human-approved]` を実行する。`--intent` は repoRoot 相対のパスで渡す(絶対パスは拒否される)。`branch` は CLI が決める。`--intent-only` なら `null`、それ以外は try によらず `codiel/<slug>` である。`--human-approved` は、手順 1 で前の try の STOP(`raguel-stop` か、`humanApproved` の無い `verdict: "STOP"` のフェーズ)についてユーザーが新しい try を承認したときだけ付ける。
 
 `init` が失敗したときは run が作られず(exit 1、state は書かれない)、intent は作業ツリーに残る。引数の誤りと `--human-approved` の付け忘れは、標準エラー出力の指示どおりに直して 1 回だけ再実行する。「未完了の try があります」「Raguel の記録を読めません」やそれ以外の失敗は、`intent-common.md` の「失敗時」に従い、生のエラーと処理済みの範囲を示して指示を待つ。同じ slug の前の try が終端していれば `init` は次の try を作るので、slug の重複それ自体は失敗ではない。
 

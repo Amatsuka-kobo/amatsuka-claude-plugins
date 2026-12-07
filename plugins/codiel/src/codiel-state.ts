@@ -77,7 +77,7 @@ export interface RunState {
   integration: "github" | "local"
   scale: "standard" | "light"
   // 画像を GitHub に載せる手段が使えるか。integration が local なら両方 false
-  imageUpload: { ghAttach: boolean; chrome: boolean }
+  imageUpload: { ghAttach: boolean; browser: boolean }
   // プロジェクトが metatron.config.json を持ち、metatron が構造の文書を管理しているか
   knowledgeTarget: "metatron" | "intents"
   status: RunStatus
@@ -629,14 +629,14 @@ function imageUpload(
 ): RunState["imageUpload"] {
   const v = oneOf(flags, "image-upload", [
     "gh-attach",
-    "chrome",
-    "gh-attach,chrome",
+    "browser",
+    "gh-attach,browser",
     "none"
   ] as const)
   const github = integration === "github"
   return {
     ghAttach: github && v.includes("gh-attach"),
-    chrome: github && v.includes("chrome")
+    browser: github && v.includes("browser")
   }
 }
 

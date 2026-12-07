@@ -81,7 +81,7 @@ run を開始する前に、初期化の外形とドメインマップの状態�
    | --- | --- |
    | 連携モード | `repoSlug` が null でなく、かつ `ghAuthenticated` が true なら `github`。それ以外は `local`(GHES を含む) |
    | `imageUpload.ghAttach` | 連携モードが `local` なら `false`。`github` では `ghAttachSupported` が true のとき `true` |
-   | `imageUpload.chrome` | 連携モードが `local` なら `false`。`github` ではセッションでブラウザを操作できるツールが使えるとき `true` |
+   | `imageUpload.browser` | 連携モードが `local` なら `false`。`github` ではセッションでブラウザを操作できるツールが使えるとき `true` |
    | `knowledgeTarget` | `projectDocs.architecture` が null でなく、かつ `projectDocs.metatronConfig` が true なら `metatron`、それ以外は `intents` |
    これらの値と手順 6 で決めた実行モードは run の開始時に決めて固定し、intent フェーズ(`capturing-intent`)が
    `codiel-state init` へ渡す `--integration` / `--image-upload` / `--knowledge-target` / `--domain-mode` の値になる。
