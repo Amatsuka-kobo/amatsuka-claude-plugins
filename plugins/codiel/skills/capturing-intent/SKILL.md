@@ -99,7 +99,6 @@ node <plugin-root>/scripts/codiel-state.mjs <command> [引数...] --slug <slug>
 - パスは §0 の `check-intent-env` の出力にある `contextDocs` のうち、`CLAUDE.md` と `README.md` のものを使う。固定パスで開かない。
 - 探索を委譲するときは、解決済みの絶対パスを渡して委譲先に読ませる。注入は委譲先に継承されない。
 - 探索範囲は TOBE に登場する語から辿れる範囲に限定する。
-- Serena が利用可能なら優先して使う(`get_symbols_overview` / `find_symbol` / `find_referencing_symbols`)。利用できなければ Grep / Glob / Read で代替する。
 - `projectDocs.domainsReadable` が `true` で、TOBE が特定のドメインに閉じると判断できるときは、そのドメインの glob に絞ってよい。
 - 「受け入れ基準を書ける」かつ「実装方針の選択肢を 2 つ挙げられる」状態になったら止める。それ以上は設計フェーズの仕事である。
 - 対象が見つからないときは推測で書かず、「該当する既存実装は見つからなかった(新規追加とみなす)」と `## 現状調査` に明記する。
