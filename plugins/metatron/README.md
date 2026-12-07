@@ -143,13 +143,15 @@ node <metatron のプラグインルート>/scripts/metatron.mjs <サブコマ�
 - パッケージ名(workspace の名前や tsconfig の paths)を経由した import は見ません。
 - 拡張子の補完とディレクトリの index の解決はしません。`vi.mock("x")` のような import でない参照も見ません。
 
-## 3 つのイベントに掛ける 2 つのスクリプト
+## 4 つのイベントに掛ける 3 つのスクリプト
 
 | hook | 役割 |
 | --- | --- |
 | **SessionStart**(`scripts/inject-context.mjs`) | 案内の後に ARCHITECTURE の本文を注入します。案内には CLI の絶対パスと、委譲の依頼文への注意が載ります。ARCHITECTURE の更新は、CLI の書き込み手順を示さず `updating-architecture` スキルの起動へ誘導します。旧 rules が残っているときと、`CLAUDE.md` に `@ARCHITECTURE.md` が残っていて本文が二重に読み込まれるときは、`/metatron:update` での対応を促します。今後の振る舞いを残す前に `placing-instructions` スキルを起動するよう 1 行で案内します |
 | **SubagentStart**(`scripts/inject-context.mjs`) | サブエージェントに ARCHITECTURE の本文を注入します。`metatron.config.json` の `injection.excludeAgentTypes` に挙げた `agent_type` のサブエージェントには注入しません。サブエージェントの再開やチームメイトのメッセージでも発火しますが、同じサブエージェントには 1 回だけ注入します |
 | **PreToolUse**(`scripts/guard-docs.mjs`) | ARCHITECTURE への直接編集を拒否します。`updating-architecture` スキルの起動へ誘導し、どの拒否にも CLI の絶対パスが載ります |
+| **PreToolUse**(`scripts/inject-folder-context.mjs`) | `paths.architecture` に挙げたフォルダの中のファイルを Read・Write・Edit・NotebookEdit で扱うとき、そのフォルダの文書の本文を注入します(下の「フォルダごとの文書」) |
+| **PostCompact**・**SessionStart** の clear と compact(`scripts/inject-folder-context.mjs`) | 会話を圧縮した後にフォルダの文書をもう一度注入できるよう、その会話で注入した記録を消します |
 
 ### 拒否の範囲(正直な限界)
 
@@ -178,7 +180,7 @@ PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経
 }
 ```
 
-ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.md` です。`paths.architecture` には、ルートとは別にフォルダごとに置く `ARCHITECTURE.md` を、パスの文字列か配列で挙げます。ファイル名が `ARCHITECTURE.md` でないものは無視します。挙げた文書も、正本と同じく直接編集を拒否します。そのフォルダのファイルを扱うときに本文を読ませる機能と、AI が挙げた文書を更新する手順は、0.7.0 で入る予定です。それまでは人が編集します。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection.enabled`・`injection.maxChars` は無視されます。
+ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.md` です。`paths.architecture` には、ルートとは別にフォルダごとに置く `ARCHITECTURE.md` を、パスの文字列か配列で挙げます。ファイル名が `ARCHITECTURE.md` でないものは無視します。挙げた文書も、正本と同じく直接編集を拒否します。本文は、そのフォルダのファイルを扱うときに注入します(下の「フォルダごとの文書」)。AI が挙げた文書を更新する手順は 0.7.0 で入る予定で、それまでは人が編集します。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection.enabled`・`injection.maxChars` は無視されます。
 
 `injection.excludeAgentTypes` に `agent_type` を挙げると、そのサブエージェントには本文を注入しません(例: `["chat-history:chat-recorder"]`)。毎ターン起動される記録用のエージェントのように、技術的前提が要らないものを外すのに使います。
 
@@ -190,6 +192,26 @@ ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.m
 - ルートに `ARCHITECTURE.md` が無く、`paths.architecture` に挙げた文書がある(0.6.3 までに独自のパスを正本にしていた構成)。
 
 `/metatron:update` は、ルートに正本が無いときは承認を得てから候補の文書を `ARCHITECTURE.md` へ移し、`paths.architecture` に挙げていたならそこから外します。ルートに正本があるのに残った文書は、フォルダの文書として `paths.architecture` に挙げるか、正本にまとめてから消すかを選ばせます。`CLAUDE.md` に残った `@ARCHITECTURE.md` の行(二重に読み込まれる)と、移した後に指す先が無くなった @行も消します。フォルダの文書を指す @行は、消すと読み込まれなくなるので残します。
+
+### フォルダごとの文書
+
+モノレポのように前提の違うプロジェクトを 1 つのリポジトリに置くときは、各プロジェクトのフォルダに `ARCHITECTURE.md` を置き、`paths.architecture` に挙げます。ルートの `ARCHITECTURE.md` には、リポジトリ全体に共通する前提だけを書きます。
+
+```
+.
+├── ARCHITECTURE.md                 毎セッション注入する
+├── metatron.config.json            "paths": { "architecture": ["packages/app/ARCHITECTURE.md", "packages/app/api/ARCHITECTURE.md"] }
+└── packages/app/
+    ├── ARCHITECTURE.md             packages/app/ の中のファイルを扱うときに注入する
+    └── api/
+        └── ARCHITECTURE.md         packages/app/api/ の中のファイルを扱うときに注入する
+```
+
+- 注入するのは、フォルダの中のファイルを Read・Write・Edit・NotebookEdit で扱うときです。Bash のコマンドの判定はまだありません。
+- 同じ文書は、メインセッションとサブエージェントのそれぞれで 1 回だけ注入します。会話を圧縮した後(PostCompact と、SessionStart の clear・compact)は、もう一度注入します。
+- フォルダが入れ子のときは、扱うファイルを含むフォルダの文書をすべて、外側から内側の順に注入します。上の例で `packages/app/api/` のファイルを扱うと、`packages/app/` と `packages/app/api/` の 2 つの文書が載ります。
+- 本文は全体で 10,000 文字までです。複数の文書を載せるときは上限を文書の数で等分し、ルートの文書と同じ順に短くして収めます。
+- 注入した記録はプラグインのデータ領域(`${CLAUDE_PLUGIN_DATA}/folder-injected/`)に置きます。データ領域が使えないときは、扱うたびに注入します。
 
 ### パスの書き方
 
