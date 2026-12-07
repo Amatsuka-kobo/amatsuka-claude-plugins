@@ -50,5 +50,3 @@ Subtaskに着手するときは以下の設定を行う。
 - プラグインを追加または改修したなら、ルートの `README.md` に反映されている。
 - ARCHITECTURE に影響する変更をしたなら、`/metatron:update` で追随させている。
 - 編集内容を適切に分けて git にコミットしている。
-
-@ARCHITECTURE.md

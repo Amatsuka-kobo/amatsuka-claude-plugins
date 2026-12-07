@@ -19,7 +19,8 @@
 
 ```
 .
-├── harness-docs/              設計書・実装計画書と ARCHITECTURE
+├── ARCHITECTURE.md            この文書。metatron が管理し、hook で毎セッション注入する
+├── harness-docs/              設計書・実装計画書
 ├── scripts/                   ターミナルで手動実行する ShellScript
 ├── tools/                     AI がセッション内で使う Python のツール(一時スクリプトを除く)
 ├── docs/                      人間向けの文書と会話記録
@@ -55,7 +56,7 @@
   "prompt": ["plugins/*/skills/**", "plugins/*/agents/**", "plugins/*/commands/**", "plugins/*/references/**", "plugins/*/assets/**", ".claude/**"],
   "bundle": ["plugins/*/scripts/**", "plugins/*/dist/**", "plugins/codiel/raguel-mcp/dist/**"],
   "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "pnpm-workspace.yaml", "tsconfig.json", "biome.json", "vitest.config.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**"],
-  "docs": ["harness-docs/**", "docs/**", "plugins/*/docs/**", "plugins/*/README.md", "README.md", "CLAUDE.md"]
+  "docs": ["ARCHITECTURE.md", "harness-docs/**", "docs/**", "plugins/*/docs/**", "plugins/*/README.md", "README.md", "CLAUDE.md"]
 }
 ```
 
