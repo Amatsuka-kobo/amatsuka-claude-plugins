@@ -39,11 +39,18 @@ try {
   if (event === "PreToolUse") {
     const target = targetPath(input, cwd)
     if (target !== null) {
-      const content = buildFolderContext(loadConfig(cwd), [target], dir)
+      const config = loadConfig(cwd)
+      // ルートの文書の注入から外したサブエージェントには、フォルダの文書も注入しない。
+      const excluded =
+        typeof input.agent_type === "string" &&
+        config.excludeAgentTypes.includes(input.agent_type)
+      const content = excluded
+        ? null
+        : buildFolderContext(config, [target], dir)
       if (content !== null) injectContext(content, undefined, "PreToolUse")
     }
-  } else {
-    // PostCompact と SessionStart(clear・compact)。
+  } else if (event === "PostCompact" || event === "SessionStart") {
+    // SessionStart は hooks.json の matcher で clear・compact に絞る。
     forget(dir)
   }
 } catch {

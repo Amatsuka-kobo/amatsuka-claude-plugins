@@ -59,6 +59,7 @@ interface Input {
   tool_input?: Record<string, unknown>
   session_id?: string
   agent_id?: string
+  agent_type?: string
 }
 
 function run(root: string, data: string, input: Input): string | null {
@@ -179,22 +180,122 @@ test("F5: 文書が上限を超えるときは縮退し、複数の文書を載�
   )
 })
 
-test("F6: データ領域が無いときも注入し、空の文書と無い文書は載せない", () => {
+test("F6: データ領域が無いときも扱うたびに注入し、空の文書と無い文書は載せない", () => {
   const root = project()
   write(root, "pkg/sub/ARCHITECTURE.md", "  \n")
-  fs.rmSync(path.join(root, "pkg/ARCHITECTURE.md"))
   const env = { ...process.env }
   delete env.CLAUDE_PLUGIN_DATA
-  write(root, "pkg/ARCHITECTURE.md", doc("PKG-BODY"))
-  const once = runTs(HOOK, ["PreToolUse"], {
-    cwd: root,
-    env,
-    input: JSON.stringify({
+  const once = (file: string): string =>
+    runTs(HOOK, ["PreToolUse"], {
       cwd: root,
+      env,
+      input: JSON.stringify({ cwd: root, session_id: "s1", ...read(file) })
+    })
+  const sub = path.join(root, "pkg/sub/a.ts")
+  expect(once(sub)).toContain("PKG-BODY")
+  expect(once(sub)).toContain("PKG-BODY")
+  expect(once(sub)).not.toContain("SUB-BODY")
+
+  fs.rmSync(path.join(root, "pkg/ARCHITECTURE.md"))
+  expect(once(sub).trim()).toBe("")
+})
+
+test("F7: 記録はフォルダの名前の文字によらず文書ごとに分かれ、別のルートの同じ相対パスも別に数える", () => {
+  const root = mkTmp("metatron-folder-")
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: {
+        architecture: [
+          "設計/ARCHITECTURE.md",
+          "実装/ARCHITECTURE.md",
+          "a/b/ARCHITECTURE.md",
+          "a_b/ARCHITECTURE.md"
+        ]
+      }
+    })
+  )
+  write(root, "設計/ARCHITECTURE.md", doc("DESIGN-BODY"))
+  write(root, "実装/ARCHITECTURE.md", doc("IMPL-BODY"))
+  write(root, "a/b/ARCHITECTURE.md", doc("AB-BODY"))
+  write(root, "a_b/ARCHITECTURE.md", doc("A_B-BODY"))
+  const data = mkTmp("metatron-folder-data-")
+  expect(run(root, data, read(path.join(root, "設計/x.md")))).toContain(
+    "DESIGN-BODY"
+  )
+  expect(run(root, data, read(path.join(root, "実装/x.md")))).toContain(
+    "IMPL-BODY"
+  )
+  expect(run(root, data, read(path.join(root, "a/b/x.md")))).toContain(
+    "AB-BODY"
+  )
+  expect(run(root, data, read(path.join(root, "a_b/x.md")))).toContain(
+    "A_B-BODY"
+  )
+
+  const other = project()
+  const first = project()
+  expect(run(first, data, read(path.join(first, "pkg/x.ts")))).toContain(
+    "PKG-BODY"
+  )
+  expect(run(other, data, read(path.join(other, "pkg/x.ts")))).toContain(
+    "PKG-BODY"
+  )
+})
+
+test("F8: シンボリックリンクを経由したパスも実体のフォルダで判定する", () => {
+  const root = project()
+  const data = mkTmp("metatron-folder-data-")
+  fs.symlinkSync(path.join(root, "pkg"), path.join(root, "alias"))
+  expect(run(root, data, read(path.join(root, "alias/x.ts")))).toContain(
+    "PKG-BODY"
+  )
+
+  const link = path.join(mkTmp("metatron-folder-link-"), "link")
+  fs.symlinkSync(root, link)
+  const viaLink = runTs(HOOK, ["PreToolUse"], {
+    cwd: root,
+    env: { ...process.env, CLAUDE_PLUGIN_DATA: mkTmp("metatron-folder-data-") },
+    input: JSON.stringify({
+      cwd: link,
       session_id: "s1",
-      ...read(path.join(root, "pkg/sub/a.ts"))
+      ...read("pkg/sub/new.ts")
     })
   })
-  expect(once).toContain("PKG-BODY")
-  expect(once).not.toContain("SUB-BODY")
+  expect(viaLink).toContain("PKG-BODY")
+  expect(viaLink).toContain("SUB-BODY")
+})
+
+test("F9: 名前が .. で始まるファイルはフォルダの中として扱い、文書そのものは対象にしない", () => {
+  const root = project()
+  const data = mkTmp("metatron-folder-data-")
+  const self = run(root, data, read(path.join(root, "pkg/ARCHITECTURE.md")))
+  expect(String(self)).not.toContain("PKG-BODY")
+  expect(run(root, data, read(path.join(root, "pkg/..env")))).toContain(
+    "PKG-BODY"
+  )
+})
+
+test("F10: injection.excludeAgentTypes に挙げたサブエージェントには注入しない", () => {
+  const root = project()
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] },
+      injection: { excludeAgentTypes: ["recorder"] }
+    })
+  )
+  const data = mkTmp("metatron-folder-data-")
+  const file = path.join(root, "pkg/x.ts")
+  const input = { ...read(file), agent_id: "a1" }
+  expect(
+    run(root, data, { ...input, agent_type: "recorder" } as Input)
+  ).toBeNull()
+  expect(
+    run(root, data, { ...input, agent_type: "worker" } as Input)
+  ).toContain("PKG-BODY")
 })

@@ -793,7 +793,12 @@ function buildSessionStart(config, env) {
   const guide = lines.join("\n");
   return {
     content: arch.doc === null ? capToBudget(`${guide}
-`) : fitToBudget(guide, config.architectureRelative, config.architecturePath, arch.doc),
+`) : fitToBudget(
+      guide,
+      config.architectureRelative,
+      config.architecturePath,
+      arch.doc
+    ),
     ...migration.screen.length === 0 ? {} : { systemMessage: `metatron: ${migration.screen.join(" ")}` }
   };
 }
@@ -824,7 +829,12 @@ function buildSubagentStart(config, input, env) {
     "",
     "\u4EE5\u4E0B\u306F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u6280\u8853\u7684\u524D\u63D0\u3067\u3042\u308B\u3002\u524D\u63D0\u3068\u3057\u3066\u8AAD\u3080\u3060\u3051\u306B\u3057\u3001\u76F4\u63A5\u7DE8\u96C6\u3057\u306A\u3044\u3002"
   ].join("\n");
-  return fitToBudget(guide, config.architectureRelative, config.architecturePath, arch.doc);
+  return fitToBudget(
+    guide,
+    config.architectureRelative,
+    config.architecturePath,
+    arch.doc
+  );
 }
 try {
   const hookInput = await readHookInput();
