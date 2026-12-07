@@ -142,6 +142,7 @@ codiel は metatron が無くても単体で完結し、ドメインマップが
   `harness-docs/design/2026-11-10-better-agentics-launch-modes-and-subagent-performance-design.md`.
 - **native-japanese** (0.2.17-dev) — 日本語の出力の規律の全文を SessionStart と SubagentStart で注入し、毎ターン要約(400 字以内)を注入し、
   コメントと文書は書き込んだ後に hook で検査して直させる。形態素解析の実行物と辞書は初回に取得する(ADR-010)。
+  文書のファイルを Read か MCP の read_file で読んだ後には、`references/after-read.md` を注入する。
   Details: `plugins/native-japanese/README.md`.
 - **prefetch** (0.2.1-dev) — speculative background prefetch just before a user-input wait; single
   `UserPromptSubmit` hook (`check-prefetch-manifest.mjs`) nagging only when `.prefetch/` holds
