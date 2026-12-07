@@ -78,5 +78,13 @@
   {
     "query": "CLAUDE.md に昔 metatron が足した `@docs/ARCHITECTURE.md` の行が残っていて、二重に読み込まれていると案内されます。アーキ文書の配置ごと今の方式に整えてください。",
     "should_trigger": true
+  },
+  {
+    "query": "`packages/api/ARCHITECTURE.md` のディレクトリ構成が古くなっています。api パッケージの今の構成と突き合わせて、フォルダごとの ARCHITECTURE を直してください。",
+    "should_trigger": true
+  },
+  {
+    "query": "モノレポの web パッケージ用に置いた ARCHITECTURE(paths.architecture に登録済み)を直そうとしたら直接編集を拒否されました。禁止事項に `web/legacy/` の扱いを足したいです。",
+    "should_trigger": true
   }
 ]

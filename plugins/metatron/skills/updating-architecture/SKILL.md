@@ -16,6 +16,22 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 - ARCHITECTURE の本文は hook が毎セッション注入する。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
 - ARCHITECTURE と CLAUDE.md のどちらに書くかは `../../references/document-boundary.md` に従う。
 
+## 対象の文書
+
+更新する文書は、ルートの `ARCHITECTURE.md` か、`paths.architecture` に挙げたフォルダの文書のどれか 1 つである。手順 1 の `get config` の後に決める。
+
+- `get config` の `folderArchitectures` が空なら、ルートの文書を対象にする。
+- 依頼か直接編集の拒否メッセージが文書かフォルダを名指ししていれば、その文書を対象にする。
+- 名指しが無く `folderArchitectures` があるときは、ルートと各フォルダの文書を並べてユーザーに選ばせる。
+- 選んだフォルダの文書の `exists` が `false` のときは、`/metatron:init` を案内して終える。
+- 対象がフォルダの文書のときは、`get architecture`・`get domains`・`scan`・`diff-architecture`・`stage-architecture`・`commit-architecture`・`check` のすべてに `--architecture <対象の相対パス>` を付ける。
+- 1 回の実行で更新する文書は 1 つにする。別の文書も直すときは、手順 13 まで終えてから手順 1 からやり直す。
+- 対象がフォルダの文書のときは、次の手順を行わない。どれもルートの文書と設定ファイルにだけ関わる。
+  - 手順 1 の正本への移動
+  - 手順 3 の旧 rules と「配置の移行」の確認
+  - 手順 11 の b〜d
+  - 手順 12
+
 ## 起点と手順の省略
 
 更新のきっかけが何であっても、手順 1 から順に進める。
@@ -57,9 +73,9 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 
 ## 1. 設定の確認
 
-`get config` を 1 回実行し、ARCHITECTURE の解決先パスと存在の有無を確かめる。
+`get config` を 1 回実行し、ARCHITECTURE の解決先パスと存在の有無を確かめる。続けて「対象の文書」に従って対象を決める。
 
-正本(`architecture.exists`)が無く、`migrationCandidates` が空でないときは、手順 2 へ進む前に正本へ移す。
+対象がルートの文書で、正本(`architecture.exists`)が無く、`migrationCandidates` が空でないときは、手順 2 へ進む前に正本へ移す。
 
 - 候補が 1 件のときは、移す元と移す先(`architecture.relative`)を示して承認を得る。
 - 候補が 2 件以上のときは、どれを正本にするかをユーザーに選ばせる。選ばれなかった候補は移さない。

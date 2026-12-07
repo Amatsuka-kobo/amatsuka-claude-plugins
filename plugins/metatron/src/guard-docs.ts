@@ -192,11 +192,11 @@ function architectureReason(
   cli: string
 ): string {
   const cliLine = `CLI の絶対パスと入力の書式: node ${cli} get config`
-  // paths.architecture に挙げたフォルダごとの文書は、まだ CLI とスキルで更新できない。
+  // paths.architecture に挙げたフォルダごとの文書は、CLI の --architecture で対象にする。
   if (hit !== config.architectureRelative) {
     return [
       `${hit} は paths.architecture に挙げたフォルダごとの ARCHITECTURE で、metatron の管理下にあり直接編集できません。`,
-      "フォルダごとの文書を更新する手順はまだありません。編集が要るときは利用者に伝えてください。",
+      `${SKILL_LINE} 対象の文書には ${hit} を選び、CLI には --architecture ${hit} を渡します。`,
       cliLine
     ].join("\n")
   }

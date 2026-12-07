@@ -551,13 +551,16 @@ test("D26: 正本と paths.architecture に挙げた文書を守り、挙げて�
   expect(canonical?.permissionDecisionReason).toContain(
     "ARCHITECTURE.md は metatron の管理下"
   )
-  // フォルダの文書は、まだ更新の手順が無いことを伝え、スキルへは誘導しない。
+  // フォルダの文書も更新のスキルへ誘導し、CLI に渡す --architecture を添える。
   const folder = write(root, path.join(root, "packages/a/ARCHITECTURE.md"))
   expect(folder?.permissionDecision).toBe("deny")
   expect(folder?.permissionDecisionReason).toContain(
     "packages/a/ARCHITECTURE.md は paths.architecture に挙げた"
   )
-  expect(folder?.permissionDecisionReason).not.toContain(SKILL_LINE)
+  expect(folder?.permissionDecisionReason).toContain(SKILL_LINE)
+  expect(folder?.permissionDecisionReason).toContain(
+    "--architecture packages/a/ARCHITECTURE.md"
+  )
   expect(write(root, path.join(root, "docs/ARCHITECTURE.md"))).toBe(null)
 
   // 設定が無くても正本は守る。

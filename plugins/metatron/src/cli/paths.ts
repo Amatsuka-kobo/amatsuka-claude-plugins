@@ -48,7 +48,7 @@ export const USAGE_LINES: readonly string[] = [
   "  get config",
   "  get architecture [--section <見出し>] [--architecture <path>]",
   "  get domains [--architecture <path>]",
-  "  scan",
+  "  scan [--architecture <path>]",
   "  diff-architecture [--architecture <path>]",
   "",
   "段階(拒否は非 0):",

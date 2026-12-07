@@ -27,6 +27,16 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 - ARCHITECTURE の書き込みは CLI 経由だけで行う。Edit / Write で直接書き換えない。
 - ARCHITECTURE の本文は hook が毎セッション注入する。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
 
+## 対象の文書
+
+作る文書は、ルートの `ARCHITECTURE.md` か、`paths.architecture` に挙げたフォルダの文書のどれか 1 つである。手順 1 の `get config` の後に決める。
+
+- 依頼がフォルダを名指ししていれば、そのフォルダの `ARCHITECTURE.md` を対象にする。名指しが無ければルートの文書を対象にする。
+- 名指ししたフォルダの文書が `get config` の `folderArchitectures` に無いときは、`metatron.config.json` の `paths.architecture` に `<フォルダ>/ARCHITECTURE.md` を加える案を示す。承認を得てから Edit で加え(設定ファイルが無ければ Write で作り)、`get config` を実行し直す。
+- 対象がフォルダの文書のときは、`get architecture`・`scan`・`stage-architecture`・`commit-architecture` のすべてに `--architecture <対象の相対パス>` を付ける。
+- 対象がフォルダの文書のときは、各セクションをそのフォルダの範囲で書く。ルートの文書に書いてあるリポジトリ全体の前提は書かない。
+- 対象がフォルダの文書のときは、手順 1 の移す候補の確認と、手順 3 の旧 rules を材料にする項目を行わない。どちらもルートの文書にだけ関わる。
+
 ## 手順
 
 - [ ] 1. 現状確認
@@ -41,7 +51,7 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 
 ## 1. 現状確認
 
-- `get config` で ARCHITECTURE の解決先パスと存在の有無を確認する。
+- `get config` で ARCHITECTURE の解決先パスと存在の有無を確認し、「対象の文書」に従って対象を決める。
 - `get config` の `warnings` に docRoot と起動ディレクトリのずれが載っているときは、書き込みの前にユーザーへ伝える。
 - ARCHITECTURE があれば `get architecture` で既存セクションの見出しと本文を取得する。
 - 既存の内容は「既存の内容」としてウォークスルーに載せ、残りの単位を埋める。
@@ -150,7 +160,7 @@ ARCHITECTURE を書き込んだ後に `init-config` を実行する。入力も�
 - 書き込んだファイルのパスと、確定した単位の一覧を報告する。
 - 未記入のまま残した単位があれば一覧で報告する。
 - 設定ファイルを作ったときは、そのパスと、コミットに含めることを報告する。
-- ARCHITECTURE の本文は次のセッションから hook が注入することを報告する。
+- ルートの文書は次のセッションから hook が注入し、フォルダの文書はそのフォルダのファイルを扱うときに注入することを報告する。
 - 旧 rules の `.claude/rules/metatron/` が残っているときは、`/metatron:update` で移行することを案内する。
 - 「更新した(未コミット)。コミットするか」の確認を 1 行添える。
 - 呼び出し元のフローがコミットまでを担っているとき(ハーネスの run の一部として起動されたとき)は、この確認を添えない。
