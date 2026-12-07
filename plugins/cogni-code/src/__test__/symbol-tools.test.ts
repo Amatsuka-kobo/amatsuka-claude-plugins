@@ -956,10 +956,10 @@ describe("inspect", () => {
     // 言語サーバーの起動の時間を、計測に入れない
     await s.tools.symbols({ file })
     const before = s.methods().length
-    const began = Date.now()
+    const began = performance.now()
     await s.tools.inspect(at(file))
     // 並列なら1.5秒、1件ずつなら6秒かかる。間の時間で見分ける
-    expect(Date.now() - began).toBeLessThan(4000)
+    expect(performance.now() - began).toBeLessThan(4000)
     // 落ちたときに、受け取った並びの全体が出る形で表明する
     const methods = s.methods().slice(before)
     expect([methods[0], ...methods.slice(1).sort()]).toEqual([

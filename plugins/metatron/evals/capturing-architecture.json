@@ -66,5 +66,9 @@
   {
     "query": "`docs/api/orders.yaml` の OpenAPI 定義を更新してください。返品受付のエンドポイントを 2 本足して、`order_status` の enum に `returned` を追加します。",
     "should_trigger": false
+  },
+  {
+    "query": "モノレポの `packages/mobile/` で Claude Code を起動しています。このパッケージだけの ARCHITECTURE をここに初めて作りたいので、解析してたたき台を出してください。",
+    "should_trigger": true
   }
 ]

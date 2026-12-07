@@ -497,10 +497,162 @@ function injectContext(content, systemMessage, hookEventName = "SessionStart") {
   );
 }
 
-// src/inject-context.ts
-var PLATFORM_MAX_CHARS = 1e4;
-var MAX_WARNING_LINES = 3;
+// src/lib/hook-input.ts
 var STDIN_TIMEOUT_MS = 2e3;
+function readHookInput() {
+  return new Promise((resolve) => {
+    let data = "";
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      process.stdin.destroy();
+      finish({});
+    }, STDIN_TIMEOUT_MS);
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => {
+      data += chunk;
+    });
+    process.stdin.on("end", () => {
+      try {
+        const parsed = JSON.parse(data);
+        finish(
+          typeof parsed === "object" && parsed !== null ? parsed : {}
+        );
+      } catch {
+        finish({});
+      }
+    });
+    process.stdin.on("error", () => finish({}));
+  });
+}
+
+// src/lib/render-architecture.ts
+var PLATFORM_MAX_CHARS = 1e4;
+function toLf(text) {
+  return text.replace(/\r\n/g, "\n");
+}
+function trimEnd(text) {
+  return text.replace(/\s+$/, "");
+}
+function firstSentence(text) {
+  const at = text.indexOf("\u3002");
+  if (at >= 0) return text.slice(0, at + 1);
+  return text;
+}
+function isTableDelimiter(line) {
+  return line.includes("|") && /^[-\s|:]+$/.test(line);
+}
+function nextNonEmptyLine(scan, from) {
+  for (let i = from; i < scan.lines.length; i++) {
+    if (scan.insideFence[i]) return -1;
+    if (scan.lines[i].text.trim() !== "") return i;
+  }
+  return -1;
+}
+function tableEndLine(scan, from) {
+  let i = from;
+  while (i < scan.lines.length && !scan.insideFence[i]) {
+    const text = scan.lines[i].text.trim();
+    if (text === "" || !text.includes("|")) break;
+    i++;
+  }
+  return i - 1;
+}
+function summarizeSection(section) {
+  const scan = scanFences(section.body);
+  for (let i = 0; i < scan.lines.length; i++) {
+    if (scan.insideFence[i]) continue;
+    const line = scan.lines[i].text.trim();
+    if (line === "") continue;
+    if (/^#{1,6}\s/.test(line)) continue;
+    if (line.includes("|")) {
+      const delim = nextNonEmptyLine(scan, i + 1);
+      if (delim >= 0 && isTableDelimiter(scan.lines[delim].text.trim())) {
+        i = tableEndLine(scan, delim + 1);
+        continue;
+      }
+    }
+    if (line.startsWith("|")) continue;
+    if (/^[-=*_\s|:]+$/.test(line)) continue;
+    if (line.startsWith("<!--")) continue;
+    const prose = trimEnd(
+      line.replace(/^([-*+]|\d+[.)])\s+/, "").replace(/^>\s?/, "")
+    ).trim();
+    if (prose === "") continue;
+    return firstSentence(prose);
+  }
+  return null;
+}
+var ARCH_MODES = ["full", "outline", "headings", "none"];
+function renderArchitecture(relative, absolutePath, doc, mode) {
+  const head = `## \u6280\u8853\u7684\u524D\u63D0(${relative})`;
+  const readAll = `\u5168\u6587\u306F ${absolutePath} \u3092 Read \u3059\u308B`;
+  if (mode === "none") return `${head}
+
+${readAll}\u3002`;
+  if (mode === "headings") {
+    return [
+      head,
+      "",
+      `${readAll}(\u4EE5\u4E0B\u306F\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u4E00\u89A7)\u3002`,
+      "",
+      ...doc.sections.map((s) => `- ${s.heading}`)
+    ].join("\n");
+  }
+  if (mode === "outline") {
+    return [
+      head,
+      "",
+      `${readAll}(\u4EE5\u4E0B\u306F\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u4E00\u89A7\u3068\u5404\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u8981\u7D04 1 \u884C)\u3002`,
+      "",
+      ...doc.sections.map((s) => {
+        const summary = summarizeSection(s);
+        return summary === null ? `- ${s.heading}` : `- ${s.heading}: ${summary}`;
+      })
+    ].join("\n");
+  }
+  const preamble = trimEnd(
+    toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")
+  ).trim();
+  const parts = [
+    preamble,
+    ...doc.sections.map((s) => trimEnd(toLf(s.raw)))
+  ].filter((raw) => raw !== "");
+  return [head, ...parts].join("\n\n");
+}
+function fitToBudget(guide, relative, absolutePath, doc, max = PLATFORM_MAX_CHARS) {
+  const modes = doc.sections.length === 0 ? ["full", "none"] : ARCH_MODES;
+  for (const mode of modes) {
+    const content = `${guide}
+
+${renderArchitecture(relative, absolutePath, doc, mode)}
+`;
+    if (content.length <= max) return content;
+  }
+  return capToBudget(
+    `${guide}
+
+${renderArchitecture(relative, absolutePath, doc, "none")}
+`,
+    max
+  );
+}
+function capToBudget(content, max = PLATFORM_MAX_CHARS) {
+  return content.length <= max ? content : `${content.slice(0, max - 1)}
+`;
+}
+var MAX_WARNING_CHARS = 300;
+function clipWarning(warning) {
+  return warning.length <= MAX_WARNING_CHARS ? warning : `${warning.slice(0, MAX_WARNING_CHARS)}\u2026`;
+}
+
+// src/inject-context.ts
+var MAX_WARNING_LINES = 3;
 var LEGACY_RULES_DIR = ".claude/rules/metatron";
 var LEGACY_RULES_FILES = [
   "conventions.md",
@@ -603,120 +755,6 @@ function staleMentions(config) {
   }
   return { duplicate, dangling };
 }
-function toLf(text) {
-  return text.replace(/\r\n/g, "\n");
-}
-function trimEnd(text) {
-  return text.replace(/\s+$/, "");
-}
-function firstSentence(text) {
-  const at = text.indexOf("\u3002");
-  if (at >= 0) return text.slice(0, at + 1);
-  return text;
-}
-function isTableDelimiter(line) {
-  return line.includes("|") && /^[-\s|:]+$/.test(line);
-}
-function nextNonEmptyLine(scan, from) {
-  for (let i = from; i < scan.lines.length; i++) {
-    if (scan.insideFence[i]) return -1;
-    if (scan.lines[i].text.trim() !== "") return i;
-  }
-  return -1;
-}
-function tableEndLine(scan, from) {
-  let i = from;
-  while (i < scan.lines.length && !scan.insideFence[i]) {
-    const text = scan.lines[i].text.trim();
-    if (text === "" || !text.includes("|")) break;
-    i++;
-  }
-  return i - 1;
-}
-function summarizeSection(section) {
-  const scan = scanFences(section.body);
-  for (let i = 0; i < scan.lines.length; i++) {
-    if (scan.insideFence[i]) continue;
-    const line = scan.lines[i].text.trim();
-    if (line === "") continue;
-    if (/^#{1,6}\s/.test(line)) continue;
-    if (line.includes("|")) {
-      const delim = nextNonEmptyLine(scan, i + 1);
-      if (delim >= 0 && isTableDelimiter(scan.lines[delim].text.trim())) {
-        i = tableEndLine(scan, delim + 1);
-        continue;
-      }
-    }
-    if (line.startsWith("|")) continue;
-    if (/^[-=*_\s|:]+$/.test(line)) continue;
-    if (line.startsWith("<!--")) continue;
-    const prose = trimEnd(
-      line.replace(/^([-*+]|\d+[.)])\s+/, "").replace(/^>\s?/, "")
-    ).trim();
-    if (prose === "") continue;
-    return firstSentence(prose);
-  }
-  return null;
-}
-var ARCH_MODES = ["full", "outline", "headings", "none"];
-function renderArchitecture(config, doc, mode) {
-  const head = `## \u6280\u8853\u7684\u524D\u63D0(${config.architectureRelative})`;
-  const readAll = `\u5168\u6587\u306F ${config.architecturePath} \u3092 Read \u3059\u308B`;
-  if (mode === "none") return `${head}
-
-${readAll}\u3002`;
-  if (mode === "headings") {
-    return [
-      head,
-      "",
-      `${readAll}(\u4EE5\u4E0B\u306F\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u4E00\u89A7)\u3002`,
-      "",
-      ...doc.sections.map((s) => `- ${s.heading}`)
-    ].join("\n");
-  }
-  if (mode === "outline") {
-    return [
-      head,
-      "",
-      `${readAll}(\u4EE5\u4E0B\u306F\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u4E00\u89A7\u3068\u5404\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u8981\u7D04 1 \u884C)\u3002`,
-      "",
-      ...doc.sections.map((s) => {
-        const summary = summarizeSection(s);
-        return summary === null ? `- ${s.heading}` : `- ${s.heading}: ${summary}`;
-      })
-    ].join("\n");
-  }
-  const preamble = trimEnd(
-    toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")
-  ).trim();
-  const parts = [
-    preamble,
-    ...doc.sections.map((s) => trimEnd(toLf(s.raw)))
-  ].filter((raw) => raw !== "");
-  return [head, ...parts].join("\n\n");
-}
-function fitToBudget(guide, config, doc) {
-  const modes = doc.sections.length === 0 ? ["full", "none"] : ARCH_MODES;
-  for (const mode of modes) {
-    const content = `${guide}
-
-${renderArchitecture(config, doc, mode)}
-`;
-    if (content.length <= PLATFORM_MAX_CHARS) return content;
-  }
-  return capToBudget(`${guide}
-
-${renderArchitecture(config, doc, "none")}
-`);
-}
-function capToBudget(content) {
-  return content.length <= PLATFORM_MAX_CHARS ? content : `${content.slice(0, PLATFORM_MAX_CHARS - 1)}
-`;
-}
-var MAX_WARNING_CHARS = 300;
-function clipWarning(warning) {
-  return warning.length <= MAX_WARNING_CHARS ? warning : `${warning.slice(0, MAX_WARNING_CHARS)}\u2026`;
-}
 function readArchitecture(config) {
   const file = readArchitectureFile(config.architecturePath);
   const empty = !file.exists || file.text.trim() === "";
@@ -755,7 +793,12 @@ function buildSessionStart(config, env) {
   const guide = lines.join("\n");
   return {
     content: arch.doc === null ? capToBudget(`${guide}
-`) : fitToBudget(guide, config, arch.doc),
+`) : fitToBudget(
+      guide,
+      config.architectureRelative,
+      config.architecturePath,
+      arch.doc
+    ),
     ...migration.screen.length === 0 ? {} : { systemMessage: `metatron: ${migration.screen.join(" ")}` }
   };
 }
@@ -786,38 +829,12 @@ function buildSubagentStart(config, input, env) {
     "",
     "\u4EE5\u4E0B\u306F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u6280\u8853\u7684\u524D\u63D0\u3067\u3042\u308B\u3002\u524D\u63D0\u3068\u3057\u3066\u8AAD\u3080\u3060\u3051\u306B\u3057\u3001\u76F4\u63A5\u7DE8\u96C6\u3057\u306A\u3044\u3002"
   ].join("\n");
-  return fitToBudget(guide, config, arch.doc);
-}
-function readHookInput() {
-  return new Promise((resolve) => {
-    let data = "";
-    let settled = false;
-    const finish = (value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(value);
-    };
-    const timer = setTimeout(() => {
-      process.stdin.destroy();
-      finish({});
-    }, STDIN_TIMEOUT_MS);
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => {
-      data += chunk;
-    });
-    process.stdin.on("end", () => {
-      try {
-        const parsed = JSON.parse(data);
-        finish(
-          typeof parsed === "object" && parsed !== null ? parsed : {}
-        );
-      } catch {
-        finish({});
-      }
-    });
-    process.stdin.on("error", () => finish({}));
-  });
+  return fitToBudget(
+    guide,
+    config.architectureRelative,
+    config.architecturePath,
+    arch.doc
+  );
 }
 try {
   const hookInput = await readHookInput();

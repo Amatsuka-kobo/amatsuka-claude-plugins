@@ -3,7 +3,7 @@ name: light-implementer
 description: 軽量な実装
 model: haiku
 effort: medium
-tools: Read, Grep, Glob, Write, Edit, Bash, mcp__plugin_context7_context7, mcp__serena
+tools: Read, Grep, Glob, Write, Edit, Bash, mcp__plugin_context7_context7, mcp__plugin_cogni-code_cogni-code
 better-agentics-role: light-impl
 better-agentics-hash: eyJkZXNjcmlwdGlvbiI6IjMyNzgzNjVhZjRiY2I2MTAiLCJwcmVhbWJsZSI6IjU1M2U1ZDI1MDc5M2MzZTciLCJzZWN0aW9ucyI6eyIjIyBXaGVuIHRvIGludm9rZSI6ImFhODY2NGQ2OTg4OTYxZGQiLCIjIyBDb3JlIFJlc3BvbnNpYmlsaXRpZXMiOiJlMDQxZDlmOTlmNzI3ZDRlIiwiIyMg5L2c5qWt5omL6aCGIjoiNzU3ZDFkNzY4MGUxOGM2NCIsIiMjIOWItue0hCI6ImZiZTllMjYxMzUzNzU0ZDMiLCIjIyBPdXRwdXQgRm9ybWF0IjoiNDUwNDdjMTA0OWVkMGZiZiJ9fQ
 color: blue

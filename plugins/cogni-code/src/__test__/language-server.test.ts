@@ -113,9 +113,9 @@ async function start(
 
 /** 条件が真になるまで待つ。偽の言語サーバーがログを書くのを待つために使う */
 async function until(cond: () => boolean, ms = 10_000): Promise<void> {
-  const deadline = Date.now() + ms
+  const deadline = performance.now() + ms
   while (!cond()) {
-    if (Date.now() > deadline) throw new Error("条件が満たされなかった")
+    if (performance.now() > deadline) throw new Error("条件が満たされなかった")
     await new Promise((r) => setTimeout(r, 10))
   }
 }
@@ -439,13 +439,13 @@ describe("起動", () => {
 
   test("startupTimeout があれば、Timings.startupMs より優先する", async () => {
     const e = env(["--fail=hang"], { startupTimeout: 100 })
-    const began = Date.now()
+    const began = performance.now()
     const err = await startError(
       startServer(e.def, e.root, { ...T, startupMs: 10_000 })
     )
     expect(err.failure).toBe("timeout")
     // startupMs(10秒)でなく、startupTimeout(100ミリ秒)で打ち切る。半分の時間で見分ける
-    expect(Date.now() - began).toBeLessThan(5000)
+    expect(performance.now() - began).toBeLessThan(5000)
   })
 
   test("--stderr-lines=5000 と --fail=exit で、detail は line 4981 から line 5000 の20行", async () => {
@@ -497,11 +497,11 @@ describe.skipIf(process.platform === "win32" && !hasSh)(
       server.notify("$/test/exit", null)
       expect(await within(server.exited, 10_000)).not.toBe("timeout")
       expect(server.hasExited).toBe(true)
-      const began = Date.now()
+      const began = performance.now()
       await expect(server.request("test/echo", 1)).rejects.toBeInstanceOf(
         ServerExitedError
       )
-      expect(Date.now() - began).toBeLessThan(5000)
+      expect(performance.now() - began).toBeLessThan(5000)
     })
 
     test("別のセッションへ抜けた子プロセスが残っても、stop が上限で終わる", async () => {
@@ -633,10 +633,10 @@ describe("壊れた出力と中断", () => {
     )
     await until(() => e.log().length > 0)
     const pid = e.log()[0]?.boot?.pid as number
-    const began = Date.now()
+    const began = performance.now()
     controller.abort()
     const err = await pending
-    expect(Date.now() - began).toBeLessThan(10_000)
+    expect(performance.now() - began).toBeLessThan(10_000)
     expect(err).toBeInstanceOf(StartError)
     expect(() => process.kill(pid, 0)).toThrow()
   })
@@ -1055,7 +1055,7 @@ describe("リクエストと停止", () => {
     const { server, root } = await start([], {}, { ...T, requestMs: 10_000 })
     server.notify("$/test/exit", null)
     await server.exited
-    const began = Date.now()
+    const began = performance.now()
     await expect(server.request("test/echo", 1)).rejects.toBeInstanceOf(
       ServerExitedError
     )
@@ -1063,7 +1063,7 @@ describe("リクエストと停止", () => {
     await expect(server.sync(file, "plaintext", "x")).rejects.toBeInstanceOf(
       ServerExitedError
     )
-    expect(Date.now() - began).toBeLessThan(5000)
+    expect(performance.now() - began).toBeLessThan(5000)
   })
 
   test("stop は shutdown と exit を送り、プロセスが終了する", async () => {
@@ -1086,9 +1086,9 @@ describe("リクエストと停止", () => {
       {},
       { ...T, stopStepMs: step }
     )
-    const began = Date.now()
+    const began = performance.now()
     await server.stop()
-    const elapsed = Date.now() - began
+    const elapsed = performance.now() - began
     expect(server.hasExited).toBe(true)
     if (win) {
       expect(elapsed).toBeLessThan(step * 4 + 10_000)
@@ -1109,9 +1109,9 @@ describe("リクエストと停止", () => {
       {},
       { ...T, stopStepMs: step }
     )
-    const began = Date.now()
+    const began = performance.now()
     await server.stop()
-    const elapsed = Date.now() - began
+    const elapsed = performance.now() - began
     expect(server.hasExited).toBe(true)
     if (win) {
       expect(elapsed).toBeLessThan(step * 4 + 10_000)
@@ -1204,13 +1204,13 @@ describe("診断の通知の記録", () => {
     const a = write(root, "a.txt", "1")
     await server.sync(a, "plaintext", "1")
     // 届いた時点で終える。上限(20秒)までは待たない
-    const began = Date.now()
+    const began = performance.now()
     await server.waitForPublish(20_000)
-    expect(Date.now() - began).toBeLessThan(10_000)
+    expect(performance.now() - began).toBeLessThan(10_000)
     expect(server.published(a)).toBeDefined()
-    const again = Date.now()
+    const again = performance.now()
     await server.waitForPublish(80)
-    expect(Date.now() - again).toBeGreaterThanOrEqual(70)
+    expect(performance.now() - again).toBeGreaterThanOrEqual(70)
   })
 
   test("通知の uri がリンクを通るパスでも、published は実体のパスで引ける", async () => {
@@ -1371,11 +1371,11 @@ describe("診断の通知の記録", () => {
     const { server, root } = await start()
     const a = write(root, "a.txt", "1")
     await server.sync(a, "plaintext", "1")
-    const began = Date.now()
+    const began = performance.now()
     const waiting = server.waitForPublish(20_000)
     server.notify("$/test/exit", {})
     await waiting
-    expect(Date.now() - began).toBeLessThan(10_000)
+    expect(performance.now() - began).toBeLessThan(10_000)
   })
 })
 

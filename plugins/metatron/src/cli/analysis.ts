@@ -21,6 +21,7 @@ import {
   messageOf,
   noteWarnings
 } from "./output.js"
+import { resolveTarget } from "./target.js"
 
 export interface AnalysisContext {
   flags: Record<string, string | true>
@@ -30,7 +31,20 @@ export interface AnalysisContext {
 export function runScan(ctx: AnalysisContext): void {
   const command = "scan"
   try {
-    const result = scan(ctx.cwd)
+    // --architecture にフォルダの文書を渡したときは、そのフォルダを走査する。
+    let root: string | undefined
+    if (ctx.flags.architecture !== undefined) {
+      const config = loadConfig(ctx.cwd)
+      const resolved = resolveTarget(config, ctx.flags)
+      if (!resolved.ok) {
+        emitReadFailure(command, "unknown_architecture", resolved.message, {
+          warnings: config.warnings
+        })
+        return
+      }
+      root = resolved.target.baseDir
+    }
+    const result = scan(ctx.cwd, root === undefined ? {} : { root })
     noteWarnings(result.warnings)
     emitResult(command, { ok: true, ...result })
   } catch (error) {
@@ -42,7 +56,15 @@ export function runDiffArchitecture(ctx: AnalysisContext): void {
   const command = "diff-architecture"
   try {
     const config = loadConfig(ctx.cwd)
-    const file = readDocument(config.architecturePath)
+    const resolved = resolveTarget(config, ctx.flags)
+    if (!resolved.ok) {
+      emitReadFailure(command, "unknown_architecture", resolved.message, {
+        warnings: config.warnings
+      })
+      return
+    }
+    const { target } = resolved
+    const file = readDocument(target.path)
     const doc = parseArchitectureForRead(file.text)
     const domains = extractDomains(file.text)
 
@@ -51,7 +73,7 @@ export function runDiffArchitecture(ctx: AnalysisContext): void {
       body: section.body
     }))
 
-    const scanned = scan(ctx.cwd)
+    const scanned = scan(ctx.cwd, { root: target.baseDir })
     const result = diffArchitecture({
       scan: scanned,
       sections,
@@ -73,7 +95,7 @@ export function runDiffArchitecture(ctx: AnalysisContext): void {
       ok: true,
       root: scanned.root,
       architecture: {
-        path: config.architecturePath,
+        path: target.path,
         exists: file.exists,
         headings: doc.sections.map((s) => s.heading)
       },

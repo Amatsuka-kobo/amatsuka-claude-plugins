@@ -27,6 +27,28 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 - ARCHITECTURE の書き込みは CLI 経由だけで行う。Edit / Write で直接書き換えない。
 - ARCHITECTURE の本文は hook が毎セッション注入する。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
 
+## 起動したフォルダ
+
+init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけである。`paths.architecture` に挙げるフォルダの文書は、そのフォルダで起動した init で作る。
+
+- 依頼が起動したフォルダ以外のフォルダ専用の文書を求めているとき(ルートで起動して「`packages/mobile/` 専用の ARCHITECTURE を作って」)は、そのフォルダで Claude Code を起動して init するよう案内して終える。
+
+起動したディレクトリを実体パス(`pwd -P`)に直してから `docRoot` と比べる。違い、かつ起動したフォルダに `metatron.config.json` が無いときは、次の順で扱う。
+
+1. `<起動したフォルダ>/ARCHITECTURE.md` が `folderArchitectures` に `exists: true` で載っていれば、既に親の文書がある。親の docRoot で `/metatron:update` を実行するよう案内して終える。
+2. `folderArchitectures` の要素のフォルダが、起動したフォルダの祖先にあれば、そのフォルダで起動するよう案内して終える。
+3. `exists: false` で載っていて、親のルートの文書(`architecture.exists`)が無ければ、先に親のルートの文書を用意するよう案内して終える。用意の仕方は、`migrationCandidates` があれば親の `/metatron:update` で移し、無ければ親の `/metatron:init` で作る。親にルートの文書が無いと、作ったフォルダの文書が親の正本へ移す候補になる。
+4. 起動したフォルダが `docRoot` 直下の `docs` なら、独立した docRoot にしない。`docs/ARCHITECTURE.md` は親で正本へ移す候補として扱われるので、別の名前のフォルダを使うよう伝えて終える。
+5. どれでもなければ、AskUserQuestion で尋ねる。問うのは、起動したフォルダを独立した docRoot にするかである。
+   - 選択肢は「独立した docRoot にして、このフォルダに作る」と「今の docRoot(`docRoot` のパス)の文書を対象にする」の 2 つとする。
+   - 問いには、作る設定ファイル(`<起動したフォルダ>/metatron.config.json` に `{ "version": 1 }`)と、その影響を書く。
+   - 影響は 2 つある。このフォルダで起動したセッションには親の文書が注入されず、親の文書の直接編集も止まらない。親で起動したセッションも、このフォルダへ移って作業する間は同じになる。
+   - 独立した docRoot にするときは、Write で設定ファイルを作り、`get config` を実行し直す。`docRoot` が起動したフォルダの実体パスに変わったことを確かめてから進む。
+   - 今の docRoot を対象にするときで、依頼がこのフォルダの文書を作ることだったときは、独立した docRoot にしないと作れないことを伝えて終える。それ以外は今の `docRoot` の文書を対象にして進む。
+
+- init は親の設定を書き換えない。作ったフォルダの文書を親の文書と組み合わせるには、親の docRoot で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しして `paths.architecture` への登録を頼む。
+- 起動したフォルダに設定ファイルを作ったときは、どの終わり方でも手順 9 で報告する。ARCHITECTURE を書き込まずに終えたときは、設定ファイルが残っていることと上の影響を伝え、消すかを尋ねる。
+
 ## 手順
 
 - [ ] 1. 現状確認
@@ -41,8 +63,7 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 
 ## 1. 現状確認
 
-- `get config` で ARCHITECTURE の解決先パスと存在の有無を確認する。
-- `get config` の `warnings` に docRoot と起動ディレクトリのずれが載っているときは、書き込みの前にユーザーへ伝える。
+- `get config` で ARCHITECTURE の解決先パスと存在の有無を確認し、「起動したフォルダ」に従って docRoot を決める。
 - ARCHITECTURE があれば `get architecture` で既存セクションの見出しと本文を取得する。
 - 既存の内容は「既存の内容」としてウォークスルーに載せ、残りの単位を埋める。
 - 既存の内容を勝手に上書きしない。書き換えが要ると判断したときは、変更案を提示してその単位単独で承認を得る。
@@ -98,8 +119,8 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 
 ## 5. stage-architecture
 
-- 8 単位すべての確定を得てから stage を始める。
-- 確定した ARCHITECTURE の 8 セクションを 1 回の `stage-architecture --input <path>` にまとめて渡す。
+- 生成対象のすべての単位の確定を得てから stage を始める。
+- 確定したセクションを 1 回の `stage-architecture --input <path>` にまとめて渡す。生成対象から外した単位は渡さない。
 - `stage-architecture` の入力の形は次のとおり。
 
 ```json
@@ -149,8 +170,9 @@ ARCHITECTURE を書き込んだ後に `init-config` を実行する。入力も�
 - CLAUDE.md へ移す案があれば、その文面を示す。CLAUDE.md への追記は、ユーザーに頼まれたときだけ、追記する位置を示して承認を得てから Edit で行う。
 - 書き込んだファイルのパスと、確定した単位の一覧を報告する。
 - 未記入のまま残した単位があれば一覧で報告する。
-- 設定ファイルを作ったときは、そのパスと、コミットに含めることを報告する。
+- 設定ファイルを作ったとき(手順 8 の `configCreated` か、「起動したフォルダ」での Write)は、そのパスと、ARCHITECTURE を書き込めたならコミットに含めることを報告する。
 - ARCHITECTURE の本文は次のセッションから hook が注入することを報告する。
+- 起動したフォルダを独立した docRoot にしたときは、親の docRoot で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しすると、親の `paths.architecture` に加えられることを報告する。
 - 旧 rules の `.claude/rules/metatron/` が残っているときは、`/metatron:update` で移行することを案内する。
 - 「更新した(未コミット)。コミットするか」の確認を 1 行添える。
 - 呼び出し元のフローがコミットまでを担っているとき(ハーネスの run の一部として起動されたとき)は、この確認を添えない。

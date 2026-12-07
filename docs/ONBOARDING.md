@@ -10,7 +10,7 @@
 
 - Volta で管理された Node.js LTS、npm、npx が利用できる
 - pnpm が利用でき、リポジトリのルートで `pnpm install` が完了している
-- `uv` と `uvx` が利用でき、Claude Code から Serena MCP に接続できる
+- Claude Code から cogni-code の MCP サーバーに接続できる
 - Claude Code から Context7 MCP を利用できる
 - 担当するファイルに必要な LSP が利用できる
 
@@ -174,30 +174,25 @@ Claude Code のローカル設定ファイルです。agent-policy プラグイ�
 cp .claude/settings.local.example.json .claude/settings.local.json
 ```
 
-### uv と Serena
+### cogni-code
 
-`uv` は Python のパッケージ／ツールランナーです。この環境では、Serena MCP サーバーを `uvx` で起動するために必要です。
+cogni-code は、言語サーバー(LSP)に問い合わせて、診断の取得とシンボルの調査を行う、このリポジトリのプラグインです。`.claude/settings.json` で有効にしているので、インストールの操作は要りません。
 
-WSL2/Linux では、公式の standalone installer を実行します。
-
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-完了後は新しいターミナルを開き、`uv` と `uvx` を確認します。
+cogni-code は、`PATH` にある言語サーバーを起動します。このリポジトリの TypeScript には、`typescript-language-server` を使います。
 
 ```bash
-uv --version
-uvx --version
+npm install -g typescript-language-server
 ```
 
-Claude Code に登録された Serena MCP の接続状態を確認します。
+ほかの言語の言語サーバーと、設定の方法は、[cogni-code の README](../plugins/cogni-code/README.md)を参照してください。
+
+Claude Code に登録された MCP の接続状態を確認します。
 
 ```bash
 claude mcp list
 ```
 
-一覧の `plugin:serena:serena` が `Connected` になっていれば完了です。Serena の起動コマンドを手動で実行する必要はありません。
+一覧の `plugin:cogni-code:cogni-code` が `Connected` になっていれば完了です。
 
 ### Context7
 
@@ -241,8 +236,7 @@ node --version
 npm --version
 npx --version
 pnpm --version
-uv --version
-uvx --version
+typescript-language-server --version
 claude --version
 claude mcp list
 ```
@@ -255,8 +249,7 @@ Claude Code を CLIProxyAPI 経由で利用する場合は、[CLIProxyAPI のセ
 
 1. コマンドを実行したディレクトリが手順と一致しているか確認する
 2. `volta --version`、`node --version`、`npm --version`、`npx --version`、`pnpm --version` が成功するか確認する
-3. `uv --version` と `uvx --version` が成功するか確認する
-4. `claude mcp list` で `plugin:serena:serena` と `context7` の接続状態を確認する
-5. グローバルにインストールしたコマンドの保存先が `PATH` に含まれているか確認する
-6. Context7 は `claude mcp logs context7` でログを確認する
+3. `claude mcp list` で `plugin:cogni-code:cogni-code` と `context7` の接続状態を確認する
+4. グローバルにインストールしたコマンドの保存先が `PATH` に含まれているか確認する
+5. Context7 は `claude mcp logs context7` でログを確認する
 

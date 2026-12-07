@@ -206,7 +206,8 @@ const listings = new Map<
  * common のリポジトリの、worktree のパスから、その管理用のディレクトリ(<common>/worktrees/<名前>)を見分ける値への対応。
  * 値は、ディレクトリの名前と、inode と、作成の時刻である。git が作り直すと、変わる。
  * inode は、bigint で取る。Windows のファイル番号は、53ビットを超える。
- * 作成の時刻を持たないファイルシステムでは、名前と inode だけで見分けることになる
+ * 作成の時刻を持たないファイルシステムでは、名前と inode だけで見分けることになる。
+ * statx を使えない環境では、作成の時刻が ctime と同じ値になり、ディレクトリの中にファイルが作られるたびに、値が変わる
  */
 async function worktreeAdmins(common: string): Promise<Map<string, string>> {
   const admins = new Map<string, string>()
@@ -279,16 +280,33 @@ function listWorktrees(
   return run
 }
 
+/**
+ * cwd のリポジトリの worktree のパスを、git が挙げる順に返す。最初は、メインの worktree である。
+ * -z を付けて、NUL 区切りで読む。行で読むと、改行を含むパスが分かれ、git の設定によっては、パスが引用符付きになる。
+ * -z を知らない git(2.36 より前)は、使い方の誤り(終了コード129)で終わる。そのときは、行で読む。
+ * 行で読む形では、パスや gitdir ファイルの中の「改行 + worktree <ディレクトリ>」が、別の項目になる。
+ * その git では、git を2回起動するので、待ちの上限も、2回ぶんになる
+ */
+async function worktreePaths(cwd: string, gitMs: number): Promise<string[]> {
+  const read = async (flags: string[], separator: string) =>
+    (await runGit(cwd, ["worktree", "list", "--porcelain", ...flags], gitMs))
+      .split(separator)
+      .filter((line) => line.startsWith("worktree "))
+      .map((line) => line.slice("worktree ".length))
+  try {
+    return await read(["-z"], "\0")
+  } catch (e) {
+    if (!(e instanceof GitFailedError) || e.exitCode !== 129) throw e
+    return read([], "\n")
+  }
+}
+
 async function listWorktreesNow(
   cwd: string,
   common: string,
   gitMs: number
 ): Promise<string[]> {
-  const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs)
-  const listed = out
-    .split("\n")
-    .filter((line) => line.startsWith("worktree "))
-    .map((line) => line.slice("worktree ".length))
+  const listed = await worktreePaths(cwd, gitMs)
   // 一覧が、common のリポジトリのものかを、確かめる。共通ディレクトリを求めた後に、cwd が、別のリポジトリになっていると、
   // 別のリポジトリの一覧が返る。その一覧で、記録を直さない。最初の行は、メインの worktree である。git は、その行を、
   // 共通ディレクトリから作る。共通ディレクトリそのものか、末尾の /.git を除いたものになる
@@ -331,12 +349,8 @@ async function resolveMainWorktree(
   root: string,
   gitMs: number
 ): Promise<string> {
-  const out = await runGit(root, ["worktree", "list", "--porcelain"], gitMs)
-  const first = out.split("\n").find((line) => line.startsWith("worktree "))
-  const real =
-    first === undefined
-      ? undefined
-      : await tryRealpath(first.slice("worktree ".length))
+  const [first] = await worktreePaths(root, gitMs)
+  const real = first === undefined ? undefined : await tryRealpath(first)
   if (real === undefined)
     throw new WorkspaceError(`メインの worktree を解決できない: ${root}`)
   return real

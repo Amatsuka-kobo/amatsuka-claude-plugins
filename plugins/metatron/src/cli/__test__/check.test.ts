@@ -33,13 +33,14 @@ function project(files: Record<string, string>): string {
 
 function run(
   cwd: string,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  args: string[] = ["check"]
 ): { status: number; json: Record<string, unknown> | null; stderr: string } {
   let status = 0
   let stdout = ""
   let stderr = ""
   try {
-    stdout = runTs(CLI, ["check"], {
+    stdout = runTs(CLI, args, {
       cwd,
       env,
       stdio: ["pipe", "pipe", "pipe"],
@@ -134,4 +135,35 @@ test("K3: 想定外の内部エラーは 3 で、違反の 1 と区別する", (
   })
   expect(result.status).toBe(3)
   expect(result.json?.error).toBe("internal_error")
+})
+
+test("K4: --architecture のフォルダの文書は、そのフォルダを基準に検査する", () => {
+  const root = project({
+    "metatron.config.json": JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+    }),
+    "ARCHITECTURE.md": architecture(null),
+    "pkg/ARCHITECTURE.md": architecture(DEFINITION),
+    "pkg/src/lib/a.ts": 'import { v } from "../app/view"\n',
+    "pkg/src/app/view.ts": "export const v = 1\n"
+  })
+  const folder = run(root, process.env, [
+    "check",
+    "--architecture",
+    "pkg/ARCHITECTURE.md"
+  ])
+  expect(folder.status).toBe(1)
+  expect(folder.json?.violations).toMatchObject([
+    { check: "no-lib-to-app", file: "src/lib/a.ts", line: 1 }
+  ])
+
+  // 挙げていない文書は、定義や走査の問題と同じ 2 で拒否する。
+  const unknown = run(root, process.env, [
+    "check",
+    "--architecture",
+    "other/ARCHITECTURE.md"
+  ])
+  expect(unknown.status).toBe(2)
+  expect(unknown.json?.error).toBe("unknown_architecture")
 })

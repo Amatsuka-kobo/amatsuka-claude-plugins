@@ -38481,9 +38481,18 @@ function listWorktrees(cwd, common, gitMs) {
   return run;
 }
 __name(listWorktrees, "listWorktrees");
+async function worktreePaths(cwd, gitMs) {
+  const read = /* @__PURE__ */ __name(async (flags, separator) => (await runGit(cwd, ["worktree", "list", "--porcelain", ...flags], gitMs)).split(separator).filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length)), "read");
+  try {
+    return await read(["-z"], "\0");
+  } catch (e) {
+    if (!(e instanceof GitFailedError) || e.exitCode !== 129) throw e;
+    return read([], "\n");
+  }
+}
+__name(worktreePaths, "worktreePaths");
 async function listWorktreesNow(cwd, common, gitMs) {
-  const out = await runGit(cwd, ["worktree", "list", "--porcelain"], gitMs);
-  const listed2 = out.split("\n").filter((line2) => line2.startsWith("worktree ")).map((line2) => line2.slice("worktree ".length));
+  const listed2 = await worktreePaths(cwd, gitMs);
   const first = listed2[0];
   if (first === void 0 || await tryRealpath(first) !== common && await tryRealpath(path.join(first, ".git")) !== common)
     throw new WorkspaceError(
@@ -38507,9 +38516,8 @@ async function listWorktreesNow(cwd, common, gitMs) {
 }
 __name(listWorktreesNow, "listWorktreesNow");
 async function resolveMainWorktree(root, gitMs) {
-  const out = await runGit(root, ["worktree", "list", "--porcelain"], gitMs);
-  const first = out.split("\n").find((line2) => line2.startsWith("worktree "));
-  const real = first === void 0 ? void 0 : await tryRealpath(first.slice("worktree ".length));
+  const [first] = await worktreePaths(root, gitMs);
+  const real = first === void 0 ? void 0 : await tryRealpath(first);
   if (real === void 0)
     throw new WorkspaceError(`\u30E1\u30A4\u30F3\u306E worktree \u3092\u89E3\u6C7A\u3067\u304D\u306A\u3044: ${root}`);
   return real;
@@ -39815,7 +39823,7 @@ ${stderr.text()}`);
     this.openByUri.delete(doc.uri);
     this.publishedByFile.delete(file2);
     if (this.closedAt.size >= MAX_RESOLVED_URIS) this.closedAt.clear();
-    this.closedAt.set(file2, Date.now());
+    this.closedAt.set(file2, performance.now());
     this.connection.notify("textDocument/didClose", {
       textDocument: { uri: doc.uri }
     });
@@ -39884,7 +39892,7 @@ ${stderr.text()}`);
   wasJustClosed(file2) {
     const at = this.closedAt.get(file2);
     this.closedAt.delete(file2);
-    return at !== void 0 && Date.now() - at < this.timings.pushWaitMs;
+    return at !== void 0 && performance.now() - at < this.timings.pushWaitMs;
   }
   /** 通知の uri から、開いている文書のパスを引く。開いていなければ undefined */
   openFileOf(uri) {
@@ -40209,9 +40217,9 @@ var Diagnostics = class {
     this.seen.add(server);
     let method = this.pick(server);
     if (!first) return method;
-    const deadline = Date.now() + this.timings.registrationMs;
-    while (method === "push" && Date.now() < deadline) {
-      await delay2(Math.min(POLL_MS, Math.max(0, deadline - Date.now())));
+    const deadline = performance.now() + this.timings.registrationMs;
+    while (method === "push" && performance.now() < deadline) {
+      await delay2(Math.min(POLL_MS, Math.max(0, deadline - performance.now())));
       method = this.pick(server);
     }
     return method;
@@ -40247,19 +40255,19 @@ var Diagnostics = class {
       }
     }
     if (!doc.sync.opened) return { method, ready: true };
-    const began = Date.now();
+    const began = performance.now();
     const deadline = began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs));
     try {
       while (!doc.server.published(doc.file)) {
         if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
-        const rest = deadline - Date.now();
+        const rest = deadline - performance.now();
         if (rest <= 0) return { method, ready: false };
         await doc.server.waitForPublish(rest);
         if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
       }
       return { method, ready: true };
     } finally {
-      budget.remainingMs -= Date.now() - began;
+      budget.remainingMs -= performance.now() - began;
     }
   }
   /**
@@ -40317,31 +40325,31 @@ var Diagnostics = class {
   }
   /** 採れる通知を待つ。待った時間を budget から引く。上限に達したら undefined */
   async awaitPublish(doc, budget, reopened) {
-    const began = Date.now();
+    const began = performance.now();
     const deadline = began + Math.min(this.timings.pushWaitMs, Math.max(0, budget.remainingMs));
     try {
       let found = this.accepted(doc);
       if (found && !reopened && !doc.sync.sentAny) return found;
       while (!found) {
         if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
-        const rest = deadline - Date.now();
+        const rest = deadline - performance.now();
         if (rest <= 0) return void 0;
         await doc.server.waitForPublish(rest);
         if (doc.server.hasExited) throw new ServerExitedError(doc.server.name);
         found = this.accepted(doc);
       }
       const settleEnd = Math.min(
-        Date.now() + this.timings.pushSettleMs,
+        performance.now() + this.timings.pushSettleMs,
         deadline
       );
-      for (let rest = settleEnd - Date.now(); rest > 0 && !doc.server.hasExited; ) {
+      for (let rest = settleEnd - performance.now(); rest > 0 && !doc.server.hasExited; ) {
         await doc.server.waitForPublish(rest);
         found = this.accepted(doc) ?? found;
-        rest = settleEnd - Date.now();
+        rest = settleEnd - performance.now();
       }
       return found;
     } finally {
-      budget.remainingMs -= Date.now() - began;
+      budget.remainingMs -= performance.now() - began;
     }
   }
   async pull(doc) {
@@ -40469,7 +40477,7 @@ var Pool = class {
       ]);
     } finally {
       entry.active--;
-      entry.lastDone = Date.now();
+      entry.lastDone = performance.now();
       release();
     }
   }
@@ -40542,7 +40550,7 @@ var Pool = class {
     } finally {
       if (running) {
         running.active--;
-        running.lastDone = Date.now();
+        running.lastDone = performance.now();
       }
     }
     if (running) {
@@ -40576,7 +40584,7 @@ var Pool = class {
       server: void 0,
       tail: Promise.resolve(),
       active: 0,
-      lastDone: Date.now(),
+      lastDone: performance.now(),
       failed: /* @__PURE__ */ new Set()
     };
     this.entries.set(key, entry);
@@ -40586,7 +40594,7 @@ var Pool = class {
     }, "forget");
     entry.starting.then((server) => {
       entry.server = server;
-      entry.lastDone = Date.now();
+      entry.lastDone = performance.now();
       void server.exited.then(forget);
     }, forget);
     this.startIdleTimer();
@@ -40606,7 +40614,7 @@ var Pool = class {
   }
   /** 呼び出しが idleMs の間無かったプロセスを停止する。処理中か待機中の呼び出しがあれば停止しない */
   stopIdle() {
-    const now = Date.now();
+    const now = performance.now();
     for (const [key, entry] of this.entries) {
       if (!entry.server || entry.active > 0) continue;
       if (now - entry.lastDone < this.timings.idleMs) continue;
@@ -40786,7 +40794,7 @@ var Context = class {
           if (!changesTracked) return;
           const key = baselineKey(workspace.root, definition);
           const pending = this.pendingBaselines.get(key);
-          if (pending && Date.now() - pending.at < this.timings.startupMs)
+          if (pending && performance.now() - pending.at < this.timings.startupMs)
             return;
           const snapshot = await takeSnapshot(
             workspace.root,
@@ -40795,7 +40803,7 @@ var Context = class {
           const placed = this.pendingBaselines.get(key);
           if (placed && placed !== pending) return;
           if (snapshot)
-            this.pendingBaselines.set(key, { snapshot, at: Date.now() });
+            this.pendingBaselines.set(key, { snapshot, at: performance.now() });
           else this.pendingBaselines.delete(key);
         }, "beforeStart"),
         // 言語サーバーを得た時点で、文書の情報を持つ。順番を待つ間に失敗しても、見出しを付けられる

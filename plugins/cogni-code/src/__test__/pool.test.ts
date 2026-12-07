@@ -323,10 +323,10 @@ test("候補の切り替え中に stopAll を呼ぶと、すぐに終わり、�
       boot: { pid: number }
     }
   ).boot.pid
-  const began = Date.now()
+  const began = performance.now()
   await p.stopAll()
   // 起動の上限(20秒)を待たずに終わる
-  expect(Date.now() - began).toBeLessThan(10_000)
+  expect(performance.now() - began).toBeLessThan(10_000)
   expect(await result).toBeInstanceOf(PoolStoppedError)
   await until(() => !isAlive(firstPid), "先頭の候補の終了")
   // 止めた後は、次の候補を起動しない。起動しないことは、待っても確かめきれないので、短く待つだけにする
@@ -357,7 +357,7 @@ test("待機中の run も ServerExitedError ですぐに失敗する", async ()
     })
     .catch((e: unknown) => e)
   let called = false
-  const began = Date.now()
+  const began = performance.now()
   const second = await p
     .run(root, candidates, async () => {
       called = true
@@ -367,7 +367,7 @@ test("待機中の run も ServerExitedError ですぐに失敗する", async ()
   expect(second).toBeInstanceOf(ServerExitedError)
   expect(called).toBe(false)
   // リクエストの上限(10秒)を待たずに失敗する
-  expect(Date.now() - began).toBeLessThan(5000)
+  expect(performance.now() - began).toBeLessThan(5000)
 })
 
 test("サーバーが終了した後の run は、起動し直す", async () => {

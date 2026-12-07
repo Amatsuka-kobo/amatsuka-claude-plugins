@@ -1318,6 +1318,124 @@ describe("git の打ち切り", () => {
     expect(results.map((w) => w.trusted)).toEqual([true, true, true, true])
   }, 30_000)
 
+  describe("worktree の一覧の、パスの読み方", () => {
+    /** dir に、コミット済みのリポジトリを作る */
+    const initRepo = (dir: string) => {
+      fs.mkdirSync(dir, { recursive: true })
+      git(dir, "init", "-b", "main")
+      fs.writeFileSync(path.join(dir, "a.ts"), "export {}\n")
+      git(dir, "add", "a.ts")
+      git(dir, "commit", "-m", "init")
+      return dir
+    }
+    /** repo の worktree を wt に作り、その中のファイルが、信頼されるかを返す */
+    const trustedIn = async (repo: string, wt: string) => {
+      git(repo, "worktree", "add", "-b", "w", wt)
+      const file = path.join(wt, "x.ts")
+      fs.writeFileSync(file, "export {}\n")
+      return (await resolveWorkspace(file, [repo], GIT_MS)).trusted
+    }
+
+    test("ASCII でない文字を含むパスの worktree を、信頼する", async () => {
+      // #221 は、git が、パスを引用符付きで出して、解決できなくなると推定していた。git 2.43 では、行で読む形でも通る。
+      // 読み方を変えても、通り続けることを確かめる
+      expect(await trustedIn(mkRepo(), path.join(mkdir(), "作業 ツリー"))).toBe(
+        true
+      )
+    })
+
+    test("メインの worktree のパスが、ASCII でない文字を含んでも、worktree を信頼する", async () => {
+      const repo = initRepo(path.join(mkdir(), "リポジトリ"))
+      expect(await trustedIn(repo, path.join(mkdir(), "wt"))).toBe(true)
+    })
+
+    test.skipIf(process.platform === "win32")(
+      "改行を含むパスの worktree を、信頼する",
+      async () => {
+        expect(await trustedIn(mkRepo(), path.join(mkdir(), "a\nb"))).toBe(true)
+      }
+    )
+
+    test.skipIf(process.platform === "win32")(
+      "メインの worktree のパスが、改行を含んでも、worktree を信頼する",
+      async () => {
+        const repo = initRepo(path.join(mkdir(), "re\npo"))
+        expect(await trustedIn(repo, path.join(mkdir(), "wt"))).toBe(true)
+      }
+    )
+
+    /** repo に worktree wt を作り、その管理用のディレクトリを指す .git ファイルを持つ、一覧に無いディレクトリを作る */
+    const unlisted = (repo: string) => {
+      const wt = path.join(mkdir(), "wt")
+      git(repo, "worktree", "add", "-b", "w", wt)
+      const dir = mkdir()
+      fs.writeFileSync(
+        path.join(dir, ".git"),
+        `gitdir: ${path.join(repo, ".git", "worktrees", "wt")}\n`
+      )
+      const file = path.join(dir, "x.ts")
+      fs.writeFileSync(file, "export {}\n")
+      return { wt, dir, file }
+    }
+
+    test.skipIf(process.platform === "win32")(
+      "worktree のパスの中の、改行と worktree で始まる行を、一覧の項目にしない",
+      async () => {
+        // 行で読むと、パスの中の「改行 + worktree <ディレクトリ>」が、別の項目になる。git が挙げていないディレクトリが、一覧に載る
+        const repo = mkRepo()
+        const { dir, file } = unlisted(repo)
+        git(
+          repo,
+          "worktree",
+          "add",
+          "-b",
+          "w2",
+          path.join(mkdir(), `x\nworktree ${dir}`)
+        )
+        await expect(resolveWorkspace(file, [repo], GIT_MS)).rejects.toThrow(
+          "許可されていないワークスペース"
+        )
+      }
+    )
+
+    test.skipIf(process.platform === "win32")(
+      "gitdir ファイルの中の、改行と worktree で始まる行を、一覧の項目にしない",
+      async () => {
+        const repo = mkRepo()
+        const { wt, dir, file } = unlisted(repo)
+        fs.writeFileSync(
+          path.join(repo, ".git", "worktrees", "wt", "gitdir"),
+          `${wt}/.git\nworktree ${dir}/.git\n`
+        )
+        await expect(resolveWorkspace(file, [repo], GIT_MS)).rejects.toThrow(
+          "許可されていないワークスペース"
+        )
+      }
+    )
+
+    test.skipIf(process.platform === "win32")(
+      "-z を知らない git でも、worktree を信頼する",
+      async () => {
+        // git 2.36 より前は、worktree list の -z を知らず、使い方の誤りとして、終了コード129で終わる
+        const repo = mkRepo()
+        const bin = mkdir()
+        const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim()
+        fs.writeFileSync(
+          path.join(bin, "git"),
+          `#!/bin/sh\nfor a in "$@"; do if [ "$a" = -z ]; then echo "error: unknown switch \\\`z'" >&2; exit 129; fi; done\nexec "${real}" "$@"\n`,
+          { mode: 0o755 }
+        )
+        const original = process.env.PATH
+        process.env.PATH = `${bin}${path.delimiter}${original}`
+        try {
+          expect(await trustedIn(repo, path.join(mkdir(), "wt"))).toBe(true)
+        } finally {
+          process.env.PATH = original
+        }
+      }
+    )
+  })
+
   test.skipIf(process.platform === "win32")(
     "一覧を取る前に、許可ディレクトリが、別のリポジトリになっても、その一覧に載るパスを、信頼しない",
     async () => {

@@ -21,6 +21,16 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 | `move-architecture --from <path>` | 書 | 承認後に移す候補の文書を正本の `ARCHITECTURE.md` へ移す。`paths.architecture` に挙げていた文書なら、そこから外したか(`configUpdated`)も返す |
 | `check` | 検査 | ARCHITECTURE の `metatron:checks` の定義を実行し、違反(`violations`)を返す。終了コードで結果を返す |
 
+## 対象の文書
+
+`get architecture`・`get domains`・`scan`・`diff-architecture`・`stage-architecture`・`commit-architecture`・`check` は、`--architecture <path>` で対象の文書を選ぶ。
+
+- `<path>` には docRoot からの相対パスを渡す。受け付けるのは、ルートの `ARCHITECTURE.md` と、`get config` の `folderArchitectures` に載った文書だけである。
+- 省くとルートの `ARCHITECTURE.md` を対象にする。
+- 受け付けない文書は `unknown_architecture` で拒否される。読み取り系は exit 0、`stage-architecture`・`commit-architecture`・`check` は exit 2 で終わる。
+- フォルダの文書の `scan`・`diff-architecture`・`check` は、その文書のあるフォルダを基準に走査し、パスと glob を解決する。
+- `commit-architecture` の書き込み先は staging が決める。`--architecture` を渡したときは、staging の書き込み先と違えば `architecture_mismatch` で拒否される。
+
 ## 入出力の規約
 
 - 出力は常に JSON を stdout へ返す。人間向けの補足と警告は stderr へ出る。判断は stdout の JSON だけで行う。

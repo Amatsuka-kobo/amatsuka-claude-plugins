@@ -12,9 +12,9 @@ export async function until(
   what = "条件",
   ms = 10_000
 ): Promise<void> {
-  const deadline = Date.now() + ms
+  const deadline = performance.now() + ms
   while (!cond()) {
-    if (Date.now() > deadline)
+    if (performance.now() > deadline)
       throw new Error(`${what}が、${ms}ms 待っても満たされなかった`)
     await sleep(10)
   }
