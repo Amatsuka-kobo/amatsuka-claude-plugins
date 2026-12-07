@@ -459,14 +459,14 @@ async function isAllowed(
       ])
       // トップレベルを求められない許可ディレクトリ(.git の中、bare リポジトリ)では、一覧を取らない
       if (common === undefined || top === undefined)
-        return { common, top, paths: undefined }
+        return { a, common, top, paths: undefined }
       // 一覧は、許可ディレクトリそのものを cwd にして取る。同じ許可ディレクトリが2度あれば、1回だけ取る
       if (!lists.has(a))
         lists.set(a, listWorktrees(a, common, gitMs).catch(skipped))
-      return { common, top, paths: await lists.get(a) }
+      return { a, common, top, paths: await lists.get(a) }
     })
   )
-  for (const { common, top, paths } of facts) {
+  for (const { a, common, top, paths } of facts) {
     // トップレベルを求められない許可ディレクトリ(.git の中、bare リポジトリ、git の管理下に無い)では、条件2と3は飛ばす
     if (top === undefined) continue
     // 条件2: 許可ディレクトリを含むリポジトリのトップレベル。一覧を取れなくても、確かめる
@@ -477,9 +477,14 @@ async function isAllowed(
       // 一覧に載るだけでは足りない。消した worktree の跡地に別のリポジトリが置かれても、一覧にはパスが残る。
       // 共有の確認だけでも足りない。.git ファイルを置けば、別のディレクトリが同じリポジトリを指せる。
       // 一覧を取ってから、ここまでの間に、別の呼び出しが、無くなっていることを見たかもしれない。最後に、今の記録とも照らす
-      // ワークスペースの共通ディレクトリは、許可ディレクトリごとに求め直す。1回の失敗を、ほかの許可ディレクトリに持ち越さない
+      // ワークスペースの共通ディレクトリは、許可ディレクトリごとに求め直す。1回の失敗を、ほかの許可ディレクトリに持ち越さない。
+      // 先に取った一覧と共通ディレクトリは、ほかの許可ディレクトリを待つ間に、古くなる。信頼を決める前に、一覧を取り直し、
+      // その後で、許可ディレクトリの共通ディレクトリも、求め直して照らす。一覧の最初の行の照合は、リンクを置けば通るので、
+      // それだけを、一覧が同じリポジトリのものである根拠にしない
       if (
+        (await listWorktrees(a, common, gitMs)).includes(root) &&
         (await commonDir(root, gitMs)) === common &&
+        (await commonDir(a, gitMs)) === common &&
         !(await isVanished(common, root))
       )
         return "trusted"
