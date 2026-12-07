@@ -59,3 +59,69 @@ test("B4: 変数と glob を含む語は拾わず、~ はホームディレク�
     path.join(os.homedir(), "x/y.md")
   ])
 })
+
+test("B5: &> と >& と行頭のリダイレクトの先を拾い、>&1 の番号は拾わない", () => {
+  const root = project()
+  const out = path.join(root, "pkg/log.txt")
+  expect(pathsInCommand("echo hi &> pkg/log.txt", root)).toEqual([out])
+  expect(pathsInCommand("echo hi >& pkg/log.txt", root)).toEqual([out])
+  expect(pathsInCommand("> pkg/log.txt", root)).toEqual([out])
+  expect(pathsInCommand("echo hi 2>&1 >>pkg/log.txt", root)).toEqual([out])
+})
+
+test("B6: サブシェルの中の cd は外に残さず、cd のオプションとまだ無い移動先と予約語の後の cd を扱う", () => {
+  const root = project()
+  expect(pathsInCommand("(cd /tmp && ls); cat pkg/a.ts", root)).toEqual([
+    "/tmp",
+    path.join(root, "pkg/a.ts")
+  ])
+  expect(pathsInCommand("cd -P pkg && cat sub/x", root)).toEqual([
+    path.join(root, "pkg"),
+    path.join(root, "pkg/sub/x")
+  ])
+  expect(
+    pathsInCommand("mkdir new && cd new && cat ../pkg/a.ts", root)
+  ).toEqual([path.join(root, "new"), path.join(root, "pkg/a.ts")])
+  expect(pathsInCommand("if true; then cd pkg; fi; cat a.ts", root)).toEqual([
+    path.join(root, "pkg"),
+    path.join(root, "pkg/a.ts")
+  ])
+})
+
+test("B7: 行継続を解き、コメントと heredoc の本文は見ない", () => {
+  const root = project()
+  expect(pathsInCommand("cat \\\npkg/a.ts", root)).toEqual([
+    path.join(root, "pkg/a.ts")
+  ])
+  expect(pathsInCommand("ls # pkg/sub", root)).toEqual([])
+  expect(
+    pathsInCommand(
+      "cat <<'EOF' > pkg/out.md\nsee pkg/sub/x\nEOF\ncat README.md",
+      root
+    )
+  ).toEqual([path.join(root, "pkg/out.md"), path.join(root, "README.md")])
+})
+
+test("B8: 二重引用符の中のエスケープを解き、バッククォートと $( ) の中のコマンドも見る", () => {
+  const root = project()
+  expect(pathsInCommand('cat "pkg/a\\"b" pkg/sub', root)).toEqual([
+    path.join(root, 'pkg/a"b'),
+    path.join(root, "pkg/sub")
+  ])
+  expect(pathsInCommand("echo `cat pkg/a.ts`", root)).toEqual([
+    path.join(root, "pkg/a.ts")
+  ])
+  expect(pathsInCommand("echo $(cat pkg/a.ts)", root)).toEqual([
+    path.join(root, "pkg/a.ts")
+  ])
+})
+
+test("B9: 長すぎる語は拾わず、拾うパスは上限で打ち切る", () => {
+  const root = project()
+  const long = `a/${"b/".repeat(3000)}c`
+  const started = Date.now()
+  expect(pathsInCommand(`echo ${long}`, root)).toEqual([])
+  const many = Array.from({ length: 2000 }, (_, i) => `x/y${i}`).join(" ")
+  expect(pathsInCommand(`echo ${many}`, root)).toHaveLength(500)
+  expect(Date.now() - started).toBeLessThan(2000)
+})

@@ -38,9 +38,11 @@ try {
   const event = process.argv[2] ?? input.hook_event_name
   const dir = markerDir(process.env, input)
   if (event === "PreToolUse") {
-    const targets = targetPaths(input, cwd)
+    const config = loadConfig(cwd)
+    // フォルダの文書が無ければ、パスを調べずに終える。Bash の解析を全員に払わせない。
+    const targets =
+      config.folderArchitecturePaths.length === 0 ? [] : targetPaths(input, cwd)
     if (targets.length > 0) {
-      const config = loadConfig(cwd)
       // ルートの文書の注入から外したサブエージェントには、フォルダの文書も注入しない。
       // `claude --agent X` のメインセッションにも agent_type が入るので、agent_id で絞る。
       const excluded =

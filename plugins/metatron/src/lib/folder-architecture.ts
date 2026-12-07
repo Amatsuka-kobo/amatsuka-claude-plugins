@@ -51,15 +51,22 @@ export function realpathDeepest(absolutePath: string): string {
  */
 export function folderArchitecturesFor(
   config: ResolvedConfig,
-  absolutePath: string
+  absolutePath: string,
+  reals: ReadonlyMap<string, string> = documentRealpaths(config)
 ): string[] {
-  // 挙げたフォルダ自体がシンボリックリンクのこともあるので、文書のパスも実体にしてから比べる。
   return config.folderArchitecturePaths
     .filter((doc) => {
-      const real = realpathDeepest(doc)
+      const real = reals.get(doc) ?? doc
       return absolutePath !== real && isInside(path.dirname(real), absolutePath)
     })
     .sort((a, b) => a.length - b.length)
+}
+
+/** 挙げた文書のパスから実体パスへの対応。挙げたフォルダ自体がシンボリックリンクのこともある。 */
+function documentRealpaths(config: ResolvedConfig): Map<string, string> {
+  return new Map(
+    config.folderArchitecturePaths.map((doc) => [doc, realpathDeepest(doc)])
+  )
 }
 
 /** その会話の記録の置き場。データ領域が無いときは null。 */
@@ -126,8 +133,11 @@ export function buildFolderContext(
   absolutePaths: readonly string[],
   dir: string | null
 ): string | null {
+  const reals = documentRealpaths(config)
   const docs = [
-    ...new Set(absolutePaths.flatMap((p) => folderArchitecturesFor(config, p)))
+    ...new Set(
+      absolutePaths.flatMap((p) => folderArchitecturesFor(config, p, reals))
+    )
   ].sort((a, b) => a.length - b.length)
   const pending: {
     relative: string
