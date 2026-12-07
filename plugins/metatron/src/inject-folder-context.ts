@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // フォルダの ARCHITECTURE.md の注入 hook。
 //
-// `paths.architecture` に挙げた文書のフォルダの中のファイルを Read・Write・Edit・NotebookEdit で
-// 扱うとき、PreToolUse でその文書の本文を additionalContext に載せる。ルートの文書は
+// `paths.architecture` に挙げた文書のフォルダの中のファイルを Read・Write・Edit・NotebookEdit・Bash で
+// 扱うとき、PreToolUse でその文書の本文を additionalContext に載せる。Bash はコマンド中の
+// パスに見える語で判定する(lib/bash-paths.ts)。ルートの文書は
 // inject-context が毎セッション注入するので、ここでは扱わない。
 //
 // 不変条件:
@@ -24,7 +25,7 @@ import {
   buildFolderContext,
   forget,
   markerDir,
-  targetPath
+  targetPaths
 } from "./lib/folder-architecture.js"
 import { readHookInput } from "./lib/hook-input.js"
 
@@ -37,9 +38,11 @@ try {
   const event = process.argv[2] ?? input.hook_event_name
   const dir = markerDir(process.env, input)
   if (event === "PreToolUse") {
-    const target = targetPath(input, cwd)
-    if (target !== null) {
-      const config = loadConfig(cwd)
+    const config = loadConfig(cwd)
+    // フォルダの文書が無ければ、パスを調べずに終える。Bash の解析を全員に払わせない。
+    const targets =
+      config.folderArchitecturePaths.length === 0 ? [] : targetPaths(input, cwd)
+    if (targets.length > 0) {
       // ルートの文書の注入から外したサブエージェントには、フォルダの文書も注入しない。
       // `claude --agent X` のメインセッションにも agent_type が入るので、agent_id で絞る。
       const excluded =
@@ -47,9 +50,7 @@ try {
         input.agent_id !== "" &&
         typeof input.agent_type === "string" &&
         config.excludeAgentTypes.includes(input.agent_type)
-      const content = excluded
-        ? null
-        : buildFolderContext(config, [target], dir)
+      const content = excluded ? null : buildFolderContext(config, targets, dir)
       if (content !== null) injectContext(content, undefined, "PreToolUse")
     }
   } else if (event === "PostCompact" || event === "SessionStart") {

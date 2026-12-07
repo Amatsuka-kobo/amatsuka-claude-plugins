@@ -299,8 +299,8 @@ function injectContext(content, systemMessage, hookEventName = "SessionStart") {
 
 // src/lib/folder-architecture.ts
 import { createHash } from "node:crypto";
-import fs3 from "node:fs";
-import path2 from "node:path";
+import fs4 from "node:fs";
+import path3 from "node:path";
 
 // src/lib/architecture.ts
 import fs2 from "node:fs";
@@ -449,6 +449,203 @@ function readArchitectureFile(filePath) {
   };
 }
 
+// src/lib/bash-paths.ts
+import fs3 from "node:fs";
+import os from "node:os";
+import path2 from "node:path";
+var MAX_WORD_BYTES = 4096;
+var MAX_PATHS = 500;
+var KEYWORDS = /* @__PURE__ */ new Set([
+  "then",
+  "do",
+  "else",
+  "elif",
+  "if",
+  "while",
+  "until",
+  "!",
+  "{",
+  "time"
+]);
+function expandHome(word) {
+  if (word === "~") return os.homedir();
+  if (word.startsWith("~/")) return path2.join(os.homedir(), word.slice(2));
+  return word;
+}
+function usable(word) {
+  return word !== "" && !/[$*?[]/.test(word) && Buffer.byteLength(word) <= MAX_WORD_BYTES;
+}
+function looksLikePath(word, base) {
+  if (!usable(word)) return null;
+  const expanded = expandHome(word);
+  const absolute = path2.resolve(base, expanded);
+  if (expanded.includes("/") || fs3.existsSync(absolute)) return absolute;
+  return null;
+}
+function pathsInCommand(command, cwd) {
+  const found = /* @__PURE__ */ new Set();
+  const bases = [];
+  let base = cwd;
+  let expectCommand = true;
+  let cdPending = false;
+  let redirectNext = false;
+  let heredocNext = false;
+  const heredocs = [];
+  let heredocStrip = false;
+  let current = "";
+  let has = false;
+  const add = (absolute) => {
+    if (absolute !== null && found.size < MAX_PATHS) found.add(absolute);
+  };
+  const finishWord = () => {
+    if (!has) return;
+    const word = current;
+    current = "";
+    has = false;
+    if (heredocNext) {
+      heredocs.push({ delimiter: word, strip: heredocStrip });
+      heredocNext = false;
+      return;
+    }
+    if (redirectNext) {
+      redirectNext = false;
+      add(looksLikePath(word, base));
+      return;
+    }
+    if (cdPending) {
+      if (word.startsWith("-") && word !== "-") return;
+      cdPending = false;
+      if (!usable(word)) return;
+      const target = path2.resolve(base, expandHome(word));
+      add(target);
+      base = target;
+      return;
+    }
+    if (expectCommand) {
+      if (KEYWORDS.has(word)) return;
+      expectCommand = false;
+      if (word === "cd") cdPending = true;
+      return;
+    }
+    const value = word.startsWith("-") ? word.includes("=") ? word.slice(word.indexOf("=") + 1) : "" : word;
+    add(looksLikePath(value, base));
+  };
+  const endCommand = () => {
+    finishWord();
+    expectCommand = true;
+    cdPending = false;
+    redirectNext = false;
+  };
+  const skipHeredocs = (from) => {
+    let i = from;
+    while (heredocs.length > 0) {
+      const { delimiter, strip } = heredocs[0];
+      const end = command.indexOf("\n", i);
+      const line = command.slice(i, end < 0 ? command.length : end);
+      i = end < 0 ? command.length : end + 1;
+      if ((strip ? line.replace(/^\t+/, "") : line) === delimiter)
+        heredocs.shift();
+      if (end < 0) break;
+    }
+    return i;
+  };
+  for (let i = 0; i < command.length; i++) {
+    if (found.size >= MAX_PATHS) break;
+    const c = command[i];
+    const next = command[i + 1];
+    if (c === "'") {
+      const end = command.indexOf("'", i + 1);
+      const stop = end < 0 ? command.length : end;
+      current += command.slice(i + 1, stop);
+      has = true;
+      i = stop;
+      continue;
+    }
+    if (c === '"') {
+      let j = i + 1;
+      while (j < command.length && command[j] !== '"') {
+        if (command[j] === "\\" && j + 1 < command.length) {
+          current += command[j + 1];
+          j += 2;
+          continue;
+        }
+        current += command[j];
+        j++;
+      }
+      has = true;
+      i = j;
+      continue;
+    }
+    if (c === "\\") {
+      if (next === "\n") {
+        i++;
+        continue;
+      }
+      if (next !== void 0) {
+        current += next;
+        has = true;
+        i++;
+      }
+      continue;
+    }
+    if (c === "#" && !has) {
+      const end = command.indexOf("\n", i);
+      if (end < 0) break;
+      i = end - 1;
+      continue;
+    }
+    if (c === "\n") {
+      endCommand();
+      if (heredocs.length > 0) i = skipHeredocs(i + 1) - 1;
+      continue;
+    }
+    if (c === " " || c === "	" || c === "\r") {
+      finishWord();
+      continue;
+    }
+    if (c === "<" || c === ">") {
+      finishWord();
+      if (c === "<" && next === "<") {
+        heredocNext = true;
+        heredocStrip = command[i + 2] === "-";
+        i += heredocStrip ? 2 : 1;
+        continue;
+      }
+      if (next === ">" || next === "&") i++;
+      if (command[i] === "&" && /\d/.test(command[i + 1] ?? "")) {
+        i++;
+        continue;
+      }
+      redirectNext = true;
+      continue;
+    }
+    if (c === "&" && next === ">") {
+      finishWord();
+      i += command[i + 2] === ">" ? 2 : 1;
+      redirectNext = true;
+      continue;
+    }
+    if (c === "(") {
+      endCommand();
+      bases.push(base);
+      continue;
+    }
+    if (c === ")") {
+      endCommand();
+      base = bases.pop() ?? base;
+      continue;
+    }
+    if (c === ";" || c === "&" || c === "|" || c === "`") {
+      endCommand();
+      continue;
+    }
+    current += c;
+    has = true;
+  }
+  finishWord();
+  return [...found];
+}
+
 // src/lib/render-architecture.ts
 var PLATFORM_MAX_CHARS = 1e4;
 function toLf(text) {
@@ -569,28 +766,33 @@ function capToBudget(content, max = PLATFORM_MAX_CHARS) {
 var MAIN_AGENT = "main";
 var SEPARATOR = "\n";
 function isInside(dir, target) {
-  const rel = path2.relative(dir, target);
-  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path2.sep}`) && !path2.isAbsolute(rel);
+  const rel = path3.relative(dir, target);
+  return rel !== ".." && !rel.startsWith(`..${path3.sep}`) && !path3.isAbsolute(rel);
 }
 function realpathDeepest(absolutePath) {
   const rest = [];
   let current = absolutePath;
   for (; ; ) {
     try {
-      return path2.join(fs3.realpathSync(current), ...rest);
+      return path3.join(fs4.realpathSync(current), ...rest);
     } catch {
-      const parent = path2.dirname(current);
+      const parent = path3.dirname(current);
       if (parent === current) return absolutePath;
-      rest.unshift(path2.basename(current));
+      rest.unshift(path3.basename(current));
       current = parent;
     }
   }
 }
-function folderArchitecturesFor(config, absolutePath) {
+function folderArchitecturesFor(config, absolutePath, reals = documentRealpaths(config)) {
   return config.folderArchitecturePaths.filter((doc) => {
-    const real = realpathDeepest(doc);
-    return absolutePath !== real && isInside(path2.dirname(real), absolutePath);
+    const real = reals.get(doc) ?? doc;
+    return absolutePath !== real && isInside(path3.dirname(real), absolutePath);
   }).sort((a, b) => a.length - b.length);
+}
+function documentRealpaths(config) {
+  return new Map(
+    config.folderArchitecturePaths.map((doc) => [doc, realpathDeepest(doc)])
+  );
 }
 function markerDir(env, input) {
   const data = env.CLAUDE_PLUGIN_DATA;
@@ -598,32 +800,38 @@ function markerDir(env, input) {
   const session = typeof input.session_id === "string" && input.session_id !== "" ? input.session_id : "unknown";
   const agent = typeof input.agent_id === "string" && input.agent_id !== "" ? input.agent_id : MAIN_AGENT;
   const name = `${session}__${agent}`.replace(/[^A-Za-z0-9._-]/g, "_");
-  return path2.join(data, "folder-injected", name);
+  return path3.join(data, "folder-injected", name);
 }
 function mark(dir, absolute) {
   if (dir === null) return null;
   const name = createHash("sha256").update(absolute).digest("hex").slice(0, 32);
-  const marker = path2.join(dir, name);
+  const marker = path3.join(dir, name);
   try {
-    fs3.mkdirSync(dir, { recursive: true });
-    fs3.writeFileSync(marker, "", { flag: "wx" });
+    fs4.mkdirSync(dir, { recursive: true });
+    fs4.writeFileSync(marker, "", { flag: "wx" });
     return marker;
   } catch (error) {
     if (error.code === "EEXIST") return "injected";
     return null;
   }
 }
-function targetPath(input, cwd) {
+function targetPaths(input, cwd) {
   const toolInput = input.tool_input;
-  if (typeof toolInput !== "object" || toolInput === null) return null;
-  const { file_path, notebook_path } = toolInput;
+  if (typeof toolInput !== "object" || toolInput === null) return [];
+  const { file_path, notebook_path, command } = toolInput;
+  if (input.tool_name === "Bash") {
+    return typeof command === "string" ? pathsInCommand(command, cwd).map(realpathDeepest) : [];
+  }
   const raw = typeof file_path === "string" ? file_path : notebook_path;
-  if (typeof raw !== "string" || raw === "") return null;
-  return realpathDeepest(path2.resolve(cwd, raw));
+  if (typeof raw !== "string" || raw === "") return [];
+  return [realpathDeepest(path3.resolve(cwd, raw))];
 }
 function buildFolderContext(config, absolutePaths, dir) {
+  const reals = documentRealpaths(config);
   const docs = [
-    ...new Set(absolutePaths.flatMap((p) => folderArchitecturesFor(config, p)))
+    ...new Set(
+      absolutePaths.flatMap((p) => folderArchitecturesFor(config, p, reals))
+    )
   ].sort((a, b) => a.length - b.length);
   const pending = [];
   const created = [];
@@ -634,12 +842,12 @@ function buildFolderContext(config, absolutePaths, dir) {
       const marker = mark(dir, absolute);
       if (marker === "injected") continue;
       if (marker !== null) created.push(marker);
-      const relative = path2.relative(config.docRoot, absolute).split(path2.sep).join("/");
+      const relative = path3.relative(config.docRoot, absolute).split(path3.sep).join("/");
       pending.push({ relative, absolute, doc: file.doc });
     }
     return pending.length === 0 ? null : render(pending);
   } catch (error) {
-    for (const marker of created) fs3.rmSync(marker, { force: true });
+    for (const marker of created) fs4.rmSync(marker, { force: true });
     throw error;
   }
 }
@@ -647,7 +855,7 @@ function guide(relative) {
   return [
     `# metatron: ${relative}`,
     "",
-    `\u4EE5\u4E0B\u306F ${path2.posix.dirname(relative)}/ \u306E\u6280\u8853\u7684\u524D\u63D0\u3067\u3042\u308B\u3002\u524D\u63D0\u3068\u3057\u3066\u8AAD\u3080\u3060\u3051\u306B\u3057\u3001\u76F4\u63A5\u7DE8\u96C6\u3057\u306A\u3044\u3002`
+    `\u4EE5\u4E0B\u306F ${path3.posix.dirname(relative)}/ \u306E\u6280\u8853\u7684\u524D\u63D0\u3067\u3042\u308B\u3002\u524D\u63D0\u3068\u3057\u3066\u8AAD\u3080\u3060\u3051\u306B\u3057\u3001\u76F4\u63A5\u7DE8\u96C6\u3057\u306A\u3044\u3002`
   ].join("\n");
 }
 function render(pending) {
@@ -665,7 +873,7 @@ function render(pending) {
 function forget(dir) {
   if (dir === null) return;
   try {
-    fs3.rmSync(dir, { recursive: true, force: true });
+    fs4.rmSync(dir, { recursive: true, force: true });
   } catch {
   }
 }
@@ -711,11 +919,11 @@ try {
   const event = process.argv[2] ?? input.hook_event_name;
   const dir = markerDir(process.env, input);
   if (event === "PreToolUse") {
-    const target = targetPath(input, cwd);
-    if (target !== null) {
-      const config = loadConfig(cwd);
+    const config = loadConfig(cwd);
+    const targets = config.folderArchitecturePaths.length === 0 ? [] : targetPaths(input, cwd);
+    if (targets.length > 0) {
       const excluded = typeof input.agent_id === "string" && input.agent_id !== "" && typeof input.agent_type === "string" && config.excludeAgentTypes.includes(input.agent_type);
-      const content = excluded ? null : buildFolderContext(config, [target], dir);
+      const content = excluded ? null : buildFolderContext(config, targets, dir);
       if (content !== null) injectContext(content, void 0, "PreToolUse");
     }
   } else if (event === "PostCompact" || event === "SessionStart") {

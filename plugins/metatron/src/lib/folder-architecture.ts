@@ -8,6 +8,7 @@ import {
   type ArchitectureDocument,
   readArchitectureFile
 } from "./architecture.js"
+import { pathsInCommand } from "./bash-paths.js"
 import type { ResolvedConfig } from "./config.js"
 import type { HookInput } from "./hook-input.js"
 import { fitToBudget, PLATFORM_MAX_CHARS } from "./render-architecture.js"
@@ -17,13 +18,11 @@ const MAIN_AGENT = "main"
 /** 文書を連結するつなぎ。予算の計算に入れる。 */
 const SEPARATOR = "\n"
 
+// target が dir そのものでも中とみなす(Bash の `cd pkg` や `ls pkg`)。
 function isInside(dir: string, target: string): boolean {
   const rel = path.relative(dir, target)
   return (
-    rel !== "" &&
-    rel !== ".." &&
-    !rel.startsWith(`..${path.sep}`) &&
-    !path.isAbsolute(rel)
+    rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
   )
 }
 
@@ -52,15 +51,22 @@ export function realpathDeepest(absolutePath: string): string {
  */
 export function folderArchitecturesFor(
   config: ResolvedConfig,
-  absolutePath: string
+  absolutePath: string,
+  reals: ReadonlyMap<string, string> = documentRealpaths(config)
 ): string[] {
-  // 挙げたフォルダ自体がシンボリックリンクのこともあるので、文書のパスも実体にしてから比べる。
   return config.folderArchitecturePaths
     .filter((doc) => {
-      const real = realpathDeepest(doc)
+      const real = reals.get(doc) ?? doc
       return absolutePath !== real && isInside(path.dirname(real), absolutePath)
     })
     .sort((a, b) => a.length - b.length)
+}
+
+/** 挙げた文書のパスから実体パスへの対応。挙げたフォルダ自体がシンボリックリンクのこともある。 */
+function documentRealpaths(config: ResolvedConfig): Map<string, string> {
+  return new Map(
+    config.folderArchitecturePaths.map((doc) => [doc, realpathDeepest(doc)])
+  )
 }
 
 /** その会話の記録の置き場。データ領域が無いときは null。 */
@@ -103,13 +109,22 @@ function mark(
   }
 }
 
-export function targetPath(input: HookInput, cwd: string): string | null {
+/** ツールが扱うパスの実体。Bash はコマンド中のパスに見える語、ほかは file_path か notebook_path。 */
+export function targetPaths(input: HookInput, cwd: string): string[] {
   const toolInput = input.tool_input
-  if (typeof toolInput !== "object" || toolInput === null) return null
-  const { file_path, notebook_path } = toolInput as Record<string, unknown>
+  if (typeof toolInput !== "object" || toolInput === null) return []
+  const { file_path, notebook_path, command } = toolInput as Record<
+    string,
+    unknown
+  >
+  if (input.tool_name === "Bash") {
+    return typeof command === "string"
+      ? pathsInCommand(command, cwd).map(realpathDeepest)
+      : []
+  }
   const raw = typeof file_path === "string" ? file_path : notebook_path
-  if (typeof raw !== "string" || raw === "") return null
-  return realpathDeepest(path.resolve(cwd, raw))
+  if (typeof raw !== "string" || raw === "") return []
+  return [realpathDeepest(path.resolve(cwd, raw))]
 }
 
 /** absolutePaths に当たるフォルダの文書のうち、まだ注入していないものの本文。無ければ null。 */
@@ -118,8 +133,11 @@ export function buildFolderContext(
   absolutePaths: readonly string[],
   dir: string | null
 ): string | null {
+  const reals = documentRealpaths(config)
   const docs = [
-    ...new Set(absolutePaths.flatMap((p) => folderArchitecturesFor(config, p)))
+    ...new Set(
+      absolutePaths.flatMap((p) => folderArchitecturesFor(config, p, reals))
+    )
   ].sort((a, b) => a.length - b.length)
   const pending: {
     relative: string
