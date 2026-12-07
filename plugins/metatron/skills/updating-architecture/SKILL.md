@@ -35,7 +35,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 
 名指しした文書がルートの文書でも `folderArchitectures` の要素でもなく、上の除外にも当たらないときは、次の順で扱う。
 
-- 文書が無ければ、設定を書き換えずに `/metatron:init` を案内して終える。
+- 文書が無ければ、設定を書き換えずに、そのフォルダで Claude Code を起動して `/metatron:init` を実行するよう案内して終える。フォルダも無ければ、フォルダ名を確かめる。
 - 文書のパスが `<フォルダ>/ARCHITECTURE.md` の形でなければ、フォルダの文書にできないことを伝え、ルートの文書を対象にするかを尋ねる。
 - どちらでもなければ、`get config` の `configPath` の `paths.architecture` に加える案を示す。
   - 値が文字列なら配列にして足す。`paths` が無ければ作る。
@@ -46,7 +46,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 
 対象を決めた後は、次のとおり進める。
 
-- 選んだフォルダの文書の `exists` が `false` のときは、`/metatron:init` を案内して終える。
+- 選んだフォルダの文書の `exists` が `false` のときは、そのフォルダで Claude Code を起動して `/metatron:init` を実行するよう案内して終える。
 - 対象がフォルダの文書のときは、`get architecture`・`get domains`・`scan`・`diff-architecture`・`stage-architecture`・`check` に `--architecture <対象の相対パス>` を付ける。`commit-architecture` の書き込み先は staging が決める。
 - 手順 9 で diff を示す前に、stage の出力の `path` が対象の文書と一致するかを確かめる。一致しなければ、`--architecture` を付けて手順 8 からやり直す。
 - 1 回の実行で更新する文書は 1 つにする。別の文書も直すときは、手順 13 まで終えてから手順 1 からやり直す。

@@ -68,7 +68,7 @@
     "should_trigger": false
   },
   {
-    "query": "モノレポの `packages/mobile/` だけ前提が違うので、このパッケージ専用の ARCHITECTURE をフォルダの中に作りたいです。解析してたたき台を出してください。",
+    "query": "モノレポの `packages/mobile/` で Claude Code を起動しています。このパッケージだけの ARCHITECTURE をここに初めて作りたいので、解析してたたき台を出してください。",
     "should_trigger": true
   }
 ]
