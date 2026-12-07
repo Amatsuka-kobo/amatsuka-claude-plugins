@@ -206,7 +206,8 @@ const listings = new Map<
  * common のリポジトリの、worktree のパスから、その管理用のディレクトリ(<common>/worktrees/<名前>)を見分ける値への対応。
  * 値は、ディレクトリの名前と、inode と、作成の時刻である。git が作り直すと、変わる。
  * inode は、bigint で取る。Windows のファイル番号は、53ビットを超える。
- * 作成の時刻を持たないファイルシステムでは、名前と inode だけで見分けることになる
+ * 作成の時刻を持たないファイルシステムでは、名前と inode だけで見分けることになる。
+ * statx を使えない環境では、作成の時刻が ctime と同じ値になり、ディレクトリの中にファイルが作られるたびに、値が変わる
  */
 async function worktreeAdmins(common: string): Promise<Map<string, string>> {
   const admins = new Map<string, string>()
