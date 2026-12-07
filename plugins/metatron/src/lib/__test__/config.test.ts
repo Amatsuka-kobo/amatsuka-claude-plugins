@@ -414,6 +414,35 @@ test("C19: 移動の警告の文言は条件ごとに分け、移す候補を mi
   expect(legacy.migrationCandidates).toStrictEqual(["docs/ARCHITECTURE.md"])
 })
 
+test("C20: injection.excludeAgentTypes は空でない文字列の配列だけを受け付け、旧キーは警告なしで無視する", () => {
+  const ok = mkTmp()
+  writeConfig(ok, {
+    version: 1,
+    injection: {
+      excludeAgentTypes: ["Explore", "Explore", "chat-history:chat-recorder"],
+      enabled: false,
+      maxChars: 9000
+    }
+  })
+  const cfg = loadConfig(ok)
+  expect(cfg.excludeAgentTypes).toStrictEqual([
+    "Explore",
+    "chat-history:chat-recorder"
+  ])
+  expect(cfg.warnings).toStrictEqual([])
+
+  for (const bad of ["Explore", ["Explore", ""], [1]]) {
+    const dir = mkTmp()
+    writeConfig(dir, { version: 1, injection: { excludeAgentTypes: bad } })
+    const result = loadConfig(dir)
+    expect(result.excludeAgentTypes, JSON.stringify(bad)).toStrictEqual([])
+    expect(result.warnings, JSON.stringify(bad)).toHaveLength(1)
+  }
+
+  const none = mkTmp()
+  expect(loadConfig(none).excludeAgentTypes).toStrictEqual([])
+})
+
 test("R4-a: 開始ディレクトリ自身に設定ファイルがある(inclusive 探索)", () => {
   const root = mkTmp()
   gitInit(root)

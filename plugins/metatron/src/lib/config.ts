@@ -40,6 +40,8 @@ export interface ResolvedConfig {
   folderArchitecturePaths: string[]
   /** /metatron:update で正本へ移すよう警告した文書の docRoot からの相対パス。 */
   migrationCandidates: string[]
+  /** SubagentStart で本文を注入しないサブエージェントの agent_type。 */
+  excludeAgentTypes: string[]
   /** 直接編集を拒否する絶対パス。正本とフォルダごとの文書。 */
   protectedPaths: string[]
   /** 設定を読めなかった理由・無効な要素を捨てた理由・移動の案内。空配列が正常。 */
@@ -292,12 +294,36 @@ function migrationWarning(
   return candidates.map((p) => toPosix(path.relative(docRoot, p)))
 }
 
+// injection.excludeAgentTypes を読む。空でない文字列の配列でなければ理由を積んで無視する。
+// 旧版の injection.enabled・injection.maxChars は警告を出さずに無視する。
+// codiel の resolveDocPaths が同じ検査を持ち、警告の有無と件数を揃える。
+function resolveExcludeAgentTypes(
+  source: Record<string, unknown> | undefined,
+  warnings: string[]
+): string[] {
+  const injection = source?.injection
+  if (!isPlainObject(injection)) return []
+  const raw = injection.excludeAgentTypes
+  if (raw === undefined) return []
+  if (
+    !Array.isArray(raw) ||
+    raw.some((v) => typeof v !== "string" || v.trim() === "")
+  ) {
+    warnings.push(
+      "injection.excludeAgentTypes が空でない文字列の配列でないため、無視します。"
+    )
+    return []
+  }
+  return [...new Set(raw as string[])]
+}
+
 function buildConfig(
   docRoot: string,
   configPath: string,
   configExists: boolean,
   folders: string[],
-  warnings: string[]
+  warnings: string[],
+  excludeAgentTypes: string[] = []
 ): ResolvedConfig {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH)
   const migrationCandidates = migrationWarning(docRoot, folders, warnings)
@@ -309,6 +335,7 @@ function buildConfig(
     architectureRelative: ARCHITECTURE_PATH,
     folderArchitecturePaths: folders,
     migrationCandidates,
+    excludeAgentTypes,
     protectedPaths: [root, ...folders],
     warnings
   }
@@ -380,8 +407,16 @@ function loadConfigInner(startDir?: string): ResolvedConfig {
     paths?.architecture,
     warnings
   )
+  const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings)
   // 未知キー($schema と、廃止した paths.gotchas を含む)は無視する。エラーにしない(契約 §2)。
-  return buildConfig(docRoot, configPath, configExists, folders, warnings)
+  return buildConfig(
+    docRoot,
+    configPath,
+    configExists,
+    folders,
+    warnings,
+    excludeAgentTypes
+  )
 }
 
 /**

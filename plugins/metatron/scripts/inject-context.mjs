@@ -1,26 +1,167 @@
 #!/usr/bin/env node
 
 // src/inject-context.ts
-import fs3 from "node:fs";
+import fs4 from "node:fs";
 import path3 from "node:path";
 import { fileURLToPath } from "node:url";
 
-// src/lib/claude-md.ts
+// src/lib/architecture.ts
 import fs from "node:fs";
+var ARCHITECTURE_TITLE = "# ARCHITECTURE";
+var UNCLOSED_FENCE_WARNING = "\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u304C\u3042\u308A\u307E\u3059\u3002\u672A\u9589\u30D5\u30A7\u30F3\u30B9\u4EE5\u964D\u3092 1 \u30BB\u30AF\u30B7\u30E7\u30F3\u3068\u3057\u3066\u6271\u3044\u307E\u3057\u305F\u3002";
+function splitLines(text) {
+  if (text === "") return [];
+  return text.split(/(?<=\n)/).map((raw) => ({
+    raw,
+    text: raw.replace(/\n$/, "").replace(/\r$/, "")
+  }));
+}
+function joinRaw(lines, start, end) {
+  let out = "";
+  for (let i = start; i < end; i++) out += lines[i].raw;
+  return out;
+}
+function detectEol(text) {
+  return text.includes("\r\n") ? "\r\n" : "\n";
+}
+var FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+var FENCE_CLOSE_RE = /^ {0,3}(`+|~+)[ \t]*$/;
+var HEADING_RE = /^ {0,3}## (.*)$/;
+function matchFenceOpen(lineText) {
+  const m = FENCE_OPEN_RE.exec(lineText);
+  if (!m) return null;
+  return { char: m[1][0], count: m[1].length, info: m[2] };
+}
+function isFenceClose(lineText, fence) {
+  const m = FENCE_CLOSE_RE.exec(lineText);
+  if (!m) return false;
+  if (m[1][0] !== fence.char) return false;
+  return m[1].length >= fence.count;
+}
+function scanFences(text) {
+  const lines = splitLines(text);
+  const insideFence = new Array(lines.length).fill(false);
+  let fence = null;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].text;
+    if (fence === null) {
+      const open = matchFenceOpen(t);
+      if (open !== null) {
+        fence = open;
+        insideFence[i] = true;
+      }
+      continue;
+    }
+    insideFence[i] = true;
+    if (isFenceClose(t, fence)) fence = null;
+  }
+  return { lines, insideFence, unclosed: fence !== null, eol: detectEol(text) };
+}
+function parseArchitecture(text) {
+  const scan = scanFences(text);
+  const lines = scan.lines;
+  const eol = scan.eol;
+  const starts = [];
+  const headings = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (scan.insideFence[i]) continue;
+    const heading = HEADING_RE.exec(lines[i].text);
+    if (heading) {
+      starts.push(i);
+      headings.push(heading[1].trim());
+    }
+  }
+  const sections = [];
+  for (let s = 0; s < starts.length; s++) {
+    const startLine = starts[s];
+    const endLine = s + 1 < starts.length ? starts[s + 1] : lines.length;
+    let contentEndLine = endLine;
+    while (contentEndLine > startLine + 1 && lines[contentEndLine - 1].text.trim() === "") {
+      contentEndLine--;
+    }
+    const body = joinRaw(lines, startLine + 1, endLine);
+    sections.push({
+      heading: headings[s],
+      headingLine: lines[startLine].text,
+      startLine,
+      contentEndLine,
+      endLine,
+      body,
+      raw: lines[startLine].raw + body
+    });
+  }
+  const preambleEnd = starts.length > 0 ? starts[0] : lines.length;
+  const warnings = [];
+  let strayLines = 0;
+  for (let i = 0; i < preambleEnd; i++) {
+    const t = lines[i].text;
+    if (t.trim() === "") continue;
+    if (/^ {0,3}# /.test(t)) continue;
+    strayLines++;
+  }
+  if (strayLines > 0) {
+    warnings.push(
+      `${ARCHITECTURE_TITLE} \u3068\u6700\u521D\u306E ## \u898B\u51FA\u3057\u306E\u9593\u306B\u672C\u6587\u304C ${strayLines} \u884C\u3042\u308A\u307E\u3059\u3002\u5192\u982D\u306E\u6982\u8981\u306F \`## \u30B7\u30B9\u30C6\u30E0\u6982\u8981\` \u306B\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+    );
+  }
+  const counts = /* @__PURE__ */ new Map();
+  for (const h of headings) counts.set(h, (counts.get(h) ?? 0) + 1);
+  for (const [h, n] of counts) {
+    if (n > 1) {
+      warnings.push(
+        `## ${h} \u304C ${n} \u500B\u3042\u308A\u307E\u3059\u3002\u6700\u521D\u306E\u3082\u306E\u3060\u3051\u3092\u5BFE\u8C61\u306B\u3057\u307E\u3059\u3002`
+      );
+    }
+  }
+  return {
+    text,
+    eol,
+    preamble: joinRaw(lines, 0, preambleEnd),
+    sections,
+    error: scan.unclosed ? "unclosed_fence" : null,
+    warnings
+  };
+}
+function parseArchitectureForRead(text) {
+  const doc = parseArchitecture(text);
+  if (doc.error === null) return doc;
+  return { ...doc, warnings: [...doc.warnings, UNCLOSED_FENCE_WARNING] };
+}
+function readArchitectureFile(filePath) {
+  const warnings = [];
+  let text = "";
+  let exists = false;
+  try {
+    text = fs.readFileSync(filePath, "utf8");
+    exists = true;
+  } catch (err) {
+    const code = err?.code;
+    if (code !== "ENOENT") {
+      warnings.push(
+        `ARCHITECTURE(${filePath})\u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u672A\u4F5C\u6210\u3068\u3057\u3066\u6271\u3044\u307E\u3059\u3002`
+      );
+    }
+  }
+  const doc = parseArchitectureForRead(text);
+  return {
+    path: filePath,
+    exists,
+    text,
+    doc,
+    warnings: [...warnings, ...doc.warnings]
+  };
+}
+
+// src/lib/claude-md.ts
+import fs2 from "node:fs";
 import path from "node:path";
 var CLAUDE_MD_CANDIDATES = ["CLAUDE.md", ".claude/CLAUDE.md"];
 function readOrNull(filePath) {
   try {
-    return fs.readFileSync(filePath, "utf8");
+    return fs2.readFileSync(filePath, "utf8");
   } catch {
     return null;
   }
-}
-function isMentionablePath(rel) {
-  return rel !== "" && ![...rel].some((c) => {
-    const code = c.charCodeAt(0);
-    return /\s/.test(c) || code < 32 || code === 127;
-  });
 }
 function mentions(text) {
   const found = /* @__PURE__ */ new Set();
@@ -61,7 +202,7 @@ function existingMentions(docRoot) {
 
 // src/lib/config.ts
 import { spawnSync } from "node:child_process";
-import fs2 from "node:fs";
+import fs3 from "node:fs";
 import path2 from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
@@ -72,21 +213,21 @@ function isPlainObject(value) {
 }
 function realpathOrSelf(dir) {
   try {
-    return fs2.realpathSync(dir);
+    return fs3.realpathSync(dir);
   } catch {
     return dir;
   }
 }
 function hasConfigFile(dir) {
   try {
-    return fs2.existsSync(path2.join(dir, CONFIG_FILENAME));
+    return fs3.existsSync(path2.join(dir, CONFIG_FILENAME));
   } catch {
     return false;
   }
 }
 function existsGit(dir) {
   try {
-    return fs2.existsSync(path2.join(dir, ".git"));
+    return fs3.existsSync(path2.join(dir, ".git"));
   } catch {
     return false;
   }
@@ -176,14 +317,14 @@ function resolveFolderArchitectures(docRoot, raw, warnings) {
 }
 function isFileSafe(target) {
   try {
-    return fs2.statSync(target).isFile();
+    return fs3.statSync(target).isFile();
   } catch {
     return false;
   }
 }
 function sameFile(a, b) {
   try {
-    return fs2.realpathSync(a) === fs2.realpathSync(b);
+    return fs3.realpathSync(a) === fs3.realpathSync(b);
   } catch {
     return false;
   }
@@ -213,7 +354,20 @@ function migrationWarning(docRoot, folders, warnings) {
   if (parts.length > 0) warnings.push(parts.join(""));
   return candidates.map((p) => toPosix(path2.relative(docRoot, p)));
 }
-function buildConfig(docRoot, configPath, configExists, folders, warnings) {
+function resolveExcludeAgentTypes(source, warnings) {
+  const injection = source?.injection;
+  if (!isPlainObject(injection)) return [];
+  const raw = injection.excludeAgentTypes;
+  if (raw === void 0) return [];
+  if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || v.trim() === "")) {
+    warnings.push(
+      "injection.excludeAgentTypes \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u306E\u914D\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u7121\u8996\u3057\u307E\u3059\u3002"
+    );
+    return [];
+  }
+  return [...new Set(raw)];
+}
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = []) {
   const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
   const migrationCandidates = migrationWarning(docRoot, folders, warnings);
   return {
@@ -224,6 +378,7 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings) {
     architectureRelative: ARCHITECTURE_PATH,
     folderArchitecturePaths: folders,
     migrationCandidates,
+    excludeAgentTypes,
     protectedPaths: [root, ...folders],
     warnings
   };
@@ -245,9 +400,9 @@ function loadConfigInner(startDir) {
   let parsed;
   let parseOk = false;
   try {
-    if (fs2.existsSync(configPath)) {
+    if (fs3.existsSync(configPath)) {
       configExists = true;
-      parsed = JSON.parse(fs2.readFileSync(configPath, "utf8"));
+      parsed = JSON.parse(fs3.readFileSync(configPath, "utf8"));
       parseOk = true;
     }
   } catch {
@@ -284,7 +439,15 @@ function loadConfigInner(startDir) {
     paths?.architecture,
     warnings
   );
-  return buildConfig(docRoot, configPath, configExists, folders, warnings);
+  const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
+  return buildConfig(
+    docRoot,
+    configPath,
+    configExists,
+    folders,
+    warnings,
+    excludeAgentTypes
+  );
 }
 function loadConfig(startDir) {
   try {
@@ -303,12 +466,12 @@ function loadConfig(startDir) {
 }
 
 // src/lib/emit.ts
-function injectContext(content, systemMessage) {
+function injectContext(content, systemMessage, hookEventName = "SessionStart") {
   process.stdout.write(
     `${JSON.stringify({
       ...systemMessage === void 0 ? {} : { systemMessage },
       hookSpecificOutput: {
-        hookEventName: "SessionStart",
+        hookEventName,
         additionalContext: content
       }
     })}
@@ -317,6 +480,7 @@ function injectContext(content, systemMessage) {
 }
 
 // src/inject-context.ts
+var PLATFORM_MAX_CHARS = 1e4;
 var MAX_WARNING_LINES = 3;
 var STDIN_TIMEOUT_MS = 2e3;
 var LEGACY_RULES_DIR = ".claude/rules/metatron";
@@ -327,7 +491,7 @@ var LEGACY_RULES_FILES = [
 ];
 function legacyRulesDir(config) {
   try {
-    const raw = JSON.parse(fs3.readFileSync(config.configPath, "utf8"));
+    const raw = JSON.parse(fs4.readFileSync(config.configPath, "utf8"));
     const dir = raw?.paths?.rulesDir;
     if (typeof dir === "string" && dir.trim() !== "") {
       const value = dir.replace(/\\/g, "/");
@@ -348,13 +512,6 @@ function metatronCliPath(env) {
   const root = typeof fromEnv === "string" && fromEnv !== "" ? path3.resolve(fromEnv) : path3.resolve(path3.dirname(fileURLToPath(import.meta.url)), "..");
   return path3.join(root, "scripts", "metatron.mjs");
 }
-function hasContent(filePath) {
-  try {
-    return fs3.readFileSync(filePath, "utf8").trim() !== "";
-  } catch {
-    return false;
-  }
-}
 function cliLines(cli) {
   return [
     `\u5168\u6587\u53D6\u5F97\u306F\u6B21\u306E CLI \u3092\u4F7F\u3046(\u7D76\u5BFE\u30D1\u30B9\u3002M = ${cli}):`,
@@ -369,11 +526,11 @@ function updateLines() {
   ];
 }
 var PLACEMENT_LINE = "\u4ECA\u5F8C\u306E\u632F\u308B\u821E\u3044\u3092\u6B8B\u3059\u3068\u304D(\u7F6E\u304D\u5834\u3092\u6307\u5B9A\u3055\u308C\u305F\u3068\u304D\u3092\u9664\u304D\u3001\u983C\u307E\u308C\u305F\u3068\u304D\u3082\u3001\u81EA\u5206\u3067 memory \u306A\u3069\u306B\u6B8B\u305D\u3046\u3068\u3059\u308B\u3068\u304D\u3082)\u306F\u3001\u66F8\u304F\u524D\u306B Skill \u30C4\u30FC\u30EB\u3067 metatron:placing-instructions \u3092\u8D77\u52D5\u3057\u3001\u7F6E\u304D\u5834\u3092\u6C7A\u3081\u308B\u3002";
-function migrationLines(config, docs, hasArchitecture) {
+function migrationLines(config, hasArchitecture) {
   const lines = [];
   const rulesDir = legacyRulesDir(config);
   if (LEGACY_RULES_FILES.some(
-    (name) => fs3.existsSync(path3.join(config.docRoot, rulesDir, name))
+    (name) => fs4.existsSync(path3.join(config.docRoot, rulesDir, name))
   )) {
     lines.push(
       `\u5EC3\u6B62\u3057\u305F rules(${rulesDir}/)\u304C\u6B8B\u3063\u3066\u3044\u308B\u3002/metatron:update \u3067 ARCHITECTURE \u3068 CLAUDE.md \u3078\u79FB\u884C\u3059\u308B\u3002`
@@ -381,35 +538,124 @@ function migrationLines(config, docs, hasArchitecture) {
   }
   if (!hasArchitecture) return { lines, screen: lines };
   const screen = [...lines];
-  const both = (line) => {
-    lines.push(line);
-    screen.push(line);
-  };
-  if (!fs3.existsSync(config.configPath)) {
+  if (!fs4.existsSync(config.configPath)) {
     lines.push(
       "metatron.config.json \u304C\u7121\u304F\u3001codiel \u304C metatron \u306E\u5229\u7528\u3092\u5224\u5B9A\u3067\u304D\u306A\u3044\u3002/metatron:update \u3067\u4F5C\u308B\u3002"
     );
   }
-  const existing = existingMentions(config.docRoot);
-  const missing = docs.filter((rel) => !existing.has(rel));
-  const unlinkable = missing.filter((rel) => !isMentionablePath(rel));
-  const linkable = missing.filter((rel) => isMentionablePath(rel));
-  if (linkable.length > 0) {
-    both(
-      `CLAUDE.md \u306B ${linkable.map((rel) => `@${rel}`).join(" \u3068 ")} \u304C\u7121\u304F\u3001\u6587\u66F8\u304C\u8AAD\u307F\u8FBC\u307E\u308C\u306A\u3044\u3002/metatron:update \u3067\u8FFD\u8A18\u3059\u308B\u3002`
-    );
-  }
-  if (unlinkable.length > 0) {
-    both(
-      `${unlinkable.join(" \u3068 ")} \u306F\u7A7A\u767D\u304B\u5236\u5FA1\u6587\u5B57\u3092\u542B\u3080\u305F\u3081\u3001@\u30E1\u30F3\u30B7\u30E7\u30F3\u3067\u8AAD\u307F\u8FBC\u3081\u306A\u3044\u3002metatron.config.json \u306E paths \u3092\u7A7A\u767D\u306E\u7121\u3044\u30D1\u30B9\u306B\u5909\u3048\u308B\u3002`
-    );
+  if (existingMentions(config.docRoot).has(config.architectureRelative)) {
+    const line = `CLAUDE.md \u306B @${config.architectureRelative} \u304C\u6B8B\u3063\u3066\u304A\u308A\u3001\u672C\u6587\u304C\u4E8C\u91CD\u306B\u8AAD\u307F\u8FBC\u307E\u308C\u308B\u3002/metatron:update \u3067\u6D88\u3059\u3002`;
+    lines.push(line);
+    screen.push(line);
   }
   return { lines, screen };
 }
-function build(config, env) {
+function toLf(text) {
+  return text.replace(/\r\n/g, "\n");
+}
+function trimEnd(text) {
+  return text.replace(/\s+$/, "");
+}
+function firstSentence(text) {
+  const at = text.indexOf("\u3002");
+  if (at >= 0) return text.slice(0, at + 1);
+  return text;
+}
+function isTableDelimiter(line) {
+  return line.includes("|") && /^[-\s|:]+$/.test(line);
+}
+function nextNonEmptyLine(scan, from) {
+  for (let i = from; i < scan.lines.length; i++) {
+    if (scan.insideFence[i]) return -1;
+    if (scan.lines[i].text.trim() !== "") return i;
+  }
+  return -1;
+}
+function tableEndLine(scan, from) {
+  let i = from;
+  while (i < scan.lines.length && !scan.insideFence[i]) {
+    const text = scan.lines[i].text.trim();
+    if (text === "" || !text.includes("|")) break;
+    i++;
+  }
+  return i - 1;
+}
+function summarizeSection(section) {
+  const scan = scanFences(section.body);
+  for (let i = 0; i < scan.lines.length; i++) {
+    if (scan.insideFence[i]) continue;
+    const line = scan.lines[i].text.trim();
+    if (line === "") continue;
+    if (/^#{1,6}\s/.test(line)) continue;
+    if (line.includes("|")) {
+      const delim = nextNonEmptyLine(scan, i + 1);
+      if (delim >= 0 && isTableDelimiter(scan.lines[delim].text.trim())) {
+        i = tableEndLine(scan, delim + 1);
+        continue;
+      }
+    }
+    if (line.startsWith("|")) continue;
+    if (/^[-=*_\s|:]+$/.test(line)) continue;
+    if (line.startsWith("<!--")) continue;
+    const prose = trimEnd(
+      line.replace(/^([-*+]|\d+[.)])\s+/, "").replace(/^>\s?/, "")
+    ).trim();
+    if (prose === "") continue;
+    return firstSentence(prose);
+  }
+  return null;
+}
+var ARCH_MODES = ["full", "outline", "headings", "none"];
+function renderArchitecture(config, doc, mode) {
+  const head = `## \u6280\u8853\u7684\u524D\u63D0(${config.architectureRelative})`;
+  const readAll = `\u5168\u6587\u306F ${config.architecturePath} \u3092 Read \u3059\u308B`;
+  if (mode === "none") return `${head}
+
+${readAll}\u3002`;
+  if (mode === "headings") {
+    return [
+      head,
+      "",
+      `${readAll}(\u4EE5\u4E0B\u306F\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u4E00\u89A7)\u3002`,
+      "",
+      ...doc.sections.map((s) => `- ${s.heading}`)
+    ].join("\n");
+  }
+  if (mode === "outline") {
+    return [
+      head,
+      "",
+      `${readAll}(\u4EE5\u4E0B\u306F\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u4E00\u89A7\u3068\u5404\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u8981\u7D04 1 \u884C)\u3002`,
+      "",
+      ...doc.sections.map((s) => {
+        const summary = summarizeSection(s);
+        return summary === null ? `- ${s.heading}` : `- ${s.heading}: ${summary}`;
+      })
+    ].join("\n");
+  }
+  const parts = doc.sections.map((s) => trimEnd(toLf(s.raw))).filter((raw) => raw !== "");
+  return [head, ...parts].join("\n\n");
+}
+function fitToBudget(guide, config, doc) {
+  for (const mode of ARCH_MODES) {
+    const content = `${guide}
+
+${renderArchitecture(config, doc, mode)}
+`;
+    if (content.length <= PLATFORM_MAX_CHARS) return content;
+  }
+  return `${guide}
+`;
+}
+function readArchitecture(config) {
+  const file = readArchitectureFile(config.architecturePath);
+  if (!file.exists || file.text.trim() === "") return null;
+  return { doc: file.doc, warnings: file.warnings };
+}
+function buildSessionStart(config, env) {
   const cli = metatronCliPath(env);
-  const hasArchitecture = hasContent(config.architecturePath);
-  const docs = [config.architectureRelative];
+  const arch = readArchitecture(config);
+  const hasArchitecture = arch !== null;
   const lines = ["# metatron: \u6848\u5185", ""];
   if (!hasArchitecture) {
     lines.push(
@@ -418,23 +664,38 @@ function build(config, env) {
     );
   } else {
     lines.push(
-      `${docs.join(" \u3068 ")} \u306F metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u3001CLAUDE.md \u306E @\u30E1\u30F3\u30B7\u30E7\u30F3\u3067\u8AAD\u307F\u8FBC\u307E\u308C\u308B\u3002**\u76F4\u63A5\u7DE8\u96C6\u306F PreToolUse hook \u304C\u62D2\u5426\u3059\u308B\u3002**`,
+      `${config.architectureRelative} \u306F metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u3001\u672C\u6587\u3092\u3053\u306E\u6848\u5185\u306E\u5F8C\u306B\u8F09\u305B\u308B\u3002**\u76F4\u63A5\u7DE8\u96C6\u306F PreToolUse hook \u304C\u62D2\u5426\u3059\u308B\u3002**`,
       ...cliLines(cli),
       ...updateLines(),
-      "\u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3082 CLAUDE.md \u7D4C\u7531\u3067\u540C\u3058\u6587\u66F8\u3092\u8AAD\u3080\u3002\u59D4\u8B72\u306E\u4F9D\u983C\u6587\u306B\u306F\u3001\u6587\u66F8\u306E\u539F\u6587\u3082\u8981\u7D04\u3082\u66F8\u304D\u5199\u3055\u306A\u3044\u3002"
+      "\u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u306F SubagentStart hook \u304C\u540C\u3058\u672C\u6587\u3092\u6CE8\u5165\u3059\u308B\u3002\u59D4\u8B72\u306E\u4F9D\u983C\u6587\u306B\u306F\u3001\u6587\u66F8\u306E\u539F\u6587\u3082\u8981\u7D04\u3082\u66F8\u304D\u5199\u3055\u306A\u3044\u3002"
     );
   }
   lines.push(PLACEMENT_LINE);
-  const migration = migrationLines(config, docs, hasArchitecture);
+  const migration = migrationLines(config, hasArchitecture);
   lines.push(...migration.lines);
-  for (const warning of config.warnings.slice(0, MAX_WARNING_LINES)) {
-    lines.push(`\u203B\u6CE8\u610F: ${warning}`);
-  }
+  const warnings = [...config.warnings, ...arch?.warnings ?? []].slice(
+    0,
+    MAX_WARNING_LINES
+  );
+  for (const warning of warnings) lines.push(`\u203B\u6CE8\u610F: ${warning}`);
+  const guide = lines.join("\n");
   return {
-    content: `${lines.join("\n")}
-`,
+    content: arch === null ? `${guide}
+` : fitToBudget(guide, config, arch.doc),
     ...migration.screen.length === 0 ? {} : { systemMessage: `metatron: ${migration.screen.join(" ")}` }
   };
+}
+function buildSubagentStart(config, agentType) {
+  if (typeof agentType === "string" && config.excludeAgentTypes.includes(agentType))
+    return null;
+  const arch = readArchitecture(config);
+  if (arch === null) return null;
+  const guide = [
+    "# metatron: ARCHITECTURE",
+    "",
+    "\u4EE5\u4E0B\u306F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u6280\u8853\u7684\u524D\u63D0\u3067\u3042\u308B\u3002\u524D\u63D0\u3068\u3057\u3066\u8AAD\u3080\u3060\u3051\u306B\u3057\u3001\u76F4\u63A5\u7DE8\u96C6\u3057\u306A\u3044\u3002"
+  ].join("\n");
+  return fitToBudget(guide, config, arch.doc);
 }
 function readHookInput() {
   return new Promise((resolve) => {
@@ -457,7 +718,9 @@ function readHookInput() {
     process.stdin.on("end", () => {
       try {
         const parsed = JSON.parse(data);
-        finish(typeof parsed === "object" && parsed !== null ? parsed : {});
+        finish(
+          typeof parsed === "object" && parsed !== null ? parsed : {}
+        );
       } catch {
         finish({});
       }
@@ -468,7 +731,13 @@ function readHookInput() {
 try {
   const hookInput = await readHookInput();
   const startDir = typeof hookInput.cwd === "string" && hookInput.cwd !== "" ? hookInput.cwd : process.cwd();
-  const { content, systemMessage } = build(loadConfig(startDir), process.env);
-  injectContext(content, systemMessage);
+  const config = loadConfig(startDir);
+  if (hookInput.hook_event_name === "SubagentStart") {
+    const content = buildSubagentStart(config, hookInput.agent_type);
+    if (content !== null) injectContext(content, void 0, "SubagentStart");
+  } else {
+    const { content, systemMessage } = buildSessionStart(config, process.env);
+    injectContext(content, systemMessage);
+  }
 } catch {
 }

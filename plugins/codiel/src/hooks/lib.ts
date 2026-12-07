@@ -443,6 +443,20 @@ function loadPathsConfig(startDir?: string): {
       "paths がオブジェクトでないため、文書パスに既定値を使用します。"
     )
   }
+  // metatron の injection.excludeAgentTypes は codiel では使わない。警告の有無と件数を
+  // metatron と揃えるためだけに、同じ検査をする。
+  const injection = source?.injection
+  if (isPlainObject(injection) && injection.excludeAgentTypes !== undefined) {
+    const raw = injection.excludeAgentTypes
+    if (
+      !Array.isArray(raw) ||
+      raw.some((v) => typeof v !== "string" || v.trim() === "")
+    ) {
+      warnings.push(
+        "injection.excludeAgentTypes が空でない文字列の配列でないため、無視します。"
+      )
+    }
+  }
   return { docRoot, paths, warnings }
 }
 

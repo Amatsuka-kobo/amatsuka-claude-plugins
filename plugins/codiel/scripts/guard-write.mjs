@@ -256,6 +256,15 @@ function loadPathsConfig(startDir) {
       "paths \u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u3001\u6587\u66F8\u30D1\u30B9\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
     );
   }
+  const injection = source?.injection;
+  if (isPlainObject(injection) && injection.excludeAgentTypes !== void 0) {
+    const raw = injection.excludeAgentTypes;
+    if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || v.trim() === "")) {
+      warnings.push(
+        "injection.excludeAgentTypes \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u306E\u914D\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u7121\u8996\u3057\u307E\u3059\u3002"
+      );
+    }
+  }
   return { docRoot, paths, warnings };
 }
 function resolveDocPaths(startDir) {

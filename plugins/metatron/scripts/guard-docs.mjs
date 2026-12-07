@@ -159,7 +159,20 @@ function migrationWarning(docRoot, folders, warnings) {
   if (parts.length > 0) warnings.push(parts.join(""));
   return candidates.map((p) => toPosix(path.relative(docRoot, p)));
 }
-function buildConfig(docRoot, configPath, configExists, folders, warnings) {
+function resolveExcludeAgentTypes(source, warnings) {
+  const injection = source?.injection;
+  if (!isPlainObject(injection)) return [];
+  const raw = injection.excludeAgentTypes;
+  if (raw === void 0) return [];
+  if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || v.trim() === "")) {
+    warnings.push(
+      "injection.excludeAgentTypes \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u306E\u914D\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u7121\u8996\u3057\u307E\u3059\u3002"
+    );
+    return [];
+  }
+  return [...new Set(raw)];
+}
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = []) {
   const root = path.resolve(docRoot, ARCHITECTURE_PATH);
   const migrationCandidates = migrationWarning(docRoot, folders, warnings);
   return {
@@ -170,6 +183,7 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings) {
     architectureRelative: ARCHITECTURE_PATH,
     folderArchitecturePaths: folders,
     migrationCandidates,
+    excludeAgentTypes,
     protectedPaths: [root, ...folders],
     warnings
   };
@@ -230,7 +244,15 @@ function loadConfigInner(startDir) {
     paths?.architecture,
     warnings
   );
-  return buildConfig(docRoot, configPath, configExists, folders, warnings);
+  const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
+  return buildConfig(
+    docRoot,
+    configPath,
+    configExists,
+    folders,
+    warnings,
+    excludeAgentTypes
+  );
 }
 function loadConfig(startDir) {
   try {
