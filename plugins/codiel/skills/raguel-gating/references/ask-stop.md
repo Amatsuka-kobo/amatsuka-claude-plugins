@@ -1,0 +1,50 @@
+# ASK・degraded・STOP の手順
+
+`raguel-gating` で `ASK`(degraded を含む)または `STOP` が返ったときに読む。並列に進める test-spec と dev-plan では、`mark-ask` を呼ぶ前に `references/parallel-gates.md` も読んで従う。
+
+## ASK
+
+`judgeStatus` が `degraded` でない通常の `ASK` に適用する。
+
+1. 所見(`ruleId`・`severity`・`message`)と `decisionPoint`・`reasons`・`casePath` から、何がどこで懸念されたかを要約する。
+2. `node <plugin-root>/scripts/codiel-state.mjs mark-ask <phase> --slug <slug> --kind raguel --evaluation-id <evaluationId>` で run を `awaiting_human` にする。
+3. AskUserQuestion で人の裁定を聞く。質問文自体に懸念の要約と `decisionPoint` を含め(応答本文だけに置いて質問文を省かず、`message` や `evidence` の全文は質問文に入れない)、選択肢は「修正して再提出」「このまま承認」「中止」とする。オーケストレーターは自分で裁定を選ばない。
+4. 「中止」が選ばれたら、`orchestrating-runs` §2.4(`stop-cleanup.md`)に従って片付けてから `node <plugin-root>/scripts/codiel-state.mjs stop --slug <slug> --reason ask-aborted` で止める(失敗の記録は書かず、`raguel-stop` も使わない)。
+
+### 裁定 A: 修正して再提出
+
+1. `awaiting_human` の間は `guard-write` のフェーズ制御が外れるため、成果物を直す前に `node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>` でフェーズを `in_progress` に戻す。
+2. 再評価の前に `mcp__plugin_codiel_raguel__record_outcome`(`outcome: "rejected"`、`ruling: "revise"`、`notes`: 人の指示、`evaluationId`: ASK の evaluationId)を記録する。
+3. 人の指示に沿って成果物を修正し、コード系はコミット、文書系は保存する。
+4. 修正後の成果物で evaluate を呼び直す。`PROCEED` なら `pass-gate --verdict PROCEED` し、再び `ASK` や `STOP` が返ったら改めて人の裁定を聞く(回数上限なし)。
+
+### 裁定 B: このまま承認(as-is)
+
+成果物を修正せず進める裁定であり、再 evaluate は呼ばない。`--human-approved` を付けてよいのはこの裁定 B(`ruling: "as-is"`)と STOP の誤検知裁定(`ruling: "false-positive"`)で `record_outcome` を記録済みの実在する `evaluationId` に限る。
+
+1. `mcp__plugin_codiel_raguel__record_outcome`(`outcome: "approved"`、`ruling: "as-is"`、`evaluationId`: ASK の evaluationId)を記録する。接続断・タイムアウト時は1回だけ再試行し、それでも失敗したら `pass-gate` に進まず人に示して指示を待つ。
+2. `node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>` で `in_progress` に戻す。
+3. `node <plugin-root>/scripts/codiel-state.mjs pass-gate <phase> --slug <slug> --evaluation-id <ASK の evaluationId> --verdict ASK --human-approved` でゲートを通す。
+
+## degraded の ASK
+
+`judgeStatus` が `degraded` の `ASK`(設定読込エラーやパイプライン内部エラーなど評価基盤の失敗)に適用する。
+
+1. 所見と `degradedReasons` から失敗内容を要約し、`node <plugin-root>/scripts/codiel-state.mjs mark-ask <phase> --slug <slug> --kind raguel --evaluation-id <evaluationId>` で `awaiting_human` にする。
+2. 通常の ASK と同じ規則で質問文を書き、AskUserQuestion で「再評価」「そのまま承認」「止める」を聞く。
+3. 「再評価」は `resume` で `in_progress` に戻して evaluate を呼び直し、「そのまま承認」は裁定 B と同じ手順(`record_outcome` の `ruling: "as-is"` → `resume` → `pass-gate --verdict ASK --human-approved`)で通し、「止める」は `orchestrating-runs` §2.4(`stop-cleanup.md`)で片付けて `node <plugin-root>/scripts/codiel-state.mjs stop --slug <slug> --reason raguel-degraded` で止める。
+
+## STOP
+
+STOP の後に evaluate を呼び直して verdict を上書きしない(carry-over の妥当裁定での修正再提出だけを除く)。`mark-ask` 前に中断した STOP で `pass-gate` が拒否されたときも、その STOP の `evaluationId` で手順1から進める。
+
+1. 所見(`ruleId`・`severity`・`message`・`evidence`)と `decisionPoint`・`reasons`・`casePath` を読み、`node <plugin-root>/scripts/codiel-state.mjs mark-ask <phase> --slug <slug> --kind raguel --verdict STOP --evaluation-id <STOP の evaluationId>` で `awaiting_human` にする。
+   - 所見に `casefile/tampered` があるときは覆せないため、AskUserQuestion を使わずに `orchestrating-runs` §2.4(`stop-cleanup.md`)で片付けて `stop --slug <slug> --reason raguel-stop` で止め(失敗の記録は書かない)、改竄所見の要約と `decisionPoint` を応答本文で報告する。
+2. 通常の ASK と同じ規則で質問文を書き、AskUserQuestion で「誤検知として続ける」「妥当として止める」を聞く(オーケストレーターは選ばない)。
+3. 「誤検知として続ける」が選ばれたとき:
+   1. `mcp__plugin_codiel_raguel__record_outcome`(`outcome: "approved"`、`ruling: "false-positive"`、`evaluationId`: STOP の evaluationId、`notes`: 誤検知と裁定した所見と理由)を記録する(失敗時は `pass-gate` に進まず人に示す)。
+   2. `node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>` の後に `node <plugin-root>/scripts/codiel-state.mjs pass-gate <phase> --slug <slug> --evaluation-id <STOP の evaluationId> --verdict STOP --human-approved` で通す。
+   3. 次フェーズへ所見を「人が誤検知と裁定した指摘」として引き継ぐ。
+4. 「妥当として止める」が選ばれたとき:
+   - carry-over フェーズだけは AskUserQuestion で「修正して再提出」「止める」を選ばせ、「修正して再提出」なら `<plugin-root>/skills/orchestrating-runs/references/phase-carry-over.md` の手順5に従う。
+   - 他フェーズ(および carry-over の「止める」)では `<plugin-root>/skills/orchestrating-runs/references/failure-records.md` を読み、`orchestrating-runs` §2.4(`stop-cleanup.md`)で片付けて `node <plugin-root>/scripts/codiel-state.mjs stop --slug <slug> --reason raguel-stop` で止めた後、失敗の記録を書く。
