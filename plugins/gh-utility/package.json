@@ -1,6 +1,6 @@
 {
   "name": "gh-utility-scripts",
-  "version": "0.5.4-dev",
+  "version": "0.6.0-dev",
   "private": true,
   "type": "module",
   "scripts": { "build": "tsx build.ts" }
