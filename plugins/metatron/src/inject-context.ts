@@ -1,27 +1,50 @@
 #!/usr/bin/env node
-// SessionStart の案内 hook。
+// SessionStart・SubagentStart の注入 hook。
 //
-// ARCHITECTURE の本文は注入しない。本文はプロジェクトの CLAUDE.md の @メンションで
-// 読み込まれる(メインセッションもサブエージェントも同じ経路で読む)。この hook が出すのは、
-// CLAUDE.md に固定で書けない案内だけである。CLI の絶対パスはプラグインのバージョンごとに変わる。
+// ARCHITECTURE の正本(ルートの ARCHITECTURE.md)の本文を注入する。メインセッションには
+// SessionStart で案内文と本文を、サブエージェントには SubagentStart で本文を渡す。
+// CLAUDE.md の @メンションを経由しないので、利用者の CLAUDE.md に metatron 用の行は要らない。
+// 入力の hook_event_name が SubagentStart ならサブエージェント向けを、それ以外(無い・読めないを
+// 含む)は SessionStart 向けを組み立てる。
 //
 // 出力の形式は契約 `harness-docs/design/2026-08-16-file-contract-freeze.md` §13。
 //
+// 不変条件:
+// 1. 出力の総文字数は additionalContext の上限(PLATFORM_MAX_CHARS)以下に収める。超えると
+//    Claude Code は本文の代わりにファイルパスと先頭 2,000 文字だけを渡す。本文を
+//    全文 → 見出しと各セクションの要約 1 行 → 見出しだけ → パスの案内だけ、の順に縮退させる。
+// 2. 案内文(CLI の絶対パスなど)は縮退で削らず、常に出力の先頭に置く。
+// 3. セクションの分解は lib のパーサ(parseArchitectureForRead・scanFences)を使う。CLI が
+//    1 セクションと見なす範囲と、注入が切り出す範囲を食い違わせない。
+//
 // 第 2 層(機構自身の動作)なので**フェイルオープン**する。設定の解決が例外で失敗したときは
 // 何も出さずに exit 0 で終える。誤った CLI パスを広告しないためである。
-// 文書が 1 つも無くても CLI の案内は出す。`/metatron:init` がその状態で CLI を使うからである。
+// SessionStart では文書が無くても CLI の案内は出す。`/metatron:init` がその状態で CLI を使う。
+// SubagentStart では文書が無ければ何も出さない。
 
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { existingMentions, isMentionablePath } from "./lib/claude-md.js"
-import { loadConfig, type ResolvedConfig } from "./lib/config.js"
+import {
+  type ArchitectureDocument,
+  readArchitectureFile
+} from "./lib/architecture.js"
+import { existingMentions } from "./lib/claude-md.js"
+import {
+  LEGACY_ARCHITECTURE_PATH,
+  loadConfig,
+  type ResolvedConfig
+} from "./lib/config.js"
 import { injectContext } from "./lib/emit.js"
+import { type HookInput, readHookInput } from "./lib/hook-input.js"
+import {
+  capToBudget,
+  clipWarning,
+  fitToBudget
+} from "./lib/render-architecture.js"
 
 /** 警告行の上限。 */
 const MAX_WARNING_LINES = 3
-/** stdin を待つ上限。stdin が閉じない環境でも hook を固まらせない。 */
-const STDIN_TIMEOUT_MS = 2000
 /** 廃止した rules 3 ファイルの既定の置き場。残っていたら移行を案内する。 */
 const LEGACY_RULES_DIR = ".claude/rules/metatron"
 /** 廃止した rules のファイル名。置き場に他のファイルがあっても、これだけを旧 rules とみなす。 */
@@ -76,15 +99,6 @@ function metatronCliPath(env: NodeJS.ProcessEnv): string {
   return path.join(root, "scripts", "metatron.mjs")
 }
 
-// 存在しない・読めない・空白だけは、いずれも「無い」として扱う。
-function hasContent(filePath: string): boolean {
-  try {
-    return fs.readFileSync(filePath, "utf8").trim() !== ""
-  } catch {
-    return false
-  }
-}
-
 // 呼び出し規約は契約 §12。
 function cliLines(cli: string): string[] {
   return [
@@ -103,10 +117,13 @@ function updateLines(): string[] {
   ]
 }
 
-// 移行が要る状態の案内。旧 rules が残っている、または CLAUDE.md に @メンションが無い。
+// 今後の振る舞いを残す前に置き場を決めさせる。判定表の中身は毎セッション読ませない。
+const PLACEMENT_LINE =
+  "今後の振る舞いを残すとき(置き場を指定されたときを除き、頼まれたときも、自分で memory などに残そうとするときも)は、書く前に Skill ツールで metatron:placing-instructions を起動し、置き場を決める。"
+
+// 移行が要る状態の案内。旧 rules が残っている、または CLAUDE.md に @メンションが残っている。
 function migrationLines(
   config: ResolvedConfig,
-  docs: string[],
   hasArchitecture: boolean
 ): { lines: string[]; screen: string[] } {
   const lines: string[] = []
@@ -123,108 +140,224 @@ function migrationLines(
   if (!hasArchitecture) return { lines, screen: lines }
   // 設定ファイルが無いことは文書の読み込みに影響しないので、画面には出さずモデルにだけ伝える。
   const screen = [...lines]
-  const both = (line: string): void => {
-    lines.push(line)
-    screen.push(line)
-  }
   if (!fs.existsSync(config.configPath)) {
     lines.push(
       "metatron.config.json が無く、codiel が metatron の利用を判定できない。/metatron:update で作る。"
     )
   }
-  const existing = existingMentions(config.docRoot)
-  const missing = docs.filter((rel) => !existing.has(rel))
-  const unlinkable = missing.filter((rel) => !isMentionablePath(rel))
-  const linkable = missing.filter((rel) => isMentionablePath(rel))
-  if (linkable.length > 0) {
-    both(
-      `CLAUDE.md に ${linkable.map((rel) => `@${rel}`).join(" と ")} が無く、文書が読み込まれない。/metatron:update で追記する。`
-    )
+  // 本文はこの hook が注入するので、正本を指す @行が残ると二重に読み込まれる。
+  // 0.6 までの link-claude-md は旧既定や独自パスを指す行を書いたので、移した後に指す先が
+  // 無くなった行も探す。フォルダの文書や残した旧既定の文書を指す行は、消すと読まれなく
+  // なるので案内しない。
+  const { duplicate, dangling } = staleMentions(config)
+  if (duplicate.length > 0) {
+    const line = `CLAUDE.md に ${duplicate.map((rel) => `@${rel}`).join("・")} が残っており、本文が二重に読み込まれる。/metatron:update で消す。`
+    lines.push(line)
+    screen.push(line)
   }
-  if (unlinkable.length > 0) {
-    both(
-      `${unlinkable.join(" と ")} は空白か制御文字を含むため、@メンションで読み込めない。metatron.config.json の paths を空白の無いパスに変える。`
-    )
+  if (dangling.length > 0) {
+    const line = `CLAUDE.md の ${dangling.map((rel) => `@${rel}`).join("・")} は指す先が無い(移した後の残り)。/metatron:update で消す。`
+    lines.push(line)
+    screen.push(line)
   }
   return { lines, screen }
 }
 
-function build(
+// 設定ファイルの paths.architecture に書かれた値を、名前によらずそのまま集める。
+// 0.6 までは独自の名前のファイルを正本にできたので、その @行を見つけるのに使う。
+function rawArchitecturePaths(config: ResolvedConfig): string[] {
+  try {
+    const raw = JSON.parse(fs.readFileSync(config.configPath, "utf8")) as {
+      paths?: { architecture?: unknown }
+    }
+    const value = raw?.paths?.architecture
+    const items = Array.isArray(value) ? value : [value]
+    return items
+      .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+      .map((v) => path.posix.normalize(v.replace(/\\/g, "/")))
+  } catch {
+    return []
+  }
+}
+
+// CLAUDE.md の @行を 2 つに分けて返す。1 つは正本を指す行(二重の読み込み)である。
+// もう 1 つは ARCHITECTURE の文書を指していたが、指す先が無くなった行である。
+function staleMentions(config: ResolvedConfig): {
+  duplicate: string[]
+  dangling: string[]
+} {
+  const mentions = [...existingMentions(config.docRoot)]
+  const documents = new Set([
+    LEGACY_ARCHITECTURE_PATH,
+    ...rawArchitecturePaths(config)
+  ])
+  const duplicate: string[] = []
+  const dangling: string[] = []
+  for (const rel of mentions) {
+    const absolute = path.resolve(config.docRoot, rel)
+    if (rel === config.architectureRelative) {
+      duplicate.push(rel)
+      continue
+    }
+    const looksLikeArchitecture =
+      documents.has(rel) || path.basename(rel) === config.architectureRelative
+    if (looksLikeArchitecture && !fs.existsSync(absolute)) dangling.push(rel)
+  }
+  return { duplicate, dangling }
+}
+
+// 文書が無い・読めない・空白だけのとき doc は null。読めなかった理由は warnings に入る。
+function readArchitecture(config: ResolvedConfig): {
+  doc: ArchitectureDocument | null
+  unreadable: boolean
+  warnings: string[]
+} {
+  const file = readArchitectureFile(config.architecturePath)
+  const empty = !file.exists || file.text.trim() === ""
+  return {
+    doc: empty ? null : file.doc,
+    unreadable: !file.exists && file.warnings.length > 0,
+    warnings: file.warnings
+  }
+}
+
+function buildSessionStart(
   config: ResolvedConfig,
   env: NodeJS.ProcessEnv
 ): { content: string; systemMessage?: string } {
   const cli = metatronCliPath(env)
-  const hasArchitecture = hasContent(config.architecturePath)
-  const docs = [config.architectureRelative]
+  const arch = readArchitecture(config)
+  const hasArchitecture = arch.doc !== null
 
   const lines = ["# metatron: 案内", ""]
   if (!hasArchitecture) {
+    // 読めない正本や移す候補があるときに init を案内すると、正本を一から起こして文書が 2 つになる。
     lines.push(
-      "このプロジェクトにはまだ ARCHITECTURE が無い。**`/metatron:init` で作成する。**",
+      arch.unreadable
+        ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**`
+        : config.migrationCandidates.length > 0
+          ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**`
+          : "このプロジェクトにはまだ ARCHITECTURE が無い。**`/metatron:init` で作成する。**",
       ...cliLines(cli)
     )
   } else {
     lines.push(
-      `${docs.join(" と ")} は metatron の管理下にあり、CLAUDE.md の @メンションで読み込まれる。**直接編集は PreToolUse hook が拒否する。**`,
+      `${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。**直接編集は PreToolUse hook が拒否する。**`,
       ...cliLines(cli),
       ...updateLines(),
-      "サブエージェントも CLAUDE.md 経由で同じ文書を読む。委譲の依頼文には、文書の原文も要約も書き写さない。"
+      "サブエージェントには SubagentStart hook が同じ本文を注入する。委譲の依頼文には、文書の原文も要約も書き写さない。"
     )
   }
-  const migration = migrationLines(config, docs, hasArchitecture)
+  lines.push(PLACEMENT_LINE)
+  const migration = migrationLines(config, hasArchitecture)
   lines.push(...migration.lines)
   // 設定由来の理由(壊れた設定・未知 version・パス不正)は伏せない(契約 §2)。
-  for (const warning of config.warnings.slice(0, MAX_WARNING_LINES)) {
-    lines.push(`※注意: ${warning}`)
-  }
-  // 文書が読み込まれない状態(旧 rules・@メンションの欠落)は、モデル経由でなく画面にも出す。
+  const warnings = [...config.warnings, ...arch.warnings].slice(
+    0,
+    MAX_WARNING_LINES
+  )
+  for (const warning of warnings) lines.push(`※注意: ${clipWarning(warning)}`)
+  const guide = lines.join("\n")
+  // 二重の読み込み・旧 rules は、モデル経由でなく画面にも出す。
   return {
-    content: `${lines.join("\n")}\n`,
+    content:
+      arch.doc === null
+        ? capToBudget(`${guide}\n`)
+        : fitToBudget(
+            guide,
+            config.architectureRelative,
+            config.architecturePath,
+            arch.doc
+          ),
     ...(migration.screen.length === 0
       ? {}
       : { systemMessage: `metatron: ${migration.screen.join(" ")}` })
   }
 }
 
-// 入力から cwd を取る。stdin が閉じない環境で固まらないよう時間で打ち切る。
-function readHookInput(): Promise<{ cwd?: unknown }> {
-  return new Promise((resolve) => {
-    let data = ""
-    let settled = false
-    const finish = (value: { cwd?: unknown }): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve(value)
-    }
-    const timer = setTimeout(() => {
-      process.stdin.destroy()
-      finish({})
-    }, STDIN_TIMEOUT_MS)
-    process.stdin.setEncoding("utf8")
-    process.stdin.on("data", (chunk) => {
-      data += chunk
-    })
-    process.stdin.on("end", () => {
-      try {
-        const parsed: unknown = JSON.parse(data)
-        finish(typeof parsed === "object" && parsed !== null ? parsed : {})
-      } catch {
-        finish({})
-      }
-    })
-    process.stdin.on("error", () => finish({}))
-  })
+// SubagentStart はサブエージェントの再開やチームメイトのメッセージごとにも発火する。
+// 同じサブエージェントに本文を重ねないよう、注入した agent_id をプラグインのデータ領域に記録する。
+// 記録できないとき(データ領域が無い・書けない)は毎回注入する(フェイルオープン)。
+// ponytail: 記録は消さずに溜まる。1 件 0 バイトなので、増えて困ったら古いものを消す処理を足す。
+function alreadyInjected(
+  env: NodeJS.ProcessEnv,
+  sessionId: unknown,
+  agentId: unknown
+): boolean {
+  const data = env.CLAUDE_PLUGIN_DATA
+  if (typeof data !== "string" || data === "") return false
+  if (typeof agentId !== "string" || agentId === "") return false
+  const session = typeof sessionId === "string" ? sessionId : "unknown"
+  const name = `${session}__${agentId}`.replace(/[^A-Za-z0-9._-]/g, "_")
+  const marker = path.join(data, "subagent-injected", name)
+  try {
+    if (fs.existsSync(marker)) return true
+    fs.mkdirSync(path.dirname(marker), { recursive: true })
+    fs.writeFileSync(marker, "")
+  } catch {
+    // 記録できなくても注入は続ける。
+  }
+  return false
+}
+
+// サブエージェント向け。文書が無いとき・除外一覧にある agent_type のとき・同じサブエージェントに
+// 注入済みのときは何も出さない(null)。更新と記録はメインセッションが行うので、CLI と更新の案内は載せない。
+function buildSubagentStart(
+  config: ResolvedConfig,
+  input: InjectHookInput,
+  env: NodeJS.ProcessEnv
+): string | null {
+  const agentType = input.agent_type
+  if (
+    typeof agentType === "string" &&
+    config.excludeAgentTypes.includes(agentType)
+  )
+    return null
+  const arch = readArchitecture(config)
+  if (arch.doc === null) return null
+  if (alreadyInjected(env, input.session_id, input.agent_id)) return null
+  const guide = [
+    "# metatron: ARCHITECTURE",
+    "",
+    "以下はプロジェクトの技術的前提である。前提として読むだけにし、直接編集しない。"
+  ].join("\n")
+  return fitToBudget(
+    guide,
+    config.architectureRelative,
+    config.architecturePath,
+    arch.doc
+  )
+}
+
+// ---------------------------------------------------------------------------
+// 入口
+// ---------------------------------------------------------------------------
+
+interface InjectHookInput extends HookInput {
+  hook_event_name?: unknown
+  session_id?: unknown
+  agent_id?: unknown
+  agent_type?: unknown
 }
 
 try {
-  const hookInput = await readHookInput()
+  const hookInput: InjectHookInput = await readHookInput()
   const startDir =
     typeof hookInput.cwd === "string" && hookInput.cwd !== ""
       ? hookInput.cwd
       : process.cwd()
-  const { content, systemMessage } = build(loadConfig(startDir), process.env)
-  injectContext(content, systemMessage)
+  const config = loadConfig(startDir)
+  // イベント名は hooks.json が引数で渡す。stdin を読めないときにサブエージェントへ
+  // SessionStart 向けの案内を出さないためである。引数が無ければ入力の値を使い、
+  // それも SubagentStart でなければ SessionStart として扱う。
+  const event = process.argv[2] ?? hookInput.hook_event_name
+  if (event === "SubagentStart") {
+    const content = buildSubagentStart(config, hookInput, process.env)
+    if (content !== null) injectContext(content, undefined, "SubagentStart")
+  } else {
+    const { content, systemMessage } = buildSessionStart(config, process.env)
+    injectContext(content, systemMessage)
+  }
 } catch {
   // フェイルオープン(契約 §12)。何も出力せず正常終了する。
 }

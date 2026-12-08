@@ -10,23 +10,36 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 
 | サブコマンド | 種別 | 返すもの |
 | --- | --- | --- |
-| `get config` | 読 | `docRoot`・文書の絶対パス・既定値を適用した理由・CLI の絶対パス・入力書式 |
-| `get architecture [--section <見出し>]` | 読 | 全文と見出し一覧、または指定セクションの本文 |
+| `get config` | 読 | `docRoot`・文書の絶対パス・既定値を適用した理由・正本へ移す候補(`migrationCandidates`)・挙げたフォルダの文書と存在の有無(`folderArchitectures`)・CLI の絶対パス・入力書式 |
+| `get architecture [--section <見出し>]` | 読 | 全文と見出し一覧と行数(`lineCount`・`lineLimit`)、または指定セクションの本文。全文の行数が `lineLimit` を超えると `warnings` に 1 行が加わる |
 | `get domains` | 読 | `metatron:domains` を構造化したもの。読めないときは理由 |
 | `scan` | 読 | コードベース解析の事実 |
-| `diff-architecture` | 読 | `scan` と現行 ARCHITECTURE の乖離候補(`findings`)と、技術スタックとコマンドの定義が置かれうるファイルの一覧(`sources`)。残った `## ADR 一覧` は `legacy_section` の所見として返す |
-| `stage-architecture --input <path>` | 段階 | diff と `stagingId`。書き込みはしない |
+| `diff-architecture` | 読 | `scan` と現行 ARCHITECTURE の乖離候補(`findings`)と、技術スタックとコマンドの定義が置かれうるファイルの一覧(`sources`)。残った旧見出し(`## レイヤー構造`・`## ディレクトリ構成と責務`・`## 保護パス`・`## ADR 一覧`)は、見出しごとに移し先を載せた `legacy_section` の所見として返す |
+| `stage-architecture --input <path>` | 段階 | diff と `stagingId` と書き込み後の行数(`lineCount`・`lineLimit`)。書き込みはしない。行数が `lineLimit` を超えると `warnings` に 1 行が加わる |
 | `commit-architecture --staging-id <id>` | 書 | `stagingId` を消費して ARCHITECTURE へ書き込む |
-| `link-claude-md` | 書 | 承認後に CLAUDE.md へ ARCHITECTURE の @メンションを追記し、`metatron.config.json` が無ければ作る。追記したもの(`added`)・既にあったもの(`present`)・飛ばしたもの(`skipped`)・設定ファイルを作ったか(`configCreated`)を返す |
+| `init-config` | 書 | `metatron.config.json` が無ければ `{ "version": 1 }` で作る。作ったか(`configCreated`)を返す |
+| `move-architecture --from <path>` | 書 | 承認後に移す候補の文書を正本の `ARCHITECTURE.md` へ移す。`paths.architecture` に挙げていた文書なら、そこから外したか(`configUpdated`)も返す |
+| `check` | 検査 | ARCHITECTURE の `metatron:checks` の定義を実行し、違反(`violations`)を返す。終了コードで結果を返す |
+
+## 対象の文書
+
+`get architecture`・`get domains`・`scan`・`diff-architecture`・`stage-architecture`・`commit-architecture`・`check` は、`--architecture <path>` で対象の文書を選ぶ。
+
+- `<path>` には docRoot からの相対パスを渡す。受け付けるのは、ルートの `ARCHITECTURE.md` と、`get config` の `folderArchitectures` に載った文書だけである。
+- 省くとルートの `ARCHITECTURE.md` を対象にする。
+- 受け付けない文書は `unknown_architecture` で拒否される。読み取り系は exit 0、`stage-architecture`・`commit-architecture`・`check` は exit 2 で終わる。
+- フォルダの文書の `scan`・`diff-architecture`・`check` は、その文書のあるフォルダを基準に走査し、パスと glob を解決する。
+- `commit-architecture` の書き込み先は staging が決める。`--architecture` を渡したときは、staging の書き込み先と違えば `architecture_mismatch` で拒否される。
 
 ## 入出力の規約
 
 - 出力は常に JSON を stdout へ返す。人間向けの補足と警告は stderr へ出る。判断は stdout の JSON だけで行う。
+- `check` は検査の層で、違反なしで exit 0、違反ありで 1、定義や走査の問題で 2、内部エラーで 3 を返す。書式と判定は `check-format.md` に従う。
 - 読み取り系は常に exit 0 で終わる。読めなかったことも `ok: false` と `error` を持つ JSON で返るため、exit code で読み取りの成否を判定しない。
 - 読み取り系の `error: "not_created"` は「文書が未作成」という事実であって異常ではない。
 - 書き込み系は成功で exit 0、拒否・失敗で非 0 で終わる。理由は JSON の `error` に入る。
 - 非 0 は 1(内容の拒否)と 2(呼び出し方の誤り。サブコマンド不明・必須オプション欠落・入力を読めない)に分かれる。
-- 書き込み系が非 0 で終わったとき、対象ファイルは 1 バイトも変わっていない。書き込みの途中で失敗しても同じである。
+- 書き込み系が非 0 で終わったとき、対象ファイルは 1 バイトも変わっていない。書き込みの途中で失敗しても同じである。例外は `move-architecture` の `config_write_failed` と `source_remove_failed` で、このとき文書は正本へ写っている(`written: true`)。
 - ただし `commit-architecture` が `write_failed` で終わったとき、その staging は消費済みになっている。`stage-architecture` からやり直す。
 - `lock_timeout` が返ったときは、同じ文書へ書く別プロセスの完了を待って再実行する。ロックファイルを手で消さない。
 
@@ -39,18 +52,18 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 - Write ツールで書けばファイルの書き込みがシェルを通らず、CLI に渡るのはパス 1 個だけになる。
 - 置き場は OS の一時ディレクトリとする。CLI は読み取り後に削除しない。
 
-## 書き込み系の入力 JSON
+## 書き込み系の入力
 
 ### stage-architecture
 
 ```json
-{ "sections": [{ "heading": "レイヤー構造", "body": "..." }], "reason": "更新の理由" }
+{ "sections": [{ "heading": "ディレクトリ構成", "body": "..." }], "reason": "更新の理由" }
 ```
 
 - `heading` は ARCHITECTURE の見出しキーのいずれか。一覧は `get config` の `inputSchemas["stage-architecture"].headings` から取る。未知の見出しは拒否される。
-- 許可リストに無い見出し(残った `## ADR 一覧` を含む)は、本文の差し替えが `unknown_heading` で拒否される。削除だけを受け付ける。
+- 許可リストに無い見出し(残った旧見出しと `## ADR 一覧` を含む)は、本文の差し替えが `unknown_heading` で拒否される。削除だけを受け付ける。旧見出しのときは、`message` に本文の移し先が載る。
 - `body` は見出し行を含まない本文。同じ `heading` を 2 回書くと拒否される。
-- 差し替えた後の全文に閉じていないフェンスがあれば `unclosed_fence`、読めない `metatron:domains` ブロックがあれば `invalid_domains`(変更前から読めない文書では拒否しない)で拒否される。
+- 差し替えた後の全文に閉じていないフェンスがあれば `unclosed_fence`、読めない `metatron:domains` ブロックがあれば `invalid_domains`、読めない `metatron:checks` ブロックがあれば `invalid_checks`(どちらも変更前から読めない文書では拒否しない)で拒否される。
 - `reason` は任意。
 - 最後のセクションを削除または差し替えると、文書の末尾の空行を除き、改行を 1 つにそろえる。削除では、新しく最後になるセクションの末尾の空行も消える。それ以外の変更では、指定していないセクションのバイト列は変わらない。
 
@@ -64,19 +77,25 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 - 削除は見出し許可リストの制限を受けない。許可リストから外した見出しのセクションも消せる。
 - 対象ファイルに当該セクションが無いときは `section_not_found` で拒否される。何も起きなかったことを成功として返さない。
 
-### link-claude-md
+### init-config
 
 入力 JSON を持たない。オプションも取らない。
 
-- 追記する先は docRoot の `CLAUDE.md` である。それが無く `.claude/CLAUDE.md` だけがあるときは `.claude/CLAUDE.md` に `../` 付きで書く。どちらも無ければ `CLAUDE.md` を作る。
-- 対象は ARCHITECTURE だけである。
-- コードフェンス・インラインコード・HTML コメントの外に既に書かれている @メンションは足さない。行の途中・箇条書きの中・`./` 付きの書き方も、書かれているものとして数える。既存の行は書き換えない。
-- 判定の対象は docRoot の `CLAUDE.md` と `.claude/CLAUDE.md` だけである。他のファイル経由の import・`CLAUDE.local.md`・親ディレクトリの CLAUDE.md は見ない。
-- 追記する改行コードは、既存のファイルに合わせる。
-- `metatron.config.json` が無いときは、CLAUDE.md より先に `{ "version": 1 }` で作る。既存の設定は上書きしない。CLAUDE.md の書き込みに失敗したときは、その実行で作った設定ファイルを消す。消せなかったときは、エラーの JSON の `configRemoveFailed` が `true` になる。codiel はこのファイルの有無で metatron の利用を判定する。
-- ARCHITECTURE が無いときは `architecture_missing` で拒否される。
-- 空白か制御文字を含むパスは @メンションにできないので、追記せずに `skipped` に載せる。残りのパスは追記する。
-- **実行の前にユーザーの承認を得る。** 追記する行と、作られる設定ファイルのパスを示してから実行する。
+- `metatron.config.json` が無いときだけ `{ "version": 1 }` で作る。既存の設定は上書きしない。
+- codiel はこのファイルの有無で metatron の利用を判定する。
+
+### move-architecture
+
+入力 JSON を持たない。`--from` に移す文書の docRoot からの相対パスを渡す。
+
+- 移せるのは `get config` の `migrationCandidates` に載った文書だけである。それ以外は `not_a_candidate` で拒否される。
+- 正本の `ARCHITECTURE.md` が既にあるときは `architecture_exists` で拒否される。中身を突き合わせて 1 つにまとめてから、移す元を消す。
+- 移す元の中身を正本へ写してから、元を消す。元が symlink のときはリンク先の中身を写す。リンク先が docRoot の中の通常のファイルでないときは `source_outside_root` で拒否される。
+- 移した文書を `paths.architecture` に挙げていたときは、そこから外す。外した後に空になった `paths.architecture` と `paths` は消す。字下げは元の設定ファイルに合わせる。未知の `version` の設定は書き換えない。
+- 写した後に元を消せなかったときは `source_remove_failed` で、設定の書き換えだけが失敗したときは `config_write_failed` で終わる。どちらも文書は正本へ写っている。`get config` を実行し直し、残った元の文書か `paths.architecture` の要素をユーザーに示す。
+- 成功の出力の `warnings` は、移した後の設定で取り直したものである。設定を書き換えられず、移した元が `paths.architecture` に残ったときは `stillListed` が `true` になる。
+- `--from` が無いときは、呼び出し方の誤りとして exit 2 で終わる。
+- 実行の前にユーザーの承認を得る。移す元と移す先を示してから実行する。
 
 ## stage から commit の 2 段階
 

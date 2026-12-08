@@ -36,13 +36,21 @@ export function pass(): never {
   process.exit(0)
 }
 
-// SessionStart 用の出力。content はモデルへ、systemMessage はユーザーの画面へ届く。
-export function injectContext(content: string, systemMessage?: string): void {
+// SessionStart・SubagentStart・PreToolUse の additionalContext の出力。
+// content はモデルへ、systemMessage はユーザーの画面へ届く。
+export function injectContext(
+  content: string,
+  systemMessage?: string,
+  hookEventName:
+    | "SessionStart"
+    | "SubagentStart"
+    | "PreToolUse" = "SessionStart"
+): void {
   process.stdout.write(
     `${JSON.stringify({
       ...(systemMessage === undefined ? {} : { systemMessage }),
       hookSpecificOutput: {
-        hookEventName: "SessionStart",
+        hookEventName,
         additionalContext: content
       }
     })}\n`
