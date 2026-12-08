@@ -87,6 +87,7 @@
 - run がある間の確認は `mark-ask <phase> --kind confirm` の後に聞き、答えを得たら `resume` する。run を作る前と、`init` から `start-phase intent` までは `mark-ask` を使わない。
 - ASK は「修正して再提出」「このまま承認」「中止」、STOP は「誤検知として続ける」「妥当として止める」、degraded は「再評価」「そのまま承認」「止める」、Raguel の不通は「再試行」「時間を置いて続行」「中止」(RG:48,116-186)。
 - 委譲先が決めずに返したときは「判断か対応を示して続ける」「委譲先を変えて続ける」「中止」(OR:415-429)。
+- carry-over の ASK は「承認して続ける(findings を後のフェーズへ申し送る)」「修正して再提出」「中止」、STOP は「修正して再提出」「止める」(`orchestrating-runs/references/phase-carry-over.md:7,8,15`。今の「stop」は設計書 §3.4 で直す)。
 - `codiel` ラベルは「作る(推奨)」「自分で用意してから続ける」「中止」(`phase-pr.md:22-26`)。
 - 推奨の選択肢を先頭に置き、ラベルの末尾に「(推奨)」を付ける。
 - 代理回答の規則が引く文言: 承認ゲートの「軽量」と「終える」「続行」(CI:135-136)、「このまま承認」「そのまま承認」「妥当として止める」、「残りの論点をすべて推奨案で進める」、triage の「見送」「intent 草案」、discuss の「design へ進」、「仕様の名前」、画面名の質問の `e2e/<種別>/<`。
@@ -99,12 +100,17 @@
 
 - 各スキルの frontmatter の `name` は、OR のフェーズ進行表・`commands/*.md`・`orchestrating-runs/references/*.md`・`docs/DESIGN.md`・`docs/skill-flowcharts.md` から文字列で引かれる。`description` は変えない。
 - §番号と見出しで引かれる箇所: OR の §0・§1・§2・§2.1・§2.4・§3・§4・「フェーズ進行表」・「手順ファイルと読む時点」、CI の手順0・手順1・手順5の (2)・(6)(`src/hooks/stop-guard.ts:25` のメッセージも引く)、RG の裁定 A・B・ASK・STOP の手順と「フェーズ→ツール対応表」、`implementing` の「完了報告」と手順4-5、`scripting-tests` の「既存のテストの整理」・「書いた後の整理」、`fixing-review-findings` の本文の語「反論済み一覧」、`facilitating-design-discussions` の「設計ウォークスルー」・「中断再開」、`persistent-layer.md` の「再開」、`failure-records.md` の「持続層への写し」、`delegation-env.md` の「並列に進める場合」、IF の各見出し、`references/github-writing*.md`、`references/e2e-report-format.md` の「作業者が返す項目」。
-- ファイル名が照合キーのもの: `skills/reviewing-diffs/references/` の7観点(frontend・backend・data・doc・security・infra・generic)、`skills/implementing/references/{frontend,backend,data,infra}.md`(ドメインタグと同名)。
+- ファイル名が照合キーのもの: `skills/reviewing-diffs/references/` の7観点(frontend・backend・data・doc・security・infra・generic)、`skills/implementing/references/{frontend,backend,data,infra}.md`(ドメインタグと同名)。implementing の4つは、設計書 §3.1 の条件で廃止してよい。
+- グループをまたいで引かれている箇所: OR:250-251 の「facilitating-design-discussions のチェックリスト 8」、`orchestrating-runs/references/resume.md:34,36,37` の「syncing-intents の手順 1」「手順 2〜5」「手順 7」、`orchestrating-runs/references/failure-records.md:42` の「persistent-layer.md の手順 3」、`orchestrating-runs/references/phase-test-code.md:15` の scripting-tests の「既存のテストの整理」「書いた後の整理」、`fixing-review-findings/SKILL.md:86` の「review-common.md の『所見の統合と投稿』」。
 - 再開や他の手順が検索する語: `設計資料:`・`取り込み:`・`## 実行し直し`・「論点なし」・`→ フォローアップ: #N`・`result:`・コミット件名の接頭辞。
 - 開発時の検査が引く語: `.claude/skills/codiel-ab/assets/contracts.json` の5件(コミット件名、`(候補:`、`## Step N: ... [domain: ...]`、`spec.md` の `tests:`、green・red・broken)。
-- metatron のテスト(`plugins/metatron/src/__test__/section-reference-inventory.test.ts`)が引く語: `commands/init.md`・IH・OR・`skills/reviewing-diffs/references/doc.md` の4ファイルにある「ARCHITECTURE」と「ドメインマップ」への言及(`plugins/metatron/src/fixtures/section-reference-inventory.json`)。この4ファイルから消すとテストが落ちる。OR と `doc.md` の「ドメインマップ」は、同じ行で「ARCHITECTURE」の後40文字以内に置くか、「ドメインマップ節」などテストが認める形で書く。codiel の skills・commands・references の他のファイルに「ARCHITECTURE」を新しく書いてもテストが落ちる。すべての指示書で、ARCHITECTURE の8つの見出しの語(システム概要・技術スタック・ディレクトリ構成・ドメインマップ・コマンド定義・テスト方針・禁止事項・変更時の追随)を H2 の見出しや「〜節」の形で書かない。条件の正本は `plugins/metatron/src/__test__/section-reference-inventory.test.ts:42,88-100` である。
-- `docs/format-change-checklist.md` が名指しするセクション: `preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承`、`syncing-intents/references/design-docs.md` の種別の判定表と置き場の切り替え、`references/github-writing*.md` と `references/readable-writing.md` の執筆の規則(gh-utility と揃える)。
-- 参照先が今は無い行: `docs/format-change-checklist.md:9-10` が指す intent-issue の書式のセクション、`docs/DESIGN.md:750-751` が指す「観点別の焦点」、`skills/capturing-intent/references/entry-branches.md:23` が指す IF の「v1 から v2 への変換」の見出し。書き換えで参照先を作るか、参照する側を直す。
+- metatron のテスト(`plugins/metatron/src/__test__/section-reference-inventory.test.ts`)が引く語。登録簿は `plugins/metatron/src/fixtures/section-reference-inventory.json` である。
+  - `commands/init.md` と IH は「ARCHITECTURE」への言及だけが登録されている。言及を消さない。この2つでは「ARCHITECTURE」の後に見出しの語を書かない。
+  - OR と `skills/reviewing-diffs/references/doc.md` は「ARCHITECTURE」と「ドメインマップ」の両方が登録されている。「ドメインマップ」は、同じ行で「ARCHITECTURE」の後40文字以内に置くか、「ドメインマップ節」などテストが認める形で書く。
+  - codiel の skills・commands・references の他のファイルに「ARCHITECTURE」を新しく書かない。
+  - すべての指示書で、ARCHITECTURE の8つの見出しの語(システム概要・技術スタック・ディレクトリ構成・ドメインマップ・コマンド定義・テスト方針・禁止事項・変更時の追随)を H2 の見出しや「〜節」の形で書かない。OR と `doc.md` の「ドメインマップ」は除く。条件の正本は `plugins/metatron/src/__test__/section-reference-inventory.test.ts:42,88-100` である。
+- `docs/format-change-checklist.md` が名指しするセクション: `preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承`、`syncing-intents/references/design-docs.md` の種別の判定表と置き場の切り替え、`references/github-writing*.md` と `references/readable-writing.md` の執筆の規則(gh-utility と揃える)、CI の `## 意図的な制約` と `## 合意済み事項` の書き方(`docs/format-change-checklist.md:12`)。
+- 参照先が今は無い行: `docs/format-change-checklist.md:9-10` が指す intent-issue の書式のセクション、`docs/DESIGN.md:750-751` が指す「観点別の焦点」、`skills/capturing-intent/references/entry-branches.md:23` が指す IF の「v1 から v2 への変換」の見出し。参照先を新しく作らず、参照する側を直す。
 
 ## E. 過去の失敗を受けて入れた規律は中身を残す
 
@@ -133,5 +139,5 @@
 | K8: compaction の後に、このスキルの本文・state・手順ファイルの順に読み直す | OR の「手順ファイルと読む時点」の時点4(229行〜) |
 | K9: 委譲先が返す完了報告の項目を固定する | `## 完了報告` を持つ6スキル(fixing-failures・implementing・reviewing-diffs・running-regression-tests・scripting-tests・writing-test-specs) |
 | K10: 委譲の待ちが無いフェーズの境目では、新しいセッションへ移って `/codiel:run` で再開してよい | OR の「手順ファイルと読む時点」の末尾(237-239行) |
-| K12: ARCHITECTURE に触れる規則は OR §0 のドメインマップの抽出と、review の委譲に ARCHITECTURE のパスを渡すことの2つだけ | OR §0、`review-common.md` |
+| K12: ARCHITECTURE に触れる規則は OR §0 のドメインマップの抽出と、review の委譲に ARCHITECTURE のパスを渡すことの2つだけ | OR §0、OR §3 の作業の契約のテンプレート(343行付近)、フェーズ進行表の review・fix-loop の行 |
 | K13: オーケストレーターは委譲先だけが使うスキルの本文を読まず、依頼文にスキル名とパスを書く | OR §3 |
