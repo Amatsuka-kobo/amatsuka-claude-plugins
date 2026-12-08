@@ -41447,14 +41447,16 @@ var LineReader = class {
     return { lines: text2.split(/\r\n|\r|\n/), unsure: hasLineSeparators(text2) };
   }
   /**
-   * real が、言語サーバーの言語の拡張子か、C の系統のヘッダーの拡張子を持つか。大文字と小文字を区別しない。
+   * real が、言語サーバーの言語の拡張子か、C の系統の言語サーバーならヘッダーの拡張子を持つか。大文字と小文字を区別しない。
    * clangd と sourcekit-lsp は、定義の拡張子に無いヘッダー(libstdc++ の bits/vector.tcc など)の位置も返す
    */
   isSource(real) {
     const ext = path6.extname(real).toLowerCase();
-    return HEADER_EXTENSIONS.has(ext) || Object.keys(this.doc.server.definition.extensionToLanguage).some(
-      (known) => known.toLowerCase() === ext
-    );
+    const known = Object.keys(
+      this.doc.server.definition.extensionToLanguage
+    ).map((key) => key.toLowerCase());
+    const headers = known.some((key) => HEADER_USERS.has(key));
+    return known.includes(ext) || headers && HEADER_EXTENSIONS.has(ext);
   }
   /** real が、拡張子とリンクの有無に関係なく、行を読んでよい場所にあるか */
   mayRead(real) {
@@ -41480,6 +41482,17 @@ var HEADER_EXTENSIONS = /* @__PURE__ */ new Set([
   ".ipp",
   ".tcc",
   ".tpp"
+]);
+var HEADER_USERS = /* @__PURE__ */ new Set([
+  ".c",
+  ".h",
+  ".cc",
+  ".cpp",
+  ".cxx",
+  ".hpp",
+  ".m",
+  ".mm",
+  ".swift"
 ]);
 var PSEUDO_FILESYSTEM = /^\/(?:proc|sys|dev)(?:\/|$)/;
 async function readText(file2, budget) {

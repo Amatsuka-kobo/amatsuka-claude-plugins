@@ -276,7 +276,8 @@ describe("locationLines", () => {
   })
 
   test("ワークスペースの外の、言語の拡張子と C の系統のヘッダーの拡張子は、大文字と小文字を区別せずに読む", async () => {
-    const { reader } = open("x")
+    const { doc, reader } = open("x")
+    doc.server.definition.extensionToLanguage = { ...LANGUAGES, ".c": "c" }
     const outside = mkdir()
     const read = ["lib.ts", "LIB.PY", "vector.tcc", "x.hh", "x.inl"]
     for (const name of [...read, "lib.json"])
@@ -290,6 +291,13 @@ describe("locationLines", () => {
     expect(
       (await reader.read(uriOf(path.join(outside, "lib.json")))).lines
     ).toBeUndefined()
+  })
+
+  test("C の系統でない言語サーバーでは、外のヘッダーの拡張子のファイルを読まない", async () => {
+    const { reader } = open("x")
+    const inc = path.join(mkdir(), "config.inc")
+    fs.writeFileSync(inc, "$password = 'secret';")
+    expect((await reader.read(uriOf(inc))).lines).toBeUndefined()
   })
 
   test.skipIf(!CASE_INSENSITIVE)(

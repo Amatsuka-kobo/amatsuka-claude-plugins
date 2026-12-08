@@ -216,17 +216,17 @@ export class LineReader {
   }
 
   /**
-   * real が、言語サーバーの言語の拡張子か、C の系統のヘッダーの拡張子を持つか。大文字と小文字を区別しない。
+   * real が、言語サーバーの言語の拡張子か、C の系統の言語サーバーならヘッダーの拡張子を持つか。大文字と小文字を区別しない。
    * clangd と sourcekit-lsp は、定義の拡張子に無いヘッダー(libstdc++ の bits/vector.tcc など)の位置も返す
    */
   private isSource(real: string): boolean {
     const ext = path.extname(real).toLowerCase()
-    return (
-      HEADER_EXTENSIONS.has(ext) ||
-      Object.keys(this.doc.server.definition.extensionToLanguage).some(
-        (known) => known.toLowerCase() === ext
-      )
-    )
+    const known = Object.keys(
+      this.doc.server.definition.extensionToLanguage
+    ).map((key) => key.toLowerCase())
+    // ヘッダーの拡張子は、C の系統の言語サーバーだけに当てる。PHP の .inc は、データベースのパスワードを書く慣習がある
+    const headers = known.some((key) => HEADER_USERS.has(key))
+    return known.includes(ext) || (headers && HEADER_EXTENSIONS.has(ext))
   }
 
   /** real が、拡張子とリンクの有無に関係なく、行を読んでよい場所にあるか */
@@ -267,6 +267,19 @@ const HEADER_EXTENSIONS = new Set([
   ".ipp",
   ".tcc",
   ".tpp"
+])
+
+/** ヘッダーの位置を返す、C の系統の言語の拡張子。Swift は、C の API の定義として SDK のヘッダーを返す */
+const HEADER_USERS = new Set([
+  ".c",
+  ".h",
+  ".cc",
+  ".cpp",
+  ".cxx",
+  ".hpp",
+  ".m",
+  ".mm",
+  ".swift"
 ])
 
 /** OS が、プロセスや機器の状態を見せるために置くファイルの場所 */
