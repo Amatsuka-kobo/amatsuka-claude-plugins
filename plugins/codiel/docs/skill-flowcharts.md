@@ -260,7 +260,7 @@ digraph scripting_tests {
   install [label="worktree(test-code-<k>)の中で\n依存をインストール", shape=box];
   exists [label="テストコードが既存か?", shape=diamond];
   create [label="新規作成\n(1 ケース ID = 1 テスト)", shape=box];
-  tidy_tests [label="そのファイルのテストを実行\n(失敗があれば整理せず報告)\n新しいケースで使う準備コードとヘルパーを整理\n(制約は scripting-tests の「既存のテストの整理」)\n再実行でパスしたら整理だけをコミット", shape=box];
+  tidy_tests [label="そのファイルのテストを実行\n(失敗があれば整理せず報告)\n新しいケースで使う準備コードとヘルパーを整理\n(制約は scripting-tests の\n「テストの整理(既存のテストの整理・書いた後の整理)」)\n再実行でパスしたら整理だけをコミット", shape=box];
   update [label="既存を Read してから\nEdit で追随", shape=box];
   map_expect [label="期待結果を cases.md から\n一字も改変せず写像", shape=box];
   run [label="テストを実行\n(Red の対象は git diff で決まる)", shape=box];
@@ -268,7 +268,7 @@ digraph scripting_tests {
   env_fail [label="環境の失敗として\n最終の返答の報告に挙げる\n(Red にも NG にも数えない)", shape=box, style=filled, fillcolor="#fff2cc"];
   test_bug [label="テストの記述の誤りを\n直して再実行", shape=box];
   red_ok [label="未実装による失敗\n= Red(期待どおり)", shape=box];
-  tidy_after [label="書いた後の整理\nそのファイルの準備コードの重複を整理\n(どのテストの本体も実行されないときと\nRed の対象でないテストが失敗しているときは整理しない)\n(制約は scripting-tests の「書いた後の整理」)\nテストごとの結果と失敗の理由が同じなら\n整理だけをコミット", shape=box];
+  tidy_after [label="書いた後の整理\nそのファイルの準備コードの重複を整理\n(どのテストの本体も実行されないときと\nRed の対象でないテストが失敗しているときは整理しない)\n(制約は scripting-tests の\n「テストの整理(既存のテストの整理・書いた後の整理)」)\nテストごとの結果と失敗の理由が同じなら\n整理だけをコミット", shape=box];
   cases_wrong [label="Red の対象なのに通った\n(期待結果を検出していてなお通る)\n=> cases.md の誤りとして記録\n(cases.md は書き換えない)", shape=box, style=filled, fillcolor="#ffe0b3"];
   record_tests [label="spec.md の frontmatter tests に\nテストファイルのパスを Edit で追記", shape=box];
   commit [label="worktree の中で\ncodiel(test-code): ... とコミット", shape=box];
@@ -593,7 +593,7 @@ digraph codiel_run {
   waves [label="codiel-state waves で\nwave(依存の無いステップの最大4件の\n並列グループ)に分ける", shape=note];
   implement [label="[implement]\nwave ごとに worktree で並列実装\n(通すテストを Green にする。\nE2E も含む。wave のマージ後に\nrun ブランチで通すテストを実行)", shape=box];
   testloop [label="[test-loop]\n記録された全テストと test コマンドの回帰を確認\n(units/ と test コマンドは自分で、e2e/ は実行の単位)\nNG は worktree で修正(broken は人の確認後に直す)", shape=box];
-  intentsync [label="[intent-sync]\nオーケストレーターが書く\n(受け入れ基準の変更・追記原文を\n派生文へ反映。持続層と\n設計資料 docs/intents/design/ を更新。\nbasic-design の設計資料があれば\nbasic-design 側を更新)", shape=box];
+  intentsync [label="[intent-sync]\nオーケストレーターが書く\n(受け入れ基準の変更・追記原文を\n派生文へ反映。持続層と\n設計資料 docs/intents/design/ を更新。\nbasicDesignDir の下に成果物が\nあればそちらを更新)", shape=box];
   pr [label="[pr]\ngithub: codiel ラベルを確かめ、push して\ngh pr create --label codiel\nlocal: state に記録するだけ", shape=box];
   review [label="[review]\nドメイン別+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(github は PR にも投稿)", shape=box];
   fixloop [label="[fix-loop]\n修正・再レビューは作業の単位、回帰は\nunits/ を自分で・e2e/ は実行の単位", shape=box];

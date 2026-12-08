@@ -6,8 +6,8 @@ codiel が定める書式を変更したときに、同じコミットで追随�
 ## intent 文書と intent-issue の書式(`references/intent-format.md`)
 
 - [ ] 契約凍結文書 `harness-docs/design/2026-08-16-file-contract-freeze.md` の §9・§10
-- [ ] `skills/filing-followup-issues/SKILL.md` の intent-issue の書式を扱うセクション
-- [ ] `skills/syncing-intents/SKILL.md` の intent-issue の書式を扱うセクションと、持続層への取り込み(`## 意図的な制約` の表を読む箇所)
+- [ ] `skills/filing-followup-issues/references/local-mode.md` の intent 草案の書き方(`status: proposed`・frontmatter の `run`・原文のセクションに置くマーカー)
+- [ ] `skills/syncing-intents/references/persistent-layer.md` の持続層への取り込み(`## 意図的な制約` の表を読む箇所)
 - [ ] `skills/preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承`
 - [ ] `skills/capturing-intent/SKILL.md` の `## 意図的な制約` と `## 合意済み事項` の書き方
 - [ ] gh-utility: `skills/issue-craft/SKILL.md` の `## 持ち込みモード`
@@ -17,7 +17,7 @@ codiel が定める書式を変更したときに、同じコミットで追随�
 ## 設計資料の書式(`references/intent-format.md` の「設計資料」)
 
 - [ ] `skills/syncing-intents/references/design-docs.md` の種別の判定表と書き方の手順。種別・ファイル名・`## 由来` の形を揃える
-- [ ] `skills/syncing-intents/references/design-docs.md` の「置き場の切り替え」。basic-design 側へ切り替える条件(`basicDesignDir` と既定値)を揃える
+- [ ] `skills/syncing-intents/references/design-docs.md` の「置き場の切り替え」。`basicDesignDir` の下の成果物へ切り替える条件(`basicDesignDir` と既定値)を揃える
 
 ## GitHub の執筆規則(`references/github-writing.md`・`github-writing-images.md`・`github-writing-pr.md`)
 
