@@ -77,7 +77,7 @@ function main(): void {
   // 実行のたびに読み、規則を組み立て直す(キャッシュしない)
   const rules = buildRules(
     fs.readFileSync(
-      new URL("../skills/japanese-writing/SKILL.md", import.meta.url),
+      new URL("../references/discipline.md", import.meta.url),
       "utf8"
     )
   )

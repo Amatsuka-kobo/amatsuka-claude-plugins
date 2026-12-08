@@ -73,19 +73,29 @@ function avoidRules(discipline: string): Rule[] {
   return rules
 }
 
-// 慣用の語は違反にしない。before は語の直前、after は語の直後に置く否定の先読み・後読み
-const LITERAL_EXCEPTIONS: Record<string, { before?: string; after?: string }> =
-  {
-    根: {
-      before: "(?<!木の)",
-      after: "(?!っこ|を張|を下ろ|が深|こそぎ|ざ|に持|も葉も|づ)"
-    },
-    節: {
-      // 数字(間の空白 1 つを許す)の後の「1 節」と、「お節」「かつお節」
-      before: "(?<![0-9０-９] ?)(?<!お)",
-      after: "(?!々|(?<=その節)(?:は|には)|(?<=[るたいな]節)(?:がある|もある))"
-    }
+// 慣用の語は違反にしない。before は語の直前、after は語の直後に置く先読み・後読み。
+// note は、形で区別できない正当な使い方を助言の末尾に添える
+const LITERAL_EXCEPTIONS: Record<
+  string,
+  { before?: string; after?: string; note?: string }
+> = {
+  出荷: {
+    // 製品の出荷と区別するため、ソフトウェアの変更を表す語が同じ文の少し前にあるときだけ拾う。
+    // 間に製品や荷を表す語が入る文(変更を反映した製品を出荷する)は拾わない
+    before:
+      "(?<=(?:変更|機能|修正|差分|コード|実装|パッチ|PR|プルリクエスト|コミット)[をのはも](?:(?!製品|商品|部品|在庫|荷物)[^。\\n]){0,8})",
+    note: "製品を工場や倉庫から出す意味なら、そのまま残す"
+  },
+  根: {
+    before: "(?<!木の)",
+    after: "(?!っこ|を張|を下ろ|が深|こそぎ|ざ|に持|も葉も|づ)"
+  },
+  節: {
+    // 数字(間の空白 1 つを許す)の後の「1 節」と、「お節」「かつお節」
+    before: "(?<![0-9０-９] ?)(?<!お)",
+    after: "(?!々|(?<=その節)(?:は|には)|(?<=[るたいな]節)(?:がある|もある))"
   }
+}
 
 function literalRule(id: string, word: string): Rule {
   const ex = LITERAL_EXCEPTIONS[word]
@@ -125,6 +135,7 @@ function literalRules(discipline: string): Rule[] {
   // 同じ語が複数の行に出るため、id ごとに 1 本にまとめ、「使う訳」を出現順に集める
   const rules = new Map<string, Rule>()
   const uses = new Map<string, string[]>()
+  const notes = new Map<string, string>()
   for (const line of lines.slice(headerIndex + 1)) {
     if (!line.startsWith("|")) break
     const cells = line.split("|").map((cell) => cell.trim())
@@ -144,11 +155,13 @@ function literalRules(discipline: string): Rule[] {
       if (prior) prior.push(used)
       else uses.set(id, [used])
       if (!rules.has(id)) rules.set(id, literalRule(id, word))
+      const note = LITERAL_EXCEPTIONS[word]?.note
+      if (note) notes.set(id, `。${note}`)
     }
   }
   return [...rules.values()].map((rule) => ({
     ...rule,
-    advice: `「使う訳」の列の「${(uses.get(rule.id) ?? []).join(" / ")}」を参考に、文脈に合う語で書く`
+    advice: `「使う訳」の列の「${(uses.get(rule.id) ?? []).join(" / ")}」を参考に、文脈に合う語で書く${notes.get(rule.id) ?? ""}`
   }))
 }
 

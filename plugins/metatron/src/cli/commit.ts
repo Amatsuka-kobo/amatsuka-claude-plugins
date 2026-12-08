@@ -22,6 +22,7 @@ import {
   messageOf,
   noteWarnings
 } from "./output.js"
+import { resolveTarget } from "./target.js"
 
 export interface CommitContext {
   flags: Record<string, string | true>
@@ -50,6 +51,23 @@ function runCommit(ctx: CommitContext, spec: CommitSpec): void {
   }
 
   const config = loadConfig(ctx.cwd)
+  // 書き込み先は staging が決める。--architecture を渡したときは、受け付ける文書かを先に確かめ、
+  // staging を読んだ後に書き込み先と一致するかを確かめる。
+  const requested =
+    ctx.flags.architecture === undefined
+      ? null
+      : resolveTarget(config, ctx.flags)
+  if (requested !== null && !requested.ok) {
+    emitWriteFailure(
+      command,
+      "unknown_architecture",
+      requested.message,
+      { written: false, stagingId: stagingId.trim() },
+      EXIT_USAGE
+    )
+    return
+  }
+
   const found = readStaging(config.docRoot, stagingId.trim())
   if (!found.ok) {
     emitWriteFailure(command, found.error, found.reason, {
@@ -60,6 +78,17 @@ function runCommit(ctx: CommitContext, spec: CommitSpec): void {
   }
 
   const targetPath = found.record.targetPath
+  if (requested !== null && requested.target.path !== targetPath) {
+    emitWriteFailure(
+      command,
+      "architecture_mismatch",
+      `staging ${stagingId.trim()} の書き込み先は ${targetPath} で、--architecture の ${requested.target.relative} と一致しません。`,
+      { written: false, stagingId: stagingId.trim(), path: targetPath },
+      EXIT_USAGE
+    )
+    return
+  }
+
   let result: CommitStagingResult
   try {
     result = withFileLock(targetPath, () =>

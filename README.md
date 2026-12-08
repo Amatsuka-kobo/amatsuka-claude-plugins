@@ -49,11 +49,11 @@ Marketplace を追加後、このリポジトリにあるプラグインをイ�
 | 名前              | 説明                                                                                                                | ステータス |
 | --------------- | ----------------------------------------------------------------------------------------------------------------- | ----- |
 | Codiel 👀🌿     | 変更ごとの intent 文書を起点に、設計・開発・テスト・PR起票・レビューを一気通貫で行うオーケストレーター                                                          | リリース   |
-| Metatron 📜     | プロジェクトアーキテクチャを管理し、CLAUDE.md の @メンションで毎セッション AI に読ませるプラグイン                                                        | 開発中   |
+| Metatron 📜     | プロジェクトアーキテクチャを管理し、hook で毎セッション AI に注入するプラグイン                                                                             | 開発中   |
 | agent-policy    | エージェント運用を最適化するプラグイン。Claude のモデル名で役割を固定する "claude" プロファイルと、プロジェクトの Agent 定義に付いた役割マーカーで委譲先を決める "custom" プロファイルを提供する | 開発中   |
 | prompt-smith    | エージェントに渡すプロンプトの無駄を省き、AIが読んでより理解しやすく出力の品質を上げるプロンプト設計・改善・最適化のためのプラグイン                                               | 開発中   |
 | jevriel         | TypeSafe AI の判断モデル Jev を利用し、分類・順位付け・主張の確認・操作の安全性評価とブラウザ・API の動作確認を行う MCP プラグイン                                    | 開発中   |
-| native-japanese | 日本語の出力に翻訳調や決まり文句を避けて結論から書く規律をスキルで渡し、コメントと文書は書き込んだ後に検査して直させ、AIが正しい日本語を書けるようにするプラグイン                                   | 開発中   |
+| native-japanese | 日本語の出力に翻訳調や決まり文句を避けて結論から書く規律をセッション開始時とサブエージェント起動時に注入し、コメントと文書は書き込んだ後に検査して直させ、AIが正しい日本語を書けるようにするプラグイン                                   | 開発中   |
 | better-agentics | オーケストレーターが調査・設計・実装を自分で行い、レビュー・分担・行き詰まりのときだけ、サブエージェントへ委譲するプラグイン。委譲先は TypeSafe AI の Jev(任意)かオーケストレーターが選ぶ | 開発中   |
 | chat-history    | チャットの履歴を保存・検索するためのプラグイン                                                                                           | リリース  |
 | gh-utility      | GitHub関連のユーティリティスキル群                                                                                              | 開発中   |
@@ -76,7 +76,7 @@ Marketplace を追加後、このリポジトリにあるプラグインをイ�
 
 変更ごとの intent とは別に、領域ごとの持続層(`docs/intents/domains/<領域>.md`)に目的と意図的な制約を残し、次の run の聞き取り・設計・レビューの前提にします。run の変更で古くなった持続層の記述は、承認を得て改訂・削除します。run で決まった設計は、データモデル・API 一覧・画面遷移などの種別ごとに `docs/intents/design/` の設計資料へ残します。basic-design の設計資料があるプロジェクトでは、`docs/intents/design/` の代わりに basic-design の成果物を更新します。GitHub と連携するときは、Codiel が対応する Issue と PR にラベル `codiel` を付けます。
 
-Codiel を使って開発するには、`/codiel:init` でCodiel のルールなどが記載された CLAUDE.md と Rules 、Codiel 専用の設定ファイル、.gitignore などの最低限のハーネスを構築することが前提になります。
+Codiel を使って開発するには、`/codiel:init` でCodiel のルールなどが記載された CLAUDE.md、Codiel 専用の設定ファイル、.gitignore などの最低限のハーネスを構築することが前提になります。
 
 `/codiel:run` で開発を始めます。GitHub の Issue 番号と、前回の run で作成された intent 文書のパスを渡すことができます。何も渡さない場合、何を達成したいか(TOBE)と、現在何が問題か(ASIS)の聞き取りが発生します。Issue の内容と聞き取りの内容から Intent 文書としてユーザーがこの run を通して何をしたいかを最初に確定させます。
 
@@ -90,23 +90,25 @@ Codiel には、AI の暴走を防ぎ、セキュリティを担保するため�
 
 プロジェクトアーキテクチャの文書を管理するプラグインです。
 
-- プロジェクトアーキテクチャ: `ARCHITECTURE.md`(保護パスとテスト方針を含む)
+- プロジェクトアーキテクチャ: `ARCHITECTURE.md`(ディレクトリ構成・禁止事項・テスト方針を含む)
 
-ARCHITECTURE はプロジェクトの `CLAUDE.md` に書いた @メンションで毎セッション読み込まれ、サブエージェントにも届きます。SessionStart hook は本文を注入せず、CLI の絶対パスと更新の案内だけを出します。コーディング規約などのプロジェクトの規約は、Metatron の管理外で `CLAUDE.md` に書きます。
+ARCHITECTURE の本文は、SessionStart hook が CLI の絶対パスと更新の案内に続けて毎セッション注入し、SubagentStart hook がサブエージェントにも注入します。`CLAUDE.md` に Metatron 用の行は要りません。コーディング規約などのプロジェクトの規約は、Metatron の管理外で `CLAUDE.md` に書きます。
 
 AI による上記文書への書き込み口を CLI に一本化し、書式の検証と差分の承認を機械的に保証します。直接編集は PreToolUse hook が拒否し、CLI の絶対パス付きで正しい書き込み口へ案内します。
 
-`/metatron:init` でコードベース解析を行い、ARCHITECTURE.md を生成し、`CLAUDE.md` に @メンションを追記します。
+`/metatron:init` でコードベース解析を行い、ルートに ARCHITECTURE.md を生成します。フォルダ専用の文書は、そのフォルダで Claude Code を起動して init すると作れます。init はそのフォルダを独立した docRoot にするかを尋ね、独立させるときはそのフォルダに `metatron.config.json` を置きます。親の `paths.architecture` への登録は、親の `/metatron:update` でフォルダの文書を名指しして行います。
 
-`/metatron:update` は現行コードとの乖離を検出して更新します。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。
+`/metatron:update` は現行コードとの乖離を検出して更新します。フォルダの文書があるときは、どの文書を直すかを選べます。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。0.6 までの配置(`docs/ARCHITECTURE.md` や `paths.architecture` で指定した場所)の文書は、ルートに正本が無ければルートへ移し、正本があればフォルダの文書として残すか正本にまとめるかを選ばせます。`CLAUDE.md` に残った `@ARCHITECTURE.md` の行と、移した後に指す先が無くなった @行は消します。
 
 コードベースの解析と乖離の検出は、`.gitignore` などで git の ignore に当たるファイルとディレクトリを走査しません。
 
-`/metatron:audit` は既存の文書を書式と執筆規律の現行の規定に照らして監査し、合わない箇所を書き直します。
+`/metatron:audit` は既存の文書を書式と執筆規律の現行の規定に照らして監査し、合わない箇所を書き直します。CLAUDE.md との重複や設定ファイルの写しのような削れる内容も洗い出し、200 行の目安を超えたら知らせます。
 
-この文書は、ルートの `metatron.config.json` で置き場所を設定できます。既定値は以下の通りです。
+`## 禁止事項` に `metatron:checks` の定義を添えると、`metatron check` が ECMAScript の相対パスの import の禁止を LLM なしで検査し、違反をファイルと行番号つきで返します。`pnpm run lint` などに組み込めます。
 
-- `paths.architecture`: `docs/ARCHITECTURE.md`
+「今後はこうして」「覚えておいて」と頼まれたときは、`placing-instructions` スキルが CLAUDE.md・rules・スキル・hook・memory・ARCHITECTURE のどこに置くかを判定して案を示します。
+
+この文書の正本は常にルートの `ARCHITECTURE.md` です。ルートの `metatron.config.json` の `paths.architecture` に、フォルダごとに置く `ARCHITECTURE.md` を挙げられます。既定値は無しです。挙げた文書の本文は、そのフォルダのファイルを Read・Write・Edit・NotebookEdit・Bash で扱うときに PreToolUse hook が注入します。
 
 ※ Metatron とは、神の記録を司り人の行いを書き留める天の書記天使の名前です。
 
@@ -118,7 +120,7 @@ Codiel は、intent をまたいで効き続ける意図的な制約と、run �
 
 Metatron も Codiel が無いところで、ARCHITECTURE を管理するプラグインとして単体でハーネス資産を提供します。
 
-Metatron を併用した Codiel は、システム概要・レイヤー構造・保護パス・テスト方針を含むプロジェクト知識をもって効率的かつ安全に開発を進められます。
+Metatron を併用した Codiel は、システム概要・ディレクトリ構成・禁止事項・テスト方針を含むプロジェクト知識をもって効率的かつ安全に開発を進められます。
 
 2つのプラグインは、プラグインの生成ファイル(ARCHITECTURE / intent 文書)とコンテキストで相互補完を行います。
 
@@ -169,7 +171,7 @@ TypeSafe AI の判断モデル Jev を Claude Code から使う MCP プラグイ
 
 日本語で書く出力に、翻訳調や決まり文句を避けて結論から書く規律を渡すプラグインです。
 
-規律はスキル(`native-japanese:japanese-writing`)として持ちます。セッションの開始時、`/clear` でコンテキストをリセットしたとき、`/compact` でコンテキストを圧縮したときに、このスキルを使うよう促します。サブエージェントには、起動時に同じ規律の本文をコンテキストへ加えます。会話の返答・コードコメント・コミットメッセージ・文書のすべてが対象です。
+規律の本文は、セッションの開始時、`/clear` でコンテキストをリセットしたとき、`/compact` でコンテキストを圧縮したときにコンテキストへ加えます。サブエージェントにも、起動時に同じ本文を加えます。文書のファイルを読んだ後には、文書の語の置き換え方を示す文を加えます。会話の返答・コードコメント・コミットメッセージ・文書のすべてが対象です。
 
 敬体と常体などの口調を別の指示で決めている場合は、その項目だけ別の指示が優先されます。
 
@@ -181,7 +183,7 @@ TypeSafe AI の判断モデル Jev を Claude Code から使う MCP プラグイ
 
 委譲先は 13 の役割の選択基準をもとに選びます。`TYPESAFE_API_KEY` を設定すると TypeSafe AI の判断モデル Jev が選び、オーケストレーターは「いつ委譲するか」だけを判断します。キーが無いときは、オーケストレーターが候補と選択基準を見て選びます。
 
-環境変数 `AMATSUKA_AGENT_ENABLE_ORCHESTRATION=1` を設定すれば、定義を作らなくても、役割ごとのモデルと effort で `general-purpose` に委譲します(Standard Agent モード)。定義を調整したい役割と、使わない役割は `/better-agentics:setup` で決めます。定義を作った役割は、その定義で起動します(Custom Agent モード)。会話の文脈が要る分担は、fork か自分で行います。agent-policy の自動注入(`AMATSUKA_AGENT_AUTO_INJECTION`)とは同時に使えません。
+環境変数 `AMATSUKA_AGENT_ENABLE_ORCHESTRATION=1` を設定すれば、定義を作らなくても、役割ごとのモデルと effort で `general-purpose` に委譲します(Standard Agent モード)。定義を調整したい役割と、使わない役割は `/better-agentics:setup` で決めます。定義を作った役割は、その定義で起動します(Custom Agent モード)。会話の文脈が要る分担は、fork か自分で行います。作業の単位が 2 つ以上あれば、書き込むファイルが重ならず、互いの成果を待たず、2 件以上のファイルを書く単位を並列に分担します。単位が別々のブランチに属すときは、単位ごとに worktree を作って委譲し、委譲先が PR の作成まで行います。agent-policy の自動注入(`AMATSUKA_AGENT_AUTO_INJECTION`)とは同時に使えません。
 
 ---
 

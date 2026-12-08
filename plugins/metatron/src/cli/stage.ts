@@ -5,7 +5,10 @@
 // 書き込み経路(第 1 層・フェイルクローズド)であり、拒否は非 0 終了で返す。
 
 import {
+  ARCHITECTURE_LINE_LIMIT,
+  countArchitectureLines,
   findSection,
+  lineLimitWarning,
   parseArchitectureForRead,
   prepareArchitectureUpdate,
   type SectionChange
@@ -21,6 +24,7 @@ import {
   noteWarnings
 } from "./output.js"
 import { commandLine } from "./paths.js"
+import { resolveTarget } from "./target.js"
 
 export interface StageContext {
   flags: Record<string, string | true>
@@ -101,7 +105,19 @@ export function runStageArchitecture(ctx: StageContext): void {
   }
 
   const config = loadConfig(ctx.cwd)
-  const file = readDocument(config.architecturePath)
+  const resolved = resolveTarget(config, ctx.flags)
+  if (!resolved.ok) {
+    emitWriteFailure(
+      command,
+      "unknown_architecture",
+      resolved.message,
+      { valid: false, stagingId: null },
+      EXIT_USAGE
+    )
+    return
+  }
+  const { target } = resolved
+  const file = readDocument(target.path)
   const rawSections = (input.value as { sections?: unknown }).sections
   const reason = (input.value as { reason?: unknown }).reason
   const changes = rawSections as SectionChange[]
@@ -115,7 +131,7 @@ export function runStageArchitecture(ctx: StageContext): void {
     emitWriteFailure(command, update.error, update.message, {
       valid: false,
       stagingId: null,
-      path: config.architecturePath,
+      path: target.path,
       warnings
     })
     return
@@ -124,7 +140,7 @@ export function runStageArchitecture(ctx: StageContext): void {
   const staged = createStaging({
     projectRoot: config.docRoot,
     kind: "architecture",
-    targetPath: config.architecturePath,
+    targetPath: target.path,
     nextContent: update.text,
     baseHash: file.hash,
     meta: {
@@ -136,25 +152,33 @@ export function runStageArchitecture(ctx: StageContext): void {
     emitWriteFailure(command, staged.error, staged.reasons.join(" / "), {
       valid: false,
       stagingId: null,
-      path: config.architecturePath,
+      path: target.path,
       warnings
     })
     return
   }
 
   const diff = unifiedDiff(file.text, update.text, {
-    fromLabel: `${config.architectureRelative} (現行)`,
-    toLabel: `${config.architectureRelative} (stage)`
+    fromLabel: `${target.relative} (現行)`,
+    toLabel: `${target.relative} (stage)`
   })
+  const lineCount = countArchitectureLines(update.text)
+  const lineWarning = lineLimitWarning(lineCount)
+  if (lineWarning !== null) {
+    warnings.push(lineWarning)
+    noteWarnings([lineWarning])
+  }
 
   emitResult(command, {
     ok: true,
     valid: true,
     stagingId: staged.stagingId,
-    path: config.architecturePath,
+    path: target.path,
     baseExists: file.exists,
     created: update.created,
     applied: update.applied,
+    lineCount,
+    lineLimit: ARCHITECTURE_LINE_LIMIT,
     diff: diffPayload(
       diff,
       sectionDiffs(file.text, update.text, update.applied)

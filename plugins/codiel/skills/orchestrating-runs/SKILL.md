@@ -81,7 +81,7 @@ run を開始する前に、初期化の外形とドメインマップの状態�
    | --- | --- |
    | 連携モード | `repoSlug` が null でなく、かつ `ghAuthenticated` が true なら `github`。それ以外は `local`(GHES を含む) |
    | `imageUpload.ghAttach` | 連携モードが `local` なら `false`。`github` では `ghAttachSupported` が true のとき `true` |
-   | `imageUpload.chrome` | 連携モードが `local` なら `false`。`github` ではセッションで `mcp__claude-in-chrome__*` のツールが使えるとき `true` |
+   | `imageUpload.browser` | 連携モードが `local` なら `false`。`github` ではセッションでブラウザを操作できるツールが使えるとき `true` |
    | `knowledgeTarget` | `projectDocs.architecture` が null でなく、かつ `projectDocs.metatronConfig` が true なら `metatron`、それ以外は `intents` |
    これらの値と手順 6 で決めた実行モードは run の開始時に決めて固定し、intent フェーズ(`capturing-intent`)が
    `codiel-state init` へ渡す `--integration` / `--image-upload` / `--knowledge-target` / `--domain-mode` の値になる。
@@ -90,7 +90,7 @@ run を開始する前に、初期化の外形とドメインマップの状態�
 
    | 記号 | 確認対象 | 「揃っている」の判定 |
    | --- | --- | --- |
-   | B | `.claude/rules/codiel.md` / `CLAUDE.md` | `.claude/rules/codiel.md` が存在し、かつ `CLAUDE.md` に、行全体が(前後の空白を除き)`## Codiel` と一致する行がある |
+   | B | `CLAUDE.md` | 行全体が(前後の空白を除き)`## Codiel` と一致する行がある |
    | C | `.codiel/config.json` | JSON のオブジェクトとして読め、`raguel` がオブジェクトである(空のオブジェクトでよい) |
    | D | `.codiel/runs` / `.codiel/reports` / `.gitignore` | 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空である |
 
@@ -273,7 +273,7 @@ run を開始する前に、初期化の外形とドメインマップの状態�
     `pr` を開始しない。E2E のレポートはオーケストレーターがコミットする。ほかは、その単位を
     委譲していれば、委譲に使った手段(SendMessage など)で委譲先の続きを起こしてコミットを求め(続きを起こせなければ自分でコミットする)、自分で作業した単位なら自分でコミットする。
   - それ以外は run の外のファイルとして扱う。`/codiel:init` の成果物(`.codiel/config.json`・`.gitignore`・
-    `.claude/rules/codiel.md`・`CLAUDE.md`)、利用者のファイル、run に関係の無い記録が当たり、判定が付か
+    `CLAUDE.md`)、利用者のファイル、run に関係の無い記録が当たり、判定が付か
     ないものも含める。run の外のファイルはコミットも退避もしない。`start-phase pr` の後に
     `mark-ask pr --slug <slug> --kind confirm` で待ち、一覧を示して AskUserQuestion で「残したまま pr を
     続ける(PR には入らない)」か「ユーザーが自分で扱ってから続ける」かを聞く。答えを得たら `resume` する。
@@ -312,9 +312,10 @@ run を開始する前に、初期化の外形とドメインマップの状態�
 各フェーズの作業は、フェーズ進行表と手順ファイルが定める単位に分けて進める。単位ごとに、下の作業の契約を作る。委譲するかと委譲先は、セッションの運用方針に従って決める。
 
 - 委譲するときは、契約を依頼文にする。運用方針が依頼文に求める項目は、契約の前後に足してよい。
-- 自分で作業するときは、契約を自分への作業指示として使い、書いてよい範囲と tools も同じものを守る。
+- 自分で作業するときは、契約を自分への作業指示として使い、書いてよい範囲も同じものを守る。
 - 作業者は契約が名指しするスキルと観点ファイルを読む。オーケストレーター自身が作業者のときも、それらを読んで従う。
-- 自分で作業するときに守る tools の条項は、その単位の作業に当てる。単位の前後でオーケストレーターが行う操作(`codiel-state` の呼び出し・マージ・自分で実行するテスト)には当てない。
+- 自分で作業した単位にも、手順ファイルが定める報告とタスクレビューを行う。タスクレビューは、書いたときの判断を根拠にせず、diff と契約を読み直して行う。
+- 自分で作業するときに守る書いてよい範囲の条項は、その単位の作業に当てる。単位の前後でオーケストレーターが行う操作(`codiel-state` の呼び出し・マージ・自分で実行するテスト)には当てない。
 - 自分で実行するのは、プロジェクトの test コマンドと、ID が `units/` で始まる仕様のディレクトリのテストである。ID が `e2e/` で始まる仕様のディレクトリの実行は、仕様のディレクトリごとの単位にする。
 
 ### 作業の契約
@@ -348,7 +349,7 @@ run を開始する前に、初期化の外形とドメインマップの状態�
 ## 前フェーズの申し送り(findings)
 <前フェーズの EvaluationResult.findings を ruleId + message の箇条書きで要約したもの。無ければ「なし」>
 
-## 書いてよい範囲と使ってよい tools
+## 書いてよい範囲
 <単位の種類ごとの条項(下の一覧)>
 
 ## 完了の条件
@@ -362,10 +363,10 @@ run を開始する前に、初期化の外形とドメインマップの状態�
 
 「任せる判断」には、作業者が読むスキルが作業者に任せている判断(テストの置き場の推定など)と、その材料のパスを書く。
 
-書いてよい範囲と使ってよい tools は、単位の種類ごとに次の条項を書く。
+書いてよい範囲は、単位の種類ごとに次の条項を書く。
 
-- 読み取りだけの単位: 使ってよい tools を `Read` / `Grep` / `Glob` と読み取りに限った `Bash` に限り、ファイルを変更せず、報告だけを返す。
-- test-spec: 使ってよい tools を `Read` / `Grep` / `Glob` / `Write` / `Edit` と Context7 に限り、`Bash` は使わない。書き込み先は `<testsDir>/<仕様のディレクトリ>/` の `spec.md` と `cases.md` に限る。
+- 読み取りだけの単位: ファイルを変更せず、報告だけを返す。
+- test-spec: 書き込み先は `<testsDir>/<仕様のディレクトリ>/` の `spec.md` と `cases.md` に限る。
 - test-code: 担当する仕様のディレクトリの ID と、`<testsDir>/<仕様のディレクトリ>/` の `spec.md` / `cases.md` のパスを書く。テストコードは規約の場所に置き、`spec.md` の frontmatter `tests` にパスを足すだけにして、`spec.md` の本文と `parallel`・`cases.md`・プロダクトコードは書き換えない。
 - implement・test-loop・fix-loop: テストと `<testsDir>/**` の仕様(`spec.md`・`cases.md`)は書き換えない。
 - すべての単位: intent 文書は書き換えず、原文の追加が要るときはオーケストレーターへ報告する。

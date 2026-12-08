@@ -8,11 +8,8 @@ import { expect, test } from "vitest"
 import { runTs } from "../testing/run-ts.js"
 
 const SCRIPT = fileURLToPath(new URL("../inject.ts", import.meta.url))
-const SESSION_START_MD = fileURLToPath(
-  new URL("../../references/session-start.md", import.meta.url)
-)
-const SKILL = fileURLToPath(
-  new URL("../../skills/japanese-writing/SKILL.md", import.meta.url)
+const DISCIPLINE = fileURLToPath(
+  new URL("../../references/discipline.md", import.meta.url)
 )
 const REMINDER = fileURLToPath(
   new URL("../../references/reminder.md", import.meta.url)
@@ -37,8 +34,8 @@ function inject(input: string, script = SCRIPT): string {
 // src/inject.ts と、それが読み込む morph-runtime.ts と lib/archive.ts を複製した
 // プラグインルートを一時ディレクトリに作り、inject.ts のパスを返す。
 // 取得の起動先 scripts/fetch-morph.mjs は、目印のファイルを書くだけの差し替えにする。
-// discipline が null なら references/ と skills/ を置かない。置くときは session-start.md と
-// reminder.md に同じ本文を書き、SKILL.md には frontmatter を付けて同じ本文を書く。
+// discipline が null なら references/ を置かない。置くときは discipline.md と
+// reminder.md に同じ本文を書く。
 function makePluginRoot(discipline: string | null): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "native-japanese-"))
   fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}\n')
@@ -51,18 +48,8 @@ function makePluginRoot(discipline: string | null): string {
   fs.copyFileSync(STUB, path.join(root, "scripts", "fetch-morph.mjs"))
   if (discipline !== null) {
     fs.mkdirSync(path.join(root, "references"))
-    fs.writeFileSync(
-      path.join(root, "references", "session-start.md"),
-      discipline
-    )
+    fs.writeFileSync(path.join(root, "references", "discipline.md"), discipline)
     fs.writeFileSync(path.join(root, "references", "reminder.md"), discipline)
-    fs.mkdirSync(path.join(root, "skills", "japanese-writing"), {
-      recursive: true
-    })
-    fs.writeFileSync(
-      path.join(root, "skills", "japanese-writing", "SKILL.md"),
-      `---\nname: japanese-writing\ndescription: 説明\n---\n\n${discipline}`
-    )
   }
   return script
 }
@@ -95,30 +82,17 @@ function additionalContext(event: string): string {
   return json.hookSpecificOutput.additionalContext
 }
 
-test("SessionStart で session-start.md を目印の行を除いて 1 行の JSON で注入する", () => {
-  expect(additionalContext("SessionStart")).toBe(
+test.each([
+  "SessionStart",
+  "SubagentStart"
+])("%s で discipline.md の全文を目印の行を除いて 1 行の JSON で注入する", (event) => {
+  const body = additionalContext(event)
+  expect(body.startsWith("# 日本語の書き方")).toBe(true)
+  expect(body).toBe(
     fs
-      .readFileSync(SESSION_START_MD, "utf8")
+      .readFileSync(DISCIPLINE, "utf8")
       .replace("<!-- native-japanese: ignore-file -->\n\n", "")
   )
-})
-
-test("SubagentStart で SKILL.md の frontmatter を除いた本文を注入する", () => {
-  const body = additionalContext("SubagentStart")
-  expect(body).not.toContain("name: japanese-writing")
-  expect(body.startsWith("# 日本語の書き方")).toBe(true)
-  expect(body.length).toBeLessThanOrEqual(9000)
-  expect(fs.readFileSync(SKILL, "utf8").endsWith(body)).toBe(true)
-})
-
-test("SubagentStart では差し替えた SKILL.md の frontmatter と直後の空行を除く", () => {
-  withPluginRoot("# 見出し\n\n- 本文\n", (script) => {
-    expect(
-      JSON.parse(
-        inject(JSON.stringify({ hook_event_name: "SubagentStart" }), script)
-      ).hookSpecificOutput.additionalContext
-    ).toBe("# 見出し\n\n- 本文\n")
-  })
 })
 
 test("UserPromptSubmit で reminder.md を 1 行の JSON で注入する", () => {
@@ -133,8 +107,65 @@ test("UserPromptSubmit で reminder.md を 1 行の JSON で注入する", () =>
   })
 })
 
-test("reminder.md は 300 文字以内", () => {
-  expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(300)
+const AFTER_READ = fileURLToPath(
+  new URL("../../references/after-read.md", import.meta.url)
+)
+
+function postToolUse(toolName: string, filePath: unknown): string {
+  return JSON.stringify({
+    hook_event_name: "PostToolUse",
+    tool_name: toolName,
+    tool_input: { file_path: filePath }
+  })
+}
+
+test.each([
+  "/work/docs/design.md",
+  "/work/NOTES.TXT",
+  "/work/guide.mdx"
+])("Read で文書のファイル %s を読んだ後に after-read.md を注入する", (file) => {
+  expect(JSON.parse(inject(postToolUse("Read", file)))).toEqual({
+    hookSpecificOutput: {
+      hookEventName: "PostToolUse",
+      additionalContext: fs.readFileSync(AFTER_READ, "utf8")
+    }
+  })
+})
+
+test("MCP の read_file で relative_path の文書を読んだ後にも注入する", () => {
+  const input = JSON.stringify({
+    hook_event_name: "PostToolUse",
+    tool_name: "mcp__plugin_serena_serena__read_file",
+    tool_input: { relative_path: "docs/design.md" }
+  })
+  expect(JSON.parse(inject(input)).hookSpecificOutput.additionalContext).toBe(
+    fs.readFileSync(AFTER_READ, "utf8")
+  )
+})
+
+test.each([
+  ["文書でないファイルを Read した", postToolUse("Read", "/work/src/index.ts")],
+  [
+    "MCP の read_file で文書でないファイルを読んだ",
+    postToolUse("mcp__serena__read_file", "src/index.ts")
+  ],
+  ["Read 以外のツール", postToolUse("Write", "/work/docs/design.md")],
+  ["file_path が文字列でない", postToolUse("Read", 1)],
+  [
+    "tool_input が無い",
+    JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Read" })
+  ]
+])("PostToolUse で%sなら何も出力しない", (_, input) => {
+  expect(inject(input)).toBe("")
+})
+
+test("reminder.md は 400 文字以内", () => {
+  expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(400)
+})
+
+// 文書を読むたびに入るので、要約と同じ上限に収める
+test("after-read.md は 400 文字以内", () => {
+  expect(fs.readFileSync(AFTER_READ, "utf8").length).toBeLessThanOrEqual(400)
 })
 
 test("注入文に ignore-file の行が含まれない", () => {
@@ -215,7 +246,7 @@ test("失敗しても stderr に書かない", () => {
   })
 })
 
-test("SKILL.md の本文は 9,000 文字以内", () => {
+test("discipline.md の本文は 9,000 文字以内", () => {
   expect(additionalContext("SubagentStart").length).toBeLessThanOrEqual(9000)
 })
 

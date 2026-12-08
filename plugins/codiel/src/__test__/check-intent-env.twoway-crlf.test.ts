@@ -17,11 +17,7 @@ test("ケース 16f: CRLF 改行の ARCHITECTURE", () => {
   // 同じ文書を読めない状態になる。以前の契約違反はこのケースがテストに無かったため
   // 見逃された。
   const dir = gitRepo()
-  write(
-    dir,
-    "docs/ARCHITECTURE.md",
-    DOMAINS_ARCHITECTURE.replace(/\n/g, "\r\n")
-  )
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE.replace(/\n/g, "\r\n"))
   expectTwoWayMatch(dir, "CRLF 改行の ARCHITECTURE")
 
   // 2 実装が同じドメイン定義を読めていること(可読性だけでなく中身も確認する)。
@@ -32,19 +28,20 @@ test("ケース 16f: CRLF 改行の ARCHITECTURE", () => {
   expect(runScript(dir).projectDocs.domainCount).toBe(2)
 })
 
-test("ケース 16f: CRLF 改行 + 設定でパスを変えた ARCHITECTURE", () => {
+test("ケース 16f: CRLF 改行の ARCHITECTURE は、paths.architecture に挙げたフォルダの文書があっても正本を読む", () => {
   const dir = gitRepo()
   write(
     dir,
     "metatron.config.json",
     JSON.stringify({
       version: 1,
-      paths: { architecture: "arch/MAIN.md" }
+      paths: { architecture: "arch/ARCHITECTURE.md" }
     })
   )
-  write(dir, "arch/MAIN.md", DOMAINS_ARCHITECTURE.replace(/\n/g, "\r\n"))
+  write(dir, "arch/ARCHITECTURE.md", "フォルダの文書\r\n")
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE.replace(/\n/g, "\r\n"))
   const sub = mkdir(dir, "a/b")
-  expectTwoWayMatch(sub, "CRLF 改行 + 設定でパスを変えた ARCHITECTURE")
+  expectTwoWayMatch(sub, "CRLF 改行の正本 + フォルダの文書")
   expect(readDomains(sub)).toStrictEqual({
     frontend: ["src/app/**"],
     backend: ["src/server/**"]
@@ -74,9 +71,11 @@ test("ケース 16f: 正当な Windows 形式のパス区切り(ルート脱出�
     "metatron.config.json",
     JSON.stringify({
       version: 1,
-      paths: { architecture: "docs\\arch\\MAIN.md" }
+      paths: { architecture: "docs\\arch\\ARCHITECTURE.md" }
     })
   )
+  write(dir, "docs/arch/ARCHITECTURE.md", "フォルダの文書\n")
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   expectTwoWayMatch(dir, "正当な Windows 形式の区切り")
 
   // 件数の一致だけでは「2 者が揃って誤警告する」を見逃す。0 件で揃うことまで求める。
@@ -84,9 +83,9 @@ test("ケース 16f: 正当な Windows 形式のパス区切り(ルート脱出�
   expect(resolveDocPaths(dir).warnings, "codiel の警告").toEqual([])
   expect(runScript(dir).configWarnings, "check-intent-env の警告").toEqual([])
 
-  // 区切りを "/" に寄せた同じパスへ解決すること(契約 §3 規則 2)。
+  // 正本はルートの ARCHITECTURE.md に固定される(paths.architecture は正本を変えない)。
   expect(loadConfig(dir).architecturePath).toBe(
-    path.join(dir, "docs/arch/MAIN.md")
+    path.join(dir, "ARCHITECTURE.md")
   )
 })
 
@@ -97,14 +96,18 @@ test("ケース 16f: paths.gotchas を含む設定は警告も解決への影響
     "metatron.config.json",
     JSON.stringify({
       version: 1,
-      paths: { architecture: "arch/MAIN.md", gotchas: "..\\outside.md" }
+      paths: { architecture: "arch/ARCHITECTURE.md", gotchas: "..\\outside.md" }
     })
   )
+  write(dir, "arch/ARCHITECTURE.md", "フォルダの文書\n")
+  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
   expectTwoWayMatch(dir, "paths.gotchas の無視")
   expect(loadConfig(dir).warnings, "metatron の警告").toEqual([])
   expect(resolveDocPaths(dir).warnings, "codiel の警告").toEqual([])
   expect(runScript(dir).configWarnings, "check-intent-env の警告").toEqual([])
-  expect(resolveDocPaths(dir).architecture).toBe(path.join(dir, "arch/MAIN.md"))
+  expect(resolveDocPaths(dir).architecture).toBe(
+    path.join(dir, "ARCHITECTURE.md")
+  )
 })
 
 test("ケース 16f: 壊れた設定・未知の version・型不整合", () => {
@@ -120,7 +123,10 @@ test("ケース 16f: 壊れた設定・未知の version・型不整合", () => 
   write(
     unknown,
     "metatron.config.json",
-    JSON.stringify({ version: 99, paths: { architecture: "arch/MAIN.md" } })
+    JSON.stringify({
+      version: 99,
+      paths: { architecture: "arch/ARCHITECTURE.md" }
+    })
   )
   expectTwoWayMatch(unknown, "未知の version")
 

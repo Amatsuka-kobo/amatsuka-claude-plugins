@@ -111,12 +111,15 @@ export function globToRegExp(glob: string): RegExp {
 
 export const DOC_CONFIG_FILENAME = "metatron.config.json"
 export const DOC_CONFIG_SUPPORTED_VERSION = 1
-export const DEFAULT_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
+/** ARCHITECTURE の正本。設定によらず常に docRoot 直下のこのファイルである。 */
+export const ARCHITECTURE_PATH = "ARCHITECTURE.md"
+/** metatron 0.6.3 までの既定の配置。paths.architecture に挙げていなければ、移動の警告を出す。 */
+export const LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
 
 export interface DocPaths {
   /** 契約 §3 規則 1 で解決したルート(絶対パス)。 */
   docRoot: string
-  /** ARCHITECTURE の絶対パス。 */
+  /** ARCHITECTURE の正本(docRoot 直下の ARCHITECTURE.md)の絶対パス。 */
   architecture: string
   /**
    * 既定値へ落とした理由・設定を読めなかった理由(契約 §2・§3 規則 3)。
@@ -254,34 +257,23 @@ function looksAbsolute(value: string): boolean {
   )
 }
 
-// 契約 §3 規則 2・規則 3。
-// 絶対パスとルート外への脱出は拒否し、その項目だけ既定値に落とす。
-// 拒否したときは**理由を呼び出し元へ返す**(warnings へ積む)。黙って既定値に落とさない。
+// 契約 §3 規則 2・規則 3。1 要素の検査。
+// 絶対パスとルート外への脱出は拒否し、**理由を呼び出し元へ返して**(warnings へ積む)その要素だけ捨てる。
 function resolveConfiguredPath(
   docRoot: string,
   raw: unknown,
-  fallback: string,
   label: string,
   warnings: string[]
-): string {
-  const useFallback = (): string => path.resolve(docRoot, fallback)
-
-  // 未設定は正常な状態なので警告にしない。
-  if (raw === undefined) return useFallback()
-
+): string | null {
   if (typeof raw !== "string" || raw.trim() === "") {
-    warnings.push(
-      `paths.${label} が空でない文字列でないため、既定値 ${fallback} を使用します。`
-    )
-    return useFallback()
+    warnings.push(`${label} が空でない文字列でないため、この要素を無視します。`)
+    return null
   }
 
   const value = normalizeSeparators(raw)
   if (looksAbsolute(value)) {
-    warnings.push(
-      `paths.${label} が絶対パス(${raw})のため、既定値 ${fallback} を使用します。`
-    )
-    return useFallback()
+    warnings.push(`${label} が絶対パス(${raw})のため、この要素を無視します。`)
+    return null
   }
 
   const absolute = path.resolve(docRoot, value)
@@ -293,12 +285,110 @@ function resolveConfiguredPath(
     path.isAbsolute(relative)
   if (escapes) {
     warnings.push(
-      `paths.${label} がルート外(${raw})を指すため、既定値 ${fallback} を使用します。`
+      `${label} がルート外(${raw})を指すため、この要素を無視します。`
     )
-    return useFallback()
+    return null
   }
 
   return absolute
+}
+
+// paths.architecture(文字列か配列)をフォルダごとの文書の絶対パスの一覧にする。
+// 無効な要素は捨てて理由を積む。正本と同じパスと重複は除く。
+function resolveFolderArchitectures(
+  docRoot: string,
+  raw: unknown,
+  warnings: string[]
+): string[] {
+  if (raw === undefined) return []
+  const items = Array.isArray(raw) ? raw : [raw]
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH)
+  const result: string[] = []
+  items.forEach((item, index) => {
+    const label = Array.isArray(raw)
+      ? `paths.architecture[${index}]`
+      : "paths.architecture"
+    const absolute = resolveConfiguredPath(docRoot, item, label, warnings)
+    if (absolute === null) return
+    // フォルダごとの文書は ARCHITECTURE.md に限る(metatron と同じ規則)。
+    if (path.basename(absolute) !== ARCHITECTURE_PATH) {
+      warnings.push(
+        `${label} のファイル名が ${ARCHITECTURE_PATH} でない(${String(item)})ため、この要素を無視します。`
+      )
+      return
+    }
+    if (absolute === root || result.includes(absolute)) return
+    result.push(absolute)
+  })
+  return result
+}
+
+function isFileSafe(target: string): boolean {
+  try {
+    return fs.statSync(target).isFile()
+  } catch {
+    return false
+  }
+}
+
+function sameFile(a: string, b: string): boolean {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b)
+  } catch {
+    return false
+  }
+}
+
+// paths.architecture のうち、ファイル名が ARCHITECTURE.md でないために外した要素の絶対パス。
+// 警告は resolveFolderArchitectures が積むので、ここでは積まない。metatron と同じ規則である。
+function renamedFolders(docRoot: string, raw: unknown): string[] {
+  if (raw === undefined) return []
+  const items = Array.isArray(raw) ? raw : [raw]
+  const result: string[] = []
+  for (const item of items) {
+    const absolute = resolveConfiguredPath(docRoot, item, "", [])
+    if (absolute === null) continue
+    if (path.basename(absolute) === ARCHITECTURE_PATH) continue
+    if (!result.includes(absolute)) result.push(absolute)
+  }
+  return result
+}
+
+// ルートへの移動を促す警告。次のどちらかに当たる文書を挙げて 1 件だけ積む。
+// - docs/ARCHITECTURE.md があり、paths.architecture に挙げていない。
+//   ただし、正本か挙げた文書と同じ実体(移した後に残したリンクなど)のときは除く。
+// - ルートに ARCHITECTURE.md が無く、paths.architecture に挙げた文書がある。ファイル名が
+//   ARCHITECTURE.md でないために外した要素(metatron 0.6 までの独自の名前の正本)も含める。
+// metatron の config.ts が同じ規則を独立に持つ。警告の有無と件数を揃える。
+function migrationWarning(
+  docRoot: string,
+  folders: string[],
+  warnings: string[],
+  renamed: string[] = []
+): void {
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH)
+  const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH)
+  const candidates: string[] = []
+  if (
+    isFileSafe(legacy) &&
+    !folders.includes(legacy) &&
+    ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))
+  ) {
+    candidates.push(legacy)
+  }
+  if (!isFileSafe(root)) {
+    for (const folder of [...folders, ...renamed]) {
+      if (isFileSafe(folder) && !candidates.includes(folder))
+        candidates.push(folder)
+    }
+  }
+  if (candidates.length === 0) return
+  const names = candidates
+    .map((p) => path.relative(docRoot, p).split(path.sep).join("/"))
+    .join("・")
+  warnings.push(
+    `ARCHITECTURE の正本は ${ARCHITECTURE_PATH} です。${names} を /metatron:update で ${ARCHITECTURE_PATH} へ移してください。`
+  )
 }
 
 function fallbackDocRoot(startDir?: string): string {
@@ -370,6 +460,20 @@ function loadPathsConfig(startDir?: string): {
       "paths がオブジェクトでないため、文書パスに既定値を使用します。"
     )
   }
+  // metatron の injection.excludeAgentTypes は codiel では使わない。警告の有無と件数を
+  // metatron と揃えるためだけに、同じ検査をする。
+  const injection = source?.injection
+  if (isPlainObject(injection) && injection.excludeAgentTypes !== undefined) {
+    const raw = injection.excludeAgentTypes
+    if (
+      !Array.isArray(raw) ||
+      raw.some((v) => typeof v !== "string" || v.trim() === "")
+    ) {
+      warnings.push(
+        "injection.excludeAgentTypes が空でない文字列の配列でないため、無視します。"
+      )
+    }
+  }
   return { docRoot, paths, warnings }
 }
 
@@ -386,15 +490,21 @@ function loadPathsConfig(startDir?: string): {
  */
 export function resolveDocPaths(startDir?: string): DocPaths {
   const { docRoot, paths, warnings } = loadPathsConfig(startDir)
+  // フォルダごとの文書は codiel では使わない。警告の有無と件数を metatron と揃えるためだけに解決する。
+  const folders = resolveFolderArchitectures(
+    docRoot,
+    paths?.architecture,
+    warnings
+  )
+  migrationWarning(
+    docRoot,
+    folders,
+    warnings,
+    renamedFolders(docRoot, paths?.architecture)
+  )
   return {
     docRoot,
-    architecture: resolveConfiguredPath(
-      docRoot,
-      paths?.architecture,
-      DEFAULT_ARCHITECTURE_PATH,
-      "architecture",
-      warnings
-    ),
+    architecture: path.resolve(docRoot, ARCHITECTURE_PATH),
     warnings
   }
 }

@@ -1,5 +1,5 @@
 {
-  "description": "セッション開始時に日本語の書き方のスキルを使うよう促し、サブエージェント起動時に規律の本文を、プロンプトの送信ごとに要約を注入し、書き込み後に違反を差し戻す",
+  "description": "日本語の書き方の規律をセッション開始時とサブエージェント起動時に、その要約をプロンプトの送信ごとに、文書の語の項目を文書を読んだ後に注入し、書き込み後に違反を差し戻す",
   "hooks": {
     "SessionStart": [
       {
@@ -41,6 +41,16 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^(Read|mcp__.+__read_file)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject.mjs\"",
             "timeout": 10
           }
         ]

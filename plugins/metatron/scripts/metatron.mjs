@@ -1,17 +1,451 @@
 #!/usr/bin/env node
 
+// src/lib/checks.ts
+import fs from "node:fs";
+import path from "node:path";
+var CHECKS_MARKER = "metatron:checks";
+var MAX_CHECK_FILES = 2e4;
+var ECMASCRIPT_EXTENSIONS = /* @__PURE__ */ new Set([
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs"
+]);
+var SKIPPED_DIRECTORIES = /* @__PURE__ */ new Set(["node_modules", ".git"]);
+var CAPTURE_RE = /^<([A-Za-z][A-Za-z0-9_-]*)>$/;
+function globError(glob, allowCaptures) {
+  if (glob === "") return "\u7A7A\u306E glob \u306F\u66F8\u3051\u307E\u305B\u3093\u3002";
+  if (glob.startsWith("/")) return `glob\u300C${glob}\u300D\u306F / \u3067\u59CB\u3081\u3089\u308C\u307E\u305B\u3093\u3002`;
+  const segments = glob.split("/");
+  if (segments.includes(".."))
+    return `glob\u300C${glob}\u300D\u306B .. \u306E\u533A\u9593\u306F\u66F8\u3051\u307E\u305B\u3093\u3002`;
+  if (segments.some((segment) => segment === "" || segment === ".")) {
+    return `glob\u300C${glob}\u300D\u306B\u7A7A\u306E\u533A\u9593\u304B . \u306E\u533A\u9593\u304C\u3042\u308A\u307E\u3059\u3002`;
+  }
+  const seen = /* @__PURE__ */ new Set();
+  for (const segment of segments) {
+    if (!segment.includes("<") && !segment.includes(">")) continue;
+    const match = CAPTURE_RE.exec(segment);
+    if (match === null) {
+      return `glob\u300C${glob}\u300D\u306E <\u540D\u524D> \u306F\u533A\u9593\u306E\u5168\u4F53\u3092\u5360\u3081\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u3002`;
+    }
+    if (!allowCaptures) return `glob\u300C${glob}\u300D\u306B\u306F <\u540D\u524D> \u3092\u7F6E\u3051\u307E\u305B\u3093\u3002`;
+    if (seen.has(match[1])) {
+      return `glob\u300C${glob}\u300D\u306B <${match[1]}> \u304C 2 \u56DE\u3042\u308A\u307E\u3059\u3002`;
+    }
+    seen.add(match[1]);
+  }
+  return null;
+}
+function escapeRe(text) {
+  return text.replace(/[.+^${}()|[\]\\*?]/g, "\\$&");
+}
+function compileGlob(glob) {
+  const names = [];
+  const segments = glob.split("/").filter((segment, i, all) => !(segment === "**" && all[i - 1] === "**"));
+  let re = "";
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i];
+    const last = i === segments.length - 1;
+    if (segment === "**") {
+      if (last) {
+        re += i === 0 ? ".*" : "(?:/.*)?";
+      } else {
+        re += i === 0 ? "(?:.*/)?" : "(?:/.*)?/";
+      }
+      continue;
+    }
+    if (i > 0 && segments[i - 1] !== "**") re += "/";
+    const capture = CAPTURE_RE.exec(segment);
+    if (capture !== null) {
+      names.push(capture[1]);
+      re += "([^/]+)";
+      continue;
+    }
+    re += segment.split("").map((c) => c === "*" ? "[^/]*" : c === "?" ? "[^/]" : escapeRe(c)).join("");
+  }
+  return { re: new RegExp(`^${re}$`), names };
+}
+function bindGlob(glob, values) {
+  const segments = glob.split("/").map((segment) => {
+    const capture = CAPTURE_RE.exec(segment);
+    return capture === null ? segment : `\0${capture[1]}\0`;
+  });
+  const compiled = compileGlob(segments.join("/"));
+  let source = compiled.re.source;
+  for (const [name, value] of Object.entries(values)) {
+    source = source.split(escapeRe(`\0${name}\0`)).join(escapeRe(value));
+  }
+  return new RegExp(source);
+}
+function literalPrefix(glob) {
+  const out = [];
+  for (const segment of glob.split("/")) {
+    if (/[*?<>]/.test(segment)) break;
+    out.push(segment);
+  }
+  return out.join("/");
+}
+function isStringArray(value, allowEmpty) {
+  return Array.isArray(value) && (allowEmpty || value.length > 0) && value.every((v) => typeof v === "string");
+}
+function validateCheck(value, index, ids) {
+  const at = `${String(index + 1)} \u4EF6\u76EE\u306E\u691C\u67FB`;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { ok: false, message: `${at}\u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002` };
+  }
+  const v = value;
+  if (typeof v.id !== "string" || v.id === "") {
+    return { ok: false, message: `${at}\u306E id \u304C\u7A7A\u304B\u6587\u5B57\u5217\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002` };
+  }
+  if (ids.has(v.id)) {
+    return { ok: false, message: `id\u300C${v.id}\u300D\u304C\u91CD\u8907\u3057\u3066\u3044\u307E\u3059\u3002` };
+  }
+  ids.add(v.id);
+  if (v.kind !== "no-import") {
+    return {
+      ok: false,
+      message: `\u691C\u67FB\u300C${v.id}\u300D\u306E kind\u300C${String(v.kind)}\u300D\u306F\u672A\u77E5\u3067\u3059\u3002\u4F7F\u3048\u308B\u306E\u306F no-import \u3060\u3051\u3067\u3059\u3002`
+    };
+  }
+  if (typeof v.message !== "string" || v.message === "") {
+    return { ok: false, message: `\u691C\u67FB\u300C${v.id}\u300D\u306E message \u304C\u3042\u308A\u307E\u305B\u3093\u3002` };
+  }
+  if (!isStringArray(v.from, false) || !isStringArray(v.to, false)) {
+    return {
+      ok: false,
+      message: `\u691C\u67FB\u300C${v.id}\u300D\u306E from \u3068 to \u306F 1 \u8981\u7D20\u4EE5\u4E0A\u306E\u6587\u5B57\u5217\u306E\u914D\u5217\u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+    };
+  }
+  for (const key of ["exceptFrom", "exceptTo"]) {
+    if (v[key] !== void 0 && !isStringArray(v[key], true)) {
+      return {
+        ok: false,
+        message: `\u691C\u67FB\u300C${v.id}\u300D\u306E ${key} \u306F\u6587\u5B57\u5217\u306E\u914D\u5217\u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      };
+    }
+  }
+  const exceptFrom = v.exceptFrom ?? [];
+  const exceptTo = v.exceptTo ?? [];
+  let bound = null;
+  for (const glob of v.from) {
+    const error = globError(glob, true);
+    if (error !== null)
+      return { ok: false, message: `\u691C\u67FB\u300C${v.id}\u300D: ${error}` };
+    const names = [...compileGlob(glob).names].sort();
+    if (bound !== null && bound.join("/") !== names.join("/")) {
+      return {
+        ok: false,
+        message: `\u691C\u67FB\u300C${v.id}\u300D\u306E from \u306E\u5404\u8981\u7D20\u306F\u540C\u3058\u7D44\u306E <\u540D\u524D> \u3092\u6301\u3064\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u3002`
+      };
+    }
+    bound = names;
+  }
+  for (const glob of v.to) {
+    const error = globError(glob, false);
+    if (error !== null)
+      return { ok: false, message: `\u691C\u67FB\u300C${v.id}\u300D: ${error}` };
+  }
+  for (const glob of [...exceptFrom, ...exceptTo]) {
+    const error = globError(glob, true);
+    if (error !== null)
+      return { ok: false, message: `\u691C\u67FB\u300C${v.id}\u300D: ${error}` };
+    for (const name of compileGlob(glob).names) {
+      if (!(bound ?? []).includes(name)) {
+        return {
+          ok: false,
+          message: `\u691C\u67FB\u300C${v.id}\u300D\u306E <${name}> \u306F from \u3067\u899A\u3048\u3066\u3044\u307E\u305B\u3093\u3002`
+        };
+      }
+    }
+  }
+  return {
+    ok: true,
+    check: {
+      id: v.id,
+      kind: "no-import",
+      from: v.from,
+      exceptFrom,
+      to: v.to,
+      exceptTo,
+      message: v.message
+    }
+  };
+}
+function parseChecksContent(content) {
+  let parsed;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return {
+      ok: false,
+      reason: "invalid_checks",
+      message: `\`${CHECKS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C\u6709\u52B9\u306A JSON \u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002`
+    };
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return {
+      ok: false,
+      reason: "invalid_checks",
+      message: `\`${CHECKS_MARKER}\` \u306E\u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u306F 1 \u4EF6\u4EE5\u4E0A\u306E\u8981\u7D20\u3092\u6301\u3064\u914D\u5217\u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+    };
+  }
+  const ids = /* @__PURE__ */ new Set();
+  const checks = [];
+  for (let i = 0; i < parsed.length; i++) {
+    const result = validateCheck(parsed[i], i, ids);
+    if (!result.ok) {
+      return { ok: false, reason: "invalid_checks", message: result.message };
+    }
+    checks.push(result.check);
+  }
+  return { ok: true, checks };
+}
+var FROM_RE = /(?:^|;)[ \t]*(?:import|export)\b[^"'`;]*?\bfrom\s*(["'])([^"'\n]*)\1/gm;
+var BARE_RE = /(?:^|;)[ \t]*import\s*(["'])([^"'\n]*)\1/gm;
+var CALL_RE = /(?<![.\w$])(?:import|require)\s*\(\s*(["'])([^"'\n]*)\1\s*\)/g;
+function maskSource(text) {
+  const out = text.split("");
+  const blank = (from, to, fill) => {
+    for (let i2 = from; i2 < to; i2++) if (out[i2] !== "\n") out[i2] = fill;
+  };
+  if (out[0] === "\uFEFF") out[0] = " ";
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    const next = text[i + 1];
+    if (c === "/" && next === "/") {
+      const end = text.indexOf("\n", i);
+      const stop = end === -1 ? text.length : end;
+      blank(i, stop, " ");
+      i = stop;
+    } else if (c === "/" && next === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end === -1 ? text.length : end + 2;
+      blank(i, stop, " ");
+      i = stop;
+    } else if (c === "`") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== "`") j += text[j] === "\\" ? 2 : 1;
+      const stop = Math.min(j + 1, text.length);
+      blank(i, stop, " ");
+      i = stop;
+    } else if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && text[j] !== "\n") {
+        j += text[j] === "\\" ? 2 : 1;
+      }
+      blank(i + 1, Math.min(j, text.length), "x");
+      i = j + 1;
+    } else {
+      i++;
+    }
+  }
+  return out.join("");
+}
+function lineAt(text, index) {
+  let line = 1;
+  for (let i = 0; i < index; i++) if (text.charCodeAt(i) === 10) line++;
+  return line;
+}
+function extractImports(text) {
+  const masked = maskSource(text);
+  const found = /* @__PURE__ */ new Map();
+  for (const re of [FROM_RE, BARE_RE, CALL_RE]) {
+    re.lastIndex = 0;
+    for (let m = re.exec(masked); m !== null; m = re.exec(masked)) {
+      const close = m.index + m[0].lastIndexOf(m[1]);
+      const open = close - m[2].length - 1;
+      const specifier = text.slice(open + 1, close);
+      if (!found.has(open)) {
+        found.set(open, { specifier, line: lineAt(text, open + 1) });
+      }
+    }
+  }
+  return [...found.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+}
+function toPosix(p) {
+  return p.split(path.sep).join("/");
+}
+function walk(root, start, out) {
+  const absolute = path.join(root, start);
+  let entries;
+  try {
+    entries = fs.readdirSync(absolute, { withFileTypes: true });
+  } catch {
+    return "unreadable";
+  }
+  for (const entry of entries) {
+    const rel = start === "" ? entry.name : `${start}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (SKIPPED_DIRECTORIES.has(entry.name)) continue;
+      const result = walk(root, rel, out);
+      if (result !== "ok") return result;
+    } else if (entry.isFile()) {
+      out.push(rel);
+      if (out.length > MAX_CHECK_FILES) return "too_many";
+    }
+  }
+  return "ok";
+}
+function startDirectories(globs) {
+  const prefixes = [...new Set(globs.map(literalPrefix))].sort();
+  return prefixes.filter(
+    (p) => !prefixes.some((q) => q !== p && (q === "" || p.startsWith(`${q}/`)))
+  );
+}
+function runChecks(root, checks) {
+  const violations = [];
+  const checkedFiles = /* @__PURE__ */ new Set();
+  let skipped = 0;
+  const realRoot = fs.realpathSync(root);
+  for (const check of checks) {
+    const files = [];
+    for (const start of startDirectories(check.from)) {
+      const startPath = path.join(root, start);
+      let stat;
+      try {
+        stat = fs.lstatSync(startPath);
+      } catch {
+        continue;
+      }
+      let real;
+      try {
+        real = fs.realpathSync(startPath);
+      } catch {
+        continue;
+      }
+      if (real !== realRoot && !real.startsWith(`${realRoot}${path.sep}`)) {
+        return {
+          ok: false,
+          reason: "outside_root",
+          message: `\u691C\u67FB\u300C${check.id}\u300D\u306E\u8D70\u67FB\u306E\u958B\u59CB\u70B9 ${start} \u304C docRoot \u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059\u3002`
+        };
+      }
+      if (stat.isFile()) {
+        files.push(start);
+        continue;
+      }
+      if (!stat.isDirectory()) continue;
+      const walked = walk(root, start, files);
+      if (walked === "too_many") {
+        return {
+          ok: false,
+          reason: "too_many_files",
+          message: `\u691C\u67FB\u300C${check.id}\u300D\u306E\u8D70\u67FB\u304C ${String(MAX_CHECK_FILES)} \u4EF6\u3092\u8D85\u3048\u305F\u305F\u3081\u6253\u3061\u5207\u308A\u307E\u3057\u305F\u3002from \u306E glob \u3092\u56FA\u5B9A\u306E\u63A5\u982D\u8F9E\u3067\u7D5E\u3063\u3066\u304F\u3060\u3055\u3044\u3002`
+        };
+      }
+      if (walked === "unreadable") {
+        return {
+          ok: false,
+          reason: "unreadable",
+          message: `\u691C\u67FB\u300C${check.id}\u300D\u306E\u8D70\u67FB\u3067\u8AAD\u3081\u306A\u3044\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u304C\u3042\u308A\u307E\u3057\u305F\u3002\u6A29\u9650\u3092\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`
+        };
+      }
+    }
+    const fromGlobs = check.from.map(compileGlob);
+    let readable = 0;
+    for (const file of files) {
+      let values = null;
+      for (const glob of fromGlobs) {
+        const m = glob.re.exec(file);
+        if (m === null) continue;
+        values = {};
+        glob.names.forEach((name, i) => {
+          if (values !== null) values[name] = m[i + 1];
+        });
+        break;
+      }
+      if (values === null) continue;
+      const bound = values;
+      if (check.exceptFrom.some((g) => bindGlob(g, bound).test(file))) continue;
+      if (!ECMASCRIPT_EXTENSIONS.has(path.extname(file))) {
+        skipped++;
+        continue;
+      }
+      let text;
+      try {
+        text = fs.readFileSync(path.join(root, file), "utf8");
+      } catch {
+        return {
+          ok: false,
+          reason: "unreadable",
+          message: `\u691C\u67FB\u300C${check.id}\u300D\u306E\u5BFE\u8C61 ${file} \u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002`
+        };
+      }
+      readable++;
+      checkedFiles.add(file);
+      const toRes = check.to.map((g) => compileGlob(g).re);
+      const exceptToRes = check.exceptTo.map((g) => bindGlob(g, bound));
+      for (const imp of extractImports(text)) {
+        const spec = imp.specifier;
+        const relative = spec === "." || spec === ".." || spec.startsWith("./") || spec.startsWith("../");
+        if (!relative) continue;
+        const target = toPosix(
+          path.normalize(path.join(path.dirname(file), imp.specifier))
+        );
+        if (target === ".." || target.startsWith("../")) continue;
+        if (!toRes.some((re) => re.test(target))) continue;
+        if (exceptToRes.some((re) => re.test(target))) continue;
+        violations.push({
+          check: check.id,
+          file,
+          line: imp.line,
+          specifier: imp.specifier,
+          target,
+          message: check.message
+        });
+      }
+    }
+    if (readable === 0) {
+      return {
+        ok: false,
+        reason: "no_match",
+        message: `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B ECMAScript \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093\u3002glob \u304C\u53E4\u304F\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`
+      };
+    }
+  }
+  violations.sort(
+    (a, b) => a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1
+  );
+  return { ok: true, violations, checked: checkedFiles.size, skipped };
+}
+
 // src/lib/architecture.ts
 var ARCHITECTURE_TITLE = "# ARCHITECTURE";
 var ARCHITECTURE_HEADINGS = [
   "\u30B7\u30B9\u30C6\u30E0\u6982\u8981",
   "\u6280\u8853\u30B9\u30BF\u30C3\u30AF",
-  "\u30EC\u30A4\u30E4\u30FC\u69CB\u9020",
-  "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9",
+  "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210",
   "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7",
   "\u30B3\u30DE\u30F3\u30C9\u5B9A\u7FA9",
-  "\u4FDD\u8B77\u30D1\u30B9",
-  "\u30C6\u30B9\u30C8\u65B9\u91DD"
+  "\u30C6\u30B9\u30C8\u65B9\u91DD",
+  "\u7981\u6B62\u4E8B\u9805",
+  "\u5909\u66F4\u6642\u306E\u8FFD\u968F"
 ];
+var LEGACY_HEADINGS = {
+  \u30EC\u30A4\u30E4\u30FC\u69CB\u9020: "\u30EC\u30A4\u30E4\u30FC\u3068\u8A31\u3055\u308C\u308B\u4F9D\u5B58\u65B9\u5411\u306F\u300C\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u300D\u3001\u7981\u6B62\u3059\u308B\u4F9D\u5B58\u65B9\u5411\u306F\u300C\u7981\u6B62\u4E8B\u9805\u300D",
+  \u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9: "\u300C\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u300D",
+  \u4FDD\u8B77\u30D1\u30B9: "\u89E6\u3089\u306A\u3044\u30D1\u30B9\u306F\u300C\u7981\u6B62\u4E8B\u9805\u300D\u3001\u5909\u66F4\u306B\u614E\u91CD\u3092\u8981\u3059\u308B\u30D1\u30B9\u306F\u300C\u5909\u66F4\u6642\u306E\u8FFD\u968F\u300D"
+};
+var ARCHITECTURE_LINE_LIMIT = 200;
+function splitTextLines(text) {
+  if (text === "") return [];
+  const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+function countArchitectureLines(text) {
+  return splitTextLines(text).length;
+}
+function lineLimitWarning(lineCount) {
+  if (lineCount <= ARCHITECTURE_LINE_LIMIT) return null;
+  return `ARCHITECTURE \u304C ${String(lineCount)} \u884C\u3042\u308A\u3001\u76EE\u5B89\u306E ${String(ARCHITECTURE_LINE_LIMIT)} \u884C\u3092\u8D85\u3048\u3066\u3044\u307E\u3059\u3002\u524A\u308C\u308B\u5185\u5BB9(writing-discipline.md \u306E\u300C\u524A\u308C\u308B\u5185\u5BB9\u300D)\u3092\u6D17\u3044\u51FA\u3057\u3066\u304F\u3060\u3055\u3044\u3002`;
+}
 var DOMAINS_HEADING = "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7";
 var DOMAINS_MARKER = "metatron:domains";
 var RETIRED_PSEUDO_KEYS = /* @__PURE__ */ new Set(["overview"]);
@@ -176,19 +610,24 @@ function validateHeadingKey(heading, options = {}) {
   }
   if (options.allowUnlisted === true) return { ok: true, heading: value };
   if (!isArchitectureHeading(value)) {
+    const destination = Object.hasOwn(LEGACY_HEADINGS, value) ? LEGACY_HEADINGS[value] : void 0;
+    const legacyHint = destination === void 0 ? "" : ` \u300C${value}\u300D\u306F\u5EC3\u6B62\u3057\u305F\u65E7\u898B\u51FA\u3057\u3067\u3059\u3002\u672C\u6587\u306E\u79FB\u3057\u5148\u306F ${destination} \u3067\u3059\u3002/metatron:update \u306E\u65E7\u69CB\u6210\u306E\u79FB\u884C\u3067\u65B0\u3057\u3044\u898B\u51FA\u3057\u3078\u79FB\u3057\u3066\u304B\u3089\u3001{ "heading": "${value}", "remove": true } \u3067\u65E7\u898B\u51FA\u3057\u3092\u524A\u9664\u3057\u3066\u304F\u3060\u3055\u3044\u3002`;
     return {
       ok: false,
       error: "unknown_heading",
-      message: `\u672A\u77E5\u306E\u898B\u51FA\u3057\u300C${value}\u300D\u3067\u3059\u3002\u6307\u5B9A\u3067\u304D\u308B\u306E\u306F ${ARCHITECTURE_HEADINGS.join(" / ")} \u306E\u3044\u305A\u308C\u304B\u3067\u3059\u3002`
+      message: `\u672A\u77E5\u306E\u898B\u51FA\u3057\u300C${value}\u300D\u3067\u3059\u3002\u6307\u5B9A\u3067\u304D\u308B\u306E\u306F ${ARCHITECTURE_HEADINGS.join(" / ")} \u306E\u3044\u305A\u308C\u304B\u3067\u3059\u3002${legacyHint}`
     };
   }
   return { ok: true, heading: value };
 }
-function isDomainsInfo(info) {
+function isMarkerInfo(info, marker) {
   const tokens = info.trim().split(/[ \t]+/).filter(Boolean);
-  return tokens.length === 2 && tokens[0] === "json" && tokens[1] === DOMAINS_MARKER;
+  return tokens.length === 2 && tokens[0] === "json" && tokens[1] === marker;
 }
 function findDomainsBlock(text) {
+  return findMarkedBlock(text, DOMAINS_MARKER);
+}
+function findMarkedBlock(text, marker) {
   const lines = splitLines(text);
   const blocks = [];
   const warnings = [];
@@ -215,7 +654,7 @@ function findDomainsBlock(text) {
     if (open) {
       fence = open;
       openIndex = i;
-      isTarget = isDomainsInfo(open.info);
+      isTarget = isMarkerInfo(open.info, marker);
     }
   }
   if (fence && isTarget) {
@@ -227,16 +666,16 @@ function findDomainsBlock(text) {
   }
   if (blocks.length > 1) {
     warnings.push(
-      `\`${DOMAINS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C ${blocks.length} \u500B\u3042\u308A\u307E\u3059\u3002\u6700\u521D\u306E\u3082\u306E\u3060\u3051\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
+      `\`${marker}\` \u30D6\u30ED\u30C3\u30AF\u304C ${blocks.length} \u500B\u3042\u308A\u307E\u3059\u3002\u6700\u521D\u306E\u3082\u306E\u3060\u3051\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
     );
   }
   if (blocks.length > 0 && !blocks[0].closed) {
     warnings.push(
-      `\`${DOMAINS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C\u9589\u3058\u3066\u3044\u307E\u305B\u3093\u3002\u30D5\u30A1\u30A4\u30EB\u7D42\u7AEF\u307E\u3067\u3092\u5185\u5BB9\u3068\u3057\u3066\u6271\u3044\u307E\u3057\u305F\u3002`
+      `\`${marker}\` \u30D6\u30ED\u30C3\u30AF\u304C\u9589\u3058\u3066\u3044\u307E\u305B\u3093\u3002\u30D5\u30A1\u30A4\u30EB\u7D42\u7AEF\u307E\u3067\u3092\u5185\u5BB9\u3068\u3057\u3066\u6271\u3044\u307E\u3057\u305F\u3002`
     );
   } else if (fence !== null) {
     warnings.push(
-      `\`${DOMAINS_MARKER}\` \u306E\u8D70\u67FB\u4E2D\u306B\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u3092\u691C\u51FA\u3057\u307E\u3057\u305F\u3002\u30DE\u30FC\u30AB\u30FC\u304C\u30D5\u30A7\u30F3\u30B9\u5185\u306B\u53D6\u308A\u8FBC\u307E\u308C\u3066\u3044\u306A\u3044\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      `\`${marker}\` \u306E\u8D70\u67FB\u4E2D\u306B\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u3092\u691C\u51FA\u3057\u307E\u3057\u305F\u3002\u30DE\u30FC\u30AB\u30FC\u304C\u30D5\u30A7\u30F3\u30B9\u5185\u306B\u53D6\u308A\u8FBC\u307E\u308C\u3066\u3044\u306A\u3044\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
     );
   }
   return { block: blocks[0] ?? null, warnings };
@@ -382,6 +821,9 @@ function applySectionChanges(current, changes) {
   const chunks = lines.map((l) => l.raw);
   const ops = [];
   const applied = [];
+  const removedRanges = changes.filter((c) => c.remove === true).map((c) => findSection(doc, c.heading)).filter((s) => s !== void 0);
+  const isRemovedLine = (index) => removedRanges.some((s) => index >= s.startLine && index < s.endLine);
+  const appended = [];
   for (const change of changes) {
     const order = canonicalIndex(change.heading);
     const section = findSection(doc, change.heading);
@@ -418,18 +860,27 @@ function applySectionChanges(current, changes) {
         order
       });
     } else {
-      const last = lines[lines.length - 1];
-      let prefix = "";
-      if (!last.raw.endsWith("\n")) prefix += eol;
-      if (last.text.trim() !== "") prefix += eol;
-      ops.push({
-        start: lines.length,
-        end: lines.length,
-        text: prefix + buildSectionText(change.heading, change.body ?? "", eol, false),
-        order
-      });
+      appended.push(change);
     }
     applied.push({ heading: change.heading, mode: "added" });
+  }
+  if (appended.length > 0) {
+    let lastIndex = lines.length - 1;
+    while (lastIndex >= 0 && isRemovedLine(lastIndex)) lastIndex--;
+    const last = lastIndex >= 0 ? lines[lastIndex] : void 0;
+    let prefix = "";
+    if (last !== void 0) {
+      if (!last.raw.endsWith("\n")) prefix += eol;
+      if (last.text.trim() !== "") prefix += eol;
+    }
+    const body = [...appended].sort((a, b) => canonicalIndex(a.heading) - canonicalIndex(b.heading)).map((c) => buildSectionText(c.heading, c.body ?? "", eol, true)).join("");
+    ops.push({
+      start: lines.length,
+      end: lines.length,
+      text: prefix + body,
+      order: Number.MAX_SAFE_INTEGER,
+      touchesEnd: true
+    });
   }
   ops.sort((a, b) => b.start - a.start || b.order - a.order);
   for (const op of ops) chunks.splice(op.start, op.end - op.start, op.text);
@@ -462,6 +913,21 @@ function rejectBrokenResult(before, text, warnings) {
       ok: false,
       error: "invalid_domains",
       message: `\u5DEE\u3057\u66FF\u3048\u305F\u5F8C\u306E\u6587\u66F8\u306E \`${DOMAINS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u3092\u8AAD\u3081\u307E\u305B\u3093: ${domains.message}`,
+      warnings
+    };
+  }
+  const checksError = (doc) => {
+    const { block } = findMarkedBlock(doc, CHECKS_MARKER);
+    if (block === null) return null;
+    const parsed = parseChecksContent(block.content);
+    return parsed.ok ? null : parsed.message;
+  };
+  const afterChecks = checksError(text);
+  if (afterChecks !== null && checksError(before) === null) {
+    return {
+      ok: false,
+      error: "invalid_checks",
+      message: `\u5DEE\u3057\u66FF\u3048\u305F\u5F8C\u306E\u6587\u66F8\u306E \`${CHECKS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u3092\u8AAD\u3081\u307E\u305B\u3093: ${afterChecks}`,
       warnings
     };
   }
@@ -600,34 +1066,47 @@ function prepareArchitectureUpdate(current, changes) {
   const result = applySectionChanges(current, normalizedChanges);
   return { ...result, warnings: [...warnings, ...result.warnings] };
 }
+function extractChecks(text) {
+  const { block, warnings } = findMarkedBlock(text, CHECKS_MARKER);
+  if (block === null) {
+    return {
+      ok: false,
+      reason: "block_not_found",
+      message: `\`${CHECKS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002`,
+      warnings
+    };
+  }
+  return { ...parseChecksContent(block.content), warnings };
+}
 
 // src/lib/config.ts
 import { spawnSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
+import fs2 from "node:fs";
+import path2 from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
-var DEFAULT_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
+var ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function realpathOrSelf(dir) {
   try {
-    return fs.realpathSync(dir);
+    return fs2.realpathSync(dir);
   } catch {
     return dir;
   }
 }
 function hasConfigFile(dir) {
   try {
-    return fs.existsSync(path.join(dir, CONFIG_FILENAME));
+    return fs2.existsSync(path2.join(dir, CONFIG_FILENAME));
   } catch {
     return false;
   }
 }
 function existsGit(dir) {
   try {
-    return fs.existsSync(path.join(dir, ".git"));
+    return fs2.existsSync(path2.join(dir, ".git"));
   } catch {
     return false;
   }
@@ -643,20 +1122,20 @@ function gitToplevel(cwd) {
     if (res.status !== 0) return null;
     const out = res.stdout?.trim();
     if (!out) return null;
-    return path.resolve(out);
+    return path2.resolve(out);
   } catch {
     return null;
   }
 }
 function findDocRoot(startDir) {
-  const start = realpathOrSelf(path.resolve(startDir ?? process.cwd()));
+  const start = realpathOrSelf(path2.resolve(startDir ?? process.cwd()));
   if (hasConfigFile(start)) return start;
   const top = gitToplevel(start);
   let dir = start;
   while (true) {
     if (hasConfigFile(dir)) return dir;
     if (top ? dir === top : existsGit(dir)) break;
-    const parent = path.dirname(dir);
+    const parent = path2.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -667,62 +1146,159 @@ function normalizeSeparators(value) {
   return value.replace(/\\/g, "/");
 }
 function looksAbsolute(value) {
-  return path.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
+  return path2.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
 }
-function toPosix(value) {
-  return value.split(path.sep).join("/");
+function toPosix2(value) {
+  return value.split(path2.sep).join("/");
 }
-function resolveConfiguredPath(docRoot, raw, fallback, label, warnings) {
-  const useFallback = () => ({
-    relative: fallback,
-    absolute: path.resolve(docRoot, fallback)
-  });
-  if (raw === void 0) return useFallback();
+function resolveConfiguredPath(docRoot, raw, label, warnings) {
   if (typeof raw !== "string" || raw.trim() === "") {
-    warnings.push(
-      `paths.${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-    );
-    return useFallback();
+    warnings.push(`${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`);
+    return null;
   }
   const value = normalizeSeparators(raw);
   if (looksAbsolute(value)) {
     warnings.push(
-      `paths.${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002\u30DE\u30B7\u30F3\u56FA\u6709\u306E\u7D76\u5BFE\u30D1\u30B9\u306F\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u53EF\u642C\u6027\u3092\u5931\u308F\u305B\u308B\u305F\u3081\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3002`
+      `${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002\u30DE\u30B7\u30F3\u56FA\u6709\u306E\u7D76\u5BFE\u30D1\u30B9\u306F\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u53EF\u642C\u6027\u3092\u5931\u308F\u305B\u308B\u305F\u3081\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3002`
     );
-    return useFallback();
+    return null;
   }
-  const absolute = path.resolve(docRoot, value);
-  const relative = path.relative(docRoot, absolute);
-  const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+  const absolute = path2.resolve(docRoot, value);
+  const relative = path2.relative(docRoot, absolute);
+  const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative);
   if (escapes) {
     warnings.push(
-      `paths.${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
+      `${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
     );
-    return useFallback();
+    return null;
   }
-  return { relative: toPosix(relative), absolute };
+  return absolute;
 }
-function defaultsFor(docRoot, warnings) {
+function resolveFolderArchitectures(docRoot, raw, warnings) {
+  if (raw === void 0) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const result = [];
+  items.forEach((item, index) => {
+    const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
+    const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
+    if (absolute === null) return;
+    if (path2.basename(absolute) !== ARCHITECTURE_PATH) {
+      warnings.push(
+        `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
+      );
+      return;
+    }
+    if (absolute === root || result.includes(absolute)) return;
+    result.push(absolute);
+  });
+  return result;
+}
+function renamedFolders(docRoot, raw) {
+  if (raw === void 0) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const result = [];
+  for (const item of items) {
+    const absolute = resolveConfiguredPath(docRoot, item, "", []);
+    if (absolute === null) continue;
+    if (path2.basename(absolute) === ARCHITECTURE_PATH) continue;
+    if (!result.includes(absolute)) result.push(absolute);
+  }
+  return result;
+}
+function isFileSafe(target) {
+  try {
+    return fs2.statSync(target).isFile();
+  } catch {
+    return false;
+  }
+}
+function sameFile(a, b) {
+  try {
+    return fs2.realpathSync(a) === fs2.realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+function migrationWarning(docRoot, folders, warnings, renamed = []) {
+  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
+  const rootExists = isFileSafe(root);
+  const parts = [];
+  const candidates = [];
+  if (isFileSafe(legacy) && !folders.includes(legacy) && ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))) {
+    candidates.push(legacy);
+    parts.push(
+      `${LEGACY_ARCHITECTURE_PATH} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002docs/ \u306E\u30D5\u30A9\u30EB\u30C0\u306E\u6587\u66F8\u3068\u3057\u3066\u6B8B\u3059\u306A\u3089 metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u307E\u3059\u3002`
+    );
+  }
+  if (!rootExists) {
+    const listed = [...folders, ...renamed].filter((p) => isFileSafe(p));
+    if (listed.length > 0) {
+      candidates.push(...listed);
+      const names = listed.map((p) => toPosix2(path2.relative(docRoot, p))).join("\u30FB");
+      parts.push(
+        `\u6B63\u672C\u306E ${ARCHITECTURE_PATH} \u304C\u3042\u308A\u307E\u305B\u3093\u3002${names} \u306E\u3046\u3061\u6B63\u672C\u306B\u3059\u308B\u3082\u306E\u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      );
+    }
+  }
+  if (parts.length > 0) warnings.push(parts.join(""));
+  return candidates.map((p) => toPosix2(path2.relative(docRoot, p)));
+}
+function resolveExcludeAgentTypes(source, warnings) {
+  const injection = source?.injection;
+  if (!isPlainObject(injection)) return [];
+  const raw = injection.excludeAgentTypes;
+  if (raw === void 0) return [];
+  if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || v.trim() === "")) {
+    warnings.push(
+      "injection.excludeAgentTypes \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u306E\u914D\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u7121\u8996\u3057\u307E\u3059\u3002"
+    );
+    return [];
+  }
+  return [...new Set(raw.map((v) => v.trim()))];
+}
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
+  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const migrationCandidates = migrationWarning(
+    docRoot,
+    folders,
+    warnings,
+    renamed
+  );
   return {
     docRoot,
-    configPath: path.join(docRoot, CONFIG_FILENAME),
-    configExists: false,
-    architecturePath: path.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH),
-    architectureRelative: DEFAULT_ARCHITECTURE_PATH,
+    configPath,
+    configExists,
+    architecturePath: root,
+    architectureRelative: ARCHITECTURE_PATH,
+    folderArchitecturePaths: folders,
+    migrationCandidates,
+    excludeAgentTypes,
+    protectedPaths: [root, ...folders],
     warnings
   };
+}
+function defaultsFor(docRoot, warnings) {
+  return buildConfig(
+    docRoot,
+    path2.join(docRoot, CONFIG_FILENAME),
+    false,
+    [],
+    warnings
+  );
 }
 function loadConfigInner(startDir) {
   const warnings = [];
   const docRoot = findDocRoot(startDir);
-  const configPath = path.join(docRoot, CONFIG_FILENAME);
+  const configPath = path2.join(docRoot, CONFIG_FILENAME);
   let configExists = false;
   let parsed;
   let parseOk = false;
   try {
-    if (fs.existsSync(configPath)) {
+    if (fs2.existsSync(configPath)) {
       configExists = true;
-      parsed = JSON.parse(fs.readFileSync(configPath, "utf8"));
+      parsed = JSON.parse(fs2.readFileSync(configPath, "utf8"));
       parseOk = true;
     }
   } catch {
@@ -754,21 +1330,21 @@ function loadConfigInner(startDir) {
       "paths \u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u3001\u6587\u66F8\u30D1\u30B9\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
     );
   }
-  const architecture = resolveConfiguredPath(
+  const folders = resolveFolderArchitectures(
     docRoot,
     paths?.architecture,
-    DEFAULT_ARCHITECTURE_PATH,
-    "architecture",
     warnings
   );
-  return {
+  const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
+  return buildConfig(
     docRoot,
     configPath,
     configExists,
-    architecturePath: architecture.absolute,
-    architectureRelative: architecture.relative,
-    warnings
-  };
+    folders,
+    warnings,
+    excludeAgentTypes,
+    renamedFolders(docRoot, paths?.architecture)
+  );
 }
 function loadConfig(startDir) {
   try {
@@ -776,7 +1352,7 @@ function loadConfig(startDir) {
   } catch {
     let docRoot;
     try {
-      docRoot = path.resolve(startDir ?? process.cwd());
+      docRoot = path2.resolve(startDir ?? process.cwd());
     } catch {
       docRoot = startDir ?? ".";
     }
@@ -788,19 +1364,24 @@ function loadConfig(startDir) {
 
 // src/lib/scan.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
-import fs2 from "node:fs";
-import path2 from "node:path";
+import fs3 from "node:fs";
+import path3 from "node:path";
 var ARCHITECTURE_SECTIONS = [
   "\u30B7\u30B9\u30C6\u30E0\u6982\u8981",
   "\u6280\u8853\u30B9\u30BF\u30C3\u30AF",
-  "\u30EC\u30A4\u30E4\u30FC\u69CB\u9020",
-  "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9",
+  "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210",
   "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7",
   "\u30B3\u30DE\u30F3\u30C9\u5B9A\u7FA9",
-  "\u4FDD\u8B77\u30D1\u30B9",
-  "\u30C6\u30B9\u30C8\u65B9\u91DD"
+  "\u30C6\u30B9\u30C8\u65B9\u91DD",
+  "\u7981\u6B62\u4E8B\u9805",
+  "\u5909\u66F4\u6642\u306E\u8FFD\u968F"
 ];
-var LEGACY_ADR_HEADING = "ADR \u4E00\u89A7";
+var LEGACY_SECTIONS = {
+  \u30EC\u30A4\u30E4\u30FC\u69CB\u9020: '## \u30EC\u30A4\u30E4\u30FC\u69CB\u9020 \u306F 0.6.4 \u3067\u5EC3\u6B62\u3057\u305F\u65E7\u898B\u51FA\u3057\u3067\u3059\u3002\u30EC\u30A4\u30E4\u30FC\u3068\u8A31\u3055\u308C\u308B\u4F9D\u5B58\u65B9\u5411\u306F ## \u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210 \u3078\u3001\u7981\u6B62\u3059\u308B\u4F9D\u5B58\u65B9\u5411\u306F ## \u7981\u6B62\u4E8B\u9805 \u3078\u79FB\u3057\u3001\u65E7\u898B\u51FA\u3057\u306F stage-architecture \u306E { "heading": "\u30EC\u30A4\u30E4\u30FC\u69CB\u9020", "remove": true } \u3067\u524A\u9664\u3057\u307E\u3059\u3002',
+  \u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9: '## \u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9 \u306F 0.6.4 \u3067\u5EC3\u6B62\u3057\u305F\u65E7\u898B\u51FA\u3057\u3067\u3059\u3002\u672C\u6587\u3092 ## \u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210 \u3078\u79FB\u3057\u3001\u65E7\u898B\u51FA\u3057\u306F stage-architecture \u306E { "heading": "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9", "remove": true } \u3067\u524A\u9664\u3057\u307E\u3059\u3002',
+  \u4FDD\u8B77\u30D1\u30B9: '## \u4FDD\u8B77\u30D1\u30B9 \u306F 0.6.4 \u3067\u5EC3\u6B62\u3057\u305F\u65E7\u898B\u51FA\u3057\u3067\u3059\u3002\u89E6\u3089\u306A\u3044\u30D1\u30B9\u306F ## \u7981\u6B62\u4E8B\u9805 \u3078\u3001\u5909\u66F4\u306B\u614E\u91CD\u3092\u8981\u3059\u308B\u30D1\u30B9\u306F ## \u5909\u66F4\u6642\u306E\u8FFD\u968F \u3078\u79FB\u3057\u3001\u65E7\u898B\u51FA\u3057\u306F stage-architecture \u306E { "heading": "\u4FDD\u8B77\u30D1\u30B9", "remove": true } \u3067\u524A\u9664\u3057\u307E\u3059\u3002',
+  "ADR \u4E00\u89A7": '## ADR \u4E00\u89A7 \u304C\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002metatron \u306F ADR \u6A5F\u80FD\u3092\u5EC3\u6B62\u3057\u305F\u305F\u3081\u3001\u3053\u306E\u30BB\u30AF\u30B7\u30E7\u30F3\u3092\u7BA1\u7406\u3057\u307E\u305B\u3093\u3002\u672C\u6587\u3092\u6B8B\u3059\u306A\u3089\u5225\u306E\u30D5\u30A1\u30A4\u30EB\u3078\u5199\u3057\u3066\u304B\u3089\u3001stage-architecture \u306E { "heading": "ADR \u4E00\u89A7", "remove": true } \u3067\u524A\u9664\u3067\u304D\u307E\u3059\u3002'
+};
 var EXCLUDED_DIRECTORY_NAMES = /* @__PURE__ */ new Set([
   ".git",
   "node_modules",
@@ -914,14 +1495,14 @@ function compareStrings(a, b) {
 }
 function readTextFile(file) {
   try {
-    return fs2.readFileSync(file, "utf8");
+    return fs3.readFileSync(file, "utf8");
   } catch {
     return null;
   }
 }
 function fileExists(file) {
   try {
-    return fs2.statSync(file).isFile();
+    return fs3.statSync(file).isFile();
   } catch {
     return false;
   }
@@ -1121,7 +1702,7 @@ function isIgnored(ignored, rel, isDirectory) {
   return ignored.has(isDirectory ? `${rel}/` : rel);
 }
 function rootFile(root, ignored, rel) {
-  return ignored.has(rel) ? null : path2.join(root, rel);
+  return ignored.has(rel) ? null : path3.join(root, rel);
 }
 function readRootText(root, ignored, rel) {
   const file = rootFile(root, ignored, rel);
@@ -1159,7 +1740,7 @@ function walkDirectory(state, dir, rel, depth) {
   if (state.truncation.walk) return;
   let dirents;
   try {
-    dirents = fs2.readdirSync(dir, { withFileTypes: true });
+    dirents = fs3.readdirSync(dir, { withFileTypes: true });
   } catch {
     state.unreadable.push(rel === "" ? "." : rel);
     return;
@@ -1177,7 +1758,7 @@ function walkDirectory(state, dir, rel, depth) {
       if (EXCLUDED_DIRECTORY_NAMES.has(dirent.name)) continue;
       if (depth + 1 <= 2) state.dirs.add(childRel);
       pushTree(state, childRel, depth + 1, "directory");
-      walkDirectory(state, path2.join(dir, dirent.name), childRel, depth + 1);
+      walkDirectory(state, path3.join(dir, dirent.name), childRel, depth + 1);
     } else if (dirent.isFile()) {
       recordFile(state, childRel);
       pushTree(state, childRel, depth + 1, "file");
@@ -1427,7 +2008,7 @@ function collectMarkdownFiles(dir, rel, depth, maxDepth, out, limit, ignored) {
   if (depth > maxDepth || out.length >= limit) return;
   let dirents;
   try {
-    dirents = fs2.readdirSync(dir, { withFileTypes: true });
+    dirents = fs3.readdirSync(dir, { withFileTypes: true });
   } catch {
     return;
   }
@@ -1439,7 +2020,7 @@ function collectMarkdownFiles(dir, rel, depth, maxDepth, out, limit, ignored) {
     if (dirent.isDirectory()) {
       if (EXCLUDED_DIRECTORY_NAMES.has(dirent.name)) continue;
       collectMarkdownFiles(
-        path2.join(dir, dirent.name),
+        path3.join(dir, dirent.name),
         childRel,
         depth + 1,
         maxDepth,
@@ -1456,7 +2037,7 @@ function scanDocuments(root, limits, truncation, ignored) {
   const targets = [];
   let rootEntries = [];
   try {
-    rootEntries = fs2.readdirSync(root, { withFileTypes: true });
+    rootEntries = fs3.readdirSync(root, { withFileTypes: true });
   } catch {
     rootEntries = [];
   }
@@ -1467,7 +2048,7 @@ function scanDocuments(root, limits, truncation, ignored) {
     if (lower === "readme.md" || lower === "claude.md")
       targets.push(dirent.name);
   }
-  const docsDir = path2.join(root, "docs");
+  const docsDir = path3.join(root, "docs");
   const docsFiles = [];
   if (!isIgnored(ignored, "docs", true)) {
     collectMarkdownFiles(
@@ -1487,7 +2068,7 @@ function scanDocuments(root, limits, truncation, ignored) {
       truncation.documents = true;
       break;
     }
-    const text = readTextFile(path2.join(root, rel));
+    const text = readTextFile(path3.join(root, rel));
     if (text === null) continue;
     const { headings, truncated } = extractHeadings(
       text,
@@ -1499,7 +2080,7 @@ function scanDocuments(root, limits, truncation, ignored) {
 }
 function scanInner(startDir, options) {
   const limits = { ...DEFAULT_SCAN_LIMITS, ...options.limits };
-  const root = options.root !== void 0 ? path2.resolve(options.root) : findDocRoot(startDir);
+  const root = options.root !== void 0 ? path3.resolve(options.root) : findDocRoot(startDir);
   const warnings = [];
   const truncation = {
     walk: false,
@@ -1607,7 +2188,7 @@ function scan(startDir, options = {}) {
   } catch (error) {
     let root;
     try {
-      root = options.root ?? path2.resolve(startDir ?? process.cwd());
+      root = options.root ?? path3.resolve(startDir ?? process.cwd());
     } catch {
       root = options.root ?? startDir ?? ".";
     }
@@ -1739,14 +2320,14 @@ function pathStateFromRoot(root, relative) {
   for (const segment of relative.split("/")) {
     let names;
     try {
-      names = fs2.readdirSync(current);
+      names = fs3.readdirSync(current);
     } catch {
       return "missing";
     }
     if (!names.includes(segment)) return "missing";
-    current = path2.join(current, segment);
+    current = path3.join(current, segment);
     try {
-      if (fs2.lstatSync(current).isSymbolicLink()) return "link";
+      if (fs3.lstatSync(current).isSymbolicLink()) return "link";
     } catch {
       return "missing";
     }
@@ -1770,8 +2351,7 @@ function segmentMayMatchExcluded(segment) {
   );
   return [...EXCLUDED_DIRECTORY_NAMES].some((name) => re.test(name));
 }
-function diffDirectories(result, body, skipped) {
-  const section = "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9";
+function diffDirectories(result, section, body, skipped) {
   if (body === void 0) return;
   const unlisted = result.tree.filter(
     (entry) => entry.type === "directory" && entry.depth === 1 && !body.includes(entry.path)
@@ -1877,23 +2457,27 @@ function diffArchitectureInner(input) {
       detail: exists ? `## ${heading} \u304C ARCHITECTURE \u306B\u3042\u308A\u307E\u305B\u3093\u3002` : `ARCHITECTURE \u304C\u7121\u3044\u305F\u3081 ## ${heading} \u3082\u3042\u308A\u307E\u305B\u3093\u3002`
     });
   }
-  if (exists && sections.has(LEGACY_ADR_HEADING)) {
+  for (const [heading, detail] of Object.entries(LEGACY_SECTIONS)) {
+    if (!exists || !sections.has(heading)) continue;
     findings.push({
       kind: "legacy_section",
-      section: LEGACY_ADR_HEADING,
-      subject: LEGACY_ADR_HEADING,
-      detail: `## ${LEGACY_ADR_HEADING} \u304C\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002metatron \u306F ADR \u6A5F\u80FD\u3092\u5EC3\u6B62\u3057\u305F\u305F\u3081\u3001\u3053\u306E\u30BB\u30AF\u30B7\u30E7\u30F3\u3092\u7BA1\u7406\u3057\u307E\u305B\u3093\u3002\u672C\u6587\u3092\u6B8B\u3059\u306A\u3089\u5225\u306E\u30D5\u30A1\u30A4\u30EB\u3078\u5199\u3057\u3066\u304B\u3089\u3001stage-architecture \u306E { "heading": "${LEGACY_ADR_HEADING}", "remove": true } \u3067\u524A\u9664\u3067\u304D\u307E\u3059\u3002`
+      section: heading,
+      subject: heading,
+      detail
     });
   }
   const sources = collectSources(input.scan, skipped);
   skipped.push(
     "\u6280\u8853\u30B9\u30BF\u30C3\u30AF / \u30B3\u30DE\u30F3\u30C9\u5B9A\u7FA9\u306E\u7A81\u304D\u5408\u308F\u305B: \u8981\u7D04\u3068\u3057\u3066\u66F8\u304F\u7BC0\u306E\u305F\u3081\u6A5F\u68B0\u7684\u306B\u306F\u691C\u51FA\u3057\u307E\u305B\u3093\u3002\u66F8\u304B\u308C\u305F\u6280\u8853\u3068\u30B3\u30DE\u30F3\u30C9\u304C sources \u306B\u6B8B\u3063\u3066\u3044\u308B\u304B\u3092\u8AAD\u3093\u3067\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002"
   );
-  diffDirectories(input.scan, sections.get("\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9"), skipped);
-  diffDomains(input.scan, input.domains, findings, skipped);
-  skipped.push(
-    "\u4FDD\u8B77\u30D1\u30B9\u306E\u4E0D\u6574\u5408: Raguel \u306E\u8A2D\u5B9A\u306E\u89E3\u6790\u3092\u4F34\u3046\u305F\u3081\u3001\u3053\u306E\u95A2\u6570\u3067\u306F\u691C\u51FA\u3057\u307E\u305B\u3093\u3002"
+  const directorySection = sections.has("\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210") ? "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210" : "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9";
+  diffDirectories(
+    input.scan,
+    directorySection,
+    sections.get(directorySection),
+    skipped
   );
+  diffDomains(input.scan, input.domains, findings, skipped);
   findings.sort(
     (a, b) => FINDING_ORDER[a.kind] - FINDING_ORDER[b.kind] || compareStrings(a.subject, b.subject)
   );
@@ -1914,39 +2498,39 @@ function diffArchitecture(input) {
 }
 
 // src/cli/input.ts
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 
 // src/lib/staging.ts
 import crypto2 from "node:crypto";
-import fs4 from "node:fs";
+import fs5 from "node:fs";
 import os from "node:os";
-import path4 from "node:path";
+import path5 from "node:path";
 
 // src/lib/atomic-write.ts
 import crypto from "node:crypto";
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs4 from "node:fs";
+import path4 from "node:path";
 var MAX_LINK_HOPS = 40;
 function errnoCode(error) {
   return error?.code;
 }
 function resolveWriteTarget(target) {
   try {
-    return fs3.realpathSync(target);
+    return fs4.realpathSync(target);
   } catch (error) {
     if (errnoCode(error) !== "ENOENT") throw error;
   }
-  let current = path3.resolve(target);
+  let current = path4.resolve(target);
   for (let hop = 0; hop < MAX_LINK_HOPS; hop++) {
     let link;
     try {
-      link = fs3.readlinkSync(current);
+      link = fs4.readlinkSync(current);
     } catch (error) {
       const code = errnoCode(error);
       if (code === "ENOENT" || code === "EINVAL") return current;
       throw error;
     }
-    current = path3.resolve(path3.dirname(current), link);
+    current = path4.resolve(path4.dirname(current), link);
   }
   const err = new Error(
     `ELOOP: too many symbolic links encountered, '${target}'`
@@ -1956,7 +2540,7 @@ function resolveWriteTarget(target) {
 }
 function existingMode(filePath) {
   try {
-    return fs3.statSync(filePath).mode & 4095;
+    return fs4.statSync(filePath).mode & 4095;
   } catch (error) {
     if (errnoCode(error) === "ENOENT") return null;
     throw error;
@@ -1964,16 +2548,16 @@ function existingMode(filePath) {
 }
 function writeFileAtomic(target, data) {
   const dest = resolveWriteTarget(target);
-  fs3.mkdirSync(path3.dirname(dest), { recursive: true });
+  fs4.mkdirSync(path4.dirname(dest), { recursive: true });
   const mode = existingMode(dest);
   const tmp = `${dest}.tmp-${crypto.randomUUID()}`;
   try {
-    fs3.writeFileSync(tmp, data);
-    if (mode !== null) fs3.chmodSync(tmp, mode);
-    fs3.renameSync(tmp, dest);
+    fs4.writeFileSync(tmp, data);
+    if (mode !== null) fs4.chmodSync(tmp, mode);
+    fs4.renameSync(tmp, dest);
   } catch (error) {
     try {
-      fs3.rmSync(tmp, { force: true });
+      fs4.rmSync(tmp, { force: true });
     } catch {
     }
     throw error;
@@ -1993,7 +2577,7 @@ function hashContent(content) {
 }
 function hashFileOrNull(filePath) {
   try {
-    return hashBuffer(fs4.readFileSync(filePath));
+    return hashBuffer(fs5.readFileSync(filePath));
   } catch {
     return null;
   }
@@ -2001,22 +2585,22 @@ function hashFileOrNull(filePath) {
 function projectKey(projectRoot) {
   let resolved;
   try {
-    resolved = path4.resolve(projectRoot);
+    resolved = path5.resolve(projectRoot);
   } catch {
     resolved = projectRoot;
   }
   let real = resolved;
   try {
-    real = fs4.realpathSync(resolved);
+    real = fs5.realpathSync(resolved);
   } catch {
   }
-  return hashContent(real.split(path4.sep).join("/")).slice(0, 16);
+  return hashContent(real.split(path5.sep).join("/")).slice(0, 16);
 }
 function stagingRootDir() {
-  return path4.join(os.tmpdir(), STAGING_DIR_NAME);
+  return path5.join(os.tmpdir(), STAGING_DIR_NAME);
 }
 function stagingDirFor(projectRoot) {
-  return path4.join(stagingRootDir(), projectKey(projectRoot));
+  return path5.join(stagingRootDir(), projectKey(projectRoot));
 }
 var STAGING_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 function isSafeStagingId(stagingId) {
@@ -2024,12 +2608,12 @@ function isSafeStagingId(stagingId) {
 }
 function stagingRecordPath(projectRoot, stagingId) {
   if (!isSafeStagingId(stagingId)) return null;
-  return path4.join(stagingDirFor(projectRoot), `${stagingId}.json`);
+  return path5.join(stagingDirFor(projectRoot), `${stagingId}.json`);
 }
 function isInside(root, target) {
-  const rel = path4.relative(root, target);
+  const rel = path5.relative(root, target);
   if (rel === "" || rel === "..") return false;
-  return !rel.startsWith(`..${path4.sep}`) && !path4.isAbsolute(rel);
+  return !rel.startsWith(`..${path5.sep}`) && !path5.isAbsolute(rel);
 }
 function isPlainObject3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -2091,24 +2675,24 @@ function loadRecord(projectRoot, stagingId) {
   const recordPath = stagingRecordPath(projectRoot, stagingId);
   if (recordPath === null) return null;
   try {
-    const text = fs4.readFileSync(recordPath, "utf8");
+    const text = fs5.readFileSync(recordPath, "utf8");
     return parseRecord(JSON.parse(text), stagingId);
   } catch {
     return null;
   }
 }
 function writeRecord(recordPath, record) {
-  const dir = path4.dirname(recordPath);
-  fs4.mkdirSync(dir, { recursive: true });
+  const dir = path5.dirname(recordPath);
+  fs5.mkdirSync(dir, { recursive: true });
   const tmpPath = `${recordPath}.tmp-${crypto2.randomUUID()}`;
   const body = `${JSON.stringify(record, null, 2)}
 `;
-  fs4.writeFileSync(tmpPath, body, { encoding: "utf8", mode: 384 });
+  fs5.writeFileSync(tmpPath, body, { encoding: "utf8", mode: 384 });
   try {
-    fs4.renameSync(tmpPath, recordPath);
+    fs5.renameSync(tmpPath, recordPath);
   } catch (err) {
     try {
-      fs4.rmSync(tmpPath, { force: true });
+      fs5.rmSync(tmpPath, { force: true });
     } catch {
     }
     throw err;
@@ -2119,8 +2703,8 @@ function createStaging(input) {
   if (errors.length > 0) {
     return { ok: false, error: "invalid", reasons: [...errors] };
   }
-  const projectRoot = path4.resolve(input.projectRoot);
-  const targetPath = path4.resolve(projectRoot, input.targetPath);
+  const projectRoot = path5.resolve(input.projectRoot);
+  const targetPath = path5.resolve(projectRoot, input.targetPath);
   if (!isInside(projectRoot, targetPath)) {
     return {
       ok: false,
@@ -2146,7 +2730,7 @@ function createStaging(input) {
     usedAt: null,
     meta: input.meta ?? {}
   };
-  const recordPath = path4.join(stagingDirFor(projectRoot), `${stagingId}.json`);
+  const recordPath = path5.join(stagingDirFor(projectRoot), `${stagingId}.json`);
   try {
     writeRecord(recordPath, { ...draft, recordHash: computeRecordHash(draft) });
   } catch (err) {
@@ -2185,7 +2769,7 @@ function readStaging(projectRoot, stagingId) {
   return { ok: true, record };
 }
 function commitStaging(input) {
-  const projectRoot = path4.resolve(input.projectRoot);
+  const projectRoot = path5.resolve(input.projectRoot);
   const now = input.now ?? Date.now();
   const record = loadRecord(projectRoot, input.stagingId);
   if (record === null) {
@@ -2347,7 +2931,7 @@ function messageOf(error) {
 function readStdinSync() {
   if (process.stdin.isTTY === true) return null;
   try {
-    return fs5.readFileSync(0, "utf8");
+    return fs6.readFileSync(0, "utf8");
   } catch {
     return null;
   }
@@ -2359,7 +2943,7 @@ function loadInputJson(flags) {
   if (inputPath !== void 0) {
     source = inputPath;
     try {
-      raw = fs5.readFileSync(inputPath, "utf8");
+      raw = fs6.readFileSync(inputPath, "utf8");
     } catch (error) {
       return {
         ok: false,
@@ -2394,7 +2978,7 @@ function isPlainObject4(value) {
 }
 function readDocument(filePath) {
   try {
-    const buf = fs5.readFileSync(filePath);
+    const buf = fs6.readFileSync(filePath);
     return {
       path: filePath,
       exists: true,
@@ -2411,11 +2995,67 @@ function readDocument(filePath) {
   }
 }
 
+// src/cli/target.ts
+import path6 from "node:path";
+function relativeOf(docRoot, p) {
+  return path6.relative(docRoot, p).split(path6.sep).join("/");
+}
+function acceptedTargets(config) {
+  return [
+    config.architectureRelative,
+    ...config.folderArchitecturePaths.map((p) => relativeOf(config.docRoot, p))
+  ];
+}
+function resolveTarget(config, flags) {
+  const root = {
+    path: config.architecturePath,
+    relative: config.architectureRelative,
+    baseDir: config.docRoot
+  };
+  if (flags.architecture === void 0) return { ok: true, target: root };
+  const raw = stringFlag(flags, "architecture")?.trim() ?? "";
+  const accepted = acceptedTargets(config).join(" / ");
+  if (raw === "" || path6.isAbsolute(raw)) {
+    return {
+      ok: false,
+      message: `--architecture \u306B\u306F docRoot \u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u53D7\u3051\u4ED8\u3051\u308B\u6587\u66F8: ${accepted}`
+    };
+  }
+  const resolved = path6.resolve(config.docRoot, raw);
+  if (resolved === config.architecturePath) return { ok: true, target: root };
+  if (config.folderArchitecturePaths.includes(resolved)) {
+    return {
+      ok: true,
+      target: {
+        path: resolved,
+        relative: relativeOf(config.docRoot, resolved),
+        baseDir: path6.dirname(resolved)
+      }
+    };
+  }
+  return {
+    ok: false,
+    message: `${raw} \u306F metatron \u306E\u5BFE\u8C61\u306E\u6587\u66F8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u53D7\u3051\u4ED8\u3051\u308B\u6587\u66F8: ${accepted}(\u30D5\u30A9\u30EB\u30C0\u306E\u6587\u66F8\u306F metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u308B)`
+  };
+}
+
 // src/cli/analysis.ts
 function runScan(ctx) {
   const command = "scan";
   try {
-    const result = scan(ctx.cwd);
+    let root;
+    if (ctx.flags.architecture !== void 0) {
+      const config = loadConfig(ctx.cwd);
+      const resolved = resolveTarget(config, ctx.flags);
+      if (!resolved.ok) {
+        emitReadFailure(command, "unknown_architecture", resolved.message, {
+          warnings: config.warnings
+        });
+        return;
+      }
+      root = resolved.target.baseDir;
+    }
+    const result = scan(ctx.cwd, root === void 0 ? {} : { root });
     noteWarnings(result.warnings);
     emitResult(command, { ok: true, ...result });
   } catch (error) {
@@ -2426,14 +3066,22 @@ function runDiffArchitecture(ctx) {
   const command = "diff-architecture";
   try {
     const config = loadConfig(ctx.cwd);
-    const file = readDocument(config.architecturePath);
+    const resolved = resolveTarget(config, ctx.flags);
+    if (!resolved.ok) {
+      emitReadFailure(command, "unknown_architecture", resolved.message, {
+        warnings: config.warnings
+      });
+      return;
+    }
+    const { target } = resolved;
+    const file = readDocument(target.path);
     const doc = parseArchitectureForRead(file.text);
     const domains = extractDomains(file.text);
     const sections = doc.sections.map((section) => ({
       heading: section.heading,
       body: section.body
     }));
-    const scanned = scan(ctx.cwd);
+    const scanned = scan(ctx.cwd, { root: target.baseDir });
     const result = diffArchitecture({
       scan: scanned,
       sections,
@@ -2453,7 +3101,7 @@ function runDiffArchitecture(ctx) {
       ok: true,
       root: scanned.root,
       architecture: {
-        path: config.architecturePath,
+        path: target.path,
         exists: file.exists,
         headings: doc.sections.map((s) => s.heading)
       },
@@ -2472,169 +3120,58 @@ function runDiffArchitecture(ctx) {
   }
 }
 
-// src/cli/claude-md.ts
-import fs7 from "node:fs";
-
-// src/lib/claude-md.ts
-import fs6 from "node:fs";
-import path5 from "node:path";
-var CLAUDE_MD_CANDIDATES = ["CLAUDE.md", ".claude/CLAUDE.md"];
-function readOrNull(filePath) {
-  try {
-    return fs6.readFileSync(filePath, "utf8");
-  } catch {
-    return null;
-  }
+// src/cli/check.ts
+var EXIT_VIOLATIONS = 1;
+var EXIT_CHECK_UNUSABLE = 2;
+var EXIT_INTERNAL = 3;
+function fail(error, message, warnings) {
+  emitResult("check", { ok: false, error, message, warnings });
+  noteWarnings(warnings);
+  note(message);
+  process.exitCode = EXIT_CHECK_UNUSABLE;
 }
-function isMentionablePath(rel) {
-  return rel !== "" && ![...rel].some((c) => {
-    const code = c.charCodeAt(0);
-    return /\s/.test(c) || code < 32 || code === 127;
-  });
-}
-function mentions(text) {
-  const found = /* @__PURE__ */ new Set();
-  const withoutComments = text.replace(/^\uFEFF/, "").replace(/`[^`\n]*`|<!--[\s\S]*?-->/g, (m) => m[0] === "`" ? m : " ");
-  let fence = null;
-  for (const line of withoutComments.split(/\r?\n/)) {
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (marker) {
-      const char = marker[1][0];
-      const length = marker[1].length;
-      if (fence === null) fence = { char, length };
-      else if (char === fence.char && length >= fence.length && line.trim() === marker[1])
-        fence = null;
-      continue;
-    }
-    if (fence !== null) continue;
-    const outsideCode = line.replace(/`[^`]*`/g, " ");
-    for (const match of outsideCode.matchAll(/(?:^|\s)@(\S+)/g)) {
-      const token = match[1].replace(/[.,;:)\]、。」]+$/, "");
-      if (token !== "") found.add(path5.posix.normalize(token));
-    }
-  }
-  return found;
-}
-function existingMentions(docRoot) {
-  const existing = /* @__PURE__ */ new Set();
-  for (const rel of CLAUDE_MD_CANDIDATES) {
-    const text = readOrNull(path5.join(docRoot, rel));
-    if (text === null) continue;
-    for (const m of mentions(text)) {
-      existing.add(
-        rel === "CLAUDE.md" ? m : path5.posix.normalize(`.claude/${m}`)
-      );
-    }
-  }
-  return existing;
-}
-function linkClaudeMd(docRoot, relatives) {
-  const unsafe = relatives.find((rel) => !isMentionablePath(rel));
-  if (unsafe !== void 0) {
-    throw new Error(
-      `\u7A7A\u767D\u304B\u5236\u5FA1\u6587\u5B57\u3092\u542B\u3080\u30D1\u30B9\u306F @\u30E1\u30F3\u30B7\u30E7\u30F3\u306B\u3067\u304D\u307E\u305B\u3093: ${JSON.stringify(unsafe)}`
-    );
-  }
-  const rootText = readOrNull(path5.join(docRoot, "CLAUDE.md"));
-  const dotText = readOrNull(path5.join(docRoot, ".claude/CLAUDE.md"));
-  const useDot = rootText === null && dotText !== null;
-  const target = path5.join(docRoot, useDot ? ".claude/CLAUDE.md" : "CLAUDE.md");
-  const created = (useDot ? dotText : rootText) === null;
-  const current = (useDot ? dotText : rootText) ?? "";
-  const existing = existingMentions(docRoot);
-  const present = relatives.filter((rel) => existing.has(rel));
-  const added = relatives.filter((rel) => !existing.has(rel));
-  if (added.length === 0) {
-    return { path: target, added, present, created: false };
-  }
-  const eol = current.includes("\r\n") ? "\r\n" : "\n";
-  const lines = added.map((rel) => `@${useDot ? `../${rel}` : rel}`);
-  const body = current.replace(/\s*$/, "");
-  const separator = body === "" ? "" : `${eol}${eol}`;
-  writeFileAtomic(target, `${body}${separator}${lines.join(eol)}${eol}`);
-  return { path: target, added, present, created };
-}
-
-// src/cli/claude-md.ts
-function hasContent(filePath) {
-  try {
-    return fs7.readFileSync(filePath, "utf8").trim() !== "";
-  } catch {
-    return false;
-  }
-}
-function runLinkClaudeMd(ctx) {
-  const command = "link-claude-md";
+function runCheck(ctx) {
   const config = loadConfig(ctx.cwd);
-  noteWarnings(config.warnings);
-  if (!hasContent(config.architecturePath)) {
-    emitWriteFailure(
-      command,
-      "architecture_missing",
-      `${config.architectureRelative} \u304C\u307E\u3060\u7121\u3044\u305F\u3081\u8FFD\u8A18\u3057\u307E\u305B\u3093\u3002\u5148\u306B ARCHITECTURE \u3092\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-    );
+  const resolved = resolveTarget(config, ctx.flags);
+  if (!resolved.ok) {
+    fail("unknown_architecture", resolved.message, [...config.warnings]);
     return;
   }
-  const candidates = [config.architectureRelative];
-  const relatives = candidates.filter(isMentionablePath);
-  const skipped = candidates.filter((rel) => !isMentionablePath(rel));
-  let configCreated = false;
-  let result;
-  try {
-    configCreated = createConfigIfMissing(config.configPath);
-    result = linkClaudeMd(config.docRoot, relatives);
-  } catch (error) {
-    let configRemoveError;
-    if (configCreated) {
-      try {
-        fs7.rmSync(config.configPath, { force: true });
-        configCreated = false;
-      } catch (removeError) {
-        configRemoveError = messageOf(removeError);
-      }
-    }
-    emitWriteFailure(command, "write_failed", messageOf(error), {
-      written: configCreated,
-      configCreated,
-      ...configRemoveError === void 0 ? {} : {
-        configRemoveFailed: true,
-        configRemoveError: `\u4F5C\u3063\u305F\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB ${config.configPath} \u3092\u6D88\u305B\u307E\u305B\u3093\u3067\u3057\u305F: ${configRemoveError}`
-      }
-    });
+  const { target } = resolved;
+  const file = readDocument(target.path);
+  const warnings = [...config.warnings, ...file.warnings];
+  if (!file.exists) {
+    fail("architecture_missing", `${target.path} \u304C\u3042\u308A\u307E\u305B\u3093\u3002`, warnings);
     return;
   }
-  emitResult(command, {
-    ok: true,
-    written: result.added.length > 0 || configCreated,
-    ...result,
-    skipped,
-    configPath: config.configPath,
-    configCreated,
-    warnings: config.warnings
+  const parsed = extractChecks(file.text);
+  warnings.push(...parsed.warnings);
+  if (!parsed.ok) {
+    fail(parsed.reason, parsed.message, warnings);
+    return;
+  }
+  const result = runChecks(target.baseDir, parsed.checks);
+  if (!result.ok) {
+    fail(result.reason, result.message, warnings);
+    return;
+  }
+  emitResult("check", {
+    ok: result.violations.length === 0,
+    violations: result.violations,
+    checked: result.checked,
+    skipped: result.skipped,
+    warnings
   });
-}
-function createConfigIfMissing(configPath) {
-  let fd;
-  try {
-    fd = fs7.openSync(configPath, "wx");
-  } catch (error) {
-    if (error.code === "EEXIST") return false;
-    throw error;
+  noteWarnings(warnings);
+  for (const v of result.violations) {
+    note(`${v.file}:${String(v.line)}: ${v.message}(${v.specifier})`);
   }
-  try {
-    fs7.writeFileSync(fd, '{\n  "version": 1\n}\n');
-  } catch (error) {
-    fs7.closeSync(fd);
-    fs7.rmSync(configPath, { force: true });
-    throw error;
-  }
-  fs7.closeSync(fd);
-  return true;
+  if (result.violations.length > 0) process.exitCode = EXIT_VIOLATIONS;
 }
 
 // src/lib/file-lock.ts
-import fs8 from "node:fs";
-import path6 from "node:path";
+import fs7 from "node:fs";
+import path7 from "node:path";
 var LOCK_RETRY_INTERVAL_MS = 50;
 var LOCK_MAX_RETRIES = 20;
 var LOCK_STALE_MS = 6e4;
@@ -2657,12 +3194,12 @@ function errnoCode2(error) {
 }
 function tryCreateLock(lockPath) {
   try {
-    const fd = fs8.openSync(lockPath, "wx");
+    const fd = fs7.openSync(lockPath, "wx");
     try {
-      fs8.writeSync(fd, `${process.pid} ${(/* @__PURE__ */ new Date()).toISOString()}
+      fs7.writeSync(fd, `${process.pid} ${(/* @__PURE__ */ new Date()).toISOString()}
 `);
     } finally {
-      fs8.closeSync(fd);
+      fs7.closeSync(fd);
     }
     return true;
   } catch (error) {
@@ -2672,7 +3209,7 @@ function tryCreateLock(lockPath) {
 }
 function statMtimeMs(lockPath) {
   try {
-    return fs8.statSync(lockPath).mtimeMs;
+    return fs7.statSync(lockPath).mtimeMs;
   } catch {
     return null;
   }
@@ -2682,7 +3219,7 @@ function tryStealStaleLock(lockPath) {
   if (mtimeMs === null) return tryCreateLock(lockPath);
   if (Date.now() - mtimeMs <= LOCK_STALE_MS) return false;
   try {
-    fs8.unlinkSync(lockPath);
+    fs7.unlinkSync(lockPath);
   } catch (error) {
     if (errnoCode2(error) !== "ENOENT") return false;
   }
@@ -2691,7 +3228,7 @@ function tryStealStaleLock(lockPath) {
 function withFileLock(targetPath, fn) {
   const lockPath = lockPathFor(targetPath);
   try {
-    fs8.mkdirSync(path6.dirname(lockPath), { recursive: true });
+    fs7.mkdirSync(path7.dirname(lockPath), { recursive: true });
   } catch {
   }
   let acquired = tryCreateLock(lockPath);
@@ -2713,7 +3250,7 @@ function withFileLock(targetPath, fn) {
     return fn();
   } finally {
     try {
-      fs8.rmSync(lockPath, { force: true });
+      fs7.rmSync(lockPath, { force: true });
     } catch {
     }
   }
@@ -2734,6 +3271,17 @@ function runCommit(ctx, spec) {
     return;
   }
   const config = loadConfig(ctx.cwd);
+  const requested = ctx.flags.architecture === void 0 ? null : resolveTarget(config, ctx.flags);
+  if (requested !== null && !requested.ok) {
+    emitWriteFailure(
+      command,
+      "unknown_architecture",
+      requested.message,
+      { written: false, stagingId: stagingId.trim() },
+      EXIT_USAGE
+    );
+    return;
+  }
   const found = readStaging(config.docRoot, stagingId.trim());
   if (!found.ok) {
     emitWriteFailure(command, found.error, found.reason, {
@@ -2743,6 +3291,16 @@ function runCommit(ctx, spec) {
     return;
   }
   const targetPath = found.record.targetPath;
+  if (requested !== null && requested.target.path !== targetPath) {
+    emitWriteFailure(
+      command,
+      "architecture_mismatch",
+      `staging ${stagingId.trim()} \u306E\u66F8\u304D\u8FBC\u307F\u5148\u306F ${targetPath} \u3067\u3001--architecture \u306E ${requested.target.relative} \u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002`,
+      { written: false, stagingId: stagingId.trim(), path: targetPath },
+      EXIT_USAGE
+    );
+    return;
+  }
   let result;
   try {
     result = withFileLock(
@@ -2795,14 +3353,225 @@ function runCommitArchitecture(ctx) {
   });
 }
 
+// src/cli/config-file.ts
+import fs8 from "node:fs";
+import path8 from "node:path";
+function runInitConfig(ctx) {
+  const command = "init-config";
+  const config = loadConfig(ctx.cwd);
+  noteWarnings(config.warnings);
+  let configCreated;
+  try {
+    configCreated = createConfigIfMissing(config.configPath);
+  } catch (error) {
+    emitWriteFailure(command, "write_failed", messageOf(error), {
+      written: false
+    });
+    return;
+  }
+  emitResult(command, {
+    ok: true,
+    written: configCreated,
+    configPath: config.configPath,
+    configCreated,
+    warnings: config.warnings
+  });
+}
+function createConfigIfMissing(configPath) {
+  let fd;
+  try {
+    fd = fs8.openSync(configPath, "wx");
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    if (fs8.existsSync(configPath)) return false;
+    throw new Error(
+      `${configPath} \u306B\u8AAD\u3081\u306A\u3044\u3082\u306E(\u5207\u308C\u305F symlink \u306A\u3069)\u304C\u3042\u308B\u305F\u3081\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3092\u4F5C\u308C\u307E\u305B\u3093\u3002`
+    );
+  }
+  try {
+    fs8.writeFileSync(fd, '{\n  "version": 1\n}\n');
+  } catch (error) {
+    try {
+      fs8.closeSync(fd);
+    } catch {
+    }
+    fs8.rmSync(configPath, { force: true });
+    throw error;
+  }
+  fs8.closeSync(fd);
+  return true;
+}
+function toPosix3(value) {
+  return value.split(path8.sep).join("/");
+}
+function indentOf(raw) {
+  const match = /\n([ \t]+)"/.exec(raw);
+  if (match === null) return 2;
+  return match[1].startsWith("	") ? "	" : match[1].length;
+}
+function withoutFolder(raw, docRoot, target) {
+  const parsed = JSON.parse(raw);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    return null;
+  if (parsed.version !== void 0 && parsed.version !== 1) return null;
+  const paths = parsed.paths;
+  if (typeof paths !== "object" || paths === null || Array.isArray(paths))
+    return null;
+  const value = paths.architecture;
+  const matches = (item) => typeof item === "string" && path8.resolve(docRoot, item.replace(/\\/g, "/")) === target;
+  if (typeof value === "string") {
+    if (!matches(value)) return null;
+    delete paths.architecture;
+  } else if (Array.isArray(value)) {
+    const rest = value.filter((item) => !matches(item));
+    if (rest.length === value.length) return null;
+    if (rest.length === 0) delete paths.architecture;
+    else paths.architecture = rest;
+  } else {
+    return null;
+  }
+  if (Object.keys(paths).length === 0) delete parsed.paths;
+  return `${JSON.stringify(parsed, null, indentOf(raw))}
+`;
+}
+function insideRoot(source, docRoot) {
+  try {
+    const real = fs8.realpathSync(source);
+    const root = fs8.realpathSync(docRoot);
+    const relative = path8.relative(root, real);
+    return fs8.statSync(real).isFile() && relative !== "" && !relative.startsWith(`..${path8.sep}`) && relative !== ".." && !path8.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
+function runMoveArchitecture(ctx) {
+  const command = "move-architecture";
+  const config = loadConfig(ctx.cwd);
+  const from = stringFlag(ctx.flags, "from");
+  if (from === void 0) {
+    noteWarnings(config.warnings);
+    emitWriteFailure(
+      command,
+      "invalid_option",
+      "--from <\u76F8\u5BFE\u30D1\u30B9> \u304C\u5FC5\u8981\u3067\u3059\u3002",
+      {},
+      EXIT_USAGE
+    );
+    return;
+  }
+  const fromRelative = toPosix3(
+    path8.relative(config.docRoot, path8.resolve(config.docRoot, from))
+  );
+  if (!config.migrationCandidates.includes(fromRelative)) {
+    noteWarnings(config.warnings);
+    emitWriteFailure(
+      command,
+      "not_a_candidate",
+      `${fromRelative} \u306F\u79FB\u52D5\u306E\u5019\u88DC\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u5019\u88DC: ${config.migrationCandidates.join("\u30FB") || "\u7121\u3057"}`,
+      { written: false, candidates: config.migrationCandidates }
+    );
+    return;
+  }
+  if (fs8.existsSync(config.architecturePath)) {
+    noteWarnings(config.warnings);
+    emitWriteFailure(
+      command,
+      "architecture_exists",
+      `${config.architectureRelative} \u304C\u65E2\u306B\u3042\u308A\u307E\u3059\u3002\u4E2D\u8EAB\u3092\u7A81\u304D\u5408\u308F\u305B\u3066 1 \u3064\u306B\u307E\u3068\u3081\u3066\u304B\u3089\u3001\u79FB\u52D5\u306E\u5143\u3092\u6D88\u3057\u3066\u304F\u3060\u3055\u3044\u3002`,
+      { written: false }
+    );
+    return;
+  }
+  const source = path8.resolve(config.docRoot, fromRelative);
+  if (!insideRoot(source, config.docRoot)) {
+    noteWarnings(config.warnings);
+    emitWriteFailure(
+      command,
+      "source_outside_root",
+      `${fromRelative} \u306E\u5B9F\u4F53\u304C\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u4E2D\u8EAB\u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u624B\u3067 ${config.architectureRelative} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`,
+      { written: false }
+    );
+    return;
+  }
+  let nextConfig = null;
+  try {
+    if (fs8.existsSync(config.configPath)) {
+      nextConfig = withoutFolder(
+        fs8.readFileSync(config.configPath, "utf8"),
+        config.docRoot,
+        source
+      );
+    }
+  } catch {
+    nextConfig = null;
+  }
+  try {
+    fs8.copyFileSync(source, config.architecturePath, fs8.constants.COPYFILE_EXCL);
+  } catch (error) {
+    if (error.code !== "EEXIST") {
+      try {
+        fs8.rmSync(config.architecturePath, { force: true });
+      } catch {
+      }
+    }
+    noteWarnings(config.warnings);
+    emitWriteFailure(command, "write_failed", messageOf(error), {
+      written: false
+    });
+    return;
+  }
+  try {
+    fs8.unlinkSync(source);
+  } catch (error) {
+    emitWriteFailure(
+      command,
+      "source_remove_failed",
+      `\u6587\u66F8\u306F ${config.architectureRelative} \u3078\u5199\u3057\u307E\u3057\u305F\u304C\u3001\u5143\u306E ${fromRelative} \u3092\u6D88\u305B\u307E\u305B\u3093\u3067\u3057\u305F: ${messageOf(error)}`,
+      { written: true, from: fromRelative, to: config.architectureRelative }
+    );
+    return;
+  }
+  let configUpdated = false;
+  if (nextConfig !== null) {
+    try {
+      writeFileAtomic(config.configPath, nextConfig);
+      configUpdated = true;
+    } catch (error) {
+      emitWriteFailure(
+        command,
+        "config_write_failed",
+        `\u6587\u66F8\u306F ${config.architectureRelative} \u3078\u79FB\u3057\u307E\u3057\u305F\u304C\u3001${config.configPath} \u306E paths.architecture \u304B\u3089 ${fromRelative} \u3092\u5916\u305B\u307E\u305B\u3093\u3067\u3057\u305F: ${messageOf(error)}`,
+        { written: true, from: fromRelative, to: config.architectureRelative }
+      );
+      return;
+    }
+  }
+  const after = loadConfig(ctx.cwd);
+  noteWarnings(after.warnings);
+  const stillListed = after.folderArchitecturePaths.includes(source);
+  emitResult(command, {
+    ok: true,
+    written: true,
+    from: fromRelative,
+    to: config.architectureRelative,
+    configUpdated,
+    stillListed,
+    warnings: after.warnings
+  });
+}
+
+// src/cli/get.ts
+import fs9 from "node:fs";
+import path10 from "node:path";
+
 // src/cli/paths.ts
-import path7 from "node:path";
+import path9 from "node:path";
 import { fileURLToPath } from "node:url";
 function metatronCliPath() {
   const here = fileURLToPath(import.meta.url);
-  if (path7.basename(here) === "metatron.mjs") return here;
-  const pluginRoot = path7.resolve(path7.dirname(here), "..", "..");
-  return path7.join(pluginRoot, "scripts", "metatron.mjs");
+  if (path9.basename(here) === "metatron.mjs") return here;
+  const pluginRoot = path9.resolve(path9.dirname(here), "..", "..");
+  return path9.join(pluginRoot, "scripts", "metatron.mjs");
 }
 function commandLine(args) {
   return `node ${metatronCliPath()} ${args}`;
@@ -2819,22 +3588,34 @@ var USAGE_LINES = [
   "",
   "\u8AAD\u307F\u53D6\u308A(\u5E38\u306B exit 0):",
   "  get config",
-  "  get architecture [--section <\u898B\u51FA\u3057>]",
-  "  get domains",
-  "  scan",
-  "  diff-architecture",
+  "  get architecture [--section <\u898B\u51FA\u3057>] [--architecture <path>]",
+  "  get domains [--architecture <path>]",
+  "  scan [--architecture <path>]",
+  "  diff-architecture [--architecture <path>]",
   "",
   "\u6BB5\u968E(\u62D2\u5426\u306F\u975E 0):",
-  "  stage-architecture --input <path>",
+  "  stage-architecture --input <path> [--architecture <path>]",
   "",
   "\u66F8\u304D\u8FBC\u307F(\u62D2\u5426\u30FB\u5931\u6557\u306F\u975E 0):",
-  "  commit-architecture --staging-id <id>",
-  "  link-claude-md"
+  "  commit-architecture --staging-id <id> [--architecture <path>]",
+  "  init-config",
+  "  move-architecture --from <path>",
+  "",
+  "\u691C\u67FB(\u9055\u53CD 1\u3001\u5B9A\u7FA9\u3084\u8D70\u67FB\u306E\u554F\u984C 2\u3001\u5185\u90E8\u30A8\u30E9\u30FC 3):",
+  "  check [--architecture <path>]"
 ];
 
 // src/cli/get.ts
 function configOf(cwd) {
   return loadConfig(cwd);
+}
+function targetOf(command, config, ctx) {
+  const result = resolveTarget(config, ctx.flags);
+  if (result.ok) return result.target;
+  emitReadFailure(command, "unknown_architecture", result.message, {
+    warnings: config.warnings
+  });
+  return null;
 }
 function runGetConfig(ctx) {
   const command = "get config";
@@ -2852,11 +3633,19 @@ function runGetConfig(ctx) {
       relative: config.architectureRelative,
       exists: architecture.exists
     },
+    // 移動を促す警告の候補。move-architecture --from に渡す。
+    migrationCandidates: config.migrationCandidates,
+    // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
+    folderArchitectures: config.folderArchitecturePaths.map((p) => ({
+      relative: path10.relative(config.docRoot, p).split(path10.sep).join("/"),
+      exists: fs9.existsSync(p)
+    })),
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),
       commitArchitecture: commandLine("commit-architecture --staging-id <id>"),
-      linkClaudeMd: commandLine("link-claude-md")
+      initConfig: commandLine("init-config"),
+      moveArchitecture: commandLine("move-architecture --from <path>")
     },
     inputSchemas: INPUT_SCHEMAS,
     warnings
@@ -2865,7 +3654,9 @@ function runGetConfig(ctx) {
 function runGetArchitecture(ctx) {
   const command = "get architecture";
   const config = configOf(ctx.cwd);
-  const file = readDocument(config.architecturePath);
+  const target = targetOf(command, config, ctx);
+  if (target === null) return;
+  const file = readDocument(target.path);
   const doc = parseArchitectureForRead(file.text);
   const warnings = [...config.warnings, ...file.warnings, ...doc.warnings];
   noteWarnings(warnings);
@@ -2874,9 +3665,9 @@ function runGetArchitecture(ctx) {
     emitReadFailure(
       command,
       "not_created",
-      `${config.architecturePath} \u306F\u672A\u4F5C\u6210\u3067\u3059\u3002stage-architecture \u3067\u65B0\u898F\u4F5C\u6210\u306E diff \u3092\u53D6\u5F97\u3067\u304D\u307E\u3059\u3002`,
+      `${target.path} \u306F\u672A\u4F5C\u6210\u3067\u3059\u3002stage-architecture${target.path === config.architecturePath ? "" : ` --architecture ${target.relative}`} \u3067\u65B0\u898F\u4F5C\u6210\u306E diff \u3092\u53D6\u5F97\u3067\u304D\u307E\u3059\u3002`,
       {
-        path: config.architecturePath,
+        path: target.path,
         exists: false,
         section: section ?? null,
         warnings
@@ -2890,9 +3681,9 @@ function runGetArchitecture(ctx) {
       emitReadFailure(
         command,
         "section_not_found",
-        `\u30BB\u30AF\u30B7\u30E7\u30F3\u300C${section}\u300D\u306F ${config.architecturePath} \u306B\u3042\u308A\u307E\u305B\u3093\u3002`,
+        `\u30BB\u30AF\u30B7\u30E7\u30F3\u300C${section}\u300D\u306F ${target.path} \u306B\u3042\u308A\u307E\u305B\u3093\u3002`,
         {
-          path: config.architecturePath,
+          path: target.path,
           exists: true,
           section,
           headings: doc.sections.map((s) => s.heading),
@@ -2903,7 +3694,7 @@ function runGetArchitecture(ctx) {
     }
     emitResult(command, {
       ok: true,
-      path: config.architecturePath,
+      path: target.path,
       exists: true,
       section: {
         heading: found.heading,
@@ -2914,10 +3705,18 @@ function runGetArchitecture(ctx) {
     });
     return;
   }
+  const lineCount = countArchitectureLines(file.text);
+  const lineWarning = lineLimitWarning(lineCount);
+  if (lineWarning !== null) {
+    warnings.push(lineWarning);
+    noteWarnings([lineWarning]);
+  }
   emitResult(command, {
     ok: true,
-    path: config.architecturePath,
+    path: target.path,
     exists: true,
+    lineCount,
+    lineLimit: ARCHITECTURE_LINE_LIMIT,
     eol: doc.eol === "\r\n" ? "crlf" : "lf",
     preamble: doc.preamble,
     headings: doc.sections.map((s) => s.heading),
@@ -2929,7 +3728,9 @@ function runGetArchitecture(ctx) {
 function runGetDomains(ctx) {
   const command = "get domains";
   const config = configOf(ctx.cwd);
-  const file = readDocument(config.architecturePath);
+  const target = targetOf(command, config, ctx);
+  if (target === null) return;
+  const file = readDocument(target.path);
   const result = extractDomains(file.text);
   const warnings = [...config.warnings, ...file.warnings, ...result.warnings];
   noteWarnings(warnings);
@@ -2939,7 +3740,7 @@ function runGetDomains(ctx) {
       result.reason ?? "block_not_found",
       result.message ?? "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
       {
-        path: config.architecturePath,
+        path: target.path,
         exists: file.exists,
         reason: result.reason,
         domains: null,
@@ -2950,7 +3751,7 @@ function runGetDomains(ctx) {
   }
   emitResult(command, {
     ok: true,
-    path: config.architecturePath,
+    path: target.path,
     exists: file.exists,
     reason: null,
     domains: result.domains,
@@ -2988,13 +3789,6 @@ function runGet(target, ctx) {
 // src/cli/diff.ts
 var MAX_DIFF_LINES = 1500;
 var DEFAULT_CONTEXT = 3;
-function splitLines2(text) {
-  if (text === "") return [];
-  const unified = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const lines = unified.split("\n");
-  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
-  return lines;
-}
 function diffOps(a, b) {
   const n = a.length;
   const m = b.length;
@@ -3044,8 +3838,8 @@ function unifiedDiff(beforeText, afterText, options = {}) {
   const context = options.context ?? DEFAULT_CONTEXT;
   const fromLabel = options.fromLabel ?? "a";
   const toLabel = options.toLabel ?? "b";
-  const a = splitLines2(beforeText);
-  const b = splitLines2(afterText);
+  const a = splitTextLines(beforeText);
+  const b = splitTextLines(afterText);
   const base = {
     truncated: false,
     truncatedReason: null,
@@ -3170,7 +3964,19 @@ function runStageArchitecture(ctx) {
     return;
   }
   const config = loadConfig(ctx.cwd);
-  const file = readDocument(config.architecturePath);
+  const resolved = resolveTarget(config, ctx.flags);
+  if (!resolved.ok) {
+    emitWriteFailure(
+      command,
+      "unknown_architecture",
+      resolved.message,
+      { valid: false, stagingId: null },
+      EXIT_USAGE
+    );
+    return;
+  }
+  const { target } = resolved;
+  const file = readDocument(target.path);
   const rawSections = input.value.sections;
   const reason = input.value.reason;
   const changes = rawSections;
@@ -3181,7 +3987,7 @@ function runStageArchitecture(ctx) {
     emitWriteFailure(command, update.error, update.message, {
       valid: false,
       stagingId: null,
-      path: config.architecturePath,
+      path: target.path,
       warnings
     });
     return;
@@ -3189,7 +3995,7 @@ function runStageArchitecture(ctx) {
   const staged = createStaging({
     projectRoot: config.docRoot,
     kind: "architecture",
-    targetPath: config.architecturePath,
+    targetPath: target.path,
     nextContent: update.text,
     baseHash: file.hash,
     meta: {
@@ -3201,23 +4007,31 @@ function runStageArchitecture(ctx) {
     emitWriteFailure(command, staged.error, staged.reasons.join(" / "), {
       valid: false,
       stagingId: null,
-      path: config.architecturePath,
+      path: target.path,
       warnings
     });
     return;
   }
   const diff = unifiedDiff(file.text, update.text, {
-    fromLabel: `${config.architectureRelative} (\u73FE\u884C)`,
-    toLabel: `${config.architectureRelative} (stage)`
+    fromLabel: `${target.relative} (\u73FE\u884C)`,
+    toLabel: `${target.relative} (stage)`
   });
+  const lineCount = countArchitectureLines(update.text);
+  const lineWarning = lineLimitWarning(lineCount);
+  if (lineWarning !== null) {
+    warnings.push(lineWarning);
+    noteWarnings([lineWarning]);
+  }
   emitResult(command, {
     ok: true,
     valid: true,
     stagingId: staged.stagingId,
-    path: config.architecturePath,
+    path: target.path,
     baseExists: file.exists,
     created: update.created,
     applied: update.applied,
+    lineCount,
+    lineLimit: ARCHITECTURE_LINE_LIMIT,
     diff: diffPayload(
       diff,
       sectionDiffs(file.text, update.text, update.applied)
@@ -3237,14 +4051,20 @@ var READ_SUBCOMMANDS = /* @__PURE__ */ new Set(["get", "scan", "diff-architectur
 var WRITE_SUBCOMMANDS = /* @__PURE__ */ new Set([
   "stage-architecture",
   "commit-architecture",
-  "link-claude-md"
+  "init-config",
+  "move-architecture"
 ]);
+var CHECK_SUBCOMMANDS = /* @__PURE__ */ new Set(["check"]);
 function emitUsage(command, message, exitCode) {
   emitResult(command, {
     ok: false,
     error: "unknown_subcommand",
     message,
-    subcommands: [...READ_SUBCOMMANDS, ...WRITE_SUBCOMMANDS]
+    subcommands: [
+      ...READ_SUBCOMMANDS,
+      ...WRITE_SUBCOMMANDS,
+      ...CHECK_SUBCOMMANDS
+    ]
   });
   for (const line of USAGE_LINES) note(line);
   process.exitCode = exitCode;
@@ -3254,7 +4074,8 @@ function main(argv, cwd = process.cwd()) {
   const subcommand = positionals[0];
   const isRead = subcommand !== void 0 && READ_SUBCOMMANDS.has(subcommand);
   const isWrite = subcommand !== void 0 && WRITE_SUBCOMMANDS.has(subcommand);
-  if (subcommand === void 0 || !isRead && !isWrite) {
+  const isCheck = subcommand !== void 0 && CHECK_SUBCOMMANDS.has(subcommand);
+  if (subcommand === void 0 || !isRead && !isWrite && !isCheck) {
     emitUsage(
       "metatron",
       subcommand === void 0 ? "\u30B5\u30D6\u30B3\u30DE\u30F3\u30C9\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044\u3002" : `\u4E0D\u660E\u306A\u30B5\u30D6\u30B3\u30DE\u30F3\u30C9: ${subcommand}`,
@@ -3283,14 +4104,20 @@ function main(argv, cwd = process.cwd()) {
       case "diff-architecture":
         runDiffArchitecture(ctx);
         return;
-      case "link-claude-md":
-        runLinkClaudeMd(ctx);
+      case "init-config":
+        runInitConfig(ctx);
+        return;
+      case "move-architecture":
+        runMoveArchitecture(ctx);
         return;
       case "stage-architecture":
         runStageArchitecture(ctx);
         return;
       case "commit-architecture":
         runCommitArchitecture(ctx);
+        return;
+      case "check":
+        runCheck(ctx);
         return;
       default:
         emitUsage("metatron", `\u4E0D\u660E\u306A\u30B5\u30D6\u30B3\u30DE\u30F3\u30C9: ${subcommand}`, EXIT_USAGE);
@@ -3299,6 +4126,16 @@ function main(argv, cwd = process.cwd()) {
   } catch (error) {
     if (isRead) {
       emitReadFailure(subcommand, "internal_error", messageOf(error));
+      return;
+    }
+    if (isCheck) {
+      emitWriteFailure(
+        subcommand,
+        "internal_error",
+        messageOf(error),
+        {},
+        EXIT_INTERNAL
+      );
       return;
     }
     emitWriteFailure(subcommand, "internal_error", messageOf(error), {

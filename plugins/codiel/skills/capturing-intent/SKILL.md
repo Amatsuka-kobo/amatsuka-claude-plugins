@@ -58,7 +58,7 @@ node <plugin-root>/scripts/codiel-state.mjs <command> [引数...] --slug <slug>
    run ブランチが無いのは、初めての run、それまでの try がすべて `--intent-only`、利用者がブランチを消した、改修の前に作った run(ブランチ名が `-try-<n>` 付き)のどれかである。作業ツリーが dirty で `git switch` が失敗したときは、`-f` や自動の stash を使わず、失敗の出力を示し、コミットか退避をしてから `/codiel:run` をやり直すよう案内して終了する(この区間は run が無い)。intent フェーズの間は、開始時のブランチの作業ツリーで intent 文書を書く。
 5. 入口が intent パスのときは、手順 2 の前に `references/carry-over-intent.md` を Read して従う。前の try の intent の扱いと、前の try が STOP で止まっていたときの確認を扱う。
 
-`configWarnings` が空でないときは、その項目のパス設定が拒否されて既定値に落ちているか、ドメインマップの読み取りに指摘がある。読めた文書だけで進み、警告の内容を完了報告に残す。
+`configWarnings` が空でないときは、設定の値が拒否されて無視されているか、metatron の文書をリポジトリのルートへ移すよう促されているか、ドメインマップの読み取りに指摘がある。読めた文書だけで進み、警告の内容を完了報告に残す。
 
 ## 2. 入口の分岐
 
@@ -99,7 +99,6 @@ node <plugin-root>/scripts/codiel-state.mjs <command> [引数...] --slug <slug>
 - パスは §0 の `check-intent-env` の出力にある `contextDocs` のうち、`CLAUDE.md` と `README.md` のものを使う。固定パスで開かない。
 - 探索を委譲するときは、解決済みの絶対パスを渡して委譲先に読ませる。注入は委譲先に継承されない。
 - 探索範囲は TOBE に登場する語から辿れる範囲に限定する。
-- Serena が利用可能なら優先して使う(`get_symbols_overview` / `find_symbol` / `find_referencing_symbols`)。利用できなければ Grep / Glob / Read で代替する。
 - `projectDocs.domainsReadable` が `true` で、TOBE が特定のドメインに閉じると判断できるときは、そのドメインの glob に絞ってよい。
 - 「受け入れ基準を書ける」かつ「実装方針の選択肢を 2 つ挙げられる」状態になったら止める。それ以上は設計フェーズの仕事である。
 - 対象が見つからないときは推測で書かず、「該当する既存実装は見つからなかった(新規追加とみなす)」と `## 現状調査` に明記する。
@@ -157,7 +156,7 @@ Issue 起票を選んだときだけ、gh-utility `issue-craft` を持ち込み�
 
 (3) intent 以外の未コミットの変更があるかを確かめる。あるときは `references/uncommitted-changes.md` を Read して従う。
 
-(4) `codiel-state init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|chrome|gh-attach,chrome|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>] [--human-approved]` を実行する。`--intent` は repoRoot 相対のパスで渡す(絶対パスは拒否される)。`branch` は CLI が決める。`--intent-only` なら `null`、それ以外は try によらず `codiel/<slug>` である。`--human-approved` は、手順 1 で前の try の STOP(`raguel-stop` か、`humanApproved` の無い `verdict: "STOP"` のフェーズ)についてユーザーが新しい try を承認したときだけ付ける。
+(4) `codiel-state init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>] [--human-approved]` を実行する。`--intent` は repoRoot 相対のパスで渡す(絶対パスは拒否される)。`branch` は CLI が決める。`--intent-only` なら `null`、それ以外は try によらず `codiel/<slug>` である。`--human-approved` は、手順 1 で前の try の STOP(`raguel-stop` か、`humanApproved` の無い `verdict: "STOP"` のフェーズ)についてユーザーが新しい try を承認したときだけ付ける。
 
 `init` が失敗したときは run が作られず(exit 1、state は書かれない)、intent は作業ツリーに残る。引数の誤りと `--human-approved` の付け忘れは、標準エラー出力の指示どおりに直して 1 回だけ再実行する。「未完了の try があります」「Raguel の記録を読めません」やそれ以外の失敗は、`intent-common.md` の「失敗時」に従い、生のエラーと処理済みの範囲を示して指示を待つ。同じ slug の前の try が終端していれば `init` は次の try を作るので、slug の重複それ自体は失敗ではない。
 

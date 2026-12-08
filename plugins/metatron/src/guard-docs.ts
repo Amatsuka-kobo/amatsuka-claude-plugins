@@ -18,7 +18,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { loadConfig } from "./lib/config.js"
+import { loadConfig, type ResolvedConfig } from "./lib/config.js"
 import { emit, pass, readStdin } from "./lib/emit.js"
 
 // hook 自身の位置(import.meta.url)からプラグインルートを求め、
@@ -186,12 +186,38 @@ function comparisonKey(abs: string, caseInsensitive: boolean): string {
 const SKILL_LINE =
   "更新は Skill ツールで metatron:updating-architecture を起動し、その手順で行ってください。"
 
-function architectureReason(relative: string, cli: string): string {
+function architectureReason(
+  hit: string,
+  config: ResolvedConfig,
+  cli: string
+): string {
+  const cliLine = `CLI の絶対パスと入力の書式: node ${cli} get config`
+  // paths.architecture に挙げたフォルダごとの文書は、CLI の --architecture で対象にする。
+  if (hit !== config.architectureRelative) {
+    // 単一引用符で囲む。設定の値に $( ) があっても、写したコマンド行でシェルが展開しない。
+    const quoted = `'${hit.replace(/'/g, "'\\''")}'`
+    return [
+      `${hit} は paths.architecture に挙げたフォルダごとの ARCHITECTURE で、metatron の管理下にあり直接編集できません。`,
+      config.migrationCandidates.includes(hit)
+        ? `ルートの ARCHITECTURE.md がまだ無いので、${hit} は正本へ移す候補です。/metatron:update でルートの ARCHITECTURE.md へ移してください。`
+        : !fs.existsSync(config.architecturePath)
+          ? `ルートの ARCHITECTURE.md がまだ無いので、${hit} は作れません。先にルートの ARCHITECTURE.md を用意してください(移す候補があれば /metatron:update、無ければ /metatron:init)。`
+          : fs.existsSync(path.join(config.docRoot, hit))
+            ? `${SKILL_LINE} 対象の文書には ${hit} を選び、CLI には --architecture ${quoted} を渡します。`
+            : fs.existsSync(path.join(config.docRoot, path.posix.dirname(hit)))
+              ? `まだ無いときは、${path.posix.dirname(hit)}/ で Claude Code を起動して /metatron:init で作成してください。init がそのフォルダを独立した docRoot にするかを尋ねるので、独立させる案を選ぶよう利用者に伝えてください。`
+              : `${path.posix.dirname(hit)}/ がありません。paths.architecture のフォルダ名が正しいかを確かめてください。`,
+      cliLine
+    ].join("\n")
+  }
   return [
-    `${relative} は metatron の管理下にあり、直接編集できません(セクション単位の差分確認と書式検証のため)。`,
-    "ARCHITECTURE がまだ無いときは /metatron:init で作成してください。",
+    `${hit} は metatron の管理下にあり、直接編集できません(セクション単位の差分確認と書式検証のため)。`,
+    // 移す候補があるときに init を案内すると、正本を一から起こして文書が 2 つになる。
+    config.migrationCandidates.length > 0
+      ? `正本がまだ無いときは、新しく作らずに ${config.migrationCandidates.join("・")} を /metatron:update で移してください。`
+      : "ARCHITECTURE がまだ無いときは /metatron:init で作成してください。",
     SKILL_LINE,
-    `CLI の絶対パスと入力の書式: node ${cli} get config`
+    cliLine
   ].join("\n")
 }
 
@@ -214,13 +240,13 @@ try {
   const config = loadConfig(cwd)
 
   const caseInsensitive = isCaseInsensitiveFs(config.docRoot)
-  const architectureKey = comparisonKey(
-    config.architecturePath,
-    caseInsensitive
+  // 正本(ルートの ARCHITECTURE.md)と、paths.architecture に挙げたフォルダごとの文書を守る。
+  const protectedKeys = new Map(
+    config.protectedPaths.map((p) => [comparisonKey(p, caseInsensitive), p])
   )
   const cli = metatronCliPath()
 
-  let hitArchitecture = false
+  let hitPath: string | null = null
   for (const raw of candidates) {
     // キーを 2 つ作り、どちらかが正本に当たれば拒否する。1 つは生の結合パスを実体で辿り、
     // `..` をリンク先の親で畳む(OS が書き込む先)。もう 1 つは path.resolve で字句で畳む。
@@ -232,12 +258,20 @@ try {
       comparisonKey(path.resolve(cwd, slashed), caseInsensitive)
     ]
     for (const key of keys) {
-      if (key === architectureKey) hitArchitecture = true
+      const hit = protectedKeys.get(key)
+      if (hit !== undefined && hitPath === null) hitPath = hit
     }
   }
 
-  if (hitArchitecture)
-    emit("deny", architectureReason(config.architectureRelative, cli))
+  if (hitPath !== null)
+    emit(
+      "deny",
+      architectureReason(
+        toSlash(path.relative(config.docRoot, hitPath)),
+        config,
+        cli
+      )
+    )
 
   pass()
 } catch {

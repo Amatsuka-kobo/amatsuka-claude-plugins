@@ -3,9 +3,14 @@
 // この経路は第 2 層(フェイルオープン)である。どんな異常環境でも例外を外へ出さず、
 // **常に exit 0** で「読めなかった」という事実を JSON で返す。
 
+import fs from "node:fs"
+import path from "node:path"
 import {
+  ARCHITECTURE_LINE_LIMIT,
+  countArchitectureLines,
   extractDomains,
   findSection,
+  lineLimitWarning,
   parseArchitectureForRead
 } from "../lib/architecture.js"
 import { loadConfig, type ResolvedConfig } from "../lib/config.js"
@@ -18,6 +23,7 @@ import {
   noteWarnings
 } from "./output.js"
 import { commandLine, INPUT_SCHEMAS, metatronCliPath } from "./paths.js"
+import { type ArchitectureTarget, resolveTarget } from "./target.js"
 
 export interface GetContext {
   flags: Record<string, string | true>
@@ -26,6 +32,20 @@ export interface GetContext {
 
 function configOf(cwd: string): ResolvedConfig {
   return loadConfig(cwd)
+}
+
+// 読み取りの経路なので、対象を受け付けないときも exit 0 で理由を返す。
+function targetOf(
+  command: string,
+  config: ResolvedConfig,
+  ctx: GetContext
+): ArchitectureTarget | null {
+  const result = resolveTarget(config, ctx.flags)
+  if (result.ok) return result.target
+  emitReadFailure(command, "unknown_architecture", result.message, {
+    warnings: config.warnings
+  })
+  return null
 }
 
 // ---------------------------------------------------------------------------
@@ -48,11 +68,19 @@ export function runGetConfig(ctx: GetContext): void {
       relative: config.architectureRelative,
       exists: architecture.exists
     },
+    // 移動を促す警告の候補。move-architecture --from に渡す。
+    migrationCandidates: config.migrationCandidates,
+    // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
+    folderArchitectures: config.folderArchitecturePaths.map((p) => ({
+      relative: path.relative(config.docRoot, p).split(path.sep).join("/"),
+      exists: fs.existsSync(p)
+    })),
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),
       commitArchitecture: commandLine("commit-architecture --staging-id <id>"),
-      linkClaudeMd: commandLine("link-claude-md")
+      initConfig: commandLine("init-config"),
+      moveArchitecture: commandLine("move-architecture --from <path>")
     },
     inputSchemas: INPUT_SCHEMAS,
     warnings
@@ -66,7 +94,9 @@ export function runGetConfig(ctx: GetContext): void {
 export function runGetArchitecture(ctx: GetContext): void {
   const command = "get architecture"
   const config = configOf(ctx.cwd)
-  const file = readDocument(config.architecturePath)
+  const target = targetOf(command, config, ctx)
+  if (target === null) return
+  const file = readDocument(target.path)
   const doc = parseArchitectureForRead(file.text)
   const warnings = [...config.warnings, ...file.warnings, ...doc.warnings]
   noteWarnings(warnings)
@@ -77,9 +107,9 @@ export function runGetArchitecture(ctx: GetContext): void {
     emitReadFailure(
       command,
       "not_created",
-      `${config.architecturePath} は未作成です。stage-architecture で新規作成の diff を取得できます。`,
+      `${target.path} は未作成です。stage-architecture${target.path === config.architecturePath ? "" : ` --architecture ${target.relative}`} で新規作成の diff を取得できます。`,
       {
-        path: config.architecturePath,
+        path: target.path,
         exists: false,
         section: section ?? null,
         warnings
@@ -94,9 +124,9 @@ export function runGetArchitecture(ctx: GetContext): void {
       emitReadFailure(
         command,
         "section_not_found",
-        `セクション「${section}」は ${config.architecturePath} にありません。`,
+        `セクション「${section}」は ${target.path} にありません。`,
         {
-          path: config.architecturePath,
+          path: target.path,
           exists: true,
           section,
           headings: doc.sections.map((s) => s.heading),
@@ -107,7 +137,7 @@ export function runGetArchitecture(ctx: GetContext): void {
     }
     emitResult(command, {
       ok: true,
-      path: config.architecturePath,
+      path: target.path,
       exists: true,
       section: {
         heading: found.heading,
@@ -119,10 +149,18 @@ export function runGetArchitecture(ctx: GetContext): void {
     return
   }
 
+  const lineCount = countArchitectureLines(file.text)
+  const lineWarning = lineLimitWarning(lineCount)
+  if (lineWarning !== null) {
+    warnings.push(lineWarning)
+    noteWarnings([lineWarning])
+  }
   emitResult(command, {
     ok: true,
-    path: config.architecturePath,
+    path: target.path,
     exists: true,
+    lineCount,
+    lineLimit: ARCHITECTURE_LINE_LIMIT,
     eol: doc.eol === "\r\n" ? "crlf" : "lf",
     preamble: doc.preamble,
     headings: doc.sections.map((s) => s.heading),
@@ -139,7 +177,9 @@ export function runGetArchitecture(ctx: GetContext): void {
 export function runGetDomains(ctx: GetContext): void {
   const command = "get domains"
   const config = configOf(ctx.cwd)
-  const file = readDocument(config.architecturePath)
+  const target = targetOf(command, config, ctx)
+  if (target === null) return
+  const file = readDocument(target.path)
   const result = extractDomains(file.text)
   const warnings = [...config.warnings, ...file.warnings, ...result.warnings]
   noteWarnings(warnings)
@@ -150,7 +190,7 @@ export function runGetDomains(ctx: GetContext): void {
       result.reason ?? "block_not_found",
       result.message ?? "ドメインマップを読めませんでした。",
       {
-        path: config.architecturePath,
+        path: target.path,
         exists: file.exists,
         reason: result.reason,
         domains: null,
@@ -162,7 +202,7 @@ export function runGetDomains(ctx: GetContext): void {
 
   emitResult(command, {
     ok: true,
-    path: config.architecturePath,
+    path: target.path,
     exists: file.exists,
     reason: null,
     domains: result.domains,

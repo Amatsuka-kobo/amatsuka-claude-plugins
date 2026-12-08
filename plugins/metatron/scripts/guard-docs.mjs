@@ -11,7 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
-var DEFAULT_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
+var ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -76,45 +77,142 @@ function looksAbsolute(value) {
 function toPosix(value) {
   return value.split(path.sep).join("/");
 }
-function resolveConfiguredPath(docRoot, raw, fallback, label, warnings) {
-  const useFallback = () => ({
-    relative: fallback,
-    absolute: path.resolve(docRoot, fallback)
-  });
-  if (raw === void 0) return useFallback();
+function resolveConfiguredPath(docRoot, raw, label, warnings) {
   if (typeof raw !== "string" || raw.trim() === "") {
-    warnings.push(
-      `paths.${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-    );
-    return useFallback();
+    warnings.push(`${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`);
+    return null;
   }
   const value = normalizeSeparators(raw);
   if (looksAbsolute(value)) {
     warnings.push(
-      `paths.${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002\u30DE\u30B7\u30F3\u56FA\u6709\u306E\u7D76\u5BFE\u30D1\u30B9\u306F\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u53EF\u642C\u6027\u3092\u5931\u308F\u305B\u308B\u305F\u3081\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3002`
+      `${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002\u30DE\u30B7\u30F3\u56FA\u6709\u306E\u7D76\u5BFE\u30D1\u30B9\u306F\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u53EF\u642C\u6027\u3092\u5931\u308F\u305B\u308B\u305F\u3081\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3002`
     );
-    return useFallback();
+    return null;
   }
   const absolute = path.resolve(docRoot, value);
   const relative = path.relative(docRoot, absolute);
   const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
   if (escapes) {
     warnings.push(
-      `paths.${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u65E2\u5B9A\u5024 ${fallback} \u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
+      `${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
     );
-    return useFallback();
+    return null;
   }
-  return { relative: toPosix(relative), absolute };
+  return absolute;
 }
-function defaultsFor(docRoot, warnings) {
+function resolveFolderArchitectures(docRoot, raw, warnings) {
+  if (raw === void 0) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH);
+  const result = [];
+  items.forEach((item, index) => {
+    const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
+    const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
+    if (absolute === null) return;
+    if (path.basename(absolute) !== ARCHITECTURE_PATH) {
+      warnings.push(
+        `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
+      );
+      return;
+    }
+    if (absolute === root || result.includes(absolute)) return;
+    result.push(absolute);
+  });
+  return result;
+}
+function renamedFolders(docRoot, raw) {
+  if (raw === void 0) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const result = [];
+  for (const item of items) {
+    const absolute = resolveConfiguredPath(docRoot, item, "", []);
+    if (absolute === null) continue;
+    if (path.basename(absolute) === ARCHITECTURE_PATH) continue;
+    if (!result.includes(absolute)) result.push(absolute);
+  }
+  return result;
+}
+function isFileSafe(target) {
+  try {
+    return fs.statSync(target).isFile();
+  } catch {
+    return false;
+  }
+}
+function sameFile(a, b) {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+function migrationWarning(docRoot, folders, warnings, renamed = []) {
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH);
+  const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
+  const rootExists = isFileSafe(root);
+  const parts = [];
+  const candidates = [];
+  if (isFileSafe(legacy) && !folders.includes(legacy) && ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))) {
+    candidates.push(legacy);
+    parts.push(
+      `${LEGACY_ARCHITECTURE_PATH} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002docs/ \u306E\u30D5\u30A9\u30EB\u30C0\u306E\u6587\u66F8\u3068\u3057\u3066\u6B8B\u3059\u306A\u3089 metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u307E\u3059\u3002`
+    );
+  }
+  if (!rootExists) {
+    const listed = [...folders, ...renamed].filter((p) => isFileSafe(p));
+    if (listed.length > 0) {
+      candidates.push(...listed);
+      const names = listed.map((p) => toPosix(path.relative(docRoot, p))).join("\u30FB");
+      parts.push(
+        `\u6B63\u672C\u306E ${ARCHITECTURE_PATH} \u304C\u3042\u308A\u307E\u305B\u3093\u3002${names} \u306E\u3046\u3061\u6B63\u672C\u306B\u3059\u308B\u3082\u306E\u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      );
+    }
+  }
+  if (parts.length > 0) warnings.push(parts.join(""));
+  return candidates.map((p) => toPosix(path.relative(docRoot, p)));
+}
+function resolveExcludeAgentTypes(source, warnings) {
+  const injection = source?.injection;
+  if (!isPlainObject(injection)) return [];
+  const raw = injection.excludeAgentTypes;
+  if (raw === void 0) return [];
+  if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || v.trim() === "")) {
+    warnings.push(
+      "injection.excludeAgentTypes \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u306E\u914D\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u7121\u8996\u3057\u307E\u3059\u3002"
+    );
+    return [];
+  }
+  return [...new Set(raw.map((v) => v.trim()))];
+}
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH);
+  const migrationCandidates = migrationWarning(
+    docRoot,
+    folders,
+    warnings,
+    renamed
+  );
   return {
     docRoot,
-    configPath: path.join(docRoot, CONFIG_FILENAME),
-    configExists: false,
-    architecturePath: path.resolve(docRoot, DEFAULT_ARCHITECTURE_PATH),
-    architectureRelative: DEFAULT_ARCHITECTURE_PATH,
+    configPath,
+    configExists,
+    architecturePath: root,
+    architectureRelative: ARCHITECTURE_PATH,
+    folderArchitecturePaths: folders,
+    migrationCandidates,
+    excludeAgentTypes,
+    protectedPaths: [root, ...folders],
     warnings
   };
+}
+function defaultsFor(docRoot, warnings) {
+  return buildConfig(
+    docRoot,
+    path.join(docRoot, CONFIG_FILENAME),
+    false,
+    [],
+    warnings
+  );
 }
 function loadConfigInner(startDir) {
   const warnings = [];
@@ -158,21 +256,21 @@ function loadConfigInner(startDir) {
       "paths \u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u3001\u6587\u66F8\u30D1\u30B9\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
     );
   }
-  const architecture = resolveConfiguredPath(
+  const folders = resolveFolderArchitectures(
     docRoot,
     paths?.architecture,
-    DEFAULT_ARCHITECTURE_PATH,
-    "architecture",
     warnings
   );
-  return {
+  const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
+  return buildConfig(
     docRoot,
     configPath,
     configExists,
-    architecturePath: architecture.absolute,
-    architectureRelative: architecture.relative,
-    warnings
-  };
+    folders,
+    warnings,
+    excludeAgentTypes,
+    renamedFolders(docRoot, paths?.architecture)
+  );
 }
 function loadConfig(startDir) {
   try {
@@ -309,12 +407,22 @@ function comparisonKey(abs, caseInsensitive) {
   return caseInsensitive ? key.toLowerCase() : key;
 }
 var SKILL_LINE = "\u66F4\u65B0\u306F Skill \u30C4\u30FC\u30EB\u3067 metatron:updating-architecture \u3092\u8D77\u52D5\u3057\u3001\u305D\u306E\u624B\u9806\u3067\u884C\u3063\u3066\u304F\u3060\u3055\u3044\u3002";
-function architectureReason(relative, cli) {
+function architectureReason(hit, config, cli) {
+  const cliLine = `CLI \u306E\u7D76\u5BFE\u30D1\u30B9\u3068\u5165\u529B\u306E\u66F8\u5F0F: node ${cli} get config`;
+  if (hit !== config.architectureRelative) {
+    const quoted = `'${hit.replace(/'/g, "'\\''")}'`;
+    return [
+      `${hit} \u306F paths.architecture \u306B\u6319\u3052\u305F\u30D5\u30A9\u30EB\u30C0\u3054\u3068\u306E ARCHITECTURE \u3067\u3001metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u76F4\u63A5\u7DE8\u96C6\u3067\u304D\u307E\u305B\u3093\u3002`,
+      config.migrationCandidates.includes(hit) ? `\u30EB\u30FC\u30C8\u306E ARCHITECTURE.md \u304C\u307E\u3060\u7121\u3044\u306E\u3067\u3001${hit} \u306F\u6B63\u672C\u3078\u79FB\u3059\u5019\u88DC\u3067\u3059\u3002/metatron:update \u3067\u30EB\u30FC\u30C8\u306E ARCHITECTURE.md \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002` : !fs2.existsSync(config.architecturePath) ? `\u30EB\u30FC\u30C8\u306E ARCHITECTURE.md \u304C\u307E\u3060\u7121\u3044\u306E\u3067\u3001${hit} \u306F\u4F5C\u308C\u307E\u305B\u3093\u3002\u5148\u306B\u30EB\u30FC\u30C8\u306E ARCHITECTURE.md \u3092\u7528\u610F\u3057\u3066\u304F\u3060\u3055\u3044(\u79FB\u3059\u5019\u88DC\u304C\u3042\u308C\u3070 /metatron:update\u3001\u7121\u3051\u308C\u3070 /metatron:init)\u3002` : fs2.existsSync(path2.join(config.docRoot, hit)) ? `${SKILL_LINE} \u5BFE\u8C61\u306E\u6587\u66F8\u306B\u306F ${hit} \u3092\u9078\u3073\u3001CLI \u306B\u306F --architecture ${quoted} \u3092\u6E21\u3057\u307E\u3059\u3002` : fs2.existsSync(path2.join(config.docRoot, path2.posix.dirname(hit))) ? `\u307E\u3060\u7121\u3044\u3068\u304D\u306F\u3001${path2.posix.dirname(hit)}/ \u3067 Claude Code \u3092\u8D77\u52D5\u3057\u3066 /metatron:init \u3067\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044\u3002init \u304C\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u3092\u72EC\u7ACB\u3057\u305F docRoot \u306B\u3059\u308B\u304B\u3092\u5C0B\u306D\u308B\u306E\u3067\u3001\u72EC\u7ACB\u3055\u305B\u308B\u6848\u3092\u9078\u3076\u3088\u3046\u5229\u7528\u8005\u306B\u4F1D\u3048\u3066\u304F\u3060\u3055\u3044\u3002` : `${path2.posix.dirname(hit)}/ \u304C\u3042\u308A\u307E\u305B\u3093\u3002paths.architecture \u306E\u30D5\u30A9\u30EB\u30C0\u540D\u304C\u6B63\u3057\u3044\u304B\u3092\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`,
+      cliLine
+    ].join("\n");
+  }
   return [
-    `${relative} \u306F metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u3001\u76F4\u63A5\u7DE8\u96C6\u3067\u304D\u307E\u305B\u3093(\u30BB\u30AF\u30B7\u30E7\u30F3\u5358\u4F4D\u306E\u5DEE\u5206\u78BA\u8A8D\u3068\u66F8\u5F0F\u691C\u8A3C\u306E\u305F\u3081)\u3002`,
-    "ARCHITECTURE \u304C\u307E\u3060\u7121\u3044\u3068\u304D\u306F /metatron:init \u3067\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+    `${hit} \u306F metatron \u306E\u7BA1\u7406\u4E0B\u306B\u3042\u308A\u3001\u76F4\u63A5\u7DE8\u96C6\u3067\u304D\u307E\u305B\u3093(\u30BB\u30AF\u30B7\u30E7\u30F3\u5358\u4F4D\u306E\u5DEE\u5206\u78BA\u8A8D\u3068\u66F8\u5F0F\u691C\u8A3C\u306E\u305F\u3081)\u3002`,
+    // 移す候補があるときに init を案内すると、正本を一から起こして文書が 2 つになる。
+    config.migrationCandidates.length > 0 ? `\u6B63\u672C\u304C\u307E\u3060\u7121\u3044\u3068\u304D\u306F\u3001\u65B0\u3057\u304F\u4F5C\u3089\u305A\u306B ${config.migrationCandidates.join("\u30FB")} \u3092 /metatron:update \u3067\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002` : "ARCHITECTURE \u304C\u307E\u3060\u7121\u3044\u3068\u304D\u306F /metatron:init \u3067\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
     SKILL_LINE,
-    `CLI \u306E\u7D76\u5BFE\u30D1\u30B9\u3068\u5165\u529B\u306E\u66F8\u5F0F: node ${cli} get config`
+    cliLine
   ].join("\n");
 }
 try {
@@ -329,12 +437,11 @@ try {
   const cwd = input.cwd ?? process.cwd();
   const config = loadConfig(cwd);
   const caseInsensitive = isCaseInsensitiveFs(config.docRoot);
-  const architectureKey = comparisonKey(
-    config.architecturePath,
-    caseInsensitive
+  const protectedKeys = new Map(
+    config.protectedPaths.map((p) => [comparisonKey(p, caseInsensitive), p])
   );
   const cli = metatronCliPath();
-  let hitArchitecture = false;
+  let hitPath = null;
   for (const raw of candidates) {
     const slashed = toSlash(raw);
     const joined = path2.isAbsolute(slashed) ? slashed : `${cwd}/${slashed}`;
@@ -343,11 +450,19 @@ try {
       comparisonKey(path2.resolve(cwd, slashed), caseInsensitive)
     ];
     for (const key of keys) {
-      if (key === architectureKey) hitArchitecture = true;
+      const hit = protectedKeys.get(key);
+      if (hit !== void 0 && hitPath === null) hitPath = hit;
     }
   }
-  if (hitArchitecture)
-    emit("deny", architectureReason(config.architectureRelative, cli));
+  if (hitPath !== null)
+    emit(
+      "deny",
+      architectureReason(
+        toSlash(path2.relative(config.docRoot, hitPath)),
+        config,
+        cli
+      )
+    );
   pass();
 } catch {
   pass();
