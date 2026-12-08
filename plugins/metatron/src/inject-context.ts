@@ -37,6 +37,7 @@ import {
 } from "./lib/config.js"
 import { injectContext } from "./lib/emit.js"
 import { type HookInput, readHookInput } from "./lib/hook-input.js"
+import { outsideRootWarning, realFileInside } from "./lib/inside-root.js"
 import {
   capToBudget,
   clipWarning,
@@ -212,7 +213,21 @@ function readArchitecture(config: ResolvedConfig): {
   unreadable: boolean
   warnings: string[]
 } {
-  const file = readArchitectureFile(config.architecturePath)
+  // docRoot の外を指す symlink の先は読まない。中身がモデルの API へ送られる。
+  // 読むのは確かめた実体パスにする。確かめた後にリンクを差し替えられても、外を読まない。
+  let target = config.architecturePath
+  if (fs.existsSync(target)) {
+    const real = realFileInside(target, config.docRoot)
+    if (real === null) {
+      return {
+        doc: null,
+        unreadable: true,
+        warnings: [outsideRootWarning(config.architectureRelative)]
+      }
+    }
+    target = real
+  }
+  const file = readArchitectureFile(target)
   const empty = !file.exists || file.text.trim() === ""
   return {
     doc: empty ? null : file.doc,

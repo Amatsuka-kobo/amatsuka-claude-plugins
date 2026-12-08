@@ -15,6 +15,8 @@
 // 3. 入れ子のフォルダでは、対象を含むフォルダの文書をすべて、外側から内側の順に載せる。
 // 4. 出力の総文字数は additionalContext の上限に収める。文書ごとに上限を等分し、
 //    ルートの文書と同じ縮退を当てる。
+// 5. 実体が docRoot の中の通常のファイルでない文書(外を指す symlink など)は注入せず、
+//    その会話で 1 回だけ警告を出す。
 //
 // 第 2 層(機構自身の動作)なのでフェイルオープンする。失敗したら何も出さず exit 0 で終える。
 // データ領域が無い・書けないときは記録できないので、毎回注入する。
@@ -50,8 +52,18 @@ try {
         input.agent_id !== "" &&
         typeof input.agent_type === "string" &&
         config.excludeAgentTypes.includes(input.agent_type)
-      const content = excluded ? null : buildFolderContext(config, targets, dir)
-      if (content !== null) injectContext(content, undefined, "PreToolUse")
+      if (!excluded) {
+        const { content, warnings } = buildFolderContext(config, targets, dir)
+        // 警告は画面(systemMessage)へ出す。本文が無いときだけモデルにも渡す。
+        // 上限に収めた本文の後ろに足すと、合計が上限を超える。
+        const warning = warnings.map((w) => `metatron: ${w}`).join("\n")
+        if (content !== null || warning !== "")
+          injectContext(
+            content ?? warning,
+            warning === "" ? undefined : warning,
+            "PreToolUse"
+          )
+      }
     }
   } else if (event === "PostCompact" || event === "SessionStart") {
     // SessionStart は hooks.json の matcher で clear・compact に絞る。
