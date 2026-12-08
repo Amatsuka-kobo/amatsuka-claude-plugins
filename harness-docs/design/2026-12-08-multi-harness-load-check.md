@@ -364,6 +364,44 @@ Claude Code の3つの働きに当てはめると、次のようになる。
 | UserPromptSubmit の注入 | PreToolUse の `additionalContext` | ツールを呼ばないターンには届かない。ターンの最初の応答には間に合わない |
 | SubagentStart の注入 | サブエージェントの中の PreToolUse の `additionalContext` | サブエージェントが最初のツールを呼ぶまで届かない |
 
+### Grok Build では、PreToolUse で全文を1回だけ返す
+
+Grok Build での注入の形は、利用者が決めた(2026-12-09)。MCP サーバーの `instructions` は使わない。
+
+- 全文は、PreToolUse の `additionalContext` で返す。ツールは通す。
+- 返すのは、セッションごとに最初のツールの呼び出しの1回だけにする。
+- hook は、入力の `session_id` の名前で目印のファイルを排他で作る。作れたときだけ全文を返す。置き場は `CLAUDE_PLUGIN_DATA` の下にする。
+- Grok Build 向けの hook の宣言は、`.grok-plugin/plugin.json` の `hooks` から指す別のファイルに置く。Claude Code が読む `hooks/hooks.json` と `.claude-plugin/plugin.json` は変えない。
+
+Claude Code との違いは次のとおりである。
+
+- 全文が届くのは、最初のツールの呼び出しの後である。ツールを呼ばないセッションには届かない。
+- プロンプトごとの要約は届かない。
+- 文脈の圧縮で全文が消えた後は、再び返す仕組みが要る。PostCompact で目印を消す案があり、PostCompact の発火は確かめていない。
+
+決める前に測った結果は次のとおりである。Grok Build 1.0.106 のヘッドレス実行で測った。
+
+| 測った点 | 結果 |
+| --- | --- |
+| 約9,000字の `additionalContext` | 切り詰められずに届いた。文書の上限は10,000字である |
+| 2回目のツールの呼び出し | 目印のファイルがあり、何も返さなかった |
+| サブエージェントの `session_id` | メインと別の値だった。サブエージェントの最初のツールの呼び出しで、全文が1回届いた |
+| `.grok-plugin/plugin.json` の `hooks` | Grok Build はこの宣言だけを読み、`hooks/hooks.json` を読まなかった |
+| `.grok-plugin/plugin.json` の `mcpServers` | Grok Build だけがサーバーを登録した。Claude Code・Codex CLI・Antigravity は登録しなかった |
+| プラグインの削除 | `CLAUDE_PLUGIN_DATA` の下の目印のファイルも消えた |
+
+- Grok Build は、マニフェストをプラグインのルートの `plugin.json`、`.grok-plugin/plugin.json`、`.claude-plugin/plugin.json` の順に探す。公開されているソース(1.0.45 時点)による。
+- `.grok-plugin/plugin.json` を置くと、Grok Build は `.claude-plugin/plugin.json` を読まない。名前・説明・バージョンは、両方に書く。
+- `.grok-plugin/plugin.json` の `hooks` は、`hooks/hooks.json` を置き換える。Grok Build でも働かせたい既存の hook は、Grok Build 向けの宣言にも書く。
+
+採らなかった `instructions` について測った結果も残す。
+
+| 測った点 | 結果 |
+| --- | --- |
+| 届く長さ | 先頭の約2,048字まで。日本語でも英語でも同じ位置で切れたので、文字数の上限と判断した |
+| サブエージェント | 届いた |
+| ツールを持たないサーバー | `instructions` が1字も届かなかった |
+
 ### Codex CLI の hook の信頼
 
 - 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。
