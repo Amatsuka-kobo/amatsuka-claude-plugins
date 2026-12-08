@@ -315,7 +315,27 @@ cogni-code の `symbols` を、リポジトリの TypeScript のファイルに�
 - Antigravity は、Claude Code の形の拒否を返してもエラーにせず、ツールをそのまま実行した。PreToolUse で止めるプラグインは、出力の形を変えない限り、導入できても止める働きをしない。
 - Antigravity の公式文書は、PostToolUse の出力を空のオブジェクトとだけ書いている。`injectSteps` を返しても届かなかった。
 - Grok Build の公式文書は、SessionStart の標準出力を無視し、UserPromptSubmit の `additionalContext` を捨てると書いている。実機も同じだった。
-- ツール名が違うので、`matcher` に `Bash` や `Write|Edit` を書いた宣言は、Grok Build と Antigravity では当たらない。Grok Build と Antigravity が別名を当てるかは確かめていない。
+- Grok Build の公式文書は、`matcher` に書いた `Bash`・`Read`・`Edit` のような Claude のツール名を、Grok の名前へ自動で対応付けると書いている。入力の `tool_name` は `run_terminal_command` のまま届くので、スクリプトの中でツール名を判定している箇所は当たらない。
+- Antigravity の公式文書は、`matcher` をツール名とそのまま比べ、別名を当てないと書いている。`matcher` に `Bash` や `Write|Edit` を書いた宣言は、Antigravity では当たらない。
+
+### Grok Build の注入は、出力の形と実行の形を変えても届かなかった
+
+Grok Build の公式文書のイベントの表には、SessionStart と SubagentStart が載っている。実機でも両方とも発火した。届かないのは、hook が返した文面である。3通りで確かめた。
+
+| 実行の形 | hook の出力 | SessionStart | UserPromptSubmit |
+| --- | --- | --- | --- |
+| ヘッドレス実行(`grok -p`) | `hookSpecificOutput.additionalContext` | 届かない | 届かない |
+| ヘッドレス実行(`grok -p`) | 文面をそのまま標準出力へ書く | 届かない | 届かない |
+| 対話の画面 | `hookSpecificOutput.additionalContext` | 届かない | 届かない |
+
+- 対話の画面でも、SessionStart と UserPromptSubmit の hook は発火していた。
+- SubagentStart は、ヘッドレス実行と `additionalContext` の組み合わせだけで確かめた。発火し、文面はサブエージェントに届かなかった。
+- Grok Build のリポジトリの利用者向けの文書は、SessionStart の標準出力を無視し、UserPromptSubmit の `additionalContext` を捨てると書いている。`https://docs.grok.com/build/features/hooks` は、文脈に足す手段をどのイベントについても書いていない。
+
+同じページから、止める働きに関わる既定も分かった。
+
+- hook は既定で、時間切れ・異常終了・不正な出力のときにツールを通す。`"failClosed": true` が効くのは PreToolUse と UserPromptSubmit だけである。
+- 時間切れの既定は、PreToolUse が5秒、UserPromptSubmit が30秒、PostToolUse と Stop が600秒である。
 
 ### Codex CLI の hook の信頼
 
