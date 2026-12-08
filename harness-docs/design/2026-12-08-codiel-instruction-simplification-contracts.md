@@ -20,7 +20,7 @@
 | A8 | `cases.md` は表 `\| ID \| 前提 \| 操作 \| 期待結果 \|`。ID は `case-NNN`(3桁ゼロ埋め、既存の最大値の次から)。テスト名にケース ID を含める | `skills/writing-test-specs/SKILL.md:126-136` |
 | A9 | `review-<m>.md` の所見は `### [critical\|high\|medium\|low] <要約>` の後に `- 観点:`・`- 対象:`・`- 抜粋:`・`- 内容:`・`- 根拠:`・`- 提案:`。所見ゼロは「所見なし」 | `skills/reviewing-diffs/SKILL.md:42-69`、`skills/orchestrating-runs/references/review-common.md:32-42` |
 | A10 | 所見への追記 `→ フォローアップ: #<N>` と PR コメントの URL。反論 `反論: <技術的根拠>`、対応 `対応: <commit hash>`。local モードでは、所見に intent 草案のパスを追記し、再開時の判定に使う | `skills/filing-followup-issues/references/local-mode.md:6,18`、`skills/filing-followup-issues/SKILL.md:41-45,76-82`、`skills/fixing-review-findings/SKILL.md:84-107` |
-| A11 | 回帰レポートの見出し: `## サマリ`・`## ケース別結果`(`### <ケース ID>: <OK\|NG\|broken\|環境の失敗>`)・`## E2E のレポート`・`## test コマンドの結果`・`## 実行し直し`・`## 判定`。判定語は green・red・broken | `skills/running-regression-tests/SKILL.md:36-97` |
+| A11 | 回帰レポートの見出し: `## サマリ`・`## ケース別結果`(`### <ケース ID>: <判定 OK\|NG\|broken\|環境の失敗>`)・`## E2E のレポート`・`## test コマンドの結果`・`## 実行し直し`・`## 判定`。判定語は green・red・broken | `skills/running-regression-tests/SKILL.md:36-97` |
 | A12 | レポートの置き場: run では `.codiel/runs/<slug>/try-<n>/reports/test-run-<n>.md`、`/codiel:test` では `.codiel/reports/test-run-<日時>.md` と `.codiel/reports/test-run-<日時>/<ID>/` | `skills/running-regression-tests/SKILL.md:16-24`、`commands/test.md:20-24` |
 | A13 | 報告の1行目 `result: done \| undecided \| declined` と、スキルごとの完了報告の項目 | OR:325-380、`skills/implementing/SKILL.md:59-73` ほか作業者のスキル |
 | A14 | コミット件名 `codiel(<phase>): <要約> (<slug> try-<n>)`。整理は `<内容> の整理`。派生に `codiel(intent):`・`codiel(carry-over):`・`codiel(init): ハーネスを初期化する` など。finalize は `codiel(intent-sync):` を前方一致で探す | OR:248、`skills/implementing/SKILL.md:47-57`、`skills/orchestrating-runs/references/phase-finalize.md:22,32` |
@@ -70,13 +70,16 @@
 
 呼び出しの形は文字どおり残す。
 
+このセクションの呼び出しの場所の列挙は、呼び出しを残すならこの形で書くという契約である。その場所に残すことは求めない(重複の扱いは設計書 §5)。
+
 - `node <plugin-root>/scripts/codiel-state.mjs <command> [引数...] --slug <slug>` と、各コマンドの引数。書かれている場所は OR・RG・CI・IH、`orchestrating-runs/references/*.md`、`capturing-intent/references/active-run-check.md`、`raguel-gating/references/outcome-sync.md`、`fixing-review-findings/SKILL.md:52-80`(`set-test-edit`・`clear-test-edit`・`record-attempt`・`pass-gate`)である。`config` は `{testsDir,runsDir}` を、`gitignore` は `{path,required,missing}` を返す。
 - `node <plugin-root>/scripts/check-intent-env.mjs` の出力キー(`isGitRepo`・`repoRoot`・`remoteHost`・`repoSlug`・`ghInstalled`・`ghAuthenticated`・`ghAttachSupported`・`templates`・`blankIssuesEnabled`・`configWarnings`・`projectDocs.*`・`existingIntents`・`contextDocs` など)。
 - OR §0 の `node -e` で `<plugin-root>/scripts/lib.mjs` の `resolveDocPaths`・`readDomainsResult` を読む形。
 - `bash <plugin-root>/scripts/install-harness.sh`。
 - `mcp__plugin_codiel_raguel__{evaluate_decision,evaluate_code,evaluate_design,evaluate_plan,record_outcome}` と引数(`runId` は `state.raguelRunId`、`phase`、`objective`、`baseRef`、`paths`、`testResults`、`evaluationId`・`outcome`・`ruling`・`notes`)。
 - gh-utility の `issue-craft` の持ち込みモードの固定開始句 `持ち込みモード: 以下の完成済み本文で起票`(`references/handoff-contract.md`)。
-- `stop --reason` と `close --reason` の値: `raguel-stop`・`commit-failed`・`intent-updated`・`migrate`・`ask-aborted`・`raguel-unavailable`・`raguel-degraded`・`intent-only`。`raguel-stop` は `init` が、ほかは再開の手順と `src/hooks/stop-guard.ts` が分岐に使う。
+- `stop --reason` と `close --reason` の値: `raguel-stop`・`commit-failed`・`intent-updated`・`migrate`・`ask-aborted`・`raguel-unavailable`・`raguel-degraded`・`intent-only`。`raguel-stop` は `init` が、ほかは再開の手順が分岐に使う。`src/hooks/stop-guard.ts` は `commit-failed`・`intent-only` を案内の文に出す。
+- 本文が値を読んで分岐する state と CLI の識別子: state のフィールド `startHead`・`passedHead`・`baseBranch`・`domainMode`・`askKind`・`stopReason`・`humanApproved`・`testEdit`・`scale`・`attempts`・`imageUpload`・`knowledgeTarget`・`integration`・`raguelRunId`、step の状態 `pending`・`running`・`reviewing`・`merged`・`failed`、`readDomainsResult` の `unreadable` の値 `architecture_missing`・`block_missing`・`invalid_json`・`invalid_shape`・`read_error`、`init` のフラグ `--integration`・`--scale`・`--knowledge-target`・`--image-upload`・`--domain-mode` とその値。言い換えずに書く。
 - OR §3 の作業の契約と brief の見出しと前提のキー(「作業内容」「任せる判断」「読むスキル」「観点ファイル」「入力ファイル」「出力ファイル」「前提」「前フェーズの申し送り」「書いてよい範囲」「完了の条件」「返し方」、「diff の範囲」「testsDir」「実行モード」「担当タグ」「担当範囲」「引き継いだ実装あり」「## 環境準備」など)。作業者のスキルはこの名前で値を探すので、G1 と G2 の両方で同じ名前を使う。
 - 待ちの id の形: 委譲は `<フェーズ>-<要素>-<回>`、ゲートは `gate-<フェーズ>-<回>`、`/codiel:test` は `adhoc-` で始める。
 - worktree のパス `.codiel/worktrees/<slug>/<名前>` とブランチ名 `codiel/<slug>-try-<n>-<名前>`。単位の名前 `step-<k>`・`test-code-<k>`・`test-loop-<k>`。
@@ -101,14 +104,16 @@
 - 各スキルの frontmatter の `name` は、OR のフェーズ進行表・`commands/*.md`・`orchestrating-runs/references/*.md`・`docs/DESIGN.md`・`docs/skill-flowcharts.md` から文字列で引かれる。`description` は変えない。
 - §番号と見出しで引かれる箇所: OR の §0・§1・§2・§2.1・§2.4・§3・§4・「フェーズ進行表」・「手順ファイルと読む時点」、CI の手順0・手順1・手順5の (2)・(6)(`src/hooks/stop-guard.ts:25` のメッセージも引く)、RG の裁定 A・B・ASK・STOP の手順と「フェーズ→ツール対応表」、`implementing` の「完了報告」と手順4-5、`scripting-tests` の「既存のテストの整理」・「書いた後の整理」、`fixing-review-findings` の本文の語「反論済み一覧」、`facilitating-design-discussions` の「設計ウォークスルー」・「中断再開」、`persistent-layer.md` の「再開」、`failure-records.md` の「持続層への写し」、`delegation-env.md` の「並列に進める場合」、IF の各見出し、`references/github-writing*.md`、`references/e2e-report-format.md` の「作業者が返す項目」。
 - ファイル名が照合キーのもの: `skills/reviewing-diffs/references/` の7観点(frontend・backend・data・doc・security・infra・generic)、`skills/implementing/references/{frontend,backend,data,infra}.md`(ドメインタグと同名)。implementing の4つは、設計書 §3.1 の条件で廃止してよい。
-- グループをまたいで引かれている箇所: OR:250-251 の「facilitating-design-discussions のチェックリスト 8」、`orchestrating-runs/references/resume.md:34,36,37` の「syncing-intents の手順 1」「手順 2〜5」「手順 7」、`orchestrating-runs/references/failure-records.md:42` の「persistent-layer.md の手順 3」、`orchestrating-runs/references/phase-test-code.md:15` の scripting-tests の「既存のテストの整理」「書いた後の整理」、`fixing-review-findings/SKILL.md:86` の「review-common.md の『所見の統合と投稿』」。
+- コードが引く見出し: `src/codiel-state.ts:927` の「orchestrating-runs の §1」、`src/hooks/stop-guard.ts:25` の「capturing-intent の手順 5 の (6)」。
+- Raguel との契約(`docs/format-change-checklist.md` の「Raguel との契約」): RG のフェーズ→ツール対応表と `phase`・`baseRef`・`paths` の渡し方は、`docs/raguel-contract.md` と揃っている。表の中身を言い換えない。
+- グループをまたいで引かれている箇所: OR:250-251 の「facilitating-design-discussions のチェックリスト 8」、`orchestrating-runs/references/resume.md:27` の「persistent-layer.md の手順 5」、`orchestrating-runs/references/resume.md:34,36,37` の「syncing-intents の手順 1」「手順 2〜5」「手順 7」、`orchestrating-runs/references/failure-records.md:42` の「persistent-layer.md の手順 3」、`orchestrating-runs/references/phase-test-code.md:15` の scripting-tests の「既存のテストの整理」「書いた後の整理」、`fixing-review-findings/SKILL.md:86` の「review-common.md の『所見の統合と投稿』」。
 - 再開や他の手順が検索する語: `設計資料:`・`取り込み:`・`## 実行し直し`・「論点なし」・`→ フォローアップ: #N`・`result:`・コミット件名の接頭辞。
-- 開発時の検査が引く語: `.claude/skills/codiel-ab/assets/contracts.json` の5件(コミット件名、`(候補:`、`## Step N: ... [domain: ...]`、`spec.md` の `tests:`、green・red・broken)。
+- 開発時の検査が引く語: `tools/codiel_ab.py:575-578` が数える `review-<m>.md` の `### [<重大度>]` の見出し。`.claude/skills/codiel-ab/assets/contracts.json` の5件(コミット件名、`(候補:`、`## Step N: ... [domain: ...]`、`spec.md` の `tests:`、green・red・broken)。
 - metatron のテスト(`plugins/metatron/src/__test__/section-reference-inventory.test.ts`)が引く語。登録簿は `plugins/metatron/src/fixtures/section-reference-inventory.json` である。
   - `commands/init.md` と IH は「ARCHITECTURE」への言及だけが登録されている。言及を消さない。この2つでは「ARCHITECTURE」の後に見出しの語を書かない。
   - OR と `skills/reviewing-diffs/references/doc.md` は「ARCHITECTURE」と「ドメインマップ」の両方が登録されている。「ドメインマップ」は、同じ行で「ARCHITECTURE」の後40文字以内に置くか、「ドメインマップ節」などテストが認める形で書く。
   - codiel の skills・commands・references の他のファイルに「ARCHITECTURE」を新しく書かない。
-  - すべての指示書で、ARCHITECTURE の8つの見出しの語(システム概要・技術スタック・ディレクトリ構成・ドメインマップ・コマンド定義・テスト方針・禁止事項・変更時の追随)を H2 の見出しや「〜節」の形で書かない。OR と `doc.md` の「ドメインマップ」は除く。条件の正本は `plugins/metatron/src/__test__/section-reference-inventory.test.ts:42,88-100` である。
+  - すべての指示書で、ARCHITECTURE の8つの見出しの語(システム概要・技術スタック・ディレクトリ構成・ドメインマップ・コマンド定義・テスト方針・禁止事項・変更時の追随)を 次の4つの形で書かない。H2 の見出し、「〜節」、バッククォートで囲んだ `## <語>`、「ARCHITECTURE」の後40文字以内に置いた見出しの語である(`section-reference-inventory.test.ts:91-96`)。OR と `doc.md` の登録済みの「ドメインマップ」は除く。条件の正本は `plugins/metatron/src/__test__/section-reference-inventory.test.ts:42,88-100` である。
 - `docs/format-change-checklist.md` が名指しするセクション: `preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承`、`syncing-intents/references/design-docs.md` の種別の判定表と置き場の切り替え、`references/github-writing*.md` と `references/readable-writing.md` の執筆の規則(gh-utility と揃える)、CI の `## 意図的な制約` と `## 合意済み事項` の書き方(`docs/format-change-checklist.md:12`)。
 - 参照先が今は無い行: `docs/format-change-checklist.md:9-10` が指す intent-issue の書式のセクション、`docs/DESIGN.md:750-751` が指す「観点別の焦点」、`skills/capturing-intent/references/entry-branches.md:23` が指す IF の「v1 から v2 への変換」の見出し。参照先を新しく作らず、参照する側を直す。
 
