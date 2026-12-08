@@ -99,6 +99,8 @@ Antigravity の導入は、次のように表示した。
 
 ## 確認点3: SessionStart による注入は Codex CLI と Grok Build で届かなかった
 
+#241 の時点の結果である。原因と、信頼した後の結果は「hook は4つのハーネスで発火するが、注入が届くのは Claude Code・Codex CLI・Antigravity である」のセクションに書いた。
+
 native-japanese は SessionStart で、「日本語の書き方」という見出しの規律を `hookSpecificOutput.additionalContext` に入れて返す。この見出しがコンテキストにあるかを尋ねた。
 
 | ハーネス | 結果 |
@@ -236,6 +238,75 @@ cogni-code の `symbols` を、リポジトリの TypeScript のファイルに�
 - Antigravity は `--dangerously-skip-permissions` を付けて実行した。付けないヘッドレス実行は、MCP のツールの呼び出しを拒否する。
 - Antigravity は、外を指す symlink を含むディレクトリを導入できない。pnpm の `node_modules` があるローカルのディレクトリからは導入に失敗したので、`node_modules` を除いたコピーから導入した。
 - Codex CLI は、検証用のツールの呼び出しをヘッドレス実行で拒否したが、cogni-code のツールは通した。cogni-code のツールは読み取り専用と宣言している。
+
+## hook は4つのハーネスで発火するが、注入が届くのは Claude Code・Codex CLI・Antigravity である
+
+#251 の結果である。8つのイベントに hook を宣言した検証用のプラグインで確かめた。hook は標準入力・作業ディレクトリ・環境変数を記録し、イベントごとに合言葉を返す。モデルに合言葉を答えさせて、出力が届いたかを判定した。確認点3の【要確認】は、この結果で解消した。
+
+### イベントごとの結果
+
+| イベント | Claude Code 2.1.339 | Codex CLI 0.174.0 | Grok Build 1.0.106 | Antigravity 1.5.25 |
+| --- | --- | --- | --- | --- |
+| SessionStart の注入 | 届く | 届く | 発火するが届かない | 届く(出力の形が違う) |
+| UserPromptSubmit の注入 | 届く | 届く | 発火するが届かない | イベントが無い |
+| PreToolUse の拒否 | 届く | 届く | 届く | 届く(出力の形が違う) |
+| PostToolUse の差し戻し | 届く | 届く | 届く | 発火するが届かない |
+| Stop の差し戻し | 届く | 届く | 届く | 届く |
+| SubagentStart の注入 | 確かめていない | 発火しない | 発火するが届かない | イベントが無い |
+| SubagentStop | 確かめていない | 発火しない | 発火する | イベントが無い |
+| PostToolUseFailure | 確かめていない | 確かめていない | 確かめていない | イベントが無い |
+
+- Codex CLI は、対話の画面で hook を信頼した後の結果である。信頼する前は、プラグインの hook を1つも実行しない。
+- Codex CLI は、サブエージェントの起動(`collaborationspawn_agent`)に PreToolUse を発火したが、SubagentStart と SubagentStop は発火しなかった。
+- Grok Build の公式文書は、PostToolUseFailure をツールの起動の失敗か MCP のエラーで発火すると書いている。今回の手順では起こしていない。
+- Antigravity は、導入時に PostToolUseFailure・SubagentStart・SubagentStop の宣言を「イベントが無い」として飛ばした。UserPromptSubmit も変換の対象に無い。
+
+### hook のプロセスの環境
+
+| 項目 | Claude Code | Codex CLI | Grok Build | Antigravity |
+| --- | --- | --- | --- | --- |
+| コマンドの `${CLAUDE_PLUGIN_ROOT}` | 置き換える | 置き換える | 置き換える | 導入時に `./` へ書き換える |
+| 作業ディレクトリ | プロジェクト | プロジェクト | プロジェクト | プラグインのルート |
+| `CLAUDE_PLUGIN_ROOT` | 渡る | 渡る | 渡る | 渡らない |
+| `CLAUDE_PLUGIN_DATA` | 渡る | 渡る | 渡る | 渡らない |
+| `CLAUDE_PROJECT_DIR` | 渡る | 渡らない | 渡る | 渡らない |
+| ハーネス固有の変数 | なし | `PLUGIN_ROOT`・`PLUGIN_DATA` | `GROK_PLUGIN_ROOT`・`GROK_PLUGIN_DATA`・`GROK_WORKSPACE_ROOT` | `PLUGIN_ROOT`・`PLUGIN_DATA` |
+| プロジェクトのディレクトリ | 入力の `cwd` | 入力の `cwd` | 入力の `cwd` | 入力の `cwd`・`workspacePaths` |
+
+- MCP サーバーと違い、Codex CLI は hook のコマンドの変数を置き換え、環境変数も渡す。
+- 波括弧なしの `$CLAUDE_PLUGIN_ROOT` をシェルに展開させる形も、Claude Code・Codex CLI・Grok Build で発火した。
+
+### 入力と出力の形
+
+| 項目 | Claude Code | Codex CLI | Grok Build | Antigravity |
+| --- | --- | --- | --- | --- |
+| 入力のキー | snake_case | snake_case | snake_case と camelCase の両方 | camelCase |
+| イベント名 | `hook_event_name` | `hook_event_name` | `hook_event_name` | `hookEventName` |
+| ツールの呼び出し | `tool_name`・`tool_input` | `tool_name`・`tool_input` | `tool_name`・`tool_input` | `toolCall.name`・`toolCall.args` |
+| シェルのツール名 | `Bash` | `Bash` | `run_terminal_command` | `run_command` |
+| シェルの引数 | `command` | `command` | `command` | `CommandLine` |
+| 注入の出力 | `hookSpecificOutput.additionalContext` | 同じ | 捨てる | `injectSteps[].systemMessage.systemMessage` |
+| 拒否の出力 | `hookSpecificOutput.permissionDecision: "deny"` | 同じ | 同じ | `decision: "deny"`・`reason` |
+| PostToolUse の差し戻し | `decision: "block"`・`reason` | 同じ | 同じ | 手段が見つからない |
+| Stop の差し戻し | `decision: "block"`・`reason` | 同じ | 同じ | `decision: "continue"`・`reason`。`"block"` でも続行した |
+
+- Antigravity は、Claude Code の形の拒否を返してもエラーにせず、ツールをそのまま実行した。PreToolUse で止めるプラグインは、出力の形を変えない限り、導入できても止める働きをしない。
+- Antigravity の公式文書は、PostToolUse の出力を空のオブジェクトとだけ書いている。`injectSteps` を返しても届かなかった。
+- Grok Build の公式文書は、SessionStart の標準出力を無視し、UserPromptSubmit の `additionalContext` を捨てると書いている。実機も同じだった。
+- ツール名が違うので、`matcher` に `Bash` や `Write|Edit` を書いた宣言は、Grok Build と Antigravity では当たらない。Grok Build と Antigravity が別名を当てるかは確かめていない。
+
+### Codex CLI の hook の信頼
+
+- 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。
+- プラグインを削除して入れ直すと、同じ宣言でも未信頼に戻った。
+- モデルは、`…_TOKEN` という名前の値を注入したとき、値を答えずに伏せた。注入の文面を「秘密ではない」と書いた形に変えると答えた。注入そのものは届いている。
+
+### プラグインごとの Issue への影響
+
+- 注入が本体のプラグイン(#255 metatron・#256 native-japanese)は、Codex CLI ではそのまま働く。Antigravity では SessionStart の出力の形を変えると届く。Grok Build では、hook 以外の手段が要る。
+- 拒否が本体のプラグイン(#257 webcraft・#258 guidepost)は、Codex CLI と Grok Build ではそのまま働く。Antigravity では出力と入力の形を変える必要がある。
+- PostToolUse の差し戻しを使うプラグインは、Antigravity では同じ働きを持てない。
+- サブエージェントへの注入は、3つのハーネスのどれでも届かない。
 
 ## Claude Code の利用者から見た挙動は変えない
 
