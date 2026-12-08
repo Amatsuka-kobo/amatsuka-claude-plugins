@@ -2,7 +2,7 @@
 
 設計書 `2026-12-08-codiel-instruction-simplification-design.md` の付録で、A〜F の6つの表からなる。2026-12-08 の dev(59e4b9a8)を3件の探索で調べた。パスは `plugins/codiel/` からの相対で書き、`OR` は `skills/orchestrating-runs/SKILL.md`、`RG` は `skills/raguel-gating/SKILL.md`、`CI` は `skills/capturing-intent/SKILL.md`、`IH` は `skills/initializing-harness/SKILL.md`、`IF` は `references/intent-format.md` を指す。行番号は調査時点のものである。
 
-書き換えでは、表の内容を言い回しを変えて残してよい。名前・見出し・キー・判定語・コマンドの形は文字どおり残す。
+書き換えでは、表の内容を言い回しを変えて残してよい。名前・見出し・キー・判定語・コマンドの形・選択肢の文言・state と CLI の識別子は文字どおり残す。
 
 ## A. 成果物のパスと書式は文字どおり残す
 
@@ -90,10 +90,11 @@
 - run がある間の確認は `mark-ask <phase> --kind confirm` の後に聞き、答えを得たら `resume` する。run を作る前と、`init` から `start-phase intent` までは `mark-ask` を使わない。
 - ASK は「修正して再提出」「このまま承認」「中止」、STOP は「誤検知として続ける」「妥当として止める」、degraded は「再評価」「そのまま承認」「止める」、Raguel の不通は「再試行」「時間を置いて続行」「中止」(RG:48,116-186)。
 - 委譲先が決めずに返したときは「判断か対応を示して続ける」「委譲先を変えて続ける」「中止」(OR:415-429)。
-- carry-over の ASK は「承認して続ける(findings を後のフェーズへ申し送る)」「修正して再提出」「中止」、STOP は「修正して再提出」「止める」(`orchestrating-runs/references/phase-carry-over.md:7,8,15`。今の「stop」は設計書 §3.4 で直す)。
+- carry-over の ASK は「承認して続ける(findings を後のフェーズへ申し送る)」「修正して再提出」「中止」、STOP は「修正して再提出」「止める」(`orchestrating-runs/references/phase-carry-over.md:7,8,16`。今の「stop」は設計書 §3.4 で直す)。
 - `codiel` ラベルは「作る(推奨)」「自分で用意してから続ける」「中止」(`phase-pr.md:22-26`)。
 - 推奨の選択肢を先頭に置き、ラベルの末尾に「(推奨)」を付ける。
-- 代理回答の規則が引く文言: 承認ゲートの「軽量」と「終える」「続行」(CI:135-136)、「このまま承認」「そのまま承認」「妥当として止める」、「残りの論点をすべて推奨案で進める」、triage の「見送」「intent 草案」、discuss の「design へ進」、「仕様の名前」、画面名の質問の `e2e/<種別>/<`。
+- 代理回答の規則が順番と文言で答えを決める質問: OR:278-279 の pr の前の質問(「残したまま pr を続ける(PR には入らない)」が先頭、「ユーザーが自分で扱ってから続ける」が次)、CI:150 のラベルの質問(「作る(推奨)」「作らない」)。選択肢の順番も変えない。
+- 代理回答の規則が引く文言: 承認ゲートの「軽量」と「終える」「続行」(CI:135-136)、「このまま承認」「そのまま承認」「妥当として止める」、「残りの論点をすべて推奨案で進める」、triage の「見送」「intent 草案」、discuss の「design へ進」、「仕様の名前」、画面名の質問の `e2e/<種別>/<`。このうち「仕様の名前」と `e2e/<種別>/<` はモデルが作る質問文に当てる規則で、本文には無いので grep の対象にしない。
 - intent の聞き取りの手順(1問ずつ、承認ゲートの3項目、言語の確認、未コミットの変更の3択、active な run の整理)は CI と `skills/capturing-intent/references/*.md` の質問をそのまま残す。
 - initializing-harness は、承認を聞く前に承認する対象を応答の本文に出し、変更ごとに承認を得る。
 
@@ -105,8 +106,8 @@
 - §番号と見出しで引かれる箇所: OR の §0・§1・§2・§2.1・§2.4・§3・§4・「フェーズ進行表」・「手順ファイルと読む時点」、CI の手順0・手順1・手順5の (2)・(6)(`src/hooks/stop-guard.ts:25` のメッセージも引く)、RG の裁定 A・B・ASK・STOP の手順と「フェーズ→ツール対応表」、`implementing` の「完了報告」と手順4-5、`scripting-tests` の「既存のテストの整理」・「書いた後の整理」、`fixing-review-findings` の本文の語「反論済み一覧」、`facilitating-design-discussions` の「設計ウォークスルー」・「中断再開」、`persistent-layer.md` の「再開」、`failure-records.md` の「持続層への写し」、`delegation-env.md` の「並列に進める場合」、IF の各見出し、`references/github-writing*.md`、`references/e2e-report-format.md` の「作業者が返す項目」。
 - ファイル名が照合キーのもの: `skills/reviewing-diffs/references/` の7観点(frontend・backend・data・doc・security・infra・generic)、`skills/implementing/references/{frontend,backend,data,infra}.md`(ドメインタグと同名)。implementing の4つは、設計書 §3.1 の条件で廃止してよい。
 - コードが引く見出し: `src/codiel-state.ts:927` の「orchestrating-runs の §1」、`src/hooks/stop-guard.ts:25` の「capturing-intent の手順 5 の (6)」。
-- Raguel との契約(`docs/format-change-checklist.md` の「Raguel との契約」): RG のフェーズ→ツール対応表と `phase`・`baseRef`・`paths` の渡し方は、`docs/raguel-contract.md` と揃っている。表の中身を言い換えない。
-- グループをまたいで引かれている箇所: OR:250-251 の「facilitating-design-discussions のチェックリスト 8」、`orchestrating-runs/references/resume.md:27` の「persistent-layer.md の手順 5」、`orchestrating-runs/references/resume.md:34,36,37` の「syncing-intents の手順 1」「手順 2〜5」「手順 7」、`orchestrating-runs/references/failure-records.md:42` の「persistent-layer.md の手順 3」、`orchestrating-runs/references/phase-test-code.md:15` の scripting-tests の「既存のテストの整理」「書いた後の整理」、`fixing-review-findings/SKILL.md:86` の「review-common.md の『所見の統合と投稿』」。
+- Raguel との契約(`docs/format-change-checklist.md` の「Raguel との契約」): RG のフェーズ→ツール対応表と `phase`・`baseRef`・`paths` の渡し方は、`docs/raguel-contract.md` と揃っている。表の中身を言い換えない。ただし RG:67 の他プラグイン名の言い換え(設計書 §3.4)は除く。`docs/raguel-contract.md` はこの語を持たない。
+- グループをまたいで引かれている箇所: `orchestrating-runs/references/review-common.md:21` が読む回帰レポートの `## サマリ` の `- 実行時の HEAD:`(`running-regression-tests`)、OR:250-251 の「facilitating-design-discussions のチェックリスト 8」、`orchestrating-runs/references/resume.md:27` の「persistent-layer.md の手順 5」、`orchestrating-runs/references/resume.md:34,36,37` の「syncing-intents の手順 1」「手順 2〜5」「手順 7」、`orchestrating-runs/references/failure-records.md:42` の「persistent-layer.md の手順 3」、`orchestrating-runs/references/phase-test-code.md:15` の scripting-tests の「既存のテストの整理」「書いた後の整理」、`fixing-review-findings/SKILL.md:86` の「review-common.md の『所見の統合と投稿』」。
 - 再開や他の手順が検索する語: `設計資料:`・`取り込み:`・`## 実行し直し`・「論点なし」・`→ フォローアップ: #N`・`result:`・コミット件名の接頭辞。
 - 開発時の検査が引く語: `tools/codiel_ab.py:575-578` が数える `review-<m>.md` の `### [<重大度>]` の見出し。`.claude/skills/codiel-ab/assets/contracts.json` の5件(コミット件名、`(候補:`、`## Step N: ... [domain: ...]`、`spec.md` の `tests:`、green・red・broken)。
 - metatron のテスト(`plugins/metatron/src/__test__/section-reference-inventory.test.ts`)が引く語。登録簿は `plugins/metatron/src/fixtures/section-reference-inventory.json` である。
