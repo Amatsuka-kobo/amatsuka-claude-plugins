@@ -9,18 +9,20 @@ intent-sync フェーズで、オーケストレーター自身が (1) intent �
 
 ## 制約と確認の規則
 
-- 書き戻しと領域ファイルへの取り込みは、ユーザーの確認を終えた内容だけを書く。未確認の反映内容があれば `codiel-state mark-ask intent-sync --slug <slug> --kind confirm` の後に確認し、回答後に `codiel-state resume --slug <slug>` で戻す(設計資料の更新と carry-over の修正判断の追記にはこの事前確認を当てない)。このスキルで呼ぶ `codiel-state` は `mark-ask`・`resume`・`get` に限る。
+- 書き戻しと領域ファイルへの取り込みは、ユーザーの確認を終えた内容だけを書く。確認の手順は手順1に従う。このスキルで呼ぶ `codiel-state` は `mark-ask`・`resume`・`get` に限る。
 - 原文のセクション(`## ASIS` / `## TOBE`)は書き換えない。例外は `references/persistent-layer.md` の違反の確認でユーザーの答えを `## TOBE` の末尾に追記するときだけであり、その反映も同じファイルの手順で行う。
 - intent の `status` は変えない(`done` は finalize だけが付ける)。コミットはゲート通過直後に `orchestrating-runs` §2.1に従って行う。
 
 ## 手順
 
-1. intent 文書のパスと確認済みの反映内容(受け入れ基準の変更点、反映する原文追記の範囲、各反映先セクション)を確認する。
-2. 承認済みの受け入れ基準の変更と、intent-sync より前に原文へ追記された確認済みの要望を、内容を変えずに対応する派生文のセクション(`## 受け入れ基準`・`## 要求`・`## 現状調査`・`## 実装方針` など)へ反映する。
+1. 書き戻す範囲(承認済みの受け入れ基準の変更と、原文へ追記された要望)を洗い出し、`codiel-state mark-ask intent-sync --slug <slug> --kind confirm` で run を `awaiting_human` にして、反映内容をユーザーに確認する。確認を終えたら `codiel-state resume --slug <slug>` で `in_progress` に戻す。intent 文書のパスと確認済みの反映内容(受け入れ基準の変更点、反映する原文追記の範囲、各反映先セクション)を読み取る。設計資料の更新と carry-over の修正判断の追記は、この確認の対象にしない。
+2. 承認済みの受け入れ基準の変更を、確認済みの内容のとおりに `## 受け入れ基準`(変更の性質によっては `## 要求` や `## 実装方針` など、関係する派生文のセクション)へ反映する。要約や言い換えで内容を変えない。
+3. intent-sync より前に原文へ追記された確認済みの要望を、派生文のセクション(`## 現状調査` や `## 要求` など、追記の内容に対応するセクション)へ反映する。確認されていない追記には触れない。`references/persistent-layer.md` の違反の確認で `## TOBE` に追記した答えは、その手順で反映済みなので対象にしない。
    - この try の carry-over で「修正して再提出」を選んでいたときは、carry-over の `startHead` からの `codiel(carry-over):` コミットと所見をもとに、修正方針1つにつき1行を `## 合意済み事項` に追加する(同じ論点の行が既にあれば追加しない。「なし」のときは「論点 | 決定 | 理由」の表に置き換える)。
-3. 書き戻しがあれば `## 変更履歴` に日付・セクション名・変更内容の要約・承認の経路(Raguel の `evaluationId`、`mark-ask --kind confirm` で確認済みなど)を1行追加する。
-4. intent の `domains` が空なら領域ファイルへの取り込みを飛ばして手順5へ進む(取り込まなかった理由と `## 意図的な制約` の行の有無を finalize の結果レポートへ引き継ぐ)。`domains` が空でなければこのスキルの `references/persistent-layer.md` を読んで従う。
-5. `domains` の有無によらずこのスキルの `references/design-docs.md` を読んで設計資料を更新する。
+4. 書き戻しがあれば `## 変更履歴` に日付・セクション名・変更内容の要約・承認の経路(Raguel の `evaluationId`、`mark-ask --kind confirm` で確認済みなど)を1行追加する。
+5. 書き戻した箇所(ファイルパスとセクション名)を確かめる。
+6. intent の `domains` が空なら、領域ファイルへの取り込みを飛ばして手順7へ進む。取り込まなかった理由と、`## 意図的な制約` の行の有無を finalize の結果レポートへ引き継ぐ。`domains` が空でなければ、このスキルの `references/persistent-layer.md` を読んで従う。
+7. `domains` の有無によらずこのスキルの `references/design-docs.md` を読んで設計資料を更新する。
 
 ## `## 変更履歴` の記録例
 

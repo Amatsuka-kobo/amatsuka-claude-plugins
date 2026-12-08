@@ -12,7 +12,7 @@ triage フェーズで、最新の `reports/review-<m>.md` の medium・low 所�
 ## github モードの手順
 
 1. 最新の `reports/review-<m>.md` から medium・low の所見を抽出する。既に `→ フォローアップ: #<Issue番号>` が付いている所見は起票済みとして除く。
-2. 所見を番号付き一覧(番号・severity・要約・対象 `src/...:42`)で示し、起票対象の選択・複数所見のまとめ方・見送るかをユーザーに聞いて回答を待つ(回答前に一部だけ先行起票しない)。`gh` が使えないときは一覧を示して triage を保留する。
+2. 所見を番号付き一覧(番号・severity・要約・対象 `src/...:42`)で示し、起票対象の選択・複数所見のまとめ方・見送るかをユーザーに聞く。選択式の質問は AskUserQuestion で聞き、回答を待つ(回答前に一部だけ先行起票しない)。`gh` が使えないときは一覧を示して triage を保留する。
 3. 指示された対象ごとに、このスキルの `references/issue-template.md` を読んでテンプレート(無ければ既定書式)を選ぶ。
 4. `gh issue list --search "<要約のキーワード>"` で既存 Issue との重複を調べる。ヒットがあればリンクを提示し、「新規起票する」「既存 Issue に集約する」「見送る」のどれにするかをユーザーに聞く。
 5. `../../references/github-writing.md`(画像は `../../references/github-writing-images.md`)に従ってテンプレートを埋めた本文を組み立て、`<!-- codiel:generated -->` を含める。`review-<m>.md` は git に載らないため、行の参照だけにせず所見の内容(severity・対象・内容)を本文に書く。Write ツールで `.codiel/runs/<slug>/try-<n>/reports/issue-<連番>.md` に書き(コミットしない)、別の Bash 呼び出しで `gh issue create --title "<タイトル>" --body-file .codiel/runs/<slug>/try-<n>/reports/issue-<連番>.md --label "<ラベル>"` を実行する(複数ラベルは `--label` を繰り返す)。

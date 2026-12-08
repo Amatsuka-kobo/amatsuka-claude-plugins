@@ -23,7 +23,7 @@ fix-loop フェーズで、`reports/review-<m>.md` の critical・high 所見を
 2. 所見がテスト・`spec.md`・`cases.md` の誤りや不足に向くときは、`node <plugin-root>/scripts/codiel-state.mjs set-test-edit --slug <slug>` を実行してから、`writing-test-specs`・`scripting-tests` に従う単位でテスト側を先に直す(振る舞いを変える修正ではコード修正前にテストの失敗を確かめる)。その単位が終わった直後(委譲したときは `waits/<id>.md` に書いて `wait-done` した直後)に `node <plugin-root>/scripts/codiel-state.mjs clear-test-edit --slug <slug>` を実行する。
 3. コードの修正が必要な妥当な所見は、ドメインごとに実装の修正の単位(`implementing` の `references/fix-mode.md` の (b) レビュー所見由来)で直し、完了した所見ごとに `resolution-<連番>.md` を記録・投稿する。
 4. 不当と判断した所見は修正せず、`rebuttal-<連番>.md` を記録・投稿し、要約・反論根拠・PR コメント URL(local モードでは `rebuttal-<連番>.md` のパス)を「反論済み一覧」に追記する。
-5. 1つの `review-<m>.md` に対する修正サイクルがすべて返った時点で(修正を1件以上出したときだけ)、`node <plugin-root>/scripts/codiel-state.mjs record-attempt fix-loop --slug <slug>` を1回呼び、修正 diff を `mcp__plugin_codiel_raguel__evaluate_code` に通す(`STOP`・`ASK` は `raguel-gating` に従う)。
+5. 1つの `review-<m>.md` に対する修正サイクルがすべて返った時点で(修正を1件以上出したときだけ)、`node <plugin-root>/scripts/codiel-state.mjs record-attempt fix-loop --slug <slug>` を1回呼ぶ。修正が返るごとに修正 diff を `mcp__plugin_codiel_raguel__evaluate_code` に通す(回数は `phase-fix-loop.md` に従う。`STOP`・`ASK` は `raguel-gating` に従う)。
 6. `running-regression-tests` の手順で回帰全体を実行する。パスしたら github モードでは `git push` で PR ブランチを最新化する(local モードでは push しない)。
 7. `../orchestrating-runs/references/review-common.md` を読んで観点を選び直して準備を行い、`reviewing-diffs` で `review-<m+1>.md` を作成する。再レビューの契約には「反論済み一覧」を載せない。
 8. 「反論済み一覧」と同じ所見が反論を覆す新根拠なしに再報告されたときは、再反論せず1度だけ `restatement-<連番>.md` を記録・投稿して件数から除外する(新根拠を伴う場合は未決に戻す)。除外後に critical・high が残っていれば手順1に戻る。

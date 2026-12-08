@@ -7,14 +7,16 @@ description: Codiel の discuss フェーズで、オーケストレーター本
 
 discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意記録、および design フェーズの設計ウォークスルーを担う。質問の前の `mark-ask <phase> --slug <slug> --kind confirm` と回答後の `resume --slug <slug>` は `orchestrating-runs` §2.4に従う(`<phase>` は discuss では `discuss`、ウォークスルーでは `design`)。
 
-## discuss フェーズの進行
+## チェックリスト(discuss フェーズ)
 
-1. `agenda.md` の論点一覧と各推奨案の1行要約を示し、「論点ごとに議論する」か「すべて推奨案で進める」かを AskUserQuestion で聞く。後者が選ばれたら手順4へ進む。
-2. 論点を1つずつ AskUserQuestion で聞く。`agenda.md` の選択肢・トレードオフ・推奨案をそのまま添え、「残りの論点をすべて推奨案で進める」選択肢を含める。選択肢に収まらない議論をユーザーが求めたら通常の対話に切り替える。`agenda.md` に無い論点をユーザーが持ち出したら、その場で決定せず `agenda.md` に追記して議論する。
-3. 回答ごとに決定・理由・却下案を `discussion.md` に記録する。ユーザーが明示していない内容は決定にせず、回答が曖昧なときは聞き直すか `- 状態: 未決` にする。保留された論点も `- 状態: 未決` で残す。
-4. 一括採用が選ばれた残りの論点は、推奨案を決定とし、理由を「ユーザーが推奨案の一括採用を選択」として記録する。
-5. 全論点の記録後、決定の一覧と未決の有無を示し、確定して design へ進むか最終確認を取る(修正があれば該当論点に戻る)。未決の論点が残るときは、未決を前提に設計して設計ウォークスルーで再提示することを示し、了解を得る。
-6. `<runsDir>/<slug>/` の `agenda.md` と `discussion.md` を `orchestrating-runs` §2.1の形でコミットし、`node <plugin-root>/scripts/codiel-state.mjs complete-phase discuss --slug <slug>` でフェーズを完了する。
+1. `agenda.md` の論点一覧と各推奨案の1行要約を示す。
+2. 「論点ごとに議論する」か「すべて推奨案で進める」かを AskUserQuestion で聞く。後者が選ばれたら5へ進む。
+3. 論点を1つずつ AskUserQuestion で聞く。`agenda.md` の選択肢・トレードオフ・推奨案をそのまま添え、「残りの論点をすべて推奨案で進める」選択肢を含める。選択肢に収まらない議論をユーザーが求めたら通常の対話に切り替える。`agenda.md` に無い論点をユーザーが持ち出したら、その場で決定せず `agenda.md` に追記して議論する。
+4. 回答ごとに決定・理由・却下案を `discussion.md` に記録する。ユーザーが明示していない内容は決定にせず、回答が曖昧なときは聞き直すか `- 状態: 未決` にする。保留された論点も `- 状態: 未決` で残す。
+5. 一括採用が選ばれた残りの論点は、推奨案を決定とし、理由を「ユーザーが推奨案の一括採用を選択」として記録する。
+6. 全論点の記録後、決定の一覧と未決の有無を示し、確定して design へ進むか最終確認を取る(修正があれば該当論点に戻る)。
+7. 未決の論点が残るときは、未決を前提に設計して設計ウォークスルーで再提示することを示し、了解を得る。
+8. `<runsDir>/<slug>/` の `agenda.md` と `discussion.md` を `orchestrating-runs` §2.1の形でコミットし、`node <plugin-root>/scripts/codiel-state.mjs complete-phase discuss --slug <slug>` でフェーズを完了する。
 
 ## discussion.md の書式
 
@@ -41,3 +43,7 @@ discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意�
 - `agenda.md` が無く、`discussion.md` に「論点なし」の記録があるときは discuss を終えて design へ進む。
 - `agenda.md` があり、`discussion.md` が無いか「状態: 未決」の論点が残るときは未決論点の提示から再開する。
 - 全論点が決定済みのときは最終確認から再開する。
+
+## 待機
+
+ユーザーの回答を待つときは、「discuss フェーズ: 論点 <N> の回答待ち」のように待つ理由を最後のメッセージに書いてから停止する。

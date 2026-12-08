@@ -25,15 +25,7 @@ dev-plan フェーズで、変更対象を単一ドメインごとの実行順�
 
 docRoot 配下の `CLAUDE.md` と `.claude/rules/**/*.md` から、依存のインストール方法と生成物の規約を読んで文書の先頭に書く。
 
-- `## 環境準備`: worktree で lockfile を変更せずに依存をインストールするコマンドを書く。書けなければ「なし」とする。「なし」のときは下の既定表を使うため、表に無い lockfile のプロジェクトではコマンドを明記する。
-
-| lockfile | 既定のコマンド |
-| --- | --- |
-| `pnpm-lock.yaml` | `pnpm install --frozen-lockfile` |
-| `package-lock.json` / `npm-shrinkwrap.json` | `npm ci` |
-| `yarn.lock` | `.yarnrc.yml` があれば `yarn install --immutable`、無ければ `yarn install --frozen-lockfile` |
-| `bun.lockb` / `bun.lock` | `bun install --frozen-lockfile` |
-| `uv.lock` | `uv sync --frozen` |
+- `## 環境準備`: worktree で lockfile を変更せずに依存をインストールするコマンドを書く。書けなければ「なし」とする。「なし」のときは実装側が `../implementing/references/worktree.md` の「lockfile ごとの既定のインストールコマンド」の表から選ぶため、表に無い lockfile のプロジェクトではコマンドを明記する。
 
 - `## 生成物`: 下表で方式 a か方式 b を選ぶ(生成物が無ければ各項目を「なし」とする)。方式 b では、全 Step の番号を前提ステップに並べた生成だけの最終 Step を末尾に置く。
 
