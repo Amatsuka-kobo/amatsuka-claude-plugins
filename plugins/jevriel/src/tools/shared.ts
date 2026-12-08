@@ -1,3 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks"
+import { fileURLToPath } from "node:url"
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { z } from "zod"
 import { createJevCall, describeJevError, type JevCall } from "../jev/client.js"
 
@@ -81,12 +84,112 @@ export type ToolDeps = {
   httpFetch: typeof fetch
 }
 
+/** 実行中のツールの呼び出しで決めた、プロジェクトのディレクトリ */
+const projectScope = new AsyncLocalStorage<string | undefined>()
+
+/** obj.projectDir を、読むたびに get を呼ぶ形にする。スプレッドで写すと値に固定されるので、写した後に当て直す */
+export function withProjectDir<T extends { projectDir: string }>(
+  obj: T,
+  get: () => string
+): T {
+  return Object.defineProperty(obj, "projectDir", {
+    get,
+    enumerable: true,
+    configurable: true
+  })
+}
+
 export function createToolDeps(env: NodeJS.ProcessEnv): ToolDeps {
-  return {
-    jev: createJevCall({ apiKey: env.TYPESAFE_API_KEY }),
-    env,
-    projectDir: resolveProjectDir(env, () => process.cwd()),
-    now: () => new Date(),
-    httpFetch: fetch
+  const fallback = resolveProjectDir(env, () => process.cwd())
+  return withProjectDir(
+    {
+      jev: createJevCall({ apiKey: env.TYPESAFE_API_KEY }),
+      env,
+      projectDir: fallback,
+      now: () => new Date(),
+      httpFetch: fetch
+    },
+    // ツールの呼び出しで決まっていればそれを使い、無ければ起動時の値を使う
+    () => projectScope.getStore() ?? fallback
+  )
+}
+
+/** MCP クライアントから、プロジェクトのディレクトリを決めるための情報 */
+export type ProjectDirSource = {
+  env: NodeJS.ProcessEnv
+  /** initialize でクライアントが名乗った名前 */
+  clientName: string | undefined
+  /** クライアントが roots の能力を宣言しているか */
+  rootsSupported: boolean
+  /** roots/list の結果の URI */
+  listRoots: () => Promise<string[]>
+  /** ツールの呼び出しに付いた _meta */
+  meta: Record<string, unknown> | undefined
+}
+
+/** ホストを持たない file: の URI をパスにする。それ以外は undefined */
+function localPath(uri: unknown): string | undefined {
+  if (typeof uri !== "string") return undefined
+  try {
+    const url = new URL(uri)
+    if (url.protocol !== "file:" || url.hostname !== "") return undefined
+    return fileURLToPath(url)
+  } catch {
+    return undefined
   }
+}
+
+/**
+ * ツールの呼び出しごとに、クライアントが示すプロジェクトのディレクトリを決める。上から順に当てる。
+ * - CLAUDE_PROJECT_DIR があれば undefined を返し、起動時の値を使わせる
+ * - クライアントが roots を宣言していれば、roots/list の最初のディレクトリ
+ * - クライアントが Codex なら、呼び出しに付くサンドボックスの作業ディレクトリ
+ * どれでも決まらなければ undefined を返し、起動時の値(作業ディレクトリ)を使わせる
+ */
+export async function clientProjectDir(
+  source: ProjectDirSource
+): Promise<string | undefined> {
+  if (source.env.CLAUDE_PROJECT_DIR) return undefined
+  if (source.rootsSupported) {
+    try {
+      for (const uri of await source.listRoots()) {
+        const dir = localPath(uri)
+        if (dir) return dir
+      }
+    } catch {
+      // roots/list が失敗したら、起動時の値を使う
+    }
+    return undefined
+  }
+  if (source.clientName?.toLowerCase().startsWith("codex")) {
+    const state = source.meta?.["codex/sandbox-state"]
+    if (typeof state === "object" && state !== null)
+      return localPath((state as Record<string, unknown>).sandboxCwd)
+  }
+  return undefined
+}
+
+type ToolCallback = (
+  args: unknown,
+  extra: { _meta?: Record<string, unknown> }
+) => unknown
+
+/**
+ * この後に server へ登録するツールを、呼び出しごとに決めたプロジェクトのディレクトリの中で実行させる。
+ * ツールを登録する前に呼ぶ
+ */
+export function scopeProjectDir(
+  server: McpServer,
+  resolve: (
+    meta: Record<string, unknown> | undefined
+  ) => Promise<string | undefined>
+): void {
+  const target = server as unknown as {
+    registerTool: (name: string, config: unknown, cb: ToolCallback) => unknown
+  }
+  const register = target.registerTool.bind(server)
+  target.registerTool = (name, config, cb) =>
+    register(name, config, async (args, extra) =>
+      projectScope.run(await resolve(extra?._meta), () => cb(args, extra))
+    )
 }

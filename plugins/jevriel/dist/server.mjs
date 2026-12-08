@@ -42169,6 +42169,8 @@ function describeJevError(err) {
 __name(describeJevError, "describeJevError");
 
 // src/tools/shared.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+import { fileURLToPath } from "node:url";
 function toResponse(result) {
   return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
 }
@@ -42202,16 +42204,71 @@ function resolveProjectDir(env, cwd) {
   return env.CLAUDE_PROJECT_DIR ?? cwd();
 }
 __name(resolveProjectDir, "resolveProjectDir");
+var projectScope = new AsyncLocalStorage();
+function withProjectDir(obj, get) {
+  return Object.defineProperty(obj, "projectDir", {
+    get,
+    enumerable: true,
+    configurable: true
+  });
+}
+__name(withProjectDir, "withProjectDir");
 function createToolDeps(env) {
-  return {
-    jev: createJevCall({ apiKey: env.TYPESAFE_API_KEY }),
-    env,
-    projectDir: resolveProjectDir(env, () => process.cwd()),
-    now: /* @__PURE__ */ __name(() => /* @__PURE__ */ new Date(), "now"),
-    httpFetch: fetch
-  };
+  const fallback = resolveProjectDir(env, () => process.cwd());
+  return withProjectDir(
+    {
+      jev: createJevCall({ apiKey: env.TYPESAFE_API_KEY }),
+      env,
+      projectDir: fallback,
+      now: /* @__PURE__ */ __name(() => /* @__PURE__ */ new Date(), "now"),
+      httpFetch: fetch
+    },
+    // ツールの呼び出しで決まっていればそれを使い、無ければ起動時の値を使う
+    () => projectScope.getStore() ?? fallback
+  );
 }
 __name(createToolDeps, "createToolDeps");
+function localPath(uri) {
+  if (typeof uri !== "string") return void 0;
+  try {
+    const url2 = new URL(uri);
+    if (url2.protocol !== "file:" || url2.hostname !== "") return void 0;
+    return fileURLToPath(url2);
+  } catch {
+    return void 0;
+  }
+}
+__name(localPath, "localPath");
+async function clientProjectDir(source) {
+  if (source.env.CLAUDE_PROJECT_DIR) return void 0;
+  if (source.rootsSupported) {
+    try {
+      for (const uri of await source.listRoots()) {
+        const dir = localPath(uri);
+        if (dir) return dir;
+      }
+    } catch {
+    }
+    return void 0;
+  }
+  if (source.clientName?.toLowerCase().startsWith("codex")) {
+    const state = source.meta?.["codex/sandbox-state"];
+    if (typeof state === "object" && state !== null)
+      return localPath(state.sandboxCwd);
+  }
+  return void 0;
+}
+__name(clientProjectDir, "clientProjectDir");
+function scopeProjectDir(server, resolve3) {
+  const target = server;
+  const register = target.registerTool.bind(server);
+  target.registerTool = (name, config2, cb) => register(
+    name,
+    config2,
+    async (args, extra) => projectScope.run(await resolve3(extra?._meta), () => cb(args, extra))
+  );
+}
+__name(scopeProjectDir, "scopeProjectDir");
 
 // src/tools/api.ts
 var apiMethods = [
@@ -43490,13 +43547,17 @@ __name(runBrowserSetup, "runBrowserSetup");
 
 // src/tools/browser.ts
 function createBrowserToolDeps(base) {
-  return {
-    ...base,
-    cacheDir: defaultCacheDir(homedir()),
-    spawn: createSpawn(process.platform),
-    platform: process.platform,
-    launch: launchChromium
-  };
+  return withProjectDir(
+    {
+      ...base,
+      cacheDir: defaultCacheDir(homedir()),
+      spawn: createSpawn(process.platform),
+      platform: process.platform,
+      launch: launchChromium
+    },
+    // スプレッドは値を写すので、呼び出しごとの値を読む形に戻す
+    () => base.projectDir
+  );
 }
 __name(createBrowserToolDeps, "createBrowserToolDeps");
 function boundedOutputTail(output) {
@@ -44356,8 +44417,22 @@ __name(registerJudgingTools, "registerJudgingTools");
 
 // src/server.ts
 async function main() {
-  const server = new McpServer({ name: "jevriel", version: "0.2.0-dev" });
+  const server = new McpServer(
+    { name: "jevriel", version: "0.3.0-dev" },
+    // Codex は、この能力を宣言したサーバーへの呼び出しに、サンドボックスの作業ディレクトリを付ける
+    { capabilities: { experimental: { "codex/sandbox-state": {} } } }
+  );
   const deps = createToolDeps(process.env);
+  scopeProjectDir(
+    server,
+    (meta3) => clientProjectDir({
+      env: process.env,
+      clientName: server.server.getClientVersion()?.name,
+      rootsSupported: server.server.getClientCapabilities()?.roots !== void 0,
+      listRoots: /* @__PURE__ */ __name(async () => (await server.server.listRoots()).roots.map((root) => root.uri), "listRoots"),
+      meta: meta3
+    })
+  );
   registerJudgingTools(server, deps);
   registerApiTools(server, deps);
   registerBrowserTools(server, createBrowserToolDeps(deps));

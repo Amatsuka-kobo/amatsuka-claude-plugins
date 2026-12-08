@@ -37,7 +37,8 @@ import {
   type ToolDeps,
   type ToolResponse,
   thresholdsSchema,
-  toResponse
+  toResponse,
+  withProjectDir
 } from "./shared.js"
 
 export type BrowserToolDeps = ToolDeps & {
@@ -48,13 +49,17 @@ export type BrowserToolDeps = ToolDeps & {
 }
 
 export function createBrowserToolDeps(base: ToolDeps): BrowserToolDeps {
-  return {
-    ...base,
-    cacheDir: defaultCacheDir(homedir()),
-    spawn: createSpawn(process.platform),
-    platform: process.platform,
-    launch: launchChromium
-  }
+  return withProjectDir(
+    {
+      ...base,
+      cacheDir: defaultCacheDir(homedir()),
+      spawn: createSpawn(process.platform),
+      platform: process.platform,
+      launch: launchChromium
+    },
+    // スプレッドは値を写すので、呼び出しごとの値を読む形に戻す
+    () => base.projectDir
+  )
 }
 
 function boundedOutputTail(output: Buffer): string {
