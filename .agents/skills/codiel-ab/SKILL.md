@@ -22,7 +22,7 @@ mkdir -p ~/codiel-ab-out
 setsid nohup python3 tools/codiel_ab.py run \
   --before <変更前のコミット> --after <変更後のコミット> \
   --out ~/codiel-ab-out/<日付>-<題> \
-  --answers .claude/skills/codiel-ab/assets/answers.json \
+  --answers .agents/skills/codiel-ab/assets/answers.json \
   --scale 標準 --models sonnet,opus --runs 1 \
   > ~/codiel-ab-out/<日付>-<題>.log 2>&1 < /dev/null &
 ```
@@ -54,7 +54,7 @@ run の中の質問には、`assets/answers.json` の規則を上から順に当
 採取が終わってから、同じモデル・同じ回の前後の成果物を、どちらが改修後かを伏せて比べさせる。
 
 ```bash
-python3 tools/codiel_ab.py judge --out <out> --prompt .claude/skills/codiel-ab/assets/judge.md --reps 2
+python3 tools/codiel_ab.py judge --out <out> --prompt .agents/skills/codiel-ab/assets/judge.md --reps 2
 ```
 
 - 判定はホストの `claude -p` で動き、組の数×`--reps` 回分のトークンを使う。回数をユーザーに示してから実行する。
@@ -65,7 +65,7 @@ python3 tools/codiel_ab.py judge --out <out> --prompt .claude/skills/codiel-ab/a
 ## 結果を読む
 
 ```bash
-python3 tools/codiel_ab.py report --out <out> --contracts .claude/skills/codiel-ab/assets/contracts.json
+python3 tools/codiel_ab.py report --out <out> --contracts .agents/skills/codiel-ab/assets/contracts.json
 ```
 
 - 「有効な run」が0の run は、複製した codiel を読んでいないか、transcript が無い。比較から外し、原因を直して採り直す。
@@ -90,9 +90,9 @@ python3 tools/codiel_ab.py report --out <out> --contracts .claude/skills/codiel-
 ## 台帳に残す
 
 ```bash
-python3 tools/codiel_ab.py report --out <out> --contracts .claude/skills/codiel-ab/assets/contracts.json \
-  --ledger .claude/skills/codiel-ab/assets/ledger.jsonl --title "<日付> <題>"
-python3 tools/codiel_ab.py ledger --ledger .claude/skills/codiel-ab/assets/ledger.jsonl
+python3 tools/codiel_ab.py report --out <out> --contracts .agents/skills/codiel-ab/assets/contracts.json \
+  --ledger .agents/skills/codiel-ab/assets/ledger.jsonl --title "<日付> <題>"
+python3 tools/codiel_ab.py ledger --ledger .agents/skills/codiel-ab/assets/ledger.jsonl
 ```
 
 - judge を終えてから、報告の前に、比較の結果を台帳に残す。`--title` には、同じ日の別の比較と区別できる題を付ける。

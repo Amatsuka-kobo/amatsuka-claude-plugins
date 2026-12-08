@@ -86,9 +86,9 @@ description: native-japanese の規律(references の discipline.md と reminder
 ```bash
 python3 tools/native_japanese_ab.py run \
   --before <変更前のコミット> --after <変更後のコミット> \
-  --prompts .claude/skills/native-japanese-ab/assets/prompts.json \
-  --patterns .claude/skills/native-japanese-ab/assets/patterns.json \
-  --targets .claude/skills/native-japanese-ab/assets/targets.json \
+  --prompts .agents/skills/native-japanese-ab/assets/prompts.json \
+  --patterns .agents/skills/native-japanese-ab/assets/patterns.json \
+  --targets .agents/skills/native-japanese-ab/assets/targets.json \
   --out <scratchpad のディレクトリ> --models opus,sonnet --runs 3
 ```
 
