@@ -534,17 +534,18 @@ function readHookInput() {
 // src/lib/inside-root.ts
 import fs4 from "node:fs";
 import path3 from "node:path";
-function isRegularFileInside(file, root) {
+function realFileInside(file, root) {
   try {
     const real = fs4.realpathSync(file);
     const relative = path3.relative(fs4.realpathSync(root), real);
-    return fs4.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path3.sep}`) && !path3.isAbsolute(relative);
+    const inside = fs4.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path3.sep}`) && !path3.isAbsolute(relative);
+    return inside ? real : null;
   } catch {
-    return false;
+    return null;
   }
 }
 function outsideRootWarning(relative) {
-  return `${relative} \u306E\u5B9F\u4F53\u304C\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6CE8\u5165\u3057\u307E\u305B\u3093\u3002\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+  return `${relative} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6CE8\u5165\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
 }
 
 // src/lib/render-architecture.ts
@@ -772,14 +773,19 @@ function staleMentions(config) {
   return { duplicate, dangling };
 }
 function readArchitecture(config) {
-  if (fs5.existsSync(config.architecturePath) && !isRegularFileInside(config.architecturePath, config.docRoot)) {
-    return {
-      doc: null,
-      unreadable: true,
-      warnings: [outsideRootWarning(config.architectureRelative)]
-    };
+  let target = config.architecturePath;
+  if (fs5.existsSync(target)) {
+    const real = realFileInside(target, config.docRoot);
+    if (real === null) {
+      return {
+        doc: null,
+        unreadable: true,
+        warnings: [outsideRootWarning(config.architectureRelative)]
+      };
+    }
+    target = real;
   }
-  const file = readArchitectureFile(config.architecturePath);
+  const file = readArchitectureFile(target);
   const empty = !file.exists || file.text.trim() === "";
   return {
     doc: empty ? null : file.doc,

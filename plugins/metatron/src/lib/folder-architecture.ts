@@ -11,7 +11,7 @@ import {
 import { pathsInCommand } from "./bash-paths.js"
 import type { ResolvedConfig } from "./config.js"
 import type { HookInput } from "./hook-input.js"
-import { isRegularFileInside, outsideRootWarning } from "./inside-root.js"
+import { outsideRootWarning, realFileInside } from "./inside-root.js"
 import { fitToBudget, PLATFORM_MAX_CHARS } from "./render-architecture.js"
 
 const MAIN_AGENT = "main"
@@ -55,10 +55,16 @@ export function folderArchitecturesFor(
   absolutePath: string,
   reals: ReadonlyMap<string, string> = documentRealpaths(config)
 ): string[] {
+  // 挙げたフォルダと、文書の実体のフォルダのどちらかに当たれば対象にする。
+  // 挙げたフォルダ自体がシンボリックリンクのときは実体の方で、文書だけがリンクのときは挙げた方で当たる。
   return config.folderArchitecturePaths
     .filter((doc) => {
       const real = reals.get(doc) ?? doc
-      return absolutePath !== real && isInside(path.dirname(real), absolutePath)
+      if (absolutePath === real || absolutePath === doc) return false
+      return (
+        isInside(path.dirname(real), absolutePath) ||
+        isInside(path.dirname(doc), absolutePath)
+      )
     })
     .sort((a, b) => a.length - b.length)
 }
@@ -156,17 +162,19 @@ export function buildFolderContext(
         .relative(config.docRoot, absolute)
         .split(path.sep)
         .join("/")
-      // リポジトリの外を指す symlink の先は読まない。中身がモデルの API へ送られる。
-      // 警告も記録を作れたときだけ出し、同じ会話で繰り返さない。
-      if (
-        fs.existsSync(absolute) &&
-        !isRegularFileInside(absolute, config.docRoot)
-      ) {
-        if (mark(dir, absolute) !== "injected")
+      // docRoot の外を指す symlink の先は読まない。中身がモデルの API へ送られる。
+      // 読むのは確かめた実体パスにする。確かめた後にリンクを差し替えられても、外を読まない。
+      const real = fs.existsSync(absolute)
+        ? realFileInside(absolute, config.docRoot)
+        : absolute
+      if (real === null) {
+        // 警告はその会話で 1 回だけ出す(記録できないときは毎回出す)。記録は注入と別の名前にし、
+        // 会話の途中でリンクを直したら次の操作で注入する。
+        if (mark(dir, `${absolute}\0outside`) !== "injected")
           warnings.push(outsideRootWarning(relative))
         continue
       }
-      const file = readArchitectureFile(absolute)
+      const file = readArchitectureFile(real)
       if (!file.exists || file.text.trim() === "") continue
       const marker = mark(dir, absolute)
       if (marker === "injected") continue

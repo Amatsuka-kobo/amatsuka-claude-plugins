@@ -6,7 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { writeFileAtomic } from "../lib/atomic-write.js"
 import { loadConfig } from "../lib/config.js"
-import { isRegularFileInside } from "../lib/inside-root.js"
+import { realFileInside } from "../lib/inside-root.js"
 import { stringFlag } from "./args.js"
 import {
   EXIT_USAGE,
@@ -158,7 +158,9 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
     return
   }
   const source = path.resolve(config.docRoot, fromRelative)
-  if (!isRegularFileInside(source, config.docRoot)) {
+  // 写すのは確かめた実体パスにする。確かめた後にリンクを外へ差し替えられても、外を写さない。
+  const real = realFileInside(source, config.docRoot)
+  if (real === null) {
     noteWarnings(config.warnings)
     emitWriteFailure(
       command,
@@ -185,7 +187,7 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
   // 実体の中身を正本へ写してから元を消す。rename だと相対パスの symlink がリンクのまま移って切れる。
   // COPYFILE_EXCL で、確かめた後に正本が作られていても上書きしない。
   try {
-    fs.copyFileSync(source, config.architecturePath, fs.constants.COPYFILE_EXCL)
+    fs.copyFileSync(real, config.architecturePath, fs.constants.COPYFILE_EXCL)
   } catch (error) {
     // 写す途中で失敗したときは書きかけを消す。EEXIST は他が作った正本なので残す。
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") {

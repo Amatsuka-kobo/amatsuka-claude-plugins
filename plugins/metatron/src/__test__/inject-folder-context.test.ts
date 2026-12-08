@@ -4,12 +4,15 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterAll, expect, test } from "vitest"
 import { runTs } from "../testing/run-ts.js"
 
 const HOOK = fileURLToPath(
   new URL("../inject-folder-context.ts", import.meta.url)
+)
+const FAULT_SWAP = fileURLToPath(
+  new URL("../testing/fault-swap-link.mjs", import.meta.url)
 )
 const PLATFORM_MAX_CHARS = 10_000
 
@@ -407,7 +410,6 @@ test("F16: リポジトリの外を指すシンボリックリンクの文書は
       paths: { architecture: ["pkg/ARCHITECTURE.md", "in/ARCHITECTURE.md"] }
     })
   )
-  // フォルダは文書の実体パスで決まるので、リンク先のフォルダのファイルを扱うと当たる。
   const outside = mkTmp("metatron-folder-outside-")
   const secret = path.join(outside, "id_rsa")
   fs.writeFileSync(secret, doc("SECRET-BODY"), "utf8")
@@ -428,11 +430,89 @@ test("F16: リポジトリの外を指すシンボリックリンクの文書は
       input: JSON.stringify({ cwd: root, session_id: "s1", ...read(file) })
     })
 
-  const first = hook(path.join(outside, "config"))
+  // 挙げたフォルダで作業しても、リンク先のフォルダを扱っても当たる。警告は 1 回だけ出す。
+  const first = hook(path.join(root, "pkg/a.ts"))
   expect(first).not.toContain("SECRET-BODY")
   const parsed = JSON.parse(first) as { systemMessage?: string }
   expect(parsed.systemMessage).toContain("pkg/ARCHITECTURE.md")
-  expect(hook(path.join(outside, "known_hosts")).trim()).toBe("")
+  expect(hook(path.join(outside, "config")).trim()).toBe("")
 
-  expect(hook(path.join(root, "docs/a.ts"))).toContain("INSIDE-BODY")
+  // リポジトリの中を指すリンクは、挙げたフォルダでもリンク先のフォルダでも注入する。
+  expect(hook(path.join(root, "in/a.ts"))).toContain("INSIDE-BODY")
+  const other = mkTmp("metatron-folder-data-")
+  expect(run(root, other, read(path.join(root, "docs/a.ts")))).toContain(
+    "INSIDE-BODY"
+  )
+
+  // 同じ会話の中でリンクを中へ直したら、次の操作で注入する。
+  fs.rmSync(path.join(root, "pkg/ARCHITECTURE.md"))
+  write(root, "pkg/real.md", doc("FIXED-BODY"))
+  fs.symlinkSync(
+    path.join(root, "pkg/real.md"),
+    path.join(root, "pkg/ARCHITECTURE.md")
+  )
+  expect(hook(path.join(root, "pkg/b.ts"))).toContain("FIXED-BODY")
+})
+
+test("F17: 外を指す文書の警告を足しても、出力は上限以内に収まる", () => {
+  const root = mkTmp("metatron-folder-")
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: {
+        architecture: ["pkg/ARCHITECTURE.md", "pkg/sub/ARCHITECTURE.md"]
+      }
+    })
+  )
+  const secret = path.join(mkTmp("metatron-folder-outside-"), "secret")
+  fs.writeFileSync(secret, doc("SECRET-BODY"), "utf8")
+  fs.mkdirSync(path.join(root, "pkg"))
+  fs.symlinkSync(secret, path.join(root, "pkg/ARCHITECTURE.md"))
+  write(root, "pkg/sub/ARCHITECTURE.md", doc("BIG-BODY", "a".repeat(9_850)))
+  const content = run(
+    root,
+    mkTmp("metatron-folder-data-"),
+    read(path.join(root, "pkg/sub/x.ts"))
+  )
+  expect(content).toContain("BIG-BODY")
+  expect(content).not.toContain("SECRET-BODY")
+  expect(String(content).length).toBeLessThanOrEqual(PLATFORM_MAX_CHARS)
+})
+
+test("F18: 確かめた後に文書のリンクが外へ差し替わっても、外の本文を注入しない", () => {
+  const root = mkTmp("metatron-folder-")
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+    })
+  )
+  const secret = path.join(mkTmp("metatron-folder-outside-"), "secret")
+  fs.writeFileSync(secret, doc("SECRET-BODY"), "utf8")
+  write(root, "pkg/real.md", doc("INSIDE-BODY"))
+  const link = path.join(root, "pkg/ARCHITECTURE.md")
+  fs.symlinkSync(path.join(root, "pkg/real.md"), link)
+  const out = runTs(HOOK, ["PreToolUse"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      CLAUDE_PLUGIN_DATA: mkTmp("metatron-folder-data-"),
+      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+      SWAP_LINK: link,
+      SWAP_TARGET: secret
+    },
+    input: JSON.stringify({
+      cwd: root,
+      session_id: "s1",
+      ...read(path.join(root, "pkg/x.ts"))
+    })
+  })
+  // 差し替えが起きたことを確かめてから、本文を見る。
+  expect(fs.realpathSync(link)).toBe(secret)
+  expect(out).toContain("INSIDE-BODY")
+  expect(out).not.toContain("SECRET-BODY")
 })

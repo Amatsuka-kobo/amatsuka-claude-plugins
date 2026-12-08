@@ -3360,13 +3360,14 @@ import path9 from "node:path";
 // src/lib/inside-root.ts
 import fs8 from "node:fs";
 import path8 from "node:path";
-function isRegularFileInside(file, root) {
+function realFileInside(file, root) {
   try {
     const real = fs8.realpathSync(file);
     const relative = path8.relative(fs8.realpathSync(root), real);
-    return fs8.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path8.sep}`) && !path8.isAbsolute(relative);
+    const inside = fs8.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path8.sep}`) && !path8.isAbsolute(relative);
+    return inside ? real : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -3488,7 +3489,8 @@ function runMoveArchitecture(ctx) {
     return;
   }
   const source = path9.resolve(config.docRoot, fromRelative);
-  if (!isRegularFileInside(source, config.docRoot)) {
+  const real = realFileInside(source, config.docRoot);
+  if (real === null) {
     noteWarnings(config.warnings);
     emitWriteFailure(
       command,
@@ -3511,7 +3513,7 @@ function runMoveArchitecture(ctx) {
     nextConfig = null;
   }
   try {
-    fs9.copyFileSync(source, config.architecturePath, fs9.constants.COPYFILE_EXCL);
+    fs9.copyFileSync(real, config.architecturePath, fs9.constants.COPYFILE_EXCL);
   } catch (error) {
     if (error.code !== "EEXIST") {
       try {
