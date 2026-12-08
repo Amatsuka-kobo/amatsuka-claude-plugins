@@ -14,4 +14,4 @@
 
 ## ブラウザでの画像アップロード
 
-対象リポジトリに書き込み権限のある GitHub アカウントへログイン済みのブラウザで、対象の Issue または PR を新しいタブで開く。コメント欄(Add a comment フォーム)の `type=file` 入力に画像を渡す(OS のファイル選択画面が開くため「Attach files」ボタンは押さない)。数秒後に `textarea`(`name="comment[body]"`)へ入る `<img src="https://github.com/user-attachments/assets/<uuid>" ...>` から `user-attachments` の URL を取り出し、`textarea` を空にして入力イベントを送って下書きを破棄してからタブを閉じ、本文の `![alt](URL)` に使う。ログイン画面の表示、`type=file` 不在、URL 未反映はいずれも次の順へ縮退する。
+対象リポジトリに書き込み権限のある GitHub アカウントへログイン済みのブラウザで、対象の Issue または PR を新しいタブで開く。コメント欄(Add a comment フォーム)の `type=file` 入力に画像を渡す(OS のファイル選択画面が開くため「Attach files」ボタンは押さない)。数秒後に `textarea`(`name="comment[body]"`)へ入る `<img src="https://github.com/user-attachments/assets/<uuid>" ...>` から `user-attachments` の URL を取り出し、`textarea` を空にして入力イベントを送って下書きを破棄してからタブを閉じ、本文の `![alt](URL)` に使う。ログイン画面の表示、`type=file` 不在、URL 未反映はいずれも表の次の順へ縮退する。

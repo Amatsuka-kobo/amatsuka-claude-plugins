@@ -3,8 +3,8 @@
 `start-phase test-code` の直後に読む。worktree と単位の並べ方は `references/delegation-env.md` に従う。
 
 1. test-spec が作成・更新した仕様のディレクトリを `step-add --slug <slug> --kind test-code --id <ID>` で登録する(`--files`・`--deps`・`--final`・`--domain` は渡さない)。
-2. 仕様のディレクトリごとに worktree(`test-code-<k>`)を作ってから、`step-update --slug <slug> --kind test-code --id <ID> --status running --worktree <repoRoot 相対のパス> --branch <ブランチ名> --base <worktree を作った HEAD>` を1回実行し、書く単位を始める。`brief.md` には `testsDir`・仕様のディレクトリの ID・入力パス(E2E では `references/e2e.md` のレポート出力先も)を書き、carry-over が `SKIPPED` でない try では契約の前提に「引き継いだ実装あり」と書く。
-3. 完了後、`scripting-tests` の `## 完了報告` の全項目を `steps/test-code-<k>/report.md` に書く(「引き継いだ実装で通る」の報告はマージを止めず、`report.md` にケース ID を一覧する)。環境の失敗があれば実行し直してから、毎回 `step-update --slug <slug> --kind test-code --id <ID> --status reviewing --report <report.md のパス>` を呼んで読み取りだけのタスクレビューの単位を始める。
+2. 仕様のディレクトリごとに worktree(`test-code-<k>`)を作ってから、`step-update --slug <slug> --kind test-code --id <ID> --status running --worktree <repoRoot 相対のパス> --branch <ブランチ名> --base <worktree を作った HEAD>` を1回実行し、書く単位を始める。`brief.md` には `testsDir`・仕様のディレクトリの ID・入力パス(`spec.md`・`cases.md`・`design.md`(軽量では intent)・`dev-plan.md` の絶対パス。E2E では `references/e2e.md` のレポート出力先も)を書き、carry-over が `SKIPPED` でない try では契約の前提に「引き継いだ実装あり」と書く。
+3. 完了後、作業者が返した完了報告の全項目を欠かさず `steps/test-code-<k>/report.md` に書き写す(「引き継いだ実装で通る」の報告はマージを止めず、`report.md` にケース ID を一覧する)。環境の失敗があれば実行し直してから、毎回 `step-update --slug <slug> --kind test-code --id <ID> --status reviewing --report <report.md のパス>` を呼んで読み取りだけのタスクレビューの単位を始める。
    - 観点は、(1) ケースとテストの1対1、(2) 期待結果が `cases.md` の文言どおりか、(3) Red の理由、(4) 置き場が規約どおりか、(5) `tests` の記録と配置ファイルの一致、(6) テストの整理と既存テストへの変更が `scripting-tests` の `## テストの整理(既存のテストの整理・書いた後の整理)` の制約を守り、整理以外のコミットもこの run の変更対象外の既存テストのアサーション・期待値・入力値・フィクスチャの値・テスト名・skip 指定を変えていないか、の6点とする。
    - 結果を `steps/test-code-<k>/task-review-<回>.md`(`<回>` は要素の `attempts` + 1。所見が無い観点には「所見なし」)に書く。
 4. 所見があれば上限なしで修正ループを回す。修正前に `step-update --slug <slug> --kind test-code --id <ID> --status running` を呼び(`attempts` が +1 されラウンド番号になる)、修正後に `report.md` を更新して手順3の再レビューを行う。

@@ -40,7 +40,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    })'
    ```
 
-2. 環境・設定・`.gitignore` の状態を取得する。
+2. 環境・設定(`config` の出力の `testsDir`・`runsDir`)・`.gitignore` の状態を取得する。
 
    ```
    node <plugin-root>/scripts/check-intent-env.mjs

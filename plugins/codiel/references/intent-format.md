@@ -227,7 +227,7 @@ run の中で起きた失敗を、手元の記録と領域ファイルの `## �
 
 ## 設計資料
 
-run で決まったシステムの今の姿を種別ごとに1ファイルで `docs/intents/design/<種別>.md`(`repoRoot` 基準固定)に持つ持続層である。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルがあるプロジェクトでは、この書式で書かずに `basicDesignDir` 側の既存の成果物を編集して更新し、成果物が無い種別は `basicDesignDir` の側に種別ごとのディレクトリと同じ形式(`.drawio`・`.html`・`.md`。`skills/syncing-intents/references/design-docs.md` の「置き場の切り替え」の表を参照)で新しく作る(切り替え条件は `skills/syncing-intents/references/design-docs.md` の「置き場の切り替え」に従う)。
+run で決まったシステムの今の姿を種別ごとに1ファイルで `docs/intents/design/<種別>.md`(`repoRoot` 基準固定)に持つ持続層である。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルがあるプロジェクトでは、この書式で書かずに `basicDesignDir` 側の既存の成果物を編集して更新し、成果物が無い種別は `basicDesignDir` の側に種別ごとのディレクトリと同じ形式(`.drawio`・`.html`・`.md`。`skills/syncing-intents/references/design-docs.md` の「置き場の切り替え」の表を参照)で新しく作る。
 
 | ファイル | 種別 | 書く観点 | 図 |
 | --- | --- | --- | --- |
