@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterEach, expect, test } from "vitest"
 import type { ApprovalOutcome, Asker } from "../approval.js"
 import { UnsupportedExtensionError } from "../config.js"
@@ -529,6 +529,64 @@ test("listRoots が失敗し CLAUDE_PROJECT_DIR も無ければ WorkspaceError",
     })
   )
   await expect(c.allowedDirs()).rejects.toBeInstanceOf(WorkspaceError)
+})
+
+/** roots の能力を宣言しないクライアントの Context。listRoots が呼ばれたら失敗させる */
+function withoutRoots(
+  env: Record<string, string>,
+  host: { cwd: string; pluginRoot: string }
+): Context {
+  const c = new Context(
+    {
+      listRoots: async () => {
+        throw new Error("roots/list を呼ばない")
+      },
+      onChanged() {},
+      supported: () => false
+    },
+    { CLAUDE_CONFIG_DIR: mkdir(), CLAUDE_PLUGIN_DATA: mkdir(), ...env },
+    T,
+    async () => "approved",
+    { clientName: () => "test-client", ...host }
+  )
+  contexts.push(c)
+  return c
+}
+
+test("roots の能力が無いクライアントでは、CLAUDE_PROJECT_DIR を許可ディレクトリにする", async () => {
+  const c = withoutRoots(
+    { CLAUDE_PROJECT_DIR: "/project" },
+    { cwd: "/cwd", pluginRoot: "/plugin" }
+  )
+  expect(await c.allowedDirs()).toEqual(["/project"])
+})
+
+test("roots の能力が無いクライアントでは、呼び出しに付くサンドボックスの作業ディレクトリを作業ディレクトリより優先する", async () => {
+  const c = withoutRoots({}, { cwd: "/cwd", pluginRoot: "/plugin" })
+  const sandbox = path.resolve("/sandbox")
+  const meta = {
+    "codex/sandbox-state": {
+      sandboxCwd: pathToFileURL(sandbox).href
+    }
+  }
+  expect(await c.withCallMeta(meta, () => c.allowedDirs())).toEqual([sandbox])
+  // _meta が付かない呼び出しは、作業ディレクトリに戻る
+  expect(await c.allowedDirs()).toEqual(["/cwd"])
+})
+
+test("roots の能力が無く、作業ディレクトリがプラグインのルートの中なら WorkspaceError", async () => {
+  for (const cwd of ["/plugin", "/plugin/dist"]) {
+    const c = withoutRoots({}, { cwd, pluginRoot: "/plugin" })
+    await expect(c.allowedDirs()).rejects.toBeInstanceOf(WorkspaceError)
+    // file: でない値と、形の違う _meta は使わない
+    for (const meta of [
+      { "codex/sandbox-state": { sandboxCwd: "/not-a-url" } },
+      { "codex/sandbox-state": "x" }
+    ])
+      await expect(
+        c.withCallMeta(meta, () => c.allowedDirs())
+      ).rejects.toBeInstanceOf(WorkspaceError)
+  }
 })
 
 test("許可されていないワークスペースのファイルは WorkspaceError で、言語サーバーを起動しない", async () => {

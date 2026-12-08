@@ -225,14 +225,26 @@ export function approvalMessage(
   ].join("\n")
 }
 
-/** CLAUDE_PLUGIN_DATA があれば <その値>/approvals.json。無ければ <CLAUDE_CONFIG_DIR か ~/.claude>/cogni-code-approvals.json */
-export function approvalStorePath(env: NodeJS.ProcessEnv): string {
-  if (env.CLAUDE_PLUGIN_DATA)
-    return join(env.CLAUDE_PLUGIN_DATA, "approvals.json")
-  return join(
-    env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
-    "cogni-code-approvals.json"
-  )
+const STORE_FILE = "cogni-code-approvals.json"
+
+/**
+ * 承認の記録の置き場。上から順に当てる。
+ * - CLAUDE_PLUGIN_DATA か PLUGIN_DATA があれば <その値>/approvals.json
+ * - クライアントが Codex なら <CODEX_HOME か ~/.codex>、Grok なら ~/.grok の下
+ * - どれでもなければ <CLAUDE_CONFIG_DIR か ~/.claude> の下
+ * clientName は、MCP の initialize でクライアントが名乗った名前
+ */
+export function approvalStorePath(
+  env: NodeJS.ProcessEnv,
+  clientName?: string
+): string {
+  const dataDir = env.CLAUDE_PLUGIN_DATA || env.PLUGIN_DATA
+  if (dataDir) return join(dataDir, "approvals.json")
+  const client = clientName?.toLowerCase() ?? ""
+  if (client.startsWith("codex"))
+    return join(env.CODEX_HOME || join(homedir(), ".codex"), STORE_FILE)
+  if (client.startsWith("grok")) return join(homedir(), ".grok", STORE_FILE)
+  return join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), STORE_FILE)
 }
 
 type Entry = {
@@ -262,10 +274,15 @@ export class Approvals {
   private writing: Promise<void> = Promise.resolve()
 
   constructor(
-    private readonly storePath: string,
+    /** 記録のパス。関数で渡すと、使うたびに呼ぶ。クライアントの名前が決まる前に作るときに使う */
+    private readonly store: string | (() => string),
     private readonly ask: Asker,
     private readonly now: () => Date = () => new Date()
   ) {}
+
+  private get storePath(): string {
+    return typeof this.store === "string" ? this.store : this.store()
+  }
 
   /** 答えを待っているダイアログの数 */
   get pendingAsks(): number {

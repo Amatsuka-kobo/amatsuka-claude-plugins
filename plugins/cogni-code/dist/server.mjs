@@ -3938,49 +3938,49 @@ var require_fast_uri = __commonJS({
       return serialize(resolved, schemelessOptions);
     }
     __name(resolve2, "resolve");
-    function resolveComponent(base, relative2, options, skipNormalization) {
+    function resolveComponent(base, relative3, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse3(serialize(base, options), options);
-        relative2 = parse3(serialize(relative2, options), options);
+        relative3 = parse3(serialize(relative3, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative2.scheme) {
-        target.scheme = relative2.scheme;
-        target.userinfo = relative2.userinfo;
-        target.host = relative2.host;
-        target.port = relative2.port;
-        target.path = removeDotSegments(relative2.path || "");
-        target.query = relative2.query;
+      if (!options.tolerant && relative3.scheme) {
+        target.scheme = relative3.scheme;
+        target.userinfo = relative3.userinfo;
+        target.host = relative3.host;
+        target.port = relative3.port;
+        target.path = removeDotSegments(relative3.path || "");
+        target.query = relative3.query;
       } else {
-        if (relative2.userinfo !== void 0 || relative2.host !== void 0 || relative2.port !== void 0) {
-          target.userinfo = relative2.userinfo;
-          target.host = relative2.host;
-          target.port = relative2.port;
-          target.path = removeDotSegments(relative2.path || "");
-          target.query = relative2.query;
+        if (relative3.userinfo !== void 0 || relative3.host !== void 0 || relative3.port !== void 0) {
+          target.userinfo = relative3.userinfo;
+          target.host = relative3.host;
+          target.port = relative3.port;
+          target.path = removeDotSegments(relative3.path || "");
+          target.query = relative3.query;
         } else {
-          if (!relative2.path) {
+          if (!relative3.path) {
             target.path = base.path;
-            if (relative2.query !== void 0) {
-              target.query = relative2.query;
+            if (relative3.query !== void 0) {
+              target.query = relative3.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative2.path[0] === "/") {
-              target.path = removeDotSegments(relative2.path);
+            if (relative3.path[0] === "/") {
+              target.path = removeDotSegments(relative3.path);
             } else {
               if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) {
-                target.path = "/" + relative2.path;
+                target.path = "/" + relative3.path;
               } else if (!base.path) {
-                target.path = relative2.path;
+                target.path = relative3.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative2.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative3.path;
               }
               target.path = removeDotSegments(target.path);
             }
-            target.query = relative2.query;
+            target.query = relative3.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -3988,7 +3988,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative2.fragment;
+      target.fragment = relative3.fragment;
       return target;
     }
     __name(resolveComponent, "resolveComponent");
@@ -7293,7 +7293,8 @@ var require_dist = __commonJS({
 });
 
 // src/server.ts
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { dirname as dirname3 } from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/helpers/util.js
 var util;
@@ -37476,8 +37477,10 @@ var StdioServerTransport = class {
 };
 
 // src/context.ts
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs3 from "node:fs/promises";
-import { pathToFileURL as pathToFileURL2 } from "node:url";
+import { isAbsolute as isAbsolute2, relative as relative2 } from "node:path";
+import { fileURLToPath as fileURLToPath2, pathToFileURL as pathToFileURL2 } from "node:url";
 
 // src/approval.ts
 import { createHash, randomBytes } from "node:crypto";
@@ -38160,22 +38163,24 @@ function approvalMessage(def2, windows = process.platform === "win32") {
   ].join("\n");
 }
 __name(approvalMessage, "approvalMessage");
-function approvalStorePath(env) {
-  if (env.CLAUDE_PLUGIN_DATA)
-    return join2(env.CLAUDE_PLUGIN_DATA, "approvals.json");
-  return join2(
-    env.CLAUDE_CONFIG_DIR || join2(homedir2(), ".claude"),
-    "cogni-code-approvals.json"
-  );
+var STORE_FILE = "cogni-code-approvals.json";
+function approvalStorePath(env, clientName) {
+  const dataDir = env.CLAUDE_PLUGIN_DATA || env.PLUGIN_DATA;
+  if (dataDir) return join2(dataDir, "approvals.json");
+  const client = clientName?.toLowerCase() ?? "";
+  if (client.startsWith("codex"))
+    return join2(env.CODEX_HOME || join2(homedir2(), ".codex"), STORE_FILE);
+  if (client.startsWith("grok")) return join2(homedir2(), ".grok", STORE_FILE);
+  return join2(env.CLAUDE_CONFIG_DIR || join2(homedir2(), ".claude"), STORE_FILE);
 }
 __name(approvalStorePath, "approvalStorePath");
 var Approvals = class {
-  constructor(storePath, ask, now = () => /* @__PURE__ */ new Date()) {
-    this.storePath = storePath;
+  constructor(store, ask, now = () => /* @__PURE__ */ new Date()) {
+    this.store = store;
     this.ask = ask;
     this.now = now;
   }
-  storePath;
+  store;
   ask;
   now;
   static {
@@ -38196,6 +38201,9 @@ var Approvals = class {
   asking = /* @__PURE__ */ new Set();
   /** 記録への書き込みを1つずつ行うための列 */
   writing = Promise.resolve();
+  get storePath() {
+    return typeof this.store === "string" ? this.store : this.store();
+  }
   /** 答えを待っているダイアログの数 */
   get pendingAsks() {
     return this.asking.size;
@@ -38752,7 +38760,7 @@ async function filesIn(root, rev, gitMs) {
     ["ls-tree", "-r", "--name-only", "-z", rev],
     gitMs
   );
-  return listed2.split("\0").filter(Boolean).map((relative2) => path2.join(root, relative2));
+  return listed2.split("\0").filter(Boolean).map((relative3) => path2.join(root, relative3));
 }
 __name(filesIn, "filesIn");
 async function committedChanges(root, from, to, gitMs) {
@@ -40626,6 +40634,23 @@ var Pool = class {
 };
 
 // src/context.ts
+function sandboxCwd(meta3) {
+  const state = meta3?.["codex/sandbox-state"];
+  if (typeof state !== "object" || state === null) return void 0;
+  const uri = state.sandboxCwd;
+  if (typeof uri !== "string" || !uri.startsWith("file:")) return void 0;
+  try {
+    return fileURLToPath2(uri);
+  } catch {
+    return void 0;
+  }
+}
+__name(sandboxCwd, "sandboxCwd");
+function isInside(dir, parent) {
+  const rel = relative2(parent, dir);
+  return !rel.startsWith("..") && !isAbsolute2(rel);
+}
+__name(isInside, "isInside");
 var WATCHED_FILES2 = "workspace/didChangeWatchedFiles";
 async function listsSameFile(files, file2) {
   const fold = /* @__PURE__ */ __name((name) => name.normalize("NFC").toLowerCase(), "fold");
@@ -40649,12 +40674,16 @@ function baselineKey(root, definition) {
 }
 __name(baselineKey, "baselineKey");
 var Context = class {
-  constructor(roots, env, timings, ask) {
+  constructor(roots, env, timings, ask, host) {
     this.roots = roots;
     this.env = env;
     this.timings = timings;
+    this.host = host;
     this.pool = new Pool(timings);
-    this.approvals = new Approvals(approvalStorePath(env), ask);
+    this.approvals = new Approvals(
+      () => approvalStorePath(env, host?.clientName()),
+      ask
+    );
     roots.onChanged(() => {
       this.cachedRoots = void 0;
       this.rootsGeneration++;
@@ -40663,6 +40692,7 @@ var Context = class {
   roots;
   env;
   timings;
+  host;
   static {
     __name(this, "Context");
   }
@@ -40686,12 +40716,36 @@ var Context = class {
   pendingBaselines = /* @__PURE__ */ new Map();
   /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
   failedDocuments = /* @__PURE__ */ new WeakMap();
+  /** 実行中のツールの呼び出しに付いた _meta */
+  callMeta = new AsyncLocalStorage();
   /** roots/list が成功したときの結果。変更の通知で捨てる */
   cachedRoots;
   /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
   rootsGeneration = 0;
+  /** fn の中の allowedDirs が、ツールの呼び出しに付く _meta を使えるようにする */
+  withCallMeta(meta3, fn) {
+    return this.callMeta.run(meta3, fn);
+  }
+  /**
+   * クライアントが roots の能力を宣言しないときの許可ディレクトリ。上から順に当てる。
+   * - CLAUDE_PROJECT_DIR
+   * - 呼び出しに付く、Codex のサンドボックスの作業ディレクトリ
+   * - このサーバーの作業ディレクトリ。プラグインのルートの中のときは使わない
+   */
+  dirsWithoutRoots() {
+    const projectDir = this.env.CLAUDE_PROJECT_DIR;
+    if (projectDir) return [projectDir];
+    const fromCall = sandboxCwd(this.callMeta.getStore());
+    if (fromCall) return [fromCall];
+    if (this.host && !isInside(this.host.cwd, this.host.pluginRoot))
+      return [this.host.cwd];
+    throw new WorkspaceError(
+      "\u8A31\u53EF\u3055\u308C\u305F\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u53D6\u5F97\u3067\u304D\u306A\u304B\u3063\u305F\u3002\u30AF\u30E9\u30A4\u30A2\u30F3\u30C8\u304C roots \u306B\u5BFE\u5FDC\u305B\u305A\u3001CLAUDE_PROJECT_DIR \u3082\u3001\u547C\u3073\u51FA\u3057\u306B\u4ED8\u304F\u4F5C\u696D\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3082\u7121\u3044"
+    );
+  }
   /** 許可ディレクトリ。realpath 前の値を返す */
   async allowedDirs() {
+    if (this.roots.supported?.() === false) return this.dirsWithoutRoots();
     if (this.cachedRoots) return this.cachedRoots;
     let timer;
     const generation = this.rootsGeneration;
@@ -42082,7 +42136,10 @@ function registerTools(server, context, timings) {
       inputSchema: DIAGNOSTICS_INPUT,
       annotations: READ_ONLY
     },
-    async ({ files }) => text(await runDiagnostics(context, diagnostics, files, timings))
+    async ({ files }, extra) => context.withCallMeta(
+      extra?._meta,
+      async () => text(await runDiagnostics(context, diagnostics, files, timings))
+    )
   );
   const positional = {
     inspect: /* @__PURE__ */ __name((args) => symbols.inspect(args), "inspect"),
@@ -42100,7 +42157,7 @@ function registerTools(server, context, timings) {
         inputSchema: POSITION_INPUT,
         annotations: READ_ONLY
       },
-      async (args) => text(await run(args))
+      async (args, extra) => context.withCallMeta(extra?._meta, async () => text(await run(args)))
     );
   server.registerTool(
     "symbols",
@@ -42109,7 +42166,10 @@ function registerTools(server, context, timings) {
       inputSchema: FILE_INPUT,
       annotations: READ_ONLY
     },
-    async (args) => text(await symbols.symbols(args))
+    async (args, extra) => context.withCallMeta(
+      extra?._meta,
+      async () => text(await symbols.symbols(args))
+    )
   );
   server.registerTool(
     "workspace_symbols",
@@ -42118,7 +42178,10 @@ function registerTools(server, context, timings) {
       inputSchema: WORKSPACE_SYMBOLS_INPUT,
       annotations: READ_ONLY
     },
-    async (args) => text(await symbols.workspaceSymbols(args))
+    async (args, extra) => context.withCallMeta(
+      extra?._meta,
+      async () => text(await symbols.workspaceSymbols(args))
+    )
   );
 }
 __name(registerTools, "registerTools");
@@ -42146,11 +42209,14 @@ function rootsSource(server) {
       const { roots } = await server.server.listRoots();
       return roots.flatMap((root) => {
         try {
-          return root.uri.startsWith("file:") ? [fileURLToPath2(root.uri)] : [];
+          return root.uri.startsWith("file:") ? [fileURLToPath3(root.uri)] : [];
         } catch {
           return [];
         }
       });
+    },
+    supported() {
+      return server.server.getClientCapabilities()?.roots !== void 0;
     },
     onChanged(handler) {
       server.server.setNotificationHandler(
@@ -42163,14 +42229,24 @@ function rootsSource(server) {
 __name(rootsSource, "rootsSource");
 async function main() {
   const server = new McpServer(
-    { name: "cogni-code", version: "0.1.0-dev" },
-    { instructions: INSTRUCTIONS }
+    { name: "cogni-code", version: "0.2.0-dev" },
+    {
+      instructions: INSTRUCTIONS,
+      // Codex は、この能力を宣言したサーバーへの呼び出しに、サンドボックスの作業ディレクトリを付ける
+      capabilities: { experimental: { "codex/sandbox-state": {} } }
+    }
   );
   const context = new Context(
     rootsSource(server),
     process.env,
     DEFAULT_TIMINGS,
-    createAsker(elicitThrough(server.server))
+    createAsker(elicitThrough(server.server)),
+    {
+      clientName: /* @__PURE__ */ __name(() => server.server.getClientVersion()?.name, "clientName"),
+      cwd: process.cwd(),
+      // バンドル後のこのファイルは、プラグインのルートの dist/ にある
+      pluginRoot: dirname3(dirname3(fileURLToPath3(import.meta.url)))
+    }
   );
   registerTools(server, context, DEFAULT_TIMINGS);
   let stopping = false;

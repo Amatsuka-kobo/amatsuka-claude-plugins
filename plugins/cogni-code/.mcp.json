@@ -2,7 +2,12 @@
   "mcpServers": {
     "cogni-code": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/server.mjs"]
+      "args": [
+        "-e",
+        "const p=require('node:path'),r=process.argv[1];import(require('node:url').pathToFileURL(p.resolve(p.isAbsolute(r)?r:'.','dist/server.mjs')).href)",
+        "${CLAUDE_PLUGIN_ROOT}"
+      ],
+      "cwd": "./"
     }
   }
 }
