@@ -697,6 +697,14 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `fixing-review-findings`(修正の push): push は再レビューの diff に影響しない。guard-bash は、fix-loop のフェーズで test-loop が passed なら push を許可する。
 - `implementing`: 期待値を書く単位と直す単位を分ける設計(§4)を、実装の側で崩さない。
 - `writing-dev-plans`: `dev-plan.md` は implement が読む唯一の実行手順書である。`[domain: ...]` タグは担当範囲の決定と実装のドメイン規律の 2 箇所から機械的に参照される。タグを誤るか複数ドメインを 1 ステップに混ぜると、誤ったドメインの実装が呼ばれるか、hooks が正当な書き込みを ask で止める誤爆を招く。両者ともタグを機械的にしか読まないため、曖昧・複合のタグは下流のどこかで必ず事故になる。
+- `preparing-design-agendas`(論点の数): ユーザーの手間を理由に論点の数を絞らない。議論のテンポは `facilitating-design-discussions` の「残りの論点をすべて推奨案で進める」が調整する。
+- `preparing-design-agendas`(合意済みとして継承): 継承の一覧は体験を良くするためのものである。合意した事項は intent 文書の本文に残るので、継承が働かなくても discuss は成り立つ。
+- `implementing`(コミット件名): 件名の末尾の `(<slug> try-<n>)` は、`orchestrating-runs` が run の diff を辿るときの識別子になる。
+- `filing-followup-issues`(起票済みの除外): `→ フォローアップ: #N` の付いた所見を先に除くのは、triage の途中で再開したときに二重に提示・起票しないための一次防壁である。`gh issue list --search` はキーワードの一致に頼るので、これだけでは防げない(コミット 22eab352)。
+- `filing-followup-issues`(local モードの草案): 草案の `## ASIS`・`## TOBE` に `<!-- codiel:unrecorded -->` だけを置くのは、AI が生成したレビューの所見をユーザーの原文として扱わないためである。この草案で run を始めると、足りないセクションとして聞き取りで埋める。
+- `syncing-intents`(領域を外したとき): `resume` の後に `domains` から外れた領域の失敗の記録を消しても、手元の記録にはまだ `写し先` の行が付いていないので、後の run が写し直せる。
+- `syncing-intents`(`steps/intent-sync/report.md`): 領域ごとの行を1回の追記で書き、`取り込み:` を末尾に置くのは、途中で止まったときに `取り込み:` の有無だけで全行が揃っているかを判定できるようにするためである。
+- `reviewing-diffs`(data 観点): 不可逆な操作と Raguel の `plan/irreversible-ops`・`code/protected-paths` の globs との整合は、2026-12-08 の簡素化で観点ファイルから外した。Raguel のルール層が機械的に検査するためである。観点ファイルは、design.md に根拠と切り戻しの手順があるかを確かめる。
 
 ### HARD-GATE と Red Flags を廃止した理由
 
@@ -745,10 +753,9 @@ guard-bash hooks の matcher は Bash のみであり、GitHub MCP の書き込�
 委譲先が `undecided` か `declined` で返したら、契約の不備なら契約を直してやり直し、それ以外は同じフェーズの
 待ちがすべて消えてから人に聞く(「判断を示して続ける」「委譲先を変えて続ける」「中止」)。
 実装・テストのドメイン別注意事項は
-`skills/implementing/references/{frontend,backend,data,infra}.md` に置く。`infra` は、IaC・
+`skills/implementing/references/{frontend,data,infra}.md` に置く(backend は行動を変える規律が無いので 2026-12-08 に外した)。`infra` は、IaC・
 Kubernetes のマニフェスト・Dockerfile・CI の定義など、インフラをコードで管理する変更に当てる。
 レビューの観点別の焦点は
-`skills/reviewing-diffs/` の「観点別の焦点」セクションと
 `skills/reviewing-diffs/references/{frontend,backend,data,doc,security,generic,infra}.md` に置く。
 
 | 単位の種類 | 主な作業 | 担保する境界 |
