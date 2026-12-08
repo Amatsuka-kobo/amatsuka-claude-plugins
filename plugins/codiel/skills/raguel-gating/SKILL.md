@@ -9,7 +9,7 @@ description: Codiel の run で、オーケストレーターが各フェーズ�
 
 ## ゲートの手順
 
-`/codiel:run` と `/codiel:test` の起動時は、フェーズ処理に入る前に1回だけ `references/outcome-sync.md` を読んで outcome の自動同期を行う(ゲートのたびには行わない)。各フェーズのゲートは次の順で通す。
+`/codiel:run` の起動時は、フェーズ処理に入る前に1回だけ `references/outcome-sync.md` を読んで outcome の自動同期を行う(ゲートのたびには行わない。`/codiel:test` では `running-regression-tests` が同じ同期を行う)。各フェーズのゲートは次の順で通す。
 
 1. `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` で `raguelRunId`(`<slug>-try-<n>` 形式。Raguel の `runId` に渡す)と、code 系フェーズでは `phases.<phase>.startHead`(`baseRef` に渡す)を取得する。
 2. `objective` の本体は intent 文書の `## 要求` と `## 受け入れ基準` から1〜2文で作り、同じ try の間は同じ文言を使う。フェーズ固有の注記は本体の後に1文だけ添える。

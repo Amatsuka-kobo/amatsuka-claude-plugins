@@ -1,6 +1,6 @@
 # outcome の自動同期
 
-`/codiel:run` と `/codiel:test` の起動時に1回だけ次を行う。
+`/codiel:run` の起動時に1回だけ次を行う(`/codiel:test` では `running-regression-tests` が同じ同期を行う)。
 
 1. `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行し、返った `runs` のうち `state.status === "awaiting_outcome"` の run だけを対象にする(`active`・`awaiting_human` には何もしない)。
 2. 各 run を `state.integration`(`state.version === 1` は `github` 扱い)で判定する。

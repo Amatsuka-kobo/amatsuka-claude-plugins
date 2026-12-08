@@ -48,7 +48,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    node <plugin-root>/scripts/codiel-state.mjs gitignore
    ```
 
-   `config` と `gitignore` が `.codiel/config.json` の不正で終了コード1になったときは、標準エラー出力の理由を控えて C・D の欠落として扱い、手順6の行2で `.codiel/config.json` の修正か `/codiel:init` の再実行を案内して止める。それ以外の非ゼロ終了や JSON 解析不能は、標準エラー出力を示してプラグインの再インストールか再ビルドを案内し、run を作らず止める。
+   手順1・2のコマンドのどれかが非ゼロで終わったとき、または出力が JSON として解析できないときは、標準エラー出力を示してプラグインの再インストールか再ビルドを案内し、run を作らず止める。ただし、`config` と `gitignore` が `.codiel/config.json` の不正で終了コード1になったときは、標準エラー出力の理由を控えて C・D の欠落として扱い、手順6の行2で `.codiel/config.json` の修正か `/codiel:init` の再実行を案内して止める。
 
 3. 手順2の出力から次の値を決めて固定する。新規 run では `capturing-intent` が `codiel-state init` の `--integration`・`--image-upload`・`--knowledge-target`・`--domain-mode` に渡す(再開時の再判定は `references/resume.md` に従う)。
 
@@ -174,7 +174,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - コード系フェーズ(carry-over・test-code・implement・test-loop・fix-loop)では、作業者(オーケストレーター自身の場合を含む)が作業ブランチ(並列は worktree ブランチ、直列は run ブランチ)にコミットする。オーケストレーターが別に行うコミットは worktree の `git merge --no-ff`、E2E レポートのコミット(`references/e2e.md`)、および下の確認義務の補完コミットに限る。コード系フェーズの `pass-gate` 後は次の `start-phase` までコミットしない(`start-phase` が `passedHead` と HEAD の一致を検査する)。
 - `agenda.md`・`discussion.md`・`design.md`・`dev-plan.md` は `<repoRoot>/<runsDir>/<slug>/` に置いて try で分けず、契約の入出力にはその絶対パスを渡す。新しい try は同じパスを上書きし、前の try の文書は `git log -p -- <runsDir>/<slug>/<ファイル名>` で読む。
 - `.codiel/runs/` 配下(`state.json`・`steps/`・`waits/`・`reports/`)と、`reports/` に Write で書く投稿本文(`pr-body.md`・`review-body-<m>.md` など)はコミットしない。報告ファイル(`report.md`・`test-run-<n>.md` など)は `references/delegation-env.md` の表の置き場にオーケストレーターが書く。
-- `pr` フェーズを始める前に `git status --short` を確認する。
+- 確認義務: `pr` フェーズを始める前に `git status --short` を確認する。
   - run の成果物(作業者の変更、run 文書、intent、E2E レポートの `results.json` と md)が未コミットなら `pr` を開始せず、E2E レポートは自分でコミットし、他は委譲先の続きを起こしてコミットさせる(起こせないときと自分で作業した単位は自分でコミットする)。
   - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、`start-phase pr` の後に `mark-ask pr --slug <slug> --kind confirm` で一覧を示し、AskUserQuestion で「残したまま pr を続ける(PR には入らない)」か「ユーザーが自分で扱ってから続ける」かを聞いてから `resume` する。
 

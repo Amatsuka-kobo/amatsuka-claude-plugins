@@ -43,7 +43,7 @@ description: Codiel のハーネス初期化で、セッション本体が保護
 
 ## 1. `.codiel/` の配置
 
-`.codiel/config.json`・`.codiel/runs`・`.codiel/reports` のいずれかが無いときは、手順2の前にカレントディレクトリで次を自分で実行する(既存 `config.json` の中身は変わらない)。
+`.codiel/config.json`・`.codiel/runs`・`.codiel/reports` のいずれかが無いときは、手順2の前にカレントディレクトリで次を自分で実行する。このスクリプトは `.codiel/runs`・`.codiel/reports` と、無ければ既定値 `testsDir`(`docs/codiel/tests`)・`runsDir`(`docs/codiel/runs`)で `.codiel/config.json` を作る(既存 `config.json` の中身は変わらない)。
 
 ```
 bash <plugin-root>/scripts/install-harness.sh
@@ -74,7 +74,7 @@ bash <plugin-root>/scripts/install-harness.sh
 
 使う前に `<plugin-root>/CLAUDE.example.md` の `## Codiel` セクションを Read する。以下の承認済み操作以外で `CLAUDE.md` の他セクションは変更しない。
 
-- (a) `CLAUDE.md` の `## Codiel`: 前後の空白を除き行全体が `## Codiel` と一致する行が無ければ末尾への追記差分(`CLAUDE.md` 不在なら `# CLAUDE.md` + 同梱文面の全文)を示して承認後に書く。行があり手順0の比較コマンドに差分があれば、置き換え差分を示して AskUserQuestion で聞き、承認後にそのセクションだけを同梱文面で置き換える。
+- (a) `CLAUDE.md` の `## Codiel`: 同梱の文面を固定文言のまま使う。前後の空白を除き行全体が `## Codiel` と一致する行が無ければ末尾への追記差分(`CLAUDE.md` 不在なら `# CLAUDE.md` + 同梱文面の全文)を示して承認後に書く。行があり手順0の比較コマンドに差分があれば、置き換え差分を示して AskUserQuestion で聞き、承認後にそのセクションだけを同梱文面で置き換える。
 - (b) 旧セクションの削除: `CLAUDE.md` に `## Codiel ハーネス運用ルール` があれば削除差分を示し、承認後に取り除く。
 - (c) 旧 `.claude/rules/codiel.md` の削除: ファイルが存在し、かつ (a) の後に手順0の比較コマンドが成功するときだけ、パスを示して AskUserQuestion で聞き、承認後に `rm` で消す((a) の置き換えを断られたときは削除を聞かずに残す)。
 - (d) `codiel` ラベルの作成: 手順0で L が欠けていれば、`gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を本文に出して AskUserQuestion で聞き、承認後に実行する(失敗時はエラー文言を控えて続行する)。

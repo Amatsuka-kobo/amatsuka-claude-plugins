@@ -227,7 +227,7 @@ run の中で起きた失敗を、手元の記録と領域ファイルの `## �
 
 ## 設計資料
 
-run で決まったシステムの今の姿を種別ごとに1ファイルで `docs/intents/design/<種別>.md`(`repoRoot` 基準固定)に持つ持続層である。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルがあるプロジェクトでは、この書式で書かずに `basicDesignDir` 側の既存の成果物を編集して更新し、成果物が無い種別は `basicDesignDir` の側に種別ごとのディレクトリと同じ形式(`.drawio`・`.html`・`.md`)で新しく作る(切り替え条件は `skills/syncing-intents/references/design-docs.md` の「置き場の切り替え」に従う)。
+run で決まったシステムの今の姿を種別ごとに1ファイルで `docs/intents/design/<種別>.md`(`repoRoot` 基準固定)に持つ持続層である。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルがあるプロジェクトでは、この書式で書かずに `basicDesignDir` 側の既存の成果物を編集して更新し、成果物が無い種別は `basicDesignDir` の側に種別ごとのディレクトリと同じ形式(`.drawio`・`.html`・`.md`。`skills/syncing-intents/references/design-docs.md` の「置き場の切り替え」の表を参照)で新しく作る(切り替え条件は `skills/syncing-intents/references/design-docs.md` の「置き場の切り替え」に従う)。
 
 | ファイル | 種別 | 書く観点 | 図 |
 | --- | --- | --- | --- |
@@ -237,6 +237,8 @@ run で決まったシステムの今の姿を種別ごとに1ファイルで `d
 | `architecture.md` | システム構成 | ゾーン(ネットワーク境界・クラウド環境のまとまり)/ ノード(サーバー・サービス・ミドルウェアと所属ゾーン)/ 通信経路とプロトコル / 外部システム | Mermaid の `flowchart` |
 | `sequence.md` | シーケンス | 1ユースケース1セクション。登場するアクターとシステム / メッセージの順序 / 同期・非同期・応答の別 | Mermaid の `sequenceDiagram` |
 | `nfr.md` | 非機能要件 | 次の8分類ごとに、要否 / 目標値・方針 / 備考 | 表 |
+
+`nfr.md` の8分類と、各分類で確かめる項目は次のとおりである。
 
 | 分類 | 確かめる項目 |
 | --- | --- |

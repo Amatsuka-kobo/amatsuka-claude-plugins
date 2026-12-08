@@ -2,7 +2,7 @@
 
 `start-phase implement` の直後に読む。worktree と単位の並べ方は `references/delegation-env.md` に従う。`codiel-state` はオーケストレーターだけが呼び、単位の作業の中では呼ばない。
 
-1. `dev-plan.md` の全ステップを `step-add --slug <slug> --id <ID> --files '<JSON 配列>' --deps '<JSON 配列>' [--final] [--domain <名前>]` で登録し、`codiel-state waves --slug <slug>` で実行順を得る。非ゼロで終わったら循環依存などの不備として `dev-plan.md` を直して再ゲートする。
+1. `dev-plan.md` の全ステップを `step-add --slug <slug> --id <ID> --files '<JSON 配列>' --deps '<JSON 配列>' [--final] [--domain <名前>]` で登録し、`codiel-state waves --slug <slug>` で実行順を得る。非ゼロで終わったら循環依存などの不備として dev-plan へ差し戻す。
 2. `waves` の `groups` を先頭から順に処理する。`parallel` グループは1ステップでも手順3〜8で worktree を使い、`serial` グループと方式 b の `final` は worktree を作らず run ブランチ上で1ステップずつ本文 §4 の `set-domain` を使って進める(`step-update` には `--worktree`・`--branch`・`--base`・`--head` を付けず、`--report` と `--review` は付ける)。
 3. `parallel` グループの各ステップに `.codiel/runs/<slug>/try-<n>/steps/step-<k>/brief.md` を書く。内容は本文 §3 の契約に、worktree の絶対パス・触るファイル・前提ステップ・`## 環境準備` のコマンド・単位の種類(並列可 / 単独)・実行する通すテスト(該当 `spec.md` の `tests`)・観点ファイル・E2E があるときのレポート出力先(`references/e2e.md`)を加えたものとする。
 4. worktree を作ってから `step-update --slug <slug> --id <ステップ> --status running --worktree <repoRoot 相対のパス> --branch <ブランチ名> --base <worktree を作った HEAD>` を1回実行し、契約で `brief.md` の絶対パスを渡して実装の単位を始める(先にフラグなしの `running` を呼んでしまったときは、`--status failed` → `--status pending` の順に戻してから呼び直す)。

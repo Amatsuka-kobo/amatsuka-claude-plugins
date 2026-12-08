@@ -8,7 +8,7 @@ run を止めるとき(人が中止を選んだとき、`intent-updated` で止�
    - `--abandon-waits` は、今のセッションの委譲を止めず完了も待たずに止めると人が明示的に決めたときだけ `stop` に付ける。
 2. 未コミットの E2E のレポートが残っていれば、`stop` の前に `references/e2e.md` の手順でコミットする。
 3. `waits` が空になってから、残っている worktree とそのブランチをすべて削除する。
-4. `codiel-state stop --slug <slug> --reason <理由>` を実行する。止めた後に失敗の記録を書く経路では、先に記録を書き終える。
+4. `codiel-state stop --slug <slug> --reason <理由>` を実行する。止めた後に失敗の記録を書く経路では、失敗の記録を書き終えてから、手順5の一覧を行う。
 5. 止めた理由によらず、完了報告に次の2つを一覧する(該当が無ければそれぞれ「なし」と書く)。
    - 同じ slug の全 try の `reports/failure-records.md` のうち未写しのエントリ(`references/failure-records.md` の「手元の記録」の定義): タイトルと手元の記録のパス
    - 同じ slug の全 try の `reports/fix-decisions.md` の行: intent へ未反映の修正判断の一覧
