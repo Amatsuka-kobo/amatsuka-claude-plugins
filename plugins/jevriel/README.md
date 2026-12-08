@@ -28,6 +28,24 @@ Jev を呼び出すツールを使うには、`TYPESAFE_API_KEY` をシェルの
 export TYPESAFE_API_KEY="<API キー>"
 ```
 
+### Claude Code 以外のハーネス
+
+Codex CLI・Grok Build・Antigravity からも、同じ11のツールと `judging` スキルを使えます。各ハーネスのプラグインの導入手順で、このプラグインをインストールします。`TYPESAFE_API_KEY` は、どのハーネスでも、起動するシェルの環境変数に設定します。
+
+プロジェクトのディレクトリは、ハーネスごとに次のように決まります。証跡はこのディレクトリの下に保存します。OpenAPI 定義の相対パスも、ここを基準に読みます。
+
+| ハーネス | プロジェクトのディレクトリ |
+| --- | --- |
+| Claude Code | セッションのプロジェクト |
+| Antigravity | セッションのプロジェクト |
+| Codex CLI | サンドボックスの作業ディレクトリ |
+| Grok Build | Grok Build を起動したディレクトリ |
+
+- Codex CLI では、設定ディレクトリが `~/.codex` のときだけ起動します。`CODEX_HOME` で別の場所にしていると、MCP サーバーは起動しません。
+- Codex CLI は、このプラグインのツールの呼び出しに承認を求めます。ヘッドレス実行(`codex exec`)では承認できないので、対話の画面で使います。
+- Antigravity のヘッドレス実行(`agy -p`)は、MCP のツールの呼び出しを許可の設定なしでは通しません。
+- `judging` スキルがツールを確認なしで呼べるのは、Claude Code だけです。ほかのハーネスでは、ハーネスの許可の設定に従います。
+
 ### ブラウザの準備
 
 プロジェクトに Playwright 1.63 以上がある場合、追加の準備は不要です。それ以外の環境では `browser_setup` を呼ぶと、Playwright と Chromium がローカルキャッシュにインストールされます。このツールは Jev を呼ばないため、API キーは不要です。結果には `installed` / `already_installed` の状態、Playwright の版、キャッシュ場所、インストール手順ごとの実行状況が含まれます。
