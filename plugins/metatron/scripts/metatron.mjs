@@ -3354,8 +3354,23 @@ function runCommitArchitecture(ctx) {
 }
 
 // src/cli/config-file.ts
+import fs9 from "node:fs";
+import path9 from "node:path";
+
+// src/lib/inside-root.ts
 import fs8 from "node:fs";
 import path8 from "node:path";
+function isRegularFileInside(file, root) {
+  try {
+    const real = fs8.realpathSync(file);
+    const relative = path8.relative(fs8.realpathSync(root), real);
+    return fs8.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path8.sep}`) && !path8.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
+
+// src/cli/config-file.ts
 function runInitConfig(ctx) {
   const command = "init-config";
   const config = loadConfig(ctx.cwd);
@@ -3380,29 +3395,29 @@ function runInitConfig(ctx) {
 function createConfigIfMissing(configPath) {
   let fd;
   try {
-    fd = fs8.openSync(configPath, "wx");
+    fd = fs9.openSync(configPath, "wx");
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
-    if (fs8.existsSync(configPath)) return false;
+    if (fs9.existsSync(configPath)) return false;
     throw new Error(
       `${configPath} \u306B\u8AAD\u3081\u306A\u3044\u3082\u306E(\u5207\u308C\u305F symlink \u306A\u3069)\u304C\u3042\u308B\u305F\u3081\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3092\u4F5C\u308C\u307E\u305B\u3093\u3002`
     );
   }
   try {
-    fs8.writeFileSync(fd, '{\n  "version": 1\n}\n');
+    fs9.writeFileSync(fd, '{\n  "version": 1\n}\n');
   } catch (error) {
     try {
-      fs8.closeSync(fd);
+      fs9.closeSync(fd);
     } catch {
     }
-    fs8.rmSync(configPath, { force: true });
+    fs9.rmSync(configPath, { force: true });
     throw error;
   }
-  fs8.closeSync(fd);
+  fs9.closeSync(fd);
   return true;
 }
 function toPosix3(value) {
-  return value.split(path8.sep).join("/");
+  return value.split(path9.sep).join("/");
 }
 function indentOf(raw) {
   const match = /\n([ \t]+)"/.exec(raw);
@@ -3418,7 +3433,7 @@ function withoutFolder(raw, docRoot, target) {
   if (typeof paths !== "object" || paths === null || Array.isArray(paths))
     return null;
   const value = paths.architecture;
-  const matches = (item) => typeof item === "string" && path8.resolve(docRoot, item.replace(/\\/g, "/")) === target;
+  const matches = (item) => typeof item === "string" && path9.resolve(docRoot, item.replace(/\\/g, "/")) === target;
   if (typeof value === "string") {
     if (!matches(value)) return null;
     delete paths.architecture;
@@ -3433,16 +3448,6 @@ function withoutFolder(raw, docRoot, target) {
   if (Object.keys(paths).length === 0) delete parsed.paths;
   return `${JSON.stringify(parsed, null, indentOf(raw))}
 `;
-}
-function insideRoot(source, docRoot) {
-  try {
-    const real = fs8.realpathSync(source);
-    const root = fs8.realpathSync(docRoot);
-    const relative = path8.relative(root, real);
-    return fs8.statSync(real).isFile() && relative !== "" && !relative.startsWith(`..${path8.sep}`) && relative !== ".." && !path8.isAbsolute(relative);
-  } catch {
-    return false;
-  }
 }
 function runMoveArchitecture(ctx) {
   const command = "move-architecture";
@@ -3460,7 +3465,7 @@ function runMoveArchitecture(ctx) {
     return;
   }
   const fromRelative = toPosix3(
-    path8.relative(config.docRoot, path8.resolve(config.docRoot, from))
+    path9.relative(config.docRoot, path9.resolve(config.docRoot, from))
   );
   if (!config.migrationCandidates.includes(fromRelative)) {
     noteWarnings(config.warnings);
@@ -3472,7 +3477,7 @@ function runMoveArchitecture(ctx) {
     );
     return;
   }
-  if (fs8.existsSync(config.architecturePath)) {
+  if (fs9.existsSync(config.architecturePath)) {
     noteWarnings(config.warnings);
     emitWriteFailure(
       command,
@@ -3482,8 +3487,8 @@ function runMoveArchitecture(ctx) {
     );
     return;
   }
-  const source = path8.resolve(config.docRoot, fromRelative);
-  if (!insideRoot(source, config.docRoot)) {
+  const source = path9.resolve(config.docRoot, fromRelative);
+  if (!isRegularFileInside(source, config.docRoot)) {
     noteWarnings(config.warnings);
     emitWriteFailure(
       command,
@@ -3495,9 +3500,9 @@ function runMoveArchitecture(ctx) {
   }
   let nextConfig = null;
   try {
-    if (fs8.existsSync(config.configPath)) {
+    if (fs9.existsSync(config.configPath)) {
       nextConfig = withoutFolder(
-        fs8.readFileSync(config.configPath, "utf8"),
+        fs9.readFileSync(config.configPath, "utf8"),
         config.docRoot,
         source
       );
@@ -3506,11 +3511,11 @@ function runMoveArchitecture(ctx) {
     nextConfig = null;
   }
   try {
-    fs8.copyFileSync(source, config.architecturePath, fs8.constants.COPYFILE_EXCL);
+    fs9.copyFileSync(source, config.architecturePath, fs9.constants.COPYFILE_EXCL);
   } catch (error) {
     if (error.code !== "EEXIST") {
       try {
-        fs8.rmSync(config.architecturePath, { force: true });
+        fs9.rmSync(config.architecturePath, { force: true });
       } catch {
       }
     }
@@ -3521,7 +3526,7 @@ function runMoveArchitecture(ctx) {
     return;
   }
   try {
-    fs8.unlinkSync(source);
+    fs9.unlinkSync(source);
   } catch (error) {
     emitWriteFailure(
       command,
@@ -3561,17 +3566,17 @@ function runMoveArchitecture(ctx) {
 }
 
 // src/cli/get.ts
-import fs9 from "node:fs";
-import path10 from "node:path";
+import fs10 from "node:fs";
+import path11 from "node:path";
 
 // src/cli/paths.ts
-import path9 from "node:path";
+import path10 from "node:path";
 import { fileURLToPath } from "node:url";
 function metatronCliPath() {
   const here = fileURLToPath(import.meta.url);
-  if (path9.basename(here) === "metatron.mjs") return here;
-  const pluginRoot = path9.resolve(path9.dirname(here), "..", "..");
-  return path9.join(pluginRoot, "scripts", "metatron.mjs");
+  if (path10.basename(here) === "metatron.mjs") return here;
+  const pluginRoot = path10.resolve(path10.dirname(here), "..", "..");
+  return path10.join(pluginRoot, "scripts", "metatron.mjs");
 }
 function commandLine(args) {
   return `node ${metatronCliPath()} ${args}`;
@@ -3637,8 +3642,8 @@ function runGetConfig(ctx) {
     migrationCandidates: config.migrationCandidates,
     // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
     folderArchitectures: config.folderArchitecturePaths.map((p) => ({
-      relative: path10.relative(config.docRoot, p).split(path10.sep).join("/"),
-      exists: fs9.existsSync(p)
+      relative: path11.relative(config.docRoot, p).split(path11.sep).join("/"),
+      exists: fs10.existsSync(p)
     })),
     cli: {
       path: metatronCliPath(),

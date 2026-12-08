@@ -299,8 +299,8 @@ function injectContext(content, systemMessage, hookEventName = "SessionStart") {
 
 // src/lib/folder-architecture.ts
 import { createHash } from "node:crypto";
-import fs4 from "node:fs";
-import path3 from "node:path";
+import fs5 from "node:fs";
+import path4 from "node:path";
 
 // src/lib/architecture.ts
 import fs2 from "node:fs";
@@ -646,6 +646,22 @@ function pathsInCommand(command, cwd) {
   return [...found];
 }
 
+// src/lib/inside-root.ts
+import fs4 from "node:fs";
+import path3 from "node:path";
+function isRegularFileInside(file, root) {
+  try {
+    const real = fs4.realpathSync(file);
+    const relative = path3.relative(fs4.realpathSync(root), real);
+    return fs4.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path3.sep}`) && !path3.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
+function outsideRootWarning(relative) {
+  return `${relative} \u306E\u5B9F\u4F53\u304C\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6CE8\u5165\u3057\u307E\u305B\u3093\u3002\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+}
+
 // src/lib/render-architecture.ts
 var PLATFORM_MAX_CHARS = 1e4;
 function toLf(text) {
@@ -766,19 +782,19 @@ function capToBudget(content, max = PLATFORM_MAX_CHARS) {
 var MAIN_AGENT = "main";
 var SEPARATOR = "\n";
 function isInside(dir, target) {
-  const rel = path3.relative(dir, target);
-  return rel !== ".." && !rel.startsWith(`..${path3.sep}`) && !path3.isAbsolute(rel);
+  const rel = path4.relative(dir, target);
+  return rel !== ".." && !rel.startsWith(`..${path4.sep}`) && !path4.isAbsolute(rel);
 }
 function realpathDeepest(absolutePath) {
   const rest = [];
   let current = absolutePath;
   for (; ; ) {
     try {
-      return path3.join(fs4.realpathSync(current), ...rest);
+      return path4.join(fs5.realpathSync(current), ...rest);
     } catch {
-      const parent = path3.dirname(current);
+      const parent = path4.dirname(current);
       if (parent === current) return absolutePath;
-      rest.unshift(path3.basename(current));
+      rest.unshift(path4.basename(current));
       current = parent;
     }
   }
@@ -786,7 +802,7 @@ function realpathDeepest(absolutePath) {
 function folderArchitecturesFor(config, absolutePath, reals = documentRealpaths(config)) {
   return config.folderArchitecturePaths.filter((doc) => {
     const real = reals.get(doc) ?? doc;
-    return absolutePath !== real && isInside(path3.dirname(real), absolutePath);
+    return absolutePath !== real && isInside(path4.dirname(real), absolutePath);
   }).sort((a, b) => a.length - b.length);
 }
 function documentRealpaths(config) {
@@ -800,15 +816,15 @@ function markerDir(env, input) {
   const session = typeof input.session_id === "string" && input.session_id !== "" ? input.session_id : "unknown";
   const agent = typeof input.agent_id === "string" && input.agent_id !== "" ? input.agent_id : MAIN_AGENT;
   const name = `${session}__${agent}`.replace(/[^A-Za-z0-9._-]/g, "_");
-  return path3.join(data, "folder-injected", name);
+  return path4.join(data, "folder-injected", name);
 }
 function mark(dir, absolute) {
   if (dir === null) return null;
   const name = createHash("sha256").update(absolute).digest("hex").slice(0, 32);
-  const marker = path3.join(dir, name);
+  const marker = path4.join(dir, name);
   try {
-    fs4.mkdirSync(dir, { recursive: true });
-    fs4.writeFileSync(marker, "", { flag: "wx" });
+    fs5.mkdirSync(dir, { recursive: true });
+    fs5.writeFileSync(marker, "", { flag: "wx" });
     return marker;
   } catch (error) {
     if (error.code === "EEXIST") return "injected";
@@ -824,7 +840,7 @@ function targetPaths(input, cwd) {
   }
   const raw = typeof file_path === "string" ? file_path : notebook_path;
   if (typeof raw !== "string" || raw === "") return [];
-  return [realpathDeepest(path3.resolve(cwd, raw))];
+  return [realpathDeepest(path4.resolve(cwd, raw))];
 }
 function buildFolderContext(config, absolutePaths, dir) {
   const reals = documentRealpaths(config);
@@ -835,19 +851,28 @@ function buildFolderContext(config, absolutePaths, dir) {
   ].sort((a, b) => a.length - b.length);
   const pending = [];
   const created = [];
+  const warnings = [];
   try {
     for (const absolute of docs) {
+      const relative = path4.relative(config.docRoot, absolute).split(path4.sep).join("/");
+      if (fs5.existsSync(absolute) && !isRegularFileInside(absolute, config.docRoot)) {
+        if (mark(dir, absolute) !== "injected")
+          warnings.push(outsideRootWarning(relative));
+        continue;
+      }
       const file = readArchitectureFile(absolute);
       if (!file.exists || file.text.trim() === "") continue;
       const marker = mark(dir, absolute);
       if (marker === "injected") continue;
       if (marker !== null) created.push(marker);
-      const relative = path3.relative(config.docRoot, absolute).split(path3.sep).join("/");
       pending.push({ relative, absolute, doc: file.doc });
     }
-    return pending.length === 0 ? null : render(pending);
+    return {
+      content: pending.length === 0 ? null : render(pending),
+      warnings
+    };
   } catch (error) {
-    for (const marker of created) fs4.rmSync(marker, { force: true });
+    for (const marker of created) fs5.rmSync(marker, { force: true });
     throw error;
   }
 }
@@ -855,7 +880,7 @@ function guide(relative) {
   return [
     `# metatron: ${relative}`,
     "",
-    `\u4EE5\u4E0B\u306F ${path3.posix.dirname(relative)}/ \u306E\u6280\u8853\u7684\u524D\u63D0\u3067\u3042\u308B\u3002\u524D\u63D0\u3068\u3057\u3066\u8AAD\u3080\u3060\u3051\u306B\u3057\u3001\u76F4\u63A5\u7DE8\u96C6\u3057\u306A\u3044\u3002`
+    `\u4EE5\u4E0B\u306F ${path4.posix.dirname(relative)}/ \u306E\u6280\u8853\u7684\u524D\u63D0\u3067\u3042\u308B\u3002\u524D\u63D0\u3068\u3057\u3066\u8AAD\u3080\u3060\u3051\u306B\u3057\u3001\u76F4\u63A5\u7DE8\u96C6\u3057\u306A\u3044\u3002`
   ].join("\n");
 }
 function render(pending) {
@@ -873,7 +898,7 @@ function render(pending) {
 function forget(dir) {
   if (dir === null) return;
   try {
-    fs4.rmSync(dir, { recursive: true, force: true });
+    fs5.rmSync(dir, { recursive: true, force: true });
   } catch {
   }
 }
@@ -923,8 +948,17 @@ try {
     const targets = config.folderArchitecturePaths.length === 0 ? [] : targetPaths(input, cwd);
     if (targets.length > 0) {
       const excluded = typeof input.agent_id === "string" && input.agent_id !== "" && typeof input.agent_type === "string" && config.excludeAgentTypes.includes(input.agent_type);
-      const content = excluded ? null : buildFolderContext(config, targets, dir);
-      if (content !== null) injectContext(content, void 0, "PreToolUse");
+      if (!excluded) {
+        const { content, warnings } = buildFolderContext(config, targets, dir);
+        const warning = warnings.map((w) => `metatron: ${w}`).join("\n");
+        const text = [content ?? "", warning].filter((t) => t !== "");
+        if (text.length > 0)
+          injectContext(
+            text.join("\n\n"),
+            warning === "" ? void 0 : warning,
+            "PreToolUse"
+          );
+      }
     }
   } else if (event === "PostCompact" || event === "SessionStart") {
     forget(dir);

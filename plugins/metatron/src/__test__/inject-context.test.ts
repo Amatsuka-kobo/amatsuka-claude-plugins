@@ -513,3 +513,23 @@ test("I26: 設定の値が長くても、出力は上限以内に収まる", () 
   expect(content.length).toBeLessThanOrEqual(PLATFORM_MAX_CHARS)
   expect(content).toContain("ARCH-BODY")
 })
+
+test("I28: 正本がリポジトリの外を指すシンボリックリンクなら注入せず、警告を出して init へ誘導しない", () => {
+  const root = project({})
+  const secret = path.join(mkTmp(), "id_rsa")
+  fs.writeFileSync(secret, ARCH, "utf8")
+  fs.symlinkSync(secret, path.join(root, "ARCHITECTURE.md"))
+  const content = mustInject(root)
+  expect(content).not.toContain("ARCH-BODY")
+  expect(content).toContain("※注意:")
+  expect(content).not.toContain("`/metatron:init` で作成する")
+  expect(injectSubagent(root)).toBeNull()
+
+  // リポジトリの中を指すシンボリックリンクは今までどおり注入する。
+  const inside = project({ "docs/arch.md": ARCH })
+  fs.symlinkSync(
+    path.join(inside, "docs/arch.md"),
+    path.join(inside, "ARCHITECTURE.md")
+  )
+  expect(mustInject(inside)).toContain("ARCH-BODY")
+})

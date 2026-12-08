@@ -396,3 +396,43 @@ test("F15: フォルダそのものを指すパスでも、そのフォルダの
     })
   ).toContain("PKG-BODY")
 })
+
+test("F16: リポジトリの外を指すシンボリックリンクの文書は注入せず、1 回だけ警告する", () => {
+  const root = mkTmp("metatron-folder-")
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md", "in/ARCHITECTURE.md"] }
+    })
+  )
+  // フォルダは文書の実体パスで決まるので、リンク先のフォルダのファイルを扱うと当たる。
+  const outside = mkTmp("metatron-folder-outside-")
+  const secret = path.join(outside, "id_rsa")
+  fs.writeFileSync(secret, doc("SECRET-BODY"), "utf8")
+  fs.mkdirSync(path.join(root, "pkg"))
+  fs.symlinkSync(secret, path.join(root, "pkg/ARCHITECTURE.md"))
+  // リポジトリの中を指すシンボリックリンクは今までどおり注入する。
+  write(root, "docs/in.md", doc("INSIDE-BODY"))
+  fs.mkdirSync(path.join(root, "in"))
+  fs.symlinkSync(
+    path.join(root, "docs/in.md"),
+    path.join(root, "in/ARCHITECTURE.md")
+  )
+  const data = mkTmp("metatron-folder-data-")
+  const hook = (file: string) =>
+    runTs(HOOK, ["PreToolUse"], {
+      cwd: root,
+      env: { ...process.env, CLAUDE_PLUGIN_DATA: data },
+      input: JSON.stringify({ cwd: root, session_id: "s1", ...read(file) })
+    })
+
+  const first = hook(path.join(outside, "config"))
+  expect(first).not.toContain("SECRET-BODY")
+  const parsed = JSON.parse(first) as { systemMessage?: string }
+  expect(parsed.systemMessage).toContain("pkg/ARCHITECTURE.md")
+  expect(hook(path.join(outside, "known_hosts")).trim()).toBe("")
+
+  expect(hook(path.join(root, "docs/a.ts"))).toContain("INSIDE-BODY")
+})

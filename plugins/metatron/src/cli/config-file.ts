@@ -6,6 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { writeFileAtomic } from "../lib/atomic-write.js"
 import { loadConfig } from "../lib/config.js"
+import { isRegularFileInside } from "../lib/inside-root.js"
 import { stringFlag } from "./args.js"
 import {
   EXIT_USAGE,
@@ -117,25 +118,6 @@ function withoutFolder(
   return `${JSON.stringify(parsed, null, indentOf(raw))}\n`
 }
 
-// 写す元の実体が docRoot の中の通常のファイルか。symlink がリポジトリの外(秘密鍵など)を
-// 指していると、その中身をリポジトリへ写してしまう。
-function insideRoot(source: string, docRoot: string): boolean {
-  try {
-    const real = fs.realpathSync(source)
-    const root = fs.realpathSync(docRoot)
-    const relative = path.relative(root, real)
-    return (
-      fs.statSync(real).isFile() &&
-      relative !== "" &&
-      !relative.startsWith(`..${path.sep}`) &&
-      relative !== ".." &&
-      !path.isAbsolute(relative)
-    )
-  } catch {
-    return false
-  }
-}
-
 export function runMoveArchitecture(ctx: ConfigFileContext): void {
   const command = "move-architecture"
   const config = loadConfig(ctx.cwd)
@@ -176,7 +158,7 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
     return
   }
   const source = path.resolve(config.docRoot, fromRelative)
-  if (!insideRoot(source, config.docRoot)) {
+  if (!isRegularFileInside(source, config.docRoot)) {
     noteWarnings(config.warnings)
     emitWriteFailure(
       command,

@@ -11,6 +11,7 @@ import {
 import { pathsInCommand } from "./bash-paths.js"
 import type { ResolvedConfig } from "./config.js"
 import type { HookInput } from "./hook-input.js"
+import { isRegularFileInside, outsideRootWarning } from "./inside-root.js"
 import { fitToBudget, PLATFORM_MAX_CHARS } from "./render-architecture.js"
 
 const MAIN_AGENT = "main"
@@ -127,12 +128,15 @@ export function targetPaths(input: HookInput, cwd: string): string[] {
   return [realpathDeepest(path.resolve(cwd, raw))]
 }
 
-/** absolutePaths に当たるフォルダの文書のうち、まだ注入していないものの本文。無ければ null。 */
+/**
+ * absolutePaths に当たるフォルダの文書のうち、まだ注入していないものの本文(無ければ null)と、
+ * 実体がリポジトリの外にあるため注入しなかった文書の警告。
+ */
 export function buildFolderContext(
   config: ResolvedConfig,
   absolutePaths: readonly string[],
   dir: string | null
-): string | null {
+): { content: string | null; warnings: string[] } {
   const reals = documentRealpaths(config)
   const docs = [
     ...new Set(
@@ -145,20 +149,34 @@ export function buildFolderContext(
     doc: ArchitectureDocument
   }[] = []
   const created: string[] = []
+  const warnings: string[] = []
   try {
     for (const absolute of docs) {
+      const relative = path
+        .relative(config.docRoot, absolute)
+        .split(path.sep)
+        .join("/")
+      // リポジトリの外を指す symlink の先は読まない。中身がモデルの API へ送られる。
+      // 警告も記録を作れたときだけ出し、同じ会話で繰り返さない。
+      if (
+        fs.existsSync(absolute) &&
+        !isRegularFileInside(absolute, config.docRoot)
+      ) {
+        if (mark(dir, absolute) !== "injected")
+          warnings.push(outsideRootWarning(relative))
+        continue
+      }
       const file = readArchitectureFile(absolute)
       if (!file.exists || file.text.trim() === "") continue
       const marker = mark(dir, absolute)
       if (marker === "injected") continue
       if (marker !== null) created.push(marker)
-      const relative = path
-        .relative(config.docRoot, absolute)
-        .split(path.sep)
-        .join("/")
       pending.push({ relative, absolute, doc: file.doc })
     }
-    return pending.length === 0 ? null : render(pending)
+    return {
+      content: pending.length === 0 ? null : render(pending),
+      warnings
+    }
   } catch (error) {
     // 組み立てに失敗したら記録を戻す。記録だけが残ると、その会話では二度と注入されない。
     for (const marker of created) fs.rmSync(marker, { force: true })
