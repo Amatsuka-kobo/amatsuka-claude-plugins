@@ -29,8 +29,10 @@ description: ユーザーが GitHub Issue の棚卸し・整理を依頼した�
 
 ### 3. Issue の取得
 
+この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。
+
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/list-issues.mjs"
+node "<plugin-root>/scripts/list-issues.mjs"
 ```
 
 - `ok: false` なら生のエラーをそのまま報告して **STOP**

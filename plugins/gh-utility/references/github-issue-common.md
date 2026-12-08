@@ -10,10 +10,10 @@
 
 ## 環境チェック
 
-各スキルの最初の手順で 1 回実行する。
+各スキルの最初の手順で 1 回実行する。この文書の 1 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/check-issue-env.mjs"
+node "<plugin-root>/scripts/check-issue-env.mjs"
 ```
 
 出力 JSON の事実に基づいて判断する。
