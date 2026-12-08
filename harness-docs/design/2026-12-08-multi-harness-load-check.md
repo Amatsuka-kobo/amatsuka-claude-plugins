@@ -174,6 +174,69 @@ gh-utility の3箇所をこの形に置き換え、`issue-triage` の2つのコ�
 - プロジェクトのスキルは実体を `.agents/skills` に置き、`.claude/skills` を symlink にした。3つのハーネスは、プラグインの登録なしで作業ディレクトリのスキルを読んだ。
 - #249 と #242 の確認では、Codex CLI は 0.174.0 だった。
 
+## MCP サーバーは、変数が置き換わらなくても起動する形で宣言する
+
+#250 で決めた形である。cogni-code に当て、jevriel(#254)も同じ形を使う。
+
+### ハーネスごとの起動のされ方
+
+最小の MCP サーバーを複数の形で宣言した検証用のプラグインで確かめた。
+
+| 項目 | Claude Code 2.1.339 | Codex CLI 0.174.0 | Grok Build 1.0.106 | Antigravity 1.5.25 |
+| --- | --- | --- | --- | --- |
+| 引数の `${CLAUDE_PLUGIN_ROOT}` | 置き換える | 置き換えない | 置き換える | 導入時に絶対パスへ書き換える |
+| 引数の `${PLUGIN_ROOT}` | 起動しない | 置き換えない | 起動しない | 置き換える |
+| 既定の作業ディレクトリ | プロジェクト | プロジェクト | プロジェクト | プラグインのルート |
+| `"cwd": "./"` | 無視する | プラグインのルートへ移す | 無視する | プラグインのルートのまま |
+| サーバーに渡す環境変数 | `CLAUDE_PLUGIN_ROOT`・`CLAUDE_PLUGIN_DATA`・`CLAUDE_PROJECT_DIR` | なし | なし | `PLUGIN_ROOT`・`PLUGIN_DATA` |
+| `roots` の能力 | 宣言する | 宣言しない | 宣言しない | 宣言する |
+| `roots/list` の応答 | プロジェクト | 空の一覧 | 空の一覧 | プロジェクト |
+| プロジェクトを知る手段 | `roots/list` | 呼び出しの `_meta` の `sandboxCwd` | 作業ディレクトリ | `roots/list` |
+| クライアントが名乗る名前 | `claude-code` | `codex-mcp-client` | `grok-shell-<サーバー名>` | `antigravity-client` |
+
+- #241 で Codex CLI からツールが見えなかった原因は、引数の変数が置き換わらず、`node` がファイルを見つけられずに終了していたことである。サーバーの宣言そのものは読まれていた。
+- Codex のソースには `${PLUGIN_ROOT}` を置き換える処理があるが、0.174.0 の実機では置き換わらなかった。
+- Codex CLI は、サーバーが能力 `codex/sandbox-state` を宣言すると、ツールの呼び出しの `_meta` に `sandboxCwd` を付ける。
+- ヘッドレス実行では、4つとも elicitation に「取り消し」を返した。対話の画面での応え方は確かめていない。
+- Codex CLI 0.167.1 では確かめていない。手元の CLI が 0.174.0 に上がっていた。
+
+### 決めた形
+
+```json
+{
+  "command": "node",
+  "args": ["-e", "<読み込みのコード>", "${CLAUDE_PLUGIN_ROOT}"],
+  "cwd": "./"
+}
+```
+
+- 読み込みのコードは、引数が絶対パスならそこから `dist/server.mjs` を読み込む。変数が置き換わるハーネスと、導入時に書き換えるハーネスが当たる。
+- 引数が絶対パスでないときは、作業ディレクトリが `~/.codex` の下にあるときだけ、作業ディレクトリから読み込む。Codex CLI が当たる。
+- どちらでもなければ、エラーで終了する。変数を置き換えず `cwd` も移さないハーネスで、プロジェクトの `dist/server.mjs` を読み込まないためである。
+- `sh` を使わない。Windows でも同じ宣言で起動させるためである。
+
+### 許可するディレクトリと承認の記録
+
+- クライアントが `roots` の能力を宣言するときは、これまでどおり `roots/list` を使う。
+- 宣言しないときは、`CLAUDE_PROJECT_DIR`、Codex の `sandboxCwd`、Grok の作業ディレクトリの順に使う。`sandboxCwd` と作業ディレクトリは、クライアントがその名前を名乗ったときだけ使う。
+- ファイルシステムのルート、ホームディレクトリとその祖先、プラグインのルートの中は使わない。
+- 承認の記録は、`CLAUDE_PLUGIN_DATA`、`PLUGIN_DATA`、Codex は `~/.codex`、Grok は `~/.grok`、どれでもなければ `~/.claude` の順に置く。置き場は利用者が選んだ(2026-12-08)。
+
+### 実物での確認
+
+cogni-code の `symbols` を、リポジトリの TypeScript のファイルに対して呼んだ。
+
+| ハーネス | 見えたツール | 呼び出し |
+| --- | --- | --- |
+| Claude Code | 9 | 結果が返った |
+| Codex CLI | 9 | 結果が返った |
+| Grok Build | 9 | 結果が返った |
+| Antigravity | 9 | 結果が返った |
+
+- Antigravity は `--dangerously-skip-permissions` を付けて実行した。付けないヘッドレス実行は、MCP のツールの呼び出しを拒否する。
+- Antigravity は、外を指す symlink を含むディレクトリを導入できない。pnpm の `node_modules` があるローカルのディレクトリからは導入に失敗したので、`node_modules` を除いたコピーから導入した。
+- Codex CLI は、検証用のツールの呼び出しをヘッドレス実行で拒否したが、cogni-code のツールは通した。cogni-code のツールは読み取り専用と宣言している。
+
 ## Claude Code の利用者から見た挙動は変えない
 
 利用者の方針である(2026-12-08)。
