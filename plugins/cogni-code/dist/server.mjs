@@ -38583,7 +38583,8 @@ async function resolveWorkspace(file2, allowedDirs, gitMs) {
     file: realFile,
     root,
     mainWorktree,
-    trusted: permission === "trusted"
+    trusted: permission === "trusted",
+    allowed
   };
 }
 __name(resolveWorkspace, "resolveWorkspace");
@@ -40847,7 +40848,8 @@ var Context = class {
           skipped,
           unreadableConfigs,
           changesTracked,
-          changesKnown
+          changesKnown,
+          readableDirs: [workspace.root, ...workspace.allowed]
         });
       },
       {
@@ -41429,13 +41431,19 @@ var LineReader = class {
     const real = await realpath2(file2).catch(() => void 0);
     if (real === this.doc.file) return "document";
     if (real === void 0 || PSEUDO_FILESYSTEM.test(real)) return void 0;
+    if (real !== file2 && !this.linkMayReach(real)) return void 0;
     if (this.byPath.size > MAX_FILES2) return void 0;
     let text2 = await readText(real, this.budget);
     if (text2 === void 0) return void 0;
     if (text2.charCodeAt(0) === BYTE_ORDER_MARK) text2 = text2.slice(1);
     return { lines: text2.split(/\r\n|\r|\n/), unsure: hasLineSeparators(text2) };
   }
+  /** シンボリックリンクをたどった先の real の行を読んでよいか */
+  linkMayReach(real) {
+    return DEPENDENCY.test(real) || this.doc.readableDirs.some((dir) => isSameOrUnder(real, dir));
+  }
 };
+var DEPENDENCY = /[\\/]node_modules[\\/]/;
 var PSEUDO_FILESYSTEM = /^\/(?:proc|sys|dev)(?:\/|$)/;
 async function readText(file2, budget) {
   let handle;

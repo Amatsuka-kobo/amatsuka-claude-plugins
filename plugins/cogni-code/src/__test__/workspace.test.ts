@@ -77,7 +77,8 @@ describe("resolveWorkspace", () => {
       file,
       root: repo,
       mainWorktree: repo,
-      trusted: true
+      trusted: true,
+      allowed: [repo]
     })
   })
 
@@ -216,12 +217,19 @@ describe.skipIf(!CASE_INSENSITIVE)("大文字と小文字だけが違うパス",
     const file = path.join(repo, "a.ts")
     expect(
       await resolveWorkspace(swapCase(file), [swapCase(repo)], GIT_MS)
-    ).toEqual({ file, root: repo, mainWorktree: repo, trusted: true })
+    ).toEqual({
+      file,
+      root: repo,
+      mainWorktree: repo,
+      trusted: true,
+      allowed: [repo]
+    })
     expect(await resolveWorkspace(swapCase(file), [repo], GIT_MS)).toEqual({
       file,
       root: repo,
       mainWorktree: repo,
-      trusted: true
+      trusted: true,
+      allowed: [repo]
     })
   })
 
@@ -511,7 +519,8 @@ describe("git の探し方", () => {
       file,
       root: repo,
       mainWorktree: repo,
-      trusted: true
+      trusted: true,
+      allowed: [repo]
     })
   })
 })

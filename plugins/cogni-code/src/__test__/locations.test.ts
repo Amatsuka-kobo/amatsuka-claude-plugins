@@ -51,7 +51,8 @@ function open(text: string, name = "a.txt") {
     file,
     uri: pathToFileURL(file).href,
     text,
-    lines: text.split(/\r\n|\r|\n/)
+    lines: text.split(/\r\n|\r|\n/),
+    readableDirs: [dir]
   } as OpenDocument
   return { dir, file, doc, reader: new LineReader(doc) }
 }
@@ -185,15 +186,54 @@ describe("locationLines", () => {
     expect((await locationLines(reader, target))[1]).toBe("    | three")
   })
 
-  test("シンボリックリンクを通るファイルの行も読む", async () => {
+  test("シンボリックリンクの先が読んでよいディレクトリか node_modules の中なら、行を読む", async () => {
+    const { dir, doc, reader } = open("x")
+    const allowed = mkdir()
+    doc.readableDirs.push(allowed)
+    const inAllowed = path.join(allowed, "real.txt")
+    const inDependency = path.join(mkdir(), "node_modules", "p", "index.d.ts")
+    const inWorkspace = path.join(dir, "sub", "real.txt")
+    for (const real of [inAllowed, inDependency, inWorkspace]) {
+      fs.mkdirSync(path.dirname(real), { recursive: true })
+      fs.writeFileSync(real, "linked line")
+      const link = path.join(
+        dir,
+        `link${path.basename(path.dirname(real))}.txt`
+      )
+      fs.symlinkSync(real, link)
+      expect(
+        await locationLines(reader, { uri: uriOf(link), range: range(0, 0) }),
+        real
+      ).toEqual([`${link}:1:1`, "    | linked line"])
+    }
+  })
+
+  test("シンボリックリンクの先がワークスペースの外なら、行を読まずに位置だけを返す", async () => {
     const { dir, reader } = open("x")
-    const real = path.join(mkdir(), "real.txt")
-    fs.writeFileSync(real, "linked line")
-    const link = path.join(dir, "link.txt")
-    fs.symlinkSync(real, link)
+    const outside = mkdir()
+    const secret = path.join(outside, "credentials")
+    fs.writeFileSync(secret, "aws_secret_access_key = x")
+    // ファイルのリンクと、途中のディレクトリのリンクの両方
+    const fileLink = path.join(dir, "secret.ts")
+    fs.symlinkSync(secret, fileLink)
+    const dirLink = path.join(dir, "aws")
+    fs.symlinkSync(outside, dirLink)
+    for (const link of [fileLink, path.join(dirLink, "credentials")]) {
+      expect(
+        await locationLines(reader, { uri: uriOf(link), range: range(0, 0) }),
+        link
+      ).toEqual([`${link}:1:1`])
+    }
+    expect(reader.wroteUnread).toBe(true)
+  })
+
+  test("シンボリックリンクを通らないワークスペースの外のファイルは、今までどおり行を読む", async () => {
+    const { reader } = open("x")
+    const lib = path.join(mkdir(), "lib.d.ts")
+    fs.writeFileSync(lib, "declare const x: 1")
     expect(
-      await locationLines(reader, { uri: uriOf(link), range: range(0, 0) })
-    ).toEqual([`${link}:1:1`, "    | linked line"])
+      await locationLines(reader, { uri: uriOf(lib), range: range(0, 0) })
+    ).toEqual([`${lib}:1:1`, "    | declare const x: 1"])
   })
 
   test("範囲外の行では、位置だけを返す", async () => {
