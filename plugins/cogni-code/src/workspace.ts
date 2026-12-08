@@ -19,6 +19,8 @@ export type Workspace = {
    * 許可ディレクトリの下に置かれただけの別のリポジトリは false で、プロジェクトの設定と node_modules/.bin を使わない
    */
   trusted: boolean
+  /** 許可ディレクトリ。realpath 済み */
+  allowed: string[]
 }
 
 /** git が、0でない終了コードで終わったか、起動できなかった。exitCode は、終了コード。起動できなければ undefined */
@@ -171,7 +173,7 @@ async function tryRealpath(p: string): Promise<string | undefined> {
   }
 }
 
-function isSameOrUnder(child: string, parent: string): boolean {
+export function isSameOrUnder(child: string, parent: string): boolean {
   const rel = path.relative(parent, child)
   if (rel === "") return true
   return (
@@ -425,7 +427,8 @@ export async function resolveWorkspace(
     file: realFile,
     root,
     mainWorktree,
-    trusted: permission === "trusted"
+    trusted: permission === "trusted",
+    allowed
   }
 }
 

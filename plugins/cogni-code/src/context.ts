@@ -104,6 +104,11 @@ export type OpenDocument = {
    * 診断を要求で取る言語サーバーでは、git から求めないが、使わないので true にする
    */
   changesKnown: boolean
+  /**
+   * シンボリックリンクをたどった先の行を読んでよいディレクトリ。realpath 済み。
+   * ワークスペースのルートと、許可ディレクトリである
+   */
+  readableDirs: string[]
 }
 
 /** 結果の見出しに書く、文書と言語サーバーの情報。エラーになった呼び出しでも取れる */
@@ -359,7 +364,8 @@ export class Context {
           skipped,
           unreadableConfigs,
           changesTracked,
-          changesKnown
+          changesKnown,
+          readableDirs: [workspace.root, ...workspace.allowed]
         })
       },
       {

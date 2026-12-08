@@ -1,10 +1,12 @@
 import { constants } from "node:fs"
-import { open, realpath } from "node:fs/promises"
+import { lstat, open, realpath } from "node:fs/promises"
+import path from "node:path"
 import { shortJson } from "./config.js"
 import type { OpenDocument } from "./context.js"
 import { columnOf } from "./position.js"
 import { localFileOf } from "./read-file.js"
 import { MAX_LINE_CHARS, oneLine, showPath } from "./tools.js"
+import { isSameOrUnder } from "./workspace.js"
 
 export type Position = { line: number; character: number }
 export type Range = { start: Position; end: Position }
@@ -107,6 +109,8 @@ type Read = {
  * 1回の呼び出しの中で、ファイルの行を読んで覚える。
  * 対象の文書は、同期に使った内容(doc.lines)を使い、ディスクから読み直さない。
  * ほかのファイルは、言語サーバーが返した位置のファイルなので、許可ディレクトリの外でも読む。
+ * ただし、シンボリックリンクをたどった先は、読んでよいディレクトリ(doc.readableDirs)と依存パッケージの中に限る。
+ * 信頼しないリポジトリが、~/.aws/credentials などを指すリンクを置けるので、行の内容が結果に入る。
  * 読むのは、通常のファイルで、上限までの大きさのものに限る
  */
 export class LineReader {
@@ -196,6 +200,8 @@ export class LineReader {
     if (real === this.doc.file) return "document"
     // OS の状態を見せるファイルは読まない。/proc/self/environ は、このプロセスの環境変数である
     if (real === undefined || PSEUDO_FILESYSTEM.test(real)) return undefined
+    // 表記だけが違うパス(大文字と小文字、ドライブ文字、重なった区切り)は、realpath と文字列が違っても、リンクを通っていない
+    if (!this.linkMayReach(real) && (await passesLink(file))) return undefined
     if (this.byPath.size > MAX_FILES) return undefined
     let text = await readText(real, this.budget)
     if (text === undefined) return undefined
@@ -203,7 +209,33 @@ export class LineReader {
     if (text.charCodeAt(0) === BYTE_ORDER_MARK) text = text.slice(1)
     return { lines: text.split(/\r\n|\r|\n/), unsure: hasLineSeparators(text) }
   }
+
+  /** シンボリックリンクをたどった先の real の行を読んでよいか */
+  private linkMayReach(real: string): boolean {
+    return (
+      DEPENDENCY.test(real) ||
+      this.doc.readableDirs.some((dir) => isSameOrUnder(real, dir))
+    )
+  }
 }
+
+/**
+ * file から上の要素のどれかが、シンボリックリンク(Windows ではジャンクションも)か。
+ * 確かめられない要素は、リンクとして扱う
+ */
+async function passesLink(file: string): Promise<boolean> {
+  for (let at = file; ; at = path.dirname(at)) {
+    const stat = await lstat(at).catch(() => undefined)
+    if (stat === undefined || stat.isSymbolicLink()) return true
+    if (path.dirname(at) === at) return false
+  }
+}
+
+/**
+ * 依存パッケージの場所。pnpm は、node_modules のリンクの先を node_modules/.pnpm に置く。
+ * npm で全体に入れた typescript など、リンクを通って届く型定義も node_modules の中にある
+ */
+const DEPENDENCY = /[\\/]node_modules[\\/]/
 
 /** OS が、プロセスや機器の状態を見せるために置くファイルの場所 */
 const PSEUDO_FILESYSTEM = /^\/(?:proc|sys|dev)(?:\/|$)/
