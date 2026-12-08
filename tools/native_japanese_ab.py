@@ -686,7 +686,7 @@ def self_check():
     assert goal(pending) == "未定" and verdict(pending, 1, 2) == "目安が未定"
     check_targets([pending], [], [])
     assert labels({"bare": True}) == ["bare", "before", "after"] and labels({}) == ["before", "after"]
-    ledger = Path(__file__).resolve().parent.parent / ".claude/skills/native-japanese-ab/assets"
+    ledger = Path(__file__).resolve().parent.parent / ".agents/skills/native-japanese-ab/assets"
     types = {item["id"]: item for item in json.loads((ledger / "patterns.json").read_text())}
     check_patterns(list(types.values()))
     ledger_prompts = json.loads((ledger / "prompts.json").read_text())
