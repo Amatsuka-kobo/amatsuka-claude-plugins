@@ -337,6 +337,33 @@ Grok Build の公式文書のイベントの表には、SessionStart と Subagen
 - hook は既定で、時間切れ・異常終了・不正な出力のときにツールを通す。`"failClosed": true` が効くのは PreToolUse と UserPromptSubmit だけである。
 - 時間切れの既定は、PreToolUse が5秒、UserPromptSubmit が30秒、PostToolUse と Stop が600秒である。
 
+### Grok Build では、MCP の `instructions`・ルールのファイル・PreToolUse の注記が文脈に届く
+
+hook の注入に代わる手段を、Grok Build 1.0.106 のヘッドレス実行で測った。それぞれに別の合言葉を持たせ、モデルとサブエージェントに答えさせた。
+
+| 手段 | メインのモデル | サブエージェント | プラグインだけで完結するか |
+| --- | --- | --- | --- |
+| MCP サーバーの `instructions` | 届く | 確かめていない | 完結する。`.mcp.json` を同梱する |
+| `~/.grok/rules/` に事前に置いたファイル | 届く | 届く | 完結しない。利用者のディレクトリにファイルを置く |
+| SessionStart の hook が書いたルールのファイル | 届かない | 確かめていない | 完結する |
+| PreToolUse の `additionalContext`(ツールは通す) | 届く | 届く | 完結する |
+
+- MCP サーバーの `instructions` は、セッションの最初からモデルの文脈にあった。ツールを1つも呼ばなくても届く。
+- SessionStart の hook がファイルを書いた回のセッションでは、そのファイルは読まれなかった。次のセッションからは、事前に置いたファイルと同じ扱いになる。
+- PreToolUse の `additionalContext` は、ツールの実行の後に届く。サブエージェントの中のツールの呼び出しでは、入力に `subagent_type` が付くので、サブエージェント向けの文面を返せる。
+- 公式の文書は、PostToolUse と PostToolUseFailure の `additionalContext` も届くと書いている。実機では確かめていない。
+- プラグインが同梱できるのは、スキル・コマンド・エージェント・hook・MCP サーバー・LSP サーバーである。ルールは同梱できない。
+- Grok Build は `.claude/rules/`・`CLAUDE.md`・`AGENTS.md` も読む。Claude Code 向けに置いたルールのファイルは、Grok Build にも読まれる。
+- 対話の画面では確かめていない。
+
+Claude Code の3つの働きに当てはめると、次のようになる。
+
+| Claude Code の働き | Grok Build で最も近い手段 | 足りない点 |
+| --- | --- | --- |
+| SessionStart の注入 | MCP サーバーの `instructions` | サーバーの起動時に決まる文面しか返せない |
+| UserPromptSubmit の注入 | PreToolUse の `additionalContext` | ツールを呼ばないターンには届かない。ターンの最初の応答には間に合わない |
+| SubagentStart の注入 | サブエージェントの中の PreToolUse の `additionalContext` | サブエージェントが最初のツールを呼ぶまで届かない |
+
 ### Codex CLI の hook の信頼
 
 - 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。
