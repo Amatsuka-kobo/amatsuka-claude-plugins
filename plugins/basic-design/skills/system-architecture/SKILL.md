@@ -56,8 +56,10 @@ AskUserQuestion で次を確認する:
 
 承認された内容を `references/spec-schema.md` のスキーマに従って spec JSON にまとめ、`mktemp -d` で作った一時ディレクトリに `<図の名前>.spec.json` として書き出す。ファイル名はケバブケース(例: `order-system.spec.json`)。spec は保存先に置かない。生成物の名前は、spec のファイル名から `.spec.json` を除いたものになる。保存先に同名の `.drawio` / `.html` が既にあるときは、上書きせず別の名前をユーザーと決める。
 
+この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。
+
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/design-gen.mjs" <一時ディレクトリ>/<名前>.spec.json --out-dir <保存先> --format <drawio|html|both>
+node "<plugin-root>/scripts/design-gen.mjs" <一時ディレクトリ>/<名前>.spec.json --out-dir <保存先> --format <drawio|html|both>
 ```
 
 - 出力 JSON が `ok: true` なら、生成されたファイル一覧を確認し、`mktemp -d` で作った一時ディレクトリだけを `rm -r -- <一時ディレクトリ>` で消す
@@ -72,4 +74,4 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/design-gen.mjs" <一時ディレクトリ>/<
 
 git コミットはユーザーの指示があったときのみ行う。
 
-ローカル保存の完了後、`${CLAUDE_PLUGIN_ROOT}/references/drive-upload.md` の手順で Google Drive へのアップロードを確認する(設定が無ければ何も起きない)。
+ローカル保存の完了後、`../../references/drive-upload.md` の手順で Google Drive へのアップロードを確認する(設定が無ければ何も起きない)。
