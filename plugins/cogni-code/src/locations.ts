@@ -1,5 +1,6 @@
 import { constants } from "node:fs"
-import { open, realpath } from "node:fs/promises"
+import { lstat, open, realpath } from "node:fs/promises"
+import path from "node:path"
 import { shortJson } from "./config.js"
 import type { OpenDocument } from "./context.js"
 import { columnOf } from "./position.js"
@@ -199,7 +200,8 @@ export class LineReader {
     if (real === this.doc.file) return "document"
     // OS の状態を見せるファイルは読まない。/proc/self/environ は、このプロセスの環境変数である
     if (real === undefined || PSEUDO_FILESYSTEM.test(real)) return undefined
-    if (real !== file && !this.linkMayReach(real)) return undefined
+    // 表記だけが違うパス(大文字と小文字、ドライブ文字、重なった区切り)は、realpath と文字列が違っても、リンクを通っていない
+    if (!this.linkMayReach(real) && (await passesLink(file))) return undefined
     if (this.byPath.size > MAX_FILES) return undefined
     let text = await readText(real, this.budget)
     if (text === undefined) return undefined
@@ -214,6 +216,18 @@ export class LineReader {
       DEPENDENCY.test(real) ||
       this.doc.readableDirs.some((dir) => isSameOrUnder(real, dir))
     )
+  }
+}
+
+/**
+ * file から上の要素のどれかが、シンボリックリンク(Windows ではジャンクションも)か。
+ * 確かめられない要素は、リンクとして扱う
+ */
+async function passesLink(file: string): Promise<boolean> {
+  for (let at = file; ; at = path.dirname(at)) {
+    const stat = await lstat(at).catch(() => undefined)
+    if (stat === undefined || stat.isSymbolicLink()) return true
+    if (path.dirname(at) === at) return false
   }
 }
 

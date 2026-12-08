@@ -236,6 +236,25 @@ describe("locationLines", () => {
     ).toEqual([`${lib}:1:1`, "    | declare const x: 1"])
   })
 
+  test("リンクを通らないワークスペースの外のファイルは、realpath と表記が違う URI でも行を読む", async () => {
+    const { reader } = open("x")
+    const lib = path.join(mkdir(), "lib", "api.py")
+    fs.mkdirSync(path.dirname(lib))
+    fs.writeFileSync(lib, "def get(): ...")
+    const doubled = uriOf(lib).replace("/lib/", "//lib/")
+    expect((await reader.read(doubled)).lines).toEqual(["def get(): ..."])
+  })
+
+  test.skipIf(!CASE_INSENSITIVE)(
+    "リンクを通らないワークスペースの外のファイルは、大文字と小文字が違う URI でも行を読む",
+    async () => {
+      const { reader } = open("x")
+      const lib = path.join(mkdir(), "Lib.py")
+      fs.writeFileSync(lib, "def get(): ...")
+      expect((await reader.read(oddUri(lib))).lines).toEqual(["def get(): ..."])
+    }
+  )
+
   test("範囲外の行では、位置だけを返す", async () => {
     const { file, doc, reader } = open("x")
     expect(
@@ -372,7 +391,8 @@ describe("locationLines", () => {
         file,
         uri: uriOf(file),
         text: "x",
-        lines: ["x"]
+        lines: ["x"],
+        readableDirs: [real]
       } as OpenDocument
       const reader = new LineReader(doc)
       const otherUri = uriOf(path.join(real, "other.txt"))

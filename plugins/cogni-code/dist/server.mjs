@@ -3500,8 +3500,8 @@ var require_utils = __commonJS({
       return ind;
     }
     __name(findToken, "findToken");
-    function removeDotSegments(path7) {
-      let input2 = path7;
+    function removeDotSegments(path8) {
+      let input2 = path8;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3764,8 +3764,8 @@ var require_schemes = __commonJS({
         wsComponent.secure = void 0;
       }
       if (wsComponent.resourceName) {
-        const [path7, query] = wsComponent.resourceName.split("?");
-        wsComponent.path = path7 && path7 !== "/" ? path7 : void 0;
+        const [path8, query] = wsComponent.resourceName.split("?");
+        wsComponent.path = path8 && path8 !== "/" ? path8 : void 0;
         wsComponent.query = query;
         wsComponent.resourceName = void 0;
       }
@@ -7677,8 +7677,8 @@ __name(getErrorMap, "getErrorMap");
 
 // ../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = /* @__PURE__ */ __name((params) => {
-  const { data, path: path7, errorMaps, issueData } = params;
-  const fullPath = [...path7, ...issueData.path || []];
+  const { data, path: path8, errorMaps, issueData } = params;
+  const fullPath = [...path8, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7800,11 +7800,11 @@ var ParseInputLazyPath = class {
   static {
     __name(this, "ParseInputLazyPath");
   }
-  constructor(parent, value, path7, key) {
+  constructor(parent, value, path8, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path7;
+    this._path = path8;
     this._key = key;
   }
   get path() {
@@ -11911,10 +11911,10 @@ function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
 __name(cloneDef, "cloneDef");
-function getElementAtPath(obj, path7) {
-  if (!path7)
+function getElementAtPath(obj, path8) {
+  if (!path8)
     return obj;
-  return path7.reduce((acc, key) => acc?.[key], obj);
+  return path8.reduce((acc, key) => acc?.[key], obj);
 }
 __name(getElementAtPath, "getElementAtPath");
 function promiseAllObject(promisesObj) {
@@ -12280,11 +12280,11 @@ function explicitlyAborted(x, startIndex = 0) {
   return false;
 }
 __name(explicitlyAborted, "explicitlyAborted");
-function prefixIssues(path7, issues) {
+function prefixIssues(path8, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path7);
+    iss.path.unshift(path8);
     return iss;
   });
 }
@@ -12781,16 +12781,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 __name(flattenError, "flattenError");
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = /* @__PURE__ */ __name((error63, path7 = []) => {
+  const processError = /* @__PURE__ */ __name((error63, path8 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path8, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else {
-        const fullpath = [...path7, ...issue2.path];
+        const fullpath = [...path8, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12830,17 +12830,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 __name(formatError, "formatError");
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = /* @__PURE__ */ __name((error63, path7 = []) => {
+  const processError = /* @__PURE__ */ __name((error63, path8 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path8, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else {
-        const fullpath = [...path7, ...issue2.path];
+        const fullpath = [...path8, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12880,8 +12880,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 __name(treeifyError, "treeifyError");
 function toDotPath(_path) {
   const segs = [];
-  const path7 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path7) {
+  const path8 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path8) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -28831,11 +28831,11 @@ function normalizeObjectSchema(schema) {
   return void 0;
 }
 __name(normalizeObjectSchema, "normalizeObjectSchema");
-function getDotPath(path7) {
-  if (path7.length === 0) {
+function getDotPath(path8) {
+  if (path8.length === 0) {
     return "object root";
   }
-  return path7.reduce((acc, seg, index) => {
+  return path8.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -31174,13 +31174,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path7 = ref.slice(1).split("/").filter(Boolean);
-  if (path7.length === 0) {
+  const path8 = ref.slice(1).split("/").filter(Boolean);
+  if (path8.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path7[0] === defsKey) {
-    const key = path7[1] === void 0 ? void 0 : decodeJSONPointerSegment(path7[1]);
+  if (path8[0] === defsKey) {
+    const key = path8[1] === void 0 ? void 0 : decodeJSONPointerSegment(path8[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -37517,9 +37517,9 @@ function unreadableNote(configs) {
 }
 __name(unreadableNote, "unreadableNote");
 var ConfigError = class extends Error {
-  constructor(path7, reason) {
-    super(`${path7}: ${reason}`);
-    this.path = path7;
+  constructor(path8, reason) {
+    super(`${path8}: ${reason}`);
+    this.path = path8;
     this.reason = reason;
     this.name = "ConfigError";
   }
@@ -37656,14 +37656,14 @@ var serverSchema = external_exports.object({
 });
 var fileSchema = external_exports.object({ lspServers: external_exports.record(external_exports.string(), serverSchema) });
 var MAX_CONFIG_BYTES = 1024 * 1024;
-async function readConfigText(path7) {
+async function readConfigText(path8) {
   const handle = await open2(
-    path7,
+    path8,
     constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOCTTY ?? 0)
   );
   try {
     const stat2 = await handle.stat();
-    if (!stat2.isFile()) throw new ConfigError(path7, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044");
+    if (!stat2.isFile()) throw new ConfigError(path8, "\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044");
     const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -37677,7 +37677,7 @@ async function readConfigText(path7) {
       length += bytesRead;
     }
     if (length > MAX_CONFIG_BYTES)
-      throw new ConfigError(path7, "1MiB \u3092\u8D85\u3048\u3066\u3044\u308B");
+      throw new ConfigError(path8, "1MiB \u3092\u8D85\u3048\u3066\u3044\u308B");
     return buffer.toString("utf8", 0, length);
   } finally {
     await handle.close();
@@ -37706,35 +37706,35 @@ function shapeReason(error62) {
   return rest > 0 ? `${shown.join("; ")}; \u307B\u304B${rest}\u4EF6` : shown.join("; ");
 }
 __name(shapeReason, "shapeReason");
-async function readConfig(path7, source) {
+async function readConfig(path8, source) {
   let text2;
   try {
-    text2 = await readConfigText(path7);
+    text2 = await readConfigText(path8);
   } catch (e) {
     if (e instanceof ConfigError) throw e;
     const code = e.code;
     if (code === "ENOENT" || code === "ENOTDIR") return null;
-    throw new ConfigError(path7, `\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${e.message}`);
+    throw new ConfigError(path8, `\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${e.message}`);
   }
   let json2;
   try {
     json2 = JSON.parse(text2.replace(/^\ufeff/, ""));
   } catch {
-    throw new ConfigError(path7, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
+    throw new ConfigError(path8, "JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u3044");
   }
   const servers = json2?.lspServers;
   if (typeof servers === "object" && servers !== null && Object.hasOwn(servers, "__proto__"))
     throw new ConfigError(
-      path7,
+      path8,
       "lspServers \u306B\u3001__proto__ \u3068\u3044\u3046\u540D\u524D\u306E\u5B9A\u7FA9\u304C\u3042\u308B\u3002\u5225\u306E\u540D\u524D\u306B\u3059\u308B"
     );
   let parsed;
   try {
     parsed = fileSchema.safeParse(json2);
   } catch {
-    throw new ConfigError(path7, "\u5B9A\u7FA9\u306E\u5F62\u3092\u691C\u67FB\u3067\u304D\u306A\u3044");
+    throw new ConfigError(path8, "\u5B9A\u7FA9\u306E\u5F62\u3092\u691C\u67FB\u3067\u304D\u306A\u3044");
   }
-  if (!parsed.success) throw new ConfigError(path7, shapeReason(parsed.error));
+  if (!parsed.success) throw new ConfigError(path8, shapeReason(parsed.error));
   const definitions = Object.entries(parsed.data.lspServers).map(
     ([name, s]) => ({
       name,
@@ -37746,7 +37746,7 @@ async function readConfig(path7, source) {
       ...s.settings === void 0 ? {} : { settings: s.settings },
       ...s.startupTimeout === void 0 ? {} : { startupTimeout: s.startupTimeout },
       source,
-      sourcePath: path7
+      sourcePath: path8
     })
   );
   for (const definition of definitions) {
@@ -37754,7 +37754,7 @@ async function readConfig(path7, source) {
       canonicalDefinition(definition);
     } catch (e) {
       if (!(e instanceof TooDeepError)) throw e;
-      throw new ConfigError(path7, "\u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B\u5B9A\u7FA9\u304C\u3042\u308B");
+      throw new ConfigError(path8, "\u5165\u308C\u5B50\u304C\u6DF1\u3059\u304E\u308B\u5B9A\u7FA9\u304C\u3042\u308B");
     }
   }
   return definitions;
@@ -37762,9 +37762,9 @@ async function readConfig(path7, source) {
 __name(readConfig, "readConfig");
 async function loadAll(locations) {
   const unreadableConfigs = [];
-  const readProject = /* @__PURE__ */ __name(async (path7, source) => {
+  const readProject = /* @__PURE__ */ __name(async (path8, source) => {
     try {
-      return await readConfig(path7, source);
+      return await readConfig(path8, source);
     } catch (e) {
       if (!(e instanceof ConfigError)) throw e;
       unreadableConfigs.push({ path: e.path, reason: e.reason });
@@ -40399,8 +40399,8 @@ var SKIP_GUIDE = {
 function skippedNote({ definition, outcome }) {
   const name = shortJson(definition.name);
   const command = shortJson(definition.command);
-  const path7 = shortJson(definition.sourcePath ?? "", 500);
-  return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path7}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
+  const path8 = shortJson(definition.sourcePath ?? "", 500);
+  return `${name}(\u30B3\u30DE\u30F3\u30C9: ${command}\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB: ${path8}): \u627F\u8A8D\u3055\u308C\u3066\u3044\u306A\u3044\u306E\u3067\u8D77\u52D5\u3057\u306A\u304B\u3063\u305F\u3002${SKIP_GUIDE[outcome]}`;
 }
 __name(skippedNote, "skippedNote");
 var AllCandidatesFailedError = class extends Error {
@@ -41057,11 +41057,12 @@ function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
 __name(createAsker, "createAsker");
 
 // src/symbol-tools.ts
-import path6 from "node:path";
+import path7 from "node:path";
 
 // src/locations.ts
 import { constants as constants3 } from "node:fs";
-import { open as open3, realpath as realpath2 } from "node:fs/promises";
+import { lstat as lstat2, open as open3, realpath as realpath2 } from "node:fs/promises";
+import path6 from "node:path";
 
 // src/tools.ts
 import path5 from "node:path";
@@ -41431,7 +41432,7 @@ var LineReader = class {
     const real = await realpath2(file2).catch(() => void 0);
     if (real === this.doc.file) return "document";
     if (real === void 0 || PSEUDO_FILESYSTEM.test(real)) return void 0;
-    if (real !== file2 && !this.linkMayReach(real)) return void 0;
+    if (!this.linkMayReach(real) && await passesLink(file2)) return void 0;
     if (this.byPath.size > MAX_FILES2) return void 0;
     let text2 = await readText(real, this.budget);
     if (text2 === void 0) return void 0;
@@ -41443,6 +41444,14 @@ var LineReader = class {
     return DEPENDENCY.test(real) || this.doc.readableDirs.some((dir) => isSameOrUnder(real, dir));
   }
 };
+async function passesLink(file2) {
+  for (let at = file2; ; at = path6.dirname(at)) {
+    const stat2 = await lstat2(at).catch(() => void 0);
+    if (stat2 === void 0 || stat2.isSymbolicLink()) return true;
+    if (path6.dirname(at) === at) return false;
+  }
+}
+__name(passesLink, "passesLink");
 var DEPENDENCY = /[\\/]node_modules[\\/]/;
 var PSEUDO_FILESYSTEM = /^\/(?:proc|sys|dev)(?:\/|$)/;
 async function readText(file2, budget) {
@@ -41481,21 +41490,21 @@ __name(readText, "readText");
 var shownUri = /* @__PURE__ */ __name((uri) => `URI ${shortJson(uri, MAX_URI_CHARS)}`, "shownUri");
 var shownPath = /* @__PURE__ */ __name((file2) => file2.length > MAX_PATH_CHARS ? shortJson(file2, MAX_PATH_CHARS) : showPath(file2), "shownPath");
 async function positionText(reader, uri, at) {
-  const { path: path7, lines, unsure } = await reader.read(uri);
-  if (path7 === void 0) return shownUri(uri);
+  const { path: path8, lines, unsure } = await reader.read(uri);
+  if (path8 === void 0) return shownUri(uri);
   if (unsure) {
     reader.noteUnsure();
-    return `${shownPath(path7)}:?:?`;
+    return `${shownPath(path8)}:?:?`;
   }
   if (lines === void 0) reader.noteUnread();
   const lineText = lines?.[at.line];
   const column = lineText === void 0 || at.character > SCAN_CHARS2 ? at.character + 1 : columnOf(lineText, at.character);
-  return `${shownPath(path7)}:${at.line + 1}:${column}`;
+  return `${shownPath(path8)}:${at.line + 1}:${column}`;
 }
 __name(positionText, "positionText");
 async function placeText(reader, uri) {
-  const { path: path7 } = await reader.read(uri);
-  return path7 === void 0 ? shownUri(uri) : shownPath(path7);
+  const { path: path8 } = await reader.read(uri);
+  return path8 === void 0 ? shownUri(uri) : shownPath(path8);
 }
 __name(placeText, "placeText");
 function shownContent(lineText) {
@@ -41507,8 +41516,8 @@ function shownContent(lineText) {
 __name(shownContent, "shownContent");
 async function locationLines(reader, target) {
   const head = await positionText(reader, target.uri, target.range.start);
-  const { path: path7, lines, unsure } = await reader.read(target.uri);
-  const lineText = path7 === void 0 || unsure ? void 0 : lines?.[target.range.start.line];
+  const { path: path8, lines, unsure } = await reader.read(target.uri);
+  const lineText = path8 === void 0 || unsure ? void 0 : lines?.[target.range.start.line];
   if (lineText === void 0) return [head];
   const content = shownContent(lineText);
   return content === "" ? [head] : [head, `    | ${content}`];
@@ -41794,7 +41803,7 @@ var SymbolTools = class {
    * 文書を開く通知と、変わったファイルの通知は、その前に送っている
    */
   async run(file2, at, required2, fn, whenUnsupported) {
-    if (!path6.isAbsolute(file2))
+    if (!path7.isAbsolute(file2))
       return [
         showPath(file2),
         ...errorLines(new Error("\u7D76\u5BFE\u30D1\u30B9\u3067\u6307\u5B9A\u3059\u308B"))
