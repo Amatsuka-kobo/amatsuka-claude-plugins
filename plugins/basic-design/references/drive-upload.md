@@ -4,8 +4,10 @@
 
 ## 1. 設定の確認
 
+この文書の 1 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。
+
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/check-drive-config.mjs"
+node "<plugin-root>/scripts/check-drive-config.mjs"
 ```
 
 - `configured: false` → **何もしない。ユーザーに Drive の話を一切しない**。手順はここで終了
