@@ -41432,15 +41432,22 @@ var LineReader = class {
     const real = await realpath2(file2).catch(() => void 0);
     if (real === this.doc.file) return "document";
     if (real === void 0 || PSEUDO_FILESYSTEM.test(real)) return void 0;
-    if (!this.linkMayReach(real) && await passesLink(file2)) return void 0;
+    if (!this.mayRead(real)) {
+      if (await passesLink(file2)) return void 0;
+      if (!Object.hasOwn(
+        this.doc.server.definition.extensionToLanguage,
+        path6.extname(real)
+      ))
+        return void 0;
+    }
     if (this.byPath.size > MAX_FILES2) return void 0;
     let text2 = await readText(real, this.budget);
     if (text2 === void 0) return void 0;
     if (text2.charCodeAt(0) === BYTE_ORDER_MARK) text2 = text2.slice(1);
     return { lines: text2.split(/\r\n|\r|\n/), unsure: hasLineSeparators(text2) };
   }
-  /** シンボリックリンクをたどった先の real の行を読んでよいか */
-  linkMayReach(real) {
+  /** real が、拡張子とリンクの有無に関係なく、行を読んでよい場所にあるか */
+  mayRead(real) {
     return DEPENDENCY.test(real) || this.doc.readableDirs.some((dir) => isSameOrUnder(real, dir));
   }
 };

@@ -42,6 +42,9 @@ function viaShare(dir: string): string | undefined {
 const SHARE_REACHABLE =
   viaShare(fs.realpathSync.native(os.tmpdir())) !== undefined
 
+/** 言語サーバーの定義の、拡張子と言語の対応 */
+const LANGUAGES = { ".ts": "typescript", ".py": "python" }
+
 /** ディスクに書いたファイルを、開いた文書として扱う */
 function open(text: string, name = "a.txt") {
   const dir = mkdir()
@@ -52,8 +55,9 @@ function open(text: string, name = "a.txt") {
     uri: pathToFileURL(file).href,
     text,
     lines: text.split(/\r\n|\r|\n/),
-    readableDirs: [dir]
-  } as OpenDocument
+    readableDirs: [dir],
+    server: { definition: { extensionToLanguage: LANGUAGES } }
+  } as unknown as OpenDocument
   return { dir, file, doc, reader: new LineReader(doc) }
 }
 
@@ -243,6 +247,32 @@ describe("locationLines", () => {
     fs.writeFileSync(lib, "def get(): ...")
     const doubled = uriOf(lib).replace("/lib/", "//lib/")
     expect((await reader.read(doubled)).lines).toEqual(["def get(): ..."])
+  })
+
+  test("ワークスペースの外は、言語サーバーの言語の拡張子のファイルだけを読む", async () => {
+    // tsserver は、node_modules のリンクを実体のパスに直して返す。リンクを通らない外の位置として届く
+    const { dir, reader } = open("x")
+    const outside = mkdir()
+    const files = ["creds.json", "credentials", "id_ed25519.pem", ".env"].map(
+      (name) => {
+        const file = path.join(outside, name)
+        fs.writeFileSync(file, "secret")
+        return file
+      }
+    )
+    for (const file of files)
+      expect(
+        await locationLines(reader, { uri: uriOf(file), range: range(0, 0) }),
+        file
+      ).toEqual([`${file}:1:1`])
+    // ワークスペースと依存パッケージの中は、拡張子に関係なく読む
+    const inside = path.join(dir, "data.json")
+    const dependency = path.join(outside, "node_modules", "p", "package.json")
+    fs.mkdirSync(path.dirname(dependency), { recursive: true })
+    for (const file of [inside, dependency]) {
+      fs.writeFileSync(file, "{}")
+      expect((await reader.read(uriOf(file))).lines, file).toEqual(["{}"])
+    }
   })
 
   test.skipIf(!CASE_INSENSITIVE)(
