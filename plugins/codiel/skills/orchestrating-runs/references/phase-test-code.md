@@ -9,15 +9,19 @@
    - 置いたテストファイルのパスと、`spec.md` の `tests` に足した値
    - 置き場の根拠(フレームワークの既定の置き場で決めたとき、推定で決めたとき)
    - 実行したコマンドと出力の抜粋
+   - 「既存のテストの整理」と「書いた後の整理」の内容と、整理のコミットハッシュ(整理しなかったときは、その旨)
    - E2E の仕様のディレクトリでは、スクリーンショットの撮り方と、`e2e-report-format.md` の返答の項目
 
-   報告の環境の失敗を実行し直してから、読み取りだけのタスクレビューの単位を始める。観点は、ケースとテストの 1 対 1、期待結果が `cases.md` の文言どおりか、Red の理由、置き場が規約どおりか、`tests` の記録と置いたファイルの一致、の 5 つである。
-   修正の後の再レビューを含め、タスクレビューの単位を始める前に毎回 `step-update --slug <slug> --kind test-code --id <ID> --status reviewing` を実行する。
-4. 所見があれば修正ループを回す。ループに上限は無い。所見を直す前に `step-update --slug <slug> --kind test-code --id <ID> --status running` を実行する。この遷移(`reviewing` から `running`)で `testCode.units[<ID>].attempts` が 1 増え、その値をラウンドの番号とする。手順 2 の最初の `running` では増えない。
+   報告の環境の失敗を実行し直してから、読み取りだけのタスクレビューの単位を始める。観点は、ケースとテストの 1 対 1、期待結果が `cases.md` の文言どおりか、Red の理由、置き場が規約どおりか、`tests` の記録と置いたファイルの一致、テストの整理と既存のテストへの変更が `scripting-tests` の「既存のテストの整理」と「書いた後の整理」の制約を守っているか、の 6 つである。6 つ目では次の 2 点を見る。
+   - 整理のコミットが、`scripting-tests` の「既存のテストの整理」と「書いた後の整理」の各制約を守っている。
+   - 整理のほかのコミットが、既存のテストのアサーション・期待値・入力値・フィクスチャの値・テスト名・skip の指定を変えていない。この run で変更したケースのテストは除く。
+   修正の後の再レビューを含め、タスクレビューの単位を始める前に毎回 `step-update --slug <slug> --kind test-code --id <ID> --status reviewing --report <report.md のパス>` を実行する。`report.md` が無いか空のとき、このコマンドは失敗する。
+   タスクレビューの単位が終わったら、結果を `steps/test-code-<k>/task-review-<回>.md` に書く。`<回>` は、その要素の `attempts` に 1 を足した数である(最初のレビューが 1 で、修正のラウンドごとに 1 増える)。観点ごとの所見を書き、所見が無い観点には「所見なし」と書く。
+4. 所見があれば修正ループを回す。ループに上限は無い。所見を直す前に `step-update --slug <slug> --kind test-code --id <ID> --status running` を実行する。直した後は、`report.md` を直した内容で書き直す。この遷移(`reviewing` から `running`)で `testCode.units[<ID>].attempts` が 1 増え、その値をラウンドの番号とする。手順 2 の最初の `running` では増えない。
    - 1〜3 ラウンド: 同じ作業者が文脈を保ったまま続ける。委譲したときは同じ委譲先を続投させる。
    - 4 ラウンド以上: 2 ラウンドごとに(4・5、6・7、…)、作業内容に「行き詰まりの打開」と明記した新しい単位にする。委譲するときの委譲先の選び方は運用方針に任せる。state に新しい記録は足さない。
    - 自分で作業するときは、新しい単位に移るたびに、それまでの修正の方針を捨てて原因の調べ直しから始める。
-5. レビューを通ったディレクトリから、run ブランチへ順にマージし、`step-update --slug <slug> --kind test-code --id <ID> --status merged --head <worktree のブランチの HEAD>` で記録する。衝突したら `git merge --abort` し、`--status failed` にする。残りのマージが済んだ後、worktree を後始末し、`--status pending` で戻してから新しい HEAD で作り直し、手順 2 からやり直す。
+5. レビューを通ったディレクトリから、run ブランチへ順にマージし、`step-update --slug <slug> --kind test-code --id <ID> --status merged --head <worktree のブランチの HEAD> --review <最後の回の task-review-<回>.md のパス>` で記録する。前の回のファイルを渡すと、このコマンドは失敗する。衝突したら `git merge --abort` し、`--status failed` にする。残りのマージが済んだ後、worktree を後始末し、`--status pending` で戻してから新しい HEAD で作り直し、手順 2 からやり直す。
 6. 作業者が「cases.md の誤り」を報告したディレクトリは、マージせずに `--status failed` で要素を `failed` にして worktree を後始末する。続けて、`writing-test-specs` に従う成果物を書く単位で、run ブランチ上の `cases.md` を直す。
    - 期待結果を変える必要が無いと直す単位の作業者が報告したら、`mark-ask test-code --kind confirm` の後に人に確かめる。
    - 直したら `--status pending` で要素を戻し、そのディレクトリの test-code をやり直す。やり直しのラウンドは、要素の `attempts` の続きから数える。

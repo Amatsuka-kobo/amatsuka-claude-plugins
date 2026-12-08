@@ -17,7 +17,7 @@ export const INIT_FLAGS = [
   "--knowledge-target",
   "metatron",
   "--image-upload",
-  "gh-attach,chrome"
+  "gh-attach,browser"
 ]
 
 // Raguel の設定。cli が RAGUEL_CONFIG でこのファイルを指す

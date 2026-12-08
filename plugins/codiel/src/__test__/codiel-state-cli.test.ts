@@ -39,7 +39,7 @@ function mainWithRun(slug = "demo"): string {
     "--knowledge-target",
     "metatron",
     "--image-upload",
-    "gh-attach,chrome"
+    "gh-attach,browser"
   ])
   if (r.code !== 0) throw new Error(r.err)
   return root

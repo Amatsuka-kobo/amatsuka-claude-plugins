@@ -15,19 +15,23 @@ Claude Code 本体はネイティブバイナリで配布され Node.js を同�
 
 対象プロジェクトに Codiel ハーネスを初期化します。対話で保護パスを聞き取り、
 `.codiel/config.json`(testsDir・runsDir・Raguel の設定)と `.gitignore` の Codiel 用の行、
-`.claude/rules/codiel.md`、`CLAUDE.md` の `## Codiel` セクション、
+`CLAUDE.md` の `## Codiel` セクション(置き場の地図と運用の規律)、
 `.codiel/` 配下のディレクトリを用意します。`.gitignore` に足す行は差分を示して承認を得てから書きます。
-既存ファイルへの変更は不足分の追記に限り、旧セクション
-「## Codiel ハーネス運用ルール」があるときだけ承認を得て取り除くため、再実行は安全です。旧セクション
-のまま初期化していたプロジェクトは `.claude/rules/codiel.md` を持たないため、更新後の `/codiel:run`
-が未初期化と判定します。そのときは `/codiel:init` をもう一度実行すると、`.claude/rules/codiel.md`
-などの不足分が追記されます。内部では `initializing-harness` スキルの手順に従います。
+既存ファイルへの変更は不足分の追記を基本とし、次の 3 つだけを承認を得てから行うため、再実行は安全です。
 
-Codiel は単体で完結します。技術スタック・レイヤー構造・規約・既知の落とし穴といった、より豊かな
+- `## Codiel` セクションが同梱の文面と違うときの置き換え
+- 旧セクション「## Codiel ハーネス運用ルール」の取り除き
+- 以前の版が置いた `.claude/rules/codiel.md` の削除。`## Codiel` セクションが同梱の文面と一致しているときだけ聞きます
+
+内部では `initializing-harness` スキルの手順に従います。
+
+Codiel は単体で完結します。技術スタック・ディレクトリ構成・禁止事項・変更時の追随といった、より豊かな
 前提をプロジェクトに持たせたい場合は、ARCHITECTURE を専門に扱う metatron の併用を
 検討してください。ARCHITECTURE は metatron の資産で、読み方と更新の仕方は metatron が伝えます。
 Codiel が使うのは、ARCHITECTURE のドメインマップ(ドメインごとの境界の判定に使う)と、review で
-ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。パスは `metatron.config.json` で変更できます。
+ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。読むのはリポジトリのルートの `ARCHITECTURE.md` だけです。
+metatron 0.6 までのように `docs/ARCHITECTURE.md` などに置いたままだとドメインマップを読めず、ドメインの境界の判定が働きません。
+metatron を併用するときは 0.7.0 以上と組で使い、`/metatron:update` で文書をルートへ移してください。
 
 Codiel は `docs/intents/domains/` に持続層を持ちます。領域ごとに 1 ファイルで、intent をまたいで効き続ける
 意図的な制約と、run で起きた失敗の記録を蓄積します。intent-sync は、今回の run の変更で古くなった
@@ -37,7 +41,7 @@ Codiel は `docs/intents/domains/` に持続層を持ちます。領域ごとに
 
 Codiel は `docs/intents/design/` にも持続層を持ちます。run で決まった設計を、データモデル(`data-model.md`)・API 一覧(`api.md`)・画面遷移(`screen-flow.md`)・システム構成(`architecture.md`)・シーケンス(`sequence.md`)・非機能要件(`nfr.md`)の種別ごとに 1 ファイルで残します。intent-sync でオーケストレーターが run の差分から今の姿を書き、図は Mermaid で描き、ゲートを通った直後にコミットします。ファイルは、その種別に当たる変更を初めて含んだ run で作られ、当たる変更を含まない run では更新されません。
 
-basic-design プラグインの設計資料が既にあるプロジェクトでは、置き場が basic-design 側に切り替わります。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルが 1 つでもあれば、intent-sync は basic-design のスキルで種別ごとの成果物を更新するか新しく作り、`docs/intents/design/` には書きません。basic-design を別の場所に置いているときは、`basicDesignDir` に repoRoot からの相対パスを書いてください。
+basic-design プラグインの設計資料が既にあるプロジェクトでは、置き場が basic-design 側に切り替わります。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルが 1 つでもあれば、intent-sync は種別ごとの成果物を編集して更新し、成果物が無い種別は basic-design のスキルで新しく作ります。その場合、`docs/intents/design/` には書きません。basic-design を別の場所に置いているときは、`basicDesignDir` に repoRoot からの相対パスを書いてください。
 
 GitHub と連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます。ラベルは `/codiel:init`、intent の確定時、pr フェーズの push の前のどこかで、承認を得て作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成と GitHub MCP での PR の作成は hooks が拒否します。pr フェーズでラベルが無ければ、作るか、自分で用意してから続けるか、run を中止するかを聞き、Codiel の手順にラベルの無いまま PR を作る道はありません。hooks の検査は `gh pr create` と GitHub MCP の PR 作成に当たり、`gh api` で PR を作る経路は検査しません(既知の抜け道)。後続の作業として triage で起票する Issue には付けません。
 
@@ -51,7 +55,7 @@ carry-over と fix-loop で採った修正判断は、intent 文書の `## 合�
 
 1.1.3 で、ADR 候補と GOTCHAS 候補を廃止しました。1.1.2 以前から使っているプロジェクトでは、次の点に注意してください。
 
-- `/codiel:init` をもう一度実行し、`.claude/rules/codiel.md` を新しい文面に更新してください。
+- `/codiel:init` をもう一度実行し、`CLAUDE.md` の `## Codiel` を新しい文面に更新してください。
 - 環境変数 `AMATSUKA_METATRON_ENABLE_ADR` と `AMATSUKA_METATRON_ENABLE_GOTCHAS` は読まれません。
 - 領域ファイルに残る `## GOTCHAS 候補` と、手元の `reports/gotcha-candidates.md`・`reports/adr-candidates.md` は
   読まれません。残したい記録は、手で `## 失敗の記録` へ移してください。書式は `references/intent-format.md` の
@@ -88,7 +92,7 @@ run(試行)があれば自動的に再開します。人の確認を待って `a
                                                                 ▶ Raguel: evaluate_code(修正の都度)
 [intent-sync]    承認済みの受け入れ基準の変更と、途中で追記された原文を派生文へ反映。持続層と設計資料を更新
                                                                 ▶ Raguel: evaluate_design
-[pr]             github: `codiel` ラベル付きで PR 作成(テスト green かつコード PROCEED を hooks が検証) / local: 記録だけで終える
+[pr]             github: `codiel` ラベル付きで PR 作成(pr フェーズで test-loop が passed であることを hooks が検証) / local: 記録だけで終える
 [review]         変更パスと内容に当たる観点(frontend/backend/data/infra)+ 毎回選ぶ doc/security を並列
                  にレビュー(どれにも当たらない変更パスがあるときだけ generic を足す)、所見を統合
                  (github は PR にも投稿、local は投稿しない)
@@ -151,7 +155,7 @@ Raguel の設定が `.codiel/config.json` の `raguel` に無く、`.gitignore` 
 移した元のファイルは承認を得て消します。`.gitignore` に足りない行も同じ機会に足されます。
 `/codiel:init` の成果物は run の外のファイルなので、コミットは利用者が行ってください。
 
-1.1 へ上げたら、`/codiel:init` をやり直してください。`.claude/rules/codiel.md` が同梱の内容と違えば差分を示して置き換えるかを聞き、GitHub のリポジトリで `codiel` ラベルが無ければ作るかを聞きます。置き換えなくても run は止まらず、設計資料も intent-sync で書かれます。ただし、run の外で作業する AI に設計資料の置き場(`docs/intents/design/`)と、それを intent-sync の外で書き換えない規則が伝わりません。
+1.1 へ上げたら、`/codiel:init` をやり直してください。`CLAUDE.md` の `## Codiel` が同梱の文面と違えば差分を示して置き換えるかを聞き、GitHub のリポジトリで `codiel` ラベルが無ければ作るかを聞きます。置き換えなくても run は止まらず、設計資料も intent-sync で書かれます。ただし、run の外で作業する AI に設計資料の置き場(`docs/intents/design/`)と、それを intent-sync の外で書き換えない規則が伝わりません。
 
 1.0.x では修正のループに 5 回の上限があり、超えると run が `awaiting_human` で止まりました。1.1 では上限を外したので、そのように止まった run は `/codiel:run` で再開すると、そのまま修正を続けます。上限が無いので、修正が収束しない run は、Raguel の `common/resubmission-loop` が前の評価と似た提出(既定で類似度 0.85 以上)を検知して ASK を返したときか、人が止めたときに止まります。
 
@@ -193,14 +197,14 @@ codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操�
 
 1. このプラグインを Claude Code にインストールします(marketplace 経由、または `--plugin-dir` で直接指定)。
 2. 対象プロジェクトのルートで `/codiel:init` を実行します。対話に答えると、
-   `.claude/rules/codiel.md` / `CLAUDE.md` / `.codiel/config.json` / `.gitignore` の Codiel 用の行 /
+   `CLAUDE.md` / `.codiel/config.json` / `.gitignore` の Codiel 用の行 /
    `.codiel/` 配下のディレクトリが用意されます。
 3. `/codiel:run [<Issue番号> | <intentパス>]` で run を開始します。未初期化のまま `/codiel:run` を実行した場合は
    `/codiel:init` の実行を案内して終了します(フェイルクローズド)。
 
 ## 推奨 MCP サーバー(任意)
 
-`context7`、`github`、`playwright` を MCP サーバーとして登録すると、仕様確認や GitHub 情報の参照を行う作業者が利用できます。テスト・実装・レビューの作業者は、Playwright が付与されていれば画面挙動の確認にも活用できます。委譲先にどの MCP が付与されるかはプロジェクト側の定義によります。未接続でもエラーにはならず、利用可能な他のツールで作業を継続します。GitHub は読み取り系ツールだけを許可しています。
+MCP サーバーを登録すると、作業者が仕様確認や GitHub 情報の参照に利用できます。役に立つのは、ドキュメントの検索、GitHub、ブラウザ操作の MCP サーバーです。テスト・実装・レビューの作業者は、ブラウザを操作できるツールが付与されていれば画面挙動の確認にも使います。委譲先にどの MCP が付与されるかはプロジェクト側の定義によります。未接続でもエラーにはならず、利用可能な他のツールで作業を継続します。GitHub は読み取り系ツールだけを許可しています。
 
 ## Raguel の運用
 

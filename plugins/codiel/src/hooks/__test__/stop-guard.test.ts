@@ -22,7 +22,7 @@ const INIT_FLAGS = [
   "--knowledge-target",
   "metatron",
   "--image-upload",
-  "gh-attach,chrome"
+  "gh-attach,browser"
 ]
 // discuss・design を skip-phase できるのは scale が light の run だけ(M2-FX5-B a)
 const INIT_FLAGS_LIGHT = [
@@ -35,7 +35,7 @@ const INIT_FLAGS_LIGHT = [
   "--knowledge-target",
   "metatron",
   "--image-upload",
-  "gh-attach,chrome"
+  "gh-attach,browser"
 ]
 
 interface HookResult {

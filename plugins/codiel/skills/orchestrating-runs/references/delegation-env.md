@@ -59,6 +59,7 @@ test-code と test-loop の修正は、担当する仕様のディレクトリ�
 | --- | --- |
 | `parallel` グループの各ステップ・test-code・test-loop の各仕様のディレクトリ | `steps/<worktree の名前>/report.md` |
 | `serial` グループと `final` | `steps/step-<k>/report.md` |
+| test-code と implement のタスクレビューの結果 | レビューした単位の報告と同じディレクトリの `task-review-<回>.md` |
 | グループのマージの後の修正 | `steps/merge-fix-<g>/report.md` |
 | グループのマージの後のテストの実行(自分の実行結果と `e2e/` の実行の単位の報告を合わせる) | `steps/merge-test-<g>/report.md` |
 | test-loop のどの仕様のディレクトリにも属さない失敗の修正 | `steps/test-loop-project/report.md` |
