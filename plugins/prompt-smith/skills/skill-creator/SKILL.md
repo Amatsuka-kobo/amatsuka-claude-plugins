@@ -6,6 +6,7 @@ description: スキル(SKILL.md)やcommands/*.mdのコマンド定義を新規�
 
 対象は SKILL.md、スキルの同梱物、`commands/*.md` のコマンド定義とする。
 `../../references/description-guide.md` を併せて読み、description の共通基準に従う。
+この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。本文の `<plugin-root>` をその絶対パスに置き換える。
 
 ## 手順
 
@@ -46,7 +47,7 @@ description: スキル(SKILL.md)やcommands/*.mdのコマンド定義を新規�
 10. eval セットを保存する。
   - 承認済みの内容を「eval セット」の置き場へ保存する。
 11. description の改善ループを回す。
-  - `${CLAUDE_PLUGIN_ROOT}/scripts/run-loop.mjs` を使う。
+  - `<plugin-root>/scripts/run-loop.mjs` を使う。
 12. 最良の description を適用する。
   - 出力の `best_description` を SKILL.md に書く。
     - 変更前後の description を示す。
@@ -62,7 +63,7 @@ description: スキル(SKILL.md)やcommands/*.mdのコマンド定義を新規�
 ### 改善ループの実行
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/run-loop.mjs" \
+node "<plugin-root>/scripts/run-loop.mjs" \
   --eval-set "<eval セット JSON>" \
   --skill-path "<スキルディレクトリ>" \
   --max-iterations 5 \
@@ -74,8 +75,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run-loop.mjs" \
 - `--skill-path` には SKILL.md ではなくスキルディレクトリを渡す。
 - 既定の `sonnet` を上書きするときだけ `--model` を渡す。
 - 引数の一覧と既定値は `--help` で確認する。
-- 反復せず発火だけを測るときは `${CLAUDE_PLUGIN_ROOT}/scripts/run-trigger-eval.mjs` を使う。
-- 改善案を 1 回だけ得るときは `${CLAUDE_PLUGIN_ROOT}/scripts/improve-description.mjs` を使う。
+- 反復せず発火だけを測るときは `<plugin-root>/scripts/run-trigger-eval.mjs` を使う。
+- 改善案を 1 回だけ得るときは `<plugin-root>/scripts/improve-description.mjs` を使う。
 - 並列数は `--num-workers` で変える。
 - 発火測定のタイムアウトは `--timeout` で変える。
 - 改善案を作るタイムアウトは `--improve-timeout` で変える(既定 300 秒)。
@@ -83,7 +84,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run-loop.mjs" \
 - 詳細ログは `--verbose` で出す。
 - レポートの出力方法は `--report` で変える。
 - 結果とログの保存先は `--results-dir` で指定する。
-- `${CLAUDE_PLUGIN_ROOT}/scripts/generate-report.mjs` は直接実行しない。レポート生成は `run-loop.mjs` に任せる。
+- `<plugin-root>/scripts/generate-report.mjs` は直接実行しない。レポート生成は `run-loop.mjs` に任せる。
 
 ## スキルの構造
 
@@ -182,7 +183,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run-loop.mjs" \
 
 ### 承認と回収
 
-1. `${CLAUDE_PLUGIN_ROOT}/skills/skill-creator/assets/eval-review.html` を読む。
+1. `assets/eval-review.html` を読む。
 2. `__EVAL_DATA_PLACEHOLDER__` を eval セットの JSON 配列へ置換する。
 3. `__SKILL_NAME_PLACEHOLDER__` をスキル名へ置換する。
 4. `__SKILL_DESCRIPTION_PLACEHOLDER__` を現行の description へ置換する。
@@ -240,7 +241,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run-loop.mjs" \
 - `--model` は毎回同じ表記で指定する。
 - 既定モデルや eval の問を変えた後は、それ以前の値を捨ててベースラインを取り直す。
 - 全問が発火 0 で返ったときは、description ではなくタイムアウトを疑い、`--timeout` を伸ばして測り直す。
-- 公式 `skill-creator` プラグインの `run_eval.py` / `run_loop.py` は使わない。代わりに `${CLAUDE_PLUGIN_ROOT}/scripts/` の移植版を使う。
+- 公式 `skill-creator` プラグインの `run_eval.py` / `run_loop.py` は使わない。代わりに `<plugin-root>/scripts/` の移植版を使う。
 
 ## 相手に合わせた言葉選び
 
