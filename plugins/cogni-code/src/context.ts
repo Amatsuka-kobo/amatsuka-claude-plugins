@@ -1,5 +1,8 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import fs from "node:fs/promises"
-import { pathToFileURL } from "node:url"
+import { homedir } from "node:os"
+import { isAbsolute, parse, relative, resolve } from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { Approvals, type Asker, approvalStorePath } from "./approval.js"
 import {
   changedFiles,
@@ -31,6 +34,48 @@ import { resolveWorkspace, WorkspaceError } from "./workspace.js"
 export type RootsSource = {
   listRoots(): Promise<string[]>
   onChanged(handler: () => void): void
+  /** クライアントが roots の能力を宣言しているか。この関数が無ければ、宣言しているものとして扱う */
+  supported?(): boolean
+}
+
+/** MCP クライアントと、このサーバーの起動のされ方 */
+export type Host = {
+  /** initialize でクライアントが名乗った名前。initialize の前は undefined */
+  clientName(): string | undefined
+  /** このサーバーの作業ディレクトリ */
+  cwd: string
+  /** このプラグインのルート */
+  pluginRoot: string
+}
+
+/** ツールの呼び出しに付く _meta から、Codex がサンドボックスの作業ディレクトリとして渡すパスを取り出す */
+function sandboxCwd(
+  meta: Record<string, unknown> | undefined
+): string | undefined {
+  const state = meta?.["codex/sandbox-state"]
+  if (typeof state !== "object" || state === null) return undefined
+  const uri = (state as Record<string, unknown>).sandboxCwd
+  if (typeof uri !== "string") return undefined
+  try {
+    const url = new URL(uri)
+    // ホストを持つ URL は、他のマシンや UNC のパスを指すので使わない
+    if (url.protocol !== "file:" || url.hostname !== "") return undefined
+    return fileURLToPath(url)
+  } catch {
+    return undefined
+  }
+}
+
+/** dir が、ファイルシステムのルートか、ホームディレクトリか、その祖先か。プロジェクトの境界にならない */
+function isTooBroad(dir: string): boolean {
+  const resolved = resolve(dir)
+  return resolved === parse(resolved).root || isInside(homedir(), resolved)
+}
+
+/** dir が parent と同じか、その中にあるか */
+function isInside(dir: string, parent: string): boolean {
+  const rel = relative(parent, dir)
+  return !rel.startsWith("..") && !isAbsolute(rel)
 }
 
 export type OpenDocument = {
@@ -129,6 +174,10 @@ export class Context {
   >()
   /** 言語サーバーを得た後に失敗した呼び出しの、エラーから文書の情報を引く */
   private readonly failedDocuments = new WeakMap<object, DocumentInfo>()
+  /** 実行中のツールの呼び出しに付いた _meta */
+  private readonly callMeta = new AsyncLocalStorage<
+    Record<string, unknown> | undefined
+  >()
   /** roots/list が成功したときの結果。変更の通知で捨てる */
   private cachedRoots: string[] | undefined
   /** 変更の通知のたびに増やす。取得中に通知が来た結果を保持しないために使う */
@@ -139,18 +188,59 @@ export class Context {
     private readonly env: NodeJS.ProcessEnv,
     private readonly timings: Timings,
     /** 利用者に承認を尋ねる処理 */
-    ask: Asker
+    ask: Asker,
+    private readonly host?: Host
   ) {
     this.pool = new Pool(timings)
-    this.approvals = new Approvals(approvalStorePath(env), ask)
+    this.approvals = new Approvals(
+      () => approvalStorePath(env, host?.clientName()),
+      ask
+    )
     roots.onChanged(() => {
       this.cachedRoots = undefined
       this.rootsGeneration++
     })
   }
 
+  /** fn の中の allowedDirs が、ツールの呼び出しに付く _meta を使えるようにする */
+  withCallMeta<T>(
+    meta: Record<string, unknown> | undefined,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    return this.callMeta.run(meta, fn)
+  }
+
+  /**
+   * クライアントが roots の能力を宣言しないときの許可ディレクトリ。上から順に当てる。
+   * - CLAUDE_PROJECT_DIR
+   * - クライアントが Codex のとき、呼び出しに付くサンドボックスの作業ディレクトリ
+   * - クライアントが Grok のとき、このサーバーの作業ディレクトリ。Grok はプロジェクトを作業ディレクトリにして起動する
+   * どれも、プロジェクトの境界にならない広いディレクトリと、プラグインのルートの中は使わない
+   */
+  private dirsWithoutRoots(): string[] {
+    const projectDir = this.env.CLAUDE_PROJECT_DIR
+    if (projectDir) return [projectDir]
+    const client = this.host?.clientName()?.toLowerCase() ?? ""
+    const candidate = client.startsWith("codex")
+      ? sandboxCwd(this.callMeta.getStore())
+      : client.startsWith("grok")
+        ? this.host?.cwd
+        : undefined
+    if (
+      candidate &&
+      this.host &&
+      !isTooBroad(candidate) &&
+      !isInside(candidate, this.host.pluginRoot)
+    )
+      return [candidate]
+    throw new WorkspaceError(
+      "許可されたディレクトリを取得できなかった。クライアントが roots に対応せず、CLAUDE_PROJECT_DIR も、クライアントが示すプロジェクトのディレクトリも無い"
+    )
+  }
+
   /** 許可ディレクトリ。realpath 前の値を返す */
   async allowedDirs(): Promise<string[]> {
+    if (this.roots.supported?.() === false) return this.dirsWithoutRoots()
     if (this.cachedRoots) return this.cachedRoots
     let timer: NodeJS.Timeout | undefined
     const generation = this.rootsGeneration

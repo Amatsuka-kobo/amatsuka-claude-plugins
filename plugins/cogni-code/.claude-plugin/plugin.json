@@ -1,5 +1,5 @@
 {
   "name": "cogni-code",
   "description": "プラグイン1つで LSP の読み取りが完結し、診断の取得とシンボルの一括調査も行える MCP サーバー",
-  "version": "0.1.0-dev"
+  "version": "0.2.0-dev"
 }

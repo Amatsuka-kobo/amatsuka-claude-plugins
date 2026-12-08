@@ -422,6 +422,28 @@ describe("鍵と文面", () => {
       join(homedir(), ".claude", "cogni-code-approvals.json")
     )
   })
+
+  test("approvalStorePath は PLUGIN_DATA を使い、無ければクライアントの設定のディレクトリを使う", () => {
+    expect(approvalStorePath({ PLUGIN_DATA: "/p" }, "codex-mcp-client")).toBe(
+      join("/p", "approvals.json")
+    )
+    expect(
+      approvalStorePath({ CLAUDE_PLUGIN_DATA: "/d", PLUGIN_DATA: "/p" })
+    ).toBe(join("/d", "approvals.json"))
+    expect(approvalStorePath({}, "codex-mcp-client")).toBe(
+      join(homedir(), ".codex", "cogni-code-approvals.json")
+    )
+    expect(approvalStorePath({ CODEX_HOME: "/x" }, "Codex")).toBe(
+      join("/x", "cogni-code-approvals.json")
+    )
+    expect(approvalStorePath({}, "grok-shell-cogni-code")).toBe(
+      join(homedir(), ".grok", "cogni-code-approvals.json")
+    )
+    // 知らないクライアントは、これまでの置き場を使う
+    expect(approvalStorePath({ CLAUDE_CONFIG_DIR: "/c" }, "claude-code")).toBe(
+      join("/c", "cogni-code-approvals.json")
+    )
+  })
 })
 
 describe("尋ねる", () => {

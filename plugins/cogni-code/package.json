@@ -1,6 +1,6 @@
 {
   "name": "cogni-code-scripts",
-  "version": "0.1.0-dev",
+  "version": "0.2.0-dev",
   "description": "cogni-code — LSP の読み取りと診断の取得を提供する MCP サーバー",
   "type": "module",
   "private": true,

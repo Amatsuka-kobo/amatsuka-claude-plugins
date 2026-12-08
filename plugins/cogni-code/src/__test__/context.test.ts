@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterEach, expect, test } from "vitest"
 import type { ApprovalOutcome, Asker } from "../approval.js"
 import { UnsupportedExtensionError } from "../config.js"
@@ -529,6 +529,109 @@ test("listRoots が失敗し CLAUDE_PROJECT_DIR も無ければ WorkspaceError",
     })
   )
   await expect(c.allowedDirs()).rejects.toBeInstanceOf(WorkspaceError)
+})
+
+/** roots の能力を宣言しないクライアントの Context。listRoots が呼ばれたら失敗させる */
+function withoutRoots(
+  env: Record<string, string>,
+  host: { clientName: string; cwd: string; pluginRoot?: string }
+): Context {
+  const c = new Context(
+    {
+      listRoots: async () => {
+        throw new Error("roots/list を呼ばない")
+      },
+      onChanged() {},
+      supported: () => false
+    },
+    { CLAUDE_CONFIG_DIR: mkdir(), CLAUDE_PLUGIN_DATA: mkdir(), ...env },
+    T,
+    async () => "approved",
+    {
+      clientName: () => host.clientName,
+      cwd: host.cwd,
+      pluginRoot: host.pluginRoot ?? path.resolve("/plugin")
+    }
+  )
+  contexts.push(c)
+  return c
+}
+
+const sandboxMeta = (uri: string) => ({
+  "codex/sandbox-state": { sandboxCwd: uri }
+})
+
+test("roots の能力が無いクライアントでは、CLAUDE_PROJECT_DIR を許可ディレクトリにする", async () => {
+  const c = withoutRoots(
+    { CLAUDE_PROJECT_DIR: "/project" },
+    { clientName: "other", cwd: path.resolve("/cwd") }
+  )
+  expect(await c.allowedDirs()).toEqual(["/project"])
+})
+
+test("Codex では、呼び出しに付くサンドボックスの作業ディレクトリを許可ディレクトリにする", async () => {
+  const c = withoutRoots(
+    {},
+    { clientName: "codex-mcp-client", cwd: path.resolve("/cwd") }
+  )
+  const sandbox = path.resolve("/sandbox")
+  expect(
+    await c.withCallMeta(sandboxMeta(pathToFileURL(sandbox).href), () =>
+      c.allowedDirs()
+    )
+  ).toEqual([sandbox])
+  // _meta が付かない呼び出しでは、作業ディレクトリを使わない
+  await expect(c.allowedDirs()).rejects.toBeInstanceOf(WorkspaceError)
+  // ホストを持つ URL、file: でない値、形の違う _meta、広すぎるディレクトリは使わない
+  for (const meta of [
+    sandboxMeta("file://remote/share"),
+    sandboxMeta("/not-a-url"),
+    { "codex/sandbox-state": "x" },
+    sandboxMeta(pathToFileURL(path.parse(sandbox).root).href),
+    sandboxMeta(pathToFileURL(os.homedir()).href),
+    sandboxMeta(pathToFileURL(path.resolve("/plugin/dist")).href)
+  ])
+    await expect(
+      c.withCallMeta(meta, () => c.allowedDirs())
+    ).rejects.toBeInstanceOf(WorkspaceError)
+})
+
+test("Grok では、サーバーの作業ディレクトリを許可ディレクトリにする", async () => {
+  const cwd = path.resolve("/cwd")
+  const c = withoutRoots({}, { clientName: "grok-shell-cogni-code", cwd })
+  expect(await c.allowedDirs()).toEqual([cwd])
+  // Codex の _meta は使わない
+  expect(
+    await c.withCallMeta(
+      sandboxMeta(pathToFileURL(path.resolve("/sandbox")).href),
+      () => c.allowedDirs()
+    )
+  ).toEqual([cwd])
+  // プラグインのルートの中と、広すぎるディレクトリは使わない
+  for (const bad of [
+    path.resolve("/plugin"),
+    path.resolve("/plugin/dist"),
+    path.parse(cwd).root,
+    os.homedir(),
+    path.dirname(os.homedir())
+  ])
+    await expect(
+      withoutRoots(
+        {},
+        { clientName: "grok-shell-cogni-code", cwd: bad }
+      ).allowedDirs()
+    ).rejects.toBeInstanceOf(WorkspaceError)
+})
+
+test("roots の能力が無い、知らないクライアントでは、作業ディレクトリも _meta も使わない", async () => {
+  const c = withoutRoots({}, { clientName: "other", cwd: path.resolve("/cwd") })
+  await expect(c.allowedDirs()).rejects.toBeInstanceOf(WorkspaceError)
+  await expect(
+    c.withCallMeta(
+      sandboxMeta(pathToFileURL(path.resolve("/sandbox")).href),
+      () => c.allowedDirs()
+    )
+  ).rejects.toBeInstanceOf(WorkspaceError)
 })
 
 test("許可されていないワークスペースのファイルは WorkspaceError で、言語サーバーを起動しない", async () => {

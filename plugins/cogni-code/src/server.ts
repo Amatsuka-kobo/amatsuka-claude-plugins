@@ -1,3 +1,4 @@
+import { dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
@@ -22,6 +23,9 @@ function rootsSource(server: McpServer): RootsSource {
         }
       })
     },
+    supported() {
+      return server.server.getClientCapabilities()?.roots !== undefined
+    },
     onChanged(handler) {
       server.server.setNotificationHandler(
         RootsListChangedNotificationSchema,
@@ -33,14 +37,24 @@ function rootsSource(server: McpServer): RootsSource {
 
 export async function main(): Promise<void> {
   const server = new McpServer(
-    { name: "cogni-code", version: "0.1.0-dev" },
-    { instructions: INSTRUCTIONS }
+    { name: "cogni-code", version: "0.2.0-dev" },
+    {
+      instructions: INSTRUCTIONS,
+      // Codex は、この能力を宣言したサーバーへの呼び出しに、サンドボックスの作業ディレクトリを付ける
+      capabilities: { experimental: { "codex/sandbox-state": {} } }
+    }
   )
   const context = new Context(
     rootsSource(server),
     process.env,
     DEFAULT_TIMINGS,
-    createAsker(elicitThrough(server.server))
+    createAsker(elicitThrough(server.server)),
+    {
+      clientName: () => server.server.getClientVersion()?.name,
+      cwd: process.cwd(),
+      // バンドル後のこのファイルは、プラグインのルートの dist/ にある
+      pluginRoot: dirname(dirname(fileURLToPath(import.meta.url)))
+    }
   )
 
   registerTools(server, context, DEFAULT_TIMINGS)

@@ -2,7 +2,12 @@
   "mcpServers": {
     "cogni-code": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/server.mjs"]
+      "args": [
+        "-e",
+        "const p=require('node:path'),r=process.argv[1],c=process.cwd();if(!p.isAbsolute(r)&&!c.startsWith(p.join(require('node:os').homedir(),'.codex')+p.sep)){console.error('cogni-code: cannot locate the plugin root');process.exit(1)}import(require('node:url').pathToFileURL(p.join(p.isAbsolute(r)?r:c,'dist/server.mjs')).href)",
+        "${CLAUDE_PLUGIN_ROOT}"
+      ],
+      "cwd": "./"
     }
   }
 }

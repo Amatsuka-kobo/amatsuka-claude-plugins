@@ -37,8 +37,10 @@ export function registerTools(
       inputSchema: DIAGNOSTICS_INPUT,
       annotations: READ_ONLY
     },
-    async ({ files }) =>
-      text(await runDiagnostics(context, diagnostics, files, timings))
+    async ({ files }, extra) =>
+      context.withCallMeta(extra?._meta, async () =>
+        text(await runDiagnostics(context, diagnostics, files, timings))
+      )
   )
 
   // 位置を問うツール
@@ -63,7 +65,8 @@ export function registerTools(
         inputSchema: POSITION_INPUT,
         annotations: READ_ONLY
       },
-      async (args) => text(await run(args))
+      async (args, extra) =>
+        context.withCallMeta(extra?._meta, async () => text(await run(args)))
     )
 
   server.registerTool(
@@ -73,7 +76,10 @@ export function registerTools(
       inputSchema: FILE_INPUT,
       annotations: READ_ONLY
     },
-    async (args) => text(await symbols.symbols(args))
+    async (args, extra) =>
+      context.withCallMeta(extra?._meta, async () =>
+        text(await symbols.symbols(args))
+      )
   )
   server.registerTool(
     "workspace_symbols",
@@ -82,6 +88,9 @@ export function registerTools(
       inputSchema: WORKSPACE_SYMBOLS_INPUT,
       annotations: READ_ONLY
     },
-    async (args) => text(await symbols.workspaceSymbols(args))
+    async (args, extra) =>
+      context.withCallMeta(extra?._meta, async () =>
+        text(await symbols.workspaceSymbols(args))
+      )
   )
 }
