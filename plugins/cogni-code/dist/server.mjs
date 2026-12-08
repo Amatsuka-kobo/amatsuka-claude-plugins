@@ -3242,7 +3242,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve2.call(this, root, ref);
+      let _sch = resolve3.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
         const { schemaId } = this.opts;
@@ -3273,13 +3273,13 @@ var require_compile = __commonJS({
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
     __name(sameSchemaEnv, "sameSchemaEnv");
-    function resolve2(root, ref) {
+    function resolve3(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
       return sch || this.schemas[ref] || resolveSchema.call(this, root, ref);
     }
-    __name(resolve2, "resolve");
+    __name(resolve3, "resolve");
     function resolveSchema(root, ref) {
       const p = this.opts.uriResolver.parse(ref);
       const refPath = (0, resolve_1._getFullPath)(this.opts.uriResolver, p);
@@ -3926,23 +3926,23 @@ var require_fast_uri = __commonJS({
         normalizeString(uri, options);
       } else if (typeof uri === "object") {
         uri = /** @type {T} */
-        parse3(serialize(uri, options), options);
+        parse4(serialize(uri, options), options);
       }
       return uri;
     }
     __name(normalize, "normalize");
-    function resolve2(baseURI, relativeURI, options) {
+    function resolve3(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
-      const resolved = resolveComponent(parse3(baseURI, schemelessOptions), parse3(relativeURI, schemelessOptions), schemelessOptions, true);
+      const resolved = resolveComponent(parse4(baseURI, schemelessOptions), parse4(relativeURI, schemelessOptions), schemelessOptions, true);
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    __name(resolve2, "resolve");
+    __name(resolve3, "resolve");
     function resolveComponent(base, relative3, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
-        base = parse3(serialize(base, options), options);
-        relative3 = parse3(serialize(relative3, options), options);
+        base = parse4(serialize(base, options), options);
+        relative3 = parse4(serialize(relative3, options), options);
       }
       options = options || {};
       if (!options.tolerant && relative3.scheme) {
@@ -4170,10 +4170,10 @@ var require_fast_uri = __commonJS({
       return { parsed, malformedAuthorityOrPort };
     }
     __name(parseWithStatus, "parseWithStatus");
-    function parse3(uri, opts) {
+    function parse4(uri, opts) {
       return parseWithStatus(uri, opts).parsed;
     }
-    __name(parse3, "parse");
+    __name(parse4, "parse");
     function normalizeString(uri, opts) {
       return normalizeStringWithStatus(uri, opts).normalized;
     }
@@ -4199,11 +4199,11 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve: resolve2,
+      resolve: resolve3,
       resolveComponent,
       equal,
       serialize,
-      parse: parse3
+      parse: parse4
     };
     module.exports = fastUri;
     module.exports.default = fastUri;
@@ -13020,18 +13020,18 @@ var validateAsync = /* @__PURE__ */ __name(async (schema, value, _ctx) => {
   return result.issues.length === 0;
 }, "validateAsync");
 var _encode = /* @__PURE__ */ __name((_Err) => {
-  const parse3 = _parse(_Err);
+  const parse4 = _parse(_Err);
   const fn = /* @__PURE__ */ __name((schema, value, _ctx, _params) => {
     const ctx = _ctx ? { ..._ctx, direction: "backward" } : { direction: "backward" };
-    return parse3(schema, value, ctx, finalizeParams(fn, _params));
+    return parse4(schema, value, ctx, finalizeParams(fn, _params));
   }, "fn");
   return fn;
 }, "_encode");
 var encode = /* @__PURE__ */ _encode($ZodRealError);
 var _decode = /* @__PURE__ */ __name((_Err) => {
-  const parse3 = _parse(_Err);
+  const parse4 = _parse(_Err);
   const fn = /* @__PURE__ */ __name((schema, value, _ctx, _params) => {
-    return parse3(schema, value, _ctx, finalizeParams(fn, _params));
+    return parse4(schema, value, _ctx, finalizeParams(fn, _params));
   }, "fn");
   return fn;
 }, "_decode");
@@ -16261,7 +16261,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve2) {
+function isRecursive(inst, stack, resolve3) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -16271,7 +16271,7 @@ function isRecursive(inst, stack, resolve2) {
   let result = NONE;
   const check2 = /* @__PURE__ */ __name((child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve2);
+      const answer = isRecursive(child, stack, resolve3);
       if (answer > result)
         result = answer;
     }
@@ -16282,7 +16282,7 @@ function isRecursive(inst, stack, resolve2) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve2) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve3) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -16346,7 +16346,7 @@ function isRecursive(inst, stack, resolve2) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def2._cachedInner ?? (resolve2 ? inst._zod.innerType : void 0);
+      const inner = def2._cachedInner ?? (resolve3 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -35309,7 +35309,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
+        await new Promise((resolve3) => setTimeout(resolve3, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error62) {
@@ -35326,7 +35326,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve2, reject) => {
+    return new Promise((resolve3, reject) => {
       const earlyReject = /* @__PURE__ */ __name((error62) => {
         reject(error62);
       }, "earlyReject");
@@ -35404,7 +35404,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve2(parseResult.data);
+            resolve3(parseResult.data);
           }
         } catch (error62) {
           reject(error62);
@@ -35665,12 +35665,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve2, reject) => {
+    return new Promise((resolve3, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve2, interval);
+      const timeoutId = setTimeout(resolve3, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -36786,7 +36786,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
+      await new Promise((resolve3) => setTimeout(resolve3, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);
@@ -37465,12 +37465,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve2) => {
+    return new Promise((resolve3) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve2();
+        resolve3();
       } else {
-        this._stdout.once("drain", resolve2);
+        this._stdout.once("drain", resolve3);
       }
     });
   }
@@ -37479,7 +37479,8 @@ var StdioServerTransport = class {
 // src/context.ts
 import { AsyncLocalStorage } from "node:async_hooks";
 import fs3 from "node:fs/promises";
-import { isAbsolute as isAbsolute2, relative as relative2 } from "node:path";
+import { homedir as homedir3 } from "node:os";
+import { isAbsolute as isAbsolute2, parse as parse3, relative as relative2, resolve as resolve2 } from "node:path";
 import { fileURLToPath as fileURLToPath2, pathToFileURL as pathToFileURL2 } from "node:url";
 
 // src/approval.ts
@@ -38241,8 +38242,8 @@ var Approvals = class {
     try {
       let stop = /* @__PURE__ */ __name(() => {
       }, "stop");
-      const stopped = new Promise((resolve2) => {
-        stop = /* @__PURE__ */ __name(() => resolve2("timed-out"), "stop");
+      const stopped = new Promise((resolve3) => {
+        stop = /* @__PURE__ */ __name(() => resolve3("timed-out"), "stop");
       });
       this.asking.add(stop);
       try {
@@ -38388,7 +38389,7 @@ function runGit(cwd, args, timeoutMs) {
         `git ${args.join(" ")} \u304C\u5931\u6557\u3057\u305F(${cwd}): git \u304C PATH \u306B\u898B\u3064\u304B\u3089\u306A\u3044`
       )
     );
-  return new Promise((resolve2, reject) => {
+  return new Promise((resolve3, reject) => {
     try {
       execFile(
         command,
@@ -38412,7 +38413,7 @@ function runGit(cwd, args, timeoutMs) {
             );
             return;
           }
-          resolve2(stdout);
+          resolve3(stdout);
         }
       );
     } catch (e) {
@@ -38888,14 +38889,14 @@ var JsonRpcConnection = class {
   request(method, params, timeoutMs) {
     if (this.closedWith) return Promise.reject(this.closedWith);
     const id = this.nextId++;
-    return new Promise((resolve2, reject) => {
+    return new Promise((resolve3, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         this.send({ method: "$/cancelRequest", params: { id } });
         reject(new JsonRpcTimeoutError(method, timeoutMs));
       }, timeoutMs);
       this.pending.set(id, {
-        resolve: resolve2,
+        resolve: resolve3,
         reject,
         timer
       });
@@ -39324,7 +39325,7 @@ var StderrTail = class {
     return all.slice(-STDERR_TAIL_LINES).join("\n");
   }
 };
-var delay = /* @__PURE__ */ __name((ms) => new Promise((resolve2) => setTimeout(resolve2, ms)), "delay");
+var delay = /* @__PURE__ */ __name((ms) => new Promise((resolve3) => setTimeout(resolve3, ms)), "delay");
 var LanguageServer = class _LanguageServer {
   constructor(definition, root, timings, child, stderr, closed) {
     this.definition = definition;
@@ -39355,13 +39356,13 @@ var LanguageServer = class _LanguageServer {
     this.connection.onNotification(
       (method, params) => this.receive(method, params)
     );
-    this.exited = new Promise((resolve2) => {
+    this.exited = new Promise((resolve3) => {
       child.once("exit", () => {
         this.exitedFlag = true;
         this.connection.close(new ServerExitedError(this.name));
         for (const done of [...this.publishWaiters]) done();
         this.kill("SIGKILL");
-        resolve2();
+        resolve3();
       });
     });
   }
@@ -39457,13 +39458,13 @@ var LanguageServer = class _LanguageServer {
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk) => stderr.push(chunk));
     const closed = new Promise(
-      (resolve2) => child.once("close", () => resolve2())
+      (resolve3) => child.once("close", () => resolve3())
     );
     const spawnError = new Promise(
-      (resolve2) => child.once("error", resolve2)
+      (resolve3) => child.once("error", resolve3)
     );
     const spawned = await Promise.race([
-      new Promise((resolve2) => child.once("spawn", () => resolve2("ok"))),
+      new Promise((resolve3) => child.once("spawn", () => resolve3("ok"))),
       spawnError
     ]);
     if (spawned !== "ok") {
@@ -39556,11 +39557,11 @@ ${stderr.text()}`);
   }
   /** 次の publishDiagnostics を受け取るか、ms が過ぎるまで待つ */
   waitForPublish(ms) {
-    return new Promise((resolve2) => {
+    return new Promise((resolve3) => {
       const done = /* @__PURE__ */ __name(() => {
         clearTimeout(timer);
         this.publishWaiters.delete(done);
-        resolve2();
+        resolve3();
       }, "done");
       const timer = setTimeout(done, ms);
       this.publishWaiters.add(done);
@@ -39713,8 +39714,8 @@ ${stderr.text()}`);
       let timer;
       await Promise.race([
         this.exited,
-        new Promise((resolve2) => {
-          timer = setTimeout(resolve2, step);
+        new Promise((resolve3) => {
+          timer = setTimeout(resolve3, step);
         })
       ]);
       clearTimeout(timer);
@@ -39747,8 +39748,8 @@ ${stderr.text()}`);
     let timer;
     await Promise.race([
       this.closed,
-      new Promise((resolve2) => {
-        timer = setTimeout(resolve2, this.timings.stopStepMs);
+      new Promise((resolve3) => {
+        timer = setTimeout(resolve3, this.timings.stopStepMs);
       })
     ]);
     clearTimeout(timer);
@@ -40468,8 +40469,8 @@ var Pool = class {
     const previous = entry.tail;
     let release = /* @__PURE__ */ __name(() => {
     }, "release");
-    entry.tail = new Promise((resolve2) => {
-      release = resolve2;
+    entry.tail = new Promise((resolve3) => {
+      release = resolve3;
     });
     try {
       await previous;
@@ -40638,14 +40639,21 @@ function sandboxCwd(meta3) {
   const state = meta3?.["codex/sandbox-state"];
   if (typeof state !== "object" || state === null) return void 0;
   const uri = state.sandboxCwd;
-  if (typeof uri !== "string" || !uri.startsWith("file:")) return void 0;
+  if (typeof uri !== "string") return void 0;
   try {
-    return fileURLToPath2(uri);
+    const url2 = new URL(uri);
+    if (url2.protocol !== "file:" || url2.hostname !== "") return void 0;
+    return fileURLToPath2(url2);
   } catch {
     return void 0;
   }
 }
 __name(sandboxCwd, "sandboxCwd");
+function isTooBroad(dir) {
+  const resolved = resolve2(dir);
+  return resolved === parse3(resolved).root || isInside(homedir3(), resolved);
+}
+__name(isTooBroad, "isTooBroad");
 function isInside(dir, parent) {
   const rel = relative2(parent, dir);
   return !rel.startsWith("..") && !isAbsolute2(rel);
@@ -40729,18 +40737,19 @@ var Context = class {
   /**
    * クライアントが roots の能力を宣言しないときの許可ディレクトリ。上から順に当てる。
    * - CLAUDE_PROJECT_DIR
-   * - 呼び出しに付く、Codex のサンドボックスの作業ディレクトリ
-   * - このサーバーの作業ディレクトリ。プラグインのルートの中のときは使わない
+   * - クライアントが Codex のとき、呼び出しに付くサンドボックスの作業ディレクトリ
+   * - クライアントが Grok のとき、このサーバーの作業ディレクトリ。Grok はプロジェクトを作業ディレクトリにして起動する
+   * どれも、プロジェクトの境界にならない広いディレクトリと、プラグインのルートの中は使わない
    */
   dirsWithoutRoots() {
     const projectDir = this.env.CLAUDE_PROJECT_DIR;
     if (projectDir) return [projectDir];
-    const fromCall = sandboxCwd(this.callMeta.getStore());
-    if (fromCall) return [fromCall];
-    if (this.host && !isInside(this.host.cwd, this.host.pluginRoot))
-      return [this.host.cwd];
+    const client = this.host?.clientName()?.toLowerCase() ?? "";
+    const candidate = client.startsWith("codex") ? sandboxCwd(this.callMeta.getStore()) : client.startsWith("grok") ? this.host?.cwd : void 0;
+    if (candidate && this.host && !isTooBroad(candidate) && !isInside(candidate, this.host.pluginRoot))
+      return [candidate];
     throw new WorkspaceError(
-      "\u8A31\u53EF\u3055\u308C\u305F\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u53D6\u5F97\u3067\u304D\u306A\u304B\u3063\u305F\u3002\u30AF\u30E9\u30A4\u30A2\u30F3\u30C8\u304C roots \u306B\u5BFE\u5FDC\u305B\u305A\u3001CLAUDE_PROJECT_DIR \u3082\u3001\u547C\u3073\u51FA\u3057\u306B\u4ED8\u304F\u4F5C\u696D\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3082\u7121\u3044"
+      "\u8A31\u53EF\u3055\u308C\u305F\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u53D6\u5F97\u3067\u304D\u306A\u304B\u3063\u305F\u3002\u30AF\u30E9\u30A4\u30A2\u30F3\u30C8\u304C roots \u306B\u5BFE\u5FDC\u305B\u305A\u3001CLAUDE_PROJECT_DIR \u3082\u3001\u30AF\u30E9\u30A4\u30A2\u30F3\u30C8\u304C\u793A\u3059\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3082\u7121\u3044"
     );
   }
   /** 許可ディレクトリ。realpath 前の値を返す */

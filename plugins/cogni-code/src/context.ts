@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import fs from "node:fs/promises"
-import { isAbsolute, relative } from "node:path"
+import { homedir } from "node:os"
+import { isAbsolute, parse, relative, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { Approvals, type Asker, approvalStorePath } from "./approval.js"
 import {
@@ -54,12 +55,21 @@ function sandboxCwd(
   const state = meta?.["codex/sandbox-state"]
   if (typeof state !== "object" || state === null) return undefined
   const uri = (state as Record<string, unknown>).sandboxCwd
-  if (typeof uri !== "string" || !uri.startsWith("file:")) return undefined
+  if (typeof uri !== "string") return undefined
   try {
-    return fileURLToPath(uri)
+    const url = new URL(uri)
+    // ホストを持つ URL は、他のマシンや UNC のパスを指すので使わない
+    if (url.protocol !== "file:" || url.hostname !== "") return undefined
+    return fileURLToPath(url)
   } catch {
     return undefined
   }
+}
+
+/** dir が、ファイルシステムのルートか、ホームディレクトリか、その祖先か。プロジェクトの境界にならない */
+function isTooBroad(dir: string): boolean {
+  const resolved = resolve(dir)
+  return resolved === parse(resolved).root || isInside(homedir(), resolved)
 }
 
 /** dir が parent と同じか、その中にあるか */
@@ -203,18 +213,28 @@ export class Context {
   /**
    * クライアントが roots の能力を宣言しないときの許可ディレクトリ。上から順に当てる。
    * - CLAUDE_PROJECT_DIR
-   * - 呼び出しに付く、Codex のサンドボックスの作業ディレクトリ
-   * - このサーバーの作業ディレクトリ。プラグインのルートの中のときは使わない
+   * - クライアントが Codex のとき、呼び出しに付くサンドボックスの作業ディレクトリ
+   * - クライアントが Grok のとき、このサーバーの作業ディレクトリ。Grok はプロジェクトを作業ディレクトリにして起動する
+   * どれも、プロジェクトの境界にならない広いディレクトリと、プラグインのルートの中は使わない
    */
   private dirsWithoutRoots(): string[] {
     const projectDir = this.env.CLAUDE_PROJECT_DIR
     if (projectDir) return [projectDir]
-    const fromCall = sandboxCwd(this.callMeta.getStore())
-    if (fromCall) return [fromCall]
-    if (this.host && !isInside(this.host.cwd, this.host.pluginRoot))
-      return [this.host.cwd]
+    const client = this.host?.clientName()?.toLowerCase() ?? ""
+    const candidate = client.startsWith("codex")
+      ? sandboxCwd(this.callMeta.getStore())
+      : client.startsWith("grok")
+        ? this.host?.cwd
+        : undefined
+    if (
+      candidate &&
+      this.host &&
+      !isTooBroad(candidate) &&
+      !isInside(candidate, this.host.pluginRoot)
+    )
+      return [candidate]
     throw new WorkspaceError(
-      "許可されたディレクトリを取得できなかった。クライアントが roots に対応せず、CLAUDE_PROJECT_DIR も、呼び出しに付く作業ディレクトリも無い"
+      "許可されたディレクトリを取得できなかった。クライアントが roots に対応せず、CLAUDE_PROJECT_DIR も、クライアントが示すプロジェクトのディレクトリも無い"
     )
   }
 
