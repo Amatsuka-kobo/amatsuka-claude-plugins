@@ -94,10 +94,10 @@ description: ユーザーが既存の GitHub Issue のタスク分解・子 Issu
 承認された子 Issue を 1 件ずつ、次の順で処理する:
 
 1. **作成**: MCP Tool、または `gh issue create --title <title> --body-file <一時ファイル> --label <label>`
-2. **リンク**: MCP Tool、または:
+2. **リンク**: MCP Tool、または次のコマンド。この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える:
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/link-sub-issue.mjs" <owner/repo> <親番号> <子番号>
+   node "<plugin-root>/scripts/link-sub-issue.mjs" <owner/repo> <親番号> <子番号>
    ```
 
    出力 JSON が `ok: false` なら失敗。共通規律の §失敗時 に従う

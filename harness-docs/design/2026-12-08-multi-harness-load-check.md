@@ -18,7 +18,7 @@ Issue #241 が求めた「ハーネス別の生成物が必要かどうか」は
 
 | 種類 | 判断 |
 | --- | --- |
-| スキル | 生成物は要らない。本文に、変数が無いハーネス用の指し方を加える。書き方は「確認点2」の未確認が残る |
+| スキル | 生成物は要らない。本文の `${CLAUDE_PLUGIN_ROOT}` を、4つのハーネスに共通の指し方へ置き換える |
 | MCP | 決まっていない。Codex CLI で変数が展開されない原因を特定してから決める |
 | hook | 決まっていない。3つのハーネスでの発火を確かめてから、プラグインごとに決める |
 
@@ -95,7 +95,7 @@ Antigravity の導入は、次のように表示した。
 
 スキルの一覧には、どちらでも `issue-craft`・`issue-split`・`issue-triage` の3件が出た。Antigravity では、導入先の SKILL.md に同じ文字列が残ることだけを確かめた。
 
-直し方は決まっていない。シェルのコマンドに書いた相対パスは、SKILL.md の位置ではなくシェルの cwd を起点に解決するので、`../../scripts/x.mjs` と書くだけでは届かない。2つのモデルは、導入先にあるスクリプトの場所を自分で答えた。モデルは SKILL.md のあるディレクトリを知っているので、そこを起点に絶対パスを組み立てさせる書き方なら届くと推定する。この書き方は試していない。
+相対パスへの置き換えでは届かない。シェルのコマンドに書いた相対パスは、SKILL.md の位置ではなくシェルの cwd を起点に解決するので、`../../scripts/x.mjs` と書くだけでは届かない。2つのモデルは、導入先にあるスクリプトの場所を自分で答えた。モデルは SKILL.md のあるディレクトリを知っているので、そこを起点に絶対パスを組み立てさせる書き方にした。結果は「スクリプトと文書は、読んでいるファイルを起点にした `<plugin-root>` で指す」のセクションにある。
 
 ## 確認点3: SessionStart による注入は Codex CLI と Grok Build で届かなかった
 
@@ -137,25 +137,47 @@ Codex CLI では、引数の変数が展開されずにサーバーの起動に�
 
 どのハーネスでも、ツールを呼んだ結果は確かめていない。cogni-code は、MCP の `roots/list` も `CLAUDE_PROJECT_DIR` も使えないと、ツールを呼んだ時点でエラーにする。`CLAUDE_PLUGIN_DATA` が無いと、承認の記録を `~/.claude/` の下に書く。これらの変数が各ハーネスで設定されるかも確かめていない。
 
-## Claude Code での挙動は変えず、他のハーネス用の設計を別に足す
+## スクリプトと文書は、読んでいるファイルを起点にした `<plugin-root>` で指す
+
+#248 で決めた指し方である。`${CLAUDE_PLUGIN_ROOT}` は使わない。
+
+- スキルの本文には、「この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。」と書き、コマンドを `node "<plugin-root>/scripts/x.mjs"` と書く。
+- `references/` の文書には、「この文書の 1 つ上のディレクトリがプラグインのルートである。」と書く。この文書は複数のスキルから読まれるので、スキルではなく文書自身を起点にする。
+- 段数は、そのファイルからプラグインのルートまでの実際の深さに合わせる。
+
+gh-utility の3箇所をこの形に置き換え、`issue-triage` の2つのコマンドを実行する形で出力させた。
+
+| ハーネス | 出力されたパス | スクリプトの実在 |
+| --- | --- | --- |
+| Claude Code | `--plugin-dir` で指定したディレクトリの `scripts/` | 実在した |
+| Codex CLI 0.167.1 | `plugins/cache/amatsuka-claude-plugins/gh-utility/0.5.4-dev/scripts/` | 実在した |
+| Grok Build 1.0.106 | `installed-plugins/gh-utility-<id>/scripts/` | 実在した |
+| Antigravity 1.5.25 | `config/plugins/gh-utility/scripts/` | 実在した |
+
+4つとも、スキルの本文のコマンドと `references/` の文書のコマンドの両方が、導入先の絶対パスになった。コマンドの実行までは行っていない。
+
+## Claude Code の利用者から見た挙動は変えない
 
 利用者の方針である(2026-12-08)。
 
-- Claude Code で今動いている挙動は変えない。SessionStart や SubagentStart のように他のハーネスで使えない仕組みは、Claude Code 用として残す。
-- 他のハーネスで同じ目的を果たす手段は、そのハーネス限定の設計として別に足す。
-- 既存の hooks.json・`.mcp.json`・スキル本文を書き換えるときは、Claude Code での動きが変わらないことを確かめる。
+- Claude Code の利用者から見た挙動は変えない。
+- 挙動が変わらなければ、スキル本文・`hooks.json`・`.mcp.json`・スクリプトの中身は変えてよい。
+- SessionStart や SubagentStart のように他のハーネスで使えない仕組みは、Claude Code では今の働きを保つ。他のハーネスでは、同じ目的を果たす手段をそのハーネス限定の設計として足す。
+- 一部しか移植できないプラグインは、プラグインごと対象外にする。codiel と prefetch が当たる。
+- prompt-smith は全体を対象にする。評価スクリプトの `claude -p` は、各ハーネスのヘッドレス実行に置き換える。
 
-## 残りの作業の分け方
+## 残りの作業は #239 の子 Issue に分けた
 
-| 作業 | 対象 | 内容 |
-| --- | --- | --- |
-| スクリプトと参照文書の指し方の追加 | gh-utility、basic-design | 本文と `references/` にある `${CLAUDE_PLUGIN_ROOT}` は、Claude Code 用に残す。変数が無いハーネスで同じスクリプトと文書に届く指し方を加える。basic-design は `references/` も同じ変数で指している。書き方を1つ決めて gh-utility で試し、3つのハーネスでスクリプトまで届くことと、Claude Code での動きが変わらないことを確かめる。ツール名の扱いは #236 と #238 に揃える |
-| 変数を使わないスキルの導入確認 | test-driven-development、prompt-smith の本体 | 3つのハーネスでスキルが一覧に出て、`../../references/` の文書を読めることを確かめる |
-| MCP サーバーの対応 | cogni-code、jevriel、codiel の raguel-mcp | Codex CLI で変数が展開されない原因を特定し、起動の設定の形を決める。3つのハーネスでツールを呼び、`CLAUDE_PROJECT_DIR` と `CLAUDE_PLUGIN_DATA` が無いときの動きを確かめる |
-| hook の可否の判断 | metatron、native-japanese、guidepost、pitcrew、raphael、codiel の guard、prefetch の hook、webcraft の案内の注入 | Codex CLI の対話画面で信頼した後の発火、Grok Build の PreToolUse・PostToolUse・Stop の発火、Antigravity の SessionStart・PreToolUse・PostToolUse・Stop の発火を確かめる。結果から、プラグインごとに対応するハーネスと、そのハーネス限定の手段を決める。Claude Code 用の hooks.json は変えない。これらのプラグインの skills・commands・agents にある `${CLAUDE_PLUGIN_ROOT}` の扱いも、ここで決める |
-| 導入手順と対象外の記載 | README、ARCHITECTURE | ハーネスごとの導入コマンドと信頼の操作、対象外のプラグインと理由を書く。Antigravity を Git の URL から導入できるかを確かめ、できなければ Antigravity 用のマーケットプレイスの一覧を用意するかを決める |
-
-プロジェクトのスキル5件を `.agents/skills` へ移す作業は、#242 で扱う。
+| 作業 | Issue |
+| --- | --- |
+| スクリプトと参照文書の指し方の置き換え | #248(gh-utility)、#253(basic-design)、#261(prompt-smith) |
+| 変数を使わないスキルの導入確認 | #249(test-driven-development) |
+| MCP サーバーの対応 | #250(cogni-code)、#254(jevriel) |
+| hook の発火の確認 | #251 |
+| hook が本体のプラグインの対応 | #255(metatron)、#256(native-japanese)、#257(webcraft)、#258(guidepost)、#259(pitcrew)、#260(raphael) |
+| prompt-smith の評価スクリプトと agent-creator | #252、#262、#265、#266 |
+| プロジェクトのスキルの置き場 | #242 |
+| 導入手順と対象外の記載 | #263 |
 
 ## 使ったコマンド
 
