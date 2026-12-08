@@ -66,6 +66,11 @@
       "description": "TypeSafe AI の判断モデル Jev を MCP で呼び、分類・採点・命題の検証・操作の安全性判定と、ブラウザや API の目的駆動の動作確認を行う"
     },
     {
+      "name": "cogni-code",
+      "source": "./plugins/cogni-code",
+      "description": "プラグイン1つで、PATH にある言語サーバー(LSP)に問い合わせ、診断の取得とシンボルの一括調査を行う MCP プラグイン。バックグラウンドのサブエージェントと、セッションの途中で作った worktree でも使える"
+    },
+    {
       "name": "native-japanese",
       "source": "./plugins/native-japanese",
       "description": "日本語の出力に翻訳調や決まり文句を避けて結論から書く規律をセッション開始時とサブエージェント起動時に注入し、コメントと文書は書き込んだ後に検査して直させ、AIが正しい日本語を書けるようにするプラグイン"
