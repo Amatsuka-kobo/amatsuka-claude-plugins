@@ -40655,6 +40655,10 @@ function isTooBroad(dir) {
   return resolved === parse3(resolved).root || isInside(homedir3(), resolved);
 }
 __name(isTooBroad, "isTooBroad");
+function readableDirsOf(root, allowed) {
+  return [root, ...allowed.filter((dir) => !isTooBroad(dir))];
+}
+__name(readableDirsOf, "readableDirsOf");
 function isInside(dir, parent) {
   const rel = relative2(parent, dir);
   return !rel.startsWith("..") && !isAbsolute2(rel);
@@ -40849,7 +40853,7 @@ var Context = class {
           unreadableConfigs,
           changesTracked,
           changesKnown,
-          readableDirs: [workspace.root, ...workspace.allowed]
+          readableDirs: readableDirsOf(workspace.root, workspace.allowed)
         });
       },
       {
@@ -41434,17 +41438,23 @@ var LineReader = class {
     if (real === void 0 || PSEUDO_FILESYSTEM.test(real)) return void 0;
     if (!this.mayRead(real)) {
       if (await passesLink(file2)) return void 0;
-      if (!Object.hasOwn(
-        this.doc.server.definition.extensionToLanguage,
-        path6.extname(real)
-      ))
-        return void 0;
+      if (!this.isSource(real)) return void 0;
     }
     if (this.byPath.size > MAX_FILES2) return void 0;
     let text2 = await readText(real, this.budget);
     if (text2 === void 0) return void 0;
     if (text2.charCodeAt(0) === BYTE_ORDER_MARK) text2 = text2.slice(1);
     return { lines: text2.split(/\r\n|\r|\n/), unsure: hasLineSeparators(text2) };
+  }
+  /**
+   * real が、言語サーバーの言語の拡張子か、C の系統のヘッダーの拡張子を持つか。大文字と小文字を区別しない。
+   * clangd と sourcekit-lsp は、定義の拡張子に無いヘッダー(libstdc++ の bits/vector.tcc など)の位置も返す
+   */
+  isSource(real) {
+    const ext = path6.extname(real).toLowerCase();
+    return HEADER_EXTENSIONS.has(ext) || Object.keys(this.doc.server.definition.extensionToLanguage).some(
+      (known) => known.toLowerCase() === ext
+    );
   }
   /** real が、拡張子とリンクの有無に関係なく、行を読んでよい場所にあるか */
   mayRead(real) {
@@ -41460,6 +41470,17 @@ async function passesLink(file2) {
 }
 __name(passesLink, "passesLink");
 var DEPENDENCY = /[\\/]node_modules[\\/]/;
+var HEADER_EXTENSIONS = /* @__PURE__ */ new Set([
+  ".h",
+  ".hh",
+  ".hpp",
+  ".hxx",
+  ".inc",
+  ".inl",
+  ".ipp",
+  ".tcc",
+  ".tpp"
+]);
 var PSEUDO_FILESYSTEM = /^\/(?:proc|sys|dev)(?:\/|$)/;
 async function readText(file2, budget) {
   let handle;

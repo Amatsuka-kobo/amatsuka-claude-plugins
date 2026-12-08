@@ -6,7 +6,12 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterEach, expect, test } from "vitest"
 import type { ApprovalOutcome, Asker } from "../approval.js"
 import { UnsupportedExtensionError } from "../config.js"
-import { Context, type OpenDocument, type RootsSource } from "../context.js"
+import {
+  Context,
+  type OpenDocument,
+  type RootsSource,
+  readableDirsOf
+} from "../context.js"
 import { AllCandidatesFailedError } from "../pool.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
 import { WorkspaceError } from "../workspace.js"
@@ -1876,4 +1881,13 @@ test("順番を待つ間に言語サーバーが終了した呼び出しのエ�
   expect(err).toBeInstanceOf(Error)
   expect(c.documentInfoOf(err)?.definition.name).toBe("fake")
   expect(c.documentInfoOf(err)?.file).toBe(file)
+})
+
+test("読んでよいディレクトリに、ホームディレクトリとルートとその祖先を加えない", () => {
+  const home = os.homedir()
+  const root = path.parse(home).root
+  const project = path.join(home, "src", "app")
+  expect(
+    readableDirsOf(project, [home, root, path.dirname(home), project])
+  ).toEqual([project, project])
 })

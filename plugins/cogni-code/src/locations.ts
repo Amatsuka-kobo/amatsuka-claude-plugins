@@ -205,13 +205,7 @@ export class LineReader {
       if (await passesLink(file)) return undefined
       // tsserver は、node_modules のリンクを実体のパスに直して返すので、リンクを通らない外の位置にも、リンク先が来る。
       // 外は、言語サーバーの言語の拡張子のファイルだけを読む。認証情報のファイル(~/.aws/credentials、gcloud の JSON)を読まない
-      if (
-        !Object.hasOwn(
-          this.doc.server.definition.extensionToLanguage,
-          path.extname(real)
-        )
-      )
-        return undefined
+      if (!this.isSource(real)) return undefined
     }
     if (this.byPath.size > MAX_FILES) return undefined
     let text = await readText(real, this.budget)
@@ -219,6 +213,20 @@ export class LineReader {
     // 実測では、vtsls が、ディスクから読むファイルの BOM を除いて、位置を数える
     if (text.charCodeAt(0) === BYTE_ORDER_MARK) text = text.slice(1)
     return { lines: text.split(/\r\n|\r|\n/), unsure: hasLineSeparators(text) }
+  }
+
+  /**
+   * real が、言語サーバーの言語の拡張子か、C の系統のヘッダーの拡張子を持つか。大文字と小文字を区別しない。
+   * clangd と sourcekit-lsp は、定義の拡張子に無いヘッダー(libstdc++ の bits/vector.tcc など)の位置も返す
+   */
+  private isSource(real: string): boolean {
+    const ext = path.extname(real).toLowerCase()
+    return (
+      HEADER_EXTENSIONS.has(ext) ||
+      Object.keys(this.doc.server.definition.extensionToLanguage).some(
+        (known) => known.toLowerCase() === ext
+      )
+    )
   }
 
   /** real が、拡張子とリンクの有無に関係なく、行を読んでよい場所にあるか */
@@ -247,6 +255,19 @@ async function passesLink(file: string): Promise<boolean> {
  * npm で全体に入れた typescript など、リンクを通って届く型定義も node_modules の中にある
  */
 const DEPENDENCY = /[\\/]node_modules[\\/]/
+
+/** C の系統のヘッダーと、ヘッダーから読み込む実装の拡張子 */
+const HEADER_EXTENSIONS = new Set([
+  ".h",
+  ".hh",
+  ".hpp",
+  ".hxx",
+  ".inc",
+  ".inl",
+  ".ipp",
+  ".tcc",
+  ".tpp"
+])
 
 /** OS が、プロセスや機器の状態を見せるために置くファイルの場所 */
 const PSEUDO_FILESYSTEM = /^\/(?:proc|sys|dev)(?:\/|$)/

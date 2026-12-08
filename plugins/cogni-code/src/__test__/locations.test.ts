@@ -275,6 +275,23 @@ describe("locationLines", () => {
     }
   })
 
+  test("ワークスペースの外の、言語の拡張子と C の系統のヘッダーの拡張子は、大文字と小文字を区別せずに読む", async () => {
+    const { reader } = open("x")
+    const outside = mkdir()
+    const read = ["lib.ts", "LIB.PY", "vector.tcc", "x.hh", "x.inl"]
+    for (const name of [...read, "lib.json"])
+      fs.writeFileSync(path.join(outside, name), "line")
+    for (const name of read)
+      expect(
+        (await reader.read(uriOf(path.join(outside, name)))).lines,
+        name
+      ).toEqual(["line"])
+    // 同じディレクトリでも、言語の拡張子でないファイルは読まない
+    expect(
+      (await reader.read(uriOf(path.join(outside, "lib.json")))).lines
+    ).toBeUndefined()
+  })
+
   test.skipIf(!CASE_INSENSITIVE)(
     "リンクを通らないワークスペースの外のファイルは、大文字と小文字が違う URI でも行を読む",
     async () => {
