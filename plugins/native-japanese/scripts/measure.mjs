@@ -321,7 +321,9 @@ function htmlBlocks(text) {
   return blocks;
 }
 function isDisciplineFile(src) {
-  return /(^|[\\/])skills[\\/]japanese-writing[\\/]SKILL\.md$/.test(src.path);
+  return /(^|[\\/])native-japanese([\\/][^\\/]+)?[\\/]references[\\/]discipline\.md$/.test(
+    src.path
+  );
 }
 function hasIgnoreMarker(src) {
   const lang = langOf(src);
@@ -655,6 +657,12 @@ function avoidRules(discipline) {
   return rules2;
 }
 var LITERAL_EXCEPTIONS = {
+  \u51FA\u8377: {
+    // 製品の出荷と区別するため、ソフトウェアの変更を表す語が同じ文の少し前にあるときだけ拾う。
+    // 間に製品や荷を表す語が入る文(変更を反映した製品を出荷する)は拾わない
+    before: "(?<=(?:\u5909\u66F4|\u6A5F\u80FD|\u4FEE\u6B63|\u5DEE\u5206|\u30B3\u30FC\u30C9|\u5B9F\u88C5|\u30D1\u30C3\u30C1|PR|\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8|\u30B3\u30DF\u30C3\u30C8)[\u3092\u306E\u306F\u3082](?:(?!\u88FD\u54C1|\u5546\u54C1|\u90E8\u54C1|\u5728\u5EAB|\u8377\u7269)[^\u3002\\n]){0,8})",
+    note: "\u88FD\u54C1\u3092\u5DE5\u5834\u3084\u5009\u5EAB\u304B\u3089\u51FA\u3059\u610F\u5473\u306A\u3089\u3001\u305D\u306E\u307E\u307E\u6B8B\u3059"
+  },
   \u6839: {
     before: "(?<!\u6728\u306E)",
     after: "(?!\u3063\u3053|\u3092\u5F35|\u3092\u4E0B\u308D|\u304C\u6DF1|\u3053\u305D\u304E|\u3056|\u306B\u6301|\u3082\u8449\u3082|\u3065)"
@@ -691,6 +699,7 @@ function literalRules(discipline) {
   if (avoidIndex === -1 || useIndex === -1) return [];
   const rules2 = /* @__PURE__ */ new Map();
   const uses = /* @__PURE__ */ new Map();
+  const notes = /* @__PURE__ */ new Map();
   for (const line of lines.slice(headerIndex + 1)) {
     if (!line.startsWith("|")) break;
     const cells = line.split("|").map((cell) => cell.trim());
@@ -707,11 +716,13 @@ function literalRules(discipline) {
       if (prior) prior.push(used);
       else uses.set(id, [used]);
       if (!rules2.has(id)) rules2.set(id, literalRule(id, word));
+      const note = LITERAL_EXCEPTIONS[word]?.note;
+      if (note) notes.set(id, `\u3002${note}`);
     }
   }
   return [...rules2.values()].map((rule) => ({
     ...rule,
-    advice: `\u300C\u4F7F\u3046\u8A33\u300D\u306E\u5217\u306E\u300C${(uses.get(rule.id) ?? []).join(" / ")}\u300D\u3092\u53C2\u8003\u306B\u3001\u6587\u8108\u306B\u5408\u3046\u8A9E\u3067\u66F8\u304F`
+    advice: `\u300C\u4F7F\u3046\u8A33\u300D\u306E\u5217\u306E\u300C${(uses.get(rule.id) ?? []).join(" / ")}\u300D\u3092\u53C2\u8003\u306B\u3001\u6587\u8108\u306B\u5408\u3046\u8A9E\u3067\u66F8\u304F${notes.get(rule.id) ?? ""}`
   }));
 }
 function buildRules(discipline) {
@@ -1061,7 +1072,7 @@ if (values.since !== void 0 && values.transcripts === void 0)
   fail("--since \u306F --transcripts \u3068\u4E00\u7DD2\u306B\u4F7F\u3046");
 var rules = buildRules(
   fs2.readFileSync(
-    new URL("../skills/japanese-writing/SKILL.md", import.meta.url),
+    new URL("../references/discipline.md", import.meta.url),
     "utf8"
   )
 );

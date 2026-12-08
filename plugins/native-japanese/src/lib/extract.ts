@@ -378,10 +378,14 @@ function htmlBlocks(text: string): Block[] {
   return blocks
 }
 
-// 規律の本文である skills/japanese-writing/SKILL.md は、避ける語や翻訳調の例を載せるため検査しない。
-// 導入先のパス(…/native-japanese/<バージョン>/skills/…)でも真になるよう、末尾で判定する
+// 規律の本文である references/discipline.md は、避ける語や翻訳調の例を載せるため検査しない。
+// 開発リポジトリのパス(…/native-japanese/references/…)と導入先のパス
+// (…/native-japanese/<バージョン>/references/…)だけを真にする。
+// 利用者のプロジェクトにある同名のファイルは検査する
 export function isDisciplineFile(src: Source): boolean {
-  return /(^|[\\/])skills[\\/]japanese-writing[\\/]SKILL\.md$/.test(src.path)
+  return /(^|[\\/])native-japanese([\\/][^\\/]+)?[\\/]references[\\/]discipline\.md$/.test(
+    src.path
+  )
 }
 
 export function hasIgnoreMarker(src: Source): boolean {

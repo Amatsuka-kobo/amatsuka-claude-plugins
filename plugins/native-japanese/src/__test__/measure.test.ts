@@ -161,7 +161,7 @@ test("--git で先頭に目印を持つファイルを数えない", () => {
   expect(r.violations).toBe(2)
 })
 
-test("--git で skills/japanese-writing/SKILL.md を数えない", () => {
+test("--git で native-japanese/references/discipline.md を数えない", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "native-japanese-skill-"))
   try {
     const g = (...args: string[]) =>
@@ -174,11 +174,10 @@ test("--git で skills/japanese-writing/SKILL.md を数えない", () => {
     fs.writeFileSync(path.join(dir, "a.md"), "空\n")
     g("add", ".")
     g("commit", "-q", "-m", "1")
-    fs.mkdirSync(path.join(dir, "skills", "japanese-writing"), {
-      recursive: true
-    })
+    const own = path.join(dir, "native-japanese", "references")
+    fs.mkdirSync(own, { recursive: true })
     fs.writeFileSync(
-      path.join(dir, "skills", "japanese-writing", "SKILL.md"),
+      path.join(own, "discipline.md"),
       "新しい行で、ことが可能だ。\n"
     )
     g("add", "-A")
@@ -192,7 +191,7 @@ test("--git で skills/japanese-writing/SKILL.md を数えない", () => {
   }
 })
 
-test("--transcripts で skills/japanese-writing/SKILL.md への書き込みを数えない", () => {
+test("--transcripts で native-japanese/references/discipline.md への書き込みを数えない", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "native-japanese-skill-"))
   try {
     const rec = (file: string) =>
@@ -215,7 +214,7 @@ test("--transcripts で skills/japanese-writing/SKILL.md への書き込みを�
       })
     fs.writeFileSync(
       path.join(dir, "s.jsonl"),
-      `${rec("/r/skills/japanese-writing/SKILL.md")}\n`
+      `${rec("/r/native-japanese/references/discipline.md")}\n`
     )
     const r = measure(["--transcripts", dir])
     expect(r.examples).toEqual({})
@@ -224,7 +223,7 @@ test("--transcripts で skills/japanese-writing/SKILL.md への書き込みを�
     // 対照: 別のパスなら数える
     fs.writeFileSync(
       path.join(dir, "s.jsonl"),
-      `${rec("/r/skills/other/SKILL.md")}\n`
+      `${rec("/r/references/discipline.md")}\n`
     )
     expect(measure(["--transcripts", dir]).violations).toBe(1)
   } finally {
