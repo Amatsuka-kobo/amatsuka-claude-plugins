@@ -5,5 +5,4 @@ argument-hint: "[<Issue番号> | <intentパス>](省略時は聞き取りから�
 
 引数: $ARGUMENTS
 
-codiel プラグインの orchestrating-runs スキルを Skill ツールで起動して読み、その内容に従って
-run を開始(未完了の run があれば再開)してください。
+codiel プラグインの `orchestrating-runs` スキルを Skill ツールで起動して読み、その手順に従って run を開始(未完了の run があれば再開)する。
