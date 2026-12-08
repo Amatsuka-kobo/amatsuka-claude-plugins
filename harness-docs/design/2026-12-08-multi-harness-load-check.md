@@ -239,6 +239,28 @@ cogni-code の `symbols` を、リポジトリの TypeScript のファイルに�
 - Antigravity は、外を指す symlink を含むディレクトリを導入できない。pnpm の `node_modules` があるローカルのディレクトリからは導入に失敗したので、`node_modules` を除いたコピーから導入した。
 - Codex CLI は、検証用のツールの呼び出しをヘッドレス実行で拒否したが、cogni-code のツールは通した。cogni-code のツールは読み取り専用と宣言している。
 
+### jevriel に当てた結果
+
+#254 で、同じ形を jevriel に当てた。追加で分かったことは次のとおりである。
+
+- Codex CLI は、MCP サーバーへ環境変数を9個しか渡さない。`HOME`・`PATH`・`USER`・`LANG`・`SHELL` は渡り、利用者が設定した API キーは渡らない。
+- `.mcp.json` に `"env_vars": ["TYPESAFE_API_KEY"]` と書くと、Codex CLI はその変数を渡す。`"env": {"X": "${X}"}` の形は、文字列のまま渡る。
+- Claude Code と Grok Build は `env_vars` を無視し、すべての環境変数を渡す。Antigravity は導入時に `env_vars` を落とし、すべての環境変数を渡す。
+- jevriel は、プロジェクトのディレクトリを起動時に1回だけ決めていた。ツールの呼び出しごとに決める形に変え、`CLAUDE_PROJECT_DIR`、`roots/list` の最初のディレクトリ、Codex の `sandboxCwd`、作業ディレクトリの順に使う。
+- Codex CLI は、jevriel のツールの呼び出しをヘッドレス実行で拒否した。cogni-code のツールは通した。cogni-code は読み取り専用と宣言していて、jevriel は宣言していない。
+- `judging` スキルの `allowed-tools` は、Claude Code が付ける名前と違っていて、許可が効いていなかった。`mcp__plugin_jevriel_jevriel__*` に直した。直すかどうかは利用者が選んだ(2026-12-08)。
+
+`api_list_operations` を、相対パスの OpenAPI 定義に対して呼んだ。外部の API は呼んでいない。
+
+| ハーネス | `judging` スキル | 見えたツール | 呼び出し |
+| --- | --- | --- | --- |
+| Claude Code | 読めた | 11 | 結果が返った |
+| Codex CLI | 読めた | 11 | `-c` で渡した実行で結果が返った |
+| Grok Build | 読めた | 11 | 結果が返った |
+| Antigravity | 読めた | 11 | 結果が返った |
+
+- Jev を呼ぶツールは、どのハーネスでも確かめていない。API キーが Codex CLI のサーバーに届くことは、検証用のサーバーで確かめた。
+
 ## hook は4つのハーネスで発火するが、注入が届くのは Claude Code・Codex CLI・Antigravity である
 
 #251 の結果である。8つのイベントに hook を宣言した検証用のプラグインで確かめた。hook は標準入力・作業ディレクトリ・環境変数を記録し、イベントごとに合言葉を返す。モデルに合言葉を答えさせて、出力が届いたかを判定した。確認点3の【要確認】は、この結果で解消した。

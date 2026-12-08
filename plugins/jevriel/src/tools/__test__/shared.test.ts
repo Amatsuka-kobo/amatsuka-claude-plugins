@@ -1,6 +1,7 @@
 import { RateLimitError } from "@typesafe-ai/sdk"
 import { describe, expect, it } from "vitest"
 import {
+  clientProjectDir,
   createToolDeps,
   errorResponse,
   evidenceSchema,
@@ -8,8 +9,10 @@ import {
   nameSchema,
   notConfiguredResponse,
   resolveProjectDir,
+  scopeProjectDir,
   thresholdsSchema,
-  toResponse
+  toResponse,
+  withProjectDir
 } from "../shared.js"
 
 function resultOf(response: {
@@ -107,5 +110,111 @@ describe("resolveProjectDir", () => {
     expect(deps.httpFetch).toBe(fetch)
     expect(deps.now()).toBeInstanceOf(Date)
     expect(typeof deps.jev).toBe("function")
+  })
+})
+
+describe("clientProjectDir", () => {
+  const base = {
+    env: {},
+    clientName: undefined,
+    rootsSupported: false,
+    listRoots: async (): Promise<string[]> => {
+      throw new Error("roots/list を呼ばない")
+    },
+    meta: undefined
+  }
+  const sandbox = (uri: unknown) => ({
+    "codex/sandbox-state": { sandboxCwd: uri }
+  })
+
+  it("CLAUDE_PROJECT_DIR があれば、クライアントから決めない", async () => {
+    expect(
+      await clientProjectDir({
+        ...base,
+        env: { CLAUDE_PROJECT_DIR: "/project" },
+        rootsSupported: true,
+        listRoots: async () => ["file:///root"]
+      })
+    ).toBeUndefined()
+  })
+
+  it("roots を宣言するクライアントでは、最初の file: の root を使う", async () => {
+    expect(
+      await clientProjectDir({
+        ...base,
+        rootsSupported: true,
+        listRoots: async () => [
+          "https://example.com/x",
+          "file:///root",
+          "file:///other"
+        ]
+      })
+    ).toBe("/root")
+    // 失敗と空の一覧は、起動時の値に任せる
+    expect(
+      await clientProjectDir({ ...base, rootsSupported: true })
+    ).toBeUndefined()
+    expect(
+      await clientProjectDir({
+        ...base,
+        rootsSupported: true,
+        listRoots: async () => []
+      })
+    ).toBeUndefined()
+  })
+
+  it("Codex では、呼び出しに付くサンドボックスの作業ディレクトリを使う", async () => {
+    const codex = { ...base, clientName: "codex-mcp-client" }
+    expect(
+      await clientProjectDir({ ...codex, meta: sandbox("file:///work") })
+    ).toBe("/work")
+    for (const meta of [
+      undefined,
+      sandbox("file://remote/share"),
+      sandbox("/not-a-url"),
+      sandbox(1),
+      { "codex/sandbox-state": "x" }
+    ])
+      expect(await clientProjectDir({ ...codex, meta })).toBeUndefined()
+  })
+
+  it("Codex 以外のクライアントでは、_meta を使わない", async () => {
+    expect(
+      await clientProjectDir({
+        ...base,
+        clientName: "grok-shell-jevriel",
+        meta: sandbox("file:///work")
+      })
+    ).toBeUndefined()
+  })
+})
+
+describe("scopeProjectDir", () => {
+  it("登録したツールの中では、呼び出しごとに決めたディレクトリが deps.projectDir になる", async () => {
+    type Callback = (args: unknown, extra: unknown) => Promise<unknown>
+    const callbacks: Callback[] = []
+    const server = {
+      registerTool(_name: string, _config: unknown, cb: Callback) {
+        callbacks.push(cb)
+      }
+    }
+    const deps = createToolDeps({ CLAUDE_PROJECT_DIR: "/static" })
+    // スプレッドで写した後に当て直した deps も、呼び出しごとの値を読む
+    const copied = withProjectDir({ ...deps }, () => deps.projectDir)
+    scopeProjectDir(server as never, async (meta) =>
+      typeof meta?.dir === "string" ? meta.dir : undefined
+    )
+    server.registerTool("probe", {}, async () => [
+      deps.projectDir,
+      copied.projectDir
+    ])
+
+    expect(await callbacks[0]({}, { _meta: { dir: "/dynamic" } })).toEqual([
+      "/dynamic",
+      "/dynamic"
+    ])
+    // 決まらない呼び出しと、ツールの外では、起動時の値を使う
+    expect(await callbacks[0]({}, {})).toEqual(["/static", "/static"])
+    expect(deps.projectDir).toBe("/static")
   })
 })

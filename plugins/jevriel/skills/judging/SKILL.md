@@ -2,17 +2,17 @@
 name: judging
 description: 分類・採点・優先度付け・合否確認、主張の根拠確認、操作の安全性判定、ブラウザや API の動作確認を行うときに必ず使う。文章の生成・要約・翻訳・画像の判定には使わない。
 allowed-tools:
-  - mcp__jevriel__jev_ask
-  - mcp__jevriel__classify_items
-  - mcp__jevriel__rank_items
-  - mcp__jevriel__check_claims
-  - mcp__jevriel__assess_action
-  - mcp__jevriel__api_check
-  - mcp__jevriel__api_run_goal
-  - mcp__jevriel__api_list_operations
-  - mcp__jevriel__browser_setup
-  - mcp__jevriel__browser_check
-  - mcp__jevriel__browser_run_goal
+  - mcp__plugin_jevriel_jevriel__jev_ask
+  - mcp__plugin_jevriel_jevriel__classify_items
+  - mcp__plugin_jevriel_jevriel__rank_items
+  - mcp__plugin_jevriel_jevriel__check_claims
+  - mcp__plugin_jevriel_jevriel__assess_action
+  - mcp__plugin_jevriel_jevriel__api_check
+  - mcp__plugin_jevriel_jevriel__api_run_goal
+  - mcp__plugin_jevriel_jevriel__api_list_operations
+  - mcp__plugin_jevriel_jevriel__browser_setup
+  - mcp__plugin_jevriel_jevriel__browser_check
+  - mcp__plugin_jevriel_jevriel__browser_run_goal
 ---
 
 # 判断と動作確認
