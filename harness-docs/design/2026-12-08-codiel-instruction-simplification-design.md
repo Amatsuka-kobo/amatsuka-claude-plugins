@@ -48,8 +48,17 @@ Story を起票した 2026-11-18 から、次が変わった。
 - Sonnet でも指示が無ければ取る進め方の手順を削り、目的・成果物・完了の条件で書き直す。例は、ファイルを読んでから直す、言い換えの念押し、自明な確認の列挙である。付録 F の読む順番と観点の選び方は削らない。
 - 同じ規則が複数のファイルにあるときは、正本の1か所だけに残し、他は正本への参照にする。正本の決め方は §5 にある。
 - 根拠・経緯・出典・実測値は本文から削る。`docs/DESIGN.md` に同じ内容が無いものは、削った文を報告に挙げる。DESIGN.md への追記はオーケストレーターが行う。
-- 自己チェックの項目のうち、Raguel のゲートや後のフェーズのレビューが同じことを確かめるものを削る。
+- 自己チェックのうち、「即答できるか確かめる」のような自問の段落は削る。Raguel のルール層が検査するのは、サイズ・秘密情報・保護パス・Step の見出しの数・破壊的な操作・代替案や切り戻しの語の有無だけである。この範囲に入らない入出力の網羅の条件(未確定事項を論点にすること、変更対象と機能単位を漏らさないこと)は、成果物の完了の条件として1文で残す。
 - 付録 B で「本文から削ってよい」とした操作の禁止を削る。hook やスクリプトが拒否し、拒否のメッセージで次に取る行動が分かるものである。1つの行に残す部分があるときは、その部分だけを残す。
+- `codiel-state`・hook・Raguel の内部の実装や監査記録の説明のうち、エージェントが渡す引数や分岐を変えない記述を削る。例は `findActiveRun` の前提、`SKIPPABLE` の配列の仕様、監査ログの構造である。
+- `<plugin-root>` の解決の規約は、コマンドから直接起動される `orchestrating-runs`・`initializing-harness`・`running-regression-tests` にだけ残し、run の中で追加で読むスキルからは削る。
+- 成果物の質と裁量を狭めている細則は、本来の制約に置き換える。
+  - `writing-design-docs` が常に求める最低2案の比較は、分岐がある箇所で比較の根拠を書く条件に改める。
+  - `scripting-tests` の実装コードを読むことの一律の禁止は、既存の型と規約を確かめるために読んでよいと改める。変える期待値を今の実装に合わせないという制約は残す。
+  - 中身が「〜に注意する」だけで行動を変えない観点ファイル(例: `implementing/references/backend.md`)は、具体化するか廃止してよい。廃止したときは、OR が観点ファイルを選ぶ規則に、ファイルが無い観点は渡さないことを書く。
+  - `scripting-tests` の2段階の整理は、変更してはいけない対象・整理だけの別コミット・前後で同じ結果になることの確かめ、の3つの制約を保てば1つの手順に統合してよい。
+
+`orchestrating-runs`(53KB)と `raguel-gating`(22KB)は run の間ずっと読まれ、compaction の後には全文を読み直す。この2つは、まれな分岐を同じスキルの `references/` へ新しいファイルとして切り出してよい(K4)。切り出す候補は、`stop` の後片付け、委譲先が決めずに返したときの手順、ASK・degraded・STOP の詳細な手順である。OR のフェーズ進行表は、各 `phase-*.md` と参照スキルにある入出力を再掲しているので、フェーズ名・参照先・ゲートの種類の骨格に絞ってよい。
 
 ### 3.2 残すもの
 
@@ -61,8 +70,10 @@ Story を起票した 2026-11-18 から、次が変わった。
 
 - 「〜しない」「〜だけ」で書いた絶対の規則は、範囲と条件を添えて書き直す。条件を書けば理由が要らないときは理由を書かない。
 - Sonnet は指示を字義どおりに読み、書かれていない項目へ一般化しないので、契約と条件は省略せずに明示する。暗黙の前提に頼る文は残さない。
-- native-japanese の規律(`plugins/native-japanese/references/discipline.md`)と prompt-smith の規律(`plugins/prompt-smith/skills/prompt-smith/SKILL.md`)に従う。
-- frontmatter の `name` と `description` は変えない。
+- native-japanese の規律(`plugins/native-japanese/references/discipline.md`)と prompt-smith の規律(`plugins/prompt-smith/skills/prompt-smith/SKILL.md`)に従う。ぶつかったときは、付録の契約、prompt-smith、native-japanese の順に優先する。
+- native-japanese のうち会話と報告に向けた項目は、指示書には当てない。当てないのは、既存の文書の用語を普段の語に置き換えて初出に原文を添えること、見出しに結論を入れること、くだけた形の3つである。codiel の用語(持続層・派生文・持ち越しなど)はそのまま使う。
+- 半角の数字の前後の空白は詰める。付録の契約にある文字列(`src/hooks/stop-guard.ts` が引く「手順 5 の (6)」など)は除く。
+- frontmatter はすべてのキー(`name`・`description`・`argument-hint` など)を変えない。
 
 ### 3.4 書き換えのついでに直す食い違い
 
@@ -71,9 +82,11 @@ Story を起票した 2026-11-18 から、次が変わった。
 - `mark-ask` が受け付けるフェーズの記述(OR:289)が実装より狭い。実装は `in_progress` と `awaiting_human` のフェーズ、`pending` の finalize を受け付ける(`src/codiel-state.ts:1265-1285`)。
 - `fixing-review-findings` と `filing-followup-issues` が「[12] fix-loop」「[13] triage」と番号で引くが、フェーズ進行表に番号は無い。
 - `initializing-harness` の Red Flags が、本文に無い metatron の検出手順を前提にしている。HARD-GATE と Red Flags のセクションを置かない決定(§1)に合わせて直す。
-- 付録 D の「参照先が今は無い行」。参照先を作るか、参照する側を直す。参照する側が `docs/` にあるときはオーケストレーターが直す。
-
-ドメイン境界の記述(OR §4 の「implement / test-loop / fix-loop の3フェーズ」)は変えない。guard-write は5つのフェーズで検査するが、`set-domain` を呼ぶのはこの3フェーズだけなので、本文は実際の動きに合っている。
+- 付録 D の「参照先が今は無い行」は、参照先を新しく作らず、参照する側を直す。`docs/` の2件はオーケストレーターが直す。`capturing-intent/references/entry-branches.md:23` は、G2 で `intent-format.md` の「本文のセクション」を指すように直す。
+- 他プラグインの名指しが残っている。`initializing-harness/SKILL.md:188` の `jevriel` と、`syncing-intents/references/design-docs.md` などの `basic-design` である。プラグイン名を書かず、`TYPESAFE_API_KEY` の設定の仕方や `basicDesignDir` の下の成果物の形式(`.drawio`・`.html`・`.md`)で書く。
+- ドメイン境界の記述(OR §4 の「implement / test-loop / fix-loop の3フェーズ」)は、`set-domain` を呼ぶ単位に合わせる。carry-over の所見の修正も `phase-carry-over.md:12` で §4 に従って `set-domain` を呼ぶので、carry-over を加えた4つにする。test-code は加えない。
+- triage の local モードと finalize のコミットに件名の形の指定が無い。付録 A14 の形を書く。
+- carry-over の STOP の選択肢が、`phase-carry-over.md` では「stop」、RG:186 では「止める」と食い違っている。「止める」に揃える。
 
 ## 4. 契約の一覧は付録に置き、書き換えの前後で突き合わせる
 
@@ -104,7 +117,11 @@ G1 を先に改修する。G1 は委譲先が読む本文で、K3 によりオ�
 
 - 委譲先のスキルとオーケストレーターの手順に同じ規則があるときは、委譲先のスキルを正本にする(K3)。
 - 共有の `references/*.md`(書式・GitHub への書き方・E2E のレポート)の内容は、その共有のファイルを正本にする。G1 では共有のファイルへ参照を向けるだけにし、内容を共有のファイルへ移さない。
-- `commands/test.md` は `running-regression-tests` と同じ規則を二重に持つので、`running-regression-tests` を正本にする。
+- G1 の13スキルのうち8つ(`facilitating-design-discussions`・`fixing-review-findings`・`filing-followup-issues`・`syncing-intents`・`writing-dev-plans`・`running-regression-tests` など)はオーケストレーター自身も読む。これらと G2 の `phase-*.md` が同じ手順を持つときは、フェーズの中の判断・作業・書式を G1 のスキルを正本にし、state の遷移・待ちと worktree の管理・ゲートの回数を G2 を正本にする。
+- G1 では、G2 にすでにある記述だけを G2 への参照に置き換える。G1 を正本とする重複は、G2 の改修で `phase-*.md` から削る。G1 を先に削って G2 に無い細則が一時的に欠けることがないようにする。
+- 委譲先が読む `scripting-tests` から `delegation-env.md` への参照(`scripting-tests/SKILL.md:16`)は、G1 で外し、必要な条件をスキルの中に書く。
+- `commands/test.md` は `running-regression-tests` と同じ規則を二重に持つので、`running-regression-tests` を正本にする。`commands/test.md` にだけある規則(起動時に `outcome-sync.md` を実行すること、`tests` が無いときの動き、日時の形式)は、G1 で `running-regression-tests` へ移す。
+- `skills/initializing-harness/config.example.json` は書き換えの対象外のデータである。
 
 `references/intent-format.md` は書式の契約である。見出し・キー・マーカー・表の列は付録 A18 のとおり変えず、G2 では文章の書き方だけを直す。書式の追随は `plugins/codiel/docs/format-change-checklist.md` に従う。同じチェックリストは、`references/github-writing*.md` と `references/readable-writing.md` の執筆の規則を gh-utility の `references/github-issue-common.md` と揃えるよう求めている。G2 でこれらの規則の中身を変えたときは、オーケストレーターが gh-utility を追随させる。
 
@@ -115,32 +132,34 @@ G1 を先に改修する。G1 は委譲先が読む本文で、K3 によりオ�
 ## 6. 1つのグループは「方針のレビュー → 書き換え → 突き合わせ → 前後比較 → PR」で進める
 
 1. Gemini がこの設計書をレビューし、改善点を出す。オーケストレーターが採否を決め、この設計書を直す。G1 の前に1回だけ行う。
-2. Gemini が、そのグループのファイルを書き換える。書き込んでよいのはそのグループの対象ファイルだけで、コミットはしない。判断に迷う点と、付録と食い違う点は、Orca の `ask` でオーケストレーターに問い合わせる。
+2. Gemini が、そのグループのファイルを書き換える。書き込んでよいのはそのグループの対象ファイルと、報告のファイル(作業場所の直下の `gemini-<グループ>-report.md`)だけで、コミットはしない。`docs/DESIGN.md` と実装は読んでよい。書き終えたら、付録の文字列を grep で自分で突き合わせ、`pnpm run test` を通す。判断に迷う点と付録と食い違う点は、報告のファイルに書いて作業を止める。報告のファイルには、変えたファイル、削って DESIGN.md へ移すべき文の一覧、自分で突き合わせた結果を書く。Orca の `send` と `ask` は、Gemini の環境で許可の確認に止まるので使わない。
 3. オーケストレーターが付録と突き合わせ(§4)、`pnpm run lint`・`pnpm run typecheck`・`pnpm run test` を通す。差分のレビューを委譲し、指摘の採否を決める。
 4. グループの変更をコミットし、codiel-ab で前後を比べる。G1 の改修前は 59e4b9a8、G2 の改修前は G1 をマージした後の dev のコミットである。
 5. §7 の受け入れ基準を満たしたら、Subtask ごとに1つの PR を dev へ作り、レビューのループを回す。満たさないときは、違反や拒否が出た場面を run の記録で探す。その場面で読んでいたファイルの文面を直すか元に戻し、採り直す。
 
-G1 の比較には、修正の経路を通す題材を加える。題材は、codiel-ab の題材のリポジトリ(`~/codiel-cost-bench`)に intent を1つ足したコミットである。intent には、テストが一度落ちる要求と、レビューで high の所見が出る設計上の誤りを含める。このコミットを `--start` と `--intent` で渡す。この題材は Sonnet の前後2本だけを回す。修正の経路を通らなかったときは、通らなかったことを報告に書き、採り直さない。
+G1 の比較には、修正の経路を通す題材を加える。題材は、codiel-ab の題材のリポジトリ(`~/codiel-cost-bench`)に intent を1つ足したコミットである。intent には、テストが一度落ちる要求と、レビューで high の所見が出る設計上の誤りを含める。このコミットを `--start` と `--intent` で渡す。この題材は Sonnet の前後2本だけを回す。修正の経路を通らなかったときは、通らなかったことを報告に書き、採り直さない。改修前が仕込んだ誤りを見つけたのに改修後が見逃したときは、退行として扱う(§7)。
 
 G2 の比較では、G1 の後のコミットでぶれの基準を採り直さない。codiel-ab の規則は採り直しを求めるが、S6 により合否にぶれの基準を使わないので、本数(S5)を優先する。
 
-付録の契約のうち書式に関わるものは、codiel-ab の `contracts.json` に検査として追加する。追加の候補は、`review-<m>.md` の所見の見出し、`agenda.md` と `discussion.md` の見出し、回帰レポートの見出し、`steps/intent-sync/report.md` の行キーである。検査を足したら、ぶれの基準と前の比較の out に `report` をかけ直してから比べる。
+付録の契約のうち書式に関わるものは、codiel-ab の `contracts.json` に検査として追加する。追加の候補は、`review-<m>.md` の所見の見出し、`agenda.md` と `discussion.md` の見出し、回帰レポートの見出し、`steps/intent-sync/report.md` の行キーである。論点・所見が無い run と、取り込む領域が無い run も正常なので、正規表現には「論点なし」「所見なし」や行が無い場合を含める。検査を足したら、ぶれの基準と前の比較の out に `report` をかけ直してから比べる。
 
 ## 7. 合否は完走と契約で決め、質とコストは参考値で読む
 
 各条件1回の比較では、同じコミット同士でも合計トークンが -34%〜+24% 揺れ、質の判定は1観点で最大2の差しか出ない(台帳の 2026-12-01・2026-12-05 のぶれの基準)。このため、ぶれに埋もれる指標を合否に使わない。
 
-合否は次の3つで決める。
+合否は次の5つで決める。
 
 | 項目 | 合格の条件 |
 | --- | --- |
+| 受け入れ基準 | 改修後の run の成果物が、intent の受け入れ基準のうち改修前の run が満たした項目を満たす。オーケストレーターが intent と成果物を読み比べて判定する |
+| 仕込んだ誤り | G1 の誤りを仕込んだ題材で、改修前が見つけた誤りを改修後も見つける。改修前も見つけなかったときは、この項目から外す |
 | 完走 | Sonnet と Opus の両方で、改修後の run が finalize まで完走する。規則に無い質問が出たら、代理回答の規則を足して採り直す |
 | 契約 | §4 の突き合わせで契約が欠けていない。`contracts.json` の検査で、改修後の run に改修前に無かった種類の違反が出ない |
 | 拒否された操作 | hook に拒否または確認を求められた操作と、`codiel-state`・Raguel の入力の誤りで失敗した呼び出しが、改修前の同じモデルの run より増えない。回数は run の記録(`stream.jsonl`)から数える。増えたときは、削った規律との対応を調べて報告する |
 
 次は参考値として報告し、合否には使わない。
 
-- 成果物の質。改修後を伏せた質の判定の結果と、オーケストレーターが前後の成果物(design.md・dev-plan.md・cases.md・コード・review の所見)を読み比べた所見を並べる。改修後の方が良くなった点と悪くなった点を、成果物の箇所を示して書く。
+- 成果物の質。改修後を伏せた質の判定の結果と、オーケストレーターが前後の成果物(design.md・dev-plan.md・cases.md・コード・review の所見)を読み比べた所見を並べる。質の判定(`judge.md`)は review の所見を入力に含めないので、誤りを仕込んだ題材の `review-1.md` は必ず読み比べる。改修後の方が良くなった点と悪くなった点を、成果物の箇所を示して書く。
 - コスト。合計トークンと1ターンのコンテキストの中央値を、ぶれの基準の幅と並べて示す。
 - Raguel の ASK と、critical・high の所見の件数。
 
@@ -151,7 +170,7 @@ G2 の比較では、G1 の後のコミットでぶれの基準を採り直さ�
 - フェーズの追加・削除・順序の変更、Raguel のルールと hook の検査の変更。
 - 拒否のメッセージを改良して本文の規則をさらに削ること。hook の変更が要るので、別の Issue にする。
 - codiel 1.2・2.0 の設計書にある改修。
-- スキルの frontmatter の `name`・`description` の変更。
+- スキルとコマンドの frontmatter の変更。
 - Fable のオーケストレーターと GPT 系の作業者での確認(S7)。
 
 | 案 | 採らない理由 |
@@ -161,4 +180,5 @@ G2 の比較では、G1 の後のコミットでぶれの基準を採り直さ�
 | hook が拒否する操作の禁止をすべて本文から削る | 確認を求めるだけの hook は次に取る行動を返さず、強制が本文より狭い規則もある(付録 B) |
 | 各条件を3回にして、質とコストを合否に使う | 約36本、3.6億〜7.2億トークンかかる。ユーザーが回数を増やさないと決めた(S5) |
 | 13スキルを1本ずつ改修して前後を比べる | 本数が S5 に収まらない |
-| OR §4 のドメイン境界の記述を、guard-write の検査に合わせて5フェーズにする | `set-domain` を呼ぶのは3フェーズだけで、本文は実際の動きに合っている。5フェーズと書くと carry-over と test-code で `set-domain` が呼ばれ、run の動きが変わる |
+| OR §4 のドメイン境界の記述を、guard-write の検査に合わせて5フェーズにする | `set-domain` を呼ぶのは carry-over を含む4フェーズで、test-code は呼ばない。5フェーズと書くと test-code で `set-domain` が呼ばれ、run の動きが変わる |
+| Gemini の報告を Orca の `worker_done` で受け取る | Gemini の環境では `orca` のコマンドが許可の確認で止まり、その確認はユーザーの画面に出ない(2026-12-08 の方針のレビューで発生) |
