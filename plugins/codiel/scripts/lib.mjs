@@ -420,6 +420,7 @@ export {
   findProjectRoot,
   findRepoRoot,
   ghPostPhaseProblem,
+  gitToplevel,
   globToRegExp,
   pass,
   readDomains,

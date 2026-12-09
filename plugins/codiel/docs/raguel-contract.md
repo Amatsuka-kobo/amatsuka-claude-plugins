@@ -201,6 +201,15 @@ STOP を記録したフェーズの `--human-approved` の無い pass-gate は�
 
 検査 8 の `subject.base` の照合と `paths` の拒否は、範囲を絞ってフェーズの差分の一部だけを評価させる抜け道を塞ぐ。検査 9 の sha256 の照合は、ゲートの後で文書を書き換える抜け道を塞ぎ、期待するファイルの照合は、無関係なファイルを評価させて通す抜け道を塞ぐ。
 
+`mode` が `workflow` の run は、サブ intent ごとに state を持つ(`.codiel/runs/<slug>/try-<n>/subs/<サブ slug>/state.json`)。`--sub <サブ slug>` を付けた pass-gate は、サブの state に対して同じ検査を行い、基準だけを次のように替える。
+
+- 評価の記録は、サブの state の `raguelRunId`(`<slug>-try-<n>-s<k>`)で引く。親の run ID の記録では通らない。
+- 検査 8 の HEAD と、検査 9 の sha256 は、サブの worktree(`.codiel/worktrees/<slug>/<サブ slug>`)で照らす。
+- 検査 9 が期待する文書の置き場は、`<runsDir>/<runId>/<サブ slug>/<フェーズ>.md` である。
+- `start-phase` の連続性も、サブの worktree の HEAD で照らす。
+
+Raguel の置き場と projectId は git の共通ディレクトリから決まるので、`repoPath` にサブの worktree を渡した評価も、親の run と同じ置き場に記録される。
+
 pass-gate は、通したときの HEAD を `phases.<phase>.passedHead` に記録する(すべてのゲート付きフェーズ。git の管理外では記録しない)。`start-phase` は、`startHead` を記録するときに、直前に passed になったゲート付きフェーズの `passedHead` と今の HEAD を照らす(フェーズの間の連続性)。照らし方は直前のフェーズの種類で変わる。
 
 - code 系フェーズ: 今の HEAD が `passedHead` と等しいことを要る。等しくなければ「評価の後にコミットがある」旨で失敗する。code 系フェーズの pass-gate の後は、次のフェーズの `start-phase` までコミットしない。

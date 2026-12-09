@@ -27,10 +27,27 @@ function workflowRun(): string {
   const root = tmpProject()
   expect(init(root, "demo", {}, ["--mode", "workflow"]).code).toBe(0)
   passThrough(root, "demo", ["intent", "discuss"])
-  editState(root, (st) => {
-    st.subs = [{ slug: "sub-a" }]
-  })
+  expect(
+    run(root, [
+      "sub-add",
+      "--slug",
+      "demo",
+      "--sub",
+      "sub-a",
+      "--intent",
+      "docs/intents/2026-09-27-sub-a.md",
+      "--scale",
+      "standard"
+    ]).code
+  ).toBe(0)
   return root
+}
+
+// 全サブ intent を、親ブランチへマージ済みにする
+function mergeSubs(root: string): void {
+  editState(root, (st) => {
+    for (const sub of st.subs ?? []) sub.merged = true
+  })
 }
 
 function startWorkflow(root: string) {
@@ -175,6 +192,7 @@ test("start-phase workflow は、直前のゲートの HEAD が今の HEAD の�
 
 test("Workflow モードの start-phase test-loop は、workflow のゲートの HEAD と照らす", () => {
   const root = workflowRun()
+  mergeSubs(root)
   passThrough(root, "demo", ["workflow"])
   expect(latestState(root, "demo").phases.workflow.passedHead).toBe(
     git(root, "rev-parse", "HEAD")
@@ -188,6 +206,7 @@ test("Workflow モードの start-phase test-loop は、workflow のゲートの
 
 test("Workflow モードの start-phase test-loop は、workflow のゲートの後にコミットが無ければ通る", () => {
   const root = workflowRun()
+  mergeSubs(root)
   passThrough(root, "demo", ["workflow"])
   expect(run(root, ["start-phase", "test-loop", "--slug", "demo"]).code).toBe(0)
 })
