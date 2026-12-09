@@ -15,6 +15,7 @@ import {
   gitHead,
   gitMergeBase,
   isAncestor,
+  mergesSince,
   openPhaseStops,
   ownCommitsSince,
   type RaguelStore,
@@ -1178,11 +1179,22 @@ function subStageOf(
   }
 }
 
-// 次に sub-reset を呼んだときの番号。archive/*.json の数の次
+// 次に sub-reset を呼んだときの番号。archive/*.json の数の次。
+// 前の sub-reset が archive を書いた後、サブの state を書く前に止まっていたら、同じ番号を使い直す。
+// 止まった状態では、最後の archive が今のサブの state(無ければ空の state)と同じ内容である
 function nextResetOf(parent: LatestTry, sub: string): number {
   const dir = path.join(subDir(parent, sub), "archive")
   if (!fs.existsSync(dir)) return 1
-  return fs.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f)).length + 1
+  const m = fs.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f)).length + 1
+  if (m === 1) return m
+  const last = path.join(dir, `${m - 1}.json`)
+  const cur = path.join(subDir(parent, sub), "state.json")
+  try {
+    const now = fs.existsSync(cur) ? fs.readFileSync(cur, "utf8") : "{}\n"
+    return fs.readFileSync(last, "utf8") === now ? m - 1 : m
+  } catch {
+    return m
+  }
 }
 
 // サブのゲートの評価を記録した run ID を、作り直す前のものも含めて返す。
@@ -1589,7 +1601,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       // git の引数に渡す値なので、コミットの ID の形だけを受ける
       if (!COMMIT_ID_RE.test(flags.base ?? ""))
         fail(
-          `--base にはコミットの ID(40 桁以上の 16 進数)を渡してください: ${flags.base}`
+          `--base にはコミットの ID(40 桁か 64 桁の 16 進数)を渡してください: ${flags.base}`
         )
       entry.base = flags.base
     }
@@ -1656,19 +1668,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     let m = 0
     try {
       m = nextResetOf(parent, entry.slug)
-      // 前の呼び出しが archive を書いた後、サブの state を書く前に止まっていたら、同じ番号を使い直す
-      const last = path.join(
-        subDir(parent, entry.slug),
-        "archive",
-        `${m - 1}.json`
-      )
-      const cur = path.join(subDir(parent, entry.slug), "state.json")
-      if (
-        m > 1 &&
-        fs.existsSync(cur) &&
-        fs.readFileSync(last, "utf8") === fs.readFileSync(cur, "utf8")
-      )
-        m -= 1
     } catch (e) {
       fail(`サブの archive を読めません: ${(e as Error).message}`)
     }
@@ -1718,7 +1717,15 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     // 番号を進めずに進みの表を合わせる
     if (old && old.raguelRunId !== entry.raguelRunId) {
       const next = PHASES.find((ph) => old?.phases[ph]?.status !== "passed")
-      if (old.rebaseHead && next !== from)
+      // 軽量のサブの design のように、作り直した時点で SKIPPED になるフェーズは、--from と次のフェーズの間に入る
+      const between = PHASES.slice(
+        PHASES.indexOf(from),
+        next ? PHASES.indexOf(next) : PHASES.length
+      )
+      const same =
+        PHASES.indexOf(from) <= (next ? PHASES.indexOf(next) : PHASES.length) &&
+        between.every((ph) => old?.phases[ph]?.verdict === "SKIPPED")
+      if (old.rebaseHead && !same)
         fail(
           `前の sub-reset は --from ${next} で作り直した後、進みの表を書く前に止まっています。同じ --from ${next} で呼び直してください`
         )
@@ -1807,6 +1814,19 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       if (!own)
         fail(
           `前の回のゲートの後のコミットを読めません(git rev-list ${gateHead}..HEAD --not ${parentBranch} が失敗した)`
+        )
+      // 親ブランチの取り込みは、起点の後に進んだ親ブランチのコミットを親に持つ
+      const merges = mergesSince(wt, gateHead, parentHead)
+      if (!merges) fail("前の回のゲートの後のマージコミットを読めません")
+      const fake = (merges ?? []).filter(
+        (mc) =>
+          !mc.parents.some(
+            (p) => isAncestor(wt, p, parentHead) && !isAncestor(wt, p, gateHead)
+          )
+      )
+      if (fake.length > 0)
+        fail(
+          `前の回のゲートの後に、親ブランチの取り込みでないマージコミットがあります(${fake.map((mc) => mc.commit).join(", ")})。評価していない変更を fix-loop の起点に含められません`
         )
       if ((own ?? []).length > 0)
         fail(
@@ -2065,6 +2085,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         fail(`HEAD を読めません(git rev-parse HEAD が失敗した): ${gitRoot}`)
       const problem = continuityProblem(gitRoot, st, phase, head as string)
       if (problem) fail(problem)
+      // 続く sub-reset --from fix-loop が、ここを起点にする
+      ph.passedHead = head as string
     }
     ph.status = "passed"
     ph.verdict = "SKIPPED"

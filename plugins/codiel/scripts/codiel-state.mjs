@@ -256,12 +256,37 @@ function rawDiff(dir, from, to) {
         "--raw",
         "--no-abbrev",
         "--no-renames",
+        // サブモジュールを無視する設定があっても、参照の差し替えを差分に出す
+        "--ignore-submodules=none",
         "-z",
         from,
         to
       ],
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
     );
+  } catch {
+    return null;
+  }
+}
+function mergesSince(dir, from, branchHead) {
+  try {
+    return execFileSync(
+      "git",
+      [
+        "-C",
+        dir,
+        "rev-list",
+        "--merges",
+        "--parents",
+        `${from}..HEAD`,
+        "--not",
+        branchHead
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    ).split("\n").filter(Boolean).map((line) => {
+      const [commit, ...parents] = line.split(" ");
+      return { commit, parents };
+    });
   } catch {
     return null;
   }
@@ -1120,7 +1145,16 @@ function subStageOf(parent, entry) {
 function nextResetOf(parent, sub) {
   const dir = path3.join(subDir(parent, sub), "archive");
   if (!fs3.existsSync(dir)) return 1;
-  return fs3.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f)).length + 1;
+  const m = fs3.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f)).length + 1;
+  if (m === 1) return m;
+  const last = path3.join(dir, `${m - 1}.json`);
+  const cur = path3.join(subDir(parent, sub), "state.json");
+  try {
+    const now = fs3.existsSync(cur) ? fs3.readFileSync(cur, "utf8") : "{}\n";
+    return fs3.readFileSync(last, "utf8") === now ? m - 1 : m;
+  } catch {
+    return m;
+  }
 }
 function subRaguelRunIds(parent, entry) {
   const base = `${parent.state.runId}-try-${parent.tryN}-s${entry.k}`;
@@ -1426,7 +1460,7 @@ function main(argv, root = process.cwd()) {
     if ("base" in flags) {
       if (!COMMIT_ID_RE.test(flags.base ?? ""))
         fail(
-          `--base \u306B\u306F\u30B3\u30DF\u30C3\u30C8\u306E ID(40 \u6841\u4EE5\u4E0A\u306E 16 \u9032\u6570)\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${flags.base}`
+          `--base \u306B\u306F\u30B3\u30DF\u30C3\u30C8\u306E ID(40 \u6841\u304B 64 \u6841\u306E 16 \u9032\u6570)\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${flags.base}`
         );
       entry.base = flags.base;
     }
@@ -1485,14 +1519,6 @@ function main(argv, root = process.cwd()) {
     let m = 0;
     try {
       m = nextResetOf(parent, entry.slug);
-      const last = path3.join(
-        subDir(parent, entry.slug),
-        "archive",
-        `${m - 1}.json`
-      );
-      const cur = path3.join(subDir(parent, entry.slug), "state.json");
-      if (m > 1 && fs3.existsSync(cur) && fs3.readFileSync(last, "utf8") === fs3.readFileSync(cur, "utf8"))
-        m -= 1;
     } catch (e) {
       fail(`\u30B5\u30D6\u306E archive \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
     }
@@ -1538,7 +1564,12 @@ function main(argv, root = process.cwd()) {
       );
     if (old && old.raguelRunId !== entry.raguelRunId) {
       const next = PHASES.find((ph) => old?.phases[ph]?.status !== "passed");
-      if (old.rebaseHead && next !== from)
+      const between = PHASES.slice(
+        PHASES.indexOf(from),
+        next ? PHASES.indexOf(next) : PHASES.length
+      );
+      const same = PHASES.indexOf(from) <= (next ? PHASES.indexOf(next) : PHASES.length) && between.every((ph) => old?.phases[ph]?.verdict === "SKIPPED");
+      if (old.rebaseHead && !same)
         fail(
           `\u524D\u306E sub-reset \u306F --from ${next} \u3067\u4F5C\u308A\u76F4\u3057\u305F\u5F8C\u3001\u9032\u307F\u306E\u8868\u3092\u66F8\u304F\u524D\u306B\u6B62\u307E\u3063\u3066\u3044\u307E\u3059\u3002\u540C\u3058 --from ${next} \u3067\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
         );
@@ -1611,6 +1642,17 @@ function main(argv, root = process.cwd()) {
       if (!own)
         fail(
           `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306E\u30B3\u30DF\u30C3\u30C8\u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-list ${gateHead}..HEAD --not ${parentBranch} \u304C\u5931\u6557\u3057\u305F)`
+        );
+      const merges = mergesSince(wt, gateHead, parentHead);
+      if (!merges) fail("\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306E\u30DE\u30FC\u30B8\u30B3\u30DF\u30C3\u30C8\u3092\u8AAD\u3081\u307E\u305B\u3093");
+      const fake = (merges ?? []).filter(
+        (mc) => !mc.parents.some(
+          (p) => isAncestor(wt, p, parentHead) && !isAncestor(wt, p, gateHead)
+        )
+      );
+      if (fake.length > 0)
+        fail(
+          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u3067\u306A\u3044\u30DE\u30FC\u30B8\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${fake.map((mc) => mc.commit).join(", ")})\u3002\u8A55\u4FA1\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
         );
       if ((own ?? []).length > 0)
         fail(
@@ -1838,6 +1880,7 @@ function main(argv, root = process.cwd()) {
         fail(`HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F): ${gitRoot}`);
       const problem = continuityProblem(gitRoot, st, phase, head);
       if (problem) fail(problem);
+      ph.passedHead = head;
     }
     ph.status = "passed";
     ph.verdict = "SKIPPED";

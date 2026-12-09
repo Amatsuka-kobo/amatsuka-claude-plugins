@@ -343,12 +343,47 @@ export function rawDiff(dir: string, from: string, to: string): string | null {
         "--raw",
         "--no-abbrev",
         "--no-renames",
+        // サブモジュールを無視する設定があっても、参照の差し替えを差分に出す
+        "--ignore-submodules=none",
         "-z",
         from,
         to
       ],
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
     )
+  } catch {
+    return null
+  }
+}
+
+// from..HEAD のマージコミットのうち、branchHead から届かないものを、親の一覧と合わせて返す。
+// git が失敗したら null
+export function mergesSince(
+  dir: string,
+  from: string,
+  branchHead: string
+): { commit: string; parents: string[] }[] | null {
+  try {
+    return execFileSync(
+      "git",
+      [
+        "-C",
+        dir,
+        "rev-list",
+        "--merges",
+        "--parents",
+        `${from}..HEAD`,
+        "--not",
+        branchHead
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    )
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [commit, ...parents] = line.split(" ")
+        return { commit, parents }
+      })
   } catch {
     return null
   }

@@ -1710,3 +1710,109 @@ test("skip-phase fix-loop --sub は、前のゲートの後に評価していな
   git(wtOf(root), "reset", "-q", "--hard", "HEAD~1")
   expect(skip().code).toBe(0)
 })
+
+test("sub-reset --from implement は、サブモジュールを無視する設定があっても、差し替えた参照を拒否する", () => {
+  const root = withSubWorktree()
+  const wt = wtOf(root)
+  const link = (sha: string, msg: string) => {
+    git(wt, "update-index", "--add", "--cacheinfo", `160000,${sha},vendor/x`)
+    git(wt, "commit", "-q", "-m", msg)
+  }
+  link("1".repeat(40), "good")
+  git(root, "branch", "-f", "codiel/demo")
+  passSubWithHead(root, UNTIL_PR_SUB)
+  rewindToBase(root)
+  link("2".repeat(40), "evil")
+  git(root, "config", "diff.ignoreSubmodules", "all")
+  const r = subReset(root, "implement")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/前の回の test-code までの変更と違います/)
+})
+
+test("途中で止まった sub-reset は、違う --from の呼び直しを止め、同じ --from で進みの表を直す", () => {
+  const root = prSub()
+  const before = readParent(root).subs?.[0].raguelRunId as string
+  expect(subReset(root, "implement").code).toBe(0)
+  // 進みの表を書く前に止まった状態
+  editState(root, (st) => {
+    ;(st.subs ?? [])[0].raguelRunId = before
+  })
+  const wrong = subReset(root, "design")
+  expect(wrong.code).toBe(1)
+  expect(wrong.err).toMatch(/--from implement で呼び直してください/)
+  const r = subReset(root, "implement")
+  expect(r.code, r.err).toBe(0)
+  expect(readParent(root).subs?.[0].raguelRunId).toMatch(/-r1$/)
+})
+
+test("軽量のサブの sub-reset --from design は、途中で止まった後に同じ --from で呼び直せる", () => {
+  const root = parentRun()
+  expect(subAdd(root, "sub-a", ["--scale", "light"]).code).toBe(0)
+  git(root, "worktree", "add", "-q", "-b", BRANCH, WT)
+  git(root, "branch", "-f", "codiel/demo")
+  expect(
+    subUpdate(root, "sub-a", [
+      "--worktree",
+      WT,
+      "--base",
+      git(root, "rev-parse", "HEAD")
+    ]).code
+  ).toBe(0)
+  const before = readParent(root).subs?.[0].raguelRunId as string
+  expect(subReset(root, "design").code).toBe(0)
+  editState(root, (st) => {
+    ;(st.subs ?? [])[0].raguelRunId = before
+  })
+  const r = subReset(root, "design")
+  expect(r.code, r.err).toBe(0)
+  expect(readParent(root).subs?.[0].raguelRunId).toMatch(/-r1$/)
+})
+
+test("sub-reset --from fix-loop は、skip-phase fix-loop を挟んだ2回目でも、評価済みのコミットを数えない", () => {
+  const root = prSub()
+  const wt = wtOf(root)
+  passSubWithHead(root, ["review"])
+  // 1巡目: fix-loop を通し、修正のコミットを積む
+  expect(run(root, ["start-phase", "fix-loop", ...SUB]).code).toBe(0)
+  const gated = gateSubCode(root, "fix-loop")
+  expect(gated.code, gated.err).toBe(0)
+  // 親ブランチを取り込み、fix-loop から作り直して、指摘が無いので飛ばす
+  const mergeParent = (file: string) => {
+    commitFiles(root, [file], file)
+    git(root, "branch", "-f", "codiel/demo")
+    git(wt, "merge", "-q", "--no-ff", "-m", "merge parent", "codiel/demo")
+  }
+  mergeParent("src/other-1.ts")
+  expect(subReset(root, "fix-loop").code).toBe(0)
+  expect(
+    run(root, ["skip-phase", "fix-loop", ...SUB, "--reason", "high なし"]).code
+  ).toBe(0)
+  // 2回目の取り込みの後も、作り直せる
+  mergeParent("src/other-2.ts")
+  const r = subReset(root, "fix-loop")
+  expect(r.code, r.err).toBe(0)
+})
+
+test("sub-reset --from fix-loop は、親ブランチの取り込みでないマージコミットを拒否する", () => {
+  const root = prSub()
+  const wt = wtOf(root)
+  passSubWithHead(root, ["review"])
+  commitFiles(wt, ["src/evil.ts"], "evil")
+  const tree = git(wt, "rev-parse", "HEAD^{tree}")
+  git(wt, "reset", "-q", "--hard", "HEAD~1")
+  const fake = git(
+    wt,
+    "commit-tree",
+    tree,
+    "-p",
+    "HEAD",
+    "-p",
+    "HEAD~1",
+    "-m",
+    "fake merge"
+  )
+  git(wt, "reset", "-q", "--hard", fake)
+  const r = subReset(root, "fix-loop")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/親ブランチの取り込みでないマージコミット/)
+})
