@@ -28,8 +28,12 @@ var parent = issueNumber("parent");
 var child = issueNumber("child");
 if (parent === child)
   fail("args", `--parent \u3068 --child \u304C\u540C\u3058\u756A\u53F7\u3067\u3059: ${parent}`);
+var GH_TIMEOUT_MS = 3e4;
 function gh(...args) {
-  const res = spawnSync("gh", args, { encoding: "utf8" });
+  const res = spawnSync("gh", args, {
+    encoding: "utf8",
+    timeout: GH_TIMEOUT_MS
+  });
   if (res.status === 0) return { ok: true, stdout: res.stdout };
   return {
     ok: false,
@@ -47,7 +51,7 @@ try {
     `\u5FDC\u7B54\u306E JSON \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e instanceof Error ? e.message : String(e)}`
   );
 }
-if (!Number.isInteger(childId))
+if (!Number.isSafeInteger(childId) || childId <= 0)
   fail("get-child", `\u5B50 Issue \u306E\u5185\u90E8 ID \u3092\u53D6\u5F97\u3067\u304D\u307E\u305B\u3093: ${String(childId)}`);
 var linkRes = gh(
   "api",

@@ -41,11 +41,17 @@ const child = issueNumber("child")
 if (parent === child)
   fail("args", `--parent と --child が同じ番号です: ${parent}`)
 
-// gh が無いときの spawnSync は例外を投げず status: null を返す
+// gh が固まったときに止まり続けないための上限(ミリ秒)
+const GH_TIMEOUT_MS = 30000
+
+// gh が無いときと、上限を超えたときの spawnSync は、例外を投げず status: null を返す
 function gh(
   ...args: string[]
 ): { ok: true; stdout: string } | { ok: false; error: string } {
-  const res = spawnSync("gh", args, { encoding: "utf8" })
+  const res = spawnSync("gh", args, {
+    encoding: "utf8",
+    timeout: GH_TIMEOUT_MS
+  })
   if (res.status === 0) return { ok: true, stdout: res.stdout }
   return {
     ok: false,
@@ -68,7 +74,8 @@ try {
     `応答の JSON を読めません: ${e instanceof Error ? e.message : String(e)}`
   )
 }
-if (!Number.isInteger(childId))
+// 内部 ID は次の呼び出しの引数に入る。正の安全な整数だけを受ける
+if (!Number.isSafeInteger(childId) || (childId as number) <= 0)
   fail("get-child", `子 Issue の内部 ID を取得できません: ${String(childId)}`)
 
 // -F は値を数値として送る(-f は文字列になり API に拒否される)

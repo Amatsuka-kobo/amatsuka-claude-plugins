@@ -77,7 +77,7 @@ bash <plugin-root>/scripts/install-harness.sh
 - (a) `CLAUDE.md` の `## Codiel`: 同梱の文面を固定文言のまま使う。前後の空白を除き行全体が `## Codiel` と一致する行が無ければ末尾への追記差分(`CLAUDE.md` 不在なら `# CLAUDE.md` + 同梱文面の全文)を示して承認後に書く。行があり手順0の比較コマンドに差分があれば、置き換え差分を示して AskUserQuestion で聞き、承認後にそのセクションだけを同梱文面で置き換える。
 - (b) 旧セクションの削除: `CLAUDE.md` に `## Codiel ハーネス運用ルール` があれば削除差分を示し、承認後に取り除く。
 - (c) 旧 `.claude/rules/codiel.md` の削除: ファイルが存在し、かつ (a) の後に手順0の比較コマンドが成功するときだけ、パスを示して AskUserQuestion で聞き、承認後に `rm` で消す((a) の置き換えを断られたときは削除を聞かずに残す)。
-- (d) ラベルの作成: 手順0で L が欠けていれば、欠けた名前ごとに次の作成コマンドを本文に出し、AskUserQuestion で作るかを聞いて、承認後に実行する。失敗時はエラー文言を控えて続行する。
+- (d) ラベルの作成: 手順0で L が欠けていれば、欠けた名前の作成コマンドをまとめて本文に出し、AskUserQuestion を1回で、欠けたラベルをすべて作るかを聞いて、承認後に実行する。失敗時はエラー文言を控えて続行する。
   - `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"`
   - `gh label create story --color 5319E7 --description "codiel が対応する親 Issue"`
   - `gh label create subtask --color 0E8A16 --description "codiel が対応するサブ Issue"`

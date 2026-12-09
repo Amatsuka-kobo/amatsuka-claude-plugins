@@ -13,7 +13,7 @@ const SCRIPT = bundledScript(
 // 引数に GET_FAIL / POST_FAIL を含む呼び出しだけ失敗させる。
 function run(
   args: string[],
-  opts: { childBody?: string; fail?: "get" | "post" } = {}
+  opts: { childBody?: string; fail?: "get" | "post"; noGh?: boolean } = {}
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "link-sub-issue-"))
   const log = path.join(dir, "calls.log")
@@ -29,9 +29,14 @@ esac
 `
   )
   fs.chmodSync(gh, 0o755)
+  // noGh は、gh が PATH に無い環境を作る
+  if (opts.noGh) fs.rmSync(gh)
   const res = spawnSync(process.execPath, [SCRIPT, ...args], {
     encoding: "utf8",
-    env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` }
+    env: {
+      ...process.env,
+      PATH: opts.noGh ? dir : `${dir}${path.delimiter}${process.env.PATH}`
+    }
   })
   const calls = fs.existsSync(log)
     ? fs.readFileSync(log, "utf8").trim().split("\n")
@@ -101,4 +106,24 @@ test("つなぎに失敗したら exit 1", () => {
   const r = run(ok, { fail: "post" })
   expect(r.status).toBe(1)
   expect(r.out).toMatchObject({ ok: false, step: "link", error: "post denied" })
+})
+
+test.each([
+  '{"id":0}',
+  '{"id":-1}',
+  '{"id":1e21}',
+  '{"id":1.5}',
+  '{"id":"9001"}',
+  "not json"
+])("子の内部 ID が正の整数でなければ、つながずに exit 1: %s", (childBody) => {
+  const r = run(ok, { childBody })
+  expect(r.status).toBe(1)
+  expect(r.out).toMatchObject({ ok: false, step: "get-child" })
+  expect(r.calls).toEqual(["api repos/o/r/issues/11"])
+})
+
+test("gh が無ければ exit 1 で、失敗した段を返す", () => {
+  const r = run(ok, { noGh: true })
+  expect(r.status).toBe(1)
+  expect(r.out).toMatchObject({ ok: false, step: "get-child" })
 })
