@@ -12,6 +12,7 @@ import { pathsInCommand } from "./bash-paths.js"
 import type { ResolvedConfig } from "./config.js"
 import type { HookInput } from "./hook-input.js"
 import { outsideRootWarning, realFileInside } from "./inside-root.js"
+import { patchPaths } from "./patch-paths.js"
 import { fitToBudget, PLATFORM_MAX_CHARS } from "./render-architecture.js"
 
 const MAIN_AGENT = "main"
@@ -116,20 +117,32 @@ function mark(
   }
 }
 
-/** ツールが扱うパスの実体。Bash はコマンド中のパスに見える語、ほかは file_path か notebook_path。 */
+/** シェルのコマンドを実行するツール。run_terminal_command は Grok Build のツール名。 */
+const SHELL_TOOLS = new Set(["Bash", "run_terminal_command"])
+
+/**
+ * ツールが扱うパスの実体。シェルのツールはコマンド中のパスに見える語、
+ * Codex CLI の apply_patch はパッチの文面のパス、ほかは file_path か notebook_path か target_file。
+ * target_file は、Grok Build の read_file が使う。
+ */
 export function targetPaths(input: HookInput, cwd: string): string[] {
   const toolInput = input.tool_input
   if (typeof toolInput !== "object" || toolInput === null) return []
-  const { file_path, notebook_path, command } = toolInput as Record<
-    string,
-    unknown
-  >
-  if (input.tool_name === "Bash") {
+  const { file_path, notebook_path, target_file, command } =
+    toolInput as Record<string, unknown>
+  if (typeof input.tool_name === "string" && SHELL_TOOLS.has(input.tool_name)) {
     return typeof command === "string"
       ? pathsInCommand(command, cwd).map(realpathDeepest)
       : []
   }
-  const raw = typeof file_path === "string" ? file_path : notebook_path
+  if (input.tool_name === "apply_patch") {
+    return typeof command === "string"
+      ? patchPaths(command).map((p) => realpathDeepest(path.resolve(cwd, p)))
+      : []
+  }
+  const raw = [file_path, notebook_path, target_file].find(
+    (v) => typeof v === "string"
+  )
   if (typeof raw !== "string" || raw === "") return []
   return [realpathDeepest(path.resolve(cwd, raw))]
 }

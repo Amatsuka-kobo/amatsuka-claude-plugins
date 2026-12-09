@@ -533,3 +533,73 @@ test("I28: 正本がリポジトリの外を指すシンボリックリンクな
   )
   expect(mustInject(inside)).toContain("ARCH-BODY")
 })
+
+function preToolUse(
+  cwd: string,
+  data: string | undefined,
+  input: Record<string, unknown>
+): HookOutput | null {
+  return run(cwd, data === undefined ? {} : { CLAUDE_PLUGIN_DATA: data }, {
+    hook_event_name: "PreToolUse",
+    tool_name: "run_terminal_command",
+    ...input
+  })
+}
+
+test("PreToolUse では、セッションごとに最初の1回だけ案内と本文を注入する", () => {
+  const root = project({ "ARCHITECTURE.md": ARCH })
+  const data = mkTmp()
+  const first = preToolUse(root, data, { session_id: "s1" })
+  expect(first?.hookSpecificOutput.hookEventName).toBe("PreToolUse")
+  expect(first?.hookSpecificOutput.additionalContext).toContain("ARCH-BODY")
+  // メインのセッションには、SessionStart と同じ案内(CLI のパス)を載せる
+  expect(first?.hookSpecificOutput.additionalContext).toContain(CLI)
+  expect(preToolUse(root, data, { session_id: "s1" })).toBeNull()
+  expect(preToolUse(root, data, { session_id: "s2" })).not.toBeNull()
+})
+
+test("PreToolUse で subagent_type が付いた呼び出しには、サブエージェント向けの本文を1回だけ注入する", () => {
+  const root = project({ "ARCHITECTURE.md": ARCH })
+  const data = mkTmp()
+  const input = { session_id: "sub1", subagent_type: "general-purpose" }
+  const first = preToolUse(root, data, input)
+  expect(first?.hookSpecificOutput.additionalContext).toContain("ARCH-BODY")
+  expect(first?.hookSpecificOutput.additionalContext).not.toContain(CLI)
+  expect(preToolUse(root, data, input)).toBeNull()
+})
+
+test("PreToolUse でも、injection.excludeAgentTypes に挙げた subagent_type には注入しない", () => {
+  const root = project({ "ARCHITECTURE.md": ARCH })
+  write(
+    root,
+    "metatron.config.json",
+    '{ "version": 1, "injection": { "excludeAgentTypes": ["explorer"] } }'
+  )
+  expect(
+    preToolUse(root, mkTmp(), { session_id: "s1", subagent_type: "explorer" })
+  ).toBeNull()
+})
+
+test("PreToolUse で記録を置けないときは注入しない", () => {
+  const root = project({ "ARCHITECTURE.md": ARCH })
+  expect(preToolUse(root, undefined, { session_id: "s1" })).toBeNull()
+  expect(preToolUse(root, mkTmp(), {})).toBeNull()
+})
+
+test("PostCompact で記録を消し、次の PreToolUse で注入し直す", () => {
+  const root = project({ "ARCHITECTURE.md": ARCH })
+  const data = mkTmp()
+  expect(preToolUse(root, data, { session_id: "s1" })).not.toBeNull()
+  expect(preToolUse(root, data, { session_id: "s1" })).toBeNull()
+  expect(
+    run(
+      root,
+      { CLAUDE_PLUGIN_DATA: data },
+      {
+        hook_event_name: "PostCompact",
+        session_id: "s1"
+      }
+    )
+  ).toBeNull()
+  expect(preToolUse(root, data, { session_id: "s1" })).not.toBeNull()
+})

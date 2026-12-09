@@ -600,3 +600,83 @@ test("D26: 正本と paths.architecture に挙げた文書を守り、挙げて�
   ).toBe("deny")
   expect(write(bare, path.join(bare, "docs/ARCHITECTURE.md"))).toBe(null)
 })
+
+function applyPatch(cwd: string, lines: string[]): HookOutput | null {
+  return hook({
+    cwd,
+    tool_name: "apply_patch",
+    tool_input: {
+      command: ["*** Begin Patch", ...lines, "*** End Patch"].join("\n")
+    }
+  })
+}
+
+test("Codex CLI の apply_patch のパッチが正本に触れるときは拒否する", () => {
+  const root = project()
+  fs.writeFileSync(path.join(root, "docs", "ARCHITECTURE.md"), "# A\n")
+  for (const header of [
+    "*** Update File: docs/ARCHITECTURE.md",
+    "*** Add File: docs/ARCHITECTURE.md",
+    "*** Delete File: docs/ARCHITECTURE.md"
+  ])
+    expect(applyPatch(root, [header, "+x"])?.permissionDecision, header).toBe(
+      "deny"
+    )
+  // ほかのファイルと一緒に書くパッチも、正本を含めば拒否する
+  expect(
+    applyPatch(root, [
+      "*** Add File: src/a.ts",
+      "+x",
+      "*** Update File: docs/ARCHITECTURE.md",
+      "+y"
+    ])?.permissionDecision
+  ).toBe("deny")
+  // 名前を変えて正本の場所へ移すパッチも拒否する
+  expect(
+    applyPatch(root, [
+      "*** Update File: docs/draft.md",
+      "*** Move to: docs/ARCHITECTURE.md",
+      "+y"
+    ])?.permissionDecision
+  ).toBe("deny")
+})
+
+test("apply_patch が正本に触れなければ素通しし、パッチの形でない command も素通しする", () => {
+  const root = project()
+  expect(applyPatch(root, ["*** Add File: src/a.ts", "+x"])).toBeNull()
+  expect(
+    hook({
+      cwd: root,
+      tool_name: "apply_patch",
+      tool_input: { command: "docs/ARCHITECTURE.md" }
+    })
+  ).toBeNull()
+  // ほかのツールの command は、パッチとして読まない
+  expect(
+    hook({
+      cwd: root,
+      tool_name: "Bash",
+      tool_input: { command: "*** Update File: docs/ARCHITECTURE.md" }
+    })
+  ).toBeNull()
+})
+
+test("Grok Build の write と search_replace も、file_path で正本への書き込みを拒否する", () => {
+  const root = project()
+  for (const tool_name of ["write", "search_replace"])
+    expect(
+      hook({
+        cwd: root,
+        tool_name,
+        tool_input: { file_path: path.join(root, "docs", "ARCHITECTURE.md") }
+      })?.permissionDecision
+    ).toBe("deny")
+  // パスを target_file で渡す呼び出しも拒否する。file_path が無関係な値でも見逃さない
+  for (const tool_input of [
+    { target_file: path.join(root, "docs", "ARCHITECTURE.md") },
+    { file_path: "src/a.ts", target_file: "docs/ARCHITECTURE.md" }
+  ])
+    expect(
+      hook({ cwd: root, tool_name: "write", tool_input })?.permissionDecision
+    ).toBe("deny")
+})

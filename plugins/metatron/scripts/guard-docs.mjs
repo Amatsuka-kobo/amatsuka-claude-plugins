@@ -311,6 +311,17 @@ function pass() {
   process.exit(0);
 }
 
+// src/lib/patch-paths.ts
+var TARGET = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/;
+function patchPaths(patch) {
+  const paths = [];
+  for (const line of patch.split(/\r?\n/)) {
+    const hit = TARGET.exec(line);
+    if (hit) paths.push(hit[1].trim());
+  }
+  return paths.filter((p) => p !== "");
+}
+
 // src/guard-docs.ts
 function metatronCliPath() {
   const self = fileURLToPath(import.meta.url);
@@ -427,9 +438,13 @@ function architectureReason(hit, config, cli) {
 }
 try {
   const input = await readStdin();
+  const patched = input.tool_name === "apply_patch" && typeof input.tool_input?.command === "string" ? patchPaths(input.tool_input.command) : [];
   const candidates = [
     input.tool_input?.file_path,
-    input.tool_input?.notebook_path
+    input.tool_input?.notebook_path,
+    // Grok Build は読み取りのツールでこの名前を使う。書き込みのツールが使っても見逃さない。
+    input.tool_input?.target_file,
+    ...patched
   ].filter(
     (value) => typeof value === "string" && value !== ""
   );

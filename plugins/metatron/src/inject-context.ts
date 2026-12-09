@@ -315,6 +315,38 @@ function alreadyInjected(
   return false
 }
 
+// Grok Build 向け。SessionStart と SubagentStart の出力をモデルに渡さないので、
+// セッションごとに最初のツールの呼び出しで本文を1回だけ注入する。その記録の置き場を返す。
+// サブエージェントは別の session_id を持つので、サブエージェントごとにも1回になる。
+function sessionMarker(
+  env: NodeJS.ProcessEnv,
+  sessionId: unknown
+): string | null {
+  const data = env.CLAUDE_PLUGIN_DATA
+  if (typeof data !== "string" || data === "") return null
+  if (typeof sessionId !== "string" || sessionId === "") return null
+  return path.join(
+    data,
+    "session-injected",
+    sessionId.replace(/[^A-Za-z0-9._-]/g, "_")
+  )
+}
+
+// このセッションで初めて呼ばれたときだけ true を返す。記録を `wx` で作れたら初めてとみなす。
+// 記録できないときは false を返し、注入しない。毎回注入すると、ツールの呼び出しのたびに本文が届く。
+// ponytail: 記録は圧縮の後にしか消さずに溜まる。1 件 0 バイトなので、増えて困ったら古いものを消す処理を足す。
+function claimSession(env: NodeJS.ProcessEnv, sessionId: unknown): boolean {
+  const marker = sessionMarker(env, sessionId)
+  if (marker === null) return false
+  try {
+    fs.mkdirSync(path.dirname(marker), { recursive: true })
+    fs.writeFileSync(marker, "", { flag: "wx" })
+    return true
+  } catch {
+    return false
+  }
+}
+
 // サブエージェント向け。文書が無いとき・除外一覧にある agent_type のとき・同じサブエージェントに
 // 注入済みのときは何も出さない(null)。更新と記録はメインセッションが行うので、CLI と更新の案内は載せない。
 function buildSubagentStart(
@@ -366,7 +398,28 @@ try {
   // SessionStart 向けの案内を出さないためである。引数が無ければ入力の値を使い、
   // それも SubagentStart でなければ SessionStart として扱う。
   const event = process.argv[2] ?? hookInput.hook_event_name
-  if (event === "SubagentStart") {
+  if (event === "PostCompact") {
+    // 圧縮で本文が文脈から消えるので、記録を消し、次のツールの呼び出しで注入し直す。
+    const marker = sessionMarker(process.env, hookInput.session_id)
+    if (marker !== null) fs.rmSync(marker, { force: true })
+  } else if (event === "PreToolUse") {
+    if (claimSession(process.env, hookInput.session_id)) {
+      // Grok Build は、サブエージェントの中の呼び出しに subagent_type を付ける。
+      const subagentType = hookInput.subagent_type
+      if (typeof subagentType === "string" && subagentType !== "") {
+        // 記録は claimSession が済ませたので、agent_id は渡さない。
+        const content = buildSubagentStart(
+          config,
+          { ...hookInput, agent_type: subagentType, agent_id: undefined },
+          process.env
+        )
+        if (content !== null) injectContext(content, undefined, "PreToolUse")
+      } else {
+        const { content } = buildSessionStart(config, process.env)
+        injectContext(content, undefined, "PreToolUse")
+      }
+    }
+  } else if (event === "SubagentStart") {
     const content = buildSubagentStart(config, hookInput, process.env)
     if (content !== null) injectContext(content, undefined, "SubagentStart")
   } else {
