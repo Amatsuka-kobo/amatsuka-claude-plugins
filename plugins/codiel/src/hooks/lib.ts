@@ -165,7 +165,7 @@ function existsGit(dir: string): boolean {
 // GIT_CEILING_DIRECTORIES の挙動を再現できず、実装間で結果が割れるため)。
 // git 未インストール(ENOENT)・git 管理外(exit 128)・タイムアウト・その他の非 0 終了は、
 // 原因を区別せず「無かった」として扱い、例外を外へ投げない。
-function gitToplevel(cwd: string): string | null {
+export function gitToplevel(cwd: string): string | null {
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,

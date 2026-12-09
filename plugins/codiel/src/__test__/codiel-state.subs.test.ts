@@ -3,6 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { expect, test } from "vitest"
 import type { RunState } from "../codiel-state.js"
+import { findActiveRun } from "../codiel-state.js"
 import {
   commitFiles,
   git,
@@ -143,18 +144,39 @@ test("sub-add は進みの表に登録し、サブの state を作る", () => {
     expect(st.phases[ph].status, ph).toBe("pending")
 })
 
-test("sub-add は、軽量のサブの design を SKIPPED で通し、--merged のサブには state を作らない", () => {
+test("sub-add は、軽量のサブの design を SKIPPED で通す", () => {
   const root = parentRun()
   expect(subAdd(root, "light", ["--scale", "light"]).code).toBe(0)
   expect(readSub(root, "light").phases.design).toMatchObject({
     status: "passed",
     verdict: "SKIPPED"
   })
+})
+
+test("sub-add --merged は、前の try でマージ済みだったサブにだけ付けられ、state を作らない", () => {
+  const root = parentRun({ "base-branch": "main" })
+  const first = subAdd(root, "done", ["--merged"])
+  expect(first.code).toBe(1)
+  expect(first.err).toMatch(/前の try でマージ済みだった/)
+  expect(subAdd(root, "done").code).toBe(0)
+  expect(subAdd(root, "open").code).toBe(0)
+  passSubPhases(root, "done", ["fix-loop"])
+  expect(subUpdate(root, "done", ["--merged"]).code).toBe(0)
+  run(root, ["stop", "--slug", "demo", "--reason", "x"])
+  expect(init(root, "demo", { "base-branch": "main" }).code).toBe(0)
+  expect(subAdd(root, "open", ["--merged"]).code).toBe(1)
   const r = subAdd(root, "done", ["--merged"])
   expect(r.code).toBe(0)
   expect(r.out.sub.merged).toBe(true)
   expect(r.out.subStatePath).toBeNull()
-  expect(fs.existsSync(subStatePath(root, "done"))).toBe(false)
+  const second = path.join(
+    path.dirname(statePath(root, "demo", 2)),
+    "subs",
+    "done",
+    "state.json"
+  )
+  expect(fs.existsSync(second)).toBe(false)
+  expect(subs(root)[0]).toMatchObject({ stage: "merged", ready: false })
 })
 
 test("sub-add は、登録されていない依存先・登録済みの slug・不正な slug を拒否する", () => {
@@ -519,4 +541,329 @@ test("try-2 以降の init は、前の try のサブの未解決の STOP があ
   expect(
     init(root, "demo", { "base-branch": "main" }, ["--human-approved"]).code
   ).toBe(0)
+})
+
+// ---- 以下は、--sub のコマンドがサブの state とサブの worktree だけを使うことの確認 ----
+
+const SUB = ["--slug", "demo", "--sub", "sub-a"]
+
+test("--sub を受けるコマンドは、サブの state だけを書き換え、親の state を変えない", () => {
+  const root = withSubWorktree()
+  passSubPhases(root, "sub-a", [
+    "design",
+    "test-spec",
+    "dev-plan",
+    "test-code",
+    "implement",
+    "test-loop",
+    "pr",
+    "review"
+  ])
+  const before = fs.readFileSync(statePath(root, "demo"), "utf8")
+  const calls: string[][] = [
+    ["get"],
+    ["set-domain", "--domain", "impl"],
+    ["clear-domain"],
+    ["waves"],
+    ["record-attempt", "fix-loop"],
+    ["start-phase", "fix-loop"],
+    ["set-test-edit"],
+    ["clear-test-edit"]
+  ]
+  for (const [cmd, ...rest] of calls) {
+    const r = run(root, [
+      cmd,
+      ...(cmd.includes("-phase") || cmd === "record-attempt" ? rest : []),
+      ...SUB,
+      ...(cmd.includes("-phase") || cmd === "record-attempt" ? [] : rest)
+    ])
+    expect(r.code, cmd).toBe(0)
+  }
+  expect(readSub(root, "sub-a").phases["fix-loop"].attempts).toBe(1)
+  expect(fs.readFileSync(statePath(root, "demo"), "utf8")).toBe(before)
+})
+
+test("skip-phase --sub は、サブの fix-loop を飛ばし、次の工程が merge になる", () => {
+  const root = withSubWorktree()
+  passSubPhases(root, "sub-a", [
+    "design",
+    "test-spec",
+    "dev-plan",
+    "test-code",
+    "implement",
+    "test-loop",
+    "pr",
+    "review"
+  ])
+  const r = run(root, [
+    "skip-phase",
+    "fix-loop",
+    ...SUB,
+    "--reason",
+    "所見なし"
+  ])
+  expect(r.code).toBe(0)
+  expect(subs(root)[0].stage).toBe("merge")
+  expect(readParent(root).phases["fix-loop"].status).toBe("pending")
+})
+
+test("start-phase --sub の連続性は、サブの worktree の HEAD で照らす", () => {
+  const root = withSubWorktree()
+  const wt = path.join(root, WT)
+  passSubPhases(root, "sub-a", ["design", "test-spec", "dev-plan", "test-code"])
+  editSub(root, "sub-a", (st) => {
+    st.phases["test-code"].passedHead = git(wt, "rev-parse", "HEAD")
+  })
+  // メインの作業ツリーのコミットは、サブの連続性に関わらない
+  commitFiles(root, ["src/main-only.ts"], "main")
+  expect(run(root, ["start-phase", "implement", ...SUB]).code).toBe(0)
+  editSub(root, "sub-a", (st) => {
+    st.phases.implement.status = "pending"
+    delete st.phases.implement.startHead
+  })
+  commitFiles(wt, ["src/after-gate.ts"], "sub")
+  const bad = run(root, ["start-phase", "implement", ...SUB])
+  expect(bad.code).toBe(1)
+  expect(bad.err).toMatch(/評価の後にコミットがある/)
+})
+
+test("pass-gate --sub のコード系のゲートは、サブの worktree の HEAD で照合する", () => {
+  const root = withSubWorktree()
+  const wt = path.join(root, WT)
+  passSubPhases(root, "sub-a", ["design", "test-spec", "dev-plan"])
+  const start = run(root, ["start-phase", "test-code", ...SUB])
+  expect(start.code).toBe(0)
+  const base = start.out.state.phases["test-code"].startHead
+  commitFiles(wt, ["tests/a.test.ts"], "test")
+  commitFiles(root, ["src/main-only.ts"], "main")
+  const gate = (id: string) =>
+    run(root, [
+      "pass-gate",
+      "test-code",
+      ...SUB,
+      "--evaluation-id",
+      id,
+      "--verdict",
+      "PROCEED"
+    ])
+  // メインの作業ツリーの HEAD を評価した記録では通らない
+  recordEvaluation(root, "demo", "test-code", "PROCEED", "e-main", {
+    runId: "demo-try-1-s1",
+    subject: { repoPath: root, head: git(root, "rev-parse", "HEAD"), base }
+  })
+  const bad = gate("e-main")
+  expect(bad.code).toBe(1)
+  expect(bad.err).toMatch(/現在の HEAD/)
+  recordEvaluation(root, "demo", "test-code", "PROCEED", "e-sub", {
+    runId: "demo-try-1-s1",
+    subject: { repoPath: wt, head: git(wt, "rev-parse", "HEAD"), base }
+  })
+  const ok = gate("e-sub")
+  expect(ok.code).toBe(0)
+  expect(ok.out.state.phases["test-code"].passedHead).toBe(
+    git(wt, "rev-parse", "HEAD")
+  )
+})
+
+test("findActiveRun は、サブの state でなく親の run を返す", () => {
+  const root = withSubWorktree()
+  const active = findActiveRun(root)
+  expect(active?.state.mode).toBe("workflow")
+  expect(active?.statePath).toBe(statePath(root, "demo"))
+})
+
+test("マージ済みのサブの state は get --sub で読め、ほかのコマンドは拒否する", () => {
+  const root = withSubWorktree()
+  passSubPhases(root, "sub-a", ["pr", "fix-loop"])
+  editSub(root, "sub-a", (st) => {
+    st.pr = { url: "https://example.test/pr/1" }
+  })
+  const early = subUpdate(root, "sub-a", ["--round", "2"])
+  expect(early.code).toBe(0)
+  expect(subUpdate(root, "sub-a", ["--merged"]).code).toBe(0)
+  const get = run(root, ["get", ...SUB])
+  expect(get.code).toBe(0)
+  expect(get.out.state.pr.url).toBe("https://example.test/pr/1")
+  const write = run(root, ["set-domain", ...SUB, "--domain", "impl"])
+  expect(write.code).toBe(1)
+  expect(write.err).toMatch(/マージ済み/)
+  expect(subs(root)[0]).toMatchObject({
+    stage: "merged",
+    prUrl: "https://example.test/pr/1"
+  })
+})
+
+test("sub-update --merged は、fix-loop が passed でないサブを拒否する", () => {
+  const root = withSubWorktree()
+  const r = subUpdate(root, "sub-a", ["--merged"])
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/fix-loop が passed のサブ intent にだけ/)
+})
+
+test("記録した worktree が git の作業ツリーでなければ、--sub のコマンドを拒否する", () => {
+  for (const kind of ["dir", "symlink"]) {
+    const root = parentRun()
+    expect(subAdd(root, "sub-a").code).toBe(0)
+    fs.mkdirSync(path.dirname(path.join(root, WT)), { recursive: true })
+    if (kind === "dir") fs.mkdirSync(path.join(root, WT))
+    else fs.symlinkSync(root, path.join(root, WT))
+    expect(subUpdate(root, "sub-a", ["--worktree", WT]).code, kind).toBe(0)
+    const r = run(root, ["start-phase", "design", ...SUB])
+    expect(r.code, kind).toBe(1)
+    expect(r.err, kind).toMatch(/サブの worktree が/)
+  }
+})
+
+test("親の run を止めた後は、サブの state と進みの表を書き換えられない", () => {
+  const root = withSubWorktree()
+  run(root, ["stop", "--slug", "demo", "--reason", "x"])
+  for (const r of [
+    subAdd(root, "sub-b"),
+    subUpdate(root, "sub-a", ["--round", "3"]),
+    run(root, ["start-phase", "design", ...SUB]),
+    run(root, ["set-domain", ...SUB, "--domain", "impl"])
+  ]) {
+    expect(r.code).toBe(1)
+    expect(r.err).toMatch(/終端状態/)
+  }
+  expect(run(root, ["get", ...SUB]).code).toBe(0)
+})
+
+test("コマンドを省いた --sub と、subs --sub は、文言で止まる", () => {
+  const root = withSubWorktree()
+  for (const args of [
+    ["--sub", "sub-a", "--slug", "demo"],
+    ["subs", ...SUB]
+  ]) {
+    const r = run(root, args)
+    expect(r.code).toBe(1)
+    expect(r.err).toMatch(/--sub を受けません/)
+    expect(r.err).not.toMatch(/TypeError/)
+  }
+})
+
+test("sub-update は、オブジェクトでない --ask と、値の無い --ask・--ruling を拒否する", () => {
+  const root = parentRun()
+  expect(subAdd(root, "sub-a").code).toBe(0)
+  expect(subUpdate(root, "sub-a", ["--ask", '{"kind":"failed"}']).code).toBe(0)
+  for (const bad of [
+    ["--ask", "null"],
+    ["--ask", "[1]"],
+    ["--ask", '"x"'],
+    ["--ask"],
+    ["--ruling"],
+    ["--delegation", "1"]
+  ])
+    expect(subUpdate(root, "sub-a", bad).code, bad.join(" ")).toBe(1)
+  expect(subs(root)[0].ask).toStrictEqual({ kind: "failed" })
+})
+
+test("sub-add と sub-update は、桁の多い数を拒否する", () => {
+  const root = parentRun()
+  const big = "9".repeat(400)
+  expect(subAdd(root, "sub-a", ["--issue", big]).code).toBe(1)
+  expect(subAdd(root, "sub-a").code).toBe(0)
+  expect(subUpdate(root, "sub-a", ["--round", big]).code).toBe(1)
+  expect(subUpdate(root, "sub-a", ["--failures", big]).code).toBe(1)
+})
+
+test("sub-add は、親の intent や登録済みのサブと同じ intent のパスを拒否する", () => {
+  const root = parentRun()
+  const same = (intent: string) =>
+    run(root, [
+      "sub-add",
+      "--slug",
+      "demo",
+      "--sub",
+      "sub-x",
+      "--intent",
+      intent,
+      "--scale",
+      "standard"
+    ])
+  expect(same("docs/intents/2026-09-27-demo.md").code).toBe(1)
+  expect(subAdd(root, "sub-a").code).toBe(0)
+  expect(same("docs/intents/2026-09-27-sub-a.md").code).toBe(1)
+})
+
+test("subs は、フェーズの欠けたサブの state を broken として返し、壊れた前の try の state は文言で止まる", () => {
+  const root = parentRun({ "base-branch": "main" })
+  expect(subAdd(root, "sub-a").code).toBe(0)
+  editSub(root, "sub-a", (st) => {
+    ;(st.phases as Record<string, unknown>).design = null
+  })
+  expect(subs(root)[0]).toMatchObject({ stage: "broken", ready: false })
+  const broken = run(root, ["get", ...SUB])
+  expect(broken.code).toBe(1)
+  expect(broken.err).toMatch(/サブの state を読めません/)
+  run(root, ["stop", "--slug", "demo", "--reason", "x"])
+  expect(init(root, "demo", { "base-branch": "main" }).code).toBe(0)
+  fs.writeFileSync(statePath(root, "demo", 1), "{ broken")
+  const r = run(root, ["subs", "--slug", "demo", "--try", "1"])
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/state を読めません/)
+  expect(r.err).not.toMatch(/SyntaxError/)
+})
+
+test("step-update --sub は、worktree の記録を受けない", () => {
+  const root = withSubWorktree()
+  passSubPhases(root, "sub-a", ["design", "test-spec", "dev-plan", "test-code"])
+  expect(run(root, ["start-phase", "implement", ...SUB]).code).toBe(0)
+  expect(
+    run(root, [
+      "step-add",
+      ...SUB,
+      "--id",
+      "s1",
+      "--files",
+      '["src/a.ts"]',
+      "--deps",
+      "[]"
+    ]).code
+  ).toBe(0)
+  const r = run(root, [
+    "step-update",
+    ...SUB,
+    "--id",
+    "s1",
+    "--status",
+    "running",
+    "--worktree",
+    ".codiel/worktrees/demo/sub-b"
+  ])
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/--sub を付けた step-update では指定できません/)
+})
+
+test("pass-gate workflow は、マージしていないサブ intent があると拒否する", () => {
+  const root = withSubWorktree()
+  expect(run(root, ["start-phase", "workflow", "--slug", "demo"]).code).toBe(0)
+  recordEvaluation(root, "demo", "workflow", "PROCEED", "e-wf")
+  const r = run(root, [
+    "pass-gate",
+    "workflow",
+    "--slug",
+    "demo",
+    "--evaluation-id",
+    "e-wf",
+    "--verdict",
+    "PROCEED"
+  ])
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/マージしていないサブ intent があります: sub-a/)
+})
+
+test("try-2 以降の init は、評価の記録に無いサブの state の STOP も数える", () => {
+  const root = withSubWorktree({ "base-branch": "main" })
+  editSub(root, "sub-a", (st) => {
+    Object.assign(st.phases.design, {
+      status: "awaiting_human",
+      verdict: "STOP",
+      evaluationId: "e-state-stop"
+    })
+  })
+  run(root, ["stop", "--slug", "demo", "--reason", "x"])
+  const r = init(root, "demo", { "base-branch": "main" })
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/e-state-stop/)
 })

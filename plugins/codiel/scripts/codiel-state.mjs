@@ -5,8 +5,25 @@ import fs3 from "node:fs";
 import path3 from "node:path";
 
 // src/hooks/lib.ts
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+function gitToplevel(cwd) {
+  try {
+    const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      encoding: "utf8",
+      timeout: 5e3,
+      windowsHide: true
+    });
+    if (res.status !== 0) return null;
+    const out = res.stdout?.trim();
+    if (!out) return null;
+    return path.resolve(out);
+  } catch {
+    return null;
+  }
+}
 function findProjectRoot(startDir) {
   let dir = startDir;
   while (true) {
@@ -432,6 +449,7 @@ var SUB_COMMANDS = /* @__PURE__ */ new Set([
   "set-test-edit",
   "clear-test-edit"
 ]);
+var SUB_TABLE_COMMANDS = /* @__PURE__ */ new Set(["sub-add", "sub-update"]);
 var LOCKFILES = /* @__PURE__ */ new Set([
   "pnpm-lock.yaml",
   "package-lock.json",
@@ -913,16 +931,43 @@ function findSub(parent, sub) {
   if (!entry) return fail(`\u30B5\u30D6 intent \u304C\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093: ${sub}`);
   return entry;
 }
-function resolveSub(root, flags) {
+function isSubStateShape(st) {
+  if (typeof st !== "object" || st === null || Array.isArray(st)) return false;
+  const phases = st.phases;
+  if (typeof phases !== "object" || phases === null) return false;
+  return PHASES.every(
+    (ph) => typeof phases[ph] === "object" && phases[ph] !== null
+  );
+}
+function subWorktreeProblem(gitRoot) {
+  let real;
+  try {
+    if (fs3.lstatSync(gitRoot).isSymbolicLink())
+      return `\u30B5\u30D6\u306E worktree \u304C symlink \u3067\u3059: ${gitRoot}`;
+    real = fs3.realpathSync(gitRoot);
+  } catch {
+    return `\u30B5\u30D6\u306E worktree \u304C\u3042\u308A\u307E\u305B\u3093: ${gitRoot}`;
+  }
+  const top = gitToplevel(gitRoot);
+  if (!top || fs3.realpathSync(top) !== real)
+    return `\u30B5\u30D6\u306E worktree \u304C git \u306E\u4F5C\u696D\u30C4\u30EA\u30FC\u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${gitRoot}\u3002git worktree add \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
+  return null;
+}
+function resolveSub(root, flags, cmd) {
   const parent = loadRun(root, flags);
   const entry = findSub(parent, flags.sub);
-  if (entry.merged)
-    fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u3067\u3001state \u3092\u6301\u3061\u307E\u305B\u3093`);
-  if (!entry.worktree)
-    fail(
-      `\u30B5\u30D6 intent ${entry.slug} \u306E worktree \u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002sub-update --worktree \u3067\u8A18\u9332\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
   const statePath = path3.join(subDir(parent, entry.slug), "state.json");
+  const readOnly = cmd === "get";
+  if (!readOnly && TERMINAL.has(parent.state.status))
+    fail(
+      `\u89AA\u306E run \u304C\u7D42\u7AEF\u72B6\u614B\u3067\u3059(${parent.state.status})\u3002\u30B5\u30D6 intent \u306E state \u306F\u9032\u3081\u3089\u308C\u307E\u305B\u3093`
+    );
+  if (!readOnly && entry.merged)
+    fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u3067\u3059`);
+  if (!fs3.existsSync(statePath))
+    fail(
+      `\u30B5\u30D6 intent ${entry.slug} \u306F state \u3092\u6301\u3061\u307E\u305B\u3093(\u524D\u306E try \u3067\u30DE\u30FC\u30B8\u6E08\u307F\u306E\u30B5\u30D6)`
+    );
   let state;
   try {
     state = readSubState(parent, entry.slug);
@@ -931,29 +976,55 @@ function resolveSub(root, flags) {
       `\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u307E\u305B\u3093: ${statePath}(${e.message})`
     );
   }
+  if (!isSubStateShape(state))
+    fail(`\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u307E\u305B\u3093: ${statePath}(\u30D5\u30A7\u30FC\u30BA\u304C\u6B20\u3051\u3066\u3044\u307E\u3059)`);
+  if (readOnly)
+    return {
+      parent,
+      entry,
+      latest: { tryN: parent.tryN, statePath, state },
+      gitRoot: root
+    };
+  if (!entry.worktree)
+    fail(
+      `\u30B5\u30D6 intent ${entry.slug} \u306E worktree \u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002sub-update --worktree \u3067\u8A18\u9332\u3057\u3066\u304F\u3060\u3055\u3044`
+    );
+  const gitRoot = path3.join(root, entry.worktree);
+  const problem = subWorktreeProblem(gitRoot);
+  if (problem) fail(problem);
   return {
     parent,
     entry,
     latest: { tryN: parent.tryN, statePath, state },
-    gitRoot: path3.join(root, entry.worktree)
+    gitRoot
   };
 }
 function subStageOf(parent, entry) {
-  if (entry.merged) return { stage: "merged", awaiting: false };
+  const statePath = path3.join(subDir(parent, entry.slug), "state.json");
+  if (entry.merged && !fs3.existsSync(statePath))
+    return { stage: "merged", awaiting: false, prUrl: null };
   let st;
   try {
     st = readSubState(parent, entry.slug);
-    if (!st.phases?.pr || !st.phases["fix-loop"]) throw new Error("phases");
+    if (!isSubStateShape(st)) throw new Error("phases");
   } catch {
-    return { stage: "broken", awaiting: false };
+    return {
+      stage: entry.merged ? "merged" : "broken",
+      awaiting: false,
+      prUrl: null
+    };
   }
+  const prUrl = st.pr?.url ?? null;
+  if (entry.merged) return { stage: "merged", awaiting: false, prUrl };
   const awaiting = Object.values(st.phases).some(
     (ph) => ph.status === "awaiting_human"
   );
-  if (st.phases.pr.status !== "passed") return { stage: "implement", awaiting };
+  if (st.phases.pr.status !== "passed")
+    return { stage: "implement", awaiting, prUrl };
   return {
     stage: st.phases["fix-loop"].status === "passed" ? "merge" : "review-fix",
-    awaiting
+    awaiting,
+    prUrl
   };
 }
 function nextResetOf(parent, sub) {
@@ -986,9 +1057,9 @@ function requireStepFile(root, latest, value, spec) {
 function main(argv, root = process.cwd()) {
   const { pos, flags, bools } = parseArgs(argv);
   const cmd = pos[0];
-  if ("sub" in flags && !SUB_COMMANDS.has(cmd) && !cmd.startsWith("sub"))
-    fail(`${cmd} \u306F --sub \u3092\u53D7\u3051\u307E\u305B\u3093`);
-  const subTarget = "sub" in flags && SUB_COMMANDS.has(cmd) ? resolveSub(root, flags) : null;
+  if ("sub" in flags && !SUB_COMMANDS.has(cmd) && !SUB_TABLE_COMMANDS.has(cmd))
+    fail(`${cmd ?? "(\u30B3\u30DE\u30F3\u30C9\u306A\u3057)"} \u306F --sub \u3092\u53D7\u3051\u307E\u305B\u3093`);
+  const subTarget = "sub" in flags && SUB_COMMANDS.has(cmd) ? resolveSub(root, flags, cmd) : null;
   const gitRoot = subTarget ? subTarget.gitRoot : root;
   const load = (allowLegacy = false) => subTarget ? subTarget.latest : loadRun(root, flags, allowLegacy);
   if (cmd === "init") {
@@ -1053,10 +1124,18 @@ function main(argv, root = process.cwd()) {
           latest.state.raguelRunId,
           carryOver?.status === "passed" ? carryOver.evaluationId : null
         );
-        for (const sub of latest.state.subs ?? [])
+        for (const sub of latest.state.subs ?? []) {
           stops.push(
             ...unresolvedStops(raguelStore(root), sub.raguelRunId, null)
           );
+          try {
+            const sst = readSubState(latest, sub.slug);
+            for (const ph of Object.values(sst.phases ?? {}))
+              if (ph?.verdict === "STOP" && !ph.humanApproved && ph.evaluationId && !stops.includes(ph.evaluationId))
+                stops.push(ph.evaluationId);
+          } catch {
+          }
+        }
       } catch (e) {
         fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
       }
@@ -1111,6 +1190,7 @@ function main(argv, root = process.cwd()) {
       fail(
         `sub-add \u306F mode \u304C workflow \u306E run \u3067\u3060\u3051\u4F7F\u3048\u307E\u3059(mode: ${modeOf(pst)})`
       );
+    if (TERMINAL.has(pst.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${pst.status}`);
     if (pst.phases.workflow.status !== "pending")
       fail(
         `sub-add \u306F workflow \u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u308B\u524D\u306B\u3060\u3051\u4F7F\u3048\u307E\u3059(workflow: ${pst.phases.workflow.status})`
@@ -1131,9 +1211,32 @@ function main(argv, root = process.cwd()) {
       fail(
         `--intent \u306B\u306F docs/intents/ \u76F4\u4E0B\u306E .md \u3092 repoRoot \u76F8\u5BFE\u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${rawIntent}`
       );
-    if ("issue" in flags && !/^[1-9]\d*$/.test(flags.issue ?? ""))
+    if (intent === pst.intent || subs.some((e) => e.intent === intent))
+      fail(
+        `--intent \u304C\u3001\u89AA\u306E intent \u304B\u767B\u9332\u6E08\u307F\u306E\u30B5\u30D6 intent \u3068\u540C\u3058\u3067\u3059: ${intent}`
+      );
+    if ("issue" in flags && (!/^[1-9]\d*$/.test(flags.issue ?? "") || !Number.isSafeInteger(Number(flags.issue))))
       fail(`\u4E0D\u6B63\u306A --issue: ${flags.issue}`);
     const scale = oneOf(flags, "scale", ["standard", "light"]);
+    if (bools.has("merged")) {
+      const prevPath = path3.join(
+        runDir(root, pst.runId),
+        `try-${parent.tryN - 1}`,
+        "state.json"
+      );
+      let prevMerged = false;
+      try {
+        prevMerged = (readState(prevPath).subs ?? []).some(
+          (e) => e.slug === sub && e.merged
+        );
+      } catch {
+        prevMerged = false;
+      }
+      if (!prevMerged)
+        fail(
+          `--merged \u306F\u3001\u524D\u306E try \u3067\u30DE\u30FC\u30B8\u6E08\u307F\u3060\u3063\u305F\u30B5\u30D6 intent \u306B\u3060\u3051\u4ED8\u3051\u3089\u308C\u307E\u3059: ${sub}`
+        );
+    }
     const depends = (flags.depends ?? "").split(",").map((d) => d.trim()).filter((d) => d !== "");
     for (const d of depends)
       if (!subs.some((e) => e.slug === d))
@@ -1190,7 +1293,21 @@ function main(argv, root = process.cwd()) {
   if (cmd === "sub-update") {
     const parent = loadRun(root, flags);
     const entry = findSub(parent, flags.sub);
-    if (bools.has("merged")) entry.merged = true;
+    if (TERMINAL.has(parent.state.status))
+      fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${parent.state.status}`);
+    if (bools.has("merged") && !entry.merged) {
+      let fixLoop;
+      try {
+        fixLoop = readSubState(parent, entry.slug).phases?.["fix-loop"]?.status;
+      } catch {
+        fixLoop = void 0;
+      }
+      if (fixLoop !== "passed")
+        fail(
+          `--merged \u306F\u3001fix-loop \u304C passed \u306E\u30B5\u30D6 intent \u306B\u3060\u3051\u4ED8\u3051\u3089\u308C\u307E\u3059(fix-loop: ${fixLoop ?? "state \u3092\u8AAD\u3081\u307E\u305B\u3093"})`
+        );
+      entry.merged = true;
+    }
     if ("worktree" in flags) {
       const wt = normalizeRel(flags.worktree ?? "");
       if (wt !== `.codiel/worktrees/${parent.state.runId}/${entry.slug}`)
@@ -1214,23 +1331,31 @@ function main(argv, root = process.cwd()) {
     for (const name of ["round", "failures"])
       if (name in flags) {
         const min = name === "round" ? 1 : 0;
-        if (!/^\d+$/.test(flags[name] ?? "") || Number(flags[name]) < min)
+        if (!/^\d+$/.test(flags[name] ?? "") || !Number.isSafeInteger(Number(flags[name])) || Number(flags[name]) < min)
           fail(`\u4E0D\u6B63\u306A --${name}: ${flags[name]}`);
         entry[name] = Number(flags[name]);
       }
     for (const name of ["delegation", "ask"])
       if (name in flags) {
-        if (!flags[name]) {
+        if (flags[name] === void 0) fail(`--${name} \u306B\u5024\u304C\u5FC5\u8981\u3067\u3059`);
+        if (flags[name] === "") {
           delete entry[name];
           continue;
         }
+        let value;
         try {
-          entry[name] = JSON.parse(flags[name]);
+          value = JSON.parse(flags[name]);
         } catch {
           fail(`--${name} \u304C JSON \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${flags[name]}`);
         }
+        if (typeof value !== "object" || value === null || Array.isArray(value))
+          fail(
+            `--${name} \u306B\u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${flags[name]}`
+          );
+        entry[name] = value;
       }
     if ("ruling" in flags) {
+      if (flags.ruling === void 0) fail("--ruling \u306B\u5024\u304C\u5FC5\u8981\u3067\u3059");
       if (flags.ruling) entry.ruling = flags.ruling;
       else delete entry.ruling;
     }
@@ -1252,25 +1377,29 @@ function main(argv, root = process.cwd()) {
         "state.json"
       );
       if (!fs3.existsSync(statePath)) fail(`try \u304C\u3042\u308A\u307E\u305B\u3093: ${statePath}`);
-      parent = {
-        tryN: Number(flags.try),
-        statePath,
-        state: readState(statePath)
-      };
+      let state;
+      try {
+        state = readState(statePath);
+      } catch (e) {
+        return fail(`state \u3092\u8AAD\u3081\u307E\u305B\u3093: ${statePath}(${e.message})`);
+      }
+      parent = { tryN: Number(flags.try), statePath, state };
     }
     const entries = parent.state.subs ?? [];
     const stages = new Map(
       entries.map((e) => [e.slug, subStageOf(parent, e)])
     );
     const subs = entries.map((e) => {
-      const { stage, awaiting } = stages.get(e.slug);
+      const { stage, awaiting, prUrl } = stages.get(e.slug);
       const needsHuman = e.ask !== void 0 || awaiting;
-      const depsMerged = e.depends.every(
+      const depsMerged = (e.depends ?? []).every(
         (d) => stages.get(d)?.stage === "merged"
       );
       return {
         ...e,
         stage,
+        // サブ PR の URL。サブの state の pr フェーズが持つ値
+        prUrl,
         needsHuman,
         ready: depsMerged && !needsHuman && stage !== "merged" && stage !== "broken",
         nextReset: e.merged ? null : nextResetOf(parent, e.slug)
@@ -1401,6 +1530,13 @@ function main(argv, root = process.cwd()) {
     const latest = load();
     if (latest.state.raguelContract !== 2)
       fail(oldContractMessage(latest.state));
+    if (phase === "workflow") {
+      const open = (latest.state.subs ?? []).filter((e) => !e.merged);
+      if (open.length > 0)
+        fail(
+          `\u30DE\u30FC\u30B8\u3057\u3066\u3044\u306A\u3044\u30B5\u30D6 intent \u304C\u3042\u308A\u307E\u3059: ${open.map((e) => e.slug).join(", ")}`
+        );
+    }
     const ph = latest.state.phases[phase];
     if (ph.status !== "in_progress")
       fail(`\u30D5\u30A7\u30FC\u30BA ${phase} \u306F in_progress \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${ph.status})`);
@@ -1784,6 +1920,8 @@ function main(argv, root = process.cwd()) {
     const record = {};
     for (const name of STEP_RECORD_FLAGS) {
       if (!(name in flags)) continue;
+      if (subTarget)
+        fail(`--${name} \u306F --sub \u3092\u4ED8\u3051\u305F step-update \u3067\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093`);
       if (!accepts.includes(name))
         fail(
           `--${name} \u306F ${step.status} \u304B\u3089 ${to} \u3078\u306E\u9077\u79FB\u3067\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093`

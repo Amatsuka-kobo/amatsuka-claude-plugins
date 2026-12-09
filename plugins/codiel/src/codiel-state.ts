@@ -1,6 +1,6 @@
 import fs from "node:fs"
 import path from "node:path"
-import { findMainRoot } from "./hooks/lib.js"
+import { findMainRoot, gitToplevel } from "./hooks/lib.js"
 import {
   CODE_PHASES,
   changedPathsSince,
@@ -304,6 +304,9 @@ const SUB_COMMANDS = new Set([
   "set-test-edit",
   "clear-test-edit"
 ])
+
+// --sub で、進みの表の 1 件を指すコマンド
+const SUB_TABLE_COMMANDS = new Set(["sub-add", "sub-update"])
 
 // 触るとそのステップだけの serial グループになる lockfile(計画書 §6.3)。
 // ファイル名(最後のセグメント)の完全一致で判定し、置き場のディレクトリは問わない。
@@ -1009,16 +1012,54 @@ function findSub(parent: LatestTry, sub: string | undefined): SubEntry {
   return entry
 }
 
-function resolveSub(root: string, flags: Record<string, string>): SubTarget {
+// サブの state の形を確かめる。全フェーズがオブジェクトであることを求める
+function isSubStateShape(st: unknown): st is RunState {
+  if (typeof st !== "object" || st === null || Array.isArray(st)) return false
+  const phases = (st as RunState).phases
+  if (typeof phases !== "object" || phases === null) return false
+  return PHASES.every(
+    (ph) => typeof phases[ph] === "object" && phases[ph] !== null
+  )
+}
+
+// 記録したパスが、git の作業ツリーのルートかを確かめる。
+// 普通のディレクトリや symlink では、git がメインの作業ツリーを見つける。
+// そのままでは、サブのゲートをメインの HEAD で照らしてしまう
+function subWorktreeProblem(gitRoot: string): string | null {
+  let real: string
+  try {
+    if (fs.lstatSync(gitRoot).isSymbolicLink())
+      return `サブの worktree が symlink です: ${gitRoot}`
+    real = fs.realpathSync(gitRoot)
+  } catch {
+    return `サブの worktree がありません: ${gitRoot}`
+  }
+  const top = gitToplevel(gitRoot)
+  if (!top || fs.realpathSync(top) !== real)
+    return `サブの worktree が git の作業ツリーではありません: ${gitRoot}。git worktree add で作り直してください`
+  return null
+}
+
+function resolveSub(
+  root: string,
+  flags: Record<string, string>,
+  cmd: string
+): SubTarget {
   const parent = loadRun(root, flags)
   const entry = findSub(parent, flags.sub)
-  if (entry.merged)
-    fail(`サブ intent ${entry.slug} はマージ済みで、state を持ちません`)
-  if (!entry.worktree)
-    fail(
-      `サブ intent ${entry.slug} の worktree が記録されていません。sub-update --worktree で記録してください`
-    )
   const statePath = path.join(subDir(parent, entry.slug), "state.json")
+  // 読むだけの get は、親の run を止めた後と、サブをマージした後にも使う
+  const readOnly = cmd === "get"
+  if (!readOnly && TERMINAL.has(parent.state.status))
+    fail(
+      `親の run が終端状態です(${parent.state.status})。サブ intent の state は進められません`
+    )
+  if (!readOnly && entry.merged)
+    fail(`サブ intent ${entry.slug} はマージ済みです`)
+  if (!fs.existsSync(statePath))
+    fail(
+      `サブ intent ${entry.slug} は state を持ちません(前の try でマージ済みのサブ)`
+    )
   let state: RunState
   try {
     state = readSubState(parent, entry.slug)
@@ -1027,37 +1068,65 @@ function resolveSub(root: string, flags: Record<string, string>): SubTarget {
       `サブの state を読めません: ${statePath}(${(e as Error).message})`
     )
   }
+  if (!isSubStateShape(state))
+    fail(`サブの state を読めません: ${statePath}(フェーズが欠けています)`)
+  if (readOnly)
+    return {
+      parent,
+      entry,
+      latest: { tryN: parent.tryN, statePath, state },
+      gitRoot: root
+    }
+  if (!entry.worktree)
+    fail(
+      `サブ intent ${entry.slug} の worktree が記録されていません。sub-update --worktree で記録してください`
+    )
+  const gitRoot = path.join(root, entry.worktree as string)
+  const problem = subWorktreeProblem(gitRoot)
+  if (problem) fail(problem)
   return {
     parent,
     entry,
     latest: { tryN: parent.tryN, statePath, state },
-    gitRoot: path.join(root, entry.worktree as string)
+    gitRoot
   }
 }
 
-// サブの state から、次に行う工程を導く
+// サブの state から、次に行う工程を導く。読めない state は broken として返す
 function subStageOf(
   parent: LatestTry,
   entry: SubEntry
 ): {
   stage: SubStage
   awaiting: boolean
+  prUrl: string | null
 } {
-  if (entry.merged) return { stage: "merged", awaiting: false }
+  const statePath = path.join(subDir(parent, entry.slug), "state.json")
+  // 前の try でマージ済みとして登録したサブは、state を持たない
+  if (entry.merged && !fs.existsSync(statePath))
+    return { stage: "merged", awaiting: false, prUrl: null }
   let st: RunState
   try {
     st = readSubState(parent, entry.slug)
-    if (!st.phases?.pr || !st.phases["fix-loop"]) throw new Error("phases")
+    if (!isSubStateShape(st)) throw new Error("phases")
   } catch {
-    return { stage: "broken", awaiting: false }
+    return {
+      stage: entry.merged ? "merged" : "broken",
+      awaiting: false,
+      prUrl: null
+    }
   }
+  const prUrl = st.pr?.url ?? null
+  if (entry.merged) return { stage: "merged", awaiting: false, prUrl }
   const awaiting = Object.values(st.phases).some(
     (ph) => ph.status === "awaiting_human"
   )
-  if (st.phases.pr.status !== "passed") return { stage: "implement", awaiting }
+  if (st.phases.pr.status !== "passed")
+    return { stage: "implement", awaiting, prUrl }
   return {
     stage: st.phases["fix-loop"].status === "passed" ? "merge" : "review-fix",
-    awaiting
+    awaiting,
+    prUrl
   }
 }
 
@@ -1116,10 +1185,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   const { pos, flags, bools } = parseArgs(argv)
   const cmd = pos[0]
   // --sub を付けたコマンドは、サブの state を読み書きし、git はサブの worktree で呼ぶ
-  if ("sub" in flags && !SUB_COMMANDS.has(cmd) && !cmd.startsWith("sub"))
-    fail(`${cmd} は --sub を受けません`)
+  if ("sub" in flags && !SUB_COMMANDS.has(cmd) && !SUB_TABLE_COMMANDS.has(cmd))
+    fail(`${cmd ?? "(コマンドなし)"} は --sub を受けません`)
   const subTarget =
-    "sub" in flags && SUB_COMMANDS.has(cmd) ? resolveSub(root, flags) : null
+    "sub" in flags && SUB_COMMANDS.has(cmd)
+      ? resolveSub(root, flags, cmd)
+      : null
   const gitRoot = subTarget ? subTarget.gitRoot : root
   const load = (allowLegacy = false): LatestTry =>
     subTarget ? subTarget.latest : loadRun(root, flags, allowLegacy)
@@ -1220,10 +1291,25 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
           carryOver?.status === "passed" ? carryOver.evaluationId : null
         )
         // サブ intent のゲートの STOP も、人の承認の後にだけ次の try を作る
-        for (const sub of latest.state.subs ?? [])
+        for (const sub of latest.state.subs ?? []) {
           stops.push(
             ...unresolvedStops(raguelStore(root), sub.raguelRunId, null)
           )
+          // 評価の記録に無くても、サブの state に残る STOP を数える
+          try {
+            const sst = readSubState(latest, sub.slug)
+            for (const ph of Object.values(sst.phases ?? {}))
+              if (
+                ph?.verdict === "STOP" &&
+                !ph.humanApproved &&
+                ph.evaluationId &&
+                !stops.includes(ph.evaluationId)
+              )
+                stops.push(ph.evaluationId)
+          } catch {
+            // state を持たないサブ(マージ済みとして登録したもの)と、読めない state は数えない
+          }
+        }
       } catch (e) {
         fail(`Raguel の記録を読めません: ${(e as Error).message}`)
       }
@@ -1286,6 +1372,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `sub-add は mode が workflow の run でだけ使えます(mode: ${modeOf(pst)})`
       )
+    if (TERMINAL.has(pst.status)) fail(`すでに終端状態です: ${pst.status}`)
     if (pst.phases.workflow.status !== "pending")
       fail(
         `sub-add は workflow フェーズを始める前にだけ使えます(workflow: ${pst.phases.workflow.status})`
@@ -1306,9 +1393,38 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `--intent には docs/intents/ 直下の .md を repoRoot 相対で渡してください: ${rawIntent}`
       )
-    if ("issue" in flags && !/^[1-9]\d*$/.test(flags.issue ?? ""))
+    if (intent === pst.intent || subs.some((e) => e.intent === intent))
+      fail(
+        `--intent が、親の intent か登録済みのサブ intent と同じです: ${intent}`
+      )
+    if (
+      "issue" in flags &&
+      (!/^[1-9]\d*$/.test(flags.issue ?? "") ||
+        !Number.isSafeInteger(Number(flags.issue)))
+    )
       fail(`不正な --issue: ${flags.issue}`)
     const scale = oneOf(flags, "scale", ["standard", "light"] as const)
+    // --merged は、前の try の進みの表でマージ済みだったサブにだけ付けられる。
+    // 済んでいないサブを済んだものとして登録させない
+    if (bools.has("merged")) {
+      const prevPath = path.join(
+        runDir(root, pst.runId),
+        `try-${parent.tryN - 1}`,
+        "state.json"
+      )
+      let prevMerged = false
+      try {
+        prevMerged = (readState(prevPath).subs ?? []).some(
+          (e) => e.slug === sub && e.merged
+        )
+      } catch {
+        prevMerged = false
+      }
+      if (!prevMerged)
+        fail(
+          `--merged は、前の try でマージ済みだったサブ intent にだけ付けられます: ${sub}`
+        )
+    }
     const depends = (flags.depends ?? "")
       .split(",")
       .map((d) => d.trim())
@@ -1373,7 +1489,22 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   if (cmd === "sub-update") {
     const parent = loadRun(root, flags)
     const entry = findSub(parent, flags.sub)
-    if (bools.has("merged")) entry.merged = true
+    if (TERMINAL.has(parent.state.status))
+      fail(`すでに終端状態です: ${parent.state.status}`)
+    // マージ済みにできるのは、レビューと修正を終えたサブだけ
+    if (bools.has("merged") && !entry.merged) {
+      let fixLoop: string | undefined
+      try {
+        fixLoop = readSubState(parent, entry.slug).phases?.["fix-loop"]?.status
+      } catch {
+        fixLoop = undefined
+      }
+      if (fixLoop !== "passed")
+        fail(
+          `--merged は、fix-loop が passed のサブ intent にだけ付けられます(fix-loop: ${fixLoop ?? "state を読めません"})`
+        )
+      entry.merged = true
+    }
     if ("worktree" in flags) {
       const wt = normalizeRel(flags.worktree ?? "")
       if (wt !== `.codiel/worktrees/${parent.state.runId}/${entry.slug}`)
@@ -1397,23 +1528,36 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     for (const name of ["round", "failures"] as const)
       if (name in flags) {
         const min = name === "round" ? 1 : 0
-        if (!/^\d+$/.test(flags[name] ?? "") || Number(flags[name]) < min)
+        if (
+          !/^\d+$/.test(flags[name] ?? "") ||
+          !Number.isSafeInteger(Number(flags[name])) ||
+          Number(flags[name]) < min
+        )
           fail(`不正な --${name}: ${flags[name]}`)
         entry[name] = Number(flags[name])
       }
+    // 空の文字列は項目を消す。値の付け忘れ(undefined)は、消さずに失敗させる
     for (const name of ["delegation", "ask"] as const)
       if (name in flags) {
-        if (!flags[name]) {
+        if (flags[name] === undefined) fail(`--${name} に値が必要です`)
+        if (flags[name] === "") {
           delete entry[name]
           continue
         }
+        let value: unknown
         try {
-          entry[name] = JSON.parse(flags[name])
+          value = JSON.parse(flags[name])
         } catch {
           fail(`--${name} が JSON ではありません: ${flags[name]}`)
         }
+        if (typeof value !== "object" || value === null || Array.isArray(value))
+          fail(
+            `--${name} には JSON のオブジェクトを渡してください: ${flags[name]}`
+          )
+        entry[name] = value
       }
     if ("ruling" in flags) {
+      if (flags.ruling === undefined) fail("--ruling に値が必要です")
       if (flags.ruling) entry.ruling = flags.ruling
       else delete entry.ruling
     }
@@ -1437,28 +1581,33 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         "state.json"
       )
       if (!fs.existsSync(statePath)) fail(`try がありません: ${statePath}`)
-      parent = {
-        tryN: Number(flags.try),
-        statePath,
-        state: readState(statePath)
+      let state: RunState
+      try {
+        state = readState(statePath)
+      } catch (e) {
+        return fail(`state を読めません: ${statePath}(${(e as Error).message})`)
       }
+      parent = { tryN: Number(flags.try), statePath, state }
     }
     const entries = parent.state.subs ?? []
     const stages = new Map(
       entries.map((e) => [e.slug, subStageOf(parent, e)] as const)
     )
     const subs = entries.map((e) => {
-      const { stage, awaiting } = stages.get(e.slug) as {
+      const { stage, awaiting, prUrl } = stages.get(e.slug) as {
         stage: SubStage
         awaiting: boolean
+        prUrl: string | null
       }
       const needsHuman = e.ask !== undefined || awaiting
-      const depsMerged = e.depends.every(
+      const depsMerged = (e.depends ?? []).every(
         (d) => stages.get(d)?.stage === "merged"
       )
       return {
         ...e,
         stage,
+        // サブ PR の URL。サブの state の pr フェーズが持つ値
+        prUrl,
         needsHuman,
         ready:
           depsMerged && !needsHuman && stage !== "merged" && stage !== "broken",
@@ -1604,6 +1753,14 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const latest = load()
     if (latest.state.raguelContract !== 2)
       fail(oldContractMessage(latest.state))
+    // workflow のゲートは、全サブ intent を親ブランチへマージした後の差分を評価する
+    if (phase === "workflow") {
+      const open = (latest.state.subs ?? []).filter((e) => !e.merged)
+      if (open.length > 0)
+        fail(
+          `マージしていないサブ intent があります: ${open.map((e) => e.slug).join(", ")}`
+        )
+    }
     const ph = latest.state.phases[phase]
     if (ph.status !== "in_progress")
       fail(`フェーズ ${phase} は in_progress ではありません(${ph.status})`)
@@ -2089,6 +2246,9 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const record: Record<string, string> = {}
     for (const name of STEP_RECORD_FLAGS) {
       if (!(name in flags)) continue
+      // サブの中の単位は、サブの worktree の上で直列に進める。単位ごとの worktree は持たない
+      if (subTarget)
+        fail(`--${name} は --sub を付けた step-update では指定できません`)
       if (!accepts.includes(name))
         fail(
           `--${name} は ${step.status} から ${to} への遷移では指定できません`
