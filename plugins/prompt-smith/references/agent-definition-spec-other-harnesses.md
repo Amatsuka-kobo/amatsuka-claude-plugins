@@ -26,6 +26,7 @@ Codex CLI・Grok Build・Antigravity の Agent 定義を書くときに引く。
 | Antigravity が残りの置き場の定義を読む | 文書のみ |
 
 - Codex CLI は、`codex exec --trust` か対話の画面で信頼したプロジェクトでだけ、プロジェクトの設定を読む。
+- Codex CLI のサンドボックス(`workspace-write`)は、`.codex/` への書き込みを止める。書き込めないときは、定義の文面と置く先のパスをユーザーに示す。
 - 同じ名前の定義が複数の置き場にあるときの優先順位は、3つのハーネスとも公式文書に無い。同じ名前を2か所に置かない。
 
 ## Codex CLI のフィールド
