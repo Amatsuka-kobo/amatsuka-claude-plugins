@@ -1,6 +1,11 @@
 import { expect, test } from "vitest"
 import { hook, MARKER } from "./helpers/guard-bash-fixtures.js"
-import { patchState } from "./helpers/guard-write-fixtures.js"
+import {
+  git,
+  patchState,
+  SLUG,
+  setupGitRun
+} from "./helpers/guard-write-fixtures.js"
 import {
   advanceSubTo,
   PARENT_BRANCH,
@@ -158,4 +163,145 @@ test("読めないサブの state では、サブの文脈の push を人に確�
   })
   const out = hook(main, `cd ${wt} && git push origin ${SUB_BRANCH}`)
   expect(["ask", "deny"]).toContain(out?.permissionDecision)
+})
+
+test("--base と --head は、書かれた値のすべてを確かめる", () => {
+  const { main, wt } = subAtPr()
+  for (const flags of [
+    `--base ${PARENT_BRANCH} --base trunk`,
+    `-B ${PARENT_BRANCH} -B trunk`,
+    `--base=${PARENT_BRANCH} --base=trunk`,
+    `--base ${PARENT_BRANCH} -Btrunk`,
+    `--base ${PARENT_BRANCH} --head other`,
+    `--base ${PARENT_BRANCH} -H other`
+  ])
+    expect(decisionOf(main, `cd ${wt} && ${PR_CREATE} ${flags}`), flags).toBe(
+      "deny"
+    )
+  expect(
+    decisionOf(
+      main,
+      `cd ${wt} && ${PR_CREATE} --base ${PARENT_BRANCH} --head ${SUB_BRANCH}`
+    )
+  ).toBeNull()
+})
+
+test("サブの文脈の gh pr edit は、base を親ブランチのほかへ変えられない", () => {
+  const { main, wt } = subAtPr()
+  expect(decisionOf(main, `cd ${wt} && gh pr edit 12 --base trunk`)).toBe(
+    "deny"
+  )
+  expect(
+    decisionOf(main, `cd ${wt} && gh pr edit 12 --title "新しい題"`)
+  ).toBeNull()
+})
+
+test("触る ref を変えるオプションを持つ push と、origin のほかへの push を拒否する", () => {
+  const sub = subAtPr()
+  const parent = setupWorkflowRun()
+  const cases: [string, string, string][] = [
+    [sub.main, `cd ${sub.wt} && git push`, SUB_BRANCH],
+    [parent.main, "git push", PARENT_BRANCH]
+  ]
+  for (const [cwd, prefix, branch] of cases)
+    for (const args of [
+      `--delete origin ${branch}`,
+      `-d origin ${branch}`,
+      `origin ${branch} --delete`,
+      `--tags origin ${branch}`,
+      `--follow-tags origin ${branch}`,
+      `--all origin ${branch}`,
+      `--mirror origin ${branch}`,
+      `--prune origin ${branch}`,
+      `upstream ${branch}`,
+      `https://example.invalid/x.git ${branch}`
+    ])
+      expect(decisionOf(cwd, `${prefix} ${args}`), `${prefix} ${args}`).toBe(
+        "deny"
+      )
+  expect(
+    decisionOf(
+      parent.main,
+      `git -c remote.origin.pushurl=https://example.invalid/x.git push origin ${PARENT_BRANCH}`
+    )
+  ).toBe("deny")
+})
+
+test("push の後ろのリダイレクトとパイプは、refspec に数えない", () => {
+  const sub = subAtPr()
+  const parent = setupWorkflowRun()
+  for (const tail of [
+    "2>&1",
+    "> /dev/null",
+    "2>/dev/null",
+    "2>&1 | tail -5",
+    ">> push.log 2>&1"
+  ]) {
+    expect(
+      decisionOf(
+        sub.main,
+        `cd ${sub.wt} && git push -u origin ${SUB_BRANCH} ${tail}`
+      ),
+      tail
+    ).toBeNull()
+    expect(
+      decisionOf(parent.main, `git push -u origin ${PARENT_BRANCH} ${tail}`),
+      tail
+    ).toBeNull()
+  }
+  // リダイレクトの後ろに別の refspec を続けても、通さない
+  expect(
+    decisionOf(
+      parent.main,
+      `git push origin ${PARENT_BRANCH} 2> err.log feature/x`
+    )
+  ).toBe("deny")
+})
+
+test("サブの push と gh pr merge を続けて呼んでも、作業ツリーにまたがるコマンドと見なさない", () => {
+  const { main, wt } = subAtPr()
+  expect(
+    decisionOf(
+      main,
+      `git -C ${wt} push origin ${SUB_BRANCH} && gh pr merge 12 --merge`
+    )
+  ).toBeNull()
+})
+
+test("別々のサブの worktree にまたがる push は、人に確かめる", () => {
+  const { main, wt } = subAtPr()
+  const other = `.codiel/worktrees/${SLUG}/sub-b`
+  git(main, [
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    `codiel/${SLUG}--sub-b-try-1`,
+    other
+  ])
+  patchState(main, (s) => {
+    const first = (s.subs ?? [])[0]
+    s.subs = [
+      first,
+      {
+        ...first,
+        k: 2,
+        slug: "sub-b",
+        worktree: other,
+        branch: `codiel/${SLUG}--sub-b-try-1`
+      }
+    ]
+  })
+  const out = hook(
+    main,
+    `git -C ${wt} push origin ${SUB_BRANCH} && git -C ${main}/${other} push origin codiel/${SLUG}--sub-b-try-1`
+  )
+  expect(out?.permissionDecision).toBe("ask")
+  expect(out?.permissionDecisionReason).toMatch(/複数の作業ツリー/)
+})
+
+test("gh pr merge と gh pr close は、標準の run でも今までどおり通る", () => {
+  const main = setupGitRun("implement")
+  expect(decisionOf(main, "gh pr merge 12 --merge")).toBeNull()
+  expect(decisionOf(main, "gh pr close 12")).toBeNull()
 })

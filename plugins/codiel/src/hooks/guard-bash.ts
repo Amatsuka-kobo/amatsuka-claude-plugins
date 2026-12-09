@@ -1197,26 +1197,71 @@ function postCommandDirs(cmd: string, cwd: string): string[] {
           dir = path.resolve(dir, expandHome(inv.tokens[i + 1]))
       dirs.push(dir)
     }
-    if (words.some((w) => path.basename(w) === "gh")) dirs.push(cur)
+    // gh は、state で判定する起動だけを数える。gh pr merge などは、どの作業ツリーから呼んでもよい
+    const ghIdx = words.findIndex((w) => path.basename(w) === "gh")
+    if (ghIdx !== -1) {
+      const command = words
+        .slice(ghIdx + 1)
+        .filter((w) => !w.startsWith("-"))
+        .slice(0, 2)
+        .join(" ")
+      if (GH_STATE_COMMANDS.includes(command)) dirs.push(cur)
+    }
   }
   return dirs
 }
 
-// push の引数から、リモートの後の refspec を取り出す。オプションは読み飛ばす
-function pushRefspecs(inv: GitInvocation): string[] {
-  return pushArgs(inv)
-    .filter((t) => !t.startsWith("-"))
-    .slice(1)
+// 作業ツリーごとの state で判定する gh の起動
+const GH_STATE_COMMANDS = ["pr create", "pr edit", "issue create"]
+
+// サブと親ブランチの push に付けてよいオプション。触る ref を変えるオプション
+// (--delete・--tags・--all・--mirror・--prune など)は、ここに無いので拒否になる
+const PUSH_OPTIONS_ALLOWED = [
+  "-u",
+  "--set-upstream",
+  "-q",
+  "--quiet",
+  "-v",
+  "--verbose",
+  "--progress",
+  "--no-progress"
+]
+
+// リダイレクトの語(`2>`・`>`・`>>`・`2>&1`・`&>`・`>/dev/null` など)
+const REDIRECT_RE = /^(\d*(>>?|<)|&>>?)/
+
+// push の引数から、リダイレクトとその行き先を除く
+function pushWords(inv: GitInvocation): string[] {
+  const words: string[] = []
+  const args = pushArgs(inv)
+  for (let i = 0; i < args.length; i++) {
+    if (!REDIRECT_RE.test(args[i])) {
+      words.push(args[i])
+      continue
+    }
+    // 演算子だけの語(`>`・`2>`)は、次の語が行き先である
+    if (/^(\d*(>>?|<)|&>>?)$/.test(args[i])) i++
+  }
+  return words
 }
 
-// どの push も、branch だけを refspec に書いているか。refspec の無い push と HEAD は当たらない
+// どの push も、origin へ branch だけを送るか。refspec の無い push、HEAD、ほかのリモート、
+// 許していないオプション、git の -c(リモートの設定を差し替えられる)を持つ push は当たらない
 function pushesOnly(invocations: GitInvocation[], branch: string): boolean {
   const pushes = invocations.filter((inv) => inv.subcommand === "push")
   return (
     pushes.length > 0 &&
     pushes.every((inv) => {
-      const refs = pushRefspecs(inv)
+      const gitIdx = inv.tokens.findIndex((tok) => isGitToken(tok))
+      const globals = inv.tokens.slice(gitIdx + 1, inv.subIdx)
+      if (globals.some((t) => t === "-c" || t.startsWith("--config")))
+        return false
+      const words = pushWords(inv)
+      const options = words.filter((t) => t.startsWith("-"))
+      if (!options.every((t) => PUSH_OPTIONS_ALLOWED.includes(t))) return false
+      const [remote, ...refs] = words.filter((t) => !t.startsWith("-"))
       return (
+        remote === "origin" &&
         refs.length > 0 &&
         refs.every((r) => r === branch || r === `${branch}:${branch}`)
       )
@@ -1224,13 +1269,18 @@ function pushesOnly(invocations: GitInvocation[], branch: string): boolean {
   )
 }
 
-// gh pr create の --base(-B)の値
-function prBase({ tokens }: GhInvocation): string | undefined {
-  for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i] === "--base" || tokens[i] === "-B") return tokens[i + 1]
-    if (tokens[i].startsWith("--base=")) return tokens[i].slice(7)
-  }
-  return undefined
+// names のフラグの値をすべて返す。`-B<値>` のように続けて書いた形も読む
+function allFlagValues(
+  tokens: string[],
+  long: string,
+  short: string
+): string[] {
+  return [
+    ...flagValues(tokens, [long, short]),
+    ...tokens
+      .filter((t) => t.startsWith(short) && t !== short && !t.startsWith("--"))
+      .map((t) => t.slice(short.length))
+  ]
 }
 
 try {
@@ -1323,16 +1373,26 @@ try {
       if (problem) emit("deny", problem)
     }
     if (sub) {
-      // サブ PR は、親ブランチに向けて出す
-      if (
-        ghInvocations.some(
-          (inv) => inv.command === "pr create" && prBase(inv) !== parentBranch
+      // サブ PR は、サブのブランチから親ブランチに向けて出す。gh は、同じフラグを繰り返すと
+      // 最後の値を使うので、書かれた値のすべてを確かめる
+      for (const inv of ghInvocations) {
+        if (inv.command !== "pr create" && inv.command !== "pr edit") continue
+        const bases = allFlagValues(inv.tokens, "--base", "-B")
+        const heads = allFlagValues(inv.tokens, "--head", "-H")
+        if (
+          (inv.command === "pr create" && bases.length === 0) ||
+          !bases.every((b) => b === parentBranch)
         )
-      )
-        emit(
-          "deny",
-          `サブ intent の PR は、親ブランチに向けて作ってください(--base ${parentBranch})`
-        )
+          emit(
+            "deny",
+            `サブ intent の PR は、親ブランチに向けて作ってください(--base ${parentBranch})`
+          )
+        if (!heads.every((h) => h === sub.branch))
+          emit(
+            "deny",
+            `サブ intent の PR の head は、サブのブランチにしてください(--head ${sub.branch})`
+          )
+      }
       if (isGitPush) {
         if (!testLoopPassed)
           emit(
@@ -1343,7 +1403,7 @@ try {
         if (!pushesOnly(pushCandidates, sub.branch))
           emit(
             "deny",
-            `サブ intent ${sub.slug} の push は、refspec にサブのブランチの名前を書いてください(git push -u origin ${sub.branch})`
+            `サブ intent ${sub.slug} の push は、origin へサブのブランチだけを送る形にしてください(git push -u origin ${sub.branch})。ほかのリモート、ほかのオプション、git の -c は付けられません`
           )
       }
     } else if (
@@ -1355,7 +1415,7 @@ try {
       if (!pushesOnly(pushCandidates, parentBranch))
         emit(
           "deny",
-          `workflow フェーズの push は、親ブランチだけを refspec に書いてください(git push -u origin ${parentBranch})`
+          `workflow フェーズの push は、origin へ親ブランチだけを送る形にしてください(git push -u origin ${parentBranch})。ほかのリモート、ほかのオプション、git の -c は付けられません`
         )
     } else if (
       isGitPush &&

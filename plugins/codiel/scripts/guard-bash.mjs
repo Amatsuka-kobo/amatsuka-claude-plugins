@@ -33,21 +33,28 @@ function emit(decision, reason) {
 function pass() {
   process.exit(0);
 }
-function realOrSelf(p) {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-    return path.resolve(p);
+function realOrAncestor(p) {
+  let cur = path.resolve(p);
+  const rest = [];
+  for (; ; ) {
+    try {
+      return path.join(fs.realpathSync(cur), ...rest);
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return path.resolve(p);
+      rest.unshift(path.basename(cur));
+      cur = parent;
+    }
   }
 }
 function subForPath(state, mainRoot, abs) {
   if (state.mode !== "workflow") return null;
-  const target = realOrSelf(abs);
+  const target = realOrAncestor(abs);
   for (const sub of state.subs ?? []) {
     if (sub.merged || !sub.worktree) continue;
-    const wt = realOrSelf(path.join(mainRoot, sub.worktree));
+    const wt = realOrAncestor(path.join(mainRoot, sub.worktree));
     const rel = path.relative(wt, target);
-    if (rel === "" || !rel.startsWith("..") && !path.isAbsolute(rel))
+    if (rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
       return sub;
   }
   return null;
@@ -1023,26 +1030,57 @@ function postCommandDirs(cmd, cwd) {
           dir = path4.resolve(dir, expandHome(inv.tokens[i + 1]));
       dirs.push(dir);
     }
-    if (words.some((w) => path4.basename(w) === "gh")) dirs.push(cur);
+    const ghIdx = words.findIndex((w) => path4.basename(w) === "gh");
+    if (ghIdx !== -1) {
+      const command = words.slice(ghIdx + 1).filter((w) => !w.startsWith("-")).slice(0, 2).join(" ");
+      if (GH_STATE_COMMANDS.includes(command)) dirs.push(cur);
+    }
   }
   return dirs;
 }
-function pushRefspecs(inv) {
-  return pushArgs(inv).filter((t) => !t.startsWith("-")).slice(1);
+var GH_STATE_COMMANDS = ["pr create", "pr edit", "issue create"];
+var PUSH_OPTIONS_ALLOWED = [
+  "-u",
+  "--set-upstream",
+  "-q",
+  "--quiet",
+  "-v",
+  "--verbose",
+  "--progress",
+  "--no-progress"
+];
+var REDIRECT_RE = /^(\d*(>>?|<)|&>>?)/;
+function pushWords(inv) {
+  const words = [];
+  const args = pushArgs(inv);
+  for (let i = 0; i < args.length; i++) {
+    if (!REDIRECT_RE.test(args[i])) {
+      words.push(args[i]);
+      continue;
+    }
+    if (/^(\d*(>>?|<)|&>>?)$/.test(args[i])) i++;
+  }
+  return words;
 }
 function pushesOnly(invocations, branch) {
   const pushes = invocations.filter((inv) => inv.subcommand === "push");
   return pushes.length > 0 && pushes.every((inv) => {
-    const refs = pushRefspecs(inv);
-    return refs.length > 0 && refs.every((r) => r === branch || r === `${branch}:${branch}`);
+    const gitIdx = inv.tokens.findIndex((tok) => isGitToken(tok));
+    const globals = inv.tokens.slice(gitIdx + 1, inv.subIdx);
+    if (globals.some((t) => t === "-c" || t.startsWith("--config")))
+      return false;
+    const words = pushWords(inv);
+    const options = words.filter((t) => t.startsWith("-"));
+    if (!options.every((t) => PUSH_OPTIONS_ALLOWED.includes(t))) return false;
+    const [remote, ...refs] = words.filter((t) => !t.startsWith("-"));
+    return remote === "origin" && refs.length > 0 && refs.every((r) => r === branch || r === `${branch}:${branch}`);
   });
 }
-function prBase({ tokens }) {
-  for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i] === "--base" || tokens[i] === "-B") return tokens[i + 1];
-    if (tokens[i].startsWith("--base=")) return tokens[i].slice(7);
-  }
-  return void 0;
+function allFlagValues(tokens, long, short) {
+  return [
+    ...flagValues(tokens, [long, short]),
+    ...tokens.filter((t) => t.startsWith(short) && t !== short && !t.startsWith("--")).map((t) => t.slice(short.length))
+  ];
 }
 try {
   const input = await readStdin();
@@ -1121,13 +1159,21 @@ try {
       if (problem) emit("deny", problem);
     }
     if (sub) {
-      if (ghInvocations.some(
-        (inv) => inv.command === "pr create" && prBase(inv) !== parentBranch
-      ))
-        emit(
-          "deny",
-          `\u30B5\u30D6 intent \u306E PR \u306F\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306B\u5411\u3051\u3066\u4F5C\u3063\u3066\u304F\u3060\u3055\u3044(--base ${parentBranch})`
-        );
+      for (const inv of ghInvocations) {
+        if (inv.command !== "pr create" && inv.command !== "pr edit") continue;
+        const bases = allFlagValues(inv.tokens, "--base", "-B");
+        const heads = allFlagValues(inv.tokens, "--head", "-H");
+        if (inv.command === "pr create" && bases.length === 0 || !bases.every((b) => b === parentBranch))
+          emit(
+            "deny",
+            `\u30B5\u30D6 intent \u306E PR \u306F\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306B\u5411\u3051\u3066\u4F5C\u3063\u3066\u304F\u3060\u3055\u3044(--base ${parentBranch})`
+          );
+        if (!heads.every((h) => h === sub.branch))
+          emit(
+            "deny",
+            `\u30B5\u30D6 intent \u306E PR \u306E head \u306F\u3001\u30B5\u30D6\u306E\u30D6\u30E9\u30F3\u30C1\u306B\u3057\u3066\u304F\u3060\u3055\u3044(--head ${sub.branch})`
+          );
+      }
       if (isGitPush) {
         if (!testLoopPassed)
           emit(
@@ -1137,14 +1183,14 @@ try {
         if (!pushesOnly(pushCandidates, sub.branch))
           emit(
             "deny",
-            `\u30B5\u30D6 intent ${sub.slug} \u306E push \u306F\u3001refspec \u306B\u30B5\u30D6\u306E\u30D6\u30E9\u30F3\u30C1\u306E\u540D\u524D\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044(git push -u origin ${sub.branch})`
+            `\u30B5\u30D6 intent ${sub.slug} \u306E push \u306F\u3001origin \u3078\u30B5\u30D6\u306E\u30D6\u30E9\u30F3\u30C1\u3060\u3051\u3092\u9001\u308B\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044(git push -u origin ${sub.branch})\u3002\u307B\u304B\u306E\u30EA\u30E2\u30FC\u30C8\u3001\u307B\u304B\u306E\u30AA\u30D7\u30B7\u30E7\u30F3\u3001git \u306E -c \u306F\u4ED8\u3051\u3089\u308C\u307E\u305B\u3093`
           );
       }
     } else if (isGitPush && run.state.mode === "workflow" && phase === "workflow") {
       if (!pushesOnly(pushCandidates, parentBranch))
         emit(
           "deny",
-          `workflow \u30D5\u30A7\u30FC\u30BA\u306E push \u306F\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u3060\u3051\u3092 refspec \u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044(git push -u origin ${parentBranch})`
+          `workflow \u30D5\u30A7\u30FC\u30BA\u306E push \u306F\u3001origin \u3078\u89AA\u30D6\u30E9\u30F3\u30C1\u3060\u3051\u3092\u9001\u308B\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044(git push -u origin ${parentBranch})\u3002\u307B\u304B\u306E\u30EA\u30E2\u30FC\u30C8\u3001\u307B\u304B\u306E\u30AA\u30D7\u30B7\u30E7\u30F3\u3001git \u306E -c \u306F\u4ED8\u3051\u3089\u308C\u307E\u305B\u3093`
         );
     } else if (isGitPush && (!["pr", "fix-loop", "triage", "finalize"].includes(phase) || !testLoopPassed))
       emit(

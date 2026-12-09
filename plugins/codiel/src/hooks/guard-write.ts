@@ -346,8 +346,25 @@ try {
         `サブ intent ${sub.slug} の state を読めないため、書き込みを判定できません(${(e as Error).message})`
       )
     }
-    // 人の判断を待つサブは、親の run と同じく止めない
-    if (st.status !== "active") pass()
+    // state の形が欠けていると、フェーズの規則を当てられない
+    if (
+      typeof st !== "object" ||
+      st === null ||
+      typeof st.phases !== "object" ||
+      st.phases === null ||
+      (st.phase !== null && typeof st.phases[st.phase] !== "object")
+    )
+      emit(
+        "ask",
+        `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを判定できません`
+      )
+    // 進行中でないサブの worktree には、担当もオーケストレーターも書かない。
+    // 人の判断を待つ間に書き込みを通すと、テストの保護とドメインの境界が外れる
+    if (st.status !== "active")
+      emit(
+        "ask",
+        `サブ intent ${sub.slug} は進行中ではありません(status: ${st.status})。worktree への書き込みは、人の判断の後に再開してから行います`
+      )
   }
   const phase = st.phase
   // repoRoot は run の置き場(メインのルート)から解決する。git の子プロセスを起動するので、
@@ -375,21 +392,42 @@ try {
   // frontmatter の parent が run の slug と一致することで見分ける
   if (run.state.mode === "workflow") {
     if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass()
+    // 判定の材料が書き込む内容なので、サブ intent を書くフェーズ(親の intent と discuss)に限る。
+    // 置き場は、大文字小文字を区別して照らす
     if (
-      INTENT_DOC_RE.test(repoRel) &&
+      !sub &&
+      (run.state.phase === "intent" || run.state.phase === "discuss") &&
+      /^docs\/intents\/[^/]+\.md$/.test(repoRel) &&
       intentParent(abs, input.tool_input?.content) === run.state.runId
     )
       pass()
+    // 字句のパスは worktree の下なのに、実体が worktree の外を指す書き込みは、
+    // symlink で worktree の外へ抜けている
+    const logical = WORKTREE_REL_RE.exec(toPosix(path.relative(mainRoot, abs)))
+    if (logical && (!wt || wt[1] !== logical[1]))
+      emit(
+        "ask",
+        `${toPosix(path.relative(mainRoot, abs))} は、symlink を通して worktree の外を指しています`
+      )
     // Workflow の実行中は、サブの担当が worktree の外を誤って書き換えないよう、
     // メインの作業ツリーの .codiel/ の外への書き込みを人に確かめる
     if (
       !sub &&
       !codielRel.startsWith(".codiel/") &&
+      // メインの作業ツリーの外(一時ディレクトリなど)は対象にしない
+      codielRel !== ".." &&
+      !codielRel.startsWith("../") &&
       (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-"))
     )
       emit(
         "ask",
         `Workflow の実行中(待ち: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})に、サブ intent の worktree の外の ${codielRel} へ書き込もうとしています`
+      )
+    // フェーズを始める前のサブは、worktree に何も書かない
+    if (sub && phase === null)
+      emit(
+        "ask",
+        `サブ intent ${sub.slug} は、まだフェーズを始めていません。worktree への書き込みは、start-phase の後に行います`
       )
   }
 

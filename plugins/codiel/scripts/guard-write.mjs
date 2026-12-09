@@ -33,21 +33,28 @@ function emit(decision, reason) {
 function pass() {
   process.exit(0);
 }
-function realOrSelf(p) {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-    return path.resolve(p);
+function realOrAncestor(p) {
+  let cur = path.resolve(p);
+  const rest = [];
+  for (; ; ) {
+    try {
+      return path.join(fs.realpathSync(cur), ...rest);
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return path.resolve(p);
+      rest.unshift(path.basename(cur));
+      cur = parent;
+    }
   }
 }
 function subForPath(state, mainRoot, abs) {
   if (state.mode !== "workflow") return null;
-  const target = realOrSelf(abs);
+  const target = realOrAncestor(abs);
   for (const sub of state.subs ?? []) {
     if (sub.merged || !sub.worktree) continue;
-    const wt = realOrSelf(path.join(mainRoot, sub.worktree));
+    const wt = realOrAncestor(path.join(mainRoot, sub.worktree));
     const rel = path.relative(wt, target);
-    if (rel === "" || !rel.startsWith("..") && !path.isAbsolute(rel))
+    if (rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
       return sub;
   }
   return null;
@@ -883,7 +890,16 @@ try {
         `\u30B5\u30D6 intent ${sub.slug} \u306E state \u3092\u8AAD\u3081\u306A\u3044\u305F\u3081\u3001\u66F8\u304D\u8FBC\u307F\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(${e.message})`
       );
     }
-    if (st.status !== "active") pass();
+    if (typeof st !== "object" || st === null || typeof st.phases !== "object" || st.phases === null || st.phase !== null && typeof st.phases[st.phase] !== "object")
+      emit(
+        "ask",
+        `\u30B5\u30D6 intent ${sub.slug} \u306E state \u306E\u5F62\u304C\u6B20\u3051\u3066\u3044\u308B\u305F\u3081\u3001\u66F8\u304D\u8FBC\u307F\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093`
+      );
+    if (st.status !== "active")
+      emit(
+        "ask",
+        `\u30B5\u30D6 intent ${sub.slug} \u306F\u9032\u884C\u4E2D\u3067\u306F\u3042\u308A\u307E\u305B\u3093(status: ${st.status})\u3002worktree \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3001\u4EBA\u306E\u5224\u65AD\u306E\u5F8C\u306B\u518D\u958B\u3057\u3066\u304B\u3089\u884C\u3044\u307E\u3059`
+      );
   }
   const phase = st.phase;
   const repoRoot = findRepoRoot(mainRoot);
@@ -896,12 +912,24 @@ try {
   if (run.state.intent === repoRel) pass();
   if (run.state.mode === "workflow") {
     if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass();
-    if (INTENT_DOC_RE.test(repoRel) && intentParent(abs, input.tool_input?.content) === run.state.runId)
+    if (!sub && (run.state.phase === "intent" || run.state.phase === "discuss") && /^docs\/intents\/[^/]+\.md$/.test(repoRel) && intentParent(abs, input.tool_input?.content) === run.state.runId)
       pass();
-    if (!sub && !codielRel.startsWith(".codiel/") && (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-")))
+    const logical = WORKTREE_REL_RE.exec(toPosix(path4.relative(mainRoot, abs)));
+    if (logical && (!wt || wt[1] !== logical[1]))
+      emit(
+        "ask",
+        `${toPosix(path4.relative(mainRoot, abs))} \u306F\u3001symlink \u3092\u901A\u3057\u3066 worktree \u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059`
+      );
+    if (!sub && !codielRel.startsWith(".codiel/") && // メインの作業ツリーの外(一時ディレクトリなど)は対象にしない
+    codielRel !== ".." && !codielRel.startsWith("../") && (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-")))
       emit(
         "ask",
         `Workflow \u306E\u5B9F\u884C\u4E2D(\u5F85\u3061: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})\u306B\u3001\u30B5\u30D6 intent \u306E worktree \u306E\u5916\u306E ${codielRel} \u3078\u66F8\u304D\u8FBC\u3082\u3046\u3068\u3057\u3066\u3044\u307E\u3059`
+      );
+    if (sub && phase === null)
+      emit(
+        "ask",
+        `\u30B5\u30D6 intent ${sub.slug} \u306F\u3001\u307E\u3060\u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\u3002worktree \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3001start-phase \u306E\u5F8C\u306B\u884C\u3044\u307E\u3059`
       );
   }
   let config = null;

@@ -40,12 +40,20 @@ export function pass(): never {
   process.exit(0)
 }
 
-// 存在するところまでを実体のパスにする。存在しなければ、字句で畳んだパスを返す
-function realOrSelf(p: string): string {
-  try {
-    return fs.realpathSync(p)
-  } catch {
-    return path.resolve(p)
+// 存在する最も近い祖先までを実体のパスにし、残りのセグメントを付け直す。
+// まだ無いファイルへの書き込みでも、symlink 越しのパスを worktree の実体のパスと比べられる
+function realOrAncestor(p: string): string {
+  let cur = path.resolve(p)
+  const rest: string[] = []
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(cur), ...rest)
+    } catch {
+      const parent = path.dirname(cur)
+      if (parent === cur) return path.resolve(p)
+      rest.unshift(path.basename(cur))
+      cur = parent
+    }
   }
 }
 
@@ -58,12 +66,17 @@ export function subForPath(
   abs: string
 ): SubEntry | null {
   if (state.mode !== "workflow") return null
-  const target = realOrSelf(abs)
+  const target = realOrAncestor(abs)
   for (const sub of state.subs ?? []) {
     if (sub.merged || !sub.worktree) continue
-    const wt = realOrSelf(path.join(mainRoot, sub.worktree))
+    const wt = realOrAncestor(path.join(mainRoot, sub.worktree))
     const rel = path.relative(wt, target)
-    if (rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel)))
+    if (
+      rel === "" ||
+      (rel !== ".." &&
+        !rel.startsWith(`..${path.sep}`) &&
+        !path.isAbsolute(rel))
+    )
       return sub
   }
   return null

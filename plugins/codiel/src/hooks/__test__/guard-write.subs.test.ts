@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { expect, test } from "vitest"
 import {
@@ -94,14 +95,28 @@ test("fix-loop を通したサブの worktree では、コンフリクトの解�
   expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
 })
 
-test("人の判断を待つサブの worktree への書き込みは止めない", () => {
+test("進行中でないサブと、形の欠けたサブの state では、worktree への書き込みを人に確かめる", () => {
   const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "design")
-  patchSub(main, (s) => {
-    s.status = "awaiting_human"
-    s.phases.design.status = "awaiting_human"
-  })
-  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
+  advanceSubTo(main, "implement")
+  const target = path.join(wt, "src/server/a.ts")
+  expect(decisionOf(main, target)).toBeNull()
+  for (const status of ["awaiting_human", "stopped", "completed"]) {
+    patchSub(main, (s) => {
+      s.status = status as never
+    })
+    const out = hook(main, "Write", target)
+    expect(out?.permissionDecision, status).toBe("ask")
+    expect(out?.permissionDecisionReason, status).toMatch(
+      /進行中ではありません/
+    )
+  }
+  // status の無い state と、中身の無い state
+  const raw = JSON.parse(fs.readFileSync(subStatePath(main), "utf8"))
+  delete raw.status
+  fs.writeFileSync(subStatePath(main), JSON.stringify(raw))
+  expect(decisionOf(main, target)).toBe("ask")
+  fs.writeFileSync(subStatePath(main), "{}")
+  expect(decisionOf(main, target)).toBe("ask")
 })
 
 test("マージ済みのサブの worktree は、サブの state で判定しない", () => {
@@ -128,24 +143,40 @@ test("サブの state.json の直接の編集を拒否する", () => {
   expect(decisionOf(main, subStatePath(main))).toBe("deny")
 })
 
-test("サブ intent の文書への書き込みは、どのフェーズでも通す", () => {
+test("登録したサブ intent の文書への書き込みは、どのフェーズでも通す", () => {
   const { main } = setupWorkflowRun()
   // 親の workflow フェーズでは、ほかの intent 文書は想定外
   expect(decisionOf(main, "docs/intents/2026-09-27-other.md")).toBe("ask")
   expect(decisionOf(main, SUB_INTENT)).toBeNull()
-  // 登録の前のサブ intent は、frontmatter の parent で見分ける
+})
+
+test("登録の前のサブ intent は、親の intent と discuss の間だけ、frontmatter の parent で通す", () => {
+  const { main } = setupWorkflowRun()
   const unregistered = "docs/intents/2026-09-27-sub-b.md"
   fs.mkdirSync(path.join(main, "docs/intents"), { recursive: true })
-  fs.writeFileSync(
-    path.join(main, unregistered),
-    `---\nslug: sub-b\nparent: ${SLUG}\n---\n`
-  )
-  expect(decisionOf(main, unregistered)).toBeNull()
-  fs.writeFileSync(
-    path.join(main, unregistered),
-    "---\nslug: sub-b\nparent: another\n---\n"
-  )
+  const write = (parent: string) =>
+    fs.writeFileSync(
+      path.join(main, unregistered),
+      `---\nslug: sub-b\nparent: ${parent}\n---\n`
+    )
+  write(SLUG)
+  // 親の workflow フェーズでは、書き込む内容の parent を材料にしない
   expect(decisionOf(main, unregistered)).toBe("ask")
+  patchState(main, (s) => {
+    s.phases.workflow.status = "pending"
+    s.phases.discuss.status = "in_progress"
+    s.phase = "discuss"
+  })
+  expect(decisionOf(main, unregistered)).toBeNull()
+  write("another")
+  expect(decisionOf(main, unregistered)).toBe("ask")
+  // 大文字小文字の違う置き場は、intent 文書の置き場ではない
+  fs.mkdirSync(path.join(main, "docs/INTENTS"), { recursive: true })
+  fs.writeFileSync(
+    path.join(main, "docs/INTENTS/x.md"),
+    `---\nparent: ${SLUG}\n---\n`
+  )
+  expect(decisionOf(main, "docs/INTENTS/x.md")).not.toBeNull()
 })
 
 test("親の workflow フェーズのメインの作業ツリーには、コード系フェーズの規則とテストの保護を当てる", () => {
@@ -185,4 +216,57 @@ test("Workflow の待ちが残る間は、メインの作業ツリーの .codiel
     if (s.waits) s.waits[0].id = "gate-workflow-1"
   })
   expect(decisionOf(main, "src/server/a.ts")).toBeNull()
+})
+
+test("メインの作業ツリーを symlink 越しに指しても、サブの worktree の新しいファイルをサブの state で判定する", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "design")
+  const alias = `${main}-alias`
+  fs.symlinkSync(main, alias)
+  const viaAlias = path.join(
+    alias,
+    path.relative(main, wt),
+    "src/server/new.ts"
+  )
+  expect(decisionOf(alias, viaAlias)).toBe("ask")
+  advanceSubTo(main, "implement")
+  expect(decisionOf(alias, viaAlias)).toBeNull()
+})
+
+test("サブの worktree の中の symlink で worktree の外を指す書き込みは、人に確かめる", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "implement")
+  fs.mkdirSync(path.join(main, "src"), { recursive: true })
+  fs.symlinkSync(path.join(main, "src"), path.join(wt, "mainsrc"))
+  const out = hook(main, "Write", path.join(wt, "mainsrc/x.ts"))
+  expect(out?.permissionDecision).toBe("ask")
+  expect(out?.permissionDecisionReason).toMatch(/worktree の外を指しています/)
+})
+
+test("Workflow の待ちの間の確認は、メインの作業ツリーの外への書き込みに当てない", () => {
+  const { main } = setupWorkflowRun()
+  patchState(main, (s) => {
+    s.waits = [
+      {
+        id: "workflow-1-1",
+        purpose: "サブ intent の実装",
+        phase: "workflow",
+        startedAt: "2026-12-09T00:00:00.000Z"
+      }
+    ]
+  })
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "gw-outside-"))
+  expect(decisionOf(main, path.join(outside, "note.md"))).toBeNull()
+})
+
+test("フェーズを始める前のサブの worktree では、intent 文書の置き場への書き込みも人に確かめる", () => {
+  const { main, wt } = setupWorkflowRun()
+  expect(decisionOf(main, path.join(wt, "docs/intents/x.md"))).toBe("ask")
+})
+
+test("worktree と名前の先頭が同じ別のディレクトリは、サブの worktree と見なさない", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "design")
+  // `<サブの worktree>x` は、サブの worktree の外である
+  expect(decisionOf(main, `${wt}x/src/a.ts`)).toBeNull()
 })
