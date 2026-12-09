@@ -1377,6 +1377,10 @@ function embedsPushOrPrOp(words: string[]): boolean {
   )
 }
 
+// push か PR の操作の字面
+const PUSH_OR_PR_TEXT_RE =
+  /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b|\bgh\b[^\n;|&]*\bissue\b[^\n;|&]*\b(create|new)\b/
+
 // push の横に書くと、リモートやリポジトリ、サブコマンドの読み方を変えられる git のオプション
 const GIT_RISKY_GLOBAL_RE =
   /^(-c|--config-env|--namespace|--git-dir|--work-tree|--exec-path|--attr-source|--super-prefix)(=|$)/
@@ -1544,13 +1548,16 @@ try {
             (a.object === "issue" && ["create", "new"].includes(a.action))
         ) ||
         (strict ?? []).some(
-          (c) => hasRiskyGitGlobal(c.words) || embedsPushOrPrOp(c.words)
+          (c) =>
+            hasRiskyGitGlobal(c.words) ||
+            embedsPushOrPrOp(c.words) ||
+            // `bash -c '…'` のように、1 語の中にコマンドを書く形。git・gh・echo の引数
+            // (コミットメッセージや PR の題)は、実行されないので見ない
+            (!["git", "gh", "echo"].includes(c.words[0]) &&
+              c.words.some((w) => PUSH_OR_PR_TEXT_RE.test(w)))
         ) ||
         // 読めない行は、字面で見分ける。ヒアドキュメントの本文は除く
-        (strict === null &&
-          /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b|\bgh\b[^\n;|&]*\bissue\b[^\n;|&]*\b(create|new)\b/.test(
-            withoutInertBodies(cmd)
-          )))
+        (strict === null && PUSH_OR_PR_TEXT_RE.test(withoutInertBodies(cmd))))
     let sub: SubEntry | null = null
     if (guarded) {
       const offending = strict ? lineProblem(strict) : null

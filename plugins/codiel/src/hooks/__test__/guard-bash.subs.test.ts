@@ -658,3 +658,14 @@ test("push も PR の操作も含まない git と gh のコマンドは、workf
   ])
     expect(decisionOf(main, cmd), cmd).toBeNull()
 })
+
+test("1 語の中に push か PR の操作を書いたコマンド(bash -c など)は、人に確かめる", () => {
+  const { main } = subAtPr()
+  for (const cmd of [
+    "bash -c 'gh pr new --title t --base main'",
+    "sh -c 'gh issue new --title t'",
+    `bash -c 'git push origin --delete ${PARENT_BRANCH}'`,
+    "env -S 'gh pr new --title t'"
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("ask")
+})
