@@ -2,7 +2,7 @@
 
 // src/hooks/capture-post-tool-use.ts
 import fs7 from "node:fs";
-import path8 from "node:path";
+import path9 from "node:path";
 
 // src/lib/atomic.ts
 import crypto from "node:crypto";
@@ -246,7 +246,11 @@ function extractBashResult(toolResponse) {
     const parts = [];
     if (typeof r.stdout === "string" && r.stdout !== "") parts.push(r.stdout);
     if (typeof r.stderr === "string" && r.stderr !== "") parts.push(r.stderr);
+    if (parts.length === 0 && typeof r.output_for_prompt === "string")
+      parts.push(r.output_for_prompt);
     output = parts.join("\n");
+    if (typeof r.exit_code === "number")
+      return { output, failed: r.exit_code !== 0 };
   }
   const failed = /\b(fail(?:ed)?|errors?)\b/i.test(output.slice(-2e3));
   return { output, failed };
@@ -443,12 +447,60 @@ function writeReviewItem(projectDir2, run, item) {
   return { file, id, run: { ...run, nextReviewId: run.nextReviewId + 1 } };
 }
 
+// src/lib/tools.ts
+import path8 from "node:path";
+var WHOLE_TOOLS = /* @__PURE__ */ new Set(["Write", "write"]);
+var EDIT_TOOLS = /* @__PURE__ */ new Set(["Edit", "search_replace"]);
+var SHELL_TOOLS = /* @__PURE__ */ new Set(["Bash", "run_terminal_command"]);
+var PATCH_FILE = /^\*\*\* (Add|Update) File: (.+)$/;
+var PATCH_MOVE = /^\*\*\* Move to: (.+)$/;
+function isShellTool(toolName) {
+  return typeof toolName === "string" && SHELL_TOOLS.has(toolName);
+}
+function patchTargets(patch, cwd) {
+  const targets = [];
+  for (const line of patch.split(/\r?\n/)) {
+    const file = PATCH_FILE.exec(line);
+    if (file) {
+      targets.push({
+        filePath: path8.resolve(cwd, file[2].trim()),
+        whole: file[1] === "Add"
+      });
+      continue;
+    }
+    const moved = PATCH_MOVE.exec(line);
+    const last = targets.at(-1);
+    if (moved && last)
+      last.filePath = path8.resolve(cwd, moved[1].trim());
+  }
+  return targets;
+}
+function writeTargets(input2, projectDir2) {
+  const name = input2.tool_name;
+  const toolInput = input2.tool_input;
+  if (typeof name !== "string" || !toolInput) return [];
+  const cwd = typeof input2.cwd === "string" && input2.cwd !== "" ? input2.cwd : projectDir2;
+  if (name === "apply_patch")
+    return typeof toolInput.command === "string" ? patchTargets(toolInput.command, cwd) : [];
+  if (!WHOLE_TOOLS.has(name) && !EDIT_TOOLS.has(name)) return [];
+  const filePath = toolInput.file_path;
+  if (typeof filePath !== "string" || filePath === "") return [];
+  const oldString = toolInput.old_string;
+  const newString = toolInput.new_string;
+  return [
+    {
+      filePath: path8.resolve(cwd, filePath),
+      whole: WHOLE_TOOLS.has(name),
+      ...typeof oldString === "string" && typeof newString === "string" ? { oldString, newString } : {}
+    }
+  ];
+}
+
 // src/hooks/capture-post-tool-use.ts
-function captureArtifact(projectDir2, input2, config) {
-  const filePath = input2.tool_input?.file_path;
-  if (typeof filePath !== "string") return;
-  const rel = path8.relative(projectDir2, filePath).replaceAll("\\", "/");
-  if (rel.startsWith("..") || path8.isAbsolute(rel)) return;
+function captureArtifact(projectDir2, input2, config, target) {
+  const filePath = target.filePath;
+  const rel = path9.relative(projectDir2, filePath).replaceAll("\\", "/");
+  if (rel.startsWith("..") || path9.isAbsolute(rel)) return;
   if (!isArtifactPath(rel, config.artifactGlobs)) return;
   let content;
   try {
@@ -459,8 +511,8 @@ function captureArtifact(projectDir2, input2, config) {
   const sections = [`\`\`\`\`markdown
 ${content.trimEnd()}
 \`\`\`\``];
-  const oldStr = input2.tool_input?.old_string;
-  const newStr = input2.tool_input?.new_string;
+  const oldStr = target.oldString;
+  const newStr = target.newString;
   if (typeof oldStr === "string" && typeof newStr === "string") {
     sections.push(
       [
@@ -479,7 +531,7 @@ ${newStr}
   }
   const item = {
     type: "artifact",
-    title: `${rel} \u306E${input2.tool_name === "Write" ? "\u4F5C\u6210\u30FB\u66F4\u65B0" : "\u66F4\u65B0"}`,
+    title: `${rel} \u306E${target.whole ? "\u4F5C\u6210\u30FB\u66F4\u65B0" : "\u66F4\u65B0"}`,
     agent: input2.agent_type ?? "session",
     paths: [rel],
     base: null,
@@ -543,10 +595,12 @@ if (!input) process.exit(0);
 var projectDir = resolveProjectDir(input);
 try {
   const config = loadConfig(projectDir);
-  if (input.tool_name === "Write" || input.tool_name === "Edit") {
+  const targets = writeTargets(input, projectDir);
+  if (targets.length > 0) {
     if (config.captureTargets.artifact)
-      captureArtifact(projectDir, input, config);
-  } else if (input.tool_name === "Bash") {
+      for (const target of targets)
+        captureArtifact(projectDir, input, config, target);
+  } else if (isShellTool(input.tool_name)) {
     if (config.captureTargets.test) captureTestResult(projectDir, input, config);
   }
 } catch (err) {

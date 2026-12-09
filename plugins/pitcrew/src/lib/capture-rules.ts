@@ -101,7 +101,13 @@ export function extractBashResult(toolResponse: unknown): {
     const parts: string[] = []
     if (typeof r.stdout === "string" && r.stdout !== "") parts.push(r.stdout)
     if (typeof r.stderr === "string" && r.stderr !== "") parts.push(r.stderr)
+    // Grok Build は、出力を output_for_prompt に、終了コードを exit_code に入れて渡す。
+    if (parts.length === 0 && typeof r.output_for_prompt === "string")
+      parts.push(r.output_for_prompt)
     output = parts.join("\n")
+    // 終了コードが分かるときは、0 以外を失敗とする。出力からの推定より確かである。
+    if (typeof r.exit_code === "number")
+      return { output, failed: r.exit_code !== 0 }
   }
   const failed = /\b(fail(?:ed)?|errors?)\b/i.test(output.slice(-2000))
   return { output, failed }

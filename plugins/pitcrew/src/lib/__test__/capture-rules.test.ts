@@ -52,6 +52,23 @@ test("extractBashResult は stdout/stderr を連結し失敗を推定する", ()
   expect(extractBashResult(null)).toEqual({ output: "", failed: false })
 })
 
+test("extractBashResult は Grok Build の結果から出力を取り、終了コードで成否を決める", () => {
+  expect(
+    extractBashResult({
+      type: "Bash",
+      output_for_prompt: "exit: 3\n1 passed\n",
+      exit_code: 3
+    })
+  ).toEqual({ output: "exit: 3\n1 passed\n", failed: true })
+  // 終了コードが 0 なら、出力に failed の語があっても成功とする
+  expect(
+    extractBashResult({
+      output_for_prompt: "0 failed, 3 passed\n",
+      exit_code: 0
+    })
+  ).toEqual({ output: "0 failed, 3 passed\n", failed: false })
+})
+
 test("summarizeOutput は末尾 N 行に切り詰めて注記する", () => {
   const long = Array.from({ length: 300 }, (_, i) => `line${i}`).join("\n")
   const out = summarizeOutput(long, 100)

@@ -28,14 +28,15 @@ import {
   writeReviewItem
 } from "../lib/review.js"
 import { loadRun, saveRun } from "../lib/run.js"
+import { isShellTool, type WriteTarget, writeTargets } from "../lib/tools.js"
 
 function captureArtifact(
   projectDir: string,
   input: HookInput,
-  config: PitcrewConfig
+  config: PitcrewConfig,
+  target: WriteTarget
 ): void {
-  const filePath = input.tool_input?.file_path
-  if (typeof filePath !== "string") return
+  const filePath = target.filePath
   const rel = path.relative(projectDir, filePath).replaceAll("\\", "/")
   if (rel.startsWith("..") || path.isAbsolute(rel)) return // プロジェクト外
   if (!isArtifactPath(rel, config.artifactGlobs)) return
@@ -48,8 +49,8 @@ function captureArtifact(
   }
 
   const sections = [`\`\`\`\`markdown\n${content.trimEnd()}\n\`\`\`\``]
-  const oldStr = input.tool_input?.old_string
-  const newStr = input.tool_input?.new_string
+  const oldStr = target.oldString
+  const newStr = target.newString
   if (typeof oldStr === "string" && typeof newStr === "string") {
     sections.push(
       [
@@ -65,7 +66,7 @@ function captureArtifact(
 
   const item: ReviewItem = {
     type: "artifact",
-    title: `${rel} の${input.tool_name === "Write" ? "作成・更新" : "更新"}`,
+    title: `${rel} の${target.whole ? "作成・更新" : "更新"}`,
     agent: input.agent_type ?? "session",
     paths: [rel],
     base: null,
@@ -142,10 +143,13 @@ const projectDir = resolveProjectDir(input)
 
 try {
   const config = loadConfig(projectDir)
-  if (input.tool_name === "Write" || input.tool_name === "Edit") {
+  // Codex CLI の apply_patch は、1回の呼び出しで複数のファイルを書く。
+  const targets = writeTargets(input, projectDir)
+  if (targets.length > 0) {
     if (config.captureTargets.artifact)
-      captureArtifact(projectDir, input, config)
-  } else if (input.tool_name === "Bash") {
+      for (const target of targets)
+        captureArtifact(projectDir, input, config, target)
+  } else if (isShellTool(input.tool_name)) {
     if (config.captureTargets.test) captureTestResult(projectDir, input, config)
   }
 } catch (err) {
