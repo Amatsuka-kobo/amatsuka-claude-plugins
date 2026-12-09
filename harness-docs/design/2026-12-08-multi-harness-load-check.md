@@ -526,6 +526,38 @@ Antigravity では、PreToolUse がツールを通したまま文面を足す手
 
 native-japanese・webcraft・metatron の README は、Codex CLI のサブエージェントに注入が届かないと書いていた。3つとも直した。
 
+### pitcrew は、Codex CLI と Grok Build に対応し、Antigravity を対象外にした
+
+#259 の結論である。native-japanese と同じ基準を当てた。
+
+- pitcrew の hook は、書き込みのツールのパスと、シェルのコマンドとその結果を読む。ツールの名前と引数の違いを、`lib/tools.ts` で吸収した。
+- Grok Build 向けの宣言は足していない。`hooks/hooks.json` の `matcher` が、そのまま Grok Build のツールに当たった。
+
+Claude Code のツール名で書いた `matcher` が Grok Build で当たるかを、検証用のプラグインで測った。
+
+| `matcher` | 当たった Grok Build のツール |
+| --- | --- |
+| `Write\|Edit` | `write` と `search_replace` |
+| `Bash` | `run_terminal_command` |
+| `Read` | `read_file` |
+
+失敗するコマンド(終了コード3)で、発火するイベントと渡る結果を測った。
+
+| ハーネス | 発火したイベント | 渡った結果 |
+| --- | --- | --- |
+| Claude Code | PostToolUseFailure | 確かめていない |
+| Codex CLI 0.174.0 | PostToolUse | 出力の文字列だけ。終了コードは無い |
+| Grok Build 1.0.106 | PostToolUse | `exit_code` と `output_for_prompt` を持つオブジェクト |
+
+- Codex CLI と Grok Build は、失敗するコマンドに PostToolUseFailure を発火しなかった。
+- Grok Build では、終了コードが 0 以外なら失敗とする。Codex CLI では、これまでどおり出力の語から推定する。
+
+実物で確かめた結果は次のとおりである。git のリポジトリにしたプロジェクトで、`docs/plan.md` を作って編集させた。
+
+| ハーネス | 成果物の書き出し |
+| --- | --- |
+| Grok Build 1.0.106 | `.pitcrew/review/` に項目が1つでき、編集の後も同じ項目に上書きされた |
+
 ### Codex CLI の hook の信頼
 
 - 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。

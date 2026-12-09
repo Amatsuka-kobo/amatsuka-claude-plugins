@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // src/hooks/inject-pre-tool-use.ts
-import path5 from "node:path";
+import path6 from "node:path";
 
 // src/lib/comments.ts
 import fs from "node:fs";
@@ -221,6 +221,51 @@ function logError(projectDir2, context, err) {
   }
 }
 
+// src/lib/tools.ts
+import path5 from "node:path";
+var WHOLE_TOOLS = /* @__PURE__ */ new Set(["Write", "write"]);
+var EDIT_TOOLS = /* @__PURE__ */ new Set(["Edit", "search_replace"]);
+var PATCH_FILE = /^\*\*\* (Add|Update) File: (.+)$/;
+var PATCH_MOVE = /^\*\*\* Move to: (.+)$/;
+function patchTargets(patch, cwd) {
+  const targets = [];
+  for (const line of patch.split(/\r?\n/)) {
+    const file = PATCH_FILE.exec(line);
+    if (file) {
+      targets.push({
+        filePath: path5.resolve(cwd, file[2].trim()),
+        whole: file[1] === "Add"
+      });
+      continue;
+    }
+    const moved = PATCH_MOVE.exec(line);
+    const last = targets.at(-1);
+    if (moved && last)
+      last.filePath = path5.resolve(cwd, moved[1].trim());
+  }
+  return targets;
+}
+function writeTargets(input2, projectDir2) {
+  const name = input2.tool_name;
+  const toolInput = input2.tool_input;
+  if (typeof name !== "string" || !toolInput) return [];
+  const cwd = typeof input2.cwd === "string" && input2.cwd !== "" ? input2.cwd : projectDir2;
+  if (name === "apply_patch")
+    return typeof toolInput.command === "string" ? patchTargets(toolInput.command, cwd) : [];
+  if (!WHOLE_TOOLS.has(name) && !EDIT_TOOLS.has(name)) return [];
+  const filePath = toolInput.file_path;
+  if (typeof filePath !== "string" || filePath === "") return [];
+  const oldString = toolInput.old_string;
+  const newString = toolInput.new_string;
+  return [
+    {
+      filePath: path5.resolve(cwd, filePath),
+      whole: WHOLE_TOOLS.has(name),
+      ...typeof oldString === "string" && typeof newString === "string" ? { oldString, newString } : {}
+    }
+  ];
+}
+
 // src/hooks/inject-pre-tool-use.ts
 var MAX_INJECT_CHARS = 9e3;
 var input = readStdinSync();
@@ -228,12 +273,13 @@ if (!input) process.exit(0);
 var projectDir = resolveProjectDir(input);
 try {
   const timing = loadConfig(projectDir).injectionTiming;
-  const filePath = input.tool_name === "Write" || input.tool_name === "Edit" ? input.tool_input?.file_path : void 0;
-  if (timing !== "turn-boundary" && typeof filePath === "string") {
-    const rel = path5.relative(projectDir, filePath).replaceAll("\\", "/");
-    if (!rel.startsWith("..") && !path5.isAbsolute(rel)) {
+  if (timing !== "turn-boundary") {
+    const rels = writeTargets(input, projectDir).map(
+      (target) => path6.relative(projectDir, target.filePath).replaceAll("\\", "/")
+    ).filter((rel) => !rel.startsWith("..") && !path6.isAbsolute(rel));
+    if (rels.length > 0) {
       const matched = listComments(projectDir).filter(
-        (c) => (timing === "immediate" || c.urgency === "urgent") && c.paths.some((p) => pathMatchesComment(p, rel))
+        (c) => (timing === "immediate" || c.urgency === "urgent") && c.paths.some((p) => rels.some((rel) => pathMatchesComment(p, rel)))
       );
       const claimed = matched.filter((c) => claimComment(projectDir, c.name));
       if (claimed.length > 0) {

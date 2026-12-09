@@ -1,6 +1,6 @@
 {
   "name": "pitcrew-scripts",
-  "version": "0.10.2-dev",
+  "version": "0.11.0-dev",
   "private": true,
   "type": "module",
   "scripts": { "build": "tsx build.ts" }
