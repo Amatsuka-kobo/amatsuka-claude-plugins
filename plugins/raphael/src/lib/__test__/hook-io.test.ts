@@ -2,7 +2,12 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, expect, test, vi } from "vitest"
-import { logError, readStdinSync, resolveProjectDir } from "../hook-io.js"
+import {
+  logError,
+  normalizeHookInput,
+  readStdinSync,
+  resolveProjectDir
+} from "../hook-io.js"
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -53,4 +58,30 @@ test("error log の書き込み失敗は握り潰す", () => {
   expect(() =>
     logError("\0", "test-context", new Error("failure"))
   ).not.toThrow()
+})
+
+test("Grok Build のツール名を Claude Code の名前に揃える", () => {
+  expect(
+    normalizeHookInput({ tool_name: "run_terminal_command" }).tool_name
+  ).toBe("Bash")
+  expect(normalizeHookInput({ tool_name: "write" }).tool_name).toBe("Write")
+  expect(normalizeHookInput({ tool_name: "search_replace" }).tool_name).toBe(
+    "Edit"
+  )
+  // 対応の無い名前と、名前の無い入力は変えない
+  expect(normalizeHookInput({ tool_name: "read_file" }).tool_name).toBe(
+    "read_file"
+  )
+  expect(normalizeHookInput({ tool_name: "Bash" }).tool_name).toBe("Bash")
+  expect(normalizeHookInput({ prompt: "x" })).toEqual({ prompt: "x" })
+})
+
+test("readStdinSync は Grok Build のツール名を揃えて返す", () => {
+  vi.spyOn(fs, "readFileSync").mockReturnValue(
+    '{"tool_name":"run_terminal_command","tool_input":{"command":"ls"}}'
+  )
+  expect(readStdinSync()).toMatchObject({
+    tool_name: "Bash",
+    tool_input: { command: "ls" }
+  })
 })

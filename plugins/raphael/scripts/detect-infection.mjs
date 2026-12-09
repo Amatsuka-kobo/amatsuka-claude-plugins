@@ -7,10 +7,19 @@ import path2 from "node:path";
 // src/lib/hook-io.ts
 import fs from "node:fs";
 import path from "node:path";
+var GROK_TOOL_NAMES = {
+  run_terminal_command: "Bash",
+  write: "Write",
+  search_replace: "Edit"
+};
+function normalizeHookInput(input) {
+  const name = typeof input.tool_name === "string" ? GROK_TOOL_NAMES[input.tool_name] : void 0;
+  return name ? { ...input, tool_name: name } : input;
+}
 function readStdinSync() {
   try {
     const value = JSON.parse(fs.readFileSync(0, "utf8"));
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? normalizeHookInput(value) : null;
   } catch {
     return null;
   }
@@ -377,6 +386,8 @@ function commandOutput(toolResponse, error) {
   else if (isRecord(toolResponse)) {
     if (typeof toolResponse.stdout === "string") parts.push(toolResponse.stdout);
     if (typeof toolResponse.stderr === "string") parts.push(toolResponse.stderr);
+    if (parts.length === 0 && typeof toolResponse.output_for_prompt === "string")
+      parts.push(toolResponse.output_for_prompt);
   }
   if (typeof error === "string" && error !== "") parts.push(error);
   return parts.filter((part) => part !== "").join("\n");

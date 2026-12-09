@@ -438,10 +438,19 @@ import path4 from "node:path";
 // src/lib/hook-io.ts
 import fs3 from "node:fs";
 import path3 from "node:path";
+var GROK_TOOL_NAMES = {
+  run_terminal_command: "Bash",
+  write: "Write",
+  search_replace: "Edit"
+};
+function normalizeHookInput(input) {
+  const name = typeof input.tool_name === "string" ? GROK_TOOL_NAMES[input.tool_name] : void 0;
+  return name ? { ...input, tool_name: name } : input;
+}
 function readStdinSync() {
   try {
     const value = JSON.parse(fs3.readFileSync(0, "utf8"));
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? normalizeHookInput(value) : null;
   } catch {
     return null;
   }
