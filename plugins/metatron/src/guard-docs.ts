@@ -238,6 +238,8 @@ try {
   const candidates = [
     input.tool_input?.file_path,
     input.tool_input?.notebook_path,
+    // Grok Build は読み取りのツールでこの名前を使う。書き込みのツールが使っても見逃さない。
+    input.tool_input?.target_file,
     ...patched
   ].filter(
     (value): value is string => typeof value === "string" && value !== ""

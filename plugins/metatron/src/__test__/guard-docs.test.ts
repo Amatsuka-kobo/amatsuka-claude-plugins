@@ -671,4 +671,12 @@ test("Grok Build の write と search_replace も、file_path で正本への書
         tool_input: { file_path: path.join(root, "docs", "ARCHITECTURE.md") }
       })?.permissionDecision
     ).toBe("deny")
+  // パスを target_file で渡す呼び出しも拒否する。file_path が無関係な値でも見逃さない
+  for (const tool_input of [
+    { target_file: path.join(root, "docs", "ARCHITECTURE.md") },
+    { file_path: "src/a.ts", target_file: "docs/ARCHITECTURE.md" }
+  ])
+    expect(
+      hook({ cwd: root, tool_name: "write", tool_input })?.permissionDecision
+    ).toBe("deny")
 })
