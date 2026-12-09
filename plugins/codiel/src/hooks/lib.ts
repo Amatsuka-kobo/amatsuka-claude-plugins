@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import type { RunState } from "../codiel-state.js"
+import type { RunState, SubEntry } from "../codiel-state.js"
 
 export interface HookInput {
   session_id?: string
@@ -38,6 +38,35 @@ export function emit(decision: "deny" | "ask", reason: string): never {
 // 自動実行になってしまうため、素通しでは何も出力せずに終了する。
 export function pass(): never {
   process.exit(0)
+}
+
+// 存在するところまでを実体のパスにする。存在しなければ、字句で畳んだパスを返す
+function realOrSelf(p: string): string {
+  try {
+    return fs.realpathSync(p)
+  } catch {
+    return path.resolve(p)
+  }
+}
+
+// abs が、進みの表に記録したサブ intent の worktree の中か。中なら、そのサブを返す。
+// 見分けるのは worktree の記録との照合だけで、パスから slug を読み取らない。
+// マージ済みのサブは対象にしない。片付けた後の同じパスを、別の単位が使いうるためである
+export function subForPath(
+  state: RunState,
+  mainRoot: string,
+  abs: string
+): SubEntry | null {
+  if (state.mode !== "workflow") return null
+  const target = realOrSelf(abs)
+  for (const sub of state.subs ?? []) {
+    if (sub.merged || !sub.worktree) continue
+    const wt = realOrSelf(path.join(mainRoot, sub.worktree))
+    const rel = path.relative(wt, target)
+    if (rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel)))
+      return sub
+  }
+  return null
 }
 
 // Issue と PR の作成を許すフェーズの検査。guard-bash(gh)と guard-github-mcp(GitHub MCP)が

@@ -2,7 +2,12 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { findActiveRun } from "../codiel-state.js"
+import {
+  findActiveRun,
+  type RunState,
+  readSubState,
+  type SubEntry
+} from "../codiel-state.js"
 import { resolveRaguelStore } from "../raguel-records.js"
 import { withoutInertBodies } from "./heredoc.js"
 import {
@@ -11,7 +16,8 @@ import {
   ghPostPhaseProblem,
   pass,
   readStdin,
-  resolvePhysicalPath
+  resolvePhysicalPath,
+  subForPath
 } from "./lib.js"
 
 interface GitInvocation {
@@ -1168,6 +1174,65 @@ function writesRaguelFiles(
   return undefined
 }
 
+// push と gh の起動ごとに、その作業ディレクトリを求める。cd・pushd の行き先を前から順にたどり、
+// git の -C の値を重ねる。サブ intent の担当は `cd <サブの worktree> && …` で、オーケストレーターは
+// `git -C <サブの worktree> …` でサブを操作するので、hook の入力の cwd だけでは見分けられない。
+// サブシェルの範囲は追わず、cd は後ろのコマンドすべてに当たるものとして扱う
+function postCommandDirs(cmd: string, cwd: string): string[] {
+  const commands = parseCommands(cmd) ?? splitLoosely(cmd)
+  const dirs: string[] = []
+  let cur = cwd
+  for (const words of commands) {
+    if (["cd", "pushd"].includes(words[0])) {
+      const dir = words.slice(1).find((w) => !w.startsWith("-"))
+      if (dir !== undefined) cur = path.resolve(cur, expandHome(dir))
+      continue
+    }
+    for (const inv of findGitInvocations([words])) {
+      if (inv.subcommand !== "push") continue
+      let dir = cur
+      const gitIdx = inv.tokens.findIndex((tok) => isGitToken(tok))
+      for (let i = gitIdx + 1; i < inv.subIdx; i++)
+        if (inv.tokens[i] === "-C" && inv.tokens[i + 1] !== undefined)
+          dir = path.resolve(dir, expandHome(inv.tokens[i + 1]))
+      dirs.push(dir)
+    }
+    if (words.some((w) => path.basename(w) === "gh")) dirs.push(cur)
+  }
+  return dirs
+}
+
+// push の引数から、リモートの後の refspec を取り出す。オプションは読み飛ばす
+function pushRefspecs(inv: GitInvocation): string[] {
+  return pushArgs(inv)
+    .filter((t) => !t.startsWith("-"))
+    .slice(1)
+}
+
+// どの push も、branch だけを refspec に書いているか。refspec の無い push と HEAD は当たらない
+function pushesOnly(invocations: GitInvocation[], branch: string): boolean {
+  const pushes = invocations.filter((inv) => inv.subcommand === "push")
+  return (
+    pushes.length > 0 &&
+    pushes.every((inv) => {
+      const refs = pushRefspecs(inv)
+      return (
+        refs.length > 0 &&
+        refs.every((r) => r === branch || r === `${branch}:${branch}`)
+      )
+    })
+  )
+}
+
+// gh pr create の --base(-B)の値
+function prBase({ tokens }: GhInvocation): string | undefined {
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] === "--base" || tokens[i] === "-B") return tokens[i + 1]
+    if (tokens[i].startsWith("--base=")) return tokens[i].slice(7)
+  }
+  return undefined
+}
+
 try {
   const input = await readStdin()
   const cmd = input.tool_input?.command ?? ""
@@ -1215,8 +1280,36 @@ try {
         "deny",
         `run の間(active・awaiting_human)は Raguel の設定と記録(${raguelWord})をシェルで書き換えられません。ゲートの偽装を防ぐためです。変更するときは run を止めるか、利用者が自分で変更してください`
       )
-    const phase = run.state.phase
-    const testLoopPassed = run.state.phases["test-loop"]?.status === "passed"
+    // push と gh の起動がサブ intent の worktree を指すなら、そのサブの state で判定する。
+    // 親とサブ、または別々のサブにまたがるコマンドは、どの state で判定するかを決められない
+    const subjects = new Map<string, SubEntry | null>()
+    for (const dir of postCommandDirs(cmd, cwd)) {
+      const hit = subForPath(run.state, root, dir)
+      subjects.set(hit ? hit.slug : "", hit)
+    }
+    if (subjects.size > 1)
+      emit(
+        "ask",
+        `1 つのコマンドの push と gh が、複数の作業ツリー(${[...subjects.keys()].map((k) => k || "親 run").join("、")})にまたがっています。作業ツリーごとにコマンドを分けてください`
+      )
+    const sub = [...subjects.values()][0] ?? null
+    let st: RunState = run.state
+    if (sub) {
+      try {
+        st = readSubState(
+          { tryN: run.state.try, statePath: run.statePath, state: run.state },
+          sub.slug
+        )
+      } catch (e) {
+        emit(
+          "ask",
+          `サブ intent ${sub.slug} の state を読めないため、コマンドを判定できません(${(e as Error).message})`
+        )
+      }
+    }
+    const parentBranch = `codiel/${run.state.runId}`
+    const phase = st.phase
+    const testLoopPassed = st.phases["test-loop"]?.status === "passed"
     // フェーズの制限も、マーカーの検査と同じ gh の起動の解析(findGhInvocations)で判定する。
     // `gh -R o/r pr create` を捕まえ、コミットメッセージに書いた使用例は起動と見なさない。
     const ghInvocations = findGhInvocations(cmd)
@@ -1226,10 +1319,45 @@ try {
       ["issue create", "issue"],
       ["pr create", "pr"]
     ] as const) {
-      const problem = invokes(command) && ghPostPhaseProblem(kind, run.state)
+      const problem = invokes(command) && ghPostPhaseProblem(kind, st)
       if (problem) emit("deny", problem)
     }
-    if (
+    if (sub) {
+      // サブ PR は、親ブランチに向けて出す
+      if (
+        ghInvocations.some(
+          (inv) => inv.command === "pr create" && prBase(inv) !== parentBranch
+        )
+      )
+        emit(
+          "deny",
+          `サブ intent の PR は、親ブランチに向けて作ってください(--base ${parentBranch})`
+        )
+      if (isGitPush) {
+        if (!testLoopPassed)
+          emit(
+            "deny",
+            `サブ intent ${sub.slug} の push は、test-loop の合格の後にだけ実行できます(現在: ${phase})`
+          )
+        // push の先を hook が git を呼ばずに判定できるよう、refspec にブランチの名前を求める
+        if (!pushesOnly(pushCandidates, sub.branch))
+          emit(
+            "deny",
+            `サブ intent ${sub.slug} の push は、refspec にサブのブランチの名前を書いてください(git push -u origin ${sub.branch})`
+          )
+      }
+    } else if (
+      isGitPush &&
+      run.state.mode === "workflow" &&
+      phase === "workflow"
+    ) {
+      // サブ PR の base にするため、workflow フェーズでは親ブランチの push だけを通す
+      if (!pushesOnly(pushCandidates, parentBranch))
+        emit(
+          "deny",
+          `workflow フェーズの push は、親ブランチだけを refspec に書いてください(git push -u origin ${parentBranch})`
+        )
+    } else if (
       isGitPush &&
       (!["pr", "fix-loop", "triage", "finalize"].includes(phase as string) ||
         !testLoopPassed)

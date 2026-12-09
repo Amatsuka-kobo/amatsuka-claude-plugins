@@ -33,6 +33,25 @@ function emit(decision, reason) {
 function pass() {
   process.exit(0);
 }
+function realOrSelf(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+function subForPath(state, mainRoot, abs) {
+  if (state.mode !== "workflow") return null;
+  const target = realOrSelf(abs);
+  for (const sub of state.subs ?? []) {
+    if (sub.merged || !sub.worktree) continue;
+    const wt = realOrSelf(path.join(mainRoot, sub.worktree));
+    const rel = path.relative(wt, target);
+    if (rel === "" || !rel.startsWith("..") && !path.isAbsolute(rel))
+      return sub;
+  }
+  return null;
+}
 function ghPostPhaseProblem(kind, state) {
   const phase = state.phase;
   if (kind === "issue")
@@ -269,6 +288,18 @@ function findActiveRun(root) {
 }
 function isLegacy(st) {
   return st.version !== 2 || !("test-code" in st.phases);
+}
+function subDir(parent, sub) {
+  return path3.join(path3.dirname(parent.statePath), "subs", sub);
+}
+function readSubState(parent, sub) {
+  const st = readState(path3.join(subDir(parent, sub), "state.json"));
+  st.integration = parent.state.integration;
+  st.imageUpload = parent.state.imageUpload;
+  st.knowledgeTarget = parent.state.knowledgeTarget;
+  if (parent.state.domainMode) st.domainMode = parent.state.domainMode;
+  else delete st.domainMode;
+  return st;
 }
 
 // src/hooks/heredoc.ts
@@ -973,6 +1004,46 @@ function writesRaguelFiles(cmd, cwd, t) {
   }
   return void 0;
 }
+function postCommandDirs(cmd, cwd) {
+  const commands = parseCommands(cmd) ?? splitLoosely(cmd);
+  const dirs = [];
+  let cur = cwd;
+  for (const words of commands) {
+    if (["cd", "pushd"].includes(words[0])) {
+      const dir = words.slice(1).find((w) => !w.startsWith("-"));
+      if (dir !== void 0) cur = path4.resolve(cur, expandHome(dir));
+      continue;
+    }
+    for (const inv of findGitInvocations([words])) {
+      if (inv.subcommand !== "push") continue;
+      let dir = cur;
+      const gitIdx = inv.tokens.findIndex((tok) => isGitToken(tok));
+      for (let i = gitIdx + 1; i < inv.subIdx; i++)
+        if (inv.tokens[i] === "-C" && inv.tokens[i + 1] !== void 0)
+          dir = path4.resolve(dir, expandHome(inv.tokens[i + 1]));
+      dirs.push(dir);
+    }
+    if (words.some((w) => path4.basename(w) === "gh")) dirs.push(cur);
+  }
+  return dirs;
+}
+function pushRefspecs(inv) {
+  return pushArgs(inv).filter((t) => !t.startsWith("-")).slice(1);
+}
+function pushesOnly(invocations, branch) {
+  const pushes = invocations.filter((inv) => inv.subcommand === "push");
+  return pushes.length > 0 && pushes.every((inv) => {
+    const refs = pushRefspecs(inv);
+    return refs.length > 0 && refs.every((r) => r === branch || r === `${branch}:${branch}`);
+  });
+}
+function prBase({ tokens }) {
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] === "--base" || tokens[i] === "-B") return tokens[i + 1];
+    if (tokens[i].startsWith("--base=")) return tokens[i].slice(7);
+  }
+  return void 0;
+}
 try {
   const input = await readStdin();
   const cmd = input.tool_input?.command ?? "";
@@ -1012,18 +1083,70 @@ try {
         "deny",
         `run \u306E\u9593(active\u30FBawaiting_human)\u306F Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${raguelWord})\u3092\u30B7\u30A7\u30EB\u3067\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F run \u3092\u6B62\u3081\u308B\u304B\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
-    const phase = run.state.phase;
-    const testLoopPassed = run.state.phases["test-loop"]?.status === "passed";
+    const subjects = /* @__PURE__ */ new Map();
+    for (const dir of postCommandDirs(cmd, cwd)) {
+      const hit = subForPath(run.state, root, dir);
+      subjects.set(hit ? hit.slug : "", hit);
+    }
+    if (subjects.size > 1)
+      emit(
+        "ask",
+        `1 \u3064\u306E\u30B3\u30DE\u30F3\u30C9\u306E push \u3068 gh \u304C\u3001\u8907\u6570\u306E\u4F5C\u696D\u30C4\u30EA\u30FC(${[...subjects.keys()].map((k) => k || "\u89AA run").join("\u3001")})\u306B\u307E\u305F\u304C\u3063\u3066\u3044\u307E\u3059\u3002\u4F5C\u696D\u30C4\u30EA\u30FC\u3054\u3068\u306B\u30B3\u30DE\u30F3\u30C9\u3092\u5206\u3051\u3066\u304F\u3060\u3055\u3044`
+      );
+    const sub = [...subjects.values()][0] ?? null;
+    let st = run.state;
+    if (sub) {
+      try {
+        st = readSubState(
+          { tryN: run.state.try, statePath: run.statePath, state: run.state },
+          sub.slug
+        );
+      } catch (e) {
+        emit(
+          "ask",
+          `\u30B5\u30D6 intent ${sub.slug} \u306E state \u3092\u8AAD\u3081\u306A\u3044\u305F\u3081\u3001\u30B3\u30DE\u30F3\u30C9\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(${e.message})`
+        );
+      }
+    }
+    const parentBranch = `codiel/${run.state.runId}`;
+    const phase = st.phase;
+    const testLoopPassed = st.phases["test-loop"]?.status === "passed";
     const ghInvocations = findGhInvocations(cmd);
     const invokes = (command) => ghInvocations.some((inv) => inv.command === command);
     for (const [command, kind] of [
       ["issue create", "issue"],
       ["pr create", "pr"]
     ]) {
-      const problem = invokes(command) && ghPostPhaseProblem(kind, run.state);
+      const problem = invokes(command) && ghPostPhaseProblem(kind, st);
       if (problem) emit("deny", problem);
     }
-    if (isGitPush && (!["pr", "fix-loop", "triage", "finalize"].includes(phase) || !testLoopPassed))
+    if (sub) {
+      if (ghInvocations.some(
+        (inv) => inv.command === "pr create" && prBase(inv) !== parentBranch
+      ))
+        emit(
+          "deny",
+          `\u30B5\u30D6 intent \u306E PR \u306F\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306B\u5411\u3051\u3066\u4F5C\u3063\u3066\u304F\u3060\u3055\u3044(--base ${parentBranch})`
+        );
+      if (isGitPush) {
+        if (!testLoopPassed)
+          emit(
+            "deny",
+            `\u30B5\u30D6 intent ${sub.slug} \u306E push \u306F\u3001test-loop \u306E\u5408\u683C\u306E\u5F8C\u306B\u3060\u3051\u5B9F\u884C\u3067\u304D\u307E\u3059(\u73FE\u5728: ${phase})`
+          );
+        if (!pushesOnly(pushCandidates, sub.branch))
+          emit(
+            "deny",
+            `\u30B5\u30D6 intent ${sub.slug} \u306E push \u306F\u3001refspec \u306B\u30B5\u30D6\u306E\u30D6\u30E9\u30F3\u30C1\u306E\u540D\u524D\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044(git push -u origin ${sub.branch})`
+          );
+      }
+    } else if (isGitPush && run.state.mode === "workflow" && phase === "workflow") {
+      if (!pushesOnly(pushCandidates, parentBranch))
+        emit(
+          "deny",
+          `workflow \u30D5\u30A7\u30FC\u30BA\u306E push \u306F\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u3060\u3051\u3092 refspec \u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044(git push -u origin ${parentBranch})`
+        );
+    } else if (isGitPush && (!["pr", "fix-loop", "triage", "finalize"].includes(phase) || !testLoopPassed))
       emit(
         "deny",
         `push \u306F pr\u30FBfix-loop\u30FBtriage\u30FBfinalize \u306E\u30D5\u30A7\u30FC\u30BA\u3067\u3001test-loop \u306E\u5408\u683C\u306E\u5F8C\u306B\u3060\u3051\u5B9F\u884C\u3067\u304D\u307E\u3059(\u73FE\u5728: ${phase})`

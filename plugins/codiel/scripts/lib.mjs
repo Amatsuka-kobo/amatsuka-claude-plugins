@@ -23,6 +23,25 @@ function emit(decision, reason) {
 function pass() {
   process.exit(0);
 }
+function realOrSelf(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+function subForPath(state, mainRoot, abs) {
+  if (state.mode !== "workflow") return null;
+  const target = realOrSelf(abs);
+  for (const sub of state.subs ?? []) {
+    if (sub.merged || !sub.worktree) continue;
+    const wt = realOrSelf(path.join(mainRoot, sub.worktree));
+    const rel = path.relative(wt, target);
+    if (rel === "" || !rel.startsWith("..") && !path.isAbsolute(rel))
+      return sub;
+  }
+  return null;
+}
 function ghPostPhaseProblem(kind, state) {
   const phase = state.phase;
   if (kind === "issue")
@@ -427,5 +446,6 @@ export {
   readDomainsResult,
   readStdin,
   resolveDocPaths,
-  resolvePhysicalPath
+  resolvePhysicalPath,
+  subForPath
 };

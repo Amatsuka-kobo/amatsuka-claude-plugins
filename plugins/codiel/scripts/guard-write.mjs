@@ -33,6 +33,25 @@ function emit(decision, reason) {
 function pass() {
   process.exit(0);
 }
+function realOrSelf(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+function subForPath(state, mainRoot, abs) {
+  if (state.mode !== "workflow") return null;
+  const target = realOrSelf(abs);
+  for (const sub of state.subs ?? []) {
+    if (sub.merged || !sub.worktree) continue;
+    const wt = realOrSelf(path.join(mainRoot, sub.worktree));
+    const rel = path.relative(wt, target);
+    if (rel === "" || !rel.startsWith("..") && !path.isAbsolute(rel))
+      return sub;
+  }
+  return null;
+}
 function resolvePhysicalPath(base, p) {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`;
   let cur = path.parse(path.resolve(base)).root;
@@ -643,6 +662,18 @@ function configDir(cfg, key, fallback) {
 function normalizeRel(p) {
   return path3.posix.normalize(p.replaceAll("\\", "/")).replace(/\/+$/, "");
 }
+function subDir(parent, sub) {
+  return path3.join(path3.dirname(parent.statePath), "subs", sub);
+}
+function readSubState(parent, sub) {
+  const st = readState(path3.join(subDir(parent, sub), "state.json"));
+  st.integration = parent.state.integration;
+  st.imageUpload = parent.state.imageUpload;
+  st.knowledgeTarget = parent.state.knowledgeTarget;
+  if (parent.state.domainMode) st.domainMode = parent.state.domainMode;
+  else delete st.domainMode;
+  return st;
+}
 
 // src/hooks/guard-write.ts
 var DOC_PHASES = /* @__PURE__ */ new Set([
@@ -764,6 +795,22 @@ function worktreeElements(st, wtRel) {
         hits.push({ label: `${name}[${id}]`, step });
   return hits;
 }
+function intentParent(abs, content) {
+  let text = "";
+  try {
+    text = fs4.readFileSync(abs, "utf8");
+  } catch {
+    text = typeof content === "string" ? content : "";
+  }
+  const lines = text.split(/\r?\n/);
+  if (lines[0]?.trim() !== "---") return null;
+  for (const line of lines.slice(1)) {
+    if (line.trim() === "---") break;
+    const m = /^parent:\s*(.+?)\s*$/.exec(line);
+    if (m) return m[1].replace(/^(['"])(.*)\1$/, "$2");
+  }
+  return null;
+}
 var CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i;
 function isUnder(p, dir) {
   const rel = path4.relative(dir, p);
@@ -822,7 +869,23 @@ try {
       );
   }
   if (run?.state.status !== "active") pass();
-  const phase = run.state.phase;
+  const sub = subForPath(run.state, mainRoot, abs);
+  let st = run.state;
+  if (sub) {
+    try {
+      st = readSubState(
+        { tryN: run.state.try, statePath: run.statePath, state: run.state },
+        sub.slug
+      );
+    } catch (e) {
+      emit(
+        "ask",
+        `\u30B5\u30D6 intent ${sub.slug} \u306E state \u3092\u8AAD\u3081\u306A\u3044\u305F\u3081\u3001\u66F8\u304D\u8FBC\u307F\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(${e.message})`
+      );
+    }
+    if (st.status !== "active") pass();
+  }
+  const phase = st.phase;
   const repoRoot = findRepoRoot(mainRoot);
   const mainReal = realpathOrAncestor(mainRoot);
   const absReal = realpathOrAncestor(abs);
@@ -831,6 +894,16 @@ try {
   const codielRel = wt ? wt[2] ?? "" : toPosix(path4.relative(mainRoot, abs));
   const repoRel = wt ? wt[2] ?? "" : toPosix(path4.relative(repoRoot, absReal));
   if (run.state.intent === repoRel) pass();
+  if (run.state.mode === "workflow") {
+    if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass();
+    if (INTENT_DOC_RE.test(repoRel) && intentParent(abs, input.tool_input?.content) === run.state.runId)
+      pass();
+    if (!sub && !codielRel.startsWith(".codiel/") && (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-")))
+      emit(
+        "ask",
+        `Workflow \u306E\u5B9F\u884C\u4E2D(\u5F85\u3061: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})\u306B\u3001\u30B5\u30D6 intent \u306E worktree \u306E\u5916\u306E ${codielRel} \u3078\u66F8\u304D\u8FBC\u3082\u3046\u3068\u3057\u3066\u3044\u307E\u3059`
+      );
+  }
   let config = null;
   let configError = "";
   try {
@@ -847,7 +920,7 @@ try {
   }
   if (INTENT_DOMAIN_RE.test(repoRel)) {
     if (phase === "intent-sync") pass();
-    if (run.state.phases.triage?.status === "passed") pass();
+    if (st.phases.triage?.status === "passed" && !sub) pass();
     emit(
       "ask",
       `\u6301\u7D9A\u5C64(${repoRel})\u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F intent-sync \u30D5\u30A7\u30FC\u30BA\u306E\u62C5\u5F53\u3067\u3059(\u73FE\u5728\u306E\u30D5\u30A7\u30FC\u30BA: ${phase})`
@@ -878,8 +951,11 @@ try {
           `.codiel/config.json \u304C\u4E0D\u6B63\u306A\u305F\u3081\u3001${phase} \u4E2D\u306E\u66F8\u304D\u8FBC\u307F\u304C\u30C6\u30B9\u30C8\u306E\u4FDD\u8B77\u306B\u5F53\u305F\u308B\u304B\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(${configError})`
         );
       const testsDir = config.testsDir;
-      const testEdit = phase === "fix-loop" && run.state.testEdit === true;
-      if (!testEdit && (underDir(repoRel, testsDir) && /(^|\/)(spec|cases)\.md$/.test(repoRel) || recordedTests(path4.join(repoRoot, testsDir)).has(repoRel)))
+      const testEdit = phase === "fix-loop" && st.testEdit === true;
+      if (!testEdit && (underDir(repoRel, testsDir) && /(^|\/)(spec|cases)\.md$/.test(repoRel) || // サブの test-code が記録したテストは、マージの前はサブの worktree にしか無い
+      recordedTests(
+        path4.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)
+      ).has(repoRel)))
         emit(
           "ask",
           `\u30C6\u30B9\u30C8(${repoRel})\u306E\u5909\u66F4\u306F test-spec \u3068 test-code \u30D5\u30A7\u30FC\u30BA\u306E\u62C5\u5F53\u3067\u3059(${phase} \u4E2D\u306E\u5909\u66F4\u306F\u6539\u7AC4\u306E\u7591\u3044)`
@@ -895,8 +971,8 @@ try {
         "ask",
         `run \u306E\u6587\u66F8(${repoRel})\u306F\u6587\u66F8\u30D5\u30A7\u30FC\u30BA\u3067\u66F8\u304D\u307E\u3059(${phase} \u4E2D\u306E\u5909\u66F4\u306F\u60F3\u5B9A\u5916)`
       );
-    let domain = run.state.domain;
-    if (worktreeRoot) {
+    let domain = st.domain;
+    if (worktreeRoot && !sub) {
       const wtRel = normalizeRel2(path4.relative(repoRoot, worktreeRoot));
       const hits = worktreeElements(run.state, wtRel);
       if (hits.length >= 2)
