@@ -72,6 +72,14 @@ function isTooBroad(dir: string): boolean {
   return resolved === parse(resolved).root || isInside(homedir(), resolved)
 }
 
+/**
+ * シンボリックリンクの先と、拡張子に関係なく行を読んでよいディレクトリ。ワークスペースのルートと、許可ディレクトリである。
+ * ホームディレクトリやルートを許可していても、その全体は加えない。~/.aws/credentials などを、拡張子に関係なく読むことになる
+ */
+export function readableDirsOf(root: string, allowed: string[]): string[] {
+  return [root, ...allowed.filter((dir) => !isTooBroad(dir))]
+}
+
 /** dir が parent と同じか、その中にあるか */
 function isInside(dir: string, parent: string): boolean {
   const rel = relative(parent, dir)
@@ -365,7 +373,7 @@ export class Context {
           unreadableConfigs,
           changesTracked,
           changesKnown,
-          readableDirs: [workspace.root, ...workspace.allowed]
+          readableDirs: readableDirsOf(workspace.root, workspace.allowed)
         })
       },
       {

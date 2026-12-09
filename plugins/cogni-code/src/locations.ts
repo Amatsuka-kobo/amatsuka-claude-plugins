@@ -109,7 +109,7 @@ type Read = {
  * 1回の呼び出しの中で、ファイルの行を読んで覚える。
  * 対象の文書は、同期に使った内容(doc.lines)を使い、ディスクから読み直さない。
  * ほかのファイルは、言語サーバーが返した位置のファイルなので、許可ディレクトリの外でも読む。
- * ただし、シンボリックリンクをたどった先は、読んでよいディレクトリ(doc.readableDirs)と依存パッケージの中に限る。
+ * ただし、読んでよいディレクトリ(doc.readableDirs)と依存パッケージの外は、リンクを通らない、言語サーバーの言語の拡張子のファイルに限る。
  * 信頼しないリポジトリが、~/.aws/credentials などを指すリンクを置けるので、行の内容が結果に入る。
  * 読むのは、通常のファイルで、上限までの大きさのものに限る
  */
@@ -200,8 +200,13 @@ export class LineReader {
     if (real === this.doc.file) return "document"
     // OS の状態を見せるファイルは読まない。/proc/self/environ は、このプロセスの環境変数である
     if (real === undefined || PSEUDO_FILESYSTEM.test(real)) return undefined
-    // 表記だけが違うパス(大文字と小文字、ドライブ文字、重なった区切り)は、realpath と文字列が違っても、リンクを通っていない
-    if (!this.linkMayReach(real) && (await passesLink(file))) return undefined
+    if (!this.mayRead(real)) {
+      // 表記だけが違うパス(大文字と小文字、ドライブ文字、重なった区切り)は、realpath と文字列が違っても、リンクを通っていない
+      if (await passesLink(file)) return undefined
+      // tsserver は、node_modules のリンクを実体のパスに直して返すので、リンクを通らない外の位置にも、リンク先が来る。
+      // 外は、言語サーバーの言語の拡張子のファイルだけを読む。認証情報のファイル(~/.aws/credentials、gcloud の JSON)を読まない
+      if (!this.isSource(real)) return undefined
+    }
     if (this.byPath.size > MAX_FILES) return undefined
     let text = await readText(real, this.budget)
     if (text === undefined) return undefined
@@ -210,8 +215,22 @@ export class LineReader {
     return { lines: text.split(/\r\n|\r|\n/), unsure: hasLineSeparators(text) }
   }
 
-  /** シンボリックリンクをたどった先の real の行を読んでよいか */
-  private linkMayReach(real: string): boolean {
+  /**
+   * real が、言語サーバーの言語の拡張子か、C の系統の言語サーバーならヘッダーの拡張子を持つか。大文字と小文字を区別しない。
+   * clangd と sourcekit-lsp は、定義の拡張子に無いヘッダー(libstdc++ の bits/vector.tcc など)の位置も返す
+   */
+  private isSource(real: string): boolean {
+    const ext = path.extname(real).toLowerCase()
+    const known = Object.keys(
+      this.doc.server.definition.extensionToLanguage
+    ).map((key) => key.toLowerCase())
+    // ヘッダーの拡張子は、C の系統の言語サーバーだけに当てる。PHP の .inc は、データベースのパスワードを書く慣習がある
+    const headers = known.some((key) => HEADER_USERS.has(key))
+    return known.includes(ext) || (headers && HEADER_EXTENSIONS.has(ext))
+  }
+
+  /** real が、拡張子とリンクの有無に関係なく、行を読んでよい場所にあるか */
+  private mayRead(real: string): boolean {
     return (
       DEPENDENCY.test(real) ||
       this.doc.readableDirs.some((dir) => isSameOrUnder(real, dir))
@@ -236,6 +255,32 @@ async function passesLink(file: string): Promise<boolean> {
  * npm で全体に入れた typescript など、リンクを通って届く型定義も node_modules の中にある
  */
 const DEPENDENCY = /[\\/]node_modules[\\/]/
+
+/** C の系統のヘッダーと、ヘッダーから読み込む実装の拡張子 */
+const HEADER_EXTENSIONS = new Set([
+  ".h",
+  ".hh",
+  ".hpp",
+  ".hxx",
+  ".inc",
+  ".inl",
+  ".ipp",
+  ".tcc",
+  ".tpp"
+])
+
+/** ヘッダーの位置を返す、C の系統の言語の拡張子。Swift は、C の API の定義として SDK のヘッダーを返す */
+const HEADER_USERS = new Set([
+  ".c",
+  ".h",
+  ".cc",
+  ".cpp",
+  ".cxx",
+  ".hpp",
+  ".m",
+  ".mm",
+  ".swift"
+])
 
 /** OS が、プロセスや機器の状態を見せるために置くファイルの場所 */
 const PSEUDO_FILESYSTEM = /^\/(?:proc|sys|dev)(?:\/|$)/
