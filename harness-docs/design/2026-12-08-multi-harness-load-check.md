@@ -717,6 +717,32 @@ description は、元の文面の末尾に、他のハーネスの定義のパ�
 
 - `run-loop` の全体は、Claude Code 以外では実行していない。測定と改善案の生成を、別々に確かめた。
 
+### 3つのハーネスとも、GitHub のリポジトリから導入できる
+
+#263 の結果である。gh-utility を、GitHub の `main` から導入して確かめた。導入したものは、確かめた後に外した。
+
+| ハーネス | コマンド | 結果 |
+| --- | --- | --- |
+| Codex CLI 0.174.0 | `codex plugin marketplace add Amatsuka-kobo/amatsuka-claude-plugins` と `codex plugin add gh-utility@amatsuka-claude-plugins` | 導入できた |
+| Grok Build 1.0.106 | `grok plugin marketplace add Amatsuka-kobo/amatsuka-claude-plugins` と `grok plugin install gh-utility --trust` | 導入できた。マーケットプレイスは15件のプラグインを挙げた |
+| Antigravity 1.5.27 | `agy plugin install https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/tree/main/plugins/gh-utility` | 導入できた。スキル3件が入った |
+
+- Antigravity は、Git の URL から導入できる。配布の形を別に用意する必要は無い。
+- Antigravity にリポジトリの URL だけを渡すと、`plugins/` の下のすべてのプラグインを順に導入し始めた。README では、プラグインのフォルダまでの URL を案内する。
+- Antigravity の `plugin@marketplace` の形は、「install target must be a directory」で拒否された。マーケットプレイスを登録するコマンドは、`--help` に見つからなかった。
+- 手元のディレクトリからの導入で起きた `node_modules` の symlink の失敗は、GitHub からの導入では起きない。リポジトリは `node_modules` を持たない。
+- 確かめたのは `main` の内容である。このStoryの変更は、`main` に出るまで GitHub からの導入には入らない。
+
+評価スクリプトの起動には、自動のセキュリティレビューの指摘を受けて、編集と実行を止めるモードを足した。
+
+| ハーネス | 測定 | 改善案の生成 |
+| --- | --- | --- |
+| Codex CLI | `-s read-only` | `-s read-only` |
+| Grok Build | `--permission-mode plan` | `--permission-mode plan`(足した) |
+| Antigravity | `--mode plan`(足した) | `--mode plan`(足した) |
+
+- 足した後も、Antigravity の測定は4件とも期待どおりだった。Grok Build と Antigravity の改善案の生成も、案を返した。
+
 ### Codex CLI の hook の信頼
 
 - 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。

@@ -148,6 +148,8 @@ const HARNESSES: Record<HarnessName, Harness> = {
       prompt,
       "--output-format",
       "plain",
+      "--permission-mode",
+      "plan",
       ...(model ? ["--model", model] : [])
     ],
     detector: (skillPrefix) =>
@@ -175,6 +177,8 @@ const HARNESSES: Record<HarnessName, Harness> = {
       query,
       "--output-format",
       "stream-json",
+      "--mode",
+      "plan",
       ...(model ? ["--model", model] : [])
     ],
     textArgs: (prompt, model) => [
@@ -182,6 +186,8 @@ const HARNESSES: Record<HarnessName, Harness> = {
       prompt,
       "--output-format",
       "text",
+      "--mode",
+      "plan",
       ...(model ? ["--model", model] : [])
     ],
     detector: (skillPrefix) =>
