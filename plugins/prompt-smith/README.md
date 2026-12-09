@@ -8,7 +8,7 @@ prompt-smith は、エージェントに渡すプロンプトを無駄なく理�
 | --- | --- | --- |
 | `prompt-smith` | CLAUDE.md、SKILL.md、コマンド定義、output style、メモリ、`references/` の AI 向け指示書を新規作成・評価・整理する | 既存の指示書本文を削る、曖昧な規則を判断基準へ置き換える、評価する場合に使う。SKILL.md・コマンド定義の description は扱わない。 |
 | `skill-creator` | スキルとコマンド定義の作成、構造・同梱物・description の改善、eval セット作成、発火測定を行う | 新しいスキルまたはコマンドを作る、既存のスキル構造や description を改善・測定する場合に使う。指示書本文だけを整える場合は `prompt-smith` を使う。 |
-| `agent-creator` | Agent 定義(subagent)の新規作成、frontmatter と本文の検証・修正を行う | `.claude/agents/` または `plugins/*/agents/` の Agent 定義を作成・点検する場合に使う。 |
+| `agent-creator` | Agent 定義(subagent)の新規作成、frontmatter と本文の検証・修正を行う | `.claude/agents/` または `plugins/*/agents/` の Agent 定義を作成・点検する場合に使う。Codex CLI(`.codex/agents/*.toml`)・Grok Build(`.grok/agents/*.md`)・Antigravity(`.agents/agents/*.md`)の定義も、それぞれの形式で扱う。 |
 
 ## `skill-creator` のスクリプト
 
@@ -29,7 +29,7 @@ prompt-smith は、エージェントに渡すプロンプトを無駄なく理�
 
 ## eval セット
 
-eval セットは `evals/` に置きます。現在は `evals/prompt-smith.json`、`evals/skill-creator.json`、`evals/agent-creator.json` があり、各ファイルは 20 件の query で構成されています。各要素は、スキルを発火させるべきかを表す `should_trigger` を含む JSON object です。
+eval セットは `evals/` に置きます。現在は `evals/prompt-smith.json`、`evals/skill-creator.json`、`evals/agent-creator.json` があります。`agent-creator.json` は 24 件、ほかは 20 件の query で構成されています。各要素は、スキルを発火させるべきかを表す `should_trigger` を含む JSON object です。
 
 ```json
 [

@@ -78,5 +78,21 @@
   {
     "query": "`plugins/coral-slate/references/partner-messages.md` を整理中です。取引先別の敬称一覧は保ち、緊急連絡の閾値、禁止する約束、返信の順序というAI向け規則を、重なりなく短く評価・改稿したい。",
     "should_trigger": false
+  },
+  {
+    "query": "Codex CLI で使うレビュー専用のサブエージェントを `.codex/agents/reviewer.toml` に作ってください。編集はさせず、指摘だけを返す形にしたいです。",
+    "should_trigger": true
+  },
+  {
+    "query": "`.grok/agents/log-triage.md` の定義を見直してください。tools が広すぎる気がするので、読み取りだけに絞った形に直したいです。",
+    "should_trigger": true
+  },
+  {
+    "query": "Antigravity 向けに、テストの失敗を調べるだけのカスタムエージェントを `.agents/agents/` に追加したい。使えるツールとモデルの指定も決めてください。",
+    "should_trigger": true
+  },
+  {
+    "query": "Codex CLI の `.codex/config.toml` で、サンドボックスを workspace-write にして承認を on-request にする設定を書いてください。",
+    "should_trigger": false
   }
 ]
