@@ -18,7 +18,6 @@ import { readFile, writeFile } from "node:fs/promises"
 import { basename, extname, join } from "node:path"
 import { parseArgs } from "node:util"
 import {
-  buildEvalArgs,
   buildSpawnOptions,
   describeEnvironment,
   killThenSettle,
@@ -26,6 +25,7 @@ import {
 } from "./lib/claude-cli.js"
 import { type HelpSpec, renderHelp } from "./lib/cli-help.js"
 import { DEFAULT_MODEL, DEFAULTS } from "./lib/defaults.js"
+import { currentHarness, HARNESS_HELP, selectHarness } from "./lib/harness.js"
 import { parseSkillMd } from "./lib/parse-skill-md.js"
 import { pool } from "./lib/pool.js"
 import {
@@ -35,7 +35,7 @@ import {
   replaceDescription,
   type Sandbox
 } from "./lib/sandbox.js"
-import { judge, readResultError, TriggerDetector } from "./lib/stream-parse.js"
+import { judge, readResultError } from "./lib/stream-parse.js"
 import type {
   EvalItem,
   EvalResult,
@@ -73,11 +73,12 @@ export async function runSingleQuery(
   const createQuerySandbox = options.createSandbox ?? createSandbox
   const spawnClaude = options.spawn ?? spawn
   const sandbox = await createQuerySandbox(measured, cleanName)
+  const harness = currentHarness()
 
   try {
     const child = spawnClaude(
-      "claude",
-      buildEvalArgs(options.query, options.model),
+      harness.command,
+      harness.evalArgs(options.query, options.model),
       {
         ...buildSpawnOptions(sandbox.dir),
         stdio: ["ignore", "pipe", "ignore"]
@@ -85,7 +86,7 @@ export async function runSingleQuery(
     )
 
     return await new Promise<QueryOutcome>((resolve) => {
-      const detector = new TriggerDetector(`${options.skillName}-skill-`)
+      const detector = harness.detector(`${options.skillName}-skill-`)
       let buffer = ""
       let settled = false
 
@@ -131,7 +132,10 @@ export async function runSingleQuery(
 
       child.on("close", (code) => {
         if (code !== 0 && code !== null) {
-          finish({ status: "error", message: `claude -p exited ${code}` })
+          finish({
+            status: "error",
+            message: `${harness.label} exited ${code}`
+          })
           return
         }
         finish({ status: "not_triggered" })
@@ -201,7 +205,7 @@ export async function runEval(
   options: RunEvalOptions,
   deps?: { runSingleQuery?: typeof runSingleQuery }
 ): Promise<EvalResult> {
-  const { model = DEFAULT_MODEL } = options
+  const { model = currentHarness().defaultModel } = options
   const jobs = options.evalSet.flatMap((item) =>
     Array.from({ length: options.runsPerQuery }, () => item)
   )
@@ -375,6 +379,7 @@ const helpSpec: HelpSpec = {
       defaultValue: DEFAULT_MODEL,
       summary: "Model passed to claude."
     },
+    HARNESS_HELP,
     { flag: "--verbose", summary: "Print additional progress details." },
     { flag: "--help", summary: "Show this help message." }
   ]
@@ -392,6 +397,7 @@ async function main(): Promise<void> {
       timeout: { type: "string" },
       "trigger-threshold": { type: "string" },
       model: { type: "string" },
+      harness: { type: "string" },
       verbose: { type: "boolean", default: false },
       help: { type: "boolean", default: false }
     },
@@ -404,6 +410,7 @@ async function main(): Promise<void> {
     return
   }
 
+  const harness = selectHarness(values.harness)
   if (!values["skill-path"]) throw new Error("--skill-path is required")
   if (!values["eval-set"]) throw new Error("--eval-set is required")
 
@@ -436,7 +443,11 @@ async function main(): Promise<void> {
       DEFAULTS.numWorkers,
       true
     ),
-    timeout: parseNumericOption("timeout", values.timeout, DEFAULTS.timeout),
+    timeout: parseNumericOption(
+      "timeout",
+      values.timeout,
+      harness.defaultTimeout
+    ),
     triggerThreshold: parseNumericOption(
       "trigger-threshold",
       values["trigger-threshold"],

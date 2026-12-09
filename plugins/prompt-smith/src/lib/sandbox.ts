@@ -18,6 +18,7 @@ import { randomBytes } from "node:crypto"
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { currentHarness } from "./harness.js"
 
 export interface Sandbox {
   dir: string
@@ -189,7 +190,7 @@ export async function createSandbox(
   cleanName: string
 ): Promise<Sandbox> {
   const sandbox = await createIsolatedWorkspace()
-  const skillDir = join(sandbox.dir, ".claude", "skills", cleanName)
+  const skillDir = join(sandbox.dir, ...currentHarness().skillsDir, cleanName)
   await mkdir(skillDir, { recursive: true })
   await writeFile(join(skillDir, "SKILL.md"), skillMd, "utf8")
   return sandbox

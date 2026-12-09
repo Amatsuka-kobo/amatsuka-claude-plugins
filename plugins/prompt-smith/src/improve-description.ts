@@ -28,6 +28,7 @@ import {
   DEFAULTS,
   lengthLimitsFor
 } from "./lib/defaults.js"
+import { currentHarness, HARNESS_HELP, selectHarness } from "./lib/harness.js"
 import { parseSkillMd } from "./lib/parse-skill-md.js"
 import type { EvalResultItem, EvalSummary } from "./lib/types.js"
 import { parseNumericOption } from "./run-trigger-eval.js"
@@ -310,7 +311,7 @@ export async function improveDescription(
 ): Promise<string> {
   const {
     callClaude = callClaudeText,
-    model = DEFAULT_MODEL,
+    model = currentHarness().defaultModel,
     timeoutSeconds,
     logDir,
     iteration,
@@ -425,6 +426,7 @@ const helpSpec: HelpSpec = {
       defaultValue: String(DEFAULTS.improveTimeout),
       summary: "Timeout for the improvement request in seconds."
     },
+    HARNESS_HELP,
     { flag: "--help", summary: "Show this help message." }
   ]
 }
@@ -436,6 +438,7 @@ async function main(): Promise<void> {
       "skill-path": { type: "string" },
       history: { type: "string" },
       model: { type: "string" },
+      harness: { type: "string" },
       verbose: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
       "log-dir": { type: "string" },
@@ -451,6 +454,7 @@ async function main(): Promise<void> {
     return
   }
 
+  selectHarness(values.harness)
   if (!values["eval-results"]) throw new Error("--eval-results is required")
   if (!values["skill-path"]) throw new Error("--skill-path is required")
 

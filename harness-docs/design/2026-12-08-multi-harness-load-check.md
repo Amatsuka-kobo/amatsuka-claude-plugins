@@ -693,6 +693,30 @@ description は、元の文面の末尾に、他のハーネスの定義のパ�
 - Grok Build と Antigravity の「指定が無い」は、`--help` の出力に基づく。
 - Codex CLI の認証を残したまま設定のディレクトリを替える方法は、認証のファイルを写す必要があるので、試していない。
 
+### 評価スクリプトは、`--harness` でハーネスを選んで実行する
+
+#262 の結果である。`run-trigger-eval`・`run-loop`・`improve-description` に `--harness` を足した。指定が無ければ Claude Code で実行し、引数・既定のモデル・既定の時間切れは変えていない。
+
+- ハーネスごとの違い(コマンドと引数・評価用のスキルの置き場・発火の判定・既定のモデルと時間切れ)を、`src/lib/harness.ts` にまとめた。
+- Claude Code 以外の既定の時間切れは120秒にした。時間切れは「発火しない」と数えるので、Claude Code の30秒のままでは、応答の遅いハーネスで全件が発火しない結果になる。
+- Grok Build は `--permission-mode plan` で起動する。指定が無いと、発火しない依頼でも、作業ディレクトリにファイルを書いて作業を進めた。
+
+`agent-creator` の評価セットから4件を取り、2回ずつ測った。
+
+| ハーネス | 期待どおりの件数 | かかった時間 | 並列数 |
+| --- | --- | --- | --- |
+| Claude Code | 4件 | 8秒 | 3 |
+| Codex CLI 0.174.0 | 4件 | 46秒 | 3 |
+| Grok Build 1.0.106 | 2件 | 132秒 | 3 |
+| Antigravity 1.5.27 | 4件 | 220秒 | 1 |
+
+- Grok Build で外れた2件は、Codex CLI の定義を作る依頼(発火率0)と、references のファイルを直す依頼(発火率1)である。モデルの判断の違いか、探す途中で SKILL.md を開いただけかは、確かめていない。
+- 4つとも、測定の失敗は0件だった。
+
+改善案の生成(`improve-description`)も、4つのハーネスで1回ずつ実行した。4つとも、description の案を返した。かかった時間は、Claude Code が4秒、Codex CLI が7秒、Grok Build が135秒、Antigravity が240秒だった。
+
+- `run-loop` の全体は、Claude Code 以外では実行していない。測定と改善案の生成を、別々に確かめた。
+
 ### Codex CLI の hook の信頼
 
 - 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。

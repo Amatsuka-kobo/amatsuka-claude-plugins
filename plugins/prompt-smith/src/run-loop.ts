@@ -33,6 +33,7 @@ import {
 import { describeEnvironment } from "./lib/claude-cli.js"
 import { type HelpSpec, renderHelp } from "./lib/cli-help.js"
 import { DEFAULT_MODEL, DEFAULTS, lengthLimitsFor } from "./lib/defaults.js"
+import { currentHarness, HARNESS_HELP, selectHarness } from "./lib/harness.js"
 import { parseSkillMd } from "./lib/parse-skill-md.js"
 import { splitEvalSet } from "./lib/split-eval-set.js"
 import type {
@@ -185,13 +186,13 @@ export async function runLoop(options: RunLoopOptions): Promise<LoopResult> {
     originalDescription,
     descriptionOverride,
     numWorkers = DEFAULTS.numWorkers,
-    timeout = DEFAULTS.timeout,
+    timeout = currentHarness().defaultTimeout,
     improveTimeout = DEFAULTS.improveTimeout,
     maxIterations = DEFAULTS.maxIterations,
     runsPerQuery = DEFAULTS.runsPerQuery,
     triggerThreshold = DEFAULTS.triggerThreshold,
     holdout = DEFAULTS.holdout,
-    model = DEFAULT_MODEL,
+    model = currentHarness().defaultModel,
     verbose = false,
     logDir,
     runEval = defaultRunEval,
@@ -515,6 +516,7 @@ const helpSpec: HelpSpec = {
       value: "<path>",
       summary: "Directory where timestamped results are saved."
     },
+    HARNESS_HELP,
     { flag: "--help", summary: "Show this help message." }
   ]
 }
@@ -533,6 +535,7 @@ async function main(): Promise<void> {
       "trigger-threshold": { type: "string" },
       holdout: { type: "string" },
       model: { type: "string" },
+      harness: { type: "string" },
       verbose: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
       report: { type: "string", default: "auto" },
@@ -609,7 +612,11 @@ async function main(): Promise<void> {
       DEFAULTS.numWorkers,
       true
     ),
-    timeout: parseNumericOption("timeout", values.timeout, DEFAULTS.timeout),
+    timeout: parseNumericOption(
+      "timeout",
+      values.timeout,
+      selectHarness(values.harness).defaultTimeout
+    ),
     improveTimeout: parseImproveTimeout(values["improve-timeout"]),
     maxIterations: parseNumericOption(
       "max-iterations",
