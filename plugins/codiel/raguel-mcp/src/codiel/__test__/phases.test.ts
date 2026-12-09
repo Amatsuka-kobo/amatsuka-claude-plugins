@@ -39,11 +39,12 @@ describe("priorPhasesOf", () => {
     expect(priorPhasesOf("test-code")).toEqual([
       "intent",
       "carry-over",
+      "workflow",
       "design",
       "test-spec",
       "dev-plan"
     ])
-    expect(priorPhasesOf("fix-loop")).toHaveLength(9)
+    expect(priorPhasesOf("fix-loop")).toHaveLength(10)
   })
 
   it("ゲートの無いフェーズは表に無く、空配列を返す", () => {

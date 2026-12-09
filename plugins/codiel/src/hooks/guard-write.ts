@@ -30,6 +30,7 @@ const DOC_PHASES = new Set<string | null>([
 ])
 const CODE_PHASES = new Set<string | null>([
   "carry-over",
+  "workflow",
   "test-code",
   "implement",
   "test-loop",
@@ -37,6 +38,7 @@ const CODE_PHASES = new Set<string | null>([
 ])
 // テストの保護を当てるフェーズ(設計書 §6.13.6)。test-code はテストを書くフェーズなので当てない。
 const TEST_GUARD_PHASES = new Set<string | null>([
+  "workflow",
   "implement",
   "test-loop",
   "fix-loop"

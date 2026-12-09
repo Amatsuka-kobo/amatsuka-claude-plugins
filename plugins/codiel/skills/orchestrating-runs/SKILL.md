@@ -92,10 +92,10 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
 ## 2. フェーズ進行表
 
-`STAGES` は次の14ステージである。`<n>` は try と test-loop の回、`<m>` はレビューの回(review が1、fix-loop の再レビューごとに +1)を表す。コミットは §2.1 に従う。
+`STAGES` は次の15ステージである。`<n>` は try と test-loop の回、`<m>` はレビューの回(review が1、fix-loop の再レビューごとに +1)を表す。コミットは §2.1 に従う。
 
 ```ts
-[["intent"], ["carry-over"], ["discuss"], ["design"], ["test-spec", "dev-plan"], ["test-code"], ["implement"],
+[["intent"], ["carry-over"], ["discuss"], ["workflow"], ["design"], ["test-spec", "dev-plan"], ["test-code"], ["implement"],
  ["test-loop"], ["intent-sync"], ["pr"], ["review"], ["fix-loop"], ["triage"], ["finalize"]]
 ```
 
@@ -104,6 +104,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [intent] | 本体(現状調査は読み取り単位): `capturing-intent` | ユーザー承認後に `pass-gate`(`evaluate_decision`) |
 | [carry-over] | 本体(所見修正は書く単位: `implementing` 修正モード): `references/phase-carry-over.md` | `pass-gate`(`evaluate_code`)。try-1 は `init` が `SKIPPED` にするため進めない |
 | [discuss] | 本体: `preparing-design-agendas` で `agenda.md` を作成後、`facilitating-design-discussions` で対話して `discussion.md` に記録 | `complete-phase`(ゲートなし) |
+| [workflow] | — | `init` が `SKIPPED` にするため進めない |
 | [design] | 本体: `writing-design-docs` | `design.md` 執筆後、`evaluate_design` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、新しい画面の名前を確定してから `pass-gate`(`evaluate_design`) |
 | [test-spec] | 同定は本体、執筆は仕様のディレクトリごとの書く単位: `writing-test-specs`・`references/phase-test-spec.md` | `pass-gate`(`evaluate_plan`。dev-plan と独立) |
 | [dev-plan] | 本体: `writing-dev-plans`・`references/phase-test-spec.md` | `pass-gate`(`evaluate_plan`。test-spec と独立) |
@@ -123,7 +124,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
   ```
   node <plugin-root>/scripts/codiel-state.mjs skip-phase fix-loop --slug <slug> --reason "review で critical/high 0 件"
   ```
-- ゲートの引数(`phase`・`paths`・`baseRef` など)は `raguel-gating` の「フェーズ→ツール対応表」に従い、そのフェーズの `evaluate_*` が返した `evaluationId` で `pass-gate` する。carry-over・test-code・implement・test-loop・fix-loop の `baseRef` には、`start-phase` が記録した `phases.<phase>.startHead`(carry-over は分岐点)を使う。
+- ゲートの引数(`phase`・`paths`・`baseRef` など)は `raguel-gating` の「フェーズ→ツール対応表」に従い、そのフェーズの `evaluate_*` が返した `evaluationId` で `pass-gate` する。carry-over・workflow・test-code・implement・test-loop・fix-loop の `baseRef` には、`start-phase` が記録した `phases.<phase>.startHead`(carry-over は分岐点)を使う。
 - state は `codiel-state` で変える。
 
 ### 手順ファイルと読む時点
@@ -171,7 +172,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   git commit -m "codiel(<phase>): <要約> (<slug> try-<n>)"
   ```
   - discuss は `complete-phase` の直前にコミットする(`facilitating-design-discussions` のチェックリスト8)。intent は §1 と `capturing-intent` に従う。test-spec と dev-plan は各ゲート通過直後にそれぞれの評価文書をコミットしてよい。
-- コード系フェーズ(carry-over・test-code・implement・test-loop・fix-loop)では、作業者(オーケストレーター自身の場合を含む)が作業ブランチ(並列は worktree ブランチ、直列は run ブランチ)にコミットする。オーケストレーターが別に行うコミットは worktree の `git merge --no-ff`、E2E レポートのコミット(`references/e2e.md`)、および下の確認義務の補完コミットに限る。コード系フェーズの `pass-gate` 後は次の `start-phase` までコミットしない(`start-phase` が `passedHead` と HEAD の一致を検査する)。
+- コード系フェーズ(carry-over・workflow・test-code・implement・test-loop・fix-loop)では、作業者(オーケストレーター自身の場合を含む)が作業ブランチ(並列は worktree ブランチ、直列は run ブランチ)にコミットする。オーケストレーターが別に行うコミットは worktree の `git merge --no-ff`、E2E レポートのコミット(`references/e2e.md`)、および下の確認義務の補完コミットに限る。コード系フェーズの `pass-gate` 後は次の `start-phase` までコミットしない(`start-phase` が `passedHead` と HEAD の一致を検査する)。
 - `agenda.md`・`discussion.md`・`design.md`・`dev-plan.md` は `<repoRoot>/<runsDir>/<slug>/` に置いて try で分けず、契約の入出力にはその絶対パスを渡す。新しい try は同じパスを上書きし、前の try の文書は `git log -p -- <runsDir>/<slug>/<ファイル名>` で読む。
 - `.codiel/runs/` 配下(`state.json`・`steps/`・`waits/`・`reports/`)と、`reports/` に Write で書く投稿本文(`pr-body.md`・`review-body-<m>.md` など)はコミットしない。報告ファイル(`report.md`・`test-run-<n>.md` など)は `references/delegation-env.md` の表の置き場にオーケストレーターが書く。
 - 確認義務: `pr` フェーズを始める前に `git status --short` を確認する。

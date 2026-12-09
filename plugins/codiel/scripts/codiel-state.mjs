@@ -35,6 +35,7 @@ var OUTCOMES_FILE = "outcomes.jsonl";
 var VERDICT_FILE = "verdict.json";
 var CODE_PHASES = /* @__PURE__ */ new Set([
   "carry-over",
+  "workflow",
   "test-code",
   "implement",
   "test-loop",
@@ -346,6 +347,7 @@ var STAGES = [
   ["intent"],
   ["carry-over"],
   ["discuss"],
+  ["workflow"],
   ["design"],
   ["test-spec", "dev-plan"],
   ["test-code"],
@@ -362,6 +364,7 @@ var PHASES = STAGES.flat();
 var GATED = /* @__PURE__ */ new Set([
   "intent",
   "carry-over",
+  "workflow",
   "design",
   "test-spec",
   "dev-plan",
@@ -373,6 +376,15 @@ var GATED = /* @__PURE__ */ new Set([
 ]);
 var SKIPPABLE = /* @__PURE__ */ new Set(["discuss", "design", "fix-loop"]);
 var LIGHT_ONLY_SKIPPABLE = /* @__PURE__ */ new Set(["discuss", "design"]);
+var MODE_SKIPPED = {
+  standard: ["workflow"],
+  workflow: ["design", "test-spec", "dev-plan", "test-code", "implement"]
+};
+var modeOf = (st) => st.mode ?? "standard";
+var isModeSkipped = (st, name) => (
+  // 一覧に無い mode(先のバージョンが書いた state)では、どのフェーズも当てない
+  (MODE_SKIPPED[modeOf(st)] ?? []).includes(name) && st.phases[name]?.verdict === "SKIPPED"
+);
 var TERMINAL = /* @__PURE__ */ new Set([
   "stopped",
   "awaiting_outcome",
@@ -454,6 +466,14 @@ function readState(p) {
       ...rest
     };
   }
+  if (st.version === 2 && st.phases && !("workflow" in st.phases))
+    st.phases.workflow = {
+      status: "passed",
+      attempts: 0,
+      evaluationId: null,
+      verdict: "SKIPPED",
+      note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    };
   return st;
 }
 function writeState(p, state) {
@@ -724,7 +744,7 @@ function isSpecDirId(id) {
 function normalizeRel(p) {
   return path3.posix.normalize(p.replaceAll("\\", "/")).replace(/\/+$/, "");
 }
-function newState(slug, tryN, fields) {
+function newState(slug, tryN, fields, mode) {
   const phases = {};
   for (const ph of PHASES)
     phases[ph] = {
@@ -734,12 +754,19 @@ function newState(slug, tryN, fields) {
       verdict: null,
       note: null
     };
+  for (const ph of MODE_SKIPPED[mode])
+    Object.assign(phases[ph], {
+      status: "passed",
+      verdict: "SKIPPED",
+      note: `mode: ${mode}`
+    });
   const now = (/* @__PURE__ */ new Date()).toISOString();
   return {
     version: 2,
     runId: slug,
     try: tryN,
     ...fields,
+    mode,
     raguelRunId: `${slug}-try-${tryN}`,
     status: "active",
     phase: null,
@@ -762,16 +789,40 @@ function raguelStore(root) {
 function oldContractMessage(st) {
   return `codiel: \u3053\u306E run \u306F Raguel \u306E\u8A18\u9332\u306E\u5F62\u5F0F\u304C\u53E4\u3044(raguelContract \u306A\u3057)\u305F\u3081\u3001\u3053\u306E\u7248\u3067\u306F\u30B2\u30FC\u30C8\u3092\u901A\u305B\u306A\u3044\u3002\`codiel-state stop --slug ${st.runId} --reason migrate\` \u3067\u6B62\u3081\u3066\u304B\u3089\u3001\`/codiel:run ${st.intent}\` \u3067\u540C\u3058 intent \u306E\u65B0\u3057\u3044 try \u3092\u59CB\u3081\u308B\u3002`;
 }
+function workflowStartProblem(root, st, passedHead, head) {
+  if (!isAncestor(root, passedHead, head))
+    return `\u76F4\u524D\u306E\u30B2\u30FC\u30C8\u3092\u901A\u3057\u305F HEAD(${passedHead})\u304C\u3001\u4ECA\u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`;
+  let runsDir;
+  try {
+    runsDir = readCodielConfig(findMainRoot(root)).runsDir;
+  } catch (e) {
+    return `.codiel/config.json \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`;
+  }
+  const allowed = /* @__PURE__ */ new Set([
+    path3.posix.join(runsDir, st.runId, "agenda.md"),
+    path3.posix.join(runsDir, st.runId, "discussion.md"),
+    st.intent
+  ]);
+  const changed = changedPathsSince(root, passedHead);
+  if (!changed)
+    return `\u76F4\u524D\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306E\u5909\u66F4\u3092\u8AAD\u3081\u307E\u305B\u3093(git diff ${passedHead} HEAD \u304C\u5931\u6557\u3057\u305F)`;
+  const extra = changed.filter((p) => !allowed.has(p));
+  return extra.length === 0 ? null : `\u76F4\u524D\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001discuss \u306E\u6587\u66F8\u3068 intent \u6587\u66F8\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${passedHead}..${head}: ${extra.join(", ")})`;
+}
 function continuityProblem(root, st, phase, head) {
   const stageIdx = STAGES.findIndex((s) => s.includes(phase));
   for (let i = stageIdx - 1; i >= 0; i--) {
     const gated = STAGES[i].filter((p) => GATED.has(p));
     if (gated.length === 0) continue;
+    if (gated.every((p) => isModeSkipped(st, p))) continue;
     const found = gated.flatMap((p) => {
       const h = st.phases[p].passedHead;
       return h ? [{ phase: p, passedHead: h }] : [];
     });
+    if (found.length === 0 && phase === "workflow") continue;
     if (found.length === 0) return null;
+    if (phase === "workflow")
+      return workflowStartProblem(root, st, found[0].passedHead, head);
     const names = found.map((c) => c.phase).join("\u30FB");
     if (found.some((c) => CODE_PHASES.has(c.phase))) {
       const { passedHead } = found[0];
@@ -796,6 +847,8 @@ function continuityProblem(root, st, phase, head) {
     const extra = changed.filter((p) => !allowed.has(p));
     return extra.length === 0 ? null : `\u8A55\u4FA1\u306E\u5F8C\u306B\u3001\u8A55\u4FA1\u3057\u305F\u6587\u66F8\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${base.passedHead}..${head}: ${extra.join(", ")})\u3002${names} \u3092\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
   }
+  if (phase === "workflow")
+    return "workflow \u3092\u958B\u59CB\u3067\u304D\u307E\u305B\u3093\u3002HEAD \u3092\u8A18\u9332\u3057\u3066\u901A\u3057\u305F\u30B2\u30FC\u30C8\u304C\u3042\u308A\u307E\u305B\u3093(\u30B3\u30DF\u30C3\u30C8\u306E\u7121\u3044\u30EA\u30DD\u30B8\u30C8\u30EA\u3067 intent \u3092\u901A\u3057\u305F run \u306F\u3001\u65B0\u3057\u3044 try \u3092\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044)";
   return null;
 }
 function loadRun(root, flags, allowLegacy = false) {
@@ -863,6 +916,7 @@ function main(argv, root = process.cwd()) {
     const upload = imageUpload(flags, integration);
     const domainMode = "domain-mode" in flags ? oneOf(flags, "domain-mode", ["mapped", "unscoped"]) : void 0;
     const latest = latestTry(root, slug);
+    const mode = "mode" in flags ? oneOf(flags, "mode", ["standard", "workflow"]) : latest ? modeOf(latest.state) : "standard";
     if (latest && !TERMINAL.has(latest.state.status))
       fail(
         isLegacy(latest.state) ? legacyMessage(latest.state) : `\u672A\u5B8C\u4E86\u306E try \u304C\u3042\u308A\u307E\u3059: ${latest.statePath}(status: ${latest.state.status})\u3002resume \u3059\u308B\u304B stop \u3057\u3066\u304F\u3060\u3055\u3044`
@@ -912,15 +966,20 @@ function main(argv, root = process.cwd()) {
       );
     const dir = path3.join(runDir(root, slug), `try-${tryN}`);
     fs3.mkdirSync(path3.join(dir, "reports"), { recursive: true });
-    const state = newState(slug, tryN, {
-      issue: "issue" in flags ? Number(flags.issue) : null,
-      intent,
-      branch: bools.has("intent-only") ? null : `codiel/${slug}`,
-      integration,
-      scale,
-      imageUpload: upload,
-      knowledgeTarget
-    });
+    const state = newState(
+      slug,
+      tryN,
+      {
+        issue: "issue" in flags ? Number(flags.issue) : null,
+        intent,
+        branch: bools.has("intent-only") ? null : `codiel/${slug}`,
+        integration,
+        scale,
+        imageUpload: upload,
+        knowledgeTarget
+      },
+      mode
+    );
     if (baseBranch) state.baseBranch = baseBranch;
     if (tryN === 1)
       Object.assign(state.phases["carry-over"], {
@@ -984,6 +1043,8 @@ function main(argv, root = process.cwd()) {
       fail(
         `\u30D5\u30A7\u30FC\u30BA ${phase} \u306F ${st.phases[phase].status} \u306E\u305F\u3081\u958B\u59CB\u3067\u304D\u307E\u305B\u3093`
       );
+    if (phase === "workflow" && !st.subs?.length)
+      fail("workflow \u3092\u958B\u59CB\u3067\u304D\u307E\u305B\u3093\u3002\u30B5\u30D6 intent \u304C 1 \u4EF6\u3082\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093");
     if (phase === "carry-over" && !st.phases[phase].startHead) {
       if (!st.baseBranch)
         fail(
@@ -1305,7 +1366,7 @@ function main(argv, root = process.cwd()) {
     if (st.phases.intent.status !== "passed")
       fail(`intent \u304C passed \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${st.phases.intent.status})`);
     for (const [name, ph] of Object.entries(st.phases))
-      if (name !== "intent" && ph.status !== "pending" && !(name === "carry-over" && ph.verdict === "SKIPPED"))
+      if (name !== "intent" && ph.status !== "pending" && !(name === "carry-over" && ph.verdict === "SKIPPED") && !isModeSkipped(st, name))
         fail(`\u30D5\u30A7\u30FC\u30BA ${name} \u304C pending \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${ph.status})`);
     st.status = "completed";
     st.stopReason = flags.reason ?? null;

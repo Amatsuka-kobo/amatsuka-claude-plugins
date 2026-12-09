@@ -12,16 +12,18 @@ Raguel は codiel のゲート付きフェーズを定数として持つ(`R/codi
 | --- | --- | --- | --- |
 | intent | 0 | decision | evaluate_decision |
 | carry-over | 1 | code | evaluate_code |
-| design | 3 | design | evaluate_design |
-| test-spec | 4 | plan | evaluate_plan |
-| dev-plan | 4 | plan | evaluate_plan |
-| test-code | 5 | code | evaluate_code |
-| implement | 6 | code | evaluate_code |
-| test-loop | 7 | code | evaluate_code |
-| intent-sync | 8 | design | evaluate_design |
-| fix-loop | 11 | code | evaluate_code |
+| workflow | 3 | code | evaluate_code |
+| design | 4 | design | evaluate_design |
+| test-spec | 5 | plan | evaluate_plan |
+| dev-plan | 5 | plan | evaluate_plan |
+| test-code | 6 | code | evaluate_code |
+| implement | 7 | code | evaluate_code |
+| test-loop | 8 | code | evaluate_code |
+| intent-sync | 9 | design | evaluate_design |
+| fix-loop | 12 | code | evaluate_code |
 
 - ステージ番号は `STAGES` の添字で、ゲートの無いステージ(discuss・pr・review・triage・finalize)も数える。
+- workflow は、親 intent をサブ intent に分けて進める run(state の `mode` が `workflow`)だけが評価する。標準の run では `init` が `SKIPPED` で通し、Raguel は評価を受けない。
 - evaluate_* は `phase` を必須で受ける。表の kind とツールが合わなければ入力の誤り(isError)になる。
 - あるフェーズの前フェーズは、ステージ番号がそれより小さいゲート付きフェーズすべてである。test-spec と dev-plan は同じステージなので、互いに前フェーズにならない。
 - attempt の番号と再提出の比較は、run とフェーズの組ごとに扱う。
@@ -185,7 +187,7 @@ Raguel はこの判定を `classifyPath(repoRel, config, testsDir)` で使い、
 5. 行の `casePath` の `verdict.json` が読め、`evaluationId`・`runId`・`phase`・`verdict` が索引の行と等しい。
 6. `--human-approved` が無ければ、verdict が PROCEED である。
 7. `--human-approved` があれば、裁定の記録に同じ evaluationId の行があり、verdict が ASK なら `ruling` が `as-is`、STOP なら `false-positive` である。
-8. code 系フェーズ(carry-over・test-code・implement・test-loop・fix-loop)では、`verdict.json` の `subject.head` が現在の `git rev-parse HEAD` と等しく、`subject.base` がフェーズの `startHead` と等しい。`startHead` は `start-phase` が 5 フェーズで記録する。carry-over では `git merge-base <baseBranch> HEAD`、ほかの 4 フェーズでは開始時の HEAD である。さらに `subject.paths` が無いことを要り、`paths` で範囲を絞った評価では通さない。空の配列も絞った評価として扱う。
+8. code 系フェーズ(carry-over・workflow・test-code・implement・test-loop・fix-loop)では、`verdict.json` の `subject.head` が現在の `git rev-parse HEAD` と等しく、`subject.base` がフェーズの `startHead` と等しい。`startHead` は `start-phase` が 6 フェーズで記録する。carry-over では `git merge-base <baseBranch> HEAD`、ほかの 5 フェーズでは開始時の HEAD である。さらに `subject.paths` が無いことを要り、`paths` で範囲を絞った評価では通さない。空の配列も絞った評価として扱う。
 9. 文書のフェーズ(design・test-spec・dev-plan・intent-sync)では、`subject.files` の各ファイルの現在の sha256 が記録と等しい。加えて、フェーズごとに期待するファイルが `subject.files` に含まれる。design は run の文書の置き場の `design.md`、dev-plan は `dev-plan.md`、test-spec は `testsDir` 配下の `spec.md` か `cases.md` が 1 件以上である。intent-sync は書き換えるファイルが run ごとに違うので、期待するファイルを照合しない。
 10. state に `raguelContract: 2` が無い run(この作り直しより前に作った run)では、検査の代わりに次の文言で失敗する。
 
@@ -204,6 +206,10 @@ pass-gate は、通したときの HEAD を `phases.<phase>.passedHead` に記�
 - code 系フェーズ: 今の HEAD が `passedHead` と等しいことを要る。等しくなければ「評価の後にコミットがある」旨で失敗する。code 系フェーズの pass-gate の後は、次のフェーズの `start-phase` までコミットしない。
 - 文書のフェーズ(design・test-spec・dev-plan・intent-sync): `git diff --name-only --no-renames <passedHead> HEAD` の変更が、すべてそのフェーズの `verdict.json` の `subject.files` にあることを要る。名前の変更は移動元と移動先の両方を照らす。外れたら、許されないファイルのパスを挙げて失敗する。評価した文書だけは、ゲート通過の直後にコミットしてよい。
 - 同じステージの test-spec と dev-plan は、両方の `subject.files` を合わせて許す。起点は、2 つの `passedHead` のうち、もう一方の祖先であるほう(先に通したほう)にする。
+
+`init` がモードに合わないために `SKIPPED` で通したフェーズ(標準の run の workflow、`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は、直前のフェーズに数えず、その前のゲート付きフェーズと照らす。
+
+workflow の `start-phase` は、`passedHead` を持つ最も近いゲート付きフェーズ(try-1 は intent、try-2 以降は carry-over)と照らす。そのフェーズの種類によらず、`passedHead` が今の HEAD の祖先であることと、その後の変更が `<runsDir>/<runId>/agenda.md`・`discussion.md`・intent 文書だけであることを要る。
 
 `skip-phase` で通したフェーズは `passedHead` を持たないので、照合しない。carry-over の `start-phase` も照合しない。起点がベースブランチとの分岐点なので、intent の評価の後のコミットも carry-over の評価の差分に入る。
 

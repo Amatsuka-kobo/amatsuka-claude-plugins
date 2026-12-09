@@ -17,6 +17,7 @@ const VERDICT_FILE = "verdict.json"
 // 検査 8 の対象(code 系フェーズ)と検査 9 の対象(文書のフェーズ)
 export const CODE_PHASES = new Set([
   "carry-over",
+  "workflow",
   "test-code",
   "implement",
   "test-loop",
