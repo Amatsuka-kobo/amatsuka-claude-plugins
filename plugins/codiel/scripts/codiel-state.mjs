@@ -381,7 +381,10 @@ var MODE_SKIPPED = {
   workflow: ["design", "test-spec", "dev-plan", "test-code", "implement"]
 };
 var modeOf = (st) => st.mode ?? "standard";
-var isModeSkipped = (st, name) => MODE_SKIPPED[modeOf(st)].includes(name) && st.phases[name]?.verdict === "SKIPPED";
+var isModeSkipped = (st, name) => (
+  // 一覧に無い mode(先のバージョンが書いた state)では、どのフェーズも当てない
+  (MODE_SKIPPED[modeOf(st)] ?? []).includes(name) && st.phases[name]?.verdict === "SKIPPED"
+);
 var TERMINAL = /* @__PURE__ */ new Set([
   "stopped",
   "awaiting_outcome",
@@ -844,6 +847,8 @@ function continuityProblem(root, st, phase, head) {
     const extra = changed.filter((p) => !allowed.has(p));
     return extra.length === 0 ? null : `\u8A55\u4FA1\u306E\u5F8C\u306B\u3001\u8A55\u4FA1\u3057\u305F\u6587\u66F8\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${base.passedHead}..${head}: ${extra.join(", ")})\u3002${names} \u3092\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
   }
+  if (phase === "workflow")
+    return "workflow \u3092\u958B\u59CB\u3067\u304D\u307E\u305B\u3093\u3002HEAD \u3092\u8A18\u9332\u3057\u3066\u901A\u3057\u305F\u30B2\u30FC\u30C8\u304C\u3042\u308A\u307E\u305B\u3093(\u30B3\u30DF\u30C3\u30C8\u306E\u7121\u3044\u30EA\u30DD\u30B8\u30C8\u30EA\u3067 intent \u3092\u901A\u3057\u305F run \u306F\u3001\u65B0\u3057\u3044 try \u3092\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044)";
   return null;
 }
 function loadRun(root, flags, allowLegacy = false) {
@@ -1038,6 +1043,8 @@ function main(argv, root = process.cwd()) {
       fail(
         `\u30D5\u30A7\u30FC\u30BA ${phase} \u306F ${st.phases[phase].status} \u306E\u305F\u3081\u958B\u59CB\u3067\u304D\u307E\u305B\u3093`
       );
+    if (phase === "workflow" && !st.subs?.length)
+      fail("workflow \u3092\u958B\u59CB\u3067\u304D\u307E\u305B\u3093\u3002\u30B5\u30D6 intent \u304C 1 \u4EF6\u3082\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093");
     if (phase === "carry-over" && !st.phases[phase].startHead) {
       if (!st.baseBranch)
         fail(

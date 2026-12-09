@@ -45,7 +45,7 @@ export interface PhaseState {
   // mark-ask の確認の種類。raguel は Raguel の ASK、confirm は人への確認。
   // resume の後も消さず、ゲートの記録と区別できるように残す。
   askKind?: AskKind
-  // code 系フェーズ(carry-over・test-code・implement・test-loop・fix-loop)を始めたときの HEAD
+  // code 系フェーズ(carry-over・workflow・test-code・implement・test-loop・fix-loop)を始めたときの HEAD
   // (Raguel 設計書 §6.13.3)。carry-over だけはベースブランチとの分岐点を持つ。
   // pass-gate の検査 8 が評価の起点と照らす
   startHead?: string
@@ -111,6 +111,8 @@ export interface RunState {
   testLoop?: { units: Record<string, StepState> }
   // fix-loop でテストの保護を外す間だけ真(設計書 §6.13.6)。clear-test-edit でキーごと消す
   testEdit?: boolean
+  // Workflow モードの親 run が進めるサブ intent。mode が workflow の state だけが持つ
+  subs?: { slug: string }[]
   // 動いている委譲の待ち。stop-guard は 1 件以上あると止めずに通す。version は 2 のまま据え置く
   waits?: Wait[]
   // Raguel の記録の形式(Raguel 設計書 §6.13.3)。init が 2 を記録する。
@@ -207,7 +209,8 @@ const MODE_SKIPPED: Record<RunMode, string[]> = {
 const modeOf = (st: RunState): RunMode => st.mode ?? "standard"
 // init がモードに合わないために SKIPPED で通したフェーズか
 const isModeSkipped = (st: RunState, name: string): boolean =>
-  MODE_SKIPPED[modeOf(st)].includes(name) &&
+  // 一覧に無い mode(先のバージョンが書いた state)では、どのフェーズも当てない
+  (MODE_SKIPPED[modeOf(st)] ?? []).includes(name) &&
   st.phases[name]?.verdict === "SKIPPED"
 const TERMINAL = new Set([
   "stopped",
@@ -873,6 +876,10 @@ function continuityProblem(
       ? null
       : `評価の後に、評価した文書のほかのファイルのコミットがある(${base.passedHead}..${head}: ${extra.join(", ")})。${names} を評価し直してください`
   }
+  // workflow の開始は、照らす相手が無いまま通さない。サブ intent に任せる設計とテストの
+  // ゲートを持たない run なので、評価していない変更を紛れ込ませない
+  if (phase === "workflow")
+    return "workflow を開始できません。HEAD を記録して通したゲートがありません(コミットの無いリポジトリで intent を通した run は、新しい try を作り直してください)"
   return null
 }
 
@@ -1142,6 +1149,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `フェーズ ${phase} は ${st.phases[phase].status} のため開始できません`
       )
+    // Workflow モードの親 run は design から implement までをサブ intent に任せる。サブ intent が
+    // 無いまま workflow を通すと、それらのゲートをどこも通らない run になる
+    if (phase === "workflow" && !st.subs?.length)
+      fail("workflow を開始できません。サブ intent が 1 件も登録されていません")
     // code 系フェーズは開始の HEAD を記録する(Raguel 設計書 §6.13.3)。in_progress のフェーズを
     // 開始し直しても書き換えない。起点を後ろへずらして差分の一部だけを評価させないため
     // carry-over は前の try から引き継いだ差分の全体を評価するので、起点をベースブランチとの

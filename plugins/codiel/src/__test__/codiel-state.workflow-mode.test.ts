@@ -22,11 +22,14 @@ const MODE_SKIPPED = [
   "implement"
 ]
 
-// Workflow モードの親 run を、discuss まで通した状態にする
+// Workflow モードの親 run を、discuss まで通し、サブ intent を 1 件登録した状態にする
 function workflowRun(): string {
   const root = tmpProject()
   expect(init(root, "demo", {}, ["--mode", "workflow"]).code).toBe(0)
   passThrough(root, "demo", ["intent", "discuss"])
+  editState(root, (st) => {
+    st.subs = [{ slug: "sub-a" }]
+  })
   return root
 }
 
@@ -224,4 +227,35 @@ test("close は、モードに合わないために SKIPPED で通したフェ�
     expect(r.code, mode).toBe(0)
     expect(r.out.state.status).toBe("completed")
   }
+})
+
+test("start-phase workflow は、サブ intent が 1 件も登録されていないと拒否する", () => {
+  const root = tmpProject()
+  init(root, "demo", {}, ["--mode", "workflow"])
+  passThrough(root, "demo", ["intent", "discuss"])
+  const r = startWorkflow(root)
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/サブ intent が 1 件も登録されていません/)
+})
+
+test("start-phase workflow は、HEAD を記録して通したゲートが無いと拒否する", () => {
+  const root = workflowRun()
+  editState(root, (st) => {
+    delete st.phases.intent.passedHead
+  })
+  commitFiles(root, ["src/unevaluated.ts"], "code")
+  const r = startWorkflow(root)
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/HEAD を記録して通したゲートがありません/)
+})
+
+test("一覧に無い mode を持つ state でも、close は例外で落ちない", () => {
+  const root = tmpProject()
+  init(root, "demo", {}, ["--intent-only"])
+  editState(root, (st) => {
+    ;(st as { mode?: string }).mode = "future"
+  })
+  const r = run(root, ["close", "--slug", "demo"])
+  expect(r.code).toBe(1)
+  expect(r.err).not.toMatch(/TypeError/)
 })
