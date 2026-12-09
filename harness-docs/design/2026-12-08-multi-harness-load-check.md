@@ -649,6 +649,10 @@ description は、元の文面の末尾に、他のハーネスの定義のパ�
 | Codex CLI 0.174.0 | `name`・`description`・`developer_instructions` を持つ TOML | `agent-definition-spec-other-harnesses.md` | 起動し、本文の合言葉を返した |
 | Grok Build 1.0.106 | `.grok/agents/word-keeper.md` | 同上 | 起動した。本文の指示に触れて、合言葉を返すのを断った |
 
+| Antigravity 1.5.27 | `.agents/agents/word-keeper.md` | 同上 | 起動し、本文の合言葉を返した |
+
+- Antigravity のヘッドレス実行は、`--mode accept-edits` では「command」の権限を求めて止まった。定義を作る1回だけ、権限の確認を飛ばすフラグを付けた。起動の確認には付けていない。
+- Antigravity が作った定義も `tools: []` を持つ。
 - Codex CLI のサンドボックスは `.codex/` への書き込みを止めた。定義は別のディレクトリに書かせ、`~/.codex/agents/` へ一時的に写して起動を確かめた。
 - Grok Build では、`--max-turns 25` では定義を書く前に上限に達した。80 に広げると書き終えた。
 - Grok Build が作った定義は `tools: []` を持つ。
