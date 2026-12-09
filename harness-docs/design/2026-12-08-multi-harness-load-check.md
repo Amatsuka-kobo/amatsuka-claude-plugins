@@ -438,6 +438,31 @@ Claude Code との違いは次のとおりである。
 - 形態素解析の取得は、確認では止めた。
 - サブエージェントへの注入と、文書を読んだ後の注入は、実物では確かめていない。検証用のプラグインと単体のテストで確かめた。
 
+### guidepost は、Codex CLI と Grok Build に対応し、Antigravity を対象外にした
+
+#258 の結論である。利用者が決めた(2026-12-09)。
+
+- guidepost の hook は、PreToolUse で `additionalContext` を返し、Stop で `decision: "block"` を返す。どちらも、Codex CLI と Grok Build に変更なしで届いた。
+- スキルの本文の `${CLAUDE_PLUGIN_ROOT}` を、`<plugin-root>` の指し方に置き換えた。hook とスクリプトは変えていない。
+- プロジェクトのディレクトリは、入力の `cwd` から決まる。3つのハーネスとも `cwd` を渡す。
+
+実物で確かめた結果は次のとおりである。質問のファイルを1つ置いたプロジェクトで動かした。
+
+| ハーネス | PreToolUse で質問が届く | Stop で質問が届く |
+| --- | --- | --- |
+| Codex CLI 0.174.0 | 届いた | 届いた |
+| Grok Build 1.0.106 | 届いた | 届いた |
+
+Antigravity では、PreToolUse がツールを通したまま文面を足す手段が見つからなかった。検証用のプラグインで2通りを測った。
+
+| 試した出力 | 結果 |
+| --- | --- |
+| `decision: "allow"` に `reason` を付ける | モデルに届かなかった |
+| `decision: "allow"` に `injectSteps` を付ける | モデルに届かなかった |
+
+- Codex CLI は、PreToolUse でツールを通したまま返した `additionalContext` を、モデルに届けた。検証用のプラグインでも確かめた。
+- ツアーの作成とビューアの起動は、3つのハーネスのどれでも確かめていない。
+
 ### Codex CLI の hook の信頼
 
 - 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。
