@@ -17,19 +17,29 @@ function arg(name: string): string | undefined {
 
 function issueNumber(name: string): number {
   const raw = arg(name)
-  if (!/^[1-9]\d*$/.test(raw ?? ""))
+  // 桁の多い数字は Number が指数の表記にするので、安全な整数の範囲に限る
+  if (!/^[1-9]\d*$/.test(raw ?? "") || !Number.isSafeInteger(Number(raw)))
     fail("args", `--${name} は正の整数で指定してください: ${raw ?? "(未指定)"}`)
   return Number(raw)
 }
 
 const repo = arg("repo")
-if (!/^[^/\s]+\/[^/\s]+$/.test(repo ?? ""))
+// repo は API のパスに入る。`..`、クエリ、エンコードした文字、gh が置き換える `{owner}` の形で
+// 別のパスを組み立てさせないよう、GitHub の owner と repo に使える文字だけを受ける
+const REPO_PART = /^[A-Za-z0-9_.-]+$/
+const repoParts = (repo ?? "").split("/")
+if (
+  repoParts.length !== 2 ||
+  !repoParts.every((x) => REPO_PART.test(x) && x !== "." && x !== "..")
+)
   fail(
     "args",
     `--repo は owner/repo の形で指定してください: ${repo ?? "(未指定)"}`
   )
 const parent = issueNumber("parent")
 const child = issueNumber("child")
+if (parent === child)
+  fail("args", `--parent と --child が同じ番号です: ${parent}`)
 
 // gh が無いときの spawnSync は例外を投げず status: null を返す
 function gh(

@@ -63,7 +63,15 @@ test.each([
   [["--repo", "bad", "--parent", "1", "--child", "2"]],
   [["--repo", "o/r", "--parent", "0", "--child", "2"]],
   [["--repo", "o/r", "--parent", "1", "--child", "x"]],
-  [["--repo", "o/r", "--parent", "1"]]
+  [["--repo", "o/r", "--parent", "1"]],
+  [["--repo", "o/..", "--parent", "1", "--child", "2"]],
+  [["--repo", "../x", "--parent", "1", "--child", "2"]],
+  [["--repo", "o/r?per_page=1", "--parent", "1", "--child", "2"]],
+  [["--repo", "o/r%2f..", "--parent", "1", "--child", "2"]],
+  [["--repo", "{owner}/{repo}", "--parent", "1", "--child", "2"]],
+  [["--repo", "o/r/x", "--parent", "1", "--child", "2"]],
+  [["--repo", "o/r", "--parent", "1", "--child", "9".repeat(21)]],
+  [["--repo", "o/r", "--parent", "3", "--child", "3"]]
 ])("引数が不正なら gh を呼ばず exit 1: %j", (args) => {
   const r = run(args)
   expect(r.status).toBe(1)

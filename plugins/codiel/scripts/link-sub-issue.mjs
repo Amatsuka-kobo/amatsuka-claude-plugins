@@ -12,18 +12,22 @@ function arg(name) {
 }
 function issueNumber(name) {
   const raw = arg(name);
-  if (!/^[1-9]\d*$/.test(raw ?? ""))
+  if (!/^[1-9]\d*$/.test(raw ?? "") || !Number.isSafeInteger(Number(raw)))
     fail("args", `--${name} \u306F\u6B63\u306E\u6574\u6570\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${raw ?? "(\u672A\u6307\u5B9A)"}`);
   return Number(raw);
 }
 var repo = arg("repo");
-if (!/^[^/\s]+\/[^/\s]+$/.test(repo ?? ""))
+var REPO_PART = /^[A-Za-z0-9_.-]+$/;
+var repoParts = (repo ?? "").split("/");
+if (repoParts.length !== 2 || !repoParts.every((x) => REPO_PART.test(x) && x !== "." && x !== ".."))
   fail(
     "args",
     `--repo \u306F owner/repo \u306E\u5F62\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${repo ?? "(\u672A\u6307\u5B9A)"}`
   );
 var parent = issueNumber("parent");
 var child = issueNumber("child");
+if (parent === child)
+  fail("args", `--parent \u3068 --child \u304C\u540C\u3058\u756A\u53F7\u3067\u3059: ${parent}`);
 function gh(...args) {
   const res = spawnSync("gh", args, { encoding: "utf8" });
   if (res.status === 0) return { ok: true, stdout: res.stdout };
