@@ -52,3 +52,42 @@ test("案内文を読めないときは何も出力しない", () => {
 test.each(["", " \n\t"])("案内文が空白だけのときは何も出力しない", (body) => {
   expect(run(input("SessionStart"), () => body, "/s")).toBe("")
 })
+
+const preToolUse = (sessionId: unknown) =>
+  JSON.stringify({ hook_event_name: "PreToolUse", session_id: sessionId })
+
+test("PreToolUse では、firstInSession が true を返したときだけ組み立てる", () => {
+  const seen: unknown[] = []
+  const first = (id: unknown) => {
+    seen.push(id)
+    return id === "s1"
+  }
+  const out = run(
+    preToolUse("s1"),
+    () => "案内 {{SKILLS_DIR}}",
+    "/skills",
+    first
+  )
+  expect(JSON.parse(out)).toEqual({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      additionalContext: "案内 /skills"
+    }
+  })
+  expect(run(preToolUse("s2"), () => "案内", "/skills", first)).toBe("")
+  expect(seen).toEqual(["s1", "s2"])
+})
+
+test("PreToolUse は、firstInSession を渡さなければ何も組み立てない", () => {
+  expect(run(preToolUse("s1"), () => "案内", "/skills")).toBe("")
+})
+
+test("SessionStart と SubagentStart では firstInSession を呼ばない", () => {
+  const first = () => {
+    throw new Error("呼ばない")
+  }
+  for (const event of ["SessionStart", "SubagentStart"])
+    expect(
+      run(JSON.stringify({ hook_event_name: event }), () => "案内", "/s", first)
+    ).not.toBe("")
+})

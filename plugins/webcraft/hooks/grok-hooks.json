@@ -1,0 +1,16 @@
+{
+  "description": "Grok Build 向けの宣言。セッションとサブエージェントの最初のツールの呼び出しで、Web システム開発のベストプラクティスのスキルの案内を注入する",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

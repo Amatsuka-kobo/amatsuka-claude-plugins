@@ -463,6 +463,23 @@ Antigravity では、PreToolUse がツールを通したまま文面を足す手
 - Codex CLI は、PreToolUse でツールを通したまま返した `additionalContext` を、モデルに届けた。検証用のプラグインでも確かめた。
 - ツアーの作成とビューアの起動は、3つのハーネスのどれでも確かめていない。
 
+### webcraft は、Codex CLI と Grok Build に対応し、Antigravity を対象外にした
+
+#257 の結論である。native-japanese と同じ基準を当てた。
+
+- webcraft の hook は、SessionStart と SubagentStart で、スキルの案内を `additionalContext` として返す。入力のツールは読まない。
+- Codex CLI では、hook を変えずに SessionStart の注入が届く。SubagentStart は発火しないので、サブエージェントには届かない。
+- Grok Build では、PreToolUse でセッションごとに最初の1回だけ案内を返す。サブエージェントは別のセッションとして数えられ、サブエージェントにも1回届く。
+- 案内文は約1,100字で、スキルのディレクトリの絶対パスを埋め込む。Grok Build では導入先のパスになった。
+
+実物で確かめた結果は次のとおりである。
+
+| ハーネス | メインに案内が届く | サブエージェントに案内が届く | 案内のパスが実在する |
+| --- | --- | --- | --- |
+| Grok Build 1.0.106 | 届いた | 届いた | 実在した |
+
+- Codex CLI では、実物の webcraft を動かしていない。SessionStart の注入は、同じ出力の形の native-japanese で届くと確かめてある。
+
 ### Codex CLI の hook の信頼
 
 - 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。
