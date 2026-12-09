@@ -1472,7 +1472,7 @@ test("sub-reset --from implement は、test-code までの変更と違うファ�
   commitFiles(wtOf(root), ["src/prod-not-evaluated.ts"], "extra")
   const r = subReset(root, "implement")
   expect(r.code).toBe(1)
-  expect(r.err).toMatch(/違うファイルを含みます/)
+  expect(r.err).toMatch(/前の回の test-code までの変更と違います/)
 })
 
 test("sub-reset --from design は、コミットを持つブランチを拒否する", () => {
@@ -1583,8 +1583,7 @@ test("sub-reset --from implement は、同じファイルでも内容が test-co
   git(wt, "commit", "-q", "-m", "tampered")
   const r = subReset(root, "implement")
   expect(r.code).toBe(1)
-  expect(r.err).toMatch(/内容が、前の回の test-code の時点と違います/)
-  expect(r.err).toContain("src/cherry-picked.ts")
+  expect(r.err).toMatch(/前の回の test-code までの変更と違います/)
 })
 
 test("sub-reset は、進みの表の base が親ブランチの上のコミットでなければ拒否する", () => {
@@ -1608,4 +1607,106 @@ test("sub-update --base は、コミットの ID の形でない値を拒否す�
   expect(subAdd(root, "sub-a").code).toBe(0)
   for (const bad of ["HEAD", "main", "--all", "abc", "codiel/demo"])
     expect(subUpdate(root, "sub-a", ["--base", bad]).code, bad).toBe(1)
+})
+
+// 親ブランチを 1 コミット進め、新しいブランチに前の回の test-code までの変更を cherry-pick する
+function rebuildOnAdvancedParent(root: string): string {
+  const wt = wtOf(root)
+  const oldHead = git(wt, "rev-parse", "HEAD")
+  commitFiles(root, ["src/from-other-sub.ts"], "other sub")
+  git(root, "branch", "-f", "codiel/demo")
+  const base = git(root, "rev-parse", "HEAD")
+  git(wt, "checkout", "-q", "-b", `${BRANCH}-r1`, base)
+  git(wt, "cherry-pick", oldHead)
+  expect(
+    subUpdate(root, "sub-a", ["--branch", `${BRANCH}-r1`, "--base", base]).code
+  ).toBe(0)
+  return wt
+}
+
+test("sub-reset --from implement は、親ブランチが進んだ後の cherry-pick を受ける", () => {
+  const root = prSub()
+  rebuildOnAdvancedParent(root)
+  const r = subReset(root, "implement")
+  expect(r.code, r.err).toBe(0)
+  expect(run(root, ["start-phase", "implement", ...SUB]).code).toBe(0)
+})
+
+test("sub-reset --from implement は、実行権限だけを変えた積み直しを拒否する", () => {
+  const root = prSub()
+  const wt = rebuildOnAdvancedParent(root)
+  fs.chmodSync(path.join(wt, "src/cherry-picked.ts"), 0o755)
+  git(wt, "commit", "-q", "-a", "--amend", "--no-edit")
+  const r = subReset(root, "implement")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/前の回の test-code までの変更と違います/)
+})
+
+test("sub-reset は、親ブランチと同じ名前のタグで親ブランチを差し替えられない", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  const wt = wtOf(root)
+  commitFiles(wt, ["src/evil.ts"], "evil")
+  git(root, "tag", "codiel/demo", git(wt, "rev-parse", "HEAD"))
+  const r = subReset(root, "fix-loop")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/親ブランチの取り込みのほかのコミット/)
+})
+
+test("sub-reset --from fix-loop は、review を終えていないサブを拒否する", () => {
+  const root = prSub()
+  const r = subReset(root, "fix-loop")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/review を終えたサブでだけ/)
+})
+
+test("sub-reset --from fix-loop は、続けて呼んでも前の作り直しの位置を起点にする", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  expect(subReset(root, "fix-loop").code).toBe(0)
+  const r = subReset(root, "fix-loop")
+  expect(r.code, r.err).toBe(0)
+  expect(readSub(root, "sub-a").raguelRunId).toMatch(/-r2$/)
+})
+
+test("sub-reset は、evaluationId の無い STOP も人の承認なしには外さない", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  editSub(root, "sub-a", (st) => {
+    st.phases["fix-loop"].verdict = "STOP"
+  })
+  const r = subReset(root, "fix-loop")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/fix-loop の STOP/)
+  expect(subReset(root, "fix-loop", ["--human-approved"]).code).toBe(0)
+})
+
+test("sub-reset は、archive を書いた後に止まった作り直しを、同じ番号でやり直す", () => {
+  const root = prSub()
+  const dir = path.dirname(subStatePath(root, "sub-a"))
+  // 前の呼び出しが、archive/1.json を書いた直後に止まった状態
+  fs.mkdirSync(path.join(dir, "archive"), { recursive: true })
+  fs.copyFileSync(
+    subStatePath(root, "sub-a"),
+    path.join(dir, "archive", "1.json")
+  )
+  const r = subReset(root, "implement")
+  expect(r.code, r.err).toBe(0)
+  expect(
+    fs.readdirSync(path.join(dir, "archive")).filter((f) => f.endsWith(".json"))
+  ).toEqual(["1.json"])
+  expect(readSub(root, "sub-a").raguelRunId).toMatch(/-r1$/)
+})
+
+test("skip-phase fix-loop --sub は、前のゲートの後に評価していないコミットがあると拒否する", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  const skip = () =>
+    run(root, ["skip-phase", "fix-loop", ...SUB, "--reason", "high なし"])
+  commitFiles(wtOf(root), ["src/evil.ts"], "evil")
+  const r = skip()
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/評価の後にコミットがある/)
+  git(wtOf(root), "reset", "-q", "--hard", "HEAD~1")
+  expect(skip().code).toBe(0)
 })

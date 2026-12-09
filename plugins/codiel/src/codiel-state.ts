@@ -3,14 +3,14 @@ import path from "node:path"
 import { findMainRoot, gitToplevel } from "./hooks/lib.js"
 import {
   CODE_PHASES,
-  changedPathsBetween,
   changedPathsSince,
   checkEvaluationRow,
   checkGate,
   evaluatedFiles,
   findEvaluation,
-  gitBlob,
   gitBranchExists,
+  gitBranchHead,
+  gitCommonDir,
   gitCurrentBranch,
   gitHead,
   gitMergeBase,
@@ -18,6 +18,7 @@ import {
   openPhaseStops,
   ownCommitsSince,
   type RaguelStore,
+  rawDiff,
   readEvaluationIndex,
   readVerdictRecord,
   resolveRaguelStore,
@@ -1194,11 +1195,15 @@ function subRaguelRunIds(parent: LatestTry, entry: SubEntry): string[] {
   return [...new Set([...ids, entry.raguelRunId])]
 }
 
-// state に残る、人の裁定の無い STOP の evaluationId
+// コミットの ID(SHA-1 か SHA-256)
+const COMMIT_ID_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/
+
+// state に残る、人の裁定の無い STOP の evaluationId。mark-ask で記録した STOP は
+// evaluationId を持たないので、フェーズの名前を返す
 function openStopIds(st: RunState): string[] {
-  return Object.values(st.phases ?? {}).flatMap((ph) =>
-    ph?.verdict === "STOP" && !ph.humanApproved && ph.evaluationId
-      ? [ph.evaluationId]
+  return Object.entries(st.phases ?? {}).flatMap(([name, ph]) =>
+    ph?.verdict === "STOP" && !ph.humanApproved
+      ? [ph.evaluationId ?? `${name} の STOP`]
       : []
   )
 }
@@ -1381,15 +1386,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
             stops.push(...unresolvedStops(raguelStore(root), id, null))
           // 評価の記録に無くても、サブの state に残る STOP を数える
           try {
-            const sst = readSubState(latest, sub.slug)
-            for (const ph of Object.values(sst.phases ?? {}))
-              if (
-                ph?.verdict === "STOP" &&
-                !ph.humanApproved &&
-                ph.evaluationId &&
-                !stops.includes(ph.evaluationId)
-              )
-                stops.push(ph.evaluationId)
+            for (const id of openStopIds(readSubState(latest, sub.slug)))
+              if (!stops.includes(id)) stops.push(id)
           } catch {
             // state を持たないサブ(マージ済みとして登録したもの)と、読めない state は数えない
           }
@@ -1589,7 +1587,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     }
     if ("base" in flags) {
       // git の引数に渡す値なので、コミットの ID の形だけを受ける
-      if (!/^[0-9a-f]{40,64}$/.test(flags.base ?? ""))
+      if (!COMMIT_ID_RE.test(flags.base ?? ""))
         fail(
           `--base にはコミットの ID(40 桁以上の 16 進数)を渡してください: ${flags.base}`
         )
@@ -1658,6 +1656,19 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     let m = 0
     try {
       m = nextResetOf(parent, entry.slug)
+      // 前の呼び出しが archive を書いた後、サブの state を書く前に止まっていたら、同じ番号を使い直す
+      const last = path.join(
+        subDir(parent, entry.slug),
+        "archive",
+        `${m - 1}.json`
+      )
+      const cur = path.join(subDir(parent, entry.slug), "state.json")
+      if (
+        m > 1 &&
+        fs.existsSync(cur) &&
+        fs.readFileSync(last, "utf8") === fs.readFileSync(cur, "utf8")
+      )
+        m -= 1
     } catch (e) {
       fail(`サブの archive を読めません: ${(e as Error).message}`)
     }
@@ -1673,6 +1684,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const wt = path.join(root, entry.worktree as string)
     const problem = subWorktreeProblem(wt)
     if (problem) fail(problem)
+    // 別のリポジトリ(クローン)を worktree のパスに置くと、親ブランチを差し替えられる
+    const common = gitCommonDir(root)
+    if (!common || gitCommonDir(wt) !== common)
+      fail(
+        `サブの worktree が、メインの作業ツリーと同じリポジトリの worktree ではありません: ${wt}。git worktree add で作り直してください`
+      )
     const head = gitHead(wt) as string
     if (!head)
       fail(
@@ -1700,6 +1717,11 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     // 前の sub-reset が、サブの state を書いた後、進みの表を書く前に止まっていたら、
     // 番号を進めずに進みの表を合わせる
     if (old && old.raguelRunId !== entry.raguelRunId) {
+      const next = PHASES.find((ph) => old?.phases[ph]?.status !== "passed")
+      if (old.rebaseHead && next !== from)
+        fail(
+          `前の sub-reset は --from ${next} で作り直した後、進みの表を書く前に止まっています。同じ --from ${next} で呼び直してください`
+        )
       entry.raguelRunId = old.raguelRunId
       writeState(parent.statePath, pst)
       return ok({
@@ -1707,41 +1729,25 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         subStatePath,
         archive: null,
         repaired: true,
+        from: next ?? null,
         sub: entry
       })
     }
-    // 作り直すと Raguel の run ID が変わり、前の STOP がゲートを止めなくなる。
-    // 人の裁定を待つサブを、裁定なしに作り直させない
-    if (!bools.has("human-approved")) {
-      const pending = old
-        ? Object.entries(old.phases)
-            .filter(([, ph]) => ph.status === "awaiting_human")
-            .map(([name]) => name)
-        : []
-      let stops: string[] = old ? openStopIds(old) : []
-      try {
-        for (const id of subRaguelRunIds(parent, entry))
-          for (const ev of unresolvedStops(raguelStore(root), id, null))
-            if (!stops.includes(ev)) stops = [...stops, ev]
-      } catch (e) {
-        fail(`Raguel の記録を読めません: ${(e as Error).message}`)
-      }
-      if (pending.length > 0 || stops.length > 0)
-        fail(
-          `サブ intent ${entry.slug} には、人の裁定を待つフェーズ(${pending.join(", ") || "なし"})か、誤検知の裁定の無い Raguel の STOP(evaluationId: ${stops.join(", ") || "なし"})があります。作り直してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
-        )
-    }
     // rebaseHead は、次の start-phase の連続性の検査で、写したフェーズの passedHead の代わりに使う。
     // 評価していないコミットを隠さないよう、HEAD が手順どおりの位置にあることを先に確かめる
+    // 親ブランチは、メインの作業ツリーで完全な名前(refs/heads/…)からコミットに解く。
+    // 短い名前のままだと、同じ名前のタグやほかの ref が先に当たる
     const parentBranch = `codiel/${pst.runId}`
+    const parentHead = gitBranchHead(root, parentBranch) as string
+    if (!parentHead) fail(`親ブランチ ${parentBranch} を読めません`)
     // 進みの表の base は sub-update で書き換えられる値なので、そのまま信用しない。
     // 親ブランチの上のコミットであることを確かめる
     if (from !== "fix-loop") {
-      if (!entry.base || !/^[0-9a-f]{40,64}$/.test(entry.base))
+      if (!entry.base || !COMMIT_ID_RE.test(entry.base))
         fail(
           `進みの表の base がコミットの ID ではありません: ${entry.base ?? "なし"}`
         )
-      if (!isAncestor(wt, entry.base as string, parentBranch))
+      if (!isAncestor(wt, entry.base as string, parentHead))
         fail(
           `進みの表の base(${entry.base})が、親ブランチ ${parentBranch} の上のコミットではありません。親ブランチの HEAD からブランチを作り直してください`
         )
@@ -1766,34 +1772,30 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         )
       const base = entry.base as string
       const oldBase = gitMergeBase(wt, oldHead, base)
-      const before = oldBase ? changedPathsBetween(wt, oldBase, oldHead) : null
-      const after = changedPathsSince(wt, base)
-      if (!before || !after)
+      // 変えたファイル・モード・変更の前後の内容が、前の回の test-code までの変更と同じであること。
+      // 親ブランチが同じファイルを変えていると変更の前の内容が変わるので、design からやり直す
+      const before = oldBase ? rawDiff(wt, oldBase, oldHead) : null
+      const after = rawDiff(wt, base, head)
+      if (before === null || after === null)
         fail(
           `前の回の test-code までの変更(${oldHead})と、積み直した変更を比べられません。--from design で作り直してください`
         )
-      const same =
-        before?.length === after?.length &&
-        (before ?? []).every((f) => (after ?? []).includes(f))
-      if (!same)
+      if (before !== after)
         fail(
-          `積み直した変更(${base}..${head})が、前の回の test-code までの変更と違うファイルを含みます。test-code までのコミットだけを cherry-pick してください`
-        )
-      // ファイルの名前だけでなく、内容も前の回の test-code の時点と同じであることを求める。
-      // 親ブランチが同じファイルを変えていて内容が変わるときは、design からやり直す
-      const changed = (after ?? []).filter(
-        (f) => gitBlob(wt, oldHead, f) !== gitBlob(wt, head, f)
-      )
-      if (changed.length > 0)
-        fail(
-          `積み直した変更の内容が、前の回の test-code の時点と違います(${changed.join(", ")})。評価していない変更を implement の起点に含められません。--from design で作り直してください`
+          `積み直した変更(${base}..${head})が、前の回の test-code までの変更と違います。test-code までのコミットだけを cherry-pick してください。親ブランチが同じファイルを変えているときは、--from design で作り直してください`
         )
     } else {
       // fix-loop からのやり直しは、ブランチを作り直さない。前の回のゲートの後に積んでよいのは、
       // 親ブランチの取り込み(マージコミット)だけである
+      if (old?.phases.review?.status !== "passed")
+        fail(
+          "--from fix-loop は、review を終えたサブでだけ使えます。--from implement か --from design で作り直してください"
+        )
+      // 続けて作り直すときは、前の作り直しで確かめた位置(rebaseHead)を起点にする
       const gate =
-        old?.phases["fix-loop"].passedHead ??
-        old?.phases["test-loop"].passedHead
+        old?.phases["fix-loop"]?.passedHead ??
+        old?.rebaseHead ??
+        old?.phases["test-loop"]?.passedHead
       if (!gate)
         fail("--from fix-loop は、test-loop を通したサブでだけ使えます")
       const gateHead = gate as string
@@ -1801,7 +1803,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         fail(
           `前の回のゲートの HEAD(${gateHead})が、worktree の HEAD(${head})の祖先ではありません`
         )
-      const own = ownCommitsSince(wt, gateHead, parentBranch)
+      const own = ownCommitsSince(wt, gateHead, parentHead)
       if (!own)
         fail(
           `前の回のゲートの後のコミットを読めません(git rev-list ${gateHead}..HEAD --not ${parentBranch} が失敗した)`
@@ -1809,6 +1811,27 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       if ((own ?? []).length > 0)
         fail(
           `前の回のゲートの後に、親ブランチの取り込みのほかのコミットがあります(${(own ?? []).join(", ")})。評価していない変更を fix-loop の起点に含められません`
+        )
+    }
+    // 作り直すと Raguel の run ID が変わり、前の STOP がゲートを止めなくなる。
+    // 人の裁定を待つサブを、裁定なしに作り直させない
+    if (!bools.has("human-approved")) {
+      const pending = old
+        ? Object.entries(old.phases)
+            .filter(([, ph]) => ph?.status === "awaiting_human")
+            .map(([name]) => name)
+        : []
+      let stops: string[] = old ? openStopIds(old) : []
+      try {
+        for (const id of subRaguelRunIds(parent, entry))
+          for (const ev of unresolvedStops(raguelStore(root), id, null))
+            if (!stops.includes(ev)) stops = [...stops, ev]
+      } catch (e) {
+        fail(`Raguel の記録を読めません: ${(e as Error).message}`)
+      }
+      if (pending.length > 0 || stops.length > 0)
+        fail(
+          `サブ intent ${entry.slug} には、人の裁定を待つフェーズ(${pending.join(", ") || "なし"})か、誤検知の裁定の無い Raguel の STOP(evaluationId: ${stops.join(", ") || "なし"})があります。作り直してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
         )
     }
     entry.raguelRunId = raguelRunId
@@ -1842,6 +1865,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       if (from === "implement" || from === "design")
         for (const name of ["reports", "steps"]) {
           if (!fs.existsSync(path.join(dir, name))) continue
+          // 呼び直しでは、前の呼び出しが移し終えている
+          if (fs.existsSync(path.join(archive, String(m), name))) continue
           fs.mkdirSync(path.join(archive, String(m)), { recursive: true })
           fs.renameSync(
             path.join(dir, name),
@@ -2033,6 +2058,14 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       for (const prev of STAGES[i])
         if (st.phases[prev].status !== "passed")
           fail(`前フェーズが未完了です: ${prev}(${st.phases[prev].status})`)
+    // サブでは、前のゲートの後に積んだコミットを、評価しないまま飛ばさせない
+    if (flags.sub && CODE_PHASES.has(phase)) {
+      const head = gitHead(gitRoot)
+      if (!head)
+        fail(`HEAD を読めません(git rev-parse HEAD が失敗した): ${gitRoot}`)
+      const problem = continuityProblem(gitRoot, st, phase, head as string)
+      if (problem) fail(problem)
+    }
     ph.status = "passed"
     ph.verdict = "SKIPPED"
     ph.note = flags.reason

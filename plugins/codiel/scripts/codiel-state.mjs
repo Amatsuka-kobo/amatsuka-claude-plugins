@@ -234,17 +234,6 @@ function isAncestor(dir, ancestor, descendant) {
     return false;
   }
 }
-function changedPathsBetween(dir, from, to) {
-  try {
-    return execFileSync(
-      "git",
-      ["-C", dir, "diff", "--name-only", "--no-renames", "-z", from, to],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    ).split("\0").filter(Boolean);
-  } catch {
-    return null;
-  }
-}
 function ownCommitsSince(dir, from, exclude) {
   try {
     return execFileSync(
@@ -256,11 +245,39 @@ function ownCommitsSince(dir, from, exclude) {
     return null;
   }
 }
-function gitBlob(dir, rev, file) {
+function rawDiff(dir, from, to) {
   try {
     return execFileSync(
       "git",
-      ["-C", dir, "rev-parse", "--verify", "-q", `${rev}:${file}`],
+      [
+        "-C",
+        dir,
+        "diff",
+        "--raw",
+        "--no-abbrev",
+        "--no-renames",
+        "-z",
+        from,
+        to
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    );
+  } catch {
+    return null;
+  }
+}
+function gitBranchHead(dir, branch) {
+  try {
+    return execFileSync(
+      "git",
+      [
+        "-C",
+        dir,
+        "rev-parse",
+        "--verify",
+        "-q",
+        `refs/heads/${branch}^{commit}`
+      ],
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
     ).trim();
   } catch {
@@ -1112,9 +1129,10 @@ function subRaguelRunIds(parent, entry) {
   for (let m = 1; m <= resets; m++) ids.push(`${base}-r${m}`);
   return [.../* @__PURE__ */ new Set([...ids, entry.raguelRunId])];
 }
+var COMMIT_ID_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
 function openStopIds(st) {
-  return Object.values(st.phases ?? {}).flatMap(
-    (ph) => ph?.verdict === "STOP" && !ph.humanApproved && ph.evaluationId ? [ph.evaluationId] : []
+  return Object.entries(st.phases ?? {}).flatMap(
+    ([name, ph]) => ph?.verdict === "STOP" && !ph.humanApproved ? [ph.evaluationId ?? `${name} \u306E STOP`] : []
   );
 }
 function archivedSubStates(parent, sub) {
@@ -1230,10 +1248,8 @@ function main(argv, root = process.cwd()) {
           for (const id of subRaguelRunIds(latest, sub))
             stops.push(...unresolvedStops(raguelStore(root), id, null));
           try {
-            const sst = readSubState(latest, sub.slug);
-            for (const ph of Object.values(sst.phases ?? {}))
-              if (ph?.verdict === "STOP" && !ph.humanApproved && ph.evaluationId && !stops.includes(ph.evaluationId))
-                stops.push(ph.evaluationId);
+            for (const id of openStopIds(readSubState(latest, sub.slug)))
+              if (!stops.includes(id)) stops.push(id);
           } catch {
           }
           for (const st of archivedSubStates(latest, sub.slug))
@@ -1408,7 +1424,7 @@ function main(argv, root = process.cwd()) {
       entry.branch = flags.branch;
     }
     if ("base" in flags) {
-      if (!/^[0-9a-f]{40,64}$/.test(flags.base ?? ""))
+      if (!COMMIT_ID_RE.test(flags.base ?? ""))
         fail(
           `--base \u306B\u306F\u30B3\u30DF\u30C3\u30C8\u306E ID(40 \u6841\u4EE5\u4E0A\u306E 16 \u9032\u6570)\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${flags.base}`
         );
@@ -1469,6 +1485,14 @@ function main(argv, root = process.cwd()) {
     let m = 0;
     try {
       m = nextResetOf(parent, entry.slug);
+      const last = path3.join(
+        subDir(parent, entry.slug),
+        "archive",
+        `${m - 1}.json`
+      );
+      const cur = path3.join(subDir(parent, entry.slug), "state.json");
+      if (m > 1 && fs3.existsSync(cur) && fs3.readFileSync(last, "utf8") === fs3.readFileSync(cur, "utf8"))
+        m -= 1;
     } catch (e) {
       fail(`\u30B5\u30D6\u306E archive \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
     }
@@ -1484,6 +1508,11 @@ function main(argv, root = process.cwd()) {
     const wt = path3.join(root, entry.worktree);
     const problem = subWorktreeProblem(wt);
     if (problem) fail(problem);
+    const common = gitCommonDir(root);
+    if (!common || gitCommonDir(wt) !== common)
+      fail(
+        `\u30B5\u30D6\u306E worktree \u304C\u3001\u30E1\u30A4\u30F3\u306E\u4F5C\u696D\u30C4\u30EA\u30FC\u3068\u540C\u3058\u30EA\u30DD\u30B8\u30C8\u30EA\u306E worktree \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${wt}\u3002git worktree add \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+      );
     const head = gitHead(wt);
     if (!head)
       fail(
@@ -1508,6 +1537,11 @@ function main(argv, root = process.cwd()) {
         `\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u307E\u305B\u3093: ${subStatePath}\u3002\u58CA\u308C\u305F state \u306F --from design \u3067\u3060\u3051\u4F5C\u308A\u76F4\u305B\u307E\u3059`
       );
     if (old && old.raguelRunId !== entry.raguelRunId) {
+      const next = PHASES.find((ph) => old?.phases[ph]?.status !== "passed");
+      if (old.rebaseHead && next !== from)
+        fail(
+          `\u524D\u306E sub-reset \u306F --from ${next} \u3067\u4F5C\u308A\u76F4\u3057\u305F\u5F8C\u3001\u9032\u307F\u306E\u8868\u3092\u66F8\u304F\u524D\u306B\u6B62\u307E\u3063\u3066\u3044\u307E\u3059\u3002\u540C\u3058 --from ${next} \u3067\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+        );
       entry.raguelRunId = old.raguelRunId;
       writeState(parent.statePath, pst);
       return ok({
@@ -1515,31 +1549,19 @@ function main(argv, root = process.cwd()) {
         subStatePath,
         archive: null,
         repaired: true,
+        from: next ?? null,
         sub: entry
       });
     }
-    if (!bools.has("human-approved")) {
-      const pending = old ? Object.entries(old.phases).filter(([, ph]) => ph.status === "awaiting_human").map(([name]) => name) : [];
-      let stops = old ? openStopIds(old) : [];
-      try {
-        for (const id of subRaguelRunIds(parent, entry))
-          for (const ev of unresolvedStops(raguelStore(root), id, null))
-            if (!stops.includes(ev)) stops = [...stops, ev];
-      } catch (e) {
-        fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
-      }
-      if (pending.length > 0 || stops.length > 0)
-        fail(
-          `\u30B5\u30D6 intent ${entry.slug} \u306B\u306F\u3001\u4EBA\u306E\u88C1\u5B9A\u3092\u5F85\u3064\u30D5\u30A7\u30FC\u30BA(${pending.join(", ") || "\u306A\u3057"})\u304B\u3001\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP(evaluationId: ${stops.join(", ") || "\u306A\u3057"})\u304C\u3042\u308A\u307E\u3059\u3002\u4F5C\u308A\u76F4\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-        );
-    }
     const parentBranch = `codiel/${pst.runId}`;
+    const parentHead = gitBranchHead(root, parentBranch);
+    if (!parentHead) fail(`\u89AA\u30D6\u30E9\u30F3\u30C1 ${parentBranch} \u3092\u8AAD\u3081\u307E\u305B\u3093`);
     if (from !== "fix-loop") {
-      if (!entry.base || !/^[0-9a-f]{40,64}$/.test(entry.base))
+      if (!entry.base || !COMMIT_ID_RE.test(entry.base))
         fail(
           `\u9032\u307F\u306E\u8868\u306E base \u304C\u30B3\u30DF\u30C3\u30C8\u306E ID \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${entry.base ?? "\u306A\u3057"}`
         );
-      if (!isAncestor(wt, entry.base, parentBranch))
+      if (!isAncestor(wt, entry.base, parentHead))
         fail(
           `\u9032\u307F\u306E\u8868\u306E base(${entry.base})\u304C\u3001\u89AA\u30D6\u30E9\u30F3\u30C1 ${parentBranch} \u306E\u4E0A\u306E\u30B3\u30DF\u30C3\u30C8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u89AA\u30D6\u30E9\u30F3\u30C1\u306E HEAD \u304B\u3089\u30D6\u30E9\u30F3\u30C1\u3092\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
         );
@@ -1562,26 +1584,22 @@ function main(argv, root = process.cwd()) {
         );
       const base = entry.base;
       const oldBase = gitMergeBase(wt, oldHead, base);
-      const before = oldBase ? changedPathsBetween(wt, oldBase, oldHead) : null;
-      const after = changedPathsSince(wt, base);
-      if (!before || !after)
+      const before = oldBase ? rawDiff(wt, oldBase, oldHead) : null;
+      const after = rawDiff(wt, base, head);
+      if (before === null || after === null)
         fail(
           `\u524D\u306E\u56DE\u306E test-code \u307E\u3067\u306E\u5909\u66F4(${oldHead})\u3068\u3001\u7A4D\u307F\u76F4\u3057\u305F\u5909\u66F4\u3092\u6BD4\u3079\u3089\u308C\u307E\u305B\u3093\u3002--from design \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
         );
-      const same = before?.length === after?.length && (before ?? []).every((f) => (after ?? []).includes(f));
-      if (!same)
+      if (before !== after)
         fail(
-          `\u7A4D\u307F\u76F4\u3057\u305F\u5909\u66F4(${base}..${head})\u304C\u3001\u524D\u306E\u56DE\u306E test-code \u307E\u3067\u306E\u5909\u66F4\u3068\u9055\u3046\u30D5\u30A1\u30A4\u30EB\u3092\u542B\u307F\u307E\u3059\u3002test-code \u307E\u3067\u306E\u30B3\u30DF\u30C3\u30C8\u3060\u3051\u3092 cherry-pick \u3057\u3066\u304F\u3060\u3055\u3044`
-        );
-      const changed = (after ?? []).filter(
-        (f) => gitBlob(wt, oldHead, f) !== gitBlob(wt, head, f)
-      );
-      if (changed.length > 0)
-        fail(
-          `\u7A4D\u307F\u76F4\u3057\u305F\u5909\u66F4\u306E\u5185\u5BB9\u304C\u3001\u524D\u306E\u56DE\u306E test-code \u306E\u6642\u70B9\u3068\u9055\u3044\u307E\u3059(${changed.join(", ")})\u3002\u8A55\u4FA1\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 implement \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093\u3002--from design \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+          `\u7A4D\u307F\u76F4\u3057\u305F\u5909\u66F4(${base}..${head})\u304C\u3001\u524D\u306E\u56DE\u306E test-code \u307E\u3067\u306E\u5909\u66F4\u3068\u9055\u3044\u307E\u3059\u3002test-code \u307E\u3067\u306E\u30B3\u30DF\u30C3\u30C8\u3060\u3051\u3092 cherry-pick \u3057\u3066\u304F\u3060\u3055\u3044\u3002\u89AA\u30D6\u30E9\u30F3\u30C1\u304C\u540C\u3058\u30D5\u30A1\u30A4\u30EB\u3092\u5909\u3048\u3066\u3044\u308B\u3068\u304D\u306F\u3001--from design \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
         );
     } else {
-      const gate = old?.phases["fix-loop"].passedHead ?? old?.phases["test-loop"].passedHead;
+      if (old?.phases.review?.status !== "passed")
+        fail(
+          "--from fix-loop \u306F\u3001review \u3092\u7D42\u3048\u305F\u30B5\u30D6\u3067\u3060\u3051\u4F7F\u3048\u307E\u3059\u3002--from implement \u304B --from design \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044"
+        );
+      const gate = old?.phases["fix-loop"]?.passedHead ?? old?.rebaseHead ?? old?.phases["test-loop"]?.passedHead;
       if (!gate)
         fail("--from fix-loop \u306F\u3001test-loop \u3092\u901A\u3057\u305F\u30B5\u30D6\u3067\u3060\u3051\u4F7F\u3048\u307E\u3059");
       const gateHead = gate;
@@ -1589,7 +1607,7 @@ function main(argv, root = process.cwd()) {
         fail(
           `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E HEAD(${gateHead})\u304C\u3001worktree \u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`
         );
-      const own = ownCommitsSince(wt, gateHead, parentBranch);
+      const own = ownCommitsSince(wt, gateHead, parentHead);
       if (!own)
         fail(
           `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306E\u30B3\u30DF\u30C3\u30C8\u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-list ${gateHead}..HEAD --not ${parentBranch} \u304C\u5931\u6557\u3057\u305F)`
@@ -1597,6 +1615,21 @@ function main(argv, root = process.cwd()) {
       if ((own ?? []).length > 0)
         fail(
           `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u306E\u307B\u304B\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${(own ?? []).join(", ")})\u3002\u8A55\u4FA1\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
+        );
+    }
+    if (!bools.has("human-approved")) {
+      const pending = old ? Object.entries(old.phases).filter(([, ph]) => ph?.status === "awaiting_human").map(([name]) => name) : [];
+      let stops = old ? openStopIds(old) : [];
+      try {
+        for (const id of subRaguelRunIds(parent, entry))
+          for (const ev of unresolvedStops(raguelStore(root), id, null))
+            if (!stops.includes(ev)) stops = [...stops, ev];
+      } catch (e) {
+        fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
+      }
+      if (pending.length > 0 || stops.length > 0)
+        fail(
+          `\u30B5\u30D6 intent ${entry.slug} \u306B\u306F\u3001\u4EBA\u306E\u88C1\u5B9A\u3092\u5F85\u3064\u30D5\u30A7\u30FC\u30BA(${pending.join(", ") || "\u306A\u3057"})\u304B\u3001\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP(evaluationId: ${stops.join(", ") || "\u306A\u3057"})\u304C\u3042\u308A\u307E\u3059\u3002\u4F5C\u308A\u76F4\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
         );
     }
     entry.raguelRunId = raguelRunId;
@@ -1627,6 +1660,7 @@ function main(argv, root = process.cwd()) {
       if (from === "implement" || from === "design")
         for (const name of ["reports", "steps"]) {
           if (!fs3.existsSync(path3.join(dir, name))) continue;
+          if (fs3.existsSync(path3.join(archive, String(m), name))) continue;
           fs3.mkdirSync(path3.join(archive, String(m)), { recursive: true });
           fs3.renameSync(
             path3.join(dir, name),
@@ -1798,6 +1832,13 @@ function main(argv, root = process.cwd()) {
       for (const prev of STAGES[i])
         if (st.phases[prev].status !== "passed")
           fail(`\u524D\u30D5\u30A7\u30FC\u30BA\u304C\u672A\u5B8C\u4E86\u3067\u3059: ${prev}(${st.phases[prev].status})`);
+    if (flags.sub && CODE_PHASES.has(phase)) {
+      const head = gitHead(gitRoot);
+      if (!head)
+        fail(`HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F): ${gitRoot}`);
+      const problem = continuityProblem(gitRoot, st, phase, head);
+      if (problem) fail(problem);
+    }
     ph.status = "passed";
     ph.verdict = "SKIPPED";
     ph.note = flags.reason;

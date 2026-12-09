@@ -155,7 +155,7 @@ function realpathOrResolve(p: string): string {
 }
 
 // git の共通ディレクトリの実体パス。git の管理外(または git が無い)なら null
-function gitCommonDir(dir: string): string | null {
+export function gitCommonDir(dir: string): string | null {
   try {
     const out = execFileSync(
       "git",
@@ -311,27 +311,6 @@ export function isAncestor(
   }
 }
 
-// base..HEAD で変わったファイルの repoRoot 相対のパス。名前の変更は --no-renames で削除と追加に
-// 分け、移動元と移動先の両方を返す。git が失敗したら null
-// from と to の間で変わったパス。git が失敗したら null
-export function changedPathsBetween(
-  dir: string,
-  from: string,
-  to: string
-): string[] | null {
-  try {
-    return execFileSync(
-      "git",
-      ["-C", dir, "diff", "--name-only", "--no-renames", "-z", from, to],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    )
-      .split("\0")
-      .filter(Boolean)
-  } catch {
-    return null
-  }
-}
-
 // from..HEAD のコミットのうち、exclude から届かず、マージコミットでもないもの。git が失敗したら null
 export function ownCommitsSince(
   dir: string,
@@ -351,12 +330,43 @@ export function ownCommitsSince(
   }
 }
 
-// rev の時点の file の内容の ID(blob)。その時点にファイルが無ければ null
-export function gitBlob(dir: string, rev: string, file: string): string | null {
+// from と to の差分を、ファイルごとのモード・変更の前後の内容の ID・状態の並びで返す。
+// 2つの差分が同じ変更かどうかを比べるために使う。git が失敗したら null
+export function rawDiff(dir: string, from: string, to: string): string | null {
   try {
     return execFileSync(
       "git",
-      ["-C", dir, "rev-parse", "--verify", "-q", `${rev}:${file}`],
+      [
+        "-C",
+        dir,
+        "diff",
+        "--raw",
+        "--no-abbrev",
+        "--no-renames",
+        "-z",
+        from,
+        to
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    )
+  } catch {
+    return null
+  }
+}
+
+// ブランチの完全な名前(refs/heads/…)が指すコミット。タグやほかの ref と取り違えない。無ければ null
+export function gitBranchHead(dir: string, branch: string): string | null {
+  try {
+    return execFileSync(
+      "git",
+      [
+        "-C",
+        dir,
+        "rev-parse",
+        "--verify",
+        "-q",
+        `refs/heads/${branch}^{commit}`
+      ],
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
     ).trim()
   } catch {
@@ -377,6 +387,8 @@ export function gitCurrentBranch(dir: string): string | null {
   }
 }
 
+// base..HEAD で変わったファイルの repoRoot 相対のパス。名前の変更は --no-renames で削除と追加に
+// 分け、移動元と移動先の両方を返す。git が失敗したら null
 export function changedPathsSince(dir: string, base: string): string[] | null {
   try {
     return execFileSync(
