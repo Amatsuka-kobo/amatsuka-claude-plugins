@@ -867,3 +867,589 @@ test("try-2 以降の init は、評価の記録に無いサブの state の STO
   expect(r.code).toBe(1)
   expect(r.err).toMatch(/e-state-stop/)
 })
+
+// ---- sub-reset ----
+
+const UNTIL_PR_SUB = [
+  "design",
+  "test-spec",
+  "dev-plan",
+  "test-code",
+  "implement",
+  "test-loop",
+  "pr"
+]
+const SUB_GATED = [
+  "design",
+  "test-spec",
+  "dev-plan",
+  "test-code",
+  "implement",
+  "test-loop",
+  "fix-loop"
+]
+
+function subReset(root: string, from: string, extra: string[] = []) {
+  return run(root, [
+    "sub-reset",
+    "--slug",
+    "demo",
+    "--sub",
+    "sub-a",
+    "--from",
+    from,
+    ...extra
+  ])
+}
+
+function wtOf(root: string): string {
+  return path.join(root, WT)
+}
+
+// フェーズを通した状態にする。ゲート付きのフェーズは、worktree の今の HEAD を passedHead に持つ
+function passSubWithHead(root: string, phases: string[]): void {
+  const head = git(wtOf(root), "rev-parse", "HEAD")
+  editSub(root, "sub-a", (st) => {
+    for (const ph of phases) {
+      st.phases[ph].status = "passed"
+      if (SUB_GATED.includes(ph)) st.phases[ph].passedHead = head
+    }
+  })
+}
+
+// サブの報告の置き場(reports/ と steps/)にファイルを置く
+function writeSubReports(root: string): string {
+  const dir = path.dirname(subStatePath(root, "sub-a"))
+  fs.mkdirSync(path.join(dir, "reports"), { recursive: true })
+  fs.writeFileSync(path.join(dir, "reports", "review-1.md"), "# review\n")
+  fs.mkdirSync(path.join(dir, "steps", "s1"), { recursive: true })
+  fs.writeFileSync(path.join(dir, "steps", "s1", "report.md"), "# report\n")
+  return dir
+}
+
+// 作り直す前に、サブの state を PR まで通した状態にして、worktree の HEAD を進める
+function prSub(): string {
+  const root = withSubWorktree()
+  passSubWithHead(root, UNTIL_PR_SUB)
+  editSub(root, "sub-a", (st) => {
+    st.phase = "pr"
+    st.domain = "impl"
+    st.testEdit = true
+    st.pr = { url: "https://example.test/pr/1" }
+    st.implement = { steps: { s1: { status: "merged" } as never } }
+    st.testCode = { units: { u1: { status: "merged" } as never } }
+    st.testLoop = { units: { u1: { status: "merged" } as never } }
+  })
+  commitFiles(wtOf(root), ["src/cherry-picked.ts"], "cherry-pick")
+  return root
+}
+
+// code 系のフェーズのゲートを、サブの worktree の HEAD の評価で通す
+function gateSubCode(root: string, phase: string) {
+  const wt = wtOf(root)
+  const st = readSub(root, "sub-a")
+  commitFiles(wt, [`src/${phase}.ts`], phase)
+  recordEvaluation(root, "demo", phase, "PROCEED", `e-${phase}`, {
+    runId: st.raguelRunId,
+    subject: {
+      repoPath: wt,
+      head: git(wt, "rev-parse", "HEAD"),
+      base: st.phases[phase].startHead
+    }
+  })
+  return run(root, [
+    "pass-gate",
+    phase,
+    ...SUB,
+    "--evaluation-id",
+    `e-${phase}`,
+    "--verdict",
+    "PROCEED"
+  ])
+}
+
+test("sub-reset は、前の state を archive/<m>.json に残し、nextReset と同じ番号を使う", () => {
+  const root = prSub()
+  const old = readSub(root, "sub-a")
+  expect(subs(root)[0].nextReset).toBe(1)
+  const r = subReset(root, "implement")
+  expect(r.code).toBe(0)
+  const archive = path.join(
+    path.dirname(subStatePath(root, "sub-a")),
+    "archive"
+  )
+  expect(
+    JSON.parse(fs.readFileSync(path.join(archive, "1.json"), "utf8"))
+  ).toStrictEqual(old)
+  expect(subs(root)[0].nextReset).toBe(2)
+  expect(subReset(root, "implement").code).toBe(0)
+  expect(fs.existsSync(path.join(archive, "2.json"))).toBe(true)
+})
+
+test("sub-reset は、from より前の passed を写し、from 以降を pending に戻して、SKIPPED を位置によらず残す", () => {
+  const root = prSub()
+  const wt = wtOf(root)
+  expect(subReset(root, "implement").code).toBe(0)
+  const st = readSub(root, "sub-a")
+  for (const ph of ["design", "test-spec", "dev-plan", "test-code"])
+    expect(st.phases[ph], ph).toMatchObject({
+      status: "passed",
+      passedHead: expect.any(String)
+    })
+  for (const ph of ["implement", "test-loop", "pr", "review", "fix-loop"])
+    expect(st.phases[ph].status, ph).toBe("pending")
+  for (const ph of ["intent-sync", "triage", "finalize"])
+    expect(st.phases[ph], ph).toMatchObject({
+      status: "passed",
+      verdict: "SKIPPED"
+    })
+  // 作り直した state の現在のフェーズは、写した最後の passed のフェーズ
+  expect(st.phase).toBe("test-code")
+  expect(st.rebaseHead).toBe(git(wt, "rev-parse", "HEAD"))
+  expect(st.branch).toBe(BRANCH)
+  expect(st.mode).toBe("sub")
+  expect(st.baseBranch).toBe("codiel/demo")
+})
+
+test("sub-reset は、進みの表の branch をサブの state に写し、rebaseHead に進みの表の worktree の HEAD を入れる", () => {
+  const root = prSub()
+  const wt = wtOf(root)
+  // ブランチの作り直しの後を模す。新しい名前のブランチを同じパスの worktree に切り替える
+  git(wt, "switch", "-q", "-c", `${BRANCH}-r1`)
+  expect(subUpdate(root, "sub-a", ["--branch", `${BRANCH}-r1`]).code).toBe(0)
+  expect(subReset(root, "implement").code).toBe(0)
+  const st = readSub(root, "sub-a")
+  expect(st.branch).toBe(`${BRANCH}-r1`)
+  expect(st.rebaseHead).toBe(git(wt, "rev-parse", "HEAD"))
+})
+
+test("sub-reset は、進みの表とサブの state の raguelRunId を -r<m> 付きにし、pass-gate --sub は新しい ID で照合する", () => {
+  const root = prSub()
+  expect(subReset(root, "implement").code).toBe(0)
+  expect(readSub(root, "sub-a").raguelRunId).toBe("demo-try-1-s1-r1")
+  expect(readParent(root).subs?.[0].raguelRunId).toBe("demo-try-1-s1-r1")
+  expect(subReset(root, "implement").code).toBe(0)
+  expect(readSub(root, "sub-a").raguelRunId).toBe("demo-try-1-s1-r2")
+  expect(run(root, ["start-phase", "implement", ...SUB]).code).toBe(0)
+  const wt = wtOf(root)
+  commitFiles(wt, ["src/impl.ts"], "impl")
+  const subject = {
+    repoPath: wt,
+    head: git(wt, "rev-parse", "HEAD"),
+    base: readSub(root, "sub-a").phases.implement.startHead
+  }
+  const gate = () =>
+    run(root, [
+      "pass-gate",
+      "implement",
+      ...SUB,
+      "--evaluation-id",
+      "e-impl",
+      "--verdict",
+      "PROCEED"
+    ])
+  recordEvaluation(root, "demo", "implement", "PROCEED", "e-impl", {
+    runId: "demo-try-1-s1-r1",
+    subject
+  })
+  expect(gate().code).toBe(1)
+  recordEvaluation(root, "demo", "implement", "PROCEED", "e-impl", {
+    runId: "demo-try-1-s1-r2",
+    subject
+  })
+  expect(gate().code).toBe(0)
+})
+
+test("sub-reset は、raguelRunId が 64 文字を超えるときに失敗し、何も書き換えない", () => {
+  const root = tmpProject()
+  const slug = "a".repeat(40)
+  expect(init(root, slug, {}, ["--mode", "workflow"]).code).toBe(0)
+  passThrough(root, slug, ["intent", "discuss"])
+  const sub = ["--slug", slug, "--sub", "sub-a"]
+  expect(
+    run(root, [
+      "sub-add",
+      ...sub,
+      "--intent",
+      "docs/intents/2026-09-27-sub-a.md",
+      "--scale",
+      "standard"
+    ]).code
+  ).toBe(0)
+  const wt = `.codiel/worktrees/${slug}/sub-a`
+  git(root, "worktree", "add", "-q", "-b", `codiel/${slug}--sub-a-try-1`, wt)
+  expect(run(root, ["sub-update", ...sub, "--worktree", wt]).code).toBe(0)
+  // 14 桁の try の番号にして、-s1-r1 を付けた ID を 65 文字にする
+  const runs = path.join(root, ".codiel/runs", slug)
+  fs.renameSync(path.join(runs, "try-1"), path.join(runs, "try-99999999999999"))
+  const before = fs.readdirSync(path.join(runs, "try-99999999999999", "subs"))
+  const r = run(root, ["sub-reset", ...sub, "--from", "design"])
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/64 文字/)
+  expect(
+    fs.existsSync(
+      path.join(runs, "try-99999999999999", "subs", "sub-a", "archive")
+    )
+  ).toBe(false)
+  expect(
+    fs.readdirSync(path.join(runs, "try-99999999999999", "subs"))
+  ).toStrictEqual(before)
+})
+
+test("sub-reset --from implement は、実装のステップの記録を消し、同じ id のステップを登録し直せる", () => {
+  const root = prSub()
+  expect(subReset(root, "implement").code).toBe(0)
+  const st = readSub(root, "sub-a")
+  expect(st.implement).toBeUndefined()
+  // テストコードと回帰の単位は design からのやり直しだけで消す
+  expect(st.testCode).toBeDefined()
+  expect(run(root, ["start-phase", "implement", ...SUB]).code).toBe(0)
+  const add = () =>
+    run(root, [
+      "step-add",
+      ...SUB,
+      "--id",
+      "s1",
+      "--files",
+      '["src/a.ts"]',
+      "--deps",
+      "[]"
+    ])
+  // 作り直す前の s1 は merged で、そのままでは登録し直せなかった
+  expect(add().code).toBe(0)
+  expect(readSub(root, "sub-a").implement?.steps.s1.status).toBe("pending")
+})
+
+test("sub-reset --from design は、実装・テストコード・回帰の単位の記録も消す", () => {
+  const root = prSub()
+  expect(subReset(root, "design").code).toBe(0)
+  const st = readSub(root, "sub-a")
+  expect(st.implement).toBeUndefined()
+  expect(st.testCode).toBeUndefined()
+  expect(st.testLoop).toBeUndefined()
+  expect(st.phase).toBeNull()
+  for (const ph of PHASES_FOR_RESET)
+    expect(st.phases[ph].status, ph).toBe("pending")
+})
+
+const PHASES_FOR_RESET = [
+  "design",
+  "test-spec",
+  "dev-plan",
+  "test-code",
+  "implement",
+  "test-loop",
+  "pr",
+  "review",
+  "fix-loop"
+]
+
+test("sub-reset は、domain とテストの編集の許可を消し、pr を戻すときは PR の URL を消す", () => {
+  const root = prSub()
+  expect(subReset(root, "implement").code).toBe(0)
+  const st = readSub(root, "sub-a")
+  expect(st.domain).toBeUndefined()
+  expect(st.testEdit).toBeUndefined()
+  expect(st.pr.url).toBeNull()
+})
+
+test("sub-reset --from fix-loop は、PR の URL を残し、domain とテストの編集の許可を消す", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  expect(subReset(root, "fix-loop").code).toBe(0)
+  const st = readSub(root, "sub-a")
+  expect(st.pr.url).toBe("https://example.test/pr/1")
+  expect(st.domain).toBeUndefined()
+  expect(st.testEdit).toBeUndefined()
+  expect(st.implement).toBeDefined()
+  expect(st.phase).toBe("review")
+  expect(st.phases.review.status).toBe("passed")
+  expect(st.phases["fix-loop"].status).toBe("pending")
+})
+
+test("sub-reset --from implement は、前の回の報告を archive/<m>/ に移し、古い報告では step-update --sub が通らない", () => {
+  const root = prSub()
+  const dir = writeSubReports(root)
+  expect(subReset(root, "implement").code).toBe(0)
+  expect(
+    fs.readFileSync(
+      path.join(dir, "archive", "1", "reports", "review-1.md"),
+      "utf8"
+    )
+  ).toBe("# review\n")
+  expect(
+    fs.existsSync(path.join(dir, "archive", "1", "steps", "s1", "report.md"))
+  ).toBe(true)
+  expect(fs.existsSync(path.join(dir, "reports", "review-1.md"))).toBe(false)
+  expect(fs.existsSync(path.join(dir, "steps"))).toBe(false)
+  // 報告の置き場は、次の回のために空のまま残る
+  expect(fs.readdirSync(path.join(dir, "reports"))).toStrictEqual([])
+  expect(run(root, ["start-phase", "implement", ...SUB]).code).toBe(0)
+  expect(
+    run(root, [
+      "step-add",
+      ...SUB,
+      "--id",
+      "s1",
+      "--files",
+      '["src/a.ts"]',
+      "--deps",
+      "[]"
+    ]).code
+  ).toBe(0)
+  const stale = run(root, [
+    "step-update",
+    ...SUB,
+    "--id",
+    "s1",
+    "--status",
+    "running"
+  ])
+  expect(stale.code).toBe(0)
+  const bad = run(root, [
+    "step-update",
+    ...SUB,
+    "--id",
+    "s1",
+    "--status",
+    "reviewing",
+    "--report",
+    path.join(dir, "steps", "s1", "report.md")
+  ])
+  expect(bad.code).toBe(1)
+  expect(bad.err).toMatch(/ファイルがありません/)
+})
+
+test("sub-reset --from design も報告を移し、--from fix-loop は報告を移さない", () => {
+  const design = prSub()
+  const designDir = writeSubReports(design)
+  expect(subReset(design, "design").code).toBe(0)
+  expect(fs.existsSync(path.join(designDir, "archive", "1", "reports"))).toBe(
+    true
+  )
+  const fix = prSub()
+  passSubWithHead(fix, ["review"])
+  const fixDir = writeSubReports(fix)
+  expect(subReset(fix, "fix-loop").code).toBe(0)
+  expect(fs.existsSync(path.join(fixDir, "reports", "review-1.md"))).toBe(true)
+  expect(fs.existsSync(path.join(fixDir, "steps", "s1", "report.md"))).toBe(
+    true
+  )
+  expect(fs.existsSync(path.join(fixDir, "archive", "1"))).toBe(false)
+})
+
+test("sub-reset --from implement の後、implement から pr まで前のステージの検査に拒否されずに進める", () => {
+  const root = prSub()
+  expect(subReset(root, "implement").code).toBe(0)
+  // 写した test-code の passedHead は、cherry-pick の前のコミットのまま。HEAD とは一致しない
+  const st0 = readSub(root, "sub-a")
+  expect(st0.phases["test-code"].passedHead).not.toBe(st0.rebaseHead)
+  expect(run(root, ["start-phase", "implement", ...SUB]).code).toBe(0)
+  const gated = gateSubCode(root, "implement")
+  expect(gated.code, gated.err).toBe(0)
+  // その フェーズを通したら、rebaseHead は使い終わる
+  expect(readSub(root, "sub-a").rebaseHead).toBeUndefined()
+  expect(run(root, ["start-phase", "test-loop", ...SUB]).code).toBe(0)
+  const loop = gateSubCode(root, "test-loop")
+  expect(loop.code, loop.err).toBe(0)
+  const pr = run(root, ["start-phase", "pr", ...SUB])
+  expect(pr.code, pr.err).toBe(0)
+})
+
+test("sub-reset の後の start-phase --sub は、コード系の経路で rebaseHead との完全な一致を求める", () => {
+  const root = prSub()
+  expect(subReset(root, "implement").code).toBe(0)
+  commitFiles(wtOf(root), ["src/after-reset.ts"], "after")
+  const r = run(root, ["start-phase", "implement", ...SUB])
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/評価の後にコミットがある/)
+  expect(r.err).toContain(readSub(root, "sub-a").rebaseHead as string)
+})
+
+// test-spec と dev-plan を、評価した文書つきで通した状態にする
+function docPassedSub(): string {
+  const root = withSubWorktree()
+  const wt = wtOf(root)
+  const head = git(wt, "rev-parse", "HEAD")
+  for (const [phase, rel] of [
+    ["test-spec", "docs/codiel/tests/units/demo/spec.md"],
+    ["dev-plan", "docs/codiel/runs/demo/dev-plan.md"]
+  ])
+    recordEvaluation(root, "demo", phase, "PROCEED", `e-${phase}`, {
+      runId: "demo-try-1-s1",
+      subject: {
+        repoPath: wt,
+        head,
+        files: [{ path: rel, sha256: null, isNew: true }]
+      }
+    })
+  passSubWithHead(root, ["design", "test-spec", "dev-plan"])
+  editSub(root, "sub-a", (st) => {
+    st.phases["test-spec"].evaluationId = "e-test-spec"
+    st.phases["dev-plan"].evaluationId = "e-dev-plan"
+  })
+  // 作り直す前に、評価した文書でないファイルがコミットされている
+  commitFiles(wt, ["src/pre-reset.ts"], "pre")
+  return root
+}
+
+test("sub-reset の後の start-phase --sub は、文書系の経路で rebaseHead からの変更だけを照らす", () => {
+  const ok = docPassedSub()
+  expect(subReset(ok, "test-code").code).toBe(0)
+  commitFiles(wtOf(ok), ["docs/codiel/runs/demo/dev-plan.md"], "doc")
+  const pass = run(ok, ["start-phase", "test-code", ...SUB])
+  expect(pass.code, pass.err).toBe(0)
+  const ng = docPassedSub()
+  expect(subReset(ng, "test-code").code).toBe(0)
+  commitFiles(wtOf(ng), ["src/after-reset.ts"], "after")
+  const r = run(ng, ["start-phase", "test-code", ...SUB])
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/評価した文書のほかのファイルのコミット/)
+  expect(r.err).toContain("src/after-reset.ts")
+  expect(r.err).not.toContain("src/pre-reset.ts")
+})
+
+test("sub-reset --from fix-loop の後、start-phase fix-loop --sub は rebaseHead と照らし、通したら rebaseHead を消す", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  expect(subReset(root, "fix-loop").code).toBe(0)
+  expect(run(root, ["start-phase", "fix-loop", ...SUB]).code).toBe(0)
+  const gated = gateSubCode(root, "fix-loop")
+  expect(gated.code, gated.err).toBe(0)
+  expect(readSub(root, "sub-a").rebaseHead).toBeUndefined()
+})
+
+test("sub-reset は、軽量のサブの design を SKIPPED のまま残し、--from design の後に test-spec から始められる", () => {
+  const root = parentRun()
+  expect(subAdd(root, "sub-a", ["--scale", "light"]).code).toBe(0)
+  git(root, "worktree", "add", "-q", "-b", BRANCH, WT)
+  expect(subUpdate(root, "sub-a", ["--worktree", WT]).code).toBe(0)
+  passSubWithHead(root, ["test-spec", "dev-plan", "test-code"])
+  expect(subReset(root, "design").code).toBe(0)
+  const st = readSub(root, "sub-a")
+  expect(st.phases.design).toMatchObject({
+    status: "passed",
+    verdict: "SKIPPED",
+    note: "scale: light"
+  })
+  expect(st.phases["test-spec"].status).toBe("pending")
+  expect(run(root, ["start-phase", "test-spec", ...SUB]).code).toBe(0)
+  // 位置が from より後の軽量の design も、SKIPPED のまま残る
+  const later = parentRun()
+  expect(subAdd(later, "sub-a", ["--scale", "light"]).code).toBe(0)
+  git(later, "worktree", "add", "-q", "-b", BRANCH, WT)
+  expect(subUpdate(later, "sub-a", ["--worktree", WT]).code).toBe(0)
+  expect(subReset(later, "test-spec").code).toBe(0)
+  expect(readSub(later, "sub-a").phases.design).toMatchObject({
+    status: "passed",
+    verdict: "SKIPPED"
+  })
+})
+
+test("sub-reset は、壊れたサブの state を --from design で作り直し、sub-add と同じ値にする", () => {
+  for (const damage of ["json", "phases"]) {
+    const root = withSubWorktree()
+    const fresh = readSub(root, "sub-a")
+    if (damage === "json")
+      fs.writeFileSync(subStatePath(root, "sub-a"), "{ broken")
+    else
+      editSub(root, "sub-a", (st) => {
+        ;(st.phases as Record<string, unknown>).design = null
+      })
+    expect(subs(root)[0].stage, damage).toBe("broken")
+    const other = subReset(root, "implement")
+    expect(other.code, damage).toBe(1)
+    expect(other.err, damage).toMatch(/--from design/)
+    const r = subReset(root, "design")
+    expect(r.code, damage).toBe(0)
+    const st = readSub(root, "sub-a")
+    expect(st.phases, damage).toStrictEqual(fresh.phases)
+    expect(st.mode).toBe("sub")
+    expect(st.intent).toBe(fresh.intent)
+    expect(st.baseBranch).toBe("codiel/demo")
+    expect(st.raguelRunId).toBe("demo-try-1-s1-r1")
+    expect(subs(root)[0].stage, damage).toBe("implement")
+    const archived = fs.readFileSync(
+      path.join(path.dirname(subStatePath(root, "sub-a")), "archive", "1.json"),
+      "utf8"
+    )
+    if (damage === "json") expect(archived).toBe("{ broken")
+  }
+})
+
+test("sub-reset は、親の run が終端のとき・サブがマージ済みのとき・標準の run のときに拒否する", () => {
+  const stopped = prSub()
+  run(stopped, ["stop", "--slug", "demo", "--reason", "x"])
+  const a = subReset(stopped, "implement")
+  expect(a.code).toBe(1)
+  expect(a.err).toMatch(/終端状態/)
+  const merged = prSub()
+  passSubWithHead(merged, ["review", "fix-loop"])
+  expect(subUpdate(merged, "sub-a", ["--merged"]).code).toBe(0)
+  const b = subReset(merged, "implement")
+  expect(b.code).toBe(1)
+  expect(b.err).toMatch(/マージ済み/)
+  const standard = tmpProject()
+  init(standard)
+  const c = subReset(standard, "implement")
+  expect(c.code).toBe(1)
+  expect(c.err).toMatch(/mode が workflow の run でだけ/)
+  // どれも、サブの state を作り直さず、archive も作らない
+  for (const root of [stopped, merged])
+    expect(
+      fs.existsSync(
+        path.join(path.dirname(subStatePath(root, "sub-a")), "archive")
+      )
+    ).toBe(false)
+})
+
+test("sub-reset は、サブが進めないフェーズと、worktree を記録していないサブを拒否する", () => {
+  const root = prSub()
+  for (const bad of ["intent", "workflow", "finalize", "triage", "bogus"]) {
+    const r = subReset(root, bad)
+    expect(r.code, bad).toBe(1)
+    expect(r.err, bad).toMatch(/--from/)
+  }
+  expect(run(root, ["sub-reset", ...SUB]).code).toBe(1)
+  const noWorktree = parentRun()
+  expect(subAdd(noWorktree, "sub-a").code).toBe(0)
+  const r = subReset(noWorktree, "design")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/worktree/)
+})
+
+test("sub-reset は、親の state と進みの表のほかの項目を変えない", () => {
+  const root = prSub()
+  expect(
+    subUpdate(root, "sub-a", ["--round", "3", "--failures", "1"]).code
+  ).toBe(0)
+  const before = readParent(root)
+  expect(subReset(root, "implement").code).toBe(0)
+  const after = readParent(root)
+  expect(after.subs?.[0]).toStrictEqual({
+    ...before.subs?.[0],
+    raguelRunId: "demo-try-1-s1-r1"
+  })
+  const { subs: _a, updatedAt: _u1, ...restAfter } = after
+  const { subs: _b, updatedAt: _u2, ...restBefore } = before
+  expect(restAfter).toStrictEqual(restBefore)
+})
+
+test("try-2 以降の init は、作り直す前の run ID(-r<m> の無いものと、前の -r<番号>)の未解決の STOP を調べる", () => {
+  for (const old of ["demo-try-1-s1", "demo-try-1-s1-r1"]) {
+    const root = withSubWorktree({ "base-branch": "main" })
+    expect(subReset(root, "design").code).toBe(0)
+    expect(subReset(root, "design").code).toBe(0)
+    expect(readSub(root, "sub-a").raguelRunId).toBe("demo-try-1-s1-r2")
+    recordEvaluation(root, "demo", "design", "STOP", "e-old-stop", {
+      runId: old
+    })
+    run(root, ["stop", "--slug", "demo", "--reason", "x"])
+    const r = init(root, "demo", { "base-branch": "main" })
+    expect(r.code, old).toBe(1)
+    expect(r.err, old).toMatch(/e-old-stop/)
+    expect(
+      init(root, "demo", { "base-branch": "main" }, ["--human-approved"]).code
+    ).toBe(0)
+  }
+})
