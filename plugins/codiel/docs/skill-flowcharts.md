@@ -1,7 +1,7 @@
 # Codiel スキルのプロセスフローチャート
 
 各スキルの手順を dot 形式で図示したもの。SKILL.md 本文から分離して集約している。
-図の正は各 SKILL.md のチェックリストであり、手順を変更したときはチェックリストを直してから図を追随させる。
+図の正は各 SKILL.md の本文(手順と判定の規則)であり、手順を変更したときは本文を直してから図を追随させる。
 
 ## preparing-design-agendas
 
@@ -72,7 +72,7 @@ digraph writing_design_docs {
   read_existing [label="変更対象の既存ファイルを Read", shape=box];
   map_criteria [label="受け入れ基準を\n方針/変更対象に対応付け", shape=box];
   check_criteria [label="満たされない基準が\n残っていないか?", shape=diamond];
-  alternatives [label="## 方針 に代替案 2 つ以上と\n採用理由を書く", shape=box];
+  alternatives [label="## 方針 に、分岐がある箇所だけ選択肢の比較と\n採用理由を書く", shape=box];
   targets [label="## 変更対象 を列挙\n(既存パターン踏襲)", shape=box];
   units [label="## 影響を受ける機能単位 を\nディレクトリの ID で列挙\n(units/<パス>/、e2e/frontend/<画面名>/、\ne2e/backend/<ルートパス>/、e2e/cli/<コマンド名>/。\n新しい画面は名前の候補を書く)", shape=box];
   yagni [label="intentにない機能を\n足していないか?", shape=diamond];
@@ -260,7 +260,7 @@ digraph scripting_tests {
   install [label="worktree(test-code-<k>)の中で\n依存をインストール", shape=box];
   exists [label="テストコードが既存か?", shape=diamond];
   create [label="新規作成\n(1 ケース ID = 1 テスト)", shape=box];
-  tidy_tests [label="そのファイルのテストを実行\n(失敗があれば整理せず報告)\n新しいケースで使う準備コードとヘルパーを整理\n(制約は scripting-tests の「既存のテストの整理」)\n再実行でパスしたら整理だけをコミット", shape=box];
+  tidy_tests [label="そのファイルのテストを実行\n(失敗があれば整理せず報告)\n新しいケースで使う準備コードとヘルパーを整理\n(制約は scripting-tests の「テストの整理(既存のテストの整理・書いた後の整理)」)\n再実行でパスしたら整理だけをコミット", shape=box];
   update [label="既存を Read してから\nEdit で追随", shape=box];
   map_expect [label="期待結果を cases.md から\n一字も改変せず写像", shape=box];
   run [label="テストを実行\n(Red の対象は git diff で決まる)", shape=box];
@@ -268,7 +268,7 @@ digraph scripting_tests {
   env_fail [label="環境の失敗として\n最終の返答の報告に挙げる\n(Red にも NG にも数えない)", shape=box, style=filled, fillcolor="#fff2cc"];
   test_bug [label="テストの記述の誤りを\n直して再実行", shape=box];
   red_ok [label="未実装による失敗\n= Red(期待どおり)", shape=box];
-  tidy_after [label="書いた後の整理\nそのファイルの準備コードの重複を整理\n(どのテストの本体も実行されないときと\nRed の対象でないテストが失敗しているときは整理しない)\n(制約は scripting-tests の「書いた後の整理」)\nテストごとの結果と失敗の理由が同じなら\n整理だけをコミット", shape=box];
+  tidy_after [label="書いた後の整理\nそのファイルの準備コードの重複を整理\n(どのテストの本体も実行されないときと\nRed の対象でないテストが失敗しているときは整理しない)\n(制約は scripting-tests の「テストの整理(既存のテストの整理・書いた後の整理)」)\nテストごとの結果と失敗の理由が同じなら\n整理だけをコミット", shape=box];
   cases_wrong [label="Red の対象なのに通った\n(期待結果を検出していてなお通る)\n=> cases.md の誤りとして記録\n(cases.md は書き換えない)", shape=box, style=filled, fillcolor="#ffe0b3"];
   record_tests [label="spec.md の frontmatter tests に\nテストファイルのパスを Edit で追記", shape=box];
   commit [label="worktree の中で\ncodiel(test-code): ... とコミット", shape=box];
@@ -303,15 +303,15 @@ digraph running_regression_tests {
   node [fontname="sans-serif"];
 
   mode [label="起動モードは?\n(run 経由 test-loop / 単独 /codiel:test)", shape=diamond];
-  scope [label="回帰範囲を決定\n(<testsDir>/**/spec.md の tests\n+ プロジェクトの test コマンド)", shape=box];
-  split [label="spec.md の frontmatter parallel で\n並列可否を仕分ける", shape=box];
+  scope [label="回帰範囲を決定\n(<testsDir>/**/spec.md の tests\n+ プロジェクトの test コマンド。\n単独実行で引数があればその配下だけで、test コマンドは対象外)", shape=box];
+  split [label="e2e/ の仕様のディレクトリを\nspec.md の frontmatter parallel で並列可否に仕分ける", shape=box];
   run_tests [label="自分で実行するテスト(test コマンドと units/)は直列、\ne2e/ の実行の単位は parallel: true だけ同時実行(4 件まで)", shape=box];
   judge [label="ケースごとに判定\n(OK / NG / broken / 環境の失敗)", shape=box];
   env_fail [label="環境の失敗は broken にも\nNG にも数えない", shape=box, style=filled, fillcolor="#fff2cc"];
-  retry_env [label="自分で実行したものは、動いている単位が\n無いとき 1 回だけ自分で実行し直す\n(e2e/ の実行し直しは実行の単位で行う。単独実行は自分で行う)", shape=box];
+  retry_env [label="自分で実行したものは、動いている単位が\n無いとき 1 回だけ自分で実行し直す\n(e2e/ も動いている単位が無いときに単独で実行し直す)", shape=box];
   run_cmd [label="プロジェクトの test コマンドを実行", shape=box];
   verdict [label="判定を決める\n(green / red / broken)", shape=box];
-  report [label="レポート作成\n(実行出力の抜粋・NG は4項目)", shape=box];
+  report [label="レポート作成\n(実行出力の抜粋・NG は3項目)", shape=box];
   standalone_end [label="単独実行(/codiel:test):\nNG があっても修正の単位を始めず\n報告のみで終了", shape=ellipse, style=filled, fillcolor="#ccffcc"];
   report_ng [label="run 経由: NG を仕様のディレクトリ\nごとにまとめてオーケストレーターへ報告\n(修正の単位はオーケストレーターが始める)", shape=box];
   broken_gate [label="broken はテストが保護されているため\nmark-ask test-loop --kind confirm の後に\n人が承認してから直す", shape=box, style=filled, fillcolor="#fff2cc"];
@@ -402,7 +402,7 @@ digraph reviewing_diffs {
   check_missing [label="未達方向: 基準や intent の原文に\nあるのに実装が見当たらないか?", shape=diamond];
   check_deviation [label="逸脱方向: 基準にないのに\n実装されていないか?", shape=diamond];
   verify [label="必要なら入力の review-checks と\ntest-run を読んで裏取り(実行しない)", shape=box];
-  classify [label="severity を定義表に沿って判定\n(critical/high/medium/low。\n原文の要望の未達は high)", shape=box];
+  classify [label="severity を定義表に沿って判定\n(critical/high/medium/low。\n原文の要望の未達・この diff が起こした\n誤動作や回帰は high)", shape=box];
   write_finding [label="所見書式で記述\n(反論済み一覧は新根拠なければ除外)", shape=box];
   more [label="未確認の観点・変更点が残っているか?", shape=diamond];
   zero_findings [label="所見ゼロの観点がある場合、\n確認項目と確認方法を記録", shape=box];
@@ -537,6 +537,7 @@ digraph raguel_gate {
   stop_misdetect [label="record_outcome(approved,\nruling: false-positive)", shape=box];
   stop_pass [label="resume の後に\npass-gate <phase> --slug <slug>\n--verdict STOP --human-approved", shape=box, style=filled, fillcolor="#ccffcc"];
   stop_valid [label="stop --slug <slug>\n--reason raguel-stop", shape=box, style=filled, fillcolor="#ffcccc"];
+  stop_abort [label="stop --slug <slug>\n--reason ask-aborted", shape=box, style=filled, fillcolor="#ffcccc"];
   stopped [label="run 終了(stopped)", shape=ellipse];
 
   evaluate -> verdict;
@@ -549,7 +550,7 @@ digraph raguel_gate {
   ask -> human;
   human -> resume_a [label="裁定A: 修正して再提出"];
   human -> record_ha [label="裁定B: as-is 承認"];
-  human -> stop_valid [label="中止の裁定"];
+  human -> stop_abort [label="中止の裁定"];
 
   resume_a -> refix;
   refix -> evaluate [label="再 evaluate\n(resubmission-loop に注意)"];
@@ -566,6 +567,7 @@ digraph raguel_gate {
   stop_ask -> stop_valid [label="妥当として止める"];
 
   stop_valid -> stopped;
+  stop_abort -> stopped;
 }
 ```
 
@@ -593,7 +595,7 @@ digraph codiel_run {
   waves [label="codiel-state waves で\nwave(依存の無いステップの最大4件の\n並列グループ)に分ける", shape=note];
   implement [label="[implement]\nwave ごとに worktree で並列実装\n(通すテストを Green にする。\nE2E も含む。wave のマージ後に\nrun ブランチで通すテストを実行)", shape=box];
   testloop [label="[test-loop]\n記録された全テストと test コマンドの回帰を確認\n(units/ と test コマンドは自分で、e2e/ は実行の単位)\nNG は worktree で修正(broken は人の確認後に直す)", shape=box];
-  intentsync [label="[intent-sync]\nオーケストレーターが書く\n(受け入れ基準の変更・追記原文を\n派生文へ反映。持続層と\n設計資料 docs/intents/design/ を更新。\nbasic-design の設計資料があれば\nbasic-design 側を更新)", shape=box];
+  intentsync [label="[intent-sync]\nオーケストレーターが書く\n(受け入れ基準の変更・追記原文を\n派生文へ反映。持続層と\n設計資料 docs/intents/design/ を更新。\nbasicDesignDir の下に成果物があれば\n成果物の側を更新)", shape=box];
   pr [label="[pr]\ngithub: codiel ラベルを確かめ、push して\ngh pr create --label codiel\nlocal: state に記録するだけ", shape=box];
   review [label="[review]\nドメイン別+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(github は PR にも投稿)", shape=box];
   fixloop [label="[fix-loop]\n修正・再レビューは作業の単位、回帰は\nunits/ を自分で・e2e/ は実行の単位", shape=box];

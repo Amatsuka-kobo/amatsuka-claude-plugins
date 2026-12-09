@@ -2,45 +2,27 @@
 
 ## 探索
 
-Glob で次を探す。`config.yml`(テンプレート選択画面の設定ファイルであり、テンプレートではない)は探索から除く。
+次の順でテンプレートを探す(`config.yml` は選択画面の設定なので除く)。複数あれば所見の種類(バグ・改善・タスク)に最も合うものを選び、無ければ既定書式を使う。
 
-- `.github/ISSUE_TEMPLATE/*.yml` と `*.yaml`(`config.yml` を除く。GitHub フォーム形式)
-- `.github/ISSUE_TEMPLATE/*.md`(Markdown 形式、frontmatter 付き)
-- `.github/ISSUE_TEMPLATE.md`(レガシー単一テンプレート)
+- `.github/ISSUE_TEMPLATE/*.yml` と `*.yaml`(`config.yml` を除くフォーム形式)
+- `.github/ISSUE_TEMPLATE/*.md`(frontmatter 付き Markdown 形式)
+- `.github/ISSUE_TEMPLATE.md`(単一テンプレート)
 
-複数ヒットする場合、指摘の種類(バグ/改善/タスク)に最も合うものを選ぶ(詳細は次のセクション)。
-どれもヒットしなければ、後述の既定書式を使う。
+## テンプレートの埋め方
 
-## ISSUE_TEMPLATE の読み方とテンプレート選択
+- フォーム形式(`.yml` / `.yaml`): `name`・`description`・`labels`・`title` を読み、`body` の各フィールドを `### <label>` の見出しと内容に展開する。`required: true` の項目には症状・根拠・対象ファイル・severity・元 PR リンクを割り当て、埋められない項目は空欄にせず「(triage 起票のため情報なし)」のように明記する。`checkboxes` のうち行動規範への同意・CLA 署名・「テストした」など同意・署名・人の確認を表す項目にはチェックを付けず、人が確かめる項目である旨を本文に書く。
+- Markdown 形式(`.md`): 先頭の frontmatter(`name`・`about`・`title`・`labels`)を読み、本文の見出し構造を保って所見の情報を埋める。
 
-### フォーム形式(`.github/ISSUE_TEMPLATE/*.yml`)
+## テンプレートがない場合の既定書式
 
-`name`(選択メニュー表示名)・`description`(用途説明)・`labels`(既定ラベル)・`title`(タイトル
-接頭辞)を読み、`body` 配列の各フィールド(`input` / `textarea` / `dropdown` / `checkboxes` 等)の
-`label`(見出し文)・`description`(補足)・`required` を確認する。`description`/`name` に
-「bug」「feature」「improvement」等の語があれば所見の種類と突き合わせる。
-
-本文組み立て時、各フィールドを `### <label>` の見出し + 回答の markdown に展開する。例えば
-フィールドが `label: "現象"` なら本文に `### 現象\n<所見の内容>` を差し込む。`required: true` の
-フィールドには、症状・根拠・対象ファイル・severity・元 PR リンクを割り当てる。
-埋められない項目があれば「(triage 起票のため情報なし)」等と明記し、
-無言で空欄にしない。`checkboxes` フィールドのうち、行動規範への同意・CLA の署名・「テストした」
-など同意・署名・人の確認を表す項目にはチェックを付けずに残し、人が確かめる項目であることを本文に
-書く。
-
-### Markdown 形式(`.github/ISSUE_TEMPLATE/*.md` / `.github/ISSUE_TEMPLATE.md`)
-
-先頭の frontmatter(`name` / `about` / `title` / `labels`)を読み、本文のセクション構造
-(`## 見出し`等)をそのまま維持して各セクションに所見の情報を埋める。
-
-### テンプレートがない場合の既定書式
+以下は形の例であり、`<>` と例示の値は実際の内容に置き換える。
 
 ```markdown
 ## 症状
 <所見の要約>
 
 ## 根拠
-<review-<m>.md に記録された根拠の内容(design.md/spec.md との不整合、または起こりうる障害)を本文に書く>
+<review-<m>.md に記録された根拠の内容(design.md・spec.md との不整合、または起こり得る障害)>
 
 ## 対象ファイル
 `src/...:42`
