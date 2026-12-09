@@ -3,16 +3,19 @@ import path from "node:path"
 import { findMainRoot, gitToplevel } from "./hooks/lib.js"
 import {
   CODE_PHASES,
+  changedPathsBetween,
   changedPathsSince,
   checkEvaluationRow,
   checkGate,
   evaluatedFiles,
   findEvaluation,
   gitBranchExists,
+  gitCurrentBranch,
   gitHead,
   gitMergeBase,
   isAncestor,
   openPhaseStops,
+  ownCommitsSince,
   type RaguelStore,
   readEvaluationIndex,
   readVerdictRecord,
@@ -316,18 +319,9 @@ const SUB_TABLE_COMMANDS = new Set(["sub-add", "sub-update", "sub-reset"])
 // Raguel の run ID の長さの上限
 const RAGUEL_RUN_ID_MAX = 64
 
-// sub-reset --from に渡せる、サブが進めるフェーズ
-const SUB_RESET_FROM = [
-  "design",
-  "test-spec",
-  "dev-plan",
-  "test-code",
-  "implement",
-  "test-loop",
-  "pr",
-  "review",
-  "fix-loop"
-]
+// sub-reset --from に渡せるフェーズ。
+// 作り直しの手順が使う 3 つに限る。HEAD が動く理由を、フェーズごとに確かめられるものだけを受ける
+const SUB_RESET_FROM = ["design", "implement", "fix-loop"]
 
 // 触るとそのステップだけの serial グループになる lockfile(計画書 §6.3)。
 // ファイル名(最後のセグメント)の完全一致で判定し、置き場のディレクトリは問わない。
@@ -1199,6 +1193,34 @@ function subRaguelRunIds(parent: LatestTry, entry: SubEntry): string[] {
   return [...new Set([...ids, entry.raguelRunId])]
 }
 
+// state に残る、人の裁定の無い STOP の evaluationId
+function openStopIds(st: RunState): string[] {
+  return Object.values(st.phases ?? {}).flatMap((ph) =>
+    ph?.verdict === "STOP" && !ph.humanApproved && ph.evaluationId
+      ? [ph.evaluationId]
+      : []
+  )
+}
+
+// sub-reset が archive/<m>.json に残した、作り直す前のサブの state。読めないものは飛ばす
+function archivedSubStates(parent: LatestTry, sub: string): RunState[] {
+  const dir = path.join(subDir(parent, sub), "archive")
+  let names: string[] = []
+  try {
+    names = fs.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f))
+  } catch {
+    return []
+  }
+  return names.flatMap((name) => {
+    try {
+      const st = readState(path.join(dir, name))
+      return typeof st === "object" && st !== null ? [st] : []
+    } catch {
+      return []
+    }
+  })
+}
+
 // 待ちの報告のファイル。try のディレクトリの waits/<id>.md
 function waitReport(latest: LatestTry, id: string): string {
   return path.join(path.dirname(latest.statePath), "waits", `${id}.md`)
@@ -1370,6 +1392,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
           } catch {
             // state を持たないサブ(マージ済みとして登録したもの)と、読めない state は数えない
           }
+          // sub-reset で作り直す前の state に残る STOP も数える
+          for (const st of archivedSubStates(latest, sub.slug))
+            for (const id of openStopIds(st))
+              if (!stops.includes(id)) stops.push(id)
         }
       } catch (e) {
         fail(`Raguel の記録を読めません: ${(e as Error).message}`)
@@ -1624,7 +1650,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `--from にはサブが進めるフェーズを渡してください(${SUB_RESET_FROM.join("・")}): ${from}`
       )
-    const m = nextResetOf(parent, entry.slug)
+    let m = 0
+    try {
+      m = nextResetOf(parent, entry.slug)
+    } catch (e) {
+      fail(`サブの archive を読めません: ${(e as Error).message}`)
+    }
     const raguelRunId = `${pst.runId}-try-${parent.tryN}-s${entry.k}-r${m}`
     if (raguelRunId.length > RAGUEL_RUN_ID_MAX)
       fail(
@@ -1637,10 +1668,15 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const wt = path.join(root, entry.worktree as string)
     const problem = subWorktreeProblem(wt)
     if (problem) fail(problem)
-    const head = gitHead(wt)
+    const head = gitHead(wt) as string
     if (!head)
       fail(
         `サブの worktree の HEAD を読めません(git rev-parse HEAD が失敗した): ${wt}`
+      )
+    const current = gitCurrentBranch(wt)
+    if (current !== entry.branch)
+      fail(
+        `サブの worktree のブランチ(${current ?? "なし"})が、進みの表の branch(${entry.branch})と違います。sub-update --branch で記録してから呼んでください`
       )
     const dir = subDir(parent, entry.slug)
     const subStatePath = path.join(dir, "state.json")
@@ -1656,10 +1692,103 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `サブの state を読めません: ${subStatePath}。壊れた state は --from design でだけ作り直せます`
       )
+    // 前の sub-reset が、サブの state を書いた後、進みの表を書く前に止まっていたら、
+    // 番号を進めずに進みの表を合わせる
+    if (old && old.raguelRunId !== entry.raguelRunId) {
+      entry.raguelRunId = old.raguelRunId
+      writeState(parent.statePath, pst)
+      return ok({
+        statePath: parent.statePath,
+        subStatePath,
+        archive: null,
+        repaired: true,
+        sub: entry
+      })
+    }
+    // 作り直すと Raguel の run ID が変わり、前の STOP がゲートを止めなくなる。
+    // 人の裁定を待つサブを、裁定なしに作り直させない
+    if (!bools.has("human-approved")) {
+      const pending = old
+        ? Object.entries(old.phases)
+            .filter(([, ph]) => ph.status === "awaiting_human")
+            .map(([name]) => name)
+        : []
+      let stops: string[] = old ? openStopIds(old) : []
+      try {
+        for (const id of subRaguelRunIds(parent, entry))
+          for (const ev of unresolvedStops(raguelStore(root), id, null))
+            if (!stops.includes(ev)) stops = [...stops, ev]
+      } catch (e) {
+        fail(`Raguel の記録を読めません: ${(e as Error).message}`)
+      }
+      if (pending.length > 0 || stops.length > 0)
+        fail(
+          `サブ intent ${entry.slug} には、人の裁定を待つフェーズ(${pending.join(", ") || "なし"})か、誤検知の裁定の無い Raguel の STOP(evaluationId: ${stops.join(", ") || "なし"})があります。作り直してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
+        )
+    }
+    // rebaseHead は、次の start-phase の連続性の検査で、写したフェーズの passedHead の代わりに使う。
+    // 評価していないコミットを隠さないよう、HEAD が手順どおりの位置にあることを先に確かめる
+    const parentBranch = `codiel/${pst.runId}`
+    if (from === "design") {
+      // 親ブランチの HEAD から作り直したばかりのブランチで、コミットを持たない
+      if (!entry.base || head !== entry.base)
+        fail(
+          `--from design は、親ブランチの HEAD から作り直したブランチでだけ使えます(worktree の HEAD: ${head}、進みの表の base: ${entry.base ?? "なし"})`
+        )
+    } else if (from === "implement") {
+      // 新しいブランチに、前の回の test-code までのコミットを積み直してある
+      const testCode = old?.phases["test-code"]
+      if (testCode?.status !== "passed" || !testCode.passedHead)
+        fail(
+          "--from implement は、test-code を通したサブでだけ使えます。--from design で作り直してください"
+        )
+      const oldHead = testCode?.passedHead as string
+      if (!entry.base || !isAncestor(wt, entry.base, head))
+        fail(
+          `進みの表の base(${entry.base ?? "なし"})が、worktree の HEAD(${head})の祖先ではありません`
+        )
+      const base = entry.base as string
+      const oldBase = gitMergeBase(wt, oldHead, base)
+      const before = oldBase ? changedPathsBetween(wt, oldBase, oldHead) : null
+      const after = changedPathsSince(wt, base)
+      if (!before || !after)
+        fail(
+          `前の回の test-code までの変更(${oldHead})と、積み直した変更を比べられません。--from design で作り直してください`
+        )
+      const same =
+        before?.length === after?.length &&
+        (before ?? []).every((f) => (after ?? []).includes(f))
+      if (!same)
+        fail(
+          `積み直した変更(${base}..${head})が、前の回の test-code までの変更と違うファイルを含みます。test-code までのコミットだけを cherry-pick してください`
+        )
+    } else {
+      // fix-loop からのやり直しは、ブランチを作り直さない。前の回のゲートの後に積んでよいのは、
+      // 親ブランチの取り込み(マージコミット)だけである
+      const gate =
+        old?.phases["fix-loop"].passedHead ??
+        old?.phases["test-loop"].passedHead
+      if (!gate)
+        fail("--from fix-loop は、test-loop を通したサブでだけ使えます")
+      const gateHead = gate as string
+      if (!isAncestor(wt, gateHead, head))
+        fail(
+          `前の回のゲートの HEAD(${gateHead})が、worktree の HEAD(${head})の祖先ではありません`
+        )
+      const own = ownCommitsSince(wt, gateHead, parentBranch)
+      if (!own)
+        fail(
+          `前の回のゲートの後のコミットを読めません(git rev-list ${gateHead}..HEAD --not ${parentBranch} が失敗した)`
+        )
+      if ((own ?? []).length > 0)
+        fail(
+          `前の回のゲートの後に、親ブランチの取り込みのほかのコミットがあります(${(own ?? []).join(", ")})。評価していない変更を fix-loop の起点に含められません`
+        )
+    }
     entry.raguelRunId = raguelRunId
     // sub-add と同じ値で作る。モードに合わないフェーズと軽量の design は、ここで SKIPPED になる
     const st = newSubState(parent, entry)
-    st.rebaseHead = head as string
+    st.rebaseHead = head
     const fromIdx = PHASES.indexOf(from)
     const copied = new Set<string>()
     for (const ph of PHASES.slice(0, fromIdx)) {
@@ -1678,20 +1807,29 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     }
     st.phase = PHASES.findLast((ph) => copied.has(ph)) ?? null
     const archive = path.join(dir, "archive")
-    fs.mkdirSync(archive, { recursive: true })
-    if (fs.existsSync(subStatePath))
-      fs.copyFileSync(subStatePath, path.join(archive, `${m}.json`))
-    else fs.writeFileSync(path.join(archive, `${m}.json`), "{}\n")
-    // implement と design からのやり直しでは、前の回の報告を残さない
-    if (from === "implement" || from === "design")
-      for (const name of ["reports", "steps"]) {
-        if (!fs.existsSync(path.join(dir, name))) continue
-        fs.mkdirSync(path.join(archive, String(m)), { recursive: true })
-        fs.renameSync(path.join(dir, name), path.join(archive, String(m), name))
-      }
-    fs.mkdirSync(path.join(dir, "reports"), { recursive: true })
-    writeState(subStatePath, st)
-    writeState(parent.statePath, pst)
+    try {
+      fs.mkdirSync(archive, { recursive: true })
+      if (fs.existsSync(subStatePath))
+        fs.copyFileSync(subStatePath, path.join(archive, `${m}.json`))
+      else fs.writeFileSync(path.join(archive, `${m}.json`), "{}\n")
+      // implement と design からのやり直しでは、前の回の報告を残さない
+      if (from === "implement" || from === "design")
+        for (const name of ["reports", "steps"]) {
+          if (!fs.existsSync(path.join(dir, name))) continue
+          fs.mkdirSync(path.join(archive, String(m)), { recursive: true })
+          fs.renameSync(
+            path.join(dir, name),
+            path.join(archive, String(m), name)
+          )
+        }
+      fs.mkdirSync(path.join(dir, "reports"), { recursive: true })
+      writeState(subStatePath, st)
+      writeState(parent.statePath, pst)
+    } catch (e) {
+      fail(
+        `サブの state を作り直せません: ${(e as Error).message}。同じ --from で呼び直してください`
+      )
+    }
     return ok({
       statePath: parent.statePath,
       subStatePath,

@@ -313,6 +313,57 @@ export function isAncestor(
 
 // base..HEAD で変わったファイルの repoRoot 相対のパス。名前の変更は --no-renames で削除と追加に
 // 分け、移動元と移動先の両方を返す。git が失敗したら null
+// from と to の間で変わったパス。git が失敗したら null
+export function changedPathsBetween(
+  dir: string,
+  from: string,
+  to: string
+): string[] | null {
+  try {
+    return execFileSync(
+      "git",
+      ["-C", dir, "diff", "--name-only", "--no-renames", "-z", from, to],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    )
+      .split("\0")
+      .filter(Boolean)
+  } catch {
+    return null
+  }
+}
+
+// from..HEAD のコミットのうち、exclude から届かず、マージコミットでもないもの。git が失敗したら null
+export function ownCommitsSince(
+  dir: string,
+  from: string,
+  exclude: string
+): string[] | null {
+  try {
+    return execFileSync(
+      "git",
+      ["-C", dir, "rev-list", "--no-merges", `${from}..HEAD`, "--not", exclude],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    )
+      .split("\n")
+      .filter(Boolean)
+  } catch {
+    return null
+  }
+}
+
+// 今チェックアウトしているブランチの名前。detached か、git が失敗したら null
+export function gitCurrentBranch(dir: string): string | null {
+  try {
+    const out = execFileSync("git", ["-C", dir, "branch", "--show-current"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim()
+    return out === "" ? null : out
+  } catch {
+    return null
+  }
+}
+
 export function changedPathsSince(dir: string, base: string): string[] | null {
   try {
     return execFileSync(
