@@ -76,6 +76,9 @@ export interface RunState {
   raguelRunId: string
   integration: "github" | "local"
   scale: "standard" | "light"
+  // run の進め方。workflow は、親 intent をサブ intent に分けて Workflow で進める run。
+  // 持たない state(1.1.x までの run)は standard として扱う
+  mode?: RunMode
   // 画像を GitHub に載せる手段が使えるか。integration が local なら両方 false
   imageUpload: { ghAttach: boolean; browser: boolean }
   // プロジェクトが metatron.config.json を持ち、metatron が構造の文書を管理しているか
@@ -114,6 +117,8 @@ export interface RunState {
   // 持たない run(この作り直しより前に作ったもの)は pass-gate を通せない
   raguelContract?: 2
 }
+
+export type RunMode = "standard" | "workflow"
 
 export type StepStatus =
   | "pending"
@@ -163,6 +168,7 @@ export const STAGES: string[][] = [
   ["intent"],
   ["carry-over"],
   ["discuss"],
+  ["workflow"],
   ["design"],
   ["test-spec", "dev-plan"],
   ["test-code"],
@@ -179,6 +185,7 @@ export const PHASES: string[] = STAGES.flat()
 export const GATED = new Set([
   "intent",
   "carry-over",
+  "workflow",
   "design",
   "test-spec",
   "dev-plan",
@@ -191,6 +198,17 @@ export const GATED = new Set([
 export const SKIPPABLE = new Set(["discuss", "design", "fix-loop"])
 // SKIPPABLE のうち、軽量(scale: light)の run でだけ skip できるフェーズ
 const LIGHT_ONLY_SKIPPABLE = new Set(["discuss", "design"])
+// モードに合わないので init が SKIPPED で通すフェーズ。標準の run は workflow を持たず、
+// Workflow モードの親 run は design から implement までをサブ intent に任せる
+const MODE_SKIPPED: Record<RunMode, string[]> = {
+  standard: ["workflow"],
+  workflow: ["design", "test-spec", "dev-plan", "test-code", "implement"]
+}
+const modeOf = (st: RunState): RunMode => st.mode ?? "standard"
+// init がモードに合わないために SKIPPED で通したフェーズか
+const isModeSkipped = (st: RunState, name: string): boolean =>
+  MODE_SKIPPED[modeOf(st)].includes(name) &&
+  st.phases[name]?.verdict === "SKIPPED"
 const TERMINAL = new Set([
   "stopped",
   "awaiting_outcome",
@@ -290,6 +308,15 @@ export function readState(p: string): RunState {
       ...rest
     }
   }
+  // workflow フェーズの導入前に作った state は、workflow を SKIPPED で通した扱いに補う
+  if (st.version === 2 && st.phases && !("workflow" in st.phases))
+    st.phases.workflow = {
+      status: "passed",
+      attempts: 0,
+      evaluationId: null,
+      verdict: "SKIPPED",
+      note: "workflow フェーズの導入前の run"
+    }
   return st
 }
 export function writeState(p: string, state: RunState): void {
@@ -706,7 +733,8 @@ function newState(
     | "scale"
     | "imageUpload"
     | "knowledgeTarget"
-  >
+  >,
+  mode: RunMode
 ): RunState {
   const phases: Record<string, PhaseState> = {}
   for (const ph of PHASES)
@@ -717,12 +745,19 @@ function newState(
       verdict: null,
       note: null
     }
+  for (const ph of MODE_SKIPPED[mode])
+    Object.assign(phases[ph], {
+      status: "passed",
+      verdict: "SKIPPED",
+      note: `mode: ${mode}`
+    })
   const now = new Date().toISOString()
   return {
     version: 2,
     runId: slug,
     try: tryN,
     ...fields,
+    mode,
     raguelRunId: `${slug}-try-${tryN}`,
     status: "active",
     phase: null,
@@ -750,6 +785,37 @@ function oldContractMessage(st: RunState): string {
   return `codiel: この run は Raguel の記録の形式が古い(raguelContract なし)ため、この版ではゲートを通せない。\`codiel-state stop --slug ${st.runId} --reason migrate\` で止めてから、\`/codiel:run ${st.intent}\` で同じ intent の新しい try を始める。`
 }
 
+// workflow フェーズの開始の連続性。直前のゲートの後のコミットは、discuss の文書と intent 文書
+// だけを許す。discuss の文書は直前のゲートの後に必ずコミットされ、intent 文書は discuss の中で
+// 原文が書き足されうる。引き継いだコードの評価(carry-over)の後に、ほかの変更を紛れ込ませない
+function workflowStartProblem(
+  root: string,
+  st: RunState,
+  passedHead: string,
+  head: string
+): string | null {
+  if (!isAncestor(root, passedHead, head))
+    return `直前のゲートを通した HEAD(${passedHead})が、今の HEAD(${head})の祖先ではありません`
+  let runsDir: string
+  try {
+    runsDir = readCodielConfig(findMainRoot(root)).runsDir
+  } catch (e) {
+    return `.codiel/config.json を読めません: ${(e as Error).message}`
+  }
+  const allowed = new Set([
+    path.posix.join(runsDir, st.runId, "agenda.md"),
+    path.posix.join(runsDir, st.runId, "discussion.md"),
+    st.intent
+  ])
+  const changed = changedPathsSince(root, passedHead)
+  if (!changed)
+    return `直前のゲートの後の変更を読めません(git diff ${passedHead} HEAD が失敗した)`
+  const extra = changed.filter((p) => !allowed.has(p))
+  return extra.length === 0
+    ? null
+    : `直前のゲートの後に、discuss の文書と intent 文書のほかのファイルのコミットがある(${passedHead}..${head}: ${extra.join(", ")})`
+}
+
 // フェーズの間の連続性(Raguel 設計書 §6.13.3 の start-phase)。phase より前でゲート付きフェーズを
 // 持つ最も近いステージの、passedHead を持つフェーズと照らす。持つフェーズが無ければ照らさない
 // (skip-phase で通したフェーズは passedHead を持たない)。外れたら理由の文を返す。
@@ -767,11 +833,17 @@ function continuityProblem(
   for (let i = stageIdx - 1; i >= 0; i--) {
     const gated = STAGES[i].filter((p) => GATED.has(p))
     if (gated.length === 0) continue
+    // init がモードに合わないために SKIPPED で通したステージは、照らす相手にしない
+    if (gated.every((p) => isModeSkipped(st, p))) continue
     const found = gated.flatMap((p) => {
       const h = st.phases[p].passedHead
       return h ? [{ phase: p, passedHead: h }] : []
     })
+    // workflow の開始は、passedHead を持つ最も近いゲートまで遡って照らす(try-1 は intent)
+    if (found.length === 0 && phase === "workflow") continue
     if (found.length === 0) return null
+    if (phase === "workflow")
+      return workflowStartProblem(root, st, found[0].passedHead, head)
     const names = found.map((c) => c.phase).join("・")
     if (found.some((c) => CODE_PHASES.has(c.phase))) {
       const { passedHead } = found[0]
@@ -907,6 +979,13 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         ? oneOf(flags, "domain-mode", ["mapped", "unscoped"] as const)
         : undefined
     const latest = latestTry(root, slug)
+    // --mode を省いた try-2 以降は、前の try の進め方を引き継ぐ
+    const mode: RunMode =
+      "mode" in flags
+        ? oneOf(flags, "mode", ["standard", "workflow"] as const)
+        : latest
+          ? modeOf(latest.state)
+          : "standard"
     if (latest && !TERMINAL.has(latest.state.status))
       fail(
         isLegacy(latest.state)
@@ -980,15 +1059,20 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       )
     const dir = path.join(runDir(root, slug), `try-${tryN}`)
     fs.mkdirSync(path.join(dir, "reports"), { recursive: true })
-    const state = newState(slug, tryN, {
-      issue: "issue" in flags ? Number(flags.issue) : null,
-      intent,
-      branch: bools.has("intent-only") ? null : `codiel/${slug}`,
-      integration,
-      scale,
-      imageUpload: upload,
-      knowledgeTarget
-    })
+    const state = newState(
+      slug,
+      tryN,
+      {
+        issue: "issue" in flags ? Number(flags.issue) : null,
+        intent,
+        branch: bools.has("intent-only") ? null : `codiel/${slug}`,
+        integration,
+        scale,
+        imageUpload: upload,
+        knowledgeTarget
+      },
+      mode
+    )
     if (baseBranch) state.baseBranch = baseBranch
     // try-1 には引き継ぐコードが無いので、carry-over を通した扱いにする
     if (tryN === 1)
@@ -1456,7 +1540,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       if (
         name !== "intent" &&
         ph.status !== "pending" &&
-        !(name === "carry-over" && ph.verdict === "SKIPPED")
+        !(name === "carry-over" && ph.verdict === "SKIPPED") &&
+        !isModeSkipped(st, name)
       )
         fail(`フェーズ ${name} が pending ではありません(${ph.status})`)
     st.status = "completed"

@@ -56,6 +56,7 @@ var STAGES = [
   ["intent"],
   ["carry-over"],
   ["discuss"],
+  ["workflow"],
   ["design"],
   ["test-spec", "dev-plan"],
   ["test-code"],
@@ -85,6 +86,14 @@ function readState(p) {
       ...rest
     };
   }
+  if (st.version === 2 && st.phases && !("workflow" in st.phases))
+    st.phases.workflow = {
+      status: "passed",
+      attempts: 0,
+      evaluationId: null,
+      verdict: "SKIPPED",
+      note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    };
   return st;
 }
 function runDir(root, slug) {

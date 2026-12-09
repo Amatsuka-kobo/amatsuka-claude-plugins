@@ -30,6 +30,7 @@ description: Codiel の run で、オーケストレーターが各フェーズ�
 |---|---|---|---|
 | intent | `mcp__plugin_codiel_raguel__evaluate_decision` | `intent` | 判断文(`decision`)。検討した代替案と切り戻し計画があれば `optionsConsidered`・`rollbackPlan` にも入れる |
 | carry-over | `mcp__plugin_codiel_raguel__evaluate_code` | `carry-over` | `baseRef`: carry-over の `startHead`(ベースブランチとの分岐点) |
+| workflow | `mcp__plugin_codiel_raguel__evaluate_code` | `workflow` | `baseRef`: workflow の `startHead` |
 | design | `mcp__plugin_codiel_raguel__evaluate_design` | `design` | `paths: [<design.md のパス>]` |
 | test-spec | `mcp__plugin_codiel_raguel__evaluate_plan` | `test-spec` | `paths`: 作成・更新した `spec.md` と `cases.md`(dev-plan とは独立にゲートする) |
 | dev-plan | `mcp__plugin_codiel_raguel__evaluate_plan` | `dev-plan` | `paths: [<dev-plan.md のパス>]`(test-spec とは独立にゲートする) |
@@ -40,7 +41,7 @@ description: Codiel の run で、オーケストレーターが各フェーズ�
 | intent-sync | `mcp__plugin_codiel_raguel__evaluate_design` | `intent-sync` | `paths`: intent-sync で書き換えた intent と持続層のファイル(領域ファイルと、更新した設計資料。`docs/intents/design/<種別>.md` か、`basicDesignDir` 側の成果物のうち、編集したか新しく作った `.drawio`・`.html`・`.md`) |
 
 - `paths` はプロジェクトルート相対パス(1〜50件)とする。design は `design.md`、dev-plan は `dev-plan.md`、test-spec は `testsDir` 配下の `spec.md`・`cases.md`、intent-sync は書き換えた全ファイルを渡す。
-- code 系フェーズ(carry-over・test-code・implement・test-loop・fix-loop)では、変更が空や E2E レポートだけでも必ずそのフェーズの `startHead` を `baseRef` に渡し、`paths` は渡さない。fix-loop の回数と通過時点は `<plugin-root>/skills/orchestrating-runs/references/phase-fix-loop.md` に従う。
+- code 系フェーズ(carry-over・workflow・test-code・implement・test-loop・fix-loop)では、変更が空や E2E レポートだけでも必ずそのフェーズの `startHead` を `baseRef` に渡し、`paths` は渡さない。fix-loop の回数と通過時点は `<plugin-root>/skills/orchestrating-runs/references/phase-fix-loop.md` に従う。
 - discuss・pr・review・triage はゲート対象外である。test-spec と dev-plan で片方が `ASK`・`STOP` になったときは、`mark-ask` の前に `references/parallel-gates.md` を読んで従う。
 
 ## verdict 別ハンドリング

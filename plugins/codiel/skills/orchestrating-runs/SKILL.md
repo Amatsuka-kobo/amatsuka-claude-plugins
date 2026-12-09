@@ -92,10 +92,10 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
 ## 2. フェーズ進行表
 
-`STAGES` は次の14ステージである。`<n>` は try と test-loop の回、`<m>` はレビューの回(review が1、fix-loop の再レビューごとに +1)を表す。コミットは §2.1 に従う。
+`STAGES` は次の15ステージである。`<n>` は try と test-loop の回、`<m>` はレビューの回(review が1、fix-loop の再レビューごとに +1)を表す。コミットは §2.1 に従う。
 
 ```ts
-[["intent"], ["carry-over"], ["discuss"], ["design"], ["test-spec", "dev-plan"], ["test-code"], ["implement"],
+[["intent"], ["carry-over"], ["discuss"], ["workflow"], ["design"], ["test-spec", "dev-plan"], ["test-code"], ["implement"],
  ["test-loop"], ["intent-sync"], ["pr"], ["review"], ["fix-loop"], ["triage"], ["finalize"]]
 ```
 
@@ -104,6 +104,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [intent] | 本体(現状調査は読み取り単位): `capturing-intent` | ユーザー承認後に `pass-gate`(`evaluate_decision`) |
 | [carry-over] | 本体(所見修正は書く単位: `implementing` 修正モード): `references/phase-carry-over.md` | `pass-gate`(`evaluate_code`)。try-1 は `init` が `SKIPPED` にするため進めない |
 | [discuss] | 本体: `preparing-design-agendas` で `agenda.md` を作成後、`facilitating-design-discussions` で対話して `discussion.md` に記録 | `complete-phase`(ゲートなし) |
+| [workflow] | — | `init` が `SKIPPED` にするため進めない |
 | [design] | 本体: `writing-design-docs` | `design.md` 執筆後、`evaluate_design` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、新しい画面の名前を確定してから `pass-gate`(`evaluate_design`) |
 | [test-spec] | 同定は本体、執筆は仕様のディレクトリごとの書く単位: `writing-test-specs`・`references/phase-test-spec.md` | `pass-gate`(`evaluate_plan`。dev-plan と独立) |
 | [dev-plan] | 本体: `writing-dev-plans`・`references/phase-test-spec.md` | `pass-gate`(`evaluate_plan`。test-spec と独立) |

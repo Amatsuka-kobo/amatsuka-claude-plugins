@@ -32,7 +32,9 @@ test("init は slug から識別子を作り、version 2 の state を書く", (
   expect(Object.keys(st.phases)).toStrictEqual([
     "intent",
     "carry-over",
-    ...UNTIL_FINALIZE.slice(1),
+    "discuss",
+    "workflow",
+    ...UNTIL_FINALIZE.slice(2),
     "finalize"
   ])
   expect(st.phases.intent.status).toBe("pending")

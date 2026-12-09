@@ -131,6 +131,8 @@ const PHASE_SCOPE: Record<GatedPhase, string> = {
   intent: "This phase records the intent of the whole change.",
   "carry-over":
     "This phase evaluates the whole diff of the run branch. The diff was carried over from an earlier try and may contain both test code and product code.",
+  workflow:
+    "This phase evaluates the whole diff of the parent branch after every sub-intent was merged into it. Each sub-intent was already designed, tested and reviewed on its own branch, so judge how the merged parts fit together and whether merge conflicts were resolved correctly.",
   design: "This phase designs the whole change.",
   "dev-plan":
     "This phase plans the implementation steps of product code. Test specifications and test code are produced in the separate test-spec and test-code phases, not in this plan.",

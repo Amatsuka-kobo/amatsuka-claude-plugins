@@ -174,6 +174,7 @@ export function latestState(root: string, slug: string) {
 
 export const CODE_PHASES = [
   "carry-over",
+  "workflow",
   "test-code",
   "implement",
   "test-loop",
