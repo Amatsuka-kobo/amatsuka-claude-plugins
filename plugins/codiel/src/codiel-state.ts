@@ -112,7 +112,7 @@ export interface RunState {
   // fix-loop でテストの保護を外す間だけ真(設計書 §6.13.6)。clear-test-edit でキーごと消す
   testEdit?: boolean
   // Workflow モードの親 run が進めるサブ intent。mode が workflow の state だけが持つ
-  subs?: { slug: string }[]
+  subs?: SubEntry[]
   // 動いている委譲の待ち。stop-guard は 1 件以上あると止めずに通す。version は 2 のまま据え置く
   waits?: Wait[]
   // Raguel の記録の形式(Raguel 設計書 §6.13.3)。init が 2 を記録する。
@@ -120,7 +120,45 @@ export interface RunState {
   raguelContract?: 2
 }
 
-export type RunMode = "standard" | "workflow"
+export type RunMode = "standard" | "workflow" | "sub"
+
+// Workflow モードの親 run が進めるサブ intent の 1 件(進みの表の要素)。
+// サブの state から読めない値だけを置く。次の工程は subs コマンドがサブの state から導く
+export interface SubEntry {
+  // 登録順の番号(1 始まり)
+  k: number
+  slug: string
+  // サブ intent 文書の repoRoot 相対パス
+  intent: string
+  issue: number | null
+  scale: "standard" | "light"
+  depends: string[]
+  // repoRoot 相対の worktree のパス。作るまで持たない
+  worktree?: string
+  branch: string
+  // worktree を作った時点の親ブランチの HEAD
+  base?: string
+  raguelRunId: string
+  merged: boolean
+  // レビューと修正の、次に始めるラウンドの番号(1 始まり)
+  round: number
+  // failed が続けて返った回数
+  failures: number
+  delegation?: unknown
+  // 人に聞く問い。Workflow が戻った後に書き、人が答えたら消す
+  ask?: unknown
+  // 人の答えか、落ちたテストの出力のファイルのパス
+  ruling?: string
+  // 進みの表に反映し終えた、最後の Workflow の待ちの id
+  appliedWait?: string
+}
+
+export type SubStage =
+  | "implement"
+  | "review-fix"
+  | "merge"
+  | "merged"
+  | "broken"
 
 export type StepStatus =
   | "pending"
@@ -204,7 +242,17 @@ const LIGHT_ONLY_SKIPPABLE = new Set(["discuss", "design"])
 // Workflow モードの親 run は design から implement までをサブ intent に任せる
 const MODE_SKIPPED: Record<RunMode, string[]> = {
   standard: ["workflow"],
-  workflow: ["design", "test-spec", "dev-plan", "test-code", "implement"]
+  workflow: ["design", "test-spec", "dev-plan", "test-code", "implement"],
+  // サブの state は、親 run が受け持つフェーズを持たない
+  sub: [
+    "intent",
+    "carry-over",
+    "discuss",
+    "workflow",
+    "intent-sync",
+    "triage",
+    "finalize"
+  ]
 }
 const modeOf = (st: RunState): RunMode => st.mode ?? "standard"
 // init がモードに合わないために SKIPPED で通したフェーズか
@@ -234,8 +282,28 @@ const BOOL_FLAGS = [
   "human-approved",
   "intent-only",
   "final",
-  "abandon-waits"
+  "abandon-waits",
+  "merged"
 ]
+
+// --sub を付けて、サブの state に対して呼べるコマンド
+const SUB_COMMANDS = new Set([
+  "get",
+  "start-phase",
+  "skip-phase",
+  "complete-phase",
+  "pass-gate",
+  "mark-ask",
+  "resume",
+  "set-domain",
+  "clear-domain",
+  "step-add",
+  "step-update",
+  "waves",
+  "record-attempt",
+  "set-test-edit",
+  "clear-test-edit"
+])
 
 // 触るとそのステップだけの serial グループになる lockfile(計画書 §6.3)。
 // ファイル名(最後のセグメント)の完全一致で判定し、置き場のディレクトリは問わない。
@@ -808,7 +876,8 @@ function workflowStartProblem(
   const allowed = new Set([
     path.posix.join(runsDir, st.runId, "agenda.md"),
     path.posix.join(runsDir, st.runId, "discussion.md"),
-    st.intent
+    st.intent,
+    ...(st.subs ?? []).map((sub) => sub.intent)
   ])
   const changed = changedPathsSince(root, passedHead)
   if (!changed)
@@ -901,6 +970,104 @@ function loadRun(
   return latest
 }
 
+// サブの state のディレクトリ。親の try のディレクトリの subs/<サブ slug>
+function subDir(parent: LatestTry, sub: string): string {
+  return path.join(path.dirname(parent.statePath), "subs", sub)
+}
+
+// サブの state を読む。run の設定の項目は、読むたびに親の state の値を使う。
+// 親の設定を途中で変えても、サブに同じ値を当てるためである
+export function readSubState(parent: LatestTry, sub: string): RunState {
+  const st = readState(path.join(subDir(parent, sub), "state.json"))
+  st.integration = parent.state.integration
+  st.imageUpload = parent.state.imageUpload
+  st.knowledgeTarget = parent.state.knowledgeTarget
+  if (parent.state.domainMode) st.domainMode = parent.state.domainMode
+  else delete st.domainMode
+  return st
+}
+
+// --sub の対象。latest はサブの state、gitRoot はサブの worktree の絶対パス
+interface SubTarget {
+  parent: LatestTry
+  entry: SubEntry
+  latest: LatestTry
+  gitRoot: string
+}
+
+// 進みの表から --sub のサブを引く。Workflow モードの親 run でなければ失敗する
+function findSub(parent: LatestTry, sub: string | undefined): SubEntry {
+  if (!sub) return fail("--sub が必要です")
+  if (!SLUG_RE.test(sub) || sub.length > SLUG_MAX)
+    return fail(`不正な --sub: ${sub}`)
+  if (modeOf(parent.state) !== "workflow")
+    return fail(
+      `--sub は mode が workflow の run でだけ使えます(mode: ${modeOf(parent.state)})`
+    )
+  const entry = (parent.state.subs ?? []).find((e) => e.slug === sub)
+  if (!entry) return fail(`サブ intent が登録されていません: ${sub}`)
+  return entry
+}
+
+function resolveSub(root: string, flags: Record<string, string>): SubTarget {
+  const parent = loadRun(root, flags)
+  const entry = findSub(parent, flags.sub)
+  if (entry.merged)
+    fail(`サブ intent ${entry.slug} はマージ済みで、state を持ちません`)
+  if (!entry.worktree)
+    fail(
+      `サブ intent ${entry.slug} の worktree が記録されていません。sub-update --worktree で記録してください`
+    )
+  const statePath = path.join(subDir(parent, entry.slug), "state.json")
+  let state: RunState
+  try {
+    state = readSubState(parent, entry.slug)
+  } catch (e) {
+    return fail(
+      `サブの state を読めません: ${statePath}(${(e as Error).message})`
+    )
+  }
+  return {
+    parent,
+    entry,
+    latest: { tryN: parent.tryN, statePath, state },
+    gitRoot: path.join(root, entry.worktree as string)
+  }
+}
+
+// サブの state から、次に行う工程を導く
+function subStageOf(
+  parent: LatestTry,
+  entry: SubEntry
+): {
+  stage: SubStage
+  awaiting: boolean
+} {
+  if (entry.merged) return { stage: "merged", awaiting: false }
+  let st: RunState
+  try {
+    st = readSubState(parent, entry.slug)
+    if (!st.phases?.pr || !st.phases["fix-loop"]) throw new Error("phases")
+  } catch {
+    return { stage: "broken", awaiting: false }
+  }
+  const awaiting = Object.values(st.phases).some(
+    (ph) => ph.status === "awaiting_human"
+  )
+  if (st.phases.pr.status !== "passed") return { stage: "implement", awaiting }
+  return {
+    stage: st.phases["fix-loop"].status === "passed" ? "merge" : "review-fix",
+    awaiting
+  }
+}
+
+// 次に sub-reset を呼んだときの番号。archive/*.json の数の次
+function nextResetOf(parent: LatestTry, sub: string): number {
+  const dir = path.join(subDir(parent, sub), "archive")
+  if (!fs.existsSync(dir)) return 1
+  return fs.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f)).length + 1
+}
+
 // 待ちの報告のファイル。try のディレクトリの waits/<id>.md
 function waitReport(latest: LatestTry, id: string): string {
   return path.join(path.dirname(latest.statePath), "waits", `${id}.md`)
@@ -948,6 +1115,14 @@ function requireStepFile(
 export function main(argv: string[], root: string = process.cwd()): undefined {
   const { pos, flags, bools } = parseArgs(argv)
   const cmd = pos[0]
+  // --sub を付けたコマンドは、サブの state を読み書きし、git はサブの worktree で呼ぶ
+  if ("sub" in flags && !SUB_COMMANDS.has(cmd) && !cmd.startsWith("sub"))
+    fail(`${cmd} は --sub を受けません`)
+  const subTarget =
+    "sub" in flags && SUB_COMMANDS.has(cmd) ? resolveSub(root, flags) : null
+  const gitRoot = subTarget ? subTarget.gitRoot : root
+  const load = (allowLegacy = false): LatestTry =>
+    subTarget ? subTarget.latest : loadRun(root, flags, allowLegacy)
 
   if (cmd === "init") {
     const slug = flags.slug
@@ -993,6 +1168,9 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         : latest
           ? modeOf(latest.state)
           : "standard"
+    // Workflow モードの親 run は discuss を必ず行うので、軽量にできない
+    if (mode === "workflow" && scale === "light")
+      fail("--mode workflow の run は --scale standard で作ってください")
     if (latest && !TERMINAL.has(latest.state.status))
       fail(
         isLegacy(latest.state)
@@ -1041,6 +1219,11 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
           latest.state.raguelRunId,
           carryOver?.status === "passed" ? carryOver.evaluationId : null
         )
+        // サブ intent のゲートの STOP も、人の承認の後にだけ次の try を作る
+        for (const sub of latest.state.subs ?? [])
+          stops.push(
+            ...unresolvedStops(raguelStore(root), sub.raguelRunId, null)
+          )
       } catch (e) {
         fail(`Raguel の記録を読めません: ${(e as Error).message}`)
       }
@@ -1094,6 +1277,197 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok({ statePath: p, state })
   }
 
+  // Workflow モードの親 run にサブ intent を登録し、サブの state を作る。
+  // discuss の後、workflow フェーズを始める前に、依存先から順に呼ぶ
+  if (cmd === "sub-add") {
+    const parent = loadRun(root, flags)
+    const pst = parent.state
+    if (modeOf(pst) !== "workflow")
+      fail(
+        `sub-add は mode が workflow の run でだけ使えます(mode: ${modeOf(pst)})`
+      )
+    if (pst.phases.workflow.status !== "pending")
+      fail(
+        `sub-add は workflow フェーズを始める前にだけ使えます(workflow: ${pst.phases.workflow.status})`
+      )
+    const sub = flags.sub
+    if (!sub) fail("--sub が必要です")
+    if (!SLUG_RE.test(sub) || sub.length > SLUG_MAX)
+      fail(
+        `不正な --sub: ${sub}。英小文字と数字をハイフンでつないだ ${SLUG_MAX} 文字以内にしてください`
+      )
+    const subs = pst.subs ?? []
+    if (subs.some((e) => e.slug === sub))
+      fail(`サブ intent は登録済みです: ${sub}`)
+    const rawIntent = flags.intent
+    if (!rawIntent) fail("--intent が必要です")
+    const intent = path.posix.normalize(rawIntent.replaceAll("\\", "/"))
+    if (!INTENT_PATH_RE.test(intent))
+      fail(
+        `--intent には docs/intents/ 直下の .md を repoRoot 相対で渡してください: ${rawIntent}`
+      )
+    if ("issue" in flags && !/^[1-9]\d*$/.test(flags.issue ?? ""))
+      fail(`不正な --issue: ${flags.issue}`)
+    const scale = oneOf(flags, "scale", ["standard", "light"] as const)
+    const depends = (flags.depends ?? "")
+      .split(",")
+      .map((d) => d.trim())
+      .filter((d) => d !== "")
+    // 依存先は登録済みのサブに限る。依存先から順に登録させるので、循環は作れない
+    for (const d of depends)
+      if (!subs.some((e) => e.slug === d))
+        fail(
+          `--depends のサブ intent が登録されていません: ${d}。依存先から順に sub-add してください`
+        )
+    const k = subs.length + 1
+    const entry: SubEntry = {
+      k,
+      slug: sub,
+      intent,
+      issue: "issue" in flags ? Number(flags.issue) : null,
+      scale,
+      depends,
+      branch: `codiel/${pst.runId}--${sub}-try-${parent.tryN}`,
+      raguelRunId: `${pst.runId}-try-${parent.tryN}-s${k}`,
+      merged: bools.has("merged"),
+      round: 1,
+      failures: 0
+    }
+    let subStatePath: string | null = null
+    // 前の try でマージ済みのサブは、済んだものとして登録するだけで、state を作らない
+    if (!entry.merged) {
+      const st = newState(
+        pst.runId,
+        parent.tryN,
+        {
+          issue: entry.issue,
+          intent,
+          branch: entry.branch,
+          integration: pst.integration,
+          scale,
+          imageUpload: pst.imageUpload,
+          knowledgeTarget: pst.knowledgeTarget
+        },
+        "sub"
+      )
+      st.raguelRunId = entry.raguelRunId
+      // サブ PR の base と、レビューの差分の範囲の起点
+      st.baseBranch = `codiel/${pst.runId}`
+      if (scale === "light")
+        Object.assign(st.phases.design, {
+          status: "passed",
+          verdict: "SKIPPED",
+          note: "scale: light"
+        })
+      const dir = subDir(parent, sub)
+      fs.mkdirSync(path.join(dir, "reports"), { recursive: true })
+      subStatePath = path.join(dir, "state.json")
+      writeState(subStatePath, st)
+    }
+    pst.subs = [...subs, entry]
+    writeState(parent.statePath, pst)
+    return ok({ statePath: parent.statePath, subStatePath, sub: entry })
+  }
+
+  // 進みの表の 1 件を書き換える。渡したフラグは 1 回の書き込みでまとめて反映する
+  if (cmd === "sub-update") {
+    const parent = loadRun(root, flags)
+    const entry = findSub(parent, flags.sub)
+    if (bools.has("merged")) entry.merged = true
+    if ("worktree" in flags) {
+      const wt = normalizeRel(flags.worktree ?? "")
+      if (wt !== `.codiel/worktrees/${parent.state.runId}/${entry.slug}`)
+        fail(
+          `--worktree は .codiel/worktrees/${parent.state.runId}/${entry.slug} にしてください: ${flags.worktree}`
+        )
+      entry.worktree = wt
+    }
+    if ("branch" in flags) {
+      const prefix = `codiel/${parent.state.runId}--${entry.slug}-try-${parent.tryN}`
+      if (!new RegExp(`^${prefix}(-r[1-9]\\d*)?$`).test(flags.branch ?? ""))
+        fail(
+          `--branch は ${prefix} か、その末尾に -r<番号> を付けた名前にしてください: ${flags.branch}`
+        )
+      entry.branch = flags.branch
+    }
+    if ("base" in flags) {
+      if (!flags.base) fail("--base が空です")
+      entry.base = flags.base
+    }
+    for (const name of ["round", "failures"] as const)
+      if (name in flags) {
+        const min = name === "round" ? 1 : 0
+        if (!/^\d+$/.test(flags[name] ?? "") || Number(flags[name]) < min)
+          fail(`不正な --${name}: ${flags[name]}`)
+        entry[name] = Number(flags[name])
+      }
+    for (const name of ["delegation", "ask"] as const)
+      if (name in flags) {
+        if (!flags[name]) {
+          delete entry[name]
+          continue
+        }
+        try {
+          entry[name] = JSON.parse(flags[name])
+        } catch {
+          fail(`--${name} が JSON ではありません: ${flags[name]}`)
+        }
+      }
+    if ("ruling" in flags) {
+      if (flags.ruling) entry.ruling = flags.ruling
+      else delete entry.ruling
+    }
+    if ("applied-wait" in flags) {
+      if (!flags["applied-wait"]) fail("--applied-wait が空です")
+      entry.appliedWait = flags["applied-wait"]
+    }
+    writeState(parent.statePath, parent.state)
+    return ok({ statePath: parent.statePath, sub: entry })
+  }
+
+  // 進みの表と、サブの state から導いた次の工程を返す。--try で前の try の表を読める
+  if (cmd === "subs") {
+    let parent = loadRun(root, flags)
+    if ("try" in flags) {
+      if (!/^[1-9]\d*$/.test(flags.try ?? ""))
+        fail(`不正な --try: ${flags.try}`)
+      const statePath = path.join(
+        runDir(root, flags.slug),
+        `try-${flags.try}`,
+        "state.json"
+      )
+      if (!fs.existsSync(statePath)) fail(`try がありません: ${statePath}`)
+      parent = {
+        tryN: Number(flags.try),
+        statePath,
+        state: readState(statePath)
+      }
+    }
+    const entries = parent.state.subs ?? []
+    const stages = new Map(
+      entries.map((e) => [e.slug, subStageOf(parent, e)] as const)
+    )
+    const subs = entries.map((e) => {
+      const { stage, awaiting } = stages.get(e.slug) as {
+        stage: SubStage
+        awaiting: boolean
+      }
+      const needsHuman = e.ask !== undefined || awaiting
+      const depsMerged = e.depends.every(
+        (d) => stages.get(d)?.stage === "merged"
+      )
+      return {
+        ...e,
+        stage,
+        needsHuman,
+        ready:
+          depsMerged && !needsHuman && stage !== "merged" && stage !== "broken",
+        nextReset: e.merged ? null : nextResetOf(parent, e.slug)
+      }
+    })
+    return ok({ statePath: parent.statePath, mode: modeOf(parent.state), subs })
+  }
+
   if (cmd === "get") {
     if (bools.has("active")) {
       const runs: { statePath: string; state: RunState }[] = []
@@ -1108,12 +1482,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       }
       return ok({ runs })
     }
-    const latest = loadRun(root, flags, true)
+    const latest = load(true)
     return ok({ statePath: latest.statePath, state: latest.state })
   }
 
   if (cmd === "stop") {
-    const latest = loadRun(root, flags, true)
+    const latest = load(true)
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
     const waits = latest.state.waits ?? []
@@ -1131,7 +1505,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   if (cmd === "start-phase") {
     const phase = pos[1]
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
-    const latest = loadRun(root, flags)
+    const latest = load()
     const st = latest.state
     if (st.status !== "active")
       fail(`run が active ではありません(${st.status})。resume してください`)
@@ -1169,12 +1543,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         )
       st.phases[phase].startHead = base as string
     } else if (CODE_PHASES.has(phase) && !st.phases[phase].startHead) {
-      const head = gitHead(root)
+      const head = gitHead(gitRoot)
       if (!head)
         fail(
-          `フェーズ ${phase} の開始の HEAD を読めません(git rev-parse HEAD が失敗した): ${root}`
+          `フェーズ ${phase} の開始の HEAD を読めません(git rev-parse HEAD が失敗した): ${gitRoot}`
         )
-      const problem = continuityProblem(root, st, phase, head as string)
+      const problem = continuityProblem(gitRoot, st, phase, head as string)
       if (problem) fail(problem)
       st.phases[phase].startHead = head as string
     }
@@ -1192,7 +1566,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         `${phase} はスキップできません(skip-phase は discuss・design・fix-loop のみ対応)`
       )
     if (!flags.reason) fail("--reason が必要です")
-    const latest = loadRun(root, flags)
+    const latest = load()
     const st = latest.state
     if (st.status !== "active")
       fail(`run が active ではありません(${st.status})。resume してください`)
@@ -1227,7 +1601,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const phase = pos[1]
     if (!GATED.has(phase))
       fail(`${phase} はゲート対象フェーズではありません(complete-phase を使用)`)
-    const latest = loadRun(root, flags)
+    const latest = load()
     if (latest.state.raguelContract !== 2)
       fail(oldContractMessage(latest.state))
     const ph = latest.state.phases[phase]
@@ -1285,14 +1659,21 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     try {
       problem = checkGate({
         store: raguelStore(root),
-        root,
+        root: gitRoot,
         runId: latest.state.raguelRunId,
         phase,
         evaluationId: flags["evaluation-id"],
         verdict: flags.verdict,
         humanApproved,
         startHead: ph.startHead,
-        runDocsDir: path.posix.join(dirs.runsDir, latest.state.runId),
+        // サブの文書は、親の run の文書の置き場の下の <サブ slug>/ に置く
+        runDocsDir: subTarget
+          ? path.posix.join(
+              dirs.runsDir,
+              latest.state.runId,
+              subTarget.entry.slug
+            )
+          : path.posix.join(dirs.runsDir, latest.state.runId),
         testsDir: dirs.testsDir
       })
     } catch (e) {
@@ -1308,13 +1689,13 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         const stopHead = stopRow
           ? readVerdictRecord(stopRow.casePath)?.subject?.head
           : undefined
-        const head = gitHead(root)
+        const head = gitHead(gitRoot)
         const advanced =
           !!stopHead &&
           !!head &&
           stopHead !== head &&
-          isAncestor(root, stopHead, head) &&
-          (changedPathsSince(root, stopHead) ?? []).length > 0
+          isAncestor(gitRoot, stopHead, head) &&
+          (changedPathsSince(gitRoot, stopHead) ?? []).length > 0
         if (!advanced)
           problem = `STOP の評価(${stopRow?.evaluationId})の後に HEAD が進んでいません(評価した HEAD: ${stopHead ?? "記録なし"})。所見を直してコミットしてから評価し直してください`
       } catch (e) {
@@ -1328,7 +1709,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (humanApproved) ph.humanApproved = true
     // 監査で追えるよう、STOP を受けた評価を note に残す
     if (resubmitAfterStop && stopIds.length > 0) ph.note = resubmitNote(stopIds)
-    const passedHead = gitHead(root)
+    const passedHead = gitHead(gitRoot)
     if (passedHead) ph.passedHead = passedHead
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })
@@ -1339,7 +1720,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
     if (GATED.has(phase))
       fail(`${phase} はゲート対象フェーズです(pass-gate を使用)`)
-    const latest = loadRun(root, flags)
+    const latest = load()
     const ph = latest.state.phases[phase]
     if (ph.status !== "in_progress")
       fail(`フェーズ ${phase} は in_progress ではありません(${ph.status})`)
@@ -1366,7 +1747,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         : "raguel"
     const verdict =
       "verdict" in flags ? oneOf(flags, "verdict", VERDICTS) : "ASK"
-    const latest = loadRun(root, flags)
+    const latest = load()
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
     const ph = latest.state.phases[phase]
@@ -1415,7 +1796,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   }
 
   if (cmd === "resume") {
-    const latest = loadRun(root, flags)
+    const latest = load()
     if (latest.state.status !== "awaiting_human")
       fail(`awaiting_human ではありません(${latest.state.status})`)
     latest.state.status = "active"
@@ -1431,7 +1812,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const domain = (raw ?? "").trim()
     if (domain === "")
       fail("--domain に空文字列は指定できません(解除は clear-domain を使用)")
-    const latest = loadRun(root, flags)
+    const latest = load()
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
     latest.state.domain = domain
@@ -1442,7 +1823,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   // clear-domain は状態を問わず通す。委譲中に run が awaiting_human へ落ちても
   // 解除できないと、古い domain が残ったまま書き込み境界が効き続けるため。
   if (cmd === "clear-domain") {
-    const latest = loadRun(root, flags)
+    const latest = load()
     latest.state.domain = null
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })
@@ -1458,7 +1839,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       )
     const purpose = (flags.purpose ?? "").trim()
     if (purpose === "") fail("--purpose が必要です")
-    const latest = loadRun(root, flags)
+    const latest = load()
     const st = latest.state
     if (TERMINAL.has(st.status)) fail(`すでに終端状態です: ${st.status}`)
     if ((st.waits ?? []).some((w) => w.id === id))
@@ -1484,7 +1865,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const id = flags.id
     if (!id) fail("--id が必要です")
     if (!SLUG_RE.test(id)) fail(`不正な --id: ${id}`)
-    const latest = loadRun(root, flags)
+    const latest = load()
     const st = latest.state
     const waits = st.waits ?? []
     if (!waits.some((w) => w.id === id)) fail(`待ち ${id} はありません`)
@@ -1499,7 +1880,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
 
   // wait-clear は状態を問わず通す(clear-domain と同じ)。消した待ちを出力する
   if (cmd === "wait-clear") {
-    const latest = loadRun(root, flags)
+    const latest = load()
     const cleared = latest.state.waits ?? []
     latest.state.waits = []
     writeState(latest.statePath, latest.state)
@@ -1511,7 +1892,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   if (cmd === "set-integration") {
     const integration = oneOf(flags, "integration", INTEGRATIONS)
     const upload = imageUpload(flags, integration)
-    const latest = loadRun(root, flags)
+    const latest = load()
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
     latest.state.integration = integration
@@ -1523,7 +1904,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   if (cmd === "record-attempt") {
     const phase = pos[1]
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
-    const latest = loadRun(root, flags)
+    const latest = load()
     // 回数を数えるだけで、上限は持たない。1.0.x の state に残る limits も読まない
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
@@ -1537,7 +1918,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   // outcome の自動同期は PR も run ブランチも無い run を扱わないので、
   // awaiting_outcome を経ずに completed にする。
   if (cmd === "close") {
-    const latest = loadRun(root, flags)
+    const latest = load()
     const st = latest.state
     if (TERMINAL.has(st.status)) fail(`すでに終端状態です: ${st.status}`)
     if (st.branch !== null)
@@ -1562,7 +1943,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   }
 
   if (cmd === "finalize") {
-    const latest = loadRun(root, flags)
+    const latest = load()
     for (const [name, ph] of Object.entries(latest.state.phases)) {
       if (name === "finalize") continue
       if (ph.status !== "passed")
@@ -1575,7 +1956,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   }
 
   if (cmd === "record-outcome") {
-    const latest = loadRun(root, flags, true)
+    const latest = load(true)
     const outcome = flags.outcome
     if (!["approved", "rejected", "incident"].includes(outcome))
       fail(`不正な outcome: ${outcome}`)
@@ -1634,7 +2015,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       domain = (flags.domain ?? "").trim()
       if (domain === "") fail("--domain に空文字列は指定できません")
     }
-    const latest = loadRun(root, flags)
+    const latest = load()
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
     const table = stepTable(latest.state, kind)
@@ -1666,7 +2047,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const id = flags.id
     if (!id) fail("--id が必要です")
     const to = oneOf(flags, "status", STEP_STATUSES)
-    const latest = loadRun(root, flags)
+    const latest = load()
     const st = latest.state
     if (TERMINAL.has(st.status)) fail(`すでに終端状態です: ${st.status}`)
     const step = stepTable(st, kind)[id]
@@ -1760,7 +2141,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   // (設計書 §6.6.2)。testCode.units と testLoop.units は対象外(仕様のディレクトリの
   // 同時実行は spec.md の parallel で決まる)。
   if (cmd === "waves") {
-    const latest = loadRun(root, flags)
+    const latest = load()
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
     const steps = latest.state.implement?.steps ?? {}
@@ -1808,7 +2189,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
 
   // fix-loop でテストの保護を外す(設計書 §6.13.6)。所見がテストに向くと確かめたときだけ使う
   if (cmd === "set-test-edit") {
-    const latest = loadRun(root, flags)
+    const latest = load()
     const st = latest.state
     if (TERMINAL.has(st.status)) fail(`すでに終端状態です: ${st.status}`)
     const fixLoop = st.phases["fix-loop"].status
@@ -1823,7 +2204,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
 
   // clear-test-edit は状態を問わず通す。保護を外したまま残さないため(clear-domain と同じ)
   if (cmd === "clear-test-edit") {
-    const latest = loadRun(root, flags)
+    const latest = load()
     delete latest.state.testEdit
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })

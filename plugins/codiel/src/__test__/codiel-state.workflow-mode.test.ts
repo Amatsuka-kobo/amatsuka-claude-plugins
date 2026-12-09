@@ -27,9 +27,19 @@ function workflowRun(): string {
   const root = tmpProject()
   expect(init(root, "demo", {}, ["--mode", "workflow"]).code).toBe(0)
   passThrough(root, "demo", ["intent", "discuss"])
-  editState(root, (st) => {
-    st.subs = [{ slug: "sub-a" }]
-  })
+  expect(
+    run(root, [
+      "sub-add",
+      "--slug",
+      "demo",
+      "--sub",
+      "sub-a",
+      "--intent",
+      "docs/intents/2026-09-27-sub-a.md",
+      "--scale",
+      "standard"
+    ]).code
+  ).toBe(0)
   return root
 }
 

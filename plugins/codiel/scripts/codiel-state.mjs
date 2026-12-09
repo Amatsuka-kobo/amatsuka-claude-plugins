@@ -378,7 +378,17 @@ var SKIPPABLE = /* @__PURE__ */ new Set(["discuss", "design", "fix-loop"]);
 var LIGHT_ONLY_SKIPPABLE = /* @__PURE__ */ new Set(["discuss", "design"]);
 var MODE_SKIPPED = {
   standard: ["workflow"],
-  workflow: ["design", "test-spec", "dev-plan", "test-code", "implement"]
+  workflow: ["design", "test-spec", "dev-plan", "test-code", "implement"],
+  // サブの state は、親 run が受け持つフェーズを持たない
+  sub: [
+    "intent",
+    "carry-over",
+    "discuss",
+    "workflow",
+    "intent-sync",
+    "triage",
+    "finalize"
+  ]
 };
 var modeOf = (st) => st.mode ?? "standard";
 var isModeSkipped = (st, name) => (
@@ -402,8 +412,26 @@ var BOOL_FLAGS = [
   "human-approved",
   "intent-only",
   "final",
-  "abandon-waits"
+  "abandon-waits",
+  "merged"
 ];
+var SUB_COMMANDS = /* @__PURE__ */ new Set([
+  "get",
+  "start-phase",
+  "skip-phase",
+  "complete-phase",
+  "pass-gate",
+  "mark-ask",
+  "resume",
+  "set-domain",
+  "clear-domain",
+  "step-add",
+  "step-update",
+  "waves",
+  "record-attempt",
+  "set-test-edit",
+  "clear-test-edit"
+]);
 var LOCKFILES = /* @__PURE__ */ new Set([
   "pnpm-lock.yaml",
   "package-lock.json",
@@ -801,7 +829,8 @@ function workflowStartProblem(root, st, passedHead, head) {
   const allowed = /* @__PURE__ */ new Set([
     path3.posix.join(runsDir, st.runId, "agenda.md"),
     path3.posix.join(runsDir, st.runId, "discussion.md"),
-    st.intent
+    st.intent,
+    ...(st.subs ?? []).map((sub) => sub.intent)
   ]);
   const changed = changedPathsSince(root, passedHead);
   if (!changed)
@@ -860,6 +889,78 @@ function loadRun(root, flags, allowLegacy = false) {
   if (isLegacy(latest.state) && !allowLegacy) fail(legacyMessage(latest.state));
   return latest;
 }
+function subDir(parent, sub) {
+  return path3.join(path3.dirname(parent.statePath), "subs", sub);
+}
+function readSubState(parent, sub) {
+  const st = readState(path3.join(subDir(parent, sub), "state.json"));
+  st.integration = parent.state.integration;
+  st.imageUpload = parent.state.imageUpload;
+  st.knowledgeTarget = parent.state.knowledgeTarget;
+  if (parent.state.domainMode) st.domainMode = parent.state.domainMode;
+  else delete st.domainMode;
+  return st;
+}
+function findSub(parent, sub) {
+  if (!sub) return fail("--sub \u304C\u5FC5\u8981\u3067\u3059");
+  if (!SLUG_RE.test(sub) || sub.length > SLUG_MAX)
+    return fail(`\u4E0D\u6B63\u306A --sub: ${sub}`);
+  if (modeOf(parent.state) !== "workflow")
+    return fail(
+      `--sub \u306F mode \u304C workflow \u306E run \u3067\u3060\u3051\u4F7F\u3048\u307E\u3059(mode: ${modeOf(parent.state)})`
+    );
+  const entry = (parent.state.subs ?? []).find((e) => e.slug === sub);
+  if (!entry) return fail(`\u30B5\u30D6 intent \u304C\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093: ${sub}`);
+  return entry;
+}
+function resolveSub(root, flags) {
+  const parent = loadRun(root, flags);
+  const entry = findSub(parent, flags.sub);
+  if (entry.merged)
+    fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u3067\u3001state \u3092\u6301\u3061\u307E\u305B\u3093`);
+  if (!entry.worktree)
+    fail(
+      `\u30B5\u30D6 intent ${entry.slug} \u306E worktree \u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002sub-update --worktree \u3067\u8A18\u9332\u3057\u3066\u304F\u3060\u3055\u3044`
+    );
+  const statePath = path3.join(subDir(parent, entry.slug), "state.json");
+  let state;
+  try {
+    state = readSubState(parent, entry.slug);
+  } catch (e) {
+    return fail(
+      `\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u307E\u305B\u3093: ${statePath}(${e.message})`
+    );
+  }
+  return {
+    parent,
+    entry,
+    latest: { tryN: parent.tryN, statePath, state },
+    gitRoot: path3.join(root, entry.worktree)
+  };
+}
+function subStageOf(parent, entry) {
+  if (entry.merged) return { stage: "merged", awaiting: false };
+  let st;
+  try {
+    st = readSubState(parent, entry.slug);
+    if (!st.phases?.pr || !st.phases["fix-loop"]) throw new Error("phases");
+  } catch {
+    return { stage: "broken", awaiting: false };
+  }
+  const awaiting = Object.values(st.phases).some(
+    (ph) => ph.status === "awaiting_human"
+  );
+  if (st.phases.pr.status !== "passed") return { stage: "implement", awaiting };
+  return {
+    stage: st.phases["fix-loop"].status === "passed" ? "merge" : "review-fix",
+    awaiting
+  };
+}
+function nextResetOf(parent, sub) {
+  const dir = path3.join(subDir(parent, sub), "archive");
+  if (!fs3.existsSync(dir)) return 1;
+  return fs3.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f)).length + 1;
+}
 function waitReport(latest, id) {
   return path3.join(path3.dirname(latest.statePath), "waits", `${id}.md`);
 }
@@ -885,6 +986,11 @@ function requireStepFile(root, latest, value, spec) {
 function main(argv, root = process.cwd()) {
   const { pos, flags, bools } = parseArgs(argv);
   const cmd = pos[0];
+  if ("sub" in flags && !SUB_COMMANDS.has(cmd) && !cmd.startsWith("sub"))
+    fail(`${cmd} \u306F --sub \u3092\u53D7\u3051\u307E\u305B\u3093`);
+  const subTarget = "sub" in flags && SUB_COMMANDS.has(cmd) ? resolveSub(root, flags) : null;
+  const gitRoot = subTarget ? subTarget.gitRoot : root;
+  const load = (allowLegacy = false) => subTarget ? subTarget.latest : loadRun(root, flags, allowLegacy);
   if (cmd === "init") {
     const slug = flags.slug;
     if (!slug) fail("--slug \u304C\u5FC5\u8981\u3067\u3059");
@@ -917,6 +1023,8 @@ function main(argv, root = process.cwd()) {
     const domainMode = "domain-mode" in flags ? oneOf(flags, "domain-mode", ["mapped", "unscoped"]) : void 0;
     const latest = latestTry(root, slug);
     const mode = "mode" in flags ? oneOf(flags, "mode", ["standard", "workflow"]) : latest ? modeOf(latest.state) : "standard";
+    if (mode === "workflow" && scale === "light")
+      fail("--mode workflow \u306E run \u306F --scale standard \u3067\u4F5C\u3063\u3066\u304F\u3060\u3055\u3044");
     if (latest && !TERMINAL.has(latest.state.status))
       fail(
         isLegacy(latest.state) ? legacyMessage(latest.state) : `\u672A\u5B8C\u4E86\u306E try \u304C\u3042\u308A\u307E\u3059: ${latest.statePath}(status: ${latest.state.status})\u3002resume \u3059\u308B\u304B stop \u3057\u3066\u304F\u3060\u3055\u3044`
@@ -945,6 +1053,10 @@ function main(argv, root = process.cwd()) {
           latest.state.raguelRunId,
           carryOver?.status === "passed" ? carryOver.evaluationId : null
         );
+        for (const sub of latest.state.subs ?? [])
+          stops.push(
+            ...unresolvedStops(raguelStore(root), sub.raguelRunId, null)
+          );
       } catch (e) {
         fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
       }
@@ -992,6 +1104,180 @@ function main(argv, root = process.cwd()) {
     writeState(p, state);
     return ok({ statePath: p, state });
   }
+  if (cmd === "sub-add") {
+    const parent = loadRun(root, flags);
+    const pst = parent.state;
+    if (modeOf(pst) !== "workflow")
+      fail(
+        `sub-add \u306F mode \u304C workflow \u306E run \u3067\u3060\u3051\u4F7F\u3048\u307E\u3059(mode: ${modeOf(pst)})`
+      );
+    if (pst.phases.workflow.status !== "pending")
+      fail(
+        `sub-add \u306F workflow \u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u308B\u524D\u306B\u3060\u3051\u4F7F\u3048\u307E\u3059(workflow: ${pst.phases.workflow.status})`
+      );
+    const sub = flags.sub;
+    if (!sub) fail("--sub \u304C\u5FC5\u8981\u3067\u3059");
+    if (!SLUG_RE.test(sub) || sub.length > SLUG_MAX)
+      fail(
+        `\u4E0D\u6B63\u306A --sub: ${sub}\u3002\u82F1\u5C0F\u6587\u5B57\u3068\u6570\u5B57\u3092\u30CF\u30A4\u30D5\u30F3\u3067\u3064\u306A\u3044\u3060 ${SLUG_MAX} \u6587\u5B57\u4EE5\u5185\u306B\u3057\u3066\u304F\u3060\u3055\u3044`
+      );
+    const subs = pst.subs ?? [];
+    if (subs.some((e) => e.slug === sub))
+      fail(`\u30B5\u30D6 intent \u306F\u767B\u9332\u6E08\u307F\u3067\u3059: ${sub}`);
+    const rawIntent = flags.intent;
+    if (!rawIntent) fail("--intent \u304C\u5FC5\u8981\u3067\u3059");
+    const intent = path3.posix.normalize(rawIntent.replaceAll("\\", "/"));
+    if (!INTENT_PATH_RE.test(intent))
+      fail(
+        `--intent \u306B\u306F docs/intents/ \u76F4\u4E0B\u306E .md \u3092 repoRoot \u76F8\u5BFE\u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${rawIntent}`
+      );
+    if ("issue" in flags && !/^[1-9]\d*$/.test(flags.issue ?? ""))
+      fail(`\u4E0D\u6B63\u306A --issue: ${flags.issue}`);
+    const scale = oneOf(flags, "scale", ["standard", "light"]);
+    const depends = (flags.depends ?? "").split(",").map((d) => d.trim()).filter((d) => d !== "");
+    for (const d of depends)
+      if (!subs.some((e) => e.slug === d))
+        fail(
+          `--depends \u306E\u30B5\u30D6 intent \u304C\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093: ${d}\u3002\u4F9D\u5B58\u5148\u304B\u3089\u9806\u306B sub-add \u3057\u3066\u304F\u3060\u3055\u3044`
+        );
+    const k = subs.length + 1;
+    const entry = {
+      k,
+      slug: sub,
+      intent,
+      issue: "issue" in flags ? Number(flags.issue) : null,
+      scale,
+      depends,
+      branch: `codiel/${pst.runId}--${sub}-try-${parent.tryN}`,
+      raguelRunId: `${pst.runId}-try-${parent.tryN}-s${k}`,
+      merged: bools.has("merged"),
+      round: 1,
+      failures: 0
+    };
+    let subStatePath = null;
+    if (!entry.merged) {
+      const st = newState(
+        pst.runId,
+        parent.tryN,
+        {
+          issue: entry.issue,
+          intent,
+          branch: entry.branch,
+          integration: pst.integration,
+          scale,
+          imageUpload: pst.imageUpload,
+          knowledgeTarget: pst.knowledgeTarget
+        },
+        "sub"
+      );
+      st.raguelRunId = entry.raguelRunId;
+      st.baseBranch = `codiel/${pst.runId}`;
+      if (scale === "light")
+        Object.assign(st.phases.design, {
+          status: "passed",
+          verdict: "SKIPPED",
+          note: "scale: light"
+        });
+      const dir = subDir(parent, sub);
+      fs3.mkdirSync(path3.join(dir, "reports"), { recursive: true });
+      subStatePath = path3.join(dir, "state.json");
+      writeState(subStatePath, st);
+    }
+    pst.subs = [...subs, entry];
+    writeState(parent.statePath, pst);
+    return ok({ statePath: parent.statePath, subStatePath, sub: entry });
+  }
+  if (cmd === "sub-update") {
+    const parent = loadRun(root, flags);
+    const entry = findSub(parent, flags.sub);
+    if (bools.has("merged")) entry.merged = true;
+    if ("worktree" in flags) {
+      const wt = normalizeRel(flags.worktree ?? "");
+      if (wt !== `.codiel/worktrees/${parent.state.runId}/${entry.slug}`)
+        fail(
+          `--worktree \u306F .codiel/worktrees/${parent.state.runId}/${entry.slug} \u306B\u3057\u3066\u304F\u3060\u3055\u3044: ${flags.worktree}`
+        );
+      entry.worktree = wt;
+    }
+    if ("branch" in flags) {
+      const prefix = `codiel/${parent.state.runId}--${entry.slug}-try-${parent.tryN}`;
+      if (!new RegExp(`^${prefix}(-r[1-9]\\d*)?$`).test(flags.branch ?? ""))
+        fail(
+          `--branch \u306F ${prefix} \u304B\u3001\u305D\u306E\u672B\u5C3E\u306B -r<\u756A\u53F7> \u3092\u4ED8\u3051\u305F\u540D\u524D\u306B\u3057\u3066\u304F\u3060\u3055\u3044: ${flags.branch}`
+        );
+      entry.branch = flags.branch;
+    }
+    if ("base" in flags) {
+      if (!flags.base) fail("--base \u304C\u7A7A\u3067\u3059");
+      entry.base = flags.base;
+    }
+    for (const name of ["round", "failures"])
+      if (name in flags) {
+        const min = name === "round" ? 1 : 0;
+        if (!/^\d+$/.test(flags[name] ?? "") || Number(flags[name]) < min)
+          fail(`\u4E0D\u6B63\u306A --${name}: ${flags[name]}`);
+        entry[name] = Number(flags[name]);
+      }
+    for (const name of ["delegation", "ask"])
+      if (name in flags) {
+        if (!flags[name]) {
+          delete entry[name];
+          continue;
+        }
+        try {
+          entry[name] = JSON.parse(flags[name]);
+        } catch {
+          fail(`--${name} \u304C JSON \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${flags[name]}`);
+        }
+      }
+    if ("ruling" in flags) {
+      if (flags.ruling) entry.ruling = flags.ruling;
+      else delete entry.ruling;
+    }
+    if ("applied-wait" in flags) {
+      if (!flags["applied-wait"]) fail("--applied-wait \u304C\u7A7A\u3067\u3059");
+      entry.appliedWait = flags["applied-wait"];
+    }
+    writeState(parent.statePath, parent.state);
+    return ok({ statePath: parent.statePath, sub: entry });
+  }
+  if (cmd === "subs") {
+    let parent = loadRun(root, flags);
+    if ("try" in flags) {
+      if (!/^[1-9]\d*$/.test(flags.try ?? ""))
+        fail(`\u4E0D\u6B63\u306A --try: ${flags.try}`);
+      const statePath = path3.join(
+        runDir(root, flags.slug),
+        `try-${flags.try}`,
+        "state.json"
+      );
+      if (!fs3.existsSync(statePath)) fail(`try \u304C\u3042\u308A\u307E\u305B\u3093: ${statePath}`);
+      parent = {
+        tryN: Number(flags.try),
+        statePath,
+        state: readState(statePath)
+      };
+    }
+    const entries = parent.state.subs ?? [];
+    const stages = new Map(
+      entries.map((e) => [e.slug, subStageOf(parent, e)])
+    );
+    const subs = entries.map((e) => {
+      const { stage, awaiting } = stages.get(e.slug);
+      const needsHuman = e.ask !== void 0 || awaiting;
+      const depsMerged = e.depends.every(
+        (d) => stages.get(d)?.stage === "merged"
+      );
+      return {
+        ...e,
+        stage,
+        needsHuman,
+        ready: depsMerged && !needsHuman && stage !== "merged" && stage !== "broken",
+        nextReset: e.merged ? null : nextResetOf(parent, e.slug)
+      };
+    });
+    return ok({ statePath: parent.statePath, mode: modeOf(parent.state), subs });
+  }
   if (cmd === "get") {
     if (bools.has("active")) {
       const runs = [];
@@ -1005,11 +1291,11 @@ function main(argv, root = process.cwd()) {
       }
       return ok({ runs });
     }
-    const latest = loadRun(root, flags, true);
+    const latest = load(true);
     return ok({ statePath: latest.statePath, state: latest.state });
   }
   if (cmd === "stop") {
-    const latest = loadRun(root, flags, true);
+    const latest = load(true);
     if (TERMINAL.has(latest.state.status))
       fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
     const waits = latest.state.waits ?? [];
@@ -1026,7 +1312,7 @@ function main(argv, root = process.cwd()) {
   if (cmd === "start-phase") {
     const phase = pos[1];
     if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
-    const latest = loadRun(root, flags);
+    const latest = load();
     const st = latest.state;
     if (st.status !== "active")
       fail(`run \u304C active \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${st.status})\u3002resume \u3057\u3066\u304F\u3060\u3055\u3044`);
@@ -1057,12 +1343,12 @@ function main(argv, root = process.cwd()) {
         );
       st.phases[phase].startHead = base;
     } else if (CODE_PHASES.has(phase) && !st.phases[phase].startHead) {
-      const head = gitHead(root);
+      const head = gitHead(gitRoot);
       if (!head)
         fail(
-          `\u30D5\u30A7\u30FC\u30BA ${phase} \u306E\u958B\u59CB\u306E HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F): ${root}`
+          `\u30D5\u30A7\u30FC\u30BA ${phase} \u306E\u958B\u59CB\u306E HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F): ${gitRoot}`
         );
-      const problem = continuityProblem(root, st, phase, head);
+      const problem = continuityProblem(gitRoot, st, phase, head);
       if (problem) fail(problem);
       st.phases[phase].startHead = head;
     }
@@ -1079,7 +1365,7 @@ function main(argv, root = process.cwd()) {
         `${phase} \u306F\u30B9\u30AD\u30C3\u30D7\u3067\u304D\u307E\u305B\u3093(skip-phase \u306F discuss\u30FBdesign\u30FBfix-loop \u306E\u307F\u5BFE\u5FDC)`
       );
     if (!flags.reason) fail("--reason \u304C\u5FC5\u8981\u3067\u3059");
-    const latest = loadRun(root, flags);
+    const latest = load();
     const st = latest.state;
     if (st.status !== "active")
       fail(`run \u304C active \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${st.status})\u3002resume \u3057\u3066\u304F\u3060\u3055\u3044`);
@@ -1112,7 +1398,7 @@ function main(argv, root = process.cwd()) {
     const phase = pos[1];
     if (!GATED.has(phase))
       fail(`${phase} \u306F\u30B2\u30FC\u30C8\u5BFE\u8C61\u30D5\u30A7\u30FC\u30BA\u3067\u306F\u3042\u308A\u307E\u305B\u3093(complete-phase \u3092\u4F7F\u7528)`);
-    const latest = loadRun(root, flags);
+    const latest = load();
     if (latest.state.raguelContract !== 2)
       fail(oldContractMessage(latest.state));
     const ph = latest.state.phases[phase];
@@ -1151,14 +1437,19 @@ function main(argv, root = process.cwd()) {
     try {
       problem = checkGate({
         store: raguelStore(root),
-        root,
+        root: gitRoot,
         runId: latest.state.raguelRunId,
         phase,
         evaluationId: flags["evaluation-id"],
         verdict: flags.verdict,
         humanApproved,
         startHead: ph.startHead,
-        runDocsDir: path3.posix.join(dirs.runsDir, latest.state.runId),
+        // サブの文書は、親の run の文書の置き場の下の <サブ slug>/ に置く
+        runDocsDir: subTarget ? path3.posix.join(
+          dirs.runsDir,
+          latest.state.runId,
+          subTarget.entry.slug
+        ) : path3.posix.join(dirs.runsDir, latest.state.runId),
         testsDir: dirs.testsDir
       });
     } catch (e) {
@@ -1168,8 +1459,8 @@ function main(argv, root = process.cwd()) {
       try {
         const stopRow = stops.at(-1);
         const stopHead = stopRow ? readVerdictRecord(stopRow.casePath)?.subject?.head : void 0;
-        const head = gitHead(root);
-        const advanced = !!stopHead && !!head && stopHead !== head && isAncestor(root, stopHead, head) && (changedPathsSince(root, stopHead) ?? []).length > 0;
+        const head = gitHead(gitRoot);
+        const advanced = !!stopHead && !!head && stopHead !== head && isAncestor(gitRoot, stopHead, head) && (changedPathsSince(gitRoot, stopHead) ?? []).length > 0;
         if (!advanced)
           problem = `STOP \u306E\u8A55\u4FA1(${stopRow?.evaluationId})\u306E\u5F8C\u306B HEAD \u304C\u9032\u3093\u3067\u3044\u307E\u305B\u3093(\u8A55\u4FA1\u3057\u305F HEAD: ${stopHead ?? "\u8A18\u9332\u306A\u3057"})\u3002\u6240\u898B\u3092\u76F4\u3057\u3066\u30B3\u30DF\u30C3\u30C8\u3057\u3066\u304B\u3089\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
       } catch (e) {
@@ -1182,7 +1473,7 @@ function main(argv, root = process.cwd()) {
     ph.verdict = flags.verdict;
     if (humanApproved) ph.humanApproved = true;
     if (resubmitAfterStop && stopIds.length > 0) ph.note = resubmitNote(stopIds);
-    const passedHead = gitHead(root);
+    const passedHead = gitHead(gitRoot);
     if (passedHead) ph.passedHead = passedHead;
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });
@@ -1192,7 +1483,7 @@ function main(argv, root = process.cwd()) {
     if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
     if (GATED.has(phase))
       fail(`${phase} \u306F\u30B2\u30FC\u30C8\u5BFE\u8C61\u30D5\u30A7\u30FC\u30BA\u3067\u3059(pass-gate \u3092\u4F7F\u7528)`);
-    const latest = loadRun(root, flags);
+    const latest = load();
     const ph = latest.state.phases[phase];
     if (ph.status !== "in_progress")
       fail(`\u30D5\u30A7\u30FC\u30BA ${phase} \u306F in_progress \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${ph.status})`);
@@ -1213,7 +1504,7 @@ function main(argv, root = process.cwd()) {
     if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
     const askKind = "kind" in flags ? oneOf(flags, "kind", ["raguel", "confirm"]) : "raguel";
     const verdict = "verdict" in flags ? oneOf(flags, "verdict", VERDICTS) : "ASK";
-    const latest = loadRun(root, flags);
+    const latest = load();
     if (TERMINAL.has(latest.state.status))
       fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
     const ph = latest.state.phases[phase];
@@ -1253,7 +1544,7 @@ function main(argv, root = process.cwd()) {
     return ok({ statePath: latest.statePath, state: latest.state });
   }
   if (cmd === "resume") {
-    const latest = loadRun(root, flags);
+    const latest = load();
     if (latest.state.status !== "awaiting_human")
       fail(`awaiting_human \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${latest.state.status})`);
     latest.state.status = "active";
@@ -1268,7 +1559,7 @@ function main(argv, root = process.cwd()) {
     const domain = (raw ?? "").trim();
     if (domain === "")
       fail("--domain \u306B\u7A7A\u6587\u5B57\u5217\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093(\u89E3\u9664\u306F clear-domain \u3092\u4F7F\u7528)");
-    const latest = loadRun(root, flags);
+    const latest = load();
     if (TERMINAL.has(latest.state.status))
       fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
     latest.state.domain = domain;
@@ -1276,7 +1567,7 @@ function main(argv, root = process.cwd()) {
     return ok({ statePath: latest.statePath, state: latest.state });
   }
   if (cmd === "clear-domain") {
-    const latest = loadRun(root, flags);
+    const latest = load();
     latest.state.domain = null;
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });
@@ -1290,7 +1581,7 @@ function main(argv, root = process.cwd()) {
       );
     const purpose = (flags.purpose ?? "").trim();
     if (purpose === "") fail("--purpose \u304C\u5FC5\u8981\u3067\u3059");
-    const latest = loadRun(root, flags);
+    const latest = load();
     const st = latest.state;
     if (TERMINAL.has(st.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${st.status}`);
     if ((st.waits ?? []).some((w) => w.id === id))
@@ -1314,7 +1605,7 @@ function main(argv, root = process.cwd()) {
     const id = flags.id;
     if (!id) fail("--id \u304C\u5FC5\u8981\u3067\u3059");
     if (!SLUG_RE.test(id)) fail(`\u4E0D\u6B63\u306A --id: ${id}`);
-    const latest = loadRun(root, flags);
+    const latest = load();
     const st = latest.state;
     const waits = st.waits ?? [];
     if (!waits.some((w) => w.id === id)) fail(`\u5F85\u3061 ${id} \u306F\u3042\u308A\u307E\u305B\u3093`);
@@ -1327,7 +1618,7 @@ function main(argv, root = process.cwd()) {
     return ok({ statePath: latest.statePath, state: st });
   }
   if (cmd === "wait-clear") {
-    const latest = loadRun(root, flags);
+    const latest = load();
     const cleared = latest.state.waits ?? [];
     latest.state.waits = [];
     writeState(latest.statePath, latest.state);
@@ -1336,7 +1627,7 @@ function main(argv, root = process.cwd()) {
   if (cmd === "set-integration") {
     const integration = oneOf(flags, "integration", INTEGRATIONS);
     const upload = imageUpload(flags, integration);
-    const latest = loadRun(root, flags);
+    const latest = load();
     if (TERMINAL.has(latest.state.status))
       fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
     latest.state.integration = integration;
@@ -1347,7 +1638,7 @@ function main(argv, root = process.cwd()) {
   if (cmd === "record-attempt") {
     const phase = pos[1];
     if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
-    const latest = loadRun(root, flags);
+    const latest = load();
     if (TERMINAL.has(latest.state.status))
       fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
     const ph = latest.state.phases[phase];
@@ -1356,7 +1647,7 @@ function main(argv, root = process.cwd()) {
     return ok({ statePath: latest.statePath, state: latest.state });
   }
   if (cmd === "close") {
-    const latest = loadRun(root, flags);
+    const latest = load();
     const st = latest.state;
     if (TERMINAL.has(st.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${st.status}`);
     if (st.branch !== null)
@@ -1374,7 +1665,7 @@ function main(argv, root = process.cwd()) {
     return ok({ statePath: latest.statePath, state: st });
   }
   if (cmd === "finalize") {
-    const latest = loadRun(root, flags);
+    const latest = load();
     for (const [name, ph] of Object.entries(latest.state.phases)) {
       if (name === "finalize") continue;
       if (ph.status !== "passed")
@@ -1386,7 +1677,7 @@ function main(argv, root = process.cwd()) {
     return ok({ statePath: latest.statePath, state: latest.state });
   }
   if (cmd === "record-outcome") {
-    const latest = loadRun(root, flags, true);
+    const latest = load(true);
     const outcome = flags.outcome;
     if (!["approved", "rejected", "incident"].includes(outcome))
       fail(`\u4E0D\u6B63\u306A outcome: ${outcome}`);
@@ -1435,7 +1726,7 @@ function main(argv, root = process.cwd()) {
       domain = (flags.domain ?? "").trim();
       if (domain === "") fail("--domain \u306B\u7A7A\u6587\u5B57\u5217\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093");
     }
-    const latest = loadRun(root, flags);
+    const latest = load();
     if (TERMINAL.has(latest.state.status))
       fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
     const table = stepTable(latest.state, kind);
@@ -1463,7 +1754,7 @@ function main(argv, root = process.cwd()) {
     const id = flags.id;
     if (!id) fail("--id \u304C\u5FC5\u8981\u3067\u3059");
     const to = oneOf(flags, "status", STEP_STATUSES);
-    const latest = loadRun(root, flags);
+    const latest = load();
     const st = latest.state;
     if (TERMINAL.has(st.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${st.status}`);
     const step = stepTable(st, kind)[id];
@@ -1533,7 +1824,7 @@ function main(argv, root = process.cwd()) {
     return ok({ statePath: latest.statePath, state: st });
   }
   if (cmd === "waves") {
-    const latest = loadRun(root, flags);
+    const latest = load();
     if (TERMINAL.has(latest.state.status))
       fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
     const steps = latest.state.implement?.steps ?? {};
@@ -1574,7 +1865,7 @@ function main(argv, root = process.cwd()) {
     });
   }
   if (cmd === "set-test-edit") {
-    const latest = loadRun(root, flags);
+    const latest = load();
     const st = latest.state;
     if (TERMINAL.has(st.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${st.status}`);
     const fixLoop = st.phases["fix-loop"].status;
@@ -1587,7 +1878,7 @@ function main(argv, root = process.cwd()) {
     return ok({ statePath: latest.statePath, state: st });
   }
   if (cmd === "clear-test-edit") {
-    const latest = loadRun(root, flags);
+    const latest = load();
     delete latest.state.testEdit;
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });
