@@ -893,8 +893,9 @@ try {
         `run \u306E\u9593(active\u30FBawaiting_human)\u306F Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${target})\u3092\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F run \u3092\u6B62\u3081\u308B\u304B\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
   }
-  if (run?.state.status !== "active") pass();
+  if (!run) pass();
   const sub = subForPath(run.state, mainRoot, abs);
+  if (run.state.status !== "active" && !sub) pass();
   let st = run.state;
   if (sub) {
     try {

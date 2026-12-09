@@ -1,3 +1,5 @@
+import fs from "node:fs"
+import path from "node:path"
 import { expect, test } from "vitest"
 import { hook, MARKER } from "./helpers/guard-bash-fixtures.js"
 import {
@@ -619,4 +621,40 @@ test("ヒアドキュメントの本文に git と push を書いたコミット
       "git commit -F - <<'EOF'\nfix: hook が git の push を読む\ngh pr edit の説明\nEOF"
     )
   ).toBeNull()
+})
+
+test("cd と git -C の値に . か .. の区切りがある行は、人に確かめる", () => {
+  const { main, wt } = subAtPr()
+  fs.symlinkSync(path.join(main, "docs"), path.join(wt, "lnk"))
+  for (const cmd of [
+    `cd ${wt}/lnk/.. && git push origin ${SUB_BRANCH}`,
+    `git -C ${wt}/lnk/.. push origin ${SUB_BRANCH}`,
+    `cd ${wt}/lnk/.. && ${PR_CREATE} --base ${PARENT_BRANCH}`,
+    `cd ${wt}/./ && git push origin ${SUB_BRANCH}`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("ask")
+})
+
+test("fd の番号の形の行き先は、>& の後ろだけで受ける", () => {
+  const { main } = subAtPr()
+  for (const tail of [">1", ">-", "&>1", ">>12", "<1"])
+    expect(
+      decisionOf(main, `git push origin ${PARENT_BRANCH} ${tail}`),
+      tail
+    ).toBe("ask")
+  expect(
+    decisionOf(main, `git push origin ${PARENT_BRANCH} >/dev/null 2>&1`)
+  ).toBeNull()
+})
+
+test("push も PR の操作も含まない git と gh のコマンドは、workflow フェーズの間も止めない", () => {
+  const { main } = subAtPr()
+  for (const cmd of [
+    "git switch -c feature/x",
+    "git log -c -1",
+    "git stash push -m wip",
+    "git --no-pager log -3",
+    'git commit -m "gh pr create の検査を足す"'
+  ])
+    expect(decisionOf(main, cmd), cmd).toBeNull()
 })

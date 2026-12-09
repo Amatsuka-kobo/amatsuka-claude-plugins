@@ -1085,7 +1085,7 @@ function strictCommands(cmd) {
         if (/[<>&(|]/.test(cmd[i] ?? "")) return null;
         skipBlank();
         const target = readWord();
-        if (target === null || !/^(\/dev\/null|\d{1,2}-?|-)$/.test(target))
+        if (target !== "/dev/null" && !(op[1] === ">&" && /^(\d{1,2}-?|-)$/.test(target ?? "")))
           return null;
         continue;
       }
@@ -1148,7 +1148,27 @@ function ghAction(words) {
   const action = words[skip(objIdx + 1)] ?? "";
   return { object, action, odd };
 }
+function hasRiskyGitGlobal(words) {
+  if (words[0] !== "git") return false;
+  for (let i = 1; i < words.length && words[i].startsWith("-"); i++) {
+    if (words[i] === "-C") i++;
+    else if (GIT_RISKY_GLOBAL_RE.test(words[i])) return true;
+  }
+  return false;
+}
+function embedsPushOrPrOp(words) {
+  const git = words.indexOf("git", 1);
+  if (git !== -1 && words.indexOf("push", git) !== -1) return true;
+  const gh = words.indexOf("gh", 1);
+  if (gh === -1) return false;
+  const rest = words.slice(gh);
+  const has = (w) => rest.includes(w);
+  return has("pr") && (has("create") || has("edit") || has("new")) || has("issue") && (has("create") || has("new"));
+}
 var GIT_RISKY_GLOBAL_RE = /^(-c|--config-env|--namespace|--git-dir|--work-tree|--exec-path|--attr-source|--super-prefix)(=|$)/;
+function hasDotSegment(p) {
+  return p.split("/").some((seg) => seg === "." || seg === "..");
+}
 function isDirectory(p) {
   try {
     return fs4.statSync(p).isDirectory();
@@ -1158,7 +1178,7 @@ function isDirectory(p) {
 }
 function cdPrefixLength(commands) {
   let k = 0;
-  while (k < commands.length - 1 && commands[k].words[0] === "cd" && commands[k].words.length === 2 && path4.isAbsolute(commands[k].words[1]) && isDirectory(commands[k].words[1]) && (k === 0 || commands[k].sep === "&&") && commands[k + 1].sep === "&&")
+  while (k < commands.length - 1 && commands[k].words[0] === "cd" && commands[k].words.length === 2 && path4.isAbsolute(commands[k].words[1]) && !hasDotSegment(commands[k].words[1]) && isDirectory(commands[k].words[1]) && (k === 0 || commands[k].sep === "&&") && commands[k + 1].sep === "&&")
     k++;
   return k;
 }
@@ -1172,7 +1192,9 @@ function lineProblem(commands) {
       if (PIPE_FILTERS.has(head)) continue;
       return head;
     }
-    if (pushShape(c.words) || head === "echo") continue;
+    const shape = pushShape(c.words);
+    if (shape?.dirs.some(hasDotSegment)) return "git -C(. \u304B .. \u3092\u542B\u3080\u30D1\u30B9)";
+    if (shape || head === "echo") continue;
     if (head === "gh") {
       if (ghAction(c.words)?.odd) return "gh(\u64CD\u4F5C\u306E\u8A9E\u306E\u524D\u306E\u30AA\u30D7\u30B7\u30E7\u30F3)";
       continue;
@@ -1252,10 +1274,9 @@ try {
     const guarded = inWorkflow && (isGitPush || strictPush || looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) || strictActions.some(
       (a) => a.odd || a.object === "pr" && ["create", "edit", "new"].includes(a.action) || a.object === "issue" && ["create", "new"].includes(a.action)
     ) || (strict ?? []).some(
-      (c) => c.words[0] === "git" && c.words.some((w) => GIT_RISKY_GLOBAL_RE.test(w))
-    ) || // gh や git を行の先頭に置かない書き方と、読めない行は、字面で見分ける。
-    // ヒアドキュメントの本文は除く
-    /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b|\bgh\b[^\n;|&]*\bissue\b[^\n;|&]*\b(create|new)\b/.test(
+      (c) => hasRiskyGitGlobal(c.words) || embedsPushOrPrOp(c.words)
+    ) || // 読めない行は、字面で見分ける。ヒアドキュメントの本文は除く
+    strict === null && /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b|\bgh\b[^\n;|&]*\bissue\b[^\n;|&]*\b(create|new)\b/.test(
       withoutInertBodies(cmd)
     ));
     let sub = null;

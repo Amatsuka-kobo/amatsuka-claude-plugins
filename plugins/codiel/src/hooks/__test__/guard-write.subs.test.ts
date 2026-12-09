@@ -328,3 +328,14 @@ test("symlink の後ろに .. を書いたパスへの書き込みは、人に�
   expect(out?.permissionDecision).toBe("ask")
   expect(out?.permissionDecisionReason).toMatch(/\.\. を含みます/)
 })
+
+test("親が人の判断を待つ間も、サブの worktree への書き込みをサブの state で判定する", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "design")
+  patchState(main, (s) => {
+    s.status = "awaiting_human"
+  })
+  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBe("ask")
+  // メインの作業ツリーへの書き込みは、今までどおり止めない
+  expect(decisionOf(main, "src/x.ts")).toBeNull()
+})

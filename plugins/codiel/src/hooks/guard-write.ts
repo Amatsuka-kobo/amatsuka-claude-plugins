@@ -78,12 +78,6 @@ function toDomainMap(
   return map
 }
 
-// 実体パスへ解決する。**書き込み先とその親はまだ存在しないことがある**(新規作成)ため、
-// 実在する最も近い祖先を実体パスにして、残りの区間を付け直す。例外は投げない。
-// metatron の `src/guard-docs.ts` の `realpathOrParent` は親 1 つだけを解決する。ここは
-// 祖先まで辿る。持続層の初回の書き込み(`docs/intents/domains/` がまだ無い)でも、
-// 実体パスで返る repoRoot と座標系をそろえるためである。親が在るときの結果は同じになる。
-// 2 プラグイン(metatron と codiel)は互いのインストールパスを解決できないため、import しない。
 // abs か、abs のまだ無い祖先のどれかが、指す先の無い symlink か
 function hasDanglingLink(abs: string): boolean {
   let cur = abs
@@ -104,6 +98,12 @@ function hasDanglingLink(abs: string): boolean {
   }
 }
 
+// 実体パスへ解決する。**書き込み先とその親はまだ存在しないことがある**(新規作成)ため、
+// 実在する最も近い祖先を実体パスにして、残りの区間を付け直す。例外は投げない。
+// metatron の `src/guard-docs.ts` の `realpathOrParent` は親 1 つだけを解決する。ここは
+// 祖先まで辿る。持続層の初回の書き込み(`docs/intents/domains/` がまだ無い)でも、
+// 実体パスで返る repoRoot と座標系をそろえるためである。親が在るときの結果は同じになる。
+// 2 プラグイン(metatron と codiel)は互いのインストールパスを解決できないため、import しない。
 function realpathOrAncestor(abs: string): string {
   let dir = abs
   let rest = ""
@@ -348,11 +348,12 @@ try {
         `run の間(active・awaiting_human)は Raguel の設定と記録(${target})を書き換えられません。ゲートの偽装を防ぐためです。変更するときは run を止めるか、利用者が自分で変更してください`
       )
   }
-  if (run?.state.status !== "active") pass()
-
+  if (!run) pass()
   // 書き込み先がサブ intent の worktree の中なら、そのサブの state で判定する。
-  // サブは、親 run の workflow フェーズの間に、design から fix-loop までを自分の state で進める
+  // サブは、親 run の workflow フェーズの間に、design から fix-loop までを自分の state で進める。
+  // 親が人の判断を待つ間も、サブは並行して動くので、サブの worktree への書き込みは判定を続ける
   const sub = subForPath(run.state, mainRoot, abs)
+  if (run.state.status !== "active" && !sub) pass()
   let st: RunState = run.state
   if (sub) {
     try {
