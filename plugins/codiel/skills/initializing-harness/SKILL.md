@@ -13,13 +13,13 @@ description: Codiel のハーネス初期化で、セッション本体が保護
 - [ ] 1. `.codiel/` の配置
 - [ ] 2. `.codiel/config.json` の `raguel` の生成
 - [ ] 3. `.gitignore` の整備
-- [ ] 4. `CLAUDE.md` の `## Codiel` の追記・置き換え、旧セクション・旧 `.claude/rules/codiel.md` の削除、`codiel` ラベルの作成
+- [ ] 4. `CLAUDE.md` の `## Codiel` の追記・置き換え、旧セクション・旧 `.claude/rules/codiel.md` の削除、`codiel`・`story`・`subtask` ラベルの作成
 - [ ] 5. 検証
 - [ ] 6. コミット確認と完了報告
 
 ## 承認と既存記述の規律
 
-- ファイルの書き込み・新規作成・置換・削除と `codiel` ラベルの作成は、承認を聞く前に必ず対象を応答の本文に出してから承認を得る(既存への書き込みは差分、新規作成は全文、削除はパス、置換は変更前後、ラベルは作成コマンドを出す。AskUserQuestion の質問文や思考内の整理は提示に数えず、質問文には本文に出したどれを承認するかだけを書く)。
+- ファイルの書き込み・新規作成・置換・削除とラベルの作成は、承認を聞く前に必ず対象を応答の本文に出してから承認を得る(既存への書き込みは差分、新規作成は全文、削除はパス、置換は変更前後、ラベルは作成コマンドを出す。AskUserQuestion の質問文や思考内の整理は提示に数えず、質問文には本文に出したどれを承認するかだけを書く)。
 - 既存ファイルの記述は、承認を得た不足分の追記、手順2の `raguel.config.yaml` 削除、手順4の `## Codiel` 置き換え・旧 `## Codiel ハーネス運用ルール` 削除・旧 `.claude/rules/codiel.md` 削除、および `.codiel/config.json` や `raguel.config.yaml` が構文不正で読めないときに問題箇所と修正案を示して承認を得た該当キーのみの修復を除き、削除・改変しない。
 
 ## 0. 現状調査
@@ -31,7 +31,7 @@ description: Codiel のハーネス初期化で、セッション本体が保護
 | B | `CLAUDE.md` / `.claude/rules/codiel.md` | 下の比較コマンドが成功し、かつ `.claude/rules/codiel.md` が存在しない |
 | C | `.codiel/config.json` | JSON オブジェクトとして読め、`raguel` がオブジェクトである(空でよい。`raguel.config.yaml` は見ない) |
 | D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`node <plugin-root>/scripts/codiel-state.mjs gitignore` の `missing` が空である(`config.json` 不正で失敗したときは理由を控えて未充足とする) |
-| L | GitHub の `codiel` ラベル | `gh repo view` が失敗するか、`gh label list --search codiel --json name` に `codiel`(大文字小文字不問)がある |
+| L | GitHub の `codiel`・`story`・`subtask` ラベル | `gh repo view` が失敗するか、`gh label list --search <名前> --json name` の結果に、3つの名前それぞれと一致する名前(大文字小文字不問)がある |
 
 - B の比較コマンド(`## Codiel` 行から次の `## ` 見出し直前または末尾までを取り、CR と空行差を除いて比べる):
   ```bash
@@ -70,14 +70,17 @@ bash <plugin-root>/scripts/install-harness.sh
 2. `missing` が空でなければ、既存行を変えずに末尾へ `# codiel` と `missing` の行を追加する差分(新規は全文)を示し、承認を得て書く(`<runsDir>/` は共有資産のため追加しない)。
 3. `git check-ignore -q .codiel/config.json` が成功するとき(`.codiel/` 行などで `config.json` まで無視されるとき)は、自動変更せず事実を示して扱いを AskUserQuestion で聞く。
 
-## 4. `CLAUDE.md`・旧ルール・`codiel` ラベルの整備
+## 4. `CLAUDE.md`・旧ルール・ラベルの整備
 
 使う前に `<plugin-root>/CLAUDE.example.md` の `## Codiel` セクションを Read する。以下の承認済み操作以外で `CLAUDE.md` の他セクションは変更しない。
 
 - (a) `CLAUDE.md` の `## Codiel`: 同梱の文面を固定文言のまま使う。前後の空白を除き行全体が `## Codiel` と一致する行が無ければ末尾への追記差分(`CLAUDE.md` 不在なら `# CLAUDE.md` + 同梱文面の全文)を示して承認後に書く。行があり手順0の比較コマンドに差分があれば、置き換え差分を示して AskUserQuestion で聞き、承認後にそのセクションだけを同梱文面で置き換える。
 - (b) 旧セクションの削除: `CLAUDE.md` に `## Codiel ハーネス運用ルール` があれば削除差分を示し、承認後に取り除く。
 - (c) 旧 `.claude/rules/codiel.md` の削除: ファイルが存在し、かつ (a) の後に手順0の比較コマンドが成功するときだけ、パスを示して AskUserQuestion で聞き、承認後に `rm` で消す((a) の置き換えを断られたときは削除を聞かずに残す)。
-- (d) `codiel` ラベルの作成: 手順0で L が欠けていれば、`gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を本文に出して AskUserQuestion で聞き、承認後に実行する(失敗時はエラー文言を控えて続行する)。
+- (d) ラベルの作成: 手順0で L が欠けていれば、欠けた名前ごとに次の作成コマンドを本文に出し、AskUserQuestion で作るかを聞いて、承認後に実行する。失敗時はエラー文言を控えて続行する。
+  - `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"`
+  - `gh label create story --color 5319E7 --description "codiel が対応する親 Issue"`
+  - `gh label create subtask --color 0E8A16 --description "codiel が対応するサブ Issue"`
 
 ## 5. 検証
 
@@ -85,7 +88,7 @@ bash <plugin-root>/scripts/install-harness.sh
 
 - 手順2: `.codiel/config.json` を Read し、承認内容が `raguel` に入り既存キーが不変であること。
 - 手順3: `codiel-state gitignore` の `missing` が空であること。
-- 手順4: (a) 実施時は比較コマンドが成功すること、(c) 削除時は `.claude/rules/codiel.md` が無いこと、(d) 作成成功時は `gh label list --search codiel --json name` で確認できること。
+- 手順4: (a) 実施時は比較コマンドが成功すること、(c) 削除時は `.claude/rules/codiel.md` が無いこと、(d) 作成成功時は `gh label list --search <名前> --json name` で、作ったラベルの名前を確認できること。
 - `test -n "$TYPESAFE_API_KEY"` で環境変数 `TYPESAFE_API_KEY` の設定有無だけを確かめる(値は表示せず、未設定でも失敗にしない)。
 
 ## 6. コミット確認と完了報告
@@ -95,7 +98,7 @@ bash <plugin-root>/scripts/install-harness.sh
 最後に次を報告して終了する。
 
 - 配置・生成・追記・削除したファイルと skip した項目、未記入で残した項目
-- 承認されず残した `raguel.config.yaml`(Raguel は読まない旨)・`## Codiel` の差分・旧セクション・`.claude/rules/codiel.md`、および `codiel` ラベルの結果(未作成や失敗エラーと再確認の時点)
+- 承認されず残した `raguel.config.yaml`(Raguel は読まない旨)・`## Codiel` の差分・旧セクション・`.claude/rules/codiel.md`、および `codiel`・`story`・`subtask` ラベルの結果(未作成や失敗エラーと再確認の時点)
 - 変更ファイル(run 外のファイル)をコミットしたか利用者に任せたか
 - `TYPESAFE_API_KEY` が未設定のときは、Raguel が Jev による内容判定・文脈補正を行わずルール層だけで判定すること、および有効化にはシェルの環境変数 `TYPESAFE_API_KEY` にキーを設定して Claude Code を再起動すること
 - `/codiel:run [<Issue番号> | <intent パス> | 省略]` で run を開始できること

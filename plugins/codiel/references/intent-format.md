@@ -18,9 +18,13 @@
 | `run` | string | 必須(値は空でよい) | runId(= slug)。run を作るまでは空 |
 | `issue` | string | 任意 | issue の番号または URL |
 | `domains` | array | 任意 | 持続層の領域名。`domains: [frontend, data]` のように1行のフロー形式で書く |
+| `parent` | string | 任意 | サブ intent だけが書く。親 intent の slug |
+| `scale` | string | 任意 | サブ intent だけが書く。サブの規模で、`standard` か `light` |
+| `depends` | array | 任意 | サブ intent だけが書く。依存先のサブ intent の slug。`depends: [add-schema, add-api]` のように1行のフロー形式で書く。依存先は、このサブ intent より先に親ブランチへマージされている必要がある |
 
-- 7キー平坦とし、YAML パーサを使わず先頭の `---` ブロック内のトップレベル行だけを `キー: 値` として行単位で読む。ネスト・複数行文字列・`- ` のブロック形式リストは使わず、`domains` だけ `[` と `]` で囲む1行フロー形式を配列として扱う。
-- `domains` 以外の値は前後の空白を除いた文字列(空値は空文字列、引用符は剥がさない)とする。未知キーは無視し、欠落キーは未設定として扱う。
+- 10キー平坦とし、YAML パーサを使わず先頭の `---` ブロック内のトップレベル行だけを `キー: 値` として行単位で読む。ネスト・複数行文字列・`- ` のブロック形式リストは使わず、`domains` と `depends` だけ `[` と `]` で囲む1行フロー形式を配列として扱う。
+- サブ intent の `run` は、親 run の slug(親 intent の slug)にする。
+- `domains` と `depends` 以外の値は前後の空白を除いた文字列(空値は空文字列、引用符は剥がさない)とする。未知キーは無視し、欠落キーは未設定として扱う。
 - frontmatter は Issue 本文へ転記しない。
 
 ## status のライフサイクル
@@ -29,7 +33,7 @@
 | --- | --- | --- |
 | `proposed` | triage が local モードで書いた未承認の草案 | triage |
 | `approved` | 承認ゲートを通過して保存された状態(文書だけで終えた run もこの値のまま残る) | intent フェーズ |
-| `in-progress` | run が implement に入った状態 | implement の開始時 |
+| `in-progress` | run が implement に入った状態。Workflow モードでは、親とすべてのサブ intent を同時にこの値にし、finalize でまとめて `done` にする | implement の開始時。Workflow モードでは `workflow` フェーズの開始時 |
 | `done` | finalize の判定で持ち越しを除く原文の要望がすべて達成された状態 | finalize |
 | `abandoned` | run を止め、この intent を続けない状態(`stop --reason intent-updated`・`commit-failed`・`migrate` の停止では `abandoned` にせず元の値を保つ) | `stop` の後にオーケストレーターが更新する |
 
@@ -91,6 +95,12 @@
   ## ASIS
   <!-- codiel:unrecorded -->
   ```
+- 分解で作ったサブ intent は、ユーザーの原文を親 intent に置き、サブの `## ASIS` と `## TOBE` には、親を参照する次のマーカー1行だけを置く。サブ Issue から取り込んだサブ intent は、「intent-issue の本文」の Issue を入口にしたときの規則に従い、人が書いた本文を原文に記録する。
+  ```markdown
+  ## ASIS
+  <!-- codiel:see-parent -->
+  ```
+- 原文と派生文の照合では、親 intent の原文を必ず基準にする。サブ intent に原文があるときは、その原文も基準に加える。
 - 持ち越しの注記は記録本文を変えずに直後へ1行追加する(値は実際の日付と try に置き換える)。
   ```markdown
   [2026-10-05 / ユーザー / fix-loop 中の追加]
