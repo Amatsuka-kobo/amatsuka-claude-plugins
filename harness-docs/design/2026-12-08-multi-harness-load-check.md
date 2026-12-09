@@ -648,7 +648,6 @@ description は、元の文面の末尾に、他のハーネスの定義のパ�
 | --- | --- | --- | --- |
 | Codex CLI 0.174.0 | `name`・`description`・`developer_instructions` を持つ TOML | `agent-definition-spec-other-harnesses.md` | 起動し、本文の合言葉を返した |
 | Grok Build 1.0.106 | `.grok/agents/word-keeper.md` | 同上 | 起動した。本文の指示に触れて、合言葉を返すのを断った |
-
 | Antigravity 1.5.27 | `.agents/agents/word-keeper.md` | 同上 | 起動し、本文の合言葉を返した |
 
 - Antigravity のヘッドレス実行は、`--mode accept-edits` では「command」の権限を求めて止まった。定義を作る1回だけ、権限の確認を飛ばすフラグを付けた。起動の確認には付けていない。
@@ -656,6 +655,43 @@ description は、元の文面の末尾に、他のハーネスの定義のパ�
 - Codex CLI のサンドボックスは `.codex/` への書き込みを止めた。定義は別のディレクトリに書かせ、`~/.codex/agents/` へ一時的に写して起動を確かめた。
 - Grok Build では、`--max-turns 25` では定義を書く前に上限に達した。80 に広げると書き終えた。
 - Grok Build が作った定義は `tools: []` を持つ。
+
+### 評価スクリプトは、3つのハーネスとも隔離なしで対応する
+
+#252 の結論である。利用者が決めた。prompt-smith の評価スクリプト(`run-trigger-eval` など)の対応は #262 で行う。
+
+- 3つのハーネスとも、スキルの発火は検知できる。
+- 3つのハーネスとも、利用者のスキルを測定から切り離す指定が無い。測定が利用者の環境の影響を受けることを、README に書く。
+
+プロジェクトの `.agents/skills/` にスキルを1件置き、そのスキルに当たる依頼を投げて、JSON のストリームを保存した。
+
+| ハーネス | 実行の形 | スキルの読み込みを示すイベント |
+| --- | --- | --- |
+| Codex CLI 0.174.0 | `codex exec --json` | `item.started` と `item.completed`。`item.type` は `command_execution`、`item.command` が SKILL.md を `cat` する |
+| Grok Build 1.0.106 | `grok -p --output-format streaming-json` | `tool_call`。`toolName` は `read_file`、`rawInput.target_file` が SKILL.md のパス |
+| Antigravity 1.5.27 | `agy -p --output-format stream-json` | `step_update`。`step_update.tool_name` は `read_file`、`step_update.tool_info.parameters.Path` が SKILL.md のパス |
+
+- Claude Code の `Skill` ツールに当たる専用のイベントは、3つとも無い。発火は「置いたスキルの SKILL.md を読むツールの呼び出し」で判定する。
+- Codex CLI は、読むコマンドをモデルが選ぶ。この測定では `cat` だった。判定は、コマンドの文面にスキルの SKILL.md のパスが含まれるかで行う。
+- 3つとも、`.agents/skills/<名前>/SKILL.md` に置いたスキルを読んだ。評価用のスキルは、3つとも `.agents/skills/` に置く。
+- Codex CLI は、信頼していないプロジェクトでも、プロジェクトのスキルを読んだ。
+- Grok Build は、SKILL.md を読む前に、スキルの名前を検索するツールを1回呼んだ。
+
+利用者の設定を切り離す指定は、次のとおりである。
+
+| 切り離す対象 | Codex CLI | Grok Build | Antigravity |
+| --- | --- | --- | --- |
+| セッションの保存 | `--ephemeral`。測定で、記録が増えないことを確かめた | 指定が無い | 指定が無い |
+| 利用者の設定ファイル | `--ignore-user-config`。認証は残る | 指定が無い | 指定が無い |
+| 利用者のスキル | 切り離せない | 切り離せない | 確かめていない |
+| プラグインのスキル | 切り離せない | 確かめていない | 確かめていない |
+| hook | 確かめていない | 切り離せない | 確かめていない |
+
+- Codex CLI は、`--ignore-user-config` の有無で、モデルに見えるスキル19件と MCP の一覧が変わらなかった。利用者のスキル3件と、プラグインのスキルが残った。
+- Codex CLI は、組み込みのスキルに `skill-creator` を持つ。prompt-smith の同じ名前のスキルと並ぶ。
+- Grok Build の `grok inspect --json` は、検証用のプロジェクトで、利用者のスキルと hook 21件を読み込み元として挙げた。
+- Grok Build と Antigravity の「指定が無い」は、`--help` の出力に基づく。
+- Codex CLI の認証を残したまま設定のディレクトリを替える方法は、認証のファイルを写す必要があるので、試していない。
 
 ### Codex CLI の hook の信頼
 
