@@ -318,3 +318,13 @@ test("親の intent 文書と同じ名前の、指す先の無い symlink への
   fs.symlinkSync(path.join(main, "src/out.ts"), link)
   expect(decisionOf(main, link)).toBe("ask")
 })
+
+test("symlink の後ろに .. を書いたパスへの書き込みは、人に確かめる", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "implement")
+  fs.mkdirSync(path.join(main, "src/inner"), { recursive: true })
+  fs.symlinkSync(path.join(main, "src/inner"), path.join(wt, "s"))
+  const out = hook(main, "Write", `${wt}/s/../escaped.ts`)
+  expect(out?.permissionDecision).toBe("ask")
+  expect(out?.permissionDecisionReason).toMatch(/\.\. を含みます/)
+})

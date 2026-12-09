@@ -1178,114 +1178,107 @@ function writesRaguelFiles(
   return undefined
 }
 
-// Workflow モードの run で、push と PR の操作を読むための字句解析。
-// 既存の字句解析(parseCommands)は、`2>&1` の `&` をコマンドの区切りと読み、クォートを外した後は
-// リダイレクトと語を見分けられない。ここでは、クォート・行の継続・リダイレクトを bash と同じに読み、
-// リダイレクトとその行き先を除いた語の並びを、コマンドごとに返す。
-// 展開を伴う書き方(変数・コマンド置換・サブシェル・波括弧・グロブ・チルダ)とヒアドキュメントは
-// 読まずに null を返す。呼び出し元は、読めないコマンドを通さない
-const STRICT_UNSUPPORTED = new Set([..."$`(){}*?[]~!"])
-function strictCommands(cmd: string): string[][] | null {
-  const commands: string[][] = []
+// 親が workflow フェーズの間(サブ intent が動く間)に、push と PR の操作を含むコマンドを読む。
+// bash の字句解析をまねると、読み方の食い違いが抜け道になる。ここでは、決まった小さな書き方だけを
+// 読み、それ以外は null を返す。呼び出し元は、読めないコマンドを通さない。
+// - 語: 英数字と `_./:=@%+,-`、シングルクォート、ダブルクォート。クォートの中に改行・タブ・
+//   バックスラッシュは書けず、ダブルクォートの中に `$` とバッククォートは書けない
+// - 区切り: 空白・タブ・改行、`&&`・`||`・`;`・`|`。行の継続(バックスラッシュと改行)は読み飛ばす
+// - リダイレクト: `>`・`>>`・`<`・`>&`・`&>`・`&>>` と、2 桁までの fd の番号。行き先ごと捨てる
+interface StrictCommand {
+  words: string[]
+  // このコマンドの前の区切り。先頭のコマンドは空文字
+  sep: string
+}
+const STRICT_WORD_CHAR = /[A-Za-z0-9_./:=@%+,-]/
+function strictCommands(cmd: string): StrictCommand[] | null {
+  // 空白・タブ・改行のほかの制御文字(\r など)は、bash と区切りの読み方が食い違う
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: 制御文字を見分ける
+  if (/[\x00-\x08\x0b-\x1f\x7f]/.test(cmd)) return null
+  const out: StrictCommand[] = []
+  const n = cmd.length
   let words: string[] = []
+  let sep = ""
   let i = 0
   let quoted = false
-  const n = cmd.length
-  const endCommand = () => {
-    if (words.length > 0) commands.push(words)
-    words = []
+  const skipBlank = () => {
+    for (;;) {
+      if (cmd[i] === " " || cmd[i] === "\t") i++
+      else if (cmd[i] === "\\" && cmd[i + 1] === "\n") i += 2
+      else break
+    }
   }
-  // i から 1 語を読む。語が無ければ null、読めない書き方なら undefined
-  const readWord = (): string | null | undefined => {
-    let out = ""
+  // i から 1 語を読む。語として読めなければ null
+  const readWord = (): string | null => {
+    let w = ""
     let any = false
     quoted = false
     while (i < n) {
       const ch = cmd[i]
-      if (ch === "\\") {
-        if (cmd[i + 1] === "\n") {
-          i += 2
-          continue
-        }
-        if (i + 1 >= n) return undefined
-        out += cmd[i + 1]
+      if (ch === "\\" && cmd[i + 1] === "\n") {
         i += 2
-        any = quoted = true
-        continue
-      }
-      if (ch === "'") {
-        const end = cmd.indexOf("'", i + 1)
-        if (end === -1) return undefined
-        out += cmd.slice(i + 1, end)
+      } else if (ch === "'" || ch === '"') {
+        const end = cmd.indexOf(ch, i + 1)
+        if (end === -1) return null
+        const body = cmd.slice(i + 1, end)
+        if (/[\n\t\\]/.test(body) || (ch === '"' && /[$`]/.test(body)))
+          return null
+        w += body
         i = end + 1
         any = quoted = true
-        continue
-      }
-      if (ch === '"') {
+      } else if (STRICT_WORD_CHAR.test(ch)) {
+        w += ch
         i++
-        for (;;) {
-          if (i >= n) return undefined
-          const c = cmd[i]
-          if (c === '"') break
-          if (c === "\\" && i + 1 < n) {
-            if (cmd[i + 1] !== "\n") out += cmd[i + 1]
-            i += 2
-            continue
-          }
-          // ダブルクォートの中の展開は、値が分からない
-          if (c === "$" || c === "`") return undefined
-          out += c
-          i++
-        }
-        i++
-        any = quoted = true
-        continue
-      }
-      if (/[\s;&|<>]/.test(ch)) break
-      if (STRICT_UNSUPPORTED.has(ch)) return undefined
-      out += ch
-      i++
-      any = true
+        any = true
+      } else break
     }
-    return any ? out : null
+    return any ? w : null
+  }
+  const endCommand = (next: string): boolean => {
+    if (words.length === 0) return false
+    out.push({ words, sep })
+    words = []
+    sep = next
+    return true
   }
   while (i < n) {
-    const ch = cmd[i]
-    if (ch === " " || ch === "\t" || ch === "\r") {
+    skipBlank()
+    if (i >= n) break
+    const rest = cmd.slice(i, i + 3)
+    if (cmd[i] === "\n") {
+      if (words.length > 0) endCommand("\n")
       i++
-    } else if (ch === "\\" && cmd[i + 1] === "\n") {
+    } else if (rest.startsWith("&&") || rest.startsWith("||")) {
+      if (!endCommand(rest.slice(0, 2))) return null
       i += 2
-    } else if (ch === "\n" || ch === ";") {
-      endCommand()
+    } else if (cmd[i] === ";") {
+      if (!endCommand(";")) return null
       i++
-    } else if (ch === "#") {
-      while (i < n && cmd[i] !== "\n") i++
-    } else if (ch === "|") {
-      i += cmd[i + 1] === "|" || cmd[i + 1] === "&" ? 2 : 1
-      endCommand()
-    } else if (ch === "&" && cmd[i + 1] !== ">") {
-      i += cmd[i + 1] === "&" ? 2 : 1
-      endCommand()
-    } else if (ch === "&" || ch === "<" || ch === ">") {
-      // リダイレクト。演算子と行き先を読み飛ばす
-      if (cmd.startsWith("<<", i) && !cmd.startsWith("<<<", i)) return null
-      const op = /^(&>>|&>|<<<|<>|>>|>\||>&|<&|>|<)/.exec(cmd.slice(i, i + 3))
-      if (!op) return null
-      i += op[1].length
-      if (cmd[i] === "(") return null
-      while (cmd[i] === " " || cmd[i] === "\t") i++
-      if (typeof readWord() !== "string") return null
+    } else if (cmd[i] === "|") {
+      if (cmd[i + 1] === "&" || !endCommand("|")) return null
+      i++
     } else {
-      const w = readWord()
-      if (typeof w !== "string") return null
-      // クォートの無い数字だけの語の直後がリダイレクトなら、fd の番号である
-      if (!quoted && /^\d+$/.test(w) && (cmd[i] === "<" || cmd[i] === ">"))
+      const op = /^(&>>|&>|>>|>&|>|<)/.exec(rest)
+      if (op) {
+        i += op[1].length
+        // `<<`・`<&`・`<>`・`<(`・`>(`・`>|` は読まない
+        if (/[<>&(|]/.test(cmd[i] ?? "")) return null
+        skipBlank()
+        if (readWord() === null) return null
         continue
+      }
+      const w = readWord()
+      if (w === null) return null
+      // クォートの無い数字の語の直後がリダイレクトなら、fd の番号である
+      if (!quoted && /^\d+$/.test(w) && (cmd[i] === "<" || cmd[i] === ">")) {
+        if (w.length > 2) return null
+        continue
+      }
       words.push(w)
     }
   }
-  endCommand()
-  return commands
+  if (words.length > 0) out.push({ words, sep })
+  return out
 }
 
 // 作業ツリーごとの state で判定する gh の起動
@@ -1304,24 +1297,15 @@ const PUSH_OPTIONS_ALLOWED = [
   "--no-progress"
 ]
 
-// 変数を設定できるコマンド。同じコマンドに書いた push は、リモートやリポジトリを差し替えられる
-const SETS_VARIABLES = new Set([
-  "export",
-  "declare",
-  "typeset",
-  "readonly",
-  "local",
-  "read",
-  "printf",
-  "mapfile",
-  "readarray",
-  "source",
-  ".",
-  "eval",
-  "alias",
-  "set",
-  "env"
-])
+// パイプの後ろに置いてよい、出力を読むだけのコマンド
+const PIPE_FILTERS = new Set(["tail", "head", "grep", "cat", "wc", "jq"])
+
+// gh pr create・gh pr edit の、値を取るフラグ
+const PR_VALUE_FLAGS = new Set(
+  "--title -t --body -b --body-file -F --label -l --assignee -a --reviewer -r --milestone -m --project -p --repo -R --template -T --head -H --base -B --add-label --remove-label --add-assignee --remove-assignee --add-reviewer --remove-reviewer --add-project --remove-project".split(
+    " "
+  )
+)
 
 // words が `git [-C <dir>]… push <引数>` の形なら、-C の値と、push の引数を返す
 function pushShape(words: string[]): { dirs: string[]; args: string[] } | null {
@@ -1335,82 +1319,90 @@ function pushShape(words: string[]): { dirs: string[]; args: string[] } | null {
   return words[i] === "push" ? { dirs, args: words.slice(i + 1) } : null
 }
 
-// push と gh の起動ごとに、その作業ディレクトリを求める。cd・pushd の行き先を前から順にたどり、
+// words が gh の起動なら、操作の対象と操作(`pr`・`create` など)を返す。
+// オプションは ghInvocationsOf と同じに読み飛ばす
+function ghAction(words: string[]): { object: string; action: string } | null {
+  if (path.basename(words[0]) !== "gh") return null
+  const skip = (from: number): number => {
+    let idx = from
+    while (idx < words.length && words[idx].startsWith("-"))
+      idx += GH_VALUE_OPTS.includes(words[idx]) ? 2 : 1
+    return idx
+  }
+  const objIdx = skip(1)
+  return {
+    object: words[objIdx] ?? "",
+    action: words[skip(objIdx + 1)] ?? ""
+  }
+}
+
+// 行の先頭の `cd <絶対パス> &&` の並びの長さ。cd の行き先が、後ろのコマンドに必ず効く形である
+function cdPrefixLength(commands: StrictCommand[]): number {
+  let k = 0
+  while (
+    k < commands.length - 1 &&
+    commands[k].words[0] === "cd" &&
+    commands[k].words.length === 2 &&
+    path.isAbsolute(commands[k].words[1]) &&
+    (k === 0 || commands[k].sep === "&&") &&
+    commands[k + 1].sep === "&&"
+  )
+    k++
+  return k
+}
+
+// push と PR の操作を含む行が、決まった形のコマンドだけでできているか。外れたコマンドの先頭の語を返す。
+// 受けるのは、先頭の `cd <絶対パス> &&`、決まった形の push、gh の起動、パイプの後ろの
+// 出力を読むだけのコマンド、echo である
+function lineProblem(commands: StrictCommand[]): string | null {
+  const start = cdPrefixLength(commands)
+  for (const c of commands.slice(start)) {
+    const head = c.words[0]
+    if (c.sep === "|") {
+      if (PIPE_FILTERS.has(head)) continue
+      return head
+    }
+    if (pushShape(c.words) || path.basename(head) === "gh" || head === "echo")
+      continue
+    return head
+  }
+  return null
+}
+
+// push と gh の起動ごとに、その作業ディレクトリを求める。行の先頭の cd の行き先に、
 // git の -C の値を重ねる。サブ intent の担当は `cd <サブの worktree> && …` で、オーケストレーターは
-// `git -C <サブの worktree> …` でサブを操作するので、hook の入力の cwd だけでは見分けられない。
-// 行き先を求められない cd(`cd -`・引数なし・popd)の後に、相対の位置で動く push か gh があれば、null を返す
-function postCommandDirs(commands: string[][], cwd: string): string[] | null {
+// `git -C <サブの worktree> …` でサブを操作するので、hook の入力の cwd だけでは見分けられない
+function postCommandDirs(commands: StrictCommand[], cwd: string): string[] {
+  const start = cdPrefixLength(commands)
+  const cur = start > 0 ? commands[start - 1].words[1] : cwd
   const dirs: string[] = []
-  let cur: string | null = cwd
-  const step = (from: string | null, dir: string): string | null =>
-    path.isAbsolute(dir)
-      ? path.resolve(dir)
-      : from === null
-        ? null
-        : path.resolve(from, dir)
-  for (const words of commands) {
-    if (words[0] === "cd" || words[0] === "pushd") {
-      const dir = words.slice(1).find((w) => !w.startsWith("-"))
-      cur = dir === undefined ? null : step(cur, dir)
-      continue
-    }
-    if (words[0] === "popd") {
-      cur = null
-      continue
-    }
-    const shape = pushShape(words)
-    if (shape) {
-      let dir = cur
-      for (const d of shape.dirs) dir = step(dir, d)
-      if (dir === null) return null
-      dirs.push(dir)
-    }
-    if (
-      ghInvocationsOf([words]).some((inv) =>
-        GH_STATE_COMMANDS.includes(inv.command)
-      )
-    ) {
-      if (cur === null) return null
+  for (const c of commands.slice(start)) {
+    const shape = pushShape(c.words)
+    if (shape) dirs.push(shape.dirs.reduce((d, x) => path.resolve(d, x), cur))
+    const gh = ghAction(c.words)
+    if (gh && GH_STATE_COMMANDS.includes(`${gh.object} ${gh.action}`))
       dirs.push(cur)
-    }
   }
   return dirs
 }
 
-// コマンドの中の push が、どれも origin へ branch だけを送るか。refspec の無い push、HEAD、
-// ほかのリモート、許していないオプション、-C のほかの git のオプション、git の前に語のある push、
-// 変数を設定するコマンドと並べた push は当たらない
-function pushesOnly(commands: string[][], branch: string): boolean {
-  if (
-    commands.some(
-      (w) => SETS_VARIABLES.has(w[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])
-    )
-  )
-    return false
-  let count = 0
-  for (const words of commands) {
-    const shape = pushShape(words)
-    if (!shape) {
-      // git と push の語を持つのに、上の形でないコマンドは、判定できない
-      if (
-        words.some((w) => path.basename(w) === "git") &&
-        words.includes("push")
+// 行の中の push が、どれも origin へ branch だけを送るか。refspec の無い push、HEAD、
+// ほかのリモート、許していないオプションを持つ push は当たらない
+function pushesOnly(commands: StrictCommand[], branch: string): boolean {
+  const shapes = commands.flatMap((c) => pushShape(c.words) ?? [])
+  return (
+    shapes.length > 0 &&
+    shapes.every((shape) => {
+      const options = shape.args.filter((t) => t.startsWith("-"))
+      if (!options.every((t) => PUSH_OPTIONS_ALLOWED.includes(t))) return false
+      const [remote, ...refs] = shape.args.filter((t) => !t.startsWith("-"))
+      return (
+        remote === "origin" &&
+        refs.length > 0 &&
+        refs.every((r) => r === branch || r === `${branch}:${branch}`)
       )
-        return false
-      continue
-    }
-    count++
-    const options = shape.args.filter((t) => t.startsWith("-"))
-    if (!options.every((t) => PUSH_OPTIONS_ALLOWED.includes(t))) return false
-    const [remote, ...refs] = shape.args.filter((t) => !t.startsWith("-"))
-    if (
-      remote !== "origin" ||
-      refs.length === 0 ||
-      !refs.every((r) => r === branch || r === `${branch}:${branch}`)
-    )
-      return false
-  }
-  return count > 0
+    })
+  )
 }
 
 try {
@@ -1460,42 +1452,54 @@ try {
         "deny",
         `run の間(active・awaiting_human)は Raguel の設定と記録(${raguelWord})をシェルで書き換えられません。ゲートの偽装を防ぐためです。変更するときは run を止めるか、利用者が自分で変更してください`
       )
-    // Workflow モードの run では、push と PR の操作を厳密な字句解析で読み直す。
-    // 標準の run では、サブを探さない
-    const workflowMode = run.state.mode === "workflow"
-    const strict = workflowMode ? strictCommands(cmd) : null
-    const strictGh = strict ? ghInvocationsOf(strict) : []
+    // 親が workflow フェーズの間は、サブ intent が動く。この間の push と PR の操作は、
+    // 決まった形のコマンドだけでできた行でしか受けない。標準の run と、ほかのフェーズでは、
+    // 既存の字句解析の結果だけで判定する
+    const parentBranch = `codiel/${run.state.runId}`
+    const inWorkflow =
+      run.state.mode === "workflow" && run.state.phase === "workflow"
+    const strict = inWorkflow ? strictCommands(cmd) : null
+    const looseGh = findGhInvocations(cmd)
+    const strictGh = strict ? ghInvocationsOf(strict.map((c) => c.words)) : []
+    const strictPush = (strict ?? []).some((c) => pushShape(c.words) !== null)
+    const strictActions = (strict ?? []).flatMap((c) => ghAction(c.words) ?? [])
     const guarded =
-      workflowMode &&
+      inWorkflow &&
       (isGitPush ||
-        (strict ?? []).some((w) => pushShape(w) !== null) ||
-        [...findGhInvocations(cmd), ...strictGh].some((inv) =>
-          [...GH_STATE_COMMANDS].includes(inv.command)
-        ))
-    if (guarded && strict === null)
-      emit(
-        "ask",
-        "Workflow モードの run の間は、push と PR の操作を、展開(変数・コマンド置換・サブシェル・波括弧・グロブ・チルダ)とヒアドキュメントを使わないコマンドで書いてください。hook が引数を読めません"
-      )
-    // push と gh の起動がサブ intent の worktree を指すなら、そのサブの state で判定する。
-    // 親とサブ、または別々のサブにまたがるコマンドは、どの state で判定するかを決められない
-    const subjects = new Map<string, SubEntry | null>()
-    const dirs = guarded && strict ? postCommandDirs(strict, cwd) : []
-    if (dirs === null)
-      emit(
-        "ask",
-        "cd の行き先を求められないため、後ろの push と gh がどの作業ツリーで動くかを判定できません。cd には絶対パスを書いてください"
-      )
-    for (const dir of dirs ?? []) {
-      const hit = subForPath(run.state, root, dir)
-      subjects.set(hit ? hit.slug : "", hit)
+        strictPush ||
+        looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) ||
+        strictActions.some(
+          (a) =>
+            ["pr", "issue"].includes(a.object) &&
+            ["create", "edit", "new"].includes(a.action)
+        ) ||
+        // どちらの字句解析でも読めない行は、字面で見分ける
+        (strict === null &&
+          /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\b(pr|issue)\b[^\n;|&]*\b(create|edit|new)\b/.test(
+            cmd
+          )))
+    let sub: SubEntry | null = null
+    if (guarded) {
+      const offending = strict ? lineProblem(strict) : null
+      if (strict === null || offending !== null)
+        emit(
+          "ask",
+          `workflow フェーズの間は、push と PR の操作を、決まった形のコマンドだけの行で実行してください${offending ? `(受けないコマンド: ${offending})` : ""}。受けるのは、先頭の cd <絶対パス> &&、git [-C <dir>] push、gh、パイプの後ろの tail・head・grep・cat・wc・jq、echo です。変数・コマンド置換・サブシェル・ヒアドキュメント・バックスラッシュは使えません。ほかの操作は、別の Bash の呼び出しに分けてください`
+        )
+      // push と gh の起動がサブ intent の worktree を指すなら、そのサブの state で判定する。
+      // 親とサブ、または別々のサブにまたがる行は、どの state で判定するかを決められない
+      const subjects = new Map<string, SubEntry | null>()
+      for (const dir of postCommandDirs(strict ?? [], cwd)) {
+        const hit = subForPath(run.state, root, dir)
+        subjects.set(hit ? hit.slug : "", hit)
+      }
+      if (subjects.size > 1)
+        emit(
+          "ask",
+          `1 つのコマンドの push と gh が、複数の作業ツリー(${[...subjects.keys()].map((k) => k || "親 run").join("、")})にまたがっています。作業ツリーごとにコマンドを分けてください`
+        )
+      sub = [...subjects.values()][0] ?? null
     }
-    if (subjects.size > 1)
-      emit(
-        "ask",
-        `1 つのコマンドの push と gh が、複数の作業ツリー(${[...subjects.keys()].map((k) => k || "親 run").join("、")})にまたがっています。作業ツリーごとにコマンドを分けてください`
-      )
-    const sub = [...subjects.values()][0] ?? null
     let st: RunState = run.state
     if (sub) {
       try {
@@ -1510,13 +1514,19 @@ try {
         )
       }
     }
-    const parentBranch = `codiel/${run.state.runId}`
     const phase = st.phase
     const testLoopPassed = st.phases["test-loop"]?.status === "passed"
     // フェーズの制限も、マーカーの検査と同じ gh の起動の解析(findGhInvocations)で判定する。
     // `gh -R o/r pr create` を捕まえ、コミットメッセージに書いた使用例は起動と見なさない。
-    // Workflow モードの run では、厳密な字句解析で読んだ引数を検査する
-    const ghInvocations = strict ? strictGh : findGhInvocations(cmd)
+    // workflow フェーズの間は、決まった形で読んだ起動にも同じ検査を当てる
+    // 2 つの読み方が同じ起動を返したら 1 つに数える。読み方が食い違う起動は、両方を検査する
+    const seen = new Set(looseGh.map((inv) => JSON.stringify(inv)))
+    const ghInvocations = guarded
+      ? [
+          ...looseGh,
+          ...strictGh.filter((inv) => !seen.has(JSON.stringify(inv)))
+        ]
+      : looseGh
     const invokes = (command: string) =>
       ghInvocations.some((inv) => inv.command === command)
     for (const [command, kind] of [
@@ -1526,83 +1536,70 @@ try {
       const problem = invokes(command) && ghPostPhaseProblem(kind, st)
       if (problem) emit("deny", problem)
     }
-    if (run.state.mode === "workflow") {
-      const prOps = ghInvocations.filter(
-        (inv) => inv.command === "pr create" || inv.command === "pr edit"
-      )
+    if (guarded && strict) {
       // gh は pr new・issue new を create の別名として受ける。hook は create だけを検査する
       if (
-        (strict ?? []).some(
-          (w) =>
-            w.some((x) => path.basename(x) === "gh") &&
-            w.includes("new") &&
-            (w.includes("pr") || w.includes("issue"))
+        strictActions.some(
+          (a) => ["pr", "issue"].includes(a.object) && a.action === "new"
         )
       )
         emit(
           "deny",
-          "Workflow モードの run の間は、gh pr new・gh issue new でなく、gh pr create・gh issue create を使ってください"
+          "workflow フェーズの間は、gh pr new・gh issue new でなく、gh pr create・gh issue create を使ってください"
         )
-      // gh pr edit は PR を番号で指すので、どの作業ツリーから呼んでも base を検査する
-      if (
-        prOps.some(
-          (inv) =>
-            inv.command === "pr edit" &&
-            !flagValues(inv.tokens, ["--base", "-B"]).every(
-              (b) => b === parentBranch
-            )
-        )
+      const prOps = strictGh.filter(
+        (inv) => inv.command === "pr create" || inv.command === "pr edit"
       )
-        emit(
-          "deny",
-          `Workflow モードの run の間は、PR の base を親ブランチ(${parentBranch})のほかへ変えられません`
+      for (const inv of prOps) {
+        // `--title --base x` では、gh が --base をタイトルの値として読む
+        if (
+          inv.tokens.some(
+            (t, k) =>
+              PR_VALUE_FLAGS.has(t) &&
+              (inv.tokens[k + 1] ?? "-").startsWith("-")
+          )
         )
-    }
-    if (sub) {
-      // サブ PR は、サブのブランチから親ブランチに向けて出す。gh は、同じフラグを繰り返すと
-      // 最後の値を使うので、書かれた値のすべてを確かめる
-      for (const inv of ghInvocations) {
-        if (inv.command !== "pr create" && inv.command !== "pr edit") continue
+          emit(
+            "deny",
+            "gh pr create・gh pr edit の、値を取るフラグの値が欠けているか、- で始まっています。hook がフラグの値を取り違えるので、値を書き直してください"
+          )
         const bases = flagValues(inv.tokens, ["--base", "-B"])
         const heads = flagValues(inv.tokens, ["--head", "-H"])
-        if (
-          (inv.command === "pr create" && bases.length === 0) ||
-          !bases.every((b) => b === parentBranch)
-        )
+        // gh pr edit は PR を番号で指すので、どの作業ツリーから呼んでも base を検査する。
+        // gh は、同じフラグを繰り返すと最後の値を使うので、書かれた値のすべてを確かめる
+        if (!bases.every((b) => b === parentBranch))
+          emit(
+            "deny",
+            `workflow フェーズの間は、PR の base を親ブランチ(${parentBranch})のほかにできません`
+          )
+        if (!sub) continue
+        // サブ PR は、サブのブランチから親ブランチに向けて出す
+        if (inv.command === "pr create" && bases.length === 0)
           emit(
             "deny",
             `サブ intent の PR は、親ブランチに向けて作ってください(--base ${parentBranch})`
           )
-        if (!heads.every((h) => h === sub.branch))
+        if (!heads.every((h) => h === sub?.branch))
           emit(
             "deny",
             `サブ intent の PR の head は、サブのブランチにしてください(--head ${sub.branch})`
           )
       }
-      if (isGitPush) {
-        if (!testLoopPassed)
+      if (isGitPush || strictPush) {
+        if (sub && !testLoopPassed)
           emit(
             "deny",
             `サブ intent ${sub.slug} の push は、test-loop の合格の後にだけ実行できます(現在: ${phase})`
           )
-        // push の先を hook が git を呼ばずに判定できるよう、refspec にブランチの名前を求める
-        if (!strict || !pushesOnly(strict, sub.branch))
+        // push の先を hook が git を呼ばずに判定できるよう、refspec にブランチの名前を求める。
+        // サブの文脈ではサブのブランチだけを、親の文脈ではサブ PR の base にする親ブランチだけを通す
+        const branch = sub ? sub.branch : parentBranch
+        if (!pushesOnly(strict, branch))
           emit(
             "deny",
-            `サブ intent ${sub.slug} の push は、origin へサブのブランチだけを送る形にしてください(git push -u origin ${sub.branch})。リダイレクトとパイプは使えます。ほかのリモート、ほかのオプション、-C のほかの git のオプション、変数の設定、git の前の語は付けられません`
+            `workflow フェーズの間の push は、origin へ ${branch} だけを送る形にしてください(git push -u origin ${branch})。付けられるオプションは ${PUSH_OPTIONS_ALLOWED.join("・")} だけです`
           )
       }
-    } else if (
-      isGitPush &&
-      run.state.mode === "workflow" &&
-      phase === "workflow"
-    ) {
-      // サブ PR の base にするため、workflow フェーズでは親ブランチの push だけを通す
-      if (!strict || !pushesOnly(strict, parentBranch))
-        emit(
-          "deny",
-          `workflow フェーズの push は、origin へ親ブランチだけを送る形にしてください(git push -u origin ${parentBranch})。リダイレクトとパイプは使えます。ほかのリモート、ほかのオプション、-C のほかの git のオプション、変数の設定、git の前の語は付けられません`
-        )
     } else if (
       isGitPush &&
       (!["pr", "fix-loop", "triage", "finalize"].includes(phase as string) ||

@@ -413,6 +413,12 @@ try {
       `サブ intent ${sub.slug} は、まだフェーズを始めていません。worktree への書き込みは、start-phase の後に行います`
     )
   if (run.state.mode === "workflow") {
+    // symlink の後ろの `..` は、字句で畳んだパスと、OS がたどる実体のパスが食い違う
+    if (/(^|[\\/])\.\.([\\/]|$)/.test(filePath as string))
+      emit(
+        "ask",
+        `${filePath} は .. を含みます。書き込み先を判定できないので、.. の無いパスで書いてください`
+      )
     // 指す先がまだ無い symlink は、実体のパスを求められない。書き込むと、指す先にファイルができる
     if (hasDanglingLink(abs))
       emit(

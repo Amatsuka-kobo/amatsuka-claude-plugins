@@ -933,6 +933,11 @@ try {
       `\u30B5\u30D6 intent ${sub.slug} \u306F\u3001\u307E\u3060\u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\u3002worktree \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3001start-phase \u306E\u5F8C\u306B\u884C\u3044\u307E\u3059`
     );
   if (run.state.mode === "workflow") {
+    if (/(^|[\\/])\.\.([\\/]|$)/.test(filePath))
+      emit(
+        "ask",
+        `${filePath} \u306F .. \u3092\u542B\u307F\u307E\u3059\u3002\u66F8\u304D\u8FBC\u307F\u5148\u3092\u5224\u5B9A\u3067\u304D\u306A\u3044\u306E\u3067\u3001.. \u306E\u7121\u3044\u30D1\u30B9\u3067\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`
+      );
     if (hasDanglingLink(abs))
       emit(
         "ask",

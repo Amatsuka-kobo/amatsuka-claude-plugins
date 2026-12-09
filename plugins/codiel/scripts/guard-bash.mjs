@@ -1014,104 +1014,90 @@ function writesRaguelFiles(cmd, cwd, t) {
   }
   return void 0;
 }
-var STRICT_UNSUPPORTED = /* @__PURE__ */ new Set([..."$`(){}*?[]~!"]);
+var STRICT_WORD_CHAR = /[A-Za-z0-9_./:=@%+,-]/;
 function strictCommands(cmd) {
-  const commands = [];
+  if (/[\x00-\x08\x0b-\x1f\x7f]/.test(cmd)) return null;
+  const out = [];
+  const n = cmd.length;
   let words = [];
+  let sep = "";
   let i = 0;
   let quoted = false;
-  const n = cmd.length;
-  const endCommand = () => {
-    if (words.length > 0) commands.push(words);
-    words = [];
+  const skipBlank = () => {
+    for (; ; ) {
+      if (cmd[i] === " " || cmd[i] === "	") i++;
+      else if (cmd[i] === "\\" && cmd[i + 1] === "\n") i += 2;
+      else break;
+    }
   };
   const readWord = () => {
-    let out = "";
+    let w = "";
     let any = false;
     quoted = false;
     while (i < n) {
       const ch = cmd[i];
-      if (ch === "\\") {
-        if (cmd[i + 1] === "\n") {
-          i += 2;
-          continue;
-        }
-        if (i + 1 >= n) return void 0;
-        out += cmd[i + 1];
+      if (ch === "\\" && cmd[i + 1] === "\n") {
         i += 2;
-        any = quoted = true;
-        continue;
-      }
-      if (ch === "'") {
-        const end = cmd.indexOf("'", i + 1);
-        if (end === -1) return void 0;
-        out += cmd.slice(i + 1, end);
+      } else if (ch === "'" || ch === '"') {
+        const end = cmd.indexOf(ch, i + 1);
+        if (end === -1) return null;
+        const body = cmd.slice(i + 1, end);
+        if (/[\n\t\\]/.test(body) || ch === '"' && /[$`]/.test(body))
+          return null;
+        w += body;
         i = end + 1;
         any = quoted = true;
-        continue;
-      }
-      if (ch === '"') {
+      } else if (STRICT_WORD_CHAR.test(ch)) {
+        w += ch;
         i++;
-        for (; ; ) {
-          if (i >= n) return void 0;
-          const c = cmd[i];
-          if (c === '"') break;
-          if (c === "\\" && i + 1 < n) {
-            if (cmd[i + 1] !== "\n") out += cmd[i + 1];
-            i += 2;
-            continue;
-          }
-          if (c === "$" || c === "`") return void 0;
-          out += c;
-          i++;
-        }
-        i++;
-        any = quoted = true;
-        continue;
-      }
-      if (/[\s;&|<>]/.test(ch)) break;
-      if (STRICT_UNSUPPORTED.has(ch)) return void 0;
-      out += ch;
-      i++;
-      any = true;
+        any = true;
+      } else break;
     }
-    return any ? out : null;
+    return any ? w : null;
+  };
+  const endCommand = (next) => {
+    if (words.length === 0) return false;
+    out.push({ words, sep });
+    words = [];
+    sep = next;
+    return true;
   };
   while (i < n) {
-    const ch = cmd[i];
-    if (ch === " " || ch === "	" || ch === "\r") {
+    skipBlank();
+    if (i >= n) break;
+    const rest = cmd.slice(i, i + 3);
+    if (cmd[i] === "\n") {
+      if (words.length > 0) endCommand("\n");
       i++;
-    } else if (ch === "\\" && cmd[i + 1] === "\n") {
+    } else if (rest.startsWith("&&") || rest.startsWith("||")) {
+      if (!endCommand(rest.slice(0, 2))) return null;
       i += 2;
-    } else if (ch === "\n" || ch === ";") {
-      endCommand();
+    } else if (cmd[i] === ";") {
+      if (!endCommand(";")) return null;
       i++;
-    } else if (ch === "#") {
-      while (i < n && cmd[i] !== "\n") i++;
-    } else if (ch === "|") {
-      i += cmd[i + 1] === "|" || cmd[i + 1] === "&" ? 2 : 1;
-      endCommand();
-    } else if (ch === "&" && cmd[i + 1] !== ">") {
-      i += cmd[i + 1] === "&" ? 2 : 1;
-      endCommand();
-    } else if (ch === "&" || ch === "<" || ch === ">") {
-      if (cmd.startsWith("<<", i) && !cmd.startsWith("<<<", i)) return null;
-      const op = /^(&>>|&>|<<<|<>|>>|>\||>&|<&|>|<)/.exec(cmd.slice(i, i + 3));
-      if (!op) return null;
-      i += op[1].length;
-      if (cmd[i] === "(") return null;
-      while (cmd[i] === " " || cmd[i] === "	") i++;
-      if (typeof readWord() !== "string") return null;
+    } else if (cmd[i] === "|") {
+      if (cmd[i + 1] === "&" || !endCommand("|")) return null;
+      i++;
     } else {
-      const w = readWord();
-      if (typeof w !== "string") return null;
-      if (!quoted && /^\d+$/.test(w) && (cmd[i] === "<" || cmd[i] === ">"))
+      const op = /^(&>>|&>|>>|>&|>|<)/.exec(rest);
+      if (op) {
+        i += op[1].length;
+        if (/[<>&(|]/.test(cmd[i] ?? "")) return null;
+        skipBlank();
+        if (readWord() === null) return null;
         continue;
+      }
+      const w = readWord();
+      if (w === null) return null;
+      if (!quoted && /^\d+$/.test(w) && (cmd[i] === "<" || cmd[i] === ">")) {
+        if (w.length > 2) return null;
+        continue;
+      }
       words.push(w);
     }
   }
-  endCommand();
-  return commands;
+  if (words.length > 0) out.push({ words, sep });
+  return out;
 }
 var GH_STATE_COMMANDS = ["pr create", "pr edit", "issue create"];
 var PUSH_OPTIONS_ALLOWED = [
@@ -1124,23 +1110,12 @@ var PUSH_OPTIONS_ALLOWED = [
   "--progress",
   "--no-progress"
 ];
-var SETS_VARIABLES = /* @__PURE__ */ new Set([
-  "export",
-  "declare",
-  "typeset",
-  "readonly",
-  "local",
-  "read",
-  "printf",
-  "mapfile",
-  "readarray",
-  "source",
-  ".",
-  "eval",
-  "alias",
-  "set",
-  "env"
-]);
+var PIPE_FILTERS = /* @__PURE__ */ new Set(["tail", "head", "grep", "cat", "wc", "jq"]);
+var PR_VALUE_FLAGS = new Set(
+  "--title -t --body -b --body-file -F --label -l --assignee -a --reviewer -r --milestone -m --project -p --repo -R --template -T --head -H --base -B --add-label --remove-label --add-assignee --remove-assignee --add-reviewer --remove-reviewer --add-project --remove-project".split(
+    " "
+  )
+);
 function pushShape(words) {
   if (path4.basename(words[0]) !== "git") return null;
   const dirs = [];
@@ -1151,57 +1126,61 @@ function pushShape(words) {
   }
   return words[i] === "push" ? { dirs, args: words.slice(i + 1) } : null;
 }
+function ghAction(words) {
+  if (path4.basename(words[0]) !== "gh") return null;
+  const skip = (from) => {
+    let idx = from;
+    while (idx < words.length && words[idx].startsWith("-"))
+      idx += GH_VALUE_OPTS.includes(words[idx]) ? 2 : 1;
+    return idx;
+  };
+  const objIdx = skip(1);
+  return {
+    object: words[objIdx] ?? "",
+    action: words[skip(objIdx + 1)] ?? ""
+  };
+}
+function cdPrefixLength(commands) {
+  let k = 0;
+  while (k < commands.length - 1 && commands[k].words[0] === "cd" && commands[k].words.length === 2 && path4.isAbsolute(commands[k].words[1]) && (k === 0 || commands[k].sep === "&&") && commands[k + 1].sep === "&&")
+    k++;
+  return k;
+}
+function lineProblem(commands) {
+  const start = cdPrefixLength(commands);
+  for (const c of commands.slice(start)) {
+    const head = c.words[0];
+    if (c.sep === "|") {
+      if (PIPE_FILTERS.has(head)) continue;
+      return head;
+    }
+    if (pushShape(c.words) || path4.basename(head) === "gh" || head === "echo")
+      continue;
+    return head;
+  }
+  return null;
+}
 function postCommandDirs(commands, cwd) {
+  const start = cdPrefixLength(commands);
+  const cur = start > 0 ? commands[start - 1].words[1] : cwd;
   const dirs = [];
-  let cur = cwd;
-  const step = (from, dir) => path4.isAbsolute(dir) ? path4.resolve(dir) : from === null ? null : path4.resolve(from, dir);
-  for (const words of commands) {
-    if (words[0] === "cd" || words[0] === "pushd") {
-      const dir = words.slice(1).find((w) => !w.startsWith("-"));
-      cur = dir === void 0 ? null : step(cur, dir);
-      continue;
-    }
-    if (words[0] === "popd") {
-      cur = null;
-      continue;
-    }
-    const shape = pushShape(words);
-    if (shape) {
-      let dir = cur;
-      for (const d of shape.dirs) dir = step(dir, d);
-      if (dir === null) return null;
-      dirs.push(dir);
-    }
-    if (ghInvocationsOf([words]).some(
-      (inv) => GH_STATE_COMMANDS.includes(inv.command)
-    )) {
-      if (cur === null) return null;
+  for (const c of commands.slice(start)) {
+    const shape = pushShape(c.words);
+    if (shape) dirs.push(shape.dirs.reduce((d, x) => path4.resolve(d, x), cur));
+    const gh = ghAction(c.words);
+    if (gh && GH_STATE_COMMANDS.includes(`${gh.object} ${gh.action}`))
       dirs.push(cur);
-    }
   }
   return dirs;
 }
 function pushesOnly(commands, branch) {
-  if (commands.some(
-    (w) => SETS_VARIABLES.has(w[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])
-  ))
-    return false;
-  let count = 0;
-  for (const words of commands) {
-    const shape = pushShape(words);
-    if (!shape) {
-      if (words.some((w) => path4.basename(w) === "git") && words.includes("push"))
-        return false;
-      continue;
-    }
-    count++;
+  const shapes = commands.flatMap((c) => pushShape(c.words) ?? []);
+  return shapes.length > 0 && shapes.every((shape) => {
     const options = shape.args.filter((t) => t.startsWith("-"));
     if (!options.every((t) => PUSH_OPTIONS_ALLOWED.includes(t))) return false;
     const [remote, ...refs] = shape.args.filter((t) => !t.startsWith("-"));
-    if (remote !== "origin" || refs.length === 0 || !refs.every((r) => r === branch || r === `${branch}:${branch}`))
-      return false;
-  }
-  return count > 0;
+    return remote === "origin" && refs.length > 0 && refs.every((r) => r === branch || r === `${branch}:${branch}`);
+  });
 }
 try {
   const input = await readStdin();
@@ -1242,34 +1221,39 @@ try {
         "deny",
         `run \u306E\u9593(active\u30FBawaiting_human)\u306F Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${raguelWord})\u3092\u30B7\u30A7\u30EB\u3067\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F run \u3092\u6B62\u3081\u308B\u304B\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
-    const workflowMode = run.state.mode === "workflow";
-    const strict = workflowMode ? strictCommands(cmd) : null;
-    const strictGh = strict ? ghInvocationsOf(strict) : [];
-    const guarded = workflowMode && (isGitPush || (strict ?? []).some((w) => pushShape(w) !== null) || [...findGhInvocations(cmd), ...strictGh].some(
-      (inv) => [...GH_STATE_COMMANDS].includes(inv.command)
+    const parentBranch = `codiel/${run.state.runId}`;
+    const inWorkflow = run.state.mode === "workflow" && run.state.phase === "workflow";
+    const strict = inWorkflow ? strictCommands(cmd) : null;
+    const looseGh = findGhInvocations(cmd);
+    const strictGh = strict ? ghInvocationsOf(strict.map((c) => c.words)) : [];
+    const strictPush = (strict ?? []).some((c) => pushShape(c.words) !== null);
+    const strictActions = (strict ?? []).flatMap((c) => ghAction(c.words) ?? []);
+    const guarded = inWorkflow && (isGitPush || strictPush || looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) || strictActions.some(
+      (a) => ["pr", "issue"].includes(a.object) && ["create", "edit", "new"].includes(a.action)
+    ) || // どちらの字句解析でも読めない行は、字面で見分ける
+    strict === null && /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\b(pr|issue)\b[^\n;|&]*\b(create|edit|new)\b/.test(
+      cmd
     ));
-    if (guarded && strict === null)
-      emit(
-        "ask",
-        "Workflow \u30E2\u30FC\u30C9\u306E run \u306E\u9593\u306F\u3001push \u3068 PR \u306E\u64CD\u4F5C\u3092\u3001\u5C55\u958B(\u5909\u6570\u30FB\u30B3\u30DE\u30F3\u30C9\u7F6E\u63DB\u30FB\u30B5\u30D6\u30B7\u30A7\u30EB\u30FB\u6CE2\u62EC\u5F27\u30FB\u30B0\u30ED\u30D6\u30FB\u30C1\u30EB\u30C0)\u3068\u30D2\u30A2\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3092\u4F7F\u308F\u306A\u3044\u30B3\u30DE\u30F3\u30C9\u3067\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002hook \u304C\u5F15\u6570\u3092\u8AAD\u3081\u307E\u305B\u3093"
-      );
-    const subjects = /* @__PURE__ */ new Map();
-    const dirs = guarded && strict ? postCommandDirs(strict, cwd) : [];
-    if (dirs === null)
-      emit(
-        "ask",
-        "cd \u306E\u884C\u304D\u5148\u3092\u6C42\u3081\u3089\u308C\u306A\u3044\u305F\u3081\u3001\u5F8C\u308D\u306E push \u3068 gh \u304C\u3069\u306E\u4F5C\u696D\u30C4\u30EA\u30FC\u3067\u52D5\u304F\u304B\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093\u3002cd \u306B\u306F\u7D76\u5BFE\u30D1\u30B9\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044"
-      );
-    for (const dir of dirs ?? []) {
-      const hit = subForPath(run.state, root, dir);
-      subjects.set(hit ? hit.slug : "", hit);
+    let sub = null;
+    if (guarded) {
+      const offending = strict ? lineProblem(strict) : null;
+      if (strict === null || offending !== null)
+        emit(
+          "ask",
+          `workflow \u30D5\u30A7\u30FC\u30BA\u306E\u9593\u306F\u3001push \u3068 PR \u306E\u64CD\u4F5C\u3092\u3001\u6C7A\u307E\u3063\u305F\u5F62\u306E\u30B3\u30DE\u30F3\u30C9\u3060\u3051\u306E\u884C\u3067\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044${offending ? `(\u53D7\u3051\u306A\u3044\u30B3\u30DE\u30F3\u30C9: ${offending})` : ""}\u3002\u53D7\u3051\u308B\u306E\u306F\u3001\u5148\u982D\u306E cd <\u7D76\u5BFE\u30D1\u30B9> &&\u3001git [-C <dir>] push\u3001gh\u3001\u30D1\u30A4\u30D7\u306E\u5F8C\u308D\u306E tail\u30FBhead\u30FBgrep\u30FBcat\u30FBwc\u30FBjq\u3001echo \u3067\u3059\u3002\u5909\u6570\u30FB\u30B3\u30DE\u30F3\u30C9\u7F6E\u63DB\u30FB\u30B5\u30D6\u30B7\u30A7\u30EB\u30FB\u30D2\u30A2\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u30FB\u30D0\u30C3\u30AF\u30B9\u30E9\u30C3\u30B7\u30E5\u306F\u4F7F\u3048\u307E\u305B\u3093\u3002\u307B\u304B\u306E\u64CD\u4F5C\u306F\u3001\u5225\u306E Bash \u306E\u547C\u3073\u51FA\u3057\u306B\u5206\u3051\u3066\u304F\u3060\u3055\u3044`
+        );
+      const subjects = /* @__PURE__ */ new Map();
+      for (const dir of postCommandDirs(strict ?? [], cwd)) {
+        const hit = subForPath(run.state, root, dir);
+        subjects.set(hit ? hit.slug : "", hit);
+      }
+      if (subjects.size > 1)
+        emit(
+          "ask",
+          `1 \u3064\u306E\u30B3\u30DE\u30F3\u30C9\u306E push \u3068 gh \u304C\u3001\u8907\u6570\u306E\u4F5C\u696D\u30C4\u30EA\u30FC(${[...subjects.keys()].map((k) => k || "\u89AA run").join("\u3001")})\u306B\u307E\u305F\u304C\u3063\u3066\u3044\u307E\u3059\u3002\u4F5C\u696D\u30C4\u30EA\u30FC\u3054\u3068\u306B\u30B3\u30DE\u30F3\u30C9\u3092\u5206\u3051\u3066\u304F\u3060\u3055\u3044`
+        );
+      sub = [...subjects.values()][0] ?? null;
     }
-    if (subjects.size > 1)
-      emit(
-        "ask",
-        `1 \u3064\u306E\u30B3\u30DE\u30F3\u30C9\u306E push \u3068 gh \u304C\u3001\u8907\u6570\u306E\u4F5C\u696D\u30C4\u30EA\u30FC(${[...subjects.keys()].map((k) => k || "\u89AA run").join("\u3001")})\u306B\u307E\u305F\u304C\u3063\u3066\u3044\u307E\u3059\u3002\u4F5C\u696D\u30C4\u30EA\u30FC\u3054\u3068\u306B\u30B3\u30DE\u30F3\u30C9\u3092\u5206\u3051\u3066\u304F\u3060\u3055\u3044`
-      );
-    const sub = [...subjects.values()][0] ?? null;
     let st = run.state;
     if (sub) {
       try {
@@ -1284,10 +1268,13 @@ try {
         );
       }
     }
-    const parentBranch = `codiel/${run.state.runId}`;
     const phase = st.phase;
     const testLoopPassed = st.phases["test-loop"]?.status === "passed";
-    const ghInvocations = strict ? strictGh : findGhInvocations(cmd);
+    const seen = new Set(looseGh.map((inv) => JSON.stringify(inv)));
+    const ghInvocations = guarded ? [
+      ...looseGh,
+      ...strictGh.filter((inv) => !seen.has(JSON.stringify(inv)))
+    ] : looseGh;
     const invokes = (command) => ghInvocations.some((inv) => inv.command === command);
     for (const [command, kind] of [
       ["issue create", "issue"],
@@ -1296,61 +1283,57 @@ try {
       const problem = invokes(command) && ghPostPhaseProblem(kind, st);
       if (problem) emit("deny", problem);
     }
-    if (run.state.mode === "workflow") {
-      const prOps = ghInvocations.filter(
+    if (guarded && strict) {
+      if (strictActions.some(
+        (a) => ["pr", "issue"].includes(a.object) && a.action === "new"
+      ))
+        emit(
+          "deny",
+          "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u9593\u306F\u3001gh pr new\u30FBgh issue new \u3067\u306A\u304F\u3001gh pr create\u30FBgh issue create \u3092\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044"
+        );
+      const prOps = strictGh.filter(
         (inv) => inv.command === "pr create" || inv.command === "pr edit"
       );
-      if ((strict ?? []).some(
-        (w) => w.some((x) => path4.basename(x) === "gh") && w.includes("new") && (w.includes("pr") || w.includes("issue"))
-      ))
-        emit(
-          "deny",
-          "Workflow \u30E2\u30FC\u30C9\u306E run \u306E\u9593\u306F\u3001gh pr new\u30FBgh issue new \u3067\u306A\u304F\u3001gh pr create\u30FBgh issue create \u3092\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044"
-        );
-      if (prOps.some(
-        (inv) => inv.command === "pr edit" && !flagValues(inv.tokens, ["--base", "-B"]).every(
-          (b) => b === parentBranch
-        )
-      ))
-        emit(
-          "deny",
-          `Workflow \u30E2\u30FC\u30C9\u306E run \u306E\u9593\u306F\u3001PR \u306E base \u3092\u89AA\u30D6\u30E9\u30F3\u30C1(${parentBranch})\u306E\u307B\u304B\u3078\u5909\u3048\u3089\u308C\u307E\u305B\u3093`
-        );
-    }
-    if (sub) {
-      for (const inv of ghInvocations) {
-        if (inv.command !== "pr create" && inv.command !== "pr edit") continue;
+      for (const inv of prOps) {
+        if (inv.tokens.some(
+          (t, k) => PR_VALUE_FLAGS.has(t) && (inv.tokens[k + 1] ?? "-").startsWith("-")
+        ))
+          emit(
+            "deny",
+            "gh pr create\u30FBgh pr edit \u306E\u3001\u5024\u3092\u53D6\u308B\u30D5\u30E9\u30B0\u306E\u5024\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3001- \u3067\u59CB\u307E\u3063\u3066\u3044\u307E\u3059\u3002hook \u304C\u30D5\u30E9\u30B0\u306E\u5024\u3092\u53D6\u308A\u9055\u3048\u308B\u306E\u3067\u3001\u5024\u3092\u66F8\u304D\u76F4\u3057\u3066\u304F\u3060\u3055\u3044"
+          );
         const bases = flagValues(inv.tokens, ["--base", "-B"]);
         const heads = flagValues(inv.tokens, ["--head", "-H"]);
-        if (inv.command === "pr create" && bases.length === 0 || !bases.every((b) => b === parentBranch))
+        if (!bases.every((b) => b === parentBranch))
+          emit(
+            "deny",
+            `workflow \u30D5\u30A7\u30FC\u30BA\u306E\u9593\u306F\u3001PR \u306E base \u3092\u89AA\u30D6\u30E9\u30F3\u30C1(${parentBranch})\u306E\u307B\u304B\u306B\u3067\u304D\u307E\u305B\u3093`
+          );
+        if (!sub) continue;
+        if (inv.command === "pr create" && bases.length === 0)
           emit(
             "deny",
             `\u30B5\u30D6 intent \u306E PR \u306F\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306B\u5411\u3051\u3066\u4F5C\u3063\u3066\u304F\u3060\u3055\u3044(--base ${parentBranch})`
           );
-        if (!heads.every((h) => h === sub.branch))
+        if (!heads.every((h) => h === sub?.branch))
           emit(
             "deny",
             `\u30B5\u30D6 intent \u306E PR \u306E head \u306F\u3001\u30B5\u30D6\u306E\u30D6\u30E9\u30F3\u30C1\u306B\u3057\u3066\u304F\u3060\u3055\u3044(--head ${sub.branch})`
           );
       }
-      if (isGitPush) {
-        if (!testLoopPassed)
+      if (isGitPush || strictPush) {
+        if (sub && !testLoopPassed)
           emit(
             "deny",
             `\u30B5\u30D6 intent ${sub.slug} \u306E push \u306F\u3001test-loop \u306E\u5408\u683C\u306E\u5F8C\u306B\u3060\u3051\u5B9F\u884C\u3067\u304D\u307E\u3059(\u73FE\u5728: ${phase})`
           );
-        if (!strict || !pushesOnly(strict, sub.branch))
+        const branch = sub ? sub.branch : parentBranch;
+        if (!pushesOnly(strict, branch))
           emit(
             "deny",
-            `\u30B5\u30D6 intent ${sub.slug} \u306E push \u306F\u3001origin \u3078\u30B5\u30D6\u306E\u30D6\u30E9\u30F3\u30C1\u3060\u3051\u3092\u9001\u308B\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044(git push -u origin ${sub.branch})\u3002\u30EA\u30C0\u30A4\u30EC\u30AF\u30C8\u3068\u30D1\u30A4\u30D7\u306F\u4F7F\u3048\u307E\u3059\u3002\u307B\u304B\u306E\u30EA\u30E2\u30FC\u30C8\u3001\u307B\u304B\u306E\u30AA\u30D7\u30B7\u30E7\u30F3\u3001-C \u306E\u307B\u304B\u306E git \u306E\u30AA\u30D7\u30B7\u30E7\u30F3\u3001\u5909\u6570\u306E\u8A2D\u5B9A\u3001git \u306E\u524D\u306E\u8A9E\u306F\u4ED8\u3051\u3089\u308C\u307E\u305B\u3093`
+            `workflow \u30D5\u30A7\u30FC\u30BA\u306E\u9593\u306E push \u306F\u3001origin \u3078 ${branch} \u3060\u3051\u3092\u9001\u308B\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044(git push -u origin ${branch})\u3002\u4ED8\u3051\u3089\u308C\u308B\u30AA\u30D7\u30B7\u30E7\u30F3\u306F ${PUSH_OPTIONS_ALLOWED.join("\u30FB")} \u3060\u3051\u3067\u3059`
           );
       }
-    } else if (isGitPush && run.state.mode === "workflow" && phase === "workflow") {
-      if (!strict || !pushesOnly(strict, parentBranch))
-        emit(
-          "deny",
-          `workflow \u30D5\u30A7\u30FC\u30BA\u306E push \u306F\u3001origin \u3078\u89AA\u30D6\u30E9\u30F3\u30C1\u3060\u3051\u3092\u9001\u308B\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044(git push -u origin ${parentBranch})\u3002\u30EA\u30C0\u30A4\u30EC\u30AF\u30C8\u3068\u30D1\u30A4\u30D7\u306F\u4F7F\u3048\u307E\u3059\u3002\u307B\u304B\u306E\u30EA\u30E2\u30FC\u30C8\u3001\u307B\u304B\u306E\u30AA\u30D7\u30B7\u30E7\u30F3\u3001-C \u306E\u307B\u304B\u306E git \u306E\u30AA\u30D7\u30B7\u30E7\u30F3\u3001\u5909\u6570\u306E\u8A2D\u5B9A\u3001git \u306E\u524D\u306E\u8A9E\u306F\u4ED8\u3051\u3089\u308C\u307E\u305B\u3093`
-        );
     } else if (isGitPush && (!["pr", "fix-loop", "triage", "finalize"].includes(phase) || !testLoopPassed))
       emit(
         "deny",
