@@ -136,7 +136,7 @@ description: コミット範囲や PR の diff を、依存順に並べたコー
 
 1. `curl -s -o /dev/null http://127.0.0.1:4870/` で既存サーバーを確認する。
 2. 起動済みなら `http://127.0.0.1:4870/` をユーザーへ提示する。
-3. 起動していなければ、Bash ツールで `node "${CLAUDE_PLUGIN_ROOT}/scripts/serve.mjs" --dir "$(pwd)"` を `run_in_background: true` で起動する。
+3. 起動していなければ、Bash ツールで `node "<plugin-root>/scripts/serve.mjs" --dir "$(pwd)"` を `run_in_background: true` で起動する。この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。
 4. バックグラウンドコマンドの標準出力から実際の URL を読み、その URL をユーザーへ提示する。ポート番号を推測しない。
 5. 起動に失敗した場合、または URL を取得できない場合はその事実を報告し、ビューアを提示できたと報告しない。
 
