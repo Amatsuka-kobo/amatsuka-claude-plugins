@@ -270,3 +270,41 @@ test("worktree と名前の先頭が同じ別のディレクトリは、サブ�
   // `<サブの worktree>x` は、サブの worktree の外である
   expect(decisionOf(main, `${wt}x/src/a.ts`)).toBeNull()
 })
+
+test("指す先の無い symlink を通る書き込みは、人に確かめる", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "implement")
+  fs.symlinkSync(
+    path.join(main, "src/new-in-main.ts"),
+    path.join(wt, "dangling.ts")
+  )
+  const out = hook(main, "Write", path.join(wt, "dangling.ts"))
+  expect(out?.permissionDecision).toBe("ask")
+  expect(out?.permissionDecisionReason).toMatch(/指す先の無い symlink/)
+})
+
+test("Workflow の待ちの間の確認は、cwd とパスの片方だけが symlink の別名でも当たる", () => {
+  const { main } = setupWorkflowRun()
+  patchState(main, (s) => {
+    s.waits = [
+      {
+        id: "workflow-1-1",
+        purpose: "サブ intent の実装",
+        phase: "workflow",
+        startedAt: "2026-12-09T00:00:00.000Z"
+      }
+    ]
+  })
+  const alias = `${main}-alias`
+  fs.symlinkSync(main, alias)
+  expect(decisionOf(alias, path.join(main, "src/z.ts"))).toBe("ask")
+  expect(decisionOf(main, path.join(alias, "src/z.ts"))).toBe("ask")
+})
+
+test("フェーズを始める前のサブの worktree では、intent 文書と同じパスへの書き込みも人に確かめる", () => {
+  const { main, wt } = setupWorkflowRun()
+  expect(decisionOf(main, path.join(wt, SUB_INTENT))).toBe("ask")
+  expect(
+    decisionOf(main, path.join(wt, "docs/intents/2026-09-27-demo.md"))
+  ).toBe("ask")
+})

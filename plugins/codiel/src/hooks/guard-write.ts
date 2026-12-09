@@ -84,6 +84,26 @@ function toDomainMap(
 // 祖先まで辿る。持続層の初回の書き込み(`docs/intents/domains/` がまだ無い)でも、
 // 実体パスで返る repoRoot と座標系をそろえるためである。親が在るときの結果は同じになる。
 // 2 プラグイン(metatron と codiel)は互いのインストールパスを解決できないため、import しない。
+// abs か、abs のまだ無い祖先のどれかが、指す先の無い symlink か
+function hasDanglingLink(abs: string): boolean {
+  let cur = abs
+  for (;;) {
+    try {
+      if (!fs.lstatSync(cur).isSymbolicLink()) return false
+      try {
+        fs.realpathSync(cur)
+        return false
+      } catch {
+        return true
+      }
+    } catch {
+      const parent = path.dirname(cur)
+      if (parent === cur) return false
+      cur = parent
+    }
+  }
+}
+
 function realpathOrAncestor(abs: string): string {
   let dir = abs
   let rest = ""
@@ -386,11 +406,23 @@ try {
   // §6.8 の判定順序: まず state.intent のファイルかを見る。当たればすべての
   // フェーズで通す(run 途中の原文追記、review/finalize での派生文の反映)。
   // 比べるのは repoRoot 相対のパスとの完全一致である(§6.8)。
+  // フェーズを始める前のサブは、worktree に何も書かない
+  if (sub && phase === null)
+    emit(
+      "ask",
+      `サブ intent ${sub.slug} は、まだフェーズを始めていません。worktree への書き込みは、start-phase の後に行います`
+    )
   if (run.state.intent === repoRel) pass()
   // Workflow モードでは、サブ intent の文書も同じに扱う。workflow フェーズでの status の更新と、
   // review・fix-loop での書き戻しを通す。登録の前(discuss まで)のサブ intent は、
   // frontmatter の parent が run の slug と一致することで見分ける
   if (run.state.mode === "workflow") {
+    // 指す先がまだ無い symlink は、実体のパスを求められない。書き込むと、指す先にファイルができる
+    if (hasDanglingLink(abs))
+      emit(
+        "ask",
+        `${toPosix(path.relative(mainRoot, abs))} は、指す先の無い symlink を通ります。書き込み先を判定できません`
+      )
     if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass()
     // 判定の材料が書き込む内容なので、サブ intent を書くフェーズ(親の intent と discuss)に限る。
     // 置き場は、大文字小文字を区別して照らす
@@ -411,23 +443,20 @@ try {
       )
     // Workflow の実行中は、サブの担当が worktree の外を誤って書き換えないよう、
     // メインの作業ツリーの .codiel/ の外への書き込みを人に確かめる
+    // メインの作業ツリーの外(一時ディレクトリなど)は対象にしない。symlink の別名で
+    // 判定がずれないよう、実体のパスどうしで比べる
+    const realRel = toPosix(path.relative(mainReal, absReal))
     if (
       !sub &&
-      !codielRel.startsWith(".codiel/") &&
-      // メインの作業ツリーの外(一時ディレクトリなど)は対象にしない
-      codielRel !== ".." &&
-      !codielRel.startsWith("../") &&
+      (wt !== null || !realRel.startsWith(".codiel/")) &&
+      realRel !== ".." &&
+      !realRel.startsWith("../") &&
+      !path.isAbsolute(realRel) &&
       (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-"))
     )
       emit(
         "ask",
-        `Workflow の実行中(待ち: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})に、サブ intent の worktree の外の ${codielRel} へ書き込もうとしています`
-      )
-    // フェーズを始める前のサブは、worktree に何も書かない
-    if (sub && phase === null)
-      emit(
-        "ask",
-        `サブ intent ${sub.slug} は、まだフェーズを始めていません。worktree への書き込みは、start-phase の後に行います`
+        `Workflow の実行中(待ち: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})に、進行中のサブ intent の worktree の外の ${realRel} へ書き込もうとしています`
       )
   }
 

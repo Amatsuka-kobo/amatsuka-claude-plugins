@@ -305,3 +305,99 @@ test("gh pr merge と gh pr close は、標準の run でも今までどおり�
   expect(decisionOf(main, "gh pr merge 12 --merge")).toBeNull()
   expect(decisionOf(main, "gh pr close 12")).toBeNull()
 })
+
+test("& を使うリダイレクトの後ろに引数を続けた push と PR の操作を拒否する", () => {
+  const sub = subAtPr()
+  const parent = setupWorkflowRun()
+  for (const tail of [
+    "2>&1 main",
+    "2>&1 --delete",
+    ">&2 other-branch",
+    "&>/dev/null other-branch",
+    "&>> f other-branch",
+    ">| f other-branch"
+  ]) {
+    expect(
+      decisionOf(
+        sub.main,
+        `cd ${sub.wt} && git push -u origin ${SUB_BRANCH} ${tail}`
+      ),
+      tail
+    ).toBe("deny")
+    expect(
+      decisionOf(parent.main, `git push -u origin ${PARENT_BRANCH} ${tail}`),
+      tail
+    ).toBe("deny")
+  }
+  for (const tail of ["2>&1 --base main", ">&2 --base other", "2>&1 --head x"])
+    expect(
+      decisionOf(
+        sub.main,
+        `cd ${sub.wt} && ${PR_CREATE} --base ${PARENT_BRANCH} ${tail}`
+      ),
+      tail
+    ).toBe("deny")
+  // 末尾のリダイレクトと、その後ろの別のコマンドは通す
+  expect(
+    decisionOf(
+      sub.main,
+      `cd ${sub.wt} && git push -u origin ${SUB_BRANCH} >/dev/null 2>&1 && echo ok`
+    )
+  ).toBeNull()
+})
+
+test("クォートしたリダイレクトの形の refspec を持つ push を拒否する", () => {
+  const { main, wt } = subAtPr()
+  for (const args of [
+    `-u origin ${SUB_BRANCH} '>' other-branch`,
+    `-u origin ${SUB_BRANCH} '>' --delete`,
+    `-u origin ${SUB_BRANCH} '>x'`,
+    `'>' x origin ${SUB_BRANCH}`,
+    `-u origin ${SUB_BRANCH} ">x"`,
+    `-u origin ${SUB_BRANCH} \\>x`
+  ])
+    expect(decisionOf(main, `cd ${wt} && git push ${args}`), args).toBe("deny")
+})
+
+test("環境変数の代入と、-C のほかの git のオプションを付けた push を拒否する", () => {
+  const { main } = setupWorkflowRun()
+  for (const cmd of [
+    `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=https://example.invalid/x.git git push origin ${PARENT_BRANCH}`,
+    `env GIT_DIR=/tmp/other/.git git push origin ${PARENT_BRANCH}`,
+    `export GIT_DIR=/tmp/other/.git; git push origin ${PARENT_BRANCH}`,
+    `git --git-dir=/tmp/other/.git push origin ${PARENT_BRANCH}`,
+    `git --work-tree=/tmp/other push origin ${PARENT_BRANCH}`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
+})
+
+test("gh pr edit --base は、Workflow モードの run ではどこから呼んでも親ブランチだけを受ける", () => {
+  const { main, wt } = subAtPr()
+  for (const cmd of [
+    "gh pr edit 12 --base main",
+    `gh pr edit ${SUB_BRANCH} --base main`,
+    `cd ${wt} && gh pr -R o/r edit 12 --base main`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
+  expect(decisionOf(main, `gh pr edit 12 --base ${PARENT_BRANCH}`)).toBeNull()
+})
+
+test("gh のオプションを前に置いたサブ PR の作成も、サブの state で判定する", () => {
+  const { main, wt } = subAtPr()
+  expect(
+    decisionOf(
+      main,
+      `cd ${wt} && gh -R o/r ${PR_CREATE.replace(/^gh /, "")} --base ${PARENT_BRANCH}`
+    )
+  ).toBeNull()
+})
+
+test("行き先を求められない cd の後の push は、人に確かめる", () => {
+  const { main, wt } = subAtPr()
+  for (const cmd of [
+    `cd ${wt} && cd - && git push origin ${PARENT_BRANCH}`,
+    `cd "$WT" && git push origin ${SUB_BRANCH}`,
+    `cd && git push origin ${PARENT_BRANCH}`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("ask")
+})

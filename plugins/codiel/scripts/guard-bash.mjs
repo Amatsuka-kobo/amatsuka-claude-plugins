@@ -629,8 +629,11 @@ function expandShortFlags(tokens, valueShorts) {
   });
 }
 function findGhInvocations(cmd) {
+  return ghInvocationsOf(parseCommands(cmd) ?? splitLoosely(cmd));
+}
+function ghInvocationsOf(commands) {
   const invocations = [];
-  for (const words of parseCommands(cmd) ?? splitLoosely(cmd)) {
+  for (const words of commands) {
     const start = words.findIndex((w) => w === "gh" || w.endsWith("/gh"));
     if (start === -1) continue;
     const tokens = words.slice(start);
@@ -1018,11 +1021,16 @@ function postCommandDirs(cmd, cwd) {
   for (const words of commands) {
     if (["cd", "pushd"].includes(words[0])) {
       const dir = words.slice(1).find((w) => !w.startsWith("-"));
-      if (dir !== void 0) cur = path4.resolve(cur, expandHome(dir));
+      cur = cur === null || dir === void 0 || /[$`]/.test(dir) ? null : path4.resolve(cur, expandHome(dir));
+      continue;
+    }
+    if (words[0] === "popd") {
+      cur = null;
       continue;
     }
     for (const inv of findGitInvocations([words])) {
       if (inv.subcommand !== "push") continue;
+      if (cur === null) return null;
       let dir = cur;
       const gitIdx = inv.tokens.findIndex((tok) => isGitToken(tok));
       for (let i = gitIdx + 1; i < inv.subIdx; i++)
@@ -1030,10 +1038,11 @@ function postCommandDirs(cmd, cwd) {
           dir = path4.resolve(dir, expandHome(inv.tokens[i + 1]));
       dirs.push(dir);
     }
-    const ghIdx = words.findIndex((w) => path4.basename(w) === "gh");
-    if (ghIdx !== -1) {
-      const command = words.slice(ghIdx + 1).filter((w) => !w.startsWith("-")).slice(0, 2).join(" ");
-      if (GH_STATE_COMMANDS.includes(command)) dirs.push(cur);
+    if (ghInvocationsOf([words]).some(
+      (inv) => GH_STATE_COMMANDS.includes(inv.command)
+    )) {
+      if (cur === null) return null;
+      dirs.push(cur);
     }
   }
   return dirs;
@@ -1062,12 +1071,24 @@ function pushWords(inv) {
   }
   return words;
 }
-function pushesOnly(invocations, branch) {
+var AMP_REDIRECT_RE = /\d*[<>]&\s*[^\s|;&]+|&>>?\s*[^\s|;&]+|\d*>\|\s*[^\s|;&]+/g;
+function argsAfterAmpRedirect(cmd) {
+  for (const m of cmd.matchAll(AMP_REDIRECT_RE)) {
+    const rest = cmd.slice((m.index ?? 0) + m[0].length);
+    if (!/^\s*($|[|;&\n)]|\d*[<>])/.test(rest)) return true;
+  }
+  return false;
+}
+function pushesOnly(invocations, branch, cmd) {
   const pushes = invocations.filter((inv) => inv.subcommand === "push");
+  if (/(^|[\s;&|(])[A-Za-z_][A-Za-z0-9_]*=/.test(cmd)) return false;
   return pushes.length > 0 && pushes.every((inv) => {
     const gitIdx = inv.tokens.findIndex((tok) => isGitToken(tok));
-    const globals = inv.tokens.slice(gitIdx + 1, inv.subIdx);
-    if (globals.some((t) => t === "-c" || t.startsWith("--config")))
+    if (gitIdx !== 0) return false;
+    const globals = inv.tokens.slice(1, inv.subIdx);
+    if (!globals.every((t, i) => t === "-C" || globals[i - 1] === "-C"))
+      return false;
+    if (pushArgs(inv).some((t) => REDIRECT_RE.test(t)) && /['"\\]/.test(cmd))
       return false;
     const words = pushWords(inv);
     const options = words.filter((t) => t.startsWith("-"));
@@ -1075,12 +1096,6 @@ function pushesOnly(invocations, branch) {
     const [remote, ...refs] = words.filter((t) => !t.startsWith("-"));
     return remote === "origin" && refs.length > 0 && refs.every((r) => r === branch || r === `${branch}:${branch}`);
   });
-}
-function allFlagValues(tokens, long, short) {
-  return [
-    ...flagValues(tokens, [long, short]),
-    ...tokens.filter((t) => t.startsWith(short) && t !== short && !t.startsWith("--")).map((t) => t.slice(short.length))
-  ];
 }
 try {
   const input = await readStdin();
@@ -1122,7 +1137,13 @@ try {
         `run \u306E\u9593(active\u30FBawaiting_human)\u306F Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${raguelWord})\u3092\u30B7\u30A7\u30EB\u3067\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F run \u3092\u6B62\u3081\u308B\u304B\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
     const subjects = /* @__PURE__ */ new Map();
-    for (const dir of postCommandDirs(cmd, cwd)) {
+    const dirs = run.state.mode === "workflow" ? postCommandDirs(cmd, cwd) : [];
+    if (dirs === null)
+      emit(
+        "ask",
+        "cd \u306E\u884C\u304D\u5148\u3092\u6C42\u3081\u3089\u308C\u306A\u3044\u305F\u3081\u3001\u5F8C\u308D\u306E push \u3068 gh \u304C\u3069\u306E\u4F5C\u696D\u30C4\u30EA\u30FC\u3067\u52D5\u304F\u304B\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093\u3002cd \u306B\u306F\u7D76\u5BFE\u30D1\u30B9\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044"
+      );
+    for (const dir of dirs ?? []) {
       const hit = subForPath(run.state, root, dir);
       subjects.set(hit ? hit.slug : "", hit);
     }
@@ -1158,11 +1179,30 @@ try {
       const problem = invokes(command) && ghPostPhaseProblem(kind, st);
       if (problem) emit("deny", problem);
     }
+    if (run.state.mode === "workflow") {
+      const prOps = ghInvocations.filter(
+        (inv) => inv.command === "pr create" || inv.command === "pr edit"
+      );
+      if ((isGitPush || prOps.length > 0) && argsAfterAmpRedirect(cmd))
+        emit(
+          "deny",
+          "`2>&1`\u30FB`&>`\u30FB`>|` \u306A\u3069\u306E\u30EA\u30C0\u30A4\u30EC\u30AF\u30C8\u306E\u5F8C\u308D\u306B\u5F15\u6570\u304C\u7D9A\u3044\u3066\u3044\u307E\u3059\u3002hook \u304C\u5F15\u6570\u3092\u691C\u67FB\u3067\u304D\u306A\u3044\u306E\u3067\u3001\u30EA\u30C0\u30A4\u30EC\u30AF\u30C8\u306F\u30B3\u30DE\u30F3\u30C9\u306E\u672B\u5C3E\u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044"
+        );
+      if (prOps.some(
+        (inv) => inv.command === "pr edit" && !flagValues(inv.tokens, ["--base", "-B"]).every(
+          (b) => b === parentBranch
+        )
+      ))
+        emit(
+          "deny",
+          `Workflow \u30E2\u30FC\u30C9\u306E run \u306E\u9593\u306F\u3001PR \u306E base \u3092\u89AA\u30D6\u30E9\u30F3\u30C1(${parentBranch})\u306E\u307B\u304B\u3078\u5909\u3048\u3089\u308C\u307E\u305B\u3093`
+        );
+    }
     if (sub) {
       for (const inv of ghInvocations) {
         if (inv.command !== "pr create" && inv.command !== "pr edit") continue;
-        const bases = allFlagValues(inv.tokens, "--base", "-B");
-        const heads = allFlagValues(inv.tokens, "--head", "-H");
+        const bases = flagValues(inv.tokens, ["--base", "-B"]);
+        const heads = flagValues(inv.tokens, ["--head", "-H"]);
         if (inv.command === "pr create" && bases.length === 0 || !bases.every((b) => b === parentBranch))
           emit(
             "deny",
@@ -1180,14 +1220,14 @@ try {
             "deny",
             `\u30B5\u30D6 intent ${sub.slug} \u306E push \u306F\u3001test-loop \u306E\u5408\u683C\u306E\u5F8C\u306B\u3060\u3051\u5B9F\u884C\u3067\u304D\u307E\u3059(\u73FE\u5728: ${phase})`
           );
-        if (!pushesOnly(pushCandidates, sub.branch))
+        if (!pushesOnly(pushCandidates, sub.branch, cmd))
           emit(
             "deny",
             `\u30B5\u30D6 intent ${sub.slug} \u306E push \u306F\u3001origin \u3078\u30B5\u30D6\u306E\u30D6\u30E9\u30F3\u30C1\u3060\u3051\u3092\u9001\u308B\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044(git push -u origin ${sub.branch})\u3002\u307B\u304B\u306E\u30EA\u30E2\u30FC\u30C8\u3001\u307B\u304B\u306E\u30AA\u30D7\u30B7\u30E7\u30F3\u3001git \u306E -c \u306F\u4ED8\u3051\u3089\u308C\u307E\u305B\u3093`
           );
       }
     } else if (isGitPush && run.state.mode === "workflow" && phase === "workflow") {
-      if (!pushesOnly(pushCandidates, parentBranch))
+      if (!pushesOnly(pushCandidates, parentBranch, cmd))
         emit(
           "deny",
           `workflow \u30D5\u30A7\u30FC\u30BA\u306E push \u306F\u3001origin \u3078\u89AA\u30D6\u30E9\u30F3\u30C1\u3060\u3051\u3092\u9001\u308B\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044(git push -u origin ${parentBranch})\u3002\u307B\u304B\u306E\u30EA\u30E2\u30FC\u30C8\u3001\u307B\u304B\u306E\u30AA\u30D7\u30B7\u30E7\u30F3\u3001git \u306E -c \u306F\u4ED8\u3051\u3089\u308C\u307E\u305B\u3093`

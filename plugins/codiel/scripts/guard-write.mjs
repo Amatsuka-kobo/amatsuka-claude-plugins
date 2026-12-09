@@ -721,6 +721,24 @@ function toDomainMap(value) {
   for (const [name, globs] of Object.entries(value)) map[name] = globs;
   return map;
 }
+function hasDanglingLink(abs) {
+  let cur = abs;
+  for (; ; ) {
+    try {
+      if (!fs4.lstatSync(cur).isSymbolicLink()) return false;
+      try {
+        fs4.realpathSync(cur);
+        return false;
+      } catch {
+        return true;
+      }
+    } catch {
+      const parent = path4.dirname(cur);
+      if (parent === cur) return false;
+      cur = parent;
+    }
+  }
+}
 function realpathOrAncestor(abs) {
   let dir = abs;
   let rest = "";
@@ -909,8 +927,18 @@ try {
   const worktreeRoot = wt ? path4.join(mainReal, wt[1]) : null;
   const codielRel = wt ? wt[2] ?? "" : toPosix(path4.relative(mainRoot, abs));
   const repoRel = wt ? wt[2] ?? "" : toPosix(path4.relative(repoRoot, absReal));
+  if (sub && phase === null)
+    emit(
+      "ask",
+      `\u30B5\u30D6 intent ${sub.slug} \u306F\u3001\u307E\u3060\u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\u3002worktree \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3001start-phase \u306E\u5F8C\u306B\u884C\u3044\u307E\u3059`
+    );
   if (run.state.intent === repoRel) pass();
   if (run.state.mode === "workflow") {
+    if (hasDanglingLink(abs))
+      emit(
+        "ask",
+        `${toPosix(path4.relative(mainRoot, abs))} \u306F\u3001\u6307\u3059\u5148\u306E\u7121\u3044 symlink \u3092\u901A\u308A\u307E\u3059\u3002\u66F8\u304D\u8FBC\u307F\u5148\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093`
+      );
     if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass();
     if (!sub && (run.state.phase === "intent" || run.state.phase === "discuss") && /^docs\/intents\/[^/]+\.md$/.test(repoRel) && intentParent(abs, input.tool_input?.content) === run.state.runId)
       pass();
@@ -920,16 +948,11 @@ try {
         "ask",
         `${toPosix(path4.relative(mainRoot, abs))} \u306F\u3001symlink \u3092\u901A\u3057\u3066 worktree \u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059`
       );
-    if (!sub && !codielRel.startsWith(".codiel/") && // メインの作業ツリーの外(一時ディレクトリなど)は対象にしない
-    codielRel !== ".." && !codielRel.startsWith("../") && (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-")))
+    const realRel = toPosix(path4.relative(mainReal, absReal));
+    if (!sub && (wt !== null || !realRel.startsWith(".codiel/")) && realRel !== ".." && !realRel.startsWith("../") && !path4.isAbsolute(realRel) && (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-")))
       emit(
         "ask",
-        `Workflow \u306E\u5B9F\u884C\u4E2D(\u5F85\u3061: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})\u306B\u3001\u30B5\u30D6 intent \u306E worktree \u306E\u5916\u306E ${codielRel} \u3078\u66F8\u304D\u8FBC\u3082\u3046\u3068\u3057\u3066\u3044\u307E\u3059`
-      );
-    if (sub && phase === null)
-      emit(
-        "ask",
-        `\u30B5\u30D6 intent ${sub.slug} \u306F\u3001\u307E\u3060\u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\u3002worktree \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3001start-phase \u306E\u5F8C\u306B\u884C\u3044\u307E\u3059`
+        `Workflow \u306E\u5B9F\u884C\u4E2D(\u5F85\u3061: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})\u306B\u3001\u9032\u884C\u4E2D\u306E\u30B5\u30D6 intent \u306E worktree \u306E\u5916\u306E ${realRel} \u3078\u66F8\u304D\u8FBC\u3082\u3046\u3068\u3057\u3066\u3044\u307E\u3059`
       );
   }
   let config = null;
