@@ -2,7 +2,7 @@
 
 ## システム概要
 
-あまつか工房が開発する Claude Code プラグインを、Claude Code のユーザーへマーケットプレイスで配布するモノレポである。各プラグインは Claude Code が読む宣言(skills / agents / commands / hooks)と TypeScript ソースを持ち、ソースは esbuild でバンドルして git 管理下に置く。Anthropic API を使えないユーザーも全プラグインを使えることを必須要件とし、Anthropic API が要る処理は Claude Code の機構か `claude` CLI のヘッドレス実行に閉じる。Anthropic 以外の外部 API は、利用者が環境変数に設定する API キーを前提に必須依存としてよい。
+あまつか工房が開発する Claude Code プラグインを、Claude Code のユーザーへマーケットプレイスで配布するモノレポである。一部のプラグインは Codex CLI・Grok Build・Antigravity でも使える形で配布する。各プラグインは Claude Code が読む宣言(skills / agents / commands / hooks)と TypeScript ソースを持ち、ソースは esbuild でバンドルして git 管理下に置く。Anthropic API を使えないユーザーも全プラグインを使えることを必須要件とし、Anthropic API が要る処理は Claude Code の機構か `claude` CLI のヘッドレス実行に閉じる。Anthropic 以外の外部 API は、利用者が環境変数に設定する API キーを前提に必須依存としてよい。
 
 ## 技術スタック
 
@@ -27,6 +27,7 @@
 │   └── prompts/               別セッションの起動プロンプト
 └── plugins/<plugin>/
     ├── .claude-plugin/        [配布宣言] プラグイン名とバージョン
+    ├── .grok-plugin/          [配布宣言] Grok Build だけが読む宣言。Grok Build 向けの hook を指す
     ├── skills/ commands/ agents/  [指示] AI が読む手順
     ├── references/            [参照] 複数の指示から共有する規律
     ├── assets/                [参照] 指示層が実行時に読む素材と、Agent 定義へ合成する断片。言語別は assets/<種別>/<言語>/
@@ -55,7 +56,7 @@
   "impl": ["plugins/*/src/**", "plugins/*/build.ts", "plugins/codiel/raguel-mcp/src/**", "plugins/codiel/raguel-mcp/build.ts"],
   "prompt": ["plugins/*/skills/**", "plugins/*/agents/**", "plugins/*/commands/**", "plugins/*/references/**", "plugins/*/assets/**", ".claude/**", ".agents/**"],
   "bundle": ["plugins/*/scripts/**", "plugins/*/dist/**", "plugins/codiel/raguel-mcp/dist/**"],
-  "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "pnpm-workspace.yaml", "tsconfig.json", "biome.json", "vitest.config.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**"],
+  "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/.grok-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "pnpm-workspace.yaml", "tsconfig.json", "biome.json", "vitest.config.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**"],
   "docs": ["ARCHITECTURE.md", "harness-docs/**", "docs/**", "plugins/*/docs/**", "plugins/*/README.md", "README.md", "CLAUDE.md"]
 }
 ```
@@ -126,6 +127,8 @@
   - 形式は `x1.x2.x3`(メジャー・マイナー・パッチ)で、開発中は末尾に `-dev` を付け、付けないものはリリース済みである。
   - 改修ではパッチだけを上げる。メジャーとマイナーはユーザーの指示があったときだけ上げる。
   - dev から main にまだ出ていない同じプラグインのバージョンアップがあれば、据え置く。
+- `plugins/*/.grok-plugin/plugin.json`: `version` を `.claude-plugin/plugin.json` と同じ値に揃える。
+- `plugins/*/hooks/grok-hooks.json`(Grok Build だけが読む hook の宣言): `hooks/hooks.json` を変えたら、同じ変更の要否を確かめる。
 - `.claude-plugin/marketplace.json`(配布するプラグインの一覧): プラグインを追加・削除するときだけ変える。変えたら対応する `plugins/<plugin>/.claude-plugin/plugin.json` があることを確かめる。
 - `plugins/*/hooks/hooks.json`: 全セッションの挙動が変わる。変えたら新しいセッションで発火することを確かめる。
 - `pnpm-workspace.yaml`: スクリプトを持つプラグインを追加・削除するときだけ変える。変えたら `pnpm install` を実行し、`pnpm run build` を通す。
