@@ -9,6 +9,7 @@ await esbuild.build({
     "stop-guard": "./src/hooks/stop-guard.ts",
     "codiel-state": "./src/codiel-state-cli.ts",
     "check-intent-env": "./src/check-intent-env.ts",
+    "link-sub-issue": "./src/link-sub-issue.ts",
     lib: "./src/hooks/lib.ts"
   },
   outdir: "./scripts",

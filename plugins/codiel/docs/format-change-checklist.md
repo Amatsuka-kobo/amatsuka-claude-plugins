@@ -5,12 +5,13 @@ codiel が定める書式を変更したときに、同じコミットで追随�
 
 ## intent 文書と intent-issue の書式(`references/intent-format.md`)
 
-- [ ] 契約凍結文書 `harness-docs/design/2026-08-16-file-contract-freeze.md` の §9・§10
 - [ ] `skills/filing-followup-issues/references/local-mode.md` の intent 草案の書き方(`status: proposed`・frontmatter の `run`・原文のセクションに置くマーカー)
 - [ ] `skills/syncing-intents/references/persistent-layer.md` の持続層への取り込み(`## 意図的な制約` の表を読む箇所)
 - [ ] `skills/preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承`
 - [ ] `skills/capturing-intent/SKILL.md` の `## 意図的な制約` と `## 合意済み事項` の書き方
-- [ ] gh-utility: `skills/issue-craft/SKILL.md` の `## 持ち込みモード`
+- [ ] `references/intent-common.md` の「親 Issue とサブ Issue の起票とつなぎ」(ラベル・依存の書き方・マーカー・つなぎのコマンド)
+
+Workflow モードの起票は codiel が自分で行い、issue-craft を呼ばない。他のプラグインのファイルと、リポジトリの `harness-docs/design/` の確定済みの設計書は、この項目の追随先に含めない。書式の変更の記録は `docs/DESIGN.md` に書く。
 
 写しにはマーカーと見出し名の認識に要る最小限だけを持たせる。書き方の規律・理由・例は `references/intent-format.md` にだけ置く。
 
