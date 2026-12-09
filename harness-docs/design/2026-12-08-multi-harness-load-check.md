@@ -274,12 +274,12 @@ cogni-code の `symbols` を、リポジトリの TypeScript のファイルに�
 | PreToolUse の拒否 | 届く | 届く | 届く | 届く(出力の形が違う) |
 | PostToolUse の差し戻し | 届く | 届く | 届く | 発火するが届かない |
 | Stop の差し戻し | 届く | 届く | 届く | 届く |
-| SubagentStart の注入 | 確かめていない | 発火しない | 発火するが届かない | イベントが無い |
-| SubagentStop | 確かめていない | 発火しない | 発火する | イベントが無い |
+| SubagentStart の注入 | 確かめていない | 届く | 発火するが届かない | イベントが無い |
+| SubagentStop | 確かめていない | 発火する | 発火する | イベントが無い |
 | PostToolUseFailure | 確かめていない | 確かめていない | 確かめていない | イベントが無い |
 
 - Codex CLI は、対話の画面で hook を信頼した後の結果である。信頼する前は、プラグインの hook を1つも実行しない。
-- Codex CLI は、サブエージェントの起動(`collaborationspawn_agent`)に PreToolUse を発火したが、SubagentStart と SubagentStop は発火しなかった。
+- この表の Codex CLI のサブエージェントの行は、`codex exec --ephemeral` での結果で、誤りだった。`--ephemeral` ではサブエージェントの起動そのものが失敗する。正しい結果は「Codex CLI のサブエージェントには、親の文脈と SubagentStart の注入の両方が届く」のセクションに書いた。
 - Grok Build の公式文書は、PostToolUseFailure をツールの起動の失敗か MCP のエラーで発火すると書いている。今回の手順では起こしていない。
 - Antigravity は、導入時に PostToolUseFailure・SubagentStart・SubagentStop の宣言を「イベントが無い」として飛ばした。UserPromptSubmit も変換の対象に無い。
 
@@ -409,7 +409,7 @@ Claude Code との違いは次のとおりである。
 | 働き | Codex CLI | Grok Build |
 | --- | --- | --- |
 | セッションの最初の注入 | そのまま届く | PreToolUse で全文を1回だけ返す |
-| サブエージェントへの注入 | 届かない | サブエージェントの最初のツールの呼び出しで全文を返す |
+| サブエージェントへの注入 | そのまま届く | サブエージェントの最初のツールの呼び出しで全文を返す |
 | プロンプトごとの要約 | そのまま届く | 届かない |
 | 文書を読んだ後の注入 | 届かない | `read_file` と `target_file` を受ける |
 | 書き込み後の差し戻し | `apply_patch` のパッチを読み解く | `write` と `search_replace` を受ける |
@@ -468,7 +468,7 @@ Antigravity では、PreToolUse がツールを通したまま文面を足す手
 #257 の結論である。native-japanese と同じ基準を当てた。
 
 - webcraft の hook は、SessionStart と SubagentStart で、スキルの案内を `additionalContext` として返す。入力のツールは読まない。
-- Codex CLI では、hook を変えずに SessionStart の注入が届く。SubagentStart は発火しないので、サブエージェントには届かない。
+- Codex CLI では、hook を変えずに SessionStart と SubagentStart の注入が届く。
 - Grok Build では、PreToolUse でセッションごとに最初の1回だけ案内を返す。サブエージェントは別のセッションとして数えられ、サブエージェントにも1回届く。
 - 案内文は約1,100字で、スキルのディレクトリの絶対パスを埋め込む。Grok Build では導入先のパスになった。
 
@@ -502,6 +502,30 @@ Antigravity では、PreToolUse がツールを通したまま文面を足す手
 
 - サブエージェントへの注入は、実物では確かめていない。モデルがサブエージェントを起動しなかった。単体のテストと、検証用のプラグインで確かめた。
 
+### Codex CLI のサブエージェントには、親の文脈と SubagentStart の注入の両方が届く
+
+#251 の「Codex CLI は SubagentStart と SubagentStop を発火しない」は誤りだった。原因は、確認に使った `codex exec --ephemeral` にある。
+
+1. `--ephemeral` は、セッションの記録を保存しない。
+2. Codex CLI のサブエージェントは、親のセッションの記録から文脈を読み込んで始まる。
+3. 記録が無いので、サブエージェントの起動が「failed to load model context … no rollout」で失敗する。サブエージェントが起動しないので、SubagentStart も発火しない。
+
+`--ephemeral` を外して測り直した結果は次のとおりである。
+
+| 測った点 | 結果 |
+| --- | --- |
+| サブエージェントの起動 | 起動した。ツール名は `collaborationspawn_agent` である |
+| SubagentStart | 発火した。入力の `agent_type` は `default` だった |
+| SubagentStop | 発火した |
+| SubagentStart の `additionalContext` | サブエージェントに届いた。メインには届かなかった |
+| SessionStart で注入した文面 | サブエージェントにも見えていた。SessionStart の発火は1回だけなので、親の文脈を引き継いでいる |
+
+- Codex CLI のサブエージェントは、Claude Code と違い、親の文脈を引き継ぐ。SessionStart と SubagentStart の両方で同じ文面を注入するプラグインでは、サブエージェントに同じ文面が2回届く。
+- `--ephemeral` を付けたとき、メインのモデルは、起動に失敗したサブエージェントの答えを自分で埋めたことがある。metatron の確認で、サブエージェントが合言葉を答えたように見えた。
+- この測定では、プラグインを入れ直しても hook の信頼が保たれ、「Hooks need review」の画面は出なかった。入れ直しで未信頼に戻ったこともある。信頼が何に結び付いているかは確かめていない。
+
+native-japanese・webcraft・metatron の README は、Codex CLI のサブエージェントに注入が届かないと書いていた。3つとも直した。
+
 ### Codex CLI の hook の信頼
 
 - 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。
@@ -513,7 +537,7 @@ Antigravity では、PreToolUse がツールを通したまま文面を足す手
 - 注入が本体のプラグイン(#255 metatron・#256 native-japanese)は、Codex CLI ではそのまま働く。Antigravity では SessionStart の出力の形を変えると届く。Grok Build では、hook 以外の手段が要る。
 - 拒否が本体のプラグイン(#257 webcraft・#258 guidepost)は、Codex CLI と Grok Build ではそのまま働く。Antigravity では出力と入力の形を変える必要がある。
 - PostToolUse の差し戻しを使うプラグインは、Antigravity では同じ働きを持てない。
-- サブエージェントへの注入は、3つのハーネスのどれでも届かない。
+- サブエージェントへの注入は、Codex CLI では SubagentStart で届く。Grok Build では、サブエージェントの中の PreToolUse で補う。Antigravity には手段が無い。
 
 ## Claude Code の利用者から見た挙動は変えない
 
