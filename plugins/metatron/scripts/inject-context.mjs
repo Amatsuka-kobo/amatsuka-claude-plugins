@@ -846,6 +846,27 @@ function alreadyInjected(env, sessionId, agentId) {
   }
   return false;
 }
+function sessionMarker(env, sessionId) {
+  const data = env.CLAUDE_PLUGIN_DATA;
+  if (typeof data !== "string" || data === "") return null;
+  if (typeof sessionId !== "string" || sessionId === "") return null;
+  return path4.join(
+    data,
+    "session-injected",
+    sessionId.replace(/[^A-Za-z0-9._-]/g, "_")
+  );
+}
+function claimSession(env, sessionId) {
+  const marker = sessionMarker(env, sessionId);
+  if (marker === null) return false;
+  try {
+    fs5.mkdirSync(path4.dirname(marker), { recursive: true });
+    fs5.writeFileSync(marker, "", { flag: "wx" });
+    return true;
+  } catch {
+    return false;
+  }
+}
 function buildSubagentStart(config, input, env) {
   const agentType = input.agent_type;
   if (typeof agentType === "string" && config.excludeAgentTypes.includes(agentType))
@@ -870,7 +891,25 @@ try {
   const startDir = typeof hookInput.cwd === "string" && hookInput.cwd !== "" ? hookInput.cwd : process.cwd();
   const config = loadConfig(startDir);
   const event = process.argv[2] ?? hookInput.hook_event_name;
-  if (event === "SubagentStart") {
+  if (event === "PostCompact") {
+    const marker = sessionMarker(process.env, hookInput.session_id);
+    if (marker !== null) fs5.rmSync(marker, { force: true });
+  } else if (event === "PreToolUse") {
+    if (claimSession(process.env, hookInput.session_id)) {
+      const subagentType = hookInput.subagent_type;
+      if (typeof subagentType === "string" && subagentType !== "") {
+        const content = buildSubagentStart(
+          config,
+          { ...hookInput, agent_type: subagentType, agent_id: void 0 },
+          process.env
+        );
+        if (content !== null) injectContext(content, void 0, "PreToolUse");
+      } else {
+        const { content } = buildSessionStart(config, process.env);
+        injectContext(content, void 0, "PreToolUse");
+      }
+    }
+  } else if (event === "SubagentStart") {
     const content = buildSubagentStart(config, hookInput, process.env);
     if (content !== null) injectContext(content, void 0, "SubagentStart");
   } else {

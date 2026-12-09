@@ -663,6 +663,17 @@ function outsideRootWarning(relative) {
   return `${relative} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6CE8\u5165\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
 }
 
+// src/lib/patch-paths.ts
+var TARGET = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/;
+function patchPaths(patch) {
+  const paths = [];
+  for (const line of patch.split(/\r?\n/)) {
+    const hit = TARGET.exec(line);
+    if (hit) paths.push(hit[1].trim());
+  }
+  return paths.filter((p) => p !== "");
+}
+
 // src/lib/render-architecture.ts
 var PLATFORM_MAX_CHARS = 1e4;
 function toLf(text) {
@@ -833,14 +844,20 @@ function mark(dir, absolute) {
     return null;
   }
 }
+var SHELL_TOOLS = /* @__PURE__ */ new Set(["Bash", "run_terminal_command"]);
 function targetPaths(input, cwd) {
   const toolInput = input.tool_input;
   if (typeof toolInput !== "object" || toolInput === null) return [];
-  const { file_path, notebook_path, command } = toolInput;
-  if (input.tool_name === "Bash") {
+  const { file_path, notebook_path, target_file, command } = toolInput;
+  if (typeof input.tool_name === "string" && SHELL_TOOLS.has(input.tool_name)) {
     return typeof command === "string" ? pathsInCommand(command, cwd).map(realpathDeepest) : [];
   }
-  const raw = typeof file_path === "string" ? file_path : notebook_path;
+  if (input.tool_name === "apply_patch") {
+    return typeof command === "string" ? patchPaths(command).map((p) => realpathDeepest(path4.resolve(cwd, p))) : [];
+  }
+  const raw = [file_path, notebook_path, target_file].find(
+    (v) => typeof v === "string"
+  );
   if (typeof raw !== "string" || raw === "") return [];
   return [realpathDeepest(path4.resolve(cwd, raw))];
 }

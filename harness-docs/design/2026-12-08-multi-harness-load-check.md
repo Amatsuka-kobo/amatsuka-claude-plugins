@@ -480,6 +480,28 @@ Antigravity では、PreToolUse がツールを通したまま文面を足す手
 
 - Codex CLI では、実物の webcraft を動かしていない。SessionStart の注入は、同じ出力の形の native-japanese で届くと確かめてある。
 
+### metatron は、Codex CLI と Grok Build に対応し、Antigravity を対象外にした
+
+#255 の結論である。native-japanese と同じ基準を当てた。
+
+| hook | Claude Code の形 | Codex CLI | Grok Build |
+| --- | --- | --- | --- |
+| 本文の注入(`inject-context`) | SessionStart と SubagentStart | SessionStart はそのまま届く | PreToolUse で、セッションごとに最初の1回だけ返す |
+| 直接の編集の拒否(`guard-docs`) | PreToolUse で `file_path` を見る | `apply_patch` のパッチのパスを見る | `file_path` がそのまま渡る |
+| フォルダの文書の注入(`inject-folder-context`) | PreToolUse でツールのパスを見る | `apply_patch` のパッチのパスと、`Bash` のコマンドを見る | `target_file` と `run_terminal_command` を受ける |
+
+- Grok Build は、サブエージェントの中の呼び出しに `subagent_type` を付ける。この値があれば、サブエージェント向けの本文を返す。`injection.excludeAgentTypes` もこの値で照らす。
+- PostCompact で、注入の記録を消す。圧縮の後の最初のツールの呼び出しで、本文を注入し直す。Grok Build で PostCompact が発火することは確かめていない。
+- 拒否するパッチには、作る・書き換える・消す・移す先のどれかが正本に当たるものを含めた。
+
+実物で確かめた結果は次のとおりである。`ARCHITECTURE.md` を置いたプロジェクトで動かした。
+
+| ハーネス | 本文が届く | 直接の編集を拒否する |
+| --- | --- | --- |
+| Grok Build 1.0.106 | 届いた | 拒否した。ファイルは変わらなかった |
+
+- サブエージェントへの注入は、実物では確かめていない。モデルがサブエージェントを起動しなかった。単体のテストと、検証用のプラグインで確かめた。
+
 ### Codex CLI の hook の信頼
 
 - 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。

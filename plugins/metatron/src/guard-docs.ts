@@ -20,6 +20,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadConfig, type ResolvedConfig } from "./lib/config.js"
 import { emit, pass, readStdin } from "./lib/emit.js"
+import { patchPaths } from "./lib/patch-paths.js"
 
 // hook 自身の位置(import.meta.url)からプラグインルートを求め、
 // その配下の CLI の絶対パスを組み立てる。deny hook は CLI を実行しない。
@@ -228,9 +229,16 @@ try {
   // **2 つを独立に判定する。** `file_path ?? notebook_path` と書くと、file_path が
   // 定義されてさえいれば(空文字列や無関係な値でも)notebook_path が一切参照されず、
   // そこに正本を入れた呼び出しが素通りする。
+  // Codex CLI の apply_patch は、パスを command のパッチの文面の中に書く。
+  const patched =
+    input.tool_name === "apply_patch" &&
+    typeof input.tool_input?.command === "string"
+      ? patchPaths(input.tool_input.command)
+      : []
   const candidates = [
     input.tool_input?.file_path,
-    input.tool_input?.notebook_path
+    input.tool_input?.notebook_path,
+    ...patched
   ].filter(
     (value): value is string => typeof value === "string" && value !== ""
   )
