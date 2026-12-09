@@ -258,6 +258,12 @@ function commandOutput(toolResponse: unknown, error?: string): string {
   else if (isRecord(toolResponse)) {
     if (typeof toolResponse.stdout === "string") parts.push(toolResponse.stdout)
     if (typeof toolResponse.stderr === "string") parts.push(toolResponse.stderr)
+    // Grok Build は、出力を output_for_prompt に入れて渡す。
+    if (
+      parts.length === 0 &&
+      typeof toolResponse.output_for_prompt === "string"
+    )
+      parts.push(toolResponse.output_for_prompt)
   }
   if (typeof error === "string" && error !== "") parts.push(error)
   return parts.filter((part) => part !== "").join("\n")

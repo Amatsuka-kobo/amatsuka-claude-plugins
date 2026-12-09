@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 import {
   classifyCommandOutcome,
+  commandOutcomeFromHookInput,
   detectCommandFailure,
   detectRetryLoop,
   extractExitCode,
@@ -231,4 +232,28 @@ test.each([
   [[recent("npm test", true, 1), recent("npm test", true, 1)]]
 ])("a success, different command, or short run resets retry detection", (commands) => {
   expect(detectRetryLoop("npm test", commands)).toBeNull()
+})
+
+test("Grok Build の PostToolUse は、exit_code で失敗を判定する", () => {
+  const response = (exit_code: number) => ({
+    type: "Bash",
+    output_for_prompt: `exit: ${exit_code}\nPROBE\n`,
+    exit_code
+  })
+  expect(
+    commandOutcomeFromHookInput({
+      hook_event_name: "PostToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "pnpm test" },
+      tool_response: response(3)
+    })
+  ).toMatchObject({ failed: true, exit_code: 3 })
+  expect(
+    commandOutcomeFromHookInput({
+      hook_event_name: "PostToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "pnpm test" },
+      tool_response: response(0)
+    })
+  ).toMatchObject({ failed: false, exit_code: 0 })
 })

@@ -598,6 +598,31 @@ Grok Build では、フィールドの働きも測った。サブエージェン
 - Codex CLI のプラグインの文書は、Agent 定義を挙げていない。
 - #265 の起票の時点の表は、Grok Build のフィールドに `permissionMode` を、Antigravity のツール名に `edit_file` を挙げていた。`permissionMode` は公式文書に見つからなかった。
 
+### raphael は Grok Build にだけ対応し、Codex CLI と Antigravity を対象外にした
+
+#260 の結論である。利用者の承認を得た。
+
+| ハーネス | 結論 | 理由 |
+| --- | --- | --- |
+| Codex CLI | 対象外 | 失敗したコマンドに PostToolUse を発火し、結果に終了コードを入れない。失敗と成功を区別できない |
+| Grok Build | 対応 | 結果に `exit_code` を入れて渡す。プラグインの Agent 定義も同じ名前で読み込む |
+| Antigravity | 対象外 | UserPromptSubmit が無く、PreToolUse で通したまま文面を足す手段も無い |
+
+- pitcrew は、Codex CLI での成否を出力の語から推定した。raphael は失敗の記録が本体なので、推定で記録すると失敗していないコマンドが混ざる。推定は採らなかった。
+- Grok Build のツール名は、hook の入力を読む1か所(`lib/hook-io.ts`)で Claude Code の名前に読み替えた。引数の名前は同じなので、後段の判定は変えていない。
+- `hooks/hooks.json` は変えていない。Grok Build 向けの宣言も足していない。
+
+実物を Grok Build 1.0.106 に登録し、空のプロジェクトで、終了コード3のコマンドを3回実行させた。
+
+| 見たもの | 結果 |
+| --- | --- |
+| `.raphael/commands.jsonl` | 3行。3件とも `exit_code` は 3、`failed` は true |
+| `.raphael/infections/` | 4行。`hook_event` は PostToolUse、`tool` は Bash |
+| `.raphael/log/errors.log` | 無い |
+
+- 蒸留を促す Stop の差し戻しは、この実行では出なかった。蒸留のサブエージェントの起動も確かめていない。
+- 書き直しの繰り返しの記録、利用者の差し戻しの記録、抗体の注入は、実機では確かめていない。
+
 ### Codex CLI の hook の信頼
 
 - 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。
