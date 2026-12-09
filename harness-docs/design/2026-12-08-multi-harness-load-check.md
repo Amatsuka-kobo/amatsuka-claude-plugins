@@ -558,6 +558,46 @@ Claude Code のツール名で書いた `matcher` が Grok Build で当たるか
 | --- | --- |
 | Grok Build 1.0.106 | `.pitcrew/review/` に項目が1つでき、編集の後も同じ項目に上書きされた |
 
+### 3つのハーネスとも、置いた Agent 定義をサブエージェントとして起動できた
+
+#265 の結果である。仕様は `plugins/prompt-smith/references/agent-definition-spec-other-harnesses.md` に書いた。
+
+定義の本文にだけ合言葉を書き、親に「この名前のサブエージェントを起動して合言葉を聞く」よう頼んだ。親が合言葉を答えたら、起動できたとみなした。
+
+| ハーネス | 置いた場所 | 結果 |
+| --- | --- | --- |
+| Codex CLI 0.174.0 | `~/.codex/agents/*.toml` | 起動できた。起動のツールの `agent_type` に、定義の `name` が加わった |
+| Codex CLI 0.174.0 | 信頼していないプロジェクトの `.codex/agents/*.toml` | 起動できなかった。プロジェクトの設定を読まないという警告が出た |
+| Grok Build 1.0.106 | `.grok/agents/*.md` | 起動できた |
+| Grok Build 1.0.106 | `.claude/agents/*.md` | 起動できた。`tools: Read` と `model: haiku` を書いたままで動いた |
+| Antigravity 1.5.27 | `.agents/agents/<name>.md` | 起動できた。`agy --agent <name>` でも、サブエージェントとしても動いた |
+
+- Codex CLI の信頼したプロジェクトでの読み込みは、確かめていない。`codex exec --trust` は利用者の設定に信頼を書き込むので、実行していない。
+- Codex CLI の信頼は、`-c projects."<パス>".trust_level="trusted"` で渡しても働かなかった。
+- Codex CLI 0.167.1 は手元に無く、確かめていない。
+- Antigravity のサブエージェントの起動は、権限の確認を飛ばすフラグを付けずに動いた。
+- `agy agents` は、定義を置いたプロジェクトで何も出力しなかった。
+
+Grok Build では、フィールドの働きも測った。サブエージェントに、シェルのコマンドの実行と、持っているツールの列挙をさせた。
+
+| 定義に書いた行 | 結果 |
+| --- | --- |
+| `tools: Read` | シェルのツールが無くなった。残ったのは `read_file`・`search_tool`・`use_tool` |
+| `tools: read_file` | 同上 |
+| `disallowedTools: Bash` | シェルのツールが残り、コマンドが実行された |
+| `model: haiku` | 起動し、コマンドが実行された。動いたモデルは確かめていない |
+| `model: no-such-model-265` | 同上 |
+
+- 1回目の測定では、`tools: Read`・`disallowedTools: Bash`・`model: haiku` の3件が、親が結果を受け取れずに判定できなかった。問い方を直した2回目の結果を載せた。
+- 実物の raphael を登録すると、`grok inspect --json` の `agents` に `raphael:antibody-synthesizer` が現れた。プラグインの定義の名前は、Claude Code と同じ形である。起動は確かめていない。
+
+公式文書の調査で分かった食い違いは次のとおりである。
+
+- Grok Build の CLI 向けのページには、フィールドの表が無い。表があるのはデスクトップアプリ向けのページで、`tools`・`disallowedTools`・`permissionMode` は載っていない。`tools` は、載っていないが実機で働いた。
+- Antigravity の2つのページは、`tools` の省略時の値と `model` の値が食い違う。
+- Codex CLI のプラグインの文書は、Agent 定義を挙げていない。
+- #265 の起票の時点の表は、Grok Build のフィールドに `permissionMode` を、Antigravity のツール名に `edit_file` を挙げていた。`permissionMode` は公式文書に見つからなかった。
+
 ### Codex CLI の hook の信頼
 
 - 新しい hook と変更された hook は、対話の画面の「Hooks need review」で信頼するまで実行されない。`codex exec` からは信頼できない。
