@@ -41,6 +41,72 @@ Marketplace を追加後、このリポジトリにあるプラグインをイ�
 /plugin <plugin-name> --scope user
 ```
 
+## Claude Code 以外のハーネスで使う
+
+一部のプラグインは、Codex CLI・Grok Build・Antigravity でも使えます。Codex CLI 0.174.0・Grok Build 1.0.106・Antigravity 1.5.27 で確かめています。Node.js が必要な点は Claude Code と同じです。
+
+### Codex CLI
+
+```bash
+# Marketplace を追加
+codex plugin marketplace add Amatsuka-kobo/amatsuka-claude-plugins
+
+# プラグインをインストール
+codex plugin add <plugin-name>@amatsuka-claude-plugins
+```
+
+hook を持つプラグイン(native-japanese・guidepost・webcraft・metatron・pitcrew)は、信頼するまで hook が実行されません。インストールした後に `codex` を起動し、「Hooks need review」の画面で信頼してください。プラグインを入れ直すと、未信頼に戻ることがあります。
+
+### Grok Build
+
+```bash
+# Marketplace を追加
+grok plugin marketplace add Amatsuka-kobo/amatsuka-claude-plugins
+
+# プラグインをインストール(--trust を付けないと、信頼の確認が出ます)
+grok plugin install <plugin-name> --trust
+```
+
+### Antigravity
+
+```bash
+# プラグインを1つインストール
+agy plugin install https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/tree/main/plugins/<plugin-name>
+```
+
+- プラグインのフォルダまでの URL を渡してください。リポジトリの URL だけを渡すと、対応していないものを含めて、すべてのプラグインがインストールされます。
+- 信頼の操作はありません。
+
+### ハーネスごとに使えるプラグイン
+
+| プラグイン | Codex CLI | Grok Build | Antigravity |
+| --- | --- | --- | --- |
+| gh-utility | ○ | ○ | ○ |
+| basic-design | ○ | ○ | ○ |
+| test-driven-development | ○ | ○ | ○ |
+| prompt-smith | ○ | ○ | ○ |
+| cogni-code | ○ | ○ | ○ |
+| jevriel | ○ | ○ | ○ |
+| native-japanese | ○ | ○ | × |
+| GuidePost | ○ | ○ | × |
+| webcraft | ○ | ○ | × |
+| Metatron | ○ | ○ | × |
+| Pitcrew | ○ | ○ | × |
+| Raphael | × | ○ | × |
+
+- ○ のプラグインにも、ハーネスによって欠ける働きがあります。native-japanese・GuidePost・webcraft・Metatron・Pitcrew・Raphael は、各プラグインの README の「対応するハーネス」に書いています。prompt-smith は、README の「`skill-creator` のスクリプト」に書いています。
+- Antigravity の × は、hook の違いによります。Antigravity は、利用者の入力やサブエージェントの開始のイベントを持たず、ツールを通したまま文面を足す手段もありません。
+- Raphael の Codex CLI の × は、コマンドの失敗を見分けられないためです。Codex CLI は、失敗したコマンドの終了コードを hook に渡しません。
+
+次のプラグインは、Claude Code だけを対象にしています。
+
+| プラグイン | 理由 |
+| --- | --- |
+| agent-policy・better-agentics | Claude Code のサブエージェントの仕組みと、セッションの開始時の注入を前提にしている |
+| chat-history | Claude Code のセッションの記録の形式と、Stop の hook からのサブエージェントの起動を前提にしている |
+| raziel | Claude Code のセッションの記録を集計する |
+| Codiel・Prefetch | 移植の対象から外している |
+
 ## 配布プラグイン
 
 **⚠注意⚠** 開発中ステータスのプラグインは破壊的変更を行う可能性があります。
