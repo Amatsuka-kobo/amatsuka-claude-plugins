@@ -1,11 +1,6 @@
 # 未コミットの変更で入力の誤りが返ったとき
 
-`evaluate_code` が、未コミットの変更を理由に入力の誤りを返したら、未コミットのパスごとに、run の成果物かどうかで扱いを分ける。
+`evaluate_code` が未コミットの変更を理由に入力エラー(`isError`)を返したときは、パスごとに分けて扱う。
 
-- このフェーズで変えたファイルなら、コミットしてから呼び直す。
-- run と関係の無いファイル(会話記録など、ほかの仕組みが書くもの)は、run ブランチへコミットしない。
-  そのパスが `.codiel/config.json` の `raguel.subject.ignoreUncommitted` に宣言済みなら、未コミットの検査から外れているので、宣言に当たらないパスだけを直して呼び直す。
-  宣言されていなければ、`mark-ask` で run を `awaiting_human` にしてから人に知らせ、AskUserQuestion で次のどちらかを聞く。
-  宣言を足す(run の間は guard が `.codiel/config.json` への書き込みを拒むので、足すのは人の手か run の外である)、または人が自分でそのファイルを退避する。
-
-宣言する glob は、run と関係の無いファイルの置き場だけにする。ソースのパスは宣言しない。
+- このフェーズで変更した成果物なら、コミットしてから呼び直す。
+- 会話記録など run と無関係なファイルは run ブランチへコミットしない。`.codiel/config.json` の `raguel.subject.ignoreUncommitted` に宣言済みのパスは検査対象外なので、未宣言のパスだけを扱う。未宣言の無関係ファイルがあるときは `mark-ask <phase> --slug <slug> --kind confirm` で `awaiting_human` にしてから AskUserQuestion で、人が run の外で `ignoreUncommitted` に追加するか(ソースのパスは宣言しない)、そのファイルを退避するかを聞く。
