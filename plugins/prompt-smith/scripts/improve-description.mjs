@@ -14,271 +14,6 @@ import { parseArgs as parseArgs2 } from "node:util";
 // src/lib/claude-cli.ts
 import { spawn } from "node:child_process";
 
-// src/lib/sandbox.ts
-import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-function makeCleanName(skillName) {
-  return `${skillName}-skill-${randomBytes(4).toString("hex")}`;
-}
-function splitFrontmatter(original) {
-  const lines = original.split("\n");
-  if (lines[0]?.trim() !== "---") {
-    throw new Error("SKILL.md missing frontmatter (no opening ---)");
-  }
-  let endIdx = -1;
-  for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() === "---") {
-      endIdx = i;
-      break;
-    }
-  }
-  if (endIdx === -1) {
-    throw new Error("SKILL.md missing frontmatter (no closing ---)");
-  }
-  return { frontmatter: lines.slice(1, endIdx), body: lines.slice(endIdx + 1) };
-}
-function joinFrontmatter(frontmatter, body) {
-  return ["---", ...frontmatter, "---", ...body].join("\n");
-}
-function buildSandboxSkillMd(original, cleanName) {
-  const { frontmatter, body } = splitFrontmatter(original);
-  let sawInvocationKey = false;
-  const rewritten = frontmatter.map((line) => {
-    if (line.startsWith("name:")) return `name: ${cleanName}`;
-    if (line.startsWith("disable-model-invocation:")) {
-      sawInvocationKey = true;
-      return "disable-model-invocation: false";
-    }
-    return line;
-  });
-  if (!sawInvocationKey) rewritten.push("disable-model-invocation: false");
-  return joinFrontmatter(rewritten, body);
-}
-var BLOCK_SCALARS = /* @__PURE__ */ new Set([">", "|", ">-", "|-"]);
-function replaceDescription(original, description) {
-  const { frontmatter, body } = splitFrontmatter(original);
-  const rewritten = [];
-  let i = 0;
-  let replaced = false;
-  while (i < frontmatter.length) {
-    const line = frontmatter[i];
-    if (!line.startsWith("description:")) {
-      rewritten.push(line);
-      i++;
-      continue;
-    }
-    const value = line.slice("description:".length).trim();
-    i++;
-    if (BLOCK_SCALARS.has(value)) {
-      while (i < frontmatter.length) {
-        const next = frontmatter[i];
-        if (next.trim() === "") {
-          i++;
-          continue;
-        }
-        if (next.startsWith("  ") || next.startsWith("	")) {
-          i++;
-          continue;
-        }
-        break;
-      }
-    }
-    rewritten.push(`description: ${JSON.stringify(description)}`);
-    replaced = true;
-  }
-  if (!replaced) rewritten.push(`description: ${JSON.stringify(description)}`);
-  return joinFrontmatter(rewritten, body);
-}
-var ancestorClaudeChecks = /* @__PURE__ */ new Map();
-async function findAncestorClaude(dir) {
-  let current = await realpath(dirname(dir));
-  while (true) {
-    const candidate = join(current, ".claude");
-    try {
-      await realpath(candidate);
-      return candidate;
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-    const parent = await realpath(dirname(current));
-    if (parent === current) return void 0;
-    current = parent;
-  }
-}
-async function assertIsolatedWorkspace(dir) {
-  const tmpdirKey = await realpath(tmpdir());
-  let check = ancestorClaudeChecks.get(tmpdirKey);
-  if (!check) {
-    check = (async () => {
-      const claudeDir = await findAncestorClaude(dir);
-      if (claudeDir) {
-        throw new Error(
-          `\u4E00\u6642\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u306E\u7956\u5148\u306B ${claudeDir} \u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F\u3002TMPDIR \u3092 .claude \u3092\u6301\u305F\u306A\u3044\u5834\u6240\u3078\u5909\u3048\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u3002`
-        );
-      }
-    })();
-    ancestorClaudeChecks.set(tmpdirKey, check);
-  }
-  await check;
-}
-async function createIsolatedWorkspace() {
-  const dir = await mkdtemp(join(tmpdir(), "prompt-smith-cwd-"));
-  try {
-    await assertIsolatedWorkspace(dir);
-  } catch (error) {
-    await rm(dir, { recursive: true, force: true });
-    throw error;
-  }
-  return {
-    dir,
-    cleanup: async () => {
-      await rm(dir, { recursive: true, force: true });
-    }
-  };
-}
-async function createSandbox(skillMd, cleanName) {
-  const sandbox = await createIsolatedWorkspace();
-  const skillDir = join(sandbox.dir, ".claude", "skills", cleanName);
-  await mkdir(skillDir, { recursive: true });
-  await writeFile(join(skillDir, "SKILL.md"), skillMd, "utf8");
-  return sandbox;
-}
-
-// src/lib/claude-cli.ts
-var AUTH_VARS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
-var ISOLATION_ARGS = [
-  "--setting-sources",
-  "project",
-  "--strict-mcp-config",
-  "--settings",
-  '{"disableAllHooks":true}',
-  "--no-session-persistence"
-];
-function buildEnv(env = process.env) {
-  const copy = {};
-  for (const [key, value] of Object.entries(env)) {
-    if (key === "CLAUDECODE") continue;
-    copy[key] = value;
-  }
-  return copy;
-}
-function buildSpawnOptions(cwd, env = process.env) {
-  return { cwd, env: buildEnv(env) };
-}
-function buildEvalArgs(query, model) {
-  const args = [
-    "-p",
-    query,
-    "--output-format",
-    "stream-json",
-    "--verbose",
-    "--include-partial-messages"
-  ];
-  if (model) args.push("--model", model);
-  args.push(...ISOLATION_ARGS);
-  return args;
-}
-function buildTextArgs(model) {
-  const args = ["-p", "--output-format", "text"];
-  if (model) args.push("--model", model);
-  args.push(...ISOLATION_ARGS);
-  return args;
-}
-function killThenSettle(child, settle) {
-  if (child.exitCode === null && child.signalCode === null) {
-    child.once("close", settle);
-    child.kill("SIGKILL");
-    return;
-  }
-  settle();
-}
-function describeEnvironment(model, env = process.env) {
-  const authSource = AUTH_VARS.find((name) => env[name]) ?? "(claude.ai login)";
-  return {
-    base_url: env.ANTHROPIC_BASE_URL ?? "(default)",
-    auth_source: authSource,
-    model: model ?? null
-  };
-}
-async function callClaudeText(prompt, model, timeoutSeconds = 300, deps) {
-  const spawnClaude = deps?.spawn ?? spawn;
-  const createWorkspace = deps?.createWorkspace ?? createIsolatedWorkspace;
-  const workspace = await createWorkspace();
-  try {
-    return await new Promise((resolve, reject) => {
-      const child = spawnClaude(
-        "claude",
-        buildTextArgs(model),
-        buildSpawnOptions(workspace.dir)
-      );
-      let stdout = "";
-      let stderr = "";
-      let state = "running";
-      const timeoutError = new Error(
-        `claude -p timed out after ${timeoutSeconds}s`
-      );
-      const timer = setTimeout(() => {
-        if (state !== "running") return;
-        state = "timeout";
-        killThenSettle(child, () => {
-          if (state !== "timeout") return;
-          state = "settled";
-          reject(timeoutError);
-        });
-      }, timeoutSeconds * 1e3);
-      child.stdout.on("data", (chunk) => {
-        stdout += String(chunk);
-      });
-      child.stderr.on("data", (chunk) => {
-        stderr += String(chunk);
-      });
-      child.on("error", (error) => {
-        if (state === "settled") return;
-        state = "settled";
-        clearTimeout(timer);
-        reject(error);
-      });
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        if (state !== "running") return;
-        state = "settled";
-        if (code !== 0) {
-          reject(new Error(`claude -p exited ${code}
-stderr: ${stderr}`));
-          return;
-        }
-        resolve(stdout);
-      });
-      child.stdin.write(prompt);
-      child.stdin.end();
-    });
-  } finally {
-    await workspace.cleanup();
-  }
-}
-
-// src/lib/cli-help.ts
-function renderHelp(spec) {
-  const lines = [
-    `Usage: ${spec.command} [options]`,
-    "",
-    spec.summary,
-    "",
-    "Options:"
-  ];
-  for (const option of spec.options) {
-    const value = option.value ? ` ${option.value}` : "";
-    const required = option.required ? " (required)" : "";
-    const defaultValue = option.defaultValue ? ` (default: ${option.defaultValue})` : "";
-    lines.push(`  ${option.flag}${value}${required}${defaultValue}`);
-    lines.push(`    ${option.summary}`);
-  }
-  return `${lines.join("\n")}
-`;
-}
-
 // src/lib/defaults.ts
 var DEFAULT_MODEL = "sonnet";
 var MULTIBYTE_RATIO_THRESHOLD = 1.5;
@@ -309,83 +44,6 @@ var DEFAULTS = {
   maxIterations: 5,
   improveTimeout: 300
 };
-
-// src/lib/parse-skill-md.ts
-function stripChar(value, ch) {
-  let start = 0;
-  let end = value.length;
-  while (start < end && value[start] === ch) start++;
-  while (end > start && value[end - 1] === ch) end--;
-  return value.slice(start, end);
-}
-function unquote(value) {
-  return stripChar(stripChar(value, '"'), "'");
-}
-var BLOCK_SCALARS2 = /* @__PURE__ */ new Set([">", "|", ">-", "|-"]);
-function parseSkillMd(content) {
-  const lines = content.split("\n");
-  if (lines[0]?.trim() !== "---") {
-    throw new Error("SKILL.md missing frontmatter (no opening ---)");
-  }
-  let endIdx = -1;
-  for (let i2 = 1; i2 < lines.length; i2++) {
-    if (lines[i2].trim() === "---") {
-      endIdx = i2;
-      break;
-    }
-  }
-  if (endIdx === -1) {
-    throw new Error("SKILL.md missing frontmatter (no closing ---)");
-  }
-  const frontmatter = lines.slice(1, endIdx);
-  let name = "";
-  let description = "";
-  let i = 0;
-  while (i < frontmatter.length) {
-    const line = frontmatter[i];
-    if (line.startsWith("name:")) {
-      name = unquote(line.slice("name:".length).trim());
-    } else if (line.startsWith("description:")) {
-      const value = line.slice("description:".length).trim();
-      if (BLOCK_SCALARS2.has(value)) {
-        const continuation = [];
-        i++;
-        while (i < frontmatter.length && (frontmatter[i].trim() === "" || frontmatter[i].startsWith("  ") || frontmatter[i].startsWith("	"))) {
-          const trimmed = frontmatter[i].trim();
-          if (trimmed) continuation.push(trimmed);
-          i++;
-        }
-        description = continuation.join(" ");
-        continue;
-      }
-      description = unquote(value);
-    }
-    i++;
-  }
-  return { name, description, content };
-}
-
-// src/run-trigger-eval.ts
-import { spawn as spawn2 } from "node:child_process";
-import { readFile, writeFile as writeFile2 } from "node:fs/promises";
-import { basename, extname, join as join2 } from "node:path";
-import { parseArgs } from "node:util";
-
-// src/lib/pool.ts
-async function pool(items, workers, fn) {
-  const results = new Array(items.length);
-  let next = 0;
-  const limit = Math.max(1, Math.min(workers, items.length));
-  const worker = async () => {
-    while (true) {
-      const index = next++;
-      if (index >= items.length) return;
-      results[index] = await fn(items[index], index);
-    }
-  };
-  await Promise.all(Array.from({ length: limit }, () => worker()));
-  return results;
-}
 
 // src/lib/stream-parse.ts
 function readResultError(line) {
@@ -471,6 +129,520 @@ var TriggerDetector = class {
   }
 };
 
+// src/lib/harness.ts
+var HARNESS_NAMES = ["claude", "codex", "grok", "antigravity"];
+var OTHER_TIMEOUT = 120;
+function parse(line) {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    const value = JSON.parse(trimmed);
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+function record(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+}
+function readsSkill(value, skillPrefix) {
+  const text = typeof value === "string" ? value : JSON.stringify(value ?? "");
+  const at = text.indexOf(skillPrefix);
+  return at !== -1 && text.indexOf("SKILL.md", at) !== -1;
+}
+function skillReadDetector(skillPrefix, read, done) {
+  return {
+    push(line) {
+      const event = parse(line);
+      if (!event) return null;
+      const call = read(event);
+      if (call !== void 0 && readsSkill(call, skillPrefix)) return true;
+      return done(event) ? false : null;
+    }
+  };
+}
+var HARNESSES = {
+  claude: {
+    name: "claude",
+    command: "claude",
+    label: "claude -p",
+    skillsDir: [".claude", "skills"],
+    defaultModel: DEFAULT_MODEL,
+    defaultTimeout: DEFAULTS.timeout,
+    textPromptOnStdin: true,
+    evalArgs: (query, model) => buildEvalArgs(query, model),
+    textArgs: (_prompt, model) => buildTextArgs(model),
+    detector: (skillPrefix) => new TriggerDetector(skillPrefix)
+  },
+  codex: {
+    name: "codex",
+    command: "codex",
+    label: "codex exec",
+    skillsDir: [".agents", "skills"],
+    defaultModel: void 0,
+    defaultTimeout: OTHER_TIMEOUT,
+    textPromptOnStdin: false,
+    evalArgs: (query, model) => [
+      "exec",
+      "--json",
+      ...codexCommon(model),
+      query
+    ],
+    textArgs: (prompt, model) => ["exec", ...codexCommon(model), prompt],
+    detector: (skillPrefix) => skillReadDetector(
+      skillPrefix,
+      (event) => {
+        const item = record(event.item);
+        return item.type === "command_execution" ? item.command : void 0;
+      },
+      (event) => event.type === "turn.completed" || event.type === "error"
+    )
+  },
+  grok: {
+    name: "grok",
+    command: "grok",
+    label: "grok -p",
+    skillsDir: [".agents", "skills"],
+    defaultModel: void 0,
+    defaultTimeout: OTHER_TIMEOUT,
+    textPromptOnStdin: false,
+    evalArgs: (query, model) => [
+      "-p",
+      query,
+      "--output-format",
+      "streaming-json",
+      // 発火しない依頼でも作業を進めるので、ファイルの編集とコマンドの実行を止める。
+      "--permission-mode",
+      "plan",
+      ...model ? ["--model", model] : []
+    ],
+    textArgs: (prompt, model) => [
+      "-p",
+      prompt,
+      "--output-format",
+      "plain",
+      ...model ? ["--model", model] : []
+    ],
+    detector: (skillPrefix) => skillReadDetector(
+      skillPrefix,
+      (event) => event.type === "tool_call" && (event.toolName === "read_file" || event.toolName === "run_terminal_command") ? event.rawInput : void 0,
+      (event) => event.type === "end"
+    )
+  },
+  antigravity: {
+    name: "antigravity",
+    command: "agy",
+    label: "agy -p",
+    skillsDir: [".agents", "skills"],
+    defaultModel: void 0,
+    defaultTimeout: OTHER_TIMEOUT,
+    textPromptOnStdin: false,
+    evalArgs: (query, model) => [
+      "-p",
+      query,
+      "--output-format",
+      "stream-json",
+      ...model ? ["--model", model] : []
+    ],
+    textArgs: (prompt, model) => [
+      "-p",
+      prompt,
+      "--output-format",
+      "text",
+      ...model ? ["--model", model] : []
+    ],
+    detector: (skillPrefix) => skillReadDetector(
+      skillPrefix,
+      (event) => {
+        const step = record(event.step_update);
+        return event.event === "step_update" && step.step_type === "tool" ? record(step.tool_info).parameters : void 0;
+      },
+      (event) => event.event === "result"
+    )
+  }
+};
+function codexCommon(model) {
+  return [
+    "--ephemeral",
+    "--ignore-user-config",
+    "--skip-git-repo-check",
+    "-s",
+    "read-only",
+    ...model ? ["-m", model] : []
+  ];
+}
+var current = HARNESSES.claude;
+function selectHarness(name) {
+  if (name === void 0) return current;
+  if (!HARNESS_NAMES.includes(name)) {
+    throw new Error(`--harness must be one of: ${HARNESS_NAMES.join(", ")}`);
+  }
+  current = HARNESSES[name];
+  return current;
+}
+function currentHarness() {
+  return current;
+}
+var HARNESS_HELP = {
+  flag: "--harness <name>",
+  defaultValue: "claude",
+  summary: `Harness to run: ${HARNESS_NAMES.join(", ")}. Other than claude, the user's own skills and settings are not isolated, the default model is the harness default, and the default timeout is ${OTHER_TIMEOUT}s.`
+};
+
+// src/lib/sandbox.ts
+import { randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+function makeCleanName(skillName) {
+  return `${skillName}-skill-${randomBytes(4).toString("hex")}`;
+}
+function splitFrontmatter(original) {
+  const lines = original.split("\n");
+  if (lines[0]?.trim() !== "---") {
+    throw new Error("SKILL.md missing frontmatter (no opening ---)");
+  }
+  let endIdx = -1;
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i].trim() === "---") {
+      endIdx = i;
+      break;
+    }
+  }
+  if (endIdx === -1) {
+    throw new Error("SKILL.md missing frontmatter (no closing ---)");
+  }
+  return { frontmatter: lines.slice(1, endIdx), body: lines.slice(endIdx + 1) };
+}
+function joinFrontmatter(frontmatter, body) {
+  return ["---", ...frontmatter, "---", ...body].join("\n");
+}
+function buildSandboxSkillMd(original, cleanName) {
+  const { frontmatter, body } = splitFrontmatter(original);
+  let sawInvocationKey = false;
+  const rewritten = frontmatter.map((line) => {
+    if (line.startsWith("name:")) return `name: ${cleanName}`;
+    if (line.startsWith("disable-model-invocation:")) {
+      sawInvocationKey = true;
+      return "disable-model-invocation: false";
+    }
+    return line;
+  });
+  if (!sawInvocationKey) rewritten.push("disable-model-invocation: false");
+  return joinFrontmatter(rewritten, body);
+}
+var BLOCK_SCALARS = /* @__PURE__ */ new Set([">", "|", ">-", "|-"]);
+function replaceDescription(original, description) {
+  const { frontmatter, body } = splitFrontmatter(original);
+  const rewritten = [];
+  let i = 0;
+  let replaced = false;
+  while (i < frontmatter.length) {
+    const line = frontmatter[i];
+    if (!line.startsWith("description:")) {
+      rewritten.push(line);
+      i++;
+      continue;
+    }
+    const value = line.slice("description:".length).trim();
+    i++;
+    if (BLOCK_SCALARS.has(value)) {
+      while (i < frontmatter.length) {
+        const next = frontmatter[i];
+        if (next.trim() === "") {
+          i++;
+          continue;
+        }
+        if (next.startsWith("  ") || next.startsWith("	")) {
+          i++;
+          continue;
+        }
+        break;
+      }
+    }
+    rewritten.push(`description: ${JSON.stringify(description)}`);
+    replaced = true;
+  }
+  if (!replaced) rewritten.push(`description: ${JSON.stringify(description)}`);
+  return joinFrontmatter(rewritten, body);
+}
+var ancestorClaudeChecks = /* @__PURE__ */ new Map();
+async function findAncestorClaude(dir) {
+  let current2 = await realpath(dirname(dir));
+  while (true) {
+    const candidate = join(current2, ".claude");
+    try {
+      await realpath(candidate);
+      return candidate;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    const parent = await realpath(dirname(current2));
+    if (parent === current2) return void 0;
+    current2 = parent;
+  }
+}
+async function assertIsolatedWorkspace(dir) {
+  const tmpdirKey = await realpath(tmpdir());
+  let check = ancestorClaudeChecks.get(tmpdirKey);
+  if (!check) {
+    check = (async () => {
+      const claudeDir = await findAncestorClaude(dir);
+      if (claudeDir) {
+        throw new Error(
+          `\u4E00\u6642\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u306E\u7956\u5148\u306B ${claudeDir} \u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F\u3002TMPDIR \u3092 .claude \u3092\u6301\u305F\u306A\u3044\u5834\u6240\u3078\u5909\u3048\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u3002`
+        );
+      }
+    })();
+    ancestorClaudeChecks.set(tmpdirKey, check);
+  }
+  await check;
+}
+async function createIsolatedWorkspace() {
+  const dir = await mkdtemp(join(tmpdir(), "prompt-smith-cwd-"));
+  try {
+    await assertIsolatedWorkspace(dir);
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  }
+  return {
+    dir,
+    cleanup: async () => {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+}
+async function createSandbox(skillMd, cleanName) {
+  const sandbox = await createIsolatedWorkspace();
+  const skillDir = join(sandbox.dir, ...currentHarness().skillsDir, cleanName);
+  await mkdir(skillDir, { recursive: true });
+  await writeFile(join(skillDir, "SKILL.md"), skillMd, "utf8");
+  return sandbox;
+}
+
+// src/lib/claude-cli.ts
+var AUTH_VARS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
+var ISOLATION_ARGS = [
+  "--setting-sources",
+  "project",
+  "--strict-mcp-config",
+  "--settings",
+  '{"disableAllHooks":true}',
+  "--no-session-persistence"
+];
+function buildEnv(env = process.env) {
+  const copy = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (key === "CLAUDECODE") continue;
+    copy[key] = value;
+  }
+  return copy;
+}
+function buildSpawnOptions(cwd, env = process.env) {
+  return { cwd, env: buildEnv(env) };
+}
+function buildEvalArgs(query, model) {
+  const args = [
+    "-p",
+    query,
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages"
+  ];
+  if (model) args.push("--model", model);
+  args.push(...ISOLATION_ARGS);
+  return args;
+}
+function buildTextArgs(model) {
+  const args = ["-p", "--output-format", "text"];
+  if (model) args.push("--model", model);
+  args.push(...ISOLATION_ARGS);
+  return args;
+}
+function killThenSettle(child, settle) {
+  if (child.exitCode === null && child.signalCode === null) {
+    child.once("close", settle);
+    child.kill("SIGKILL");
+    return;
+  }
+  settle();
+}
+function describeEnvironment(model, env = process.env) {
+  const harness = currentHarness();
+  if (harness.name !== "claude") {
+    return {
+      base_url: "(harness default)",
+      auth_source: `(${harness.command} login)`,
+      model: model ?? null,
+      harness: harness.name
+    };
+  }
+  const authSource = AUTH_VARS.find((name) => env[name]) ?? "(claude.ai login)";
+  return {
+    base_url: env.ANTHROPIC_BASE_URL ?? "(default)",
+    auth_source: authSource,
+    model: model ?? null
+  };
+}
+async function callClaudeText(prompt, model, timeoutSeconds = 300, deps) {
+  const spawnClaude = deps?.spawn ?? spawn;
+  const createWorkspace = deps?.createWorkspace ?? createIsolatedWorkspace;
+  const workspace = await createWorkspace();
+  const harness = currentHarness();
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawnClaude(
+        harness.command,
+        harness.textArgs(prompt, model),
+        buildSpawnOptions(workspace.dir)
+      );
+      let stdout = "";
+      let stderr = "";
+      let state = "running";
+      const timeoutError = new Error(
+        `${harness.label} timed out after ${timeoutSeconds}s`
+      );
+      const timer = setTimeout(() => {
+        if (state !== "running") return;
+        state = "timeout";
+        killThenSettle(child, () => {
+          if (state !== "timeout") return;
+          state = "settled";
+          reject(timeoutError);
+        });
+      }, timeoutSeconds * 1e3);
+      child.stdout.on("data", (chunk) => {
+        stdout += String(chunk);
+      });
+      child.stderr.on("data", (chunk) => {
+        stderr += String(chunk);
+      });
+      child.on("error", (error) => {
+        if (state === "settled") return;
+        state = "settled";
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        if (state !== "running") return;
+        state = "settled";
+        if (code !== 0) {
+          reject(
+            new Error(`${harness.label} exited ${code}
+stderr: ${stderr}`)
+          );
+          return;
+        }
+        resolve(stdout);
+      });
+      if (harness.textPromptOnStdin) child.stdin.write(prompt);
+      child.stdin.end();
+    });
+  } finally {
+    await workspace.cleanup();
+  }
+}
+
+// src/lib/cli-help.ts
+function renderHelp(spec) {
+  const lines = [
+    `Usage: ${spec.command} [options]`,
+    "",
+    spec.summary,
+    "",
+    "Options:"
+  ];
+  for (const option of spec.options) {
+    const value = option.value ? ` ${option.value}` : "";
+    const required = option.required ? " (required)" : "";
+    const defaultValue = option.defaultValue ? ` (default: ${option.defaultValue})` : "";
+    lines.push(`  ${option.flag}${value}${required}${defaultValue}`);
+    lines.push(`    ${option.summary}`);
+  }
+  return `${lines.join("\n")}
+`;
+}
+
+// src/lib/parse-skill-md.ts
+function stripChar(value, ch) {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === ch) start++;
+  while (end > start && value[end - 1] === ch) end--;
+  return value.slice(start, end);
+}
+function unquote(value) {
+  return stripChar(stripChar(value, '"'), "'");
+}
+var BLOCK_SCALARS2 = /* @__PURE__ */ new Set([">", "|", ">-", "|-"]);
+function parseSkillMd(content) {
+  const lines = content.split("\n");
+  if (lines[0]?.trim() !== "---") {
+    throw new Error("SKILL.md missing frontmatter (no opening ---)");
+  }
+  let endIdx = -1;
+  for (let i2 = 1; i2 < lines.length; i2++) {
+    if (lines[i2].trim() === "---") {
+      endIdx = i2;
+      break;
+    }
+  }
+  if (endIdx === -1) {
+    throw new Error("SKILL.md missing frontmatter (no closing ---)");
+  }
+  const frontmatter = lines.slice(1, endIdx);
+  let name = "";
+  let description = "";
+  let i = 0;
+  while (i < frontmatter.length) {
+    const line = frontmatter[i];
+    if (line.startsWith("name:")) {
+      name = unquote(line.slice("name:".length).trim());
+    } else if (line.startsWith("description:")) {
+      const value = line.slice("description:".length).trim();
+      if (BLOCK_SCALARS2.has(value)) {
+        const continuation = [];
+        i++;
+        while (i < frontmatter.length && (frontmatter[i].trim() === "" || frontmatter[i].startsWith("  ") || frontmatter[i].startsWith("	"))) {
+          const trimmed = frontmatter[i].trim();
+          if (trimmed) continuation.push(trimmed);
+          i++;
+        }
+        description = continuation.join(" ");
+        continue;
+      }
+      description = unquote(value);
+    }
+    i++;
+  }
+  return { name, description, content };
+}
+
+// src/run-trigger-eval.ts
+import { spawn as spawn2 } from "node:child_process";
+import { readFile, writeFile as writeFile2 } from "node:fs/promises";
+import { basename, extname, join as join2 } from "node:path";
+import { parseArgs } from "node:util";
+
+// src/lib/pool.ts
+async function pool(items, workers, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  const limit = Math.max(1, Math.min(workers, items.length));
+  const worker = async () => {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: limit }, () => worker()));
+  return results;
+}
+
 // src/run-trigger-eval.ts
 async function runSingleQuery(options) {
   const cleanName = makeCleanName(options.skillName);
@@ -481,17 +653,18 @@ async function runSingleQuery(options) {
   const createQuerySandbox = options.createSandbox ?? createSandbox;
   const spawnClaude = options.spawn ?? spawn2;
   const sandbox = await createQuerySandbox(measured, cleanName);
+  const harness = currentHarness();
   try {
     const child = spawnClaude(
-      "claude",
-      buildEvalArgs(options.query, options.model),
+      harness.command,
+      harness.evalArgs(options.query, options.model),
       {
         ...buildSpawnOptions(sandbox.dir),
         stdio: ["ignore", "pipe", "ignore"]
       }
     );
     return await new Promise((resolve) => {
-      const detector = new TriggerDetector(`${options.skillName}-skill-`);
+      const detector = harness.detector(`${options.skillName}-skill-`);
       let buffer = "";
       let settled = false;
       const finish = (outcome) => {
@@ -529,7 +702,10 @@ async function runSingleQuery(options) {
       });
       child.on("close", (code) => {
         if (code !== 0 && code !== null) {
-          finish({ status: "error", message: `claude -p exited ${code}` });
+          finish({
+            status: "error",
+            message: `${harness.label} exited ${code}`
+          });
           return;
         }
         finish({ status: "not_triggered" });
@@ -581,7 +757,7 @@ function assertMeasurable(results) {
   );
 }
 async function runEval(options, deps) {
-  const { model = DEFAULT_MODEL } = options;
+  const { model = currentHarness().defaultModel } = options;
   const jobs = options.evalSet.flatMap(
     (item) => Array.from({ length: options.runsPerQuery }, () => item)
   );
@@ -738,6 +914,7 @@ var helpSpec = {
       defaultValue: DEFAULT_MODEL,
       summary: "Model passed to claude."
     },
+    HARNESS_HELP,
     { flag: "--verbose", summary: "Print additional progress details." },
     { flag: "--help", summary: "Show this help message." }
   ]
@@ -754,6 +931,7 @@ async function main() {
       timeout: { type: "string" },
       "trigger-threshold": { type: "string" },
       model: { type: "string" },
+      harness: { type: "string" },
       verbose: { type: "boolean", default: false },
       help: { type: "boolean", default: false }
     },
@@ -764,6 +942,7 @@ async function main() {
     process.stdout.write(renderHelp(helpSpec));
     return;
   }
+  const harness = selectHarness(values.harness);
   if (!values["skill-path"]) throw new Error("--skill-path is required");
   if (!values["eval-set"]) throw new Error("--eval-set is required");
   const originalContent = await readFile(
@@ -791,7 +970,11 @@ async function main() {
       DEFAULTS.numWorkers,
       true
     ),
-    timeout: parseNumericOption("timeout", values.timeout, DEFAULTS.timeout),
+    timeout: parseNumericOption(
+      "timeout",
+      values.timeout,
+      harness.defaultTimeout
+    ),
     triggerThreshold: parseNumericOption(
       "trigger-threshold",
       values["trigger-threshold"],
@@ -998,7 +1181,7 @@ async function writeTranscript(logDir, iteration, transcript) {
 async function improveDescription(options) {
   const {
     callClaude = callClaudeText,
-    model = DEFAULT_MODEL,
+    model = currentHarness().defaultModel,
     timeoutSeconds,
     logDir,
     iteration,
@@ -1104,6 +1287,7 @@ var helpSpec2 = {
       defaultValue: String(DEFAULTS.improveTimeout),
       summary: "Timeout for the improvement request in seconds."
     },
+    HARNESS_HELP,
     { flag: "--help", summary: "Show this help message." }
   ]
 };
@@ -1114,6 +1298,7 @@ async function main2() {
       "skill-path": { type: "string" },
       history: { type: "string" },
       model: { type: "string" },
+      harness: { type: "string" },
       verbose: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
       "log-dir": { type: "string" },
@@ -1127,6 +1312,7 @@ async function main2() {
     process.stdout.write(renderHelp(helpSpec2));
     return;
   }
+  selectHarness(values.harness);
   if (!values["eval-results"]) throw new Error("--eval-results is required");
   if (!values["skill-path"]) throw new Error("--skill-path is required");
   const skillPath = values["skill-path"];

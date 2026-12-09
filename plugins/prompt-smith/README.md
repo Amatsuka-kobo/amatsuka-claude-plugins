@@ -29,6 +29,22 @@ prompt-smith は、エージェントに渡すプロンプトを無駄なく理�
 
 ## eval セット
 
+評価スクリプト(`run-trigger-eval`・`run-loop`・`improve-description`)は、`--harness` で実行するハーネスを選べます。既定は `claude` です。
+
+| `--harness` | 起動するコマンド | 評価用のスキルの置き場 | 発火の判定 | 既定の時間切れ |
+| --- | --- | --- | --- | --- |
+| `claude` | `claude -p` | `.claude/skills/` | `Skill` ツールの呼び出し | 30秒 |
+| `codex` | `codex exec --json` | `.agents/skills/` | SKILL.md を読むコマンドの実行 | 120秒 |
+| `grok` | `grok -p` | `.agents/skills/` | SKILL.md を読むツールの呼び出し | 120秒 |
+| `antigravity` | `agy -p` | `.agents/skills/` | SKILL.md を読むツールの呼び出し | 120秒 |
+
+- `claude` 以外では、利用者のスキル・プラグインのスキル・設定を測定から切り離せません。発火率は、測定した環境に入っているスキルの影響を受けます。
+- `claude` 以外では、`--model` を渡さなければ、ハーネスの既定のモデルで測ります。
+- `claude` 以外では、SKILL.md を読んだことを発火とみなします。探す途中で開いただけの場合も、発火に数えます。
+- `codex` は、セッションの記録を残しません。`grok` と `antigravity` は、測定のたびにセッションの記録が残ります。
+- `grok` は、ファイルの編集とコマンドの実行を止めるモード(`--permission-mode plan`)で測ります。
+- `antigravity` は、短い時間に続けて起動するとアカウントの確認を求められることがあります。`--num-workers 1` で実行してください。
+
 eval セットは `evals/` に置きます。現在は `evals/prompt-smith.json`、`evals/skill-creator.json`、`evals/agent-creator.json` があります。`agent-creator.json` は 24 件、ほかは 20 件の query で構成されています。各要素は、スキルを発火させるべきかを表す `should_trigger` を含む JSON object です。
 
 ```json

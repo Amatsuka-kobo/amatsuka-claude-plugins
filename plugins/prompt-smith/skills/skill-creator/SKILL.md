@@ -74,6 +74,9 @@ node "<plugin-root>/scripts/run-loop.mjs" \
 
 - `--skill-path` には SKILL.md ではなくスキルディレクトリを渡す。
 - 既定の `sonnet` を上書きするときだけ `--model` を渡す。
+- Claude Code 以外で動いているときは、`--harness` に自分が動いているハーネス(`codex`・`grok`・`antigravity`)を渡す。ユーザーが別のハーネスを指定したときは、それを渡す。
+- `--harness` を渡した測定は、利用者のスキルと設定の影響を受ける。結果を示すときに、そのことをユーザーに伝える。
+- `--harness antigravity` では `--num-workers 1` を渡す。
 - 引数の一覧と既定値は `--help` で確認する。
 - 反復せず発火だけを測るときは `<plugin-root>/scripts/run-trigger-eval.mjs` を使う。
 - 改善案を 1 回だけ得るときは `<plugin-root>/scripts/improve-description.mjs` を使う。

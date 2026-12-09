@@ -14,12 +14,15 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process"
+import { currentHarness } from "./harness.js"
 import { createIsolatedWorkspace } from "./sandbox.js"
 
 export interface Environment {
   base_url: string
   auth_source: string
   model: string | null
+  /** Claude Code 以外で実行したときだけ持つ */
+  harness?: string
 }
 
 const AUTH_VARS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const
@@ -95,6 +98,15 @@ export function describeEnvironment(
   model: string | undefined,
   env: NodeJS.ProcessEnv = process.env
 ): Environment {
+  const harness = currentHarness()
+  if (harness.name !== "claude") {
+    return {
+      base_url: "(harness default)",
+      auth_source: `(${harness.command} login)`,
+      model: model ?? null,
+      harness: harness.name
+    }
+  }
   const authSource = AUTH_VARS.find((name) => env[name]) ?? "(claude.ai login)"
   return {
     base_url: env.ANTHROPIC_BASE_URL ?? "(default)",
@@ -113,19 +125,20 @@ export async function callClaudeText(
   const spawnClaude = deps?.spawn ?? spawn
   const createWorkspace = deps?.createWorkspace ?? createIsolatedWorkspace
   const workspace = await createWorkspace()
+  const harness = currentHarness()
 
   try {
     return await new Promise<string>((resolve, reject) => {
       const child = spawnClaude(
-        "claude",
-        buildTextArgs(model),
+        harness.command,
+        harness.textArgs(prompt, model),
         buildSpawnOptions(workspace.dir)
       )
       let stdout = ""
       let stderr = ""
       let state: "running" | "timeout" | "settled" = "running"
       const timeoutError = new Error(
-        `claude -p timed out after ${timeoutSeconds}s`
+        `${harness.label} timed out after ${timeoutSeconds}s`
       )
       const timer = setTimeout(() => {
         if (state !== "running") return
@@ -154,13 +167,15 @@ export async function callClaudeText(
         if (state !== "running") return
         state = "settled"
         if (code !== 0) {
-          reject(new Error(`claude -p exited ${code}\nstderr: ${stderr}`))
+          reject(
+            new Error(`${harness.label} exited ${code}\nstderr: ${stderr}`)
+          )
           return
         }
         resolve(stdout)
       })
 
-      child.stdin.write(prompt)
+      if (harness.textPromptOnStdin) child.stdin.write(prompt)
       child.stdin.end()
     })
   } finally {
