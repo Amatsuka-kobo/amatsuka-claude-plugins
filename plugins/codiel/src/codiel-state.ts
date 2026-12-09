@@ -9,6 +9,7 @@ import {
   checkGate,
   evaluatedFiles,
   findEvaluation,
+  gitBlob,
   gitBranchExists,
   gitCurrentBranch,
   gitHead,
@@ -1587,7 +1588,11 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       entry.branch = flags.branch
     }
     if ("base" in flags) {
-      if (!flags.base) fail("--base が空です")
+      // git の引数に渡す値なので、コミットの ID の形だけを受ける
+      if (!/^[0-9a-f]{40,64}$/.test(flags.base ?? ""))
+        fail(
+          `--base にはコミットの ID(40 桁以上の 16 進数)を渡してください: ${flags.base}`
+        )
       entry.base = flags.base
     }
     for (const name of ["round", "failures"] as const)
@@ -1729,6 +1734,18 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     // rebaseHead は、次の start-phase の連続性の検査で、写したフェーズの passedHead の代わりに使う。
     // 評価していないコミットを隠さないよう、HEAD が手順どおりの位置にあることを先に確かめる
     const parentBranch = `codiel/${pst.runId}`
+    // 進みの表の base は sub-update で書き換えられる値なので、そのまま信用しない。
+    // 親ブランチの上のコミットであることを確かめる
+    if (from !== "fix-loop") {
+      if (!entry.base || !/^[0-9a-f]{40,64}$/.test(entry.base))
+        fail(
+          `進みの表の base がコミットの ID ではありません: ${entry.base ?? "なし"}`
+        )
+      if (!isAncestor(wt, entry.base as string, parentBranch))
+        fail(
+          `進みの表の base(${entry.base})が、親ブランチ ${parentBranch} の上のコミットではありません。親ブランチの HEAD からブランチを作り直してください`
+        )
+    }
     if (from === "design") {
       // 親ブランチの HEAD から作り直したばかりのブランチで、コミットを持たない
       if (!entry.base || head !== entry.base)
@@ -1761,6 +1778,15 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       if (!same)
         fail(
           `積み直した変更(${base}..${head})が、前の回の test-code までの変更と違うファイルを含みます。test-code までのコミットだけを cherry-pick してください`
+        )
+      // ファイルの名前だけでなく、内容も前の回の test-code の時点と同じであることを求める。
+      // 親ブランチが同じファイルを変えていて内容が変わるときは、design からやり直す
+      const changed = (after ?? []).filter(
+        (f) => gitBlob(wt, oldHead, f) !== gitBlob(wt, head, f)
+      )
+      if (changed.length > 0)
+        fail(
+          `積み直した変更の内容が、前の回の test-code の時点と違います(${changed.join(", ")})。評価していない変更を implement の起点に含められません。--from design で作り直してください`
         )
     } else {
       // fix-loop からのやり直しは、ブランチを作り直さない。前の回のゲートの後に積んでよいのは、

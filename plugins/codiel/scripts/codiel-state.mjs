@@ -256,6 +256,17 @@ function ownCommitsSince(dir, from, exclude) {
     return null;
   }
 }
+function gitBlob(dir, rev, file) {
+  try {
+    return execFileSync(
+      "git",
+      ["-C", dir, "rev-parse", "--verify", "-q", `${rev}:${file}`],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    ).trim();
+  } catch {
+    return null;
+  }
+}
 function gitCurrentBranch(dir) {
   try {
     const out = execFileSync("git", ["-C", dir, "branch", "--show-current"], {
@@ -1397,7 +1408,10 @@ function main(argv, root = process.cwd()) {
       entry.branch = flags.branch;
     }
     if ("base" in flags) {
-      if (!flags.base) fail("--base \u304C\u7A7A\u3067\u3059");
+      if (!/^[0-9a-f]{40,64}$/.test(flags.base ?? ""))
+        fail(
+          `--base \u306B\u306F\u30B3\u30DF\u30C3\u30C8\u306E ID(40 \u6841\u4EE5\u4E0A\u306E 16 \u9032\u6570)\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${flags.base}`
+        );
       entry.base = flags.base;
     }
     for (const name of ["round", "failures"])
@@ -1520,6 +1534,16 @@ function main(argv, root = process.cwd()) {
         );
     }
     const parentBranch = `codiel/${pst.runId}`;
+    if (from !== "fix-loop") {
+      if (!entry.base || !/^[0-9a-f]{40,64}$/.test(entry.base))
+        fail(
+          `\u9032\u307F\u306E\u8868\u306E base \u304C\u30B3\u30DF\u30C3\u30C8\u306E ID \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${entry.base ?? "\u306A\u3057"}`
+        );
+      if (!isAncestor(wt, entry.base, parentBranch))
+        fail(
+          `\u9032\u307F\u306E\u8868\u306E base(${entry.base})\u304C\u3001\u89AA\u30D6\u30E9\u30F3\u30C1 ${parentBranch} \u306E\u4E0A\u306E\u30B3\u30DF\u30C3\u30C8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u89AA\u30D6\u30E9\u30F3\u30C1\u306E HEAD \u304B\u3089\u30D6\u30E9\u30F3\u30C1\u3092\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+        );
+    }
     if (from === "design") {
       if (!entry.base || head !== entry.base)
         fail(
@@ -1548,6 +1572,13 @@ function main(argv, root = process.cwd()) {
       if (!same)
         fail(
           `\u7A4D\u307F\u76F4\u3057\u305F\u5909\u66F4(${base}..${head})\u304C\u3001\u524D\u306E\u56DE\u306E test-code \u307E\u3067\u306E\u5909\u66F4\u3068\u9055\u3046\u30D5\u30A1\u30A4\u30EB\u3092\u542B\u307F\u307E\u3059\u3002test-code \u307E\u3067\u306E\u30B3\u30DF\u30C3\u30C8\u3060\u3051\u3092 cherry-pick \u3057\u3066\u304F\u3060\u3055\u3044`
+        );
+      const changed = (after ?? []).filter(
+        (f) => gitBlob(wt, oldHead, f) !== gitBlob(wt, head, f)
+      );
+      if (changed.length > 0)
+        fail(
+          `\u7A4D\u307F\u76F4\u3057\u305F\u5909\u66F4\u306E\u5185\u5BB9\u304C\u3001\u524D\u306E\u56DE\u306E test-code \u306E\u6642\u70B9\u3068\u9055\u3044\u307E\u3059(${changed.join(", ")})\u3002\u8A55\u4FA1\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 implement \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093\u3002--from design \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
         );
     } else {
       const gate = old?.phases["fix-loop"].passedHead ?? old?.phases["test-loop"].passedHead;

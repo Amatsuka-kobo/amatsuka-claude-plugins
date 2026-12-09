@@ -91,6 +91,8 @@ function withSubWorktree(over: Record<string, string | null> = {}): string {
   const root = parentRun(over)
   expect(subAdd(root, "sub-a").code).toBe(0)
   git(root, "worktree", "add", "-q", "-b", BRANCH, WT)
+  // 親ブランチ。サブの worktree は、親ブランチの HEAD から作る
+  git(root, "branch", "-f", "codiel/demo")
   expect(
     subUpdate(root, "sub-a", [
       "--worktree",
@@ -1302,6 +1304,7 @@ test("sub-reset は、軽量のサブの design を SKIPPED のまま残し、--
       git(root, "rev-parse", "HEAD")
     ]).code
   ).toBe(0)
+  git(root, "branch", "-f", "codiel/demo")
   passSubWithHead(root, ["test-spec", "dev-plan", "test-code"])
   expect(subReset(root, "design").code).toBe(0)
   const st = readSub(root, "sub-a")
@@ -1564,4 +1567,45 @@ test("sub-reset は、archive がディレクトリでないときに、文言�
   const r = subReset(root, "implement")
   expect(r.code).toBe(1)
   expect(r.err).not.toMatch(/\n\s+at /)
+})
+
+test("sub-reset --from implement は、同じファイルでも内容が test-code の時点と違う積み直しを拒否する", () => {
+  const root = prSub()
+  const wt = wtOf(root)
+  // ブランチを作り直し、同じ名前のファイルを別の内容でコミットする
+  rewindToBase(root)
+  fs.mkdirSync(path.join(wt, "src"), { recursive: true })
+  fs.writeFileSync(
+    path.join(wt, "src/cherry-picked.ts"),
+    "// 評価していない内容\n"
+  )
+  git(wt, "add", "--", "src/cherry-picked.ts")
+  git(wt, "commit", "-q", "-m", "tampered")
+  const r = subReset(root, "implement")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/内容が、前の回の test-code の時点と違います/)
+  expect(r.err).toContain("src/cherry-picked.ts")
+})
+
+test("sub-reset は、進みの表の base が親ブランチの上のコミットでなければ拒否する", () => {
+  const root = prSub()
+  const wt = wtOf(root)
+  // 評価していないコミットを積んだ HEAD を、base として書き込む
+  commitFiles(wt, ["src/evil.ts"], "evil")
+  const evil = git(wt, "rev-parse", "HEAD")
+  expect(subUpdate(root, "sub-a", ["--base", evil]).code).toBe(0)
+  for (const from of ["design", "implement"]) {
+    const r = subReset(root, from)
+    expect(r.code, from).toBe(1)
+    expect(r.err, from).toMatch(
+      /親ブランチ codiel\/demo の上のコミットではありません/
+    )
+  }
+})
+
+test("sub-update --base は、コミットの ID の形でない値を拒否する", () => {
+  const root = parentRun()
+  expect(subAdd(root, "sub-a").code).toBe(0)
+  for (const bad of ["HEAD", "main", "--all", "abc", "codiel/demo"])
+    expect(subUpdate(root, "sub-a", ["--base", bad]).code, bad).toBe(1)
 })

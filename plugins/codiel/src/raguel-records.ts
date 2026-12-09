@@ -351,6 +351,19 @@ export function ownCommitsSince(
   }
 }
 
+// rev の時点の file の内容の ID(blob)。その時点にファイルが無ければ null
+export function gitBlob(dir: string, rev: string, file: string): string | null {
+  try {
+    return execFileSync(
+      "git",
+      ["-C", dir, "rev-parse", "--verify", "-q", `${rev}:${file}`],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    ).trim()
+  } catch {
+    return null
+  }
+}
+
 // 今チェックアウトしているブランチの名前。detached か、git が失敗したら null
 export function gitCurrentBranch(dir: string): string | null {
   try {
