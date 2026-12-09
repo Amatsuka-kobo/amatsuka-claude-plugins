@@ -37,7 +37,7 @@ test("サブの test-loop の合格の後は、cd と git -C のどちらでも�
   for (const cmd of [
     `cd ${wt} && git push -u origin ${SUB_BRANCH}`,
     `git -C ${wt} push origin ${SUB_BRANCH}`,
-    `( cd ${wt} && git push origin ${SUB_BRANCH}:${SUB_BRANCH} )`
+    `cd "${wt}" && git push origin ${SUB_BRANCH}:${SUB_BRANCH}`
   ])
     expect(decisionOf(main, cmd), cmd).toBeNull()
   // cwd がサブの worktree のときも同じ
@@ -400,4 +400,76 @@ test("行き先を求められない cd の後の push は、人に確かめる"
     `cd && git push origin ${PARENT_BRANCH}`
   ])
     expect(decisionOf(main, cmd), cmd).toBe("ask")
+})
+
+test("リダイレクトを続けた後ろの引数と、行の継続で分けたリダイレクトの後ろの引数を検査する", () => {
+  const sub = subAtPr()
+  const parent = setupWorkflowRun()
+  for (const tail of [
+    "2>&1 >/dev/null other-branch",
+    "2>&1 >/dev/null --delete",
+    "2>&1 2>/dev/null main",
+    "2>&1 >/dev/null --repo=https://example.invalid/x.git",
+    ">|/tmp/o 2>/dev/null codiel/other",
+    "&>/tmp/o </dev/null codiel/other",
+    "2>&\\\n1 codiel/other",
+    "'2'>/dev/null"
+  ]) {
+    expect(
+      decisionOf(
+        sub.main,
+        `cd ${sub.wt} && git push origin ${SUB_BRANCH} ${tail}`
+      ),
+      tail
+    ).toBe("deny")
+    expect(
+      decisionOf(parent.main, `git push origin ${PARENT_BRANCH} ${tail}`),
+      tail
+    ).toBe("deny")
+  }
+  for (const cmd of [
+    "gh pr edit 5 2>&1 >/dev/null --base main",
+    "gh pr edit 5 2>&\\\n1 --base main",
+    `cd ${sub.wt} && ${PR_CREATE} --base ${PARENT_BRANCH} 2>&1 >/dev/null --base main`
+  ])
+    expect(decisionOf(sub.main, cmd), cmd).toBe("deny")
+})
+
+test("同じコマンドのほかの場所のクォートと、タイトルの中の記号では、契約どおりの操作を止めない", () => {
+  const { main, wt } = subAtPr()
+  for (const cmd of [
+    `cd ${wt} && git push -u origin ${SUB_BRANCH} 2>&1 | grep -v "remote:"`,
+    `cd "${wt}" && git push -u origin ${SUB_BRANCH} >/dev/null 2>&1; echo done`,
+    `cd ${wt} && ${PR_CREATE.replace("gh pr create", 'gh pr create --title "修正: a>&b x=y"')} --base ${PARENT_BRANCH}`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBeNull()
+})
+
+test("展開とサブシェルを使った push と PR の操作は、人に確かめる", () => {
+  const { main, wt } = subAtPr()
+  for (const cmd of [
+    `( cd ${wt} && git push origin ${SUB_BRANCH} )`,
+    `cd ${wt} && git push origin $BRANCH`,
+    `cd ${wt} && git push origin ${SUB_BRANCH} && gh pr create --title "$(date)" --base ${PARENT_BRANCH}`,
+    `{ cd ${wt}; git push origin ${SUB_BRANCH}; }`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("ask")
+})
+
+test("変数を設定するコマンドと並べた push と、gh pr new を拒否する", () => {
+  const { main, wt } = subAtPr()
+  for (const cmd of [
+    `export "GIT_DIR=/tmp/x"; git push origin ${PARENT_BRANCH}`,
+    `read -r GIT_DIR <<< /tmp/x; export GIT_DIR; git push origin ${PARENT_BRANCH}`,
+    `printf -v GIT_DIR /tmp/x; git push origin ${PARENT_BRANCH}`,
+    `cd ${wt} && gh pr new --title t --base main`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
+})
+
+test("行き先を求められない cd の後でも、絶対パスの cd で行き先が決まる", () => {
+  const { main, wt } = subAtPr()
+  expect(
+    decisionOf(main, `cd - ; cd ${wt} && git push origin ${SUB_BRANCH}`)
+  ).toBeNull()
 })

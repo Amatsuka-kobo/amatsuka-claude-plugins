@@ -1178,49 +1178,114 @@ function writesRaguelFiles(
   return undefined
 }
 
-// push と gh の起動ごとに、その作業ディレクトリを求める。cd・pushd の行き先を前から順にたどり、
-// git の -C の値を重ねる。サブ intent の担当は `cd <サブの worktree> && …` で、オーケストレーターは
-// `git -C <サブの worktree> …` でサブを操作するので、hook の入力の cwd だけでは見分けられない。
-// サブシェルの範囲は追わず、cd は後ろのコマンドすべてに当たるものとして扱う
-// 行き先を求められない cd(`cd -`・引数なし・変数やコマンド置換)の後に push か gh があれば、null を返す
-function postCommandDirs(cmd: string, cwd: string): string[] | null {
-  const commands = parseCommands(cmd) ?? splitLoosely(cmd)
-  const dirs: string[] = []
-  let cur: string | null = cwd
-  for (const words of commands) {
-    if (["cd", "pushd"].includes(words[0])) {
-      const dir = words.slice(1).find((w) => !w.startsWith("-"))
-      cur =
-        cur === null || dir === undefined || /[$`]/.test(dir)
-          ? null
-          : path.resolve(cur, expandHome(dir))
-      continue
+// Workflow モードの run で、push と PR の操作を読むための字句解析。
+// 既存の字句解析(parseCommands)は、`2>&1` の `&` をコマンドの区切りと読み、クォートを外した後は
+// リダイレクトと語を見分けられない。ここでは、クォート・行の継続・リダイレクトを bash と同じに読み、
+// リダイレクトとその行き先を除いた語の並びを、コマンドごとに返す。
+// 展開を伴う書き方(変数・コマンド置換・サブシェル・波括弧・グロブ・チルダ)とヒアドキュメントは
+// 読まずに null を返す。呼び出し元は、読めないコマンドを通さない
+const STRICT_UNSUPPORTED = new Set([..."$`(){}*?[]~!"])
+function strictCommands(cmd: string): string[][] | null {
+  const commands: string[][] = []
+  let words: string[] = []
+  let i = 0
+  let quoted = false
+  const n = cmd.length
+  const endCommand = () => {
+    if (words.length > 0) commands.push(words)
+    words = []
+  }
+  // i から 1 語を読む。語が無ければ null、読めない書き方なら undefined
+  const readWord = (): string | null | undefined => {
+    let out = ""
+    let any = false
+    quoted = false
+    while (i < n) {
+      const ch = cmd[i]
+      if (ch === "\\") {
+        if (cmd[i + 1] === "\n") {
+          i += 2
+          continue
+        }
+        if (i + 1 >= n) return undefined
+        out += cmd[i + 1]
+        i += 2
+        any = quoted = true
+        continue
+      }
+      if (ch === "'") {
+        const end = cmd.indexOf("'", i + 1)
+        if (end === -1) return undefined
+        out += cmd.slice(i + 1, end)
+        i = end + 1
+        any = quoted = true
+        continue
+      }
+      if (ch === '"') {
+        i++
+        for (;;) {
+          if (i >= n) return undefined
+          const c = cmd[i]
+          if (c === '"') break
+          if (c === "\\" && i + 1 < n) {
+            if (cmd[i + 1] !== "\n") out += cmd[i + 1]
+            i += 2
+            continue
+          }
+          // ダブルクォートの中の展開は、値が分からない
+          if (c === "$" || c === "`") return undefined
+          out += c
+          i++
+        }
+        i++
+        any = quoted = true
+        continue
+      }
+      if (/[\s;&|<>]/.test(ch)) break
+      if (STRICT_UNSUPPORTED.has(ch)) return undefined
+      out += ch
+      i++
+      any = true
     }
-    if (words[0] === "popd") {
-      cur = null
-      continue
-    }
-    for (const inv of findGitInvocations([words])) {
-      if (inv.subcommand !== "push") continue
-      if (cur === null) return null
-      let dir = cur
-      const gitIdx = inv.tokens.findIndex((tok) => isGitToken(tok))
-      for (let i = gitIdx + 1; i < inv.subIdx; i++)
-        if (inv.tokens[i] === "-C" && inv.tokens[i + 1] !== undefined)
-          dir = path.resolve(dir, expandHome(inv.tokens[i + 1]))
-      dirs.push(dir)
-    }
-    // gh は、state で判定する起動だけを数える。gh pr merge などは、どの作業ツリーから呼んでもよい
-    if (
-      ghInvocationsOf([words]).some((inv) =>
-        GH_STATE_COMMANDS.includes(inv.command)
-      )
-    ) {
-      if (cur === null) return null
-      dirs.push(cur)
+    return any ? out : null
+  }
+  while (i < n) {
+    const ch = cmd[i]
+    if (ch === " " || ch === "\t" || ch === "\r") {
+      i++
+    } else if (ch === "\\" && cmd[i + 1] === "\n") {
+      i += 2
+    } else if (ch === "\n" || ch === ";") {
+      endCommand()
+      i++
+    } else if (ch === "#") {
+      while (i < n && cmd[i] !== "\n") i++
+    } else if (ch === "|") {
+      i += cmd[i + 1] === "|" || cmd[i + 1] === "&" ? 2 : 1
+      endCommand()
+    } else if (ch === "&" && cmd[i + 1] !== ">") {
+      i += cmd[i + 1] === "&" ? 2 : 1
+      endCommand()
+    } else if (ch === "&" || ch === "<" || ch === ">") {
+      // リダイレクト。演算子と行き先を読み飛ばす
+      if (cmd.startsWith("<<", i) && !cmd.startsWith("<<<", i)) return null
+      const op = /^(&>>|&>|<<<|<>|>>|>\||>&|<&|>|<)/.exec(cmd.slice(i, i + 3))
+      if (!op) return null
+      i += op[1].length
+      if (cmd[i] === "(") return null
+      while (cmd[i] === " " || cmd[i] === "\t") i++
+      if (typeof readWord() !== "string") return null
+    } else {
+      const w = readWord()
+      if (typeof w !== "string") return null
+      // クォートの無い数字だけの語の直後がリダイレクトなら、fd の番号である
+      if (!quoted && /^\d+$/.test(w) && (cmd[i] === "<" || cmd[i] === ">"))
+        continue
+      words.push(w)
     }
   }
-  return dirs
+  endCommand()
+  return commands
 }
 
 // 作業ツリーごとの state で判定する gh の起動
@@ -1239,68 +1304,113 @@ const PUSH_OPTIONS_ALLOWED = [
   "--no-progress"
 ]
 
-// リダイレクトの語(`2>`・`>`・`>>`・`2>&1`・`&>`・`>/dev/null` など)
-const REDIRECT_RE = /^(\d*(>>?|<)|&>>?)/
+// 変数を設定できるコマンド。同じコマンドに書いた push は、リモートやリポジトリを差し替えられる
+const SETS_VARIABLES = new Set([
+  "export",
+  "declare",
+  "typeset",
+  "readonly",
+  "local",
+  "read",
+  "printf",
+  "mapfile",
+  "readarray",
+  "source",
+  ".",
+  "eval",
+  "alias",
+  "set",
+  "env"
+])
 
-// push の引数から、リダイレクトとその行き先を除く
-function pushWords(inv: GitInvocation): string[] {
-  const words: string[] = []
-  const args = pushArgs(inv)
-  for (let i = 0; i < args.length; i++) {
-    if (!REDIRECT_RE.test(args[i])) {
-      words.push(args[i])
+// words が `git [-C <dir>]… push <引数>` の形なら、-C の値と、push の引数を返す
+function pushShape(words: string[]): { dirs: string[]; args: string[] } | null {
+  if (path.basename(words[0]) !== "git") return null
+  const dirs: string[] = []
+  let i = 1
+  while (words[i] === "-C" && words[i + 1] !== undefined) {
+    dirs.push(words[i + 1])
+    i += 2
+  }
+  return words[i] === "push" ? { dirs, args: words.slice(i + 1) } : null
+}
+
+// push と gh の起動ごとに、その作業ディレクトリを求める。cd・pushd の行き先を前から順にたどり、
+// git の -C の値を重ねる。サブ intent の担当は `cd <サブの worktree> && …` で、オーケストレーターは
+// `git -C <サブの worktree> …` でサブを操作するので、hook の入力の cwd だけでは見分けられない。
+// 行き先を求められない cd(`cd -`・引数なし・popd)の後に、相対の位置で動く push か gh があれば、null を返す
+function postCommandDirs(commands: string[][], cwd: string): string[] | null {
+  const dirs: string[] = []
+  let cur: string | null = cwd
+  const step = (from: string | null, dir: string): string | null =>
+    path.isAbsolute(dir)
+      ? path.resolve(dir)
+      : from === null
+        ? null
+        : path.resolve(from, dir)
+  for (const words of commands) {
+    if (words[0] === "cd" || words[0] === "pushd") {
+      const dir = words.slice(1).find((w) => !w.startsWith("-"))
+      cur = dir === undefined ? null : step(cur, dir)
       continue
     }
-    // 演算子だけの語(`>`・`2>`)は、次の語が行き先である
-    if (/^(\d*(>>?|<)|&>>?)$/.test(args[i])) i++
-  }
-  return words
-}
-
-// `>&`・`<&`・`&>`・`>|` を使うリダイレクトの後ろに、引数が続いているか。hook の字句解析は
-// この形の `&` と `|` をコマンドの区切りと読むので、後ろの語を git と gh の引数として検査できない
-const AMP_REDIRECT_RE =
-  /\d*[<>]&\s*[^\s|;&]+|&>>?\s*[^\s|;&]+|\d*>\|\s*[^\s|;&]+/g
-function argsAfterAmpRedirect(cmd: string): boolean {
-  for (const m of cmd.matchAll(AMP_REDIRECT_RE)) {
-    const rest = cmd.slice((m.index ?? 0) + m[0].length)
-    if (!/^\s*($|[|;&\n)]|\d*[<>])/.test(rest)) return true
-  }
-  return false
-}
-
-// どの push も、origin へ branch だけを送るか。refspec の無い push、HEAD、ほかのリモート、
-// 許していないオプション、-C のほかの git のオプション、環境変数の代入(どちらも、リモートや
-// リポジトリを差し替えられる)を持つ push は当たらない
-function pushesOnly(
-  invocations: GitInvocation[],
-  branch: string,
-  cmd: string
-): boolean {
-  const pushes = invocations.filter((inv) => inv.subcommand === "push")
-  if (/(^|[\s;&|(])[A-Za-z_][A-Za-z0-9_]*=/.test(cmd)) return false
-  return (
-    pushes.length > 0 &&
-    pushes.every((inv) => {
-      const gitIdx = inv.tokens.findIndex((tok) => isGitToken(tok))
-      if (gitIdx !== 0) return false
-      const globals = inv.tokens.slice(1, inv.subIdx)
-      if (!globals.every((t, i) => t === "-C" || globals[i - 1] === "-C"))
-        return false
-      // クォートを外した後の語では、クォートした `'>'` という refspec とリダイレクトを見分けられない
-      if (pushArgs(inv).some((t) => REDIRECT_RE.test(t)) && /['"\\]/.test(cmd))
-        return false
-      const words = pushWords(inv)
-      const options = words.filter((t) => t.startsWith("-"))
-      if (!options.every((t) => PUSH_OPTIONS_ALLOWED.includes(t))) return false
-      const [remote, ...refs] = words.filter((t) => !t.startsWith("-"))
-      return (
-        remote === "origin" &&
-        refs.length > 0 &&
-        refs.every((r) => r === branch || r === `${branch}:${branch}`)
+    if (words[0] === "popd") {
+      cur = null
+      continue
+    }
+    const shape = pushShape(words)
+    if (shape) {
+      let dir = cur
+      for (const d of shape.dirs) dir = step(dir, d)
+      if (dir === null) return null
+      dirs.push(dir)
+    }
+    if (
+      ghInvocationsOf([words]).some((inv) =>
+        GH_STATE_COMMANDS.includes(inv.command)
       )
-    })
+    ) {
+      if (cur === null) return null
+      dirs.push(cur)
+    }
+  }
+  return dirs
+}
+
+// コマンドの中の push が、どれも origin へ branch だけを送るか。refspec の無い push、HEAD、
+// ほかのリモート、許していないオプション、-C のほかの git のオプション、git の前に語のある push、
+// 変数を設定するコマンドと並べた push は当たらない
+function pushesOnly(commands: string[][], branch: string): boolean {
+  if (
+    commands.some(
+      (w) => SETS_VARIABLES.has(w[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])
+    )
   )
+    return false
+  let count = 0
+  for (const words of commands) {
+    const shape = pushShape(words)
+    if (!shape) {
+      // git と push の語を持つのに、上の形でないコマンドは、判定できない
+      if (
+        words.some((w) => path.basename(w) === "git") &&
+        words.includes("push")
+      )
+        return false
+      continue
+    }
+    count++
+    const options = shape.args.filter((t) => t.startsWith("-"))
+    if (!options.every((t) => PUSH_OPTIONS_ALLOWED.includes(t))) return false
+    const [remote, ...refs] = shape.args.filter((t) => !t.startsWith("-"))
+    if (
+      remote !== "origin" ||
+      refs.length === 0 ||
+      !refs.every((r) => r === branch || r === `${branch}:${branch}`)
+    )
+      return false
+  }
+  return count > 0
 }
 
 try {
@@ -1350,11 +1460,27 @@ try {
         "deny",
         `run の間(active・awaiting_human)は Raguel の設定と記録(${raguelWord})をシェルで書き換えられません。ゲートの偽装を防ぐためです。変更するときは run を止めるか、利用者が自分で変更してください`
       )
+    // Workflow モードの run では、push と PR の操作を厳密な字句解析で読み直す。
+    // 標準の run では、サブを探さない
+    const workflowMode = run.state.mode === "workflow"
+    const strict = workflowMode ? strictCommands(cmd) : null
+    const strictGh = strict ? ghInvocationsOf(strict) : []
+    const guarded =
+      workflowMode &&
+      (isGitPush ||
+        (strict ?? []).some((w) => pushShape(w) !== null) ||
+        [...findGhInvocations(cmd), ...strictGh].some((inv) =>
+          [...GH_STATE_COMMANDS].includes(inv.command)
+        ))
+    if (guarded && strict === null)
+      emit(
+        "ask",
+        "Workflow モードの run の間は、push と PR の操作を、展開(変数・コマンド置換・サブシェル・波括弧・グロブ・チルダ)とヒアドキュメントを使わないコマンドで書いてください。hook が引数を読めません"
+      )
     // push と gh の起動がサブ intent の worktree を指すなら、そのサブの state で判定する。
     // 親とサブ、または別々のサブにまたがるコマンドは、どの state で判定するかを決められない
     const subjects = new Map<string, SubEntry | null>()
-    // 標準の run では、サブを探さない
-    const dirs = run.state.mode === "workflow" ? postCommandDirs(cmd, cwd) : []
+    const dirs = guarded && strict ? postCommandDirs(strict, cwd) : []
     if (dirs === null)
       emit(
         "ask",
@@ -1389,7 +1515,8 @@ try {
     const testLoopPassed = st.phases["test-loop"]?.status === "passed"
     // フェーズの制限も、マーカーの検査と同じ gh の起動の解析(findGhInvocations)で判定する。
     // `gh -R o/r pr create` を捕まえ、コミットメッセージに書いた使用例は起動と見なさない。
-    const ghInvocations = findGhInvocations(cmd)
+    // Workflow モードの run では、厳密な字句解析で読んだ引数を検査する
+    const ghInvocations = strict ? strictGh : findGhInvocations(cmd)
     const invokes = (command: string) =>
       ghInvocations.some((inv) => inv.command === command)
     for (const [command, kind] of [
@@ -1403,10 +1530,18 @@ try {
       const prOps = ghInvocations.filter(
         (inv) => inv.command === "pr create" || inv.command === "pr edit"
       )
-      if ((isGitPush || prOps.length > 0) && argsAfterAmpRedirect(cmd))
+      // gh は pr new・issue new を create の別名として受ける。hook は create だけを検査する
+      if (
+        (strict ?? []).some(
+          (w) =>
+            w.some((x) => path.basename(x) === "gh") &&
+            w.includes("new") &&
+            (w.includes("pr") || w.includes("issue"))
+        )
+      )
         emit(
           "deny",
-          "`2>&1`・`&>`・`>|` などのリダイレクトの後ろに引数が続いています。hook が引数を検査できないので、リダイレクトはコマンドの末尾に書いてください"
+          "Workflow モードの run の間は、gh pr new・gh issue new でなく、gh pr create・gh issue create を使ってください"
         )
       // gh pr edit は PR を番号で指すので、どの作業ツリーから呼んでも base を検査する
       if (
@@ -1451,10 +1586,10 @@ try {
             `サブ intent ${sub.slug} の push は、test-loop の合格の後にだけ実行できます(現在: ${phase})`
           )
         // push の先を hook が git を呼ばずに判定できるよう、refspec にブランチの名前を求める
-        if (!pushesOnly(pushCandidates, sub.branch, cmd))
+        if (!strict || !pushesOnly(strict, sub.branch))
           emit(
             "deny",
-            `サブ intent ${sub.slug} の push は、origin へサブのブランチだけを送る形にしてください(git push -u origin ${sub.branch})。ほかのリモート、ほかのオプション、git の -c は付けられません`
+            `サブ intent ${sub.slug} の push は、origin へサブのブランチだけを送る形にしてください(git push -u origin ${sub.branch})。リダイレクトとパイプは使えます。ほかのリモート、ほかのオプション、-C のほかの git のオプション、変数の設定、git の前の語は付けられません`
           )
       }
     } else if (
@@ -1463,10 +1598,10 @@ try {
       phase === "workflow"
     ) {
       // サブ PR の base にするため、workflow フェーズでは親ブランチの push だけを通す
-      if (!pushesOnly(pushCandidates, parentBranch, cmd))
+      if (!strict || !pushesOnly(strict, parentBranch))
         emit(
           "deny",
-          `workflow フェーズの push は、origin へ親ブランチだけを送る形にしてください(git push -u origin ${parentBranch})。ほかのリモート、ほかのオプション、git の -c は付けられません`
+          `workflow フェーズの push は、origin へ親ブランチだけを送る形にしてください(git push -u origin ${parentBranch})。リダイレクトとパイプは使えます。ほかのリモート、ほかのオプション、-C のほかの git のオプション、変数の設定、git の前の語は付けられません`
         )
     } else if (
       isGitPush &&

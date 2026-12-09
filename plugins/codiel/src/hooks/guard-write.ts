@@ -412,10 +412,6 @@ try {
       "ask",
       `サブ intent ${sub.slug} は、まだフェーズを始めていません。worktree への書き込みは、start-phase の後に行います`
     )
-  if (run.state.intent === repoRel) pass()
-  // Workflow モードでは、サブ intent の文書も同じに扱う。workflow フェーズでの status の更新と、
-  // review・fix-loop での書き戻しを通す。登録の前(discuss まで)のサブ intent は、
-  // frontmatter の parent が run の slug と一致することで見分ける
   if (run.state.mode === "workflow") {
     // 指す先がまだ無い symlink は、実体のパスを求められない。書き込むと、指す先にファイルができる
     if (hasDanglingLink(abs))
@@ -423,6 +419,21 @@ try {
         "ask",
         `${toPosix(path.relative(mainRoot, abs))} は、指す先の無い symlink を通ります。書き込み先を判定できません`
       )
+    // 字句のパスは worktree の下なのに、実体が worktree の外を指す書き込みは、
+    // symlink で worktree の外へ抜けている
+    const logical = WORKTREE_REL_RE.exec(toPosix(path.relative(mainRoot, abs)))
+    if (logical && (!wt || wt[1] !== logical[1]))
+      emit(
+        "ask",
+        `${toPosix(path.relative(mainRoot, abs))} は、symlink を通して worktree の外を指しています`
+      )
+  }
+  // サブの worktree の中の同じパスは、親の intent 文書ではない
+  if (!sub && run.state.intent === repoRel) pass()
+  // Workflow モードでは、サブ intent の文書も同じに扱う。workflow フェーズでの status の更新と、
+  // review・fix-loop での書き戻しを通す。登録の前(discuss まで)のサブ intent は、
+  // frontmatter の parent が run の slug と一致することで見分ける
+  if (run.state.mode === "workflow") {
     if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass()
     // 判定の材料が書き込む内容なので、サブ intent を書くフェーズ(親の intent と discuss)に限る。
     // 置き場は、大文字小文字を区別して照らす
@@ -433,14 +444,6 @@ try {
       intentParent(abs, input.tool_input?.content) === run.state.runId
     )
       pass()
-    // 字句のパスは worktree の下なのに、実体が worktree の外を指す書き込みは、
-    // symlink で worktree の外へ抜けている
-    const logical = WORKTREE_REL_RE.exec(toPosix(path.relative(mainRoot, abs)))
-    if (logical && (!wt || wt[1] !== logical[1]))
-      emit(
-        "ask",
-        `${toPosix(path.relative(mainRoot, abs))} は、symlink を通して worktree の外を指しています`
-      )
     // Workflow の実行中は、サブの担当が worktree の外を誤って書き換えないよう、
     // メインの作業ツリーの .codiel/ の外への書き込みを人に確かめる
     // メインの作業ツリーの外(一時ディレクトリなど)は対象にしない。symlink の別名で

@@ -308,3 +308,13 @@ test("フェーズを始める前のサブの worktree では、intent 文書と
     decisionOf(main, path.join(wt, "docs/intents/2026-09-27-demo.md"))
   ).toBe("ask")
 })
+
+test("親の intent 文書と同じ名前の、指す先の無い symlink への書き込みも人に確かめる", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "implement")
+  const link = path.join(wt, "docs/intents/2026-09-27-demo.md")
+  fs.mkdirSync(path.dirname(link), { recursive: true })
+  fs.rmSync(link, { force: true })
+  fs.symlinkSync(path.join(main, "src/out.ts"), link)
+  expect(decisionOf(main, link)).toBe("ask")
+})

@@ -932,22 +932,24 @@ try {
       "ask",
       `\u30B5\u30D6 intent ${sub.slug} \u306F\u3001\u307E\u3060\u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\u3002worktree \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3001start-phase \u306E\u5F8C\u306B\u884C\u3044\u307E\u3059`
     );
-  if (run.state.intent === repoRel) pass();
   if (run.state.mode === "workflow") {
     if (hasDanglingLink(abs))
       emit(
         "ask",
         `${toPosix(path4.relative(mainRoot, abs))} \u306F\u3001\u6307\u3059\u5148\u306E\u7121\u3044 symlink \u3092\u901A\u308A\u307E\u3059\u3002\u66F8\u304D\u8FBC\u307F\u5148\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093`
       );
-    if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass();
-    if (!sub && (run.state.phase === "intent" || run.state.phase === "discuss") && /^docs\/intents\/[^/]+\.md$/.test(repoRel) && intentParent(abs, input.tool_input?.content) === run.state.runId)
-      pass();
     const logical = WORKTREE_REL_RE.exec(toPosix(path4.relative(mainRoot, abs)));
     if (logical && (!wt || wt[1] !== logical[1]))
       emit(
         "ask",
         `${toPosix(path4.relative(mainRoot, abs))} \u306F\u3001symlink \u3092\u901A\u3057\u3066 worktree \u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059`
       );
+  }
+  if (!sub && run.state.intent === repoRel) pass();
+  if (run.state.mode === "workflow") {
+    if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass();
+    if (!sub && (run.state.phase === "intent" || run.state.phase === "discuss") && /^docs\/intents\/[^/]+\.md$/.test(repoRel) && intentParent(abs, input.tool_input?.content) === run.state.runId)
+      pass();
     const realRel = toPosix(path4.relative(mainReal, absReal));
     if (!sub && (wt !== null || !realRel.startsWith(".codiel/")) && realRel !== ".." && !realRel.startsWith("../") && !path4.isAbsolute(realRel) && (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-")))
       emit(
