@@ -395,6 +395,8 @@ var HARNESSES = {
       prompt,
       "--output-format",
       "plain",
+      "--permission-mode",
+      "plan",
       ...model ? ["--model", model] : []
     ],
     detector: (skillPrefix) => skillReadDetector(
@@ -416,6 +418,8 @@ var HARNESSES = {
       query,
       "--output-format",
       "stream-json",
+      "--mode",
+      "plan",
       ...model ? ["--model", model] : []
     ],
     textArgs: (prompt, model) => [
@@ -423,6 +427,8 @@ var HARNESSES = {
       prompt,
       "--output-format",
       "text",
+      "--mode",
+      "plan",
       ...model ? ["--model", model] : []
     ],
     detector: (skillPrefix) => skillReadDetector(

@@ -42,7 +42,7 @@ prompt-smith は、エージェントに渡すプロンプトを無駄なく理�
 - `claude` 以外では、`--model` を渡さなければ、ハーネスの既定のモデルで測ります。
 - `claude` 以外では、SKILL.md を読んだことを発火とみなします。探す途中で開いただけの場合も、発火に数えます。
 - `codex` は、セッションの記録を残しません。`grok` と `antigravity` は、測定のたびにセッションの記録が残ります。
-- `grok` は、ファイルの編集とコマンドの実行を止めるモード(`--permission-mode plan`)で測ります。
+- `grok` と `antigravity` は、ファイルの編集とコマンドの実行を止めるモードで起動します。`grok` は `--permission-mode plan`、`antigravity` は `--mode plan` です。`codex` は、読み取りだけのサンドボックス(`-s read-only`)で起動します。
 - `antigravity` は、短い時間に続けて起動するとアカウントの確認を求められることがあります。`--num-workers 1` で実行してください。
 
 eval セットは `evals/` に置きます。現在は `evals/prompt-smith.json`、`evals/skill-creator.json`、`evals/agent-creator.json` があります。`agent-creator.json` は 24 件、ほかは 20 件の query で構成されています。各要素は、スキルを発火させるべきかを表す `should_trigger` を含む JSON object です。

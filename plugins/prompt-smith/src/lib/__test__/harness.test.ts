@@ -138,3 +138,31 @@ test("別のスキルの SKILL.md を読んでも発火にしない", () => {
     ])
   ).toBe(false)
 })
+
+test("Grok Build と Antigravity は、編集と実行を止めるモードで起動する", () => {
+  const grok = selectHarness("grok")
+  for (const args of [
+    grok.evalArgs("q", undefined),
+    grok.textArgs("p", undefined)
+  ]) {
+    expect(args.slice(args.indexOf("--permission-mode"))).toEqual([
+      "--permission-mode",
+      "plan"
+    ])
+  }
+  const agy = selectHarness("antigravity")
+  for (const args of [
+    agy.evalArgs("q", undefined),
+    agy.textArgs("p", undefined)
+  ]) {
+    expect(args.slice(args.indexOf("--mode"))).toEqual(["--mode", "plan"])
+  }
+  // Codex CLI は、読み取りだけのサンドボックスで起動する
+  const codex = selectHarness("codex")
+  for (const args of [
+    codex.evalArgs("q", undefined),
+    codex.textArgs("p", undefined)
+  ]) {
+    expect(args.join(" ")).toContain("-s read-only")
+  }
+})
