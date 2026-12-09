@@ -235,7 +235,7 @@ test("push の後ろのリダイレクトとパイプは、refspec に数えな�
     "> /dev/null",
     "2>/dev/null",
     "2>&1 | tail -5",
-    ">> push.log 2>&1"
+    ">> /dev/null 2>&1"
   ]) {
     expect(
       decisionOf(
@@ -442,7 +442,7 @@ test("同じコマンドのほかの場所のクォートと、タイトルの�
   const { main, wt } = subAtPr()
   for (const cmd of [
     `cd ${wt} && git push -u origin ${SUB_BRANCH} 2>&1 | grep -v "remote:"`,
-    `cd "${wt}" && git push -u origin ${SUB_BRANCH} >/dev/null 2>&1; echo done`,
+    `cd "${wt}" && git push -u origin ${SUB_BRANCH} >/dev/null 2>&1 && echo done`,
     `cd ${wt} && ${PR_CREATE.replace("gh pr create", 'gh pr create --title "修正: a>&b x=y"')} --base ${PARENT_BRANCH}`
   ])
     expect(decisionOf(main, cmd), cmd).toBeNull()
@@ -551,5 +551,72 @@ test("親が workflow フェーズでない間は、Workflow モードの run �
   // 展開を含む push も、標準の run と同じく通る
   expect(
     decisionOf(main, 'git push -u origin "$(git branch --show-current)"')
+  ).toBeNull()
+})
+
+test("cd の並びの後ろは && とパイプだけを受け、cd の行き先は実在するディレクトリに限る", () => {
+  const { main, wt } = subAtPr()
+  const create = `${PR_CREATE} --base ${PARENT_BRANCH}`
+  for (const cmd of [
+    // 失敗する cd の後ろの `;`・`||`・改行のコマンドは、前の場所で動く
+    `cd ${main} && cd ${wt}/nope && echo; ${create}`,
+    `cd ${main} && cd ${wt} && echo x || ${create}`,
+    `cd ${main} && cd ${wt} && echo x\n${create}`,
+    `cd ${wt} && git push -u origin ${SUB_BRANCH}; echo done`,
+    `cd ${wt}/nope && git push -u origin ${SUB_BRANCH}`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("ask")
+})
+
+test("gh の操作の語の前にオプションを書いた行と、gh を行の先頭に置かない PR の操作は、人に確かめる", () => {
+  const { main } = subAtPr()
+  for (const cmd of [
+    `gh pr -t view create --title x --body "本文 ${MARKER}" --label codiel`,
+    `gh pr -t edit create --title x --body "本文 ${MARKER}" --label codiel`,
+    "gh pr -t view edit 12 --base trunk",
+    "gh -t pr issue create --title x",
+    "time gh pr new --title t --body x --base main",
+    "env gh issue new --title t",
+    "command gh pr new --title t --base main"
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("ask")
+  // -R と --repo は、操作の語の前に書ける
+  expect(decisionOf(main, "gh -R o/r pr view 12")).toBeNull()
+  expect(decisionOf(main, "gh --repo=o/r pr edit 12 --add-label x")).toBeNull()
+  expect(decisionOf(main, "gh issue edit 3 --add-label x; ls")).toBeNull()
+})
+
+test("git の読み方を変えるオプションと、git という名前の別のプログラムでは push を通さない", () => {
+  const { main } = subAtPr()
+  for (const cmd of [
+    `git --namespace ns push origin ${PARENT_BRANCH}`,
+    `git --config-env core.abc=HOME push origin ${PARENT_BRANCH}`,
+    `git -c alias.p=push p origin ${PARENT_BRANCH}`,
+    `./git push origin ${PARENT_BRANCH}`,
+    `echo x >> .git/config && git push origin ${PARENT_BRANCH}`,
+    `git push origin ${PARENT_BRANCH} > push.log`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("ask")
+})
+
+test("値を取るフラグ --recover・--attach の後ろの --base= を、base の指定と読まない", () => {
+  const { main, wt } = subAtPr()
+  for (const flag of ["--recover", "--attach"])
+    expect(
+      decisionOf(
+        main,
+        `cd ${wt} && ${PR_CREATE} ${flag} --base=${PARENT_BRANCH}`
+      ),
+      flag
+    ).toBe("deny")
+})
+
+test("ヒアドキュメントの本文に git と push を書いたコミットは止めない", () => {
+  const { main } = subAtPr()
+  expect(
+    decisionOf(
+      main,
+      "git commit -F - <<'EOF'\nfix: hook が git の push を読む\ngh pr edit の説明\nEOF"
+    )
   ).toBeNull()
 })

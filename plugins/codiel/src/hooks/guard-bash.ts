@@ -1184,7 +1184,8 @@ function writesRaguelFiles(
 // - 語: 英数字と `_./:=@%+,-`、シングルクォート、ダブルクォート。クォートの中に改行・タブ・
 //   バックスラッシュは書けず、ダブルクォートの中に `$` とバッククォートは書けない
 // - 区切り: 空白・タブ・改行、`&&`・`||`・`;`・`|`。行の継続(バックスラッシュと改行)は読み飛ばす
-// - リダイレクト: `>`・`>>`・`<`・`>&`・`&>`・`&>>` と、2 桁までの fd の番号。行き先ごと捨てる
+// - リダイレクト: `>`・`>>`・`<`・`>&`・`&>`・`&>>` と、2 桁までの fd の番号。行き先は
+//   /dev/null と fd の番号だけを受け、行き先ごと捨てる
 interface StrictCommand {
   words: string[]
   // このコマンドの前の区切り。先頭のコマンドは空文字
@@ -1264,7 +1265,10 @@ function strictCommands(cmd: string): StrictCommand[] | null {
         // `<<`・`<&`・`<>`・`<(`・`>(`・`>|` は読まない
         if (/[<>&(|]/.test(cmd[i] ?? "")) return null
         skipBlank()
-        if (readWord() === null) return null
+        // 行き先は、/dev/null と fd の番号だけを受ける。ファイルへ書くリダイレクトは、設定を書き換えられる
+        const target = readWord()
+        if (target === null || !/^(\/dev\/null|\d{1,2}-?|-)$/.test(target))
+          return null
         continue
       }
       const w = readWord()
@@ -1302,14 +1306,15 @@ const PIPE_FILTERS = new Set(["tail", "head", "grep", "cat", "wc", "jq"])
 
 // gh pr create・gh pr edit の、値を取るフラグ
 const PR_VALUE_FLAGS = new Set(
-  "--title -t --body -b --body-file -F --label -l --assignee -a --reviewer -r --milestone -m --project -p --repo -R --template -T --head -H --base -B --add-label --remove-label --add-assignee --remove-assignee --add-reviewer --remove-reviewer --add-project --remove-project".split(
+  "--title -t --body -b --body-file -F --attach --recover --label -l --assignee -a --reviewer -r --milestone -m --project -p --repo -R --template -T --head -H --base -B --add-label --remove-label --add-assignee --remove-assignee --add-reviewer --remove-reviewer --add-project --remove-project".split(
     " "
   )
 )
 
 // words が `git [-C <dir>]… push <引数>` の形なら、-C の値と、push の引数を返す
 function pushShape(words: string[]): { dirs: string[]; args: string[] } | null {
-  if (path.basename(words[0]) !== "git") return null
+  // ./git や /任意のパス/git は、git と見なさない
+  if (words[0] !== "git") return null
   const dirs: string[] = []
   let i = 1
   while (words[i] === "-C" && words[i + 1] !== undefined) {
@@ -1320,19 +1325,40 @@ function pushShape(words: string[]): { dirs: string[]; args: string[] } | null {
 }
 
 // words が gh の起動なら、操作の対象と操作(`pr`・`create` など)を返す。
-// オプションは ghInvocationsOf と同じに読み飛ばす
-function ghAction(words: string[]): { object: string; action: string } | null {
-  if (path.basename(words[0]) !== "gh") return null
+// 操作の語の前に書けるオプションは、-R・--repo だけである。gh は、ほかのオプション(-t など)が
+// 次の語を値に取ると読むので、読み飛ばすと操作の語を取り違える。そのときは odd を立てる
+function ghAction(
+  words: string[]
+): { object: string; action: string; odd: boolean } | null {
+  if (words[0] !== "gh") return null
+  let odd = false
   const skip = (from: number): number => {
     let idx = from
-    while (idx < words.length && words[idx].startsWith("-"))
-      idx += GH_VALUE_OPTS.includes(words[idx]) ? 2 : 1
+    while (idx < words.length && words[idx].startsWith("-")) {
+      if (GH_VALUE_OPTS.includes(words[idx])) idx += 2
+      else if (/^(--repo=|-R).+/.test(words[idx])) idx += 1
+      else {
+        odd = true
+        break
+      }
+    }
     return idx
   }
   const objIdx = skip(1)
-  return {
-    object: words[objIdx] ?? "",
-    action: words[skip(objIdx + 1)] ?? ""
+  const object = words[objIdx] ?? ""
+  const action = words[skip(objIdx + 1)] ?? ""
+  return { object, action, odd }
+}
+
+// push の横に書くと、リモートやリポジトリ、サブコマンドの読み方を変えられる git のオプション
+const GIT_RISKY_GLOBAL_RE =
+  /^(-c|--config-env|--namespace|--git-dir|--work-tree|--exec-path|--attr-source|--super-prefix)(=|$)/
+
+function isDirectory(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory()
+  } catch {
+    return false
   }
 }
 
@@ -1344,6 +1370,7 @@ function cdPrefixLength(commands: StrictCommand[]): number {
     commands[k].words[0] === "cd" &&
     commands[k].words.length === 2 &&
     path.isAbsolute(commands[k].words[1]) &&
+    isDirectory(commands[k].words[1]) &&
     (k === 0 || commands[k].sep === "&&") &&
     commands[k + 1].sep === "&&"
   )
@@ -1358,12 +1385,18 @@ function lineProblem(commands: StrictCommand[]): string | null {
   const start = cdPrefixLength(commands)
   for (const c of commands.slice(start)) {
     const head = c.words[0]
+    // cd が失敗すると、`&&` の後ろだけが飛ばされる。`;`・`||`・改行の後ろは、前の場所で動いてしまう
+    if (start > 0 && c.sep !== "&&" && c.sep !== "|")
+      return `cd の並びの後ろの ${c.sep === "\n" ? "改行" : c.sep}`
     if (c.sep === "|") {
       if (PIPE_FILTERS.has(head)) continue
       return head
     }
-    if (pushShape(c.words) || path.basename(head) === "gh" || head === "echo")
+    if (pushShape(c.words) || head === "echo") continue
+    if (head === "gh") {
+      if (ghAction(c.words)?.odd) return "gh(操作の語の前のオプション)"
       continue
+    }
     return head
   }
   return null
@@ -1470,14 +1503,21 @@ try {
         looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) ||
         strictActions.some(
           (a) =>
-            ["pr", "issue"].includes(a.object) &&
-            ["create", "edit", "new"].includes(a.action)
+            a.odd ||
+            (a.object === "pr" &&
+              ["create", "edit", "new"].includes(a.action)) ||
+            (a.object === "issue" && ["create", "new"].includes(a.action))
         ) ||
-        // どちらの字句解析でも読めない行は、字面で見分ける
-        (strict === null &&
-          /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\b(pr|issue)\b[^\n;|&]*\b(create|edit|new)\b/.test(
-            cmd
-          )))
+        (strict ?? []).some(
+          (c) =>
+            c.words[0] === "git" &&
+            c.words.some((w) => GIT_RISKY_GLOBAL_RE.test(w))
+        ) ||
+        // gh や git を行の先頭に置かない書き方と、読めない行は、字面で見分ける。
+        // ヒアドキュメントの本文は除く
+        /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b|\bgh\b[^\n;|&]*\bissue\b[^\n;|&]*\b(create|new)\b/.test(
+          withoutInertBodies(cmd)
+        ))
     let sub: SubEntry | null = null
     if (guarded) {
       const offending = strict ? lineProblem(strict) : null

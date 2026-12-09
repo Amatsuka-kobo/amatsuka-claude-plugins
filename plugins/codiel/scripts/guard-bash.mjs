@@ -1084,7 +1084,9 @@ function strictCommands(cmd) {
         i += op[1].length;
         if (/[<>&(|]/.test(cmd[i] ?? "")) return null;
         skipBlank();
-        if (readWord() === null) return null;
+        const target = readWord();
+        if (target === null || !/^(\/dev\/null|\d{1,2}-?|-)$/.test(target))
+          return null;
         continue;
       }
       const w = readWord();
@@ -1112,12 +1114,12 @@ var PUSH_OPTIONS_ALLOWED = [
 ];
 var PIPE_FILTERS = /* @__PURE__ */ new Set(["tail", "head", "grep", "cat", "wc", "jq"]);
 var PR_VALUE_FLAGS = new Set(
-  "--title -t --body -b --body-file -F --label -l --assignee -a --reviewer -r --milestone -m --project -p --repo -R --template -T --head -H --base -B --add-label --remove-label --add-assignee --remove-assignee --add-reviewer --remove-reviewer --add-project --remove-project".split(
+  "--title -t --body -b --body-file -F --attach --recover --label -l --assignee -a --reviewer -r --milestone -m --project -p --repo -R --template -T --head -H --base -B --add-label --remove-label --add-assignee --remove-assignee --add-reviewer --remove-reviewer --add-project --remove-project".split(
     " "
   )
 );
 function pushShape(words) {
-  if (path4.basename(words[0]) !== "git") return null;
+  if (words[0] !== "git") return null;
   const dirs = [];
   let i = 1;
   while (words[i] === "-C" && words[i + 1] !== void 0) {
@@ -1127,22 +1129,36 @@ function pushShape(words) {
   return words[i] === "push" ? { dirs, args: words.slice(i + 1) } : null;
 }
 function ghAction(words) {
-  if (path4.basename(words[0]) !== "gh") return null;
+  if (words[0] !== "gh") return null;
+  let odd = false;
   const skip = (from) => {
     let idx = from;
-    while (idx < words.length && words[idx].startsWith("-"))
-      idx += GH_VALUE_OPTS.includes(words[idx]) ? 2 : 1;
+    while (idx < words.length && words[idx].startsWith("-")) {
+      if (GH_VALUE_OPTS.includes(words[idx])) idx += 2;
+      else if (/^(--repo=|-R).+/.test(words[idx])) idx += 1;
+      else {
+        odd = true;
+        break;
+      }
+    }
     return idx;
   };
   const objIdx = skip(1);
-  return {
-    object: words[objIdx] ?? "",
-    action: words[skip(objIdx + 1)] ?? ""
-  };
+  const object = words[objIdx] ?? "";
+  const action = words[skip(objIdx + 1)] ?? "";
+  return { object, action, odd };
+}
+var GIT_RISKY_GLOBAL_RE = /^(-c|--config-env|--namespace|--git-dir|--work-tree|--exec-path|--attr-source|--super-prefix)(=|$)/;
+function isDirectory(p) {
+  try {
+    return fs4.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
 }
 function cdPrefixLength(commands) {
   let k = 0;
-  while (k < commands.length - 1 && commands[k].words[0] === "cd" && commands[k].words.length === 2 && path4.isAbsolute(commands[k].words[1]) && (k === 0 || commands[k].sep === "&&") && commands[k + 1].sep === "&&")
+  while (k < commands.length - 1 && commands[k].words[0] === "cd" && commands[k].words.length === 2 && path4.isAbsolute(commands[k].words[1]) && isDirectory(commands[k].words[1]) && (k === 0 || commands[k].sep === "&&") && commands[k + 1].sep === "&&")
     k++;
   return k;
 }
@@ -1150,12 +1166,17 @@ function lineProblem(commands) {
   const start = cdPrefixLength(commands);
   for (const c of commands.slice(start)) {
     const head = c.words[0];
+    if (start > 0 && c.sep !== "&&" && c.sep !== "|")
+      return `cd \u306E\u4E26\u3073\u306E\u5F8C\u308D\u306E ${c.sep === "\n" ? "\u6539\u884C" : c.sep}`;
     if (c.sep === "|") {
       if (PIPE_FILTERS.has(head)) continue;
       return head;
     }
-    if (pushShape(c.words) || path4.basename(head) === "gh" || head === "echo")
+    if (pushShape(c.words) || head === "echo") continue;
+    if (head === "gh") {
+      if (ghAction(c.words)?.odd) return "gh(\u64CD\u4F5C\u306E\u8A9E\u306E\u524D\u306E\u30AA\u30D7\u30B7\u30E7\u30F3)";
       continue;
+    }
     return head;
   }
   return null;
@@ -1229,10 +1250,13 @@ try {
     const strictPush = (strict ?? []).some((c) => pushShape(c.words) !== null);
     const strictActions = (strict ?? []).flatMap((c) => ghAction(c.words) ?? []);
     const guarded = inWorkflow && (isGitPush || strictPush || looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) || strictActions.some(
-      (a) => ["pr", "issue"].includes(a.object) && ["create", "edit", "new"].includes(a.action)
-    ) || // どちらの字句解析でも読めない行は、字面で見分ける
-    strict === null && /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\b(pr|issue)\b[^\n;|&]*\b(create|edit|new)\b/.test(
-      cmd
+      (a) => a.odd || a.object === "pr" && ["create", "edit", "new"].includes(a.action) || a.object === "issue" && ["create", "new"].includes(a.action)
+    ) || (strict ?? []).some(
+      (c) => c.words[0] === "git" && c.words.some((w) => GIT_RISKY_GLOBAL_RE.test(w))
+    ) || // gh や git を行の先頭に置かない書き方と、読めない行は、字面で見分ける。
+    // ヒアドキュメントの本文は除く
+    /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b|\bgh\b[^\n;|&]*\bissue\b[^\n;|&]*\b(create|new)\b/.test(
+      withoutInertBodies(cmd)
     ));
     let sub = null;
     if (guarded) {
