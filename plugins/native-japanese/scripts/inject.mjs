@@ -2,6 +2,7 @@
 
 // src/inject.ts
 import fs2 from "node:fs";
+import path2 from "node:path";
 
 // src/morph-runtime.ts
 import { spawn } from "node:child_process";
@@ -61,21 +62,26 @@ var FILES = {
   SessionStart: "../references/discipline.md",
   SubagentStart: "../references/discipline.md",
   UserPromptSubmit: "../references/reminder.md",
-  PostToolUse: "../references/after-read.md"
+  PostToolUse: "../references/after-read.md",
+  PreToolUse: "../references/discipline.md"
 };
 var DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
+var MARKER_DAYS = 7;
 var event;
 var readsDocument = false;
+var sessionId;
 try {
   const input = JSON.parse(fs2.readFileSync(0, "utf8"));
   event = input?.hook_event_name;
-  const filePath = input?.tool_input?.file_path ?? input?.tool_input?.relative_path;
-  readsDocument = (input?.tool_name === "Read" || typeof input?.tool_name === "string" && /^mcp__.+__read_file$/.test(input.tool_name)) && typeof filePath === "string" && DOCUMENT.test(filePath);
+  sessionId = input?.session_id;
+  const filePath = input?.tool_input?.file_path ?? input?.tool_input?.relative_path ?? input?.tool_input?.target_file;
+  readsDocument = (input?.tool_name === "Read" || input?.tool_name === "read_file" || typeof input?.tool_name === "string" && /^mcp__.+__read_file$/.test(input.tool_name)) && typeof filePath === "string" && DOCUMENT.test(filePath);
 } catch {
   process.exit(0);
 }
 if (typeof event !== "string" || !Object.hasOwn(FILES, event)) process.exit(0);
 if (event === "PostToolUse" && !readsDocument) process.exit(0);
+if (event === "PreToolUse" && !firstInSession(sessionId)) process.exit(0);
 if (event === "SessionStart") {
   try {
     maybeStartFetch(process.env);
@@ -105,3 +111,24 @@ process.stdout.write(
   })}
 `
 );
+function firstInSession(session) {
+  const dataDir = process.env.CLAUDE_PLUGIN_DATA;
+  if (!dataDir || typeof session !== "string" || !/^[\w.-]+$/.test(session))
+    return false;
+  const dir = path2.join(dataDir, "injected");
+  try {
+    fs2.mkdirSync(dir, { recursive: true });
+    fs2.writeFileSync(path2.join(dir, session), "", { flag: "wx" });
+  } catch {
+    return false;
+  }
+  try {
+    const limit = Date.now() - MARKER_DAYS * 24 * 60 * 60 * 1e3;
+    for (const name of fs2.readdirSync(dir)) {
+      const file = path2.join(dir, name);
+      if (fs2.statSync(file).mtimeMs < limit) fs2.rmSync(file, { force: true });
+    }
+  } catch {
+  }
+  return true;
+}

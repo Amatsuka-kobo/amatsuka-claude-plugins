@@ -607,6 +607,49 @@ function overlaps(v, ranges) {
   return ranges.some((r) => v.line <= r.end && r.start <= v.endLine);
 }
 
+// src/lib/patch.ts
+var FILE_HEADER = /^\*\*\* (Add|Update|Delete) File: (.+)$/;
+var MOVE_TO = /^\*\*\* Move to: (.+)$/;
+function parsePatch(patch) {
+  const files = [];
+  let current = null;
+  let run = [];
+  const closeRun = () => {
+    if (current && run.length > 0) current.bodies.push(`${run.join("\n")}
+`);
+    run = [];
+  };
+  const closeFile = () => {
+    closeRun();
+    if (current && current.bodies.length > 0) files.push(current);
+    current = null;
+  };
+  for (const line of patch.split(/\r?\n/)) {
+    const header = FILE_HEADER.exec(line);
+    if (header) {
+      closeFile();
+      if (header[1] !== "Delete")
+        current = {
+          path: header[2].trim(),
+          whole: header[1] === "Add",
+          bodies: []
+        };
+      continue;
+    }
+    if (line.startsWith("*** End Patch")) break;
+    if (!current) continue;
+    const moved = MOVE_TO.exec(line);
+    if (moved) {
+      current.path = moved[1].trim();
+      continue;
+    }
+    if (line.startsWith("+")) run.push(line.slice(1));
+    else closeRun();
+  }
+  closeFile();
+  return files;
+}
+
 // src/lib/rules.ts
 var AVOID_ADVICE = "\u8A9E\u3092\u6D88\u3057\u3066\u5177\u4F53\u7684\u306A\u4E8B\u5B9F\u30FB\u6570\u5024\u30FB\u6761\u4EF6\u3092\u66F8\u304F";
 var TRANSLATION = [
@@ -789,12 +832,34 @@ function loadAnalyzer(dataDir) {
 
 // src/check.ts
 var MAX_LISTED = 10;
-var WHOLE_FILE = /^(Write|mcp__.+__create_text_file)$/;
+var WHOLE_FILE = /^(Write|write|mcp__.+__create_text_file)$/;
 function main() {
   if (process.env.AMATSUKA_NATIVE_JAPANESE_CHECK === "off") return;
   const hook = JSON.parse(fs2.readFileSync(0, "utf8"));
   const input = hook?.tool_input;
   if (typeof input !== "object" || input === null) return;
+  const reasons = [];
+  for (const target of targetsOf(hook, input)) {
+    try {
+      const reason = check(hook, target);
+      if (reason) reasons.push(reason);
+    } catch {
+    }
+  }
+  if (reasons.length === 0) return;
+  process.stdout.write(
+    `${JSON.stringify({ decision: "block", reason: reasons.join("\n\n") })}
+`
+  );
+}
+function targetsOf(hook, input) {
+  if (hook?.tool_name === "apply_patch" && typeof input.command === "string")
+    return parsePatch(input.command).map((f) => ({
+      given: f.path,
+      bodies: f.bodies,
+      whole: f.whole,
+      input: {}
+    }));
   const given = [
     input.file_path,
     input.notebook_path,
@@ -812,14 +877,20 @@ function main() {
   const bodies = raw.filter(
     (b) => typeof b === "string" && b !== ""
   );
-  if (given === void 0 || bodies.length === 0) return;
+  if (given === void 0 || bodies.length === 0) return [];
+  return [
+    { given, bodies, whole: WHOLE_FILE.test(String(hook?.tool_name)), input }
+  ];
+}
+function check(hook, target) {
+  const { given, bodies, input } = target;
   const cwd = typeof hook?.cwd === "string" ? hook.cwd : process.cwd();
   const file = path3.resolve(cwd, given);
-  if (fs2.statSync(file).isDirectory()) return;
+  if (fs2.statSync(file).isDirectory()) return null;
   const cellType = input.cell_type === "markdown" || input.cell_type === "code" ? input.cell_type : input.notebook_path !== void 0 ? cellTypeOf(file, input.cell_id) : void 0;
   const wholeText = input.notebook_path !== void 0 ? bodies[0] : fs2.readFileSync(file, "utf8");
   const whole = { path: file, text: wholeText, cellType };
-  if (hasIgnoreMarker(whole) || isDisciplineFile(whole)) return;
+  if (hasIgnoreMarker(whole) || isDisciplineFile(whole)) return null;
   const rules = buildRules(
     fs2.readFileSync(
       new URL("../references/discipline.md", import.meta.url),
@@ -827,7 +898,7 @@ function main() {
     )
   );
   const analyzer = process.env.AMATSUKA_NATIVE_JAPANESE_MORPH === "off" ? null : loadAnalyzer(process.env.CLAUDE_PLUGIN_DATA);
-  const perBody = WHOLE_FILE.test(String(hook?.tool_name)) || input.notebook_path !== void 0 ? bodies.map(() => ({ start: 1, end: wholeText.split("\n").length })) : findEditRanges(wholeText, bodies);
+  const perBody = target.whole || input.notebook_path !== void 0 ? bodies.map(() => ({ start: 1, end: wholeText.split("\n").length })) : findEditRanges(wholeText, bodies);
   const ranges = perBody.filter((r) => r !== null);
   let morphFound = [];
   if (analyzer) {
@@ -852,23 +923,21 @@ function main() {
     });
   }
   found.push(...morphFound);
-  if (found.length === 0) return;
+  if (found.length === 0) return null;
   const fresh = unrecorded(hook?.session_id, file, found, bodies.join(""));
-  if (fresh.length === 0) return;
+  if (fresh.length === 0) return null;
   fresh.sort(
     (a, b) => Number(a.category === "\u6587") - Number(b.category === "\u6587") || a.line - b.line
   );
   const listed = fresh.slice(0, MAX_LISTED).map((v) => `- L${v.line}: \u300C${v.match}\u300D(${v.category})\u2192 ${v.advice}`);
   if (fresh.length > MAX_LISTED)
     listed.push(`- \u307B\u304B ${fresh.length - MAX_LISTED} \u4EF6`);
-  const reason = [
+  return [
     `[native-japanese] ${file} \u306B\u66F8\u3044\u305F\u65E5\u672C\u8A9E\u306B\u3001\u66F8\u304D\u65B9\u306E\u898F\u5F8B\u306E\u9055\u53CD\u304C ${fresh.length} \u4EF6\u3042\u308B\u3002\u8A72\u5F53\u7B87\u6240\u3092\u66F8\u304D\u76F4\u3059\u3002`,
     ...listed,
     "\u5217\u6319\u3057\u305F\u7B87\u6240\u306E\u307B\u304B\u306B\u3082\u3001\u7DE8\u96C6\u3057\u305F\u7BC4\u56F2\u306B\u82F1\u8A9E\u3092\u76F4\u8A33\u3057\u305F\u8A9E(\u898F\u5F8B\u306E\u8868\u306B\u7121\u3044\u8A9E\u3092\u542B\u3080)\u304C\u7121\u3044\u304B\u8AAD\u307F\u76F4\u3057\u3001\u3042\u308C\u3070\u76F4\u3059\u3002",
     "\u5F15\u7528\u30FB\u56FA\u6709\u540D\u8A5E\u30FB\u8B58\u5225\u5B50\u30FB\u30B3\u30FC\u30C9\u4F8B\u3068\u3057\u3066\u610F\u56F3\u3057\u3066\u66F8\u3044\u305F\u7B87\u6240\u3068\u3001\u691C\u67FB\u306E\u8AA4\u308A\u3068\u5224\u65AD\u3057\u305F\u7B87\u6240\u306F\u3001\u76F4\u3055\u305A\u306B\u6B8B\u3057\u3066\u3088\u3044\u3002\u76F4\u3059\u3068\u304D\u306F\u3001\u5426\u5B9A\u30FB\u6761\u4EF6\u30FB\u78BA\u4FE1\u5EA6\u3092\u5143\u306E\u6587\u306E\u307E\u307E\u4FDD\u3064\u3002"
   ].join("\n");
-  process.stdout.write(`${JSON.stringify({ decision: "block", reason })}
-`);
 }
 function cellTypeOf(file, cellId) {
   try {
