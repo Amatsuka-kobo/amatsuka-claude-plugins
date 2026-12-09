@@ -1,0 +1,49 @@
+{
+  "description": "Grok Build 向けの宣言。規律を最初のツールの呼び出しで注入し、文書の語の項目を文書を読んだ後に注入し、書き込み後に違反を差し戻す",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(write|search_replace|Write|Edit|MultiEdit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs\"",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "^(read_file|Read)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inject.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

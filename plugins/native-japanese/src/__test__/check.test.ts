@@ -494,3 +494,89 @@ test("バンドル後の scripts/check.mjs が解析器を読み込み、形態�
   )
   expect(reason).toContain(`- L1: 「${[...LONG].slice(0, 20).join("")}」(文)→`)
 })
+
+test("Grok Build の write と search_replace の違反を差し戻す", () => {
+  const text = "# 見出し\n\n新しい版で直す。\n"
+  const p = write("grok.md", text)
+  expect(
+    block(run(hookInput("write", { file_path: p, content: text })))
+  ).toMatch(/「版」\(直訳語\)→/)
+
+  const q = write("grok2.md", "# 見出し\n\n新しい版で直す。\n")
+  expect(
+    block(
+      run(
+        hookInput(
+          "search_replace",
+          { file_path: q, old_string: "古い", new_string: "新しい版で直す。" },
+          "s2"
+        )
+      )
+    )
+  ).toMatch(/「版」\(直訳語\)→/)
+})
+
+test("Codex CLI の apply_patch で作ったファイルの違反を差し戻す", () => {
+  write("codex.md", "# 見出し\n\n新しい版で直す。\n")
+  const command = [
+    "*** Begin Patch",
+    "*** Add File: codex.md",
+    "+# 見出し",
+    "+",
+    "+新しい版で直す。",
+    "*** End Patch"
+  ].join("\n")
+  const reason = block(run(hookInput("apply_patch", { command })))
+  expect(reason).toContain(path.join(work, "codex.md"))
+  expect(reason).toMatch(/「版」\(直訳語\)→/)
+})
+
+test("apply_patch が複数のファイルを書いたとき、違反のあるファイルだけを1回の差し戻しにまとめる", () => {
+  write("p1.md", "# 見出し\n\n新しい版で直す。\n")
+  write("p2.md", `# 見出し\n\n${PLAIN}\n`)
+  write("p3.md", "# 見出し\n\n前の行。\nこの版は古い。\n")
+  const command = [
+    "*** Begin Patch",
+    "*** Add File: p1.md",
+    "+# 見出し",
+    "+",
+    "+新しい版で直す。",
+    "*** Add File: p2.md",
+    "+# 見出し",
+    "+",
+    `+${PLAIN}`,
+    "*** Update File: p3.md",
+    "@@",
+    " 前の行。",
+    "+この版は古い。",
+    "*** End Patch"
+  ].join("\n")
+  const reason = block(run(hookInput("apply_patch", { command })))
+  expect(reason).toContain(path.join(work, "p1.md"))
+  expect(reason).toContain(path.join(work, "p3.md"))
+  expect(reason).not.toContain(path.join(work, "p2.md"))
+})
+
+test("apply_patch の対象のファイルが無くても、ほかのファイルの検査を続ける", () => {
+  write("there.md", "# 見出し\n\n新しい版で直す。\n")
+  const command = [
+    "*** Begin Patch",
+    "*** Add File: missing.md",
+    "+新しい版で直す。",
+    "*** Add File: there.md",
+    "+# 見出し",
+    "+",
+    "+新しい版で直す。",
+    "*** End Patch"
+  ].join("\n")
+  const reason = block(run(hookInput("apply_patch", { command })))
+  expect(reason).toContain(path.join(work, "there.md"))
+  expect(reason).not.toContain("missing.md")
+})
+
+test("パッチの形でない apply_patch と、違反の無いパッチは何も出力しない", () => {
+  expect(run(hookInput("apply_patch", { command: "echo hello" }))).toBe("")
+  write("ok.md", `# 見出し\n\n${PLAIN}\n`)
+  const command = `*** Begin Patch\n*** Add File: ok.md\n+# 見出し\n+\n+${PLAIN}\n*** End Patch`
+  expect(run(hookInput("apply_patch", { command }))).toBe("")
+})

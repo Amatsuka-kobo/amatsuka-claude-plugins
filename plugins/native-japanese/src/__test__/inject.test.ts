@@ -363,3 +363,81 @@ test("取得の起動が例外を投げても、注入の JSON を書いて exit
     })
   })
 })
+
+test("Grok Build の read_file で target_file の文書を読んだ後にも注入する", () => {
+  const out = inject(
+    JSON.stringify({
+      hook_event_name: "PostToolUse",
+      tool_name: "read_file",
+      tool_input: { target_file: "/work/docs/design.md" }
+    })
+  )
+  expect(JSON.parse(out).hookSpecificOutput.additionalContext).toBe(
+    fs.readFileSync(AFTER_READ, "utf8")
+  )
+})
+
+function preToolUse(dataDir: string | undefined, sessionId: unknown): string {
+  return runTs(SCRIPT, [], {
+    input: JSON.stringify({
+      hook_event_name: "PreToolUse",
+      session_id: sessionId,
+      tool_name: "run_terminal_command",
+      tool_input: { command: "ls" }
+    }),
+    env: dataDir ? { ...BASE_ENV, CLAUDE_PLUGIN_DATA: dataDir } : BASE_ENV
+  })
+}
+
+test("PreToolUse では、セッションごとに最初の1回だけ discipline.md を注入する", () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "native-japanese-pre-"))
+  try {
+    const first = JSON.parse(preToolUse(data, "s1"))
+    expect(first.hookSpecificOutput.hookEventName).toBe("PreToolUse")
+    expect(first.hookSpecificOutput.additionalContext).toContain(
+      "日本語の書き方"
+    )
+    // 同じセッションの2回目は注入しない
+    expect(preToolUse(data, "s1")).toBe("")
+    // 別のセッション(サブエージェントを含む)には、もう一度注入する
+    expect(preToolUse(data, "s2")).not.toBe("")
+    expect(fs.readdirSync(path.join(data, "injected")).sort()).toEqual([
+      "s1",
+      "s2"
+    ])
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+test("PreToolUse で目印を置けないときは注入しない", () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "native-japanese-pre-"))
+  try {
+    // 置き場が無い
+    expect(preToolUse(undefined, "s1")).toBe("")
+    // session_id をファイル名にできない
+    expect(preToolUse(data, "../escape")).toBe("")
+    expect(preToolUse(data, undefined)).toBe("")
+    expect(fs.existsSync(path.join(data, "injected", "s1"))).toBe(false)
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+test("PreToolUse で目印を作ったときに、7日より古い目印を消す", () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "native-japanese-pre-"))
+  try {
+    const dir = path.join(data, "injected")
+    fs.mkdirSync(dir)
+    const old = path.join(dir, "old")
+    const recent = path.join(dir, "recent")
+    fs.writeFileSync(old, "")
+    fs.writeFileSync(recent, "")
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)
+    fs.utimesSync(old, eightDaysAgo, eightDaysAgo)
+    expect(preToolUse(data, "s1")).not.toBe("")
+    expect(fs.readdirSync(dir).sort()).toEqual(["recent", "s1"])
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})

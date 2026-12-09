@@ -402,18 +402,41 @@ Claude Code との違いは次のとおりである。
 | サブエージェント | 届いた |
 | ツールを持たないサーバー | `instructions` が1字も届かなかった |
 
-### native-japanese は、3つのハーネスとも対象外にした
+### native-japanese は、Codex CLI と Grok Build に対応し、Antigravity を対象外にした
 
-#256 の結論である。利用者が決めた(2026-12-09)。全部の働きが動くハーネスにだけ対応する方針で、3つとも届かない働きが1つずつある。
+#256 の結論である。利用者が決めた(2026-12-09)。いったん3つとも対象外と決めた後に、Antigravity だけを対象外にする形へ変えた。
 
-| ハーネス | 届かない働き |
-| --- | --- |
-| Codex CLI | サブエージェントへの規律の注入 |
-| Grok Build | プロンプトごとの要約の注入 |
-| Antigravity | 書き込み後の検査の差し戻し |
+| 働き | Codex CLI | Grok Build |
+| --- | --- | --- |
+| セッションの最初の注入 | そのまま届く | PreToolUse で全文を1回だけ返す |
+| サブエージェントへの注入 | 届かない | サブエージェントの最初のツールの呼び出しで全文を返す |
+| プロンプトごとの要約 | そのまま届く | 届かない |
+| 文書を読んだ後の注入 | 届かない | `read_file` と `target_file` を受ける |
+| 書き込み後の差し戻し | `apply_patch` のパッチを読み解く | `write` と `search_replace` を受ける |
 
-- プラグインの README に、対象外と理由を書いた。実装は変えていない。
-- Grok Build で PreToolUse から全文を1回だけ返す形は、native-japanese には当てない。全文の注入は補えるが、プロンプトごとの要約は補えない。
+ファイルのツールが hook に渡る形は、ハーネスごとに違う。
+
+| 操作 | Claude Code | Grok Build | Codex CLI |
+| --- | --- | --- | --- |
+| 作成 | `Write`。`file_path`・`content` | `write`。同じ引数 | `apply_patch`。`command` にパッチの文面 |
+| 編集 | `Edit`。`file_path`・`old_string`・`new_string` | `search_replace`。同じ引数 | `apply_patch`。`command` にパッチの文面 |
+| 読み取り | `Read`。`file_path` | `read_file`。`target_file` | `Bash`。`cat` のコマンド |
+
+- Codex CLI の hook の出力の形は Claude Code と同じだが、ツールの入力の形は別物である。入力を読み解く hook は、Codex CLI 向けの処理が要る。
+- Codex CLI の `matcher` は、`apply_patch` に `Write` と `Edit` の別名を当てる。`hooks/hooks.json` の `matcher` は変えずに当たった。
+- Codex CLI の `apply_patch` は、1回の呼び出しで複数のファイルを書ける。検査はファイルごとに行い、差し戻しを1つにまとめる。
+- Grok Build 向けの宣言は、`.grok-plugin/plugin.json` の `hooks` から `hooks/grok-hooks.json` を指す。
+
+実物で確かめた結果は次のとおりである。違反のある文を1つ含むファイルを作らせた。
+
+| ハーネス | 規律の全文 | プロンプトごとの要約 | 差し戻し |
+| --- | --- | --- | --- |
+| Codex CLI 0.174.0 | 届いた | 届いた | 届いた |
+| Grok Build 1.0.106 | 届いた | 届かなかった | 届いた |
+
+- Codex CLI は、対話の画面で hook を信頼した後の結果である。
+- 形態素解析の取得は、確認では止めた。
+- サブエージェントへの注入と、文書を読んだ後の注入は、実物では確かめていない。検証用のプラグインと単体のテストで確かめた。
 
 ### Codex CLI の hook の信頼
 

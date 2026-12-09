@@ -20,21 +20,54 @@ import {
   overlaps,
   type Violation
 } from "./lib/lint.js"
+import { parsePatch } from "./lib/patch.js"
 import { buildRules } from "./lib/rules.js"
 import { loadAnalyzer } from "./morph-runtime.js"
 
 const MAX_LISTED = 10
-// 本文でファイル全体を置き換えるツール。ファイル全体を編集範囲とする
-const WHOLE_FILE = /^(Write|mcp__.+__create_text_file)$/
+// 本文でファイル全体を置き換えるツール。ファイル全体を編集範囲とする。write は Grok Build のツール名
+const WHOLE_FILE = /^(Write|write|mcp__.+__create_text_file)$/
 
 type Input = Record<string, unknown>
 type Range = { start: number; end: number }
+/** 1つのファイルへの書き込み */
+type Target = {
+  given: string
+  bodies: string[]
+  /** 本文がファイルの全体か */
+  whole: boolean
+  input: Input
+}
 
 function main(): void {
   if (process.env.AMATSUKA_NATIVE_JAPANESE_CHECK === "off") return
   const hook = JSON.parse(fs.readFileSync(0, "utf8")) as Input | null
   const input = hook?.tool_input as Input | null | undefined
   if (typeof input !== "object" || input === null) return
+
+  const reasons: string[] = []
+  for (const target of targetsOf(hook, input)) {
+    // 1つのファイルの検査の失敗で、ほかのファイルの検査を止めない
+    try {
+      const reason = check(hook, target)
+      if (reason) reasons.push(reason)
+    } catch {}
+  }
+  if (reasons.length === 0) return
+  process.stdout.write(
+    `${JSON.stringify({ decision: "block", reason: reasons.join("\n\n") })}\n`
+  )
+}
+
+// 書き込んだファイルと本文を集める。Codex CLI の apply_patch は、1回の呼び出しで複数のファイルを書く
+function targetsOf(hook: Input | null, input: Input): Target[] {
+  if (hook?.tool_name === "apply_patch" && typeof input.command === "string")
+    return parsePatch(input.command).map((f) => ({
+      given: f.path,
+      bodies: f.bodies,
+      whole: f.whole,
+      input: {}
+    }))
 
   // パスと本文の集め方は設計書のセクション 7-2 の順。edits[] の各要素は別の本文にする
   const given = [
@@ -54,12 +87,19 @@ function main(): void {
   const bodies = raw.filter(
     (b): b is string => typeof b === "string" && b !== ""
   )
-  if (given === undefined || bodies.length === 0) return
+  if (given === undefined || bodies.length === 0) return []
+  return [
+    { given, bodies, whole: WHOLE_FILE.test(String(hook?.tool_name)), input }
+  ]
+}
 
+// 1つのファイルへの書き込みを検査し、差し戻す文面を返す。差し戻さないときは null を返す
+function check(hook: Input | null, target: Target): string | null {
+  const { given, bodies, input } = target
   const cwd = typeof hook?.cwd === "string" ? hook.cwd : process.cwd()
   const file = path.resolve(cwd, given)
   // ディレクトリへの replace_in_files は対象を列挙できず、目印の判定もできないので検査しない
-  if (fs.statSync(file).isDirectory()) return
+  if (fs.statSync(file).isDirectory()) return null
   const cellType =
     input.cell_type === "markdown" || input.cell_type === "code"
       ? input.cell_type
@@ -72,7 +112,7 @@ function main(): void {
       ? (bodies[0] as string)
       : fs.readFileSync(file, "utf8")
   const whole: Source = { path: file, text: wholeText, cellType }
-  if (hasIgnoreMarker(whole) || isDisciplineFile(whole)) return
+  if (hasIgnoreMarker(whole) || isDisciplineFile(whole)) return null
 
   // 実行のたびに読み、規則を組み立て直す(キャッシュしない)
   const rules = buildRules(
@@ -87,8 +127,7 @@ function main(): void {
       : loadAnalyzer(process.env.CLAUDE_PLUGIN_DATA)
 
   const perBody: (Range | null)[] =
-    WHOLE_FILE.test(String(hook?.tool_name)) ||
-    input.notebook_path !== undefined
+    target.whole || input.notebook_path !== undefined
       ? bodies.map(() => ({ start: 1, end: wholeText.split("\n").length }))
       : findEditRanges(wholeText, bodies)
   const ranges = perBody.filter((r): r is Range => r !== null)
@@ -121,10 +160,10 @@ function main(): void {
     })
   }
   found.push(...morphFound)
-  if (found.length === 0) return
+  if (found.length === 0) return null
 
   const fresh = unrecorded(hook?.session_id, file, found, bodies.join(""))
-  if (fresh.length === 0) return
+  if (fresh.length === 0) return null
   fresh.sort(
     (a, b) =>
       Number(a.category === "文") - Number(b.category === "文") ||
@@ -135,13 +174,12 @@ function main(): void {
     .map((v) => `- L${v.line}: 「${v.match}」(${v.category})→ ${v.advice}`)
   if (fresh.length > MAX_LISTED)
     listed.push(`- ほか ${fresh.length - MAX_LISTED} 件`)
-  const reason = [
+  return [
     `[native-japanese] ${file} に書いた日本語に、書き方の規律の違反が ${fresh.length} 件ある。該当箇所を書き直す。`,
     ...listed,
     "列挙した箇所のほかにも、編集した範囲に英語を直訳した語(規律の表に無い語を含む)が無いか読み直し、あれば直す。",
     "引用・固有名詞・識別子・コード例として意図して書いた箇所と、検査の誤りと判断した箇所は、直さずに残してよい。直すときは、否定・条件・確信度を元の文のまま保つ。"
   ].join("\n")
-  process.stdout.write(`${JSON.stringify({ decision: "block", reason })}\n`)
 }
 
 // NotebookEdit の replace は cell_type を省けるので、書き込み後のノートから cell_id のセルの種類を取る。
