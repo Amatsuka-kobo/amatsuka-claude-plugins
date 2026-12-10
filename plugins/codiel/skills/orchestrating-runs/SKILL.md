@@ -104,7 +104,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [intent] | 本体(現状調査は読み取り単位): `capturing-intent` | ユーザー承認後に `pass-gate`(`evaluate_decision`) |
 | [carry-over] | 本体(所見修正は書く単位: `implementing` 修正モード): `references/phase-carry-over.md` | `pass-gate`(`evaluate_code`)。try-1 は `init` が `SKIPPED` にするため進めない |
 | [discuss] | 本体: `preparing-design-agendas` で `agenda.md` を作成後、`facilitating-design-discussions` で対話して `discussion.md` に記録 | `complete-phase`(ゲートなし) |
-| [workflow] | — | `init` が `SKIPPED` にするため進めない |
+| [workflow] | 本体(サブ intent ごとの作業は Workflow の中の担当): `references/phase-workflow.md` | `mode` が `workflow` の run だけで進める。全サブのマージの後に `pass-gate`(`evaluate_code`)を1回。ほかの run では `init` が `SKIPPED` にするため進めない |
 | [design] | 本体: `writing-design-docs` | `design.md` 執筆後、`evaluate_design` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、新しい画面の名前を確定してから `pass-gate`(`evaluate_design`) |
 | [test-spec] | 同定は本体、執筆は仕様のディレクトリごとの書く単位: `writing-test-specs`・`references/phase-test-spec.md` | `pass-gate`(`evaluate_plan`。dev-plan と独立) |
 | [dev-plan] | 本体: `writing-dev-plans`・`references/phase-test-spec.md` | `pass-gate`(`evaluate_plan`。test-spec と独立) |
@@ -134,6 +134,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | 手順ファイル | 読む時点 |
 | --- | --- |
 | `references/phase-carry-over.md` | `start-phase carry-over` の直後 |
+| `references/phase-workflow.md` | `mode` が `workflow` の run で、discuss を終えて `start-phase workflow` を呼ぶ前 |
 | `references/phase-test-spec.md` | `start-phase test-spec` の直後(dev-plan もこの手順で進める) |
 | `references/phase-test-code.md` | `start-phase test-code` の直後 |
 | `references/phase-implement.md` | `start-phase implement` の直後 |
@@ -172,6 +173,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   git commit -m "codiel(<phase>): <要約> (<slug> try-<n>)"
   ```
   - discuss は `complete-phase` の直前にコミットする(`facilitating-design-discussions` のチェックリスト8)。intent は §1 と `capturing-intent` に従う。test-spec と dev-plan は各ゲート通過直後にそれぞれの評価文書をコミットしてよい。
+- workflow フェーズでオーケストレーターが行うコミット(intent の `status` の更新、サブのブランチの取り込み)は、`references/phase-workflow.md` に従う。
 - コード系フェーズ(carry-over・workflow・test-code・implement・test-loop・fix-loop)では、作業者(オーケストレーター自身の場合を含む)が作業ブランチ(並列は worktree ブランチ、直列は run ブランチ)にコミットする。オーケストレーターが別に行うコミットは worktree の `git merge --no-ff`、E2E レポートのコミット(`references/e2e.md`)、および下の確認義務の補完コミットに限る。コード系フェーズの `pass-gate` 後は次の `start-phase` までコミットしない(`start-phase` が `passedHead` と HEAD の一致を検査する)。
 - `agenda.md`・`discussion.md`・`design.md`・`dev-plan.md` は `<repoRoot>/<runsDir>/<slug>/` に置いて try で分けず、契約の入出力にはその絶対パスを渡す。新しい try は同じパスを上書きし、前の try の文書は `git log -p -- <runsDir>/<slug>/<ファイル名>` で読む。
 - `.codiel/runs/` 配下(`state.json`・`steps/`・`waits/`・`reports/`)と、`reports/` に Write で書く投稿本文(`pr-body.md`・`review-body-<m>.md` など)はコミットしない。報告ファイル(`report.md`・`test-run-<n>.md` など)は `references/delegation-env.md` の表の置き場にオーケストレーターが書く。

@@ -7,7 +7,7 @@ run を止めるとき(人が中止を選んだとき、`intent-updated` で止�
    - 前のセッションから残った待ち: `codiel-state wait-clear --slug <slug>` で消す。
    - `--abandon-waits` は、今のセッションの委譲を止めず完了も待たずに止めると人が明示的に決めたときだけ `stop` に付ける。
 2. 未コミットの E2E のレポートが残っていれば、`stop` の前に `references/e2e.md` の手順でコミットする。
-3. `waits` が空になってから、残っている worktree とそのブランチをすべて削除する。
+3. `waits` が空になってから、残っている worktree とそのブランチをすべて削除する。`mode` が `workflow` の run では、`subs --slug <slug>` の出力で `merged` が false のサブの worktree とブランチも削除する。github モードでは、未マージのサブ PR を `gh pr close <PR>` で閉じる。`<PR>` は、`subs` の出力の `prUrl` である。`prUrl` が null のサブは、閉じない。
 4. `codiel-state stop --slug <slug> --reason <理由>` を実行する。止めた後に失敗の記録を書く経路では、失敗の記録を書き終えてから、手順5の一覧を行う。
 5. 止めた理由によらず、完了報告に次の2つを一覧する(該当が無ければそれぞれ「なし」と書く)。
    - 同じ slug の全 try の `reports/failure-records.md` のうち未写しのエントリ(`references/failure-records.md` の「手元の記録」の定義): タイトルと手元の記録のパス
