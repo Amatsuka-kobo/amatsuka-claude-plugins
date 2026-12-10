@@ -31,6 +31,6 @@ triage を終えて finalize を始める前に読む(`start-phase` は呼ばな
 
 - 手順1と手順2の原文は、親 intent の原文と、原文を持つサブ intent の原文である。原文のセクションが `<!-- codiel:see-parent -->` だけのサブ intent は、原文を持たない。派生文には、全サブ intent の派生文と、サブの `design.md` を含める。
 - 手順3の `status` は、親 intent と全サブ intent に同じ値を書く。
-- 手順4の `reports/fix-decisions.md` には、同じ slug の全 try の `subs/<サブ>/reports/fix-decisions.md` を含める。`subs/<サブ>/archive/` の下のものは含めない。サブの論点は、そのサブ intent の `## 合意済み事項` と `## 変更履歴` に書く。
-- 手順6では、末尾が `-<サブ>-try<n>` のディレクトリも対象にする。`<サブ>` は `subs` の出力の slug である。仕様のディレクトリごとの最後の実行は、親とサブの実行を合わせた中で決める。
+- 手順4の `reports/fix-decisions.md` には、同じ slug の全 try の `subs/<サブ>/reports/fix-decisions.md` を含める。`subs/<サブ>/archive/` の下のものは含めない。前の try の分は、`subs --slug <slug> --try <番号>` の `merged` が true のサブのものだけを含める。サブの論点は、そのサブ intent の `## 合意済み事項` と `## 変更履歴` に書く。
+- 手順6では、末尾が `-<サブ>-try<n>` のディレクトリも対象にする。`<サブ>` は `subs` の出力の slug である。親のものもサブのものも、`git diff --name-only --diff-filter=A <state.baseBranch>...HEAD` に出るディレクトリだけを対象にする。仕様のディレクトリごとの最後の実行は、親とサブの実行を合わせた中で決める。
 - 手順8では、サブの worktree を消してから、`git branch --list --format='%(refname:short)' 'codiel/<slug>--*'` に残るブランチを削除する。前の try のブランチも削除する。既に無いものは、そのまま進む。リモートのブランチは消さない。

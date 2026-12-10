@@ -19,7 +19,9 @@
 - 手順3と手順4では、親の結末を記録する前に、サブの結末を記録する。`node <plugin-root>/scripts/codiel-state.mjs subs --slug <slug>` の各サブについて、`get --slug <slug> --sub <サブ>` の state から `evaluationId` を選び、親と同じ `outcome` で `mcp__plugin_codiel_raguel__record_outcome` を呼ぶ。優先順は `fix-loop` → `test-loop` → `implement` → `test-code` である。
 - `get --sub` が、state を持たないという理由で失敗したサブと、どのフェーズにも `evaluationId` が無いサブには、記録しない。
 - `record_outcome` が、同じ裁定が記録済みであることを理由に拒否したときは、サブでも親でも、済んだものとして次へ進む。親では、続けて `codiel-state record-outcome` を呼ぶ。
-- `record_outcome` の接続断とタイムアウトは、1回だけ呼び直す。`get --sub` か `record_outcome` がほかの理由で失敗したサブが1件でもあれば、残りのサブは記録し、親の結末は記録しない。同期の報告に slug と理由を挙げる。その run は、次の起動の同期でやり直す。
-- 手順4の `incident` も、全サブに記録する。
+- `record_outcome` の接続断とタイムアウトは、1回だけ呼び直す。それでも失敗したサブが1件でもあれば、残りのサブは記録し、親の結末は記録しない。同期の報告に slug と理由を挙げる。その run は、次の起動の同期でやり直す。
+- `get --sub` か `record_outcome` が、接続断とタイムアウトのほかの理由で失敗したサブは、slug と理由を示して、AskUserQuestion で「このサブを記録せずに親を記録する」「次の起動まで待つ」を聞く。前者なら、残りのサブと親の結末を記録する。
+- やり直しで決まった `outcome` が、記録済みのサブの `outcome` と違うときは、記録する前に人に示して確かめる。
+- 手順4の `incident` も、全サブに記録する。`incident` でサブの記録が失敗したときは、待たずに、そのサブを除いて親を記録し、同期の報告に slug と理由を挙げる。
 - `codiel-state record-outcome` は、親にだけ呼ぶ。
 - サブ PR が親ブランチにマージされた時点では、サブの結末を記録しない。

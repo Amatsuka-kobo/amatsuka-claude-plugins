@@ -40,7 +40,7 @@ description: Codiel の run で、オーケストレーターが各フェーズ�
 | fix-loop | `mcp__plugin_codiel_raguel__evaluate_code` | `fix-loop` | `baseRef`: fix-loop の `startHead` |
 | intent-sync | `mcp__plugin_codiel_raguel__evaluate_design` | `intent-sync` | `paths`: intent-sync で書き換えた intent と持続層のファイル(領域ファイルと、更新した設計資料。`docs/intents/design/<種別>.md` か、`basicDesignDir` 側の成果物のうち、編集したか新しく作った `.drawio`・`.html`・`.md`) |
 
-- `paths` はプロジェクトルート相対パス(1〜50件)とする。design は `design.md`、dev-plan は `dev-plan.md`、test-spec は `testsDir` 配下の `spec.md`・`cases.md`、intent-sync は書き換えた全ファイルを渡す。intent-sync で書き換えたファイルが50件を超えるときは、評価せずに `mark-ask intent-sync --slug <slug> --kind confirm` で件数を人に示し、AskUserQuestion で「書き換えを減らしてから評価し直す」「中止」を聞く。減らすと決まったら、`resume` の後に書き換えを50件以下にして評価する。「中止」は `orchestrating-runs` の `references/stop-cleanup.md` を経て `stop --slug <slug> --reason ask-aborted` で止める。
+- `paths` はプロジェクトルート相対パス(1〜50件)とする。design は `design.md`、dev-plan は `dev-plan.md`、test-spec は `testsDir` 配下の `spec.md`・`cases.md`、intent-sync は書き換えた全ファイルを渡す。intent-sync で書き換えたファイルが50件を超えるときは、評価せずに `mark-ask intent-sync --slug <slug> --kind confirm` で件数を人に示し、AskUserQuestion で「書き換えを減らしてから評価し直す」「中止」を聞く。減らすと決まったら、外す書き換えを人に聞いて決め、`resume` の後に書き換えを50件以下にして評価する。外した書き換えは、finalize の結果レポートの「要確認」に載せる。「中止」は `orchestrating-runs` の `references/stop-cleanup.md` を経て `stop --slug <slug> --reason ask-aborted` で止める。
 - code 系フェーズ(carry-over・workflow・test-code・implement・test-loop・fix-loop)では、変更が空や E2E レポートだけでも必ずそのフェーズの `startHead` を `baseRef` に渡し、`paths` は渡さない。fix-loop の回数と通過時点は `<plugin-root>/skills/orchestrating-runs/references/phase-fix-loop.md` に従う。
 - discuss・pr・review・triage はゲート対象外である。test-spec と dev-plan で片方が `ASK`・`STOP` になったときは、`mark-ask` の前に `references/parallel-gates.md` を読んで従う。
 
