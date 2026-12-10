@@ -162,6 +162,8 @@ export interface SubEntry {
   ruling?: string
   // 進みの表に反映し終えた、最後の Workflow の待ちの id
   appliedWait?: string
+  // 人が作り直しを承認した時点で未解決だった STOP の evaluationId。後の sub-reset は数えない
+  approvedStops?: string[]
 }
 
 export type SubStage =
@@ -1835,20 +1837,29 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     }
     // 作り直すと Raguel の run ID が変わり、前の STOP がゲートを止めなくなる。
     // 人の裁定を待つサブを、裁定なしに作り直させない
-    if (!bools.has("human-approved")) {
+    let recorded: string[] = []
+    try {
+      for (const id of subRaguelRunIds(parent, entry))
+        for (const ev of unresolvedStops(raguelStore(root), id, null))
+          if (!recorded.includes(ev)) recorded = [...recorded, ev]
+    } catch (e) {
+      fail(`Raguel の記録を読めません: ${(e as Error).message}`)
+    }
+    if (bools.has("human-approved")) {
+      // 承認した STOP を残し、後の作り直しで同じ STOP の承認を求め直さない
+      entry.approvedStops = [
+        ...new Set([...(entry.approvedStops ?? []), ...recorded])
+      ]
+    } else {
       const pending = old
         ? Object.entries(old.phases)
             .filter(([, ph]) => ph?.status === "awaiting_human")
             .map(([name]) => name)
         : []
-      let stops: string[] = old ? openStopIds(old) : []
-      try {
-        for (const id of subRaguelRunIds(parent, entry))
-          for (const ev of unresolvedStops(raguelStore(root), id, null))
-            if (!stops.includes(ev)) stops = [...stops, ev]
-      } catch (e) {
-        fail(`Raguel の記録を読めません: ${(e as Error).message}`)
-      }
+      const approved = new Set(entry.approvedStops ?? [])
+      const stops = [
+        ...new Set([...(old ? openStopIds(old) : []), ...recorded])
+      ].filter((id) => !approved.has(id))
       if (pending.length > 0 || stops.length > 0)
         fail(
           `サブ intent ${entry.slug} には、人の裁定を待つフェーズ(${pending.join(", ") || "なし"})か、誤検知の裁定の無い Raguel の STOP(evaluationId: ${stops.join(", ") || "なし"})があります。作り直してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`

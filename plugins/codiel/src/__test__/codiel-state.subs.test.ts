@@ -1517,6 +1517,24 @@ test("sub-reset は、人の裁定を待つフェーズか未解決の STOP が�
   expect(readSub(stopped, "sub-a").raguelRunId).toBe("demo-try-1-s1-r1")
 })
 
+test("sub-reset は、人が作り直しを承認した STOP を後の作り直しで数えず、新しい STOP は数える", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  recordEvaluation(root, "demo", "test-loop", "STOP", "e-stop", {
+    runId: "demo-try-1-s1"
+  })
+  expect(subReset(root, "fix-loop", ["--human-approved"]).code).toBe(0)
+  const again = subReset(root, "fix-loop")
+  expect(again.code, again.err).toBe(0)
+  recordEvaluation(root, "demo", "fix-loop", "STOP", "e-new", {
+    runId: "demo-try-1-s1-r2"
+  })
+  const r = subReset(root, "fix-loop")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/e-new/)
+  expect(r.err).not.toMatch(/e-stop/)
+})
+
 test("try-2 以降の init は、作り直す前のサブの state に残る STOP も数える", () => {
   const root = prSub()
   passSubWithHead(root, ["review"])

@@ -1659,16 +1659,24 @@ function main(argv, root = process.cwd()) {
           `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u306E\u307B\u304B\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${(own ?? []).join(", ")})\u3002\u8A55\u4FA1\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
         );
     }
-    if (!bools.has("human-approved")) {
+    let recorded = [];
+    try {
+      for (const id of subRaguelRunIds(parent, entry))
+        for (const ev of unresolvedStops(raguelStore(root), id, null))
+          if (!recorded.includes(ev)) recorded = [...recorded, ev];
+    } catch (e) {
+      fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
+    }
+    if (bools.has("human-approved")) {
+      entry.approvedStops = [
+        .../* @__PURE__ */ new Set([...entry.approvedStops ?? [], ...recorded])
+      ];
+    } else {
       const pending = old ? Object.entries(old.phases).filter(([, ph]) => ph?.status === "awaiting_human").map(([name]) => name) : [];
-      let stops = old ? openStopIds(old) : [];
-      try {
-        for (const id of subRaguelRunIds(parent, entry))
-          for (const ev of unresolvedStops(raguelStore(root), id, null))
-            if (!stops.includes(ev)) stops = [...stops, ev];
-      } catch (e) {
-        fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
-      }
+      const approved = new Set(entry.approvedStops ?? []);
+      const stops = [
+        .../* @__PURE__ */ new Set([...old ? openStopIds(old) : [], ...recorded])
+      ].filter((id) => !approved.has(id));
       if (pending.length > 0 || stops.length > 0)
         fail(
           `\u30B5\u30D6 intent ${entry.slug} \u306B\u306F\u3001\u4EBA\u306E\u88C1\u5B9A\u3092\u5F85\u3064\u30D5\u30A7\u30FC\u30BA(${pending.join(", ") || "\u306A\u3057"})\u304B\u3001\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP(evaluationId: ${stops.join(", ") || "\u306A\u3057"})\u304C\u3042\u308A\u307E\u3059\u3002\u4F5C\u308A\u76F4\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
