@@ -10,6 +10,7 @@ import {
   init,
   passThrough,
   recordEvaluation,
+  recordRuling,
   run,
   statePath,
   tmpProject
@@ -1533,6 +1534,75 @@ test("sub-reset は、人が作り直しを承認した STOP を後の作り直�
   expect(r.code).toBe(1)
   expect(r.err).toMatch(/e-new/)
   expect(r.err).not.toMatch(/e-stop/)
+})
+
+test("sub-reset は、人が作り直しを承認した後も、人の裁定を待つフェーズを承認なしには作り直さない", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  recordEvaluation(root, "demo", "test-loop", "STOP", "e-stop", {
+    runId: "demo-try-1-s1"
+  })
+  expect(subReset(root, "fix-loop", ["--human-approved"]).code).toBe(0)
+  editSub(root, "sub-a", (st) => {
+    st.phases["fix-loop"].status = "awaiting_human"
+    st.status = "awaiting_human"
+  })
+  const r = subReset(root, "fix-loop")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/人の裁定を待つフェーズ\(fix-loop\)/)
+})
+
+test("fix-loop の途中の STOP に誤検知の裁定を記録して作業へ戻ると、後の PROCEED の評価でゲートが通る", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  expect(run(root, ["start-phase", "fix-loop", ...SUB]).code).toBe(0)
+  const wt = wtOf(root)
+  commitFiles(wt, ["src/fix.ts"], "fix")
+  const st = readSub(root, "sub-a")
+  recordEvaluation(root, "demo", "fix-loop", "STOP", "e-mid-stop", {
+    runId: st.raguelRunId,
+    subject: {
+      repoPath: wt,
+      head: git(wt, "rev-parse", "HEAD"),
+      base: st.phases["fix-loop"].startHead
+    }
+  })
+  const asked = run(root, [
+    "mark-ask",
+    "fix-loop",
+    ...SUB,
+    "--kind",
+    "raguel",
+    "--evaluation-id",
+    "e-mid-stop",
+    "--verdict",
+    "STOP"
+  ])
+  expect(asked.code, asked.err).toBe(0)
+  expect(run(root, ["resume", ...SUB]).code).toBe(0)
+  // 裁定の無い間は、PROCEED の評価でも通らない
+  const blocked = run(root, [
+    "pass-gate",
+    "fix-loop",
+    ...SUB,
+    "--evaluation-id",
+    "e-later",
+    "--verdict",
+    "PROCEED"
+  ])
+  expect(blocked.code).toBe(1)
+  expect(blocked.err).toMatch(/STOP が記録されています/)
+  recordRuling(root, "demo", "fix-loop", "e-mid-stop", "false-positive")
+  const passed = gateSubCode(root, "fix-loop")
+  expect(passed.code, passed.err).toBe(0)
+})
+
+test("subs は、sub-reset が進みの表を書く前に止まっていても、サブの state の Raguel の run ID を返す", () => {
+  const root = prSub()
+  editSub(root, "sub-a", (st) => {
+    st.raguelRunId = "demo-try-1-s1-r1"
+  })
+  expect(subs(root)[0].raguelRunId).toBe("demo-try-1-s1-r1")
 })
 
 test("try-2 以降の init は、作り直す前のサブの state に残る STOP も数える", () => {

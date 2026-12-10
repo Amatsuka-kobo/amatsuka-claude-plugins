@@ -1164,10 +1164,14 @@ function subRaguelRunIds(parent, entry) {
   return [.../* @__PURE__ */ new Set([...ids, entry.raguelRunId])];
 }
 var COMMIT_ID_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
-function openStopIds(st) {
+function openStopIds(st, store) {
   return Object.entries(st.phases ?? {}).flatMap(
-    ([name, ph]) => ph?.verdict === "STOP" && !ph.humanApproved ? [ph.evaluationId ?? `${name} \u306E STOP`] : []
+    ([name, ph]) => ph?.verdict === "STOP" && !ph.humanApproved && !ruledFalsePositive(store, ph) ? [ph.evaluationId ?? `${name} \u306E STOP`] : []
   );
+}
+function ruledFalsePositive(store, ph) {
+  if (!ph.evaluationId) return false;
+  return readOutcomes(store).get(ph.evaluationId)?.ruling === "false-positive";
 }
 function archivedSubStates(parent, sub) {
   const dir = path3.join(subDir(parent, sub), "archive");
@@ -1282,12 +1286,15 @@ function main(argv, root = process.cwd()) {
           for (const id of subRaguelRunIds(latest, sub))
             stops.push(...unresolvedStops(raguelStore(root), id, null));
           try {
-            for (const id of openStopIds(readSubState(latest, sub.slug)))
+            for (const id of openStopIds(
+              readSubState(latest, sub.slug),
+              raguelStore(root)
+            ))
               if (!stops.includes(id)) stops.push(id);
           } catch {
           }
           for (const st of archivedSubStates(latest, sub.slug))
-            for (const id of openStopIds(st))
+            for (const id of openStopIds(st, raguelStore(root)))
               if (!stops.includes(id)) stops.push(id);
         }
       } catch (e) {
@@ -1660,7 +1667,9 @@ function main(argv, root = process.cwd()) {
         );
     }
     let recorded = [];
+    let stateStops = [];
     try {
+      if (old) stateStops = openStopIds(old, raguelStore(root));
       for (const id of subRaguelRunIds(parent, entry))
         for (const ev of unresolvedStops(raguelStore(root), id, null))
           if (!recorded.includes(ev)) recorded = [...recorded, ev];
@@ -1674,9 +1683,9 @@ function main(argv, root = process.cwd()) {
     } else {
       const pending = old ? Object.entries(old.phases).filter(([, ph]) => ph?.status === "awaiting_human").map(([name]) => name) : [];
       const approved = new Set(entry.approvedStops ?? []);
-      const stops = [
-        .../* @__PURE__ */ new Set([...old ? openStopIds(old) : [], ...recorded])
-      ].filter((id) => !approved.has(id));
+      const stops = [.../* @__PURE__ */ new Set([...stateStops, ...recorded])].filter(
+        (id) => !approved.has(id)
+      );
       if (pending.length > 0 || stops.length > 0)
         fail(
           `\u30B5\u30D6 intent ${entry.slug} \u306B\u306F\u3001\u4EBA\u306E\u88C1\u5B9A\u3092\u5F85\u3064\u30D5\u30A7\u30FC\u30BA(${pending.join(", ") || "\u306A\u3057"})\u304B\u3001\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP(evaluationId: ${stops.join(", ") || "\u306A\u3057"})\u304C\u3042\u308A\u307E\u3059\u3002\u4F5C\u308A\u76F4\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
@@ -1761,8 +1770,15 @@ function main(argv, root = process.cwd()) {
       const depsMerged = (e.depends ?? []).every(
         (d) => stages.get(d)?.stage === "merged"
       );
+      let raguelRunId = e.raguelRunId;
+      try {
+        if (!e.merged)
+          raguelRunId = readSubState(parent, e.slug).raguelRunId ?? raguelRunId;
+      } catch {
+      }
       return {
         ...e,
+        raguelRunId,
         stage,
         // サブ PR の URL。サブの state の pr フェーズが持つ値
         prUrl,
@@ -1925,9 +1941,15 @@ function main(argv, root = process.cwd()) {
     }
     const stopIds = stops.map((e) => e.evaluationId);
     const resubmitAfterStop = phase === "carry-over" && stops.length > 0 && !ph.humanApproved && !humanApproved && flags.verdict === "PROCEED" && !stopIds.includes(flags["evaluation-id"]);
-    const blockedByStop = (stops.length > 0 || ph.verdict === "STOP") && !humanApproved && !resubmitAfterStop;
+    let stateStop = ph.verdict === "STOP";
+    try {
+      stateStop = stateStop && !ruledFalsePositive(raguelStore(root), ph);
+    } catch (e) {
+      fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
+    }
+    const blockedByStop = (stops.length > 0 || stateStop) && !humanApproved && !resubmitAfterStop;
     const stopMessage = `\u30D5\u30A7\u30FC\u30BA ${phase} \u306B\u306F Raguel \u306E STOP \u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u307E\u3059\u3002\u4EBA\u304C\u8AA4\u691C\u77E5\u3068\u88C1\u5B9A\u3057\u305F\u3068\u304D\u3060\u3051 --verdict STOP --human-approved \u3067\u901A\u3057\u3066\u304F\u3060\u3055\u3044`;
-    if (blockedByStop && ph.verdict === "STOP") fail(stopMessage);
+    if (blockedByStop && stateStop) fail(stopMessage);
     if (humanApproved) {
       if (!VERDICTS.includes(flags.verdict))
         fail(
