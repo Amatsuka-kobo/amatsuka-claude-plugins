@@ -5,6 +5,7 @@ export const meta = {
   phases: [{ title: "Implement" }]
 }
 
+// ---- 共通(2本のスクリプトで同じ内容にする。スクリプトは import できない) ----
 const RESULTS = [
   "pr-created",
   "awaiting-human",
@@ -63,8 +64,34 @@ function agentOpts(sub, role, extra) {
   return opts
 }
 
-// 依頼文は、契約のパス、役割、そのサブの値だけで組み立てる。進め方は契約に書いてある
-function promptOf(sub, role, roleName, lines) {
+// agent() は、呼び出しの上限などで例外を投げることがある。結果を返さなかったものと同じに扱う
+async function safeAgent(prompt, opts) {
+  try {
+    return await agent(prompt, opts)
+  } catch {
+    return null
+  }
+}
+
+// 依頼文の値の箇条書きに入れる項目に、改行があるか。行が増えると、ほかの値と区別がつかない
+function multilineValue(sub, extra) {
+  const values = {
+    slug: sub.slug,
+    intent: sub.intent,
+    worktree: sub.worktree,
+    branch: sub.branch,
+    raguelRunId: sub.raguelRunId,
+    resumeFrom: sub.resumeFrom,
+    ...extra
+  }
+  for (const [key, value] of Object.entries(values))
+    if (typeof value === "string" && /[\r\n]/.test(value)) return key
+  return null
+}
+
+// 依頼文は、契約のパス、役割、そのサブの値だけで組み立てる。進め方は契約に書いてある。
+// withRuling は、止まったフェーズと人の裁定を載せるかどうか。裁定は、止まった作業を続ける担当だけに渡す
+function promptOf(sub, role, roleName, lines, withRuling) {
   const d = delegationOf(sub, role)
   const values = [
     `pluginRoot: ${args.pluginRoot}`,
@@ -81,8 +108,8 @@ function promptOf(sub, role, roleName, lines) {
     `ブランチ: ${sub.branch}`,
     `raguelRunId: ${sub.raguelRunId}`
   ]
-  if (sub.resumeFrom) values.push(`止まったフェーズ: ${sub.resumeFrom}`)
-  if (sub.ruling) values.push(`人の裁定か、示された判断: ${sub.ruling}`)
+  if (withRuling && sub.resumeFrom)
+    values.push(`止まったフェーズ: ${sub.resumeFrom}`)
   const body = [
     `あなたは、サブ intent「${sub.slug}」の${roleName}である。`,
     `最初に、作業の契約 ${args.contract} を読み、「${roleName}」の契約に従って進める。`,
@@ -90,9 +117,34 @@ function promptOf(sub, role, roleName, lines) {
     "## 値",
     ...values.map((v) => `- ${v}`),
     ...lines
-  ].join("\n")
-  return d.preamble ? `${d.preamble}\n\n${body}` : body
+  ]
+  // 裁定の文は複数行になるので、値の箇条書きに入れず、末尾の見出しに置く
+  if (withRuling && sub.ruling)
+    body.push("", "## 人の裁定か、示された判断", sub.ruling)
+  const text = body.join("\n")
+  return d.preamble ? `${d.preamble}\n\n${text}` : text
 }
+
+// 戻り値の1要素を、オーケストレーターが使える形にそろえる。問いや評価の手がかりが欠けた結果は、
+// 続けられないので failed にする。理由の要る結果には、必ず理由を入れる
+function settle(r) {
+  if (r.result === "awaiting-human" && !r.ask)
+    return {
+      ...r,
+      result: "failed",
+      reason: "担当が awaiting-human を返したが、人に聞く問い(ask)が無い"
+    }
+  if (r.result === "gate-pending" && !r.gate)
+    return {
+      ...r,
+      result: "failed",
+      reason: "担当が gate-pending を返したが、評価の手がかり(gate)が無い"
+    }
+  if (["undecided", "declined", "failed"].includes(r.result) && !r.reason)
+    return { ...r, reason: `担当が、理由を書かずに ${r.result} を返した` }
+  return r
+}
+// ---- 共通の終わり ----
 
 const SUB_SCHEMA = {
   type: "object",
@@ -109,34 +161,40 @@ const SUB_SCHEMA = {
   required: ["slug", "role", "result"]
 }
 
-phase("Implement")
-return await parallel(
-  args.subs.map((sub) => async () => {
-    const out = await agent(promptOf(sub, "sub", "サブの担当", []), {
-      ...agentOpts(sub, "sub", {
-        label: `sub:${sub.slug}`,
-        phase: "Implement",
-        schema: SUB_SCHEMA
-      })
-    })
-    // 止まったか失敗した担当は null を返す。起動した役割と failed で返す
-    if (!out)
-      return {
-        slug: sub.slug,
-        role: "sub",
-        result: "failed",
-        reason: "サブの担当が結果を返さずに終わった"
-      }
-    return { ...out, slug: sub.slug, role: "sub" }
+async function implement(sub) {
+  const failed = (reason) => ({
+    slug: sub.slug,
+    role: "sub",
+    result: "failed",
+    reason
   })
-).then((results) =>
-  results.map(
-    (r, i) =>
-      r || {
-        slug: args.subs[i].slug,
-        role: "sub",
-        result: "failed",
-        reason: "サブの担当の起動が失敗した"
-      }
+  const bad = multilineValue(sub, {})
+  if (bad) return failed(`args の ${bad} に改行がある`)
+  const out = await safeAgent(
+    promptOf(sub, "sub", "サブの担当", [], true),
+    agentOpts(sub, "sub", {
+      label: `sub:${sub.slug}`,
+      phase: "Implement",
+      schema: SUB_SCHEMA
+    })
   )
+  // 止まったか失敗した担当は、結果を返さない。起動した役割と failed で返す
+  if (!out) return failed("サブの担当が結果を返さずに終わった")
+  // slug と role は、スクリプトが決める。スキーマに無い項目は返さない
+  const r = { slug: sub.slug, role: "sub", result: out.result }
+  for (const key of ["reason", "pr", "phase", "ask", "gate"])
+    if (out[key]) r[key] = out[key]
+  return settle(r)
+}
+
+phase("Implement")
+const results = await parallel(args.subs.map((sub) => () => implement(sub)))
+return results.map(
+  (r, i) =>
+    r || {
+      slug: args.subs[i].slug,
+      role: "sub",
+      result: "failed",
+      reason: "サブの担当の起動が失敗した"
+    }
 )
