@@ -40,7 +40,7 @@
 
 ## 始め方
 
-1. frontmatter の `parent` が `<親>` の intent 文書を、サブ intent として集める。その今の frontmatter(`scale`・`depends`・`issue`)を読み、進みの表に無いサブを、依存先から順に登録する。
+1. frontmatter の `parent` が `<親>` の intent 文書を、サブ intent として集める。`status` が `done` か `abandoned` のものは除く。その今の frontmatter(`scale`・`depends`・`issue`)を読み、進みの表に無いサブを、依存先から順に登録する。
    ```
    node <plugin-root>/scripts/codiel-state.mjs sub-add --slug <親> --sub <サブ> --intent <サブ intent の repoRoot 相対のパス> --scale <standard|light> [--issue <番号>] [--depends <a,b>]
    ```

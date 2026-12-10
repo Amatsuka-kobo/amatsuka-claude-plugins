@@ -5,7 +5,7 @@ description: Codiel の run で、メインセッション自身がオーケス�
 
 # Codiel run オーケストレーション
 
-`/codiel:run [<Issue番号> | <intent パス> | 省略]` でメインセッション自身がオーケストレーターとなり、intent → carry-over → discuss → design → test-spec/dev-plan → test-code → implement → test-loop → intent-sync → pr → review → fix-loop → triage → finalize の全フェーズを進行させる。
+`/codiel:run [--workflow] [<Issue番号> | <intent パス> | 省略]` でメインセッション自身がオーケストレーターとなり、intent → carry-over → discuss → design → test-spec/dev-plan → test-code → implement → test-loop → intent-sync → pr → review → fix-loop → triage → finalize の全フェーズを進行させる。
 
 ## プラグインルート参照規約
 
@@ -85,9 +85,10 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 ## 1. run の解決
 
 - 同時に active にできる run は1つに限る。既存の `active`・`awaiting_human` の run のうち今回再開するかは `capturing-intent` の手順0で判定し、再開しないものは `finalize`(全フェーズ完了時)か、`references/stop-cleanup.md` で待ちを片付けた後の `codiel-state stop --slug <slug> --reason <理由>` で終端にする。
-- 引数に `--workflow` があるときと、再開する run の `mode` が `workflow` のときは、§0 の前に、自分の使えるツールの一覧に Workflow があるかを確かめる。手順書に名前があることは数えない。無ければ、利用者の設定で無効になっているかもしれないことを添えて報告し、run を作らず、再開もせずに終える。
+- `mode` が `workflow` の try を作る `init` の前と、`mode` が `workflow` の run を再開する前に、自分の使えるツールの一覧に Workflow があるかを確かめる。`--workflow` の無い呼び出しでも確かめる。手順書に名前があることは数えない。無ければ、利用者の設定で無効になっているかもしれないことを添えて報告し、try を作らず、再開もせずに終える。
 - `--workflow` は `capturing-intent` に渡す。Workflow モードに入るかどうかと、親 intent・サブ intent の確定は、`capturing-intent` の `references/workflow-intents.md` に従う。`--workflow` が無いときも、入口の intent が frontmatter に `parent` を持つか、最新の try の `mode` が `workflow` なら、同じ手順に従う。
 - Issue 番号・intent パス・省略のどの入口も `capturing-intent` スキルへつなぎ、重複確認・聞き取り・現状調査・ドラフト承認・`codiel-state init` までを進める。
+- 入口の intent が frontmatter に `parent` を持つときと、引数に `--workflow` があるときは、次の項目より先に、`workflow-intents.md` の「入口の判定」の確認を行う。
 - 入口の intent パスに対応する未終端の run(frontmatter `run` または `state.intent` が一致する run)が見つかったときは、`references/resume.md` に従って `state.phase` から再開する。`state.intent` だけで当たった run は、再開前に slug・intent パス・現在フェーズを示してユーザーに確認する。
 - 前の try が `stopped` で、`stopReason` が `raguel-stop` か `humanApproved` の無い `verdict: "STOP"` のフェーズを持つときは、`capturing-intent` の手順1の承認を経て `init --human-approved` で新しい try を作る(引き継いだコードは carry-over で、文書は各フェーズで書き直して評価する)。
 - 承認ゲートで「終える」(intent-only)が選ばれたら `close` で `completed` にして終え、「続行」が選ばれたら `passed` になった run ブランチから carry-over 以降を進める。
