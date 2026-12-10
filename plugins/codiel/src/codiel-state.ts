@@ -1526,21 +1526,21 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     )
       fail(`不正な --issue: ${flags.issue}`)
     const scale = oneOf(flags, "scale", ["standard", "light"] as const)
-    // --merged は、前の try の進みの表でマージ済みだったサブにだけ付けられる。
-    // 済んでいないサブを済んだものとして登録させない
+    // --merged は、前のどれかの try の進みの表でマージ済みだったサブにだけ付けられる。
+    // 済んでいないサブを済んだものとして登録させない。親ブランチは try の間で共有するので、
+    // サブを登録しないまま止めた try を挟んでも、それより前の try のマージは残っている
     if (bools.has("merged")) {
-      const prevPath = path.join(
-        runDir(root, pst.runId),
-        `try-${parent.tryN - 1}`,
-        "state.json"
-      )
       let prevMerged = false
-      try {
-        prevMerged = (readState(prevPath).subs ?? []).some(
-          (e) => e.slug === sub && e.merged
-        )
-      } catch {
-        prevMerged = false
+      for (let n = parent.tryN - 1; n >= 1 && !prevMerged; n--) {
+        try {
+          prevMerged = (
+            readState(
+              path.join(runDir(root, pst.runId), `try-${n}`, "state.json")
+            ).subs ?? []
+          ).some((e) => e.slug === sub && e.merged)
+        } catch {
+          // 読めない try は、マージ済みの根拠にしない
+        }
       }
       if (!prevMerged)
         fail(

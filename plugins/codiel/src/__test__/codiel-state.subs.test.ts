@@ -187,6 +187,13 @@ test("sub-add --merged は、前の try でマージ済みだったサブにだ�
   )
   expect(fs.existsSync(second)).toBe(false)
   expect(subs(root)[0]).toMatchObject({ stage: "merged", ready: false })
+  // サブを登録しないまま止めた try を挟んでも、それより前の try のマージを見る
+  run(root, ["stop", "--slug", "demo", "--reason", "x"])
+  expect(init(root, "demo", { "base-branch": "main" }).code).toBe(0)
+  run(root, ["stop", "--slug", "demo", "--reason", "x"])
+  expect(init(root, "demo", { "base-branch": "main" }).code).toBe(0)
+  expect(subAdd(root, "open", ["--merged"]).code).toBe(1)
+  expect(subAdd(root, "done", ["--merged"]).code).toBe(0)
 })
 
 test("sub-add は、登録されていない依存先・登録済みの slug・不正な slug を拒否する", () => {

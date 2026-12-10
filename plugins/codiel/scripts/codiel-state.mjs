@@ -1383,18 +1383,14 @@ function main(argv, root = process.cwd()) {
       fail(`\u4E0D\u6B63\u306A --issue: ${flags.issue}`);
     const scale = oneOf(flags, "scale", ["standard", "light"]);
     if (bools.has("merged")) {
-      const prevPath = path3.join(
-        runDir(root, pst.runId),
-        `try-${parent.tryN - 1}`,
-        "state.json"
-      );
       let prevMerged = false;
-      try {
-        prevMerged = (readState(prevPath).subs ?? []).some(
-          (e) => e.slug === sub && e.merged
-        );
-      } catch {
-        prevMerged = false;
+      for (let n = parent.tryN - 1; n >= 1 && !prevMerged; n--) {
+        try {
+          prevMerged = (readState(
+            path3.join(runDir(root, pst.runId), `try-${n}`, "state.json")
+          ).subs ?? []).some((e) => e.slug === sub && e.merged);
+        } catch {
+        }
       }
       if (!prevMerged)
         fail(
