@@ -9,6 +9,7 @@ test-code・implement・test-loop の並列の単位として登録した要素�
 - パスは `.codiel/worktrees/<slug>/<名前>`(run 内で一意)、ブランチは `codiel/<slug>-try-<n>-<名前>` とする。`<名前>` は implement が `step-<k>`、test-code が `test-code-<k>`、test-loop の修正が `test-loop-<k>` であり、`<k>` は該当テーブル(`implement.steps`・`testCode.units`・`testLoop.units`)への登録順(1始まり、test-loop の再登録でも不変)とする。
 - そのグループや仕様のディレクトリを始める時点の run ブランチ HEAD を起点に、`git worktree add -b codiel/<slug>-try-<n>-<名前> .codiel/worktrees/<slug>/<名前> <run ブランチ>` で作成する。run の最初の worktree 作成時に `.codiel/worktrees/` を `.git/info/exclude` へ追加する。
 - worktree 開始時に `dev-plan.md` の `## 環境準備` のコマンドで依存をインストールする。「なし」のときは `<plugin-root>/skills/implementing/references/worktree.md` の「lockfile ごとの既定のインストールコマンド」の表から選び、該当する lockfile が無ければ省く。
+- `state.mode` が `workflow` の run では、全サブの `<runsDir>/<slug>/<サブ>/dev-plan.md` の `## 環境準備` のコマンドを、重なりを除いて実行する。
 - worktree 内のコマンドは単独の `cd` を使わず、`git -C <パス>` か `( cd <パス> && <コマンド> )` で実行する。
 - マージ済みの worktree は直後に `git worktree remove` してブランチを削除し、空になった `.codiel/worktrees/<slug>/` はリポジトリ相対パスの `rmdir` で消す。失敗した worktree は run 終了まで残し、やり直すときは削除してから新しい HEAD で作り直す。
 

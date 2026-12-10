@@ -4,9 +4,10 @@ run の変更をシステムの今の姿として `docs/intents/design/<種別>.
 
 ## 入力
 
-- 標準の run(`state.scale` が `standard`): `<runsDir>/<slug>/design.md` と `git diff <baseBranch>...<branch>`
-- 軽量の run(`state.scale` が `light`): `git diff <baseBranch>...<branch>` と intent の `## 実装方針`
-- 非機能要件(`nfr.md`): intent の `## 受け入れ基準`・`## 意図的な制約`、および標準の run では `design.md` の目標値と方針
+- 標準の run(`state.mode` が `workflow` でなく、`state.scale` が `standard`): `<runsDir>/<slug>/design.md` と `git diff <baseBranch>...<branch>`
+- 軽量の run(`state.mode` が `workflow` でなく、`state.scale` が `light`): `git diff <baseBranch>...<branch>` と intent の `## 実装方針`
+- サブ intent を持つ run(`state.mode` が `workflow`): `git diff <baseBranch>...<branch>` と、サブごとの文書。標準のサブは `<runsDir>/<slug>/<サブ>/design.md`、軽量のサブはサブ intent の `## 実装方針` である。サブと `scale` は `codiel-state subs --slug <slug>` で読む。`## 由来` の行は、親 intent の行だけを書く
+- 非機能要件(`nfr.md`): intent の `## 受け入れ基準`・`## 意図的な制約`、および標準の run では `design.md` の目標値と方針。サブ intent を持つ run では、全サブ intent の同じセクションと、標準のサブの `design.md` の目標値と方針も読む
 
 `scale`・`baseBranch`・`branch` は `codiel-state get --slug <slug>` で読む(`baseBranch` が無ければ `capturing-intent` の手順1の解決規則で決める)。設計文書と差分が食い違うときは、実装された差分の姿を書く。
 
