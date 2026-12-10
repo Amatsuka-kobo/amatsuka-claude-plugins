@@ -86,7 +86,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
 - 同時に active にできる run は1つに限る。既存の `active`・`awaiting_human` の run のうち今回再開するかは `capturing-intent` の手順0で判定し、再開しないものは `finalize`(全フェーズ完了時)か、`references/stop-cleanup.md` で待ちを片付けた後の `codiel-state stop --slug <slug> --reason <理由>` で終端にする。
 - `mode` が `workflow` の try を作る前と、`mode` が `workflow` の run を再開する前に、自分の使えるツールの一覧に Workflow があるかを確かめる。`--workflow` の無い呼び出しでも確かめる。手順書に名前があることは数えない。無ければ、利用者の設定で無効になっているかもしれないことを添えて報告し、try を作らず、再開もせずに終える。
-- `--workflow` は `capturing-intent` に渡す。Workflow モードに入るかどうかと、親 intent・サブ intent の確定は、`capturing-intent` の `references/workflow-intents.md` に従う。`--workflow` が無いときも、入口の intent が frontmatter に `parent` を持つか、最新の try の `mode` が `workflow` なら、同じ手順に従う。この手順の「入口の判定」は、次の項目の再開より先に行う。
+- `--workflow` は `capturing-intent` に渡す。Workflow モードに入るかどうかと、親 intent・サブ intent の確定は、`capturing-intent` の `references/workflow-intents.md` に従う。`--workflow` が無いときも、入口の intent が frontmatter に `parent` を持つか、最新の try の `mode` が `workflow` なら、同じ手順に従う。この手順の「入口の判定」は、下の、未終端の run を再開する項目より先に行う。
 - Issue 番号・intent パス・省略のどの入口も `capturing-intent` スキルへつなぎ、重複確認・聞き取り・現状調査・ドラフト承認・`codiel-state init` までを進める。
 - 入口の intent パスに対応する未終端の run(frontmatter `run` または `state.intent` が一致する run)が見つかったときは、`references/resume.md` に従って `state.phase` から再開する。`state.intent` だけで当たった run は、再開前に slug・intent パス・現在フェーズを示してユーザーに確認する。
 - 前の try が `stopped` で、`stopReason` が `raguel-stop` か `humanApproved` の無い `verdict: "STOP"` のフェーズを持つときは、`capturing-intent` の手順1の承認を経て `init --human-approved` で新しい try を作る(引き継いだコードは carry-over で、文書は各フェーズで書き直して評価する)。
