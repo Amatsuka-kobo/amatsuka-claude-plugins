@@ -7,7 +7,7 @@ description: Codiel の triage フェーズで、オーケストレーター本�
 
 triage フェーズで、最新の `reports/review-<m>.md` の medium・low 所見をユーザーに提示し、指示に従って github モードでは Issue を起票し、local モードでは `references/local-mode.md` を読んで intent 草案を作成する。Raguel のゲートは無く、起票対象・まとめ方・見送るかはすべてユーザーの指示に従う。
 
-`mode` が `workflow` の run では、サブごとの `.codiel/runs/<slug>/try-<n>/subs/<サブ>/reports/` の最新の `review-<m>.md` の medium・low 所見も扱う。サブは `node <plugin-root>/scripts/codiel-state.mjs subs --slug <slug>` で読む。一覧の各所見には、サブの slug を添える。起票の記録は、その所見のある `review-<m>.md` に追記する。PR へのコメントは、親 PR に行う。
+`mode` が `workflow` の run では、サブごとの `.codiel/runs/<slug>/try-<n>/subs/<サブ>/reports/` の `review-<数字>.md` のうち番号が最大のものの medium・low 所見も扱う。そのディレクトリを持たないサブは、飛ばす。親の所見と同じ箇所の同じ問題は、1件にまとめる。local モードでも同じに扱う。サブは `node <plugin-root>/scripts/codiel-state.mjs subs --slug <slug>` で読む。一覧の各所見には、サブの slug を添える。起票の記録は、その所見のある `review-<m>.md` に追記する。PR へのコメントは、親 PR に行う。
 
 ユーザーへの確認の前の `node <plugin-root>/scripts/codiel-state.mjs mark-ask triage --slug <slug> --kind confirm` と回答後の `node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>` は `orchestrating-runs` §2.4に従う。
 

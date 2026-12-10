@@ -8,4 +8,4 @@
    - どちらも無く `domains` が空のとき: 確認せずに領域ファイルへの取り込みを飛ばす(`## 目的`・`## 非スコープ` だけでは聞かない)。
 3. `domains` が空でなければその領域を取り込み先とし、`syncing-intents` に従って書き戻し・持続層への取り込み(古い記述の洗い出しの前に `failure-records.md` の写しを行う)・設計資料の更新を行う。`domains` が空のまま飛ばしたときは設計資料の更新だけを行い、飛ばした理由と `## 意図的な制約` の行の有無を `references/phase-finalize.md` の結果レポートへ引き継ぐ。
 
-`mode` が `workflow` の run では、手順1〜3の `domains` と `## 意図的な制約` を、親 intent と全サブ intent のそれぞれについて読む。領域を聞くときは、`domains` が空の intent をまとめて1回で聞き、決まった領域をその intent の `domains` に書く。
+`mode` が `workflow` の run では、手順1〜3の `domains` と `## 意図的な制約` を、親 intent と全サブ intent のそれぞれについて読む。領域を聞くのは、`domains` が空で `## 意図的な制約` に1行以上ある intent と、未写しの失敗の記録があり、どの intent の `domains` も空のときの親 intent である。1つの intent を1問にし、4問ごとに分けて続けて聞く。決まった領域は、その intent の `domains` に書く。

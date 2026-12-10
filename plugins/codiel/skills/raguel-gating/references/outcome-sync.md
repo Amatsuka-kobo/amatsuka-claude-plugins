@@ -17,7 +17,8 @@
 
 - 親の `evaluationId` の優先順は、`fix-loop` → `test-loop` → `workflow` である。
 - 手順3と手順4では、親の結末を記録する前に、サブの結末を記録する。`node <plugin-root>/scripts/codiel-state.mjs subs --slug <slug>` の各サブについて、`get --slug <slug> --sub <サブ>` の state から `evaluationId` を選び、親と同じ `outcome` で `mcp__plugin_codiel_raguel__record_outcome` を呼ぶ。優先順は `fix-loop` → `test-loop` → `implement` → `test-code` である。
-- state を持たないサブと、どのフェーズにも `evaluationId` が無いサブには、記録しない。
-- `record_outcome` が、同じ裁定が記録済みであることを理由に拒否したサブは、済んだものとして次へ進む。
+- `get --sub` が、state を持たないという理由で失敗したサブと、どのフェーズにも `evaluationId` が無いサブには、記録しない。
+- `record_outcome` が、同じ裁定が記録済みであることを理由に拒否したときは、サブでも親でも、済んだものとして次へ進む。親では、続けて `codiel-state record-outcome` を呼ぶ。
+- `get --sub` か `record_outcome` がほかの理由で失敗したサブは、同期の報告に slug と理由を挙げて、次へ進む。
 - `codiel-state record-outcome` は、親にだけ呼ぶ。
 - サブ PR が親ブランチにマージされた時点では、サブの結末を記録しない。

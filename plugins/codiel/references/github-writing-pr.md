@@ -8,4 +8,5 @@ github モードで PR を作るときに適用する(local モードの pr フ�
   - 変更を示す画像(`github-writing-images.md` に従う)
   - intent 文書へのリンク: `https://<remoteHost>/<repoSlug>/blob/<SHA>/<state.intent>`(`remoteHost` と `repoSlug` は環境判定の出力、`<SHA>` は本文作成直前の run ブランチの HEAD)
   - テスト結果(test-loop の最終 `test-run-<n>.md` のサマリ)
+  - サブ intent を持つ run(`state.mode` が `workflow`)では、サブの slug とサブ PR の URL の一覧と、`issue` を持つサブごとの `Closes #<N>`
   - `<!-- codiel:generated -->`
