@@ -155,7 +155,7 @@ function realpathOrResolve(p: string): string {
 }
 
 // git の共通ディレクトリの実体パス。git の管理外(または git が無い)なら null
-function gitCommonDir(dir: string): string | null {
+export function gitCommonDir(dir: string): string | null {
   try {
     const out = execFileSync(
       "git",
@@ -308,6 +308,117 @@ export function isAncestor(
     return true
   } catch {
     return false
+  }
+}
+
+// from..HEAD のコミットのうち、exclude から届かず、マージコミットでもないもの。git が失敗したら null
+export function ownCommitsSince(
+  dir: string,
+  from: string,
+  exclude: string
+): string[] | null {
+  try {
+    return execFileSync(
+      "git",
+      ["-C", dir, "rev-list", "--no-merges", `${from}..HEAD`, "--not", exclude],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    )
+      .split("\n")
+      .filter(Boolean)
+  } catch {
+    return null
+  }
+}
+
+// from と to の差分を、ファイルごとのモード・変更の前後の内容の ID・状態の並びで返す。
+// 2つの差分が同じ変更かどうかを比べるために使う。git が失敗したら null
+export function rawDiff(dir: string, from: string, to: string): string | null {
+  try {
+    return execFileSync(
+      "git",
+      [
+        "-C",
+        dir,
+        "diff",
+        "--raw",
+        "--no-abbrev",
+        "--no-renames",
+        // サブモジュールを無視する設定があっても、参照の差し替えを差分に出す
+        "--ignore-submodules=none",
+        "-z",
+        from,
+        to
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    )
+  } catch {
+    return null
+  }
+}
+
+// from..HEAD のマージコミットのうち、branchHead から届かないものを、親の一覧と合わせて返す。
+// git が失敗したら null
+export function mergesSince(
+  dir: string,
+  from: string,
+  branchHead: string
+): { commit: string; parents: string[] }[] | null {
+  try {
+    return execFileSync(
+      "git",
+      [
+        "-C",
+        dir,
+        "rev-list",
+        "--merges",
+        "--parents",
+        `${from}..HEAD`,
+        "--not",
+        branchHead
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    )
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [commit, ...parents] = line.split(" ")
+        return { commit, parents }
+      })
+  } catch {
+    return null
+  }
+}
+
+// ブランチの完全な名前(refs/heads/…)が指すコミット。タグやほかの ref と取り違えない。無ければ null
+export function gitBranchHead(dir: string, branch: string): string | null {
+  try {
+    return execFileSync(
+      "git",
+      [
+        "-C",
+        dir,
+        "rev-parse",
+        "--verify",
+        "-q",
+        `refs/heads/${branch}^{commit}`
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    ).trim()
+  } catch {
+    return null
+  }
+}
+
+// 今チェックアウトしているブランチの名前。detached か、git が失敗したら null
+export function gitCurrentBranch(dir: string): string | null {
+  try {
+    const out = execFileSync("git", ["-C", dir, "branch", "--show-current"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim()
+    return out === "" ? null : out
+  } catch {
+    return null
   }
 }
 
