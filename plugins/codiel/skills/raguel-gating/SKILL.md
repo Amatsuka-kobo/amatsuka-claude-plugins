@@ -17,7 +17,7 @@ description: Codiel の run で、オーケストレーターが各フェーズ�
    - test-code: 「実装の前なので、対象のテストが失敗するのは期待どおりである」(carry-over が非 `SKIPPED` の try では「引き継いだ実装で通る」を含む)旨を添える。
    - intent-sync(設計資料を渡すとき): 「設計資料はシステムの今の姿を種別ごとにまとめた持続層であり、この run の範囲の外の記述を含むのは期待どおりである」旨を添える。
 3. code 系フェーズでは評価前に成果物と E2E レポートをコミットしておく(追跡ファイルの未コミット変更で入力エラーが返ったら `references/uncommitted-changes.md` を読んで従う)。文書系フェーズは未コミット・未追跡のまま読まれる。
-4. 下の「フェーズ→ツール対応表」に従ってフェーズごとに evaluate ツールを呼ぶ。全呼び出しで `runId`・`phase`・`objective` は必須とし、`repoPath` は渡さない(テスト結果は `evaluate_code` の `testResults` に入れる)。
+4. 下の「フェーズ→ツール対応表」に従ってフェーズごとに evaluate ツールを呼ぶ。全呼び出しで `runId`・`phase`・`objective` は必須とし、`repoPath` は渡さない(テスト結果は `evaluate_code` の `testResults` に入れる)。作業の契約が `runId` と `repoPath` の値を指定するときは、その値を渡す。
    - 呼び出しがバックグラウンドへ移されたら `orchestrating-runs` §3 に従い `gate-<フェーズ>-<回>` で `wait-add` して完了通知を待つ(待つ間は呼び直さない)。
    - 入力エラー(`isError`)が返ったら入力を直して呼び直す。
    - 接続断・タイムアウトで失敗したら、`evaluationId` が未返却であることを確かめて1回だけ再試行する。それでも失敗したら(並列の test-spec・dev-plan では `references/parallel-gates.md` に従い片方の待ちが残る間は待ってから)`mark-ask <phase> --slug <slug> --kind confirm` の後に AskUserQuestion で「再試行」「時間を置いて続行」「中止」を聞く。「中止」は `orchestrating-runs` §2.4(`stop-cleanup.md`)で片付けて `stop --slug <slug> --reason raguel-unavailable` で止める。

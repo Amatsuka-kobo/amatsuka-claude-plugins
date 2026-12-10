@@ -1377,6 +1377,9 @@ function embedsPushOrPrOp(words: string[]): boolean {
   )
 }
 
+// パスやファイルの名前の形の語。コマンドの文字列は、空白・クォート・括弧・`$` などを含む
+const PATH_SHAPED_RE = /^[A-Za-z0-9_./:=@%+,-]*$/
+
 // push か PR の操作の字面
 const PUSH_OR_PR_TEXT_RE =
   /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b|\bgh\b[^\n;|&]*\bissue\b[^\n;|&]*\b(create|new)\b/
@@ -1551,10 +1554,13 @@ try {
           (c) =>
             hasRiskyGitGlobal(c.words) ||
             embedsPushOrPrOp(c.words) ||
-            // `bash -c '…'` のように、1 語の中にコマンドを書く形。git・gh・echo の引数
-            // (コミットメッセージや PR の題)は、実行されないので見ない
+            // `bash -c '…'`・`node -e '…'` のように、1 語の中にコマンドを書く形。
+            // コマンドの名前では絞らない。git・gh・echo の引数(コミットメッセージや PR の題)は
+            // 実行されないので見ない。パスやファイルの名前の形の語も見ない
             (!["git", "gh", "echo"].includes(c.words[0]) &&
-              c.words.some((w) => PUSH_OR_PR_TEXT_RE.test(w)))
+              c.words.some(
+                (w) => !PATH_SHAPED_RE.test(w) && PUSH_OR_PR_TEXT_RE.test(w)
+              ))
         ) ||
         // 読めない行は、字面で見分ける。ヒアドキュメントの本文は除く
         (strict === null && PUSH_OR_PR_TEXT_RE.test(withoutInertBodies(cmd))))
