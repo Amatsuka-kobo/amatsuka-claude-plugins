@@ -21,7 +21,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 0. active run の確認
 
-聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
+聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。引数に `--workflow` があるときと、入口の intent の frontmatter に `parent` があるときは、再開へ移る前に `references/workflow-intents.md` の「入口の判定」を読む。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
 
 ## 1. 前提確認とベースブランチの最新化
 
@@ -37,6 +37,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 2. 入口の分岐
 
+- 引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の最新の try の `mode` が `workflow` のときは、先に `references/workflow-intents.md` を読んで従う。
 - 引数が Issue 番号または intent パス(`intent: v1` を含む)のときは `references/entry-branches.md` を読んで従い、省略時は「何を達成したいか」から聞く。
 - §0 の `check-intent-env` 出力の `existingIntents` のタイトル一覧と今回の TOBE を照らし、意味が重なる既存 intent があれば既存更新か新規作成かをユーザーに確認する。
 
