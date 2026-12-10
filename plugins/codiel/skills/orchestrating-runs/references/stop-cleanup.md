@@ -12,3 +12,5 @@ run を止めるとき(人が中止を選んだとき、`intent-updated` で止�
 5. 止めた理由によらず、完了報告に次の2つを一覧する(該当が無ければそれぞれ「なし」と書く)。
    - 同じ slug の全 try の `reports/failure-records.md` のうち未写しのエントリ(`references/failure-records.md` の「手元の記録」の定義): タイトルと手元の記録のパス
    - 同じ slug の全 try の `reports/fix-decisions.md` の行: intent へ未反映の修正判断の一覧
+
+`mode` が `workflow` の run を止めた後に、親 intent の `status` を書き換えるときは、全サブ intent にも同じ値を書く。

@@ -10,3 +10,14 @@
 4. `incident`(PROCEED した変更で実害が出た場合)は自動検知せず、人が明示的に申告したときだけ、`mcp__plugin_codiel_raguel__record_outcome`(`outcome: "incident"`、`evaluationId` は下の優先順)と `node <plugin-root>/scripts/codiel-state.mjs record-outcome --slug <slug> --outcome incident` を記録する。記録前に `<plugin-root>/skills/orchestrating-runs/references/failure-records.md` を読み、`codiel-state get --slug <slug>` の `statePath` と同じディレクトリの `reports/failure-records.md` に `- 由来: incident`(`写し先` なし)の失敗の記録を追記して同期報告に一覧する。
 
 `evaluationId` は最後にコードを評価したフェーズの値を次の優先順で選ぶ: `state.phases["fix-loop"].evaluationId` → `state.phases["test-loop"].evaluationId` → `state.phases["implement"].evaluationId` → `state.phases["test-code"].evaluationId`(`version === 1` には `test-code` は無い)。
+
+## サブ intent を持つ run
+
+`state.mode` が `workflow` の run では、次のとおり変える。
+
+- 親の `evaluationId` の優先順は、`fix-loop` → `test-loop` → `workflow` である。
+- 手順3と手順4では、親の結末を記録する前に、サブの結末を記録する。`node <plugin-root>/scripts/codiel-state.mjs subs --slug <slug>` の各サブについて、`get --slug <slug> --sub <サブ>` の state から `evaluationId` を選び、親と同じ `outcome` で `mcp__plugin_codiel_raguel__record_outcome` を呼ぶ。優先順は `fix-loop` → `test-loop` → `implement` → `test-code` である。
+- state を持たないサブと、どのフェーズにも `evaluationId` が無いサブには、記録しない。
+- `record_outcome` が、同じ裁定が記録済みであることを理由に拒否したサブは、済んだものとして次へ進む。
+- `codiel-state record-outcome` は、親にだけ呼ぶ。
+- サブ PR が親ブランチにマージされた時点では、サブの結末を記録しない。

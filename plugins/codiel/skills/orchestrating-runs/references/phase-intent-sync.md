@@ -7,3 +7,5 @@
    - `## 意図的な制約` に1行以上ある(「なし」でない)か、未写しの失敗の記録(incident を含む)があるとき: `mark-ask intent-sync --slug <slug> --kind confirm` の後に制約行・未写し記録のタイトル・`domains` が空であることを示し、AskUserQuestion で領域名を聞く(候補はドメインマップのキー、読めなければ TOBE と現状調査から作った英小文字ケバブケース2〜3個とし、複数選択と候補外の回答を受ける)。領域が決まったら intent の frontmatter `domains` に1行のフロー形式で書いて `resume` し(この変更も intent-sync のコミットに含める)、決めないと答えたら `domains` を空のまま `resume` して領域ファイルへの取り込みを飛ばす。
    - どちらも無く `domains` が空のとき: 確認せずに領域ファイルへの取り込みを飛ばす(`## 目的`・`## 非スコープ` だけでは聞かない)。
 3. `domains` が空でなければその領域を取り込み先とし、`syncing-intents` に従って書き戻し・持続層への取り込み(古い記述の洗い出しの前に `failure-records.md` の写しを行う)・設計資料の更新を行う。`domains` が空のまま飛ばしたときは設計資料の更新だけを行い、飛ばした理由と `## 意図的な制約` の行の有無を `references/phase-finalize.md` の結果レポートへ引き継ぐ。
+
+`mode` が `workflow` の run では、手順1〜3の `domains` と `## 意図的な制約` を、親 intent と全サブ intent のそれぞれについて読む。領域を聞くときは、`domains` が空の intent をまとめて1回で聞き、決まった領域をその intent の `domains` に書く。

@@ -11,6 +11,7 @@ run の中で下表の条件に1回当たるごとに失敗の記録を1件書�
 ## 手元の記録
 
 - `.codiel/runs/<slug>/try-<n>/reports/failure-records.md`(無ければ先頭行 `# 失敗の記録(<slug> try-<n>)` で新規作成。コミットしない)に追記する。incident では対象 run の `codiel-state get --slug <slug>` が返す `statePath` と同じディレクトリの `reports/failure-records.md` に追記し(`get --active` は終端 run を返さないため使わない)、末尾に `- 由来: incident` を付け `- 写し先:` は付けない。
+- `mode` が `workflow` の run では、`.codiel/runs/<slug>/try-<n>/subs/<サブ>/reports/failure-records.md` も、同じ slug の `reports/failure-records.md` として集めて写す。
 - エントリの書式は `<plugin-root>/references/intent-format.md` の「失敗の記録」に従う(`### <タイトル>` から次の見出しまで)。見出しと `mistake` の両方が一致する既存エントリが手元の記録にあれば追加せず、既存エントリは `- 写し先:` の追加・更新以外で書き換えない(旧 `reports/gotcha-candidates.md` は扱わない)。
 - 以下のどちらかに当たるエントリを「未写し」とする(`写さない(<理由>)` は人が選んだ印として保ち、集め直さない)。
   - `- 写し先:` の行が無い。

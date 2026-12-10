@@ -24,3 +24,12 @@ triage を終えて finalize を始める前に読む(`start-phase` は呼ばな
     ```
     node <plugin-root>/scripts/codiel-state.mjs finalize --slug <slug>
     ```
+
+## サブ intent を持つ run
+
+`mode` が `workflow` の run では、次のとおり変える。サブは `codiel-state subs --slug <slug>` で読む。
+
+- 手順1と手順2の原文は、親 intent の原文と、原文を持つサブ intent の原文である。原文のセクションが `<!-- codiel:see-parent -->` だけのサブ intent は、原文を持たない。派生文には、全サブ intent の派生文と、サブの `design.md` を含める。
+- 手順3の `status` は、親 intent と全サブ intent に同じ値を書く。
+- 手順4の `reports/fix-decisions.md` には、`.codiel/runs/<slug>/try-<n>/subs/<サブ>/reports/fix-decisions.md` を含める。サブの論点は、そのサブ intent の `## 合意済み事項` と `## 変更履歴` に書く。
+- 手順8では、`subs` の出力に `worktree` があるサブの worktree と、残っているサブのブランチも削除する。
