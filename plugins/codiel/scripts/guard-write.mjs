@@ -33,6 +33,32 @@ function emit(decision, reason) {
 function pass() {
   process.exit(0);
 }
+function realOrAncestor(p) {
+  let cur = path.resolve(p);
+  const rest = [];
+  for (; ; ) {
+    try {
+      return path.join(fs.realpathSync(cur), ...rest);
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return path.resolve(p);
+      rest.unshift(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+function subForPath(state, mainRoot, abs) {
+  if (state.mode !== "workflow") return null;
+  const target = realOrAncestor(abs);
+  for (const sub of state.subs ?? []) {
+    if (sub.merged || !sub.worktree) continue;
+    const wt = realOrAncestor(path.join(mainRoot, sub.worktree));
+    const rel = path.relative(wt, target);
+    if (rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+      return sub;
+  }
+  return null;
+}
 function resolvePhysicalPath(base, p) {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`;
   let cur = path.parse(path.resolve(base)).root;
@@ -643,6 +669,18 @@ function configDir(cfg, key, fallback) {
 function normalizeRel(p) {
   return path3.posix.normalize(p.replaceAll("\\", "/")).replace(/\/+$/, "");
 }
+function subDir(parent, sub) {
+  return path3.join(path3.dirname(parent.statePath), "subs", sub);
+}
+function readSubState(parent, sub) {
+  const st = readState(path3.join(subDir(parent, sub), "state.json"));
+  st.integration = parent.state.integration;
+  st.imageUpload = parent.state.imageUpload;
+  st.knowledgeTarget = parent.state.knowledgeTarget;
+  if (parent.state.domainMode) st.domainMode = parent.state.domainMode;
+  else delete st.domainMode;
+  return st;
+}
 
 // src/hooks/guard-write.ts
 var DOC_PHASES = /* @__PURE__ */ new Set([
@@ -682,6 +720,24 @@ function toDomainMap(value) {
   const map = /* @__PURE__ */ Object.create(null);
   for (const [name, globs] of Object.entries(value)) map[name] = globs;
   return map;
+}
+function hasDanglingLink(abs) {
+  let cur = abs;
+  for (; ; ) {
+    try {
+      if (!fs4.lstatSync(cur).isSymbolicLink()) return false;
+      try {
+        fs4.realpathSync(cur);
+        return false;
+      } catch {
+        return true;
+      }
+    } catch {
+      const parent = path4.dirname(cur);
+      if (parent === cur) return false;
+      cur = parent;
+    }
+  }
 }
 function realpathOrAncestor(abs) {
   let dir = abs;
@@ -764,6 +820,22 @@ function worktreeElements(st, wtRel) {
         hits.push({ label: `${name}[${id}]`, step });
   return hits;
 }
+function intentParent(abs, content) {
+  let text = "";
+  try {
+    text = fs4.readFileSync(abs, "utf8");
+  } catch {
+    text = typeof content === "string" ? content : "";
+  }
+  const lines = text.split(/\r?\n/);
+  if (lines[0]?.trim() !== "---") return null;
+  for (const line of lines.slice(1)) {
+    if (line.trim() === "---") break;
+    const m = /^parent:\s*(.+?)\s*$/.exec(line);
+    if (m) return m[1].replace(/^(['"])(.*)\1$/, "$2");
+  }
+  return null;
+}
 var CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i;
 function isUnder(p, dir) {
   const rel = path4.relative(dir, p);
@@ -821,8 +893,34 @@ try {
         `run \u306E\u9593(active\u30FBawaiting_human)\u306F Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${target})\u3092\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F run \u3092\u6B62\u3081\u308B\u304B\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
   }
-  if (run?.state.status !== "active") pass();
-  const phase = run.state.phase;
+  if (!run) pass();
+  const sub = subForPath(run.state, mainRoot, abs);
+  if (run.state.status !== "active" && !sub) pass();
+  let st = run.state;
+  if (sub) {
+    try {
+      st = readSubState(
+        { tryN: run.state.try, statePath: run.statePath, state: run.state },
+        sub.slug
+      );
+    } catch (e) {
+      emit(
+        "ask",
+        `\u30B5\u30D6 intent ${sub.slug} \u306E state \u3092\u8AAD\u3081\u306A\u3044\u305F\u3081\u3001\u66F8\u304D\u8FBC\u307F\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(${e.message})`
+      );
+    }
+    if (typeof st !== "object" || st === null || typeof st.phases !== "object" || st.phases === null || st.phase !== null && typeof st.phases[st.phase] !== "object")
+      emit(
+        "ask",
+        `\u30B5\u30D6 intent ${sub.slug} \u306E state \u306E\u5F62\u304C\u6B20\u3051\u3066\u3044\u308B\u305F\u3081\u3001\u66F8\u304D\u8FBC\u307F\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093`
+      );
+    if (st.status !== "active")
+      emit(
+        "ask",
+        `\u30B5\u30D6 intent ${sub.slug} \u306F\u9032\u884C\u4E2D\u3067\u306F\u3042\u308A\u307E\u305B\u3093(status: ${st.status})\u3002worktree \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3001\u4EBA\u306E\u5224\u65AD\u306E\u5F8C\u306B\u518D\u958B\u3057\u3066\u304B\u3089\u884C\u3044\u307E\u3059`
+      );
+  }
+  const phase = st.phase;
   const repoRoot = findRepoRoot(mainRoot);
   const mainReal = realpathOrAncestor(mainRoot);
   const absReal = realpathOrAncestor(abs);
@@ -830,7 +928,41 @@ try {
   const worktreeRoot = wt ? path4.join(mainReal, wt[1]) : null;
   const codielRel = wt ? wt[2] ?? "" : toPosix(path4.relative(mainRoot, abs));
   const repoRel = wt ? wt[2] ?? "" : toPosix(path4.relative(repoRoot, absReal));
-  if (run.state.intent === repoRel) pass();
+  if (sub && phase === null)
+    emit(
+      "ask",
+      `\u30B5\u30D6 intent ${sub.slug} \u306F\u3001\u307E\u3060\u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\u3002worktree \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3001start-phase \u306E\u5F8C\u306B\u884C\u3044\u307E\u3059`
+    );
+  if (run.state.mode === "workflow") {
+    if (/(^|[\\/])\.\.([\\/]|$)/.test(filePath))
+      emit(
+        "ask",
+        `${filePath} \u306F .. \u3092\u542B\u307F\u307E\u3059\u3002\u66F8\u304D\u8FBC\u307F\u5148\u3092\u5224\u5B9A\u3067\u304D\u306A\u3044\u306E\u3067\u3001.. \u306E\u7121\u3044\u30D1\u30B9\u3067\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`
+      );
+    if (hasDanglingLink(abs))
+      emit(
+        "ask",
+        `${toPosix(path4.relative(mainRoot, abs))} \u306F\u3001\u6307\u3059\u5148\u306E\u7121\u3044 symlink \u3092\u901A\u308A\u307E\u3059\u3002\u66F8\u304D\u8FBC\u307F\u5148\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093`
+      );
+    const logical = WORKTREE_REL_RE.exec(toPosix(path4.relative(mainRoot, abs)));
+    if (logical && (!wt || wt[1] !== logical[1]))
+      emit(
+        "ask",
+        `${toPosix(path4.relative(mainRoot, abs))} \u306F\u3001symlink \u3092\u901A\u3057\u3066 worktree \u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059`
+      );
+  }
+  if (!sub && run.state.intent === repoRel) pass();
+  if (run.state.mode === "workflow") {
+    if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass();
+    if (!sub && (run.state.phase === "intent" || run.state.phase === "discuss") && /^docs\/intents\/[^/]+\.md$/.test(repoRel) && intentParent(abs, input.tool_input?.content) === run.state.runId)
+      pass();
+    const realRel = toPosix(path4.relative(mainReal, absReal));
+    if (!sub && (wt !== null || !realRel.startsWith(".codiel/")) && realRel !== ".." && !realRel.startsWith("../") && !path4.isAbsolute(realRel) && (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-")))
+      emit(
+        "ask",
+        `Workflow \u306E\u5B9F\u884C\u4E2D(\u5F85\u3061: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})\u306B\u3001\u9032\u884C\u4E2D\u306E\u30B5\u30D6 intent \u306E worktree \u306E\u5916\u306E ${realRel} \u3078\u66F8\u304D\u8FBC\u3082\u3046\u3068\u3057\u3066\u3044\u307E\u3059`
+      );
+  }
   let config = null;
   let configError = "";
   try {
@@ -847,7 +979,7 @@ try {
   }
   if (INTENT_DOMAIN_RE.test(repoRel)) {
     if (phase === "intent-sync") pass();
-    if (run.state.phases.triage?.status === "passed") pass();
+    if (st.phases.triage?.status === "passed" && !sub) pass();
     emit(
       "ask",
       `\u6301\u7D9A\u5C64(${repoRel})\u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F intent-sync \u30D5\u30A7\u30FC\u30BA\u306E\u62C5\u5F53\u3067\u3059(\u73FE\u5728\u306E\u30D5\u30A7\u30FC\u30BA: ${phase})`
@@ -878,8 +1010,11 @@ try {
           `.codiel/config.json \u304C\u4E0D\u6B63\u306A\u305F\u3081\u3001${phase} \u4E2D\u306E\u66F8\u304D\u8FBC\u307F\u304C\u30C6\u30B9\u30C8\u306E\u4FDD\u8B77\u306B\u5F53\u305F\u308B\u304B\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(${configError})`
         );
       const testsDir = config.testsDir;
-      const testEdit = phase === "fix-loop" && run.state.testEdit === true;
-      if (!testEdit && (underDir(repoRel, testsDir) && /(^|\/)(spec|cases)\.md$/.test(repoRel) || recordedTests(path4.join(repoRoot, testsDir)).has(repoRel)))
+      const testEdit = phase === "fix-loop" && st.testEdit === true;
+      if (!testEdit && (underDir(repoRel, testsDir) && /(^|\/)(spec|cases)\.md$/.test(repoRel) || // サブの test-code が記録したテストは、マージの前はサブの worktree にしか無い
+      recordedTests(
+        path4.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)
+      ).has(repoRel)))
         emit(
           "ask",
           `\u30C6\u30B9\u30C8(${repoRel})\u306E\u5909\u66F4\u306F test-spec \u3068 test-code \u30D5\u30A7\u30FC\u30BA\u306E\u62C5\u5F53\u3067\u3059(${phase} \u4E2D\u306E\u5909\u66F4\u306F\u6539\u7AC4\u306E\u7591\u3044)`
@@ -895,8 +1030,8 @@ try {
         "ask",
         `run \u306E\u6587\u66F8(${repoRel})\u306F\u6587\u66F8\u30D5\u30A7\u30FC\u30BA\u3067\u66F8\u304D\u307E\u3059(${phase} \u4E2D\u306E\u5909\u66F4\u306F\u60F3\u5B9A\u5916)`
       );
-    let domain = run.state.domain;
-    if (worktreeRoot) {
+    let domain = st.domain;
+    if (worktreeRoot && !sub) {
       const wtRel = normalizeRel2(path4.relative(repoRoot, worktreeRoot));
       const hits = worktreeElements(run.state, wtRel);
       if (hits.length >= 2)

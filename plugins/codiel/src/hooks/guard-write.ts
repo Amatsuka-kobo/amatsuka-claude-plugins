@@ -5,6 +5,7 @@ import {
   findActiveRun,
   type RunState,
   readCodielConfig,
+  readSubState,
   type StepState
 } from "../codiel-state.js"
 import { resolveRaguelStore } from "../raguel-records.js"
@@ -17,7 +18,8 @@ import {
   pass,
   readDomainsResult,
   readStdin,
-  resolvePhysicalPath
+  resolvePhysicalPath,
+  subForPath
 } from "./lib.js"
 
 const DOC_PHASES = new Set<string | null>([
@@ -74,6 +76,26 @@ function toDomainMap(
   const map: Record<string, string[]> = Object.create(null)
   for (const [name, globs] of Object.entries(value)) map[name] = globs
   return map
+}
+
+// abs か、abs のまだ無い祖先のどれかが、指す先の無い symlink か
+function hasDanglingLink(abs: string): boolean {
+  let cur = abs
+  for (;;) {
+    try {
+      if (!fs.lstatSync(cur).isSymbolicLink()) return false
+      try {
+        fs.realpathSync(cur)
+        return false
+      } catch {
+        return true
+      }
+    } catch {
+      const parent = path.dirname(cur)
+      if (parent === cur) return false
+      cur = parent
+    }
+  }
 }
 
 // 実体パスへ解決する。**書き込み先とその親はまだ存在しないことがある**(新規作成)ため、
@@ -189,6 +211,25 @@ function worktreeElements(
       if (step.worktree && normalizeRel(step.worktree) === wtRel)
         hits.push({ label: `${name}[${id}]`, step })
   return hits
+}
+
+// intent 文書の frontmatter の parent(親 intent の slug)を読む。ファイルがあればその内容から、
+// 無ければ書き込む内容から読む。読めなければ null を返す
+function intentParent(abs: string, content: unknown): string | null {
+  let text = ""
+  try {
+    text = fs.readFileSync(abs, "utf8")
+  } catch {
+    text = typeof content === "string" ? content : ""
+  }
+  const lines = text.split(/\r?\n/)
+  if (lines[0]?.trim() !== "---") return null
+  for (const line of lines.slice(1)) {
+    if (line.trim() === "---") break
+    const m = /^parent:\s*(.+?)\s*$/.exec(line)
+    if (m) return m[1].replace(/^(['"])(.*)\1$/, "$2")
+  }
+  return null
 }
 
 // Raguel の設定と記録(Raguel 設計書 §6.13.4、所見 G8・R12)。守るのは次の 3 つである。
@@ -307,9 +348,46 @@ try {
         `run の間(active・awaiting_human)は Raguel の設定と記録(${target})を書き換えられません。ゲートの偽装を防ぐためです。変更するときは run を止めるか、利用者が自分で変更してください`
       )
   }
-  if (run?.state.status !== "active") pass()
-
-  const phase = run.state.phase
+  if (!run) pass()
+  // 書き込み先がサブ intent の worktree の中なら、そのサブの state で判定する。
+  // サブは、親 run の workflow フェーズの間に、design から fix-loop までを自分の state で進める。
+  // 親が人の判断を待つ間も、サブは並行して動くので、サブの worktree への書き込みは判定を続ける
+  const sub = subForPath(run.state, mainRoot, abs)
+  if (run.state.status !== "active" && !sub) pass()
+  let st: RunState = run.state
+  if (sub) {
+    try {
+      st = readSubState(
+        { tryN: run.state.try, statePath: run.statePath, state: run.state },
+        sub.slug
+      )
+    } catch (e) {
+      emit(
+        "ask",
+        `サブ intent ${sub.slug} の state を読めないため、書き込みを判定できません(${(e as Error).message})`
+      )
+    }
+    // state の形が欠けていると、フェーズの規則を当てられない
+    if (
+      typeof st !== "object" ||
+      st === null ||
+      typeof st.phases !== "object" ||
+      st.phases === null ||
+      (st.phase !== null && typeof st.phases[st.phase] !== "object")
+    )
+      emit(
+        "ask",
+        `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを判定できません`
+      )
+    // 進行中でないサブの worktree には、担当もオーケストレーターも書かない。
+    // 人の判断を待つ間に書き込みを通すと、テストの保護とドメインの境界が外れる
+    if (st.status !== "active")
+      emit(
+        "ask",
+        `サブ intent ${sub.slug} は進行中ではありません(status: ${st.status})。worktree への書き込みは、人の判断の後に再開してから行います`
+      )
+  }
+  const phase = st.phase
   // repoRoot は run の置き場(メインのルート)から解決する。git の子プロセスを起動するので、
   // active run があると分かってから求める。
   const repoRoot = findRepoRoot(mainRoot)
@@ -329,7 +407,68 @@ try {
   // §6.8 の判定順序: まず state.intent のファイルかを見る。当たればすべての
   // フェーズで通す(run 途中の原文追記、review/finalize での派生文の反映)。
   // 比べるのは repoRoot 相対のパスとの完全一致である(§6.8)。
-  if (run.state.intent === repoRel) pass()
+  // フェーズを始める前のサブは、worktree に何も書かない
+  if (sub && phase === null)
+    emit(
+      "ask",
+      `サブ intent ${sub.slug} は、まだフェーズを始めていません。worktree への書き込みは、start-phase の後に行います`
+    )
+  if (run.state.mode === "workflow") {
+    // symlink の後ろの `..` は、字句で畳んだパスと、OS がたどる実体のパスが食い違う
+    if (/(^|[\\/])\.\.([\\/]|$)/.test(filePath as string))
+      emit(
+        "ask",
+        `${filePath} は .. を含みます。書き込み先を判定できないので、.. の無いパスで書いてください`
+      )
+    // 指す先がまだ無い symlink は、実体のパスを求められない。書き込むと、指す先にファイルができる
+    if (hasDanglingLink(abs))
+      emit(
+        "ask",
+        `${toPosix(path.relative(mainRoot, abs))} は、指す先の無い symlink を通ります。書き込み先を判定できません`
+      )
+    // 字句のパスは worktree の下なのに、実体が worktree の外を指す書き込みは、
+    // symlink で worktree の外へ抜けている
+    const logical = WORKTREE_REL_RE.exec(toPosix(path.relative(mainRoot, abs)))
+    if (logical && (!wt || wt[1] !== logical[1]))
+      emit(
+        "ask",
+        `${toPosix(path.relative(mainRoot, abs))} は、symlink を通して worktree の外を指しています`
+      )
+  }
+  // サブの worktree の中の同じパスは、親の intent 文書ではない
+  if (!sub && run.state.intent === repoRel) pass()
+  // Workflow モードでは、サブ intent の文書も同じに扱う。workflow フェーズでの status の更新と、
+  // review・fix-loop での書き戻しを通す。登録の前(discuss まで)のサブ intent は、
+  // frontmatter の parent が run の slug と一致することで見分ける
+  if (run.state.mode === "workflow") {
+    if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass()
+    // 判定の材料が書き込む内容なので、サブ intent を書くフェーズ(親の intent と discuss)に限る。
+    // 置き場は、大文字小文字を区別して照らす
+    if (
+      !sub &&
+      (run.state.phase === "intent" || run.state.phase === "discuss") &&
+      /^docs\/intents\/[^/]+\.md$/.test(repoRel) &&
+      intentParent(abs, input.tool_input?.content) === run.state.runId
+    )
+      pass()
+    // Workflow の実行中は、サブの担当が worktree の外を誤って書き換えないよう、
+    // メインの作業ツリーの .codiel/ の外への書き込みを人に確かめる
+    // メインの作業ツリーの外(一時ディレクトリなど)は対象にしない。symlink の別名で
+    // 判定がずれないよう、実体のパスどうしで比べる
+    const realRel = toPosix(path.relative(mainReal, absReal))
+    if (
+      !sub &&
+      (wt !== null || !realRel.startsWith(".codiel/")) &&
+      realRel !== ".." &&
+      !realRel.startsWith("../") &&
+      !path.isAbsolute(realRel) &&
+      (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-"))
+    )
+      emit(
+        "ask",
+        `Workflow の実行中(待ち: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})に、進行中のサブ intent の worktree の外の ${realRel} へ書き込もうとしています`
+      )
+  }
 
   // testsDir と runsDir(設計書 §6.13.4)。不正な設定では null にし、それに頼る規則だけを外すか、
   // コード系フェーズでは ask にする(フェイルクローズド)。
@@ -355,7 +494,7 @@ try {
     // finalize の作業中(triage が passed で、finalize がまだ status を awaiting_outcome にしていない間)は、
     // 最後の intent-sync より後に出た失敗の記録を持続層へ写す。finalize は start-phase を呼ばないので、
     // この間の phase は triage のままである。
-    if (run.state.phases.triage?.status === "passed") pass()
+    if (st.phases.triage?.status === "passed" && !sub) pass()
     emit(
       "ask",
       `持続層(${repoRel})への書き込みは intent-sync フェーズの担当です(現在のフェーズ: ${phase})`
@@ -398,12 +537,15 @@ try {
           `.codiel/config.json が不正なため、${phase} 中の書き込みがテストの保護に当たるか判定できません(${configError})`
         )
       const testsDir = config.testsDir
-      const testEdit = phase === "fix-loop" && run.state.testEdit === true
+      const testEdit = phase === "fix-loop" && st.testEdit === true
       if (
         !testEdit &&
         ((underDir(repoRel, testsDir) &&
           /(^|\/)(spec|cases)\.md$/.test(repoRel)) ||
-          recordedTests(path.join(repoRoot, testsDir)).has(repoRel))
+          // サブの test-code が記録したテストは、マージの前はサブの worktree にしか無い
+          recordedTests(
+            path.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)
+          ).has(repoRel))
       )
         emit(
           "ask",
@@ -443,8 +585,9 @@ try {
     //
     // worktree の中への書き込みでは、state.domain(1 値しか持てない)を使わず、worktree の
     // 記録がこの worktree と一致する要素の domain を使う(設計書 §6.6.6・§6.8 の (c))。
-    let domain = run.state.domain
-    if (worktreeRoot) {
+    let domain = st.domain
+    // サブの worktree への書き込みには、サブの state の domain を当てる
+    if (worktreeRoot && !sub) {
       const wtRel = normalizeRel(path.relative(repoRoot, worktreeRoot))
       const hits = worktreeElements(run.state, wtRel)
       // worktree のパスは run の中で一意のはず(設計書 §6.6.3)。崩れたときの安全網である。

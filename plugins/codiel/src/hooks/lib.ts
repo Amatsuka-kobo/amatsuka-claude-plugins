@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import type { RunState } from "../codiel-state.js"
+import type { RunState, SubEntry } from "../codiel-state.js"
 
 export interface HookInput {
   session_id?: string
@@ -38,6 +38,48 @@ export function emit(decision: "deny" | "ask", reason: string): never {
 // 自動実行になってしまうため、素通しでは何も出力せずに終了する。
 export function pass(): never {
   process.exit(0)
+}
+
+// 存在する最も近い祖先までを実体のパスにし、残りのセグメントを付け直す。
+// まだ無いファイルへの書き込みでも、symlink 越しのパスを worktree の実体のパスと比べられる
+function realOrAncestor(p: string): string {
+  let cur = path.resolve(p)
+  const rest: string[] = []
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(cur), ...rest)
+    } catch {
+      const parent = path.dirname(cur)
+      if (parent === cur) return path.resolve(p)
+      rest.unshift(path.basename(cur))
+      cur = parent
+    }
+  }
+}
+
+// abs が、進みの表に記録したサブ intent の worktree の中か。中なら、そのサブを返す。
+// 見分けるのは worktree の記録との照合だけで、パスから slug を読み取らない。
+// マージ済みのサブは対象にしない。片付けた後の同じパスを、別の単位が使いうるためである
+export function subForPath(
+  state: RunState,
+  mainRoot: string,
+  abs: string
+): SubEntry | null {
+  if (state.mode !== "workflow") return null
+  const target = realOrAncestor(abs)
+  for (const sub of state.subs ?? []) {
+    if (sub.merged || !sub.worktree) continue
+    const wt = realOrAncestor(path.join(mainRoot, sub.worktree))
+    const rel = path.relative(wt, target)
+    if (
+      rel === "" ||
+      (rel !== ".." &&
+        !rel.startsWith(`..${path.sep}`) &&
+        !path.isAbsolute(rel))
+    )
+      return sub
+  }
+  return null
 }
 
 // Issue と PR の作成を許すフェーズの検査。guard-bash(gh)と guard-github-mcp(GitHub MCP)が

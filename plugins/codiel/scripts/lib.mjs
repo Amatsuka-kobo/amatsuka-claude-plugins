@@ -23,6 +23,32 @@ function emit(decision, reason) {
 function pass() {
   process.exit(0);
 }
+function realOrAncestor(p) {
+  let cur = path.resolve(p);
+  const rest = [];
+  for (; ; ) {
+    try {
+      return path.join(fs.realpathSync(cur), ...rest);
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return path.resolve(p);
+      rest.unshift(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+function subForPath(state, mainRoot, abs) {
+  if (state.mode !== "workflow") return null;
+  const target = realOrAncestor(abs);
+  for (const sub of state.subs ?? []) {
+    if (sub.merged || !sub.worktree) continue;
+    const wt = realOrAncestor(path.join(mainRoot, sub.worktree));
+    const rel = path.relative(wt, target);
+    if (rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+      return sub;
+  }
+  return null;
+}
 function ghPostPhaseProblem(kind, state) {
   const phase = state.phase;
   if (kind === "issue")
@@ -427,5 +453,6 @@ export {
   readDomainsResult,
   readStdin,
   resolveDocPaths,
-  resolvePhysicalPath
+  resolvePhysicalPath,
+  subForPath
 };
