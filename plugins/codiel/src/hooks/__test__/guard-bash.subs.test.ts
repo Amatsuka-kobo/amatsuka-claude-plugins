@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { expect, test } from "vitest"
 import { hook, MARKER } from "./helpers/guard-bash-fixtures.js"
@@ -668,4 +669,28 @@ test("1 語の中に push か PR の操作を書いたコマンド(bash -c な�
     "env -S 'gh pr new --title t'"
   ])
     expect(decisionOf(main, cmd), cmd).toBe("ask")
+})
+
+test("パスとファイルの名前に git と push の語が並ぶだけの行は止めない", () => {
+  const { main, wt } = subAtPr()
+  // worktree のパスに、git … push の並びを作る
+  const alias = path.join(
+    fs.mkdtempSync(path.join(os.tmpdir(), "gw-alias-")),
+    "git",
+    "web-push"
+  )
+  fs.mkdirSync(path.dirname(alias), { recursive: true })
+  fs.symlinkSync(wt, alias)
+  for (const cmd of [
+    `cd "${alias}" && node /plugin/scripts/codiel-state.mjs get --slug demo --sub sub-a`,
+    `cd "${alias}" && pnpm test 2>&1 | tail -20`,
+    `cd "${alias}" && git add -- src/a.ts`,
+    `cd "${wt}" && pnpm vitest run src/git/push.test.ts`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBeNull()
+  // 1 語の中にコマンドを書く形は、今までどおり人に確かめる
+  expect(
+    decisionOf(main, `cd "${wt}" && bash -c 'git push origin other'`)
+  ).toBe("ask")
+  expect(decisionOf(main, "xargs -I{} sh -c 'gh pr new --title t'")).toBe("ask")
 })
