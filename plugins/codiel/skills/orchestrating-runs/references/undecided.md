@@ -1,6 +1,6 @@
 # 作業者が決めずに返したときの手順
 
-委譲先が `result: undecided` または `result: declined` で返したとき、およびオーケストレーターが自分で作業していて `undecided` の場面に当たったときに読む。このやり直しは修正ループのラウンドに数えない。
+委譲先が `result: undecided` または `result: declined` で返したとき、およびオーケストレーターが自分で作業していて `undecided` の場面に当たったときに読む。このやり直しは修正ループのラウンドに数えない。Workflow の中のサブ intent の担当が `undecided` か `declined` を返したときは、この手順でなく `references/phase-workflow.md` の「人への確認」に従う。サブの state は `awaiting_human` でないので、`resume --sub` を呼ばない。
 
 ## 委譲した単位
 

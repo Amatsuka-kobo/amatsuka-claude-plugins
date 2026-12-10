@@ -104,7 +104,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [intent] | 本体(現状調査は読み取り単位): `capturing-intent` | ユーザー承認後に `pass-gate`(`evaluate_decision`) |
 | [carry-over] | 本体(所見修正は書く単位: `implementing` 修正モード): `references/phase-carry-over.md` | `pass-gate`(`evaluate_code`)。try-1 は `init` が `SKIPPED` にするため進めない |
 | [discuss] | 本体: `preparing-design-agendas` で `agenda.md` を作成後、`facilitating-design-discussions` で対話して `discussion.md` に記録 | `complete-phase`(ゲートなし) |
-| [workflow] | — | `init` が `SKIPPED` にするため進めない |
+| [workflow] | 本体(サブ intent ごとの作業は Workflow の中の担当): `references/phase-workflow.md` | `mode` が `workflow` の run だけで進める。全サブのマージの後に `pass-gate`(`evaluate_code`)を1回。ほかの run では `init` が `SKIPPED` にするため進めない |
 | [design] | 本体: `writing-design-docs` | `design.md` 執筆後、`evaluate_design` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、新しい画面の名前を確定してから `pass-gate`(`evaluate_design`) |
 | [test-spec] | 同定は本体、執筆は仕様のディレクトリごとの書く単位: `writing-test-specs`・`references/phase-test-spec.md` | `pass-gate`(`evaluate_plan`。dev-plan と独立) |
 | [dev-plan] | 本体: `writing-dev-plans`・`references/phase-test-spec.md` | `pass-gate`(`evaluate_plan`。test-spec と独立) |
@@ -134,6 +134,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | 手順ファイル | 読む時点 |
 | --- | --- |
 | `references/phase-carry-over.md` | `start-phase carry-over` の直後 |
+| `references/phase-workflow.md` | `mode` が `workflow` の run で、discuss を終えて `start-phase workflow` を呼ぶ前 |
 | `references/phase-test-spec.md` | `start-phase test-spec` の直後(dev-plan もこの手順で進める) |
 | `references/phase-test-code.md` | `start-phase test-code` の直後 |
 | `references/phase-implement.md` | `start-phase implement` の直後 |
