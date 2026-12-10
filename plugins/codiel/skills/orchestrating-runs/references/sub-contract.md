@@ -163,7 +163,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 1. `get` でサブの state を読む。
 2. pr が passed なら、何もせず `pr-created` で返す。`pr` には、state の PR の URL があれば入れる。
 3. state に `domain` が残っていれば `clear-domain` を、`testEdit` が残っていれば `clear-test-edit` を呼ぶ。
-4. passed でない最初のフェーズから続ける。依頼文の「止まったフェーズ」と「人の裁定か、示された判断」は、その補足として使う。
+4. passed でない最初のフェーズから続ける。依頼文の「止まったフェーズ」と「人の裁定か、示された判断」は、その補足として使う。「人の裁定か、示された判断」がファイルのパスなら、そのファイルを読む。
 5. passed のフェーズの文書が未コミットなら、最初にコミットする。
 6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`running`・`reviewing` の単位は単位の報告から続け、`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。そのときは `report.md` を書き直す。
 7. Raguel の所見への裁定を渡されたら、止まったフェーズの成果物を裁定に沿って直してから、評価し直す。
@@ -241,9 +241,10 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 | fix-loop が in_progress | 閉じる評価 → `pass-gate fix-loop` → `closed` | 修正 |
 | fix-loop が passed | `closed` | `closed` |
 
-- 落ちたテストの出力か、Raguel の所見への裁定を渡されたときは、件数が0件でも「1件以上」の列を選び、その内容に沿って直す。
+- 落ちたテストの出力か、Raguel の所見への裁定を渡されたときは、件数が0件でも「1件以上」の列を選び、その内容に沿って直す。渡された内容がファイルのパスなら、そのファイルを読む。
 - 閉じる評価の前に、`review-common.md` の「レビューの単位の前の準備」の手順1で、最新の `test-run-<回>.md` を使えるかを確かめる。使えなければ、回帰を実行し直す。NG が出たら「1件以上」の列へ移る。
 - `pass-gate fix-loop` に渡す最後の評価を、閉じる評価と呼ぶ。範囲は、fix-loop の `startHead` から今の HEAD までである。
+- 閉じる評価が ASK か STOP のときは、`ask.materials` を「閉じる評価」で書き始める。修正が返るごとの評価が ASK か STOP のときは、この語で書き始めない。
 - `closed` で返す前に、`integration` が `github` なら、`<ブランチ>` を push し、まだ投稿していない対応・反論・再主張の記録をサブ PR に投稿する。fix-loop が既に passed の行でも行う。
 
 ### 修正

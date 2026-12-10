@@ -8,14 +8,22 @@
 | --- | --- |
 | `<親>`・`<サブ>` | 親 intent とサブ intent の slug |
 | `<親ブランチ>` | `codiel/<親>` |
-| 進みの表 | `node <plugin-root>/scripts/codiel-state.mjs subs --slug <親>` の出力。サブごとに、記録した項目(`worktree`・`branch`・`base`・`raguelRunId`・`round`・`failures`・`delegation`・`ask`・`ruling`・`appliedWait`・`merged`)と、サブの state から導いた項目(`stage`・`ready`・`needsHuman`・`nextReset`・`prUrl`)を持つ |
+| 進みの表 | `node <plugin-root>/scripts/codiel-state.mjs subs --slug <親>` の出力。サブごとに、登録した項目(`slug`・`k`・`intent`・`issue`・`scale`・`depends`)、記録した項目(`worktree`・`branch`・`base`・`raguelRunId`・`round`・`failures`・`delegation`・`ask`・`ruling`・`appliedWait`・`merged`)、サブの state から導いた項目(`stage`・`ready`・`needsHuman`・`nextReset`・`prUrl`)を持つ |
 | `<wt>` | メインの作業ツリーの絶対パスに、進みの表の `worktree` をつないだ絶対パス |
 | `<サブのブランチ>` | 進みの表の `branch` |
 | `<PR>` | 進みの表の `prUrl` |
-| `<報告>` | `.codiel/runs/<親>/try-<n>/subs/<サブ>/reports` |
+| `<サブの置き場>` | `.codiel/runs/<親>/try-<n>/subs/<サブ>` |
+| `<報告>` | `<サブの置き場>/reports` |
 | `<待ち>` | `.codiel/runs/<親>/try-<n>/waits` |
+| `<owner>/<repo>` | `git remote get-url origin` の URL が示す、リポジトリの所有者と名前 |
 
 進みの表は、手順の前後で読み直す。書き換えは `sub-update --slug <親> --sub <サブ>` で行い、1件のサブへの書き換えは1回の呼び出しにまとめる。`--delegation` には、変えない役割の指定も含めた JSON の全体を渡す。
+
+`sub-update` の引数には、担当が返した文と人の答えを、そのまま入れない。
+
+- `--ask` の JSON の `question` には、問いを1文に要約して入れる。push と PR の操作のコマンドの文字と、一重引用符は含めない。`materials` には、戻り値の全文を書いた `<待ち>/workflow-<サイクル>-<回>.md` のパスを入れる。
+- 人の答えは、`<サブの置き場>/ruling.md` に書き、`--ruling` にそのパスを渡す。前の内容は置き換える。
+- `ruling` が `merge-test-` で始まるファイルを指すサブでは、人の答えをそのファイルの末尾に足し、`--ruling` を書かない。この `ruling` は、fix-loop が passed になるまで消さない。この決まりは、下の表の `--ruling ''` より優先する。
 
 ## Bash の書き方
 
@@ -29,7 +37,7 @@
 
 ## 始め方
 
-1. サブ intent の今の frontmatter を読み、進みの表に無いサブを、依存先から順に登録する。
+1. サブ intent の今の frontmatter(`scale`・`depends`・`issue`)を読み、進みの表に無いサブを、依存先から順に登録する。
    ```
    node <plugin-root>/scripts/codiel-state.mjs sub-add --slug <親> --sub <サブ> --intent <サブ intent の repoRoot 相対のパス> --scale <standard|light> [--issue <番号>] [--depends <a,b>]
    ```
@@ -40,20 +48,24 @@
 
 ## サイクル
 
-次の手順を、すべてのサブの `merged` が true になるまで繰り返す。
+次の手順を、すべてのサブの `merged` が true になるまで繰り返す。すべてのサブの `merged` が true になったら、「終わり方」へ進む。
 
-1. 「ブランチの作り直し」の途中のサブを、そのセクションの決まりで行い直す。`stage` が `broken` のサブは、「ブランチの作り直し」で design からやり直す。
-2. `ready` が true で `stage` が `implement` のサブを、実装の Workflow に回す。先に「worktree」を行う。
-3. 戻り値を扱う(「戻り値の扱い」「人への確認」)。
-4. `ready` が true で `stage` が `review-fix` のサブを、レビューと修正の Workflow に回し、戻り値を扱う。先に「レビューの準備」を行う。このサイクルで `stage` が進んだサブを含める。
-5. `ready` が true で `stage` が `merge` のサブを、1件ずつマージする(「マージ」)。
+1. 片付けと作り直しの残りを済ませる。
+   - `merged` が true で、worktree かローカルのブランチが残るサブは、「マージ」の手順7の片付けだけを行う。
+   - `<サブの置き場>/rebuild.md` が残るサブは、「ブランチの作り直し」の決まりで行い直す。
+   - `stage` が `broken` のサブは、「ブランチの作り直し」で design からやり直す。
+2. `needsHuman` のサブがあれば、「人への確認」を行う。
+3. `ready` が true で `stage` が `implement` のサブを、実装の Workflow に回す。先に「worktree」を行う。
+4. 戻り値を扱う(「戻り値の扱い」)。`needsHuman` のサブがあれば、「人への確認」を行う。
+5. `ready` が true で `stage` が `review-fix` のサブを、レビューと修正の Workflow に回す。先に「レビューの準備」を行う。このサイクルで `stage` が進んだサブを含める。戻り値は、手順4と同じに扱う。
+6. `ready` が true で `stage` が `merge` のサブを、1件ずつマージする(「マージ」)。
 
 - 止まったサブに依存しないサブは、次のサイクルで着手する。
 - 着手できるサブが無く、`needsHuman` のサブも無いのに未マージのサブが残るときは、`mark-ask workflow` で、残ったサブと依存先を示して「サブ intent の `depends` を直してから続ける」「中止」を聞く。
 
 ## worktree
 
-- 着手するサブに `worktree` の記録が無ければ、作って記録する。
+- 着手するサブに `worktree` の記録が無ければ、作って記録する。`<サブのブランチ>` が既にあるときは、`-b <サブのブランチ>` の代わりに、末尾の `<親ブランチ>` を `<サブのブランチ>` に替えて作る。
   ```
   git worktree add -b <サブのブランチ> .codiel/worktrees/<親>/<サブ> <親ブランチ>
   node <plugin-root>/scripts/codiel-state.mjs sub-update --slug <親> --sub <サブ> --worktree .codiel/worktrees/<親>/<サブ> --base <親ブランチの HEAD のコミットの ID>
@@ -72,7 +84,7 @@
    | `subs[]` の `slug`・`k`・`scale`・`branch`・`raguelRunId` | 進みの表の値 |
    | `subs[]` の `worktree` | `<wt>` |
    | `subs[]` の `intent` | メインの作業ツリーの絶対パスに、進みの表の `intent` をつないだ絶対パス |
-   | `subs[]` の `resumeFrom` | `get --slug <親> --sub <サブ>` の state で、passed でない最初のフェーズ。1つも passed でなければ入れない |
+   | `subs[]` の `resumeFrom` | `get --slug <親> --sub <サブ>` の state で、passed でない最初のフェーズ。state の `phase` が null のサブには入れない |
    | `subs[]` の `ruling`・`delegation` | 進みの表にあれば入れる |
    | `subs[]` の `round`・`perspectives` | レビューと修正の Workflow だけに入れる。`round` は進みの表の値、`perspectives` は「レビューの準備」の観点ファイル |
 2. 運用方針が返した指定は、進みの表の `delegation` に控える。
@@ -84,7 +96,7 @@
    ```
 6. 完了の通知を受けたら、次の操作より先に、戻り値を要約せずに `<待ち>/workflow-<サイクル>-<回>.md` に書き、`wait-done --slug <親> --id workflow-<サイクル>-<回>` を呼ぶ。
 
-- `<待ち>/workflow-*.md` のサイクルの番号を、数値として比べる。`<サイクル>` は、その最大の値に1を足した数である。サイクルの途中では、同じ番号を使う。`<回>` は、そのサイクルで起動した Workflow の通し番号である。
+- `<サイクル>` は、サイクルの手順1で1回だけ求める。`<待ち>/workflow-*.md` のサイクルの番号を数値として比べ、最大の値に1を足した数にする。`<回>` は、そのサイクルで起動した Workflow の通し番号である。
 - 待ちが残る間は、メインの作業ツリーの `.codiel/` の外に書き込まない。
 - 同じセッションの中で中断した Workflow は、起動の結果の Run ID を `resumeFromRunId` に渡して再開する。待ちは記録し直さない。`awaiting-human` を返したサブのやり直しには使わない。
 - Workflow の起動が失敗したときは、待ちを記録せず、1回だけ起動し直す。2回目も失敗したら、`mark-ask workflow` で、エラーを示して「起動し直す」「中止」を聞く。
@@ -106,74 +118,82 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 
 | 戻り値の `result` | 書き換え |
 | --- | --- |
-| `pr-created`・`gate-pending` | `--failures 0`。`role` が `sub` か `fix` なら `--ruling ''` も書く |
+| `pr-created`・`gate-pending` | `--failures 0`。`role` が `sub` か `fix` なら `--ruling ''` も書く。`gate-pending` の評価が ASK か STOP だったときは、`--ask '<JSON>'` も書く |
 | `awaiting-human`・`undecided`・`declined` | `--failures 0`、`--ask '<JSON>'`。`role` が `sub` か `fix` なら `--ruling ''` も書く |
 | `failed` で、`stage` が `-before.json` の値より進んでいるか、サブの state に `awaiting_human` のフェーズがある | 足す書き換えは無い |
 | `failed` で、上の行に当たらず、`failures` が 0 | `--failures 1`。次のサイクルで、止まったフェーズからやり直させる |
 | `failed` で、上の2行に当たらない | `--failures 2`、`--ask '<JSON>'` |
 
-- `--ask` の JSON は `{ kind, question, materials, role }` である。`awaiting-human` では、戻り値の `ask` の `kind`・`question`・`materials` を写す。`undecided`・`declined`・`failed` では、`kind` を戻り値の `result` に、`question` を戻り値の `reason` の問いの文に、`materials` を `reason` の全文にする。`role` は戻り値の `role` である。
-- `ruling` が `merge-test-` で始まるファイルを指すときは、fix-loop が passed になるまで消さない。
+- `--ask` の JSON は `{ kind, question, materials, role, closing }` である。`kind` は、`awaiting-human` では戻り値の `ask.kind` を、`undecided`・`declined`・`failed` では戻り値の `result` を入れる。`role` は戻り値の `role` である。`closing` は、戻り値の `ask.materials` が「閉じる評価」で始まるときだけ true にする。
 - レビューと修正の Workflow が `role: review` で返した `findings` は、`<報告>/review-pending-<round>.md` に書き、人への確認の材料にする。
 - 書き換えの後に、進みの表を読み直す。
 
 ### `gate-pending` の評価
 
-1. サブの state で、戻り値の `gate.phase` のフェーズが既に passed か `awaiting_human` なら、評価しない。
+`raguel-gating` が呼ぶ `mark-ask`・`resume`・`pass-gate` には、すべて `--slug <親> --sub <サブ>` を付ける。
+
+1. サブの state で、戻り値の `gate.phase` のフェーズが既に passed か `awaiting_human` なら、評価しない。passed のフェーズが fix-loop なら、手順3の `--round` の決まりを当てる。
 2. `raguel-gating` の手順4と「フェーズ→ツール対応表」に従い、戻り値の `gate` の引数で評価する。`runId` に進みの表の `raguelRunId` を、`repoPath` に `<wt>` を渡す。レビューと修正の Workflow が返した `gate-pending` では、fix-loop の `startHead` から今の HEAD までを評価する。
-3. `PROCEED` なら `pass-gate <フェーズ> --slug <親> --sub <サブ> --evaluation-id <ID> --verdict PROCEED` を呼ぶ。fix-loop を通したときは、戻り値の扱いで `--round` に戻り値の `round` に1を足した数を書く。
-4. `ASK` か `STOP` なら、`raguel-gating` の `references/ask-stop.md` の `mark-ask` を、`--slug <親> --sub <サブ>` で呼ぶ。
+3. `PROCEED` なら `pass-gate <フェーズ> --evaluation-id <ID> --verdict PROCEED` を呼ぶ。fix-loop を通したサブでは、戻り値の扱いの `sub-update` の `--round` に、戻り値の `round` に1を足した数を書く。
+4. `ASK` か `STOP` なら、`raguel-gating` の `references/ask-stop.md` の `mark-ask` を呼ぶ。戻り値の扱いの `--ask` の `kind` は、`ASK` なら `raguel-ask`、`judgeStatus` が `degraded` なら `raguel-degraded`、`STOP` なら `raguel-stop` にする。`closing` は、フェーズが fix-loop なら true にする。
+5. `STOP` の所見に `casefile/tampered` があるときは、人に聞かず、`ask-stop.md` の定めのとおり「中止」へ進む。
 
 ## 人への確認
 
-1. `needsHuman` のサブが1件でもあれば、`mark-ask workflow` の決まりで、親を人の判断待ちにする。
+1. `mark-ask workflow` の決まりで、親を人の判断待ちにする。
 2. サブごとに、次の表のとおり AskUserQuestion で聞く。問いは、進みの表の `ask` か、サブの state の `awaiting_human` のフェーズから組み立てる。`askKind` が `confirm` のフェーズは `<報告>/ask-<フェーズ>.md` を、`raguel` のフェーズは `evaluationId` の評価を読む。質問文には、サブの slug と問いの要約を入れる。
-3. 答えごとに、表の「続けるときに行うこと」を済ませ、最後に進みの表を1回の `sub-update` で書き換える。`--ask ''` は必ず書く。`--ruling` には、人が示した判断・名前・裁定だけを書く。
+3. 答えごとに、表の「続けるときに行うこと」を済ませ、最後に進みの表を1回の `sub-update` で書き換える。`--ask ''` は必ず書く。`--ruling` に書くのは、人が示した判断・名前・裁定だけである。サブを作り直したときは、作り直しの手順6がこの書き換えを兼ねる。
 4. 全員の答えを処理したら、`resume --slug <親>` を呼ぶ。
 
 | 聞く理由 | 選択肢 | 続けるときに行うこと |
 | --- | --- | --- |
-| `raguel-ask` | `raguel-gating` の ASK の選択肢 | 「このまま承認」は、`record_outcome` → `resume --slug <親> --sub <サブ>` → `pass-gate <フェーズ> --slug <親> --sub <サブ> --evaluation-id <ID> --verdict ASK --human-approved` の順に済ませる。「修正して再提出」は、`record_outcome` で差し戻しを記録してから `resume --sub` を呼び、裁定を `ruling` に書く |
-| `raguel-stop` | `raguel-gating` の STOP の選択肢と、「サブを作り直す」 | 「誤検知として続ける」は、上の行の「このまま承認」と同じ順に、`--verdict STOP` で済ませる。「サブを作り直す」は、「ブランチの作り直し」を implement から、`--human-approved` を付けて行う |
+| `raguel-ask` | `raguel-gating` の ASK の選択肢 | 「このまま承認」は、`record_outcome`(`ruling: "as-is"`)→ `resume --slug <親> --sub <サブ>` → `pass-gate <フェーズ> --slug <親> --sub <サブ> --evaluation-id <ID> --verdict ASK --human-approved` の順に済ませる。「修正して再提出」は、`record_outcome` で差し戻しを記録してから `resume --sub` を呼び、裁定を `ruling` に書く |
+| `raguel-stop` | `raguel-gating` の STOP の選択肢と、「サブを作り直す」 | 「誤検知として続ける」は、`record_outcome`(`ruling: "false-positive"`)→ `resume --sub` → `pass-gate … --verdict STOP --human-approved` の順に済ませる。「サブを作り直す」は、「ブランチの作り直し」を `--human-approved` を付けて行う |
 | `raguel-degraded` | 「再評価」「そのまま承認」「止める」 | 「再評価」は `resume --sub` を呼ぶ。「そのまま承認」は、1行目の「このまま承認」と同じ順に済ませる。「止める」は「中止」に従う |
 | `screen-name` | 名前の候補と自由入力 | `resume --sub` を呼び、名前を `ruling` に書く |
 | `confirm` | 担当が返した問いの選択肢 | `resume --sub` を呼び、答えを `ruling` に書く |
 | `undecided`・`declined` | 「判断か対応を示して続ける」「委譲先を変えて続ける」「中止」。1つ目は、問いが返ったときだけ出す | `resume --sub` を呼ばない。示された判断を `ruling` に書くか、その役割の `delegation` を置き換える |
 | `failed` | 「再試行」「委譲先を変えて続ける」「中止」 | `--failures 0` を書く。委譲先を変えるときは、その役割の `delegation` を置き換える |
 
+- フェーズが fix-loop で、進みの表の `ask` の `closing` が true でないときは、承認しても `pass-gate` を呼ばない。`record_outcome` と `resume --sub` だけを済ませ、`ruling` を書かない。そのサブは、次のサイクルのレビューと修正で、同じラウンドのレビューからやり直す。
 - 「判断か対応を示して続ける」が選ばれたら、担当が返した問いと選択肢の材料で、2問目を聞く。
 - 「委譲先を変えて続ける」では、運用方針に従って、断ったか失敗した役割の指定だけを選び直す。人が指定を示したときは、それを使う。運用方針が指定を返さなければ、その役割の指定を外す。
-- 答えの処理の途中で止まった後に聞き直すときは、サブの state を先に読む。そのフェーズが `awaiting_human` でなければ、`record_outcome`・`resume --sub`・`pass-gate` のうち済んだものを飛ばし、残りと進みの表の書き換えだけを行う。
+- 答えの処理の途中で止まった後に聞き直すときは、サブの state を先に読む。そのフェーズが `awaiting_human` でなければ、`record_outcome`・`resume --sub`・`pass-gate` のうち済んだものを飛ばし、残りと進みの表の書き換えだけを行う。`record_outcome` が、同じ裁定が記録済みであることを理由に拒否したら、済んだものとして次へ進む。
 - `undecided` の理由が次のどれかのときは、表の選択肢の代わりに、次の選択肢で聞く。
 
 | 理由 | 選択肢 | 行うこと |
 | --- | --- | --- |
-| `pass-gate` が「Raguel の STOP が記録されています」で拒否された | 「サブを作り直す」「中止」 | 「ブランチの作り直し」を implement から、`--human-approved` を付けて行う |
+| `pass-gate` が「Raguel の STOP が記録されています」で拒否された | 「サブを作り直す」「中止」 | 「ブランチの作り直し」を `--human-approved` を付けて行う |
 | 記録済みのテストが壊れている・`cases.md` の誤り | 「サブを design から作り直す」「自分で直してから続ける」「中止」 | 作り直すときは、「ブランチの作り直し」で design からやり直し、直す内容を `ruling` に書く。自分で直すときは、人が直し終えてから続ける |
 | hook が確認か拒否を返した | 「判断か対応を示して続ける」「中止」 | 示された対応を `ruling` に書く |
 
 ## ブランチの作り直し
 
-サブを implement か design からやり直すときに、次の順で行う。
+サブを implement か design からやり直すときに、次の順で行う。やり直す位置の指定が無いときは、`get --slug <親> --sub <サブ>` の test-code が passed なら implement から、そうでなければ design からやり直す。
 
-1. 作り直しの記録を `<報告>/rebuild.md` に書く。書くのは、やり直す位置(implement か design)、進みの表の `nextReset`(以下 `m`)、今の `branch` と `base`、`get --slug <親> --sub <サブ>` の test-code の `passedHead`、`--human-approved` を付けるかである。
+1. 作り直しの記録を `<サブの置き場>/rebuild.md` に書く。書くのは、やり直す位置、進みの表の `nextReset`(以下 `m`)、今の `branch` と `base`、`--human-approved` を付けるかである。implement からやり直すときは、`get --slug <親> --sub <サブ>` の test-code の `passedHead` も書く。
 2. github モードで、`<PR>` が開いていれば、`gh pr close <PR>` で閉じる。
 3. サブの worktree があれば、`git worktree remove --force .codiel/worktrees/<親>/<サブ>` で消す。新しいブランチ `codiel/<親>--<サブ>-try-<n>-r<m>` が既にあれば、`git branch -D` で消す。
 4. 親ブランチの HEAD から、新しいブランチと worktree を同じパスに作る。
    ```
    git worktree add -b codiel/<親>--<サブ>-try-<n>-r<m> .codiel/worktrees/<親>/<サブ> <親ブランチ>
    ```
-5. implement からやり直すときだけ、記録した前の `branch` の `<base>..<test-code の passedHead>` のコミットを、新しい worktree で cherry-pick する。衝突したら `git -C <wt> cherry-pick --abort` で取り消し、`mark-ask workflow` で「design からやり直す」「中止」を聞く。design からやり直すときは、`rebuild.md` のやり直す位置を design に書き換え、手順3から行い直す。
-6. `sub-update --slug <親> --sub <サブ> --branch codiel/<親>--<サブ>-try-<n>-r<m> --base <親ブランチの HEAD のコミットの ID> --round 1 --failures 0` を呼ぶ。
+5. implement からやり直すときだけ、記録した前の `branch` の `<base>..<test-code の passedHead>` のコミットを、新しい worktree で cherry-pick する。衝突したら `git -C <wt> cherry-pick --abort` で取り消し、下の「design への切り替え」を行う。
+6. `sub-update --slug <親> --sub <サブ> --worktree .codiel/worktrees/<親>/<サブ> --branch codiel/<親>--<サブ>-try-<n>-r<m> --base <親ブランチの HEAD のコミットの ID> --round 1 --failures 0 --ask ''` を呼ぶ。人の答えを `ruling` に書くときは、同じ呼び出しに入れる。
 7. `sub-reset --slug <親> --sub <サブ> --from <implement|design>` を呼ぶ。`rebuild.md` に記録したときは、`--human-approved` を付ける。
-8. `<報告>/rebuild.md` を消す。
+8. 記録した前の `branch` を、ローカルは `git branch -D` で、github モードのリモートは `gh api repos/<owner>/<repo>/git/refs/heads/<前の branch> -X DELETE` で消す。既に無ければ、そのまま進む。最後に `<サブの置き場>/rebuild.md` を消す。
 
-- `<報告>/rebuild.md` が残るサブは、作り直しの途中である。サイクルの始めと、マージの前に調べ、残っていれば、記録した値で手順2から行い直す。
+- design への切り替えでは、`mark-ask workflow` で「design からやり直す」「中止」を聞く。やり直すときは、`rebuild.md` のやり直す位置を design に書き換え、手順3から行い直す。
+- 手順7の `sub-reset` が拒否したときは、理由で分ける。
+  - 積み直した変更が前の回と違うという理由なら、「design への切り替え」を行う。
+  - 人の裁定を待つフェーズか、裁定の無い STOP があるという理由なら、`mark-ask workflow` で「承認して作り直す」「中止」を聞く。承認されたら、`rebuild.md` に記録して、`--human-approved` を付けて呼び直す。
+  - そのほかの理由なら、同じ引数で1回だけ呼び直す。それでも拒否されたら、`mark-ask workflow` で、エラーを示して「design からやり直す」「中止」を聞く。
+- `<サブの置き場>/rebuild.md` が残るサブは、作り直しの途中である。進みの表の `nextReset` が記録した `m` より大きければ、手順8だけを行う。そうでなければ、記録した値で手順2から行い直す。
 - 人の判断待ちのフェーズか、裁定の無い STOP があるサブの作り直しは、人が作り直しを選んだときだけ行い、`--human-approved` を付ける。
 
 ## マージ
 
-`stage` が `merge` で、`<報告>/rebuild.md` の無いサブを、1件ずつ次の順で親ブランチへ入れる。
+`stage` が `merge` で、`<サブの置き場>/rebuild.md` の無いサブを、1件ずつ次の順で親ブランチへ入れる。
 
 1. github モードでは、メインの作業ツリーで `git fetch origin <親ブランチ>` と `git merge --ff-only origin/<親ブランチ>` を実行する。
 2. `git merge-base --is-ancestor <サブのブランチ> <親ブランチ>` が成功し、サブのブランチの HEAD が進みの表の `base` と違うときは、手順7へ進む。
@@ -182,8 +202,8 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 5. サブの worktree で、プロジェクトの test コマンドを実行する。
 6. 親ブランチへ入れる。
    - github モード: `git -C <wt> push -u origin <サブのブランチ>` の後、別の Bash の呼び出しで `gh pr merge <PR> --merge` を実行する。続けて、手順1を行い直す。
-   - local モード: メインの作業ツリーで `git merge --no-ff <サブのブランチ>` を実行する。
-7. `sub-update --slug <親> --sub <サブ> --merged` を呼ぶ。サブの worktree を `git worktree remove --force` で、ローカルのサブのブランチを `git branch -D` で消す。github モードでは、リモートのサブのブランチを `gh api repos/<owner>/<repo>/git/refs/heads/<サブのブランチ> -X DELETE` で消す。既に無ければ、そのまま進む。
+   - local モード: メインの作業ツリーで `git merge --no-ff --no-edit <サブのブランチ>` を実行する。
+7. `sub-update --slug <親> --sub <サブ> --merged` を呼んでから、片付ける。サブの worktree を `git worktree remove --force` で、ローカルのサブのブランチを `git branch -D` で消す。github モードでは、リモートのサブのブランチを `gh api repos/<owner>/<repo>/git/refs/heads/<サブのブランチ> -X DELETE` で消す。どれも、既に無ければそのまま進む。
 
 - 手順5でテストが落ちたら、出力を `<報告>/merge-test-<回>.md` に書き、`--ruling <そのパス>` を進みの表に書いてから、`sub-reset --slug <親> --sub <サブ> --from fix-loop` を呼ぶ。`<回>` は、既にある `merge-test-*.md` の数に1を足した数である。そのサブは、次のサイクルのレビューと修正に戻る。
 - 解消できないコンフリクトは、`git -C <wt> merge --abort` で取り消し、`mark-ask workflow` で「サブを親の新しい HEAD から implement でやり直す」「中止」を聞く。やり直すときは「ブランチの作り直し」を行う。
