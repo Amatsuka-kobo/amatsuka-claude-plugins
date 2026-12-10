@@ -40,7 +40,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 | オーケストレーター・本体・作業者・委譲先 | 自分 |
 | 本文の §0 が解く値(`testsDir`・`runsDir`・実行モード・ARCHITECTURE・ドメインマップ) | 「前提の値」 |
 | 本文の §2.1 のコミットの決まり | 文書のフェーズでは、ゲートを通した直後に、評価した文書だけをコミットする。test-spec と dev-plan は、両方のゲートを通した後にコミットする。コードのフェーズでは、単位ごとにコミットする |
-| 本文の §2.1 の pr フェーズの前の確認 | `start-phase pr` の前に `cd "<wt>" && git status --short` を確かめる。未コミットの run の成果物は自分でコミットする |
+| 本文の §2.1 の pr フェーズの前の確認 | test-loop の `evaluate_code` の前に `cd "<wt>" && git status --short` を確かめ、未コミットの run の成果物をコミットする。`start-phase pr` の前にも確かめ、未コミットのファイルが残っていたら、コミットせずに `undecided` で返す |
 | 本文の §4 のドメインの当て方 | 「前提の値」の `set-domain` の決まり |
 | 本文の §3 の作業の契約・読むスキルの言う「作業の契約」 | この契約を指す。この契約は、報告の記録、`codiel-state` の呼び出し、文書のコミットを作業に含める |
 | `brief.md` | 無い。`brief.md` が渡すとされる値は、自分で読んで解く |
@@ -48,7 +48,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 手順ファイルと読むスキルの次の手順は、行わない。
 
 - 単位の委譲、`wait-add`・`wait-done`、`<手順>/delegation-env.md`・`resume.md`・`undecided.md`・`stop-cleanup.md` を読む手順。
-- worktree を作る・消す手順と、worktree のブランチをマージする手順。単位は `<wt>` の上で1つずつ直列に進め、`step-update` に `--worktree`・`--branch`・`--base`・`--head` を付けない。`implementing` の `references/worktree.md` は読まず、`git -C` とサブシェルの書き方は使わない。
+- worktree を作る・消す手順と、worktree のブランチをマージする手順。単位は `<wt>` の上で1つずつ直列に進め、`step-update` に `--worktree`・`--branch`・`--base`・`--head` を付けない。`implementing` の `references/worktree.md` は、環境の準備のコマンドを選ぶ表だけを読む。`git -C` とサブシェルの書き方は使わない。依存のインストールは、`<wt>` で行う。
 - グループのマージの後のテストの実行と修正(`merge-test-<g>`・`merge-fix-<g>`)。通すテストは、ステップごとに実行する。
 - 人に質問する手順と、その後の `resume`。「人に聞く場面と、決めずに返す場面」に置き換える。
 - `codiel-state stop` と、その直前の手順。
@@ -104,7 +104,8 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 - PR の作成は `cd "<wt>" && gh pr create --title '<題>' --body-file "<本文の絶対パス>" --label codiel --base <親ブランチ>` の形で書く。`--base` は1回だけ書き、`--head` を書くときは `<ブランチ>` にする。
 - PR の更新は `cd "<wt>" && gh pr edit <PR の番号> --title '<題>' --body-file "<本文の絶対パス>" --add-label codiel` の形で書く。`--base` は付けない。
 - 題は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュを含めない。
-- コマンドの引数(PR の題、コミットメッセージ、検索する語)には、`git` の後ろに `push` が続く並びを書かない。
+- コマンドの引数(PR の題、コミットメッセージ、検索する語)には、`git` の後ろに `push` が続く並びを書かない。検索する語などには、`gh` の後ろに `pr`・`issue` と `create`・`edit`・`new` が続く並びも書かない。
+- `gh api` は、エンドポイントを `gh api` の直後に書き、オプションはその後ろに置く。
 - push と PR の操作の行の後ろに付けてよいのは、`2>&1`・`>/dev/null` と、`| tail`・`| head`・`| grep`・`| cat`・`| wc`・`| jq` だけである。`;`・`||`・変数・コマンド置換・サブシェル・ヒアドキュメント・バックスラッシュは使わない。
 - gh に渡す本文は、Write ツールで `<報告>/` に書いてから渡す。
 
@@ -140,9 +141,9 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
   - 任された範囲の外の判断が要るとき
   - 作業を進められないとき
   - 記録済みのテストが壊れているときと、`cases.md` の誤りを見つけたとき。`reason` に、対象のケースの ID と理由を書く
-  - 回帰が、読むスキルの定める巡の数で収束しないとき
+  - 1回の修正の中の回帰が、`fixing-failures` の定める3巡で収束しないとき。test-loop の巡(`record-attempt` の回数)には、上限が無い
   - `codiel` のラベルがリポジトリに無いとき
-  - pr フェーズの前の確認で、run の外のファイルが未コミットで残っているとき
+  - pr フェーズの前の確認で、未コミットのファイルが残っているとき
   - `waves` が失敗したときと、対象の一覧に無い仕様のディレクトリが要るとき
 - この作業を引き受けないときは、`declined` と `reason` で返す。
 
@@ -171,7 +172,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 
 ### フェーズごとに読むもの
 
-フェーズは表の上から順に進める。`start-phase <フェーズ>` の直後に、そのフェーズの手順ファイルを読む。読むスキルは `<plugin-root>/skills/<スキル名>/SKILL.md` にある。
+フェーズは表の上から順に進める。`start-phase <フェーズ>` の直後に、そのフェーズの手順ファイルを読む。in_progress のフェーズから続けるときは、`start-phase` を呼び直さず、手順ファイルと読むスキルを読んでから続ける。読むスキルは `<plugin-root>/skills/<スキル名>/SKILL.md` にある。
 
 | フェーズ | 手順ファイル | 読むスキル |
 | --- | --- | --- |
@@ -206,7 +207,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 
 ### 呼んでよいコマンド
 
-`get`・`start-phase`・`skip-phase`・`complete-phase`・`pass-gate`・`mark-ask`・`set-domain`・`clear-domain`・`step-add`・`step-update`・`waves`・`record-attempt`・`set-test-edit`・`clear-test-edit` を、自分のサブの `--sub` を付けて呼ぶ。`--sub` を付けずに呼んでよいのは `config` だけである。`resume` は呼ばない。
+`get`・`start-phase`・`skip-phase`・`complete-phase`・`pass-gate`・`mark-ask`・`set-domain`・`clear-domain`・`step-add`・`step-update`・`waves`・`record-attempt`・`clear-test-edit` を、自分のサブの `--sub` を付けて呼ぶ。`--sub` を付けずに呼んでよいのは `config` だけである。`resume` は呼ばない。
 
 ## 観点のレビュアー
 
@@ -229,7 +230,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 1. `get` でサブの state を読む。state に `domain` が残っていれば `clear-domain` を、`testEdit` が残っていれば `clear-test-edit` を呼ぶ。
 2. 依頼文の全レビュアーの所見を、`review-common.md` の「所見の統合と投稿」に従って `<報告>/review-<ラウンド>.md` に書く。`review-<ラウンド>.md` が既にあるときは、依頼文の所見のうちファイルに無いものだけを追記する。`integration` が `github` なら、書き足した所見だけをサブ PR に投稿する。
 3. 前のラウンドまでの `<報告>/review-*.md` と、反論・対応・再主張の記録を読む。
-4. critical と high の件数を数え直す。依頼文の件数は使わない。数えるのは、依頼文の所見と、`review-<ラウンド>.md` にあって対応も反論も記録していない所見である。反論した所見と同じ所見は、反論を覆す新しい根拠が無ければ件数から除き、`fixing-review-findings` の定める再主張の記録を残す。対応を記録済みの所見は、依頼文にもう一度挙がっていれば数える。
+4. critical と high の件数を数え直す。依頼文の件数は使わない。数えるのは、依頼文の所見と、`review-<ラウンド>.md` にあって対応も反論も記録していない所見である。反論した所見と同じ所見は、反論を覆す新しい根拠が無ければ件数から除き、`fixing-review-findings` の定める再主張の記録を残す。対応を記録済みの所見は、依頼文にもう一度挙がっていれば数える。このラウンドの `review-<ラウンド>.md` に既にある所見は、再主張として扱わない。
 5. サブの state と、数え直した件数から、次の表の動きを選ぶ。ラウンドの番号では選ばない。
 
 | サブの state | critical と high が0件 | critical と high が1件以上 |
@@ -238,12 +239,12 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 | review が in_progress | `complete-phase review` → `skip-phase fix-loop --reason <理由>` → `closed` | `complete-phase review` → `start-phase fix-loop` → 修正 |
 | review が passed で fix-loop が pending | `start-phase fix-loop` → 閉じる評価 → `pass-gate fix-loop` → `closed` | `start-phase fix-loop` → 修正 |
 | fix-loop が in_progress | 閉じる評価 → `pass-gate fix-loop` → `closed` | 修正 |
-| fix-loop が passed | 何もせず `closed` | 何もせず `closed` |
+| fix-loop が passed | `closed` | `closed` |
 
 - 落ちたテストの出力か、Raguel の所見への裁定を渡されたときは、件数が0件でも「1件以上」の列を選び、その内容に沿って直す。
 - 閉じる評価の前に、`review-common.md` の「レビューの単位の前の準備」の手順1で、最新の `test-run-<回>.md` を使えるかを確かめる。使えなければ、回帰を実行し直す。NG が出たら「1件以上」の列へ移る。
 - `pass-gate fix-loop` に渡す最後の評価を、閉じる評価と呼ぶ。範囲は、fix-loop の `startHead` から今の HEAD までである。
-- `closed` で返す前に、`integration` が `github` なら、`<ブランチ>` を push し、まだ投稿していない対応・反論・再主張の記録をサブ PR に投稿する。
+- `closed` で返す前に、`integration` が `github` なら、`<ブランチ>` を push し、まだ投稿していない対応・反論・再主張の記録をサブ PR に投稿する。fix-loop が既に passed の行でも行う。
 
 ### 修正
 
@@ -251,7 +252,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 
 - 再レビューは起動しない。`fixing-review-findings` の手順6の回帰と push を終えたら、手順7〜9の代わりに、下の「次のラウンドの準備」を行って返す。
 - 対応と反論の投稿は、push の後にまとめて行う。
-- `record-attempt fix-loop` は、1ラウンドに1回だけ呼ぶ。呼んだら、`<報告>/review-<ラウンド>.md` の末尾に `record-attempt: 済み` の行を足す。その行があるラウンドでは、呼び直さない。
+- `record-attempt fix-loop` は、修正を1件以上コミットしたラウンドで、コミットの後に1回だけ呼ぶ。呼んだら、`<報告>/review-<ラウンド>.md` の末尾に `record-attempt: 済み` の行を足す。その行があるラウンドでは、呼び直さない。
 - 修正が返るごとの `evaluate_code` は、Raguel のツールを使えないときと verdict を受け取れなかったときに、`gate-pending` で返さず、省いて先へ進む。この評価では `pass-gate` を呼ばない。
 - 所見がテスト・`spec.md`・`cases.md` に向くときは、コードの修正より先に、ドメインを当てずに直す。
 - `phase-fix-loop.md` が `pass-gate` の後に書くと定める記録(設計を変えた修正の記録、失敗の記録)は、修正をコミットした直後に、そのラウンドで書く。

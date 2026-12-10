@@ -1165,25 +1165,7 @@ function embedsPushOrPrOp(words) {
   const has = (w) => rest.includes(w);
   return has("pr") && (has("create") || has("edit") || has("new")) || has("issue") && (has("create") || has("new"));
 }
-var COMMAND_CARRIERS = /* @__PURE__ */ new Set([
-  "bash",
-  "sh",
-  "zsh",
-  "dash",
-  "ksh",
-  "fish",
-  "eval",
-  "env",
-  "xargs",
-  "trap",
-  "command",
-  "exec",
-  "nohup",
-  "time",
-  "timeout",
-  "sudo",
-  "watch"
-]);
+var PATH_SHAPED_RE = /^[A-Za-z0-9_./:=@%+,-]*$/;
 var PUSH_OR_PR_TEXT_RE = /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b|\bgh\b[^\n;|&]*\bissue\b[^\n;|&]*\b(create|new)\b/;
 var GIT_RISKY_GLOBAL_RE = /^(-c|--config-env|--namespace|--git-dir|--work-tree|--exec-path|--attr-source|--super-prefix)(=|$)/;
 function hasDotSegment(p) {
@@ -1294,10 +1276,12 @@ try {
     const guarded = inWorkflow && (isGitPush || strictPush || looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) || strictActions.some(
       (a) => a.odd || a.object === "pr" && ["create", "edit", "new"].includes(a.action) || a.object === "issue" && ["create", "new"].includes(a.action)
     ) || (strict ?? []).some(
-      (c) => hasRiskyGitGlobal(c.words) || embedsPushOrPrOp(c.words) || // `bash -c '…'` のように、1 語の中にコマンドを書く形。語をコマンドとして実行する
-      // コマンドの引数だけを見る。パス・ファイルの名前・コミットメッセージに同じ並びがあっても、
-      // 実行されないので見ない
-      COMMAND_CARRIERS.has(path4.basename(c.words[0])) && c.words.slice(1).some((w) => PUSH_OR_PR_TEXT_RE.test(w))
+      (c) => hasRiskyGitGlobal(c.words) || embedsPushOrPrOp(c.words) || // `bash -c '…'`・`node -e '…'` のように、1 語の中にコマンドを書く形。
+      // コマンドの名前では絞らない。git・gh・echo の引数(コミットメッセージや PR の題)は
+      // 実行されないので見ない。パスやファイルの名前の形の語も見ない
+      !["git", "gh", "echo"].includes(c.words[0]) && c.words.some(
+        (w) => !PATH_SHAPED_RE.test(w) && PUSH_OR_PR_TEXT_RE.test(w)
+      )
     ) || // 読めない行は、字面で見分ける。ヒアドキュメントの本文は除く
     strict === null && PUSH_OR_PR_TEXT_RE.test(withoutInertBodies(cmd)));
     let sub = null;
