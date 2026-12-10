@@ -13,6 +13,6 @@ run を止めるとき(人が中止を選んだとき、`intent-updated` で止�
    - 同じ slug の全 try の `reports/failure-records.md` のうち未写しのエントリ(`references/failure-records.md` の「手元の記録」の定義): タイトルと手元の記録のパス
    - 同じ slug の全 try の `reports/fix-decisions.md` の行: intent へ未反映の修正判断の一覧
 
-`mode` が `workflow` の run では、手順5の2つの一覧に、同じ slug の全 try の `subs/<サブ>/reports/` の `failure-records.md` と `fix-decisions.md` を含める。
+`mode` が `workflow` の run では、手順5の2つの一覧に、同じ slug の全 try の `subs/<サブ>/reports/` の `failure-records.md` と `fix-decisions.md` を含める。失敗の記録は、`subs/<サブ>/archive/*/reports/failure-records.md` も含める。
 
 `mode` が `workflow` の run を止めた後に、親 intent の `status` を書き換えるときは、全サブ intent にも同じ値を書く。

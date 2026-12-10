@@ -9,9 +9,9 @@ intent-sync フェーズで、オーケストレーター自身が (1) intent �
 
 ## 制約と確認の規則
 
-- 書き戻しと領域ファイルへの取り込みは、ユーザーの確認を終えた内容だけを書く。確認の手順は手順1に従う。このスキルで呼ぶ `codiel-state` は `mark-ask`・`resume`・`get` に限る。
+- 書き戻しと領域ファイルへの取り込みは、ユーザーの確認を終えた内容だけを書く。確認の手順は手順1に従う。このスキルで呼ぶ `codiel-state` は `mark-ask`・`resume`・`get`・`subs` に限る。
 - 原文のセクション(`## ASIS` / `## TOBE`)は書き換えない。例外は `references/persistent-layer.md` の違反の確認でユーザーの答えを `## TOBE` の末尾に追記するときだけであり、その反映も同じファイルの手順で行う。
-- `state.mode` が `workflow` の run では、手順1〜5を、親 intent と全サブ intent を対象に行う。書き戻しは、変更が当たる intent に書く。手順1の確認は、全 intent の分を1回にまとめる。手順6は、`references/persistent-layer.md` の「サブ intent を持つ run」に従い、run で1回だけ行う。サブは `codiel-state subs --slug <slug>` で読む。
+- `state.mode` が `workflow` の run では、手順1〜5を、親 intent と全サブ intent を対象に行う。書き戻しは、変更が当たる intent に書く。手順1の確認は、全 intent の分を1回にまとめる。手順6は、`references/persistent-layer.md` の「サブ intent を持つ run」に従い、run で1回だけ行う。手順6の `domains` が空かどうかは、全 intent の `domains` を合わせて判定する。取り込まなかった理由と `## 意図的な制約` の行の有無は、`domains` が空の intent ごとに引き継ぐ。サブは `codiel-state subs --slug <slug>` で読む。
 - intent の `status` は変えない(`done` は finalize だけが付ける)。コミットはゲート通過直後に `orchestrating-runs` §2.1に従って行う。
 
 ## 手順

@@ -19,7 +19,7 @@ fix-loop フェーズで、`reports/review-<m>.md` の critical・high 所見を
 
 ## 手順
 
-1. 最新の `reports/review-<m>.md` から critical・high の所見を抽出し、対象コード・intent・`design.md`・`spec.md` と突き合わせて技術的に検証する。読み取りだけの単位で調査してよいが、妥当性の最終判断はオーケストレーター自身が行う。
+1. 最新の `reports/review-<m>.md` から critical・high の所見を抽出し、対象コード・intent・`design.md`・`spec.md` と突き合わせて技術的に検証する。`state.mode` が `workflow` の run では、`design.md` の代わりに、`orchestrating-runs` の `references/phase-review.md` が入力ファイルに挙げるサブ intent とサブの設計の文書を使う。読み取りだけの単位で調査してよいが、妥当性の最終判断はオーケストレーター自身が行う。
 2. 所見がテスト・`spec.md`・`cases.md` の誤りや不足に向くときは、`node <plugin-root>/scripts/codiel-state.mjs set-test-edit --slug <slug>` を実行してから、`writing-test-specs`・`scripting-tests` に従う単位でテスト側を先に直す(振る舞いを変える修正ではコード修正前にテストの失敗を確かめる)。その単位が終わった直後(委譲したときは `waits/<id>.md` に書いて `wait-done` した直後)に `node <plugin-root>/scripts/codiel-state.mjs clear-test-edit --slug <slug>` を実行する。
 3. コードの修正が必要な妥当な所見は、ドメインごとに実装の修正の単位(`implementing` の `references/fix-mode.md` の (b) レビュー所見由来)で直し、完了した所見ごとに `resolution-<連番>.md` を記録・投稿する。
 4. 不当と判断した所見は修正せず、`rebuttal-<連番>.md` を記録・投稿し、要約・反論根拠・PR コメント URL(local モードでは `rebuttal-<連番>.md` のパス)を「反論済み一覧」に追記する。
