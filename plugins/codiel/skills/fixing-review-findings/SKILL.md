@@ -5,7 +5,7 @@ description: Codiel の fix-loop フェーズで、オーケストレーター�
 
 # fix-loop 運転規約
 
-fix-loop フェーズで、`reports/review-<m>.md` の critical・high 所見を検証し、修正または反論の記録と再レビューを critical・high が0件になるまで進める。medium・low 所見は修正せず triage フェーズへ持ち越す。review で critical・high が0件のときはこのスキルを使わず、`orchestrating-runs` §2に従って `skip-phase fix-loop` する。ラウンド管理とゲートの回数・通過条件は `../orchestrating-runs/references/phase-fix-loop.md` に従う。
+fix-loop フェーズで、`reports/review-<m>.md` の critical・high 所見を検証し、修正または反論の記録と再レビューを critical・high が0件になるまで進める。medium・low 所見は修正せず triage フェーズへ持ち越す。review で critical・high が0件のときはこのスキルを使わず、`orchestrating-runs` §2に従って `skip-phase fix-loop` する。ラウンド管理とゲートの回数・通過条件は `../orchestrating-runs/references/phase-fix-loop.md` に従う。作業の契約が1ラウンドで返すと定めるときは、手順7〜9を行わず、ラウンドの区切り・state の更新・返し方は契約に従う。
 
 ## 反論・対応・再主張の記録と投稿
 

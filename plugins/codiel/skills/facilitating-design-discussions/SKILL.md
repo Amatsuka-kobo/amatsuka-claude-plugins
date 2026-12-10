@@ -35,7 +35,7 @@ discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意�
 
 ## 設計ウォークスルー(design フェーズ)
 
-`design.md` を書き終えたら、`raguel-gating` の `evaluate_design` を呼ぶ前にこのスキルの `references/design-walkthrough.md` を読んで従う。
+`design.md` を書き終えたら、`raguel-gating` の `evaluate_design` を呼ぶ前にこのスキルの `references/design-walkthrough.md` を読んで従う。作業の契約が設計ウォークスルーを行わないと定めるときは、行わない。
 
 ## 中断再開(discuss フェーズ)
 

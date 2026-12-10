@@ -25,6 +25,18 @@
       "note": "パスを解決して review の委譲へ渡すだけ"
     },
     {
+      "path": "plugins/codiel/skills/orchestrating-runs/references/sub-contract.md",
+      "reference": "ドメインマップ",
+      "classification": "B",
+      "note": "CLI でパスとドメインマップを解決する"
+    },
+    {
+      "path": "plugins/codiel/skills/orchestrating-runs/references/sub-contract.md",
+      "reference": "(ARCHITECTURE への言及)",
+      "classification": "C",
+      "note": "パスを解決して、読むスキルの前提に渡すだけ"
+    },
+    {
       "path": "plugins/codiel/skills/reviewing-diffs/references/doc.md",
       "reference": "ドメインマップ",
       "classification": "B",
