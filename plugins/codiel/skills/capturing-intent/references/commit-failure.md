@@ -6,4 +6,4 @@
 - それ以外の失敗では、intent が `start-phase` 前の `pending` で `mark-ask` できないため次の順で扱う。
   1. `codiel-state stop --slug <slug> --reason commit-failed` で run を終端にする(完了報告の一覧は `orchestrating-runs` §2.4 に従い、intent の `status` は `abandoned` にせず維持する)。
   2. 続行分岐で失敗し、開始時のブランチが `codiel/<slug>` でなかったときは `git switch <開始時のブランチ>` で戻る(`codiel/<slug>` ブランチは残してよい)。
-  3. 失敗の出力と作業ツリーに残した intent 文書のパス(退避を伴う切り替えでの失敗時は `.codiel/runs/<slug>/intent-backup.md` も消さずに添える)をユーザーに示し、その intent パスを入口に再実行できる旨を伝えて扱いを確認する。
+  3. 失敗の出力と作業ツリーに残した intent 文書のパス(退避を伴う切り替えでの失敗時は `.codiel/runs/<slug>/intent-backup.md` か `.codiel/runs/<slug>/intent-backup/` も消さずに添える)をユーザーに示し、その intent パスを入口に再実行できる旨を伝えて扱いを確認する。

@@ -21,7 +21,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 0. active run の確認
 
-聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の最新の try の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
+聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の最新の try の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。最新の try の `mode` は、入口が intent パスのときに、ファイル名の slug で `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行して確かめる。run が無くて失敗したときは、`workflow` でないものとして扱う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
 
 ## 1. 前提確認とベースブランチの最新化
 
@@ -37,7 +37,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 2. 入口の分岐
 
-- `references/workflow-intents.md` の「入口の判定」がセクションを指したときは、下の2項目の代わりに、そのセクションに従う。
+- `references/workflow-intents.md` の「入口の判定」がセクションを指したときは、次の項目の代わりに、そのセクションに従う。その次の、既存 intent との重なりの確認は行う。
 - 引数が Issue 番号または intent パス(`intent: v1` を含む)のときは `references/entry-branches.md` を読んで従い、省略時は「何を達成したいか」から聞く。
 - §0 の `check-intent-env` 出力の `existingIntents` のタイトル一覧と今回の TOBE を照らし、意味が重なる既存 intent があれば既存更新か新規作成かをユーザーに確認する。
 
@@ -96,7 +96,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 (3) intent 以外の未コミット変更があれば、`references/uncommitted-changes.md` を読んで従う。
 
-(4) 次を実行する(`--intent` は repoRoot 相対パス、`--human-approved` は手順1で前の try の STOP に対する新規 try 承認を得たときだけ付ける)。
+(4) `references/workflow-intents.md` を読んでいないときは、先に `get --slug <slug>` を実行する。run が無くて失敗したときは、そのまま進む。最新の try が終端で `mode` が `workflow` なら、`init` を呼ばずに `references/workflow-intents.md` を読み、「新しい try」に従う。それ以外は、次を実行する(`--intent` は repoRoot 相対パス、`--human-approved` は手順1で前の try の STOP に対する新規 try 承認を得たときだけ付ける)。
 ```
 node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>] [--human-approved]
 ```
