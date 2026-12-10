@@ -1219,7 +1219,7 @@ function openStopIds(st: RunState, store: RaguelStore): string[] {
   return Object.entries(st.phases ?? {}).flatMap(([name, ph]) =>
     ph?.verdict === "STOP" &&
     !ph.humanApproved &&
-    !ruledFalsePositive(store, ph)
+    !ruledFalsePositive(store, ph, st.raguelRunId, name)
       ? [ph.evaluationId ?? `${name} の STOP`]
       : []
   )
@@ -1227,11 +1227,17 @@ function openStopIds(st: RunState, store: RaguelStore): string[] {
 
 // フェーズの state に残る STOP の評価に、人が誤検知の裁定を記録済みか。
 // 裁定の後に pass-gate を呼ばずに作業へ戻ったフェーズは、verdict が STOP のまま残る
+// ほかの run やフェーズの評価の ID では外さない
 function ruledFalsePositive(
   store: RaguelStore,
-  ph: { evaluationId?: string | null }
+  ph: { evaluationId?: string | null },
+  runId: string,
+  phase: string
 ): boolean {
   if (!ph.evaluationId) return false
+  const row = findEvaluation(readEvaluationIndex(store), ph.evaluationId)
+  if (row?.runId !== runId || row.phase !== phase || row.verdict !== "STOP")
+    return false
   return readOutcomes(store).get(ph.evaluationId)?.ruling === "false-positive"
 }
 
@@ -1861,7 +1867,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         for (const ev of unresolvedStops(raguelStore(root), id, null))
           if (!recorded.includes(ev)) recorded = [...recorded, ev]
     } catch (e) {
-      fail(`Raguel の記録を読めません: ${(e as Error).message}`)
+      // 人が承認した作り直しは、記録を読めなくても進める。承認した STOP は残らない
+      if (!bools.has("human-approved"))
+        fail(`Raguel の記録を読めません: ${(e as Error).message}`)
+      recorded = []
     }
     if (bools.has("human-approved")) {
       // 承認した STOP を残し、後の作り直しで同じ STOP の承認を求め直さない
@@ -2179,7 +2188,14 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     // state の STOP は --verdict の検査より先に、索引にだけある STOP はその後に知らせる
     let stateStop = ph.verdict === "STOP"
     try {
-      stateStop = stateStop && !ruledFalsePositive(raguelStore(root), ph)
+      stateStop =
+        stateStop &&
+        !ruledFalsePositive(
+          raguelStore(root),
+          ph,
+          latest.state.raguelRunId,
+          phase
+        )
     } catch (e) {
       fail(`Raguel の記録を読めません: ${(e as Error).message}`)
     }
@@ -2338,7 +2354,19 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     // --evaluation-id の有無と値にかかわらず残す。resume と mark-ask を挟んで
     // --human-approved の無い pass-gate を通させないためと、STOP の evaluationId を
     // init の文言と capturing-intent の手順 1 に示し続けるため(設計書 §6.2.2、§6.14.2 の (6)(7)、決定 83)
-    if (ph.verdict !== "STOP") {
+    // 誤検知の裁定を記録済みの STOP は、新しい評価で置き換える
+    let ruled = false
+    try {
+      ruled = ruledFalsePositive(
+        raguelStore(root),
+        ph,
+        latest.state.raguelRunId,
+        phase
+      )
+    } catch {
+      // 記録を読めないときは、STOP を残す
+    }
+    if (ph.verdict !== "STOP" || ruled) {
       ph.evaluationId = flags["evaluation-id"] ?? null
       ph.verdict = verdict
     }

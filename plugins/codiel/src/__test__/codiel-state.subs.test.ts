@@ -1592,9 +1592,85 @@ test("fix-loop の途中の STOP に誤検知の裁定を記録して作業へ�
   ])
   expect(blocked.code).toBe(1)
   expect(blocked.err).toMatch(/STOP が記録されています/)
+  // 誤検知のほかの裁定では、外れない
+  recordRuling(root, "demo", "fix-loop", "e-mid-stop", "as-is")
+  expect(
+    run(root, [
+      "pass-gate",
+      "fix-loop",
+      ...SUB,
+      "--evaluation-id",
+      "e-later",
+      "--verdict",
+      "PROCEED"
+    ]).err
+  ).toMatch(/STOP が記録されています/)
   recordRuling(root, "demo", "fix-loop", "e-mid-stop", "false-positive")
   const passed = gateSubCode(root, "fix-loop")
   expect(passed.code, passed.err).toBe(0)
+})
+
+test("誤検知の裁定は、ほかの run の評価の ID と、評価の ID を持たない STOP を外さない", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  expect(run(root, ["start-phase", "fix-loop", ...SUB]).code).toBe(0)
+  recordEvaluation(root, "demo", "fix-loop", "STOP", "e-foreign", {
+    runId: "other-try-1"
+  })
+  recordRuling(root, "demo", "fix-loop", "e-foreign", "false-positive")
+  const gate = () =>
+    run(root, [
+      "pass-gate",
+      "fix-loop",
+      ...SUB,
+      "--evaluation-id",
+      "e-later",
+      "--verdict",
+      "PROCEED"
+    ])
+  editSub(root, "sub-a", (st) => {
+    Object.assign(st.phases["fix-loop"], {
+      verdict: "STOP",
+      evaluationId: "e-foreign"
+    })
+  })
+  expect(gate().err).toMatch(/STOP が記録されています/)
+  editSub(root, "sub-a", (st) => {
+    st.phases["fix-loop"].evaluationId = null
+  })
+  expect(gate().err).toMatch(/STOP が記録されています/)
+})
+
+test("mark-ask は、誤検知の裁定を記録済みの STOP を、新しい評価で置き換える", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  expect(run(root, ["start-phase", "fix-loop", ...SUB]).code).toBe(0)
+  const st = readSub(root, "sub-a")
+  const ask = (id: string) => {
+    recordEvaluation(root, "demo", "fix-loop", "STOP", id, {
+      runId: st.raguelRunId
+    })
+    const r = run(root, [
+      "mark-ask",
+      "fix-loop",
+      ...SUB,
+      "--kind",
+      "raguel",
+      "--evaluation-id",
+      id,
+      "--verdict",
+      "STOP"
+    ])
+    expect(r.code, r.err).toBe(0)
+    expect(run(root, ["resume", ...SUB]).code).toBe(0)
+  }
+  ask("e-first")
+  // 裁定の無い STOP は、残す
+  ask("e-second")
+  expect(readSub(root, "sub-a").phases["fix-loop"].evaluationId).toBe("e-first")
+  recordRuling(root, "demo", "fix-loop", "e-first", "false-positive")
+  ask("e-third")
+  expect(readSub(root, "sub-a").phases["fix-loop"].evaluationId).toBe("e-third")
 })
 
 test("subs は、sub-reset が進みの表を書く前に止まっていても、サブの state の Raguel の run ID を返す", () => {

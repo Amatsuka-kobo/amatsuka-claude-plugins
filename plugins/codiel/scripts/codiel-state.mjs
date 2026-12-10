@@ -1166,11 +1166,14 @@ function subRaguelRunIds(parent, entry) {
 var COMMIT_ID_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
 function openStopIds(st, store) {
   return Object.entries(st.phases ?? {}).flatMap(
-    ([name, ph]) => ph?.verdict === "STOP" && !ph.humanApproved && !ruledFalsePositive(store, ph) ? [ph.evaluationId ?? `${name} \u306E STOP`] : []
+    ([name, ph]) => ph?.verdict === "STOP" && !ph.humanApproved && !ruledFalsePositive(store, ph, st.raguelRunId, name) ? [ph.evaluationId ?? `${name} \u306E STOP`] : []
   );
 }
-function ruledFalsePositive(store, ph) {
+function ruledFalsePositive(store, ph, runId, phase) {
   if (!ph.evaluationId) return false;
+  const row = findEvaluation(readEvaluationIndex(store), ph.evaluationId);
+  if (row?.runId !== runId || row.phase !== phase || row.verdict !== "STOP")
+    return false;
   return readOutcomes(store).get(ph.evaluationId)?.ruling === "false-positive";
 }
 function archivedSubStates(parent, sub) {
@@ -1674,7 +1677,9 @@ function main(argv, root = process.cwd()) {
         for (const ev of unresolvedStops(raguelStore(root), id, null))
           if (!recorded.includes(ev)) recorded = [...recorded, ev];
     } catch (e) {
-      fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
+      if (!bools.has("human-approved"))
+        fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
+      recorded = [];
     }
     if (bools.has("human-approved")) {
       entry.approvedStops = [
@@ -1943,7 +1948,12 @@ function main(argv, root = process.cwd()) {
     const resubmitAfterStop = phase === "carry-over" && stops.length > 0 && !ph.humanApproved && !humanApproved && flags.verdict === "PROCEED" && !stopIds.includes(flags["evaluation-id"]);
     let stateStop = ph.verdict === "STOP";
     try {
-      stateStop = stateStop && !ruledFalsePositive(raguelStore(root), ph);
+      stateStop = stateStop && !ruledFalsePositive(
+        raguelStore(root),
+        ph,
+        latest.state.raguelRunId,
+        phase
+      );
     } catch (e) {
       fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
     }
@@ -2069,7 +2079,17 @@ function main(argv, root = process.cwd()) {
       if (problem) fail(problem);
     }
     ph.status = "awaiting_human";
-    if (ph.verdict !== "STOP") {
+    let ruled = false;
+    try {
+      ruled = ruledFalsePositive(
+        raguelStore(root),
+        ph,
+        latest.state.raguelRunId,
+        phase
+      );
+    } catch {
+    }
+    if (ph.verdict !== "STOP" || ruled) {
       ph.evaluationId = flags["evaluation-id"] ?? null;
       ph.verdict = verdict;
     }
