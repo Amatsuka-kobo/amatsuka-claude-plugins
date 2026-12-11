@@ -43,7 +43,8 @@ describe("unsafeExecRule の検出", () => {
     `spawn("git" + name, ["a"])`,
     `execFile("cmd.exe", ["/c", \`\${cmd}\`])`,
     `spawnSync("pwsh", ["-Command", \`\${script}\`])`,
-    `execFile(cmd, ["-c", "a" + name], { cwd })`
+    `execFile(cmd, ["-c", "a" + name], { cwd })`,
+    `execFile(cmd, ["-COMMAND", \`\${script}\`])`
   ])("%s を ask にする", (line) => {
     const findings = check("src/a.ts", [line])
     expect(findings).toHaveLength(1)
@@ -57,6 +58,9 @@ describe("unsafeExecRule の検出", () => {
     "foo().exec(a + b)",
     `execFileSync("git", ["rev-parse", \`\${ref}\`])`,
     `execFile(cmd, ["-x", \`\${a}\`], { cwd })`,
+    `execFileSync("git", ["-C", dir, "log", \`\${ref}\`])`,
+    `spawnSync("make", ["-C", \`\${dir}\`])`,
+    `execFileSync("git", ["-c", "user.name=x", "log", \`\${ref}\`])`,
     `spawn("node", [script, \`--x=\${v}\`])`,
     `spawnSync("git", ["log", ref + "..HEAD"], { encoding: "utf8" })`
   ])("誤検知の型(所見 A4): %s は出さない", (line) => {

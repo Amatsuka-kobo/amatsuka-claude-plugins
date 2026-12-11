@@ -36,7 +36,9 @@ const SHELL_PROGRAMS = new Set([
   "powershell",
   "pwsh"
 ])
-const SHELL_FLAGS_RE = /["'`](?:-c|\/c|-Command)["'`]/i
+// `-c`・`/c` は小文字だけ。第 1 引数がシェルか分からないときだけ見る(`git -C`・`make -C` を巻き込まない)
+const SHELL_FLAGS_RE = /["'`](?:-c|\/c)["'`]/
+const POWERSHELL_FLAG_RE = /["'`]-Command["'`]/i
 
 interface CallText {
   args: string[]
@@ -96,7 +98,8 @@ function isArgvOnlyCall(call: CallText): boolean {
     return false
   }
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false
-  if (SHELL_FLAGS_RE.test(argv)) return false
+  if (POWERSHELL_FLAG_RE.test(argv)) return false
+  if (programName(first) === "" && SHELL_FLAGS_RE.test(argv)) return false
   if (/\bshell\b/.test(call.text)) return false
   if (opts !== undefined) {
     if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {

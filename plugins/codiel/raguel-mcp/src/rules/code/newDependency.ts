@@ -59,7 +59,9 @@ const CARGO_NON_DEPENDENCY_KEYS = new Set([
   "default-members",
   "build",
   "links",
-  "workspace"
+  "workspace",
+  "lints",
+  "include"
 ])
 
 // `serde = ...`・`serde.workspace = true`・`"serde" = ...` のどれも、名前は serde
@@ -94,8 +96,7 @@ function dependencyName(kind: ManifestKind, line: string): string | null {
       return t.match(/^[A-Za-z0-9_.-]+/)?.[0].toLowerCase() ?? null
     }
     case "cargo": {
-      const name = cargoEntry(line)?.name
-      return name && !CARGO_NON_DEPENDENCY_KEYS.has(name) ? name : null
+      return cargoEntry(line)?.name ?? null
     }
     case "gomod":
       return (
@@ -213,10 +214,10 @@ const CARGO_HEADER_RE = /^\s*\[\[?([^\]]+)\]\]?\s*(?:#.*)?$/
 const CARGO_DEP_SECTION_RE =
   /^(?:(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies|patch\.[^\]]+|replace)$/
 const CARGO_DEP_TABLE_RE =
-  /^(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies\.([\w-]+)$/
+  /^(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies\.(?:"([^"]+)"|'([^']+)'|([\w-]+))$/
 // 見出しが hunk の外にあるとき、版の文字列かパス・git・workspace を指すテーブルだけを依存とみなす
 const CARGO_DEP_VALUE_RE =
-  /^(?:"(?:[\^~<>=*]+\s*)?[\d*]|\{.*\b(?:version|path|git|workspace)\s*=.*\})/
+  /^(?:["'](?:[\^~<>=*]+\s*)?[\d*]|\{.*\b(?:version|path|git|workspace)\s*=.*\})/
 const CARGO_DOTTED_DEP_KEYS = new Set(["workspace", "version", "path", "git"])
 
 /**
@@ -237,16 +238,21 @@ function cargoAdded(file: DetailedDiffFile): Added[] {
       const header = text.match(CARGO_HEADER_RE)?.[1]?.trim()
       if (header !== undefined) {
         const table = header.match(CARGO_DEP_TABLE_RE)
-        if (table && isAdd) added.push({ name: table[1], index: addIndex })
+        if (table && isAdd)
+          added.push({
+            name: table[1] ?? table[2] ?? table[3],
+            index: addIndex
+          })
         section = CARGO_DEP_SECTION_RE.test(header) ? "dependencies" : "other"
       } else if (isAdd && section !== "other") {
         const entry = cargoEntry(text)
         if (
           entry &&
-          !CARGO_NON_DEPENDENCY_KEYS.has(entry.name) &&
+          // 節が分かるときは、どの名前の crate も数える。除外のキーは節が分からないときだけ当てる
           (section === "dependencies" ||
-            CARGO_DEP_VALUE_RE.test(entry.value) ||
-            CARGO_DOTTED_DEP_KEYS.has(entry.dotted))
+            (!CARGO_NON_DEPENDENCY_KEYS.has(entry.name) &&
+              (CARGO_DEP_VALUE_RE.test(entry.value) ||
+                CARGO_DOTTED_DEP_KEYS.has(entry.dotted))))
         ) {
           added.push({ name: entry.name, index: addIndex })
         }
@@ -263,34 +269,40 @@ const REGISTRY_HOSTS = new Set([
   "npm.pkg.github.com"
 ])
 
-// pnpm-lock.yaml の `tarball:`・`repo:`、package-lock.json の `"resolved":`、yarn.lock の `resolved`
+// pnpm-lock.yaml の `tarball:`・`repo:`(行頭か `{`・`,` の直後)、package-lock.json の `"resolved":`、yarn.lock の `resolved`(行頭)
 const RESOLVED_RE =
-  /(?:\b(?:tarball|repo)\s*:|["']?\bresolved["']?\s*:?)\s*["']?([^\s"',}]+)/
+  /(?:^\s*["']?resolved["']?\s*:?|(?:^\s*|[{,]\s*)(?:tarball|repo)\s*:)\s*["']?([^\s"',}]+)/
 
-/** 値が registry の許可リストにある http(s) の URL か。git・file:・ほかのホストは false */
-function isRegistryUrl(value: string): boolean {
+function hostOf(value: string): string | null {
   try {
     const u = new URL(value)
-    return (
-      (u.protocol === "https:" || u.protocol === "http:") &&
-      REGISTRY_HOSTS.has(u.hostname)
-    )
+    return u.protocol === "https:" || u.protocol === "http:" ? u.hostname : null
   } catch {
-    return false
+    return null
   }
 }
 
 /** lockfile の追加行のうち、registry の外へ解決される行(マニフェストの有無によらず数える) */
 function offRegistryAdditions(file: DetailedDiffFile): number[] {
-  const deleted = new Set(
-    file.deletions.map((l) => l.match(RESOLVED_RE)?.[1]).filter(Boolean)
-  )
+  // 許可リストの 3 つに加え、同じ diff の削除行と文脈行にあるホスト(private registry)も許可する
+  const hosts = new Set(REGISTRY_HOSTS)
+  const deleted = new Set<string>()
+  for (const hunk of file.hunks) {
+    for (const raw of hunk) {
+      if (raw[0] === "+") continue
+      const value = raw.slice(1).match(RESOLVED_RE)?.[1]
+      if (!value) continue
+      if (raw[0] === "-") deleted.add(value)
+      const host = hostOf(value)
+      if (host) hosts.add(host)
+    }
+  }
   const indexes: number[] = []
   file.additions.forEach((line, index) => {
     const value = line.match(RESOLVED_RE)?.[1]
-    if (value && !deleted.has(value) && !isRegistryUrl(value)) {
-      indexes.push(index)
-    }
+    if (!value || deleted.has(value)) return
+    const host = hostOf(value)
+    if (host === null || !hosts.has(host)) indexes.push(index)
   })
   return indexes
 }

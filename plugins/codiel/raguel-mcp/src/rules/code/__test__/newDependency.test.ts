@@ -192,6 +192,56 @@ describe("newDependencyRule のほかのマニフェスト", () => {
     }
   })
 
+  it("private registry のホストが同じ diff の削除行・文脈行にあれば、resolved の入れ替わりは出さず、ほかのホストは出す", () => {
+    const old = (n: string) =>
+      `      "resolved": "https://npm.corp.example/a/-/a-${n}.tgz",`
+    const swap = fileDiff("package-lock.json", [old("1.1.0")], [old("1.0.0")])
+    expect(check(swap)).toEqual([])
+    const withEvil = fileDiff(
+      "package-lock.json",
+      [old("1.1.0"), '      "resolved": "https://evil.example.com/b.tgz",'],
+      [old("1.0.0")]
+    )
+    const findings = check(withEvil)
+    expect(findings).toHaveLength(1)
+    expect(findings[0].evidence?.excerpt).toContain("evil.example.com")
+    // ホストが diff のどこにも無ければ、社内の名前でも出す
+    expect(check(fileDiff("package-lock.json", [old("1.1.0")]))).toHaveLength(1)
+  })
+
+  it("resolved の語を含むだけの行は出さない", () => {
+    expect(
+      check(
+        fileDiff("package-lock.json", [
+          '      "deprecated": "Issue resolved in v2",'
+        ])
+      )
+    ).toEqual([])
+  })
+
+  it("Cargo.toml の [dependencies] の中では、build・links・workspace の名前の crate も出す", () => {
+    for (const name of ["build", "links", "workspace"]) {
+      expect(
+        check(fileDiff("Cargo.toml", ["[dependencies]", `${name} = "1.0"`]))
+      ).toHaveLength(1)
+    }
+  })
+
+  it("Cargo.toml の見出しが hunk の外のとき、lints・include の workspace は出さず、単一引用符の値と引用符つきの見出しは出す", () => {
+    expect(
+      check(
+        fileDiff("Cargo.toml", [
+          "lints.workspace = true",
+          "include.workspace = true"
+        ])
+      )
+    ).toEqual([])
+    expect(check(fileDiff("Cargo.toml", ["foo = '1.0'"]))).toHaveLength(1)
+    expect(
+      check(fileDiff("Cargo.toml", ['[dependencies."foo"]', 'version = "1"']))
+    ).toHaveLength(1)
+  })
+
   it.each([
     "patch.crates-io",
     "replace"
