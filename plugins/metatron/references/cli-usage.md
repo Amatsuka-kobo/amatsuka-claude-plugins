@@ -95,7 +95,7 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 - 写した後に元を消せなかったときは `source_remove_failed` で、設定の書き換えだけが失敗したときは `config_write_failed` で終わる。どちらも文書は正本へ写っている。`get config` を実行し直し、残った元の文書か `paths.architecture` の要素をユーザーに示す。
 - 成功の出力の `warnings` は、移した後の設定で取り直したものである。設定を書き換えられず、移した元が `paths.architecture` に残ったときは `stillListed` が `true` になる。
 - `--from` が無いときは、呼び出し方の誤りとして exit 2 で終わる。
-- 実行の前にユーザーの承認を得る。移す元と移す先を示してから実行する。
+- 実行の前にユーザーの承認を得る。移す元と移す先を応答の本文に書いてから実行する。
 
 ## stage から commit の 2 段階
 
@@ -104,7 +104,7 @@ ARCHITECTURE の書き込みは 2 段階で行う。
 `stage-architecture` と `commit-architecture` は、`updating-architecture` か `capturing-architecture` のスキルの手順の中で実行する。スキルの外で更新が要るときは、Skill ツールで `updating-architecture` を起動してから実行する。
 
 1. `stage-architecture` を実行し、`stagingId` と diff を得る。
-2. diff を全文提示してユーザーの承認を得る。
+2. diff を応答の本文に全文書き写し、ユーザーの承認を得る。ツールの出力を指して承認を求めない。
 3. `commit-architecture --staging-id <id>` を実行して書き込む。
 
 `commit-architecture` が受けるのは `stage-architecture` の staging である。
@@ -121,7 +121,7 @@ ARCHITECTURE の書き込みは 2 段階で行う。
 | `diff.sections` | 変更対象セクションごとの `heading` / `mode` / `before` / `after`。`before` / `after` は省略が起きたときも完全な本文が入る |
 
 - 省略の有無は `diff.truncated` で判定する。`diff.unified` の文面から判定しない。
-- `diff.truncated` が `false` のときは `diff.unified` を全文提示する。
+- `diff.truncated` が `false` のときは `diff.unified` を ```diff のコードブロックに全文書き写す。
 - `diff.truncated` が `true` のときは `diff.unified` を提示に使わない。`diff.sections` の `before` / `after` をセクション単位で全文提示する。
 - セクション単位でも一度に提示しきれないときは、`diff.sections` の `heading` を一覧で示し、どのセクションから見るかをユーザーに尋ねる。
 - 省略されたまま承認を求めない。
