@@ -2657,29 +2657,46 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     // サブの中の単位は、担当が自分で進めて自分で確かめる。ファイルを書き写す相手がいないので、
     // 報告とタスクレビューの結果を要約で受けて state に残す。Workflow の中のエージェントは、
     // 報告の名前のファイルを Write で書けない
+    const SUMMARY_FLAGS = ["summary", "review-summary"]
     const needSummary = (flag: string, what: string): string => {
-      for (const other of ["report", "review"])
-        if (other in flags)
-          fail(
-            `--sub を付けた step-update では --${other} を指定できません。${what}を --${flag} <要約> で渡してください`
-          )
       const text = (flags[flag] ?? "").trim()
       if (text === "")
         fail(`--${flag} が必要です。${what}を1文以上で渡してください`)
       return text
     }
-    if (subTarget && step.status === "running" && to === "reviewing")
-      step.summary = needSummary("summary", `${kind} ${id} の報告の要約`)
-    if (
-      subTarget &&
-      step.status === "reviewing" &&
-      to === "merged" &&
-      kind !== "test-loop"
-    )
-      step.reviewSummary = needSummary(
-        "review-summary",
-        `${kind} ${id} のタスクレビューの結果の要約`
-      )
+    // この遷移が受ける要約のフラグ。サブの文脈のほかでは、どれも受けない
+    const wanted: string[] = []
+    if (subTarget) {
+      for (const other of ["report", "review"])
+        if (other in flags)
+          fail(
+            `--sub を付けた step-update では --${other} を指定できません。報告は --summary <要約> で、タスクレビューの結果は --review-summary <要約> で渡してください`
+          )
+      if (step.status === "running" && to === "reviewing") {
+        wanted.push("summary")
+        step.summary = needSummary("summary", `${kind} ${id} の報告の要約`)
+      }
+      // 修正のラウンドに入るときは、直す所見を残す。前の報告の要約は、直した後の報告で置き換えるまで消す
+      const reviewed =
+        step.status === "reviewing" &&
+        (to === "merged" || to === "running") &&
+        kind !== "test-loop"
+      if (reviewed) {
+        wanted.push("review-summary")
+        step.reviewSummary = needSummary(
+          "review-summary",
+          `${kind} ${id} のタスクレビューの結果の要約`
+        )
+      }
+      if (step.status === "reviewing" && to === "running") delete step.summary
+    }
+    for (const flag of SUMMARY_FLAGS)
+      if (flag in flags && !wanted.includes(flag))
+        fail(
+          subTarget
+            ? `--${flag} は、${kind} ${id} の ${step.status} から ${to} への遷移では指定できません`
+            : `--${flag} は --sub を付けた step-update でだけ指定できます`
+        )
     if (!subTarget && step.status === "running" && to === "reviewing")
       requireStepFile(root, latest, flags.report, {
         flag: "report",
@@ -2749,6 +2766,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       step.worktree = null
       step.branch = null
       step.commits = { base: null, head: null }
+      delete step.summary
+      delete step.reviewSummary
     }
     if (record.worktree) step.worktree = record.worktree
     if (record.branch) step.branch = record.branch
