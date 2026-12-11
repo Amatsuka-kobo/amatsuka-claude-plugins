@@ -422,6 +422,9 @@ def measure(target, texts, skills, by_id):
     if kind == "skill":
         return (100 * skills / len(texts), f"{skills}/{len(texts)}") if texts else none
     mine = targets_of(target, texts)
+    if target.get("before_rule"):
+        # 文書の後に最後の区切り線を引いて添えた依頼者への一言は、文書の外として数えない
+        mine = [(k, t[: [m.start() for m in re.finditer(r"(?m)^---[ \t]*$", t)][-1]] if re.search(r"(?m)^---[ \t]*$", t) else t) for k, t in mine]
     if kind == "touten":
         body = "".join(prose(t) for _, t in mine)
         chars = len(re.sub(r"\s", "", body))
@@ -670,6 +673,9 @@ def self_check():
     assert measure({"metric": "ratio", "patterns": ["h", "ra"]}, doc, 0, by_id) == (25, "25.0%")
     assert measure({"metric": "mixed", "patterns": ["ra", "h"]}, doc, 0, by_id) == (100, "1 本(1 本)")
     assert measure({"metric": "mixed", "patterns": ["ra", "h"], "limit": 25}, doc, 0, by_id)[0] == 0
+    ruled = [(a, "見れるし、食べれるし、出れる。\n\n---\n\nこの設定は、後で見てください。")]
+    assert measure({"metric": "mixed", "patterns": ["ra", "h"]}, ruled, 0, by_id)[0] == 100
+    assert measure({"metric": "mixed", "patterns": ["ra", "h"], "before_rule": True}, ruled, 0, by_id)[0] == 0
     assert measure({"metric": "per100", "patterns": ["ra"]}, doc, 0, by_id) == (300, "3 件(1 本)")
     assert measure({"metric": "in_range", "patterns": ["ra"], "min": 3}, doc, 0, by_id)[0] == 100
     assert measure({"metric": "in_range", "patterns": ["ra"], "min": 1, "max": 2}, doc, 0, by_id)[0] == 0

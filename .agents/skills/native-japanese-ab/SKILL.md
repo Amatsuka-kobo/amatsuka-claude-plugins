@@ -77,6 +77,7 @@ description: native-japanese の規律(references の discipline.md と reminder
 | `per100` | 型の件数の、応答 100 本あたりの数 | `patterns` |
 | `in_range` | 型の件数の合計が `min` 以上 `max` 以下の応答の割合(%) | `patterns`、`min` か `max` |
 
+- 文書を書かせる題材で、文書の後に区切り線(`---` の行)を引いて添えた依頼者への一言を数えないときは、目安に `"before_rule": true` を書く。最後の区切り線より後を数えない。
 - 目安が題材を絞るときは、目安の `prompts` と `exclude` で絞る。型の `prompts` と `exclude` は目安の計算に使われない。
 
 ## 採取する
