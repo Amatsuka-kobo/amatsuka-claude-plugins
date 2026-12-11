@@ -42953,6 +42953,16 @@ async function judge(input2) {
   ctl.signal.throwIfAborted();
   const enabled = (id) => config2.rules[id]?.enabled !== false;
   ruleFindings = context.adjustedFindings.filter((f) => enabled(f.ruleId));
+  if (resolveJevApiKey(deps.jevApiKey) !== void 0 && context.status !== "ok" && !ruleFindings.some((f) => f.ruleId === RESUBMISSION_ID)) {
+    ruleFindings.push(
+      ...resubmissionFindings(
+        { ...artifact, content: compared },
+        ruleCtx,
+        others,
+        false
+      )
+    );
+  }
   const contextSummary = {
     enabled: resolveJevApiKey(deps.jevApiKey) !== void 0,
     status: context.status,

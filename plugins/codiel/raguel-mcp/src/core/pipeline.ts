@@ -417,6 +417,22 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
   // 設定で無効にしたルールの所見は、Jev が作ったものも残さない
   const enabled = (id: string) => config.rules[id]?.enabled !== false
   ruleFindings = context.adjustedFindings.filter((f) => enabled(f.ruleId))
+  // Jev の所見だけを持つ前回は、Jev に対処を問う前提で比較から外している。問い合わせが
+  // 全部は答えられなかった(skipped・unavailable・partial)ときは、修正なしとみなして比べ直す
+  if (
+    resolveJevApiKey(deps.jevApiKey) !== undefined &&
+    context.status !== "ok" &&
+    !ruleFindings.some((f) => f.ruleId === RESUBMISSION_ID)
+  ) {
+    ruleFindings.push(
+      ...resubmissionFindings(
+        { ...artifact, content: compared },
+        ruleCtx,
+        others,
+        false
+      )
+    )
+  }
   const contextSummary: ContextJudgeSummary = {
     enabled: resolveJevApiKey(deps.jevApiKey) !== undefined,
     status: context.status,
