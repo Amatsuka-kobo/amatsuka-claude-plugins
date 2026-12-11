@@ -24,7 +24,7 @@ run を再開するときに読む。
    4. worktree の委譲を出し直すときは、残っている worktree とブランチを削除して新しい HEAD で作り直す。
    5. 委譲を出し直す判断はこの手順に一本化する。フェーズごとの再開の分岐(test-spec など)は、この手順の後に、受け取り済みの返答でゲートへ進むかだけを決める。
 7. `state.status` が `awaiting_human` で該当フェーズの `askKind` が `confirm` のときは、`resume --slug <slug>` で戻してから手順9の再開位置で続け、その位置以降の確認(`persistent-layer.md` の手順5など)をやり直す(前セッションの回答は使わない)。
-8. `state.status` が `awaiting_human` で `askKind` が `confirm` でないときは、該当フェーズの `evaluationId`・`note` から直近の findings を再提示し、`raguel-gating` の ASK・STOP の手順(裁定 A / 裁定 B / 中止、または STOP の裁定)に従う。
+8. `state.status` が `awaiting_human` で `askKind` が `confirm` でないときは、該当フェーズの `evaluationId`・`note` から直近の findings を再提示し、`raguel-gating` の ASK・STOP の手順(裁定 A / 裁定 B / 裁定 C / 中止、または STOP の裁定)に従う。
 9. どの `status` でも、`passed` のフェーズは飛ばし、`in_progress` のフェーズから再開する。
    - workflow: `phase-workflow.md` の「サイクル」の手順1から始める。
    - 環境の失敗の実行し直し済み判定: `running`・`reviewing` 要素の `steps/*/report.md`、implement の `steps/merge-test-<g>/report.md`・`steps/merge-fix-<g>/report.md`、test-loop の `steps/test-loop-project/report.md` と最新 `test-run-<n>.md`、fix-loop の最新 `test-run-<n+1>.md` に `## 実行し直し` があれば再実行しない。

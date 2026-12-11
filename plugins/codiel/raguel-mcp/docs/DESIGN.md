@@ -109,11 +109,13 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | ruling | outcome | 受け付ける評価 | 判例 |
 | --- | --- | --- | --- |
 | `as-is` | approved | verdict が ASK | judgeStatus が ok のときだけ作る |
-| `false-positive` | approved | verdict が STOP で、`casefile/tampered` の所見を持たない | 作る。`notes` が必須 |
+| `false-positive` | approved | verdict が ASK か STOP で、`casefile/tampered` の所見を持たない | 作る。`notes` が必須。所見の指紋を抑止に書き写す |
 | `revise` | rejected | verdict が ASK か STOP | judgeStatus が ok のときだけ作る |
 | なし | approved / rejected / incident | すべて | judgeStatus が ok のときだけ作る |
 
 裁定はすべて `outcomes.jsonl` に書き、判例を作らない組み合わせも記録を残す。`casefile/tampered` の STOP は覆せない。改竄は成果物の懸念ではなく記録の信頼の問題だからである。`incident`(PROCEED したのに実害が出た)は見逃しの記録で、最も価値の高い判例になる。
+
+`false-positive` の裁定は、その評価の ask 以上の所見のうち、Jev の前のルール層に出て、値の鍵(`evidence.key`)か、ファイルのパスと空でない抜粋を持つ所見の指紋を、プロジェクトのケースファイルの置き場の `suppressions.jsonl` に書き写す。裁定の記録(`outcomes.jsonl`)の後に書く。以後このプロジェクトの評価では、`outcomes.jsonl` に残るその評価の最新の裁定が `false-positive` でない行を除いて使い(裁定の行が保存期間で消えても抑止は残る)、指紋が一致した所見を info に下げ、応答の `reasons` に `suppressed:` の行を足す。集約した所見は、抜粋の区切りごとの指紋がすべて一致し、件数が指紋の数を超えないときだけ下げる。Jev の所見、証拠の無い所見(`code/max-diff-lines` など)、パスの無い所見(plan・design・decision の所見の多く)、鍵の無い `common/secrets` の所見、`casefile/tampered` は抑止しない。鍵を持つ `common/secrets` の所見は値だけで指紋を作るので、同じ値は別のファイルでも抑止される。誤った裁定で抑止された秘密情報は、review フェーズの `security` の観点で拾う。抑止を取り消すには、`suppressions.jsonl` の該当する evaluationId の行を消す。
 
 ### 4.4 保守用ツール
 
@@ -390,7 +392,7 @@ src/
 ### 16.2 記録の形と pass-gate の検査
 
 - Raguel が書く記録は 3 つで、評価の索引(`evaluations.jsonl`)、裁定の記録(`outcomes.jsonl`)、attempt ごとの `verdict.json` である。すべて `schemaVersion: 2` を持つ。
-- codiel の `codiel-state pass-gate` はこれらを自分の実装で読み、evaluationId・runId・フェーズ・verdict の一致、最後の評価であること、`--human-approved` のときの裁定(ASK は `as-is`、STOP は `false-positive`)、code 系フェーズの `subject.head` と `subject.base`(検査 8。`subject.paths` があれば通さない)、文書のフェーズの sha256(検査 9。フェーズごとに期待するファイルが `subject.files` に含まれることも要る)を照合する。ASK に `--verdict PROCEED` を付けても通らない。
+- codiel の `codiel-state pass-gate` はこれらを自分の実装で読み、evaluationId・runId・フェーズ・verdict の一致、最後の評価であること、`--human-approved` のときの裁定(ASK は `as-is` か `false-positive`、STOP は `false-positive`)、code 系フェーズの `subject.head` と `subject.base`(検査 8。`subject.paths` があれば通さない)、文書のフェーズの sha256(検査 9。フェーズごとに期待するファイルが `subject.files` に含まれることも要る)を照合する。ASK に `--verdict PROCEED` を付けても通らない。
 - pass-gate は通したときの HEAD を `phases.<phase>.passedHead` に記録し、start-phase は直前に通ったゲート付きフェーズの `passedHead` が今の HEAD と等しいことを要る(フェーズの間の連続性)。pass-gate の後にコミットを足すと、次の start-phase が失敗する。
 - 既知の限界として、intent-sync のゲートは、書き換えるべきファイルがすべて評価されたかを照合しない。書き換えるファイルが run ごとに違うので、評価したファイルが変わっていないことだけを見る。
 - 両者は互いの src を import せず、同じ形を独立に実装する。2 者比較のテストだけが両方を読み、置き場の解決・projectId・`testsDir`・E2E のレポートの判定・pass-gate の検査が等しいことを確かめる。

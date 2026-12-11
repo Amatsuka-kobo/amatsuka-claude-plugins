@@ -574,7 +574,11 @@ describe("record_outcome と判例(設計書 §6.2.7・§6.2.9・§6.11、所見
       outcome: "approved",
       ruling: "as-is"
     })
-    expect(res.body).toEqual({ recorded: true, precedentId: null })
+    expect(res.body).toEqual({
+      recorded: true,
+      precedentId: null,
+      suppressed: 0
+    })
     expect(h.outcomes()).toHaveLength(1)
     expect(h.outcomes()[0]).toMatchObject({
       ruling: "as-is",

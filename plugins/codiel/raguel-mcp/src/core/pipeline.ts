@@ -15,6 +15,10 @@ import fs from "node:fs"
 import path from "node:path"
 import { computeDigest } from "../casefile/digest.js"
 import { CaseStore } from "../casefile/store.js"
+import {
+  applySuppressions,
+  readSuppressions
+} from "../casefile/suppressions.js"
 import { findPhase, priorPhasesOf } from "../codiel/phases.js"
 import { defaultConfig } from "../config/defaults.js"
 import { classifyPath, type PathClass } from "../config/paths.js"
@@ -370,11 +374,19 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
   ctl.progress?.("ルール層")
   const priorAttempts = store.readPriorAttempts(artifact.runId, artifact.phase)
   const ruleCtx: RuleContext = { config, testsDir, priorAttempts }
-  const layered = [
-    ...tamperedPriorPhases(store, artifact.runId, artifact.phase),
-    ...runRules(artifact, ruleCtx),
-    ...testResultsFindings(artifact, ruleCtx)
-  ]
+  // 誤検知と裁定した所見は、プロジェクト全体で以後 info に下げる(Issue #351)
+  const suppression = applySuppressions(
+    [
+      ...tamperedPriorPhases(store, artifact.runId, artifact.phase),
+      ...runRules(artifact, ruleCtx),
+      ...testResultsFindings(artifact, ruleCtx)
+    ],
+    readSuppressions(store.projectDir, (id) => {
+      const outcome = store.lookupOutcome(id)
+      return outcome !== undefined && outcome.ruling !== "false-positive"
+    })
+  )
+  const layered = suppression.findings
   // D5: 今回のほかの所見を渡して、修正ありの相手を比較から外す。
   // 比べる本文は submission-digest.json と同じく生成物とレポートを外したもの(§6.4.2)
   const others = layered.filter((f) => f.ruleId !== RESUBMISSION_ID)
@@ -395,8 +407,15 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
     )
   ]
 
+  const extraReasonsBeforeJudge =
+    suppression.count > 0
+      ? [
+          `suppressed: 誤検知の裁定(record_outcome の false-positive)と指紋が一致した所見 ${suppression.count} 件を info に下げた`
+        ]
+      : []
+
   // 手順 6: Jev の文脈判定。鍵が無ければ runContextJudge が contextJudge/unavailable を足して返す
-  const extraReasons: string[] = []
+  const extraReasons: string[] = [...extraReasonsBeforeJudge]
   ctl.progress?.("Jev の文脈判定")
   const context = await runContextJudge(
     contextInput(artifact, parsed, ruleFindings, others, {

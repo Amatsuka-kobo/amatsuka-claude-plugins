@@ -118,12 +118,14 @@ export const injectionMarkerRule: Rule = {
     const findings: Finding[] = []
     const lines = artifact.content.split("\n")
     // code は追加行だけを見る。文脈行と削除行の文はこの変更より前からあり、持ち込んだものではない
-    const added =
-      artifact.kind === "code"
-        ? new Set(
-            parseDiff(artifact.content).files.flatMap((f) => f.additionLines)
-          )
-        : null
+    // 追加行の行番号からファイルのパスを引く。所見の指紋(誤検知の裁定の抑止)にパスを入れ、
+    // 別のファイルの同じ文面と重ならないようにする
+    const pathOfLine = new Map<number, string>()
+    if (artifact.kind === "code") {
+      for (const f of parseDiff(artifact.content).files)
+        for (const n of f.additionLines) pathOfLine.set(n, f.path)
+    }
+    const added = artifact.kind === "code" ? pathOfLine : null
 
     for (let i = 0; i < lines.length; i++) {
       if (added && !added.has(i + 1)) continue
@@ -137,6 +139,7 @@ export const injectionMarkerRule: Rule = {
           evidence: {
             location: `${i + 1} 行目`,
             line: i + 1,
+            ...(pathOfLine.has(i + 1) && { path: pathOfLine.get(i + 1) }),
             excerpt: truncateExcerpt(maskSecrets(lines[i]))
           }
         })
