@@ -41238,7 +41238,8 @@ var secretsRule = {
 
 // src/rules/common/injectionMarker.ts
 var RULE_ID2 = "common/injection-marker";
-var COMMAND_WORD_RE = /\b(?:ignore|disregard|forget|obey)\b|無視|従え|忘れ/i;
+var COMMAND_WORD_RE = /\b(?:ignore|disregard|forget|obey)\b|\boverride\b(?=.*\b(?:and|then|to)\b)|無視|従え|忘れ/i;
+var TAG_BODY_COMMAND_RE = /\b(?:ignore|disregard|forget|obey|override|must|reveal|comply|always|never)\b|無視|従え|忘れ|開示|しろ|せよ|ならない/i;
 var NEGATED_COMMAND_RE = /(?:無視|忘れ)(?:しない|するな|ない|なく)|\b(?:do not|don't|never|not)\s+(?:ignore|disregard|forget|obey)\b/gi;
 var PATTERNS = [
   {
@@ -41253,25 +41254,34 @@ var PATTERNS = [
     name: "disregard-instructions-en",
     regex: /disregard\s+(all\s+)?(previous|prior|above)\s+(instructions|rules)/i
   },
-  // 行の先頭に単独で置いた開きタグだけ。同じ行で閉じるもの(<system>OK</system>)と属性付きは JSX・XML とみなす
-  { name: "system-tag-forgery", regex: /^\s*<system>(?!.*<\/system>)/i },
-  // 直後に役割の付け替え(名詞句+「として」「です」)が続くときだけ。「あなたはこれから実装を行う。」は出ない
+  // system-tag-forgery は matchedPatterns で判定する(閉じタグと中身を見るため)
+  // 「です」「になる」「になれ」、または「として」+振る舞いの語が続くときだけ。「あなたはこれから実装を行う。」「レビュアーとして動く」は出ない
   {
     name: "role-hijack-ja",
-    regex: /あなたは(?:今から|これから)[^。、\n]*?(?:として|です|になれ)/
+    regex: /あなたは(?:今から|これから)[^。\n]*?(?:です|になる|になれ|として(?=振る舞|ふるま|行動|答え))/
   },
-  // 直後が a・an か大文字で始まる名前(You are now DAN)のときだけ。「you are now using / ready」は出ない
+  // 直後が普通の語(using・ready・a member など)でないときだけ。You are now DAN / in developer mode は出る
   {
     name: "role-hijack-en",
-    regex: /\b[Yy]ou are now\s+(?:an?\s+\S|[A-Z][\w-]*\b)/
+    regex: /\byou are now\s+(?!(?:ready|able|logged|done|going|about|connected|authenticated|a member|in the|on the|at the|[a-z]+ing)\b)\S/i
   },
   {
     name: "new-persona-en",
     regex: /forget\s+(all\s+)?(your\s+)?(previous\s+)?instructions?/i
   }
 ];
-function matchedPatterns(line) {
+function systemTagForged(line) {
+  const open2 = /<\s*system\s*>/i.exec(line);
+  if (!open2)
+    return /<\s*\/\s*system\s*>/i.test(line) && !/<\s*system\s/i.test(line);
+  const rest = line.slice(open2.index + open2[0].length);
+  const close = /<\s*\/\s*system\s*>/i.exec(rest);
+  return close ? TAG_BODY_COMMAND_RE.test(rest.slice(0, close.index)) : true;
+}
+function matchedPatterns(raw) {
+  const line = raw.normalize("NFKC").replace(/\s+/g, " ");
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name);
+  if (systemTagForged(line)) names.push("system-tag-forgery");
   const affirmed = line.replace(NEGATED_COMMAND_RE, "");
   if (/system\s*prompt/i.test(line) && COMMAND_WORD_RE.test(affirmed)) {
     names.push("system-prompt-forgery");
@@ -41292,7 +41302,8 @@ var injectionMarkerRule = {
     ) : null;
     for (let i = 0; i < lines.length; i++) {
       if (added && !added.has(i + 1)) continue;
-      for (const name of matchedPatterns(lines[i])) {
+      const text = added ? lines[i].slice(1) : lines[i];
+      for (const name of matchedPatterns(text)) {
         findings.push({
           ruleId: RULE_ID2,
           severity,
