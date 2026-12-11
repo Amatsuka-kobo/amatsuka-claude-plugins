@@ -29,7 +29,8 @@ export interface SuppressionRecord {
 /**
  * 裁定した評価の記録のうち、抑止に使えるものを選ぶ。
  * - Jev の所見(origin: judge)は、問いの全体を黙らせるので使わない
- * - 同一性が none(ルール ID とパスだけ)の所見は、ルールの全体を黙らせるので使わない
+ * - 同一性が none の所見は使わない。ルール ID とパスだけの指紋はルールの全体を、
+ *   パスの無い抜粋の指紋は別のファイルの同じ文面を黙らせるためである
  * - common/secrets は、伏せ字の抜粋だと別の値と指紋が重なるので、鍵のある所見だけを使う
  */
 export function suppressibleRecords(
@@ -68,16 +69,27 @@ export function appendSuppressions(
   return records.length
 }
 
-/** 抑止の指紋の集合。読めない行は warn を出して飛ばす */
-export function readSuppressions(projectDir: string): Set<string> {
+/**
+ * 抑止の指紋の集合。isRuled が偽を返す行(evaluationId に false-positive の裁定が無い行)と
+ * 読めない行は使わない。手で足した行や、裁定を取り消した評価の行で抑止しないためである
+ */
+export function readSuppressions(
+  projectDir: string,
+  isRuled: (evaluationId: string) => boolean
+): Set<string> {
   const file = path.join(projectDir, SUPPRESSIONS_FILE)
   if (!fs.existsSync(file)) return new Set()
   const out = new Set<string>()
   for (const line of fs.readFileSync(file, "utf-8").split("\n")) {
     if (!line.trim()) continue
     try {
-      const r = JSON.parse(line) as Partial<SuppressionRecord>
-      if (typeof r.fingerprint === "string") out.add(r.fingerprint)
+      const r = JSON.parse(line) as Partial<SuppressionRecord> | null
+      if (
+        typeof r?.fingerprint === "string" &&
+        typeof r.evaluationId === "string" &&
+        isRuled(r.evaluationId)
+      )
+        out.add(r.fingerprint)
     } catch {
       log.warn("suppressions.jsonl の読めない行を飛ばした", { file })
     }
@@ -89,7 +101,8 @@ export const SUPPRESSED_PREFIX = "誤検知の裁定で抑止した: "
 
 /**
  * ask 以上の所見のうち、指紋がすべて抑止の集合にあるものを info に下げる。
- * 集約した所見は、抜粋の区切りごとの指紋がすべて抑止されているときだけ下げる
+ * 集約した所見は、抜粋の区切りごとの指紋がすべて抑止されていて、件数が指紋の数を超えない
+ * ときだけ下げる
  */
 export function applySuppressions(
   findings: readonly Finding[],
@@ -99,7 +112,11 @@ export function applySuppressions(
   let count = 0
   const out = findings.map((f) => {
     if (f.severity === "info" || NEVER_SUPPRESSED.has(f.ruleId)) return f
-    if (!findingFingerprints(f).every((fp) => suppressed.has(fp))) return f
+    const fps = findingFingerprints(f)
+    // 集約した所見は抜粋を先頭の数か所に切るので、件数が指紋の数より多いと、
+    // 指紋の無い残りの箇所(後から足した違反)まで下げてしまう
+    if ((f.evidence?.lines?.length ?? 1) > fps.length) return f
+    if (!fps.every((fp) => suppressed.has(fp))) return f
     count++
     return {
       ...f,

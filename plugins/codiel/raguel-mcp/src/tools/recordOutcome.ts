@@ -189,7 +189,19 @@ export function handleRecordOutcome(
     }
   }
 
-  // 誤検知の裁定は、その評価の所見の指紋をプロジェクト全体の抑止に書き写す(Issue #351)
+  store.appendOutcome({
+    schemaVersion: 2,
+    evaluationId: v.evaluationId,
+    runId: v.runId,
+    phase: v.phase,
+    outcome: args.outcome,
+    ruling: args.ruling ?? null,
+    ...(notes !== undefined ? { notes } : {}),
+    precedentId,
+    at: new Date().toISOString()
+  })
+  // 誤検知の裁定は、その評価の所見の指紋をプロジェクト全体の抑止に書き写す(Issue #351)。
+  // 裁定の記録の後に書くので、裁定の無い抑止は残らない
   let suppressed = 0
   if (args.ruling === "false-positive") {
     const rules = store.readEvidence(entry.casePath, "01-rules.json")
@@ -205,17 +217,6 @@ export function handleRecordOutcome(
     )
   }
 
-  store.appendOutcome({
-    schemaVersion: 2,
-    evaluationId: v.evaluationId,
-    runId: v.runId,
-    phase: v.phase,
-    outcome: args.outcome,
-    ruling: args.ruling ?? null,
-    ...(notes !== undefined ? { notes } : {}),
-    precedentId,
-    at: new Date().toISOString()
-  })
   log.info("裁定を記録した", {
     evaluationId: args.evaluationId,
     ruling: args.ruling ?? null,
