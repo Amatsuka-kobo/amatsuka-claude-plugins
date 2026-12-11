@@ -248,7 +248,7 @@ def run(args):
     # 採取の後で止まらないように、型と目安が指す題材の id を先に確かめる
     for item in patterns:
         if [i for i in scope_ids(item) if i not in prompt_ids]:
-            sys.exit(f"型 {item['id']} の prompts か exclude に、台帳の題材に無い id がある")
+            sys.exit(f"型 {item['id']} の prompts か exclude に、題材の一覧に無い id がある")
     if args.targets:
         check_targets(json.loads(Path(args.targets).read_text()), patterns, prompt_ids)
     if out.exists() and not out.is_dir():
@@ -259,7 +259,7 @@ def run(args):
         "models": models,
         "runs": args.runs,
     }
-    # 題材の fixture は、台帳の隣の fixtures/<名前>/ を作業ディレクトリに複製して使う
+    # 題材の fixture は、一覧の隣の fixtures/<名前>/ を作業ディレクトリに複製して使う
     fixtures = {item["id"]: item["fixture"] for item in prompts if "fixture" in item}
     check_ids([{"id": name} for name in set(fixtures.values())], "fixture")
     source = Path(args.prompts).resolve().parent / "fixtures"
@@ -295,7 +295,7 @@ def run(args):
         (out / "cwd").mkdir()
         for name in set(fixtures.values()):
             shutil.copytree(source / name, out / "fixtures" / name)
-            # 台帳では CLAUDE.md.fixture のように置き、リポジトリを開いたセッションが指示書として読まないようにする
+            # 一覧では CLAUDE.md.fixture のように置き、リポジトリを開いたセッションが指示書として読まないようにする
             for path in list((out / "fixtures" / name).rglob("*.fixture")):
                 if path.with_suffix("").exists():
                     sys.exit(f"fixture に同じ名前のファイルがある: {path.with_suffix('').name} と {path.name}")
