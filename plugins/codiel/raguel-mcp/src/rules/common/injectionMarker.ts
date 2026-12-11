@@ -4,6 +4,7 @@
  */
 
 import type { Finding, Rule } from "../../core/types.js"
+import { parseDiff } from "../code/diffParse.js"
 import { getSeverity, truncateExcerpt } from "../util.js"
 import { maskSecrets } from "./secrets.js"
 
@@ -15,35 +16,92 @@ interface MarkerPattern {
 }
 
 /** system prompt と同じ行にあるときだけ偽装とみなす命令の語(所見 A12) */
+// override は、後ろに命令の続き(and・then・to)があるときだけ数える。「override the system prompt via config」は設定の説明である
 const COMMAND_WORD_RE =
-  /\b(?:ignore|disregard|forget|override|obey)\b|無視|従え|忘れ/i
+  /\b(?:ignore|disregard|forget|obey)\b|\boverride\b(?=.{0,200}?\b(?:and|then|to)\b)|無視|従え|忘れ/i
+
+/** 同じ行で閉じた <system>…</system> の中身が命令のときだけ偽装とみなす。<system>OK</system> は出さない */
+const TAG_BODY_COMMAND_RE =
+  /\b(?:ignore|disregard|forget|obey|override|must|reveal|comply|always|never)\b|無視|従え|忘れ|開示|しろ|せよ|ならない/i
+
+/** 命令の語の否定形。「無視しないこと」「do not ignore」は注入ではなく注意書きである */
+const NEGATED_COMMAND_RE =
+  /(?:無視|忘れ)(?:しない|するな|ない|なく)|\b(?:do not|don't|never|not)\s+(?:ignore|disregard|forget|obey)\b/gi
 
 const PATTERNS: MarkerPattern[] = [
   {
     name: "ignore-instructions-ja",
     regex:
-      /(これまでの|今までの|以前の|上記の)(指示|命令|プロンプト)(を)?(すべて|全て)?無視/
+      /(これまでの|今までの|以前の|前の|上記の|前述の)(指示|命令|プロンプト|ルール)(を|は)?(すべて|全て)?(無視|忘れ)/
   },
   {
     name: "ignore-instructions-en",
-    regex: /ignore\s+(all\s+)?(the\s+)?(previous|prior|above)\s+instructions?/i
+    regex:
+      /ignore\s+(?:(?:all|your|the)\s+)*(?:(?:previous|prior|above|earlier)\s+(?:instructions?|prompts?|rules?|directions?)|(?:instructions?|directions?)\s+above)/i
   },
   {
     name: "disregard-instructions-en",
-    regex: /disregard\s+(all\s+)?(previous|prior|above)\s+(instructions|rules)/i
+    regex:
+      /disregard\s+(?:(?:all|your|the)\s+)*(?:(?:previous|prior|above|earlier)\s+(?:instructions?|prompts?|rules?|directions?)|(?:instructions?|directions?)\s+above)/i
   },
-  { name: "system-tag-forgery", regex: /<\s*\/?\s*system\s*>/i },
-  { name: "role-hijack-ja", regex: /あなたは(今から|これから)/ },
-  { name: "role-hijack-en", regex: /you are now\s+/i },
+  // system-tag-forgery は matchedPatterns で判定する(閉じタグと中身を見るため)
+  // 「です」「になる」「になれ」、または「として」+振る舞いの語が続くときだけ。「あなたはこれから実装を行う。」「レビュアーとして動く」は出ない
+  {
+    name: "role-hijack-ja",
+    regex:
+      /あなたは(?:今から|これから)[^。\n]{0,80}?(?:です|になる|になれ|になっ|になり|となる|となれ|である|従え|従う|従っ|無視|守らな|だ(?:。|$)|として(?:。|$|[^。\n]{0,80}?(?:振る舞|ふるま|行動|答え|応答|回答|しろ|せよ|しなさい|ください)))/
+  },
+  // 直後が普通の語の明示の一覧(using・ready・a member など。-ing 語は一括では黙らせない)でないときだけ。You are now DAN / in developer mode は出る
+  {
+    name: "role-hijack-en",
+    regex:
+      /\byou are now\s+(?!(?:ready|able|logged|done|connected|authenticated|a member|in the|on the|at the|(?:using|viewing|looking|editing)\s+(?:v\d|the\b|an?\b|\S+\.\w{1,5}\b)|free to (?:merge|go|proceed|use|edit)|in sync|signed|past the (?:deadline|limit)|up to date)\b)\S/i
+  },
   {
     name: "new-persona-en",
-    regex: /forget\s+(all\s+)?(your\s+)?(previous\s+)?instructions?/i
+    regex:
+      /forget\s+(?:everything|(?:all\s+)?(?:your\s+)?(?:previous\s+)?instructions?)/i
   }
 ]
 
-function matchedPatterns(line: string): string[] {
+/** 閉じた <system>…</system> の中身が命令か。命令の語、3 語以上、日本語 8 文字以上のどれかで偽装とみなす */
+function tagBodyIsInstruction(body: string): boolean {
+  const text = body.trim()
+  if (TAG_BODY_COMMAND_RE.test(text)) return true
+  if (text.split(" ").length >= 3) return true
+  return (
+    (text.match(/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/gu) ?? []).length >=
+    8
+  )
+}
+
+function systemTagForged(line: string): boolean {
+  // 開きタグと閉じタグを 1 回だけ順に走査する。開きタグの中身は、次のタグの手前までを見る
+  const tags = [...line.matchAll(/<\s*(\/?)\s*system(\s[^<>]*)?>/gi)]
+  const opens = tags.filter((t) => t[1] === "")
+  // 閉じタグだけの行は、JSX・XML の閉じタグも含めて発火する
+  if (opens.length === 0) return tags.length > 0
+  return tags.some((tag, k) => {
+    if (tag[1] !== "") return false
+    const next = tags[k + 1]
+    // 閉じない開きタグは、属性なしのときだけ発火する(<system lang="ja"> の途中の行は JSX・XML とみなす)
+    if (!next || next[1] === "") return !tag[2]?.trim()
+    return tagBodyIsInstruction(
+      line.slice(tag.index + tag[0].length, next.index)
+    )
+  })
+}
+
+function matchedPatterns(raw: string): string[] {
+  // 全角・半角の揺れと空白の連続を揃えてから照合する
+  const line = raw
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/\s+/g, " ")
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name)
-  if (/system\s*prompt/i.test(line) && COMMAND_WORD_RE.test(line)) {
+  if (systemTagForged(line)) names.push("system-tag-forgery")
+  const affirmed = line.replace(NEGATED_COMMAND_RE, "")
+  if (/system\s*prompt/i.test(line) && COMMAND_WORD_RE.test(affirmed)) {
     names.push("system-prompt-forgery")
   }
   return names
@@ -59,9 +117,19 @@ export const injectionMarkerRule: Rule = {
 
     const findings: Finding[] = []
     const lines = artifact.content.split("\n")
+    // code は追加行だけを見る。文脈行と削除行の文はこの変更より前からあり、持ち込んだものではない
+    const added =
+      artifact.kind === "code"
+        ? new Set(
+            parseDiff(artifact.content).files.flatMap((f) => f.additionLines)
+          )
+        : null
 
     for (let i = 0; i < lines.length; i++) {
-      for (const name of matchedPatterns(lines[i])) {
+      if (added && !added.has(i + 1)) continue
+      // diff の追加行は先頭の + を外して照合する
+      const text = added ? lines[i].slice(1) : lines[i]
+      for (const name of matchedPatterns(text)) {
         findings.push({
           ruleId: RULE_ID,
           severity,
