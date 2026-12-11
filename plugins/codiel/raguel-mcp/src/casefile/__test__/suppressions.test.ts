@@ -69,15 +69,21 @@ describe("記録と読み込み", () => {
       appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
     ).toBe(1)
     fs.appendFileSync(path.join(dir, "suppressions.jsonl"), "{壊れた行\n")
-    expect(readSuppressions(dir, () => true)).toEqual(new Set(["a/b-fp"]))
-    // 裁定の無い evaluationId の行は使わない
-    expect(readSuppressions(dir, () => false)).toEqual(new Set())
+    expect(readSuppressions(dir, () => false)).toEqual(new Set(["a/b-fp"]))
+    // 最新の裁定が false-positive でなくなった評価の行は使わない
+    expect(readSuppressions(dir, () => true)).toEqual(new Set())
+    // ruling の無い行(手で足した行など)は使わない
+    fs.appendFileSync(
+      path.join(dir, "suppressions.jsonl"),
+      `${JSON.stringify({ fingerprint: "x", ruleId: "a/b", evaluationId: "ev-2", at: "t" })}\n`
+    )
+    expect(readSuppressions(dir, () => false)).toEqual(new Set(["a/b-fp"]))
   })
 
   it("記録が無ければ空の集合を返し、何も書かない", () => {
     const dir = tmp()
     expect(appendSuppressions(dir, [], "ev-1")).toBe(0)
-    expect(readSuppressions(dir, () => true)).toEqual(new Set())
+    expect(readSuppressions(dir, () => false)).toEqual(new Set())
   })
 })
 

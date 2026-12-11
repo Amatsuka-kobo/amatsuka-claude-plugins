@@ -39421,6 +39421,7 @@ function appendSuppressions(projectDir, records, evaluationId) {
   const lines = records.map(
     (r) => JSON.stringify({
       fingerprint: r.fingerprint,
+      ruling: "false-positive",
       ruleId: r.ruleId,
       evaluationId,
       at
@@ -39434,7 +39435,7 @@ function appendSuppressions(projectDir, records, evaluationId) {
   );
   return records.length;
 }
-function readSuppressions(projectDir, isRuled) {
+function readSuppressions(projectDir, overruled) {
   const file2 = path4.join(projectDir, SUPPRESSIONS_FILE);
   if (!fs4.existsSync(file2)) return /* @__PURE__ */ new Set();
   const out = /* @__PURE__ */ new Set();
@@ -39442,7 +39443,7 @@ function readSuppressions(projectDir, isRuled) {
     if (!line.trim()) continue;
     try {
       const r = JSON.parse(line);
-      if (typeof r?.fingerprint === "string" && typeof r.evaluationId === "string" && isRuled(r.evaluationId))
+      if (typeof r?.fingerprint === "string" && r.ruling === "false-positive" && typeof r.evaluationId === "string" && !overruled(r.evaluationId))
         out.add(r.fingerprint);
     } catch {
       log.warn("suppressions.jsonl \u306E\u8AAD\u3081\u306A\u3044\u884C\u3092\u98DB\u3070\u3057\u305F", { file: file2 });
@@ -43388,10 +43389,10 @@ async function judge(input2) {
       ...runRules(artifact, ruleCtx),
       ...testResultsFindings(artifact, ruleCtx)
     ],
-    readSuppressions(
-      store.projectDir,
-      (id) => store.lookupOutcome(id)?.ruling === "false-positive"
-    )
+    readSuppressions(store.projectDir, (id) => {
+      const outcome = store.lookupOutcome(id);
+      return outcome !== void 0 && outcome.ruling !== "false-positive";
+    })
   );
   const layered = suppression.findings;
   const others = layered.filter((f) => f.ruleId !== RESUBMISSION_ID);

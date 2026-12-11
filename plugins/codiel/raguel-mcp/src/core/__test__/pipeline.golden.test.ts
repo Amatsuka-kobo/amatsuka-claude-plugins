@@ -1054,6 +1054,14 @@ describe("再提出の判定のつなぎ込み(所見 D5)", () => {
     expect(marker?.severity).toBe("info")
     expect(again.reasons.join("\n")).toContain("suppressed:")
 
+    // 裁定の行が保存期間で outcomes.jsonl から消えても、抑止は残る
+    fs.rmSync(path.join(h.store().projectDir, "outcomes.jsonl"))
+    const afterSweep = await code(h, { runId: "run-4" })
+    expect(
+      afterSweep.findings.find((f) => f.ruleId === "common/injection-marker")
+        ?.severity
+    ).toBe("info")
+
     // 別のファイルの同じ文面は下がらない
     h.commit({ "docs/other.md": line })
     const other = await code(h, { runId: "run-3" })

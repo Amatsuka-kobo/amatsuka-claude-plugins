@@ -21,6 +21,8 @@ const SECRETS_ID = "common/secrets"
 
 export interface SuppressionRecord {
   fingerprint: string
+  /** 書き写した裁定。record_outcome の false-positive だけが書く */
+  ruling: "false-positive"
   ruleId: string
   evaluationId: string
   at: string
@@ -56,6 +58,7 @@ export function appendSuppressions(
   const lines = records.map((r) =>
     JSON.stringify({
       fingerprint: r.fingerprint,
+      ruling: "false-positive",
       ruleId: r.ruleId,
       evaluationId,
       at
@@ -70,12 +73,13 @@ export function appendSuppressions(
 }
 
 /**
- * 抑止の指紋の集合。isRuled が偽を返す行(evaluationId に false-positive の裁定が無い行)と
- * 読めない行は使わない。手で足した行や、裁定を取り消した評価の行で抑止しないためである
+ * 抑止の指紋の集合。ruling が false-positive の行だけを使う。overruled が真を返す行
+ * (outcomes.jsonl に残る、その評価の最新の裁定が false-positive でない行)と、読めない行は使わない。
+ * 裁定の行が保存期間で outcomes.jsonl から消えても、抑止は残す
  */
 export function readSuppressions(
   projectDir: string,
-  isRuled: (evaluationId: string) => boolean
+  overruled: (evaluationId: string) => boolean
 ): Set<string> {
   const file = path.join(projectDir, SUPPRESSIONS_FILE)
   if (!fs.existsSync(file)) return new Set()
@@ -86,8 +90,9 @@ export function readSuppressions(
       const r = JSON.parse(line) as Partial<SuppressionRecord> | null
       if (
         typeof r?.fingerprint === "string" &&
+        r.ruling === "false-positive" &&
         typeof r.evaluationId === "string" &&
-        isRuled(r.evaluationId)
+        !overruled(r.evaluationId)
       )
         out.add(r.fingerprint)
     } catch {

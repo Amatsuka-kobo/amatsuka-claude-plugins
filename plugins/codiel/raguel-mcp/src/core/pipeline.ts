@@ -381,10 +381,10 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
       ...runRules(artifact, ruleCtx),
       ...testResultsFindings(artifact, ruleCtx)
     ],
-    readSuppressions(
-      store.projectDir,
-      (id) => store.lookupOutcome(id)?.ruling === "false-positive"
-    )
+    readSuppressions(store.projectDir, (id) => {
+      const outcome = store.lookupOutcome(id)
+      return outcome !== undefined && outcome.ruling !== "false-positive"
+    })
   )
   const layered = suppression.findings
   // D5: 今回のほかの所見を渡して、修正ありの相手を比較から外す。
