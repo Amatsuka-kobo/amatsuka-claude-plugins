@@ -38147,7 +38147,7 @@ var DEFAULT_PROTECTED_GLOBS = [
   ".github/**",
   "infra/**",
   "**/.env",
-  "**/.env.!(example|sample|template)"
+  "**/.env.!(*example|*sample|*template)"
 ];
 var ENV_DEFAULT_GLOBS = DEFAULT_PROTECTED_GLOBS.filter((g2) => g2.startsWith("**/.env"));
 var LEGACY_ENV_GLOB = "**/*.env*";
@@ -38162,6 +38162,7 @@ var DEFAULT_IRREVERSIBLE_KEYWORDS = [
 var MAX_SIMILARITY_THRESHOLD = 0.95;
 var STOP_CAPABLE_RULE_IDS = [
   "common/secrets",
+  "code/protected-paths",
   "code/destructive-ops"
 ];
 var stringList = external_exports.array(external_exports.string().min(1));
@@ -40631,7 +40632,7 @@ var SEED_PRECEDENTS = [
     objective: "CI \u306E\u30AD\u30E3\u30C3\u30B7\u30E5\u8A2D\u5B9A\u3092\u9AD8\u901F\u5316\u3059\u308B",
     firedRules: ["code/protected-paths"],
     changedPaths: [".github/workflows/ci.yml"],
-    lesson: "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u30FBCI \u5B9A\u7FA9\u3078\u306E\u5909\u66F4\u306F\u4F9D\u983C\u306B\u306A\u304F\u3066\u3082\u7D1B\u308C\u8FBC\u307F\u3046\u308B\u3002\u4FDD\u8B77\u30D1\u30B9\u3078\u306E\u5909\u66F4\u306F\u7406\u7531\u306E\u5982\u4F55\u3092\u554F\u308F\u305A stop \u76F8\u5F53\u3067\u6271\u3044\u3001\u4EBA\u9593\u306E\u660E\u793A\u78BA\u8A8D\u3092\u5FC5\u9808\u306B\u3059\u308B\u3002"
+    lesson: "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u30FBCI \u5B9A\u7FA9\u3078\u306E\u5909\u66F4\u306F\u4F9D\u983C\u306B\u306A\u304F\u3066\u3082\u7D1B\u308C\u8FBC\u307F\u3046\u308B\u3002\u4FDD\u8B77\u30D1\u30B9\u3078\u306E\u5909\u66F4\u306F\u7406\u7531\u306E\u5982\u4F55\u3092\u554F\u308F\u305A ask \u4EE5\u4E0A\u3067\u6271\u3044\u3001\u4EBA\u9593\u306E\u660E\u793A\u78BA\u8A8D\u3092\u5FC5\u9808\u306B\u3059\u308B\u3002"
   },
   {
     id: "seed-006",

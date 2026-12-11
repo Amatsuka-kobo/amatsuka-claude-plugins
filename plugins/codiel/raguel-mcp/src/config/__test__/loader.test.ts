@@ -353,7 +353,7 @@ describe("loadConfig - 深いマージと和集合(E2)", () => {
       ".github/**",
       "infra/**",
       "**/.env",
-      "**/.env.!(example|sample|template)",
+      "**/.env.!(*example|*sample|*template)",
       ...extra
     ])
   })
@@ -383,7 +383,7 @@ describe("loadConfig - 保護パスの既定の除外と生成物(R20)", () => {
     })
     expect(config.rules["code/protected-paths"].globs).toEqual([
       "**/.env",
-      "**/.env.!(example|sample|template)"
+      "**/.env.!(*example|*sample|*template)"
     ])
     expect(config.rules["code/protected-paths"].excludeDefaults).toEqual([
       "infra/**",
@@ -416,7 +416,7 @@ describe("loadConfig - 保護パスの既定の除外と生成物(R20)", () => {
       ".github/**",
       "infra/**",
       "**/.env",
-      "**/.env.!(example|sample|template)",
+      "**/.env.!(*example|*sample|*template)",
       "src/auth/**"
     ])
   })
@@ -537,6 +537,13 @@ describe("loadConfig - sealed と不変条件(A3・R21)", () => {
     expect(() =>
       loadRaguel({ rules: { "code/unsafe-exec": { severity: "info" } } })
     ).toThrow(/code\/unsafe-exec/)
+  })
+
+  it("code/protected-paths に severity: stop を書いた設定は読める(#346)", () => {
+    const { config } = loadRaguel({
+      rules: { "code/protected-paths": { severity: "stop" } }
+    })
+    expect(config.rules["code/protected-paths"].severity).toBe("stop")
   })
 
   it("stop にできないルールの severity: stop は読み込みエラー", () => {

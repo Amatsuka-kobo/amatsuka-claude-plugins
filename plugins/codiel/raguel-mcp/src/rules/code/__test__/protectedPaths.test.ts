@@ -31,6 +31,20 @@ describe("protectedPathsRule", () => {
   })
 
   it.each([
+    ".env.local.example",
+    "config/.env.dev.example",
+    ".env.production.sample"
+  ])("%s は既定の glob に当たらない(#346)", (path) => {
+    expect(check([path], defaultCtx())).toEqual([])
+  })
+
+  it("x/.env.production.local と .env.production は ask で発火する(#346)", () => {
+    expect(
+      check(["x/.env.production.local", ".env.production"], defaultCtx())
+    ).toHaveLength(2)
+  })
+
+  it.each([
     "src/config.environment.ts",
     "src/types.envelope.ts",
     "docs/setup.environment.md",
@@ -50,6 +64,15 @@ describe("protectedPathsRule", () => {
     const findings = check([path], defaultCtx())
     expect(findings).toHaveLength(1)
     expect(findings[0].severity).toBe("ask")
+  })
+
+  it("設定で severity: stop を書くと所見が stop になる(#346)", () => {
+    const ctx = makeCtx({
+      rules: {
+        [RULE_ID]: { severity: "stop", globs: [...DEFAULT_PROTECTED_GLOBS] }
+      }
+    })
+    expect(check([".env"], ctx)[0].severity).toBe("stop")
   })
 
   it("無関係なパスでは発火しない", () => {

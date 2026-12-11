@@ -38,7 +38,7 @@ export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
   ".github/**",
   "infra/**",
   "**/.env",
-  "**/.env.!(example|sample|template)"
+  "**/.env.!(*example|*sample|*template)"
 ]
 
 /** 既定の glob のうち .env のファイルに当たるもの */
@@ -64,6 +64,7 @@ export const MAX_SIMILARITY_THRESHOLD = 0.95
 /** STOP を出せるルール(§6.4.1)。casefile/tampered は kernel が出すので設定の対象にしない */
 export const STOP_CAPABLE_RULE_IDS: readonly string[] = [
   "common/secrets",
+  "code/protected-paths",
   "code/destructive-ops"
 ]
 

@@ -18,7 +18,7 @@ Codiel オーケストレーターの基幹システム。AI が出力した成�
 1. **最終判定は決定論的** — Jev の判定を含むすべてのシグナルは、設定に宣言された閾値と合成規則によって機械的に判定へ写像される。決定論的なのは「どの観点をいつ走らせ、結果をどう合成するか」であり、Jev の確率そのものは LLM の判定である(§8)。
 2. **フェイルクローズド** — 内部エラー・設定の不備など、判定不能な状況では必ず `ASK` に倒す。エラーが `PROCEED` になる経路を作らない。
 3. **説明可能性** — すべての判定は「どのルールが・どの証拠で・どう発火したか」を findings と reasons で返し、証拠をケースファイル(§10)に残す。
-4. **STOP は 3 種の確かな危険に限る** — STOP を出せるのは秘密情報・破壊操作・改竄の 3 種だけで、改竄以外は人が誤検知と裁定すれば通せる(§5.1、§4.3)。優先順位は `STOP > ASK > PROCEED` のままで、Jev の確率が良くても STOP は下がらない。
+4. **STOP は 4 種の確かな危険に限る** — STOP を出せるのは秘密情報・保護パス・破壊操作・改竄の 4 種だけ(保護パスは既定が ask で、設定で stop を選べる)で、改竄以外は人が誤検知と裁定すれば通せる(§5.1、§4.3)。優先順位は `STOP > ASK > PROCEED` のままで、Jev の確率が良くても STOP は下がらない。
 5. **Raguel が評価対象を自分で読む** — 呼び出し側が渡す要約や本文を検査しない。git の差分とファイルを Raguel が読み、その sha256 と HEAD を記録して、codiel の pass-gate が照合する。PROCEED は実物を検査した結果を意味する。
 6. **成果物は信頼しない入力** — 検査対象にはプロンプトインジェクションが含まれ得る前提で、ランダムなノンス付きのデリミタで囲んだデータとして渡す。
 7. **基盤の障害は内容の懸念と分ける** — 障害で ASK になった評価は `judgeStatus: degraded` を持ち、再提出の数にも判例にも入らない(§9)。
@@ -55,7 +55,7 @@ codiel(オーケストレーター)
   ▼
 [1] 入力の検証 ── 誤りは isError で返し、記録しない
 [2] 評価対象の取得 ── git diff / ファイルを Raguel が読む。sha256 と HEAD を記録
-[3] ルール層 ── STOP 3 種 / ask / info。前フェーズ証拠の改竄検知
+[3] ルール層 ── STOP 4 種 / ask / info。前フェーズ証拠の改竄検知
 [4] Jev(鍵があるとき) ── 文脈の補正(stop → ask、info → ask)と内容判定(問いが閾値の外なら ask)
 [5] 判例検索 ── ルールの stop が無いとき毎回。失敗判例に似ていれば info
 [6] 合成 ── 決定論の 4 行(§7.1)。judgeStatus(ok / degraded)を決める
@@ -121,11 +121,12 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 ## 5. ルール層
 
-### 5.1 STOP を出せるのは 3 種に限る
+### 5.1 STOP を出せるのは 4 種に限る
 
 | 種 | ルール | 既定 severity |
 | --- | --- | --- |
 | 秘密情報 | `common/secrets` | stop |
+| 保護パス | `code/protected-paths` | ask(設定で `severity: stop` を選べる) |
 | 破壊操作 | `code/destructive-ops` | stop |
 | 改竄 | `casefile/tampered`(Raguel 本体が出す。設定不可) | stop |
 
@@ -141,7 +142,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `common/injection-marker` | インジェクションの徴候。`system-prompt-forgery` は命令の語と同じ行にあるときだけ一致させる | ask | ✔ |
 | `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の ruleId が消えた再提出、人の裁定を経た attempt、degraded の attempt は比べない。stop には上げない | ask | ✔ |
 | `common/max-size` | 本文の大きさの上限 | ask | |
-| `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/.env`・`**/.env.!(example\|sample\|template)`)への変更。パスの形だけで判定するので ask までにする。`excludeDefaults` と `generated` を持つ(§5.3) | ask | ✔ |
+| `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/.env`・`**/.env.!(*example\|*sample\|*template)`)への変更。既定は ask で、設定で `severity: stop` を選べる。`excludeDefaults` と `generated` を持つ(§5.3) | ask | ✔ |
 | `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
 | `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777` | ask | ✔ |
 | `code/max-diff-lines` | 差分の行数の上限(既定 500) | ask | |
@@ -173,6 +174,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 - 名前の変更(rename)は、移動元と移動先の両方のパスで判定する。どちらかが保護パスなら `code/protected-paths` を当て、生成物・レポートとして外すのは両方が外す対象のときだけにする。`code/test-deletion` も移動元を見る。保護パスのファイルを外へ移して保護を抜ける経路を塞ぐためである。
 - 差分が生成物だけなら `code/generated-only`(info)を出し、手書きの変更を生成物に見せかける抜け道の手がかりにする。
 - 外した既定の glob と `generated` は `policy.protectedPaths` と list_rules に毎回出る。
+- 既定の glob は `.env` のファイルに絞ってあり、`prod.env` のような `*.env` と `.envrc` は当たらない(既知の限界)。本文の秘密情報は `common/secrets` が見る。
 - E2E のレポートは、`.codiel/config.json` の `testsDir` の配下で、`testsDir` からの相対パスに `reports/` のセグメントを含むファイルである。利用者の設定なしに生成物と同じに扱い、レポートだけの差分は変更なしとして PROCEED にする。判定は codiel の `isE2eReport` と同じである(`src/config/paths.ts`)。
 
 ## 6. 重さ判定は撤去した
@@ -277,7 +279,7 @@ head = 既知の証拠ファイルを名前順に H(prev + name + ":" + sha256) 
 3. **証拠・判例の書き込みは Raguel 本体の専権** — 検証の不一致は STOP である。
 4. **自由記述は判定を動かせない** — 判定に影響できるのは構造化フィールドだけである。
 5. **`onError: PROCEED` は指定できない** — フェイルクローズド。
-6. **STOP は 3 種に限る** — Jev は STOP を出せない。
+6. **STOP は 4 種に限る** — Jev は STOP を出せない。
 
 ## 14. 設定
 
