@@ -150,7 +150,7 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 
 | 聞く理由 | 選択肢 | 続けるときに行うこと |
 | --- | --- | --- |
-| `raguel-ask` | `raguel-gating` の ASK の選択肢 | 「このまま承認」は、`record_outcome`(`ruling: "as-is"`)→ `resume --slug <親> --sub <サブ>` → `pass-gate <フェーズ> --slug <親> --sub <サブ> --evaluation-id <ID> --verdict ASK --human-approved` の順に済ませる。「修正して再提出」は、`record_outcome` で差し戻しを記録してから `resume --sub` を呼び、裁定を `ruling` に書く |
+| `raguel-ask` | `raguel-gating` の ASK の選択肢 | 「このまま承認」は、`record_outcome`(`ruling: "as-is"`)→ `resume --slug <親> --sub <サブ>` → `pass-gate <フェーズ> --slug <親> --sub <サブ> --evaluation-id <ID> --verdict ASK --human-approved` の順に済ませる。「誤検知として続ける」は、`record_outcome`(`ruling: "false-positive"`)の後に「このまま承認」と同じく `resume` と `pass-gate` を済ませる。「修正して再提出」は、`record_outcome` で差し戻しを記録してから `resume --sub` を呼び、裁定を `ruling` に書く |
 | `raguel-stop` | `raguel-gating` の STOP の選択肢と、「サブを作り直す」 | 「誤検知として続ける」は、`record_outcome`(`ruling: "false-positive"`)→ `resume --sub` → `pass-gate … --verdict STOP --human-approved` の順に済ませる。「サブを作り直す」は、「ブランチの作り直し」を `--human-approved` を付けて行う |
 | `raguel-degraded` | 「再評価」「そのまま承認」「止める」 | 「再評価」は `resume --sub` を呼ぶ。「そのまま承認」は、1行目の「このまま承認」と同じ順に済ませる。「止める」は「中止」に従う |
 | `screen-name` | 名前の候補と自由入力 | `resume --sub` を呼び、名前を `ruling` に書く |

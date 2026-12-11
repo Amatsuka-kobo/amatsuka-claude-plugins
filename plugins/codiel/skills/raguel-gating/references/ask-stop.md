@@ -28,11 +28,14 @@
 
 ### 裁定 C: 誤検知として続ける(false-positive)
 
-所見が誤検知だったとして成果物を修正せず進める裁定であり、再 evaluate は呼ばない。裁定した所見は、以後このプロジェクトの評価で info に下がる。
+所見が誤検知だったとして成果物を修正せず進める裁定であり、再 evaluate は呼ばない。この裁定は、評価の所見のうちファイルの位置か値の鍵で特定できるものを、以後このプロジェクトの評価で info に下げる。
 
-1. `mcp__plugin_codiel_raguel__record_outcome`(`outcome: "approved"`、`ruling: "false-positive"`、`evaluationId`: ASK の evaluationId、`notes`: 誤検知と裁定した所見と理由)を記録する。接続断・タイムアウト時は1回だけ再試行し、それでも失敗したら `pass-gate` に進まず人に示して指示を待つ。
-2. `node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>` で `in_progress` に戻す。
-3. `node <plugin-root>/scripts/codiel-state.mjs pass-gate <phase> --slug <slug> --evaluation-id <ASK の evaluationId> --verdict ASK --human-approved` でゲートを通す。
+- AskUserQuestion の質問文で「誤検知として続ける」を示すときは、この評価の所見がプロジェクト全体で以後 info に下がることを書く。
+- 「このまま承認」は、この評価の1回だけを通す裁定として示す。
+
+1. `mcp__plugin_codiel_raguel__record_outcome`(`outcome: "approved"`、`ruling: "false-positive"`、`evaluationId`: ASK の evaluationId、`notes`: 誤検知と裁定した所見の `ruleId`・場所と理由)を記録する。`notes` には所見の値そのものを書かない。接続断・タイムアウト時は1回だけ再試行し、それでも失敗したら `pass-gate` に進まず人に示して指示を待つ。
+2. 応答の `suppressed` が 0 のときは、以後も同じ所見が出ることを人に伝える。
+3. 裁定 B の手順 2・3 で `resume` と `pass-gate`(`--verdict ASK --human-approved`)を済ませる。
 
 ## degraded の ASK
 
