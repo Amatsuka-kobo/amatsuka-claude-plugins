@@ -144,10 +144,10 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `common/max-size` | 本文の大きさの上限 | ask | |
 | `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/*.env*`)への変更。`excludeDefaults` と `generated` を持つ(§5.3) | stop | ✔ |
 | `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
-| `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777` | ask | ✔ |
-| `code/max-diff-lines` | 差分の行数の上限(既定 500) | ask | |
-| `code/test-deletion` | テストの削除・skip 化(Go・Python・Java の命名と skip 表記を含む) | ask | |
-| `code/new-dependency` | package.json の依存ブロックの内側の新しい名前 | ask | |
+| `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777`。`exec`・`execSync` は文字列への `${` と変数との `+` 連結を数える。`execFile`・`execFileSync`・`spawn`・`spawnSync` は、第 2 引数が配列リテラルで同じ行に `shell: true` が無ければ数えない | ask | ✔ |
+| `code/max-diff-lines` | 差分の行数の上限(既定 500)。バイナリと lockfile(`pnpm-lock.yaml`・`package-lock.json`・`yarn.lock`・`Cargo.lock`・`go.sum`・`poetry.lock`・`Gemfile.lock`・`composer.lock`)は数えない | ask | |
+| `code/test-deletion` | テストの削除・skip 化(Go・Python・Java の命名と skip 表記を含む)。`xit(`・`xdescribe(`・`t.Skip(` はテストファイルの中だけで数える | ask | |
+| `code/new-dependency` | package.json の依存ブロックの内側の新しい名前。Cargo.toml は `[dependencies]`・`[dev-dependencies]`・`[build-dependencies]`・`[target.*.dependencies]`・`[workspace.dependencies]` のセクションの内側だけを見る。lockfile の追加は、同じ diff のマニフェストに新しい依存があるときだけ数える。見出しが hunk の外にある package.json と Cargo.toml は、値が依存の書式に見える行だけを数え、`engines` の `node` などは除く | ask | |
 | `plan/irreversible-ops` | 不可逆な操作の語(語幹一致) | info | |
 | `plan/max-steps` | plan のステップ数。`## Step N` の見出しを数え、無ければ番号付きリストを数える | info | |
 | `plan/scope-keywords` | objective に含まれない領域への言及 | info | |
