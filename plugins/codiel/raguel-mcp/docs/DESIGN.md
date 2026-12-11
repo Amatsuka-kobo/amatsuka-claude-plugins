@@ -138,7 +138,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 | ルール ID | 内容 | 既定 | sealed |
 | --- | --- | --- | --- |
-| `common/secrets` | API キー・トークン・秘密鍵・`user:pass@` の形の検出。エントロピーの判定は語を `/` と `.` で区切った部分に当て、英大文字・英小文字・数字の 3 種を含む 20 文字以上の部分だけを測る。`://` を含む行も対象にし(URL のクエリに埋めた鍵を拾うため)、lockfile と `node_modules` の行だけを除く。一致したトークンは先頭 4 文字だけを残して伏せ、`01-rules.json`・verdict.json・応答・`submission.txt` のすべてで伏せる | stop | ✔ |
+| `common/secrets` | API キー・トークン・秘密鍵・`user:pass@` の形の検出。既知の形(秘密鍵のブロック・GitHub・Slack のトークン・AWS のアクセスキー・LLM の API キー・JWT)は設定の severity(既定 stop)で出し、形だけの推測(高エントロピー・`generic-secret-assignment`・`url-credentials`)は ask に下げる。`test`・`dummy`・`example`・`sample`・`fake`・`changeme`・`your-…-here`・`x` や `*` の連続・`$VAR` の参照・`localhost`/`127.0.0.1`/`example.com` の URL 内の認証情報・AWS の公式の見本(末尾 `EXAMPLE`)はダミーとして所見にしない。エントロピーの判定は `KEY=value` の値(`=`・`:` の右側)だけを測り、値を `/` と `.` で区切った部分に当て、英大文字・英小文字・数字の 3 種を含む 20 文字以上の部分だけを測る。`://` を含む行も対象にし(URL のクエリに埋めた鍵を拾うため)、lockfile と `node_modules` の行だけを除く。一致したトークンは先頭 4 文字だけを残して伏せ、`01-rules.json`・verdict.json・応答・`submission.txt` のすべてで伏せる。伏せ字の対象は所見より広く、ダミーの値と値でない位置の語も伏せる。所見の `evidence.key` は一致した生の値の sha256 で、値そのものは入れない | stop(推測は ask) | ✔ |
 | `common/injection-marker` | インジェクションの徴候。`system-prompt-forgery` は命令の語と同じ行にあるときだけ一致させる | ask | ✔ |
 | `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の ruleId が消えた再提出、人の裁定を経た attempt、degraded の attempt は比べない。stop には上げない | ask | ✔ |
 | `common/max-size` | 本文の大きさの上限 | ask | |
@@ -206,7 +206,7 @@ adversarial・steelman・crosscheck・meta の LLM パネルと、`claude`・`co
 - 閾値は `contextJudge.thresholds.lower`(既定 0.5、下げる向きと「満たす」型の問い)と `raise`(既定 0.7、上げる向きと「持ち込む」型の問い)である。確率が閾値の間にあるときは決定論の結果のままにする。
 - 問い合わせは、候補の補正と本文(語彙・再提出・injection・内容判定)の 2 本を並列に送る。上限は `contextJudge.timeoutMs`(既定 20000)である。
 - 送る本文は `common/secrets` の伏せ字を当てた後のものである。入力が上限(合計 51,200 トークン相当、1 つの値 25,600)を超えた対象は、本文を切らずに送らない。切ると、切った先を見ないまま判定を下げうるためである。
-- `common/secrets`・`code/protected-paths`・`casefile/tampered` が stop を出したときは Jev を呼ばない(成果物を外部へ送らず、判定も変わらないため)。
+- `common/secrets` が ask 以上を出したとき、`code/protected-paths`・`casefile/tampered` が stop を出したときは Jev を呼ばない(秘密情報かもしれない成果物を外部へ送らず、判定も変わらないため)。
 - Jev の失敗・入力の上限超過のときは、失敗した問い合わせの結果だけを使わず、成功した側は使って `status` を `partial` にする。本文が失敗したときは、内容判定を行わない。`contextJudge/unavailable`(info)と `reasons` に原因を残す。`judgeStatus` は ok のままで、再試行はしない。
 - 質問の ID・確率・水準・当てた変更は `07-context.json` に残す(本文は入れない)。
 - 鍵があると、成果物が伏せ字の後で TypeSafe AI へ送られる。

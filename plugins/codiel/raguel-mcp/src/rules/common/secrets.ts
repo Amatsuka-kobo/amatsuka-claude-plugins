@@ -1,9 +1,12 @@
 /**
  * common/secrets — API キー・トークン・秘密鍵の混入の検出(sealed, 既定 stop)。設計書 §6.4.2。
- * 既知の形の正規表現と、語を `/` と `.` で区切った部分のエントロピーの 2 つで見る。
+ * 既知の形の正規表現と、`KEY=value` の値を `/` と `.` で区切った部分のエントロピーの 2 つで見る。
+ * 既知の形は stop、形だけの推測(高エントロピー・generic-secret-assignment・url-credentials)は ask。
+ * ダミー・プレースホルダ・見本の値は所見にしない。
  * 見出し行(Artifact.headingLines)は位置で外し、抜粋と maskSecrets では一致したトークンを伏せる。
  */
 
+import { createHash } from "node:crypto"
 import type { Finding, Rule } from "../../core/types.js"
 import { parseDiff } from "../code/diffParse.js"
 import { ruleParam } from "../params.js"
@@ -15,6 +18,20 @@ interface KnownPattern {
   name: string
   regex: RegExp
 }
+
+/** 形だけの推測。所見は ask にする。これ以外は既知の形で、severity の設定のまま(既定 stop) */
+const GUESS_NAMES = new Set([
+  "high-entropy",
+  "generic-secret-assignment",
+  "url-credentials"
+])
+
+/** ダミー・プレースホルダ・見本の値(推測の所見にだけ当てる) */
+const DUMMY_RE =
+  /test|dummy|example|sample|fake|changeme|your[-_ ].*here|x{4,}|\*{4,}|\$\{?[A-Za-z_]/i
+/** 既知の形に当てるダミー。AWS の公式の見本(末尾 EXAMPLE)と、x・* の連続だけ */
+const KNOWN_DUMMY_RE = /EXAMPLE$|x{4,}|\*{4,}/i
+const DUMMY_HOST_RE = /^(?:localhost|127\.0\.0\.1|(?:[\w-]+\.)*example\.com)$/i
 
 const KNOWN_PATTERNS: KnownPattern[] = [
   { name: "aws-access-key", regex: /AKIA[0-9A-Z]{16}/g },
@@ -86,25 +103,57 @@ interface SecretToken {
   name: string
   start: number
   end: number
+  /** ダミー・プレースホルダ・見本の値。所見にはせず、伏せ字には使う */
+  dummy: boolean
 }
 
-/** 1 行の中の秘密情報らしいトークンの位置を返す */
-function findSecretTokens(line: string): SecretToken[] {
+function isDummy(name: string, text: string, line: string, end: number) {
+  if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(text)
+  if (name === "url-credentials") {
+    const host = /^[^\s/:?#'"]*/.exec(line.slice(end))?.[0] ?? ""
+    return DUMMY_HOST_RE.test(host) || DUMMY_RE.test(text)
+  }
+  return DUMMY_RE.test(text)
+}
+
+/** 高エントロピーの候補の語。valueOnly なら `=`・`:` の右側の値だけ、でなければ行の全体(伏せ字用) */
+function* entropyWords(line: string, valueOnly: boolean) {
+  if (!valueOnly) {
+    for (const m of line.matchAll(WORD_RE)) yield { text: m[0], at: m.index }
+    return
+  }
+  for (const m of line.matchAll(/[=:]\s*["']?([A-Za-z0-9+/=_.-]+)/g)) {
+    yield { text: m[1], at: m.index + m[0].length - m[1].length }
+  }
+}
+
+/**
+ * 1 行の中の秘密情報らしいトークンの位置を返す。
+ * 所見には valueOnly で呼ぶ。伏せ字は誤って伏せても害が小さいので、行の全体の語を測る
+ */
+function findSecretTokens(line: string, valueOnly = false): SecretToken[] {
   const tokens: SecretToken[] = []
   for (const { name, regex } of KNOWN_PATTERNS) {
     for (const m of line.matchAll(regex)) {
-      tokens.push({ name, start: m.index, end: m.index + m[0].length })
+      const end = m.index + m[0].length
+      tokens.push({
+        name,
+        start: m.index,
+        end,
+        dummy: isDummy(name, m[0], line, end)
+      })
     }
   }
   if (isEntropyExemptLine(line)) return tokens
-  for (const m of line.matchAll(WORD_RE)) {
-    let offset = m.index
-    for (const part of m[0].split(/[/.]/)) {
+  for (const { text, at } of entropyWords(line, valueOnly)) {
+    let offset = at
+    for (const part of text.split(/[/.]/)) {
       if (isHighEntropyPart(part)) {
         tokens.push({
           name: "high-entropy",
           start: offset,
-          end: offset + part.length
+          end: offset + part.length,
+          dummy: DUMMY_RE.test(part)
         })
       }
       offset += part.length + 1
@@ -187,14 +236,19 @@ export const secretsRule: Rule = {
     for (let i = 0; i < lines.length; i++) {
       if (skip.has(i)) continue
       const line = lines[i]
-      for (const token of findSecretTokens(line)) {
+      for (const token of findSecretTokens(line, true)) {
+        if (token.dummy) continue
         // allowPatterns は行ではなくトークンに当てる(所見 A3)
         const text = line.slice(token.start, token.end)
         if (allow.some((re) => re.test(text))) continue
         maskedLines ??= maskSecrets(artifact.content).split("\n")
         findings.push({
           ruleId: RULE_ID,
-          severity,
+          // 形だけの推測は ask にする。設定が stop より軽いときはそちらに従う
+          severity:
+            GUESS_NAMES.has(token.name) && severity === "stop"
+              ? "ask"
+              : severity,
           message:
             token.name === "high-entropy"
               ? "高エントロピーな文字列を検出しました(秘密情報の可能性)"
@@ -202,7 +256,8 @@ export const secretsRule: Rule = {
           evidence: {
             location: `${i + 1} 行目`,
             line: i + 1,
-            excerpt: excerptAround(maskedLines, i)
+            excerpt: excerptAround(maskedLines, i),
+            key: createHash("sha256").update(text).digest("hex")
           }
         })
       }

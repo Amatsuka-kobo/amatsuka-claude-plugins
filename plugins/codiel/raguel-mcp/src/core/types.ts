@@ -44,6 +44,8 @@ export interface Finding {
     line?: number
     /** 集約した所見(§6.4.3)がまとめた全件の行番号。line は最初の 1 件の行だけを指す */
     lines?: number[]
+    /** 位置に依らない所見の同一性の鍵。秘密情報は生の値のハッシュを入れ、値そのものは入れない */
+    key?: string
   }
 }
 

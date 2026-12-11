@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
 import { makeArtifact, makeCtx } from "../../testHelpers.js"
 import { maskSecrets, secretsRule } from "../secrets.js"
@@ -42,10 +43,87 @@ describe("secretsRule 既知の形", () => {
   })
 })
 
+// 既知の形のトークンは実行時に組み立てる(リポジトリが公開で、プッシュの保護に止められるため)
+const REAL_TOKENS: [string, string][] = [
+  ["github-token", `${"gh"}${"p_"}${"A1b2".repeat(9)}`],
+  ["github-pat", `${"github"}${"_pat_"}${"A1b2C3".repeat(5)}`],
+  ["slack-token", `${"xox"}${"b-"}${"1234567890-Ab3dEf9hIj"}`],
+  ["aws-access-key", `${"AK"}${"IA"}${"Q7RT2KMN4PLX6VBH"}`],
+  ["llm-api-key", `${"s"}${"k-"}${"ant-api03-"}${"Q7rT".repeat(6)}`],
+  ["private-key-block", `-----BEGIN ${"OPENSSH PRIVATE"} KEY-----`],
+  [
+    "jwt",
+    `${"ey"}${"JhbGciOiJIUzI1NiJ9"}.${"eyJzdWIiOiIxMjM0NTY3ODkwIn0"}.${"dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"}`
+  ]
+]
+
+describe("secretsRule 既知の形は stop、推測は ask(#345)", () => {
+  it.each(REAL_TOKENS)("%s は stop のまま", (name, token) => {
+    const findings = check(`value: "${token}"`)
+    expect(findings.some((f) => f.message.includes(name))).toBe(true)
+    expect(findings.filter((f) => f.message.includes(name))[0].severity).toBe(
+      "stop"
+    )
+  })
+
+  it("推測の所見(高エントロピー・generic-secret-assignment・url-credentials)は ask", () => {
+    expect(check(`key=${HIGH_ENTROPY}`).map((f) => f.severity)).toEqual(["ask"])
+    expect(
+      check('const c = { api_key: "abcdefghijklmnopqrstuvwx" }').map(
+        (f) => f.severity
+      )
+    ).toEqual(["ask"])
+    expect(
+      check("postgres://admin:hunter2secret@db.internal.corp.net/app").map(
+        (f) => f.severity
+      )
+    ).toEqual(["ask"])
+  })
+
+  it("所見の key は一致した生の値の sha256 で、値そのものは入らない", () => {
+    const [f] = check(`key=${AWS_KEY}`)
+    expect(f.evidence?.key).toBe(
+      createHash("sha256").update(AWS_KEY).digest("hex")
+    )
+    expect(JSON.stringify(f)).not.toContain(AWS_KEY)
+  })
+})
+
+describe("secretsRule 誤検知の退行(#345・#344)", () => {
+  it.each([
+    "ANTHROPIC_MODEL=claude-sonnet-5-5",
+    'password = "test-password-12345678"',
+    "postgres://postgres:postgres@localhost:5432/app",
+    "postgres://user:s3cretValue@127.0.0.1/app",
+    "https://user:s3cretValue@example.com/x",
+    "AKIAIOSFODNN7EXAMPLE",
+    "token = 'xxxxxxxxxxxxxxxxxxxxxxxx'",
+    'api_key = "your-api-key-here-please"',
+    'secret = "changeme-changeme-changeme"',
+    'password = "${DB_PASSWORD_VALUE_LONG}"',
+    "api_key: $SOME_API_KEY_VALUE_XYZ",
+    "const password = 'dummy-credential-value'",
+    "useAuthenticatedUserProfileQuery2",
+    "AuthenticationServiceTest.shouldRejectExpiredToken2",
+    `${"gh"}${"p_"}${"x".repeat(36)}`
+  ])("%s は所見にしない", (line) => {
+    expect(check(line)).toEqual([])
+  })
+
+  it("値でない位置の高エントロピーな語は測らない", () => {
+    expect(check(`${HIGH_ENTROPY} is a name`)).toEqual([])
+  })
+
+  it("ダミーでも伏せ字は広いまま", () => {
+    const masked = maskSecrets("password = 'test-password-12345678'")
+    expect(masked).not.toContain("test-password-12345678")
+  })
+})
+
 describe("secretsRule URL を含む行(所見 A2)", () => {
   it("user:pass@ の形を検出する", () => {
     const findings = check(
-      "DATABASE_URL=postgres://admin:hunter2secret@db.example.com:5432/app"
+      "DATABASE_URL=postgres://admin:hunter2secret@db.internal.corp.net:5432/app"
     )
     expect(findings.map((f) => f.message)).toEqual([
       expect.stringContaining("url-credentials")
@@ -54,7 +132,7 @@ describe("secretsRule URL を含む行(所見 A2)", () => {
 
   it(":// を含む行でも ghp_・sk- の既知の形を検出する", () => {
     const ghp = `git clone https://github.com/o/r.git --token ghp_${"A1b2".repeat(9)}`
-    const sk = `curl -H "Authorization: Bearer sk-ant-api03-${"x".repeat(24)}" https://api.example.com`
+    const sk = `curl -H "Authorization: Bearer sk-ant-api03-${"Q7rT".repeat(6)}" https://api.example.com`
     expect(check(ghp).some((f) => f.message.includes("github-token"))).toBe(
       true
     )
@@ -172,7 +250,7 @@ describe("secretsRule 見出し行は位置で外す", () => {
   })
 
   it("見出し行の形の文字列でも、headingLines に無ければ検査する", () => {
-    const content = `--- ${HIGH_ENTROPY} ---`
+    const content = `key: ${HIGH_ENTROPY}`
     expect(check(content)).toHaveLength(1)
   })
 })
@@ -191,7 +269,7 @@ describe("secretsRule allowPatterns はトークンに当てる(所見 A3)", () 
     const ctx = makeCtx({
       rules: { "common/secrets": { allowPatterns: ["^AKIAABCDEFGHIJKLMNOP$"] } }
     })
-    const findings = check(`${AWS_KEY} ${HIGH_ENTROPY}`, [], ctx)
+    const findings = check(`${AWS_KEY} key=${HIGH_ENTROPY}`, [], ctx)
     expect(findings).toHaveLength(1)
     expect(findings[0].message).toContain("高エントロピー")
   })
@@ -228,7 +306,7 @@ describe("secretsRule 抜粋と伏せ字(所見 G1・H1)", () => {
   })
 
   it("message に鍵そのものを書かない", () => {
-    for (const f of check(`${AWS_KEY} ${HIGH_ENTROPY}`)) {
+    for (const f of check(`${AWS_KEY} key=${HIGH_ENTROPY}`)) {
       expect(f.message).not.toContain(AWS_KEY)
       expect(f.message).not.toContain(HIGH_ENTROPY)
     }
