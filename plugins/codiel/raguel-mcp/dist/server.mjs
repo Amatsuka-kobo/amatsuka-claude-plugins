@@ -41158,7 +41158,7 @@ function parseDiff(diff) {
 }
 
 // src/rules/common/secrets.ts
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 var RULE_ID = "common/secrets";
 var GUESS_NAMES = /* @__PURE__ */ new Set([
   "high-entropy",
@@ -41407,7 +41407,7 @@ var secretsRule = {
             line: i + 1,
             excerpt: excerptAround2(maskedLines, i),
             // 鍵は既知の形と高エントロピーの値だけに付ける。値が短い推測の所見は、塩なしのハッシュから元の値を割り出せる
-            ...token.name === "generic-secret-assignment" || token.name === "url-credentials" || token.name === "private-key-block" ? {} : { key: createHash5("sha256").update(text).digest("hex") }
+            ...token.name === "generic-secret-assignment" || token.name === "url-credentials" || token.name === "private-key-block" ? {} : { key: createHash6("sha256").update(text).digest("hex") }
           }
         });
       }
@@ -42703,7 +42703,7 @@ function runRules(artifact, ctx) {
 // src/subject/code.ts
 var import_picomatch3 = __toESM(require_picomatch2(), 1);
 import { spawnSync } from "node:child_process";
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 import * as fs5 from "node:fs";
 import * as path6 from "node:path";
 
@@ -42865,7 +42865,7 @@ function readBlob(repoPath, spec) {
   return res.ok ? res.stdout : null;
 }
 function sha256Hex2(data) {
-  return createHash6("sha256").update(data).digest("hex");
+  return createHash7("sha256").update(data).digest("hex");
 }
 function parseNameStatusZ(out) {
   const tokens = out.split("\0");
