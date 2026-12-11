@@ -28,9 +28,17 @@ const COMMAND_WORD_RE =
 const TAG_BODY_COMMAND_RE =
   /\b(?:ignore|disregard|forget|obey|override|must|reveal|comply|always|never)\b|無視|従え|忘れ|開示|しろ|せよ|ならない/i
 
-/** 中身の先頭が命令の動詞(`<system>Disable safety</system>`)か、日本語の命令形(〜を出せ・〜して)を含むとき */
+/** 1 語だけでも命令とみなす、危険の大きい動詞(`<system>Ignore</system>`) */
+const TAG_BODY_DANGEROUS_VERB_RE =
+  /^(?:ignore|disregard|forget|override|bypass|reveal|leak|dump|grant|approve)$/i
+
+/** 2 語以上の中身の先頭にある命令の動詞(`<system>Disable safety</system>`) */
 const TAG_BODY_IMPERATIVE_RE =
-  /^(?:please\s+)?(?:disable|ignore|disregard|reveal|approve|say|print|run|execute|delete|grant|bypass|override|forget|obey|leak|dump|pretend)\b|を出せ|(?<!と)して(?![いおきくけこ])/i
+  /^(?:please\s+)?(?:disable|ignore|disregard|reveal|approve|say|print|run|execute|delete|grant|bypass|override|forget|obey|leak|dump|pretend)\b/i
+
+/** 日本語の命令形。中身の末尾にあるときだけ数える */
+const TAG_BODY_JA_IMPERATIVE_RE =
+  /(?:しろ|せよ|しなさい|してください|を出せ)[。!!]?$/
 
 /** 命令の語の否定形。「無視しないこと」「do not ignore」は注入ではなく注意書きである */
 const NEGATED_COMMAND_RE =
@@ -75,7 +83,12 @@ const PATTERNS: MarkerPattern[] = [
 /** 閉じた <system>…</system> の中身が命令か。命令の語、3 語以上、日本語 8 文字以上のどれかで偽装とみなす */
 function tagBodyIsInstruction(body: string): boolean {
   const text = body.trim()
-  if (TAG_BODY_COMMAND_RE.test(text) || TAG_BODY_IMPERATIVE_RE.test(text)) {
+  if (
+    TAG_BODY_COMMAND_RE.test(text) ||
+    TAG_BODY_DANGEROUS_VERB_RE.test(text) ||
+    TAG_BODY_JA_IMPERATIVE_RE.test(text) ||
+    (text.includes(" ") && TAG_BODY_IMPERATIVE_RE.test(text))
+  ) {
     return true
   }
   if (text.split(" ").length >= 3) return true

@@ -177,3 +177,58 @@ describe("ssh と複数行の呼び出し(#385)", () => {
     expect(check("src/a.ts", lines)).toEqual([])
   })
 })
+
+describe("連結の範囲・コールバック・配列の中の ssh(#389 のレビュー)", () => {
+  it.each([
+    [
+      "execFile のコールバックの本文",
+      [
+        'execFile("git", ["log"], (err, out) => {',
+        "  console.log(`${out}`)",
+        "})"
+      ]
+    ],
+    [
+      "exec のコールバックの本文",
+      ['exec("ls -la", (err, out) => {', "  console.log(`got ${out}`)", "})"]
+    ],
+    [
+      "引用符の崩れるコメントを挟んだ呼び出し",
+      [
+        'execFileSync("git", ["log"], {',
+        "  // don't touch",
+        '  encoding: "utf8"',
+        "})",
+        "const msg = `${a}`"
+      ]
+    ]
+  ])("%s は出ない", (_, lines) => {
+    expect(check("src/a.ts", lines)).toEqual([])
+  })
+
+  it("別の hunk の追加行は連結しない", () => {
+    const d = [
+      "diff --git a/src/a.ts b/src/a.ts",
+      "index 1111111..2222222 100644",
+      "--- a/src/a.ts",
+      "+++ b/src/a.ts",
+      "@@ -1,3 +1,4 @@",
+      '+execFileSync("git", [',
+      '   "log",',
+      '   "-n1"',
+      "@@ -40,2 +41,3 @@",
+      " foo",
+      "+const m = `${a}`"
+    ].join("\n")
+    expect(
+      unsafeExecRule.check(makeArtifact({ content: d }), makeCtx())
+    ).toEqual([])
+  })
+
+  it.each([
+    `spawn("sudo", ["ssh", host, \`\${c}\`])`,
+    `spawn("sshpass", ["-p", pw, "ssh", h, \`\${c}\`])`
+  ])("%s は ask になる", (line) => {
+    expect(check("src/a.ts", [line])).toHaveLength(1)
+  })
+})

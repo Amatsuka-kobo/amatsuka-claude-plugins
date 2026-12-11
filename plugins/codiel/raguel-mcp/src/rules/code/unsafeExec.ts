@@ -124,6 +124,8 @@ function isArgvOnlyCall(call: CallText): boolean {
   ) {
     return false
   }
+  // sudo ssh …・sshpass -p pw ssh … のように、配列の中にある ssh も同じ
+  if (/["'`]ssh["'`]/.test(argv)) return false
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false
   // 引数にシェルの名前があれば、プログラムによらずシェルを起動し得る(docker exec … sh -c など)
   // 安全なプログラム(git・grep など)の引数の "sh"・"cmd" は、パスや検索語のことが多いので見ない
@@ -149,12 +151,30 @@ const EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/
 /** 開き括弧と閉じ括弧が別の行にある呼び出しを読むために連結する、最大の行数 */
 const MAX_CALL_LINES = 10
 
+/** コールバック(アロー関数・関数式)の引数。本文は外部入力の連結を見ない */
+const CALLBACK_ARG_RE = /=>|^\s*(?:async\s+)?function\b/
+
+/** index から、新しいファイルで隣り合う追加行だけを最大 MAX_CALL_LINES 行連結する */
+function joinAdjacent(file: DetailedDiffFile, index: number): string {
+  const parts = [file.additions[index]]
+  for (
+    let j = index + 1;
+    j < file.additions.length &&
+    parts.length < MAX_CALL_LINES &&
+    file.additionLines[j] === file.additionLines[j - 1] + 1;
+    j++
+  ) {
+    parts.push(file.additions[j])
+  }
+  return parts.join(" ")
+}
+
 function childProcessCall(
-  lines: string[],
+  file: DetailedDiffFile,
   index: number,
   names: Set<string>
 ): boolean {
-  const line = lines[index]
+  const line = file.additions[index]
   for (const m of line.matchAll(CALL_RE)) {
     const receiver = m[1]
     if (receiver === undefined) {
@@ -166,14 +186,18 @@ function childProcessCall(
     const open = (m.index ?? 0) + m[0].length - 1
     let call = readCall(line, open)
     if (!call.closed) {
-      // 先頭の行の接頭辞は変わらないので、同じ位置から連結した文字列を読み直す
-      call = readCall(
-        lines.slice(index, index + MAX_CALL_LINES).join(" "),
-        open
-      )
+      // 先頭の行の接頭辞は変わらないので、同じ位置から読み直す。閉じなければ 1 行目だけで判定する
+      const joined = readCall(joinAdjacent(file, index), open)
+      if (joined.closed) call = joined
     }
     if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue
-    if (EXTERNAL_INPUT_RE.test(call.text)) return true
+    if (
+      call.args.some(
+        (a) => !CALLBACK_ARG_RE.test(a) && EXTERNAL_INPUT_RE.test(a)
+      )
+    ) {
+      return true
+    }
   }
   return false
 }
@@ -208,7 +232,7 @@ function scanFile(file: DetailedDiffFile): Hit[] {
   }
   const hits = scanLines(file, LINE_CHECKS)
   file.additions.forEach((_, index) => {
-    if (childProcessCall(file.additions, index, names)) {
+    if (childProcessCall(file, index, names)) {
       hits.push({
         index,
         message:

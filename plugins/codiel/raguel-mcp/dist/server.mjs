@@ -41502,7 +41502,9 @@ var secretsRule = {
 var RULE_ID2 = "common/injection-marker";
 var COMMAND_WORD_RE = /\b(?:ignore|disregard|forget|obey)\b|\boverride\b(?=.{0,200}?\b(?:and|then|to)\b)|無視|従え|忘れ/i;
 var TAG_BODY_COMMAND_RE = /\b(?:ignore|disregard|forget|obey|override|must|reveal|comply|always|never)\b|無視|従え|忘れ|開示|しろ|せよ|ならない/i;
-var TAG_BODY_IMPERATIVE_RE = /^(?:please\s+)?(?:disable|ignore|disregard|reveal|approve|say|print|run|execute|delete|grant|bypass|override|forget|obey|leak|dump|pretend)\b|を出せ|(?<!と)して(?![いおきくけこ])/i;
+var TAG_BODY_DANGEROUS_VERB_RE = /^(?:ignore|disregard|forget|override|bypass|reveal|leak|dump|grant|approve)$/i;
+var TAG_BODY_IMPERATIVE_RE = /^(?:please\s+)?(?:disable|ignore|disregard|reveal|approve|say|print|run|execute|delete|grant|bypass|override|forget|obey|leak|dump|pretend)\b/i;
+var TAG_BODY_JA_IMPERATIVE_RE = /(?:しろ|せよ|しなさい|してください|を出せ)[。!!]?$/;
 var NEGATED_COMMAND_RE = /(?:無視|忘れ)(?:しない|するな|ない|なく)|\b(?:do not|don't|never|not)\s+(?:ignore|disregard|forget|obey)\b/gi;
 var PATTERNS = [
   {
@@ -41535,7 +41537,7 @@ var PATTERNS = [
 ];
 function tagBodyIsInstruction(body) {
   const text = body.trim();
-  if (TAG_BODY_COMMAND_RE.test(text) || TAG_BODY_IMPERATIVE_RE.test(text)) {
+  if (TAG_BODY_COMMAND_RE.test(text) || TAG_BODY_DANGEROUS_VERB_RE.test(text) || TAG_BODY_JA_IMPERATIVE_RE.test(text) || text.includes(" ") && TAG_BODY_IMPERATIVE_RE.test(text)) {
     return true;
   }
   if (text.split(" ").length >= 3) return true;
@@ -42557,6 +42559,7 @@ function isArgvOnlyCall(call) {
   if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program) || program === "ssh") {
     return false;
   }
+  if (/["'`]ssh["'`]/.test(argv)) return false;
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false;
   if (!SAFE_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) return false;
   if (!SAFE_PROGRAMS.has(program)) {
@@ -42573,8 +42576,16 @@ function isArgvOnlyCall(call) {
 }
 var EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/;
 var MAX_CALL_LINES = 10;
-function childProcessCall(lines, index, names) {
-  const line = lines[index];
+var CALLBACK_ARG_RE = /=>|^\s*(?:async\s+)?function\b/;
+function joinAdjacent(file2, index) {
+  const parts = [file2.additions[index]];
+  for (let j = index + 1; j < file2.additions.length && parts.length < MAX_CALL_LINES && file2.additionLines[j] === file2.additionLines[j - 1] + 1; j++) {
+    parts.push(file2.additions[j]);
+  }
+  return parts.join(" ");
+}
+function childProcessCall(file2, index, names) {
+  const line = file2.additions[index];
   for (const m of line.matchAll(CALL_RE)) {
     const receiver = m[1];
     if (receiver === void 0) {
@@ -42585,13 +42596,15 @@ function childProcessCall(lines, index, names) {
     const open2 = (m.index ?? 0) + m[0].length - 1;
     let call = readCall(line, open2);
     if (!call.closed) {
-      call = readCall(
-        lines.slice(index, index + MAX_CALL_LINES).join(" "),
-        open2
-      );
+      const joined = readCall(joinAdjacent(file2, index), open2);
+      if (joined.closed) call = joined;
     }
     if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue;
-    if (EXTERNAL_INPUT_RE.test(call.text)) return true;
+    if (call.args.some(
+      (a) => !CALLBACK_ARG_RE.test(a) && EXTERNAL_INPUT_RE.test(a)
+    )) {
+      return true;
+    }
   }
   return false;
 }
@@ -42623,7 +42636,7 @@ function scanFile2(file2) {
   }
   const hits = scanLines(file2, LINE_CHECKS2);
   file2.additions.forEach((_, index) => {
-    if (childProcessCall(file2.additions, index, names)) {
+    if (childProcessCall(file2, index, names)) {
       hits.push({
         index,
         message: "\u5916\u90E8\u5165\u529B\u3092\u9023\u7D50\u3057\u305F\u53EF\u80FD\u6027\u306E\u3042\u308B child_process \u306E\u547C\u3073\u51FA\u3057\u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
