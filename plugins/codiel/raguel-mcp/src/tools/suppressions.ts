@@ -4,6 +4,7 @@ import { CaseStore } from "../casefile/store.js"
 import {
   listSuppressions,
   readSuppressionLog,
+  repairSuppressions,
   retireSuppressions,
   type SuppressionListing
 } from "../casefile/suppressions.js"
@@ -29,37 +30,65 @@ export const retireSuppressionInput = z.strictObject({
     .min(1)
     .optional()
     .describe("この指紋の抑止を取り消す"),
-  reason: z.string().min(1).describe("取り消す理由")
+  reason: z.string().trim().min(1).max(500).describe("取り消す理由")
 })
 
-function projectDir(deps: PipelineDeps): string | { error: string } {
+export const repairSuppressionsInput = z.strictObject({
+  includeUnsigned: z
+    .boolean()
+    .describe(
+      "署名の無い抑止の行(鎖の形になる前の記録や手で足した行)も取り込むか。人が記録を確かめてから true にする"
+    )
+})
+
+const TAMPERED_WARNING =
+  "抑止の記録の鎖が切れているので、抑止は使われない。記録を確かめ、repair_suppressions で鎖を作り直す"
+
+function storeOf(deps: PipelineDeps): CaseStore | { error: string } {
   const rt = deps.runtime()
   if (!rt.ok) return { error: `設定(${rt.path})を読み込めない: ${rt.error}` }
-  return new CaseStore(rt.runtime.loaded.config, deps.projectRoot).projectDir
+  return new CaseStore(rt.runtime.loaded.config, deps.projectRoot)
 }
 
-/** 誤検知の抑止の一覧(Issue #387)。鎖が切れていれば tampered を返す */
+/**
+ * 誤検知の抑止の一覧(Issue #387)。effective は、鎖が切れておらず、取り消されておらず、
+ * 裁定が覆されていない(評価で実際に使われる)抑止か
+ */
 export function handleListSuppressions(
   args: { includeRetired?: boolean },
   deps: PipelineDeps
 ):
-  | { suppressions: SuppressionListing[]; tampered: boolean; unsigned: number }
+  | {
+      suppressions: (SuppressionListing & { effective: boolean })[]
+      tampered: boolean
+      unsigned: number
+    }
   | { error: string } {
-  const dir = projectDir(deps)
-  if (typeof dir !== "string") return dir
-  const { tampered, unsigned } = readSuppressionLog(dir)
-  return {
-    suppressions: listSuppressions(dir, args.includeRetired ?? false),
-    tampered,
-    unsigned
-  }
+  const store = storeOf(deps)
+  if ("error" in store) return store
+  const { tampered, unsigned } = readSuppressionLog(store.projectDir)
+  const suppressions = listSuppressions(
+    store.projectDir,
+    args.includeRetired ?? false
+  ).map((s) => {
+    const outcome = store.lookupOutcome(s.evaluationId)
+    const overruled =
+      outcome !== undefined && outcome.ruling !== "false-positive"
+    return {
+      ...s,
+      effective: !tampered && s.retiredAt === null && !overruled
+    }
+  })
+  return { suppressions, tampered, unsigned }
 }
 
 /** 誤検知の抑止を取り消す。記録の行は消さず、取り消しの行を鎖に足す */
 export function handleRetireSuppression(
   args: { evaluationId?: string; fingerprint?: string; reason: string },
   deps: PipelineDeps
-): { retired: number } | { retired: 0; reason: string } {
+):
+  | { retired: number; stillSuppressed: string[]; warning?: string }
+  | { retired: 0; reason: string } {
   const { evaluationId, fingerprint, reason } = args
   if ((evaluationId === undefined) === (fingerprint === undefined)) {
     return {
@@ -67,19 +96,44 @@ export function handleRetireSuppression(
       reason: "evaluationId か fingerprint のどちらか一方を渡す"
     }
   }
-  const dir = projectDir(deps)
-  if (typeof dir !== "string") return { retired: 0, reason: dir.error }
-  const retired = retireSuppressions(
-    dir,
+  const store = storeOf(deps)
+  if ("error" in store) return { retired: 0, reason: store.error }
+  const result = retireSuppressions(
+    store.projectDir,
     {
       ...(evaluationId !== undefined && { evaluationId }),
       ...(fingerprint !== undefined && { fingerprint })
     },
     reason
   )
-  return retired > 0
-    ? { retired }
-    : { retired: 0, reason: "取り消す対象の抑止が見つからない" }
+  if (result.count === 0) {
+    return { retired: 0, reason: "取り消す対象の抑止が見つからない" }
+  }
+  return {
+    retired: result.count,
+    stillSuppressed: result.stillSuppressed,
+    ...(result.tampered && { warning: TAMPERED_WARNING })
+  }
+}
+
+/** 抑止の記録の鎖を作り直す(保守用。人が記録を確かめた後に呼ぶ) */
+export function handleRepairSuppressions(
+  args: { includeUnsigned: boolean },
+  deps: PipelineDeps
+): { kept: number; adopted: number; dropped: number } | { error: string } {
+  const store = storeOf(deps)
+  if ("error" in store) return store
+  return repairSuppressions(store.projectDir, args.includeUnsigned)
+}
+
+function wrap<T>(name: string, fn: () => T, onError: (m: string) => unknown) {
+  try {
+    return toResponse(fn())
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    log.error(`${name} の内部エラー`, { message })
+    return toResponse(onError(message))
+  }
 }
 
 export function registerSuppressionTools(
@@ -90,18 +144,15 @@ export function registerSuppressionTools(
     "list_suppressions",
     {
       description:
-        "誤検知の裁定で書き写した抑止の一覧を返す(保守用。codiel の run からは呼ばない)。既定では取り消したものを含めない。",
+        "誤検知の裁定で書き写した抑止の一覧を返す(保守用。codiel の run からは呼ばない)。既定では取り消したものを含めない。effective は評価で実際に使われるか。",
       inputSchema: listSuppressionsInput
     },
-    (args) => {
-      try {
-        return toResponse(handleListSuppressions(args, deps))
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err)
-        log.error("list_suppressions の内部エラー", { message })
-        return toResponse({ error: message })
-      }
-    }
+    (args) =>
+      wrap(
+        "list_suppressions",
+        () => handleListSuppressions(args, deps),
+        (error) => ({ error })
+      )
   )
   server.registerTool(
     "retire_suppression",
@@ -110,14 +161,25 @@ export function registerSuppressionTools(
         "誤検知の裁定で書き写した抑止を取り消す(保守用。codiel の run からは呼ばない)。evaluationId か fingerprint のどちらかを渡す。",
       inputSchema: retireSuppressionInput
     },
-    (args) => {
-      try {
-        return toResponse(handleRetireSuppression(args, deps))
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err)
-        log.error("retire_suppression の内部エラー", { message })
-        return toResponse({ retired: 0, reason: message })
-      }
-    }
+    (args) =>
+      wrap(
+        "retire_suppression",
+        () => handleRetireSuppression(args, deps),
+        (reason) => ({ retired: 0, reason })
+      )
+  )
+  server.registerTool(
+    "repair_suppressions",
+    {
+      description:
+        "抑止の記録の鎖を作り直す(保守用。人が list_suppressions で記録を確かめた後に呼ぶ。codiel の run からは呼ばない)。読める行を残して署名し直し、壊れた行は捨てる。",
+      inputSchema: repairSuppressionsInput
+    },
+    (args) =>
+      wrap(
+        "repair_suppressions",
+        () => handleRepairSuppressions(args, deps),
+        (error) => ({ error })
+      )
   )
 }

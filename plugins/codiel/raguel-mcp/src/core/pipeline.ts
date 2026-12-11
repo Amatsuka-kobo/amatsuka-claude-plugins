@@ -428,7 +428,12 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
       : []),
     ...(suppressionLog.tampered
       ? [
-          "suppressions-tampered: 誤検知の抑止の記録の鎖が切れている(行の書き換え・削除・差し込み)。抑止を使わずに判定した。記録を確かめ、壊れた行を消すか記録を作り直す"
+          "suppressions-tampered: 誤検知の抑止の記録の鎖が切れている(行の書き換え・削除・差し込み・壊れた行)。抑止を使わずに判定した。list_suppressions で記録を確かめ、repair_suppressions で鎖を作り直す"
+        ]
+      : []),
+    ...(suppressionLog.unsigned > 0
+      ? [
+          `suppressions-unsigned: 署名の無い抑止の行 ${suppressionLog.unsigned} 件を使わずに判定した(鎖の形になる前の記録か、手で足した行)。記録を確かめてから repair_suppressions(includeUnsigned: true)で取り込むか、裁定し直す`
         ]
       : [])
   ]

@@ -8,13 +8,9 @@
 
 import fs from "node:fs"
 import path from "node:path"
-import { findingFingerprints, legacyFingerprints } from "../core/fingerprint.js"
+import { findingFingerprints } from "../core/fingerprint.js"
 import { log } from "../core/log.js"
-import {
-  type AskFindingRecord,
-  type Finding,
-  MAX_EXCERPT_LENGTH
-} from "../core/types.js"
+import type { AskFindingRecord, Finding } from "../core/types.js"
 import { sha256Hex } from "./hashchain.js"
 
 const SUPPRESSIONS_FILE = "suppressions.jsonl"
@@ -59,74 +55,114 @@ function entryHash(entry: SuppressionEntry, prev: string): string {
 
 /** 抑止の記録を読み、鎖を確かめた結果 */
 export interface SuppressionLog {
+  /** 署名の付いた、形の正しい行。鎖が切れていても読める行はすべて入れる */
   entries: SuppressionEntry[]
-  /** 鎖が途中で切れている(行の書き換え・削除・差し込み)。切れていたら抑止を使わない */
+  /** 署名の無い、形の正しい抑止の行(鎖の形になる前の記録や手で足した行)。使わない */
+  unsignedEntries: SuppressionEntry[]
+  /** 鎖が途中で切れている(行の書き換え・削除・差し込み・壊れた行)。切れていたら抑止を使わない */
   tampered: boolean
-  /** 署名の無い行(鎖の形になる前の記録や手で足した行)の数。使わない */
+  /** 署名の無い行の数 */
   unsigned: number
   /** 次に足す行の prev */
   head: string
+  /** ファイルが改行で終わっていない(書き込みの途中で落ちた断片がある) */
+  danglingTail: boolean
+}
+
+function isEntry(e: Partial<SuppressionEntry> | null): e is SuppressionEntry {
+  if (!e || typeof e.at !== "string") return false
+  if (e.kind === "suppress") {
+    return (
+      typeof e.fingerprint === "string" &&
+      e.ruling === "false-positive" &&
+      typeof e.ruleId === "string" &&
+      typeof e.evaluationId === "string"
+    )
+  }
+  if (e.kind === "retire") {
+    return (
+      typeof e.reason === "string" &&
+      (typeof e.evaluationId === "string" || typeof e.fingerprint === "string")
+    )
+  }
+  return false
 }
 
 export function readSuppressionLog(projectDir: string): SuppressionLog {
   const file = path.join(projectDir, SUPPRESSIONS_FILE)
-  const log0: SuppressionLog = {
+  const out: SuppressionLog = {
     entries: [],
+    unsignedEntries: [],
     tampered: false,
     unsigned: 0,
-    head: CHAIN_SEED
+    head: CHAIN_SEED,
+    danglingTail: false
   }
-  if (!fs.existsSync(file)) return log0
+  if (!fs.existsSync(file)) return out
+  const text = fs.readFileSync(file, "utf-8")
+  out.danglingTail = text.length > 0 && !text.endsWith("\n")
   let head = CHAIN_SEED
-  for (const line of fs.readFileSync(file, "utf-8").split("\n")) {
+  for (const line of text.split("\n")) {
     if (!line.trim()) continue
     let raw: Partial<ChainedEntry> | null
     try {
       raw = JSON.parse(line) as Partial<ChainedEntry> | null
     } catch {
-      log0.tampered = true
+      out.tampered = true
       continue
     }
     if (typeof raw?.hash !== "string" || typeof raw.prev !== "string") {
-      log0.unsigned++
+      out.unsigned++
+      // 鎖の形になる前の行(kind を持たない)も、抑止の行として読む
+      const legacy = { kind: "suppress", ...raw } as Partial<SuppressionEntry>
+      if (isEntry(legacy)) out.unsignedEntries.push(legacy)
       continue
     }
     const { hash, prev, ...entry } = raw as ChainedEntry
-    if (prev !== head || entryHash(entry as SuppressionEntry, prev) !== hash) {
-      log0.tampered = true
+    if (!isEntry(entry) || prev !== head || entryHash(entry, prev) !== hash) {
+      out.tampered = true
     }
     head = hash
-    log0.entries.push(entry as SuppressionEntry)
+    if (isEntry(entry)) out.entries.push(entry)
   }
-  log0.head = head
-  if (log0.tampered) {
+  out.head = head
+  if (out.tampered) {
     log.warn("suppressions.jsonl の鎖が切れている。抑止を使わない", { file })
   }
-  if (log0.unsigned > 0) {
+  if (out.unsigned > 0) {
     log.warn("suppressions.jsonl の署名の無い行を使わない", {
       file,
-      unsigned: log0.unsigned
+      unsigned: out.unsigned
     })
   }
-  return log0
+  return out
 }
 
-function appendEntries(
-  projectDir: string,
-  entries: readonly SuppressionEntry[]
-): void {
-  if (entries.length === 0) return
-  fs.mkdirSync(projectDir, { recursive: true })
-  let prev = readSuppressionLog(projectDir).head
-  const lines = entries.map((entry) => {
+function chainLines(
+  entries: readonly SuppressionEntry[],
+  head: string
+): string[] {
+  let prev = head
+  return entries.map((entry) => {
     const hash = entryHash(entry, prev)
     const line = JSON.stringify({ ...entry, prev, hash })
     prev = hash
     return line
   })
+}
+
+function appendEntries(
+  projectDir: string,
+  entries: readonly SuppressionEntry[],
+  current: SuppressionLog
+): void {
+  if (entries.length === 0) return
+  fs.mkdirSync(projectDir, { recursive: true })
+  // 改行で終わっていない断片の後ろに続けると、断片と新しい行が 1 行に繋がるので改行を挟む
+  const lead = current.danglingTail ? "\n" : ""
   fs.appendFileSync(
     path.join(projectDir, SUPPRESSIONS_FILE),
-    `${lines.join("\n")}\n`,
+    `${lead}${chainLines(entries, current.head).join("\n")}\n`,
     "utf-8"
   )
 }
@@ -150,15 +186,31 @@ export function suppressibleRecords(
   )
 }
 
+/** 書き込みの結果。鎖が切れていれば、書いた行は使われない */
+export interface WriteResult {
+  count: number
+  /** 鎖が切れていて、書いた行が評価で使われない */
+  tampered: boolean
+}
+
+/**
+ * 抑止の行を足す。同じ評価で既に有効な同じ指紋は足さない(同じ評価を 2 回裁定したとき)
+ */
 export function appendSuppressions(
   projectDir: string,
   records: readonly AskFindingRecord[],
   evaluationId: string
-): number {
+): WriteResult {
+  const current = readSuppressionLog(projectDir)
+  const active = new Set(
+    listFromLog(current, false)
+      .filter((s) => s.evaluationId === evaluationId)
+      .map((s) => s.fingerprint)
+  )
   const at = new Date().toISOString()
-  appendEntries(
-    projectDir,
-    records.map((r) => ({
+  const fresh = [...new Map(records.map((r) => [r.fingerprint, r])).values()]
+    .filter((r) => !active.has(r.fingerprint))
+    .map((r) => ({
       kind: "suppress" as const,
       fingerprint: r.fingerprint,
       ruling: "false-positive" as const,
@@ -166,28 +218,44 @@ export function appendSuppressions(
       evaluationId,
       at
     }))
-  )
-  return records.length
+  appendEntries(projectDir, fresh, current)
+  return { count: fresh.length, tampered: current.tampered }
 }
 
-/** 抑止を取り消す行を足す。evaluationId か fingerprint のどちらかを渡す */
+/**
+ * 抑止を取り消す行を足す。evaluationId か fingerprint のどちらかを渡す。
+ * stillSuppressed は、取り消した指紋のうち、別の評価の裁定で抑止が残るもの
+ */
 export function retireSuppressions(
   projectDir: string,
   target: { evaluationId?: string; fingerprint?: string },
   reason: string
-): number {
-  const active = listSuppressions(projectDir, false)
-  const hit = active.filter(
-    (s) =>
-      (target.evaluationId !== undefined &&
-        s.evaluationId === target.evaluationId) ||
-      (target.fingerprint !== undefined && s.fingerprint === target.fingerprint)
+): WriteResult & { stillSuppressed: string[] } {
+  const current = readSuppressionLog(projectDir)
+  const active = listFromLog(current, false)
+  const matches = (s: SuppressionListing) =>
+    (target.evaluationId !== undefined &&
+      s.evaluationId === target.evaluationId) ||
+    (target.fingerprint !== undefined && s.fingerprint === target.fingerprint)
+  const hit = active.filter(matches)
+  if (hit.length === 0) {
+    return { count: 0, tampered: current.tampered, stillSuppressed: [] }
+  }
+  appendEntries(
+    projectDir,
+    [{ kind: "retire", ...target, reason, at: new Date().toISOString() }],
+    current
   )
-  if (hit.length === 0) return 0
-  appendEntries(projectDir, [
-    { kind: "retire", ...target, reason, at: new Date().toISOString() }
-  ])
-  return hit.length
+  const remaining = new Set(
+    active.filter((s) => !matches(s)).map((s) => s.fingerprint)
+  )
+  return {
+    count: hit.length,
+    tampered: current.tampered,
+    stillSuppressed: [
+      ...new Set(hit.map((s) => s.fingerprint).filter((f) => remaining.has(f)))
+    ]
+  }
 }
 
 export interface SuppressionListing {
@@ -198,14 +266,12 @@ export interface SuppressionListing {
   retiredAt: string | null
 }
 
-/** 抑止の一覧。includeRetired が偽なら取り消したものを含めない */
-export function listSuppressions(
-  projectDir: string,
+function listFromLog(
+  log1: Pick<SuppressionLog, "entries">,
   includeRetired: boolean
 ): SuppressionListing[] {
-  const { entries } = readSuppressionLog(projectDir)
   const out: SuppressionListing[] = []
-  for (const e of entries) {
+  for (const e of log1.entries) {
     if (e.kind === "suppress") {
       out.push({
         fingerprint: e.fingerprint,
@@ -228,6 +294,47 @@ export function listSuppressions(
   return includeRetired ? out : out.filter((s) => s.retiredAt === null)
 }
 
+/** 抑止の一覧。includeRetired が偽なら取り消したものを含めない */
+export function listSuppressions(
+  projectDir: string,
+  includeRetired: boolean
+): SuppressionListing[] {
+  return listFromLog(readSuppressionLog(projectDir), includeRetired)
+}
+
+/**
+ * 鎖を作り直す(保守用。人が記録を確かめた後に呼ぶ)。読める署名付きの行を順に残して署名し直す。
+ * includeUnsigned が真なら、署名の無い抑止の行も取り込む(鎖の形になる前の記録の移行)。
+ * 壊れた行は捨てる
+ */
+export function repairSuppressions(
+  projectDir: string,
+  includeUnsigned: boolean
+): { kept: number; adopted: number; dropped: number } {
+  const current = readSuppressionLog(projectDir)
+  const file = path.join(projectDir, SUPPRESSIONS_FILE)
+  if (!fs.existsSync(file)) return { kept: 0, adopted: 0, dropped: 0 }
+  const adopted = includeUnsigned ? current.unsignedEntries : []
+  // 署名の無い行は、鎖の形になる前の記録として先頭に置く
+  const entries = [...adopted, ...current.entries]
+  const lines = fs
+    .readFileSync(file, "utf-8")
+    .split("\n")
+    .filter((l) => l.trim() !== "").length
+  const tmp = `${file}.tmp`
+  fs.writeFileSync(
+    tmp,
+    entries.length > 0 ? `${chainLines(entries, CHAIN_SEED).join("\n")}\n` : "",
+    "utf-8"
+  )
+  fs.renameSync(tmp, file)
+  return {
+    kept: current.entries.length,
+    adopted: adopted.length,
+    dropped: lines - entries.length
+  }
+}
+
 /**
  * 抑止の指紋の集合。取り消した抑止と、overruled が真を返す評価(outcomes.jsonl に残る、その評価の
  * 最新の裁定が false-positive でない評価)の抑止は使わない。裁定の行が保存期間で outcomes.jsonl から
@@ -242,7 +349,7 @@ export function readSuppressions(
     return { fingerprints: new Set(), tampered: true, unsigned: log1.unsigned }
   }
   const fingerprints = new Set(
-    listSuppressions(projectDir, false)
+    listFromLog(log1, false)
       .filter((s) => !overruled(s.evaluationId))
       .map((s) => s.fingerprint)
   )
@@ -268,18 +375,7 @@ export function applySuppressions(
     // 集約した所見は抜粋を先頭の数か所に切るので、件数が指紋の数より多いと、
     // 指紋の無い残りの箇所(後から足した違反)まで下げてしまう
     if ((f.evidence?.lines?.length ?? 1) > fps.length) return f
-    // 指紋の作り方を行の全文に変える前の記録(抜粋から作った指紋)も、1 件だけの所見なら照合する
-    // 抜粋が切り詰められていない 1 件の所見だけに当てる(長い行は先頭が同じ別の行と重なる)
-    const excerpt = f.evidence?.excerpt ?? ""
-    const legacy =
-      fps.length === 1 &&
-      (f.evidence?.lines?.length ?? 1) <= 1 &&
-      excerpt.length < MAX_EXCERPT_LENGTH
-        ? legacyFingerprints(f)
-        : []
-    const matched =
-      fps.every((fp) => suppressed.has(fp)) ||
-      (legacy.length === 1 && suppressed.has(legacy[0]))
+    const matched = fps.every((fp) => suppressed.has(fp))
     if (!matched) return f
     count++
     return {

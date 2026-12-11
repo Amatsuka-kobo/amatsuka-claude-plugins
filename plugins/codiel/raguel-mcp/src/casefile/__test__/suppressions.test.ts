@@ -13,6 +13,7 @@ import {
   listSuppressions,
   readSuppressionLog,
   readSuppressions,
+  repairSuppressions,
   retireSuppressions,
   SUPPRESSED_PREFIX,
   suppressibleRecords
@@ -74,7 +75,7 @@ describe("記録と読み込み(鎖)", () => {
     const dir = tmp()
     expect(
       appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
-    ).toBe(1)
+    ).toEqual({ count: 1, tampered: false })
     expect(fps(dir)).toEqual(new Set(["a/b-fp"]))
     // 最新の裁定が false-positive でなくなった評価の行は使わない
     expect(fps(dir, () => true)).toEqual(new Set())
@@ -82,7 +83,10 @@ describe("記録と読み込み(鎖)", () => {
 
   it("記録が無ければ空の集合を返し、何も書かない", () => {
     const dir = tmp()
-    expect(appendSuppressions(dir, [], "ev-1")).toBe(0)
+    expect(appendSuppressions(dir, [], "ev-1")).toEqual({
+      count: 0,
+      tampered: false
+    })
     expect(fs.existsSync(file(dir))).toBe(false)
     expect(readSuppressions(dir, () => false)).toEqual({
       fingerprints: new Set(),
@@ -132,7 +136,7 @@ describe("記録と読み込み(鎖)", () => {
     appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
     appendSuppressions(dir, [record("c/d", "rule", "excerpt")], "ev-2")
     expect(
-      retireSuppressions(dir, { evaluationId: "ev-1" }, "誤った裁定")
+      retireSuppressions(dir, { evaluationId: "ev-1" }, "誤った裁定").count
     ).toBe(1)
     expect(fps(dir)).toEqual(new Set(["c/d-fp"]))
     expect(listSuppressions(dir, false).map((s) => s.fingerprint)).toEqual([
@@ -144,7 +148,7 @@ describe("記録と読み込み(鎖)", () => {
     ).not.toBeNull()
     expect(readSuppressionLog(dir).tampered).toBe(false)
     // 取り消す対象が無ければ何も足さない
-    expect(retireSuppressions(dir, { fingerprint: "none" }, "x")).toBe(0)
+    expect(retireSuppressions(dir, { fingerprint: "none" }, "x").count).toBe(0)
   })
 
   it("取り消した後に同じ評価を裁定し直すと、また抑止する", () => {
@@ -153,6 +157,88 @@ describe("記録と読み込み(鎖)", () => {
     retireSuppressions(dir, { fingerprint: "a/b-fp" }, "誤った裁定")
     appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-3")
     expect(fps(dir)).toEqual(new Set(["a/b-fp"]))
+  })
+})
+
+describe("記録の管理(#393 のレビュー)", () => {
+  const file = (dir: string) => path.join(dir, "suppressions.jsonl")
+
+  it("改行で終わらない断片の後ろに足しても、新しい行は断片と繋がらない", () => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    fs.appendFileSync(file(dir), '{"frag')
+    appendSuppressions(dir, [record("c/d", "rule", "excerpt")], "ev-2")
+    const lines = fs.readFileSync(file(dir), "utf-8").trim().split("\n")
+    expect(lines).toHaveLength(3)
+    // 断片は壊れた行なので鎖は切れたまま。作り直せば 2 件が戻る
+    expect(readSuppressions(dir, () => false).tampered).toBe(true)
+    expect(repairSuppressions(dir, false)).toEqual({
+      kept: 2,
+      adopted: 0,
+      dropped: 1
+    })
+    expect(readSuppressions(dir, () => false).fingerprints).toEqual(
+      new Set(["a/b-fp", "c/d-fp"])
+    )
+  })
+
+  it("鎖が切れているときの書き込みは tampered を返す", () => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    fs.appendFileSync(file(dir), "{壊れた行\n")
+    expect(
+      appendSuppressions(dir, [record("c/d", "rule", "excerpt")], "ev-2")
+    ).toEqual({ count: 1, tampered: true })
+    expect(
+      retireSuppressions(dir, { evaluationId: "ev-1" }, "x").tampered
+    ).toBe(true)
+  })
+
+  it("同じ評価を 2 回裁定しても、同じ指紋の行を重ねない", () => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    expect(
+      appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1").count
+    ).toBe(0)
+    expect(listSuppressions(dir, false)).toHaveLength(1)
+  })
+
+  it("取り消した指紋が別の評価の裁定で抑止されたままなら stillSuppressed に返す", () => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-2")
+    const r = retireSuppressions(dir, { evaluationId: "ev-1" }, "x")
+    expect(r.stillSuppressed).toEqual(["a/b-fp"])
+  })
+
+  it("署名の無い行は、作り直しで取り込むと使われる", () => {
+    const dir = tmp()
+    fs.writeFileSync(
+      file(dir),
+      `${JSON.stringify({ fingerprint: "old", ruling: "false-positive", ruleId: "a/b", evaluationId: "ev-0", at: "t" })}\n`
+    )
+    expect(readSuppressions(dir, () => false)).toMatchObject({
+      fingerprints: new Set(),
+      unsigned: 1
+    })
+    expect(repairSuppressions(dir, true)).toMatchObject({ adopted: 1 })
+    expect(readSuppressions(dir, () => false)).toEqual({
+      fingerprints: new Set(["old"]),
+      tampered: false,
+      unsigned: 0
+    })
+  })
+
+  it("末尾の取り消しの行を消す改竄は鎖では見つけられない(鍵の無い鎖の限界)", () => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    retireSuppressions(dir, { evaluationId: "ev-1" }, "x")
+    const lines = fs.readFileSync(file(dir), "utf-8").trim().split("\n")
+    fs.writeFileSync(file(dir), `${lines[0]}\n`)
+    expect(readSuppressions(dir, () => false)).toMatchObject({
+      fingerprints: new Set(["a/b-fp"]),
+      tampered: false
+    })
   })
 })
 
