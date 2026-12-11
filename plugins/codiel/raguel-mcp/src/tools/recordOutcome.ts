@@ -46,7 +46,13 @@ export interface RecordOutcomeArgs {
 }
 
 export type RecordOutcomeResult =
-  | { recorded: true; precedentId: string | null; suppressed: number }
+  | {
+      recorded: true
+      precedentId: string | null
+      suppressed: number
+      /** 抑止の記録の鎖が切れていて、書き写した抑止が使われないときの警告 */
+      warning?: string
+    }
   | { recorded: false; precedentId: null; reason: string }
 
 function refuse(reason: string): RecordOutcomeResult {
@@ -203,6 +209,7 @@ export function handleRecordOutcome(
   // 誤検知の裁定は、その評価の所見の指紋をプロジェクト全体の抑止に書き写す(Issue #351)。
   // 裁定の記録の後に書くので、裁定の無い抑止は残らない
   let suppressed = 0
+  let warning: string | undefined
   if (args.ruling === "false-positive") {
     const rules = store.readEvidence(entry.casePath, "01-rules.json")
     const records = rules
@@ -210,11 +217,23 @@ export function handleRecordOutcome(
           (JSON.parse(rules) as { askFindings?: unknown }).askFindings
         )
       : null
-    suppressed = appendSuppressions(
-      store.projectDir,
-      suppressibleRecords(records ?? []),
-      args.evaluationId
-    )
+    // 裁定は記録済みなので、抑止の書き写しの失敗は recorded: true に警告を付けて返す
+    try {
+      const written = appendSuppressions(
+        store.projectDir,
+        suppressibleRecords(records ?? []),
+        args.evaluationId
+      )
+      suppressed = written.count
+      if (written.tampered) {
+        warning =
+          "抑止の記録の鎖が切れているので、書き写した抑止は使われない。記録を確かめ、repair_suppressions で鎖を作り直す"
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      log.error("抑止を書き写せなかった", { message })
+      warning = `裁定は記録したが、抑止を書き写せなかった(${message})。同じ裁定は再記録できないので、抑止が要るなら評価し直して裁定する`
+    }
   }
 
   log.info("裁定を記録した", {
@@ -223,7 +242,12 @@ export function handleRecordOutcome(
     precedentId,
     suppressed
   })
-  return { recorded: true, precedentId, suppressed }
+  return {
+    recorded: true,
+    precedentId,
+    suppressed,
+    ...(warning !== undefined && { warning })
+  }
 }
 
 export function registerRecordOutcome(

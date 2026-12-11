@@ -85,6 +85,9 @@ codiel-state pass-gate ── 索引・verdict.json・裁定の記録・HEAD を
 | `list_rules` | `kind?` | 有効なルール・設定できるパラメータ・プロバイダーの解決結果・設定の出所 |
 | `list_precedents` | `outcome?`, `phase?`, `includeRetired?` | 判例の一覧(保守用) |
 | `retire_precedent` | `id`, `reason` | 判例の退役(保守用) |
+| `list_suppressions` | `includeRetired?` | 誤検知の抑止の一覧(保守用)。行ごとの `effective` と、鎖の `tampered`・切れた行の行番号 `breaks`・署名の無い行 `unsignedRows` を返す |
+| `retire_suppression` | `evaluationId?` か `fingerprint?`, `reason` | 誤検知の抑止の取り消し(保守用)。別の評価の裁定で残る指紋を `stillSuppressed` に返す |
+| `repair_suppressions` | `includeUnsigned` | 抑止の記録の鎖の作り直し(保守用)。元のファイルを `suppressions.jsonl.bak-<時刻>` に残し、読める行を元の順に署名し直し、壊れた行を捨てる |
 
 入力はすべて厳格なスキーマ(`z.strictObject`)で、旧入力の `diff`・`files`・`plan`・`steps`・`constraints`・`design`・`requirements` は未知のキーとして isError になる。要約を渡せば PROCEED を取れる抜け道を残さないためである。入力の誤りは判定を返さず、ケースファイルにも索引にも書かない。内部エラーは一意の evaluationId を発行し、ASK・degraded で索引に書く。
 
@@ -115,11 +118,13 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 裁定はすべて `outcomes.jsonl` に書き、判例を作らない組み合わせも記録を残す。`casefile/tampered` の STOP は覆せない。改竄は成果物の懸念ではなく記録の信頼の問題だからである。`incident`(PROCEED したのに実害が出た)は見逃しの記録で、最も価値の高い判例になる。
 
-`false-positive` の裁定は、その評価の ask 以上の所見のうち、Jev の前のルール層に出て、値の鍵(`evidence.key`)か、ファイルのパスと空でない抜粋を持つ所見の指紋を、プロジェクトのケースファイルの置き場の `suppressions.jsonl` に書き写す。裁定の記録(`outcomes.jsonl`)の後に書く。以後このプロジェクトの評価では、`outcomes.jsonl` に残るその評価の最新の裁定が `false-positive` でない行を除いて使い(裁定の行が保存期間で消えても抑止は残る)、指紋が一致した所見を info に下げ、応答の `reasons` に `suppressed:` の行を足す。集約した所見は、抜粋の区切りごとの指紋がすべて一致し、件数が指紋の数を超えないときだけ下げる。Jev の所見、証拠の無い所見(`code/max-diff-lines` など)、パスの無い所見(plan・design・decision の所見の多く)、鍵の無い `common/secrets` の所見、`casefile/tampered` は抑止しない。鍵を持つ `common/secrets` の所見は値だけで指紋を作るので、同じ値は別のファイルでも抑止される。誤った裁定で抑止された秘密情報は、review フェーズの `security` の観点で拾う。抑止を取り消すには、`suppressions.jsonl` の該当する evaluationId の行を消す。
+`false-positive` の裁定は、その評価の ask 以上の所見のうち、Jev の前のルール層に出て、値の鍵(`evidence.key`)か、ファイルのパスと空でない抜粋を持つ所見の指紋を、プロジェクトのケースファイルの置き場の `suppressions.jsonl` に書き写す。裁定の記録(`outcomes.jsonl`)の後に書く。以後このプロジェクトの評価では、`outcomes.jsonl` に残るその評価の最新の裁定が `false-positive` でない行を除いて使い(裁定の行が保存期間で消えても抑止は残る)、指紋が一致した所見を info に下げ、応答の `reasons` に `suppressed:` の行を足す。集約した所見は、抜粋の区切りごとの指紋がすべて一致し、件数が指紋の数を超えないときだけ下げる。Jev の所見、証拠の無い所見(`code/max-diff-lines` など)、パスの無い所見(plan・design・decision の所見の多く)、鍵の無い `common/secrets` の所見、`casefile/tampered` は抑止しない。鍵を持つ `common/secrets` の所見は値だけで指紋を作るので、同じ値は別のファイルでも抑止される。誤った裁定で抑止された秘密情報は、review フェーズの `security` の観点で拾う。抑止の記録は、各行が前の行のハッシュ(`prev`)と自分のハッシュ(`hash`)を持つ鎖である(ケースファイルのハッシュチェーンと同じ方式)。読むときに鎖を確かめ、行の書き換え・削除・差し込みで鎖が切れていたら、抑止を 1 件も使わずに判定し、info の所見 `casefile/suppressions-tampered` と `reasons` の `suppressions-tampered:` の行で示す。署名の無い行(手で足した行や、鎖の形になる前の記録)は使わない。同じ文面の違反が増えた分は、指紋の出現の順の番号で区別するので、裁定のときに見た件数を超えて下げない。抑止は保存期間の整理の対象にせず、取り消すまで残る。取り消しは `retire_suppression`(evaluationId か fingerprint)で取り消しの行を鎖に足して行い、一覧は `list_suppressions` で見る。鎖が切れたときや署名の無い行を取り込むときは `repair_suppressions` で鎖を作り直す(どれも保守用で、codiel の run からは呼ばない)。鎖は鍵を持たず、方式はコードに書かれているので、守れるのは偶発の編集と、方式を知らない人の手での編集である。鎖を作り直せる人の改竄と、末尾の行の削除は見つけられない(末尾の取り消しの行を消すと、取り消した抑止が戻る)。置き場はリポジトリの外のケースファイルの置き場で、PR の差分からは書き換えられない。鎖が切れていると、`record_outcome` と `retire_suppression` の応答に `warning` を付け、評価の `reasons` に `suppressions-tampered:` の行を足す。署名の無い行があると、`reasons` に `suppressions-unsigned:` の行を足す。
 
 ### 4.4 保守用ツール
 
 `list_precedents` と `retire_precedent` は、人か、人に頼まれたオーケストレーターが使う。codiel の run は呼ばない。退役は判例のファイルを消さず、索引に `retiredAt` と `retireReason` を書く。退役した判例は検索に出ない。退役できるのはプロジェクトの判例だけで、内蔵のシード判例は `precedent.seedCatalog: false` でまとめて外す。
+
+`list_suppressions`・`retire_suppression`・`repair_suppressions` も同じく保守用で、codiel の run は呼ばない。`repair_suppressions` は、人が `list_suppressions` で記録を確かめた後に呼ぶ。呼ぶ前に、`list_suppressions` の `breaks` と `unsignedRows` を人に見せて確認を取る。作り直しは書き換えた行も署名し直すので、確かめずに呼ぶと改竄を正当な行として確定させる。`includeUnsigned: false` では署名の無い行を消さずに残す。抑止の記録の読み書きは `suppressions.jsonl.lock` で排他し、並行するサブの追記と作り直しが重なっても行を失わない。鎖が切れたときに出す `casefile/suppressions-tampered` は info で、判定は変えない。抑止が使われなくなる分、裁定の前の ASK や STOP がそのまま出るためである。
 
 ## 5. ルール層
 
