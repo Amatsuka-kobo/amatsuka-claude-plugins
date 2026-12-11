@@ -18,6 +18,7 @@ import { registerListRules } from "./tools/listRules.js"
 import { registerRecordOutcome } from "./tools/recordOutcome.js"
 import { registerRetirePrecedent } from "./tools/retirePrecedent.js"
 import { createRuntimeSource } from "./tools/shared.js"
+import { registerSuppressionTools } from "./tools/suppressions.js"
 
 /** build.ts が esbuild の define で package.json の version を埋め込む */
 declare const __RAGUEL_VERSION__: string
@@ -40,7 +41,8 @@ async function main(): Promise<void> {
     registerListRules,
     registerRecordOutcome,
     registerListPrecedents,
-    registerRetirePrecedent
+    registerRetirePrecedent,
+    registerSuppressionTools
   ]) {
     register(server, deps)
   }

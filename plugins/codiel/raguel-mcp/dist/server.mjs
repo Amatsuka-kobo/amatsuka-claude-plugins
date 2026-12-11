@@ -13076,7 +13076,7 @@ function putProp(target, key, value) {
   else
     target[key] = value;
 }
-function mirrorShape(target, source, keys, wrap) {
+function mirrorShape(target, source, keys, wrap2) {
   const raw = sourceShape(source);
   for (const key of keys) {
     const desc = Object.getOwnPropertyDescriptor(raw, key);
@@ -13085,10 +13085,10 @@ function mirrorShape(target, source, keys, wrap) {
     if (desc.get) {
       deferProp(target, key, () => {
         const value = source._zod.def.shape[key];
-        return wrap ? wrap(value, key) : value;
+        return wrap2 ? wrap2(value, key) : value;
       });
     } else
-      putProp(target, key, wrap ? wrap(desc.value, key) : desc.value);
+      putProp(target, key, wrap2 ? wrap2(desc.value, key) : desc.value);
   }
 }
 function mirrorProps(target, source) {
@@ -38822,7 +38822,7 @@ function normalizeForHash(value) {
 }
 
 // src/core/pipeline.ts
-import { randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 import fs8 from "node:fs";
 import path9 from "node:path";
 
@@ -39437,52 +39437,288 @@ var CaseStore = class {
 };
 
 // src/casefile/suppressions.ts
+import { randomUUID } from "node:crypto";
 import fs4 from "node:fs";
 import path4 from "node:path";
 var SUPPRESSIONS_FILE = "suppressions.jsonl";
 var NEVER_SUPPRESSED = /* @__PURE__ */ new Set(["casefile/tampered"]);
 var SECRETS_ID = "common/secrets";
+var CHAIN_SEED = "none";
+function entryHash(entry, prev) {
+  const fields = Object.keys(entry).sort().map((k) => `${k}=${JSON.stringify(entry[k])}`);
+  return sha256Hex(["raguel-suppress-v1", prev, ...fields].join("|"));
+}
+function isEntry(e) {
+  if (!e || typeof e.at !== "string") return false;
+  if (e.kind === "suppress") {
+    return typeof e.fingerprint === "string" && e.ruling === "false-positive" && typeof e.ruleId === "string" && typeof e.evaluationId === "string";
+  }
+  if (e.kind === "retire") {
+    return typeof e.reason === "string" && (typeof e.evaluationId === "string" || typeof e.fingerprint === "string");
+  }
+  return false;
+}
+function readSuppressionLog(projectDir) {
+  const file2 = path4.join(projectDir, SUPPRESSIONS_FILE);
+  const out = {
+    entries: [],
+    rows: [],
+    tampered: false,
+    breaks: [],
+    unsigned: 0,
+    head: CHAIN_SEED,
+    danglingTail: false
+  };
+  if (!fs4.existsSync(file2)) return out;
+  const text = fs4.readFileSync(file2, "utf-8");
+  out.danglingTail = text.length > 0 && !text.endsWith("\n");
+  let head = CHAIN_SEED;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const line = i + 1;
+    if (!raw.trim()) continue;
+    let obj;
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      obj = null;
+    }
+    if (obj === null || typeof obj !== "object" || Array.isArray(obj)) {
+      out.rows.push({ line, status: "broken", raw });
+      out.breaks.push(line);
+      continue;
+    }
+    const o = obj;
+    if (typeof o.hash !== "string" || typeof o.prev !== "string") {
+      out.unsigned++;
+      const legacy = { kind: "suppress", ...o };
+      out.rows.push({
+        line,
+        status: "unsigned",
+        entry: isEntry(legacy) ? legacy : null,
+        raw
+      });
+      continue;
+    }
+    const { hash: hash2, prev, ...entry } = o;
+    if (!isEntry(entry) || prev !== head || entryHash(entry, prev) !== hash2) {
+      out.breaks.push(line);
+    }
+    head = hash2;
+    if (isEntry(entry)) {
+      out.entries.push(entry);
+      out.rows.push({ line, status: "signed", entry });
+    } else {
+      out.rows.push({ line, status: "broken", raw });
+    }
+  }
+  out.tampered = out.breaks.length > 0;
+  out.head = head;
+  if (out.tampered) {
+    log.warn("suppressions.jsonl \u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u3002\u6291\u6B62\u3092\u4F7F\u308F\u306A\u3044", {
+      file: file2,
+      breaks: out.breaks
+    });
+  }
+  if (out.unsigned > 0) {
+    log.warn("suppressions.jsonl \u306E\u7F72\u540D\u306E\u7121\u3044\u884C\u3092\u4F7F\u308F\u306A\u3044", {
+      file: file2,
+      unsigned: out.unsigned
+    });
+  }
+  return out;
+}
+function chainLines(entries, head) {
+  let prev = head;
+  return entries.map((entry) => {
+    const hash2 = entryHash(entry, prev);
+    const line = JSON.stringify({ ...entry, prev, hash: hash2 });
+    prev = hash2;
+    return line;
+  });
+}
+var LOCK_STALE_MS = 6e4;
+var UNSIGNED_RAW_MAX = 500;
+var LOCK_WAIT_MS = 5e3;
+function withLock(projectDir, fn) {
+  fs4.mkdirSync(projectDir, { recursive: true });
+  const lock = path4.join(projectDir, `${SUPPRESSIONS_FILE}.lock`);
+  const token = `${process.pid}-${randomUUID()}`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (; ; ) {
+    try {
+      fs4.writeFileSync(lock, token, { flag: "wx" });
+      break;
+    } catch (err) {
+      if (err.code !== "EEXIST") throw err;
+    }
+    let stale = false;
+    try {
+      stale = Date.now() - fs4.lstatSync(lock).mtimeMs > LOCK_STALE_MS;
+    } catch (err) {
+      if (err.code !== "ENOENT") throw err;
+    }
+    if (stale) {
+      const aside = `${lock}.stale-${token}`;
+      try {
+        fs4.renameSync(lock, aside);
+        fs4.rmSync(aside, { force: true });
+      } catch {
+      }
+      continue;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`${lock} \u306E\u30ED\u30C3\u30AF\u3092\u53D6\u308C\u306A\u3044`);
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+  try {
+    return fn();
+  } finally {
+    try {
+      if (fs4.readFileSync(lock, "utf-8") === token) fs4.rmSync(lock);
+    } catch {
+    }
+  }
+}
+function appendEntries(projectDir, entries, current) {
+  if (entries.length === 0) return;
+  const lead = current.danglingTail ? "\n" : "";
+  fs4.appendFileSync(
+    path4.join(projectDir, SUPPRESSIONS_FILE),
+    `${lead}${chainLines(entries, current.head).join("\n")}
+`,
+    "utf-8"
+  );
+}
 function suppressibleRecords(records) {
   return records.filter(
     (r) => r.origin === "rule" && !NEVER_SUPPRESSED.has(r.ruleId) && (r.identity === "key" || r.identity === "excerpt" && r.ruleId !== SECRETS_ID)
   );
 }
 function appendSuppressions(projectDir, records, evaluationId) {
-  if (records.length === 0) return 0;
-  const at = (/* @__PURE__ */ new Date()).toISOString();
-  fs4.mkdirSync(projectDir, { recursive: true });
-  const lines = records.map(
-    (r) => JSON.stringify({
-      fingerprint: r.fingerprint,
-      ruling: "false-positive",
-      ruleId: r.ruleId,
-      evaluationId,
-      at
-    })
+  if (records.length === 0) return { count: 0, tampered: false };
+  return withLock(
+    projectDir,
+    () => appendSuppressionsLocked(projectDir, records, evaluationId)
   );
-  fs4.appendFileSync(
-    path4.join(projectDir, SUPPRESSIONS_FILE),
-    `${lines.join("\n")}
-`,
-    "utf-8"
-  );
-  return records.length;
 }
-function readSuppressions(projectDir, overruled) {
-  const file2 = path4.join(projectDir, SUPPRESSIONS_FILE);
-  if (!fs4.existsSync(file2)) return /* @__PURE__ */ new Set();
-  const out = /* @__PURE__ */ new Set();
-  for (const line of fs4.readFileSync(file2, "utf-8").split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const r = JSON.parse(line);
-      if (typeof r?.fingerprint === "string" && r.ruling === "false-positive" && typeof r.evaluationId === "string" && !overruled(r.evaluationId))
-        out.add(r.fingerprint);
-    } catch {
-      log.warn("suppressions.jsonl \u306E\u8AAD\u3081\u306A\u3044\u884C\u3092\u98DB\u3070\u3057\u305F", { file: file2 });
+function appendSuppressionsLocked(projectDir, records, evaluationId) {
+  const current = readSuppressionLog(projectDir);
+  const active = new Set(
+    listFromLog(current, false).filter((s) => s.evaluationId === evaluationId).map((s) => s.fingerprint)
+  );
+  const at = (/* @__PURE__ */ new Date()).toISOString();
+  const fresh = [...new Map(records.map((r) => [r.fingerprint, r])).values()].filter((r) => !active.has(r.fingerprint)).map((r) => ({
+    kind: "suppress",
+    fingerprint: r.fingerprint,
+    ruling: "false-positive",
+    ruleId: r.ruleId,
+    evaluationId,
+    at
+  }));
+  appendEntries(projectDir, fresh, current);
+  return { count: fresh.length, tampered: current.tampered };
+}
+function retireSuppressions(projectDir, target, reason) {
+  return withLock(
+    projectDir,
+    () => retireSuppressionsLocked(projectDir, target, reason)
+  );
+}
+function retireSuppressionsLocked(projectDir, target, reason) {
+  const current = readSuppressionLog(projectDir);
+  const active = listFromLog(current, false);
+  const matches = (s) => target.evaluationId !== void 0 && s.evaluationId === target.evaluationId || target.fingerprint !== void 0 && s.fingerprint === target.fingerprint;
+  const hit = active.filter(matches);
+  if (hit.length === 0) {
+    return { count: 0, tampered: current.tampered, stillSuppressed: [] };
+  }
+  appendEntries(
+    projectDir,
+    [{ kind: "retire", ...target, reason, at: (/* @__PURE__ */ new Date()).toISOString() }],
+    current
+  );
+  const remaining = new Set(
+    active.filter((s) => !matches(s)).map((s) => s.fingerprint)
+  );
+  return {
+    count: hit.length,
+    tampered: current.tampered,
+    stillSuppressed: [
+      ...new Set(hit.map((s) => s.fingerprint).filter((f) => remaining.has(f)))
+    ]
+  };
+}
+function listFromLog(log1, includeRetired) {
+  const out = [];
+  for (const e of log1.entries) {
+    if (e.kind === "suppress") {
+      out.push({
+        fingerprint: e.fingerprint,
+        ruleId: e.ruleId,
+        evaluationId: e.evaluationId,
+        at: e.at,
+        retiredAt: null
+      });
+      continue;
+    }
+    for (const s of out) {
+      if (s.retiredAt !== null) continue;
+      if (e.evaluationId !== void 0 && s.evaluationId === e.evaluationId || e.fingerprint !== void 0 && s.fingerprint === e.fingerprint)
+        s.retiredAt = e.at;
     }
   }
-  return out;
+  return includeRetired ? out : out.filter((s) => s.retiredAt === null);
+}
+function repairSuppressions(projectDir, includeUnsigned) {
+  const file2 = path4.join(projectDir, SUPPRESSIONS_FILE);
+  if (!fs4.existsSync(file2)) {
+    return { kept: 0, adopted: 0, dropped: 0, breaks: [], backup: null };
+  }
+  return withLock(projectDir, () => {
+    const current = readSuppressionLog(projectDir);
+    const backup = `${file2}.bak-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}`;
+    fs4.copyFileSync(file2, backup);
+    const out = [];
+    let head = CHAIN_SEED;
+    let kept = 0;
+    let adopted = 0;
+    let dropped = 0;
+    for (const row of current.rows) {
+      if (row.status === "broken") {
+        dropped++;
+        continue;
+      }
+      if (row.status === "unsigned" && !(includeUnsigned && row.entry && row.raw.length <= UNSIGNED_RAW_MAX)) {
+        if (includeUnsigned) dropped++;
+        else out.push(row.raw);
+        continue;
+      }
+      const entry = row.entry;
+      const [line] = chainLines([entry], head);
+      head = JSON.parse(line).hash;
+      out.push(line);
+      if (row.status === "signed") kept++;
+      else adopted++;
+    }
+    const tmp = `${file2}.${process.pid}.tmp`;
+    fs4.writeFileSync(tmp, out.length > 0 ? `${out.join("\n")}
+` : "", "utf-8");
+    fs4.renameSync(tmp, file2);
+    return { kept, adopted, dropped, breaks: current.breaks, backup };
+  });
+}
+function readSuppressions(projectDir, overruled) {
+  const log1 = readSuppressionLog(projectDir);
+  if (log1.tampered) {
+    return { fingerprints: /* @__PURE__ */ new Set(), tampered: true, unsigned: log1.unsigned };
+  }
+  const fingerprints = new Set(
+    listFromLog(log1, false).filter((s) => !overruled(s.evaluationId)).map((s) => s.fingerprint)
+  );
+  return { fingerprints, tampered: false, unsigned: log1.unsigned };
 }
 var SUPPRESSED_PREFIX = "\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u3067\u6291\u6B62\u3057\u305F: ";
 function applySuppressions(findings, suppressed) {
@@ -39492,9 +39728,7 @@ function applySuppressions(findings, suppressed) {
     if (f.severity === "info" || NEVER_SUPPRESSED.has(f.ruleId)) return f;
     const fps = findingFingerprints(f);
     if ((f.evidence?.lines?.length ?? 1) > fps.length) return f;
-    const excerpt = f.evidence?.excerpt ?? "";
-    const legacy = fps.length === 1 && (f.evidence?.lines?.length ?? 1) <= 1 && excerpt.length < MAX_EXCERPT_LENGTH ? legacyFingerprints(f) : [];
-    const matched = fps.every((fp) => suppressed.has(fp)) || legacy.length === 1 && suppressed.has(legacy[0]);
+    const matched = fps.every((fp) => suppressed.has(fp));
     if (!matched) return f;
     count++;
     return {
@@ -41275,7 +41509,8 @@ var GUESS_NAMES = /* @__PURE__ */ new Set([
   "high-entropy",
   "generic-secret-assignment",
   "url-credentials",
-  "webhook-url"
+  "webhook-url",
+  "aws-secret-access-key"
 ]);
 var DUMMY_WORDS = /* @__PURE__ */ new Set([
   "test",
@@ -41321,6 +41556,11 @@ var KNOWN_DUMMY_RE = /EXAMPLE$|x{4,}|\*{4,}/;
 var DUMMY_HOST_RE = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|(?:[\w-]+\.)*example\.com)$/i;
 var KNOWN_PATTERNS = [
   { name: "aws-access-key", regex: /AKIA[0-9A-Z]{16}/g },
+  // 名前つきの値。値は `/` を含むので区切らず 40 文字を測る(形だけの測り方は findSecretTokens)
+  {
+    name: "aws-secret-access-key",
+    regex: /secret[_-]?access[_-]?key["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?(?<v>[A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])/gi
+  },
   { name: "github-token", regex: /gh[pousr]_[A-Za-z0-9]{36,}/g },
   { name: "github-pat", regex: /github_pat_[A-Za-z0-9_]{20,}/g },
   // 直前が英数字でないときだけ一致させる(`task-` のような語の中の `sk-` を拾わない)
@@ -41328,12 +41568,14 @@ var KNOWN_PATTERNS = [
   { name: "private-key-block", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: "jwt",
-    regex: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
+    // 語の先頭からだけ読み、ピリオド区切りの語の全体を取る。JWT の切り出しは findSecretTokens
+    // (語の途中から始まる JWT を拾いつつ、各位置から末尾まで読む二乗の時間を避ける)
+    regex: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/g
   },
   // webhook の URL は URL 自体が秘密だが、形だけの根拠なので ask
   {
     name: "webhook-url",
-    regex: /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+|outlook\.office\.com\/webhook\/[^\s'"]*|[\w-]+\.webhook\.office\.com\/[^\s'"]*/g
+    regex: /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+|outlook\.office\.com\/webhook\/[^\s'"]*|(?<![\w-])[\w-]+\.webhook\.office\.com\/[^\s'"]*/g
   },
   { name: "slack-token", regex: /xox[bpars]-[A-Za-z0-9-]+/g },
   {
@@ -41343,7 +41585,8 @@ var KNOWN_PATTERNS = [
   // URL に埋め込んだ認証情報(所見 A2)
   {
     name: "url-credentials",
-    regex: /[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
+    // スキームは語の先頭からだけ読む(語の途中から読むと、長い 1 語で二乗の時間になる)
+    regex: /(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
   }
 ];
 var PEM_BLOCK_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
@@ -41371,6 +41614,32 @@ function isHighEntropyPart(part) {
     return false;
   return shannonEntropy(part) > ENTROPY_THRESHOLD;
 }
+function isAwsSecretShape(word) {
+  return /^[A-Za-z0-9/+]{40}$/.test(word) && /[A-Z]/.test(word) && /[a-z]/.test(word) && /[0-9]/.test(word) && shannonEntropy(word) > ENTROPY_THRESHOLD;
+}
+function pushJwtTokens(tokens, word, at, line) {
+  const parts = word.split(".");
+  const offsets = [];
+  let o = 0;
+  for (const part of parts) {
+    offsets.push(o);
+    o += part.length + 1;
+  }
+  for (let i = 0; i + 2 < parts.length; ) {
+    const eyj = parts[i].indexOf("eyJ");
+    if (eyj >= 0 && parts[i].length - eyj - 3 >= 10 && parts[i + 1].length >= 5 && parts[i + 2].length >= 5) {
+      const start = at + offsets[i] + eyj;
+      const end = at + offsets[i + 2] + parts[i + 2].length;
+      tokens.push({
+        name: "jwt",
+        start,
+        end,
+        dummy: isDummy("jwt", line.slice(start, end), line, start, end)
+      });
+      i += 3;
+    } else i++;
+  }
+}
 function sameHostname(line, start, end, host) {
   const url2 = line.slice(start, end) + (/^[^\s'"]*/.exec(line.slice(end))?.[0] ?? "");
   try {
@@ -41379,8 +41648,12 @@ function sameHostname(line, start, end, host) {
     return false;
   }
 }
+function isDummyAwsSecret(value) {
+  return /EXAMPLE(?:KEY)?$/.test(value) || isPlaceholder(value);
+}
 function isDummy(name, value, line, start, end) {
   if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value);
+  if (name === "aws-secret-access-key") return isDummyAwsSecret(value);
   if (name === "url-credentials") {
     const q = /["'`]/.test(line[start - 1] ?? "") ? line[start - 1] : "";
     const host = new RegExp(
@@ -41398,6 +41671,20 @@ var VALUE_POS_RES = [
   /(?:^|\s)-{1,2}(?:token|password|passwd|secret|api[-_]?key|p)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/g
 ];
 var LITERAL_RE = /["'`]([A-Za-z0-9+/=_-]{20,})["'`]/g;
+var HASH_KEY_RE = /(?:[-_.](?:hash|checksum|digest|integrity)|checksum|digest|integrity)$/i;
+var CAMEL_HASH_KEY_RE = /[a-z0-9]Hash$/;
+var SECRET_KEY_RE = /secret|token|api[-_]?key|private|credential/i;
+var SECRET_WORD_RE = /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=$|[-_.])/i;
+var SECRET_CAMEL_WORD_RE = /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=[A-Z])/;
+function followsHashKey(line, valueStart) {
+  const before = line.slice(Math.max(0, valueStart - 64), valueStart);
+  const key = /([A-Za-z0-9_.-]+)["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?$/.exec(
+    before
+  )?.[1];
+  if (!key || SECRET_KEY_RE.test(key) || SECRET_WORD_RE.test(key) || SECRET_CAMEL_WORD_RE.test(key))
+    return false;
+  return HASH_KEY_RE.test(key) || CAMEL_HASH_KEY_RE.test(key);
+}
 function* entropyWords(line, valueOnly) {
   if (!valueOnly) {
     for (const m of line.matchAll(WORD_RE)) yield { text: m[0], at: m.index };
@@ -41411,28 +41698,52 @@ function* entropyWords(line, valueOnly) {
         /^[A-Za-z][A-Za-z_]*[0-9]*(?:\.[A-Za-z_]+[0-9]*)*$/.test(m[1]) && /^["'`]?(?:\(|;|$)/.test(line.slice(at + m[1].length))
       )
         continue;
+      if (followsHashKey(line, at)) continue;
       yield { text: m[1], at };
     }
   }
-  for (const m of line.matchAll(LITERAL_RE))
+  for (const m of line.matchAll(LITERAL_RE)) {
+    if (followsHashKey(line, m.index + 1)) continue;
     yield { text: m[1], at: m.index + 1 };
+  }
 }
 function findSecretTokens(line, valueOnly = false) {
   const tokens = [];
   for (const { name, regex } of KNOWN_PATTERNS) {
     for (const m of line.matchAll(regex)) {
+      if (name === "jwt") {
+        pushJwtTokens(tokens, m[0], m.index, line);
+        continue;
+      }
       const end = m.index + m[0].length;
+      const start = name === "aws-secret-access-key" && m.groups?.v ? end - m.groups.v.length : m.index;
       tokens.push({
         name,
-        start: m.index,
+        start,
         end,
-        dummy: isDummy(name, m.groups?.v ?? m[0], line, m.index, end)
+        dummy: isDummy(name, m.groups?.v ?? m[0], line, start, end)
       });
     }
   }
   if (isEntropyExemptLine(line)) return tokens;
-  const seen = /* @__PURE__ */ new Set();
+  const seen = new Set(
+    tokens.filter((t) => t.name === "aws-secret-access-key").map((t) => t.start)
+  );
   for (const { text, at } of entropyWords(line, valueOnly)) {
+    if (isAwsSecretShape(text)) {
+      if (!seen.has(at)) {
+        seen.add(at);
+        const pathLike = text.split("/").length > 4;
+        tokens.push({
+          name: "aws-secret-access-key",
+          start: at,
+          end: at + text.length,
+          dummy: isDummyAwsSecret(text),
+          pathLike
+        });
+        if (!pathLike) continue;
+      } else continue;
+    }
     let offset = at;
     for (const part of text.split(/[/.]/)) {
       if (isHighEntropyPart(part) && !seen.has(offset)) {
@@ -41453,13 +41764,20 @@ function maskToken(token) {
   return token.slice(0, 4) + token.slice(4).replace(/[^\n]/g, "*");
 }
 function maskLine(line) {
-  let out = line;
-  const tokens = [
+  const masked = new Int32Array(line.length + 1);
+  for (const { start, end } of [
     ...findSecretTokens(line),
     ...findSecretTokens(line, true)
-  ].sort((a, b) => b.start - a.start);
-  for (const { start, end } of tokens) {
-    out = out.slice(0, start) + maskToken(out.slice(start, end)) + out.slice(end);
+  ]) {
+    if (end <= start + 4) continue;
+    masked[start + 4] += 1;
+    masked[end] -= 1;
+  }
+  let depth = 0;
+  let out = "";
+  for (let i = 0; i < line.length; i++) {
+    depth += masked[i];
+    out += depth > 0 && line[i] !== "\n" ? "*" : line[i];
   }
   return out;
 }
@@ -41507,7 +41825,7 @@ var secretsRule = {
       if (skip.has(i)) continue;
       const line = lines[i];
       for (const token of findSecretTokens(line, true)) {
-        if (token.dummy) continue;
+        if (token.dummy || token.pathLike) continue;
         const text = line.slice(token.start, token.end);
         if (allow.some((re) => re.test(text))) continue;
         maskedLines ??= maskSecrets(artifact.content).split("\n");
@@ -43851,6 +44169,7 @@ var POLICY_VERSION = 2;
 var MAX_RESPONSE_FINDINGS = 50;
 var FAILURE_MATCH_SCORE = 0.5;
 var RESUBMISSION_ID = "common/resubmission-loop";
+var SUPPRESSIONS_TAMPERED_ID = "casefile/suppressions-tampered";
 var FAILURE_MATCH_ID = "precedent/failure-match";
 var TAMPERED_ID = "casefile/tampered";
 var SEVERITY_RANK2 = { stop: 0, ask: 1, info: 2 };
@@ -43861,7 +44180,7 @@ async function evaluate(req, deps, ctl) {
       `phase ${req.phase} \u306F ${req.tool} \u3067\u8A55\u4FA1\u3057\u306A\u3044(\u3053\u306E\u30D5\u30A7\u30FC\u30BA\u306E\u30C4\u30FC\u30EB\u306F ${entry?.tool ?? "\u7121\u3044"})`
     );
   }
-  const evaluationId = randomUUID();
+  const evaluationId = randomUUID2();
   const rt = deps.runtime();
   const opened = {};
   let target;
@@ -44022,18 +44341,26 @@ async function judge2(input2) {
   ctl.progress?.("\u30EB\u30FC\u30EB\u5C64");
   const priorAttempts = store.readPriorAttempts(artifact.runId, artifact.phase);
   const ruleCtx = { config: config2, testsDir, priorAttempts };
+  const suppressionLog = readSuppressions(store.projectDir, (id) => {
+    const outcome = store.lookupOutcome(id);
+    return outcome !== void 0 && outcome.ruling !== "false-positive";
+  });
   const suppression = applySuppressions(
     [
       ...tamperedPriorPhases(store, artifact.runId, artifact.phase),
       ...runRules(artifact, ruleCtx),
       ...testResultsFindings(artifact, ruleCtx)
     ],
-    readSuppressions(store.projectDir, (id) => {
-      const outcome = store.lookupOutcome(id);
-      return outcome !== void 0 && outcome.ruling !== "false-positive";
-    })
+    suppressionLog.fingerprints
   );
-  const layered = suppression.findings;
+  const layered = suppressionLog.tampered ? [
+    ...suppression.findings,
+    {
+      ruleId: SUPPRESSIONS_TAMPERED_ID,
+      severity: "info",
+      message: "\u8AA4\u691C\u77E5\u306E\u6291\u6B62\u306E\u8A18\u9332(suppressions.jsonl)\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u306E\u3067\u3001\u6291\u6B62\u3092\u4F7F\u308F\u305A\u306B\u5224\u5B9A\u3057\u305F"
+    }
+  ] : suppression.findings;
   const others = layered.filter((f) => f.ruleId !== RESUBMISSION_ID);
   const compared = comparisonContent(artifact, ruleCtx);
   let ruleFindings = [
@@ -44050,9 +44377,17 @@ async function judge2(input2) {
       ruleFindings.filter((f) => f.severity !== "info").map((f) => f.ruleId)
     )
   ];
-  const extraReasonsBeforeJudge = suppression.count > 0 ? [
-    `suppressed: \u8AA4\u691C\u77E5\u306E\u88C1\u5B9A(record_outcome \u306E false-positive)\u3068\u6307\u7D0B\u304C\u4E00\u81F4\u3057\u305F\u6240\u898B ${suppression.count} \u4EF6\u3092 info \u306B\u4E0B\u3052\u305F`
-  ] : [];
+  const extraReasonsBeforeJudge = [
+    ...suppression.count > 0 ? [
+      `suppressed: \u8AA4\u691C\u77E5\u306E\u88C1\u5B9A(record_outcome \u306E false-positive)\u3068\u6307\u7D0B\u304C\u4E00\u81F4\u3057\u305F\u6240\u898B ${suppression.count} \u4EF6\u3092 info \u306B\u4E0B\u3052\u305F`
+    ] : [],
+    ...suppressionLog.tampered ? [
+      "suppressions-tampered: \u8AA4\u691C\u77E5\u306E\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B(\u884C\u306E\u66F8\u304D\u63DB\u3048\u30FB\u524A\u9664\u30FB\u5DEE\u3057\u8FBC\u307F\u30FB\u58CA\u308C\u305F\u884C)\u3002\u6291\u6B62\u3092\u4F7F\u308F\u305A\u306B\u5224\u5B9A\u3057\u305F\u3002list_suppressions \u3067\u8A18\u9332\u3092\u78BA\u304B\u3081\u3001repair_suppressions \u3067\u9396\u3092\u4F5C\u308A\u76F4\u3059"
+    ] : [],
+    ...suppressionLog.unsigned > 0 ? [
+      `suppressions-unsigned: \u7F72\u540D\u306E\u7121\u3044\u6291\u6B62\u306E\u884C ${suppressionLog.unsigned} \u4EF6\u3092\u4F7F\u308F\u305A\u306B\u5224\u5B9A\u3057\u305F(\u9396\u306E\u5F62\u306B\u306A\u308B\u524D\u306E\u8A18\u9332\u304B\u3001\u624B\u3067\u8DB3\u3057\u305F\u884C)\u3002\u8A18\u9332\u3092\u78BA\u304B\u3081\u3066\u304B\u3089 repair_suppressions(includeUnsigned: true)\u3067\u53D6\u308A\u8FBC\u3080\u304B\u3001\u88C1\u5B9A\u3057\u76F4\u3059`
+    ] : []
+  ];
   const extraReasons = [...extraReasonsBeforeJudge];
   ctl.progress?.("Jev \u306E\u6587\u8108\u5224\u5B9A");
   const context = await runContextJudge(
@@ -44952,16 +45287,27 @@ function handleRecordOutcome(args, deps) {
     at: (/* @__PURE__ */ new Date()).toISOString()
   });
   let suppressed = 0;
+  let warning;
   if (args.ruling === "false-positive") {
     const rules = store.readEvidence(entry.casePath, "01-rules.json");
     const records = rules ? parseAskFindingRecords(
       JSON.parse(rules).askFindings
     ) : null;
-    suppressed = appendSuppressions(
-      store.projectDir,
-      suppressibleRecords(records ?? []),
-      args.evaluationId
-    );
+    try {
+      const written = appendSuppressions(
+        store.projectDir,
+        suppressibleRecords(records ?? []),
+        args.evaluationId
+      );
+      suppressed = written.count;
+      if (written.tampered) {
+        warning = "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u306E\u3067\u3001\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u306F\u4F7F\u308F\u308C\u306A\u3044\u3002\u8A18\u9332\u3092\u78BA\u304B\u3081\u3001repair_suppressions \u3067\u9396\u3092\u4F5C\u308A\u76F4\u3059";
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      log.error("\u6291\u6B62\u3092\u66F8\u304D\u5199\u305B\u306A\u304B\u3063\u305F", { message });
+      warning = `\u88C1\u5B9A\u306F\u8A18\u9332\u3057\u305F\u304C\u3001\u6291\u6B62\u3092\u66F8\u304D\u5199\u305B\u306A\u304B\u3063\u305F(${message})\u3002\u540C\u3058\u88C1\u5B9A\u306F\u518D\u8A18\u9332\u3067\u304D\u306A\u3044\u306E\u3067\u3001\u6291\u6B62\u304C\u8981\u308B\u306A\u3089\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u88C1\u5B9A\u3059\u308B`;
+    }
   }
   log.info("\u88C1\u5B9A\u3092\u8A18\u9332\u3057\u305F", {
     evaluationId: args.evaluationId,
@@ -44969,7 +45315,12 @@ function handleRecordOutcome(args, deps) {
     precedentId,
     suppressed
   });
-  return { recorded: true, precedentId, suppressed };
+  return {
+    recorded: true,
+    precedentId,
+    suppressed,
+    ...warning !== void 0 && { warning }
+  };
 }
 function registerRecordOutcome(server, deps) {
   server.registerTool(
@@ -45027,6 +45378,135 @@ function registerRetirePrecedent(server, deps) {
   );
 }
 
+// src/tools/suppressions.ts
+var listSuppressionsInput = external_exports.strictObject({
+  includeRetired: external_exports.boolean().optional().describe("\u53D6\u308A\u6D88\u3057\u305F\u6291\u6B62\u3082\u542B\u3081\u308B\u304B\u3002\u65E2\u5B9A\u306F false")
+});
+var retireSuppressionInput = external_exports.strictObject({
+  evaluationId: external_exports.string().min(1).optional().describe("\u3053\u306E\u8A55\u4FA1\u306E\u88C1\u5B9A\u3067\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u3092\u3059\u3079\u3066\u53D6\u308A\u6D88\u3059"),
+  fingerprint: external_exports.string().min(1).optional().describe("\u3053\u306E\u6307\u7D0B\u306E\u6291\u6B62\u3092\u53D6\u308A\u6D88\u3059"),
+  reason: external_exports.string().trim().min(1).max(500).describe("\u53D6\u308A\u6D88\u3059\u7406\u7531")
+});
+var repairSuppressionsInput = external_exports.strictObject({
+  includeUnsigned: external_exports.boolean().describe(
+    "\u7F72\u540D\u306E\u7121\u3044\u6291\u6B62\u306E\u884C(\u9396\u306E\u5F62\u306B\u306A\u308B\u524D\u306E\u8A18\u9332\u3084\u624B\u3067\u8DB3\u3057\u305F\u884C)\u3082\u53D6\u308A\u8FBC\u3080\u304B\u3002\u4EBA\u304C\u8A18\u9332\u3092\u78BA\u304B\u3081\u3066\u304B\u3089 true \u306B\u3059\u308B"
+  )
+});
+var TAMPERED_WARNING = "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u306E\u3067\u3001\u6291\u6B62\u306F\u4F7F\u308F\u308C\u306A\u3044\u3002\u8A18\u9332\u3092\u78BA\u304B\u3081\u3001repair_suppressions \u3067\u9396\u3092\u4F5C\u308A\u76F4\u3059";
+function storeOf(deps) {
+  const rt = deps.runtime();
+  if (!rt.ok) return { error: `\u8A2D\u5B9A(${rt.path})\u3092\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${rt.error}` };
+  return new CaseStore(rt.runtime.loaded.config, deps.projectRoot);
+}
+function handleListSuppressions(args, deps) {
+  const store = storeOf(deps);
+  if ("error" in store) return store;
+  const log1 = readSuppressionLog(store.projectDir);
+  const { tampered, breaks } = log1;
+  const unsignedRows = log1.rows.flatMap(
+    (r) => r.status === "unsigned" ? [
+      {
+        line: r.line,
+        // 取り込まれる値そのもの。取り込めない行と長すぎる行は null(作り直しでも取り込まない)
+        entry: r.raw.length <= UNSIGNED_RAW_MAX ? r.entry : null,
+        raw: r.raw.slice(0, UNSIGNED_RAW_MAX),
+        truncated: r.raw.length > UNSIGNED_RAW_MAX,
+        length: r.raw.length
+      }
+    ] : []
+  );
+  const suppressions = listFromLog(log1, args.includeRetired ?? false).map(
+    (s) => {
+      const outcome = store.lookupOutcome(s.evaluationId);
+      const overruled = outcome !== void 0 && outcome.ruling !== "false-positive";
+      return {
+        ...s,
+        effective: !tampered && s.retiredAt === null && !overruled
+      };
+    }
+  );
+  return { suppressions, tampered, breaks, unsignedRows };
+}
+function handleRetireSuppression(args, deps) {
+  const { evaluationId, fingerprint, reason } = args;
+  if (evaluationId === void 0 === (fingerprint === void 0)) {
+    return {
+      retired: 0,
+      reason: "evaluationId \u304B fingerprint \u306E\u3069\u3061\u3089\u304B\u4E00\u65B9\u3092\u6E21\u3059"
+    };
+  }
+  const store = storeOf(deps);
+  if ("error" in store) return { retired: 0, reason: store.error };
+  const result = retireSuppressions(
+    store.projectDir,
+    {
+      ...evaluationId !== void 0 && { evaluationId },
+      ...fingerprint !== void 0 && { fingerprint }
+    },
+    reason
+  );
+  if (result.count === 0) {
+    return { retired: 0, reason: "\u53D6\u308A\u6D88\u3059\u5BFE\u8C61\u306E\u6291\u6B62\u304C\u898B\u3064\u304B\u3089\u306A\u3044" };
+  }
+  return {
+    retired: result.count,
+    stillSuppressed: result.stillSuppressed,
+    ...result.tampered && { warning: TAMPERED_WARNING }
+  };
+}
+function handleRepairSuppressions(args, deps) {
+  const store = storeOf(deps);
+  if ("error" in store) return store;
+  return repairSuppressions(store.projectDir, args.includeUnsigned);
+}
+function wrap(name, fn, onError) {
+  try {
+    return toResponse(fn());
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    log.error(`${name} \u306E\u5185\u90E8\u30A8\u30E9\u30FC`, { message });
+    return toResponse(onError(message));
+  }
+}
+function registerSuppressionTools(server, deps) {
+  server.registerTool(
+    "list_suppressions",
+    {
+      description: "\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u3067\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u306E\u4E00\u89A7\u3092\u8FD4\u3059(\u4FDD\u5B88\u7528\u3002codiel \u306E run \u304B\u3089\u306F\u547C\u3070\u306A\u3044)\u3002\u65E2\u5B9A\u3067\u306F\u53D6\u308A\u6D88\u3057\u305F\u3082\u306E\u3092\u542B\u3081\u306A\u3044\u3002effective \u306F\u8A55\u4FA1\u3067\u5B9F\u969B\u306B\u4F7F\u308F\u308C\u308B\u304B\u3002",
+      inputSchema: listSuppressionsInput
+    },
+    (args) => wrap(
+      "list_suppressions",
+      () => handleListSuppressions(args, deps),
+      (error62) => ({ error: error62 })
+    )
+  );
+  server.registerTool(
+    "retire_suppression",
+    {
+      description: "\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u3067\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u3092\u53D6\u308A\u6D88\u3059(\u4FDD\u5B88\u7528\u3002codiel \u306E run \u304B\u3089\u306F\u547C\u3070\u306A\u3044)\u3002evaluationId \u304B fingerprint \u306E\u3069\u3061\u3089\u304B\u3092\u6E21\u3059\u3002",
+      inputSchema: retireSuppressionInput
+    },
+    (args) => wrap(
+      "retire_suppression",
+      () => handleRetireSuppression(args, deps),
+      (reason) => ({ retired: 0, reason })
+    )
+  );
+  server.registerTool(
+    "repair_suppressions",
+    {
+      description: "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u3092\u4F5C\u308A\u76F4\u3059(\u4FDD\u5B88\u7528\u3002codiel \u306E run \u304B\u3089\u306F\u547C\u3070\u306A\u3044)\u3002\u547C\u3076\u524D\u306B list_suppressions \u306E breaks \u3068 unsignedRows \u3092\u4EBA\u306B\u898B\u305B\u3066\u78BA\u8A8D\u3092\u53D6\u308B\u3002\u5143\u306E\u30D5\u30A1\u30A4\u30EB\u3092 suppressions.jsonl.bak-<\u6642\u523B> \u306B\u6B8B\u3057\u3001\u8AAD\u3081\u308B\u884C\u3092\u5143\u306E\u9806\u306B\u7F72\u540D\u3057\u76F4\u3057\u3001\u58CA\u308C\u305F\u884C\u306F\u6368\u3066\u308B\u3002",
+      inputSchema: repairSuppressionsInput
+    },
+    (args) => wrap(
+      "repair_suppressions",
+      () => handleRepairSuppressions(args, deps),
+      (error62) => ({ error: error62 })
+    )
+  );
+}
+
 // src/server.ts
 var BUILD_VERSION = true ? "1.0.0-dev" : "unbundled";
 async function main() {
@@ -45044,7 +45524,8 @@ async function main() {
     registerListRules,
     registerRecordOutcome,
     registerListPrecedents,
-    registerRetirePrecedent
+    registerRetirePrecedent,
+    registerSuppressionTools
   ]) {
     register(server, deps);
   }

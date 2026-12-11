@@ -138,6 +138,7 @@ export const MAX_RESPONSE_FINDINGS = 50
 const FAILURE_MATCH_SCORE = 0.5
 
 const RESUBMISSION_ID = "common/resubmission-loop"
+const SUPPRESSIONS_TAMPERED_ID = "casefile/suppressions-tampered"
 const FAILURE_MATCH_ID = "precedent/failure-match"
 const TAMPERED_ID = "casefile/tampered"
 
@@ -374,19 +375,31 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
   ctl.progress?.("ルール層")
   const priorAttempts = store.readPriorAttempts(artifact.runId, artifact.phase)
   const ruleCtx: RuleContext = { config, testsDir, priorAttempts }
-  // 誤検知と裁定した所見は、プロジェクト全体で以後 info に下げる(Issue #351)
+  // 誤検知と裁定した所見は、プロジェクト全体で以後 info に下げる(Issue #351)。
+  // 抑止の記録の鎖が切れていたら抑止を使わず、そのことを所見と理由に示す(Issue #387)
+  const suppressionLog = readSuppressions(store.projectDir, (id) => {
+    const outcome = store.lookupOutcome(id)
+    return outcome !== undefined && outcome.ruling !== "false-positive"
+  })
   const suppression = applySuppressions(
     [
       ...tamperedPriorPhases(store, artifact.runId, artifact.phase),
       ...runRules(artifact, ruleCtx),
       ...testResultsFindings(artifact, ruleCtx)
     ],
-    readSuppressions(store.projectDir, (id) => {
-      const outcome = store.lookupOutcome(id)
-      return outcome !== undefined && outcome.ruling !== "false-positive"
-    })
+    suppressionLog.fingerprints
   )
-  const layered = suppression.findings
+  const layered = suppressionLog.tampered
+    ? [
+        ...suppression.findings,
+        {
+          ruleId: SUPPRESSIONS_TAMPERED_ID,
+          severity: "info" as const,
+          message:
+            "誤検知の抑止の記録(suppressions.jsonl)の鎖が切れているので、抑止を使わずに判定した"
+        }
+      ]
+    : suppression.findings
   // D5: 今回のほかの所見を渡して、修正ありの相手を比較から外す。
   // 比べる本文は submission-digest.json と同じく生成物とレポートを外したもの(§6.4.2)
   const others = layered.filter((f) => f.ruleId !== RESUBMISSION_ID)
@@ -407,12 +420,23 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
     )
   ]
 
-  const extraReasonsBeforeJudge =
-    suppression.count > 0
+  const extraReasonsBeforeJudge = [
+    ...(suppression.count > 0
       ? [
           `suppressed: 誤検知の裁定(record_outcome の false-positive)と指紋が一致した所見 ${suppression.count} 件を info に下げた`
         ]
-      : []
+      : []),
+    ...(suppressionLog.tampered
+      ? [
+          "suppressions-tampered: 誤検知の抑止の記録の鎖が切れている(行の書き換え・削除・差し込み・壊れた行)。抑止を使わずに判定した。list_suppressions で記録を確かめ、repair_suppressions で鎖を作り直す"
+        ]
+      : []),
+    ...(suppressionLog.unsigned > 0
+      ? [
+          `suppressions-unsigned: 署名の無い抑止の行 ${suppressionLog.unsigned} 件を使わずに判定した(鎖の形になる前の記録か、手で足した行)。記録を確かめてから repair_suppressions(includeUnsigned: true)で取り込むか、裁定し直す`
+        ]
+      : [])
+  ]
 
   // 手順 6: Jev の文脈判定。鍵が無ければ runContextJudge が contextJudge/unavailable を足して返す
   const extraReasons: string[] = [...extraReasonsBeforeJudge]
