@@ -31,6 +31,7 @@
     ├── skills/ commands/ agents/  [指示] AI が読む手順
     ├── references/            [参照] 複数の指示から共有する規律
     ├── assets/                [参照] 指示層が実行時に読む素材と、Agent 定義へ合成する断片。言語別は assets/<種別>/<言語>/
+    ├── workflows/             [指示] Workflow ツールが実行する手書きの JavaScript
     ├── hooks/                 [フック] イベントと実行スクリプトの対応
     ├── scripts/ dist/         [配布物] 単発実行は scripts/、常駐プロセスは dist/
     ├── src/                   [実装] TypeScript ソース
@@ -54,7 +55,7 @@
 ```json metatron:domains
 {
   "impl": ["plugins/*/src/**", "plugins/*/build.ts", "plugins/codiel/raguel-mcp/src/**", "plugins/codiel/raguel-mcp/build.ts"],
-  "prompt": ["plugins/*/skills/**", "plugins/*/agents/**", "plugins/*/commands/**", "plugins/*/references/**", "plugins/*/assets/**", ".claude/**", ".agents/**"],
+  "prompt": ["plugins/*/skills/**", "plugins/*/agents/**", "plugins/*/commands/**", "plugins/*/references/**", "plugins/*/assets/**", "plugins/*/workflows/**", ".claude/**", ".agents/**"],
   "bundle": ["plugins/*/scripts/**", "plugins/*/dist/**", "plugins/codiel/raguel-mcp/dist/**"],
   "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/.grok-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "pnpm-workspace.yaml", "tsconfig.json", "biome.json", "vitest.config.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**"],
   "docs": ["ARCHITECTURE.md", "harness-docs/**", "docs/**", "plugins/*/docs/**", "plugins/*/README.md", "README.md", "CLAUDE.md"]
