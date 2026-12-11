@@ -172,6 +172,45 @@ describe("secretsRule ダミーは値の全体がプレースホルダのとき�
 
 describe("secretsRule 値の位置と文字列リテラル(#345 review)", () => {
   const R = "Zq8xK2mP9vL4nR7tW3yB6cD1fG5hJ0sA"
+  const MIXED = "aB3dEfghijK9mNoPqRsT1uVwXyZ"
+
+  it.each([
+    `API_TOKEN=${MIXED}`,
+    `SECRET=kQwertyU8xZ3mPaB7nL2vR9tY`,
+    `Authorization: Bearer ${MIXED}`,
+    'password = "K7Q2M9X4B8N3V6C1Z5"',
+    'token: "A1B2C3D4E5F6A7B8C9D0"'
+  ])("%s は ask になる", (line) => {
+    const f = check(line)
+    expect(f.length).toBeGreaterThan(0)
+    expect(f.every((x) => x.severity === "ask")).toBe(true)
+  })
+
+  it("乱数風の 32 字のトークン 100 個は、識別子として外れない", () => {
+    for (let i = 0; i < 100; i++) {
+      const chars = createHash("sha256")
+        .update(`token-${i}`)
+        .digest("base64")
+        .slice(0, 32)
+        .replace(/[+/=]/g, "z")
+        .split("")
+      chars[0] = "Q"
+      chars[5] = "k"
+      chars[10] = "7"
+      expect(check(`key=${chars.join("")}`).length).toBeGreaterThan(0)
+    }
+  })
+
+  it.each([
+    "https://hooks.slack.com/services/T0123ABCD/B0123ABCD/AbCdEf0123456789",
+    "https://discord.com/api/webhooks/123456789012345678/AbCd-EfGh_0123",
+    "https://outlook.office.com/webhook/abcd@1234/IncomingWebhook/x",
+    "https://corp.webhook.office.com/webhookb2/abcd@1234/IncomingWebhook/x"
+  ])("webhook の URL %s は ask になる", (line) => {
+    const f = check(`notify(${line})`)
+    expect(f.length).toBeGreaterThan(0)
+    expect(f.every((x) => x.severity === "ask")).toBe(true)
+  })
   it.each([
     `Authorization: Bearer ${R}`,
     `curl -H "Authorization: Bearer ${R}" https://api.corp.io`,
@@ -240,7 +279,7 @@ describe("secretsRule URL を含む行(所見 A2)", () => {
     expect(findings[0].evidence?.excerpt).not.toContain(HIGH_ENTROPY)
   })
 
-  it("URL のパスは値の位置でないので測らない(スキームの `:` は除く)", () => {
+  it("URL のパスは値の位置でないので測らない(例外は webhook の URL で、別のテストで ask)", () => {
     expect(check(`see https://example.com/docs/${HIGH_ENTROPY}`)).toEqual([])
   })
 

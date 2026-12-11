@@ -23,7 +23,8 @@ interface KnownPattern {
 const GUESS_NAMES = new Set([
   "high-entropy",
   "generic-secret-assignment",
-  "url-credentials"
+  "url-credentials",
+  "webhook-url"
 ])
 
 /** ダミー・プレースホルダの語。値の全体がこれらと数字だけでできているときに限りダミーとみなす */
@@ -65,7 +66,7 @@ function isPlaceholder(value: string): boolean {
   if (/^x+$/i.test(value) || /^\*+$/.test(value)) return true
   if (/^<[^>]+>$/.test(value)) return true
   // 環境変数の名前(`TYPESAFE_API_KEY`)は値でなく参照
-  if (/^[A-Z][A-Z0-9_]+$/.test(value)) return true
+  if (/^[A-Z]{2,}(?:_[A-Z0-9]+)+$/.test(value)) return true
   if (/^your[-_ ][A-Za-z _-]*here$/i.test(value)) return true
   // 語境界で見る(`Latest`・`Contest` の中の test に当てない)。
   // 強い目印の語を 1 つ以上含み、残りがダミー語か数字のときだけ(`dev-pass-2024` のような弱い本物は外さない)
@@ -90,6 +91,12 @@ const KNOWN_PATTERNS: KnownPattern[] = [
   {
     name: "jwt",
     regex: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
+  },
+  // webhook の URL は URL 自体が秘密だが、形だけの根拠なので ask
+  {
+    name: "webhook-url",
+    regex:
+      /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+|outlook\.office\.com\/webhook\/[^\s'"]*|[\w-]+\.webhook\.office\.com\/[^\s'"]*/g
   },
   { name: "slack-token", regex: /xox[bpars]-[A-Za-z0-9-]+/g },
   {
@@ -214,9 +221,8 @@ function* entropyWords(line: string, valueOnly: boolean) {
       const at = m.index + m[0].length - m[1].length
       // 識別子(関数の呼び出し・参照)は値でない
       if (
-        /^[A-Za-z][A-Za-z0-9_.]*$/.test(m[1]) &&
-        // 単語を含まない乱数風の値は識別子にしない(英小文字が 5 字以上続く)
-        /[a-z]{5,}/.test(m[1]) &&
+        // 数字が末尾にしか無い形(`useQuery2`・`Foo.barBaz2`)。乱数風の値は数字が途中に混ざる
+        /^[A-Za-z][A-Za-z_]*[0-9]*(?:\.[A-Za-z_]+[0-9]*)*$/.test(m[1]) &&
         /^["'`]?(?:\(|;|$)/.test(line.slice(at + m[1].length))
       )
         continue
