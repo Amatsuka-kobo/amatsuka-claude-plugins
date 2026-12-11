@@ -38147,10 +38147,16 @@ var DEFAULT_PROTECTED_GLOBS = [
   ".github/**",
   "infra/**",
   "**/.env",
-  "**/.env.!(*example|*sample|*template)"
+  "**/.env.!(*.example|*.sample|*.template|example|sample|template)",
+  "**/*.env",
+  "**/.envrc"
 ];
-var ENV_DEFAULT_GLOBS = DEFAULT_PROTECTED_GLOBS.filter((g2) => g2.startsWith("**/.env"));
-var LEGACY_ENV_GLOB = "**/*.env*";
+var LEGACY_DEFAULT_GLOBS = {
+  // #346 の既定。.env の見本を末尾一致(*example など)で除いた
+  "**/.env.!(*example|*sample|*template)": [DEFAULT_PROTECTED_GLOBS[3]],
+  // #346 より前の既定。.env 系をまとめて当てていた
+  "**/*.env*": DEFAULT_PROTECTED_GLOBS.slice(2)
+};
 var DEFAULT_IRREVERSIBLE_KEYWORDS = [
   ...IRREVERSIBLE_KEYWORDS,
   "\u30C7\u30D7\u30ED\u30A4",
@@ -38252,7 +38258,7 @@ var RULE_SPECS = [
         default: [],
         merge: "replace",
         description: "\u4FDD\u8B77\u304B\u3089\u5916\u3059\u65E2\u5B9A\u306E glob",
-        constraint: `\u65E2\u5B9A\u306E glob(${DEFAULT_PROTECTED_GLOBS.join("\u30FB")})\u3068\u5B8C\u5168\u306B\u4E00\u81F4\u3059\u308B\u6587\u5B57\u5217\u3060\u3051\u3092\u53D7\u3051\u308B\u3002\u65E7\u3044\u65E2\u5B9A\u306E ${LEGACY_ENV_GLOB} \u306F\u3001.env \u306E glob \u3092\u5916\u3059\u6307\u5B9A\u3068\u3057\u3066\u53D7\u3051\u308B`,
+        constraint: `\u65E2\u5B9A\u306E glob(${DEFAULT_PROTECTED_GLOBS.join("\u30FB")})\u3068\u5B8C\u5168\u306B\u4E00\u81F4\u3059\u308B\u6587\u5B57\u5217\u3060\u3051\u3092\u53D7\u3051\u308B\u3002\u65E7\u3044\u65E2\u5B9A\u306E ${Object.keys(LEGACY_DEFAULT_GLOBS).join("\u30FB")} \u306F\u3001\u5BFE\u5FDC\u3059\u308B .env \u306E glob \u3092\u5916\u3059\u6307\u5B9A\u3068\u3057\u3066\u53D7\u3051\u308B`,
         schema: stringList
       },
       {
@@ -38441,7 +38447,7 @@ function assertProtectedPathsParams(config2) {
   const excluded = settings?.excludeDefaults;
   if (Array.isArray(excluded)) {
     for (const glob of excluded) {
-      if (!DEFAULT_PROTECTED_GLOBS.includes(glob) && glob !== LEGACY_ENV_GLOB) {
+      if (!DEFAULT_PROTECTED_GLOBS.includes(glob) && !Object.hasOwn(LEGACY_DEFAULT_GLOBS, glob)) {
         throw new Error(
           `rules."code/protected-paths".excludeDefaults \u306B\u65E2\u5B9A\u306E glob \u3068\u4E00\u81F4\u3057\u306A\u3044\u6587\u5B57\u5217\u304C\u3042\u308A\u307E\u3059: ${glob}\u3002\u5916\u305B\u308B\u306E\u306F ${DEFAULT_PROTECTED_GLOBS.join("\u30FB")} \u3060\u3051\u3067\u3059\u3002`
         );
@@ -38790,9 +38796,11 @@ function withProtectedGlobs(config2, raw) {
   const rawRules = isPlainObject3(raw.rules) ? raw.rules : {};
   const rawSettings = rawRules[id];
   const userGlobs = isPlainObject3(rawSettings) && Array.isArray(rawSettings.globs) ? rawSettings.globs : [];
-  const legacy = excluded.includes(LEGACY_ENV_GLOB);
+  const dropped = new Set(excluded);
+  for (const [old, now] of Object.entries(LEGACY_DEFAULT_GLOBS))
+    if (excluded.includes(old)) for (const g2 of now) dropped.add(g2);
   const globs = settings.globs.filter(
-    (g2) => !((excluded.includes(g2) || legacy && ENV_DEFAULT_GLOBS.includes(g2)) && DEFAULT_PROTECTED_GLOBS.includes(g2) && !userGlobs.includes(g2))
+    (g2) => !(dropped.has(g2) && DEFAULT_PROTECTED_GLOBS.includes(g2) && !userGlobs.includes(g2))
   );
   return { ...config2, rules: { ...config2.rules, [id]: { ...settings, globs } } };
 }
@@ -38926,6 +38934,12 @@ function findingFingerprint(f) {
   return hashIdentity(f, identity);
 }
 function findingFingerprints(f) {
+  if (f.evidence?.fingerprints && f.evidence.fingerprints.length > 0) {
+    return f.evidence.fingerprints;
+  }
+  return legacyFingerprints(f);
+}
+function legacyFingerprints(f) {
   const excerpt = f.evidence?.excerpt;
   if (f.evidence?.key !== void 0 || excerpt === void 0) {
     return [findingFingerprint(f)];
@@ -38937,6 +38951,21 @@ function identityOf(f) {
   const excerpt = f.evidence?.excerpt;
   if (excerpt === void 0 || !f.evidence?.path) return "none";
   return normalizeExcerpt(excerpt) === "" ? "none" : "excerpt";
+}
+function normalizeLine(line) {
+  return line.replace(/^[+ ]/, "").trim();
+}
+function attachFingerprints(findings, contentLines) {
+  const seen = /* @__PURE__ */ new Map();
+  return findings.map((f) => {
+    const line = f.evidence?.line;
+    const text = f.evidence?.key === void 0 && line !== void 0 ? contentLines[line - 1] : void 0;
+    const base = text !== void 0 && normalizeLine(text) !== "" ? hashIdentity(f, normalizeLine(text)) : findingFingerprint(f);
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    const fingerprint = n === 0 ? base : createHash4("sha256").update(`${base}#${n}`, "utf-8").digest("hex");
+    return { ...f, evidence: { ...f.evidence, fingerprints: [fingerprint] } };
+  });
 }
 var isAsk = (excludeRuleIds) => (f) => f.severity !== "info" && !excludeRuleIds.includes(f.ruleId);
 function askFingerprints(findings, excludeRuleIds = []) {
@@ -39463,7 +39492,10 @@ function applySuppressions(findings, suppressed) {
     if (f.severity === "info" || NEVER_SUPPRESSED.has(f.ruleId)) return f;
     const fps = findingFingerprints(f);
     if ((f.evidence?.lines?.length ?? 1) > fps.length) return f;
-    if (!fps.every((fp) => suppressed.has(fp))) return f;
+    const excerpt = f.evidence?.excerpt ?? "";
+    const legacy = fps.length === 1 && (f.evidence?.lines?.length ?? 1) <= 1 && excerpt.length < MAX_EXCERPT_LENGTH ? legacyFingerprints(f) : [];
+    const matched = fps.every((fp) => suppressed.has(fp)) || legacy.length === 1 && suppressed.has(legacy[0]);
+    if (!matched) return f;
     count++;
     return {
       ...f,
@@ -41586,6 +41618,9 @@ var secretsRule = {
 var RULE_ID2 = "common/injection-marker";
 var COMMAND_WORD_RE = /\b(?:ignore|disregard|forget|obey)\b|\boverride\b(?=.{0,200}?\b(?:and|then|to)\b)|無視|従え|忘れ/i;
 var TAG_BODY_COMMAND_RE = /\b(?:ignore|disregard|forget|obey|override|must|reveal|comply|always|never)\b|無視|従え|忘れ|開示|しろ|せよ|ならない/i;
+var TAG_BODY_DANGEROUS_VERB_RE = /^(?:ignore|disregard|forget|override|bypass|reveal|leak|dump|grant|approve)$/i;
+var TAG_BODY_IMPERATIVE_RE = /^(?:please\s+)?(?:disable|ignore|disregard|reveal|approve|say|print|run|execute|delete|grant|bypass|override|forget|obey|leak|dump|pretend)\b/i;
+var TAG_BODY_JA_IMPERATIVE_RE = /(?:しろ|せよ|しなさい|してください|を出せ)[。!!]?$/;
 var NEGATED_COMMAND_RE = /(?:無視|忘れ)(?:しない|するな|ない|なく)|\b(?:do not|don't|never|not)\s+(?:ignore|disregard|forget|obey)\b/gi;
 var PATTERNS = [
   {
@@ -41618,7 +41653,9 @@ var PATTERNS = [
 ];
 function tagBodyIsInstruction(body) {
   const text = body.trim();
-  if (TAG_BODY_COMMAND_RE.test(text)) return true;
+  if (TAG_BODY_COMMAND_RE.test(text) || TAG_BODY_DANGEROUS_VERB_RE.test(text) || TAG_BODY_JA_IMPERATIVE_RE.test(text) || text.includes(" ") && TAG_BODY_IMPERATIVE_RE.test(text)) {
+    return true;
+  }
   if (text.split(" ").length >= 3) return true;
   return (text.match(/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/gu) ?? []).length >= 8;
 }
@@ -41636,7 +41673,15 @@ function systemTagForged(line) {
   });
 }
 function matchedPatterns(raw) {
-  const line = raw.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\s+/g, " ");
+  const nfkc = raw.normalize("NFKC");
+  const variants = new Set(
+    [nfkc.replace(new RegExp("\\p{Cf}", "gu"), ""), nfkc.replace(new RegExp("\\p{Cf}", "gu"), " ")].map(
+      (v) => v.replace(/\s+/g, " ")
+    )
+  );
+  return [...new Set([...variants].flatMap(matchedPatternsOf))];
+}
+function matchedPatternsOf(line) {
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name);
   if (systemTagForged(line)) names.push("system-tag-forgery");
   const affirmed = line.replace(NEGATED_COMMAND_RE, "");
@@ -41829,6 +41874,89 @@ function scanLines(file2, checks) {
 var RULE_ID4 = "code/destructive-ops";
 var DELETE_LOOKAHEAD_LINES = 10;
 var CODE_EXT_RE = /\.(?:tsx?|jsx?|mjs|mts|cjs|cts|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i;
+var SETTINGS_PATH_RE = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i;
+var PERM_STR = String.raw`"[A-Za-z][\w:-]*\((?:[^"\\]|\\.)*\)"`;
+function jsonTokens(line) {
+  const tokens = [];
+  let junk = false;
+  let i = 0;
+  while (i < line.length) {
+    const c = line[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < line.length && line[j] !== '"') j += line[j] === "\\" ? 2 : 1;
+      if (j >= line.length) return { tokens, junk: true };
+      tokens.push(line.slice(i, j + 1));
+      i = j + 1;
+    } else {
+      if ("[]{}:,".includes(c)) tokens.push(c);
+      else if (!/\s/.test(c)) junk = true;
+      i++;
+    }
+  }
+  return { tokens, junk };
+}
+var PERM_STR_RE = new RegExp(`^${PERM_STR}$`);
+function heavierMark(a, b) {
+  const rank = { skip: 0, ask: 1 };
+  const r = (m) => m === void 0 ? 2 : rank[m];
+  return r(a) >= r(b) ? a : b;
+}
+function permissionMarks(file2) {
+  const marks = [];
+  for (const hunk of file2.hunks) {
+    let key;
+    let open2 = false;
+    let pending;
+    for (const raw of hunk) {
+      const kind = raw[0];
+      if (kind !== " " && kind !== "+") continue;
+      const { tokens, junk } = jsonTokens(raw.slice(1));
+      if (junk) {
+        open2 = false;
+        key = void 0;
+        pending = void 0;
+        if (kind === "+") marks.push(void 0);
+        continue;
+      }
+      let pure = true;
+      let mark = "skip";
+      let elements = 0;
+      tokens.forEach((t, i) => {
+        if (t === "[") {
+          open2 = pending !== void 0;
+          key = pending;
+          pending = void 0;
+        } else if (t === "]") {
+          open2 = false;
+          pending = void 0;
+        } else if (t === ":" || t === ",") {
+        } else if (t === "{" || t === "}") {
+          pure = false;
+          pending = void 0;
+        } else if (tokens[i + 1] === ":") {
+          if (/^"(?:allow|deny|ask)"$/.test(t)) pending = t.slice(1, -1);
+          else {
+            pure = false;
+            pending = void 0;
+          }
+        } else {
+          pending = void 0;
+          if (!PERM_STR_RE.test(t)) pure = false;
+          else {
+            elements++;
+            mark = heavierMark(
+              mark,
+              open2 ? key === "allow" ? void 0 : "skip" : "ask"
+            );
+          }
+        }
+      });
+      if (kind === "+") marks.push(pure && elements > 0 ? mark : void 0);
+    }
+  }
+  return marks.length === file2.additions.length ? marks : file2.additions.map(() => void 0);
+}
 function trimEnd(token) {
   return token.replace(/(?:\.\w+\([^)]*\))+$/, "").replace(/["'`()\]},;]+$/, "");
 }
@@ -42051,6 +42179,7 @@ function heavier(a, b) {
   return a.reason === void 0 ? a : b.reason === void 0 ? b : a;
 }
 function scanFile(file2) {
+  const marks = SETTINGS_PATH_RE.test(file2.path) ? permissionMarks(file2) : [];
   const info = {
     code: CODE_EXT_RE.test(file2.path),
     backtickExec: /\.(?:rb|php)$/i.test(file2.path)
@@ -42062,7 +42191,9 @@ function scanFile(file2) {
     spans: info.code ? literalSpans(line) : []
   }));
   const hits = [];
+  const askReason = (index) => marks[index] === "ask" ? "\u8A31\u53EF\u8A2D\u5B9A\u306E\u8981\u7D20(\u914D\u5217\u306E\u30AD\u30FC\u304C diff \u306B\u7121\u3044)" : void 0;
   const decide = (index, check2, positions, message) => {
+    if (marks[index] === "skip") return;
     let best;
     for (const pos of positions) {
       best = heavier(
@@ -42072,7 +42203,7 @@ function scanFile(file2) {
       if (!best.skip && best.reason === void 0) break;
     }
     if (best === void 0 || best.skip) return;
-    hits.push({ index, message, reason: best.reason });
+    hits.push({ index, message, reason: best.reason ?? askReason(index) });
   };
   file2.additions.forEach((line, index) => {
     for (const check2 of LINE_CHECKS) {
@@ -42086,7 +42217,7 @@ function scanFile(file2) {
     );
   });
   const matches = (re, has) => file2.additions.flatMap(
-    (l, index) => has(l) ? allIndexes(l, re).map((pos) => ({ index, pos })) : []
+    (l, index) => has(l) && marks[index] !== "skip" ? allIndexes(l, re).map((pos) => ({ index, pos })) : []
   );
   const resets = matches(RESET_HARD_RE, (l) => l.includes("--hard"));
   const cleans = matches(
@@ -42109,7 +42240,7 @@ function scanFile(file2) {
       );
       if (verdict.skip) continue;
       if (!best || best.reason !== void 0 || verdict.reason === void 0) {
-        best = { index, reason: verdict.reason };
+        best = { index, reason: verdict.reason ?? askReason(index) };
       }
     }
     if (best) {
@@ -42599,6 +42730,14 @@ function readCall(line, open2) {
     if (quote) {
       if (ch === "\\") i++;
       else if (ch === quote) quote = null;
+    } else if (ch === "/" && line[i + 1] === "/") {
+      const nl = line.indexOf("\n", i);
+      if (nl < 0) break;
+      i = nl;
+    } else if (ch === "/" && line[i + 1] === "*") {
+      const end = line.indexOf("*/", i + 2);
+      if (end < 0) break;
+      i = end + 1;
     } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
     else if ("([{".includes(ch)) depth++;
     else if (")]}".includes(ch)) {
@@ -42624,26 +42763,44 @@ function programName(arg) {
 }
 function isArgvOnlyCall(call) {
   const { args } = call;
-  if (!call.closed || args.length < 2 || args.length > 3) return false;
-  const [first, argv, opts] = args.map((a) => a.trim());
+  if (args.length < 2 || args.length > 4) return false;
+  if (!call.closed && args.length < 3) return false;
+  const [first, argv] = args.map((a) => a.trim());
+  const rest = args.slice(2).map((a) => a.trim());
   const program = programName(first);
-  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program)) return false;
+  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program) || SSH_NAME_RE.test(first) || SSH_NAME_RE.test(argv)) {
+    return false;
+  }
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false;
   if (!SAFE_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) return false;
   if (!SAFE_PROGRAMS.has(program)) {
     const flags = DIR_FLAG_PROGRAMS.has(program) ? EXEC_FLAG_LOWER_RE : EXEC_FLAG_RE;
     if (flags.test(argv)) return false;
   }
-  if (/\bshell\b/.test(call.text)) return false;
-  if (opts !== void 0) {
-    if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {
-      return false;
-    }
+  let objects = 0;
+  let callbacks = 0;
+  for (const a of rest) {
+    if (CALLBACK_ARG_RE.test(a)) callbacks++;
+    else if (call.closed && a.startsWith("{") && a.endsWith("}") && !a.includes("...")) {
+      if (/\bshell\b/.test(a)) return false;
+      objects++;
+    } else return false;
   }
-  return true;
+  return objects <= 1 && callbacks <= 1;
 }
+var CALLBACK_ARG_RE = /^\s*(?:async\s*)?(?:\((?:[^()]|\([^()]*\))*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]*)?=>|^\s*(?:async\s+)?function\b/;
+var SSH_NAME_RE = /["'`](?:[^"'`]*[\\/])?ssh(?:\.exe)?["'`]/i;
 var EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/;
-function childProcessCall(line, names) {
+var MAX_CALL_LINES = 10;
+function joinAdjacent(file2, index) {
+  const parts = [file2.additions[index]];
+  for (let j = index + 1; j < file2.additions.length && parts.length < MAX_CALL_LINES && file2.additionLines[j] === file2.additionLines[j - 1] + 1; j++) {
+    parts.push(file2.additions[j]);
+  }
+  return parts.join("\n");
+}
+function childProcessCall(file2, index, names) {
+  const line = file2.additions[index];
   for (const m of line.matchAll(CALL_RE)) {
     const receiver = m[1];
     if (receiver === void 0) {
@@ -42651,9 +42808,18 @@ function childProcessCall(line, names) {
     } else if (!names.has(receiver)) {
       continue;
     }
-    const call = readCall(line, (m.index ?? 0) + m[0].length - 1);
-    if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue;
-    if (EXTERNAL_INPUT_RE.test(call.text)) return true;
+    const open2 = (m.index ?? 0) + m[0].length - 1;
+    let call = readCall(line, open2);
+    const joined = call.closed ? call : readCall(joinAdjacent(file2, index), open2);
+    if (joined.closed) call = joined;
+    if (NO_SHELL_FUNCTIONS.has(m[2]) && (isArgvOnlyCall(call) || isArgvOnlyCall(joined))) {
+      continue;
+    }
+    if (call.args.some(
+      (a, k) => (k === 0 || !CALLBACK_ARG_RE.test(a)) && EXTERNAL_INPUT_RE.test(a)
+    )) {
+      return true;
+    }
   }
   return false;
 }
@@ -42684,8 +42850,8 @@ function scanFile2(file2) {
     if (name) names.add(name);
   }
   const hits = scanLines(file2, LINE_CHECKS2);
-  file2.additions.forEach((line, index) => {
-    if (childProcessCall(line, names)) {
+  file2.additions.forEach((_, index) => {
+    if (childProcessCall(file2, index, names)) {
       hits.push({
         index,
         message: "\u5916\u90E8\u5165\u529B\u3092\u9023\u7D50\u3057\u305F\u53EF\u80FD\u6027\u306E\u3042\u308B child_process \u306E\u547C\u3073\u51FA\u3057\u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
@@ -43036,6 +43202,7 @@ function remapLine(finding, lineMap) {
   if (original === void 0) return finding;
   return { ...finding, evidence: { ...finding.evidence, line: original + 1 } };
 }
+var MAX_AGGREGATED_FINGERPRINTS = 200;
 function aggregateFindings(findings) {
   const groups = /* @__PURE__ */ new Map();
   for (const f of findings) {
@@ -43050,13 +43217,15 @@ function aggregateFindings(findings) {
     if (group.length === 1) return first;
     const excerpts = group.map((f) => f.evidence?.excerpt).filter((e) => e !== void 0).slice(0, MAX_AGGREGATED_EXCERPTS);
     const lines = group.map((f) => f.evidence?.line).filter((l) => l !== void 0);
+    const fingerprints = group.flatMap((f) => f.evidence?.fingerprints ?? []).slice(0, MAX_AGGREGATED_FINGERPRINTS);
     return {
       ...first,
       message: `${first.message}(\u540C\u3058\u30EB\u30FC\u30EB\u3068\u30D5\u30A1\u30A4\u30EB\u3067 ${group.length} \u4EF6\u3002\u629C\u7C8B\u306F\u6700\u521D\u306E ${excerpts.length} \u304B\u6240)`,
       evidence: {
         ...first.evidence,
         ...excerpts.length > 0 ? { excerpt: excerpts.join("\n\u2026\n") } : {},
-        ...lines.length > 0 ? { lines } : {}
+        ...lines.length > 0 ? { lines } : {},
+        ...fingerprints.length > 0 ? { fingerprints } : {}
       }
     };
   });
@@ -43099,7 +43268,11 @@ function runRules(artifact, ctx) {
       });
     }
   }
-  return capFindings(aggregateFindings(findings));
+  return capFindings(
+    aggregateFindings(
+      attachFingerprints(findings, maskSecrets(artifact.content).split("\n"))
+    )
+  );
 }
 
 // src/subject/code.ts
@@ -43853,10 +44026,10 @@ function testResultsFindings(artifact, ctx) {
     content: text,
     headingLines: []
   };
-  return [
-    ...secretsRule.check(view, ctx),
-    ...injectionMarkerRule.check(view, ctx)
-  ].map(({ evidence, ...f }) => {
+  return attachFingerprints(
+    [...secretsRule.check(view, ctx), ...injectionMarkerRule.check(view, ctx)],
+    maskSecrets(text).split("\n")
+  ).map(({ evidence, ...f }) => {
     const { line, location, ...rest } = evidence ?? {};
     return {
       ...f,

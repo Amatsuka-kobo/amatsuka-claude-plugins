@@ -139,3 +139,158 @@ describe("安全なプログラムの普通の引数と、-C をディレクト�
     expect(check("src/a.ts", [line])).toHaveLength(1)
   })
 })
+
+describe("ssh と複数行の呼び出し(#385)", () => {
+  it.each([
+    `spawn("ssh", [host, \`\${cmd}\`])`,
+    `execFileSync("ssh", ["host", "ls " + dir])`,
+    `exec(\`ssh host "\${cmd}"\`)`
+  ])("%s は ask になる", (line) => {
+    expect(check("src/a.ts", [line])).toHaveLength(1)
+  })
+
+  it("開き括弧と補間が別の行にある呼び出しは ask になる", () => {
+    expect(
+      check("src/a.ts", ["execSync(", "  `git log ${ref}`", ")"])
+    ).toHaveLength(1)
+    expect(
+      check("src/a.ts", ["execSync(", '  "git log " +', "  ref", ")"])
+    ).toHaveLength(1)
+  })
+
+  it("複数行でも配列の引数だけの呼び出しは出ない", () => {
+    expect(
+      check("src/a.ts", [
+        "execFileSync(",
+        '  "git",',
+        '  ["log", `${ref}`]',
+        ")"
+      ])
+    ).toEqual([])
+    expect(
+      check("src/a.ts", ['spawn("node", [', "  script,", "  `${arg}`", "])"])
+    ).toEqual([])
+  })
+
+  it("閉じ括弧が10行より先にある呼び出しの補間は読まない", () => {
+    const lines = ["execSync(", ...Array(10).fill("  x,"), "  `${a}`", ")"]
+    expect(check("src/a.ts", lines)).toEqual([])
+  })
+})
+
+describe("連結の範囲・コールバック・配列の中の ssh(#389 のレビュー)", () => {
+  it.each([
+    [
+      "execFile のコールバックの本文",
+      [
+        'execFile("git", ["log"], (err, out) => {',
+        "  console.log(`${out}`)",
+        "})"
+      ]
+    ],
+    [
+      "exec のコールバックの本文",
+      ['exec("ls -la", (err, out) => {', "  console.log(`got ${out}`)", "})"]
+    ],
+    [
+      "引用符の崩れるコメントを挟んだ呼び出し",
+      [
+        'execFileSync("git", ["log"], {',
+        "  // don't touch",
+        '  encoding: "utf8"',
+        "})",
+        "const msg = `${a}`"
+      ]
+    ]
+  ])("%s は出ない", (_, lines) => {
+    expect(check("src/a.ts", lines)).toEqual([])
+  })
+
+  it("別の hunk の追加行は連結しない", () => {
+    const d = [
+      "diff --git a/src/a.ts b/src/a.ts",
+      "index 1111111..2222222 100644",
+      "--- a/src/a.ts",
+      "+++ b/src/a.ts",
+      "@@ -1,3 +1,4 @@",
+      '+execFileSync("git", [',
+      '   "log",',
+      '   "-n1"',
+      "@@ -40,2 +41,3 @@",
+      " foo",
+      "+const m = `${a}`"
+    ].join("\n")
+    expect(
+      unsafeExecRule.check(makeArtifact({ content: d }), makeCtx())
+    ).toEqual([])
+  })
+
+  it.each([
+    `spawn("sudo", ["ssh", host, \`\${c}\`])`,
+    `spawn("sshpass", ["-p", pw, "ssh", h, \`\${c}\`])`
+  ])("%s は ask になる", (line) => {
+    expect(check("src/a.ts", [line])).toHaveLength(1)
+  })
+})
+
+describe("コールバックの判定・コメント・長い呼び出し(#389 の再レビュー)", () => {
+  it.each([
+    `exec(\`echo \${items.map((i) => i.name).join(" ")}\`)`,
+    `exec(\`echo \${x} => out\`)`,
+    `exec("ls " + dir + " a=>b")`,
+    `execSync(\`ls \${d}\`, (e) => 1)`,
+    `spawn("sudo", ["/usr/bin/ssh", host, \`\${c}\`])`
+  ])("%s は ask になる", (line) => {
+    expect(check("src/a.ts", [line])).toHaveLength(1)
+  })
+
+  it("コメントの引用符に惑わされず、連結した呼び出しの補間を読む", () => {
+    expect(
+      check("src/a.ts", ["execSync(", "  // don't", "  `rm ${x}`", ")"])
+    ).toHaveLength(1)
+    expect(
+      check("src/a.ts", ["execSync(", "  /* it's */", "  `rm ${x}`", ")"])
+    ).toHaveLength(1)
+  })
+
+  it("12 行以上のコールバックを持つ argv だけの呼び出しは出ない", () => {
+    const body = Array.from({ length: 12 }, (_, i) => `  step${i}(o)`)
+    expect(
+      check("src/a.ts", [
+        'execFile("git", ["log", `${n}`], (e, o) => {',
+        ...body,
+        "})"
+      ])
+    ).toEqual([])
+  })
+})
+
+describe("閉じない呼び出し・型付きコールバック・ssh の名前(#389 の3回目のレビュー)", () => {
+  it("11 行目に shell: true がある呼び出しは ask になる", () => {
+    const lines = [
+      'spawn("ls", [`${x}`], {',
+      ...Array(8).fill("  a: 1,"),
+      "  env: { A: 1 }",
+      ", shell: true })"
+    ]
+    expect(check("src/a.ts", lines)).toHaveLength(1)
+  })
+
+  it.each([
+    'spawn("ls", [`${x}`], { env: { A: 1 }',
+    `spawn("ssh.exe", [h, \`\${c}\`])`,
+    `spawn("C:\\\\bin\\\\ssh.exe", [h, \`\${c}\`])`,
+    `spawn("SSH", [h, \`\${c}\`])`,
+    `spawn("sudo", ["SSH.EXE", h, \`\${c}\`])`
+  ])("%s は ask になる", (line) => {
+    expect(check("src/a.ts", [line])).toHaveLength(1)
+  })
+
+  it.each([
+    'exec("ls", (err): void => { log(`${x}`) })',
+    'exec("ls", (e = f()) => { log(`${x}`) })',
+    'execFile("git", ["log", `${n}`], (err): void => {'
+  ])("%s は出ない", (line) => {
+    expect(check("src/a.ts", [line])).toEqual([])
+  })
+})

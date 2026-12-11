@@ -56,7 +56,7 @@ bash <plugin-root>/scripts/install-harness.sh
 - マージ規則: オブジェクトは再帰マージ、配列は置換とし、`code/protected-paths` の `globs` と `common/secrets` の `allowPatterns` だけは既定値との和集合になる。
 - 主なキー(固定部が空の glob `**/*`・`*.js` は `generated` と `ignoreUncommitted` で読込エラーになる):
   - `storage.projectId`: リポジトリ移動後もケースファイル・判例の履歴を引き継ぐため名前を固定したいときだけ文字列で指定する。
-  - `code/protected-paths` の `excludeDefaults`: 既定の保護 glob(`.github/**`・`infra/**`・`**/.env`・`**/.env.!(*example|*sample|*template)`)と完全一致する文字列を指定して保護から外す。旧い既定の `**/*.env*` は `.env` の glob を外す指定として読める。IaC や CI を直す理由が回答にあるときだけ書く。
+  - `code/protected-paths` の `excludeDefaults`: 既定の保護 glob(`.github/**`・`infra/**`・`**/.env`・`**/.env.!(*.example|*.sample|*.template|example|sample|template)`・`**/*.env`・`**/.envrc`)と完全一致する文字列を指定して保護から外す。旧い既定の `**/.env.!(*example|*sample|*template)` と `**/*.env*` も、対応する `.env` の glob を外す指定として読める。IaC や CI を直す理由が回答にあるときだけ書く。
   - `code/protected-paths` の `generated`: コミットする生成物の glob 配列(既定は空。秘密情報検査は掛かる)。生成物をコミットする理由が回答にあるときだけ書く。
   - `subject.ignoreUncommitted`: 会話記録など他の仕組みが作業ツリーに書き続ける run 外ファイルの置き場の glob 配列(既定は空。ソースのパスは書かない)。
 - 出所を上から順に判定し、最初に当たる1つを行う。
