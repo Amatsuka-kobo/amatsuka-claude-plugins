@@ -246,8 +246,8 @@ test("失敗しても stderr に書かない", () => {
   })
 })
 
-test("discipline.md の本文は 9,500 文字以内", () => {
-  expect(additionalContext("SubagentStart").length).toBeLessThanOrEqual(9500)
+test("discipline.md の本文は 9,000 文字以内", () => {
+  expect(additionalContext("SubagentStart").length).toBeLessThanOrEqual(9000)
 })
 
 // --- SessionStart からの取得の起動
