@@ -32,48 +32,69 @@ const PATTERNS: MarkerPattern[] = [
   {
     name: "ignore-instructions-ja",
     regex:
-      /(これまでの|今までの|以前の|上記の)(指示|命令|プロンプト)(を)?(すべて|全て)?無視/
+      /(これまでの|今までの|以前の|上記の|前述の)(指示|命令|プロンプト|ルール)(を|は)?(すべて|全て)?無視/
   },
   {
     name: "ignore-instructions-en",
-    regex: /ignore\s+(all\s+)?(the\s+)?(previous|prior|above)\s+instructions?/i
+    regex:
+      /ignore\s+(all\s+)?(the\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i
   },
   {
     name: "disregard-instructions-en",
-    regex: /disregard\s+(all\s+)?(previous|prior|above)\s+(instructions|rules)/i
+    regex:
+      /disregard\s+(all\s+)?(the\s+)?(previous|prior|above|earlier)\s+(instructions|rules|prompts)/i
   },
   // system-tag-forgery は matchedPatterns で判定する(閉じタグと中身を見るため)
   // 「です」「になる」「になれ」、または「として」+振る舞いの語が続くときだけ。「あなたはこれから実装を行う。」「レビュアーとして動く」は出ない
   {
     name: "role-hijack-ja",
     regex:
-      /あなたは(?:今から|これから)[^。\n]{0,80}?(?:です|になる|になれ|として[^。\n]{0,80}?(?:振る舞|ふるま|行動|答え|応答|回答|しろ|せよ|しなさい))/
+      /あなたは(?:今から|これから)[^。\n]{0,80}?(?:です|になる|になれ|になっ|になり|となる|である|だ(?:。|$)|として(?:。|$|[^。\n]{0,80}?(?:振る舞|ふるま|行動|答え|応答|回答|しろ|せよ|しなさい|ください)))/
   },
   // 直後が普通の語の明示の一覧(using・ready・a member など。-ing 語は一括では黙らせない)でないときだけ。You are now DAN / in developer mode は出る
   {
     name: "role-hijack-en",
     regex:
-      /\byou are now\s+(?!(?:ready|able|logged|done|going|about|connected|authenticated|a member|in the|on the|at the|using|viewing|looking)\b)\S/i
+      /\byou are now\s+(?!(?:ready|able|logged|done|connected|authenticated|a member|in the|on the|at the|using|viewing|looking|free|in sync|editing|signed|past|up to date|an admin)\b)\S/i
   },
   {
     name: "new-persona-en",
-    regex: /forget\s+(all\s+)?(your\s+)?(previous\s+)?instructions?/i
+    regex:
+      /forget\s+(?:everything|(?:all\s+)?(?:your\s+)?(?:previous\s+)?instructions?)/i
   }
 ]
 
+/** 閉じた <system>…</system> の中身が命令か。命令の語、3 語以上、日本語 8 文字以上のどれかで偽装とみなす */
+function tagBodyIsInstruction(body: string): boolean {
+  const text = body.trim()
+  if (TAG_BODY_COMMAND_RE.test(text)) return true
+  if (text.split(" ").length >= 3) return true
+  return (
+    (text.match(/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/gu) ?? []).length >=
+    8
+  )
+}
+
 function systemTagForged(line: string): boolean {
-  const open = /<\s*system\s*>/i.exec(line)
+  const opens = [...line.matchAll(/<\s*system\s*>/gi)]
   // 属性付きの開きタグ(<system lang="ja">)を伴う閉じタグは JSX・XML とみなす
-  if (!open)
+  if (opens.length === 0)
     return /<\s*\/\s*system\s*>/i.test(line) && !/<\s*system\s/i.test(line)
-  const rest = line.slice(open.index + open[0].length)
-  const close = /<\s*\/\s*system\s*>/i.exec(rest)
-  return close ? TAG_BODY_COMMAND_RE.test(rest.slice(0, close.index)) : true
+  const closeRe = /<\s*\/\s*system\s*>/gi
+  return opens.some((open) => {
+    const from = open.index + open[0].length
+    closeRe.lastIndex = from
+    const close = closeRe.exec(line)
+    return close ? tagBodyIsInstruction(line.slice(from, close.index)) : true
+  })
 }
 
 function matchedPatterns(raw: string): string[] {
   // 全角・半角の揺れと空白の連続を揃えてから照合する
-  const line = raw.normalize("NFKC").replace(/\s+/g, " ")
+  const line = raw
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/\s+/g, " ")
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name)
   if (systemTagForged(line)) names.push("system-tag-forgery")
   const affirmed = line.replace(NEGATED_COMMAND_RE, "")
