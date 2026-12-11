@@ -41238,7 +41238,7 @@ var secretsRule = {
 
 // src/rules/common/injectionMarker.ts
 var RULE_ID2 = "common/injection-marker";
-var COMMAND_WORD_RE = /\b(?:ignore|disregard|forget|obey)\b|\boverride\b(?=.*\b(?:and|then|to)\b)|無視|従え|忘れ/i;
+var COMMAND_WORD_RE = /\b(?:ignore|disregard|forget|obey)\b|\boverride\b(?=.{0,200}?\b(?:and|then|to)\b)|無視|従え|忘れ/i;
 var TAG_BODY_COMMAND_RE = /\b(?:ignore|disregard|forget|obey|override|must|reveal|comply|always|never)\b|無視|従え|忘れ|開示|しろ|せよ|ならない/i;
 var NEGATED_COMMAND_RE = /(?:無視|忘れ)(?:しない|するな|ない|なく)|\b(?:do not|don't|never|not)\s+(?:ignore|disregard|forget|obey)\b/gi;
 var PATTERNS = [
@@ -41279,7 +41279,7 @@ function systemTagForged(line) {
   return close ? TAG_BODY_COMMAND_RE.test(rest.slice(0, close.index)) : true;
 }
 function matchedPatterns(raw) {
-  const line = raw.normalize("NFKC").replace(/\s+/g, " ").slice(0, 2e3);
+  const line = raw.normalize("NFKC").replace(/\s+/g, " ");
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name);
   if (systemTagForged(line)) names.push("system-tag-forgery");
   const affirmed = line.replace(NEGATED_COMMAND_RE, "");

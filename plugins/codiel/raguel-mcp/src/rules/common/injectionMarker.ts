@@ -18,7 +18,7 @@ interface MarkerPattern {
 /** system prompt と同じ行にあるときだけ偽装とみなす命令の語(所見 A12) */
 // override は、後ろに命令の続き(and・then・to)があるときだけ数える。「override the system prompt via config」は設定の説明である
 const COMMAND_WORD_RE =
-  /\b(?:ignore|disregard|forget|obey)\b|\boverride\b(?=.*\b(?:and|then|to)\b)|無視|従え|忘れ/i
+  /\b(?:ignore|disregard|forget|obey)\b|\boverride\b(?=.{0,200}?\b(?:and|then|to)\b)|無視|従え|忘れ/i
 
 /** 同じ行で閉じた <system>…</system> の中身が命令のときだけ偽装とみなす。<system>OK</system> は出さない */
 const TAG_BODY_COMMAND_RE =
@@ -73,8 +73,7 @@ function systemTagForged(line: string): boolean {
 
 function matchedPatterns(raw: string): string[] {
   // 全角・半角の揺れと空白の連続を揃えてから照合する
-  // 長い行の多項式のバックトラックを避けるため、照合する長さに上限を置く
-  const line = raw.normalize("NFKC").replace(/\s+/g, " ").slice(0, 2000)
+  const line = raw.normalize("NFKC").replace(/\s+/g, " ")
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name)
   if (systemTagForged(line)) names.push("system-tag-forgery")
   const affirmed = line.replace(NEGATED_COMMAND_RE, "")
