@@ -39539,6 +39539,7 @@ function chainLines(entries, head) {
   });
 }
 var LOCK_STALE_MS = 6e4;
+var UNSIGNED_RAW_MAX = 500;
 var LOCK_WAIT_MS = 5e3;
 function withLock(projectDir, fn) {
   fs4.mkdirSync(projectDir, { recursive: true });
@@ -39690,7 +39691,7 @@ function repairSuppressions(projectDir, includeUnsigned) {
         dropped++;
         continue;
       }
-      if (row.status === "unsigned" && !(includeUnsigned && row.entry)) {
+      if (row.status === "unsigned" && !(includeUnsigned && row.entry && row.raw.length <= UNSIGNED_RAW_MAX)) {
         if (includeUnsigned) dropped++;
         else out.push(row.raw);
         continue;
@@ -45127,7 +45128,6 @@ var repairSuppressionsInput = external_exports.strictObject({
     "\u7F72\u540D\u306E\u7121\u3044\u6291\u6B62\u306E\u884C(\u9396\u306E\u5F62\u306B\u306A\u308B\u524D\u306E\u8A18\u9332\u3084\u624B\u3067\u8DB3\u3057\u305F\u884C)\u3082\u53D6\u308A\u8FBC\u3080\u304B\u3002\u4EBA\u304C\u8A18\u9332\u3092\u78BA\u304B\u3081\u3066\u304B\u3089 true \u306B\u3059\u308B"
   )
 });
-var UNSIGNED_RAW_MAX = 500;
 var TAMPERED_WARNING = "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u306E\u3067\u3001\u6291\u6B62\u306F\u4F7F\u308F\u308C\u306A\u3044\u3002\u8A18\u9332\u3092\u78BA\u304B\u3081\u3001repair_suppressions \u3067\u9396\u3092\u4F5C\u308A\u76F4\u3059";
 function storeOf(deps) {
   const rt = deps.runtime();
@@ -45140,7 +45140,16 @@ function handleListSuppressions(args, deps) {
   const log1 = readSuppressionLog(store.projectDir);
   const { tampered, breaks } = log1;
   const unsignedRows = log1.rows.flatMap(
-    (r) => r.status === "unsigned" ? [{ line: r.line, raw: r.raw.slice(0, UNSIGNED_RAW_MAX) }] : []
+    (r) => r.status === "unsigned" ? [
+      {
+        line: r.line,
+        // 取り込まれる値そのもの。取り込めない行と長すぎる行は null(作り直しでも取り込まない)
+        entry: r.raw.length <= UNSIGNED_RAW_MAX ? r.entry : null,
+        raw: r.raw.slice(0, UNSIGNED_RAW_MAX),
+        truncated: r.raw.length > UNSIGNED_RAW_MAX,
+        length: r.raw.length
+      }
+    ] : []
   );
   const suppressions = listFromLog(log1, args.includeRetired ?? false).map(
     (s) => {

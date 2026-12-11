@@ -190,6 +190,12 @@ function chainLines(
 
 // 時計の補正(WSL2 など)で生きたロックを古いと見誤らないよう、ロックの中の処理(数 ms)より十分長くとる
 const LOCK_STALE_MS = 60_000
+
+/**
+ * 署名の無い行の長さの上限。一覧ではこの長さで切って返すので、超える行は人が全体を
+ * 確かめられない。作り直しでも取り込まない
+ */
+export const UNSIGNED_RAW_MAX = 500
 const LOCK_WAIT_MS = 5_000
 
 /**
@@ -451,7 +457,10 @@ export function repairSuppressions(
         dropped++
         continue
       }
-      if (row.status === "unsigned" && !(includeUnsigned && row.entry)) {
+      if (
+        row.status === "unsigned" &&
+        !(includeUnsigned && row.entry && row.raw.length <= UNSIGNED_RAW_MAX)
+      ) {
         if (includeUnsigned) dropped++
         else out.push(row.raw)
         continue

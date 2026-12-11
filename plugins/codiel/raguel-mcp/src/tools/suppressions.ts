@@ -7,7 +7,9 @@ import {
   readSuppressionLog,
   repairSuppressions,
   retireSuppressions,
-  type SuppressionListing
+  type SuppressionEntry,
+  type SuppressionListing,
+  UNSIGNED_RAW_MAX
 } from "../casefile/suppressions.js"
 import { log } from "../core/log.js"
 import type { PipelineDeps } from "../core/pipeline.js"
@@ -42,9 +44,6 @@ export const repairSuppressionsInput = z.strictObject({
     )
 })
 
-/** 一覧で返す署名の無い行の長さの上限。置き場に書ける人の長い行や指示文をそのまま返さない */
-const UNSIGNED_RAW_MAX = 500
-
 const TAMPERED_WARNING =
   "抑止の記録の鎖が切れているので、抑止は使われない。記録を確かめ、repair_suppressions で鎖を作り直す"
 
@@ -68,7 +67,13 @@ export function handleListSuppressions(
       /** 鎖が切れた行の行番号 */
       breaks: number[]
       /** 署名の無い行。repair_suppressions(includeUnsigned: true)で取り込む前に確かめる */
-      unsignedRows: { line: number; raw: string }[]
+      unsignedRows: {
+        line: number
+        entry: SuppressionEntry | null
+        raw: string
+        truncated: boolean
+        length: number
+      }[]
     }
   | { error: string } {
   const store = storeOf(deps)
@@ -77,7 +82,16 @@ export function handleListSuppressions(
   const { tampered, breaks } = log1
   const unsignedRows = log1.rows.flatMap((r) =>
     r.status === "unsigned"
-      ? [{ line: r.line, raw: r.raw.slice(0, UNSIGNED_RAW_MAX) }]
+      ? [
+          {
+            line: r.line,
+            // 取り込まれる値そのもの。取り込めない行と長すぎる行は null(作り直しでも取り込まない)
+            entry: r.raw.length <= UNSIGNED_RAW_MAX ? r.entry : null,
+            raw: r.raw.slice(0, UNSIGNED_RAW_MAX),
+            truncated: r.raw.length > UNSIGNED_RAW_MAX,
+            length: r.raw.length
+          }
+        ]
       : []
   )
   const suppressions = listFromLog(log1, args.includeRetired ?? false).map(

@@ -277,6 +277,19 @@ describe("作り直し(#393 の再レビュー)", () => {
     })
   })
 
+  it("500字を超える署名の無い行は、作り直しで取り込まない", () => {
+    const dir = tmp()
+    fs.writeFileSync(
+      file(dir),
+      `${JSON.stringify({ fingerprint: "long", ruling: "false-positive", ruleId: "a/b", evaluationId: "ev-0", at: "t", pad: "x".repeat(600) })}\n`
+    )
+    expect(repairSuppressions(dir, true)).toMatchObject({
+      adopted: 0,
+      dropped: 1
+    })
+    expect(readSuppressions(dir, () => false).fingerprints).toEqual(new Set())
+  })
+
   it("JSON として読めるがオブジェクトでない行は壊れた行として扱う", () => {
     const dir = tmp()
     fs.writeFileSync(file(dir), "[]\n5\n")
