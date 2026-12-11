@@ -142,3 +142,30 @@ describe("parseAskFindingRecords", () => {
     ).toEqual([{ ruleId: "a", fingerprint: "f", origin: "rule" }])
   })
 })
+
+describe("askFindingRecords の identity", () => {
+  it("パスの無い抜粋と、空の抜粋は none にする", () => {
+    const noPath: Finding = {
+      ruleId: "x/y",
+      severity: "ask",
+      message: "m",
+      evidence: { excerpt: "abc" }
+    }
+    const empty: Finding = {
+      ruleId: "x/y",
+      severity: "ask",
+      message: "m",
+      evidence: { path: "p", excerpt: "  " }
+    }
+    const keyed: Finding = {
+      ruleId: "x/y",
+      severity: "ask",
+      message: "m",
+      evidence: { key: "k" }
+    }
+    expect(askFindingRecords([noPath], [noPath])[0].identity).toBe("none")
+    expect(askFindingRecords([empty], [empty])[0].identity).toBe("none")
+    expect(askFindingRecords([keyed], [keyed])[0].identity).toBe("key")
+    expect(askFindingRecords([base], [base])[0].identity).toBe("excerpt")
+  })
+})

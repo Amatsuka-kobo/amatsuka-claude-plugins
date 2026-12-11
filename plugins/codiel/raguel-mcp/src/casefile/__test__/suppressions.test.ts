@@ -69,13 +69,15 @@ describe("記録と読み込み", () => {
       appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
     ).toBe(1)
     fs.appendFileSync(path.join(dir, "suppressions.jsonl"), "{壊れた行\n")
-    expect(readSuppressions(dir)).toEqual(new Set(["a/b-fp"]))
+    expect(readSuppressions(dir, () => true)).toEqual(new Set(["a/b-fp"]))
+    // 裁定の無い evaluationId の行は使わない
+    expect(readSuppressions(dir, () => false)).toEqual(new Set())
   })
 
   it("記録が無ければ空の集合を返し、何も書かない", () => {
     const dir = tmp()
     expect(appendSuppressions(dir, [], "ev-1")).toBe(0)
-    expect(readSuppressions(dir)).toEqual(new Set())
+    expect(readSuppressions(dir, () => true)).toEqual(new Set())
   })
 })
 
@@ -105,6 +107,18 @@ describe("applySuppressions", () => {
       new Set([findingFingerprint(tampered)])
     )
     expect(findings[0].severity).toBe("stop")
+  })
+
+  it("件数が指紋の数を超える集約した所見は、後から足した違反を含むので下げない", () => {
+    const agg = finding("code/unsafe-exec", {
+      path: "a.ts",
+      excerpt: "eval(a)\n…\neval(b)\n…\neval(c)",
+      lines: [1, 2, 3, 4]
+    })
+    const all = new Set(
+      askFindingRecords([agg], [agg]).map((r) => r.fingerprint)
+    )
+    expect(applySuppressions([agg], all).count).toBe(0)
   })
 
   it("集約した所見は、区切りごとの指紋がすべて抑止されているときだけ下げる", () => {

@@ -41562,9 +41562,12 @@ var injectionMarkerRule = {
     const severity = getSeverity(ctx.config.rules[RULE_ID2], "ask");
     const findings = [];
     const lines = artifact.content.split("\n");
-    const added = artifact.kind === "code" ? new Set(
-      parseDiff(artifact.content).files.flatMap((f) => f.additionLines)
-    ) : null;
+    const pathOfLine = /* @__PURE__ */ new Map();
+    if (artifact.kind === "code") {
+      for (const f of parseDiff(artifact.content).files)
+        for (const n of f.additionLines) pathOfLine.set(n, f.path);
+    }
+    const added = artifact.kind === "code" ? pathOfLine : null;
     for (let i = 0; i < lines.length; i++) {
       if (added && !added.has(i + 1)) continue;
       const text = added ? lines[i].slice(1) : lines[i];
@@ -41576,6 +41579,7 @@ var injectionMarkerRule = {
           evidence: {
             location: `${i + 1} \u884C\u76EE`,
             line: i + 1,
+            ...pathOfLine.has(i + 1) && { path: pathOfLine.get(i + 1) },
             excerpt: truncateExcerpt(maskSecrets(lines[i]))
           }
         });
