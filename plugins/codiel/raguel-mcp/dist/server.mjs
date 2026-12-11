@@ -38934,6 +38934,12 @@ function findingFingerprint(f) {
   return hashIdentity(f, identity);
 }
 function findingFingerprints(f) {
+  if (f.evidence?.fingerprints && f.evidence.fingerprints.length > 0) {
+    return f.evidence.fingerprints;
+  }
+  return legacyFingerprints(f);
+}
+function legacyFingerprints(f) {
   const excerpt = f.evidence?.excerpt;
   if (f.evidence?.key !== void 0 || excerpt === void 0) {
     return [findingFingerprint(f)];
@@ -38945,6 +38951,21 @@ function identityOf(f) {
   const excerpt = f.evidence?.excerpt;
   if (excerpt === void 0 || !f.evidence?.path) return "none";
   return normalizeExcerpt(excerpt) === "" ? "none" : "excerpt";
+}
+function normalizeLine(line) {
+  return line.replace(/^[+ ]/, "").trim();
+}
+function attachFingerprints(findings, contentLines) {
+  const seen = /* @__PURE__ */ new Map();
+  return findings.map((f) => {
+    const line = f.evidence?.line;
+    const text = f.evidence?.key === void 0 && line !== void 0 ? contentLines[line - 1] : void 0;
+    const base = text !== void 0 && normalizeLine(text) !== "" ? hashIdentity(f, normalizeLine(text)) : findingFingerprint(f);
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    const fingerprint = n === 0 ? base : createHash4("sha256").update(`${base}#${n}`, "utf-8").digest("hex");
+    return { ...f, evidence: { ...f.evidence, fingerprints: [fingerprint] } };
+  });
 }
 var isAsk = (excludeRuleIds) => (f) => f.severity !== "info" && !excludeRuleIds.includes(f.ruleId);
 function askFingerprints(findings, excludeRuleIds = []) {
@@ -39471,7 +39492,10 @@ function applySuppressions(findings, suppressed) {
     if (f.severity === "info" || NEVER_SUPPRESSED.has(f.ruleId)) return f;
     const fps = findingFingerprints(f);
     if ((f.evidence?.lines?.length ?? 1) > fps.length) return f;
-    if (!fps.every((fp) => suppressed.has(fp))) return f;
+    const excerpt = f.evidence?.excerpt ?? "";
+    const legacy = fps.length === 1 && (f.evidence?.lines?.length ?? 1) <= 1 && excerpt.length < MAX_EXCERPT_LENGTH ? legacyFingerprints(f) : [];
+    const matched = fps.every((fp) => suppressed.has(fp)) || legacy.length === 1 && suppressed.has(legacy[0]);
+    if (!matched) return f;
     count++;
     return {
       ...f,
@@ -42960,6 +42984,7 @@ function remapLine(finding, lineMap) {
   if (original === void 0) return finding;
   return { ...finding, evidence: { ...finding.evidence, line: original + 1 } };
 }
+var MAX_AGGREGATED_FINGERPRINTS = 200;
 function aggregateFindings(findings) {
   const groups = /* @__PURE__ */ new Map();
   for (const f of findings) {
@@ -42974,13 +42999,15 @@ function aggregateFindings(findings) {
     if (group.length === 1) return first;
     const excerpts = group.map((f) => f.evidence?.excerpt).filter((e) => e !== void 0).slice(0, MAX_AGGREGATED_EXCERPTS);
     const lines = group.map((f) => f.evidence?.line).filter((l) => l !== void 0);
+    const fingerprints = group.flatMap((f) => f.evidence?.fingerprints ?? []).slice(0, MAX_AGGREGATED_FINGERPRINTS);
     return {
       ...first,
       message: `${first.message}(\u540C\u3058\u30EB\u30FC\u30EB\u3068\u30D5\u30A1\u30A4\u30EB\u3067 ${group.length} \u4EF6\u3002\u629C\u7C8B\u306F\u6700\u521D\u306E ${excerpts.length} \u304B\u6240)`,
       evidence: {
         ...first.evidence,
         ...excerpts.length > 0 ? { excerpt: excerpts.join("\n\u2026\n") } : {},
-        ...lines.length > 0 ? { lines } : {}
+        ...lines.length > 0 ? { lines } : {},
+        ...fingerprints.length > 0 ? { fingerprints } : {}
       }
     };
   });
@@ -43023,7 +43050,11 @@ function runRules(artifact, ctx) {
       });
     }
   }
-  return capFindings(aggregateFindings(findings));
+  return capFindings(
+    aggregateFindings(
+      attachFingerprints(findings, maskSecrets(artifact.content).split("\n"))
+    )
+  );
 }
 
 // src/subject/code.ts
@@ -43777,10 +43808,10 @@ function testResultsFindings(artifact, ctx) {
     content: text,
     headingLines: []
   };
-  return [
-    ...secretsRule.check(view, ctx),
-    ...injectionMarkerRule.check(view, ctx)
-  ].map(({ evidence, ...f }) => {
+  return attachFingerprints(
+    [...secretsRule.check(view, ctx), ...injectionMarkerRule.check(view, ctx)],
+    maskSecrets(text).split("\n")
+  ).map(({ evidence, ...f }) => {
     const { line, location, ...rest } = evidence ?? {};
     return {
       ...f,

@@ -52,7 +52,7 @@ import { collectDecisionSubject } from "../subject/body.js"
 import { collectCodeSubject } from "../subject/code.js"
 import { collectFilesSubject } from "../subject/files.js"
 import { SubjectInputError } from "../subject/types.js"
-import { askFindingRecords } from "./fingerprint.js"
+import { askFindingRecords, attachFingerprints } from "./fingerprint.js"
 import { log } from "./log.js"
 import type {
   Artifact,
@@ -620,10 +620,11 @@ function testResultsFindings(artifact: Artifact, ctx: RuleContext): Finding[] {
     content: text,
     headingLines: []
   }
-  return [
-    ...secretsRule.check(view, ctx),
-    ...injectionMarkerRule.check(view, ctx)
-  ].map(({ evidence, ...f }) => {
+  // 所見ごとに伏せ字を当てた行の全文から指紋を付け、同じ行の重複を区別する(rules/registry.ts と同じ)
+  return attachFingerprints(
+    [...secretsRule.check(view, ctx), ...injectionMarkerRule.check(view, ctx)],
+    maskSecrets(text).split("\n")
+  ).map(({ evidence, ...f }) => {
     const { line, location, ...rest } = evidence ?? {}
     return {
       ...f,

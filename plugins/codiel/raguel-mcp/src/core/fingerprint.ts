@@ -47,10 +47,18 @@ export function findingFingerprint(f: Finding): string {
 }
 
 /**
- * 所見 1 件の指紋の列。集約した所見は抜粋の区切りごとに指紋を作り、同じ箇所の違反が
- * 集約の構成の変化(別の違反の追加)で別の指紋にならないようにする
+ * 所見 1 件の指紋の列。ルール層が付けた evidence.fingerprints があればそれを使う。
+ * 無ければ(ルール層の外で作った所見や古い記録)、抜粋の区切りごとに指紋を作る
  */
 export function findingFingerprints(f: Finding): string[] {
+  if (f.evidence?.fingerprints && f.evidence.fingerprints.length > 0) {
+    return f.evidence.fingerprints
+  }
+  return legacyFingerprints(f)
+}
+
+/** 抜粋から作る指紋の列(evidence.fingerprints より前の作り方。古い抑止の記録の照合に使う) */
+export function legacyFingerprints(f: Finding): string[] {
   const excerpt = f.evidence?.excerpt
   if (f.evidence?.key !== undefined || excerpt === undefined) {
     return [findingFingerprint(f)]
@@ -69,6 +77,42 @@ function identityOf(f: Finding): NonNullable<AskFindingRecord["identity"]> {
   const excerpt = f.evidence?.excerpt
   if (excerpt === undefined || !f.evidence?.path) return "none"
   return normalizeExcerpt(excerpt) === "" ? "none" : "excerpt"
+}
+
+/** diff の行の先頭の記号と前後の空白を外す */
+function normalizeLine(line: string): string {
+  return line.replace(/^[+ ]/, "").trim()
+}
+
+/**
+ * 集約の前の所見に、行の全文から作った指紋を付ける。行番号を持ち、鍵を持たない所見は、
+ * 抜粋(300 文字で切る)ではなく行の全文を同一性に使う。同じ指紋が重なるときは、出現の順に
+ * 番号を付けて区別する(1 つ目は番号を付けない。短い行の所見では、前の作り方の指紋と同じ値になる)。
+ * contentLines には伏せ字を当てた行を渡す
+ */
+export function attachFingerprints(
+  findings: readonly Finding[],
+  contentLines: readonly string[]
+): Finding[] {
+  const seen = new Map<string, number>()
+  return findings.map((f) => {
+    const line = f.evidence?.line
+    const text =
+      f.evidence?.key === undefined && line !== undefined
+        ? contentLines[line - 1]
+        : undefined
+    const base =
+      text !== undefined && normalizeLine(text) !== ""
+        ? hashIdentity(f, normalizeLine(text))
+        : findingFingerprint(f)
+    const n = seen.get(base) ?? 0
+    seen.set(base, n + 1)
+    const fingerprint =
+      n === 0
+        ? base
+        : createHash("sha256").update(`${base}#${n}`, "utf-8").digest("hex")
+    return { ...f, evidence: { ...f.evidence, fingerprints: [fingerprint] } }
+  })
 }
 
 const isAsk = (excludeRuleIds: readonly string[]) => (f: Finding) =>
