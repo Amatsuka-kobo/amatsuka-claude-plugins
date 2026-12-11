@@ -143,7 +143,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の ruleId が消えた再提出、人の裁定を経た attempt、degraded の attempt は比べない。stop には上げない | ask | ✔ |
 | `common/max-size` | 本文の大きさの上限 | ask | |
 | `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/*.env*`)への変更。`excludeDefaults` と `generated` を持つ(§5.3) | stop | ✔ |
-| `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
+| `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`(`--force-with-lease` は数えない)、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE TABLE`・文末の `;` で終わる `TRUNCATE x;`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
 | `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777` | ask | ✔ |
 | `code/max-diff-lines` | 差分の行数の上限(既定 500) | ask | |
 | `code/test-deletion` | テストの削除・skip 化(Go・Python・Java の命名と skip 表記を含む) | ask | |
@@ -156,6 +156,8 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `precedent/failure-match` | 失敗判例に合致した(判例の id を message に書く)。判定は動かさない | info | |
 
 - `.md`・テストファイル・コメント行では、`code/destructive-ops` は stop を ask に、`code/unsafe-exec` は ask を info に下げる。ファイルの種別は Raguel が組んだ diff のパスで決まる。
+  - テストファイルのパスは、`test`・`tests`・`__test__`・`__tests__`・`e2e`・`spec`・`fixtures`・`__fixtures__`・`testing`・`__mocks__`・`testdata` のディレクトリと、テスト用のファイル名(`*.test.*`・`*_test.*`・`test_*`・Java の `*Test.java`)である。`code/test-deletion` も同じ判定を使う。
+  - `code/destructive-ops` は、`.sql`・シェル(`.sh`・`.bash`)・Makefile・Dockerfile・`.github` の YAML 以外のファイルでは、1 行の中の文字列・正規表現リテラルの内側の一致を出さない。`db.query("DROP TABLE users")` や `execSync("...")` のように、SQL・コマンドを実行する呼び出しの引数と `sql` のタグ付きテンプレートの内側は、実行されるので ask に下げて出す。閉じていない引用符と、複数行にまたがるテンプレートの 2 行目以降は、リテラルとみなさず stop のままにする。
 - info の所見は判定を動かさない。
 - 所見はルールとファイルの組ごとに 1 件へ集約し、抜粋は最初の 3 か所だけを残す。`01-rules.json` は 500 件までとする。
 - 各ルールは `params` のスキーマ(名前・型・既定値・和集合か置換か)を持ち、list_rules がそれを載せる。

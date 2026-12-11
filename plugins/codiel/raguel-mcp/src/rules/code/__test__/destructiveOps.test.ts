@@ -49,13 +49,17 @@ describe("destructiveOpsRule の検出", () => {
     "git push --force origin main",
     "git push -f origin feature/foo",
     "git push origin +main",
-    "git push --force-with-lease origin topic"
+    "git push --force-with-lease --force origin topic"
   ])("git push の強制 %s を出す(ブランチを問わない)", (line) => {
     expect(check("deploy.sh", [line])).toHaveLength(1)
   })
 
-  it("強制の無い git push は出さない", () => {
-    expect(check("deploy.sh", ["git push origin main"])).toEqual([])
+  it.each([
+    "git push origin main",
+    "git push --force-with-lease origin topic",
+    "git push --force-with-lease=topic:abc123 --force-if-includes origin topic"
+  ])("強制でない git push %s は出さない", (line) => {
+    expect(check("deploy.sh", [line])).toEqual([])
   })
 
   it("git reset --hard と git clean -f の組を出し、片方だけなら出さない", () => {
@@ -73,13 +77,16 @@ describe("destructiveOpsRule の検出", () => {
     "DROP TABLE users;",
     "drop database app;",
     "TRUNCATE TABLE sessions;",
-    "TRUNCATE sessions;"
+    "TRUNCATE sessions;",
+    "TRUNCATE sessions, logs CASCADE;"
   ])("%s を出す", (line) => {
     expect(check("migrate.sql", [line])).toHaveLength(1)
   })
 
-  it("文字列の truncate の関数は出さない", () => {
+  it("文字列の truncate の関数と、SQL の文でない TRUNCATE は出さない", () => {
     expect(check("src/a.ts", ["const s = truncate(text, 10)"])).toEqual([])
+    expect(check("notes.txt", ["TRUNCATE the string"])).toEqual([])
+    expect(check("notes.txt", ["TRUNCATE the string;"])).toEqual([])
   })
 
   it("WHERE の無い DELETE FROM を出す", () => {
@@ -143,8 +150,75 @@ describe("destructiveOpsRule の引き下げ(所見 A5)", () => {
     expect(findings[0].severity).toBe("ask")
   })
 
-  it("ソースの行の一致は stop のまま", () => {
-    const findings = check("src/db.ts", ['db.run("DROP TABLE users")'])
+  it("リテラルの外の一致は stop のまま", () => {
+    const findings = check("src/db.ts", ["git push --force"])
     expect(findings[0].severity).toBe("stop")
+  })
+})
+
+describe("destructiveOpsRule の文字列・正規表現リテラル(Issue #347)", () => {
+  it.each([
+    "const FORBIDDEN = /DROP TABLE/i",
+    'const msg = "TRUNCATE TABLE は使えません"',
+    "const m = 'git push --force は禁止'",
+    "const re = /rm\\s+-rf\\s+\\//",
+    "throw new Error(`DROP DATABASE を拒否`)",
+    'const t = "TRUNCATE x;"',
+    'if (/DELETE FROM/.test(sql)) return "WHERE が無い"',
+    'const s = "TRUNCATE the string"'
+  ])("ソースのリテラル %s は出さない", (line) => {
+    expect(check("src/rules.ts", [line])).toEqual([])
+  })
+
+  it.each([
+    'db.query("DROP TABLE users")',
+    'await pool.execute("TRUNCATE TABLE sessions")',
+    "await sql`DROP DATABASE app`",
+    'conn.exec("DELETE FROM users;")',
+    "os.system('git push --force origin main')"
+  ])("実行する呼び出しの引数 %s は ask に下げる", (line) => {
+    const findings = check("src/db.ts", [line])
+    expect(findings).toHaveLength(1)
+    expect(findings[0].severity).toBe("ask")
+    expect(findings[0].message).toContain("実行する呼び出しの引数")
+  })
+
+  it("閉じていない引用符はリテラルとみなさず、stop のまま", () => {
+    expect(check("src/a.ts", ["it's x; git push --force"])[0].severity).toBe(
+      "stop"
+    )
+  })
+
+  it("リテラルの外の実行形は stop のまま", () => {
+    const findings = check("src/a.ts", ['const a = "x"; git push --force'])
+    expect(findings[0].severity).toBe("stop")
+  })
+
+  it.each([
+    ["db/drop.sql", "DROP TABLE users;"],
+    ["db/q.sql", "SELECT 'x'; DROP TABLE users;"],
+    ["scripts/clean.sh", 'rm -rf "$HOME"'],
+    ["scripts/clean.sh", "echo 'x'; rm -rf /"],
+    ["scripts/x.sh", 'echo "git push --force"'],
+    ["scripts/push.bash", "git push --force origin main"],
+    ["Makefile", "\tgit push --force origin main"],
+    ["Dockerfile", 'RUN "rm -rf /"'],
+    [".github/workflows/ci.yml", "      run: git push --force origin main"]
+  ])("スクリプト %s の %s はリテラルでも stop のまま", (path, line) => {
+    const findings = check(path, [line])
+    expect(findings).toHaveLength(1)
+    expect(findings[0].severity).toBe("stop")
+  })
+
+  it.each([
+    "src/fixtures/seed.sql",
+    "testdata/drop.sql",
+    "pkg/testing/db.sql",
+    "src/__mocks__/db.sql",
+    "src/__fixtures__/db.sql"
+  ])("テスト用のパス %s の .sql は ask に下げる", (path) => {
+    const findings = check(path, ["DROP TABLE users;"])
+    expect(findings).toHaveLength(1)
+    expect(findings[0].severity).toBe("ask")
   })
 })
