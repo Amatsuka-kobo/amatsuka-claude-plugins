@@ -15,6 +15,7 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 - ARCHITECTURE のセクション構成と書式は `../../references/architecture-format.md` に従う。
 - ドラフトの文体は `../../references/writing-discipline.md` に従い草案を書いたのち、サブエージェントに同じ規律を守った上でより簡潔にさせる。
 - ARCHITECTURE と CLAUDE.md のどちらに書くかは `../../references/document-boundary.md` に従う。
+- 承認を求めるときは、承認の対象(diff・書き換える文面・作るファイルの中身・削除するパス・移す元と先)を、ツールの出力を指さずに応答の本文へ書き写す。ツールの出力はユーザーの画面で折りたたまれる。
 
 ## CLI の呼び出し
 
@@ -142,8 +143,8 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 
 - 承認は ARCHITECTURE の 1 回だけ得る。
 - 提示の前に `diff.truncated` を見る。省略の有無を `diff.unified` の文面から判断しない。
-- `diff.truncated` が `false` のときは `diff.unified` を**全文**提示する。要約・抜粋・変更行数の報告に置き換えない。
-- `stage-architecture` の diff が `truncated` のときは `diff.unified` を提示に使わず、`diff.sections` の `before` / `after` をセクション単位で全文提示してから承認を得る。
+- `diff.truncated` が `false` のときは `diff.unified` をバッククォート 4 つの ````diff のコードブロックに**全文**書き写して提示する。文書のコードブロックの閉じ行で、3 つのフェンスが途中で閉じる。要約・抜粋・変更行数の報告に置き換えない。
+- `stage-architecture` の diff が `truncated` のときは `diff.unified` を提示に使わず、`diff.sections` の `before` / `after` をセクション単位で、それぞれバッククォート 4 つのコードブロックに全文を書き写してから承認を得る。
 - セクション単位でも一度に提示しきれないときは、`diff.sections` の `heading` を一覧で示し、どのセクションから見るかをユーザーに尋ねる。
 - `warnings` があれば併せて提示する。
 - 提示したうえで、書き込んでよいかの明示的な承認を得る。
