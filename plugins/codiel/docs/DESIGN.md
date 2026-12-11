@@ -39,7 +39,7 @@
 | superpowers の扱い | スタイルのみ模倣。依存しない自前スキル群 |
 | 人間の承認ゲート | discuss フェーズ・design ウォークスルー・triage は常設の人間参加ポイント。それ以外は Raguel の ASK / STOP と、手順が定める確認(`mark-ask --kind confirm`。pr フェーズの `codiel` ラベルの用意、委譲先が決めずに返した単位など)だけで、PROCEED が続く限り自律 |
 | 成果物の置き場 | 対象プロジェクトの `.codiel/` 配下。feature ブランチにコミットする |
-| コマンド構成 | `/codiel:run [<Issue番号> \| <intentパス>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
+| コマンド構成 | `/codiel:run [--workflow] [<Issue番号> \| <intentパス>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
 | 連携モード | `github`(gh / GitHub MCP で起票・PR・投稿する)と `local`(投稿せず記録だけで終える)の 2 択。§0 で判定し run の間固定する(§2) |
 | 実行モデル | メインセッション=オーケストレーター。文書(agenda.md・design.md・dev-plan.md・discussion.md・intent 文書と、持続層の領域ファイル・設計資料)の執筆と、テストコマンドの実行は、オーケストレーターが自分で行う。spec.md / cases.md・テストコード・実装・レビュー・E2E の実行は作業の単位とし、委譲するかは運用方針に任せる(1.1。§7) |
 | テスト仕様書 | run 使い捨てではなく**機能単位の永続資産**。機能更新時に仕様書を更新しテストケースを再生成する |
@@ -54,11 +54,11 @@
 
 ## 2. 全体フロー(フェーズと Raguel ゲート)
 
-コード上の `STAGES`(正本 `plugins/codiel/src/codiel-state.ts`)は次の 14 ステージである。テスト駆動の
+コード上の `STAGES`(正本 `plugins/codiel/src/codiel-state.ts`)は次の 15 ステージである。`workflow` は 1.2 で足したステージで、`mode` が `workflow` の run だけが進める。標準の run では `init` が `SKIPPED` にし、`mode` が `workflow` の run では design から implement までを `SKIPPED` にする(§13)。テスト駆動の
 順序(決定 73)により、test-code フェーズが test-spec / dev-plan と implement の間に入る。
 
 ```
-/codiel:run [<Issue番号> | <intentパス>]
+/codiel:run [--workflow] [<Issue番号> | <intentパス>]
    │
    ▼
 [intent]       オーケストレーター本体がユーザーと対話し、TOBE を聞き取って ASIS(現状調査)と
@@ -77,6 +77,12 @@
                (「すべて推奨案で進める」ショートカットあり)→ 合意を discussion.md に記録する
                (軽量な run では skip)
                ▶ Raguel ゲートなし(合意の検査は design の evaluate_design が担う)
+   ▼
+[workflow]     `mode` が `workflow` の run だけが進める(標準の run では init が SKIPPED にする)。
+               サブ intent ごとに、design からサブ PR までを Workflow で並列に進め、レビューと
+               修正の後に親ブランチへ入れる。この run では、下の design から implement までを
+               init が SKIPPED にする(§13)
+               ▶ Raguel: evaluate_code(全サブのマージの後。サブのゲートはサブの run ID で評価)
    ▼
 [design]       設計書 design.md を執筆(軽量な run では skip し、intent と持続層を直接使う)。
                `## 影響を受ける機能単位` にテストの仕様のディレクトリ(§4)の ID を列挙し、既に
@@ -164,8 +170,8 @@
                ▶ `codiel-state finalize`
 ```
 
-- `GATED`(Raguel ゲート必須)は intent / design / test-spec / dev-plan / test-code / implement /
-  test-loop / intent-sync / fix-loop の 9 フェーズである。discuss・pr・review・triage・
+- `GATED`(Raguel ゲート必須)は intent / carry-over / workflow / design / test-spec / dev-plan / test-code /
+  implement / test-loop / intent-sync / fix-loop の 11 フェーズである。discuss・pr・review・triage・
   finalize は `complete-phase` で進む(Raguel ゲートなし)。
 - フェーズの途中でユーザーに確認するとき(Raguel の判定とは別)は
   `codiel-state mark-ask <phase> --slug <slug> --kind confirm` で run を `awaiting_human`
@@ -326,7 +332,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 - **state.json は AI が直接書けない**。フェーズ遷移は同梱スクリプト `codiel-state`(Bash 経由で実行)
   だけが行い、スクリプトが遷移の正当性を機械的に検証する:
   - ゲート必須フェーズは Raguel の `evaluationId` + `verdict: PROCEED`(または人の裁定つき ASK/STOP)なしに `passed` にできない
-  - フェーズ順序のスキップ不可(intent → carry-over → discuss → design → … の順序を強制)
+  - フェーズ順序のスキップ不可(intent → carry-over → discuss → workflow → design → … の順序を強制)
   - 試行カウンタはインクリメントのみ(リセット不可)
 - **並列実装・test-code・test-loop のステップ**は `step-add --kind step|test-code|test-loop` で登録し、
   `reviewing` へ進むときは単位の報告(`--report`)を、`merged` へ進むときはタスクレビューの結果
@@ -970,7 +976,7 @@ plugins/codiel/
   .claude-plugin/plugin.json
   commands/
     init.md                    # /codiel:init(薄い入口。initializing-harness を起動)
-    run.md                     # /codiel:run [<Issue番号> | <intentパス>](薄い入口。orchestrating-runs を起動)
+    run.md                     # /codiel:run [--workflow] [<Issue番号> | <intentパス>](薄い入口。orchestrating-runs を起動)
     test.md                    # /codiel:test [パス](testsDir からの相対パス。省略時は全体)
   skills/
     initializing-harness/SKILL.md(+ config.example.json)
@@ -1007,6 +1013,10 @@ plugins/codiel/
     codiel-state.mjs          # state 遷移の検証つき CLI(§3)
     check-intent-env.mjs      # 前提確認・連携モード判定に使う環境判定スクリプト
     install-harness.sh        # .codiel/ 配下のディレクトリを機械的に配置(initializing-harness から呼ばれる)
+    link-sub-issue.mjs        # サブ Issue を親 Issue の Sub-issues につなぐ(§13)
+  workflows/
+    implement-subs.js         # サブ intent ごとに、design からサブ PR までを1体が進める Workflow(§13)
+    review-fix-subs.js        # サブ intent ごとに、観点のレビューと修正を繰り返す Workflow(§13)
   docs/
     DESIGN.md                 # 本書
     format-change-checklist.md
@@ -1151,3 +1161,59 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 2. Codiel の run は長く独自のゲートを 10 個以上持つ。sandalphon のセッションに抱え込むと、
    Phase 1 のヒアリング履歴と Codiel の全フェーズが同一コンテキストに積み上がる。
 3. `/codiel:run` は未初期化時に `/codiel:init` を案内して止まるフェイルクローズド設計であり、その入口を迂回すべきでない。
+
+## 13. Workflow モード(1.2)
+
+1.2 は、1つの要望(親 intent)を複数のサブ intent に分け、サブごとの作業を Claude Code の Workflow ツールで並列に進める進め方を足した。`/codiel:run --workflow` で入る。`--workflow` の無い run は 1.1 と同じに動く。手順の正本は `skills/capturing-intent/references/workflow-intents.md`(入口)、`skills/orchestrating-runs/references/phase-workflow.md`(オーケストレーターの運転)、`skills/orchestrating-runs/references/sub-contract.md`(Workflow の中の担当の契約)である。
+
+### 前提にした Claude Code の性質
+
+- Workflow の中のエージェントは、利用者と対話できず、Workflow も Agent も起動できない。人への確認は、サブを止めて Workflow の後にまとめて行う。
+- Workflow のスクリプトは、ファイルもコマンドも扱えない。state の読み書きは、エージェントとオーケストレーターが `codiel-state` で行う。
+- hook の入力の作業ディレクトリは、Workflow の中のエージェントでもメインの作業ツリーである。hook は、書き込みのパスと、コマンドの `cd` と `git -C` の行き先から、どのサブの操作かを見分ける。
+- 定義を指定して起動したエージェントは、定義の `tools` に無い MCP を使えない。Raguel の MCP を持たない担当は、ゲートの評価をオーケストレーターに引き取らせる。
+- Workflow の中のエージェントは、`report`・`summary`・`findings`・`analysis` で始まる名前の `.md` を Write で書けない。Claude Code が断る。
+
+### 決めたこと
+
+| 論点 | 決定 | 理由 |
+| --- | --- | --- |
+| run の単位 | run は親 intent に1つ。サブ intent は、親の state の進みの表(`subs`)と、サブごとの state(`.codiel/runs/<親>/try-<n>/subs/<サブ>/state.json`)で管理する | active な run を1つに限る hook の前提を変えない。サブの state の書き手を、そのサブの担当1体に限る |
+| ステージ | ステージ表は1本のまま `workflow` を足し、`mode` で `SKIPPED` にするフェーズを変える | 標準の run のフェーズの連続性の検査を変えない |
+| ブランチ | 親ブランチ `codiel/<親>`、サブのブランチ `codiel/<親>--<サブ>-try-<n>`、worktree は `.codiel/worktrees/<親>/<サブ>` | slug は `--` を含められないので、ほかの run のブランチと名前が重ならない |
+| 並列の単位 | 1体のエージェントが、1つのサブ intent を design からサブ PR まで直列に進める。依存の無いサブを同時に進める | Workflow の中のエージェントは、ほかのエージェントを起動できない |
+| 単位の記録 | サブの中の作業の単位は、報告とタスクレビューの結果をファイルに書かず、要約を `step-update --sub` の `--summary`・`--review-summary` でサブの state に残す | 担当は、報告のファイルを Write で書けない |
+| レビューと修正 | サブごとに、観点ごとのレビュアーと、修正の担当を分ける。critical と high が無くなるまで繰り返し、上限は置かない | 1.1 の修正のループと同じ決まりである |
+| 担当の手順 | 担当は、標準の run の手順ファイルと読むスキルを読み、契約は標準との違いだけを書く | 手順の決まりを契約に写す作りは、写しが標準の手順とずれた |
+| マージ | サブの worktree で親ブランチを取り込み、コンフリクトを解消してテストを通してから、親ブランチへ入れる。コンフリクトの解消は、全サブのマージの後の `workflow` のゲートで評価する | 親ブランチの上で直接解消すると、サブのゲートを通らない変更が混ざる |
+| ブランチの作り直し | サブを implement か design からやり直すときは、親ブランチの HEAD から新しいブランチを作り、`sub-reset` でサブの state を作り直す | 親ブランチが進んだ後のサブを、古い起点のまま続けない |
+| 後のフェーズ | 全サブのマージの後は、親ブランチで test-loop から finalize までを標準の run と同じに進める。親のレビューは、親の原文を必ず基準にする | サブ PR では見えない結合の問題を拾う |
+| 結末の記録 | 親 PR の結果が決まったら、同じ結末を各サブの評価にも記録する。サブ PR のマージの時点では記録しない | サブ PR から親ブランチへのマージは、最終の結末でない |
+| 入口 | `--workflow` と引数の組み合わせで、聞き取り・親 intent のパス・親 Issue の番号から始める。親とサブの全文をまとめて承認する | 起票と run の作成の前に、分解の全体を人が確かめる |
+| 分解の基準 | gh-utility の issue-split の基準の内容を写す | Issue の分解と同じ粒度にそろえる |
+| やり直し | 止めた run の新しい try は、これまでの try と同じサブで続きを進める。サブの追加・起票・選び直しは行わない | やり直しの中でサブの構成を変える作りは、状態の組み合わせが増え、レビューのたびに抜けが見つかった |
+| 結果待ちの run | `init` は、最新の try が `awaiting_outcome` のとき、次の try を作らない | 結末の同期は最新の try だけを見るので、結果待ちの上に try を作ると、結末を記録できなくなる |
+
+### hook がサブの文脈で確かめること
+
+- 書き込みは、パスからサブを見分け、そのサブの state でフェーズとドメインの規則を当てる。進行中でないサブと、フェーズを始める前のサブの worktree への書き込みは、確認にする。
+- 親が `workflow` フェーズの間、push と PR の操作を含む行を、決まった形に限る。受ける形は、先頭の `cd <絶対パス> &&`、`git [-C <dir>] push`、gh の起動、決まったフィルタへのパイプ、`echo` である。外れた行は確認にする。
+- サブの push は、origin へ、そのサブのブランチだけを送る形に限る。`gh pr create` と `gh pr edit` の `--base` は、親ブランチに限る。外れた push と PR の操作は拒否する。
+- Workflow の待ちが残る間は、メインの作業ツリーの `.codiel/` の外への書き込みを確認にする。
+
+### 採らなかった案
+
+- サブ intent ごとに run を作る案。active な run を1つに限る hook の前提と、run ブランチを slug ごとに1本とする前提が崩れる。
+- Workflow のスクリプトの中で、フェーズごとにエージェントを分ける案。エージェントの間で文脈を引き継ぐ手段が、state と報告のファイルだけになり、設計の判断が次の担当に届かない。
+- 親ブランチの上でコンフリクトを解消する案。解消の変更が、どのサブのゲートも通らない。
+- 人への確認を、Workflow の途中で受ける案。Workflow の中のエージェントは、利用者と対話できない。
+- やり直しの try で、サブの追加と起票を受ける案。上の表の「やり直し」の理由による。
+
+### 実装の前に確かめたこと(2026-12-09、Claude Code 2.1.340)
+
+- 定義を指定しないエージェントは Skill と ToolSearch を持ち、Raguel の MCP を呼べた。定義を指定したエージェントは、定義の `tools` に無い MCP を持たなかった。
+- PreToolUse の入力に `agent_id` と `agent_type: "workflow-subagent"` が入る。`cd` は次の呼び出しに引き継がれず、hook の `cwd` はメインのままだった。
+- 4体が別々の run ID で `evaluate_design` を同時に呼んでも、4件とも判定が返り、run ID ごとの記録が残った。
+- プラグインの `workflows/` に置いたスクリプトは、スキルからも、別の Workflow からも、名前で呼べた。Workflow ツールが許可されていないと、実行の前に確認で止まる。
+- 実装の役割の定義を当てたエージェントは、任せた判断を問い返さずに決め、コミットと push を済ませ、`gh pr create` を実行した。
+

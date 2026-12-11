@@ -578,7 +578,7 @@ digraph codiel_run {
   rankdir=TB;
   node [fontname="sans-serif"];
 
-  start [label="/codiel:run [<Issue番号> | <intentパス>]", shape=ellipse];
+  start [label="/codiel:run [--workflow] [<Issue番号> | <intentパス>]", shape=ellipse];
   precheck [label="前提チェック\nB + C + D / raguel MCP / check-intent-env", shape=box];
   sync [label="outcome 自動同期\n(raguel-gating。github は gh pr view、\nlocal は git merge-base で判定)", shape=box];
   resolve [label="run を解決\n(引数の frontmatter run /\n未完了 run の走査)", shape=diamond];
@@ -588,6 +588,7 @@ digraph codiel_run {
   intent_init [label="codiel-state init --slug <slug>\n--intent <パス> --integration <github|local>\n--scale <standard|light> ...\n(続行で run ブランチが無ければ git switch -c codiel/<slug>)", shape=box];
   carryover [label="[carry-over]\n前の try から引き継いだコードを\n分岐点からの差分でゲートする\n(try-1 は SKIPPED。妥当の STOP でも修正して再評価できる)", shape=box];
   discuss [label="[discuss]\nオーケストレーターが agenda.md を書き、\n進行する+ユーザー", shape=box, style=filled, fillcolor="#e6f2ff"];
+  workflow [label="[workflow]\nサブ intent ごとに、design から pr フェーズまでを\nWorkflow で並列に進め、親ブランチへ入れる\n(references/phase-workflow.md)", shape=box, style=filled, fillcolor="#e6f2ff"];
   design [label="[design]\nオーケストレーターが design.md を書く\n+ウォークスルー(ユーザー承認)", shape=box];
   testspec [label="[test-spec]\n仕様のディレクトリの同定は自分で行い、\nspec.md / cases.md を書く単位を始める\n(委譲したら待ちを記録し、待つ間に dev-plan を書く。\n新しい画面は名前の候補)", shape=box];
   devplan [label="[dev-plan]\nオーケストレーターが書く\n(dev-plan.md。触るファイル・前提ステップ・\n通すテスト・環境準備・生成物)", shape=box];
@@ -617,7 +618,10 @@ digraph codiel_run {
   intent_init -> intentonly [label="intent-only"];
   carryover -> discuss [label="PROCEED(または try-1 の SKIPPED)"];
   carryover -> carryover [label="修正して再提出"];
-  discuss -> design [label="合意記録+complete-phase"];
+  discuss -> design [label="合意記録+complete-phase\n(標準の run)"];
+  discuss -> workflow [label="合意記録+complete-phase\n(mode が workflow の run)"];
+  workflow -> workflow [label="サイクル\n(実装の Workflow → レビューと修正の Workflow\n→ 人への確認 → 親ブランチへのマージ)"];
+  workflow -> testloop [label="全サブがマージ済み・PROCEED\n(design から implement までは SKIPPED)"];
   design -> testspec [label="PROCEED"];
   testspec -> devplan [label="同定の一覧を渡す"];
   devplan -> testcode [label="dev-plan と spec の\n両方 PROCEED"];
@@ -635,8 +639,8 @@ digraph codiel_run {
   triage -> finalize;
   finalize -> outcome;
 
-  { intent design testspec devplan testcode implement testloop intentsync fixloop } -> human [label="ASK / 決めずに返った単位", style=dashed];
-  { intent design testspec devplan testcode implement testloop intentsync fixloop } -> stopped [label="STOP(誤検知として続けるか\n妥当として止めるかを人が裁定)", style=dashed];
+  { intent carryover workflow design testspec devplan testcode implement testloop intentsync fixloop } -> human [label="ASK / 決めずに返った単位", style=dashed];
+  { intent carryover workflow design testspec devplan testcode implement testloop intentsync fixloop } -> stopped [label="STOP(誤検知として続けるか\n妥当として止めるかを人が裁定)", style=dashed];
   human -> stopped [label="裁定: 中止"];
   human -> implement [label="裁定A: 修正して再提出\n(該当フェーズへ)", style=dashed];
   human -> pr [label="裁定B: as-is承認\n(--human-approved で次へ)", style=dashed];
