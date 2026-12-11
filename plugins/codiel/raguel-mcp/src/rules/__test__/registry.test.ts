@@ -145,18 +145,18 @@ describe("runRules", () => {
 
 describe("runRules の集約と上限(所見 I3)", () => {
   it("同じルールとファイルの所見を 1 件にまとめ、件数と最初の 3 か所の抜粋を残す", () => {
-    const lock = Array.from({ length: 300 }, (_, i) => `  pkg-${i}@1.0.${i}:`)
+    const lock = Array.from({ length: 300 }, (_, i) => `pkg-${i}==1.0.${i}`)
     const findings = runRules(
-      codeArtifact(fileDiff("pnpm-lock.yaml", lock)),
+      codeArtifact(fileDiff("requirements.txt", lock)),
       makeCtx()
     )
     const deps = findings.filter((f) => f.ruleId === "code/new-dependency")
     expect(deps).toHaveLength(1)
     expect(deps[0].message).toContain("300 件")
     expect(deps[0].evidence?.excerpt?.split("\n…\n")).toEqual([
-      "  pkg-0@1.0.0:",
-      "  pkg-1@1.0.1:",
-      "  pkg-2@1.0.2:"
+      "pkg-0==1.0.0",
+      "pkg-1==1.0.1",
+      "pkg-2==1.0.2"
     ])
     expect(deps[0].evidence?.line).toBe(6)
   })

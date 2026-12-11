@@ -41596,6 +41596,19 @@ var destructiveOpsRule = {
 
 // src/rules/code/maxDiffLines.ts
 var RULE_ID5 = "code/max-diff-lines";
+var LOCKFILE_NAMES = /* @__PURE__ */ new Set([
+  "pnpm-lock.yaml",
+  "package-lock.json",
+  "yarn.lock",
+  "Cargo.lock",
+  "go.sum",
+  "poetry.lock",
+  "Gemfile.lock",
+  "composer.lock"
+]);
+function isLockfile(f) {
+  return LOCKFILE_NAMES.has(f.path.slice(f.path.lastIndexOf("/") + 1));
+}
 function isBinaryContent(f) {
   return [...f.additions, ...f.deletions].some((l) => l.includes("\0"));
 }
@@ -41607,7 +41620,7 @@ var maxDiffLinesRule = {
   check(artifact, ctx) {
     const severity = getSeverity(ctx.config.rules[RULE_ID5], "ask");
     const limit = ruleParam(ctx.config, RULE_ID5, "limit");
-    const total = parseDiff(artifact.content).files.filter((f) => !isBinaryContent(f)).reduce((sum, f) => sum + f.additions.length + f.deletions.length, 0);
+    const total = parseDiff(artifact.content).files.filter((f) => !isBinaryContent(f) && !isLockfile(f)).reduce((sum, f) => sum + f.additions.length + f.deletions.length, 0);
     if (total <= limit) return [];
     return [
       {
@@ -41646,8 +41659,27 @@ var CARGO_NON_DEPENDENCY_KEYS = /* @__PURE__ */ new Set([
   "publish",
   "rust-version",
   "documentation",
-  "homepage"
+  "homepage",
+  "resolver",
+  "members",
+  "exclude",
+  "default-members",
+  "build",
+  "links",
+  "workspace",
+  "lints",
+  "include"
 ]);
+var CARGO_ENTRY_RE = /^\s*(?:"([^"]+)"|'([^']+)'|([\w-]+)((?:\.[\w-]+)*))\s*=\s*(.*)$/;
+function cargoEntry(line) {
+  const m = line.match(CARGO_ENTRY_RE);
+  if (!m) return null;
+  return {
+    name: m[1] ?? m[2] ?? m[3],
+    dotted: m[4]?.slice(1) ?? "",
+    value: m[5]
+  };
+}
 function dependencyName(kind, line) {
   switch (kind) {
     case "npm-lock": {
@@ -41662,8 +41694,7 @@ function dependencyName(kind, line) {
       return t.match(/^[A-Za-z0-9_.-]+/)?.[0].toLowerCase() ?? null;
     }
     case "cargo": {
-      const m = line.match(/^\s*([\w-]+)\s*=/);
-      return m && !CARGO_NON_DEPENDENCY_KEYS.has(m[1]) ? m[1] : null;
+      return cargoEntry(line)?.name ?? null;
     }
     case "gomod":
       return line.match(/^\s*(?:require\s+)?([\w.\-/]+)\s+v\d+\.\d+\.\d+/)?.[1] ?? null;
@@ -41688,7 +41719,15 @@ var NPM_TOP_LEVEL_KEYS = /* @__PURE__ */ new Set([
   "author",
   "homepage",
   "packageManager",
-  "type"
+  "type",
+  // engines・devEngines の中身。見出しが hunk の外にあるときの取り違えを避ける
+  "node",
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+  "deno",
+  "vscode"
 ]);
 var ENTRY_RE = /^\s*"([^"]+)"\s*:\s*"([^"]*)"/;
 var OPEN_RE = /^\s*"([^"]+)"\s*:\s*\{\s*$/;
@@ -41722,6 +41761,7 @@ function npmAdded(file2) {
 }
 function addedNames(kind, file2) {
   if (kind === "npm-package") return npmAdded(file2);
+  if (kind === "cargo") return cargoAdded(file2);
   const added = [];
   file2.additions.forEach((line, index) => {
     const name = dependencyName(kind, line);
@@ -41735,6 +41775,82 @@ function deletedNames(kind, file2) {
       (line) => kind === "npm-package" ? line.match(ENTRY_RE)?.[1] ?? null : dependencyName(kind, line)
     ).filter((n) => n !== null)
   );
+}
+var CARGO_HEADER_RE = /^\s*\[\[?([^\]]+)\]\]?\s*(?:#.*)?$/;
+var CARGO_DEP_SECTION_RE = /^(?:(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies|patch\.[^\]]+|replace)$/;
+var CARGO_DEP_TABLE_RE = /^(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies\.(?:"([^"]+)"|'([^']+)'|([\w-]+))$/;
+var CARGO_DEP_VALUE_RE = /^(?:["'](?:[\^~<>=*]+\s*)?[\d*]|\{.*\b(?:version|path|git|workspace)\s*=.*\})/;
+var CARGO_DOTTED_DEP_KEYS = /* @__PURE__ */ new Set(["workspace", "version", "path", "git"]);
+function cargoAdded(file2) {
+  const added = [];
+  let addIndex = 0;
+  for (const hunk of file2.hunks) {
+    let section = "unknown";
+    for (const raw of hunk) {
+      const mark = raw[0];
+      if (mark === "-" || mark === "\\") continue;
+      const text = raw.slice(1);
+      const isAdd = mark === "+";
+      const header = text.match(CARGO_HEADER_RE)?.[1]?.trim();
+      if (header !== void 0) {
+        const table = header.match(CARGO_DEP_TABLE_RE);
+        if (table && isAdd)
+          added.push({
+            name: table[1] ?? table[2] ?? table[3],
+            index: addIndex
+          });
+        section = CARGO_DEP_SECTION_RE.test(header) ? "dependencies" : "other";
+      } else if (isAdd && section !== "other") {
+        const entry = cargoEntry(text);
+        if (entry && // 節が分かるときは、どの名前の crate も数える。除外のキーは節が分からないときだけ当てる
+        (section === "dependencies" || !CARGO_NON_DEPENDENCY_KEYS.has(entry.name) && (CARGO_DEP_VALUE_RE.test(entry.value) || CARGO_DOTTED_DEP_KEYS.has(entry.dotted)))) {
+          added.push({ name: entry.name, index: addIndex });
+        }
+      }
+      if (isAdd) addIndex++;
+    }
+  }
+  return added;
+}
+var REGISTRY_HOSTS = /* @__PURE__ */ new Set([
+  "registry.npmjs.org",
+  "registry.yarnpkg.com",
+  "npm.pkg.github.com"
+]);
+var RESOLVED_RE = /(?:^\s*["']?resolved["']?\s*:?|(?:^\s*|[{,]\s*)(?:tarball|repo)\s*:)\s*["']?([^\s"',}]+)/;
+var SHARED_HOSTS = /* @__PURE__ */ new Set([
+  "github.com",
+  "codeload.github.com",
+  "gitlab.com",
+  "bitbucket.org",
+  "raw.githubusercontent.com"
+]);
+function hostOf(value) {
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.hostname : null;
+  } catch {
+    return null;
+  }
+}
+function offRegistryAdditions(file2) {
+  const hosts = new Set(REGISTRY_HOSTS);
+  const deleted = /* @__PURE__ */ new Set();
+  for (const l of file2.deletions) {
+    const value = l.match(RESOLVED_RE)?.[1];
+    if (!value) continue;
+    deleted.add(value);
+    const host = hostOf(value);
+    if (host && !SHARED_HOSTS.has(host)) hosts.add(host);
+  }
+  const indexes = [];
+  file2.additions.forEach((line, index) => {
+    const value = line.match(RESOLVED_RE)?.[1];
+    if (!value || deleted.has(value)) return;
+    const host = hostOf(value);
+    if (host === null || !hosts.has(host)) indexes.push(index);
+  });
+  return indexes;
 }
 var SUBPROJECT_RE = /^Subproject commit [0-9a-f]+$/;
 function gitmodulesAdditionIndex(file2) {
@@ -41751,6 +41867,7 @@ var newDependencyRule = {
   check(artifact, ctx) {
     const severity = getSeverity(ctx.config.rules[RULE_ID6], "ask");
     const findings = [];
+    const lockFindings = [];
     for (const file2 of parseDiff(artifact.content).files) {
       if (isSubmodulePointer(file2)) {
         const index = file2.additions.findIndex((l) => SUBPROJECT_RE.test(l));
@@ -41786,10 +41903,25 @@ var newDependencyRule = {
       }
       const kind = manifestKind(file2.path);
       if (!kind) continue;
+      if (kind === "npm-lock") {
+        for (const index of offRegistryAdditions(file2)) {
+          findings.push({
+            ruleId: RULE_ID6,
+            severity,
+            message: `\u4F9D\u5B58\u30D1\u30C3\u30B1\u30FC\u30B8\u306E\u8FFD\u52A0\u3092\u691C\u51FA\u3057\u307E\u3057\u305F: ${file2.path}(registry \u306E\u5916\u3078\u89E3\u6C7A\u3055\u308C\u308B\u4F9D\u5B58)`,
+            evidence: {
+              location: file2.path,
+              path: file2.path,
+              line: file2.additionLines[index],
+              excerpt: truncateExcerpt(file2.additions[index])
+            }
+          });
+        }
+      }
       const deleted = deletedNames(kind, file2);
       for (const { name, index } of addedNames(kind, file2)) {
         if (deleted.has(name)) continue;
-        findings.push({
+        (kind === "npm-lock" ? lockFindings : findings).push({
           ruleId: RULE_ID6,
           severity,
           message: `\u4F9D\u5B58\u30D1\u30C3\u30B1\u30FC\u30B8\u306E\u8FFD\u52A0\u3092\u691C\u51FA\u3057\u307E\u3057\u305F: ${file2.path}(${name})`,
@@ -41802,7 +41934,7 @@ var newDependencyRule = {
         });
       }
     }
-    return findings;
+    return findings.length > 0 ? [...findings, ...lockFindings] : findings;
   }
 };
 
@@ -41836,7 +41968,8 @@ var protectedPathsRule = {
 
 // src/rules/code/testDeletion.ts
 var RULE_ID8 = "code/test-deletion";
-var SKIP_MARKER_RE = /\b(it|describe|test)\.skip\s*\(|\bx(it|describe)\s*\(|@pytest\.mark\.skip\b|@unittest\.skip|\bt\.Skip(Now|f)?\s*\(|@Disabled\b/;
+var SKIP_MARKER_RE = /\b(it|describe|test)\.skip\s*\(|@pytest\.mark\.skip\b|@unittest\.skip|@Disabled\b/;
+var TEST_ONLY_SKIP_RE = /(?<![.\w$])x(it|describe)\s*\(|\bt\.Skip(Now|f)?\s*\(/;
 var testDeletionRule = {
   id: RULE_ID8,
   appliesTo: ["code"],
@@ -41863,8 +41996,10 @@ var testDeletionRule = {
           evidence: { location: from, path: from }
         });
       }
+      const inTest = isTestPath(file2.path);
       file2.additions.forEach((line, i) => {
-        if (!SKIP_MARKER_RE.test(line)) return;
+        if (!SKIP_MARKER_RE.test(line) && !(inTest && TEST_ONLY_SKIP_RE.test(line)))
+          return;
         findings.push({
           ruleId: RULE_ID8,
           severity,
@@ -41886,7 +42021,112 @@ var testDeletionRule = {
 var RULE_ID9 = "code/unsafe-exec";
 var CHILD_PROCESS_NAMES = ["cp", "childProcess", "child_process"];
 var IMPORT_RE = /(?:import\s+(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)\s+from|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\s*\()\s*["'](?:node:)?child_process["']/;
-var CALL_RE = /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(([^)]*)/g;
+var CALL_RE = /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(/g;
+var NO_SHELL_FUNCTIONS = /* @__PURE__ */ new Set([
+  "execFile",
+  "execFileSync",
+  "spawn",
+  "spawnSync"
+]);
+var SHELL_PROGRAMS = /* @__PURE__ */ new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "ash",
+  "ksh",
+  "csh",
+  "fish",
+  "busybox",
+  "cmd",
+  "powershell",
+  "pwsh"
+]);
+var WRAPPER_PROGRAMS = /* @__PURE__ */ new Set([
+  "env",
+  "sudo",
+  "xargs",
+  "nice",
+  "timeout",
+  "python",
+  "perl",
+  "ruby",
+  "node"
+]);
+var SHELL_NAME_ARG_RE = new RegExp(
+  `["'\`](?:[^"'\`]*[\\/])?(?:${[...SHELL_PROGRAMS].join("|")})(?:\\.exe)?["'\`]`,
+  "i"
+);
+var SAFE_PROGRAMS = /* @__PURE__ */ new Set([
+  "git",
+  "make",
+  "tar",
+  "npm",
+  "pnpm",
+  "yarn",
+  "docker",
+  "kubectl",
+  "cargo",
+  "go",
+  "ls",
+  "cat",
+  "grep",
+  "sed",
+  "rg"
+]);
+var EXEC_FLAG_RE = /["'`](?:-c|\/c|-e|-ec|-enc|-encodedcommand|-co(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)["'`]/i;
+function readCall(line, open2) {
+  const args = [];
+  let depth = 0;
+  let start = open2 + 1;
+  let quote = null;
+  for (let i = open2 + 1; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === "\\") i++;
+      else if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+    else if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) {
+      if (depth === 0) {
+        if (ch === ")") {
+          args.push(line.slice(start, i));
+          return { args, closed: true, text: line.slice(open2 + 1, i) };
+        }
+      } else depth--;
+    } else if (ch === "," && depth === 0) {
+      args.push(line.slice(start, i));
+      start = i + 1;
+    }
+  }
+  args.push(line.slice(start));
+  return { args, closed: false, text: line.slice(open2 + 1) };
+}
+function programName(arg) {
+  const lit = arg.trim().match(/^(["'`])(.*)\1$/);
+  if (!lit) return "";
+  const base = lit[2].slice(lit[2].lastIndexOf("/") + 1);
+  return base.replace(/\.exe$/i, "").toLowerCase().replace(/[\d.]+$/, "");
+}
+function isArgvOnlyCall(call) {
+  const { args } = call;
+  if (!call.closed || args.length < 2 || args.length > 3) return false;
+  const [first, argv, opts] = args.map((a) => a.trim());
+  const program = programName(first);
+  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program)) return false;
+  if (!argv.startsWith("[") || !argv.endsWith("]")) return false;
+  if (WRAPPER_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) {
+    return false;
+  }
+  if (!SAFE_PROGRAMS.has(program) && EXEC_FLAG_RE.test(argv)) return false;
+  if (/\bshell\b/.test(call.text)) return false;
+  if (opts !== void 0) {
+    if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {
+      return false;
+    }
+  }
+  return true;
+}
 var EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/;
 function childProcessCall(line, names) {
   for (const m of line.matchAll(CALL_RE)) {
@@ -41896,7 +42136,9 @@ function childProcessCall(line, names) {
     } else if (!names.has(receiver)) {
       continue;
     }
-    if (EXTERNAL_INPUT_RE.test(m[2])) return true;
+    const call = readCall(line, (m.index ?? 0) + m[0].length - 1);
+    if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue;
+    if (EXTERNAL_INPUT_RE.test(call.text)) return true;
   }
   return false;
 }
