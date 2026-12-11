@@ -101,3 +101,22 @@ describe("unsafeExecRule の引き下げ(所見 A5)", () => {
     expect(findings[0].severity).toBe("info")
   })
 })
+
+describe("引数にシェルを持つ呼び出しと、-c を無害とみなすプログラム(#359)", () => {
+  it.each([
+    `spawn("docker", ["exec", c, "sh", "-c", \`\${x}\`])`,
+    `spawn("kubectl", ["exec", pod, "--", "bash", "-c", \`\${x}\`])`,
+    `spawn("npm", ["exec", "--", "/bin/sh", "-c", \`\${x}\`])`,
+    `spawn("docker", ["run", img, "-c", \`\${x}\`])`
+  ])("%s は ask になる", (line) => {
+    expect(check("src/a.ts", [line])).toHaveLength(1)
+  })
+
+  it.each([
+    `spawn("docker", ["run", \`\${img}\`])`,
+    `execFileSync("git", ["-C", dir, "log", \`\${ref}\`])`,
+    `spawnSync("make", ["-C", \`\${dir}\`])`
+  ])("%s は出ない", (line) => {
+    expect(check("src/a.ts", [line])).toEqual([])
+  })
+})
