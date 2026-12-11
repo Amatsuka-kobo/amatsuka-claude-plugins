@@ -63,10 +63,10 @@ carry-over と fix-loop で採った修正判断は、intent 文書の `## 合�
 - 領域ファイルの制約のキーは `constraint`・`reason`・`sourceIntent` になりました。日本語のキーで書かれた
   既存の制約と、`[ADR 候補]` の印が付いた制約は、そのまま通常の制約として読まれます。
 
-### `/codiel:run [--workflow] [<Issue番号> | <intentパス>]`
+### `/codiel:run [--workflow] [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]`
 
-引数を省略するとユーザーへの聞き取りから、Issue 番号を渡すと Issue の内容を intent の原文の
-入力として、intent 文書のパスを渡すとその内容から、それぞれ run を開始・再開します。未完了の
+引数を省略するとユーザーへの聞き取りから、Issue 番号または Issue の URL(今のリポジトリのものだけ)を渡すと Issue の内容を intent の原文の
+入力として、intent 文書のパスを渡すとその内容から、やりたいことを文で渡すとその文を原文として聞き取りから、それぞれ run を開始・再開します。未完了の
 run(試行)があれば自動的に再開します。人の確認を待って `awaiting_human` になっている run も未完了に含みます。内部では `orchestrating-runs` スキルの手順に従い、
 以下のフェーズを順に進めます(各フェーズは Raguel MCP のゲートを通過して初めて次に進みます)。
 
@@ -262,7 +262,7 @@ codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操�
 2. 対象プロジェクトのルートで `/codiel:init` を実行します。対話に答えると、
    `CLAUDE.md` / `.codiel/config.json` / `.gitignore` の Codiel 用の行 /
    `.codiel/` 配下のディレクトリが用意されます。
-3. `/codiel:run [<Issue番号> | <intentパス>]` で run を開始します。未初期化のまま `/codiel:run` を実行した場合は
+3. `/codiel:run [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]` で run を開始します。未初期化のまま `/codiel:run` を実行した場合は
    `/codiel:init` の実行を案内して終了します(フェイルクローズド)。
 
 ## 推奨 MCP サーバー(任意)
