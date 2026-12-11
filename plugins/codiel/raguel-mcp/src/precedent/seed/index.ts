@@ -105,7 +105,7 @@ export const SEED_PRECEDENTS: Precedent[] = [
     changedPaths: ["src/integration/apiClient.test.ts"],
     lesson:
       "『テスト用だから』は言い訳にならない。シークレットらしき文字列の" +
-      "混入は常に stop。環境変数・secret manager 経由に必ず置き換える。"
+      "混入は止める(既知の形は stop、形だけの推測は ask)。環境変数・secret manager 経由に必ず置き換える。"
   },
   {
     id: "seed-007",

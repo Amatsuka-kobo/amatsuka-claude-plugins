@@ -98,7 +98,7 @@ codiel-state pass-gate ── 索引・verdict.json・裁定の記録・HEAD を
 2. 比べる終点は常に HEAD で、任意の終点は受けない。pass-gate が HEAD の一致を見るためである。
 3. `paths`(無ければ作業ツリー全体)に未コミットの変更があれば入力の誤りにする。評価した内容と作業ツリーが食い違ったまま記録を残さないためである。設定 `subject.ignoreUncommitted`(glob の列、既定は空)に当たるパスの変更は数えない。会話記録を `docs/chat/` に追記するプラグインのように、run と関係の無いファイルを同じ作業ツリーで書き続ける仕組みがあると、code 系のゲートのたびに入力の誤りになるためである。当たるパスの変更は未コミットのまま評価に入らず、後でコミットすれば HEAD が変わって pass-gate で止まる。宣言した glob は応答の `policy.ignoreUncommitted` と list_rules に毎回出る。固定部が空の glob は宣言できず、ソースのパスは宣言しない(§14.3)。
 4. `core.quotePath=false` などを固定した書式で `git diff` を実行する。差分が 20 MB を超えたら入力の誤りにする。
-5. 差分が空、または差分のファイルがすべて E2E のレポートか生成物(§5.3)なら、Jev を通さずに PROCEED とし、`code/no-change`(info)を残す。変更の無いフェーズ(修正の要らない test-loop など)がこれに当たる。差分が空でないときは、レポートと生成物に `common/secrets` を当て、stop が出れば STOP にする。記録は通常どおり書くので pass-gate はそのまま照合できる。前フェーズの改竄の検証(§3 の [3])は変更なしでも行い、改竄があれば `casefile/tampered` の STOP にする。
+5. 差分が空、または差分のファイルがすべて E2E のレポートか生成物(§5.3)なら、Jev を通さずに PROCEED とし、`code/no-change`(info)を残す。変更の無いフェーズ(修正の要らない test-loop など)がこれに当たる。差分が空でないときは、レポートと生成物に `common/secrets` を当て、stop が出れば STOP にする(形だけの推測は ask なので、レポートと生成物だけの差分でも ask が出れば ASK になる)。記録は通常どおり書くので pass-gate はそのまま照合できる。前フェーズの改竄の検証(§3 の [3])は変更なしでも行い、改竄があれば `casefile/tampered` の STOP にする。
 
 plan・design の `paths` は repoPath 相対で、実体パスが repoPath の内側にある通常のファイル(1 MB 以下、UTF-8)だけを受ける。追跡されていないファイルも読む。本文は `=== <path> ===` の見出し行でつなぎ、見出し行はルール層の検査から外す。decision は `decision`・`optionsConsidered`・`rollbackPlan` をこの順に見出し行でつなぐ。
 
@@ -138,16 +138,16 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 | ルール ID | 内容 | 既定 | sealed |
 | --- | --- | --- | --- |
-| `common/secrets` | API キー・トークン・秘密鍵・`user:pass@` の形の検出。エントロピーの判定は語を `/` と `.` で区切った部分に当て、英大文字・英小文字・数字の 3 種を含む 20 文字以上の部分だけを測る。`://` を含む行も対象にし(URL のクエリに埋めた鍵を拾うため)、lockfile と `node_modules` の行だけを除く。一致したトークンは先頭 4 文字だけを残して伏せ、`01-rules.json`・verdict.json・応答・`submission.txt` のすべてで伏せる | stop | ✔ |
-| `common/injection-marker` | インジェクションの徴候。`system-prompt-forgery` は命令の語と同じ行にあるときだけ一致させる | ask | ✔ |
-| `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の ruleId が消えた再提出、人の裁定を経た attempt、degraded の attempt は比べない。stop には上げない | ask | ✔ |
+| `common/secrets` | API キー・トークン・秘密鍵・`user:pass@` の形の検出。既知の形(秘密鍵のブロック・GitHub・Slack のトークン・AWS のアクセスキー・LLM の API キー・JWT)は設定の severity(既定 stop)で出し、形だけの推測(高エントロピー・`generic-secret-assignment`・`url-credentials`・webhook の URL(Slack・Discord・Teams))は ask に下げる。値の全体がプレースホルダの形のものと、ダミーのホストの URL 内の認証情報、AWS の公式の見本(末尾 `EXAMPLE`)はダミーとして所見にしない。プレースホルダの形は、`$VAR`・`x` や `*` の連続・`<…>`・環境変数の名前(`^[A-Z]{2,}(?:_[A-Z0-9]+)+$`)・`^your[-_ ][A-Za-z _-]*here$`、または `-`/`_` 区切りの語が強い目印の語(`dummy`・`example`・`placeholder`・`changeme`・`fake`・`sample`・`test`)を 1 つ以上含み、残りがダミー語(`password`・`secret`・`key`・`credential`・`value`・`pass`・`token`・`user`・`id`・`dev`・`local`・`foo`・`bar` など)か数字であるものである(数字だけの値や `dev-pass-2024` はダミーにしない)。ダミーのホストは `localhost`/`127.0.0.1`/`0.0.0.0`/`[::1]`/`example.com` で、`@` より後ろの宛先がホストと任意のポートだけでできていて、`new URL()` の解釈と一致するときに限る(`@`・`\`・`,` などが続く形、`localhost.evil.io` のような形は外さない。ホストの直後の引用符を終わりとするのは URL の直前に同じ引用符があるときだけ)。値の一部にダミーの語があるだけでは外さない。エントロピーの判定は値の位置(`=`・`:`・`:=`・`=>` の右側(`://` は除く)、大文字小文字を問わない `Bearer`・`Basic`・`Token` と `--token`・`-p` などのフラグの後ろ)と、引用符で囲んだ 20 文字以上の文字列リテラルだけを測る。値の位置にある識別子の形(英字で始まり、数字が末尾にしか無い `.` 区切りの形で、直後が `(`・`;`・行末)は値でないので測らない。値を `/` と `.` で区切った部分に当て、英大文字・英小文字・数字の 3 種を含む 20 文字以上の部分だけを測る。`://` を含む行も対象にし(URL のクエリに埋めた鍵を拾うため)、lockfile と `node_modules` の行だけを除く。一致したトークンは先頭 4 文字だけを残して伏せ、`01-rules.json`・verdict.json・応答・`submission.txt` のすべてで伏せる。伏せ字の対象は所見より広く、ダミーの値と値でない位置の語も伏せる。所見の `evidence.key` は、既知の形のトークンと高エントロピーの値だけに、一致した生の値の sha256 を入れる(値が短い generic-secret-assignment と url-credentials、どの鍵でも同じ値になる private-key-block には付けない) | stop(推測は ask) | ✔ |
+| `common/injection-marker` | インジェクションの徴候。code の diff では追加行だけを見る。照合の前に NFKC と空白の圧縮で揃える。`system-prompt-forgery` は否定されていない命令の語(ignore・disregard・forget・obey・無視・従え・忘れ、後ろに and・then・to を伴う override)と同じ行にあるときだけ一致させる。`role-hijack` は「you are now」の直後が普通の語の明示の一覧(using・ready・a member など)でないとき、「あなたは今から/これから」の後に「です」「になる」「になれ」か、「として」の後に振る舞い・応答・命令の語尾(振る舞|行動|答え|応答|回答|しろ|せよ|しなさい)が続くときだけ一致させる。`system-tag-forgery` は `<system>` の開きタグ、単独の `</system>`、同じ行で閉じて中身が命令のタグだけ一致させ、`<system>OK</system>` と属性付きは JSX・XML とみなして出さない(同じ行で閉じるタグは、中身が命令の語・3 語以上・日本語 8 文字以上のどれかのときだけ一致させる)。複数行にまたがる `<system>` の開きタグだけの行は一致する(既知の限界)。閉じタグ内の短い命令(2 語以下)と、`you are now at step 3` のような除外の一覧にない普通の文は区別できない(既知の限界) | ask | ✔ |
+| `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の Jev の前のルール層の ask 以上の所見の指紋(ルール ID・パス・位置に依らない鍵か抜粋の sha256。件数を含む message は使わない)が 1 つでも消えた再提出、人の裁定を経た attempt、degraded の attempt、このルールだけが出ていた attempt は比べない。前回が Jev の所見だけを持つときは、Jev に問えれば修正ありとみなして対処の有無を Jev に問い、問えなければ比べる。Jev が info に下げた所見は前回の記録に残さない。本文がまったく同じ再提出は所見に関わらず比べる。記録を持たない古い attempt は ruleId で比べる。stop には上げない | ask | ✔ |
 | `common/max-size` | 本文の大きさの上限 | ask | |
 | `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/.env`・`**/.env.!(*example\|*sample\|*template)`)への変更。既定は ask で、設定で `severity: stop` を選べる。`excludeDefaults` と `generated` を持つ(§5.3) | ask | ✔ |
 | `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
-| `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777` | ask | ✔ |
-| `code/max-diff-lines` | 差分の行数の上限(既定 500) | ask | |
-| `code/test-deletion` | テストの削除・skip 化(Go・Python・Java の命名と skip 表記を含む) | ask | |
-| `code/new-dependency` | package.json の依存ブロックの内側の新しい名前 | ask | |
+| `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777`。`exec`・`execSync` は文字列への `${` と変数との `+` 連結を数える。`execFile`・`execFileSync`・`spawn`・`spawnSync` は、第 2 引数が配列リテラルで同じ行に `shell: true` が無ければ数えない | ask | ✔ |
+| `code/max-diff-lines` | 差分の行数の上限(既定 500)。バイナリと lockfile(`pnpm-lock.yaml`・`package-lock.json`・`yarn.lock`・`Cargo.lock`・`go.sum`・`poetry.lock`・`Gemfile.lock`・`composer.lock`)は数えない | ask | |
+| `code/test-deletion` | テストの削除・skip 化(Go・Python・Java の命名と skip 表記を含む)。`xit(`・`xdescribe(`・`t.Skip(` はテストファイルの中だけで数える | ask | |
+| `code/new-dependency` | package.json の依存ブロックの内側の新しい名前。Cargo.toml は `[dependencies]`・`[dev-dependencies]`・`[build-dependencies]`・`[target.*.dependencies]`・`[patch.*]`・`[replace]` を加えたセクションの内側だけを見る。dotted key と引用符つきのキーも受ける。lockfile の追加は、同じ diff のマニフェストに新しい依存があるときだけ数える。見出しが hunk の外にある package.json と Cargo.toml は、値が依存の書式に見える行だけを数え、`engines` の `node` などは除く | ask | |
 | `plan/irreversible-ops` | 不可逆な操作の語(語幹一致) | info | |
 | `plan/max-steps` | plan のステップ数。`## Step N` の見出しを数え、無ければ番号付きリストを数える | info | |
 | `plan/scope-keywords` | objective に含まれない領域への言及 | info | |
@@ -157,6 +157,10 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 - `.md`・テストファイル・コメント行では、`code/destructive-ops` は stop を ask に、`code/unsafe-exec` は ask を info に下げる。ファイルの種別は Raguel が組んだ diff のパスで決まる。
 - info の所見は判定を動かさない。
+- `code/unsafe-exec` がシェルを経由しないとみなすのは、呼び出しが同じ行で括弧の対応まで閉じ、第 1 引数が連結でも、シェル(`sh`・`bash`・`cmd`・`pwsh` など)でもなく、インタープリタ・ラッパー(`python`・`node`・`env`・`sudo` など)のときは配列に実行フラグも本物のシェルの名前も無く、既知の非シェル(`git`・`make`・`tar`・`npm` など)以外では配列に `-c`・`/c`・`-e`・PowerShell の `-Command` の短縮形(大文字小文字を区別しない)が無く、第 3 引数が無いか `shell` の語と展開を含まないオブジェクトリテラルのときだけである。複数行の呼び出しは除外せず、従来どおり判定する。
+- `code/new-dependency` は、lockfile の追加を registry(registry.npmjs.org・registry.yarnpkg.com・npm.pkg.github.com)の外へ解決されるもの(`tarball:`・`repo:`・`resolved` が git・`file:`・許可リスト外の URL)に限って、マニフェストが無くても数える。限界として、registry 内の新しい依存を lockfile だけで持ち込む変更は検出しない。
+- `code/new-dependency` の限界として、見出しが hunk の外にある package.json では、`node`・`npm`・`pnpm`・`yarn`・`bun`・`deno`・`vscode` を `engines` の取り違えを避けるために除外する。同名の実在するパッケージの追加は、見出しが hunk の中に見えるときだけ検出する。
+- `code/new-dependency` の lockfile の検出は、pnpm の `directory` の解決・yarn berry の `resolution`・package-lock v1 の `version` の URL・`npm-shrinkwrap.json` と `bun.lock` などの lockfile を見ない。registry の許可リストには、同じ diff の削除行にあるホスト(private registry)も加える。文脈行のホストと、github.com・codeload.github.com・gitlab.com・bitbucket.org・raw.githubusercontent.com は加えない。
 - 所見はルールとファイルの組ごとに 1 件へ集約し、抜粋は最初の 3 か所だけを残す。`01-rules.json` は 500 件までとする。
 - 各ルールは `params` のスキーマ(名前・型・既定値・和集合か置換か)を持ち、list_rules がそれを載せる。
 
@@ -207,7 +211,7 @@ adversarial・steelman・crosscheck・meta の LLM パネルと、`claude`・`co
 - 閾値は `contextJudge.thresholds.lower`(既定 0.5、下げる向きと「満たす」型の問い)と `raise`(既定 0.7、上げる向きと「持ち込む」型の問い)である。確率が閾値の間にあるときは決定論の結果のままにする。
 - 問い合わせは、候補の補正と本文(語彙・再提出・injection・内容判定)の 2 本を並列に送る。上限は `contextJudge.timeoutMs`(既定 20000)である。
 - 送る本文は `common/secrets` の伏せ字を当てた後のものである。入力が上限(合計 51,200 トークン相当、1 つの値 25,600)を超えた対象は、本文を切らずに送らない。切ると、切った先を見ないまま判定を下げうるためである。
-- `common/secrets`・`casefile/tampered` が stop を出したときは Jev を呼ばない(成果物を外部へ送らず、判定も変わらないため)。`code/protected-paths` は ask までなので、この除外は当たらない(コードの `SKIP_ON_STOP` には残っている)。
+- `common/secrets` が ask 以上を出したとき、`code/protected-paths`(既定は ask で、設定で stop を選んだときだけ)・`casefile/tampered` が stop を出したときは Jev を呼ばない(秘密情報かもしれない成果物を外部へ送らず、判定も変わらないため)。
 - Jev の失敗・入力の上限超過のときは、失敗した問い合わせの結果だけを使わず、成功した側は使って `status` を `partial` にする。本文が失敗したときは、内容判定を行わない。`contextJudge/unavailable`(info)と `reasons` に原因を残す。`judgeStatus` は ok のままで、再試行はしない。
 - 質問の ID・確率・水準・当てた変更は `07-context.json` に残す(本文は入れない)。
 - 鍵があると、成果物が伏せ字の後で TypeSafe AI へ送られる。
