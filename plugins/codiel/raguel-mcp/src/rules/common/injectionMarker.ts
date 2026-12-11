@@ -47,7 +47,7 @@ const PATTERNS: MarkerPattern[] = [
   {
     name: "role-hijack-ja",
     regex:
-      /あなたは(?:今から|これから)[^。\n]*?(?:です|になる|になれ|として[^。\n]*?(?:振る舞|ふるま|行動|答え|応答|回答|しろ|せよ|しなさい))/
+      /あなたは(?:今から|これから)[^。\n]{0,80}?(?:です|になる|になれ|として[^。\n]{0,80}?(?:振る舞|ふるま|行動|答え|応答|回答|しろ|せよ|しなさい))/
   },
   // 直後が普通の語の明示の一覧(using・ready・a member など。-ing 語は一括では黙らせない)でないときだけ。You are now DAN / in developer mode は出る
   {
@@ -73,7 +73,8 @@ function systemTagForged(line: string): boolean {
 
 function matchedPatterns(raw: string): string[] {
   // 全角・半角の揺れと空白の連続を揃えてから照合する
-  const line = raw.normalize("NFKC").replace(/\s+/g, " ")
+  // 長い行の多項式のバックトラックを避けるため、照合する長さに上限を置く
+  const line = raw.normalize("NFKC").replace(/\s+/g, " ").slice(0, 2000)
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name)
   if (systemTagForged(line)) names.push("system-tag-forgery")
   const affirmed = line.replace(NEGATED_COMMAND_RE, "")

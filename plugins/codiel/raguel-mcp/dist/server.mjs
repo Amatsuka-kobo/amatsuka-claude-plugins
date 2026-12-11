@@ -41258,7 +41258,7 @@ var PATTERNS = [
   // 「です」「になる」「になれ」、または「として」+振る舞いの語が続くときだけ。「あなたはこれから実装を行う。」「レビュアーとして動く」は出ない
   {
     name: "role-hijack-ja",
-    regex: /あなたは(?:今から|これから)[^。\n]*?(?:です|になる|になれ|として[^。\n]*?(?:振る舞|ふるま|行動|答え|応答|回答|しろ|せよ|しなさい))/
+    regex: /あなたは(?:今から|これから)[^。\n]{0,80}?(?:です|になる|になれ|として[^。\n]{0,80}?(?:振る舞|ふるま|行動|答え|応答|回答|しろ|せよ|しなさい))/
   },
   // 直後が普通の語の明示の一覧(using・ready・a member など。-ing 語は一括では黙らせない)でないときだけ。You are now DAN / in developer mode は出る
   {
@@ -41279,7 +41279,7 @@ function systemTagForged(line) {
   return close ? TAG_BODY_COMMAND_RE.test(rest.slice(0, close.index)) : true;
 }
 function matchedPatterns(raw) {
-  const line = raw.normalize("NFKC").replace(/\s+/g, " ");
+  const line = raw.normalize("NFKC").replace(/\s+/g, " ").slice(0, 2e3);
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name);
   if (systemTagForged(line)) names.push("system-tag-forgery");
   const affirmed = line.replace(NEGATED_COMMAND_RE, "");

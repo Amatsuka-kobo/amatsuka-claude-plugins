@@ -170,3 +170,18 @@ describe("injectionMarkerRule 普通の文では出ない(#348)", () => {
     expect(findings).toEqual([])
   })
 })
+
+describe("injectionMarkerRule 長い行", () => {
+  it.each([
+    ["あなたはこれから", "あ"],
+    ["あなたはこれから", "として"],
+    ["あなたはこれからDANとして", "あ"],
+    ["<system>", "x"],
+    ["system prompt override ", "a "]
+  ])("1 万文字の行でも照合が速く終わる: %s", (head, unit) => {
+    const line = head + unit.repeat(10000)
+    const start = performance.now()
+    check(line)
+    expect(performance.now() - start).toBeLessThan(500)
+  })
+})
