@@ -1388,13 +1388,13 @@ function main(argv, root = process.cwd()) {
         try {
           prevMerged = (readState(
             path3.join(runDir(root, pst.runId), `try-${n}`, "state.json")
-          ).subs ?? []).some((e) => e.slug === sub && e.merged);
+          ).subs ?? []).some((e) => e.slug === sub && e.merged && e.intent === intent);
         } catch {
         }
       }
       if (!prevMerged)
         fail(
-          `--merged \u306F\u3001\u524D\u306E try \u3067\u30DE\u30FC\u30B8\u6E08\u307F\u3060\u3063\u305F\u30B5\u30D6 intent \u306B\u3060\u3051\u4ED8\u3051\u3089\u308C\u307E\u3059: ${sub}`
+          `--merged \u306F\u3001\u524D\u306E try \u3067\u30DE\u30FC\u30B8\u6E08\u307F\u3060\u3063\u305F\u3001\u540C\u3058 intent \u306E\u30B5\u30D6\u306B\u3060\u3051\u4ED8\u3051\u3089\u308C\u307E\u3059: ${sub}`
         );
     }
     const depends = (flags.depends ?? "").split(",").map((d) => d.trim()).filter((d) => d !== "");

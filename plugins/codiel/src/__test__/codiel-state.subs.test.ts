@@ -193,6 +193,14 @@ test("sub-add --merged は、前の try でマージ済みだったサブにだ�
   run(root, ["stop", "--slug", "demo", "--reason", "x"])
   expect(init(root, "demo", { "base-branch": "main" }).code).toBe(0)
   expect(subAdd(root, "open", ["--merged"]).code).toBe(1)
+  // slug が同じでも、別の intent のサブは、マージ済みにしない
+  const other = subAdd(root, "done", [
+    "--merged",
+    "--intent",
+    "docs/intents/2026-01-01-other.md"
+  ])
+  expect(other.code).toBe(1)
+  expect(other.err).toMatch(/同じ intent のサブ/)
   expect(subAdd(root, "done", ["--merged"]).code).toBe(0)
 })
 
