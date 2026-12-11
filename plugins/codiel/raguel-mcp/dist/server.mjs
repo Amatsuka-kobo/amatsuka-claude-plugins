@@ -41959,7 +41959,9 @@ var SHELL_PROGRAMS = /* @__PURE__ */ new Set([
   "busybox",
   "cmd",
   "powershell",
-  "pwsh",
+  "pwsh"
+]);
+var WRAPPER_PROGRAMS = /* @__PURE__ */ new Set([
   "env",
   "sudo",
   "xargs",
@@ -41970,6 +41972,10 @@ var SHELL_PROGRAMS = /* @__PURE__ */ new Set([
   "ruby",
   "node"
 ]);
+var SHELL_NAME_ARG_RE = new RegExp(
+  `["'\`](?:[^"'\`]*[\\/])?(?:${[...SHELL_PROGRAMS].join("|")})(?:\\.exe)?["'\`]`,
+  "i"
+);
 var SAFE_PROGRAMS = /* @__PURE__ */ new Set([
   "git",
   "make",
@@ -42025,13 +42031,13 @@ function isArgvOnlyCall(call) {
   const { args } = call;
   if (!call.closed || args.length < 2 || args.length > 3) return false;
   const [first, argv, opts] = args.map((a) => a.trim());
-  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(programName(first))) {
-    return false;
-  }
+  const program = programName(first);
+  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program)) return false;
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false;
-  if (!SAFE_PROGRAMS.has(programName(first)) && EXEC_FLAG_RE.test(argv)) {
+  if (WRAPPER_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) {
     return false;
   }
+  if (!SAFE_PROGRAMS.has(program) && EXEC_FLAG_RE.test(argv)) return false;
   if (/\bshell\b/.test(call.text)) return false;
   if (opts !== void 0) {
     if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {
