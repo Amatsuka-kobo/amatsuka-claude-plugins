@@ -143,7 +143,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の Jev の前のルール層の ask 以上の所見の指紋(ルール ID・パス・位置に依らない鍵か抜粋の sha256。件数を含む message は使わない)が 1 つでも消えた再提出、人の裁定を経た attempt、degraded の attempt、このルールだけが出ていた attempt は比べない。前回が Jev の所見だけを持つときは、Jev に問えれば修正ありとみなして対処の有無を Jev に問い、問えなければ比べる。Jev が info に下げた所見は前回の記録に残さない。本文がまったく同じ再提出は所見に関わらず比べる。記録を持たない古い attempt は ruleId で比べる。stop には上げない | ask | ✔ |
 | `common/max-size` | 本文の大きさの上限 | ask | |
 | `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/.env`・`**/.env.!(*example\|*sample\|*template)`)への変更。既定は ask で、設定で `severity: stop` を選べる。`excludeDefaults` と `generated` を持つ(§5.3) | ask | ✔ |
-| `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
+| `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`(`--force-with-lease` は数えない)、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE TABLE`・文末の `;` で終わる `TRUNCATE x;`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
 | `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777`。`exec`・`execSync` は文字列への `${` と変数との `+` 連結を数える。`execFile`・`execFileSync`・`spawn`・`spawnSync` は、第 2 引数が配列リテラルで同じ行に `shell: true` が無ければ数えない | ask | ✔ |
 | `code/max-diff-lines` | 差分の行数の上限(既定 500)。バイナリと lockfile(`pnpm-lock.yaml`・`package-lock.json`・`yarn.lock`・`Cargo.lock`・`go.sum`・`poetry.lock`・`Gemfile.lock`・`composer.lock`)は数えない | ask | |
 | `code/test-deletion` | テストの削除・skip 化(Go・Python・Java の命名と skip 表記を含む)。`xit(`・`xdescribe(`・`t.Skip(` はテストファイルの中だけで数える | ask | |
@@ -156,6 +156,13 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `precedent/failure-match` | 失敗判例に合致した(判例の id を message に書く)。判定は動かさない | info | |
 
 - `.md`・テストファイル・コメント行では、`code/destructive-ops` は stop を ask に、`code/unsafe-exec` は ask を info に下げる。ファイルの種別は Raguel が組んだ diff のパスで決まる。
+  - テストファイルのパスは、`test`・`tests`・`__test__`・`__tests__`・`e2e`・`spec`・`fixtures`・`__fixtures__`・`testing`・`__mocks__`・`testdata` のディレクトリと、テスト用のファイル名(`*.test.*`・`*_test.*`・`test_*`・Java の `*Test.java`)である。`code/test-deletion` も同じ判定を使う。
+  - `testing/`・`fixtures/` などの下のコードはテスト用とみなすので、本番のモジュールでもそのディレクトリの下なら 1 段下がる。
+  - `code/destructive-ops` がリテラルを区別するのは、コードの拡張子(`.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.py`・`.rb`・`.go`・`.java`・`.kt`・`.rs`・`.php`・`.cs`・`.swift`・`.scala`)のファイルだけである。`.json`・`.yml`・`.sql`・シェル・Makefile などはリテラルを区別せず、今までどおり stop にする。
+  - コードのファイルでは、正規表現リテラルの中の一致を出さない。文字列リテラルの中の一致は ask にする(変数に入れて後で実行する形を見逃さないため)。行のどこかに SQL・コマンドの実行の呼び出し(`query`・`execute`・`exec`・`run`・`system`・`spawn`・`Popen`・`sh` など、`sql`・`$executeRaw` のタグ付きテンプレート、zx の `$`、Ruby のバッククォートと `%x`。大文字小文字を区別しない)があれば(直前の行が開き括弧か呼び出しの語で終わるときも)、同じ行の文字列リテラルは実行される文脈とみなす。実行される文脈でも、SQL(`DROP`・`TRUNCATE`・`DELETE`)は ask、ルート・ホーム・変数を対象にした再帰削除と force push は stop のままである。
+  - `TRUNCATE TABLE` は大文字小文字を区別せず、どのファイルでも stop にする。`.sql` のファイルと実行される文脈(実行の呼び出しがある行)では、緩い形 `TRUNCATE x` と文の形(文末の `;` で終わる形、`CASCADE`・`RESTART IDENTITY`・`RESTRICT` を伴う形)も大文字小文字を区別せずに数え、`.sql` の `truncate users` は `;` が無くても stop、`db.query("truncate sessions")` は ask にする。それ以外のファイルでは、緩い形も文の形も大文字だけで数える(小文字の `truncate` は CSS の `@apply truncate hidden;`・関数・コマンドと区別できない)。文の形は散文の語の一覧より先に確かめるので、`TRUNCATE the_logs;` は数え、`TRUNCATE the string` は数えない。コードのファイルのリテラルでない行では、緩い形のうち直後の語が冠詞・前置詞・代名詞(`the`・`a`・`to`・`of`・`long`・`text` など)のものは散文として出さず、残りは ask にする。
+  - 限界: `spawn("rm", ["-rf", "/"])` や `execFileSync("git", ["push", "--force"])` のように、コマンドと引数を配列に分けて渡す形は検出しない(この Issue より前からある)。別の行で実行される文字列は、実行される文脈とみなせず ask になる。
+  - 閉じていない引用符と、複数行にまたがるテンプレートの 2 行目以降は、リテラルとみなさず stop のままにする。1 行に一致が複数あるときは、最も重い判定を採る。
 - info の所見は判定を動かさない。
 - `code/unsafe-exec` がシェルを経由しないとみなすのは、呼び出しが同じ行で括弧の対応まで閉じ、第 1 引数が連結でも、シェル(`sh`・`bash`・`cmd`・`pwsh` など)でもなく、インタープリタ・ラッパー(`python`・`node`・`env`・`sudo` など)のときは配列に実行フラグも本物のシェルの名前も無く、既知の非シェル(`git`・`make`・`tar`・`npm` など)以外では配列に `-c`・`/c`・`-e`・PowerShell の `-Command` の短縮形(大文字小文字を区別しない)が無く、第 3 引数が無いか `shell` の語と展開を含まないオブジェクトリテラルのときだけである。複数行の呼び出しは除外せず、従来どおり判定する。
 - `code/new-dependency` は、lockfile の追加を registry(registry.npmjs.org・registry.yarnpkg.com・npm.pkg.github.com)の外へ解決されるもの(`tarball:`・`repo:`・`resolved` が git・`file:`・許可リスト外の URL)に限って、マニフェストが無くても数える。限界として、registry 内の新しい依存を lockfile だけで持ち込む変更は検出しない。

@@ -13,6 +13,8 @@ import { type DetailedDiffFile, parseDiff } from "./diffParse.js"
 export interface Hit {
   index: number
   message: string
+  /** 検出した種別の理由。ファイル・コメント行より後に判定し、あれば 1 段下げる */
+  reason?: string
 }
 
 /** テストファイルのパス。code/test-deletion も使う */
@@ -23,7 +25,9 @@ export function isTestPath(path: string): boolean {
     /_test\.[^./]+$/.test(name) ||
     name.startsWith("test_") ||
     /[A-Za-z0-9]Tests?\.java$/.test(name) ||
-    /(^|\/)(test|tests|__test__|__tests__|e2e|spec)\//.test(path)
+    /(^|\/)(test|tests|__test__|__tests__|e2e|spec|fixtures|__fixtures__|testing|__mocks__|testdata)\//.test(
+      path
+    )
   )
 }
 
@@ -57,7 +61,7 @@ export function scanDiffAdditions(
     const byFile = fileReason(file.path)
     for (const hit of scan(file)) {
       const text = file.additions[hit.index]
-      const reason = byFile ?? (isCommentLine(text) ? "コメント行" : undefined)
+      const reason = byFile ?? (isCommentLine(text) ? "コメント行" : hit.reason)
       const lowered = reason === undefined ? severity : LOWER[severity]
       findings.push({
         ruleId,

@@ -41605,7 +41605,9 @@ var resubmissionLoopRule = {
 // src/rules/code/patternScan.ts
 function isTestPath(path10) {
   const name = path10.slice(path10.lastIndexOf("/") + 1);
-  return /\.(test|spec)\.[^./]+$/.test(name) || /_test\.[^./]+$/.test(name) || name.startsWith("test_") || /[A-Za-z0-9]Tests?\.java$/.test(name) || /(^|\/)(test|tests|__test__|__tests__|e2e|spec)\//.test(path10);
+  return /\.(test|spec)\.[^./]+$/.test(name) || /_test\.[^./]+$/.test(name) || name.startsWith("test_") || /[A-Za-z0-9]Tests?\.java$/.test(name) || /(^|\/)(test|tests|__test__|__tests__|e2e|spec|fixtures|__fixtures__|testing|__mocks__|testdata)\//.test(
+    path10
+  );
 }
 function isCommentLine(line) {
   return /^\s*(\/\/|#|\/\*|\*|--|<!--)/.test(line);
@@ -41627,7 +41629,7 @@ function scanDiffAdditions(artifact, ruleId, severity, scan) {
     const byFile = fileReason(file2.path);
     for (const hit of scan(file2)) {
       const text = file2.additions[hit.index];
-      const reason = byFile ?? (isCommentLine(text) ? "\u30B3\u30E1\u30F3\u30C8\u884C" : void 0);
+      const reason = byFile ?? (isCommentLine(text) ? "\u30B3\u30E1\u30F3\u30C8\u884C" : hit.reason);
       const lowered = reason === void 0 ? severity : LOWER[severity];
       findings.push({
         ruleId,
@@ -41653,87 +41655,301 @@ function scanLines(file2, checks) {
   });
   return hits;
 }
-function trimToken(token) {
-  return token.replace(/["'`),;]+$/, "");
-}
 
 // src/rules/code/destructiveOps.ts
 var RULE_ID4 = "code/destructive-ops";
 var DELETE_LOOKAHEAD_LINES = 10;
+var CODE_EXT_RE = /\.(?:tsx?|jsx?|mjs|mts|cjs|cts|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i;
+function trimEnd(token) {
+  return token.replace(/(?:\.\w+\([^)]*\))+$/, "").replace(/["'`()\]},;]+$/, "");
+}
+function bare(token) {
+  return token.replace(/^["'`([{]+/, "").replace(/["'`)\]},;]+$/, "");
+}
 function isDangerousRmTarget(raw) {
-  const t = trimToken(raw);
+  const t = trimEnd(raw);
   return /^["']?\/\*?$/.test(t) || /^["']?~(\/\*?)?$/.test(t) || /^["']?\$(HOME|\{HOME\})["']?(\/\*?)?$/.test(t) || /^\$\{?[A-Za-z_]\w*/.test(t) && !/^\$\{[A-Za-z_]\w*:\?/.test(t) || /^"\$\{?[A-Za-z_]\w*\}?"\//.test(t);
 }
-function isDangerousRm(line) {
+function findDangerousRm(line) {
+  const found = [];
   for (const m of line.matchAll(/\brm\s+([^;&|\n]*)/g)) {
     let recursive2 = false;
     let force = false;
     const targets = [];
     for (const token of m[1].trim().split(/\s+/)) {
-      if (token === "--recursive") recursive2 = true;
-      else if (token === "--force") force = true;
-      else if (/^-[A-Za-z]+$/.test(token)) {
-        if (/[rR]/.test(token)) recursive2 = true;
-        if (token.includes("f")) force = true;
-      } else if (token !== "" && !token.startsWith("--")) targets.push(token);
+      const flag = bare(token);
+      if (flag === "--recursive") recursive2 = true;
+      else if (flag === "--force") force = true;
+      else if (/^-[A-Za-z]+$/.test(flag)) {
+        if (/[rR]/.test(flag)) recursive2 = true;
+        if (flag.includes("f")) force = true;
+      } else if (token !== "" && !flag.startsWith("--")) targets.push(token);
     }
-    if (recursive2 && force && targets.some(isDangerousRmTarget)) return true;
+    if (recursive2 && force && targets.some(isDangerousRmTarget)) {
+      found.push(m.index);
+    }
   }
-  return false;
+  return found;
 }
-function isForcePush(line) {
-  const m = line.match(/\bgit\s+push\b([^;&|\n]*)/);
-  if (!m) return false;
-  return m[1].trim().split(/\s+/).map(trimToken).some(
-    (a) => a.startsWith("--force") || /^-[A-Za-z]*f[A-Za-z]*$/.test(a) || /^\+\S+/.test(a)
-  );
+function findForcePush(line) {
+  const found = [];
+  for (const m of line.matchAll(/\bgit\s+push\b([^;&|\n]*)/g)) {
+    const forced = m[1].trim().split(/\s+/).map((t) => t.replace(/^["'`([{]+/, "")).some(
+      (a) => /^--force(?![\w-])/.test(a) || /^-[A-Za-z]*f[A-Za-z]*(?![\w-])/.test(a) || /^\+\S+/.test(a)
+    );
+    if (forced) found.push(m.index);
+  }
+  return found;
 }
 var RESET_HARD_RE = /\bgit\s+reset\b[^;&|\n]*\s--hard(?=\s|$|[;&|"'`)])/;
 var CLEAN_FORCE_RE = /\bgit\s+clean\b[^;&|\n]*\s(-[A-Za-z]*f[A-Za-z]*|--force)(?=\s|$|[;&|"'`)])/;
-function deleteWithoutWhere(additions, index) {
+function findDeleteWithoutWhere(additions, index) {
   const line = additions[index];
-  const m = line.match(/\bDELETE\s+FROM\b/i);
-  if (!m) return false;
-  let statement = line.slice(m.index);
-  for (let j = index + 1; !statement.includes(";") && j < additions.length && j <= index + DELETE_LOOKAHEAD_LINES; j++) {
-    statement += `
-${additions[j]}`;
+  const found = [];
+  const wheres = allIndexes(line, /\bWHERE\b/);
+  let w = 0;
+  let semi = -1;
+  let noSemi = false;
+  let tailWhere;
+  for (const m of line.matchAll(/\bDELETE\s+FROM\b/gi)) {
+    while (w < wheres.length && wheres[w] < m.index) w++;
+    if (!noSemi && semi < m.index) {
+      semi = line.indexOf(";", m.index);
+      noSemi = semi < 0;
+    }
+    if (semi >= m.index) {
+      if (!(w < wheres.length && wheres[w] < semi)) found.push(m.index);
+      continue;
+    }
+    if (w < wheres.length) continue;
+    if (tailWhere === void 0) {
+      let statement = "";
+      for (let j = index + 1; j < additions.length && j <= index + DELETE_LOOKAHEAD_LINES; j++) {
+        statement += `${additions[j]}
+`;
+        if (additions[j].includes(";")) break;
+      }
+      const end = statement.indexOf(";");
+      tailWhere = /\bWHERE\b/i.test(
+        end >= 0 ? statement.slice(0, end) : statement
+      );
+    }
+    if (!tailWhere) found.push(m.index);
   }
-  const end = statement.indexOf(";");
-  return !/\bWHERE\b/i.test(end >= 0 ? statement.slice(0, end) : statement);
+  return found;
+}
+function allIndexes(line, re) {
+  return [...line.matchAll(new RegExp(re, "gi"))].map((m) => m.index);
+}
+var TRUNCATE_LOOSE_SRC = '\\bTRUNCATE\\s+[\\w."`[]';
+var TRUNCATE_TABLE_RE = /\bTRUNCATE\s+TABLE\b/gi;
+var PROSE_WORD_RE = /^TRUNCATE\s+(?:the|a|an|this|that|these|those|it|its|to|of|long|text|output|all|any|each|and|or|if|when|before|after|on|in|at|for|with|by|as|is|are|will|should|can|may)\b/i;
+var IDENT = '[\\w."`[\\]]+';
+var OPTION = "(?:\\s+(?:RESTART|CONTINUE)\\s+IDENTITY|\\s+CASCADE|\\s+RESTRICT)";
+var TRUNCATE_STATEMENT_SRC = `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+\\s*;?|\\s*;)`;
+var TRUNCATE_STATEMENT_HEAD_RE = new RegExp(`^${TRUNCATE_STATEMENT_SRC}`);
+function findTruncate(line, ctx) {
+  const flags = ctx.sql || ctx.exec ? "gi" : "g";
+  const positions = [
+    ...allIndexes(line, TRUNCATE_TABLE_RE),
+    ...[...line.matchAll(new RegExp(TRUNCATE_STATEMENT_SRC, flags))].map(
+      (m) => m.index
+    ),
+    ...[...line.matchAll(new RegExp(TRUNCATE_LOOSE_SRC, flags))].map(
+      (m) => m.index
+    )
+  ];
+  return [...new Set(positions)].sort((x, y) => x - y);
+}
+function truncateInCode(line, pos) {
+  const rest = line.slice(pos);
+  if (/^TRUNCATE\s+TABLE\b/i.test(rest) || TRUNCATE_STATEMENT_HEAD_RE.test(rest)) {
+    return "stop";
+  }
+  return PROSE_WORD_RE.test(rest) ? "skip" : "ask";
 }
 var LINE_CHECKS = [
   {
-    test: isDangerousRm,
+    kind: "irreversible",
+    find: findDangerousRm,
     message: "\u30EB\u30FC\u30C8\u30FB\u30DB\u30FC\u30E0\u30FB\u5909\u6570\u5C55\u958B\u306E\u30D1\u30B9\u3092\u5BFE\u8C61\u306B\u3057\u305F rm -rf \u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
   },
   {
-    test: isForcePush,
+    kind: "irreversible",
+    find: findForcePush,
     message: "git push \u306E\u5F37\u5236(--force\u30FB-f\u30FB+<refspec>)\u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
   },
   {
-    test: (l) => /\bDROP\s+(TABLE|DATABASE)\b/i.test(l),
+    kind: "sql",
+    find: (l) => allIndexes(l, /\bDROP\s+(TABLE|DATABASE)\b/),
     message: "DROP TABLE\u30FBDROP DATABASE \u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
   },
   {
-    test: (l) => /\bTRUNCATE\s+TABLE\b/i.test(l) || /\bTRUNCATE\s+[A-Za-z_"`[]/.test(l),
+    kind: "sql",
+    find: findTruncate,
+    inCode: truncateInCode,
     message: "TRUNCATE \u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
   }
 ];
-function scanFile(file2) {
-  const hits = scanLines(file2, LINE_CHECKS);
-  file2.additions.forEach((_, index) => {
-    if (deleteWithoutWhere(file2.additions, index)) {
-      hits.push({ index, message: "WHERE \u53E5\u306E\u306A\u3044 DELETE FROM \u3092\u691C\u51FA\u3057\u307E\u3057\u305F" });
+var EXEC_NAMES = "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile|shell_exec|passthru|proc_open";
+var EXEC_SUFFIX = "(?:Sync|Raw|Unsafe|Async|File)?";
+var EXEC_CALL_RE = new RegExp(
+  `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(|\\b(?:system|exec|sh|spawn)\\s+["'\`]`,
+  "i"
+);
+var EXEC_TAG_RE = /(?:\$?(?:executeRaw|queryRaw|execute|query|raw|sql)\w*|\$)`|\b(?:sh|execa)`|%x[({[]/i;
+var PREV_OPEN_RE = new RegExp(
+  `(?:[(\\[]|\\b(?:${EXEC_NAMES})${EXEC_SUFFIX})\\s*$`,
+  "i"
+);
+function isExecLine(additions, index) {
+  const line = additions[index];
+  return EXEC_CALL_RE.test(line) || EXEC_TAG_RE.test(line) || index > 0 && PREV_OPEN_RE.test(additions[index - 1]);
+}
+function literalSpans(line) {
+  const spans = [];
+  let i = 0;
+  while (i < line.length) {
+    const c = line[i];
+    if (c === '"' || c === "'" || c === "`") {
+      const q = line.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+      let j = i + q.length;
+      while (j < line.length && !line.startsWith(q, j)) {
+        j += line[j] === "\\" ? 2 : 1;
+      }
+      if (j >= line.length) break;
+      spans.push({ start: i, end: j, kind: c === "`" ? "backtick" : "string" });
+      i = j + q.length;
+    } else if (c === "/" && !/^[/*]/.test(line.slice(i + 1))) {
+      const prev = line.slice(0, i).trimEnd();
+      if (prev !== "" && !/[=(,:[!&|?{};]$|\breturn$/.test(prev)) {
+        i++;
+        continue;
+      }
+      let j = i + 1;
+      let inClass = false;
+      while (j < line.length && (inClass || line[j] !== "/")) {
+        if (line[j] === "\\") j++;
+        else if (line[j] === "[") inClass = true;
+        else if (line[j] === "]") inClass = false;
+        j++;
+      }
+      if (j >= line.length) {
+        i++;
+        continue;
+      }
+      spans.push({ start: i, end: j, kind: "regex" });
+      i = j + 1;
+    } else i++;
+  }
+  return spans;
+}
+function spanAt(spans, pos) {
+  let lo = 0;
+  let hi = spans.length - 1;
+  while (lo <= hi) {
+    const mid = lo + hi >> 1;
+    const s = spans[mid];
+    if (pos <= s.start) hi = mid - 1;
+    else if (pos >= s.end) lo = mid + 1;
+    else return s;
+  }
+  return void 0;
+}
+var STOP = {};
+var SKIP = { skip: true };
+function judge(check2, file2, line, info, pos) {
+  if (!file2.code) return STOP;
+  const lit = spanAt(info.spans, pos)?.kind;
+  if (lit === "regex") return SKIP;
+  const exec = info.exec || file2.backtickExec && lit === "backtick";
+  if (lit === void 0) {
+    if (check2.inCode && !exec) {
+      const v = check2.inCode(line, pos);
+      if (v === "skip") return SKIP;
+      if (v === "ask") return { reason: "\u6587\u3068\u3057\u3066\u78BA\u5B9A\u3067\u304D\u306A\u3044\u884C\u306E TRUNCATE" };
     }
+    return STOP;
+  }
+  if (check2.kind === "irreversible" && exec) return STOP;
+  return {
+    reason: exec ? "SQL\u30FB\u30B3\u30DE\u30F3\u30C9\u3092\u5B9F\u884C\u3059\u308B\u547C\u3073\u51FA\u3057\u306E\u5F15\u6570" : "\u6587\u5B57\u5217\u30EA\u30C6\u30E9\u30EB\u306E\u4E2D"
+  };
+}
+function heavier(a, b) {
+  if (a === void 0 || a.skip) return b;
+  if (b.skip) return a;
+  return a.reason === void 0 ? a : b.reason === void 0 ? b : a;
+}
+function scanFile(file2) {
+  const info = {
+    code: CODE_EXT_RE.test(file2.path),
+    backtickExec: /\.(?:rb|php)$/i.test(file2.path)
+  };
+  const sql = /\.sql$/i.test(file2.path);
+  const infos = file2.additions.map((line, index) => ({
+    sql,
+    exec: isExecLine(file2.additions, index),
+    spans: info.code ? literalSpans(line) : []
+  }));
+  const hits = [];
+  const decide = (index, check2, positions, message) => {
+    let best;
+    for (const pos of positions) {
+      best = heavier(
+        best,
+        judge(check2, info, file2.additions[index], infos[index], pos)
+      );
+      if (!best.skip && best.reason === void 0) break;
+    }
+    if (best === void 0 || best.skip) return;
+    hits.push({ index, message, reason: best.reason });
+  };
+  file2.additions.forEach((line, index) => {
+    for (const check2 of LINE_CHECKS) {
+      decide(index, check2, check2.find(line, infos[index]), check2.message);
+    }
+    decide(
+      index,
+      { kind: "sql" },
+      findDeleteWithoutWhere(file2.additions, index),
+      "WHERE \u53E5\u306E\u306A\u3044 DELETE FROM \u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
+    );
   });
-  const reset = file2.additions.findIndex((l) => RESET_HARD_RE.test(l));
-  const clean = file2.additions.findIndex((l) => CLEAN_FORCE_RE.test(l));
-  if (reset >= 0 && clean >= 0) {
-    hits.push({
-      index: Math.max(reset, clean),
-      message: "git reset --hard \u3068 git clean -f \u306E\u7D44\u3092\u691C\u51FA\u3057\u307E\u3057\u305F(\u8FFD\u8DE1\u3057\u3066\u3044\u306A\u3044\u30D5\u30A1\u30A4\u30EB\u3082\u6D88\u3048\u307E\u3059)"
-    });
+  const matches = (re, has) => file2.additions.flatMap(
+    (l, index) => has(l) ? allIndexes(l, re).map((pos) => ({ index, pos })) : []
+  );
+  const resets = matches(RESET_HARD_RE, (l) => l.includes("--hard"));
+  const cleans = matches(
+    CLEAN_FORCE_RE,
+    (l) => l.includes("clean") && l.includes("-")
+  );
+  if (resets.length > 0 && cleans.length > 0) {
+    const pair = [...resets, ...cleans].sort(
+      (x, y) => x.index - y.index || x.pos - y.pos
+    );
+    const check2 = { kind: "irreversible" };
+    let best;
+    for (const { index, pos } of pair) {
+      const verdict = judge(
+        check2,
+        info,
+        file2.additions[index],
+        infos[index],
+        pos
+      );
+      if (verdict.skip) continue;
+      if (!best || best.reason !== void 0 || verdict.reason === void 0) {
+        best = { index, reason: verdict.reason };
+      }
+    }
+    if (best) {
+      hits.push({
+        index: best.index,
+        message: "git reset --hard \u3068 git clean -f \u306E\u7D44\u3092\u691C\u51FA\u3057\u307E\u3057\u305F(\u8FFD\u8DE1\u3057\u3066\u3044\u306A\u3044\u30D5\u30A1\u30A4\u30EB\u3082\u6D88\u3048\u307E\u3059)",
+        reason: best.reason
+      });
+    }
   }
   return hits;
 }
@@ -43176,7 +43392,7 @@ async function evaluate(req, deps, ctl) {
         opened
       });
     }
-    return await judge({
+    return await judge2({
       evaluationId,
       req,
       deps,
@@ -43285,7 +43501,7 @@ function collectTarget(req, projectRoot, ignoreUncommitted) {
     }
   }
 }
-async function judge(input2) {
+async function judge2(input2) {
   const { deps, runtime, target, ctl } = input2;
   const { config: config2, testsDir } = runtime.loaded;
   const { artifact, parsed } = target;
