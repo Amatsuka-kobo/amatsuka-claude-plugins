@@ -170,8 +170,8 @@
                ▶ `codiel-state finalize`
 ```
 
-- `GATED`(Raguel ゲート必須)は intent / design / test-spec / dev-plan / test-code / implement /
-  test-loop / intent-sync / fix-loop の 9 フェーズである。discuss・pr・review・triage・
+- `GATED`(Raguel ゲート必須)は intent / carry-over / workflow / design / test-spec / dev-plan / test-code /
+  implement / test-loop / intent-sync / fix-loop の 11 フェーズである。discuss・pr・review・triage・
   finalize は `complete-phase` で進む(Raguel ゲートなし)。
 - フェーズの途中でユーザーに確認するとき(Raguel の判定とは別)は
   `codiel-state mark-ask <phase> --slug <slug> --kind confirm` で run を `awaiting_human`
@@ -332,7 +332,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 - **state.json は AI が直接書けない**。フェーズ遷移は同梱スクリプト `codiel-state`(Bash 経由で実行)
   だけが行い、スクリプトが遷移の正当性を機械的に検証する:
   - ゲート必須フェーズは Raguel の `evaluationId` + `verdict: PROCEED`(または人の裁定つき ASK/STOP)なしに `passed` にできない
-  - フェーズ順序のスキップ不可(intent → carry-over → discuss → design → … の順序を強制)
+  - フェーズ順序のスキップ不可(intent → carry-over → discuss → workflow → design → … の順序を強制)
   - 試行カウンタはインクリメントのみ(リセット不可)
 - **並列実装・test-code・test-loop のステップ**は `step-add --kind step|test-code|test-loop` で登録し、
   `reviewing` へ進むときは単位の報告(`--report`)を、`merged` へ進むときはタスクレビューの結果
@@ -1197,8 +1197,8 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 ### hook がサブの文脈で確かめること
 
 - 書き込みは、パスからサブを見分け、そのサブの state でフェーズとドメインの規則を当てる。進行中でないサブと、フェーズを始める前のサブの worktree への書き込みは、確認にする。
-- 親が `workflow` フェーズの間、push と PR の操作を含む行を、決まった形に限る。受ける形は、先頭の `cd <絶対パス> &&`、`git [-C <dir>] push`、gh の起動、決まったフィルタへのパイプである。外れた行は確認にする。
-- サブの push は、origin へ、そのサブのブランチだけを送る形に限る。`gh pr create` と `gh pr edit` の `--base` は、親ブランチに限る。
+- 親が `workflow` フェーズの間、push と PR の操作を含む行を、決まった形に限る。受ける形は、先頭の `cd <絶対パス> &&`、`git [-C <dir>] push`、gh の起動、決まったフィルタへのパイプ、`echo` である。外れた行は確認にする。
+- サブの push は、origin へ、そのサブのブランチだけを送る形に限る。`gh pr create` と `gh pr edit` の `--base` は、親ブランチに限る。外れた push と PR の操作は拒否する。
 - Workflow の待ちが残る間は、メインの作業ツリーの `.codiel/` の外への書き込みを確認にする。
 
 ### 採らなかった案
