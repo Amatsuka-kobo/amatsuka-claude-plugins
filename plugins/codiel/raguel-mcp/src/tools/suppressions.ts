@@ -42,6 +42,9 @@ export const repairSuppressionsInput = z.strictObject({
     )
 })
 
+/** 一覧で返す署名の無い行の長さの上限。置き場に書ける人の長い行や指示文をそのまま返さない */
+const UNSIGNED_RAW_MAX = 500
+
 const TAMPERED_WARNING =
   "抑止の記録の鎖が切れているので、抑止は使われない。記録を確かめ、repair_suppressions で鎖を作り直す"
 
@@ -73,7 +76,9 @@ export function handleListSuppressions(
   const log1 = readSuppressionLog(store.projectDir)
   const { tampered, breaks } = log1
   const unsignedRows = log1.rows.flatMap((r) =>
-    r.status === "unsigned" ? [{ line: r.line, raw: r.raw }] : []
+    r.status === "unsigned"
+      ? [{ line: r.line, raw: r.raw.slice(0, UNSIGNED_RAW_MAX) }]
+      : []
   )
   const suppressions = listFromLog(log1, args.includeRetired ?? false).map(
     (s) => {

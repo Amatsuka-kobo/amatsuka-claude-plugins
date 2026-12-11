@@ -287,11 +287,28 @@ describe("作り直し(#393 の再レビュー)", () => {
     })
   })
 
+  it("ロックが参照先の無い symlink でも、待ちの上限で止まる", () => {
+    const dir = tmp()
+    fs.mkdirSync(dir, { recursive: true })
+    fs.symlinkSync(path.join(dir, "nowhere"), `${file(dir)}.lock`)
+    const t = performance.now()
+    expect(() =>
+      appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    ).toThrow(/ロックを取れない/)
+    expect(performance.now() - t).toBeLessThan(10_000)
+  }, 15_000)
+
+  it("他のプロセスのロックは、自分の処理の後に消さない", () => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    expect(fs.existsSync(`${file(dir)}.lock`)).toBe(false)
+  })
+
   it("ロックが残っていても、古ければ外して書ける", () => {
     const dir = tmp()
     const lock = `${file(dir)}.lock`
     fs.writeFileSync(lock, "")
-    const old = new Date(Date.now() - 60_000)
+    const old = new Date(Date.now() - 120_000)
     fs.utimesSync(lock, old, old)
     expect(
       appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1").count

@@ -38822,7 +38822,7 @@ function normalizeForHash(value) {
 }
 
 // src/core/pipeline.ts
-import { randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 import fs8 from "node:fs";
 import path9 from "node:path";
 
@@ -39437,6 +39437,7 @@ var CaseStore = class {
 };
 
 // src/casefile/suppressions.ts
+import { randomUUID } from "node:crypto";
 import fs4 from "node:fs";
 import path4 from "node:path";
 var SUPPRESSIONS_FILE = "suppressions.jsonl";
@@ -39537,37 +39538,47 @@ function chainLines(entries, head) {
     return line;
   });
 }
-var LOCK_STALE_MS = 1e4;
+var LOCK_STALE_MS = 6e4;
 var LOCK_WAIT_MS = 5e3;
 function withLock(projectDir, fn) {
   fs4.mkdirSync(projectDir, { recursive: true });
   const lock = path4.join(projectDir, `${SUPPRESSIONS_FILE}.lock`);
+  const token = `${process.pid}-${randomUUID()}`;
   const deadline = Date.now() + LOCK_WAIT_MS;
-  let fd;
-  while (fd === void 0) {
+  for (; ; ) {
     try {
-      fd = fs4.openSync(lock, "wx");
+      fs4.writeFileSync(lock, token, { flag: "wx" });
+      break;
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
-      try {
-        if (Date.now() - fs4.statSync(lock).mtimeMs > LOCK_STALE_MS) {
-          fs4.rmSync(lock, { force: true });
-          continue;
-        }
-      } catch {
-        continue;
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`${lock} \u306E\u30ED\u30C3\u30AF\u3092\u53D6\u308C\u306A\u3044`);
-      }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
+    let stale = false;
+    try {
+      stale = Date.now() - fs4.lstatSync(lock).mtimeMs > LOCK_STALE_MS;
+    } catch (err) {
+      if (err.code !== "ENOENT") throw err;
+    }
+    if (stale) {
+      const aside = `${lock}.stale-${token}`;
+      try {
+        fs4.renameSync(lock, aside);
+        fs4.rmSync(aside, { force: true });
+      } catch {
+      }
+      continue;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`${lock} \u306E\u30ED\u30C3\u30AF\u3092\u53D6\u308C\u306A\u3044`);
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   }
   try {
     return fn();
   } finally {
-    fs4.closeSync(fd);
-    fs4.rmSync(lock, { force: true });
+    try {
+      if (fs4.readFileSync(lock, "utf-8") === token) fs4.rmSync(lock);
+    } catch {
+    }
   }
 }
 function appendEntries(projectDir, entries, current) {
@@ -39586,6 +39597,7 @@ function suppressibleRecords(records) {
   );
 }
 function appendSuppressions(projectDir, records, evaluationId) {
+  if (records.length === 0) return { count: 0, tampered: false };
   return withLock(
     projectDir,
     () => appendSuppressionsLocked(projectDir, records, evaluationId)
@@ -43685,7 +43697,7 @@ async function evaluate(req, deps, ctl) {
       `phase ${req.phase} \u306F ${req.tool} \u3067\u8A55\u4FA1\u3057\u306A\u3044(\u3053\u306E\u30D5\u30A7\u30FC\u30BA\u306E\u30C4\u30FC\u30EB\u306F ${entry?.tool ?? "\u7121\u3044"})`
     );
   }
-  const evaluationId = randomUUID();
+  const evaluationId = randomUUID2();
   const rt = deps.runtime();
   const opened = {};
   let target;
@@ -44798,14 +44810,20 @@ function handleRecordOutcome(args, deps) {
     const records = rules ? parseAskFindingRecords(
       JSON.parse(rules).askFindings
     ) : null;
-    const written = appendSuppressions(
-      store.projectDir,
-      suppressibleRecords(records ?? []),
-      args.evaluationId
-    );
-    suppressed = written.count;
-    if (written.tampered) {
-      warning = "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u306E\u3067\u3001\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u306F\u4F7F\u308F\u308C\u306A\u3044\u3002\u8A18\u9332\u3092\u78BA\u304B\u3081\u3001repair_suppressions \u3067\u9396\u3092\u4F5C\u308A\u76F4\u3059";
+    try {
+      const written = appendSuppressions(
+        store.projectDir,
+        suppressibleRecords(records ?? []),
+        args.evaluationId
+      );
+      suppressed = written.count;
+      if (written.tampered) {
+        warning = "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u306E\u3067\u3001\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u306F\u4F7F\u308F\u308C\u306A\u3044\u3002\u8A18\u9332\u3092\u78BA\u304B\u3081\u3001repair_suppressions \u3067\u9396\u3092\u4F5C\u308A\u76F4\u3059";
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      log.error("\u6291\u6B62\u3092\u66F8\u304D\u5199\u305B\u306A\u304B\u3063\u305F", { message });
+      warning = `\u88C1\u5B9A\u306F\u8A18\u9332\u3057\u305F\u304C\u3001\u6291\u6B62\u3092\u66F8\u304D\u5199\u305B\u306A\u304B\u3063\u305F(${message})\u3002\u540C\u3058\u88C1\u5B9A\u306F\u518D\u8A18\u9332\u3067\u304D\u306A\u3044\u306E\u3067\u3001\u6291\u6B62\u304C\u8981\u308B\u306A\u3089\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u88C1\u5B9A\u3059\u308B`;
     }
   }
   log.info("\u88C1\u5B9A\u3092\u8A18\u9332\u3057\u305F", {
@@ -44891,6 +44909,7 @@ var repairSuppressionsInput = external_exports.strictObject({
     "\u7F72\u540D\u306E\u7121\u3044\u6291\u6B62\u306E\u884C(\u9396\u306E\u5F62\u306B\u306A\u308B\u524D\u306E\u8A18\u9332\u3084\u624B\u3067\u8DB3\u3057\u305F\u884C)\u3082\u53D6\u308A\u8FBC\u3080\u304B\u3002\u4EBA\u304C\u8A18\u9332\u3092\u78BA\u304B\u3081\u3066\u304B\u3089 true \u306B\u3059\u308B"
   )
 });
+var UNSIGNED_RAW_MAX = 500;
 var TAMPERED_WARNING = "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u306E\u3067\u3001\u6291\u6B62\u306F\u4F7F\u308F\u308C\u306A\u3044\u3002\u8A18\u9332\u3092\u78BA\u304B\u3081\u3001repair_suppressions \u3067\u9396\u3092\u4F5C\u308A\u76F4\u3059";
 function storeOf(deps) {
   const rt = deps.runtime();
@@ -44903,7 +44922,7 @@ function handleListSuppressions(args, deps) {
   const log1 = readSuppressionLog(store.projectDir);
   const { tampered, breaks } = log1;
   const unsignedRows = log1.rows.flatMap(
-    (r) => r.status === "unsigned" ? [{ line: r.line, raw: r.raw }] : []
+    (r) => r.status === "unsigned" ? [{ line: r.line, raw: r.raw.slice(0, UNSIGNED_RAW_MAX) }] : []
   );
   const suppressions = listFromLog(log1, args.includeRetired ?? false).map(
     (s) => {

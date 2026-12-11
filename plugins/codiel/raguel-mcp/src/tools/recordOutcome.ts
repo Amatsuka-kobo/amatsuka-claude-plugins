@@ -217,15 +217,22 @@ export function handleRecordOutcome(
           (JSON.parse(rules) as { askFindings?: unknown }).askFindings
         )
       : null
-    const written = appendSuppressions(
-      store.projectDir,
-      suppressibleRecords(records ?? []),
-      args.evaluationId
-    )
-    suppressed = written.count
-    if (written.tampered) {
-      warning =
-        "抑止の記録の鎖が切れているので、書き写した抑止は使われない。記録を確かめ、repair_suppressions で鎖を作り直す"
+    // 裁定は記録済みなので、抑止の書き写しの失敗は recorded: true に警告を付けて返す
+    try {
+      const written = appendSuppressions(
+        store.projectDir,
+        suppressibleRecords(records ?? []),
+        args.evaluationId
+      )
+      suppressed = written.count
+      if (written.tampered) {
+        warning =
+          "抑止の記録の鎖が切れているので、書き写した抑止は使われない。記録を確かめ、repair_suppressions で鎖を作り直す"
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      log.error("抑止を書き写せなかった", { message })
+      warning = `裁定は記録したが、抑止を書き写せなかった(${message})。同じ裁定は再記録できないので、抑止が要るなら評価し直して裁定する`
     }
   }
 

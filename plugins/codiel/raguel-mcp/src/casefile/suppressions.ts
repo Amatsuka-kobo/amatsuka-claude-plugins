@@ -6,6 +6,7 @@
  * 誤った裁定で抑止された秘密情報は、Codiel の review フェーズの security の観点で拾う前提である。
  */
 
+import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { findingFingerprints } from "../core/fingerprint.js"
@@ -187,42 +188,56 @@ function chainLines(
   })
 }
 
-const LOCK_STALE_MS = 10_000
+// 時計の補正(WSL2 など)で生きたロックを古いと見誤らないよう、ロックの中の処理(数 ms)より十分長くとる
+const LOCK_STALE_MS = 60_000
 const LOCK_WAIT_MS = 5_000
 
 /**
  * 記録の読み書きを、プロセスをまたいだ排他で行う(並行するサブの MCP サーバーが同じ置き場に書くため)。
- * 10 秒より古いロックは、落ちたプロセスの残りとして外す
+ * ロックのファイルには所有者の印を書き、外すときは自分の印のときだけ消す。
+ * 60 秒より古いロックは、落ちたプロセスの残りとして rename で 1 者だけが外す
  */
 function withLock<T>(projectDir: string, fn: () => T): T {
   fs.mkdirSync(projectDir, { recursive: true })
   const lock = path.join(projectDir, `${SUPPRESSIONS_FILE}.lock`)
+  const token = `${process.pid}-${randomUUID()}`
   const deadline = Date.now() + LOCK_WAIT_MS
-  let fd: number | undefined
-  while (fd === undefined) {
+  for (;;) {
     try {
-      fd = fs.openSync(lock, "wx")
+      fs.writeFileSync(lock, token, { flag: "wx" })
+      break
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err
-      try {
-        if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) {
-          fs.rmSync(lock, { force: true })
-          continue
-        }
-      } catch {
-        continue
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`${lock} のロックを取れない`)
-      }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
     }
+    let stale = false
+    try {
+      stale = Date.now() - fs.lstatSync(lock).mtimeMs > LOCK_STALE_MS
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err
+    }
+    if (stale) {
+      const aside = `${lock}.stale-${token}`
+      try {
+        fs.renameSync(lock, aside)
+        fs.rmSync(aside, { force: true })
+      } catch {
+        // 他のプロセスが先に外した
+      }
+      continue
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`${lock} のロックを取れない`)
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
   }
   try {
     return fn()
   } finally {
-    fs.closeSync(fd)
-    fs.rmSync(lock, { force: true })
+    try {
+      if (fs.readFileSync(lock, "utf-8") === token) fs.rmSync(lock)
+    } catch {
+      // 既に外されている
+    }
   }
 }
 
@@ -276,6 +291,7 @@ export function appendSuppressions(
   records: readonly AskFindingRecord[],
   evaluationId: string
 ): WriteResult {
+  if (records.length === 0) return { count: 0, tampered: false }
   return withLock(projectDir, () =>
     appendSuppressionsLocked(projectDir, records, evaluationId)
   )
