@@ -204,12 +204,36 @@ function isDangerousRmTarget(raw: string): boolean {
   )
 }
 
-/** 危険な再帰削除(rm の -r と -f)の位置の一覧 */
-function findDangerousRm(line: string): number[] {
+/**
+ * Python の f-string(`f"…"`・`rf'…'`)のリテラルの内側の区間。閉じなければ行末まで。
+ * 三連引用符も読む。閉じ位置の探索は 1 回の走査にする
+ */
+function fstringRanges(line: string): [number, number][] {
+  const ranges: [number, number][] = []
+  const re = /\b(?:f|rf|fr)(["'])/gi
+  for (let m = re.exec(line); m; m = re.exec(line)) {
+    const q = m[1]
+    const triple = line.startsWith(q.repeat(3), m.index + m[0].length - 1)
+    const open = m.index + m[0].length - 1 + (triple ? 3 : 1)
+    const close = line.indexOf(triple ? q.repeat(3) : q, open)
+    const end = close < 0 ? line.length : close
+    ranges.push([open, end])
+    re.lastIndex = Math.max(end + 1, re.lastIndex)
+  }
+  return ranges
+}
+
+/**
+ * 危険な再帰削除(rm の -r と -f)の位置の一覧。
+ * 実行される文脈では、f-string のリテラルの中の波括弧の補間(`{d}`)を変数展開とみなす
+ */
+function findDangerousRm(line: string, ctx?: LineInfo): number[] {
   const found: number[] = []
-  /** Python の f-string(`f"rm -rf {d}/"`)。波括弧の補間を変数展開とみなす */
-  const fstring = /\b(?:f|rf|fr)["']/i.test(line)
+  const ranges = ctx && (ctx.exec || ctx.cont) ? fstringRanges(line) : []
+  let r = 0
   for (const m of line.matchAll(/\brm\s+([^;&|\n]*)/g)) {
+    while (r < ranges.length && ranges[r][1] < m.index) r++
+    const fstring = r < ranges.length && ranges[r][0] <= m.index
     let recursive = false
     let force = false
     const targets: string[] = []
@@ -235,6 +259,29 @@ function findDangerousRm(line: string): number[] {
   return found
 }
 
+/** git の後ろで、値を次の 1 語に取るオプション */
+const GIT_VALUE_OPTIONS = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--config-env"
+])
+
+/** pos から始まる 1 語の終わり。空白・`;`・`&`・`|` で終わり、引用符で始まれば閉じ引用符まで含む(`"my dir"`) */
+function wordEnd(line: string, pos: number): number {
+  let p = pos
+  const q = line[p]
+  if (q === '"' || q === "'") {
+    const close = line.indexOf(q, p + 1)
+    if (close >= 0) p = close + 1
+  }
+  while (p < line.length && !/[\s;&|]/.test(line[p])) p++
+  return p
+}
+
 /**
  * git push の --force・-f・+<refspec>の位置の一覧。対象のブランチを問わない。
  * フラグは前方一致で見る(`--force").toString()`・`--force>/dev/null` の後ろに何が続いてもよい)。
@@ -242,11 +289,35 @@ function findDangerousRm(line: string): number[] {
  */
 function findForcePush(line: string): number[] {
   const found: number[] = []
-  // `git -C dir push`・`git -c x=y push` のように、git と push の間のオプションを読み飛ばす
-  for (const m of line.matchAll(
-    /\bgit(?:\s+-[^\s;&|]*(?:\s+[^\s;&|-][^\s;&|]*)??)*\s+push\b([^;&|\n]*)/g
-  )) {
-    const forced = m[1]
+  const gitRe = /\bgit(?=\s)/g
+  for (let m = gitRe.exec(line); m; m = gitRe.exec(line)) {
+    // `git -C dir push`・`git -c x=y push` のように、git と push の間のオプションを 1 語ずつ読み飛ばす
+    let p = m.index + 3
+    let pushEnd = -1
+    for (;;) {
+      while (p < line.length && /\s/.test(line[p])) p++
+      if (p >= line.length || ";&|".includes(line[p])) break
+      const e = wordEnd(line, p)
+      const word = line.slice(p, e)
+      if (/^push(?![\w-])/.test(word)) {
+        pushEnd = p + 4
+        break
+      }
+      if (!word.startsWith("-")) break
+      p = e
+      if (GIT_VALUE_OPTIONS.has(word)) {
+        while (p < line.length && /\s/.test(line[p])) p++
+        p = wordEnd(line, p)
+      }
+    }
+    if (pushEnd < 0) {
+      gitRe.lastIndex = Math.max(p, gitRe.lastIndex)
+      continue
+    }
+    let end = pushEnd
+    while (end < line.length && !";&|\n".includes(line[end])) end++
+    const forced = line
+      .slice(pushEnd, end)
       .trim()
       .split(/\s+/)
       .map((t) => t.replace(/^["'`([{]+/, ""))
@@ -257,6 +328,7 @@ function findForcePush(line: string): number[] {
           /^\+\S+/.test(a)
       )
     if (forced) found.push(m.index)
+    gitRe.lastIndex = end
   }
   return found
 }
@@ -318,6 +390,8 @@ interface LineInfo {
   exec: boolean
   /** 実行の呼び出しの引数が前の行から続いている行(引数の 3 行目以降) */
   cont: boolean
+  /** コード以外のファイルで、`psql` などの SQL として読む行(散文の語を除いて数える) */
+  shell: boolean
   /** 文字列・正規表現リテラルの区間(開始位置の昇順) */
   spans: Span[]
 }
@@ -332,6 +406,9 @@ const TRUNCATE_TABLE_RE = /\bTRUNCATE\s+TABLE\b/gi
 /** 散文の `TRUNCATE the string` を弾く、直後の語(冠詞・前置詞・代名詞・散文の名詞) */
 const PROSE_WORD_RE =
   /^TRUNCATE\s+(?:the|a|an|this|that|these|those|it|its|to|of|long|text|output|all|any|each|and|or|if|when|before|after|on|in|at|for|with|by|as|is|are|will|should|can|may)\b/i
+
+/** PROSE_WORD_RE を、位置を指定して引く形(`^` を除いた sticky) */
+const PROSE_AT_RE = new RegExp(PROSE_WORD_RE.source.slice(1), "iy")
 
 const IDENT = '[\\w."`[\\]]+'
 const OPTION =
@@ -358,7 +435,12 @@ function findTruncate(line: string, ctx: LineInfo): number[] {
       (m) => m.index
     )
   ]
-  return [...new Set(positions)].sort((x, y) => x - y)
+  const sorted = [...new Set(positions)].sort((x, y) => x - y)
+  if (!ctx.shell) return sorted
+  return sorted.filter((pos) => {
+    PROSE_AT_RE.lastIndex = pos
+    return !PROSE_AT_RE.test(line)
+  })
 }
 
 /** コードのファイルの、リテラルでも実行される文脈でもない位置の TRUNCATE。散文は出さず、文として確定できない形は ask */
@@ -408,11 +490,20 @@ const LINE_CHECKS: LineCheck[] = [
 
 /** SQL・コマンドを実行する呼び出しの名前。大文字小文字を区別しない */
 const EXEC_NAMES =
-  "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|args?"
+  "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new"
 const EXEC_SUFFIX = "(?:Sync|Raw|Unsafe|Async|File)?"
 
 /** 実行する呼び出しの開き括弧(`db.query(`・`execSync(`・`Popen(`・`sh(`・`ProcessBuilder(`・`Command::new(`) */
 const EXEC_PAREN_SRC = `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(`
+
+/**
+ * 引数が複数行にわたるとき、続く行を実行される文脈にする呼び出しの開き括弧。
+ * `run(`・`query(` のような汎用の名前は含めない
+ */
+const CONT_PAREN_SRC = `\\b(?:exec|spawn|execa|system|popen|check_call|check_output|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|subprocess\\.(?:run|call|Popen)|Popen)${EXEC_SUFFIX}\\s*\\(`
+
+/** Rust の `.arg(`・`.args(`。同じ行か直前の 10 行以内に `Command::new` があるときだけ実行の呼び出しとみなす */
+const ARG_CALL_RE = /\.args?\s*\(/
 
 /** 実行する呼び出しと、括弧なしの `system "…"` */
 const EXEC_CALL_RE = new RegExp(
@@ -431,10 +522,15 @@ const PREV_OPEN_RE = new RegExp(
 )
 
 /** 行が実行される文脈か。あれば、同じ行の文字列リテラルは実行されるとみなす */
-function isExecLine(file: DetailedDiffFile, index: number): boolean {
+function isExecLine(
+  file: DetailedDiffFile,
+  index: number,
+  commandNew: boolean[]
+): boolean {
   const line = file.additions[index]
   return (
     EXEC_CALL_RE.test(line) ||
+    (commandNew[index] && ARG_CALL_RE.test(line)) ||
     EXEC_TAG_RE.test(line) ||
     (index > 0 &&
       file.additionLines[index] === file.additionLines[index - 1] + 1 &&
@@ -452,20 +548,25 @@ const EXEC_SPAN_LINES = 10
  */
 function execContinued(file: DetailedDiffFile, spans: Span[][]): boolean[] {
   const result: boolean[] = []
-  /** 開き括弧ごとに、実行の呼び出しのものか */
-  let stack: boolean[] = []
-  /** 実行の呼び出しの開き括弧がある行(開いている順) */
-  let openLines: number[] = []
+  /** 開いている括弧。exec は実行の呼び出しのもの、braces は自分までの `{` の数 */
+  let stack: { exec: boolean; braces: number }[] = []
+  /** 実行の呼び出しの開き括弧の、スタックの位置と行(開いている順) */
+  let execAt: { depth: number; line: number }[] = []
   file.additions.forEach((line, i) => {
     if (i > 0 && file.additionLines[i] !== file.additionLines[i - 1] + 1) {
       stack = []
-      openLines = []
+      execAt = []
     }
-    const top = openLines[openLines.length - 1]
-    result.push(top !== undefined && i - top <= EXEC_SPAN_LINES)
+    const top = execAt[execAt.length - 1]
+    // 実行の呼び出しの括弧の内側にあるネストした `{}` の中は、引数ではないので含めない
+    result.push(
+      top !== undefined &&
+        i - top.line <= EXEC_SPAN_LINES &&
+        stack[stack.length - 1].braces === stack[top.depth].braces
+    )
     if (/^\s*(?:\/\/|#)/.test(line)) return
     const execParens = new Set(
-      [...line.matchAll(new RegExp(EXEC_PAREN_SRC, "gi"))].map(
+      [...line.matchAll(new RegExp(CONT_PAREN_SRC, "gi"))].map(
         (m) => m.index + m[0].length - 1
       )
     )
@@ -478,35 +579,74 @@ function execContinued(file: DetailedDiffFile, spans: Span[][]): boolean[] {
       const c = line[p]
       if (c === "(" || c === "[" || c === "{") {
         const exec = execParens.has(p)
-        stack.push(exec)
-        if (exec) openLines.push(i)
+        const braces =
+          (stack[stack.length - 1]?.braces ?? 0) + (c === "{" ? 1 : 0)
+        if (exec) execAt.push({ depth: stack.length, line: i })
+        stack.push({ exec, braces })
       } else if (c === ")" || c === "]" || c === "}") {
-        if (stack.pop()) openLines.pop()
+        if (stack.pop()?.exec) execAt.pop()
       }
     }
   })
   return result
 }
 
+/** Rust の `Command::new(` が同じ行か直前の 10 行以内(隣り合う追加行)にある行 */
+function commandNewLines(file: DetailedDiffFile): boolean[] {
+  let last = Number.NEGATIVE_INFINITY
+  return file.additions.map((line, i) => {
+    if (i > 0 && file.additionLines[i] !== file.additionLines[i - 1] + 1) {
+      last = Number.NEGATIVE_INFINITY
+    }
+    if (line.includes("Command::new")) last = i
+    return i - last <= EXEC_SPAN_LINES
+  })
+}
+
 const HEREDOC_RE = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/
 const SQL_CLIENT_RE = /\b(?:psql|mysql|sqlite3)\b/
+/** クライアントの引数に SQL を渡す形: `-c`・`-e` の値、パイプ、ヒアドキュメント、引用符付きの文字列 */
+const SQL_ARGS_RE =
+  /(?:^|\s)(?:-c|-e|--command|--execute)(?=[\s="']|$)|<<|\||["']/
+
+/** 行のヒアドキュメントの区切りの語。算術展開(`$((a << b))`)の `<<` は読まない */
+function heredocDelimiter(line: string): string | undefined {
+  const m = HEREDOC_RE.exec(line)
+  if (!m) return undefined
+  const open = line.lastIndexOf("((", m.index)
+  if (open >= 0) {
+    const close = line.indexOf("))", open)
+    if (close < 0 || close > m.index) return undefined
+  }
+  return m[2]
+}
 
 /**
- * コード以外のファイルで、SQL として読む行か。`psql`・`mysql`・`sqlite3` を呼ぶ行と、
- * ヒアドキュメント(`<<EOF` の次の行から `EOF` の行まで)の中の行。隣り合う追加行の中だけで数える
+ * コード以外のファイルで、SQL として読む行か。`psql`・`mysql`・`sqlite3` を呼び、SQL を引数で渡す行と、
+ * そのクライアントを呼ぶ行から始まるヒアドキュメントの中の行。コメント行は読まない。
+ * 隣り合う追加行の中だけで数える
  */
 function shellSqlLines(file: DetailedDiffFile): boolean[] {
   let delimiter: string | undefined
+  let sqlBody = false
   return file.additions.map((line, i) => {
     if (i > 0 && file.additionLines[i] !== file.additionLines[i - 1] + 1) {
       delimiter = undefined
     }
     if (delimiter !== undefined) {
-      if (line.trim() === delimiter) delimiter = undefined
-      return line.trim() !== ""
+      if (line.trim() === delimiter) {
+        delimiter = undefined
+        return false
+      }
+      return sqlBody && line.trim() !== ""
     }
-    if (line.includes("<<")) delimiter = HEREDOC_RE.exec(line)?.[2]
-    return SQL_CLIENT_RE.test(line)
+    if (/^\s*#/.test(line)) return false
+    const client = SQL_CLIENT_RE.test(line)
+    if (line.includes("<<")) {
+      delimiter = heredocDelimiter(line)
+      sqlBody = client
+    }
+    return client && SQL_ARGS_RE.test(line)
   })
 }
 
@@ -651,10 +791,12 @@ function scanFile(file: DetailedDiffFile): Hit[] {
   const rawSpans = file.additions.map(literalSpans)
   const continued = execContinued(file, rawSpans)
   const shellSql = info.code ? [] : shellSqlLines(file)
+  const commandNew = commandNewLines(file)
   const infos: LineInfo[] = file.additions.map((_line, index) => ({
     sql: sql || shellSql[index] === true,
-    exec: isExecLine(file, index),
+    exec: isExecLine(file, index, commandNew),
     cont: continued[index],
+    shell: shellSql[index] === true,
     spans: info.code ? rawSpans[index] : []
   }))
   const hits: Hit[] = []

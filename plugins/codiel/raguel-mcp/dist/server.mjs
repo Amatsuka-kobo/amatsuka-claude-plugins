@@ -41914,10 +41914,27 @@ function isDangerousRmTarget(raw) {
   const t = trimEnd(raw);
   return /^["']?\/\*?$/.test(t) || /^["']?~(\/\*?)?$/.test(t) || /^["']?\$(HOME|\{HOME\})["']?(\/\*?)?$/.test(t) || /^\$\{?[A-Za-z_]\w*/.test(t) && !/^\$\{[A-Za-z_]\w*:\?/.test(t) || /^"\$\{?[A-Za-z_]\w*\}?"\//.test(t);
 }
-function findDangerousRm(line) {
+function fstringRanges(line) {
+  const ranges = [];
+  const re = /\b(?:f|rf|fr)(["'])/gi;
+  for (let m = re.exec(line); m; m = re.exec(line)) {
+    const q = m[1];
+    const triple = line.startsWith(q.repeat(3), m.index + m[0].length - 1);
+    const open2 = m.index + m[0].length - 1 + (triple ? 3 : 1);
+    const close = line.indexOf(triple ? q.repeat(3) : q, open2);
+    const end = close < 0 ? line.length : close;
+    ranges.push([open2, end]);
+    re.lastIndex = Math.max(end + 1, re.lastIndex);
+  }
+  return ranges;
+}
+function findDangerousRm(line, ctx) {
   const found = [];
-  const fstring = /\b(?:f|rf|fr)["']/i.test(line);
+  const ranges = ctx && (ctx.exec || ctx.cont) ? fstringRanges(line) : [];
+  let r = 0;
   for (const m of line.matchAll(/\brm\s+([^;&|\n]*)/g)) {
+    while (r < ranges.length && ranges[r][1] < m.index) r++;
+    const fstring = r < ranges.length && ranges[r][0] <= m.index;
     let recursive2 = false;
     let force = false;
     const targets = [];
@@ -41940,15 +41957,58 @@ function findDangerousRm(line) {
   }
   return found;
 }
+var GIT_VALUE_OPTIONS = /* @__PURE__ */ new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--config-env"
+]);
+function wordEnd(line, pos) {
+  let p = pos;
+  const q = line[p];
+  if (q === '"' || q === "'") {
+    const close = line.indexOf(q, p + 1);
+    if (close >= 0) p = close + 1;
+  }
+  while (p < line.length && !/[\s;&|]/.test(line[p])) p++;
+  return p;
+}
 function findForcePush(line) {
   const found = [];
-  for (const m of line.matchAll(
-    /\bgit(?:\s+-[^\s;&|]*(?:\s+[^\s;&|-][^\s;&|]*)??)*\s+push\b([^;&|\n]*)/g
-  )) {
-    const forced = m[1].trim().split(/\s+/).map((t) => t.replace(/^["'`([{]+/, "")).some(
+  const gitRe = /\bgit(?=\s)/g;
+  for (let m = gitRe.exec(line); m; m = gitRe.exec(line)) {
+    let p = m.index + 3;
+    let pushEnd = -1;
+    for (; ; ) {
+      while (p < line.length && /\s/.test(line[p])) p++;
+      if (p >= line.length || ";&|".includes(line[p])) break;
+      const e = wordEnd(line, p);
+      const word = line.slice(p, e);
+      if (/^push(?![\w-])/.test(word)) {
+        pushEnd = p + 4;
+        break;
+      }
+      if (!word.startsWith("-")) break;
+      p = e;
+      if (GIT_VALUE_OPTIONS.has(word)) {
+        while (p < line.length && /\s/.test(line[p])) p++;
+        p = wordEnd(line, p);
+      }
+    }
+    if (pushEnd < 0) {
+      gitRe.lastIndex = Math.max(p, gitRe.lastIndex);
+      continue;
+    }
+    let end = pushEnd;
+    while (end < line.length && !";&|\n".includes(line[end])) end++;
+    const forced = line.slice(pushEnd, end).trim().split(/\s+/).map((t) => t.replace(/^["'`([{]+/, "")).some(
       (a) => /^--force(?![\w-])/.test(a) || /^-([A-Za-z]+)(?![\w-])/.exec(a)?.[1].includes("f") === true || /^\+\S+/.test(a)
     );
     if (forced) found.push(m.index);
+    gitRe.lastIndex = end;
   }
   return found;
 }
@@ -41995,6 +42055,7 @@ function allIndexes(line, re) {
 var TRUNCATE_LOOSE_SRC = '\\bTRUNCATE\\s+[\\w."`[]';
 var TRUNCATE_TABLE_RE = /\bTRUNCATE\s+TABLE\b/gi;
 var PROSE_WORD_RE = /^TRUNCATE\s+(?:the|a|an|this|that|these|those|it|its|to|of|long|text|output|all|any|each|and|or|if|when|before|after|on|in|at|for|with|by|as|is|are|will|should|can|may)\b/i;
+var PROSE_AT_RE = new RegExp(PROSE_WORD_RE.source.slice(1), "iy");
 var IDENT = '[\\w."`[\\]]+';
 var OPTION = "(?:\\s+(?:RESTART|CONTINUE)\\s+IDENTITY|\\s+CASCADE|\\s+RESTRICT)";
 var TRUNCATE_STATEMENT_SRC = `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+\\s*;?|\\s*;)`;
@@ -42010,7 +42071,12 @@ function findTruncate(line, ctx) {
       (m) => m.index
     )
   ];
-  return [...new Set(positions)].sort((x, y) => x - y);
+  const sorted = [...new Set(positions)].sort((x, y) => x - y);
+  if (!ctx.shell) return sorted;
+  return sorted.filter((pos) => {
+    PROSE_AT_RE.lastIndex = pos;
+    return !PROSE_AT_RE.test(line);
+  });
 }
 function truncateInCode(line, pos) {
   const rest = line.slice(pos);
@@ -42042,9 +42108,11 @@ var LINE_CHECKS = [
     message: "TRUNCATE \u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
   }
 ];
-var EXEC_NAMES = "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|args?";
+var EXEC_NAMES = "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new";
 var EXEC_SUFFIX = "(?:Sync|Raw|Unsafe|Async|File)?";
 var EXEC_PAREN_SRC = `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(`;
+var CONT_PAREN_SRC = `\\b(?:exec|spawn|execa|system|popen|check_call|check_output|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|subprocess\\.(?:run|call|Popen)|Popen)${EXEC_SUFFIX}\\s*\\(`;
+var ARG_CALL_RE = /\.args?\s*\(/;
 var EXEC_CALL_RE = new RegExp(
   `${EXEC_PAREN_SRC}|\\b(?:system|exec|sh|spawn)\\s+["'\`]`,
   "i"
@@ -42054,25 +42122,27 @@ var PREV_OPEN_RE = new RegExp(
   `(?:[(\\[]|\\b(?:${EXEC_NAMES})${EXEC_SUFFIX})\\s*$`,
   "i"
 );
-function isExecLine(file2, index) {
+function isExecLine(file2, index, commandNew) {
   const line = file2.additions[index];
-  return EXEC_CALL_RE.test(line) || EXEC_TAG_RE.test(line) || index > 0 && file2.additionLines[index] === file2.additionLines[index - 1] + 1 && PREV_OPEN_RE.test(file2.additions[index - 1]);
+  return EXEC_CALL_RE.test(line) || commandNew[index] && ARG_CALL_RE.test(line) || EXEC_TAG_RE.test(line) || index > 0 && file2.additionLines[index] === file2.additionLines[index - 1] + 1 && PREV_OPEN_RE.test(file2.additions[index - 1]);
 }
 var EXEC_SPAN_LINES = 10;
 function execContinued(file2, spans) {
   const result = [];
   let stack = [];
-  let openLines = [];
+  let execAt = [];
   file2.additions.forEach((line, i) => {
     if (i > 0 && file2.additionLines[i] !== file2.additionLines[i - 1] + 1) {
       stack = [];
-      openLines = [];
+      execAt = [];
     }
-    const top = openLines[openLines.length - 1];
-    result.push(top !== void 0 && i - top <= EXEC_SPAN_LINES);
+    const top = execAt[execAt.length - 1];
+    result.push(
+      top !== void 0 && i - top.line <= EXEC_SPAN_LINES && stack[stack.length - 1].braces === stack[top.depth].braces
+    );
     if (/^\s*(?:\/\/|#)/.test(line)) return;
     const execParens = new Set(
-      [...line.matchAll(new RegExp(EXEC_PAREN_SRC, "gi"))].map(
+      [...line.matchAll(new RegExp(CONT_PAREN_SRC, "gi"))].map(
         (m) => m.index + m[0].length - 1
       )
     );
@@ -42085,29 +42155,60 @@ function execContinued(file2, spans) {
       const c = line[p];
       if (c === "(" || c === "[" || c === "{") {
         const exec = execParens.has(p);
-        stack.push(exec);
-        if (exec) openLines.push(i);
+        const braces = (stack[stack.length - 1]?.braces ?? 0) + (c === "{" ? 1 : 0);
+        if (exec) execAt.push({ depth: stack.length, line: i });
+        stack.push({ exec, braces });
       } else if (c === ")" || c === "]" || c === "}") {
-        if (stack.pop()) openLines.pop();
+        if (stack.pop()?.exec) execAt.pop();
       }
     }
   });
   return result;
 }
+function commandNewLines(file2) {
+  let last = Number.NEGATIVE_INFINITY;
+  return file2.additions.map((line, i) => {
+    if (i > 0 && file2.additionLines[i] !== file2.additionLines[i - 1] + 1) {
+      last = Number.NEGATIVE_INFINITY;
+    }
+    if (line.includes("Command::new")) last = i;
+    return i - last <= EXEC_SPAN_LINES;
+  });
+}
 var HEREDOC_RE = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/;
 var SQL_CLIENT_RE = /\b(?:psql|mysql|sqlite3)\b/;
+var SQL_ARGS_RE = /(?:^|\s)(?:-c|-e|--command|--execute)(?=[\s="']|$)|<<|\||["']/;
+function heredocDelimiter(line) {
+  const m = HEREDOC_RE.exec(line);
+  if (!m) return void 0;
+  const open2 = line.lastIndexOf("((", m.index);
+  if (open2 >= 0) {
+    const close = line.indexOf("))", open2);
+    if (close < 0 || close > m.index) return void 0;
+  }
+  return m[2];
+}
 function shellSqlLines(file2) {
   let delimiter;
+  let sqlBody = false;
   return file2.additions.map((line, i) => {
     if (i > 0 && file2.additionLines[i] !== file2.additionLines[i - 1] + 1) {
       delimiter = void 0;
     }
     if (delimiter !== void 0) {
-      if (line.trim() === delimiter) delimiter = void 0;
-      return line.trim() !== "";
+      if (line.trim() === delimiter) {
+        delimiter = void 0;
+        return false;
+      }
+      return sqlBody && line.trim() !== "";
     }
-    if (line.includes("<<")) delimiter = HEREDOC_RE.exec(line)?.[2];
-    return SQL_CLIENT_RE.test(line);
+    if (/^\s*#/.test(line)) return false;
+    const client = SQL_CLIENT_RE.test(line);
+    if (line.includes("<<")) {
+      delimiter = heredocDelimiter(line);
+      sqlBody = client;
+    }
+    return client && SQL_ARGS_RE.test(line);
   });
 }
 var ARG_JOIN_RE = /["'`]\s*(?:,|\)\s*\.args?\()\s*(?:\[\s*)?["'`]/g;
@@ -42205,10 +42306,12 @@ function scanFile(file2) {
   const rawSpans = file2.additions.map(literalSpans);
   const continued = execContinued(file2, rawSpans);
   const shellSql = info.code ? [] : shellSqlLines(file2);
+  const commandNew = commandNewLines(file2);
   const infos = file2.additions.map((_line, index) => ({
     sql: sql || shellSql[index] === true,
-    exec: isExecLine(file2, index),
+    exec: isExecLine(file2, index, commandNew),
     cont: continued[index],
+    shell: shellSql[index] === true,
     spans: info.code ? rawSpans[index] : []
   }));
   const hits = [];

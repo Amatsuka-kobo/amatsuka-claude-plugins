@@ -153,7 +153,7 @@ describe("destructive-ops: 小文字の truncate(Issue #382)", () => {
       sev(
         "ci.yml",
         "  run: |",
-        "    cat <<-'SQL'",
+        "    mysql <<-'SQL'",
         "    truncate users;",
         "    SQL"
       )
@@ -234,7 +234,14 @@ describe("destructive-ops: 病的な入力(Issue #382)", () => {
     ["開き括弧の連続", "a.ts", `execSync${"(".repeat(N)}`],
     ["配列の連結", "a.ts", `spawn(${'"a",'.repeat(N / 4)}`],
     ["f-string の補間", "a.py", `f"rm -rf {a${"b".repeat(N)}`],
-    ["ヒアドキュメントの記号", "a.sh", `cat ${"<<".repeat(N / 2)}`]
+    ["ヒアドキュメントの記号", "a.sh", `cat ${"<<".repeat(N / 2)}`],
+    ["git -c の繰り返し", "a.sh", "git -c ".repeat(N / 7)],
+    ["git --a の繰り返し", "a.sh", "git --a ".repeat(N / 8)],
+    ["git -x の繰り返し", "a.sh", "git -x ".repeat(N / 7)],
+    ["git -C の引用符", "a.sh", `git ${'-C "a '.repeat(N / 7)}`],
+    ["git の繰り返し", "a.sh", "git ".repeat(N / 4)],
+    ["算術展開の繰り返し", "a.sh", "$(( a << b ".repeat(N / 11)],
+    ["f-string の繰り返し", "a.py", 'os.system(f"'.repeat(N / 13)]
   ]
 
   it.each(cases)("%s は 20 万文字でも 100ms 未満", (name, path, line) => {
