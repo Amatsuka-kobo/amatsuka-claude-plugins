@@ -2318,7 +2318,40 @@ function main(argv, root = process.cwd()) {
     if (!accepts)
       fail(`${kind} ${id} \u306F ${step.status} \u304B\u3089 ${to} \u3078\u9077\u79FB\u3067\u304D\u307E\u305B\u3093`);
     const unit = step.worktree === null ? null : path3.posix.basename(normalizeRel(step.worktree));
-    if (step.status === "running" && to === "reviewing")
+    const SUMMARY_FLAGS = ["summary", "review-summary"];
+    const needSummary = (flag, what) => {
+      const text = (flags[flag] ?? "").trim();
+      if (text === "")
+        fail(`--${flag} \u304C\u5FC5\u8981\u3067\u3059\u3002${what}\u30921\u6587\u4EE5\u4E0A\u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`);
+      return text;
+    };
+    const wanted = [];
+    if (subTarget) {
+      for (const other of ["report", "review"])
+        if (other in flags)
+          fail(
+            `--sub \u3092\u4ED8\u3051\u305F step-update \u3067\u306F --${other} \u3092\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093\u3002\u5831\u544A\u306F --summary <\u8981\u7D04> \u3067\u3001\u30BF\u30B9\u30AF\u30EC\u30D3\u30E5\u30FC\u306E\u7D50\u679C\u306F --review-summary <\u8981\u7D04> \u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`
+          );
+      if (step.status === "running" && to === "reviewing") {
+        wanted.push("summary");
+        step.summary = needSummary("summary", `${kind} ${id} \u306E\u5831\u544A\u306E\u8981\u7D04`);
+      }
+      const reviewed = step.status === "reviewing" && (to === "merged" || to === "running") && kind !== "test-loop";
+      if (reviewed) {
+        wanted.push("review-summary");
+        step.reviewSummary = needSummary(
+          "review-summary",
+          `${kind} ${id} \u306E\u30BF\u30B9\u30AF\u30EC\u30D3\u30E5\u30FC\u306E\u7D50\u679C\u306E\u8981\u7D04`
+        );
+      }
+      if (step.status === "reviewing" && to === "running") delete step.summary;
+    }
+    for (const flag of SUMMARY_FLAGS)
+      if (flag in flags && !wanted.includes(flag))
+        fail(
+          subTarget ? `--${flag} \u306F\u3001${kind} ${id} \u306E ${step.status} \u304B\u3089 ${to} \u3078\u306E\u9077\u79FB\u3067\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093` : `--${flag} \u306F --sub \u3092\u4ED8\u3051\u305F step-update \u3067\u3060\u3051\u6307\u5B9A\u3067\u304D\u307E\u3059`
+        );
+    if (!subTarget && step.status === "running" && to === "reviewing")
       requireStepFile(root, latest, flags.report, {
         flag: "report",
         file: "report.md",
@@ -2326,7 +2359,7 @@ function main(argv, root = process.cwd()) {
         what: `${kind} ${id} \u306E\u5831\u544A`,
         unit
       });
-    if (step.status === "reviewing" && to === "merged" && kind !== "test-loop") {
+    if (!subTarget && step.status === "reviewing" && to === "merged" && kind !== "test-loop") {
       const round = step.attempts + 1;
       requireStepFile(root, latest, flags.review, {
         flag: "review",
@@ -2371,6 +2404,8 @@ function main(argv, root = process.cwd()) {
       step.worktree = null;
       step.branch = null;
       step.commits = { base: null, head: null };
+      delete step.summary;
+      delete step.reviewSummary;
     }
     if (record.worktree) step.worktree = record.worktree;
     if (record.branch) step.branch = record.branch;
