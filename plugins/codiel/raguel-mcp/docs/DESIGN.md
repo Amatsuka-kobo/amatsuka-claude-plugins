@@ -160,7 +160,8 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
   - `testing/`・`fixtures/` などの下のコードはテスト用とみなすので、本番のモジュールでもそのディレクトリの下なら 1 段下がる。
   - `code/destructive-ops` がリテラルを区別するのは、コードの拡張子(`.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.py`・`.rb`・`.go`・`.java`・`.kt`・`.rs`・`.php`・`.cs`・`.swift`・`.scala`)のファイルだけである。`.json`・`.yml`・`.sql`・シェル・Makefile などはリテラルを区別せず、今までどおり stop にする。
   - コードのファイルでは、正規表現リテラルの中の一致を出さない。文字列リテラルの中の一致は ask にする(変数に入れて後で実行する形を見逃さないため)。行のどこかに SQL・コマンドの実行の呼び出し(`query`・`execute`・`exec`・`run`・`system`・`spawn`・`Popen`・`sh` など、`sql`・`$executeRaw` のタグ付きテンプレート、zx の `$`、Ruby のバッククォートと `%x`。大文字小文字を区別しない)があれば、同じ行の文字列リテラルは実行される文脈とみなす。実行される文脈でも、SQL(`DROP`・`TRUNCATE`・`DELETE`)は ask、ルート・ホーム・変数を対象にした再帰削除と force push は stop のままである。
-  - `TRUNCATE` は、`.sql`・実行される文脈・文字列リテラルの中では `TRUNCATE x` の形で数える。コードのファイルのリテラルでない行には、`TRUNCATE TABLE x` か文末の `;` で終わる形だけを当てる(散文の `TRUNCATE the string` を弾く)。
+  - `TRUNCATE x` は大文字だけで数える(小文字の `truncate` は CSS・関数・コマンドと区別できない)。`TRUNCATE TABLE` だけは大文字小文字を区別しない。コード以外のファイルと、リテラル・実行される文脈の中では `TRUNCATE x` の形を数える。コードのファイルのリテラルでない行では、直後の語が冠詞・前置詞・代名詞(`the`・`a`・`to`・`of`・`long`・`text` など)なら散文として出さず、`TRUNCATE TABLE x` と文末の `;` で終わる形は stop、それ以外の `TRUNCATE x`(複数行の文字列の途中の行や `TRUNCATE users CASCADE`)は ask にする。
+  - 限界: `spawn("rm", ["-rf", "/"])` や `execFileSync("git", ["push", "--force"])` のように、コマンドと引数を配列に分けて渡す形は検出しない(この Issue より前からある)。別の行で実行される文字列は、実行される文脈とみなせず ask になる。
   - 閉じていない引用符と、複数行にまたがるテンプレートの 2 行目以降は、リテラルとみなさず stop のままにする。1 行に一致が複数あるときは、最も重い判定を採る。
 - info の所見は判定を動かさない。
 - 所見はルールとファイルの組ごとに 1 件へ集約し、抜粋は最初の 3 か所だけを残す。`01-rules.json` は 500 件までとする。

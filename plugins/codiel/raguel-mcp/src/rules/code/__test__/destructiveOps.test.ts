@@ -269,6 +269,75 @@ describe("destructiveOpsRule のリテラル(Issue #347)", () => {
   })
 
   it.each([
+    ["src/a.ts", ["const q = `", "TRUNCATE sessions", "`"]],
+    ["src/a.py", ['cur.execute("""', "TRUNCATE sessions", '""")']],
+    ["db/m.rb", ["execute <<-SQL", "TRUNCATE sessions", "SQL"]],
+    ["src/a.ts", ["TRUNCATE users CASCADE"]]
+  ])("コードのファイルの複数行の文字列・文の形の TRUNCATE %s は素通りさせず ask", (path, lines) => {
+    expect(sev(path, ...lines)).toEqual(["ask"])
+  })
+
+  it.each([
+    "TRUNCATE the string",
+    "TRUNCATE a table of",
+    "TRUNCATE this value to 10",
+    "TRUNCATE long text"
+  ])("コードのファイルの散文 %s は出さない", (line) => {
+    expect(sev("src/a.ts", line)).toEqual([])
+  })
+
+  it.each([
+    ["web/a.html", '<p class="truncate w-full">x</p>'],
+    ["web/a.css", "  @apply truncate;"],
+    ["package.json", '  "description": "truncate long names"'],
+    ["ci.yml", "  note: truncate output"],
+    ["scripts/a.sh", "truncate logfile"],
+    ["src/a.ts", "truncate logfile"]
+  ])("小文字の truncate %s は出さない", (path, line) => {
+    expect(sev(path, line)).toEqual([])
+  })
+
+  it("コード以外のファイルの TRUNCATE users は stop", () => {
+    expect(sev("ci.yml", "TRUNCATE users")).toEqual(["stop"])
+  })
+
+  it.each([
+    ['system "rm -rf /"', "src/a.rb"],
+    ['exec "git push --force origin main"', "src/a.rb"],
+    ['shell_exec("rm -rf /");', "src/a.php"],
+    ['passthru("rm -rf /");', "src/a.php"],
+    ['proc_open("rm -rf /", $d, $p);', "src/a.php"],
+    ["`rm -rf /`", "src/a.php"],
+    ["await sh`rm -rf /`", "src/a.mts"],
+    ["await execa`git push --force`", "src/a.cts"]
+  ])("実行の形 %s は stop のまま(%s)", (line, path) => {
+    expect(sev(path, line)).toEqual(["stop"])
+  })
+
+  it("拡張子 .mts・.cts でも正規表現リテラルを区別する", () => {
+    expect(sev("src/a.mts", "const r = /DROP TABLE/i")).toEqual([])
+    expect(sev("src/a.cts", 'const m = "TRUNCATE the string"')).toEqual(["ask"])
+  })
+
+  it("DELETE FROM は 1 行に複数あれば文ごとに WHERE を確かめる", () => {
+    expect(
+      sev("db/a.sql", "DELETE FROM a WHERE id = 1; DELETE FROM b;")
+    ).toEqual(["stop"])
+    expect(
+      sev("db/a.sql", "DELETE FROM a WHERE id = 1; DELETE FROM b WHERE x = 1;")
+    ).toEqual([])
+  })
+
+  it("reset --hard と clean -f の組は、すべての一致を見る", () => {
+    const findings = check("reset.sh", [
+      "git reset --hard x; git clean -fd",
+      "git reset --hard y"
+    ])
+    expect(findings).toHaveLength(1)
+    expect(findings[0].evidence?.line).toBe(7)
+  })
+
+  it.each([
     "src/fixtures/seed.sql",
     "testdata/drop.sql",
     "pkg/testing/db.sql",
