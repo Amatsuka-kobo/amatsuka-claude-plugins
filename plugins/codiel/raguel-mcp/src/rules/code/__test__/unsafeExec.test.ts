@@ -232,3 +232,35 @@ describe("連結の範囲・コールバック・配列の中の ssh(#389 のレ
     expect(check("src/a.ts", [line])).toHaveLength(1)
   })
 })
+
+describe("コールバックの判定・コメント・長い呼び出し(#389 の再レビュー)", () => {
+  it.each([
+    `exec(\`echo \${items.map((i) => i.name).join(" ")}\`)`,
+    `exec(\`echo \${x} => out\`)`,
+    `exec("ls " + dir + " a=>b")`,
+    `execSync(\`ls \${d}\`, (e) => 1)`,
+    `spawn("sudo", ["/usr/bin/ssh", host, \`\${c}\`])`
+  ])("%s は ask になる", (line) => {
+    expect(check("src/a.ts", [line])).toHaveLength(1)
+  })
+
+  it("コメントの引用符に惑わされず、連結した呼び出しの補間を読む", () => {
+    expect(
+      check("src/a.ts", ["execSync(", "  // don't", "  `rm ${x}`", ")"])
+    ).toHaveLength(1)
+    expect(
+      check("src/a.ts", ["execSync(", "  /* it's */", "  `rm ${x}`", ")"])
+    ).toHaveLength(1)
+  })
+
+  it("12 行以上のコールバックを持つ argv だけの呼び出しは出ない", () => {
+    const body = Array.from({ length: 12 }, (_, i) => `  step${i}(o)`)
+    expect(
+      check("src/a.ts", [
+        'execFile("git", ["log", `${n}`], (e, o) => {',
+        ...body,
+        "})"
+      ])
+    ).toEqual([])
+  })
+})

@@ -42528,6 +42528,14 @@ function readCall(line, open2) {
     if (quote) {
       if (ch === "\\") i++;
       else if (ch === quote) quote = null;
+    } else if (ch === "/" && line[i + 1] === "/") {
+      const nl = line.indexOf("\n", i);
+      if (nl < 0) break;
+      i = nl;
+    } else if (ch === "/" && line[i + 1] === "*") {
+      const end = line.indexOf("*/", i + 2);
+      if (end < 0) break;
+      i = end + 1;
     } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
     else if ("([{".includes(ch)) depth++;
     else if (")]}".includes(ch)) {
@@ -42553,36 +42561,41 @@ function programName(arg) {
 }
 function isArgvOnlyCall(call) {
   const { args } = call;
-  if (!call.closed || args.length < 2 || args.length > 3) return false;
-  const [first, argv, opts] = args.map((a) => a.trim());
+  if (args.length < 2 || args.length > 4) return false;
+  if (!call.closed && args.length < 3) return false;
+  const [first, argv] = args.map((a) => a.trim());
+  const rest = args.slice(2).map((a) => a.trim());
   const program = programName(first);
   if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program) || program === "ssh") {
     return false;
   }
-  if (/["'`]ssh["'`]/.test(argv)) return false;
+  if (/["'`](?:[^"'`]*\/)?ssh["'`]/.test(argv)) return false;
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false;
   if (!SAFE_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) return false;
   if (!SAFE_PROGRAMS.has(program)) {
     const flags = DIR_FLAG_PROGRAMS.has(program) ? EXEC_FLAG_LOWER_RE : EXEC_FLAG_RE;
     if (flags.test(argv)) return false;
   }
-  if (/\bshell\b/.test(call.text)) return false;
-  if (opts !== void 0) {
-    if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {
-      return false;
-    }
+  let objects = 0;
+  let callbacks = 0;
+  for (const a of rest) {
+    if (CALLBACK_ARG_RE.test(a)) callbacks++;
+    else if (a.startsWith("{") && a.endsWith("}") && !a.includes("...")) {
+      if (/\bshell\b/.test(a)) return false;
+      objects++;
+    } else return false;
   }
-  return true;
+  return objects <= 1 && callbacks <= 1;
 }
+var CALLBACK_ARG_RE = /^\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>|^\s*(?:async\s+)?function\b/;
 var EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/;
 var MAX_CALL_LINES = 10;
-var CALLBACK_ARG_RE = /=>|^\s*(?:async\s+)?function\b/;
 function joinAdjacent(file2, index) {
   const parts = [file2.additions[index]];
   for (let j = index + 1; j < file2.additions.length && parts.length < MAX_CALL_LINES && file2.additionLines[j] === file2.additionLines[j - 1] + 1; j++) {
     parts.push(file2.additions[j]);
   }
-  return parts.join(" ");
+  return parts.join("\n");
 }
 function childProcessCall(file2, index, names) {
   const line = file2.additions[index];
@@ -42595,13 +42608,13 @@ function childProcessCall(file2, index, names) {
     }
     const open2 = (m.index ?? 0) + m[0].length - 1;
     let call = readCall(line, open2);
-    if (!call.closed) {
-      const joined = readCall(joinAdjacent(file2, index), open2);
-      if (joined.closed) call = joined;
+    const joined = call.closed ? call : readCall(joinAdjacent(file2, index), open2);
+    if (joined.closed) call = joined;
+    if (NO_SHELL_FUNCTIONS.has(m[2]) && (isArgvOnlyCall(call) || isArgvOnlyCall(joined))) {
+      continue;
     }
-    if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue;
     if (call.args.some(
-      (a) => !CALLBACK_ARG_RE.test(a) && EXTERNAL_INPUT_RE.test(a)
+      (a, k) => (k === 0 || !CALLBACK_ARG_RE.test(a)) && EXTERNAL_INPUT_RE.test(a)
     )) {
       return true;
     }
