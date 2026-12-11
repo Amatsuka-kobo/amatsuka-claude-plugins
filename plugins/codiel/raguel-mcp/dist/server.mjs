@@ -42381,15 +42381,14 @@ var SHELL_STATEMENT_RE = new RegExp(
   `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:(?<hard>${OPTION}+|\\s*;)|(?<soft>\\s*(?:["'\`)]|$)|\\s+(?:--|/\\*)))`,
   "gi"
 );
-function shellStatementStart(line, pos) {
+function shellStatementStart(line, pos, opens) {
   let k = pos - 1;
   for (; ; ) {
     while (k >= 0 && /\s/.test(line[k])) k--;
     if (k >= 1 && line[k] === "/" && line[k - 1] === "*") {
-      const from = Math.max(0, k - 201);
-      const rel = line.slice(from, k - 1).lastIndexOf("/*");
-      if (rel < 0) return false;
-      k = from + rel - 1;
+      const open2 = lastBefore(opens, k - 2);
+      if (open2 < 0) return false;
+      k = open2 - 1;
     } else break;
   }
   if (k < 0 || "\"'`;".includes(line[k])) return true;
@@ -42397,6 +42396,23 @@ function shellStatementStart(line, pos) {
   while (w > 0 && !/\s/.test(line[w - 1])) w--;
   const token = line.slice(w, k + 1);
   return k < pos - 1 && /^-[A-Za-z]*[ce]$|^--(?:command|execute)$/.test(token) || /^--(?:command|execute)=$/.test(token);
+}
+function blockOpens(line) {
+  const out = [];
+  for (let i = line.indexOf("/*"); i >= 0; i = line.indexOf("/*", i + 2)) {
+    out.push(i);
+  }
+  return out;
+}
+function lastBefore(sorted, limit) {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = lo + hi >> 1;
+    if ((sorted[mid] ?? 0) < limit) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 ? sorted[lo - 1] ?? -1 : -1;
 }
 function commentStart(line, body) {
   if (body) {
@@ -42438,8 +42454,9 @@ function findTruncate(line, ctx) {
   ];
   if (ctx.shell) {
     const end = commentStart(line, ctx.shell === "body");
+    const opens = blockOpens(line);
     for (const m of line.matchAll(SHELL_STATEMENT_RE)) {
-      if (m.index < end && (m.groups?.hard !== void 0 || shellStatementStart(line, m.index))) {
+      if (m.index < end && (m.groups?.hard !== void 0 || shellStatementStart(line, m.index, opens))) {
         positions.push(m.index);
       }
     }

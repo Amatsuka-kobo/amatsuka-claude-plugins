@@ -434,16 +434,19 @@ const SHELL_STATEMENT_RE = new RegExp(
  * pos の直前が、文の先頭(行頭・引用符の開き・`;`・`-c `・`-e `・`-tc ` のような短いオプションのまとまり・
  * `--command=`・`--execute=`)か。直前の SQL のブロックコメントは読み飛ばす
  */
-function shellStatementStart(line: string, pos: number): boolean {
+function shellStatementStart(
+  line: string,
+  pos: number,
+  opens: readonly number[]
+): boolean {
   let k = pos - 1
   for (;;) {
     while (k >= 0 && /\s/.test(line[k])) k--
     if (k >= 1 && line[k] === "/" && line[k - 1] === "*") {
-      // 探すのは直前の 200 字まで。行頭まで探すと、`*/ truncate` の繰り返しで二乗になる
-      const from = Math.max(0, k - 201)
-      const rel = line.slice(from, k - 1).lastIndexOf("/*")
-      if (rel < 0) return false
-      k = from + rel - 1
+      // 対応する `/*` は、行ごとに 1 回集めた位置(opens)から二分探索で引く
+      const open = lastBefore(opens, k - 2)
+      if (open < 0) return false
+      k = open - 1
     } else break
   }
   if (k < 0 || "\"'`;".includes(line[k])) return true
@@ -454,6 +457,27 @@ function shellStatementStart(line: string, pos: number): boolean {
     (k < pos - 1 && /^-[A-Za-z]*[ce]$|^--(?:command|execute)$/.test(token)) ||
     /^--(?:command|execute)=$/.test(token)
   )
+}
+
+/** 行の中の `/*` の位置を、左から順に集める */
+function blockOpens(line: string): number[] {
+  const out: number[] = []
+  for (let i = line.indexOf("/*"); i >= 0; i = line.indexOf("/*", i + 2)) {
+    out.push(i)
+  }
+  return out
+}
+
+/** sorted のうち、limit 未満で最大の値。無ければ -1 */
+function lastBefore(sorted: readonly number[], limit: number): number {
+  let lo = 0
+  let hi = sorted.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if ((sorted[mid] ?? 0) < limit) lo = mid + 1
+    else hi = mid
+  }
+  return lo > 0 ? (sorted[lo - 1] ?? -1) : -1
 }
 
 /**
@@ -507,10 +531,12 @@ function findTruncate(line: string, ctx: LineInfo): number[] {
   ]
   if (ctx.shell) {
     const end = commentStart(line, ctx.shell === "body")
+    const opens = blockOpens(line)
     for (const m of line.matchAll(SHELL_STATEMENT_RE)) {
       if (
         m.index < end &&
-        (m.groups?.hard !== undefined || shellStatementStart(line, m.index))
+        (m.groups?.hard !== undefined ||
+          shellStatementStart(line, m.index, opens))
       ) {
         positions.push(m.index)
       }

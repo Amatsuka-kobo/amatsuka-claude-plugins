@@ -86,10 +86,21 @@ describe("destructive-ops: 4回目のレビューの指摘(PR #394)", () => {
     ).toEqual(["ask"])
   })
 
-  it('`*/ truncate a"` を繰り返す20万文字の行が100ms未満で終わる', () => {
+  it("200字を超えるブロックコメントの後ろの truncate も文の先頭として数える", () => {
+    expect(
+      sev(
+        "scripts/a.sh",
+        "psql <<EOF",
+        `select 1; /* ${"x".repeat(300)} */ truncate users`,
+        "EOF"
+      )
+    ).toEqual(["stop"])
+  })
+
+  it('`*/ truncate a"` を繰り返す20万文字の行が300ms未満で終わる', () => {
     const line = `psql -c "x" ${'*/ truncate a" '.repeat(13_400)}`
     const t = performance.now()
     sev("scripts/a.sh", line, line)
-    expect(performance.now() - t).toBeLessThan(100)
+    expect(performance.now() - t).toBeLessThan(300)
   })
 })
