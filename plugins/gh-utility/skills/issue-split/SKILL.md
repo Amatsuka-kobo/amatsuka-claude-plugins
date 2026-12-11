@@ -33,7 +33,7 @@ description: 既存の GitHub Issue をタスク分解し、子 Issue を起票�
 
 ### 3. 親 Issue の取得
 
-ユーザーが指定した番号 / URL から親 Issue を読み取る(`gh issue view <番号>`、または MCP Tool)。あわせて既存の Sub-issues も確認する(`gh api repos/<owner/repo>/issues/<番号>/sub_issues`、または MCP Tool)。
+ユーザーか呼び出し元のスキルが指定した番号 / URL から親 Issue を読み取る(`gh issue view <番号>`、または MCP Tool)。あわせて既存の Sub-issues も確認する(`gh api repos/<owner/repo>/issues/<番号>/sub_issues`、または MCP Tool)。
 
 - 親 Issue が存在しない・アクセスできない → 生のエラーを伝えて **STOP**
 - 既に Sub-issues がある → 一覧を提示し、追加分解でよいかユーザーに確認してから続行
