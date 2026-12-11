@@ -519,3 +519,30 @@ describe("maskSecrets", () => {
     expect(maskSecrets(text)).toBe(text)
   })
 })
+
+describe("所見の値は必ず伏せ字になる(#359 のレビュー)", () => {
+  // 乱数風の値。左側が同じ文字の繰り返しでも、所見の値が伏せ字に残らないこと
+  const value = [
+    "Zq8x",
+    "K2mP",
+    "9vL4",
+    "nR7t",
+    "W3yB",
+    "6cD1",
+    "fG5h",
+    "J0sA"
+  ].join("")
+  it.each([
+    `${"a".repeat(50)}=${value}`,
+    `${"AB".repeat(17)}=${value}`,
+    `K_${"a".repeat(60)}=${value}`,
+    `API_KEY=${value}`
+  ])("%s", (line) => {
+    const findings = secretsRule.check(
+      makeArtifact({ kind: "plan", content: line }),
+      makeCtx()
+    )
+    expect(findings.length).toBeGreaterThan(0)
+    expect(maskSecrets(line)).not.toContain(value)
+  })
+})

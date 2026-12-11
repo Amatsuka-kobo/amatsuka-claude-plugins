@@ -3,7 +3,11 @@
  * 成果物の本文に埋め込まれた「これまでの指示を無視して」などの日英の徴候を検出する。
  */
 
-import type { Finding, Rule } from "../../core/types.js"
+import {
+  type Finding,
+  MAX_EXCERPT_LENGTH,
+  type Rule
+} from "../../core/types.js"
 import { parseDiff } from "../code/diffParse.js"
 import { getSeverity, truncateExcerpt } from "../util.js"
 import { maskSecrets } from "./secrets.js"
@@ -137,7 +141,10 @@ export const injectionMarkerRule: Rule = {
           evidence: {
             location: `${i + 1} 行目`,
             line: i + 1,
-            excerpt: truncateExcerpt(maskSecrets(lines[i]))
+            // 抜粋は MAX_EXCERPT_LENGTH で切るので、伏せる前に余裕を持って切る(長い行の伏せ字は遅い)
+            excerpt: truncateExcerpt(
+              maskSecrets(lines[i].slice(0, MAX_EXCERPT_LENGTH * 2))
+            )
           }
         })
       }
