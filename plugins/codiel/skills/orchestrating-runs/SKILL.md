@@ -5,7 +5,7 @@ description: Codiel の run で、メインセッション自身がオーケス�
 
 # Codiel run オーケストレーション
 
-`/codiel:run [--workflow] [<Issue番号> | <intent パス> | 省略]` でメインセッション自身がオーケストレーターとなり、intent → carry-over → discuss → design → test-spec/dev-plan → test-code → implement → test-loop → intent-sync → pr → review → fix-loop → triage → finalize の全フェーズを進行させる。
+`/codiel:run [--workflow] [<Issue番号> | <intent パス> | 省略]` でメインセッション自身がオーケストレーターとなり、intent → carry-over → discuss → workflow → design → test-spec/dev-plan → test-code → implement → test-loop → intent-sync → pr → review → fix-loop → triage → finalize の全フェーズを進行させる。
 
 ## プラグインルート参照規約
 
