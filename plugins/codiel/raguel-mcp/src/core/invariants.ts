@@ -7,6 +7,7 @@
 import { globFixedPart, isNegatedGlob } from "../config/paths"
 import {
   DEFAULT_PROTECTED_GLOBS,
+  LEGACY_ENV_GLOB,
   MAX_SIMILARITY_THRESHOLD,
   RULE_SPECS,
   STOP_CAPABLE_RULE_IDS
@@ -114,7 +115,7 @@ function assertProtectedPathsParams(config: RaguelConfig): void {
   const excluded = settings?.excludeDefaults
   if (Array.isArray(excluded)) {
     for (const glob of excluded as string[]) {
-      if (!DEFAULT_PROTECTED_GLOBS.includes(glob)) {
+      if (!DEFAULT_PROTECTED_GLOBS.includes(glob) && glob !== LEGACY_ENV_GLOB) {
         throw new Error(
           `rules."code/protected-paths".excludeDefaults に既定の glob と一致しない文字列があります: ${glob}。` +
             `外せるのは ${DEFAULT_PROTECTED_GLOBS.join("・")} だけです。`

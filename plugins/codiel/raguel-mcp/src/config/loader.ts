@@ -19,6 +19,8 @@ import type {
 import { resolveCasesDir, resolveProjectRoot } from "../project/root"
 import {
   DEFAULT_PROTECTED_GLOBS,
+  ENV_DEFAULT_GLOBS,
+  LEGACY_ENV_GLOB,
   RETIRED_RULE_IDS,
   RULE_SPECS
 } from "../rules/params"
@@ -329,10 +331,12 @@ function withProtectedGlobs(
     isPlainObject(rawSettings) && Array.isArray(rawSettings.globs)
       ? (rawSettings.globs as string[])
       : []
+  // 旧い既定の glob を名指しした設定は、.env の glob を外す指定として読む
+  const legacy = excluded.includes(LEGACY_ENV_GLOB)
   const globs = (settings.globs as string[]).filter(
     (g) =>
       !(
-        excluded.includes(g) &&
+        (excluded.includes(g) || (legacy && ENV_DEFAULT_GLOBS.includes(g))) &&
         DEFAULT_PROTECTED_GLOBS.includes(g) &&
         !userGlobs.includes(g)
       )

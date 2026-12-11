@@ -244,12 +244,7 @@ describe("runRules の生成物と E2E のレポート(R20・R24)", () => {
     makeCtx({
       rules: {
         "code/protected-paths": {
-          globs: [
-            ".github/**",
-            "infra/**",
-            "**/*.env*",
-            "plugins/*/scripts/**"
-          ],
+          globs: [".github/**", "infra/**", "**/.env", "plugins/*/scripts/**"],
           generated: ["plugins/*/scripts/**"]
         }
       }
@@ -362,7 +357,7 @@ describe("runRules の生成物と E2E のレポート(R20・R24)", () => {
     expect(
       findings.find((f) => f.ruleId === "code/protected-paths")
     ).toMatchObject({
-      severity: "stop",
+      severity: "ask",
       evidence: { path: ".github/workflows/deploy.yml" }
     })
   })

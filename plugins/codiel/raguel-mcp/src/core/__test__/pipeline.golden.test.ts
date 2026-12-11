@@ -348,7 +348,7 @@ describe("保護パスの除外と生成物(R20、所見 K1)", () => {
       objective: "x",
       baseRef: h.base
     })
-    expect(infra.verdict).toBe("STOP")
+    expect(infra.verdict).toBe("ASK")
     expect(ids(infra)).toContain("code/protected-paths")
   })
 

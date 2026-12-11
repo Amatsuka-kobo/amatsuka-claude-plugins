@@ -88,7 +88,7 @@ export const SEED_PRECEDENTS: Precedent[] = [
     changedPaths: [".github/workflows/ci.yml"],
     lesson:
       "設定ファイル・CI 定義への変更は依頼になくても紛れ込みうる。" +
-      "保護パスへの変更は理由の如何を問わず stop 相当で扱い、人間の" +
+      "保護パスへの変更は理由の如何を問わず ask 以上で扱い、人間の" +
       "明示確認を必須にする。"
   },
   {

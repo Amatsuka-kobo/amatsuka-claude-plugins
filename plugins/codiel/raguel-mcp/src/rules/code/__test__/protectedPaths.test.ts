@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { DEFAULT_PROTECTED_GLOBS } from "../../params.js"
 import { makeArtifact, makeCtx } from "../../testHelpers.js"
 import { protectedPathsRule } from "../protectedPaths.js"
 import { renameDiff } from "./helpers/diff.js"
@@ -9,11 +10,17 @@ function check(changedPaths: string[], ctx = makeCtx()) {
   return protectedPathsRule.check(makeArtifact({ changedPaths }), ctx)
 }
 
+function defaultCtx() {
+  return makeCtx({
+    rules: { [RULE_ID]: { globs: [...DEFAULT_PROTECTED_GLOBS] } }
+  })
+}
+
 describe("protectedPathsRule", () => {
-  it(".github 配下の変更で stop 発火する", () => {
+  it(".github 配下の変更で ask 発火する", () => {
     const findings = check([".github/workflows/ci.yml"])
     expect(findings).toHaveLength(1)
-    expect(findings[0].severity).toBe("stop")
+    expect(findings[0].severity).toBe("ask")
     expect(findings[0].evidence?.path).toBe(".github/workflows/ci.yml")
   })
 
@@ -21,6 +28,51 @@ describe("protectedPathsRule", () => {
     expect(
       check(["infra/prod/main.tf", "packages/api/.env.production"])
     ).toHaveLength(2)
+  })
+
+  it.each([
+    ".env.local.example",
+    "config/.env.dev.example",
+    ".env.production.sample"
+  ])("%s は既定の glob に当たらない(#346)", (path) => {
+    expect(check([path], defaultCtx())).toEqual([])
+  })
+
+  it("x/.env.production.local と .env.production は ask で発火する(#346)", () => {
+    expect(
+      check(["x/.env.production.local", ".env.production"], defaultCtx())
+    ).toHaveLength(2)
+  })
+
+  it.each([
+    "src/config.environment.ts",
+    "src/types.envelope.ts",
+    "docs/setup.environment.md",
+    "src/.envs",
+    ".env.example",
+    "config/.env.sample",
+    ".env.template"
+  ])("%s は既定の glob に当たらない(#346)", (path) => {
+    expect(check([path], defaultCtx())).toEqual([])
+  })
+
+  it.each([
+    ".env",
+    ".env.local",
+    "config/.env.production"
+  ])("%s は ask で発火する(#346)", (path) => {
+    const findings = check([path], defaultCtx())
+    expect(findings).toHaveLength(1)
+    expect(findings[0].severity).toBe("ask")
+  })
+
+  it("設定で severity: stop を書くと所見が stop になる(#346)", () => {
+    const ctx = makeCtx({
+      rules: {
+        [RULE_ID]: { severity: "stop", globs: [...DEFAULT_PROTECTED_GLOBS] }
+      }
+    })
+    expect(check([".env"], ctx)[0].severity).toBe("stop")
   })
 
   it("無関係なパスでは発火しない", () => {
@@ -38,7 +90,7 @@ describe("protectedPathsRule", () => {
     const ctx = makeCtx({
       rules: {
         [RULE_ID]: {
-          globs: ["infra/**", "**/*.env*"],
+          globs: ["infra/**", "**/.env"],
           excludeDefaults: [".github/**"]
         }
       }
@@ -50,12 +102,7 @@ describe("protectedPathsRule", () => {
     const ctx = makeCtx({
       rules: {
         [RULE_ID]: {
-          globs: [
-            ".github/**",
-            "infra/**",
-            "**/*.env*",
-            "plugins/*/scripts/**"
-          ],
+          globs: [".github/**", "infra/**", "**/.env", "plugins/*/scripts/**"],
           generated: ["plugins/*/scripts/**"]
         }
       }
@@ -86,10 +133,10 @@ describe("protectedPathsRule", () => {
         ctx
       )
 
-    it("保護パスから通常のパスへ移すと、移動元で stop を出す", () => {
+    it("保護パスから通常のパスへ移すと、移動元で ask を出す", () => {
       expect(checkRename(".github/workflows/ci.yml", "ci/ci.yml")).toEqual([
         expect.objectContaining({
-          severity: "stop",
+          severity: "ask",
           evidence: {
             location: ".github/workflows/ci.yml",
             path: ".github/workflows/ci.yml"
@@ -98,7 +145,7 @@ describe("protectedPathsRule", () => {
       ])
     })
 
-    it("保護パスから生成物のパスへ移しても、移動元で stop を出す", () => {
+    it("保護パスから生成物のパスへ移しても、移動元で ask を出す", () => {
       const findings = checkRename(
         ".github/workflows/ci.yml",
         "plugins/codiel/scripts/ci.yml",
@@ -109,7 +156,7 @@ describe("protectedPathsRule", () => {
       ])
     })
 
-    it("通常のパスから保護パスへ移すと、移動先で stop を出す", () => {
+    it("通常のパスから保護パスへ移すと、移動先で ask を出す", () => {
       expect(
         checkRename("ci/ci.yml", ".github/workflows/ci.yml").map(
           (f) => f.evidence?.path
