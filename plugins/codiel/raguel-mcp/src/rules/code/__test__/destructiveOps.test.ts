@@ -437,3 +437,34 @@ describe("destructiveOpsRule のリテラル(Issue #347)", () => {
     expect(sev(path, "DROP TABLE users;")).toEqual(["ask"])
   })
 })
+
+describe("destructiveOpsRule の許可設定(Issue #381)", () => {
+  const permissions = [
+    '    "deny": [',
+    '      "Bash(rm -rf /)",',
+    '      "Bash(git push --force *)"',
+    "    ],",
+    '    "ask": ["Bash(git push -f *)"]'
+  ]
+
+  it.each([
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    "home/.claude/settings.json"
+  ])("%s の許可設定の要素は数えない", (path) => {
+    expect(check(path, permissions)).toEqual([])
+  })
+
+  it("hooks の command は今までどおり stop にする", () => {
+    const findings = check(".claude/settings.json", [
+      '        "command": "rm -rf /"',
+      '"Bash(rm -rf /)",'
+    ])
+    expect(findings).toHaveLength(1)
+    expect(findings[0].severity).toBe("stop")
+  })
+
+  it("設定ファイル以外の JSON の同じ形の行は stop にする", () => {
+    expect(check("evals/cases.json", ['"Bash(rm -rf /)",'])).toHaveLength(1)
+  })
+})

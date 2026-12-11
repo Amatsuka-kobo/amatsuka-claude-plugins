@@ -41745,6 +41745,8 @@ function scanLines(file2, checks) {
 var RULE_ID4 = "code/destructive-ops";
 var DELETE_LOOKAHEAD_LINES = 10;
 var CODE_EXT_RE = /\.(?:tsx?|jsx?|mjs|mts|cjs|cts|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i;
+var SETTINGS_PATH_RE = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/;
+var PERMISSION_ENTRY_RE = /^\s*(?:"[A-Za-z][\w:-]*\(.*\)"\s*,?|"(?:allow|deny|ask)"\s*:\s*\[\s*(?:"[A-Za-z][\w:-]*\(.*\)"\s*,?\s*)*\]\s*,?)\s*$/;
 function trimEnd(token) {
   return token.replace(/(?:\.\w+\([^)]*\))+$/, "").replace(/["'`()\]},;]+$/, "");
 }
@@ -41966,7 +41968,13 @@ function heavier(a, b) {
   if (b.skip) return a;
   return a.reason === void 0 ? a : b.reason === void 0 ? b : a;
 }
-function scanFile(file2) {
+function scanFile(source) {
+  const file2 = SETTINGS_PATH_RE.test(source.path) ? {
+    ...source,
+    additions: source.additions.map(
+      (l) => PERMISSION_ENTRY_RE.test(l) ? "" : l
+    )
+  } : source;
   const info = {
     code: CODE_EXT_RE.test(file2.path),
     backtickExec: /\.(?:rb|php)$/i.test(file2.path)

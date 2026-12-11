@@ -8,6 +8,8 @@
  * 一致は ask に下げる。行のどこかに SQL・コマンドの実行の呼び出しがあれば(直前の行が
  * 開き括弧か呼び出しの語で終わるときも)、その行の文字列リテラルは実行される文脈とみなし、
  * 取り消せない操作(rm・force push など)は stop のままにする。
+ * Claude Code の設定(.claude/settings.json・settings.local.json)の許可設定の要素
+ * (ツール名と括弧を持つ文字列だけの行)は、実行されない文字列なので数えない(Issue #381)。
  */
 
 import type { Finding, Rule } from "../../core/types.js"
@@ -23,6 +25,17 @@ const DELETE_LOOKAHEAD_LINES = 10
 /** リテラルを区別するコードの拡張子 */
 const CODE_EXT_RE =
   /\.(?:tsx?|jsx?|mjs|mts|cjs|cts|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i
+
+/** Claude Code の設定ファイル(~/.claude/settings.json も同じ名前) */
+const SETTINGS_PATH_RE = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/
+
+/**
+ * 許可設定の要素の行。ツール名と括弧を持つ文字列だけの行と、同じ形の 1 行の
+ * `"allow"`・`"deny"`・`"ask"` の配列。diff にはどのキーの配列かが無いので、行の形で決める。
+ * `"command": "…"` のようにキーを伴う値はこの形に当たらず、今までどおり数える
+ */
+const PERMISSION_ENTRY_RE =
+  /^\s*(?:"[A-Za-z][\w:-]*\(.*\)"\s*,?|"(?:allow|deny|ask)"\s*:\s*\[\s*(?:"[A-Za-z][\w:-]*\(.*\)"\s*,?\s*)*\]\s*,?)\s*$/
 
 /** トークンの末尾の `.method()` の連鎖・引用符・括弧・区切りを落とす(`/").toString()` の `/` を残す) */
 function trimEnd(token: string): string {
@@ -374,7 +387,15 @@ function heavier(a: Verdict | undefined, b: Verdict): Verdict {
   return a.reason === undefined ? a : b.reason === undefined ? b : a
 }
 
-function scanFile(file: DetailedDiffFile): Hit[] {
+function scanFile(source: DetailedDiffFile): Hit[] {
+  const file = SETTINGS_PATH_RE.test(source.path)
+    ? {
+        ...source,
+        additions: source.additions.map((l) =>
+          PERMISSION_ENTRY_RE.test(l) ? "" : l
+        )
+      }
+    : source
   const info = {
     code: CODE_EXT_RE.test(file.path),
     backtickExec: /\.(?:rb|php)$/i.test(file.path)
