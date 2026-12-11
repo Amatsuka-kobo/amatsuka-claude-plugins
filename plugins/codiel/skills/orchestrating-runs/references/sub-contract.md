@@ -40,7 +40,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 | 本文の §2.1 のコミットの決まり | 文書のフェーズでは、ゲートを通した直後に、評価した文書だけをコミットする。test-spec と dev-plan は、両方のゲートを通した後にコミットする。コードのフェーズでは、単位ごとにコミットする |
 | 本文の §2.1 の pr フェーズの前の確認 | test-loop の `evaluate_code` の前に `cd "<wt>" && git status --short` を確かめ、未コミットの run の成果物をコミットする。`start-phase pr` の前にも確かめ、未コミットのファイルが残っていたら、コミットせずに `undecided` で返す |
 | 本文の §4 のドメインの当て方 | 「前提の値」の `set-domain` の決まり |
-| 本文の §3 の作業の契約・読むスキルの言う「作業の契約」 | この契約を指す。この契約は、報告の記録、`codiel-state` の呼び出し、文書のコミットを作業に含める |
+| 本文の §3 の作業の契約・読むスキルの言う「作業の契約」 | この契約を指す。この契約は、単位の報告の要約の記録、`codiel-state` の呼び出し、文書のコミットを作業に含める |
 | `brief.md` | 無い。`brief.md` が渡すとされる値は、自分で読んで解く |
 
 手順ファイルと読むスキルの次の手順は、行わない。
@@ -61,11 +61,14 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 
 ### 単位の記録
 
-- 単位の報告は、ファイルに書かず、`step-update … --status reviewing --summary <要約>` で渡す。要約には、手順ファイルが報告に求める項目のうち、実行したテストと結果、Red の確認の結果、未実行のテスト、環境の失敗の有無を書く。
+- 単位の報告は、ファイルに書かず、`step-update … --status reviewing --summary <要約>` で渡す。要約には、手順ファイルが報告に求める項目のうち、実行したテストと結果、Red の確認の結果、引き継いだ実装で通るケースの ID、未実行のテスト、環境の失敗の有無、整理のコミットを書く。
+- 修正のラウンドの後の要約にも、直した箇所だけでなく、その単位のすべてのケースの今の結果を書く。
 - タスクレビューの結果は、ファイルに書かず、`step-update … --status merged --review-summary <要約>` で渡す。要約には、確かめた観点と、所見の有無を書く。test-loop の単位は、`--review-summary` を付けない。
+- タスクレビューで所見が出て修正のラウンドに入るときは、`step-update … --status running --review-summary <直す所見>` で渡す。test-loop の単位は付けない。
+- 要約は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュ・改行を含めない。下の「Bash の書き方」の、引数に書かない並びも含めない。テストの名前がその並びを含むときは、ケースの ID で書く。
 - `--report` と `--review` は付けない。
 - 手順ファイルが単位の `report.md` を読むと定める箇所(test-code のゲートに渡す `testResults` など)では、`get` で読んだ state の単位の `summary` を使う。
-- E2E の実行では、`results.json` と、失敗した実行の `failure.md` を書く。`summary.md` は書かない。回帰の報告に載せる E2E のリンクは、`failure.md` か、実行ごとのディレクトリにする。
+- E2E の実行では、`results.json` と、失敗した実行の `failure.md` を書く。`summary.md` は書かない。test-code の Red の確認の実行では、`failure.md` も書かない。回帰の報告に載せる E2E のリンクは、`failure.md` か、実行ごとのディレクトリにする。
 
 ### 置き場
 
@@ -109,7 +112,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 - PR の作成は `cd "<wt>" && gh pr create --title '<題>' --body-file "<本文の絶対パス>" --label codiel --base <親ブランチ>` の形で書く。`--base` は1回だけ書き、`--head` を書くときは `<ブランチ>` にする。
 - PR の更新は `cd "<wt>" && gh pr edit <PR の番号> --title '<題>' --body-file "<本文の絶対パス>" --add-label codiel` の形で書く。`--base` は付けない。
 - 題は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュを含めない。
-- コマンドの引数(PR の題、コミットメッセージ、検索する語)には、`git` の後ろに `push` が続く並びを書かない。検索する語などには、`gh` の後ろに `pr`・`issue` と `create`・`edit`・`new` が続く並びも書かない。
+- コマンドの引数(PR の題、コミットメッセージ、要約、検索する語)には、`git` の後ろに `push` が続く並びを書かない。検索する語などには、`gh` の後ろに `pr`・`issue` と `create`・`edit`・`new` が続く並びも書かない。
 - `gh api` は、エンドポイントを `gh api` の直後に書き、オプションはその後ろに置く。
 - push と PR の操作の行の後ろに付けてよいのは、`2>&1`・`>/dev/null` と、`| tail`・`| head`・`| grep`・`| cat`・`| wc`・`| jq` だけである。`;`・`||`・変数・コマンド置換・サブシェル・ヒアドキュメント・バックスラッシュは使わない。
 - gh に渡す本文は、Write ツールで `<報告>/` に書いてから渡す。
@@ -170,7 +173,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 3. state に `domain` が残っていれば `clear-domain` を、`testEdit` が残っていれば `clear-test-edit` を呼ぶ。
 4. passed でない最初のフェーズから続ける。依頼文の「止まったフェーズ」と「人の裁定か、示された判断」は、その補足として使う。「人の裁定か、示された判断」がファイルのパスなら、そのファイルを読む。
 5. passed のフェーズの文書が未コミットなら、最初にコミットする。
-6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`running`・`reviewing` の単位は、state の `summary` と `<wt>` のコミットを読んで続け、`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。
+6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`reviewing` の単位は、state の `summary` と `<wt>` のコミットを読んで、タスクレビューから続ける。`running` の単位は、`<wt>` のコミットと未コミットの変更を読んで続け、`reviewSummary` があればその所見を直す。`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。
 7. Raguel の所見への裁定を渡されたら、止まったフェーズの成果物を裁定に沿って直してから、評価し直す。
 8. pr フェーズを通したら、`pr-created` で返す。`integration` が `github` なら `pr` に PR の URL を入れ、`local` なら `pr` を入れない。
 9. 止まって返すときは、`phase` に止まったフェーズを入れる。
