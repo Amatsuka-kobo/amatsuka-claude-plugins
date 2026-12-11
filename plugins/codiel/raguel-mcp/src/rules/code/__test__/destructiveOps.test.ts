@@ -437,3 +437,190 @@ describe("destructiveOpsRule のリテラル(Issue #347)", () => {
     expect(sev(path, "DROP TABLE users;")).toEqual(["ask"])
   })
 })
+
+/** 文脈行(" "始まり)と追加行("+"始まり)を、書いたとおりに 1 つの hunk にした diff */
+function hunkDiff(path: string, lines: string[]): string {
+  const added = lines.filter((l) => l.startsWith("+")).length
+  return [
+    `diff --git a/${path} b/${path}`,
+    "index 1111111..2222222 100644",
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    `@@ -1,${lines.length - added} +1,${lines.length} @@`,
+    ...lines
+  ].join("\n")
+}
+
+function sevs(path: string, lines: string[]): string[] {
+  return destructiveOpsRule
+    .check(makeArtifact({ content: hunkDiff(path, lines) }), makeCtx())
+    .map((f) => f.severity)
+}
+
+describe("destructiveOpsRule の許可設定(Issue #381)", () => {
+  const SETTINGS = ".claude/settings.json"
+  const RM = '"Bash(rm -rf /)"'
+  const PUSH = '"Bash(git push --force *)"'
+
+  it.each([
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    "home/.claude/settings.json",
+    ".CLAUDE/Settings.JSON",
+    "C:\\Users\\a\\.claude\\settings.json"
+  ])("%s の deny の要素は数えない", (path) => {
+    expect(sevs(path, [' "deny": [', `+  ${RM},`, `+  ${PUSH}`, " ]"])).toEqual(
+      []
+    )
+  })
+
+  it("ask の配列の要素と 1 行の deny・ask は数えない", () => {
+    expect(sevs(SETTINGS, [' "ask": [', `+  ${RM}`, " ]"])).toEqual([])
+    expect(sevs(SETTINGS, [`+"deny": [${RM}, ${PUSH}],`])).toEqual([])
+    expect(sevs(SETTINGS, [`+"ask": [${PUSH}]`])).toEqual([])
+  })
+
+  it("allow への追加は今までどおり stop にする", () => {
+    expect(sevs(SETTINGS, [' "allow": [', `+  ${RM},`, " ]"])).toEqual(["stop"])
+    expect(sevs(SETTINGS, [`+"allow": [${PUSH}],`])).toEqual(["stop"])
+  })
+
+  it("配列を閉じた後の要素の形の行は、deny の要素とみなさない", () => {
+    expect(
+      sevs(SETTINGS, [
+        ' "deny": [',
+        ' "Bash(a)"',
+        " ],",
+        ' "allow": [',
+        `+  ${RM}`
+      ])
+    ).toEqual(["stop"])
+  })
+
+  it("キーが hunk に見えない要素は ask に下げる", () => {
+    expect(sevs(SETTINGS, [`+  ${RM},`])).toEqual(["ask"])
+  })
+
+  it.each([
+    ['"Bash(a)", "command": "rm -rf /"'],
+    ['"allow": ["Bash(a)"], "hooks": {"x": "rm -rf /"}'],
+    ['"deny": ["Bash(a)"], "command": "rm -rf /"'],
+    ['"command": "rm -rf /"'],
+    ['{"type":"command","command":"rm -rf /"}']
+  ])("要素とみなさない行 %s は数える", (line) => {
+    expect(sevs(SETTINGS, [' "deny": [', `+  ${line}`, " ]"])).toEqual(["stop"])
+  })
+
+  it("要素の中のエスケープした引用符は 1 つの文字列として扱う", () => {
+    expect(
+      sevs(SETTINGS, [
+        ' "deny": [',
+        '+  "Bash(echo \\") ; rm -rf / ; echo (\\")",',
+        " ]"
+      ])
+    ).toEqual([])
+  })
+
+  it("設定ファイル以外の JSON の同じ形の行は stop にする", () => {
+    expect(sevs("evals/cases.json", [' "deny": [', `+  ${RM}`, " ]"])).toEqual([
+      "stop"
+    ])
+  })
+
+  it("要素を一致から外しても、隣の行の判定の文脈は変えない", () => {
+    expect(
+      sevs(SETTINGS, [
+        ' "deny": [',
+        '+  "Bash(query)",',
+        '+  "x": "DROP TABLE a;"',
+        " ]"
+      ])
+    ).toEqual(["stop"])
+  })
+})
+
+describe("destructiveOpsRule の許可設定の配列の範囲(Issue #381)", () => {
+  const SETTINGS = ".claude/settings.json"
+  const RM = '"Bash(rm -rf /)"'
+
+  it("最後の要素と同じ行の ] で deny を閉じ、1 行目に要素がある allow の要素は数える", () => {
+    expect(
+      sevs(SETTINGS, [
+        ' "deny": [',
+        ' "Bash(a)"],',
+        '+"allow": ["Bash(b)",',
+        `+  ${RM}`,
+        " ]"
+      ])
+    ).toEqual(["stop"])
+  })
+
+  it("閉じた同じ行で次のキーを開く形も読む", () => {
+    expect(
+      sevs(SETTINGS, [
+        ' "deny": [',
+        ' "Bash(a)"], "allow": [',
+        `+  ${RM}`,
+        " ]"
+      ])
+    ).toEqual(["stop"])
+  })
+
+  it("deny の配列の中の 1 行に複数の要素があっても数えない", () => {
+    expect(sevs(SETTINGS, [' "deny": [', `+  "Bash(a)", ${RM}`, " ]"])).toEqual(
+      []
+    )
+  })
+
+  it("開きの行の要素も、キーで判定する", () => {
+    expect(sevs(SETTINGS, [`+"deny": [${RM},`, '+  "Bash(b)"', " ]"])).toEqual(
+      []
+    )
+    expect(sevs(SETTINGS, [`+"allow": [${RM},`, '+  "Bash(b)"', " ]"])).toEqual(
+      ["stop"]
+    )
+  })
+
+  it("deny を閉じた後の別の配列の要素の形の行は、deny の要素として外さない", () => {
+    const got = sevs(SETTINGS, [
+      ' "deny": [',
+      ' "Bash(a)"],',
+      ' "args": [',
+      '+  "sh(rm -rf /)"'
+    ])
+    expect(got).toHaveLength(1)
+  })
+
+  it("圧縮した 1 行の JSON は今までどおり stop にする(限界)", () => {
+    expect(sevs(SETTINGS, [`+{"permissions":{"deny":[${RM}]}}`])).toEqual([
+      "stop"
+    ])
+  })
+})
+
+describe("destructiveOpsRule の許可設定の JSONC(Issue #381)", () => {
+  const SETTINGS = ".claude/settings.json"
+  const RM = '"Bash(rm -rf /)"'
+
+  it.each([
+    ['+  // "deny": ['],
+    ['+  "Bash(a)", // "deny": ['],
+    ['+  /* "deny": [ */ "Bash(a)"']
+  ])("コメントの中のキーで配列の範囲を開かない: %s", (comment) => {
+    const lines = [' "allow": [', comment, `+  ${RM}`, " ]"]
+    expect(sevs(SETTINGS, lines).length).toBeGreaterThan(0)
+  })
+
+  it("コメントの行は要素とみなさず、後ろの要素は ask 以上にする", () => {
+    expect(
+      sevs(SETTINGS, [' "deny": [', "+  // memo", `+  ${RM}`, " ]"])
+    ).toEqual(["ask"])
+  })
+
+  it("引用符が閉じない 200KB の行は線形の時間で終わる", () => {
+    const long = `+  "${"a".repeat(200_000)}`
+    const t0 = performance.now()
+    sevs(SETTINGS, [' "deny": [', long, " ]"])
+    expect(performance.now() - t0).toBeLessThan(100)
+  })
+})

@@ -1,7 +1,8 @@
 /**
  * common/secrets — API キー・トークン・秘密鍵の混入の検出(sealed, 既定 stop)。設計書 §6.4.2。
  * 既知の形の正規表現と、`KEY=value` の値を `/` と `.` で区切った部分のエントロピーの 2 つで見る。
- * 既知の形は stop、形だけの推測(高エントロピー・generic-secret-assignment・url-credentials)は ask。
+ * AWS のシークレットアクセスキー(`/` を含む 40 文字)は区切らず、名前つきの値と形で測る。
+ * 既知の形は stop、形だけの推測(高エントロピー・generic-secret-assignment・url-credentials・aws-secret-access-key)は ask。
  * ダミー・プレースホルダ・見本の値は所見にしない。
  * 見出し行(Artifact.headingLines)は位置で外し、抜粋と maskSecrets では一致したトークンを伏せる。
  */
@@ -24,7 +25,8 @@ const GUESS_NAMES = new Set([
   "high-entropy",
   "generic-secret-assignment",
   "url-credentials",
-  "webhook-url"
+  "webhook-url",
+  "aws-secret-access-key"
 ])
 
 /** ダミー・プレースホルダの語。値の全体がこれらと数字だけでできているときに限りダミーとみなす */
@@ -83,6 +85,12 @@ const DUMMY_HOST_RE =
 
 const KNOWN_PATTERNS: KnownPattern[] = [
   { name: "aws-access-key", regex: /AKIA[0-9A-Z]{16}/g },
+  // 名前つきの値。値は `/` を含むので区切らず 40 文字を測る(形だけの測り方は findSecretTokens)
+  {
+    name: "aws-secret-access-key",
+    regex:
+      /secret[_-]?access[_-]?key["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?(?<v>[A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])/gi
+  },
   { name: "github-token", regex: /gh[pousr]_[A-Za-z0-9]{36,}/g },
   { name: "github-pat", regex: /github_pat_[A-Za-z0-9_]{20,}/g },
   // 直前が英数字でないときだけ一致させる(`task-` のような語の中の `sk-` を拾わない)
@@ -90,13 +98,15 @@ const KNOWN_PATTERNS: KnownPattern[] = [
   { name: "private-key-block", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: "jwt",
-    regex: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
+    // 語の先頭からだけ読み、ピリオド区切りの語の全体を取る。JWT の切り出しは findSecretTokens
+    // (語の途中から始まる JWT を拾いつつ、各位置から末尾まで読む二乗の時間を避ける)
+    regex: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/g
   },
   // webhook の URL は URL 自体が秘密だが、形だけの根拠なので ask
   {
     name: "webhook-url",
     regex:
-      /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+|outlook\.office\.com\/webhook\/[^\s'"]*|[\w-]+\.webhook\.office\.com\/[^\s'"]*/g
+      /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+|outlook\.office\.com\/webhook\/[^\s'"]*|(?<![\w-])[\w-]+\.webhook\.office\.com\/[^\s'"]*/g
   },
   { name: "slack-token", regex: /xox[bpars]-[A-Za-z0-9-]+/g },
   {
@@ -107,7 +117,8 @@ const KNOWN_PATTERNS: KnownPattern[] = [
   // URL に埋め込んだ認証情報(所見 A2)
   {
     name: "url-credentials",
-    regex: /[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
+    // スキームは語の先頭からだけ読む(語の途中から読むと、長い 1 語で二乗の時間になる)
+    regex: /(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
   }
 ]
 
@@ -153,6 +164,17 @@ function isHighEntropyPart(part: string): boolean {
   return shannonEntropy(part) > ENTROPY_THRESHOLD
 }
 
+/** 40 文字の `[A-Za-z0-9/+]` で、英大文字・英小文字・数字を含み、エントロピーが高い語 */
+function isAwsSecretShape(word: string): boolean {
+  return (
+    /^[A-Za-z0-9/+]{40}$/.test(word) &&
+    /[A-Z]/.test(word) &&
+    /[a-z]/.test(word) &&
+    /[0-9]/.test(word) &&
+    shannonEntropy(word) > ENTROPY_THRESHOLD
+  )
+}
+
 interface SecretToken {
   /** 既知の形の名前。エントロピーで拾ったものは "high-entropy" */
   name: string
@@ -160,6 +182,47 @@ interface SecretToken {
   end: number
   /** ダミー・プレースホルダ・見本の値。所見にはせず、伏せ字には使う */
   dummy: boolean
+  /** 所見にはしないが伏せ字には使う(パスに見える形。本物の鍵でも外へ出さない) */
+  pathLike?: boolean
+}
+
+/**
+ * ピリオド区切りの語から JWT を切り出す。部分 i の最初の `eyJ` の後ろに 10 文字以上あり、
+ * 部分 i+1 と i+2 が 5 文字以上なら、`eyJ` から部分 i+2 の末尾までを 1 つのトークンにする。
+ * ダミーの判定には、前置きを含まないトークンの範囲だけを渡す
+ */
+function pushJwtTokens(
+  tokens: SecretToken[],
+  word: string,
+  at: number,
+  line: string
+) {
+  const parts = word.split(".")
+  const offsets: number[] = []
+  let o = 0
+  for (const part of parts) {
+    offsets.push(o)
+    o += part.length + 1
+  }
+  for (let i = 0; i + 2 < parts.length; ) {
+    const eyj = parts[i].indexOf("eyJ")
+    if (
+      eyj >= 0 &&
+      parts[i].length - eyj - 3 >= 10 &&
+      parts[i + 1].length >= 5 &&
+      parts[i + 2].length >= 5
+    ) {
+      const start = at + offsets[i] + eyj
+      const end = at + offsets[i + 2] + parts[i + 2].length
+      tokens.push({
+        name: "jwt",
+        start,
+        end,
+        dummy: isDummy("jwt", line.slice(start, end), line, start, end)
+      })
+      i += 3
+    } else i++
+  }
 }
 
 /** `new URL()` の解釈と、正規表現で切り出したホストが一致するか。解釈に失敗したら一致しない */
@@ -178,6 +241,11 @@ function sameHostname(
   }
 }
 
+/** AWS の公式の見本(`...EXAMPLEKEY`)とプレースホルダ */
+function isDummyAwsSecret(value: string): boolean {
+  return /EXAMPLE(?:KEY)?$/.test(value) || isPlaceholder(value)
+}
+
 function isDummy(
   name: string,
   value: string,
@@ -186,6 +254,7 @@ function isDummy(
   end: number
 ) {
   if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value)
+  if (name === "aws-secret-access-key") return isDummyAwsSecret(value)
   if (name === "url-credentials") {
     // 宛先が、ダミーのホストと任意のポートだけでできているときに限る。`@`・`\`・`,` などが続けばダミーにしない
     // ホストの直後の引用符を終わりとするのは、URL の直前に同じ引用符があるときだけ
@@ -210,6 +279,39 @@ const VALUE_POS_RES = [
 /** 引用符で囲んだ 20 文字以上の文字列リテラル */
 const LITERAL_RE = /["'`]([A-Za-z0-9+/=_-]{20,})["'`]/g
 
+/** ハッシュを表すキーの名前の末尾。`Hash` は camelCase だけ(`dash` などを拾わない) */
+const HASH_KEY_RE =
+  /(?:[-_.](?:hash|checksum|digest|integrity)|checksum|digest|integrity)$/i
+const CAMEL_HASH_KEY_RE = /[a-z0-9]Hash$/
+/** 名前が秘密情報を指すなら、末尾が hash でも外さない(`secret-hash`・`api_key_digest`) */
+const SECRET_KEY_RE = /secret|token|api[-_]?key|private|credential/i
+/** 語の単位で秘密情報を指す名前(`passwordHash` は `pass` の語でないので外れる) */
+const SECRET_WORD_RE = /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=$|[-_.])/i
+const SECRET_CAMEL_WORD_RE =
+  /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=[A-Z])/
+
+/**
+ * 値を直接持つキー(`key: value`・`key = "value"`)の名前が、ハッシュ・チェックサムを表すか。
+ * `better-agentics-hash: eyJ...` のように、ハッシュ値は乱数に近く高エントロピーになるが、秘密情報ではない。
+ * 値でなく名前で絞る。base64 の JSON(`eyJ`)の全体を外すと、本物の鍵が漏れる(設計書 §6.4.2)。
+ * 区切り(`=`・`:`・`:=`・`=>`)の直前の名前だけを見る。フラグの形や、直前に語があるだけの値は外さない。
+ * 後ろの 64 文字だけを見る(行の長さに比例して何度も走査しない)
+ */
+function followsHashKey(line: string, valueStart: number): boolean {
+  const before = line.slice(Math.max(0, valueStart - 64), valueStart)
+  const key = /([A-Za-z0-9_.-]+)["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?$/.exec(
+    before
+  )?.[1]
+  if (
+    !key ||
+    SECRET_KEY_RE.test(key) ||
+    SECRET_WORD_RE.test(key) ||
+    SECRET_CAMEL_WORD_RE.test(key)
+  )
+    return false
+  return HASH_KEY_RE.test(key) || CAMEL_HASH_KEY_RE.test(key)
+}
+
 /** 高エントロピーの候補の語。valueOnly なら値の位置と文字列リテラルだけ、でなければ行の全体(伏せ字用) */
 function* entropyWords(line: string, valueOnly: boolean) {
   if (!valueOnly) {
@@ -226,12 +328,15 @@ function* entropyWords(line: string, valueOnly: boolean) {
         /^["'`]?(?:\(|;|$)/.test(line.slice(at + m[1].length))
       )
         continue
+      if (followsHashKey(line, at)) continue
       yield { text: m[1], at }
     }
   }
   // 値は開きの引用符の直後から始まる
-  for (const m of line.matchAll(LITERAL_RE))
+  for (const m of line.matchAll(LITERAL_RE)) {
+    if (followsHashKey(line, m.index + 1)) continue
     yield { text: m[1], at: m.index + 1 }
+  }
 }
 
 /**
@@ -242,18 +347,46 @@ function findSecretTokens(line: string, valueOnly = false): SecretToken[] {
   const tokens: SecretToken[] = []
   for (const { name, regex } of KNOWN_PATTERNS) {
     for (const m of line.matchAll(regex)) {
+      if (name === "jwt") {
+        pushJwtTokens(tokens, m[0], m.index, line)
+        continue
+      }
       const end = m.index + m[0].length
+      // 名前つきの AWS のシークレットアクセスキーは、値の部分だけをトークンにする
+      const start =
+        name === "aws-secret-access-key" && m.groups?.v
+          ? end - m.groups.v.length
+          : m.index
       tokens.push({
         name,
-        start: m.index,
+        start,
         end,
-        dummy: isDummy(name, m.groups?.v ?? m[0], line, m.index, end)
+        dummy: isDummy(name, m.groups?.v ?? m[0], line, start, end)
       })
     }
   }
   if (isEntropyExemptLine(line)) return tokens
-  const seen = new Set<number>()
+  const seen = new Set(
+    tokens.filter((t) => t.name === "aws-secret-access-key").map((t) => t.start)
+  )
   for (const { text, at } of entropyWords(line, valueOnly)) {
+    // `/` を含む 40 文字の語は、AWS のシークレットアクセスキーの形。区切ると各部分が 20 文字未満になる
+    if (isAwsSecretShape(text)) {
+      if (!seen.has(at)) {
+        seen.add(at)
+        // `/` が 4 個以上ならパス(`Packages/Core/Utils/Format2/StringHelper`)とみなし、所見にしない。
+        // パスなら区切って測り直す(下)。伏せ字には使う
+        const pathLike = text.split("/").length > 4
+        tokens.push({
+          name: "aws-secret-access-key",
+          start: at,
+          end: at + text.length,
+          dummy: isDummyAwsSecret(text),
+          pathLike
+        })
+        if (!pathLike) continue
+      } else continue
+    }
     let offset = at
     for (const part of text.split(/[/.]/)) {
       if (isHighEntropyPart(part) && !seen.has(offset)) {
@@ -277,16 +410,22 @@ function maskToken(token: string): string {
 }
 
 function maskLine(line: string): string {
-  let out = line
-  // 後ろのトークンから置き換える。置き換えは長さを変えないので、前のトークンの位置はずれない
   // 所見は値の位置だけを測るが、伏せ字は行の全体の語も測る。和を伏せて、所見になる値を必ず覆う
-  const tokens = [
+  // 各トークンの先頭 4 文字を除く範囲の和を、1 回の走査で `*` にする(トークンごとに行を作り直すと二乗の時間になる)
+  const masked = new Int32Array(line.length + 1)
+  for (const { start, end } of [
     ...findSecretTokens(line),
     ...findSecretTokens(line, true)
-  ].sort((a, b) => b.start - a.start)
-  for (const { start, end } of tokens) {
-    out =
-      out.slice(0, start) + maskToken(out.slice(start, end)) + out.slice(end)
+  ]) {
+    if (end <= start + 4) continue
+    masked[start + 4] += 1
+    masked[end] -= 1
+  }
+  let depth = 0
+  let out = ""
+  for (let i = 0; i < line.length; i++) {
+    depth += masked[i]
+    out += depth > 0 && line[i] !== "\n" ? "*" : line[i]
   }
   return out
 }
@@ -350,7 +489,7 @@ export const secretsRule: Rule = {
       if (skip.has(i)) continue
       const line = lines[i]
       for (const token of findSecretTokens(line, true)) {
-        if (token.dummy) continue
+        if (token.dummy || token.pathLike) continue
         // allowPatterns は行ではなくトークンに当てる(所見 A3)
         const text = line.slice(token.start, token.end)
         if (allow.some((re) => re.test(text))) continue

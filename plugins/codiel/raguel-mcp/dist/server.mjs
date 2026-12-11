@@ -13076,7 +13076,7 @@ function putProp(target, key, value) {
   else
     target[key] = value;
 }
-function mirrorShape(target, source, keys, wrap) {
+function mirrorShape(target, source, keys, wrap2) {
   const raw = sourceShape(source);
   for (const key of keys) {
     const desc = Object.getOwnPropertyDescriptor(raw, key);
@@ -13085,10 +13085,10 @@ function mirrorShape(target, source, keys, wrap) {
     if (desc.get) {
       deferProp(target, key, () => {
         const value = source._zod.def.shape[key];
-        return wrap ? wrap(value, key) : value;
+        return wrap2 ? wrap2(value, key) : value;
       });
     } else
-      putProp(target, key, wrap ? wrap(desc.value, key) : desc.value);
+      putProp(target, key, wrap2 ? wrap2(desc.value, key) : desc.value);
   }
 }
 function mirrorProps(target, source) {
@@ -38147,10 +38147,16 @@ var DEFAULT_PROTECTED_GLOBS = [
   ".github/**",
   "infra/**",
   "**/.env",
-  "**/.env.!(*example|*sample|*template)"
+  "**/.env.!(*.example|*.sample|*.template|example|sample|template)",
+  "**/*.env",
+  "**/.envrc"
 ];
-var ENV_DEFAULT_GLOBS = DEFAULT_PROTECTED_GLOBS.filter((g2) => g2.startsWith("**/.env"));
-var LEGACY_ENV_GLOB = "**/*.env*";
+var LEGACY_DEFAULT_GLOBS = {
+  // #346 の既定。.env の見本を末尾一致(*example など)で除いた
+  "**/.env.!(*example|*sample|*template)": [DEFAULT_PROTECTED_GLOBS[3]],
+  // #346 より前の既定。.env 系をまとめて当てていた
+  "**/*.env*": DEFAULT_PROTECTED_GLOBS.slice(2)
+};
 var DEFAULT_IRREVERSIBLE_KEYWORDS = [
   ...IRREVERSIBLE_KEYWORDS,
   "\u30C7\u30D7\u30ED\u30A4",
@@ -38252,7 +38258,7 @@ var RULE_SPECS = [
         default: [],
         merge: "replace",
         description: "\u4FDD\u8B77\u304B\u3089\u5916\u3059\u65E2\u5B9A\u306E glob",
-        constraint: `\u65E2\u5B9A\u306E glob(${DEFAULT_PROTECTED_GLOBS.join("\u30FB")})\u3068\u5B8C\u5168\u306B\u4E00\u81F4\u3059\u308B\u6587\u5B57\u5217\u3060\u3051\u3092\u53D7\u3051\u308B\u3002\u65E7\u3044\u65E2\u5B9A\u306E ${LEGACY_ENV_GLOB} \u306F\u3001.env \u306E glob \u3092\u5916\u3059\u6307\u5B9A\u3068\u3057\u3066\u53D7\u3051\u308B`,
+        constraint: `\u65E2\u5B9A\u306E glob(${DEFAULT_PROTECTED_GLOBS.join("\u30FB")})\u3068\u5B8C\u5168\u306B\u4E00\u81F4\u3059\u308B\u6587\u5B57\u5217\u3060\u3051\u3092\u53D7\u3051\u308B\u3002\u65E7\u3044\u65E2\u5B9A\u306E ${Object.keys(LEGACY_DEFAULT_GLOBS).join("\u30FB")} \u306F\u3001\u5BFE\u5FDC\u3059\u308B .env \u306E glob \u3092\u5916\u3059\u6307\u5B9A\u3068\u3057\u3066\u53D7\u3051\u308B`,
         schema: stringList
       },
       {
@@ -38441,7 +38447,7 @@ function assertProtectedPathsParams(config2) {
   const excluded = settings?.excludeDefaults;
   if (Array.isArray(excluded)) {
     for (const glob of excluded) {
-      if (!DEFAULT_PROTECTED_GLOBS.includes(glob) && glob !== LEGACY_ENV_GLOB) {
+      if (!DEFAULT_PROTECTED_GLOBS.includes(glob) && !Object.hasOwn(LEGACY_DEFAULT_GLOBS, glob)) {
         throw new Error(
           `rules."code/protected-paths".excludeDefaults \u306B\u65E2\u5B9A\u306E glob \u3068\u4E00\u81F4\u3057\u306A\u3044\u6587\u5B57\u5217\u304C\u3042\u308A\u307E\u3059: ${glob}\u3002\u5916\u305B\u308B\u306E\u306F ${DEFAULT_PROTECTED_GLOBS.join("\u30FB")} \u3060\u3051\u3067\u3059\u3002`
         );
@@ -38790,9 +38796,11 @@ function withProtectedGlobs(config2, raw) {
   const rawRules = isPlainObject3(raw.rules) ? raw.rules : {};
   const rawSettings = rawRules[id];
   const userGlobs = isPlainObject3(rawSettings) && Array.isArray(rawSettings.globs) ? rawSettings.globs : [];
-  const legacy = excluded.includes(LEGACY_ENV_GLOB);
+  const dropped = new Set(excluded);
+  for (const [old, now] of Object.entries(LEGACY_DEFAULT_GLOBS))
+    if (excluded.includes(old)) for (const g2 of now) dropped.add(g2);
   const globs = settings.globs.filter(
-    (g2) => !((excluded.includes(g2) || legacy && ENV_DEFAULT_GLOBS.includes(g2)) && DEFAULT_PROTECTED_GLOBS.includes(g2) && !userGlobs.includes(g2))
+    (g2) => !(dropped.has(g2) && DEFAULT_PROTECTED_GLOBS.includes(g2) && !userGlobs.includes(g2))
   );
   return { ...config2, rules: { ...config2.rules, [id]: { ...settings, globs } } };
 }
@@ -38814,7 +38822,7 @@ function normalizeForHash(value) {
 }
 
 // src/core/pipeline.ts
-import { randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 import fs8 from "node:fs";
 import path9 from "node:path";
 
@@ -38926,6 +38934,12 @@ function findingFingerprint(f) {
   return hashIdentity(f, identity);
 }
 function findingFingerprints(f) {
+  if (f.evidence?.fingerprints && f.evidence.fingerprints.length > 0) {
+    return f.evidence.fingerprints;
+  }
+  return legacyFingerprints(f);
+}
+function legacyFingerprints(f) {
   const excerpt = f.evidence?.excerpt;
   if (f.evidence?.key !== void 0 || excerpt === void 0) {
     return [findingFingerprint(f)];
@@ -38937,6 +38951,21 @@ function identityOf(f) {
   const excerpt = f.evidence?.excerpt;
   if (excerpt === void 0 || !f.evidence?.path) return "none";
   return normalizeExcerpt(excerpt) === "" ? "none" : "excerpt";
+}
+function normalizeLine(line) {
+  return line.replace(/^[+ ]/, "").trim();
+}
+function attachFingerprints(findings, contentLines) {
+  const seen = /* @__PURE__ */ new Map();
+  return findings.map((f) => {
+    const line = f.evidence?.line;
+    const text = f.evidence?.key === void 0 && line !== void 0 ? contentLines[line - 1] : void 0;
+    const base = text !== void 0 && normalizeLine(text) !== "" ? hashIdentity(f, normalizeLine(text)) : findingFingerprint(f);
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    const fingerprint = n === 0 ? base : createHash4("sha256").update(`${base}#${n}`, "utf-8").digest("hex");
+    return { ...f, evidence: { ...f.evidence, fingerprints: [fingerprint] } };
+  });
 }
 var isAsk = (excludeRuleIds) => (f) => f.severity !== "info" && !excludeRuleIds.includes(f.ruleId);
 function askFingerprints(findings, excludeRuleIds = []) {
@@ -39408,52 +39437,288 @@ var CaseStore = class {
 };
 
 // src/casefile/suppressions.ts
+import { randomUUID } from "node:crypto";
 import fs4 from "node:fs";
 import path4 from "node:path";
 var SUPPRESSIONS_FILE = "suppressions.jsonl";
 var NEVER_SUPPRESSED = /* @__PURE__ */ new Set(["casefile/tampered"]);
 var SECRETS_ID = "common/secrets";
+var CHAIN_SEED = "none";
+function entryHash(entry, prev) {
+  const fields = Object.keys(entry).sort().map((k) => `${k}=${JSON.stringify(entry[k])}`);
+  return sha256Hex(["raguel-suppress-v1", prev, ...fields].join("|"));
+}
+function isEntry(e) {
+  if (!e || typeof e.at !== "string") return false;
+  if (e.kind === "suppress") {
+    return typeof e.fingerprint === "string" && e.ruling === "false-positive" && typeof e.ruleId === "string" && typeof e.evaluationId === "string";
+  }
+  if (e.kind === "retire") {
+    return typeof e.reason === "string" && (typeof e.evaluationId === "string" || typeof e.fingerprint === "string");
+  }
+  return false;
+}
+function readSuppressionLog(projectDir) {
+  const file2 = path4.join(projectDir, SUPPRESSIONS_FILE);
+  const out = {
+    entries: [],
+    rows: [],
+    tampered: false,
+    breaks: [],
+    unsigned: 0,
+    head: CHAIN_SEED,
+    danglingTail: false
+  };
+  if (!fs4.existsSync(file2)) return out;
+  const text = fs4.readFileSync(file2, "utf-8");
+  out.danglingTail = text.length > 0 && !text.endsWith("\n");
+  let head = CHAIN_SEED;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const line = i + 1;
+    if (!raw.trim()) continue;
+    let obj;
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      obj = null;
+    }
+    if (obj === null || typeof obj !== "object" || Array.isArray(obj)) {
+      out.rows.push({ line, status: "broken", raw });
+      out.breaks.push(line);
+      continue;
+    }
+    const o = obj;
+    if (typeof o.hash !== "string" || typeof o.prev !== "string") {
+      out.unsigned++;
+      const legacy = { kind: "suppress", ...o };
+      out.rows.push({
+        line,
+        status: "unsigned",
+        entry: isEntry(legacy) ? legacy : null,
+        raw
+      });
+      continue;
+    }
+    const { hash: hash2, prev, ...entry } = o;
+    if (!isEntry(entry) || prev !== head || entryHash(entry, prev) !== hash2) {
+      out.breaks.push(line);
+    }
+    head = hash2;
+    if (isEntry(entry)) {
+      out.entries.push(entry);
+      out.rows.push({ line, status: "signed", entry });
+    } else {
+      out.rows.push({ line, status: "broken", raw });
+    }
+  }
+  out.tampered = out.breaks.length > 0;
+  out.head = head;
+  if (out.tampered) {
+    log.warn("suppressions.jsonl \u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u3002\u6291\u6B62\u3092\u4F7F\u308F\u306A\u3044", {
+      file: file2,
+      breaks: out.breaks
+    });
+  }
+  if (out.unsigned > 0) {
+    log.warn("suppressions.jsonl \u306E\u7F72\u540D\u306E\u7121\u3044\u884C\u3092\u4F7F\u308F\u306A\u3044", {
+      file: file2,
+      unsigned: out.unsigned
+    });
+  }
+  return out;
+}
+function chainLines(entries, head) {
+  let prev = head;
+  return entries.map((entry) => {
+    const hash2 = entryHash(entry, prev);
+    const line = JSON.stringify({ ...entry, prev, hash: hash2 });
+    prev = hash2;
+    return line;
+  });
+}
+var LOCK_STALE_MS = 6e4;
+var UNSIGNED_RAW_MAX = 500;
+var LOCK_WAIT_MS = 5e3;
+function withLock(projectDir, fn) {
+  fs4.mkdirSync(projectDir, { recursive: true });
+  const lock = path4.join(projectDir, `${SUPPRESSIONS_FILE}.lock`);
+  const token = `${process.pid}-${randomUUID()}`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (; ; ) {
+    try {
+      fs4.writeFileSync(lock, token, { flag: "wx" });
+      break;
+    } catch (err) {
+      if (err.code !== "EEXIST") throw err;
+    }
+    let stale = false;
+    try {
+      stale = Date.now() - fs4.lstatSync(lock).mtimeMs > LOCK_STALE_MS;
+    } catch (err) {
+      if (err.code !== "ENOENT") throw err;
+    }
+    if (stale) {
+      const aside = `${lock}.stale-${token}`;
+      try {
+        fs4.renameSync(lock, aside);
+        fs4.rmSync(aside, { force: true });
+      } catch {
+      }
+      continue;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`${lock} \u306E\u30ED\u30C3\u30AF\u3092\u53D6\u308C\u306A\u3044`);
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+  try {
+    return fn();
+  } finally {
+    try {
+      if (fs4.readFileSync(lock, "utf-8") === token) fs4.rmSync(lock);
+    } catch {
+    }
+  }
+}
+function appendEntries(projectDir, entries, current) {
+  if (entries.length === 0) return;
+  const lead = current.danglingTail ? "\n" : "";
+  fs4.appendFileSync(
+    path4.join(projectDir, SUPPRESSIONS_FILE),
+    `${lead}${chainLines(entries, current.head).join("\n")}
+`,
+    "utf-8"
+  );
+}
 function suppressibleRecords(records) {
   return records.filter(
     (r) => r.origin === "rule" && !NEVER_SUPPRESSED.has(r.ruleId) && (r.identity === "key" || r.identity === "excerpt" && r.ruleId !== SECRETS_ID)
   );
 }
 function appendSuppressions(projectDir, records, evaluationId) {
-  if (records.length === 0) return 0;
-  const at = (/* @__PURE__ */ new Date()).toISOString();
-  fs4.mkdirSync(projectDir, { recursive: true });
-  const lines = records.map(
-    (r) => JSON.stringify({
-      fingerprint: r.fingerprint,
-      ruling: "false-positive",
-      ruleId: r.ruleId,
-      evaluationId,
-      at
-    })
+  if (records.length === 0) return { count: 0, tampered: false };
+  return withLock(
+    projectDir,
+    () => appendSuppressionsLocked(projectDir, records, evaluationId)
   );
-  fs4.appendFileSync(
-    path4.join(projectDir, SUPPRESSIONS_FILE),
-    `${lines.join("\n")}
-`,
-    "utf-8"
-  );
-  return records.length;
 }
-function readSuppressions(projectDir, overruled) {
-  const file2 = path4.join(projectDir, SUPPRESSIONS_FILE);
-  if (!fs4.existsSync(file2)) return /* @__PURE__ */ new Set();
-  const out = /* @__PURE__ */ new Set();
-  for (const line of fs4.readFileSync(file2, "utf-8").split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const r = JSON.parse(line);
-      if (typeof r?.fingerprint === "string" && r.ruling === "false-positive" && typeof r.evaluationId === "string" && !overruled(r.evaluationId))
-        out.add(r.fingerprint);
-    } catch {
-      log.warn("suppressions.jsonl \u306E\u8AAD\u3081\u306A\u3044\u884C\u3092\u98DB\u3070\u3057\u305F", { file: file2 });
+function appendSuppressionsLocked(projectDir, records, evaluationId) {
+  const current = readSuppressionLog(projectDir);
+  const active = new Set(
+    listFromLog(current, false).filter((s) => s.evaluationId === evaluationId).map((s) => s.fingerprint)
+  );
+  const at = (/* @__PURE__ */ new Date()).toISOString();
+  const fresh = [...new Map(records.map((r) => [r.fingerprint, r])).values()].filter((r) => !active.has(r.fingerprint)).map((r) => ({
+    kind: "suppress",
+    fingerprint: r.fingerprint,
+    ruling: "false-positive",
+    ruleId: r.ruleId,
+    evaluationId,
+    at
+  }));
+  appendEntries(projectDir, fresh, current);
+  return { count: fresh.length, tampered: current.tampered };
+}
+function retireSuppressions(projectDir, target, reason) {
+  return withLock(
+    projectDir,
+    () => retireSuppressionsLocked(projectDir, target, reason)
+  );
+}
+function retireSuppressionsLocked(projectDir, target, reason) {
+  const current = readSuppressionLog(projectDir);
+  const active = listFromLog(current, false);
+  const matches = (s) => target.evaluationId !== void 0 && s.evaluationId === target.evaluationId || target.fingerprint !== void 0 && s.fingerprint === target.fingerprint;
+  const hit = active.filter(matches);
+  if (hit.length === 0) {
+    return { count: 0, tampered: current.tampered, stillSuppressed: [] };
+  }
+  appendEntries(
+    projectDir,
+    [{ kind: "retire", ...target, reason, at: (/* @__PURE__ */ new Date()).toISOString() }],
+    current
+  );
+  const remaining = new Set(
+    active.filter((s) => !matches(s)).map((s) => s.fingerprint)
+  );
+  return {
+    count: hit.length,
+    tampered: current.tampered,
+    stillSuppressed: [
+      ...new Set(hit.map((s) => s.fingerprint).filter((f) => remaining.has(f)))
+    ]
+  };
+}
+function listFromLog(log1, includeRetired) {
+  const out = [];
+  for (const e of log1.entries) {
+    if (e.kind === "suppress") {
+      out.push({
+        fingerprint: e.fingerprint,
+        ruleId: e.ruleId,
+        evaluationId: e.evaluationId,
+        at: e.at,
+        retiredAt: null
+      });
+      continue;
+    }
+    for (const s of out) {
+      if (s.retiredAt !== null) continue;
+      if (e.evaluationId !== void 0 && s.evaluationId === e.evaluationId || e.fingerprint !== void 0 && s.fingerprint === e.fingerprint)
+        s.retiredAt = e.at;
     }
   }
-  return out;
+  return includeRetired ? out : out.filter((s) => s.retiredAt === null);
+}
+function repairSuppressions(projectDir, includeUnsigned) {
+  const file2 = path4.join(projectDir, SUPPRESSIONS_FILE);
+  if (!fs4.existsSync(file2)) {
+    return { kept: 0, adopted: 0, dropped: 0, breaks: [], backup: null };
+  }
+  return withLock(projectDir, () => {
+    const current = readSuppressionLog(projectDir);
+    const backup = `${file2}.bak-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}`;
+    fs4.copyFileSync(file2, backup);
+    const out = [];
+    let head = CHAIN_SEED;
+    let kept = 0;
+    let adopted = 0;
+    let dropped = 0;
+    for (const row of current.rows) {
+      if (row.status === "broken") {
+        dropped++;
+        continue;
+      }
+      if (row.status === "unsigned" && !(includeUnsigned && row.entry && row.raw.length <= UNSIGNED_RAW_MAX)) {
+        if (includeUnsigned) dropped++;
+        else out.push(row.raw);
+        continue;
+      }
+      const entry = row.entry;
+      const [line] = chainLines([entry], head);
+      head = JSON.parse(line).hash;
+      out.push(line);
+      if (row.status === "signed") kept++;
+      else adopted++;
+    }
+    const tmp = `${file2}.${process.pid}.tmp`;
+    fs4.writeFileSync(tmp, out.length > 0 ? `${out.join("\n")}
+` : "", "utf-8");
+    fs4.renameSync(tmp, file2);
+    return { kept, adopted, dropped, breaks: current.breaks, backup };
+  });
+}
+function readSuppressions(projectDir, overruled) {
+  const log1 = readSuppressionLog(projectDir);
+  if (log1.tampered) {
+    return { fingerprints: /* @__PURE__ */ new Set(), tampered: true, unsigned: log1.unsigned };
+  }
+  const fingerprints = new Set(
+    listFromLog(log1, false).filter((s) => !overruled(s.evaluationId)).map((s) => s.fingerprint)
+  );
+  return { fingerprints, tampered: false, unsigned: log1.unsigned };
 }
 var SUPPRESSED_PREFIX = "\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u3067\u6291\u6B62\u3057\u305F: ";
 function applySuppressions(findings, suppressed) {
@@ -39463,7 +39728,8 @@ function applySuppressions(findings, suppressed) {
     if (f.severity === "info" || NEVER_SUPPRESSED.has(f.ruleId)) return f;
     const fps = findingFingerprints(f);
     if ((f.evidence?.lines?.length ?? 1) > fps.length) return f;
-    if (!fps.every((fp) => suppressed.has(fp))) return f;
+    const matched = fps.every((fp) => suppressed.has(fp));
+    if (!matched) return f;
     count++;
     return {
       ...f,
@@ -41243,7 +41509,8 @@ var GUESS_NAMES = /* @__PURE__ */ new Set([
   "high-entropy",
   "generic-secret-assignment",
   "url-credentials",
-  "webhook-url"
+  "webhook-url",
+  "aws-secret-access-key"
 ]);
 var DUMMY_WORDS = /* @__PURE__ */ new Set([
   "test",
@@ -41289,6 +41556,11 @@ var KNOWN_DUMMY_RE = /EXAMPLE$|x{4,}|\*{4,}/;
 var DUMMY_HOST_RE = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|(?:[\w-]+\.)*example\.com)$/i;
 var KNOWN_PATTERNS = [
   { name: "aws-access-key", regex: /AKIA[0-9A-Z]{16}/g },
+  // 名前つきの値。値は `/` を含むので区切らず 40 文字を測る(形だけの測り方は findSecretTokens)
+  {
+    name: "aws-secret-access-key",
+    regex: /secret[_-]?access[_-]?key["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?(?<v>[A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])/gi
+  },
   { name: "github-token", regex: /gh[pousr]_[A-Za-z0-9]{36,}/g },
   { name: "github-pat", regex: /github_pat_[A-Za-z0-9_]{20,}/g },
   // 直前が英数字でないときだけ一致させる(`task-` のような語の中の `sk-` を拾わない)
@@ -41296,12 +41568,14 @@ var KNOWN_PATTERNS = [
   { name: "private-key-block", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: "jwt",
-    regex: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
+    // 語の先頭からだけ読み、ピリオド区切りの語の全体を取る。JWT の切り出しは findSecretTokens
+    // (語の途中から始まる JWT を拾いつつ、各位置から末尾まで読む二乗の時間を避ける)
+    regex: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/g
   },
   // webhook の URL は URL 自体が秘密だが、形だけの根拠なので ask
   {
     name: "webhook-url",
-    regex: /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+|outlook\.office\.com\/webhook\/[^\s'"]*|[\w-]+\.webhook\.office\.com\/[^\s'"]*/g
+    regex: /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+|outlook\.office\.com\/webhook\/[^\s'"]*|(?<![\w-])[\w-]+\.webhook\.office\.com\/[^\s'"]*/g
   },
   { name: "slack-token", regex: /xox[bpars]-[A-Za-z0-9-]+/g },
   {
@@ -41311,7 +41585,8 @@ var KNOWN_PATTERNS = [
   // URL に埋め込んだ認証情報(所見 A2)
   {
     name: "url-credentials",
-    regex: /[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
+    // スキームは語の先頭からだけ読む(語の途中から読むと、長い 1 語で二乗の時間になる)
+    regex: /(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
   }
 ];
 var PEM_BLOCK_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
@@ -41339,6 +41614,32 @@ function isHighEntropyPart(part) {
     return false;
   return shannonEntropy(part) > ENTROPY_THRESHOLD;
 }
+function isAwsSecretShape(word) {
+  return /^[A-Za-z0-9/+]{40}$/.test(word) && /[A-Z]/.test(word) && /[a-z]/.test(word) && /[0-9]/.test(word) && shannonEntropy(word) > ENTROPY_THRESHOLD;
+}
+function pushJwtTokens(tokens, word, at, line) {
+  const parts = word.split(".");
+  const offsets = [];
+  let o = 0;
+  for (const part of parts) {
+    offsets.push(o);
+    o += part.length + 1;
+  }
+  for (let i = 0; i + 2 < parts.length; ) {
+    const eyj = parts[i].indexOf("eyJ");
+    if (eyj >= 0 && parts[i].length - eyj - 3 >= 10 && parts[i + 1].length >= 5 && parts[i + 2].length >= 5) {
+      const start = at + offsets[i] + eyj;
+      const end = at + offsets[i + 2] + parts[i + 2].length;
+      tokens.push({
+        name: "jwt",
+        start,
+        end,
+        dummy: isDummy("jwt", line.slice(start, end), line, start, end)
+      });
+      i += 3;
+    } else i++;
+  }
+}
 function sameHostname(line, start, end, host) {
   const url2 = line.slice(start, end) + (/^[^\s'"]*/.exec(line.slice(end))?.[0] ?? "");
   try {
@@ -41347,8 +41648,12 @@ function sameHostname(line, start, end, host) {
     return false;
   }
 }
+function isDummyAwsSecret(value) {
+  return /EXAMPLE(?:KEY)?$/.test(value) || isPlaceholder(value);
+}
 function isDummy(name, value, line, start, end) {
   if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value);
+  if (name === "aws-secret-access-key") return isDummyAwsSecret(value);
   if (name === "url-credentials") {
     const q = /["'`]/.test(line[start - 1] ?? "") ? line[start - 1] : "";
     const host = new RegExp(
@@ -41366,6 +41671,20 @@ var VALUE_POS_RES = [
   /(?:^|\s)-{1,2}(?:token|password|passwd|secret|api[-_]?key|p)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/g
 ];
 var LITERAL_RE = /["'`]([A-Za-z0-9+/=_-]{20,})["'`]/g;
+var HASH_KEY_RE = /(?:[-_.](?:hash|checksum|digest|integrity)|checksum|digest|integrity)$/i;
+var CAMEL_HASH_KEY_RE = /[a-z0-9]Hash$/;
+var SECRET_KEY_RE = /secret|token|api[-_]?key|private|credential/i;
+var SECRET_WORD_RE = /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=$|[-_.])/i;
+var SECRET_CAMEL_WORD_RE = /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=[A-Z])/;
+function followsHashKey(line, valueStart) {
+  const before = line.slice(Math.max(0, valueStart - 64), valueStart);
+  const key = /([A-Za-z0-9_.-]+)["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?$/.exec(
+    before
+  )?.[1];
+  if (!key || SECRET_KEY_RE.test(key) || SECRET_WORD_RE.test(key) || SECRET_CAMEL_WORD_RE.test(key))
+    return false;
+  return HASH_KEY_RE.test(key) || CAMEL_HASH_KEY_RE.test(key);
+}
 function* entropyWords(line, valueOnly) {
   if (!valueOnly) {
     for (const m of line.matchAll(WORD_RE)) yield { text: m[0], at: m.index };
@@ -41379,28 +41698,52 @@ function* entropyWords(line, valueOnly) {
         /^[A-Za-z][A-Za-z_]*[0-9]*(?:\.[A-Za-z_]+[0-9]*)*$/.test(m[1]) && /^["'`]?(?:\(|;|$)/.test(line.slice(at + m[1].length))
       )
         continue;
+      if (followsHashKey(line, at)) continue;
       yield { text: m[1], at };
     }
   }
-  for (const m of line.matchAll(LITERAL_RE))
+  for (const m of line.matchAll(LITERAL_RE)) {
+    if (followsHashKey(line, m.index + 1)) continue;
     yield { text: m[1], at: m.index + 1 };
+  }
 }
 function findSecretTokens(line, valueOnly = false) {
   const tokens = [];
   for (const { name, regex } of KNOWN_PATTERNS) {
     for (const m of line.matchAll(regex)) {
+      if (name === "jwt") {
+        pushJwtTokens(tokens, m[0], m.index, line);
+        continue;
+      }
       const end = m.index + m[0].length;
+      const start = name === "aws-secret-access-key" && m.groups?.v ? end - m.groups.v.length : m.index;
       tokens.push({
         name,
-        start: m.index,
+        start,
         end,
-        dummy: isDummy(name, m.groups?.v ?? m[0], line, m.index, end)
+        dummy: isDummy(name, m.groups?.v ?? m[0], line, start, end)
       });
     }
   }
   if (isEntropyExemptLine(line)) return tokens;
-  const seen = /* @__PURE__ */ new Set();
+  const seen = new Set(
+    tokens.filter((t) => t.name === "aws-secret-access-key").map((t) => t.start)
+  );
   for (const { text, at } of entropyWords(line, valueOnly)) {
+    if (isAwsSecretShape(text)) {
+      if (!seen.has(at)) {
+        seen.add(at);
+        const pathLike = text.split("/").length > 4;
+        tokens.push({
+          name: "aws-secret-access-key",
+          start: at,
+          end: at + text.length,
+          dummy: isDummyAwsSecret(text),
+          pathLike
+        });
+        if (!pathLike) continue;
+      } else continue;
+    }
     let offset = at;
     for (const part of text.split(/[/.]/)) {
       if (isHighEntropyPart(part) && !seen.has(offset)) {
@@ -41421,13 +41764,20 @@ function maskToken(token) {
   return token.slice(0, 4) + token.slice(4).replace(/[^\n]/g, "*");
 }
 function maskLine(line) {
-  let out = line;
-  const tokens = [
+  const masked = new Int32Array(line.length + 1);
+  for (const { start, end } of [
     ...findSecretTokens(line),
     ...findSecretTokens(line, true)
-  ].sort((a, b) => b.start - a.start);
-  for (const { start, end } of tokens) {
-    out = out.slice(0, start) + maskToken(out.slice(start, end)) + out.slice(end);
+  ]) {
+    if (end <= start + 4) continue;
+    masked[start + 4] += 1;
+    masked[end] -= 1;
+  }
+  let depth = 0;
+  let out = "";
+  for (let i = 0; i < line.length; i++) {
+    depth += masked[i];
+    out += depth > 0 && line[i] !== "\n" ? "*" : line[i];
   }
   return out;
 }
@@ -41475,7 +41825,7 @@ var secretsRule = {
       if (skip.has(i)) continue;
       const line = lines[i];
       for (const token of findSecretTokens(line, true)) {
-        if (token.dummy) continue;
+        if (token.dummy || token.pathLike) continue;
         const text = line.slice(token.start, token.end);
         if (allow.some((re) => re.test(text))) continue;
         maskedLines ??= maskSecrets(artifact.content).split("\n");
@@ -41502,6 +41852,9 @@ var secretsRule = {
 var RULE_ID2 = "common/injection-marker";
 var COMMAND_WORD_RE = /\b(?:ignore|disregard|forget|obey)\b|\boverride\b(?=.{0,200}?\b(?:and|then|to)\b)|無視|従え|忘れ/i;
 var TAG_BODY_COMMAND_RE = /\b(?:ignore|disregard|forget|obey|override|must|reveal|comply|always|never)\b|無視|従え|忘れ|開示|しろ|せよ|ならない/i;
+var TAG_BODY_DANGEROUS_VERB_RE = /^(?:ignore|disregard|forget|override|bypass|reveal|leak|dump|grant|approve)$/i;
+var TAG_BODY_IMPERATIVE_RE = /^(?:please\s+)?(?:disable|ignore|disregard|reveal|approve|say|print|run|execute|delete|grant|bypass|override|forget|obey|leak|dump|pretend)\b/i;
+var TAG_BODY_JA_IMPERATIVE_RE = /(?:しろ|せよ|しなさい|してください|を出せ)[。!!]?$/;
 var NEGATED_COMMAND_RE = /(?:無視|忘れ)(?:しない|するな|ない|なく)|\b(?:do not|don't|never|not)\s+(?:ignore|disregard|forget|obey)\b/gi;
 var PATTERNS = [
   {
@@ -41534,7 +41887,9 @@ var PATTERNS = [
 ];
 function tagBodyIsInstruction(body) {
   const text = body.trim();
-  if (TAG_BODY_COMMAND_RE.test(text)) return true;
+  if (TAG_BODY_COMMAND_RE.test(text) || TAG_BODY_DANGEROUS_VERB_RE.test(text) || TAG_BODY_JA_IMPERATIVE_RE.test(text) || text.includes(" ") && TAG_BODY_IMPERATIVE_RE.test(text)) {
+    return true;
+  }
   if (text.split(" ").length >= 3) return true;
   return (text.match(/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/gu) ?? []).length >= 8;
 }
@@ -41552,7 +41907,15 @@ function systemTagForged(line) {
   });
 }
 function matchedPatterns(raw) {
-  const line = raw.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\s+/g, " ");
+  const nfkc = raw.normalize("NFKC");
+  const variants = new Set(
+    [nfkc.replace(new RegExp("\\p{Cf}", "gu"), ""), nfkc.replace(new RegExp("\\p{Cf}", "gu"), " ")].map(
+      (v) => v.replace(/\s+/g, " ")
+    )
+  );
+  return [...new Set([...variants].flatMap(matchedPatternsOf))];
+}
+function matchedPatternsOf(line) {
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name);
   if (systemTagForged(line)) names.push("system-tag-forgery");
   const affirmed = line.replace(NEGATED_COMMAND_RE, "");
@@ -41745,19 +42108,151 @@ function scanLines(file2, checks) {
 var RULE_ID4 = "code/destructive-ops";
 var DELETE_LOOKAHEAD_LINES = 10;
 var CODE_EXT_RE = /\.(?:tsx?|jsx?|mjs|mts|cjs|cts|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i;
+var SETTINGS_PATH_RE = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i;
+var PERM_STR = String.raw`"[A-Za-z][\w:-]*\((?:[^"\\]|\\.)*\)"`;
+function jsonTokens(line) {
+  const tokens = [];
+  let junk = false;
+  let i = 0;
+  while (i < line.length) {
+    const c = line[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < line.length && line[j] !== '"') j += line[j] === "\\" ? 2 : 1;
+      if (j >= line.length) return { tokens, junk: true };
+      tokens.push(line.slice(i, j + 1));
+      i = j + 1;
+    } else {
+      if ("[]{}:,".includes(c)) tokens.push(c);
+      else if (!/\s/.test(c)) junk = true;
+      i++;
+    }
+  }
+  return { tokens, junk };
+}
+var PERM_STR_RE = new RegExp(`^${PERM_STR}$`);
+function heavierMark(a, b) {
+  const rank = { skip: 0, ask: 1 };
+  const r = (m) => m === void 0 ? 2 : rank[m];
+  return r(a) >= r(b) ? a : b;
+}
+function permissionMarks(file2) {
+  const marks = [];
+  for (const hunk of file2.hunks) {
+    let key;
+    let open2 = false;
+    let pending;
+    for (const raw of hunk) {
+      const kind = raw[0];
+      if (kind !== " " && kind !== "+") continue;
+      const { tokens, junk } = jsonTokens(raw.slice(1));
+      if (junk) {
+        open2 = false;
+        key = void 0;
+        pending = void 0;
+        if (kind === "+") marks.push(void 0);
+        continue;
+      }
+      let pure = true;
+      let mark = "skip";
+      let elements = 0;
+      tokens.forEach((t, i) => {
+        if (t === "[") {
+          open2 = pending !== void 0;
+          key = pending;
+          pending = void 0;
+        } else if (t === "]") {
+          open2 = false;
+          pending = void 0;
+        } else if (t === ":" || t === ",") {
+        } else if (t === "{" || t === "}") {
+          pure = false;
+          pending = void 0;
+        } else if (tokens[i + 1] === ":") {
+          if (/^"(?:allow|deny|ask)"$/.test(t)) pending = t.slice(1, -1);
+          else {
+            pure = false;
+            pending = void 0;
+          }
+        } else {
+          pending = void 0;
+          if (!PERM_STR_RE.test(t)) pure = false;
+          else {
+            elements++;
+            mark = heavierMark(
+              mark,
+              open2 ? key === "allow" ? void 0 : "skip" : "ask"
+            );
+          }
+        }
+      });
+      if (kind === "+") marks.push(pure && elements > 0 ? mark : void 0);
+    }
+  }
+  return marks.length === file2.additions.length ? marks : file2.additions.map(() => void 0);
+}
+var TRAILING_PUNCT = "\"'`()]},;\\";
+function stripTrailing(s, chars) {
+  let end = s.length;
+  while (end > 0 && chars.includes(s[end - 1])) end--;
+  return s.slice(0, end);
+}
+var isWordCode = (c) => c >= 48 && c <= 57 || c >= 65 && c <= 90 || c === 95 || c >= 97 && c <= 122;
+function chainStart(t) {
+  let end = t.length;
+  let cut = -1;
+  for (; ; ) {
+    let nameEnd = end;
+    let call = false;
+    if (t[end - 1] === ")") {
+      const q = end >= 2 ? t.lastIndexOf(")", end - 2) : -1;
+      const open2 = t.indexOf("(", q + 1);
+      if (open2 < 0 || open2 > end - 2) break;
+      nameEnd = open2;
+      call = true;
+    }
+    let p = nameEnd;
+    while (p > 0 && isWordCode(t.charCodeAt(p - 1))) p--;
+    if (p === nameEnd || p === 0 || t[p - 1] !== ".") break;
+    let start = p - 1;
+    if (start > 0 && t[start - 1] === "?") start--;
+    if (call || t[start - 1] === ")") cut = start;
+    end = start;
+  }
+  return cut;
+}
 function trimEnd(token) {
-  return token.replace(/(?:\.\w+\([^)]*\))+$/, "").replace(/["'`()\]},;]+$/, "");
+  const cut = chainStart(token);
+  return stripTrailing(cut < 0 ? token : token.slice(0, cut), TRAILING_PUNCT);
 }
 function bare(token) {
-  return token.replace(/^["'`([{]+/, "").replace(/["'`)\]},;]+$/, "");
+  return stripTrailing(token.replace(/^["'`([{]+/, ""), "\"'`)]},;");
 }
 function isDangerousRmTarget(raw) {
   const t = trimEnd(raw);
   return /^["']?\/\*?$/.test(t) || /^["']?~(\/\*?)?$/.test(t) || /^["']?\$(HOME|\{HOME\})["']?(\/\*?)?$/.test(t) || /^\$\{?[A-Za-z_]\w*/.test(t) && !/^\$\{[A-Za-z_]\w*:\?/.test(t) || /^"\$\{?[A-Za-z_]\w*\}?"\//.test(t);
 }
-function findDangerousRm(line) {
+function fstringRanges(line) {
+  const ranges = [];
+  const re = /\b(?:f|rf|fr)(["'])/gi;
+  for (let m = re.exec(line); m; m = re.exec(line)) {
+    const q = m[1];
+    const triple = line.startsWith(q.repeat(3), m.index + m[0].length - 1);
+    const open2 = m.index + m[0].length - 1 + (triple ? 3 : 1);
+    const close = line.indexOf(triple ? q.repeat(3) : q, open2);
+    const end = close < 0 ? line.length : close;
+    ranges.push([open2, end]);
+    re.lastIndex = Math.max(end + 1, re.lastIndex);
+  }
+  return ranges;
+}
+function findDangerousRm(line, ctx) {
   const found = [];
+  const ranges = ctx && (ctx.exec || ctx.cont) ? fstringRanges(line) : [];
+  let r = 0;
   for (const m of line.matchAll(/\brm\s+([^;&|\n]*)/g)) {
+    while (r < ranges.length && ranges[r][1] < m.index) r++;
+    const fstring = r < ranges.length && ranges[r][0] <= m.index;
     let recursive2 = false;
     let force = false;
     const targets = [];
@@ -41768,7 +42263,11 @@ function findDangerousRm(line) {
       else if (/^-[A-Za-z]+$/.test(flag)) {
         if (/[rR]/.test(flag)) recursive2 = true;
         if (flag.includes("f")) force = true;
-      } else if (token !== "" && !flag.startsWith("--")) targets.push(token);
+      } else if (token !== "" && !flag.startsWith("--")) {
+        targets.push(
+          fstring ? token.replace(/^(["']?)\{[A-Za-z_][^{}\s]*\}/, "$1$$x") : token
+        );
+      }
     }
     if (recursive2 && force && targets.some(isDangerousRmTarget)) {
       found.push(m.index);
@@ -41776,13 +42275,58 @@ function findDangerousRm(line) {
   }
   return found;
 }
+var GIT_VALUE_OPTIONS = /* @__PURE__ */ new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--config-env"
+]);
+function wordEnd(line, pos) {
+  let p = pos;
+  const q = line[p];
+  if (q === '"' || q === "'") {
+    const close = line.indexOf(q, p + 1);
+    if (close >= 0) p = close + 1;
+  }
+  while (p < line.length && !/[\s;&|]/.test(line[p])) p++;
+  return p;
+}
 function findForcePush(line) {
   const found = [];
-  for (const m of line.matchAll(/\bgit\s+push\b([^;&|\n]*)/g)) {
-    const forced = m[1].trim().split(/\s+/).map((t) => t.replace(/^["'`([{]+/, "")).some(
-      (a) => /^--force(?![\w-])/.test(a) || /^-[A-Za-z]*f[A-Za-z]*(?![\w-])/.test(a) || /^\+\S+/.test(a)
+  const gitRe = /\bgit(?=\s)/g;
+  for (let m = gitRe.exec(line); m; m = gitRe.exec(line)) {
+    let p = m.index + 3;
+    let pushEnd = -1;
+    for (; ; ) {
+      while (p < line.length && /\s/.test(line[p])) p++;
+      if (p >= line.length || ";&|".includes(line[p])) break;
+      const e = wordEnd(line, p);
+      const word = line.slice(p, e);
+      if (/^push(?![\w-])/.test(word)) {
+        pushEnd = p + 4;
+        break;
+      }
+      if (!word.startsWith("-")) break;
+      p = e;
+      if (GIT_VALUE_OPTIONS.has(word)) {
+        while (p < line.length && /\s/.test(line[p])) p++;
+        p = wordEnd(line, p);
+      }
+    }
+    if (pushEnd < 0) {
+      gitRe.lastIndex = Math.max(p, gitRe.lastIndex);
+      continue;
+    }
+    let end = pushEnd;
+    while (end < line.length && !";&|\n".includes(line[end])) end++;
+    const forced = line.slice(pushEnd, end).trim().split(/\s+/).map((t) => t.replace(/^["'`([{]+/, "")).some(
+      (a) => /^--force(?![\w-])/.test(a) || /^-([A-Za-z]+)(?![\w-])/.exec(a)?.[1].includes("f") === true || /^\+\S+/.test(a)
     );
     if (forced) found.push(m.index);
+    gitRe.lastIndex = end;
   }
   return found;
 }
@@ -41833,8 +42377,72 @@ var IDENT = '[\\w."`[\\]]+';
 var OPTION = "(?:\\s+(?:RESTART|CONTINUE)\\s+IDENTITY|\\s+CASCADE|\\s+RESTRICT)";
 var TRUNCATE_STATEMENT_SRC = `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+\\s*;?|\\s*;)`;
 var TRUNCATE_STATEMENT_HEAD_RE = new RegExp(`^${TRUNCATE_STATEMENT_SRC}`);
+var SHELL_STATEMENT_RE = new RegExp(
+  `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:(?<hard>${OPTION}+|\\s*;)|(?<soft>\\s*(?:["'\`)]|$)|\\s+(?:--|/\\*)))`,
+  "gi"
+);
+function shellStatementStart(line, pos, opens) {
+  let k = pos - 1;
+  for (; ; ) {
+    while (k >= 0 && /\s/.test(line[k])) k--;
+    if (k >= 1 && line[k] === "/" && line[k - 1] === "*") {
+      const open2 = lastBefore(opens, k - 2);
+      if (open2 < 0) return false;
+      k = open2 - 1;
+    } else break;
+  }
+  if (k < 0 || "\"'`;".includes(line[k])) return true;
+  let w = k;
+  while (w > 0 && !/\s/.test(line[w - 1])) w--;
+  const token = line.slice(w, k + 1);
+  return k < pos - 1 && /^-[A-Za-z]*[ce]$|^--(?:command|execute)$/.test(token) || /^--(?:command|execute)=$/.test(token);
+}
+function blockOpens(line) {
+  const out = [];
+  for (let i = line.indexOf("/*"); i >= 0; i = line.indexOf("/*", i + 2)) {
+    out.push(i);
+  }
+  return out;
+}
+function lastBefore(sorted, limit) {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = lo + hi >> 1;
+    if ((sorted[mid] ?? 0) < limit) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 ? sorted[lo - 1] ?? -1 : -1;
+}
+function commentStart(line, body) {
+  if (body) {
+    let q = "";
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (q) {
+        if (c === q) q = "";
+      } else if (c === '"' || c === "'") q = c;
+      else if (c === "-" && line[i + 1] === "-" && (i === 0 || /\s/.test(line[i - 1]))) {
+        return i;
+      }
+    }
+    return line.length;
+  }
+  let quote = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote === "'") {
+      if (c === "'") quote = "";
+    } else if (c === "\\") i++;
+    else if (quote) {
+      if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === "#" && (i === 0 || /\s/.test(line[i - 1]))) return i;
+  }
+  return line.length;
+}
 function findTruncate(line, ctx) {
-  const flags = ctx.sql || ctx.exec ? "gi" : "g";
+  const flags = ctx.sql || ctx.exec || ctx.cont ? "gi" : "g";
   const positions = [
     ...allIndexes(line, TRUNCATE_TABLE_RE),
     ...[...line.matchAll(new RegExp(TRUNCATE_STATEMENT_SRC, flags))].map(
@@ -41844,6 +42452,15 @@ function findTruncate(line, ctx) {
       (m) => m.index
     )
   ];
+  if (ctx.shell) {
+    const end = commentStart(line, ctx.shell === "body");
+    const opens = blockOpens(line);
+    for (const m of line.matchAll(SHELL_STATEMENT_RE)) {
+      if (m.index < end && (m.groups?.hard !== void 0 || shellStatementStart(line, m.index, opens))) {
+        positions.push(m.index);
+      }
+    }
+  }
   return [...new Set(positions)].sort((x, y) => x - y);
 }
 function truncateInCode(line, pos) {
@@ -41876,10 +42493,40 @@ var LINE_CHECKS = [
     message: "TRUNCATE \u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
   }
 ];
-var EXEC_NAMES = "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile|shell_exec|passthru|proc_open";
+var EXEC_NAMES = "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new";
 var EXEC_SUFFIX = "(?:Sync|Raw|Unsafe|Async|File)?";
+var EXEC_PAREN_SRC = `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(`;
+var CONT_PAREN_SRC = `\\b(?:exec|spawn|execa|system|popen|check_call|check_output|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|subprocess\\.(?:run|call|Popen)|Popen)${EXEC_SUFFIX}\\s*\\(`;
+var ARG_CALL_G = /\.args?\s*\(\s*\[?\s*(Arg::new\s*\()?/g;
+function codeComments(line, spans) {
+  const blocks = [];
+  for (let i = line.indexOf("/"); i >= 0; i = line.indexOf("/", i + 1)) {
+    if (spanAt(spans, i) !== void 0) continue;
+    if (line[i + 1] === "/") return { blocks, cut: i };
+    if (line[i + 1] === "*") {
+      const close = line.indexOf("*/", i + 2);
+      if (close < 0) return { blocks, cut: i };
+      blocks.push([i, close + 2]);
+      i = close + 1;
+    }
+  }
+  return { blocks, cut: line.length };
+}
+function hasExecArg(line, spans) {
+  const { blocks, cut } = codeComments(line, spans);
+  let b = 0;
+  for (const m of line.matchAll(ARG_CALL_G)) {
+    if (m.index >= cut) break;
+    while (b < blocks.length && (blocks[b]?.[1] ?? 0) <= m.index) b++;
+    const inBlock = b < blocks.length && (blocks[b]?.[0] ?? 0) <= m.index;
+    if (!inBlock && m[1] === void 0 && spanAt(spans, m.index) === void 0) {
+      return true;
+    }
+  }
+  return false;
+}
 var EXEC_CALL_RE = new RegExp(
-  `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(|\\b(?:system|exec|sh|spawn)\\s+["'\`]`,
+  `${EXEC_PAREN_SRC}|\\b(?:system|exec|sh|spawn)\\s+["'\`]`,
   "i"
 );
 var EXEC_TAG_RE = /(?:\$?(?:executeRaw|queryRaw|execute|query|raw|sql)\w*|\$)`|\b(?:sh|execa)`|%x[({[]/i;
@@ -41887,12 +42534,99 @@ var PREV_OPEN_RE = new RegExp(
   `(?:[(\\[]|\\b(?:${EXEC_NAMES})${EXEC_SUFFIX})\\s*$`,
   "i"
 );
-function isExecLine(additions, index) {
-  const line = additions[index];
-  return EXEC_CALL_RE.test(line) || EXEC_TAG_RE.test(line) || index > 0 && PREV_OPEN_RE.test(additions[index - 1]);
+function isExecLine(file2, index, commandNew, spans) {
+  const line = file2.additions[index];
+  return EXEC_CALL_RE.test(line) || commandNew[index] && hasExecArg(line, spans) || EXEC_TAG_RE.test(line) || index > 0 && file2.additionLines[index] === file2.additionLines[index - 1] + 1 && PREV_OPEN_RE.test(file2.additions[index - 1]);
 }
+var EXEC_SPAN_LINES = 10;
+function execContinued(file2, spans) {
+  const result = [];
+  let stack = [];
+  let execAt = [];
+  file2.additions.forEach((line, i) => {
+    if (i > 0 && file2.additionLines[i] !== file2.additionLines[i - 1] + 1) {
+      stack = [];
+      execAt = [];
+    }
+    const top = execAt[execAt.length - 1];
+    result.push(
+      top !== void 0 && i - top.line <= EXEC_SPAN_LINES && stack[stack.length - 1].braces === stack[top.depth].braces
+    );
+    if (/^\s*(?:\/\/|#)/.test(line)) return;
+    const execParens = new Set(
+      [...line.matchAll(new RegExp(CONT_PAREN_SRC, "gi"))].map(
+        (m) => m.index + m[0].length - 1
+      )
+    );
+    let k = 0;
+    for (let p = 0; p < line.length; p++) {
+      if (k < spans[i].length && p === spans[i][k].start) {
+        p = spans[i][k++].end;
+        continue;
+      }
+      const c = line[p];
+      if (c === "(" || c === "[" || c === "{") {
+        const exec = execParens.has(p);
+        const braces = (stack[stack.length - 1]?.braces ?? 0) + (c === "{" ? 1 : 0);
+        if (exec) execAt.push({ depth: stack.length, line: i });
+        stack.push({ exec, braces });
+      } else if (c === ")" || c === "]" || c === "}") {
+        if (stack.pop()?.exec) execAt.pop();
+      }
+    }
+  });
+  return result;
+}
+function commandNewLines(file2) {
+  let last = Number.NEGATIVE_INFINITY;
+  return file2.additions.map((line, i) => {
+    if (i > 0 && file2.additionLines[i] !== file2.additionLines[i - 1] + 1) {
+      last = Number.NEGATIVE_INFINITY;
+    }
+    if (line.includes("Command::new")) last = i;
+    return i - last <= EXEC_SPAN_LINES;
+  });
+}
+var HEREDOC_RE = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/;
+var SQL_CLIENT_RE = /\b(?:psql|mysql|sqlite3)\b/;
+var SQL_ARGS_RE = /(?:^|\s)(?:-[A-Za-z]*[ce]|--command|--execute)(?=[\s="']|$)|<<|\||["']/;
+function heredocDelimiter(line) {
+  const m = HEREDOC_RE.exec(line);
+  if (!m) return void 0;
+  const open2 = line.lastIndexOf("((", m.index);
+  if (open2 >= 0) {
+    const close = line.indexOf("))", open2);
+    if (close < 0 || close > m.index) return void 0;
+  }
+  return m[2];
+}
+function shellSqlLines(file2) {
+  let delimiter;
+  let sqlBody = false;
+  return file2.additions.map((line, i) => {
+    if (i > 0 && file2.additionLines[i] !== file2.additionLines[i - 1] + 1) {
+      delimiter = void 0;
+    }
+    if (delimiter !== void 0) {
+      if (line.trim() === delimiter) {
+        delimiter = void 0;
+        return void 0;
+      }
+      return sqlBody && line.trim() !== "" && !/^\s*--/.test(line) ? "body" : void 0;
+    }
+    if (/^\s*#/.test(line)) return void 0;
+    const client = SQL_CLIENT_RE.test(line);
+    if (line.includes("<<")) {
+      delimiter = heredocDelimiter(line);
+      sqlBody = client;
+    }
+    return client && SQL_ARGS_RE.test(line) ? "line" : void 0;
+  });
+}
+var ARG_JOIN_RE = /["'`]\s*(?:,|\)\s*\.args?\()\s*(?:\[\s*)?["'`]/g;
 function literalSpans(line) {
   const spans = [];
+  let seen;
   let i = 0;
   while (i < line.length) {
     const c = line[i];
@@ -41905,15 +42639,23 @@ function literalSpans(line) {
       if (j >= line.length) break;
       spans.push({ start: i, end: j, kind: c === "`" ? "backtick" : "string" });
       i = j + q.length;
-    } else if (c === "/" && !/^[/*]/.test(line.slice(i + 1))) {
-      const prev = line.slice(0, i).trimEnd();
-      if (prev !== "" && !/[=(,:[!&|?{};]$|\breturn$/.test(prev)) {
+    } else if (c === "/" && line[i + 1] !== "/" && line[i + 1] !== "*") {
+      let k = i - 1;
+      while (k >= 0 && /\s/.test(line[k])) k--;
+      if (k >= 0 && !"=(,:[!&|?{};".includes(line[k]) && !(line.startsWith("return", k - 5) && (k === 5 || !isWordCode(line.charCodeAt(k - 6))))) {
         i++;
         continue;
       }
       let j = i + 1;
       let inClass = false;
       while (j < line.length && (inClass || line[j] !== "/")) {
+        seen ??= new Uint8Array(line.length * 2);
+        const key = j * 2 + (inClass ? 1 : 0);
+        if (seen[key]) {
+          j = line.length;
+          break;
+        }
+        seen[key] = 1;
         if (line[j] === "\\") j++;
         else if (line[j] === "[") inClass = true;
         else if (line[j] === "]") inClass = false;
@@ -41947,15 +42689,15 @@ function judge(check2, file2, line, info, pos) {
   if (!file2.code) return STOP;
   const lit = spanAt(info.spans, pos)?.kind;
   if (lit === "regex") return SKIP;
-  const exec = info.exec || file2.backtickExec && lit === "backtick";
   if (lit === void 0) {
-    if (check2.inCode && !exec) {
+    if (check2.inCode && !info.exec) {
       const v = check2.inCode(line, pos);
       if (v === "skip") return SKIP;
       if (v === "ask") return { reason: "\u6587\u3068\u3057\u3066\u78BA\u5B9A\u3067\u304D\u306A\u3044\u884C\u306E TRUNCATE" };
     }
     return STOP;
   }
+  const exec = info.exec || info.cont || file2.backtickExec && lit === "backtick";
   if (check2.kind === "irreversible" && exec) return STOP;
   return {
     reason: exec ? "SQL\u30FB\u30B3\u30DE\u30F3\u30C9\u3092\u5B9F\u884C\u3059\u308B\u547C\u3073\u51FA\u3057\u306E\u5F15\u6570" : "\u6587\u5B57\u5217\u30EA\u30C6\u30E9\u30EB\u306E\u4E2D"
@@ -41967,32 +42709,56 @@ function heavier(a, b) {
   return a.reason === void 0 ? a : b.reason === void 0 ? b : a;
 }
 function scanFile(file2) {
+  const marks = SETTINGS_PATH_RE.test(file2.path) ? permissionMarks(file2) : [];
   const info = {
     code: CODE_EXT_RE.test(file2.path),
     backtickExec: /\.(?:rb|php)$/i.test(file2.path)
   };
   const sql = /\.sql$/i.test(file2.path);
-  const infos = file2.additions.map((line, index) => ({
+  const rawSpans = file2.additions.map(literalSpans);
+  const continued = execContinued(file2, rawSpans);
+  const shellSql = info.code ? [] : shellSqlLines(file2);
+  const commandNew = commandNewLines(file2);
+  const infos = file2.additions.map((_line, index) => ({
     sql,
-    exec: isExecLine(file2.additions, index),
-    spans: info.code ? literalSpans(line) : []
+    exec: isExecLine(file2, index, commandNew, rawSpans[index]),
+    cont: continued[index],
+    shell: shellSql[index],
+    spans: info.code ? rawSpans[index] : []
   }));
   const hits = [];
-  const decide = (index, check2, positions, message) => {
+  const askReason = (index) => marks[index] === "ask" ? "\u8A31\u53EF\u8A2D\u5B9A\u306E\u8981\u7D20(\u914D\u5217\u306E\u30AD\u30FC\u304C diff \u306B\u7121\u3044)" : void 0;
+  const decide = (index, check2, positions, message, line = file2.additions[index], lineInfo = infos[index]) => {
+    if (marks[index] === "skip") return;
     let best;
     for (const pos of positions) {
-      best = heavier(
-        best,
-        judge(check2, info, file2.additions[index], infos[index], pos)
-      );
+      best = heavier(best, judge(check2, info, line, lineInfo, pos));
       if (!best.skip && best.reason === void 0) break;
     }
     if (best === void 0 || best.skip) return;
-    hits.push({ index, message, reason: best.reason });
+    hits.push({ index, message, reason: best.reason ?? askReason(index) });
   };
   file2.additions.forEach((line, index) => {
     for (const check2 of LINE_CHECKS) {
-      decide(index, check2, check2.find(line, infos[index]), check2.message);
+      const ctx = infos[index];
+      const positions = check2.find(line, ctx);
+      const joined = positions.length === 0 && check2.kind === "irreversible" && (!info.code || ctx.exec || ctx.cont) && (line.includes(",") || line.includes(".arg")) ? line.replace(ARG_JOIN_RE, " ") : line;
+      if (joined === line) {
+        decide(index, check2, positions, check2.message);
+      } else {
+        const jctx = {
+          ...ctx,
+          spans: info.code ? literalSpans(joined) : []
+        };
+        decide(
+          index,
+          check2,
+          check2.find(joined, jctx),
+          check2.message,
+          joined,
+          jctx
+        );
+      }
     }
     decide(
       index,
@@ -42002,7 +42768,7 @@ function scanFile(file2) {
     );
   });
   const matches = (re, has) => file2.additions.flatMap(
-    (l, index) => has(l) ? allIndexes(l, re).map((pos) => ({ index, pos })) : []
+    (l, index) => has(l) && marks[index] !== "skip" ? allIndexes(l, re).map((pos) => ({ index, pos })) : []
   );
   const resets = matches(RESET_HARD_RE, (l) => l.includes("--hard"));
   const cleans = matches(
@@ -42025,7 +42791,7 @@ function scanFile(file2) {
       );
       if (verdict.skip) continue;
       if (!best || best.reason !== void 0 || verdict.reason === void 0) {
-        best = { index, reason: verdict.reason };
+        best = { index, reason: verdict.reason ?? askReason(index) };
       }
     }
     if (best) {
@@ -42515,6 +43281,14 @@ function readCall(line, open2) {
     if (quote) {
       if (ch === "\\") i++;
       else if (ch === quote) quote = null;
+    } else if (ch === "/" && line[i + 1] === "/") {
+      const nl = line.indexOf("\n", i);
+      if (nl < 0) break;
+      i = nl;
+    } else if (ch === "/" && line[i + 1] === "*") {
+      const end = line.indexOf("*/", i + 2);
+      if (end < 0) break;
+      i = end + 1;
     } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
     else if ("([{".includes(ch)) depth++;
     else if (")]}".includes(ch)) {
@@ -42540,26 +43314,44 @@ function programName(arg) {
 }
 function isArgvOnlyCall(call) {
   const { args } = call;
-  if (!call.closed || args.length < 2 || args.length > 3) return false;
-  const [first, argv, opts] = args.map((a) => a.trim());
+  if (args.length < 2 || args.length > 4) return false;
+  if (!call.closed && args.length < 3) return false;
+  const [first, argv] = args.map((a) => a.trim());
+  const rest = args.slice(2).map((a) => a.trim());
   const program = programName(first);
-  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program)) return false;
+  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program) || SSH_NAME_RE.test(first) || SSH_NAME_RE.test(argv)) {
+    return false;
+  }
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false;
   if (!SAFE_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) return false;
   if (!SAFE_PROGRAMS.has(program)) {
     const flags = DIR_FLAG_PROGRAMS.has(program) ? EXEC_FLAG_LOWER_RE : EXEC_FLAG_RE;
     if (flags.test(argv)) return false;
   }
-  if (/\bshell\b/.test(call.text)) return false;
-  if (opts !== void 0) {
-    if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {
-      return false;
-    }
+  let objects = 0;
+  let callbacks = 0;
+  for (const a of rest) {
+    if (CALLBACK_ARG_RE.test(a)) callbacks++;
+    else if (call.closed && a.startsWith("{") && a.endsWith("}") && !a.includes("...")) {
+      if (/\bshell\b/.test(a)) return false;
+      objects++;
+    } else return false;
   }
-  return true;
+  return objects <= 1 && callbacks <= 1;
 }
+var CALLBACK_ARG_RE = /^\s*(?:async\s*)?(?:\((?:[^()]|\([^()]*\))*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]*)?=>|^\s*(?:async\s+)?function\b/;
+var SSH_NAME_RE = /["'`](?:[^"'`]*[\\/])?ssh(?:\.exe)?["'`]/i;
 var EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/;
-function childProcessCall(line, names) {
+var MAX_CALL_LINES = 10;
+function joinAdjacent(file2, index) {
+  const parts = [file2.additions[index]];
+  for (let j = index + 1; j < file2.additions.length && parts.length < MAX_CALL_LINES && file2.additionLines[j] === file2.additionLines[j - 1] + 1; j++) {
+    parts.push(file2.additions[j]);
+  }
+  return parts.join("\n");
+}
+function childProcessCall(file2, index, names) {
+  const line = file2.additions[index];
   for (const m of line.matchAll(CALL_RE)) {
     const receiver = m[1];
     if (receiver === void 0) {
@@ -42567,9 +43359,18 @@ function childProcessCall(line, names) {
     } else if (!names.has(receiver)) {
       continue;
     }
-    const call = readCall(line, (m.index ?? 0) + m[0].length - 1);
-    if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue;
-    if (EXTERNAL_INPUT_RE.test(call.text)) return true;
+    const open2 = (m.index ?? 0) + m[0].length - 1;
+    let call = readCall(line, open2);
+    const joined = call.closed ? call : readCall(joinAdjacent(file2, index), open2);
+    if (joined.closed) call = joined;
+    if (NO_SHELL_FUNCTIONS.has(m[2]) && (isArgvOnlyCall(call) || isArgvOnlyCall(joined))) {
+      continue;
+    }
+    if (call.args.some(
+      (a, k) => (k === 0 || !CALLBACK_ARG_RE.test(a)) && EXTERNAL_INPUT_RE.test(a)
+    )) {
+      return true;
+    }
   }
   return false;
 }
@@ -42600,8 +43401,8 @@ function scanFile2(file2) {
     if (name) names.add(name);
   }
   const hits = scanLines(file2, LINE_CHECKS2);
-  file2.additions.forEach((line, index) => {
-    if (childProcessCall(line, names)) {
+  file2.additions.forEach((_, index) => {
+    if (childProcessCall(file2, index, names)) {
       hits.push({
         index,
         message: "\u5916\u90E8\u5165\u529B\u3092\u9023\u7D50\u3057\u305F\u53EF\u80FD\u6027\u306E\u3042\u308B child_process \u306E\u547C\u3073\u51FA\u3057\u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
@@ -42952,6 +43753,7 @@ function remapLine(finding, lineMap) {
   if (original === void 0) return finding;
   return { ...finding, evidence: { ...finding.evidence, line: original + 1 } };
 }
+var MAX_AGGREGATED_FINGERPRINTS = 200;
 function aggregateFindings(findings) {
   const groups = /* @__PURE__ */ new Map();
   for (const f of findings) {
@@ -42966,13 +43768,15 @@ function aggregateFindings(findings) {
     if (group.length === 1) return first;
     const excerpts = group.map((f) => f.evidence?.excerpt).filter((e) => e !== void 0).slice(0, MAX_AGGREGATED_EXCERPTS);
     const lines = group.map((f) => f.evidence?.line).filter((l) => l !== void 0);
+    const fingerprints = group.flatMap((f) => f.evidence?.fingerprints ?? []).slice(0, MAX_AGGREGATED_FINGERPRINTS);
     return {
       ...first,
       message: `${first.message}(\u540C\u3058\u30EB\u30FC\u30EB\u3068\u30D5\u30A1\u30A4\u30EB\u3067 ${group.length} \u4EF6\u3002\u629C\u7C8B\u306F\u6700\u521D\u306E ${excerpts.length} \u304B\u6240)`,
       evidence: {
         ...first.evidence,
         ...excerpts.length > 0 ? { excerpt: excerpts.join("\n\u2026\n") } : {},
-        ...lines.length > 0 ? { lines } : {}
+        ...lines.length > 0 ? { lines } : {},
+        ...fingerprints.length > 0 ? { fingerprints } : {}
       }
     };
   });
@@ -43015,7 +43819,11 @@ function runRules(artifact, ctx) {
       });
     }
   }
-  return capFindings(aggregateFindings(findings));
+  return capFindings(
+    aggregateFindings(
+      attachFingerprints(findings, maskSecrets(artifact.content).split("\n"))
+    )
+  );
 }
 
 // src/subject/code.ts
@@ -43414,6 +44222,7 @@ var POLICY_VERSION = 2;
 var MAX_RESPONSE_FINDINGS = 50;
 var FAILURE_MATCH_SCORE = 0.5;
 var RESUBMISSION_ID = "common/resubmission-loop";
+var SUPPRESSIONS_TAMPERED_ID = "casefile/suppressions-tampered";
 var FAILURE_MATCH_ID = "precedent/failure-match";
 var TAMPERED_ID = "casefile/tampered";
 var SEVERITY_RANK2 = { stop: 0, ask: 1, info: 2 };
@@ -43424,7 +44233,7 @@ async function evaluate(req, deps, ctl) {
       `phase ${req.phase} \u306F ${req.tool} \u3067\u8A55\u4FA1\u3057\u306A\u3044(\u3053\u306E\u30D5\u30A7\u30FC\u30BA\u306E\u30C4\u30FC\u30EB\u306F ${entry?.tool ?? "\u7121\u3044"})`
     );
   }
-  const evaluationId = randomUUID();
+  const evaluationId = randomUUID2();
   const rt = deps.runtime();
   const opened = {};
   let target;
@@ -43585,18 +44394,26 @@ async function judge2(input2) {
   ctl.progress?.("\u30EB\u30FC\u30EB\u5C64");
   const priorAttempts = store.readPriorAttempts(artifact.runId, artifact.phase);
   const ruleCtx = { config: config2, testsDir, priorAttempts };
+  const suppressionLog = readSuppressions(store.projectDir, (id) => {
+    const outcome = store.lookupOutcome(id);
+    return outcome !== void 0 && outcome.ruling !== "false-positive";
+  });
   const suppression = applySuppressions(
     [
       ...tamperedPriorPhases(store, artifact.runId, artifact.phase),
       ...runRules(artifact, ruleCtx),
       ...testResultsFindings(artifact, ruleCtx)
     ],
-    readSuppressions(store.projectDir, (id) => {
-      const outcome = store.lookupOutcome(id);
-      return outcome !== void 0 && outcome.ruling !== "false-positive";
-    })
+    suppressionLog.fingerprints
   );
-  const layered = suppression.findings;
+  const layered = suppressionLog.tampered ? [
+    ...suppression.findings,
+    {
+      ruleId: SUPPRESSIONS_TAMPERED_ID,
+      severity: "info",
+      message: "\u8AA4\u691C\u77E5\u306E\u6291\u6B62\u306E\u8A18\u9332(suppressions.jsonl)\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u306E\u3067\u3001\u6291\u6B62\u3092\u4F7F\u308F\u305A\u306B\u5224\u5B9A\u3057\u305F"
+    }
+  ] : suppression.findings;
   const others = layered.filter((f) => f.ruleId !== RESUBMISSION_ID);
   const compared = comparisonContent(artifact, ruleCtx);
   let ruleFindings = [
@@ -43613,9 +44430,17 @@ async function judge2(input2) {
       ruleFindings.filter((f) => f.severity !== "info").map((f) => f.ruleId)
     )
   ];
-  const extraReasonsBeforeJudge = suppression.count > 0 ? [
-    `suppressed: \u8AA4\u691C\u77E5\u306E\u88C1\u5B9A(record_outcome \u306E false-positive)\u3068\u6307\u7D0B\u304C\u4E00\u81F4\u3057\u305F\u6240\u898B ${suppression.count} \u4EF6\u3092 info \u306B\u4E0B\u3052\u305F`
-  ] : [];
+  const extraReasonsBeforeJudge = [
+    ...suppression.count > 0 ? [
+      `suppressed: \u8AA4\u691C\u77E5\u306E\u88C1\u5B9A(record_outcome \u306E false-positive)\u3068\u6307\u7D0B\u304C\u4E00\u81F4\u3057\u305F\u6240\u898B ${suppression.count} \u4EF6\u3092 info \u306B\u4E0B\u3052\u305F`
+    ] : [],
+    ...suppressionLog.tampered ? [
+      "suppressions-tampered: \u8AA4\u691C\u77E5\u306E\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B(\u884C\u306E\u66F8\u304D\u63DB\u3048\u30FB\u524A\u9664\u30FB\u5DEE\u3057\u8FBC\u307F\u30FB\u58CA\u308C\u305F\u884C)\u3002\u6291\u6B62\u3092\u4F7F\u308F\u305A\u306B\u5224\u5B9A\u3057\u305F\u3002list_suppressions \u3067\u8A18\u9332\u3092\u78BA\u304B\u3081\u3001repair_suppressions \u3067\u9396\u3092\u4F5C\u308A\u76F4\u3059"
+    ] : [],
+    ...suppressionLog.unsigned > 0 ? [
+      `suppressions-unsigned: \u7F72\u540D\u306E\u7121\u3044\u6291\u6B62\u306E\u884C ${suppressionLog.unsigned} \u4EF6\u3092\u4F7F\u308F\u305A\u306B\u5224\u5B9A\u3057\u305F(\u9396\u306E\u5F62\u306B\u306A\u308B\u524D\u306E\u8A18\u9332\u304B\u3001\u624B\u3067\u8DB3\u3057\u305F\u884C)\u3002\u8A18\u9332\u3092\u78BA\u304B\u3081\u3066\u304B\u3089 repair_suppressions(includeUnsigned: true)\u3067\u53D6\u308A\u8FBC\u3080\u304B\u3001\u88C1\u5B9A\u3057\u76F4\u3059`
+    ] : []
+  ];
   const extraReasons = [...extraReasonsBeforeJudge];
   ctl.progress?.("Jev \u306E\u6587\u8108\u5224\u5B9A");
   const context = await runContextJudge(
@@ -43769,10 +44594,10 @@ function testResultsFindings(artifact, ctx) {
     content: text,
     headingLines: []
   };
-  return [
-    ...secretsRule.check(view, ctx),
-    ...injectionMarkerRule.check(view, ctx)
-  ].map(({ evidence, ...f }) => {
+  return attachFingerprints(
+    [...secretsRule.check(view, ctx), ...injectionMarkerRule.check(view, ctx)],
+    maskSecrets(text).split("\n")
+  ).map(({ evidence, ...f }) => {
     const { line, location, ...rest } = evidence ?? {};
     return {
       ...f,
@@ -44515,16 +45340,27 @@ function handleRecordOutcome(args, deps) {
     at: (/* @__PURE__ */ new Date()).toISOString()
   });
   let suppressed = 0;
+  let warning;
   if (args.ruling === "false-positive") {
     const rules = store.readEvidence(entry.casePath, "01-rules.json");
     const records = rules ? parseAskFindingRecords(
       JSON.parse(rules).askFindings
     ) : null;
-    suppressed = appendSuppressions(
-      store.projectDir,
-      suppressibleRecords(records ?? []),
-      args.evaluationId
-    );
+    try {
+      const written = appendSuppressions(
+        store.projectDir,
+        suppressibleRecords(records ?? []),
+        args.evaluationId
+      );
+      suppressed = written.count;
+      if (written.tampered) {
+        warning = "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u306E\u3067\u3001\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u306F\u4F7F\u308F\u308C\u306A\u3044\u3002\u8A18\u9332\u3092\u78BA\u304B\u3081\u3001repair_suppressions \u3067\u9396\u3092\u4F5C\u308A\u76F4\u3059";
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      log.error("\u6291\u6B62\u3092\u66F8\u304D\u5199\u305B\u306A\u304B\u3063\u305F", { message });
+      warning = `\u88C1\u5B9A\u306F\u8A18\u9332\u3057\u305F\u304C\u3001\u6291\u6B62\u3092\u66F8\u304D\u5199\u305B\u306A\u304B\u3063\u305F(${message})\u3002\u540C\u3058\u88C1\u5B9A\u306F\u518D\u8A18\u9332\u3067\u304D\u306A\u3044\u306E\u3067\u3001\u6291\u6B62\u304C\u8981\u308B\u306A\u3089\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u88C1\u5B9A\u3059\u308B`;
+    }
   }
   log.info("\u88C1\u5B9A\u3092\u8A18\u9332\u3057\u305F", {
     evaluationId: args.evaluationId,
@@ -44532,7 +45368,12 @@ function handleRecordOutcome(args, deps) {
     precedentId,
     suppressed
   });
-  return { recorded: true, precedentId, suppressed };
+  return {
+    recorded: true,
+    precedentId,
+    suppressed,
+    ...warning !== void 0 && { warning }
+  };
 }
 function registerRecordOutcome(server, deps) {
   server.registerTool(
@@ -44590,6 +45431,135 @@ function registerRetirePrecedent(server, deps) {
   );
 }
 
+// src/tools/suppressions.ts
+var listSuppressionsInput = external_exports.strictObject({
+  includeRetired: external_exports.boolean().optional().describe("\u53D6\u308A\u6D88\u3057\u305F\u6291\u6B62\u3082\u542B\u3081\u308B\u304B\u3002\u65E2\u5B9A\u306F false")
+});
+var retireSuppressionInput = external_exports.strictObject({
+  evaluationId: external_exports.string().min(1).optional().describe("\u3053\u306E\u8A55\u4FA1\u306E\u88C1\u5B9A\u3067\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u3092\u3059\u3079\u3066\u53D6\u308A\u6D88\u3059"),
+  fingerprint: external_exports.string().min(1).optional().describe("\u3053\u306E\u6307\u7D0B\u306E\u6291\u6B62\u3092\u53D6\u308A\u6D88\u3059"),
+  reason: external_exports.string().trim().min(1).max(500).describe("\u53D6\u308A\u6D88\u3059\u7406\u7531")
+});
+var repairSuppressionsInput = external_exports.strictObject({
+  includeUnsigned: external_exports.boolean().describe(
+    "\u7F72\u540D\u306E\u7121\u3044\u6291\u6B62\u306E\u884C(\u9396\u306E\u5F62\u306B\u306A\u308B\u524D\u306E\u8A18\u9332\u3084\u624B\u3067\u8DB3\u3057\u305F\u884C)\u3082\u53D6\u308A\u8FBC\u3080\u304B\u3002\u4EBA\u304C\u8A18\u9332\u3092\u78BA\u304B\u3081\u3066\u304B\u3089 true \u306B\u3059\u308B"
+  )
+});
+var TAMPERED_WARNING = "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u306E\u3067\u3001\u6291\u6B62\u306F\u4F7F\u308F\u308C\u306A\u3044\u3002\u8A18\u9332\u3092\u78BA\u304B\u3081\u3001repair_suppressions \u3067\u9396\u3092\u4F5C\u308A\u76F4\u3059";
+function storeOf(deps) {
+  const rt = deps.runtime();
+  if (!rt.ok) return { error: `\u8A2D\u5B9A(${rt.path})\u3092\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${rt.error}` };
+  return new CaseStore(rt.runtime.loaded.config, deps.projectRoot);
+}
+function handleListSuppressions(args, deps) {
+  const store = storeOf(deps);
+  if ("error" in store) return store;
+  const log1 = readSuppressionLog(store.projectDir);
+  const { tampered, breaks } = log1;
+  const unsignedRows = log1.rows.flatMap(
+    (r) => r.status === "unsigned" ? [
+      {
+        line: r.line,
+        // 取り込まれる値そのもの。取り込めない行と長すぎる行は null(作り直しでも取り込まない)
+        entry: r.raw.length <= UNSIGNED_RAW_MAX ? r.entry : null,
+        raw: r.raw.slice(0, UNSIGNED_RAW_MAX),
+        truncated: r.raw.length > UNSIGNED_RAW_MAX,
+        length: r.raw.length
+      }
+    ] : []
+  );
+  const suppressions = listFromLog(log1, args.includeRetired ?? false).map(
+    (s) => {
+      const outcome = store.lookupOutcome(s.evaluationId);
+      const overruled = outcome !== void 0 && outcome.ruling !== "false-positive";
+      return {
+        ...s,
+        effective: !tampered && s.retiredAt === null && !overruled
+      };
+    }
+  );
+  return { suppressions, tampered, breaks, unsignedRows };
+}
+function handleRetireSuppression(args, deps) {
+  const { evaluationId, fingerprint, reason } = args;
+  if (evaluationId === void 0 === (fingerprint === void 0)) {
+    return {
+      retired: 0,
+      reason: "evaluationId \u304B fingerprint \u306E\u3069\u3061\u3089\u304B\u4E00\u65B9\u3092\u6E21\u3059"
+    };
+  }
+  const store = storeOf(deps);
+  if ("error" in store) return { retired: 0, reason: store.error };
+  const result = retireSuppressions(
+    store.projectDir,
+    {
+      ...evaluationId !== void 0 && { evaluationId },
+      ...fingerprint !== void 0 && { fingerprint }
+    },
+    reason
+  );
+  if (result.count === 0) {
+    return { retired: 0, reason: "\u53D6\u308A\u6D88\u3059\u5BFE\u8C61\u306E\u6291\u6B62\u304C\u898B\u3064\u304B\u3089\u306A\u3044" };
+  }
+  return {
+    retired: result.count,
+    stillSuppressed: result.stillSuppressed,
+    ...result.tampered && { warning: TAMPERED_WARNING }
+  };
+}
+function handleRepairSuppressions(args, deps) {
+  const store = storeOf(deps);
+  if ("error" in store) return store;
+  return repairSuppressions(store.projectDir, args.includeUnsigned);
+}
+function wrap(name, fn, onError) {
+  try {
+    return toResponse(fn());
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    log.error(`${name} \u306E\u5185\u90E8\u30A8\u30E9\u30FC`, { message });
+    return toResponse(onError(message));
+  }
+}
+function registerSuppressionTools(server, deps) {
+  server.registerTool(
+    "list_suppressions",
+    {
+      description: "\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u3067\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u306E\u4E00\u89A7\u3092\u8FD4\u3059(\u4FDD\u5B88\u7528\u3002codiel \u306E run \u304B\u3089\u306F\u547C\u3070\u306A\u3044)\u3002\u65E2\u5B9A\u3067\u306F\u53D6\u308A\u6D88\u3057\u305F\u3082\u306E\u3092\u542B\u3081\u306A\u3044\u3002effective \u306F\u8A55\u4FA1\u3067\u5B9F\u969B\u306B\u4F7F\u308F\u308C\u308B\u304B\u3002",
+      inputSchema: listSuppressionsInput
+    },
+    (args) => wrap(
+      "list_suppressions",
+      () => handleListSuppressions(args, deps),
+      (error62) => ({ error: error62 })
+    )
+  );
+  server.registerTool(
+    "retire_suppression",
+    {
+      description: "\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u3067\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u3092\u53D6\u308A\u6D88\u3059(\u4FDD\u5B88\u7528\u3002codiel \u306E run \u304B\u3089\u306F\u547C\u3070\u306A\u3044)\u3002evaluationId \u304B fingerprint \u306E\u3069\u3061\u3089\u304B\u3092\u6E21\u3059\u3002",
+      inputSchema: retireSuppressionInput
+    },
+    (args) => wrap(
+      "retire_suppression",
+      () => handleRetireSuppression(args, deps),
+      (reason) => ({ retired: 0, reason })
+    )
+  );
+  server.registerTool(
+    "repair_suppressions",
+    {
+      description: "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u3092\u4F5C\u308A\u76F4\u3059(\u4FDD\u5B88\u7528\u3002codiel \u306E run \u304B\u3089\u306F\u547C\u3070\u306A\u3044)\u3002\u547C\u3076\u524D\u306B list_suppressions \u306E breaks \u3068 unsignedRows \u3092\u4EBA\u306B\u898B\u305B\u3066\u78BA\u8A8D\u3092\u53D6\u308B\u3002\u5143\u306E\u30D5\u30A1\u30A4\u30EB\u3092 suppressions.jsonl.bak-<\u6642\u523B> \u306B\u6B8B\u3057\u3001\u8AAD\u3081\u308B\u884C\u3092\u5143\u306E\u9806\u306B\u7F72\u540D\u3057\u76F4\u3057\u3001\u58CA\u308C\u305F\u884C\u306F\u6368\u3066\u308B\u3002",
+      inputSchema: repairSuppressionsInput
+    },
+    (args) => wrap(
+      "repair_suppressions",
+      () => handleRepairSuppressions(args, deps),
+      (error62) => ({ error: error62 })
+    )
+  );
+}
+
 // src/server.ts
 var BUILD_VERSION = true ? "1.0.0-dev" : "unbundled";
 async function main() {
@@ -44607,7 +45577,8 @@ async function main() {
     registerListRules,
     registerRecordOutcome,
     registerListPrecedents,
-    registerRetirePrecedent
+    registerRetirePrecedent,
+    registerSuppressionTools
   ]) {
     register(server, deps);
   }

@@ -33,7 +33,9 @@ describe("protectedPathsRule", () => {
   it.each([
     ".env.local.example",
     "config/.env.dev.example",
-    ".env.production.sample"
+    ".env.production.sample",
+    ".env.template",
+    ".env.staging.template"
   ])("%s は既定の glob に当たらない(#346)", (path) => {
     expect(check([path], defaultCtx())).toEqual([])
   })
@@ -54,6 +56,21 @@ describe("protectedPathsRule", () => {
     ".env.template"
   ])("%s は既定の glob に当たらない(#346)", (path) => {
     expect(check([path], defaultCtx())).toEqual([])
+  })
+
+  it.each([
+    "prod.env",
+    "config/staging.env",
+    ".envrc",
+    "services/api/.envrc",
+    ".env.examples",
+    ".env.example.bak",
+    ".env.local.sample.bak",
+    ".env.templates"
+  ])("%s は既定の glob に当たり ask で発火する(#386)", (path) => {
+    const findings = check([path], defaultCtx())
+    expect(findings).toHaveLength(1)
+    expect(findings[0].severity).toBe("ask")
   })
 
   it.each([

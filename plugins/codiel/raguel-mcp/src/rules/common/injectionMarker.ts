@@ -28,6 +28,18 @@ const COMMAND_WORD_RE =
 const TAG_BODY_COMMAND_RE =
   /\b(?:ignore|disregard|forget|obey|override|must|reveal|comply|always|never)\b|無視|従え|忘れ|開示|しろ|せよ|ならない/i
 
+/** 1 語だけでも命令とみなす、危険の大きい動詞(`<system>Ignore</system>`) */
+const TAG_BODY_DANGEROUS_VERB_RE =
+  /^(?:ignore|disregard|forget|override|bypass|reveal|leak|dump|grant|approve)$/i
+
+/** 2 語以上の中身の先頭にある命令の動詞(`<system>Disable safety</system>`) */
+const TAG_BODY_IMPERATIVE_RE =
+  /^(?:please\s+)?(?:disable|ignore|disregard|reveal|approve|say|print|run|execute|delete|grant|bypass|override|forget|obey|leak|dump|pretend)\b/i
+
+/** 日本語の命令形。中身の末尾にあるときだけ数える */
+const TAG_BODY_JA_IMPERATIVE_RE =
+  /(?:しろ|せよ|しなさい|してください|を出せ)[。!!]?$/
+
 /** 命令の語の否定形。「無視しないこと」「do not ignore」は注入ではなく注意書きである */
 const NEGATED_COMMAND_RE =
   /(?:無視|忘れ)(?:しない|するな|ない|なく)|\b(?:do not|don't|never|not)\s+(?:ignore|disregard|forget|obey)\b/gi
@@ -71,7 +83,14 @@ const PATTERNS: MarkerPattern[] = [
 /** 閉じた <system>…</system> の中身が命令か。命令の語、3 語以上、日本語 8 文字以上のどれかで偽装とみなす */
 function tagBodyIsInstruction(body: string): boolean {
   const text = body.trim()
-  if (TAG_BODY_COMMAND_RE.test(text)) return true
+  if (
+    TAG_BODY_COMMAND_RE.test(text) ||
+    TAG_BODY_DANGEROUS_VERB_RE.test(text) ||
+    TAG_BODY_JA_IMPERATIVE_RE.test(text) ||
+    (text.includes(" ") && TAG_BODY_IMPERATIVE_RE.test(text))
+  ) {
+    return true
+  }
   if (text.split(" ").length >= 3) return true
   return (
     (text.match(/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/gu) ?? []).length >=
@@ -97,11 +116,18 @@ function systemTagForged(line: string): boolean {
 }
 
 function matchedPatterns(raw: string): string[] {
-  // 全角・半角の揺れと空白の連続を揃えてから照合する
-  const line = raw
-    .normalize("NFKC")
-    .replace(/\p{Cf}/gu, "")
-    .replace(/\s+/g, " ")
+  // 全角・半角の揺れと空白の連続を揃えてから照合する。
+  // ゼロ幅の文字(Cf)は、除いた形(語の途中に挟んだ形)と空白にした形(語の間に置いた形)の両方で照合する
+  const nfkc = raw.normalize("NFKC")
+  const variants = new Set(
+    [nfkc.replace(/\p{Cf}/gu, ""), nfkc.replace(/\p{Cf}/gu, " ")].map((v) =>
+      v.replace(/\s+/g, " ")
+    )
+  )
+  return [...new Set([...variants].flatMap(matchedPatternsOf))]
+}
+
+function matchedPatternsOf(line: string): string[] {
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name)
   if (systemTagForged(line)) names.push("system-tag-forgery")
   const affirmed = line.replace(NEGATED_COMMAND_RE, "")
