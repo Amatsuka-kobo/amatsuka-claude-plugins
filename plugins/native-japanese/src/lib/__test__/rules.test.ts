@@ -84,7 +84,9 @@ describe("直訳語", () => {
   test("「台帳」と「入口」の助言に、使ってよい場面の注記が付く", () => {
     const advice = (id: string) =>
       literalRules.find((r) => r.id === id)?.advice ?? ""
-    expect(advice("literal:台帳")).toContain("帳簿やデータベースなら、そのまま残す")
+    expect(advice("literal:台帳")).toContain(
+      "帳簿やデータベースなら、そのまま残す"
+    )
     expect(advice("literal:入口")).toContain("「入り口」と書く")
   })
 
