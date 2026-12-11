@@ -391,9 +391,9 @@ function checkGate(input) {
     const outcome = readOutcomes(input.store).get(input.evaluationId);
     if (!outcome)
       return `--human-approved \u306B\u306F Raguel \u306E\u88C1\u5B9A\u306E\u8A18\u9332\u304C\u8981\u308A\u307E\u3059(evaluationId ${input.evaluationId} \u306E\u884C\u304C\u3042\u308A\u307E\u305B\u3093)\u3002record_outcome \u3067\u4EBA\u306E\u88C1\u5B9A\u3092\u8A18\u9332\u3057\u3066\u304F\u3060\u3055\u3044`;
-    const want = row.verdict === "ASK" ? "as-is" : row.verdict === "STOP" ? "false-positive" : null;
-    if (want && outcome.ruling !== want)
-      return `${row.verdict} \u3092 --human-approved \u3067\u901A\u3059\u306B\u306F\u88C1\u5B9A\u306E ruling \u304C ${want} \u3067\u3042\u308B\u3053\u3068\u304C\u8981\u308A\u307E\u3059(\u8A18\u9332: ${outcome.ruling})`;
+    const want = row.verdict === "ASK" ? ["as-is", "false-positive"] : row.verdict === "STOP" ? ["false-positive"] : null;
+    if (want && !want.includes(String(outcome.ruling)))
+      return `${row.verdict} \u3092 --human-approved \u3067\u901A\u3059\u306B\u306F\u88C1\u5B9A\u306E ruling \u304C ${want.join(" \u304B ")} \u3067\u3042\u308B\u3053\u3068\u304C\u8981\u308A\u307E\u3059(\u8A18\u9332: ${outcome.ruling})`;
   }
   const subject = isObject(v.subject) ? v.subject : void 0;
   if (!subject) return `verdict.json \u306B subject \u304C\u3042\u308A\u307E\u305B\u3093: ${row.casePath}`;

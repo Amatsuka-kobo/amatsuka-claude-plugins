@@ -546,14 +546,15 @@ export function checkGate(input: GateInput): string | null {
     const outcome = readOutcomes(input.store).get(input.evaluationId)
     if (!outcome)
       return `--human-approved には Raguel の裁定の記録が要ります(evaluationId ${input.evaluationId} の行がありません)。record_outcome で人の裁定を記録してください`
+    // ASK は「このまま承認」(as-is)か誤検知の裁定(false-positive)、STOP は誤検知の裁定だけで通る
     const want =
       row.verdict === "ASK"
-        ? "as-is"
+        ? ["as-is", "false-positive"]
         : row.verdict === "STOP"
-          ? "false-positive"
+          ? ["false-positive"]
           : null
-    if (want && outcome.ruling !== want)
-      return `${row.verdict} を --human-approved で通すには裁定の ruling が ${want} であることが要ります(記録: ${outcome.ruling})`
+    if (want && !want.includes(String(outcome.ruling)))
+      return `${row.verdict} を --human-approved で通すには裁定の ruling が ${want.join(" か ")} であることが要ります(記録: ${outcome.ruling})`
   }
   const subject = isObject(v.subject) ? v.subject : undefined
   if (!subject) return `verdict.json に subject がありません: ${row.casePath}`
