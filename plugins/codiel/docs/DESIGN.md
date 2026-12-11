@@ -45,7 +45,7 @@
 | テスト仕様書 | run 使い捨てではなく**機能単位の永続資産**。機能更新時に仕様書を更新しテストケースを再生成する |
 | テスト体系 | 仕様書駆動テストは **Playwright 等の E2E** とユニットテストの両方。どちらも `spec.md`・`cases.md` を持ち、test-code フェーズが実装より先に書く(決定 73) |
 | 実装の単位 | frontend / backend / data のドメイン別に分ける |
-| レビューの単位 | frontend / backend / data / infra / doc / security / generic の観点別に分ける |
+| レビューの単位 | application / doc / security / generic の観点別に分ける。application は画面・API・スキーマ・インフラの変更をまとめて見る(1.3) |
 | ドメイン縮退 | ドメイン分割が馴染まないプロジェクトは、ドメインマップを `generic` 1 つに縮退させ、実装とレビューの単位も汎用の 1 つで回す |
 | runId / 再挑戦 | runId は intent フェーズで決めた **slug**(英小文字ケバブケース)。その下に **try 毎のフォルダ**(`try-<n>/`)を切り、同一 run の再挑戦を管理する |
 | record_outcome | **マージ検知を自動化**: codiel コマンド起動時に未確定 run の PR 状態を gh で走査し自動記録。incident のみ人間の明示申告 |
@@ -144,8 +144,8 @@
                ▶ hooks が「pr フェーズであること + test-loop が passed」を state で検証してから許可
    ▼
 [review]       diff(`git diff <base>...<branch>`)の変更パスと内容に当たる観点
-               (frontend/backend/data/infra)+ 毎回選ぶ観点(doc/security)ごとに
-               レビューの単位を作る(並列に進めてよい)。frontend・backend・data・infra のどれにも当たらず、
+               (application)+ 毎回選ぶ観点(doc/security)ごとに
+               レビューの単位を作る(並列に進めてよい)。application に当たらず、
                doc の担当でもない変更パスがあるときだけ generic を足す。intent の原文(`## ASIS` / `## TOBE`)の要望が未達なら
                severity high、持続層の制約に反していても、この diff が誤動作や既存の振る舞いの回帰を起こしていても high とする。所見を統合し、
                github では PR コメントに投稿し(local では投稿しない)、
@@ -693,7 +693,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 | `scripting-tests` | (独自) | test-code フェーズで、`cases.md` から実装より先にテストコード(ユニットと E2E)を書いて実行し、失敗すること(Red)を確かめる規約。既存のテストファイルに書くときは、新しいケースの前に準備コードとヘルパーを整理し、別のコミットにする(§4)。置いたパスを `spec.md` の `tests` に記録する。期待結果が変わらず通ってしまったケースは「cases.md の誤り」として報告し、cases.md 自体は書き換えない。本文の規律:「Red を消すための実装の先取り・期待値の緩和の禁止」「`cases.md`・`spec.md` の本文・プロダクトコードを変更しない」 |
 | `running-regression-tests` | verification-before-completion | 記録された全テスト(`<testsDir>/**/spec.md` の `tests`)とプロジェクトの test コマンドの回帰を確認し、判定(green/red/broken)を出す規約(§5)。テストを書く手順は持たない。NG の修正・broken の人への確認はオーケストレーターが担う。`/codiel:test` の単独実行にも使う。本文の規律:「出力を見ずに合格を主張しない」「broken と NG を混同しない」「単独実行では修正の単位を始めない」 |
 | `fixing-failures` | systematic-debugging | test-loop の NG 修正、fix-loop のレビュー所見修正を担う。根本原因特定→最小修正。**テストコード・`spec.md`・`cases.md` を触る修正の禁止**(所見がテストに向くときは `set-test-edit` の間だけ解除される)。「テストの方が間違っている」と思ったら ASK へ |
-| `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、github では `gh pr review` / `gh pr comment` での投稿(local では投稿しない)。観点(infra を含む)ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
+| `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、github では `gh pr review` / `gh pr comment` での投稿(local では投稿しない)。観点ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
 | `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。対象は critical / high のみ(medium 以下は triage へ) |
 | `syncing-intents` | (独自) | intent-sync フェーズの運転規約。承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、人の確認つきで派生文のセクションへ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「原文のセクションは書き換えない」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
 | `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の一覧提示の形式、ユーザーへの確認の取り方。github: Issue 本文の書式(指摘内容・severity・関連ファイル・元 PR へのリンク・ラベル付け)、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`.github/ISSUE_TEMPLATE/` の form 形式 .yml / markdown 形式 .md や `.github/ISSUE_TEMPLATE.md` を探索し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。local: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「ユーザーの指示なしに起票しない」 |
@@ -718,7 +718,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `filing-followup-issues`(local モードの草案): 草案の `## ASIS`・`## TOBE` に `<!-- codiel:unrecorded -->` だけを置くのは、AI が生成したレビューの所見をユーザーの原文として扱わないためである。この草案で run を始めると、足りないセクションとして聞き取りで埋める。
 - `syncing-intents`(領域を外したとき): `resume` の後に `domains` から外れた領域の失敗の記録を消しても、手元の記録にはまだ `写し先` の行が付いていないので、後の run が写し直せる。
 - `syncing-intents`(`steps/intent-sync/report.md`): 領域ごとの行を1回の追記で書き、`取り込み:` を末尾に置くのは、途中で止まったときに `取り込み:` の有無だけで全行が揃っているかを判定できるようにするためである。
-- `reviewing-diffs`(data 観点): 不可逆な操作と Raguel の `plan/irreversible-ops`・`code/protected-paths` の globs との整合は、2026-12-08 の簡素化で観点ファイルから外した。Raguel のルール層が機械的に検査するためである。観点ファイルは、design.md に根拠と切り戻しの手順があるかを確かめる。
+- `reviewing-diffs`(application 観点の「スキーマとデータ」。1.2 までは data 観点): 不可逆な操作と Raguel の `plan/irreversible-ops`・`code/protected-paths` の globs との整合は、2026-12-08 の簡素化で観点ファイルから外した。Raguel のルール層が機械的に検査するためである。観点ファイルは、design.md に根拠と切り戻しの手順があるかを確かめる。
 - `orchestrating-runs`(active な run の数): 同時に active にできる run を1つに限るのは、hooks の `findActiveRun` が active な run は1つだけという前提で動くためである。
 - `orchestrating-runs`(`skip-phase`): `codiel-state` の `SKIPPABLE` は `discuss`・`design`・`fix-loop` の3フェーズだけを持ち、`discuss` と `design` の `skip-phase` は `state.scale` が `light` のときだけ成功する。
 - `orchestrating-runs`(`stop` の後片付けの順): `waits` が空になってから worktree を削除するのは、委譲が止まる前に、書き込み中の worktree を消さないためである。
@@ -790,7 +790,8 @@ guard-bash hooks の matcher は Bash のみであり、GitHub MCP の書き込�
 `skills/implementing/references/{frontend,data,infra}.md` に置く(backend は行動を変える規律が無いので 2026-12-08 に外した)。`infra` は、IaC・
 Kubernetes のマニフェスト・Dockerfile・CI の定義など、インフラをコードで管理する変更に当てる。
 レビューの観点別の焦点は
-`skills/reviewing-diffs/references/{frontend,backend,data,doc,security,generic,infra}.md` に置く。
+`skills/reviewing-diffs/references/{application,doc,security,generic}.md` に置く。1.3 で frontend・backend・data・infra の4観点を
+application にまとめた(Story #363)。
 
 | 単位の種類 | 主な作業 | 担保する境界 |
 |---|---|---|
