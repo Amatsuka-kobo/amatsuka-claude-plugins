@@ -109,14 +109,21 @@ function programName(arg: string): string {
  * 外部入力が引数として渡るだけの呼び出しか。次をすべて満たすときだけ true にする。
  * 呼び出しが同じ行で閉じる・第 2 引数が配列リテラル・第 1 引数が連結でもシェルでもない・
  * 配列にシェルの実行フラグが無い・第 3 引数が無いか、`shell` の語と展開を含まないオブジェクトリテラル。
- * ponytail: 複数行の呼び出しは読まず、除外しない側に倒す。要るなら複数行を連結して読む
+ * 複数行の呼び出しは、呼び出し側が閉じ括弧までの行を連結して渡す
  */
 function isArgvOnlyCall(call: CallText): boolean {
   const { args } = call
   if (!call.closed || args.length < 2 || args.length > 3) return false
   const [first, argv, opts] = args.map((a) => a.trim())
   const program = programName(first)
-  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program)) return false
+  // ssh の引数はリモートのシェルで実行されるので、外部入力の埋め込みは除外しない
+  if (
+    EXTERNAL_INPUT_RE.test(first) ||
+    SHELL_PROGRAMS.has(program) ||
+    program === "ssh"
+  ) {
+    return false
+  }
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false
   // 引数にシェルの名前があれば、プログラムによらずシェルを起動し得る(docker exec … sh -c など)
   // 安全なプログラム(git・grep など)の引数の "sh"・"cmd" は、パスや検索語のことが多いので見ない
@@ -139,7 +146,15 @@ function isArgvOnlyCall(call: CallText): boolean {
 /** 外部入力を連結した可能性のある引数(テンプレートの埋め込みか、変数との + 連結) */
 const EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/
 
-function childProcessCall(line: string, names: Set<string>): boolean {
+/** 開き括弧と閉じ括弧が別の行にある呼び出しを読むために連結する、最大の行数 */
+const MAX_CALL_LINES = 10
+
+function childProcessCall(
+  lines: string[],
+  index: number,
+  names: Set<string>
+): boolean {
+  const line = lines[index]
   for (const m of line.matchAll(CALL_RE)) {
     const receiver = m[1]
     if (receiver === undefined) {
@@ -148,7 +163,15 @@ function childProcessCall(line: string, names: Set<string>): boolean {
     } else if (!names.has(receiver)) {
       continue
     }
-    const call = readCall(line, (m.index ?? 0) + m[0].length - 1)
+    const open = (m.index ?? 0) + m[0].length - 1
+    let call = readCall(line, open)
+    if (!call.closed) {
+      // 先頭の行の接頭辞は変わらないので、同じ位置から連結した文字列を読み直す
+      call = readCall(
+        lines.slice(index, index + MAX_CALL_LINES).join(" "),
+        open
+      )
+    }
     if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue
     if (EXTERNAL_INPUT_RE.test(call.text)) return true
   }
@@ -184,8 +207,8 @@ function scanFile(file: DetailedDiffFile): Hit[] {
     if (name) names.add(name)
   }
   const hits = scanLines(file, LINE_CHECKS)
-  file.additions.forEach((line, index) => {
-    if (childProcessCall(line, names)) {
+  file.additions.forEach((_, index) => {
+    if (childProcessCall(file.additions, index, names)) {
       hits.push({
         index,
         message:

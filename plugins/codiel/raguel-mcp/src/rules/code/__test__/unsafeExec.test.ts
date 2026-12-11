@@ -139,3 +139,41 @@ describe("安全なプログラムの普通の引数と、-C をディレクト�
     expect(check("src/a.ts", [line])).toHaveLength(1)
   })
 })
+
+describe("ssh と複数行の呼び出し(#385)", () => {
+  it.each([
+    `spawn("ssh", [host, \`\${cmd}\`])`,
+    `execFileSync("ssh", ["host", "ls " + dir])`,
+    `exec(\`ssh host "\${cmd}"\`)`
+  ])("%s は ask になる", (line) => {
+    expect(check("src/a.ts", [line])).toHaveLength(1)
+  })
+
+  it("開き括弧と補間が別の行にある呼び出しは ask になる", () => {
+    expect(
+      check("src/a.ts", ["execSync(", "  `git log ${ref}`", ")"])
+    ).toHaveLength(1)
+    expect(
+      check("src/a.ts", ["execSync(", '  "git log " +', "  ref", ")"])
+    ).toHaveLength(1)
+  })
+
+  it("複数行でも配列の引数だけの呼び出しは出ない", () => {
+    expect(
+      check("src/a.ts", [
+        "execFileSync(",
+        '  "git",',
+        '  ["log", `${ref}`]',
+        ")"
+      ])
+    ).toEqual([])
+    expect(
+      check("src/a.ts", ['spawn("node", [', "  script,", "  `${arg}`", "])"])
+    ).toEqual([])
+  })
+
+  it("閉じ括弧が10行より先にある呼び出しの補間は読まない", () => {
+    const lines = ["execSync(", ...Array(10).fill("  x,"), "  `${a}`", ")"]
+    expect(check("src/a.ts", lines)).toEqual([])
+  })
+})
