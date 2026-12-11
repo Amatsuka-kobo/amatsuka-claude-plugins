@@ -98,9 +98,10 @@ const KNOWN_PATTERNS: KnownPattern[] = [
   { name: "private-key-block", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: "jwt",
-    // 語の途中から始めない。`eyJ` が並ぶ長い 1 語で、各位置から末尾まで読んで二乗の時間になる
+    // 語の先頭からだけ読み、ピリオド区切りの 3 部分を取る。`eyJ` の位置は 1 つ目の部分の中で探す
+    // (語の途中から始まる JWT を拾いつつ、各位置から末尾まで読む二乗の時間を避ける)
     regex:
-      /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
+      /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
   },
   // webhook の URL は URL 自体が秘密だが、形だけの根拠なので ask
   {
@@ -168,6 +169,8 @@ function isHighEntropyPart(part: string): boolean {
 function isAwsSecretShape(word: string): boolean {
   return (
     /^[A-Za-z0-9/+]{40}$/.test(word) &&
+    // `/` が 4 個以上ならパス(`Packages/Core/Utils/Format2/StringHelper`)
+    word.split("/").length <= 4 &&
     /[A-Z]/.test(word) &&
     /[a-z]/.test(word) &&
     /[0-9]/.test(word) &&
@@ -238,19 +241,27 @@ const VALUE_POS_RES = [
 /** 引用符で囲んだ 20 文字以上の文字列リテラル */
 const LITERAL_RE = /["'`]([A-Za-z0-9+/=_-]{20,})["'`]/g
 
+/** ハッシュを表すキーの名前の末尾。`Hash` は camelCase だけ(`dash` などを拾わない) */
+const HASH_KEY_RE =
+  /(?:[-_.](?:hash|checksum|digest|integrity)|checksum|digest|integrity)$/i
+const CAMEL_HASH_KEY_RE = /[a-z0-9]Hash$/
+/** 名前が秘密情報を指すなら、末尾が hash でも外さない(`secret-hash`・`api_key_digest`) */
+const SECRET_KEY_RE = /secret|token|api[-_]?key|private|credential/i
+
 /**
- * 値の直前のキーの名前が、ハッシュ・チェックサムを表すか。`better-agentics-hash: eyJ...` のように、
- * ハッシュ値は乱数に近く高エントロピーになるが、秘密情報ではない。
+ * 値を直接持つキー(`key: value`・`key = "value"`)の名前が、ハッシュ・チェックサムを表すか。
+ * `better-agentics-hash: eyJ...` のように、ハッシュ値は乱数に近く高エントロピーになるが、秘密情報ではない。
  * 値でなく名前で絞る。base64 の JSON(`eyJ`)の全体を外すと、本物の鍵が漏れる(設計書 §6.4.2)。
+ * 区切り(`=`・`:`・`:=`・`=>`)の直前の名前だけを見る。フラグの形や、直前に語があるだけの値は外さない。
  * 後ろの 64 文字だけを見る(行の長さに比例して何度も走査しない)
  */
 function followsHashKey(line: string, valueStart: number): boolean {
   const before = line.slice(Math.max(0, valueStart - 64), valueStart)
-  return (
-    /(?:[-_]hash|checksum|digest|integrity)["']?\s*(?:(?:=>|:=|[=:])\s*)?\\?["'`]?$/i.test(
-      before
-    ) || /[a-z0-9]Hash["']?\s*(?:(?:=>|:=|[=:])\s*)?\\?["'`]?$/.test(before)
-  )
+  const key = /([A-Za-z0-9_.-]+)["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?$/.exec(
+    before
+  )?.[1]
+  if (!key || SECRET_KEY_RE.test(key)) return false
+  return HASH_KEY_RE.test(key) || CAMEL_HASH_KEY_RE.test(key)
 }
 
 /** 高エントロピーの候補の語。valueOnly なら値の位置と文字列リテラルだけ、でなければ行の全体(伏せ字用) */
@@ -269,13 +280,13 @@ function* entropyWords(line: string, valueOnly: boolean) {
         /^["'`]?(?:\(|;|$)/.test(line.slice(at + m[1].length))
       )
         continue
-      if (followsHashKey(line, m.index)) continue
+      if (followsHashKey(line, at)) continue
       yield { text: m[1], at }
     }
   }
   // 値は開きの引用符の直後から始まる
   for (const m of line.matchAll(LITERAL_RE)) {
-    if (followsHashKey(line, m.index)) continue
+    if (followsHashKey(line, m.index + 1)) continue
     yield { text: m[1], at: m.index + 1 }
   }
 }
@@ -290,10 +301,17 @@ function findSecretTokens(line: string, valueOnly = false): SecretToken[] {
     for (const m of line.matchAll(regex)) {
       const end = m.index + m[0].length
       // 名前つきの AWS のシークレットアクセスキーは、値の部分だけをトークンにする
-      const start =
+      let start =
         name === "aws-secret-access-key" && m.groups?.v
           ? end - m.groups.v.length
           : m.index
+      if (name === "jwt") {
+        // 1 つ目の部分の `eyJ` から後ろに 10 文字以上あるときだけ JWT
+        const eyj = m[0].indexOf("eyJ")
+        const first = m[0].indexOf(".")
+        if (eyj < 0 || first - eyj < 13) continue
+        start = m.index + eyj
+      }
       tokens.push({
         name,
         start,

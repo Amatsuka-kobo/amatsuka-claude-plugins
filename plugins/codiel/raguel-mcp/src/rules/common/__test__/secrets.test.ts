@@ -642,3 +642,51 @@ describe("maskSecrets は長い 1 語の行でも線形の時間(#384)", () => {
     expect(masked).toHaveLength(line.length)
   })
 })
+
+describe("語の途中から始まる JWT も stop(#384 のレビュー)", () => {
+  const jwt = `${"ey"}${"JhbGciOiJIUzI1NiJ9"}.${"eyJzdWIiOiIxMjM0NTY3ODkwIn0"}.${"dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"}`
+  it.each([
+    `Authorization=Bearer%20${jwt}`,
+    `"Bearer\\n${jwt}"`,
+    `access_token_${jwt}`,
+    `file-${jwt}.json`,
+    `abc${jwt}`,
+    jwt
+  ])("%s", (line) => {
+    const findings = check(line)
+    expect(findings.some((f) => f.message.includes("jwt"))).toBe(true)
+    expect(findings.find((f) => f.message.includes("jwt"))?.severity).toBe(
+      "stop"
+    )
+  })
+})
+
+describe("ハッシュ名の除外は値を直接持つキーの名前で判定する(#384 のレビュー)", () => {
+  const hash = Buffer.from(
+    JSON.stringify({
+      description: "5aab01a4e76e602c",
+      preamble: "0dfca067d526ad2f"
+    })
+  ).toString("base64")
+  it.each([
+    `secret-hash: ${hash}`,
+    `api_key_digest=${hash}`,
+    `SECRET_KEY_HASH=${hash}`,
+    `client_secret_digest: ${hash}`,
+    `access_token_hash: ${hash}`,
+    `run --x-hash=1 --token ${hash}`,
+    `file-hash: x, --password ${hash}`
+  ])("%s は測る", (line) => {
+    expect(check(line).length).toBeGreaterThan(0)
+  })
+
+  it("passwordHash は外す", () => {
+    expect(check(`passwordHash: ${hash}`)).toEqual([])
+  })
+})
+
+describe("AWS のシークレットアクセスキーの形は、/ が 4 個以上ならパス(#384 のレビュー)", () => {
+  it("パスは出さない", () => {
+    expect(check("dir: Packages/Core/Utils/Format2/StringHelper")).toEqual([])
+  })
+})

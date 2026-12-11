@@ -41302,8 +41302,9 @@ var KNOWN_PATTERNS = [
   { name: "private-key-block", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: "jwt",
-    // 語の途中から始めない。`eyJ` が並ぶ長い 1 語で、各位置から末尾まで読んで二乗の時間になる
-    regex: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
+    // 語の先頭からだけ読み、ピリオド区切りの 3 部分を取る。`eyJ` の位置は 1 つ目の部分の中で探す
+    // (語の途中から始まる JWT を拾いつつ、各位置から末尾まで読む二乗の時間を避ける)
+    regex: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
   },
   // webhook の URL は URL 自体が秘密だが、形だけの根拠なので ask
   {
@@ -41348,7 +41349,8 @@ function isHighEntropyPart(part) {
   return shannonEntropy(part) > ENTROPY_THRESHOLD;
 }
 function isAwsSecretShape(word) {
-  return /^[A-Za-z0-9/+]{40}$/.test(word) && /[A-Z]/.test(word) && /[a-z]/.test(word) && /[0-9]/.test(word) && shannonEntropy(word) > ENTROPY_THRESHOLD;
+  return /^[A-Za-z0-9/+]{40}$/.test(word) && // `/` が 4 個以上ならパス(`Packages/Core/Utils/Format2/StringHelper`)
+  word.split("/").length <= 4 && /[A-Z]/.test(word) && /[a-z]/.test(word) && /[0-9]/.test(word) && shannonEntropy(word) > ENTROPY_THRESHOLD;
 }
 function sameHostname(line, start, end, host) {
   const url2 = line.slice(start, end) + (/^[^\s'"]*/.exec(line.slice(end))?.[0] ?? "");
@@ -41381,11 +41383,16 @@ var VALUE_POS_RES = [
   /(?:^|\s)-{1,2}(?:token|password|passwd|secret|api[-_]?key|p)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/g
 ];
 var LITERAL_RE = /["'`]([A-Za-z0-9+/=_-]{20,})["'`]/g;
+var HASH_KEY_RE = /(?:[-_.](?:hash|checksum|digest|integrity)|checksum|digest|integrity)$/i;
+var CAMEL_HASH_KEY_RE = /[a-z0-9]Hash$/;
+var SECRET_KEY_RE = /secret|token|api[-_]?key|private|credential/i;
 function followsHashKey(line, valueStart) {
   const before = line.slice(Math.max(0, valueStart - 64), valueStart);
-  return /(?:[-_]hash|checksum|digest|integrity)["']?\s*(?:(?:=>|:=|[=:])\s*)?\\?["'`]?$/i.test(
+  const key = /([A-Za-z0-9_.-]+)["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?$/.exec(
     before
-  ) || /[a-z0-9]Hash["']?\s*(?:(?:=>|:=|[=:])\s*)?\\?["'`]?$/.test(before);
+  )?.[1];
+  if (!key || SECRET_KEY_RE.test(key)) return false;
+  return HASH_KEY_RE.test(key) || CAMEL_HASH_KEY_RE.test(key);
 }
 function* entropyWords(line, valueOnly) {
   if (!valueOnly) {
@@ -41400,12 +41407,12 @@ function* entropyWords(line, valueOnly) {
         /^[A-Za-z][A-Za-z_]*[0-9]*(?:\.[A-Za-z_]+[0-9]*)*$/.test(m[1]) && /^["'`]?(?:\(|;|$)/.test(line.slice(at + m[1].length))
       )
         continue;
-      if (followsHashKey(line, m.index)) continue;
+      if (followsHashKey(line, at)) continue;
       yield { text: m[1], at };
     }
   }
   for (const m of line.matchAll(LITERAL_RE)) {
-    if (followsHashKey(line, m.index)) continue;
+    if (followsHashKey(line, m.index + 1)) continue;
     yield { text: m[1], at: m.index + 1 };
   }
 }
@@ -41414,7 +41421,13 @@ function findSecretTokens(line, valueOnly = false) {
   for (const { name, regex } of KNOWN_PATTERNS) {
     for (const m of line.matchAll(regex)) {
       const end = m.index + m[0].length;
-      const start = name === "aws-secret-access-key" && m.groups?.v ? end - m.groups.v.length : m.index;
+      let start = name === "aws-secret-access-key" && m.groups?.v ? end - m.groups.v.length : m.index;
+      if (name === "jwt") {
+        const eyj = m[0].indexOf("eyJ");
+        const first = m[0].indexOf(".");
+        if (eyj < 0 || first - eyj < 13) continue;
+        start = m.index + eyj;
+      }
       tokens.push({
         name,
         start,
