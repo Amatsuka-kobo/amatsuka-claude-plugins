@@ -8,7 +8,7 @@
 
 import fs from "node:fs"
 import path from "node:path"
-import { findingFingerprints } from "../core/fingerprint.js"
+import { findingFingerprints, legacyFingerprints } from "../core/fingerprint.js"
 import { log } from "../core/log.js"
 import type { AskFindingRecord, Finding } from "../core/types.js"
 
@@ -121,7 +121,12 @@ export function applySuppressions(
     // 集約した所見は抜粋を先頭の数か所に切るので、件数が指紋の数より多いと、
     // 指紋の無い残りの箇所(後から足した違反)まで下げてしまう
     if ((f.evidence?.lines?.length ?? 1) > fps.length) return f
-    if (!fps.every((fp) => suppressed.has(fp))) return f
+    // 指紋の作り方を行の全文に変える前の記録(抜粋から作った指紋)も、1 件だけの所見なら照合する
+    const legacy = fps.length === 1 ? legacyFingerprints(f) : []
+    const matched =
+      fps.every((fp) => suppressed.has(fp)) ||
+      (legacy.length === 1 && suppressed.has(legacy[0]))
+    if (!matched) return f
     count++
     return {
       ...f,

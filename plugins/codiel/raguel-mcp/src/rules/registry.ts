@@ -10,6 +10,7 @@
  */
 
 import { classifyPath } from "../config/paths.js"
+import { attachFingerprints } from "../core/fingerprint.js"
 import { log } from "../core/log.js"
 import type {
   Artifact,
@@ -245,13 +246,15 @@ export function aggregateFindings(findings: Finding[]): Finding[] {
     const lines = group
       .map((f) => f.evidence?.line)
       .filter((l): l is number => l !== undefined)
+    const fingerprints = group.flatMap((f) => f.evidence?.fingerprints ?? [])
     return {
       ...first,
       message: `${first.message}(同じルールとファイルで ${group.length} 件。抜粋は最初の ${excerpts.length} か所)`,
       evidence: {
         ...first.evidence,
         ...(excerpts.length > 0 ? { excerpt: excerpts.join("\n…\n") } : {}),
-        ...(lines.length > 0 ? { lines } : {})
+        ...(lines.length > 0 ? { lines } : {}),
+        ...(fingerprints.length === group.length ? { fingerprints } : {})
       }
     }
   })
@@ -309,5 +312,10 @@ export function runRules(artifact: Artifact, ctx: RuleContext): Finding[] {
     }
   }
 
-  return capFindings(aggregateFindings(findings))
+  // 集約の前に、所見ごとに行の全文から指紋を付ける(集約した所見の抜粋は先頭の数か所だけのため)
+  return capFindings(
+    aggregateFindings(
+      attachFingerprints(findings, artifact.content.split("\n"))
+    )
+  )
 }

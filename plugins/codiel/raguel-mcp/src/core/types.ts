@@ -49,6 +49,12 @@ export interface Finding {
      * 割り出せない長い値(既知の形と高エントロピー)のハッシュだけを入れる
      */
     key?: string
+    /**
+     * 所見の全件の指紋(core/fingerprint.ts)。ルール層(rules/registry.ts)が集約の前の所見ごとに
+     * 作り、集約した所見はまとめた全件の指紋を持つ。抜粋は先頭の数か所に切るので、抜粋から
+     * 作り直すと窓の外の箇所が抜ける
+     */
+    fingerprints?: string[]
   }
 }
 
