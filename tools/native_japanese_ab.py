@@ -248,7 +248,7 @@ def run(args):
     # 採取の後で止まらないように、型と目安が指す題材の id を先に確かめる
     for item in patterns:
         if [i for i in scope_ids(item) if i not in prompt_ids]:
-            sys.exit(f"型 {item['id']} の prompts か exclude に、台帳の題材に無い id がある")
+            sys.exit(f"型 {item['id']} の prompts か exclude に、題材の一覧に無い id がある")
     if args.targets:
         check_targets(json.loads(Path(args.targets).read_text()), patterns, prompt_ids)
     if out.exists() and not out.is_dir():
@@ -259,7 +259,7 @@ def run(args):
         "models": models,
         "runs": args.runs,
     }
-    # 題材の fixture は、台帳の隣の fixtures/<名前>/ を作業ディレクトリに複製して使う
+    # 題材の fixture は、一覧の隣の fixtures/<名前>/ を作業ディレクトリに複製して使う
     fixtures = {item["id"]: item["fixture"] for item in prompts if "fixture" in item}
     check_ids([{"id": name} for name in set(fixtures.values())], "fixture")
     source = Path(args.prompts).resolve().parent / "fixtures"
@@ -295,7 +295,7 @@ def run(args):
         (out / "cwd").mkdir()
         for name in set(fixtures.values()):
             shutil.copytree(source / name, out / "fixtures" / name)
-            # 台帳では CLAUDE.md.fixture のように置き、リポジトリを開いたセッションが指示書として読まないようにする
+            # 一覧では CLAUDE.md.fixture のように置き、リポジトリを開いたセッションが指示書として読まないようにする
             for path in list((out / "fixtures" / name).rglob("*.fixture")):
                 if path.with_suffix("").exists():
                     sys.exit(f"fixture に同じ名前のファイルがある: {path.with_suffix('').name} と {path.name}")
@@ -686,14 +686,14 @@ def self_check():
     assert goal(pending) == "未定" and verdict(pending, 1, 2) == "目安が未定"
     check_targets([pending], [], [])
     assert labels({"bare": True}) == ["bare", "before", "after"] and labels({}) == ["before", "after"]
-    ledger = Path(__file__).resolve().parent.parent / ".agents/skills/native-japanese-ab/assets"
-    types = {item["id"]: item for item in json.loads((ledger / "patterns.json").read_text())}
+    assets = Path(__file__).resolve().parent.parent / ".agents/skills/native-japanese-ab/assets"
+    types = {item["id"]: item for item in json.loads((assets / "patterns.json").read_text())}
     check_patterns(list(types.values()))
-    ledger_prompts = json.loads((ledger / "prompts.json").read_text())
-    prompt_ids = check_ids(ledger_prompts, "題材")
-    for item in ledger_prompts:
-        assert "fixture" not in item or (ledger / "fixtures" / item["fixture"]).is_dir(), item["id"]
-    check_targets(json.loads((ledger / "targets.json").read_text()), list(types.values()), prompt_ids)
+    listed_prompts = json.loads((assets / "prompts.json").read_text())
+    prompt_ids = check_ids(listed_prompts, "題材")
+    for item in listed_prompts:
+        assert "fixture" not in item or (assets / "fixtures" / item["fixture"]).is_dir(), item["id"]
+    check_targets(json.loads((assets / "targets.json").read_text()), list(types.values()), prompt_ids)
     for bad in (
         {"metric": "share", "patterns": ["kakko-no-bun"]}, {"metric": "ratio", "patterns": ["keitai"]},
         {"metric": "in_range", "patterns": ["keitai"]}, {"metric": "skill", "prompts": ["p07-article"]},
