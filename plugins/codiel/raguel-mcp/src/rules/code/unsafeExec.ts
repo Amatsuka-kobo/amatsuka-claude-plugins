@@ -117,7 +117,8 @@ function programName(arg: string): string {
 /**
  * 外部入力が引数として渡るだけの呼び出しか。次をすべて満たすときだけ true にする。
  * 呼び出しが同じ行で閉じる・第 2 引数が配列リテラル・第 1 引数が連結でもシェルでもない・
- * 配列にシェルの実行フラグが無い・第 3 引数以降が、`shell` の語と展開を含まないオブジェクトリテラルとコールバックだけ。
+ * 配列にシェルの実行フラグが無い・第 3 引数以降が、コールバックと、(呼び出しが閉じているときだけ)
+ * `shell` の語と展開を含まないオブジェクトリテラルだけ。`shell` の語は、そのオブジェクトリテラルの中だけで見る。
  * 複数行の呼び出しは、呼び出し側が閉じ括弧までの行を連結して渡す
  */
 function isArgvOnlyCall(call: CallText): boolean {
@@ -128,16 +129,16 @@ function isArgvOnlyCall(call: CallText): boolean {
   const [first, argv] = args.map((a) => a.trim())
   const rest = args.slice(2).map((a) => a.trim())
   const program = programName(first)
-  // ssh の引数はリモートのシェルで実行されるので、外部入力の埋め込みは除外しない
+  // ssh の引数はリモートのシェルで実行されるので、外部入力の埋め込みは除外しない。
+  // sudo ssh …・sshpass -p pw ssh … のように、配列の中にある ssh も同じ
   if (
     EXTERNAL_INPUT_RE.test(first) ||
     SHELL_PROGRAMS.has(program) ||
-    program === "ssh"
+    SSH_NAME_RE.test(first) ||
+    SSH_NAME_RE.test(argv)
   ) {
     return false
   }
-  // sudo ssh …・sshpass -p pw ssh … のように、配列の中にある ssh も同じ
-  if (/["'`](?:[^"'`]*\/)?ssh["'`]/.test(argv)) return false
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false
   // 引数にシェルの名前があれば、プログラムによらずシェルを起動し得る(docker exec … sh -c など)
   // 安全なプログラム(git・grep など)の引数の "sh"・"cmd" は、パスや検索語のことが多いので見ない
@@ -148,12 +149,18 @@ function isArgvOnlyCall(call: CallText): boolean {
       : EXEC_FLAG_RE
     if (flags.test(argv)) return false
   }
-  // 第 3 引数以降は、オプションのオブジェクトリテラルとコールバック(本文は読まない)だけを許す
+  // 第 3 引数以降は、コールバック(本文は読まない)と、閉じた呼び出しではオプションのオブジェクトリテラルだけを許す。
+  // 閉じない呼び出しのオブジェクトは、後ろに shell: true が続くかもしれないので受け入れない
   let objects = 0
   let callbacks = 0
   for (const a of rest) {
     if (CALLBACK_ARG_RE.test(a)) callbacks++
-    else if (a.startsWith("{") && a.endsWith("}") && !a.includes("...")) {
+    else if (
+      call.closed &&
+      a.startsWith("{") &&
+      a.endsWith("}") &&
+      !a.includes("...")
+    ) {
       if (/\bshell\b/.test(a)) return false
       objects++
     } else return false
@@ -163,7 +170,10 @@ function isArgvOnlyCall(call: CallText): boolean {
 
 /** 引数の全体がコールバック(アロー関数・関数式)のとき。本文は外部入力の連結を見ない。引用符で始まる引数は当たらない */
 const CALLBACK_ARG_RE =
-  /^\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>|^\s*(?:async\s+)?function\b/
+  /^\s*(?:async\s*)?(?:\((?:[^()]|\([^()]*\))*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]*)?=>|^\s*(?:async\s+)?function\b/
+
+/** 文字列リテラルの ssh(パス付き・`.exe`・大文字小文字を含む)。ディレクトリの `/etc/ssh` も当たるが、外部入力があるときだけ数える */
+const SSH_NAME_RE = /["'`](?:[^"'`]*[\\/])?ssh(?:\.exe)?["'`]/i
 
 /** 外部入力を連結した可能性のある引数(テンプレートの埋め込みか、変数との + 連結) */
 const EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/

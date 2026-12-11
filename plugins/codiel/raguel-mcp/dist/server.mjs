@@ -42566,10 +42566,9 @@ function isArgvOnlyCall(call) {
   const [first, argv] = args.map((a) => a.trim());
   const rest = args.slice(2).map((a) => a.trim());
   const program = programName(first);
-  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program) || program === "ssh") {
+  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program) || SSH_NAME_RE.test(first) || SSH_NAME_RE.test(argv)) {
     return false;
   }
-  if (/["'`](?:[^"'`]*\/)?ssh["'`]/.test(argv)) return false;
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false;
   if (!SAFE_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) return false;
   if (!SAFE_PROGRAMS.has(program)) {
@@ -42580,14 +42579,15 @@ function isArgvOnlyCall(call) {
   let callbacks = 0;
   for (const a of rest) {
     if (CALLBACK_ARG_RE.test(a)) callbacks++;
-    else if (a.startsWith("{") && a.endsWith("}") && !a.includes("...")) {
+    else if (call.closed && a.startsWith("{") && a.endsWith("}") && !a.includes("...")) {
       if (/\bshell\b/.test(a)) return false;
       objects++;
     } else return false;
   }
   return objects <= 1 && callbacks <= 1;
 }
-var CALLBACK_ARG_RE = /^\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>|^\s*(?:async\s+)?function\b/;
+var CALLBACK_ARG_RE = /^\s*(?:async\s*)?(?:\((?:[^()]|\([^()]*\))*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]*)?=>|^\s*(?:async\s+)?function\b/;
+var SSH_NAME_RE = /["'`](?:[^"'`]*[\\/])?ssh(?:\.exe)?["'`]/i;
 var EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/;
 var MAX_CALL_LINES = 10;
 function joinAdjacent(file2, index) {

@@ -264,3 +264,33 @@ describe("コールバックの判定・コメント・長い呼び出し(#389 �
     ).toEqual([])
   })
 })
+
+describe("閉じない呼び出し・型付きコールバック・ssh の名前(#389 の3回目のレビュー)", () => {
+  it("11 行目に shell: true がある呼び出しは ask になる", () => {
+    const lines = [
+      'spawn("ls", [`${x}`], {',
+      ...Array(8).fill("  a: 1,"),
+      "  env: { A: 1 }",
+      ", shell: true })"
+    ]
+    expect(check("src/a.ts", lines)).toHaveLength(1)
+  })
+
+  it.each([
+    'spawn("ls", [`${x}`], { env: { A: 1 }',
+    `spawn("ssh.exe", [h, \`\${c}\`])`,
+    `spawn("C:\\\\bin\\\\ssh.exe", [h, \`\${c}\`])`,
+    `spawn("SSH", [h, \`\${c}\`])`,
+    `spawn("sudo", ["SSH.EXE", h, \`\${c}\`])`
+  ])("%s は ask になる", (line) => {
+    expect(check("src/a.ts", [line])).toHaveLength(1)
+  })
+
+  it.each([
+    'exec("ls", (err): void => { log(`${x}`) })',
+    'exec("ls", (e = f()) => { log(`${x}`) })',
+    'execFile("git", ["log", `${n}`], (err): void => {'
+  ])("%s は出ない", (line) => {
+    expect(check("src/a.ts", [line])).toEqual([])
+  })
+})
