@@ -8,7 +8,7 @@
 
 1. 所見(`ruleId`・`severity`・`message`)と `decisionPoint`・`reasons`・`casePath` から、何がどこで懸念されたかを要約する。
 2. `node <plugin-root>/scripts/codiel-state.mjs mark-ask <phase> --slug <slug> --kind raguel --evaluation-id <evaluationId>` で run を `awaiting_human` にする。
-3. AskUserQuestion で人の裁定を聞く。質問文自体に懸念の要約と `decisionPoint` を含め(応答本文だけに置いて質問文を省かず、`message` や `evidence` の全文は質問文に入れない)、選択肢は「修正して再提出」「このまま承認」「中止」とする。オーケストレーターは自分で裁定を選ばない。
+3. AskUserQuestion で人の裁定を聞く。質問文自体に懸念の要約と `decisionPoint` を含め(応答本文だけに置いて質問文を省かず、`message` や `evidence` の全文は質問文に入れない)、選択肢は「修正して再提出」「このまま承認」「誤検知として続ける」「中止」とする。オーケストレーターは自分で裁定を選ばない。
 4. 「中止」が選ばれたら、`orchestrating-runs` §2.4(`stop-cleanup.md`)に従って片付けてから `node <plugin-root>/scripts/codiel-state.mjs stop --slug <slug> --reason ask-aborted` で止める(失敗の記録は書かず、`raguel-stop` も使わない)。
 
 ### 裁定 A: 修正して再提出
@@ -20,9 +20,17 @@
 
 ### 裁定 B: このまま承認(as-is)
 
-成果物を修正せず進める裁定であり、再 evaluate は呼ばない。`--human-approved` を付けてよいのはこの裁定 B(`ruling: "as-is"`)と STOP の誤検知裁定(`ruling: "false-positive"`)で `record_outcome` を記録済みの実在する `evaluationId` に限る。
+成果物を修正せず進める裁定であり、再 evaluate は呼ばない。`--human-approved` を付けてよいのは、この裁定 B(`ruling: "as-is"`)か、ASK・STOP の誤検知の裁定(`ruling: "false-positive"`)で `record_outcome` を記録済みの、実在する `evaluationId` に限る。
 
 1. `mcp__plugin_codiel_raguel__record_outcome`(`outcome: "approved"`、`ruling: "as-is"`、`evaluationId`: ASK の evaluationId)を記録する。接続断・タイムアウト時は1回だけ再試行し、それでも失敗したら `pass-gate` に進まず人に示して指示を待つ。
+2. `node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>` で `in_progress` に戻す。
+3. `node <plugin-root>/scripts/codiel-state.mjs pass-gate <phase> --slug <slug> --evaluation-id <ASK の evaluationId> --verdict ASK --human-approved` でゲートを通す。
+
+### 裁定 C: 誤検知として続ける(false-positive)
+
+所見が誤検知だったとして成果物を修正せず進める裁定であり、再 evaluate は呼ばない。裁定した所見は、以後このプロジェクトの評価で info に下がる。
+
+1. `mcp__plugin_codiel_raguel__record_outcome`(`outcome: "approved"`、`ruling: "false-positive"`、`evaluationId`: ASK の evaluationId、`notes`: 誤検知と裁定した所見と理由)を記録する。接続断・タイムアウト時は1回だけ再試行し、それでも失敗したら `pass-gate` に進まず人に示して指示を待つ。
 2. `node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>` で `in_progress` に戻す。
 3. `node <plugin-root>/scripts/codiel-state.mjs pass-gate <phase> --slug <slug> --evaluation-id <ASK の evaluationId> --verdict ASK --human-approved` でゲートを通す。
 
