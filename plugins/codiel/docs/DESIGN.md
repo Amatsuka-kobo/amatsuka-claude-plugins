@@ -358,6 +358,11 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   前の回のタスクレビューの結果を渡しても通らない。
 - test-loop の要素はタスクレビューを持たないので、`merged` へ進むときに `--review` を求めない。
 - 渡されたパスは state に記録しない。
+- サブの中の単位(`--sub`)は、ファイルを求めない。`running` → `reviewing` で `--summary` を、
+  `reviewing` → `merged` と `reviewing` → `running` で `--review-summary` を求め、単位の
+  `summary`・`reviewSummary` に残す。test-loop の単位は `--review-summary` を持たない。
+  `--report`・`--review` と、その遷移が受けない要約のフラグは拒否する。Workflow の中の
+  エージェントは、`report` で始まる名前の `.md` を Write で書けない。
 
 入れた理由は、オーケストレーターが自分で作業した run で、報告とタスクレビューが省かれたことで
 ある。標準の規模の run を数えると、Sonnet の 10 本のうち 4 本が、test-code と implement の
