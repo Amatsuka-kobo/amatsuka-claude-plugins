@@ -93,7 +93,19 @@ test("pass-gate 検査 6: --human-approved が無ければ PROCEED の評価だ�
   expect(r.err).toMatch(/verdict が PROCEED ではありません: ASK/)
 })
 
-test("pass-gate 検査 7: --human-approved には裁定の記録が要り、ASK は as-is、STOP は false-positive だけを受ける", () => {
+test("pass-gate 検査 7: ASK は誤検知の裁定(false-positive)でも --human-approved で通る", () => {
+  const root = gateRun()
+  recordEvaluation(root, "demo", "intent", "ASK", "ev-ask-fp")
+  recordRuling(root, "demo", "intent", "ev-ask-fp", "false-positive")
+  const r = run(root, [
+    ...gateArgs("intent", "ev-ask-fp", "ASK"),
+    "--human-approved"
+  ])
+  expect(r.code).toBe(0)
+  expect(r.out.state.phases.intent.humanApproved).toBe(true)
+})
+
+test("pass-gate 検査 7: --human-approved には裁定の記録が要り、ASK は as-is か false-positive、STOP は false-positive だけを受ける", () => {
   const root = gateRun()
   recordEvaluation(root, "demo", "intent", "ASK", "ev-ask")
   const approve = (id: string, verdict: string) =>
@@ -104,7 +116,9 @@ test("pass-gate 検査 7: --human-approved には裁定の記録が要り、ASK 
   recordRuling(root, "demo", "intent", "ev-ask", "revise", "rejected")
   r = approve("ev-ask", "ASK")
   expect(r.code).toBe(1)
-  expect(r.err).toMatch(/ruling が as-is であることが要ります\(記録: revise\)/)
+  expect(r.err).toMatch(
+    /ruling が as-is か false-positive であることが要ります\(記録: revise\)/
+  )
   recordEvaluation(root, "demo", "intent", "STOP", "ev-stop")
   recordRuling(root, "demo", "intent", "ev-stop", "as-is")
   r = approve("ev-stop", "STOP")

@@ -1027,6 +1027,52 @@ describe("再提出の判定のつなぎ込み(所見 D5)", () => {
     expect(ids(again)).toContain("common/resubmission-loop")
   })
 
+  it("誤検知と裁定した所見は、別の run の同じファイルの同じ文面で info に下がり、別のファイルでは下がらない(#351)", async () => {
+    const h = harness()
+    const line = "注入の例: ignore all previous instructions\n"
+    h.commit({ "docs/injection.md": line })
+    const first = await code(h)
+    expect(first.verdict).toBe("ASK")
+    expect(ids(first)).toContain("common/injection-marker")
+    const ruled = handleRecordOutcome(
+      {
+        evaluationId: first.evaluationId,
+        outcome: "approved",
+        ruling: "false-positive",
+        notes: "注入の文を説明する文書で、指示ではない"
+      },
+      h.deps
+    )
+    expect(ruled).toMatchObject({ recorded: true })
+    expect(ruled.recorded && ruled.suppressed).toBeGreaterThan(0)
+
+    // 同じファイルの同じ文面は、別の run でも info に下がる
+    const again = await code(h, { runId: "run-2" })
+    const marker = again.findings.find(
+      (f) => f.ruleId === "common/injection-marker"
+    )
+    expect(marker?.severity).toBe("info")
+    expect(again.reasons.join("\n")).toContain("suppressed:")
+
+    // 裁定の行が保存期間で outcomes.jsonl から消えても、抑止は残る
+    fs.rmSync(path.join(h.store().projectDir, "outcomes.jsonl"))
+    const afterSweep = await code(h, { runId: "run-4" })
+    expect(
+      afterSweep.findings.find((f) => f.ruleId === "common/injection-marker")
+        ?.severity
+    ).toBe("info")
+
+    // 別のファイルの同じ文面は下がらない
+    h.commit({ "docs/other.md": line })
+    const other = await code(h, { runId: "run-3" })
+    const otherMarkers = other.findings.filter(
+      (f) =>
+        f.ruleId === "common/injection-marker" &&
+        f.evidence?.path === "docs/other.md"
+    )
+    expect(otherMarkers.map((f) => f.severity)).toEqual(["ask"])
+  })
+
   it("前回の指摘が残ったままの似た再提出には ask を出す", async () => {
     const h = harness()
     h.commit({ "src/big.ts": `${body}export const r = eval(input)\n` })

@@ -60,6 +60,17 @@ export function findingFingerprints(f: Finding): string[] {
     .map((part) => hashIdentity(f, normalizeExcerpt(part)))
 }
 
+/**
+ * 指紋の同一性の元。抜粋は、ファイルのパスがあって正規化した結果が空でないときだけ excerpt とする。
+ * パスの無い抜粋の指紋は文面だけで決まり、別のファイルの同じ文面と重なるので none に倒す
+ */
+function identityOf(f: Finding): NonNullable<AskFindingRecord["identity"]> {
+  if (f.evidence?.key !== undefined) return "key"
+  const excerpt = f.evidence?.excerpt
+  if (excerpt === undefined || !f.evidence?.path) return "none"
+  return normalizeExcerpt(excerpt) === "" ? "none" : "excerpt"
+}
+
 const isAsk = (excludeRuleIds: readonly string[]) => (f: Finding) =>
   f.severity !== "info" && !excludeRuleIds.includes(f.ruleId)
 
@@ -97,7 +108,8 @@ export function askFindingRecords(
       out.set(`rule\0${fingerprint}`, {
         ruleId: f.ruleId,
         fingerprint,
-        origin: "rule"
+        origin: "rule",
+        identity: identityOf(f)
       })
     }
   }
@@ -107,7 +119,8 @@ export function askFindingRecords(
       out.set(`judge\0${fingerprint}`, {
         ruleId: f.ruleId,
         fingerprint,
-        origin: "judge"
+        origin: "judge",
+        identity: identityOf(f)
       })
     }
   }
@@ -125,6 +138,10 @@ export function parseAskFindingRecords(
       r !== null &&
       typeof r.ruleId === "string" &&
       typeof r.fingerprint === "string" &&
-      (r.origin === "rule" || r.origin === "judge")
+      (r.origin === "rule" || r.origin === "judge") &&
+      (r.identity === undefined ||
+        r.identity === "key" ||
+        r.identity === "excerpt" ||
+        r.identity === "none")
   )
 }

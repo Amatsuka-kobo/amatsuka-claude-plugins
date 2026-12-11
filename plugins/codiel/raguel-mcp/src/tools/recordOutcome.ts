@@ -3,6 +3,11 @@ import path from "node:path"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { z } from "zod"
 import { CaseStore, NO_EVALUATION_RECORD } from "../casefile/store.js"
+import {
+  appendSuppressions,
+  suppressibleRecords
+} from "../casefile/suppressions.js"
+import { parseAskFindingRecords } from "../core/fingerprint.js"
 import { log } from "../core/log.js"
 import type { PipelineDeps } from "../core/pipeline.js"
 import type {
@@ -41,7 +46,7 @@ export interface RecordOutcomeArgs {
 }
 
 export type RecordOutcomeResult =
-  | { recorded: true; precedentId: string | null }
+  | { recorded: true; precedentId: string | null; suppressed: number }
   | { recorded: false; precedentId: null; reason: string }
 
 function refuse(reason: string): RecordOutcomeResult {
@@ -63,8 +68,8 @@ function combinationError(
     case "false-positive":
       if (args.outcome !== "approved")
         return "ruling false-positive は outcome approved と組む"
-      if (v.verdict !== "STOP")
-        return "ruling false-positive は verdict が STOP の評価に限る"
+      if (v.verdict !== "STOP" && v.verdict !== "ASK")
+        return "ruling false-positive は verdict が ASK か STOP の評価に限る"
       if (v.findings.some((f) => f.ruleId === "casefile/tampered"))
         return "casefile/tampered の STOP は覆せない(改竄は成果物の懸念でなく記録の信頼の問題である)"
       if (!args.notes?.trim())
@@ -195,12 +200,30 @@ export function handleRecordOutcome(
     precedentId,
     at: new Date().toISOString()
   })
+  // 誤検知の裁定は、その評価の所見の指紋をプロジェクト全体の抑止に書き写す(Issue #351)。
+  // 裁定の記録の後に書くので、裁定の無い抑止は残らない
+  let suppressed = 0
+  if (args.ruling === "false-positive") {
+    const rules = store.readEvidence(entry.casePath, "01-rules.json")
+    const records = rules
+      ? parseAskFindingRecords(
+          (JSON.parse(rules) as { askFindings?: unknown }).askFindings
+        )
+      : null
+    suppressed = appendSuppressions(
+      store.projectDir,
+      suppressibleRecords(records ?? []),
+      args.evaluationId
+    )
+  }
+
   log.info("裁定を記録した", {
     evaluationId: args.evaluationId,
     ruling: args.ruling ?? null,
-    precedentId
+    precedentId,
+    suppressed
   })
-  return { recorded: true, precedentId }
+  return { recorded: true, precedentId, suppressed }
 }
 
 export function registerRecordOutcome(
@@ -212,7 +235,8 @@ export function registerRecordOutcome(
     {
       description:
         "評価への人の裁定(ruling)か run 全体の結末(outcome)を記録し、条件を満たせば判例にする。" +
-        "false-positive は STOP の誤検知の裁定で、notes が必須。casefile/tampered の STOP は覆せない。",
+        "false-positive は ASK か STOP の誤検知の裁定で、notes が必須。裁定した所見は、以後この" +
+        "プロジェクトの評価で info に下がる。casefile/tampered の STOP は覆せない。",
       inputSchema: recordOutcomeInput
     },
     (args) => {
