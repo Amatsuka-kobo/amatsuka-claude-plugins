@@ -1,6 +1,6 @@
 ---
 name: issue-split
-description: ユーザーが既存の GitHub Issue のタスク分解・子 Issue 作成・Sub-issue 化を依頼したときに必ず使用するスキル。分解対象の親 Issue(番号または URL)を起点に、ユーザーとのディスカッションで分解設計を練り上げ、子 Issue を起票して GitHub の Sub-issues として親にリンクする。ゼロから Issue を起票する場合は issue-craft を使う。明示的な依頼があったときのみ使い、自律的には発動しない。
+description: 既存の GitHub Issue をタスク分解し、子 Issue を起票するときに必ず使用するスキル。ユーザーが分解・子 Issue 作成・Sub-issue 化を頼んだときに加え、CLAUDE.md などプロジェクトの指示が分解を求めるときと、issue-craft で起票した直後の Issue を分解するときも使う。親 Issue(番号または URL)を起点にユーザーと分解設計を練り、子 Issue を起票して GitHub の Sub-issues として親にリンクする。ゼロから Issue を起票する場合は issue-craft を使う。
 ---
 
 # Issue Split — GitHub Issue のタスク分解
@@ -33,7 +33,7 @@ description: ユーザーが既存の GitHub Issue のタスク分解・子 Issu
 
 ### 3. 親 Issue の取得
 
-ユーザーが指定した番号 / URL から親 Issue を読み取る(`gh issue view <番号>`、または MCP Tool)。あわせて既存の Sub-issues も確認する(`gh api repos/<owner/repo>/issues/<番号>/sub_issues`、または MCP Tool)。
+ユーザーか呼び出し元のスキルが指定した番号 / URL から親 Issue を読み取る(`gh issue view <番号>`、または MCP Tool)。あわせて既存の Sub-issues も確認する(`gh api repos/<owner/repo>/issues/<番号>/sub_issues`、または MCP Tool)。
 
 - 親 Issue が存在しない・アクセスできない → 生のエラーを伝えて **STOP**
 - 既に Sub-issues がある → 一覧を提示し、追加分解でよいかユーザーに確認してから続行

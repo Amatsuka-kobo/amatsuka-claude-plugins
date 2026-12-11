@@ -289,7 +289,7 @@ Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えま�
 
 ### gh-utility
 
-GitHub への起票・Issue 分解・Issue 整理など、GitHubでの開発業務を包括的に支援するためのプラグインです。Issue 分解では、1つのタスクとしてまとまり、子 Issue 同士の作業内容が重ならず、依存のできるだけ少ない単位で切ります。人間が AI を使わずに作業したときの時間で上限8時間を目安にし、まとまったタスクは時間を理由に分けません。Issue やコメントは、情報を落とさず簡潔に書く執筆規則に従って書きます。関連する画像は、`gh --attach` か、ブラウザを操作できるツールで本文に載せます。GitHub Enterprise Cloud(`*.ghe.com`)のリポジトリにも対応します。
+GitHub への起票・Issue 分解・Issue 整理など、GitHubでの開発業務を包括的に支援するためのプラグインです。Issue 分解では、1つのタスクとしてまとまり、子 Issue 同士の作業内容が重ならず、依存のできるだけ少ない単位で切ります。人間が AI を使わずに作業したときの時間で上限8時間を目安にし、まとまったタスクは時間を理由に分けません。CLAUDE.md などの指示が「Story は子 Issue に分解する」と定めていれば、起票した親 Issue をそのまま Issue 分解に引き継ぎ、子 Issue を親の Sub-issues としてリンクします。Issue やコメントは、情報を落とさず簡潔に書く執筆規則に従って書きます。関連する画像は、`gh --attach` か、ブラウザを操作できるツールで本文に載せます。GitHub Enterprise Cloud(`*.ghe.com`)のリポジトリにも対応します。
 
 ### basic-design
 
