@@ -37,9 +37,9 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 2. 入口の分岐
 
-- `references/workflow-intents.md` の「入口の判定」がセクションを指したときは、次の項目の代わりに、そのセクションに従う。その次の、既存 intent との重なりの確認は行う。入口の intent と、`parent` がその slug のサブ intent は、重なりに数えない。
+- `references/workflow-intents.md` の「入口の判定」がセクションを指したときは、次の項目の代わりに、そのセクションに従う。その次の、既存 intent との重なりの確認は、「聞き取りから始める」の項目1の後にだけ行い、ほかのセクションでは行わない。
 - 引数が Issue 番号または intent パス(`intent: v1` を含む)のときは `references/entry-branches.md` を読んで従い、省略時は「何を達成したいか」から聞く。
-- §0 の `check-intent-env` 出力の `existingIntents` のタイトル一覧と今回の TOBE を照らし、意味が重なる既存 intent があれば既存更新か新規作成かをユーザーに確認する。既存更新が選ばれ、その intent が frontmatter に `parent` を持つか、その intent の最新の try の `mode` が `workflow` か、引数に `--workflow` があるときは、入口をその intent のパスに替えて、`references/workflow-intents.md` の「入口の判定」からやり直す。
+- §0 の `check-intent-env` 出力の `existingIntents` のタイトル一覧と今回の TOBE を照らし、意味が重なる既存 intent があれば既存更新か新規作成かをユーザーに確認する。既存更新が選ばれ、その intent が frontmatter に `parent` を持つか、その intent の最新の try の `mode` が `workflow` か、引数に `--workflow` があるときは、聞き取りを進めず、聞き取った原文を応答の本文に示して、その intent の文書を直してから `/codiel:run <その intent のパス>` で始めるよう案内して終える。Workflow モードで進めるときは `--workflow` を付けるよう添える。
 
 ## 3. 聞き取りと現状調査
 
@@ -84,7 +84,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 ## 5. run の作成と保存
 
-`references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。最新の try の `mode` が `workflow` なら、新しく作る intent では slug を付け直してドラフトを示し直し、既にある intent では、何も書かずに、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。
+`references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。最新の try の `mode` が `workflow` なら、新しく作る intent では slug を付け直して手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、何も書かずに、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。
 
 承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug> --kind confirm` と `resume` を使う)。
 

@@ -44,9 +44,9 @@
    ```
    node <plugin-root>/scripts/codiel-state.mjs sub-add --slug <親> --sub <サブ> --intent <サブ intent の repoRoot 相対のパス> --scale <standard|light> [--issue <番号>] [--depends <a,b>]
    ```
-   - try-2 以降では、先に、前のすべての try について `subs --slug <親> --try <番号>` を読む。読めない try は飛ばす。どれかの try で `merged` が true だったサブは、`--merged` を付けて登録する。
+   - try-2 以降では、先に、前のすべての try について `subs --slug <親> --try <番号>` を読む。読めない try は飛ばす。どれかの try で、slug と `intent` のパスが同じサブの `merged` が true なら、`--merged` を付けて登録する。
 2. `start-phase workflow --slug <親>` を呼ぶ。
-3. 親とサブの intent の `status` を `in-progress` にしてコミットする。github モードでは `git push -u origin <親ブランチ>` を実行する。
+3. 親とサブの intent の `status` を `in-progress` にしてコミットする。コミットする変更が無ければ、コミットを飛ばす。github モードでは `git push -u origin <親ブランチ>` を実行する。
 4. github モードでは、`gh label list --search codiel --json name` の出力に、名前が `codiel` と一致するラベルがあるかを確かめる。無ければ、`mark-ask workflow` で「作る(推奨)」「自分で用意してから続ける」「中止」を聞く。「作る」では `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を実行する。続ける前に、ラベルを確かめ直す。
 
 ## サイクル
