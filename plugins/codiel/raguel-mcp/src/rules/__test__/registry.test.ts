@@ -338,7 +338,7 @@ describe("runRules の生成物と E2E のレポート(R20・R24)", () => {
         judgeStatus: "ok",
         hasRuling: false,
         askRuleIds: [],
-        askFingerprints: null,
+        askFindings: null,
         digest: computeDigest(comparisonContent(first, ctx))
       }
     ])

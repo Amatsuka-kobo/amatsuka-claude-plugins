@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { askFingerprints, findingFingerprint } from "../fingerprint.js"
+import {
+  askFindingRecords,
+  askFingerprints,
+  findingFingerprint,
+  parseAskFindingRecords
+} from "../fingerprint.js"
 import type { Finding } from "../types.js"
 
 const base: Finding = {
@@ -64,5 +69,76 @@ describe("askFingerprints", () => {
     expect(
       askFingerprints([base, base, info, own], ["common/resubmission-loop"])
     ).toEqual([findingFingerprint(base)])
+  })
+})
+
+describe("findingFingerprint の鍵の選び方", () => {
+  it("証拠の無い所見は message に依らず、ルール ID とパスで決まる", () => {
+    const a: Finding = {
+      ruleId: "code/max-diff-lines",
+      severity: "ask",
+      message: "1200 行"
+    }
+    const b: Finding = { ...a, message: "1203 行" }
+    expect(findingFingerprint(a)).toBe(findingFingerprint(b))
+  })
+
+  it("行番号の付かない行が混じる抜粋は、行頭の数字を外さない", () => {
+    const a: Finding = {
+      ...base,
+      evidence: { path: "p", excerpt: "8080: web\nports:" }
+    }
+    const b: Finding = {
+      ...base,
+      evidence: { path: "p", excerpt: "9090: web\nports:" }
+    }
+    expect(findingFingerprint(a)).not.toBe(findingFingerprint(b))
+  })
+})
+
+describe("askFindingRecords", () => {
+  const judge: Finding = {
+    ruleId: "judge/code-security",
+    severity: "ask",
+    message: "p=0.9"
+  }
+  const added: Finding = {
+    ruleId: "common/injection-marker",
+    severity: "ask",
+    message: "Jev"
+  }
+
+  it("ルール層の所見を rule、judge/* と Jev が足した ruleId の所見を judge に分ける", () => {
+    const records = askFindingRecords([base], [base, judge, added])
+    expect(records.map((r) => [r.ruleId, r.origin])).toEqual([
+      ["code/new-dependency", "rule"],
+      ["judge/code-security", "judge"],
+      ["common/injection-marker", "judge"]
+    ])
+  })
+
+  it("除く ruleId と info を記録しない", () => {
+    const own: Finding = {
+      ruleId: "common/resubmission-loop",
+      severity: "ask",
+      message: "r"
+    }
+    const info: Finding = { ...judge, severity: "info" }
+    expect(
+      askFindingRecords([own], [own, info], ["common/resubmission-loop"])
+    ).toEqual([])
+  })
+})
+
+describe("parseAskFindingRecords", () => {
+  it("配列でなければ null、形の違う要素は外す", () => {
+    expect(parseAskFindingRecords(undefined)).toBeNull()
+    expect(
+      parseAskFindingRecords([
+        { ruleId: "a", fingerprint: "f", origin: "rule" },
+        { ruleId: "b", fingerprint: "g", origin: "other" },
+        "x"
+      ])
+    ).toEqual([{ ruleId: "a", fingerprint: "f", origin: "rule" }])
   })
 })

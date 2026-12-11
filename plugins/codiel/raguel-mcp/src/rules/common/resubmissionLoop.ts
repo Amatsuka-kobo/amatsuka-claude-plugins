@@ -59,16 +59,22 @@ function currentOf(findings: readonly Finding[]): CurrentFindings {
 type Addressed = "addressed" | "unaddressed" | "skip"
 
 /**
- * 指紋を持つ前回は、ask 以上の所見の指紋が 1 つでも今回出ていなければ修正ありとみなす。
- * 前回の Jev の所見(judge/* など)は今回のルール層に出ないので、前回にあれば修正ありになり、
- * 対処の有無は Jev に問う(findAddressedButSimilar)。
- * 指紋が空の前回(このルールだけが出ていた attempt)は比べない。その前回が似ていた相手は別に比べる。
- * 指紋の無い古い前回は ruleId で比べ、ask 以上の ruleId がどれも今回出ていなければ修正ありとみなす
+ * 記録を持つ前回は、Jev の前のルール層の所見(origin: rule)の指紋が 1 つでも今回出ていなければ
+ * 修正ありとみなす。今回側の比較も Jev の前のルール層で行うので、両側の基準がそろう。
+ * ルール層の所見が無く Jev の所見(origin: judge)だけを持つ前回は、ルール層では直したかを
+ * 確かめられないので修正ありとみなし、対処の有無を Jev に問う(findAddressedButSimilar)。
+ * どちらも無い前回(このルールだけが出ていた attempt)は比べない。その前回が似ていた相手は別に比べる。
+ * 記録の無い古い前回は ruleId で比べ、ask 以上の ruleId がどれも今回出ていなければ修正ありとみなす
  */
 function addressedOf(prior: PriorAttempt, current: CurrentFindings): Addressed {
-  if (prior.askFingerprints !== null) {
-    if (prior.askFingerprints.length === 0) return "skip"
-    return prior.askFingerprints.some((fp) => !current.fingerprints.has(fp))
+  if (prior.askFindings !== null) {
+    const rule = prior.askFindings
+      .filter((r) => r.origin === "rule")
+      .map((r) => r.fingerprint)
+    if (rule.length === 0) {
+      return prior.askFindings.length > 0 ? "addressed" : "skip"
+    }
+    return rule.some((fp) => !current.fingerprints.has(fp))
       ? "addressed"
       : "unaddressed"
   }

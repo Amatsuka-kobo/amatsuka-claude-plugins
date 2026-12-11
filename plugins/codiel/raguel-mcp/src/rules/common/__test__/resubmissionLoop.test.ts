@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { computeDigest, digestSimilarity } from "../../../casefile/digest.js"
-import { askFingerprints } from "../../../core/fingerprint.js"
+import { askFindingRecords } from "../../../core/fingerprint.js"
 import type { Finding, PriorAttempt } from "../../../core/types.js"
 import { makeArtifact, makeCtx } from "../../testHelpers.js"
 import {
@@ -27,7 +27,7 @@ function prior(overrides: Partial<PriorAttempt> = {}): PriorAttempt {
     judgeStatus: "ok",
     hasRuling: false,
     askRuleIds: [],
-    askFingerprints: null,
+    askFindings: null,
     digest: computeDigest(CONTENT),
     ...overrides
   }
@@ -189,15 +189,16 @@ describe("resubmission-loop 所見の単位の修正の判定(#350)", () => {
       current
     )
   }
-  const priorOf = (fps: Finding[]) =>
+  // rules は Jev の前のルール層の所見、judges は Jev が作った所見
+  const priorOf = (rules: Finding[], judges: Finding[] = []) =>
     prior({
       digest: computeDigest(BEFORE),
-      askRuleIds: [...new Set(fps.map((f) => f.ruleId))],
-      askFingerprints: askFingerprints(fps)
+      askRuleIds: [...new Set(rules.map((f) => f.ruleId))],
+      askFindings: askFindingRecords(rules, [...rules, ...judges])
     })
 
   it("前回の指摘が Jev の所見だけでも、直した再提出は ASK にしない", () => {
-    expect(runAfter(priorOf([judge]), [])).toEqual([])
+    expect(runAfter(priorOf([], [judge]), [])).toEqual([])
   })
 
   it("複数の指摘のうち 1 つを直せば、残りが出ていても ASK にしない", () => {
@@ -224,13 +225,35 @@ describe("resubmission-loop 所見の単位の修正の判定(#350)", () => {
   })
 
   it("本文がまったく同じ再提出は、前回の指摘が消えていても ASK にする", () => {
-    const p = prior({ askFingerprints: askFingerprints([judge]) })
+    const p = prior({ askFindings: askFindingRecords([], [judge]) })
     expect(run([p], [])).toHaveLength(1)
+  })
+
+  it("前回にルール層の所見と Jev の所見があり、ルール層の所見が残れば ASK にする", () => {
+    expect(runAfter(priorOf([deps], [judge]), [deps])).toHaveLength(1)
+  })
+
+  it("Jev が message を書き換えた前回のルール層の所見も、今回の同じ所見と一致する", () => {
+    const noted = { ...deps, message: `${deps.message}(Jev: p=0.82)` }
+    const p = prior({
+      digest: computeDigest(BEFORE),
+      askFindings: askFindingRecords([deps], [noted, judge])
+    })
+    expect(runAfter(p, [deps])).toHaveLength(1)
+  })
+
+  it("件数が変わるだけの証拠の無い所見(max-diff-lines)は、修正なしとみなす", () => {
+    const over = (n: number): Finding => ({
+      ruleId: "code/max-diff-lines",
+      severity: "ask",
+      message: `差分が上限を超えています(実際: ${n} 行)`
+    })
+    expect(runAfter(priorOf([over(1200)]), [over(1203)])).toHaveLength(1)
   })
 
   it("修正ありとみなした似た前回は、Jev に対処を問う相手になる", () => {
     expect(
-      findAddressedButSimilar(AFTER, [priorOf([judge])], [], 0.85)
+      findAddressedButSimilar(AFTER, [priorOf([], [judge])], [], 0.85)
     ).toHaveLength(1)
   })
 })

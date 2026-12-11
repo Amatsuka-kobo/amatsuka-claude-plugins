@@ -11,6 +11,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { findPhase } from "../codiel/phases.js"
+import { parseAskFindingRecords } from "../core/fingerprint.js"
 import { log } from "../core/log.js"
 import type {
   EvaluationIndexEntry,
@@ -405,12 +406,10 @@ export class CaseStore {
         | {
             findings?: Finding[]
             askRuleIdsBeforeJudge?: string[]
-            askFingerprints?: string[]
+            askFindings?: unknown
           }
         | undefined
-      const askFingerprints = Array.isArray(rules?.askFingerprints)
-        ? rules.askFingerprints.filter((fp) => typeof fp === "string")
-        : null
+      const askFindings = parseAskFindingRecords(rules?.askFindings)
       // 今回側の比較は Jev の調整の前で行うので、前回側も調整の前の列で読む。
       // キーが無い変更前のケースファイルは、今の findings(調整の後)を読む
       const askRuleIds = Array.isArray(rules?.askRuleIdsBeforeJudge)
@@ -437,7 +436,7 @@ export class CaseStore {
           outcomes.get(v.evaluationId)?.ruling ?? ""
         ),
         askRuleIds,
-        askFingerprints,
+        askFindings,
         digest: isDigest(rawDigest) ? rawDigest : null
       })
     }
