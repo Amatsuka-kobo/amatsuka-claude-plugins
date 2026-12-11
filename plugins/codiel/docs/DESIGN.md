@@ -196,7 +196,10 @@
 
 - **PROCEED** → 次フェーズへ自動遷移
 - **ASK** → findings を人間に提示して停止(state は `awaiting_human`)。
-  人間の裁定を `record_outcome` で記録し、再開(修正指示つき差し戻し or 続行)または中止。
+  人間の裁定を `record_outcome` で記録し、再開(修正指示つき差し戻し or 続行 or 誤検知として続行)または中止。
+  誤検知として続けるときは `record_outcome(approved, ruling: false-positive)` を記録し、as-is 承認と同じく
+  再 evaluate せずに `pass-gate --verdict ASK --human-approved` で通す。裁定した評価の所見の一部は、
+  以後このプロジェクトの評価で info に下がる(Raguel の抑止。範囲は `raguel-contract.md` §4)。
   裁定が「as-is 承認」の場合は**再 evaluate せず**(sealed な resubmission-loop ルールと衝突しライブロックするため)、
   `codiel-state pass-gate <phase> --slug <slug> --verdict ASK --human-approved` で通過させる。
   verdict は ASK のまま `humanApproved: true` が監査記録として残る。`record_outcome(approved)` の記録が
@@ -215,7 +218,7 @@
 - 修正のループ(implement・test-code のステップの修正、test-loop、fix-loop)に上限は置かない(1.1)。
   `record-attempt` は回数を数えるだけで、止める手がかりとして残るのは Raguel の `common/resubmission-loop` ルールによる ASK である
 
-`--human-approved` が正規に使える例外は、ASK の as-is 承認と、STOP の誤検知の裁定の 2 つだけである。
+`--human-approved` が正規に使える例外は、ASK の as-is 承認と、ASK・STOP の誤検知の裁定だけである。
 どちらも `record_outcome(approved)` を記録済みの、実在する `evaluationId` に対してのみ許される。
 
 ## 3. 成果物と state 管理
