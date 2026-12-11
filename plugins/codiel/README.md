@@ -63,7 +63,7 @@ carry-over と fix-loop で採った修正判断は、intent 文書の `## 合�
 - 領域ファイルの制約のキーは `constraint`・`reason`・`sourceIntent` になりました。日本語のキーで書かれた
   既存の制約と、`[ADR 候補]` の印が付いた制約は、そのまま通常の制約として読まれます。
 
-### `/codiel:run [<Issue番号> | <intentパス>]`
+### `/codiel:run [--workflow] [<Issue番号> | <intentパス>]`
 
 引数を省略するとユーザーへの聞き取りから、Issue 番号を渡すと Issue の内容を intent の原文の
 入力として、intent 文書のパスを渡すとその内容から、それぞれ run を開始・再開します。未完了の
@@ -80,6 +80,10 @@ run(試行)があれば自動的に再開します。人の確認を待って `a
                  (合意は discussion.md に記録。軽量な run では skip。Raguel ゲートなし)
 [design]         設計書 design.md を執筆し、ユーザーとウォークスルー(軽量な run では skip。
                  新しい画面があれば候補から名前を決める)      ▶ Raguel: evaluate_design
+[workflow]      `--workflow` の run だけで進める。親 intent を分けたサブ intent ごとに、design から
+                 サブ PR までを Workflow で並列に進め、レビューと修正の後に親ブランチへ入れる
+                 (標準の run では skip。`--workflow` の run では、下の design から implement までを
+                 skip する)                                    ▶ Raguel: evaluate_code
 [test-spec ∥ dev-plan]  並列: テスト仕様(spec.md/cases.md)作成・更新 / 開発手順書作成
                                                                 ▶ Raguel: evaluate_plan ×2
 [test-code]      仕様のディレクトリごとに worktree でテストコードを実装より先に書き、
@@ -128,6 +132,42 @@ E2E のテストは実行のたびに、仕様のディレクトリの `reports/
 失敗なら `failure.md` を置きます(frontend は各ケースの最後の画面の画像も残します)。途中でパスした実行と、
 実装の前に Red を確かめた実行のレポートは、finalize で消えます。
 
+### Workflow モード(`--workflow`)
+
+`--workflow` を付けると、1つの要望(親 intent)を複数のサブ intent に分け、サブごとの作業を Claude Code の Workflow ツールで並列に進めます。人の作業で1日を超えそうな要望を、独立して閉じられる単位に分けて進めるときに使います。`--workflow` を付けない run は、1.1 と同じに動きます。
+
+| 呼び出し | 動き |
+| --- | --- |
+| `/codiel:run --workflow` | 親 intent を聞き取り、サブ intent への分解の案を示します。親とサブの全文をまとめて承認すると、run を始めます |
+| `/codiel:run --workflow <親 intent のパス>` | 既にある親 intent と、それを `parent` に指定したサブ intent から始めます。サブ intent が無ければ、分解の案から進めます |
+| `/codiel:run --workflow <親 Issue の番号>` | 親 Issue と、その Sub-issues を取り込んで、親 intent とサブ intent を作ります。github モードだけで使えます |
+
+run は親 intent に1つだけ作られ、親ブランチ `codiel/<親の slug>` で進みます。サブ intent は、サブごとのブランチと worktree で次のように進みます。
+
+1. 依存先がすべて親ブランチに入ったサブを、1体のエージェントが design からサブ PR の作成まで進めます。依存の無いサブは、同時に進みます。
+2. サブごとに、観点のレビューと修正を、critical と high の所見が無くなるまで繰り返します。
+3. レビューを終えたサブを、1件ずつ親ブランチへ入れます。github モードではサブ PR をマージします。
+4. すべてのサブが入ったら、親ブランチで test-loop から finalize までを進め、親 PR を1つ作ります。
+
+Workflow の中のエージェントは、利用者と対話できません。確認が要るサブは止まり、ほかのサブが進んだ後にまとめて聞かれます。
+
+github モードでは、承認の後に親 Issue とサブ Issue を起票し、Sub-issues としてつなぎます。親 Issue には `codiel` と `story`、サブ Issue には `codiel` と `subtask` のラベルを付けます。ラベルが無ければ、作るかを聞きます。
+
+承認のときに「終える」を選ぶと、親とサブの intent 文書だけを残して終えます。後から `--workflow <親 intent のパス>` で始めると Workflow モードで、`--workflow` を付けずに始めると親 intent だけの標準の run で進みます。
+
+#### 使う前に確かめること
+
+- Workflow ツールを使えるセッションで実行してください。使えないセッションでは、run を作らずに止まります。Workflow の実行の許可を求められたら、許可してください。
+- サブの担当と修正の担当に Agent 定義を当てる運用では、その定義の `tools` に Raguel の MCP(`mcp__plugin_codiel_raguel` で始まるツール)を入れてください。入っていない定義でも動きますが、ゲートのたびにオーケストレーターが評価を引き取るので、1つのサブに何度もサイクルが要ります。書き込みか Bash を持たない定義を当てると、そのサブは失敗します。
+- 運用方針のプラグイン(agent-policy など)で Agent 定義を生成しているプロジェクトでは、定義を作り直してください。古い定義の本文が外部への操作を禁じていると、Workflow の中のエージェントが push と PR の作成を断ります。
+
+#### 止めた run をやり直すとき
+
+止めた Workflow の run の親 intent のパスで `/codiel:run` を実行すると、新しい try が、これまでと同じサブで続きを進めます。親ブランチに入っているサブは済んだものとして扱い、残りのサブを design から進めます。
+
+- サブ intent を足したとき、サブ intent の文書を動かしたとき、`parent` を書き換えたときは、直し方を示して止まります。
+- 親 PR の結果を待っている run には、新しい try を作れません。PR がマージか却下で決まった後に `/codiel:run` を実行すると、結果が記録され、次の try を作れるようになります。この決まりは、標準の run にも当たります。
+
 ### git で共有するもの・しないもの
 
 共有するのは次の置き場です。
@@ -159,6 +199,8 @@ Raguel の設定が `.codiel/config.json` の `raguel` に無く、`.gitignore` 
 
 1.0.x では修正のループに 5 回の上限があり、超えると run が `awaiting_human` で止まりました。1.1 では上限を外したので、そのように止まった run は `/codiel:run` で再開すると、そのまま修正を続けます。上限が無いので、修正が収束しない run は、Raguel の `common/resubmission-loop` が前の評価と似た提出(既定で類似度 0.85 以上)を検知して ASK を返したときか、人が止めたときに止まります。
 
+1.2 へ上げても、`--workflow` を付けない run は 1.1 と同じに動きます。1.2 で作った run を 1.1.x へ戻したプラグインで続けることはできません。1.1.x は、1.2 が state に足した `workflow` のフェーズを知らないので、文書だけ残して終える操作を拒否します。戻すときは、進行中の run を 1.2 で終えてからにしてください。
+
 ### 既知の限界
 
 `.codiel` は git のルートに置いてください。git のルートの下のディレクトリ(たとえば `app/.codiel`)に置くと、
@@ -177,12 +219,28 @@ run が active な間は、gh-utility のスキル(`issue-craft` など)から G
 投稿する本文に codiel のマーカー `<!-- codiel:generated -->` が付かないため、codiel の hook に
 deny されます。intent 承認時の任意の Issue 起票は run の作成前に行うため、この制限の対象外です。
 
+#### Workflow モードの限界
+
+- 進行中か止めた run に、サブ intent を足せません。足すときは、別の親 intent で始めてください。
+- 1体のエージェントが、1つのサブ intent を design からサブ PR まで続けて進めます。サブ intent が大きいと、エージェントの文脈が足りなくなります。分解の粒度が、1体の作業量の上限になります。
+- サブの design は、利用者のウォークスルーを経ません。
+- 人への確認は、Workflow が終わるまで待たされます。Workflow の実行中にセッションが切れると、返るはずだった問いは失われ、再開のときに新しいサイクルから始まります。
+- サブの中止を選ぶと、親の run ごと止まります。
+- 修正のループに上限が無いので、あるサブで critical と high の所見が出続けると、Workflow が終わりません。利用者が止めるまで、次のサイクルに進みません。
+- 依存しないサブは同時に進むので、サブをまたいでテストが同時に走ります。ポートやデータベースを取り合うテストは、失敗することがあります。
+- 親 PR のレビューは、サブ PR のレビューと範囲が重なります。
+- すべてのサブを入れた後のゲートは、全サブの差分をまとめて評価します。差分の行数の規則(既定は500行)で、確認(ASK)になりやすくなります。
+- fix-loop の途中で Raguel が STOP を返し、利用者が誤検知と判断しても、同じ内容が差分に残る間は、後の評価が同じ STOP を返します。評価のたびに、同じ判断を求められます。
+- 別のセッションで、別の親 run を同時に進めることはできません。
+- `.codiel` を symlink にしている環境では、サブの worktree への書き込みが、毎回確認になります。
+- リモートに残ったサブのブランチは、finalize で消しません。
+
 #### hook のガードが止めるもの・止めないもの
 
 codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操作を止める安全網です。意図的な回避は防ぎません。
 
 - 止めるもの: AI が Write・Edit・Bash・GitHub MCP を通常の書き方で使ったときの、保護対象(`state.json`・Raguel の設定と記録・ドメインの外のパスなど)への変更と、フェーズに合わない GitHub への投稿や push です。`rm`、`cd` の後の相対パス、引用符で囲んだ引数、symlink を通したパスも対象です。
-- 止めないもの: 引数の組み立てを意図的に変えた回避(heredoc や `eval` の中の投稿など)と、hook の matcher が対象にしないツールです。たとえば、名前に `github` を含まない MCP サーバーには guard-github-mcp が掛かりません。
+- 止めないもの: 引数の組み立てを意図的に変えた回避(heredoc や `eval` の中の投稿など)と、hook の matcher が対象にしないツールです。`gh api` で PR を直接作る操作、エイリアスや変数を通した push、環境変数と git の設定で作ったエイリアスの push も、見分けません。たとえば、名前に `github` を含まない MCP サーバーには guard-github-mcp が掛かりません。
 - パスの解釈が割れるとき(字句で畳んだパスと、symlink を辿った実体のパス)は、どちらかで保護対象に当たれば拒否します。
 - Raguel のコードゲートはこの範囲の外です。Raguel は評価対象を自分で読みます。
 
