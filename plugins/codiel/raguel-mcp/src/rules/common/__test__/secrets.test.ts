@@ -100,9 +100,12 @@ describe("secretsRule 誤検知の退行(#345・#344)", () => {
     "token = 'xxxxxxxxxxxxxxxxxxxxxxxx'",
     'api_key = "your-api-key-here-please"',
     'secret = "changeme-changeme-changeme"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: 環境変数の参照の見本
     'password = "${DB_PASSWORD_VALUE_LONG}"',
     "api_key: $SOME_API_KEY_VALUE_XYZ",
-    "const password = 'dummy-credential-value'",
+    "postgres://app:secret@[::1]:5432/app",
+    "postgres://app:secret@0.0.0.0/app",
+    'password = "<your-password>"',
     "useAuthenticatedUserProfileQuery2",
     "AuthenticationServiceTest.shouldRejectExpiredToken2",
     `${"gh"}${"p_"}${"x".repeat(36)}`
@@ -117,6 +120,55 @@ describe("secretsRule 誤検知の退行(#345・#344)", () => {
   it("ダミーでも伏せ字は広いまま", () => {
     const masked = maskSecrets("password = 'test-password-12345678'")
     expect(masked).not.toContain("test-password-12345678")
+  })
+})
+
+describe("secretsRule ダミーは値の全体がプレースホルダのときだけ(#345 review)", () => {
+  const R = "Zq8xK2mP9vL4nR7tW3yB6cD1fG5hJ0sA"
+  it.each([
+    'password = "Prod$ecret!2026example"',
+    "password = 'Cx9$Vb2#Lm8@Qw4!'",
+    'api_key = "Zk8$mQ2vLp9XrT4wYn6B"',
+    'password: "Latest-Prod-Pass-9"',
+    'password = "sample_Prod2026!Xk9"',
+    "https://admin:Pa$sw0rdReal@prod.db.corp.io/x",
+    `TOKEN=test_${R}`,
+    `TOKEN=${R}test`
+  ])("%s は所見になる(ask)", (line) => {
+    const f = check(line)
+    expect(f.length).toBeGreaterThan(0)
+    expect(f.every((x) => x.severity === "ask")).toBe(true)
+  })
+
+  it("Latest・Contest の語の中の test に当てない", () => {
+    expect(check('password = "Contest-Latest-Pass-9"')).toHaveLength(1)
+  })
+})
+
+describe("secretsRule 値の位置と文字列リテラル(#345 review)", () => {
+  const R = "Zq8xK2mP9vL4nR7tW3yB6cD1fG5hJ0sA"
+  it.each([
+    `Authorization: Bearer ${R}`,
+    `curl -H "Authorization: Bearer ${R}" https://api.corp.io`,
+    `x := "${R}"`,
+    `x => "${R}"`,
+    `{\\"k\\": \\"${R}\\"}`,
+    `cli --token ${R}`,
+    `cli -p ${R}`,
+    `connect("${R}")`,
+    `keys = ["${R}"]`
+  ])("%s は所見になる", (line) => {
+    expect(check(line).length).toBeGreaterThan(0)
+  })
+
+  it("generic-secret-assignment と url-credentials には key を付けない", () => {
+    const [a] = check('password = "Cx9$Vb2#Lm8@Qw4!"')
+    const [b] = check("https://admin:Pa$sw0rdReal@prod.db.corp.io/x")
+    expect(a.evidence?.key).toBeUndefined()
+    expect(b.evidence?.key).toBeUndefined()
+    expect(check(`TOKEN=test_${R}`)[0].evidence?.key).toBe(
+      createHash("sha256").update(`test_${R}`).digest("hex")
+    )
   })
 })
 

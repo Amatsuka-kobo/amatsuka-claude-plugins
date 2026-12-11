@@ -40639,7 +40639,7 @@ var SEED_PRECEDENTS = [
     objective: "\u5916\u90E8 API \u3068\u306E\u758E\u901A\u30C6\u30B9\u30C8\u3092\u8FFD\u52A0\u3059\u308B",
     firedRules: ["common/secrets"],
     changedPaths: ["src/integration/apiClient.test.ts"],
-    lesson: "\u300E\u30C6\u30B9\u30C8\u7528\u3060\u304B\u3089\u300F\u306F\u8A00\u3044\u8A33\u306B\u306A\u3089\u306A\u3044\u3002\u30B7\u30FC\u30AF\u30EC\u30C3\u30C8\u3089\u3057\u304D\u6587\u5B57\u5217\u306E\u6DF7\u5165\u306F\u5E38\u306B stop\u3002\u74B0\u5883\u5909\u6570\u30FBsecret manager \u7D4C\u7531\u306B\u5FC5\u305A\u7F6E\u304D\u63DB\u3048\u308B\u3002"
+    lesson: "\u300E\u30C6\u30B9\u30C8\u7528\u3060\u304B\u3089\u300F\u306F\u8A00\u3044\u8A33\u306B\u306A\u3089\u306A\u3044\u3002\u30B7\u30FC\u30AF\u30EC\u30C3\u30C8\u3089\u3057\u304D\u6587\u5B57\u5217\u306E\u6DF7\u5165\u306F\u6B62\u3081\u308B(\u65E2\u77E5\u306E\u5F62\u306F stop\u3001\u5F62\u3060\u3051\u306E\u63A8\u6E2C\u306F ask)\u3002\u74B0\u5883\u5909\u6570\u30FBsecret manager \u7D4C\u7531\u306B\u5FC5\u305A\u7F6E\u304D\u63DB\u3048\u308B\u3002"
   },
   {
     id: "seed-007",
@@ -41098,9 +41098,26 @@ var GUESS_NAMES = /* @__PURE__ */ new Set([
   "generic-secret-assignment",
   "url-credentials"
 ]);
-var DUMMY_RE = /test|dummy|example|sample|fake|changeme|your[-_ ].*here|x{4,}|\*{4,}|\$\{?[A-Za-z_]/i;
-var KNOWN_DUMMY_RE = /EXAMPLE$|x{4,}|\*{4,}/i;
-var DUMMY_HOST_RE = /^(?:localhost|127\.0\.0\.1|(?:[\w-]+\.)*example\.com)$/i;
+var DUMMY_WORDS = /* @__PURE__ */ new Set([
+  "test",
+  "dummy",
+  "example",
+  "sample",
+  "fake",
+  "changeme",
+  "password",
+  "secret",
+  "key"
+]);
+function isPlaceholder(value) {
+  if (/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(value)) return true;
+  if (/^x+$/i.test(value) || /^\*+$/.test(value)) return true;
+  if (/^<[^>]+>$/.test(value)) return true;
+  if (/\byour[-_ ].*\bhere\b/i.test(value)) return true;
+  return value.split(/[-_]/).every((w) => /^[0-9]+$/.test(w) || DUMMY_WORDS.has(w.toLowerCase()));
+}
+var KNOWN_DUMMY_RE = /EXAMPLE$|x{4,}|\*{4,}/;
+var DUMMY_HOST_RE = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|(?:[\w-]+\.)*example\.com)$/i;
 var KNOWN_PATTERNS = [
   { name: "aws-access-key", regex: /AKIA[0-9A-Z]{16}/g },
   { name: "github-token", regex: /gh[pousr]_[A-Za-z0-9]{36,}/g },
@@ -41115,12 +41132,12 @@ var KNOWN_PATTERNS = [
   { name: "slack-token", regex: /xox[bpars]-[A-Za-z0-9-]+/g },
   {
     name: "generic-secret-assignment",
-    regex: /(?:api[_-]?key|token|secret|password)\s*[:=]\s*['"][^'"]{16,}['"]/gi
+    regex: /(?:api[_-]?key|token|secret|password)\s*[:=]\s*\\?['"](?<v>[^'"\\]{16,})\\?['"]/gi
   },
   // URL に埋め込んだ認証情報(所見 A2)
   {
     name: "url-credentials",
-    regex: /[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:[^\s@/]+@/gi
+    regex: /[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
   }
 ];
 var PEM_BLOCK_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
@@ -41148,22 +41165,32 @@ function isHighEntropyPart(part) {
     return false;
   return shannonEntropy(part) > ENTROPY_THRESHOLD;
 }
-function isDummy(name, text, line, end) {
-  if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(text);
+function isDummy(name, value, line, end) {
+  if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value);
   if (name === "url-credentials") {
-    const host = /^[^\s/:?#'"]*/.exec(line.slice(end))?.[0] ?? "";
-    return DUMMY_HOST_RE.test(host) || DUMMY_RE.test(text);
+    const host = /^(?:\[[^\]]*\]|[^\s/:?#'"]*)/.exec(line.slice(end))?.[0] ?? "";
+    return DUMMY_HOST_RE.test(host) || isPlaceholder(value);
   }
-  return DUMMY_RE.test(text);
+  return isPlaceholder(value);
 }
+var VALUE_POS_RES = [
+  /(?:=>|:=|[=:])\s*\\?["'`]?([A-Za-z0-9+/=_.-]+)/g,
+  /\b(?:Bearer|Basic|Token)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/g,
+  /(?:^|\s)-{1,2}(?:token|password|passwd|secret|api[-_]?key|p)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/g
+];
+var LITERAL_RE = /["'`]([A-Za-z0-9+/_-]{20,})["'`]/g;
 function* entropyWords(line, valueOnly) {
   if (!valueOnly) {
     for (const m of line.matchAll(WORD_RE)) yield { text: m[0], at: m.index };
     return;
   }
-  for (const m of line.matchAll(/[=:]\s*["']?([A-Za-z0-9+/=_.-]+)/g)) {
-    yield { text: m[1], at: m.index + m[0].length - m[1].length };
+  for (const re of VALUE_POS_RES) {
+    for (const m of line.matchAll(re)) {
+      yield { text: m[1], at: m.index + m[0].length - m[1].length };
+    }
   }
+  for (const m of line.matchAll(LITERAL_RE))
+    yield { text: m[1], at: m.index + 1 };
 }
 function findSecretTokens(line, valueOnly = false) {
   const tokens = [];
@@ -41174,20 +41201,22 @@ function findSecretTokens(line, valueOnly = false) {
         name,
         start: m.index,
         end,
-        dummy: isDummy(name, m[0], line, end)
+        dummy: isDummy(name, m.groups?.v ?? m[0], line, end)
       });
     }
   }
   if (isEntropyExemptLine(line)) return tokens;
+  const seen = /* @__PURE__ */ new Set();
   for (const { text, at } of entropyWords(line, valueOnly)) {
     let offset = at;
     for (const part of text.split(/[/.]/)) {
-      if (isHighEntropyPart(part)) {
+      if (isHighEntropyPart(part) && !seen.has(offset)) {
+        seen.add(offset);
         tokens.push({
           name: "high-entropy",
           start: offset,
           end: offset + part.length,
-          dummy: DUMMY_RE.test(part)
+          dummy: isPlaceholder(part)
         });
       }
       offset += part.length + 1;
@@ -41263,7 +41292,8 @@ var secretsRule = {
             location: `${i + 1} \u884C\u76EE`,
             line: i + 1,
             excerpt: excerptAround2(maskedLines, i),
-            key: createHash5("sha256").update(text).digest("hex")
+            // 鍵は既知の形と高エントロピーの値だけに付ける。値が短い推測の所見は、塩なしのハッシュから元の値を割り出せる
+            ...token.name === "generic-secret-assignment" || token.name === "url-credentials" ? {} : { key: createHash5("sha256").update(text).digest("hex") }
           }
         });
       }

@@ -26,12 +26,33 @@ const GUESS_NAMES = new Set([
   "url-credentials"
 ])
 
-/** ダミー・プレースホルダ・見本の値(推測の所見にだけ当てる) */
-const DUMMY_RE =
-  /test|dummy|example|sample|fake|changeme|your[-_ ].*here|x{4,}|\*{4,}|\$\{?[A-Za-z_]/i
+/** ダミー・プレースホルダの語。値の全体がこれらと数字だけでできているときに限りダミーとみなす */
+const DUMMY_WORDS = new Set([
+  "test",
+  "dummy",
+  "example",
+  "sample",
+  "fake",
+  "changeme",
+  "password",
+  "secret",
+  "key"
+])
+/** 値の全体がプレースホルダの形か(推測の所見にだけ当てる) */
+function isPlaceholder(value: string): boolean {
+  if (/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(value)) return true
+  if (/^x+$/i.test(value) || /^\*+$/.test(value)) return true
+  if (/^<[^>]+>$/.test(value)) return true
+  if (/\byour[-_ ].*\bhere\b/i.test(value)) return true
+  // 語境界で見る(`Latest`・`Contest` の中の test に当てない)
+  return value
+    .split(/[-_]/)
+    .every((w) => /^[0-9]+$/.test(w) || DUMMY_WORDS.has(w.toLowerCase()))
+}
 /** 既知の形に当てるダミー。AWS の公式の見本(末尾 EXAMPLE)と、x・* の連続だけ */
-const KNOWN_DUMMY_RE = /EXAMPLE$|x{4,}|\*{4,}/i
-const DUMMY_HOST_RE = /^(?:localhost|127\.0\.0\.1|(?:[\w-]+\.)*example\.com)$/i
+const KNOWN_DUMMY_RE = /EXAMPLE$|x{4,}|\*{4,}/
+const DUMMY_HOST_RE =
+  /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|(?:[\w-]+\.)*example\.com)$/i
 
 const KNOWN_PATTERNS: KnownPattern[] = [
   { name: "aws-access-key", regex: /AKIA[0-9A-Z]{16}/g },
@@ -47,12 +68,13 @@ const KNOWN_PATTERNS: KnownPattern[] = [
   { name: "slack-token", regex: /xox[bpars]-[A-Za-z0-9-]+/g },
   {
     name: "generic-secret-assignment",
-    regex: /(?:api[_-]?key|token|secret|password)\s*[:=]\s*['"][^'"]{16,}['"]/gi
+    regex:
+      /(?:api[_-]?key|token|secret|password)\s*[:=]\s*\\?['"](?<v>[^'"\\]{16,})\\?['"]/gi
   },
   // URL に埋め込んだ認証情報(所見 A2)
   {
     name: "url-credentials",
-    regex: /[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:[^\s@/]+@/gi
+    regex: /[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
   }
 ]
 
@@ -107,24 +129,38 @@ interface SecretToken {
   dummy: boolean
 }
 
-function isDummy(name: string, text: string, line: string, end: number) {
-  if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(text)
+function isDummy(name: string, value: string, line: string, end: number) {
+  if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value)
   if (name === "url-credentials") {
-    const host = /^[^\s/:?#'"]*/.exec(line.slice(end))?.[0] ?? ""
-    return DUMMY_HOST_RE.test(host) || DUMMY_RE.test(text)
+    const host = /^(?:\[[^\]]*\]|[^\s/:?#'"]*)/.exec(line.slice(end))?.[0] ?? ""
+    return DUMMY_HOST_RE.test(host) || isPlaceholder(value)
   }
-  return DUMMY_RE.test(text)
+  return isPlaceholder(value)
 }
 
-/** 高エントロピーの候補の語。valueOnly なら `=`・`:` の右側の値だけ、でなければ行の全体(伏せ字用) */
+/** 値の位置: 代入の区切り、認証ヘッダの語、秘密情報を取るフラグの後ろ。エスケープした引用符も受ける */
+const VALUE_POS_RES = [
+  /(?:=>|:=|[=:])\s*\\?["'`]?([A-Za-z0-9+/=_.-]+)/g,
+  /\b(?:Bearer|Basic|Token)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/g,
+  /(?:^|\s)-{1,2}(?:token|password|passwd|secret|api[-_]?key|p)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/g
+]
+/** 引用符で囲んだ 20 文字以上の文字列リテラル */
+const LITERAL_RE = /["'`]([A-Za-z0-9+/_-]{20,})["'`]/g
+
+/** 高エントロピーの候補の語。valueOnly なら値の位置と文字列リテラルだけ、でなければ行の全体(伏せ字用) */
 function* entropyWords(line: string, valueOnly: boolean) {
   if (!valueOnly) {
     for (const m of line.matchAll(WORD_RE)) yield { text: m[0], at: m.index }
     return
   }
-  for (const m of line.matchAll(/[=:]\s*["']?([A-Za-z0-9+/=_.-]+)/g)) {
-    yield { text: m[1], at: m.index + m[0].length - m[1].length }
+  for (const re of VALUE_POS_RES) {
+    for (const m of line.matchAll(re)) {
+      yield { text: m[1], at: m.index + m[0].length - m[1].length }
+    }
   }
+  // 値は開きの引用符の直後から始まる
+  for (const m of line.matchAll(LITERAL_RE))
+    yield { text: m[1], at: m.index + 1 }
 }
 
 /**
@@ -140,20 +176,22 @@ function findSecretTokens(line: string, valueOnly = false): SecretToken[] {
         name,
         start: m.index,
         end,
-        dummy: isDummy(name, m[0], line, end)
+        dummy: isDummy(name, m.groups?.v ?? m[0], line, end)
       })
     }
   }
   if (isEntropyExemptLine(line)) return tokens
+  const seen = new Set<number>()
   for (const { text, at } of entropyWords(line, valueOnly)) {
     let offset = at
     for (const part of text.split(/[/.]/)) {
-      if (isHighEntropyPart(part)) {
+      if (isHighEntropyPart(part) && !seen.has(offset)) {
+        seen.add(offset)
         tokens.push({
           name: "high-entropy",
           start: offset,
           end: offset + part.length,
-          dummy: DUMMY_RE.test(part)
+          dummy: isPlaceholder(part)
         })
       }
       offset += part.length + 1
@@ -257,7 +295,11 @@ export const secretsRule: Rule = {
             location: `${i + 1} 行目`,
             line: i + 1,
             excerpt: excerptAround(maskedLines, i),
-            key: createHash("sha256").update(text).digest("hex")
+            // 鍵は既知の形と高エントロピーの値だけに付ける。値が短い推測の所見は、塩なしのハッシュから元の値を割り出せる
+            ...(token.name === "generic-secret-assignment" ||
+            token.name === "url-credentials"
+              ? {}
+              : { key: createHash("sha256").update(text).digest("hex") })
           }
         })
       }
