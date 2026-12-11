@@ -23,6 +23,15 @@ function normalizeExcerpt(excerpt: string): string {
     .join("\n")
 }
 
+function hashIdentity(f: Finding, identity: string): string {
+  return createHash("sha256")
+    .update(`${f.ruleId}\0${f.evidence?.path ?? ""}\0${identity}`, "utf-8")
+    .digest("hex")
+}
+
+/** 集約した所見(rules/registry.ts)が抜粋の間に挟む区切り */
+const AGGREGATE_SEPARATOR = "\n…\n"
+
 /**
  * ルール ID・パス・同一性の鍵から指紋を作る。鍵は evidence.key を優先し、無ければ
  * 行番号を外した抜粋を使う。どちらも無い所見はルール ID とパスだけで作る。
@@ -34,10 +43,25 @@ export function findingFingerprint(f: Finding): string {
     (f.evidence?.excerpt !== undefined
       ? normalizeExcerpt(f.evidence.excerpt)
       : "")
-  return createHash("sha256")
-    .update(`${f.ruleId}\0${f.evidence?.path ?? ""}\0${identity}`, "utf-8")
-    .digest("hex")
+  return hashIdentity(f, identity)
 }
+
+/**
+ * 所見 1 件の指紋の列。集約した所見は抜粋の区切りごとに指紋を作り、同じ箇所の違反が
+ * 集約の構成の変化(別の違反の追加)で別の指紋にならないようにする
+ */
+export function findingFingerprints(f: Finding): string[] {
+  const excerpt = f.evidence?.excerpt
+  if (f.evidence?.key !== undefined || excerpt === undefined) {
+    return [findingFingerprint(f)]
+  }
+  return excerpt
+    .split(AGGREGATE_SEPARATOR)
+    .map((part) => hashIdentity(f, normalizeExcerpt(part)))
+}
+
+const isAsk = (excludeRuleIds: readonly string[]) => (f: Finding) =>
+  f.severity !== "info" && !excludeRuleIds.includes(f.ruleId)
 
 /** ask 以上の所見の指紋の集合。除く ruleId を指定できる */
 export function askFingerprints(
@@ -46,19 +70,17 @@ export function askFingerprints(
 ): string[] {
   return [
     ...new Set(
-      findings
-        .filter(
-          (f) => f.severity !== "info" && !excludeRuleIds.includes(f.ruleId)
-        )
-        .map(findingFingerprint)
+      findings.filter(isAsk(excludeRuleIds)).flatMap(findingFingerprints)
     )
   ]
 }
 
 /**
  * 1 回の評価の ask 以上の所見の記録を作る。before は Jev の前のルール層の所見、
- * after は Jev の調整の後の所見である。after のうち、judge/* の所見と、before に
- * ask 以上で出ていない ruleId の所見(Jev が足した所見)を judge として残す
+ * after は Jev の調整の後の所見である。
+ * rule は before に出て after でも ask 以上で残った所見で、Jev が info に下げた所見は残さない。
+ * judge は after のうち、judge/* の所見と、before に ask 以上で出ていない ruleId の所見
+ * (Jev が足した所見)である
  */
 export function askFindingRecords(
   before: readonly Finding[],
@@ -66,25 +88,28 @@ export function askFindingRecords(
   excludeRuleIds: readonly string[] = []
 ): AskFindingRecord[] {
   const out = new Map<string, AskFindingRecord>()
-  const ask = (f: Finding) =>
-    f.severity !== "info" && !excludeRuleIds.includes(f.ruleId)
+  const ask = isAsk(excludeRuleIds)
   const ruleIds = new Set(before.filter(ask).map((f) => f.ruleId))
+  const kept = new Set(askFingerprints(after, excludeRuleIds))
   for (const f of before.filter(ask)) {
-    const fingerprint = findingFingerprint(f)
-    out.set(`rule\0${fingerprint}`, {
-      ruleId: f.ruleId,
-      fingerprint,
-      origin: "rule"
-    })
+    for (const fingerprint of findingFingerprints(f)) {
+      if (!kept.has(fingerprint)) continue
+      out.set(`rule\0${fingerprint}`, {
+        ruleId: f.ruleId,
+        fingerprint,
+        origin: "rule"
+      })
+    }
   }
   for (const f of after.filter(ask)) {
     if (!f.ruleId.startsWith("judge/") && ruleIds.has(f.ruleId)) continue
-    const fingerprint = findingFingerprint(f)
-    out.set(`judge\0${fingerprint}`, {
-      ruleId: f.ruleId,
-      fingerprint,
-      origin: "judge"
-    })
+    for (const fingerprint of findingFingerprints(f)) {
+      out.set(`judge\0${fingerprint}`, {
+        ruleId: f.ruleId,
+        fingerprint,
+        origin: "judge"
+      })
+    }
   }
   return [...out.values()]
 }

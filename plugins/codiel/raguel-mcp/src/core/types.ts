@@ -141,7 +141,6 @@ export interface Artifact {
   }
 }
 
-/** 同じ run・同じフェーズの過去の attempt(common/resubmission-loop の比較の相手の候補) */
 /** ask 以上の所見 1 件の記録。origin は Jev の前のルール層(rule)か、Jev が作った所見(judge)か */
 export interface AskFindingRecord {
   ruleId: string
@@ -150,6 +149,7 @@ export interface AskFindingRecord {
   origin: "rule" | "judge"
 }
 
+/** 同じ run・同じフェーズの過去の attempt(common/resubmission-loop の比較の相手の候補) */
 export interface PriorAttempt {
   attempt: number
   verdict: Verdict

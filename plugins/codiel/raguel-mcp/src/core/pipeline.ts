@@ -381,7 +381,12 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
   const compared = comparisonContent(artifact, ruleCtx)
   let ruleFindings = [
     ...others,
-    ...resubmissionFindings({ ...artifact, content: compared }, ruleCtx, others)
+    ...resubmissionFindings(
+      { ...artifact, content: compared },
+      ruleCtx,
+      others,
+      resolveJevApiKey(deps.jevApiKey) !== undefined
+    )
   ]
 
   const askRuleIdsBeforeJudge = [

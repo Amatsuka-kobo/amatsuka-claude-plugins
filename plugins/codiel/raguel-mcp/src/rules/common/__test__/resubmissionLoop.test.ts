@@ -182,11 +182,12 @@ describe("resubmission-loop 所見の単位の修正の判定(#350)", () => {
   const deps = finding("code/new-dependency", "3: + lodash")
   const judge = finding("judge/code-security", "危険な呼び出し")
 
-  function runAfter(p: PriorAttempt, current: Finding[]) {
+  function runAfter(p: PriorAttempt, current: Finding[], jevAvailable = true) {
     return resubmissionFindings(
       makeArtifact({ content: AFTER }),
       makeCtx({}, [p]),
-      current
+      current,
+      jevAvailable
     )
   }
   // rules は Jev の前のルール層の所見、judges は Jev が作った所見
@@ -199,6 +200,25 @@ describe("resubmission-loop 所見の単位の修正の判定(#350)", () => {
 
   it("前回の指摘が Jev の所見だけでも、直した再提出は ASK にしない", () => {
     expect(runAfter(priorOf([], [judge]), [])).toEqual([])
+  })
+
+  it("Jev に問えないときは、前回の指摘が Jev の所見だけなら修正なしとみなして ASK にする", () => {
+    expect(runAfter(priorOf([], [judge]), [], false)).toHaveLength(1)
+  })
+
+  it("Jev が info に下げた前回のルール層の所見は記録せず、Jev の指摘を直した再提出を ASK にしない", () => {
+    const lowered = { ...deps, severity: "info" as const }
+    const p = prior({
+      digest: computeDigest(BEFORE),
+      askFindings: askFindingRecords([deps], [lowered, judge])
+    })
+    expect(runAfter(p, [deps])).toEqual([])
+  })
+
+  it("集約した所見に別の違反が足されても、前回の違反が残れば修正なしとみなす", () => {
+    const one = finding("code/unsafe-exec", "eval(a)")
+    const two = finding("code/unsafe-exec", "eval(a)\n…\neval(b)")
+    expect(runAfter(priorOf([one]), [two])).toHaveLength(1)
   })
 
   it("複数の指摘のうち 1 つを直せば、残りが出ていても ASK にしない", () => {

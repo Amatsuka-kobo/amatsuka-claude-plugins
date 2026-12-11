@@ -42,10 +42,16 @@ function isComparable(prior: PriorAttempt): boolean {
 interface CurrentFindings {
   ruleIds: Set<string>
   fingerprints: Set<string>
+  /** 今回の評価で Jev に問えるか(鍵があるか)。Jev の所見だけの前回の扱いを決める */
+  jevAvailable: boolean
 }
 
-function currentOf(findings: readonly Finding[]): CurrentFindings {
+function currentOf(
+  findings: readonly Finding[],
+  jevAvailable: boolean
+): CurrentFindings {
   return {
+    jevAvailable,
     ruleIds: new Set(
       findings
         .filter((f) => f.severity !== "info" && f.ruleId !== RULE_ID)
@@ -62,7 +68,8 @@ type Addressed = "addressed" | "unaddressed" | "skip"
  * 記録を持つ前回は、Jev の前のルール層の所見(origin: rule)の指紋が 1 つでも今回出ていなければ
  * 修正ありとみなす。今回側の比較も Jev の前のルール層で行うので、両側の基準がそろう。
  * ルール層の所見が無く Jev の所見(origin: judge)だけを持つ前回は、ルール層では直したかを
- * 確かめられないので修正ありとみなし、対処の有無を Jev に問う(findAddressedButSimilar)。
+ * 確かめられない。今回 Jev に問えるなら修正ありとみなして対処の有無を Jev に問い
+ * (findAddressedButSimilar)、問えないなら修正なしとみなして比べる。
  * どちらも無い前回(このルールだけが出ていた attempt)は比べない。その前回が似ていた相手は別に比べる。
  * 記録の無い古い前回は ruleId で比べ、ask 以上の ruleId がどれも今回出ていなければ修正ありとみなす
  */
@@ -72,7 +79,9 @@ function addressedOf(prior: PriorAttempt, current: CurrentFindings): Addressed {
       .filter((r) => r.origin === "rule")
       .map((r) => r.fingerprint)
     if (rule.length === 0) {
-      return prior.askFindings.length > 0 ? "addressed" : "skip"
+      if (prior.askFindings.length === 0) return "skip"
+      // Jev に問えないときは、対処を確かめる手段が無いので修正なしとみなして比べる
+      return current.jevAvailable ? "addressed" : "unaddressed"
     }
     return rule.some((fp) => !current.fingerprints.has(fp))
       ? "addressed"
@@ -136,7 +145,7 @@ export function findAddressedButSimilar(
   return similarPriors(
     content,
     priors,
-    currentOf(currentFindings),
+    currentOf(currentFindings, true),
     Math.min(threshold, MAX_SIMILARITY_THRESHOLD),
     true
   )
@@ -149,12 +158,13 @@ export function findAddressedButSimilar(
 export function resubmissionFindings(
   artifact: Artifact,
   ctx: RuleContext,
-  currentFindings: readonly Finding[] | null
+  currentFindings: readonly Finding[] | null,
+  jevAvailable = false
 ): Finding[] {
   const matched = similarPriors(
     artifact.content,
     ctx.priorAttempts,
-    currentFindings === null ? null : currentOf(currentFindings),
+    currentFindings === null ? null : currentOf(currentFindings, jevAvailable),
     similarityThreshold(ctx),
     false
   )
