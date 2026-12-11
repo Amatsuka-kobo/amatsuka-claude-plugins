@@ -299,14 +299,15 @@ describe("destructiveOpsRule のリテラル(Issue #347)", () => {
   it.each([
     ["a.sql", "truncate users;"],
     ["a.sql", "truncate table users"],
-    ["src/a.ts", "truncate users;"],
+    ["a.sql", "truncate users"],
+    ["a.sql", "truncate a_table cascade"],
+    ["src/a.ts", "truncate table users"],
     ["src/a.ts", "TRUNCATE users CASCADE"],
-    ["src/a.ts", "truncate a_table cascade"],
     ["src/a.ts", "TRUNCATE the_logs;"],
     ["src/a.ts", "TRUNCATE a_table CASCADE"],
     ["src/a.ts", "TRUNCATE a_table RESTART IDENTITY"],
-    ["ci.yml", "truncate users restrict"]
-  ])("TRUNCATE の文の形 %s の %s は大文字小文字を問わず、散文の語より先に数えて stop", (path, line) => {
+    ["ci.yml", "TRUNCATE users RESTRICT"]
+  ])("TRUNCATE の文の形 %s の %s は、散文の語より先に数えて stop", (path, line) => {
     expect(sev(path, line)).toEqual(["stop"])
   })
 
@@ -322,6 +323,66 @@ describe("destructiveOpsRule のリテラル(Issue #347)", () => {
       []
     )
     expect(sev("src/a.ts", "TRUNCATE the string")).toEqual([])
+  })
+
+  it.each([
+    ["web/a.css", "  @apply truncate hidden;"],
+    ["web/a.vue", "  @apply truncate hidden;"],
+    ["web/a.html", "  @apply truncate hidden;"],
+    ["scripts/a.sh", "truncate logfile;"],
+    ["src/a.ts", "truncate foo;"],
+    ["a.yml", "  run: truncate logs;"],
+    ["src/a.ts", "truncate a_table cascade"]
+  ])("小文字の文の形に見える %s の %s は、実行されない文脈では出さない", (path, line) => {
+    expect(sev(path, line)).toEqual([])
+  })
+
+  it.each([
+    'execSync("git push --force").toString()',
+    "os.popen('git push --force').read()",
+    'execSync("git push --force"+x)',
+    "git push --force>/dev/null",
+    "git push --force#c",
+    'execSync("rm -rf /").toString()',
+    "git push -f>/dev/null"
+  ])("force push・再帰削除の後ろに続きがあっても %s は stop", (line) => {
+    expect(sev("src/a.ts", line)).toEqual(["stop"])
+  })
+
+  it.each([
+    "git push --force-with-lease",
+    'execSync("git push --force-with-lease").toString()',
+    "git push --force-if-includes --force-with-lease"
+  ])("%s は出さない", (line) => {
+    expect(sev("src/a.ts", line)).toEqual([])
+  })
+
+  it("実行の呼び出しの折り返しも実行される文脈とみなす", () => {
+    expect(sev("src/a.ts", "execSync(", '  "rm -rf /",', ")")).toEqual(["stop"])
+    expect(sev("src/a.ts", "spawn", '("git push --force")')).toEqual(["stop"])
+  })
+
+  it("行の数が多くても各形が 100ms 未満で終わる(N=4000)", () => {
+    const N = 4000
+    const rep = (u: string) => u.repeat(N)
+    const cases: [string, string[]][] = [
+      ["a.ts", [rep("DROP TABLE x ")]],
+      ["a.ts", [`x = "${rep("DROP TABLE x ")}"`]],
+      ["a.ts", [rep("TRUNCATE a; ")]],
+      ["a.ts", [`x = "${rep("TRUNCATE a; ")}"`]],
+      ["a.ts", [rep("DELETE FROM t ")]],
+      ["a.ts", [rep('DROP TABLE x "')]],
+      ["a.sh", [rep("git reset ")]],
+      ["a.ts", [`${rep("\"a\" 'b' `c` ")}DROP TABLE x`]]
+    ]
+    for (const [path, lines] of cases) {
+      const t = performance.now()
+      check(path, lines)
+      expect(
+        performance.now() - t,
+        `${path} ${lines[0].slice(0, 20)}`
+      ).toBeLessThan(100)
+    }
   })
 
   it("コード以外のファイルの TRUNCATE users は stop", () => {
