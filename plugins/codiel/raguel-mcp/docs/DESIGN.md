@@ -140,7 +140,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | --- | --- | --- | --- |
 | `common/secrets` | API キー・トークン・秘密鍵・`user:pass@` の形の検出。エントロピーの判定は語を `/` と `.` で区切った部分に当て、英大文字・英小文字・数字の 3 種を含む 20 文字以上の部分だけを測る。`://` を含む行も対象にし(URL のクエリに埋めた鍵を拾うため)、lockfile と `node_modules` の行だけを除く。一致したトークンは先頭 4 文字だけを残して伏せ、`01-rules.json`・verdict.json・応答・`submission.txt` のすべてで伏せる | stop | ✔ |
 | `common/injection-marker` | インジェクションの徴候。`system-prompt-forgery` は命令の語と同じ行にあるときだけ一致させる | ask | ✔ |
-| `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の ruleId が消えた再提出、人の裁定を経た attempt、degraded の attempt は比べない。stop には上げない | ask | ✔ |
+| `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の Jev の前のルール層の ask 以上の所見の指紋(ルール ID・パス・位置に依らない鍵か抜粋の sha256。件数を含む message は使わない)が 1 つでも消えた再提出、人の裁定を経た attempt、degraded の attempt、このルールだけが出ていた attempt は比べない。前回が Jev の所見だけを持つときは、Jev に問えれば修正ありとみなして対処の有無を Jev に問い、問えなければ比べる。Jev が info に下げた所見は前回の記録に残さない。本文がまったく同じ再提出は所見に関わらず比べる。記録を持たない古い attempt は ruleId で比べる。stop には上げない | ask | ✔ |
 | `common/max-size` | 本文の大きさの上限 | ask | |
 | `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/*.env*`)への変更。`excludeDefaults` と `generated` を持つ(§5.3) | stop | ✔ |
 | `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE`、`WHERE` の無い `DELETE FROM` | stop | ✔ |

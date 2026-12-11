@@ -38905,10 +38905,75 @@ function digestSimilarity(a, b) {
 import * as fs3 from "node:fs";
 import * as path3 from "node:path";
 
-// src/casefile/hashchain.ts
+// src/core/fingerprint.ts
 import { createHash as createHash4 } from "node:crypto";
+var LINE_NUMBER_PREFIX = /^\d+: /;
+function normalizeExcerpt(excerpt) {
+  const lines = excerpt.split("\n").filter((line) => line.trim() !== "");
+  const numbered = lines.length > 0 && lines.every((line) => LINE_NUMBER_PREFIX.test(line));
+  return lines.map((line) => numbered ? line.replace(LINE_NUMBER_PREFIX, "") : line).map((line) => line.trim()).join("\n");
+}
+function hashIdentity(f, identity) {
+  return createHash4("sha256").update(`${f.ruleId}\0${f.evidence?.path ?? ""}\0${identity}`, "utf-8").digest("hex");
+}
+var AGGREGATE_SEPARATOR = "\n\u2026\n";
+function findingFingerprint(f) {
+  const identity = f.evidence?.key ?? (f.evidence?.excerpt !== void 0 ? normalizeExcerpt(f.evidence.excerpt) : "");
+  return hashIdentity(f, identity);
+}
+function findingFingerprints(f) {
+  const excerpt = f.evidence?.excerpt;
+  if (f.evidence?.key !== void 0 || excerpt === void 0) {
+    return [findingFingerprint(f)];
+  }
+  return excerpt.split(AGGREGATE_SEPARATOR).map((part) => hashIdentity(f, normalizeExcerpt(part)));
+}
+var isAsk = (excludeRuleIds) => (f) => f.severity !== "info" && !excludeRuleIds.includes(f.ruleId);
+function askFingerprints(findings, excludeRuleIds = []) {
+  return [
+    ...new Set(
+      findings.filter(isAsk(excludeRuleIds)).flatMap(findingFingerprints)
+    )
+  ];
+}
+function askFindingRecords(before, after, excludeRuleIds = []) {
+  const out = /* @__PURE__ */ new Map();
+  const ask = isAsk(excludeRuleIds);
+  const ruleIds = new Set(before.filter(ask).map((f) => f.ruleId));
+  const kept = new Set(askFingerprints(after, excludeRuleIds));
+  for (const f of before.filter(ask)) {
+    for (const fingerprint of findingFingerprints(f)) {
+      if (!kept.has(fingerprint)) continue;
+      out.set(`rule\0${fingerprint}`, {
+        ruleId: f.ruleId,
+        fingerprint,
+        origin: "rule"
+      });
+    }
+  }
+  for (const f of after.filter(ask)) {
+    if (!f.ruleId.startsWith("judge/") && ruleIds.has(f.ruleId)) continue;
+    for (const fingerprint of findingFingerprints(f)) {
+      out.set(`judge\0${fingerprint}`, {
+        ruleId: f.ruleId,
+        fingerprint,
+        origin: "judge"
+      });
+    }
+  }
+  return [...out.values()];
+}
+function parseAskFindingRecords(raw) {
+  if (!Array.isArray(raw)) return null;
+  return raw.filter(
+    (r) => typeof r === "object" && r !== null && typeof r.ruleId === "string" && typeof r.fingerprint === "string" && (r.origin === "rule" || r.origin === "judge")
+  );
+}
+
+// src/casefile/hashchain.ts
+import { createHash as createHash5 } from "node:crypto";
 function sha256Hex(data) {
-  return createHash4("sha256").update(data).digest("hex");
+  return createHash5("sha256").update(data).digest("hex");
 }
 function chainSeed(h) {
   return sha256Hex(
@@ -39219,6 +39284,7 @@ var CaseStore = class {
       const v = this.readVerdict(dir);
       if (!v) continue;
       const rules = readJsonOrWarn(path3.join(dir, RULES_FILE));
+      const askFindings = parseAskFindingRecords(rules?.askFindings);
       const askRuleIds = Array.isArray(rules?.askRuleIdsBeforeJudge) ? rules.askRuleIdsBeforeJudge : [
         ...new Set(
           (Array.isArray(rules?.findings) ? rules.findings : []).filter((f) => f.severity === "ask" || f.severity === "stop").map((f) => f.ruleId)
@@ -39239,6 +39305,7 @@ var CaseStore = class {
           outcomes.get(v.evaluationId)?.ruling ?? ""
         ),
         askRuleIds,
+        askFindings,
         digest: isDigest(rawDigest) ? rawDigest : null
       });
     }
@@ -41299,16 +41366,28 @@ var RULE_ID3 = "common/resubmission-loop";
 function isComparable(prior) {
   return (prior.verdict === "ASK" || prior.verdict === "STOP") && prior.judgeStatus === "ok" && !prior.hasRuling && prior.digest !== null;
 }
-function askRuleIdsOf(findings) {
-  return new Set(
-    findings.filter((f) => f.severity !== "info" && f.ruleId !== RULE_ID3).map((f) => f.ruleId)
-  );
+function currentOf(findings, jevAvailable) {
+  return {
+    jevAvailable,
+    ruleIds: new Set(
+      findings.filter((f) => f.severity !== "info" && f.ruleId !== RULE_ID3).map((f) => f.ruleId)
+    ),
+    fingerprints: new Set(askFingerprints(findings, [RULE_ID3]))
+  };
 }
-function isAddressed(prior, current) {
+function addressedOf(prior, current) {
+  if (prior.askFindings !== null) {
+    const rule = prior.askFindings.filter((r) => r.origin === "rule").map((r) => r.fingerprint);
+    if (rule.length === 0) {
+      if (prior.askFindings.length === 0) return "skip";
+      return current.jevAvailable ? "addressed" : "unaddressed";
+    }
+    return rule.some((fp) => !current.fingerprints.has(fp)) ? "addressed" : "unaddressed";
+  }
   const ids = prior.askRuleIds.filter(
     (id) => id !== RULE_ID3 && !id.startsWith("judge/")
   );
-  return ids.length > 0 && ids.every((id) => !current.has(id));
+  return ids.length > 0 && ids.every((id) => !current.ruleIds.has(id)) ? "addressed" : "unaddressed";
 }
 function similarityThreshold(ctx) {
   return Math.min(
@@ -41321,8 +41400,10 @@ function similarPriors(content, priors, current, threshold, addressed) {
   const out = [];
   for (const prior of priors) {
     if (!isComparable(prior) || prior.digest === null) continue;
-    const wasAddressed = current !== null && isAddressed(prior, current);
-    if (wasAddressed !== addressed) continue;
+    const identical = prior.digest.schemaVersion === digest.schemaVersion && prior.digest.sha256 === digest.sha256;
+    const status = identical || current === null ? "unaddressed" : addressedOf(prior, current);
+    if (status === "skip") continue;
+    if (status === "addressed" !== addressed) continue;
     const similarity = digestSimilarity(digest, prior.digest);
     if (similarity !== null && similarity >= threshold) {
       out.push({ attempt: prior.attempt, similarity });
@@ -41334,16 +41415,16 @@ function findAddressedButSimilar(content, priors, currentFindings, threshold) {
   return similarPriors(
     content,
     priors,
-    askRuleIdsOf(currentFindings),
+    currentOf(currentFindings, true),
     Math.min(threshold, MAX_SIMILARITY_THRESHOLD),
     true
   );
 }
-function resubmissionFindings(artifact, ctx, currentFindings) {
+function resubmissionFindings(artifact, ctx, currentFindings, jevAvailable = false) {
   const matched = similarPriors(
     artifact.content,
     ctx.priorAttempts,
-    currentFindings === null ? null : askRuleIdsOf(currentFindings),
+    currentFindings === null ? null : currentOf(currentFindings, jevAvailable),
     similarityThreshold(ctx),
     false
   );
@@ -42509,7 +42590,7 @@ function runRules(artifact, ctx) {
 // src/subject/code.ts
 var import_picomatch3 = __toESM(require_picomatch2(), 1);
 import { spawnSync } from "node:child_process";
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 import * as fs5 from "node:fs";
 import * as path6 from "node:path";
 
@@ -42671,7 +42752,7 @@ function readBlob(repoPath, spec) {
   return res.ok ? res.stdout : null;
 }
 function sha256Hex2(data) {
-  return createHash5("sha256").update(data).digest("hex");
+  return createHash6("sha256").update(data).digest("hex");
 }
 function parseNameStatusZ(out) {
   const tokens = out.split("\0");
@@ -43082,7 +43163,12 @@ async function judge(input2) {
   const compared = comparisonContent(artifact, ruleCtx);
   let ruleFindings = [
     ...others,
-    ...resubmissionFindings({ ...artifact, content: compared }, ruleCtx, others)
+    ...resubmissionFindings(
+      { ...artifact, content: compared },
+      ruleCtx,
+      others,
+      resolveJevApiKey(deps.jevApiKey) !== void 0
+    )
   ];
   const askRuleIdsBeforeJudge = [
     ...new Set(
@@ -43109,6 +43195,16 @@ async function judge(input2) {
   ctl.signal.throwIfAborted();
   const enabled = (id) => config2.rules[id]?.enabled !== false;
   ruleFindings = context.adjustedFindings.filter((f) => enabled(f.ruleId));
+  if (resolveJevApiKey(deps.jevApiKey) !== void 0 && context.status !== "ok" && !ruleFindings.some((f) => f.ruleId === RESUBMISSION_ID)) {
+    ruleFindings.push(
+      ...resubmissionFindings(
+        { ...artifact, content: compared },
+        ruleCtx,
+        others,
+        false
+      )
+    );
+  }
   const contextSummary = {
     enabled: resolveJevApiKey(deps.jevApiKey) !== void 0,
     status: context.status,
@@ -43161,7 +43257,11 @@ async function judge(input2) {
     precedents,
     contextRecord: context.record,
     contextSummary,
-    askRuleIdsBeforeJudge
+    askRuleIdsBeforeJudge,
+    // 次の再提出の比較に使う。Jev の前のルール層の所見と、Jev が作った所見を分けて残す
+    askFindings: askFindingRecords(others, synthesis.findings, [
+      RESUBMISSION_ID
+    ])
   });
 }
 function skippedJevSummary(apiKey) {
@@ -43403,7 +43503,8 @@ function record2(input2, store, o) {
         findings: o.ruleFindings.map(maskFinding),
         ...o.askRuleIdsBeforeJudge && {
           askRuleIdsBeforeJudge: o.askRuleIdsBeforeJudge
-        }
+        },
+        ...o.askFindings && { askFindings: o.askFindings }
       },
       null,
       2

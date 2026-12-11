@@ -48,9 +48,11 @@ import { collectDecisionSubject } from "../subject/body.js"
 import { collectCodeSubject } from "../subject/code.js"
 import { collectFilesSubject } from "../subject/files.js"
 import { SubjectInputError } from "../subject/types.js"
+import { askFindingRecords } from "./fingerprint.js"
 import { log } from "./log.js"
 import type {
   Artifact,
+  AskFindingRecord,
   ContextJudgeSummary,
   DegradedReason,
   EvaluationResult,
@@ -379,7 +381,12 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
   const compared = comparisonContent(artifact, ruleCtx)
   let ruleFindings = [
     ...others,
-    ...resubmissionFindings({ ...artifact, content: compared }, ruleCtx, others)
+    ...resubmissionFindings(
+      { ...artifact, content: compared },
+      ruleCtx,
+      others,
+      resolveJevApiKey(deps.jevApiKey) !== undefined
+    )
   ]
 
   const askRuleIdsBeforeJudge = [
@@ -410,6 +417,22 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
   // 設定で無効にしたルールの所見は、Jev が作ったものも残さない
   const enabled = (id: string) => config.rules[id]?.enabled !== false
   ruleFindings = context.adjustedFindings.filter((f) => enabled(f.ruleId))
+  // Jev の所見だけを持つ前回は、Jev に対処を問う前提で比較から外している。問い合わせが
+  // 全部は答えられなかった(skipped・unavailable・partial)ときは、修正なしとみなして比べ直す
+  if (
+    resolveJevApiKey(deps.jevApiKey) !== undefined &&
+    context.status !== "ok" &&
+    !ruleFindings.some((f) => f.ruleId === RESUBMISSION_ID)
+  ) {
+    ruleFindings.push(
+      ...resubmissionFindings(
+        { ...artifact, content: compared },
+        ruleCtx,
+        others,
+        false
+      )
+    )
+  }
   const contextSummary: ContextJudgeSummary = {
     enabled: resolveJevApiKey(deps.jevApiKey) !== undefined,
     status: context.status,
@@ -474,7 +497,11 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
     precedents,
     contextRecord: context.record,
     contextSummary,
-    askRuleIdsBeforeJudge
+    askRuleIdsBeforeJudge,
+    // 次の再提出の比較に使う。Jev の前のルール層の所見と、Jev が作った所見を分けて残す
+    askFindings: askFindingRecords(others, synthesis.findings, [
+      RESUBMISSION_ID
+    ])
   })
 }
 
@@ -737,6 +764,8 @@ interface Outcome {
   contextSummary: ContextJudgeSummary
   /** Jev の調整の前の ask 以上の ruleId。再提出の比較で今回側と同じ基準にそろえる(R2-04) */
   askRuleIdsBeforeJudge?: string[]
+  /** ask 以上の所見の記録(core/fingerprint.ts)。再提出の比較で修正の有無を所見の単位で見る */
+  askFindings?: AskFindingRecord[]
 }
 
 /** 撤去した設定キーが残っているときの警告(評価のたびに 1 件) */
@@ -846,7 +875,8 @@ function record(
         findings: o.ruleFindings.map(maskFinding),
         ...(o.askRuleIdsBeforeJudge && {
           askRuleIdsBeforeJudge: o.askRuleIdsBeforeJudge
-        })
+        }),
+        ...(o.askFindings && { askFindings: o.askFindings })
       },
       null,
       2
