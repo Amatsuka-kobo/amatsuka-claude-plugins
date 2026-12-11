@@ -18,7 +18,7 @@ Codiel オーケストレーターの基幹システム。AI が出力した成�
 1. **最終判定は決定論的** — Jev の判定を含むすべてのシグナルは、設定に宣言された閾値と合成規則によって機械的に判定へ写像される。決定論的なのは「どの観点をいつ走らせ、結果をどう合成するか」であり、Jev の確率そのものは LLM の判定である(§8)。
 2. **フェイルクローズド** — 内部エラー・設定の不備など、判定不能な状況では必ず `ASK` に倒す。エラーが `PROCEED` になる経路を作らない。
 3. **説明可能性** — すべての判定は「どのルールが・どの証拠で・どう発火したか」を findings と reasons で返し、証拠をケースファイル(§10)に残す。
-4. **STOP は 4 種の確かな危険に限る** — STOP を出せるのは秘密情報・保護パス・破壊操作・改竄の 4 種だけで、改竄以外は人が誤検知と裁定すれば通せる(§5.1、§4.3)。優先順位は `STOP > ASK > PROCEED` のままで、Jev の確率が良くても STOP は下がらない。
+4. **STOP は 4 種の確かな危険に限る** — STOP を出せるのは秘密情報・保護パス・破壊操作・改竄の 4 種だけ(保護パスは既定が ask で、設定で stop を選べる)で、改竄以外は人が誤検知と裁定すれば通せる(§5.1、§4.3)。優先順位は `STOP > ASK > PROCEED` のままで、Jev の確率が良くても STOP は下がらない。
 5. **Raguel が評価対象を自分で読む** — 呼び出し側が渡す要約や本文を検査しない。git の差分とファイルを Raguel が読み、その sha256 と HEAD を記録して、codiel の pass-gate が照合する。PROCEED は実物を検査した結果を意味する。
 6. **成果物は信頼しない入力** — 検査対象にはプロンプトインジェクションが含まれ得る前提で、ランダムなノンス付きのデリミタで囲んだデータとして渡す。
 7. **基盤の障害は内容の懸念と分ける** — 障害で ASK になった評価は `judgeStatus: degraded` を持ち、再提出の数にも判例にも入らない(§9)。
@@ -128,7 +128,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | 種 | ルール | 既定 severity |
 | --- | --- | --- |
 | 秘密情報 | `common/secrets` | stop |
-| 保護パス | `code/protected-paths` | stop |
+| 保護パス | `code/protected-paths` | ask(設定で `severity: stop` を選べる) |
 | 破壊操作 | `code/destructive-ops` | stop |
 | 改竄 | `casefile/tampered`(Raguel 本体が出す。設定不可) | stop |
 
@@ -144,8 +144,8 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `common/injection-marker` | インジェクションの徴候。code の diff では追加行だけを見る。照合の前に NFKC と空白の圧縮で揃える。`system-prompt-forgery` は否定されていない命令の語(ignore・disregard・forget・obey・無視・従え・忘れ、後ろに and・then・to を伴う override)と同じ行にあるときだけ一致させる。`role-hijack` は「you are now」の直後が普通の語の明示の一覧(using・ready・a member など)でないとき、「あなたは今から/これから」の後に「です」「になる」「になれ」か、「として」の後に振る舞い・応答・命令の語尾(振る舞|行動|答え|応答|回答|しろ|せよ|しなさい)が続くときだけ一致させる。`system-tag-forgery` は `<system>` の開きタグ、単独の `</system>`、同じ行で閉じて中身が命令のタグだけ一致させ、`<system>OK</system>` と属性付きは JSX・XML とみなして出さない(同じ行で閉じるタグは、中身が命令の語・3 語以上・日本語 8 文字以上のどれかのときだけ一致させる)。複数行にまたがる `<system>` の開きタグだけの行は一致する(既知の限界)。閉じタグ内の短い命令(2 語以下)と、`you are now at step 3` のような除外の一覧にない普通の文は区別できない(既知の限界) | ask | ✔ |
 | `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の Jev の前のルール層の ask 以上の所見の指紋(ルール ID・パス・位置に依らない鍵か抜粋の sha256。件数を含む message は使わない)が 1 つでも消えた再提出、人の裁定を経た attempt、degraded の attempt、このルールだけが出ていた attempt は比べない。前回が Jev の所見だけを持つときは、Jev に問えれば修正ありとみなして対処の有無を Jev に問い、問えなければ比べる。Jev が info に下げた所見は前回の記録に残さない。本文がまったく同じ再提出は所見に関わらず比べる。記録を持たない古い attempt は ruleId で比べる。stop には上げない | ask | ✔ |
 | `common/max-size` | 本文の大きさの上限 | ask | |
-| `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/*.env*`)への変更。`excludeDefaults` と `generated` を持つ(§5.3) | stop | ✔ |
-| `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
+| `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/.env`・`**/.env.!(*example\|*sample\|*template)`)への変更。既定は ask で、設定で `severity: stop` を選べる。`excludeDefaults` と `generated` を持つ(§5.3) | ask | ✔ |
+| `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`(`--force-with-lease` は数えない)、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE TABLE`・文末の `;` で終わる `TRUNCATE x;`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
 | `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777`。`exec`・`execSync` は文字列への `${` と変数との `+` 連結を数える。`execFile`・`execFileSync`・`spawn`・`spawnSync` は、第 2 引数が配列リテラルで同じ行に `shell: true` が無ければ数えない | ask | ✔ |
 | `code/max-diff-lines` | 差分の行数の上限(既定 500)。バイナリと lockfile(`pnpm-lock.yaml`・`package-lock.json`・`yarn.lock`・`Cargo.lock`・`go.sum`・`poetry.lock`・`Gemfile.lock`・`composer.lock`)は数えない | ask | |
 | `code/test-deletion` | テストの削除・skip 化(Go・Python・Java の命名と skip 表記を含む)。`xit(`・`xdescribe(`・`t.Skip(` はテストファイルの中だけで数える | ask | |
@@ -158,6 +158,13 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `precedent/failure-match` | 失敗判例に合致した(判例の id を message に書く)。判定は動かさない | info | |
 
 - `.md`・テストファイル・コメント行では、`code/destructive-ops` は stop を ask に、`code/unsafe-exec` は ask を info に下げる。ファイルの種別は Raguel が組んだ diff のパスで決まる。
+  - テストファイルのパスは、`test`・`tests`・`__test__`・`__tests__`・`e2e`・`spec`・`fixtures`・`__fixtures__`・`testing`・`__mocks__`・`testdata` のディレクトリと、テスト用のファイル名(`*.test.*`・`*_test.*`・`test_*`・Java の `*Test.java`)である。`code/test-deletion` も同じ判定を使う。
+  - `testing/`・`fixtures/` などの下のコードはテスト用とみなすので、本番のモジュールでもそのディレクトリの下なら 1 段下がる。
+  - `code/destructive-ops` がリテラルを区別するのは、コードの拡張子(`.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.py`・`.rb`・`.go`・`.java`・`.kt`・`.rs`・`.php`・`.cs`・`.swift`・`.scala`)のファイルだけである。`.json`・`.yml`・`.sql`・シェル・Makefile などはリテラルを区別せず、今までどおり stop にする。
+  - コードのファイルでは、正規表現リテラルの中の一致を出さない。文字列リテラルの中の一致は ask にする(変数に入れて後で実行する形を見逃さないため)。行のどこかに SQL・コマンドの実行の呼び出し(`query`・`execute`・`exec`・`run`・`system`・`spawn`・`Popen`・`sh` など、`sql`・`$executeRaw` のタグ付きテンプレート、zx の `$`、Ruby のバッククォートと `%x`。大文字小文字を区別しない)があれば(直前の行が開き括弧か呼び出しの語で終わるときも)、同じ行の文字列リテラルは実行される文脈とみなす。実行される文脈でも、SQL(`DROP`・`TRUNCATE`・`DELETE`)は ask、ルート・ホーム・変数を対象にした再帰削除と force push は stop のままである。
+  - `TRUNCATE TABLE` は大文字小文字を区別せず、どのファイルでも stop にする。`.sql` のファイルと実行される文脈(実行の呼び出しがある行)では、緩い形 `TRUNCATE x` と文の形(文末の `;` で終わる形、`CASCADE`・`RESTART IDENTITY`・`RESTRICT` を伴う形)も大文字小文字を区別せずに数え、`.sql` の `truncate users` は `;` が無くても stop、`db.query("truncate sessions")` は ask にする。それ以外のファイルでは、緩い形も文の形も大文字だけで数える(小文字の `truncate` は CSS の `@apply truncate hidden;`・関数・コマンドと区別できない)。文の形は散文の語の一覧より先に確かめるので、`TRUNCATE the_logs;` は数え、`TRUNCATE the string` は数えない。コードのファイルのリテラルでない行では、緩い形のうち直後の語が冠詞・前置詞・代名詞(`the`・`a`・`to`・`of`・`long`・`text` など)のものは散文として出さず、残りは ask にする。
+  - 限界: `spawn("rm", ["-rf", "/"])` や `execFileSync("git", ["push", "--force"])` のように、コマンドと引数を配列に分けて渡す形は検出しない(この Issue より前からある)。別の行で実行される文字列は、実行される文脈とみなせず ask になる。
+  - 閉じていない引用符と、複数行にまたがるテンプレートの 2 行目以降は、リテラルとみなさず stop のままにする。1 行に一致が複数あるときは、最も重い判定を採る。
 - info の所見は判定を動かさない。
 - `code/unsafe-exec` がシェルを経由しないとみなすのは、呼び出しが同じ行で括弧の対応まで閉じ、第 1 引数が連結でも、シェル(`sh`・`bash`・`cmd`・`pwsh` など)でもなく、インタープリタ・ラッパー(`python`・`node`・`env`・`sudo` など)のときは配列に実行フラグも本物のシェルの名前も無く、既知の非シェル(`git`・`make`・`tar`・`npm` など)以外では配列に `-c`・`/c`・`-e`・PowerShell の `-Command` の短縮形(大文字小文字を区別しない)が無く、第 3 引数が無いか `shell` の語と展開を含まないオブジェクトリテラルのときだけである。複数行の呼び出しは除外せず、従来どおり判定する。
 - `code/new-dependency` は、lockfile の追加を registry(registry.npmjs.org・registry.yarnpkg.com・npm.pkg.github.com)の外へ解決されるもの(`tarball:`・`repo:`・`resolved` が git・`file:`・許可リスト外の URL)に限って、マニフェストが無くても数える。限界として、registry 内の新しい依存を lockfile だけで持ち込む変更は検出しない。
@@ -172,7 +179,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 | パラメータ | 既定 | 意味 |
 | --- | --- | --- |
-| `excludeDefaults` | `[]` | 既定の glob のうち保護から外すもの。既定の glob と文字列で完全に一致するものだけを受ける |
+| `excludeDefaults` | `[]` | 既定の glob のうち保護から外すもの。既定の glob と文字列で完全に一致するものだけを受ける。旧い既定 `**/*.env*` は、`.env` の glob をまとめて外す指定として受ける |
 | `generated` | `[]` | 生成物の glob。固定部(ワイルドカードを含む最初のセグメントより前)が空の glob は受けない |
 
 - 保護の glob は、既定の glob と利用者の `globs` の和集合から `excludeDefaults` を除いたものである。
@@ -180,6 +187,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 - 名前の変更(rename)は、移動元と移動先の両方のパスで判定する。どちらかが保護パスなら `code/protected-paths` を当て、生成物・レポートとして外すのは両方が外す対象のときだけにする。`code/test-deletion` も移動元を見る。保護パスのファイルを外へ移して保護を抜ける経路を塞ぐためである。
 - 差分が生成物だけなら `code/generated-only`(info)を出し、手書きの変更を生成物に見せかける抜け道の手がかりにする。
 - 外した既定の glob と `generated` は `policy.protectedPaths` と list_rules に毎回出る。
+- 既定の glob は `.env` のファイルに絞ってあり、`prod.env` のような `*.env` と `.envrc` は当たらない(既知の限界)。本文の秘密情報は `common/secrets` が見る。
 - E2E のレポートは、`.codiel/config.json` の `testsDir` の配下で、`testsDir` からの相対パスに `reports/` のセグメントを含むファイルである。利用者の設定なしに生成物と同じに扱い、レポートだけの差分は変更なしとして PROCEED にする。判定は codiel の `isE2eReport` と同じである(`src/config/paths.ts`)。
 
 ## 6. 重さ判定は撤去した
@@ -212,7 +220,7 @@ adversarial・steelman・crosscheck・meta の LLM パネルと、`claude`・`co
 - 閾値は `contextJudge.thresholds.lower`(既定 0.5、下げる向きと「満たす」型の問い)と `raise`(既定 0.7、上げる向きと「持ち込む」型の問い)である。確率が閾値の間にあるときは決定論の結果のままにする。
 - 問い合わせは、候補の補正と本文(語彙・再提出・injection・内容判定)の 2 本を並列に送る。上限は `contextJudge.timeoutMs`(既定 20000)である。
 - 送る本文は `common/secrets` の伏せ字を当てた後のものである。入力が上限(合計 51,200 トークン相当、1 つの値 25,600)を超えた対象は、本文を切らずに送らない。切ると、切った先を見ないまま判定を下げうるためである。
-- `common/secrets` が ask 以上を出したとき、`code/protected-paths`・`casefile/tampered` が stop を出したときは Jev を呼ばない(秘密情報かもしれない成果物を外部へ送らず、判定も変わらないため)。
+- `common/secrets` が ask 以上を出したとき、`code/protected-paths`(既定は ask で、設定で stop を選んだときだけ)・`casefile/tampered` が stop を出したときは Jev を呼ばない(秘密情報かもしれない成果物を外部へ送らず、判定も変わらないため)。
 - Jev の失敗・入力の上限超過のときは、失敗した問い合わせの結果だけを使わず、成功した側は使って `status` を `partial` にする。本文が失敗したときは、内容判定を行わない。`contextJudge/unavailable`(info)と `reasons` に原因を残す。`judgeStatus` は ok のままで、再試行はしない。
 - 質問の ID・確率・水準・当てた変更は `07-context.json` に残す(本文は入れない)。
 - 鍵があると、成果物が伏せ字の後で TypeSafe AI へ送られる。

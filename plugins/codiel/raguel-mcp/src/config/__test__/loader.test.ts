@@ -345,14 +345,15 @@ describe("loadConfig - 深いマージと和集合(E2)", () => {
   it.each([
     ["[]", []],
     ['["src/auth/**"]', ["src/auth/**"]]
-  ])("code/protected-paths の globs が %s でも既定の 3 つの glob が残る", (globs, extra) => {
+  ])("code/protected-paths の globs が %s でも既定の 4 つの glob が残る", (globs, extra) => {
     process.chdir(workDir)
     useConfig(`{"rules":{"code/protected-paths":{"globs":${globs}}}}`)
     const { config } = loadConfig()
     expect(config.rules["code/protected-paths"].globs).toEqual([
       ".github/**",
       "infra/**",
-      "**/*.env*",
+      "**/.env",
+      "**/.env.!(*example|*sample|*template)",
       ...extra
     ])
   })
@@ -380,10 +381,25 @@ describe("loadConfig - 保護パスの既定の除外と生成物(R20)", () => {
         "code/protected-paths": { excludeDefaults: ["infra/**", ".github/**"] }
       }
     })
-    expect(config.rules["code/protected-paths"].globs).toEqual(["**/*.env*"])
+    expect(config.rules["code/protected-paths"].globs).toEqual([
+      "**/.env",
+      "**/.env.!(*example|*sample|*template)"
+    ])
     expect(config.rules["code/protected-paths"].excludeDefaults).toEqual([
       "infra/**",
       ".github/**"
+    ])
+  })
+
+  it("旧い既定の glob を excludeDefaults に名指しした設定は読み込め、.env の glob が外れる(#346)", () => {
+    const { config } = loadRaguel({
+      rules: {
+        "code/protected-paths": { excludeDefaults: ["**/*.env*"] }
+      }
+    })
+    expect(config.rules["code/protected-paths"].globs).toEqual([
+      ".github/**",
+      "infra/**"
     ])
   })
 
@@ -399,7 +415,8 @@ describe("loadConfig - 保護パスの既定の除外と生成物(R20)", () => {
     expect(config.rules["code/protected-paths"].globs).toEqual([
       ".github/**",
       "infra/**",
-      "**/*.env*",
+      "**/.env",
+      "**/.env.!(*example|*sample|*template)",
       "src/auth/**"
     ])
   })
@@ -520,6 +537,13 @@ describe("loadConfig - sealed と不変条件(A3・R21)", () => {
     expect(() =>
       loadRaguel({ rules: { "code/unsafe-exec": { severity: "info" } } })
     ).toThrow(/code\/unsafe-exec/)
+  })
+
+  it("code/protected-paths に severity: stop を書いた設定は読める(#346)", () => {
+    const { config } = loadRaguel({
+      rules: { "code/protected-paths": { severity: "stop" } }
+    })
+    expect(config.rules["code/protected-paths"].severity).toBe("stop")
   })
 
   it("stop にできないルールの severity: stop は読み込みエラー", () => {

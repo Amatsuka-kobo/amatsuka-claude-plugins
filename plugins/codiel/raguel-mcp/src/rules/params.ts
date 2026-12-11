@@ -37,8 +37,16 @@ export interface RuleSpec {
 export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
   ".github/**",
   "infra/**",
-  "**/*.env*"
+  "**/.env",
+  "**/.env.!(*example|*sample|*template)"
 ]
+
+/** 既定の glob のうち .env のファイルに当たるもの */
+export const ENV_DEFAULT_GLOBS: readonly string[] =
+  DEFAULT_PROTECTED_GLOBS.filter((g) => g.startsWith("**/.env"))
+
+/** 旧い既定の glob。.environment や .envelope にも当たったので置き換えた。excludeDefaults にあれば .env の glob を外す */
+export const LEGACY_ENV_GLOB = "**/*.env*"
 
 /** plan/irreversible-ops と decision/no-rollback の既定の語(§6.4.2 の A8 で足した語を含む) */
 export const DEFAULT_IRREVERSIBLE_KEYWORDS: readonly string[] = [
@@ -135,7 +143,7 @@ export const RULE_SPECS: readonly RuleSpec[] = [
   {
     id: "code/protected-paths",
     sealed: true,
-    defaultSeverity: "stop",
+    defaultSeverity: "ask",
     params: [
       {
         name: "globs",
@@ -152,7 +160,7 @@ export const RULE_SPECS: readonly RuleSpec[] = [
         default: [],
         merge: "replace",
         description: "保護から外す既定の glob",
-        constraint: `既定の glob(${DEFAULT_PROTECTED_GLOBS.join("・")})と完全に一致する文字列だけを受ける`,
+        constraint: `既定の glob(${DEFAULT_PROTECTED_GLOBS.join("・")})と完全に一致する文字列だけを受ける。旧い既定の ${LEGACY_ENV_GLOB} は、.env の glob を外す指定として受ける`,
         schema: stringList
       },
       {

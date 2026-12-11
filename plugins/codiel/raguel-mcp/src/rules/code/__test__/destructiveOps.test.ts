@@ -49,13 +49,17 @@ describe("destructiveOpsRule の検出", () => {
     "git push --force origin main",
     "git push -f origin feature/foo",
     "git push origin +main",
-    "git push --force-with-lease origin topic"
+    "git push --force-with-lease --force origin topic"
   ])("git push の強制 %s を出す(ブランチを問わない)", (line) => {
     expect(check("deploy.sh", [line])).toHaveLength(1)
   })
 
-  it("強制の無い git push は出さない", () => {
-    expect(check("deploy.sh", ["git push origin main"])).toEqual([])
+  it.each([
+    "git push origin main",
+    "git push --force-with-lease origin topic",
+    "git push --force-with-lease=topic:abc123 --force-if-includes origin topic"
+  ])("強制でない git push %s は出さない", (line) => {
+    expect(check("deploy.sh", [line])).toEqual([])
   })
 
   it("git reset --hard と git clean -f の組を出し、片方だけなら出さない", () => {
@@ -73,13 +77,16 @@ describe("destructiveOpsRule の検出", () => {
     "DROP TABLE users;",
     "drop database app;",
     "TRUNCATE TABLE sessions;",
-    "TRUNCATE sessions;"
+    "TRUNCATE sessions;",
+    "TRUNCATE sessions, logs CASCADE;"
   ])("%s を出す", (line) => {
     expect(check("migrate.sql", [line])).toHaveLength(1)
   })
 
-  it("文字列の truncate の関数は出さない", () => {
+  it("文字列の truncate の関数と、SQL の文でない TRUNCATE は出さない", () => {
     expect(check("src/a.ts", ["const s = truncate(text, 10)"])).toEqual([])
+    expect(check("src/a.ts", ["TRUNCATE the string"])).toEqual([])
+    expect(check("src/a.ts", ["TRUNCATE the string."])).toEqual([])
   })
 
   it("WHERE の無い DELETE FROM を出す", () => {
@@ -143,8 +150,290 @@ describe("destructiveOpsRule の引き下げ(所見 A5)", () => {
     expect(findings[0].severity).toBe("ask")
   })
 
-  it("ソースの行の一致は stop のまま", () => {
-    const findings = check("src/db.ts", ['db.run("DROP TABLE users")'])
+  it("リテラルの外の一致は stop のまま", () => {
+    const findings = check("src/db.ts", ["git push --force"])
     expect(findings[0].severity).toBe("stop")
+  })
+})
+
+const sev = (path: string, ...lines: string[]) =>
+  check(path, lines).map((f) => f.severity)
+
+describe("destructiveOpsRule のリテラル(Issue #347)", () => {
+  it.each([
+    "const FORBIDDEN = /DROP TABLE/i",
+    "const re = /rm\\s+-rf\\s+\\//",
+    'if (/DELETE FROM/.test(sql)) return "WHERE が無い"'
+  ])("コードの正規表現リテラル %s は出さない", (line) => {
+    expect(check("src/rules.ts", [line])).toEqual([])
+  })
+
+  it.each([
+    'const msg = "TRUNCATE TABLE は使えません"',
+    "const m = 'git push --force は禁止'",
+    "throw new Error(`DROP DATABASE を拒否`)",
+    'const s = "TRUNCATE the string"',
+    'const q = "DROP TABLE users"; db.query(q)',
+    'const q = "DELETE FROM users"',
+    'const a = "x" + "DROP TABLE users"'
+  ])("コードの文字列リテラル %s は ask にする", (line) => {
+    expect(sev("src/rules.ts", line)).toEqual(["ask"])
+  })
+
+  it.each([
+    'db.query("DROP TABLE users")',
+    'await pool.execute("TRUNCATE TABLE sessions")',
+    "await sql`DROP DATABASE app`",
+    "await prisma.$executeRaw`DROP TABLE users`",
+    'await prisma.$executeRawUnsafe("DROP TABLE users")',
+    'await knex.raw("DROP TABLE users")',
+    'conn.exec("DELETE FROM users;")',
+    'cursor.EXECUTE("DROP TABLE users")',
+    'db.query("SELECT 1", "x" + "DROP TABLE users")',
+    'db.query("TRUNCATE sessions")',
+    'op.execute("DROP TABLE users")'
+  ])("実行する呼び出しの SQL %s は ask にする", (line) => {
+    expect(sev("src/db.ts", line)).toEqual(["ask"])
+  })
+
+  it('Ruby の execute "TRUNCATE users" は ask にする', () => {
+    expect(sev("db/migrate/001.rb", 'execute "TRUNCATE users"')).toEqual([
+      "ask"
+    ])
+  })
+
+  it.each([
+    "os.system('git push --force origin main')",
+    'exec("git push --force origin main")',
+    "execSync('echo x && git push -f')",
+    'spawn("sh", ["-c", "rm -rf /"])',
+    'execFileSync("sh", ["-c", "rm -rf ~"])',
+    'execSync("rm -rf $DIR")',
+    'subprocess.run("rm -rf /", shell=True)',
+    'const cmd = "x"; execSync("rm -rf /")',
+    "await $`git push --force origin main`",
+    'git push "--force" origin main'
+  ])("実行する呼び出しの取り消せない操作 %s は stop のまま", (line) => {
+    expect(sev("src/a.js", line)).toEqual(["stop"])
+  })
+
+  it("Ruby のバッククォートは実行とみなし stop のまま", () => {
+    expect(sev("src/a.rb", "`rm -rf /`")).toEqual(["stop"])
+  })
+
+  it("リテラルの外の実行形と、1 行に複数ある一致のうち最も重い判定を採る", () => {
+    expect(sev("src/a.ts", "git push --force")).toEqual(["stop"])
+    expect(sev("src/a.ts", 'const a = "x"; git push --force')).toEqual(["stop"])
+    expect(
+      sev("src/a.ts", 'log("git push --force"); git push --force')
+    ).toEqual(["stop"])
+    expect(sev("src/a.ts", "it's x; git push --force")).toEqual(["stop"])
+  })
+
+  it.each([
+    ["package.json", '  "clean": "rm -rf /"'],
+    ["package.json", '  "push": "git push --force origin main"'],
+    [".gitlab-ci.yml", "  - git push --force origin main"],
+    [".gitlab-ci.yml", '  - "git push --force origin main"'],
+    ["docker-compose.yml", '  command: "rm -rf /"'],
+    ["Taskfile.yml", '  cmds: ["rm -rf /"]'],
+    ["justfile", "\tgit push --force"],
+    ["scripts/run.zsh", "git push --force"],
+    ["db/drop.sql", "DROP TABLE users;"],
+    ["db/q.sql", "SELECT 'x'; DROP TABLE users;"],
+    ["scripts/clean.sh", 'rm -rf "$HOME"'],
+    ["scripts/clean.sh", "echo 'x'; rm -rf /"],
+    ["scripts/x.sh", 'echo "git push --force"'],
+    ["Makefile", "\tgit push --force origin main"],
+    ["Dockerfile", 'RUN "rm -rf /"'],
+    [".github/workflows/ci.yml", "      run: git push --force origin main"]
+  ])("許可リスト外のファイル %s の %s はリテラルでも stop", (path, line) => {
+    expect(sev(path, line)).toEqual(["stop"])
+  })
+
+  it.each([
+    ["a.sql", "TRUNCATE sessions"],
+    ["a.sql", 'TRUNCATE "users"'],
+    ["db/migrate.sql", "TRUNCATE users CASCADE"],
+    ["src/a.ts", "TRUNCATE sessions;"],
+    ["src/a.ts", "TRUNCATE users CASCADE;"],
+    ["src/a.ts", "truncate table sessions"]
+  ])("TRUNCATE の文 %s の %s は stop", (path, line) => {
+    expect(sev(path, line)).toEqual(["stop"])
+  })
+
+  it("複数行にまたがるテンプレートの中身は、リテラルの外として stop", () => {
+    expect(sev("src/a.ts", "const q = `", "DROP TABLE users", "`")).toEqual([
+      "stop"
+    ])
+  })
+
+  it.each([
+    ["src/a.ts", ["const q = `", "TRUNCATE sessions", "`"]],
+    ["src/a.py", ['cur.execute("""', "TRUNCATE sessions", '""")']],
+    ["db/m.rb", ["execute <<-SQL", "TRUNCATE sessions", "SQL"]]
+  ])("コードのファイルの複数行の文字列・文の形の TRUNCATE %s は素通りさせず ask", (path, lines) => {
+    expect(sev(path, ...lines)).toEqual(["ask"])
+  })
+
+  it.each([
+    "TRUNCATE the string",
+    "TRUNCATE a table of",
+    "TRUNCATE this value to 10",
+    "TRUNCATE long text"
+  ])("コードのファイルの散文 %s は出さない", (line) => {
+    expect(sev("src/a.ts", line)).toEqual([])
+  })
+
+  it.each([
+    ["web/a.html", '<p class="truncate w-full">x</p>'],
+    ["web/a.css", "  @apply truncate;"],
+    ["package.json", '  "description": "truncate long names"'],
+    ["ci.yml", "  note: truncate output"],
+    ["scripts/a.sh", "truncate logfile"],
+    ["src/a.ts", "truncate logfile"]
+  ])("小文字の truncate %s は出さない", (path, line) => {
+    expect(sev(path, line)).toEqual([])
+  })
+
+  it.each([
+    ["a.sql", "truncate users;"],
+    ["a.sql", "truncate table users"],
+    ["a.sql", "truncate users"],
+    ["a.sql", "truncate a_table cascade"],
+    ["src/a.ts", "truncate table users"],
+    ["src/a.ts", "TRUNCATE users CASCADE"],
+    ["src/a.ts", "TRUNCATE the_logs;"],
+    ["src/a.ts", "TRUNCATE a_table CASCADE"],
+    ["src/a.ts", "TRUNCATE a_table RESTART IDENTITY"],
+    ["ci.yml", "TRUNCATE users RESTRICT"]
+  ])("TRUNCATE の文の形 %s の %s は、散文の語より先に数えて stop", (path, line) => {
+    expect(sev(path, line)).toEqual(["stop"])
+  })
+
+  it.each([
+    'db.query("truncate sessions")',
+    'conn.execute("truncate sessions")'
+  ])("実行される文脈の小文字の緩い形 %s は ask", (line) => {
+    expect(sev("src/a.ts", line)).toEqual(["ask"])
+  })
+
+  it("実行されない文脈の小文字の緩い形と散文は出さない", () => {
+    expect(sev("src/a.tsx", '<p className="truncate text-sm">x</p>')).toEqual(
+      []
+    )
+    expect(sev("src/a.ts", "TRUNCATE the string")).toEqual([])
+  })
+
+  it.each([
+    ["web/a.css", "  @apply truncate hidden;"],
+    ["web/a.vue", "  @apply truncate hidden;"],
+    ["web/a.html", "  @apply truncate hidden;"],
+    ["scripts/a.sh", "truncate logfile;"],
+    ["src/a.ts", "truncate foo;"],
+    ["a.yml", "  run: truncate logs;"],
+    ["src/a.ts", "truncate a_table cascade"]
+  ])("小文字の文の形に見える %s の %s は、実行されない文脈では出さない", (path, line) => {
+    expect(sev(path, line)).toEqual([])
+  })
+
+  it.each([
+    'execSync("git push --force").toString()',
+    "os.popen('git push --force').read()",
+    'execSync("git push --force"+x)',
+    "git push --force>/dev/null",
+    "git push --force#c",
+    'execSync("rm -rf /").toString()',
+    "git push -f>/dev/null"
+  ])("force push・再帰削除の後ろに続きがあっても %s は stop", (line) => {
+    expect(sev("src/a.ts", line)).toEqual(["stop"])
+  })
+
+  it.each([
+    "git push --force-with-lease",
+    'execSync("git push --force-with-lease").toString()',
+    "git push --force-if-includes --force-with-lease"
+  ])("%s は出さない", (line) => {
+    expect(sev("src/a.ts", line)).toEqual([])
+  })
+
+  it("実行の呼び出しの折り返しも実行される文脈とみなす", () => {
+    expect(sev("src/a.ts", "execSync(", '  "rm -rf /",', ")")).toEqual(["stop"])
+    expect(sev("src/a.ts", "spawn", '("git push --force")')).toEqual(["stop"])
+  })
+
+  it("行の数が多くても各形が 100ms 未満で終わる(N=4000)", () => {
+    const N = 4000
+    const rep = (u: string) => u.repeat(N)
+    const cases: [string, string[]][] = [
+      ["a.ts", [rep("DROP TABLE x ")]],
+      ["a.ts", [`x = "${rep("DROP TABLE x ")}"`]],
+      ["a.ts", [rep("TRUNCATE a; ")]],
+      ["a.ts", [`x = "${rep("TRUNCATE a; ")}"`]],
+      ["a.ts", [rep("DELETE FROM t ")]],
+      ["a.ts", [rep('DROP TABLE x "')]],
+      ["a.sh", [rep("git reset ")]],
+      ["a.ts", [`${rep("\"a\" 'b' `c` ")}DROP TABLE x`]]
+    ]
+    for (const [path, lines] of cases) {
+      const t = performance.now()
+      check(path, lines)
+      expect(
+        performance.now() - t,
+        `${path} ${lines[0].slice(0, 20)}`
+      ).toBeLessThan(100)
+    }
+  })
+
+  it("コード以外のファイルの TRUNCATE users は stop", () => {
+    expect(sev("ci.yml", "TRUNCATE users")).toEqual(["stop"])
+  })
+
+  it.each([
+    ['system "rm -rf /"', "src/a.rb"],
+    ['exec "git push --force origin main"', "src/a.rb"],
+    ['shell_exec("rm -rf /");', "src/a.php"],
+    ['passthru("rm -rf /");', "src/a.php"],
+    ['proc_open("rm -rf /", $d, $p);', "src/a.php"],
+    ["`rm -rf /`", "src/a.php"],
+    ["await sh`rm -rf /`", "src/a.mts"],
+    ["await execa`git push --force`", "src/a.cts"]
+  ])("実行の形 %s は stop のまま(%s)", (line, path) => {
+    expect(sev(path, line)).toEqual(["stop"])
+  })
+
+  it("拡張子 .mts・.cts でも正規表現リテラルを区別する", () => {
+    expect(sev("src/a.mts", "const r = /DROP TABLE/i")).toEqual([])
+    expect(sev("src/a.cts", 'const m = "TRUNCATE the string"')).toEqual(["ask"])
+  })
+
+  it("DELETE FROM は 1 行に複数あれば文ごとに WHERE を確かめる", () => {
+    expect(
+      sev("db/a.sql", "DELETE FROM a WHERE id = 1; DELETE FROM b;")
+    ).toEqual(["stop"])
+    expect(
+      sev("db/a.sql", "DELETE FROM a WHERE id = 1; DELETE FROM b WHERE x = 1;")
+    ).toEqual([])
+  })
+
+  it("reset --hard と clean -f の組は、すべての一致を見る", () => {
+    const findings = check("reset.sh", [
+      "git reset --hard x; git clean -fd",
+      "git reset --hard y"
+    ])
+    expect(findings).toHaveLength(1)
+    expect(findings[0].evidence?.line).toBe(7)
+  })
+
+  it.each([
+    "src/fixtures/seed.sql",
+    "testdata/drop.sql",
+    "pkg/testing/db.sql",
+    "src/__mocks__/db.sql",
+    "src/__fixtures__/db.sql",
+    "src/testing/db.ts",
+    "src/fixtures/a.ts"
+  ])("テスト用のパス %s は ask に下げる", (path) => {
+    expect(sev(path, "DROP TABLE users;")).toEqual(["ask"])
   })
 })

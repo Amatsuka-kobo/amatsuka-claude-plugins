@@ -157,7 +157,13 @@ describe("assertInvariants(設計書 §6.12.3)", () => {
       expect(() =>
         assertInvariants(
           withRule("code/protected-paths", {
-            excludeDefaults: [".github/**", "infra/**", "**/*.env*"]
+            excludeDefaults: [
+              ".github/**",
+              "infra/**",
+              "**/.env",
+              "**/.env.!(*example|*sample|*template)",
+              "**/*.env*"
+            ]
           })
         )
       ).not.toThrow()
