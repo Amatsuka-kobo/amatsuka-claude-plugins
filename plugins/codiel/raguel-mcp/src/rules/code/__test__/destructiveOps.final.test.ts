@@ -48,13 +48,13 @@ describe("destructive-ops: PR #394 の最後の指摘", () => {
     ).toEqual(["stop"])
   })
 
-  it("R3: clap の 1 行形は dev と同じ ask", () => {
+  it("clap の 1 行形は Command::new が同じ行にあるので stop(限界)", () => {
     expect(
       sev(
         "src/a.rs",
         'Command::new("app").arg(Arg::new("x").help("never run rm -rf /"))'
       )
-    ).toEqual(["ask"])
+    ).toEqual(["stop"])
     expect(
       sev("src/a.rs", 'Command::new("sh").arg("-c").arg("rm -rf /")')
     ).toEqual(["stop"])

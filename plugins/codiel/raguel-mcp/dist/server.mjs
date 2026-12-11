@@ -42383,14 +42383,31 @@ var SHELL_STATEMENT_RE = new RegExp(
 );
 function shellStatementStart(line, pos) {
   let k = pos - 1;
-  while (k >= 0 && /\s/.test(line[k])) k--;
+  for (; ; ) {
+    while (k >= 0 && /\s/.test(line[k])) k--;
+    if (k >= 1 && line[k] === "/" && line[k - 1] === "*") {
+      const open2 = line.lastIndexOf("/*", k - 2);
+      if (open2 < 0) return false;
+      k = open2 - 1;
+    } else break;
+  }
   if (k < 0 || "\"'`;".includes(line[k])) return true;
-  return k < pos - 1 && ((line[k] === "c" || line[k] === "e") && line[k - 1] === "-" || line.startsWith("--command", k - 8) || line.startsWith("--execute", k - 8));
+  let w = k;
+  while (w > 0 && !/\s/.test(line[w - 1])) w--;
+  const token = line.slice(w, k + 1);
+  return k < pos - 1 && /^-[A-Za-z]*[ce]$|^--(?:command|execute)$/.test(token) || /^--(?:command|execute)=$/.test(token);
 }
 function commentStart(line, body) {
   if (body) {
-    for (let i = line.indexOf("--"); i >= 0; i = line.indexOf("--", i + 1)) {
-      if (i === 0 || /\s/.test(line[i - 1])) return i;
+    let q = "";
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (q) {
+        if (c === q) q = "";
+      } else if (c === '"' || c === "'") q = c;
+      else if (c === "-" && line[i + 1] === "-" && (i === 0 || /\s/.test(line[i - 1]))) {
+        return i;
+      }
     }
     return line.length;
   }
@@ -42462,12 +42479,21 @@ var EXEC_NAMES = "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|c
 var EXEC_SUFFIX = "(?:Sync|Raw|Unsafe|Async|File)?";
 var EXEC_PAREN_SRC = `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(`;
 var CONT_PAREN_SRC = `\\b(?:exec|spawn|execa|system|popen|check_call|check_output|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|subprocess\\.(?:run|call|Popen)|Popen)${EXEC_SUFFIX}\\s*\\(`;
-var ARG_CALL_RE = /\.args?\s*\(/;
-var CLAP_ARG_RE = /\.args?\s*\(\s*Arg::new\s*\(/g;
-function hasClapArg(line, spans) {
-  if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) return false;
-  for (const m of line.matchAll(CLAP_ARG_RE)) {
-    if (spanAt(spans, m.index) === void 0) return true;
+var ARG_CALL_G = /\.args?\s*\(\s*(Arg::new\s*\()?/g;
+function codeCommentStart(line, spans) {
+  for (let i = line.indexOf("/"); i >= 0; i = line.indexOf("/", i + 1)) {
+    if ((line[i + 1] === "/" || line[i + 1] === "*") && spanAt(spans, i) === void 0) {
+      return i;
+    }
+  }
+  return line.length;
+}
+function hasExecArg(line, spans) {
+  const end = codeCommentStart(line, spans);
+  for (const m of line.matchAll(ARG_CALL_G)) {
+    if (m.index < end && m[1] === void 0 && spanAt(spans, m.index) === void 0) {
+      return true;
+    }
   }
   return false;
 }
@@ -42482,8 +42508,7 @@ var PREV_OPEN_RE = new RegExp(
 );
 function isExecLine(file2, index, commandNew, spans) {
   const line = file2.additions[index];
-  const clap = hasClapArg(line, spans);
-  return EXEC_CALL_RE.test(clap ? line.replace(/\bCommand::new\s*\(/g, "") : line) || commandNew[index] && !clap && ARG_CALL_RE.test(line) || EXEC_TAG_RE.test(line) || index > 0 && file2.additionLines[index] === file2.additionLines[index - 1] + 1 && PREV_OPEN_RE.test(file2.additions[index - 1]);
+  return EXEC_CALL_RE.test(line) || commandNew[index] && hasExecArg(line, spans) || EXEC_TAG_RE.test(line) || index > 0 && file2.additionLines[index] === file2.additionLines[index - 1] + 1 && PREV_OPEN_RE.test(file2.additions[index - 1]);
 }
 var EXEC_SPAN_LINES = 10;
 function execContinued(file2, spans) {
@@ -42536,7 +42561,7 @@ function commandNewLines(file2) {
 }
 var HEREDOC_RE = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/;
 var SQL_CLIENT_RE = /\b(?:psql|mysql|sqlite3)\b/;
-var SQL_ARGS_RE = /(?:^|\s)(?:-c|-e|--command|--execute)(?=[\s="']|$)|<<|\||["']/;
+var SQL_ARGS_RE = /(?:^|\s)(?:-[A-Za-z]*[ce]|--command|--execute)(?=[\s="']|$)|<<|\||["']/;
 function heredocDelimiter(line) {
   const m = HEREDOC_RE.exec(line);
   if (!m) return void 0;

@@ -430,16 +430,27 @@ const SHELL_STATEMENT_RE = new RegExp(
   "gi"
 )
 
-/** pos の直前が、文の先頭(行頭・引用符の開き・`;`・`-c `・`-e `)か */
+/**
+ * pos の直前が、文の先頭(行頭・引用符の開き・`;`・`-c `・`-e `・`-tc ` のような短いオプションのまとまり・
+ * `--command=`・`--execute=`)か。直前の SQL のブロックコメントは読み飛ばす
+ */
 function shellStatementStart(line: string, pos: number): boolean {
   let k = pos - 1
-  while (k >= 0 && /\s/.test(line[k])) k--
+  for (;;) {
+    while (k >= 0 && /\s/.test(line[k])) k--
+    if (k >= 1 && line[k] === "/" && line[k - 1] === "*") {
+      const open = line.lastIndexOf("/*", k - 2)
+      if (open < 0) return false
+      k = open - 1
+    } else break
+  }
   if (k < 0 || "\"'`;".includes(line[k])) return true
+  let w = k
+  while (w > 0 && !/\s/.test(line[w - 1])) w--
+  const token = line.slice(w, k + 1)
   return (
-    k < pos - 1 &&
-    (((line[k] === "c" || line[k] === "e") && line[k - 1] === "-") ||
-      line.startsWith("--command", k - 8) ||
-      line.startsWith("--execute", k - 8))
+    (k < pos - 1 && /^-[A-Za-z]*[ce]$|^--(?:command|execute)$/.test(token)) ||
+    /^--(?:command|execute)=$/.test(token)
   )
 }
 
@@ -450,8 +461,19 @@ function shellStatementStart(line: string, pos: number): boolean {
  */
 function commentStart(line: string, body: boolean): number {
   if (body) {
-    for (let i = line.indexOf("--"); i >= 0; i = line.indexOf("--", i + 1)) {
-      if (i === 0 || /\s/.test(line[i - 1])) return i
+    let q = ""
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i]
+      if (q) {
+        if (c === q) q = ""
+      } else if (c === '"' || c === "'") q = c
+      else if (
+        c === "-" &&
+        line[i + 1] === "-" &&
+        (i === 0 || /\s/.test(line[i - 1]))
+      ) {
+        return i
+      }
     }
     return line.length
   }
@@ -554,17 +576,37 @@ const EXEC_PAREN_SRC = `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(`
  */
 const CONT_PAREN_SRC = `\\b(?:exec|spawn|execa|system|popen|check_call|check_output|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|subprocess\\.(?:run|call|Popen)|Popen)${EXEC_SUFFIX}\\s*\\(`
 
-/** Rust の `.arg(`・`.args(`。同じ行か直前の 10 行以内に `Command::new` があるときだけ実行の呼び出しとみなす */
-const ARG_CALL_RE = /\.args?\s*\(/
+/** Rust の `.arg(`・`.args(` は、同じ行か直前の 10 行以内に `Command::new` があるときだけ実行の呼び出しとみなす(hasExecArg) */
+/** `.arg(`・`.args(`。clap の `Arg::new(` を包むもの(2 つ目のグループ)は、実行の引数ではない */
+const ARG_CALL_G = /\.args?\s*\(\s*(Arg::new\s*\()?/g
 
-/** clap の引数の定義(`.arg(Arg::new("x").help("…"))`)。実行の呼び出しではない */
-const CLAP_ARG_RE = /\.args?\s*\(\s*Arg::new\s*\(/g
+/** リテラルの外で最初のコメント(`//`・`/*`)の開始位置。無ければ行の長さ */
+function codeCommentStart(line: string, spans: Span[]): number {
+  for (let i = line.indexOf("/"); i >= 0; i = line.indexOf("/", i + 1)) {
+    if (
+      (line[i + 1] === "/" || line[i + 1] === "*") &&
+      spanAt(spans, i) === undefined
+    ) {
+      return i
+    }
+  }
+  return line.length
+}
 
-/** リテラルとコメントの外に、clap の `.arg(Arg::new(` がある行 */
-function hasClapArg(line: string, spans: Span[]): boolean {
-  if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) return false
-  for (const m of line.matchAll(CLAP_ARG_RE)) {
-    if (spanAt(spans, m.index) === undefined) return true
+/**
+ * リテラルとコメントの外に、clap の定義(`.arg(Arg::new(`)でない `.arg(`・`.args(` がある行。
+ * clap の定義だけの行は、`.help("…")` の文言を実行しない
+ */
+function hasExecArg(line: string, spans: Span[]): boolean {
+  const end = codeCommentStart(line, spans)
+  for (const m of line.matchAll(ARG_CALL_G)) {
+    if (
+      m.index < end &&
+      m[1] === undefined &&
+      spanAt(spans, m.index) === undefined
+    ) {
+      return true
+    }
   }
   return false
 }
@@ -593,11 +635,9 @@ function isExecLine(
   spans: Span[]
 ): boolean {
   const line = file.additions[index]
-  // clap の `Command::new("app").arg(Arg::new(…).help("…"))` は、実行の呼び出しではない
-  const clap = hasClapArg(line, spans)
   return (
-    EXEC_CALL_RE.test(clap ? line.replace(/\bCommand::new\s*\(/g, "") : line) ||
-    (commandNew[index] && !clap && ARG_CALL_RE.test(line)) ||
+    EXEC_CALL_RE.test(line) ||
+    (commandNew[index] && hasExecArg(line, spans)) ||
     EXEC_TAG_RE.test(line) ||
     (index > 0 &&
       file.additionLines[index] === file.additionLines[index - 1] + 1 &&
@@ -674,7 +714,7 @@ const HEREDOC_RE = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/
 const SQL_CLIENT_RE = /\b(?:psql|mysql|sqlite3)\b/
 /** クライアントの引数に SQL を渡す形: `-c`・`-e` の値、パイプ、ヒアドキュメント、引用符付きの文字列 */
 const SQL_ARGS_RE =
-  /(?:^|\s)(?:-c|-e|--command|--execute)(?=[\s="']|$)|<<|\||["']/
+  /(?:^|\s)(?:-[A-Za-z]*[ce]|--command|--execute)(?=[\s="']|$)|<<|\||["']/
 
 /** 行のヒアドキュメントの区切りの語。算術展開(`$((a << b))`)の `<<` は読まない */
 function heredocDelimiter(line: string): string | undefined {
