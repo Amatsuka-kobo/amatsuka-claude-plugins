@@ -16,7 +16,6 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 | `<ラウンド>` | 依頼文の「ラウンド」 |
 | `<state>` | `node <plugin-root>/scripts/codiel-state.mjs get --slug <親> --sub <サブ>` の出力の `state` |
 | `<報告>` | `<main>/.codiel/runs/<親>/try-<try>/subs/<サブ>/reports` |
-| `<単位の報告>` | `<main>/.codiel/runs/<親>/try-<try>/subs/<サブ>/steps` |
 | `<手順>` | `<plugin-root>/skills/orchestrating-runs/references` |
 
 `codiel-state` のコマンドは `node <plugin-root>/scripts/codiel-state.mjs <コマンド> --slug <親> --sub <サブ>` の形で呼ぶ。
@@ -31,7 +30,6 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 | --- | --- |
 | `--slug <slug>` | `--slug <親> --sub <サブ>` |
 | `.codiel/runs/<slug>/try-<n>/reports/` | `<報告>/` |
-| `.codiel/runs/<slug>/try-<n>/steps/` | `<単位の報告>/` |
 | `<runsDir>/<slug>/` | `<wt>/<runsDir>/<親>/<サブ>/`。親の `discussion.md` だけは `<wt>/<runsDir>/<親>/discussion.md` |
 | run ブランチ・`state.branch` | `<ブランチ>` |
 | `baseBranch` | `<親ブランチ>` |
@@ -56,9 +54,18 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 
 手順ファイルと読むスキルが別々の者に分ける作業は、どちらも自分で行う。
 
-- 「報告のファイルを書かない」「`codiel-state` を呼ばない」「git 操作は行わない」と定める箇所は、手順ファイルがオーケストレーターに行わせる報告・コマンド・コミットに限って、自分で行う。
+- 「`codiel-state` を呼ばない」「git 操作は行わない」と定める箇所は、手順ファイルがオーケストレーターに行わせるコマンドとコミットに限って、自分で行う。
+- 単位の報告(`report.md`)、タスクレビューの結果(`task-review-<回>.md`)、E2E の `summary.md` は、手順ファイルがオーケストレーターに書かせていても、書かない。下の「単位の記録」に従う。
 - 読み取りだけの単位に行わせる確認(タスクレビュー)は、書いた判断を離れて、手順ファイルの観点で自分で行う。
 - 修正のラウンドは自分で続ける。単位の中の4以上のラウンドと、依頼文に「行き詰まりの打開」とあるラウンドでは、前のラウンドまでの直し方を捨て、原因の調べ直しから始める。
+
+### 単位の記録
+
+- 単位の報告は、ファイルに書かず、`step-update … --status reviewing --summary <要約>` で渡す。要約には、手順ファイルが報告に求める項目のうち、実行したテストと結果、Red の確認の結果、未実行のテスト、環境の失敗の有無を書く。
+- タスクレビューの結果は、ファイルに書かず、`step-update … --status merged --review-summary <要約>` で渡す。要約には、確かめた観点と、所見の有無を書く。test-loop の単位は、`--review-summary` を付けない。
+- `--report` と `--review` は付けない。
+- 手順ファイルが単位の `report.md` を読むと定める箇所(test-code のゲートに渡す `testResults` など)では、`get` で読んだ state の単位の `summary` を使う。
+- E2E の実行では、`results.json` と、失敗した実行の `failure.md` を書く。`summary.md` は書かない。回帰の報告に載せる E2E のリンクは、`failure.md` か、実行ごとのディレクトリにする。
 
 ### 置き場
 
@@ -66,15 +73,13 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 | --- | --- |
 | コード、サブの文書、E2E のレポート | `<wt>` の中 |
 | レビューと回帰の報告、反論・対応・再主張の記録、人への問い(`ask-<フェーズ>.md`)、gh に渡す本文 | `<報告>/` |
-| 単位の報告(`report.md`・`task-review-<回>.md`) | `<単位の報告>/<単位の名前>/` |
 
 - サブ intent の文書は、依頼文の「サブ intent の文書」の絶対パスにある。持続層は `<wt>/docs/intents/domains/` にある。
 - intent の文書は書き換えない。原文の追加が要るときは `undecided` で返す。
-- 自分のサブの `<wt>`・`<報告>`・`<単位の報告>` のほかには書き込まない。
+- 自分のサブの `<wt>` と `<報告>` のほかには書き込まない。
 - Write と Read に渡すパスは絶対パスで書き、`.` と `..` の区切りを含めない。Raguel の `paths` と `step-add --files` は、`<wt>` からの相対パスで書く。
-- 単位の名前は、種類ごとの登録の順の番号で `test-code-<番号>`・`step-<番号>`・`test-loop-<番号>` にする。登録し直した単位は、最初の番号のままにする。仕様のディレクトリに属さない失敗の修正は、登録せず、`<単位の報告>/test-loop-project/report.md` に書く。
+- 単位の名前は、種類ごとの登録の順の番号で `test-code-<番号>`・`step-<番号>`・`test-loop-<番号>` にする。登録し直した単位は、最初の番号のままにする。仕様のディレクトリに属さない失敗の修正は、登録せず、直した内容をコミットのメッセージに書く。
 - 実装のステップの ID は `step-<dev-plan のステップの番号>` にする。`--deps` にも同じ形で渡す。
-- `task-review-<回>.md` の `<回>` は、その単位の `attempts` に1を足した数である。
 - `test-run-<回>.md` の `<回>` は、`<報告>/` に既にある `test-run-*.md` の数に1を足した数である。
 - E2E の実行ごとのディレクトリの名前の slug は `<サブ>` にする。
 
@@ -165,7 +170,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 3. state に `domain` が残っていれば `clear-domain` を、`testEdit` が残っていれば `clear-test-edit` を呼ぶ。
 4. passed でない最初のフェーズから続ける。依頼文の「止まったフェーズ」と「人の裁定か、示された判断」は、その補足として使う。「人の裁定か、示された判断」がファイルのパスなら、そのファイルを読む。
 5. passed のフェーズの文書が未コミットなら、最初にコミットする。
-6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`running`・`reviewing` の単位は単位の報告から続け、`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。そのときは `report.md` を書き直す。
+6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`running`・`reviewing` の単位は、state の `summary` と `<wt>` のコミットを読んで続け、`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。
 7. Raguel の所見への裁定を渡されたら、止まったフェーズの成果物を裁定に沿って直してから、評価し直す。
 8. pr フェーズを通したら、`pr-created` で返す。`integration` が `github` なら `pr` に PR の URL を入れ、`local` なら `pr` を入れない。
 9. 止まって返すときは、`phase` に止まったフェーズを入れる。
@@ -187,7 +192,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 
 - design では、設計ウォークスルーを行わない。新しい画面名の確認は、design の評価の前に行う。`scale` が `light` のサブでは、test-spec の中で行う。
 - test-spec と dev-plan は、先に両方の `start-phase` を呼んでから文書を書く。`spec.md`・`cases.md`・`dev-plan.md` は、両方のゲートを通した後にコミットする。
-- test-code と test-loop の単位は登録の順に、実装のステップは `waves` の `groups` の順に、グループの中は登録の順に、1つずつ進める。`final` のステップは最後に進める。状態は `running` → `reviewing` → `merged` の順に進め、手順ファイルの定める `--report` と `--review` を付ける。
+- test-code と test-loop の単位は登録の順に、実装のステップは `waves` の `groups` の順に、グループの中は登録の順に、1つずつ進める。`final` のステップは最後に進める。状態は `running` → `reviewing` → `merged` の順に進める。
 - Red の対象を求める差分の起点は `<親ブランチ>` である。`cd "<wt>" && git diff <親ブランチ>...HEAD -- <cases.md のパス>` で読む。
 - test-loop は、最新の `test-run-<回>.md` の判定が `green` になってから評価する。
 - pr フェーズでは、`gh label create` を呼ばない。
