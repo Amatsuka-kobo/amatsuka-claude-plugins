@@ -18,17 +18,93 @@ const IMPORT_RE =
   /(?:import\s+(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)\s+from|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\s*\()\s*["'](?:node:)?child_process["']/
 
 const CALL_RE =
-  /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(([^)]*)/g
+  /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(/g
 
-/** シェルを経由しない関数。第 2 引数が配列リテラルで shell: true が無ければ、外部入力は引数として渡るだけになる */
+/** シェルを経由しない関数。引数が配列で、シェルを呼ぶ形でなければ、外部入力は引数として渡るだけになる */
 const NO_SHELL_FUNCTIONS = new Set([
   "execFile",
   "execFileSync",
   "spawn",
   "spawnSync"
 ])
-const ARRAY_ARGV_RE = /^\s*(?:"[^"]*"|'[^']*'|`[^`]*`|[\w$.]+)\s*,\s*\[/
-const SHELL_TRUE_RE = /\bshell\s*:\s*true\b/
+const SHELL_PROGRAMS = new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "cmd",
+  "powershell",
+  "pwsh"
+])
+const SHELL_FLAGS_RE = /["'`](?:-c|\/c|-Command)["'`]/i
+
+interface CallText {
+  args: string[]
+  /** 呼び出しが同じ行の中で括弧の対応まで閉じている */
+  closed: boolean
+  /** 開き括弧の次から、閉じ括弧の手前(閉じなければ行末)まで */
+  text: string
+}
+
+/** line[open] の `(` から始まる呼び出しを、文字列を飛ばして括弧の対応で読み、トップレベルの引数に分ける */
+function readCall(line: string, open: number): CallText {
+  const args: string[] = []
+  let depth = 0
+  let start = open + 1
+  let quote: string | null = null
+  for (let i = open + 1; i < line.length; i++) {
+    const ch = line[i]
+    if (quote) {
+      if (ch === "\\") i++
+      else if (ch === quote) quote = null
+    } else if (ch === '"' || ch === "'" || ch === "`") quote = ch
+    else if ("([{".includes(ch)) depth++
+    else if (")]}".includes(ch)) {
+      if (depth === 0) {
+        if (ch === ")") {
+          args.push(line.slice(start, i))
+          return { args, closed: true, text: line.slice(open + 1, i) }
+        }
+      } else depth--
+    } else if (ch === "," && depth === 0) {
+      args.push(line.slice(start, i))
+      start = i + 1
+    }
+  }
+  args.push(line.slice(start))
+  return { args, closed: false, text: line.slice(open + 1) }
+}
+
+function programName(arg: string): string {
+  const lit = arg.trim().match(/^(["'`])(.*)\1$/)
+  if (!lit) return ""
+  const base = lit[2].slice(lit[2].lastIndexOf("/") + 1)
+  return base.replace(/\.exe$/i, "").toLowerCase()
+}
+
+/**
+ * 外部入力が引数として渡るだけの呼び出しか。次をすべて満たすときだけ true にする。
+ * 呼び出しが同じ行で閉じる・第 2 引数が配列リテラル・第 1 引数が連結でもシェルでもない・
+ * 配列にシェルの実行フラグが無い・第 3 引数が無いか、`shell` の語と展開を含まないオブジェクトリテラル。
+ * ponytail: 複数行の呼び出しは読まず、除外しない側に倒す。要るなら複数行を連結して読む
+ */
+function isArgvOnlyCall(call: CallText): boolean {
+  const { args } = call
+  if (!call.closed || args.length < 2 || args.length > 3) return false
+  const [first, argv, opts] = args.map((a) => a.trim())
+  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(programName(first))) {
+    return false
+  }
+  if (!argv.startsWith("[") || !argv.endsWith("]")) return false
+  if (SHELL_FLAGS_RE.test(argv)) return false
+  if (/\bshell\b/.test(call.text)) return false
+  if (opts !== undefined) {
+    if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {
+      return false
+    }
+  }
+  return true
+}
 
 /** 外部入力を連結した可能性のある引数(テンプレートの埋め込みか、変数との + 連結) */
 const EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/
@@ -42,16 +118,9 @@ function childProcessCall(line: string, names: Set<string>): boolean {
     } else if (!names.has(receiver)) {
       continue
     }
-    const args = m[3]
-    // ponytail: shell: true が次の行にある複数行の呼び出しは見えない。誤って数えない側に倒れるので、要るときは呼び出しを括弧の対応で読む
-    if (
-      NO_SHELL_FUNCTIONS.has(m[2]) &&
-      ARRAY_ARGV_RE.test(args) &&
-      !SHELL_TRUE_RE.test(args)
-    ) {
-      continue
-    }
-    if (EXTERNAL_INPUT_RE.test(args)) return true
+    const call = readCall(line, (m.index ?? 0) + m[0].length - 1)
+    if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue
+    if (EXTERNAL_INPUT_RE.test(call.text)) return true
   }
   return false
 }

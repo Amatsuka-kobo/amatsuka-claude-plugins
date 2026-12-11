@@ -3,7 +3,8 @@
  * package.json は dependencies・devDependencies・peerDependencies・optionalDependencies の
  * ブロックの内側だけを見る。どのマニフェストも削除行と名前を突き合わせ、新しい名前だけを数える。
  * lockfile(pnpm-lock.yaml・package-lock.json・yarn.lock)は、同じ diff のほかのマニフェストに新しい依存があるときだけ数える。
- * Cargo.toml は依存のセクション([dependencies] など)の内側だけを見る。
+ * ただし registry(npmjs・yarnpkg・GitHub Packages)の外へ解決される追加(git・file:・ほかの URL)は、マニフェストが無くても数える。
+ * Cargo.toml は依存のセクション([dependencies]・[patch.*]・[replace] など)の内側だけを見る。
  * .gitmodules は空行とコメント以外の追加行があれば 1 件、submodule(mode 160000)の参照先の追加と変更も依存として数える。
  */
 
@@ -51,8 +52,31 @@ const CARGO_NON_DEPENDENCY_KEYS = new Set([
   "publish",
   "rust-version",
   "documentation",
-  "homepage"
+  "homepage",
+  "resolver",
+  "members",
+  "exclude",
+  "default-members",
+  "build",
+  "links",
+  "workspace"
 ])
+
+// `serde = ...`・`serde.workspace = true`・`"serde" = ...` のどれも、名前は serde
+const CARGO_ENTRY_RE =
+  /^\s*(?:"([^"]+)"|'([^']+)'|([\w-]+)((?:\.[\w-]+)*))\s*=\s*(.*)$/
+
+function cargoEntry(
+  line: string
+): { name: string; dotted: string; value: string } | null {
+  const m = line.match(CARGO_ENTRY_RE)
+  if (!m) return null
+  return {
+    name: m[1] ?? m[2] ?? m[3],
+    dotted: m[4]?.slice(1) ?? "",
+    value: m[5]
+  }
+}
 
 /** package.json 以外のマニフェストの行から依存の名前を取る。依存の行でなければ null */
 function dependencyName(kind: ManifestKind, line: string): string | null {
@@ -70,8 +94,8 @@ function dependencyName(kind: ManifestKind, line: string): string | null {
       return t.match(/^[A-Za-z0-9_.-]+/)?.[0].toLowerCase() ?? null
     }
     case "cargo": {
-      const m = line.match(/^\s*([\w-]+)\s*=/)
-      return m && !CARGO_NON_DEPENDENCY_KEYS.has(m[1]) ? m[1] : null
+      const name = cargoEntry(line)?.name
+      return name && !CARGO_NON_DEPENDENCY_KEYS.has(name) ? name : null
     }
     case "gomod":
       return (
@@ -187,13 +211,13 @@ function deletedNames(kind: ManifestKind, file: DetailedDiffFile): Set<string> {
 
 const CARGO_HEADER_RE = /^\s*\[\[?([^\]]+)\]\]?\s*(?:#.*)?$/
 const CARGO_DEP_SECTION_RE =
-  /^(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies$/
+  /^(?:(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies|patch\.[^\]]+|replace)$/
 const CARGO_DEP_TABLE_RE =
   /^(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies\.([\w-]+)$/
-const CARGO_ENTRY_RE = /^\s*([\w-]+)\s*=\s*(.*)$/
 // 見出しが hunk の外にあるとき、版の文字列かパス・git・workspace を指すテーブルだけを依存とみなす
 const CARGO_DEP_VALUE_RE =
-  /^(?:"[\^~<>=*]?\d[^"]*"|\{.*\b(?:version|path|git|workspace)\s*=.*\})/
+  /^(?:"(?:[\^~<>=*]+\s*)?[\d*]|\{.*\b(?:version|path|git|workspace)\s*=.*\})/
+const CARGO_DOTTED_DEP_KEYS = new Set(["workspace", "version", "path", "git"])
 
 /**
  * Cargo.toml の hunk を読み、依存のセクションの中で追加されたキーを返す。
@@ -216,19 +240,59 @@ function cargoAdded(file: DetailedDiffFile): Added[] {
         if (table && isAdd) added.push({ name: table[1], index: addIndex })
         section = CARGO_DEP_SECTION_RE.test(header) ? "dependencies" : "other"
       } else if (isAdd && section !== "other") {
-        const entry = text.match(CARGO_ENTRY_RE)
+        const entry = cargoEntry(text)
         if (
           entry &&
-          !CARGO_NON_DEPENDENCY_KEYS.has(entry[1]) &&
-          (section === "dependencies" || CARGO_DEP_VALUE_RE.test(entry[2]))
+          !CARGO_NON_DEPENDENCY_KEYS.has(entry.name) &&
+          (section === "dependencies" ||
+            CARGO_DEP_VALUE_RE.test(entry.value) ||
+            CARGO_DOTTED_DEP_KEYS.has(entry.dotted))
         ) {
-          added.push({ name: entry[1], index: addIndex })
+          added.push({ name: entry.name, index: addIndex })
         }
       }
       if (isAdd) addIndex++
     }
   }
   return added
+}
+
+const REGISTRY_HOSTS = new Set([
+  "registry.npmjs.org",
+  "registry.yarnpkg.com",
+  "npm.pkg.github.com"
+])
+
+// pnpm-lock.yaml の `tarball:`・`repo:`、package-lock.json の `"resolved":`、yarn.lock の `resolved`
+const RESOLVED_RE =
+  /(?:\b(?:tarball|repo)\s*:|["']?\bresolved["']?\s*:?)\s*["']?([^\s"',}]+)/
+
+/** 値が registry の許可リストにある http(s) の URL か。git・file:・ほかのホストは false */
+function isRegistryUrl(value: string): boolean {
+  try {
+    const u = new URL(value)
+    return (
+      (u.protocol === "https:" || u.protocol === "http:") &&
+      REGISTRY_HOSTS.has(u.hostname)
+    )
+  } catch {
+    return false
+  }
+}
+
+/** lockfile の追加行のうち、registry の外へ解決される行(マニフェストの有無によらず数える) */
+function offRegistryAdditions(file: DetailedDiffFile): number[] {
+  const deleted = new Set(
+    file.deletions.map((l) => l.match(RESOLVED_RE)?.[1]).filter(Boolean)
+  )
+  const indexes: number[] = []
+  file.additions.forEach((line, index) => {
+    const value = line.match(RESOLVED_RE)?.[1]
+    if (value && !deleted.has(value) && !isRegistryUrl(value)) {
+      indexes.push(index)
+    }
+  })
+  return indexes
 }
 
 const SUBPROJECT_RE = /^Subproject commit [0-9a-f]+$/
@@ -292,6 +356,21 @@ export const newDependencyRule: Rule = {
       }
       const kind = manifestKind(file.path)
       if (!kind) continue
+      if (kind === "npm-lock") {
+        for (const index of offRegistryAdditions(file)) {
+          findings.push({
+            ruleId: RULE_ID,
+            severity,
+            message: `依存パッケージの追加を検出しました: ${file.path}(registry の外へ解決される依存)`,
+            evidence: {
+              location: file.path,
+              path: file.path,
+              line: file.additionLines[index],
+              excerpt: truncateExcerpt(file.additions[index])
+            }
+          })
+        }
+      }
       const deleted = deletedNames(kind, file)
       for (const { name, index } of addedNames(kind, file)) {
         if (deleted.has(name)) continue

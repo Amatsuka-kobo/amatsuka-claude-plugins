@@ -29,7 +29,21 @@ describe("unsafeExecRule の検出", () => {
     `execSync("git log " + ref)`,
     `execFileSync("git", ["log", \`\${ref}\`], { shell: true })`,
     `spawn(\`git \${args}\`)`,
-    `execFile("git", \`\${args}\`)`
+    `execFile("git", \`\${args}\`)`,
+    // 除外を絞る(レビューの入力)
+    `execFileSync("git", [fn(b), \`\${ref}\`], { shell: true })`,
+    `execFileSync("git", [\`\${ref}\`], opts)`,
+    `execFileSync("git", [\`\${ref}\`], { shell })`,
+    `execFileSync("git", [\`\${ref}\`], { shell: "/bin/sh" })`,
+    `execFileSync("git", [\`\${ref}\`], { shell: isWin })`,
+    `execFileSync("git", [\`\${ref}\`], { ...opts })`,
+    `execFileSync("git", [\`\${ref}\`], {`,
+    `spawn("sh", ["-c", \`\${cmd}\`])`,
+    `spawn(\`\${bin}\`, ["a"])`,
+    `spawn("git" + name, ["a"])`,
+    `execFile("cmd.exe", ["/c", \`\${cmd}\`])`,
+    `spawnSync("pwsh", ["-Command", \`\${script}\`])`,
+    `execFile(cmd, ["-c", "a" + name], { cwd })`
   ])("%s を ask にする", (line) => {
     const findings = check("src/a.ts", [line])
     expect(findings).toHaveLength(1)
@@ -42,7 +56,7 @@ describe("unsafeExecRule の検出", () => {
     "execSync('ls -la')",
     "foo().exec(a + b)",
     `execFileSync("git", ["rev-parse", \`\${ref}\`])`,
-    `execFile(cmd, ["-c", "a" + name], { cwd })`,
+    `execFile(cmd, ["-x", \`\${a}\`], { cwd })`,
     `spawn("node", [script, \`--x=\${v}\`])`,
     `spawnSync("git", ["log", ref + "..HEAD"], { encoding: "utf8" })`
   ])("誤検知の型(所見 A4): %s は出さない", (line) => {

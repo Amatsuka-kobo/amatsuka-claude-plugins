@@ -41578,8 +41578,25 @@ var CARGO_NON_DEPENDENCY_KEYS = /* @__PURE__ */ new Set([
   "publish",
   "rust-version",
   "documentation",
-  "homepage"
+  "homepage",
+  "resolver",
+  "members",
+  "exclude",
+  "default-members",
+  "build",
+  "links",
+  "workspace"
 ]);
+var CARGO_ENTRY_RE = /^\s*(?:"([^"]+)"|'([^']+)'|([\w-]+)((?:\.[\w-]+)*))\s*=\s*(.*)$/;
+function cargoEntry(line) {
+  const m = line.match(CARGO_ENTRY_RE);
+  if (!m) return null;
+  return {
+    name: m[1] ?? m[2] ?? m[3],
+    dotted: m[4]?.slice(1) ?? "",
+    value: m[5]
+  };
+}
 function dependencyName(kind, line) {
   switch (kind) {
     case "npm-lock": {
@@ -41594,8 +41611,8 @@ function dependencyName(kind, line) {
       return t.match(/^[A-Za-z0-9_.-]+/)?.[0].toLowerCase() ?? null;
     }
     case "cargo": {
-      const m = line.match(/^\s*([\w-]+)\s*=/);
-      return m && !CARGO_NON_DEPENDENCY_KEYS.has(m[1]) ? m[1] : null;
+      const name = cargoEntry(line)?.name;
+      return name && !CARGO_NON_DEPENDENCY_KEYS.has(name) ? name : null;
     }
     case "gomod":
       return line.match(/^\s*(?:require\s+)?([\w.\-/]+)\s+v\d+\.\d+\.\d+/)?.[1] ?? null;
@@ -41678,10 +41695,10 @@ function deletedNames(kind, file2) {
   );
 }
 var CARGO_HEADER_RE = /^\s*\[\[?([^\]]+)\]\]?\s*(?:#.*)?$/;
-var CARGO_DEP_SECTION_RE = /^(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies$/;
+var CARGO_DEP_SECTION_RE = /^(?:(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies|patch\.[^\]]+|replace)$/;
 var CARGO_DEP_TABLE_RE = /^(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies\.([\w-]+)$/;
-var CARGO_ENTRY_RE = /^\s*([\w-]+)\s*=\s*(.*)$/;
-var CARGO_DEP_VALUE_RE = /^(?:"[\^~<>=*]?\d[^"]*"|\{.*\b(?:version|path|git|workspace)\s*=.*\})/;
+var CARGO_DEP_VALUE_RE = /^(?:"(?:[\^~<>=*]+\s*)?[\d*]|\{.*\b(?:version|path|git|workspace)\s*=.*\})/;
+var CARGO_DOTTED_DEP_KEYS = /* @__PURE__ */ new Set(["workspace", "version", "path", "git"]);
 function cargoAdded(file2) {
   const added = [];
   let addIndex = 0;
@@ -41698,15 +41715,42 @@ function cargoAdded(file2) {
         if (table && isAdd) added.push({ name: table[1], index: addIndex });
         section = CARGO_DEP_SECTION_RE.test(header) ? "dependencies" : "other";
       } else if (isAdd && section !== "other") {
-        const entry = text.match(CARGO_ENTRY_RE);
-        if (entry && !CARGO_NON_DEPENDENCY_KEYS.has(entry[1]) && (section === "dependencies" || CARGO_DEP_VALUE_RE.test(entry[2]))) {
-          added.push({ name: entry[1], index: addIndex });
+        const entry = cargoEntry(text);
+        if (entry && !CARGO_NON_DEPENDENCY_KEYS.has(entry.name) && (section === "dependencies" || CARGO_DEP_VALUE_RE.test(entry.value) || CARGO_DOTTED_DEP_KEYS.has(entry.dotted))) {
+          added.push({ name: entry.name, index: addIndex });
         }
       }
       if (isAdd) addIndex++;
     }
   }
   return added;
+}
+var REGISTRY_HOSTS = /* @__PURE__ */ new Set([
+  "registry.npmjs.org",
+  "registry.yarnpkg.com",
+  "npm.pkg.github.com"
+]);
+var RESOLVED_RE = /(?:\b(?:tarball|repo)\s*:|["']?\bresolved["']?\s*:?)\s*["']?([^\s"',}]+)/;
+function isRegistryUrl(value) {
+  try {
+    const u = new URL(value);
+    return (u.protocol === "https:" || u.protocol === "http:") && REGISTRY_HOSTS.has(u.hostname);
+  } catch {
+    return false;
+  }
+}
+function offRegistryAdditions(file2) {
+  const deleted = new Set(
+    file2.deletions.map((l) => l.match(RESOLVED_RE)?.[1]).filter(Boolean)
+  );
+  const indexes = [];
+  file2.additions.forEach((line, index) => {
+    const value = line.match(RESOLVED_RE)?.[1];
+    if (value && !deleted.has(value) && !isRegistryUrl(value)) {
+      indexes.push(index);
+    }
+  });
+  return indexes;
 }
 var SUBPROJECT_RE = /^Subproject commit [0-9a-f]+$/;
 function gitmodulesAdditionIndex(file2) {
@@ -41759,6 +41803,21 @@ var newDependencyRule = {
       }
       const kind = manifestKind(file2.path);
       if (!kind) continue;
+      if (kind === "npm-lock") {
+        for (const index of offRegistryAdditions(file2)) {
+          findings.push({
+            ruleId: RULE_ID6,
+            severity,
+            message: `\u4F9D\u5B58\u30D1\u30C3\u30B1\u30FC\u30B8\u306E\u8FFD\u52A0\u3092\u691C\u51FA\u3057\u307E\u3057\u305F: ${file2.path}(registry \u306E\u5916\u3078\u89E3\u6C7A\u3055\u308C\u308B\u4F9D\u5B58)`,
+            evidence: {
+              location: file2.path,
+              path: file2.path,
+              line: file2.additionLines[index],
+              excerpt: truncateExcerpt(file2.additions[index])
+            }
+          });
+        }
+      }
       const deleted = deletedNames(kind, file2);
       for (const { name, index } of addedNames(kind, file2)) {
         if (deleted.has(name)) continue;
@@ -41862,15 +41921,73 @@ var testDeletionRule = {
 var RULE_ID9 = "code/unsafe-exec";
 var CHILD_PROCESS_NAMES = ["cp", "childProcess", "child_process"];
 var IMPORT_RE = /(?:import\s+(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)\s+from|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\s*\()\s*["'](?:node:)?child_process["']/;
-var CALL_RE = /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(([^)]*)/g;
+var CALL_RE = /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(/g;
 var NO_SHELL_FUNCTIONS = /* @__PURE__ */ new Set([
   "execFile",
   "execFileSync",
   "spawn",
   "spawnSync"
 ]);
-var ARRAY_ARGV_RE = /^\s*(?:"[^"]*"|'[^']*'|`[^`]*`|[\w$.]+)\s*,\s*\[/;
-var SHELL_TRUE_RE = /\bshell\s*:\s*true\b/;
+var SHELL_PROGRAMS = /* @__PURE__ */ new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "cmd",
+  "powershell",
+  "pwsh"
+]);
+var SHELL_FLAGS_RE = /["'`](?:-c|\/c|-Command)["'`]/i;
+function readCall(line, open2) {
+  const args = [];
+  let depth = 0;
+  let start = open2 + 1;
+  let quote = null;
+  for (let i = open2 + 1; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === "\\") i++;
+      else if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+    else if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) {
+      if (depth === 0) {
+        if (ch === ")") {
+          args.push(line.slice(start, i));
+          return { args, closed: true, text: line.slice(open2 + 1, i) };
+        }
+      } else depth--;
+    } else if (ch === "," && depth === 0) {
+      args.push(line.slice(start, i));
+      start = i + 1;
+    }
+  }
+  args.push(line.slice(start));
+  return { args, closed: false, text: line.slice(open2 + 1) };
+}
+function programName(arg) {
+  const lit = arg.trim().match(/^(["'`])(.*)\1$/);
+  if (!lit) return "";
+  const base = lit[2].slice(lit[2].lastIndexOf("/") + 1);
+  return base.replace(/\.exe$/i, "").toLowerCase();
+}
+function isArgvOnlyCall(call) {
+  const { args } = call;
+  if (!call.closed || args.length < 2 || args.length > 3) return false;
+  const [first, argv, opts] = args.map((a) => a.trim());
+  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(programName(first))) {
+    return false;
+  }
+  if (!argv.startsWith("[") || !argv.endsWith("]")) return false;
+  if (SHELL_FLAGS_RE.test(argv)) return false;
+  if (/\bshell\b/.test(call.text)) return false;
+  if (opts !== void 0) {
+    if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {
+      return false;
+    }
+  }
+  return true;
+}
 var EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/;
 function childProcessCall(line, names) {
   for (const m of line.matchAll(CALL_RE)) {
@@ -41880,11 +41997,9 @@ function childProcessCall(line, names) {
     } else if (!names.has(receiver)) {
       continue;
     }
-    const args = m[3];
-    if (NO_SHELL_FUNCTIONS.has(m[2]) && ARRAY_ARGV_RE.test(args) && !SHELL_TRUE_RE.test(args)) {
-      continue;
-    }
-    if (EXTERNAL_INPUT_RE.test(args)) return true;
+    const call = readCall(line, (m.index ?? 0) + m[0].length - 1);
+    if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue;
+    if (EXTERNAL_INPUT_RE.test(call.text)) return true;
   }
   return false;
 }

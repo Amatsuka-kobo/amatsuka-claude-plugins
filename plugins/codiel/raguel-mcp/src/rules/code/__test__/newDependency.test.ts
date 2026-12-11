@@ -145,6 +145,83 @@ describe("newDependencyRule のほかのマニフェスト", () => {
     ).toEqual([])
   })
 
+  it("lockfile だけの変更でも、registry の外へ解決される依存は出す", () => {
+    const off = [
+      [
+        "pnpm-lock.yaml",
+        "    resolution: {tarball: https://example.com/a.tgz}"
+      ],
+      [
+        "pnpm-lock.yaml",
+        "    resolution: {type: git, repo: https://github.com/x/y.git, commit: abc}"
+      ],
+      [
+        "package-lock.json",
+        '      "resolved": "git+ssh://git@github.com/x/y.git#abc",'
+      ],
+      ["package-lock.json", '      "resolved": "file:../local",'],
+      [
+        "package-lock.json",
+        '      "resolved": "https://evil.example.com/a.tgz",'
+      ],
+      ["yarn.lock", '  resolved "https://evil.example.com/a.tgz#abc"']
+    ]
+    for (const [path, line] of off) {
+      expect(check(fileDiff(path, [line]))).toHaveLength(1)
+    }
+  })
+
+  it("registry の中へ解決される推移依存は出さない", () => {
+    const inside = [
+      [
+        "package-lock.json",
+        '      "resolved": "https://registry.npmjs.org/a/-/a-1.0.0.tgz",'
+      ],
+      [
+        "yarn.lock",
+        '  resolved "https://registry.yarnpkg.com/a/-/a-1.0.0.tgz#abc"'
+      ],
+      [
+        "package-lock.json",
+        '      "resolved": "https://npm.pkg.github.com/download/a.tgz",'
+      ],
+      ["pnpm-lock.yaml", "    resolution: {integrity: sha512-abc}"]
+    ]
+    for (const [path, line] of inside) {
+      expect(check(fileDiff(path, [line]))).toEqual([])
+    }
+  })
+
+  it.each([
+    "patch.crates-io",
+    "replace"
+  ])("Cargo.toml の [%s] の中のキーは出す", (section) => {
+    expect(
+      check(
+        fileDiff("Cargo.toml", [
+          `[${section}]`,
+          'foo = { git = "https://x/y" }'
+        ])
+      )
+    ).toHaveLength(1)
+  })
+
+  it("Cargo.toml の dotted key と引用符つきのキーを、見出しが無くても依存として出す", () => {
+    for (const line of [
+      "serde.workspace = true",
+      'foo.version = "1.0"',
+      '"my-crate" = { version = "^1.0" }',
+      'bar = ">= 1.0"'
+    ]) {
+      expect(check(fileDiff("Cargo.toml", [line]))).toHaveLength(1)
+    }
+    expect(
+      check(
+        fileDiff("Cargo.toml", ['resolver = "2"', "edition.workspace = true"])
+      )
+    ).toEqual([])
+  })
+
   it("package.json の dependencies への新しい依存は出す", () => {
     const findings = check(
       packageJsonHunk([
