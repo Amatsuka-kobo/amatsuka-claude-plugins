@@ -26,16 +26,60 @@ const DELETE_LOOKAHEAD_LINES = 10
 const CODE_EXT_RE =
   /\.(?:tsx?|jsx?|mjs|mts|cjs|cts|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i
 
-/** Claude Code の設定ファイル(~/.claude/settings.json も同じ名前) */
-const SETTINGS_PATH_RE = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/
+/** Claude Code の設定ファイル(~/.claude/settings.json も同じ名前)。大文字小文字と `\` の区切りを許す */
+const SETTINGS_PATH_RE = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i
+
+/** 許可設定の要素の JSON の文字列(`Tool(...)` の形。中の `\"` は 1 つの文字列に含める) */
+const PERM_STR = String.raw`"[A-Za-z][\w:-]*\((?:[^"\\]|\\.)*\)"`
+
+/** 要素だけの行。余計な `"…"` や `:` を含む行(`"Bash(a)", "command": "…"`)は要素とみなさない */
+const PERM_ELEMENT_RE = new RegExp(String.raw`^\s*${PERM_STR}\s*,?\s*$`)
+
+/** 1 行で閉じた `"allow"`・`"deny"`・`"ask"` の配列 */
+const PERM_ONE_LINE_RE = new RegExp(
+  String.raw`^\s*"(allow|deny|ask)"\s*:\s*\[\s*(?:${PERM_STR}\s*,\s*)*(?:${PERM_STR}\s*)?\]\s*,?\s*$`
+)
+
+/** 複数行の配列の開き(`"deny": [`) */
+const PERM_OPEN_RE = /^\s*"(allow|deny|ask)"\s*:\s*\[\s*$/
+
+/** 設定の許可設定の要素の扱い。skip は数えない、ask は配列のキーが見えないので ask に下げる */
+type PermissionMark = "skip" | "ask" | undefined
 
 /**
- * 許可設定の要素の行。ツール名と括弧を持つ文字列だけの行と、同じ形の 1 行の
- * `"allow"`・`"deny"`・`"ask"` の配列。diff にはどのキーの配列かが無いので、行の形で決める。
- * `"command": "…"` のようにキーを伴う値はこの形に当たらず、今までどおり数える
+ * 設定ファイルの追加行ごとに、許可設定の要素の扱いを決める。
+ * hunk の文脈行と追加行を通して読み、直近の `"allow"`・`"deny"`・`"ask"` の `[` から `]` までを
+ * 配列の範囲とする。deny・ask の要素は数えず、allow の要素は今までどおり数え、
+ * キーが hunk に見えない要素は ask に下げる。`"command": "…"` のようなキーを伴う値は要素にならない
  */
-const PERMISSION_ENTRY_RE =
-  /^\s*(?:"[A-Za-z][\w:-]*\(.*\)"\s*,?|"(?:allow|deny|ask)"\s*:\s*\[\s*(?:"[A-Za-z][\w:-]*\(.*\)"\s*,?\s*)*\]\s*,?)\s*$/
+function permissionMarks(file: DetailedDiffFile): PermissionMark[] {
+  const marks: PermissionMark[] = []
+  for (const hunk of file.hunks) {
+    let key: string | undefined
+    let open = false
+    for (const raw of hunk) {
+      const kind = raw[0]
+      if (kind !== " " && kind !== "+") continue
+      const line = raw.slice(1)
+      let mark: PermissionMark
+      const one = PERM_ONE_LINE_RE.exec(line)
+      if (one) {
+        mark = one[1] === "allow" ? undefined : "skip"
+      } else if (PERM_ELEMENT_RE.test(line)) {
+        mark = open ? (key === "allow" ? undefined : "skip") : "ask"
+      }
+      const opened = PERM_OPEN_RE.exec(line)
+      if (opened) {
+        key = opened[1]
+        open = true
+      } else if (open && /^\s*\]/.test(line)) open = false
+      if (kind === "+") marks.push(mark)
+    }
+  }
+  return marks.length === file.additions.length
+    ? marks
+    : file.additions.map(() => undefined)
+}
 
 /** トークンの末尾の `.method()` の連鎖・引用符・括弧・区切りを落とす(`/").toString()` の `/` を残す) */
 function trimEnd(token: string): string {
@@ -387,15 +431,10 @@ function heavier(a: Verdict | undefined, b: Verdict): Verdict {
   return a.reason === undefined ? a : b.reason === undefined ? b : a
 }
 
-function scanFile(source: DetailedDiffFile): Hit[] {
-  const file = SETTINGS_PATH_RE.test(source.path)
-    ? {
-        ...source,
-        additions: source.additions.map((l) =>
-          PERMISSION_ENTRY_RE.test(l) ? "" : l
-        )
-      }
-    : source
+function scanFile(file: DetailedDiffFile): Hit[] {
+  const marks: PermissionMark[] = SETTINGS_PATH_RE.test(file.path)
+    ? permissionMarks(file)
+    : []
   const info = {
     code: CODE_EXT_RE.test(file.path),
     backtickExec: /\.(?:rb|php)$/i.test(file.path)
@@ -407,6 +446,11 @@ function scanFile(source: DetailedDiffFile): Hit[] {
     spans: info.code ? literalSpans(line) : []
   }))
   const hits: Hit[] = []
+  /** キーが見えない許可設定の要素は ask に下げる */
+  const askReason = (index: number) =>
+    marks[index] === "ask"
+      ? "許可設定の要素(配列のキーが diff に無い)"
+      : undefined
   /** 1 行・1 検査の全部の一致のうち、最も重い判定を 1 件の所見にする。stop になったら打ち切る */
   const decide = (
     index: number,
@@ -414,6 +458,7 @@ function scanFile(source: DetailedDiffFile): Hit[] {
     positions: number[],
     message: string
   ) => {
+    if (marks[index] === "skip") return
     let best: Verdict | undefined
     for (const pos of positions) {
       best = heavier(
@@ -423,7 +468,7 @@ function scanFile(source: DetailedDiffFile): Hit[] {
       if (!best.skip && best.reason === undefined) break
     }
     if (best === undefined || best.skip) return
-    hits.push({ index, message, reason: best.reason })
+    hits.push({ index, message, reason: best.reason ?? askReason(index) })
   }
   file.additions.forEach((line, index) => {
     for (const check of LINE_CHECKS) {
@@ -439,7 +484,9 @@ function scanFile(source: DetailedDiffFile): Hit[] {
   /** reset --hard と clean -f の組。すべての一致の行と位置を判定し、最も重いもの(同じなら後ろの行)で報告する */
   const matches = (re: RegExp, has: (l: string) => boolean) =>
     file.additions.flatMap((l, index) =>
-      has(l) ? allIndexes(l, re).map((pos) => ({ index, pos })) : []
+      has(l) && marks[index] !== "skip"
+        ? allIndexes(l, re).map((pos) => ({ index, pos }))
+        : []
     )
   const resets = matches(RESET_HARD_RE, (l) => l.includes("--hard"))
   const cleans = matches(
@@ -462,7 +509,7 @@ function scanFile(source: DetailedDiffFile): Hit[] {
       )
       if (verdict.skip) continue
       if (!best || best.reason !== undefined || verdict.reason === undefined) {
-        best = { index, reason: verdict.reason }
+        best = { index, reason: verdict.reason ?? askReason(index) }
       }
     }
     if (best) {

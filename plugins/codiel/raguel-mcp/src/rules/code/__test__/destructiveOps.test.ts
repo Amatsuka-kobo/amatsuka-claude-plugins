@@ -438,33 +438,104 @@ describe("destructiveOpsRule のリテラル(Issue #347)", () => {
   })
 })
 
+/** 文脈行(" "始まり)と追加行("+"始まり)を、書いたとおりに 1 つの hunk にした diff */
+function hunkDiff(path: string, lines: string[]): string {
+  const added = lines.filter((l) => l.startsWith("+")).length
+  return [
+    `diff --git a/${path} b/${path}`,
+    "index 1111111..2222222 100644",
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    `@@ -1,${lines.length - added} +1,${lines.length} @@`,
+    ...lines
+  ].join("\n")
+}
+
+function sevs(path: string, lines: string[]): string[] {
+  return destructiveOpsRule
+    .check(makeArtifact({ content: hunkDiff(path, lines) }), makeCtx())
+    .map((f) => f.severity)
+}
+
 describe("destructiveOpsRule の許可設定(Issue #381)", () => {
-  const permissions = [
-    '    "deny": [',
-    '      "Bash(rm -rf /)",',
-    '      "Bash(git push --force *)"',
-    "    ],",
-    '    "ask": ["Bash(git push -f *)"]'
-  ]
+  const SETTINGS = ".claude/settings.json"
+  const RM = '"Bash(rm -rf /)"'
+  const PUSH = '"Bash(git push --force *)"'
 
   it.each([
     ".claude/settings.json",
     ".claude/settings.local.json",
-    "home/.claude/settings.json"
-  ])("%s の許可設定の要素は数えない", (path) => {
-    expect(check(path, permissions)).toEqual([])
+    "home/.claude/settings.json",
+    ".CLAUDE/Settings.JSON",
+    "C:\\Users\\a\\.claude\\settings.json"
+  ])("%s の deny の要素は数えない", (path) => {
+    expect(sevs(path, [' "deny": [', `+  ${RM},`, `+  ${PUSH}`, " ]"])).toEqual(
+      []
+    )
   })
 
-  it("hooks の command は今までどおり stop にする", () => {
-    const findings = check(".claude/settings.json", [
-      '        "command": "rm -rf /"',
-      '"Bash(rm -rf /)",'
-    ])
-    expect(findings).toHaveLength(1)
-    expect(findings[0].severity).toBe("stop")
+  it("ask の配列の要素と 1 行の deny・ask は数えない", () => {
+    expect(sevs(SETTINGS, [' "ask": [', `+  ${RM}`, " ]"])).toEqual([])
+    expect(sevs(SETTINGS, [`+"deny": [${RM}, ${PUSH}],`])).toEqual([])
+    expect(sevs(SETTINGS, [`+"ask": [${PUSH}]`])).toEqual([])
+  })
+
+  it("allow への追加は今までどおり stop にする", () => {
+    expect(sevs(SETTINGS, [' "allow": [', `+  ${RM},`, " ]"])).toEqual(["stop"])
+    expect(sevs(SETTINGS, [`+"allow": [${PUSH}],`])).toEqual(["stop"])
+  })
+
+  it("配列を閉じた後の要素の形の行は、deny の要素とみなさない", () => {
+    expect(
+      sevs(SETTINGS, [
+        ' "deny": [',
+        ' "Bash(a)"',
+        " ],",
+        ' "allow": [',
+        `+  ${RM}`
+      ])
+    ).toEqual(["stop"])
+  })
+
+  it("キーが hunk に見えない要素は ask に下げる", () => {
+    expect(sevs(SETTINGS, [`+  ${RM},`])).toEqual(["ask"])
+  })
+
+  it.each([
+    ['"Bash(a)", "command": "rm -rf /"'],
+    ['"Bash(a)", "Bash(rm -rf /)"'],
+    ['"allow": ["Bash(a)"], "hooks": {"x": "rm -rf /"}'],
+    ['"deny": ["Bash(a)"], "command": "rm -rf /"'],
+    ['"command": "rm -rf /"'],
+    ['{"type":"command","command":"rm -rf /"}']
+  ])("要素とみなさない行 %s は数える", (line) => {
+    expect(sevs(SETTINGS, [' "deny": [', `+  ${line}`, " ]"])).toEqual(["stop"])
+  })
+
+  it("要素の中のエスケープした引用符は 1 つの文字列として扱う", () => {
+    expect(
+      sevs(SETTINGS, [
+        ' "deny": [',
+        '+  "Bash(echo \\") ; rm -rf / ; echo (\\")",',
+        " ]"
+      ])
+    ).toEqual([])
   })
 
   it("設定ファイル以外の JSON の同じ形の行は stop にする", () => {
-    expect(check("evals/cases.json", ['"Bash(rm -rf /)",'])).toHaveLength(1)
+    expect(sevs("evals/cases.json", [' "deny": [', `+  ${RM}`, " ]"])).toEqual([
+      "stop"
+    ])
+  })
+
+  it("要素を一致から外しても、隣の行の判定の文脈は変えない", () => {
+    expect(
+      sevs(SETTINGS, [
+        ' "deny": [',
+        '+  "Bash(query)",',
+        '+  "x": "DROP TABLE a;"',
+        " ]"
+      ])
+    ).toEqual(["stop"])
   })
 })
