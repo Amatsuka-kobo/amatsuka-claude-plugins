@@ -25,7 +25,11 @@ describe("unsafeExecRule の検出", () => {
     "chmod -R 777 ./data",
     "child_process.exec('rm ' + userPath)",
     `cp.execSync(\`node \${cli} run\`)`,
-    `exec(\`git log \${ref}\`)`
+    `exec(\`git log \${ref}\`)`,
+    `execSync("git log " + ref)`,
+    `execFileSync("git", ["log", \`\${ref}\`], { shell: true })`,
+    `spawn(\`git \${args}\`)`,
+    `execFile("git", \`\${args}\`)`
   ])("%s を ask にする", (line) => {
     const findings = check("src/a.ts", [line])
     expect(findings).toHaveLength(1)
@@ -36,7 +40,11 @@ describe("unsafeExecRule の検出", () => {
     "model.eval()",
     "const m = RE.exec(line + suffix)",
     "execSync('ls -la')",
-    "foo().exec(a + b)"
+    "foo().exec(a + b)",
+    `execFileSync("git", ["rev-parse", \`\${ref}\`])`,
+    `execFile(cmd, ["-c", "a" + name], { cwd })`,
+    `spawn("node", [script, \`--x=\${v}\`])`,
+    `spawnSync("git", ["log", ref + "..HEAD"], { encoding: "utf8" })`
   ])("誤検知の型(所見 A4): %s は出さない", (line) => {
     expect(check("src/a.ts", [line])).toEqual([])
   })

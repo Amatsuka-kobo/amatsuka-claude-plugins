@@ -2,6 +2,8 @@
  * code/new-dependency — 依存パッケージの追加の検出(既定 ask)。設計書 §6.4.2(A10)。
  * package.json は dependencies・devDependencies・peerDependencies・optionalDependencies の
  * ブロックの内側だけを見る。どのマニフェストも削除行と名前を突き合わせ、新しい名前だけを数える。
+ * lockfile(pnpm-lock.yaml・package-lock.json・yarn.lock)は、同じ diff のほかのマニフェストに新しい依存があるときだけ数える。
+ * Cargo.toml は依存のセクション([dependencies] など)の内側だけを見る。
  * .gitmodules は空行とコメント以外の追加行があれば 1 件、submodule(mode 160000)の参照先の追加と変更も依存として数える。
  */
 
@@ -100,7 +102,15 @@ const NPM_TOP_LEVEL_KEYS = new Set([
   "author",
   "homepage",
   "packageManager",
-  "type"
+  "type",
+  // engines・devEngines の中身。見出しが hunk の外にあるときの取り違えを避ける
+  "node",
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+  "deno",
+  "vscode"
 ])
 
 const ENTRY_RE = /^\s*"([^"]+)"\s*:\s*"([^"]*)"/
@@ -154,6 +164,7 @@ function npmAdded(file: DetailedDiffFile): Added[] {
 
 function addedNames(kind: ManifestKind, file: DetailedDiffFile): Added[] {
   if (kind === "npm-package") return npmAdded(file)
+  if (kind === "cargo") return cargoAdded(file)
   const added: Added[] = []
   file.additions.forEach((line, index) => {
     const name = dependencyName(kind, line)
@@ -172,6 +183,52 @@ function deletedNames(kind: ManifestKind, file: DetailedDiffFile): Set<string> {
       )
       .filter((n): n is string => n !== null)
   )
+}
+
+const CARGO_HEADER_RE = /^\s*\[\[?([^\]]+)\]\]?\s*(?:#.*)?$/
+const CARGO_DEP_SECTION_RE =
+  /^(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies$/
+const CARGO_DEP_TABLE_RE =
+  /^(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies\.([\w-]+)$/
+const CARGO_ENTRY_RE = /^\s*([\w-]+)\s*=\s*(.*)$/
+// 見出しが hunk の外にあるとき、版の文字列かパス・git・workspace を指すテーブルだけを依存とみなす
+const CARGO_DEP_VALUE_RE =
+  /^(?:"[\^~<>=*]?\d[^"]*"|\{.*\b(?:version|path|git|workspace)\s*=.*\})/
+
+/**
+ * Cargo.toml の hunk を読み、依存のセクションの中で追加されたキーを返す。
+ * 見出しが hunk の中にあればそれで決め、無ければ値が依存の書式に見えるかで決める。
+ * [dependencies.foo] の形は見出しの追加を依存の追加とみなす
+ */
+function cargoAdded(file: DetailedDiffFile): Added[] {
+  const added: Added[] = []
+  let addIndex = 0
+  for (const hunk of file.hunks) {
+    let section: "unknown" | "dependencies" | "other" = "unknown"
+    for (const raw of hunk) {
+      const mark = raw[0]
+      if (mark === "-" || mark === "\\") continue
+      const text = raw.slice(1)
+      const isAdd = mark === "+"
+      const header = text.match(CARGO_HEADER_RE)?.[1]?.trim()
+      if (header !== undefined) {
+        const table = header.match(CARGO_DEP_TABLE_RE)
+        if (table && isAdd) added.push({ name: table[1], index: addIndex })
+        section = CARGO_DEP_SECTION_RE.test(header) ? "dependencies" : "other"
+      } else if (isAdd && section !== "other") {
+        const entry = text.match(CARGO_ENTRY_RE)
+        if (
+          entry &&
+          !CARGO_NON_DEPENDENCY_KEYS.has(entry[1]) &&
+          (section === "dependencies" || CARGO_DEP_VALUE_RE.test(entry[2]))
+        ) {
+          added.push({ name: entry[1], index: addIndex })
+        }
+      }
+      if (isAdd) addIndex++
+    }
+  }
+  return added
 }
 
 const SUBPROJECT_RE = /^Subproject commit [0-9a-f]+$/
@@ -197,6 +254,8 @@ export const newDependencyRule: Rule = {
   check(artifact, ctx): Finding[] {
     const severity = getSeverity(ctx.config.rules[RULE_ID], "ask")
     const findings: Finding[] = []
+    // lockfile の追加は、同じ diff のマニフェストに新しい依存があるときだけ数える(無ければ推移依存の更新)
+    const lockFindings: Finding[] = []
 
     for (const file of parseDiff(artifact.content).files) {
       if (isSubmodulePointer(file)) {
@@ -236,7 +295,7 @@ export const newDependencyRule: Rule = {
       const deleted = deletedNames(kind, file)
       for (const { name, index } of addedNames(kind, file)) {
         if (deleted.has(name)) continue
-        findings.push({
+        ;(kind === "npm-lock" ? lockFindings : findings).push({
           ruleId: RULE_ID,
           severity,
           message: `依存パッケージの追加を検出しました: ${file.path}(${name})`,
@@ -250,6 +309,6 @@ export const newDependencyRule: Rule = {
       }
     }
 
-    return findings
+    return findings.length > 0 ? [...findings, ...lockFindings] : findings
   }
 }

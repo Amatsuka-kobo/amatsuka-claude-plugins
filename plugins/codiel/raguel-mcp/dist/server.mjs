@@ -41515,6 +41515,19 @@ var destructiveOpsRule = {
 
 // src/rules/code/maxDiffLines.ts
 var RULE_ID5 = "code/max-diff-lines";
+var LOCKFILE_NAMES = /* @__PURE__ */ new Set([
+  "pnpm-lock.yaml",
+  "package-lock.json",
+  "yarn.lock",
+  "Cargo.lock",
+  "go.sum",
+  "poetry.lock",
+  "Gemfile.lock",
+  "composer.lock"
+]);
+function isLockfile(f) {
+  return LOCKFILE_NAMES.has(f.path.slice(f.path.lastIndexOf("/") + 1));
+}
 function isBinaryContent(f) {
   return [...f.additions, ...f.deletions].some((l) => l.includes("\0"));
 }
@@ -41526,7 +41539,7 @@ var maxDiffLinesRule = {
   check(artifact, ctx) {
     const severity = getSeverity(ctx.config.rules[RULE_ID5], "ask");
     const limit = ruleParam(ctx.config, RULE_ID5, "limit");
-    const total = parseDiff(artifact.content).files.filter((f) => !isBinaryContent(f)).reduce((sum, f) => sum + f.additions.length + f.deletions.length, 0);
+    const total = parseDiff(artifact.content).files.filter((f) => !isBinaryContent(f) && !isLockfile(f)).reduce((sum, f) => sum + f.additions.length + f.deletions.length, 0);
     if (total <= limit) return [];
     return [
       {
@@ -41607,7 +41620,15 @@ var NPM_TOP_LEVEL_KEYS = /* @__PURE__ */ new Set([
   "author",
   "homepage",
   "packageManager",
-  "type"
+  "type",
+  // engines・devEngines の中身。見出しが hunk の外にあるときの取り違えを避ける
+  "node",
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+  "deno",
+  "vscode"
 ]);
 var ENTRY_RE = /^\s*"([^"]+)"\s*:\s*"([^"]*)"/;
 var OPEN_RE = /^\s*"([^"]+)"\s*:\s*\{\s*$/;
@@ -41641,6 +41662,7 @@ function npmAdded(file2) {
 }
 function addedNames(kind, file2) {
   if (kind === "npm-package") return npmAdded(file2);
+  if (kind === "cargo") return cargoAdded(file2);
   const added = [];
   file2.additions.forEach((line, index) => {
     const name = dependencyName(kind, line);
@@ -41654,6 +41676,37 @@ function deletedNames(kind, file2) {
       (line) => kind === "npm-package" ? line.match(ENTRY_RE)?.[1] ?? null : dependencyName(kind, line)
     ).filter((n) => n !== null)
   );
+}
+var CARGO_HEADER_RE = /^\s*\[\[?([^\]]+)\]\]?\s*(?:#.*)?$/;
+var CARGO_DEP_SECTION_RE = /^(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies$/;
+var CARGO_DEP_TABLE_RE = /^(?:target\.[^\]]+\.|workspace\.)?(?:dev-|build-)?dependencies\.([\w-]+)$/;
+var CARGO_ENTRY_RE = /^\s*([\w-]+)\s*=\s*(.*)$/;
+var CARGO_DEP_VALUE_RE = /^(?:"[\^~<>=*]?\d[^"]*"|\{.*\b(?:version|path|git|workspace)\s*=.*\})/;
+function cargoAdded(file2) {
+  const added = [];
+  let addIndex = 0;
+  for (const hunk of file2.hunks) {
+    let section = "unknown";
+    for (const raw of hunk) {
+      const mark = raw[0];
+      if (mark === "-" || mark === "\\") continue;
+      const text = raw.slice(1);
+      const isAdd = mark === "+";
+      const header = text.match(CARGO_HEADER_RE)?.[1]?.trim();
+      if (header !== void 0) {
+        const table = header.match(CARGO_DEP_TABLE_RE);
+        if (table && isAdd) added.push({ name: table[1], index: addIndex });
+        section = CARGO_DEP_SECTION_RE.test(header) ? "dependencies" : "other";
+      } else if (isAdd && section !== "other") {
+        const entry = text.match(CARGO_ENTRY_RE);
+        if (entry && !CARGO_NON_DEPENDENCY_KEYS.has(entry[1]) && (section === "dependencies" || CARGO_DEP_VALUE_RE.test(entry[2]))) {
+          added.push({ name: entry[1], index: addIndex });
+        }
+      }
+      if (isAdd) addIndex++;
+    }
+  }
+  return added;
 }
 var SUBPROJECT_RE = /^Subproject commit [0-9a-f]+$/;
 function gitmodulesAdditionIndex(file2) {
@@ -41670,6 +41723,7 @@ var newDependencyRule = {
   check(artifact, ctx) {
     const severity = getSeverity(ctx.config.rules[RULE_ID6], "ask");
     const findings = [];
+    const lockFindings = [];
     for (const file2 of parseDiff(artifact.content).files) {
       if (isSubmodulePointer(file2)) {
         const index = file2.additions.findIndex((l) => SUBPROJECT_RE.test(l));
@@ -41708,7 +41762,7 @@ var newDependencyRule = {
       const deleted = deletedNames(kind, file2);
       for (const { name, index } of addedNames(kind, file2)) {
         if (deleted.has(name)) continue;
-        findings.push({
+        (kind === "npm-lock" ? lockFindings : findings).push({
           ruleId: RULE_ID6,
           severity,
           message: `\u4F9D\u5B58\u30D1\u30C3\u30B1\u30FC\u30B8\u306E\u8FFD\u52A0\u3092\u691C\u51FA\u3057\u307E\u3057\u305F: ${file2.path}(${name})`,
@@ -41721,7 +41775,7 @@ var newDependencyRule = {
         });
       }
     }
-    return findings;
+    return findings.length > 0 ? [...findings, ...lockFindings] : findings;
   }
 };
 
@@ -41755,7 +41809,8 @@ var protectedPathsRule = {
 
 // src/rules/code/testDeletion.ts
 var RULE_ID8 = "code/test-deletion";
-var SKIP_MARKER_RE = /\b(it|describe|test)\.skip\s*\(|\bx(it|describe)\s*\(|@pytest\.mark\.skip\b|@unittest\.skip|\bt\.Skip(Now|f)?\s*\(|@Disabled\b/;
+var SKIP_MARKER_RE = /\b(it|describe|test)\.skip\s*\(|@pytest\.mark\.skip\b|@unittest\.skip|@Disabled\b/;
+var TEST_ONLY_SKIP_RE = /(?<![.\w$])x(it|describe)\s*\(|\bt\.Skip(Now|f)?\s*\(/;
 var testDeletionRule = {
   id: RULE_ID8,
   appliesTo: ["code"],
@@ -41782,8 +41837,10 @@ var testDeletionRule = {
           evidence: { location: from, path: from }
         });
       }
+      const inTest = isTestPath(file2.path);
       file2.additions.forEach((line, i) => {
-        if (!SKIP_MARKER_RE.test(line)) return;
+        if (!SKIP_MARKER_RE.test(line) && !(inTest && TEST_ONLY_SKIP_RE.test(line)))
+          return;
         findings.push({
           ruleId: RULE_ID8,
           severity,
@@ -41805,7 +41862,15 @@ var testDeletionRule = {
 var RULE_ID9 = "code/unsafe-exec";
 var CHILD_PROCESS_NAMES = ["cp", "childProcess", "child_process"];
 var IMPORT_RE = /(?:import\s+(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)\s+from|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\s*\()\s*["'](?:node:)?child_process["']/;
-var CALL_RE = /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(([^)]*)/g;
+var CALL_RE = /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(([^)]*)/g;
+var NO_SHELL_FUNCTIONS = /* @__PURE__ */ new Set([
+  "execFile",
+  "execFileSync",
+  "spawn",
+  "spawnSync"
+]);
+var ARRAY_ARGV_RE = /^\s*(?:"[^"]*"|'[^']*'|`[^`]*`|[\w$.]+)\s*,\s*\[/;
+var SHELL_TRUE_RE = /\bshell\s*:\s*true\b/;
 var EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/;
 function childProcessCall(line, names) {
   for (const m of line.matchAll(CALL_RE)) {
@@ -41815,7 +41880,11 @@ function childProcessCall(line, names) {
     } else if (!names.has(receiver)) {
       continue;
     }
-    if (EXTERNAL_INPUT_RE.test(m[2])) return true;
+    const args = m[3];
+    if (NO_SHELL_FUNCTIONS.has(m[2]) && ARRAY_ARGV_RE.test(args) && !SHELL_TRUE_RE.test(args)) {
+      continue;
+    }
+    if (EXTERNAL_INPUT_RE.test(args)) return true;
   }
   return false;
 }

@@ -98,11 +98,107 @@ describe("newDependencyRule の package.json(所見 A10)", () => {
 })
 
 describe("newDependencyRule のほかのマニフェスト", () => {
-  it("pnpm-lock.yaml へのパッケージの追加を出し、任意のキーは出さない", () => {
+  it("package.json に新しい依存があれば、lockfile の追加も出し、任意のキーは出さない", () => {
     const findings = check(
-      fileDiff("pnpm-lock.yaml", ["  lodash@4.17.21:", "    resolution:"])
+      [
+        packageJsonHunk([
+          '   "dependencies": {',
+          '+    "lodash": "^4.17.21",',
+          "   }"
+        ]),
+        fileDiff("pnpm-lock.yaml", ["  lodash@4.17.21:", "    resolution:"])
+      ].join("\n")
+    )
+    expect(findings).toHaveLength(2)
+  })
+
+  it("lockfile だけの変更(推移依存)は出さない", () => {
+    for (const lock of ["pnpm-lock.yaml", "package-lock.json", "yarn.lock"]) {
+      expect(check(fileDiff(lock, ["  lodash@4.17.21:"]))).toEqual([])
+    }
+  })
+
+  it("マニフェストが版の更新だけなら、lockfile の追加は出さない", () => {
+    const content = [
+      packageJsonHunk([
+        '   "dependencies": {',
+        '-    "lodash": "^4.0.0",',
+        '+    "lodash": "^4.17.21",',
+        "   }"
+      ]),
+      fileDiff("pnpm-lock.yaml", ["  lodash@4.17.21:"])
+    ].join("\n")
+    expect(check(content)).toEqual([])
+  })
+
+  it("engines の node は出さない(見出しが hunk の外でも)", () => {
+    expect(check(packageJsonHunk(['+    "node": ">=22"']))).toEqual([])
+    expect(
+      check(
+        packageJsonHunk([
+          '   "engines": {',
+          '+    "node": ">=22",',
+          '+    "left-pad": "^1.0.0"',
+          "   }"
+        ])
+      )
+    ).toEqual([])
+  })
+
+  it("package.json の dependencies への新しい依存は出す", () => {
+    const findings = check(
+      packageJsonHunk([
+        '   "dependencies": {',
+        '+    "left-pad": "^1.0.0"',
+        "   }"
+      ])
     )
     expect(findings).toHaveLength(1)
+  })
+
+  it("Cargo.toml の [profile]・[package] の設定は出さない", () => {
+    expect(
+      check(
+        fileDiff("Cargo.toml", [
+          "[profile.release]",
+          "opt-level = 3",
+          "lto = true",
+          'strip = "symbols"',
+          'panic = "abort"'
+        ])
+      )
+    ).toEqual([])
+    // 見出しが hunk の外でも、値が依存の書式でなければ出さない
+    expect(
+      check(
+        fileDiff("Cargo.toml", ["opt-level = 3", "lto = true", 'lto = "fat"'])
+      )
+    ).toEqual([])
+  })
+
+  it.each([
+    "dependencies",
+    "dev-dependencies",
+    "build-dependencies",
+    "target.'cfg(unix)'.dependencies",
+    "workspace.dependencies"
+  ])("Cargo.toml の [%s] の中のキーは出す", (section) => {
+    const findings = check(
+      fileDiff("Cargo.toml", [`[${section}]`, 'serde = "1.0"'])
+    )
+    expect(findings).toHaveLength(1)
+  })
+
+  it("Cargo.toml の [dependencies.foo] の追加は出し、その中のキーは出さない", () => {
+    const findings = check(
+      fileDiff("Cargo.toml", [
+        "[dependencies.serde]",
+        'version = "1.0"',
+        "default-features = false"
+      ])
+    )
+    expect(findings).toHaveLength(1)
+    expect(findings[0].message).toContain("(serde)")
   })
 
   it("requirements.txt・Cargo.toml・go.mod への追加を出す", () => {

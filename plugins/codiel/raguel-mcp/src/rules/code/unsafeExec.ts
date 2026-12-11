@@ -18,7 +18,17 @@ const IMPORT_RE =
   /(?:import\s+(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)\s+from|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\s*\()\s*["'](?:node:)?child_process["']/
 
 const CALL_RE =
-  /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(([^)]*)/g
+  /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(([^)]*)/g
+
+/** シェルを経由しない関数。第 2 引数が配列リテラルで shell: true が無ければ、外部入力は引数として渡るだけになる */
+const NO_SHELL_FUNCTIONS = new Set([
+  "execFile",
+  "execFileSync",
+  "spawn",
+  "spawnSync"
+])
+const ARRAY_ARGV_RE = /^\s*(?:"[^"]*"|'[^']*'|`[^`]*`|[\w$.]+)\s*,\s*\[/
+const SHELL_TRUE_RE = /\bshell\s*:\s*true\b/
 
 /** 外部入力を連結した可能性のある引数(テンプレートの埋め込みか、変数との + 連結) */
 const EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/
@@ -32,7 +42,16 @@ function childProcessCall(line: string, names: Set<string>): boolean {
     } else if (!names.has(receiver)) {
       continue
     }
-    if (EXTERNAL_INPUT_RE.test(m[2])) return true
+    const args = m[3]
+    // ponytail: shell: true が次の行にある複数行の呼び出しは見えない。誤って数えない側に倒れるので、要るときは呼び出しを括弧の対応で読む
+    if (
+      NO_SHELL_FUNCTIONS.has(m[2]) &&
+      ARRAY_ARGV_RE.test(args) &&
+      !SHELL_TRUE_RE.test(args)
+    ) {
+      continue
+    }
+    if (EXTERNAL_INPUT_RE.test(args)) return true
   }
   return false
 }
