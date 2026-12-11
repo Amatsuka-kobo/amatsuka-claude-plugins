@@ -1261,9 +1261,9 @@ function main(argv, root = process.cwd()) {
       fail(
         isLegacy(latest.state) ? legacyMessage(latest.state) : `\u672A\u5B8C\u4E86\u306E try \u304C\u3042\u308A\u307E\u3059: ${latest.statePath}(status: ${latest.state.status})\u3002resume \u3059\u308B\u304B stop \u3057\u3066\u304F\u3060\u3055\u3044`
       );
-    if (latest && !isLegacy(latest.state) && latest.state.status === "awaiting_outcome")
+    if (latest?.state.status === "awaiting_outcome")
       fail(
-        `\u524D\u306E try(${latest.statePath})\u306F PR \u306E\u7D50\u679C\u3092\u5F85\u3063\u3066\u3044\u307E\u3059(status: awaiting_outcome)\u3002\u7D50\u679C\u304C\u6C7A\u307E\u308A\u3001record-outcome \u3067\u8A18\u9332\u3057\u3066\u304B\u3089 init \u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+        `\u524D\u306E try(${latest.statePath})\u306F PR \u306E\u7D50\u679C\u3092\u5F85\u3063\u3066\u3044\u307E\u3059(status: awaiting_outcome)\u3002PR \u304C\u30DE\u30FC\u30B8\u304B\u5374\u4E0B\u3067\u6C7A\u307E\u3063\u305F\u5F8C\u306B /codiel:run \u3092\u8D77\u52D5\u3059\u308B\u3068\u3001\u8D77\u52D5\u6642\u306E\u540C\u671F\u304C\u7D50\u672B\u3092\u8A18\u9332\u3057\u307E\u3059\u3002\u305D\u306E\u5F8C\u306B init \u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
     const others = latestTries(root).filter(
       (t) => t.state.runId !== slug && !isLegacy(t.state) && (t.state.status === "active" || t.state.status === "awaiting_human")

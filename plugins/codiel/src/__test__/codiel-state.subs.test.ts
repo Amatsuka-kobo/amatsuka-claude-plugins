@@ -537,7 +537,7 @@ test("init --mode workflow は --scale light を拒否する", () => {
   expect(r.err).toMatch(/--scale standard/)
 })
 
-test("try-2 以降の init は、終端のどの状態の try からも mode を引き継ぐ", () => {
+test("try-2 以降の init は、stopped・completed・rejected の try から mode を引き継ぐ", () => {
   for (const status of ["stopped", "completed", "rejected"]) {
     const root = tmpProject()
     init(root, "demo", { "base-branch": "main" }, ["--mode", "workflow"])
@@ -561,7 +561,8 @@ test("init は、PR の結果を待つ try の上に、次の try を作らな�
     fs.writeFileSync(p, JSON.stringify(st))
     const r = init(root, "demo", { "base-branch": "main" }, [
       "--mode",
-      "workflow"
+      "workflow",
+      "--human-approved"
     ])
     expect(r.code, mode).toBe(1)
     expect(r.err, mode).toMatch(/PR の結果を待っています/)
