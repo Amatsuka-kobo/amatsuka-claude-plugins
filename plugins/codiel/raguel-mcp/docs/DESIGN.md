@@ -166,7 +166,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
   - 限界: `spawn("rm", ["-rf", "/"])` や `execFileSync("git", ["push", "--force"])` のように、コマンドと引数を配列に分けて渡す形は検出しない(この Issue より前からある)。別の行で実行される文字列は、実行される文脈とみなせず ask になる。
   - 閉じていない引用符と、複数行にまたがるテンプレートの 2 行目以降は、リテラルとみなさず stop のままにする。1 行に一致が複数あるときは、最も重い判定を採る。
 - info の所見は判定を動かさない。
-- `code/unsafe-exec` がシェルを経由しないとみなすのは、呼び出しが同じ行で括弧の対応まで閉じ、第 1 引数が連結でも、シェル(`sh`・`bash`・`cmd`・`pwsh` など)でもなく、インタープリタ・ラッパー(`python`・`node`・`env`・`sudo` など)のときは配列に実行フラグも本物のシェルの名前も無く、既知の非シェル(`git`・`make`・`tar`・`npm` など)以外では配列に `-c`・`/c`・`-e`・PowerShell の `-Command` の短縮形(大文字小文字を区別しない)が無く、第 3 引数が無いか `shell` の語と展開を含まないオブジェクトリテラルのときだけである。複数行の呼び出しは除外せず、従来どおり判定する。
+- `code/unsafe-exec` がシェルを経由しないとみなすのは、呼び出しが同じ行で括弧の対応まで閉じ、第 1 引数が連結でも、シェル(`sh`・`bash`・`cmd`・`pwsh` など)でもなく、既知の非シェル(`git`・`make`・`ls`・`cat`・`grep`・`rg`)以外では配列に本物のシェルの名前が無く(`docker exec … sh -c` のような呼び出しを拾うため)、配列に `-c`・`/c`・`-e`・PowerShell の `-Command` の短縮形(大文字小文字を区別しない。`-C` をディレクトリの指定に使う `tar`・`pnpm`・`npm`・`yarn`・`cargo`・`go` では小文字の `-c`・`-e` だけ)が無く、第 3 引数が無いか `shell` の語と展開を含まないオブジェクトリテラルのときだけである。複数行の呼び出しは除外せず、従来どおり判定する。
 - `code/new-dependency` は、lockfile の追加を registry(registry.npmjs.org・registry.yarnpkg.com・npm.pkg.github.com)の外へ解決されるもの(`tarball:`・`repo:`・`resolved` が git・`file:`・許可リスト外の URL)に限って、マニフェストが無くても数える。限界として、registry 内の新しい依存を lockfile だけで持ち込む変更は検出しない。
 - `code/new-dependency` の限界として、見出しが hunk の外にある package.json では、`node`・`npm`・`pnpm`・`yarn`・`bun`・`deno`・`vscode` を `engines` の取り違えを避けるために除外する。同名の実在するパッケージの追加は、見出しが hunk の中に見えるときだけ検出する。
 - `code/new-dependency` の lockfile の検出は、pnpm の `directory` の解決・yarn berry の `resolution`・package-lock v1 の `version` の URL・`npm-shrinkwrap.json` と `bun.lock` などの lockfile を見ない。registry の許可リストには、同じ diff の削除行にあるホスト(private registry)も加える。文脈行のホストと、github.com・codeload.github.com・gitlab.com・bitbucket.org・raw.githubusercontent.com は加えない。
@@ -220,7 +220,7 @@ adversarial・steelman・crosscheck・meta の LLM パネルと、`claude`・`co
 - 閾値は `contextJudge.thresholds.lower`(既定 0.5、下げる向きと「満たす」型の問い)と `raise`(既定 0.7、上げる向きと「持ち込む」型の問い)である。確率が閾値の間にあるときは決定論の結果のままにする。
 - 問い合わせは、候補の補正と本文(語彙・再提出・injection・内容判定)の 2 本を並列に送る。上限は `contextJudge.timeoutMs`(既定 20000)である。
 - 送る本文は `common/secrets` の伏せ字を当てた後のものである。入力が上限(合計 51,200 トークン相当、1 つの値 25,600)を超えた対象は、本文を切らずに送らない。切ると、切った先を見ないまま判定を下げうるためである。
-- `common/secrets` が ask 以上を出したとき、`code/protected-paths`(既定は ask で、設定で stop を選んだときだけ)・`casefile/tampered` が stop を出したときは Jev を呼ばない(秘密情報かもしれない成果物を外部へ送らず、判定も変わらないため)。
+- `common/secrets`・`code/protected-paths`(既定は ask で、設定で stop を選んだときだけ)・`casefile/tampered` が stop を出したときは Jev を呼ばない(判定が Jev に関係なく STOP のため)。`common/secrets` の推測の所見(ask)では呼ぶ。止めると、高エントロピーの文字列を混ぜるだけで内容の判定を外せるからである。Jev へ送る本文と所見は `maskSecrets` で伏せてから送る。
 - Jev の失敗・入力の上限超過のときは、失敗した問い合わせの結果だけを使わず、成功した側は使って `status` を `partial` にする。本文が失敗したときは、内容判定を行わない。`contextJudge/unavailable`(info)と `reasons` に原因を残す。`judgeStatus` は ok のままで、再試行はしない。
 - 質問の ID・確率・水準・当てた変更は `07-context.json` に残す(本文は入れない)。
 - 鍵があると、成果物が伏せ字の後で TypeSafe AI へ送られる。

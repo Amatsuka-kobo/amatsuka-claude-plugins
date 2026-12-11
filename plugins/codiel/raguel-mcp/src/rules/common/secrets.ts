@@ -279,7 +279,11 @@ function maskToken(token: string): string {
 function maskLine(line: string): string {
   let out = line
   // 後ろのトークンから置き換える。置き換えは長さを変えないので、前のトークンの位置はずれない
-  const tokens = findSecretTokens(line).sort((a, b) => b.start - a.start)
+  // 所見は値の位置だけを測るが、伏せ字は行の全体の語も測る。和を伏せて、所見になる値を必ず覆う
+  const tokens = [
+    ...findSecretTokens(line),
+    ...findSecretTokens(line, true)
+  ].sort((a, b) => b.start - a.start)
   for (const { start, end } of tokens) {
     out =
       out.slice(0, start) + maskToken(out.slice(start, end)) + out.slice(end)

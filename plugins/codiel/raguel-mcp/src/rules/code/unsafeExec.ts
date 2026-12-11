@@ -42,43 +42,20 @@ const SHELL_PROGRAMS = new Set([
   "powershell",
   "pwsh"
 ])
-// インタープリタとラッパー。配列に実行フラグか本物のシェルの名前があるときだけ除外しない
-const WRAPPER_PROGRAMS = new Set([
-  "env",
-  "sudo",
-  "xargs",
-  "nice",
-  "timeout",
-  "python",
-  "perl",
-  "ruby",
-  "node"
-])
 const SHELL_NAME_ARG_RE = new RegExp(
   `["'\`](?:[^"'\`]*[\\/])?(?:${[...SHELL_PROGRAMS].join("|")})(?:\\.exe)?["'\`]`,
   "i"
 )
-// `-C`・`-c` が無害な、既知の非シェルのプログラム。これ以外では実行フラグを見る
-const SAFE_PROGRAMS = new Set([
-  "git",
-  "make",
-  "tar",
-  "npm",
-  "pnpm",
-  "yarn",
-  "docker",
-  "kubectl",
-  "cargo",
-  "go",
-  "ls",
-  "cat",
-  "grep",
-  "sed",
-  "rg"
-])
+// `-C`・`-c` でコードを実行し得ない、既知の非シェルのプログラム。これ以外では実行フラグを見る。
+// docker・kubectl・npm などは exec・run でシェルを起動できるので入れない
+const SAFE_PROGRAMS = new Set(["git", "make", "ls", "cat", "grep", "rg"])
+// シェルとインタープリタが文字列を実行するフラグ(大文字小文字を区別しない)。PowerShell の短縮形を含む
 // シェルとインタープリタが文字列を実行するフラグ(大文字小文字を区別しない)。PowerShell の短縮形を含む
 const EXEC_FLAG_RE =
   /["'`](?:-c|\/c|-e|-ec|-enc|-encodedcommand|-co(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)["'`]/i
+// `-C` をディレクトリの指定に使う既知のプログラム。これらでは小文字の `-c`・`-e` だけを実行フラグとみなす
+const DIR_FLAG_PROGRAMS = new Set(["tar", "pnpm", "npm", "yarn", "cargo", "go"])
+const EXEC_FLAG_LOWER_RE = /["'`](?:-c|-e)["'`]/
 
 interface CallText {
   args: string[]
@@ -141,10 +118,15 @@ function isArgvOnlyCall(call: CallText): boolean {
   const program = programName(first)
   if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program)) return false
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false
-  if (WRAPPER_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) {
-    return false
+  // 引数にシェルの名前があれば、プログラムによらずシェルを起動し得る(docker exec … sh -c など)
+  // 安全なプログラム(git・grep など)の引数の "sh"・"cmd" は、パスや検索語のことが多いので見ない
+  if (!SAFE_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) return false
+  if (!SAFE_PROGRAMS.has(program)) {
+    const flags = DIR_FLAG_PROGRAMS.has(program)
+      ? EXEC_FLAG_LOWER_RE
+      : EXEC_FLAG_RE
+    if (flags.test(argv)) return false
   }
-  if (!SAFE_PROGRAMS.has(program) && EXEC_FLAG_RE.test(argv)) return false
   if (/\bshell\b/.test(call.text)) return false
   if (opts !== undefined) {
     if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {

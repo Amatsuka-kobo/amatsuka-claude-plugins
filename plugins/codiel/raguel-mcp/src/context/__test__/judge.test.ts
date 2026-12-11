@@ -591,13 +591,13 @@ describe("内容判定", () => {
 })
 
 describe("呼ばない場面", () => {
-  it("common/secrets は ask でも呼ばない(成果物を外へ送らない)", async () => {
+  it("common/secrets の推測の所見(ask)では呼ぶ。高エントロピーの文字列で内容の判定を外せないようにする(#359)", async () => {
     const jev = fakeJev({ c0: 0 })
     const i = destructiveInput()
     i.findings.push(finding("common/secrets", "ask"))
     const r = await run(i, jev)
-    expect(jev.calls).toHaveLength(0)
-    expect(r.status).toBe("skipped")
+    expect(jev.calls.length).toBeGreaterThan(0)
+    expect(r.status).not.toBe("skipped")
   })
 
   it.each([

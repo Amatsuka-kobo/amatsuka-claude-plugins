@@ -101,3 +101,41 @@ describe("unsafeExecRule の引き下げ(所見 A5)", () => {
     expect(findings[0].severity).toBe("info")
   })
 })
+
+describe("引数にシェルを持つ呼び出しと、-c を無害とみなすプログラム(#359)", () => {
+  it.each([
+    `spawn("docker", ["exec", c, "sh", "-c", \`\${x}\`])`,
+    `spawn("kubectl", ["exec", pod, "--", "bash", "-c", \`\${x}\`])`,
+    `spawn("npm", ["exec", "--", "/bin/sh", "-c", \`\${x}\`])`,
+    `spawn("docker", ["run", img, "-c", \`\${x}\`])`
+  ])("%s は ask になる", (line) => {
+    expect(check("src/a.ts", [line])).toHaveLength(1)
+  })
+
+  it.each([
+    `spawn("docker", ["run", \`\${img}\`])`,
+    `execFileSync("git", ["-C", dir, "log", \`\${ref}\`])`,
+    `spawnSync("make", ["-C", \`\${dir}\`])`
+  ])("%s は出ない", (line) => {
+    expect(check("src/a.ts", [line])).toEqual([])
+  })
+})
+
+describe("安全なプログラムの普通の引数と、-C をディレクトリに使うプログラム(#359 のレビュー)", () => {
+  it.each([
+    `execFileSync("git", ["diff", "--", "cmd", \`\${ref}\`])`,
+    `execFileSync("git", ["log", "--", "src/cmd", \`\${ref}\`])`,
+    `spawn("grep", ["-r", "sh", \`\${dir}\`])`,
+    `spawn("tar", ["-C", \`\${d}\`, "-xf", f])`,
+    `spawn("pnpm", ["-C", \`\${d}\`, "install"])`
+  ])("%s は出ない", (line) => {
+    expect(check("src/a.ts", [line])).toEqual([])
+  })
+
+  it.each([
+    `spawn("pnpm", ["exec", "-c", \`\${x}\`])`,
+    `spawn("tool", ["-C", \`\${x}\`])`
+  ])("%s は ask になる", (line) => {
+    expect(check("src/a.ts", [line])).toHaveLength(1)
+  })
+})

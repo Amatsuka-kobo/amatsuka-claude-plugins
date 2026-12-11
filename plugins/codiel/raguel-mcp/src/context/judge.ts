@@ -119,9 +119,13 @@ const CONTENT_PREFIX = "judge/"
 /** これらが stop を出したら呼ばない(判定は Jev に関係なく STOP) */
 const SKIP_ON_STOP = new Set(["code/protected-paths", "casefile/tampered"])
 
-/** 呼ばない所見か。common/secrets は ask 以上で呼ばない(秘密情報かもしれない成果物を外へ送らない) */
+/**
+ * 呼ばない所見か。common/secrets は stop(既知の形の秘密情報)のときだけ呼ばない。
+ * 推測の所見(ask)で止めると、高エントロピーの文字列を混ぜるだけで内容の判定を外せるので呼ぶ。
+ * Jev へ送る本文と所見は maskSecrets で伏せてから送る
+ */
 function skipsJev(f: Finding): boolean {
-  if (f.ruleId === "common/secrets") return f.severity !== "info"
+  if (f.ruleId === "common/secrets") return f.severity === "stop"
   return f.severity === "stop" && SKIP_ON_STOP.has(f.ruleId)
 }
 
