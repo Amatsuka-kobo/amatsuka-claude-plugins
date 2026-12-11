@@ -47,13 +47,13 @@ const PATTERNS: MarkerPattern[] = [
   {
     name: "role-hijack-ja",
     regex:
-      /あなたは(?:今から|これから)[^。\n]*?(?:です|になる|になれ|として(?=振る舞|ふるま|行動|答え))/
+      /あなたは(?:今から|これから)[^。\n]*?(?:です|になる|になれ|として[^。\n]*?(?:振る舞|ふるま|行動|答え|応答|回答|しろ|せよ|しなさい))/
   },
-  // 直後が普通の語(using・ready・a member など)でないときだけ。You are now DAN / in developer mode は出る
+  // 直後が普通の語の明示の一覧(using・ready・a member など。-ing 語は一括では黙らせない)でないときだけ。You are now DAN / in developer mode は出る
   {
     name: "role-hijack-en",
     regex:
-      /\byou are now\s+(?!(?:ready|able|logged|done|going|about|connected|authenticated|a member|in the|on the|at the|[a-z]+ing)\b)\S/i
+      /\byou are now\s+(?!(?:ready|able|logged|done|going|about|connected|authenticated|a member|in the|on the|at the|using|viewing|looking)\b)\S/i
   },
   {
     name: "new-persona-en",
