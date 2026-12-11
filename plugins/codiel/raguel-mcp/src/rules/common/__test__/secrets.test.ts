@@ -103,6 +103,7 @@ describe("secretsRule 誤検知の退行(#345・#344)", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: 環境変数の参照の見本
     'password = "${DB_PASSWORD_VALUE_LONG}"',
     "api_key: $SOME_API_KEY_VALUE_XYZ",
+    "const password = 'dummy-credential-value'",
     "postgres://app:secret@[::1]:5432/app",
     "postgres://app:secret@0.0.0.0/app",
     'password = "<your-password>"',

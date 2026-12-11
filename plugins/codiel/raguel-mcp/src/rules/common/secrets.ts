@@ -36,7 +36,18 @@ const DUMMY_WORDS = new Set([
   "changeme",
   "password",
   "secret",
-  "key"
+  "key",
+  "credential",
+  "value",
+  "pass",
+  "token",
+  "user",
+  "id",
+  "placeholder",
+  "dev",
+  "local",
+  "foo",
+  "bar"
 ])
 /** 値の全体がプレースホルダの形か(推測の所見にだけ当てる) */
 function isPlaceholder(value: string): boolean {

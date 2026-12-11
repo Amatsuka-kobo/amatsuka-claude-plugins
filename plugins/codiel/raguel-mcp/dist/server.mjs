@@ -41107,7 +41107,18 @@ var DUMMY_WORDS = /* @__PURE__ */ new Set([
   "changeme",
   "password",
   "secret",
-  "key"
+  "key",
+  "credential",
+  "value",
+  "pass",
+  "token",
+  "user",
+  "id",
+  "placeholder",
+  "dev",
+  "local",
+  "foo",
+  "bar"
 ]);
 function isPlaceholder(value) {
   if (/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(value)) return true;
