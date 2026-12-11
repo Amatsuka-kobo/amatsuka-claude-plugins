@@ -306,7 +306,7 @@ Raguel の判定は、決定論のルール層に、Jev(TypeSafe AI)による判
 - 環境変数 `TYPESAFE_API_KEY` を設定すると、自動で使います。有効にする設定はありません。
 - 鍵が無いときは、ルール層だけで判定します。Jev による内容の判定と文脈の補正は行わず、`contextJudge/unavailable`(info)の所見を残します。判定が ASK や degraded になることはありません。
 - **鍵があると、検査する成果物(差分・ファイルの本文)が、秘密情報の伏せ字を当てた後の形で TypeSafe AI へ送られます。** 鍵を設定するかどうかは、その内容を送ってよいかを踏まえて決めてください。
-- 秘密情報の混入は、`common/secrets` が stop を出した時点で Jev を呼ばずに止めます(`code/protected-paths` と `casefile/tampered` の stop も同じです)。ただし、ルールが見逃した秘密情報は外へ出えます。
+- 秘密情報の混入は、`common/secrets` が stop を出した時点で Jev を呼ばずに止めます(`casefile/tampered` の stop も同じです。`code/protected-paths` は ASK なので Jev を呼びます)。ただし、ルールが見逃した秘密情報は外へ出えます。
 - Jev が動かせる向きは限られます。破壊操作の stop を ask に下げる向きと、語彙系の info を ask に上げる向きなどの補正と、内容の問いが閾値の外のときの ask です。Jev 単独で STOP も PROCEED も出しません。
 - 判定の閾値は `contextJudge.thresholds` の `lower`(既定 0.5。確率がこれ以下なら stop を ask に下げ、「満たす」型の問いを ask にする)と `raise`(既定 0.7。これ以上なら info を ask に上げ、「持ち込む」型の問いを ask にする)です。
 - 鍵があっても、Jev が失敗した(時間切れ・応答の形の不正)・入力が大きすぎるときは、失敗した問い合わせの結果だけを使わず、`contextJudge/unavailable`(info)に原因を残します。再試行はしません。判定が ASK や degraded になることはありません。
@@ -325,7 +325,7 @@ LLM パネルと重さ判定の撤去(設計書 `harness-docs/design/2026-10-01-
 
 ### 保護パスの既定の除外と生成物の宣言は、使い終えたら戻す
 
-`code/protected-paths` は、既定で `.github/**`・`infra/**`・`**/*.env*` への変更を STOP にします。IaC や CI を直す run と、ビルドの出力をソースと同じコミットに入れる規約のプロジェクトでは、次の 2 つのパラメータを使います。
+`code/protected-paths` は、既定で `.github/**`・`infra/**`・`.env` のファイル(`**/.env`・`**/.env.!(example|sample|template)`。`.env.example`・`.env.sample`・`.env.template` は除く)への変更を ASK にします。パスの形だけで判定するので STOP にはしません。IaC や CI を直す run と、ビルドの出力をソースと同じコミットに入れる規約のプロジェクトでは、次の 2 つのパラメータを使います。
 
 ```json
 {
@@ -340,7 +340,7 @@ LLM パネルと重さ判定の撤去(設計書 `harness-docs/design/2026-10-01-
 }
 ```
 
-- `excludeDefaults` は、既定の glob のうち保護から外すものを、文字列で完全に一致する形で名指しします。既定に無い文字列は読み込みエラーです。`globs` は既定との和集合なので、`globs` で既定の保護を外すことはできません。
+- `excludeDefaults` は、既定の glob のうち保護から外すものを、文字列で完全に一致する形で名指しします。既定に無い文字列は読み込みエラーです。旧い既定の `**/*.env*` は、`.env` の glob を外す指定として読めます。`globs` は既定との和集合なので、`globs` で既定の保護を外すことはできません。
 - `generated` は、生成物のパスの glob です。生成物には `common/secrets` だけを当て、保護パス・Jev の対象から外します。リポジトリ全体を生成物にする glob(`**/*` など)は宣言できません。
 - 生成物だけの差分には `code/generated-only` の info が付きます。宣言したパスに手書きの変更を紛れ込ませても、生成物との対応は検証されません(既知の限界)。
 - 外した glob と `generated` は、評価の応答の `policy.protectedPaths` と `list_rules` に毎回出ます。

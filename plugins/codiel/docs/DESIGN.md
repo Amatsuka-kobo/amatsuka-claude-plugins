@@ -734,7 +734,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `capturing-intent`(現状調査の委譲): 現状調査を委譲するときに `CLAUDE.md` などの解決済みの絶対パスを渡すのは、コンテキスト注入が委譲先に継承されないためである。
 - `capturing-intent`(`references/intent-only.md`): 退避切り替えで `git restore --source=HEAD --staged --worktree` を使うのは、前 try の intent が run ブランチで追跡対象になっており、index まで戻さないと `git switch` が拒否されるためである。書き戻した後に `git add` するのは、ベースブランチで未追跡のままだとパス指定のコミットの対象にならないためである。
 - `capturing-intent`(`references/uncommitted-changes.md`): `git stash push -u -m <タグ> -- <パス>` で `-u` とパス指定を組にするのは、`-u` が無いと未追跡のパスの指定が失敗し、パス指定が無いと intent まで退避されるためである。
-- `initializing-harness`(`excludeDefaults`): `code/protected-paths` に `excludeDefaults` を設けたのは、IaC や CI の設定を改修するプロジェクトで、既定の保護のままだと implement のゲートが毎回 STOP になるためである。
+- `initializing-harness`(`excludeDefaults`): `code/protected-paths` に `excludeDefaults` を設けたのは、IaC や CI の設定を改修するプロジェクトで、既定の保護のままだと implement のゲートが毎回 ASK になるためである。
 - `github-writing-pr.md`・`intent-format.md`(PR 本文のリンクと同日重複のファイル名): PR 本文の intent リンクに HEAD の SHA を使うのは、マージ後にブランチを削除してもリンクが切れないようにするためである。同日に重複したときの接尾辞つきのファイル名に run の slug を揃えるのは、`.codiel/runs/<slug>/` の衝突を避けるためである。
 
 ### HARD-GATE と Red Flags を廃止した理由

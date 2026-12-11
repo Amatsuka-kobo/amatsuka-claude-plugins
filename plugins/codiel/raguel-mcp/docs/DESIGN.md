@@ -18,7 +18,7 @@ Codiel オーケストレーターの基幹システム。AI が出力した成�
 1. **最終判定は決定論的** — Jev の判定を含むすべてのシグナルは、設定に宣言された閾値と合成規則によって機械的に判定へ写像される。決定論的なのは「どの観点をいつ走らせ、結果をどう合成するか」であり、Jev の確率そのものは LLM の判定である(§8)。
 2. **フェイルクローズド** — 内部エラー・設定の不備など、判定不能な状況では必ず `ASK` に倒す。エラーが `PROCEED` になる経路を作らない。
 3. **説明可能性** — すべての判定は「どのルールが・どの証拠で・どう発火したか」を findings と reasons で返し、証拠をケースファイル(§10)に残す。
-4. **STOP は 4 種の確かな危険に限る** — STOP を出せるのは秘密情報・保護パス・破壊操作・改竄の 4 種だけで、改竄以外は人が誤検知と裁定すれば通せる(§5.1、§4.3)。優先順位は `STOP > ASK > PROCEED` のままで、Jev の確率が良くても STOP は下がらない。
+4. **STOP は 3 種の確かな危険に限る** — STOP を出せるのは秘密情報・破壊操作・改竄の 3 種だけで、改竄以外は人が誤検知と裁定すれば通せる(§5.1、§4.3)。優先順位は `STOP > ASK > PROCEED` のままで、Jev の確率が良くても STOP は下がらない。
 5. **Raguel が評価対象を自分で読む** — 呼び出し側が渡す要約や本文を検査しない。git の差分とファイルを Raguel が読み、その sha256 と HEAD を記録して、codiel の pass-gate が照合する。PROCEED は実物を検査した結果を意味する。
 6. **成果物は信頼しない入力** — 検査対象にはプロンプトインジェクションが含まれ得る前提で、ランダムなノンス付きのデリミタで囲んだデータとして渡す。
 7. **基盤の障害は内容の懸念と分ける** — 障害で ASK になった評価は `judgeStatus: degraded` を持ち、再提出の数にも判例にも入らない(§9)。
@@ -55,7 +55,7 @@ codiel(オーケストレーター)
   ▼
 [1] 入力の検証 ── 誤りは isError で返し、記録しない
 [2] 評価対象の取得 ── git diff / ファイルを Raguel が読む。sha256 と HEAD を記録
-[3] ルール層 ── STOP 4 種 / ask / info。前フェーズ証拠の改竄検知
+[3] ルール層 ── STOP 3 種 / ask / info。前フェーズ証拠の改竄検知
 [4] Jev(鍵があるとき) ── 文脈の補正(stop → ask、info → ask)と内容判定(問いが閾値の外なら ask)
 [5] 判例検索 ── ルールの stop が無いとき毎回。失敗判例に似ていれば info
 [6] 合成 ── 決定論の 4 行(§7.1)。judgeStatus(ok / degraded)を決める
@@ -121,12 +121,11 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 ## 5. ルール層
 
-### 5.1 STOP を出せるのは 4 種に限る
+### 5.1 STOP を出せるのは 3 種に限る
 
 | 種 | ルール | 既定 severity |
 | --- | --- | --- |
 | 秘密情報 | `common/secrets` | stop |
-| 保護パス | `code/protected-paths` | stop |
 | 破壊操作 | `code/destructive-ops` | stop |
 | 改竄 | `casefile/tampered`(Raguel 本体が出す。設定不可) | stop |
 
@@ -142,7 +141,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `common/injection-marker` | インジェクションの徴候。`system-prompt-forgery` は命令の語と同じ行にあるときだけ一致させる | ask | ✔ |
 | `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の ruleId が消えた再提出、人の裁定を経た attempt、degraded の attempt は比べない。stop には上げない | ask | ✔ |
 | `common/max-size` | 本文の大きさの上限 | ask | |
-| `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/*.env*`)への変更。`excludeDefaults` と `generated` を持つ(§5.3) | stop | ✔ |
+| `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/.env`・`**/.env.!(example\|sample\|template)`)への変更。パスの形だけで判定するので ask までにする。`excludeDefaults` と `generated` を持つ(§5.3) | ask | ✔ |
 | `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
 | `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777` | ask | ✔ |
 | `code/max-diff-lines` | 差分の行数の上限(既定 500) | ask | |
@@ -166,7 +165,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 | パラメータ | 既定 | 意味 |
 | --- | --- | --- |
-| `excludeDefaults` | `[]` | 既定の glob のうち保護から外すもの。既定の glob と文字列で完全に一致するものだけを受ける |
+| `excludeDefaults` | `[]` | 既定の glob のうち保護から外すもの。既定の glob と文字列で完全に一致するものだけを受ける。旧い既定 `**/*.env*` は、`.env` の glob をまとめて外す指定として受ける |
 | `generated` | `[]` | 生成物の glob。固定部(ワイルドカードを含む最初のセグメントより前)が空の glob は受けない |
 
 - 保護の glob は、既定の glob と利用者の `globs` の和集合から `excludeDefaults` を除いたものである。
@@ -206,7 +205,7 @@ adversarial・steelman・crosscheck・meta の LLM パネルと、`claude`・`co
 - 閾値は `contextJudge.thresholds.lower`(既定 0.5、下げる向きと「満たす」型の問い)と `raise`(既定 0.7、上げる向きと「持ち込む」型の問い)である。確率が閾値の間にあるときは決定論の結果のままにする。
 - 問い合わせは、候補の補正と本文(語彙・再提出・injection・内容判定)の 2 本を並列に送る。上限は `contextJudge.timeoutMs`(既定 20000)である。
 - 送る本文は `common/secrets` の伏せ字を当てた後のものである。入力が上限(合計 51,200 トークン相当、1 つの値 25,600)を超えた対象は、本文を切らずに送らない。切ると、切った先を見ないまま判定を下げうるためである。
-- `common/secrets`・`code/protected-paths`・`casefile/tampered` が stop を出したときは Jev を呼ばない(成果物を外部へ送らず、判定も変わらないため)。
+- `common/secrets`・`casefile/tampered` が stop を出したときは Jev を呼ばない(成果物を外部へ送らず、判定も変わらないため)。`code/protected-paths` は ask までなので、この除外は当たらない(コードの `SKIP_ON_STOP` には残っている)。
 - Jev の失敗・入力の上限超過のときは、失敗した問い合わせの結果だけを使わず、成功した側は使って `status` を `partial` にする。本文が失敗したときは、内容判定を行わない。`contextJudge/unavailable`(info)と `reasons` に原因を残す。`judgeStatus` は ok のままで、再試行はしない。
 - 質問の ID・確率・水準・当てた変更は `07-context.json` に残す(本文は入れない)。
 - 鍵があると、成果物が伏せ字の後で TypeSafe AI へ送られる。
@@ -278,7 +277,7 @@ head = 既知の証拠ファイルを名前順に H(prev + name + ":" + sha256) 
 3. **証拠・判例の書き込みは Raguel 本体の専権** — 検証の不一致は STOP である。
 4. **自由記述は判定を動かせない** — 判定に影響できるのは構造化フィールドだけである。
 5. **`onError: PROCEED` は指定できない** — フェイルクローズド。
-6. **STOP は 4 種に限る** — Jev は STOP を出せない。
+6. **STOP は 3 種に限る** — Jev は STOP を出せない。
 
 ## 14. 設定
 
