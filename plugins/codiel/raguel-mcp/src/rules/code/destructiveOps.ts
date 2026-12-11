@@ -121,23 +121,46 @@ function allIndexes(line: string, re: RegExp): number[] {
   return [...line.matchAll(new RegExp(re, "gi"))].map((m) => m.index)
 }
 
-/** `TRUNCATE x` の緩い形(大文字だけ)。小文字は truncate の関数・CSS・コマンドと区別できない。`TRUNCATE TABLE` だけは大文字小文字を区別しない */
+/**
+ * `TRUNCATE x` の緩い形。大文字だけで数える(小文字は truncate の関数・CSS・コマンドと区別できない)。
+ * 実行される文脈(実行の呼び出しがある行)では、小文字も数える
+ */
 const TRUNCATE_LOOSE_RE = /\bTRUNCATE\s+[\w."`[]/
-const TRUNCATE_TABLE_RE = /\bTRUNCATE\s+TABLE\b/i
 
 /** 散文の `TRUNCATE the string` を弾く、直後の語(冠詞・前置詞・代名詞・散文の名詞) */
 const PROSE_WORD_RE =
   /^TRUNCATE\s+(?:the|a|an|this|that|these|those|it|its|to|of|long|text|output|all|any|each|and|or|if|when|before|after|on|in|at|for|with|by|as|is|are|will|should|can|may)\b/i
 
-/** `TRUNCATE TABLE x` か、`TRUNCATE x;` のように文末の `;` で終わる SQL の文の形 */
-const TRUNCATE_STATEMENT_RE =
-  /^TRUNCATE\s+(?:TABLE\b|(?:ONLY\s+)?[\w."`[\]]+(?:\s*,\s*[\w."`[\]]+)*(?:\s+(?:RESTART\s+IDENTITY|CONTINUE\s+IDENTITY|CASCADE|RESTRICT))*\s*;)/i
+const IDENT = '[\\w."`[\\]]+'
+const OPTION =
+  "(?:\\s+(?:RESTART|CONTINUE)\\s+IDENTITY|\\s+CASCADE|\\s+RESTRICT)"
+
+/**
+ * SQL の文の形。`TRUNCATE TABLE x`、文末の `;` で終わる形、CASCADE・RESTART・RESTRICT を伴う形。
+ * 大文字小文字を区別せず、どのファイルでも数える。散文の語の一覧より先に確かめる
+ */
+const TRUNCATE_STATEMENT_SRC = `\\bTRUNCATE\\s+(?:TABLE\\b|(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+\\s*;?|\\s*;))`
+const TRUNCATE_STATEMENT_RE = new RegExp(TRUNCATE_STATEMENT_SRC, "i")
+const TRUNCATE_STATEMENT_HEAD_RE = new RegExp(`^${TRUNCATE_STATEMENT_SRC}`, "i")
+
+/** TRUNCATE の位置の一覧 */
+function findTruncate(line: string): number[] {
+  const loose = new RegExp(
+    TRUNCATE_LOOSE_RE.source,
+    hasExecCall(line) ? "gi" : "g"
+  )
+  const positions = [
+    ...allIndexes(line, TRUNCATE_STATEMENT_RE),
+    ...[...line.matchAll(loose)].map((m) => m.index)
+  ]
+  return [...new Set(positions)].sort((x, y) => x - y)
+}
 
 /** コードのファイルの、リテラルでも実行される文脈でもない位置の TRUNCATE。散文は出さず、文として確定できない形は ask */
 function truncateInCode(line: string, pos: number): "skip" | "ask" | "stop" {
   const rest = line.slice(pos)
-  if (PROSE_WORD_RE.test(rest)) return "skip"
-  return TRUNCATE_STATEMENT_RE.test(rest) ? "stop" : "ask"
+  if (TRUNCATE_STATEMENT_HEAD_RE.test(rest)) return "stop"
+  return PROSE_WORD_RE.test(rest) ? "skip" : "ask"
 }
 
 interface LineCheck {
@@ -167,15 +190,7 @@ const LINE_CHECKS: LineCheck[] = [
   },
   {
     kind: "sql",
-    find: (l) =>
-      [
-        ...new Set([
-          ...allIndexes(l, TRUNCATE_TABLE_RE),
-          ...[...l.matchAll(new RegExp(TRUNCATE_LOOSE_RE, "g"))].map(
-            (m) => m.index
-          )
-        ])
-      ].sort((x, y) => x - y),
+    find: findTruncate,
     inCode: truncateInCode,
     message: "TRUNCATE を検出しました"
   }

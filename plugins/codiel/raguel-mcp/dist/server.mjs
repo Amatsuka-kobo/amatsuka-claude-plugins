@@ -41488,13 +41488,27 @@ function allIndexes(line, re) {
   return [...line.matchAll(new RegExp(re, "gi"))].map((m) => m.index);
 }
 var TRUNCATE_LOOSE_RE = /\bTRUNCATE\s+[\w."`[]/;
-var TRUNCATE_TABLE_RE = /\bTRUNCATE\s+TABLE\b/i;
 var PROSE_WORD_RE = /^TRUNCATE\s+(?:the|a|an|this|that|these|those|it|its|to|of|long|text|output|all|any|each|and|or|if|when|before|after|on|in|at|for|with|by|as|is|are|will|should|can|may)\b/i;
-var TRUNCATE_STATEMENT_RE = /^TRUNCATE\s+(?:TABLE\b|(?:ONLY\s+)?[\w."`[\]]+(?:\s*,\s*[\w."`[\]]+)*(?:\s+(?:RESTART\s+IDENTITY|CONTINUE\s+IDENTITY|CASCADE|RESTRICT))*\s*;)/i;
+var IDENT = '[\\w."`[\\]]+';
+var OPTION = "(?:\\s+(?:RESTART|CONTINUE)\\s+IDENTITY|\\s+CASCADE|\\s+RESTRICT)";
+var TRUNCATE_STATEMENT_SRC = `\\bTRUNCATE\\s+(?:TABLE\\b|(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+\\s*;?|\\s*;))`;
+var TRUNCATE_STATEMENT_RE = new RegExp(TRUNCATE_STATEMENT_SRC, "i");
+var TRUNCATE_STATEMENT_HEAD_RE = new RegExp(`^${TRUNCATE_STATEMENT_SRC}`, "i");
+function findTruncate(line) {
+  const loose = new RegExp(
+    TRUNCATE_LOOSE_RE.source,
+    hasExecCall(line) ? "gi" : "g"
+  );
+  const positions = [
+    ...allIndexes(line, TRUNCATE_STATEMENT_RE),
+    ...[...line.matchAll(loose)].map((m) => m.index)
+  ];
+  return [...new Set(positions)].sort((x, y) => x - y);
+}
 function truncateInCode(line, pos) {
   const rest = line.slice(pos);
-  if (PROSE_WORD_RE.test(rest)) return "skip";
-  return TRUNCATE_STATEMENT_RE.test(rest) ? "stop" : "ask";
+  if (TRUNCATE_STATEMENT_HEAD_RE.test(rest)) return "stop";
+  return PROSE_WORD_RE.test(rest) ? "skip" : "ask";
 }
 var LINE_CHECKS = [
   {
@@ -41514,14 +41528,7 @@ var LINE_CHECKS = [
   },
   {
     kind: "sql",
-    find: (l) => [
-      .../* @__PURE__ */ new Set([
-        ...allIndexes(l, TRUNCATE_TABLE_RE),
-        ...[...l.matchAll(new RegExp(TRUNCATE_LOOSE_RE, "g"))].map(
-          (m) => m.index
-        )
-      ])
-    ].sort((x, y) => x - y),
+    find: findTruncate,
     inCode: truncateInCode,
     message: "TRUNCATE \u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
   }

@@ -271,8 +271,7 @@ describe("destructiveOpsRule のリテラル(Issue #347)", () => {
   it.each([
     ["src/a.ts", ["const q = `", "TRUNCATE sessions", "`"]],
     ["src/a.py", ['cur.execute("""', "TRUNCATE sessions", '""")']],
-    ["db/m.rb", ["execute <<-SQL", "TRUNCATE sessions", "SQL"]],
-    ["src/a.ts", ["TRUNCATE users CASCADE"]]
+    ["db/m.rb", ["execute <<-SQL", "TRUNCATE sessions", "SQL"]]
   ])("コードのファイルの複数行の文字列・文の形の TRUNCATE %s は素通りさせず ask", (path, lines) => {
     expect(sev(path, ...lines)).toEqual(["ask"])
   })
@@ -295,6 +294,34 @@ describe("destructiveOpsRule のリテラル(Issue #347)", () => {
     ["src/a.ts", "truncate logfile"]
   ])("小文字の truncate %s は出さない", (path, line) => {
     expect(sev(path, line)).toEqual([])
+  })
+
+  it.each([
+    ["a.sql", "truncate users;"],
+    ["a.sql", "truncate table users"],
+    ["src/a.ts", "truncate users;"],
+    ["src/a.ts", "TRUNCATE users CASCADE"],
+    ["src/a.ts", "truncate a_table cascade"],
+    ["src/a.ts", "TRUNCATE the_logs;"],
+    ["src/a.ts", "TRUNCATE a_table CASCADE"],
+    ["src/a.ts", "TRUNCATE a_table RESTART IDENTITY"],
+    ["ci.yml", "truncate users restrict"]
+  ])("TRUNCATE の文の形 %s の %s は大文字小文字を問わず、散文の語より先に数えて stop", (path, line) => {
+    expect(sev(path, line)).toEqual(["stop"])
+  })
+
+  it.each([
+    'db.query("truncate sessions")',
+    'conn.execute("truncate sessions")'
+  ])("実行される文脈の小文字の緩い形 %s は ask", (line) => {
+    expect(sev("src/a.ts", line)).toEqual(["ask"])
+  })
+
+  it("実行されない文脈の小文字の緩い形と散文は出さない", () => {
+    expect(sev("src/a.tsx", '<p className="truncate text-sm">x</p>')).toEqual(
+      []
+    )
+    expect(sev("src/a.ts", "TRUNCATE the string")).toEqual([])
   })
 
   it("コード以外のファイルの TRUNCATE users は stop", () => {
