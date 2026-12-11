@@ -105,6 +105,12 @@ describe("secretsRule 誤検知の退行(#345・#344)", () => {
     'password = "${DB_PASSWORD_VALUE_LONG}"',
     "api_key: $SOME_API_KEY_VALUE_XYZ",
     "const password = 'dummy-credential-value'",
+    "const x = useAuthenticatedUserProfileQuery2()",
+    "x = 'AuthenticationServiceTest.shouldRejectExpiredToken2'",
+    "https://raw.githubusercontent.com/OWASP/ASVS/v5.0.0/5.0/en/0x23-V14-Data-Protection.md",
+    'apiKey: "TYPESAFE_API_KEY"',
+    "postgres://u:p@localhost",
+    `"postgres://u:p@localhost"`,
     'password = "your-api-key-here"',
     "https://app:changeme@prod.corp.io/x",
     "postgres://app:secret@[::1]:5432/app",
@@ -136,6 +142,10 @@ describe("secretsRule ダミーは値の全体がプレースホルダのとき�
     'password: "Latest-Prod-Pass-9"',
     'password = "dev-pass-2024-local-pass"',
     'password = "1234567890123456789"',
+    "postgres://u:p@localhost'@evil.io/x",
+    'password = "your-api-key-here-1234"',
+    `Authorization: bearer ${R}`,
+    `foo("${R.slice(0, 29)}==")`,
     'password = "your-api-key-here-please"',
     "postgres://u:p@localhost@evil.io/x",
     "postgres://u:p@localhost\\@evil.io/x",
@@ -180,6 +190,9 @@ describe("secretsRule 値の位置と文字列リテラル(#345 review)", () => 
     const [a] = check('password = "Cx9$Vb2#Lm8@Qw4!"')
     const [b] = check("https://admin:Pa$sw0rdReal@prod.db.corp.io/x")
     expect(a.evidence?.key).toBeUndefined()
+    expect(
+      check(`-----BEGIN ${"RSA PRIVATE"} KEY-----`)[0].evidence?.key
+    ).toBeUndefined()
     expect(b.evidence?.key).toBeUndefined()
     expect(check(`TOKEN=test_${R}`)[0].evidence?.key).toBe(
       createHash("sha256").update(`test_${R}`).digest("hex")
@@ -227,10 +240,8 @@ describe("secretsRule URL を含む行(所見 A2)", () => {
     expect(findings[0].evidence?.excerpt).not.toContain(HIGH_ENTROPY)
   })
 
-  it("URL のパスに埋めた高エントロピーな部分も拾う", () => {
-    expect(check(`see https://example.com/docs/${HIGH_ENTROPY}`)).toHaveLength(
-      1
-    )
+  it("URL のパスは値の位置でないので測らない(スキームの `:` は除く)", () => {
+    expect(check(`see https://example.com/docs/${HIGH_ENTROPY}`)).toEqual([])
   })
 
   it("node_modules の行は :// を含んでもエントロピーで測らない", () => {

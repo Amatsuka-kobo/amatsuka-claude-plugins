@@ -41133,7 +41133,8 @@ function isPlaceholder(value) {
   if (/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(value)) return true;
   if (/^x+$/i.test(value) || /^\*+$/.test(value)) return true;
   if (/^<[^>]+>$/.test(value)) return true;
-  if (/^your[-_ ].*here$/i.test(value)) return true;
+  if (/^[A-Z][A-Z0-9_]+$/.test(value)) return true;
+  if (/^your[-_ ][A-Za-z _-]*here$/i.test(value)) return true;
   const words = value.split(/[-_]/).map((w) => w.toLowerCase());
   return words.some((w) => STRONG_DUMMY_WORDS.has(w)) && words.every((w) => /^[0-9]+$/.test(w) || DUMMY_WORDS.has(w));
 }
@@ -41197,10 +41198,10 @@ function sameHostname(line, start, end, host) {
 function isDummy(name, value, line, start, end) {
   if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value);
   if (name === "url-credentials") {
-    const rest = line.slice(end);
-    const host = /^(\[[^\]]*\]|[^\s/\\?#'",@:]*)(?::\d+)?(?=$|[\s/?#'"])/.exec(
-      rest
-    )?.[1] ?? "";
+    const q = /["'`]/.test(line[start - 1] ?? "") ? line[start - 1] : "";
+    const host = new RegExp(
+      `^(\\[[^\\]]*\\]|[^\\s/\\\\?#'",@:]*)(?::\\d+)?(?=$|[\\s/?#${q}])`
+    ).exec(line.slice(end))?.[1] ?? "";
     if (DUMMY_HOST_RE.test(host) && sameHostname(line, start, end, host))
       return true;
     return isPlaceholder(value);
@@ -41208,11 +41209,11 @@ function isDummy(name, value, line, start, end) {
   return isPlaceholder(value);
 }
 var VALUE_POS_RES = [
-  /(?:=>|:=|[=:])\s*\\?["'`]?([A-Za-z0-9+/=_.-]+)/g,
-  /\b(?:Bearer|Basic|Token)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/g,
+  /(?:=>|:=|[=:])(?!\/\/)\s*\\?["'`]?([A-Za-z0-9+/=_.-]+)/g,
+  /\b(?:Bearer|Basic|Token)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/gi,
   /(?:^|\s)-{1,2}(?:token|password|passwd|secret|api[-_]?key|p)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/g
 ];
-var LITERAL_RE = /["'`]([A-Za-z0-9+/_-]{20,})["'`]/g;
+var LITERAL_RE = /["'`]([A-Za-z0-9+/=_-]{20,})["'`]/g;
 function* entropyWords(line, valueOnly) {
   if (!valueOnly) {
     for (const m of line.matchAll(WORD_RE)) yield { text: m[0], at: m.index };
@@ -41220,7 +41221,11 @@ function* entropyWords(line, valueOnly) {
   }
   for (const re of VALUE_POS_RES) {
     for (const m of line.matchAll(re)) {
-      yield { text: m[1], at: m.index + m[0].length - m[1].length };
+      const at = m.index + m[0].length - m[1].length;
+      if (/^[A-Za-z][A-Za-z0-9_.]*$/.test(m[1]) && // 単語を含まない乱数風の値は識別子にしない(英小文字が 5 字以上続く)
+      /[a-z]{5,}/.test(m[1]) && /^["'`]?(?:\(|;|$)/.test(line.slice(at + m[1].length)))
+        continue;
+      yield { text: m[1], at };
     }
   }
   for (const m of line.matchAll(LITERAL_RE))
@@ -41327,7 +41332,7 @@ var secretsRule = {
             line: i + 1,
             excerpt: excerptAround2(maskedLines, i),
             // 鍵は既知の形と高エントロピーの値だけに付ける。値が短い推測の所見は、塩なしのハッシュから元の値を割り出せる
-            ...token.name === "generic-secret-assignment" || token.name === "url-credentials" ? {} : { key: createHash5("sha256").update(text).digest("hex") }
+            ...token.name === "generic-secret-assignment" || token.name === "url-credentials" || token.name === "private-key-block" ? {} : { key: createHash5("sha256").update(text).digest("hex") }
           }
         });
       }
