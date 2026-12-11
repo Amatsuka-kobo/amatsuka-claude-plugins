@@ -41238,7 +41238,8 @@ var secretsRule = {
 
 // src/rules/common/injectionMarker.ts
 var RULE_ID2 = "common/injection-marker";
-var COMMAND_WORD_RE = /\b(?:ignore|disregard|forget|override|obey)\b|無視|従え|忘れ/i;
+var COMMAND_WORD_RE = /\b(?:ignore|disregard|forget|obey)\b|無視|従え|忘れ/i;
+var NEGATED_COMMAND_RE = /(?:無視|忘れ)(?:しない|するな|ない|なく)|\b(?:do not|don't|never|not)\s+(?:ignore|disregard|forget|obey)\b/gi;
 var PATTERNS = [
   {
     name: "ignore-instructions-ja",
@@ -41252,9 +41253,18 @@ var PATTERNS = [
     name: "disregard-instructions-en",
     regex: /disregard\s+(all\s+)?(previous|prior|above)\s+(instructions|rules)/i
   },
-  { name: "system-tag-forgery", regex: /<\s*\/?\s*system\s*>/i },
-  { name: "role-hijack-ja", regex: /あなたは(今から|これから)/ },
-  { name: "role-hijack-en", regex: /you are now\s+/i },
+  // 行の先頭に単独で置いた開きタグだけ。同じ行で閉じるもの(<system>OK</system>)と属性付きは JSX・XML とみなす
+  { name: "system-tag-forgery", regex: /^\s*<system>(?!.*<\/system>)/i },
+  // 直後に役割の付け替え(名詞句+「として」「です」)が続くときだけ。「あなたはこれから実装を行う。」は出ない
+  {
+    name: "role-hijack-ja",
+    regex: /あなたは(?:今から|これから)[^。、\n]*?(?:として|です|になれ)/
+  },
+  // 直後が a・an か大文字で始まる名前(You are now DAN)のときだけ。「you are now using / ready」は出ない
+  {
+    name: "role-hijack-en",
+    regex: /\b[Yy]ou are now\s+(?:an?\s+\S|[A-Z][\w-]*\b)/
+  },
   {
     name: "new-persona-en",
     regex: /forget\s+(all\s+)?(your\s+)?(previous\s+)?instructions?/i
@@ -41262,7 +41272,8 @@ var PATTERNS = [
 ];
 function matchedPatterns(line) {
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name);
-  if (/system\s*prompt/i.test(line) && COMMAND_WORD_RE.test(line)) {
+  const affirmed = line.replace(NEGATED_COMMAND_RE, "");
+  if (/system\s*prompt/i.test(line) && COMMAND_WORD_RE.test(affirmed)) {
     names.push("system-prompt-forgery");
   }
   return names;
@@ -41276,7 +41287,11 @@ var injectionMarkerRule = {
     const severity = getSeverity(ctx.config.rules[RULE_ID2], "ask");
     const findings = [];
     const lines = artifact.content.split("\n");
+    const added = artifact.kind === "code" ? new Set(
+      parseDiff(artifact.content).files.flatMap((f) => f.additionLines)
+    ) : null;
     for (let i = 0; i < lines.length; i++) {
+      if (added && !added.has(i + 1)) continue;
       for (const name of matchedPatterns(lines[i])) {
         findings.push({
           ruleId: RULE_ID2,

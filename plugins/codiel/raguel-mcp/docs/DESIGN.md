@@ -139,7 +139,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | ルール ID | 内容 | 既定 | sealed |
 | --- | --- | --- | --- |
 | `common/secrets` | API キー・トークン・秘密鍵・`user:pass@` の形の検出。エントロピーの判定は語を `/` と `.` で区切った部分に当て、英大文字・英小文字・数字の 3 種を含む 20 文字以上の部分だけを測る。`://` を含む行も対象にし(URL のクエリに埋めた鍵を拾うため)、lockfile と `node_modules` の行だけを除く。一致したトークンは先頭 4 文字だけを残して伏せ、`01-rules.json`・verdict.json・応答・`submission.txt` のすべてで伏せる | stop | ✔ |
-| `common/injection-marker` | インジェクションの徴候。`system-prompt-forgery` は命令の語と同じ行にあるときだけ一致させる | ask | ✔ |
+| `common/injection-marker` | インジェクションの徴候。code の diff では追加行だけを見る。`system-prompt-forgery` は否定されていない命令の語(ignore・disregard・forget・obey・無視・従え・忘れ)と同じ行にあるときだけ、`role-hijack` は「you are now」の直後が a・an か大文字の名前のとき、「あなたは今から/これから」の後に「として」「です」が続くときだけ、`system-tag-forgery` は行頭に単独で置いた `<system>` だけ一致させる | ask | ✔ |
 | `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の ruleId が消えた再提出、人の裁定を経た attempt、degraded の attempt は比べない。stop には上げない | ask | ✔ |
 | `common/max-size` | 本文の大きさの上限 | ask | |
 | `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/*.env*`)への変更。`excludeDefaults` と `generated` を持つ(§5.3) | stop | ✔ |
