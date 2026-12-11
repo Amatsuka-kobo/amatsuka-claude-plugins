@@ -1,6 +1,6 @@
 ---
 name: issue-split
-description: ユーザーが既存の GitHub Issue のタスク分解・子 Issue 作成・Sub-issue 化を依頼したときに必ず使用するスキル。分解対象の親 Issue(番号または URL)を起点に、ユーザーとのディスカッションで分解設計を練り上げ、子 Issue を起票して GitHub の Sub-issues として親にリンクする。ゼロから Issue を起票する場合は issue-craft を使う。明示的な依頼があったときのみ使い、自律的には発動しない。
+description: 既存の GitHub Issue をタスク分解し、子 Issue を起票するときに必ず使用するスキル。ユーザーが分解・子 Issue 作成・Sub-issue 化を頼んだときに加え、CLAUDE.md などプロジェクトの指示が分解を求めるときと、issue-craft で起票した直後の Issue を分解するときも使う。親 Issue(番号または URL)を起点にユーザーと分解設計を練り、子 Issue を起票して GitHub の Sub-issues として親にリンクする。ゼロから Issue を起票する場合は issue-craft を使う。
 ---
 
 # Issue Split — GitHub Issue のタスク分解
