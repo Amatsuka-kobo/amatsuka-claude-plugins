@@ -157,7 +157,11 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 - `.md`・テストファイル・コメント行では、`code/destructive-ops` は stop を ask に、`code/unsafe-exec` は ask を info に下げる。ファイルの種別は Raguel が組んだ diff のパスで決まる。
   - テストファイルのパスは、`test`・`tests`・`__test__`・`__tests__`・`e2e`・`spec`・`fixtures`・`__fixtures__`・`testing`・`__mocks__`・`testdata` のディレクトリと、テスト用のファイル名(`*.test.*`・`*_test.*`・`test_*`・Java の `*Test.java`)である。`code/test-deletion` も同じ判定を使う。
-  - `code/destructive-ops` は、`.sql`・シェル(`.sh`・`.bash`)・Makefile・Dockerfile・`.github` の YAML 以外のファイルでは、1 行の中の文字列・正規表現リテラルの内側の一致を出さない。`db.query("DROP TABLE users")` や `execSync("...")` のように、SQL・コマンドを実行する呼び出しの引数と `sql` のタグ付きテンプレートの内側は、実行されるので ask に下げて出す。閉じていない引用符と、複数行にまたがるテンプレートの 2 行目以降は、リテラルとみなさず stop のままにする。
+  - `testing/`・`fixtures/` などの下のコードはテスト用とみなすので、本番のモジュールでもそのディレクトリの下なら 1 段下がる。
+  - `code/destructive-ops` がリテラルを区別するのは、コードの拡張子(`.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.py`・`.rb`・`.go`・`.java`・`.kt`・`.rs`・`.php`・`.cs`・`.swift`・`.scala`)のファイルだけである。`.json`・`.yml`・`.sql`・シェル・Makefile などはリテラルを区別せず、今までどおり stop にする。
+  - コードのファイルでは、正規表現リテラルの中の一致を出さない。文字列リテラルの中の一致は ask にする(変数に入れて後で実行する形を見逃さないため)。行のどこかに SQL・コマンドの実行の呼び出し(`query`・`execute`・`exec`・`run`・`system`・`spawn`・`Popen`・`sh` など、`sql`・`$executeRaw` のタグ付きテンプレート、zx の `$`、Ruby のバッククォートと `%x`。大文字小文字を区別しない)があれば、同じ行の文字列リテラルは実行される文脈とみなす。実行される文脈でも、SQL(`DROP`・`TRUNCATE`・`DELETE`)は ask、ルート・ホーム・変数を対象にした再帰削除と force push は stop のままである。
+  - `TRUNCATE` は、`.sql`・実行される文脈・文字列リテラルの中では `TRUNCATE x` の形で数える。コードのファイルのリテラルでない行には、`TRUNCATE TABLE x` か文末の `;` で終わる形だけを当てる(散文の `TRUNCATE the string` を弾く)。
+  - 閉じていない引用符と、複数行にまたがるテンプレートの 2 行目以降は、リテラルとみなさず stop のままにする。1 行に一致が複数あるときは、最も重い判定を採る。
 - info の所見は判定を動かさない。
 - 所見はルールとファイルの組ごとに 1 件へ集約し、抜粋は最初の 3 か所だけを残す。`01-rules.json` は 500 件までとする。
 - 各ルールは `params` のスキーマ(名前・型・既定値・和集合か置換か)を持ち、list_rules がそれを載せる。

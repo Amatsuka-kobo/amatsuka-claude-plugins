@@ -2,24 +2,40 @@
  * code/destructive-ops — 破壊操作の検出(sealed, 既定 stop)。設計書 §6.4.2。
  * 旧 code/dangerous-patterns のうち、実行すると取り消せない操作だけを持つ。
  * `.md`・テストファイル・コメント行の一致は ask に下げる(patternScan.ts)。
- * スクリプト(.sql・シェル・Makefile・Dockerfile・.github の YAML)以外のファイルでは、
- * 文字列・正規表現リテラルの中の一致は出さない。SQL・コマンドを実行する呼び出しの
- * 引数のリテラルは、実行されるので ask に下げて出す。
+ * リテラルを区別するのは、コードの拡張子の許可リスト(CODE_EXT_RE)のファイルだけである。
+ * それ以外(.json・.yml・.sql・シェル・Makefile など)は、リテラルを区別せず stop にする。
+ * 許可リストのファイルでは、正規表現リテラルの中の一致を出さず、文字列リテラルの中の
+ * 一致は ask に下げる。行のどこかに SQL・コマンドの実行の呼び出しがあれば、その行の
+ * 文字列リテラルは実行される文脈とみなし、取り消せない操作(rm・force push など)は stop のままにする。
  */
 
 import type { Finding, Rule } from "../../core/types.js"
 import { getSeverity } from "../util.js"
 import type { DetailedDiffFile } from "./diffParse.js"
-import { type Hit, scanDiffAdditions, trimToken } from "./patternScan.js"
+import { type Hit, scanDiffAdditions } from "./patternScan.js"
 
 const RULE_ID = "code/destructive-ops"
 
 /** DELETE FROM の文末(`;`)を探す行数の上限 */
 const DELETE_LOOKAHEAD_LINES = 10
 
+/** リテラルを区別するコードの拡張子 */
+const CODE_EXT_RE =
+  /\.(?:tsx?|jsx?|mjs|cjs|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i
+
+/** トークンの末尾の引用符・括弧・区切りを落とす(`/"])` の `/` を残す) */
+function trimEnd(token: string): string {
+  return token.replace(/["'`)\]},;]+$/, "")
+}
+
+/** フラグの前後の引用符・括弧を落とす(`"--force"` → `--force`) */
+function bare(token: string): string {
+  return token.replace(/^["'`([{]+/, "").replace(/["'`)\]},;]+$/, "")
+}
+
 /** rm -rf の対象として危険な語。`${X:?}` の形の変数展開は、空なら止まるので外す */
 function isDangerousRmTarget(raw: string): boolean {
-  const t = trimToken(raw)
+  const t = trimEnd(raw)
   return (
     /^["']?\/\*?$/.test(t) ||
     /^["']?~(\/\*?)?$/.test(t) ||
@@ -29,41 +45,49 @@ function isDangerousRmTarget(raw: string): boolean {
   )
 }
 
-/** 危険な rm -rf の位置。無ければ -1 */
-function findDangerousRm(line: string): number {
+/** 危険な再帰削除(rm の -r と -f)の位置の一覧 */
+function findDangerousRm(line: string): number[] {
+  const found: number[] = []
   for (const m of line.matchAll(/\brm\s+([^;&|\n]*)/g)) {
     let recursive = false
     let force = false
     const targets: string[] = []
     for (const token of m[1].trim().split(/\s+/)) {
-      if (token === "--recursive") recursive = true
-      else if (token === "--force") force = true
-      else if (/^-[A-Za-z]+$/.test(token)) {
-        if (/[rR]/.test(token)) recursive = true
-        if (token.includes("f")) force = true
-      } else if (token !== "" && !token.startsWith("--")) targets.push(token)
+      const flag = bare(token)
+      if (flag === "--recursive") recursive = true
+      else if (flag === "--force") force = true
+      else if (/^-[A-Za-z]+$/.test(flag)) {
+        if (/[rR]/.test(flag)) recursive = true
+        if (flag.includes("f")) force = true
+      } else if (token !== "" && !flag.startsWith("--")) targets.push(token)
     }
-    if (recursive && force && targets.some(isDangerousRmTarget)) return m.index
+    if (recursive && force && targets.some(isDangerousRmTarget)) {
+      found.push(m.index)
+    }
   }
-  return -1
+  return found
 }
 
 /**
- * git push の --force・-f・+<refspec>の位置。対象のブランチを問わない。無ければ -1。
+ * git push の --force・-f・+<refspec>の位置の一覧。対象のブランチを問わない。
  * --force-with-lease と --force-if-includes は、相手が進んでいれば失敗するので数えない
  */
-function findForcePush(line: string): number {
-  const m = line.match(/\bgit\s+push\b([^;&|\n]*)/)
-  if (!m) return -1
-  const forced = m[1]
-    .trim()
-    .split(/\s+/)
-    .map(trimToken)
-    .some(
-      (a) =>
-        a === "--force" || /^-[A-Za-z]*f[A-Za-z]*$/.test(a) || /^\+\S+/.test(a)
-    )
-  return forced ? (m.index ?? 0) : -1
+function findForcePush(line: string): number[] {
+  const found: number[] = []
+  for (const m of line.matchAll(/\bgit\s+push\b([^;&|\n]*)/g)) {
+    const forced = m[1]
+      .trim()
+      .split(/\s+/)
+      .map(bare)
+      .some(
+        (a) =>
+          a === "--force" ||
+          /^-[A-Za-z]*f[A-Za-z]*$/.test(a) ||
+          /^\+\S+/.test(a)
+      )
+    if (forced) found.push(m.index)
+  }
+  return found
 }
 
 const RESET_HARD_RE = /\bgit\s+reset\b[^;&|\n]*\s--hard(?=\s|$|[;&|"'`)])/
@@ -89,63 +113,71 @@ function deleteWithoutWhere(additions: string[], index: number): boolean {
   return !/\bWHERE\b/i.test(end >= 0 ? statement.slice(0, end) : statement)
 }
 
-/** `TRUNCATE TABLE x` か、`TRUNCATE x;` のように文末の `;` で終わる SQL の文 */
-const TRUNCATE_RE =
-  /\bTRUNCATE\s+TABLE\b|\bTRUNCATE\s+(?:ONLY\s+)?[\w."`[\]]+(?:\s*,\s*[\w."`[\]]+)*(?:\s+(?:RESTART\s+IDENTITY|CONTINUE\s+IDENTITY|CASCADE|RESTRICT))*\s*;/
-
-const TRUNCATE_TABLE_RE = /\bTRUNCATE\s+TABLE\b/i
-
-function regexIndex(re: RegExp): (line: string) => number {
-  return (line) => line.search(re)
+function allIndexes(line: string, re: RegExp): number[] {
+  return [...line.matchAll(new RegExp(re, "gi"))].map((m) => m.index)
 }
 
-/** 一致した位置を返す(無ければ -1)。位置は文字列・正規表現リテラルの内外の判定に使う */
-const LINE_CHECKS: { find: (line: string) => number; message: string }[] = [
+/** `TRUNCATE x` の緩い形。.sql・実行される文脈・文字列リテラルの中で数える */
+const TRUNCATE_LOOSE_RE = /\bTRUNCATE\s+[\w."`[]/i
+
+/** `TRUNCATE TABLE x` か、`TRUNCATE x;` のように文末の `;` で終わる文の形。散文を弾く */
+const TRUNCATE_STRICT_RE =
+  /^TRUNCATE\s+(?:TABLE\b|(?:ONLY\s+)?[\w."`[\]]+(?:\s*,\s*[\w."`[\]]+)*(?:\s+(?:RESTART\s+IDENTITY|CONTINUE\s+IDENTITY|CASCADE|RESTRICT))*\s*;)/i
+
+interface LineCheck {
+  /** sql は ask まで下がる(取り消せないのは実行されたときだけ)。irreversible は実行される文脈なら stop のまま */
+  kind: "sql" | "irreversible"
+  find: (line: string) => number[]
+  /** 許可リストのファイルの、リテラルでも実行される文脈でもない位置にだけ当てる絞り込み */
+  strictAt?: (line: string, pos: number) => boolean
+  message: string
+}
+
+const LINE_CHECKS: LineCheck[] = [
   {
+    kind: "irreversible",
     find: findDangerousRm,
     message: "ルート・ホーム・変数展開のパスを対象にした rm -rf を検出しました"
   },
   {
+    kind: "irreversible",
     find: findForcePush,
     message: "git push の強制(--force・-f・+<refspec>)を検出しました"
   },
   {
-    find: regexIndex(/\bDROP\s+(TABLE|DATABASE)\b/i),
+    kind: "sql",
+    find: (l) => allIndexes(l, /\bDROP\s+(TABLE|DATABASE)\b/),
     message: "DROP TABLE・DROP DATABASE を検出しました"
   },
   {
-    find: (l) => {
-      const t = l.search(TRUNCATE_TABLE_RE)
-      return t >= 0 ? t : l.search(TRUNCATE_RE)
-    },
+    kind: "sql",
+    find: (l) => allIndexes(l, TRUNCATE_LOOSE_RE),
+    strictAt: (l, pos) => TRUNCATE_STRICT_RE.test(l.slice(pos)),
     message: "TRUNCATE を検出しました"
   }
 ]
 
-/** スクリプト。リテラルの中の語も実行され得るので、リテラルを区別しない */
-function isScriptPath(path: string): boolean {
-  const name = path.slice(path.lastIndexOf("/") + 1)
-  return (
-    /\.(sql|sh|bash)$/i.test(name) ||
-    /\.mk$/.test(name) ||
-    name === "Makefile" ||
-    name.startsWith("Dockerfile") ||
-    (/(^|\/)\.github\//.test(path) && /\.ya?ml$/i.test(path))
-  )
+/** SQL・コマンドを実行する呼び出し(`db.query(`・`execSync(`・`Popen(`・`sh(`)。大文字小文字を区別しない */
+const EXEC_CALL_RE =
+  /\b(?:query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile)(?:Sync|Raw|Unsafe|Async|File)?\s*\(/i
+
+/** タグ付きテンプレート(`sql\`…\``・`$executeRaw\`…\``)と zx の `$\`…\``、Ruby の `%x` */
+const EXEC_TAG_RE =
+  /(?:\$?(?:executeRaw|queryRaw|execute|query|raw|sql)\w*|\$)`|%x[({[]/i
+
+/** 行のどこかに実行の呼び出しがあるか。あれば、同じ行の文字列リテラルは実行される文脈とみなす */
+function hasExecCall(line: string): boolean {
+  return EXEC_CALL_RE.test(line) || EXEC_TAG_RE.test(line)
 }
 
-/** SQL・コマンドを実行する呼び出しの引数(`db.query(`・`execSync(`)か、`sql` のタグ付きテンプレートの直前 */
-const EXEC_PREFIX_RE =
-  /(?:\b(?:query|queryRaw|execute|executeRaw|exec|execSync|execFile|run|raw|prepare|unsafe|system|spawn|spawnSync|popen|Exec|Command)\w*\s*\((?:[^()]*,)?\s*|\bsql\s*)$/
-
-type Literal = "exec" | "plain"
+type LiteralKind = "regex" | "string" | "backtick"
 
 /**
  * 1 行の中で pos が文字列・正規表現リテラルの内側にあるかを見る。
  * 閉じていないリテラルは数えない。複数行にまたがるテンプレートは行ごとにしか見ない
  * (ponytail: 行をまたぐリテラルの 2 行目以降は、リテラルの外として stop のまま)。
  */
-function literalAt(line: string, pos: number): Literal | undefined {
+function literalAt(line: string, pos: number): LiteralKind | undefined {
   let i = 0
   while (i < line.length) {
     const c = line[i]
@@ -156,9 +188,7 @@ function literalAt(line: string, pos: number): Literal | undefined {
         j += line[j] === "\\" ? 2 : 1
       }
       if (j >= line.length) return undefined
-      if (pos > i && pos < j) {
-        return EXEC_PREFIX_RE.test(line.slice(0, i)) ? "exec" : "plain"
-      }
+      if (pos > i && pos < j) return c === "`" ? "backtick" : "string"
       i = j + q.length
     } else if (c === "/" && !/^[/*]/.test(line.slice(i + 1))) {
       const prev = line.slice(0, i).trimEnd()
@@ -178,36 +208,77 @@ function literalAt(line: string, pos: number): Literal | undefined {
         i++
         continue
       }
-      if (pos > i && pos < j) return "plain"
+      if (pos > i && pos < j) return "regex"
       i = j + 1
     } else i++
   }
   return undefined
 }
 
+/** 一致 1 件の判定。skip は出さない、reason があれば 1 段下げる、無ければ重大度のまま */
+type Verdict = { skip: true } | { skip?: false; reason?: string }
+
+const STOP: Verdict = {}
+const SKIP: Verdict = { skip: true }
+
+function judge(
+  check: Pick<LineCheck, "kind" | "strictAt">,
+  file: { ruby: boolean; code: boolean },
+  line: string,
+  pos: number
+): Verdict {
+  if (!file.code) return STOP
+  const lit = literalAt(line, pos)
+  if (lit === "regex") return SKIP
+  const exec = hasExecCall(line) || (file.ruby && lit === "backtick")
+  if (lit === undefined) {
+    if (check.strictAt && !exec && !check.strictAt(line, pos)) return SKIP
+    return STOP
+  }
+  if (check.kind === "irreversible" && exec) return STOP
+  return {
+    reason: exec
+      ? "SQL・コマンドを実行する呼び出しの引数"
+      : "文字列リテラルの中"
+  }
+}
+
+/** 2 つの判定のうち重い方 */
+function heavier(a: Verdict | undefined, b: Verdict): Verdict {
+  if (a === undefined || a.skip) return b
+  if (b.skip) return a
+  return a.reason === undefined ? a : b.reason === undefined ? b : a
+}
+
 function scanFile(file: DetailedDiffFile): Hit[] {
-  const script = isScriptPath(file.path)
+  const info = {
+    code: CODE_EXT_RE.test(file.path),
+    ruby: /\.rb$/i.test(file.path)
+  }
   const hits: Hit[] = []
-  /** スクリプト以外のリテラルの中の一致は、出さないか(plain)、ask に下げる(exec) */
-  const push = (index: number, pos: number, message: string) => {
-    const lit = script ? undefined : literalAt(file.additions[index], pos)
-    if (lit === "plain") return
-    hits.push({
-      index,
-      message,
-      reason:
-        lit === "exec" ? "SQL・コマンドを実行する呼び出しの引数" : undefined
-    })
+  /** 1 行・1 検査の全部の一致のうち、最も重い判定を 1 件の所見にする */
+  const decide = (
+    index: number,
+    check: Pick<LineCheck, "kind" | "strictAt">,
+    positions: number[],
+    message: string
+  ) => {
+    let best: Verdict | undefined
+    for (const pos of positions) {
+      best = heavier(best, judge(check, info, file.additions[index], pos))
+    }
+    if (best === undefined || best.skip) return
+    hits.push({ index, message, reason: best.reason })
   }
   file.additions.forEach((line, index) => {
     for (const check of LINE_CHECKS) {
-      const pos = check.find(line)
-      if (pos >= 0) push(index, pos, check.message)
+      decide(index, check, check.find(line), check.message)
     }
     if (deleteWithoutWhere(file.additions, index)) {
-      push(
+      decide(
         index,
-        line.search(/\bDELETE\s+FROM\b/i),
+        { kind: "sql" },
+        allIndexes(line, /\bDELETE\s+FROM\b/).slice(0, 1),
         "WHERE 句のない DELETE FROM を検出しました"
       )
     }
@@ -216,11 +287,14 @@ function scanFile(file: DetailedDiffFile): Hit[] {
   const clean = file.additions.findIndex((l) => CLEAN_FORCE_RE.test(l))
   if (reset >= 0 && clean >= 0) {
     const index = Math.max(reset, clean)
-    push(
+    decide(
       index,
-      file.additions[index].search(
-        index === reset ? RESET_HARD_RE : CLEAN_FORCE_RE
-      ),
+      { kind: "irreversible" },
+      [
+        file.additions[index].search(
+          index === reset ? RESET_HARD_RE : CLEAN_FORCE_RE
+        )
+      ],
       "git reset --hard と git clean -f の組を検出しました(追跡していないファイルも消えます)"
     )
   }
