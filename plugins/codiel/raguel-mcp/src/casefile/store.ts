@@ -402,8 +402,15 @@ export class CaseStore {
       const v = this.readVerdict(dir)
       if (!v) continue
       const rules = readJsonOrWarn(path.join(dir, RULES_FILE)) as
-        | { findings?: Finding[]; askRuleIdsBeforeJudge?: string[] }
+        | {
+            findings?: Finding[]
+            askRuleIdsBeforeJudge?: string[]
+            askFingerprints?: string[]
+          }
         | undefined
+      const askFingerprints = Array.isArray(rules?.askFingerprints)
+        ? rules.askFingerprints.filter((fp) => typeof fp === "string")
+        : null
       // 今回側の比較は Jev の調整の前で行うので、前回側も調整の前の列で読む。
       // キーが無い変更前のケースファイルは、今の findings(調整の後)を読む
       const askRuleIds = Array.isArray(rules?.askRuleIdsBeforeJudge)
@@ -430,6 +437,7 @@ export class CaseStore {
           outcomes.get(v.evaluationId)?.ruling ?? ""
         ),
         askRuleIds,
+        askFingerprints,
         digest: isDigest(rawDigest) ? rawDigest : null
       })
     }

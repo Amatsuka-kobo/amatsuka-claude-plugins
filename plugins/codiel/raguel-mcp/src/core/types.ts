@@ -44,6 +44,8 @@ export interface Finding {
     line?: number
     /** 集約した所見(§6.4.3)がまとめた全件の行番号。line は最初の 1 件の行だけを指す */
     lines?: number[]
+    /** 位置に依らない所見の同一性の鍵。秘密情報は生の値のハッシュを入れ、値そのものは入れない */
+    key?: string
   }
 }
 
@@ -148,6 +150,12 @@ export interface PriorAttempt {
   hasRuling: boolean
   /** その attempt のルール層の ask 以上の所見の ruleId */
   askRuleIds: string[]
+  /**
+   * その attempt の ask 以上の所見の指紋(core/fingerprint.ts)。ルール層の調整前の所見と
+   * Jev の調整後の所見の和で、common/resubmission-loop 自身を除く。指紋を記録していない
+   * 古い attempt は null で、askRuleIds で比べる
+   */
+  askFingerprints: string[] | null
   /** submission-digest.json。読めなければ null */
   digest: Digest | null
 }

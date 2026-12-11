@@ -533,6 +533,22 @@ describe("CaseStore", () => {
   })
 
   describe("過去の attempt(再提出の比較の相手)", () => {
+    it("01-rules.json の askFingerprints を返し、文字列でない要素を外す", () => {
+      const a1 = store.openAttempt("run-1", "design")
+      store.writeEvidence(
+        a1.dir,
+        "01-rules.json",
+        JSON.stringify({ findings: [], askFingerprints: ["a".repeat(64), 3] })
+      )
+      store.finalizeVerdict(
+        a1.dir,
+        record({ runId: "run-1", phase: "design", attempt: 1, kind: "design" })
+      )
+      expect(
+        store.readPriorAttempts("run-1", "design")[0].askFingerprints
+      ).toEqual(["a".repeat(64)])
+    })
+
     it("verdict・judgeStatus・裁定の有無・ask 以上の ruleId・ダイジェストを attempt の順に返す", () => {
       const digest = computeDigest("本文")
       const a1 = store.openAttempt("run-1", "design")
@@ -585,6 +601,7 @@ describe("CaseStore", () => {
           judgeStatus: "ok",
           hasRuling: true,
           askRuleIds: ["design/missing-sections", "common/secrets"],
+          askFingerprints: null,
           digest
         },
         {
@@ -593,6 +610,7 @@ describe("CaseStore", () => {
           judgeStatus: "degraded",
           hasRuling: false,
           askRuleIds: [],
+          askFingerprints: null,
           digest: null
         }
       ])

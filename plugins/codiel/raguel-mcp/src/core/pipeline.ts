@@ -48,6 +48,7 @@ import { collectDecisionSubject } from "../subject/body.js"
 import { collectCodeSubject } from "../subject/code.js"
 import { collectFilesSubject } from "../subject/files.js"
 import { SubjectInputError } from "../subject/types.js"
+import { askFingerprints } from "./fingerprint.js"
 import { log } from "./log.js"
 import type {
   Artifact,
@@ -474,7 +475,14 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
     precedents,
     contextRecord: context.record,
     contextSummary,
-    askRuleIdsBeforeJudge
+    askRuleIdsBeforeJudge,
+    // 次の再提出の比較に使う。Jev の所見(judge/*)も含め、調整の前と後の和を残す
+    askFingerprints: [
+      ...new Set([
+        ...askFingerprints(others, [RESUBMISSION_ID]),
+        ...askFingerprints(synthesis.findings, [RESUBMISSION_ID])
+      ])
+    ]
   })
 }
 
@@ -737,6 +745,8 @@ interface Outcome {
   contextSummary: ContextJudgeSummary
   /** Jev の調整の前の ask 以上の ruleId。再提出の比較で今回側と同じ基準にそろえる(R2-04) */
   askRuleIdsBeforeJudge?: string[]
+  /** ask 以上の所見の指紋(core/fingerprint.ts)。再提出の比較で修正の有無を所見の単位で見る */
+  askFingerprints?: string[]
 }
 
 /** 撤去した設定キーが残っているときの警告(評価のたびに 1 件) */
@@ -846,7 +856,8 @@ function record(
         findings: o.ruleFindings.map(maskFinding),
         ...(o.askRuleIdsBeforeJudge && {
           askRuleIdsBeforeJudge: o.askRuleIdsBeforeJudge
-        })
+        }),
+        ...(o.askFingerprints && { askFingerprints: o.askFingerprints })
       },
       null,
       2
