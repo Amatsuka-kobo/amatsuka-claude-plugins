@@ -40,13 +40,13 @@
 
 ## 始め方
 
-1. frontmatter の `parent` が `<親>` の intent 文書を、サブ intent として集める。その今の frontmatter(`scale`・`depends`・`issue`)を読み、進みの表に無いサブを、依存先から順に登録する。
+1. frontmatter の `parent` が `<親>` の intent 文書を、サブ intent として集める。`status` が `done` か `abandoned` のものは除く。その今の frontmatter(`scale`・`depends`・`issue`)を読み、進みの表に無いサブを、依存先から順に登録する。
    ```
    node <plugin-root>/scripts/codiel-state.mjs sub-add --slug <親> --sub <サブ> --intent <サブ intent の repoRoot 相対のパス> --scale <standard|light> [--issue <番号>] [--depends <a,b>]
    ```
-   - try-2 以降では、先に `subs --slug <親> --try <前の try>` を読む。前の try で `merged` が true だったサブは、`--merged` を付けて登録する。
+   - try-2 以降では、先に、前のすべての try について `subs --slug <親> --try <番号>` を読む。読めない try は飛ばす。どれかの try で、slug と `intent` のパスが同じサブの `merged` が true なら、`--merged` を付けて登録する。
 2. `start-phase workflow --slug <親>` を呼ぶ。
-3. 親とサブの intent の `status` を `in-progress` にしてコミットする。github モードでは `git push -u origin <親ブランチ>` を実行する。
+3. 親とサブの intent の `status` を `in-progress` にしてコミットする。コミットする変更が無ければ、コミットを飛ばす。github モードでは `git push -u origin <親ブランチ>` を実行する。
 4. github モードでは、`gh label list --search codiel --json name` の出力に、名前が `codiel` と一致するラベルがあるかを確かめる。無ければ、`mark-ask workflow` で「作る(推奨)」「自分で用意してから続ける」「中止」を聞く。「作る」では `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を実行する。続ける前に、ラベルを確かめ直す。
 
 ## サイクル
@@ -226,6 +226,6 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 
 ## 終わり方
 
-1. すべてのサブの `merged` が true になったら、最後のマージコミットで、`raguel-gating` の workflow の行に従って `evaluate_code` を呼ぶ。`baseRef` は workflow の `startHead` である。
+1. すべてのサブの `merged` が true になったら、最後のマージコミットで、この try にマージが無いときは親ブランチの HEAD で、`raguel-gating` の workflow の行に従って `evaluate_code` を呼ぶ。`baseRef` は workflow の `startHead` である。
 2. `PROCEED` なら `pass-gate workflow --slug <親> --evaluation-id <ID> --verdict PROCEED` を呼ぶ。`ASK` と `STOP` は `raguel-gating` に従う。
 3. 評価の後は、test-loop を始めるまでコミットを足さない。

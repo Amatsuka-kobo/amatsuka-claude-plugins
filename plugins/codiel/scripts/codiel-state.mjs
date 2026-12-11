@@ -1261,6 +1261,10 @@ function main(argv, root = process.cwd()) {
       fail(
         isLegacy(latest.state) ? legacyMessage(latest.state) : `\u672A\u5B8C\u4E86\u306E try \u304C\u3042\u308A\u307E\u3059: ${latest.statePath}(status: ${latest.state.status})\u3002resume \u3059\u308B\u304B stop \u3057\u3066\u304F\u3060\u3055\u3044`
       );
+    if (latest?.state.status === "awaiting_outcome")
+      fail(
+        `\u524D\u306E try(${latest.statePath})\u306F PR \u306E\u7D50\u679C\u3092\u5F85\u3063\u3066\u3044\u307E\u3059(status: awaiting_outcome)\u3002PR \u304C\u30DE\u30FC\u30B8\u304B\u5374\u4E0B\u3067\u6C7A\u307E\u3063\u305F\u5F8C\u306B /codiel:run \u3092\u8D77\u52D5\u3059\u308B\u3068\u3001\u8D77\u52D5\u6642\u306E\u540C\u671F\u304C\u7D50\u672B\u3092\u8A18\u9332\u3057\u307E\u3059\u3002\u305D\u306E\u5F8C\u306B init \u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+      );
     const others = latestTries(root).filter(
       (t) => t.state.runId !== slug && !isLegacy(t.state) && (t.state.status === "active" || t.state.status === "awaiting_human")
     );
@@ -1383,22 +1387,18 @@ function main(argv, root = process.cwd()) {
       fail(`\u4E0D\u6B63\u306A --issue: ${flags.issue}`);
     const scale = oneOf(flags, "scale", ["standard", "light"]);
     if (bools.has("merged")) {
-      const prevPath = path3.join(
-        runDir(root, pst.runId),
-        `try-${parent.tryN - 1}`,
-        "state.json"
-      );
       let prevMerged = false;
-      try {
-        prevMerged = (readState(prevPath).subs ?? []).some(
-          (e) => e.slug === sub && e.merged
-        );
-      } catch {
-        prevMerged = false;
+      for (let n = parent.tryN - 1; n >= 1 && !prevMerged; n--) {
+        try {
+          prevMerged = (readState(
+            path3.join(runDir(root, pst.runId), `try-${n}`, "state.json")
+          ).subs ?? []).some((e) => e.slug === sub && e.merged && e.intent === intent);
+        } catch {
+        }
       }
       if (!prevMerged)
         fail(
-          `--merged \u306F\u3001\u524D\u306E try \u3067\u30DE\u30FC\u30B8\u6E08\u307F\u3060\u3063\u305F\u30B5\u30D6 intent \u306B\u3060\u3051\u4ED8\u3051\u3089\u308C\u307E\u3059: ${sub}`
+          `--merged \u306F\u3001\u524D\u306E try \u3067\u30DE\u30FC\u30B8\u6E08\u307F\u3060\u3063\u305F\u3001\u540C\u3058 intent \u306E\u30B5\u30D6\u306B\u3060\u3051\u4ED8\u3051\u3089\u308C\u307E\u3059: ${sub}`
         );
     }
     const depends = (flags.depends ?? "").split(",").map((d) => d.trim()).filter((d) => d !== "");

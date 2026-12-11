@@ -1371,6 +1371,13 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
           ? legacyMessage(latest.state)
           : `未完了の try があります: ${latest.statePath}(status: ${latest.state.status})。resume するか stop してください`
       )
+    // 結末の同期は最新の try だけを見る。結果待ちの try の上に次の try を作ると、
+    // その run の結末を記録できなくなる
+    if (latest?.state.status === "awaiting_outcome")
+      fail(
+        `前の try(${latest.statePath})は PR の結果を待っています(status: awaiting_outcome)。` +
+          "PR がマージか却下で決まった後に /codiel:run を起動すると、起動時の同期が結末を記録します。その後に init し直してください"
+      )
     // hooks は active run を 1 つだけ選ぶので、別の slug に未完了の run が残ると、その run のガードが外れる。
     // awaiting_outcome は終端に含まれ、hook のガードも掛からないので数えない
     const others = latestTries(root).filter(
@@ -1526,25 +1533,26 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     )
       fail(`不正な --issue: ${flags.issue}`)
     const scale = oneOf(flags, "scale", ["standard", "light"] as const)
-    // --merged は、前の try の進みの表でマージ済みだったサブにだけ付けられる。
-    // 済んでいないサブを済んだものとして登録させない
+    // --merged は、前のどれかの try の進みの表でマージ済みだった、同じ intent のサブにだけ付けられる。
+    // slug を別の intent で使い直したサブを、済んだものにしない。
+    // 済んでいないサブを済んだものとして登録させない。親ブランチは try の間で共有するので、
+    // サブを登録しないまま止めた try を挟んでも、それより前の try のマージは残っている
     if (bools.has("merged")) {
-      const prevPath = path.join(
-        runDir(root, pst.runId),
-        `try-${parent.tryN - 1}`,
-        "state.json"
-      )
       let prevMerged = false
-      try {
-        prevMerged = (readState(prevPath).subs ?? []).some(
-          (e) => e.slug === sub && e.merged
-        )
-      } catch {
-        prevMerged = false
+      for (let n = parent.tryN - 1; n >= 1 && !prevMerged; n--) {
+        try {
+          prevMerged = (
+            readState(
+              path.join(runDir(root, pst.runId), `try-${n}`, "state.json")
+            ).subs ?? []
+          ).some((e) => e.slug === sub && e.merged && e.intent === intent)
+        } catch {
+          // 読めない try は、マージ済みの根拠にしない
+        }
       }
       if (!prevMerged)
         fail(
-          `--merged は、前の try でマージ済みだったサブ intent にだけ付けられます: ${sub}`
+          `--merged は、前の try でマージ済みだった、同じ intent のサブにだけ付けられます: ${sub}`
         )
     }
     const depends = (flags.depends ?? "")

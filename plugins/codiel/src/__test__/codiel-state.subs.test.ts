@@ -187,6 +187,23 @@ test("sub-add --merged は、前の try でマージ済みだったサブにだ�
   )
   expect(fs.existsSync(second)).toBe(false)
   expect(subs(root)[0]).toMatchObject({ stage: "merged", ready: false })
+  // サブを登録しないまま止めた try を挟んでも、それより前の try のマージを見る
+  run(root, ["stop", "--slug", "demo", "--reason", "x"])
+  expect(init(root, "demo", { "base-branch": "main" }).code).toBe(0)
+  run(root, ["stop", "--slug", "demo", "--reason", "x"])
+  expect(init(root, "demo", { "base-branch": "main" }).code).toBe(0)
+  expect(subAdd(root, "open", ["--merged"]).code).toBe(1)
+  // slug が同じでも、別の intent のサブは、マージ済みにしない
+  const other = subAdd(root, "done", [
+    "--merged",
+    "--intent",
+    "docs/intents/2026-01-01-other.md"
+  ])
+  expect(other.code).toBe(1)
+  expect(other.err).toMatch(/同じ intent のサブ/)
+  // 読めない try は飛ばし、それより前の try を見る
+  fs.writeFileSync(statePath(root, "demo", 2), "{broken")
+  expect(subAdd(root, "done", ["--merged"]).code).toBe(0)
 })
 
 test("sub-add は、登録されていない依存先・登録済みの slug・不正な slug を拒否する", () => {
@@ -520,13 +537,8 @@ test("init --mode workflow は --scale light を拒否する", () => {
   expect(r.err).toMatch(/--scale standard/)
 })
 
-test("try-2 以降の init は、終端のどの状態の try からも mode を引き継ぐ", () => {
-  for (const status of [
-    "stopped",
-    "completed",
-    "rejected",
-    "awaiting_outcome"
-  ]) {
+test("try-2 以降の init は、stopped・completed・rejected の try から mode を引き継ぐ", () => {
+  for (const status of ["stopped", "completed", "rejected"]) {
     const root = tmpProject()
     init(root, "demo", { "base-branch": "main" }, ["--mode", "workflow"])
     const p = statePath(root, "demo")
@@ -536,6 +548,25 @@ test("try-2 以降の init は、終端のどの状態の try からも mode を
     const r = init(root, "demo", { "base-branch": "main" })
     expect(r.code, status).toBe(0)
     expect(r.out.state.mode, status).toBe("workflow")
+  }
+})
+
+test("init は、PR の結果を待つ try の上に、次の try を作らない", () => {
+  for (const mode of ["standard", "workflow"]) {
+    const root = tmpProject()
+    init(root, "demo", { "base-branch": "main" }, ["--mode", mode])
+    const p = statePath(root, "demo")
+    const st = JSON.parse(fs.readFileSync(p, "utf8"))
+    st.status = "awaiting_outcome"
+    fs.writeFileSync(p, JSON.stringify(st))
+    const r = init(root, "demo", { "base-branch": "main" }, [
+      "--mode",
+      "workflow",
+      "--human-approved"
+    ])
+    expect(r.code, mode).toBe(1)
+    expect(r.err, mode).toMatch(/PR の結果を待っています/)
+    expect(fs.existsSync(statePath(root, "demo", 2)), mode).toBe(false)
   }
 })
 
