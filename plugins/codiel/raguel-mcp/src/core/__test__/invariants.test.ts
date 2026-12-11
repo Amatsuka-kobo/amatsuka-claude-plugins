@@ -161,6 +161,9 @@ describe("assertInvariants(設計書 §6.12.3)", () => {
               ".github/**",
               "infra/**",
               "**/.env",
+              "**/.env.!(*.example|*.sample|*.template|example|sample|template)",
+              "**/*.env",
+              "**/.envrc",
               "**/.env.!(*example|*sample|*template)",
               "**/*.env*"
             ]

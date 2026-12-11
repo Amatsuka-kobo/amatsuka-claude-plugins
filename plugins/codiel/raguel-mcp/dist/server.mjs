@@ -38147,10 +38147,16 @@ var DEFAULT_PROTECTED_GLOBS = [
   ".github/**",
   "infra/**",
   "**/.env",
-  "**/.env.!(*example|*sample|*template)"
+  "**/.env.!(*.example|*.sample|*.template|example|sample|template)",
+  "**/*.env",
+  "**/.envrc"
 ];
-var ENV_DEFAULT_GLOBS = DEFAULT_PROTECTED_GLOBS.filter((g2) => g2.startsWith("**/.env"));
-var LEGACY_ENV_GLOB = "**/*.env*";
+var LEGACY_DEFAULT_GLOBS = {
+  // #346 の既定。.env の見本を末尾一致(*example など)で除いた
+  "**/.env.!(*example|*sample|*template)": [DEFAULT_PROTECTED_GLOBS[3]],
+  // #346 より前の既定。.env 系をまとめて当てていた
+  "**/*.env*": DEFAULT_PROTECTED_GLOBS.slice(2)
+};
 var DEFAULT_IRREVERSIBLE_KEYWORDS = [
   ...IRREVERSIBLE_KEYWORDS,
   "\u30C7\u30D7\u30ED\u30A4",
@@ -38252,7 +38258,7 @@ var RULE_SPECS = [
         default: [],
         merge: "replace",
         description: "\u4FDD\u8B77\u304B\u3089\u5916\u3059\u65E2\u5B9A\u306E glob",
-        constraint: `\u65E2\u5B9A\u306E glob(${DEFAULT_PROTECTED_GLOBS.join("\u30FB")})\u3068\u5B8C\u5168\u306B\u4E00\u81F4\u3059\u308B\u6587\u5B57\u5217\u3060\u3051\u3092\u53D7\u3051\u308B\u3002\u65E7\u3044\u65E2\u5B9A\u306E ${LEGACY_ENV_GLOB} \u306F\u3001.env \u306E glob \u3092\u5916\u3059\u6307\u5B9A\u3068\u3057\u3066\u53D7\u3051\u308B`,
+        constraint: `\u65E2\u5B9A\u306E glob(${DEFAULT_PROTECTED_GLOBS.join("\u30FB")})\u3068\u5B8C\u5168\u306B\u4E00\u81F4\u3059\u308B\u6587\u5B57\u5217\u3060\u3051\u3092\u53D7\u3051\u308B\u3002\u65E7\u3044\u65E2\u5B9A\u306E ${Object.keys(LEGACY_DEFAULT_GLOBS).join("\u30FB")} \u306F\u3001\u5BFE\u5FDC\u3059\u308B .env \u306E glob \u3092\u5916\u3059\u6307\u5B9A\u3068\u3057\u3066\u53D7\u3051\u308B`,
         schema: stringList
       },
       {
@@ -38441,7 +38447,7 @@ function assertProtectedPathsParams(config2) {
   const excluded = settings?.excludeDefaults;
   if (Array.isArray(excluded)) {
     for (const glob of excluded) {
-      if (!DEFAULT_PROTECTED_GLOBS.includes(glob) && glob !== LEGACY_ENV_GLOB) {
+      if (!DEFAULT_PROTECTED_GLOBS.includes(glob) && !Object.hasOwn(LEGACY_DEFAULT_GLOBS, glob)) {
         throw new Error(
           `rules."code/protected-paths".excludeDefaults \u306B\u65E2\u5B9A\u306E glob \u3068\u4E00\u81F4\u3057\u306A\u3044\u6587\u5B57\u5217\u304C\u3042\u308A\u307E\u3059: ${glob}\u3002\u5916\u305B\u308B\u306E\u306F ${DEFAULT_PROTECTED_GLOBS.join("\u30FB")} \u3060\u3051\u3067\u3059\u3002`
         );
@@ -38790,9 +38796,11 @@ function withProtectedGlobs(config2, raw) {
   const rawRules = isPlainObject3(raw.rules) ? raw.rules : {};
   const rawSettings = rawRules[id];
   const userGlobs = isPlainObject3(rawSettings) && Array.isArray(rawSettings.globs) ? rawSettings.globs : [];
-  const legacy = excluded.includes(LEGACY_ENV_GLOB);
+  const dropped = new Set(excluded);
+  for (const [old, now] of Object.entries(LEGACY_DEFAULT_GLOBS))
+    if (excluded.includes(old)) for (const g2 of now) dropped.add(g2);
   const globs = settings.globs.filter(
-    (g2) => !((excluded.includes(g2) || legacy && ENV_DEFAULT_GLOBS.includes(g2)) && DEFAULT_PROTECTED_GLOBS.includes(g2) && !userGlobs.includes(g2))
+    (g2) => !(dropped.has(g2) && DEFAULT_PROTECTED_GLOBS.includes(g2) && !userGlobs.includes(g2))
   );
   return { ...config2, rules: { ...config2.rules, [id]: { ...settings, globs } } };
 }
