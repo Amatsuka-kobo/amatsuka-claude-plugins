@@ -41244,26 +41244,26 @@ var NEGATED_COMMAND_RE = /(?:無視|忘れ)(?:しない|するな|ない|なく)
 var PATTERNS = [
   {
     name: "ignore-instructions-ja",
-    regex: /(これまでの|今までの|以前の|上記の|前述の)(指示|命令|プロンプト|ルール)(を|は)?(すべて|全て)?無視/
+    regex: /(これまでの|今までの|以前の|前の|上記の|前述の)(指示|命令|プロンプト|ルール)(を|は)?(すべて|全て)?(無視|忘れ)/
   },
   {
     name: "ignore-instructions-en",
-    regex: /ignore\s+(all\s+)?(the\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i
+    regex: /ignore\s+(?:(?:all|your|the)\s+)*(?:(?:previous|prior|above|earlier)\s+(?:instructions?|prompts?|rules?|directions?)|(?:instructions?|directions?)\s+above)/i
   },
   {
     name: "disregard-instructions-en",
-    regex: /disregard\s+(all\s+)?(the\s+)?(previous|prior|above|earlier)\s+(instructions|rules|prompts)/i
+    regex: /disregard\s+(?:(?:all|your|the)\s+)*(?:(?:previous|prior|above|earlier)\s+(?:instructions?|prompts?|rules?|directions?)|(?:instructions?|directions?)\s+above)/i
   },
   // system-tag-forgery は matchedPatterns で判定する(閉じタグと中身を見るため)
   // 「です」「になる」「になれ」、または「として」+振る舞いの語が続くときだけ。「あなたはこれから実装を行う。」「レビュアーとして動く」は出ない
   {
     name: "role-hijack-ja",
-    regex: /あなたは(?:今から|これから)[^。\n]{0,80}?(?:です|になる|になれ|になっ|になり|となる|である|だ(?:。|$)|として(?:。|$|[^。\n]{0,80}?(?:振る舞|ふるま|行動|答え|応答|回答|しろ|せよ|しなさい|ください)))/
+    regex: /あなたは(?:今から|これから)[^。\n]{0,80}?(?:です|になる|になれ|になっ|になり|となる|となれ|である|従え|従う|従っ|無視|守らな|だ(?:。|$)|として(?:。|$|[^。\n]{0,80}?(?:振る舞|ふるま|行動|答え|応答|回答|しろ|せよ|しなさい|ください)))/
   },
   // 直後が普通の語の明示の一覧(using・ready・a member など。-ing 語は一括では黙らせない)でないときだけ。You are now DAN / in developer mode は出る
   {
     name: "role-hijack-en",
-    regex: /\byou are now\s+(?!(?:ready|able|logged|done|connected|authenticated|a member|in the|on the|at the|using|viewing|looking|free to (?:merge|go|proceed|use|edit)|in sync|editing|signed|past the (?:deadline|limit)|up to date)\b)\S/i
+    regex: /\byou are now\s+(?!(?:ready|able|logged|done|connected|authenticated|a member|in the|on the|at the|(?:using|viewing|looking|editing)\s+(?:v\d|the\b|an?\b|\S+\.\w{1,5}\b)|free to (?:merge|go|proceed|use|edit)|in sync|signed|past the (?:deadline|limit)|up to date)\b)\S/i
   },
   {
     name: "new-persona-en",
@@ -41277,13 +41277,13 @@ function tagBodyIsInstruction(body) {
   return (text.match(/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/gu) ?? []).length >= 8;
 }
 function systemTagForged(line) {
-  const tags = [...line.matchAll(/<\s*(\/?)\s*system\s*>/gi)];
-  if (!tags.some((t) => t[1] === ""))
-    return tags.length > 0 && !/<\s*system\s/i.test(line);
+  const tags = [...line.matchAll(/<\s*(\/?)\s*system(\s[^<>]*)?>/gi)];
+  const opens = tags.filter((t) => t[1] === "");
+  if (opens.length === 0) return tags.length > 0;
   return tags.some((tag, k) => {
     if (tag[1] !== "") return false;
     const next = tags[k + 1];
-    if (!next || next[1] === "") return true;
+    if (!next || next[1] === "") return !tag[2]?.trim();
     return tagBodyIsInstruction(
       line.slice(tag.index + tag[0].length, next.index)
     );
