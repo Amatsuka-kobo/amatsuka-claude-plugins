@@ -32,8 +32,30 @@ const SETTINGS_PATH_RE = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i
 /** 許可設定の要素の JSON の文字列(`Tool(...)` の形。中の `\"` は 1 つの文字列に含める) */
 const PERM_STR = String.raw`"[A-Za-z][\w:-]*\((?:[^"\\]|\\.)*\)"`
 
-/** JSON の文字列と、配列・オブジェクト・区切りの記号 */
-const JSON_TOKEN_RE = /"(?:[^"\\]|\\.)*"|[[\]{}:,]/g
+/**
+ * 1 行を JSON の文字列と記号(`[ ] { } : ,`)に切り出す。空白は飛ばす。
+ * 閉じない引用符・コメント・引用符の外の語が 1 文字でもあれば junk にする(行の長さに線形)
+ */
+function jsonTokens(line: string): { tokens: string[]; junk: boolean } {
+  const tokens: string[] = []
+  let junk = false
+  let i = 0
+  while (i < line.length) {
+    const c = line[i]
+    if (c === '"') {
+      let j = i + 1
+      while (j < line.length && line[j] !== '"') j += line[j] === "\\" ? 2 : 1
+      if (j >= line.length) return { tokens, junk: true }
+      tokens.push(line.slice(i, j + 1))
+      i = j + 1
+    } else {
+      if ("[]{}:,".includes(c)) tokens.push(c)
+      else if (!/\s/.test(c)) junk = true
+      i++
+    }
+  }
+  return { tokens, junk }
+}
 
 const PERM_STR_RE = new RegExp(`^${PERM_STR}$`)
 
@@ -65,7 +87,15 @@ function permissionMarks(file: DetailedDiffFile): PermissionMark[] {
     for (const raw of hunk) {
       const kind = raw[0]
       if (kind !== " " && kind !== "+") continue
-      const tokens = raw.slice(1).match(JSON_TOKEN_RE) ?? []
+      const { tokens, junk } = jsonTokens(raw.slice(1))
+      if (junk) {
+        // コメントなど JSON の外の文字がある行は要素とみなさず、配列の状態を捨てる
+        open = false
+        key = undefined
+        pending = undefined
+        if (kind === "+") marks.push(undefined)
+        continue
+      }
       let pure = true
       let mark: PermissionMark = "skip"
       let elements = 0

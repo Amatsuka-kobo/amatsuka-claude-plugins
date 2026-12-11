@@ -597,3 +597,30 @@ describe("destructiveOpsRule の許可設定の配列の範囲(Issue #381)", () 
     ])
   })
 })
+
+describe("destructiveOpsRule の許可設定の JSONC(Issue #381)", () => {
+  const SETTINGS = ".claude/settings.json"
+  const RM = '"Bash(rm -rf /)"'
+
+  it.each([
+    ['+  // "deny": ['],
+    ['+  "Bash(a)", // "deny": ['],
+    ['+  /* "deny": [ */ "Bash(a)"']
+  ])("コメントの中のキーで配列の範囲を開かない: %s", (comment) => {
+    const lines = [' "allow": [', comment, `+  ${RM}`, " ]"]
+    expect(sevs(SETTINGS, lines).length).toBeGreaterThan(0)
+  })
+
+  it("コメントの行は要素とみなさず、後ろの要素は ask 以上にする", () => {
+    expect(
+      sevs(SETTINGS, [' "deny": [', "+  // memo", `+  ${RM}`, " ]"])
+    ).toEqual(["ask"])
+  })
+
+  it("引用符が閉じない 200KB の行は線形の時間で終わる", () => {
+    const long = `+  "${"a".repeat(200_000)}`
+    const t0 = performance.now()
+    sevs(SETTINGS, [' "deny": [', long, " ]"])
+    expect(performance.now() - t0).toBeLessThan(100)
+  })
+})

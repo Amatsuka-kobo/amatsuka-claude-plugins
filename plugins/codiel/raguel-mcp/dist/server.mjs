@@ -41747,7 +41747,26 @@ var DELETE_LOOKAHEAD_LINES = 10;
 var CODE_EXT_RE = /\.(?:tsx?|jsx?|mjs|mts|cjs|cts|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i;
 var SETTINGS_PATH_RE = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i;
 var PERM_STR = String.raw`"[A-Za-z][\w:-]*\((?:[^"\\]|\\.)*\)"`;
-var JSON_TOKEN_RE = /"(?:[^"\\]|\\.)*"|[[\]{}:,]/g;
+function jsonTokens(line) {
+  const tokens = [];
+  let junk = false;
+  let i = 0;
+  while (i < line.length) {
+    const c = line[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < line.length && line[j] !== '"') j += line[j] === "\\" ? 2 : 1;
+      if (j >= line.length) return { tokens, junk: true };
+      tokens.push(line.slice(i, j + 1));
+      i = j + 1;
+    } else {
+      if ("[]{}:,".includes(c)) tokens.push(c);
+      else if (!/\s/.test(c)) junk = true;
+      i++;
+    }
+  }
+  return { tokens, junk };
+}
 var PERM_STR_RE = new RegExp(`^${PERM_STR}$`);
 function heavierMark(a, b) {
   const rank = { skip: 0, ask: 1 };
@@ -41763,7 +41782,14 @@ function permissionMarks(file2) {
     for (const raw of hunk) {
       const kind = raw[0];
       if (kind !== " " && kind !== "+") continue;
-      const tokens = raw.slice(1).match(JSON_TOKEN_RE) ?? [];
+      const { tokens, junk } = jsonTokens(raw.slice(1));
+      if (junk) {
+        open2 = false;
+        key = void 0;
+        pending = void 0;
+        if (kind === "+") marks.push(void 0);
+        continue;
+      }
       let pure = true;
       let mark = "skip";
       let elements = 0;
