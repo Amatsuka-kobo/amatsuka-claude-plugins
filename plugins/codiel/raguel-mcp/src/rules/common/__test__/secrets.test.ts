@@ -546,3 +546,99 @@ describe("所見の値は必ず伏せ字になる(#359 のレビュー)", () => 
     expect(maskSecrets(line)).not.toContain(value)
   })
 })
+
+// 実在しない値。`/` を含む 40 文字で、英大文字・英小文字・数字を含む(部品は実行時に連結する)
+const AWS_SECRET = `${"Qm7Tz/Kp2R"}${"vXw9Lc+Hd4Nb"}${"Yf6Gs/Ej3Ua"}${"Pt8Vo1R"}`
+
+describe("AWS のシークレットアクセスキーは区切らずに測る(#384)", () => {
+  it("40 文字の値の長さ", () => {
+    expect(AWS_SECRET).toHaveLength(40)
+  })
+
+  it.each([
+    `AWS_SECRET_ACCESS_KEY=${AWS_SECRET}`,
+    `aws_secret_access_key = "${AWS_SECRET}"`,
+    `"SecretAccessKey": "${AWS_SECRET}"`,
+    `secretAccessKey: '${AWS_SECRET}'`,
+    `export AWS_SECRET_ACCESS_KEY=${AWS_SECRET}`
+  ])("名前つきの値を ask で出し、鍵は値の sha256: %s", (line) => {
+    const findings = check(line)
+    expect(findings).toHaveLength(1)
+    expect(findings[0].severity).toBe("ask")
+    expect(findings[0].message).toContain("aws-secret-access-key")
+    expect(findings[0].evidence?.key).toBe(
+      createHash("sha256").update(AWS_SECRET).digest("hex")
+    )
+    expect(maskSecrets(line)).not.toContain(AWS_SECRET.slice(8))
+  })
+
+  it("名前が無くても、40 文字の形なら値の位置で出す", () => {
+    const findings = check(`token: ${AWS_SECRET}`)
+    expect(findings).toHaveLength(1)
+    expect(findings[0].message).toContain("aws-secret-access-key")
+    expect(findings[0].evidence?.key).toBe(
+      createHash("sha256").update(AWS_SECRET).digest("hex")
+    )
+  })
+
+  it("AWS の公式の見本とプレースホルダは出さない", () => {
+    const example = `${"wJalrXUtnFEMI/K7MDENG/"}${"bPxRfiCY"}EXAMPLEKEY`
+    expect(check(`AWS_SECRET_ACCESS_KEY=${example}`)).toEqual([])
+    expect(check(`token: ${example}`)).toEqual([])
+    expect(check(`AWS_SECRET_ACCESS_KEY=${"x".repeat(40)}`)).toEqual([])
+  })
+
+  it("パスは 40 文字でも出さない", () => {
+    expect(check("path: docs/guides/reference/getting-started/a1b2")).toEqual(
+      []
+    )
+  })
+})
+
+describe("better-agentics-hash などのハッシュの値は測らない(#384)", () => {
+  const hash = Buffer.from(
+    JSON.stringify({
+      description: "5aab01a4e76e602c",
+      preamble: "0dfca067d526ad2f"
+    })
+  ).toString("base64")
+  it.each([
+    `better-agentics-hash: ${hash}`,
+    `better_agentics_hash = "${hash}"`,
+    `"contentHash": "${hash}"`,
+    `checksum: ${hash}`,
+    `"digest": "${hash}"`,
+    `integrity=${hash}`
+  ])("%s", (line) => {
+    expect(check(line)).toEqual([])
+  })
+
+  it("キーの名前がハッシュでなければ、同じ base64 の値も測る", () => {
+    expect(check(`api_key: ${hash}`).length).toBeGreaterThan(0)
+    expect(check(`hashed_value_of_token: ${hash}`).length).toBeGreaterThan(0)
+  })
+
+  it("リポジトリの .claude/agents の frontmatter の形を出さない", () => {
+    const content = `---\nname: x\nbetter-agentics-hash: ${hash}\n---\n本文`
+    expect(check(content)).toEqual([])
+  })
+})
+
+describe("maskSecrets は長い 1 語の行でも線形の時間(#384)", () => {
+  const N = 200_000
+  it.each([
+    ["英数字", "aB3".repeat(Math.floor(N / 3))],
+    ["小文字と -", "ab-".repeat(Math.floor(N / 3))],
+    ["eyJ の連続", "eyJ".repeat(Math.floor(N / 3))],
+    ["`.` 区切り", "a.".repeat(N / 2)],
+    [
+      "トークンが多数の行",
+      "Zq8xK2mP9vL4nR7tW3yB6cD1fG5hJ0sA/".repeat(Math.floor(N / 33))
+    ]
+  ])("%s の 20 万文字が 1 秒未満", (_name, line) => {
+    const t = performance.now()
+    const masked = maskSecrets(line)
+    expect(performance.now() - t).toBeLessThan(1000)
+    expect(masked).toHaveLength(line.length)
+  })
+})

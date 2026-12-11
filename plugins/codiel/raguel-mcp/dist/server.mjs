@@ -41243,7 +41243,8 @@ var GUESS_NAMES = /* @__PURE__ */ new Set([
   "high-entropy",
   "generic-secret-assignment",
   "url-credentials",
-  "webhook-url"
+  "webhook-url",
+  "aws-secret-access-key"
 ]);
 var DUMMY_WORDS = /* @__PURE__ */ new Set([
   "test",
@@ -41289,6 +41290,11 @@ var KNOWN_DUMMY_RE = /EXAMPLE$|x{4,}|\*{4,}/;
 var DUMMY_HOST_RE = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|(?:[\w-]+\.)*example\.com)$/i;
 var KNOWN_PATTERNS = [
   { name: "aws-access-key", regex: /AKIA[0-9A-Z]{16}/g },
+  // 名前つきの値。値は `/` を含むので区切らず 40 文字を測る(形だけの測り方は findSecretTokens)
+  {
+    name: "aws-secret-access-key",
+    regex: /secret[_-]?access[_-]?key["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?(?<v>[A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])/gi
+  },
   { name: "github-token", regex: /gh[pousr]_[A-Za-z0-9]{36,}/g },
   { name: "github-pat", regex: /github_pat_[A-Za-z0-9_]{20,}/g },
   // 直前が英数字でないときだけ一致させる(`task-` のような語の中の `sk-` を拾わない)
@@ -41296,12 +41302,13 @@ var KNOWN_PATTERNS = [
   { name: "private-key-block", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: "jwt",
-    regex: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
+    // 語の途中から始めない。`eyJ` が並ぶ長い 1 語で、各位置から末尾まで読んで二乗の時間になる
+    regex: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
   },
   // webhook の URL は URL 自体が秘密だが、形だけの根拠なので ask
   {
     name: "webhook-url",
-    regex: /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+|outlook\.office\.com\/webhook\/[^\s'"]*|[\w-]+\.webhook\.office\.com\/[^\s'"]*/g
+    regex: /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+|outlook\.office\.com\/webhook\/[^\s'"]*|(?<![\w-])[\w-]+\.webhook\.office\.com\/[^\s'"]*/g
   },
   { name: "slack-token", regex: /xox[bpars]-[A-Za-z0-9-]+/g },
   {
@@ -41311,7 +41318,8 @@ var KNOWN_PATTERNS = [
   // URL に埋め込んだ認証情報(所見 A2)
   {
     name: "url-credentials",
-    regex: /[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
+    // スキームは語の先頭からだけ読む(語の途中から読むと、長い 1 語で二乗の時間になる)
+    regex: /(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
   }
 ];
 var PEM_BLOCK_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
@@ -41339,6 +41347,9 @@ function isHighEntropyPart(part) {
     return false;
   return shannonEntropy(part) > ENTROPY_THRESHOLD;
 }
+function isAwsSecretShape(word) {
+  return /^[A-Za-z0-9/+]{40}$/.test(word) && /[A-Z]/.test(word) && /[a-z]/.test(word) && /[0-9]/.test(word) && shannonEntropy(word) > ENTROPY_THRESHOLD;
+}
 function sameHostname(line, start, end, host) {
   const url2 = line.slice(start, end) + (/^[^\s'"]*/.exec(line.slice(end))?.[0] ?? "");
   try {
@@ -41347,8 +41358,12 @@ function sameHostname(line, start, end, host) {
     return false;
   }
 }
+function isDummyAwsSecret(value) {
+  return /EXAMPLE(?:KEY)?$/.test(value) || isPlaceholder(value);
+}
 function isDummy(name, value, line, start, end) {
   if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value);
+  if (name === "aws-secret-access-key") return isDummyAwsSecret(value);
   if (name === "url-credentials") {
     const q = /["'`]/.test(line[start - 1] ?? "") ? line[start - 1] : "";
     const host = new RegExp(
@@ -41366,6 +41381,12 @@ var VALUE_POS_RES = [
   /(?:^|\s)-{1,2}(?:token|password|passwd|secret|api[-_]?key|p)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/g
 ];
 var LITERAL_RE = /["'`]([A-Za-z0-9+/=_-]{20,})["'`]/g;
+function followsHashKey(line, valueStart) {
+  const before = line.slice(Math.max(0, valueStart - 64), valueStart);
+  return /(?:[-_]hash|checksum|digest|integrity)["']?\s*(?:(?:=>|:=|[=:])\s*)?\\?["'`]?$/i.test(
+    before
+  ) || /[a-z0-9]Hash["']?\s*(?:(?:=>|:=|[=:])\s*)?\\?["'`]?$/.test(before);
+}
 function* entropyWords(line, valueOnly) {
   if (!valueOnly) {
     for (const m of line.matchAll(WORD_RE)) yield { text: m[0], at: m.index };
@@ -41379,28 +41400,46 @@ function* entropyWords(line, valueOnly) {
         /^[A-Za-z][A-Za-z_]*[0-9]*(?:\.[A-Za-z_]+[0-9]*)*$/.test(m[1]) && /^["'`]?(?:\(|;|$)/.test(line.slice(at + m[1].length))
       )
         continue;
+      if (followsHashKey(line, m.index)) continue;
       yield { text: m[1], at };
     }
   }
-  for (const m of line.matchAll(LITERAL_RE))
+  for (const m of line.matchAll(LITERAL_RE)) {
+    if (followsHashKey(line, m.index)) continue;
     yield { text: m[1], at: m.index + 1 };
+  }
 }
 function findSecretTokens(line, valueOnly = false) {
   const tokens = [];
   for (const { name, regex } of KNOWN_PATTERNS) {
     for (const m of line.matchAll(regex)) {
       const end = m.index + m[0].length;
+      const start = name === "aws-secret-access-key" && m.groups?.v ? end - m.groups.v.length : m.index;
       tokens.push({
         name,
-        start: m.index,
+        start,
         end,
-        dummy: isDummy(name, m.groups?.v ?? m[0], line, m.index, end)
+        dummy: isDummy(name, m.groups?.v ?? m[0], line, start, end)
       });
     }
   }
   if (isEntropyExemptLine(line)) return tokens;
-  const seen = /* @__PURE__ */ new Set();
+  const seen = new Set(
+    tokens.filter((t) => t.name === "aws-secret-access-key").map((t) => t.start)
+  );
   for (const { text, at } of entropyWords(line, valueOnly)) {
+    if (isAwsSecretShape(text)) {
+      if (!seen.has(at)) {
+        seen.add(at);
+        tokens.push({
+          name: "aws-secret-access-key",
+          start: at,
+          end: at + text.length,
+          dummy: isDummyAwsSecret(text)
+        });
+      }
+      continue;
+    }
     let offset = at;
     for (const part of text.split(/[/.]/)) {
       if (isHighEntropyPart(part) && !seen.has(offset)) {
@@ -41421,13 +41460,20 @@ function maskToken(token) {
   return token.slice(0, 4) + token.slice(4).replace(/[^\n]/g, "*");
 }
 function maskLine(line) {
-  let out = line;
-  const tokens = [
+  const masked = new Int32Array(line.length + 1);
+  for (const { start, end } of [
     ...findSecretTokens(line),
     ...findSecretTokens(line, true)
-  ].sort((a, b) => b.start - a.start);
-  for (const { start, end } of tokens) {
-    out = out.slice(0, start) + maskToken(out.slice(start, end)) + out.slice(end);
+  ]) {
+    if (end <= start + 4) continue;
+    masked[start + 4] += 1;
+    masked[end] -= 1;
+  }
+  let depth = 0;
+  let out = "";
+  for (let i = 0; i < line.length; i++) {
+    depth += masked[i];
+    out += depth > 0 && line[i] !== "\n" ? "*" : line[i];
   }
   return out;
 }
