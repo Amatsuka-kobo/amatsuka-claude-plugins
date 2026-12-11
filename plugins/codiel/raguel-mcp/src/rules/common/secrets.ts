@@ -98,10 +98,9 @@ const KNOWN_PATTERNS: KnownPattern[] = [
   { name: "private-key-block", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: "jwt",
-    // 語の先頭からだけ読み、ピリオド区切りの 3 部分を取る。`eyJ` の位置は 1 つ目の部分の中で探す
+    // 語の先頭からだけ読み、ピリオド区切りの語の全体を取る。JWT の切り出しは findSecretTokens
     // (語の途中から始まる JWT を拾いつつ、各位置から末尾まで読む二乗の時間を避ける)
-    regex:
-      /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
+    regex: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/g
   },
   // webhook の URL は URL 自体が秘密だが、形だけの根拠なので ask
   {
@@ -169,8 +168,6 @@ function isHighEntropyPart(part: string): boolean {
 function isAwsSecretShape(word: string): boolean {
   return (
     /^[A-Za-z0-9/+]{40}$/.test(word) &&
-    // `/` が 4 個以上ならパス(`Packages/Core/Utils/Format2/StringHelper`)
-    word.split("/").length <= 4 &&
     /[A-Z]/.test(word) &&
     /[a-z]/.test(word) &&
     /[0-9]/.test(word) &&
@@ -185,6 +182,47 @@ interface SecretToken {
   end: number
   /** ダミー・プレースホルダ・見本の値。所見にはせず、伏せ字には使う */
   dummy: boolean
+  /** 所見にはしないが伏せ字には使う(パスに見える形。本物の鍵でも外へ出さない) */
+  pathLike?: boolean
+}
+
+/**
+ * ピリオド区切りの語から JWT を切り出す。部分 i の最初の `eyJ` の後ろに 10 文字以上あり、
+ * 部分 i+1 と i+2 が 5 文字以上なら、`eyJ` から部分 i+2 の末尾までを 1 つのトークンにする。
+ * ダミーの判定には、前置きを含まないトークンの範囲だけを渡す
+ */
+function pushJwtTokens(
+  tokens: SecretToken[],
+  word: string,
+  at: number,
+  line: string
+) {
+  const parts = word.split(".")
+  const offsets: number[] = []
+  let o = 0
+  for (const part of parts) {
+    offsets.push(o)
+    o += part.length + 1
+  }
+  for (let i = 0; i + 2 < parts.length; ) {
+    const eyj = parts[i].indexOf("eyJ")
+    if (
+      eyj >= 0 &&
+      parts[i].length - eyj - 3 >= 10 &&
+      parts[i + 1].length >= 5 &&
+      parts[i + 2].length >= 5
+    ) {
+      const start = at + offsets[i] + eyj
+      const end = at + offsets[i + 2] + parts[i + 2].length
+      tokens.push({
+        name: "jwt",
+        start,
+        end,
+        dummy: isDummy("jwt", line.slice(start, end), line, start, end)
+      })
+      i += 3
+    } else i++
+  }
 }
 
 /** `new URL()` の解釈と、正規表現で切り出したホストが一致するか。解釈に失敗したら一致しない */
@@ -247,6 +285,10 @@ const HASH_KEY_RE =
 const CAMEL_HASH_KEY_RE = /[a-z0-9]Hash$/
 /** 名前が秘密情報を指すなら、末尾が hash でも外さない(`secret-hash`・`api_key_digest`) */
 const SECRET_KEY_RE = /secret|token|api[-_]?key|private|credential/i
+/** 語の単位で秘密情報を指す名前(`passwordHash` は `pass` の語でないので外れる) */
+const SECRET_WORD_RE = /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=$|[-_.])/i
+const SECRET_CAMEL_WORD_RE =
+  /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=[A-Z])/
 
 /**
  * 値を直接持つキー(`key: value`・`key = "value"`)の名前が、ハッシュ・チェックサムを表すか。
@@ -260,7 +302,13 @@ function followsHashKey(line: string, valueStart: number): boolean {
   const key = /([A-Za-z0-9_.-]+)["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?$/.exec(
     before
   )?.[1]
-  if (!key || SECRET_KEY_RE.test(key)) return false
+  if (
+    !key ||
+    SECRET_KEY_RE.test(key) ||
+    SECRET_WORD_RE.test(key) ||
+    SECRET_CAMEL_WORD_RE.test(key)
+  )
+    return false
   return HASH_KEY_RE.test(key) || CAMEL_HASH_KEY_RE.test(key)
 }
 
@@ -299,19 +347,16 @@ function findSecretTokens(line: string, valueOnly = false): SecretToken[] {
   const tokens: SecretToken[] = []
   for (const { name, regex } of KNOWN_PATTERNS) {
     for (const m of line.matchAll(regex)) {
+      if (name === "jwt") {
+        pushJwtTokens(tokens, m[0], m.index, line)
+        continue
+      }
       const end = m.index + m[0].length
       // 名前つきの AWS のシークレットアクセスキーは、値の部分だけをトークンにする
-      let start =
+      const start =
         name === "aws-secret-access-key" && m.groups?.v
           ? end - m.groups.v.length
           : m.index
-      if (name === "jwt") {
-        // 1 つ目の部分の `eyJ` から後ろに 10 文字以上あるときだけ JWT
-        const eyj = m[0].indexOf("eyJ")
-        const first = m[0].indexOf(".")
-        if (eyj < 0 || first - eyj < 13) continue
-        start = m.index + eyj
-      }
       tokens.push({
         name,
         start,
@@ -329,14 +374,18 @@ function findSecretTokens(line: string, valueOnly = false): SecretToken[] {
     if (isAwsSecretShape(text)) {
       if (!seen.has(at)) {
         seen.add(at)
+        // `/` が 4 個以上ならパス(`Packages/Core/Utils/Format2/StringHelper`)とみなし、所見にしない。
+        // パスなら区切って測り直す(下)。伏せ字には使う
+        const pathLike = text.split("/").length > 4
         tokens.push({
           name: "aws-secret-access-key",
           start: at,
           end: at + text.length,
-          dummy: isDummyAwsSecret(text)
+          dummy: isDummyAwsSecret(text),
+          pathLike
         })
-      }
-      continue
+        if (!pathLike) continue
+      } else continue
     }
     let offset = at
     for (const part of text.split(/[/.]/)) {
@@ -440,7 +489,7 @@ export const secretsRule: Rule = {
       if (skip.has(i)) continue
       const line = lines[i]
       for (const token of findSecretTokens(line, true)) {
-        if (token.dummy) continue
+        if (token.dummy || token.pathLike) continue
         // allowPatterns は行ではなくトークンに当てる(所見 A3)
         const text = line.slice(token.start, token.end)
         if (allow.some((re) => re.test(text))) continue

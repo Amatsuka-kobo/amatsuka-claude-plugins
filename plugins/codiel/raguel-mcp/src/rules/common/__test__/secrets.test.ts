@@ -690,3 +690,50 @@ describe("AWS のシークレットアクセスキーの形は、/ が 4 個以�
     expect(check("dir: Packages/Core/Utils/Format2/StringHelper")).toEqual([])
   })
 })
+
+describe("JWT の前にドット区切りの部分がある形も stop(#384 の再レビュー)", () => {
+  const jwt = `${"ey"}${"JhbGciOiJIUzI1NiJ9"}.${"eyJzdWIiOiIxMjM0NTY3ODkwIn0"}.${"dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"}`
+  it.each([
+    `v1.${jwt}`,
+    `foo.barbar.${jwt}`,
+    `api.example.com.${jwt}`,
+    `token=v1.${jwt}`,
+    `a.b.c.${jwt}`,
+    `xxxx${jwt}`,
+    `Bearer xxxx_${jwt}`
+  ])("%s", (line) => {
+    const f = check(line).find((x) => x.message.includes("jwt"))
+    expect(f?.severity).toBe("stop")
+    expect(maskSecrets(line)).not.toContain(jwt.slice(8))
+  })
+})
+
+describe("AWS の形のパスは所見にしないが伏せ字にする(#384 の再レビュー)", () => {
+  it("/ が 4 個以上の値は、所見は出さず伏せる", () => {
+    const v = `${"Qm7Tz/Kp2R"}${"vXw9Lc/Hd4N"}${"bYf6Gs/Ej3U"}${"aPt8V/o1"}`
+    expect(v).toHaveLength(40)
+    expect(check(`dir: ${v}`)).toEqual([])
+    expect(maskSecrets(`dir: ${v}`)).not.toContain(v.slice(8))
+  })
+})
+
+describe("ハッシュ名の判定で秘密を指す語を外さない(#384 の再レビュー)", () => {
+  const hash = Buffer.from(
+    JSON.stringify({
+      description: "5aab01a4e76e602c",
+      preamble: "0dfca067d526ad2f"
+    })
+  ).toString("base64")
+  it.each([
+    `pass_hash: ${hash}`,
+    `pwd-digest=${hash}`,
+    `authHash: ${hash}`,
+    `session_hash: ${hash}`,
+    `cookie_checksum: ${hash}`
+  ])("%s は測る", (line) => {
+    expect(check(line).length).toBeGreaterThan(0)
+  })
+  it("passwordHash は外す", () => {
+    expect(check(`passwordHash: ${hash}`)).toEqual([])
+  })
+})

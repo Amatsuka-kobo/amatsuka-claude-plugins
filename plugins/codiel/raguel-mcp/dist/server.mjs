@@ -41302,9 +41302,9 @@ var KNOWN_PATTERNS = [
   { name: "private-key-block", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: "jwt",
-    // 語の先頭からだけ読み、ピリオド区切りの 3 部分を取る。`eyJ` の位置は 1 つ目の部分の中で探す
+    // 語の先頭からだけ読み、ピリオド区切りの語の全体を取る。JWT の切り出しは findSecretTokens
     // (語の途中から始まる JWT を拾いつつ、各位置から末尾まで読む二乗の時間を避ける)
-    regex: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
+    regex: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/g
   },
   // webhook の URL は URL 自体が秘密だが、形だけの根拠なので ask
   {
@@ -41349,8 +41349,30 @@ function isHighEntropyPart(part) {
   return shannonEntropy(part) > ENTROPY_THRESHOLD;
 }
 function isAwsSecretShape(word) {
-  return /^[A-Za-z0-9/+]{40}$/.test(word) && // `/` が 4 個以上ならパス(`Packages/Core/Utils/Format2/StringHelper`)
-  word.split("/").length <= 4 && /[A-Z]/.test(word) && /[a-z]/.test(word) && /[0-9]/.test(word) && shannonEntropy(word) > ENTROPY_THRESHOLD;
+  return /^[A-Za-z0-9/+]{40}$/.test(word) && /[A-Z]/.test(word) && /[a-z]/.test(word) && /[0-9]/.test(word) && shannonEntropy(word) > ENTROPY_THRESHOLD;
+}
+function pushJwtTokens(tokens, word, at, line) {
+  const parts = word.split(".");
+  const offsets = [];
+  let o = 0;
+  for (const part of parts) {
+    offsets.push(o);
+    o += part.length + 1;
+  }
+  for (let i = 0; i + 2 < parts.length; ) {
+    const eyj = parts[i].indexOf("eyJ");
+    if (eyj >= 0 && parts[i].length - eyj - 3 >= 10 && parts[i + 1].length >= 5 && parts[i + 2].length >= 5) {
+      const start = at + offsets[i] + eyj;
+      const end = at + offsets[i + 2] + parts[i + 2].length;
+      tokens.push({
+        name: "jwt",
+        start,
+        end,
+        dummy: isDummy("jwt", line.slice(start, end), line, start, end)
+      });
+      i += 3;
+    } else i++;
+  }
 }
 function sameHostname(line, start, end, host) {
   const url2 = line.slice(start, end) + (/^[^\s'"]*/.exec(line.slice(end))?.[0] ?? "");
@@ -41386,12 +41408,15 @@ var LITERAL_RE = /["'`]([A-Za-z0-9+/=_-]{20,})["'`]/g;
 var HASH_KEY_RE = /(?:[-_.](?:hash|checksum|digest|integrity)|checksum|digest|integrity)$/i;
 var CAMEL_HASH_KEY_RE = /[a-z0-9]Hash$/;
 var SECRET_KEY_RE = /secret|token|api[-_]?key|private|credential/i;
+var SECRET_WORD_RE = /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=$|[-_.])/i;
+var SECRET_CAMEL_WORD_RE = /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=[A-Z])/;
 function followsHashKey(line, valueStart) {
   const before = line.slice(Math.max(0, valueStart - 64), valueStart);
   const key = /([A-Za-z0-9_.-]+)["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?$/.exec(
     before
   )?.[1];
-  if (!key || SECRET_KEY_RE.test(key)) return false;
+  if (!key || SECRET_KEY_RE.test(key) || SECRET_WORD_RE.test(key) || SECRET_CAMEL_WORD_RE.test(key))
+    return false;
   return HASH_KEY_RE.test(key) || CAMEL_HASH_KEY_RE.test(key);
 }
 function* entropyWords(line, valueOnly) {
@@ -41420,14 +41445,12 @@ function findSecretTokens(line, valueOnly = false) {
   const tokens = [];
   for (const { name, regex } of KNOWN_PATTERNS) {
     for (const m of line.matchAll(regex)) {
-      const end = m.index + m[0].length;
-      let start = name === "aws-secret-access-key" && m.groups?.v ? end - m.groups.v.length : m.index;
       if (name === "jwt") {
-        const eyj = m[0].indexOf("eyJ");
-        const first = m[0].indexOf(".");
-        if (eyj < 0 || first - eyj < 13) continue;
-        start = m.index + eyj;
+        pushJwtTokens(tokens, m[0], m.index, line);
+        continue;
       }
+      const end = m.index + m[0].length;
+      const start = name === "aws-secret-access-key" && m.groups?.v ? end - m.groups.v.length : m.index;
       tokens.push({
         name,
         start,
@@ -41444,14 +41467,16 @@ function findSecretTokens(line, valueOnly = false) {
     if (isAwsSecretShape(text)) {
       if (!seen.has(at)) {
         seen.add(at);
+        const pathLike = text.split("/").length > 4;
         tokens.push({
           name: "aws-secret-access-key",
           start: at,
           end: at + text.length,
-          dummy: isDummyAwsSecret(text)
+          dummy: isDummyAwsSecret(text),
+          pathLike
         });
-      }
-      continue;
+        if (!pathLike) continue;
+      } else continue;
     }
     let offset = at;
     for (const part of text.split(/[/.]/)) {
@@ -41534,7 +41559,7 @@ var secretsRule = {
       if (skip.has(i)) continue;
       const line = lines[i];
       for (const token of findSecretTokens(line, true)) {
-        if (token.dummy) continue;
+        if (token.dummy || token.pathLike) continue;
         const text = line.slice(token.start, token.end);
         if (allow.some((re) => re.test(text))) continue;
         maskedLines ??= maskSecrets(artifact.content).split("\n");
