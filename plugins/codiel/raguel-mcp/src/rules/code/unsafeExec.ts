@@ -27,7 +27,7 @@ const NO_SHELL_FUNCTIONS = new Set([
   "spawn",
   "spawnSync"
 ])
-// シェルと、シェルへ文字列を渡せるラッパー・インタープリタ
+// 本物のシェル。第 1 引数にあれば、引数の中身によらず除外しない
 const SHELL_PROGRAMS = new Set([
   "sh",
   "bash",
@@ -40,7 +40,10 @@ const SHELL_PROGRAMS = new Set([
   "busybox",
   "cmd",
   "powershell",
-  "pwsh",
+  "pwsh"
+])
+// インタープリタとラッパー。配列に実行フラグか本物のシェルの名前があるときだけ除外しない
+const WRAPPER_PROGRAMS = new Set([
   "env",
   "sudo",
   "xargs",
@@ -51,6 +54,10 @@ const SHELL_PROGRAMS = new Set([
   "ruby",
   "node"
 ])
+const SHELL_NAME_ARG_RE = new RegExp(
+  `["'\`](?:[^"'\`]*[\\/])?(?:${[...SHELL_PROGRAMS].join("|")})(?:\\.exe)?["'\`]`,
+  "i"
+)
 // `-C`・`-c` が無害な、既知の非シェルのプログラム。これ以外では実行フラグを見る
 const SAFE_PROGRAMS = new Set([
   "git",
@@ -131,13 +138,13 @@ function isArgvOnlyCall(call: CallText): boolean {
   const { args } = call
   if (!call.closed || args.length < 2 || args.length > 3) return false
   const [first, argv, opts] = args.map((a) => a.trim())
-  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(programName(first))) {
-    return false
-  }
+  const program = programName(first)
+  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program)) return false
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false
-  if (!SAFE_PROGRAMS.has(programName(first)) && EXEC_FLAG_RE.test(argv)) {
+  if (WRAPPER_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) {
     return false
   }
+  if (!SAFE_PROGRAMS.has(program) && EXEC_FLAG_RE.test(argv)) return false
   if (/\bshell\b/.test(call.text)) return false
   if (opts !== undefined) {
     if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {

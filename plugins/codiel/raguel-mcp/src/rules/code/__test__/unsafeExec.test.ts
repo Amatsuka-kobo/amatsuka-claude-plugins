@@ -48,6 +48,8 @@ describe("unsafeExecRule の検出", () => {
     `spawn("python", ["-c", \`\${x}\`])`,
     `spawn("node", ["-e", \`\${x}\`])`,
     `spawn("sudo", ["sh", "-c", \`\${x}\`])`,
+    `spawn("env", ["bash", "-c", \`\${x}\`])`,
+    `spawn("sudo", ["/bin/sh", \`\${x}\`])`,
     `spawn("perl", ["-e", \`\${x}\`])`,
     `spawn("python3.11", ["-c", \`\${x}\`])`,
     `spawn("mytool", ["-C", \`\${x}\`])`,
@@ -70,7 +72,9 @@ describe("unsafeExecRule の検出", () => {
     `execFileSync("git", ["-C", dir, "log", \`\${ref}\`])`,
     `spawnSync("make", ["-C", \`\${dir}\`])`,
     `execFileSync("git", ["-c", "user.name=x", "log", \`\${ref}\`])`,
-    `spawn("ffmpeg", [script, \`--x=\${v}\`])`,
+    `spawn("node", [script, \`--x=\${v}\`])`,
+    `spawn("node", [script, \`\${x}\`])`,
+    `spawn("sudo", ["apt-get", "install", \`\${pkg}\`])`,
     `spawnSync("git", ["log", ref + "..HEAD"], { encoding: "utf8" })`
   ])("誤検知の型(所見 A4): %s は出さない", (line) => {
     expect(check("src/a.ts", [line])).toEqual([])
