@@ -79,6 +79,7 @@ describe("assertInvariants(設計書 §6.12.3)", () => {
     it.each([
       "code/unsafe-exec",
       "common/injection-marker",
+      "code/protected-paths",
       "plan/irreversible-ops",
       "code/max-diff-lines"
     ])("%s は拒否する", (ruleId) => {
@@ -89,7 +90,6 @@ describe("assertInvariants(設計書 §6.12.3)", () => {
 
     it.each([
       "common/secrets",
-      "code/protected-paths",
       "code/destructive-ops"
     ])("%s は stop を受ける", (ruleId) => {
       expect(() =>
@@ -157,7 +157,13 @@ describe("assertInvariants(設計書 §6.12.3)", () => {
       expect(() =>
         assertInvariants(
           withRule("code/protected-paths", {
-            excludeDefaults: [".github/**", "infra/**", "**/*.env*"]
+            excludeDefaults: [
+              ".github/**",
+              "infra/**",
+              "**/.env",
+              "**/.env.!(example|sample|template)",
+              "**/*.env*"
+            ]
           })
         )
       ).not.toThrow()

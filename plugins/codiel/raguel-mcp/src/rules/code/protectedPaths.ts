@@ -1,5 +1,5 @@
 /**
- * code/protected-paths — 保護する glob への変更の検出(sealed, 既定 stop)。設計書 §6.4.2(R20)。
+ * code/protected-paths — 保護する glob への変更の検出(sealed, 既定 ask)。設計書 §6.4.2(R20)。
  * glob は loader が既定の glob との和集合から excludeDefaults を除いた値で、ここではそのまま使う。
  * 生成物(generated)と E2E のレポートのパスは、保護パスに当たっても対象にしない。
  * 名前の変更は移動元と移動先をそれぞれ判定し、どちらかが当たれば所見を出す。
@@ -18,9 +18,9 @@ export const protectedPathsRule: Rule = {
   id: RULE_ID,
   appliesTo: ["code"],
   sealed: true,
-  defaultSeverity: "stop",
+  defaultSeverity: "ask",
   check(artifact, ctx): Finding[] {
-    const severity = getSeverity(ctx.config.rules[RULE_ID], "stop")
+    const severity = getSeverity(ctx.config.rules[RULE_ID], "ask")
     const globs = ruleParam<string[]>(ctx.config, RULE_ID, "globs")
     if (globs.length === 0) return []
 
