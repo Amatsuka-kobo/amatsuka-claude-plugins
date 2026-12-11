@@ -2,7 +2,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { z } from "zod"
 import { CaseStore } from "../casefile/store.js"
 import {
-  listSuppressions,
+  listFromLog,
+  type RepairResult,
   readSuppressionLog,
   repairSuppressions,
   retireSuppressions,
@@ -61,25 +62,31 @@ export function handleListSuppressions(
   | {
       suppressions: (SuppressionListing & { effective: boolean })[]
       tampered: boolean
-      unsigned: number
+      /** 鎖が切れた行の行番号 */
+      breaks: number[]
+      /** 署名の無い行。repair_suppressions(includeUnsigned: true)で取り込む前に確かめる */
+      unsignedRows: { line: number; raw: string }[]
     }
   | { error: string } {
   const store = storeOf(deps)
   if ("error" in store) return store
-  const { tampered, unsigned } = readSuppressionLog(store.projectDir)
-  const suppressions = listSuppressions(
-    store.projectDir,
-    args.includeRetired ?? false
-  ).map((s) => {
-    const outcome = store.lookupOutcome(s.evaluationId)
-    const overruled =
-      outcome !== undefined && outcome.ruling !== "false-positive"
-    return {
-      ...s,
-      effective: !tampered && s.retiredAt === null && !overruled
+  const log1 = readSuppressionLog(store.projectDir)
+  const { tampered, breaks } = log1
+  const unsignedRows = log1.rows.flatMap((r) =>
+    r.status === "unsigned" ? [{ line: r.line, raw: r.raw }] : []
+  )
+  const suppressions = listFromLog(log1, args.includeRetired ?? false).map(
+    (s) => {
+      const outcome = store.lookupOutcome(s.evaluationId)
+      const overruled =
+        outcome !== undefined && outcome.ruling !== "false-positive"
+      return {
+        ...s,
+        effective: !tampered && s.retiredAt === null && !overruled
+      }
     }
-  })
-  return { suppressions, tampered, unsigned }
+  )
+  return { suppressions, tampered, breaks, unsignedRows }
 }
 
 /** 誤検知の抑止を取り消す。記録の行は消さず、取り消しの行を鎖に足す */
@@ -120,7 +127,7 @@ export function handleRetireSuppression(
 export function handleRepairSuppressions(
   args: { includeUnsigned: boolean },
   deps: PipelineDeps
-): { kept: number; adopted: number; dropped: number } | { error: string } {
+): RepairResult | { error: string } {
   const store = storeOf(deps)
   if ("error" in store) return store
   return repairSuppressions(store.projectDir, args.includeUnsigned)
@@ -172,7 +179,7 @@ export function registerSuppressionTools(
     "repair_suppressions",
     {
       description:
-        "抑止の記録の鎖を作り直す(保守用。人が list_suppressions で記録を確かめた後に呼ぶ。codiel の run からは呼ばない)。読める行を残して署名し直し、壊れた行は捨てる。",
+        "抑止の記録の鎖を作り直す(保守用。codiel の run からは呼ばない)。呼ぶ前に list_suppressions の breaks と unsignedRows を人に見せて確認を取る。元のファイルを suppressions.jsonl.bak-<時刻> に残し、読める行を元の順に署名し直し、壊れた行は捨てる。",
       inputSchema: repairSuppressionsInput
     },
     (args) =>

@@ -39461,8 +39461,9 @@ function readSuppressionLog(projectDir) {
   const file2 = path4.join(projectDir, SUPPRESSIONS_FILE);
   const out = {
     entries: [],
-    unsignedEntries: [],
+    rows: [],
     tampered: false,
+    breaks: [],
     unsigned: 0,
     head: CHAIN_SEED,
     danglingTail: false
@@ -39471,31 +39472,53 @@ function readSuppressionLog(projectDir) {
   const text = fs4.readFileSync(file2, "utf-8");
   out.danglingTail = text.length > 0 && !text.endsWith("\n");
   let head = CHAIN_SEED;
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    let raw;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const line = i + 1;
+    if (!raw.trim()) continue;
+    let obj;
     try {
-      raw = JSON.parse(line);
+      obj = JSON.parse(raw);
     } catch {
-      out.tampered = true;
+      obj = null;
+    }
+    if (obj === null || typeof obj !== "object" || Array.isArray(obj)) {
+      out.rows.push({ line, status: "broken", raw });
+      out.breaks.push(line);
       continue;
     }
-    if (typeof raw?.hash !== "string" || typeof raw.prev !== "string") {
+    const o = obj;
+    if (typeof o.hash !== "string" || typeof o.prev !== "string") {
       out.unsigned++;
-      const legacy = { kind: "suppress", ...raw };
-      if (isEntry(legacy)) out.unsignedEntries.push(legacy);
+      const legacy = { kind: "suppress", ...o };
+      out.rows.push({
+        line,
+        status: "unsigned",
+        entry: isEntry(legacy) ? legacy : null,
+        raw
+      });
       continue;
     }
-    const { hash: hash2, prev, ...entry } = raw;
+    const { hash: hash2, prev, ...entry } = o;
     if (!isEntry(entry) || prev !== head || entryHash(entry, prev) !== hash2) {
-      out.tampered = true;
+      out.breaks.push(line);
     }
     head = hash2;
-    if (isEntry(entry)) out.entries.push(entry);
+    if (isEntry(entry)) {
+      out.entries.push(entry);
+      out.rows.push({ line, status: "signed", entry });
+    } else {
+      out.rows.push({ line, status: "broken", raw });
+    }
   }
+  out.tampered = out.breaks.length > 0;
   out.head = head;
   if (out.tampered) {
-    log.warn("suppressions.jsonl \u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u3002\u6291\u6B62\u3092\u4F7F\u308F\u306A\u3044", { file: file2 });
+    log.warn("suppressions.jsonl \u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u3002\u6291\u6B62\u3092\u4F7F\u308F\u306A\u3044", {
+      file: file2,
+      breaks: out.breaks
+    });
   }
   if (out.unsigned > 0) {
     log.warn("suppressions.jsonl \u306E\u7F72\u540D\u306E\u7121\u3044\u884C\u3092\u4F7F\u308F\u306A\u3044", {
@@ -39514,9 +39537,41 @@ function chainLines(entries, head) {
     return line;
   });
 }
+var LOCK_STALE_MS = 1e4;
+var LOCK_WAIT_MS = 5e3;
+function withLock(projectDir, fn) {
+  fs4.mkdirSync(projectDir, { recursive: true });
+  const lock = path4.join(projectDir, `${SUPPRESSIONS_FILE}.lock`);
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  let fd;
+  while (fd === void 0) {
+    try {
+      fd = fs4.openSync(lock, "wx");
+    } catch (err) {
+      if (err.code !== "EEXIST") throw err;
+      try {
+        if (Date.now() - fs4.statSync(lock).mtimeMs > LOCK_STALE_MS) {
+          fs4.rmSync(lock, { force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`${lock} \u306E\u30ED\u30C3\u30AF\u3092\u53D6\u308C\u306A\u3044`);
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    fs4.closeSync(fd);
+    fs4.rmSync(lock, { force: true });
+  }
+}
 function appendEntries(projectDir, entries, current) {
   if (entries.length === 0) return;
-  fs4.mkdirSync(projectDir, { recursive: true });
   const lead = current.danglingTail ? "\n" : "";
   fs4.appendFileSync(
     path4.join(projectDir, SUPPRESSIONS_FILE),
@@ -39531,6 +39586,12 @@ function suppressibleRecords(records) {
   );
 }
 function appendSuppressions(projectDir, records, evaluationId) {
+  return withLock(
+    projectDir,
+    () => appendSuppressionsLocked(projectDir, records, evaluationId)
+  );
+}
+function appendSuppressionsLocked(projectDir, records, evaluationId) {
   const current = readSuppressionLog(projectDir);
   const active = new Set(
     listFromLog(current, false).filter((s) => s.evaluationId === evaluationId).map((s) => s.fingerprint)
@@ -39548,6 +39609,12 @@ function appendSuppressions(projectDir, records, evaluationId) {
   return { count: fresh.length, tampered: current.tampered };
 }
 function retireSuppressions(projectDir, target, reason) {
+  return withLock(
+    projectDir,
+    () => retireSuppressionsLocked(projectDir, target, reason)
+  );
+}
+function retireSuppressionsLocked(projectDir, target, reason) {
   const current = readSuppressionLog(projectDir);
   const active = listFromLog(current, false);
   const matches = (s) => target.evaluationId !== void 0 && s.evaluationId === target.evaluationId || target.fingerprint !== void 0 && s.fingerprint === target.fingerprint;
@@ -39592,29 +39659,43 @@ function listFromLog(log1, includeRetired) {
   }
   return includeRetired ? out : out.filter((s) => s.retiredAt === null);
 }
-function listSuppressions(projectDir, includeRetired) {
-  return listFromLog(readSuppressionLog(projectDir), includeRetired);
-}
 function repairSuppressions(projectDir, includeUnsigned) {
-  const current = readSuppressionLog(projectDir);
   const file2 = path4.join(projectDir, SUPPRESSIONS_FILE);
-  if (!fs4.existsSync(file2)) return { kept: 0, adopted: 0, dropped: 0 };
-  const adopted = includeUnsigned ? current.unsignedEntries : [];
-  const entries = [...adopted, ...current.entries];
-  const lines = fs4.readFileSync(file2, "utf-8").split("\n").filter((l) => l.trim() !== "").length;
-  const tmp = `${file2}.tmp`;
-  fs4.writeFileSync(
-    tmp,
-    entries.length > 0 ? `${chainLines(entries, CHAIN_SEED).join("\n")}
-` : "",
-    "utf-8"
-  );
-  fs4.renameSync(tmp, file2);
-  return {
-    kept: current.entries.length,
-    adopted: adopted.length,
-    dropped: lines - entries.length
-  };
+  if (!fs4.existsSync(file2)) {
+    return { kept: 0, adopted: 0, dropped: 0, breaks: [], backup: null };
+  }
+  return withLock(projectDir, () => {
+    const current = readSuppressionLog(projectDir);
+    const backup = `${file2}.bak-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}`;
+    fs4.copyFileSync(file2, backup);
+    const out = [];
+    let head = CHAIN_SEED;
+    let kept = 0;
+    let adopted = 0;
+    let dropped = 0;
+    for (const row of current.rows) {
+      if (row.status === "broken") {
+        dropped++;
+        continue;
+      }
+      if (row.status === "unsigned" && !(includeUnsigned && row.entry)) {
+        if (includeUnsigned) dropped++;
+        else out.push(row.raw);
+        continue;
+      }
+      const entry = row.entry;
+      const [line] = chainLines([entry], head);
+      head = JSON.parse(line).hash;
+      out.push(line);
+      if (row.status === "signed") kept++;
+      else adopted++;
+    }
+    const tmp = `${file2}.${process.pid}.tmp`;
+    fs4.writeFileSync(tmp, out.length > 0 ? `${out.join("\n")}
+` : "", "utf-8");
+    fs4.renameSync(tmp, file2);
+    return { kept, adopted, dropped, breaks: current.breaks, backup };
+  });
 }
 function readSuppressions(projectDir, overruled) {
   const log1 = readSuppressionLog(projectDir);
@@ -44819,19 +44900,22 @@ function storeOf(deps) {
 function handleListSuppressions(args, deps) {
   const store = storeOf(deps);
   if ("error" in store) return store;
-  const { tampered, unsigned } = readSuppressionLog(store.projectDir);
-  const suppressions = listSuppressions(
-    store.projectDir,
-    args.includeRetired ?? false
-  ).map((s) => {
-    const outcome = store.lookupOutcome(s.evaluationId);
-    const overruled = outcome !== void 0 && outcome.ruling !== "false-positive";
-    return {
-      ...s,
-      effective: !tampered && s.retiredAt === null && !overruled
-    };
-  });
-  return { suppressions, tampered, unsigned };
+  const log1 = readSuppressionLog(store.projectDir);
+  const { tampered, breaks } = log1;
+  const unsignedRows = log1.rows.flatMap(
+    (r) => r.status === "unsigned" ? [{ line: r.line, raw: r.raw }] : []
+  );
+  const suppressions = listFromLog(log1, args.includeRetired ?? false).map(
+    (s) => {
+      const outcome = store.lookupOutcome(s.evaluationId);
+      const overruled = outcome !== void 0 && outcome.ruling !== "false-positive";
+      return {
+        ...s,
+        effective: !tampered && s.retiredAt === null && !overruled
+      };
+    }
+  );
+  return { suppressions, tampered, breaks, unsignedRows };
 }
 function handleRetireSuppression(args, deps) {
   const { evaluationId, fingerprint, reason } = args;
@@ -44902,7 +44986,7 @@ function registerSuppressionTools(server, deps) {
   server.registerTool(
     "repair_suppressions",
     {
-      description: "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u3092\u4F5C\u308A\u76F4\u3059(\u4FDD\u5B88\u7528\u3002\u4EBA\u304C list_suppressions \u3067\u8A18\u9332\u3092\u78BA\u304B\u3081\u305F\u5F8C\u306B\u547C\u3076\u3002codiel \u306E run \u304B\u3089\u306F\u547C\u3070\u306A\u3044)\u3002\u8AAD\u3081\u308B\u884C\u3092\u6B8B\u3057\u3066\u7F72\u540D\u3057\u76F4\u3057\u3001\u58CA\u308C\u305F\u884C\u306F\u6368\u3066\u308B\u3002",
+      description: "\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u3092\u4F5C\u308A\u76F4\u3059(\u4FDD\u5B88\u7528\u3002codiel \u306E run \u304B\u3089\u306F\u547C\u3070\u306A\u3044)\u3002\u547C\u3076\u524D\u306B list_suppressions \u306E breaks \u3068 unsignedRows \u3092\u4EBA\u306B\u898B\u305B\u3066\u78BA\u8A8D\u3092\u53D6\u308B\u3002\u5143\u306E\u30D5\u30A1\u30A4\u30EB\u3092 suppressions.jsonl.bak-<\u6642\u523B> \u306B\u6B8B\u3057\u3001\u8AAD\u3081\u308B\u884C\u3092\u5143\u306E\u9806\u306B\u7F72\u540D\u3057\u76F4\u3057\u3001\u58CA\u308C\u305F\u884C\u306F\u6368\u3066\u308B\u3002",
       inputSchema: repairSuppressionsInput
     },
     (args) => wrap(

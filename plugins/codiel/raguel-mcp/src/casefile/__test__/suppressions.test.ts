@@ -172,10 +172,11 @@ describe("記録の管理(#393 のレビュー)", () => {
     expect(lines).toHaveLength(3)
     // 断片は壊れた行なので鎖は切れたまま。作り直せば 2 件が戻る
     expect(readSuppressions(dir, () => false).tampered).toBe(true)
-    expect(repairSuppressions(dir, false)).toEqual({
+    expect(repairSuppressions(dir, false)).toMatchObject({
       kept: 2,
       adopted: 0,
-      dropped: 1
+      dropped: 1,
+      breaks: [2]
     })
     expect(readSuppressions(dir, () => false).fingerprints).toEqual(
       new Set(["a/b-fp", "c/d-fp"])
@@ -239,6 +240,63 @@ describe("記録の管理(#393 のレビュー)", () => {
       fingerprints: new Set(["a/b-fp"]),
       tampered: false
     })
+  })
+})
+
+describe("作り直し(#393 の再レビュー)", () => {
+  const file = (dir: string) => path.join(dir, "suppressions.jsonl")
+
+  it("元のファイルを残し、切れた行の行番号を返す", () => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    const before = fs.readFileSync(file(dir), "utf-8")
+    fs.writeFileSync(file(dir), before.replace("a/b-fp", "EVIL"))
+    const r = repairSuppressions(dir, false)
+    expect(r.breaks).toEqual([1])
+    expect(fs.readFileSync(r.backup as string, "utf-8")).toBe(
+      before.replace("a/b-fp", "EVIL")
+    )
+  })
+
+  it("includeUnsigned が偽なら署名の無い行を消さず残し、真なら元の位置で取り込む", () => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    fs.appendFileSync(
+      file(dir),
+      `${JSON.stringify({ fingerprint: "a/b-fp", ruling: "false-positive", ruleId: "a/b", evaluationId: "ev-0", at: "t" })}\n`
+    )
+    retireSuppressions(dir, { fingerprint: "a/b-fp" }, "x")
+    repairSuppressions(dir, false)
+    expect(readSuppressionLog(dir).unsigned).toBe(1)
+    repairSuppressions(dir, true)
+    // 署名の無い行は取り消しの行より前にあったので、取り消しの対象になる
+    expect(readSuppressions(dir, () => false)).toEqual({
+      fingerprints: new Set(),
+      tampered: false,
+      unsigned: 0
+    })
+  })
+
+  it("JSON として読めるがオブジェクトでない行は壊れた行として扱う", () => {
+    const dir = tmp()
+    fs.writeFileSync(file(dir), "[]\n5\n")
+    expect(readSuppressionLog(dir)).toMatchObject({
+      tampered: true,
+      unsigned: 0,
+      breaks: [1, 2]
+    })
+  })
+
+  it("ロックが残っていても、古ければ外して書ける", () => {
+    const dir = tmp()
+    const lock = `${file(dir)}.lock`
+    fs.writeFileSync(lock, "")
+    const old = new Date(Date.now() - 60_000)
+    fs.utimesSync(lock, old, old)
+    expect(
+      appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1").count
+    ).toBe(1)
+    expect(fs.existsSync(lock)).toBe(false)
   })
 })
 

@@ -53,14 +53,27 @@ function entryHash(entry: SuppressionEntry, prev: string): string {
   return sha256Hex(["raguel-suppress-v1", prev, ...fields].join("|"))
 }
 
+/** 記録の 1 行。line は 1 始まりの行番号 */
+export type SuppressionRow =
+  | { line: number; status: "signed"; entry: SuppressionEntry }
+  | {
+      line: number
+      status: "unsigned"
+      entry: SuppressionEntry | null
+      raw: string
+    }
+  | { line: number; status: "broken"; raw: string }
+
 /** 抑止の記録を読み、鎖を確かめた結果 */
 export interface SuppressionLog {
   /** 署名の付いた、形の正しい行。鎖が切れていても読める行はすべて入れる */
   entries: SuppressionEntry[]
-  /** 署名の無い、形の正しい抑止の行(鎖の形になる前の記録や手で足した行)。使わない */
-  unsignedEntries: SuppressionEntry[]
+  /** ファイルの全行(空行を除く)を順に */
+  rows: SuppressionRow[]
   /** 鎖が途中で切れている(行の書き換え・削除・差し込み・壊れた行)。切れていたら抑止を使わない */
   tampered: boolean
+  /** 鎖が切れた行(prev か hash が合わない行と、壊れた行)の行番号 */
+  breaks: number[]
   /** 署名の無い行の数 */
   unsigned: number
   /** 次に足す行の prev */
@@ -92,8 +105,9 @@ export function readSuppressionLog(projectDir: string): SuppressionLog {
   const file = path.join(projectDir, SUPPRESSIONS_FILE)
   const out: SuppressionLog = {
     entries: [],
-    unsignedEntries: [],
+    rows: [],
     tampered: false,
+    breaks: [],
     unsigned: 0,
     head: CHAIN_SEED,
     danglingTail: false
@@ -102,32 +116,54 @@ export function readSuppressionLog(projectDir: string): SuppressionLog {
   const text = fs.readFileSync(file, "utf-8")
   out.danglingTail = text.length > 0 && !text.endsWith("\n")
   let head = CHAIN_SEED
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue
-    let raw: Partial<ChainedEntry> | null
+  const lines = text.split("\n")
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? ""
+    const line = i + 1
+    if (!raw.trim()) continue
+    let obj: unknown
     try {
-      raw = JSON.parse(line) as Partial<ChainedEntry> | null
+      obj = JSON.parse(raw)
     } catch {
-      out.tampered = true
+      obj = null
+    }
+    if (obj === null || typeof obj !== "object" || Array.isArray(obj)) {
+      out.rows.push({ line, status: "broken", raw })
+      out.breaks.push(line)
       continue
     }
-    if (typeof raw?.hash !== "string" || typeof raw.prev !== "string") {
+    const o = obj as Partial<ChainedEntry>
+    if (typeof o.hash !== "string" || typeof o.prev !== "string") {
       out.unsigned++
-      // 鎖の形になる前の行(kind を持たない)も、抑止の行として読む
-      const legacy = { kind: "suppress", ...raw } as Partial<SuppressionEntry>
-      if (isEntry(legacy)) out.unsignedEntries.push(legacy)
+      // 鎖の形になる前の行(kind を持たない)は、抑止の行として読む
+      const legacy = { kind: "suppress", ...o } as Partial<SuppressionEntry>
+      out.rows.push({
+        line,
+        status: "unsigned",
+        entry: isEntry(legacy) ? legacy : null,
+        raw
+      })
       continue
     }
-    const { hash, prev, ...entry } = raw as ChainedEntry
+    const { hash, prev, ...entry } = o as ChainedEntry
     if (!isEntry(entry) || prev !== head || entryHash(entry, prev) !== hash) {
-      out.tampered = true
+      out.breaks.push(line)
     }
     head = hash
-    if (isEntry(entry)) out.entries.push(entry)
+    if (isEntry(entry)) {
+      out.entries.push(entry)
+      out.rows.push({ line, status: "signed", entry })
+    } else {
+      out.rows.push({ line, status: "broken", raw })
+    }
   }
+  out.tampered = out.breaks.length > 0
   out.head = head
   if (out.tampered) {
-    log.warn("suppressions.jsonl の鎖が切れている。抑止を使わない", { file })
+    log.warn("suppressions.jsonl の鎖が切れている。抑止を使わない", {
+      file,
+      breaks: out.breaks
+    })
   }
   if (out.unsigned > 0) {
     log.warn("suppressions.jsonl の署名の無い行を使わない", {
@@ -151,13 +187,52 @@ function chainLines(
   })
 }
 
+const LOCK_STALE_MS = 10_000
+const LOCK_WAIT_MS = 5_000
+
+/**
+ * 記録の読み書きを、プロセスをまたいだ排他で行う(並行するサブの MCP サーバーが同じ置き場に書くため)。
+ * 10 秒より古いロックは、落ちたプロセスの残りとして外す
+ */
+function withLock<T>(projectDir: string, fn: () => T): T {
+  fs.mkdirSync(projectDir, { recursive: true })
+  const lock = path.join(projectDir, `${SUPPRESSIONS_FILE}.lock`)
+  const deadline = Date.now() + LOCK_WAIT_MS
+  let fd: number | undefined
+  while (fd === undefined) {
+    try {
+      fd = fs.openSync(lock, "wx")
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) {
+          fs.rmSync(lock, { force: true })
+          continue
+        }
+      } catch {
+        continue
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`${lock} のロックを取れない`)
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+    }
+  }
+  try {
+    return fn()
+  } finally {
+    fs.closeSync(fd)
+    fs.rmSync(lock, { force: true })
+  }
+}
+
+/** ロックの中で呼ぶ。current はロックの中で読んだ記録 */
 function appendEntries(
   projectDir: string,
   entries: readonly SuppressionEntry[],
   current: SuppressionLog
 ): void {
   if (entries.length === 0) return
-  fs.mkdirSync(projectDir, { recursive: true })
   // 改行で終わっていない断片の後ろに続けると、断片と新しい行が 1 行に繋がるので改行を挟む
   const lead = current.danglingTail ? "\n" : ""
   fs.appendFileSync(
@@ -201,6 +276,16 @@ export function appendSuppressions(
   records: readonly AskFindingRecord[],
   evaluationId: string
 ): WriteResult {
+  return withLock(projectDir, () =>
+    appendSuppressionsLocked(projectDir, records, evaluationId)
+  )
+}
+
+function appendSuppressionsLocked(
+  projectDir: string,
+  records: readonly AskFindingRecord[],
+  evaluationId: string
+): WriteResult {
   const current = readSuppressionLog(projectDir)
   const active = new Set(
     listFromLog(current, false)
@@ -227,6 +312,16 @@ export function appendSuppressions(
  * stillSuppressed は、取り消した指紋のうち、別の評価の裁定で抑止が残るもの
  */
 export function retireSuppressions(
+  projectDir: string,
+  target: { evaluationId?: string; fingerprint?: string },
+  reason: string
+): WriteResult & { stillSuppressed: string[] } {
+  return withLock(projectDir, () =>
+    retireSuppressionsLocked(projectDir, target, reason)
+  )
+}
+
+function retireSuppressionsLocked(
   projectDir: string,
   target: { evaluationId?: string; fingerprint?: string },
   reason: string
@@ -266,7 +361,7 @@ export interface SuppressionListing {
   retiredAt: string | null
 }
 
-function listFromLog(
+export function listFromLog(
   log1: Pick<SuppressionLog, "entries">,
   includeRetired: boolean
 ): SuppressionListing[] {
@@ -302,37 +397,61 @@ export function listSuppressions(
   return listFromLog(readSuppressionLog(projectDir), includeRetired)
 }
 
+export interface RepairResult {
+  kept: number
+  adopted: number
+  dropped: number
+  /** 作り直す前に鎖が切れていた行の行番号 */
+  breaks: number[]
+  /** 作り直す前のファイルを残したパス */
+  backup: string | null
+}
+
 /**
- * 鎖を作り直す(保守用。人が記録を確かめた後に呼ぶ)。読める署名付きの行を順に残して署名し直す。
- * includeUnsigned が真なら、署名の無い抑止の行も取り込む(鎖の形になる前の記録の移行)。
+ * 鎖を作り直す(保守用。人が list_suppressions で記録を確かめた後に呼ぶ)。
+ * 元のファイルを suppressions.jsonl.bak-<時刻> に残し、読める署名付きの行を元の順に署名し直す。
+ * includeUnsigned が真なら、署名の無い抑止の行も元の位置で取り込む。偽なら署名の無い行はそのまま残す。
  * 壊れた行は捨てる
  */
 export function repairSuppressions(
   projectDir: string,
   includeUnsigned: boolean
-): { kept: number; adopted: number; dropped: number } {
-  const current = readSuppressionLog(projectDir)
+): RepairResult {
   const file = path.join(projectDir, SUPPRESSIONS_FILE)
-  if (!fs.existsSync(file)) return { kept: 0, adopted: 0, dropped: 0 }
-  const adopted = includeUnsigned ? current.unsignedEntries : []
-  // 署名の無い行は、鎖の形になる前の記録として先頭に置く
-  const entries = [...adopted, ...current.entries]
-  const lines = fs
-    .readFileSync(file, "utf-8")
-    .split("\n")
-    .filter((l) => l.trim() !== "").length
-  const tmp = `${file}.tmp`
-  fs.writeFileSync(
-    tmp,
-    entries.length > 0 ? `${chainLines(entries, CHAIN_SEED).join("\n")}\n` : "",
-    "utf-8"
-  )
-  fs.renameSync(tmp, file)
-  return {
-    kept: current.entries.length,
-    adopted: adopted.length,
-    dropped: lines - entries.length
+  if (!fs.existsSync(file)) {
+    return { kept: 0, adopted: 0, dropped: 0, breaks: [], backup: null }
   }
+  return withLock(projectDir, () => {
+    const current = readSuppressionLog(projectDir)
+    const backup = `${file}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`
+    fs.copyFileSync(file, backup)
+    const out: string[] = []
+    let head = CHAIN_SEED
+    let kept = 0
+    let adopted = 0
+    let dropped = 0
+    for (const row of current.rows) {
+      if (row.status === "broken") {
+        dropped++
+        continue
+      }
+      if (row.status === "unsigned" && !(includeUnsigned && row.entry)) {
+        if (includeUnsigned) dropped++
+        else out.push(row.raw)
+        continue
+      }
+      const entry = row.entry as SuppressionEntry
+      const [line] = chainLines([entry], head)
+      head = JSON.parse(line as string).hash
+      out.push(line as string)
+      if (row.status === "signed") kept++
+      else adopted++
+    }
+    const tmp = `${file}.${process.pid}.tmp`
+    fs.writeFileSync(tmp, out.length > 0 ? `${out.join("\n")}\n` : "", "utf-8")
+    fs.renameSync(tmp, file)
+    return { kept, adopted, dropped, breaks: current.breaks, backup }
+  })
 }
 
 /**

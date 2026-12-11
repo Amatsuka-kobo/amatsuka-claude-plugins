@@ -85,9 +85,9 @@ codiel-state pass-gate ── 索引・verdict.json・裁定の記録・HEAD を
 | `list_rules` | `kind?` | 有効なルール・設定できるパラメータ・プロバイダーの解決結果・設定の出所 |
 | `list_precedents` | `outcome?`, `phase?`, `includeRetired?` | 判例の一覧(保守用) |
 | `retire_precedent` | `id`, `reason` | 判例の退役(保守用) |
-| `list_suppressions` | `includeRetired?` | 誤検知の抑止の一覧(保守用)。行ごとの `effective` と、鎖の `tampered`・署名の無い行の数 `unsigned` を返す |
+| `list_suppressions` | `includeRetired?` | 誤検知の抑止の一覧(保守用)。行ごとの `effective` と、鎖の `tampered`・切れた行の行番号 `breaks`・署名の無い行 `unsignedRows` を返す |
 | `retire_suppression` | `evaluationId?` か `fingerprint?`, `reason` | 誤検知の抑止の取り消し(保守用)。別の評価の裁定で残る指紋を `stillSuppressed` に返す |
-| `repair_suppressions` | `includeUnsigned` | 抑止の記録の鎖の作り直し(保守用)。読める行を残して署名し直し、壊れた行を捨てる |
+| `repair_suppressions` | `includeUnsigned` | 抑止の記録の鎖の作り直し(保守用)。元のファイルを `suppressions.jsonl.bak-<時刻>` に残し、読める行を元の順に署名し直し、壊れた行を捨てる |
 
 入力はすべて厳格なスキーマ(`z.strictObject`)で、旧入力の `diff`・`files`・`plan`・`steps`・`constraints`・`design`・`requirements` は未知のキーとして isError になる。要約を渡せば PROCEED を取れる抜け道を残さないためである。入力の誤りは判定を返さず、ケースファイルにも索引にも書かない。内部エラーは一意の evaluationId を発行し、ASK・degraded で索引に書く。
 
@@ -124,7 +124,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 `list_precedents` と `retire_precedent` は、人か、人に頼まれたオーケストレーターが使う。codiel の run は呼ばない。退役は判例のファイルを消さず、索引に `retiredAt` と `retireReason` を書く。退役した判例は検索に出ない。退役できるのはプロジェクトの判例だけで、内蔵のシード判例は `precedent.seedCatalog: false` でまとめて外す。
 
-`list_suppressions`・`retire_suppression`・`repair_suppressions` も同じく保守用で、codiel の run は呼ばない。`repair_suppressions` は、人が `list_suppressions` で記録を確かめた後に呼ぶ。`includeUnsigned: true` は、署名の無い行(鎖の形になる前の記録や手で足した行)を取り込むので、行の出どころを確かめてから使う。
+`list_suppressions`・`retire_suppression`・`repair_suppressions` も同じく保守用で、codiel の run は呼ばない。`repair_suppressions` は、人が `list_suppressions` で記録を確かめた後に呼ぶ。呼ぶ前に、`list_suppressions` の `breaks` と `unsignedRows` を人に見せて確認を取る。作り直しは書き換えた行も署名し直すので、確かめずに呼ぶと改竄を正当な行として確定させる。`includeUnsigned: false` では署名の無い行を消さずに残す。抑止の記録の読み書きは `suppressions.jsonl.lock` で排他し、並行するサブの追記と作り直しが重なっても行を失わない。鎖が切れたときに出す `casefile/suppressions-tampered` は info で、判定は変えない。抑止が使われなくなる分、裁定の前の ASK や STOP がそのまま出るためである。
 
 ## 5. ルール層
 
