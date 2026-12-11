@@ -57,6 +57,21 @@ describe("testDeletionRule の skip 化", () => {
     expect(findings[0].evidence?.line).toBe(6)
   })
 
+  it.each([
+    ["src/lib.ts", "const r = xit(5)"],
+    ["src/lib.ts", "xdescribe('x')"],
+    ["pkg/store/store.go", '\tt.Skip("flaky")'],
+    ["test-utils.ts", "const r = xit(5)"]
+  ])("テストファイルでない %s の %s は出さない", (path, line) => {
+    expect(check(fileDiff(path, [line]))).toEqual([])
+  })
+
+  it("テストファイルへの it.skip( の追加は出す", () => {
+    expect(
+      check(fileDiff("src/foo.test.ts", ["  it.skip('a', () => {})"]))
+    ).toHaveLength(1)
+  })
+
   it("通常の追加行では出さない", () => {
     expect(
       check(fileDiff("src/foo.test.ts", ["it('works', () => {})"]))

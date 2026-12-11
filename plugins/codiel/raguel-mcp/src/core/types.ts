@@ -141,6 +141,14 @@ export interface Artifact {
   }
 }
 
+/** ask 以上の所見 1 件の記録。origin は Jev の前のルール層(rule)か、Jev が作った所見(judge)か */
+export interface AskFindingRecord {
+  ruleId: string
+  /** core/fingerprint.ts の findingFingerprint */
+  fingerprint: string
+  origin: "rule" | "judge"
+}
+
 /** 同じ run・同じフェーズの過去の attempt(common/resubmission-loop の比較の相手の候補) */
 export interface PriorAttempt {
   attempt: number
@@ -150,6 +158,11 @@ export interface PriorAttempt {
   hasRuling: boolean
   /** その attempt のルール層の ask 以上の所見の ruleId */
   askRuleIds: string[]
+  /**
+   * その attempt の ask 以上の所見の記録(core/fingerprint.ts)。common/resubmission-loop
+   * 自身を除く。記録していない古い attempt は null で、askRuleIds で比べる
+   */
+  askFindings: AskFindingRecord[] | null
   /** submission-digest.json。読めなければ null */
   digest: Digest | null
 }
