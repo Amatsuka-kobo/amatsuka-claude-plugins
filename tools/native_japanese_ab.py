@@ -415,6 +415,19 @@ def load(out, label, meta):
 METRICS = ("skill", "touten", "share", "ratio", "mixed", "per10k", "per100", "in_range")
 
 
+RULE = re.compile(r"^---[ \t]*\r?$", re.M)
+
+
+def before_rule(text):
+    """最後の区切り線より後が依頼者への短い一言(全体の3割以下かつ300字以下)なら、区切り線から後を落とす。"""
+    rules = list(RULE.finditer(text))
+    if not rules:
+        return text
+    tail = len(re.sub(r"\s", "", text[rules[-1].end():]))
+    whole = len(re.sub(r"\s", "", text))
+    return text[: rules[-1].start()] if tail and tail <= 300 and tail <= 0.3 * whole else text
+
+
 def measure(target, texts, skills, by_id):
     """目安の 1 行の値と、表に出す文字列を返す。分母が 0 のときは (None, "測れない") を返す。"""
     kind = target["metric"]
@@ -422,6 +435,8 @@ def measure(target, texts, skills, by_id):
     if kind == "skill":
         return (100 * skills / len(texts), f"{skills}/{len(texts)}") if texts else none
     mine = targets_of(target, texts)
+    if target.get("before_rule"):
+        mine = [(k, before_rule(t)) for k, t in mine]
     if kind == "touten":
         body = "".join(prose(t) for _, t in mine)
         chars = len(re.sub(r"\s", "", body))
@@ -670,6 +685,14 @@ def self_check():
     assert measure({"metric": "ratio", "patterns": ["h", "ra"]}, doc, 0, by_id) == (25, "25.0%")
     assert measure({"metric": "mixed", "patterns": ["ra", "h"]}, doc, 0, by_id) == (100, "1 本(1 本)")
     assert measure({"metric": "mixed", "patterns": ["ra", "h"], "limit": 25}, doc, 0, by_id)[0] == 0
+    body = "見れるし、食べれるし、出れる。" * 3
+    ruled = [(a, body + "\n\n---\n\nこの設定は、後で見てください。")]
+    assert before_rule(body) == body and before_rule(body + "\n---\n") == body + "\n---\n"
+    assert before_rule("---\ntitle: x\n---\n" + body) == "---\ntitle: x\n---\n" + body
+    assert before_rule("a\n---\n" + body + "\n---\n短い一言。") == "a\n---\n" + body + "\n"
+    assert before_rule(body + "\r\n---\r\n短い一言。") == body + "\r\n"
+    assert measure({"metric": "mixed", "patterns": ["ra", "h"], "limit": 5}, ruled, 0, by_id)[0] == 100
+    assert measure({"metric": "mixed", "patterns": ["ra", "h"], "limit": 5, "before_rule": True}, ruled, 0, by_id)[0] == 0
     assert measure({"metric": "per100", "patterns": ["ra"]}, doc, 0, by_id) == (300, "3 件(1 本)")
     assert measure({"metric": "in_range", "patterns": ["ra"], "min": 3}, doc, 0, by_id)[0] == 100
     assert measure({"metric": "in_range", "patterns": ["ra"], "min": 1, "max": 2}, doc, 0, by_id)[0] == 0
