@@ -87,7 +87,8 @@ function normalizeLine(line: string): string {
 /**
  * 集約の前の所見に、行の全文から作った指紋を付ける。行番号を持ち、鍵を持たない所見は、
  * 抜粋(300 文字で切る)ではなく行の全文を同一性に使う。同じ指紋が重なるときは、出現の順に
- * 番号を付けて区別する(1 つ目は番号を付けず、前の作り方の指紋と同じ形を保つ)
+ * 番号を付けて区別する(1 つ目は番号を付けない。短い行の所見では、前の作り方の指紋と同じ値になる)。
+ * contentLines には伏せ字を当てた行を渡す
  */
 export function attachFingerprints(
   findings: readonly Finding[],

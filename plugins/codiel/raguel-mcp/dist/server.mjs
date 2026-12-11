@@ -39484,7 +39484,8 @@ function applySuppressions(findings, suppressed) {
     if (f.severity === "info" || NEVER_SUPPRESSED.has(f.ruleId)) return f;
     const fps = findingFingerprints(f);
     if ((f.evidence?.lines?.length ?? 1) > fps.length) return f;
-    const legacy = fps.length === 1 ? legacyFingerprints(f) : [];
+    const excerpt = f.evidence?.excerpt ?? "";
+    const legacy = fps.length === 1 && (f.evidence?.lines?.length ?? 1) <= 1 && excerpt.length < MAX_EXCERPT_LENGTH ? legacyFingerprints(f) : [];
     const matched = fps.every((fp) => suppressed.has(fp)) || legacy.length === 1 && suppressed.has(legacy[0]);
     if (!matched) return f;
     count++;
@@ -42975,6 +42976,7 @@ function remapLine(finding, lineMap) {
   if (original === void 0) return finding;
   return { ...finding, evidence: { ...finding.evidence, line: original + 1 } };
 }
+var MAX_AGGREGATED_FINGERPRINTS = 200;
 function aggregateFindings(findings) {
   const groups = /* @__PURE__ */ new Map();
   for (const f of findings) {
@@ -42989,7 +42991,7 @@ function aggregateFindings(findings) {
     if (group.length === 1) return first;
     const excerpts = group.map((f) => f.evidence?.excerpt).filter((e) => e !== void 0).slice(0, MAX_AGGREGATED_EXCERPTS);
     const lines = group.map((f) => f.evidence?.line).filter((l) => l !== void 0);
-    const fingerprints = group.flatMap((f) => f.evidence?.fingerprints ?? []);
+    const fingerprints = group.flatMap((f) => f.evidence?.fingerprints ?? []).slice(0, MAX_AGGREGATED_FINGERPRINTS);
     return {
       ...first,
       message: `${first.message}(\u540C\u3058\u30EB\u30FC\u30EB\u3068\u30D5\u30A1\u30A4\u30EB\u3067 ${group.length} \u4EF6\u3002\u629C\u7C8B\u306F\u6700\u521D\u306E ${excerpts.length} \u304B\u6240)`,
@@ -42997,7 +42999,7 @@ function aggregateFindings(findings) {
         ...first.evidence,
         ...excerpts.length > 0 ? { excerpt: excerpts.join("\n\u2026\n") } : {},
         ...lines.length > 0 ? { lines } : {},
-        ...fingerprints.length === group.length ? { fingerprints } : {}
+        ...fingerprints.length > 0 ? { fingerprints } : {}
       }
     };
   });
@@ -43042,7 +43044,7 @@ function runRules(artifact, ctx) {
   }
   return capFindings(
     aggregateFindings(
-      attachFingerprints(findings, artifact.content.split("\n"))
+      attachFingerprints(findings, maskSecrets(artifact.content).split("\n"))
     )
   );
 }
@@ -43798,10 +43800,10 @@ function testResultsFindings(artifact, ctx) {
     content: text,
     headingLines: []
   };
-  return [
-    ...secretsRule.check(view, ctx),
-    ...injectionMarkerRule.check(view, ctx)
-  ].map(({ evidence, ...f }) => {
+  return attachFingerprints(
+    [...secretsRule.check(view, ctx), ...injectionMarkerRule.check(view, ctx)],
+    maskSecrets(text).split("\n")
+  ).map(({ evidence, ...f }) => {
     const { line, location, ...rest } = evidence ?? {};
     return {
       ...f,

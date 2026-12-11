@@ -153,7 +153,7 @@ export interface Artifact {
 /** ask 以上の所見 1 件の記録。origin は Jev の前のルール層(rule)か、Jev が作った所見(judge)か */
 export interface AskFindingRecord {
   ruleId: string
-  /** core/fingerprint.ts の findingFingerprint */
+  /** core/fingerprint.ts の指紋(伏せ字を当てた行の全文か、鍵か、抜粋から作る) */
   fingerprint: string
   origin: "rule" | "judge"
   /**

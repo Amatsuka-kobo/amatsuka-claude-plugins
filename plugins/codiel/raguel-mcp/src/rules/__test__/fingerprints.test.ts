@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { applySuppressions } from "../../casefile/suppressions.js"
 import { askFingerprints } from "../../core/fingerprint.js"
 import type { Finding } from "../../core/types.js"
 import { fileDiff } from "../code/__test__/helpers/diff.js"
@@ -56,5 +57,39 @@ describe("所見の指紋は、集約の窓と抜粋の切り詰めに左右さ�
     const prior = fingerprintsOf(["eval(a)"])
     const current = fingerprintsOf(["const x = 1", "const y = 2", "eval(a)"])
     expect(missing(prior, current)).toEqual([])
+  })
+})
+
+describe("指紋に秘密の値が入らない・抑止の件数(#390 のレビュー)", () => {
+  function secretsFingerprints(password: string): string[] {
+    const findings = runRules(
+      makeArtifact({
+        content: fileDiff("src/db.ts", [
+          `const u = "postgres://admin:${password}@db.internal/x"`
+        ])
+      }),
+      makeCtx()
+    ).filter((f: Finding) => f.ruleId === "common/secrets")
+    return askFingerprints(findings)
+  }
+
+  it("同じ長さの別のパスワードで指紋が同じになる(値ではなく伏せ字から作る)", () => {
+    const a = secretsFingerprints("abc123")
+    expect(a.length).toBeGreaterThan(0)
+    expect(secretsFingerprints("xyz789")).toEqual(a)
+  })
+
+  it("1 か所で抑止した違反は、同じ行が 2 か所に増えると下がらない", () => {
+    const one = runRules(
+      makeArtifact({ content: fileDiff("src/a.ts", ["eval(a)"]) }),
+      makeCtx()
+    ).filter((f: Finding) => f.ruleId === "code/unsafe-exec")
+    const two = runRules(
+      makeArtifact({ content: fileDiff("src/a.ts", ["eval(a)", "eval(a)"]) }),
+      makeCtx()
+    ).filter((f: Finding) => f.ruleId === "code/unsafe-exec")
+    const suppressed = new Set(askFingerprints(one))
+    expect(applySuppressions(one, suppressed).count).toBe(1)
+    expect(applySuppressions(two, suppressed).count).toBe(0)
   })
 })

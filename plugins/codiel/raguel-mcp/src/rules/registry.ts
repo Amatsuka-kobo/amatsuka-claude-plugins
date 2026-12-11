@@ -35,7 +35,7 @@ import { unsafeExecRule } from "./code/unsafeExec.js"
 import { injectionMarkerRule } from "./common/injectionMarker.js"
 import { maxSizeRule } from "./common/maxSize.js"
 import { resubmissionLoopRule } from "./common/resubmissionLoop.js"
-import { secretsRule } from "./common/secrets.js"
+import { maskSecrets, secretsRule } from "./common/secrets.js"
 import { noAlternativesRule } from "./decision/noAlternatives.js"
 import { noRollbackRule } from "./decision/noRollback.js"
 import { irreversibleOpsRule } from "./plan/irreversibleOps.js"
@@ -223,6 +223,9 @@ function remapLine(finding: Finding, lineMap: number[] | null): Finding {
   return { ...finding, evidence: { ...finding.evidence, line: original + 1 } }
 }
 
+/** 集約した所見 1 件が持つ指紋の上限(01-rules.json と抑止の記録が膨らまないようにする) */
+const MAX_AGGREGATED_FINGERPRINTS = 200
+
 /**
  * ルールとファイル(と severity)の組ごとに 1 件へ集約する。抜粋は最初の 3 か所だけを残す。
  * 行番号は evidence.lines に全件を残す。Jev の文脈判定が、まとめた候補のすべてを問えるようにするためである
@@ -246,7 +249,10 @@ export function aggregateFindings(findings: Finding[]): Finding[] {
     const lines = group
       .map((f) => f.evidence?.line)
       .filter((l): l is number => l !== undefined)
-    const fingerprints = group.flatMap((f) => f.evidence?.fingerprints ?? [])
+    // 指紋は上限まで持つ。上限を超えた所見は件数が指紋の数を超え、抑止の対象にならない
+    const fingerprints = group
+      .flatMap((f) => f.evidence?.fingerprints ?? [])
+      .slice(0, MAX_AGGREGATED_FINGERPRINTS)
     return {
       ...first,
       message: `${first.message}(同じルールとファイルで ${group.length} 件。抜粋は最初の ${excerpts.length} か所)`,
@@ -254,7 +260,7 @@ export function aggregateFindings(findings: Finding[]): Finding[] {
         ...first.evidence,
         ...(excerpts.length > 0 ? { excerpt: excerpts.join("\n…\n") } : {}),
         ...(lines.length > 0 ? { lines } : {}),
-        ...(fingerprints.length === group.length ? { fingerprints } : {})
+        ...(fingerprints.length > 0 ? { fingerprints } : {})
       }
     }
   })
@@ -312,10 +318,11 @@ export function runRules(artifact: Artifact, ctx: RuleContext): Finding[] {
     }
   }
 
-  // 集約の前に、所見ごとに行の全文から指紋を付ける(集約した所見の抜粋は先頭の数か所だけのため)
+  // 集約の前に、所見ごとに行の全文から指紋を付ける(集約した所見の抜粋は先頭の数か所だけのため)。
+  // 行には伏せ字を当ててから使う。短い秘密の値を指紋から総当たりで割り出させないためである
   return capFindings(
     aggregateFindings(
-      attachFingerprints(findings, artifact.content.split("\n"))
+      attachFingerprints(findings, maskSecrets(artifact.content).split("\n"))
     )
   )
 }
