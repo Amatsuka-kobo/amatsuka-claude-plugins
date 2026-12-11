@@ -138,6 +138,8 @@ describe("secretsRule ダミーは値の全体がプレースホルダのとき�
     'password = "1234567890123456789"',
     'password = "your-api-key-here-please"',
     "postgres://u:p@localhost@evil.io/x",
+    "postgres://u:p@localhost\\@evil.io/x",
+    "postgres://u:p@localhost,evil.io/x",
     "postgres://u:p@localhost.evil.io",
     "postgres://u:p@127.0.0.1.evil.io/x",
     'password = "user-token-1-user-token-1"',

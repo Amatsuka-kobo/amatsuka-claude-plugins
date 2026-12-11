@@ -41186,14 +41186,24 @@ function isHighEntropyPart(part) {
     return false;
   return shannonEntropy(part) > ENTROPY_THRESHOLD;
 }
-function isDummy(name, value, line, end) {
+function sameHostname(line, start, end, host) {
+  const url2 = line.slice(start, end) + (/^[^\s'"]*/.exec(line.slice(end))?.[0] ?? "");
+  try {
+    return new URL(url2).hostname.toLowerCase() === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+function isDummy(name, value, line, start, end) {
   if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value);
   if (name === "url-credentials") {
-    const authority = /^[^\s/?#'"]*/.exec(line.slice(end))?.[0] ?? "";
-    const host = /^(\[[^\]]*\]|[^:]*)(?::\d*)?$/.exec(
-      authority.slice(authority.lastIndexOf("@") + 1)
+    const rest = line.slice(end);
+    const host = /^(\[[^\]]*\]|[^\s/\\?#'",@:]*)(?::\d+)?(?=$|[\s/?#'"])/.exec(
+      rest
     )?.[1] ?? "";
-    return DUMMY_HOST_RE.test(host) || isPlaceholder(value);
+    if (DUMMY_HOST_RE.test(host) && sameHostname(line, start, end, host))
+      return true;
+    return isPlaceholder(value);
   }
   return isPlaceholder(value);
 }
@@ -41225,7 +41235,7 @@ function findSecretTokens(line, valueOnly = false) {
         name,
         start: m.index,
         end,
-        dummy: isDummy(name, m.groups?.v ?? m[0], line, end)
+        dummy: isDummy(name, m.groups?.v ?? m[0], line, m.index, end)
       });
     }
   }

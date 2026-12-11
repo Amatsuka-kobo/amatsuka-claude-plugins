@@ -153,16 +153,40 @@ interface SecretToken {
   dummy: boolean
 }
 
-function isDummy(name: string, value: string, line: string, end: number) {
+/** `new URL()` の解釈と、正規表現で切り出したホストが一致するか。解釈に失敗したら一致しない */
+function sameHostname(
+  line: string,
+  start: number,
+  end: number,
+  host: string
+): boolean {
+  const url =
+    line.slice(start, end) + (/^[^\s'"]*/.exec(line.slice(end))?.[0] ?? "")
+  try {
+    return new URL(url).hostname.toLowerCase() === host.toLowerCase()
+  } catch {
+    return false
+  }
+}
+
+function isDummy(
+  name: string,
+  value: string,
+  line: string,
+  start: number,
+  end: number
+) {
   if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value)
   if (name === "url-credentials") {
-    // 宛先は、最後の `@` より後ろから、ポートの前までを、ホストの終わりまで切り出す
-    const authority = /^[^\s/?#'"]*/.exec(line.slice(end))?.[0] ?? ""
+    // 宛先が、ダミーのホストと任意のポートだけでできているときに限る。`@`・`\`・`,` などが続けばダミーにしない
+    const rest = line.slice(end)
     const host =
-      /^(\[[^\]]*\]|[^:]*)(?::\d*)?$/.exec(
-        authority.slice(authority.lastIndexOf("@") + 1)
+      /^(\[[^\]]*\]|[^\s/\\?#'",@:]*)(?::\d+)?(?=$|[\s/?#'"])/.exec(
+        rest
       )?.[1] ?? ""
-    return DUMMY_HOST_RE.test(host) || isPlaceholder(value)
+    if (DUMMY_HOST_RE.test(host) && sameHostname(line, start, end, host))
+      return true
+    return isPlaceholder(value)
   }
   return isPlaceholder(value)
 }
@@ -205,7 +229,7 @@ function findSecretTokens(line: string, valueOnly = false): SecretToken[] {
         name,
         start: m.index,
         end,
-        dummy: isDummy(name, m.groups?.v ?? m[0], line, end)
+        dummy: isDummy(name, m.groups?.v ?? m[0], line, m.index, end)
       })
     }
   }
