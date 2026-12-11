@@ -41790,6 +41790,89 @@ function scanLines(file2, checks) {
 var RULE_ID4 = "code/destructive-ops";
 var DELETE_LOOKAHEAD_LINES = 10;
 var CODE_EXT_RE = /\.(?:tsx?|jsx?|mjs|mts|cjs|cts|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i;
+var SETTINGS_PATH_RE = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i;
+var PERM_STR = String.raw`"[A-Za-z][\w:-]*\((?:[^"\\]|\\.)*\)"`;
+function jsonTokens(line) {
+  const tokens = [];
+  let junk = false;
+  let i = 0;
+  while (i < line.length) {
+    const c = line[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < line.length && line[j] !== '"') j += line[j] === "\\" ? 2 : 1;
+      if (j >= line.length) return { tokens, junk: true };
+      tokens.push(line.slice(i, j + 1));
+      i = j + 1;
+    } else {
+      if ("[]{}:,".includes(c)) tokens.push(c);
+      else if (!/\s/.test(c)) junk = true;
+      i++;
+    }
+  }
+  return { tokens, junk };
+}
+var PERM_STR_RE = new RegExp(`^${PERM_STR}$`);
+function heavierMark(a, b) {
+  const rank = { skip: 0, ask: 1 };
+  const r = (m) => m === void 0 ? 2 : rank[m];
+  return r(a) >= r(b) ? a : b;
+}
+function permissionMarks(file2) {
+  const marks = [];
+  for (const hunk of file2.hunks) {
+    let key;
+    let open2 = false;
+    let pending;
+    for (const raw of hunk) {
+      const kind = raw[0];
+      if (kind !== " " && kind !== "+") continue;
+      const { tokens, junk } = jsonTokens(raw.slice(1));
+      if (junk) {
+        open2 = false;
+        key = void 0;
+        pending = void 0;
+        if (kind === "+") marks.push(void 0);
+        continue;
+      }
+      let pure = true;
+      let mark = "skip";
+      let elements = 0;
+      tokens.forEach((t, i) => {
+        if (t === "[") {
+          open2 = pending !== void 0;
+          key = pending;
+          pending = void 0;
+        } else if (t === "]") {
+          open2 = false;
+          pending = void 0;
+        } else if (t === ":" || t === ",") {
+        } else if (t === "{" || t === "}") {
+          pure = false;
+          pending = void 0;
+        } else if (tokens[i + 1] === ":") {
+          if (/^"(?:allow|deny|ask)"$/.test(t)) pending = t.slice(1, -1);
+          else {
+            pure = false;
+            pending = void 0;
+          }
+        } else {
+          pending = void 0;
+          if (!PERM_STR_RE.test(t)) pure = false;
+          else {
+            elements++;
+            mark = heavierMark(
+              mark,
+              open2 ? key === "allow" ? void 0 : "skip" : "ask"
+            );
+          }
+        }
+      });
+      if (kind === "+") marks.push(pure && elements > 0 ? mark : void 0);
+    }
+  }
+  return marks.length === file2.additions.length ? marks : file2.additions.map(() => void 0);
+}
 function trimEnd(token) {
   return token.replace(/(?:\.\w+\([^)]*\))+$/, "").replace(/["'`()\]},;]+$/, "");
 }
@@ -42012,6 +42095,7 @@ function heavier(a, b) {
   return a.reason === void 0 ? a : b.reason === void 0 ? b : a;
 }
 function scanFile(file2) {
+  const marks = SETTINGS_PATH_RE.test(file2.path) ? permissionMarks(file2) : [];
   const info = {
     code: CODE_EXT_RE.test(file2.path),
     backtickExec: /\.(?:rb|php)$/i.test(file2.path)
@@ -42023,7 +42107,9 @@ function scanFile(file2) {
     spans: info.code ? literalSpans(line) : []
   }));
   const hits = [];
+  const askReason = (index) => marks[index] === "ask" ? "\u8A31\u53EF\u8A2D\u5B9A\u306E\u8981\u7D20(\u914D\u5217\u306E\u30AD\u30FC\u304C diff \u306B\u7121\u3044)" : void 0;
   const decide = (index, check2, positions, message) => {
+    if (marks[index] === "skip") return;
     let best;
     for (const pos of positions) {
       best = heavier(
@@ -42033,7 +42119,7 @@ function scanFile(file2) {
       if (!best.skip && best.reason === void 0) break;
     }
     if (best === void 0 || best.skip) return;
-    hits.push({ index, message, reason: best.reason });
+    hits.push({ index, message, reason: best.reason ?? askReason(index) });
   };
   file2.additions.forEach((line, index) => {
     for (const check2 of LINE_CHECKS) {
@@ -42047,7 +42133,7 @@ function scanFile(file2) {
     );
   });
   const matches = (re, has) => file2.additions.flatMap(
-    (l, index) => has(l) ? allIndexes(l, re).map((pos) => ({ index, pos })) : []
+    (l, index) => has(l) && marks[index] !== "skip" ? allIndexes(l, re).map((pos) => ({ index, pos })) : []
   );
   const resets = matches(RESET_HARD_RE, (l) => l.includes("--hard"));
   const cleans = matches(
@@ -42070,7 +42156,7 @@ function scanFile(file2) {
       );
       if (verdict.skip) continue;
       if (!best || best.reason !== void 0 || verdict.reason === void 0) {
-        best = { index, reason: verdict.reason };
+        best = { index, reason: verdict.reason ?? askReason(index) };
       }
     }
     if (best) {
