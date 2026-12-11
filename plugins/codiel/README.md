@@ -306,7 +306,7 @@ Raguel の判定は、決定論のルール層に、Jev(TypeSafe AI)による判
 - 環境変数 `TYPESAFE_API_KEY` を設定すると、自動で使います。有効にする設定はありません。
 - 鍵が無いときは、ルール層だけで判定します。Jev による内容の判定と文脈の補正は行わず、`contextJudge/unavailable`(info)の所見を残します。判定が ASK や degraded になることはありません。
 - **鍵があると、検査する成果物(差分・ファイルの本文)が、秘密情報の伏せ字を当てた後の形で TypeSafe AI へ送られます。** 鍵を設定するかどうかは、その内容を送ってよいかを踏まえて決めてください。
-- 秘密情報の混入は、`common/secrets` が ask 以上を出した時点で Jev を呼びません(`code/protected-paths` と `casefile/tampered` は stop のときだけ呼びません。`code/protected-paths` は既定が ASK なので、設定で stop を選んだときだけです)。既知の形のトークン・鍵は stop、形だけの推測(高エントロピー・`password=` の代入・URL 内の認証情報)は ask です。ダミーや見本の値は所見にしません。ただし、ルールが見逃した秘密情報は外へ出えます。
+- 秘密情報の混入は、`common/secrets` が stop を出した時点で Jev を呼びません(`code/protected-paths` と `casefile/tampered` も stop のときだけ呼びません。`code/protected-paths` は既定が ASK なので、設定で stop を選んだときだけです)。既知の形のトークン・鍵は stop、形だけの推測(高エントロピー・`password=` の代入・URL 内の認証情報)は ask です。ダミーや見本の値は所見にしません。ask のときは Jev を呼びますが、送る本文は秘密情報らしい語を伏せてから送ります。ただし、ルールが見逃した秘密情報は外へ出得ます。
 - Jev が動かせる向きは限られます。破壊操作の stop を ask に下げる向きと、語彙系の info を ask に上げる向きなどの補正と、内容の問いが閾値の外のときの ask です。Jev 単独で STOP も PROCEED も出しません。
 - 判定の閾値は `contextJudge.thresholds` の `lower`(既定 0.5。確率がこれ以下なら stop を ask に下げ、「満たす」型の問いを ask にする)と `raise`(既定 0.7。これ以上なら info を ask に上げ、「持ち込む」型の問いを ask にする)です。
 - 鍵があっても、Jev が失敗した(時間切れ・応答の形の不正)・入力が大きすぎるときは、失敗した問い合わせの結果だけを使わず、`contextJudge/unavailable`(info)に原因を残します。再試行はしません。判定が ASK や degraded になることはありません。
