@@ -200,6 +200,9 @@ export interface StepState {
   // 修正ラウンド数。phases[phase].attempts(record-attempt)とは別に数える
   attempts: number
   domain: string | null
+  // サブの中の単位だけが持つ。担当は報告とタスクレビューの結果をファイルに書かず、要約をここに残す
+  summary?: string
+  reviewSummary?: string
 }
 
 export interface WaveGroup {
@@ -2651,7 +2654,33 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       step.worktree === null
         ? null
         : path.posix.basename(normalizeRel(step.worktree))
-    if (step.status === "running" && to === "reviewing")
+    // サブの中の単位は、担当が自分で進めて自分で確かめる。ファイルを書き写す相手がいないので、
+    // 報告とタスクレビューの結果を要約で受けて state に残す。Workflow の中のエージェントは、
+    // 報告の名前のファイルを Write で書けない
+    const needSummary = (flag: string, what: string): string => {
+      for (const other of ["report", "review"])
+        if (other in flags)
+          fail(
+            `--sub を付けた step-update では --${other} を指定できません。${what}を --${flag} <要約> で渡してください`
+          )
+      const text = (flags[flag] ?? "").trim()
+      if (text === "")
+        fail(`--${flag} が必要です。${what}を1文以上で渡してください`)
+      return text
+    }
+    if (subTarget && step.status === "running" && to === "reviewing")
+      step.summary = needSummary("summary", `${kind} ${id} の報告の要約`)
+    if (
+      subTarget &&
+      step.status === "reviewing" &&
+      to === "merged" &&
+      kind !== "test-loop"
+    )
+      step.reviewSummary = needSummary(
+        "review-summary",
+        `${kind} ${id} のタスクレビューの結果の要約`
+      )
+    if (!subTarget && step.status === "running" && to === "reviewing")
       requireStepFile(root, latest, flags.report, {
         flag: "report",
         file: "report.md",
@@ -2662,6 +2691,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     // test-loop の要素はタスクレビューを持たない(phase-test-loop.md)。
     // 回の番号を修正ラウンドの数に合わせ、前のラウンドの結果の使い回しを止める。
     if (
+      !subTarget &&
       step.status === "reviewing" &&
       to === "merged" &&
       kind !== "test-loop"

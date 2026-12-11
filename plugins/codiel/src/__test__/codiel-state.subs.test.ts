@@ -319,7 +319,7 @@ test("pass-gate --sub は、サブの run ID の記録と、サブの worktree �
   expect(readParent(root).phases.design.verdict).toBe("SKIPPED")
 })
 
-test("step-update --sub は、報告のファイルをサブの steps/ に求める", () => {
+test("step-update --sub は、報告とタスクレビューの結果を、ファイルでなく要約で受けて state に残す", () => {
   const root = withSubWorktree()
   passSubPhases(root, "sub-a", ["design", "test-spec", "dev-plan", "test-code"])
   const sub = ["--slug", "demo", "--sub", "sub-a"]
@@ -336,9 +336,15 @@ test("step-update --sub は、報告のファイルをサブの steps/ に求め
       "[]"
     ]).code
   ).toBe(0)
-  expect(
-    run(root, ["step-update", ...sub, "--id", "s1", "--status", "running"]).code
-  ).toBe(0)
+  const update = (...extra: string[]) =>
+    run(root, ["step-update", ...sub, "--id", "s1", ...extra])
+  expect(update("--status", "running").code).toBe(0)
+  // 要約が無い呼び出しと、空の要約は受けない
+  const missing = update("--status", "reviewing")
+  expect(missing.code).toBe(1)
+  expect(missing.err).toMatch(/--summary が必要です/)
+  expect(update("--status", "reviewing", "--summary", "  ").code).toBe(1)
+  // 標準の run のファイルの引数は、サブの文脈では受けない
   const stepsDir = path.join(
     path.dirname(subStatePath(root, "sub-a")),
     "steps",
@@ -346,36 +352,27 @@ test("step-update --sub は、報告のファイルをサブの steps/ に求め
   )
   fs.mkdirSync(stepsDir, { recursive: true })
   fs.writeFileSync(path.join(stepsDir, "report.md"), "# report\n")
-  // 親の try の steps/ に置いた報告は受けない
-  const parentSteps = path.join(
-    path.dirname(statePath(root, "demo")),
-    "steps",
-    "s1"
-  )
-  fs.mkdirSync(parentSteps, { recursive: true })
-  fs.writeFileSync(path.join(parentSteps, "report.md"), "# report\n")
-  const bad = run(root, [
-    "step-update",
-    ...sub,
-    "--id",
-    "s1",
-    "--status",
-    "reviewing",
-    "--report",
-    path.join(parentSteps, "report.md")
-  ])
-  expect(bad.code).toBe(1)
-  const ok = run(root, [
-    "step-update",
-    ...sub,
-    "--id",
-    "s1",
+  const file = update(
     "--status",
     "reviewing",
     "--report",
     path.join(stepsDir, "report.md")
-  ])
-  expect(ok.code).toBe(0)
+  )
+  expect(file.code).toBe(1)
+  expect(file.err).toMatch(/--report を指定できません/)
+  const ok = update("--status", "reviewing", "--summary", "a.ts を足した")
+  expect(ok.code, ok.err).toBe(0)
+  expect(readSub(root, "sub-a").implement?.steps.s1.summary).toBe(
+    "a.ts を足した"
+  )
+  const noReview = update("--status", "merged")
+  expect(noReview.code).toBe(1)
+  expect(noReview.err).toMatch(/--review-summary が必要です/)
+  const merged = update("--status", "merged", "--review-summary", "所見なし")
+  expect(merged.code, merged.err).toBe(0)
+  expect(readSub(root, "sub-a").implement?.steps.s1.reviewSummary).toBe(
+    "所見なし"
+  )
   expect(readParent(root).implement).toBeUndefined()
 })
 
@@ -1217,7 +1214,7 @@ test("sub-reset --from fix-loop は、PR の URL を残し、domain とテスト
   expect(st.phases["fix-loop"].status).toBe("pending")
 })
 
-test("sub-reset --from implement は、前の回の報告を archive/<m>/ に移し、古い報告では step-update --sub が通らない", () => {
+test("sub-reset --from implement は、前の回の報告を archive/<m>/ に移し、単位の要約も作り直す", () => {
   const root = prSub()
   const dir = writeSubReports(root)
   expect(subReset(root, "implement").code).toBe(0)
@@ -1256,18 +1253,7 @@ test("sub-reset --from implement は、前の回の報告を archive/<m>/ に移
     "running"
   ])
   expect(stale.code).toBe(0)
-  const bad = run(root, [
-    "step-update",
-    ...SUB,
-    "--id",
-    "s1",
-    "--status",
-    "reviewing",
-    "--report",
-    path.join(dir, "steps", "s1", "report.md")
-  ])
-  expect(bad.code).toBe(1)
-  expect(bad.err).toMatch(/ファイルがありません/)
+  expect(readSub(root, "sub-a").implement?.steps.s1.summary).toBeUndefined()
 })
 
 test("sub-reset --from design も報告を移し、--from fix-loop は報告を移さない", () => {

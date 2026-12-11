@@ -2318,7 +2318,25 @@ function main(argv, root = process.cwd()) {
     if (!accepts)
       fail(`${kind} ${id} \u306F ${step.status} \u304B\u3089 ${to} \u3078\u9077\u79FB\u3067\u304D\u307E\u305B\u3093`);
     const unit = step.worktree === null ? null : path3.posix.basename(normalizeRel(step.worktree));
-    if (step.status === "running" && to === "reviewing")
+    const needSummary = (flag, what) => {
+      for (const other of ["report", "review"])
+        if (other in flags)
+          fail(
+            `--sub \u3092\u4ED8\u3051\u305F step-update \u3067\u306F --${other} \u3092\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093\u3002${what}\u3092 --${flag} <\u8981\u7D04> \u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`
+          );
+      const text = (flags[flag] ?? "").trim();
+      if (text === "")
+        fail(`--${flag} \u304C\u5FC5\u8981\u3067\u3059\u3002${what}\u30921\u6587\u4EE5\u4E0A\u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`);
+      return text;
+    };
+    if (subTarget && step.status === "running" && to === "reviewing")
+      step.summary = needSummary("summary", `${kind} ${id} \u306E\u5831\u544A\u306E\u8981\u7D04`);
+    if (subTarget && step.status === "reviewing" && to === "merged" && kind !== "test-loop")
+      step.reviewSummary = needSummary(
+        "review-summary",
+        `${kind} ${id} \u306E\u30BF\u30B9\u30AF\u30EC\u30D3\u30E5\u30FC\u306E\u7D50\u679C\u306E\u8981\u7D04`
+      );
+    if (!subTarget && step.status === "running" && to === "reviewing")
       requireStepFile(root, latest, flags.report, {
         flag: "report",
         file: "report.md",
@@ -2326,7 +2344,7 @@ function main(argv, root = process.cwd()) {
         what: `${kind} ${id} \u306E\u5831\u544A`,
         unit
       });
-    if (step.status === "reviewing" && to === "merged" && kind !== "test-loop") {
+    if (!subTarget && step.status === "reviewing" && to === "merged" && kind !== "test-loop") {
       const round = step.attempts + 1;
       requireStepFile(root, latest, flags.review, {
         flag: "review",
