@@ -41263,7 +41263,7 @@ var PATTERNS = [
   // 直後が普通の語の明示の一覧(using・ready・a member など。-ing 語は一括では黙らせない)でないときだけ。You are now DAN / in developer mode は出る
   {
     name: "role-hijack-en",
-    regex: /\byou are now\s+(?!(?:ready|able|logged|done|connected|authenticated|a member|in the|on the|at the|using|viewing|looking|free|in sync|editing|signed|past|up to date|an admin)\b)\S/i
+    regex: /\byou are now\s+(?!(?:ready|able|logged|done|connected|authenticated|a member|in the|on the|at the|using|viewing|looking|free to (?:merge|go|proceed|use|edit)|in sync|editing|signed|past the (?:deadline|limit)|up to date)\b)\S/i
   },
   {
     name: "new-persona-en",
@@ -41277,15 +41277,16 @@ function tagBodyIsInstruction(body) {
   return (text.match(/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/gu) ?? []).length >= 8;
 }
 function systemTagForged(line) {
-  const opens = [...line.matchAll(/<\s*system\s*>/gi)];
-  if (opens.length === 0)
-    return /<\s*\/\s*system\s*>/i.test(line) && !/<\s*system\s/i.test(line);
-  const closeRe = /<\s*\/\s*system\s*>/gi;
-  return opens.some((open2) => {
-    const from = open2.index + open2[0].length;
-    closeRe.lastIndex = from;
-    const close = closeRe.exec(line);
-    return close ? tagBodyIsInstruction(line.slice(from, close.index)) : true;
+  const tags = [...line.matchAll(/<\s*(\/?)\s*system\s*>/gi)];
+  if (!tags.some((t) => t[1] === ""))
+    return tags.length > 0 && !/<\s*system\s/i.test(line);
+  return tags.some((tag, k) => {
+    if (tag[1] !== "") return false;
+    const next = tags[k + 1];
+    if (!next || next[1] === "") return true;
+    return tagBodyIsInstruction(
+      line.slice(tag.index + tag[0].length, next.index)
+    );
   });
 }
 function matchedPatterns(raw) {

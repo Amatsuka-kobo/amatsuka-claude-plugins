@@ -55,7 +55,7 @@ const PATTERNS: MarkerPattern[] = [
   {
     name: "role-hijack-en",
     regex:
-      /\byou are now\s+(?!(?:ready|able|logged|done|connected|authenticated|a member|in the|on the|at the|using|viewing|looking|free|in sync|editing|signed|past|up to date|an admin)\b)\S/i
+      /\byou are now\s+(?!(?:ready|able|logged|done|connected|authenticated|a member|in the|on the|at the|using|viewing|looking|free to (?:merge|go|proceed|use|edit)|in sync|editing|signed|past the (?:deadline|limit)|up to date)\b)\S/i
   },
   {
     name: "new-persona-en",
@@ -76,16 +76,18 @@ function tagBodyIsInstruction(body: string): boolean {
 }
 
 function systemTagForged(line: string): boolean {
-  const opens = [...line.matchAll(/<\s*system\s*>/gi)]
-  // 属性付きの開きタグ(<system lang="ja">)を伴う閉じタグは JSX・XML とみなす
-  if (opens.length === 0)
-    return /<\s*\/\s*system\s*>/i.test(line) && !/<\s*system\s/i.test(line)
-  const closeRe = /<\s*\/\s*system\s*>/gi
-  return opens.some((open) => {
-    const from = open.index + open[0].length
-    closeRe.lastIndex = from
-    const close = closeRe.exec(line)
-    return close ? tagBodyIsInstruction(line.slice(from, close.index)) : true
+  // 開きタグと閉じタグを 1 回だけ順に走査する。開きタグの中身は、次のタグの手前までを見る
+  const tags = [...line.matchAll(/<\s*(\/?)\s*system\s*>/gi)]
+  if (!tags.some((t) => t[1] === ""))
+    // 属性付きの開きタグ(<system lang="ja">)を伴う閉じタグは JSX・XML とみなす
+    return tags.length > 0 && !/<\s*system\s/i.test(line)
+  return tags.some((tag, k) => {
+    if (tag[1] !== "") return false
+    const next = tags[k + 1]
+    if (!next || next[1] === "") return true
+    return tagBodyIsInstruction(
+      line.slice(tag.index + tag[0].length, next.index)
+    )
   })
 }
 
