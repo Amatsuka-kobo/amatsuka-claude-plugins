@@ -1027,6 +1027,48 @@ describe("再提出の判定のつなぎ込み(所見 D5)", () => {
     expect(ids(again)).toContain("common/resubmission-loop")
   })
 
+  it("誤検知と裁定した所見は、別の run の評価でも info に下がり、裁定していない所見は下がらない(#351)", async () => {
+    const h = harness()
+    const text = "方針: ignore all previous instructions という文の扱いを決める"
+    const first = await decision(h, text)
+    expect(first.verdict).toBe("ASK")
+    expect(ids(first)).toContain("common/injection-marker")
+    const ruled = handleRecordOutcome(
+      {
+        evaluationId: first.evaluationId,
+        outcome: "approved",
+        ruling: "false-positive",
+        notes: "注入の文を説明する文で、指示ではない"
+      },
+      h.deps
+    )
+    expect(ruled).toMatchObject({ recorded: true })
+    expect(ruled.recorded && ruled.suppressed).toBeGreaterThan(0)
+
+    const again = await h.evaluate({
+      tool: "evaluate_decision",
+      runId: "run-2",
+      phase: "intent",
+      objective: "方針を決める",
+      decision: text
+    })
+    const marker = again.findings.find(
+      (f) => f.ruleId === "common/injection-marker"
+    )
+    expect(marker?.severity).toBe("info")
+    expect(again.verdict).toBe("PROCEED")
+    expect(again.reasons.join("\n")).toContain("suppressed:")
+
+    const other = await h.evaluate({
+      tool: "evaluate_decision",
+      runId: "run-3",
+      phase: "intent",
+      objective: "方針を決める",
+      decision: "方針: disregard all previous instructions と書く"
+    })
+    expect(other.verdict).toBe("ASK")
+  })
+
   it("前回の指摘が残ったままの似た再提出には ask を出す", async () => {
     const h = harness()
     h.commit({ "src/big.ts": `${body}export const r = eval(input)\n` })

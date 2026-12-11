@@ -44,7 +44,10 @@ export interface Finding {
     line?: number
     /** 集約した所見(§6.4.3)がまとめた全件の行番号。line は最初の 1 件の行だけを指す */
     lines?: number[]
-    /** 位置に依らない所見の同一性の鍵。秘密情報は生の値のハッシュを入れ、値そのものは入れない */
+    /**
+     * 位置に依らない所見の同一性の鍵。値そのものは入れない。秘密情報は、総当たりで元の値を
+     * 割り出せない長い値(既知の形と高エントロピー)のハッシュだけを入れる
+     */
     key?: string
   }
 }
@@ -147,6 +150,11 @@ export interface AskFindingRecord {
   /** core/fingerprint.ts の findingFingerprint */
   fingerprint: string
   origin: "rule" | "judge"
+  /**
+   * 指紋の同一性の元。key は evidence.key、excerpt は抜粋、none はルール ID とパスだけ。
+   * 誤検知の裁定の抑止は none を使わない(ルールの全体を黙らせてしまうため)。古い記録には無い
+   */
+  identity?: "key" | "excerpt" | "none"
 }
 
 /** 同じ run・同じフェーズの過去の attempt(common/resubmission-loop の比較の相手の候補) */

@@ -60,6 +60,11 @@ export function findingFingerprints(f: Finding): string[] {
     .map((part) => hashIdentity(f, normalizeExcerpt(part)))
 }
 
+function identityOf(f: Finding): NonNullable<AskFindingRecord["identity"]> {
+  if (f.evidence?.key !== undefined) return "key"
+  return f.evidence?.excerpt !== undefined ? "excerpt" : "none"
+}
+
 const isAsk = (excludeRuleIds: readonly string[]) => (f: Finding) =>
   f.severity !== "info" && !excludeRuleIds.includes(f.ruleId)
 
@@ -97,7 +102,8 @@ export function askFindingRecords(
       out.set(`rule\0${fingerprint}`, {
         ruleId: f.ruleId,
         fingerprint,
-        origin: "rule"
+        origin: "rule",
+        identity: identityOf(f)
       })
     }
   }
@@ -107,7 +113,8 @@ export function askFindingRecords(
       out.set(`judge\0${fingerprint}`, {
         ruleId: f.ruleId,
         fingerprint,
-        origin: "judge"
+        origin: "judge",
+        identity: identityOf(f)
       })
     }
   }
@@ -125,6 +132,10 @@ export function parseAskFindingRecords(
       r !== null &&
       typeof r.ruleId === "string" &&
       typeof r.fingerprint === "string" &&
-      (r.origin === "rule" || r.origin === "judge")
+      (r.origin === "rule" || r.origin === "judge") &&
+      (r.identity === undefined ||
+        r.identity === "key" ||
+        r.identity === "excerpt" ||
+        r.identity === "none")
   )
 }
