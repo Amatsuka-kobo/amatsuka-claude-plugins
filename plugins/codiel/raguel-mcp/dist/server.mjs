@@ -42386,9 +42386,10 @@ function shellStatementStart(line, pos) {
   for (; ; ) {
     while (k >= 0 && /\s/.test(line[k])) k--;
     if (k >= 1 && line[k] === "/" && line[k - 1] === "*") {
-      const open2 = line.lastIndexOf("/*", k - 2);
-      if (open2 < 0) return false;
-      k = open2 - 1;
+      const from = Math.max(0, k - 201);
+      const rel = line.slice(from, k - 1).lastIndexOf("/*");
+      if (rel < 0) return false;
+      k = from + rel - 1;
     } else break;
   }
   if (k < 0 || "\"'`;".includes(line[k])) return true;
@@ -42479,19 +42480,29 @@ var EXEC_NAMES = "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|c
 var EXEC_SUFFIX = "(?:Sync|Raw|Unsafe|Async|File)?";
 var EXEC_PAREN_SRC = `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(`;
 var CONT_PAREN_SRC = `\\b(?:exec|spawn|execa|system|popen|check_call|check_output|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|subprocess\\.(?:run|call|Popen)|Popen)${EXEC_SUFFIX}\\s*\\(`;
-var ARG_CALL_G = /\.args?\s*\(\s*(Arg::new\s*\()?/g;
-function codeCommentStart(line, spans) {
+var ARG_CALL_G = /\.args?\s*\(\s*\[?\s*(Arg::new\s*\()?/g;
+function codeComments(line, spans) {
+  const blocks = [];
   for (let i = line.indexOf("/"); i >= 0; i = line.indexOf("/", i + 1)) {
-    if ((line[i + 1] === "/" || line[i + 1] === "*") && spanAt(spans, i) === void 0) {
-      return i;
+    if (spanAt(spans, i) !== void 0) continue;
+    if (line[i + 1] === "/") return { blocks, cut: i };
+    if (line[i + 1] === "*") {
+      const close = line.indexOf("*/", i + 2);
+      if (close < 0) return { blocks, cut: i };
+      blocks.push([i, close + 2]);
+      i = close + 1;
     }
   }
-  return line.length;
+  return { blocks, cut: line.length };
 }
 function hasExecArg(line, spans) {
-  const end = codeCommentStart(line, spans);
+  const { blocks, cut } = codeComments(line, spans);
+  let b = 0;
   for (const m of line.matchAll(ARG_CALL_G)) {
-    if (m.index < end && m[1] === void 0 && spanAt(spans, m.index) === void 0) {
+    if (m.index >= cut) break;
+    while (b < blocks.length && (blocks[b]?.[1] ?? 0) <= m.index) b++;
+    const inBlock = b < blocks.length && (blocks[b]?.[0] ?? 0) <= m.index;
+    if (!inBlock && m[1] === void 0 && spanAt(spans, m.index) === void 0) {
       return true;
     }
   }

@@ -439,9 +439,11 @@ function shellStatementStart(line: string, pos: number): boolean {
   for (;;) {
     while (k >= 0 && /\s/.test(line[k])) k--
     if (k >= 1 && line[k] === "/" && line[k - 1] === "*") {
-      const open = line.lastIndexOf("/*", k - 2)
-      if (open < 0) return false
-      k = open - 1
+      // 探すのは直前の 200 字まで。行頭まで探すと、`*/ truncate` の繰り返しで二乗になる
+      const from = Math.max(0, k - 201)
+      const rel = line.slice(from, k - 1).lastIndexOf("/*")
+      if (rel < 0) return false
+      k = from + rel - 1
     } else break
   }
   if (k < 0 || "\"'`;".includes(line[k])) return true
@@ -578,19 +580,28 @@ const CONT_PAREN_SRC = `\\b(?:exec|spawn|execa|system|popen|check_call|check_out
 
 /** Rust の `.arg(`・`.args(` は、同じ行か直前の 10 行以内に `Command::new` があるときだけ実行の呼び出しとみなす(hasExecArg) */
 /** `.arg(`・`.args(`。clap の `Arg::new(` を包むもの(2 つ目のグループ)は、実行の引数ではない */
-const ARG_CALL_G = /\.args?\s*\(\s*(Arg::new\s*\()?/g
+const ARG_CALL_G = /\.args?\s*\(\s*\[?\s*(Arg::new\s*\()?/g
 
-/** リテラルの外で最初のコメント(`//`・`/*`)の開始位置。無ければ行の長さ */
-function codeCommentStart(line: string, spans: Span[]): number {
+/**
+ * リテラルの外のコメントの範囲。閉じたブロックコメントは blocks に入れ、`//` と閉じない `/*` の位置を
+ * cut にする(cut から後ろはすべてコメント)。無ければ cut は行の長さ
+ */
+function codeComments(
+  line: string,
+  spans: Span[]
+): { blocks: [number, number][]; cut: number } {
+  const blocks: [number, number][] = []
   for (let i = line.indexOf("/"); i >= 0; i = line.indexOf("/", i + 1)) {
-    if (
-      (line[i + 1] === "/" || line[i + 1] === "*") &&
-      spanAt(spans, i) === undefined
-    ) {
-      return i
+    if (spanAt(spans, i) !== undefined) continue
+    if (line[i + 1] === "/") return { blocks, cut: i }
+    if (line[i + 1] === "*") {
+      const close = line.indexOf("*/", i + 2)
+      if (close < 0) return { blocks, cut: i }
+      blocks.push([i, close + 2])
+      i = close + 1
     }
   }
-  return line.length
+  return { blocks, cut: line.length }
 }
 
 /**
@@ -598,10 +609,14 @@ function codeCommentStart(line: string, spans: Span[]): number {
  * clap の定義だけの行は、`.help("…")` の文言を実行しない
  */
 function hasExecArg(line: string, spans: Span[]): boolean {
-  const end = codeCommentStart(line, spans)
+  const { blocks, cut } = codeComments(line, spans)
+  let b = 0
   for (const m of line.matchAll(ARG_CALL_G)) {
+    if (m.index >= cut) break
+    while (b < blocks.length && (blocks[b]?.[1] ?? 0) <= m.index) b++
+    const inBlock = b < blocks.length && (blocks[b]?.[0] ?? 0) <= m.index
     if (
-      m.index < end &&
+      !inBlock &&
       m[1] === undefined &&
       spanAt(spans, m.index) === undefined
     ) {

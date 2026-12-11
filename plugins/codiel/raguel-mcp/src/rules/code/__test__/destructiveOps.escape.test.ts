@@ -64,3 +64,32 @@ describe("destructive-ops: clap の除外の抜け道とヒアドキュメント
     expect(sev("scripts/a.sh", line)).toEqual([])
   })
 })
+
+describe("destructive-ops: 4回目のレビューの指摘(PR #394)", () => {
+  it("閉じたブロックコメントの後ろの .arg( は実行の引数として読む", () => {
+    expect(
+      sev(
+        "src/a.rs",
+        'Command::new("sh")',
+        '  .arg(Arg::new("y")) /* c */ .arg("rm -rf /")'
+      )
+    ).toEqual(["stop"])
+  })
+
+  it("clap の配列形 .args([Arg::new(...)]) は clap の定義として除く", () => {
+    expect(
+      sev(
+        "src/a.rs",
+        'Command::new("app")',
+        '  .args([Arg::new("x").help("never run rm -rf /")])'
+      )
+    ).toEqual(["ask"])
+  })
+
+  it('`*/ truncate a"` を繰り返す20万文字の行が100ms未満で終わる', () => {
+    const line = `psql -c "x" ${'*/ truncate a" '.repeat(13_400)}`
+    const t = performance.now()
+    sev("scripts/a.sh", line, line)
+    expect(performance.now() - t).toBeLessThan(100)
+  })
+})
