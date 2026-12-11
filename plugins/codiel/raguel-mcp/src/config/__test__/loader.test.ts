@@ -345,7 +345,7 @@ describe("loadConfig - 深いマージと和集合(E2)", () => {
   it.each([
     ["[]", []],
     ['["src/auth/**"]', ["src/auth/**"]]
-  ])("code/protected-paths の globs が %s でも既定の 4 つの glob が残る", (globs, extra) => {
+  ])("code/protected-paths の globs が %s でも既定の 6 つの glob が残る", (globs, extra) => {
     process.chdir(workDir)
     useConfig(`{"rules":{"code/protected-paths":{"globs":${globs}}}}`)
     const { config } = loadConfig()
@@ -353,7 +353,9 @@ describe("loadConfig - 深いマージと和集合(E2)", () => {
       ".github/**",
       "infra/**",
       "**/.env",
-      "**/.env.!(*example|*sample|*template)",
+      "**/.env.!(*.example|*.sample|*.template|example|sample|template)",
+      "**/*.env",
+      "**/.envrc",
       ...extra
     ])
   })
@@ -383,7 +385,9 @@ describe("loadConfig - 保護パスの既定の除外と生成物(R20)", () => {
     })
     expect(config.rules["code/protected-paths"].globs).toEqual([
       "**/.env",
-      "**/.env.!(*example|*sample|*template)"
+      "**/.env.!(*.example|*.sample|*.template|example|sample|template)",
+      "**/*.env",
+      "**/.envrc"
     ])
     expect(config.rules["code/protected-paths"].excludeDefaults).toEqual([
       "infra/**",
@@ -403,6 +407,23 @@ describe("loadConfig - 保護パスの既定の除外と生成物(R20)", () => {
     ])
   })
 
+  it("#356 の既定の glob を excludeDefaults に名指しした設定は読め、対応する .env.* の glob だけが外れる(#386)", () => {
+    const { config } = loadRaguel({
+      rules: {
+        "code/protected-paths": {
+          excludeDefaults: ["**/.env.!(*example|*sample|*template)"]
+        }
+      }
+    })
+    expect(config.rules["code/protected-paths"].globs).toEqual([
+      ".github/**",
+      "infra/**",
+      "**/.env",
+      "**/*.env",
+      "**/.envrc"
+    ])
+  })
+
   it("excludeDefaults で利用者が globs に書いた glob は外れない", () => {
     const { config } = loadRaguel({
       rules: {
@@ -416,7 +437,9 @@ describe("loadConfig - 保護パスの既定の除外と生成物(R20)", () => {
       ".github/**",
       "infra/**",
       "**/.env",
-      "**/.env.!(*example|*sample|*template)",
+      "**/.env.!(*.example|*.sample|*.template|example|sample|template)",
+      "**/*.env",
+      "**/.envrc",
       "src/auth/**"
     ])
   })

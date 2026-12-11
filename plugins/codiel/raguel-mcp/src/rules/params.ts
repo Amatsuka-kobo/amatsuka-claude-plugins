@@ -38,15 +38,19 @@ export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
   ".github/**",
   "infra/**",
   "**/.env",
-  "**/.env.!(*example|*sample|*template)"
+  "**/.env.!(*.example|*.sample|*.template|example|sample|template)",
+  "**/*.env",
+  "**/.envrc"
 ]
 
-/** 既定の glob のうち .env のファイルに当たるもの */
-export const ENV_DEFAULT_GLOBS: readonly string[] =
-  DEFAULT_PROTECTED_GLOBS.filter((g) => g.startsWith("**/.env"))
-
-/** 旧い既定の glob。.environment や .envelope にも当たったので置き換えた。excludeDefaults にあれば .env の glob を外す */
-export const LEGACY_ENV_GLOB = "**/*.env*"
+/** 旧い既定の glob と、それを excludeDefaults に名指しした設定が外す、今の既定の glob */
+export const LEGACY_DEFAULT_GLOBS: Readonly<Record<string, readonly string[]>> =
+  {
+    // #346 の既定。.env の見本を末尾一致(*example など)で除いた
+    "**/.env.!(*example|*sample|*template)": [DEFAULT_PROTECTED_GLOBS[3]],
+    // #346 より前の既定。.env 系をまとめて当てていた
+    "**/*.env*": DEFAULT_PROTECTED_GLOBS.slice(2)
+  }
 
 /** plan/irreversible-ops と decision/no-rollback の既定の語(§6.4.2 の A8 で足した語を含む) */
 export const DEFAULT_IRREVERSIBLE_KEYWORDS: readonly string[] = [
@@ -160,7 +164,7 @@ export const RULE_SPECS: readonly RuleSpec[] = [
         default: [],
         merge: "replace",
         description: "保護から外す既定の glob",
-        constraint: `既定の glob(${DEFAULT_PROTECTED_GLOBS.join("・")})と完全に一致する文字列だけを受ける。旧い既定の ${LEGACY_ENV_GLOB} は、.env の glob を外す指定として受ける`,
+        constraint: `既定の glob(${DEFAULT_PROTECTED_GLOBS.join("・")})と完全に一致する文字列だけを受ける。旧い既定の ${Object.keys(LEGACY_DEFAULT_GLOBS).join("・")} は、対応する .env の glob を外す指定として受ける`,
         schema: stringList
       },
       {

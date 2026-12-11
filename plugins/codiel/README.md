@@ -325,7 +325,7 @@ LLM パネルと重さ判定の撤去(設計書 `harness-docs/design/2026-10-01-
 
 ### 保護パスの既定の除外と生成物の宣言は、使い終えたら戻す
 
-`code/protected-paths` は、既定で `.github/**`・`infra/**`・`.env` のファイル(`**/.env`・`**/.env.!(*example|*sample|*template)`。`.env.example` のように末尾が `example`・`sample`・`template` のものは除く)への変更を ASK にします。`severity: "stop"` を書くと STOP にできます。IaC や CI を直す run と、ビルドの出力をソースと同じコミットに入れる規約のプロジェクトでは、次の 2 つのパラメータを使います。
+`code/protected-paths` は、既定で `.github/**`・`infra/**`・`.env` のファイル(`**/.env`・`**/.env.!(*.example|*.sample|*.template|example|sample|template)`・`**/*.env`・`**/.envrc`。`.env.example`・`.env.<環境>.example` のように、`.example`・`.sample`・`.template` で終わる見本は除く。`.env.examples` や `.env.example.bak` は保護に残る)への変更を ASK にします。`severity: "stop"` を書くと STOP にできます。IaC や CI を直す run と、ビルドの出力をソースと同じコミットに入れる規約のプロジェクトでは、次の 2 つのパラメータを使います。
 
 ```json
 {
@@ -340,11 +340,11 @@ LLM パネルと重さ判定の撤去(設計書 `harness-docs/design/2026-10-01-
 }
 ```
 
-- `excludeDefaults` は、既定の glob のうち保護から外すものを、文字列で完全に一致する形で名指しします。既定に無い文字列は読み込みエラーです。旧い既定の `**/*.env*` は、`.env` の glob を外す指定として読めます。`globs` は既定との和集合なので、`globs` で既定の保護を外すことはできません。
+- `excludeDefaults` は、既定の glob のうち保護から外すものを、文字列で完全に一致する形で名指しします。既定に無い文字列は読み込みエラーです。旧い既定の `**/.env.!(*example|*sample|*template)` と `**/*.env*` も、対応する `.env` の glob を外す指定として読めます。`globs` は既定との和集合なので、`globs` で既定の保護を外すことはできません。
 - `generated` は、生成物のパスの glob です。生成物には `common/secrets` だけを当て、保護パス・Jev の対象から外します。リポジトリ全体を生成物にする glob(`**/*` など)は宣言できません。
 - 生成物だけの差分には `code/generated-only` の info が付きます。宣言したパスに手書きの変更を紛れ込ませても、生成物との対応は検証されません(既知の限界)。
 - 外した glob と `generated` は、評価の応答の `policy.protectedPaths` と `list_rules` に毎回出ます。
-- 既定の保護に当たらない名前もあります。`prod.env` のような `*.env` と `.envrc` は既定の glob に当たりません(既知の限界)。ファイルの本文の秘密情報は `common/secrets` が見ます。
+- 既定の保護は、ファイル名だけで判定します。ファイルの本文の秘密情報は `common/secrets` が見ます。
 - **`excludeDefaults` は、run が終わったら戻してください。** IaC や CI を直す事情が過ぎても外したままだと、その変更が STOP されません。`generated` は、生成物を同じコミットに入れる規約が続く間は残して構いません。
 
 ### run と関係の無い未コミットのファイルは、パスを宣言して検査から外す

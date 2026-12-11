@@ -38147,10 +38147,16 @@ var DEFAULT_PROTECTED_GLOBS = [
   ".github/**",
   "infra/**",
   "**/.env",
-  "**/.env.!(*example|*sample|*template)"
+  "**/.env.!(*.example|*.sample|*.template|example|sample|template)",
+  "**/*.env",
+  "**/.envrc"
 ];
-var ENV_DEFAULT_GLOBS = DEFAULT_PROTECTED_GLOBS.filter((g2) => g2.startsWith("**/.env"));
-var LEGACY_ENV_GLOB = "**/*.env*";
+var LEGACY_DEFAULT_GLOBS = {
+  // #346 の既定。.env の見本を末尾一致(*example など)で除いた
+  "**/.env.!(*example|*sample|*template)": [DEFAULT_PROTECTED_GLOBS[3]],
+  // #346 より前の既定。.env 系をまとめて当てていた
+  "**/*.env*": DEFAULT_PROTECTED_GLOBS.slice(2)
+};
 var DEFAULT_IRREVERSIBLE_KEYWORDS = [
   ...IRREVERSIBLE_KEYWORDS,
   "\u30C7\u30D7\u30ED\u30A4",
@@ -38252,7 +38258,7 @@ var RULE_SPECS = [
         default: [],
         merge: "replace",
         description: "\u4FDD\u8B77\u304B\u3089\u5916\u3059\u65E2\u5B9A\u306E glob",
-        constraint: `\u65E2\u5B9A\u306E glob(${DEFAULT_PROTECTED_GLOBS.join("\u30FB")})\u3068\u5B8C\u5168\u306B\u4E00\u81F4\u3059\u308B\u6587\u5B57\u5217\u3060\u3051\u3092\u53D7\u3051\u308B\u3002\u65E7\u3044\u65E2\u5B9A\u306E ${LEGACY_ENV_GLOB} \u306F\u3001.env \u306E glob \u3092\u5916\u3059\u6307\u5B9A\u3068\u3057\u3066\u53D7\u3051\u308B`,
+        constraint: `\u65E2\u5B9A\u306E glob(${DEFAULT_PROTECTED_GLOBS.join("\u30FB")})\u3068\u5B8C\u5168\u306B\u4E00\u81F4\u3059\u308B\u6587\u5B57\u5217\u3060\u3051\u3092\u53D7\u3051\u308B\u3002\u65E7\u3044\u65E2\u5B9A\u306E ${Object.keys(LEGACY_DEFAULT_GLOBS).join("\u30FB")} \u306F\u3001\u5BFE\u5FDC\u3059\u308B .env \u306E glob \u3092\u5916\u3059\u6307\u5B9A\u3068\u3057\u3066\u53D7\u3051\u308B`,
         schema: stringList
       },
       {
@@ -38441,7 +38447,7 @@ function assertProtectedPathsParams(config2) {
   const excluded = settings?.excludeDefaults;
   if (Array.isArray(excluded)) {
     for (const glob of excluded) {
-      if (!DEFAULT_PROTECTED_GLOBS.includes(glob) && glob !== LEGACY_ENV_GLOB) {
+      if (!DEFAULT_PROTECTED_GLOBS.includes(glob) && !Object.hasOwn(LEGACY_DEFAULT_GLOBS, glob)) {
         throw new Error(
           `rules."code/protected-paths".excludeDefaults \u306B\u65E2\u5B9A\u306E glob \u3068\u4E00\u81F4\u3057\u306A\u3044\u6587\u5B57\u5217\u304C\u3042\u308A\u307E\u3059: ${glob}\u3002\u5916\u305B\u308B\u306E\u306F ${DEFAULT_PROTECTED_GLOBS.join("\u30FB")} \u3060\u3051\u3067\u3059\u3002`
         );
@@ -38790,9 +38796,11 @@ function withProtectedGlobs(config2, raw) {
   const rawRules = isPlainObject3(raw.rules) ? raw.rules : {};
   const rawSettings = rawRules[id];
   const userGlobs = isPlainObject3(rawSettings) && Array.isArray(rawSettings.globs) ? rawSettings.globs : [];
-  const legacy = excluded.includes(LEGACY_ENV_GLOB);
+  const dropped = new Set(excluded);
+  for (const [old, now] of Object.entries(LEGACY_DEFAULT_GLOBS))
+    if (excluded.includes(old)) for (const g2 of now) dropped.add(g2);
   const globs = settings.globs.filter(
-    (g2) => !((excluded.includes(g2) || legacy && ENV_DEFAULT_GLOBS.includes(g2)) && DEFAULT_PROTECTED_GLOBS.includes(g2) && !userGlobs.includes(g2))
+    (g2) => !(dropped.has(g2) && DEFAULT_PROTECTED_GLOBS.includes(g2) && !userGlobs.includes(g2))
   );
   return { ...config2, rules: { ...config2.rules, [id]: { ...settings, globs } } };
 }
@@ -38926,6 +38934,12 @@ function findingFingerprint(f) {
   return hashIdentity(f, identity);
 }
 function findingFingerprints(f) {
+  if (f.evidence?.fingerprints && f.evidence.fingerprints.length > 0) {
+    return f.evidence.fingerprints;
+  }
+  return legacyFingerprints(f);
+}
+function legacyFingerprints(f) {
   const excerpt = f.evidence?.excerpt;
   if (f.evidence?.key !== void 0 || excerpt === void 0) {
     return [findingFingerprint(f)];
@@ -38937,6 +38951,21 @@ function identityOf(f) {
   const excerpt = f.evidence?.excerpt;
   if (excerpt === void 0 || !f.evidence?.path) return "none";
   return normalizeExcerpt(excerpt) === "" ? "none" : "excerpt";
+}
+function normalizeLine(line) {
+  return line.replace(/^[+ ]/, "").trim();
+}
+function attachFingerprints(findings, contentLines) {
+  const seen = /* @__PURE__ */ new Map();
+  return findings.map((f) => {
+    const line = f.evidence?.line;
+    const text = f.evidence?.key === void 0 && line !== void 0 ? contentLines[line - 1] : void 0;
+    const base = text !== void 0 && normalizeLine(text) !== "" ? hashIdentity(f, normalizeLine(text)) : findingFingerprint(f);
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    const fingerprint = n === 0 ? base : createHash4("sha256").update(`${base}#${n}`, "utf-8").digest("hex");
+    return { ...f, evidence: { ...f.evidence, fingerprints: [fingerprint] } };
+  });
 }
 var isAsk = (excludeRuleIds) => (f) => f.severity !== "info" && !excludeRuleIds.includes(f.ruleId);
 function askFingerprints(findings, excludeRuleIds = []) {
@@ -39463,7 +39492,10 @@ function applySuppressions(findings, suppressed) {
     if (f.severity === "info" || NEVER_SUPPRESSED.has(f.ruleId)) return f;
     const fps = findingFingerprints(f);
     if ((f.evidence?.lines?.length ?? 1) > fps.length) return f;
-    if (!fps.every((fp) => suppressed.has(fp))) return f;
+    const excerpt = f.evidence?.excerpt ?? "";
+    const legacy = fps.length === 1 && (f.evidence?.lines?.length ?? 1) <= 1 && excerpt.length < MAX_EXCERPT_LENGTH ? legacyFingerprints(f) : [];
+    const matched = fps.every((fp) => suppressed.has(fp)) || legacy.length === 1 && suppressed.has(legacy[0]);
+    if (!matched) return f;
     count++;
     return {
       ...f,
@@ -43038,6 +43070,7 @@ function remapLine(finding, lineMap) {
   if (original === void 0) return finding;
   return { ...finding, evidence: { ...finding.evidence, line: original + 1 } };
 }
+var MAX_AGGREGATED_FINGERPRINTS = 200;
 function aggregateFindings(findings) {
   const groups = /* @__PURE__ */ new Map();
   for (const f of findings) {
@@ -43052,13 +43085,15 @@ function aggregateFindings(findings) {
     if (group.length === 1) return first;
     const excerpts = group.map((f) => f.evidence?.excerpt).filter((e) => e !== void 0).slice(0, MAX_AGGREGATED_EXCERPTS);
     const lines = group.map((f) => f.evidence?.line).filter((l) => l !== void 0);
+    const fingerprints = group.flatMap((f) => f.evidence?.fingerprints ?? []).slice(0, MAX_AGGREGATED_FINGERPRINTS);
     return {
       ...first,
       message: `${first.message}(\u540C\u3058\u30EB\u30FC\u30EB\u3068\u30D5\u30A1\u30A4\u30EB\u3067 ${group.length} \u4EF6\u3002\u629C\u7C8B\u306F\u6700\u521D\u306E ${excerpts.length} \u304B\u6240)`,
       evidence: {
         ...first.evidence,
         ...excerpts.length > 0 ? { excerpt: excerpts.join("\n\u2026\n") } : {},
-        ...lines.length > 0 ? { lines } : {}
+        ...lines.length > 0 ? { lines } : {},
+        ...fingerprints.length > 0 ? { fingerprints } : {}
       }
     };
   });
@@ -43101,7 +43136,11 @@ function runRules(artifact, ctx) {
       });
     }
   }
-  return capFindings(aggregateFindings(findings));
+  return capFindings(
+    aggregateFindings(
+      attachFingerprints(findings, maskSecrets(artifact.content).split("\n"))
+    )
+  );
 }
 
 // src/subject/code.ts
@@ -43855,10 +43894,10 @@ function testResultsFindings(artifact, ctx) {
     content: text,
     headingLines: []
   };
-  return [
-    ...secretsRule.check(view, ctx),
-    ...injectionMarkerRule.check(view, ctx)
-  ].map(({ evidence, ...f }) => {
+  return attachFingerprints(
+    [...secretsRule.check(view, ctx), ...injectionMarkerRule.check(view, ctx)],
+    maskSecrets(text).split("\n")
+  ).map(({ evidence, ...f }) => {
     const { line, location, ...rest } = evidence ?? {};
     return {
       ...f,
