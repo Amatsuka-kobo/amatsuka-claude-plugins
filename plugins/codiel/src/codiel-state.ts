@@ -1371,6 +1371,17 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
           ? legacyMessage(latest.state)
           : `未完了の try があります: ${latest.statePath}(status: ${latest.state.status})。resume するか stop してください`
       )
+    // 結末の同期は最新の try だけを見る。結果待ちの try の上に次の try を作ると、
+    // その run の結末を記録できなくなる
+    if (
+      latest &&
+      !isLegacy(latest.state) &&
+      latest.state.status === "awaiting_outcome"
+    )
+      fail(
+        `前の try(${latest.statePath})は PR の結果を待っています(status: awaiting_outcome)。` +
+          "結果が決まり、record-outcome で記録してから init し直してください"
+      )
     // hooks は active run を 1 つだけ選ぶので、別の slug に未完了の run が残ると、その run のガードが外れる。
     // awaiting_outcome は終端に含まれ、hook のガードも掛からないので数えない
     const others = latestTries(root).filter(

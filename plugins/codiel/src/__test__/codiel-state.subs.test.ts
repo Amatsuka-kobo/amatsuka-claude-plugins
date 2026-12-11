@@ -201,6 +201,8 @@ test("sub-add --merged は、前の try でマージ済みだったサブにだ�
   ])
   expect(other.code).toBe(1)
   expect(other.err).toMatch(/同じ intent のサブ/)
+  // 読めない try は飛ばし、それより前の try を見る
+  fs.writeFileSync(statePath(root, "demo", 2), "{broken")
   expect(subAdd(root, "done", ["--merged"]).code).toBe(0)
 })
 
@@ -536,12 +538,7 @@ test("init --mode workflow は --scale light を拒否する", () => {
 })
 
 test("try-2 以降の init は、終端のどの状態の try からも mode を引き継ぐ", () => {
-  for (const status of [
-    "stopped",
-    "completed",
-    "rejected",
-    "awaiting_outcome"
-  ]) {
+  for (const status of ["stopped", "completed", "rejected"]) {
     const root = tmpProject()
     init(root, "demo", { "base-branch": "main" }, ["--mode", "workflow"])
     const p = statePath(root, "demo")
@@ -551,6 +548,24 @@ test("try-2 以降の init は、終端のどの状態の try からも mode を
     const r = init(root, "demo", { "base-branch": "main" })
     expect(r.code, status).toBe(0)
     expect(r.out.state.mode, status).toBe("workflow")
+  }
+})
+
+test("init は、PR の結果を待つ try の上に、次の try を作らない", () => {
+  for (const mode of ["standard", "workflow"]) {
+    const root = tmpProject()
+    init(root, "demo", { "base-branch": "main" }, ["--mode", mode])
+    const p = statePath(root, "demo")
+    const st = JSON.parse(fs.readFileSync(p, "utf8"))
+    st.status = "awaiting_outcome"
+    fs.writeFileSync(p, JSON.stringify(st))
+    const r = init(root, "demo", { "base-branch": "main" }, [
+      "--mode",
+      "workflow"
+    ])
+    expect(r.code, mode).toBe(1)
+    expect(r.err, mode).toMatch(/PR の結果を待っています/)
+    expect(fs.existsSync(statePath(root, "demo", 2)), mode).toBe(false)
   }
 })
 
