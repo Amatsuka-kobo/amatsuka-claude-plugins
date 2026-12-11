@@ -44,7 +44,16 @@ describe("unsafeExecRule の検出", () => {
     `execFile("cmd.exe", ["/c", \`\${cmd}\`])`,
     `spawnSync("pwsh", ["-Command", \`\${script}\`])`,
     `execFile(cmd, ["-c", "a" + name], { cwd })`,
-    `execFile(cmd, ["-COMMAND", \`\${script}\`])`
+    `execFile(cmd, ["-COMMAND", \`\${script}\`])`,
+    `spawn("python", ["-c", \`\${x}\`])`,
+    `spawn("node", ["-e", \`\${x}\`])`,
+    `spawn("sudo", ["sh", "-c", \`\${x}\`])`,
+    `spawn("perl", ["-e", \`\${x}\`])`,
+    `spawn("python3.11", ["-c", \`\${x}\`])`,
+    `spawn("mytool", ["-C", \`\${x}\`])`,
+    `execFile(cmd, ["-co", \`\${x}\`])`,
+    `execFile(cmd, ["-EncodedCommand", \`\${x}\`])`,
+    `execFile(cmd, ["/C", \`\${x}\`])`
   ])("%s を ask にする", (line) => {
     const findings = check("src/a.ts", [line])
     expect(findings).toHaveLength(1)
@@ -61,7 +70,7 @@ describe("unsafeExecRule の検出", () => {
     `execFileSync("git", ["-C", dir, "log", \`\${ref}\`])`,
     `spawnSync("make", ["-C", \`\${dir}\`])`,
     `execFileSync("git", ["-c", "user.name=x", "log", \`\${ref}\`])`,
-    `spawn("node", [script, \`--x=\${v}\`])`,
+    `spawn("ffmpeg", [script, \`--x=\${v}\`])`,
     `spawnSync("git", ["log", ref + "..HEAD"], { encoding: "utf8" })`
   ])("誤検知の型(所見 A4): %s は出さない", (line) => {
     expect(check("src/a.ts", [line])).toEqual([])

@@ -209,6 +209,26 @@ describe("newDependencyRule のほかのマニフェスト", () => {
     expect(check(fileDiff("package-lock.json", [old("1.1.0")]))).toHaveLength(1)
   })
 
+  it("文脈行にしか無いホストと、削除行にある共有のホストは許可しない", () => {
+    const line = (host: string, n: string) =>
+      `      "resolved": "https://${host}/a/-/a-${n}.tgz",`
+    const ctx = [
+      "diff --git a/package-lock.json b/package-lock.json",
+      "--- a/package-lock.json",
+      "+++ b/package-lock.json",
+      "@@ -1,2 +1,3 @@",
+      ` ${line("npm.corp.example", "1.0.0")}`,
+      `+${line("npm.corp.example", "1.1.0")}`
+    ].join("\n")
+    expect(check(ctx)).toHaveLength(1)
+    const shared = fileDiff(
+      "package-lock.json",
+      [line("github.com", "evil"), line("codeload.github.com", "evil")],
+      [line("github.com", "1.0.0")]
+    )
+    expect(check(shared)).toHaveLength(2)
+  })
+
   it("resolved の語を含むだけの行は出さない", () => {
     expect(
       check(

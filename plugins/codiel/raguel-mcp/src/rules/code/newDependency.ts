@@ -273,6 +273,14 @@ const REGISTRY_HOSTS = new Set([
 const RESOLVED_RE =
   /(?:^\s*["']?resolved["']?\s*:?|(?:^\s*|[{,]\s*)(?:tarball|repo)\s*:)\s*["']?([^\s"',}]+)/
 
+const SHARED_HOSTS = new Set([
+  "github.com",
+  "codeload.github.com",
+  "gitlab.com",
+  "bitbucket.org",
+  "raw.githubusercontent.com"
+])
+
 function hostOf(value: string): string | null {
   try {
     const u = new URL(value)
@@ -284,18 +292,16 @@ function hostOf(value: string): string | null {
 
 /** lockfile の追加行のうち、registry の外へ解決される行(マニフェストの有無によらず数える) */
 function offRegistryAdditions(file: DetailedDiffFile): number[] {
-  // 許可リストの 3 つに加え、同じ diff の削除行と文脈行にあるホスト(private registry)も許可する
+  // 許可リストの 3 つに加え、同じ diff の削除行にあるホスト(private registry)も許可する。
+  // 文脈行は取らない。誰でも置ける共有のホストは、削除行にあっても許可しない
   const hosts = new Set(REGISTRY_HOSTS)
   const deleted = new Set<string>()
-  for (const hunk of file.hunks) {
-    for (const raw of hunk) {
-      if (raw[0] === "+") continue
-      const value = raw.slice(1).match(RESOLVED_RE)?.[1]
-      if (!value) continue
-      if (raw[0] === "-") deleted.add(value)
-      const host = hostOf(value)
-      if (host) hosts.add(host)
-    }
+  for (const l of file.deletions) {
+    const value = l.match(RESOLVED_RE)?.[1]
+    if (!value) continue
+    deleted.add(value)
+    const host = hostOf(value)
+    if (host && !SHARED_HOSTS.has(host)) hosts.add(host)
   }
   const indexes: number[] = []
   file.additions.forEach((line, index) => {

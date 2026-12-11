@@ -41737,6 +41737,13 @@ var REGISTRY_HOSTS = /* @__PURE__ */ new Set([
   "npm.pkg.github.com"
 ]);
 var RESOLVED_RE = /(?:^\s*["']?resolved["']?\s*:?|(?:^\s*|[{,]\s*)(?:tarball|repo)\s*:)\s*["']?([^\s"',}]+)/;
+var SHARED_HOSTS = /* @__PURE__ */ new Set([
+  "github.com",
+  "codeload.github.com",
+  "gitlab.com",
+  "bitbucket.org",
+  "raw.githubusercontent.com"
+]);
 function hostOf(value) {
   try {
     const u = new URL(value);
@@ -41748,15 +41755,12 @@ function hostOf(value) {
 function offRegistryAdditions(file2) {
   const hosts = new Set(REGISTRY_HOSTS);
   const deleted = /* @__PURE__ */ new Set();
-  for (const hunk of file2.hunks) {
-    for (const raw of hunk) {
-      if (raw[0] === "+") continue;
-      const value = raw.slice(1).match(RESOLVED_RE)?.[1];
-      if (!value) continue;
-      if (raw[0] === "-") deleted.add(value);
-      const host = hostOf(value);
-      if (host) hosts.add(host);
-    }
+  for (const l of file2.deletions) {
+    const value = l.match(RESOLVED_RE)?.[1];
+    if (!value) continue;
+    deleted.add(value);
+    const host = hostOf(value);
+    if (host && !SHARED_HOSTS.has(host)) hosts.add(host);
   }
   const indexes = [];
   file2.additions.forEach((line, index) => {
@@ -41948,12 +41952,42 @@ var SHELL_PROGRAMS = /* @__PURE__ */ new Set([
   "bash",
   "zsh",
   "dash",
+  "ash",
+  "ksh",
+  "csh",
+  "fish",
+  "busybox",
   "cmd",
   "powershell",
-  "pwsh"
+  "pwsh",
+  "env",
+  "sudo",
+  "xargs",
+  "nice",
+  "timeout",
+  "python",
+  "perl",
+  "ruby",
+  "node"
 ]);
-var SHELL_FLAGS_RE = /["'`](?:-c|\/c)["'`]/;
-var POWERSHELL_FLAG_RE = /["'`]-Command["'`]/i;
+var SAFE_PROGRAMS = /* @__PURE__ */ new Set([
+  "git",
+  "make",
+  "tar",
+  "npm",
+  "pnpm",
+  "yarn",
+  "docker",
+  "kubectl",
+  "cargo",
+  "go",
+  "ls",
+  "cat",
+  "grep",
+  "sed",
+  "rg"
+]);
+var EXEC_FLAG_RE = /["'`](?:-c|\/c|-e|-ec|-enc|-encodedcommand|-co(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)["'`]/i;
 function readCall(line, open2) {
   const args = [];
   let depth = 0;
@@ -41985,7 +42019,7 @@ function programName(arg) {
   const lit = arg.trim().match(/^(["'`])(.*)\1$/);
   if (!lit) return "";
   const base = lit[2].slice(lit[2].lastIndexOf("/") + 1);
-  return base.replace(/\.exe$/i, "").toLowerCase();
+  return base.replace(/\.exe$/i, "").toLowerCase().replace(/[\d.]+$/, "");
 }
 function isArgvOnlyCall(call) {
   const { args } = call;
@@ -41995,8 +42029,9 @@ function isArgvOnlyCall(call) {
     return false;
   }
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false;
-  if (POWERSHELL_FLAG_RE.test(argv)) return false;
-  if (programName(first) === "" && SHELL_FLAGS_RE.test(argv)) return false;
+  if (!SAFE_PROGRAMS.has(programName(first)) && EXEC_FLAG_RE.test(argv)) {
+    return false;
+  }
   if (/\bshell\b/.test(call.text)) return false;
   if (opts !== void 0) {
     if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {

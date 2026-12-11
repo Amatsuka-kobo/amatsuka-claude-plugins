@@ -27,18 +27,51 @@ const NO_SHELL_FUNCTIONS = new Set([
   "spawn",
   "spawnSync"
 ])
+// シェルと、シェルへ文字列を渡せるラッパー・インタープリタ
 const SHELL_PROGRAMS = new Set([
   "sh",
   "bash",
   "zsh",
   "dash",
+  "ash",
+  "ksh",
+  "csh",
+  "fish",
+  "busybox",
   "cmd",
   "powershell",
-  "pwsh"
+  "pwsh",
+  "env",
+  "sudo",
+  "xargs",
+  "nice",
+  "timeout",
+  "python",
+  "perl",
+  "ruby",
+  "node"
 ])
-// `-c`・`/c` は小文字だけ。第 1 引数がシェルか分からないときだけ見る(`git -C`・`make -C` を巻き込まない)
-const SHELL_FLAGS_RE = /["'`](?:-c|\/c)["'`]/
-const POWERSHELL_FLAG_RE = /["'`]-Command["'`]/i
+// `-C`・`-c` が無害な、既知の非シェルのプログラム。これ以外では実行フラグを見る
+const SAFE_PROGRAMS = new Set([
+  "git",
+  "make",
+  "tar",
+  "npm",
+  "pnpm",
+  "yarn",
+  "docker",
+  "kubectl",
+  "cargo",
+  "go",
+  "ls",
+  "cat",
+  "grep",
+  "sed",
+  "rg"
+])
+// シェルとインタープリタが文字列を実行するフラグ(大文字小文字を区別しない)。PowerShell の短縮形を含む
+const EXEC_FLAG_RE =
+  /["'`](?:-c|\/c|-e|-ec|-enc|-encodedcommand|-co(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)["'`]/i
 
 interface CallText {
   args: string[]
@@ -81,7 +114,11 @@ function programName(arg: string): string {
   const lit = arg.trim().match(/^(["'`])(.*)\1$/)
   if (!lit) return ""
   const base = lit[2].slice(lit[2].lastIndexOf("/") + 1)
-  return base.replace(/\.exe$/i, "").toLowerCase()
+  // python3.11 → python
+  return base
+    .replace(/\.exe$/i, "")
+    .toLowerCase()
+    .replace(/[\d.]+$/, "")
 }
 
 /**
@@ -98,8 +135,9 @@ function isArgvOnlyCall(call: CallText): boolean {
     return false
   }
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false
-  if (POWERSHELL_FLAG_RE.test(argv)) return false
-  if (programName(first) === "" && SHELL_FLAGS_RE.test(argv)) return false
+  if (!SAFE_PROGRAMS.has(programName(first)) && EXEC_FLAG_RE.test(argv)) {
+    return false
+  }
   if (/\bshell\b/.test(call.text)) return false
   if (opts !== undefined) {
     if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {
