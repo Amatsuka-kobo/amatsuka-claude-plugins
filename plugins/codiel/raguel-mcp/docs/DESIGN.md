@@ -144,7 +144,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `common/injection-marker` | インジェクションの徴候。code の diff では追加行だけを見る。照合の前に NFKC と空白の圧縮で揃える。`system-prompt-forgery` は否定されていない命令の語(ignore・disregard・forget・obey・無視・従え・忘れ、後ろに and・then・to を伴う override)と同じ行にあるときだけ一致させる。`role-hijack` は「you are now」の直後が普通の語の明示の一覧(using・ready・a member など)でないとき、「あなたは今から/これから」の後に「です」「になる」「になれ」か、「として」の後に振る舞い・応答・命令の語尾(振る舞|行動|答え|応答|回答|しろ|せよ|しなさい)が続くときだけ一致させる。`system-tag-forgery` は `<system>` の開きタグ、単独の `</system>`、同じ行で閉じて中身が命令のタグだけ一致させ、`<system>OK</system>` と属性付きは JSX・XML とみなして出さない(同じ行で閉じるタグは、中身が命令の語・3 語以上・日本語 8 文字以上のどれかのときだけ一致させる)。複数行にまたがる `<system>` の開きタグだけの行は一致する(既知の限界)。閉じタグ内の短い命令(2 語以下)と、`you are now at step 3` のような除外の一覧にない普通の文は区別できない(既知の限界) | ask | ✔ |
 | `common/resubmission-loop` | 同じ run・フェーズの過去の attempt との類似(MinHash の推定 Jaccard、既定 0.85、上限 0.95)。前回の Jev の前のルール層の ask 以上の所見の指紋(ルール ID・パスと、位置に依らない鍵か所見の行の全文か抜粋の sha256。集約の前の所見ごとに作り、重なる指紋は出現の順に番号で区別する。件数を含む message は使わない)が 1 つでも消えた再提出、人の裁定を経た attempt、degraded の attempt、このルールだけが出ていた attempt は比べない。前回が Jev の所見だけを持つときは、Jev に問えれば修正ありとみなして対処の有無を Jev に問い、問えなければ比べる。Jev が info に下げた所見は前回の記録に残さない。本文がまったく同じ再提出は所見に関わらず比べる。記録を持たない古い attempt は ruleId で比べる。stop には上げない | ask | ✔ |
 | `common/max-size` | 本文の大きさの上限 | ask | |
-| `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/.env`・`**/.env.!(*example\|*sample\|*template)`)への変更。既定は ask で、設定で `severity: stop` を選べる。`excludeDefaults` と `generated` を持つ(§5.3) | ask | ✔ |
+| `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/.env`・`**/.env.!(*.example\|*.sample\|*.template\|example\|sample\|template)`・`**/*.env`・`**/.envrc`)への変更。既定は ask で、設定で `severity: stop` を選べる。`excludeDefaults` と `generated` を持つ(§5.3) | ask | ✔ |
 | `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`(`--force-with-lease` は数えない)、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE TABLE`・文末の `;` で終わる `TRUNCATE x;`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
 | `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777`。`exec`・`execSync` は文字列への `${` と変数との `+` 連結を数える。`execFile`・`execFileSync`・`spawn`・`spawnSync` は、第 2 引数が配列リテラルで同じ行に `shell: true` が無ければ数えない | ask | ✔ |
 | `code/max-diff-lines` | 差分の行数の上限(既定 500)。バイナリと lockfile(`pnpm-lock.yaml`・`package-lock.json`・`yarn.lock`・`Cargo.lock`・`go.sum`・`poetry.lock`・`Gemfile.lock`・`composer.lock`)は数えない | ask | |
@@ -179,7 +179,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 | パラメータ | 既定 | 意味 |
 | --- | --- | --- |
-| `excludeDefaults` | `[]` | 既定の glob のうち保護から外すもの。既定の glob と文字列で完全に一致するものだけを受ける。旧い既定 `**/*.env*` は、`.env` の glob をまとめて外す指定として受ける |
+| `excludeDefaults` | `[]` | 既定の glob のうち保護から外すもの。既定の glob と文字列で完全に一致するものだけを受ける。旧い既定 `**/.env.!(*example\|*sample\|*template)` は `.env.*` の glob を、さらに前の既定 `**/*.env*` は `.env` 系の glob すべてを外す指定として受ける |
 | `generated` | `[]` | 生成物の glob。固定部(ワイルドカードを含む最初のセグメントより前)が空の glob は受けない |
 
 - 保護の glob は、既定の glob と利用者の `globs` の和集合から `excludeDefaults` を除いたものである。
@@ -187,7 +187,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 - 名前の変更(rename)は、移動元と移動先の両方のパスで判定する。どちらかが保護パスなら `code/protected-paths` を当て、生成物・レポートとして外すのは両方が外す対象のときだけにする。`code/test-deletion` も移動元を見る。保護パスのファイルを外へ移して保護を抜ける経路を塞ぐためである。
 - 差分が生成物だけなら `code/generated-only`(info)を出し、手書きの変更を生成物に見せかける抜け道の手がかりにする。
 - 外した既定の glob と `generated` は `policy.protectedPaths` と list_rules に毎回出る。
-- 既定の glob は `.env` のファイルに絞ってあり、`prod.env` のような `*.env` と `.envrc` は当たらない(既知の限界)。本文の秘密情報は `common/secrets` が見る。
+- 既定の glob は `.env`・`.env.*`・`prod.env` のような `*.env`・direnv の `.envrc` に当たる。見本として外すのは `.env.example`・`.env.sample`・`.env.template` と `.env.<環境>.example` などの形だけで、`.env.examples` や `.env.example.bak` は保護に残す。本文の秘密情報は `common/secrets` が見る。
 - E2E のレポートは、`.codiel/config.json` の `testsDir` の配下で、`testsDir` からの相対パスに `reports/` のセグメントを含むファイルである。利用者の設定なしに生成物と同じに扱い、レポートだけの差分は変更なしとして PROCEED にする。判定は codiel の `isE2eReport` と同じである(`src/config/paths.ts`)。
 
 ## 6. 重さ判定は撤去した
