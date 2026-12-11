@@ -503,7 +503,6 @@ describe("destructiveOpsRule の許可設定(Issue #381)", () => {
 
   it.each([
     ['"Bash(a)", "command": "rm -rf /"'],
-    ['"Bash(a)", "Bash(rm -rf /)"'],
     ['"allow": ["Bash(a)"], "hooks": {"x": "rm -rf /"}'],
     ['"deny": ["Bash(a)"], "command": "rm -rf /"'],
     ['"command": "rm -rf /"'],
@@ -537,5 +536,64 @@ describe("destructiveOpsRule の許可設定(Issue #381)", () => {
         " ]"
       ])
     ).toEqual(["stop"])
+  })
+})
+
+describe("destructiveOpsRule の許可設定の配列の範囲(Issue #381)", () => {
+  const SETTINGS = ".claude/settings.json"
+  const RM = '"Bash(rm -rf /)"'
+
+  it("最後の要素と同じ行の ] で deny を閉じ、1 行目に要素がある allow の要素は数える", () => {
+    expect(
+      sevs(SETTINGS, [
+        ' "deny": [',
+        ' "Bash(a)"],',
+        '+"allow": ["Bash(b)",',
+        `+  ${RM}`,
+        " ]"
+      ])
+    ).toEqual(["stop"])
+  })
+
+  it("閉じた同じ行で次のキーを開く形も読む", () => {
+    expect(
+      sevs(SETTINGS, [
+        ' "deny": [',
+        ' "Bash(a)"], "allow": [',
+        `+  ${RM}`,
+        " ]"
+      ])
+    ).toEqual(["stop"])
+  })
+
+  it("deny の配列の中の 1 行に複数の要素があっても数えない", () => {
+    expect(sevs(SETTINGS, [' "deny": [', `+  "Bash(a)", ${RM}`, " ]"])).toEqual(
+      []
+    )
+  })
+
+  it("開きの行の要素も、キーで判定する", () => {
+    expect(sevs(SETTINGS, [`+"deny": [${RM},`, '+  "Bash(b)"', " ]"])).toEqual(
+      []
+    )
+    expect(sevs(SETTINGS, [`+"allow": [${RM},`, '+  "Bash(b)"', " ]"])).toEqual(
+      ["stop"]
+    )
+  })
+
+  it("deny を閉じた後の別の配列の要素の形の行は、deny の要素として外さない", () => {
+    const got = sevs(SETTINGS, [
+      ' "deny": [',
+      ' "Bash(a)"],',
+      ' "args": [',
+      '+  "sh(rm -rf /)"'
+    ])
+    expect(got).toHaveLength(1)
+  })
+
+  it("圧縮した 1 行の JSON は今までどおり stop にする(限界)", () => {
+    expect(sevs(SETTINGS, [`+{"permissions":{"deny":[${RM}]}}`])).toEqual([
+      "stop"
+    ])
   })
 })

@@ -41747,33 +41747,57 @@ var DELETE_LOOKAHEAD_LINES = 10;
 var CODE_EXT_RE = /\.(?:tsx?|jsx?|mjs|mts|cjs|cts|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i;
 var SETTINGS_PATH_RE = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i;
 var PERM_STR = String.raw`"[A-Za-z][\w:-]*\((?:[^"\\]|\\.)*\)"`;
-var PERM_ELEMENT_RE = new RegExp(String.raw`^\s*${PERM_STR}\s*,?\s*$`);
-var PERM_ONE_LINE_RE = new RegExp(
-  String.raw`^\s*"(allow|deny|ask)"\s*:\s*\[\s*(?:${PERM_STR}\s*,\s*)*(?:${PERM_STR}\s*)?\]\s*,?\s*$`
-);
-var PERM_OPEN_RE = /^\s*"(allow|deny|ask)"\s*:\s*\[\s*$/;
+var JSON_TOKEN_RE = /"(?:[^"\\]|\\.)*"|[[\]{}:,]/g;
+var PERM_STR_RE = new RegExp(`^${PERM_STR}$`);
+function heavierMark(a, b) {
+  const rank = { skip: 0, ask: 1 };
+  const r = (m) => m === void 0 ? 2 : rank[m];
+  return r(a) >= r(b) ? a : b;
+}
 function permissionMarks(file2) {
   const marks = [];
   for (const hunk of file2.hunks) {
     let key;
     let open2 = false;
+    let pending;
     for (const raw of hunk) {
       const kind = raw[0];
       if (kind !== " " && kind !== "+") continue;
-      const line = raw.slice(1);
-      let mark;
-      const one = PERM_ONE_LINE_RE.exec(line);
-      if (one) {
-        mark = one[1] === "allow" ? void 0 : "skip";
-      } else if (PERM_ELEMENT_RE.test(line)) {
-        mark = open2 ? key === "allow" ? void 0 : "skip" : "ask";
-      }
-      const opened = PERM_OPEN_RE.exec(line);
-      if (opened) {
-        key = opened[1];
-        open2 = true;
-      } else if (open2 && /^\s*\]/.test(line)) open2 = false;
-      if (kind === "+") marks.push(mark);
+      const tokens = raw.slice(1).match(JSON_TOKEN_RE) ?? [];
+      let pure = true;
+      let mark = "skip";
+      let elements = 0;
+      tokens.forEach((t, i) => {
+        if (t === "[") {
+          open2 = pending !== void 0;
+          key = pending;
+          pending = void 0;
+        } else if (t === "]") {
+          open2 = false;
+          pending = void 0;
+        } else if (t === ":" || t === ",") {
+        } else if (t === "{" || t === "}") {
+          pure = false;
+          pending = void 0;
+        } else if (tokens[i + 1] === ":") {
+          if (/^"(?:allow|deny|ask)"$/.test(t)) pending = t.slice(1, -1);
+          else {
+            pure = false;
+            pending = void 0;
+          }
+        } else {
+          pending = void 0;
+          if (!PERM_STR_RE.test(t)) pure = false;
+          else {
+            elements++;
+            mark = heavierMark(
+              mark,
+              open2 ? key === "allow" ? void 0 : "skip" : "ask"
+            );
+          }
+        }
+      });
+      if (kind === "+") marks.push(pure && elements > 0 ? mark : void 0);
     }
   }
   return marks.length === file2.additions.length ? marks : file2.additions.map(() => void 0);

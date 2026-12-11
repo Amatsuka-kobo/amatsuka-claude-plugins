@@ -32,48 +32,75 @@ const SETTINGS_PATH_RE = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i
 /** 許可設定の要素の JSON の文字列(`Tool(...)` の形。中の `\"` は 1 つの文字列に含める) */
 const PERM_STR = String.raw`"[A-Za-z][\w:-]*\((?:[^"\\]|\\.)*\)"`
 
-/** 要素だけの行。余計な `"…"` や `:` を含む行(`"Bash(a)", "command": "…"`)は要素とみなさない */
-const PERM_ELEMENT_RE = new RegExp(String.raw`^\s*${PERM_STR}\s*,?\s*$`)
+/** JSON の文字列と、配列・オブジェクト・区切りの記号 */
+const JSON_TOKEN_RE = /"(?:[^"\\]|\\.)*"|[[\]{}:,]/g
 
-/** 1 行で閉じた `"allow"`・`"deny"`・`"ask"` の配列 */
-const PERM_ONE_LINE_RE = new RegExp(
-  String.raw`^\s*"(allow|deny|ask)"\s*:\s*\[\s*(?:${PERM_STR}\s*,\s*)*(?:${PERM_STR}\s*)?\]\s*,?\s*$`
-)
-
-/** 複数行の配列の開き(`"deny": [`) */
-const PERM_OPEN_RE = /^\s*"(allow|deny|ask)"\s*:\s*\[\s*$/
+const PERM_STR_RE = new RegExp(`^${PERM_STR}$`)
 
 /** 設定の許可設定の要素の扱い。skip は数えない、ask は配列のキーが見えないので ask に下げる */
 type PermissionMark = "skip" | "ask" | undefined
 
+/** 重い方(数える > ask > skip)。undefined は数える */
+function heavierMark(a: PermissionMark, b: PermissionMark): PermissionMark {
+  const rank = { skip: 0, ask: 1 } as const
+  const r = (m: PermissionMark) => (m === undefined ? 2 : rank[m])
+  return r(a) >= r(b) ? a : b
+}
+
 /**
  * 設定ファイルの追加行ごとに、許可設定の要素の扱いを決める。
- * hunk の文脈行と追加行を通して読み、直近の `"allow"`・`"deny"`・`"ask"` の `[` から `]` までを
- * 配列の範囲とする。deny・ask の要素は数えず、allow の要素は今までどおり数え、
- * キーが hunk に見えない要素は ask に下げる。`"command": "…"` のようなキーを伴う値は要素にならない
+ * hunk の文脈行と追加行を通して、行を JSON の文字列と記号に分けて読み、直近の
+ * `"allow"`・`"deny"`・`"ask"` の `[` から対応する `]` までを配列の範囲とする(同じ行で閉じて
+ * 次のキーを開く形も読む)。deny・ask の要素は数えず、allow の要素は今までどおり数え、
+ * キーが hunk に見えない要素は ask に下げる。
+ * 行は、記号が `[ ] , :` だけで、キーが allow・deny・ask だけで、キー以外の文字列がすべて
+ * `Tool(...)` の形のときだけ要素の行にする。それ以外(`"command": "…"`・`{` を含む行)は数える
  */
 function permissionMarks(file: DetailedDiffFile): PermissionMark[] {
   const marks: PermissionMark[] = []
   for (const hunk of file.hunks) {
     let key: string | undefined
     let open = false
+    let pending: string | undefined
     for (const raw of hunk) {
       const kind = raw[0]
       if (kind !== " " && kind !== "+") continue
-      const line = raw.slice(1)
-      let mark: PermissionMark
-      const one = PERM_ONE_LINE_RE.exec(line)
-      if (one) {
-        mark = one[1] === "allow" ? undefined : "skip"
-      } else if (PERM_ELEMENT_RE.test(line)) {
-        mark = open ? (key === "allow" ? undefined : "skip") : "ask"
-      }
-      const opened = PERM_OPEN_RE.exec(line)
-      if (opened) {
-        key = opened[1]
-        open = true
-      } else if (open && /^\s*\]/.test(line)) open = false
-      if (kind === "+") marks.push(mark)
+      const tokens = raw.slice(1).match(JSON_TOKEN_RE) ?? []
+      let pure = true
+      let mark: PermissionMark = "skip"
+      let elements = 0
+      tokens.forEach((t, i) => {
+        if (t === "[") {
+          open = pending !== undefined
+          key = pending
+          pending = undefined
+        } else if (t === "]") {
+          open = false
+          pending = undefined
+        } else if (t === ":" || t === ",") {
+          // 区切り
+        } else if (t === "{" || t === "}") {
+          pure = false
+          pending = undefined
+        } else if (tokens[i + 1] === ":") {
+          if (/^"(?:allow|deny|ask)"$/.test(t)) pending = t.slice(1, -1)
+          else {
+            pure = false
+            pending = undefined
+          }
+        } else {
+          pending = undefined
+          if (!PERM_STR_RE.test(t)) pure = false
+          else {
+            elements++
+            mark = heavierMark(
+              mark,
+              open ? (key === "allow" ? undefined : "skip") : "ask"
+            )
+          }
+        }
+      })
+      if (kind === "+") marks.push(pure && elements > 0 ? mark : undefined)
     }
   }
   return marks.length === file.additions.length
