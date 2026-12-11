@@ -144,10 +144,10 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `common/max-size` | 本文の大きさの上限 | ask | |
 | `code/protected-paths` | 保護 glob(既定 `.github/**`・`infra/**`・`**/*.env*`)への変更。`excludeDefaults` と `generated` を持つ(§5.3) | stop | ✔ |
 | `code/destructive-ops` | `rm -rf` の `/`・`~`・`$HOME`・未クォートの変数展開、`git push --force` と `+<refspec>`、`git reset --hard` と `git clean -f`、`DROP TABLE`・`DROP DATABASE`・`TRUNCATE`、`WHERE` の無い `DELETE FROM` | stop | ✔ |
-| `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777` | ask | ✔ |
-| `code/max-diff-lines` | 差分の行数の上限(既定 500) | ask | |
-| `code/test-deletion` | テストの削除・skip 化(Go・Python・Java の命名と skip 表記を含む) | ask | |
-| `code/new-dependency` | package.json の依存ブロックの内側の新しい名前 | ask | |
+| `code/unsafe-exec` | `eval(`・`new Function(`・外部入力を渡す `child_process`・`curl \| sh`・`chmod 777`。`exec`・`execSync` は文字列への `${` と変数との `+` 連結を数える。`execFile`・`execFileSync`・`spawn`・`spawnSync` は、第 2 引数が配列リテラルで同じ行に `shell: true` が無ければ数えない | ask | ✔ |
+| `code/max-diff-lines` | 差分の行数の上限(既定 500)。バイナリと lockfile(`pnpm-lock.yaml`・`package-lock.json`・`yarn.lock`・`Cargo.lock`・`go.sum`・`poetry.lock`・`Gemfile.lock`・`composer.lock`)は数えない | ask | |
+| `code/test-deletion` | テストの削除・skip 化(Go・Python・Java の命名と skip 表記を含む)。`xit(`・`xdescribe(`・`t.Skip(` はテストファイルの中だけで数える | ask | |
+| `code/new-dependency` | package.json の依存ブロックの内側の新しい名前。Cargo.toml は `[dependencies]`・`[dev-dependencies]`・`[build-dependencies]`・`[target.*.dependencies]`・`[patch.*]`・`[replace]` を加えたセクションの内側だけを見る。dotted key と引用符つきのキーも受ける。lockfile の追加は、同じ diff のマニフェストに新しい依存があるときだけ数える。見出しが hunk の外にある package.json と Cargo.toml は、値が依存の書式に見える行だけを数え、`engines` の `node` などは除く | ask | |
 | `plan/irreversible-ops` | 不可逆な操作の語(語幹一致) | info | |
 | `plan/max-steps` | plan のステップ数。`## Step N` の見出しを数え、無ければ番号付きリストを数える | info | |
 | `plan/scope-keywords` | objective に含まれない領域への言及 | info | |
@@ -157,6 +157,10 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 
 - `.md`・テストファイル・コメント行では、`code/destructive-ops` は stop を ask に、`code/unsafe-exec` は ask を info に下げる。ファイルの種別は Raguel が組んだ diff のパスで決まる。
 - info の所見は判定を動かさない。
+- `code/unsafe-exec` がシェルを経由しないとみなすのは、呼び出しが同じ行で括弧の対応まで閉じ、第 1 引数が連結でも、シェル(`sh`・`bash`・`cmd`・`pwsh` など)でもなく、インタープリタ・ラッパー(`python`・`node`・`env`・`sudo` など)のときは配列に実行フラグも本物のシェルの名前も無く、既知の非シェル(`git`・`make`・`tar`・`npm` など)以外では配列に `-c`・`/c`・`-e`・PowerShell の `-Command` の短縮形(大文字小文字を区別しない)が無く、第 3 引数が無いか `shell` の語と展開を含まないオブジェクトリテラルのときだけである。複数行の呼び出しは除外せず、従来どおり判定する。
+- `code/new-dependency` は、lockfile の追加を registry(registry.npmjs.org・registry.yarnpkg.com・npm.pkg.github.com)の外へ解決されるもの(`tarball:`・`repo:`・`resolved` が git・`file:`・許可リスト外の URL)に限って、マニフェストが無くても数える。限界として、registry 内の新しい依存を lockfile だけで持ち込む変更は検出しない。
+- `code/new-dependency` の限界として、見出しが hunk の外にある package.json では、`node`・`npm`・`pnpm`・`yarn`・`bun`・`deno`・`vscode` を `engines` の取り違えを避けるために除外する。同名の実在するパッケージの追加は、見出しが hunk の中に見えるときだけ検出する。
+- `code/new-dependency` の lockfile の検出は、pnpm の `directory` の解決・yarn berry の `resolution`・package-lock v1 の `version` の URL・`npm-shrinkwrap.json` と `bun.lock` などの lockfile を見ない。registry の許可リストには、同じ diff の削除行にあるホスト(private registry)も加える。文脈行のホストと、github.com・codeload.github.com・gitlab.com・bitbucket.org・raw.githubusercontent.com は加えない。
 - 所見はルールとファイルの組ごとに 1 件へ集約し、抜粋は最初の 3 か所だけを残す。`01-rules.json` は 500 件までとする。
 - 各ルールは `params` のスキーマ(名前・型・既定値・和集合か置換か)を持ち、list_rules がそれを載せる。
 

@@ -11,7 +11,11 @@ import { isTestPath } from "./patternScan.js"
 const RULE_ID = "code/test-deletion"
 
 const SKIP_MARKER_RE =
-  /\b(it|describe|test)\.skip\s*\(|\bx(it|describe)\s*\(|@pytest\.mark\.skip\b|@unittest\.skip|\bt\.Skip(Now|f)?\s*\(|@Disabled\b/
+  /\b(it|describe|test)\.skip\s*\(|@pytest\.mark\.skip\b|@unittest\.skip|@Disabled\b/
+
+/** 一般のコードにも現れる名前(`xit(5)`・`t.Skip(`)。テストファイルの中だけで数える */
+const TEST_ONLY_SKIP_RE =
+  /(?<![.\w$])x(it|describe)\s*\(|\bt\.Skip(Now|f)?\s*\(/
 
 export const testDeletionRule: Rule = {
   id: RULE_ID,
@@ -41,8 +45,13 @@ export const testDeletionRule: Rule = {
           evidence: { location: from, path: from }
         })
       }
+      const inTest = isTestPath(file.path)
       file.additions.forEach((line, i) => {
-        if (!SKIP_MARKER_RE.test(line)) return
+        if (
+          !SKIP_MARKER_RE.test(line) &&
+          !(inTest && TEST_ONLY_SKIP_RE.test(line))
+        )
+          return
         findings.push({
           ruleId: RULE_ID,
           severity,
