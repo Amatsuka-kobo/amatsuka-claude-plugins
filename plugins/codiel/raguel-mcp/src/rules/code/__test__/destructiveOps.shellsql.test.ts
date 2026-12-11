@@ -59,7 +59,7 @@ describe("destructive-ops: シェルの SQL クライアントの TRUNCATE(PR #3
     ).toEqual(["ask"])
     expect(
       sev("src/a.rs", 'Command::new("app")', '  .arg(x.help("rm -rf /"))')
-    ).toEqual(["ask"])
+    ).toEqual(["stop"])
     expect(sev("src/a.rs", 'Command::new("sh")', '  .arg("rm -rf /")')).toEqual(
       ["stop"]
     )

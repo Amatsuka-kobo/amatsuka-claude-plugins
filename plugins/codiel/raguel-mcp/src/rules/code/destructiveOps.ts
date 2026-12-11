@@ -391,7 +391,7 @@ interface LineInfo {
   /** 実行の呼び出しの引数が前の行から続いている行(引数の 3 行目以降) */
   cont: boolean
   /** コード以外のファイルで、`psql` などの SQL として読む行(散文の語を除いて数える) */
-  shell: boolean
+  shell: "line" | "body" | undefined
   /** 文字列・正規表現リテラルの区間(開始位置の昇順) */
   spans: Span[]
 }
@@ -422,19 +422,46 @@ const TRUNCATE_STATEMENT_HEAD_RE = new RegExp(`^${TRUNCATE_STATEMENT_SRC}`)
 
 /**
  * コード以外のファイルの SQL クライアントの行で、小文字も数える文の形。識別子の並びの後に
- * `;`・引用符・`)`・行末・CASCADE などが続くものだけ(`mysql: truncate logs now` の散文は数えない)
+ * hard(`;`・CASCADE などの SQL の終わり)か、soft(引用符・`)`・行末・SQL のコメント)が続くもの。
+ * soft は散文(`install mysql then truncate logs"`)と区別できないので、文の先頭(shellStatementStart)でだけ数える
  */
 const SHELL_STATEMENT_RE = new RegExp(
-  `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+|\\s*(?:[;"'\`)]|$))`,
+  `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:(?<hard>${OPTION}+|\\s*;)|(?<soft>\\s*(?:["'\`)]|$)|\\s+(?:--|/\\*)))`,
   "gi"
 )
 
-/** 行の末尾のシェルのコメント(引用符の外の、空白の後ろの `#`)の開始位置。無ければ行の長さ */
-function commentStart(line: string): number {
+/** pos の直前が、文の先頭(行頭・引用符の開き・`;`・`-c `・`-e `)か */
+function shellStatementStart(line: string, pos: number): boolean {
+  let k = pos - 1
+  while (k >= 0 && /\s/.test(line[k])) k--
+  if (k < 0 || "\"'`;".includes(line[k])) return true
+  return (
+    k < pos - 1 &&
+    (((line[k] === "c" || line[k] === "e") && line[k - 1] === "-") ||
+      line.startsWith("--command", k - 8) ||
+      line.startsWith("--execute", k - 8))
+  )
+}
+
+/**
+ * 小文字の truncate を数えない末尾の範囲の開始位置。無ければ行の長さ。
+ * ヒアドキュメントの中(body)は、SQL のコメント(空白の後ろの `--`)から後ろ。
+ * それ以外は、シェルのコメント(引用符の外の、空白の後ろの `#`。`\#`・`\"` のエスケープを読む)から後ろ
+ */
+function commentStart(line: string, body: boolean): number {
+  if (body) {
+    for (let i = line.indexOf("--"); i >= 0; i = line.indexOf("--", i + 1)) {
+      if (i === 0 || /\s/.test(line[i - 1])) return i
+    }
+    return line.length
+  }
   let quote = ""
   for (let i = 0; i < line.length; i++) {
     const c = line[i]
-    if (quote) {
+    if (quote === "'") {
+      if (c === "'") quote = ""
+    } else if (c === "\\") i++
+    else if (quote) {
       if (c === quote) quote = ""
     } else if (c === '"' || c === "'") quote = c
     else if (c === "#" && (i === 0 || /\s/.test(line[i - 1]))) return i
@@ -455,9 +482,14 @@ function findTruncate(line: string, ctx: LineInfo): number[] {
     )
   ]
   if (ctx.shell) {
-    const end = commentStart(line)
+    const end = commentStart(line, ctx.shell === "body")
     for (const m of line.matchAll(SHELL_STATEMENT_RE)) {
-      if (m.index < end) positions.push(m.index)
+      if (
+        m.index < end &&
+        (m.groups?.hard !== undefined || shellStatementStart(line, m.index))
+      ) {
+        positions.push(m.index)
+      }
     }
   }
   return [...new Set(positions)].sort((x, y) => x - y)
@@ -526,7 +558,16 @@ const CONT_PAREN_SRC = `\\b(?:exec|spawn|execa|system|popen|check_call|check_out
 const ARG_CALL_RE = /\.args?\s*\(/
 
 /** clap の引数の定義(`.arg(Arg::new("x").help("…"))`)。実行の呼び出しではない */
-const CLAP_RE = /\bArg::new\s*\(|\.help\s*\(/
+const CLAP_ARG_RE = /\.args?\s*\(\s*Arg::new\s*\(/g
+
+/** リテラルとコメントの外に、clap の `.arg(Arg::new(` がある行 */
+function hasClapArg(line: string, spans: Span[]): boolean {
+  if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) return false
+  for (const m of line.matchAll(CLAP_ARG_RE)) {
+    if (spanAt(spans, m.index) === undefined) return true
+  }
+  return false
+}
 
 /** 実行する呼び出しと、括弧なしの `system "…"` */
 const EXEC_CALL_RE = new RegExp(
@@ -548,12 +589,15 @@ const PREV_OPEN_RE = new RegExp(
 function isExecLine(
   file: DetailedDiffFile,
   index: number,
-  commandNew: boolean[]
+  commandNew: boolean[],
+  spans: Span[]
 ): boolean {
   const line = file.additions[index]
+  // clap の `Command::new("app").arg(Arg::new(…).help("…"))` は、実行の呼び出しではない
+  const clap = hasClapArg(line, spans)
   return (
-    EXEC_CALL_RE.test(line) ||
-    (commandNew[index] && ARG_CALL_RE.test(line) && !CLAP_RE.test(line)) ||
+    EXEC_CALL_RE.test(clap ? line.replace(/\bCommand::new\s*\(/g, "") : line) ||
+    (commandNew[index] && !clap && ARG_CALL_RE.test(line)) ||
     EXEC_TAG_RE.test(line) ||
     (index > 0 &&
       file.additionLines[index] === file.additionLines[index - 1] + 1 &&
@@ -649,7 +693,9 @@ function heredocDelimiter(line: string): string | undefined {
  * そのクライアントを呼ぶ行から始まるヒアドキュメントの中の行。コメント行は読まない。
  * 隣り合う追加行の中だけで数える
  */
-function shellSqlLines(file: DetailedDiffFile): boolean[] {
+function shellSqlLines(
+  file: DetailedDiffFile
+): ("line" | "body" | undefined)[] {
   let delimiter: string | undefined
   let sqlBody = false
   return file.additions.map((line, i) => {
@@ -659,17 +705,19 @@ function shellSqlLines(file: DetailedDiffFile): boolean[] {
     if (delimiter !== undefined) {
       if (line.trim() === delimiter) {
         delimiter = undefined
-        return false
+        return undefined
       }
       return sqlBody && line.trim() !== "" && !/^\s*--/.test(line)
+        ? "body"
+        : undefined
     }
-    if (/^\s*#/.test(line)) return false
+    if (/^\s*#/.test(line)) return undefined
     const client = SQL_CLIENT_RE.test(line)
     if (line.includes("<<")) {
       delimiter = heredocDelimiter(line)
       sqlBody = client
     }
-    return client && SQL_ARGS_RE.test(line)
+    return client && SQL_ARGS_RE.test(line) ? "line" : undefined
   })
 }
 
@@ -817,9 +865,9 @@ function scanFile(file: DetailedDiffFile): Hit[] {
   const commandNew = commandNewLines(file)
   const infos: LineInfo[] = file.additions.map((_line, index) => ({
     sql,
-    exec: isExecLine(file, index, commandNew),
+    exec: isExecLine(file, index, commandNew, rawSpans[index]),
     cont: continued[index],
-    shell: shellSql[index] === true,
+    shell: shellSql[index],
     spans: info.code ? rawSpans[index] : []
   }))
   const hits: Hit[] = []

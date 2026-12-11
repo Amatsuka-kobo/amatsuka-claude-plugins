@@ -42060,14 +42060,29 @@ var OPTION = "(?:\\s+(?:RESTART|CONTINUE)\\s+IDENTITY|\\s+CASCADE|\\s+RESTRICT)"
 var TRUNCATE_STATEMENT_SRC = `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+\\s*;?|\\s*;)`;
 var TRUNCATE_STATEMENT_HEAD_RE = new RegExp(`^${TRUNCATE_STATEMENT_SRC}`);
 var SHELL_STATEMENT_RE = new RegExp(
-  `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+|\\s*(?:[;"'\`)]|$))`,
+  `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:(?<hard>${OPTION}+|\\s*;)|(?<soft>\\s*(?:["'\`)]|$)|\\s+(?:--|/\\*)))`,
   "gi"
 );
-function commentStart(line) {
+function shellStatementStart(line, pos) {
+  let k = pos - 1;
+  while (k >= 0 && /\s/.test(line[k])) k--;
+  if (k < 0 || "\"'`;".includes(line[k])) return true;
+  return k < pos - 1 && ((line[k] === "c" || line[k] === "e") && line[k - 1] === "-" || line.startsWith("--command", k - 8) || line.startsWith("--execute", k - 8));
+}
+function commentStart(line, body) {
+  if (body) {
+    for (let i = line.indexOf("--"); i >= 0; i = line.indexOf("--", i + 1)) {
+      if (i === 0 || /\s/.test(line[i - 1])) return i;
+    }
+    return line.length;
+  }
   let quote = "";
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
-    if (quote) {
+    if (quote === "'") {
+      if (c === "'") quote = "";
+    } else if (c === "\\") i++;
+    else if (quote) {
       if (c === quote) quote = "";
     } else if (c === '"' || c === "'") quote = c;
     else if (c === "#" && (i === 0 || /\s/.test(line[i - 1]))) return i;
@@ -42086,9 +42101,11 @@ function findTruncate(line, ctx) {
     )
   ];
   if (ctx.shell) {
-    const end = commentStart(line);
+    const end = commentStart(line, ctx.shell === "body");
     for (const m of line.matchAll(SHELL_STATEMENT_RE)) {
-      if (m.index < end) positions.push(m.index);
+      if (m.index < end && (m.groups?.hard !== void 0 || shellStatementStart(line, m.index))) {
+        positions.push(m.index);
+      }
     }
   }
   return [...new Set(positions)].sort((x, y) => x - y);
@@ -42128,7 +42145,14 @@ var EXEC_SUFFIX = "(?:Sync|Raw|Unsafe|Async|File)?";
 var EXEC_PAREN_SRC = `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(`;
 var CONT_PAREN_SRC = `\\b(?:exec|spawn|execa|system|popen|check_call|check_output|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|subprocess\\.(?:run|call|Popen)|Popen)${EXEC_SUFFIX}\\s*\\(`;
 var ARG_CALL_RE = /\.args?\s*\(/;
-var CLAP_RE = /\bArg::new\s*\(|\.help\s*\(/;
+var CLAP_ARG_RE = /\.args?\s*\(\s*Arg::new\s*\(/g;
+function hasClapArg(line, spans) {
+  if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) return false;
+  for (const m of line.matchAll(CLAP_ARG_RE)) {
+    if (spanAt(spans, m.index) === void 0) return true;
+  }
+  return false;
+}
 var EXEC_CALL_RE = new RegExp(
   `${EXEC_PAREN_SRC}|\\b(?:system|exec|sh|spawn)\\s+["'\`]`,
   "i"
@@ -42138,9 +42162,10 @@ var PREV_OPEN_RE = new RegExp(
   `(?:[(\\[]|\\b(?:${EXEC_NAMES})${EXEC_SUFFIX})\\s*$`,
   "i"
 );
-function isExecLine(file2, index, commandNew) {
+function isExecLine(file2, index, commandNew, spans) {
   const line = file2.additions[index];
-  return EXEC_CALL_RE.test(line) || commandNew[index] && ARG_CALL_RE.test(line) && !CLAP_RE.test(line) || EXEC_TAG_RE.test(line) || index > 0 && file2.additionLines[index] === file2.additionLines[index - 1] + 1 && PREV_OPEN_RE.test(file2.additions[index - 1]);
+  const clap = hasClapArg(line, spans);
+  return EXEC_CALL_RE.test(clap ? line.replace(/\bCommand::new\s*\(/g, "") : line) || commandNew[index] && !clap && ARG_CALL_RE.test(line) || EXEC_TAG_RE.test(line) || index > 0 && file2.additionLines[index] === file2.additionLines[index - 1] + 1 && PREV_OPEN_RE.test(file2.additions[index - 1]);
 }
 var EXEC_SPAN_LINES = 10;
 function execContinued(file2, spans) {
@@ -42214,17 +42239,17 @@ function shellSqlLines(file2) {
     if (delimiter !== void 0) {
       if (line.trim() === delimiter) {
         delimiter = void 0;
-        return false;
+        return void 0;
       }
-      return sqlBody && line.trim() !== "" && !/^\s*--/.test(line);
+      return sqlBody && line.trim() !== "" && !/^\s*--/.test(line) ? "body" : void 0;
     }
-    if (/^\s*#/.test(line)) return false;
+    if (/^\s*#/.test(line)) return void 0;
     const client = SQL_CLIENT_RE.test(line);
     if (line.includes("<<")) {
       delimiter = heredocDelimiter(line);
       sqlBody = client;
     }
-    return client && SQL_ARGS_RE.test(line);
+    return client && SQL_ARGS_RE.test(line) ? "line" : void 0;
   });
 }
 var ARG_JOIN_RE = /["'`]\s*(?:,|\)\s*\.args?\()\s*(?:\[\s*)?["'`]/g;
@@ -42325,9 +42350,9 @@ function scanFile(file2) {
   const commandNew = commandNewLines(file2);
   const infos = file2.additions.map((_line, index) => ({
     sql,
-    exec: isExecLine(file2, index, commandNew),
+    exec: isExecLine(file2, index, commandNew, rawSpans[index]),
     cont: continued[index],
-    shell: shellSql[index] === true,
+    shell: shellSql[index],
     spans: info.code ? rawSpans[index] : []
   }));
   const hits = [];
