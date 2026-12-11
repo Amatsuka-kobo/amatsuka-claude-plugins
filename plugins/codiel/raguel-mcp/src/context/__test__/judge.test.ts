@@ -591,6 +591,15 @@ describe("内容判定", () => {
 })
 
 describe("呼ばない場面", () => {
+  it("common/secrets は ask でも呼ばない(成果物を外へ送らない)", async () => {
+    const jev = fakeJev({ c0: 0 })
+    const i = destructiveInput()
+    i.findings.push(finding("common/secrets", "ask"))
+    const r = await run(i, jev)
+    expect(jev.calls).toHaveLength(0)
+    expect(r.status).toBe("skipped")
+  })
+
   it.each([
     "common/secrets",
     "code/protected-paths",

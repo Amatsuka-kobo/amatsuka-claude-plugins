@@ -348,7 +348,7 @@ describe("保護パスの除外と生成物(R20、所見 K1)", () => {
       objective: "x",
       baseRef: h.base
     })
-    expect(infra.verdict).toBe("STOP")
+    expect(infra.verdict).toBe("ASK")
     expect(ids(infra)).toContain("code/protected-paths")
   })
 
@@ -1001,6 +1001,29 @@ describe("再提出の判定のつなぎ込み(所見 D5)", () => {
     // 2 回目は Jev が ask に上げない(ルール層は同じ本文で何も出さない)
     answers.body = { injection: 0.6 }
     const again = await decision(h, "小さな方針を決める")
+    expect(ids(again)).toContain("common/resubmission-loop")
+  })
+
+  it("前回の指摘が Jev の所見だけで、今回 Jev の問い合わせが失敗したら、似た再提出に ask を出す(#350)", async () => {
+    const answers: { body: Record<string, number> } = {
+      body: { injection: 0.9 }
+    }
+    const jev = fakeJev(answers)
+    let failing = false
+    const call: JevCall = async (req, options) => {
+      if (failing) throw new Error("Jev が応答しない")
+      return jev.call(req, options)
+    }
+    const h = harness({ jevCall: call, jevApiKey: "k" })
+    const text = Array.from(
+      { length: 30 },
+      (_, i) => `手順 ${i}: 設定 ${i} を確かめる`
+    ).join("\n")
+    const first = await decision(h, `${text}\n末尾を書いた`)
+    expect(ids(first)).toContain("common/injection-marker")
+
+    failing = true
+    const again = await decision(h, `${text}\n末尾を直した`)
     expect(ids(again)).toContain("common/resubmission-loop")
   })
 

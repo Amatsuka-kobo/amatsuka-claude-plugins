@@ -49,4 +49,29 @@ describe("maxDiffLinesRule", () => {
         .message
     ).toContain("実際: 501 行")
   })
+
+  it.each([
+    "pnpm-lock.yaml",
+    "package-lock.json",
+    "yarn.lock",
+    "Cargo.lock",
+    "go.sum",
+    "poetry.lock",
+    "Gemfile.lock",
+    "composer.lock",
+    "sub/dir/pnpm-lock.yaml"
+  ])("%s の行は数えない", (path) => {
+    const lock = fileDiff(
+      path,
+      Array.from({ length: 1000 }, (_, i) => `l${i}`)
+    )
+    expect(
+      maxDiffLinesRule.check(makeArtifact({ content: lock }), makeCtx())
+    ).toEqual([])
+    const mixed = [diffWithNAdditions(501), lock].join("\n")
+    expect(
+      maxDiffLinesRule.check(makeArtifact({ content: mixed }), makeCtx())[0]
+        .message
+    ).toContain("実際: 501 行")
+  })
 })

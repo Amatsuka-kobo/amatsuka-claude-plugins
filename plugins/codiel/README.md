@@ -197,7 +197,7 @@ Raguel の設定が `.codiel/config.json` の `raguel` に無く、`.gitignore` 
 
 1.1 へ上げたら、`/codiel:init` をやり直してください。`CLAUDE.md` の `## Codiel` が同梱の文面と違えば差分を示して置き換えるかを聞き、GitHub のリポジトリで `codiel` ラベルが無ければ作るかを聞きます。置き換えなくても run は止まらず、設計資料も intent-sync で書かれます。ただし、run の外で作業する AI に設計資料の置き場(`docs/intents/design/`)と、それを intent-sync の外で書き換えない規則が伝わりません。
 
-1.0.x では修正のループに 5 回の上限があり、超えると run が `awaiting_human` で止まりました。1.1 では上限を外したので、そのように止まった run は `/codiel:run` で再開すると、そのまま修正を続けます。上限が無いので、修正が収束しない run は、Raguel の `common/resubmission-loop` が前の評価と似た提出(既定で類似度 0.85 以上)を検知して ASK を返したときか、人が止めたときに止まります。
+1.0.x では修正のループに 5 回の上限があり、超えると run が `awaiting_human` で止まりました。1.1 では上限を外したので、そのように止まった run は `/codiel:run` で再開すると、そのまま修正を続けます。上限が無いので、修正が収束しない run は、Raguel の `common/resubmission-loop` が前の評価と似た提出(既定で類似度 0.85 以上)を検知して ASK を返したときか、人が止めたときに止まります。前の評価の指摘のうち 1 つでも消えていれば、修正したとみなして比べません。本文がまったく同じ再提出と、前の評価の指摘が 1 つも消えていない再提出は、今までどおり比べます。
 
 1.2 へ上げても、`--workflow` を付けない run は 1.1 と同じに動きます。1.2 で作った run を、1.1.x へ戻したプラグインで続けないでください。1.1.x は、1.2 が state に足した `workflow` のフェーズを知りません。Workflow モードの run は続けられず、標準の run でも、文書だけ残して終える操作が拒否されます。戻すときは、進行中の run を 1.2 で終えてからにしてください。
 
@@ -306,7 +306,7 @@ Raguel の判定は、決定論のルール層に、Jev(TypeSafe AI)による判
 - 環境変数 `TYPESAFE_API_KEY` を設定すると、自動で使います。有効にする設定はありません。
 - 鍵が無いときは、ルール層だけで判定します。Jev による内容の判定と文脈の補正は行わず、`contextJudge/unavailable`(info)の所見を残します。判定が ASK や degraded になることはありません。
 - **鍵があると、検査する成果物(差分・ファイルの本文)が、秘密情報の伏せ字を当てた後の形で TypeSafe AI へ送られます。** 鍵を設定するかどうかは、その内容を送ってよいかを踏まえて決めてください。
-- 秘密情報の混入は、`common/secrets` が stop を出した時点で Jev を呼ばずに止めます(`code/protected-paths` と `casefile/tampered` の stop も同じです)。ただし、ルールが見逃した秘密情報は外へ出えます。
+- 秘密情報の混入は、`common/secrets` が ask 以上を出した時点で Jev を呼びません(`code/protected-paths` と `casefile/tampered` は stop のときだけ呼びません。`code/protected-paths` は既定が ASK なので、設定で stop を選んだときだけです)。既知の形のトークン・鍵は stop、形だけの推測(高エントロピー・`password=` の代入・URL 内の認証情報)は ask です。ダミーや見本の値は所見にしません。ただし、ルールが見逃した秘密情報は外へ出えます。
 - Jev が動かせる向きは限られます。破壊操作の stop を ask に下げる向きと、語彙系の info を ask に上げる向きなどの補正と、内容の問いが閾値の外のときの ask です。Jev 単独で STOP も PROCEED も出しません。
 - 判定の閾値は `contextJudge.thresholds` の `lower`(既定 0.5。確率がこれ以下なら stop を ask に下げ、「満たす」型の問いを ask にする)と `raise`(既定 0.7。これ以上なら info を ask に上げ、「持ち込む」型の問いを ask にする)です。
 - 鍵があっても、Jev が失敗した(時間切れ・応答の形の不正)・入力が大きすぎるときは、失敗した問い合わせの結果だけを使わず、`contextJudge/unavailable`(info)に原因を残します。再試行はしません。判定が ASK や degraded になることはありません。
@@ -325,7 +325,7 @@ LLM パネルと重さ判定の撤去(設計書 `harness-docs/design/2026-10-01-
 
 ### 保護パスの既定の除外と生成物の宣言は、使い終えたら戻す
 
-`code/protected-paths` は、既定で `.github/**`・`infra/**`・`**/*.env*` への変更を STOP にします。IaC や CI を直す run と、ビルドの出力をソースと同じコミットに入れる規約のプロジェクトでは、次の 2 つのパラメータを使います。
+`code/protected-paths` は、既定で `.github/**`・`infra/**`・`.env` のファイル(`**/.env`・`**/.env.!(*example|*sample|*template)`。`.env.example` のように末尾が `example`・`sample`・`template` のものは除く)への変更を ASK にします。`severity: "stop"` を書くと STOP にできます。IaC や CI を直す run と、ビルドの出力をソースと同じコミットに入れる規約のプロジェクトでは、次の 2 つのパラメータを使います。
 
 ```json
 {
@@ -340,10 +340,11 @@ LLM パネルと重さ判定の撤去(設計書 `harness-docs/design/2026-10-01-
 }
 ```
 
-- `excludeDefaults` は、既定の glob のうち保護から外すものを、文字列で完全に一致する形で名指しします。既定に無い文字列は読み込みエラーです。`globs` は既定との和集合なので、`globs` で既定の保護を外すことはできません。
+- `excludeDefaults` は、既定の glob のうち保護から外すものを、文字列で完全に一致する形で名指しします。既定に無い文字列は読み込みエラーです。旧い既定の `**/*.env*` は、`.env` の glob を外す指定として読めます。`globs` は既定との和集合なので、`globs` で既定の保護を外すことはできません。
 - `generated` は、生成物のパスの glob です。生成物には `common/secrets` だけを当て、保護パス・Jev の対象から外します。リポジトリ全体を生成物にする glob(`**/*` など)は宣言できません。
 - 生成物だけの差分には `code/generated-only` の info が付きます。宣言したパスに手書きの変更を紛れ込ませても、生成物との対応は検証されません(既知の限界)。
 - 外した glob と `generated` は、評価の応答の `policy.protectedPaths` と `list_rules` に毎回出ます。
+- 既定の保護に当たらない名前もあります。`prod.env` のような `*.env` と `.envrc` は既定の glob に当たりません(既知の限界)。ファイルの本文の秘密情報は `common/secrets` が見ます。
 - **`excludeDefaults` は、run が終わったら戻してください。** IaC や CI を直す事情が過ぎても外したままだと、その変更が STOP されません。`generated` は、生成物を同じコミットに入れる規約が続く間は残して構いません。
 
 ### run と関係の無い未コミットのファイルは、パスを宣言して検査から外す

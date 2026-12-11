@@ -18,7 +18,141 @@ const IMPORT_RE =
   /(?:import\s+(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)\s+from|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\s*\()\s*["'](?:node:)?child_process["']/
 
 const CALL_RE =
-  /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(([^)]*)/g
+  /(?<![\w$])(?:([A-Za-z_$][\w$]*)\s*\.\s*)?(exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(/g
+
+/** シェルを経由しない関数。引数が配列で、シェルを呼ぶ形でなければ、外部入力は引数として渡るだけになる */
+const NO_SHELL_FUNCTIONS = new Set([
+  "execFile",
+  "execFileSync",
+  "spawn",
+  "spawnSync"
+])
+// 本物のシェル。第 1 引数にあれば、引数の中身によらず除外しない
+const SHELL_PROGRAMS = new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "ash",
+  "ksh",
+  "csh",
+  "fish",
+  "busybox",
+  "cmd",
+  "powershell",
+  "pwsh"
+])
+// インタープリタとラッパー。配列に実行フラグか本物のシェルの名前があるときだけ除外しない
+const WRAPPER_PROGRAMS = new Set([
+  "env",
+  "sudo",
+  "xargs",
+  "nice",
+  "timeout",
+  "python",
+  "perl",
+  "ruby",
+  "node"
+])
+const SHELL_NAME_ARG_RE = new RegExp(
+  `["'\`](?:[^"'\`]*[\\/])?(?:${[...SHELL_PROGRAMS].join("|")})(?:\\.exe)?["'\`]`,
+  "i"
+)
+// `-C`・`-c` が無害な、既知の非シェルのプログラム。これ以外では実行フラグを見る
+const SAFE_PROGRAMS = new Set([
+  "git",
+  "make",
+  "tar",
+  "npm",
+  "pnpm",
+  "yarn",
+  "docker",
+  "kubectl",
+  "cargo",
+  "go",
+  "ls",
+  "cat",
+  "grep",
+  "sed",
+  "rg"
+])
+// シェルとインタープリタが文字列を実行するフラグ(大文字小文字を区別しない)。PowerShell の短縮形を含む
+const EXEC_FLAG_RE =
+  /["'`](?:-c|\/c|-e|-ec|-enc|-encodedcommand|-co(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)["'`]/i
+
+interface CallText {
+  args: string[]
+  /** 呼び出しが同じ行の中で括弧の対応まで閉じている */
+  closed: boolean
+  /** 開き括弧の次から、閉じ括弧の手前(閉じなければ行末)まで */
+  text: string
+}
+
+/** line[open] の `(` から始まる呼び出しを、文字列を飛ばして括弧の対応で読み、トップレベルの引数に分ける */
+function readCall(line: string, open: number): CallText {
+  const args: string[] = []
+  let depth = 0
+  let start = open + 1
+  let quote: string | null = null
+  for (let i = open + 1; i < line.length; i++) {
+    const ch = line[i]
+    if (quote) {
+      if (ch === "\\") i++
+      else if (ch === quote) quote = null
+    } else if (ch === '"' || ch === "'" || ch === "`") quote = ch
+    else if ("([{".includes(ch)) depth++
+    else if (")]}".includes(ch)) {
+      if (depth === 0) {
+        if (ch === ")") {
+          args.push(line.slice(start, i))
+          return { args, closed: true, text: line.slice(open + 1, i) }
+        }
+      } else depth--
+    } else if (ch === "," && depth === 0) {
+      args.push(line.slice(start, i))
+      start = i + 1
+    }
+  }
+  args.push(line.slice(start))
+  return { args, closed: false, text: line.slice(open + 1) }
+}
+
+function programName(arg: string): string {
+  const lit = arg.trim().match(/^(["'`])(.*)\1$/)
+  if (!lit) return ""
+  const base = lit[2].slice(lit[2].lastIndexOf("/") + 1)
+  // python3.11 → python
+  return base
+    .replace(/\.exe$/i, "")
+    .toLowerCase()
+    .replace(/[\d.]+$/, "")
+}
+
+/**
+ * 外部入力が引数として渡るだけの呼び出しか。次をすべて満たすときだけ true にする。
+ * 呼び出しが同じ行で閉じる・第 2 引数が配列リテラル・第 1 引数が連結でもシェルでもない・
+ * 配列にシェルの実行フラグが無い・第 3 引数が無いか、`shell` の語と展開を含まないオブジェクトリテラル。
+ * ponytail: 複数行の呼び出しは読まず、除外しない側に倒す。要るなら複数行を連結して読む
+ */
+function isArgvOnlyCall(call: CallText): boolean {
+  const { args } = call
+  if (!call.closed || args.length < 2 || args.length > 3) return false
+  const [first, argv, opts] = args.map((a) => a.trim())
+  const program = programName(first)
+  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program)) return false
+  if (!argv.startsWith("[") || !argv.endsWith("]")) return false
+  if (WRAPPER_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) {
+    return false
+  }
+  if (!SAFE_PROGRAMS.has(program) && EXEC_FLAG_RE.test(argv)) return false
+  if (/\bshell\b/.test(call.text)) return false
+  if (opts !== undefined) {
+    if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {
+      return false
+    }
+  }
+  return true
+}
 
 /** 外部入力を連結した可能性のある引数(テンプレートの埋め込みか、変数との + 連結) */
 const EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/
@@ -32,7 +166,9 @@ function childProcessCall(line: string, names: Set<string>): boolean {
     } else if (!names.has(receiver)) {
       continue
     }
-    if (EXTERNAL_INPUT_RE.test(m[2])) return true
+    const call = readCall(line, (m.index ?? 0) + m[0].length - 1)
+    if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue
+    if (EXTERNAL_INPUT_RE.test(call.text)) return true
   }
   return false
 }
