@@ -63,6 +63,31 @@ describe("直訳語", () => {
     expect(hitIds(literalRules, text)).toContain(id)
   })
 
+  test.each([
+    ["literal:台帳", "台帳に載せる"],
+    ["literal:台帳", "顧客の台帳を見る"],
+    ["literal:入口", "API の入口は3つある"],
+    ["literal:入口", "入口ごとに分ける"]
+  ])("%s が「%s」に当たる", (id, text) => {
+    expect(hitIds(literalRules, text)).toContain(id)
+  })
+
+  test.each([
+    "在庫台帳を更新する",
+    "固定資産台帳に載せる",
+    "出入口の前で待つ",
+    "店の入り口で待つ"
+  ])("複合語と「入り口」の「%s」は「台帳」「入口」に当たらない", (text) => {
+    expect(hitIds(literalRules, text)).toEqual([])
+  })
+
+  test("「台帳」と「入口」の助言に、使ってよい場面の注記が付く", () => {
+    const advice = (id: string) =>
+      literalRules.find((r) => r.id === id)?.advice ?? ""
+    expect(advice("literal:台帳")).toContain("帳簿やデータベースなら、そのまま残す")
+    expect(advice("literal:入口")).toContain("「入り口」と書く")
+  })
+
   test("直訳語の規則は 13 本で、規則の id は重複しない", () => {
     const ids = rules.map((r) => r.id)
     expect(new Set(ids).size).toBe(ids.length)
