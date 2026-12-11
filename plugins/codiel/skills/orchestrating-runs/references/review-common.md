@@ -4,11 +4,11 @@ review に入ったときと、fix-loop で再レビューの単位を始める�
 
 ## 観点を選ぶ規則
 
-`<plugin-root>/skills/reviewing-diffs/references/` にある `frontend`・`backend`・`data`・`doc`・`security`・`infra`・`generic` の7観点から選ぶ(`Glob` か `ls` でファイルの存在を確かめる)。
+`<plugin-root>/skills/reviewing-diffs/references/` にある `application`・`doc`・`security`・`generic` の4観点から選ぶ(`Glob` か `ls` でファイルの存在を確かめる)。
 
-- `git diff --name-only <base>...<branch>`(契約の「diff の範囲」と同じ値)の変更パスと内容に当たるものを `frontend`・`backend`・`data`・`infra` から選ぶ。
+- `git diff --name-only <base>...<branch>`(契約の「diff の範囲」と同じ値)の変更パスと内容に、画面・API とサーバーの処理・スキーマとデータ・インフラと CI の定義のどれかがあれば、`application` を選ぶ。
 - `doc` と `security` は毎回選ぶ。
-- `generic` は、`frontend`・`backend`・`data`・`infra` のどれにも当たらず、`doc` の担当(Markdown 文書、`docs/intents/` の intent 文書、agenda・discussion・design・dev-plan)でもない変更パスがあるときだけ選ぶ。
+- `generic` は、`application` に当たらず、`doc` の担当(Markdown 文書、`docs/intents/` の intent 文書、agenda・discussion・design・dev-plan)でもない変更パスがあるときだけ選ぶ。
 - fix-loop の再レビューも同じ規則で選び直し、前回所見が出た観点だけに絞らない。
 - 選んだ観点ごとに読み取りだけの単位を1つ作り、契約の「観点ファイル」に `<plugin-root>/skills/reviewing-diffs/references/<観点>.md` を渡す。
 
