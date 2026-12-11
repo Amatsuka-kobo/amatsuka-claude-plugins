@@ -42055,11 +42055,25 @@ function allIndexes(line, re) {
 var TRUNCATE_LOOSE_SRC = '\\bTRUNCATE\\s+[\\w."`[]';
 var TRUNCATE_TABLE_RE = /\bTRUNCATE\s+TABLE\b/gi;
 var PROSE_WORD_RE = /^TRUNCATE\s+(?:the|a|an|this|that|these|those|it|its|to|of|long|text|output|all|any|each|and|or|if|when|before|after|on|in|at|for|with|by|as|is|are|will|should|can|may)\b/i;
-var PROSE_AT_RE = new RegExp(PROSE_WORD_RE.source.slice(1), "iy");
 var IDENT = '[\\w."`[\\]]+';
 var OPTION = "(?:\\s+(?:RESTART|CONTINUE)\\s+IDENTITY|\\s+CASCADE|\\s+RESTRICT)";
 var TRUNCATE_STATEMENT_SRC = `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+\\s*;?|\\s*;)`;
 var TRUNCATE_STATEMENT_HEAD_RE = new RegExp(`^${TRUNCATE_STATEMENT_SRC}`);
+var SHELL_STATEMENT_RE = new RegExp(
+  `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+|\\s*(?:[;"'\`)]|$))`,
+  "gi"
+);
+function commentStart(line) {
+  let quote = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote) {
+      if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === "#" && (i === 0 || /\s/.test(line[i - 1]))) return i;
+  }
+  return line.length;
+}
 function findTruncate(line, ctx) {
   const flags = ctx.sql || ctx.exec || ctx.cont ? "gi" : "g";
   const positions = [
@@ -42071,12 +42085,13 @@ function findTruncate(line, ctx) {
       (m) => m.index
     )
   ];
-  const sorted = [...new Set(positions)].sort((x, y) => x - y);
-  if (!ctx.shell) return sorted;
-  return sorted.filter((pos) => {
-    PROSE_AT_RE.lastIndex = pos;
-    return !PROSE_AT_RE.test(line);
-  });
+  if (ctx.shell) {
+    const end = commentStart(line);
+    for (const m of line.matchAll(SHELL_STATEMENT_RE)) {
+      if (m.index < end) positions.push(m.index);
+    }
+  }
+  return [...new Set(positions)].sort((x, y) => x - y);
 }
 function truncateInCode(line, pos) {
   const rest = line.slice(pos);
@@ -42113,6 +42128,7 @@ var EXEC_SUFFIX = "(?:Sync|Raw|Unsafe|Async|File)?";
 var EXEC_PAREN_SRC = `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(`;
 var CONT_PAREN_SRC = `\\b(?:exec|spawn|execa|system|popen|check_call|check_output|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|subprocess\\.(?:run|call|Popen)|Popen)${EXEC_SUFFIX}\\s*\\(`;
 var ARG_CALL_RE = /\.args?\s*\(/;
+var CLAP_RE = /\bArg::new\s*\(|\.help\s*\(/;
 var EXEC_CALL_RE = new RegExp(
   `${EXEC_PAREN_SRC}|\\b(?:system|exec|sh|spawn)\\s+["'\`]`,
   "i"
@@ -42124,7 +42140,7 @@ var PREV_OPEN_RE = new RegExp(
 );
 function isExecLine(file2, index, commandNew) {
   const line = file2.additions[index];
-  return EXEC_CALL_RE.test(line) || commandNew[index] && ARG_CALL_RE.test(line) || EXEC_TAG_RE.test(line) || index > 0 && file2.additionLines[index] === file2.additionLines[index - 1] + 1 && PREV_OPEN_RE.test(file2.additions[index - 1]);
+  return EXEC_CALL_RE.test(line) || commandNew[index] && ARG_CALL_RE.test(line) && !CLAP_RE.test(line) || EXEC_TAG_RE.test(line) || index > 0 && file2.additionLines[index] === file2.additionLines[index - 1] + 1 && PREV_OPEN_RE.test(file2.additions[index - 1]);
 }
 var EXEC_SPAN_LINES = 10;
 function execContinued(file2, spans) {
@@ -42200,7 +42216,7 @@ function shellSqlLines(file2) {
         delimiter = void 0;
         return false;
       }
-      return sqlBody && line.trim() !== "";
+      return sqlBody && line.trim() !== "" && !/^\s*--/.test(line);
     }
     if (/^\s*#/.test(line)) return false;
     const client = SQL_CLIENT_RE.test(line);
@@ -42308,7 +42324,7 @@ function scanFile(file2) {
   const shellSql = info.code ? [] : shellSqlLines(file2);
   const commandNew = commandNewLines(file2);
   const infos = file2.additions.map((_line, index) => ({
-    sql: sql || shellSql[index] === true,
+    sql,
     exec: isExecLine(file2, index, commandNew),
     cont: continued[index],
     shell: shellSql[index] === true,

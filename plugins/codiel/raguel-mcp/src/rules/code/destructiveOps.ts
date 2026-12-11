@@ -407,9 +407,6 @@ const TRUNCATE_TABLE_RE = /\bTRUNCATE\s+TABLE\b/gi
 const PROSE_WORD_RE =
   /^TRUNCATE\s+(?:the|a|an|this|that|these|those|it|its|to|of|long|text|output|all|any|each|and|or|if|when|before|after|on|in|at|for|with|by|as|is|are|will|should|can|may)\b/i
 
-/** PROSE_WORD_RE を、位置を指定して引く形(`^` を除いた sticky) */
-const PROSE_AT_RE = new RegExp(PROSE_WORD_RE.source.slice(1), "iy")
-
 const IDENT = '[\\w."`[\\]]+'
 const OPTION =
   "(?:\\s+(?:RESTART|CONTINUE)\\s+IDENTITY|\\s+CASCADE|\\s+RESTRICT)"
@@ -423,6 +420,28 @@ const OPTION =
 const TRUNCATE_STATEMENT_SRC = `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+\\s*;?|\\s*;)`
 const TRUNCATE_STATEMENT_HEAD_RE = new RegExp(`^${TRUNCATE_STATEMENT_SRC}`)
 
+/**
+ * コード以外のファイルの SQL クライアントの行で、小文字も数える文の形。識別子の並びの後に
+ * `;`・引用符・`)`・行末・CASCADE などが続くものだけ(`mysql: truncate logs now` の散文は数えない)
+ */
+const SHELL_STATEMENT_RE = new RegExp(
+  `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+|\\s*(?:[;"'\`)]|$))`,
+  "gi"
+)
+
+/** 行の末尾のシェルのコメント(引用符の外の、空白の後ろの `#`)の開始位置。無ければ行の長さ */
+function commentStart(line: string): number {
+  let quote = ""
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]
+    if (quote) {
+      if (c === quote) quote = ""
+    } else if (c === '"' || c === "'") quote = c
+    else if (c === "#" && (i === 0 || /\s/.test(line[i - 1]))) return i
+  }
+  return line.length
+}
+
 /** TRUNCATE の位置の一覧 */
 function findTruncate(line: string, ctx: LineInfo): number[] {
   const flags = ctx.sql || ctx.exec || ctx.cont ? "gi" : "g"
@@ -435,12 +454,13 @@ function findTruncate(line: string, ctx: LineInfo): number[] {
       (m) => m.index
     )
   ]
-  const sorted = [...new Set(positions)].sort((x, y) => x - y)
-  if (!ctx.shell) return sorted
-  return sorted.filter((pos) => {
-    PROSE_AT_RE.lastIndex = pos
-    return !PROSE_AT_RE.test(line)
-  })
+  if (ctx.shell) {
+    const end = commentStart(line)
+    for (const m of line.matchAll(SHELL_STATEMENT_RE)) {
+      if (m.index < end) positions.push(m.index)
+    }
+  }
+  return [...new Set(positions)].sort((x, y) => x - y)
 }
 
 /** コードのファイルの、リテラルでも実行される文脈でもない位置の TRUNCATE。散文は出さず、文として確定できない形は ask */
@@ -505,6 +525,9 @@ const CONT_PAREN_SRC = `\\b(?:exec|spawn|execa|system|popen|check_call|check_out
 /** Rust の `.arg(`・`.args(`。同じ行か直前の 10 行以内に `Command::new` があるときだけ実行の呼び出しとみなす */
 const ARG_CALL_RE = /\.args?\s*\(/
 
+/** clap の引数の定義(`.arg(Arg::new("x").help("…"))`)。実行の呼び出しではない */
+const CLAP_RE = /\bArg::new\s*\(|\.help\s*\(/
+
 /** 実行する呼び出しと、括弧なしの `system "…"` */
 const EXEC_CALL_RE = new RegExp(
   `${EXEC_PAREN_SRC}|\\b(?:system|exec|sh|spawn)\\s+["'\`]`,
@@ -530,7 +553,7 @@ function isExecLine(
   const line = file.additions[index]
   return (
     EXEC_CALL_RE.test(line) ||
-    (commandNew[index] && ARG_CALL_RE.test(line)) ||
+    (commandNew[index] && ARG_CALL_RE.test(line) && !CLAP_RE.test(line)) ||
     EXEC_TAG_RE.test(line) ||
     (index > 0 &&
       file.additionLines[index] === file.additionLines[index - 1] + 1 &&
@@ -638,7 +661,7 @@ function shellSqlLines(file: DetailedDiffFile): boolean[] {
         delimiter = undefined
         return false
       }
-      return sqlBody && line.trim() !== ""
+      return sqlBody && line.trim() !== "" && !/^\s*--/.test(line)
     }
     if (/^\s*#/.test(line)) return false
     const client = SQL_CLIENT_RE.test(line)
@@ -793,7 +816,7 @@ function scanFile(file: DetailedDiffFile): Hit[] {
   const shellSql = info.code ? [] : shellSqlLines(file)
   const commandNew = commandNewLines(file)
   const infos: LineInfo[] = file.additions.map((_line, index) => ({
-    sql: sql || shellSql[index] === true,
+    sql,
     exec: isExecLine(file, index, commandNew),
     cont: continued[index],
     shell: shellSql[index] === true,
