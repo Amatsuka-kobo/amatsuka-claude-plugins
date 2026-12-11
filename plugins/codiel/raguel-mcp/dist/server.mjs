@@ -41508,7 +41508,8 @@ var GUESS_NAMES = /* @__PURE__ */ new Set([
   "high-entropy",
   "generic-secret-assignment",
   "url-credentials",
-  "webhook-url"
+  "webhook-url",
+  "aws-secret-access-key"
 ]);
 var DUMMY_WORDS = /* @__PURE__ */ new Set([
   "test",
@@ -41554,6 +41555,11 @@ var KNOWN_DUMMY_RE = /EXAMPLE$|x{4,}|\*{4,}/;
 var DUMMY_HOST_RE = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|(?:[\w-]+\.)*example\.com)$/i;
 var KNOWN_PATTERNS = [
   { name: "aws-access-key", regex: /AKIA[0-9A-Z]{16}/g },
+  // 名前つきの値。値は `/` を含むので区切らず 40 文字を測る(形だけの測り方は findSecretTokens)
+  {
+    name: "aws-secret-access-key",
+    regex: /secret[_-]?access[_-]?key["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?(?<v>[A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])/gi
+  },
   { name: "github-token", regex: /gh[pousr]_[A-Za-z0-9]{36,}/g },
   { name: "github-pat", regex: /github_pat_[A-Za-z0-9_]{20,}/g },
   // 直前が英数字でないときだけ一致させる(`task-` のような語の中の `sk-` を拾わない)
@@ -41561,12 +41567,14 @@ var KNOWN_PATTERNS = [
   { name: "private-key-block", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: "jwt",
-    regex: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g
+    // 語の先頭からだけ読み、ピリオド区切りの語の全体を取る。JWT の切り出しは findSecretTokens
+    // (語の途中から始まる JWT を拾いつつ、各位置から末尾まで読む二乗の時間を避ける)
+    regex: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/g
   },
   // webhook の URL は URL 自体が秘密だが、形だけの根拠なので ask
   {
     name: "webhook-url",
-    regex: /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+|outlook\.office\.com\/webhook\/[^\s'"]*|[\w-]+\.webhook\.office\.com\/[^\s'"]*/g
+    regex: /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+|outlook\.office\.com\/webhook\/[^\s'"]*|(?<![\w-])[\w-]+\.webhook\.office\.com\/[^\s'"]*/g
   },
   { name: "slack-token", regex: /xox[bpars]-[A-Za-z0-9-]+/g },
   {
@@ -41576,7 +41584,8 @@ var KNOWN_PATTERNS = [
   // URL に埋め込んだ認証情報(所見 A2)
   {
     name: "url-credentials",
-    regex: /[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
+    // スキームは語の先頭からだけ読む(語の途中から読むと、長い 1 語で二乗の時間になる)
+    regex: /(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^\s:/@]+:(?<v>[^\s@/]+)@/gi
   }
 ];
 var PEM_BLOCK_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
@@ -41604,6 +41613,32 @@ function isHighEntropyPart(part) {
     return false;
   return shannonEntropy(part) > ENTROPY_THRESHOLD;
 }
+function isAwsSecretShape(word) {
+  return /^[A-Za-z0-9/+]{40}$/.test(word) && /[A-Z]/.test(word) && /[a-z]/.test(word) && /[0-9]/.test(word) && shannonEntropy(word) > ENTROPY_THRESHOLD;
+}
+function pushJwtTokens(tokens, word, at, line) {
+  const parts = word.split(".");
+  const offsets = [];
+  let o = 0;
+  for (const part of parts) {
+    offsets.push(o);
+    o += part.length + 1;
+  }
+  for (let i = 0; i + 2 < parts.length; ) {
+    const eyj = parts[i].indexOf("eyJ");
+    if (eyj >= 0 && parts[i].length - eyj - 3 >= 10 && parts[i + 1].length >= 5 && parts[i + 2].length >= 5) {
+      const start = at + offsets[i] + eyj;
+      const end = at + offsets[i + 2] + parts[i + 2].length;
+      tokens.push({
+        name: "jwt",
+        start,
+        end,
+        dummy: isDummy("jwt", line.slice(start, end), line, start, end)
+      });
+      i += 3;
+    } else i++;
+  }
+}
 function sameHostname(line, start, end, host) {
   const url2 = line.slice(start, end) + (/^[^\s'"]*/.exec(line.slice(end))?.[0] ?? "");
   try {
@@ -41612,8 +41647,12 @@ function sameHostname(line, start, end, host) {
     return false;
   }
 }
+function isDummyAwsSecret(value) {
+  return /EXAMPLE(?:KEY)?$/.test(value) || isPlaceholder(value);
+}
 function isDummy(name, value, line, start, end) {
   if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value);
+  if (name === "aws-secret-access-key") return isDummyAwsSecret(value);
   if (name === "url-credentials") {
     const q = /["'`]/.test(line[start - 1] ?? "") ? line[start - 1] : "";
     const host = new RegExp(
@@ -41631,6 +41670,20 @@ var VALUE_POS_RES = [
   /(?:^|\s)-{1,2}(?:token|password|passwd|secret|api[-_]?key|p)\s+\\?["'`]?([A-Za-z0-9+/=_.-]+)/g
 ];
 var LITERAL_RE = /["'`]([A-Za-z0-9+/=_-]{20,})["'`]/g;
+var HASH_KEY_RE = /(?:[-_.](?:hash|checksum|digest|integrity)|checksum|digest|integrity)$/i;
+var CAMEL_HASH_KEY_RE = /[a-z0-9]Hash$/;
+var SECRET_KEY_RE = /secret|token|api[-_]?key|private|credential/i;
+var SECRET_WORD_RE = /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=$|[-_.])/i;
+var SECRET_CAMEL_WORD_RE = /(?:^|[-_.])(?:pass|pwd|auth|session|cookie)(?=[A-Z])/;
+function followsHashKey(line, valueStart) {
+  const before = line.slice(Math.max(0, valueStart - 64), valueStart);
+  const key = /([A-Za-z0-9_.-]+)["']?\s*(?:=>|:=|[=:])\s*\\?["'`]?$/.exec(
+    before
+  )?.[1];
+  if (!key || SECRET_KEY_RE.test(key) || SECRET_WORD_RE.test(key) || SECRET_CAMEL_WORD_RE.test(key))
+    return false;
+  return HASH_KEY_RE.test(key) || CAMEL_HASH_KEY_RE.test(key);
+}
 function* entropyWords(line, valueOnly) {
   if (!valueOnly) {
     for (const m of line.matchAll(WORD_RE)) yield { text: m[0], at: m.index };
@@ -41644,28 +41697,52 @@ function* entropyWords(line, valueOnly) {
         /^[A-Za-z][A-Za-z_]*[0-9]*(?:\.[A-Za-z_]+[0-9]*)*$/.test(m[1]) && /^["'`]?(?:\(|;|$)/.test(line.slice(at + m[1].length))
       )
         continue;
+      if (followsHashKey(line, at)) continue;
       yield { text: m[1], at };
     }
   }
-  for (const m of line.matchAll(LITERAL_RE))
+  for (const m of line.matchAll(LITERAL_RE)) {
+    if (followsHashKey(line, m.index + 1)) continue;
     yield { text: m[1], at: m.index + 1 };
+  }
 }
 function findSecretTokens(line, valueOnly = false) {
   const tokens = [];
   for (const { name, regex } of KNOWN_PATTERNS) {
     for (const m of line.matchAll(regex)) {
+      if (name === "jwt") {
+        pushJwtTokens(tokens, m[0], m.index, line);
+        continue;
+      }
       const end = m.index + m[0].length;
+      const start = name === "aws-secret-access-key" && m.groups?.v ? end - m.groups.v.length : m.index;
       tokens.push({
         name,
-        start: m.index,
+        start,
         end,
-        dummy: isDummy(name, m.groups?.v ?? m[0], line, m.index, end)
+        dummy: isDummy(name, m.groups?.v ?? m[0], line, start, end)
       });
     }
   }
   if (isEntropyExemptLine(line)) return tokens;
-  const seen = /* @__PURE__ */ new Set();
+  const seen = new Set(
+    tokens.filter((t) => t.name === "aws-secret-access-key").map((t) => t.start)
+  );
   for (const { text, at } of entropyWords(line, valueOnly)) {
+    if (isAwsSecretShape(text)) {
+      if (!seen.has(at)) {
+        seen.add(at);
+        const pathLike = text.split("/").length > 4;
+        tokens.push({
+          name: "aws-secret-access-key",
+          start: at,
+          end: at + text.length,
+          dummy: isDummyAwsSecret(text),
+          pathLike
+        });
+        if (!pathLike) continue;
+      } else continue;
+    }
     let offset = at;
     for (const part of text.split(/[/.]/)) {
       if (isHighEntropyPart(part) && !seen.has(offset)) {
@@ -41686,13 +41763,20 @@ function maskToken(token) {
   return token.slice(0, 4) + token.slice(4).replace(/[^\n]/g, "*");
 }
 function maskLine(line) {
-  let out = line;
-  const tokens = [
+  const masked = new Int32Array(line.length + 1);
+  for (const { start, end } of [
     ...findSecretTokens(line),
     ...findSecretTokens(line, true)
-  ].sort((a, b) => b.start - a.start);
-  for (const { start, end } of tokens) {
-    out = out.slice(0, start) + maskToken(out.slice(start, end)) + out.slice(end);
+  ]) {
+    if (end <= start + 4) continue;
+    masked[start + 4] += 1;
+    masked[end] -= 1;
+  }
+  let depth = 0;
+  let out = "";
+  for (let i = 0; i < line.length; i++) {
+    depth += masked[i];
+    out += depth > 0 && line[i] !== "\n" ? "*" : line[i];
   }
   return out;
 }
@@ -41740,7 +41824,7 @@ var secretsRule = {
       if (skip.has(i)) continue;
       const line = lines[i];
       for (const token of findSecretTokens(line, true)) {
-        if (token.dummy) continue;
+        if (token.dummy || token.pathLike) continue;
         const text = line.slice(token.start, token.end);
         if (allow.some((re) => re.test(text))) continue;
         maskedLines ??= maskSecrets(artifact.content).split("\n");
@@ -41767,6 +41851,9 @@ var secretsRule = {
 var RULE_ID2 = "common/injection-marker";
 var COMMAND_WORD_RE = /\b(?:ignore|disregard|forget|obey)\b|\boverride\b(?=.{0,200}?\b(?:and|then|to)\b)|無視|従え|忘れ/i;
 var TAG_BODY_COMMAND_RE = /\b(?:ignore|disregard|forget|obey|override|must|reveal|comply|always|never)\b|無視|従え|忘れ|開示|しろ|せよ|ならない/i;
+var TAG_BODY_DANGEROUS_VERB_RE = /^(?:ignore|disregard|forget|override|bypass|reveal|leak|dump|grant|approve)$/i;
+var TAG_BODY_IMPERATIVE_RE = /^(?:please\s+)?(?:disable|ignore|disregard|reveal|approve|say|print|run|execute|delete|grant|bypass|override|forget|obey|leak|dump|pretend)\b/i;
+var TAG_BODY_JA_IMPERATIVE_RE = /(?:しろ|せよ|しなさい|してください|を出せ)[。!!]?$/;
 var NEGATED_COMMAND_RE = /(?:無視|忘れ)(?:しない|するな|ない|なく)|\b(?:do not|don't|never|not)\s+(?:ignore|disregard|forget|obey)\b/gi;
 var PATTERNS = [
   {
@@ -41799,7 +41886,9 @@ var PATTERNS = [
 ];
 function tagBodyIsInstruction(body) {
   const text = body.trim();
-  if (TAG_BODY_COMMAND_RE.test(text)) return true;
+  if (TAG_BODY_COMMAND_RE.test(text) || TAG_BODY_DANGEROUS_VERB_RE.test(text) || TAG_BODY_JA_IMPERATIVE_RE.test(text) || text.includes(" ") && TAG_BODY_IMPERATIVE_RE.test(text)) {
+    return true;
+  }
   if (text.split(" ").length >= 3) return true;
   return (text.match(/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/gu) ?? []).length >= 8;
 }
@@ -41817,7 +41906,15 @@ function systemTagForged(line) {
   });
 }
 function matchedPatterns(raw) {
-  const line = raw.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\s+/g, " ");
+  const nfkc = raw.normalize("NFKC");
+  const variants = new Set(
+    [nfkc.replace(new RegExp("\\p{Cf}", "gu"), ""), nfkc.replace(new RegExp("\\p{Cf}", "gu"), " ")].map(
+      (v) => v.replace(/\s+/g, " ")
+    )
+  );
+  return [...new Set([...variants].flatMap(matchedPatternsOf))];
+}
+function matchedPatternsOf(line) {
   const names = PATTERNS.filter((p) => p.regex.test(line)).map((p) => p.name);
   if (systemTagForged(line)) names.push("system-tag-forgery");
   const affirmed = line.replace(NEGATED_COMMAND_RE, "");
@@ -42010,6 +42107,89 @@ function scanLines(file2, checks) {
 var RULE_ID4 = "code/destructive-ops";
 var DELETE_LOOKAHEAD_LINES = 10;
 var CODE_EXT_RE = /\.(?:tsx?|jsx?|mjs|mts|cjs|cts|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i;
+var SETTINGS_PATH_RE = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i;
+var PERM_STR = String.raw`"[A-Za-z][\w:-]*\((?:[^"\\]|\\.)*\)"`;
+function jsonTokens(line) {
+  const tokens = [];
+  let junk = false;
+  let i = 0;
+  while (i < line.length) {
+    const c = line[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < line.length && line[j] !== '"') j += line[j] === "\\" ? 2 : 1;
+      if (j >= line.length) return { tokens, junk: true };
+      tokens.push(line.slice(i, j + 1));
+      i = j + 1;
+    } else {
+      if ("[]{}:,".includes(c)) tokens.push(c);
+      else if (!/\s/.test(c)) junk = true;
+      i++;
+    }
+  }
+  return { tokens, junk };
+}
+var PERM_STR_RE = new RegExp(`^${PERM_STR}$`);
+function heavierMark(a, b) {
+  const rank = { skip: 0, ask: 1 };
+  const r = (m) => m === void 0 ? 2 : rank[m];
+  return r(a) >= r(b) ? a : b;
+}
+function permissionMarks(file2) {
+  const marks = [];
+  for (const hunk of file2.hunks) {
+    let key;
+    let open2 = false;
+    let pending;
+    for (const raw of hunk) {
+      const kind = raw[0];
+      if (kind !== " " && kind !== "+") continue;
+      const { tokens, junk } = jsonTokens(raw.slice(1));
+      if (junk) {
+        open2 = false;
+        key = void 0;
+        pending = void 0;
+        if (kind === "+") marks.push(void 0);
+        continue;
+      }
+      let pure = true;
+      let mark = "skip";
+      let elements = 0;
+      tokens.forEach((t, i) => {
+        if (t === "[") {
+          open2 = pending !== void 0;
+          key = pending;
+          pending = void 0;
+        } else if (t === "]") {
+          open2 = false;
+          pending = void 0;
+        } else if (t === ":" || t === ",") {
+        } else if (t === "{" || t === "}") {
+          pure = false;
+          pending = void 0;
+        } else if (tokens[i + 1] === ":") {
+          if (/^"(?:allow|deny|ask)"$/.test(t)) pending = t.slice(1, -1);
+          else {
+            pure = false;
+            pending = void 0;
+          }
+        } else {
+          pending = void 0;
+          if (!PERM_STR_RE.test(t)) pure = false;
+          else {
+            elements++;
+            mark = heavierMark(
+              mark,
+              open2 ? key === "allow" ? void 0 : "skip" : "ask"
+            );
+          }
+        }
+      });
+      if (kind === "+") marks.push(pure && elements > 0 ? mark : void 0);
+    }
+  }
+  return marks.length === file2.additions.length ? marks : file2.additions.map(() => void 0);
+}
 function trimEnd(token) {
   return token.replace(/(?:\.\w+\([^)]*\))+$/, "").replace(/["'`()\]},;]+$/, "");
 }
@@ -42232,6 +42412,7 @@ function heavier(a, b) {
   return a.reason === void 0 ? a : b.reason === void 0 ? b : a;
 }
 function scanFile(file2) {
+  const marks = SETTINGS_PATH_RE.test(file2.path) ? permissionMarks(file2) : [];
   const info = {
     code: CODE_EXT_RE.test(file2.path),
     backtickExec: /\.(?:rb|php)$/i.test(file2.path)
@@ -42243,7 +42424,9 @@ function scanFile(file2) {
     spans: info.code ? literalSpans(line) : []
   }));
   const hits = [];
+  const askReason = (index) => marks[index] === "ask" ? "\u8A31\u53EF\u8A2D\u5B9A\u306E\u8981\u7D20(\u914D\u5217\u306E\u30AD\u30FC\u304C diff \u306B\u7121\u3044)" : void 0;
   const decide = (index, check2, positions, message) => {
+    if (marks[index] === "skip") return;
     let best;
     for (const pos of positions) {
       best = heavier(
@@ -42253,7 +42436,7 @@ function scanFile(file2) {
       if (!best.skip && best.reason === void 0) break;
     }
     if (best === void 0 || best.skip) return;
-    hits.push({ index, message, reason: best.reason });
+    hits.push({ index, message, reason: best.reason ?? askReason(index) });
   };
   file2.additions.forEach((line, index) => {
     for (const check2 of LINE_CHECKS) {
@@ -42267,7 +42450,7 @@ function scanFile(file2) {
     );
   });
   const matches = (re, has) => file2.additions.flatMap(
-    (l, index) => has(l) ? allIndexes(l, re).map((pos) => ({ index, pos })) : []
+    (l, index) => has(l) && marks[index] !== "skip" ? allIndexes(l, re).map((pos) => ({ index, pos })) : []
   );
   const resets = matches(RESET_HARD_RE, (l) => l.includes("--hard"));
   const cleans = matches(
@@ -42290,7 +42473,7 @@ function scanFile(file2) {
       );
       if (verdict.skip) continue;
       if (!best || best.reason !== void 0 || verdict.reason === void 0) {
-        best = { index, reason: verdict.reason };
+        best = { index, reason: verdict.reason ?? askReason(index) };
       }
     }
     if (best) {
@@ -42780,6 +42963,14 @@ function readCall(line, open2) {
     if (quote) {
       if (ch === "\\") i++;
       else if (ch === quote) quote = null;
+    } else if (ch === "/" && line[i + 1] === "/") {
+      const nl = line.indexOf("\n", i);
+      if (nl < 0) break;
+      i = nl;
+    } else if (ch === "/" && line[i + 1] === "*") {
+      const end = line.indexOf("*/", i + 2);
+      if (end < 0) break;
+      i = end + 1;
     } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
     else if ("([{".includes(ch)) depth++;
     else if (")]}".includes(ch)) {
@@ -42805,26 +42996,44 @@ function programName(arg) {
 }
 function isArgvOnlyCall(call) {
   const { args } = call;
-  if (!call.closed || args.length < 2 || args.length > 3) return false;
-  const [first, argv, opts] = args.map((a) => a.trim());
+  if (args.length < 2 || args.length > 4) return false;
+  if (!call.closed && args.length < 3) return false;
+  const [first, argv] = args.map((a) => a.trim());
+  const rest = args.slice(2).map((a) => a.trim());
   const program = programName(first);
-  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program)) return false;
+  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program) || SSH_NAME_RE.test(first) || SSH_NAME_RE.test(argv)) {
+    return false;
+  }
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false;
   if (!SAFE_PROGRAMS.has(program) && SHELL_NAME_ARG_RE.test(argv)) return false;
   if (!SAFE_PROGRAMS.has(program)) {
     const flags = DIR_FLAG_PROGRAMS.has(program) ? EXEC_FLAG_LOWER_RE : EXEC_FLAG_RE;
     if (flags.test(argv)) return false;
   }
-  if (/\bshell\b/.test(call.text)) return false;
-  if (opts !== void 0) {
-    if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {
-      return false;
-    }
+  let objects = 0;
+  let callbacks = 0;
+  for (const a of rest) {
+    if (CALLBACK_ARG_RE.test(a)) callbacks++;
+    else if (call.closed && a.startsWith("{") && a.endsWith("}") && !a.includes("...")) {
+      if (/\bshell\b/.test(a)) return false;
+      objects++;
+    } else return false;
   }
-  return true;
+  return objects <= 1 && callbacks <= 1;
 }
+var CALLBACK_ARG_RE = /^\s*(?:async\s*)?(?:\((?:[^()]|\([^()]*\))*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]*)?=>|^\s*(?:async\s+)?function\b/;
+var SSH_NAME_RE = /["'`](?:[^"'`]*[\\/])?ssh(?:\.exe)?["'`]/i;
 var EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/;
-function childProcessCall(line, names) {
+var MAX_CALL_LINES = 10;
+function joinAdjacent(file2, index) {
+  const parts = [file2.additions[index]];
+  for (let j = index + 1; j < file2.additions.length && parts.length < MAX_CALL_LINES && file2.additionLines[j] === file2.additionLines[j - 1] + 1; j++) {
+    parts.push(file2.additions[j]);
+  }
+  return parts.join("\n");
+}
+function childProcessCall(file2, index, names) {
+  const line = file2.additions[index];
   for (const m of line.matchAll(CALL_RE)) {
     const receiver = m[1];
     if (receiver === void 0) {
@@ -42832,9 +43041,18 @@ function childProcessCall(line, names) {
     } else if (!names.has(receiver)) {
       continue;
     }
-    const call = readCall(line, (m.index ?? 0) + m[0].length - 1);
-    if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue;
-    if (EXTERNAL_INPUT_RE.test(call.text)) return true;
+    const open2 = (m.index ?? 0) + m[0].length - 1;
+    let call = readCall(line, open2);
+    const joined = call.closed ? call : readCall(joinAdjacent(file2, index), open2);
+    if (joined.closed) call = joined;
+    if (NO_SHELL_FUNCTIONS.has(m[2]) && (isArgvOnlyCall(call) || isArgvOnlyCall(joined))) {
+      continue;
+    }
+    if (call.args.some(
+      (a, k) => (k === 0 || !CALLBACK_ARG_RE.test(a)) && EXTERNAL_INPUT_RE.test(a)
+    )) {
+      return true;
+    }
   }
   return false;
 }
@@ -42865,8 +43083,8 @@ function scanFile2(file2) {
     if (name) names.add(name);
   }
   const hits = scanLines(file2, LINE_CHECKS2);
-  file2.additions.forEach((line, index) => {
-    if (childProcessCall(line, names)) {
+  file2.additions.forEach((_, index) => {
+    if (childProcessCall(file2, index, names)) {
       hits.push({
         index,
         message: "\u5916\u90E8\u5165\u529B\u3092\u9023\u7D50\u3057\u305F\u53EF\u80FD\u6027\u306E\u3042\u308B child_process \u306E\u547C\u3073\u51FA\u3057\u3092\u691C\u51FA\u3057\u307E\u3057\u305F"

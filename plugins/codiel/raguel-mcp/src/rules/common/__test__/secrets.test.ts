@@ -546,3 +546,194 @@ describe("所見の値は必ず伏せ字になる(#359 のレビュー)", () => 
     expect(maskSecrets(line)).not.toContain(value)
   })
 })
+
+// 実在しない値。`/` を含む 40 文字で、英大文字・英小文字・数字を含む(部品は実行時に連結する)
+const AWS_SECRET = `${"Qm7Tz/Kp2R"}${"vXw9Lc+Hd4Nb"}${"Yf6Gs/Ej3Ua"}${"Pt8Vo1R"}`
+
+describe("AWS のシークレットアクセスキーは区切らずに測る(#384)", () => {
+  it("40 文字の値の長さ", () => {
+    expect(AWS_SECRET).toHaveLength(40)
+  })
+
+  it.each([
+    `AWS_SECRET_ACCESS_KEY=${AWS_SECRET}`,
+    `aws_secret_access_key = "${AWS_SECRET}"`,
+    `"SecretAccessKey": "${AWS_SECRET}"`,
+    `secretAccessKey: '${AWS_SECRET}'`,
+    `export AWS_SECRET_ACCESS_KEY=${AWS_SECRET}`
+  ])("名前つきの値を ask で出し、鍵は値の sha256: %s", (line) => {
+    const findings = check(line)
+    expect(findings).toHaveLength(1)
+    expect(findings[0].severity).toBe("ask")
+    expect(findings[0].message).toContain("aws-secret-access-key")
+    expect(findings[0].evidence?.key).toBe(
+      createHash("sha256").update(AWS_SECRET).digest("hex")
+    )
+    expect(maskSecrets(line)).not.toContain(AWS_SECRET.slice(8))
+  })
+
+  it("名前が無くても、40 文字の形なら値の位置で出す", () => {
+    const findings = check(`token: ${AWS_SECRET}`)
+    expect(findings).toHaveLength(1)
+    expect(findings[0].message).toContain("aws-secret-access-key")
+    expect(findings[0].evidence?.key).toBe(
+      createHash("sha256").update(AWS_SECRET).digest("hex")
+    )
+  })
+
+  it("AWS の公式の見本とプレースホルダは出さない", () => {
+    const example = `${"wJalrXUtnFEMI/K7MDENG/"}${"bPxRfiCY"}EXAMPLEKEY`
+    expect(check(`AWS_SECRET_ACCESS_KEY=${example}`)).toEqual([])
+    expect(check(`token: ${example}`)).toEqual([])
+    expect(check(`AWS_SECRET_ACCESS_KEY=${"x".repeat(40)}`)).toEqual([])
+  })
+
+  it("パスは 40 文字でも出さない", () => {
+    expect(check("path: docs/guides/reference/getting-started/a1b2")).toEqual(
+      []
+    )
+  })
+})
+
+describe("better-agentics-hash などのハッシュの値は測らない(#384)", () => {
+  const hash = Buffer.from(
+    JSON.stringify({
+      description: "5aab01a4e76e602c",
+      preamble: "0dfca067d526ad2f"
+    })
+  ).toString("base64")
+  it.each([
+    `better-agentics-hash: ${hash}`,
+    `better_agentics_hash = "${hash}"`,
+    `"contentHash": "${hash}"`,
+    `checksum: ${hash}`,
+    `"digest": "${hash}"`,
+    `integrity=${hash}`
+  ])("%s", (line) => {
+    expect(check(line)).toEqual([])
+  })
+
+  it("キーの名前がハッシュでなければ、同じ base64 の値も測る", () => {
+    expect(check(`api_key: ${hash}`).length).toBeGreaterThan(0)
+    expect(check(`hashed_value_of_token: ${hash}`).length).toBeGreaterThan(0)
+  })
+
+  it("リポジトリの .claude/agents の frontmatter の形を出さない", () => {
+    const content = `---\nname: x\nbetter-agentics-hash: ${hash}\n---\n本文`
+    expect(check(content)).toEqual([])
+  })
+})
+
+describe("maskSecrets は長い 1 語の行でも線形の時間(#384)", () => {
+  const N = 200_000
+  it.each([
+    ["英数字", "aB3".repeat(Math.floor(N / 3))],
+    ["小文字と -", "ab-".repeat(Math.floor(N / 3))],
+    ["eyJ の連続", "eyJ".repeat(Math.floor(N / 3))],
+    ["`.` 区切り", "a.".repeat(N / 2)],
+    [
+      "トークンが多数の行",
+      "Zq8xK2mP9vL4nR7tW3yB6cD1fG5hJ0sA/".repeat(Math.floor(N / 33))
+    ]
+  ])("%s の 20 万文字が 1 秒未満", (_name, line) => {
+    const t = performance.now()
+    const masked = maskSecrets(line)
+    expect(performance.now() - t).toBeLessThan(1000)
+    expect(masked).toHaveLength(line.length)
+  })
+})
+
+describe("語の途中から始まる JWT も stop(#384 のレビュー)", () => {
+  const jwt = `${"ey"}${"JhbGciOiJIUzI1NiJ9"}.${"eyJzdWIiOiIxMjM0NTY3ODkwIn0"}.${"dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"}`
+  it.each([
+    `Authorization=Bearer%20${jwt}`,
+    `"Bearer\\n${jwt}"`,
+    `access_token_${jwt}`,
+    `file-${jwt}.json`,
+    `abc${jwt}`,
+    jwt
+  ])("%s", (line) => {
+    const findings = check(line)
+    expect(findings.some((f) => f.message.includes("jwt"))).toBe(true)
+    expect(findings.find((f) => f.message.includes("jwt"))?.severity).toBe(
+      "stop"
+    )
+  })
+})
+
+describe("ハッシュ名の除外は値を直接持つキーの名前で判定する(#384 のレビュー)", () => {
+  const hash = Buffer.from(
+    JSON.stringify({
+      description: "5aab01a4e76e602c",
+      preamble: "0dfca067d526ad2f"
+    })
+  ).toString("base64")
+  it.each([
+    `secret-hash: ${hash}`,
+    `api_key_digest=${hash}`,
+    `SECRET_KEY_HASH=${hash}`,
+    `client_secret_digest: ${hash}`,
+    `access_token_hash: ${hash}`,
+    `run --x-hash=1 --token ${hash}`,
+    `file-hash: x, --password ${hash}`
+  ])("%s は測る", (line) => {
+    expect(check(line).length).toBeGreaterThan(0)
+  })
+
+  it("passwordHash は外す", () => {
+    expect(check(`passwordHash: ${hash}`)).toEqual([])
+  })
+})
+
+describe("AWS のシークレットアクセスキーの形は、/ が 4 個以上ならパス(#384 のレビュー)", () => {
+  it("パスは出さない", () => {
+    expect(check("dir: Packages/Core/Utils/Format2/StringHelper")).toEqual([])
+  })
+})
+
+describe("JWT の前にドット区切りの部分がある形も stop(#384 の再レビュー)", () => {
+  const jwt = `${"ey"}${"JhbGciOiJIUzI1NiJ9"}.${"eyJzdWIiOiIxMjM0NTY3ODkwIn0"}.${"dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"}`
+  it.each([
+    `v1.${jwt}`,
+    `foo.barbar.${jwt}`,
+    `api.example.com.${jwt}`,
+    `token=v1.${jwt}`,
+    `a.b.c.${jwt}`,
+    `xxxx${jwt}`,
+    `Bearer xxxx_${jwt}`
+  ])("%s", (line) => {
+    const f = check(line).find((x) => x.message.includes("jwt"))
+    expect(f?.severity).toBe("stop")
+    expect(maskSecrets(line)).not.toContain(jwt.slice(8))
+  })
+})
+
+describe("AWS の形のパスは所見にしないが伏せ字にする(#384 の再レビュー)", () => {
+  it("/ が 4 個以上の値は、所見は出さず伏せる", () => {
+    const v = `${"Qm7Tz/Kp2R"}${"vXw9Lc/Hd4N"}${"bYf6Gs/Ej3U"}${"aPt8V/o1"}`
+    expect(v).toHaveLength(40)
+    expect(check(`dir: ${v}`)).toEqual([])
+    expect(maskSecrets(`dir: ${v}`)).not.toContain(v.slice(8))
+  })
+})
+
+describe("ハッシュ名の判定で秘密を指す語を外さない(#384 の再レビュー)", () => {
+  const hash = Buffer.from(
+    JSON.stringify({
+      description: "5aab01a4e76e602c",
+      preamble: "0dfca067d526ad2f"
+    })
+  ).toString("base64")
+  it.each([
+    `pass_hash: ${hash}`,
+    `pwd-digest=${hash}`,
+    `authHash: ${hash}`,
+    `session_hash: ${hash}`,
+    `cookie_checksum: ${hash}`
+  ])("%s は測る", (line) => {
+    expect(check(line).length).toBeGreaterThan(0)
+  })
+  it("passwordHash は外す", () => {
+    expect(check(`passwordHash: ${hash}`)).toEqual([])
+  })
+})

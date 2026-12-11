@@ -8,6 +8,8 @@
  * 一致は ask に下げる。行のどこかに SQL・コマンドの実行の呼び出しがあれば(直前の行が
  * 開き括弧か呼び出しの語で終わるときも)、その行の文字列リテラルは実行される文脈とみなし、
  * 取り消せない操作(rm・force push など)は stop のままにする。
+ * Claude Code の設定(.claude/settings.json・settings.local.json)の許可設定の要素
+ * (ツール名と括弧を持つ文字列だけの行)は、実行されない文字列なので数えない(Issue #381)。
  */
 
 import type { Finding, Rule } from "../../core/types.js"
@@ -23,6 +25,118 @@ const DELETE_LOOKAHEAD_LINES = 10
 /** リテラルを区別するコードの拡張子 */
 const CODE_EXT_RE =
   /\.(?:tsx?|jsx?|mjs|mts|cjs|cts|py|rb|go|java|kt|rs|php|cs|swift|scala)$/i
+
+/** Claude Code の設定ファイル(~/.claude/settings.json も同じ名前)。大文字小文字と `\` の区切りを許す */
+const SETTINGS_PATH_RE = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i
+
+/** 許可設定の要素の JSON の文字列(`Tool(...)` の形。中の `\"` は 1 つの文字列に含める) */
+const PERM_STR = String.raw`"[A-Za-z][\w:-]*\((?:[^"\\]|\\.)*\)"`
+
+/**
+ * 1 行を JSON の文字列と記号(`[ ] { } : ,`)に切り出す。空白は飛ばす。
+ * 閉じない引用符・コメント・引用符の外の語が 1 文字でもあれば junk にする(行の長さに線形)
+ */
+function jsonTokens(line: string): { tokens: string[]; junk: boolean } {
+  const tokens: string[] = []
+  let junk = false
+  let i = 0
+  while (i < line.length) {
+    const c = line[i]
+    if (c === '"') {
+      let j = i + 1
+      while (j < line.length && line[j] !== '"') j += line[j] === "\\" ? 2 : 1
+      if (j >= line.length) return { tokens, junk: true }
+      tokens.push(line.slice(i, j + 1))
+      i = j + 1
+    } else {
+      if ("[]{}:,".includes(c)) tokens.push(c)
+      else if (!/\s/.test(c)) junk = true
+      i++
+    }
+  }
+  return { tokens, junk }
+}
+
+const PERM_STR_RE = new RegExp(`^${PERM_STR}$`)
+
+/** 設定の許可設定の要素の扱い。skip は数えない、ask は配列のキーが見えないので ask に下げる */
+type PermissionMark = "skip" | "ask" | undefined
+
+/** 重い方(数える > ask > skip)。undefined は数える */
+function heavierMark(a: PermissionMark, b: PermissionMark): PermissionMark {
+  const rank = { skip: 0, ask: 1 } as const
+  const r = (m: PermissionMark) => (m === undefined ? 2 : rank[m])
+  return r(a) >= r(b) ? a : b
+}
+
+/**
+ * 設定ファイルの追加行ごとに、許可設定の要素の扱いを決める。
+ * hunk の文脈行と追加行を通して、行を JSON の文字列と記号に分けて読み、直近の
+ * `"allow"`・`"deny"`・`"ask"` の `[` から対応する `]` までを配列の範囲とする(同じ行で閉じて
+ * 次のキーを開く形も読む)。deny・ask の要素は数えず、allow の要素は今までどおり数え、
+ * キーが hunk に見えない要素は ask に下げる。
+ * 行は、記号が `[ ] , :` だけで、キーが allow・deny・ask だけで、キー以外の文字列がすべて
+ * `Tool(...)` の形のときだけ要素の行にする。それ以外(`"command": "…"`・`{` を含む行)は数える
+ */
+function permissionMarks(file: DetailedDiffFile): PermissionMark[] {
+  const marks: PermissionMark[] = []
+  for (const hunk of file.hunks) {
+    let key: string | undefined
+    let open = false
+    let pending: string | undefined
+    for (const raw of hunk) {
+      const kind = raw[0]
+      if (kind !== " " && kind !== "+") continue
+      const { tokens, junk } = jsonTokens(raw.slice(1))
+      if (junk) {
+        // コメントなど JSON の外の文字がある行は要素とみなさず、配列の状態を捨てる
+        open = false
+        key = undefined
+        pending = undefined
+        if (kind === "+") marks.push(undefined)
+        continue
+      }
+      let pure = true
+      let mark: PermissionMark = "skip"
+      let elements = 0
+      tokens.forEach((t, i) => {
+        if (t === "[") {
+          open = pending !== undefined
+          key = pending
+          pending = undefined
+        } else if (t === "]") {
+          open = false
+          pending = undefined
+        } else if (t === ":" || t === ",") {
+          // 区切り
+        } else if (t === "{" || t === "}") {
+          pure = false
+          pending = undefined
+        } else if (tokens[i + 1] === ":") {
+          if (/^"(?:allow|deny|ask)"$/.test(t)) pending = t.slice(1, -1)
+          else {
+            pure = false
+            pending = undefined
+          }
+        } else {
+          pending = undefined
+          if (!PERM_STR_RE.test(t)) pure = false
+          else {
+            elements++
+            mark = heavierMark(
+              mark,
+              open ? (key === "allow" ? undefined : "skip") : "ask"
+            )
+          }
+        }
+      })
+      if (kind === "+") marks.push(pure && elements > 0 ? mark : undefined)
+    }
+  }
+  return marks.length === file.additions.length
+    ? marks
+    : file.additions.map(() => undefined)
+}
 
 /** トークンの末尾の `.method()` の連鎖・引用符・括弧・区切りを落とす(`/").toString()` の `/` を残す) */
 function trimEnd(token: string): string {
@@ -375,6 +489,9 @@ function heavier(a: Verdict | undefined, b: Verdict): Verdict {
 }
 
 function scanFile(file: DetailedDiffFile): Hit[] {
+  const marks: PermissionMark[] = SETTINGS_PATH_RE.test(file.path)
+    ? permissionMarks(file)
+    : []
   const info = {
     code: CODE_EXT_RE.test(file.path),
     backtickExec: /\.(?:rb|php)$/i.test(file.path)
@@ -386,6 +503,11 @@ function scanFile(file: DetailedDiffFile): Hit[] {
     spans: info.code ? literalSpans(line) : []
   }))
   const hits: Hit[] = []
+  /** キーが見えない許可設定の要素は ask に下げる */
+  const askReason = (index: number) =>
+    marks[index] === "ask"
+      ? "許可設定の要素(配列のキーが diff に無い)"
+      : undefined
   /** 1 行・1 検査の全部の一致のうち、最も重い判定を 1 件の所見にする。stop になったら打ち切る */
   const decide = (
     index: number,
@@ -393,6 +515,7 @@ function scanFile(file: DetailedDiffFile): Hit[] {
     positions: number[],
     message: string
   ) => {
+    if (marks[index] === "skip") return
     let best: Verdict | undefined
     for (const pos of positions) {
       best = heavier(
@@ -402,7 +525,7 @@ function scanFile(file: DetailedDiffFile): Hit[] {
       if (!best.skip && best.reason === undefined) break
     }
     if (best === undefined || best.skip) return
-    hits.push({ index, message, reason: best.reason })
+    hits.push({ index, message, reason: best.reason ?? askReason(index) })
   }
   file.additions.forEach((line, index) => {
     for (const check of LINE_CHECKS) {
@@ -418,7 +541,9 @@ function scanFile(file: DetailedDiffFile): Hit[] {
   /** reset --hard と clean -f の組。すべての一致の行と位置を判定し、最も重いもの(同じなら後ろの行)で報告する */
   const matches = (re: RegExp, has: (l: string) => boolean) =>
     file.additions.flatMap((l, index) =>
-      has(l) ? allIndexes(l, re).map((pos) => ({ index, pos })) : []
+      has(l) && marks[index] !== "skip"
+        ? allIndexes(l, re).map((pos) => ({ index, pos }))
+        : []
     )
   const resets = matches(RESET_HARD_RE, (l) => l.includes("--hard"))
   const cleans = matches(
@@ -441,7 +566,7 @@ function scanFile(file: DetailedDiffFile): Hit[] {
       )
       if (verdict.skip) continue
       if (!best || best.reason !== undefined || verdict.reason === undefined) {
-        best = { index, reason: verdict.reason }
+        best = { index, reason: verdict.reason ?? askReason(index) }
       }
     }
     if (best) {
