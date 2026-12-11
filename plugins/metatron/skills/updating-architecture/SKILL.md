@@ -15,7 +15,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 - ARCHITECTURE の更新は CLI だけで行う。Edit / Write で直接書き換えない。
 - ARCHITECTURE の本文は hook が毎セッション注入する。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
 - ARCHITECTURE と CLAUDE.md のどちらに書くかは `../../references/document-boundary.md` に従う。
-- 承認を求めるときは、承認の対象(diff・書き換える文面・削除するパス・移す元と先)を、ツールの出力を指さずに応答の本文へ書き写す。ツールの出力はユーザーの画面で折りたたまれる。
+- 承認を求めるときは、承認の対象(diff・書き換える文面・作るファイルの中身・削除するパス・移す元と先)を、ツールの出力を指さずに応答の本文へ書き写す。ツールの出力はユーザーの画面で折りたたまれる。
 
 ## 対象の文書
 
@@ -237,8 +237,8 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 - `stage-architecture` が exit 0 で返ったことを承認と読み替えない。
 - 承認は stage 1 回につき 1 回得る。複数の stage を 1 回の承認でまとめない。
 - 提示の前に `diff.truncated` を見る。省略の有無を `diff.unified` の文面から判断しない。
-- `diff.truncated` が `false` のときは `diff.unified` を要約せず、```diff のコードブロックに全文を書き写して提示する。長いときは分割して提示する。
-- `diff.truncated` が `true` のときは `diff.unified` を提示に使わず、`diff.sections` の `before` / `after` をセクション単位で全文提示する。
+- `diff.truncated` が `false` のときは `diff.unified` を要約せず、バッククォート 4 つの ````diff のコードブロックに全文を書き写して提示する。文書のコードブロックの閉じ行で、3 つのフェンスが途中で閉じる。長いときは分割して提示する。
+- `diff.truncated` が `true` のときは `diff.unified` を提示に使わず、`diff.sections` の `before` / `after` をセクション単位で、それぞれバッククォート 4 つのコードブロックに全文を書き写して提示する。
 - セクション単位でも一度に提示しきれないときは、`diff.sections` の `heading` を一覧で示し、どのセクションから見るかをユーザーに尋ねる。
 - 承認の後に文面を足さない。足すときは手順 8 からやり直して承認を取り直す。
 

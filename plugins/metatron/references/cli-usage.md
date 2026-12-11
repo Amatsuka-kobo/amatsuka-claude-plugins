@@ -121,8 +121,8 @@ ARCHITECTURE の書き込みは 2 段階で行う。
 | `diff.sections` | 変更対象セクションごとの `heading` / `mode` / `before` / `after`。`before` / `after` は省略が起きたときも完全な本文が入る |
 
 - 省略の有無は `diff.truncated` で判定する。`diff.unified` の文面から判定しない。
-- `diff.truncated` が `false` のときは `diff.unified` を ```diff のコードブロックに全文書き写す。
-- `diff.truncated` が `true` のときは `diff.unified` を提示に使わない。`diff.sections` の `before` / `after` をセクション単位で全文提示する。
+- `diff.truncated` が `false` のときは `diff.unified` をバッククォート 4 つの ````diff のコードブロックに全文書き写す。文書のコードブロックの閉じ行で、3 つのフェンスが途中で閉じる。
+- `diff.truncated` が `true` のときは `diff.unified` を提示に使わない。`diff.sections` の `before` / `after` をセクション単位で、それぞれバッククォート 4 つのコードブロックに全文を書き写す。
 - セクション単位でも一度に提示しきれないときは、`diff.sections` の `heading` を一覧で示し、どのセクションから見るかをユーザーに尋ねる。
 - 省略されたまま承認を求めない。
 
