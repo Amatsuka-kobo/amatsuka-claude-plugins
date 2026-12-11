@@ -21,7 +21,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 0. active run の確認
 
-聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の最新の try の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。最新の try の `mode` は、入口が intent パスのときに、ファイル名の slug で `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行して確かめる。run が無くて失敗したときは、`workflow` でないものとして扱う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
+聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。返った run のうち、入口の intent の run が `awaiting_outcome` のときは、PR の結果が決まってからやり直すよう伝えて終える。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の最新の try の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。最新の try の `mode` は、入口が intent パスのときに、ファイル名の slug で `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行して確かめる。run が無くて失敗したときは、`workflow` でないものとして扱う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
 
 ## 1. 前提確認とベースブランチの最新化
 
@@ -84,7 +84,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 ## 5. run の作成と保存
 
-`references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。最新の try の `mode` が `workflow` なら、新しく作る intent では slug を付け直して手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、何も書かずに、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。
+`references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。最新の try の `mode` が `workflow` か、`status` が `awaiting_outcome` なら、新しく作る intent では slug を付け直して手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、何も書かずに、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。
 
 承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug> --kind confirm` と `resume` を使う)。
 

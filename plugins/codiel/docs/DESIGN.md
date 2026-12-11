@@ -268,7 +268,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   仕様のディレクトリごとの最後の実行だけを残す。`/codiel:test` の単独実行のレポートは
   `.codiel/reports/test-run-<日時>/` にだけ置く。
 - **try の運用**: `/codiel:run` 実行時、最新 try が未完了なら**その try を再開**、
-  終了状態(stopped / awaiting_outcome / completed / rejected)なら **try-<n+1> を新規作成**して開始する。
+  終了状態(stopped / completed / rejected)なら **try-<n+1> を新規作成**して開始する。awaiting_outcome の run では、結末が記録されるまで新しい try を作れない。
   新 try の作業者は過去 try の成果物・レビュー所見を参照できる(前回の失敗を繰り返さないための入力)。
   run のブランチは slug ごとに 1 本(`codiel/<slug>`)で、新しい try は同じブランチの続きから進める。
   run の文書は try で分けず同じパスへ書き直すので、前の try の文書は同じブランチの履歴

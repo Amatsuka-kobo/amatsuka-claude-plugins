@@ -226,6 +226,6 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 
 ## 終わり方
 
-1. すべてのサブの `merged` が true になったら、最後のマージコミットで、`raguel-gating` の workflow の行に従って `evaluate_code` を呼ぶ。`baseRef` は workflow の `startHead` である。
+1. すべてのサブの `merged` が true になったら、最後のマージコミットで、この try にマージが無いときは親ブランチの HEAD で、`raguel-gating` の workflow の行に従って `evaluate_code` を呼ぶ。`baseRef` は workflow の `startHead` である。
 2. `PROCEED` なら `pass-gate workflow --slug <親> --evaluation-id <ID> --verdict PROCEED` を呼ぶ。`ASK` と `STOP` は `raguel-gating` に従う。
 3. 評価の後は、test-loop を始めるまでコミットを足さない。

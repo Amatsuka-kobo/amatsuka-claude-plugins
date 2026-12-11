@@ -10,14 +10,14 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 
 ## 入口の判定
 
-`SKILL.md` の手順0の再開の判定と手順1より先に、上から順に当てはめ、最初に当たった行に従う。最新の try は `node <plugin-root>/scripts/codiel-state.mjs get --slug <親>` で読む。run が無くて失敗したときは、run が無いものとして扱う。未終端は `status` が `active` か `awaiting_human` の try を、終端はそのほかの try を指す。どの行にも当たらないときは、`SKILL.md` の手順0から、この文書を使わずに進める。 これまでの try は、この run の、最新の try を含むすべての try を指す。これまでの try のサブは、try ごとに `subs --slug <親> --try <番号>` を読み、どれかに挙がるサブである。読めない try は飛ばす。
+`SKILL.md` の手順0の再開の判定と手順1より先に、上から順に当てはめ、最初に当たった行に従う。最新の try は `node <plugin-root>/scripts/codiel-state.mjs get --slug <親>` で読む。run が無くて失敗したときは、run が無いものとして扱う。未終端は `status` が `active` か `awaiting_human` の try を、終端はそのほかの try を指す。どの行にも当たらないときは、`SKILL.md` の手順0から、この文書を使わずに進める。これまでの try は、この run の、最新の try を含むすべての try を指す。これまでの try のサブは、try ごとに `subs --slug <親> --try <番号>` を読み、どれかに挙がるサブである。読めない try は飛ばす。
 
 | 場面 | 動き |
 | --- | --- |
 | 入口の intent が frontmatter に `parent` を持つ | サブ intent を単独の run として始めない。`docs/intents/` で slug が `parent` と一致する intent を親とする。見つからなければ、そのことを伝えて終える。`orchestrating-runs` の本文の §1 に従って Workflow ツールを確かめ、使えなければ終える。AskUserQuestion で「親 intent `<親>` の run として進める」「やめる」を聞く。進めるなら、入口を親 intent のパスに替え、引数に `--workflow` があるものとして、次の行から読み直す。「やめる」なら、何もせずに終える |
 | 最新の try が未終端で、`mode` が `workflow` | `--workflow` が無くても、Workflow モードのまま再開する。`orchestrating-runs` の本文の §1 に従って Workflow ツールを確かめる。`SKILL.md` の手順0の `get --active` と `references/active-run-check.md` を、今回再開する run を `<親>` として行ってから、`orchestrating-runs` の `references/resume.md` へ移る |
 | 最新の try が未終端で、`mode` が `workflow` でなく、引数に `--workflow` がある | 先に、`orchestrating-runs` の本文の §1 に従って Workflow ツールを確かめる。使えなければ、try を止めずに、そのことを伝えて終える。AskUserQuestion で「この try を標準の run のまま再開する」「この try を止めて、Workflow モードで始め直す」を聞く。再開するなら、`SKILL.md` の手順0の `get --active` と `references/active-run-check.md` を、今回再開する run を `<親>` として行ってから、`resume.md` へ移る。止めるなら、`orchestrating-runs` の `references/stop-cleanup.md` を経て `stop --slug <親> --reason intent-updated` で止め、次の行から読み直す |
-| 最新の try の `status` が `awaiting_outcome` | `mode` によらず、親 PR の結果が決まってからやり直すよう伝えて終える |
+| 最新の try の `status` が `awaiting_outcome` | `mode` によらず、伝えて終える。PR が開いているなら、結果が決まってからやり直すよう伝える。PR が決まっているなら、結末の同期が済んでいないことと、同期の報告に挙がった理由を伝える |
 | 最新の try が終端で、`mode` が `workflow` で、これまでの try のサブが1件以上ある | `--workflow` が無くても、「新しい try」に従う。最新の try の `status` が `completed` のときは、この run が終わっていることと、続きは新しい intent で始めることを伝えて終える |
 | `--workflow` があり、引数が無い | 「聞き取りから始める」に従う |
 | `--workflow` があり、引数が intent パス | 「親 intent のパスから始める」に従う |
@@ -29,6 +29,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 
 - 「聞き取りから始める」「親 intent のパスから始める」「新しい try」「親 Issue の番号から始める」のどれに従うときも、聞き取り・ドラフトの作成・承認ゲートより前に、`orchestrating-runs` の本文の §1 に従って Workflow ツールを確かめる。使えなければ、何も書かずに終える。
 - `<親>` が決まっているセクションの始めと、決まっていないセクションでは slug が決まった時点で、`.codiel/runs/<親>/intent-backup/` にファイルが残っているかを確かめる。残っていれば、その一覧を示し、AskUserQuestion で「退避した本文を使う」「捨てる」を聞く。使うなら、その場で、今のブランチの同じパスへ Write で書き戻す。どちらでも、退避したファイルを、1つずつパスを指定して消す。
+- 新しく付けた親の slug は、ドラフトを示す前に `get --slug <親>` で確かめる。run があれば、slug を付け直す。
 - 親の `init` には、`--scale standard` を渡す。`SKILL.md` の手順4の規模の問いは、親については出さない。`--mode workflow` は、「続行の後」の `init` に付ける。
 - `SKILL.md` の手順4の承認ゲートの代わりに、下の「承認ゲート」を使う。Issue の起票の問いは出さない。github モードでは、`issue` を持たない親とサブを必ず起票する。local モードでは起票しない。
 - サブ intent の書式は `../../../references/intent-format.md` に従う。frontmatter の `parent` に `<親>`、`run` に `<親>`、`scale` にサブの規模、`depends` に依存先のサブの slug を書く。親 intent の `run` にも `<親>` を書く。既にある intent 文書の `run` が空のときも書く。
@@ -121,7 +122,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 
 1. 親 intent の読み込みは、`references/entry-branches.md` の「intent パス」に従う。未終端の run の再開は、「入口の判定」が済ませている。親 intent の `status` が `done` か `abandoned` のときは、そのことを示し、AskUserQuestion で「この intent でもう一度進める」「やめる」を聞く。
 2. `docs/intents/` から、frontmatter の `parent` が `<親>` の intent を集める。`status` が `done` か `abandoned` のものは除く。最新の try が終端で `mode` が `workflow` のときは、除いた `abandoned` のサブ intent の一覧を示し、AskUserQuestion で「これらも進める」「除いたまま進める」を聞く。進めるものは集め、「続行の後」の項目2で `status` を `approved` に書き換える。集めたサブの `depends` が、除いたサブを指すときは、その組を示し、`depends` か `status` を直してからやり直すよう伝えて終える。集めたサブの `depends` が循環するときと、集めたサブに無い slug を指すときも、同じに扱う。
-3. サブ intent が1件も無ければ、親 intent の記載を確定として扱い、「聞き取りから始める」の項目2から進める。
+3. サブ intent が1件も無ければ、親 intent に不足する観点があるときは「聞き取りから始める」の項目1から、無いときは項目2から進める。親 Issue の番号から来て、親 Issue にサブ Issue があるときは、「親 Issue の番号から始める」の項目3へ進む。
 4. サブ intent があれば、「承認ゲート」へ進み、「続行の後」か「「終える」の後」に従う。
 5. 最新の try が終端で `mode` が `workflow` でないとき(文書だけ残して終えた run を含む)も、「続行の後」の `init` に `--mode workflow` を付ける。`init` は、`--mode` を省くと前の try の `mode` を引き継ぐ。
 
@@ -135,7 +136,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
    - これまでの try のサブの intent の `parent` が `<親>` でない。直し方は、`parent` を `<親>` に戻すことである。
    - frontmatter の `parent` が `<親>` で、`status` が `done` でも `abandoned` でもない intent に、これまでの try のサブに無いものがある。この run にサブを追加する手段は無い。直し方は、その intent の `parent` を外すか、`status` を `abandoned` にすることである。
    - これまでの try のサブの `depends` が、これまでの try のサブに無い slug を指すか、循環する。直し方は、`depends` を直すことである。
-3. 最新の try の `status` と `stopReason`、これまでの try のサブの一覧を示し、AskUserQuestion で「新しい try を始める」「やめる」を聞く。「やめる」なら、何もせずに終える。
+3. 最新の try の `status` と `stopReason`、これまでの try のサブの一覧とマージ済みかどうかを示し、AskUserQuestion で「新しい try を始める」「やめる」を聞く。「やめる」なら、何もせずに終える。
 4. `SKILL.md` の手順5の (3) の後、(4) の `init` を `--scale standard` を付けて呼ぶ。`--mode` は付けない。親が `issue` を持てば `--issue` に渡す。`references/carry-over-intent.md` で承認を得ていれば `--human-approved` を付ける。`init` が、サブの STOP を理由に失敗したときは、その STOP を示して新しい try を作ってよいかを人に確かめ、承認されたときだけ `--human-approved` を付けて呼び直す。承認されなければ、何も書き換えずに終える。
 5. 親 intent と、これまでの try のサブの intent のうち、`status` が `abandoned` か `done` のものを、`approved` に書き戻す。本文は書き直さない。
 6. 「続行の後」の項目5と項目6に従い、親ブランチへ移って、親とこれまでの try のサブの intent をコミットする。
@@ -144,9 +145,9 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 ## 親 Issue の番号から始める
 
 1. local モードでは、github モードでだけ受けることを伝えて終える。
-2. `gh issue view <親の番号>` で親 Issue を、`gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues` でサブ Issue の一覧を読む。親の番号を `issue` に持つ親 intent が既にあるかを、`docs/intents/` の frontmatter と、`.codiel/runs/*/try-*/state.json` の `issue` と `intent` から探す。あれば、新しい親 intent を作らず、入口をその intent のパスに替えて「入口の判定」からやり直す。やり直した先で、`parent` がその slug のサブ intent が1件も無く、親 Issue にサブ Issue があるときは、分解の案を作らず、このセクションの項目3から、サブ intent だけを作る。無ければ、サブ Issue が1件も無いときに、`/codiel:run <親の番号>` で標準の run を始めるよう案内して終える。
+2. `gh issue view <親の番号>` で親 Issue を、`gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues` でサブ Issue の一覧を読む。親の番号を `issue` に持つ親 intent が既にあるかを、`docs/intents/` の frontmatter と、`.codiel/runs/*/try-*/state.json` の `issue` と `intent` から探す。複数あれば、一覧を示して選んでもらう。あれば、新しい親 intent を作らず、入口をその intent のパスに替えて「入口の判定」からやり直す。無ければ、サブ Issue が1件も無いときに、`/codiel:run <親の番号>` で標準の run を始めるよう案内して終える。
 3. AskUserQuestion で「すべてのサブ Issue を取り込む」「外すものがある」を聞く。質問の前に、サブ Issue の番号とタイトルの一覧を本文で示す。外すときは、外す番号を答えてもらう。
-4. 親 Issue から親 intent を、取り込む各サブ Issue からサブ intent を作る。分解の聞き取りは行わない。
+4. 親 Issue から親 intent を、取り込む各サブ Issue からサブ intent を作る。分解の聞き取りは行わない。親 intent が既にあるときは、親 intent を作らず、下の2つ目の項目も行わない。
    - 本文とコメントの取り込みは、`references/entry-branches.md` の「Issue 番号」に従う。
    - 親 intent について、`SKILL.md` の手順3を行う。聞くのは、不足する観点だけである。
    - サブ intent の派生文は、サブ Issue の本文を材料に、`SKILL.md` の手順3-2と手順3-3の決まりで書く。slug は `../../../references/intent-format.md` の決まりで、サブ Issue のタイトルから付ける。

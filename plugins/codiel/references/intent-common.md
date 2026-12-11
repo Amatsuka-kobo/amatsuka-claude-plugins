@@ -40,7 +40,7 @@ Workflow モードの intent フェーズでは、issue-craft を呼ばず、cod
   node <plugin-root>/scripts/link-sub-issue.mjs --repo <owner/repo> --parent <親の番号> --child <子の番号>
   ```
 
-- 起票かつなぎが途中で失敗したときは、作成済みの Issue とつなぎ済みの組を報告して止まる。
+- 起票かつなぎが途中で失敗したときは、起票済みの番号を入れた intent 文書を書いてから、作成済みの Issue とつなぎ済みの組を報告して止まる。
 
 ## 失敗時
 
