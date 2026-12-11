@@ -43,7 +43,7 @@ Story #363 の本文と、2026-12-12 のユーザーの回答で次を決めた�
 ### 1.2 フェーズを戻す手段は sub-reset だけである
 
 - run のフェーズを passed から戻すコマンドは無い。`mark-ask` は passed と pending のフェーズに使えない。やり直す手段は、`stop` して新しい try を作ることだけである。
-- サブだけは `sub-reset --from <design|implement|fix-loop>` で state を作り直せる。作り直した時点の HEAD を `rebaseHead` に記録し、連続性の検査(`continuityProblem`、`:925`)は写したフェーズの `passedHead` の代わりに `rebaseHead` と照らす。`pass-gate`・`complete-phase`・`skip-phase` は `rebaseHead` を消す(`:2153`・`:2292`・`:2316`)。
+- サブだけは `sub-reset --from <design|implement|fix-loop>` で state を作り直せる。作り直した時点の HEAD を `rebaseHead` に記録し、連続性の検査(`continuityProblem`、`:925`)は写したフェーズの `passedHead` の代わりに `rebaseHead` と照らす。`pass-gate`(`:2292`)・`complete-phase`(`:2316`)・`skip-phase`(`:2153`)は `rebaseHead` を消す。
 - `pass-gate` は、フェーズに人の裁定の無い STOP が Raguel の索引にあると通さない(`:2183-2226`、`src/raguel-records.ts:616` の `openPhaseStops`)。索引は run ID とフェーズで引くので、同じ run ID でフェーズをやり直すと、前の STOP が残って通れなくなる。
 - サブは、人が承認した STOP の evaluationId を進みの表の `approvedStops` に持つ。
 
@@ -74,9 +74,10 @@ Story #363 の本文と、2026-12-12 のユーザーの回答で次を決めた�
 
 - 1.3 の `codiel-state` は、`.codiel/runs/<slug>/try-<n>/` の state を run として読まない。`findActiveRun` は古い置き場の run を返さないので、hook は古い run を守らない。
 - 古い置き場の検出は `codiel-state` が担う。`get --active` は、`try-*/` を持つ slug と、その最新の try の status だけを `legacyRuns` として返す。
-- `init` と `reopen` は、`try-*/` を持つ slug を「1.2 で始めた run」と明示して失敗させる。1.2 の intent をそのまま使い直すときは、slug を付け直す。
+- `init` と `reopen` は、`try-*/` を持つ slug を「1.2 で始めた run」と明示して失敗させる。1.2 の intent をそのまま使い直すときは、intent のファイル名と frontmatter の `run` を新しい slug に付け直す。スキルは intent のファイル名から slug を引くためである(`capturing-intent/SKILL.md:24,91`)。
+- 古い置き場の最新の try の state には、`stop` と `record-outcome`(`awaiting_outcome` の run の結末と、`completed`・`rejected` の run への incident)だけを受け付ける。プラグインを更新すると 1.2 の `codiel-state` は呼べないので、古い run を片付ける手段を 1.3 に残す。run を続けることにはならないので、D4 と食い違わない。
 - `orchestrating-runs/SKILL.md` の §0 は、`legacyRuns` に `active`・`awaiting_human`・`awaiting_outcome` の run があれば、run を作らずに止まり、1.2 で終えるか、1.2 で `stop` してから新しい slug で始めるよう案内する。`stopped`・`completed`・`rejected` の run は残してよい。
-- 1.2 の PR 待ちの run の結末の同期(`raguel-gating/references/outcome-sync.md`)も 1.3 では行わない。§0 の案内に、1.2 で記録するよう含める。
+- §0 の案内は、`active`・`awaiting_human` の古い run を `stop` で止め、`awaiting_outcome` の古い run の結末を今の結末の同期の手順(`raguel-gating/references/outcome-sync.md`)で記録するよう求める。
 - 子 Issue #365 の「既存の `try-<n>/` を持つプロジェクトでも run を続けられる」と、#372 の「adjust を持たない 1.2 の state を読んでも run を続けられる」は、このセクションに合わせて本文を改める。
 
 ### 2.3 名前から try の番号を外す
@@ -92,7 +93,7 @@ Story #363 の本文と、2026-12-12 のユーザーの回答で次を決めた�
 | stop-guard の文 | `Codiel run <slug> try-<n> が未完了です` | `Codiel run <slug> が未完了です` |
 
 - 区切りに `.` を使うのは、slug の形(`[a-z0-9]+(-[a-z0-9]+)*`、`:289`)が `.` と `--` を含まないためである。`-s<k>` や `-w-` で区切ると、`foo-s1` のような別の slug の run ID やブランチと重なる。
-- `init` は、`-try-<数字>` で終わる slug を拒む。1.2 の run ID(`<slug>-try-<n>`)と、Raguel の記録の置き場が重なるためである。
+- `init` は、`-try-<数字>` を含む slug を拒む。1.2 の run ID(`<slug>-try-<n>`)とサブの run ID(`<slug>-try-<n>-s<k>[-r<m>]`)と、Raguel の記録の置き場が重なるためである。
 - Raguel の run ID の形(`/^[A-Za-z0-9._-]{1,64}$/`)は `.` を受ける。slug は 40 文字までなので、サブの run ID も 64 文字に収まる。
 - `.gitignore` の必須行は `<testsDir>/e2e/**/reports/[0-9]*-*` とその `/**`・否定の行(`!results.json` など)にする。必須行が変わるので、既存のプロジェクトでは §0 の D の確認で欠けた扱いになり、`/codiel:init` の案内で一度止まる。README の更新の項目(#378)にこれを書く。
 - intent 文書の持ち越しの注記(`[持ち越し <日付> / try-1 / …]`)とコミットの `run: <slug> try-<n>` から try を外す。`references/intent-format.md` を変えるので、`docs/format-change-checklist.md` の項目を追随させる。
@@ -105,6 +106,8 @@ adjust の終わり(`adjust-end`)と、止まった run の再開(`reopen`)は�
 
 - `--to` は、最初の passed でないフェーズ(`SKIPPED` は passed に数える)と同じか、それより前のフェーズに限る。外れたら失敗させる。まだ通っていないフェーズを飛ばすと、`start-phase` が前のフェーズの未完了で失敗する(`:2064-2068`)。
 - 今のブランチが `state.branch` と同じでなければ失敗する。`state.branch` が null の run は除く。
+- 戻すフェーズに、Raguel の ASK を待つフェーズ(`askKind: raguel` の `awaiting_human`)があれば、`--human-approved` を求める。adjust を経て、ASK の記録を人の答えなしに消させないためである。
+- 戻さないフェーズの evaluationId が Raguel の索引に無ければ失敗させ、`--to intent` を案内する。Raguel は最後の評価から90日を過ぎた run と、新しい順で200件を超えた run の記録を消す(`raguel-mcp/src/casefile/store.ts:493-541`、`config/defaults.ts:15`)。消えた評価と照らす連続性の検査(`evaluatedFiles`、`:959-966`)が失敗するためである。
 
 戻す範囲:
 
@@ -123,7 +126,7 @@ adjust の終わり(`adjust-end`)と、止まった run の再開(`reopen`)は�
 
 前の STOP の扱い:
 
-- rewind は、この run ID と各サブの run ID の、人の裁定の無い STOP(`unresolvedStops` が返すもの)を数える。1件でもあれば、`--human-approved` が無ければ失敗する。
+- rewind は、人の裁定の無い STOP を数える。数えるのは、今の `init` と同じく、この run ID と各サブ(外したサブを含む)の run ID の索引の STOP、サブの state に残る STOP(`openStopIds`)、`sub-reset` の archive に残る STOP である(`:1430-1443`)。1件でもあれば、`--human-approved` が無ければ失敗する。
 - `--human-approved` のときは、数えた STOP の evaluationId を state の `approvedStops` に足す。サブの STOP は、今と同じく進みの表のサブの `approvedStops` に足す。
 - `openPhaseStops` と `unresolvedStops` は、`approvedStops` にある evaluationId を数えない。サブの STOP も、サブの `approvedStops` を見て数えない。同じ run ID でフェーズをやり直しても、前の STOP で `pass-gate` が止まらず、人の承認を何度も求めないようにするためである。
 - 索引の行の位置で範囲を決める形にはしない。索引はプロジェクトで1つで、Raguel の保持期間の掃除(`raguel-mcp/src/casefile/store.ts:493-541`)が行を消して書き直すためである。
@@ -147,10 +150,12 @@ adjust の終わり(`adjust-end`)と、止まった run の再開(`reopen`)は�
 codiel-state sub-drop --slug <親 slug> --sub <サブ slug>
 ```
 
-- `sub-drop` は、未マージのサブを進みの表から外し、サブの state を `subs/<サブ slug>/archive/dropped.json` に移す。worktree とブランチの片付けはオーケストレーターが行う。
+- `sub-drop` は、未マージのサブに進みの表で `dropped: true` の印を付け、サブの state を `subs/<サブ slug>/archive/dropped.json` に移す。表から消さないので、外したサブの run ID の STOP も数え続けられる。worktree とブランチの片付けはオーケストレーターが行う。
+- `sub-drop` は `sub-reset` と同じ検査(`:1871-1905`)を課す。人の裁定を待つフェーズや未裁定の STOP があれば `--human-approved` を求め、承認した STOP をサブの `approvedStops` に足す。
+- 外した slug で `sub-add` し直すことは拒む。`sub-add` のサブの番号 `k` は、今の `subs.length + 1`(`:1571`)をやめ、使った `k` の最大に 1 を足す。
 - `sub-drop` を受け付けるのは、親が adjust の間か、親の workflow が pending か in_progress のときだけとする。マージ済みのサブは外せない。
-- `pass-gate workflow` は全サブのマージを求める(`:2166-2171`)ので、サブ intent の分け方を変えたときは、不要になったサブを `sub-drop` で外してから workflow を進め直す。
-- 戻した後の最初の test-code では、ブランチに残った実装で通るケースがありうる。今の carry-over の後と同じく、「残った実装で通る」としてケース ID を報告させる(run の構造の設計書の 1.4)。判定は `rewinds/` に1件以上あるかで行う。
+- `pass-gate workflow` は、印の無い全サブのマージを求める(`:2166-2171`)ので、サブ intent の分け方を変えたときは、不要になったサブを `sub-drop` で外してから workflow を進め直す。
+- 戻した後の最初の test-code では、ブランチに残った実装で通るケースがありうる。今の carry-over の後と同じく、「残った実装で通る」としてケース ID を報告させる(run の構造の設計書の 1.4)。判定は、戻す前に implement が `passedHead` を持っていたかで行い、rewind がその結果を state の `implementedBeforeRewind` に記録する。
 
 ### 2.5 止まった run は `reopen` で再開する
 
@@ -160,9 +165,9 @@ codiel-state reopen --slug <slug> [--to <フェーズ>] [--scale <standard|light
 
 | 再開する run の `status` | 動き |
 | --- | --- |
-| `stopped` | `--to` を省けば、止まったときの `phase` に戻す。`phase` が null の run(`commit-failed` など)では `--to` を必須にする。2.4 の rewind で戻す |
+| `stopped` | `--to` を省けば、最初の passed でないフェーズに戻す。そのフェーズが adjust か finalize なら adjust に戻し、`adjust-start` でステージとしての adjust を始める。2.4 の rewind で戻す |
 | `awaiting_outcome` | `--to adjust` だけを受け付ける。github モードでは PR が OPEN でなければ失敗する。adjust と finalize を pending に戻し、adjust を始める(3章) |
-| `completed`(`branch` が null の intent だけの run) | `branch` を `codiel/<slug>` にし、`--to intent` として intent から戻す。`capturing-intent` が承認済みの本文を書き直して intent を通し直す |
+| `completed`(`branch` が null の intent だけの run) | `codiel/<slug>` が既にあれば失敗する(今の `init` の `:1464-1467`)。無ければ `branch` を `codiel/<slug>` にし、`--to intent` として intent から戻す。`capturing-intent` が承認済みの本文を書き直して intent を通し直す |
 | `completed`(上記以外)・`rejected` | 失敗させ、新しい slug の intent で始めるよう案内する |
 
 - `--scale` と `--mode` は `--to intent` のときだけ受け付け、state の値を書き換える。今の新しい try で規模を選び直す場面と、標準の run から Workflow モードへ切り替える場面(`capturing-intent/references/workflow-intents.md:19,21`)を、この引数で扱う。`mode` を変えたら、モードに合わないフェーズの `SKIPPED` を作り直す。
@@ -189,7 +194,7 @@ codiel-state reopen --slug <slug> [--to <フェーズ>] [--scale <standard|light
 - Raguel 側は次を同じコミットで追随させる。
   - `raguel-mcp/src/codiel/phases.ts` の表から carry-over を消し、後ろの `stage` を 1 つずつ小さくする。
   - `raguel-mcp/src/context/judge.ts` の `PHASE_SCOPE` から carry-over の文を消す。
-  - 2 者比較のテストと `docs/raguel-contract.md` を直す。
+  - 2 者比較のテストと `docs/raguel-contract.md`・`raguel-mcp/docs/DESIGN.md` を直す。
 - state の `raguelContract` は上げない。Raguel の `stage` はメモリの中の前フェーズの計算にだけ使い、ケースファイルには残らない(`raguel-mcp/src/codiel/phases.ts:60-63`)。1.3 は 1.2 の state を読まない(D4)。
 - `skills/orchestrating-runs/references/phase-carry-over.md` を消す。
 
@@ -226,12 +231,12 @@ state に run 全体の項目 `adjust` を足す。adjust の間であること�
 
 | 項目 | 値 |
 | --- | --- |
-| `from` | 割り込まれたフェーズ。フェーズの間なら直前のフェーズ。ステージとしての adjust では `adjust` |
+| `from` | 割り込まれたフェーズ。フェーズの間なら直前のフェーズ。ステージとしての adjust では `adjust` で、このとき `state.phase` も `adjust` にする |
 | `fromRunStatus` | 割り込む前の run の status(`active` か `awaiting_human`) |
 | `fromPhaseStatus` | 割り込む前の `from` のフェーズの status |
 | `startHead` | `adjust-start` の時点の HEAD |
-| `startTree` | `adjust-start` の時点の作業ツリーの状態(`git status --porcelain` と `git diff HEAD` のハッシュ) |
-| `subTrees` | Workflow モードで、マージしていない各サブの worktree の HEAD と作業ツリーの状態 |
+| `startTree` | `adjust-start` の時点の作業ツリーの状態。`git status --porcelain`・`git diff HEAD`・未追跡のファイル(`git ls-files -o --exclude-standard`)の中身のハッシュ |
+| `subTrees` | Workflow モードで、マージしていない各サブの worktree の HEAD と作業ツリーの状態。adjust の間に `sub-reset` か `sub-drop` を使ったサブは、比較から外す印を付ける |
 | `at` | 始めた時刻 |
 
 `adjust-start`:
@@ -248,16 +253,17 @@ state に run 全体の項目 `adjust` を足す。adjust の間であること�
 | --- | --- | --- |
 | `continue` | 作業ツリーとサブの worktree が `startTree`・`subTrees` から変わっていない。例外として、run の intent 文書の変更(原文への追記と持ち越しの注記)だけはあってよく、そのコミットで HEAD が進んでもよい | 割り込みなら、run の status を `fromRunStatus` に戻す。`fromRunStatus` が `awaiting_human` なら、待っていた問いを聞き直す。ステージとしての adjust なら、adjust を passed にし、run を `active`、`phase` を `finalize` にして finalize へ進む |
 | `continue` | 上記以外 | 失敗させ、戻り先のフェーズを `--to` に渡すよう求める |
-| フェーズ名 | コミットしていない変更が無い | 2.4 の rewind で戻す。`--human-approved` の要否も 2.4 のとおりである |
+| フェーズ名 | 作業ツリーとサブの worktree に、コミットしていない変更が無い。未裁定の STOP が無い | 2.4 の rewind で戻す。`--human-approved` の要否も 2.4 のとおりである。未裁定の STOP があれば失敗させ、`stop` と `reopen` を案内する |
 
+- フェーズの間の割り込み(`from` が passed)で intent の原文へ追記したときは、コミットせずに残して `continue` で戻り、次のフェーズの `start-phase` の後にコミットする。ゲートの後で次の `start-phase` の前にコミットすると、連続性の検査が失敗する(`:947-975`)。
 - 割り込みの前からある書きかけの変更は `startTree` に入るので、会話だけで終えれば `continue` で戻れる。書きかけの変更を adjust で直したときは、コミットするか退避するかを人に聞いてから、フェーズ名で戻す。
 - 終えたら `adjust` を消し、`rewinds/` に移す state の控えにだけ残す。
 
-adjust の間に使えるコマンドは、`get`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` に限る。ほかのコマンド(`start-phase`・`pass-gate`・`complete-phase`・`skip-phase`・`mark-ask`・`resume`・`step-*`・`wait-add`)は失敗させ、`adjust-end` を案内する。
+adjust の間に使えるコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` に限る。ほかのコマンド(`start-phase`・`pass-gate`・`complete-phase`・`skip-phase`・`mark-ask`・`resume`・`step-*`・`wait-add`)は失敗させ、`adjust-end` を案内する。
 
 adjust の間に許す外部への操作は、今の `awaiting_human` の扱いに次を足したものとする。
 
-- `gh issue create` と、Issue と PR へのコメント。今は triage だけが Issue の作成を許す(`src/hooks/lib.ts:88-100` の `ghPostPhaseProblem`)。`ghPostPhaseProblem` に state を渡し、`adjust` があるときも許す。呼び出し元の `guard-bash.ts` と `guard-github-mcp.ts:45` も合わせて直す。
+- `gh issue create` と、Issue と PR へのコメント。今は triage だけが Issue の作成を許す(`src/hooks/lib.ts:88-100` の `ghPostPhaseProblem`)。`ghPostPhaseProblem` が受ける state の型(`Pick`)に `adjust` を足し、`adjust` があるときも許す。呼び出し元の `guard-bash.ts` と `guard-github-mcp.ts:45` も合わせて直す。
 - push と PR の作成は、`adjust` がある間、割り込みでもステージとしての adjust でも拒む。adjust で入れたコミットを、`adjust-end` の検査の前に PR へ出させないためである。
 - Workflow モードの親が adjust の間は、マージしていないサブの worktree への書き込みにも、サブの state のフェーズの制御を当てない(guard-write の `:352-356` に分岐を足す)。
 
@@ -332,7 +338,7 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 | 項目 | 内容 |
 | --- | --- |
 | 入力 | 確認の種類。Raguel の ASK なら evaluationId、評価を伴わない確認なら、種類ごとの型が求める事実の出典付きの引用 |
-| 出力 | Jev が選んだ選択肢と自信度、または人に回した理由(鍵が無い・Jev の呼び出しの失敗・自信度の不足・人に回す ruleId) |
+| 出力 | Jev が選んだ選択肢と自信度、または人に回した理由(鍵が無い・Jev の呼び出しの失敗・自信度の不足・人に回す ruleId・評価の `judgeStatus` が `degraded`) |
 | 記録 | 問いの全文、Jev の答え、自信度、採った選択肢をケースファイルに残す |
 
 - Raguel の ASK では、評価の記録(所見の ruleId と message、`decisionPoint`、評価対象の抜粋)から問いを作る。
@@ -340,7 +346,7 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 - 判断の基準は、ユーザーの原文と、持続層の意図的な制約に限る。原文の当たらない確認では、確認の種類ごとの型が定める事実(run の intent の範囲・プロジェクトの規約)を基準にする。原文と制約は要約せずに引用する。
 - 選択肢は対称に並べる。確認の種類ごとに固定の順にし、各選択肢に帰結を同じ形式で添え、推奨の印や評価語を付けない。
 - `raguel-mcp/src/context/jev.ts` に `choice` の問いを足し、答えの `confidence` で自信度を判定する。
-- `.codiel/config.json` の `raguel` にしきい値のキーを足し、`raguel-mcp/src/config/schema.ts` を更新する。キーの名前と既定値は #374 で S4 の結果から決める。
+- `.codiel/config.json` の `raguel` にしきい値のキーを足し、`raguel-mcp/src/config/schema.ts` を更新する。キーの名前と既定値は #374 で S3 の結果から決める。
 
 ### 4.4 Jev の「このまま承認」は人の承認と分けて記録する
 
@@ -348,7 +354,7 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 
 - `record_outcome` に ruling `jev-as-is` と `jev-revise` を足す。`jev-as-is` の条件は `as-is` と同じ(ASK の評価 + approved)に、次の2つを足す。
   - 4.3 のツールが残した Jev の裁定の記録に、同じ evaluationId で「このまま承認」を選んだものがある。Jev を呼ばずに `jev-as-is` を記録させないためである。
-  - 評価の所見に、4.2 で人に回す ruleId が無い。人の裁定を待つべき ASK を、サブの担当が自分で通せないようにするためである。
+  - 評価の所見に 4.2 で人に回す ruleId が無く、評価の `judgeStatus` が `degraded` でない(`raguel-mcp/src/core/verdict.ts:66-76`)。人の裁定を待つべき ASK を、サブの担当が自分で通せないようにするためである。
 - `pass-gate` に `--jev-approved` を足す。`--verdict ASK` のときだけ受け付け、裁定の記録に `jev-as-is` があることを検査 7 で確かめる。state のフェーズには `jevApproved: true` を記録し、`humanApproved` と分ける。
 - Jev が「修正して再提出」を選んだときは、今の裁定 A と同じく state を変えずに直して評価し直し、`jev-revise` を記録する。
 - `Ruling` の型(`raguel-mcp/src/core/types.ts`)に足す。
@@ -369,7 +375,7 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 - `reopen` を呼ぶ前の手順(`orchestrating-runs` の再開の手順)は、使われていない `reports/stop-fix-<m>.md` のうち `m` が最も大きいものを読み、その戻るフェーズを `--to` として人に提案する。直し方は戻り先のフェーズへの申し送りにし、使ったファイルの末尾に使った日時を書き足して印にする。2.0 の6章の「次の try に引き継ぐ」は、この形に置き換える。
 - Jev が使えれば、4.3 と同じ組み立て方の問いで推奨を1つ選ばせる。人に示すときは、Jev が選んだ案を先頭に置いて「Jev の推奨」と明記する。Jev が使えなければ推奨を付けない。
 - `casefile/tampered` の STOP は、今と同じく選択肢を出さずに理由を報告して止める。
-- carry-over の「妥当の STOP の後の再提出」の例外は、2.6 で消える。STOP を受けたフェーズを直して進める道は、止めた後の `reopen` だけになる。`reopen` は人の承認を求めるが、STOP を受けたコードを評価し直さない(D2)。
+- carry-over の「妥当の STOP の後の再提出」の例外は、2.6 で消える。STOP を受けたフェーズを直して進める道は、止めた後の `reopen` だけになる。未裁定の STOP がある間は、adjust からフェーズを戻せない(3.2)。`reopen` は人の承認を求めるが、STOP を受けたコードを評価し直さない(D2)。
 
 ### 4.6 Workflow モードではサブが自分で Jev の裁定を受ける
 
@@ -395,13 +401,13 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 | 対象 | 1.3 での変更 | 子 Issue |
 | --- | --- | --- |
 | `tries`・`latestTry`・`latestTries`・`findActiveRun`(`:431-499`)、`loadRun`、`readSubState` | `.codiel/runs/<slug>/state.json` を読む。古い置き場を読まない(2.2) | #365 |
-| `init` | 同じ slug の run と、`try-*/` を持つ slug と、`-try-<数字>` で終わる slug で失敗する。新しい try の分岐と STOP の検査を `reopen` へ移す | #365 |
-| `get --active` | `legacyRuns` を返す(2.2) | #365 |
+| `init` | 同じ slug の run と、`try-*/` を持つ slug と、`-try-<数字>` を含む slug で失敗する。新しい try の分岐と STOP の検査を `reopen` へ移す | #365 |
+| `get --active` | `legacyRuns` を返す。古い置き場の `stop` と `record-outcome` を受ける(2.2) | #365 |
 | `newState` と `RunState` | `try` を消し、`raguelRunId: <slug>`。`approvedStops`・`rewoundAt` を足す(#365)。`adjust` を足す(#372) | #365・#372 |
 | 新設のコマンドと処理 | rewind の処理・`reopen`・`sub-drop`(#365)、`adjust-start`・`adjust-end`(#372) | #365・#372 |
 | `STAGES`・`GATED`・`CODE_PHASES`・`MODE_SKIPPED`・`readState`・`close`・`start-phase` | carry-over を消す(#365)。adjust を足す(#372) | #365・#372 |
 | `pass-gate`(`:2158-2295`) | carry-over の例外を消す(#365)。`--jev-approved` を足す(#375) | #365・#375 |
-| `complete-phase`・`skip-phase`(`:2153`・`:2316`) | `rebaseHead` を消さない | #365 |
+| `complete-phase`(`:2316`)・`skip-phase`(`:2153`) | `rebaseHead` を消さない | #365 |
 | `continuityProblem`(`:925-984`)・`workflowStartProblem`(`:889-916`) | workflow の開始も `rebaseHead` と照らす | #365 |
 | `resume` ほか adjust の間に使えないコマンド | `adjust` がある run では失敗する(3.2) | #372 |
 | `stop` | `adjust` を消す | #372 |
@@ -422,7 +428,7 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 | `skills/orchestrating-runs/SKILL.md` §2.4 と adjust の手順 | 3.3・3.4 | #373 |
 | `skills/raguel-gating/references/ask-stop.md` | 4.5(#376)。4.2 の振り分け(#377) | #376・#377 |
 | `CLAUDE.example.md`・`skills/orchestrating-runs/SKILL.md` の §0 | 4.7 | #377 |
-| `docs/DESIGN.md`・`docs/skill-flowcharts.md`・`docs/raguel-contract.md`・`README.md` | try と carry-over を外す(#366)。1.3 の全体を反映する(#378) | #366・#378 |
+| `docs/DESIGN.md`・`docs/skill-flowcharts.md`・`docs/raguel-contract.md`・`raguel-mcp/docs/DESIGN.md`・`README.md` | try と carry-over を外す(#366)。1.3 の全体を反映する(#378) | #366・#378 |
 
 子 Issue の順序は次のとおりとする。
 
@@ -447,14 +453,14 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 | J6 | `waits` が残る間は adjust に入らず、待つか止めるかを人に聞く | Workflow の戻り値を処理する手順と adjust の自由な編集が同時に親の state を書くと、どちらの規則で書いたかが分からなくなる |
 | J7 | rewind は、戻すステージ全体のフェーズの記録と表を消し、`rebaseHead` は `pass-gate` だけが消す | 同じステージのもう一方の古い `passedHead` や、ゲートの無いフェーズの完了で、連続性の検査が古い起点に戻らないようにする |
 | J8 | rewind は、コミットしていない変更があれば失敗させる。`continue` は、割り込みの前の作業ツリーの状態と照らす | adjust の間は書き込みの制御が外れる。コミットしていない変更を抱えて戻ると、戻り先のフェーズのコミットに紛れ込む。割り込みの前の書きかけの変更は、会話だけの割り込みを妨げない |
-| J13 | rewind を CLI に出さず、`adjust-end` と `reopen` の中でだけ行う | active の run で直接呼ぶと、ASK を待つフェーズの記録を人の裁定なしに消せる |
-| J14 | adjust の間は push と PR の作成を拒む | adjust で入れたコミットを、`adjust-end` の検査の前に PR へ出させない |
-| J15 | 再提出のループの検知から戻す前の attempt を外す境界を、オーケストレーターが `attemptsSince` で渡す | Raguel は codiel の state を読まない。戻すたびに人に回る ASK が出ると、adjust のたびに run が止まる |
-| J16 | 未マージのサブを外す `sub-drop` を足す | 進みの表を作り直す新しい try が無くなり、サブ intent の分け方を変えると workflow のゲートを通れなくなる |
 | J9 | Auto Ask の有無を state に固定せず、確認のたびに Raguel のツールに聞く | 鍵は Raguel MCP のプロセスに届く値が正である。run の state は長く残るので、始めた時点の値を固定すると再開の時にずれる |
 | J10 | STOP の直し方の案は、2.0 の6章のとおり止めてから `reopen` で取る | #376 の受け入れ基準と同じ形にし、STOP の後に止めずに評価し直す道を作らない |
 | J11 | `raguelContract` を上げない | Raguel の `stage` はケースファイルに残らず、1.3 は 1.2 の state を読まない |
-| J12 | 戻った後の最初の test-code で「残った実装で通る」報告を許す判定を、`rewinds/` の有無で行う | carry-over が無くなっても、ブランチに実装が残る状況は同じである |
+| J12 | 戻った後の最初の test-code で「残った実装で通る」報告を許す判定を、戻す前に implement を通していたかで行う | carry-over が無くなっても、ブランチに実装が残る状況は同じである |
+| J13 | rewind を CLI に出さず、`adjust-end` と `reopen` の中でだけ行う。Raguel の ASK を待つフェーズを戻すときは `--human-approved` を求める | active の run で直接呼んだり adjust を経たりすると、ASK を待つフェーズの記録を人の裁定なしに消せる |
+| J14 | adjust の間は push と PR の作成を拒む | adjust で入れたコミットを、`adjust-end` の検査の前に PR へ出させない |
+| J15 | 再提出のループの検知から戻す前の attempt を外す境界を、オーケストレーターが `attemptsSince` で渡す | Raguel は codiel の state を読まない。戻すたびに人に回る ASK が出ると、adjust のたびに run が止まる |
+| J16 | 未マージのサブを外す `sub-drop` を足す | 進みの表を作り直す新しい try が無くなり、サブ intent の分け方を変えると workflow のゲートを通れなくなる |
 
 ## 7. 採らなかった案
 
@@ -480,14 +486,15 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 | 記号 | 確かめること | 想定と違うときの扱い | 子 Issue |
 | --- | --- | --- | --- |
 | S1 | Raguel の表から carry-over を消した後も、phase が `carry-over` の古いケースファイルと判例を、`list_precedents`・`retire_precedent`・失敗の照合が読めるか | 読めなければ、表に carry-over を残し、ゲートとしては使わない形にする | #365 |
-| S3 | Raguel MCP のプロセスに `TYPESAFE_API_KEY` が届かず、シェルにはある環境があるか | あれば、`codiel:init` の報告に、Raguel のツールで確かめた結果を使う | #377 |
-| S4 | Jev の `choice` の `confidence` に、しきい値の判定に使える幅があるか(2.0 の 2.0-S7) | 使えなければ、`probabilities` の最上位と次点の差を使う | #374 |
-| S5 | `awaiting_outcome` から adjust に戻した後に PR がマージされたとき、pr フェーズと結末の同期がどう動くか。今の pr の手順は、MERGED の PR しか無いと新しい PR を作る(`phase-pr.md:16`) | マージされた PR の結末を記録してから新しい PR を作る手順を足すか、マージを検知したら adjust を終えて finalize に進む | #372 |
+| S2 | Raguel MCP のプロセスに `TYPESAFE_API_KEY` が届かず、シェルにはある環境があるか | あれば、`codiel:init` の報告に、Raguel のツールで確かめた結果を使う | #377 |
+| S3 | Jev の `choice` の `confidence` に、しきい値の判定に使える幅があるか(2.0 の 2.0-S7) | 使えなければ、`probabilities` の最上位と次点の差を使う | #374 |
+| S4 | `awaiting_outcome` から adjust に戻した後に PR がマージされたとき、pr フェーズと結末の同期がどう動くか。今の pr の手順は、MERGED の PR しか無いと新しい PR を作る(`phase-pr.md:16`) | マージされた PR の結末を記録してから新しい PR を作る手順を足すか、マージを検知したら adjust を終えて finalize に進む | #372 |
 
 ## 9. 既知の限界
 
 - フェーズを戻した後、ブランチに残ったコードは Raguel のゲートを通らない(D2)。これには、Raguel が STOP を出したコードと、止まる前か割り込まれる前に進めていたフェーズのコミットも含む。STOP の後の再開には人の承認が要るので、人が STOP を認めた上で進めたものとして扱う。review・fix-loop より前に戻したときは、PR の差分全体のレビューで見る。
-- 1.2 で始めた run は 1.3 で続けられず、hook も守らない(D4)。利用者は 1.2 のうちに終えるか、1.2 で止めてから新しい slug の intent で始める。
+- 1.2 で始めた run は 1.3 で続けられず、hook も守らない(D4)。利用者は 1.2 のうちに終えるか、1.3 の `stop` で止めてから新しい slug の intent で始める。
+- 長く置いた run は、Raguel の記録の掃除で戻さないフェーズの評価が消え、`--to intent` からしか再開できないことがある。
 - Workflow モードでマージ済みのサブは、親を戻しても作り直せない。
 - 割り込みの合図はスキルの文面で見分ける(D6)ので、オーケストレーターが答えと取り違えたときは adjust に入らない。
 - STOP の直し方の案と、Jev に渡す確認の選択肢は LLM が作る。ツールは形式だけを検査する(2.0 の 5.4)。
