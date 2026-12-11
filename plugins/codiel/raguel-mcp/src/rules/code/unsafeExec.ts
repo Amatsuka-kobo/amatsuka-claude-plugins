@@ -76,6 +76,15 @@ function readCall(line: string, open: number): CallText {
     if (quote) {
       if (ch === "\\") i++
       else if (ch === quote) quote = null
+    } else if (ch === "/" && line[i + 1] === "/") {
+      // 行コメントは改行まで読み飛ばす(連結した行は改行で区切る)
+      const nl = line.indexOf("\n", i)
+      if (nl < 0) break
+      i = nl
+    } else if (ch === "/" && line[i + 1] === "*") {
+      const end = line.indexOf("*/", i + 2)
+      if (end < 0) break
+      i = end + 1
     } else if (ch === '"' || ch === "'" || ch === "`") quote = ch
     else if ("([{".includes(ch)) depth++
     else if (")]}".includes(ch)) {
@@ -108,15 +117,28 @@ function programName(arg: string): string {
 /**
  * 外部入力が引数として渡るだけの呼び出しか。次をすべて満たすときだけ true にする。
  * 呼び出しが同じ行で閉じる・第 2 引数が配列リテラル・第 1 引数が連結でもシェルでもない・
- * 配列にシェルの実行フラグが無い・第 3 引数が無いか、`shell` の語と展開を含まないオブジェクトリテラル。
- * ponytail: 複数行の呼び出しは読まず、除外しない側に倒す。要るなら複数行を連結して読む
+ * 配列にシェルの実行フラグが無い・第 3 引数以降が、コールバックと、(呼び出しが閉じているときだけ)
+ * `shell` の語と展開を含まないオブジェクトリテラルだけ。`shell` の語は、そのオブジェクトリテラルの中だけで見る。
+ * 複数行の呼び出しは、呼び出し側が閉じ括弧までの行を連結して渡す
  */
 function isArgvOnlyCall(call: CallText): boolean {
   const { args } = call
-  if (!call.closed || args.length < 2 || args.length > 3) return false
-  const [first, argv, opts] = args.map((a) => a.trim())
+  // 閉じない呼び出しは、第 2 引数(argv)までが閉じているときだけ読む
+  if (args.length < 2 || args.length > 4) return false
+  if (!call.closed && args.length < 3) return false
+  const [first, argv] = args.map((a) => a.trim())
+  const rest = args.slice(2).map((a) => a.trim())
   const program = programName(first)
-  if (EXTERNAL_INPUT_RE.test(first) || SHELL_PROGRAMS.has(program)) return false
+  // ssh の引数はリモートのシェルで実行されるので、外部入力の埋め込みは除外しない。
+  // sudo ssh …・sshpass -p pw ssh … のように、配列の中にある ssh も同じ
+  if (
+    EXTERNAL_INPUT_RE.test(first) ||
+    SHELL_PROGRAMS.has(program) ||
+    SSH_NAME_RE.test(first) ||
+    SSH_NAME_RE.test(argv)
+  ) {
+    return false
+  }
   if (!argv.startsWith("[") || !argv.endsWith("]")) return false
   // 引数にシェルの名前があれば、プログラムによらずシェルを起動し得る(docker exec … sh -c など)
   // 安全なプログラム(git・grep など)の引数の "sh"・"cmd" は、パスや検索語のことが多いので見ない
@@ -127,19 +149,59 @@ function isArgvOnlyCall(call: CallText): boolean {
       : EXEC_FLAG_RE
     if (flags.test(argv)) return false
   }
-  if (/\bshell\b/.test(call.text)) return false
-  if (opts !== undefined) {
-    if (!opts.startsWith("{") || !opts.endsWith("}") || opts.includes("...")) {
-      return false
-    }
+  // 第 3 引数以降は、コールバック(本文は読まない)と、閉じた呼び出しではオプションのオブジェクトリテラルだけを許す。
+  // 閉じない呼び出しのオブジェクトは、後ろに shell: true が続くかもしれないので受け入れない
+  let objects = 0
+  let callbacks = 0
+  for (const a of rest) {
+    if (CALLBACK_ARG_RE.test(a)) callbacks++
+    else if (
+      call.closed &&
+      a.startsWith("{") &&
+      a.endsWith("}") &&
+      !a.includes("...")
+    ) {
+      if (/\bshell\b/.test(a)) return false
+      objects++
+    } else return false
   }
-  return true
+  return objects <= 1 && callbacks <= 1
 }
+
+/** 引数の全体がコールバック(アロー関数・関数式)のとき。本文は外部入力の連結を見ない。引用符で始まる引数は当たらない */
+const CALLBACK_ARG_RE =
+  /^\s*(?:async\s*)?(?:\((?:[^()]|\([^()]*\))*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]*)?=>|^\s*(?:async\s+)?function\b/
+
+/** 文字列リテラルの ssh(パス付き・`.exe`・大文字小文字を含む)。ディレクトリの `/etc/ssh` も当たるが、外部入力があるときだけ数える */
+const SSH_NAME_RE = /["'`](?:[^"'`]*[\\/])?ssh(?:\.exe)?["'`]/i
 
 /** 外部入力を連結した可能性のある引数(テンプレートの埋め込みか、変数との + 連結) */
 const EXTERNAL_INPUT_RE = /\$\{|\+\s*[A-Za-z_$]/
 
-function childProcessCall(line: string, names: Set<string>): boolean {
+/** 開き括弧と閉じ括弧が別の行にある呼び出しを読むために連結する、最大の行数 */
+const MAX_CALL_LINES = 10
+
+/** index から、新しいファイルで隣り合う追加行だけを最大 MAX_CALL_LINES 行連結する */
+function joinAdjacent(file: DetailedDiffFile, index: number): string {
+  const parts = [file.additions[index]]
+  for (
+    let j = index + 1;
+    j < file.additions.length &&
+    parts.length < MAX_CALL_LINES &&
+    file.additionLines[j] === file.additionLines[j - 1] + 1;
+    j++
+  ) {
+    parts.push(file.additions[j])
+  }
+  return parts.join("\n")
+}
+
+function childProcessCall(
+  file: DetailedDiffFile,
+  index: number,
+  names: Set<string>
+): boolean {
+  const line = file.additions[index]
   for (const m of line.matchAll(CALL_RE)) {
     const receiver = m[1]
     if (receiver === undefined) {
@@ -148,9 +210,29 @@ function childProcessCall(line: string, names: Set<string>): boolean {
     } else if (!names.has(receiver)) {
       continue
     }
-    const call = readCall(line, (m.index ?? 0) + m[0].length - 1)
-    if (NO_SHELL_FUNCTIONS.has(m[2]) && isArgvOnlyCall(call)) continue
-    if (EXTERNAL_INPUT_RE.test(call.text)) return true
+    const open = (m.index ?? 0) + m[0].length - 1
+    let call = readCall(line, open)
+    // 閉じない呼び出しは、先頭の行の接頭辞が変わらないので同じ位置から連結して読み直す
+    const joined = call.closed
+      ? call
+      : readCall(joinAdjacent(file, index), open)
+    if (joined.closed) call = joined
+    // 連結しても閉じないときの外部入力の判定は 1 行目だけで行う。argv が閉じていれば、argv だけの呼び出しかは連結した範囲で判定する
+    if (
+      NO_SHELL_FUNCTIONS.has(m[2]) &&
+      (isArgvOnlyCall(call) || isArgvOnlyCall(joined))
+    ) {
+      continue
+    }
+    // 第 1 引数(コマンド)は、どんな形でも読む
+    if (
+      call.args.some(
+        (a, k) =>
+          (k === 0 || !CALLBACK_ARG_RE.test(a)) && EXTERNAL_INPUT_RE.test(a)
+      )
+    ) {
+      return true
+    }
   }
   return false
 }
@@ -184,8 +266,8 @@ function scanFile(file: DetailedDiffFile): Hit[] {
     if (name) names.add(name)
   }
   const hits = scanLines(file, LINE_CHECKS)
-  file.additions.forEach((line, index) => {
-    if (childProcessCall(line, names)) {
+  file.additions.forEach((_, index) => {
+    if (childProcessCall(file, index, names)) {
       hits.push({
         index,
         message:
