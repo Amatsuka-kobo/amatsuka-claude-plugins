@@ -41120,12 +41120,22 @@ var DUMMY_WORDS = /* @__PURE__ */ new Set([
   "foo",
   "bar"
 ]);
+var STRONG_DUMMY_WORDS = /* @__PURE__ */ new Set([
+  "dummy",
+  "example",
+  "placeholder",
+  "changeme",
+  "fake",
+  "sample",
+  "test"
+]);
 function isPlaceholder(value) {
   if (/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(value)) return true;
   if (/^x+$/i.test(value) || /^\*+$/.test(value)) return true;
   if (/^<[^>]+>$/.test(value)) return true;
-  if (/\byour[-_ ].*\bhere\b/i.test(value)) return true;
-  return value.split(/[-_]/).every((w) => /^[0-9]+$/.test(w) || DUMMY_WORDS.has(w.toLowerCase()));
+  if (/^your[-_ ].*here$/i.test(value)) return true;
+  const words = value.split(/[-_]/).map((w) => w.toLowerCase());
+  return words.some((w) => STRONG_DUMMY_WORDS.has(w)) && words.every((w) => /^[0-9]+$/.test(w) || DUMMY_WORDS.has(w));
 }
 var KNOWN_DUMMY_RE = /EXAMPLE$|x{4,}|\*{4,}/;
 var DUMMY_HOST_RE = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|(?:[\w-]+\.)*example\.com)$/i;
@@ -41179,7 +41189,10 @@ function isHighEntropyPart(part) {
 function isDummy(name, value, line, end) {
   if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value);
   if (name === "url-credentials") {
-    const host = /^(?:\[[^\]]*\]|[^\s/:?#'"]*)/.exec(line.slice(end))?.[0] ?? "";
+    const authority = /^[^\s/?#'"]*/.exec(line.slice(end))?.[0] ?? "";
+    const host = /^(\[[^\]]*\]|[^:]*)(?::\d*)?$/.exec(
+      authority.slice(authority.lastIndexOf("@") + 1)
+    )?.[1] ?? "";
     return DUMMY_HOST_RE.test(host) || isPlaceholder(value);
   }
   return isPlaceholder(value);

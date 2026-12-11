@@ -49,16 +49,29 @@ const DUMMY_WORDS = new Set([
   "foo",
   "bar"
 ])
+/** ダミーである強い目印の語 */
+const STRONG_DUMMY_WORDS = new Set([
+  "dummy",
+  "example",
+  "placeholder",
+  "changeme",
+  "fake",
+  "sample",
+  "test"
+])
 /** 値の全体がプレースホルダの形か(推測の所見にだけ当てる) */
 function isPlaceholder(value: string): boolean {
   if (/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(value)) return true
   if (/^x+$/i.test(value) || /^\*+$/.test(value)) return true
   if (/^<[^>]+>$/.test(value)) return true
-  if (/\byour[-_ ].*\bhere\b/i.test(value)) return true
-  // 語境界で見る(`Latest`・`Contest` の中の test に当てない)
-  return value
-    .split(/[-_]/)
-    .every((w) => /^[0-9]+$/.test(w) || DUMMY_WORDS.has(w.toLowerCase()))
+  if (/^your[-_ ].*here$/i.test(value)) return true
+  // 語境界で見る(`Latest`・`Contest` の中の test に当てない)。
+  // 強い目印の語を 1 つ以上含み、残りがダミー語か数字のときだけ(`dev-pass-2024` のような弱い本物は外さない)
+  const words = value.split(/[-_]/).map((w) => w.toLowerCase())
+  return (
+    words.some((w) => STRONG_DUMMY_WORDS.has(w)) &&
+    words.every((w) => /^[0-9]+$/.test(w) || DUMMY_WORDS.has(w))
+  )
 }
 /** 既知の形に当てるダミー。AWS の公式の見本(末尾 EXAMPLE)と、x・* の連続だけ */
 const KNOWN_DUMMY_RE = /EXAMPLE$|x{4,}|\*{4,}/
@@ -143,7 +156,12 @@ interface SecretToken {
 function isDummy(name: string, value: string, line: string, end: number) {
   if (!GUESS_NAMES.has(name)) return KNOWN_DUMMY_RE.test(value)
   if (name === "url-credentials") {
-    const host = /^(?:\[[^\]]*\]|[^\s/:?#'"]*)/.exec(line.slice(end))?.[0] ?? ""
+    // 宛先は、最後の `@` より後ろから、ポートの前までを、ホストの終わりまで切り出す
+    const authority = /^[^\s/?#'"]*/.exec(line.slice(end))?.[0] ?? ""
+    const host =
+      /^(\[[^\]]*\]|[^:]*)(?::\d*)?$/.exec(
+        authority.slice(authority.lastIndexOf("@") + 1)
+      )?.[1] ?? ""
     return DUMMY_HOST_RE.test(host) || isPlaceholder(value)
   }
   return isPlaceholder(value)
