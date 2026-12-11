@@ -321,24 +321,20 @@ function scanFile(file: DetailedDiffFile): Hit[] {
       (x, y) => x.index - y.index || x.pos - y.pos
     )
     const check = { kind: "irreversible" } as const
-    let best: { index: number; verdict: Verdict } | undefined
+    let best: { index: number; reason?: string } | undefined
     for (const { index, pos } of pair) {
       const verdict = judge(check, info, file.additions[index], pos)
       if (verdict.skip) continue
-      if (
-        !best ||
-        best.verdict.reason !== undefined ||
-        verdict.reason === undefined
-      ) {
-        best = { index, verdict }
+      if (!best || best.reason !== undefined || verdict.reason === undefined) {
+        best = { index, reason: verdict.reason }
       }
     }
-    if (best && !best.verdict.skip) {
+    if (best) {
       hits.push({
         index: best.index,
         message:
           "git reset --hard と git clean -f の組を検出しました(追跡していないファイルも消えます)",
-        reason: best.verdict.reason
+        reason: best.reason
       })
     }
   }

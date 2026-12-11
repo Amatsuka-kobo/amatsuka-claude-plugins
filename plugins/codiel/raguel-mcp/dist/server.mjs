@@ -41632,15 +41632,15 @@ function scanFile(file2) {
     for (const { index, pos } of pair) {
       const verdict = judge(check2, info, file2.additions[index], pos);
       if (verdict.skip) continue;
-      if (!best || best.verdict.reason !== void 0 || verdict.reason === void 0) {
-        best = { index, verdict };
+      if (!best || best.reason !== void 0 || verdict.reason === void 0) {
+        best = { index, reason: verdict.reason };
       }
     }
-    if (best && !best.verdict.skip) {
+    if (best) {
       hits.push({
         index: best.index,
         message: "git reset --hard \u3068 git clean -f \u306E\u7D44\u3092\u691C\u51FA\u3057\u307E\u3057\u305F(\u8FFD\u8DE1\u3057\u3066\u3044\u306A\u3044\u30D5\u30A1\u30A4\u30EB\u3082\u6D88\u3048\u307E\u3059)",
-        reason: best.verdict.reason
+        reason: best.reason
       });
     }
   }
