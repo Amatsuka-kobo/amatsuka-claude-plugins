@@ -39066,11 +39066,11 @@ var EVIDENCE_FILES = [
 ];
 var KNOWN = new Set(EVIDENCE_FILES);
 var NO_EVALUATION_RECORD = "\u8A55\u4FA1\u306E\u8A18\u9332\u304C\u7121\u3044(\u6383\u9664\u6E08\u307F\u304B\u3001\u5B58\u5728\u3057\u306A\u3044)";
-function isRunDirName(runId, projectDir) {
-  return RUN_ID_PATTERN.test(runId) && !runId.includes("..") && path3.dirname(path3.resolve(projectDir, runId)) === path3.resolve(projectDir);
+function isRunDirName(runId, projectDir2) {
+  return RUN_ID_PATTERN.test(runId) && !runId.includes("..") && path3.dirname(path3.resolve(projectDir2, runId)) === path3.resolve(projectDir2);
 }
-function sanitizeRunId(runId, projectDir) {
-  if (!isRunDirName(runId, projectDir)) {
+function sanitizeRunId(runId, projectDir2) {
+  if (!isRunDirName(runId, projectDir2)) {
     throw new Error(`\u4E0D\u6B63\u306A runId \u3067\u3059: ${runId}`);
   }
   return runId;
@@ -39442,47 +39442,132 @@ import path4 from "node:path";
 var SUPPRESSIONS_FILE = "suppressions.jsonl";
 var NEVER_SUPPRESSED = /* @__PURE__ */ new Set(["casefile/tampered"]);
 var SECRETS_ID = "common/secrets";
+var CHAIN_SEED = "none";
+function entryHash(entry, prev) {
+  const fields = Object.keys(entry).sort().map((k) => `${k}=${JSON.stringify(entry[k])}`);
+  return sha256Hex(["raguel-suppress-v1", prev, ...fields].join("|"));
+}
+function readSuppressionLog(projectDir2) {
+  const file2 = path4.join(projectDir2, SUPPRESSIONS_FILE);
+  const log0 = {
+    entries: [],
+    tampered: false,
+    unsigned: 0,
+    head: CHAIN_SEED
+  };
+  if (!fs4.existsSync(file2)) return log0;
+  let head = CHAIN_SEED;
+  for (const line of fs4.readFileSync(file2, "utf-8").split("\n")) {
+    if (!line.trim()) continue;
+    let raw;
+    try {
+      raw = JSON.parse(line);
+    } catch {
+      log0.tampered = true;
+      continue;
+    }
+    if (typeof raw?.hash !== "string" || typeof raw.prev !== "string") {
+      log0.unsigned++;
+      continue;
+    }
+    const { hash: hash2, prev, ...entry } = raw;
+    if (prev !== head || entryHash(entry, prev) !== hash2) {
+      log0.tampered = true;
+    }
+    head = hash2;
+    log0.entries.push(entry);
+  }
+  log0.head = head;
+  if (log0.tampered) {
+    log.warn("suppressions.jsonl \u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u3002\u6291\u6B62\u3092\u4F7F\u308F\u306A\u3044", { file: file2 });
+  }
+  if (log0.unsigned > 0) {
+    log.warn("suppressions.jsonl \u306E\u7F72\u540D\u306E\u7121\u3044\u884C\u3092\u4F7F\u308F\u306A\u3044", {
+      file: file2,
+      unsigned: log0.unsigned
+    });
+  }
+  return log0;
+}
+function appendEntries(projectDir2, entries) {
+  if (entries.length === 0) return;
+  fs4.mkdirSync(projectDir2, { recursive: true });
+  let prev = readSuppressionLog(projectDir2).head;
+  const lines = entries.map((entry) => {
+    const hash2 = entryHash(entry, prev);
+    const line = JSON.stringify({ ...entry, prev, hash: hash2 });
+    prev = hash2;
+    return line;
+  });
+  fs4.appendFileSync(
+    path4.join(projectDir2, SUPPRESSIONS_FILE),
+    `${lines.join("\n")}
+`,
+    "utf-8"
+  );
+}
 function suppressibleRecords(records) {
   return records.filter(
     (r) => r.origin === "rule" && !NEVER_SUPPRESSED.has(r.ruleId) && (r.identity === "key" || r.identity === "excerpt" && r.ruleId !== SECRETS_ID)
   );
 }
-function appendSuppressions(projectDir, records, evaluationId) {
-  if (records.length === 0) return 0;
+function appendSuppressions(projectDir2, records, evaluationId) {
   const at = (/* @__PURE__ */ new Date()).toISOString();
-  fs4.mkdirSync(projectDir, { recursive: true });
-  const lines = records.map(
-    (r) => JSON.stringify({
+  appendEntries(
+    projectDir2,
+    records.map((r) => ({
+      kind: "suppress",
       fingerprint: r.fingerprint,
       ruling: "false-positive",
       ruleId: r.ruleId,
       evaluationId,
       at
-    })
-  );
-  fs4.appendFileSync(
-    path4.join(projectDir, SUPPRESSIONS_FILE),
-    `${lines.join("\n")}
-`,
-    "utf-8"
+    }))
   );
   return records.length;
 }
-function readSuppressions(projectDir, overruled) {
-  const file2 = path4.join(projectDir, SUPPRESSIONS_FILE);
-  if (!fs4.existsSync(file2)) return /* @__PURE__ */ new Set();
-  const out = /* @__PURE__ */ new Set();
-  for (const line of fs4.readFileSync(file2, "utf-8").split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const r = JSON.parse(line);
-      if (typeof r?.fingerprint === "string" && r.ruling === "false-positive" && typeof r.evaluationId === "string" && !overruled(r.evaluationId))
-        out.add(r.fingerprint);
-    } catch {
-      log.warn("suppressions.jsonl \u306E\u8AAD\u3081\u306A\u3044\u884C\u3092\u98DB\u3070\u3057\u305F", { file: file2 });
+function retireSuppressions(projectDir2, target, reason) {
+  const active = listSuppressions(projectDir2, false);
+  const hit = active.filter(
+    (s) => target.evaluationId !== void 0 && s.evaluationId === target.evaluationId || target.fingerprint !== void 0 && s.fingerprint === target.fingerprint
+  );
+  if (hit.length === 0) return 0;
+  appendEntries(projectDir2, [
+    { kind: "retire", ...target, reason, at: (/* @__PURE__ */ new Date()).toISOString() }
+  ]);
+  return hit.length;
+}
+function listSuppressions(projectDir2, includeRetired) {
+  const { entries } = readSuppressionLog(projectDir2);
+  const out = [];
+  for (const e of entries) {
+    if (e.kind === "suppress") {
+      out.push({
+        fingerprint: e.fingerprint,
+        ruleId: e.ruleId,
+        evaluationId: e.evaluationId,
+        at: e.at,
+        retiredAt: null
+      });
+      continue;
+    }
+    for (const s of out) {
+      if (s.retiredAt !== null) continue;
+      if (e.evaluationId !== void 0 && s.evaluationId === e.evaluationId || e.fingerprint !== void 0 && s.fingerprint === e.fingerprint)
+        s.retiredAt = e.at;
     }
   }
-  return out;
+  return includeRetired ? out : out.filter((s) => s.retiredAt === null);
+}
+function readSuppressions(projectDir2, overruled) {
+  const log1 = readSuppressionLog(projectDir2);
+  if (log1.tampered) {
+    return { fingerprints: /* @__PURE__ */ new Set(), tampered: true, unsigned: log1.unsigned };
+  }
+  const fingerprints = new Set(
+    listSuppressions(projectDir2, false).filter((s) => !overruled(s.evaluationId)).map((s) => s.fingerprint)
+  );
+  return { fingerprints, tampered: false, unsigned: log1.unsigned };
 }
 var SUPPRESSED_PREFIX = "\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u3067\u6291\u6B62\u3057\u305F: ";
 function applySuppressions(findings, suppressed) {
@@ -43453,6 +43538,7 @@ var POLICY_VERSION = 2;
 var MAX_RESPONSE_FINDINGS = 50;
 var FAILURE_MATCH_SCORE = 0.5;
 var RESUBMISSION_ID = "common/resubmission-loop";
+var SUPPRESSIONS_TAMPERED_ID = "casefile/suppressions-tampered";
 var FAILURE_MATCH_ID = "precedent/failure-match";
 var TAMPERED_ID = "casefile/tampered";
 var SEVERITY_RANK2 = { stop: 0, ask: 1, info: 2 };
@@ -43624,18 +43710,26 @@ async function judge2(input2) {
   ctl.progress?.("\u30EB\u30FC\u30EB\u5C64");
   const priorAttempts = store.readPriorAttempts(artifact.runId, artifact.phase);
   const ruleCtx = { config: config2, testsDir, priorAttempts };
+  const suppressionLog = readSuppressions(store.projectDir, (id) => {
+    const outcome = store.lookupOutcome(id);
+    return outcome !== void 0 && outcome.ruling !== "false-positive";
+  });
   const suppression = applySuppressions(
     [
       ...tamperedPriorPhases(store, artifact.runId, artifact.phase),
       ...runRules(artifact, ruleCtx),
       ...testResultsFindings(artifact, ruleCtx)
     ],
-    readSuppressions(store.projectDir, (id) => {
-      const outcome = store.lookupOutcome(id);
-      return outcome !== void 0 && outcome.ruling !== "false-positive";
-    })
+    suppressionLog.fingerprints
   );
-  const layered = suppression.findings;
+  const layered = suppressionLog.tampered ? [
+    ...suppression.findings,
+    {
+      ruleId: SUPPRESSIONS_TAMPERED_ID,
+      severity: "info",
+      message: "\u8AA4\u691C\u77E5\u306E\u6291\u6B62\u306E\u8A18\u9332(suppressions.jsonl)\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B\u306E\u3067\u3001\u6291\u6B62\u3092\u4F7F\u308F\u305A\u306B\u5224\u5B9A\u3057\u305F"
+    }
+  ] : suppression.findings;
   const others = layered.filter((f) => f.ruleId !== RESUBMISSION_ID);
   const compared = comparisonContent(artifact, ruleCtx);
   let ruleFindings = [
@@ -43652,9 +43746,14 @@ async function judge2(input2) {
       ruleFindings.filter((f) => f.severity !== "info").map((f) => f.ruleId)
     )
   ];
-  const extraReasonsBeforeJudge = suppression.count > 0 ? [
-    `suppressed: \u8AA4\u691C\u77E5\u306E\u88C1\u5B9A(record_outcome \u306E false-positive)\u3068\u6307\u7D0B\u304C\u4E00\u81F4\u3057\u305F\u6240\u898B ${suppression.count} \u4EF6\u3092 info \u306B\u4E0B\u3052\u305F`
-  ] : [];
+  const extraReasonsBeforeJudge = [
+    ...suppression.count > 0 ? [
+      `suppressed: \u8AA4\u691C\u77E5\u306E\u88C1\u5B9A(record_outcome \u306E false-positive)\u3068\u6307\u7D0B\u304C\u4E00\u81F4\u3057\u305F\u6240\u898B ${suppression.count} \u4EF6\u3092 info \u306B\u4E0B\u3052\u305F`
+    ] : [],
+    ...suppressionLog.tampered ? [
+      "suppressions-tampered: \u8AA4\u691C\u77E5\u306E\u6291\u6B62\u306E\u8A18\u9332\u306E\u9396\u304C\u5207\u308C\u3066\u3044\u308B(\u884C\u306E\u66F8\u304D\u63DB\u3048\u30FB\u524A\u9664\u30FB\u5DEE\u3057\u8FBC\u307F)\u3002\u6291\u6B62\u3092\u4F7F\u308F\u305A\u306B\u5224\u5B9A\u3057\u305F\u3002\u8A18\u9332\u3092\u78BA\u304B\u3081\u3001\u58CA\u308C\u305F\u884C\u3092\u6D88\u3059\u304B\u8A18\u9332\u3092\u4F5C\u308A\u76F4\u3059"
+    ] : []
+  ];
   const extraReasons = [...extraReasonsBeforeJudge];
   ctl.progress?.("Jev \u306E\u6587\u8108\u5224\u5B9A");
   const context = await runContextJudge(
@@ -44629,6 +44728,85 @@ function registerRetirePrecedent(server, deps) {
   );
 }
 
+// src/tools/suppressions.ts
+var listSuppressionsInput = external_exports.strictObject({
+  includeRetired: external_exports.boolean().optional().describe("\u53D6\u308A\u6D88\u3057\u305F\u6291\u6B62\u3082\u542B\u3081\u308B\u304B\u3002\u65E2\u5B9A\u306F false")
+});
+var retireSuppressionInput = external_exports.strictObject({
+  evaluationId: external_exports.string().min(1).optional().describe("\u3053\u306E\u8A55\u4FA1\u306E\u88C1\u5B9A\u3067\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u3092\u3059\u3079\u3066\u53D6\u308A\u6D88\u3059"),
+  fingerprint: external_exports.string().min(1).optional().describe("\u3053\u306E\u6307\u7D0B\u306E\u6291\u6B62\u3092\u53D6\u308A\u6D88\u3059"),
+  reason: external_exports.string().min(1).describe("\u53D6\u308A\u6D88\u3059\u7406\u7531")
+});
+function projectDir(deps) {
+  const rt = deps.runtime();
+  if (!rt.ok) return { error: `\u8A2D\u5B9A(${rt.path})\u3092\u8AAD\u307F\u8FBC\u3081\u306A\u3044: ${rt.error}` };
+  return new CaseStore(rt.runtime.loaded.config, deps.projectRoot).projectDir;
+}
+function handleListSuppressions(args, deps) {
+  const dir = projectDir(deps);
+  if (typeof dir !== "string") return dir;
+  const { tampered, unsigned } = readSuppressionLog(dir);
+  return {
+    suppressions: listSuppressions(dir, args.includeRetired ?? false),
+    tampered,
+    unsigned
+  };
+}
+function handleRetireSuppression(args, deps) {
+  const { evaluationId, fingerprint, reason } = args;
+  if (evaluationId === void 0 === (fingerprint === void 0)) {
+    return {
+      retired: 0,
+      reason: "evaluationId \u304B fingerprint \u306E\u3069\u3061\u3089\u304B\u4E00\u65B9\u3092\u6E21\u3059"
+    };
+  }
+  const dir = projectDir(deps);
+  if (typeof dir !== "string") return { retired: 0, reason: dir.error };
+  const retired = retireSuppressions(
+    dir,
+    {
+      ...evaluationId !== void 0 && { evaluationId },
+      ...fingerprint !== void 0 && { fingerprint }
+    },
+    reason
+  );
+  return retired > 0 ? { retired } : { retired: 0, reason: "\u53D6\u308A\u6D88\u3059\u5BFE\u8C61\u306E\u6291\u6B62\u304C\u898B\u3064\u304B\u3089\u306A\u3044" };
+}
+function registerSuppressionTools(server, deps) {
+  server.registerTool(
+    "list_suppressions",
+    {
+      description: "\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u3067\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u306E\u4E00\u89A7\u3092\u8FD4\u3059(\u4FDD\u5B88\u7528\u3002codiel \u306E run \u304B\u3089\u306F\u547C\u3070\u306A\u3044)\u3002\u65E2\u5B9A\u3067\u306F\u53D6\u308A\u6D88\u3057\u305F\u3082\u306E\u3092\u542B\u3081\u306A\u3044\u3002",
+      inputSchema: listSuppressionsInput
+    },
+    (args) => {
+      try {
+        return toResponse(handleListSuppressions(args, deps));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        log.error("list_suppressions \u306E\u5185\u90E8\u30A8\u30E9\u30FC", { message });
+        return toResponse({ error: message });
+      }
+    }
+  );
+  server.registerTool(
+    "retire_suppression",
+    {
+      description: "\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u3067\u66F8\u304D\u5199\u3057\u305F\u6291\u6B62\u3092\u53D6\u308A\u6D88\u3059(\u4FDD\u5B88\u7528\u3002codiel \u306E run \u304B\u3089\u306F\u547C\u3070\u306A\u3044)\u3002evaluationId \u304B fingerprint \u306E\u3069\u3061\u3089\u304B\u3092\u6E21\u3059\u3002",
+      inputSchema: retireSuppressionInput
+    },
+    (args) => {
+      try {
+        return toResponse(handleRetireSuppression(args, deps));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        log.error("retire_suppression \u306E\u5185\u90E8\u30A8\u30E9\u30FC", { message });
+        return toResponse({ retired: 0, reason: message });
+      }
+    }
+  );
+}
+
 // src/server.ts
 var BUILD_VERSION = true ? "1.0.0-dev" : "unbundled";
 async function main() {
@@ -44646,7 +44824,8 @@ async function main() {
     registerListRules,
     registerRecordOutcome,
     registerListPrecedents,
-    registerRetirePrecedent
+    registerRetirePrecedent,
+    registerSuppressionTools
   ]) {
     register(server, deps);
   }

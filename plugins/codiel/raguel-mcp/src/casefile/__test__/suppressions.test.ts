@@ -10,7 +10,10 @@ import type { AskFindingRecord, Finding } from "../../core/types.js"
 import {
   appendSuppressions,
   applySuppressions,
+  listSuppressions,
+  readSuppressionLog,
   readSuppressions,
+  retireSuppressions,
   SUPPRESSED_PREFIX,
   suppressibleRecords
 } from "../suppressions.js"
@@ -62,28 +65,94 @@ describe("suppressibleRecords", () => {
   })
 })
 
-describe("記録と読み込み", () => {
-  it("書き写した指紋を読み戻せ、壊れた行は飛ばす", () => {
+describe("記録と読み込み(鎖)", () => {
+  const file = (dir: string) => path.join(dir, "suppressions.jsonl")
+  const fps = (dir: string, overruled = () => false) =>
+    readSuppressions(dir, overruled).fingerprints
+
+  it("書き写した指紋を読み戻せる", () => {
     const dir = tmp()
     expect(
       appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
     ).toBe(1)
-    fs.appendFileSync(path.join(dir, "suppressions.jsonl"), "{壊れた行\n")
-    expect(readSuppressions(dir, () => false)).toEqual(new Set(["a/b-fp"]))
+    expect(fps(dir)).toEqual(new Set(["a/b-fp"]))
     // 最新の裁定が false-positive でなくなった評価の行は使わない
-    expect(readSuppressions(dir, () => true)).toEqual(new Set())
-    // ruling の無い行(手で足した行など)は使わない
-    fs.appendFileSync(
-      path.join(dir, "suppressions.jsonl"),
-      `${JSON.stringify({ fingerprint: "x", ruleId: "a/b", evaluationId: "ev-2", at: "t" })}\n`
-    )
-    expect(readSuppressions(dir, () => false)).toEqual(new Set(["a/b-fp"]))
+    expect(fps(dir, () => true)).toEqual(new Set())
   })
 
   it("記録が無ければ空の集合を返し、何も書かない", () => {
     const dir = tmp()
     expect(appendSuppressions(dir, [], "ev-1")).toBe(0)
-    expect(readSuppressions(dir, () => false)).toEqual(new Set())
+    expect(fs.existsSync(file(dir))).toBe(false)
+    expect(readSuppressions(dir, () => false)).toEqual({
+      fingerprints: new Set(),
+      tampered: false,
+      unsigned: 0
+    })
+  })
+
+  it("署名の無い行(手で足した行・鎖の形になる前の行)は使わない", () => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    fs.appendFileSync(
+      file(dir),
+      `${JSON.stringify({ fingerprint: "x", ruling: "false-positive", ruleId: "a/b", evaluationId: "ev-2", at: "t" })}\n`
+    )
+    const r = readSuppressions(dir, () => false)
+    expect(r.fingerprints).toEqual(new Set(["a/b-fp"]))
+    expect(r.unsigned).toBe(1)
+    expect(r.tampered).toBe(false)
+  })
+
+  it.each([
+    ["行の書き換え", (t: string) => t.replace('"a/b-fp"', '"a/b-fq"')],
+    ["行の削除", (t: string) => t.split("\n").slice(1).join("\n")],
+    [
+      "行の差し込み",
+      (t: string) => {
+        const [first, ...rest] = t.split("\n")
+        const forged = JSON.parse(first)
+        forged.fingerprint = "forged"
+        return [first, JSON.stringify(forged), ...rest].join("\n")
+      }
+    ],
+    ["壊れた行", (t: string) => `${t}{壊れた行\n`]
+  ])("%sで鎖が切れたら、抑止を 1 件も使わない", (_name, edit) => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    appendSuppressions(dir, [record("c/d", "rule", "excerpt")], "ev-2")
+    fs.writeFileSync(file(dir), edit(fs.readFileSync(file(dir), "utf-8")))
+    const r = readSuppressions(dir, () => false)
+    expect(r.tampered).toBe(true)
+    expect(r.fingerprints).toEqual(new Set())
+  })
+
+  it("取り消しの行を足すと、その抑止を使わず、一覧では取り消し済みになる", () => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    appendSuppressions(dir, [record("c/d", "rule", "excerpt")], "ev-2")
+    expect(
+      retireSuppressions(dir, { evaluationId: "ev-1" }, "誤った裁定")
+    ).toBe(1)
+    expect(fps(dir)).toEqual(new Set(["c/d-fp"]))
+    expect(listSuppressions(dir, false).map((s) => s.fingerprint)).toEqual([
+      "c/d-fp"
+    ])
+    expect(
+      listSuppressions(dir, true).find((s) => s.fingerprint === "a/b-fp")
+        ?.retiredAt
+    ).not.toBeNull()
+    expect(readSuppressionLog(dir).tampered).toBe(false)
+    // 取り消す対象が無ければ何も足さない
+    expect(retireSuppressions(dir, { fingerprint: "none" }, "x")).toBe(0)
+  })
+
+  it("取り消した後に同じ評価を裁定し直すと、また抑止する", () => {
+    const dir = tmp()
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-1")
+    retireSuppressions(dir, { fingerprint: "a/b-fp" }, "誤った裁定")
+    appendSuppressions(dir, [record("a/b", "rule", "excerpt")], "ev-3")
+    expect(fps(dir)).toEqual(new Set(["a/b-fp"]))
   })
 })
 
