@@ -138,14 +138,58 @@ function permissionMarks(file: DetailedDiffFile): PermissionMark[] {
     : file.additions.map(() => undefined)
 }
 
-/** トークンの末尾の `.method()` の連鎖・引用符・括弧・区切りを落とす(`/").toString()` の `/` を残す) */
+const TRAILING_PUNCT = "\"'`()]},;\\"
+
+/** 末尾の文字が chars に含まれる間だけ落とす(正規表現の `+$` は長い入力で二乗になる) */
+function stripTrailing(s: string, chars: string): string {
+  let end = s.length
+  while (end > 0 && chars.includes(s[end - 1])) end--
+  return s.slice(0, end)
+}
+
+const isWordCode = (c: number) =>
+  (c >= 48 && c <= 57) ||
+  (c >= 65 && c <= 90) ||
+  c === 95 ||
+  (c >= 97 && c <= 122)
+
+/**
+ * 末尾の `.name(...)`・`?.name(...)`・`.name` の連鎖のうち、呼び出しを含む部分の開始位置(無ければ -1)。
+ * 末尾から 1 回だけ走査する(長い入力でも線形)。`/.git` のように呼び出しの無い `.name` は連鎖とみなさない
+ */
+function chainStart(t: string): number {
+  let end = t.length
+  let cut = -1
+  for (;;) {
+    let nameEnd = end
+    let call = false
+    if (t[end - 1] === ")") {
+      const q = end >= 2 ? t.lastIndexOf(")", end - 2) : -1
+      const open = t.indexOf("(", q + 1)
+      if (open < 0 || open > end - 2) break
+      nameEnd = open
+      call = true
+    }
+    let p = nameEnd
+    while (p > 0 && isWordCode(t.charCodeAt(p - 1))) p--
+    if (p === nameEnd || p === 0 || t[p - 1] !== ".") break
+    let start = p - 1
+    if (start > 0 && t[start - 1] === "?") start--
+    if (call || t[start - 1] === ")") cut = start
+    end = start
+  }
+  return cut
+}
+
+/** トークンの末尾のメソッドの連鎖・引用符・括弧・区切りを落とす(`/").toString()` の `/` を残す) */
 function trimEnd(token: string): string {
-  return token.replace(/(?:\.\w+\([^)]*\))+$/, "").replace(/["'`()\]},;]+$/, "")
+  const cut = chainStart(token)
+  return stripTrailing(cut < 0 ? token : token.slice(0, cut), TRAILING_PUNCT)
 }
 
 /** フラグの前後の引用符・括弧を落とす(`"--force"` → `--force`) */
 function bare(token: string): string {
-  return token.replace(/^["'`([{]+/, "").replace(/["'`)\]},;]+$/, "")
+  return stripTrailing(token.replace(/^["'`([{]+/, ""), "\"'`)]},;")
 }
 
 /** rm -rf の対象として危険な語。`${X:?}` の形の変数展開は、空なら止まるので外す */
@@ -163,6 +207,8 @@ function isDangerousRmTarget(raw: string): boolean {
 /** 危険な再帰削除(rm の -r と -f)の位置の一覧 */
 function findDangerousRm(line: string): number[] {
   const found: number[] = []
+  /** Python の f-string(`f"rm -rf {d}/"`)。波括弧の補間を変数展開とみなす */
+  const fstring = /\b(?:f|rf|fr)["']/i.test(line)
   for (const m of line.matchAll(/\brm\s+([^;&|\n]*)/g)) {
     let recursive = false
     let force = false
@@ -174,7 +220,13 @@ function findDangerousRm(line: string): number[] {
       else if (/^-[A-Za-z]+$/.test(flag)) {
         if (/[rR]/.test(flag)) recursive = true
         if (flag.includes("f")) force = true
-      } else if (token !== "" && !flag.startsWith("--")) targets.push(token)
+      } else if (token !== "" && !flag.startsWith("--")) {
+        targets.push(
+          fstring
+            ? token.replace(/^(["']?)\{[A-Za-z_][^{}\s]*\}/, "$1$$x")
+            : token
+        )
+      }
     }
     if (recursive && force && targets.some(isDangerousRmTarget)) {
       found.push(m.index)
@@ -190,7 +242,10 @@ function findDangerousRm(line: string): number[] {
  */
 function findForcePush(line: string): number[] {
   const found: number[] = []
-  for (const m of line.matchAll(/\bgit\s+push\b([^;&|\n]*)/g)) {
+  // `git -C dir push`・`git -c x=y push` のように、git と push の間のオプションを読み飛ばす
+  for (const m of line.matchAll(
+    /\bgit(?:\s+-[^\s;&|]*(?:\s+[^\s;&|-][^\s;&|]*)??)*\s+push\b([^;&|\n]*)/g
+  )) {
     const forced = m[1]
       .trim()
       .split(/\s+/)
@@ -198,7 +253,7 @@ function findForcePush(line: string): number[] {
       .some(
         (a) =>
           /^--force(?![\w-])/.test(a) ||
-          /^-[A-Za-z]*f[A-Za-z]*(?![\w-])/.test(a) ||
+          /^-([A-Za-z]+)(?![\w-])/.exec(a)?.[1].includes("f") === true ||
           /^\+\S+/.test(a)
       )
     if (forced) found.push(m.index)
@@ -261,6 +316,8 @@ interface LineInfo {
   sql: boolean
   /** 実行の呼び出しがある行(直前の行が開き括弧か呼び出しの語で終わる行を含む) */
   exec: boolean
+  /** 実行の呼び出しの引数が前の行から続いている行(引数の 3 行目以降) */
+  cont: boolean
   /** 文字列・正規表現リテラルの区間(開始位置の昇順) */
   spans: Span[]
 }
@@ -291,7 +348,7 @@ const TRUNCATE_STATEMENT_HEAD_RE = new RegExp(`^${TRUNCATE_STATEMENT_SRC}`)
 
 /** TRUNCATE の位置の一覧 */
 function findTruncate(line: string, ctx: LineInfo): number[] {
-  const flags = ctx.sql || ctx.exec ? "gi" : "g"
+  const flags = ctx.sql || ctx.exec || ctx.cont ? "gi" : "g"
   const positions = [
     ...allIndexes(line, TRUNCATE_TABLE_RE),
     ...[...line.matchAll(new RegExp(TRUNCATE_STATEMENT_SRC, flags))].map(
@@ -351,12 +408,15 @@ const LINE_CHECKS: LineCheck[] = [
 
 /** SQL・コマンドを実行する呼び出しの名前。大文字小文字を区別しない */
 const EXEC_NAMES =
-  "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile|shell_exec|passthru|proc_open"
+  "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|args?"
 const EXEC_SUFFIX = "(?:Sync|Raw|Unsafe|Async|File)?"
 
-/** 実行する呼び出し(`db.query(`・`execSync(`・`Popen(`・`sh(`)と、括弧なしの `system "…"` */
+/** 実行する呼び出しの開き括弧(`db.query(`・`execSync(`・`Popen(`・`sh(`・`ProcessBuilder(`・`Command::new(`) */
+const EXEC_PAREN_SRC = `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(`
+
+/** 実行する呼び出しと、括弧なしの `system "…"` */
 const EXEC_CALL_RE = new RegExp(
-  `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(|\\b(?:system|exec|sh|spawn)\\s+["'\`]`,
+  `${EXEC_PAREN_SRC}|\\b(?:system|exec|sh|spawn)\\s+["'\`]`,
   "i"
 )
 
@@ -371,14 +431,87 @@ const PREV_OPEN_RE = new RegExp(
 )
 
 /** 行が実行される文脈か。あれば、同じ行の文字列リテラルは実行されるとみなす */
-function isExecLine(additions: string[], index: number): boolean {
-  const line = additions[index]
+function isExecLine(file: DetailedDiffFile, index: number): boolean {
+  const line = file.additions[index]
   return (
     EXEC_CALL_RE.test(line) ||
     EXEC_TAG_RE.test(line) ||
-    (index > 0 && PREV_OPEN_RE.test(additions[index - 1]))
+    (index > 0 &&
+      file.additionLines[index] === file.additionLines[index - 1] + 1 &&
+      PREV_OPEN_RE.test(file.additions[index - 1]))
   )
 }
+
+/** 実行の呼び出しの開き括弧から閉じ括弧までをたどる行数の上限 */
+const EXEC_SPAN_LINES = 10
+
+/**
+ * 実行の呼び出しの引数が前の行から続いている行か。新しいファイルで隣り合う追加行(文脈行・別の hunk を
+ * 挟まない)の中で、開き括弧の行から EXEC_SPAN_LINES 行以内、閉じ括弧までを数える。
+ * リテラルの中とコメント行の括弧は数えない
+ */
+function execContinued(file: DetailedDiffFile, spans: Span[][]): boolean[] {
+  const result: boolean[] = []
+  /** 開き括弧ごとに、実行の呼び出しのものか */
+  let stack: boolean[] = []
+  /** 実行の呼び出しの開き括弧がある行(開いている順) */
+  let openLines: number[] = []
+  file.additions.forEach((line, i) => {
+    if (i > 0 && file.additionLines[i] !== file.additionLines[i - 1] + 1) {
+      stack = []
+      openLines = []
+    }
+    const top = openLines[openLines.length - 1]
+    result.push(top !== undefined && i - top <= EXEC_SPAN_LINES)
+    if (/^\s*(?:\/\/|#)/.test(line)) return
+    const execParens = new Set(
+      [...line.matchAll(new RegExp(EXEC_PAREN_SRC, "gi"))].map(
+        (m) => m.index + m[0].length - 1
+      )
+    )
+    let k = 0
+    for (let p = 0; p < line.length; p++) {
+      if (k < spans[i].length && p === spans[i][k].start) {
+        p = spans[i][k++].end
+        continue
+      }
+      const c = line[p]
+      if (c === "(" || c === "[" || c === "{") {
+        const exec = execParens.has(p)
+        stack.push(exec)
+        if (exec) openLines.push(i)
+      } else if (c === ")" || c === "]" || c === "}") {
+        if (stack.pop()) openLines.pop()
+      }
+    }
+  })
+  return result
+}
+
+const HEREDOC_RE = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/
+const SQL_CLIENT_RE = /\b(?:psql|mysql|sqlite3)\b/
+
+/**
+ * コード以外のファイルで、SQL として読む行か。`psql`・`mysql`・`sqlite3` を呼ぶ行と、
+ * ヒアドキュメント(`<<EOF` の次の行から `EOF` の行まで)の中の行。隣り合う追加行の中だけで数える
+ */
+function shellSqlLines(file: DetailedDiffFile): boolean[] {
+  let delimiter: string | undefined
+  return file.additions.map((line, i) => {
+    if (i > 0 && file.additionLines[i] !== file.additionLines[i - 1] + 1) {
+      delimiter = undefined
+    }
+    if (delimiter !== undefined) {
+      if (line.trim() === delimiter) delimiter = undefined
+      return line.trim() !== ""
+    }
+    if (line.includes("<<")) delimiter = HEREDOC_RE.exec(line)?.[2]
+    return SQL_CLIENT_RE.test(line)
+  })
+}
+
+/** コマンドと引数を分けて渡す形(`"rm", ["-rf", "/"]`・`.arg("-rf").arg("/")`)を、空白で連結した 1 つの文字列にする */
+const ARG_JOIN_RE = /["'`]\s*(?:,|\)\s*\.args?\()\s*(?:\[\s*)?["'`]/g
 
 type LiteralKind = "regex" | "string" | "backtick"
 
@@ -397,6 +530,7 @@ interface Span {
  */
 function literalSpans(line: string): Span[] {
   const spans: Span[] = []
+  let seen: Uint8Array | undefined
   let i = 0
   while (i < line.length) {
     const c = line[i]
@@ -409,15 +543,31 @@ function literalSpans(line: string): Span[] {
       if (j >= line.length) break
       spans.push({ start: i, end: j, kind: c === "`" ? "backtick" : "string" })
       i = j + q.length
-    } else if (c === "/" && !/^[/*]/.test(line.slice(i + 1))) {
-      const prev = line.slice(0, i).trimEnd()
-      if (prev !== "" && !/[=(,:[!&|?{};]$|\breturn$/.test(prev)) {
+    } else if (c === "/" && line[i + 1] !== "/" && line[i + 1] !== "*") {
+      let k = i - 1
+      while (k >= 0 && /\s/.test(line[k])) k--
+      if (
+        k >= 0 &&
+        !"=(,:[!&|?{};".includes(line[k]) &&
+        !(
+          line.startsWith("return", k - 5) &&
+          (k === 5 || !isWordCode(line.charCodeAt(k - 6)))
+        )
+      ) {
         i++
         continue
       }
       let j = i + 1
       let inClass = false
       while (j < line.length && (inClass || line[j] !== "/")) {
+        // 閉じずに行末へ着いた走査と同じ (位置, クラスの中か) に着いたら、同じく閉じない(線形にする)
+        seen ??= new Uint8Array(line.length * 2)
+        const key = j * 2 + (inClass ? 1 : 0)
+        if (seen[key]) {
+          j = line.length
+          break
+        }
+        seen[key] = 1
         if (line[j] === "\\") j++
         else if (line[j] === "[") inClass = true
         else if (line[j] === "]") inClass = false
@@ -464,15 +614,16 @@ function judge(
   if (!file.code) return STOP
   const lit = spanAt(info.spans, pos)?.kind
   if (lit === "regex") return SKIP
-  const exec = info.exec || (file.backtickExec && lit === "backtick")
   if (lit === undefined) {
-    if (check.inCode && !exec) {
+    if (check.inCode && !info.exec) {
       const v = check.inCode(line, pos)
       if (v === "skip") return SKIP
       if (v === "ask") return { reason: "文として確定できない行の TRUNCATE" }
     }
     return STOP
   }
+  const exec =
+    info.exec || info.cont || (file.backtickExec && lit === "backtick")
   if (check.kind === "irreversible" && exec) return STOP
   return {
     reason: exec
@@ -497,10 +648,14 @@ function scanFile(file: DetailedDiffFile): Hit[] {
     backtickExec: /\.(?:rb|php)$/i.test(file.path)
   }
   const sql = /\.sql$/i.test(file.path)
-  const infos: LineInfo[] = file.additions.map((line, index) => ({
-    sql,
-    exec: isExecLine(file.additions, index),
-    spans: info.code ? literalSpans(line) : []
+  const rawSpans = file.additions.map(literalSpans)
+  const continued = execContinued(file, rawSpans)
+  const shellSql = info.code ? [] : shellSqlLines(file)
+  const infos: LineInfo[] = file.additions.map((_line, index) => ({
+    sql: sql || shellSql[index] === true,
+    exec: isExecLine(file, index),
+    cont: continued[index],
+    spans: info.code ? rawSpans[index] : []
   }))
   const hits: Hit[] = []
   /** キーが見えない許可設定の要素は ask に下げる */
@@ -513,15 +668,14 @@ function scanFile(file: DetailedDiffFile): Hit[] {
     index: number,
     check: Pick<LineCheck, "kind" | "inCode">,
     positions: number[],
-    message: string
+    message: string,
+    line = file.additions[index],
+    lineInfo = infos[index]
   ) => {
     if (marks[index] === "skip") return
     let best: Verdict | undefined
     for (const pos of positions) {
-      best = heavier(
-        best,
-        judge(check, info, file.additions[index], infos[index], pos)
-      )
+      best = heavier(best, judge(check, info, line, lineInfo, pos))
       if (!best.skip && best.reason === undefined) break
     }
     if (best === undefined || best.skip) return
@@ -529,7 +683,31 @@ function scanFile(file: DetailedDiffFile): Hit[] {
   }
   file.additions.forEach((line, index) => {
     for (const check of LINE_CHECKS) {
-      decide(index, check, check.find(line, infos[index]), check.message)
+      const ctx = infos[index]
+      const positions = check.find(line, ctx)
+      const joined =
+        positions.length === 0 &&
+        check.kind === "irreversible" &&
+        (!info.code || ctx.exec || ctx.cont) &&
+        (line.includes(",") || line.includes(".arg"))
+          ? line.replace(ARG_JOIN_RE, " ")
+          : line
+      if (joined === line) {
+        decide(index, check, positions, check.message)
+      } else {
+        const jctx = {
+          ...ctx,
+          spans: info.code ? literalSpans(joined) : []
+        }
+        decide(
+          index,
+          check,
+          check.find(joined, jctx),
+          check.message,
+          joined,
+          jctx
+        )
+      }
     }
     decide(
       index,

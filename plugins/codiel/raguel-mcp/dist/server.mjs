@@ -41873,11 +41873,42 @@ function permissionMarks(file2) {
   }
   return marks.length === file2.additions.length ? marks : file2.additions.map(() => void 0);
 }
+var TRAILING_PUNCT = "\"'`()]},;\\";
+function stripTrailing(s, chars) {
+  let end = s.length;
+  while (end > 0 && chars.includes(s[end - 1])) end--;
+  return s.slice(0, end);
+}
+var isWordCode = (c) => c >= 48 && c <= 57 || c >= 65 && c <= 90 || c === 95 || c >= 97 && c <= 122;
+function chainStart(t) {
+  let end = t.length;
+  let cut = -1;
+  for (; ; ) {
+    let nameEnd = end;
+    let call = false;
+    if (t[end - 1] === ")") {
+      const q = end >= 2 ? t.lastIndexOf(")", end - 2) : -1;
+      const open2 = t.indexOf("(", q + 1);
+      if (open2 < 0 || open2 > end - 2) break;
+      nameEnd = open2;
+      call = true;
+    }
+    let p = nameEnd;
+    while (p > 0 && isWordCode(t.charCodeAt(p - 1))) p--;
+    if (p === nameEnd || p === 0 || t[p - 1] !== ".") break;
+    let start = p - 1;
+    if (start > 0 && t[start - 1] === "?") start--;
+    if (call || t[start - 1] === ")") cut = start;
+    end = start;
+  }
+  return cut;
+}
 function trimEnd(token) {
-  return token.replace(/(?:\.\w+\([^)]*\))+$/, "").replace(/["'`()\]},;]+$/, "");
+  const cut = chainStart(token);
+  return stripTrailing(cut < 0 ? token : token.slice(0, cut), TRAILING_PUNCT);
 }
 function bare(token) {
-  return token.replace(/^["'`([{]+/, "").replace(/["'`)\]},;]+$/, "");
+  return stripTrailing(token.replace(/^["'`([{]+/, ""), "\"'`)]},;");
 }
 function isDangerousRmTarget(raw) {
   const t = trimEnd(raw);
@@ -41885,6 +41916,7 @@ function isDangerousRmTarget(raw) {
 }
 function findDangerousRm(line) {
   const found = [];
+  const fstring = /\b(?:f|rf|fr)["']/i.test(line);
   for (const m of line.matchAll(/\brm\s+([^;&|\n]*)/g)) {
     let recursive2 = false;
     let force = false;
@@ -41896,7 +41928,11 @@ function findDangerousRm(line) {
       else if (/^-[A-Za-z]+$/.test(flag)) {
         if (/[rR]/.test(flag)) recursive2 = true;
         if (flag.includes("f")) force = true;
-      } else if (token !== "" && !flag.startsWith("--")) targets.push(token);
+      } else if (token !== "" && !flag.startsWith("--")) {
+        targets.push(
+          fstring ? token.replace(/^(["']?)\{[A-Za-z_][^{}\s]*\}/, "$1$$x") : token
+        );
+      }
     }
     if (recursive2 && force && targets.some(isDangerousRmTarget)) {
       found.push(m.index);
@@ -41906,9 +41942,11 @@ function findDangerousRm(line) {
 }
 function findForcePush(line) {
   const found = [];
-  for (const m of line.matchAll(/\bgit\s+push\b([^;&|\n]*)/g)) {
+  for (const m of line.matchAll(
+    /\bgit(?:\s+-[^\s;&|]*(?:\s+[^\s;&|-][^\s;&|]*)??)*\s+push\b([^;&|\n]*)/g
+  )) {
     const forced = m[1].trim().split(/\s+/).map((t) => t.replace(/^["'`([{]+/, "")).some(
-      (a) => /^--force(?![\w-])/.test(a) || /^-[A-Za-z]*f[A-Za-z]*(?![\w-])/.test(a) || /^\+\S+/.test(a)
+      (a) => /^--force(?![\w-])/.test(a) || /^-([A-Za-z]+)(?![\w-])/.exec(a)?.[1].includes("f") === true || /^\+\S+/.test(a)
     );
     if (forced) found.push(m.index);
   }
@@ -41962,7 +42000,7 @@ var OPTION = "(?:\\s+(?:RESTART|CONTINUE)\\s+IDENTITY|\\s+CASCADE|\\s+RESTRICT)"
 var TRUNCATE_STATEMENT_SRC = `\\bTRUNCATE\\s+(?:ONLY\\s+)?${IDENT}(?:\\s*,\\s*${IDENT})*(?:${OPTION}+\\s*;?|\\s*;)`;
 var TRUNCATE_STATEMENT_HEAD_RE = new RegExp(`^${TRUNCATE_STATEMENT_SRC}`);
 function findTruncate(line, ctx) {
-  const flags = ctx.sql || ctx.exec ? "gi" : "g";
+  const flags = ctx.sql || ctx.exec || ctx.cont ? "gi" : "g";
   const positions = [
     ...allIndexes(line, TRUNCATE_TABLE_RE),
     ...[...line.matchAll(new RegExp(TRUNCATE_STATEMENT_SRC, flags))].map(
@@ -42004,10 +42042,11 @@ var LINE_CHECKS = [
     message: "TRUNCATE \u3092\u691C\u51FA\u3057\u307E\u3057\u305F"
   }
 ];
-var EXEC_NAMES = "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile|shell_exec|passthru|proc_open";
+var EXEC_NAMES = "query|execute|exec|run|raw|prepare|unsafe|system|spawn|popen|call|check_call|check_output|sh|command|execa|executeRaw|queryRaw|execFile|shell_exec|passthru|proc_open|ProcessBuilder|Process\\.Start|Command::new|args?";
 var EXEC_SUFFIX = "(?:Sync|Raw|Unsafe|Async|File)?";
+var EXEC_PAREN_SRC = `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(`;
 var EXEC_CALL_RE = new RegExp(
-  `\\b(?:${EXEC_NAMES})${EXEC_SUFFIX}\\s*\\(|\\b(?:system|exec|sh|spawn)\\s+["'\`]`,
+  `${EXEC_PAREN_SRC}|\\b(?:system|exec|sh|spawn)\\s+["'\`]`,
   "i"
 );
 var EXEC_TAG_RE = /(?:\$?(?:executeRaw|queryRaw|execute|query|raw|sql)\w*|\$)`|\b(?:sh|execa)`|%x[({[]/i;
@@ -42015,12 +42054,66 @@ var PREV_OPEN_RE = new RegExp(
   `(?:[(\\[]|\\b(?:${EXEC_NAMES})${EXEC_SUFFIX})\\s*$`,
   "i"
 );
-function isExecLine(additions, index) {
-  const line = additions[index];
-  return EXEC_CALL_RE.test(line) || EXEC_TAG_RE.test(line) || index > 0 && PREV_OPEN_RE.test(additions[index - 1]);
+function isExecLine(file2, index) {
+  const line = file2.additions[index];
+  return EXEC_CALL_RE.test(line) || EXEC_TAG_RE.test(line) || index > 0 && file2.additionLines[index] === file2.additionLines[index - 1] + 1 && PREV_OPEN_RE.test(file2.additions[index - 1]);
 }
+var EXEC_SPAN_LINES = 10;
+function execContinued(file2, spans) {
+  const result = [];
+  let stack = [];
+  let openLines = [];
+  file2.additions.forEach((line, i) => {
+    if (i > 0 && file2.additionLines[i] !== file2.additionLines[i - 1] + 1) {
+      stack = [];
+      openLines = [];
+    }
+    const top = openLines[openLines.length - 1];
+    result.push(top !== void 0 && i - top <= EXEC_SPAN_LINES);
+    if (/^\s*(?:\/\/|#)/.test(line)) return;
+    const execParens = new Set(
+      [...line.matchAll(new RegExp(EXEC_PAREN_SRC, "gi"))].map(
+        (m) => m.index + m[0].length - 1
+      )
+    );
+    let k = 0;
+    for (let p = 0; p < line.length; p++) {
+      if (k < spans[i].length && p === spans[i][k].start) {
+        p = spans[i][k++].end;
+        continue;
+      }
+      const c = line[p];
+      if (c === "(" || c === "[" || c === "{") {
+        const exec = execParens.has(p);
+        stack.push(exec);
+        if (exec) openLines.push(i);
+      } else if (c === ")" || c === "]" || c === "}") {
+        if (stack.pop()) openLines.pop();
+      }
+    }
+  });
+  return result;
+}
+var HEREDOC_RE = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/;
+var SQL_CLIENT_RE = /\b(?:psql|mysql|sqlite3)\b/;
+function shellSqlLines(file2) {
+  let delimiter;
+  return file2.additions.map((line, i) => {
+    if (i > 0 && file2.additionLines[i] !== file2.additionLines[i - 1] + 1) {
+      delimiter = void 0;
+    }
+    if (delimiter !== void 0) {
+      if (line.trim() === delimiter) delimiter = void 0;
+      return line.trim() !== "";
+    }
+    if (line.includes("<<")) delimiter = HEREDOC_RE.exec(line)?.[2];
+    return SQL_CLIENT_RE.test(line);
+  });
+}
+var ARG_JOIN_RE = /["'`]\s*(?:,|\)\s*\.args?\()\s*(?:\[\s*)?["'`]/g;
 function literalSpans(line) {
   const spans = [];
+  let seen;
   let i = 0;
   while (i < line.length) {
     const c = line[i];
@@ -42033,15 +42126,23 @@ function literalSpans(line) {
       if (j >= line.length) break;
       spans.push({ start: i, end: j, kind: c === "`" ? "backtick" : "string" });
       i = j + q.length;
-    } else if (c === "/" && !/^[/*]/.test(line.slice(i + 1))) {
-      const prev = line.slice(0, i).trimEnd();
-      if (prev !== "" && !/[=(,:[!&|?{};]$|\breturn$/.test(prev)) {
+    } else if (c === "/" && line[i + 1] !== "/" && line[i + 1] !== "*") {
+      let k = i - 1;
+      while (k >= 0 && /\s/.test(line[k])) k--;
+      if (k >= 0 && !"=(,:[!&|?{};".includes(line[k]) && !(line.startsWith("return", k - 5) && (k === 5 || !isWordCode(line.charCodeAt(k - 6))))) {
         i++;
         continue;
       }
       let j = i + 1;
       let inClass = false;
       while (j < line.length && (inClass || line[j] !== "/")) {
+        seen ??= new Uint8Array(line.length * 2);
+        const key = j * 2 + (inClass ? 1 : 0);
+        if (seen[key]) {
+          j = line.length;
+          break;
+        }
+        seen[key] = 1;
         if (line[j] === "\\") j++;
         else if (line[j] === "[") inClass = true;
         else if (line[j] === "]") inClass = false;
@@ -42075,15 +42176,15 @@ function judge(check2, file2, line, info, pos) {
   if (!file2.code) return STOP;
   const lit = spanAt(info.spans, pos)?.kind;
   if (lit === "regex") return SKIP;
-  const exec = info.exec || file2.backtickExec && lit === "backtick";
   if (lit === void 0) {
-    if (check2.inCode && !exec) {
+    if (check2.inCode && !info.exec) {
       const v = check2.inCode(line, pos);
       if (v === "skip") return SKIP;
       if (v === "ask") return { reason: "\u6587\u3068\u3057\u3066\u78BA\u5B9A\u3067\u304D\u306A\u3044\u884C\u306E TRUNCATE" };
     }
     return STOP;
   }
+  const exec = info.exec || info.cont || file2.backtickExec && lit === "backtick";
   if (check2.kind === "irreversible" && exec) return STOP;
   return {
     reason: exec ? "SQL\u30FB\u30B3\u30DE\u30F3\u30C9\u3092\u5B9F\u884C\u3059\u308B\u547C\u3073\u51FA\u3057\u306E\u5F15\u6570" : "\u6587\u5B57\u5217\u30EA\u30C6\u30E9\u30EB\u306E\u4E2D"
@@ -42101,21 +42202,22 @@ function scanFile(file2) {
     backtickExec: /\.(?:rb|php)$/i.test(file2.path)
   };
   const sql = /\.sql$/i.test(file2.path);
-  const infos = file2.additions.map((line, index) => ({
-    sql,
-    exec: isExecLine(file2.additions, index),
-    spans: info.code ? literalSpans(line) : []
+  const rawSpans = file2.additions.map(literalSpans);
+  const continued = execContinued(file2, rawSpans);
+  const shellSql = info.code ? [] : shellSqlLines(file2);
+  const infos = file2.additions.map((_line, index) => ({
+    sql: sql || shellSql[index] === true,
+    exec: isExecLine(file2, index),
+    cont: continued[index],
+    spans: info.code ? rawSpans[index] : []
   }));
   const hits = [];
   const askReason = (index) => marks[index] === "ask" ? "\u8A31\u53EF\u8A2D\u5B9A\u306E\u8981\u7D20(\u914D\u5217\u306E\u30AD\u30FC\u304C diff \u306B\u7121\u3044)" : void 0;
-  const decide = (index, check2, positions, message) => {
+  const decide = (index, check2, positions, message, line = file2.additions[index], lineInfo = infos[index]) => {
     if (marks[index] === "skip") return;
     let best;
     for (const pos of positions) {
-      best = heavier(
-        best,
-        judge(check2, info, file2.additions[index], infos[index], pos)
-      );
+      best = heavier(best, judge(check2, info, line, lineInfo, pos));
       if (!best.skip && best.reason === void 0) break;
     }
     if (best === void 0 || best.skip) return;
@@ -42123,7 +42225,25 @@ function scanFile(file2) {
   };
   file2.additions.forEach((line, index) => {
     for (const check2 of LINE_CHECKS) {
-      decide(index, check2, check2.find(line, infos[index]), check2.message);
+      const ctx = infos[index];
+      const positions = check2.find(line, ctx);
+      const joined = positions.length === 0 && check2.kind === "irreversible" && (!info.code || ctx.exec || ctx.cont) && (line.includes(",") || line.includes(".arg")) ? line.replace(ARG_JOIN_RE, " ") : line;
+      if (joined === line) {
+        decide(index, check2, positions, check2.message);
+      } else {
+        const jctx = {
+          ...ctx,
+          spans: info.code ? literalSpans(joined) : []
+        };
+        decide(
+          index,
+          check2,
+          check2.find(joined, jctx),
+          check2.message,
+          joined,
+          jctx
+        );
+      }
     }
     decide(
       index,
