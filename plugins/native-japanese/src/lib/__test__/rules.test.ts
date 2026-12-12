@@ -88,6 +88,7 @@ describe("直訳語", () => {
       "帳簿やデータベースなら、そのまま残す"
     )
     expect(advice("literal:入口")).toContain("「入り口」と書く")
+    expect(advice("literal:節")).toContain("「文」を付けるか何も付けない")
   })
 
   test("直訳語の規則は 14 本で、規則の id は重複しない", () => {
@@ -141,7 +142,14 @@ describe("直訳語", () => {
     "出荷の記録に残す",
     "変更を反映した製品を出荷する",
     "性能の課題を洗い出す",
-    "Backlog の課題に担当者を付ける"
+    "Backlog の課題に担当者を付ける",
+    "PR を Jira の課題に紐づける",
+    "Backlog でもブランチ名に課題キーを入れると課題に紐づく",
+    "SMR の課題を整理する",
+    "PRD の課題を洗い出す",
+    "コミットメントの課題を整理する",
+    "目標にコミットする上での課題を洗い出す",
+    "ラベル印刷の課題を整理する"
   ])("慣用の語「%s」は違反にしない", (text) => {
     expect(hitIds(literalRules, text), text).toEqual([])
   })
@@ -157,7 +165,8 @@ describe("直訳語", () => {
     ["literal:出荷", "機能の出荷を2回に分ける"],
     ["literal:出荷", "修正を今週中に出荷します"],
     ["literal:課題", "GitHub の課題を3つ起票する"],
-    ["literal:課題", "PR 本文に課題の番号を書く"]
+    ["literal:課題", "PR 本文に課題の番号を書く"],
+    ["literal:課題", "github の課題を3つ起票する"]
   ])("%s は「%s」で違反のまま残る", (id, text) => {
     expect(hitIds(literalRules, text)).toContain(id)
   })

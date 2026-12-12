@@ -163,7 +163,7 @@ test("reminder.md は 450 文字以内", () => {
   expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(450)
 })
 
-// 文書を読むたびに入るので、要約と同じ上限に収める
+// 文書を読むたびに入るので、要約に近い上限に収める
 test("after-read.md は 400 文字以内", () => {
   expect(fs.readFileSync(AFTER_READ, "utf8").length).toBeLessThanOrEqual(400)
 })
