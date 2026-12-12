@@ -1073,6 +1073,29 @@ describe("再提出の判定のつなぎ込み(所見 D5)", () => {
     expect(otherMarkers.map((f) => f.severity)).toEqual(["ask"])
   })
 
+  it("codiel がフェーズを戻したときに残した評価は、比べる相手にしない(#424)", async () => {
+    const h = harness()
+    h.commit({
+      ".gitignore": ".codiel/\n",
+      "src/big.ts": `${body}export const r = eval(input)\n`
+    })
+    const first = await code(h)
+    expect(first.verdict).toBe("ASK")
+    // codiel-state の rewind が run の state に残す記録(1.3 設計書 8章 S5)
+    const runDir = path.join(h.repo, ".codiel", "runs", "run-1")
+    fs.mkdirSync(runDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(runDir, "state.json"),
+      JSON.stringify({ rewoundEvaluations: [first.evaluationId] })
+    )
+    const again = await code(h)
+    expect(ids(again)).toContain("code/unsafe-exec")
+    expect(ids(again)).not.toContain("common/resubmission-loop")
+    // 戻した後の評価どうしは、今までどおり比べる
+    const third = await code(h)
+    expect(ids(third)).toContain("common/resubmission-loop")
+  })
+
   it("前回の指摘が残ったままの似た再提出には ask を出す", async () => {
     const h = harness()
     h.commit({ "src/big.ts": `${body}export const r = eval(input)\n` })
