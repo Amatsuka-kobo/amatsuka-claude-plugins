@@ -49,6 +49,8 @@ export interface PhaseState {
   verdict: string | null
   note: string | null
   humanApproved?: boolean
+  // Jev が「このまま承認」と裁定して pass-gate --jev-approved で通したか。人の承認と分けて残す(1.3 設計書 4.4)
+  jevApproved?: boolean
   // mark-ask の確認の種類。raguel は Raguel の ASK、confirm は人への確認。
   // resume の後も消さず、ゲートの記録と区別できるように残す。
   askKind?: AskKind
@@ -301,6 +303,7 @@ const VERDICTS = ["PROCEED", "ASK", "STOP"] as const
 const BOOL_FLAGS = [
   "active",
   "human-approved",
+  "jev-approved",
   "intent-only",
   "final",
   "abandon-waits",
@@ -2586,6 +2589,13 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(`フェーズ ${phase} は in_progress ではありません(${ph.status})`)
     if (!flags["evaluation-id"]) fail("--evaluation-id が必要です")
     const humanApproved = bools.has("human-approved")
+    const jevApproved = bools.has("jev-approved")
+    if (jevApproved && humanApproved)
+      fail("--jev-approved と --human-approved は同時に付けられません")
+    if (jevApproved && flags.verdict !== "ASK")
+      fail(
+        `--jev-approved は --verdict ASK のときだけ受け付けます(--verdict ${flags.verdict ?? "なし"})`
+      )
     // STOP を記録したフェーズの verdict は、人の裁定なしに上書きさせない(設計書 §6.2.2、決定 83)。
     // STOP の有無は state の verdict ではなく Raguel の索引で決める。STOP が返ってから mark-ask
     // までの間に中断した run も、ここで止めるためである。
@@ -2622,7 +2632,9 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const blockedByStop = (stops.length > 0 || stateStop) && !humanApproved
     const stopMessage = `フェーズ ${phase} には Raguel の STOP が記録されています。人が誤検知と裁定したときだけ --verdict STOP --human-approved で通してください`
     if (blockedByStop && stateStop) fail(stopMessage)
-    if (humanApproved) {
+    if (jevApproved) {
+      // --verdict ASK は上で確かめた
+    } else if (humanApproved) {
       if (!(VERDICTS as readonly string[]).includes(flags.verdict))
         fail(
           `不正な --verdict: ${flags.verdict}。許される値は ${VERDICTS.join(", ")} です`
@@ -2650,6 +2662,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         evaluationId: flags["evaluation-id"],
         verdict: flags.verdict,
         humanApproved,
+        jevApproved,
         startHead: ph.startHead,
         // サブの文書は、親の run の文書の置き場の下の <サブ slug>/ に置く
         runDocsDir: subTarget
@@ -2669,6 +2682,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     ph.evaluationId = flags["evaluation-id"]
     ph.verdict = flags.verdict
     if (humanApproved) ph.humanApproved = true
+    if (jevApproved) ph.jevApproved = true
     const passedHead = gitHead(gitRoot)
     if (passedHead) ph.passedHead = passedHead
     // sub-reset とフェーズを戻した後の最初のゲートを通したので、rebaseHead は使い終わる。

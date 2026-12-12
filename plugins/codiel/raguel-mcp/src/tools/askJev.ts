@@ -420,7 +420,7 @@ export async function handleAskJev(
 }
 
 /** 評価の確認の記録のうち、同じ kind で Jev の呼び出しの失敗を除く最初の行 */
-function canonical(
+export function canonical(
   store: CaseStore,
   evaluationId: string,
   kind: ConfirmationKind

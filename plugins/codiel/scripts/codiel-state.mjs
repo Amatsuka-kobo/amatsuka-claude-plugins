@@ -406,6 +406,13 @@ function checkGate(input) {
   for (const key of ["evaluationId", "runId", "phase", "verdict"])
     if (v[key] !== row[key])
       return `verdict.json \u306E ${key}(${String(v[key])})\u304C\u8A55\u4FA1\u306E\u7D22\u5F15(${row[key]})\u3068\u5408\u3044\u307E\u305B\u3093: ${row.casePath}`;
+  if (input.jevApproved) {
+    const outcome = readOutcomes(input.store).get(input.evaluationId);
+    if (!outcome)
+      return `--jev-approved \u306B\u306F Raguel \u306E\u88C1\u5B9A\u306E\u8A18\u9332\u304C\u8981\u308A\u307E\u3059(evaluationId ${input.evaluationId} \u306E\u884C\u304C\u3042\u308A\u307E\u305B\u3093)\u3002record_outcome \u3067 Jev \u306E\u88C1\u5B9A(ruling jev-as-is)\u3092\u8A18\u9332\u3057\u3066\u304F\u3060\u3055\u3044`;
+    if (outcome.ruling !== "jev-as-is")
+      return `ASK \u3092 --jev-approved \u3067\u901A\u3059\u306B\u306F\u88C1\u5B9A\u306E ruling \u304C jev-as-is \u3067\u3042\u308B\u3053\u3068\u304C\u8981\u308A\u307E\u3059(\u8A18\u9332: ${outcome.ruling})`;
+  }
   if (input.humanApproved) {
     const outcome = readOutcomes(input.store).get(input.evaluationId);
     if (!outcome)
@@ -521,6 +528,7 @@ var VERDICTS = ["PROCEED", "ASK", "STOP"];
 var BOOL_FLAGS = [
   "active",
   "human-approved",
+  "jev-approved",
   "intent-only",
   "final",
   "abandon-waits",
@@ -2254,6 +2262,13 @@ function main(argv, root = process.cwd()) {
       fail(`\u30D5\u30A7\u30FC\u30BA ${phase} \u306F in_progress \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${ph.status})`);
     if (!flags["evaluation-id"]) fail("--evaluation-id \u304C\u5FC5\u8981\u3067\u3059");
     const humanApproved = bools.has("human-approved");
+    const jevApproved = bools.has("jev-approved");
+    if (jevApproved && humanApproved)
+      fail("--jev-approved \u3068 --human-approved \u306F\u540C\u6642\u306B\u4ED8\u3051\u3089\u308C\u307E\u305B\u3093");
+    if (jevApproved && flags.verdict !== "ASK")
+      fail(
+        `--jev-approved \u306F --verdict ASK \u306E\u3068\u304D\u3060\u3051\u53D7\u3051\u4ED8\u3051\u307E\u3059(--verdict ${flags.verdict ?? "\u306A\u3057"})`
+      );
     let stops = [];
     try {
       const approved = subTarget ? subTarget.entry.approvedStops ?? [] : latest.state.approvedStops ?? [];
@@ -2280,7 +2295,8 @@ function main(argv, root = process.cwd()) {
     const blockedByStop = (stops.length > 0 || stateStop) && !humanApproved;
     const stopMessage = `\u30D5\u30A7\u30FC\u30BA ${phase} \u306B\u306F Raguel \u306E STOP \u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u307E\u3059\u3002\u4EBA\u304C\u8AA4\u691C\u77E5\u3068\u88C1\u5B9A\u3057\u305F\u3068\u304D\u3060\u3051 --verdict STOP --human-approved \u3067\u901A\u3057\u3066\u304F\u3060\u3055\u3044`;
     if (blockedByStop && stateStop) fail(stopMessage);
-    if (humanApproved) {
+    if (jevApproved) {
+    } else if (humanApproved) {
       if (!VERDICTS.includes(flags.verdict))
         fail(
           `\u4E0D\u6B63\u306A --verdict: ${flags.verdict}\u3002\u8A31\u3055\u308C\u308B\u5024\u306F ${VERDICTS.join(", ")} \u3067\u3059`
@@ -2306,6 +2322,7 @@ function main(argv, root = process.cwd()) {
         evaluationId: flags["evaluation-id"],
         verdict: flags.verdict,
         humanApproved,
+        jevApproved,
         startHead: ph.startHead,
         // サブの文書は、親の run の文書の置き場の下の <サブ slug>/ に置く
         runDocsDir: subTarget ? path3.posix.join(
@@ -2323,6 +2340,7 @@ function main(argv, root = process.cwd()) {
     ph.evaluationId = flags["evaluation-id"];
     ph.verdict = flags.verdict;
     if (humanApproved) ph.humanApproved = true;
+    if (jevApproved) ph.jevApproved = true;
     const passedHead = gitHead(gitRoot);
     if (passedHead) ph.passedHead = passedHead;
     delete latest.state.rebaseHead;

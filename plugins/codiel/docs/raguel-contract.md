@@ -118,7 +118,7 @@ Raguel はこの判定を `classifyPath(repoRel, config, testsDir)` で使い、
 | `schemaVersion` | `2` |
 | `evaluationId`・`runId`・`phase` | 識別 |
 | `outcome` | `approved` / `rejected` / `incident` |
-| `ruling` | `as-is` / `false-positive` / `revise`。無ければ `null` |
+| `ruling` | `as-is` / `false-positive` / `revise` / `jev-as-is` / `jev-revise`。無ければ `null` |
 | `notes` | 任意 |
 | `precedentId` | 作った判例の id。無ければ `null` |
 | `at` | ISO 8601 |
@@ -167,11 +167,13 @@ Raguel はこの判定を `classifyPath(repoRel, config, testsDir)` で使い、
 | `as-is` | approved | verdict が ASK | judgeStatus が ok のときだけ作る |
 | `false-positive` | approved | verdict が ASK か STOP で、`casefile/tampered` の所見を持たない | 作る。`notes` が必須。所見の指紋を抑止に書き写す |
 | `revise` | rejected | verdict が ASK か STOP | judgeStatus が ok のときだけ作る |
+| `jev-as-is` | approved | verdict が ASK で、まだ裁定が記録されておらず、judgeStatus が degraded でなく、人が裁定するルール(`common/resubmission-loop`・`code/test-deletion`・`code/unsafe-exec`・`common/injection-marker`)の ask 以上の所見を持たない。`ask_jev` がその評価に残した、Jev の呼び出しの失敗を除く最初の記録で、Jev が `as-is` を選んでいる | 作らない |
+| `jev-revise` | rejected | `jev-as-is` と同じ。ただし最初の記録で Jev が `revise` を選んでいる | 作らない |
 | なし | approved / rejected / incident | すべて | judgeStatus が ok のときだけ作る |
 
 - 裁定はすべて `outcomes.jsonl` に書く。判例を作らない組み合わせも記録は残り、pass-gate がそれを読む。
 - `casefile/tampered` の STOP は覆せない。改竄は成果物の懸念ではなく、記録の信頼の問題だからである。
-- 再提出の比較(`common/resubmission-loop`)から外れるのは、`as-is` と `false-positive` の裁定を持つ attempt だけである。`revise` は「直して再提出せよ」の指示なので、比較の相手に残る。
+- 再提出の比較(`common/resubmission-loop`)から外れるのは、`as-is`・`false-positive`・`jev-as-is` の裁定を持つ attempt だけである。`revise` と `jev-revise` は「直して再提出せよ」の指示なので、比較の相手に残る。
 - `false-positive` の裁定は、その評価の ask 以上の所見のうち、Jev の前のルール層に出て、値の鍵(`evidence.key`)か、ファイルのパスと空でない抜粋を持つ所見の指紋を、プロジェクトのケースファイルの置き場の `suppressions.jsonl` に書き写す。裁定の記録(`outcomes.jsonl`)の後に書く。以後このプロジェクトの評価では、`outcomes.jsonl` に残るその評価の最新の裁定が `false-positive` でない行を除いて使い(裁定の行が保存期間で消えても抑止は残る)、指紋が一致した所見を info に下げ、応答の `reasons` に `suppressed:` の行を足す。集約した所見は、抜粋の区切りごとの指紋がすべて一致し、件数が指紋の数を超えないときだけ下げる。Jev の所見、証拠の無い所見(`code/max-diff-lines` など)、パスの無い所見(plan・design・decision の所見の多く)、鍵の無い `common/secrets` の所見、`casefile/tampered` は抑止しない。鍵を持つ `common/secrets` の所見は値だけで指紋を作るので、同じ値は別のファイルでも抑止される。誤った裁定で抑止された秘密情報は、review フェーズの `security` の観点で拾う。抑止の記録は、各行が前の行のハッシュ(`prev`)と自分のハッシュ(`hash`)を持つ鎖である(ケースファイルのハッシュチェーンと同じ方式)。読むときに鎖を確かめ、行の書き換え・削除・差し込みで鎖が切れていたら、抑止を 1 件も使わずに判定し、info の所見 `casefile/suppressions-tampered` と `reasons` の `suppressions-tampered:` の行で示す。署名の無い行(手で足した行や、鎖の形になる前の記録)は使わない。同じ文面の違反が増えた分は、指紋の出現の順の番号で区別するので、裁定のときに見た件数を超えて下げない。抑止は保存期間の整理の対象にせず、取り消すまで残る。取り消しは `retire_suppression`(evaluationId か fingerprint)で取り消しの行を鎖に足して行い、一覧は `list_suppressions` で見る。鎖が切れたときや署名の無い行を取り込むときは `repair_suppressions` で鎖を作り直す(どれも保守用で、codiel の run からは呼ばない)。鎖は鍵を持たず、方式はコードに書かれているので、守れるのは偶発の編集と、方式を知らない人の手での編集である。鎖を作り直せる人の改竄と、末尾の行の削除は見つけられない(末尾の取り消しの行を消すと、取り消した抑止が戻る)。置き場はリポジトリの外のケースファイルの置き場で、PR の差分からは書き換えられない。鎖が切れていると、`record_outcome` と `retire_suppression` の応答に `warning` を付け、評価の `reasons` に `suppressions-tampered:` の行を足す。署名の無い行があると、`reasons` に `suppressions-unsigned:` の行を足す。
 - 応答は `{ recorded, precedentId, suppressed, reason? }` で、判例を作らなければ `precedentId` は `null` である。`suppressed` は抑止に書き写した指紋の数である。
 - 判例の id は `prec-<evaluationId の先頭 8 文字>-<ruling か run>-<outcome>` である。
@@ -185,8 +187,8 @@ Raguel はこの判定を `classifyPath(repoRel, config, testsDir)` で使い、
 3. その行が、同じ run・同じフェーズの索引の最後の行である。後の評価で ASK が出た後に、前の PROCEED で通さないためである。
 4. 行の `verdict` が `--verdict` と等しい。
 5. 行の `casePath` の `verdict.json` が読め、`evaluationId`・`runId`・`phase`・`verdict` が索引の行と等しい。
-6. `--human-approved` が無ければ、verdict が PROCEED である。
-7. `--human-approved` があれば、裁定の記録に同じ evaluationId の行があり、verdict が ASK なら `ruling` が `as-is` か `false-positive`、STOP なら `false-positive` である。
+6. `--human-approved` も `--jev-approved` も無ければ、verdict が PROCEED である。
+7. `--human-approved` があれば、裁定の記録に同じ evaluationId の行があり、verdict が ASK なら `ruling` が `as-is` か `false-positive`、STOP なら `false-positive` である。`--jev-approved` があれば、`--verdict ASK` で、裁定の記録の `ruling` が `jev-as-is` である。`--jev-approved` と `--human-approved` は同時に付けられず、state のフェーズには `jevApproved` を `humanApproved` と分けて残す。
 8. code 系フェーズ(workflow・test-code・implement・test-loop・fix-loop)では、`verdict.json` の `subject.head` が現在の `git rev-parse HEAD` と等しく、`subject.base` がフェーズの `startHead` と等しい。`startHead` は `start-phase` が 5 フェーズで記録する開始時の HEAD である。さらに `subject.paths` が無いことを要り、`paths` で範囲を絞った評価では通さない。空の配列も絞った評価として扱う。
 9. 文書のフェーズ(design・test-spec・dev-plan・intent-sync)では、`subject.files` の各ファイルの現在の sha256 が記録と等しい。加えて、フェーズごとに期待するファイルが `subject.files` に含まれる。design は run の文書の置き場の `design.md`、dev-plan は `dev-plan.md`、test-spec は `testsDir` 配下の `spec.md` か `cases.md` が 1 件以上である。intent-sync は書き換えるファイルが run ごとに違うので、期待するファイルを照合しない。
 10. state に `raguelContract: 2` が無い run(この作り直しより前に作った run)では、検査の代わりに次の文言で失敗する。

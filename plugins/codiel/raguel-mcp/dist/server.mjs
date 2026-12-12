@@ -38489,7 +38489,8 @@ var CaseStore = class {
         verdict: v.verdict,
         judgeStatus: v.judgeStatus,
         // revise は「直して再提出せよ」の指示なので、比較の相手に残す
-        hasRuling: ["as-is", "false-positive"].includes(
+        // jev-as-is は Jev が承認した評価で、比べる相手に残すと後の評価が人に回る
+        hasRuling: ["as-is", "false-positive", "jev-as-is"].includes(
           outcomes.get(v.evaluationId)?.ruling ?? ""
         ),
         askRuleIds,
@@ -45791,8 +45792,8 @@ import path12 from "node:path";
 var recordOutcomeInput = external_exports.strictObject({
   evaluationId: external_exports.string().min(1),
   outcome: external_exports.enum(["approved", "rejected", "incident"]),
-  ruling: external_exports.enum(["as-is", "false-positive", "revise"]).optional().describe(
-    "\u30D5\u30A7\u30FC\u30BA\u306E\u30B2\u30FC\u30C8\u3067\u306E\u4EBA\u306E\u88C1\u5B9A\u3002\u7121\u3044\u3068\u304D\u306F run \u5168\u4F53\u306E\u7D50\u672B(PR \u306E\u30DE\u30FC\u30B8\u30FB\u5374\u4E0B\u30FBincident)\u3092\u8868\u3059"
+  ruling: external_exports.enum(["as-is", "false-positive", "revise", "jev-as-is", "jev-revise"]).optional().describe(
+    "\u30D5\u30A7\u30FC\u30BA\u306E\u30B2\u30FC\u30C8\u3067\u306E\u88C1\u5B9A\u3002as-is\u30FBfalse-positive\u30FBrevise \u306F\u4EBA\u306E\u88C1\u5B9A\u3001jev-as-is\u30FBjev-revise \u306F ask_jev \u306E\u8A18\u9332\u306B\u57FA\u3065\u304F Jev \u306E\u88C1\u5B9A\u3002\u7121\u3044\u3068\u304D\u306F run \u5168\u4F53\u306E\u7D50\u672B(PR \u306E\u30DE\u30FC\u30B8\u30FB\u5374\u4E0B\u30FBincident)\u3092\u8868\u3059"
   ),
   notes: external_exports.string().optional().describe(
     "\u7D50\u672B\u306E\u88DC\u8DB3\u3002ruling \u304C false-positive \u306E\u3068\u304D\u306F\u5FC5\u9808\u3002\u79D8\u5BC6\u60C5\u5831\u3089\u3057\u3044\u30C8\u30FC\u30AF\u30F3\u306F\u3001\u4FDD\u5B58\u306E\u524D\u306B\u5148\u982D 4 \u6587\u5B57\u3060\u3051\u3092\u6B8B\u3057\u3066\u4F0F\u305B\u308B"
@@ -45801,7 +45802,29 @@ var recordOutcomeInput = external_exports.strictObject({
 function refuse(reason) {
   return { recorded: false, precedentId: null, reason };
 }
-function combinationError(args, v) {
+function jevRulingError(store, v, ruling, want) {
+  if (v.verdict !== "ASK")
+    return `ruling ${ruling} \u306F verdict \u304C ASK \u306E\u8A55\u4FA1\u306B\u9650\u308B`;
+  const earlier = store.lookupOutcome(v.evaluationId);
+  if (earlier)
+    return `\u65E2\u306B\u88C1\u5B9A(${earlier.ruling ?? "\u306A\u3057"})\u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u308B\u8A55\u4FA1\u306B ${ruling} \u306F\u4F7F\u3048\u306A\u3044`;
+  if (v.judgeStatus === "degraded")
+    return `judgeStatus \u304C degraded \u306E\u8A55\u4FA1\u306B ${ruling} \u306F\u4F7F\u3048\u306A\u3044(\u4EBA\u304C\u88C1\u5B9A\u3059\u308B)`;
+  const human = v.findings.filter(
+    (f) => f.severity !== "info" && HUMAN_ONLY_RULE_IDS.includes(f.ruleId)
+  );
+  if (human.length > 0)
+    return `\u4EBA\u304C\u88C1\u5B9A\u3059\u308B\u30EB\u30FC\u30EB\u306E ASK \u306B ${ruling} \u306F\u4F7F\u3048\u306A\u3044: ${[...new Set(human.map((f) => f.ruleId))].join(", ")}`;
+  const first = canonical(store, v.evaluationId, "raguel-ask");
+  if (!first)
+    return `${ruling} \u306B\u306F ask_jev \u306E\u8A18\u9332\u304C\u8981\u308B(evaluationId ${v.evaluationId} \u306E\u8A18\u9332\u304C\u7121\u3044)`;
+  if (first.chosen === null)
+    return `ask_jev \u306F\u3053\u306E\u8A55\u4FA1\u3092\u4EBA\u306B\u56DE\u3057\u305F(${first.humanReason})\u306E\u3067\u3001${ruling} \u306F\u4F7F\u3048\u306A\u3044`;
+  if (first.chosen !== want)
+    return `ask_jev \u3067 Jev \u304C\u9078\u3093\u3060\u306E\u306F ${first.chosen} \u306A\u306E\u3067\u3001${ruling} \u306F\u4F7F\u3048\u306A\u3044`;
+  return null;
+}
+function combinationError(args, v, store) {
   switch (args.ruling) {
     case "as-is":
       if (args.outcome !== "approved")
@@ -45825,6 +45848,14 @@ function combinationError(args, v) {
       if (v.verdict !== "ASK" && v.verdict !== "STOP")
         return "ruling revise \u306F verdict \u304C ASK \u304B STOP \u306E\u8A55\u4FA1\u306B\u9650\u308B";
       return null;
+    case "jev-as-is":
+      if (args.outcome !== "approved")
+        return "ruling jev-as-is \u306F outcome approved \u3068\u7D44\u3080";
+      return jevRulingError(store, v, "jev-as-is", "as-is");
+    case "jev-revise":
+      if (args.outcome !== "rejected")
+        return "ruling jev-revise \u306F outcome rejected \u3068\u7D44\u3080";
+      return jevRulingError(store, v, "jev-revise", "revise");
     case void 0:
       return null;
   }
@@ -45868,7 +45899,7 @@ function handleRecordOutcome(args, deps) {
     );
   }
   const v = store.readVerdict(entry.casePath);
-  const invalid = combinationError(args, v);
+  const invalid = combinationError(args, v, store);
   if (invalid) return refuse(invalid);
   if (hasSameOutcome(store, args)) {
     return refuse(
@@ -45876,7 +45907,8 @@ function handleRecordOutcome(args, deps) {
     );
   }
   const notes = args.notes === void 0 ? void 0 : maskSecrets(args.notes);
-  const makesPrecedent = args.ruling === "false-positive" || v.judgeStatus === "ok";
+  const jevRuling = args.ruling === "jev-as-is" || args.ruling === "jev-revise";
+  const makesPrecedent = !jevRuling && (args.ruling === "false-positive" || v.judgeStatus === "ok");
   let precedentId = null;
   if (makesPrecedent) {
     const firedRules = filterFiredRules([

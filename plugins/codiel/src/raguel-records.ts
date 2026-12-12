@@ -491,6 +491,8 @@ export interface GateInput {
   evaluationId: string
   verdict: string
   humanApproved: boolean
+  // pass-gate --jev-approved。ASK を Jev の裁定(ruling jev-as-is)で通す(1.3 設計書 4.4)
+  jevApproved?: boolean
   // state の phases.<phase>.startHead
   startHead?: string
   // 検査 9 で期待するファイルの置き場(repoRoot 相対)。runDocsDir は `<runsDir>/<slug>`、
@@ -546,7 +548,7 @@ export function checkEvaluationRow(
 }
 
 // pass-gate の検査 1〜5・7〜9(設計書 §6.13.3)。すべて通れば null、外れたら理由の文を返す。
-// 検査 6(--human-approved が無ければ PROCEED)と検査 10(raguelContract)は呼び出し側が先に行う。
+// 検査 6(--human-approved も --jev-approved も無ければ PROCEED)と検査 10(raguelContract)は呼び出し側が先に行う。
 export function checkGate(input: GateInput): string | null {
   const index = readEvaluationIndex(input.store)
   const row = findEvaluation(index, input.evaluationId)
@@ -565,6 +567,13 @@ export function checkGate(input: GateInput): string | null {
     if (v[key] !== row[key])
       return `verdict.json の ${key}(${String(v[key])})が評価の索引(${row[key]})と合いません: ${row.casePath}`
   // 検査 7
+  if (input.jevApproved) {
+    const outcome = readOutcomes(input.store).get(input.evaluationId)
+    if (!outcome)
+      return `--jev-approved には Raguel の裁定の記録が要ります(evaluationId ${input.evaluationId} の行がありません)。record_outcome で Jev の裁定(ruling jev-as-is)を記録してください`
+    if (outcome.ruling !== "jev-as-is")
+      return `ASK を --jev-approved で通すには裁定の ruling が jev-as-is であることが要ります(記録: ${outcome.ruling})`
+  }
   if (input.humanApproved) {
     const outcome = readOutcomes(input.store).get(input.evaluationId)
     if (!outcome)
