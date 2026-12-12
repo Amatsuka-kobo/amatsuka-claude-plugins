@@ -84,7 +84,7 @@
    | `pluginRoot`・`mainRoot` | プラグインのルートと、メインの作業ツリー |
    | `contract` | `<plugin-root>/skills/orchestrating-runs/references/sub-contract.md` |
    | `parent` | `{ slug: <親>, branch: <親ブランチ>, integration: <state.integration> }` |
-   | `delegation` | 運用方針が役割(`sub`・`review`・`fix`)ごとの委譲の指定を返したときだけ入れる。`review` は、サブの test-code のレビュアーにも当たる |
+   | `delegation` | 運用方針が役割(`sub`・`review`・`fix`)ごとの委譲の指定を返したときだけ入れる。`review` は、サブの test-spec・test-code のレビュアーにも当たる |
    | `subs[]` の `slug`・`k`・`scale`・`branch`・`raguelRunId` | 進みの表の値 |
    | `subs[]` の `worktree` | `<wt>` |
    | `subs[]` の `intent` | メインの作業ツリーの絶対パスに、進みの表の `intent` をつないだ絶対パス |
@@ -129,7 +129,7 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 | `failed` で、上の2行に当たらない | `--failures 2`、`--ask '<JSON>'` |
 
 - `--ask` の JSON は `{ kind, question, materials, role }` である。`kind` は、`awaiting-human` では戻り値の `ask.kind` を、`undecided`・`declined`・`failed` では戻り値の `result` を入れる。`role` は戻り値の `role` である。
-- サブの Workflow が `role: review`・`phase: test-code` で返したとき(test-code のレビュアーからの戻り)は、`role` が `sub` の行と同じに扱い、`--ruling ''` も書く。
+- サブの Workflow が `role: review`・`phase: test-spec` か `phase: test-code` で返したとき(test-spec・test-code のレビュアーからの戻り)は、`role` が `sub` の行と同じに扱い、`--ruling ''` も書く。
 - レビューと修正の Workflow が `role: review` で返した `findings` は、`<報告>/review-pending-<round>.md` に書き、人への確認の材料にする。
 - 書き換えの後に、進みの表を読み直す。
 
@@ -140,10 +140,15 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 1. サブの state で、戻り値の `gate.phase` のフェーズが既に passed か `awaiting_human` なら、評価しない。passed のフェーズが fix-loop なら、手順3の `--round` の決まりを当てる。フェーズが fix-loop で、サブの HEAD が `<報告>/review-checks-<戻り値の round>.md` に書かれた HEAD と違うときも、評価しない。そのサブは、次のサイクルのレビューと修正に回る。
 2. `raguel-gating` の手順4と「フェーズ→ツール対応表」に従い、戻り値の `gate` の引数で評価する。`runId` に進みの表の `raguelRunId` を、`repoPath` に `<wt>` を渡す。レビューと修正の Workflow が返した `gate-pending` では、fix-loop の `startHead` から今の HEAD までを評価する。 戻り値の `gate` に `evaluationId` があっても、新しく評価する。
 3. `PROCEED` なら `pass-gate <フェーズ> --evaluation-id <ID> --verdict PROCEED` を呼ぶ。fix-loop を通したサブでは、戻り値の扱いの `sub-update` の `--round` に、戻り値の `round` に1を足した数を書く。
-4. `ASK` か `STOP` なら、`raguel-gating` の `references/ask-stop.md` の `mark-ask` を呼ぶ。戻り値の扱いの `--ask` の `kind` は、`ASK` なら `raguel-ask`、`judgeStatus` が `degraded` なら `raguel-degraded`、`STOP` なら `raguel-stop` にする。
+4. `judgeStatus` が `degraded` でない `ASK` なら、`raguel-gating` の `references/ask-stop.md` の「Jev の裁定」に従い、サブの Raguel の run ID で `ask_jev` に通す。`facts` には、親 intent の `## ASIS`・`## TOBE` の原文(サブに原文があればそれも)と、持続層の `## 意図的な制約` の行を渡す。`as-is` なら `record_outcome`(`jev-as-is`)を記録し、`pass-gate <フェーズ> --slug <親> --sub <サブ> --evaluation-id <ID> --verdict ASK --jev-approved` で通す。fix-loop を通したサブでは、手順3と同じに、戻り値の扱いの `sub-update` の `--round` に戻り値の `round` に1を足した数を書く。`revise` なら、`record_outcome`(`jev-revise`)を記録し、「人への確認」の `raguel-ask` の「修正して再提出」と同じに、`resume --slug <親> --sub <サブ>` を呼び、所見の要約を `--ruling` に書いて進みの表を書き換える。サブの担当は、次の Workflow の起動で、その要約を「人の裁定か、示された判断」として受けて直す。fix-loop では、「このまま承認」と同じに、サブの HEAD が `<報告>/review-checks-<round>.md` の HEAD と違うときは `record_outcome` と `resume --sub` だけを済ませる。`ask_jev` を使えないとき・接続が切れたとき・`record_outcome` の再試行が失敗したときは、人に回す。人に回ったときと、`STOP` のときは、`ask-stop.md` の `mark-ask` を呼ぶ。戻り値の扱いの `--ask` の `kind` は、`ASK` なら `raguel-ask`、`judgeStatus` が `degraded` なら `raguel-degraded`、`STOP` なら `raguel-stop` にする。
 5. `STOP` の所見に `casefile/tampered` があるときは、人に聞かず、`ask-stop.md` の定めのとおり「中止」へ進む。
 
 ## 人への確認
+
+人に聞くのは、次の確認である。Jev に任せる確認(Raguel の ASK と、pr の前の run の外のファイル)は、Jev が人に回したときだけ聞く。
+
+- 人が裁定する確認: 新しい画面名、`degraded` の ASK、`common/resubmission-loop`・`code/test-deletion`・`code/unsafe-exec`・`common/injection-marker` の ASK、STOP、`undecided`・`declined`、`failed`、hook の確認。
+- 人が選ぶ選択肢: ASK の「中止」と「誤検知として続ける」。Jev は選ばない。
 
 1. `mark-ask workflow` の決まりで、親を人の判断待ちにする。
 2. サブごとに、次の表のとおり AskUserQuestion で聞く。問いは、進みの表の `ask` か、サブの state の `awaiting_human` のフェーズから組み立てる。`askKind` が `confirm` のフェーズは `<報告>/ask-<フェーズ>.md` を、`raguel` のフェーズは `evaluationId` の評価を読む。質問文には、サブの slug と問いの要約を入れる。 裁定の記録と `pass-gate` に渡す評価の ID は、戻り値の `ask.evaluationId` か、オーケストレーターが評価して得た ID を使う。どちらも無いときだけ、サブの state の `evaluationId` を使う。

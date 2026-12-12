@@ -345,6 +345,27 @@ test("reopen は、戻さない steps/intent-sync/report.md と戻さないフ�
   expect(fs.existsSync(path.join(dir, "steps/test-code-review"))).toBe(false)
 })
 
+test("reopen は、test-spec を戻すと steps/test-spec-review/ を rewinds/<m>/ へ移し、戻さないときは残す", () => {
+  const root = stoppedInPr()
+  const dir = path.join(root, ".codiel/runs/demo")
+  const files = ["review.md", "report.md"].map(
+    (f) => `steps/test-spec-review/${f}`
+  )
+  for (const f of files) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true })
+    fs.writeFileSync(path.join(dir, f), "x\n")
+  }
+  expect(reopen(root).code).toBe(0)
+  for (const f of files) expect(fs.existsSync(path.join(dir, f)), f).toBe(true)
+  expect(run(root, ["start-phase", "pr", "--slug", "demo"]).code).toBe(0)
+  expect(stop(root).code).toBe(0)
+  expect(reopen(root, "--to", "test-spec").code).toBe(0)
+  for (const f of files) {
+    expect(fs.existsSync(path.join(dir, "rewinds/2", f)), f).toBe(true)
+    expect(fs.existsSync(path.join(dir, f)), f).toBe(false)
+  }
+})
+
 test("戻さないゲートの passedHead が今の HEAD の祖先でないと、reopen が失敗する", () => {
   const root = stoppedInImplement()
   git(root, "commit", "-q", "--allow-empty", "-m", "gate")

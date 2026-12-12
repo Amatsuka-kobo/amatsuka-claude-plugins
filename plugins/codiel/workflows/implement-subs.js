@@ -145,14 +145,21 @@ function settle(r) {
 }
 // ---- 共通の終わり ----
 
-// サブの担当は、test-code の全単位を merged にした後、レビューの記録が無ければ test-code-review で返す。
+// サブの担当は、test-spec の `spec.md`・`cases.md` を書いた後と、test-code の全単位を merged にした後、
+// レビューの記録が無ければ test-spec-review か test-code-review で返す。
 // この結果はスクリプトの中で受け、オーケストレーターへは返さない
+
+// 結果の名前と、レビュアーの名前と、止まったときに返すフェーズ
+const REVIEWS = {
+  "test-spec-review": { name: "test-spec", phase: "test-spec" },
+  "test-code-review": { name: "test-code", phase: "test-code" }
+}
 const SUB_SCHEMA = {
   type: "object",
   properties: {
     slug: { type: "string" },
     role: { type: "string", enum: ["sub"] },
-    result: { type: "string", enum: [...RESULTS, "test-code-review"] },
+    result: { type: "string", enum: [...RESULTS, ...Object.keys(REVIEWS)] },
     reason: { type: "string" },
     pr: { type: "string" },
     phase: { type: "string" },
@@ -162,7 +169,7 @@ const SUB_SCHEMA = {
   required: ["slug", "role", "result"]
 }
 
-const TEST_CODE_REVIEW_SCHEMA = {
+const REVIEW_SCHEMA = {
   type: "object",
   properties: {
     result: { type: "string", enum: ["done", "undecided", "declined"] },
@@ -179,7 +186,7 @@ const TEST_CODE_REVIEW_SCHEMA = {
   required: ["result", "findings"]
 }
 
-// サブの担当に渡す、test-code のレビューの指摘の文
+// サブの担当に渡す、レビューの指摘の文
 function reviewText(findings) {
   if (findings.length === 0) return "所見なし"
   return findings.map((f) => `- ${f.title}\n${f.body}`).join("\n")
@@ -202,35 +209,37 @@ async function implement(sub) {
   let out = await runSub([], true, `sub:${sub.slug}`)
   // 止まったか失敗した担当は、結果を返さない。起動した役割と failed で返す
   if (!out) return failed("サブの担当が結果を返さずに終わった")
-  // test-code のレビューは、サブの担当とは別の担当に1回だけ行わせる。採否と修正はサブの担当が行う
-  if (out.result === "test-code-review") {
+  // レビューは、サブの担当とは別の担当に、種類ごとに1回だけ行わせる。採否と修正はサブの担当が行う
+  const done = new Set()
+  while (Object.hasOwn(REVIEWS, out.result)) {
+    const { name, phase: reviewPhase } = REVIEWS[out.result]
+    if (done.has(out.result))
+      return failed(
+        `サブの担当が、${name} のレビューの指摘を受けた後に、もう一度レビューを求めた`
+      )
+    done.add(out.result)
     const review = await safeAgent(
-      promptOf(sub, "review", "test-code のレビュアー", [], false),
+      promptOf(sub, "review", `${name} のレビュアー`, [], false),
       agentOpts(sub, "review", {
-        label: `test-code-review:${sub.slug}`,
+        label: `${out.result}:${sub.slug}`,
         phase: "Implement",
-        schema: TEST_CODE_REVIEW_SCHEMA
+        schema: REVIEW_SCHEMA
       })
     )
     const stopped = (result, reason) =>
-      settle({ slug: sub.slug, role: "review", result, phase: "test-code", reason })
+      settle({ slug: sub.slug, role: "review", result, phase: reviewPhase, reason })
     if (!review)
-      return stopped("failed", "test-code のレビュアーが結果を返さずに終わった")
+      return stopped("failed", `${name} のレビュアーが結果を返さずに終わった`)
     if (review.result !== "done") return stopped(review.result, review.reason)
     // 裁定は1回目の担当が使ったので、続きの担当には渡さない
+    const reviewed = out.result
     out = await runSub(
-      ["", "## test-code のレビューの指摘", reviewText(review.findings || [])],
+      ["", `## ${name} のレビューの指摘`, reviewText(review.findings || [])],
       false,
-      `sub:${sub.slug}:after-test-code-review`
+      `sub:${sub.slug}:after-${reviewed}`
     )
     if (!out)
-      return failed(
-        "サブの担当が、test-code のレビューの後に結果を返さずに終わった"
-      )
-    if (out.result === "test-code-review")
-      return failed(
-        "サブの担当が、test-code のレビューの指摘を受けた後に、もう一度レビューを求めた"
-      )
+      return failed(`サブの担当が、${name} のレビューの後に結果を返さずに終わった`)
   }
   // slug と role は、スクリプトが決める。スキーマに無い項目は返さない
   const r = { slug: sub.slug, role: "sub", result: out.result }

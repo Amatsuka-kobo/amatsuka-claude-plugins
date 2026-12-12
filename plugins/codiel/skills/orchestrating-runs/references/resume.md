@@ -22,7 +22,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    2. `cleared` の各待ちについて、`waits/<id>.md` が `startedAt` より後に書かれていれば受取済みとして報告の置き場への転記を済ませ、無ければ新しい回の `id` で委譲を出し直す(`waits/<id>.md` の無い古い報告や成果は使わない)。
    3. `cleared` に無くても、委譲していた要素(`implement.steps`・`testCode.units`・`testLoop.units`)が `running` で該当 `waits/*.md` が無いものは、新しい回の `id` で出し直す。`reviewing` の要素は出し直さず、`steps/<単位の名前>/report.md` を確かめてから、そのままマージへ進める。
    4. worktree の委譲を出し直すときは、残っている worktree とブランチを削除して新しい HEAD で作り直す。
-   5. 委譲を出し直す判断はこの手順に一本化する。フェーズごとの再開の分岐(test-spec など)は、この手順の後に、受け取り済みの返答でゲートへ進むかだけを決める。
+   5. 委譲を出し直す判断はこの手順に一本化する。フェーズごとの再開の分岐(test-spec など)は、この手順の後に、受け取り済みの返答でレビューを経てゲートへ進むかだけを決める。
 7. `state.status` が `awaiting_human` で該当フェーズの `askKind` が `confirm` のときは、`resume --slug <slug>` で戻してから手順9の再開位置で続け、その位置以降の確認(`persistent-layer.md` の手順5など)をやり直す(前セッションの回答は使わない)。
 8. `state.status` が `awaiting_human` で `askKind` が `confirm` でないときは、該当フェーズの `evaluationId`・`note` から直近の findings を再提示し、`raguel-gating` の ASK・STOP の手順(裁定 A / 裁定 B / 裁定 C / 中止、または STOP の裁定)に従う。
 9. どの `status` でも、`passed` のフェーズは飛ばし、`in_progress` のフェーズから再開する。
