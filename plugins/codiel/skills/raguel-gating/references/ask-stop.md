@@ -53,10 +53,13 @@ STOP の後に evaluate を呼び直して verdict を上書きしない。`mark
    - 所見に `casefile/tampered` があるときは覆せないため、AskUserQuestion を使わずに `orchestrating-runs` §2.4(`stop-cleanup.md`)で片付けて `stop --slug <slug> --reason raguel-stop` で止め(失敗の記録は書かない)、改竄所見の要約と `decisionPoint` を応答本文で報告する。
 2. 所見と評価の記録から、直し方の案を1件か2件作る。
    - 各案に、直す箇所・直し方・戻るフェーズ・帰結をそろえ、案どうしで同じ形にする。
-   - 戻るフェーズは、STOP を受けたフェーズと同じか、それより前にする。サブの run では design・implement・fix-loop のどれかにし、案は1件にする。
+   - 戻るフェーズは、STOP を受けたフェーズと同じか、それより前にする。
+   - 親の run では、`mode` に合わず SKIPPED になっているフェーズ(Workflow モードの design〜implement、標準の run の workflow)を戻るフェーズにしない。
+   - サブの run では、戻るフェーズを design か implement にし、案は1件にする。
 3. `mcp__plugin_codiel_raguel__ask_jev` を `kind: "stop-fix"`・`runId`(サブの STOP ではサブの Raguel の run ID)・`evaluationId`(STOP の evaluationId)・`plans`(案。`location`・`method`・`phase`・`consequence`)で呼ぶ。
    - `decision` が `jev` なら、`choice` を Jev の推奨とする。`false-positive` は「誤検知として続ける」、`stop` は「妥当として止める」、`fix-<k>` は k 番目の案を指す。
    - `decision` が `human` なら、推奨を付けない。
+   - 返った `plans` を案の正とする。前に同じ STOP で問うていれば、前の案が返る。
    - 入力の誤りで失敗したら、エラーに従って案を直して1回だけ呼び直す。それでも失敗したら、推奨を付けずに進む。
 4. 通常の ASK と同じ規則で質問文を書き、AskUserQuestion で聞く。オーケストレーターは選ばない。
    - 選択肢は「誤検知として続ける」「妥当として止める」と、案ごとの「妥当と認めて止め、再開するときに案 k の直し方を取る」である。サブでは、`phase-workflow.md` の「サブを作り直す」も並べる。

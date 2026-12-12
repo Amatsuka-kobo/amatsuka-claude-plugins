@@ -54,8 +54,8 @@
 1. 片付けと作り直しの残りを済ませる。
    - `merged` が true で、worktree かローカルのブランチが残るサブは、「マージ」の手順7の片付けだけを行う。
    - `<サブの置き場>/rebuild.md` が残るサブは、「ブランチの作り直し」の決まりで行い直す。
-   - `rebuild.md` が無く、`merged` が false で `dropped` が true でないサブのうち、`worktree` の記録があるのにその worktree のディレクトリが無いサブは、「ブランチの作り直し」を design から行う。`reopen` の前の `stop` が、未マージのサブの worktree とブランチを消している。
-   - そのサブの slug を持ち、末尾に `使用:` の行が無い親の `reports/stop-fix-<m>.md` があれば、`m` が最も大きいものを使う。「ブランチの作り直し」を、design からでなくそのファイルの戻るフェーズから行い、直し方を担当に渡す人の答えに含める。作り直しを始めたら、そのファイルの末尾に `使用: <日時>` の行を足す。
+   - `rebuild.md` が無く、`merged` が false で `dropped` が true でないサブのうち、`worktree` の記録があるのにその worktree のディレクトリが無いサブは、「ブランチの作り直し」を design から行う。ただし、次の項目の `stop-fix-<m>.md` があるサブは、次の項目に従う。`reopen` の前の `stop` が、未マージのサブの worktree とブランチを消している。
+   - そのサブの slug を持ち、末尾に `使用:` の行が無い親の `reports/stop-fix-<m>.md` があれば、`m` が最も大きいものを使う。「ブランチの作り直し」を、design からでなくそのファイルの戻るフェーズから行い、直し方を担当に渡す人の答えに含める。`sub-reset` が通った後に、そのファイルの末尾に `使用: <日時>` の行を足す。
    - `stage` が `broken` のサブは、`mark-ask workflow` で「design から作り直す」「中止」を聞く。作り直すときは、「ブランチの作り直し」を行う。
 2. `needsHuman` のサブがあれば、「人への確認」を行う。
 3. `ready` が true で `stage` が `implement` のサブを、実装の Workflow に回す。先に「worktree」を行う。
