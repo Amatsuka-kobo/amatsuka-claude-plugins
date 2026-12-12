@@ -311,6 +311,8 @@ test("reopen は、戻さない steps/intent-sync/report.md と戻さないフ�
     "steps/intent-sync/report.md",
     "steps/step-1/report.md",
     "steps/test-code-u1/report.md",
+    "steps/test-code-review/review.md",
+    "steps/test-code-review/report.md",
     "steps/test-loop-u1/report.md"
   ]) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true })
@@ -321,6 +323,8 @@ test("reopen は、戻さない steps/intent-sync/report.md と戻さないフ�
     "steps/intent-sync/report.md",
     "steps/step-1/report.md",
     "steps/test-code-u1/report.md",
+    "steps/test-code-review/review.md",
+    "steps/test-code-review/report.md",
     "steps/test-loop-u1/report.md"
   ])
     expect(fs.existsSync(path.join(dir, f)), f).toBe(true)
@@ -332,6 +336,13 @@ test("reopen は、戻さない steps/intent-sync/report.md と戻さないフ�
     true
   )
   expect(fs.existsSync(path.join(dir, "steps/test-code-u1"))).toBe(false)
+  // test-code のレビューの記録も移り、戻した後のレビューを回し直させる(Issue #369)
+  for (const f of ["review.md", "report.md"])
+    expect(
+      fs.existsSync(path.join(dir, `rewinds/2/steps/test-code-review/${f}`)),
+      f
+    ).toBe(true)
+  expect(fs.existsSync(path.join(dir, "steps/test-code-review"))).toBe(false)
 })
 
 test("戻さないゲートの passedHead が今の HEAD の祖先でないと、reopen が失敗する", () => {

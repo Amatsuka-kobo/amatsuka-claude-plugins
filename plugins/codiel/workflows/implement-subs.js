@@ -145,12 +145,14 @@ function settle(r) {
 }
 // ---- 共通の終わり ----
 
+// サブの担当は、test-code の全単位を merged にした後、レビューの記録が無ければ test-code-review で返す。
+// この結果はスクリプトの中で受け、オーケストレーターへは返さない
 const SUB_SCHEMA = {
   type: "object",
   properties: {
     slug: { type: "string" },
     role: { type: "string", enum: ["sub"] },
-    result: { type: "string", enum: RESULTS },
+    result: { type: "string", enum: [...RESULTS, "test-code-review"] },
     reason: { type: "string" },
     pr: { type: "string" },
     phase: { type: "string" },
@@ -158,6 +160,29 @@ const SUB_SCHEMA = {
     gate: GATE_SCHEMA
   },
   required: ["slug", "role", "result"]
+}
+
+const TEST_CODE_REVIEW_SCHEMA = {
+  type: "object",
+  properties: {
+    result: { type: "string", enum: ["done", "undecided", "declined"] },
+    reason: { type: "string" },
+    findings: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { title: { type: "string" }, body: { type: "string" } },
+        required: ["title", "body"]
+      }
+    }
+  },
+  required: ["result", "findings"]
+}
+
+// サブの担当に渡す、test-code のレビューの指摘の文
+function reviewText(findings) {
+  if (findings.length === 0) return "所見なし"
+  return findings.map((f) => `- ${f.title}\n${f.body}`).join("\n")
 }
 
 async function implement(sub) {
@@ -169,16 +194,44 @@ async function implement(sub) {
   })
   const bad = multilineValue(sub, {})
   if (bad) return failed(`args の ${bad} に改行がある`)
-  const out = await safeAgent(
-    promptOf(sub, "sub", "サブの担当", [], true),
-    agentOpts(sub, "sub", {
-      label: `sub:${sub.slug}`,
-      phase: "Implement",
-      schema: SUB_SCHEMA
-    })
-  )
+  const runSub = (lines, withRuling, label) =>
+    safeAgent(
+      promptOf(sub, "sub", "サブの担当", lines, withRuling),
+      agentOpts(sub, "sub", { label, phase: "Implement", schema: SUB_SCHEMA })
+    )
+  let out = await runSub([], true, `sub:${sub.slug}`)
   // 止まったか失敗した担当は、結果を返さない。起動した役割と failed で返す
   if (!out) return failed("サブの担当が結果を返さずに終わった")
+  // test-code のレビューは、サブの担当とは別の担当に1回だけ行わせる。採否と修正はサブの担当が行う
+  if (out.result === "test-code-review") {
+    const review = await safeAgent(
+      promptOf(sub, "review", "test-code のレビュアー", [], false),
+      agentOpts(sub, "review", {
+        label: `test-code-review:${sub.slug}`,
+        phase: "Implement",
+        schema: TEST_CODE_REVIEW_SCHEMA
+      })
+    )
+    const stopped = (result, reason) =>
+      settle({ slug: sub.slug, role: "review", result, phase: "test-code", reason })
+    if (!review)
+      return stopped("failed", "test-code のレビュアーが結果を返さずに終わった")
+    if (review.result !== "done") return stopped(review.result, review.reason)
+    // 裁定は1回目の担当が使ったので、続きの担当には渡さない
+    out = await runSub(
+      ["", "## test-code のレビューの指摘", reviewText(review.findings || [])],
+      false,
+      `sub:${sub.slug}:after-test-code-review`
+    )
+    if (!out)
+      return failed(
+        "サブの担当が、test-code のレビューの後に結果を返さずに終わった"
+      )
+    if (out.result === "test-code-review")
+      return failed(
+        "サブの担当が、test-code のレビューの指摘を受けた後に、もう一度レビューを求めた"
+      )
+  }
   // slug と role は、スクリプトが決める。スキーマに無い項目は返さない
   const r = { slug: sub.slug, role: "sub", result: out.result }
   for (const key of ["reason", "pr", "phase", "ask", "gate"])

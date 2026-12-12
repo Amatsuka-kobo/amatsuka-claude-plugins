@@ -209,12 +209,12 @@ export interface StepState {
   worktree: string | null
   branch: string | null
   commits: { base: string | null; head: string | null }
-  // 修正ラウンド数。phases[phase].attempts(record-attempt)とは別に数える
+  // 1.2 までの単位ごとの修正ラウンド数。1.3 でタスクレビューを廃止し、増やす遷移が無くなったので
+  // 0 のまま残る。読み込む state の形を変えないために持つ
   attempts: number
   domain: string | null
-  // サブの中の単位だけが持つ。担当は報告とタスクレビューの結果をファイルに書かず、要約をここに残す
+  // サブの中の単位だけが持つ。担当は報告をファイルに書かず、要約をここに残す
   summary?: string
-  reviewSummary?: string
 }
 
 export interface WaveGroup {
@@ -370,7 +370,6 @@ const STEP_STATUSES = [
 const STEP_TRANSITIONS: Record<string, string[]> = {
   "pending>running": ["worktree", "branch", "base"],
   "running>reviewing": [],
-  "reviewing>running": [],
   "reviewing>merged": ["head"],
   "running>failed": [],
   "reviewing>failed": [],
@@ -1380,7 +1379,7 @@ function waitReport(latest: LoadedRun, id: string): string {
   return path.join(path.dirname(latest.statePath), "waits", `${id}.md`)
 }
 
-// step-update の遷移の前に、単位の報告かタスクレビューの結果のファイルを確かめる。
+// step-update の遷移の前に、単位の報告のファイルを確かめる。
 // 置き場は run のディレクトリの steps/<単位の名前>/<ファイル> に限る。
 // unit は、worktree を記録した要素の単位の名前(worktree の名前)。記録が無ければ null で、名前は見ない。
 function requireStepFile(
@@ -3022,6 +3021,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const id = flags.id
     if (!id) fail("--id が必要です")
     const to = oneOf(flags, "status", STEP_STATUSES)
+    // タスクレビューは 1.3 で廃止した(Issue #369)。古い手順のまま渡されたら、黙って進めずに止める
+    for (const old of ["review", "review-summary"])
+      if (old in flags)
+        fail(
+          `--${old} は 1.3 で廃止しました。単位ごとのタスクレビューは無くなったので、付けずに呼んでください`
+        )
     const latest = load()
     const st = latest.state
     if (TERMINAL.has(st.status)) fail(`すでに終端状態です: ${st.status}`)
@@ -3030,56 +3035,35 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const accepts = STEP_TRANSITIONS[`${step.status}>${to}`]
     if (!accepts)
       fail(`${kind} ${id} は ${step.status} から ${to} へ遷移できません`)
-    // 報告とタスクレビューを書かずに状態だけを進める run を止める(Issue #144)。
+    // 報告を書かずに状態だけを進める run を止める(Issue #144)。
     // 見るのはファイルの存在と空でないことだけで、内容は検査しない。
     // worktree を記録した要素は、報告の置き場の名前が worktree の名前に決まる(delegation-env.md)
     const unit =
       step.worktree === null
         ? null
         : path.posix.basename(normalizeRel(step.worktree))
-    // サブの中の単位は、担当が自分で進めて自分で確かめる。ファイルを書き写す相手がいないので、
-    // 報告とタスクレビューの結果を要約で受けて state に残す。Workflow の中のエージェントは、
-    // 報告の名前のファイルを Write で書けない
-    const SUMMARY_FLAGS = ["summary", "review-summary"]
-    const needSummary = (flag: string, what: string): string => {
-      const text = (flags[flag] ?? "").trim()
+    // サブの中の単位は、担当が自分で進める。ファイルを書き写す相手がいないので、報告を要約で受けて
+    // state に残す。Workflow の中のエージェントは、報告の名前のファイルを Write で書けない
+    const wantsSummary =
+      subTarget !== null && step.status === "running" && to === "reviewing"
+    if (subTarget && "report" in flags)
+      fail(
+        "--sub を付けた step-update では --report を指定できません。報告は --summary <要約> で渡してください"
+      )
+    if ("summary" in flags && !wantsSummary)
+      fail(
+        subTarget
+          ? `--summary は、${kind} ${id} の ${step.status} から ${to} への遷移では指定できません`
+          : "--summary は --sub を付けた step-update でだけ指定できます"
+      )
+    if (wantsSummary) {
+      const text = (flags.summary ?? "").trim()
       if (text === "")
-        fail(`--${flag} が必要です。${what}を1文以上で渡してください`)
-      return text
-    }
-    // この遷移が受ける要約のフラグ。サブの文脈のほかでは、どれも受けない
-    const wanted: string[] = []
-    if (subTarget) {
-      for (const other of ["report", "review"])
-        if (other in flags)
-          fail(
-            `--sub を付けた step-update では --${other} を指定できません。報告は --summary <要約> で、タスクレビューの結果は --review-summary <要約> で渡してください`
-          )
-      if (step.status === "running" && to === "reviewing") {
-        wanted.push("summary")
-        step.summary = needSummary("summary", `${kind} ${id} の報告の要約`)
-      }
-      // 修正のラウンドに入るときは、直す所見を残す。前の報告の要約は、直した後の報告で置き換えるまで消す
-      const reviewed =
-        step.status === "reviewing" &&
-        (to === "merged" || to === "running") &&
-        kind !== "test-loop"
-      if (reviewed) {
-        wanted.push("review-summary")
-        step.reviewSummary = needSummary(
-          "review-summary",
-          `${kind} ${id} のタスクレビューの結果の要約`
-        )
-      }
-      if (step.status === "reviewing" && to === "running") delete step.summary
-    }
-    for (const flag of SUMMARY_FLAGS)
-      if (flag in flags && !wanted.includes(flag))
         fail(
-          subTarget
-            ? `--${flag} は、${kind} ${id} の ${step.status} から ${to} への遷移では指定できません`
-            : `--${flag} は --sub を付けた step-update でだけ指定できます`
+          `--summary が必要です。${kind} ${id} の報告の要約を1文以上で渡してください`
         )
+      step.summary = text
+    }
     if (!subTarget && step.status === "running" && to === "reviewing")
       requireStepFile(root, latest, flags.report, {
         flag: "report",
@@ -3088,23 +3072,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         what: `${kind} ${id} の報告`,
         unit
       })
-    // test-loop の要素はタスクレビューを持たない(phase-test-loop.md)。
-    // 回の番号を修正ラウンドの数に合わせ、前のラウンドの結果の使い回しを止める。
-    if (
-      !subTarget &&
-      step.status === "reviewing" &&
-      to === "merged" &&
-      kind !== "test-loop"
-    ) {
-      const round = step.attempts + 1
-      requireStepFile(root, latest, flags.review, {
-        flag: "review",
-        file: `task-review-${round}.md`,
-        pattern: new RegExp(`^task-review-${round}\\.md$`),
-        what: `${kind} ${id} のタスクレビューの結果(${round} 回目)`,
-        unit
-      })
-    }
     const record: Record<string, string> = {}
     for (const name of STEP_RECORD_FLAGS) {
       if (!(name in flags)) continue
@@ -3142,15 +3109,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
               `--worktree ${record.worktree} は ${k} ${otherId} がすでに記録しています`
             )
     }
-    // 修正ラウンドは phases[phase].attempts(record-attempt)と別に数える
-    if (step.status === "reviewing" && to === "running") step.attempts++
     // やり直しの前に worktree とブランチを消したので、記録も消す
     if (step.status === "failed" && to === "pending") {
       step.worktree = null
       step.branch = null
       step.commits = { base: null, head: null }
       delete step.summary
-      delete step.reviewSummary
     }
     if (record.worktree) step.worktree = record.worktree
     if (record.branch) step.branch = record.branch

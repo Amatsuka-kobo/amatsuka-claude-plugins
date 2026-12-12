@@ -1,6 +1,6 @@
 # サブ intent の作業の契約
 
-Workflow が起動したサブの担当・観点のレビュアー・修正の担当は、依頼文が名指しした役割のセクションと「全役割に共通の規律」に従う。フェーズの進め方は、標準の run の手順ファイルと読むスキルに従い、この契約が定める違いだけを変える。手順ファイル・読むスキルとこの契約が食い違うときは、この契約に従う。
+Workflow が起動したサブの担当・観点のレビュアー・test-code のレビュアー・修正の担当は、依頼文が名指しした役割のセクションと「全役割に共通の規律」に従う。フェーズの進め方は、標準の run の手順ファイルと読むスキルに従い、この契約が定める違いだけを変える。手順ファイル・読むスキルとこの契約が食い違うときは、この契約に従う。
 
 ## 記号
 
@@ -54,18 +54,15 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 手順ファイルと読むスキルが別々の者に分ける作業は、どちらも自分で行う。
 
 - 「`codiel-state` を呼ばない」「git 操作は行わない」と定める箇所は、手順ファイルがオーケストレーターに行わせるコマンドとコミットに限って、自分で行う。
-- 単位の報告(`report.md`)、タスクレビューの結果(`task-review-<回>.md`)、E2E の `summary.md` は、手順ファイルがオーケストレーターに書かせていても、書かない。下の「単位の記録」に従う。
-- 読み取りだけの単位に行わせる確認(タスクレビュー)は、書いた判断を離れて、手順ファイルの観点で自分で行う。
+- 単位の報告(`report.md`)と E2E の `summary.md` は、手順ファイルがオーケストレーターに書かせていても、書かない。下の「単位の記録」に従う。
 - 修正のラウンドは自分で続ける。単位の中の4以上のラウンドと、依頼文に「行き詰まりの打開」とあるラウンドでは、前のラウンドまでの直し方を捨て、原因の調べ直しから始める。
 
 ### 単位の記録
 
 - 単位の報告は、ファイルに書かず、`step-update … --status reviewing --summary <要約>` で渡す。要約には、手順ファイルが報告に求める項目のうち、実行したテストと結果、Red の確認の結果、残った実装で通るケースの ID、未実行のテスト、環境の失敗の有無、整理のコミットを書く。
 - 修正のラウンドの後の要約にも、直した箇所だけでなく、その単位のすべてのケースの今の結果を書く。
-- タスクレビューの結果は、ファイルに書かず、`step-update … --status merged --review-summary <要約>` で渡す。要約には、確かめた観点と、所見の有無を書く。test-loop の単位は、`--review-summary` を付けない。
-- タスクレビューで所見が出て修正のラウンドに入るときは、`step-update … --status running --review-summary <直す所見>` で渡す。test-loop の単位は付けない。
 - 要約は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュ・改行を含めない。下の「Bash の書き方」の、引数に書かない並びも含めない。テストの名前がその並びを含むときは、ケースの ID で書く。
-- `--report` と `--review` は付けない。
+- `--report` は付けない。
 - 手順ファイルが単位の `report.md` を読むと定める箇所(test-code のゲートに渡す `testResults` など)では、`get` で読んだ state の単位の `summary` を使う。
 - E2E の実行では、`results.json` と、失敗した実行の `failure.md` を書く。`summary.md` は書かない。test-code の Red の確認の実行では、`failure.md` も書かない。回帰の報告に載せる E2E のリンクは、`failure.md` か、実行ごとのディレクトリにする。
 
@@ -172,7 +169,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 3. state に `domain` が残っていれば `clear-domain` を、`testEdit` が残っていれば `clear-test-edit` を呼ぶ。
 4. passed でない最初のフェーズから続ける。依頼文の「止まったフェーズ」と「人の裁定か、示された判断」は、その補足として使う。「人の裁定か、示された判断」がファイルのパスなら、そのファイルを読む。
 5. passed のフェーズの文書が未コミットなら、最初にコミットする。
-6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`reviewing` の単位は、state の `summary` と `<wt>` のコミットを読んで、タスクレビューから続ける。`running` の単位は、`<wt>` のコミットと未コミットの変更を読んで続け、`reviewSummary` があればその所見を直す。`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。
+6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`reviewing` の単位は、state の `summary` と `<wt>` のコミットを読んで、`merged` へ進める。`running` の単位は、`<wt>` のコミットと未コミットの変更を読んで続ける。`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。
 7. Raguel の所見への裁定を渡されたら、止まったフェーズの成果物を裁定に沿って直してから、評価し直す。
 8. pr フェーズを通したら、`pr-created` で返す。`integration` が `github` なら `pr` に PR の URL を入れ、`local` なら `pr` を入れない。
 9. 止まって返すときは、`phase` に止まったフェーズを入れる。
@@ -195,6 +192,13 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 - design では、設計ウォークスルーを行わない。新しい画面名の確認は、design の評価の前に行う。`scale` が `light` のサブでは、test-spec の中で行う。
 - test-spec と dev-plan は、先に両方の `start-phase` を呼んでから文書を書く。`spec.md`・`cases.md`・`dev-plan.md` は、両方のゲートを通した後にコミットする。
 - test-code と test-loop の単位は登録の順に、実装のステップは `waves` の `groups` の順に、グループの中は登録の順に、1つずつ進める。`final` のステップは最後に進める。状態は `running` → `reviewing` → `merged` の順に進める。
+- test-code の手順6では、レビューの単位を作らない。
+  - 全単位を `merged` にした後、`<報告>/test-code-review.md` が無ければ、`test-code-review` で返す。Workflow が、別の担当(test-code のレビュアー)にレビューさせる。
+  - 依頼文に「test-code のレビューの指摘」があれば、全件を `<報告>/test-code-review.md` に書き、各指摘に採否と理由を付ける。指摘が0件なら「所見なし」と書く。
+  - 採った指摘を `<wt>` の上で直してコミットし、Red の確認をし直す。
+  - 最後に、`<報告>/test-code-review.md` の末尾へ `修正: 済み` の行を足す。指摘が0件のときと、採る指摘が0件のときも足す。
+  - 続けるときに `<報告>/test-code-review.md` があれば、手順6の再開の決まりに従う。`steps/test-code-review/report.md` は、`修正: 済み` の行と読み替える。
+  - test-code の評価の `testResults` には、直した後の Red の確認の結果を加える。
 - Red の対象を求める差分の起点は `<親ブランチ>` である。`cd "<wt>" && git diff <親ブランチ>...HEAD -- <cases.md のパス>` で読む。
 - test-loop は、最新の `test-run-<回>.md` の判定が `green` になってから評価する。
 - pr フェーズでは、`gh label create` を呼ばない。
@@ -227,6 +231,18 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 - 所見は1件ずつ `findings` に入れる。`severity` にはスキルの所見の severity を、`title` には一行要約を、`body` にはスキルの所見の項目(観点・対象・抜粋・内容・根拠・提案)をそのまま入れる。
 - 所見を返すときは `result` を `done` にする。所見が無ければ `findings` を空の配列にする。
 - 観点ファイルか差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
+
+## test-code のレビュアー
+
+サブの test-code の差分を、`<手順>/phase-test-code.md` の手順6の観点でレビューする。手順6のほかの手順と、ほかの手順ファイルは読まない。
+
+- `<plugin-root>/skills/scripting-tests/SKILL.md` と、`<手順>/phase-test-code.md` の手順6の観点を読む。
+- 差分は `cd "<wt>" && git diff <state の phases.test-code.startHead>...<ブランチ>` で読む。
+- 単位の報告は、`<state>` の `testCode.units` の `summary` を読む。`cases.md` と `spec.md` は、`<wt>` の中の、差分が触れた仕様のディレクトリのものを読む。
+- `<wt>` を読むだけにする。ファイルを書かず、git と gh で状態を変えない。`codiel-state` は `get` と `config` だけを呼ぶ。
+- 指摘は1件ずつ `findings` に入れる。`title` には一行要約を、`body` には観点・対象(`<パス>:<行>`)・内容・提案を入れる。
+- 指摘を返すときは `result` を `done` にする。指摘が無ければ `findings` を空の配列にする。
+- 差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
 
 ## 修正の担当
 
