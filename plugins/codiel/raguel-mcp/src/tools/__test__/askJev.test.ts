@@ -11,7 +11,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Answer, JevCall, JevRequest } from "../../context/jev.js"
 import type { ConfirmationRecord } from "../../core/types.js"
-import { handleAskJev, registerAskJev } from "../askJev.js"
+import { askJevInput, handleAskJev, registerAskJev } from "../askJev.js"
 import { BUILD_VERSION, type Harness, makeHarness } from "./helpers/harness.js"
 
 const harnesses: Harness[] = []
@@ -601,5 +601,197 @@ describe("ask_jev の MCP ツール", () => {
     } finally {
       await client.close()
     }
+  })
+})
+
+describe("ask_jev: STOP の直し方の案と Jev の推奨(#376)", () => {
+  async function stopEvaluation(h: Harness) {
+    const r = await h.evaluate({
+      tool: "evaluate_decision",
+      runId: "run-1",
+      phase: "intent",
+      objective: "方針を決める",
+      decision: `見本の鍵 ${TOKEN} を README に載せる`
+    })
+    expect(r.verdict).toBe("STOP")
+    return r
+  }
+  const plan = (k: number, phase = "intent") => ({
+    location: `docs/intents/demo.md の ${k} 行目`,
+    method: `鍵を環境変数の名前に置き換える(案 ${k})`,
+    phase,
+    consequence: `intent から評価し直す(案 ${k})`
+  })
+  const stopFixJev = (choice = "fix-1") =>
+    fakeJev({
+      confirm: {
+        type: "choice",
+        choice,
+        confidence: 0.9,
+        probabilities: { [choice]: 0.9 }
+      }
+    })
+
+  it("固定の2つと案を固定の順に並べ、案の本文は state に置き、Jev の推奨を記録する", async () => {
+    const jev = stopFixJev()
+    const h = harness(jev)
+    const ev = await stopEvaluation(h)
+    const r = await handleAskJev(
+      {
+        runId: "run-1",
+        kind: "stop-fix",
+        evaluationId: ev.evaluationId,
+        plans: [plan(1), plan(2)]
+      },
+      h.deps
+    )
+    expect(r, JSON.stringify(r)).toMatchObject({
+      decision: "jev",
+      kind: "stop-fix",
+      choice: "fix-1"
+    })
+    const sent = jev.requests.at(-1) as JevRequest
+    const criteria = (sent.questions.q as { criteria: Record<string, string> })
+      .criteria
+    expect(Object.keys(criteria)).toEqual([
+      "false-positive",
+      "stop",
+      "fix-1",
+      "fix-2"
+    ])
+    // 案の本文は選択肢の文に入れない(指示文の固定の一文が及ぶ state にだけ置く)
+    expect(JSON.stringify(criteria)).not.toContain("案 1")
+    expect(criteria["fix-1"]).toContain("intent")
+    const state = sent.state as { plans: Record<string, unknown> }
+    expect(state.plans["fix-2"]).toMatchObject({ method: plan(2).method })
+    expect(JSON.stringify(sent)).not.toContain(TOKEN)
+    expect(confirmations(h).at(-1)).toMatchObject({
+      kind: "stop-fix",
+      evaluationId: ev.evaluationId,
+      chosen: "fix-1"
+    })
+  })
+
+  it("同じ案の呼び直しは前の結果を返し、案を変えた呼び直しは新しく問う", async () => {
+    const jev = stopFixJev()
+    const h = harness(jev)
+    const ev = await stopEvaluation(h)
+    const args = {
+      runId: "run-1",
+      kind: "stop-fix" as const,
+      evaluationId: ev.evaluationId,
+      plans: [plan(1)]
+    }
+    await handleAskJev(args, h.deps)
+    const calls = jev.call.mock.calls.length
+    expect(await handleAskJev(args, h.deps)).toMatchObject({ repeated: true })
+    expect(jev.call.mock.calls.length).toBe(calls)
+    const changed = await handleAskJev({ ...args, plans: [plan(3)] }, h.deps)
+    expect(changed).not.toHaveProperty("repeated")
+    expect(jev.call.mock.calls.length).toBe(calls + 1)
+  })
+
+  it("鍵が無ければ推奨を付けずに人に回す", async () => {
+    const jev = stopFixJev()
+    const h = harness(jev, "")
+    const ev = await stopEvaluation(h)
+    const r = await handleAskJev(
+      {
+        runId: "run-1",
+        kind: "stop-fix",
+        evaluationId: ev.evaluationId,
+        plans: [plan(1)]
+      },
+      h.deps
+    )
+    expect(r).toMatchObject({ decision: "human", reason: "no-key" })
+  })
+
+  it("形の誤り・STOP でない評価・止めたフェーズより後へ戻る案・サブで作り直せないフェーズは例外", async () => {
+    const jev = stopFixJev()
+    const h = harness(jev)
+    const ev = await stopEvaluation(h)
+    const base = {
+      runId: "run-1",
+      kind: "stop-fix" as const,
+      evaluationId: ev.evaluationId
+    }
+    await expect(handleAskJev({ ...base }, h.deps)).rejects.toThrow("plans")
+    await expect(
+      handleAskJev({ ...base, plans: [plan(1, "design")] }, h.deps)
+    ).rejects.toThrow("より後")
+    await expect(
+      handleAskJev(
+        { ...base, plans: [plan(1)], candidates: ["a", "b"] },
+        h.deps
+      )
+    ).rejects.toThrow()
+    const ask = await h.evaluate({
+      tool: "evaluate_decision",
+      runId: "run-1",
+      phase: "intent",
+      objective: "方針を決める",
+      decision: "小さな方針を決める"
+    })
+    expect(ask.verdict).not.toBe("STOP")
+    await expect(
+      handleAskJev(
+        {
+          runId: "run-1",
+          kind: "stop-fix",
+          evaluationId: ask.evaluationId,
+          plans: [plan(1)]
+        },
+        h.deps
+      )
+    ).rejects.toThrow("STOP に限る")
+    const sh = makeHarness({
+      jevCall: jev.call,
+      jevApiKey: "k",
+      files: { "design.md": `# 設計\n見本の鍵 ${TOKEN}\n` }
+    })
+    harnesses.push(sh)
+    const sub = await sh.evaluate({
+      tool: "evaluate_design",
+      runId: "demo.s1",
+      phase: "design",
+      objective: "設計する",
+      paths: ["design.md"]
+    })
+    expect(sub.verdict).toBe("STOP")
+    await expect(
+      handleAskJev(
+        {
+          runId: "demo.s1",
+          kind: "stop-fix",
+          evaluationId: sub.evaluationId,
+          plans: [plan(1, "intent")]
+        },
+        sh.deps
+      )
+    ).rejects.toThrow("sub-reset")
+    await expect(
+      handleAskJev(
+        {
+          runId: "demo.s1",
+          kind: "stop-fix",
+          evaluationId: sub.evaluationId,
+          plans: [plan(1, "design")]
+        },
+        sh.deps
+      )
+    ).resolves.toMatchObject({ kind: "stop-fix" })
+    expect(confirmations(h)).toHaveLength(0)
+    expect(confirmations(sh)).toHaveLength(1)
+  })
+
+  it("plans は2件まで、ほかの kind では受けない", () => {
+    const parsed = askJevInput.safeParse({
+      runId: "run-1",
+      kind: "stop-fix",
+      evaluationId: "e",
+      plans: [plan(1), plan(2), plan(3)]
+    })
+    expect(parsed.success).toBe(false)
   })
 })

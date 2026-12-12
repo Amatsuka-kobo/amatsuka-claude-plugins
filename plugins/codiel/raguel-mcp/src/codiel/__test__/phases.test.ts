@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 // 2 者比較テスト(設計書 §6.14 の 1 本目)。テスト時だけ codiel の src を相対パスで読む。
 import { GATED, STAGES } from "../../../../src/codiel-state"
+import { REOPEN_PHASES } from "../../context/confirm"
 import { findPhase, GATED_PHASES, priorPhasesOf } from "../phases"
 
 describe("フェーズの表と codiel の STAGES・GATED の一致", () => {
@@ -49,5 +50,13 @@ describe("priorPhasesOf", () => {
   it("ゲートの無いフェーズは表に無く、空配列を返す", () => {
     expect(findPhase("review")).toBeUndefined()
     expect(priorPhasesOf("review")).toEqual([])
+  })
+})
+
+describe("STOP の直し方の案の戻り先と codiel の STAGES の一致(#376)", () => {
+  it("REOPEN_PHASES は STAGES の並びから adjust と finalize を除いたもの", () => {
+    expect(REOPEN_PHASES).toEqual(
+      STAGES.flat().filter((p) => p !== "adjust" && p !== "finalize")
+    )
   })
 })
