@@ -62,7 +62,9 @@ function subForPath(state, mainRoot, abs) {
 function ghPostPhaseProblem(kind, state) {
   const phase = state.phase;
   if (kind === "issue")
-    return phase === "triage" ? null : `Issue \u306E\u4F5C\u6210\u306F triage \u30D5\u30A7\u30FC\u30BA\u3067\u306E\u307F\u5B9F\u884C\u3067\u304D\u307E\u3059(\u73FE\u5728: ${phase})`;
+    return phase === "triage" || state.adjust ? null : `Issue \u306E\u4F5C\u6210\u306F triage \u30D5\u30A7\u30FC\u30BA\u304B adjust \u306E\u9593\u3067\u306E\u307F\u5B9F\u884C\u3067\u304D\u307E\u3059(\u73FE\u5728: ${phase})`;
+  if (state.adjust)
+    return "adjust \u306E\u9593\u306F PR \u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3002adjust \u3067\u5165\u308C\u305F\u30B3\u30DF\u30C3\u30C8\u3092 adjust-end \u306E\u691C\u67FB\u306E\u524D\u306B PR \u3078\u51FA\u3055\u306A\u3044\u305F\u3081\u3067\u3059\u3002adjust-end \u3067 adjust \u3092\u7D42\u3048\u3066\u304B\u3089\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044";
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
   return phase === "pr" && testLoopPassed ? null : `PR \u4F5C\u6210\u306F pr \u30D5\u30A7\u30FC\u30BA\u304B\u3064 test-loop \u5408\u683C\u5F8C\u306E\u307F\u53EF\u80FD\u3067\u3059(\u73FE\u5728: ${phase}, test-loop passed: ${testLoopPassed})`;
 }
@@ -208,6 +210,7 @@ var STAGES = [
   ["review"],
   ["fix-loop"],
   ["triage"],
+  ["adjust"],
   ["finalize"]
 ];
 var PHASES = STAGES.flat();
@@ -220,6 +223,20 @@ function readState(p) {
       evaluationId: null,
       verdict: "SKIPPED",
       note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    };
+  if (st.version === 2 && st.phases && !("adjust" in st.phases))
+    st.phases.adjust = st.mode === "sub" || st.phases.finalize?.status === "passed" ? {
+      status: "passed",
+      attempts: 0,
+      evaluationId: null,
+      verdict: "SKIPPED",
+      note: "adjust \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    } : {
+      status: "pending",
+      attempts: 0,
+      evaluationId: null,
+      verdict: null,
+      note: null
     };
   return st;
 }
@@ -284,6 +301,11 @@ function findActiveRun(root) {
       };
   }
   return best;
+}
+function stoppedAdjustRuns(root) {
+  return allRuns(root).flatMap(
+    (r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead && r.state.branch ? [{ runId: r.state.runId, branch: r.state.branch }] : []
+  );
 }
 function subDir(parent, sub) {
   return path3.join(path3.dirname(parent.statePath), "subs", sub);
@@ -396,6 +418,27 @@ function findGitInvocations(commands) {
 }
 function pushArgs(inv) {
   return inv.tokens.slice(inv.subIdx + 1);
+}
+function ghPrCreateTokens(cmd) {
+  const out = [];
+  for (const words of parseCommands(cmd) ?? splitLoosely(cmd)) {
+    const start = words.findIndex((w) => w === "gh" || w.endsWith("/gh"));
+    if (start === -1) continue;
+    const tokens = expandShortFlags(
+      words.slice(start),
+      GH_POST_COMMANDS["pr create"]
+    );
+    const skip = (from) => {
+      let idx = from;
+      while (idx < tokens.length && tokens[idx].startsWith("-"))
+        idx += GH_VALUE_OPTS.includes(tokens[idx]) ? 2 : 1;
+      return idx;
+    };
+    const objIdx = skip(1);
+    if (tokens[objIdx] === "pr" && ["create", "new"].includes(tokens[skip(objIdx + 1)]))
+      out.push(tokens);
+  }
+  return out;
 }
 var FORCE_TOKENS = [
   "--force",
@@ -1319,9 +1362,14 @@ try {
       ["issue create", "issue"],
       ["pr create", "pr"]
     ]) {
-      const problem = invokes(command) && ghPostPhaseProblem(kind, st);
+      const problem = invokes(command) && ghPostPhaseProblem(kind, { ...st, adjust: run.state.adjust });
       if (problem) emit("deny", problem);
     }
+    if (run.state.adjust && (isGitPush || strictPush))
+      emit(
+        "deny",
+        "adjust \u306E\u9593\u306F push \u3067\u304D\u307E\u305B\u3093\u3002adjust \u3067\u5165\u308C\u305F\u30B3\u30DF\u30C3\u30C8\u3092 adjust-end \u306E\u691C\u67FB\u306E\u524D\u306B PR \u3078\u51FA\u3055\u306A\u3044\u305F\u3081\u3067\u3059\u3002adjust-end \u3067 adjust \u3092\u7D42\u3048\u3066\u304B\u3089 push \u3057\u3066\u304F\u3060\u3055\u3044"
+      );
     if (guarded && strict) {
       if (strictActions.some(
         (a) => ["pr", "issue"].includes(a.object) && a.action === "new"
@@ -1383,6 +1431,14 @@ try {
       (inv) => inv.command === "pr create" && !hasCodielLabel(inv)
     ))
       emit("deny", "run \u4E2D\u306E PR \u306B\u306F `--label codiel` \u3092\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044");
+  }
+  if (isGitPush || ghPrCreateTokens(cmd).length > 0) {
+    const stopped = stoppedAdjustRuns(root);
+    if (stopped.length > 0)
+      emit(
+        "deny",
+        `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run(${stopped.map((r) => r.runId).join(", ")})\u304C\u3042\u308B\u306E\u3067\u3001push \u3068 PR \u306E\u4F5C\u6210\u306F\u62D2\u307F\u307E\u3059\u3002codiel-state reopen --slug <slug> --to adjust \u3067 adjust \u306B\u623B\u308B\u304B\u3001adjust \u4EE5\u5916\u3078\u623B\u3059 codiel-state reopen --slug <slug> --to <\u30D5\u30A7\u30FC\u30BA>(adjustBaseHead \u304C\u6D88\u3048\u308B)\u3067\u518D\u958B\u3057\u3066\u304B\u3089\u884C\u3063\u3066\u304F\u3060\u3055\u3044`
+      );
   }
   pass();
 } catch (e) {

@@ -43,6 +43,7 @@ var STAGES = [
   ["review"],
   ["fix-loop"],
   ["triage"],
+  ["adjust"],
   ["finalize"]
 ];
 var PHASES = STAGES.flat();
@@ -55,6 +56,20 @@ function readState(p) {
       evaluationId: null,
       verdict: "SKIPPED",
       note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    };
+  if (st.version === 2 && st.phases && !("adjust" in st.phases))
+    st.phases.adjust = st.mode === "sub" || st.phases.finalize?.status === "passed" ? {
+      status: "passed",
+      attempts: 0,
+      evaluationId: null,
+      verdict: "SKIPPED",
+      note: "adjust \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    } : {
+      status: "pending",
+      attempts: 0,
+      evaluationId: null,
+      verdict: null,
+      note: null
     };
   return st;
 }
@@ -138,6 +153,8 @@ try {
           reason = `${header}` + stopHint + `intent-only \u306E run(branch \u304C null)\u306A\u306E\u3067\u3001codiel-state close --slug ${runId} --reason intent-only \u3067 run \u3092\u7D42\u3048\u308B\u3053\u3068\u3002`;
         } else if (phase === "finalize") {
           reason = `${header}` + stopHint + `finalize \u306F\u5B8C\u4E86\u6E08\u307F\u3060\u304C run \u304C active \u306E\u307E\u307E\u6B8B\u3063\u3066\u3044\u308B\u3002codiel-state finalize --slug ${runId} \u3092\u5B9F\u884C\u3057\u76F4\u3057\u3066 awaiting_outcome \u306B\u3057\u3066\u304B\u3089\u505C\u6B62\u3059\u308B\u3053\u3068\u3002`;
+        } else if (phase === "triage") {
+          reason = `${header}` + stopHint + `triage \u306F\u5B8C\u4E86\u6E08\u307F\u3067\u3059\u3002codiel-state adjust-start --slug ${runId} \u3067 adjust \u306B\u5165\u308A\u3001\u4EBA\u3068\u4F1A\u8A71\u3057\u3066\u304B\u3089\u505C\u6B62\u3059\u308B\u3053\u3068(start-phase \u306F\u4F7F\u3048\u306A\u3044)\u3002`;
         } else {
           const stage = STAGES.find((s) => s.includes(phase)) ?? [];
           const inProgressSibling = stage.find(
@@ -147,7 +164,7 @@ try {
           (inProgressSibling ? `\u540C\u3058\u30B9\u30C6\u30FC\u30B8\u306E ${inProgressSibling} \u304C in_progress \u306E\u307E\u307E\u6B8B\u3063\u3066\u3044\u308B\u306A\u3089\u3001\u6B21\u306E\u30D5\u30A7\u30FC\u30BA\u3078\u9032\u3080\u524D\u306B codiel-state mark-ask ${inProgressSibling} --slug ${runId} --kind confirm \u3067\u78BA\u8A8D\u3059\u308B\u3053\u3068\u3002` : "");
         }
       } else if (run.state.phases[phase].status === "pending") {
-        reason = `${header}` + stopHint + `phase \u306E ${phase} \u306F pending \u306A\u306E\u3067\u3001codiel-state start-phase ${phase} --slug ${runId} \u3067\u958B\u59CB\u3057\u3066\u304B\u3089\u9032\u3081\u308B\u3053\u3068\u3002`;
+        reason = `${header}` + stopHint + (phase === "adjust" ? `phase \u306E adjust \u306F pending \u306A\u306E\u3067\u3001codiel-state adjust-start --slug ${runId} \u3067\u5165\u308B\u3053\u3068(start-phase \u306F\u4F7F\u3048\u306A\u3044)\u3002` : phase === "finalize" ? `phase \u306E finalize \u306F pending \u306A\u306E\u3067\u3001codiel-state mark-ask finalize --slug ${runId} --kind confirm \u3067\u78BA\u8A8D\u3057\u3066\u304B\u3089\u9032\u3081\u308B\u3053\u3068(start-phase \u306F\u4F7F\u308F\u306A\u3044)\u3002` : `phase \u306E ${phase} \u306F pending \u306A\u306E\u3067\u3001codiel-state start-phase ${phase} --slug ${runId} \u3067\u958B\u59CB\u3057\u3066\u304B\u3089\u9032\u3081\u308B\u3053\u3068\u3002`);
       } else {
         reason = `${header}` + stopHint + `\u4EBA\u306B\u78BA\u8A8D\u3057\u3066\u6B62\u307E\u308B\u3068\u304D\u306F codiel-state mark-ask ${phase} --slug ${runId} --kind confirm \u3067 awaiting_human \u306B\u3057\u3066\u304B\u3089\u505C\u6B62\u3059\u308B\u3053\u3068\u3002\u59D4\u8B72\u306E\u5B8C\u4E86\u3092\u5F85\u3064\u306A\u3089\u3001codiel-state wait-add \u3067\u5F85\u3061\u3092\u8A18\u9332\u3057\u3066\u304B\u3089\u505C\u6B62\u3059\u308B\u3053\u3068\u3002`;
       }

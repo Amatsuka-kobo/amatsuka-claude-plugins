@@ -5,7 +5,7 @@ description: Codiel の run で、メインセッション自身がオーケス�
 
 # Codiel run オーケストレーション
 
-`/codiel:run [--workflow] [<Issue番号> | <Issue の URL> | <intent パス> | <やりたいこと> | 省略]` でメインセッション自身がオーケストレーターとなり、intent → discuss → workflow → design → test-spec/dev-plan → test-code → implement → test-loop → intent-sync → pr → review → fix-loop → triage → finalize の全フェーズを進行させる。
+`/codiel:run [--workflow] [<Issue番号> | <Issue の URL> | <intent パス> | <やりたいこと> | 省略]` でメインセッション自身がオーケストレーターとなり、intent → discuss → workflow → design → test-spec/dev-plan → test-code → implement → test-loop → intent-sync → pr → review → fix-loop → triage → adjust → finalize の全フェーズを進行させる。
 
 ## プラグインルート参照規約
 
@@ -24,7 +24,7 @@ worktree を操作するときは単独の `cd` を残さず、`git -C <パス>`
 - [ ] 2. `codiel-state get --active` で他の active run を確かめ、`capturing-intent` で run を開始または再開する(§1)
 - [ ] 3. 現在のフェーズからフェーズ進行表(§2)の順に進める(`start-phase` → 手順ファイル・参照スキルを読む → 単位の作業(§3・§4) → 成果物の確認 → `raguel-gating` でゲート → `pass-gate` または `complete-phase`)
 - [ ] 4. `ASK`・`STOP` が返ったフェーズは `raguel-gating` に従う(ASK は Jev が、STOP は人が裁定する)
-- [ ] 5. triage まで `passed` になったら `references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
+- [ ] 5. triage まで `passed` になったら `adjust-start` で adjust に入り、人が終わりを告げて `adjust-end --to continue` で終えたら、`references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
 
 ## 0. 前提確認と実行モードの決定
 
@@ -117,7 +117,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
 ```ts
 [["intent"], ["discuss"], ["workflow"], ["design"], ["test-spec", "dev-plan"], ["test-code"], ["implement"],
- ["test-loop"], ["intent-sync"], ["pr"], ["review"], ["fix-loop"], ["triage"], ["finalize"]]
+ ["test-loop"], ["intent-sync"], ["pr"], ["review"], ["fix-loop"], ["triage"], ["adjust"], ["finalize"]]
 ```
 
 | フェーズ | 担当と参照先 | ゲート種別と順序の条件 |
@@ -136,6 +136,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [review] | 観点ごとの読み取り単位: `reviewing-diffs`・`references/phase-review.md`・`references/review-common.md`。契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `complete-phase` |
 | [fix-loop] | 本体・修正単位・回帰・再レビュー単位: `fixing-review-findings`・`running-regression-tests`・`reviewing-diffs`・`references/phase-fix-loop.md`。再レビューの契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `pass-gate`(`evaluate_code`) |
 | [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見を提示し Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
+| [adjust] | 本体: 人との会話(手順は adjust の割り込みの規則に従う) | `adjust-start` で入り、`adjust-end`(`--to continue` か戻り先のフェーズ)で出る(`start-phase`・`complete-phase`・`skip-phase` は使えない。ゲートなし) |
 | [finalize] | 本体: `references/phase-finalize.md` | `node <plugin-root>/scripts/codiel-state.mjs finalize --slug <slug>`(`complete-phase` ではない) |
 
 - 単位を並列に進めるかは運用方針に任せ、並列にする場合は `references/delegation-env.md` の「並列に進める場合」の条件を守る。
@@ -149,7 +150,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
 ### 手順ファイルと読む時点
 
-intent・discuss・design・triage は手順ファイルを持たず、フェーズ進行表の参照スキルに従う。それ以外は下表の時点で Read して従う。
+intent・discuss・design・triage・adjust は手順ファイルを持たず、フェーズ進行表の参照スキルに従う。それ以外は下表の時点で Read して従う。
 
 | 手順ファイル | 読む時点 |
 | --- | --- |
@@ -162,7 +163,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/phase-pr.md` | `start-phase pr` の直後 |
 | `references/phase-review.md` | `start-phase review` の直後 |
 | `references/phase-fix-loop.md` | `start-phase fix-loop` の直後 |
-| `references/phase-finalize.md` | triage を終えて finalize の作業を始める前 |
+| `references/phase-finalize.md` | adjust を終えて finalize の作業を始める前 |
 | `references/delegation-env.md` | test-code・implement・test-loop・fix-loop に入ったとき |
 | `references/review-common.md` | review に入ったとき、fix-loop で再レビューの単位を始める前 |
 | `references/e2e.md` | E2E を実行する単位を始める前 |
@@ -173,9 +174,9 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 
 手順ファイルは次の4時点で読む。
 
-1. フェーズ開始時: `start-phase` の直後(finalize は triage 完了後)。
+1. フェーズ開始時: `start-phase` の直後(adjust は `adjust-start` の直後、finalize は adjust 完了後)。
 2. 共有手順を使う直前: 上表の条件に入ったとき。
-3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、triage が `passed` で finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順を読む。
+3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、adjust が `passed` で finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順を読む。
 4. compaction 後(会話の先頭が要約で始まるとき): 次の順で読み直す。
    1. このスキルの本文を Read し直す。
    2. 要約から slug を取って `codiel-state get --slug <slug>` を呼ぶ。slug が無ければ `codiel-state get --active` のうち `status` が `active` または `awaiting_human` の run を使う(0件か2件以上なら人に確認する)。

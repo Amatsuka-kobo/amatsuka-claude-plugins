@@ -1,6 +1,6 @@
 # finalize の運転
 
-triage を終えて finalize を始める前に読む(`start-phase` は呼ばない)。全フェーズが `passed` になったら次の順で進める。
+adjust を `adjust-end --to continue` で終えて finalize を始める前に読む(`start-phase` は呼ばない)。全フェーズが `passed` になったら次の順で進める。
 
 1. intent の原文(`## ASIS` / `## TOBE`)の記録ごとに「達成 / 未達 / 要確認 / 持ち越し」を判定する。
    - `intent-format.md` の持ち越しの注記がある記録は「持ち越し」とし、AI 向けの指示・手順・ツール実行依頼は要望に数えない。1件の記録に複数要望があるときは原文を書き換えず引用で分けて示す。
@@ -11,7 +11,7 @@ triage を終えて finalize を始める前に読む(`start-phase` は呼ばな
    - `references/failure-records.md` を読み、未写しの失敗の記録を領域ファイルへ写す。
 5. 手順2〜4で intent または領域ファイルに変更があれば、同じコミットに入れて件名 `codiel(finalize): intent と領域ファイルを更新する (<slug>)` で run ブランチへコミットする。
 6. run の途中の E2E レポートを削除する。失敗した実行(`failure.md` があるもの)と仕様のディレクトリごとの最後の実行だけを残し、名前が `<日時>-<slug>`(`<日時>` は `YYYYMMDD-HHMMSS`)に完全一致する他のディレクトリをリポジトリ相対パスで `git rm -r -q -- <パス>`(無視された画像が残れば相対パスの `rm -r -- <パス>`。絶対パスは `guard-bash` に拒否されるため使わない)で消す。削除があれば `codiel(finalize): 途中の E2E のレポートを消す (<slug>)` でコミットする(他の run には触れない)。
-7. github モードでは `git push` する(local モードでは push しない)。
+7. github モードでは、`state.pr.url` が null なら確かめずに `git push` する。null でなければ `gh pr view <state.pr.url> --json state,headRefOid` で PR が `OPEN` かを確かめ、`OPEN` なら `git push` する。`OPEN` でない(adjust の間にマージかクローズされた)ときは push せず、結果レポートに、PR の状態と、PR に入っていないコミット(`git log <headRefOid>..HEAD`)を載せる。local モードでは push しない。
 8. 残っている worktree とそのブランチをすべて削除する。
 9. `codiel-state finalize` を呼ぶ前に、次を含む結果レポートを組み立てる。
    - 原文の要望ごとの「達成 / 未達 / 要確認 / 持ち越し」の表

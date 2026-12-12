@@ -3,6 +3,7 @@ import { expect, test } from "vitest"
 import {
   fullRun,
   init,
+  passAdjust,
   passThrough,
   recordEvaluation,
   run,
@@ -16,6 +17,7 @@ test("finalize は全フェーズ passed 後のみ成功し awaiting_outcome に
   init(root)
   expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(1)
   passThrough(root, "demo", UNTIL_FINALIZE)
+  passAdjust(root, "demo")
   const r = run(root, ["finalize", "--slug", "demo"])
   expect(r.code).toBe(0)
   expect(r.out.state.status).toBe("awaiting_outcome")
@@ -145,6 +147,7 @@ test("finalize で mark-ask → resume した後に codiel-state finalize が成
   const root = tmpProject()
   init(root)
   passThrough(root, "demo", UNTIL_FINALIZE)
+  passAdjust(root, "demo")
   const asked = run(root, [
     "mark-ask",
     "finalize",

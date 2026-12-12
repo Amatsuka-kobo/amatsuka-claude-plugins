@@ -339,8 +339,19 @@ export function passThrough(
   }
 }
 
+// triage の後の adjust に入り、何も変えずに finalize へ進める
+export function passAdjust(root: string, slug: string): void {
+  // adjust-end は今のブランチを run のブランチと照らす
+  if (git(root, "branch", "--show-current") !== `codiel/${slug}`)
+    git(root, "switch", "-q", "-C", `codiel/${slug}`)
+  expect(run(root, ["adjust-start", "--slug", slug]).code).toBe(0)
+  const r = run(root, ["adjust-end", "--slug", slug, "--to", "continue"])
+  expect(r.code, r.err).toBe(0)
+}
+
 export function fullRun(root: string, slug: string): void {
   passThrough(root, slug, UNTIL_FINALIZE)
+  passAdjust(root, slug)
   expect(run(root, ["finalize", "--slug", slug]).code).toBe(0)
 }
 

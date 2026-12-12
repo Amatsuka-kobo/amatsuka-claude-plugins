@@ -143,6 +143,7 @@ test("sub-add は進みの表に登録し、サブの state を作る", () => {
     "workflow",
     "intent-sync",
     "triage",
+    "adjust",
     "finalize"
   ])
     expect(st.phases[ph], ph).toMatchObject({
@@ -995,7 +996,7 @@ test("sub-reset は、from より前の passed を写し、from 以降を pendin
     })
   for (const ph of ["implement", "test-loop", "pr", "review", "fix-loop"])
     expect(st.phases[ph].status, ph).toBe("pending")
-  for (const ph of ["intent-sync", "triage", "finalize"])
+  for (const ph of ["intent-sync", "triage", "adjust", "finalize"])
     expect(st.phases[ph], ph).toMatchObject({
       status: "passed",
       verdict: "SKIPPED"

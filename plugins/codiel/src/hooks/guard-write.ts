@@ -58,7 +58,9 @@ const INTENT_DOC_PHASES = new Set<string | null>([
   null,
   "intent",
   "intent-sync",
-  "triage"
+  "triage",
+  // adjust の後の finalize も、triage の作業中と同じ intent 文書の書き込みを受ける
+  "finalize"
 ])
 const INTENT_DOMAIN_RE = /^docs\/intents\/domains\/.+/i
 // 持続層の設計資料。書くのは intent-sync だけで、finalize の例外は付けない
@@ -496,7 +498,7 @@ try {
     if (phase === "intent-sync") pass()
     // finalize の作業中(triage が passed で、finalize がまだ status を awaiting_outcome にしていない間)は、
     // 最後の intent-sync より後に出た失敗の記録を持続層へ写す。finalize は start-phase を呼ばないので、
-    // この間の phase は triage のままである。
+    // この間の phase は adjust-end が書いた finalize のままである(adjust の前の run は triage のままだった)。
     if (st.phases.triage?.status === "passed" && !sub) pass()
     emit(
       "ask",

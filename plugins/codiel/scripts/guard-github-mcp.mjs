@@ -31,7 +31,9 @@ function pass() {
 function ghPostPhaseProblem(kind, state) {
   const phase = state.phase;
   if (kind === "issue")
-    return phase === "triage" ? null : `Issue \u306E\u4F5C\u6210\u306F triage \u30D5\u30A7\u30FC\u30BA\u3067\u306E\u307F\u5B9F\u884C\u3067\u304D\u307E\u3059(\u73FE\u5728: ${phase})`;
+    return phase === "triage" || state.adjust ? null : `Issue \u306E\u4F5C\u6210\u306F triage \u30D5\u30A7\u30FC\u30BA\u304B adjust \u306E\u9593\u3067\u306E\u307F\u5B9F\u884C\u3067\u304D\u307E\u3059(\u73FE\u5728: ${phase})`;
+  if (state.adjust)
+    return "adjust \u306E\u9593\u306F PR \u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3002adjust \u3067\u5165\u308C\u305F\u30B3\u30DF\u30C3\u30C8\u3092 adjust-end \u306E\u691C\u67FB\u306E\u524D\u306B PR \u3078\u51FA\u3055\u306A\u3044\u305F\u3081\u3067\u3059\u3002adjust-end \u3067 adjust \u3092\u7D42\u3048\u3066\u304B\u3089\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044";
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
   return phase === "pr" && testLoopPassed ? null : `PR \u4F5C\u6210\u306F pr \u30D5\u30A7\u30FC\u30BA\u304B\u3064 test-loop \u5408\u683C\u5F8C\u306E\u307F\u53EF\u80FD\u3067\u3059(\u73FE\u5728: ${phase}, test-loop passed: ${testLoopPassed})`;
 }
@@ -66,6 +68,7 @@ var STAGES = [
   ["review"],
   ["fix-loop"],
   ["triage"],
+  ["adjust"],
   ["finalize"]
 ];
 var PHASES = STAGES.flat();
@@ -78,6 +81,20 @@ function readState(p) {
       evaluationId: null,
       verdict: "SKIPPED",
       note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    };
+  if (st.version === 2 && st.phases && !("adjust" in st.phases))
+    st.phases.adjust = st.mode === "sub" || st.phases.finalize?.status === "passed" ? {
+      status: "passed",
+      attempts: 0,
+      evaluationId: null,
+      verdict: "SKIPPED",
+      note: "adjust \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    } : {
+      status: "pending",
+      attempts: 0,
+      evaluationId: null,
+      verdict: null,
+      note: null
     };
   return st;
 }
@@ -143,14 +160,30 @@ function findActiveRun(root) {
   }
   return best;
 }
+function stoppedAdjustRuns(root) {
+  return allRuns(root).flatMap(
+    (r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead && r.state.branch ? [{ runId: r.state.runId, branch: r.state.branch }] : []
+  );
+}
 
 // src/hooks/guard-github-mcp.ts
 var MARKER = "<!-- codiel:generated -->";
 var TARGET_TOOL_RE = /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(issue_write|create_issue|update_issue|update_issue_body|add_issue_comment|update_issue_comment|create_pull_request|update_pull_request|update_pull_request_body|create_pull_request_review|pull_request_review_write|submit_pending_pull_request_review|add_comment_to_pending_review|add_pull_request_review_comment|add_reply_to_pull_request_comment)$/;
+var PR_CREATE_TOOL_RE = /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__create_pull_request$/;
 try {
   const input = await readStdin();
+  if (PR_CREATE_TOOL_RE.test(input.tool_name ?? "")) {
+    const cwd2 = input.cwd ?? process.cwd();
+    const stopped = stoppedAdjustRuns(findMainRoot(cwd2));
+    if (stopped.length > 0)
+      emit(
+        "deny",
+        `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run(${stopped.map((r) => r.runId).join(", ")})\u304C\u3042\u308B\u306E\u3067\u3001PR \u306E\u4F5C\u6210\u306F\u62D2\u307F\u307E\u3059\u3002codiel-state reopen --slug <slug> --to adjust \u3067 adjust \u306B\u623B\u308B\u304B\u3001adjust \u4EE5\u5916\u3078\u623B\u3059 codiel-state reopen --slug <slug> --to <\u30D5\u30A7\u30FC\u30BA>(adjustBaseHead \u304C\u6D88\u3048\u308B)\u3067\u518D\u958B\u3057\u3066\u304B\u3089\u884C\u3063\u3066\u304F\u3060\u3055\u3044`
+      );
+  }
   if (!TARGET_TOOL_RE.test(input.tool_name ?? "")) pass();
-  const run = findActiveRun(findMainRoot(input.cwd ?? process.cwd()));
+  const cwd = input.cwd ?? process.cwd();
+  const run = findActiveRun(findMainRoot(cwd));
   if (!run) pass();
   const tool = (input.tool_name ?? "").replace(/^.*__/, "");
   const kind = tool === "create_pull_request" ? "pr" : tool === "create_issue" || tool === "issue_write" && input.tool_input?.method === "create" ? "issue" : null;

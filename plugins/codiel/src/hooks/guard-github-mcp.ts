@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { findActiveRun } from "../codiel-state.js"
+import { findActiveRun, stoppedAdjustRuns } from "../codiel-state.js"
 import {
   emit,
   findMainRoot,
@@ -22,12 +22,28 @@ const MARKER = "<!-- codiel:generated -->"
 const TARGET_TOOL_RE =
   /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(issue_write|create_issue|update_issue|update_issue_body|add_issue_comment|update_issue_comment|create_pull_request|update_pull_request|update_pull_request_body|create_pull_request_review|pull_request_review_write|submit_pending_pull_request_review|add_comment_to_pending_review|add_pull_request_review_comment|add_reply_to_pull_request_comment)$/
 
+// adjust の途中で止めた run のブランチを照らす PR の作成。push_files・create_or_update_file・
+// delete_file は hooks.json の matcher に入っていないので、ここでは扱わない(#435)
+const PR_CREATE_TOOL_RE =
+  /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__create_pull_request$/
+
 try {
   const input = await readStdin()
+  // adjust の途中で止めた run が1つでもあれば、reopen で戻るまで、head を問わず PR を作らせない
+  if (PR_CREATE_TOOL_RE.test(input.tool_name ?? "")) {
+    const cwd = input.cwd ?? process.cwd()
+    const stopped = stoppedAdjustRuns(findMainRoot(cwd))
+    if (stopped.length > 0)
+      emit(
+        "deny",
+        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、PR の作成は拒みます。codiel-state reopen --slug <slug> --to adjust で adjust に戻るか、adjust 以外へ戻す codiel-state reopen --slug <slug> --to <フェーズ>(adjustBaseHead が消える)で再開してから行ってください`
+      )
+  }
   if (!TARGET_TOOL_RE.test(input.tool_name ?? "")) pass()
 
   // run はメインの作業ツリーで探す。cwd が worktree の中でも同じ run に届く(設計書 §6.8 の (a))
-  const run = findActiveRun(findMainRoot(input.cwd ?? process.cwd()))
+  const cwd = input.cwd ?? process.cwd()
+  const run = findActiveRun(findMainRoot(cwd))
   // findActiveRun は active / awaiting_human の run しか返さない。
   // guard-bash と同じく、人間の判断待ち中も投稿を防ぐため status では分岐しない。
   if (!run) pass()

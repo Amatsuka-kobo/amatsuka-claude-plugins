@@ -445,6 +445,72 @@ export function gitDirtyPaths(dir: string): string[] | null {
   }
 }
 
+// コミットしていない変更(追跡するファイルの変更と、無視されていない未追跡のファイル)の指紋。
+// 変更ごとの状態・パス・中身(作業ツリーのファイルと、index に載せた内容)をハッシュにする。
+// skip は、git のルートからの相対パスと、dir からの相対パス(dir の外なら null)を受け、真なら数えない。
+// git が失敗したら null
+export function gitTreeFingerprint(
+  dir: string,
+  skip: (relTop: string, relDir: string | null) => boolean
+): string | null {
+  try {
+    const git = (args: string[]): string =>
+      execFileSync("git", ["-C", dir, ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"]
+      })
+    // porcelain のパスは git のルートからの相対である。.codiel が git のルートより下にある構成でも読める
+    const top = git(["rev-parse", "--show-toplevel"]).trim()
+    // 名前の変更は --no-renames で削除と追加に分ける。移動先が数えない置き場でも、
+    // 移動元の削除を数えるためである
+    const out = git([
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=all",
+      "--no-renames"
+    ])
+    const hash = createHash("sha256")
+    for (const entry of out.split("\0")) {
+      if (entry.length < 4) continue
+      const rel = entry.slice(3)
+      const abs = path.join(top, rel)
+      const fromDir = path.relative(
+        realpathOrResolve(dir),
+        path.join(realpathOrResolve(top), rel)
+      )
+      const relDir =
+        fromDir === ".." || fromDir.startsWith(`..${path.sep}`)
+          ? null
+          : fromDir.split(path.sep).join("/")
+      if (skip(rel, relDir)) continue
+      const xy = entry.slice(0, 2)
+      hash.update(`${xy} ${rel}\0`)
+      try {
+        const stat = fs.lstatSync(abs)
+        hash.update(
+          stat.isSymbolicLink()
+            ? `link:${fs.readlinkSync(abs)}`
+            : stat.isFile()
+              ? createHash("sha256").update(fs.readFileSync(abs)).digest("hex")
+              : "other"
+        )
+      } catch {
+        hash.update("absent")
+      }
+      // index に載せた内容。MM の状態で index だけを差し替えても指紋が変わるようにする
+      if (xy[0] !== " " && xy[0] !== "?")
+        hash.update(
+          `\0index:${execFileSync("git", ["-C", top, "ls-files", "-s", "-z", "--", rel], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })}`
+        )
+      hash.update("\0")
+    }
+    return hash.digest("hex")
+  } catch {
+    return null
+  }
+}
+
 // base..HEAD で変わったファイルの repoRoot 相対のパス。名前の変更は --no-renames で削除と追加に
 // 分け、移動元と移動先の両方を返す。git が失敗したら null
 export function changedPathsSince(dir: string, base: string): string[] | null {

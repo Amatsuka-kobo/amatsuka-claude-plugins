@@ -339,6 +339,52 @@ function gitDirtyPaths(dir) {
     return null;
   }
 }
+function gitTreeFingerprint(dir, skip) {
+  try {
+    const git = (args) => execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    });
+    const top = git(["rev-parse", "--show-toplevel"]).trim();
+    const out = git([
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=all",
+      "--no-renames"
+    ]);
+    const hash = createHash("sha256");
+    for (const entry of out.split("\0")) {
+      if (entry.length < 4) continue;
+      const rel = entry.slice(3);
+      const abs = path2.join(top, rel);
+      const fromDir = path2.relative(
+        realpathOrResolve(dir),
+        path2.join(realpathOrResolve(top), rel)
+      );
+      const relDir = fromDir === ".." || fromDir.startsWith(`..${path2.sep}`) ? null : fromDir.split(path2.sep).join("/");
+      if (skip(rel, relDir)) continue;
+      const xy = entry.slice(0, 2);
+      hash.update(`${xy} ${rel}\0`);
+      try {
+        const stat = fs2.lstatSync(abs);
+        hash.update(
+          stat.isSymbolicLink() ? `link:${fs2.readlinkSync(abs)}` : stat.isFile() ? createHash("sha256").update(fs2.readFileSync(abs)).digest("hex") : "other"
+        );
+      } catch {
+        hash.update("absent");
+      }
+      if (xy[0] !== " " && xy[0] !== "?")
+        hash.update(
+          `\0index:${execFileSync("git", ["-C", top, "ls-files", "-s", "-z", "--", rel], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })}`
+        );
+      hash.update("\0");
+    }
+    return hash.digest("hex");
+  } catch {
+    return null;
+  }
+}
 function changedPathsSince(dir, base) {
   try {
     return execFileSync(
@@ -485,6 +531,7 @@ var STAGES = [
   ["review"],
   ["fix-loop"],
   ["triage"],
+  ["adjust"],
   ["finalize"]
 ];
 var PHASES = STAGES.flat();
@@ -506,7 +553,15 @@ var MODE_SKIPPED = {
   standard: ["workflow"],
   workflow: ["design", "test-spec", "dev-plan", "test-code", "implement"],
   // サブの state は、親 run が受け持つフェーズを持たない
-  sub: ["intent", "discuss", "workflow", "intent-sync", "triage", "finalize"]
+  sub: [
+    "intent",
+    "discuss",
+    "workflow",
+    "intent-sync",
+    "triage",
+    "adjust",
+    "finalize"
+  ]
 };
 var modeOf = (st) => st.mode ?? "standard";
 var isModeSkipped = (st, name) => (
@@ -613,6 +668,20 @@ function readState(p) {
       evaluationId: null,
       verdict: "SKIPPED",
       note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    };
+  if (st.version === 2 && st.phases && !("adjust" in st.phases))
+    st.phases.adjust = st.mode === "sub" || st.phases.finalize?.status === "passed" ? {
+      status: "passed",
+      attempts: 0,
+      evaluationId: null,
+      verdict: "SKIPPED",
+      note: "adjust \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    } : {
+      status: "pending",
+      attempts: 0,
+      evaluationId: null,
+      verdict: null,
+      note: null
     };
   return st;
 }
@@ -1091,6 +1160,8 @@ function resolveSub(root, flags, cmd) {
     fail(
       `\u89AA\u306E run \u304C\u7D42\u7AEF\u72B6\u614B\u3067\u3059(${parent.state.status})\u3002\u30B5\u30D6 intent \u306E state \u306F\u9032\u3081\u3089\u308C\u307E\u305B\u3093`
     );
+  const adjusting = adjustProblem(parent.state, cmd);
+  if (adjusting) fail(adjusting);
   if (!readOnly && entry.merged)
     fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u3067\u3059`);
   if (!readOnly && entry.dropped)
@@ -1303,6 +1374,73 @@ var CODIEL_LOCAL_DIRS = [
   ".codiel/reports/",
   ".codiel/worktrees/"
 ];
+var ADJUST_ALLOWED = /* @__PURE__ */ new Set([
+  "get",
+  "subs",
+  "sub-reset",
+  "sub-drop",
+  "sub-update",
+  "stop",
+  "adjust-end",
+  "clear-domain",
+  "wait-clear",
+  "set-integration",
+  // clear-test-edit は、テストの保護を外したまま残さないための解除で、clear-domain と同じく状態を問わず通す
+  "clear-test-edit"
+]);
+function adjustProblem(st, cmd) {
+  return st.adjust && !ADJUST_ALLOWED.has(cmd) ? `adjust \u306E\u9593\u306F ${cmd} \u3092\u4F7F\u3048\u307E\u305B\u3093\u3002codiel-state adjust-end --slug ${st.runId} --to <\u30D5\u30A7\u30FC\u30BA|continue> \u3067 adjust \u3092\u7D42\u3048\u3066\u304B\u3089\u547C\u3093\u3067\u304F\u3060\u3055\u3044` : null;
+}
+function intentDocsOf(st) {
+  return /* @__PURE__ */ new Set([st.intent, ...(st.subs ?? []).map((e) => e.intent)]);
+}
+function adjustSkips(st) {
+  const docs = intentDocsOf(st);
+  return (relTop, relDir) => docs.has(relTop) || relDir !== null && CODIEL_LOCAL_DIRS.some((d) => relDir.startsWith(d));
+}
+function beginAdjust(root, st, startHead) {
+  const stage = st.phases.triage?.status === "passed" && st.phases.adjust?.status === "pending";
+  const from = stage ? "adjust" : st.phase ?? "intent";
+  const head = gitHead(root);
+  if (!head)
+    fail("adjust \u306E\u8D77\u70B9\u306E HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F)");
+  const tree = gitTreeFingerprint(root, adjustSkips(st));
+  if (tree === null) fail("\u4F5C\u696D\u30C4\u30EA\u30FC\u306E\u72B6\u614B\u3092\u8AAD\u3081\u307E\u305B\u3093(git status \u304C\u5931\u6557\u3057\u305F)");
+  st.adjust = {
+    from,
+    fromRunStatus: st.status === "awaiting_human" ? "awaiting_human" : "active",
+    fromPhaseStatus: st.phases[from]?.status ?? "pending",
+    startHead: startHead ?? head,
+    startTree: tree,
+    at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  if (stage) {
+    st.phases.adjust.status = "in_progress";
+    st.phase = "adjust";
+  }
+  st.status = "awaiting_human";
+}
+function adjustContinueProblem(root, st, adjust) {
+  const head = gitHead(root);
+  if (!head) return "HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F)";
+  if (!isAncestor(root, adjust.startHead, head))
+    return `\u8D77\u70B9\u306E HEAD(${adjust.startHead})\u304C\u3001\u4ECA\u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`;
+  const changed = changedPathsSince(root, adjust.startHead);
+  if (!changed)
+    return `\u8D77\u70B9\u306E\u5F8C\u306E\u5909\u66F4\u3092\u8AAD\u3081\u307E\u305B\u3093(git diff ${adjust.startHead} HEAD \u304C\u5931\u6557\u3057\u305F)`;
+  const docs = intentDocsOf(st);
+  const extra = changed.filter((p) => !docs.has(p));
+  if (extra.length > 0)
+    return `\u8D77\u70B9\u306E\u5F8C\u306B\u3001intent \u6587\u66F8\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${adjust.startHead}..${head}: ${extra.join(", ")})`;
+  if (st.branch !== null) {
+    const current = gitCurrentBranch(root);
+    if (current !== st.branch)
+      return `\u4ECA\u306E\u30D6\u30E9\u30F3\u30C1(${current ?? "\u306A\u3057"})\u304C run \u306E\u30D6\u30E9\u30F3\u30C1(${st.branch})\u3068\u9055\u3044\u307E\u3059`;
+  }
+  if (gitTreeFingerprint(root, adjustSkips(st)) !== adjust.startTree)
+    return "\u4F5C\u696D\u30C4\u30EA\u30FC\u304C\u3001\u8D77\u70B9\u304B\u3089 intent \u6587\u66F8\u306E\u307B\u304B\u3082\u5909\u308F\u3063\u3066\u3044\u307E\u3059";
+  return null;
+}
 function dropSubState(parent, entry) {
   const dir = subDir(parent, entry.slug);
   const cur = path3.join(dir, "state.json");
@@ -1310,6 +1448,21 @@ function dropSubState(parent, entry) {
   if (fs3.existsSync(cur))
     fs3.renameSync(cur, path3.join(dir, "archive", "dropped.json"));
   entry.dropped = true;
+}
+function adjustChangedProduct(root, st, startHead) {
+  const changed = changedPathsSince(root, startHead);
+  if (!changed) return true;
+  let dirs = [];
+  try {
+    const cfg = readCodielConfig(root);
+    dirs = [cfg.runsDir, cfg.testsDir];
+  } catch {
+    dirs = [];
+  }
+  const docs = intentDocsOf(st);
+  return changed.some(
+    (p) => !docs.has(p) && !INTENT_PATH_RE.test(p) && !dirs.some((d) => d === "." || p === d || p.startsWith(`${d}/`))
+  );
 }
 function rewindRun(root, run, to, humanApproved, opts) {
   const st = run.state;
@@ -1427,9 +1580,13 @@ function rewindRun(root, run, to, humanApproved, opts) {
     fail(
       `\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u6B8B\u308B STOP \u3092\u78BA\u304B\u3081\u3089\u308C\u307E\u305B\u3093: ${broken.join(", ")}\u3002\u623B\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
     );
-  if (lost.length > 0)
+  if (lost.length > 0 && to !== "adjust")
     fail(
       `\u623B\u3055\u306A\u3044 ${lost.join("\u30FB")} \u306E\u8A55\u4FA1\u304C Raguel \u306E\u8A18\u9332\u306B\u3042\u308A\u307E\u305B\u3093(\u4FDD\u6301\u671F\u9593\u3092\u904E\u304E\u3066\u6D88\u3048\u305F)\u3002--to intent \u304B\u3089\u623B\u3057\u3066\u304F\u3060\u3055\u3044`
+    );
+  if (!opts.allowStops && owned.length > 0)
+    fail(
+      `\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP(evaluationId: ${owned.map((o) => o.stop.id).join(", ")})\u304C\u3042\u308A\u307E\u3059\u3002adjust-end \u3067\u306F\u623B\u305B\u307E\u305B\u3093\u3002codiel-state stop \u3067\u6B62\u3081\u3001\u4EBA\u306E\u88C1\u5B9A\u306E\u5F8C\u306B codiel-state reopen --human-approved \u3067\u518D\u958B\u3057\u3066\u304F\u3060\u3055\u3044`
     );
   if (!humanApproved && (asks.length > 0 || owned.length > 0))
     fail(
@@ -1473,7 +1630,7 @@ function rewindRun(root, run, to, humanApproved, opts) {
     st.rewoundEvaluations = [
       .../* @__PURE__ */ new Set([...st.rewoundEvaluations ?? [], ...rewoundEvaluations])
     ];
-  if (CODE_WRITING_PHASES.some((ph) => st.phases[ph]?.startHead))
+  if (CODE_WRITING_PHASES.some((ph) => st.phases[ph]?.startHead) || opts.adjustStartHead && adjustChangedProduct(root, st, opts.adjustStartHead))
     st.implementedBeforeRewind = true;
   for (const ph of rewound)
     st.phases[ph] = {
@@ -1501,7 +1658,12 @@ function main(argv, root = process.cwd()) {
     fail(`${cmd ?? "(\u30B3\u30DE\u30F3\u30C9\u306A\u3057)"} \u306F --sub \u3092\u53D7\u3051\u307E\u305B\u3093`);
   const subTarget = "sub" in flags && SUB_COMMANDS.has(cmd) ? resolveSub(root, flags, cmd) : null;
   const gitRoot = subTarget ? subTarget.gitRoot : root;
-  const load = (allowLegacy = false) => subTarget ? subTarget.latest : loadRun(root, flags, allowLegacy);
+  const load = (allowLegacy = false) => {
+    const r = subTarget ? subTarget.latest : loadRun(root, flags, allowLegacy);
+    const problem = adjustProblem(r.state, cmd);
+    if (problem) fail(problem);
+    return r;
+  };
   if (cmd === "init") {
     const slug = flags.slug;
     if (!slug) fail("--slug \u304C\u5FC5\u8981\u3067\u3059");
@@ -1582,6 +1744,8 @@ function main(argv, root = process.cwd()) {
   if (cmd === "sub-add") {
     const parent = loadRun(root, flags);
     const pst = parent.state;
+    const adjusting = adjustProblem(pst, cmd);
+    if (adjusting) fail(adjusting);
     if (modeOf(pst) !== "workflow")
       fail(
         `sub-add \u306F mode \u304C workflow \u306E run \u3067\u3060\u3051\u4F7F\u3048\u307E\u3059(mode: ${modeOf(pst)})`
@@ -1958,9 +2122,9 @@ function main(argv, root = process.cwd()) {
       fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u306A\u306E\u3067\u5916\u305B\u307E\u305B\u3093`);
     if (entry.dropped) fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u5916\u3057\u6E08\u307F\u3067\u3059`);
     const workflow = pst.phases.workflow.status;
-    if (workflow !== "pending" && workflow !== "in_progress")
+    if (!pst.adjust && workflow !== "pending" && workflow !== "in_progress")
       fail(
-        `sub-drop \u306F workflow \u304C pending \u304B in_progress \u306E\u3068\u304D\u3060\u3051\u4F7F\u3048\u307E\u3059(workflow: ${workflow})`
+        `sub-drop \u306F adjust \u306E\u9593\u304B\u3001workflow \u304C pending \u304B in_progress \u306E\u3068\u304D\u3060\u3051\u4F7F\u3048\u307E\u3059(workflow: ${workflow})`
       );
     const dependents = (pst.subs ?? []).filter(
       (e) => !e.dropped && e.depends.includes(entry.slug)
@@ -1990,17 +2154,23 @@ function main(argv, root = process.cwd()) {
     const humanApproved = bools.has("human-approved");
     let to = flags.to;
     let intentOnly = false;
+    const baseHead = st.adjustBaseHead;
+    const fromOutcome = st.status === "awaiting_outcome";
     if (st.status === "stopped") {
-      to ??= PHASES.find((ph) => st.phases[ph].status !== "passed");
-      if (!to || to === "finalize")
+      if (baseHead && !to)
         fail(
-          "triage \u307E\u3067\u901A\u3057\u3066\u6B62\u3081\u305F run \u306F\u3001\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u3067\u306F\u518D\u958B\u3067\u304D\u307E\u305B\u3093\u3002--to \u3067\u524D\u306E\u30D5\u30A7\u30FC\u30BA\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044"
+          `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run \u306E reopen \u306B\u306F --to \u304C\u5FC5\u8981\u3067\u3059\u3002adjustBaseHead(${baseHead})..HEAD \u306E\u5909\u66F4\u306B\u3001adjust \u3067\u5909\u3048\u305F\u3082\u306E\u3092\u6700\u3082\u65E9\u304F\u4F5C\u3063\u305F\u30D5\u30A7\u30FC\u30BA\u3092\u623B\u308A\u5148\u3068\u3057\u3066\u3001\u4EBA\u306B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044`
         );
-    } else if (st.status === "awaiting_outcome")
-      fail(
-        "PR \u306E\u7D50\u672B\u3092\u5F85\u3064 run \u306E\u518D\u958B\u306F\u3001\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u3067\u306F\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3002\u7D50\u672B\u304C\u6C7A\u307E\u308B\u306E\u3092\u5F85\u3063\u3066\u304F\u3060\u3055\u3044"
-      );
-    else if (st.status === "completed" && st.branch === null) {
+      if (!to) {
+        const open = PHASES.find((ph) => st.phases[ph].status !== "passed");
+        to = open === void 0 || open === "finalize" ? "adjust" : open;
+      }
+    } else if (fromOutcome) {
+      if (to !== "adjust")
+        fail(
+          "PR \u306E\u7D50\u672B\u3092\u5F85\u3064 run \u306F --to adjust \u3067\u3060\u3051\u518D\u958B\u3067\u304D\u307E\u3059\u3002\u76F4\u3059\u5185\u5BB9\u3092 adjust \u3067\u4EBA\u3068\u6C7A\u3081\u3066\u304F\u3060\u3055\u3044"
+        );
+    } else if (st.status === "completed" && st.branch === null) {
       if (to !== void 0 && to !== "intent")
         fail(`intent \u3060\u3051\u306E run \u306F --to intent \u3067\u3060\u3051\u518D\u958B\u3067\u304D\u307E\u3059: ${to}`);
       if (gitBranchExists(root, `codiel/${slug}`))
@@ -2015,7 +2185,7 @@ function main(argv, root = process.cwd()) {
       );
     else
       fail(
-        `\u6B62\u307E\u3063\u3066\u3044\u306A\u3044 run \u306F reopen \u3067\u304D\u307E\u305B\u3093(status: ${st.status})\u3002resume \u304B stop \u3092\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044`
+        st.adjust ? `adjust \u306E\u9593\u306E run \u306F reopen \u3067\u304D\u307E\u305B\u3093\u3002adjust-end \u3067 adjust \u3092\u7D42\u3048\u308B\u304B\u3001stop \u3067\u6B62\u3081\u3066\u304F\u3060\u3055\u3044` : `\u6B62\u307E\u3063\u3066\u3044\u306A\u3044 run \u306F reopen \u3067\u304D\u307E\u305B\u3093(status: ${st.status})\u3002resume \u304B stop \u3092\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044`
       );
     const target = to;
     if (("scale" in flags || "mode" in flags) && target !== "intent")
@@ -2045,10 +2215,22 @@ function main(argv, root = process.cwd()) {
       subStopGate(root, latest, sub, old, humanApproved, "\u5916\u3057\u3066");
     }
     const beforeIntent = target === "intent" && st.phases.intent.status !== "passed";
+    if (target === "adjust") {
+      if (!gitHead(root))
+        fail("adjust \u306E\u8D77\u70B9\u306E HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F)");
+      if (gitTreeFingerprint(root, adjustSkips(st)) === null)
+        fail("\u4F5C\u696D\u30C4\u30EA\u30FC\u306E\u72B6\u614B\u3092\u8AAD\u3081\u307E\u305B\u3093(git status \u304C\u5931\u6557\u3057\u305F)");
+    }
     rewindRun(root, latest, target, humanApproved, {
       allowOffBranch: st.branch === null || beforeIntent,
-      ignorePaths: beforeIntent ? [st.intent] : []
+      ignorePaths: beforeIntent ? [st.intent] : [],
+      allowStops: true,
+      adjustStartHead: baseHead
     });
+    if (target === "adjust") {
+      beginAdjust(root, st, baseHead);
+      if (fromOutcome) st.adjustBaseHead = st.adjust?.startHead;
+    } else delete st.adjustBaseHead;
     if (intentOnly) st.branch = `codiel/${slug}`;
     st.scale = scale;
     const oldMode = modeOf(st);
@@ -2079,6 +2261,57 @@ function main(argv, root = process.cwd()) {
       }
       st.mode = mode;
     }
+    writeState(latest.statePath, st);
+    return ok({ statePath: latest.statePath, state: st });
+  }
+  if (cmd === "adjust-start") {
+    const latest = load();
+    const st = latest.state;
+    if (TERMINAL.has(st.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${st.status}`);
+    if (st.branch === null)
+      fail("branch \u304C null \u306E run(init --intent-only)\u3067\u306F adjust \u306B\u5165\u308C\u307E\u305B\u3093");
+    const waits = st.waits ?? [];
+    if (waits.length > 0)
+      fail(
+        `\u5F85\u3061\u304C\u6B8B\u3063\u3066\u3044\u307E\u3059: ${waits.map((w) => w.id).join(", ")}\u3002\u5B8C\u4E86\u3092\u5F85\u3064\u304B\u3001\u59D4\u8B72\u3092\u6B62\u3081\u3066\u5F85\u3061\u3092\u7247\u4ED8\u3051\u3066\u304B\u3089\u547C\u3093\u3067\u304F\u3060\u3055\u3044`
+      );
+    beginAdjust(root, st);
+    writeState(latest.statePath, st);
+    return ok({ statePath: latest.statePath, state: st });
+  }
+  if (cmd === "adjust-end") {
+    const to = flags.to;
+    if (!to) fail("--to \u304C\u5FC5\u8981\u3067\u3059(\u623B\u308A\u5148\u306E\u30D5\u30A7\u30FC\u30BA\u304B continue)");
+    const latest = load();
+    const st = latest.state;
+    const adjust = st.adjust;
+    if (!adjust) fail(`adjust \u306E\u9593\u3067\u306F\u3042\u308A\u307E\u305B\u3093(status: ${st.status})`);
+    const a = adjust;
+    if (to === "continue") {
+      const problem = adjustContinueProblem(root, st, a);
+      if (problem)
+        fail(
+          `${problem}\u3002adjust \u3067\u5909\u3048\u305F\u3082\u306E\u3092\u6700\u3082\u65E9\u304F\u4F5C\u3063\u305F\u30D5\u30A7\u30FC\u30BA\u3092\u623B\u308A\u5148\u3068\u3057\u3066\u4EBA\u306B\u78BA\u304B\u3081\u3001--to \u306B\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`
+        );
+      if (a.from === "adjust") {
+        st.phases.adjust.status = "passed";
+        st.status = "active";
+        st.phase = "finalize";
+      } else st.status = a.fromRunStatus;
+    } else {
+      if (to === "adjust")
+        fail(
+          "adjust-end \u306F --to adjust \u3092\u53D7\u3051\u307E\u305B\u3093\u3002adjust \u3092\u7D9A\u3051\u308B\u306A\u3089 adjust-end \u3092\u547C\u3070\u305A\u306B\u4F1A\u8A71\u3092\u7D9A\u3051\u3066\u304F\u3060\u3055\u3044"
+        );
+      rewindRun(root, latest, to, bools.has("human-approved"), {
+        allowOffBranch: false,
+        ignorePaths: [],
+        allowStops: false,
+        adjustStartHead: a.startHead
+      });
+    }
+    delete st.adjust;
+    delete st.adjustBaseHead;
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
@@ -2149,6 +2382,10 @@ function main(argv, root = process.cwd()) {
         `\u5F85\u3061\u304C\u6B8B\u3063\u3066\u3044\u307E\u3059: ${waits.map((w) => w.id).join(", ")}\u3002\u59D4\u8B72\u3092\u6B62\u3081\u308B\u304B\u5B8C\u4E86\u3092\u5F85\u3063\u3066\u7247\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002\u6B62\u3081\u3089\u308C\u305A\u5F85\u3066\u306A\u3044\u3068\u304D\u3060\u3051\u3001\u4EBA\u306B\u78BA\u304B\u3081\u3066\u304B\u3089 --abandon-waits \u3092\u4ED8\u3051\u307E\u3059`
       );
     if (bools.has("abandon-waits")) delete latest.state.waits;
+    if (latest.state.adjust) {
+      latest.state.adjustBaseHead = latest.state.adjust.startHead;
+      delete latest.state.adjust;
+    }
     latest.state.status = "stopped";
     latest.state.stopReason = flags.reason ?? null;
     writeState(latest.statePath, latest.state);
@@ -2157,6 +2394,10 @@ function main(argv, root = process.cwd()) {
   if (cmd === "start-phase") {
     const phase = pos[1];
     if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
+    if (phase === "adjust")
+      fail(
+        `adjust \u306F start-phase \u3067\u59CB\u3081\u3089\u308C\u307E\u305B\u3093\u3002triage \u306E\u5F8C\u306F codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} \u3067\u5165\u308A\u3001codiel-state adjust-end \u3067\u51FA\u307E\u3059`
+      );
     const latest = load();
     const st = latest.state;
     if (st.status !== "active")
@@ -2196,6 +2437,10 @@ function main(argv, root = process.cwd()) {
   if (cmd === "skip-phase") {
     const phase = pos[1];
     if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
+    if (phase === "adjust")
+      fail(
+        `adjust \u306F skip-phase \u3067\u98DB\u3070\u305B\u307E\u305B\u3093\u3002triage \u306E\u5F8C\u306F codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} \u3067\u5165\u308A\u3001codiel-state adjust-end \u3067\u51FA\u307E\u3059`
+      );
     if (!SKIPPABLE.has(phase))
       fail(
         `${phase} \u306F\u30B9\u30AD\u30C3\u30D7\u3067\u304D\u307E\u305B\u3093(skip-phase \u306F discuss\u30FBdesign\u30FBfix-loop \u306E\u307F\u5BFE\u5FDC)`
@@ -2351,6 +2596,10 @@ function main(argv, root = process.cwd()) {
   if (cmd === "complete-phase") {
     const phase = pos[1];
     if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
+    if (phase === "adjust")
+      fail(
+        `adjust \u306F complete-phase \u3067\u5B8C\u4E86\u3067\u304D\u307E\u305B\u3093\u3002codiel-state adjust-end --slug ${flags.slug ?? "<slug>"} --to continue \u3067\u7D42\u3048\u3066\u304F\u3060\u3055\u3044`
+      );
     if (GATED.has(phase))
       fail(`${phase} \u306F\u30B2\u30FC\u30C8\u5BFE\u8C61\u30D5\u30A7\u30FC\u30BA\u3067\u3059(pass-gate \u3092\u4F7F\u7528)`);
     const latest = load();
@@ -2549,7 +2798,9 @@ function main(argv, root = process.cwd()) {
     for (const [name, ph] of Object.entries(latest.state.phases)) {
       if (name === "finalize") continue;
       if (ph.status !== "passed")
-        fail(`\u30D5\u30A7\u30FC\u30BA ${name} \u304C\u672A\u5B8C\u4E86\u3067\u3059(${ph.status})`);
+        fail(
+          name === "adjust" ? `adjust \u304C\u672A\u5B8C\u4E86\u3067\u3059(${ph.status})\u3002codiel-state adjust-start --slug ${latest.state.runId} \u3067 adjust \u306B\u5165\u308A\u3001\u4EBA\u3068\u4F1A\u8A71\u3057\u3066\u304B\u3089 codiel-state adjust-end --to continue \u3067\u7D42\u3048\u3066\u304F\u3060\u3055\u3044` : `\u30D5\u30A7\u30FC\u30BA ${name} \u304C\u672A\u5B8C\u4E86\u3067\u3059(${ph.status})`
+        );
     }
     latest.state.phases.finalize.status = "passed";
     latest.state.status = "awaiting_outcome";

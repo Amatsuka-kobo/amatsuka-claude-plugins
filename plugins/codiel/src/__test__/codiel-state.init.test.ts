@@ -34,6 +34,7 @@ test("init は slug から識別子を作り、version 2 の state を書く", (
     "discuss",
     "workflow",
     ...UNTIL_FINALIZE.slice(2),
+    "adjust",
     "finalize"
   ])
   expect(st.phases.intent.status).toBe("pending")

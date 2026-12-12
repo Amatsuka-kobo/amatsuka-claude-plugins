@@ -6,7 +6,8 @@ import {
   findActiveRun,
   type RunState,
   readSubState,
-  type SubEntry
+  type SubEntry,
+  stoppedAdjustRuns
 } from "../codiel-state.js"
 import { resolveRaguelStore } from "../raguel-records.js"
 import { withoutInertBodies } from "./heredoc.js"
@@ -106,6 +107,33 @@ function findGitInvocations(commands: string[][]): GitInvocation[] {
 // push サブコマンド自身に続く引数(remote・refspec・オプション)のトークン列。
 function pushArgs(inv: GitInvocation): string[] {
   return inv.tokens.slice(inv.subIdx + 1)
+}
+
+// gh pr create と、別名の gh pr new の起動(トークン列)
+function ghPrCreateTokens(cmd: string): string[][] {
+  const out: string[][] = []
+  for (const words of parseCommands(cmd) ?? splitLoosely(cmd)) {
+    const start = words.findIndex((w) => w === "gh" || w.endsWith("/gh"))
+    if (start === -1) continue
+    // 短いフラグの結合(-dH <値>・-H<値>)を分けてから読む。--head=<値> は flagValues が読む
+    const tokens = expandShortFlags(
+      words.slice(start),
+      GH_POST_COMMANDS["pr create"]
+    )
+    const skip = (from: number): number => {
+      let idx = from
+      while (idx < tokens.length && tokens[idx].startsWith("-"))
+        idx += GH_VALUE_OPTS.includes(tokens[idx]) ? 2 : 1
+      return idx
+    }
+    const objIdx = skip(1)
+    if (
+      tokens[objIdx] === "pr" &&
+      ["create", "new"].includes(tokens[skip(objIdx + 1)])
+    )
+      out.push(tokens)
+  }
+  return out
 }
 
 // force push とみなすオプショントークン。`--force-with-lease`/`--force-if-includes` は
@@ -1625,9 +1653,19 @@ try {
       ["issue create", "issue"],
       ["pr create", "pr"]
     ] as const) {
-      const problem = invokes(command) && ghPostPhaseProblem(kind, st)
+      // adjust は親の run が持つので、サブの state で判定するときも親の adjust を渡す
+      const problem =
+        invokes(command) &&
+        ghPostPhaseProblem(kind, { ...st, adjust: run.state.adjust })
       if (problem) emit("deny", problem)
     }
+    // adjust の間は、割り込んだフェーズが何であっても push を拒む。
+    // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させないため(1.3 設計書 3.2)
+    if (run.state.adjust && (isGitPush || strictPush))
+      emit(
+        "deny",
+        "adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください"
+      )
     if (guarded && strict) {
       // gh は pr new・issue new を create の別名として受ける。hook は create だけを検査する
       if (
@@ -1709,6 +1747,17 @@ try {
       )
     )
       emit("deny", "run 中の PR には `--label codiel` を付けてください")
+  }
+  // adjust の途中で止めた run が1つでもあれば、reopen で戻るまで、宛先を問わず push と PR の作成を拒む。
+  // 宛先を読んで照らす方式は、cd・pushd・env・GIT_DIR などシェルの書き方で迂回できるため使わない。
+  // 止めた adjust は一時的な状態で、解除は reopen の1手で済む
+  if (isGitPush || ghPrCreateTokens(cmd).length > 0) {
+    const stopped = stoppedAdjustRuns(root)
+    if (stopped.length > 0)
+      emit(
+        "deny",
+        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、push と PR の作成は拒みます。codiel-state reopen --slug <slug> --to adjust で adjust に戻るか、adjust 以外へ戻す codiel-state reopen --slug <slug> --to <フェーズ>(adjustBaseHead が消える)で再開してから行ってください`
+      )
   }
   pass()
 } catch (e) {
