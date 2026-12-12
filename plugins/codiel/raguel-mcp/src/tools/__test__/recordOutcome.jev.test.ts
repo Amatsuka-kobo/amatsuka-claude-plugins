@@ -3,6 +3,8 @@
  * 判例を作らないこと、jev-as-is を裁定済みとして再提出の比較から外すことを確かめる。
  */
 
+import * as fs from "node:fs"
+import * as path from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Answer, JevCall } from "../../context/jev.js"
 import { handleAskJev } from "../askJev.js"
@@ -15,7 +17,11 @@ afterEach(() => {
 })
 
 /** 評価では ASK を出させ、確認では choice を返す Jev */
-function harness(choice: string | Error, key = "k"): Harness {
+function harness(
+  choice: string | Error,
+  key = "k",
+  asks: Record<string, number> = { "decision-contradicts-objective": 0.9 }
+): Harness {
   const call: JevCall = async (req) => {
     if ("q" in req.questions) {
       if (choice instanceof Error) throw choice
@@ -33,7 +39,7 @@ function harness(choice: string | Error, key = "k"): Harness {
           id,
           {
             type: "noul" as const,
-            noul: id === "decision-contradicts-objective" ? 0.9 : 0.1
+            noul: asks[id] ?? 0.1
           }
         ])
       )
@@ -123,6 +129,38 @@ describe("record_outcome: Jev の裁定(#375)", () => {
     expect(record(failing, id2, "jev-as-is", "approved")).toMatchObject({
       recorded: false,
       reason: expect.stringContaining("ask_jev の記録が要る")
+    })
+  })
+
+  it("人が裁定するルールの ASK と degraded の評価には、Jev の記録が無くても jev-as-is を記録しない", async () => {
+    const human = harness("as-is", "k", { injection: 0.9 })
+    const id = await ask(human)
+    expect(record(human, id, "jev-as-is", "approved")).toMatchObject({
+      recorded: false,
+      reason: expect.stringContaining("common/injection-marker")
+    })
+
+    const h = harness("as-is", "k", {})
+    // 裁定の記録が壊れていると、評価は内部エラーの ASK・degraded になる
+    const evaluate = () =>
+      h.evaluate({
+        tool: "evaluate_decision",
+        runId: "run-1",
+        phase: "intent",
+        objective: "x",
+        decision: "y"
+      })
+    await evaluate()
+    const outcomes = path.join(h.store().projectDir, "outcomes.jsonl")
+    fs.writeFileSync(outcomes, "{壊れた行\n")
+    const ev = await evaluate()
+    expect(ev).toMatchObject({ verdict: "ASK", judgeStatus: "degraded" })
+    fs.rmSync(outcomes)
+    expect(
+      record(h, ev.evaluationId as string, "jev-as-is", "approved")
+    ).toMatchObject({
+      recorded: false,
+      reason: expect.stringContaining("degraded")
     })
   })
 

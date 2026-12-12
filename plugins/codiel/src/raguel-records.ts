@@ -548,7 +548,7 @@ export function checkEvaluationRow(
 }
 
 // pass-gate の検査 1〜5・7〜9(設計書 §6.13.3)。すべて通れば null、外れたら理由の文を返す。
-// 検査 6(--human-approved が無ければ PROCEED)と検査 10(raguelContract)は呼び出し側が先に行う。
+// 検査 6(--human-approved も --jev-approved も無ければ PROCEED)と検査 10(raguelContract)は呼び出し側が先に行う。
 export function checkGate(input: GateInput): string | null {
   const index = readEvaluationIndex(input.store)
   const row = findEvaluation(index, input.evaluationId)

@@ -187,7 +187,7 @@ Raguel はこの判定を `classifyPath(repoRel, config, testsDir)` で使い、
 3. その行が、同じ run・同じフェーズの索引の最後の行である。後の評価で ASK が出た後に、前の PROCEED で通さないためである。
 4. 行の `verdict` が `--verdict` と等しい。
 5. 行の `casePath` の `verdict.json` が読め、`evaluationId`・`runId`・`phase`・`verdict` が索引の行と等しい。
-6. `--human-approved` が無ければ、verdict が PROCEED である。
+6. `--human-approved` も `--jev-approved` も無ければ、verdict が PROCEED である。
 7. `--human-approved` があれば、裁定の記録に同じ evaluationId の行があり、verdict が ASK なら `ruling` が `as-is` か `false-positive`、STOP なら `false-positive` である。`--jev-approved` があれば、`--verdict ASK` で、裁定の記録の `ruling` が `jev-as-is` である。`--jev-approved` と `--human-approved` は同時に付けられず、state のフェーズには `jevApproved` を `humanApproved` と分けて残す。
 8. code 系フェーズ(workflow・test-code・implement・test-loop・fix-loop)では、`verdict.json` の `subject.head` が現在の `git rev-parse HEAD` と等しく、`subject.base` がフェーズの `startHead` と等しい。`startHead` は `start-phase` が 5 フェーズで記録する開始時の HEAD である。さらに `subject.paths` が無いことを要り、`paths` で範囲を絞った評価では通さない。空の配列も絞った評価として扱う。
 9. 文書のフェーズ(design・test-spec・dev-plan・intent-sync)では、`subject.files` の各ファイルの現在の sha256 が記録と等しい。加えて、フェーズごとに期待するファイルが `subject.files` に含まれる。design は run の文書の置き場の `design.md`、dev-plan は `dev-plan.md`、test-spec は `testsDir` 配下の `spec.md` か `cases.md` が 1 件以上である。intent-sync は書き換えるファイルが run ごとに違うので、期待するファイルを照合しない。
