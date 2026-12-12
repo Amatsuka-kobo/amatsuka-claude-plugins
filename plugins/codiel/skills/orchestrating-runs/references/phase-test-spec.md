@@ -20,7 +20,7 @@
 
 - 2つのゲートは独立であり、dev-plan が `ASK`・`STOP` でも test-spec の単位は止めずにゲートまで進める。
 - test-spec の委譲の待ちが残っている間は、`awaiting_human` で `guard-write` のフェーズ制御が外れるため、dev-plan が `ASK`・`STOP` でも `mark-ask` を呼ばない。
-- 両方のゲート結果が揃ってからまとめて人に示す。両方 `ASK`・`STOP` のときは両方に `mark-ask` し、両方の裁定を `record_outcome` で記録してから `resume` を1回呼ぶ(`raguel-gating` の `references/parallel-gates.md`)。両方 `passed` になってから test-code へ進む。
+- 両方のゲート結果が揃ってからまとめて人に示す。数えるのは人に回った `ASK`・`STOP` だけで、Jev が承認して通した `ASK` は数えない。両方が人に回ったときは両方に `mark-ask` し、両方の裁定を `record_outcome` で記録してから `resume` を1回呼ぶ(`raguel-gating` の `references/parallel-gates.md`)。両方 `passed` になってから test-code へ進む。
 
 ## test-spec のレビュー
 

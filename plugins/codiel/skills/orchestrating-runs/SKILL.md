@@ -23,7 +23,7 @@ worktree を操作するときは単独の `cd` を残さず、`git -C <パス>`
 - [ ] 1. `<plugin-root>/skills/raguel-gating/references/outcome-sync.md` を読んで outcome の自動同期を起動時に1回行う
 - [ ] 2. `codiel-state get --active` で他の active run を確かめ、`capturing-intent` で run を開始または再開する(§1)
 - [ ] 3. 現在のフェーズからフェーズ進行表(§2)の順に進める(`start-phase` → 手順ファイル・参照スキルを読む → 単位の作業(§3・§4) → 成果物の確認 → `raguel-gating` でゲート → `pass-gate` または `complete-phase`)
-- [ ] 4. `ASK`・`STOP` が返ったフェーズは `raguel-gating` に従って人の裁定を受ける
+- [ ] 4. `ASK`・`STOP` が返ったフェーズは `raguel-gating` に従う(ASK は Jev が、STOP は人が裁定する)
 - [ ] 5. triage まで `passed` になったら `references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
 
 ## 0. 前提確認と実行モードの決定
@@ -85,6 +85,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    - `status` が `active` か `awaiting_human` の run があれば、run を作らずに止まる。slug と `status` を示し、古い置き場の run は続けられないので、止めてから新しい slug で始めるよう案内する。止めるときは、`codiel-state get --slug <slug>` の `waits` を読む。空なら `codiel-state stop --slug <slug> --reason migrate` で止める。残っていれば、待ちの報告が古い置き場の `.codiel/runs/<slug>/try-<n>/waits/` にあることを示し、人に確かめてから `--abandon-waits` を付けて止める。古い置き場の run には `wait-clear`・`wait-done` を呼べないので、`stop-cleanup.md` の待ちの手順1は使わない。未コミットの E2E レポートと worktree の片付けは、`references/stop-cleanup.md` の手順2・3に従う。
    - `status` が `awaiting_outcome` の run は、止めない。PR の結末は結末の同期で記録されることだけを伝える。PR が開いている間も、新しい run を始めてよい。
    - `stopped`・`completed`・`rejected` の run は、何もしない。
+9. 対象プロジェクトの CLAUDE.md の `## Codiel` セクション(`## Codiel` の行から次の `## ` 見出しの直前か末尾まで)を、CR と空行の差を除いて `<plugin-root>/CLAUDE.example.md` の同じセクションと比べる。違えば、`/codiel:init` で同梱の文面へ更新できることを1回知らせ、run は止めない。run の中の裁定は、CLAUDE.md の規則に古い記述が残っていても `raguel-gating` の手順に従う。
 
 ## 1. run の解決
 
@@ -197,7 +198,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - `.codiel/runs/` 配下(`state.json`・`steps/`・`waits/`・`reports/`)と、`reports/` に Write で書く投稿本文(`pr-body.md`・`review-body-<m>.md` など)はコミットしない。報告ファイル(`report.md`・`test-run-<n>.md` など)は `references/delegation-env.md` の表の置き場にオーケストレーターが書く。
 - 確認義務: `pr` フェーズを始める前に `git status --short` を確認する。
   - run の成果物(作業者の変更、run 文書、intent、E2E レポートの `results.json` と md)が未コミットなら `pr` を開始せず、E2E レポートは自分でコミットし、他は委譲先の続きを起こしてコミットさせる(起こせないときと自分で作業した単位は自分でコミットする)。
-  - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、`start-phase pr` の後に `mark-ask pr --slug <slug> --kind confirm` で一覧を示し、AskUserQuestion で「残したまま pr を続ける(PR には入らない)」か「ユーザーが自分で扱ってから続ける」かを聞いてから `resume` する。
+  - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、`start-phase pr` の後に `ask_jev`(`kind: "outside-files"`、`runId` は `raguelRunId`、`facts` は intent の本文と、一覧を出典付きで引用したもの)に通す。`leave-and-continue` なら、そのまま pr を続ける(PR には入らない)。`user-handles-first` か、人に回ったとき(`decision` が `human`)は、`mark-ask pr --slug <slug> --kind confirm` で一覧を示し、AskUserQuestion で「残したまま pr を続ける(PR には入らない)」か「ユーザーが自分で扱ってから続ける」かを聞いてから `resume` する。
 
 ### 2.4 共通
 

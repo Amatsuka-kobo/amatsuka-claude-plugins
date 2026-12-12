@@ -100,5 +100,6 @@ bash <plugin-root>/scripts/install-harness.sh
 - 配置・生成・追記・削除したファイルと skip した項目、未記入で残した項目
 - 承認されず残した `raguel.config.yaml`(Raguel は読まない旨)・`## Codiel` の差分・旧セクション・`.claude/rules/codiel.md`、および `codiel`・`story`・`subtask` ラベルの結果(未作成や失敗エラーと再確認の時点)
 - 変更ファイル(run 外のファイル)をコミットしたか利用者に任せたか
-- `TYPESAFE_API_KEY` が未設定のときは、Raguel が Jev による内容判定・文脈補正を行わずルール層だけで判定すること、および有効化にはシェルの環境変数 `TYPESAFE_API_KEY` にキーを設定して Claude Code を再起動すること
+- `TYPESAFE_API_KEY` のシェルでの設定の有無。Raguel MCP は Claude Code の起動時の環境変数を使うので、この結果は Raguel MCP の状態と違うことがある。鍵を設定した後や外した後は Claude Code を再起動する旨を添える。
+- `TYPESAFE_API_KEY` が Raguel MCP に届いていないと、Raguel は Jev による内容判定・文脈補正を行わずルール層だけで判定し、ASK などの確認は Jev に回らず人に聞くこと
 - `/codiel:run [<Issue番号> | <Issue の URL> | <intent パス> | <やりたいこと> | 省略]` で run を開始できること
