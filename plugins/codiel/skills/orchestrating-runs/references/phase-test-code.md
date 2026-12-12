@@ -7,7 +7,7 @@
 3. 完了後、作業者が返した完了報告の全項目を欠かさず `steps/test-code-<k>/report.md` に書き写す(「残った実装で通る」の報告はマージを止めず、`report.md` にケース ID を一覧する)。環境の失敗があれば実行し直してから、毎回 `step-update --slug <slug> --kind test-code --id <ID> --status reviewing --report <report.md のパス>` を呼ぶ。
 4. 完了した順に run ブランチへマージし、`step-update --slug <slug> --kind test-code --id <ID> --status merged --head <worktree ブランチの HEAD>` で記録する。マージ衝突時は `git merge --abort` して `--status failed` にし、他ディレクトリのマージ後に worktree を削除して `--status pending` に戻し、新しい HEAD で手順2からやり直す。
 5. 作業者が「cases.md の誤り」を報告したディレクトリはマージせず `--status failed` にして worktree を削除し、`writing-test-specs` に従う単位で run ブランチ上の `cases.md` を直す(期待結果の変更不要と報告されたら `mark-ask test-code --slug <slug> --kind confirm` で人に確認する)。直したら `--status pending` に戻し、`attempts` を引き継いで手順2からやり直す。
-6. 全ディレクトリのマージ後、test-code の差分のレビューを1回だけ行う。再開したときは、`steps/test-code-review/review.md` があればレビューを回し直さずに修正から続け、`steps/test-code-review/report.md` もあれば手順7へ進む。
+6. 全ディレクトリのマージ後、test-code の差分のレビューを1回だけ行う。再開したときは、`steps/test-code-review/review.md` があればレビューを回し直さず、採否の無い指摘に採否を付けてから修正へ進む。`steps/test-code-review/report.md` もあれば手順7へ進む。
    - 読み取りだけの単位を1つ作る。契約の読むスキルは `scripting-tests`、観点ファイルは「なし」とし、入力ファイルに全ディレクトリの `report.md`、`cases.md`、`spec.md` を渡す。作業内容には、レビューする差分を `git diff <state の phases.test-code.startHead>...<run ブランチ>` と書き、次の観点を写す。
      - ケースとテストが1対1で、期待結果が `cases.md` の文言どおりか。
      - Red の理由が未実装によるものか。
@@ -20,4 +20,4 @@
    - `spec.md` の本文・`parallel`、プロダクトコードに向く指摘は採らない。`cases.md` の誤りに当たる指摘を採ったときは、`writing-test-specs` に従う単位で run ブランチ上の `cases.md` を直してから、テストを直す。
    - 採った指摘が1件以上あれば、run ブランチ上の単独の単位で、`scripting-tests` に従い、採った指摘をすべて直す。契約の書いてよい範囲は本文 §3 の test-code の条項とする。直したテストを実行して、Red の理由と、Red の対象外のテストの結果が直す前と変わらないことを確かめる(`e2e/` は仕様のディレクトリごとの実行の単位にする)。結果を `steps/test-code-review/report.md` に書く。レビューはし直さない。
 7. 手順6の後、`references/e2e.md` に従って E2E レポートをコミットしてから `raguel-gating` の test-code の行に従って `evaluate_code` を呼び、`pass-gate test-code` する。
-   - `testResults` には各 `report.md` と `steps/test-code-review/report.md` の Red 確認の要約を渡し、`objective` には本体の後に「実装の前なので、Red の対象のテストが失敗するのは期待どおりである」(`state.implementedBeforeRewind` が true のときは「実装の前に失敗するか、残った実装で通る」)の1文を添える。
+   - `testResults` には各 `report.md` と、あれば `steps/test-code-review/report.md` の Red 確認の要約を渡し、`objective` には本体の後に「実装の前なので、Red の対象のテストが失敗するのは期待どおりである」(`state.implementedBeforeRewind` が true のときは「実装の前に失敗するか、残った実装で通る」)の1文を添える。
