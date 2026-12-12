@@ -454,19 +454,25 @@ export function gitTreeFingerprint(
   try {
     const out = execFileSync(
       "git",
-      ["-C", dir, "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+      // 名前の変更は --no-renames で削除と追加に分ける。移動先が数えない置き場でも、
+      // 移動元の削除を数えるためである
+      [
+        "-C",
+        dir,
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--no-renames"
+      ],
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
     )
     const hash = createHash("sha256")
-    const parts = out.split("\0")
-    for (let i = 0; i < parts.length; i++) {
-      const entry = parts[i]
+    for (const entry of out.split("\0")) {
       if (entry.length < 4) continue
       const rel = entry.slice(3)
-      // 名前の変更とコピーは、次の要素に移動元を持つ
-      const from = /^[RC]/.test(entry) ? parts[++i] : undefined
       if (skip(rel)) continue
-      hash.update(`${entry.slice(0, 2)} ${rel} ${from ?? ""}\0`)
+      hash.update(`${entry.slice(0, 2)} ${rel}\0`)
       const abs = path.join(dir, rel)
       try {
         const stat = fs.lstatSync(abs)
