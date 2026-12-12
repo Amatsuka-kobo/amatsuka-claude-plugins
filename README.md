@@ -148,7 +148,7 @@ agy plugin install https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/tree
 
 Codiel を使って開発するには、`/codiel:init` でCodiel のルールなどが記載された CLAUDE.md、Codiel 専用の設定ファイル、.gitignore などの最低限のハーネスを構築することが前提になります。
 
-`/codiel:run` で開発を始めます。GitHub の Issue 番号と、前回の run で作成された intent 文書のパスを渡すことができます。何も渡さない場合、何を達成したいか(TOBE)と、現在何が問題か(ASIS)の聞き取りが発生します。Issue の内容と聞き取りの内容から Intent 文書としてユーザーがこの run を通して何をしたいかを最初に確定させます。
+`/codiel:run` で開発を始めます。GitHub の Issue 番号か Issue の URL(今のリポジトリのものだけ。local モードでは同じリポジトリの URL だけ)、前回の run で作成された intent 文書のパス、やりたいことを書いた文を渡すことができます。文を渡すと、その文を原文として聞き取りを始めます。何も渡さない場合、何を達成したいか(TOBE)と、現在何が問題か(ASIS)の聞き取りが発生します。Issue の内容と聞き取りの内容から Intent 文書としてユーザーがこの run を通して何をしたいかを最初に確定させます。
 
 実装はテスト駆動で進みます。確定した仕様からユニットテストと E2E テストを先に書いて失敗を確かめ、そのテストに合格するように実装を行います。
 

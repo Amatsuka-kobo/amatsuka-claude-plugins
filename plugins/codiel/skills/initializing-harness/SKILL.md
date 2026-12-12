@@ -101,4 +101,4 @@ bash <plugin-root>/scripts/install-harness.sh
 - 承認されず残した `raguel.config.yaml`(Raguel は読まない旨)・`## Codiel` の差分・旧セクション・`.claude/rules/codiel.md`、および `codiel`・`story`・`subtask` ラベルの結果(未作成や失敗エラーと再確認の時点)
 - 変更ファイル(run 外のファイル)をコミットしたか利用者に任せたか
 - `TYPESAFE_API_KEY` が未設定のときは、Raguel が Jev による内容判定・文脈補正を行わずルール層だけで判定すること、および有効化にはシェルの環境変数 `TYPESAFE_API_KEY` にキーを設定して Claude Code を再起動すること
-- `/codiel:run [<Issue番号> | <intent パス> | 省略]` で run を開始できること
+- `/codiel:run [<Issue番号> | <Issue の URL> | <intent パス> | <やりたいこと> | 省略]` で run を開始できること
