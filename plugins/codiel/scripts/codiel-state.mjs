@@ -744,6 +744,19 @@ function allRuns(root) {
   }
   return found;
 }
+function stoppedAdjustRuns(root) {
+  return allRuns(root).flatMap(
+    (r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead ? [{ runId: r.state.runId }] : []
+  );
+}
+var STOPPED_ADJUST_GUIDE = "\u81EA\u5206\u3067 codiel-state reopen \u3092\u547C\u3070\u305A\u306B\u3001\u4EBA\u3078\u4F1D\u3048\u3066\u304F\u3060\u3055\u3044\u3002\u89E3\u9664\u3059\u308B\u306B\u306F\u3001\u4EBA\u304C\u305D\u306E run \u306E intent \u306E\u30D1\u30B9\u3067 /codiel:run \u3092\u5B9F\u884C\u3057\u3066\u518D\u958B\u3057(\u623B\u308A\u5148\u306F\u4EBA\u304C\u6C7A\u3081\u308B)\u3001adjust-end \u3067 adjust \u3092\u7D42\u3048\u307E\u3059\u3002adjust \u306E\u9014\u4E2D\u3067 stop \u3059\u308B\u3068\u3001\u307E\u305F\u540C\u3058\u62D2\u5426\u306B\u623B\u308A\u307E\u3059\u3002\u305D\u306E run \u3092\u518D\u958B\u305B\u305A\u306B\u6368\u3066\u308B\u3068\u304D\u306F\u3001codiel-state reopen --slug <slug> --to <adjust \u4EE5\u5916\u306E\u30D5\u30A7\u30FC\u30BA> \u306E\u5F8C\u306B stop \u3067\u6B62\u3081\u307E\u3059(adjustBaseHead \u304C\u6D88\u3048\u308B)\u3002\u6B62\u3081\u305F adjust \u306E run \u304C2\u3064\u4EE5\u4E0A\u3042\u308B\u3068\u304D\u306F\u30011\u3064\u305A\u3064\u3053\u306E\u3069\u3061\u3089\u304B\u3067\u7247\u4ED8\u3051\u307E\u3059";
+function stoppedAdjustProblem(root, slug, verb) {
+  const stopped = stoppedAdjustRuns(root).filter((r) => r.runId !== slug);
+  if (stopped.length > 0)
+    fail(
+      `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run \u304C\u3042\u308A\u307E\u3059: ${stopped.map((r) => r.runId).join(", ")}\u3002\u3053\u306E run \u304C\u3042\u308B\u3046\u3061\u306F push \u3068 PR \u306E\u4F5C\u6210\u304C\u6B62\u307E\u308B\u306E\u3067\u3001\u3053\u306E run \u3092${verb}\u3067\u304D\u307E\u305B\u3093\u3002${STOPPED_ADJUST_GUIDE}`
+    );
+}
 function legacyMessage(slug, st) {
   return `codiel: .codiel/runs/${slug} \u306F 1.2 \u4EE5\u524D\u306E codiel \u3067\u59CB\u3081\u305F run(status: ${st.status})\u3067\u3042\u308A\u30011.3 \u3067\u306F\u7D9A\u3051\u3089\u308C\u306A\u3044\u30021.2 \u306E\u3046\u3061\u306B\u7D42\u3048\u308B\u304B\u3001\`codiel-state stop --slug ${slug} --reason migrate\` \u3067\u6B62\u3081\u3066\u304B\u3089\u3001intent \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u3068 frontmatter \u306E run \u3092\u65B0\u3057\u3044 slug \u306B\u4ED8\u3051\u76F4\u3057\u3066 \`/codiel:run\` \u3067\u59CB\u3081\u308B\u3002`;
 }
@@ -1716,6 +1729,7 @@ function main(argv, root = process.cwd()) {
       fail(
         `\u5225\u306E slug \u306B\u672A\u5B8C\u4E86\u306E run \u304C\u3042\u308A\u307E\u3059: ${others.map((r) => `${r.state.runId}(status: ${r.state.status})`).join(", ")}\u3002\u540C\u6642\u306B\u9032\u3081\u3089\u308C\u308B run \u306F 1 \u3064\u3060\u3051\u3067\u3059\u3002\u518D\u958B\u3057\u306A\u3044 run \u3092 finalize \u304B codiel-state stop --slug <slug> --reason <\u7406\u7531> \u3067\u7D42\u7AEF\u306B\u3057\u3066\u304B\u3089 init \u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044(orchestrating-runs \u306E \xA71)`
       );
+    stoppedAdjustProblem(root, slug, "\u958B\u59CB");
     if (gitBranchExists(root, `codiel/${slug}`))
       fail(
         `\u30D6\u30E9\u30F3\u30C1 codiel/${slug} \u304C\u65E2\u306B\u3042\u308A\u307E\u3059\u304C\u3001slug ${slug} \u306E run \u306F\u3042\u308A\u307E\u305B\u3093\u3002\u30D6\u30E9\u30F3\u30C1\u3092\u6D88\u3059\u304B\u3001\u5225\u306E slug \u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044`
@@ -2201,6 +2215,8 @@ function main(argv, root = process.cwd()) {
       fail(
         `\u5225\u306E slug \u306B\u672A\u5B8C\u4E86\u306E run \u304C\u3042\u308A\u307E\u3059: ${others.map((r) => `${r.state.runId}(status: ${r.state.status})`).join(", ")}\u3002\u7D42\u7AEF\u306B\u3057\u3066\u304B\u3089 reopen \u3057\u3066\u304F\u3060\u3055\u3044`
       );
+    if (!(st.status === "stopped" && baseHead))
+      stoppedAdjustProblem(root, slug, "\u518D\u958B");
     if (st.stopReason === "raguel-stop" && !humanApproved)
       fail(
         "\u3053\u306E run \u306F Raguel \u306E STOP \u3067\u6B62\u307E\u3063\u3066\u3044\u307E\u3059(stopReason: raguel-stop)\u3002\u518D\u958B\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044"

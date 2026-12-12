@@ -117,8 +117,8 @@ test("adjust の途中で止めた run がある間は、push と PR の作成�
   for (const command of [PUSH, PR_CREATE]) {
     const r = hook(root, command)
     expect(r?.permissionDecision, command).toBe("deny")
-    expect(r?.permissionDecisionReason).toContain("reopen")
-    expect(r?.permissionDecisionReason).toContain("--to adjust")
+    expect(r?.permissionDecisionReason).toContain("/codiel:run")
+    expect(r?.permissionDecisionReason).toContain("adjust-end")
   }
   expect(
     mcp(root, "create_pull_request", { title: "t", body: MARKER })
@@ -140,7 +140,7 @@ function setupStoppedFromOtherBranch(): string {
   return root
 }
 
-test("別のブランチからでも、止めた run のブランチへの push と --head 指定の PR の作成は拒む", () => {
+test("別のブランチからでも、止めた run があれば push と --head 指定の PR の作成は拒む", () => {
   const root = setupStoppedFromOtherBranch()
   for (const command of [
     "git push origin codiel/demo",

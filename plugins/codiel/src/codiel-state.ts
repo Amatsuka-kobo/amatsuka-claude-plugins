@@ -558,20 +558,34 @@ export function findActiveRun(root: string): ActiveRun | null {
   return best
 }
 
-// adjust の途中で止めた run(stopped で adjustBaseHead と run のブランチを持つもの)すべて。
-// reopen --to adjust で戻るまでは、adjust で入れたコミットを push と PR の作成で出させないために、
-// hook が push の宛先と PR の head をこの run のブランチと照らす
-export function stoppedAdjustRuns(
-  root: string
-): { runId: string; branch: string }[] {
+// adjust の途中で止めた run(stopped で adjustBaseHead を持つもの)すべて。この run があるうちは、
+// adjust で入れたコミットを adjust-end の検査の前に出させないため、hook がプロジェクト全体の
+// push と PR の作成を拒み、init と別の slug の reopen も失敗する(#438)
+export function stoppedAdjustRuns(root: string): { runId: string }[] {
   return allRuns(root).flatMap((r) =>
-    !r.legacy &&
-    r.state.status === "stopped" &&
-    r.state.adjustBaseHead &&
-    r.state.branch
-      ? [{ runId: r.state.runId, branch: r.state.branch }]
+    !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead
+      ? [{ runId: r.state.runId }]
       : []
   )
+}
+
+// 止めた adjust の run の解除の案内。hook と CLI の文言で同じものを使う
+export const STOPPED_ADJUST_GUIDE =
+  "自分で codiel-state reopen を呼ばずに、人へ伝えてください。解除するには、人がその run の intent のパスで /codiel:run を実行して再開し(戻り先は人が決める)、adjust-end で adjust を終えます。adjust の途中で stop すると、また同じ拒否に戻ります。その run を再開せずに捨てるときは、codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ> の後に stop で止めます(adjustBaseHead が消える)。止めた adjust の run が2つ以上あるときは、1つずつこのどちらかで片付けます"
+
+// adjust の途中で止めた別の slug の run があれば失敗させる。その run があるうちは hook が
+// プロジェクト全体の push と PR の作成を拒むので、別の run を始めると、その run は PR を出せず、
+// 止めた run も別の run が進行中のため reopen できなくなる(#438)
+function stoppedAdjustProblem(
+  root: string,
+  slug: string,
+  verb: "開始" | "再開"
+): void {
+  const stopped = stoppedAdjustRuns(root).filter((r) => r.runId !== slug)
+  if (stopped.length > 0)
+    fail(
+      `adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは push と PR の作成が止まるので、この run を${verb}できません。${STOPPED_ADJUST_GUIDE}`
+    )
 }
 
 // 1.2 以前の置き場の run を、読み取りと stop・record-outcome のほかで指したときの文言
@@ -1967,6 +1981,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         `別の slug に未完了の run があります: ${others.map((r) => `${r.state.runId}(status: ${r.state.status})`).join(", ")}。` +
           "同時に進められる run は 1 つだけです。再開しない run を finalize か codiel-state stop --slug <slug> --reason <理由> で終端にしてから init し直してください(orchestrating-runs の §1)"
       )
+    stoppedAdjustProblem(root, slug, "開始")
     // run の無い slug の run ブランチは、利用者が作ったか、別の slug の worktree ブランチと名前が
     // 重なったものなので、この run のものとして使わない
     if (gitBranchExists(root, `codiel/${slug}`))
@@ -2535,6 +2550,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `別の slug に未完了の run があります: ${others.map((r) => `${r.state.runId}(status: ${r.state.status})`).join(", ")}。終端にしてから reopen してください`
       )
+    // 止めた adjust の run 自身の reopen は解除の手段なので止めない。止めた adjust の run が
+    // 2つ以上あっても、どれか1つから再開できる
+    if (!(st.status === "stopped" && baseHead))
+      stoppedAdjustProblem(root, slug, "再開")
     if (st.stopReason === "raguel-stop" && !humanApproved)
       fail(
         "この run は Raguel の STOP で止まっています(stopReason: raguel-stop)。再開してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください"
