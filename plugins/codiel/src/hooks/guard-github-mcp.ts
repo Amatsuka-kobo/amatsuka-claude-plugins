@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-import { findActiveRun, stoppedAdjustRuns } from "../codiel-state.js"
+import {
+  findActiveRun,
+  STOPPED_ADJUST_GUIDE,
+  stoppedAdjustRuns
+} from "../codiel-state.js"
 import {
   emit,
   findMainRoot,
@@ -22,7 +26,7 @@ const MARKER = "<!-- codiel:generated -->"
 const TARGET_TOOL_RE =
   /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(issue_write|create_issue|update_issue|update_issue_body|add_issue_comment|update_issue_comment|create_pull_request|update_pull_request|update_pull_request_body|create_pull_request_review|pull_request_review_write|submit_pending_pull_request_review|add_comment_to_pending_review|add_pull_request_review_comment|add_reply_to_pull_request_comment)$/
 
-// adjust の途中で止めた run のブランチを照らす PR の作成。push_files・create_or_update_file・
+// adjust の途中で止めた run があれば PR の作成を拒む。push_files・create_or_update_file・
 // delete_file は hooks.json の matcher に入っていないので、ここでは扱わない(#435)
 const PR_CREATE_TOOL_RE =
   /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__create_pull_request$/
@@ -36,7 +40,7 @@ try {
     if (stopped.length > 0)
       emit(
         "deny",
-        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、PR の作成は拒みます。codiel-state reopen --slug <slug> --to <戻り先> で再開してから行ってください。triage の後の adjust で止めた run は --to adjust で adjust に戻れ、フェーズの途中で割り込んだ adjust で止めた run は、adjust で変えたものを最も早く作ったフェーズを --to に渡す(adjustBaseHead が消える)。進行中の run があると reopen は失敗するので、先にその run を stop で止める。止めた adjust の run が2つ以上あるときは、1つを再開して adjust-end を呼んだ後に stop で止め(adjustBaseHead が消える)、次の run を再開する`
+        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、PR の作成は拒みます。${STOPPED_ADJUST_GUIDE}`
       )
   }
   if (!TARGET_TOOL_RE.test(input.tool_name ?? "")) pass()

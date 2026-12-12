@@ -30,7 +30,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 - `git push` と PR の作成は、hook が拒む。adjust で入れたコミットは、`adjust-end` の検査を通した後にだけ出せる。
 - 使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` である。`start-phase`・`pass-gate`・`complete-phase`・`skip-phase`・`mark-ask`・`resume`・`wait-add` は失敗する。人への問いは、`mark-ask` を挟まずに AskUserQuestion だけで聞く。
 - Workflow モードでは、未マージのサブの worktree にコミットしても、`sub-reset` で持ち越せない。サブを直すときは、`sub-reset` でサブを戻し、次の Workflow で直させる。サブを外すときは `references/phase-workflow.md` の「サブを外す」に従う。
-- 止めるときは、先に `references/stop-cleanup.md` を読む。adjust の途中で止めた run が `reopen` で戻るまで、どの run の `git push` と PR の作成も hook が拒み、別の slug の run の `init` と `reopen` も失敗する。止める前に、このことを人へ伝える。
+- 止めるときは、先に `references/stop-cleanup.md` を読む。adjust の途中で止めた run が再開して `adjust-end` を通すまで、どの run の `git push` と PR の作成も hook が拒み、別の slug の run の `init` と `reopen` も失敗する。止める前に、このことと、再開せずに捨てるときは `reopen --to <adjust 以外のフェーズ>` の後に `stop` で止めることを人へ伝える。
 
 ## 原文の追記
 

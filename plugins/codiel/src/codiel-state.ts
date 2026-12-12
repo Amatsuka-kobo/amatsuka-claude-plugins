@@ -558,21 +558,20 @@ export function findActiveRun(root: string): ActiveRun | null {
   return best
 }
 
-// adjust の途中で止めた run(stopped で adjustBaseHead と run のブランチを持つもの)すべて。
-// reopen --to adjust で戻るまでは、adjust で入れたコミットを push と PR の作成で出させないために、
-// hook が push の宛先と PR の head をこの run のブランチと照らす
-export function stoppedAdjustRuns(
-  root: string
-): { runId: string; branch: string }[] {
+// adjust の途中で止めた run(stopped で adjustBaseHead を持つもの)すべて。この run があるうちは、
+// adjust で入れたコミットを adjust-end の検査の前に出させないため、hook がプロジェクト全体の
+// push と PR の作成を拒み、init と別の slug の reopen も失敗する(#438)
+export function stoppedAdjustRuns(root: string): { runId: string }[] {
   return allRuns(root).flatMap((r) =>
-    !r.legacy &&
-    r.state.status === "stopped" &&
-    r.state.adjustBaseHead &&
-    r.state.branch
-      ? [{ runId: r.state.runId, branch: r.state.branch }]
+    !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead
+      ? [{ runId: r.state.runId }]
       : []
   )
 }
+
+// 止めた adjust の run の解除の案内。hook と CLI の文言で同じものを使う
+export const STOPPED_ADJUST_GUIDE =
+  "自分で codiel-state reopen を呼ばずに、人へ伝えてください。解除するには、人がその run の intent のパスで /codiel:run を実行して再開し(戻り先は人が決める)、adjust-end で adjust を終えます。adjust の途中で stop すると、また同じ拒否に戻ります。その run を再開せずに捨てるときは、codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ> の後に stop で止めます(adjustBaseHead が消える)。止めた adjust の run が2つ以上あるときは、1つずつこのどちらかで片付けます"
 
 // adjust の途中で止めた別の slug の run があれば失敗させる。その run があるうちは hook が
 // プロジェクト全体の push と PR の作成を拒むので、別の run を始めると、その run は PR を出せず、
@@ -585,7 +584,7 @@ function stoppedAdjustProblem(
   const stopped = stoppedAdjustRuns(root).filter((r) => r.runId !== slug)
   if (stopped.length > 0)
     fail(
-      `adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは push と PR の作成が止まるので、先に codiel-state reopen --slug <その slug> --to <戻り先> で再開し、adjust を終えるか run を終えてから、この run を${verb}してください。止めた adjust の run が2つ以上あるときは、1つを再開して adjust-end を呼んだ後に stop で止め(adjustBaseHead が消える)、次の run を再開してください`
+      `adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは push と PR の作成が止まるので、この run を${verb}できません。${STOPPED_ADJUST_GUIDE}`
     )
 }
 

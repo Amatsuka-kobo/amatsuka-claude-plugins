@@ -184,6 +184,7 @@ codiel-state reopen --slug <slug> [--to <フェーズ>] [--scale <standard|light
 - `--mode` を `workflow` から `standard` に変えるときは、未マージのサブをすべて `sub-drop` と同じ処理で外す。マージ済みのサブは記録として進みの表に残す。
 - ベースブランチは state の値をそのまま使う。
 - 別の slug に `active` か `awaiting_human` の run があれば失敗する。今の `init` の検査(`:1386-1396`)を写す。
+- 別の slug に adjust の途中で止めた run(`adjustBaseHead` を持つ stopped の run)があっても失敗する。`init` も同じに失敗する。止めた adjust の run 自身の `reopen` は解除の手段なので、この検査に掛けない(#438、J16)。
 - adjust へ戻すときは、`reopen` が続けて `adjust-start` と同じ処理まで行う。`phase: adjust` が pending のまま残らないようにするためである。
 - `stop` は `adjust` を消すが、`adjust.startHead` は state の `adjustBaseHead` に残す。`reopen` が adjust に戻すときは、`adjustBaseHead` を新しい `adjust.startHead` に引き継ぐ。止めて再開するだけで、adjust で入れたコミットが `continue` の検査を経ずに finalize で push されないようにするためである。`awaiting_outcome` から戻すときは、`reopen` の時点の HEAD を `adjustBaseHead` にする。
 - `adjustBaseHead` は、`adjust-end`(`continue` と rewind)と、adjust 以外へ戻す `reopen` で消す。
@@ -478,6 +479,7 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 | J13 | rewind を CLI に出さず、`adjust-end` と `reopen` の中でだけ行う。Raguel の ASK を待つフェーズを戻すときは `--human-approved` を求める | active の run で直接呼んだり adjust を経たりすると、ASK を待つフェーズの記録を人の裁定なしに消せる |
 | J14 | adjust の間は push と PR の作成を拒む | adjust で入れたコミットを、`adjust-end` の検査の前に PR へ出させない |
 | J15 | 未マージのサブを外す `sub-drop` を足す | 進みの表を作り直す新しい try が無くなり、サブ intent の分け方を変えると workflow のゲートを通れなくなる |
+| J16 | adjust の途中で止めた run があるうちは、宛先を問わずプロジェクト全体の push と PR の作成を拒み、別の slug の `init` と `reopen` を失敗させる(#438) | J14 は `stop` で `adjust` が消えると外れる。止めた run のブランチと宛先を照らす方式は、`cd`・`pushd`・`env -C`・`GIT_DIR` などシェルの書き方で迂回できた。別の run を許すと、その run は PR を出せず、止めた run も `reopen` できなくなる |
 | J16 | `pass-gate workflow` は、マージした外していないサブを1件以上求める | workflow の途中で全サブを外すと、design から implement までのゲートをどこも通らない run になる(#365 のレビュー) |
 | J17 | 戻すときは裁定の無い ASK を最新の評価に限らず数え、承認した ASK を `approvedStops` に残す | 最新の評価だけを見ると、ASK の後に別の評価を足して外せる。承認を残さないと、戻すたびに同じ承認を求める(#365 のレビュー) |
 | J18 | guard-bash も `archive/*.json` を守る | guard-write だけでは、シェルのリダイレクトや `rm` で STOP の出どころを消せる(#365 のレビュー) |
@@ -522,6 +524,7 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 - 割り込みの合図はスキルの文面で見分ける(D6)ので、オーケストレーターが答えと取り違えたときは adjust に入らない。
 - STOP の直し方の案と、Jev に渡す確認の選択肢は LLM が作る。ツールは形式だけを検査する(2.0 の 5.4)。
 - Auto Ask を切るには鍵を外すしかなく、鍵を外すと Raguel の Jev による内容の判定も止まる。
+- adjust の途中で止めた run があるうちは、止めた run を脇に置いたまま無関係な push や別の run を進められない(J16)。解除はその run を再開して `adjust-end` を通すか、`reopen --to <adjust 以外>` の後に `stop` で止める。git の alias・`gh api`・スクリプトの中の push など、hook の字句の検出を経ない push は拾わない(#435)。
 - 1.2 で intent だけを残した run は、1.3 で同じ intent から本来の run を始められない(D3 の例外は 1.3 の run に限る)。slug を付け直して始める。
 
 ## 出典

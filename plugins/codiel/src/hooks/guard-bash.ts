@@ -6,6 +6,7 @@ import {
   findActiveRun,
   type RunState,
   readSubState,
+  STOPPED_ADJUST_GUIDE,
   type SubEntry,
   stoppedAdjustRuns
 } from "../codiel-state.js"
@@ -1750,13 +1751,13 @@ try {
   }
   // adjust の途中で止めた run が1つでもあれば、reopen で戻るまで、宛先を問わず push と PR の作成を拒む。
   // 宛先を読んで照らす方式は、cd・pushd・env・GIT_DIR などシェルの書き方で迂回できるため使わない。
-  // 止めた adjust は一時的な状態で、解除は reopen の1手で済む
+  // 解除は人がその run を再開して adjust-end で adjust を終えるか、adjust 以外へ戻して止める
   if (isGitPush || ghPrCreateTokens(cmd).length > 0) {
     const stopped = stoppedAdjustRuns(root)
     if (stopped.length > 0)
       emit(
         "deny",
-        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、push と PR の作成は拒みます。codiel-state reopen --slug <slug> --to <戻り先> で再開してから行ってください。triage の後の adjust で止めた run は --to adjust で adjust に戻れ、フェーズの途中で割り込んだ adjust で止めた run は、adjust で変えたものを最も早く作ったフェーズを --to に渡す(adjustBaseHead が消える)。進行中の run があると reopen は失敗するので、先にその run を stop で止める。止めた adjust の run が2つ以上あるときは、1つを再開して adjust-end を呼んだ後に stop で止め(adjustBaseHead が消える)、次の run を再開する`
+        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、push と PR の作成は拒みます。${STOPPED_ADJUST_GUIDE}`
       )
   }
   pass()
