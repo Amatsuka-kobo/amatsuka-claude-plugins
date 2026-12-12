@@ -1756,7 +1756,7 @@ try {
     if (stopped.length > 0)
       emit(
         "deny",
-        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、push と PR の作成は拒みます。codiel-state reopen --slug <slug> --to <戻り先> で再開してから行ってください。triage の後の adjust で止めた run は --to adjust で adjust に戻れ、フェーズの途中で割り込んだ adjust で止めた run は、adjust で変えたものを最も早く作ったフェーズを --to に渡す(adjustBaseHead が消える)`
+        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、push と PR の作成は拒みます。codiel-state reopen --slug <slug> --to <戻り先> で再開してから行ってください。triage の後の adjust で止めた run は --to adjust で adjust に戻れ、フェーズの途中で割り込んだ adjust で止めた run は、adjust で変えたものを最も早く作ったフェーズを --to に渡す(adjustBaseHead が消える)。進行中の run があると reopen は失敗するので、先にその run を stop か finalize で終端にする`
       )
   }
   pass()

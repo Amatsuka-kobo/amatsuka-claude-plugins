@@ -588,3 +588,34 @@ test("adjust の途中で止めた run があるうちは、別の slug の init
   git(root, "switch", "-q", "codiel/demo")
   expect(reopen(root, "--to", "adjust").code).toBe(0)
 })
+
+test("止めた adjust の run がある間は別の slug の止まった run の reopen を拒み、止めた adjust の run が2つあればどちらからでも再開できる(#438)", () => {
+  const root = tmpProject()
+  fs.writeFileSync(path.join(root, ".gitignore"), ".raguel/\n.codiel/\n")
+  git(root, "add", ".gitignore")
+  git(root, "commit", "-q", "-m", "ignore")
+  // run other を始めて止める(adjust を持たない止まった run)
+  expect(
+    init(root, "other", { intent: "docs/intents/2026-09-27-other.md" }).code
+  ).toBe(0)
+  expect(run(root, ["stop", "--slug", "other", "--reason", "user"]).code).toBe(
+    0
+  )
+  // run demo を triage まで進め、adjust の途中で止める
+  expect(init(root, "demo").code).toBe(0)
+  git(root, "switch", "-q", "-c", "codiel/demo")
+  passThrough(root, "demo", UNTIL_FINALIZE)
+  expect(start(root).code).toBe(0)
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
+  const r = run(root, ["reopen", "--slug", "other", "--to", "intent"])
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("demo")
+  // 止めた adjust の run が2つある形(修正前に作られた state)を作り、どちらも再開できることを確かめる
+  const otherState = JSON.parse(
+    fs.readFileSync(statePath(root, "other"), "utf8")
+  )
+  otherState.adjustBaseHead = git(root, "rev-parse", "HEAD")
+  otherState.branch = "codiel/other"
+  fs.writeFileSync(statePath(root, "other"), JSON.stringify(otherState))
+  expect(reopen(root, "--to", "adjust").code).toBe(0)
+})
