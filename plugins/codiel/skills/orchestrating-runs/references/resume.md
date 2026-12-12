@@ -1,11 +1,11 @@
 # 再開手順
 
-run を再開するときに読む。`active`・`awaiting_human` の run はこの文書の手順1〜9で、`stopped` などの止まった run は最後の「止まった run の再開」で再開する。
+run を再開するときに読む。`active`・`awaiting_human` の run はこの文書の手順1〜9で再開し、止まった run は最後の「止まった run の再開」に従う。
 
 1. run を特定して `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` で state を読む。
    - intent パスだけが分かっているときは frontmatter `run`、無ければ `state.intent` が一致する run を使う(`state.intent` だけで当たった run は再開前に slug・intent パス・現在フェーズをユーザーに確認する)。
    - `phases` に `test-code` が無い古い state は続行せず、`references/stop-cleanup.md` で `waits` を消してから `stop --slug <slug> --reason migrate` で止めてユーザーに理由を示し、intent を `abandoned` にせず、新しい slug の intent として始め直す(intent のファイル名と frontmatter の `run` を新しい slug に付け直す。本文 §1)。
-   - `state.status` が `awaiting_outcome` なら、この手順では再開せず、「止まった run の再開」に進む。
+   - `state.status` が `awaiting_outcome` なら再開せず終える(outcome 同期に任せる)。
    - `state.status` が `awaiting_human` で `awaiting_human` のフェーズが1つも無いときは、`resume --slug <slug>` で戻して修正ループを続ける。ラウンドは各フェーズの数え方(implement・test-code は要素の `attempts`、test-loop・fix-loop は `record-attempt` の回数)で記録済みの回数から続けて数え、手順6の出し直しはラウンドに数えない。
 2. 本文 §2「手順ファイルと読む時点」の時点3の範囲の手順ファイルを Read する。
 3. 作業ブランチを合わせる。
@@ -33,25 +33,29 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 
 ## 止まった run の再開
 
-`stopped` の run と、`awaiting_outcome` の run と、`branch` が `null` で `completed` の run(文書だけ残して終えた run)は、`codiel-state reopen` で同じ state のまま、戻り先のフェーズから再開する。ほかの `completed` と `rejected` の run は再開できないので、新しい slug の intent で始めると伝えて終える。
+入口の intent パスの run が `stopped`・`awaiting_outcome`・`completed`・`rejected` のとき、または古い置き場の run のときに、`capturing-intent` の `references/carry-over-intent.md` から入る。本文 §2.4 の「要望を含める」からも入る。このセクションが再開の入口であり、`reopen` を呼ぶのは手順8だけである。
 
-| `state.status` | 再開の仕方 |
+| run の状態 | 動き |
 | --- | --- |
-| `stopped` | `--to` を省くと、最初の passed でないフェーズへ戻る。最初の passed でないフェーズが adjust か finalize のときは、人に戻り先を聞いて `--to` に渡す |
-| `awaiting_outcome` | `gh pr view` で PR が OPEN かを確かめる(local モードに PR は無い)。OPEN なら `--to adjust` で再開する。OPEN でなければ、結末の同期が済むのを待つよう伝えて終える |
-| `completed`(`branch` が `null`) | `--to intent` で再開する。`codiel/<slug>` のブランチが既にあれば失敗するので、ブランチを消すか別の slug にする |
+| `stopped` | 手順1以降で再開する |
+| `completed` で `branch` が `null`(文書だけ残して終えた run) | 手順1以降で、`--to intent` として再開する。`codiel/<slug>` のブランチが既にあると `reopen` が失敗するので、ブランチを消すか別の slug にする |
+| `awaiting_outcome` | 再開しない。PR の結果が決まって結末が記録されるのを待ち、記録の後に新しい slug の intent で始めると伝えて終える |
+| `branch` が `null` でない `completed`、`rejected` | 再開しない。新しい slug の intent で始める |
+| 古い置き場の run(`get --slug` の `statePath` が `try-<n>/` の下にある run) | `reopen` できない。新しい slug の intent で始める |
+
+「新しい slug の intent で始める」は、続きを新しい intent で始めるかをユーザーに確認してから行う。新しい slug を決め、`docs/intents/YYYY-MM-DD-<新しい slug>.md` に同じ内容の intent を書き、frontmatter の `slug` と `run` を新しい slug にして、新しい run として `capturing-intent` の手順2から進める。
 
 1. 戻り先のフェーズを、AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`finalize` は選べない。最初の passed でないフェーズを推奨にする。
-2. 戻り先が `intent` のときは、実行モードを変えるかを聞く。変えるときは `--mode <standard|workflow>` を付ける。`--mode workflow` は規模が standard のときだけ使える。規模は、`capturing-intent` の承認ゲートで選ぶ。`workflow` から `standard` に変えると、`reopen` が未マージのサブを外す。外したサブ intent の `status` は `withdrawn` にして、intent のコミットに含める。`mode` が `workflow` になるときは、本文 §1 に従って Workflow ツールを確かめる。
+2. 戻り先が `intent` のときは、実行モードを変えるかを聞く。`capturing-intent` の `references/workflow-intents.md` の「再開」から来た run は、聞かず、モードを変えない。変えるときは `--mode <standard|workflow>` を付ける。`--mode workflow` は規模が standard のときだけ使える。規模は、`capturing-intent` の承認ゲートで選ぶ。`workflow` から `standard` に変えると、`reopen` が未マージのサブを外す。外したサブ intent の `status` は `withdrawn` にして、intent のコミットに含める。`mode` が `workflow` になるときは、本文 §1 に従って Workflow ツールを確かめる。
 3. `stopReason` が `raguel-stop` のときは、該当フェーズと `evaluationId` を示し、再開してよいかを人に聞く。承認されたら `--human-approved` を付ける。`reopen` が裁定の無い STOP か ASK を理由に失敗したときも、同じに聞いて、承認されたら付けて呼び直す。
 4. `stop-cleanup.md` の手順2・3に当たる片付けが済んでいなければ行う。未コミットの E2E レポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは、`stop` の片付けで消えている。コミットしていない変更が作業ツリーに残っていると、`reopen` は失敗する。
-5. `git switch <state.branch>` で run ブランチに合わせる。
-6. intent の `status` が `abandoned` なら、`approved` に戻す。implement か workflow を始めていた run は `in-progress` に戻す。`awaiting_outcome` の run で `done` なら、`in-progress` に戻す。Workflow モードでは、親と、`dropped` が true でない全サブの intent に同じ値を書く。変更があれば、`codiel(intent): <要約> (<slug>)` でコミットする。`reopen` は、その後の HEAD を連続性の起点にする。
-7. 戻り先が `intent` のときは、`reopen` を呼ばずに `capturing-intent` へ移る。聞き取りと承認ゲートの後に、`capturing-intent` の手順5の (4) が `reopen --slug <slug> --to intent` を呼び、手順2の `--mode` と手順3の `--human-approved` を渡す。以降は、手順8〜10を行わない。
-8. 戻り先が `intent` 以外のときは、`node <plugin-root>/scripts/codiel-state.mjs reopen --slug <slug> --to <フェーズ> [--human-approved]` を実行する。失敗したときは、標準エラー出力の理由に従って直し、同じ引数で1回だけ呼び直す。
+5. `state.branch` が `null` でなく、intent のフェーズを通した run は、`git switch <state.branch>` で run ブランチに合わせる。`state.branch` が `null` の run と、intent のフェーズを通す前に止めた run(`commit-failed` など)は、切り替えない。`reopen` が今のブランチを照らさず、ブランチの作成は `capturing-intent` が行う。
+6. intent の `status` が `abandoned` なら、`approved` に戻す。implement か workflow を始めていた run は `in-progress` に戻す。Workflow モードでは、親と、`dropped` が true でない全サブの intent に同じ値を書く。変更があれば、`codiel(intent): <要約> (<slug>)` でコミットする。`reopen` は、その後の HEAD を連続性の起点にする。
+7. 戻り先が `intent` のときは、`capturing-intent` の手順2に戻る。承認ゲートの後に `capturing-intent` の手順5が手順8を行うので、ここでは `reopen` を呼ばない。手順9は行わない。
+8. `node <plugin-root>/scripts/codiel-state.mjs reopen --slug <slug> --to <フェーズ> [--scale <standard|light>] [--mode <standard|workflow>] [--human-approved]` を1回だけ実行する。`--scale` と `--mode` は `--to intent` のときだけ付ける。失敗したときは、標準エラー出力の理由に従って直し、同じ引数で1回だけ呼び直す。
 9. 戻り先で `start-phase` を呼び、本文 §2 の手順ファイルに従って進める。
 10. `mode` が `workflow` の run を `workflow` 以前へ戻したときは、`start-phase workflow` の後に、`phase-workflow.md` の「サイクル」の手順1が、未マージのサブを親ブランチの HEAD から作り直す。具体的には、「ブランチの作り直し」の手順で新しいブランチと worktree を作り、`sub-update --worktree --branch --base` で付け直してから、`sub-reset --from design` で作り直す。マージ済みのサブは、そのまま残る。
 
 戻した後の最初の test-code では、ブランチに残った実装でテストが通ることがある。`state.implementedBeforeRewind` が true の run では、本文 §3 の契約の前提に、戻す前の実装が残っていることを書く。
 
-戻した run の `reports/` のファイル(`review-<m>.md`・`test-run-<n>.md` など)は、番号を続きから数え、前のファイルを上書きしない。`steps/` と `waits/` は、戻したフェーズの分が `rewinds/<m>/` へ移り、番号が 1 から始まる。
+戻した run の `reports/` のファイル(`review-<m>.md`・`test-run-<n>.md` など)は、番号を続きから数え、前のファイルを上書きしない。`waits/` は丸ごと `rewinds/<m>/` へ移り、`steps/` は戻したフェーズの分だけが移って、番号が 1 から始まる。

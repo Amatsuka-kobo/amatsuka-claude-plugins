@@ -21,7 +21,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 0. active run の確認
 
-聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。返った run のうち、入口の intent の run が `awaiting_outcome` のときは、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」へ移り、以降の手順は行わない。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の run の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。run の `mode` は、入口が intent パスのときに、ファイル名の slug で `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行して確かめる。run が無くて失敗したときは、`workflow` でないものとして扱う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
+聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。返った run のうち、入口の intent の run が `awaiting_outcome` のときは、PR の結果が決まって結末が記録されてから、新しい slug の intent で始めるよう伝えて終える。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の run の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。run の `mode` は、入口が intent パスのときに、ファイル名の slug で `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行して確かめる。run が無くて失敗したときは、`workflow` でないものとして扱う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
 
 ## 1. 前提確認とベースブランチの最新化
 
@@ -72,21 +72,27 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 - ドラフト作成前に派生文の言語を1回確認する(既存文書からの推定言語、無ければユーザーの使用言語を推奨にする。原文は原語のまま保つ)。
 - `../../references/intent-format.md` の書式(`## 実装方針` を含む全セクションと命名規則)でドラフトを作り、ファイル保存や `docs/intents/` 作成より前にメッセージ本文で全文を提示する(要約・抜粋にしない)。
-- 明示的な承認と同時に下表の3項目を決める(Issue から取り込んだ記録のうち原文から除くものがあればこのゲートで選んでもらう)。差し戻されたら手順3に戻って聞き直し、全文を再提示する。AskUserQuestion の「その他」などで中止が選ばれたら、保存・起票・`init` を行わず何も書いていないことと再実行できることを伝えて終了する。
+- 明示的な承認と同時に下表の3項目を決める(Issue から取り込んだ記録のうち原文から除くものがあればこのゲートで選んでもらう)。差し戻されたら手順3に戻って聞き直し、全文を再提示する。AskUserQuestion の「その他」などで中止が選ばれたら、保存・起票・`init`(再開では `reopen`)を行わず何も書いていないことと再実行できることを伝えて終了する。
 
 | 項目 | 選択肢 | 決めた後の動き |
 | --- | --- | --- |
-| 規模 | 標準 / 軽量 | `codiel-state init --scale` に渡す |
-| 文書だけ残して終えるか | 続行 / 終える | 終えるときは `--intent-only` で `init` し、intent の `pass-gate` 後に `close` で `completed` にする(run ブランチは作らない) |
+| 規模 | 標準 / 軽量 | `codiel-state init --scale`(再開では `reopen --scale`)に渡す |
+| 文書だけ残して終えるか | 続行 / 終える | 終えるときは `--intent-only` で `init` し、intent の `pass-gate` 後に `close` で `completed` にする(run ブランチは作らない)。止まった run の再開では、この問いを出さず、続行として扱う |
 | Issue 起票 | する / しない | github モードで入力に Issue が無いときだけ選択肢に出し、「する」が選ばれたら Issue 本文の言語を1回確認する |
 
 github モードで入力に Issue があるときと local モードでは、Issue 起票の問いを作らない。起票しない理由を、質問とは別に応答の本文に1行書く。
 
 ## 5. run の作成と保存
 
-`references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。run があるとき、新しく作る intent では slug を付け直して手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、何も書かずに、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。止まった run を `reopen` で再開するときは、この確認を行わない。
+`references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。run があるとき、新しく作る intent では slug を付け直して手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、何も書かずに、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。止まった run を再開するときは、この確認を行わない。
 
-`orchestrating-runs` の `references/resume.md` の「止まった run の再開」で戻り先が `intent` になった run は、(4) の `reopen` を最初に行い、その後に (1) から続ける。`reopen` は作業ツリーのコミットしていない変更で失敗するので、(1) の書き込みより前に呼ぶ。戻り先が `intent` 以外の run は、`resume.md` が再開するので、この手順に入らない。
+`orchestrating-runs` の `references/resume.md` の「止まった run の再開」で戻り先が `intent` になった run は、`init` を呼ばず、次の順で進める。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、人への確認・中止・起票の失敗の分岐は `reopen` の前に済ませる。戻り先が `intent` 以外の run は、`resume.md` が再開するので、この手順に入らない。
+
+1. (2) を行う。起票した番号は、まだ書かずに控える。
+2. (3) を行う。
+3. (4) の `reopen` を1回だけ呼ぶ。
+4. (1) を行う。控えた起票番号を frontmatter `issue` に入れる。
+5. (5) と (6) の「続行する」を行う。
 
 承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug> --kind confirm` と `resume` を使う)。
 
@@ -95,12 +101,12 @@ github モードで入力に Issue があるときと local モードでは、Is
 (2) github モードで Issue を扱うとき(Issue 番号の入口、または Issue 起票「する」)は `codiel` ラベルを確認・付与し、必要なら起票する。
 - `gh label list --search codiel --json name` に `codiel`(大文字小文字不問)が無ければ、AskUserQuestion で「作る(推奨)」「作らない」を聞く。「作る」なら `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を実行し、失敗時や「作らない」のときは pr フェーズで再度聞く旨を伝えてラベル付与を飛ばす。
 - Issue 番号の入口でラベルがあれば、`gh issue view <番号> --json labels` に無いときに `gh issue edit <番号> --add-label codiel` で付与する(失敗時はエラーを伝えて続行する)。
-- Issue 起票「する」のときだけ、`../../references/handoff-contract.md` に従い固定開始句「持ち込みモード: 以下の完成済み本文で起票」で gh-utility `issue-craft` を起動し、`<!-- codiel:generated -->` を含む `body` と `title`・`labels`(ラベルがあれば `codiel` を含める)を渡して起票番号を frontmatter `issue` に書く(`issue-craft` が使えなければ `../../references/intent-common.md` の「自前起票」に従う)。
-  - 持ち込みモードで承認が得られなかったら AskUserQuestion で「起票せず続行(`issue` は空のまま)」「本文を直して再提示」「中止」を聞く。「中止」なら `init` せず intent が作業ツリーに残っていることと再実行できることを伝えて終える。起票コマンド失敗時は `intent-common.md` の「失敗時」に従う(再試行前に重複起票を確かめる)。
+- Issue 起票「する」のときだけ、`../../references/handoff-contract.md` に従い固定開始句「持ち込みモード: 以下の完成済み本文で起票」で gh-utility `issue-craft` を起動し、`<!-- codiel:generated -->` を含む `body` と `title`・`labels`(ラベルがあれば `codiel` を含める)を渡して起票番号を frontmatter `issue` に書く(再開では (1) で書く。`issue-craft` が使えなければ `../../references/intent-common.md` の「自前起票」に従う)。
+  - 持ち込みモードで承認が得られなかったら AskUserQuestion で「起票せず続行(`issue` は空のまま)」「本文を直して再提示」「中止」を聞く。「中止」なら `init`(再開では `reopen`)を呼ばず、再実行できることを伝えて終える。再開でないときは、intent が作業ツリーに残っていることも伝える。起票コマンド失敗時は `intent-common.md` の「失敗時」に従う(再試行前に重複起票を確かめる)。
 
 (3) intent 以外の未コミット変更があれば、`references/uncommitted-changes.md` を読んで従う。
 
-(4) 次を実行する(`--intent` は repoRoot 相対パス)。止まった run を再開するときは、`init` の代わりに `reopen --slug <slug> --to intent --scale <承認ゲートで選んだ規模>` を実行する。`resume.md` の手順2で `--mode` を決めたときは付け、手順3で承認を得たときだけ `--human-approved` を付ける。
+(4) 次を実行する(`--intent` は repoRoot 相対パス)。止まった run を再開するときは、`init` の代わりに `resume.md` の手順8の `reopen` を、`--to intent --scale <承認ゲートで選んだ規模>` を付けて実行する。`resume.md` の手順2で `--mode` を決めたときは付け、手順3で承認を得たときだけ `--human-approved` を付ける。
 ```
 node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>]
 ```
