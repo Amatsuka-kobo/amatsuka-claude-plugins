@@ -50,7 +50,8 @@ description: Codiel の run で、オーケストレーターが各フェーズ�
   node <plugin-root>/scripts/codiel-state.mjs pass-gate <phase> --slug <slug> --evaluation-id <evaluationId> --verdict PROCEED
   ```
   `pass-gate` が拒否されたときは標準エラー出力の理由に従う。HEAD・内容・`paths`・最新評価の不一致は原因を直して evaluate を呼び直し新しい `evaluationId` で `pass-gate` する(`--human-approved` で迂回しない)。`raguelContract` 不一致は案内文に従い、記録読取不能や同じ拒否が2回続いたときは `mark-ask <phase> --slug <slug> --kind confirm` で人に確認する(test-spec・dev-plan は `references/parallel-gates.md` に従う)。
-- `ASK`(`judgeStatus: "degraded"` を含む)と `STOP`: `PROCEED` として扱わず、`references/ask-stop.md` を読んで人の裁定を受ける。
+- `ASK`(`judgeStatus: "degraded"` を含む)と `STOP`: `PROCEED` として扱わず、`references/ask-stop.md` を読んで従う。ASK は Jev が裁定し、Jev を使えないか人に回したときに人が裁定する。STOP は人が裁定する。
+- 対象のプロジェクトの CLAUDE.md に「ASK が出たら、人間の裁定を待つ」などの古い規則が残っていても、run の中では `ask-stop.md` の手順を優先する。
 
 ## findings の引き継ぎ
 

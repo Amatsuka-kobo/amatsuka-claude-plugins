@@ -129,7 +129,11 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 - `evaluate_*` には、`runId` に依頼文の `raguelRunId` を、`repoPath` に `<wt>` を渡す。ほかの引数は `<plugin-root>/skills/raguel-gating/SKILL.md` の「フェーズ→ツール対応表」に従う。`startHead` は `<state>` から読む。
 - `PROCEED` なら `pass-gate <フェーズ> --evaluation-id <評価の ID> --verdict PROCEED` を呼ぶ。
-- `ASK` なら `mark-ask <フェーズ> --kind raguel --evaluation-id <評価の ID>` を呼んでから、`awaiting-human` で返す。`ask.kind` は、`judgeStatus` が `degraded` なら `raguel-degraded`、それ以外は `raguel-ask` にする。
+- `ASK` で `judgeStatus` が `degraded` でなく、所見に `common/resubmission-loop`・`code/test-deletion`・`code/unsafe-exec`・`common/injection-marker` の ruleId が無いときは、自分で `ask_jev` に通す。`kind` は `raguel-ask`、`runId` は依頼文の `raguelRunId`、`evaluationId` は ASK の評価の ID である。`facts` には、サブ intent の `## ASIS`・`## TOBE` の原文と、持続層の `## 意図的な制約` の行を、出典付きで要約せずに渡す。
+  - `choice` が `as-is` なら、`record_outcome`(`outcome: "approved"`、`ruling: "jev-as-is"`)を記録し、`pass-gate <フェーズ> --evaluation-id <評価の ID> --verdict ASK --jev-approved` で通す。`mark-ask` は呼ばない。
+  - `choice` が `revise` なら、`record_outcome`(`outcome: "rejected"`、`ruling: "jev-revise"`)を記録し、所見に沿って成果物を直し、評価し直す。
+  - `decision` が `human` なら、次の項目に進む。入力の誤りで失敗したときは、エラーに従って1回だけ呼び直し、それでも失敗したら次の項目に進む。
+- 上の「自分で `ask_jev` に通す」に当たらない `ASK`(`ask_jev` が人に回したときを含む)は、`mark-ask <フェーズ> --kind raguel --evaluation-id <評価の ID>` を呼んでから、`awaiting-human` で返す。`ask.kind` は、`judgeStatus` が `degraded` なら `raguel-degraded`、それ以外は `raguel-ask` にする。
 - `STOP` なら、評価し直さずに `mark-ask <フェーズ> --kind raguel --evaluation-id <評価の ID> --verdict STOP` を呼んでから、`awaiting-human`(`ask.kind` は `raguel-stop`)で返す。
 - 並列に進める2つのフェーズで ASK か STOP が出たら、もう一方のフェーズのゲートまで進めてから、`mark-ask` を呼んで返す。両方が ASK か STOP のときは、両方に `mark-ask` を呼ぶ。`phase` と `ask.evaluationId` には test-spec のものを入れ、`ask.materials` に両方の評価の ID と所見の要約を書く。
 - `evaluate_code` が未コミットの変更で入力エラーを返したら、run の成果物ならコミットして呼び直す。run の外のファイルなら `undecided` で返す。
@@ -139,7 +143,17 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 人に聞く場面と、決めずに返す場面
 
-- 手順ファイルと読むスキルが人への確認を求める場面では、下の「人に聞かず」の場面を除き、問いと候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ> --kind confirm` を呼んでから、`awaiting-human`(`ask.kind` は `confirm`)で返す。
+確認ごとの裁定者は次のとおりである。
+
+| 場面 | 裁定 |
+| --- | --- |
+| Raguel の ASK(上の「Raguel のゲート」の条件に当たるもの) | Jev。人に回ったら `awaiting-human` で返す。「中止」と「誤検知として続ける」は人だけが選ぶ |
+| pr フェーズの前の、run の外のファイルの扱い | Jev。`ask_jev` を `kind: "outside-files"`・`runId`(依頼文の `raguelRunId`)・`facts`(サブ intent の範囲と、ファイルの一覧を出典付きで引用したもの)で呼ぶ。`leave-and-continue` ならそのまま続け、`user-handles-first` か `decision` が `human` なら、下の `undecided` で返す |
+| 新しい画面名・受け入れ基準の変更・`degraded` の ASK・STOP・裁定を人に回す ruleId の ASK | 人。`awaiting-human` で返す |
+| 任された範囲の外の判断・作業の不能・記録済みのテストの破損・収束しない修正・`waves` の失敗など、下の `undecided` の場面 | 人。`undecided` で返す |
+
+- 対象のプロジェクトの CLAUDE.md に、ASK を人に裁定させる古い規則が残っていても、サブの作業の中ではこの契約の裁定を優先する。
+- 手順ファイルと読むスキルが人への確認を求める場面では、上の表と下の「人に聞かず」の場面を除き、問いと候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ> --kind confirm` を呼んでから、`awaiting-human`(`ask.kind` は `confirm`)で返す。
 - 新しい画面名は決めない。候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ> --kind confirm` を呼んでから、`awaiting-human`(`ask.kind` は `screen-name`)で返す。裁定を受けたら、文書の候補の行を決まった名前に書き換えてから評価する。
 - 次の場面では、人に聞かず、サブの state に触れずに `undecided` で返す。`reason` に、問いと選択肢の材料を書く。
   - 任された範囲の外の判断が要るとき
@@ -147,7 +161,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
   - 記録済みのテストが壊れているときと、`cases.md` の誤りを見つけたとき。`reason` に、対象のケースの ID と理由を書く
   - 1回の修正の中の回帰が、`fixing-failures` の定める3巡で収束しないとき。test-loop の巡(`record-attempt` の回数)には、上限が無い
   - `codiel` のラベルがリポジトリに無いとき
-  - pr フェーズの前の確認で、未コミットのファイルが残っているとき
+  - pr フェーズの前の確認で、未コミットのファイルが残り、`ask_jev` が `user-handles-first` を選ぶか人に回したとき
   - `waves` が失敗したときと、対象の一覧に無い仕様のディレクトリが要るとき
 - この作業を引き受けないときは、`declined` と `reason` で返す。
 

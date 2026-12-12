@@ -4,7 +4,21 @@
 
 ## ASK
 
-`judgeStatus` が `degraded` でない通常の `ASK` に適用する。
+`judgeStatus` が `degraded` でない通常の `ASK` に適用する。まず「Jev の裁定」を行い、人に回ったときだけ「人の裁定」へ進む。
+
+### Jev の裁定
+
+所見に `common/resubmission-loop`・`code/test-deletion`・`code/unsafe-exec`・`common/injection-marker` の ruleId があるときは、Jev を呼ばずに「人の裁定」へ進む。
+
+1. `mcp__plugin_codiel_raguel__ask_jev` を `kind: "raguel-ask"`・`runId`・`evaluationId`(ASK の evaluationId)で呼ぶ。サブの ASK では、`runId` にサブの Raguel の run ID を渡す。
+   - `facts` には、intent 文書の `## ASIS`・`## TOBE` の原文と、持続層の `## 意図的な制約` の行を、出典(ファイルのパスと見出し)付きで要約せずに渡す。
+   - 呼び直せるのは、前の呼び出しが Jev の呼び出しの失敗(`no-key`・`jev-error`)だったときだけである。
+   - 入力の誤りで失敗したら、エラーに従って1回だけ呼び直す。それでも失敗したら「人の裁定」へ進む。
+2. `decision` が `human` なら、Jev の裁定を終えて「人の裁定」へ進む。Raguel MCP に鍵が届いていないとき(`reason` が `no-key`)も同じである。
+3. `choice` が `as-is` なら、`record_outcome`(`outcome: "approved"`、`ruling: "jev-as-is"`、`evaluationId`、`notes`: Jev の選択と自信度)を記録し、`node <plugin-root>/scripts/codiel-state.mjs pass-gate <phase> --slug <slug> --evaluation-id <ASK の evaluationId> --verdict ASK --jev-approved` でゲートを通す。`mark-ask`・`resume`・AskUserQuestion は使わない。次フェーズへ所見を「Jev が承認した指摘」として引き継ぐ。
+4. `choice` が `revise` なら、`record_outcome`(`outcome: "rejected"`、`ruling: "jev-revise"`、`evaluationId`、`notes`: 所見の要約)を記録し、所見に沿って成果物を直し(コード系はコミット、文書系は保存)、evaluate を呼び直す。再び `ASK` が返ったら、新しい `evaluationId` でこの手順を繰り返す。`STOP` が返ったら、「STOP」の手順に従う。
+
+### 人の裁定
 
 1. 所見(`ruleId`・`severity`・`message`)と `decisionPoint`・`reasons`・`casePath` から、何がどこで懸念されたかを要約する。
 2. `node <plugin-root>/scripts/codiel-state.mjs mark-ask <phase> --slug <slug> --kind raguel --evaluation-id <evaluationId>` で run を `awaiting_human` にする。
@@ -39,7 +53,7 @@
 
 ## degraded の ASK
 
-`judgeStatus` が `degraded` の `ASK`(設定読込エラーやパイプライン内部エラーなど評価基盤の失敗)に適用する。
+`judgeStatus` が `degraded` の `ASK`(設定読込エラーやパイプライン内部エラーなど評価基盤の失敗)に適用する。Jev には回さず、人が裁定する。
 
 1. 所見と `degradedReasons` から失敗内容を要約し、`node <plugin-root>/scripts/codiel-state.mjs mark-ask <phase> --slug <slug> --kind raguel --evaluation-id <evaluationId>` で `awaiting_human` にする。
 2. 通常の ASK と同じ規則で質問文を書き、AskUserQuestion で「再評価」「そのまま承認」「止める」を聞く。
