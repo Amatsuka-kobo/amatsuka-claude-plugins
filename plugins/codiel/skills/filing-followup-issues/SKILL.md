@@ -11,6 +11,10 @@ triage フェーズで、最新の `reports/review-<m>.md` のうち、fix-loop 
 
 ユーザーへの確認の前の `node <plugin-root>/scripts/codiel-state.mjs mark-ask triage --slug <slug> --kind confirm` と回答後の `node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>` は `orchestrating-runs` §2.4に従う。
 
+## Jev に任せる起票の判断
+
+起票するかの判断は、所見ごとに `ask_jev`(`kind: "triage"`、`runId` は `raguelRunId`)に通す。`facts` には、所見のブロックと、intent の範囲(`## 要求`・`## 受け入れ基準`)を、出典付きで引用して渡す。`choice` が `file-issue` なら起票対象、`skip` なら見送りとする。人に回った所見(`decision` が `human`)と、まとめ方の判断は、各モードの手順のとおりユーザーに聞く。ユーザーに聞く所見が無いときは、一覧の提示と質問を省く。
+
 ## github モードの手順
 
 1. 最新の `reports/review-<m>.md` から medium・low の所見を抽出し、`→ 採否: 採用` の所見は直した所見として除く。既に `→ フォローアップ: #<Issue番号>` が付いている所見は起票済みとして除く。
