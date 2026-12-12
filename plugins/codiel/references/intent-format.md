@@ -35,8 +35,8 @@
 | `approved` | 承認ゲートを通過して保存された状態(文書だけで終えた run もこの値のまま残る) | intent フェーズ |
 | `in-progress` | run が implement に入った状態。Workflow モードでは、親とすべてのサブ intent を同時にこの値にし、finalize でまとめて `done` にする | implement の開始時。Workflow モードでは `workflow` フェーズの開始時 |
 | `done` | finalize の判定で持ち越しを除く原文の要望がすべて達成された状態 | finalize |
-| `abandoned` | run を止め、この intent を続けない状態(`commit-failed`・`migrate` の停止と、run の途中の要望を含めるための停止では `abandoned` にせず元の値を保つ) | `stop` の後にオーケストレーターが更新する |
-| `withdrawn` | Workflow モードで `sub-drop` により外したサブ intent の状態。外したサブの slug は使い直せず、`reopen` の後も `approved` に戻さない | `sub-drop` の後にオーケストレーターが更新する |
+| `abandoned` | run を止め、この intent を続けない状態(`commit-failed`・`migrate`・`restart-workflow`・`intent-extended` の停止では `abandoned` にせず元の値を保つ。`restart-workflow` は Workflow モードで始め直すための停止、`intent-extended` は run の途中の要望を含めるための停止である) | `stop` の後にオーケストレーターが更新する |
+| `withdrawn` | Workflow モードで `sub-drop` か `reopen --mode standard` により外したサブ intent の状態。外したサブの slug は使い直せず、`reopen` の後も `approved` に戻さない | 外した後にオーケストレーターが更新する |
 
 ## 本文のセクション
 

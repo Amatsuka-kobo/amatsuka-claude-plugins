@@ -82,7 +82,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
 7. 手順1の `warnings` や手順2の `configWarnings` が空でなければ、全文をユーザーに示してから進む(警告だけでは止めない)。
 8. `node <plugin-root>/scripts/codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。
-   - `status` が `active` か `awaiting_human` の run があれば、run を作らずに止まる。slug と `status` を示し、古い置き場の run は続けられないので、`references/stop-cleanup.md` を経て `codiel-state stop --slug <slug> --reason migrate` で止めてから新しい slug で始めるよう案内する。
+   - `status` が `active` か `awaiting_human` の run があれば、run を作らずに止まる。slug と `status` を示し、古い置き場の run は続けられないので、止めてから新しい slug で始めるよう案内する。止めるときは、`codiel-state get --slug <slug>` の `waits` を読む。空なら `codiel-state stop --slug <slug> --reason migrate` で止める。残っていれば、待ちの報告が古い置き場の `.codiel/runs/<slug>/try-<n>/waits/` にあることを示し、人に確かめてから `--abandon-waits` を付けて止める。古い置き場の run には `wait-clear`・`wait-done` を呼べないので、`stop-cleanup.md` の待ちの手順1は使わない。未コミットの E2E レポートと worktree の片付けは、`references/stop-cleanup.md` の手順2・3に従う。
    - `status` が `awaiting_outcome` の run は、止めない。PR の結末は結末の同期で記録されることだけを伝える。PR が開いている間も、新しい run を始めてよい。
    - `stopped`・`completed`・`rejected` の run は、何もしない。
 
@@ -107,7 +107,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
   - 自由記述は、省略と同じ聞き取りを、その文を原文の最初の記録として始める。出所は「`/codiel:run` の引数」とし、`../../references/intent-format.md` の「本文のセクション」に従って `## ASIS`・`## TOBE` へ振り分ける。
 - Issue 番号・intent パス・自由記述・省略のどの入口も `capturing-intent` スキルへつなぎ、重複確認・聞き取り・現状調査・ドラフト承認・`codiel-state init` までを進める。
 - 入口の intent パスに対応する未終端の run(frontmatter `run` または `state.intent` が一致する run)が見つかったときは、`references/resume.md` に従って `state.phase` から再開する。`state.intent` だけで当たった run は、再開前に slug・intent パス・現在フェーズを示してユーザーに確認する。
-- 入口の intent パスの run が `stopped`・`awaiting_outcome` のとき、または `branch` が `null` の `completed` のときは、`references/resume.md` の「止まった run の再開」に従って再開する。
+- 入口の intent パスの run が止まっているとき(`stopped`・`awaiting_outcome`・`completed`・`rejected`、または古い置き場の run)は、`capturing-intent` の手順1が `references/carry-over-intent.md` で判定し、`references/resume.md` の「止まった run の再開」に従う。
 - 承認ゲートで「終える」(intent-only)が選ばれたら `close` で `completed` にして終え、「続行」が選ばれたら intent を `passed` にして discuss 以降を進める。
 
 ## 2. フェーズ進行表
@@ -208,7 +208,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   ```
   `mark-ask` が受け付けるのは `in_progress` または `awaiting_human` のフェーズと、`pending` の finalize である。次のフェーズが `pending` の合間で確認するときは、先に次のフェーズを `start-phase` してから `mark-ask` する。
 - run の途中でユーザーが言葉を足したら、どのフェーズでも承認を取らず即座に intent の原文(`## ASIS` / `## TOBE`)末尾へ日付・話者・出所の行つきで追記し、既存の原文は書き換えない。追記が intent-sync より後のときは、`mark-ask --kind confirm` の後にこの run に含めるかを確認して `resume` する。
-  - 含める: `references/stop-cleanup.md` を経て `node <plugin-root>/scripts/codiel-state.mjs stop --slug <slug> --reason ask-aborted` で止め、intent の `status` は書き換えずに、`references/resume.md` の「止まった run の再開」で `--to intent` へ戻す。
+  - 含める: `references/stop-cleanup.md` を経て `node <plugin-root>/scripts/codiel-state.mjs stop --slug <slug> --reason intent-extended` で止め、intent の `status` は書き換えずに、`references/resume.md` の「止まった run の再開」で `--to intent` へ戻す。
   - 含めない: run を続け、追記の直後に `<plugin-root>/references/intent-format.md` の持ち越しの注記を足す(finalize で「持ち越し」に載せる)。
 - `codiel-state stop` を呼ぶすべての場面では、先に `references/stop-cleanup.md` を読んで待ち・E2E レポート・worktree の後片付けと完了報告の一覧を行う。
 
