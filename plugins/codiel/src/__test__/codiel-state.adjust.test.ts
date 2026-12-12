@@ -643,3 +643,22 @@ test("state を読めない run があるときは、止めた adjust の run �
   fs.writeFileSync(statePath(root, "demo"), "{")
   expect(stoppedAdjustRuns(root)).toMatchObject([{ runId: "demo" }])
 })
+
+test("1.2 の古い置き場の読めない state と state の無いディレクトリは数えず、別の slug の読めない state は init を拒み、止めた run 自身の reopen は通す(#440)", () => {
+  const root = adjustRun()
+  const runs = path.join(root, ".codiel", "runs")
+  fs.mkdirSync(path.join(runs, "legacy", "try-1"), { recursive: true })
+  fs.writeFileSync(path.join(runs, "legacy", "try-1", "state.json"), "{")
+  fs.mkdirSync(path.join(runs, "empty"), { recursive: true })
+  expect(stoppedAdjustRuns(root)).toEqual([])
+  expect(run(root, ["get", "--active"]).out.unreadableRuns).toEqual([])
+  // 別の slug の読めない state
+  fs.mkdirSync(path.join(runs, "broken"), { recursive: true })
+  fs.writeFileSync(path.join(runs, "broken", "state.json"), "{")
+  expect(run(root, ["get", "--active"]).out.unreadableRuns).toEqual(["broken"])
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
+  const r = init(root, "other", { intent: "docs/intents/2026-09-27-other.md" })
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("broken")
+  expect(reopen(root, "--to", "adjust").code).toBe(0)
+})

@@ -109,12 +109,13 @@ function allRuns(root, broken = []) {
     } catch {
       isBroken = true;
     }
+    const direct = fs2.existsSync(path2.join(runsRoot, d.name, "state.json"));
     if (isBroken) {
       process.stderr.write(
         `codiel: \u58CA\u308C\u305F state \u306E run \u3092\u98DB\u3070\u3057\u307E\u3057\u305F: ${d.name}
 `
       );
-      broken.push(d.name);
+      if (direct) broken.push(d.name);
       continue;
     }
     if (r) found.push(r);

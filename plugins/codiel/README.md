@@ -135,6 +135,7 @@ adjust は、triage の後に置いたフェーズです。run の規則に縛�
   - 解除するには、その run の intent のパスで `/codiel:run` を実行して再開し(戻り先は人が決めます)、`adjust-end` で adjust を終えます。adjust の途中でもう一度 `stop` すると、同じ拒否に戻ります。
   - 再開せずに捨てるときは、`codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ>` の後に `stop` で止めます。adjust で入れたコミットの印(`adjustBaseHead`)が消えます。
   - 進行中の run が別にあると再開できないので、先にその run を止めます。止めた adjust の run が2つ以上あるときは、1つずつ上のどちらかで片付けます。
+  - state.json を読めない run も、止めた adjust の run かを確かめられないので同じに扱います。その run の state を直すか、run のディレクトリを片付けるまで拒みます。
   - run ブランチを消していると再開できません。`git switch -c codiel/<slug> <ブランチを消す前のコミット>` で作り直してから再開します。
 - どのフェーズの途中でも、待っている問いへの答えでない発言で adjust に割り込めます。対象は、run の成果物か進め方を変える要望です。進み具合の質問や「続けて」は、割り込みに当たりません。答えか割り込みか迷うときは、どちらとして扱うかを聞きます。合図はスキルの文面で見分けるので、答えと取り違えたときは adjust に入りません。
 - 割り込みで足した要望は、intent の原文の末尾へ追記します。作業中のフェーズか人の確認を待っている間の割り込みは、adjust の間にコミットします。フェーズの間の割り込みは、`continue` で戻るときだけ、コミットせずに残して次のフェーズの `start-phase` の後にコミットし、フェーズ名で戻すときは `adjust-end` の前にコミットします。test-spec と dev-plan の一方だけが passed のときも、フェーズの間と同じです。Raguel の ASK を待っている間の割り込みは、追記を書かずに控えます。`continue` なら裁定の後に、フェーズ名なら戻り先の `start-phase` の後に、戻り先が intent なら intent の書き込みに含めて書きます。詳細は `skills/orchestrating-runs/references/adjust.md` の「原文の追記」にあります。
