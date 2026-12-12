@@ -103,6 +103,21 @@ export function ghPostPhaseProblem(
     : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})`
 }
 
+// push と、ブランチへの書き込み(gh api・GitHub MCP)をフェーズで判定する。workflow フェーズの決まった形の
+// push は guard-bash だけが読むので、ここでは扱わない
+export function pushPhaseProblem(
+  state: Pick<RunState, "phase" | "phases" | "adjust">
+): string | null {
+  // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させない(1.3 設計書 3.2)
+  if (state.adjust)
+    return "adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください"
+  const phase = state.phase
+  return ["pr", "fix-loop", "triage", "finalize"].includes(phase as string) &&
+    state.phases["test-loop"]?.status === "passed"
+    ? null
+    : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})`
+}
+
 // base と p を結合したパスを、OS が開くときと同じ順で実体へ辿る。`..` を字句で先に畳まず、
 // セグメントを前から読み、存在するところまでは realpath で実体にしてから次のセグメントを付ける。
 // `alias/../state.json`(alias は別の場所への symlink)を、alias の実体の親の state.json に解く。
