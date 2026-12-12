@@ -74,8 +74,8 @@ export function init(
   return run(root, [...args, ...extra])
 }
 
-export function statePath(root: string, slug: string, tryN = 1): string {
-  return path.join(root, ".codiel/runs", slug, `try-${tryN}`, "state.json")
+export function statePath(root: string, slug: string): string {
+  return path.join(root, ".codiel/runs", slug, "state.json")
 }
 
 // pass-gate の検査の入口。intent を in_progress にした run を作る
@@ -160,20 +160,12 @@ export function casesProjectDir(root: string): string {
   return path.join(root, ".raguel", "cases", "demo")
 }
 
-// slug の最新の try の state を読む
+// slug の run の state を読む
 export function latestState(root: string, slug: string) {
-  const dir = path.join(root, ".codiel/runs", slug)
-  const n = Math.max(
-    ...fs
-      .readdirSync(dir)
-      .filter((d) => /^try-\d+$/.test(d))
-      .map((d) => Number(d.slice(4)))
-  )
-  return JSON.parse(fs.readFileSync(statePath(root, slug, n), "utf8"))
+  return JSON.parse(fs.readFileSync(statePath(root, slug), "utf8"))
 }
 
 export const CODE_PHASES = [
-  "carry-over",
   "workflow",
   "test-code",
   "implement",

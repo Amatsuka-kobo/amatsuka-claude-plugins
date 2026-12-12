@@ -122,7 +122,7 @@ test("pass-gate 検査 10: raguelContract の無い run は検査の代わりに
   const r = run(root, gateArgs("intent", "ev-ok", "PROCEED"))
   expect(r.code).toBe(1)
   expect(r.err.trim()).toBe(
-    "codiel: この run は Raguel の記録の形式が古い(raguelContract なし)ため、この版ではゲートを通せない。`codiel-state stop --slug demo --reason migrate` で止めてから、`/codiel:run docs/intents/2026-09-27-demo.md` で同じ intent の新しい try を始める。"
+    "codiel: この run は Raguel の記録の形式が古い(raguelContract なし)ため、このバージョンではゲートを通せない。`codiel-state stop --slug demo --reason migrate` で止めてから、新しい slug の intent で始める。"
   )
 })
 

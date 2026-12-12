@@ -14,7 +14,7 @@ test("init --intent-only の run は branch が null で、intent の pass-gate 
   const created = init(root, "demo", {}, ["--intent-only"])
   expect(created.code).toBe(0)
   expect(created.out.state.branch).toBeNull()
-  expect(created.out.state.raguelRunId).toBe("demo-try-1")
+  expect(created.out.state.raguelRunId).toBe("demo")
   passThrough(root, "demo", ["intent"])
   const r = run(root, ["close", "--slug", "demo", "--reason", "intent-only"])
   expect(r.code).toBe(0)

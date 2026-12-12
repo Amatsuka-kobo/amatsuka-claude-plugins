@@ -16,7 +16,7 @@ import {
 const readState = (root: string) =>
   JSON.parse(fs.readFileSync(statePath(root, "demo"), "utf8"))
 
-const STEPS = ".codiel/runs/demo/try-1/steps"
+const STEPS = ".codiel/runs/demo/steps"
 const STEPS_DIR = `${STEPS}/unit`
 
 // 単位の報告かタスクレビューの結果を置き、repoRoot 相対のパスを返す
@@ -178,7 +178,7 @@ test("step-update は計画書 §6.2 の表の遷移だけを許し、記録の�
     "--worktree",
     ".codiel/worktrees/demo/step-1",
     "--branch",
-    "codiel/demo-try-1-step-1",
+    "codiel/demo.w-step-1",
     "--base",
     "b1"
   ])
@@ -186,7 +186,7 @@ test("step-update は計画書 §6.2 の表の遷移だけを許し、記録の�
   const s1 = running.out.state.implement.steps["1"]
   expect(s1.status).toBe("running")
   expect(s1.worktree).toBe(".codiel/worktrees/demo/step-1")
-  expect(s1.branch).toBe("codiel/demo-try-1-step-1")
+  expect(s1.branch).toBe("codiel/demo.w-step-1")
   expect(s1.commits).toStrictEqual({ base: "b1", head: null })
   expect(stepUpdate(root, "1", "pending").code).not.toBe(0)
   expect(stepUpdate(root, "1", "merged").code).not.toBe(0)
@@ -230,7 +230,7 @@ test("step-update は reviewing へ進む前に報告を、merged へ進む前�
   fs.writeFileSync(path.join(root, "report.md"), "x")
   for (const wrong of [
     "report.md",
-    ".codiel/runs/demo/try-1/report.md",
+    ".codiel/runs/demo/report.md",
     `${STEPS_DIR}/notes.md`,
     `${STEPS_DIR}/deep/report.md`,
     `${STEPS_DIR}/../../report.md`,

@@ -17,7 +17,7 @@ import {
 } from "./helpers/codiel-state-fixtures.js"
 
 const WT = ".codiel/worktrees/demo/sub-a"
-const BRANCH = "codiel/demo--sub-a-try-1"
+const BRANCH = "codiel/demo--sub-a"
 
 function subAdd(root: string, sub: string, extra: string[] = []) {
   return run(root, [
@@ -124,7 +124,7 @@ test("sub-add は進みの表に登録し、サブの state を作る", () => {
     scale: "standard",
     depends: [],
     branch: BRANCH,
-    raguelRunId: "demo-try-1-s1",
+    raguelRunId: "demo.s1",
     merged: false,
     round: 1,
     failures: 0
@@ -133,13 +133,12 @@ test("sub-add は進みの表に登録し、サブの state を作る", () => {
   expect(st.mode).toBe("sub")
   expect(st.runId).toBe("demo")
   expect(st.branch).toBe(BRANCH)
-  expect(st.raguelRunId).toBe("demo-try-1-s1")
+  expect(st.raguelRunId).toBe("demo.s1")
   expect(st.baseBranch).toBe("codiel/demo")
   expect(st.issue).toBe(12)
   expect(st.raguelContract).toBe(2)
   for (const ph of [
     "intent",
-    "carry-over",
     "discuss",
     "workflow",
     "intent-sync",
@@ -161,49 +160,6 @@ test("sub-add は、軽量のサブの design を SKIPPED で通す", () => {
     status: "passed",
     verdict: "SKIPPED"
   })
-})
-
-test("sub-add --merged は、前の try でマージ済みだったサブにだけ付けられ、state を作らない", () => {
-  const root = parentRun({ "base-branch": "main" })
-  const first = subAdd(root, "done", ["--merged"])
-  expect(first.code).toBe(1)
-  expect(first.err).toMatch(/前の try でマージ済みだった/)
-  expect(subAdd(root, "done").code).toBe(0)
-  expect(subAdd(root, "open").code).toBe(0)
-  passSubPhases(root, "done", ["fix-loop"])
-  expect(subUpdate(root, "done", ["--merged"]).code).toBe(0)
-  run(root, ["stop", "--slug", "demo", "--reason", "x"])
-  expect(init(root, "demo", { "base-branch": "main" }).code).toBe(0)
-  expect(subAdd(root, "open", ["--merged"]).code).toBe(1)
-  const r = subAdd(root, "done", ["--merged"])
-  expect(r.code).toBe(0)
-  expect(r.out.sub.merged).toBe(true)
-  expect(r.out.subStatePath).toBeNull()
-  const second = path.join(
-    path.dirname(statePath(root, "demo", 2)),
-    "subs",
-    "done",
-    "state.json"
-  )
-  expect(fs.existsSync(second)).toBe(false)
-  expect(subs(root)[0]).toMatchObject({ stage: "merged", ready: false })
-  // サブを登録しないまま止めた try を挟んでも、それより前の try のマージを見る
-  run(root, ["stop", "--slug", "demo", "--reason", "x"])
-  expect(init(root, "demo", { "base-branch": "main" }).code).toBe(0)
-  run(root, ["stop", "--slug", "demo", "--reason", "x"])
-  expect(init(root, "demo", { "base-branch": "main" }).code).toBe(0)
-  expect(subAdd(root, "open", ["--merged"]).code).toBe(1)
-  // slug が同じでも、別の intent のサブは、マージ済みにしない
-  const other = subAdd(root, "done", [
-    "--merged",
-    "--intent",
-    "docs/intents/2026-01-01-other.md"
-  ])
-  expect(other.code).toBe(1)
-  expect(other.err).toMatch(/同じ intent のサブ/)
-  // 読めない try は飛ばし、それより前の try を見る
-  fs.writeFileSync(statePath(root, "demo", 2), "{broken")
-  expect(subAdd(root, "done", ["--merged"]).code).toBe(0)
 })
 
 test("sub-add は、登録されていない依存先・登録済みの slug・不正な slug を拒否する", () => {
@@ -310,7 +266,7 @@ test("pass-gate --sub は、サブの run ID の記録と、サブの worktree �
   recordEvaluation(root, "demo", "design", "PROCEED", "e-parent", { subject })
   expect(gate("e-parent").code).toBe(1)
   recordEvaluation(root, "demo", "design", "PROCEED", "e-sub", {
-    runId: "demo-try-1-s1",
+    runId: "demo.s1",
     subject
   })
   const ok = gate("e-sub")
@@ -531,7 +487,7 @@ test("subs は、サブの state から次の工程を導く", () => {
   expect(stageOf()[1]).toStrictEqual(["broken", false])
 })
 
-test("subs は、ask があるサブを人の判断待ちにし、nextReset と前の try の表を返す", () => {
+test("subs は、ask があるサブを人の判断待ちにし、nextReset を返す", () => {
   const root = parentRun({ "base-branch": "main" })
   expect(subAdd(root, "sub-a").code).toBe(0)
   expect(subUpdate(root, "sub-a", ["--ask", '{"kind":"undecided"}']).code).toBe(
@@ -549,12 +505,6 @@ test("subs は、ask があるサブを人の判断待ちにし、nextReset と�
   fs.mkdirSync(archive, { recursive: true })
   fs.writeFileSync(path.join(archive, "1.json"), "{}")
   expect(subs(root)[0].nextReset).toBe(2)
-  run(root, ["stop", "--slug", "demo", "--reason", "x"])
-  const r = init(root, "demo", { "base-branch": "main" })
-  expect(r.code).toBe(0)
-  expect(r.out.state.mode).toBe("workflow")
-  expect(subs(root)).toStrictEqual([])
-  expect(subs(root, ["--try", "1"]).map((s) => s.slug)).toStrictEqual(["sub-a"])
 })
 
 test("sub-update は、渡したフラグをまとめて反映し、空の文字列で ask と ruling を消す", () => {
@@ -594,7 +544,7 @@ test("sub-update は、決まった形でない worktree とブランチの名�
   expect(subAdd(root, "sub-a").code).toBe(0)
   expect(subUpdate(root, "sub-a", ["--worktree", "src"]).code).toBe(1)
   expect(subUpdate(root, "sub-a", ["--branch", "main"]).code).toBe(1)
-  expect(subUpdate(root, "sub-a", ["--branch", `${BRANCH}-r1`]).code).toBe(0)
+  expect(subUpdate(root, "sub-a", ["--branch", `${BRANCH}.r1`]).code).toBe(0)
   expect(subUpdate(root, "sub-a", ["--round", "0"]).code).toBe(1)
   expect(subUpdate(root, "sub-a", ["--ask", "{x"]).code).toBe(1)
 })
@@ -619,53 +569,6 @@ test("init --mode workflow は --scale light を拒否する", () => {
   const r = init(root, "demo", { scale: "light" }, ["--mode", "workflow"])
   expect(r.code).toBe(1)
   expect(r.err).toMatch(/--scale standard/)
-})
-
-test("try-2 以降の init は、stopped・completed・rejected の try から mode を引き継ぐ", () => {
-  for (const status of ["stopped", "completed", "rejected"]) {
-    const root = tmpProject()
-    init(root, "demo", { "base-branch": "main" }, ["--mode", "workflow"])
-    const p = statePath(root, "demo")
-    const st = JSON.parse(fs.readFileSync(p, "utf8"))
-    st.status = status
-    fs.writeFileSync(p, JSON.stringify(st))
-    const r = init(root, "demo", { "base-branch": "main" })
-    expect(r.code, status).toBe(0)
-    expect(r.out.state.mode, status).toBe("workflow")
-  }
-})
-
-test("init は、PR の結果を待つ try の上に、次の try を作らない", () => {
-  for (const mode of ["standard", "workflow"]) {
-    const root = tmpProject()
-    init(root, "demo", { "base-branch": "main" }, ["--mode", mode])
-    const p = statePath(root, "demo")
-    const st = JSON.parse(fs.readFileSync(p, "utf8"))
-    st.status = "awaiting_outcome"
-    fs.writeFileSync(p, JSON.stringify(st))
-    const r = init(root, "demo", { "base-branch": "main" }, [
-      "--mode",
-      "workflow",
-      "--human-approved"
-    ])
-    expect(r.code, mode).toBe(1)
-    expect(r.err, mode).toMatch(/PR の結果を待っています/)
-    expect(fs.existsSync(statePath(root, "demo", 2)), mode).toBe(false)
-  }
-})
-
-test("try-2 以降の init は、前の try のサブの未解決の STOP があると、人の承認を求める", () => {
-  const root = withSubWorktree({ "base-branch": "main" })
-  recordEvaluation(root, "demo", "design", "STOP", "e-stop", {
-    runId: "demo-try-1-s1"
-  })
-  run(root, ["stop", "--slug", "demo", "--reason", "x"])
-  const r = init(root, "demo", { "base-branch": "main" })
-  expect(r.code).toBe(1)
-  expect(r.err).toMatch(/e-stop/)
-  expect(
-    init(root, "demo", { "base-branch": "main" }, ["--human-approved"]).code
-  ).toBe(0)
 })
 
 // ---- 以下は、--sub のコマンドがサブの state とサブの worktree だけを使うことの確認 ----
@@ -773,14 +676,14 @@ test("pass-gate --sub のコード系のゲートは、サブの worktree の HE
     ])
   // メインの作業ツリーの HEAD を評価した記録では通らない
   recordEvaluation(root, "demo", "test-code", "PROCEED", "e-main", {
-    runId: "demo-try-1-s1",
+    runId: "demo.s1",
     subject: { repoPath: root, head: git(root, "rev-parse", "HEAD"), base }
   })
   const bad = gate("e-main")
   expect(bad.code).toBe(1)
   expect(bad.err).toMatch(/現在の HEAD/)
   recordEvaluation(root, "demo", "test-code", "PROCEED", "e-sub", {
-    runId: "demo-try-1-s1",
+    runId: "demo.s1",
     subject: { repoPath: wt, head: git(wt, "rev-parse", "HEAD"), base }
   })
   const ok = gate("e-sub")
@@ -911,7 +814,7 @@ test("sub-add は、親の intent や登録済みのサブと同じ intent の�
   expect(same("docs/intents/2026-09-27-sub-a.md").code).toBe(1)
 })
 
-test("subs は、フェーズの欠けたサブの state を broken として返し、壊れた前の try の state は文言で止まる", () => {
+test("subs は、フェーズの欠けたサブの state を broken として返す", () => {
   const root = parentRun({ "base-branch": "main" })
   expect(subAdd(root, "sub-a").code).toBe(0)
   editSub(root, "sub-a", (st) => {
@@ -921,13 +824,6 @@ test("subs は、フェーズの欠けたサブの state を broken として返
   const broken = run(root, ["get", ...SUB])
   expect(broken.code).toBe(1)
   expect(broken.err).toMatch(/サブの state を読めません/)
-  run(root, ["stop", "--slug", "demo", "--reason", "x"])
-  expect(init(root, "demo", { "base-branch": "main" }).code).toBe(0)
-  fs.writeFileSync(statePath(root, "demo", 1), "{ broken")
-  const r = run(root, ["subs", "--slug", "demo", "--try", "1"])
-  expect(r.code).toBe(1)
-  expect(r.err).toMatch(/state を読めません/)
-  expect(r.err).not.toMatch(/SyntaxError/)
 })
 
 test("step-update --sub は、worktree の記録を受けない", () => {
@@ -976,21 +872,6 @@ test("pass-gate workflow は、マージしていないサブ intent がある�
   ])
   expect(r.code).toBe(1)
   expect(r.err).toMatch(/マージしていないサブ intent があります: sub-a/)
-})
-
-test("try-2 以降の init は、評価の記録に無いサブの state の STOP も数える", () => {
-  const root = withSubWorktree({ "base-branch": "main" })
-  editSub(root, "sub-a", (st) => {
-    Object.assign(st.phases.design, {
-      status: "awaiting_human",
-      verdict: "STOP",
-      evaluationId: "e-state-stop"
-    })
-  })
-  run(root, ["stop", "--slug", "demo", "--reason", "x"])
-  const r = init(root, "demo", { "base-branch": "main" })
-  expect(r.code).toBe(1)
-  expect(r.err).toMatch(/e-state-stop/)
 })
 
 // ---- sub-reset ----
@@ -1148,21 +1029,21 @@ test("sub-reset は、進みの表の branch をサブの state に写し、reba
   const root = prSub()
   const wt = wtOf(root)
   // ブランチの作り直しの後を模す。新しい名前のブランチを同じパスの worktree に切り替える
-  git(wt, "switch", "-q", "-c", `${BRANCH}-r1`)
-  expect(subUpdate(root, "sub-a", ["--branch", `${BRANCH}-r1`]).code).toBe(0)
+  git(wt, "switch", "-q", "-c", `${BRANCH}.r1`)
+  expect(subUpdate(root, "sub-a", ["--branch", `${BRANCH}.r1`]).code).toBe(0)
   expect(subReset(root, "implement").code).toBe(0)
   const st = readSub(root, "sub-a")
-  expect(st.branch).toBe(`${BRANCH}-r1`)
+  expect(st.branch).toBe(`${BRANCH}.r1`)
   expect(st.rebaseHead).toBe(git(wt, "rev-parse", "HEAD"))
 })
 
 test("sub-reset は、進みの表とサブの state の raguelRunId を -r<m> 付きにし、pass-gate --sub は新しい ID で照合する", () => {
   const root = prSub()
   expect(subReset(root, "implement").code).toBe(0)
-  expect(readSub(root, "sub-a").raguelRunId).toBe("demo-try-1-s1-r1")
-  expect(readParent(root).subs?.[0].raguelRunId).toBe("demo-try-1-s1-r1")
+  expect(readSub(root, "sub-a").raguelRunId).toBe("demo.s1.r1")
+  expect(readParent(root).subs?.[0].raguelRunId).toBe("demo.s1.r1")
   expect(subReset(root, "implement").code).toBe(0)
-  expect(readSub(root, "sub-a").raguelRunId).toBe("demo-try-1-s1-r2")
+  expect(readSub(root, "sub-a").raguelRunId).toBe("demo.s1.r2")
   expect(run(root, ["start-phase", "implement", ...SUB]).code).toBe(0)
   const wt = wtOf(root)
   commitFiles(wt, ["src/impl.ts"], "impl")
@@ -1182,12 +1063,12 @@ test("sub-reset は、進みの表とサブの state の raguelRunId を -r<m> �
       "PROCEED"
     ])
   recordEvaluation(root, "demo", "implement", "PROCEED", "e-impl", {
-    runId: "demo-try-1-s1-r1",
+    runId: "demo.s1.r1",
     subject
   })
   expect(gate().code).toBe(1)
   recordEvaluation(root, "demo", "implement", "PROCEED", "e-impl", {
-    runId: "demo-try-1-s1-r2",
+    runId: "demo.s1.r2",
     subject
   })
   expect(gate().code).toBe(0)
@@ -1210,23 +1091,20 @@ test("sub-reset は、raguelRunId が 64 文字を超えるときに失敗し、
     ]).code
   ).toBe(0)
   const wt = `.codiel/worktrees/${slug}/sub-a`
-  git(root, "worktree", "add", "-q", "-b", `codiel/${slug}--sub-a-try-1`, wt)
+  git(root, "worktree", "add", "-q", "-b", `codiel/${slug}--sub-a`, wt)
   expect(run(root, ["sub-update", ...sub, "--worktree", wt]).code).toBe(0)
-  // 14 桁の try の番号にして、-s1-r1 を付けた ID を 65 文字にする
+  // slug は 40 文字までなので、親の runId を書き換えて .s1.r1 を付けた ID を 65 文字にする
   const runs = path.join(root, ".codiel/runs", slug)
-  fs.renameSync(path.join(runs, "try-1"), path.join(runs, "try-99999999999999"))
-  const before = fs.readdirSync(path.join(runs, "try-99999999999999", "subs"))
+  const parentFile = statePath(root, slug)
+  const parent = JSON.parse(fs.readFileSync(parentFile, "utf8"))
+  parent.runId = "a".repeat(59)
+  fs.writeFileSync(parentFile, JSON.stringify(parent))
+  const before = fs.readdirSync(path.join(runs, "subs"))
   const r = run(root, ["sub-reset", ...sub, "--from", "design"])
   expect(r.code).toBe(1)
   expect(r.err).toMatch(/64 文字/)
-  expect(
-    fs.existsSync(
-      path.join(runs, "try-99999999999999", "subs", "sub-a", "archive")
-    )
-  ).toBe(false)
-  expect(
-    fs.readdirSync(path.join(runs, "try-99999999999999", "subs"))
-  ).toStrictEqual(before)
+  expect(fs.existsSync(path.join(runs, "subs", "sub-a", "archive"))).toBe(false)
+  expect(fs.readdirSync(path.join(runs, "subs"))).toStrictEqual(before)
 })
 
 test("sub-reset --from implement は、実装のステップの記録を消し、同じ id のステップを登録し直せる", () => {
@@ -1453,7 +1331,7 @@ test("sub-reset は、壊れたサブの state を --from design で作り直し
     expect(st.mode).toBe("sub")
     expect(st.intent).toBe(fresh.intent)
     expect(st.baseBranch).toBe("codiel/demo")
-    expect(st.raguelRunId).toBe("demo-try-1-s1-r1")
+    expect(st.raguelRunId).toBe("demo.s1.r1")
     expect(subs(root)[0].stage, damage).toBe("implement")
     const archived = fs.readFileSync(
       path.join(path.dirname(subStatePath(root, "sub-a")), "archive", "1.json"),
@@ -1514,30 +1392,11 @@ test("sub-reset は、親の state と進みの表のほかの項目を変えな
   const after = readParent(root)
   expect(after.subs?.[0]).toStrictEqual({
     ...before.subs?.[0],
-    raguelRunId: "demo-try-1-s1-r1"
+    raguelRunId: "demo.s1.r1"
   })
   const { subs: _a, updatedAt: _u1, ...restAfter } = after
   const { subs: _b, updatedAt: _u2, ...restBefore } = before
   expect(restAfter).toStrictEqual(restBefore)
-})
-
-test("try-2 以降の init は、作り直す前の run ID(-r<m> の無いものと、前の -r<番号>)の未解決の STOP を調べる", () => {
-  for (const old of ["demo-try-1-s1", "demo-try-1-s1-r1"]) {
-    const root = withSubWorktree({ "base-branch": "main" })
-    expect(subReset(root, "design").code).toBe(0)
-    expect(subReset(root, "design").code).toBe(0)
-    expect(readSub(root, "sub-a").raguelRunId).toBe("demo-try-1-s1-r2")
-    recordEvaluation(root, "demo", "design", "STOP", "e-old-stop", {
-      runId: old
-    })
-    run(root, ["stop", "--slug", "demo", "--reason", "x"])
-    const r = init(root, "demo", { "base-branch": "main" })
-    expect(r.code, old).toBe(1)
-    expect(r.err, old).toMatch(/e-old-stop/)
-    expect(
-      init(root, "demo", { "base-branch": "main" }, ["--human-approved"]).code
-    ).toBe(0)
-  }
 })
 
 // ---- sub-reset が、評価していない変更と人の裁定を隠さないことの確認 ----
@@ -1622,27 +1481,27 @@ test("sub-reset は、人の裁定を待つフェーズか未解決の STOP が�
   const stopped = prSub()
   passSubWithHead(stopped, ["review"])
   recordEvaluation(stopped, "demo", "test-loop", "STOP", "e-stop", {
-    runId: "demo-try-1-s1"
+    runId: "demo.s1"
   })
   const r = subReset(stopped, "fix-loop")
   expect(r.code).toBe(1)
   expect(r.err).toMatch(/e-stop/)
-  expect(readSub(stopped, "sub-a").raguelRunId).toBe("demo-try-1-s1")
+  expect(readSub(stopped, "sub-a").raguelRunId).toBe("demo.s1")
   expect(subReset(stopped, "fix-loop", ["--human-approved"]).code).toBe(0)
-  expect(readSub(stopped, "sub-a").raguelRunId).toBe("demo-try-1-s1-r1")
+  expect(readSub(stopped, "sub-a").raguelRunId).toBe("demo.s1.r1")
 })
 
 test("sub-reset は、人が作り直しを承認した STOP を後の作り直しで数えず、新しい STOP は数える", () => {
   const root = prSub()
   passSubWithHead(root, ["review"])
   recordEvaluation(root, "demo", "test-loop", "STOP", "e-stop", {
-    runId: "demo-try-1-s1"
+    runId: "demo.s1"
   })
   expect(subReset(root, "fix-loop", ["--human-approved"]).code).toBe(0)
   const again = subReset(root, "fix-loop")
   expect(again.code, again.err).toBe(0)
   recordEvaluation(root, "demo", "fix-loop", "STOP", "e-new", {
-    runId: "demo-try-1-s1-r2"
+    runId: "demo.s1.r2"
   })
   const r = subReset(root, "fix-loop")
   expect(r.code).toBe(1)
@@ -1654,7 +1513,7 @@ test("sub-reset は、人が作り直しを承認した後も、人の裁定を�
   const root = prSub()
   passSubWithHead(root, ["review"])
   recordEvaluation(root, "demo", "test-loop", "STOP", "e-stop", {
-    runId: "demo-try-1-s1"
+    runId: "demo.s1"
   })
   expect(subReset(root, "fix-loop", ["--human-approved"]).code).toBe(0)
   editSub(root, "sub-a", (st) => {
@@ -1729,7 +1588,7 @@ test("誤検知の裁定は、ほかの run の評価の ID と、評価の ID �
   passSubWithHead(root, ["review"])
   expect(run(root, ["start-phase", "fix-loop", ...SUB]).code).toBe(0)
   recordEvaluation(root, "demo", "fix-loop", "STOP", "e-foreign", {
-    runId: "other-try-1"
+    runId: "other"
   })
   recordRuling(root, "demo", "fix-loop", "e-foreign", "false-positive")
   const gate = () =>
@@ -1790,28 +1649,9 @@ test("mark-ask は、誤検知の裁定を記録済みの STOP を、新しい�
 test("subs は、sub-reset が進みの表を書く前に止まっていても、サブの state の Raguel の run ID を返す", () => {
   const root = prSub()
   editSub(root, "sub-a", (st) => {
-    st.raguelRunId = "demo-try-1-s1-r1"
+    st.raguelRunId = "demo.s1.r1"
   })
-  expect(subs(root)[0].raguelRunId).toBe("demo-try-1-s1-r1")
-})
-
-test("try-2 以降の init は、作り直す前のサブの state に残る STOP も数える", () => {
-  const root = prSub()
-  passSubWithHead(root, ["review"])
-  editSub(root, "sub-a", (st) => {
-    Object.assign(st.phases["test-loop"], {
-      verdict: "STOP",
-      evaluationId: "e-archived-stop"
-    })
-  })
-  expect(subReset(root, "fix-loop", ["--human-approved"]).code).toBe(0)
-  editState(root, (st) => {
-    st.baseBranch = "main"
-  })
-  run(root, ["stop", "--slug", "demo", "--reason", "x"])
-  const r = init(root, "demo", { "base-branch": "main" })
-  expect(r.code).toBe(1)
-  expect(r.err).toMatch(/e-archived-stop/)
+  expect(subs(root)[0].raguelRunId).toBe("demo.s1.r1")
 })
 
 test("sub-reset は、進みの表を書く前に止まった作り直しを、番号を進めずに進みの表へ反映する", () => {
@@ -1819,18 +1659,18 @@ test("sub-reset は、進みの表を書く前に止まった作り直しを、�
   expect(subReset(root, "implement").code).toBe(0)
   // サブの state を書いた後、進みの表を書く前に止まった状態にする
   editState(root, (st) => {
-    if (st.subs) st.subs[0].raguelRunId = "demo-try-1-s1"
+    if (st.subs) st.subs[0].raguelRunId = "demo.s1"
   })
   const r = subReset(root, "implement")
   expect(r.code).toBe(0)
   expect(r.out.repaired).toBe(true)
-  expect(readParent(root).subs?.[0].raguelRunId).toBe("demo-try-1-s1-r1")
+  expect(readParent(root).subs?.[0].raguelRunId).toBe("demo.s1.r1")
   expect(subs(root)[0].nextReset).toBe(2)
 })
 
 test("sub-reset は、worktree のブランチが進みの表の branch と違うと拒否する", () => {
   const root = prSub()
-  git(wtOf(root), "switch", "-q", "-c", `${BRANCH}-r1`)
+  git(wtOf(root), "switch", "-q", "-c", `${BRANCH}.r1`)
   const r = subReset(root, "implement")
   expect(r.code).toBe(1)
   expect(r.err).toMatch(/進みの表の branch/)
@@ -1894,10 +1734,10 @@ function rebuildOnAdvancedParent(root: string): string {
   commitFiles(root, ["src/from-other-sub.ts"], "other sub")
   git(root, "branch", "-f", "codiel/demo")
   const base = git(root, "rev-parse", "HEAD")
-  git(wt, "checkout", "-q", "-b", `${BRANCH}-r1`, base)
+  git(wt, "checkout", "-q", "-b", `${BRANCH}.r1`, base)
   git(wt, "cherry-pick", oldHead)
   expect(
-    subUpdate(root, "sub-a", ["--branch", `${BRANCH}-r1`, "--base", base]).code
+    subUpdate(root, "sub-a", ["--branch", `${BRANCH}.r1`, "--base", base]).code
   ).toBe(0)
   return wt
 }
@@ -1944,7 +1784,7 @@ test("sub-reset --from fix-loop は、続けて呼んでも前の作り直しの
   expect(subReset(root, "fix-loop").code).toBe(0)
   const r = subReset(root, "fix-loop")
   expect(r.code, r.err).toBe(0)
-  expect(readSub(root, "sub-a").raguelRunId).toMatch(/-r2$/)
+  expect(readSub(root, "sub-a").raguelRunId).toMatch(/\.r2$/)
 })
 
 test("sub-reset は、evaluationId の無い STOP も人の承認なしには外さない", () => {
@@ -1973,7 +1813,7 @@ test("sub-reset は、archive を書いた後に止まった作り直しを、�
   expect(
     fs.readdirSync(path.join(dir, "archive")).filter((f) => f.endsWith(".json"))
   ).toEqual(["1.json"])
-  expect(readSub(root, "sub-a").raguelRunId).toMatch(/-r1$/)
+  expect(readSub(root, "sub-a").raguelRunId).toMatch(/\.r1$/)
 })
 
 test("skip-phase fix-loop --sub は、前のゲートの後に評価していないコミットがあると拒否する", () => {
@@ -2020,7 +1860,7 @@ test("途中で止まった sub-reset は、違う --from の呼び直しを止�
   expect(wrong.err).toMatch(/--from implement で呼び直してください/)
   const r = subReset(root, "implement")
   expect(r.code, r.err).toBe(0)
-  expect(readParent(root).subs?.[0].raguelRunId).toMatch(/-r1$/)
+  expect(readParent(root).subs?.[0].raguelRunId).toMatch(/\.r1$/)
 })
 
 test("軽量のサブの sub-reset --from design は、途中で止まった後に同じ --from で呼び直せる", () => {
@@ -2043,7 +1883,7 @@ test("軽量のサブの sub-reset --from design は、途中で止まった後�
   })
   const r = subReset(root, "design")
   expect(r.code, r.err).toBe(0)
-  expect(readParent(root).subs?.[0].raguelRunId).toMatch(/-r1$/)
+  expect(readParent(root).subs?.[0].raguelRunId).toMatch(/\.r1$/)
 })
 
 test("sub-reset --from fix-loop は、skip-phase fix-loop を挟んだ2回目でも、評価済みのコミットを数えない", () => {

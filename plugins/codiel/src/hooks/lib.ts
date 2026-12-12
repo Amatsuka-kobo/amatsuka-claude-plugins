@@ -59,7 +59,7 @@ function realOrAncestor(p: string): string {
 
 // abs が、進みの表に記録したサブ intent の worktree の中か。中なら、そのサブを返す。
 // 見分けるのは worktree の記録との照合だけで、パスから slug を読み取らない。
-// マージ済みのサブは対象にしない。片付けた後の同じパスを、別の単位が使いうるためである
+// マージ済みのサブと外したサブは対象にしない。片付けた後の同じパスを、別の単位が使いうるためである
 export function subForPath(
   state: RunState,
   mainRoot: string,
@@ -68,7 +68,7 @@ export function subForPath(
   if (state.mode !== "workflow") return null
   const target = realOrAncestor(abs)
   for (const sub of state.subs ?? []) {
-    if (sub.merged || !sub.worktree) continue
+    if (sub.merged || sub.dropped || !sub.worktree) continue
     const wt = realOrAncestor(path.join(mainRoot, sub.worktree))
     const rel = path.relative(wt, target)
     if (

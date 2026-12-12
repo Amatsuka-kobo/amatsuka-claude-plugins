@@ -5,12 +5,21 @@ import { expect, test } from "vitest"
 import { findActiveRun, readCodielConfig } from "../codiel-state.js"
 import {
   fullRun,
-  INIT_DEFAULTS,
   init,
   run,
   statePath,
   tmpProject
 } from "./helpers/codiel-state-fixtures.js"
+
+// 1.2 以前の置き場(.codiel/runs/<slug>/try-<n>/state.json)
+function legacyPath(root: string, slug: string, n = 1): string {
+  return path.join(root, ".codiel/runs", slug, `try-${n}`, "state.json")
+}
+
+// 1.2 以前の置き場の run を、get・stop・record-outcome のほかで指したときの文言
+function legacyMessage(slug: string, status: string): string {
+  return `codiel: .codiel/runs/${slug} は 1.2 以前の codiel で始めた run(status: ${status})であり、1.3 では続けられない。1.2 のうちに終えるか、\`codiel-state stop --slug ${slug} --reason migrate\` で止めてから、intent のファイル名と frontmatter の run を新しい slug に付け直して \`/codiel:run\` で始める。`
+}
 
 // codiel 0.x が書いた state version 1 の run を置く
 function writeV1(root: string, n: number, status: string): void {
@@ -47,14 +56,9 @@ function writeV1(root: string, n: number, status: string): void {
   fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify(state))
 }
 
-// 設計書 §6.2.4 の文言テンプレート
-function v1Message(n: number, status: string): string {
-  return `codiel: .codiel/runs/issue-${n} は codiel 0.x の run(state version 1、status: ${status})であり、この版では再開できない。codiel 0.x で完了させるか、\`codiel-state stop --slug issue-${n} --reason migrate\` で止めてから、\`/codiel:run ${n}\` で新しい run を始める。`
-}
-
 // --- state v2 の形 ---
 
-test("v1 の run には get と stop だけが通り、ほかのコマンドは §6.2.4 の文言で失敗する", () => {
+test("v1 の run には get と stop だけが通り、ほかのコマンドは 古い置き場の文言で失敗する", () => {
   const root = tmpProject()
   writeV1(root, 5, "active")
   const get = run(root, ["get", "--slug", "issue-5"])
@@ -80,9 +84,9 @@ test("v1 の run には get と stop だけが通り、ほかのコマンドは 
   ]) {
     const r = run(root, [...args, "--slug", "issue-5"])
     expect(r.code, args[0]).toBe(1)
-    expect(r.err, args[0]).toBe(`${v1Message(5, "active")}\n`)
+    expect(r.err, args[0]).toBe(`${legacyMessage("issue-5", "active")}\n`)
   }
-  const saved = JSON.parse(fs.readFileSync(statePath(root, "issue-5"), "utf8"))
+  const saved = JSON.parse(fs.readFileSync(legacyPath(root, "issue-5"), "utf8"))
   expect(saved.status).toBe("active")
   expect(saved.version).toBe(1)
   const stop = run(root, ["stop", "--slug", "issue-5", "--reason", "migrate"])
@@ -91,7 +95,7 @@ test("v1 の run には get と stop だけが通り、ほかのコマンドは 
   expect(stop.out.state.stopReason).toBe("migrate")
 })
 
-test("get --active は v1 の active と awaiting_human の run を runs に含めず、run ごとに文言を stderr に出す", () => {
+test("get --active は v1 の active と awaiting_human の run を runs に含めず、legacyRuns に返す", () => {
   const root = tmpProject()
   writeV1(root, 1, "active")
   writeV1(root, 4, "awaiting_human")
@@ -102,10 +106,16 @@ test("get --active は v1 の active と awaiting_human の run を runs に含�
   expect(
     r.out.runs.map((x: { state: { runId: string } }) => x.state.runId)
   ).toStrictEqual(["demo"])
-  const lines = r.err.split("\n").filter((l) => l !== "")
-  expect(lines.sort()).toStrictEqual(
-    [v1Message(1, "active"), v1Message(4, "awaiting_human")].sort()
-  )
+  expect(r.err).toBe("")
+  expect(
+    r.out.legacyRuns.map((x: { slug: string; status: string }) => [
+      x.slug,
+      x.status
+    ])
+  ).toStrictEqual([
+    ["issue-1", "active"],
+    ["issue-4", "awaiting_human"]
+  ])
 })
 
 test("get --active は v1 の awaiting_outcome の run を version 1 のまま runs に含め、文言を出さない", () => {
@@ -126,7 +136,7 @@ test("get --active は v1 の awaiting_outcome の run を version 1 のまま r
     r.out.runs.map((x: { state: { runId: string } }) => [x.state.runId, x])
   )
   expect(Object.keys(byId).sort()).toStrictEqual(["demo", "issue-2"])
-  expect(byId["issue-2"].statePath).toBe(statePath(root, "issue-2"))
+  expect(byId["issue-2"].statePath).toBe(legacyPath(root, "issue-2"))
   expect(byId["issue-2"].state.version).toBe(1)
   expect(byId["issue-2"].state.status).toBe("awaiting_outcome")
   expect("integration" in byId["issue-2"].state).toBe(false)
@@ -173,7 +183,7 @@ test("record-outcome は v1 の awaiting_outcome の run を v2 と同じ遷移�
     [3, "rejected"]
   ] as const) {
     const saved = JSON.parse(
-      fs.readFileSync(statePath(root, `issue-${n}`), "utf8")
+      fs.readFileSync(legacyPath(root, `issue-${n}`), "utf8")
     )
     expect(saved.version).toBe(1)
     expect(saved.status).toBe(status)
@@ -187,7 +197,7 @@ test("record-outcome は v1 の awaiting_outcome の run を v2 と同じ遷移�
   expect(active.err).toBe("")
 })
 
-test("record-outcome は awaiting_outcome 以外の v1 の run への approved を §6.2.4 の文言で拒否する", () => {
+test("record-outcome は awaiting_outcome 以外の v1 の run への approved を 古い置き場の文言で拒否する", () => {
   const root = tmpProject()
   for (const [n, status] of [
     [1, "active"],
@@ -205,15 +215,15 @@ test("record-outcome は awaiting_outcome 以外の v1 の run への approved �
       "approved"
     ])
     expect(r.code, status).toBe(1)
-    expect(r.err, status).toBe(`${v1Message(n, status)}\n`)
+    expect(r.err, status).toBe(`${legacyMessage(`issue-${n}`, status)}\n`)
     const saved = JSON.parse(
-      fs.readFileSync(statePath(root, `issue-${n}`), "utf8")
+      fs.readFileSync(legacyPath(root, `issue-${n}`), "utf8")
     )
     expect(saved.status, status).toBe(status)
   }
 })
 
-test("record-outcome は completed / rejected 以外の非 awaiting_outcome の v1 の run への incident を §6.2.4 の文言で拒否する", () => {
+test("record-outcome は completed / rejected 以外の非 awaiting_outcome の v1 の run への incident を 古い置き場の文言で拒否する", () => {
   const root = tmpProject()
   for (const [n, status] of [
     [1, "active"],
@@ -229,9 +239,9 @@ test("record-outcome は completed / rejected 以外の非 awaiting_outcome の 
       "incident"
     ])
     expect(r.code, status).toBe(1)
-    expect(r.err, status).toBe(`${v1Message(n, status)}\n`)
+    expect(r.err, status).toBe(`${legacyMessage(`issue-${n}`, status)}\n`)
     const saved = JSON.parse(
-      fs.readFileSync(statePath(root, `issue-${n}`), "utf8")
+      fs.readFileSync(legacyPath(root, `issue-${n}`), "utf8")
     )
     expect(saved.status, status).toBe(status)
     expect(saved.incidents, status).toStrictEqual([])
@@ -259,7 +269,7 @@ test("record-outcome は completed / rejected の v1 の run への incident を
     expect(r.out.state.version, status).toBe(1)
     expect(r.out.state.incidents, status).toHaveLength(1)
     const saved = JSON.parse(
-      fs.readFileSync(statePath(root, `issue-${n}`), "utf8")
+      fs.readFileSync(legacyPath(root, `issue-${n}`), "utf8")
     )
     expect(saved.status, status).toBe(status)
     expect(saved.version, status).toBe(1)
@@ -267,7 +277,7 @@ test("record-outcome は completed / rejected の v1 の run への incident を
   }
 })
 
-test("findActiveRun は version 2 の run だけを返し、runs 直下のファイルと v1 の run を無視する", () => {
+test("findActiveRun は run の直下の state だけを返し、runs 直下のファイルと古い置き場の v1 の run を無視する", () => {
   const root = tmpProject()
   writeV1(root, 5, "active")
   writeV1(root, 6, "awaiting_human")
@@ -277,7 +287,7 @@ test("findActiveRun は version 2 の run だけを返し、runs 直下のファ
   init(root)
   const found = findActiveRun(root)
   expect(found?.state.runId).toBe("demo")
-  expect(found?.dir).toBe(path.join(root, ".codiel/runs/demo/try-1"))
+  expect(found?.dir).toBe(path.join(root, ".codiel/runs/demo"))
 })
 
 test("findActiveRun と get --active は、別 slug の壊れた state を飛ばして正常な run を返す", () => {
@@ -304,23 +314,22 @@ test("findActiveRun と get --active は、別 slug の壊れた state を飛ば
 
 // --- M4 より前の state(設計書 §6.6 の冒頭、A6-18) ---
 
-// M4 より前に作った v2 の state(phases に test-code を持たない)を置く
+// M4 より前に作った v2 の state(phases に test-code を持たない)を、1.2 以前の置き場に置く
 function writePreM4(root: string, slug: string, status: string): string {
   expect(init(root, slug).code).toBe(0)
-  const p = statePath(root, slug)
-  const raw = JSON.parse(fs.readFileSync(p, "utf8"))
+  const current = statePath(root, slug)
+  const raw = JSON.parse(fs.readFileSync(current, "utf8"))
   delete raw.phases["test-code"]
   raw.status = status
+  // 1.2 以前の置き場へ移す
+  const p = legacyPath(root, slug)
+  fs.mkdirSync(path.dirname(p), { recursive: true })
   fs.writeFileSync(p, `${JSON.stringify(raw, null, 2)}\n`)
+  fs.rmSync(current)
   return p
 }
 
-// 設計書 §6.6 の文言テンプレート
-function preM4Message(slug: string, status: string): string {
-  return `codiel: .codiel/runs/${slug} は test-code フェーズを持たない state の run(status: ${status})であり、この版では再開できない。\`codiel-state stop --slug ${slug} --reason migrate\` で止めてから、\`/codiel:run ${INIT_DEFAULTS.intent}\` で同じ intent の新しい try を始める。`
-}
-
-test("M4 より前の state の run には get と stop だけが通り、ほかのコマンドは §6.6 の文言で失敗して state のファイルを変えない", () => {
+test("M4 より前の state の run には get と stop だけが通り、ほかのコマンドは古い置き場の文言で失敗して state のファイルを変えない", () => {
   const root = tmpProject()
   const p = writePreM4(root, "demo", "active")
   const before = fs.readFileSync(p, "utf8")
@@ -352,22 +361,22 @@ test("M4 より前の state の run には get と stop だけが通り、ほか
   ]) {
     const r = run(root, [...args, "--slug", "demo"])
     expect(r.code, args[0]).toBe(1)
-    expect(r.err, args[0]).toBe(`${preM4Message("demo", "active")}\n`)
+    expect(r.err, args[0]).toBe(`${legacyMessage("demo", "active")}\n`)
   }
-  // 同じ slug の新しい try も、止めるまでは作らない
+  // 同じ slug の init は作らない
   const again = init(root)
   expect(again.code).toBe(1)
-  expect(again.err).toBe(`${preM4Message("demo", "active")}\n`)
+  expect(again.err).toMatch(/1\.2 以前の codiel で始めた run/)
   expect(fs.readFileSync(p, "utf8")).toBe(before)
-  expect(fs.existsSync(statePath(root, "demo", 2))).toBe(false)
+  expect(fs.existsSync(statePath(root, "demo"))).toBe(false)
   // awaiting_human の run も同じ(文言の status だけが変わる)
   writePreM4(root, "asked", "awaiting_human")
   const resume = run(root, ["resume", "--slug", "asked"])
   expect(resume.code).toBe(1)
-  expect(resume.err).toBe(`${preM4Message("asked", "awaiting_human")}\n`)
+  expect(resume.err).toBe(`${legacyMessage("asked", "awaiting_human")}\n`)
 })
 
-test("M4 より前の state の run を stop --reason migrate で止めても test-code を足さず、同じ slug の新しい try は test-code を持つ", () => {
+test("M4 より前の state の run を stop --reason migrate で止めても test-code を足さず、同じ slug の init は失敗する", () => {
   const root = tmpProject()
   const p = writePreM4(root, "demo", "active")
   const phasesBefore = Object.keys(
@@ -381,12 +390,10 @@ test("M4 より前の state の run を stop --reason migrate で止めても te
   expect(saved.status).toBe("stopped")
   expect(Object.keys(saved.phases)).toStrictEqual(phasesBefore)
   expect("test-code" in saved.phases).toBe(false)
-  // 終端にした後は、同じ intent の新しい try を始められる
+  // 終端にした後も、古い置き場の slug は init できない
   const next = init(root)
-  expect(next.code).toBe(0)
-  expect(next.out.state.try).toBe(2)
-  expect("test-code" in next.out.state.phases).toBe(true)
-  expect(run(root, ["start-phase", "intent", "--slug", "demo"]).code).toBe(0)
+  expect(next.code).toBe(1)
+  expect(next.err).toMatch(/1\.2 以前の codiel で始めた run/)
 })
 
 test("M4 より前の state の record-outcome は awaiting_outcome の run と completed / rejected の run への incident だけを受け付ける", () => {
@@ -423,7 +430,7 @@ test("M4 より前の state の record-outcome は awaiting_outcome の run と 
       "approved"
     ])
     expect(approved.code, status).toBe(1)
-    expect(approved.err, status).toBe(`${preM4Message(slug, status)}\n`)
+    expect(approved.err, status).toBe(`${legacyMessage(slug, status)}\n`)
     const incident = run(root, [
       "record-outcome",
       "--slug",
@@ -450,7 +457,7 @@ test("M4 より前の state の record-outcome は awaiting_outcome の run と 
       ])
       expect(r.code, `${status} ${outcome}`).toBe(1)
       expect(r.err, `${status} ${outcome}`).toBe(
-        `${preM4Message(slug, status)}\n`
+        `${legacyMessage(slug, status)}\n`
       )
     }
     expect(fs.readFileSync(p, "utf8"), status).toBe(before)
@@ -473,18 +480,21 @@ test("get --active は M4 より前の state の active と awaiting_human の r
     (x: { state: { runId: string } }) => x.state.runId === "three"
   )
   expect("test-code" in three.state.phases).toBe(false)
-  const lines = r.err.split("\n").filter((l) => l !== "")
-  expect(lines.sort()).toStrictEqual(
-    [
-      preM4Message("one", "active"),
-      preM4Message("two", "awaiting_human")
-    ].sort()
-  )
+  expect(r.err).toBe("")
+  expect(
+    r.out.legacyRuns
+      .map((x: { slug: string; status: string }) => `${x.slug}:${x.status}`)
+      .sort()
+  ).toStrictEqual([
+    "four:stopped",
+    "one:active",
+    "three:awaiting_outcome",
+    "two:awaiting_human"
+  ])
 })
 
 test("findActiveRun は M4 より前の state の run を返さない", () => {
   const root = tmpProject()
-  // M4 より前の run は init の検査(C3-09)に数えないので、先に置いてから demo を作る
   const olds = [
     writePreM4(root, "old", "active"),
     writePreM4(root, "asked", "awaiting_human")
@@ -594,7 +604,7 @@ test("config は不正な値で非ゼロ終了し、readCodielConfig は例外�
 // --- gitignore(設計書 §6.15.5、A7-3) ---
 
 function requiredLines(testsDir: string): string[] {
-  const reports = `${testsDir}/e2e/**/reports/[0-9]*-try[0-9]*`
+  const reports = `${testsDir}/e2e/**/reports/[0-9]*-*`
   return [
     ".codiel/runs/",
     ".codiel/reports/",
@@ -682,16 +692,14 @@ test("gitignore の必須の行は git check-ignore で意図どおりに無視�
     const r = run(root, ["gitignore"])
     const base = testsDir === "." ? "" : `${testsDir}/`
     if (testsDir === ".")
-      expect(r.out.required[2], configured).toBe(
-        "e2e/**/reports/[0-9]*-try[0-9]*/**"
-      )
+      expect(r.out.required[2], configured).toBe("e2e/**/reports/[0-9]*-*/**")
     fs.writeFileSync(
       path.join(root, ".gitignore"),
       `# codiel\n${r.out.required.join("\n")}\n`
     )
-    const execDir = `${base}e2e/frontend/a/reports/20260928-101500-demo-try1`
+    const execDir = `${base}e2e/frontend/a/reports/20260928-101500-demo`
     const ignored = [
-      ".codiel/runs/s/try-1/state.json",
+      ".codiel/runs/s/state.json",
       ".codiel/reports/test-run-x.md",
       `${execDir}/x.png`,
       `${execDir}/sub/error-context.md`
@@ -714,7 +722,7 @@ test("gitignore の必須の行は git check-ignore で意図どおりに無視�
   }
 })
 
-test("state.json の無い try は run として扱わず、手前の try を最新とする", () => {
+test("state.json の無い try は run として扱わず、古い置き場では手前の try を最新とする", () => {
   const root = tmpProject()
   // run でないディレクトリ
   fs.mkdirSync(path.join(root, ".codiel/runs/junk/try-1"), { recursive: true })
@@ -722,21 +730,27 @@ test("state.json の無い try は run として扱わず、手前の try を最
   const empty = run(root, ["get", "--active"])
   expect(empty.code).toBe(0)
   expect(empty.out.runs).toStrictEqual([])
-  // init の mkdir の後、writeState の前で中断した try-2
-  init(root)
-  run(root, ["stop", "--slug", "demo", "--reason", "test"])
-  fs.mkdirSync(path.join(root, ".codiel/runs/demo/try-2/reports"), {
+  expect(empty.out.legacyRuns).toStrictEqual([])
+  // 中断した try-2 の手前に、state を持つ try-1 がある
+  writeV1(root, 1, "stopped")
+  fs.mkdirSync(path.join(root, ".codiel/runs/issue-1/try-2/reports"), {
     recursive: true
   })
-  const got = run(root, ["get", "--slug", "demo"])
+  const got = run(root, ["get", "--slug", "issue-1"])
   expect(got.code).toBe(0)
-  expect(got.out.state.try).toBe(1)
+  expect(got.out.statePath).toBe(legacyPath(root, "issue-1"))
   expect(got.out.state.status).toBe("stopped")
-  // 次の init は中断した try-2 を使い直す
-  const again = init(root)
-  expect(again.code).toBe(0)
-  expect(again.out.state.try).toBe(2)
-  expect(fs.existsSync(statePath(root, "demo", 2))).toBe(true)
+})
+
+test("古い置き場(try-1/state.json)の active run は、findActiveRun が返さず、get --active の legacyRuns に出る", () => {
+  const root = tmpProject()
+  const p = writePreM4(root, "old", "active")
+  expect(findActiveRun(root)).toBeNull()
+  const r = run(root, ["get", "--active"])
+  expect(r.out.runs).toStrictEqual([])
+  expect(r.out.legacyRuns).toStrictEqual([
+    { slug: "old", statePath: p, status: "active" }
+  ])
 })
 
 // --- ドメイン ---

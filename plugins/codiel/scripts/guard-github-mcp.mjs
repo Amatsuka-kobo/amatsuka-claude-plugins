@@ -54,7 +54,6 @@ function findMainRoot(startDir) {
 // src/codiel-state.ts
 var STAGES = [
   ["intent"],
-  ["carry-over"],
   ["discuss"],
   ["workflow"],
   ["design"],
@@ -72,20 +71,6 @@ var STAGES = [
 var PHASES = STAGES.flat();
 function readState(p) {
   const st = JSON.parse(fs2.readFileSync(p, "utf8"));
-  if (st.version === 2 && st.phases && !("carry-over" in st.phases)) {
-    const { intent, ...rest } = st.phases;
-    st.phases = {
-      intent,
-      "carry-over": {
-        status: "passed",
-        attempts: 0,
-        evaluationId: null,
-        verdict: "SKIPPED",
-        note: "carry-over \u306E\u5C0E\u5165\u524D\u306E run"
-      },
-      ...rest
-    };
-  }
   if (st.version === 2 && st.phases && !("workflow" in st.phases))
     st.phases.workflow = {
       status: "passed",
@@ -99,29 +84,36 @@ function readState(p) {
 function runDir(root, slug) {
   return path2.join(root, ".codiel", "runs", slug);
 }
-function tries(dir) {
-  if (!fs2.existsSync(dir)) return [];
-  return fs2.readdirSync(dir).filter((d) => /^try-\d+$/.test(d)).map((d) => Number(d.slice(4))).sort((a, b) => a - b);
+function runStatePath(root, slug) {
+  return path2.join(runDir(root, slug), "state.json");
 }
-function latestTry(root, slug) {
+function legacyRun(root, slug) {
   const dir = runDir(root, slug);
-  for (const n of tries(dir).reverse()) {
+  if (!fs2.existsSync(dir)) return null;
+  const ns = fs2.readdirSync(dir).filter((d) => /^try-\d+$/.test(d)).map((d) => Number(d.slice(4))).sort((a, b) => b - a);
+  for (const n of ns) {
     const p = path2.join(dir, `try-${n}`, "state.json");
-    if (fs2.existsSync(p)) return { tryN: n, statePath: p, state: readState(p) };
+    if (fs2.existsSync(p))
+      return { statePath: p, state: readState(p), legacy: true };
   }
   return null;
 }
-function latestTries(root) {
+function readRun(root, slug) {
+  const p = runStatePath(root, slug);
+  if (fs2.existsSync(p)) return { statePath: p, state: readState(p) };
+  return legacyRun(root, slug);
+}
+function allRuns(root) {
   const runsRoot = path2.join(root, ".codiel", "runs");
   if (!fs2.existsSync(runsRoot)) return [];
   const found = [];
   for (const d of fs2.readdirSync(runsRoot, { withFileTypes: true })) {
     if (!d.isDirectory()) continue;
-    let t = null;
+    let r = null;
     let broken = false;
     try {
-      t = latestTry(root, d.name);
-      broken = t !== null && (typeof t.state.phases !== "object" || !t.state.phases);
+      r = readRun(root, d.name);
+      broken = r !== null && (typeof r.state.phases !== "object" || !r.state.phases);
     } catch {
       broken = true;
     }
@@ -132,27 +124,24 @@ function latestTries(root) {
       );
       continue;
     }
-    if (t) found.push(t);
+    if (r) found.push(r);
   }
   return found;
 }
 function findActiveRun(root) {
   let best = null;
-  for (const latest of latestTries(root)) {
-    const st = latest.state;
-    if (isLegacy(st)) continue;
+  for (const r of allRuns(root)) {
+    const st = r.state;
+    if (r.legacy) continue;
     if (st.status !== "active" && st.status !== "awaiting_human") continue;
     if (!best || st.updatedAt > best.state.updatedAt)
       best = {
-        dir: path2.dirname(latest.statePath),
-        statePath: latest.statePath,
+        dir: path2.dirname(r.statePath),
+        statePath: r.statePath,
         state: st
       };
   }
   return best;
-}
-function isLegacy(st) {
-  return st.version !== 2 || !("test-code" in st.phases);
 }
 
 // src/hooks/guard-github-mcp.ts

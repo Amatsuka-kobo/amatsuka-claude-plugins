@@ -51,7 +51,7 @@ function subForPath(state, mainRoot, abs) {
   if (state.mode !== "workflow") return null;
   const target = realOrAncestor(abs);
   for (const sub of state.subs ?? []) {
-    if (sub.merged || !sub.worktree) continue;
+    if (sub.merged || sub.dropped || !sub.worktree) continue;
     const wt = realOrAncestor(path.join(mainRoot, sub.worktree));
     const rel = path.relative(wt, target);
     if (rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
@@ -535,7 +535,6 @@ function resolveRaguelStore(mainRoot) {
 // src/codiel-state.ts
 var STAGES = [
   ["intent"],
-  ["carry-over"],
   ["discuss"],
   ["workflow"],
   ["design"],
@@ -555,20 +554,6 @@ var DEFAULT_TESTS_DIR = "docs/codiel/tests";
 var DEFAULT_RUNS_DIR = "docs/codiel/runs";
 function readState(p) {
   const st = JSON.parse(fs3.readFileSync(p, "utf8"));
-  if (st.version === 2 && st.phases && !("carry-over" in st.phases)) {
-    const { intent, ...rest } = st.phases;
-    st.phases = {
-      intent,
-      "carry-over": {
-        status: "passed",
-        attempts: 0,
-        evaluationId: null,
-        verdict: "SKIPPED",
-        note: "carry-over \u306E\u5C0E\u5165\u524D\u306E run"
-      },
-      ...rest
-    };
-  }
   if (st.version === 2 && st.phases && !("workflow" in st.phases))
     st.phases.workflow = {
       status: "passed",
@@ -582,29 +567,36 @@ function readState(p) {
 function runDir(root, slug) {
   return path3.join(root, ".codiel", "runs", slug);
 }
-function tries(dir) {
-  if (!fs3.existsSync(dir)) return [];
-  return fs3.readdirSync(dir).filter((d) => /^try-\d+$/.test(d)).map((d) => Number(d.slice(4))).sort((a, b) => a - b);
+function runStatePath(root, slug) {
+  return path3.join(runDir(root, slug), "state.json");
 }
-function latestTry(root, slug) {
+function legacyRun(root, slug) {
   const dir = runDir(root, slug);
-  for (const n of tries(dir).reverse()) {
+  if (!fs3.existsSync(dir)) return null;
+  const ns = fs3.readdirSync(dir).filter((d) => /^try-\d+$/.test(d)).map((d) => Number(d.slice(4))).sort((a, b) => b - a);
+  for (const n of ns) {
     const p = path3.join(dir, `try-${n}`, "state.json");
-    if (fs3.existsSync(p)) return { tryN: n, statePath: p, state: readState(p) };
+    if (fs3.existsSync(p))
+      return { statePath: p, state: readState(p), legacy: true };
   }
   return null;
 }
-function latestTries(root) {
+function readRun(root, slug) {
+  const p = runStatePath(root, slug);
+  if (fs3.existsSync(p)) return { statePath: p, state: readState(p) };
+  return legacyRun(root, slug);
+}
+function allRuns(root) {
   const runsRoot = path3.join(root, ".codiel", "runs");
   if (!fs3.existsSync(runsRoot)) return [];
   const found = [];
   for (const d of fs3.readdirSync(runsRoot, { withFileTypes: true })) {
     if (!d.isDirectory()) continue;
-    let t = null;
+    let r = null;
     let broken = false;
     try {
-      t = latestTry(root, d.name);
-      broken = t !== null && (typeof t.state.phases !== "object" || !t.state.phases);
+      r = readRun(root, d.name);
+      broken = r !== null && (typeof r.state.phases !== "object" || !r.state.phases);
     } catch {
       broken = true;
     }
@@ -615,27 +607,24 @@ function latestTries(root) {
       );
       continue;
     }
-    if (t) found.push(t);
+    if (r) found.push(r);
   }
   return found;
 }
 function findActiveRun(root) {
   let best = null;
-  for (const latest of latestTries(root)) {
-    const st = latest.state;
-    if (isLegacy(st)) continue;
+  for (const r of allRuns(root)) {
+    const st = r.state;
+    if (r.legacy) continue;
     if (st.status !== "active" && st.status !== "awaiting_human") continue;
     if (!best || st.updatedAt > best.state.updatedAt)
       best = {
-        dir: path3.dirname(latest.statePath),
-        statePath: latest.statePath,
+        dir: path3.dirname(r.statePath),
+        statePath: r.statePath,
         state: st
       };
   }
   return best;
-}
-function isLegacy(st) {
-  return st.version !== 2 || !("test-code" in st.phases);
 }
 function readCodielConfig(codielRoot) {
   const file = path3.join(codielRoot, ".codiel", "config.json");
@@ -692,7 +681,6 @@ var DOC_PHASES = /* @__PURE__ */ new Set([
   "intent-sync"
 ]);
 var CODE_PHASES2 = /* @__PURE__ */ new Set([
-  "carry-over",
   "workflow",
   "test-code",
   "implement",
@@ -867,7 +855,8 @@ try {
   const filePath = input.tool_input?.file_path;
   if (!filePath) pass();
   const abs = path4.resolve(cwd, filePath);
-  const STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\]state\.json$/i;
+  const STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/i;
+  const isStateFile = (p) => path4.basename(p) === "state.json" || path4.basename(path4.dirname(p)) === "archive" && p.endsWith(".json");
   const mainRoot = findMainRoot(cwd);
   const runsDirs = [
     path4.join(mainRoot, ".codiel", "runs"),
@@ -878,11 +867,11 @@ try {
     resolvePhysicalPath(cwd, filePath),
     resolvePhysicalPath(cwd, abs)
   ].some(
-    (p) => STATE_JSON_PATH_RE.test(p) || path4.basename(p) === "state.json" && runsDirs.some((d) => p !== d && isUnder(p, d))
+    (p) => STATE_JSON_PATH_RE.test(p) || isStateFile(p) && runsDirs.some((d) => p !== d && isUnder(p, d))
   ))
     emit(
       "deny",
-      "state.json \u306F codiel-state \u30B9\u30AF\u30EA\u30D7\u30C8\u7D4C\u7531\u3067\u306E\u307F\u5909\u66F4\u3067\u304D\u307E\u3059(\u30D5\u30A7\u30FC\u30BA\u98DB\u3070\u3057\u30FB\u30B2\u30FC\u30C8\u507D\u88C5\u306E\u9632\u6B62)"
+      "state.json \u3068\u30B5\u30D6\u306E archive/*.json \u306F codiel-state \u30B9\u30AF\u30EA\u30D7\u30C8\u7D4C\u7531\u3067\u306E\u307F\u5909\u66F4\u3067\u304D\u307E\u3059(\u30D5\u30A7\u30FC\u30BA\u98DB\u3070\u3057\u30FB\u30B2\u30FC\u30C8\u507D\u88C5\u306E\u9632\u6B62)"
     );
   const run = findActiveRun(mainRoot);
   if (run) {
@@ -900,7 +889,7 @@ try {
   if (sub) {
     try {
       st = readSubState(
-        { tryN: run.state.try, statePath: run.statePath, state: run.state },
+        { statePath: run.statePath, state: run.state },
         sub.slug
       );
     } catch (e) {

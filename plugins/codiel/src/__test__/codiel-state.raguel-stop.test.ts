@@ -9,9 +9,7 @@ import {
   passGate,
   passThrough,
   recordEvaluation,
-  recordRuling,
   run,
-  statePath,
   tmpProject,
   UNTIL_PR
 } from "./helpers/codiel-state-fixtures.js"
@@ -50,7 +48,7 @@ test("mark-ask は終端の run を拒否し、run を生き返らせない", ()
   }
 })
 
-// --- Raguel の STOP の裁定と次の try(決定 83、A6-27) ---
+// --- Raguel の STOP の裁定(決定 83、A6-27) ---
 
 test("mark-ask --verdict はフェーズの verdict に記録し、省略時は ASK にし、PROCEED・ASK・STOP 以外を拒否する", () => {
   const root = tmpProject()
@@ -245,132 +243,7 @@ test("STOP を記録したフェーズは、resume の後の --evaluation-id の
   }
 })
 
-test("init は、最新の try が raguel-stop で止まったか humanApproved の無い STOP のフェーズを持つとき --human-approved を求め、どちらでもなければ従来どおり作る", () => {
-  const root = tmpProject()
-  const markStop = (slug: string) => {
-    run(root, ["start-phase", "intent", "--slug", slug])
-    recordEvaluation(root, slug, "intent", "STOP", `ev-stop-${slug}`)
-    run(root, [
-      "mark-ask",
-      "intent",
-      "--slug",
-      slug,
-      "--kind",
-      "raguel",
-      "--verdict",
-      "STOP",
-      "--evaluation-id",
-      `ev-stop-${slug}`
-    ])
-  }
-  // raguel-stop で止めた try
-  init(root, "judged")
-  markStop("judged")
-  run(root, ["stop", "--slug", "judged", "--reason", "raguel-stop"])
-  // STOP を記録した後に別の理由で止めた try
-  init(root, "other")
-  markStop("other")
-  run(root, ["stop", "--slug", "other", "--reason", "intent-updated"])
-  for (const slug of ["judged", "other"]) {
-    const r = init(root, slug)
-    expect(r.code, slug).toBe(1)
-    expect(r.err, slug).toMatch(/Raguel の STOP で止まっています/)
-    expect(r.err, slug).toMatch(/--human-approved を付けて init し直して/)
-    expect(fs.existsSync(statePath(root, slug, 2)), slug).toBe(false)
-  }
-  expect(init(root, "other").err).toMatch(
-    /stopReason: intent-updated、STOP のフェーズ: intent\(evaluationId: ev-stop-other\)/
-  )
-  for (const slug of ["judged", "other"]) {
-    const r = init(root, slug, {}, ["--human-approved"])
-    expect(r.code, slug).toBe(0)
-    expect(r.out.state.try, slug).toBe(2)
-    run(root, ["stop", "--slug", slug, "--reason", "test"])
-  }
-
-  // 人が誤検知と裁定した STOP(humanApproved あり)と、ASK のまま止めた try には当たらない
-  init(root, "approved")
-  markStop("approved")
-  run(root, ["resume", "--slug", "approved"])
-  recordRuling(root, "approved", "intent", "ev-stop-approved", "false-positive")
-  const approved = run(root, [
-    "pass-gate",
-    "intent",
-    "--slug",
-    "approved",
-    "--evaluation-id",
-    "ev-stop-approved",
-    "--verdict",
-    "STOP",
-    "--human-approved"
-  ])
-  expect(approved.code).toBe(0)
-  run(root, ["stop", "--slug", "approved", "--reason", "test"])
-  init(root, "asked")
-  run(root, ["start-phase", "intent", "--slug", "asked"])
-  recordEvaluation(root, "asked", "intent", "ASK", "ev-ask-asked")
-  expect(
-    run(root, [
-      "mark-ask",
-      "intent",
-      "--slug",
-      "asked",
-      "--evaluation-id",
-      "ev-ask-asked"
-    ]).code
-  ).toBe(0)
-  run(root, ["stop", "--slug", "asked", "--reason", "test"])
-  for (const slug of ["approved", "asked"]) {
-    const r = init(root, slug)
-    expect(r.code, slug).toBe(0)
-    expect(r.out.state.try, slug).toBe(2)
-    run(root, ["stop", "--slug", slug, "--reason", "test"])
-  }
-})
-
 // --- Raguel の記録との照合(Raguel 設計書 §6.13.3、所見 D1・D4、R11・R16) ---
-
-test("init は、STOP を state に記録しないまま止めた try でも、Raguel の索引の STOP を見て --human-approved を求める(D1)", () => {
-  const root = tmpProject()
-  init(root)
-  run(root, ["start-phase", "intent", "--slug", "demo"])
-  // mark-ask を経ずに stop した(state には STOP が無い)
-  recordEvaluation(root, "demo", "intent", "STOP", "ev-hidden")
-  run(root, ["stop", "--slug", "demo", "--reason", "test"])
-  expect(latestState(root, "demo").phases.intent.verdict).toBeNull()
-  const r = init(root)
-  expect(r.code).toBe(1)
-  expect(r.err).toMatch(/誤検知の裁定の無い Raguel の STOP があります/)
-  expect(r.err).toMatch(/ev-hidden/)
-  expect(fs.existsSync(statePath(root, "demo", 2))).toBe(false)
-  // 誤検知の裁定があれば当たらない
-  recordRuling(root, "demo", "intent", "ev-hidden", "false-positive")
-  expect(init(root).code).toBe(0)
-  // --human-approved があれば、裁定が無くても作る
-  run(root, ["start-phase", "intent", "--slug", "demo"])
-  recordEvaluation(root, "demo", "intent", "STOP", "ev-hidden-2")
-  run(root, ["stop", "--slug", "demo", "--reason", "test"])
-  expect(init(root).code).toBe(1)
-  const approved = init(root, "demo", {}, ["--human-approved"])
-  expect(approved.code).toBe(0)
-  expect(approved.out.state.try).toBe(3)
-})
-
-test("init は、degraded の STOP・別の run の STOP・revise の裁定のある ASK では --human-approved を求めない", () => {
-  const root = tmpProject()
-  init(root)
-  run(root, ["start-phase", "intent", "--slug", "demo"])
-  recordEvaluation(root, "demo", "intent", "STOP", "ev-degraded", {
-    judgeStatus: "degraded"
-  })
-  recordEvaluation(root, "demo", "intent", "STOP", "ev-other-run", {
-    runId: "other-try-1"
-  })
-  recordEvaluation(root, "demo", "intent", "ASK", "ev-ask")
-  recordRuling(root, "demo", "intent", "ev-ask", "revise", "rejected")
-  run(root, ["stop", "--slug", "demo", "--reason", "test"])
-  expect(init(root).code).toBe(0)
-})
 
 test("init は新しい state に raguelContract: 2 を記録する", () => {
   const root = tmpProject()
