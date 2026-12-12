@@ -440,7 +440,8 @@ export class CaseStore {
         verdict: v.verdict,
         judgeStatus: v.judgeStatus,
         // revise は「直して再提出せよ」の指示なので、比較の相手に残す
-        hasRuling: ["as-is", "false-positive"].includes(
+        // jev-as-is は Jev が承認した評価で、比べる相手に残すと後の評価が人に回る
+        hasRuling: ["as-is", "false-positive", "jev-as-is"].includes(
           outcomes.get(v.evaluationId)?.ruling ?? ""
         ),
         askRuleIds,

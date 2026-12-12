@@ -19,16 +19,17 @@ import type {
 } from "../core/types.js"
 import { filterFiredRules, PrecedentStore } from "../precedent/store.js"
 import { maskSecrets } from "../rules/common/secrets.js"
+import { canonical, HUMAN_ONLY_RULE_IDS } from "./askJev.js"
 import { toResponse } from "./shared.js"
 
 export const recordOutcomeInput = z.strictObject({
   evaluationId: z.string().min(1),
   outcome: z.enum(["approved", "rejected", "incident"]),
   ruling: z
-    .enum(["as-is", "false-positive", "revise"])
+    .enum(["as-is", "false-positive", "revise", "jev-as-is", "jev-revise"])
     .optional()
     .describe(
-      "フェーズのゲートでの人の裁定。無いときは run 全体の結末(PR のマージ・却下・incident)を表す"
+      "フェーズのゲートでの裁定。as-is・false-positive・revise は人の裁定、jev-as-is・jev-revise は ask_jev の記録に基づく Jev の裁定。無いときは run 全体の結末(PR のマージ・却下・incident)を表す"
     ),
   notes: z
     .string()
@@ -59,10 +60,40 @@ function refuse(reason: string): RecordOutcomeResult {
   return { recorded: false, precedentId: null, reason }
 }
 
+/**
+ * Jev の裁定の検査(1.3 設計書 4.4)。ask_jev がこの評価について残した、Jev の呼び出しの失敗を除く
+ * 最初の記録で、Jev が want を選び、人に回していないことを求める。呼び直して引き直させないためである
+ */
+function jevRulingError(
+  store: CaseStore,
+  v: VerdictRecord,
+  ruling: "jev-as-is" | "jev-revise",
+  want: "as-is" | "revise"
+): string | null {
+  if (v.verdict !== "ASK")
+    return `ruling ${ruling} は verdict が ASK の評価に限る`
+  if (v.judgeStatus === "degraded")
+    return `judgeStatus が degraded の評価に ${ruling} は使えない(人が裁定する)`
+  const human = v.findings.filter(
+    (f) => f.severity !== "info" && HUMAN_ONLY_RULE_IDS.includes(f.ruleId)
+  )
+  if (human.length > 0)
+    return `人が裁定するルールの ASK に ${ruling} は使えない: ${[...new Set(human.map((f) => f.ruleId))].join(", ")}`
+  const first = canonical(store, v.evaluationId, "raguel-ask")
+  if (!first)
+    return `${ruling} には ask_jev の記録が要る(evaluationId ${v.evaluationId} の記録が無い)`
+  if (first.chosen === null)
+    return `ask_jev はこの評価を人に回した(${first.humanReason})ので、${ruling} は使えない`
+  if (first.chosen !== want)
+    return `ask_jev で Jev が選んだのは ${first.chosen} なので、${ruling} は使えない`
+  return null
+}
+
 /** ruling と outcome と評価の組み合わせを検査する(設計書 §6.2.7)。通らなければ理由を返す */
 function combinationError(
   args: RecordOutcomeArgs,
-  v: VerdictRecord
+  v: VerdictRecord,
+  store: CaseStore
 ): string | null {
   switch (args.ruling) {
     case "as-is":
@@ -87,6 +118,14 @@ function combinationError(
       if (v.verdict !== "ASK" && v.verdict !== "STOP")
         return "ruling revise は verdict が ASK か STOP の評価に限る"
       return null
+    case "jev-as-is":
+      if (args.outcome !== "approved")
+        return "ruling jev-as-is は outcome approved と組む"
+      return jevRulingError(store, v, "jev-as-is", "as-is")
+    case "jev-revise":
+      if (args.outcome !== "rejected")
+        return "ruling jev-revise は outcome rejected と組む"
+      return jevRulingError(store, v, "jev-revise", "revise")
     case undefined:
       return null
   }
@@ -152,7 +191,7 @@ export function handleRecordOutcome(
     )
   }
   const v = store.readVerdict(entry.casePath) as VerdictRecord
-  const invalid = combinationError(args, v)
+  const invalid = combinationError(args, v, store)
   if (invalid) return refuse(invalid)
   if (hasSameOutcome(store, args)) {
     return refuse(
@@ -162,8 +201,10 @@ export function handleRecordOutcome(
 
   // notes に検出値が書かれることがあるので、保存の前に一度だけ伏せる(設計書 §6.4.2)
   const notes = args.notes === undefined ? undefined : maskSecrets(args.notes)
+  // Jev の裁定からは判例を作らない。判例が次の評価を経て Jev の判断に戻る自己強化を避ける
+  const jevRuling = args.ruling === "jev-as-is" || args.ruling === "jev-revise"
   const makesPrecedent =
-    args.ruling === "false-positive" || v.judgeStatus === "ok"
+    !jevRuling && (args.ruling === "false-positive" || v.judgeStatus === "ok")
   let precedentId: string | null = null
   if (makesPrecedent) {
     const firedRules = filterFiredRules([

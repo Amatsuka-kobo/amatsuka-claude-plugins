@@ -226,7 +226,15 @@ export interface ParsedDiff {
 export type OutcomeLabel = "approved" | "rejected" | "incident"
 
 /** フェーズのゲートでの人の裁定(§6.2.7) */
-export type Ruling = "as-is" | "false-positive" | "revise"
+/**
+ * 裁定。jev-as-is と jev-revise は、ask_jev の記録に基づく Jev の裁定で、人の as-is・revise と分ける(1.3 設計書 4.4)
+ */
+export type Ruling =
+  | "as-is"
+  | "false-positive"
+  | "revise"
+  | "jev-as-is"
+  | "jev-revise"
 
 /** evaluations.jsonl の 1 行 */
 export interface EvaluationIndexEntry {
