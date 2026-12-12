@@ -55,7 +55,12 @@ export function validChoiceAnswer(
     Object.hasOwn(criteria, answer.choice) &&
     Number.isFinite(answer.confidence) &&
     answer.confidence >= 0 &&
-    answer.confidence <= 1
+    answer.confidence <= 1 &&
+    typeof answer.probabilities === "object" &&
+    answer.probabilities !== null &&
+    Object.values(answer.probabilities).every(
+      (p) => Number.isFinite(p) && p >= 0 && p <= 1
+    )
   )
 }
 

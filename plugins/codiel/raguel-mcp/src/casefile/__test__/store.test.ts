@@ -486,6 +486,29 @@ describe("CaseStore", () => {
       ])
     })
 
+    it("評価の無い確認の run は maxRuns の順位に数えない", () => {
+      store = new CaseStore(
+        configFor(tmpDir, "demo", { maxRuns: 1, maxDays: 9999 }),
+        tmpDir
+      )
+      const now = Date.now()
+      evaluateAt("run-eval", now - 1000, now - 1000)
+      store.appendConfirmation({
+        schemaVersion: 1,
+        confirmationId: "c1",
+        runId: "run-noeval",
+        kind: "triage",
+        question: null,
+        answer: null,
+        chosen: null,
+        threshold: 0.8,
+        humanReason: "no-key",
+        at: new Date(now).toISOString()
+      })
+      expect(store.sweepRetention(now)).toEqual([])
+      expect(store.readConfirmations()).toHaveLength(1)
+    })
+
     it("maxRuns は最後の評価の at で数え、ディレクトリの mtime を見ない", () => {
       store = new CaseStore(
         configFor(tmpDir, "demo", { maxRuns: 2, maxDays: 9999 }),

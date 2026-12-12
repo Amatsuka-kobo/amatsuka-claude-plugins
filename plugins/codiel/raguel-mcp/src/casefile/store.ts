@@ -516,6 +516,8 @@ export class CaseStore {
     const outFile = path.join(this.projectDir, OUTCOMES_FILE)
     const evaluations = readJsonl<EvaluationIndexEntry>(evalFile)
     const outcomes = readJsonl<OutcomeRecord>(outFile)
+    // 既知の限界: confirmations.jsonl の読めない行は索引と同じく掃除ごと例外にする。
+    // 掃除の書き直しと別プロセスの追記が重なると、追記の 1 行が消える
     const confFile = path.join(this.projectDir, CONFIRMATIONS_FILE)
     const confirmations = readJsonl<ConfirmationRecord>(confFile)
 
@@ -526,8 +528,11 @@ export class CaseStore {
         lastAt.set(e.runId, t)
       }
     }
-    // 評価の無い確認(run の外のファイルなど)だけの run も、確認の時刻で新しさを決める
+    // 評価の無い確認(run の外のファイルなど)だけの run は、確認の時刻で新しさを決め、
+    // maxRuns の順位には数えず maxDays だけで消す
+    const confOnly = new Set<string>()
     for (const c of confirmations) {
+      if (!lastAt.has(c.runId)) confOnly.add(c.runId)
       const t = Date.parse(c.at)
       if (!Number.isNaN(t) && t > (lastAt.get(c.runId) ?? -Infinity)) {
         lastAt.set(c.runId, t)
@@ -545,10 +550,14 @@ export class CaseStore {
     }
 
     const maxAgeMs = this.retention.maxDays * 24 * 60 * 60 * 1000
-    const removed = [...lastAt.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .filter(([, t], i) => i >= this.retention.maxRuns || now - t > maxAgeMs)
-      .map(([runId]) => runId)
+    const entries = [...lastAt.entries()].sort((a, b) => b[1] - a[1])
+    const ranked = entries.filter(([id]) => !confOnly.has(id))
+    const removed = [
+      ...ranked.filter(
+        ([, t], i) => i >= this.retention.maxRuns || now - t > maxAgeMs
+      ),
+      ...entries.filter(([id, t]) => confOnly.has(id) && now - t > maxAgeMs)
+    ].map(([runId]) => runId)
     if (removed.length === 0) return []
 
     const gone = new Set(removed)

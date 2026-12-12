@@ -91,6 +91,8 @@ describe("askJev の判定", () => {
       choice("unknown-label", 1),
       choice("skip", Number.NaN),
       choice("skip", 1.5),
+      { ...choice("skip", 1), probabilities: { skip: Number.NaN } },
+      { ...choice("skip", 1), probabilities: undefined as never },
       { type: "noul", noul: 1 } as Answer
     ]) {
       const r = await askJev(QUESTION, { ...OPTS, jevCall: fake(bad).call })
@@ -104,8 +106,17 @@ describe("askJev の判定", () => {
       { source: "x", text: "あ".repeat(100_000) }
     ])
     const r = await askJev(big, { ...OPTS, jevCall: jev.call })
-    expect(r).toMatchObject({ status: "human", reason: "jev-error" })
+    expect(r).toMatchObject({ status: "human", reason: "over-limit" })
     expect(jev.call).not.toHaveBeenCalled()
+  })
+
+  it("minConfidence が 1 でも、自信度 1 は採る", async () => {
+    const r = await askJev(QUESTION, {
+      ...OPTS,
+      minConfidence: 1,
+      jevCall: fake(choice("skip", 1)).call
+    })
+    expect(r.status).toBe("chosen")
   })
 
   it("Jev へ渡す問いは、choice 1 問と model になる", async () => {

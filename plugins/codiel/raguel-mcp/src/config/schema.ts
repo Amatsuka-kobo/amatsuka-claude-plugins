@@ -44,7 +44,8 @@ const contextJudgeSchema = z.strictObject({
 })
 
 const autoAskSchema = z.strictObject({
-  minConfidence: z.number().min(0).max(1)
+  // 0.5 以下では、2 択でどちらとも決められない答えも採るので、0.5 より大きい値に限る
+  minConfidence: z.number().gt(0.5).max(1)
 })
 
 const precedentSchema = z.strictObject({

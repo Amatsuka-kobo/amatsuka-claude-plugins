@@ -111,7 +111,7 @@ export type JevRuling =
   | { status: "chosen"; answer: ChoiceAnswer }
   | {
       status: "human"
-      reason: "no-key" | "jev-error" | "low-confidence"
+      reason: "no-key" | "jev-error" | "low-confidence" | "over-limit"
       detail: string
       answer?: ChoiceAnswer
     }
@@ -155,7 +155,7 @@ export async function askJev(
   }
   const overLimit = checkBudget(req)
   if (overLimit !== null)
-    return { status: "human", reason: "jev-error", detail: overLimit }
+    return { status: "human", reason: "over-limit", detail: overLimit }
 
   const timer = AbortSignal.timeout(opts.timeoutMs)
   const signal = opts.signal ? AbortSignal.any([opts.signal, timer]) : timer

@@ -93,6 +93,7 @@ describe("loadConfig - autoAsk のしきい値", () => {
     for (const autoAsk of [
       { minConfidence: 1.1 },
       { minConfidence: -0.1 },
+      { minConfidence: 0.5 },
       { minConfidence: 0.5, other: 1 }
     ]) {
       useProjectConfig({ raguel: { autoAsk } })

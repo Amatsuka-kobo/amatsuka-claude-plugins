@@ -265,7 +265,9 @@ export type ConfirmationKind =
 
 /**
  * 確認を人に回した理由。no-key と jev-error は Jev の呼び出しの失敗で、呼び直してよい。
- * low-confidence・human-rule・degraded は、その評価の確認を人に回すと決めた結果である
+ * low-confidence・human-rule・degraded は、その評価の確認を人に回すと決めた結果である。
+ * over-limit(問いが Jev の入力の上限を超えた)と truncated(評価対象を切り出した)は、
+ * 呼び直しても変わらないので、呼び直してよい失敗に数えない
  */
 export type HumanReason =
   | "no-key"
@@ -273,6 +275,8 @@ export type HumanReason =
   | "low-confidence"
   | "human-rule"
   | "degraded"
+  | "over-limit"
+  | "truncated"
 
 /** confirmations.jsonl の 1 行。評価のケースファイルの封印の外に追記する */
 export interface ConfirmationRecord {

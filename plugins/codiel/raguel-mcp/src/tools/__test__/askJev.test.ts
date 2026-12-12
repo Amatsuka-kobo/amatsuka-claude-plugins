@@ -312,10 +312,139 @@ describe("ask_jev: Raguel の ASK", () => {
   })
 })
 
+describe("ask_jev: 並行・最新の attempt・切り出し・Jev の判定が無い評価", () => {
+  it("同じ評価への並行の呼び出しは、正の記録(失敗を除く最初の行)の結果を返し、後の方に repeated を付ける", async () => {
+    let n = 0
+    const call: JevCall = async (req) => {
+      if (!("q" in req.questions))
+        return {
+          answers: Object.fromEntries(
+            Object.keys(req.questions).map((id) => [
+              id,
+              {
+                type: "noul" as const,
+                noul: id === "decision-contradicts-objective" ? 0.9 : 0.1
+              }
+            ])
+          )
+        }
+      const label = n++ === 0 ? "as-is" : "revise"
+      await new Promise((r) => setTimeout(r, 5))
+      return {
+        answers: {
+          q: {
+            type: "choice" as const,
+            choice: label,
+            confidence: 0.95,
+            probabilities: { revise: 0.5, "as-is": 0.5 }
+          }
+        }
+      }
+    }
+    const h = makeHarness({ jevCall: call, jevApiKey: "k" })
+    harnesses.push(h)
+    const ev = await askEvaluation(h)
+    const args = {
+      runId: "run-1",
+      kind: "raguel-ask" as const,
+      evaluationId: ev.evaluationId
+    }
+    const [a, b] = await Promise.all([
+      handleAskJev(args, h.deps),
+      handleAskJev(args, h.deps)
+    ])
+    const rows = confirmations(h)
+    expect(rows).toHaveLength(2)
+    expect(a).toMatchObject({ choice: rows[0].chosen })
+    expect(b).toMatchObject({ choice: rows[0].chosen })
+    expect(a.confirmationId).toBe(rows[0].confirmationId)
+    expect(b.confirmationId).toBe(rows[0].confirmationId)
+    expect([a, b].filter((r) => r.repeated).length).toBe(1)
+  })
+
+  it("最新の attempt でない評価は入力の誤りになる", async () => {
+    const h = harness(fakeJev({ ask: ASK_BODY }))
+    const first = await askEvaluation(h)
+    await askEvaluation(h)
+    await expect(
+      handleAskJev(
+        {
+          runId: "run-1",
+          kind: "raguel-ask",
+          evaluationId: first.evaluationId
+        },
+        h.deps
+      )
+    ).rejects.toThrow("最新の attempt")
+  })
+
+  it("日本語の長い評価対象は、バイト基準で収まる大きさなら Jev に送る", async () => {
+    const jev = fakeJev({ ask: ASK_BODY })
+    const h = harness(jev)
+    // 約 36000 バイト(12000 文字)。文字数で切ると 30000 文字の上限内でも、バイトでは予算を超えやすい大きさ
+    const ev = await askEvaluation(h, `${"あ".repeat(12_000)}を決める方針`)
+    const r = await handleAskJev(
+      { runId: "run-1", kind: "raguel-ask", evaluationId: ev.evaluationId },
+      h.deps
+    )
+    expect(r).toMatchObject({ decision: "jev" })
+  })
+
+  it("評価対象を切り出すときは Jev に回さず、truncated で人に回して detail に残す", async () => {
+    const jev = fakeJev({ ask: ASK_BODY })
+    const h = harness(jev)
+    const ev = await askEvaluation(h, `${"あ".repeat(20_000)}を決める方針`)
+    const before = jev.call.mock.calls.length
+    const r = await handleAskJev(
+      { runId: "run-1", kind: "raguel-ask", evaluationId: ev.evaluationId },
+      h.deps
+    )
+    expect(r).toMatchObject({ decision: "human", reason: "truncated" })
+    expect(jev.call.mock.calls.length).toBe(before)
+    expect(confirmations(h)[0]).toMatchObject({
+      humanReason: "truncated",
+      question: null,
+      detail: expect.stringContaining("切り出し")
+    })
+    // 呼び直しても結果は変わらず、新しく問わない
+    expect(
+      await handleAskJev(
+        { runId: "run-1", kind: "raguel-ask", evaluationId: ev.evaluationId },
+        h.deps
+      )
+    ).toMatchObject({ reason: "truncated", repeated: true })
+  })
+
+  it("Jev の判定が働いていない(07-context.json の status が ok でない)ASK は人に回す", async () => {
+    // 鍵が無い評価は Jev の判定が働かない。ルール層だけで ASK になる評価(保護パス)で作る
+    const none = makeHarness({})
+    harnesses.push(none)
+    none.commit({ "infra/main.tf": 'resource "x" "y" {}\n' })
+    const unavailable = await none.evaluate({
+      tool: "evaluate_code",
+      runId: "run-1",
+      phase: "implement",
+      objective: "x",
+      baseRef: none.base
+    })
+    expect(unavailable.verdict).toBe("ASK")
+    const r = await handleAskJev(
+      {
+        runId: "run-1",
+        kind: "raguel-ask",
+        evaluationId: unavailable.evaluationId
+      },
+      none.deps
+    )
+    expect(r).toMatchObject({ decision: "human", reason: "degraded" })
+    expect(r).toMatchObject({ detail: expect.stringContaining("unavailable") })
+  })
+})
+
 describe("ask_jev: 評価を伴わない確認", () => {
   const facts = [
     { source: "intent.md:10", text: "範囲は A だけ" },
-    { source: "git status", text: `?? notes.md ${TOKEN}` }
+    { source: `git status ${TOKEN}`, text: `?? notes.md ${TOKEN}` }
   ]
 
   it("outside-files と triage は固定の型に引用を当てはめ、伏せ字を当てて記録する", async () => {
@@ -343,6 +472,11 @@ describe("ask_jev: 評価を伴わない確認", () => {
     const sent = jev.requests[0]
     expect(JSON.stringify(sent)).not.toContain(TOKEN)
     const [rec] = confirmations(h)
+    expect(rec.answer).toEqual({
+      choice: "leave-and-continue",
+      confidence: 0.95,
+      probabilities: { "leave-and-continue": 0.95, "user-handles-first": 0.05 }
+    })
     expect(rec).toMatchObject({
       kind: "outside-files",
       runId: "run-1",
@@ -353,7 +487,10 @@ describe("ask_jev: 評価を伴わない確認", () => {
     expect(rec.question?.state).toEqual({
       facts: [
         { source: "intent.md:10", text: "範囲は A だけ" },
-        { source: "git status", text: expect.stringContaining("notes.md") }
+        {
+          source: expect.stringContaining("git status"),
+          text: expect.stringContaining("notes.md")
+        }
       ]
     })
   })

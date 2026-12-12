@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import * as path from "node:path"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { z } from "zod"
 import { CaseStore, NO_EVALUATION_RECORD } from "../casefile/store.js"
@@ -29,8 +30,11 @@ export const HUMAN_ONLY_RULE_IDS: readonly string[] = [
   "common/injection-marker"
 ]
 
-/** Jev へ送る評価対象の抜粋の上限(文字数)。超えた分は切る */
-const ARTIFACT_EXCERPT_CHARS = 30_000
+/**
+ * Jev へ送る評価対象の抜粋の上限(UTF-8 のバイト数)。checkBudget と同じバイト基準で、
+ * 1 つの値の上限(64000 バイト)から、所見・引用・指示文の分の余裕を引いた値。超えたら人に回す
+ */
+const ARTIFACT_EXCERPT_BYTES = 40_000
 /** 呼び直してよい人に回した理由。Jev の呼び出しの失敗である */
 const RETRYABLE: readonly HumanReason[] = ["no-key", "jev-error"]
 
@@ -131,9 +135,17 @@ function askState(
   synthesis: { objective: string; decisionPoint: string },
   artifact: string,
   facts: Quote[]
-): Record<string, unknown> {
-  const truncated = artifact.length > ARTIFACT_EXCERPT_CHARS
-  return {
+): { state: Record<string, unknown>; truncated: boolean } {
+  const bytes = Buffer.from(artifact, "utf8")
+  const truncated = bytes.length > ARTIFACT_EXCERPT_BYTES
+  // 途中で切れた多バイトの文字は、置換文字になるので末尾から取り除く
+  const excerpt = truncated
+    ? bytes
+        .subarray(0, ARTIFACT_EXCERPT_BYTES)
+        .toString("utf8")
+        .replace(/\uFFFD+$/, "")
+    : artifact
+  const state = {
     objective: maskSecrets(synthesis.objective),
     phase: v.phase,
     decisionPoint: maskSecrets(synthesis.decisionPoint),
@@ -144,12 +156,10 @@ function askState(
         severity: f.severity,
         message: maskSecrets(f.message)
       })),
-    artifact: maskSecrets(
-      truncated ? artifact.slice(0, ARTIFACT_EXCERPT_CHARS) : artifact
-    ),
-    ...(truncated ? { artifactTruncated: true } : {}),
+    artifact: maskSecrets(excerpt),
     ...(facts.length > 0 ? { facts } : {})
   }
+  return { state, truncated }
 }
 
 /** 入力の誤り。ツールのエラーとして返し、記録しない */
@@ -210,10 +220,18 @@ export async function handleAskJev(
     base.evaluationId = args.evaluationId
     base.phase = v.phase
 
+    // 裁定は、同じ run とフェーズの最新の attempt の評価に限る(古い attempt の ASK は直した後の成果物と関係が無い)
+    const latest = store.latestAttemptDir(entry.runId, entry.phase)
+    if (
+      latest === undefined ||
+      path.resolve(latest) !== path.resolve(entry.casePath)
+    )
+      throw new InputError(
+        `評価 ${args.evaluationId} は ${entry.phase} の最新の attempt ではない`
+      )
+
     // 同じ評価の呼び直しは、前の呼び出しが Jev の失敗だったときに限る。そうでなければ前の結果を返す
-    const earlier = store
-      .readConfirmations(args.evaluationId)
-      .find((r) => !RETRYABLE.includes(r.humanReason as HumanReason))
+    const earlier = canonical(store, args.evaluationId)
     if (earlier) return resultOf(earlier, true)
 
     const humanRules = v.findings.filter(
@@ -230,15 +248,31 @@ export async function handleAskJev(
         detail: `人が裁定するルールの ASK がある: ${[...new Set(humanRules.map((f) => f.ruleId))].join(", ")}`
       }
     }
+    if (!humanBeforeJev) {
+      // Jev の判定(注入の検査を含む)が働いていない ASK は、Jev に回さず人に回す
+      const status = readJudgeStatus(store, entry.casePath)
+      if (status !== "ok")
+        humanBeforeJev = {
+          reason: "degraded",
+          detail: `評価の Jev の判定が働いていない(状態: ${status})ので、人が裁定する`
+        }
+    }
     if (humanBeforeJev) {
       question = null
     } else {
       const synthesis = readSynthesis(store, entry.casePath)
       const artifact =
         store.readEvidence(entry.casePath, "submission.txt") ?? ""
-      question = buildAskQuestion(
-        askState(v, synthesis, artifact, maskedFacts(args.facts))
-      )
+      const built = askState(v, synthesis, artifact, maskedFacts(args.facts))
+      if (built.truncated) {
+        humanBeforeJev = {
+          reason: "truncated",
+          detail: `評価対象が ${ARTIFACT_EXCERPT_BYTES} バイトを超えて切り出しになるので、人が裁定する`
+        }
+        question = null
+      } else {
+        question = buildAskQuestion(built.state)
+      }
     }
   } else {
     if (args.evaluationId !== undefined)
@@ -294,13 +328,16 @@ export async function handleAskJev(
       ...(deps.jevCall === undefined ? {} : { jevCall: deps.jevCall }),
       ...(signal === undefined ? {} : { signal })
     })
+    if (ruling.answer) {
+      // SDK の答えの type は記録に混ぜない
+      const { choice, confidence, probabilities } = ruling.answer
+      record.answer = { choice, confidence, probabilities }
+    }
     if (ruling.status === "chosen") {
-      record.answer = ruling.answer
       record.chosen = ruling.answer.choice
     } else {
       record.humanReason = ruling.reason
       record.detail = ruling.detail
-      if (ruling.answer) record.answer = ruling.answer
     }
   }
   store.appendConfirmation(record)
@@ -310,7 +347,36 @@ export async function handleAskJev(
     chosen: record.chosen,
     humanReason: record.humanReason
   })
+  // 同じ evaluationId の並行の呼び出しは、どちらも追記する。正は失敗を除く最初の行なので、
+  // 追記の後に引き直し、自分の行でなければ正の行から返す
+  if (args.evaluationId !== undefined) {
+    const first = canonical(store, args.evaluationId)
+    if (first && first.confirmationId !== record.confirmationId)
+      return resultOf(first, true)
+  }
   return resultOf(record, false)
+}
+
+/** 評価の確認の記録のうち、Jev の呼び出しの失敗を除く最初の行 */
+function canonical(
+  store: CaseStore,
+  evaluationId: string
+): ConfirmationRecord | undefined {
+  return store
+    .readConfirmations(evaluationId)
+    .find((r) => !RETRYABLE.includes(r.humanReason as HumanReason))
+}
+
+/** 評価の 07-context.json の status。鍵が無いなどで無ければ unavailable */
+function readJudgeStatus(store: CaseStore, dir: string): string {
+  try {
+    const text = store.readEvidence(dir, "07-context.json")
+    if (text === undefined) return "unavailable"
+    const { status } = JSON.parse(text) as { status?: unknown }
+    return typeof status === "string" ? status : "unavailable"
+  } catch {
+    return "unavailable"
+  }
 }
 
 /** 00-synthesis.json の objective と decisionPoint。読めなければ空文字列 */
@@ -337,7 +403,9 @@ export function registerAskJev(server: McpServer, deps: PipelineDeps): void {
       description:
         "確認を Jev に裁定させる。問いと選択肢の並びはコードが組み立てる。" +
         "decision が jev なら choice が Jev の選んだ選択肢で、human なら reason の理由で人に回す(鍵が無い・Jev の失敗・自信度の不足・人が裁定するルールの ASK・degraded の評価)。" +
-        "結果はケースファイルの置き場の confirmations.jsonl に残る。",
+        "結果はケースファイルの置き場の confirmations.jsonl に残る。" +
+        "既知の限界: 問いの本文に混ざった指示への対策は、指示文の固定の一文(GUARD)だけで、隔離は無い。" +
+        "自信度は Jev の自己申告であり、facts の出典は検証しない。",
       inputSchema: askJevInput
     },
     async (args, extra) => {
