@@ -256,6 +256,58 @@ export interface OutcomeRecord {
   at: string
 }
 
+/** Jev に裁定させる確認の種類(tools/askJev.ts) */
+export type ConfirmationKind =
+  | "raguel-ask"
+  | "outside-files"
+  | "domain-name"
+  | "triage"
+
+/**
+ * 確認を人に回した理由。no-key と jev-error は Jev の呼び出しの失敗で、呼び直してよい。
+ * low-confidence・human-rule・degraded は、その評価の確認を人に回すと決めた結果である。
+ * over-limit(問いが Jev の入力の上限を超えた)と truncated(評価対象を切り出した)は、
+ * 呼び直しても変わらないので、呼び直してよい失敗に数えない
+ */
+export type HumanReason =
+  | "no-key"
+  | "jev-error"
+  | "low-confidence"
+  | "human-rule"
+  | "degraded"
+  | "over-limit"
+  | "truncated"
+
+/** confirmations.jsonl の 1 行。評価のケースファイルの封印の外に追記する */
+export interface ConfirmationRecord {
+  schemaVersion: 1
+  confirmationId: string
+  runId: string
+  kind: ConfirmationKind
+  /** kind が raguel-ask のときだけ */
+  evaluationId?: string
+  phase?: GatedPhase
+  /** Jev に送った問いの全文(伏せ字を当てた後)。Jev を呼ばずに人に回したときは null */
+  question: {
+    instructions: string
+    criteria: Record<string, string>
+    state: Record<string, unknown>
+  } | null
+  /** Jev の答え。呼び出しが失敗したか、呼ばなかったときは null */
+  answer: {
+    choice: string
+    confidence: number
+    probabilities: Record<string, number>
+  } | null
+  /** 採った選択肢。人に回したときは null */
+  chosen: string | null
+  /** 判定に使った自信度のしきい値 */
+  threshold: number
+  humanReason: HumanReason | null
+  detail?: string
+  at: string
+}
+
 /** verdict.json */
 export interface VerdictRecord {
   schemaVersion: 2
@@ -325,6 +377,11 @@ export interface RaguelConfig {
   }
   /** Jev の文脈判定(§6.4.4)。形は context/judge.ts の ContextJudgeSettings */
   contextJudge: ContextJudgeSettings
+  /** Jev に確認を裁定させるツール(tools/askJev.ts)。時間の上限と model は contextJudge の値を使う */
+  autoAsk: {
+    /** Jev の choice の答えの自信度がこれを下回れば人に回す。同値は採用する */
+    minConfidence: number
+  }
   precedent: {
     seedCatalog: boolean
     topN: number

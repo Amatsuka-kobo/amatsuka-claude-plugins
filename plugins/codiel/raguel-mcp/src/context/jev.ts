@@ -26,10 +26,43 @@ export type QuestionSpec =
       instructions: string
       criteria: [string, string, ...string[]]
     }
+  | {
+      type: "choice"
+      instructions: string
+      /** ラベル → 帰結の説明。キーの順が Jev に渡す選択肢の順になる */
+      criteria: Record<string, string>
+    }
+
+export interface ChoiceAnswer {
+  type: "choice"
+  choice: string
+  confidence: number
+  probabilities: Record<string, number>
+}
 
 export type Answer =
   | { type: "noul"; noul: number }
   | { type: "score"; score: number }
+  | ChoiceAnswer
+
+/** choice の答えが、渡した選択肢のどれかを選び、自信度が 0〜1 の有限数かを確かめる */
+export function validChoiceAnswer(
+  criteria: Record<string, string>,
+  answer: Answer | undefined
+): answer is ChoiceAnswer {
+  return (
+    answer?.type === "choice" &&
+    Object.hasOwn(criteria, answer.choice) &&
+    Number.isFinite(answer.confidence) &&
+    answer.confidence >= 0 &&
+    answer.confidence <= 1 &&
+    typeof answer.probabilities === "object" &&
+    answer.probabilities !== null &&
+    Object.values(answer.probabilities).every(
+      (p) => Number.isFinite(p) && p >= 0 && p <= 1
+    )
+  )
+}
 
 export interface JevRequest {
   state: Record<string, unknown>
