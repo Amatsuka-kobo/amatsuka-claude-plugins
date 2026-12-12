@@ -215,7 +215,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   - 待っている問い(AskUserQuestion)への答えは、問いを出した手順に従って扱う。
   - 進み具合の質問と「続けて」のような指示には、`adjust-start` を呼ばずに答える。
   - 待っている問いへの答えでなく、run の成果物か進め方を変える要望は、adjust への割り込みの合図である。`references/adjust.md` を読み、「入り方」に従って adjust に入る。
-  - 答えと合図のどちらか決められないときは、AskUserQuestion で「待っている問いへの答えとして扱う」「adjust で扱う」を聞く。Auto Ask が有効でも、人に聞く。
+  - 答えと合図のどちらか決められないときは、`mark-ask` を挟まずに AskUserQuestion だけで、「待っている問いへの答えとして扱う」「adjust で扱う」を聞く。割り込みの前の状態を変えないためである。Auto Ask が有効でも、人に聞く。
 - 割り込みで足された要望は、承認を取らずに intent の原文(`## ASIS` / `## TOBE`)末尾へ日付・話者・出所の行つきで追記し、既存の原文は書き換えない。追記の置き場は `references/adjust.md` の「原文の追記」に従う。run に含めるかは、`adjust.md` の「終え方」で戻り先を決めるときに確かめる。含めるなら戻り先は `intent`、含めないなら持ち越しの注記を足して `continue` で戻る。
 - `codiel-state stop` を呼ぶすべての場面では、先に `references/stop-cleanup.md` を読んで待ち・E2E レポート・worktree の後片付けと完了報告の一覧を行う。
 

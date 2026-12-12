@@ -7,7 +7,7 @@ adjust は、run の規則に縛られずに人と会話し、修正や Issue �
 - triage の後は、`filing-followup-issues` の最後の手順が `adjust-start` を呼ぶ。ここで呼び直さない。このとき `state.phase` は `adjust` になり、`state.adjust.from` は `adjust` になる。
 - triage が `passed` で adjust が `pending` の run を再開したときは、`adjust-start --slug <slug>` を呼ぶ。
 - 本文 §2.4 の割り込みの合図を受けたときは、`state.waits` が空であることを確かめて、`adjust-start --slug <slug>` を1回呼ぶ。
-- `waits` が残るときは、AskUserQuestion で「完了を待ってから adjust に入る」「`TaskStop` で止めて待ちを片付けてから入る」を聞く。前者は、本文 §3 に従って全件の待ちが消えるまで完了通知を待ってから `adjust-start` を呼ぶ。後者は、`references/stop-cleanup.md` の手順1で待ちを片付けてから `adjust-start` を呼ぶ。どちらも `stop` は呼ばない。
+- `waits` が残るときは、`mark-ask` を挟まずに AskUserQuestion だけで、「完了を待ってから adjust に入る」「`TaskStop` で止めて待ちを片付けてから入る」を聞く。割り込みの前の状態を変えないためである。前者は、本文 §3 に従って全件の待ちが消えるまで完了通知を待ってから `adjust-start` を呼ぶ。後者は、`references/stop-cleanup.md` の手順1で待ちを片付けてから `adjust-start` を呼ぶ。どちらも `stop` は呼ばない。
 - `reopen --to adjust` で戻った run は、`reopen` が `adjust-start` と同じ処理まで済ませている。`adjust-start` も `start-phase` も呼ばない。
 - Workflow モードの Workflow の中のサブは、人と話さないので adjust に入らない。サブをやり直すときは、親の adjust の中で `sub-reset` を使う。
 - adjust の質問は、Auto Ask が有効でも `ask_jev` に通さず、人に聞く。
@@ -38,8 +38,8 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 
 | 割り込んだ時点 | 追記の扱い |
 | --- | --- |
-| `from` が `adjust` か `finalize`。または `fromPhaseStatus` が `in_progress`。または `fromPhaseStatus` が `awaiting_human` で、`state.phases.<from>.askKind` が `confirm`(ただし、test-spec と dev-plan のうち `from` でない方が `passed` のときは、次の行) | 追記し、adjust の間にコミットする |
-| `fromPhaseStatus` が `passed`(フェーズの間)。または、`from` が test-spec か dev-plan で、もう一方だけが `passed` | 追記し、コミットせずに残す。`adjust-end --to continue` の後、次のフェーズの `start-phase` の後にコミットする |
+| `from` が `adjust` か `finalize`。または `fromPhaseStatus` が `in_progress`。または `fromPhaseStatus` が `awaiting_human` で、`state.phases.<from>.askKind` が `confirm`。ただし、2行目に当たるときは2行目を先に判定する | 追記し、adjust の間にコミットする |
+| `fromPhaseStatus` が `passed`(フェーズの間)。または、`from` が test-spec か dev-plan で、もう一方だけが `passed`(`fromPhaseStatus` によらない) | 追記し、コミットせずに残す。`adjust-end --to continue` の後、次のフェーズの `start-phase` の後にコミットする |
 | `fromPhaseStatus` が `awaiting_human` で、`askKind` が `raguel` | 書かずに会話に控える。`continue` で戻ったときは裁定と `pass-gate` の後に、フェーズ名で戻ったときは戻り先の `start-phase` の後に、追記してコミットする。戻り先が `intent` のときは、intent の Write に含める |
 
 評価した HEAD と今の HEAD が食い違うと `pass-gate` が通らない。ゲートの後で次の `start-phase` の前にコミットすると、連続性の検査が失敗する。test-spec と dev-plan は、先に通した方のゲートの後にコミットすると、次の `start-phase` が失敗する。表の扱いは、この3つを避けるためである。
@@ -52,7 +52,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 2. 戻り先を決める。下の「戻り先の表」で、変えたものを最も早く作ったフェーズを選ぶ。変えたものが複数あれば、最も早い戻り先を選ぶ。表に無いものを変えたときは、同じ考え方でフェーズを選び、理由を添える。
    - 割り込みでは、最初の passed でないフェーズ(`SKIPPED` は passed に数える)より後ろへは戻れない。表の戻り先がそれより後ろなら、最初の passed でないフェーズを選ぶ。そのフェーズが `in_progress` なら、作業が最初からになることを人に伝える。
    - triage の後の adjust では、全フェーズが passed なので、この制限は無い。
-3. AskUserQuestion で戻り先を聞く。決めた戻り先を先頭に置いて「(推奨)」を付け、最初の passed でないフェーズ以前の、`mode` に合うフェーズと `continue` から選んでもらう。`finalize` は選択肢に出さない。変えたものが `continue` の行だけのときだけ、`continue` を推奨にする。
+3. AskUserQuestion で戻り先を聞く。決めた戻り先を先頭に置いて「(推奨)」を付け、最初の passed でないフェーズ以前の、`mode` に合うフェーズと `continue` から選んでもらう。`finalize` と `adjust` は選択肢に出さない。変えたものが `continue` の行だけのときだけ、`continue` を推奨にする。
 4. `adjust-end` の直後は `mark-ask` が使えないので、確認をここで終える。
    - フェーズ名で戻すときは、コミットしていない変更をコミットするか退避するかを人に聞いて片付ける。未コミットの原文の追記は、コミットする。
    - 未コミットの E2E のレポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは残す。
@@ -95,7 +95,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 
 ## intent 草案と run の外の文書
 
-- 新しい intent 草案を adjust でコミットすると、`continue` の検査が、intent 文書のほかのコミットを理由に失敗する。草案は triage が作るので、戻り先は `triage` にする。triage から進め直すと、前の triage で見送った所見が一覧にもう一度出るので、人が見送りを選び直す。
+- 新しい intent 草案を adjust でコミットすると、`continue` の検査が、intent 文書のほかのコミットを理由に失敗する。草案は triage が作るので、戻り先は `triage` にする。triage から進め直すと、前の triage で見送った所見が一覧にもう一度出る。草案を作った所見は、人が見送りに選び直す。
 - 割り込みで、草案や run の外の文書(README など)を書くと、戻り先が最初の passed でないフェーズまで下がる。割り込みの間は書かず、triage の後の adjust で書くよう人に提案する。
 
 ## PR 待ちから戻ったとき

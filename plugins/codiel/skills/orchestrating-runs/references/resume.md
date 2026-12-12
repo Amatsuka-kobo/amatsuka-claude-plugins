@@ -49,7 +49,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 
 1. 戻り先のフェーズを決める。
    - `branch` が `null` の `completed` の run は、戻り先を聞かず、`intent` にして手順2へ進む(`--to intent` しか受け付けないため)。
-   - `awaiting_outcome` の run は、戻り先を聞かず、`adjust` にして手順3へ進む。その前に、再開してよい PR の状態かを確かめる。github モードでは `gh pr view <state.pr.url> --json state` の `state` が `OPEN` であること、local モードでは `git merge-base --is-ancestor <state.branch> <state.baseBranch>` が非ゼロであることを確かめる。外れたときは、再開せずに終える。当たったときは、AskUserQuestion で「adjust に戻して直す」「戻さない」を聞く。「戻さない」なら、何も変えずに終える。
+   - `awaiting_outcome` の run は、戻り先を聞かず、`adjust` にして手順3へ進む。その前に、再開してよい PR の状態かを確かめる。github モードで `state.pr.url` が null でなければ `gh pr view <state.pr.url> --json state` の `state` が `OPEN` であること、local モードと `state.pr.url` が null の github モードでは `git merge-base --is-ancestor <state.branch> <state.baseBranch>` が非ゼロであることを確かめる。外れたときは、再開せずに終える。当たったときは、AskUserQuestion で「adjust に戻して直す」「戻さない」を聞く。「戻さない」なら、何も変えずに終える。
    - `adjustBaseHead` を持つ run は、`git diff --name-only <adjustBaseHead>..HEAD` を `references/adjust.md` の「戻り先の表」に当てる。表の戻り先(`continue` の行は無視する)と、最初の passed でないフェーズ(`finalize` は `adjust` と読む)のうち、早い方を推奨にして、次の箇条の問いで聞く。変更が無いときは、最初の passed でないフェーズを推奨にする。
    - `awaiting_outcome` の run と、`branch` が `null` の `completed` の run 以外は、戻り先のフェーズを AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`mode` に合わず SKIPPED になっているフェーズ(`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は選択肢に出さない。`finalize` は選べない。
    - `stopReason` が `raguel-stop` の run は、聞く前に `reports/stop-fix-<m>.md` のうち末尾に `使用:` の行が無く、サブの slug を持たないものを探し、`m` が最も大きいものを読む。その戻るフェーズが選べるなら、それを推奨にして直し方も示す。サブの slug があるファイルは、手順10と `phase-workflow.md` の「サイクル」の手順1が使う。
