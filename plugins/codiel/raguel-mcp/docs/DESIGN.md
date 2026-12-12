@@ -400,14 +400,17 @@ src/
 | フェーズ | ステージ番号 | kind | ツール |
 | --- | --- | --- | --- |
 | intent | 0 | decision | evaluate_decision |
-| design | 2 | design | evaluate_design |
-| test-spec | 3 | plan | evaluate_plan |
-| dev-plan | 3 | plan | evaluate_plan |
-| test-code | 4 | code | evaluate_code |
-| implement | 5 | code | evaluate_code |
-| test-loop | 6 | code | evaluate_code |
-| intent-sync | 7 | design | evaluate_design |
-| fix-loop | 10 | code | evaluate_code |
+| workflow | 2 | code | evaluate_code |
+| design | 3 | design | evaluate_design |
+| test-spec | 4 | plan | evaluate_plan |
+| dev-plan | 4 | plan | evaluate_plan |
+| test-code | 5 | code | evaluate_code |
+| implement | 6 | code | evaluate_code |
+| test-loop | 7 | code | evaluate_code |
+| intent-sync | 8 | design | evaluate_design |
+| fix-loop | 11 | code | evaluate_code |
+
+ステージ番号は codiel の `STAGES` の添字で、ゲートの無いステージ(discuss・pr・review・triage・adjust・finalize)も数える。workflow は、`mode` が `workflow` の run だけが評価する。
 
 あるフェーズの前フェーズは、ステージ番号がそれより小さいゲート付きフェーズすべてである。test-spec と dev-plan は同じステージなので互いに前フェーズにならない。
 
@@ -417,6 +420,7 @@ src/
 - codiel の `codiel-state pass-gate` はこれらを自分の実装で読み、evaluationId・runId・フェーズ・verdict の一致、最後の評価であること、`--human-approved` のときの裁定(ASK は `as-is` か `false-positive`、STOP は `false-positive`)、`--jev-approved` のときの裁定(`--verdict ASK` で `jev-as-is`)、code 系フェーズの `subject.head` と `subject.base`(検査 8。`subject.paths` があれば通さない)、文書のフェーズの sha256(検査 9。フェーズごとに期待するファイルが `subject.files` に含まれることも要る)を照合する。ASK に `--verdict PROCEED` を付けても通らない。
 - pass-gate は通したときの HEAD を `phases.<phase>.passedHead` に記録し、start-phase は直前に通ったゲート付きフェーズの `passedHead` が今の HEAD と等しいことを要る(フェーズの間の連続性)。pass-gate の後にコミットを足すと、次の start-phase が失敗する。
 - 既知の限界として、intent-sync のゲートは、書き換えるべきファイルがすべて評価されたかを照合しない。書き換えるファイルが run ごとに違うので、評価したファイルが変わっていないことだけを見る。
+- Raguel は、codiel の run の state(`.codiel/runs/<slug>/state.json`)のキー `rewoundEvaluations` だけを読む(`src/codiel/runState.ts`)。codiel-state がフェーズを戻したときに、戻すフェーズの evaluationId を足す。`common/resubmission-loop` は、このキーに挙がった評価を比べる相手から外す。戻した後のフェーズは新しい起点からの評価なので、戻す前に承認した評価と似ていても ASK にしないためである。state は codiel-state だけが書き、hook が書き込みを止めるが、hook は誤操作を止める安全網で、意図的な回避は防がない。外れるのは比べる相手だけで、pass-gate の検査は外れない。配線は `src/core/pipeline.ts` の `readPriorAttempts` の呼び出しにある。state が無い・読めない・キーが無いときと、サブの run ID は、空として扱う。
 - 両者は互いの src を import せず、同じ形を独立に実装する。2 者比較のテストだけが両方を読み、置き場の解決・projectId・`testsDir`・E2E のレポートの判定・pass-gate の検査が等しいことを確かめる。
 
 ## 17. 旧設計から変えたこと
