@@ -1,7 +1,13 @@
 import fs from "node:fs"
 import path from "node:path"
 import { expect, test } from "vitest"
-import { GATED, PHASES, SKIPPABLE, STAGES } from "../codiel-state.js"
+import {
+  GATED,
+  PHASES,
+  SKIPPABLE,
+  STAGES,
+  stoppedAdjustRuns
+} from "../codiel-state.js"
 import { gitTreeFingerprint } from "../raguel-records.js"
 import {
   commitFiles,
@@ -617,5 +623,42 @@ test("止めた adjust の run がある間は別の slug の止まった run �
   otherState.adjustBaseHead = git(root, "rev-parse", "HEAD")
   otherState.branch = "codiel/other"
   fs.writeFileSync(statePath(root, "other"), JSON.stringify(otherState))
+  expect(reopen(root, "--to", "adjust").code).toBe(0)
+})
+
+test("get --active は止めた adjust の run を stoppedAdjustRuns に返す(#440)", () => {
+  const root = adjustRun()
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
+  const r = run(root, ["get", "--active"])
+  expect(r.code).toBe(0)
+  expect(r.out.runs).toHaveLength(0)
+  expect(r.out.stoppedAdjustRuns).toMatchObject([
+    { slug: "demo", intent: INTENT, branch: "codiel/demo" }
+  ])
+})
+
+test("state を読めない run があるときは、止めた adjust の run かを確かめられないので拒む側に数える(#440)", () => {
+  const root = adjustRun()
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
+  fs.writeFileSync(statePath(root, "demo"), "{")
+  expect(stoppedAdjustRuns(root)).toMatchObject([{ runId: "demo" }])
+})
+
+test("1.2 の古い置き場の読めない state と state の無いディレクトリは数えず、別の slug の読めない state は init を拒み、止めた run 自身の reopen は通す(#440)", () => {
+  const root = adjustRun()
+  const runs = path.join(root, ".codiel", "runs")
+  fs.mkdirSync(path.join(runs, "legacy", "try-1"), { recursive: true })
+  fs.writeFileSync(path.join(runs, "legacy", "try-1", "state.json"), "{")
+  fs.mkdirSync(path.join(runs, "empty"), { recursive: true })
+  expect(stoppedAdjustRuns(root)).toEqual([])
+  expect(run(root, ["get", "--active"]).out.unreadableRuns).toEqual([])
+  // 別の slug の読めない state
+  fs.mkdirSync(path.join(runs, "broken"), { recursive: true })
+  fs.writeFileSync(path.join(runs, "broken", "state.json"), "{")
+  expect(run(root, ["get", "--active"]).out.unreadableRuns).toEqual(["broken"])
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
+  const r = init(root, "other", { intent: "docs/intents/2026-09-27-other.md" })
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("broken")
   expect(reopen(root, "--to", "adjust").code).toBe(0)
 })

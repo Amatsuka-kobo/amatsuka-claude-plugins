@@ -513,25 +513,29 @@ export function readRun(root: string, slug: string): LoadedRun | null {
 // runs/ 直下のディレクトリをすべて走査し、各 run を返す。1.2 以前の置き場の run は legacy を持つ。
 // 読めない state と phases の無い state の run は、run が無いものとして飛ばし、slug を標準エラー出力に出す。
 // 1 つの壊れた run で、ほかの run の検索と hooks を止めないため
-function allRuns(root: string): LoadedRun[] {
+function allRuns(root: string, broken: string[] = []): LoadedRun[] {
   const runsRoot = path.join(root, ".codiel", "runs")
   if (!fs.existsSync(runsRoot)) return []
   const found: LoadedRun[] = []
   for (const d of fs.readdirSync(runsRoot, { withFileTypes: true })) {
     if (!d.isDirectory()) continue
     let r: LoadedRun | null = null
-    let broken = false
+    let isBroken = false
     try {
       r = readRun(root, d.name)
-      broken =
+      isBroken =
         r !== null && (typeof r.state.phases !== "object" || !r.state.phases)
     } catch {
-      broken = true
+      isBroken = true
     }
-    if (broken) {
+    // 1.2 の古い置き場(try-<n>/)の読めない state は、run が無いときと同じに扱う(1.3 設計書 2.2)。
+    // 呼び出し元に読めない run として返すのは、直下の state.json が読めない run だけにする
+    const direct = fs.existsSync(path.join(runsRoot, d.name, "state.json"))
+    if (isBroken) {
       process.stderr.write(
         `codiel: 壊れた state の run を飛ばしました: ${d.name}\n`
       )
+      if (direct) broken.push(d.name)
       continue
     }
     if (r) found.push(r)
@@ -561,17 +565,20 @@ export function findActiveRun(root: string): ActiveRun | null {
 // adjust の途中で止めた run(stopped で adjustBaseHead を持つもの)すべて。この run があるうちは、
 // adjust で入れたコミットを adjust-end の検査の前に出させないため、hook がプロジェクト全体の
 // push と PR の作成を拒み、init と別の slug の reopen も失敗する(#438)
+// state を読めない run は、止めた adjust の run かを確かめられないので、安全側に倒して数える(#440)
 export function stoppedAdjustRuns(root: string): { runId: string }[] {
-  return allRuns(root).flatMap((r) =>
+  const broken: string[] = []
+  const runs = allRuns(root, broken).flatMap((r) =>
     !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead
       ? [{ runId: r.state.runId }]
       : []
   )
+  return [...runs, ...broken.map((runId) => ({ runId }))]
 }
 
 // 止めた adjust の run の解除の案内。hook と CLI の文言で同じものを使う
 export const STOPPED_ADJUST_GUIDE =
-  "自分で codiel-state reopen を呼ばずに、人へ伝えてください。解除するには、人がその run の intent のパスで /codiel:run を実行して再開し(戻り先は人が決める)、adjust-end で adjust を終えます。adjust の途中で stop すると、また同じ拒否に戻ります。その run を再開せずに捨てるときは、codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ> の後に stop で止めます(adjustBaseHead が消える)。止めた adjust の run が2つ以上あるときは、1つずつこのどちらかで片付けます"
+  "自分で codiel-state reopen を呼ばずに、人へ伝えてください。解除するには、人がその run の intent のパスで /codiel:run を実行して再開し(戻り先は人が決める)、adjust-end で adjust を終えます。adjust の途中で stop すると、また同じ拒否に戻ります。その run を再開せずに捨てるときは、codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ> の後に stop で止めます(adjustBaseHead が消える)。止めた adjust の run が2つ以上あるときは、1つずつこのどちらかで片付けます。state.json を読めない run も、止めた adjust の run かを確かめられないので数えます。その run の state を人が直すか、run のディレクトリを人が片付けるまで拒みます"
 
 // adjust の途中で止めた別の slug の run があれば失敗させる。その run があるうちは hook が
 // プロジェクト全体の push と PR の作成を拒むので、別の run を始めると、その run は PR を出せず、
@@ -2745,7 +2752,9 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         statePath: string
         status: RunStatus
       }[] = []
-      for (const r of allRuns(root)) {
+      const unreadableRuns: string[] = []
+      const all = allRuns(root, unreadableRuns)
+      for (const r of all) {
         const { statePath, state } = r
         if (r.legacy)
           legacyRuns.push({
@@ -2759,7 +2768,25 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         if (!r.legacy || state.status === "awaiting_outcome")
           runs.push({ statePath, state })
       }
-      return ok({ runs, legacyRuns })
+      // adjust の途中で止めた run と、state を読めない run。§0 が、聞き取りの前に解除の案内を示す(#440)
+      const stoppedAdjust = all.flatMap((r) =>
+        !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead
+          ? [
+              {
+                slug: r.state.runId,
+                intent: r.state.intent,
+                branch: r.state.branch,
+                phase: r.state.phase
+              }
+            ]
+          : []
+      )
+      return ok({
+        runs,
+        legacyRuns,
+        stoppedAdjustRuns: stoppedAdjust,
+        unreadableRuns
+      })
     }
     const latest = load(true)
     return ok({ statePath: latest.statePath, state: latest.state })
