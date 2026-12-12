@@ -29,23 +29,15 @@ const PR_CREATE_TOOL_RE =
 
 try {
   const input = await readStdin()
-  // adjust の途中で止めた run は、reopen で戻るまで、そのブランチの PR を作らせない。
-  // head が分からない・解析できない呼び出しも拒む。ブランチ名は大文字と小文字を区別せずに照らす
+  // adjust の途中で止めた run が1つでもあれば、reopen で戻るまで、head を問わず PR を作らせない
   if (PR_CREATE_TOOL_RE.test(input.tool_name ?? "")) {
     const cwd = input.cwd ?? process.cwd()
     const stopped = stoppedAdjustRuns(findMainRoot(cwd))
-    if (stopped.length > 0) {
-      const raw = input.tool_input?.head
-      const name =
-        typeof raw === "string" && raw !== "" && !/[$`(~^@]/.test(raw)
-          ? raw.slice(raw.lastIndexOf(":") + 1).toLowerCase()
-          : null
-      if (name === null || stopped.some((r) => r.branch.toLowerCase() === name))
-        emit(
-          "deny",
-          `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})のブランチの PR の作成は拒みます。codiel-state reopen --slug <slug> --to adjust で adjust に戻るか、adjust 以外へ戻す codiel-state reopen --slug <slug> --to <フェーズ>(adjustBaseHead が消える)で再開してから行ってください`
-        )
-    }
+    if (stopped.length > 0)
+      emit(
+        "deny",
+        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、PR の作成は拒みます。codiel-state reopen --slug <slug> --to adjust で adjust に戻るか、adjust 以外へ戻す codiel-state reopen --slug <slug> --to <フェーズ>(adjustBaseHead が消える)で再開してから行ってください`
+      )
   }
   if (!TARGET_TOOL_RE.test(input.tool_name ?? "")) pass()
 

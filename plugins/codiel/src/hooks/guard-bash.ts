@@ -9,7 +9,7 @@ import {
   type SubEntry,
   stoppedAdjustRuns
 } from "../codiel-state.js"
-import { gitCurrentBranch, resolveRaguelStore } from "../raguel-records.js"
+import { resolveRaguelStore } from "../raguel-records.js"
 import { withoutInertBodies } from "./heredoc.js"
 import {
   emit,
@@ -107,78 +107,6 @@ function findGitInvocations(commands: string[][]): GitInvocation[] {
 // push サブコマンド自身に続く引数(remote・refspec・オプション)のトークン列。
 function pushArgs(inv: GitInvocation): string[] {
   return inv.tokens.slice(inv.subIdx + 1)
-}
-
-// 値を次のトークンに取る push のオプション
-const PUSH_VALUE_OPTIONS = [
-  "-o",
-  "--push-option",
-  "--repo",
-  "--receive-pack",
-  "--exec"
-]
-// 解析できない語。変数・コマンド置換・チルダ・リビジョン指定(^・@)は、実行するまで宛先が決まらない
-const UNPARSABLE_WORD_RE = /[$`(~^@]/
-
-// push の宛先と送り元のブランチ名。refspec の左辺と右辺の両方を返し、HEAD は今のブランチ、
-// refs/heads/ と先頭の + は外す。refspec が無ければ今のブランチを返す。
-// --all・--mirror・--repo・ワイルドカード・解析できない語・`:` だけの refspec(matching)・
-// 今のブランチを知れない HEAD は解析できないので null
-// 限界: refspec の無い push に push.default=matching や remote.<name>.push が効く場合、
-// gh api での refs の更新、git と gh 以外の MCP のツールは対象外である
-function pushTargets(inv: GitInvocation, baseDir: string): string[] | null {
-  // git -C <dir> push は、その作業ツリーの今のブランチを使う。
-  // --git-dir・--work-tree・GIT_DIR=・GIT_WORK_TREE= の前置きは、作業ツリーを決められないので解析しない
-  let dir = baseDir
-  const before = inv.tokens.slice(0, inv.subIdx)
-  for (let i = 0; i < before.length; i++) {
-    if (before[i] === "-C") dir = path.resolve(dir, before[++i] ?? "")
-    else if (
-      before[i].startsWith("--git-dir") ||
-      before[i].startsWith("--work-tree") ||
-      /^GIT_(DIR|WORK_TREE)=/.test(before[i])
-    )
-      return null
-  }
-  const current = gitCurrentBranch(dir)
-  const positional: string[] = []
-  const args = pushArgs(inv)
-  for (let i = 0; i < args.length; i++) {
-    const t = args[i]
-    if (["--all", "--mirror", "--branches"].includes(t)) return null
-    // --repo を付けると、最初の引数も refspec になる。remote の位置を決められないので解析しない
-    if (t === "--repo" || t.startsWith("--repo=")) return null
-    if (PUSH_VALUE_OPTIONS.includes(t)) i++
-    else if (!t.startsWith("-")) positional.push(t)
-  }
-  // remote の後ろの refspec。remote だけか何も無いときは、今のブランチを送る
-  const refspecs = positional.slice(1)
-  if (refspecs.length === 0) return current ? [current] : null
-  const names: string[] = []
-  for (const spec of refspecs) {
-    if (spec.includes("*") || UNPARSABLE_WORD_RE.test(spec) || spec === ":")
-      return null
-    for (const side of spec.replace(/^\+/, "").split(":")) {
-      if (side === "") continue
-      if (side === "HEAD") {
-        if (!current) return null
-        names.push(current)
-      } else names.push(side.replace(/^refs\/heads\//, ""))
-    }
-  }
-  return names
-}
-
-// 行頭の `cd <dir> &&` の行き先(postCommandDirs と同じ求め方)。cd が無ければ cwd、
-// cd があって行き先を求められなければ null
-function lineBaseDir(cmd: string, cwd: string): string | null {
-  const strict = strictCommands(cmd)
-  const start = strict ? cdPrefixLength(strict) : 0
-  if (strict && start > 0) return strict[start - 1].words[1]
-  const hasCd = (parseCommands(cmd) ?? splitLoosely(cmd)).some(
-    (words) => words[0] === "cd"
-  )
-  return hasCd ? null : cwd
 }
 
 // gh pr create と、別名の gh pr new の起動(トークン列)
@@ -1820,37 +1748,15 @@ try {
     )
       emit("deny", "run 中の PR には `--label codiel` を付けてください")
   }
-  // adjust の途中で止めた run は、reopen --to adjust で戻るまで、adjust で入れたコミットを出させない。
-  // push と PR の作成と分かったときだけ、止めた run を読み、push の宛先と PR の head を照らす。
-  // 宛先を解析できない push も拒む
-  const pushes = pushCandidates.filter((inv) => inv.subcommand === "push")
-  const prCreates = ghPrCreateTokens(cmd)
-  if (pushes.length > 0 || prCreates.length > 0) {
+  // adjust の途中で止めた run が1つでもあれば、reopen で戻るまで、宛先を問わず push と PR の作成を拒む。
+  // 宛先を読んで照らす方式は、cd・pushd・env・GIT_DIR などシェルの書き方で迂回できるため使わない。
+  // 止めた adjust は一時的な状態で、解除は reopen の1手で済む
+  if (isGitPush || ghPrCreateTokens(cmd).length > 0) {
     const stopped = stoppedAdjustRuns(root)
-    // ブランチ名は大文字と小文字を区別せずに照らす(誤検知の側に倒す)
-    const branches = new Set(stopped.map((r) => r.branch.toLowerCase()))
-    const hits = (names: (string | null)[]): boolean =>
-      names.some((n) => n === null || branches.has(n.toLowerCase()))
-    const baseDir = lineBaseDir(cmd, cwd)
-    const current = baseDir ? gitCurrentBranch(baseDir) : null
-    const blocked =
-      stopped.length > 0 &&
-      (pushes.some((inv) =>
-        hits(baseDir === null ? [null] : (pushTargets(inv, baseDir) ?? [null]))
-      ) ||
-        prCreates.some((tokens) => {
-          // 値を読めない・解析できない --head・-H は、拒む
-          const heads = flagValues(tokens, ["--head", "-H"]).map((h) =>
-            h === "" || h.startsWith("-") || UNPARSABLE_WORD_RE.test(h)
-              ? null
-              : h.slice(h.lastIndexOf(":") + 1)
-          )
-          return hits(heads.length > 0 ? heads : [current])
-        }))
-    if (blocked)
+    if (stopped.length > 0)
       emit(
         "deny",
-        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})のブランチへの push と PR の作成は拒みます。codiel-state reopen --slug <slug> --to adjust で adjust に戻るか、adjust 以外へ戻す codiel-state reopen --slug <slug> --to <フェーズ>(adjustBaseHead が消える)で再開してから行ってください。宛先を解析できない push も拒みます`
+        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、push と PR の作成は拒みます。codiel-state reopen --slug <slug> --to adjust で adjust に戻るか、adjust 以外へ戻す codiel-state reopen --slug <slug> --to <フェーズ>(adjustBaseHead が消える)で再開してから行ってください`
       )
   }
   pass()
