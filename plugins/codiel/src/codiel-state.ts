@@ -558,6 +558,27 @@ export function findActiveRun(root: string): ActiveRun | null {
   return best
 }
 
+// 今のブランチの run のうち、adjust の途中で止めたもの(stopped で adjustBaseHead を持つ)。
+// reopen --to adjust で戻るまでは、adjust で入れたコミットを push と PR の作成で出させないために、hook が使う
+export function findStoppedAdjustRun(
+  root: string,
+  cwd: string
+): RunState | null {
+  const branch = gitCurrentBranch(cwd)
+  if (!branch) return null
+  for (const r of allRuns(root)) {
+    const st = r.state
+    if (
+      !r.legacy &&
+      st.status === "stopped" &&
+      st.adjustBaseHead &&
+      st.branch === branch
+    )
+      return st
+  }
+  return null
+}
+
 // 1.2 以前の置き場の run を、読み取りと stop・record-outcome のほかで指したときの文言
 function legacyMessage(slug: string, st: RunState): string {
   return (
@@ -1501,10 +1522,8 @@ const ADJUST_ALLOWED = new Set([
   "clear-domain",
   "wait-clear",
   "set-integration",
-  "record-outcome",
-  "clear-test-edit",
-  "config",
-  "gitignore"
+  // clear-test-edit は、テストの保護を外したまま残さないための解除で、clear-domain と同じく状態を問わず通す
+  "clear-test-edit"
 ])
 
 // adjust の間に使えないコマンドを呼んだときの失敗の文言。使えるなら null
@@ -1521,10 +1540,14 @@ function intentDocsOf(st: RunState): Set<string> {
 }
 
 // 作業ツリーの指紋の対象外にするパス。intent 文書と、codiel の置き場
-function adjustSkips(st: RunState): (rel: string) => boolean {
+// intent 文書のパスは git のルートからの相対、codiel の置き場は .codiel を持つディレクトリからの相対である
+function adjustSkips(
+  st: RunState
+): (relTop: string, relDir: string | null) => boolean {
   const docs = intentDocsOf(st)
-  return (rel) =>
-    docs.has(rel) || CODIEL_LOCAL_DIRS.some((d) => rel.startsWith(d))
+  return (relTop, relDir) =>
+    docs.has(relTop) ||
+    (relDir !== null && CODIEL_LOCAL_DIRS.some((d) => relDir.startsWith(d)))
 }
 
 // adjust に入る(1.3 設計書 3.2)。triage が passed で adjust が pending なら、ステージとしての adjust に入る。
@@ -2459,7 +2482,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       // adjust の途中で止めた run は、adjustBaseHead..HEAD の変更に合わせて戻り先を人に確かめる
       if (baseHead && !to)
         fail(
-          `adjust の途中で止めた run の reopen には --to が必要です。adjustBaseHead(${baseHead})..HEAD の変更に、設計書 3.4 の表を当てて戻り先を人に確かめてください`
+          `adjust の途中で止めた run の reopen には --to が必要です。adjustBaseHead(${baseHead})..HEAD の変更に、adjust で変えたものを最も早く作ったフェーズを戻り先として、人に確かめてください`
         )
       if (!to) {
         const open = PHASES.find((ph) => st.phases[ph].status !== "passed")
@@ -2538,6 +2561,13 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     // capturing-intent がやり直すので、ブランチと intent 文書を照らさない
     const beforeIntent =
       target === "intent" && st.phases.intent.status !== "passed"
+    // adjust へ戻すときは、git の読み取りを rewindRun の前に確かめる。ファイルの移動だけを残さないため
+    if (target === "adjust") {
+      if (!gitHead(root))
+        fail("adjust の起点の HEAD を読めません(git rev-parse HEAD が失敗した)")
+      if (gitTreeFingerprint(root, adjustSkips(st)) === null)
+        fail("作業ツリーの状態を読めません(git status が失敗した)")
+    }
     rewindRun(root, latest, target, humanApproved, {
       allowOffBranch: st.branch === null || beforeIntent,
       ignorePaths: beforeIntent ? [st.intent] : [],
@@ -2618,7 +2648,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       const problem = adjustContinueProblem(root, st, a)
       if (problem)
         fail(
-          `${problem}。戻り先のフェーズを --to に渡してください(設計書 3.4 の表を当てて人に確かめる)`
+          `${problem}。adjust で変えたものを最も早く作ったフェーズを戻り先として人に確かめ、--to に渡してください`
         )
       if (a.from === "adjust") {
         st.phases.adjust.status = "passed"
@@ -3220,7 +3250,11 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     for (const [name, ph] of Object.entries(latest.state.phases)) {
       if (name === "finalize") continue
       if (ph.status !== "passed")
-        fail(`フェーズ ${name} が未完了です(${ph.status})`)
+        fail(
+          name === "adjust"
+            ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --to continue で終えてください`
+            : `フェーズ ${name} が未完了です(${ph.status})`
+        )
     }
     latest.state.phases.finalize.status = "passed"
     latest.state.status = "awaiting_outcome"

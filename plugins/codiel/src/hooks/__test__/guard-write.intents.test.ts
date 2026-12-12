@@ -73,6 +73,13 @@ test("docs/intents/*.md(直下)は phase null・intent・intent-sync・triage �
   expect(hook(rootTriage, "Write", path.join(rootTriage, other))).toBe(null)
 })
 
+test("docs/intents/*.md(直下)は adjust を終えた後の finalize でも通る", () => {
+  const other = "docs/intents/2026-09-27-other.md"
+  const root = setupRun()
+  advanceRunTo(root, "finalize")
+  expect(hook(root, "Write", path.join(root, other))).toBe(null)
+})
+
 test("docs/intents/*.md(直下)は discuss・implement・pr など規則外のフェーズで ask になる", () => {
   const other = "docs/intents/2026-09-27-other.md"
   for (const phase of ["discuss", "test-spec", "implement", "pr", "review"]) {

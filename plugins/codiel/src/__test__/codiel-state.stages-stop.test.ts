@@ -12,7 +12,7 @@ import {
   UNTIL_PR
 } from "./helpers/codiel-state-fixtures.js"
 
-test("STAGES は 14 ステージで、workflow が discuss の直後、intent-sync が test-loop と pr の間のゲート対象フェーズである", () => {
+test("STAGES は 15 ステージで、workflow が discuss の直後、intent-sync が test-loop と pr の間のゲート対象フェーズである", () => {
   expect(STAGES).toStrictEqual([
     ["intent"],
     ["discuss"],

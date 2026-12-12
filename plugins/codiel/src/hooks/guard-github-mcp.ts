@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { findActiveRun } from "../codiel-state.js"
+import { findActiveRun, findStoppedAdjustRun } from "../codiel-state.js"
 import {
   emit,
   findMainRoot,
@@ -27,7 +27,15 @@ try {
   if (!TARGET_TOOL_RE.test(input.tool_name ?? "")) pass()
 
   // run はメインの作業ツリーで探す。cwd が worktree の中でも同じ run に届く(設計書 §6.8 の (a))
-  const run = findActiveRun(findMainRoot(input.cwd ?? process.cwd()))
+  const cwd = input.cwd ?? process.cwd()
+  const run = findActiveRun(findMainRoot(cwd))
+  // adjust の途中で止めた run は、reopen --to adjust で戻るまで PR を作らせない
+  const stoppedAdjust = findStoppedAdjustRun(findMainRoot(cwd), cwd)
+  if (stoppedAdjust && /__create_pull_request$/.test(input.tool_name ?? ""))
+    emit(
+      "deny",
+      `adjust の途中で止めた run(${stoppedAdjust.runId})があります。PR の作成は、codiel-state reopen --slug ${stoppedAdjust.runId} --to adjust で adjust に戻ってから行ってください`
+    )
   // findActiveRun は active / awaiting_human の run しか返さない。
   // guard-bash と同じく、人間の判断待ち中も投稿を防ぐため status では分岐しない。
   if (!run) pass()

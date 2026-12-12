@@ -341,28 +341,31 @@ function gitDirtyPaths(dir) {
 }
 function gitTreeFingerprint(dir, skip) {
   try {
-    const out = execFileSync(
-      "git",
-      // 名前の変更は --no-renames で削除と追加に分ける。移動先が数えない置き場でも、
-      // 移動元の削除を数えるためである
-      [
-        "-C",
-        dir,
-        "status",
-        "--porcelain=v1",
-        "-z",
-        "--untracked-files=all",
-        "--no-renames"
-      ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    );
+    const git = (args) => execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    });
+    const top = git(["rev-parse", "--show-toplevel"]).trim();
+    const out = git([
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=all",
+      "--no-renames"
+    ]);
     const hash = createHash("sha256");
     for (const entry of out.split("\0")) {
       if (entry.length < 4) continue;
       const rel = entry.slice(3);
-      if (skip(rel)) continue;
-      hash.update(`${entry.slice(0, 2)} ${rel}\0`);
-      const abs = path2.join(dir, rel);
+      const abs = path2.join(top, rel);
+      const fromDir = path2.relative(
+        realpathOrResolve(dir),
+        path2.join(realpathOrResolve(top), rel)
+      );
+      const relDir = fromDir === ".." || fromDir.startsWith(`..${path2.sep}`) ? null : fromDir.split(path2.sep).join("/");
+      if (skip(rel, relDir)) continue;
+      const xy = entry.slice(0, 2);
+      hash.update(`${xy} ${rel}\0`);
       try {
         const stat = fs2.lstatSync(abs);
         hash.update(
@@ -371,6 +374,10 @@ function gitTreeFingerprint(dir, skip) {
       } catch {
         hash.update("absent");
       }
+      if (xy[0] !== " " && xy[0] !== "?")
+        hash.update(
+          `\0index:${execFileSync("git", ["-C", top, "ls-files", "-s", "-z", "--", rel], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })}`
+        );
       hash.update("\0");
     }
     return hash.digest("hex");
@@ -1377,10 +1384,8 @@ var ADJUST_ALLOWED = /* @__PURE__ */ new Set([
   "clear-domain",
   "wait-clear",
   "set-integration",
-  "record-outcome",
-  "clear-test-edit",
-  "config",
-  "gitignore"
+  // clear-test-edit は、テストの保護を外したまま残さないための解除で、clear-domain と同じく状態を問わず通す
+  "clear-test-edit"
 ]);
 function adjustProblem(st, cmd) {
   return st.adjust && !ADJUST_ALLOWED.has(cmd) ? `adjust \u306E\u9593\u306F ${cmd} \u3092\u4F7F\u3048\u307E\u305B\u3093\u3002codiel-state adjust-end --slug ${st.runId} --to <\u30D5\u30A7\u30FC\u30BA|continue> \u3067 adjust \u3092\u7D42\u3048\u3066\u304B\u3089\u547C\u3093\u3067\u304F\u3060\u3055\u3044` : null;
@@ -1390,7 +1395,7 @@ function intentDocsOf(st) {
 }
 function adjustSkips(st) {
   const docs = intentDocsOf(st);
-  return (rel) => docs.has(rel) || CODIEL_LOCAL_DIRS.some((d) => rel.startsWith(d));
+  return (relTop, relDir) => docs.has(relTop) || relDir !== null && CODIEL_LOCAL_DIRS.some((d) => relDir.startsWith(d));
 }
 function beginAdjust(root, st, startHead) {
   const stage = st.phases.triage?.status === "passed" && st.phases.adjust?.status === "pending";
@@ -2153,7 +2158,7 @@ function main(argv, root = process.cwd()) {
     if (st.status === "stopped") {
       if (baseHead && !to)
         fail(
-          `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run \u306E reopen \u306B\u306F --to \u304C\u5FC5\u8981\u3067\u3059\u3002adjustBaseHead(${baseHead})..HEAD \u306E\u5909\u66F4\u306B\u3001\u8A2D\u8A08\u66F8 3.4 \u306E\u8868\u3092\u5F53\u3066\u3066\u623B\u308A\u5148\u3092\u4EBA\u306B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044`
+          `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run \u306E reopen \u306B\u306F --to \u304C\u5FC5\u8981\u3067\u3059\u3002adjustBaseHead(${baseHead})..HEAD \u306E\u5909\u66F4\u306B\u3001adjust \u3067\u5909\u3048\u305F\u3082\u306E\u3092\u6700\u3082\u65E9\u304F\u4F5C\u3063\u305F\u30D5\u30A7\u30FC\u30BA\u3092\u623B\u308A\u5148\u3068\u3057\u3066\u3001\u4EBA\u306B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044`
         );
       if (!to) {
         const open = PHASES.find((ph) => st.phases[ph].status !== "passed");
@@ -2209,6 +2214,12 @@ function main(argv, root = process.cwd()) {
       subStopGate(root, latest, sub, old, humanApproved, "\u5916\u3057\u3066");
     }
     const beforeIntent = target === "intent" && st.phases.intent.status !== "passed";
+    if (target === "adjust") {
+      if (!gitHead(root))
+        fail("adjust \u306E\u8D77\u70B9\u306E HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F)");
+      if (gitTreeFingerprint(root, adjustSkips(st)) === null)
+        fail("\u4F5C\u696D\u30C4\u30EA\u30FC\u306E\u72B6\u614B\u3092\u8AAD\u3081\u307E\u305B\u3093(git status \u304C\u5931\u6557\u3057\u305F)");
+    }
     rewindRun(root, latest, target, humanApproved, {
       allowOffBranch: st.branch === null || beforeIntent,
       ignorePaths: beforeIntent ? [st.intent] : [],
@@ -2279,7 +2290,7 @@ function main(argv, root = process.cwd()) {
       const problem = adjustContinueProblem(root, st, a);
       if (problem)
         fail(
-          `${problem}\u3002\u623B\u308A\u5148\u306E\u30D5\u30A7\u30FC\u30BA\u3092 --to \u306B\u6E21\u3057\u3066\u304F\u3060\u3055\u3044(\u8A2D\u8A08\u66F8 3.4 \u306E\u8868\u3092\u5F53\u3066\u3066\u4EBA\u306B\u78BA\u304B\u3081\u308B)`
+          `${problem}\u3002adjust \u3067\u5909\u3048\u305F\u3082\u306E\u3092\u6700\u3082\u65E9\u304F\u4F5C\u3063\u305F\u30D5\u30A7\u30FC\u30BA\u3092\u623B\u308A\u5148\u3068\u3057\u3066\u4EBA\u306B\u78BA\u304B\u3081\u3001--to \u306B\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`
         );
       if (a.from === "adjust") {
         st.phases.adjust.status = "passed";
@@ -2786,7 +2797,9 @@ function main(argv, root = process.cwd()) {
     for (const [name, ph] of Object.entries(latest.state.phases)) {
       if (name === "finalize") continue;
       if (ph.status !== "passed")
-        fail(`\u30D5\u30A7\u30FC\u30BA ${name} \u304C\u672A\u5B8C\u4E86\u3067\u3059(${ph.status})`);
+        fail(
+          name === "adjust" ? `adjust \u304C\u672A\u5B8C\u4E86\u3067\u3059(${ph.status})\u3002codiel-state adjust-start --slug ${latest.state.runId} \u3067 adjust \u306B\u5165\u308A\u3001\u4EBA\u3068\u4F1A\u8A71\u3057\u3066\u304B\u3089 codiel-state adjust-end --to continue \u3067\u7D42\u3048\u3066\u304F\u3060\u3055\u3044` : `\u30D5\u30A7\u30FC\u30BA ${name} \u304C\u672A\u5B8C\u4E86\u3067\u3059(${ph.status})`
+        );
     }
     latest.state.phases.finalize.status = "passed";
     latest.state.status = "awaiting_outcome";

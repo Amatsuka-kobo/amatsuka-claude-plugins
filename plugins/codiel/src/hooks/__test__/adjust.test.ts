@@ -1,3 +1,5 @@
+import fs from "node:fs"
+import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "vitest"
 import { runTs } from "../../testing/run-ts.js"
@@ -100,4 +102,38 @@ test("ghPostPhaseProblem は adjust があるとき Issue の作成を許し、P
   const adjust = { ...base, adjust: {} as never }
   expect(ghPostPhaseProblem("issue", adjust)).toBeNull()
   expect(ghPostPhaseProblem("pr", adjust)).toContain("adjust")
+})
+
+test("adjust の途中で止めた run がある間は、push と PR の作成を拒み、reopen --to adjust を案内する", () => {
+  const root = setupRunAtTriage()
+  cli(root, ["complete-phase", "triage", "--slug", SLUG])
+  fs.writeFileSync(path.join(root, ".gitignore"), ".raguel/\n.codiel/\n")
+  git(root, "add", ".gitignore")
+  git(root, "commit", "-q", "-m", "ignore")
+  git(root, "switch", "-q", "-c", "codiel/demo")
+  cli(root, ["adjust-start", "--slug", SLUG])
+  cli(root, ["stop", "--slug", SLUG, "--reason", "user"])
+  for (const command of [PUSH, PR_CREATE]) {
+    const r = hook(root, command)
+    expect(r?.permissionDecision, command).toBe("deny")
+    expect(r?.permissionDecisionReason).toContain("reopen")
+    expect(r?.permissionDecisionReason).toContain("--to adjust")
+  }
+  expect(
+    mcp(root, "create_pull_request", { title: "t", body: MARKER })
+      ?.permissionDecision
+  ).toBe("deny")
+  // adjust に戻れば、止めた run の拒否は外れる(adjust の間の拒否に変わる)
+  cli(root, ["reopen", "--slug", SLUG, "--to", "adjust"])
+  expect(hook(root, PUSH)?.permissionDecisionReason).not.toContain("止めた")
+})
+
+test("別のブランチでは、adjust の途中で止めた run があっても push を拒まない", () => {
+  const root = setupRunAtTriage()
+  cli(root, ["complete-phase", "triage", "--slug", SLUG])
+  git(root, "switch", "-q", "-c", "codiel/demo")
+  cli(root, ["adjust-start", "--slug", SLUG])
+  cli(root, ["stop", "--slug", SLUG, "--reason", "user"])
+  git(root, "switch", "-q", "-c", "other")
+  expect(hook(root, PUSH)).toBe(null)
 })

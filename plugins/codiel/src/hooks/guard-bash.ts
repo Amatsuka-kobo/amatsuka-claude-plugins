@@ -4,6 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import {
   findActiveRun,
+  findStoppedAdjustRun,
   type RunState,
   readSubState,
   type SubEntry
@@ -1538,7 +1539,9 @@ try {
     // 既存の字句解析の結果だけで判定する
     const parentBranch = `codiel/${run.state.runId}`
     const inWorkflow =
-      run.state.mode === "workflow" && run.state.phase === "workflow"
+      run.state.mode === "workflow" &&
+      run.state.phase === "workflow" &&
+      !run.state.adjust
     const strict = inWorkflow ? strictCommands(cmd) : null
     const looseGh = findGhInvocations(cmd)
     const strictGh = strict ? ghInvocationsOf(strict.map((c) => c.words)) : []
@@ -1720,6 +1723,16 @@ try {
     )
       emit("deny", "run 中の PR には `--label codiel` を付けてください")
   }
+  // adjust の途中で止めた run は、reopen --to adjust で戻るまで、adjust で入れたコミットを出させない
+  const stoppedAdjust = findStoppedAdjustRun(root, cwd)
+  if (
+    stoppedAdjust &&
+    (isGitPush || findGhInvocations(cmd).some((i) => i.command === "pr create"))
+  )
+    emit(
+      "deny",
+      `adjust の途中で止めた run(${stoppedAdjust.runId})があります。push と PR の作成は、codiel-state reopen --slug ${stoppedAdjust.runId} --to adjust で adjust に戻ってから行ってください`
+    )
   pass()
 } catch (e) {
   emit(

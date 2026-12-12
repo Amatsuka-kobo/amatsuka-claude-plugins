@@ -53,6 +53,20 @@ function findMainRoot(startDir) {
   return findProjectRoot(startDir);
 }
 
+// src/raguel-records.ts
+import { execFileSync } from "node:child_process";
+function gitCurrentBranch(dir) {
+  try {
+    const out = execFileSync("git", ["-C", dir, "branch", "--show-current"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim();
+    return out === "" ? null : out;
+  } catch {
+    return null;
+  }
+}
+
 // src/codiel-state.ts
 var STAGES = [
   ["intent"],
@@ -160,6 +174,16 @@ function findActiveRun(root) {
   }
   return best;
 }
+function findStoppedAdjustRun(root, cwd) {
+  const branch = gitCurrentBranch(cwd);
+  if (!branch) return null;
+  for (const r of allRuns(root)) {
+    const st = r.state;
+    if (!r.legacy && st.status === "stopped" && st.adjustBaseHead && st.branch === branch)
+      return st;
+  }
+  return null;
+}
 
 // src/hooks/guard-github-mcp.ts
 var MARKER = "<!-- codiel:generated -->";
@@ -167,7 +191,14 @@ var TARGET_TOOL_RE = /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(issue_write|create_is
 try {
   const input = await readStdin();
   if (!TARGET_TOOL_RE.test(input.tool_name ?? "")) pass();
-  const run = findActiveRun(findMainRoot(input.cwd ?? process.cwd()));
+  const cwd = input.cwd ?? process.cwd();
+  const run = findActiveRun(findMainRoot(cwd));
+  const stoppedAdjust = findStoppedAdjustRun(findMainRoot(cwd), cwd);
+  if (stoppedAdjust && /__create_pull_request$/.test(input.tool_name ?? ""))
+    emit(
+      "deny",
+      `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run(${stoppedAdjust.runId})\u304C\u3042\u308A\u307E\u3059\u3002PR \u306E\u4F5C\u6210\u306F\u3001codiel-state reopen --slug ${stoppedAdjust.runId} --to adjust \u3067 adjust \u306B\u623B\u3063\u3066\u304B\u3089\u884C\u3063\u3066\u304F\u3060\u3055\u3044`
+    );
   if (!run) pass();
   const tool = (input.tool_name ?? "").replace(/^.*__/, "");
   const kind = tool === "create_pull_request" ? "pr" : tool === "create_issue" || tool === "issue_write" && input.tool_input?.method === "create" ? "issue" : null;

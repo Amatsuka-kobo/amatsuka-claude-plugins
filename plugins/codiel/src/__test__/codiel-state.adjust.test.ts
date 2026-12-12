@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { expect, test } from "vitest"
 import { GATED, PHASES, SKIPPABLE, STAGES } from "../codiel-state.js"
+import { gitTreeFingerprint } from "../raguel-records.js"
 import {
   commitFiles,
   git,
@@ -486,4 +487,90 @@ test("親が adjust の間は、サブの state を進めるコマンドと sub-
   expect(add("sub-c").code).toBe(1)
   const dropped = run(root, ["sub-drop", "--slug", "demo", "--sub", "sub-b"])
   expect(dropped.code, dropped.err).toBe(0)
+})
+
+test("adjust を持たない finalize 通過済みの state は、SKIPPED で補い、reopen --to adjust で戻せる", () => {
+  const root = adjustRun()
+  expect(end(root, "continue").code).toBe(0)
+  expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(0)
+  const p = statePath(root, "demo")
+  const st = JSON.parse(fs.readFileSync(p, "utf8"))
+  delete st.phases.adjust
+  fs.writeFileSync(p, JSON.stringify(st))
+  const got = run(root, ["get", "--slug", "demo"]).out.state.phases.adjust
+  expect(got).toMatchObject({ status: "passed", verdict: "SKIPPED" })
+  const r = reopen(root, "--to", "adjust")
+  expect(r.code, r.err).toBe(0)
+  expect(r.out.state.phases.adjust.status).toBe("in_progress")
+})
+
+test("implement の steps に reviewing の単位があっても、adjust を通して implement へ戻せる", () => {
+  const root = branchRun()
+  passThrough(root, "demo", UNTIL_PR.slice(0, 6))
+  expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(0)
+  const p = statePath(root, "demo")
+  const st = JSON.parse(fs.readFileSync(p, "utf8"))
+  st.implement = {
+    steps: {
+      a: {
+        status: "reviewing",
+        files: ["a"],
+        deps: [],
+        final: false,
+        group: null,
+        worktree: null,
+        branch: null,
+        commits: { base: null, head: null },
+        attempts: 0,
+        domain: null
+      }
+    }
+  }
+  fs.writeFileSync(p, JSON.stringify(st))
+  expect(start(root).code).toBe(0)
+  const r = end(root, "implement")
+  expect(r.code, r.err).toBe(0)
+  expect(r.out.state.implement).toBeUndefined()
+  expect(r.out.state.phases.implement.status).toBe("pending")
+})
+
+test("adjust-start は branch が null の run を拒む", () => {
+  const root = tmpProject()
+  expect(init(root, "demo", {}, ["--intent-only"]).code).toBe(0)
+  passThrough(root, "demo", ["intent"])
+  const r = start(root)
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("branch")
+})
+
+test("gitTreeFingerprint は、git のルートより下のディレクトリからでも変更の中身を読む", () => {
+  const root = tmpProject()
+  const app = path.join(root, "app")
+  fs.mkdirSync(path.join(app, ".codiel/runs"), { recursive: true })
+  const skip = (_top: string, rel: string | null) =>
+    rel?.startsWith(".codiel/runs/") ?? false
+  fs.writeFileSync(path.join(app, "f.txt"), "one")
+  const a = gitTreeFingerprint(app, skip)
+  fs.writeFileSync(path.join(app, "f.txt"), "two")
+  const b = gitTreeFingerprint(app, skip)
+  expect(a).not.toBe(b)
+  // 数えない置き場の変更は、git のルートからの相対パスがずれていても指紋に出ない
+  fs.writeFileSync(path.join(app, ".codiel/runs/state.json"), "x")
+  expect(gitTreeFingerprint(app, skip)).toBe(b)
+})
+
+test("gitTreeFingerprint は、index だけを差し替えた変更(MM)も指紋に出す", () => {
+  const root = tmpProject()
+  fs.writeFileSync(path.join(root, "f.txt"), "base")
+  git(root, "add", "f.txt")
+  git(root, "commit", "-q", "-m", "f")
+  const skip = () => false
+  fs.writeFileSync(path.join(root, "f.txt"), "one")
+  git(root, "add", "f.txt")
+  fs.writeFileSync(path.join(root, "f.txt"), "two")
+  const a = gitTreeFingerprint(root, skip)
+  fs.writeFileSync(path.join(root, "f.txt"), "three")
+  git(root, "add", "f.txt")
+  fs.writeFileSync(path.join(root, "f.txt"), "two")
+  expect(gitTreeFingerprint(root, skip)).not.toBe(a)
 })

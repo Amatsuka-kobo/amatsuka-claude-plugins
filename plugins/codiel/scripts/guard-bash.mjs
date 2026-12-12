@@ -194,6 +194,17 @@ function resolveRaguelStore(mainRoot) {
     projectDir: path2.join(casesDir, "cases", projectId)
   };
 }
+function gitCurrentBranch(dir) {
+  try {
+    const out = execFileSync("git", ["-C", dir, "branch", "--show-current"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim();
+    return out === "" ? null : out;
+  } catch {
+    return null;
+  }
+}
 
 // src/codiel-state.ts
 var STAGES = [
@@ -301,6 +312,16 @@ function findActiveRun(root) {
       };
   }
   return best;
+}
+function findStoppedAdjustRun(root, cwd) {
+  const branch = gitCurrentBranch(cwd);
+  if (!branch) return null;
+  for (const r of allRuns(root)) {
+    const st = r.state;
+    if (!r.legacy && st.status === "stopped" && st.adjustBaseHead && st.branch === branch)
+      return st;
+  }
+  return null;
 }
 function subDir(parent, sub) {
   return path3.join(path3.dirname(parent.statePath), "subs", sub);
@@ -1273,7 +1294,7 @@ try {
         `run \u306E\u9593(active\u30FBawaiting_human)\u306F Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${raguelWord})\u3092\u30B7\u30A7\u30EB\u3067\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F run \u3092\u6B62\u3081\u308B\u304B\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
     const parentBranch = `codiel/${run.state.runId}`;
-    const inWorkflow = run.state.mode === "workflow" && run.state.phase === "workflow";
+    const inWorkflow = run.state.mode === "workflow" && run.state.phase === "workflow" && !run.state.adjust;
     const strict = inWorkflow ? strictCommands(cmd) : null;
     const looseGh = findGhInvocations(cmd);
     const strictGh = strict ? ghInvocationsOf(strict.map((c) => c.words)) : [];
@@ -1406,6 +1427,12 @@ try {
     ))
       emit("deny", "run \u4E2D\u306E PR \u306B\u306F `--label codiel` \u3092\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044");
   }
+  const stoppedAdjust = findStoppedAdjustRun(root, cwd);
+  if (stoppedAdjust && (isGitPush || findGhInvocations(cmd).some((i) => i.command === "pr create")))
+    emit(
+      "deny",
+      `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run(${stoppedAdjust.runId})\u304C\u3042\u308A\u307E\u3059\u3002push \u3068 PR \u306E\u4F5C\u6210\u306F\u3001codiel-state reopen --slug ${stoppedAdjust.runId} --to adjust \u3067 adjust \u306B\u623B\u3063\u3066\u304B\u3089\u884C\u3063\u3066\u304F\u3060\u3055\u3044`
+    );
   pass();
 } catch (e) {
   emit(
