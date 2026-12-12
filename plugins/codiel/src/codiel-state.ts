@@ -135,6 +135,9 @@ export interface RunState {
   // フェーズを戻した時点で、製品のコードを入れるフェーズを始めていたか。戻した後の test-code が
   // 「残った実装で通る」報告を許すのに使う。一度 true にしたら戻さない(1.3 設計書 2.4)
   implementedBeforeRewind?: boolean
+  // フェーズを戻した時点で Raguel の索引にあった、戻すフェーズの評価の evaluationId。Raguel の
+  // common/resubmission-loop は、これを比べる相手から外す(#424、1.3 設計書 8章 S5)
+  rewoundEvaluations?: string[]
 }
 
 export type RunMode = "standard" | "workflow" | "sub"
@@ -1526,10 +1529,14 @@ function rewindRun(
   }
   let asks: string[] = []
   let lost: string[] = []
+  let rewoundEvaluations: string[] = []
   const broken: string[] = []
   try {
     const store = raguelStore(root)
     const index = readEvaluationIndex(store)
+    rewoundEvaluations = index
+      .filter((e) => e.runId === st.raguelRunId && rewound.includes(e.phase))
+      .map((e) => e.evaluationId)
     // 戻すフェーズの裁定の無い ASK は、最新でなくても人の答えなしに越えさせない。
     // 後に別の評価を足して、最新の行から ASK を外せるためである
     asks = unresolvedAsks(store, st.raguelRunId, st.approvedStops ?? [])
@@ -1636,6 +1643,10 @@ function rewindRun(
       `フェーズを戻す前の記録を rewinds/ に移せません: ${(e as Error).message}。${path.dirname(run.statePath)} の rewinds/ を確かめてから呼び直してください`
     )
   }
+  if (rewoundEvaluations.length > 0)
+    st.rewoundEvaluations = [
+      ...new Set([...(st.rewoundEvaluations ?? []), ...rewoundEvaluations])
+    ]
   if (CODE_WRITING_PHASES.some((ph) => st.phases[ph]?.startHead))
     st.implementedBeforeRewind = true
   for (const ph of rewound)

@@ -395,16 +395,21 @@ export class CaseStore {
 
   /**
    * 同じ run・同じフェーズの過去の attempt(verdict.json のあるもの)を番号の昇順で返す。
+   * exclude に挙げた evaluationId の attempt は返さない。
    * 読めない証拠とダイジェストは warn を出して空とみなす
    */
-  readPriorAttempts(runId: string, phase: GatedPhase): PriorAttempt[] {
+  readPriorAttempts(
+    runId: string,
+    phase: GatedPhase,
+    exclude: ReadonlySet<string> = new Set()
+  ): PriorAttempt[] {
     const attempts = this.listAttempts(runId, phase)
     if (attempts.length === 0) return []
     const outcomes = this.latestOutcomes()
     const out: PriorAttempt[] = []
     for (const { attempt, dir } of attempts) {
       const v = this.readVerdict(dir)
-      if (!v) continue
+      if (!v || exclude.has(v.evaluationId)) continue
       const rules = readJsonOrWarn(path.join(dir, RULES_FILE)) as
         | {
             findings?: Finding[]

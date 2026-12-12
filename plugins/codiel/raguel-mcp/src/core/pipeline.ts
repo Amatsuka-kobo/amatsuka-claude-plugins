@@ -20,6 +20,7 @@ import {
   readSuppressions
 } from "../casefile/suppressions.js"
 import { findPhase, priorPhasesOf } from "../codiel/phases.js"
+import { readRewoundEvaluations } from "../codiel/runState.js"
 import { defaultConfig } from "../config/defaults.js"
 import { classifyPath, type PathClass } from "../config/paths.js"
 import type { JevCall } from "../context/jev.js"
@@ -373,7 +374,12 @@ async function judge(input: JudgeInput): Promise<EvaluationResult> {
 
   // 手順 3〜5
   ctl.progress?.("ルール層")
-  const priorAttempts = store.readPriorAttempts(artifact.runId, artifact.phase)
+  // codiel がフェーズを戻す前の評価は、戻した後の再提出の比べる相手にしない(#424)
+  const priorAttempts = store.readPriorAttempts(
+    artifact.runId,
+    artifact.phase,
+    readRewoundEvaluations(deps.projectRoot, artifact.runId)
+  )
   const ruleCtx: RuleContext = { config, testsDir, priorAttempts }
   // 誤検知と裁定した所見は、プロジェクト全体で以後 info に下げる(Issue #351)。
   // 抑止の記録の鎖が切れていたら抑止を使わず、そのことを所見と理由に示す(Issue #387)

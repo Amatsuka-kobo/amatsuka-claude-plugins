@@ -3229,8 +3229,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path12) {
-      let input2 = path12;
+    function removeDotSegments(path13) {
+      let input2 = path13;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3482,8 +3482,8 @@ var require_schemes = __commonJS({
         wsComponent.secure = void 0;
       }
       if (wsComponent.resourceName) {
-        const [path12, query] = wsComponent.resourceName.split("?");
-        wsComponent.path = path12 && path12 !== "/" ? path12 : void 0;
+        const [path13, query] = wsComponent.resourceName.split("?");
+        wsComponent.path = path13 && path13 !== "/" ? path13 : void 0;
         wsComponent.query = query;
         wsComponent.resourceName = void 0;
       }
@@ -6876,12 +6876,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs10, exportName) {
+    function addFormats(ajv, list, fs11, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs10[f]);
+        ajv.addFormat(f, fs11[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7144,8 +7144,8 @@ var require_utils2 = __commonJS({
       }
       return output2;
     };
-    exports.basename = (path12, { windows } = {}) => {
-      const segs = path12.split(windows ? /[\\/]/ : "/");
+    exports.basename = (path13, { windows } = {}) => {
+      const segs = path13.split(windows ? /[\\/]/ : "/");
       const last = segs[segs.length - 1];
       if (last === "") {
         return segs[segs.length - 2];
@@ -9039,8 +9039,8 @@ function getErrorMap() {
 
 // ../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path12, errorMaps, issueData } = params;
-  const fullPath = [...path12, ...issueData.path || []];
+  const { data, path: path13, errorMaps, issueData } = params;
+  const fullPath = [...path13, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -9155,11 +9155,11 @@ var errorUtil;
 
 // ../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path12, key) {
+  constructor(parent, value, path13, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path12;
+    this._path = path13;
     this._key = key;
   }
   get path() {
@@ -13113,10 +13113,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path12) {
-  if (!path12)
+function getElementAtPath(obj, path13) {
+  if (!path13)
     return obj;
-  return path12.reduce((acc, key) => acc?.[key], obj);
+  return path13.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -13456,11 +13456,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path12, issues) {
+function prefixIssues(path13, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path12);
+    iss.path.unshift(path13);
     return iss;
   });
 }
@@ -13910,16 +13910,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path12 = []) => {
+  const processError = (error63, path13 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path12, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path13, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path12, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path13, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path12, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path13, ...issue2.path]);
       } else {
-        const fullpath = [...path12, ...issue2.path];
+        const fullpath = [...path13, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -13958,17 +13958,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path12 = []) => {
+  const processError = (error63, path13 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path12, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path13, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path12, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path13, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path12, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path13, ...issue2.path]);
       } else {
-        const fullpath = [...path12, ...issue2.path];
+        const fullpath = [...path13, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -14007,8 +14007,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path12 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path12) {
+  const path13 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path13) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -29523,11 +29523,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path12) {
-  if (path12.length === 0) {
+function getDotPath(path13) {
+  if (path13.length === 0) {
     return "object root";
   }
-  return path12.reduce((acc, seg, index) => {
+  return path13.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -31754,13 +31754,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path12 = ref.slice(1).split("/").filter(Boolean);
-  if (path12.length === 0) {
+  const path13 = ref.slice(1).split("/").filter(Boolean);
+  if (path13.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path12[0] === defsKey) {
-    const key = path12[1] === void 0 ? void 0 : decodeJSONPointerSegment(path12[1]);
+  if (path13[0] === defsKey) {
+    const key = path13[1] === void 0 ? void 0 : decodeJSONPointerSegment(path13[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -38034,7 +38034,7 @@ function resolveCasesDir(configured) {
 
 // src/tools/askJev.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
-import * as path10 from "node:path";
+import * as path11 from "node:path";
 
 // src/casefile/store.ts
 import * as fs2 from "node:fs";
@@ -38460,16 +38460,17 @@ var CaseStore = class {
   }
   /**
    * 同じ run・同じフェーズの過去の attempt(verdict.json のあるもの)を番号の昇順で返す。
+   * exclude に挙げた evaluationId の attempt は返さない。
    * 読めない証拠とダイジェストは warn を出して空とみなす
    */
-  readPriorAttempts(runId, phase) {
+  readPriorAttempts(runId, phase, exclude = /* @__PURE__ */ new Set()) {
     const attempts = this.listAttempts(runId, phase);
     if (attempts.length === 0) return [];
     const outcomes = this.latestOutcomes();
     const out = [];
     for (const { attempt, dir } of attempts) {
       const v = this.readVerdict(dir);
-      if (!v) continue;
+      if (!v || exclude.has(v.evaluationId)) continue;
       const rules = readJsonOrWarn(path2.join(dir, RULES_FILE));
       const askFindings = parseAskFindingRecords(rules?.askFindings);
       const askRuleIds = Array.isArray(rules?.askRuleIdsBeforeJudge) ? rules.askRuleIdsBeforeJudge : [
@@ -39039,7 +39040,7 @@ var TypeSafeClient = class {
     if (config2.fetch === void 0 && typeof globalThis.fetch !== "function") missingFetch();
     this.fetch = config2.fetch ?? defaultFetch;
     const transport = {
-      request: (method, path12, options) => this.#request(method, path12, options),
+      request: (method, path13, options) => this.#request(method, path13, options),
       defaultModel: this.defaultModel
     };
     this.models = new Models(transport);
@@ -39076,17 +39077,17 @@ var TypeSafeClient = class {
     });
   }
   /** Send a request and parse its response body. */
-  #request(method, path12, options = {}) {
+  #request(method, path13, options = {}) {
     const resolved = {
       method,
-      path: path12,
+      path: path13,
       body: options.body,
       headers: mergeHeaders(this.defaultHeaders, options.headers ?? {}),
       signal: options.signal,
       timeout: options.timeout === void 0 ? this.timeout : assertPositiveMs("timeout", options.timeout),
       retry: resolveRetryPolicy(this.retry, options.retry)
     };
-    const tag = `#${++this.#requestCount} ${method} ${path12}`;
+    const tag = `#${++this.#requestCount} ${method} ${path13}`;
     return new APIPromise(this.fetchWithRetries(tag, resolved), async (res) => {
       const parsed = await parseBody(res);
       this.logger.debug(`${tag} <- body`, parsed);
@@ -39914,8 +39915,8 @@ function parseGitHeader(rest) {
 function parseFileLine(rest, prefix) {
   const value = rest.replace(/\t$/, "");
   if (value === "/dev/null") return null;
-  const path12 = readWholePath(value);
-  return path12 === null ? void 0 : stripPrefix(path12, prefix) ?? void 0;
+  const path13 = readWholePath(value);
+  return path13 === null ? void 0 : stripPrefix(path13, prefix) ?? void 0;
 }
 function sidePaths(file2) {
   return file2.oldPath !== void 0 && file2.oldPath !== file2.path ? [file2.path, file2.oldPath] : [file2.path];
@@ -40004,22 +40005,22 @@ function parseDiff(diff) {
     else if (line.startsWith("Binary files ")) current.isBinary = true;
     else if (line.startsWith("rename from ") || line.startsWith("rename to ")) {
       const isFrom = line.startsWith("rename from ");
-      const path12 = readWholePath(line.slice(isFrom ? 12 : 10));
-      if (path12 === null) malformedHeaders.push(line);
-      else if (isFrom) current.oldPath = path12;
-      else current.path = path12;
+      const path13 = readWholePath(line.slice(isFrom ? 12 : 10));
+      if (path13 === null) malformedHeaders.push(line);
+      else if (isFrom) current.oldPath = path13;
+      else current.path = path13;
       current.isRename = true;
     } else if (line.startsWith("--- ") || line.startsWith("+++ ")) {
       const isOld = line.startsWith("--- ");
-      const path12 = parseFileLine(line.slice(4), isOld ? "a/" : "b/");
-      if (path12 === void 0) malformedHeaders.push(line);
-      else if (path12 === null) {
+      const path13 = parseFileLine(line.slice(4), isOld ? "a/" : "b/");
+      if (path13 === void 0) malformedHeaders.push(line);
+      else if (path13 === null) {
         if (isOld) current.isNew = true;
         else current.isDeleted = true;
       } else if (isOld) {
-        if (path12 !== current.path) current.oldPath = path12;
+        if (path13 !== current.path) current.oldPath = path13;
       } else {
-        current.path = path12;
+        current.path = path13;
       }
     }
   });
@@ -40932,8 +40933,8 @@ function projectConfigPath(cwd) {
 function configCandidate(cwd = process.cwd()) {
   const envPath = process.env.RAGUEL_CONFIG;
   if (envPath) return { path: envPath, source: `env:${envPath}` };
-  const path12 = projectConfigPath(cwd);
-  return { path: path12, source: `cwd:${path12}` };
+  const path13 = projectConfigPath(cwd);
+  return { path: path13, source: `cwd:${path13}` };
 }
 function loadConfig(cwd = process.cwd()) {
   const projectRoot = resolveProjectRoot(cwd);
@@ -40982,24 +40983,24 @@ function loadConfig(cwd = process.cwd()) {
   };
 }
 function resolveRawConfig(cwd) {
-  const { path: path12, source } = configCandidate(cwd);
+  const { path: path13, source } = configCandidate(cwd);
   if (process.env.RAGUEL_CONFIG) {
-    return { raw: readJsonObject(path12), source };
+    return { raw: readJsonObject(path13), source };
   }
-  if (!existsSync2(path12)) return { raw: {}, source: "defaults" };
-  const raguel = readJsonObject(path12).raguel;
+  if (!existsSync2(path13)) return { raw: {}, source: "defaults" };
+  const raguel = readJsonObject(path13).raguel;
   if (raguel === void 0) return { raw: {}, source: "defaults" };
   if (!isPlainObject3(raguel)) {
     throw new Error(
-      `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E raguel \u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059: ${path12}`
+      `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E raguel \u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059: ${path13}`
     );
   }
   return { raw: raguel, source };
 }
 function assertNoRetiredKeys(raw, source) {
-  for (const { path: path12, reason } of ABOLISHED_KEYS) {
-    if (hasPath(raw, path12.split("."))) {
-      throw new Error(`${path12} \u306F\u5EC3\u6B62\u3057\u305F(${source})\u3002${reason}`);
+  for (const { path: path13, reason } of ABOLISHED_KEYS) {
+    if (hasPath(raw, path13.split("."))) {
+      throw new Error(`${path13} \u306F\u5EC3\u6B62\u3057\u305F(${source})\u3002${reason}`);
     }
   }
   const rules = raw.rules;
@@ -41023,8 +41024,8 @@ function hasPath(obj, keys) {
 function stripRetiredKeys(raw) {
   const out = structuredClone(raw);
   const retiredKeys = [];
-  for (const path12 of RETIRED_KEYS) {
-    const keys = path12.split(".");
+  for (const path13 of RETIRED_KEYS) {
+    const keys = path13.split(".");
     const last = keys.pop();
     let parent = out;
     for (const key of keys) {
@@ -41032,7 +41033,7 @@ function stripRetiredKeys(raw) {
     }
     if (isPlainObject3(parent) && last in parent) {
       delete parent[last];
-      retiredKeys.push(path12);
+      retiredKeys.push(path13);
     }
   }
   return { raw: out, retiredKeys };
@@ -41059,13 +41060,13 @@ function configStamp(cwd) {
     })
   );
 }
-function readJsonObject(path12) {
+function readJsonObject(path13) {
   let text;
   try {
-    text = readFileSync2(path12, "utf8");
+    text = readFileSync2(path13, "utf8");
   } catch (err) {
     throw new Error(
-      `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093: ${path12} (${err.message})`
+      `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093: ${path13} (${err.message})`
     );
   }
   let parsed;
@@ -41073,12 +41074,12 @@ function readJsonObject(path12) {
     parsed = JSON.parse(text);
   } catch (err) {
     throw new Error(
-      `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E JSON \u30D1\u30FC\u30B9\u306B\u5931\u6557\u3057\u307E\u3057\u305F: ${path12} (${err.message})`
+      `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E JSON \u30D1\u30FC\u30B9\u306B\u5931\u6557\u3057\u307E\u3057\u305F: ${path13} (${err.message})`
     );
   }
   if (!isPlainObject3(parsed)) {
     throw new Error(
-      `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u30EB\u30FC\u30C8\u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059: ${path12}`
+      `\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u30EB\u30FC\u30C8\u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059: ${path13}`
     );
   }
   return parsed;
@@ -41150,8 +41151,8 @@ function normalizeForHash(value) {
 
 // src/core/pipeline.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import fs8 from "node:fs";
-import path9 from "node:path";
+import fs9 from "node:fs";
+import path10 from "node:path";
 
 // src/casefile/digest.ts
 import { createHash as createHash6 } from "node:crypto";
@@ -41544,8 +41545,29 @@ function applySuppressions(findings, suppressed) {
   return { findings: out, count };
 }
 
+// src/codiel/runState.ts
+import fs5 from "node:fs";
+import path5 from "node:path";
+var SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+function readRewoundEvaluations(projectRoot, runId) {
+  if (!SLUG_RE.test(runId)) return /* @__PURE__ */ new Set();
+  const file2 = path5.join(projectRoot, ".codiel", "runs", runId, "state.json");
+  let raw;
+  try {
+    raw = JSON.parse(fs5.readFileSync(file2, "utf8"));
+  } catch (e) {
+    if (e.code !== "ENOENT")
+      log.warn("codiel \u306E state \u3092\u8AAD\u3081\u307E\u305B\u3093", { path: file2 });
+    return /* @__PURE__ */ new Set();
+  }
+  const list = raw !== null && typeof raw === "object" ? raw.rewoundEvaluations : void 0;
+  return new Set(
+    Array.isArray(list) ? list.filter((id) => typeof id === "string") : []
+  );
+}
+
 // src/precedent/retrieval.ts
-import * as path5 from "node:path";
+import * as path6 from "node:path";
 var BM25_K1 = 1.2;
 var BM25_B = 0.75;
 var WEIGHT_BM25 = 0.4;
@@ -41600,7 +41622,7 @@ function pathDirSet(paths) {
   const set2 = /* @__PURE__ */ new Set();
   for (const raw of paths) {
     const normalized = raw.replace(/\\/g, "/");
-    const dir = path5.posix.dirname(normalized);
+    const dir = path6.posix.dirname(normalized);
     if (dir === "." || dir === "") continue;
     const parts = dir.split("/").filter(Boolean);
     let acc = "";
@@ -41683,8 +41705,8 @@ function searchPrecedents(query, allPrecedents, topN) {
 }
 
 // src/precedent/store.ts
-import * as fs5 from "node:fs";
-import * as path6 from "node:path";
+import * as fs6 from "node:fs";
+import * as path7 from "node:path";
 
 // src/precedent/seed/index.ts
 var SEED_PRECEDENTS = [
@@ -41806,10 +41828,10 @@ function sanitizeId(id) {
 function writeAtomic(filePath, content) {
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   try {
-    fs5.writeFileSync(tmp, content, "utf-8");
-    fs5.renameSync(tmp, filePath);
+    fs6.writeFileSync(tmp, content, "utf-8");
+    fs6.renameSync(tmp, filePath);
   } catch (error62) {
-    fs5.rmSync(tmp, { force: true });
+    fs6.rmSync(tmp, { force: true });
     throw error62;
   }
 }
@@ -41832,21 +41854,21 @@ var PrecedentStore = class {
   constructor(config2, projectRoot) {
     const casesDir = resolveCasesDir(config2.storage.casesDir);
     const projectId = resolveProjectId(projectRoot, config2.storage.projectId);
-    this.dir = path6.join(casesDir, "precedents", projectId);
+    this.dir = path7.join(casesDir, "precedents", projectId);
   }
   indexPath() {
-    return path6.join(this.dir, INDEX_FILE);
+    return path7.join(this.dir, INDEX_FILE);
   }
   precedentPath(id) {
-    return path6.join(this.dir, `${sanitizeId(id)}.json`);
+    return path7.join(this.dir, `${sanitizeId(id)}.json`);
   }
   /** 索引が無ければ空。読めない(JSON でない・行の形が不正)なら例外にし、上書きさせない */
   readIndex() {
     const indexPath = this.indexPath();
-    if (!fs5.existsSync(indexPath)) return {};
+    if (!fs6.existsSync(indexPath)) return {};
     let raw;
     try {
-      raw = JSON.parse(fs5.readFileSync(indexPath, "utf-8"));
+      raw = JSON.parse(fs6.readFileSync(indexPath, "utf-8"));
     } catch (error62) {
       throw new Error(
         `\u5224\u4F8B\u306E\u7D22\u5F15\u304C\u8AAD\u3081\u307E\u305B\u3093(${indexPath}): ${error62 instanceof Error ? error62.message : String(error62)}`
@@ -41876,7 +41898,7 @@ var PrecedentStore = class {
     const id = sanitizeId(precedent.id);
     const index = this.readIndex();
     if ((index[id]?.retiredAt ?? null) !== null) return false;
-    fs5.mkdirSync(this.dir, { recursive: true });
+    fs6.mkdirSync(this.dir, { recursive: true });
     const content = JSON.stringify(precedent, null, 2);
     writeAtomic(this.precedentPath(id), content);
     index[id] = {
@@ -41893,7 +41915,7 @@ var PrecedentStore = class {
    * 索引が読めないときは、読み込みを止めず、tampered に索引を積んで空を返す。
    */
   loadAll() {
-    if (!fs5.existsSync(this.dir)) return { precedents: [], tampered: [] };
+    if (!fs6.existsSync(this.dir)) return { precedents: [], tampered: [] };
     let index;
     try {
       index = this.readIndex();
@@ -41912,12 +41934,12 @@ var PrecedentStore = class {
         continue;
       }
       const filePath = this.precedentPath(id);
-      if (!fs5.existsSync(filePath)) {
+      if (!fs6.existsSync(filePath)) {
         tampered.push(id);
         log.warn("\u5224\u4F8B\u30D5\u30A1\u30A4\u30EB\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093(\u7D22\u5F15\u306B\u8A18\u9332\u3042\u308A)", { id });
         continue;
       }
-      const bytes = fs5.readFileSync(filePath);
+      const bytes = fs6.readFileSync(filePath);
       if (sha256Hex(bytes) !== entry.sha256) {
         tampered.push(id);
         log.warn("\u5224\u4F8B\u30D5\u30A1\u30A4\u30EB\u306E sha256 \u304C\u7D22\u5F15\u3068\u4E0D\u4E00\u81F4\u3067\u3059", { id });
@@ -41937,7 +41959,7 @@ var PrecedentStore = class {
         log.warn("\u5224\u4F8B\u30D5\u30A1\u30A4\u30EB\u306E parse \u306B\u5931\u6557\u3057\u307E\u3057\u305F", { id });
       }
     }
-    for (const entry of fs5.readdirSync(this.dir, { withFileTypes: true })) {
+    for (const entry of fs6.readdirSync(this.dir, { withFileTypes: true })) {
       if (!entry.isFile() || entry.name === INDEX_FILE) continue;
       if (!entry.name.endsWith(".json")) continue;
       const id = entry.name.slice(0, -".json".length);
@@ -42213,18 +42235,18 @@ var resubmissionLoopRule = {
 };
 
 // src/rules/code/patternScan.ts
-function isTestPath(path12) {
-  const name = path12.slice(path12.lastIndexOf("/") + 1);
+function isTestPath(path13) {
+  const name = path13.slice(path13.lastIndexOf("/") + 1);
   return /\.(test|spec)\.[^./]+$/.test(name) || /_test\.[^./]+$/.test(name) || name.startsWith("test_") || /[A-Za-z0-9]Tests?\.java$/.test(name) || /(^|\/)(test|tests|__test__|__tests__|e2e|spec|fixtures|__fixtures__|testing|__mocks__|testdata)\//.test(
-    path12
+    path13
   );
 }
 function isCommentLine(line) {
   return /^\s*(\/\/|#|\/\*|\*|--|<!--)/.test(line);
 }
-function fileReason(path12) {
-  if (/\.md$/i.test(path12)) return ".md \u306E\u30D5\u30A1\u30A4\u30EB";
-  if (isTestPath(path12)) return "\u30C6\u30B9\u30C8\u30D5\u30A1\u30A4\u30EB";
+function fileReason(path13) {
+  if (/\.md$/i.test(path13)) return ".md \u306E\u30D5\u30A1\u30A4\u30EB";
+  if (isTestPath(path13)) return "\u30C6\u30B9\u30C8\u30D5\u30A1\u30A4\u30EB";
   return void 0;
 }
 var LOWER = {
@@ -43017,8 +43039,8 @@ var maxDiffLinesRule = {
 
 // src/rules/code/newDependency.ts
 var RULE_ID6 = "code/new-dependency";
-function manifestKind(path12) {
-  const base = path12.slice(path12.lastIndexOf("/") + 1);
+function manifestKind(path13) {
+  const base = path13.slice(path13.lastIndexOf("/") + 1);
   if (base === "package.json") return "npm-package";
   if (base === "pnpm-lock.yaml" || base === "package-lock.json" || base === "yarn.lock") {
     return "npm-lock";
@@ -43336,15 +43358,15 @@ var protectedPathsRule = {
     const isMatch = (0, import_picomatch2.default)(globs, { dot: true });
     const paths = new Set(artifact.changedPaths);
     for (const file2 of parseDiff(artifact.content).files) {
-      for (const path12 of sidePaths(file2)) paths.add(path12);
+      for (const path13 of sidePaths(file2)) paths.add(path13);
     }
     return [...paths].filter(
-      (path12) => classifyPath(path12, ctx.config, ctx.testsDir) === "normal" && isMatch(path12)
-    ).map((path12) => ({
+      (path13) => classifyPath(path13, ctx.config, ctx.testsDir) === "normal" && isMatch(path13)
+    ).map((path13) => ({
       ruleId: RULE_ID7,
       severity,
-      message: `\u4FDD\u8B77\u3055\u308C\u305F\u30D1\u30B9\u3078\u306E\u5909\u66F4\u3092\u691C\u51FA\u3057\u307E\u3057\u305F: ${path12}`,
-      evidence: { location: path12, path: path12 }
+      message: `\u4FDD\u8B77\u3055\u308C\u305F\u30D1\u30B9\u3078\u306E\u5909\u66F4\u3092\u691C\u51FA\u3057\u307E\u3057\u305F: ${path13}`,
+      evidence: { location: path13, path: path13 }
     }));
   }
 };
@@ -43992,8 +44014,8 @@ function runRules(artifact, ctx) {
 var import_picomatch3 = __toESM(require_picomatch2(), 1);
 import { spawnSync } from "node:child_process";
 import { createHash as createHash7 } from "node:crypto";
-import * as fs6 from "node:fs";
-import * as path7 from "node:path";
+import * as fs7 from "node:fs";
+import * as path8 from "node:path";
 
 // src/subject/types.ts
 var SubjectInputError = class extends Error {
@@ -44047,17 +44069,17 @@ function commonDir(dir) {
   ]);
   if (out === null) return null;
   try {
-    return fs6.realpathSync(out);
+    return fs7.realpathSync(out);
   } catch {
     return null;
   }
 }
 function resolveRepoPath(repoPath, projectRoot) {
   if (repoPath === void 0) return projectRoot;
-  if (!path7.isAbsolute(repoPath)) {
+  if (!path8.isAbsolute(repoPath)) {
     throw new SubjectInputError(`repoPath \u306F\u7D76\u5BFE\u30D1\u30B9\u3067\u6E21\u3059: ${repoPath}`);
   }
-  if (!fs6.existsSync(repoPath) || !fs6.statSync(repoPath).isDirectory()) {
+  if (!fs7.existsSync(repoPath) || !fs7.statSync(repoPath).isDirectory()) {
     throw new SubjectInputError(`repoPath \u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u304C\u7121\u3044: ${repoPath}`);
   }
   const rootCommon = commonDir(projectRoot);
@@ -44100,8 +44122,8 @@ function resolveBaseRef(repoPath, baseRef) {
 }
 function validateRelativePaths(paths) {
   for (const p of paths) {
-    const norm = path7.posix.normalize(p.replaceAll("\\", "/"));
-    if (p === "" || path7.isAbsolute(p) || norm === ".." || norm.startsWith("../")) {
+    const norm = path8.posix.normalize(p.replaceAll("\\", "/"));
+    if (p === "" || path8.isAbsolute(p) || norm === ".." || norm.startsWith("../")) {
       throw new SubjectInputError(
         `paths \u306B repoPath \u76F8\u5BFE\u3067\u306A\u3044\u30D1\u30B9\u304C\u3042\u308B: ${p}`
       );
@@ -44275,32 +44297,32 @@ function collectDecisionSubject(input2) {
 }
 
 // src/subject/files.ts
-import * as fs7 from "node:fs";
-import * as path8 from "node:path";
+import * as fs8 from "node:fs";
+import * as path9 from "node:path";
 var MAX_FILE_BYTES = 1024 * 1024;
 var MAX_PATHS = 50;
 function isInside(root, target) {
-  const rel = path8.relative(root, target);
-  return rel !== "" && !rel.startsWith("..") && !path8.isAbsolute(rel);
+  const rel = path9.relative(root, target);
+  return rel !== "" && !rel.startsWith("..") && !path9.isAbsolute(rel);
 }
 function readOne(repoReal, p) {
   let real;
   try {
-    real = fs7.realpathSync(path8.resolve(repoReal, p));
+    real = fs8.realpathSync(path9.resolve(repoReal, p));
   } catch {
     throw new SubjectInputError(`\u30D5\u30A1\u30A4\u30EB\u304C\u7121\u3044: ${p}`);
   }
   if (!isInside(repoReal, real)) {
     throw new SubjectInputError(`repoPath \u306E\u5916\u3092\u6307\u3059\u30D1\u30B9\u306F\u8AAD\u307E\u306A\u3044: ${p}`);
   }
-  const stat = fs7.statSync(real);
+  const stat = fs8.statSync(real);
   if (!stat.isFile()) throw new SubjectInputError(`\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044: ${p}`);
   if (stat.size > MAX_FILE_BYTES) {
     throw new SubjectInputError(
       `${MAX_FILE_BYTES} \u30D0\u30A4\u30C8\u3092\u8D85\u3048\u308B\u30D5\u30A1\u30A4\u30EB\u306F\u8AAD\u307E\u306A\u3044: ${p}`
     );
   }
-  return fs7.readFileSync(real);
+  return fs8.readFileSync(real);
 }
 function collectFilesSubject(input2) {
   const repoPath = resolveRepoPath(input2.repoPath, input2.projectRoot);
@@ -44309,7 +44331,7 @@ function collectFilesSubject(input2) {
     throw new SubjectInputError(`paths \u306F 1\u301C${MAX_PATHS} \u4EF6\u3067\u6E21\u3059`);
   }
   validateRelativePaths(paths);
-  const repoReal = fs7.realpathSync(repoPath);
+  const repoReal = fs8.realpathSync(repoPath);
   const head = readHead(repoPath);
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const files = [];
@@ -44437,7 +44459,7 @@ async function evaluate(req, deps, ctl) {
     if (err instanceof SubjectInputError) throw err;
     if (ctl.signal.aborted) {
       if (opened.current) {
-        fs8.rmSync(opened.current.dir, { recursive: true, force: true });
+        fs9.rmSync(opened.current.dir, { recursive: true, force: true });
       }
       throw ctl.signal.reason ?? err;
     }
@@ -44554,7 +44576,11 @@ async function judge2(input2) {
     }
   }
   ctl.progress?.("\u30EB\u30FC\u30EB\u5C64");
-  const priorAttempts = store.readPriorAttempts(artifact.runId, artifact.phase);
+  const priorAttempts = store.readPriorAttempts(
+    artifact.runId,
+    artifact.phase,
+    readRewoundEvaluations(deps.projectRoot, artifact.runId)
+  );
   const ruleCtx = { config: config2, testsDir, priorAttempts };
   const suppressionLog = readSuppressions(store.projectDir, (id) => {
     const outcome = store.lookupOutcome(id);
@@ -44824,9 +44850,9 @@ function priorFindingsOf(store, artifact, attempts) {
   if (attempts.length === 0) return [];
   const latest = store.latestAttemptDir(artifact.runId, artifact.phase);
   if (!latest) return [];
-  const phaseDir = path9.dirname(latest);
+  const phaseDir = path10.dirname(latest);
   return attempts.flatMap((attempt) => {
-    const dir = path9.join(
+    const dir = path10.join(
       phaseDir,
       `attempt-${String(attempt).padStart(2, "0")}`
     );
@@ -45175,13 +45201,13 @@ function createRuntimeSource(cwd = process.cwd()) {
     try {
       return { ok: true, runtime: reload() };
     } catch (err) {
-      const { path: path12, source } = configCandidate(cwd);
+      const { path: path13, source } = configCandidate(cwd);
       const error62 = err instanceof Error ? err.message : String(err);
       log.error("\u8A2D\u5B9A\u3092\u8AAD\u307F\u8FBC\u3081\u306A\u3044(\u8A55\u4FA1\u306F ASK\u30FBdegraded \u3067\u8FD4\u3059)", {
-        path: path12,
+        path: path13,
         error: error62
       });
-      return { ok: false, error: error62, path: path12, source };
+      return { ok: false, error: error62, path: path13, source };
     }
   };
 }
@@ -45304,7 +45330,7 @@ async function handleAskJev(args, deps, signal) {
     base.evaluationId = args.evaluationId;
     base.phase = v.phase;
     const latest = store.latestAttemptDir(entry.runId, entry.phase);
-    if (latest === void 0 || path10.resolve(latest) !== path10.resolve(entry.casePath))
+    if (latest === void 0 || path11.resolve(latest) !== path11.resolve(entry.casePath))
       throw new InputError(
         `\u8A55\u4FA1 ${args.evaluationId} \u306F ${entry.phase} \u306E\u6700\u65B0\u306E attempt \u3067\u306F\u306A\u3044`
       );
@@ -45655,8 +45681,8 @@ function registerListRules(server, deps) {
 }
 
 // src/tools/recordOutcome.ts
-import fs9 from "node:fs";
-import path11 from "node:path";
+import fs10 from "node:fs";
+import path12 from "node:path";
 var recordOutcomeInput = external_exports.strictObject({
   evaluationId: external_exports.string().min(1),
   outcome: external_exports.enum(["approved", "rejected", "incident"]),
@@ -45699,9 +45725,9 @@ function combinationError(args, v) {
   }
 }
 function hasSameOutcome(store, args) {
-  const file2 = path11.join(store.projectDir, "outcomes.jsonl");
-  if (!fs9.existsSync(file2)) return false;
-  return fs9.readFileSync(file2, "utf-8").split("\n").some((line) => {
+  const file2 = path12.join(store.projectDir, "outcomes.jsonl");
+  if (!fs10.existsSync(file2)) return false;
+  return fs10.readFileSync(file2, "utf-8").split("\n").some((line) => {
     if (!line.trim()) return false;
     const r = JSON.parse(line);
     return r.evaluationId === args.evaluationId && r.outcome === args.outcome && (r.ruling ?? null) === (args.ruling ?? null);
