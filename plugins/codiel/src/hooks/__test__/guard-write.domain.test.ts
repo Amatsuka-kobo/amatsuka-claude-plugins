@@ -22,10 +22,7 @@ test("domain 未設定(キーなし)の state では従来どおり素通し(後
   advanceToImplement(root)
   writeArchitecture(root, DOMAINS)
   const state = JSON.parse(
-    fs.readFileSync(
-      path.join(root, ".codiel/runs/demo/try-1/state.json"),
-      "utf8"
-    )
+    fs.readFileSync(path.join(root, ".codiel/runs/demo/state.json"), "utf8")
   )
   expect("domain" in state).toBe(false)
   // frontend にしか一致しないパスでも、domain が無ければ境界を課さない

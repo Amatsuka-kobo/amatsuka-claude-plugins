@@ -9,14 +9,30 @@ import {
   setupRun
 } from "./helpers/guard-write-fixtures.js"
 
-test("state.json への直接書き込みは run の有無に関わらず deny", () => {
+test("state.json への直接書き込みは run の有無に関わらず deny(古い置き場の try-1/ も同じ)", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "gw-"))
-  const r = hook(
-    root,
-    "Write",
-    path.join(root, ".codiel/runs/demo/try-1/state.json")
-  )
-  expect(r?.permissionDecision).toBe("deny")
+  for (const rel of [
+    ".codiel/runs/demo/state.json",
+    ".codiel/runs/demo/try-1/state.json"
+  ]) {
+    const r = hook(root, "Write", path.join(root, rel))
+    expect(r?.permissionDecision, rel).toBe("deny")
+  }
+})
+
+test("サブの archive/<m>.json と archive/dropped.json への書き込みは、state.json と同じ文言で deny", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gw-"))
+  for (const name of ["1.json", "dropped.json"]) {
+    const r = hook(
+      root,
+      "Write",
+      path.join(root, ".codiel/runs/demo/subs/sub-a/archive", name)
+    )
+    expect(r?.permissionDecision, name).toBe("deny")
+    expect(r?.permissionDecisionReason, name).toContain(
+      "state.json とサブの archive/*.json は codiel-state スクリプト経由でのみ変更できます"
+    )
+  }
 })
 
 test("アクティブ run がなければ通常の書き込みは素通し(無出力)", () => {

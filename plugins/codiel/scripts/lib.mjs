@@ -41,7 +41,7 @@ function subForPath(state, mainRoot, abs) {
   if (state.mode !== "workflow") return null;
   const target = realOrAncestor(abs);
   for (const sub of state.subs ?? []) {
-    if (sub.merged || !sub.worktree) continue;
+    if (sub.merged || sub.dropped || !sub.worktree) continue;
     const wt = realOrAncestor(path.join(mainRoot, sub.worktree));
     const rel = path.relative(wt, target);
     if (rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))

@@ -121,14 +121,7 @@ function docFiles(root: string, phase: string) {
 
 // Raguel が書く形で、評価 "e" の索引の行と verdict.json を置く
 function recordEvaluation(root: string, phase: string, verdict: string): void {
-  const stateFile = path.join(
-    root,
-    ".codiel",
-    "runs",
-    SLUG,
-    "try-1",
-    "state.json"
-  )
+  const stateFile = path.join(root, ".codiel", "runs", SLUG, "state.json")
   const st = readState(stateFile)
   const head = git(root, "rev-parse", "HEAD")
   const isCode = phase === "test-code"
@@ -231,7 +224,7 @@ test("stop-guard: run なし → 出力なし(空 stdout)で exit 0", () => {
 
 test("stop-guard: 壊れた state があっても停止を block せず exit 0", () => {
   const root = newRoot()
-  const broken = path.join(root, ".codiel", "runs", "broken", "try-1")
+  const broken = path.join(root, ".codiel", "runs", "broken")
   fs.mkdirSync(broken, { recursive: true })
   fs.writeFileSync(path.join(broken, "state.json"), "{ not json")
   const result = callHook(STOP_GUARD, root)
@@ -241,7 +234,7 @@ test("stop-guard: 壊れた state があっても停止を block せず exit 0",
 
 test("stop-guard: 判定の途中で例外が出ても停止を block せず exit 0", () => {
   const root = setupRunAtIntent()
-  const p = path.join(root, ".codiel", "runs", SLUG, "try-1", "state.json")
+  const p = path.join(root, ".codiel", "runs", SLUG, "state.json")
   const st = readState(p)
   // phases に無いフェーズを指す state。phases[phase].status の読み取りで例外になる
   st.phase = "no-such-phase" as typeof st.phase
@@ -257,7 +250,7 @@ test("stop-guard: run active(phase=intent)→ {decision:block, reason に slug �
   expect(result.exitCode).toBe(0)
   const parsed = JSON.parse(result.stdout)
   expect(parsed.decision).toBe("block")
-  expect(parsed.reason).toMatch(/demo|try-1/)
+  expect(parsed.reason).toMatch(/demo/)
   expect(parsed.reason).toMatch(/intent/)
 })
 
@@ -267,8 +260,37 @@ test("stop-guard: run active(phase=implement)→ {decision:block, reason に slu
   expect(result.exitCode).toBe(0)
   const parsed = JSON.parse(result.stdout)
   expect(parsed.decision).toBe("block")
-  expect(parsed.reason).toMatch(/demo|try-1/)
+  expect(parsed.reason).toMatch(/demo/)
   expect(parsed.reason).toMatch(/implement/)
+})
+
+test("stop-guard: phase が pending のフェーズなら start-phase を案内する", () => {
+  const root = setupRunAtIntent()
+  const p = path.join(root, ".codiel", "runs", SLUG, "state.json")
+  const st = readState(p)
+  // reopen でフェーズを戻した直後の形(戻したフェーズが pending のまま phase に入る)
+  st.phases.intent.status = "pending"
+  writeState(p, st)
+  const result = callHook(STOP_GUARD, root)
+  expect(result.exitCode).toBe(0)
+  const parsed = JSON.parse(result.stdout)
+  expect(parsed.decision).toBe("block")
+  expect(parsed.reason).toContain("Codiel run demo が未完了です(phase: intent)")
+  expect(parsed.reason).toContain("codiel-state start-phase intent --slug demo")
+  expect(parsed.reason).not.toMatch(/try-/)
+})
+
+test("stop-guard: 古い置き場(try-1/state.json)の active run は守らず、出力なし", () => {
+  const root = setupRunAtIntent()
+  const dir = path.join(root, ".codiel", "runs", SLUG)
+  fs.mkdirSync(path.join(dir, "try-1"))
+  fs.renameSync(
+    path.join(dir, "state.json"),
+    path.join(dir, "try-1", "state.json")
+  )
+  const result = callHook(STOP_GUARD, root)
+  expect(result.exitCode).toBe(0)
+  expect(result.stdout.trim()).toBe("")
 })
 
 test("stop-guard: run awaiting_human → 出力なし", () => {
@@ -417,14 +439,7 @@ test("stop-guard: 並列ステージで別フェーズが in_progress のとき�
 
 test("stop-guard: finalize が passed で status が active のときは finalize の再実行を案内する(M2-FX5-B c)", () => {
   const root = setupRunAtIntent()
-  const statePath = path.join(
-    root,
-    ".codiel",
-    "runs",
-    SLUG,
-    "try-1",
-    "state.json"
-  )
+  const statePath = path.join(root, ".codiel", "runs", SLUG, "state.json")
   const state = readState(statePath)
   state.phase = "finalize"
   state.phases.finalize.status = "passed"

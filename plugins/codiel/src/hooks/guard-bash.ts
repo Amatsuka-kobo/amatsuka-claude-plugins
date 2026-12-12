@@ -804,7 +804,9 @@ function teeOrSedWrites(
   )
 }
 
-const STATE_JSON_RE = /\.codiel\/runs\/\S*state\.json/
+// state.json と、サブの archive/*.json(作り直す前と外したサブの state。STOP を数える出どころ)
+const STATE_JSON_RE =
+  /\.codiel\/runs\/\S*(state\.json|\/archive\/[^/\s]+\.json)/
 
 const STATE_FILE_COMMANDS = ["rm", "mv", "cp", "ln", "install", "dd"]
 // cwd の候補の上限。cd が多いコマンドで候補が増えすぎないようにする
@@ -892,7 +894,11 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
     word !== "" &&
     (STATE_JSON_RE.test(word) ||
       resolved(word).some(
-        (p) => path.basename(p) === "state.json" && underRuns(p)
+        (p) =>
+          (path.basename(p) === "state.json" ||
+            (path.basename(path.dirname(p)) === "archive" &&
+              p.endsWith(".json"))) &&
+          underRuns(p)
       ))
   // 消すか動かすと state.json が失われるパス。runs の配下のディレクトリ(存在しないものを
   // 含む)か、runs を含む祖先
@@ -1590,7 +1596,7 @@ try {
     if (sub) {
       try {
         st = readSubState(
-          { tryN: run.state.try, statePath: run.statePath, state: run.state },
+          { statePath: run.statePath, state: run.state },
           sub.slug
         )
       } catch (e) {

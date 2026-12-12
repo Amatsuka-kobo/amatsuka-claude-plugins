@@ -31,7 +31,6 @@ const DOC_PHASES = new Set<string | null>([
   "intent-sync"
 ])
 const CODE_PHASES = new Set<string | null>([
-  "carry-over",
   "workflow",
   "test-code",
   "implement",
@@ -288,7 +287,12 @@ try {
   // `.codiel/runs` 自体が外への symlink でも止めるため、メインの作業ツリーの runs の字句パスと
   // 実体パスを求め、その配下の state.json かでも判定する(guard-bash と同じ考え方)。
   // 名前の照合(STATE_JSON_PATH_RE)は、大文字小文字を区別しない FS でのすり抜けを防ぐために残す
-  const STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\]state\.json$/i
+  // サブの archive/*.json(作り直す前と外したサブの state)も、STOP を数える出どころなので守る
+  const STATE_JSON_PATH_RE =
+    /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/i
+  const isStateFile = (p: string): boolean =>
+    path.basename(p) === "state.json" ||
+    (path.basename(path.dirname(p)) === "archive" && p.endsWith(".json"))
   const mainRoot = findMainRoot(cwd)
   const runsDirs = [
     path.join(mainRoot, ".codiel", "runs"),
@@ -302,13 +306,12 @@ try {
     ].some(
       (p) =>
         STATE_JSON_PATH_RE.test(p) ||
-        (path.basename(p) === "state.json" &&
-          runsDirs.some((d) => p !== d && isUnder(p, d)))
+        (isStateFile(p) && runsDirs.some((d) => p !== d && isUnder(p, d)))
     )
   )
     emit(
       "deny",
-      "state.json は codiel-state スクリプト経由でのみ変更できます(フェーズ飛ばし・ゲート偽装の防止)"
+      "state.json とサブの archive/*.json は codiel-state スクリプト経由でのみ変更できます(フェーズ飛ばし・ゲート偽装の防止)"
     )
 
   // 基準の異なる 3 つの相対パスを持つ。同じ「rel」で複数を指すと取り違えが起きる。
@@ -358,7 +361,7 @@ try {
   if (sub) {
     try {
       st = readSubState(
-        { tryN: run.state.try, statePath: run.statePath, state: run.state },
+        { statePath: run.statePath, state: run.state },
         sub.slug
       )
     } catch (e) {

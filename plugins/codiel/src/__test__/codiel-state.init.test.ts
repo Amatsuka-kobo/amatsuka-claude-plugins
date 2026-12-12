@@ -16,9 +16,9 @@ test("init は slug から識別子を作り、version 2 の state を書く", (
   const st = r.out.state
   expect(st.version).toBe(2)
   expect(st.runId).toBe("demo")
-  expect(st.try).toBe(1)
+  expect("try" in st).toBe(false)
   expect(st.branch).toBe("codiel/demo")
-  expect(st.raguelRunId).toBe("demo-try-1")
+  expect(st.raguelRunId).toBe("demo")
   expect(st.intent).toBe("docs/intents/2026-09-27-demo.md")
   expect(st.issue).toBeNull()
   expect(st.integration).toBe("github")
@@ -31,7 +31,6 @@ test("init は slug から識別子を作り、version 2 の state を書く", (
   expect(st.pr).toStrictEqual({ url: null })
   expect(Object.keys(st.phases)).toStrictEqual([
     "intent",
-    "carry-over",
     "discuss",
     "workflow",
     ...UNTIL_FINALIZE.slice(2),
@@ -40,9 +39,7 @@ test("init は slug から識別子を作り、version 2 の state を書く", (
   expect(st.phases.intent.status).toBe("pending")
   expect(r.out.statePath).toBe(statePath(root, "demo"))
   expect(fs.existsSync(statePath(root, "demo"))).toBe(true)
-  expect(
-    fs.existsSync(path.join(root, ".codiel/runs/demo/try-1/reports"))
-  ).toBe(true)
+  expect(fs.existsSync(path.join(root, ".codiel/runs/demo/reports"))).toBe(true)
 })
 
 test("init --issue は番号を記録し、正の整数でない値を拒否する", () => {
@@ -330,7 +327,7 @@ test("set-integration は引数の省略・値域の外・終端の run を拒�
   expect(stopped.err).toMatch(/すでに終端状態です/)
 })
 
-// --- init の try と domainMode ---
+// --- init の重複と domainMode ---
 
 test("init --domain-mode はモードを記録し、未指定ならキーを持たせない", () => {
   const root = tmpProject()
@@ -360,24 +357,22 @@ test("init --domain-mode は不正値を拒否して state.json を作らない"
   expect(fs.existsSync(statePath(root, "demo"))).toBe(false)
 })
 
-test("未完了 try がある間は init が失敗する", () => {
+test("同じ slug の state がある間は init が失敗する", () => {
   const root = tmpProject()
   init(root)
   const r = init(root)
   expect(r.code).toBe(1)
-  expect(r.err).toMatch(/未完了/)
+  expect(r.err).toMatch(/既にあります/)
+  expect(r.err).toContain("reopen")
 })
 
-test("終端状態(stopped)なら init が try-2 を作成する", () => {
+test("終端状態(stopped)の slug でも init は失敗し、reopen を案内する", () => {
   const root = tmpProject()
   init(root)
   run(root, ["stop", "--slug", "demo", "--reason", "test"])
   const r = init(root)
-  expect(r.code).toBe(0)
-  expect(r.out.state.try).toBe(2)
-  expect(r.out.state.branch).toBe("codiel/demo")
-  expect(r.out.state.raguelRunId).toBe("demo-try-2")
-  expect(fs.existsSync(statePath(root, "demo", 2))).toBe(true)
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("reopen --slug demo")
 })
 
 test("別の slug に未完了の run があると init が失敗し、その run を終端にした後は通る(C3-09)", () => {
@@ -395,7 +390,7 @@ test("別の slug に未完了の run があると init が失敗し、その ru
 
 // --- get / stop と --slug ---
 
-test("get は最新 try の state を返す", () => {
+test("get は run の state を返す", () => {
   const root = tmpProject()
   init(root)
   const r = run(root, ["get", "--slug", "demo"])

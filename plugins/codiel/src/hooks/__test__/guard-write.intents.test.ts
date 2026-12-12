@@ -168,7 +168,6 @@ test("docs/intents/design/** は文書フェーズとコード系フェーズで
     "design",
     "test-spec",
     "dev-plan",
-    "carry-over",
     "test-code",
     "implement",
     "test-loop",

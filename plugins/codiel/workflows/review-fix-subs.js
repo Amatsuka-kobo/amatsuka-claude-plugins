@@ -97,7 +97,6 @@ function promptOf(sub, role, roleName, lines, withRuling) {
     `pluginRoot: ${args.pluginRoot}`,
     `mainRoot: ${args.mainRoot}`,
     `親 intent の slug: ${args.parent.slug}`,
-    `try: ${args.parent.try}`,
     `親ブランチ: ${args.parent.branch}`,
     `integration: ${args.parent.integration}`,
     `サブ intent の slug: ${sub.slug}`,

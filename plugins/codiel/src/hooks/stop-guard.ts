@@ -14,8 +14,8 @@ try {
       run.state.status === "active" &&
       (run.state.waits ?? []).length === 0
     ) {
-      const { runId, try: tryN, phase } = run.state
-      const header = `Codiel run ${runId} try-${tryN} が未完了です(phase: ${phase})。`
+      const { runId, phase } = run.state
+      const header = `Codiel run ${runId} が未完了です(phase: ${phase})。`
       let reason: string
       const stopHint = `中止するなら codiel-state stop --slug ${runId} --reason <理由> で明示的に止めること。`
       if (phase === null) {
@@ -64,6 +64,13 @@ try {
               ? `同じステージの ${inProgressSibling} が in_progress のまま残っているなら、次のフェーズへ進む前に codiel-state mark-ask ${inProgressSibling} --slug ${runId} --kind confirm で確認すること。`
               : "")
         }
+      } else if (run.state.phases[phase].status === "pending") {
+        // reopen でフェーズを戻した直後は、戻したフェーズが pending のまま phase に入る。
+        // mark-ask は pending を拒むので、start-phase を案内する(1.3 設計書 2.4)
+        reason =
+          `${header}` +
+          stopHint +
+          `phase の ${phase} は pending なので、codiel-state start-phase ${phase} --slug ${runId} で開始してから進めること。`
       } else {
         reason =
           `${header}` +
