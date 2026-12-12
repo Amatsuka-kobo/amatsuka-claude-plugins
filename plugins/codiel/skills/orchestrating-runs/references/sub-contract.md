@@ -47,6 +47,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 - 単位の委譲、`wait-add`・`wait-done`、`<手順>/delegation-env.md`・`resume.md`・`undecided.md`・`stop-cleanup.md` を読む手順。
 - worktree を作る・消す手順と、worktree のブランチをマージする手順。単位は `<wt>` の上で1つずつ直列に進め、`step-update` に `--worktree`・`--branch`・`--base`・`--head` を付けない。`implementing` の `references/worktree.md` は、環境の準備のコマンドを選ぶ表だけを読む。`git -C` とサブシェルの書き方は使わない。依存のインストールは、`<wt>` で行う。
 - グループのマージの後のテストの実行と修正(`merge-test-<g>`・`merge-fix-<g>`)。通すテストは、ステップごとに実行する。
+- `phase-test-code.md` の、全ディレクトリのマージの後のレビューと、その指摘の修正。
 - 人に質問する手順と、その後の `resume`。「人に聞く場面と、決めずに返す場面」に置き換える。
 - `codiel-state stop` と、その直前の手順。
 - `orchestrating-runs` の `SKILL.md` と、`raguel-gating` の `references/` を読む手順。
@@ -54,18 +55,15 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 手順ファイルと読むスキルが別々の者に分ける作業は、どちらも自分で行う。
 
 - 「`codiel-state` を呼ばない」「git 操作は行わない」と定める箇所は、手順ファイルがオーケストレーターに行わせるコマンドとコミットに限って、自分で行う。
-- 単位の報告(`report.md`)、タスクレビューの結果(`task-review-<回>.md`)、E2E の `summary.md` は、手順ファイルがオーケストレーターに書かせていても、書かない。下の「単位の記録」に従う。
-- 読み取りだけの単位に行わせる確認(タスクレビュー)は、書いた判断を離れて、手順ファイルの観点で自分で行う。
+- 単位の報告(`report.md`)と E2E の `summary.md` は、手順ファイルがオーケストレーターに書かせていても、書かない。下の「単位の記録」に従う。
 - 修正のラウンドは自分で続ける。単位の中の4以上のラウンドと、依頼文に「行き詰まりの打開」とあるラウンドでは、前のラウンドまでの直し方を捨て、原因の調べ直しから始める。
 
 ### 単位の記録
 
 - 単位の報告は、ファイルに書かず、`step-update … --status reviewing --summary <要約>` で渡す。要約には、手順ファイルが報告に求める項目のうち、実行したテストと結果、Red の確認の結果、残った実装で通るケースの ID、未実行のテスト、環境の失敗の有無、整理のコミットを書く。
 - 修正のラウンドの後の要約にも、直した箇所だけでなく、その単位のすべてのケースの今の結果を書く。
-- タスクレビューの結果は、ファイルに書かず、`step-update … --status merged --review-summary <要約>` で渡す。要約には、確かめた観点と、所見の有無を書く。test-loop の単位は、`--review-summary` を付けない。
-- タスクレビューで所見が出て修正のラウンドに入るときは、`step-update … --status running --review-summary <直す所見>` で渡す。test-loop の単位は付けない。
 - 要約は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュ・改行を含めない。下の「Bash の書き方」の、引数に書かない並びも含めない。テストの名前がその並びを含むときは、ケースの ID で書く。
-- `--report` と `--review` は付けない。
+- `--report` は付けない。
 - 手順ファイルが単位の `report.md` を読むと定める箇所(test-code のゲートに渡す `testResults` など)では、`get` で読んだ state の単位の `summary` を使う。
 - E2E の実行では、`results.json` と、失敗した実行の `failure.md` を書く。`summary.md` は書かない。test-code の Red の確認の実行では、`failure.md` も書かない。回帰の報告に載せる E2E のリンクは、`failure.md` か、実行ごとのディレクトリにする。
 
@@ -172,7 +170,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 3. state に `domain` が残っていれば `clear-domain` を、`testEdit` が残っていれば `clear-test-edit` を呼ぶ。
 4. passed でない最初のフェーズから続ける。依頼文の「止まったフェーズ」と「人の裁定か、示された判断」は、その補足として使う。「人の裁定か、示された判断」がファイルのパスなら、そのファイルを読む。
 5. passed のフェーズの文書が未コミットなら、最初にコミットする。
-6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`reviewing` の単位は、state の `summary` と `<wt>` のコミットを読んで、タスクレビューから続ける。`running` の単位は、`<wt>` のコミットと未コミットの変更を読んで続け、`reviewSummary` があればその所見を直す。`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。
+6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`reviewing` の単位は、state の `summary` と `<wt>` のコミットを読んで、`merged` へ進める。`running` の単位は、`<wt>` のコミットと未コミットの変更を読んで続ける。`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。
 7. Raguel の所見への裁定を渡されたら、止まったフェーズの成果物を裁定に沿って直してから、評価し直す。
 8. pr フェーズを通したら、`pr-created` で返す。`integration` が `github` なら `pr` に PR の URL を入れ、`local` なら `pr` を入れない。
 9. 止まって返すときは、`phase` に止まったフェーズを入れる。
