@@ -107,7 +107,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
   - 自由記述は、省略と同じ聞き取りを、その文を原文の最初の記録として始める。出所は「`/codiel:run` の引数」とし、`../../references/intent-format.md` の「本文のセクション」に従って `## ASIS`・`## TOBE` へ振り分ける。
 - Issue 番号・intent パス・自由記述・省略のどの入口も `capturing-intent` スキルへつなぎ、重複確認・聞き取り・現状調査・ドラフト承認・`codiel-state init` までを進める。
 - 入口の intent パスに対応する未終端の run(frontmatter `run` または `state.intent` が一致する run)が見つかったときは、`references/resume.md` に従って `state.phase` から再開する。`state.intent` だけで当たった run は、再開前に slug・intent パス・現在フェーズを示してユーザーに確認する。
-- 入口の intent パスの run が `stopped`・`awaiting_outcome` のとき、または `branch` が `null` の `completed` のときは、`references/resume.md` の「止まった run の再開」に従って `reopen` で再開する。
+- 入口の intent パスの run が `stopped`・`awaiting_outcome` のとき、または `branch` が `null` の `completed` のときは、`references/resume.md` の「止まった run の再開」に従って再開する。
 - 承認ゲートで「終える」(intent-only)が選ばれたら `close` で `completed` にして終え、「続行」が選ばれたら intent を `passed` にして discuss 以降を進める。
 
 ## 2. フェーズ進行表
@@ -285,7 +285,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 
 run がある間のバックグラウンド委譲は次の順で扱う(run が無い `capturing-intent` の現状調査や単独の `/codiel:test` では記録せず、active な run があるときの単独 `/codiel:test` は `adhoc-` で始まる `id` で記録する)。
 
-- Agent ツールの起動成功を確かめてから、`codiel-state wait-add --slug <slug> --id <id> --purpose <1文> --task-id <返った ID>` を呼ぶ。`id` は `<フェーズ>-<要素>-<回>`(英小文字と数字以外は小文字ハイフン化し連続ハイフンを1つにまとめる。100文字以下、run 内で一意、やり直し・修正ラウンド・巡ごとに回を上げる)とする。
+- Agent ツールの起動成功を確かめてから、`codiel-state wait-add --slug <slug> --id <id> --purpose <1文> --task-id <返った ID>` を呼ぶ。`id` は `<フェーズ>-<要素>-<回>`(英小文字と数字以外は小文字ハイフン化し連続ハイフンを1つにまとめる。100文字以下、`waits` の中で一意、やり直し・修正ラウンド・巡ごとに回を上げる)とする。
 - 並列の委譲は同じ応答でまとめて起動し、`wait-add` は1件ずつ直列に呼ぶ(state にロックが無いため `codiel-state` を並列の Bash で呼ばない)。
 - 待つ間に自分が書く文書や、`references/delegation-env.md` が許す自分のテスト実行があれば進め、無ければターンを終えて通知を待つ。並列グループは全件の待ちが消えてからマージ・一括実行・`evaluate_*` へ進む(タスクレビューなど要素単位の作業は個別に進めてよい)。
 - 完了通知を受けたら、次の操作より先に返答全文を要約せず `.codiel/runs/<slug>/waits/<id>.md` に書き、続けて `references/delegation-env.md` の報告の置き場に書いてから `codiel-state wait-done --slug <slug> --id <id>` を呼ぶ(`review-<m>.md` のように複数返答を統合する報告は、各返答の `waits/<id>.md` と `wait-done` を終えて全待ちが消えてから書く)。

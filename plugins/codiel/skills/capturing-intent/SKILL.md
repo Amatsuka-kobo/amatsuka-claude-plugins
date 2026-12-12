@@ -86,7 +86,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 `references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。run があるとき、新しく作る intent では slug を付け直して手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、何も書かずに、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。止まった run を `reopen` で再開するときは、この確認を行わない。
 
-止まった run を再開するときは、(4) の `reopen` を最初に行い、その後に (1) から続ける。`reopen` は作業ツリーのコミットしていない変更で失敗するので、(1) の書き込みより前に呼ぶ。
+`orchestrating-runs` の `references/resume.md` の「止まった run の再開」で戻り先が `intent` になった run は、(4) の `reopen` を最初に行い、その後に (1) から続ける。`reopen` は作業ツリーのコミットしていない変更で失敗するので、(1) の書き込みより前に呼ぶ。戻り先が `intent` 以外の run は、`resume.md` が再開するので、この手順に入らない。
 
 承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug> --kind confirm` と `resume` を使う)。
 
@@ -100,7 +100,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 (3) intent 以外の未コミット変更があれば、`references/uncommitted-changes.md` を読んで従う。
 
-(4) 次を実行する(`--intent` は repoRoot 相対パス)。止まった run を再開するときは、`init` の代わりに、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順7の `reopen --slug <slug> --to intent` を実行する(承認を得たときだけ `--human-approved` を付ける)。
+(4) 次を実行する(`--intent` は repoRoot 相対パス)。止まった run を再開するときは、`init` の代わりに `reopen --slug <slug> --to intent --scale <承認ゲートで選んだ規模>` を実行する。`resume.md` の手順2で `--mode` を決めたときは付け、手順3で承認を得たときだけ `--human-approved` を付ける。
 ```
 node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>]
 ```

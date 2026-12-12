@@ -42,16 +42,15 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 | `completed`(`branch` が `null`) | `--to intent` で再開する。`codiel/<slug>` のブランチが既にあれば失敗するので、ブランチを消すか別の slug にする |
 
 1. 戻り先のフェーズを、AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`finalize` は選べない。最初の passed でないフェーズを推奨にする。
-2. `--to intent` で戻すときは、規模と実行モードを変えるかを聞く。変えるときは `--scale <standard|light>`・`--mode <standard|workflow>` を付ける。`--mode workflow` は規模が standard のときだけ使える。`workflow` から `standard` に変えると、未マージのサブがすべて外れる。`mode` が `workflow` になるときは、本文 §1 に従って Workflow ツールを確かめる。
-3. `stopReason` が `raguel-stop` のとき、`reopen` が裁定の無い STOP か ASK を理由に失敗したときは、該当フェーズと `evaluationId` を示し、再開してよいかを人に聞く。承認されたら `--human-approved` を付ける。
+2. 戻り先が `intent` のときは、実行モードを変えるかを聞く。変えるときは `--mode <standard|workflow>` を付ける。`--mode workflow` は規模が standard のときだけ使える。規模は、`capturing-intent` の承認ゲートで選ぶ。`workflow` から `standard` に変えると、`reopen` が未マージのサブを外す。外したサブ intent の `status` は `withdrawn` にして、intent のコミットに含める。`mode` が `workflow` になるときは、本文 §1 に従って Workflow ツールを確かめる。
+3. `stopReason` が `raguel-stop` のときは、該当フェーズと `evaluationId` を示し、再開してよいかを人に聞く。承認されたら `--human-approved` を付ける。`reopen` が裁定の無い STOP か ASK を理由に失敗したときも、同じに聞いて、承認されたら付けて呼び直す。
 4. `stop-cleanup.md` の手順2・3に当たる片付けが済んでいなければ行う。未コミットの E2E レポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは、`stop` の片付けで消えている。コミットしていない変更が作業ツリーに残っていると、`reopen` は失敗する。
 5. `git switch <state.branch>` で run ブランチに合わせる。
-6. intent の `status` が `abandoned` なら、`approved` に戻す。implement か workflow を始めていた run は `in-progress` に戻す。`awaiting_outcome` の run で `done` なら、`in-progress` に戻す。Workflow モードでは、親と `withdrawn` でない全サブの intent に同じ値を書く。変更があれば、`codiel(intent): <要約> (<slug>)` でコミットする。`reopen` は、その後の HEAD を連続性の起点にする。
-7. `node <plugin-root>/scripts/codiel-state.mjs reopen --slug <slug> --to <フェーズ> [--scale <standard|light>] [--mode <standard|workflow>] [--human-approved]` を実行する。失敗したときは、標準エラー出力の理由に従って直し、同じ引数で1回だけ呼び直す。
-8. 戻り先を始める。
-   - `intent`: `capturing-intent` に戻る。承認済みの本文を書き直して、intent のゲートを通し直す。
-   - それ以外: 戻り先で `start-phase` を呼び、本文 §2 の手順ファイルに従って進める。
-9. `mode` が `workflow` の run を `workflow` 以前へ戻したときは、`start-phase workflow` の後に、`phase-workflow.md` の「サイクル」の手順1が、未マージのサブを親ブランチの HEAD から作り直す。具体的には、「ブランチの作り直し」の手順で新しいブランチと worktree を作り、`sub-update --worktree --branch --base` で付け直してから、`sub-reset --from design` で作り直す。マージ済みのサブは、そのまま残る。
+6. intent の `status` が `abandoned` なら、`approved` に戻す。implement か workflow を始めていた run は `in-progress` に戻す。`awaiting_outcome` の run で `done` なら、`in-progress` に戻す。Workflow モードでは、親と、`dropped` が true でない全サブの intent に同じ値を書く。変更があれば、`codiel(intent): <要約> (<slug>)` でコミットする。`reopen` は、その後の HEAD を連続性の起点にする。
+7. 戻り先が `intent` のときは、`reopen` を呼ばずに `capturing-intent` へ移る。聞き取りと承認ゲートの後に、`capturing-intent` の手順5の (4) が `reopen --slug <slug> --to intent` を呼び、手順2の `--mode` と手順3の `--human-approved` を渡す。以降は、手順8〜10を行わない。
+8. 戻り先が `intent` 以外のときは、`node <plugin-root>/scripts/codiel-state.mjs reopen --slug <slug> --to <フェーズ> [--human-approved]` を実行する。失敗したときは、標準エラー出力の理由に従って直し、同じ引数で1回だけ呼び直す。
+9. 戻り先で `start-phase` を呼び、本文 §2 の手順ファイルに従って進める。
+10. `mode` が `workflow` の run を `workflow` 以前へ戻したときは、`start-phase workflow` の後に、`phase-workflow.md` の「サイクル」の手順1が、未マージのサブを親ブランチの HEAD から作り直す。具体的には、「ブランチの作り直し」の手順で新しいブランチと worktree を作り、`sub-update --worktree --branch --base` で付け直してから、`sub-reset --from design` で作り直す。マージ済みのサブは、そのまま残る。
 
 戻した後の最初の test-code では、ブランチに残った実装でテストが通ることがある。`state.implementedBeforeRewind` が true の run では、本文 §3 の契約の前提に、戻す前の実装が残っていることを書く。
 
