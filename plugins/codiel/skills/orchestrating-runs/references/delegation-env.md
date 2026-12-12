@@ -1,13 +1,13 @@
 # worktree とテストを実行する単位
 
-test-code・implement・test-loop・fix-loop に入ったとき、および carry-over の所見の修正の単位を始めるときに読む。
+test-code・implement・test-loop・fix-loop に入ったときに読む。
 
 ## worktree
 
 test-code・implement・test-loop の並列の単位として登録した要素は、作業者によらず1要素につき1つの worktree で作業し、直列の単位(`serial` グループ・`final`・run ブランチ上の修正)は run ブランチ上で作業する。
 
-- パスは `.codiel/worktrees/<slug>/<名前>`(run 内で一意)、ブランチは `codiel/<slug>-try-<n>-<名前>` とする。`<名前>` は implement が `step-<k>`、test-code が `test-code-<k>`、test-loop の修正が `test-loop-<k>` であり、`<k>` は該当テーブル(`implement.steps`・`testCode.units`・`testLoop.units`)への登録順(1始まり、test-loop の再登録でも不変)とする。
-- そのグループや仕様のディレクトリを始める時点の run ブランチ HEAD を起点に、`git worktree add -b codiel/<slug>-try-<n>-<名前> .codiel/worktrees/<slug>/<名前> <run ブランチ>` で作成する。run の最初の worktree 作成時に `.codiel/worktrees/` を `.git/info/exclude` へ追加する。
+- パスは `.codiel/worktrees/<slug>/<名前>`(run 内で一意)、ブランチは `codiel/<slug>.w-<名前>` とする。`<名前>` は implement が `step-<k>`、test-code が `test-code-<k>`、test-loop の修正が `test-loop-<k>` であり、`<k>` は該当テーブル(`implement.steps`・`testCode.units`・`testLoop.units`)への登録順(1始まり、test-loop の再登録でも不変)とする。
+- そのグループや仕様のディレクトリを始める時点の run ブランチ HEAD を起点に、`git worktree add -b codiel/<slug>.w-<名前> .codiel/worktrees/<slug>/<名前> <run ブランチ>` で作成する。run の最初の worktree 作成時に `.codiel/worktrees/` を `.git/info/exclude` へ追加する。
 - worktree 開始時に `dev-plan.md` の `## 環境準備` のコマンドで依存をインストールする。「なし」のときは `<plugin-root>/skills/implementing/references/worktree.md` の「lockfile ごとの既定のインストールコマンド」の表から選び、該当する lockfile が無ければ省く。
 - `state.mode` が `workflow` の run では、全サブの `<runsDir>/<slug>/<サブ>/dev-plan.md` の `## 環境準備` のコマンドを、重なりを除いて実行する。
 - worktree 内のコマンドは単独の `cd` を使わず、`git -C <パス>` か `( cd <パス> && <コマンド> )` で実行する。
@@ -33,7 +33,7 @@ test-code・implement・test-loop の並列の単位として登録した要素�
 
 ## 報告の置き場
 
-単位の報告と自分の実行結果は、委譲先の返答または自分の結果からオーケストレーターが `.codiel/runs/<slug>/try-<n>/` 配下の次のパスに書く(brief を書く単位は同じディレクトリに `brief.md` を置く)。`<g>` はステップの `group.index`(0始まり) + 1、`<m>` はその try で carry-over の修正を始めた順(1始まり)である。
+単位の報告と自分の実行結果は、委譲先の返答または自分の結果からオーケストレーターが `.codiel/runs/<slug>/` 配下の次のパスに書く(brief を書く単位は同じディレクトリに `brief.md` を置く)。`<g>` はステップの `group.index`(0始まり) + 1 である。
 
 | 報告 | 置き場 |
 | --- | --- |
@@ -43,6 +43,5 @@ test-code・implement・test-loop の並列の単位として登録した要素�
 | グループのマージ後の修正 | `steps/merge-fix-<g>/report.md` |
 | グループのマージ後のテスト実行(自分の実行結果と `e2e/` 単位の報告の統合) | `steps/merge-test-<g>/report.md` |
 | test-loop のどの仕様のディレクトリにも属さない失敗の修正 | `steps/test-loop-project/report.md` |
-| carry-over の所見の修正(run ブランチ上) | `steps/carry-over-fix-<m>/report.md` |
 | test-loop の回帰(自分の実行結果と `e2e/` 単位の報告の統合) | `reports/test-run-<n>.md` |
 | fix-loop の回帰 | `reports/test-run-<n+1>.md` |

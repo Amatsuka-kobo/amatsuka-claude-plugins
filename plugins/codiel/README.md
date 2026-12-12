@@ -47,11 +47,11 @@ GitHub と連携する run では、Codiel が対応する Issue と PR にラ�
 
 run で起きた失敗は、領域ファイルの `## 失敗の記録` に残します。記録するのは、Raguel の STOP を妥当と裁定したとき、
 完了後に不具合を incident として申告したとき、review で設計時に想定していなかった漏れが見つかったときです。
-記録はまず git に入らない手元のファイル(`.codiel/runs/<slug>/try-<n>/reports/failure-records.md`)に書き、
+記録はまず git に入らない手元のファイル(`.codiel/runs/<slug>/reports/failure-records.md`)に書き、
 intent-sync と finalize で領域ファイルへ写してコミットします。写す領域が決まらない記録は手元に残り、
 結果レポートに一覧されます。
 
-carry-over と fix-loop で採った修正判断は、intent 文書の `## 合意済み事項` に 1 行ずつ残します。
+fix-loop で採った修正判断は、intent 文書の `## 合意済み事項` に 1 行ずつ残します。
 
 1.1.3 で、ADR 候補と GOTCHAS 候補を廃止しました。1.1.2 以前から使っているプロジェクトでは、次の点に注意してください。
 
@@ -67,15 +67,13 @@ carry-over と fix-loop で採った修正判断は、intent 文書の `## 合�
 
 引数を省略するとユーザーへの聞き取りから、Issue 番号または Issue の URL(github モードと、local モードの同じリポジトリの URL だけ)を渡すと Issue の内容を intent の原文の
 入力として、intent 文書のパスを渡すとその内容から、やりたいことを文で渡すとその文を原文として聞き取りから、それぞれ run を開始・再開します。未完了の
-run(試行)があれば自動的に再開します。人の確認を待って `awaiting_human` になっている run も未完了に含みます。内部では `orchestrating-runs` スキルの手順に従い、
+run があれば自動的に再開します。人の確認を待って `awaiting_human` になっている run も未完了に含みます。止まった run は `codiel-state reopen` が、同じ state のまま戻り先のフェーズから再開します。内部では `orchestrating-runs` スキルの手順に従い、
 以下のフェーズを順に進めます(各フェーズは Raguel MCP のゲートを通過して初めて次に進みます)。
 
 ```
 [intent]        TOBE を聞き取り ASIS(現状調査)と突き合わせ、intent 文書
                  docs/intents/<slug>.md に確定(連携モード github/local は
                  このフェーズより前に判定) ▶ Raguel: evaluate_decision
-[carry-over]     前の try から run ブランチ(codiel/<slug>)に残るコードを、ベースブランチとの
-                 分岐点からの差分で評価(try-1 は skip)                ▶ Raguel: evaluate_code
 [discuss]        論点リストを基にユーザーとディスカッションし、設計方針・スコープを合意
                  (合意は discussion.md に記録。軽量な run では skip。Raguel ゲートなし)
 [workflow]       `--workflow` の run だけで進める。親 intent を分けたサブ intent ごとに、design から
@@ -163,10 +161,10 @@ github モードでは、承認の後に親 Issue とサブ Issue を起票し�
 
 #### 止めた run をやり直すとき
 
-止めた Workflow の run の親 intent のパスで `/codiel:run` を実行すると、新しい try が、これまでと同じサブで続きを進めます。親ブランチに入っているサブは済んだものとして扱い、残りのサブを design から進めます。
+止めた Workflow の run の親 intent のパスで `/codiel:run` を実行すると、`reopen` が同じ state のまま戻り先のフェーズから、これまでと同じサブで続きを進めます。親ブランチに入っているサブは済んだものとして扱い、残りのサブを design から進めます。
 
 - サブ intent を足したとき、サブ intent の文書を動かしたとき、`parent` を書き換えたときは、直し方を示して止まります。
-- 親 PR の結果を待っている run には、新しい try を作れません。PR がマージか却下で決まった後に `/codiel:run` を実行すると、結果が記録されます。却下された run は、次の try を作れるようになります。マージされた run は終わっているので、続きは新しい intent で始めてください。結果待ちの run に try を作れない決まりは、標準の run にも当たります。
+- 親 PR の結果を待っている run は、再開できません。PR がマージか却下で決まった後に `/codiel:run` を実行すると、結果が記録されます。記録の後は、続きを新しい slug の intent で始めてください。この決まりは、標準の run にも当たります。
 
 ### git で共有するもの・しないもの
 
@@ -180,12 +178,12 @@ github モードでは、承認の後に親 Issue とサブ Issue を起票し�
 共有しないのは次の置き場です。`.gitignore` の行で外すのは `.codiel/runs/`・`.codiel/reports/` と E2E のレポートの画像などで、
 `.codiel/worktrees/` は run の最初の worktree の作成時に `.git/info/exclude` へ加わります。
 
-- `.codiel/runs/`(try ごとの state・作業の単位の brief と報告・各回のテスト結果とレビュー所見)
+- `.codiel/runs/`(run ごとの state・作業の単位の brief と報告・各回のテスト結果とレビュー所見)
 - `.codiel/reports/`(`/codiel:test` の単独実行のレポート)
 - `.codiel/worktrees/`
 - E2E のレポートの画像とフレームワークのほかの成果物
 
-各フェーズの作業は単位に分かれ、単位ごとに委譲するかどうかはセッションの運用方針で決まります(方針が無ければ Claude Code の判断)。委譲したときは、委譲はバックグラウンドで動き、完了は通知で届きます。委譲先は報告を最終の返答で返し、オーケストレーターが返答を `.codiel/runs/<slug>/try-<n>/waits/<id>.md` と報告のファイルへ書きます。委譲を出すたびに待ちを state に記録するので、待つ間は stop hook が止めません。セッションを途中で終えて再開すると、`waits/<id>.md` が書かれていない委譲は失われたものとして出し直します。
+各フェーズの作業は単位に分かれ、単位ごとに委譲するかどうかはセッションの運用方針で決まります(方針が無ければ Claude Code の判断)。委譲したときは、委譲はバックグラウンドで動き、完了は通知で届きます。委譲先は報告を最終の返答で返し、オーケストレーターが返答を `.codiel/runs/<slug>/waits/<id>.md` と報告のファイルへ書きます。委譲を出すたびに待ちを state に記録するので、待つ間は stop hook が止めません。セッションを途中で終えて再開すると、`waits/<id>.md` が書かれていない委譲は失われたものとして出し直します。
 
 ### 以前の版からの移行
 
@@ -225,7 +223,7 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 - 1体のエージェントが、1つのサブ intent を design からサブ PR まで続けて進めます。サブ intent が大きいと、エージェントの文脈が足りなくなります。分解の粒度が、1体の作業量の上限になります。
 - サブの design は、利用者のウォークスルーを経ません。
 - 人への確認は、Workflow が終わるまで待たされます。Workflow の実行中にセッションが切れると、返るはずだった問いは失われ、再開のときに新しいサイクルから始まります。
-- サブの中止を選ぶと、親の run ごと止まります。親ブランチに入っていないサブは、次の try で design からやり直しになります。
+- サブの中止を選ぶと、親の run ごと止まります。親ブランチに入っていないサブは、`reopen` の後に design からやり直しになります。
 - hook は、どのサブの担当の書き込みかを見分けません。あるサブの担当が別のサブの worktree へ書き込んでも止めず、サブ同士の境界は担当への契約だけが守ります。
 - レビューの担当に当てる Agent 定義は、観点によらず1つです。観点ごとに定義を変えられません。
 - 修正のループに上限が無いので、あるサブで critical と high の所見か、NG のテストケースが出続けると、Workflow が終わりません。利用者が止めるまで、次のサイクルに進みません。

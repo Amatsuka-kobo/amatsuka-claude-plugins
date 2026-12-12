@@ -9,10 +9,10 @@ fix-loop フェーズで、`reports/review-<m>.md` の critical・high 所見を
 
 ## 反論・対応・再主張の記録と投稿
 
-`rebuttal-<連番>.md`・`resolution-<連番>.md`・`restatement-<連番>.md` の連番は、同じ try の中で回をまたぐ通し番号とし、前の回のファイルを上書きしない。どれもコミットしない。
+`rebuttal-<連番>.md`・`resolution-<連番>.md`・`restatement-<連番>.md` の連番は、run の中で回をまたぐ通し番号とし、前の回のファイルを上書きしない。どれもコミットしない。
 
 - 本文は `../../references/github-writing.md` に従って組み立て、`<!-- codiel:generated -->` を含める。反論は `反論: <技術的根拠>`、修正完了は `対応: <commit hash>` の形で書く。
-- 所見ごとに Write ツールで `.codiel/runs/<slug>/try-<n>/reports/<種別>-<連番>.md` に書く。
+- 所見ごとに Write ツールで `.codiel/runs/<slug>/reports/<種別>-<連番>.md` に書く。
 - github モードでは、別の Bash 呼び出しで `gh api` を `-F body=@<そのパス>` で呼んで1回1件ずつ投稿する。投稿先は `reports/review-<m>.md` の該当所見に追記済みの PR コメント URL への返信とする(反論で URL が未記録なら新規コメントにする。再レビューの投稿時も各行コメントの URL を `reports/review-<m>.md` の該当所見に追記しておく)。
 - local モードでは投稿せず、ファイルを手元に残す。
 - critical・high の全所見に「対応」か「反論」のどちらかを記録する。

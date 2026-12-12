@@ -21,25 +21,25 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 0. active run の確認
 
-聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。返った run のうち、入口の intent の run が `awaiting_outcome` のときは、PR の結果が決まってからやり直すよう伝えて終える。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の最新の try の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。最新の try の `mode` は、入口が intent パスのときに、ファイル名の slug で `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行して確かめる。run が無くて失敗したときは、`workflow` でないものとして扱う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
+聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。返った run のうち、入口の intent の run が `awaiting_outcome` のときは、PR の結果が決まって結末が記録されてから、新しい slug の intent で始めるよう伝えて終える。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の run の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。run の `mode` は、入口が intent パスのときに、ファイル名の slug で `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行して確かめる。run が無くて失敗したときは、`workflow` でないものとして扱う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
 
 ## 1. 前提確認とベースブランチの最新化
 
 1. `orchestrating-runs` §0 を経て起動されたときは、そこで得た `check-intent-env.mjs` の出力と判定結果(連携モード・`imageUpload`・`knowledgeTarget`・実行モード)をそのまま使う(経ていなければ `orchestrating-runs` §0 をここで行う)。`configWarnings` が空でなければ、読めた文書だけで進めて警告内容を完了報告に残す。
-2. ベースブランチ名を (a) 同じ intent の最新 try の `state.baseBranch` → (b) `git symbolic-ref --short refs/remotes/origin/HEAD` から `origin/` を除いた名前 → (c) ローカルに `main` と `master` の片方だけがあるときのその名前、の順で解決し、決まらなければ AskUserQuestion で聞く(`init --base-branch` に渡す)。
+2. ベースブランチ名を (a) 同じ intent の run の `state.baseBranch` → (b) `git symbolic-ref --short refs/remotes/origin/HEAD` から `origin/` を除いた名前 → (c) ローカルに `main` と `master` の片方だけがあるときのその名前、の順で解決し、決まらなければ AskUserQuestion で聞く(`init --base-branch` に渡す)。
 3. intent を書く「開始時のブランチ」を上から順に当てはめて決める(intent パスの入口では `codiel-state get --slug <slug>` と `git rev-parse --verify --quiet refs/heads/codiel/<slug>` を先に確かめる)。
    - run が無いのに `codiel/<slug>` ブランチがあるとき: 切り替えずに止まり、ブランチ削除か別 slug かを人に確認する。
-   - 最新 try の `branch` が `null`(intent-only)のとき: `codiel/<slug>` があっても切り替えず、下のベースブランチを使う。
+   - run の `branch` が `null`(intent-only)のとき: `codiel/<slug>` があっても切り替えず、下のベースブランチを使う。
    - `codiel/<slug>` ブランチがあるとき: `git switch codiel/<slug>` で切り替える(`git pull` はしない)。
    - それ以外(または slug 未定): `git switch <ベースブランチ> && git pull --ff-only` で最新化する(`pull --ff-only` が失敗したら人に確認してから続ける)。
    - 作業ツリーが dirty で `git switch` が失敗したときは、`-f` や自動 stash を使わず出力を示し、コミットか退避の後に `/codiel:run` をやり直すよう案内して終了する。
-4. 入口が intent パスのときは、手順2の前に `references/carry-over-intent.md` を読んで従う。
+4. 入口が intent パスのときは、手順2の前に `references/carry-over-intent.md` を読んで従う。`references/workflow-intents.md` の「入口の判定」がセクションを指したときは、読まない。
 
 ## 2. 入口の分岐
 
 - `references/workflow-intents.md` の「入口の判定」がセクションを指したときは、次の項目の代わりに、そのセクションに従う。その次の、既存 intent との重なりの確認は、「聞き取りから始める」の項目1の後にだけ行い、ほかのセクションでは行わない。
 - 引数が Issue 番号または intent パス(`intent: v1` を含む)のときは `references/entry-branches.md` を読んで従い、省略時は「何を達成したいか」から聞く。自由記述のときは、その文(出所は「`/codiel:run` の引数」)を原文の最初の記録として、不足観点だけを聞く。URL は、`orchestrating-runs` §1 で Issue 番号に直っている。
-- §0 の `check-intent-env` 出力の `existingIntents` のタイトル一覧と今回の TOBE を照らし、意味が重なる既存 intent があれば既存更新か新規作成かをユーザーに確認する。既存更新が選ばれ、その intent が frontmatter に `parent` を持つか、その intent の最新の try の `mode` が `workflow` か、引数に `--workflow` があるときは、聞き取りを進めず、聞き取った原文を応答の本文に示して、その intent の文書を直してから `/codiel:run <その intent のパス>` で始めるよう案内して終える。Workflow モードで進めるときは `--workflow` を付けるよう添える。
+- §0 の `check-intent-env` 出力の `existingIntents` のタイトル一覧と今回の TOBE を照らし、意味が重なる既存 intent があれば既存更新か新規作成かをユーザーに確認する。既存更新が選ばれ、その intent が frontmatter に `parent` を持つか、その intent の run の `mode` が `workflow` か、引数に `--workflow` があるときは、聞き取りを進めず、聞き取った原文を応答の本文に示して、その intent の文書を直してから `/codiel:run <その intent のパス>` で始めるよう案内して終える。Workflow モードで進めるときは `--workflow` を付けるよう添える。
 
 ## 3. 聞き取りと現状調査
 
@@ -72,37 +72,47 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 - ドラフト作成前に派生文の言語を1回確認する(既存文書からの推定言語、無ければユーザーの使用言語を推奨にする。原文は原語のまま保つ)。
 - `../../references/intent-format.md` の書式(`## 実装方針` を含む全セクションと命名規則)でドラフトを作り、ファイル保存や `docs/intents/` 作成より前にメッセージ本文で全文を提示する(要約・抜粋にしない)。
-- 明示的な承認と同時に下表の3項目を決める(Issue から取り込んだ記録のうち原文から除くものがあればこのゲートで選んでもらう)。差し戻されたら手順3に戻って聞き直し、全文を再提示する。AskUserQuestion の「その他」などで中止が選ばれたら、保存・起票・`init` を行わず何も書いていないことと再実行できることを伝えて終了する。
+- 明示的な承認と同時に下表の3項目を決める(Issue から取り込んだ記録のうち原文から除くものがあればこのゲートで選んでもらう)。差し戻されたら手順3に戻って聞き直し、全文を再提示する。AskUserQuestion の「その他」などで中止が選ばれたら、保存・起票・`init`(再開では `reopen`)を行わず何も書いていないことと再実行できることを伝えて終了する。
 
 | 項目 | 選択肢 | 決めた後の動き |
 | --- | --- | --- |
-| 規模 | 標準 / 軽量 | `codiel-state init --scale` に渡す |
-| 文書だけ残して終えるか | 続行 / 終える | 終えるときは `--intent-only` で `init` し、intent の `pass-gate` 後に `close` で `completed` にする(run ブランチは作らない) |
+| 規模 | 標準 / 軽量 | `codiel-state init --scale`(再開では `reopen --scale`)に渡す |
+| 文書だけ残して終えるか | 続行 / 終える | 終えるときは `--intent-only` で `init` し、intent の `pass-gate` 後に `close` で `completed` にする(run ブランチは作らない)。止まった run の再開では、この問いを出さず、続行として扱う |
 | Issue 起票 | する / しない | github モードで入力に Issue が無いときだけ選択肢に出し、「する」が選ばれたら Issue 本文の言語を1回確認する |
 
 github モードで入力に Issue があるときと local モードでは、Issue 起票の問いを作らない。起票しない理由を、質問とは別に応答の本文に1行書く。
 
 ## 5. run の作成と保存
 
-`references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。最新の try の `mode` が `workflow` か、`status` が `awaiting_outcome` なら、新しく作る intent では slug を付け直して手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、何も書かずに、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。
+`references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。run があるとき、新しく作る intent では slug を付け直して手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、何も書かずに、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。止まった run を再開するときは、この確認を行わない。
 
-承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug> --kind confirm` と `resume` を使う)。
+`orchestrating-runs` の `references/resume.md` の「止まった run の再開」で戻り先が `intent` になった run は、`init` を呼ばず、次の順で進める。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、人への確認・中止・起票の失敗の分岐は `reopen` の前に済ませる。戻り先が `intent` 以外の run は、`resume.md` が再開するので、この手順に入らない。
 
-(1) 開始時のブランチの作業ツリーに intent 文書を Write で書く(frontmatter `run` に slug を入れ、前の try の更新時は同じパスに書く。Write 失敗時は全文をセッション内に示して保存先を確認する)。
+1. (2) を行う。起票した番号は、まだ書かずに控える。
+2. (3) を行う。
+3. (4) の `reopen` を1回だけ呼ぶ。
+4. (1) を行う。控えた起票番号を frontmatter `issue` に入れる。
+5. (5) と (6) の「続行する」を行う。
+
+`reopen` の後に (1) の Write が失敗したときは、人に聞かず、`references/commit-failure.md` の手順1と同じに `codiel-state stop --slug <slug> --reason commit-failed` で止める。失敗の出力と、同じ intent のパスで `/codiel:run` を再実行できることを伝えて終える。
+
+承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要。止まった run の再開では、上の順の (2)〜(3) まで)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug> --kind confirm` と `resume` を使う)。
+
+(1) 開始時のブランチの作業ツリーに intent 文書を Write で書く(frontmatter `run` に slug を入れ、再開する run の intent は同じパスに書く。Write 失敗時は全文をセッション内に示して保存先を確認する)。
 
 (2) github モードで Issue を扱うとき(Issue 番号の入口、または Issue 起票「する」)は `codiel` ラベルを確認・付与し、必要なら起票する。
 - `gh label list --search codiel --json name` に `codiel`(大文字小文字不問)が無ければ、AskUserQuestion で「作る(推奨)」「作らない」を聞く。「作る」なら `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を実行し、失敗時や「作らない」のときは pr フェーズで再度聞く旨を伝えてラベル付与を飛ばす。
 - Issue 番号の入口でラベルがあれば、`gh issue view <番号> --json labels` に無いときに `gh issue edit <番号> --add-label codiel` で付与する(失敗時はエラーを伝えて続行する)。
-- Issue 起票「する」のときだけ、`../../references/handoff-contract.md` に従い固定開始句「持ち込みモード: 以下の完成済み本文で起票」で gh-utility `issue-craft` を起動し、`<!-- codiel:generated -->` を含む `body` と `title`・`labels`(ラベルがあれば `codiel` を含める)を渡して起票番号を frontmatter `issue` に書く(`issue-craft` が使えなければ `../../references/intent-common.md` の「自前起票」に従う)。
-  - 持ち込みモードで承認が得られなかったら AskUserQuestion で「起票せず続行(`issue` は空のまま)」「本文を直して再提示」「中止」を聞く。「中止」なら `init` せず intent が作業ツリーに残っていることと再実行できることを伝えて終える。起票コマンド失敗時は `intent-common.md` の「失敗時」に従う(再試行前に重複起票を確かめる)。
+- Issue 起票「する」のときだけ、`../../references/handoff-contract.md` に従い固定開始句「持ち込みモード: 以下の完成済み本文で起票」で gh-utility `issue-craft` を起動し、`<!-- codiel:generated -->` を含む `body` と `title`・`labels`(ラベルがあれば `codiel` を含める)を渡して起票番号を frontmatter `issue` に書く(再開では (1) で書く。`issue-craft` が使えなければ `../../references/intent-common.md` の「自前起票」に従う)。
+  - 持ち込みモードで承認が得られなかったら AskUserQuestion で「起票せず続行(`issue` は空のまま)」「本文を直して再提示」「中止」を聞く。「中止」なら `init`(再開では `reopen`)を呼ばず、再実行できることを伝えて終える。再開でないときは、intent が作業ツリーに残っていることも伝える。起票コマンド失敗時は `intent-common.md` の「失敗時」に従う(再試行前に重複起票を確かめる)。
 
 (3) intent 以外の未コミット変更があれば、`references/uncommitted-changes.md` を読んで従う。
 
-(4) 次を実行する(`--intent` は repoRoot 相対パス、`--human-approved` は手順1で前の try の STOP に対する新規 try 承認を得たときだけ付ける)。
+(4) 次を実行する(`--intent` は repoRoot 相対パス)。止まった run を再開するときは、`init` の代わりに `resume.md` の手順8の `reopen` を、`--to intent --scale <承認ゲートで選んだ規模>` を付けて実行する。`resume.md` の手順3で承認を得たときだけ `--human-approved` を付ける。
 ```
-node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>] [--human-approved]
+node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>]
 ```
-引数誤りや `--human-approved` 漏れは標準エラー出力に従って1回だけ直し、それ以外の失敗は `../../references/intent-common.md` の「失敗時」に従う。
+引数誤りは標準エラー出力に従って1回だけ直し、それ以外の失敗は `../../references/intent-common.md` の「失敗時」に従う。
 
 (5) `git add -- <intent パス>` で intent 文書だけを stage する。
 
@@ -110,7 +120,7 @@ node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス>
 - 終える(intent-only): `references/intent-only.md` を読んで従う。
 - 続行する:
   1. コミット先ブランチ(`state.branch` = `codiel/<slug>`)へ合わせる。開始時のブランチが既に `state.branch` ならそのまま、ブランチが未作成なら `git switch -c <state.branch>` する。開始時のブランチが別で `state.branch` が既存なら、(a) `.codiel/runs/<slug>/intent-backup.md` へ退避 → (b) `git restore --source=HEAD --staged --worktree <intent パス>` → (c) `git switch <state.branch>`(`git stash` 不使用) → (d) intent パスへ書き戻し → (e) `git add -- <intent パス>` 後に退避ファイル削除(失敗時は残す)、の順で切り替える。
-  2. `git commit -m "codiel(intent): <要約> (<slug> try-<n>)" -- <intent パス>` を実行する(1の切り替えかこのコミットが失敗したら `references/commit-failure.md` を読んで従う)。
+  2. `git commit -m "codiel(intent): <要約> (<slug>)" -- <intent パス>` を実行する(1の切り替えかこのコミットが失敗したら `references/commit-failure.md` を読んで従う)。
   3. `codiel-state start-phase intent --slug <slug>` → `evaluate_decision`(`ASK`・`STOP` は `raguel-gating` に従う) → `codiel-state pass-gate intent --slug <slug> --evaluation-id <id> --verdict PROCEED` の順に進め、後続フェーズへ移る。
 
 畳んだ経路があれば `../../references/intent-common.md` の「畳んだことの報告」に従い1行で添える。

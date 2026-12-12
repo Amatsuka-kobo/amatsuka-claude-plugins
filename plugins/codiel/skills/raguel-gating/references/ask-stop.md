@@ -47,7 +47,7 @@
 
 ## STOP
 
-STOP の後に evaluate を呼び直して verdict を上書きしない(carry-over の妥当裁定での修正再提出だけを除く)。`mark-ask` 前に中断した STOP で `pass-gate` が拒否されたときも、その STOP の `evaluationId` で手順1から進める。
+STOP の後に evaluate を呼び直して verdict を上書きしない。`mark-ask` 前に中断した STOP で `pass-gate` が拒否されたときも、その STOP の `evaluationId` で手順1から進める。
 
 1. 所見(`ruleId`・`severity`・`message`・`evidence`)と `decisionPoint`・`reasons`・`casePath` を読み、`node <plugin-root>/scripts/codiel-state.mjs mark-ask <phase> --slug <slug> --kind raguel --verdict STOP --evaluation-id <STOP の evaluationId>` で `awaiting_human` にする。
    - 所見に `casefile/tampered` があるときは覆せないため、AskUserQuestion を使わずに `orchestrating-runs` §2.4(`stop-cleanup.md`)で片付けて `stop --slug <slug> --reason raguel-stop` で止め(失敗の記録は書かない)、改竄所見の要約と `decisionPoint` を応答本文で報告する。
@@ -56,6 +56,4 @@ STOP の後に evaluate を呼び直して verdict を上書きしない(carry-o
    1. `mcp__plugin_codiel_raguel__record_outcome`(`outcome: "approved"`、`ruling: "false-positive"`、`evaluationId`: STOP の evaluationId、`notes`: 誤検知と裁定した所見と理由)を記録する(失敗時は `pass-gate` に進まず人に示す)。
    2. `node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>` の後に `node <plugin-root>/scripts/codiel-state.mjs pass-gate <phase> --slug <slug> --evaluation-id <STOP の evaluationId> --verdict STOP --human-approved` で通す。
    3. 次フェーズへ所見を「人が誤検知と裁定した指摘」として引き継ぐ。
-4. 「妥当として止める」が選ばれたとき:
-   - carry-over フェーズだけは AskUserQuestion で「修正して再提出」「止める」を選ばせ、「修正して再提出」なら `<plugin-root>/skills/orchestrating-runs/references/phase-carry-over.md` の手順5に従う。
-   - 他フェーズ(および carry-over の「止める」)では `<plugin-root>/skills/orchestrating-runs/references/failure-records.md` を読み、`orchestrating-runs` §2.4(`stop-cleanup.md`)で片付けて `node <plugin-root>/scripts/codiel-state.mjs stop --slug <slug> --reason raguel-stop` で止めた後、失敗の記録を書く。
+4. 「妥当として止める」が選ばれたとき、`<plugin-root>/skills/orchestrating-runs/references/failure-records.md` を読み、`orchestrating-runs` §2.4(`stop-cleanup.md`)で片付けて `node <plugin-root>/scripts/codiel-state.mjs stop --slug <slug> --reason raguel-stop` で止めた後、失敗の記録を書く。

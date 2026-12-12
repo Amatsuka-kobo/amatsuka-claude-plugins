@@ -204,7 +204,7 @@ digraph implementing {
   env_check [label="失敗の理由は環境か?", shape=diamond];
   env_report [label="環境の失敗として\n最終の返答の報告に挙げる\n(通すテストの失敗にも\nプロダクトの失敗にも数えない)", shape=box, style=filled, fillcolor="#fff2cc"];
   verify [label="完了条件を満たすか?", shape=diamond];
-  commit_step [label="worktree の中で git commit\ncodiel(implement): <ステップ名> (<slug> try-M)", shape=box];
+  commit_step [label="worktree の中で git commit\ncodiel(implement): <ステップ名> (<slug>)", shape=box];
   tidy [label="このステップで変更した行の重複・読みにくい箇所と\n触るファイルに前からあるコードとの重複を\n振る舞いを変えずに整理\n(変えてよい行は implementing の手順 4-5)\n通すテストを再実行\nパスしたら整理だけを git commit\nパスしなければ整理を取り消す", shape=box];
   more_steps [label="ほかに未完了ステップが残る?", shape=diamond];
 
@@ -216,7 +216,7 @@ digraph implementing {
   escalate [label="修正せず報告(ASKへ)", shape=box, style=filled, fillcolor="#ffe0b3"];
   minimal_fix [label="最小修正を実装する\n(テストコードには触れない)", shape=box];
   verify_fix [label="通すテストを再実行し\n通るか確認", shape=diamond];
-  commit_fix [label="git commit\ncodiel(<test-loop|fix-loop>): <修正内容> (<slug> try-M)", shape=box];
+  commit_fix [label="git commit\ncodiel(<test-loop|fix-loop>): <修正内容> (<slug>)", shape=box];
 
   report [label="完了報告\n(実施ステップ/変更ファイル/\n実行した通すテストと結果/\n実行しなかった通すテスト/\nコミットハッシュ(整理を含む全件)/\n整理した内容(無ければその旨))", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
@@ -357,7 +357,7 @@ digraph fixing_failures {
   regress_all [label="回帰範囲全体を再実行\n(running-regression-tests)", shape=box];
   regress_ok [label="回帰は全てOKか?", shape=diamond];
 
-  commit [label="git commit\ncodiel(test-loop|fix-loop): <修正内容> (<slug> try-M)", shape=box];
+  commit [label="git commit\ncodiel(test-loop|fix-loop): <修正内容> (<slug>)", shape=box];
   report [label="完了報告\n(修正内容/根本原因/変更ファイル/再実行結果/コミットハッシュ)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   receive -> complete_input;
@@ -582,11 +582,11 @@ digraph codiel_run {
   precheck [label="前提チェック\nB + C + D / raguel MCP / check-intent-env", shape=box];
   sync [label="outcome 自動同期\n(raguel-gating。github は gh pr view、\nlocal は git merge-base で判定)", shape=box];
   resolve [label="run を解決\n(引数の frontmatter run /\n未完了 run の走査)", shape=diamond];
-  resume [label="未完了 try を再開\n(state.phase から続行。\n連携モードを再判定し set-integration)", shape=box];
+  resume [label="未完了の run を再開\n(state.phase から続行。\n連携モードを再判定し set-integration)", shape=box];
+  reopen [label="止まった run を再開\ncodiel-state reopen --slug <slug>\n--to <フェーズ>(戻したフェーズを pending にする)", shape=box];
 
   intent [label="[intent]\nオーケストレーター本体(対話)\n+capturing-intent の手順\n(承認ゲートで規模・終え方・\nIssue 起票を決定)", shape=box];
   intent_init [label="codiel-state init --slug <slug>\n--intent <パス> --integration <github|local>\n--scale <standard|light> ...\n(続行で run ブランチが無ければ git switch -c codiel/<slug>)", shape=box];
-  carryover [label="[carry-over]\n前の try から引き継いだコードを\n分岐点からの差分でゲートする\n(try-1 は SKIPPED。妥当の STOP でも修正して再評価できる)", shape=box];
   discuss [label="[discuss]\nオーケストレーターが agenda.md を書き、\n進行する+ユーザー", shape=box, style=filled, fillcolor="#e6f2ff"];
   workflow [label="[workflow]\nサブ intent ごとに、design から pr フェーズまでを\nWorkflow で並列に進め、親ブランチへ入れる\n(references/phase-workflow.md)", shape=box, style=filled, fillcolor="#e6f2ff"];
   design [label="[design]\nオーケストレーターが design.md を書く\n+ウォークスルー(ユーザー承認)", shape=box];
@@ -610,14 +610,14 @@ digraph codiel_run {
 
   start -> precheck -> sync -> resolve;
   resolve -> resume [label="未完了 run あり"];
+  resolve -> reopen [label="stopped /\nintent だけの run"];
   resolve -> intent [label="なし(新規)"];
   resume -> intent [label="intent フェーズ以降を継続"];
+  reopen -> intent [label="戻り先のフェーズから継続"];
 
   intent -> intent_init [label="承認ゲート通過\n(evaluate_decision PROCEED)"];
-  intent_init -> carryover [label="続行"];
+  intent_init -> discuss [label="続行"];
   intent_init -> intentonly [label="intent-only"];
-  carryover -> discuss [label="PROCEED(または try-1 の SKIPPED)"];
-  carryover -> carryover [label="修正して再提出"];
   discuss -> design [label="合意記録+complete-phase\n(標準の run)"];
   discuss -> workflow [label="合意記録+complete-phase\n(mode が workflow の run)"];
   workflow -> workflow [label="サイクル\n(実装の Workflow → レビューと修正の Workflow\n→ 人への確認 → 親ブランチへのマージ)"];
@@ -639,8 +639,8 @@ digraph codiel_run {
   triage -> finalize;
   finalize -> outcome;
 
-  { intent carryover workflow design testspec devplan testcode implement testloop intentsync fixloop } -> human [label="ASK / 決めずに返った単位", style=dashed];
-  { intent carryover workflow design testspec devplan testcode implement testloop intentsync fixloop } -> stopped [label="STOP(誤検知として続けるか\n妥当として止めるかを人が裁定)", style=dashed];
+  { intent workflow design testspec devplan testcode implement testloop intentsync fixloop } -> human [label="ASK / 決めずに返った単位", style=dashed];
+  { intent workflow design testspec devplan testcode implement testloop intentsync fixloop } -> stopped [label="STOP(誤検知として続けるか\n妥当として止めるかを人が裁定)", style=dashed];
   human -> stopped [label="裁定: 中止"];
   human -> implement [label="裁定A: 修正して再提出\n(該当フェーズへ)", style=dashed];
   human -> pr [label="裁定B: as-is承認\n(--human-approved で次へ)", style=dashed];

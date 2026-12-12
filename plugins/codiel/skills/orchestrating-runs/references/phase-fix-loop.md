@@ -15,4 +15,4 @@
 - 回帰通過後、github モードでは再レビュー前に `git push` し、`references/review-common.md` を読んで観点の再選定と事前準備を行ってから再レビューを行う(再レビューの契約の `## 入力ファイル` には、`phase-review.md` の手順2と同じ値を1行で書く)。反論済み一覧と同じ指摘は本文 §3 に従って除外した上で `reports/review-<m+1>.md` に統合する。
 - `pass-gate` の後に次の記録を残す。
   - 直した所見に設計時に想定していなかった仕様漏れ・考慮漏れがあったとき: `references/failure-records.md` を読み、漏れごとに失敗の記録を書く。
-  - 設計を変える修正を採ったとき: `.codiel/runs/<slug>/try-<n>/reports/fix-decisions.md`(無ければ先頭行 `# 修正判断(<slug> try-<n>)` で作成。コミットしない)へ `| <論点> | <決定> | <理由> |` の行を1件ずつ追記する(finalize で intent へ写す)。
+  - 設計を変える修正を採ったとき: `.codiel/runs/<slug>/reports/fix-decisions.md`(無ければ先頭行 `# 修正判断(<slug>)` で作成。コミットしない)へ `| <論点> | <決定> | <理由> |` の行を1件ずつ追記する(finalize で intent へ写す)。

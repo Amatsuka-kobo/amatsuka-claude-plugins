@@ -7,10 +7,10 @@ triage を終えて finalize を始める前に読む(`start-phase` は呼ばな
 2. 派生文(`## 現状調査`・`## 要求`・`## 受け入れ基準`)・設計・実装が原文と食い違うときは、原文を書き換えずに `node <plugin-root>/scripts/codiel-state.mjs mark-ask finalize --slug <slug> --kind confirm` で人に確認し、派生文を直すと決まれば修正してから `codiel-state resume --slug <slug>` で戻す(食い違いは結果レポートの「要確認」に示す)。
 3. 持ち越しを除く全要望が「達成」のときだけ intent の `status` を `done` にし、「未達」か「要確認」が1件でもあれば `in-progress` のままにする。
 4. 手元の記録を intent と領域ファイルへ写す。
-   - 同じ slug の全 try の `reports/fix-decisions.md` があれば、intent の `## 合意済み事項`(「なし」なら `論点 | 決定 | 理由` の表に置き換える)に未記載の論点の行を追加し、`## 変更履歴` に1行記録する。
+   - `reports/fix-decisions.md` があれば、intent の `## 合意済み事項`(「なし」なら `論点 | 決定 | 理由` の表に置き換える)に未記載の論点の行を追加し、`## 変更履歴` に1行記録する。
    - `references/failure-records.md` を読み、未写しの失敗の記録を領域ファイルへ写す。
-5. 手順2〜4で intent または領域ファイルに変更があれば、同じコミットに入れて件名 `codiel(finalize): intent と領域ファイルを更新する (<slug> try-<n>)` で run ブランチへコミットする。
-6. この try の途中の E2E レポートを削除する。失敗した実行(`failure.md` があるもの)と仕様のディレクトリごとのこの try の最後の実行だけを残し、末尾が `-<slug>-try<n>` の他のディレクトリをリポジトリ相対パスで `git rm -r -q -- <パス>`(無視された画像が残れば相対パスの `rm -r -- <パス>`。絶対パスは `guard-bash` に拒否されるため使わない)で消す。削除があれば `codiel(finalize): 途中の E2E のレポートを消す (<slug> try-<n>)` でコミットする(他の run や前の try には触れない)。
+5. 手順2〜4で intent または領域ファイルに変更があれば、同じコミットに入れて件名 `codiel(finalize): intent と領域ファイルを更新する (<slug>)` で run ブランチへコミットする。
+6. run の途中の E2E レポートを削除する。失敗した実行(`failure.md` があるもの)と仕様のディレクトリごとの最後の実行だけを残し、名前が `<日時>-<slug>`(`<日時>` は `YYYYMMDD-HHMMSS`)に完全一致する他のディレクトリをリポジトリ相対パスで `git rm -r -q -- <パス>`(無視された画像が残れば相対パスの `rm -r -- <パス>`。絶対パスは `guard-bash` に拒否されるため使わない)で消す。削除があれば `codiel(finalize): 途中の E2E のレポートを消す (<slug>)` でコミットする(他の run には触れない)。
 7. github モードでは `git push` する(local モードでは push しない)。
 8. 残っている worktree とそのブランチをすべて削除する。
 9. `codiel-state finalize` を呼ぶ前に、次を含む結果レポートを組み立てる。
@@ -18,7 +18,7 @@ triage を終えて finalize を始める前に読む(`start-phase` は呼ばな
    - `references/failure-records.md` の「一覧」に従う失敗の記録の一覧
    - 手順4で `## 合意済み事項` に追加した修正判断の行(無ければ「なし」)
    - 持続層への取り込み結果: 取り込んだ領域ファイルのパス、または飛ばした具体的な理由(`domains` が空かつ `## 意図的な制約` が「なし」だった、確認で領域を決めなかった、など)
-   - 持続層の改訂結果: この try の `steps/intent-sync/report.md` の `改訂`・`削除`・`見送り`・`書かずに終えた矛盾`・`違反` の行一覧(無ければ「なし」)。`改訂`・`削除` はこの try の `codiel(intent-sync):` で始まるコミットから HEAD までの fix-loop 差分と照らし、前提が崩れていれば「要確認」を添える
+   - 持続層の改訂結果: `steps/intent-sync/report.md` の `改訂`・`削除`・`見送り`・`書かずに終えた矛盾`・`違反` の行一覧(無ければ「なし」)。`改訂`・`削除` は最後の `codiel(intent-sync):` で始まるコミットから HEAD までの fix-loop 差分と照らし、前提が崩れていれば「要確認」を添える
    - 設計資料の更新結果: 更新した設計資料(`docs/intents/design/<種別>.md` か、`basicDesignDir` 側の成果物)のパス、または当たる種別が無かった旨
 10. 次を実行して `status` を `awaiting_outcome` にし、結果レポートを出力して終了する。
     ```
@@ -30,7 +30,7 @@ triage を終えて finalize を始める前に読む(`start-phase` は呼ばな
 `mode` が `workflow` の run では、次のとおり変える。サブは `codiel-state subs --slug <slug>` で読む。
 
 - 手順1と手順2の原文は、親 intent の原文と、原文を持つサブ intent の原文である。原文のセクションが `<!-- codiel:see-parent -->` だけのサブ intent は、原文を持たない。派生文には、全サブ intent の派生文と、サブの `design.md` を含める。
-- 手順3の `status` は、親 intent と全サブ intent に同じ値を書く。
-- 手順4の `reports/fix-decisions.md` には、同じ slug の全 try の `subs/<サブ>/reports/fix-decisions.md` を含める。`subs/<サブ>/archive/` の下のものは含めない。前の try の分は、`subs --slug <slug> --try <番号>` の `merged` が true のサブのものだけを含める。サブの論点は、そのサブ intent の `## 合意済み事項` と `## 変更履歴` に書く。
-- 手順6では、末尾が `-<サブ>-try<n>` のディレクトリも対象にする。`<サブ>` は `subs` の出力の slug である。親のものもサブのものも、`git diff --name-only --diff-filter=A <state.baseBranch>...HEAD` に出るディレクトリだけを対象にする。仕様のディレクトリごとの最後の実行は、親とサブの実行を合わせた中で決める。
-- 手順8では、サブの worktree を消してから、`git branch --list --format='%(refname:short)' 'codiel/<slug>--*'` に残るブランチを削除する。前の try のブランチも削除する。既に無いものは、そのまま進む。リモートのブランチは消さない。
+- 手順3の `status` は、親 intent と、`dropped` が true でない全サブ intent に同じ値を書く。
+- 手順4の `reports/fix-decisions.md` には、`dropped` が true でないサブの `subs/<サブ>/reports/fix-decisions.md` を含める。`subs/<サブ>/archive/` の下のものは含めない。サブの論点は、そのサブ intent の `## 合意済み事項` と `## 変更履歴` に書く。
+- 手順6では、名前が `<日時>-<サブ>` に完全一致するディレクトリも対象にする。`<サブ>` は `subs` の出力の slug のうち、`dropped` が true でないものである。親のものもサブのものも、`git diff --name-only --diff-filter=A <state.baseBranch>...HEAD` に出るディレクトリだけを対象にする。仕様のディレクトリごとの最後の実行は、親とサブの実行を合わせた中で決める。
+- 手順8では、`dropped` が true でないサブの worktree を消してから、`git branch --list --format='%(refname:short)' 'codiel/<slug>--*'` に残るブランチを、外したサブのものを除いて削除する。既に無いものは、そのまま進む。リモートのブランチは消さない。

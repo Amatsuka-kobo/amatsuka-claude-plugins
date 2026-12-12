@@ -11,10 +11,10 @@ description: Codiel の run で、オーケストレーターが各フェーズ�
 
 `/codiel:run` の起動時は、フェーズ処理に入る前に1回だけ `references/outcome-sync.md` を読んで outcome の自動同期を行う(ゲートのたびには行わない。`/codiel:test` では `running-regression-tests` が同じ同期を行う)。各フェーズのゲートは次の順で通す。
 
-1. `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` で `raguelRunId`(`<slug>-try-<n>` 形式。Raguel の `runId` に渡す)と、code 系フェーズでは `phases.<phase>.startHead`(`baseRef` に渡す)を取得する。
-2. `objective` の本体は intent 文書の `## 要求` と `## 受け入れ基準` から1〜2文で作り、同じ try の間は同じ文言を使う。フェーズ固有の注記は本体の後に1文だけ添える。
+1. `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` で `raguelRunId`(Raguel の `runId` に渡す)と、code 系フェーズでは `phases.<phase>.startHead`(`baseRef` に渡す)を取得する。
+2. `objective` の本体は intent 文書の `## 要求` と `## 受け入れ基準` から1〜2文で作り、同じ run の間は同じ文言を使う。フェーズ固有の注記は本体の後に1文だけ添える。
    - intent: 「不明点は後続の discuss フェーズでユーザーと対話的に解消される」旨を添える。
-   - test-code: 「実装の前なので、対象のテストが失敗するのは期待どおりである」(carry-over が非 `SKIPPED` の try では「引き継いだ実装で通る」を含む)旨を添える。
+   - test-code: 「実装の前なので、対象のテストが失敗するのは期待どおりである」(`state.implementedBeforeRewind` が true のときは「残った実装で通る」を含む)旨を添える。
    - intent-sync(設計資料を渡すとき): 「設計資料はシステムの今の姿を種別ごとにまとめた持続層であり、この run の範囲の外の記述を含むのは期待どおりである」旨を添える。
 3. code 系フェーズでは評価前に成果物と E2E レポートをコミットしておく(追跡ファイルの未コミット変更で入力エラーが返ったら `references/uncommitted-changes.md` を読んで従う)。文書系フェーズは未コミット・未追跡のまま読まれる。
 4. 下の「フェーズ→ツール対応表」に従ってフェーズごとに evaluate ツールを呼ぶ。全呼び出しで `runId`・`phase`・`objective` は必須とし、`repoPath` は渡さない(テスト結果は `evaluate_code` の `testResults` に入れる)。作業の契約が `runId` と `repoPath` の値を指定するときは、その値を渡す。
@@ -29,7 +29,6 @@ description: Codiel の run で、オーケストレーターが各フェーズ�
 | フェーズ | 呼び出すツール | `phase` | 渡すもの |
 |---|---|---|---|
 | intent | `mcp__plugin_codiel_raguel__evaluate_decision` | `intent` | 判断文(`decision`)。検討した代替案と切り戻し計画があれば `optionsConsidered`・`rollbackPlan` にも入れる |
-| carry-over | `mcp__plugin_codiel_raguel__evaluate_code` | `carry-over` | `baseRef`: carry-over の `startHead`(ベースブランチとの分岐点) |
 | workflow | `mcp__plugin_codiel_raguel__evaluate_code` | `workflow` | `baseRef`: workflow の `startHead` |
 | design | `mcp__plugin_codiel_raguel__evaluate_design` | `design` | `paths: [<design.md のパス>]` |
 | test-spec | `mcp__plugin_codiel_raguel__evaluate_plan` | `test-spec` | `paths`: 作成・更新した `spec.md` と `cases.md`(dev-plan とは独立にゲートする) |
@@ -41,7 +40,7 @@ description: Codiel の run で、オーケストレーターが各フェーズ�
 | intent-sync | `mcp__plugin_codiel_raguel__evaluate_design` | `intent-sync` | `paths`: intent-sync で書き換えた intent と持続層のファイル(領域ファイルと、更新した設計資料。`docs/intents/design/<種別>.md` か、`basicDesignDir` 側の成果物のうち、編集したか新しく作った `.drawio`・`.html`・`.md`) |
 
 - `paths` はプロジェクトルート相対パス(1〜50件)とする。design は `design.md`、dev-plan は `dev-plan.md`、test-spec は `testsDir` 配下の `spec.md`・`cases.md`、intent-sync は書き換えた全ファイルを渡す。intent-sync で書き換えたファイルが50件を超えるときは、評価せずに `mark-ask intent-sync --slug <slug> --kind confirm` で件数を人に示し、AskUserQuestion で「書き換えを減らしてから評価し直す」「中止」を聞く。減らすと決まったら、外す書き換えを人に聞いて決め、`resume` の後に書き換えを50件以下にして評価する。外した書き換えは、finalize の結果レポートの「要確認」に載せる。「中止」は `orchestrating-runs` の `references/stop-cleanup.md` を経て `stop --slug <slug> --reason ask-aborted` で止める。
-- code 系フェーズ(carry-over・workflow・test-code・implement・test-loop・fix-loop)では、変更が空や E2E レポートだけでも必ずそのフェーズの `startHead` を `baseRef` に渡し、`paths` は渡さない。fix-loop の回数と通過時点は `<plugin-root>/skills/orchestrating-runs/references/phase-fix-loop.md` に従う。
+- code 系フェーズ(workflow・test-code・implement・test-loop・fix-loop)では、変更が空や E2E レポートだけでも必ずそのフェーズの `startHead` を `baseRef` に渡し、`paths` は渡さない。fix-loop の回数と通過時点は `<plugin-root>/skills/orchestrating-runs/references/phase-fix-loop.md` に従う。
 - discuss・pr・review・triage はゲート対象外である。test-spec と dev-plan で片方が `ASK`・`STOP` になったときは、`mark-ask` の前に `references/parallel-gates.md` を読んで従う。
 
 ## verdict 別ハンドリング

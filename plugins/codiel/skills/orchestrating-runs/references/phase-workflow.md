@@ -8,14 +8,13 @@
 | --- | --- |
 | `<親>`・`<サブ>` | 親 intent とサブ intent の slug |
 | `<親ブランチ>` | `codiel/<親>` |
-| 進みの表 | `node <plugin-root>/scripts/codiel-state.mjs subs --slug <親>` の出力。サブごとに、登録した項目(`slug`・`k`・`intent`・`issue`・`scale`・`depends`)、記録した項目(`worktree`・`branch`・`base`・`round`・`failures`・`delegation`・`ask`・`ruling`・`appliedWait`・`merged`)、サブの state から導いた項目(`raguelRunId`・`stage`・`ready`・`needsHuman`・`nextReset`・`prUrl`)を持つ |
+| 進みの表 | `node <plugin-root>/scripts/codiel-state.mjs subs --slug <親>` の出力。サブごとに、登録した項目(`slug`・`k`・`intent`・`issue`・`scale`・`depends`)、記録した項目(`worktree`・`branch`・`base`・`round`・`failures`・`delegation`・`ask`・`ruling`・`appliedWait`・`merged`・`dropped`)、サブの state から導いた項目(`raguelRunId`・`stage`(外したサブは `dropped`)・`ready`・`needsHuman`・`nextReset`・`prUrl`)を持つ |
 | `<wt>` | メインの作業ツリーの絶対パスに、進みの表の `worktree` をつないだ絶対パス |
 | `<サブのブランチ>` | 進みの表の `branch` |
 | `<PR>` | 進みの表の `prUrl` |
-| `<サブの置き場>` | `.codiel/runs/<親>/try-<n>/subs/<サブ>` |
+| `<サブの置き場>` | `.codiel/runs/<親>/subs/<サブ>` |
 | `<報告>` | `<サブの置き場>/reports` |
-| `<n>` | 親の try の番号。`get --slug <親>` の `statePath` の `try-<n>` |
-| `<待ち>` | `.codiel/runs/<親>/try-<n>/waits` |
+| `<待ち>` | `.codiel/runs/<親>/waits` |
 | `<owner>/<repo>` | `git remote get-url origin` の URL が示す、リポジトリの所有者と名前 |
 
 進みの表は、手順の前後で読み直す。書き換えは `sub-update --slug <親> --sub <サブ>` で行い、1件のサブへの書き換えは1回の呼び出しにまとめる。`--delegation` には、変えない役割の指定も含めた JSON の全体を渡す。
@@ -40,22 +39,22 @@
 
 ## 始め方
 
-1. frontmatter の `parent` が `<親>` の intent 文書を、サブ intent として集める。`status` が `done` か `abandoned` のものは除く。その今の frontmatter(`scale`・`depends`・`issue`)を読み、進みの表に無いサブを、依存先から順に登録する。
+1. frontmatter の `parent` が `<親>` の intent 文書を、サブ intent として集める。`status` が `done`・`abandoned`・`withdrawn` のどれかのものは除く。その今の frontmatter(`scale`・`depends`・`issue`)を読み、進みの表に無いサブを、依存先から順に登録する。
    ```
    node <plugin-root>/scripts/codiel-state.mjs sub-add --slug <親> --sub <サブ> --intent <サブ intent の repoRoot 相対のパス> --scale <standard|light> [--issue <番号>] [--depends <a,b>]
    ```
-   - try-2 以降では、先に、前のすべての try について `subs --slug <親> --try <番号>` を読む。読めない try は飛ばす。どれかの try で、slug と `intent` のパスが同じサブの `merged` が true なら、`--merged` を付けて登録する。
 2. `start-phase workflow --slug <親>` を呼ぶ。
-3. 親とサブの intent の `status` を `in-progress` にしてコミットする。コミットする変更が無ければ、コミットを飛ばす。github モードでは `git push -u origin <親ブランチ>` を実行する。
+3. 親と、`dropped` が true でないサブの intent の `status` を `in-progress` にしてコミットする。コミットする変更が無ければ、コミットを飛ばす。github モードでは `git push -u origin <親ブランチ>` を実行する。
 4. github モードでは、`gh label list --search codiel --json name` の出力に、名前が `codiel` と一致するラベルがあるかを確かめる。無ければ、`mark-ask workflow` で「作る(推奨)」「自分で用意してから続ける」「中止」を聞く。「作る」では `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を実行する。続ける前に、ラベルを確かめ直す。
 
 ## サイクル
 
-次の手順を、すべてのサブの `merged` が true になるまで繰り返す。すべてのサブの `merged` が true になったら、「終わり方」へ進む。
+次の手順を、`dropped` が true でないすべてのサブの `merged` が true になるまで繰り返す。そうなったら、「終わり方」へ進む。
 
 1. 片付けと作り直しの残りを済ませる。
    - `merged` が true で、worktree かローカルのブランチが残るサブは、「マージ」の手順7の片付けだけを行う。
    - `<サブの置き場>/rebuild.md` が残るサブは、「ブランチの作り直し」の決まりで行い直す。
+   - `rebuild.md` が無く、`merged` が false で `dropped` が true でないサブのうち、`worktree` の記録があるのにその worktree のディレクトリが無いサブは、「ブランチの作り直し」を design から行う。`reopen` の前の `stop` が、未マージのサブの worktree とブランチを消している。
    - `stage` が `broken` のサブは、`mark-ask workflow` で「design から作り直す」「中止」を聞く。作り直すときは、「ブランチの作り直し」を行う。
 2. `needsHuman` のサブがあれば、「人への確認」を行う。
 3. `ready` が true で `stage` が `implement` のサブを、実装の Workflow に回す。先に「worktree」を行う。
@@ -64,7 +63,7 @@
 6. `ready` が true で `stage` が `merge` のサブを、1件ずつマージする(「マージ」)。
 
 - 止まったサブに依存しないサブは、次のサイクルで着手する。
-- 着手できるサブが無く、`needsHuman` のサブも無いのに未マージのサブが残るときは、`mark-ask workflow` で、残ったサブと依存先を示して「サブ intent の `depends` を直してから続ける」「中止」を聞く。
+- 着手できるサブが無く、`needsHuman` のサブも無いのに、`dropped` が true でない未マージのサブが残るときは、`mark-ask workflow` で、残ったサブと依存先を示して「サブ intent の `depends` を直してから続ける」「中止」を聞く。
 
 ## worktree
 
@@ -73,7 +72,8 @@
   git worktree add -b <サブのブランチ> .codiel/worktrees/<親>/<サブ> <親ブランチ>
   node <plugin-root>/scripts/codiel-state.mjs sub-update --slug <親> --sub <サブ> --worktree .codiel/worktrees/<親>/<サブ> --base <親ブランチの HEAD のコミットの ID>
   ```
-- 記録のあるサブの worktree は作り直さない。
+- 記録のあるサブの worktree は、ディレクトリがあるかぎり作り直さない。ディレクトリが無いときは、サイクルの手順1に従う。
+- 最初の worktree を作る前に、`.git/info/exclude` に `.codiel/worktrees/` の行が無ければ追加する。サブの worktree が、未追跡のファイルとしてメインの作業ツリーの変更に見えないようにするためである。
 
 ## Workflow の起動と待ち
 
@@ -82,7 +82,7 @@
    | --- | --- |
    | `pluginRoot`・`mainRoot` | プラグインのルートと、メインの作業ツリー |
    | `contract` | `<plugin-root>/skills/orchestrating-runs/references/sub-contract.md` |
-   | `parent` | `{ slug: <親>, try: <n>, branch: <親ブランチ>, integration: <state.integration> }` |
+   | `parent` | `{ slug: <親>, branch: <親ブランチ>, integration: <state.integration> }` |
    | `delegation` | 運用方針が役割(`sub`・`review`・`fix`)ごとの委譲の指定を返したときだけ入れる |
    | `subs[]` の `slug`・`k`・`scale`・`branch`・`raguelRunId` | 進みの表の値 |
    | `subs[]` の `worktree` | `<wt>` |
@@ -176,13 +176,13 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 
 1. 作り直しの記録を `<サブの置き場>/rebuild.md` に書く。書くのは、やり直す位置、進みの表の `nextReset`(以下 `m`)、今の `branch` と `base`、`--human-approved` を付けるか、担当に渡す人の答えのパスである。implement からやり直すときは、`get --slug <親> --sub <サブ>` の test-code の `passedHead` も書く。
 2. github モードで、`<PR>` が開いていれば、`gh pr close <PR>` で閉じる。
-3. サブの worktree があれば、`git worktree remove --force .codiel/worktrees/<親>/<サブ>` で消す。新しいブランチ `codiel/<親>--<サブ>-try-<n>-r<m>` が既にあれば、`git branch -D` で消す。
+3. サブの worktree があれば、`git worktree remove --force .codiel/worktrees/<親>/<サブ>` で消す。新しいブランチ `codiel/<親>--<サブ>.r<m>` が既にあれば、`git branch -D` で消す。
 4. 親ブランチの HEAD から、新しいブランチと worktree を同じパスに作る。
    ```
-   git worktree add -b codiel/<親>--<サブ>-try-<n>-r<m> .codiel/worktrees/<親>/<サブ> <親ブランチ>
+   git worktree add -b codiel/<親>--<サブ>.r<m> .codiel/worktrees/<親>/<サブ> <親ブランチ>
    ```
 5. implement からやり直すときだけ、記録した前の `branch` の `<base>..<test-code の passedHead>` のコミットを、新しい worktree で cherry-pick する。衝突したら `git -C <wt> cherry-pick --abort` で取り消し、下の「design への切り替え」を行う。コミットが見つからないなど、ほかの理由で失敗したときも、「design への切り替え」を行う。
-6. `sub-update --slug <親> --sub <サブ> --worktree .codiel/worktrees/<親>/<サブ> --branch codiel/<親>--<サブ>-try-<n>-r<m> --base <親ブランチの HEAD のコミットの ID> --round 1 --failures 0 --ask '' --ruling ''` を呼ぶ。人の答えを担当に渡すときは、`--ruling ''` の代わりに、答えを書いたファイルのパスを渡す。前の `ruling` は、`merge-test-` のファイルを指していても残さない。
+6. `sub-update --slug <親> --sub <サブ> --worktree .codiel/worktrees/<親>/<サブ> --branch codiel/<親>--<サブ>.r<m> --base <親ブランチの HEAD のコミットの ID> --round 1 --failures 0 --ask '' --ruling ''` を呼ぶ。人の答えを担当に渡すときは、`--ruling ''` の代わりに、答えを書いたファイルのパスを渡す。前の `ruling` は、`merge-test-` のファイルを指していても残さない。
 7. `sub-reset --slug <親> --sub <サブ> --from <implement|design>` を呼ぶ。`rebuild.md` に記録したときは、`--human-approved` を付ける。
 8. 記録した前の `branch` を、ローカルは `git branch -D` で、github モードのリモートは `gh api repos/<owner>/<repo>/git/refs/heads/<前の branch> -X DELETE` で消す。既に無ければ、そのまま進む。最後に `<サブの置き場>/rebuild.md` を消す。
 
@@ -213,6 +213,18 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 - 解消できないコンフリクトは、`git -C <wt> merge --abort` で取り消し、`mark-ask workflow` で「サブを親の新しい HEAD から implement でやり直す」「中止」を聞く。やり直すときは「ブランチの作り直し」を行う。
 - 記録済みのテストのファイルのコンフリクトの解消は、hook が人に確かめる。
 
+## サブを外す
+
+サブ intent の分け方を変えるときなど、不要になった未マージのサブを、親の `workflow` が pending か in_progress の間に外す。マージ済みのサブは外せない。`reopen --mode standard` は未マージのサブをまとめて外すので、その場面ではこの手順を行わない。
+
+1. 外すサブに依存する外していないサブがあるときは、依存するサブを先に外すか、`depends` を直す。
+2. `sub-drop --slug <親> --sub <サブ>` を呼ぶ。人の裁定を待つフェーズか裁定の無い STOP を理由に拒否されたら、`mark-ask workflow` で「承認して外す」「中止」を聞き、承認されたら `--human-approved` を付けて呼び直す。
+3. github モードで `<PR>` が開いていれば、`gh pr close <PR>` で閉じる。
+4. サブの worktree とローカルのブランチを、「マージ」の手順7と同じに消す。github モードでは、リモートのブランチも消す。
+5. サブ intent の `status` を `withdrawn` にする。`workflow` が pending のときは、`start-phase workflow` の後に、「始め方」の手順3のコミットへ含める。in_progress のときは、すぐにコミットする。
+
+外したサブの slug は、`sub-add` で使い直せない。同じ内容のサブを足すときは、別の slug の intent を作る。
+
 ## 中止
 
 人が中止を選んだときは、`get --slug <親>` の `waits` に `workflow-` の待ちが無いことを確かめ、`references/stop-cleanup.md` を経て親 run を止める。
@@ -226,6 +238,6 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 
 ## 終わり方
 
-1. すべてのサブの `merged` が true になったら、最後のマージコミットで、この try にマージが無いときは親ブランチの HEAD で、`raguel-gating` の workflow の行に従って `evaluate_code` を呼ぶ。`baseRef` は workflow の `startHead` である。
+1. `dropped` が true でないすべてのサブの `merged` が true になったら、最後のマージコミットで、このフェーズの間にマージが無いときは親ブランチの HEAD で、`raguel-gating` の workflow の行に従って `evaluate_code` を呼ぶ。`baseRef` は workflow の `startHead` である。
 2. `PROCEED` なら `pass-gate workflow --slug <親> --evaluation-id <ID> --verdict PROCEED` を呼ぶ。`ASK` と `STOP` は `raguel-gating` に従う。
 3. 評価の後は、test-loop を始めるまでコミットを足さない。
