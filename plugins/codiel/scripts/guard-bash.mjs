@@ -1036,10 +1036,10 @@ function isUnder(p, dir) {
   const rel = path5.relative(dir, p);
   return rel === "" || rel !== ".." && !rel.startsWith(`..${path5.sep}`) && !path5.isAbsolute(rel);
 }
-function raguelTargets(root) {
-  const files = [path5.join(root, ".codiel", "config.json")];
+function raguelTargets(root, withConfig) {
+  const files = withConfig ? [path5.join(root, ".codiel", "config.json")] : [];
   const env = process.env.RAGUEL_CONFIG;
-  if (env) files.push(path5.resolve(env));
+  if (env && withConfig) files.push(path5.resolve(env));
   let casesDir = null;
   try {
     casesDir = resolveRaguelStore(root).casesDir;
@@ -1054,7 +1054,7 @@ function wordPath(word, cwd) {
   return path5.resolve(cwd, expandHome(word));
 }
 function writesRaguelFiles(cmd, cwd, t) {
-  const isTarget = (abs) => CODIEL_CONFIG_RE.test(abs) || t.files.includes(abs) || t.casesDir !== null && isUnder(abs, t.casesDir);
+  const isTarget = (abs) => t.files.length > 0 && CODIEL_CONFIG_RE.test(abs) || t.files.includes(abs) || t.casesDir !== null && isUnder(abs, t.casesDir);
   const contains = (abs) => t.files.some((f) => isUnder(f, abs)) || t.casesDir !== null && isUnder(t.casesDir, abs);
   const isParent = (abs, args) => t.files.some(
     (f) => path5.dirname(f) === abs && args.some((a) => path5.basename(a) === path5.basename(f))
@@ -1481,6 +1481,16 @@ function remoteWrites(cmd, cwd) {
   }
   return res;
 }
+var ASSIGN_PREFIXES = new Set(
+  "export declare typeset local readonly env sudo command builtin exec time nice nohup timeout { ! if then else elif do while until".split(
+    " "
+  )
+);
+function inAssignPosition(words, k) {
+  return words.slice(0, k).every(
+    (p, j) => /^[A-Za-z_]\w*\+?=/.test(p) || ASSIGN_PREFIXES.has(path5.basename(p)) || p.startsWith("-") || /^\d+[smhd]?$/.test(p) || (words[j - 1] ?? "").startsWith("-")
+  );
+}
 function swapsRaguelConfig(cmd) {
   const tokens = parseCommands(cmd) ?? splitLoosely(cmd);
   for (const words of [
@@ -1488,7 +1498,8 @@ function swapsRaguelConfig(cmd) {
     ...gitCommandsByLines(withoutInertBodies(cmd))
   ])
     for (const [k, w] of words.entries()) {
-      if (/^RAGUEL_CONFIG\+?=/.test(w)) return true;
+      if (/^RAGUEL_CONFIG\+?=/.test(w) && inAssignPosition(words, k))
+        return true;
       if (/^(-u|--unset=)RAGUEL_CONFIG$/.test(w)) return true;
       if (w === "RAGUEL_CONFIG" && (["-u", "--unset"].includes(words[k - 1] ?? "") || words.slice(0, k).includes("unset")))
         return true;
@@ -1554,11 +1565,15 @@ try {
   const run = found?.run ?? null;
   const raguelRoot = run !== null ? root : roots.find((r) => unfinishedRuns(r).length > 0);
   if (raguelRoot !== void 0) {
-    const raguelWord = writesRaguelFiles(cmd, cwd, raguelTargets(raguelRoot));
+    const raguelWord = writesRaguelFiles(
+      cmd,
+      cwd,
+      raguelTargets(raguelRoot, run !== null)
+    );
     if (raguelWord !== void 0)
       emit(
         "deny",
-        `\u7D42\u308F\u3063\u3066\u3044\u306A\u3044 run(active\u30FBawaiting_human\u30FBawaiting_outcome\u30FBstopped)\u304C\u3042\u308B\u9593\u306F\u3001Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${raguelWord})\u3092\u30B7\u30A7\u30EB\u3067\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
+        `Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${raguelWord})\u306F\u30B7\u30A7\u30EB\u3067\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u8A18\u9332\u306F\u7D42\u308F\u3063\u3066\u3044\u306A\u3044 run(active\u30FBawaiting_human\u30FBawaiting_outcome\u30FBstopped)\u304C\u3042\u308B\u9593\u3001\u8A2D\u5B9A\u306F run \u304C active\u30FBawaiting_human \u306E\u9593\u5B88\u308A\u307E\u3059\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
     if (swapsRaguelConfig(cmd))
       emit(

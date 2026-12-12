@@ -1103,7 +1103,8 @@ function isRegularFile(p: string): boolean {
 // Raguel の設定と記録へのシェル経由の書き込み(Raguel 設計書 §6.13.4、所見 G8・R12)
 //
 // 守るのは `.codiel/config.json` と、RAGUEL_CONFIG が指すファイルと、casesDir の配下である。
-// 終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間は、これらを書き換えるコマンドを止める。人の裁定を待つ間に設定を緩めたり
+// run が active か awaiting_human の間は、これらを書き換えるコマンドを止める。casesDir の配下は、止めた run と
+// PR の結末を待つ run があるときも止める(#435)。人の裁定を待つ間に設定を緩めたり
 // 評価の記録を書き換えたりして、ゲートを偽装するのを防ぐためである。
 // 判定は state.json と同じく parseCommands の語の列に当てる(閉じていないクォートでは
 // splitLoosely)。見るのはリダイレクト・tee・sed -i・cp・mv・rm・dd・install である。
@@ -1130,16 +1131,17 @@ function isUnder(p: string, dir: string): boolean {
 }
 
 interface RaguelTargets {
-  // 守るファイル。<root>/.codiel/config.json と、RAGUEL_CONFIG が指すファイル
+  // 守るファイル。<root>/.codiel/config.json と、RAGUEL_CONFIG が指すファイル。
+  // 設定を守らないとき(止めた run だけがあるとき)は空で、.codiel/config.json の名前の判定も外す
   files: string[]
   // 守るディレクトリ。設定が読めなければ null(そのとき Raguel も評価できない)
   casesDir: string | null
 }
 
-function raguelTargets(root: string): RaguelTargets {
-  const files = [path.join(root, ".codiel", "config.json")]
+function raguelTargets(root: string, withConfig: boolean): RaguelTargets {
+  const files = withConfig ? [path.join(root, ".codiel", "config.json")] : []
   const env = process.env.RAGUEL_CONFIG
-  if (env) files.push(path.resolve(env))
+  if (env && withConfig) files.push(path.resolve(env))
   let casesDir: string | null = null
   try {
     casesDir = resolveRaguelStore(root).casesDir
@@ -1166,7 +1168,7 @@ function writesRaguelFiles(
   t: RaguelTargets
 ): string | undefined {
   const isTarget = (abs: string) =>
-    CODIEL_CONFIG_RE.test(abs) ||
+    (t.files.length > 0 && CODIEL_CONFIG_RE.test(abs)) ||
     t.files.includes(abs) ||
     (t.casesDir !== null && isUnder(abs, t.casesDir))
   // rm と mv で動かすディレクトリが、守るパスを含むか(`rm -rf .codiel`)
@@ -1783,10 +1785,29 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
 }
 
 // コマンドが RAGUEL_CONFIG を変えるか。代入、unset と env -u による削除、env -i による環境の消去を見る。
-// 代入は語の位置を問わず、`RAGUEL_CONFIG=` で始まる語があれば当たりとする(`time`・`{`・`if` の後ろや
-// env のオプションの後ろの代入も拾うため。`grep "RAGUEL_CONFIG=" src` も拒む)。heredoc でシェルへ渡した
-// 本文の代入は、行の走査でも拾う。env -i は字句解析の語だけで見る(`grep "env -i"` を拒まないため)。
-// 読むだけの `$RAGUEL_CONFIG` は通す。名前を変数や置換で組み立てた代入は見ない(既知の限界)
+// 代入は、代入として実行される位置の語だけを見る。前の語がどれも、代入・ASSIGN_PREFIXES の語・
+// オプションとその値・数のときである(行頭、export・env・declare の引数、`time`・`{`・`then` の後ろ、
+// `env -C <dir>` の後ろ)。`grep "RAGUEL_CONFIG=" src` のような、ほかのコマンドの引数は拒まない。
+// heredoc でシェルへ渡した本文の代入は、行の走査でも拾う。env -i は字句解析の語だけで見る
+// (`grep "env -i"` を拒まないため)。読むだけの `$RAGUEL_CONFIG` は通す。
+// 名前を変数や置換で組み立てた代入は見ない(既知の限界)
+const ASSIGN_PREFIXES = new Set(
+  "export declare typeset local readonly env sudo command builtin exec time nice nohup timeout { ! if then else elif do while until".split(
+    " "
+  )
+)
+function inAssignPosition(words: string[], k: number): boolean {
+  return words
+    .slice(0, k)
+    .every(
+      (p, j) =>
+        /^[A-Za-z_]\w*\+?=/.test(p) ||
+        ASSIGN_PREFIXES.has(path.basename(p)) ||
+        p.startsWith("-") ||
+        /^\d+[smhd]?$/.test(p) ||
+        (words[j - 1] ?? "").startsWith("-")
+    )
+}
 function swapsRaguelConfig(cmd: string): boolean {
   const tokens = parseCommands(cmd) ?? splitLoosely(cmd)
   for (const words of [
@@ -1794,7 +1815,8 @@ function swapsRaguelConfig(cmd: string): boolean {
     ...gitCommandsByLines(withoutInertBodies(cmd))
   ])
     for (const [k, w] of words.entries()) {
-      if (/^RAGUEL_CONFIG\+?=/.test(w)) return true
+      if (/^RAGUEL_CONFIG\+?=/.test(w) && inAssignPosition(words, k))
+        return true
       if (/^(-u|--unset=)RAGUEL_CONFIG$/.test(w)) return true
       if (
         w === "RAGUEL_CONFIG" &&
@@ -1875,16 +1897,23 @@ try {
     .find((x) => x.run !== null)
   const root = found?.root ?? roots[0]
   const run = found?.run ?? null
-  // Raguel の設定と記録は、終わっていない run(止めた run と PR の結末を待つ run を含む)がある間、
-  // 守る。止めた後に書き換えると、reopen と adjust-end が数える裁定の無い ASK と STOP を偽れる
+  // Raguel の記録は、終わっていない run(止めた run と PR の結末を待つ run を含む)がある間、守る。
+  // 止めた後に書き換えると、reopen と adjust-end が数える裁定の無い ASK と STOP を偽れる。
+  // 設定(.codiel/config.json と RAGUEL_CONFIG のファイル)は、run が active・awaiting_human の間だけ守る。
+  // 止めた run は片付けずに残ることが多く、その間ずっと設定の変更を拒むと影響が大きいため
+  // (止めた後の設定の書き換えによる置き場の差し替えは、README の既知の限界)
   const raguelRoot =
     run !== null ? root : roots.find((r) => unfinishedRuns(r).length > 0)
   if (raguelRoot !== undefined) {
-    const raguelWord = writesRaguelFiles(cmd, cwd, raguelTargets(raguelRoot))
+    const raguelWord = writesRaguelFiles(
+      cmd,
+      cwd,
+      raguelTargets(raguelRoot, run !== null)
+    )
     if (raguelWord !== undefined)
       emit(
         "deny",
-        `終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間は、Raguel の設定と記録(${raguelWord})をシェルで書き換えられません。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください`
+        `Raguel の設定と記録(${raguelWord})はシェルで書き換えられません。記録は終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間、設定は run が active・awaiting_human の間守ります。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください`
       )
     if (swapsRaguelConfig(cmd))
       emit(

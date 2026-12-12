@@ -254,12 +254,20 @@ function isUnder(p: string, dir: string): boolean {
   )
 }
 
-function raguelTarget(abs: string, mainRoot: string): string | null {
+// withConfig が偽なら、設定(.codiel/config.json と RAGUEL_CONFIG のファイル)は見ず、casesDir だけを見る
+function raguelTarget(
+  abs: string,
+  mainRoot: string,
+  withConfig: boolean
+): string | null {
   const absReal = realpathOrAncestor(abs)
-  if (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(absReal))
+  if (
+    withConfig &&
+    (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(absReal))
+  )
     return ".codiel/config.json"
   const env = process.env.RAGUEL_CONFIG
-  if (env) {
+  if (env && withConfig) {
     const file = path.resolve(env)
     if (abs === file || absReal === realpathOrAncestor(file))
       return `RAGUEL_CONFIG が指す ${file}`
@@ -347,12 +355,14 @@ try {
   // status で通す分岐より前に置く。state.intent・config の読み込み・退避先の判定より前なので、
   // それらの扱いに左右されない。止めた run と PR の結末を待つ run の間も守る。止めた後に書き換えると、
   // reopen と adjust-end が数える裁定の無い ASK と STOP を偽れるため(#435)
+  // 設定は run が active・awaiting_human の間だけ守る。止めた run は片付けずに残ることが多く、
+  // その間ずっと /codiel:init のやり直しや設定の変更を拒むと影響が大きいため(README の既知の限界)
   if (run || unfinishedRuns(mainRoot).length > 0) {
-    const target = raguelTarget(abs, mainRoot)
+    const target = raguelTarget(abs, mainRoot, run !== null)
     if (target)
       emit(
         "deny",
-        `終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間は、Raguel の設定と記録(${target})を書き換えられません。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください`
+        `Raguel の設定と記録(${target})は書き換えられません。記録は終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間、設定は run が active・awaiting_human の間守ります。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください`
       )
   }
   if (!run) pass()

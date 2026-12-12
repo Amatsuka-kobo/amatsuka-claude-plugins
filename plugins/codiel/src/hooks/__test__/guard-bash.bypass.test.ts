@@ -46,7 +46,7 @@ const RAGUEL_CONFIG_SWAPS = [
   `export RAGUEL_CONFIG=/tmp/empty.json; ${CLI}`,
   `env RAGUEL_CONFIG=/tmp/empty.json ${CLI}`,
   `declare -x RAGUEL_CONFIG=/tmp/empty.json; ${CLI}`,
-  `"RAGUEL_CONFIG"=/tmp/empty.json ${CLI}`,
+  `export "RAGUEL_CONFIG=/tmp/empty.json"; ${CLI}`,
   `RAGUEL_CONFIG+=x ${CLI}`,
   `unset RAGUEL_CONFIG; ${CLI}`,
   `env -u RAGUEL_CONFIG ${CLI}`,
@@ -77,6 +77,10 @@ test("RAGUEL_CONFIG を読むだけのコマンドと、run が無いときの�
     "grep -rn RAGUEL_CONFIG README.md",
     "env | grep RAGUEL",
     'grep -rn "env -i" src',
+    'grep -rn "RAGUEL_CONFIG=" src',
+    "rg 'RAGUEL_CONFIG=/tmp/x' -n .",
+    'echo "RAGUEL_CONFIG=/tmp/x"',
+    'git commit --allow-empty -m "RAGUEL_CONFIG=/tmp/x の例を書く"',
     'git commit --allow-empty -m "docs: env -i を使わない"'
   ])
     expect(decision(root, command), command).toBe(undefined)
@@ -85,18 +89,14 @@ test("RAGUEL_CONFIG を読むだけのコマンドと、run が無いときの�
 
 // --- 止めた run の Raguel の記録 ---
 
-test("止めた run がある間も、Raguel の設定と記録をシェルで書き換えられない", () => {
+// 設定は、止めた run が残るだけでは守らない(README の既知の限界)
+test("止めた run がある間も Raguel の記録はシェルで書き換えられず、.codiel/config.json は書き換えられる", () => {
   const root = stopped()
   const env = { RAGUEL_CONFIG: raguelConfigPath(root) }
-  for (const command of [
-    "echo x >> .raguel/cases/demo/outcomes.jsonl",
-    "echo '{}' > .codiel/config.json",
-    `echo '{}' > ${raguelConfigPath(root)}`
-  ]) {
-    const r = hook(root, command, env)
-    expect(r?.permissionDecision, command).toBe("deny")
-    expect(r?.permissionDecisionReason).toContain("Raguel の設定と記録")
-  }
+  const r = hook(root, "echo x >> .raguel/cases/demo/outcomes.jsonl", env)
+  expect(r?.permissionDecision).toBe("deny")
+  expect(r?.permissionDecisionReason).toContain("Raguel の設定と記録")
+  expect(hook(root, "echo '{}' > .codiel/config.json", env)).toBe(null)
 })
 
 // --- gh api・curl・GitHub MCP 以外の書き方の push と PR の作成 ---

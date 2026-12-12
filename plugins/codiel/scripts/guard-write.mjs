@@ -877,12 +877,12 @@ function isUnder(p, dir) {
   const rel = path5.relative(dir, p);
   return rel === "" || rel !== ".." && !rel.startsWith(`..${path5.sep}`) && !path5.isAbsolute(rel);
 }
-function raguelTarget(abs, mainRoot) {
+function raguelTarget(abs, mainRoot, withConfig) {
   const absReal = realpathOrAncestor(abs);
-  if (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(absReal))
+  if (withConfig && (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(absReal)))
     return ".codiel/config.json";
   const env = process.env.RAGUEL_CONFIG;
-  if (env) {
+  if (env && withConfig) {
     const file = path5.resolve(env);
     if (abs === file || absReal === realpathOrAncestor(file))
       return `RAGUEL_CONFIG \u304C\u6307\u3059 ${file}`;
@@ -923,11 +923,11 @@ try {
     );
   const run = findActiveRun(mainRoot);
   if (run || unfinishedRuns(mainRoot).length > 0) {
-    const target = raguelTarget(abs, mainRoot);
+    const target = raguelTarget(abs, mainRoot, run !== null);
     if (target)
       emit(
         "deny",
-        `\u7D42\u308F\u3063\u3066\u3044\u306A\u3044 run(active\u30FBawaiting_human\u30FBawaiting_outcome\u30FBstopped)\u304C\u3042\u308B\u9593\u306F\u3001Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${target})\u3092\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
+        `Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${target})\u306F\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u8A18\u9332\u306F\u7D42\u308F\u3063\u3066\u3044\u306A\u3044 run(active\u30FBawaiting_human\u30FBawaiting_outcome\u30FBstopped)\u304C\u3042\u308B\u9593\u3001\u8A2D\u5B9A\u306F run \u304C active\u30FBawaiting_human \u306E\u9593\u5B88\u308A\u307E\u3059\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
   }
   if (!run) pass();
