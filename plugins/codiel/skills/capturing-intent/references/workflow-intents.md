@@ -17,7 +17,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 | 入口の intent が frontmatter に `parent` を持つ | サブ intent を単独の run として始めない。`docs/intents/` で slug が `parent` と一致する intent を親とする。見つからなければ、そのことを伝えて終える。`orchestrating-runs` の本文の §1 に従って Workflow ツールを確かめ、使えなければ終える。AskUserQuestion で「親 intent `<親>` の run として進める」「やめる」を聞く。進めるなら、入口を親 intent のパスに替え、引数に `--workflow` があるものとして、次の行から読み直す。「やめる」なら、何もせずに終える |
 | run が未終端で、`mode` が `workflow` | `--workflow` が無くても、Workflow モードのまま再開する。`orchestrating-runs` の本文の §1 に従って Workflow ツールを確かめる。`SKILL.md` の手順0の `get --active` と `references/active-run-check.md` を、今回再開する run を `<親>` として行ってから、`orchestrating-runs` の `references/resume.md` へ移る |
 | run が未終端で、`mode` が `workflow` でなく、引数に `--workflow` がある | 先に、`orchestrating-runs` の本文の §1 に従って Workflow ツールを確かめる。使えなければ、run を止めずに、そのことを伝えて終える。AskUserQuestion で「この run を標準の run のまま再開する」「この run を止めて、Workflow モードで始め直す」を聞く。再開するなら、`SKILL.md` の手順0の `get --active` と `references/active-run-check.md` を、今回再開する run を `<親>` として行ってから、`resume.md` へ移る。止めるなら、`orchestrating-runs` の `references/stop-cleanup.md` を経て `stop --slug <親> --reason restart-workflow` で止め、次の行から読み直す |
-| run の `status` が `awaiting_outcome` | `mode` によらず、伝えて終える。PR が開いているなら、結果が決まって結末が記録されてから、新しい slug の intent で始めるよう伝える。PR が決まっているなら、結末の同期が済んでいないことと、同期の報告に挙がった理由を伝える |
+| run の `status` が `awaiting_outcome` | `mode` によらず、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」に従う。PR が決まっていて再開しないときは、結末の同期が済んでいないことと、同期の報告に挙がった理由も伝える |
 | run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件以上ある | `--workflow` が無くても、「再開」に従う |
 | run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件も無い | `--workflow` があるものとして、最後の3行を当てる |
 | run が `completed` で、`mode` が `workflow` で、`branch` が `null` でない | この run が終わっていることと、続きは新しい slug の intent で始めることを伝えて終える |
@@ -69,7 +69,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 
    | 問い | 選択肢 | 出す条件 |
    | --- | --- | --- |
-   | 進め方 | 「続行」「終える」 | 止まった run を再開するときは出さず、続行として扱う。それ以外は常に出す |
+   | 進め方 | 「続行」「終える」 | 止まった run を再開するときと、adjust で `intent` に戻すときは出さず、続行として扱う。それ以外は常に出す |
    | 無いラベルを作るか | 「作る(推奨)」「作らない」 | github モードで、起票する intent かラベルを付ける Issue があり、`codiel`・`story`・`subtask` のどれかが無いとき。無いラベルの名前を質問文に書く |
 
 4. 「その他」などで差し戻されたら、入口に応じて動く。伝えて終えるときは、「入口の判定」で run を止めていれば、そのことも伝える。
@@ -136,17 +136,23 @@ run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件
 2. 次のどれかに当たるときは、当たった intent と直し方を示し、直してからやり直すよう伝えて終える。
    - 進みの表のサブの intent 文書が、進みの表の `intent` のパスに無い。直し方は、文書をそのパスに戻すことである。
    - 進みの表のサブの intent の `parent` が `<親>` でない。直し方は、`parent` を `<親>` に戻すことである。
-   - frontmatter の `parent` が `<親>` で、`status` が `done`・`abandoned`・`withdrawn` のどれでもない intent に、進みの表に無いものがある。この入口はサブを足さない。直し方は、その intent の `parent` を外すか、`status` を `abandoned` にすることである。`stopReason` が `intent-extended` の run には、この項目を当てない。
+   - frontmatter の `parent` が `<親>` で、`status` が `done`・`abandoned`・`withdrawn` のどれでもない intent に、進みの表に無いものがある。この入口はサブを足さない。直し方は、その intent の `parent` を外すか、`status` を `abandoned` にすることである。
    - 進みの表のサブの `depends` が、進みの表に無い slug を指すか、循環する。直し方は、`depends` を直すことである。
 3. run の `status` と `stopReason`、進みの表のサブの一覧とマージ済みかどうかを示し、AskUserQuestion で「再開する」「やめる」を聞く。「やめる」なら、何もせずに終える。
 4. `orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順1・3〜6に従って、戻り先を決めて片付ける。`mode` は `workflow` のままにする。サブの STOP を理由に承認を求められたときは、その STOP を示して再開してよいかを人に確かめる。承認されなければ、何も書き換えずに終える。
-5. `stopReason` が `intent-extended` でなく、戻り先が `intent` のときは、`resume.md` の手順8の `reopen` を `--to intent`(承認されたときだけ `--human-approved` を付ける)で1回だけ呼ぶ。続けて、「続行の後」の項目5と項目6に従い、親ブランチへ移って、親と進みの表のサブの intent をコミットし、項目7に従う。
-6. `stopReason` が `intent-extended` のときは、戻り先が `intent` に決まっている。足した要望を取り込み直すため、次の順で進める。`reopen` は、手順4で呼ばず、次の d で1回だけ呼ぶ。
-   - a. 親 intent の原文に足した要望が未コミットなら、`codiel(intent): <要約> (<親>)` でコミットする。`reopen` は、コミットしていない変更で失敗する。
-   - b. `SKILL.md` の手順3を、足した要望について行う。`## 要求`・`## 受け入れ基準` とサブへの分け方を、足した要望を含めて見直し、「聞き取りから始める」の項目2〜6で親 intent とサブ intent のドラフトを作り直す。ドラフトは、項目2で書くまで会話の中に置き、文書へ書かない。
-   - c. 「承認ゲート」へ進む。進め方の問いは出さない。
-   - d. 承認の後は、「続行の後」の項目1と項目3を行い、`resume.md` の手順8の `reopen` を `--to intent`(承認されたときだけ `--human-approved` を付ける)で1回だけ呼ぶ。続けて、項目2と項目5〜7を行う。
-7. `stopReason` が `intent-extended` でなく、戻り先が `intent` でないときは、`resume.md` の手順8〜10に従う。
+5. 戻り先が `intent` のときは、`resume.md` の手順8の `reopen` を `--to intent`(承認されたときだけ `--human-approved` を付ける)で1回だけ呼ぶ。続けて、「続行の後」の項目5と項目6に従い、親ブランチへ移って、親と進みの表のサブの intent をコミットし、項目7に従う。
+6. 戻り先が `intent` でないときは、`resume.md` の手順8〜10に従う。
+
+## adjust で intent に戻す
+
+`orchestrating-runs` の `references/adjust.md` の「終え方」で、Workflow モードの run の戻り先が `intent` になったときに従う。足した要望を取り込み直すので、進みの表と同じサブを基にする。
+
+1. 親 intent の原文に足した要望がコミット済みであることを確かめる。`adjust-end` は、コミットしていない変更で失敗する。
+2. `SKILL.md` の手順3を、足した要望について行う。`## 要求`・`## 受け入れ基準` とサブへの分け方を、足した要望を含めて見直し、「聞き取りから始める」の項目2〜6で親 intent とサブ intent のドラフトを作り直す。ドラフトは `adjust-end` が通るまで会話の中に置き、文書へ書かない。
+3. 「承認ゲート」へ進む。進め方の問いは出さない。
+4. 承認の後は、「続行の後」の項目1を行う。項目1が途中で失敗したときは、`adjust-end` を呼ばずに、報告して止まる。
+5. `codiel-state adjust-end --slug <親> --to intent` を1回だけ呼ぶ。人が STOP や ASK を越えて戻すことを承認したときだけ、`--human-approved` を付ける。
+6. 続けて、「続行の後」の項目2と項目5〜7を行う。項目4の `init` と `reopen` は呼ばない。
 
 ## 親 Issue の番号から始める
 
