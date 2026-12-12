@@ -39,6 +39,8 @@ test-code・implement・test-loop の並列の単位として登録した要素�
 | --- | --- |
 | `parallel` グループの各ステップ・test-code・test-loop の各仕様のディレクトリ | `steps/<worktree の名前>/report.md` |
 | `serial` グループと `final` | `steps/step-<k>/report.md` |
+| test-spec のレビューの指摘と採否 | `steps/test-spec-review/review.md` |
+| test-spec のレビューの指摘の修正 | `steps/test-spec-review/report.md` |
 | test-code のレビューの指摘と採否 | `steps/test-code-review/review.md` |
 | test-code のレビューの指摘の修正 | `steps/test-code-review/report.md` |
 | グループのマージ後の修正 | `steps/merge-fix-<g>/report.md` |
