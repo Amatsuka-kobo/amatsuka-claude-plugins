@@ -1,7 +1,13 @@
 import fs from "node:fs"
 import path from "node:path"
 import { expect, test } from "vitest"
-import { GATED, PHASES, SKIPPABLE, STAGES } from "../codiel-state.js"
+import {
+  GATED,
+  PHASES,
+  SKIPPABLE,
+  STAGES,
+  stoppedAdjustRuns
+} from "../codiel-state.js"
 import { gitTreeFingerprint } from "../raguel-records.js"
 import {
   commitFiles,
@@ -618,4 +624,22 @@ test("止めた adjust の run がある間は別の slug の止まった run �
   otherState.branch = "codiel/other"
   fs.writeFileSync(statePath(root, "other"), JSON.stringify(otherState))
   expect(reopen(root, "--to", "adjust").code).toBe(0)
+})
+
+test("get --active は止めた adjust の run を stoppedAdjustRuns に返す(#440)", () => {
+  const root = adjustRun()
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
+  const r = run(root, ["get", "--active"])
+  expect(r.code).toBe(0)
+  expect(r.out.runs).toHaveLength(0)
+  expect(r.out.stoppedAdjustRuns).toMatchObject([
+    { slug: "demo", intent: INTENT, branch: "codiel/demo" }
+  ])
+})
+
+test("state を読めない run があるときは、止めた adjust の run かを確かめられないので拒む側に数える(#440)", () => {
+  const root = adjustRun()
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
+  fs.writeFileSync(statePath(root, "demo"), "{")
+  expect(stoppedAdjustRuns(root)).toMatchObject([{ runId: "demo" }])
 })

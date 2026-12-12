@@ -601,25 +601,26 @@ function readRun(root, slug) {
   if (fs3.existsSync(p)) return { statePath: p, state: readState(p) };
   return legacyRun(root, slug);
 }
-function allRuns(root) {
+function allRuns(root, broken = []) {
   const runsRoot = path3.join(root, ".codiel", "runs");
   if (!fs3.existsSync(runsRoot)) return [];
   const found = [];
   for (const d of fs3.readdirSync(runsRoot, { withFileTypes: true })) {
     if (!d.isDirectory()) continue;
     let r = null;
-    let broken = false;
+    let isBroken = false;
     try {
       r = readRun(root, d.name);
-      broken = r !== null && (typeof r.state.phases !== "object" || !r.state.phases);
+      isBroken = r !== null && (typeof r.state.phases !== "object" || !r.state.phases);
     } catch {
-      broken = true;
+      isBroken = true;
     }
-    if (broken) {
+    if (isBroken) {
       process.stderr.write(
         `codiel: \u58CA\u308C\u305F state \u306E run \u3092\u98DB\u3070\u3057\u307E\u3057\u305F: ${d.name}
 `
       );
+      broken.push(d.name);
       continue;
     }
     if (r) found.push(r);
