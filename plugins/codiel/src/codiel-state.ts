@@ -574,6 +574,17 @@ export function stoppedAdjustRuns(
   )
 }
 
+// adjust の途中で止めた別の slug の run があれば失敗させる。その run があるうちは hook が
+// プロジェクト全体の push と PR の作成を拒むので、別の run を始めると、その run は PR を出せず、
+// 止めた run も別の run が進行中のため reopen できなくなる(#438)
+function stoppedAdjustProblem(root: string, slug: string): void {
+  const stopped = stoppedAdjustRuns(root).filter((r) => r.runId !== slug)
+  if (stopped.length > 0)
+    fail(
+      `adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは push と PR の作成が止まるので、先に codiel-state reopen --slug <その slug> --to <戻り先> で再開し、adjust を終えるか run を終えてから始めてください`
+    )
+}
+
 // 1.2 以前の置き場の run を、読み取りと stop・record-outcome のほかで指したときの文言
 function legacyMessage(slug: string, st: RunState): string {
   return (
@@ -1967,6 +1978,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         `別の slug に未完了の run があります: ${others.map((r) => `${r.state.runId}(status: ${r.state.status})`).join(", ")}。` +
           "同時に進められる run は 1 つだけです。再開しない run を finalize か codiel-state stop --slug <slug> --reason <理由> で終端にしてから init し直してください(orchestrating-runs の §1)"
       )
+    stoppedAdjustProblem(root, slug)
     // run の無い slug の run ブランチは、利用者が作ったか、別の slug の worktree ブランチと名前が
     // 重なったものなので、この run のものとして使わない
     if (gitBranchExists(root, `codiel/${slug}`))
@@ -2535,6 +2547,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `別の slug に未完了の run があります: ${others.map((r) => `${r.state.runId}(status: ${r.state.status})`).join(", ")}。終端にしてから reopen してください`
       )
+    stoppedAdjustProblem(root, slug)
     if (st.stopReason === "raguel-stop" && !humanApproved)
       fail(
         "この run は Raguel の STOP で止まっています(stopReason: raguel-stop)。再開してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください"

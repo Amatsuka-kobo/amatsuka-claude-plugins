@@ -574,3 +574,17 @@ test("gitTreeFingerprint は、index だけを差し替えた変更(MM)も指紋
   fs.writeFileSync(path.join(root, "f.txt"), "two")
   expect(gitTreeFingerprint(root, skip)).not.toBe(a)
 })
+
+test("adjust の途中で止めた run があるうちは、別の slug の init と reopen を拒み、その run の reopen を案内する(#438)", () => {
+  const root = adjustRun()
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
+  git(root, "switch", "-q", "-c", "base-other")
+  const otherIntent = "docs/intents/2026-09-27-other.md"
+  const r = init(root, "other", { intent: otherIntent })
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("demo")
+  expect(r.err).toContain("reopen")
+  // 止めた run 自身は reopen できる
+  git(root, "switch", "-q", "codiel/demo")
+  expect(reopen(root, "--to", "adjust").code).toBe(0)
+})
