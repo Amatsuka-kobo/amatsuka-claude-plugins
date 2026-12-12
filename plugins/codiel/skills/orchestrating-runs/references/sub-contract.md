@@ -1,6 +1,6 @@
 # サブ intent の作業の契約
 
-Workflow が起動したサブの担当・観点のレビュアー・修正の担当は、依頼文が名指しした役割のセクションと「全役割に共通の規律」に従う。フェーズの進め方は、標準の run の手順ファイルと読むスキルに従い、この契約が定める違いだけを変える。手順ファイル・読むスキルとこの契約が食い違うときは、この契約に従う。
+Workflow が起動したサブの担当・観点のレビュアー・test-code のレビュアー・修正の担当は、依頼文が名指しした役割のセクションと「全役割に共通の規律」に従う。フェーズの進め方は、標準の run の手順ファイルと読むスキルに従い、この契約が定める違いだけを変える。手順ファイル・読むスキルとこの契約が食い違うときは、この契約に従う。
 
 ## 記号
 
@@ -47,7 +47,6 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 - 単位の委譲、`wait-add`・`wait-done`、`<手順>/delegation-env.md`・`resume.md`・`undecided.md`・`stop-cleanup.md` を読む手順。
 - worktree を作る・消す手順と、worktree のブランチをマージする手順。単位は `<wt>` の上で1つずつ直列に進め、`step-update` に `--worktree`・`--branch`・`--base`・`--head` を付けない。`implementing` の `references/worktree.md` は、環境の準備のコマンドを選ぶ表だけを読む。`git -C` とサブシェルの書き方は使わない。依存のインストールは、`<wt>` で行う。
 - グループのマージの後のテストの実行と修正(`merge-test-<g>`・`merge-fix-<g>`)。通すテストは、ステップごとに実行する。
-- `phase-test-code.md` の、全ディレクトリのマージの後のレビューと、その指摘の修正。
 - 人に質問する手順と、その後の `resume`。「人に聞く場面と、決めずに返す場面」に置き換える。
 - `codiel-state stop` と、その直前の手順。
 - `orchestrating-runs` の `SKILL.md` と、`raguel-gating` の `references/` を読む手順。
@@ -193,6 +192,11 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 - design では、設計ウォークスルーを行わない。新しい画面名の確認は、design の評価の前に行う。`scale` が `light` のサブでは、test-spec の中で行う。
 - test-spec と dev-plan は、先に両方の `start-phase` を呼んでから文書を書く。`spec.md`・`cases.md`・`dev-plan.md` は、両方のゲートを通した後にコミットする。
 - test-code と test-loop の単位は登録の順に、実装のステップは `waves` の `groups` の順に、グループの中は登録の順に、1つずつ進める。`final` のステップは最後に進める。状態は `running` → `reviewing` → `merged` の順に進める。
+- test-code の手順6では、レビューの単位を作らない。
+  - 全単位を `merged` にした後、`<報告>/test-code-review.md` が無ければ、`test-code-review` で返す。Workflow が、別の担当(test-code のレビュアー)にレビューさせる。
+  - 依頼文に「test-code のレビューの指摘」があれば、全件を `<報告>/test-code-review.md` に書き、各指摘に採否と理由を付ける。採った指摘を `<wt>` の上で直してコミットし、Red の確認をし直してから、末尾に `修正: 済み` の行を足す。
+  - 続けるときに `<報告>/test-code-review.md` があれば、手順6の再開の決まりに従う。`steps/test-code-review/report.md` は、`修正: 済み` の行と読み替える。
+  - test-code の評価の `testResults` には、直した後の Red の確認の結果を加える。
 - Red の対象を求める差分の起点は `<親ブランチ>` である。`cd "<wt>" && git diff <親ブランチ>...HEAD -- <cases.md のパス>` で読む。
 - test-loop は、最新の `test-run-<回>.md` の判定が `green` になってから評価する。
 - pr フェーズでは、`gh label create` を呼ばない。
@@ -225,6 +229,18 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 - 所見は1件ずつ `findings` に入れる。`severity` にはスキルの所見の severity を、`title` には一行要約を、`body` にはスキルの所見の項目(観点・対象・抜粋・内容・根拠・提案)をそのまま入れる。
 - 所見を返すときは `result` を `done` にする。所見が無ければ `findings` を空の配列にする。
 - 観点ファイルか差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
+
+## test-code のレビュアー
+
+サブの test-code の差分を、`<手順>/phase-test-code.md` の手順6の観点でレビューする。手順6のほかの手順と、ほかの手順ファイルは読まない。
+
+- `<plugin-root>/skills/scripting-tests/SKILL.md` と、`<手順>/phase-test-code.md` の手順6の観点を読む。
+- 差分は `cd "<wt>" && git diff <state の phases.test-code.startHead>...<ブランチ>` で読む。
+- 単位の報告は、`<state>` の `testCode.units` の `summary` を読む。`cases.md` と `spec.md` は、`<wt>` の中の、差分が触れた仕様のディレクトリのものを読む。
+- `<wt>` を読むだけにする。ファイルを書かず、git と gh で状態を変えない。`codiel-state` は `get` と `config` だけを呼ぶ。
+- 指摘は1件ずつ `findings` に入れる。`title` には一行要約を、`body` には観点・対象(`<パス>:<行>`)・内容・提案を入れる。
+- 指摘を返すときは `result` を `done` にする。指摘が無ければ `findings` を空の配列にする。
+- 差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
 
 ## 修正の担当
 

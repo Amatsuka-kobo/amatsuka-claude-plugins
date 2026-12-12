@@ -83,7 +83,7 @@
    | `pluginRoot`・`mainRoot` | プラグインのルートと、メインの作業ツリー |
    | `contract` | `<plugin-root>/skills/orchestrating-runs/references/sub-contract.md` |
    | `parent` | `{ slug: <親>, branch: <親ブランチ>, integration: <state.integration> }` |
-   | `delegation` | 運用方針が役割(`sub`・`review`・`fix`)ごとの委譲の指定を返したときだけ入れる |
+   | `delegation` | 運用方針が役割(`sub`・`review`・`fix`)ごとの委譲の指定を返したときだけ入れる。`review` は、サブの test-code のレビュアーにも当たる |
    | `subs[]` の `slug`・`k`・`scale`・`branch`・`raguelRunId` | 進みの表の値 |
    | `subs[]` の `worktree` | `<wt>` |
    | `subs[]` の `intent` | メインの作業ツリーの絶対パスに、進みの表の `intent` をつないだ絶対パス |
