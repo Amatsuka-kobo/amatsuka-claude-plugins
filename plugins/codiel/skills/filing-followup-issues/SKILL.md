@@ -19,7 +19,7 @@ triage フェーズで、最新の `reports/review-<m>.md` のうち、fix-loop 
 4. `gh issue list --search "<要約のキーワード>"` で既存 Issue との重複を調べる。ヒットがあればリンクを提示し、「新規起票する」「既存 Issue に集約する」「見送る」のどれにするかをユーザーに聞く。
 5. `../../references/github-writing.md`(画像は `../../references/github-writing-images.md`)に従ってテンプレートを埋めた本文を組み立て、`<!-- codiel:generated -->` を含める。`review-<m>.md` は git に載らないため、行の参照だけにせず所見の内容(severity・対象・内容)を本文に書く。Write ツールで `.codiel/runs/<slug>/reports/issue-<連番>.md` に書き(コミットしない)、別の Bash 呼び出しで `gh issue create --title "<タイトル>" --body-file .codiel/runs/<slug>/reports/issue-<連番>.md --label "<ラベル>"` を実行する(複数ラベルは `--label` を繰り返す)。
 6. 起票ごとに直ちに `reports/review-<m>.md` の該当所見ブロック末尾へ追記し、`<!-- codiel:generated -->` を含む本文を `.codiel/runs/<slug>/reports/followup-<連番>.md` に Write で書いて(コミットしない)、別の Bash 呼び出しで `gh pr comment <PR番号> --body-file .codiel/runs/<slug>/reports/followup-<連番>.md` を実行する。
-7. 見送られたものを除く全対象の処理を終えたら、`node <plugin-root>/scripts/codiel-state.mjs complete-phase triage --slug <slug>` でフェーズを完了する。
+7. 見送られたものを除く全対象の処理を終えたら、`node <plugin-root>/scripts/codiel-state.mjs complete-phase triage --slug <slug>` でフェーズを完了する。続けて `node <plugin-root>/scripts/codiel-state.mjs adjust-start --slug <slug>` で adjust に入る。adjust は Auto Ask が有効でも必ず人を待ち、人が終わりを告げるまで finalize へ進まない。
 
 ## 起票済み Issue の記録書式(`reports/review-<m>.md` への追記)
 
