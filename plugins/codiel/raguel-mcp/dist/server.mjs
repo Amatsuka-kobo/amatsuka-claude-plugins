@@ -45805,6 +45805,9 @@ function refuse(reason) {
 function jevRulingError(store, v, ruling, want) {
   if (v.verdict !== "ASK")
     return `ruling ${ruling} \u306F verdict \u304C ASK \u306E\u8A55\u4FA1\u306B\u9650\u308B`;
+  const earlier = store.lookupOutcome(v.evaluationId);
+  if (earlier)
+    return `\u65E2\u306B\u88C1\u5B9A(${earlier.ruling ?? "\u306A\u3057"})\u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u308B\u8A55\u4FA1\u306B ${ruling} \u306F\u4F7F\u3048\u306A\u3044`;
   if (v.judgeStatus === "degraded")
     return `judgeStatus \u304C degraded \u306E\u8A55\u4FA1\u306B ${ruling} \u306F\u4F7F\u3048\u306A\u3044(\u4EBA\u304C\u88C1\u5B9A\u3059\u308B)`;
   const human = v.findings.filter(

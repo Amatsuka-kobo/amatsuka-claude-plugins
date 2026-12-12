@@ -164,6 +164,22 @@ describe("record_outcome: Jev の裁定(#375)", () => {
     })
   })
 
+  it("人の裁定が既にある評価には、Jev の裁定を書き足せない", async () => {
+    const h = harness("as-is")
+    const id = await ask(h)
+    await handleAskJev(
+      { runId: "run-1", kind: "raguel-ask", evaluationId: id },
+      h.deps
+    )
+    expect(record(h, id, "revise", "rejected")).toMatchObject({
+      recorded: true
+    })
+    expect(record(h, id, "jev-as-is", "approved")).toMatchObject({
+      recorded: false,
+      reason: expect.stringContaining("既に裁定(revise)")
+    })
+  })
+
   it("jev-as-is の評価は裁定済みとして再提出の比べる相手に残らない", async () => {
     const h = harness("as-is")
     const id = await ask(h)

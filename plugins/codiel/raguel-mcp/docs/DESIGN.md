@@ -115,7 +115,7 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `as-is` | approved | verdict が ASK | judgeStatus が ok のときだけ作る |
 | `false-positive` | approved | verdict が ASK か STOP で、`casefile/tampered` の所見を持たない | 作る。`notes` が必須。所見の指紋を抑止に書き写す |
 | `revise` | rejected | verdict が ASK か STOP | judgeStatus が ok のときだけ作る |
-| `jev-as-is` | approved | verdict が ASK で、judgeStatus が degraded でなく、人が裁定するルール(`common/resubmission-loop`・`code/test-deletion`・`code/unsafe-exec`・`common/injection-marker`)の ask 以上の所見を持たない。`ask_jev` がその評価に残した、Jev の呼び出しの失敗を除く最初の記録で、Jev が `as-is` を選んでいる | 作らない |
+| `jev-as-is` | approved | verdict が ASK で、まだ裁定が記録されておらず、judgeStatus が degraded でなく、人が裁定するルール(`common/resubmission-loop`・`code/test-deletion`・`code/unsafe-exec`・`common/injection-marker`)の ask 以上の所見を持たない。`ask_jev` がその評価に残した、Jev の呼び出しの失敗を除く最初の記録で、Jev が `as-is` を選んでいる | 作らない |
 | `jev-revise` | rejected | `jev-as-is` と同じ。ただし最初の記録で Jev が `revise` を選んでいる | 作らない |
 | なし | approved / rejected / incident | すべて | judgeStatus が ok のときだけ作る |
 

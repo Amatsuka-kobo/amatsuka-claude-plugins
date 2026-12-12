@@ -72,6 +72,10 @@ function jevRulingError(
 ): string | null {
   if (v.verdict !== "ASK")
     return `ruling ${ruling} は verdict が ASK の評価に限る`
+  // 人の裁定を Jev の裁定で上書きさせない。ask_jev も裁定済みの評価を断る
+  const earlier = store.lookupOutcome(v.evaluationId)
+  if (earlier)
+    return `既に裁定(${earlier.ruling ?? "なし"})が記録されている評価に ${ruling} は使えない`
   if (v.judgeStatus === "degraded")
     return `judgeStatus が degraded の評価に ${ruling} は使えない(人が裁定する)`
   const human = v.findings.filter(
