@@ -368,7 +368,9 @@ Raguel の設定は、プロジェクトルートの `.codiel/config.json` の `
 - マージの規則: オブジェクトは再帰的に重ね、配列は置き換えます。例外は、sealed ルール(`common/secrets`・`code/protected-paths` など、設定で無効にできないルール)の一覧を表す配列で、既定値との和集合になります(`code/protected-paths.globs`、`common/secrets.allowPatterns` など)。緩める方向の配列を、和集合のせいで置き換えられない事態は起きません。どの配列が和集合かは `list_rules` の `params` に出ます。
 - `testsDir` は、`RAGUEL_CONFIG` を設定したときも、プロジェクトルートの `.codiel/config.json` から読みます。不正な値(文字列でない・空・絶対パス・`..` を含む)は、Raguel も codiel も失敗にします。
 - `RAGUEL_CONFIG` は、MCP サーバーの設定の `env` だけに書くと、hook のプロセスから見えません。guard が `RAGUEL_CONFIG` のファイルを守れなくなるので、Claude Code を起動するシェルの環境変数として設定してください。
-- 終わっていない run(status が active・awaiting_human・awaiting_outcome・stopped)がある間は、codiel の hook が `.codiel/config.json` の全体・`RAGUEL_CONFIG` のファイル・ケースファイルの置き場への書き込みを拒みます。止めた run も対象です。止めた後に記録を書き換えると、`reopen` と `adjust-end` が数える裁定の無い ASK と STOP を偽れるためです。同じ間は、Bash で `RAGUEL_CONFIG` を代入・削除するコマンドと `env -i` も拒みます。設定を変えるときは、利用者が自分の手で変えてください。止めた run が残るプロジェクトでは、`/codiel:init` のやり直しによる `.codiel/config.json` の書き込みも拒まれます。
+- run が active か awaiting_human の間は、codiel の hook が `.codiel/config.json` の全体と `RAGUEL_CONFIG` のファイルへの書き込みを拒みます。設定を変えるときは run を止めるか、利用者が自分の手で変えます。
+- ケースファイルの置き場(`casesDir` の配下。`outcomes.jsonl` など)への書き込みは、終わっていない run(status が active・awaiting_human・awaiting_outcome・stopped)がある間拒みます。止めた run も対象です。止めた後に記録を書き換えると、`reopen` と `adjust-end` が数える裁定の無い ASK と STOP を偽れるためです。同じ間は、Bash で `RAGUEL_CONFIG` を代入・削除するコマンド(行頭・`export`・`env`・`declare` の引数などの代入)と `env -i` も拒みます。
+- 既知の限界: run を止めた後は、`.codiel/config.json` の `raguel.storage.casesDir` などを書き換えて、Raguel の記録の置き場を差し替えられます。差し替えた後の `reopen` と `adjust-end` は、新しい置き場の記録で裁定の無い ASK と STOP を数えます。止めた run は片付けずに残ることが多く、その間ずっと `/codiel:init` のやり直しや設定の変更を拒むと影響が大きいので、設定は止めた後に守りません。
 
 ### Jev(TYPESAFE_API_KEY)を設定すると内容も判定する
 
