@@ -6,8 +6,11 @@
 2. 仕様のディレクトリごとに worktree(`test-code-<k>`)を作ってから、`step-update --slug <slug> --kind test-code --id <ID> --status running --worktree <repoRoot 相対のパス> --branch <ブランチ名> --base <worktree を作った HEAD>` を1回実行し、書く単位を始める。`brief.md` には `testsDir`・仕様のディレクトリの ID・入力パス(`spec.md`・`cases.md`・`design.md`(軽量では intent)・`dev-plan.md` の絶対パス。E2E では `references/e2e.md` のレポート出力先も)を書く。`state.implementedBeforeRewind` が true のときは、契約の前提に「戻す前の実装がブランチに残っている」と書く。
 3. 完了後、作業者が返した完了報告の全項目を欠かさず `steps/test-code-<k>/report.md` に書き写す(「残った実装で通る」の報告はマージを止めず、`report.md` にケース ID を一覧する)。環境の失敗があれば実行し直してから、毎回 `step-update --slug <slug> --kind test-code --id <ID> --status reviewing --report <report.md のパス>` を呼ぶ。
 4. 完了した順に run ブランチへマージし、`step-update --slug <slug> --kind test-code --id <ID> --status merged --head <worktree ブランチの HEAD>` で記録する。マージ衝突時は `git merge --abort` して `--status failed` にし、他ディレクトリのマージ後に worktree を削除して `--status pending` に戻し、新しい HEAD で手順2からやり直す。
-5. 作業者が「cases.md の誤り」を報告したディレクトリはマージせず `--status failed` にして worktree を削除し、`writing-test-specs` に従う単位で run ブランチ上の `cases.md` を直す(期待結果の変更不要と報告されたら `mark-ask test-code --slug <slug> --kind confirm` で人に確認する)。直したら `--status pending` に戻し、`attempts` を引き継いで手順2からやり直す。
-6. 全ディレクトリのマージ後、test-code の差分のレビューを1回だけ行う。再開したときは、`steps/test-code-review/review.md` があればレビューを回し直さず、採否の無い指摘に採否を付けてから修正へ進む。`steps/test-code-review/report.md` もあれば手順7へ進む。
+5. 作業者が「cases.md の誤り」を報告したディレクトリはマージせず `--status failed` にして worktree を削除し、`writing-test-specs` に従う単位で run ブランチ上の `cases.md` を直す(期待結果の変更不要と報告されたら `mark-ask test-code --slug <slug> --kind confirm` で人に確認する)。直したら `--status pending` に戻し、手順2からやり直す。
+6. 全ディレクトリのマージ後、test-code の差分のレビューを1回だけ行う。再開したときは、`steps/test-code-review/review.md` があればレビューを回し直さず、次のとおり続ける。
+   - 採否の無い指摘が残っていれば、先に採否を付ける。
+   - 採った指摘が0件か、`steps/test-code-review/report.md` があれば、手順7へ進む。
+   - `report.md` が無く採った指摘があれば、run ブランチのコミットと差分で直し終えた指摘を確かめてから、残りを直す。
    - 読み取りだけの単位を1つ作る。契約の読むスキルは `scripting-tests`、観点ファイルは「なし」とし、入力ファイルに全ディレクトリの `report.md`、`cases.md`、`spec.md` を渡す。作業内容には、レビューする差分を `git diff <state の phases.test-code.startHead>...<run ブランチ>` と書き、次の観点を写す。
      - ケースとテストが1対1で、期待結果が `cases.md` の文言どおりか。
      - Red の理由が未実装によるものか。
