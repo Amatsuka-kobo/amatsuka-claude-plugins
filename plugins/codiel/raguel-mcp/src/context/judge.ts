@@ -19,7 +19,8 @@ import {
   type JevCall,
   type JevRequest,
   MAX_QUESTIONS_PER_BATCH,
-  type QuestionSpec
+  type QuestionSpec,
+  validChoiceAnswer
 } from "./jev.js"
 
 export interface ContextJudgeSettings {
@@ -431,6 +432,8 @@ function withModel(req: JevRequest, model: string | undefined): JevRequest {
 
 function validAnswer(spec: QuestionSpec, answer: Answer | undefined): boolean {
   if (answer === undefined || answer.type !== spec.type) return false
+  if (spec.type === "choice") return validChoiceAnswer(spec.criteria, answer)
+  if (answer.type === "choice") return false
   const value = answer.type === "noul" ? answer.noul : answer.score
   const max = spec.type === "noul" ? 1 : spec.criteria.length - 1
   return Number.isFinite(value) && value >= 0 && value <= max

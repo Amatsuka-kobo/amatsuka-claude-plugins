@@ -63,10 +63,10 @@ carry-over と fix-loop で採った修正判断は、intent 文書の `## 合�
 - 領域ファイルの制約のキーは `constraint`・`reason`・`sourceIntent` になりました。日本語のキーで書かれた
   既存の制約と、`[ADR 候補]` の印が付いた制約は、そのまま通常の制約として読まれます。
 
-### `/codiel:run [--workflow] [<Issue番号> | <intentパス>]`
+### `/codiel:run [--workflow] [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]`
 
-引数を省略するとユーザーへの聞き取りから、Issue 番号を渡すと Issue の内容を intent の原文の
-入力として、intent 文書のパスを渡すとその内容から、それぞれ run を開始・再開します。未完了の
+引数を省略するとユーザーへの聞き取りから、Issue 番号または Issue の URL(github モードと、local モードの同じリポジトリの URL だけ)を渡すと Issue の内容を intent の原文の
+入力として、intent 文書のパスを渡すとその内容から、やりたいことを文で渡すとその文を原文として聞き取りから、それぞれ run を開始・再開します。未完了の
 run(試行)があれば自動的に再開します。人の確認を待って `awaiting_human` になっている run も未完了に含みます。内部では `orchestrating-runs` スキルの手順に従い、
 以下のフェーズを順に進めます(各フェーズは Raguel MCP のゲートを通過して初めて次に進みます)。
 
@@ -262,7 +262,7 @@ codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操�
 2. 対象プロジェクトのルートで `/codiel:init` を実行します。対話に答えると、
    `CLAUDE.md` / `.codiel/config.json` / `.gitignore` の Codiel 用の行 /
    `.codiel/` 配下のディレクトリが用意されます。
-3. `/codiel:run [<Issue番号> | <intentパス>]` で run を開始します。未初期化のまま `/codiel:run` を実行した場合は
+3. `/codiel:run [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]` で run を開始します。未初期化のまま `/codiel:run` を実行した場合は
    `/codiel:init` の実行を案内して終了します(フェイルクローズド)。
 
 ## 推奨 MCP サーバー(任意)
@@ -308,6 +308,7 @@ Raguel の判定は、決定論のルール層に、Jev(TypeSafe AI)による判
 - **鍵があると、検査する成果物(差分・ファイルの本文)が、秘密情報の伏せ字を当てた後の形で TypeSafe AI へ送られます。** 鍵を設定するかどうかは、その内容を送ってよいかを踏まえて決めてください。
 - 秘密情報の混入は、`common/secrets` が stop を出した時点で Jev を呼びません(`code/protected-paths` と `casefile/tampered` も stop のときだけ呼びません。`code/protected-paths` は既定が ASK なので、設定で stop を選んだときだけです)。既知の形のトークン・鍵は stop、形だけの推測(高エントロピー・`password=` の代入・URL 内の認証情報)は ask です。ダミーや見本の値は所見にしません。ask のときは Jev を呼びますが、送る本文は秘密情報らしい語を伏せてから送ります。ただし、ルールが見逃した秘密情報は外へ出得ます。
 - Jev が動かせる向きは限られます。破壊操作の stop を ask に下げる向きと、語彙系の info を ask に上げる向きなどの補正と、内容の問いが閾値の外のときの ask です。Jev 単独で STOP も PROCEED も出しません。
+- Jev に確認を裁定させる `ask_jev` ツールは、答えの自信度が `raguel.autoAsk.minConfidence`(既定 0.8。0.5 より大きく 1 以下)を下回ると人に回します。同じ値なら Jev の答えを採ります。
 - 判定の閾値は `contextJudge.thresholds` の `lower`(既定 0.5。確率がこれ以下なら stop を ask に下げ、「満たす」型の問いを ask にする)と `raise`(既定 0.7。これ以上なら info を ask に上げ、「持ち込む」型の問いを ask にする)です。
 - 鍵があっても、Jev が失敗した(時間切れ・応答の形の不正)・入力が大きすぎるときは、失敗した問い合わせの結果だけを使わず、`contextJudge/unavailable`(info)に原因を残します。再試行はしません。判定が ASK や degraded になることはありません。
 

@@ -1,6 +1,6 @@
 ---
 name: capturing-intent
-description: Codiel の intent フェーズで、オーケストレーター本体が Issue 番号・intent 文書のパス・省略のいずれかを起点に ASIS と TOBE を聞き取り、承認後に intent 文書を確定して run を作成するときに使う。orchestrating-runs が名指しで起動する。
+description: Codiel の intent フェーズで、オーケストレーター本体が Issue 番号・Issue の URL・intent 文書のパス・自由記述・省略のいずれかを起点に ASIS と TOBE を聞き取り、承認後に intent 文書を確定して run を作成するときに使う。orchestrating-runs が名指しで起動する。
 ---
 
 # intent フェーズの聞き取りと確定
@@ -38,7 +38,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 ## 2. 入口の分岐
 
 - `references/workflow-intents.md` の「入口の判定」がセクションを指したときは、次の項目の代わりに、そのセクションに従う。その次の、既存 intent との重なりの確認は、「聞き取りから始める」の項目1の後にだけ行い、ほかのセクションでは行わない。
-- 引数が Issue 番号または intent パス(`intent: v1` を含む)のときは `references/entry-branches.md` を読んで従い、省略時は「何を達成したいか」から聞く。
+- 引数が Issue 番号または intent パス(`intent: v1` を含む)のときは `references/entry-branches.md` を読んで従い、省略時は「何を達成したいか」から聞く。自由記述のときは、その文(出所は「`/codiel:run` の引数」)を原文の最初の記録として、不足観点だけを聞く。URL は、`orchestrating-runs` §1 で Issue 番号に直っている。
 - §0 の `check-intent-env` 出力の `existingIntents` のタイトル一覧と今回の TOBE を照らし、意味が重なる既存 intent があれば既存更新か新規作成かをユーザーに確認する。既存更新が選ばれ、その intent が frontmatter に `parent` を持つか、その intent の最新の try の `mode` が `workflow` か、引数に `--workflow` があるときは、聞き取りを進めず、聞き取った原文を応答の本文に示して、その intent の文書を直してから `/codiel:run <その intent のパス>` で始めるよう案内して終える。Workflow モードで進めるときは `--workflow` を付けるよう添える。
 
 ## 3. 聞き取りと現状調査

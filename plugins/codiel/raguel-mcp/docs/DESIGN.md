@@ -73,7 +73,7 @@ codiel-state pass-gate ── 索引・verdict.json・裁定の記録・HEAD を
 
 ## 4. MCP ツール
 
-ツールは 8 本である。
+ツールは 9 本である。
 
 | ツール | 入力(主要フィールド) | 用途 |
 | --- | --- | --- |
@@ -82,6 +82,7 @@ codiel-state pass-gate ── 索引・verdict.json・裁定の記録・HEAD を
 | `evaluate_design` | `runId`, `phase`, `objective`, `paths`(1〜50 件) | 設計文書のファイルの検査 |
 | `evaluate_code` | `runId`, `phase`, `objective`, `baseRef`, `paths?`, `testResults?` | HEAD までの git 差分の検査 |
 | `record_outcome` | `evaluationId`, `outcome`, `ruling?`, `notes?` | 判定の結末と人の裁定の記録 |
+| `ask_jev` | `runId`, `kind`, `evaluationId?`, `facts?`, `candidates?` | 確認を Jev に裁定させる(1.3 の設計書 4.3)。問いと選択肢の並びはコードが組み立て、Jev の選択肢と自信度か、人に回す理由(`no-key`・`jev-error`・`low-confidence`・`human-rule`・`degraded`・`over-limit`・`truncated`)を返す。結果は `confirmations.jsonl` に追記する。自信度が `autoAsk.minConfidence`(既定 0.8、0.5 より大きい値に限る)を下回れば人に回す。既知の限界: 問いに混ざった指示への対策は指示文の固定の一文だけで隔離は無く、自信度は Jev の自己申告で、`facts` の出典は検証しない |
 | `list_rules` | `kind?` | 有効なルール・設定できるパラメータ・プロバイダーの解決結果・設定の出所 |
 | `list_precedents` | `outcome?`, `phase?`, `includeRetired?` | 判例の一覧(保守用) |
 | `retire_precedent` | `id`, `reason` | 判例の退役(保守用) |
