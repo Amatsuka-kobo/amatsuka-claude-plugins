@@ -43,7 +43,7 @@ Codiel は `docs/intents/design/` にも持続層を持ちます。run で決ま
 
 `basicDesignDir` の下に成果物が既にあるプロジェクトでは、置き場がその側に切り替わります。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルが 1 つでもあれば、intent-sync は種別ごとの成果物を編集して更新し、成果物が無い種別は `basicDesignDir` の側に、同じ種別の形式で新しく作ります。その場合、`docs/intents/design/` には書きません。基本設計の成果物を別の場所に置いているときは、`basicDesignDir` に repoRoot からの相対パスを書いてください。
 
-GitHub と連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます。ラベルは `/codiel:init`、intent の確定時、pr フェーズの push の前のどこかで、承認を得て作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成と GitHub MCP での PR の作成は hooks が拒否します。pr フェーズでラベルが無ければ、作るか、自分で用意してから続けるか、run を中止するかを聞き、Codiel の手順にラベルの無いまま PR を作る道はありません。hooks の検査は `gh pr create` と GitHub MCP の PR 作成に当たり、`gh api` で PR を作る経路は検査しません(既知の抜け道)。後続の作業として triage で起票する Issue には付けません。
+GitHub と連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます。ラベルは `/codiel:init`、intent の確定時、pr フェーズの push の前のどこかで、承認を得て作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成と GitHub MCP での PR の作成は hooks が拒否します。pr フェーズでラベルが無ければ、作るか、自分で用意してから続けるか、run を中止するかを聞き、Codiel の手順にラベルの無いまま PR を作る道はありません。`gh api`・`curl`・hub などで PR を作る操作は、ラベルを付けられないので run の中では拒否します。後続の作業として triage で起票する Issue には付けません。
 
 run で起きた失敗は、領域ファイルの `## 失敗の記録` に残します。記録するのは、Raguel の STOP を妥当と裁定したとき、
 完了後に不具合を incident として申告したとき、review で設計時に想定していなかった漏れが見つかったときです。
@@ -302,7 +302,21 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操作を止める安全網です。意図的な回避は防ぎません。
 
 - 止めるもの: AI が Write・Edit・Bash・GitHub MCP を通常の書き方で使ったときの、保護対象(`state.json`・Raguel の設定と記録・ドメインの外のパスなど)への変更と、フェーズに合わない GitHub への投稿や push です。`rm`、`cd` の後の相対パス、引用符で囲んだ引数、symlink を通したパスも対象です。
-- 止めないもの: 引数の組み立てを意図的に変えた回避(heredoc や `eval` の中の投稿など)と、hook の matcher が対象にしないツールです。たとえば、名前に `github` を含まない MCP サーバーには guard-github-mcp が掛かりません。`gh api` で PR を直接作る操作、エイリアスや変数を通した push、環境変数と git の設定で作ったエイリアスの push も、見分けません。
+- push と PR の作成は、`git push`・`gh pr create` のほかの書き方も同じフェーズの条件で止めます。止めるのは次の書き方です。
+  - `gh api` と `curl` で GitHub の API に送る、PR の作成(`repos/<owner>/<repo>/pulls` への POST・GraphQL の `createPullRequest`)と、ブランチへの書き込み(`git/refs`・`contents/<パス>`・`merges` への書き込みと、GraphQL の `createCommitOnBranch`・`createRef`・`updateRef` など)
+  - GitHub MCP の `push_files`・`create_or_update_file`・`delete_file`
+  - git の alias(同じコマンドの `-c alias.…` と `git config alias.…`、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、`git-push` の直接の実行、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias
+  - `python3 -c`・`node -e` など、インタプリタに 1 語で渡したコードの中の `git push`・`gh pr create`
+  - hook の cwd がプロジェクトの外でも、`git -C <プロジェクト>`・`cd <プロジェクト> &&` で指したプロジェクトの run で判定します。
+- run の中で `gh api`・`curl`・hub などで作る PR は、`codiel` ラベルを付けられないので、フェーズを問わず拒みます。workflow フェーズの間は、`gh api`・`curl`・GitHub MCP によるブランチへの書き込みも拒みます。宛先のブランチを確かめられないためです。
+- 止めないもの: 引数の組み立てを意図的に変えた回避(heredoc や `eval` の中の投稿など)と、hook の matcher が対象にしないツールです。たとえば、名前に `github` を含まない MCP サーバーには guard-github-mcp が掛かりません。次の書き方も見分けません。
+  - スクリプトのファイルの中の push と PR の作成(`python3 deploy.py`・`./push.sh`)
+  - コマンド名を変数で渡した起動(`$G push`)と、環境変数(`GIT_CONFIG_*`)で作った git の alias
+  - `curl` 以外の HTTP クライアント(httpie など)と、`api.github.com` と `/api/v3`・`/api/graphql` の外の GitHub Enterprise のホスト
+  - GitHub MCP の `create_branch`・`merge_pull_request` など、上の 3 つのほかのブランチを書き換えるツール
+  - 名前を変数で組み立てた `RAGUEL_CONFIG` の代入(`export "RAGUEL_${x}=…"`)
+- 迷う書き方は push とみなします。たとえば `git commit -m "… git push …"` と `grep "git push"` は、push できないフェーズで拒まれます。メッセージは Write ツールで書いたファイルを `-F` で渡し、検索の語は分けて書いてください。
+- finalize の間に Bash で製品のファイルを書き換えてコミットすることは止めません。Edit・Write による書き込みは guard-write が確認を出しますが、Bash は書き込み先を字句で特定できず、finalize には intent の更新のコミットと E2E のレポートを消す `git rm` の正当な手順があるためです。
 - パスの解釈が割れるとき(字句で畳んだパスと、symlink を辿った実体のパス)は、どちらかで保護対象に当たれば拒否します。
 - Raguel のコードゲートはこの範囲の外です。Raguel は評価対象を自分で読みます。
 
@@ -354,7 +368,7 @@ Raguel の設定は、プロジェクトルートの `.codiel/config.json` の `
 - マージの規則: オブジェクトは再帰的に重ね、配列は置き換えます。例外は、sealed ルール(`common/secrets`・`code/protected-paths` など、設定で無効にできないルール)の一覧を表す配列で、既定値との和集合になります(`code/protected-paths.globs`、`common/secrets.allowPatterns` など)。緩める方向の配列を、和集合のせいで置き換えられない事態は起きません。どの配列が和集合かは `list_rules` の `params` に出ます。
 - `testsDir` は、`RAGUEL_CONFIG` を設定したときも、プロジェクトルートの `.codiel/config.json` から読みます。不正な値(文字列でない・空・絶対パス・`..` を含む)は、Raguel も codiel も失敗にします。
 - `RAGUEL_CONFIG` は、MCP サーバーの設定の `env` だけに書くと、hook のプロセスから見えません。guard が `RAGUEL_CONFIG` のファイルを守れなくなるので、Claude Code を起動するシェルの環境変数として設定してください。
-- `.codiel/config.json` の `raguel` を書き換えるのは、run が active でないときにしてください。run が active か awaiting_human の間は、codiel の hook が `.codiel/config.json` の全体・`RAGUEL_CONFIG` のファイル・ケースファイルの置き場への書き込みを拒みます。設定を変えるときは run を止めるか、利用者が自分の手で変えます。
+- 終わっていない run(status が active・awaiting_human・awaiting_outcome・stopped)がある間は、codiel の hook が `.codiel/config.json` の全体・`RAGUEL_CONFIG` のファイル・ケースファイルの置き場への書き込みを拒みます。止めた run も対象です。止めた後に記録を書き換えると、`reopen` と `adjust-end` が数える裁定の無い ASK と STOP を偽れるためです。同じ間は、Bash で `RAGUEL_CONFIG` を代入・削除するコマンドと `env -i` も拒みます。設定を変えるときは、利用者が自分の手で変えてください。止めた run が残るプロジェクトでは、`/codiel:init` のやり直しによる `.codiel/config.json` の書き込みも拒まれます。
 
 ### Jev(TYPESAFE_API_KEY)を設定すると内容も判定する
 
