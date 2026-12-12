@@ -1,4 +1,4 @@
-// hook が、Raguel の設定と記録を守る run があるかを調べる(#435)。lib.ts は codiel-state.ts から
+// hook が、Raguel の記録を守る run があるかを調べる(#435)。lib.ts は codiel-state.ts から
 // import されるので、codiel-state.ts を実行時に読むこの関数は別のファイルに置く
 import fs from "node:fs"
 import path from "node:path"
@@ -12,26 +12,27 @@ const UNFINISHED = new Set<RunStatus>([
   "stopped"
 ])
 
-// root の .codiel/runs の直下の、終わっていない run の slug。1.2 以前の置き場の run と、
-// state を読めない run(再開できない)は数えない
+// root の .codiel/runs の直下の、終わっていない run の slug。1.2 以前の置き場の run は数えない。
+// 直下の state.json を読めない run は、終わっているかを確かめられないので数える(記録の保護の側に倒す)
 export function unfinishedRuns(root: string): string[] {
+  const runsRoot = path.join(root, ".codiel", "runs")
   let dirs: fs.Dirent[]
   try {
-    dirs = fs.readdirSync(path.join(root, ".codiel", "runs"), {
-      withFileTypes: true
-    })
+    dirs = fs.readdirSync(runsRoot, { withFileTypes: true })
   } catch {
     return []
   }
   return dirs.flatMap((d) => {
     if (!d.isDirectory()) return []
+    const direct = fs.existsSync(path.join(runsRoot, d.name, "state.json"))
     try {
       const r = readRun(root, d.name)
-      return r !== null && !r.legacy && UNFINISHED.has(r.state.status)
-        ? [d.name]
-        : []
+      if (r === null || r.legacy) return []
+      if (typeof r.state.phases !== "object" || r.state.phases === null)
+        return direct ? [d.name] : []
+      return UNFINISHED.has(r.state.status) ? [d.name] : []
     } catch {
-      return []
+      return direct ? [d.name] : []
     }
   })
 }

@@ -698,21 +698,24 @@ var UNFINISHED = /* @__PURE__ */ new Set([
   "stopped"
 ]);
 function unfinishedRuns(root) {
+  const runsRoot = path4.join(root, ".codiel", "runs");
   let dirs;
   try {
-    dirs = fs4.readdirSync(path4.join(root, ".codiel", "runs"), {
-      withFileTypes: true
-    });
+    dirs = fs4.readdirSync(runsRoot, { withFileTypes: true });
   } catch {
     return [];
   }
   return dirs.flatMap((d) => {
     if (!d.isDirectory()) return [];
+    const direct = fs4.existsSync(path4.join(runsRoot, d.name, "state.json"));
     try {
       const r = readRun(root, d.name);
-      return r !== null && !r.legacy && UNFINISHED.has(r.state.status) ? [d.name] : [];
+      if (r === null || r.legacy) return [];
+      if (typeof r.state.phases !== "object" || r.state.phases === null)
+        return direct ? [d.name] : [];
+      return UNFINISHED.has(r.state.status) ? [d.name] : [];
     } catch {
-      return [];
+      return direct ? [d.name] : [];
     }
   });
 }

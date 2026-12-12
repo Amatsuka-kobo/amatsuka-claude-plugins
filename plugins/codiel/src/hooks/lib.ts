@@ -103,6 +103,10 @@ export function ghPostPhaseProblem(
     : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})`
 }
 
+// push と見誤った拒否の書き換え方。hook は迷う書き方を push とみなすので、拒否の理由文に添える
+const PUSH_FALSE_POSITIVE_HINT =
+  'push のつもりが無いのに拒まれたとき(コミットメッセージや検索の語に git と push が並ぶとき)は、メッセージを Write ツールでファイルに書いて -F で渡すか、検索の語を分けて(`grep "git[ ]push"` など)書き直してください'
+
 // push と、ブランチへの書き込み(gh api・GitHub MCP)をフェーズで判定する。workflow フェーズの決まった形の
 // push は guard-bash だけが読むので、ここでは扱わない
 export function pushPhaseProblem(
@@ -110,12 +114,12 @@ export function pushPhaseProblem(
 ): string | null {
   // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させない(1.3 設計書 3.2)
   if (state.adjust)
-    return "adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください"
+    return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください。${PUSH_FALSE_POSITIVE_HINT}`
   const phase = state.phase
   return ["pr", "fix-loop", "triage", "finalize"].includes(phase as string) &&
     state.phases["test-loop"]?.status === "passed"
     ? null
-    : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})`
+    : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})。${PUSH_FALSE_POSITIVE_HINT}`
 }
 
 // base と p を結合したパスを、OS が開くときと同じ順で実体へ辿る。`..` を字句で先に畳まず、

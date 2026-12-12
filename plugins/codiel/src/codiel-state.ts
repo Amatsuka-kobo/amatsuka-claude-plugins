@@ -1976,7 +1976,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         `slug ${slug} の run は既にあります。止まった run は codiel-state reopen --slug ${slug} で再開し、新しく始めるなら別の slug を選んでください`
       )
     // hooks は active run を 1 つだけ選ぶので、別の slug に未完了の run が残ると、その run のガードが外れる。
-    // awaiting_outcome は終端に含まれ、hook のガードも掛からないので数えない
+    // awaiting_outcome は数えない。hook のフェーズのガードは掛からず、掛かるのは Raguel の記録の保護
+    // (stopped と同じく、終わっていない run がある間の保護)だけで、別の run の進行を妨げないため
     const others = allRuns(root).filter(
       (r) =>
         !r.legacy &&
