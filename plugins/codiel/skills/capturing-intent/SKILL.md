@@ -33,7 +33,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
    - `codiel/<slug>` ブランチがあるとき: `git switch codiel/<slug>` で切り替える(`git pull` はしない)。
    - それ以外(または slug 未定): `git switch <ベースブランチ> && git pull --ff-only` で最新化する(`pull --ff-only` が失敗したら人に確認してから続ける)。
    - 作業ツリーが dirty で `git switch` が失敗したときは、`-f` や自動 stash を使わず出力を示し、コミットか退避の後に `/codiel:run` をやり直すよう案内して終了する。
-4. 入口が intent パスのときは、手順2の前に `references/carry-over-intent.md` を読んで従う。
+4. 入口が intent パスのときは、手順2の前に `references/carry-over-intent.md` を読んで従う。`references/workflow-intents.md` の「入口の判定」がセクションを指したときは、読まない。
 
 ## 2. 入口の分岐
 
@@ -94,7 +94,9 @@ github モードで入力に Issue があるときと local モードでは、Is
 4. (1) を行う。控えた起票番号を frontmatter `issue` に入れる。
 5. (5) と (6) の「続行する」を行う。
 
-承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug> --kind confirm` と `resume` を使う)。
+`reopen` の後に (1) の Write が失敗したときは、人に聞かず、`references/commit-failure.md` の手順1と同じに `codiel-state stop --slug <slug> --reason commit-failed` で止める。失敗の出力と、同じ intent のパスで `/codiel:run` を再実行できることを伝えて終える。
+
+承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要。止まった run の再開では、上の順の (2)〜(3) まで)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug> --kind confirm` と `resume` を使う)。
 
 (1) 開始時のブランチの作業ツリーに intent 文書を Write で書く(frontmatter `run` に slug を入れ、再開する run の intent は同じパスに書く。Write 失敗時は全文をセッション内に示して保存先を確認する)。
 

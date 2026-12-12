@@ -25,7 +25,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 | `--workflow` があり、引数が intent パス | 「親 intent のパスから始める」に従う |
 | `--workflow` があり、引数が Issue 番号 | 「親 Issue の番号から始める」に従う |
 
-「再開」の行と、`--workflow` がある3行(サブが1件も無い止まった run の行を含む)に当たったときは、`SKILL.md` の手順0の残りと手順1を行ってから、その行のセクションに従う。入口を途中で親 intent のパスに替えたときは、手順1をそのパスで行い直す。`SKILL.md` の手順2の `references/entry-branches.md` には、各セクションが指すときだけ従う。
+「再開」の行と、`--workflow` がある3行(サブが1件も無い止まった run の行を含む)に当たったときは、`SKILL.md` の手順0の残りと手順1を行ってから、その行のセクションに従う。手順1の4の `references/carry-over-intent.md` は読まない。止まった run の再開は、「再開」と「続行の後」の項目4が `resume.md` に従って行う。入口を途中で親 intent のパスに替えたときは、手順1をそのパスで行い直す。`SKILL.md` の手順2の `references/entry-branches.md` には、各セクションが指すときだけ従う。
 
 ## 共通の決まり
 

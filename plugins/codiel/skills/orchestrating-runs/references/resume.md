@@ -33,7 +33,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 
 ## 止まった run の再開
 
-入口の intent パスの run が `stopped`・`awaiting_outcome`・`completed`・`rejected` のとき、または古い置き場の run のときに、`capturing-intent` の `references/carry-over-intent.md` から入る。本文 §2.4 の「要望を含める」からも入る。このセクションが再開の入口であり、`reopen` を呼ぶのは手順8だけである。
+入口の intent パスの run が `stopped`・`awaiting_outcome`・`completed`・`rejected` のとき、または古い置き場の run のときに、`capturing-intent` の `references/carry-over-intent.md` から入る。本文 §2.4 の「要望を含める」からも、`mode` が `standard` の run について入る。このセクションが再開の入口であり、`reopen` を呼ぶのは手順8だけである。
 
 | run の状態 | 動き |
 | --- | --- |
@@ -45,7 +45,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 
 「新しい slug の intent で始める」は、続きを新しい intent で始めるかをユーザーに確認してから行う。新しい slug を決め、`docs/intents/YYYY-MM-DD-<新しい slug>.md` に同じ内容の intent を書き、frontmatter の `slug` と `run` を新しい slug にして、新しい run として `capturing-intent` の手順2から進める。
 
-1. 戻り先のフェーズを、AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`finalize` は選べない。最初の passed でないフェーズを推奨にする。
+1. `branch` が `null` の `completed` の run は、`--to intent` しか受け付けないので、戻り先を聞かず、`intent` にして手順2へ進む。それ以外は、戻り先のフェーズを AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`finalize` は選べない。最初の passed でないフェーズを推奨にする。
 2. 戻り先が `intent` のときは、実行モードを変えるかを聞く。`capturing-intent` の `references/workflow-intents.md` の「再開」から来た run は、聞かず、モードを変えない。変えるときは `--mode <standard|workflow>` を付ける。`--mode workflow` は規模が standard のときだけ使える。規模は、`capturing-intent` の承認ゲートで選ぶ。`workflow` から `standard` に変えると、`reopen` が未マージのサブを外す。外したサブ intent の `status` は `withdrawn` にして、intent のコミットに含める。`mode` が `workflow` になるときは、本文 §1 に従って Workflow ツールを確かめる。
 3. `stopReason` が `raguel-stop` のときは、該当フェーズと `evaluationId` を示し、再開してよいかを人に聞く。承認されたら `--human-approved` を付ける。`reopen` が裁定の無い STOP か ASK を理由に失敗したときも、同じに聞いて、承認されたら付けて呼び直す。
 4. `stop-cleanup.md` の手順2・3に当たる片付けが済んでいなければ行う。未コミットの E2E レポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは、`stop` の片付けで消えている。コミットしていない変更が作業ツリーに残っていると、`reopen` は失敗する。
