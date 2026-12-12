@@ -169,19 +169,19 @@ function stoppedAdjustRuns(root) {
 // src/hooks/guard-github-mcp.ts
 var MARKER = "<!-- codiel:generated -->";
 var TARGET_TOOL_RE = /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(issue_write|create_issue|update_issue|update_issue_body|add_issue_comment|update_issue_comment|create_pull_request|update_pull_request|update_pull_request_body|create_pull_request_review|pull_request_review_write|submit_pending_pull_request_review|add_comment_to_pending_review|add_pull_request_review_comment|add_reply_to_pull_request_comment)$/;
-var BRANCH_WRITE_TOOL_RE = /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(create_pull_request|push_files|create_or_update_file|delete_file)$/;
+var PR_CREATE_TOOL_RE = /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__create_pull_request$/;
 try {
   const input = await readStdin();
-  if (BRANCH_WRITE_TOOL_RE.test(input.tool_name ?? "")) {
+  if (PR_CREATE_TOOL_RE.test(input.tool_name ?? "")) {
     const cwd2 = input.cwd ?? process.cwd();
     const stopped = stoppedAdjustRuns(findMainRoot(cwd2));
     if (stopped.length > 0) {
-      const raw = input.tool_input?.head ?? input.tool_input?.branch;
-      const name = typeof raw === "string" ? raw.slice(raw.lastIndexOf(":") + 1) : null;
-      if (name === null || stopped.some((r) => r.branch === name))
+      const raw = input.tool_input?.head;
+      const name = typeof raw === "string" && raw !== "" && !/[$`(~^@]/.test(raw) ? raw.slice(raw.lastIndexOf(":") + 1).toLowerCase() : null;
+      if (name === null || stopped.some((r) => r.branch.toLowerCase() === name))
         emit(
           "deny",
-          `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run(${stopped.map((r) => r.runId).join(", ")})\u306E\u30D6\u30E9\u30F3\u30C1\u3078\u306E\u66F8\u304D\u8FBC\u307F\u3068 PR \u306E\u4F5C\u6210\u306F\u3001codiel-state reopen --slug <slug> --to adjust \u3067 adjust \u306B\u623B\u3063\u3066\u304B\u3089\u884C\u3063\u3066\u304F\u3060\u3055\u3044`
+          `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run(${stopped.map((r) => r.runId).join(", ")})\u306E\u30D6\u30E9\u30F3\u30C1\u306E PR \u306E\u4F5C\u6210\u306F\u62D2\u307F\u307E\u3059\u3002codiel-state reopen --slug <slug> --to adjust \u3067 adjust \u306B\u623B\u308B\u304B\u3001adjust \u4EE5\u5916\u3078\u623B\u3059 codiel-state reopen --slug <slug> --to <\u30D5\u30A7\u30FC\u30BA>(adjustBaseHead \u304C\u6D88\u3048\u308B)\u3067\u518D\u958B\u3057\u3066\u304B\u3089\u884C\u3063\u3066\u304F\u3060\u3055\u3044`
         );
     }
   }

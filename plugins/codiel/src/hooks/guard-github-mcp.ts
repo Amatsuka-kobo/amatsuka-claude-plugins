@@ -22,25 +22,28 @@ const MARKER = "<!-- codiel:generated -->"
 const TARGET_TOOL_RE =
   /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(issue_write|create_issue|update_issue|update_issue_body|add_issue_comment|update_issue_comment|create_pull_request|update_pull_request|update_pull_request_body|create_pull_request_review|pull_request_review_write|submit_pending_pull_request_review|add_comment_to_pending_review|add_pull_request_review_comment|add_reply_to_pull_request_comment)$/
 
-// ブランチへコミットを出す・PR を作る GitHub MCP のツール。adjust の途中で止めた run のブランチを照らす
-const BRANCH_WRITE_TOOL_RE =
-  /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(create_pull_request|push_files|create_or_update_file|delete_file)$/
+// adjust の途中で止めた run のブランチを照らす PR の作成。push_files・create_or_update_file・
+// delete_file は hooks.json の matcher に入っていないので、ここでは扱わない(#435)
+const PR_CREATE_TOOL_RE =
+  /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__create_pull_request$/
 
 try {
   const input = await readStdin()
-  // adjust の途中で止めた run は、reopen --to adjust で戻るまで、そのブランチへ出させない。
-  // head か branch が分からない呼び出しも拒む
-  if (BRANCH_WRITE_TOOL_RE.test(input.tool_name ?? "")) {
+  // adjust の途中で止めた run は、reopen で戻るまで、そのブランチの PR を作らせない。
+  // head が分からない・解析できない呼び出しも拒む。ブランチ名は大文字と小文字を区別せずに照らす
+  if (PR_CREATE_TOOL_RE.test(input.tool_name ?? "")) {
     const cwd = input.cwd ?? process.cwd()
     const stopped = stoppedAdjustRuns(findMainRoot(cwd))
     if (stopped.length > 0) {
-      const raw = input.tool_input?.head ?? input.tool_input?.branch
+      const raw = input.tool_input?.head
       const name =
-        typeof raw === "string" ? raw.slice(raw.lastIndexOf(":") + 1) : null
-      if (name === null || stopped.some((r) => r.branch === name))
+        typeof raw === "string" && raw !== "" && !/[$`(~^@]/.test(raw)
+          ? raw.slice(raw.lastIndexOf(":") + 1).toLowerCase()
+          : null
+      if (name === null || stopped.some((r) => r.branch.toLowerCase() === name))
         emit(
           "deny",
-          `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})のブランチへの書き込みと PR の作成は、codiel-state reopen --slug <slug> --to adjust で adjust に戻ってから行ってください`
+          `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})のブランチの PR の作成は拒みます。codiel-state reopen --slug <slug> --to adjust で adjust に戻るか、adjust 以外へ戻す codiel-state reopen --slug <slug> --to <フェーズ>(adjustBaseHead が消える)で再開してから行ってください`
         )
     }
   }

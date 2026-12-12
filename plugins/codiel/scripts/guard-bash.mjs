@@ -437,12 +437,13 @@ var PUSH_VALUE_OPTIONS = [
   "--receive-pack",
   "--exec"
 ];
-function pushTargets(inv, cwd) {
-  let dir = cwd;
+var UNPARSABLE_WORD_RE = /[$`(~^@]/;
+function pushTargets(inv, baseDir) {
+  let dir = baseDir;
   const before = inv.tokens.slice(0, inv.subIdx);
   for (let i = 0; i < before.length; i++) {
     if (before[i] === "-C") dir = path4.resolve(dir, before[++i] ?? "");
-    else if (before[i].startsWith("--git-dir") || before[i].startsWith("--work-tree"))
+    else if (before[i].startsWith("--git-dir") || before[i].startsWith("--work-tree") || /^GIT_(DIR|WORK_TREE)=/.test(before[i]))
       return null;
   }
   const current = gitCurrentBranch(dir);
@@ -451,6 +452,7 @@ function pushTargets(inv, cwd) {
   for (let i = 0; i < args.length; i++) {
     const t = args[i];
     if (["--all", "--mirror", "--branches"].includes(t)) return null;
+    if (t === "--repo" || t.startsWith("--repo=")) return null;
     if (PUSH_VALUE_OPTIONS.includes(t)) i++;
     else if (!t.startsWith("-")) positional.push(t);
   }
@@ -458,7 +460,8 @@ function pushTargets(inv, cwd) {
   if (refspecs.length === 0) return current ? [current] : null;
   const names = [];
   for (const spec of refspecs) {
-    if (spec.includes("*")) return null;
+    if (spec.includes("*") || UNPARSABLE_WORD_RE.test(spec) || spec === ":")
+      return null;
     for (const side of spec.replace(/^\+/, "").split(":")) {
       if (side === "") continue;
       if (side === "HEAD") {
@@ -469,12 +472,24 @@ function pushTargets(inv, cwd) {
   }
   return names;
 }
+function lineBaseDir(cmd, cwd) {
+  const strict = strictCommands(cmd);
+  const start = strict ? cdPrefixLength(strict) : 0;
+  if (strict && start > 0) return strict[start - 1].words[1];
+  const hasCd = (parseCommands(cmd) ?? splitLoosely(cmd)).some(
+    (words) => words[0] === "cd"
+  );
+  return hasCd ? null : cwd;
+}
 function ghPrCreateTokens(cmd) {
   const out = [];
   for (const words of parseCommands(cmd) ?? splitLoosely(cmd)) {
     const start = words.findIndex((w) => w === "gh" || w.endsWith("/gh"));
     if (start === -1) continue;
-    const tokens = words.slice(start);
+    const tokens = expandShortFlags(
+      words.slice(start),
+      GH_POST_COMMANDS["pr create"]
+    );
     const skip = (from) => {
       let idx = from;
       while (idx < tokens.length && tokens[idx].startsWith("-"))
@@ -1483,19 +1498,22 @@ try {
   const prCreates = ghPrCreateTokens(cmd);
   if (pushes.length > 0 || prCreates.length > 0) {
     const stopped = stoppedAdjustRuns(root);
-    const branches = new Set(stopped.map((r) => r.branch));
-    const hits = (names) => names.some((n) => n === null || branches.has(n));
-    const current = gitCurrentBranch(cwd);
-    const blocked = stopped.length > 0 && (pushes.some((inv) => hits(pushTargets(inv, cwd) ?? [null])) || prCreates.some((tokens) => {
+    const branches = new Set(stopped.map((r) => r.branch.toLowerCase()));
+    const hits = (names) => names.some((n) => n === null || branches.has(n.toLowerCase()));
+    const baseDir = lineBaseDir(cmd, cwd);
+    const current = baseDir ? gitCurrentBranch(baseDir) : null;
+    const blocked = stopped.length > 0 && (pushes.some(
+      (inv) => hits(baseDir === null ? [null] : pushTargets(inv, baseDir) ?? [null])
+    ) || prCreates.some((tokens) => {
       const heads = flagValues(tokens, ["--head", "-H"]).map(
-        (h) => h.slice(h.lastIndexOf(":") + 1)
+        (h) => h === "" || h.startsWith("-") || UNPARSABLE_WORD_RE.test(h) ? null : h.slice(h.lastIndexOf(":") + 1)
       );
       return hits(heads.length > 0 ? heads : [current]);
     }));
     if (blocked)
       emit(
         "deny",
-        `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run(${stopped.map((r) => r.runId).join(", ")})\u306E\u30D6\u30E9\u30F3\u30C1\u3078\u306E push \u3068 PR \u306E\u4F5C\u6210\u306F\u3001codiel-state reopen --slug <slug> --to adjust \u3067 adjust \u306B\u623B\u3063\u3066\u304B\u3089\u884C\u3063\u3066\u304F\u3060\u3055\u3044\u3002\u5B9B\u5148\u3092\u89E3\u6790\u3067\u304D\u306A\u3044 push \u3082\u62D2\u307F\u307E\u3059`
+        `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run(${stopped.map((r) => r.runId).join(", ")})\u306E\u30D6\u30E9\u30F3\u30C1\u3078\u306E push \u3068 PR \u306E\u4F5C\u6210\u306F\u62D2\u307F\u307E\u3059\u3002codiel-state reopen --slug <slug> --to adjust \u3067 adjust \u306B\u623B\u308B\u304B\u3001adjust \u4EE5\u5916\u3078\u623B\u3059 codiel-state reopen --slug <slug> --to <\u30D5\u30A7\u30FC\u30BA>(adjustBaseHead \u304C\u6D88\u3048\u308B)\u3067\u518D\u958B\u3057\u3066\u304B\u3089\u884C\u3063\u3066\u304F\u3060\u3055\u3044\u3002\u5B9B\u5148\u3092\u89E3\u6790\u3067\u304D\u306A\u3044 push \u3082\u62D2\u307F\u307E\u3059`
       );
   }
   pass();
