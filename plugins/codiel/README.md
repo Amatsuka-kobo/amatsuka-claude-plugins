@@ -314,7 +314,7 @@ codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操�
   - コマンド名を変数で渡した起動(`$G push`)と、環境変数(`GIT_CONFIG_*`)で作った git の alias
   - `curl` 以外の HTTP クライアント(httpie など)と、`api.github.com` と `/api/v3`・`/api/graphql` の外の GitHub Enterprise のホスト
   - GitHub MCP の `create_branch`・`merge_pull_request` など、上の 3 つのほかのブランチを書き換えるツール
-  - 名前を変数で組み立てた `RAGUEL_CONFIG` の代入(`export "RAGUEL_${x}=…"`)
+  - 名前を変数で組み立てた `RAGUEL_CONFIG` の代入(`export "RAGUEL_${x}=…"`)と、スクリプトのファイルやインタプリタのコード(`python3 -c` の `os.environ`)の中の代入
 - 迷う書き方は push とみなします。たとえば `git commit -m "… git push …"` と `grep "git push"` は、push できないフェーズで拒まれます。メッセージは Write ツールで書いたファイルを `-F` で渡し、検索の語は分けて書いてください。
 - finalize の間に Bash で製品のファイルを書き換えてコミットすることは止めません。Edit・Write による書き込みは guard-write が確認を出しますが、Bash は書き込み先を字句で特定できず、finalize には intent の更新のコミットと E2E のレポートを消す `git rm` の正当な手順があるためです。
 - パスの解釈が割れるとき(字句で畳んだパスと、symlink を辿った実体のパス)は、どちらかで保護対象に当たれば拒否します。
