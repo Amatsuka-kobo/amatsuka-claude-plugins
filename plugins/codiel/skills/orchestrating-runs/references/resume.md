@@ -1,11 +1,11 @@
 # 再開手順
 
-run を再開するときに読む。
+run を再開するときに読む。`active`・`awaiting_human` の run はこの文書の手順1〜9で、`stopped` などの止まった run は最後の「止まった run の再開」で再開する。
 
 1. run を特定して `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` で state を読む。
    - intent パスだけが分かっているときは frontmatter `run`、無ければ `state.intent` が一致する run を使う(`state.intent` だけで当たった run は再開前に slug・intent パス・現在フェーズをユーザーに確認する)。
-   - `phases` に `test-code` が無い古い state は続行せず、`references/stop-cleanup.md` で `waits` を消してから `stop --slug <slug> --reason migrate` で止めてユーザーに理由を示し、intent を `abandoned` にせず同じ intent パスから新しい try を始める(本文 §1)。
-   - `state.status` が `awaiting_outcome` なら再開せず終える(outcome 同期に任せる)。
+   - `phases` に `test-code` が無い古い state は続行せず、`references/stop-cleanup.md` で `waits` を消してから `stop --slug <slug> --reason migrate` で止めてユーザーに理由を示し、intent を `abandoned` にせず、新しい slug の intent として始め直す(intent のファイル名と frontmatter の `run` を新しい slug に付け直す。本文 §1)。
+   - `state.status` が `awaiting_outcome` なら、この手順では再開せず、「止まった run の再開」に進む。
    - `state.status` が `awaiting_human` で `awaiting_human` のフェーズが1つも無いときは、`resume --slug <slug>` で戻して修正ループを続ける。ラウンドは各フェーズの数え方(implement・test-code は要素の `attempts`、test-loop・fix-loop は `record-attempt` の回数)で記録済みの回数から続けて数え、手順6の出し直しはラウンドに数えない。
 2. 本文 §2「手順ファイルと読む時点」の時点3の範囲の手順ファイルを Read する。
 3. 作業ブランチを合わせる。
@@ -30,3 +30,29 @@ run を再開するときに読む。
    - 環境の失敗の実行し直し済み判定: `running`・`reviewing` 要素の `steps/*/report.md`、implement の `steps/merge-test-<g>/report.md`・`steps/merge-fix-<g>/report.md`、test-loop の `steps/test-loop-project/report.md` と最新 `test-run-<n>.md`、fix-loop の最新 `test-run-<n+1>.md` に `## 実行し直し` があれば再実行しない。
    - intent-sync: `steps/intent-sync/report.md` が無ければ `syncing-intents` の手順1から始める(intent の `## 変更履歴` に未コミット行があれば手順2〜5は飛ばす)。`report.md` に `設計資料:` 行があれば更新完了とする。`設計資料:` 行が無く `domains` が空なら `syncing-intents` の手順7から、空でなければ `persistent-layer.md` の「再開」で未完了領域を取り込んでから手順7へ進む。
    - discuss は `facilitating-design-discussions` の「中断再開」に従い、design で `design.md` が既にあればウォークスルーの再提示から再開する。
+
+## 止まった run の再開
+
+`stopped` の run と、`awaiting_outcome` の run と、`branch` が `null` で `completed` の run(文書だけ残して終えた run)は、`codiel-state reopen` で同じ state のまま、戻り先のフェーズから再開する。ほかの `completed` と `rejected` の run は再開できないので、新しい slug の intent で始めると伝えて終える。
+
+| `state.status` | 再開の仕方 |
+| --- | --- |
+| `stopped` | `--to` を省くと、最初の passed でないフェーズへ戻る。最初の passed でないフェーズが adjust か finalize のときは、人に戻り先を聞いて `--to` に渡す |
+| `awaiting_outcome` | `gh pr view` で PR が OPEN かを確かめる(local モードに PR は無い)。OPEN なら `--to adjust` で再開する。OPEN でなければ、結末の同期が済むのを待つよう伝えて終える |
+| `completed`(`branch` が `null`) | `--to intent` で再開する。`codiel/<slug>` のブランチが既にあれば失敗するので、ブランチを消すか別の slug にする |
+
+1. 戻り先のフェーズを、AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`finalize` は選べない。最初の passed でないフェーズを推奨にする。
+2. `--to intent` で戻すときは、規模と実行モードを変えるかを聞く。変えるときは `--scale <standard|light>`・`--mode <standard|workflow>` を付ける。`--mode workflow` は規模が standard のときだけ使える。`workflow` から `standard` に変えると、未マージのサブがすべて外れる。`mode` が `workflow` になるときは、本文 §1 に従って Workflow ツールを確かめる。
+3. `stopReason` が `raguel-stop` のとき、`reopen` が裁定の無い STOP か ASK を理由に失敗したときは、該当フェーズと `evaluationId` を示し、再開してよいかを人に聞く。承認されたら `--human-approved` を付ける。
+4. `stop-cleanup.md` の手順2・3に当たる片付けが済んでいなければ行う。未コミットの E2E レポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは、`stop` の片付けで消えている。コミットしていない変更が作業ツリーに残っていると、`reopen` は失敗する。
+5. `git switch <state.branch>` で run ブランチに合わせる。
+6. intent の `status` が `abandoned` なら、`approved` に戻す。implement か workflow を始めていた run は `in-progress` に戻す。`awaiting_outcome` の run で `done` なら、`in-progress` に戻す。Workflow モードでは、親と `withdrawn` でない全サブの intent に同じ値を書く。変更があれば、`codiel(intent): <要約> (<slug>)` でコミットする。`reopen` は、その後の HEAD を連続性の起点にする。
+7. `node <plugin-root>/scripts/codiel-state.mjs reopen --slug <slug> --to <フェーズ> [--scale <standard|light>] [--mode <standard|workflow>] [--human-approved]` を実行する。失敗したときは、標準エラー出力の理由に従って直し、同じ引数で1回だけ呼び直す。
+8. 戻り先を始める。
+   - `intent`: `capturing-intent` に戻る。承認済みの本文を書き直して、intent のゲートを通し直す。
+   - それ以外: 戻り先で `start-phase` を呼び、本文 §2 の手順ファイルに従って進める。
+9. `mode` が `workflow` の run を `workflow` 以前へ戻したときは、`start-phase workflow` の後に、`phase-workflow.md` の「サイクル」の手順1が、未マージのサブを親ブランチの HEAD から作り直す。具体的には、「ブランチの作り直し」の手順で新しいブランチと worktree を作り、`sub-update --worktree --branch --base` で付け直してから、`sub-reset --from design` で作り直す。マージ済みのサブは、そのまま残る。
+
+戻した後の最初の test-code では、ブランチに残った実装でテストが通ることがある。`state.implementedBeforeRewind` が true の run では、本文 §3 の契約の前提に、戻す前の実装が残っていることを書く。
+
+戻した run の `reports/` のファイル(`review-<m>.md`・`test-run-<n>.md` など)は、番号を続きから数え、前のファイルを上書きしない。`steps/` と `waits/` は、戻したフェーズの分が `rewinds/<m>/` へ移り、番号が 1 から始まる。

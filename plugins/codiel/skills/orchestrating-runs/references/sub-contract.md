@@ -11,11 +11,10 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 | `<wt>` | 依頼文の `worktree` |
 | `<親>` | 依頼文の「親 intent の slug」 |
 | `<サブ>` | 依頼文の「サブ intent の slug」 |
-| `<try>` | 依頼文の `try` |
 | `<親ブランチ>`・`<ブランチ>` | 依頼文の「親ブランチ」と「ブランチ」 |
 | `<ラウンド>` | 依頼文の「ラウンド」 |
 | `<state>` | `node <plugin-root>/scripts/codiel-state.mjs get --slug <親> --sub <サブ>` の出力の `state` |
-| `<報告>` | `<main>/.codiel/runs/<親>/try-<try>/subs/<サブ>/reports` |
+| `<報告>` | `<main>/.codiel/runs/<親>/subs/<サブ>/reports` |
 | `<手順>` | `<plugin-root>/skills/orchestrating-runs/references` |
 
 `codiel-state` のコマンドは `node <plugin-root>/scripts/codiel-state.mjs <コマンド> --slug <親> --sub <サブ>` の形で呼ぶ。
@@ -29,12 +28,12 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 | 記述 | 読み替え |
 | --- | --- |
 | `--slug <slug>` | `--slug <親> --sub <サブ>` |
-| `.codiel/runs/<slug>/try-<n>/reports/` | `<報告>/` |
+| `.codiel/runs/<slug>/reports/` | `<報告>/` |
 | `<runsDir>/<slug>/` | `<wt>/<runsDir>/<親>/<サブ>/`。親の `discussion.md` だけは `<wt>/<runsDir>/<親>/discussion.md` |
 | run ブランチ・`state.branch` | `<ブランチ>` |
 | `baseBranch` | `<親ブランチ>` |
 | プロジェクトのルート・メインの作業ツリー・repoRoot | `<wt>` |
-| コミットの件名の末尾の `(<slug> try-<n>)` | `(<親> try-<try> <サブ>)` |
+| コミットの件名の末尾の `(<slug>)` | `(<親> <サブ>)` |
 | オーケストレーター・本体・作業者・委譲先 | 自分 |
 | 本文の §0 が解く値(`testsDir`・`runsDir`・実行モード・ARCHITECTURE・ドメインマップ) | 「前提の値」 |
 | 本文の §2.1 のコミットの決まり | 文書のフェーズでは、ゲートを通した直後に、評価した文書だけをコミットする。test-spec と dev-plan は、両方のゲートを通した後にコミットする。コードのフェーズでは、単位ごとにコミットする |
@@ -61,7 +60,7 @@ Workflow が起動したサブの担当・観点のレビュアー・修正の�
 
 ### 単位の記録
 
-- 単位の報告は、ファイルに書かず、`step-update … --status reviewing --summary <要約>` で渡す。要約には、手順ファイルが報告に求める項目のうち、実行したテストと結果、Red の確認の結果、引き継いだ実装で通るケースの ID、未実行のテスト、環境の失敗の有無、整理のコミットを書く。
+- 単位の報告は、ファイルに書かず、`step-update … --status reviewing --summary <要約>` で渡す。要約には、手順ファイルが報告に求める項目のうち、実行したテストと結果、Red の確認の結果、残った実装で通るケースの ID、未実行のテスト、環境の失敗の有無、整理のコミットを書く。
 - 修正のラウンドの後の要約にも、直した箇所だけでなく、その単位のすべてのケースの今の結果を書く。
 - タスクレビューの結果は、ファイルに書かず、`step-update … --status merged --review-summary <要約>` で渡す。要約には、確かめた観点と、所見の有無を書く。test-loop の単位は、`--review-summary` を付けない。
 - タスクレビューで所見が出て修正のラウンドに入るときは、`step-update … --status running --review-summary <直す所見>` で渡す。test-loop の単位は付けない。

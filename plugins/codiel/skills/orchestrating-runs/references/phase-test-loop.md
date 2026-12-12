@@ -2,7 +2,7 @@
 
 `start-phase test-loop` の直後に読む。回帰の実行と判定は `running-regression-tests`、修正は `fixing-failures`、worktree と単位の並べ方は `references/delegation-env.md` に従う。test-loop はテストを新規に書く手順を持たず、記録された全テストが `green` になるまで回帰と修正を繰り返す。
 
-1. `running-regression-tests` に従い、`<testsDir>/**/spec.md` の `tests` 全件とプロジェクトの test コマンドを実行して `.codiel/runs/<slug>/try-<n>/reports/test-run-<n>.md` を書く(`e2e/` の出力先は `references/e2e.md` に従う)。
+1. `running-regression-tests` に従い、`<testsDir>/**/spec.md` の `tests` 全件とプロジェクトの test コマンドを実行して `.codiel/runs/<slug>/reports/test-run-<n>.md` を書く(`e2e/` の出力先は `references/e2e.md` に従う)。フェーズを戻した後は、`reports/` に既にある `test-run-<n>.md` の最大の番号の続きから数える。
 2. NG は仕様のディレクトリごとにまとめ、`step-add --slug <slug> --kind test-loop --id <ID> [--domain <名前>]` で `testLoop.units` に登録して worktree(`test-loop-<k>`)で修正の単位を進める(ID が `units/<パス>` で1つのドメインの glob に収まるときだけ `--domain` を付け、E2E や複数ドメインにまたがるものは付けない)。
    - worktree 作成後に `step-update --slug <slug> --kind test-loop --id <ID> --status running --worktree <repoRoot 相対のパス> --branch <ブランチ名> --base <worktree を作った HEAD>` を1回呼び、契約に失敗した仕様のディレクトリの最新レポートの絶対パス(`references/e2e.md`)を渡す。
    - 完了後に `steps/test-loop-<k>/report.md` を書いて `--status reviewing --report <report.md のパス>` にし、run ブランチへマージして `--status merged --head <worktree ブランチの HEAD>` で記録する(衝突時は `git merge --abort` → `--status failed` とし、他のマージ後に worktree を削除して `--status pending` に戻し新しい HEAD でやり直す)。前の巡で `merged` の要素も次の巡で再登録でき(`k` と `steps/test-loop-<k>/` は維持)、同じディレクトリを上書きする。
