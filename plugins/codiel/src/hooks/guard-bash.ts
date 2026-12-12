@@ -1103,7 +1103,7 @@ function isRegularFile(p: string): boolean {
 // Raguel の設定と記録へのシェル経由の書き込み(Raguel 設計書 §6.13.4、所見 G8・R12)
 //
 // 守るのは `.codiel/config.json` と、RAGUEL_CONFIG が指すファイルと、casesDir の配下である。
-// run が active か awaiting_human の間は、これらを書き換えるコマンドを止める。人の裁定を待つ間に設定を緩めたり
+// 終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間は、これらを書き換えるコマンドを止める。人の裁定を待つ間に設定を緩めたり
 // 評価の記録を書き換えたりして、ゲートを偽装するのを防ぐためである。
 // 判定は state.json と同じく parseCommands の語の列に当てる(閉じていないクォートでは
 // splitLoosely)。見るのはリダイレクト・tee・sed -i・cp・mv・rm・dd・install である。
@@ -1568,12 +1568,15 @@ const GRAPHQL_PUSH_RE =
   /\b(createCommitOnBranch|createRef|updateRef|updateRefs|deleteRef|mergeBranch)\b/
 const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
 
-// メソッドと、エンドポイントの語と、送る中身から、書き込みの種類を決める
+// メソッドと、エンドポイントの語と、送る中身から、書き込みの種類を決める。
+// 書き込みのメソッドで、中身を読めない(標準入力・読めないファイル)ときは、PR の作成と push の両方とみなす
 function classifyApi(
   method: string,
   words: string[],
-  payload: string
+  { text: payload, unreadable }: Payload
 ): RemoteWrites {
+  if (unreadable && WRITE_METHODS.includes(method))
+    return { push: true, pr: true }
   const graphql = words.some((w) => API_GRAPHQL_RE.test(w.split("?")[0]))
   return {
     pr:
@@ -1586,19 +1589,35 @@ function classifyApi(
   }
 }
 
-// `@<パス>` で渡したファイルの中身。読めなければ、mutation を含むとみなす
-function payloadOf(values: string[], cwd: string): string {
-  return values
-    .map((v) => {
+interface Payload {
+  text: string
+  // 標準入力(`-`)か、読めないファイルから送る
+  unreadable: boolean
+}
+
+// 送る中身。`@<パス>` の値(`-F key=@<パス>`・curl の `-d @<パス>`)と files はファイルの中身を読む
+function payloadOf(values: string[], files: string[], cwd: string): Payload {
+  let unreadable = false
+  const read = (file: string): string => {
+    if (file === "-") {
+      unreadable = true
+      return ""
+    }
+    try {
+      return fs.readFileSync(path.resolve(cwd, file), "utf8")
+    } catch {
+      unreadable = true
+      return ""
+    }
+  }
+  const text = [
+    ...values.map((v) => {
       const file = v.replace(/^[^=]*=/, "")
-      if (!file.startsWith("@")) return v
-      try {
-        return fs.readFileSync(path.resolve(cwd, file.slice(1)), "utf8")
-      } catch {
-        return "createPullRequest createCommitOnBranch"
-      }
-    })
-    .join("\n")
+      return file.startsWith("@") ? read(file.slice(1)) : v
+    }),
+    ...files.map(read)
+  ].join("\n")
+  return { text, unreadable }
 }
 
 // curl と wget のメソッド。データを送るオプションがあれば POST、ファイルを送るなら PUT とする
@@ -1670,15 +1689,13 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   let gitAliases: Map<string, string> | undefined
   for (const inv of invocations) {
     const sub = inv.subcommand
-    const next = inv.tokens
-      .slice(inv.subIdx + 1)
-      .find((t) => !t.startsWith("-"))
     // push そのものは isGitPush が数える。workflow フェーズの決まった形の push を、ここで拒まないため
     if (sub === "push") continue
     if (sub === "pull-request") res.pr = true
     else if (
       GIT_PUSH_SUBCOMMANDS.includes(sub) ||
-      (sub === "subtree" && next?.startsWith("push")) ||
+      (sub === "subtree" &&
+        inv.tokens.slice(inv.subIdx + 1).some((t) => t.startsWith("push"))) ||
       /[$`]/.test(sub)
     )
       res.push = true
@@ -1717,7 +1734,7 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
         add({ push: GIT_PUSH_TEXT_RE.test(w), pr: GH_PR_TEXT_RE.test(w) })
     } else if (name === "curl" || name === "wget") {
       if (rest.some((w) => /api\.github\.com|\/api\/(v3|graphql)\b/.test(w)))
-        add(classifyApi(curlMethod(rest), rest, payloadOf(rest, cwd)))
+        add(classifyApi(curlMethod(rest), rest, payloadOf(rest, [], cwd)))
     } else {
       const ghTokens = [words[at], ...rest]
       const skip = (from: number): number => {
@@ -1730,7 +1747,11 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
       if (object === undefined) continue
       if (object === "api")
         add(
-          classifyApi(ghApiMethod(ghTokens), ghTokens, payloadOf(ghTokens, cwd))
+          classifyApi(
+            ghApiMethod(ghTokens),
+            ghTokens,
+            payloadOf(ghTokens, flagValues(ghTokens, ["--input"]), cwd)
+          )
         )
       else if (!GH_BUILTINS.has(object)) {
         // 同じコマンドで gh の alias を定義していれば、未知のコマンドを PR の作成と push の両方とみなす
@@ -1761,38 +1782,19 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   return res
 }
 
-// コマンドが RAGUEL_CONFIG を変えるか。代入(コマンドの前置き・export・declare・env の引数)、
-// unset と env -u による削除、env -i による環境の消去を見る。読むだけの `$RAGUEL_CONFIG` は通す。
-// 名前を変数や置換で組み立てた代入は見ない(既知の限界)
-const ASSIGNING_COMMANDS = new Set([
-  "export",
-  "declare",
-  "typeset",
-  "local",
-  "readonly",
-  "env",
-  "sudo",
-  "command",
-  "builtin",
-  "exec"
-])
+// コマンドが RAGUEL_CONFIG を変えるか。代入、unset と env -u による削除、env -i による環境の消去を見る。
+// 代入は語の位置を問わず、`RAGUEL_CONFIG=` で始まる語があれば当たりとする(`time`・`{`・`if` の後ろや
+// env のオプションの後ろの代入も拾うため。`grep "RAGUEL_CONFIG=" src` も拒む)。heredoc でシェルへ渡した
+// 本文の代入は、行の走査でも拾う。env -i は字句解析の語だけで見る(`grep "env -i"` を拒まないため)。
+// 読むだけの `$RAGUEL_CONFIG` は通す。名前を変数や置換で組み立てた代入は見ない(既知の限界)
 function swapsRaguelConfig(cmd: string): boolean {
-  const lists = [
-    ...(parseCommands(cmd) ?? splitLoosely(cmd)),
+  const tokens = parseCommands(cmd) ?? splitLoosely(cmd)
+  for (const words of [
+    ...tokens,
     ...gitCommandsByLines(withoutInertBodies(cmd))
-  ]
-  for (const words of lists) {
+  ])
     for (const [k, w] of words.entries()) {
-      // 前の語がどれも代入か、代入を受けるコマンドかそのオプションなら、w は代入の位置にある
-      const assignable = words
-        .slice(0, k)
-        .every(
-          (p) =>
-            /^[A-Za-z_]\w*\+?=/.test(p) ||
-            ASSIGNING_COMMANDS.has(path.basename(p)) ||
-            p.startsWith("-")
-        )
-      if (assignable && /^RAGUEL_CONFIG\+?=/.test(w)) return true
+      if (/^RAGUEL_CONFIG\+?=/.test(w)) return true
       if (/^(-u|--unset=)RAGUEL_CONFIG$/.test(w)) return true
       if (
         w === "RAGUEL_CONFIG" &&
@@ -1801,6 +1803,7 @@ function swapsRaguelConfig(cmd: string): boolean {
       )
         return true
     }
+  for (const words of tokens) {
     const envAt = words.findIndex((w) => path.basename(w) === "env")
     if (envAt === -1) continue
     for (const w of words.slice(envAt + 1)) {

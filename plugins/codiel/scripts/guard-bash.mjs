@@ -1325,23 +1325,37 @@ var API_GRAPHQL_RE = /(^|\/)graphql\/?$/;
 var GRAPHQL_PR_RE = /\bcreatePullRequest\b/;
 var GRAPHQL_PUSH_RE = /\b(createCommitOnBranch|createRef|updateRef|updateRefs|deleteRef|mergeBranch)\b/;
 var WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
-function classifyApi(method, words, payload) {
+function classifyApi(method, words, { text: payload, unreadable }) {
+  if (unreadable && WRITE_METHODS.includes(method))
+    return { push: true, pr: true };
   const graphql = words.some((w) => API_GRAPHQL_RE.test(w.split("?")[0]));
   return {
     pr: method === "POST" && words.some((w) => API_PULLS_RE.test(w)) || graphql && GRAPHQL_PR_RE.test(payload),
     push: WRITE_METHODS.includes(method) && words.some((w) => API_BRANCH_WRITE_RE.test(w)) || graphql && GRAPHQL_PUSH_RE.test(payload)
   };
 }
-function payloadOf(values, cwd) {
-  return values.map((v) => {
-    const file = v.replace(/^[^=]*=/, "");
-    if (!file.startsWith("@")) return v;
-    try {
-      return fs5.readFileSync(path5.resolve(cwd, file.slice(1)), "utf8");
-    } catch {
-      return "createPullRequest createCommitOnBranch";
+function payloadOf(values, files, cwd) {
+  let unreadable = false;
+  const read = (file) => {
+    if (file === "-") {
+      unreadable = true;
+      return "";
     }
-  }).join("\n");
+    try {
+      return fs5.readFileSync(path5.resolve(cwd, file), "utf8");
+    } catch {
+      unreadable = true;
+      return "";
+    }
+  };
+  const text = [
+    ...values.map((v) => {
+      const file = v.replace(/^[^=]*=/, "");
+      return file.startsWith("@") ? read(file.slice(1)) : v;
+    }),
+    ...files.map(read)
+  ].join("\n");
+  return { text, unreadable };
 }
 function curlMethod(words) {
   let method;
@@ -1391,10 +1405,9 @@ function remoteWrites(cmd, cwd) {
   let gitAliases;
   for (const inv of invocations) {
     const sub = inv.subcommand;
-    const next = inv.tokens.slice(inv.subIdx + 1).find((t) => !t.startsWith("-"));
     if (sub === "push") continue;
     if (sub === "pull-request") res.pr = true;
-    else if (GIT_PUSH_SUBCOMMANDS.includes(sub) || sub === "subtree" && next?.startsWith("push") || /[$`]/.test(sub))
+    else if (GIT_PUSH_SUBCOMMANDS.includes(sub) || sub === "subtree" && inv.tokens.slice(inv.subIdx + 1).some((t) => t.startsWith("push")) || /[$`]/.test(sub))
       res.push = true;
     else if (!GIT_BUILTINS.has(sub)) {
       if (definesAlias) res.push = true;
@@ -1426,7 +1439,7 @@ function remoteWrites(cmd, cwd) {
         add({ push: GIT_PUSH_TEXT_RE.test(w), pr: GH_PR_TEXT_RE.test(w) });
     } else if (name === "curl" || name === "wget") {
       if (rest.some((w) => /api\.github\.com|\/api\/(v3|graphql)\b/.test(w)))
-        add(classifyApi(curlMethod(rest), rest, payloadOf(rest, cwd)));
+        add(classifyApi(curlMethod(rest), rest, payloadOf(rest, [], cwd)));
     } else {
       const ghTokens = [words[at], ...rest];
       const skip = (from) => {
@@ -1439,7 +1452,11 @@ function remoteWrites(cmd, cwd) {
       if (object === void 0) continue;
       if (object === "api")
         add(
-          classifyApi(ghApiMethod(ghTokens), ghTokens, payloadOf(ghTokens, cwd))
+          classifyApi(
+            ghApiMethod(ghTokens),
+            ghTokens,
+            payloadOf(ghTokens, flagValues(ghTokens, ["--input"]), cwd)
+          )
         );
       else if (!GH_BUILTINS.has(object)) {
         if (definesGhAlias) add({ push: true, pr: true });
@@ -1464,33 +1481,19 @@ function remoteWrites(cmd, cwd) {
   }
   return res;
 }
-var ASSIGNING_COMMANDS = /* @__PURE__ */ new Set([
-  "export",
-  "declare",
-  "typeset",
-  "local",
-  "readonly",
-  "env",
-  "sudo",
-  "command",
-  "builtin",
-  "exec"
-]);
 function swapsRaguelConfig(cmd) {
-  const lists = [
-    ...parseCommands(cmd) ?? splitLoosely(cmd),
+  const tokens = parseCommands(cmd) ?? splitLoosely(cmd);
+  for (const words of [
+    ...tokens,
     ...gitCommandsByLines(withoutInertBodies(cmd))
-  ];
-  for (const words of lists) {
+  ])
     for (const [k, w] of words.entries()) {
-      const assignable = words.slice(0, k).every(
-        (p) => /^[A-Za-z_]\w*\+?=/.test(p) || ASSIGNING_COMMANDS.has(path5.basename(p)) || p.startsWith("-")
-      );
-      if (assignable && /^RAGUEL_CONFIG\+?=/.test(w)) return true;
+      if (/^RAGUEL_CONFIG\+?=/.test(w)) return true;
       if (/^(-u|--unset=)RAGUEL_CONFIG$/.test(w)) return true;
       if (w === "RAGUEL_CONFIG" && (["-u", "--unset"].includes(words[k - 1] ?? "") || words.slice(0, k).includes("unset")))
         return true;
     }
+  for (const words of tokens) {
     const envAt = words.findIndex((w) => path5.basename(w) === "env");
     if (envAt === -1) continue;
     for (const w of words.slice(envAt + 1)) {

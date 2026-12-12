@@ -1,5 +1,6 @@
 // guard-bash の抜け道を塞いだことを確かめる(#435)。
 // 対象は RAGUEL_CONFIG、gh api と curl、push の書き方、止めた run の記録、プロジェクトの外の cwd、読めない state である
+import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -51,7 +52,12 @@ const RAGUEL_CONFIG_SWAPS = [
   `env -u RAGUEL_CONFIG ${CLI}`,
   `env --unset=RAGUEL_CONFIG ${CLI}`,
   `env -i PATH=/usr/bin ${CLI}`,
-  `bash -c "RAGUEL_CONFIG=/tmp/empty.json ${CLI}"`
+  `bash -c "RAGUEL_CONFIG=/tmp/empty.json ${CLI}"`,
+  `env -C /tmp RAGUEL_CONFIG=/tmp/empty.json ${CLI}`,
+  `time RAGUEL_CONFIG=/tmp/empty.json ${CLI}`,
+  `{ RAGUEL_CONFIG=/tmp/empty.json ${CLI}; }`,
+  `if :; then RAGUEL_CONFIG=/tmp/empty.json ${CLI}; fi`,
+  `timeout 5 env RAGUEL_CONFIG=/tmp/empty.json ${CLI}`
 ]
 
 test("active と止めた run がある間は、RAGUEL_CONFIG を差し替えるコマンドを拒む", () => {
@@ -69,7 +75,9 @@ test("RAGUEL_CONFIG を読むだけのコマンドと、run が無いときの�
     "echo $RAGUEL_CONFIG",
     'cat "$RAGUEL_CONFIG"',
     "grep -rn RAGUEL_CONFIG README.md",
-    "env | grep RAGUEL"
+    "env | grep RAGUEL",
+    'grep -rn "env -i" src',
+    'git commit --allow-empty -m "docs: env -i を使わない"'
   ])
     expect(decision(root, command), command).toBe(undefined)
   expect(decision(newProject(), RAGUEL_CONFIG_SWAPS[0])).toBe(undefined)
@@ -117,6 +125,7 @@ test("push できないフェーズでは、gh api と curl による ref の書
 
 test("pr フェーズでは gh api と curl の ref の書き込みを通し、PR の作成はラベルを付けられないので拒む", () => {
   const root = setupRunAtPr()
+  fs.writeFileSync(path.join(root, "body.json"), "{}")
   for (const command of API_PUSHES)
     expect(decision(root, command), command).toBe(undefined)
   for (const command of API_PR_CREATES) {
@@ -166,6 +175,8 @@ const LEXICAL_PUSHES = [
   "/usr/lib/git-core/git-push origin codiel/demo",
   "git send-pack origin codiel/demo",
   "git subtree push --prefix d origin codiel/demo",
+  "git subtree -P d push origin codiel/demo",
+  "git subtree --prefix d push origin codiel/demo",
   "hub push origin codiel/demo",
   "hub pull-request -m t",
   "gh alias set pc 'pr create' && gh pc --title t --body x",
@@ -180,20 +191,26 @@ test("push できないフェーズでは、alias・変数・置換・別名の�
     expect(decision(root, command), command).toBe("deny")
 })
 
-test("前の呼び出しで定義した git と gh の alias の push と PR の作成も拒む", () => {
-  const root = setupRun()
-  git(root, "config", "alias.pp", "push")
-  git(root, "config", "alias.sh-push", "!git push")
-  expect(decision(root, "git pp origin codiel/demo")).toBe("deny")
-  expect(decision(root, "git sh-push")).toBe("deny")
-  const env = ghEnv()
-  fs.writeFileSync(
-    path.join(env.GH_CONFIG_DIR, "config.yml"),
-    "aliases:\n    pc: pr create\n    co: pr checkout\n"
-  )
-  expect(hook(root, "gh pc --title t", env)?.permissionDecision).toBe("deny")
-  expect(hook(root, "gh co 1", env)).toBe(null)
-})
+// gh の alias は gh alias list で読むので、gh が無い環境では確かめない
+const hasGh = spawnSync("gh", ["--version"]).status === 0
+
+test.skipIf(!hasGh)(
+  "前の呼び出しで定義した git と gh の alias の push と PR の作成も拒む",
+  () => {
+    const root = setupRun()
+    git(root, "config", "alias.pp", "push")
+    git(root, "config", "alias.sh-push", "!git push")
+    expect(decision(root, "git pp origin codiel/demo")).toBe("deny")
+    expect(decision(root, "git sh-push")).toBe("deny")
+    const env = ghEnv()
+    fs.writeFileSync(
+      path.join(env.GH_CONFIG_DIR, "config.yml"),
+      "aliases:\n    pc: pr create\n    co: pr checkout\n"
+    )
+    expect(hook(root, "gh pc --title t", env)?.permissionDecision).toBe("deny")
+    expect(hook(root, "gh co 1", env)).toBe(null)
+  }
+)
 
 test("push を含まない日常の git・gh・grep の操作は、push できないフェーズでも通す", () => {
   const root = setupRun()
@@ -248,4 +265,56 @@ test("state を読めない run があれば、gh api の書き込みを含む p
     expect(r?.permissionDecisionReason).toContain("broken")
   }
   expect(decision(root, "git status")).toBe(undefined)
+})
+
+// --- 本文をファイルと標準入力で渡す gh api と curl ---
+
+test("--input と @<パス> で渡した本文の mutation を読み、標準入力と読めないファイルは書き込みとみなす", () => {
+  const root = setupRun()
+  fs.writeFileSync(
+    path.join(root, "pr.json"),
+    '{"query":"mutation { createPullRequest(input: {}) { clientMutationId } }"}'
+  )
+  fs.writeFileSync(
+    path.join(root, "ref.json"),
+    '{"query":"mutation { updateRef(input: {}) { clientMutationId } }"}'
+  )
+  fs.writeFileSync(
+    path.join(root, "q.json"),
+    '{"query":"query { viewer { login } }"}'
+  )
+  for (const command of [
+    "gh api graphql --input pr.json",
+    "gh api graphql --input ref.json",
+    "gh api graphql --input -",
+    "gh api graphql --input missing.json",
+    "gh api -X PATCH repos/o/r/git/refs/heads/x --input -",
+    "curl https://api.github.com/graphql --data-binary @-",
+    "curl https://api.github.com/graphql -d @-",
+    "curl https://api.github.com/graphql -d @pr.json"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+  for (const command of [
+    "gh api graphql --input q.json",
+    "curl https://api.github.com/graphql -d @q.json",
+    "gh api repos/o/r/pulls --jq '.[].number'",
+    "gh api -X GET repos/o/r/git/refs"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+test("止めた adjust の run がある間も、標準入力で本文を渡す gh api と curl を拒む", () => {
+  const root = setupRunAtTriage()
+  cli(root, ["complete-phase", "triage", "--slug", SLUG])
+  cli(root, ["adjust-start", "--slug", SLUG])
+  cli(root, ["stop", "--slug", SLUG, "--reason", "user"])
+  for (const command of [
+    "gh api graphql --input -",
+    "curl https://api.github.com/graphql --data-binary @-"
+  ])
+    expect(
+      hook(root, command, ghEnv())?.permissionDecisionReason,
+      command
+    ).toContain("adjust の途中で止めた run")
+  expect(decision(root, "gh api repos/o/r/pulls")).toBe(undefined)
 })
