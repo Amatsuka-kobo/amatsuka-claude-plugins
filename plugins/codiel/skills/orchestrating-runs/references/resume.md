@@ -20,7 +20,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 6. `state.phase` を進める前に、前のセッションの委譲を処理する(自分で作業していた単位は worktree を消さずコミットと未コミット変更から続きを判断する。委譲か自分の作業かは要約・報告・下の `cleared`・`waits/*.md` の有無で判別し、不明なら消す前に `mark-ask <phase> --slug <slug> --kind confirm` で人に確認する)。
    1. 出し直しより先に `codiel-state wait-clear --slug <slug>` を1回呼び、返った `cleared` を控える。
    2. `cleared` の各待ちについて、`waits/<id>.md` が `startedAt` より後に書かれていれば受取済みとして報告の置き場への転記を済ませ、無ければ新しい回の `id` で委譲を出し直す(`waits/<id>.md` の無い古い報告や成果は使わない)。
-   3. `cleared` に無くても、委譲していた要素(`implement.steps`・`testCode.units`・`testLoop.units`)が `running` か `reviewing` で該当 `waits/*.md` が無いものは、新しい回の `id` で出し直す(続投中だった修正ラウンドも新規委譲にする)。
+   3. `cleared` に無くても、委譲していた要素(`implement.steps`・`testCode.units`・`testLoop.units`)が `running` で該当 `waits/*.md` が無いものは、新しい回の `id` で出し直す。`reviewing` の要素は出し直さず、`steps/<単位の名前>/report.md` を確かめてから、そのままマージへ進める。
    4. worktree の委譲を出し直すときは、残っている worktree とブランチを削除して新しい HEAD で作り直す。
    5. 委譲を出し直す判断はこの手順に一本化する。フェーズごとの再開の分岐(test-spec など)は、この手順の後に、受け取り済みの返答でゲートへ進むかだけを決める。
 7. `state.status` が `awaiting_human` で該当フェーズの `askKind` が `confirm` のときは、`resume --slug <slug>` で戻してから手順9の再開位置で続け、その位置以降の確認(`persistent-layer.md` の手順5など)をやり直す(前セッションの回答は使わない)。

@@ -194,7 +194,9 @@ Workflow が起動したサブの担当・観点のレビュアー・test-code �
 - test-code と test-loop の単位は登録の順に、実装のステップは `waves` の `groups` の順に、グループの中は登録の順に、1つずつ進める。`final` のステップは最後に進める。状態は `running` → `reviewing` → `merged` の順に進める。
 - test-code の手順6では、レビューの単位を作らない。
   - 全単位を `merged` にした後、`<報告>/test-code-review.md` が無ければ、`test-code-review` で返す。Workflow が、別の担当(test-code のレビュアー)にレビューさせる。
-  - 依頼文に「test-code のレビューの指摘」があれば、全件を `<報告>/test-code-review.md` に書き、各指摘に採否と理由を付ける。採った指摘を `<wt>` の上で直してコミットし、Red の確認をし直してから、末尾に `修正: 済み` の行を足す。
+  - 依頼文に「test-code のレビューの指摘」があれば、全件を `<報告>/test-code-review.md` に書き、各指摘に採否と理由を付ける。指摘が0件なら「所見なし」と書く。
+  - 採った指摘を `<wt>` の上で直してコミットし、Red の確認をし直す。
+  - 最後に、`<報告>/test-code-review.md` の末尾へ `修正: 済み` の行を足す。指摘が0件のときと、採る指摘が0件のときも足す。
   - 続けるときに `<報告>/test-code-review.md` があれば、手順6の再開の決まりに従う。`steps/test-code-review/report.md` は、`修正: 済み` の行と読み替える。
   - test-code の評価の `testResults` には、直した後の Red の確認の結果を加える。
 - Red の対象を求める差分の起点は `<親ブランチ>` である。`cd "<wt>" && git diff <親ブランチ>...HEAD -- <cases.md のパス>` で読む。

@@ -128,6 +128,7 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 | `failed` で、上の2行に当たらない | `--failures 2`、`--ask '<JSON>'` |
 
 - `--ask` の JSON は `{ kind, question, materials, role }` である。`kind` は、`awaiting-human` では戻り値の `ask.kind` を、`undecided`・`declined`・`failed` では戻り値の `result` を入れる。`role` は戻り値の `role` である。
+- サブの Workflow が `role: review`・`phase: test-code` で返したとき(test-code のレビュアーからの戻り)は、`role` が `sub` の行と同じに扱い、`--ruling ''` も書く。
 - レビューと修正の Workflow が `role: review` で返した `findings` は、`<報告>/review-pending-<round>.md` に書き、人への確認の材料にする。
 - 書き換えの後に、進みの表を読み直す。
 
