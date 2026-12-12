@@ -8,6 +8,7 @@
 - devブランチからEnterWorktreeで切ったworktreeで作業する。
 - 着手するSubtaskとその親StoryとEpicのstatusをIn Progressにする。
 - Subtaskのみ、currentのiterationと、ログイン中GitHubアカウントをAssigneeに設定する
+- ファイルの読み込みはRead、ファイルの作成はWrite、既存ファイルの編集はEditを使う。
 - main向け以外のPRはマージ方法をsquash mergeする。
 - ひとつのSubtaskにつきひとつのPRとし、dev向けのPR本文に`close #<issue 番号>`を付ける。
 - PRの本文に、実行した検証のコマンドと結果を書く。
