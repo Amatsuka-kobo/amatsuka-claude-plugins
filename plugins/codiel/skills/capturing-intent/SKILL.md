@@ -94,7 +94,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 4. (1) を行う。控えた起票番号を frontmatter `issue` に入れる。
 5. (5) と (6) の「続行する」を行う。
 
-`orchestrating-runs` の `references/adjust.md` の「終え方」で戻り先が `intent` になった標準の run は、手順3〜4を `adjust-end` の前に済ませる。`adjust-end` はコミットしていない変更で失敗するので、ドラフトは文書へ書かず、会話の中に置く。規模・文書だけ残して終えるか・Issue 起票の問いは出さない。承認の後は、`codiel-state adjust-end --slug <slug> --to intent` を1回だけ呼ぶ(人が STOP や ASK を越えて戻すことを承認したときだけ `--human-approved` を付ける)。`init` も `reopen` も呼ばずに、(1) の Write の後、(5) と (6) の「続行する」の2と3を行う。ブランチの切り替えは要らない。
+`orchestrating-runs` の `references/adjust.md` の「終え方」で戻り先が `intent` になった標準の run は、手順3〜4を `adjust-end` の前に済ませる。`adjust-end` はコミットしていない変更で失敗するので、ドラフトは文書へ書かず、会話の中に置く。規模・文書だけ残して終えるか・Issue 起票の問いは出さない。承認の後に、`adjust.md` の「終え方」の手順5が `adjust-end --to intent` を呼ぶ。呼んだ後は、`init` も `reopen` も呼ばずに、(1) の Write、(5)、(6) の「続行する」の2と3を行う。ブランチの切り替えは要らない。
 
 `reopen` か `adjust-end` の後に (1) の Write が失敗したときは、人に聞かず、`references/commit-failure.md` の手順1と同じに `codiel-state stop --slug <slug> --reason commit-failed` で止める。失敗の出力と、同じ intent のパスで `/codiel:run` を再実行できることを伝えて終える。
 

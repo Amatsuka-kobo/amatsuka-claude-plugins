@@ -30,7 +30,7 @@
 
 `orchestrating-runs` の `references/phase-pr.md` の手順4が、`state.pr.url` の PR が `MERGED` で `OPEN` の PR が無いことを見つけたときに行う。run は `active` のままなので、`codiel-state record-outcome` は呼ばず、`mcp__plugin_codiel_raguel__record_outcome` だけを呼ぶ。
 
-1. `codiel-state get --slug <slug>` の `statePath` と同じディレクトリの `rewinds/<m>/state.json` を、`<m>` の大きい順に読む。上の `evaluationId` の優先順で、null でない値を持つ最初の state から `evaluationId` を選ぶ。戻した後の state には、戻したフェーズの `evaluationId` が残っていないためである。
+1. `gh pr view <state.pr.url> --json headRefOid` で、マージされた PR の最後のコミットを読む。`codiel-state get --slug <slug>` の `statePath` と同じディレクトリの `rewinds/<m>/state.json` を、`<m>` の大きい順に読み、上の `evaluationId` の優先順で、`passedHead` が `headRefOid` の祖先(`git merge-base --is-ancestor`)であるフェーズの `evaluationId` を選ぶ。戻した後の state には、戻したフェーズの `evaluationId` が残らず、戻した後の評価はマージされた PR に入っていないためである。
 2. `record_outcome` を、`outcome: "approved"`・`ruling` なしで呼ぶ。同じ裁定が記録済みであることを理由に拒否されたときは、済んだものとして進む。
 3. どの state にも `evaluationId` が無いとき、または記録に失敗したときは、記録せずに進み、完了報告に古い PR の URL と理由を載せる。
 4. `state.mode` が `workflow` の run は、親の前に、サブも同じに記録する。サブの `evaluationId` は、`get --slug <slug> --sub <サブ>` の state から、「サブ intent を持つ run」の優先順で選ぶ。state を持たないサブと、`evaluationId` が無いサブには、記録しない。

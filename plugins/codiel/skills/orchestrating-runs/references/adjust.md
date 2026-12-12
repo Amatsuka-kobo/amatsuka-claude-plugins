@@ -34,17 +34,15 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 
 ## 原文の追記
 
-ユーザーが足した要望は、adjust に入った後に、intent の原文(`## ASIS`・`## TOBE`)の末尾へ、日付・話者・出所の行つきで追記する。既存の原文は書き換えない。追記の扱いは、`state.phases.<from>` の状態で決まる。
+ユーザーが足した要望は、adjust に入った後に、intent の原文(`## ASIS`・`## TOBE`)の末尾へ、日付・話者・出所の行つきで追記する。既存の原文は書き換えない。追記の扱いは、`from` と `fromPhaseStatus` で決まる。
 
 | 割り込んだ時点 | 追記の扱い |
 | --- | --- |
-| `from` が `adjust`(triage の後) | 追記し、adjust の間にコミットする |
-| `from` が `in_progress` | 追記し、adjust の間にコミットする |
-| `from` が `awaiting_human` で、`askKind` が `confirm` | 追記し、adjust の間にコミットする |
-| `from` が `awaiting_human` で、`askKind` が `raguel` | 書かずに会話に控える。裁定と `pass-gate` の後に追記し、次のフェーズの `start-phase` の後にコミットする |
-| `from` が `passed`(フェーズの間) | 追記し、コミットせずに残す。`adjust-end --to continue` の後、次のフェーズの `start-phase` の後にコミットする |
+| `from` が `adjust` か `finalize`。または `fromPhaseStatus` が `in_progress`。または `fromPhaseStatus` が `awaiting_human` で、`state.phases.<from>.askKind` が `confirm`(ただし、test-spec と dev-plan のうち `from` でない方が `passed` のときは、次の行) | 追記し、adjust の間にコミットする |
+| `fromPhaseStatus` が `passed`(フェーズの間)。または、`from` が test-spec か dev-plan で、もう一方だけが `passed` | 追記し、コミットせずに残す。`adjust-end --to continue` の後、次のフェーズの `start-phase` の後にコミットする |
+| `fromPhaseStatus` が `awaiting_human` で、`askKind` が `raguel` | 書かずに会話に控える。`continue` で戻ったときは裁定と `pass-gate` の後に、フェーズ名で戻ったときは戻り先の `start-phase` の後に、追記してコミットする。戻り先が `intent` のときは、intent の Write に含める |
 
-評価した HEAD と今の HEAD が食い違うと `pass-gate` が通らない。ゲートの後で次の `start-phase` の前にコミットすると、連続性の検査が失敗する。表の扱いは、この2つを避けるためである。
+評価した HEAD と今の HEAD が食い違うと `pass-gate` が通らない。ゲートの後で次の `start-phase` の前にコミットすると、連続性の検査が失敗する。test-spec と dev-plan は、先に通した方のゲートの後にコミットすると、次の `start-phase` が失敗する。表の扱いは、この3つを避けるためである。
 
 追記を run に含めるかは、「終え方」の戻り先で決める。含めない追記には、`<plugin-root>/references/intent-format.md` の持ち越しの注記を足す。
 
@@ -58,7 +56,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 4. `adjust-end` の直後は `mark-ask` が使えないので、確認をここで終える。
    - フェーズ名で戻すときは、コミットしていない変更をコミットするか退避するかを人に聞いて片付ける。未コミットの原文の追記は、コミットする。
    - 未コミットの E2E のレポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは残す。
-   - 戻り先が `intent` のときは、`capturing-intent` の `SKILL.md` の手順3〜4(標準の run)か、`references/workflow-intents.md` の「adjust で intent に戻す」(Workflow モード)で、ドラフトを作って承認を得る。ドラフトは文書へ書かず、会話の中に置く。
+   - 戻り先が `intent` のときは、手順5の前に、ドラフトの作成と承認ゲートを済ませる。標準の run は `capturing-intent` の `SKILL.md` の手順3〜4、Workflow モードは `capturing-intent` の `references/workflow-intents.md` の「adjust で intent に戻す」の項目1〜4に従う。ドラフトは文書へ書かず、会話の中に置く。
    - Raguel の ASK の評価待ちで割り込んだ run を戻すときは、ASK を越えて戻してよいかを人に聞く。承認されたら `--human-approved` を付ける。未裁定の STOP があると `adjust-end` は失敗するので、`stop` で止め、人の裁定の後に `reopen --human-approved` で再開する。
    - `integration` が `github` で `state.pr.url` が null でないときは、`gh pr view <state.pr.url> --json state` で PR の状態を確かめる。`OPEN` でなく、戻り先が `review` 以降のときは、新しい PR が作られず直した内容が届かないことを人に伝え、`pr` を推奨にして選び直してもらう。戻り先が `pr` 以前なら、`pr` フェーズが新しい PR を作る。
 5. `node <plugin-root>/scripts/codiel-state.mjs adjust-end --slug <slug> --to <フェーズ|continue> [--human-approved]` を1回呼ぶ。失敗したときは、標準エラー出力の理由に従って直し、1回だけ呼び直す。`continue` が失敗したときは、戻り先を選び直す。
@@ -66,10 +64,10 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 
 | `--to` | 動き |
 | --- | --- |
-| `continue` で、`fromRunStatus` が `active` | 割り込まれたフェーズの作業に戻る。`from` が `passed` なら次のフェーズの `start-phase` から進め、未コミットの追記は `start-phase` の後にコミットする |
-| `continue` で、`fromRunStatus` が `awaiting_human` | 待っていた問いを聞き直す。Raguel の ASK なら `raguel-gating` の `references/ask-stop.md` に従い、確認なら同じ問いを AskUserQuestion で聞いて、回答の後に `resume` を呼ぶ |
 | `continue` で、`from` が `adjust` | `references/phase-finalize.md` に従って finalize を進める。`start-phase` は呼ばない |
-| フェーズ名 | run は `active` になり、そのフェーズが `pending` になる。同じステージのフェーズを含めて `start-phase` で始め、本文 §2 に従って進める。戻り先が `intent` なら、`capturing-intent` の `SKILL.md` の手順5の、`adjust-end` で戻った run の項目に従う |
+| `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `active` | 割り込まれたフェーズの作業に戻る。`fromPhaseStatus` が `passed` なら次のフェーズの `start-phase` から進め、未コミットの追記は `start-phase` の後にコミットする。`fromPhaseStatus` が `in_progress` で、止めた単位や前のセッションの単位が `running` のまま残っているときは、`references/resume.md` の手順6に従って出し直す |
+| `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `awaiting_human` | 待っていた問いを聞き直す。Raguel の ASK なら `raguel-gating` の `references/ask-stop.md` に従い、確認なら同じ問いを AskUserQuestion で聞いて、回答の後に `resume` を呼ぶ |
+| フェーズ名 | run は `active` になり、そのフェーズが `pending` になる。同じステージのフェーズを含めて `start-phase` で始め、本文 §2 に従って進める。戻り先が `intent` なら、標準の run は `capturing-intent` の `SKILL.md` の手順5の、`adjust-end` で戻った run の項目を、Workflow モードは `workflow-intents.md` の「adjust で intent に戻す」の項目6を続ける |
 
 フェーズ名で戻したときの、`mode` が `workflow` の run のサブの作り直しと、戻した後の最初の test-code と `reports/` の番号は、`references/resume.md` の「止まった run の再開」の手順10と、その後の2つの段落に従う。
 
@@ -110,4 +108,4 @@ state に `adjust` があるとき(セッションの切れ目や compaction の
 
 1. `codiel-state get --slug <slug>` で `adjust` を読む。
 2. `git log <startHead>..HEAD` と `git status --short` で、会話の間に変えたものを確かめる。
-3. `from` と変えたものを人に示し、AskUserQuestion で「adjust の会話を続ける」「終え方に進む」を聞く。
+3. `from` と変えたものを人に示し、AskUserQuestion で「adjust の会話を続ける」「終え方に進む」を聞く。`continue` で戻った後に `running` の単位が残っていれば、「終え方」の手順6の表に従って出し直す。
