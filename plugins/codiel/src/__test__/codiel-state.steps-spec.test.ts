@@ -43,7 +43,7 @@ function element(root: string, id: string, extra: string[]) {
   return st.implement?.steps?.[id]
 }
 
-// reviewing と merged への遷移が求めるファイル(Issue #144)は、ここで置いて渡す。
+// reviewing への遷移が求める報告のファイル(Issue #144)は、ここで置いて渡す。
 // 検査そのもののテストは stepUpdateRaw を使う。
 function stepUpdate(
   root: string,
@@ -58,16 +58,6 @@ function stepUpdate(
     : STEPS_DIR
   if (status === "reviewing")
     files.push("--report", stepFile(root, "report.md", undefined, dir))
-  if (status === "merged")
-    files.push(
-      "--review",
-      stepFile(
-        root,
-        `task-review-${(el?.attempts ?? 0) + 1}.md`,
-        undefined,
-        dir
-      )
-    )
   return stepUpdateRaw(root, id, status, [...extra, ...files])
 }
 
@@ -211,7 +201,7 @@ test("step-update は計画書 §6.2 の表の遷移だけを許し、記録の�
   expect(stepUpdate(root, "2", "done").code).not.toBe(0)
 })
 
-test("step-update は reviewing へ進む前に報告を、merged へ進む前にタスクレビューの結果を求める", () => {
+test("step-update は reviewing へ進む前に報告を求め、merged へ進む前にレビューの結果を求めない", () => {
   const root = tmpProject()
   init(root)
   stepAdd(root, "1", ["src/a/**"])
@@ -244,26 +234,13 @@ test("step-update は reviewing へ進む前に報告を、merged へ進む前�
   expect(stepUpdateRaw(root, "1", "reviewing", ["--report", report]).code).toBe(
     0
   )
-  // タスクレビューの結果が無いと merged へ進めない。報告のファイルでは代用できない
-  const head = ["--head", "h"]
-  const noReview = stepUpdateRaw(root, "1", "merged", head)
-  expect(noReview.code).toBe(1)
-  expect(noReview.err).toMatch(/--review が必要です/)
-  expect(noReview.err).toMatch(/task-review-1\.md/)
-  const asReport = stepUpdateRaw(root, "1", "merged", [
-    ...head,
-    "--review",
-    report
-  ])
-  expect(asReport.err).toMatch(/--review の置き場が違います/)
-  expect(readState(root).implement.steps["1"].status).toBe("reviewing")
-  const review = stepFile(root, "task-review-1.md")
-  expect(
-    stepUpdateRaw(root, "1", "merged", [...head, "--review", review]).code
-  ).toBe(0)
+  // タスクレビューは廃止した(Issue #369)。merged へはレビューの結果なしで進める
+  const merged = stepUpdateRaw(root, "1", "merged", ["--head", "h"])
+  expect(merged.code, merged.err).toBe(0)
+  expect(readState(root).implement.steps["1"].status).toBe("merged")
 })
 
-test("step-update は、worktree の名前と違う単位のファイルと、前のラウンドのタスクレビューの結果を受け付けない", () => {
+test("step-update は、worktree の名前と違う単位の報告を受け付けない", () => {
   const root = tmpProject()
   init(root)
   stepAdd(root, "1", ["src/a/**"])
@@ -278,33 +255,12 @@ test("step-update は、worktree の名前と違う単位のファイルと、�
   expect(wrongUnit.err).toMatch(/steps\/step-1\/report\.md/)
   const dir = `${STEPS}/step-1`
   const report = stepFile(root, "report.md", "x\n", dir)
-  const toReview = () =>
-    stepUpdateRaw(root, "1", "reviewing", ["--report", report])
-  expect(toReview().code).toBe(0)
-  // 1 回目のレビューで所見が出て、修正のラウンドに入る
-  const first = stepFile(root, "task-review-1.md", "所見あり\n", dir)
-  expect(stepUpdateRaw(root, "1", "running").code).toBe(0)
-  expect(toReview().code).toBe(0)
-  // 2 回目のレビューの結果を書かないと merged へ進めない
-  const head = ["--head", "h"]
-  const stale = stepUpdateRaw(root, "1", "merged", [...head, "--review", first])
-  expect(stale.code).toBe(1)
-  expect(stale.err).toMatch(/task-review-2\.md/)
-  for (const name of ["task-review-abc.md", "task-review-3.md"]) {
-    const r = stepUpdateRaw(root, "1", "merged", [
-      ...head,
-      "--review",
-      stepFile(root, name, "x\n", dir)
-    ])
-    expect(r.err, name).toMatch(/--review の置き場が違います/)
-  }
-  const second = stepFile(root, "task-review-2.md", "所見なし\n", dir)
-  expect(
-    stepUpdateRaw(root, "1", "merged", [...head, "--review", second]).code
-  ).toBe(0)
+  expect(stepUpdateRaw(root, "1", "reviewing", ["--report", report]).code).toBe(
+    0
+  )
 })
 
-test("step-update --kind test-loop は merged へ進むときにタスクレビューの結果を求めない", () => {
+test("step-update は test-code と test-loop でも報告を求め、merged へ進むときにレビューの結果を求めない", () => {
   const root = tmpProject()
   init(root)
   const id = "units/src/lib/foo.ts"
@@ -317,7 +273,7 @@ test("step-update --kind test-loop は merged へ進むときにタスクレビ�
     expect(stepUpdateRaw(root, id, "reviewing", k).code, kind).toBe(1)
     expect(stepUpdate(root, id, "reviewing", k).code, kind).toBe(0)
     const merged = stepUpdateRaw(root, id, "merged", [...k, "--head", "h"])
-    expect(merged.code, kind).toBe(kind === "test-loop" ? 0 : 1)
+    expect(merged.code, kind).toBe(0)
   }
 })
 

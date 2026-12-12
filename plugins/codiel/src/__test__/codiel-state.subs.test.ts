@@ -325,41 +325,30 @@ test("step-update --sub は、報告とタスクレビューの結果を、フ�
   expect(readSub(root, "sub-a").implement?.steps.s1.summary).toBe(
     "a.ts を足した"
   )
-  const noReview = update("--status", "merged")
-  expect(noReview.code).toBe(1)
-  expect(noReview.err).toMatch(/--review-summary が必要です/)
-  expect(update("--status", "merged", "--review", "x.md").err).toMatch(
-    /--review を指定できません/
-  )
-  // 修正のラウンドに入るときは、所見の要約を残し、前の報告の要約を消す
-  expect(update("--status", "running").err).toMatch(
-    /--review-summary が必要です/
-  )
+  // running へ戻すときは、前の報告の要約を消す
+  expect(update("--status", "running").code).toBe(0)
+  expect(readSub(root, "sub-a").implement?.steps.s1.summary).toBeUndefined()
+  // 失敗した単位をやり直すときも、要約を消す
   expect(
-    update("--status", "running", "--review-summary", "境界の値を直す").code
+    update("--status", "reviewing", "--summary", "a.ts を足した").code
   ).toBe(0)
-  const round = readSub(root, "sub-a").implement?.steps.s1
-  expect(round?.summary).toBeUndefined()
-  expect(round?.reviewSummary).toBe("境界の値を直す")
-  // 失敗した単位をやり直すときは、どちらの要約も消す
   expect(update("--status", "failed").code).toBe(0)
   expect(update("--status", "pending").code).toBe(0)
-  const retried = readSub(root, "sub-a").implement?.steps.s1
-  expect(retried?.summary).toBeUndefined()
-  expect(retried?.reviewSummary).toBeUndefined()
+  expect(readSub(root, "sub-a").implement?.steps.s1.summary).toBeUndefined()
   expect(update("--status", "running").code).toBe(0)
   expect(
     update("--status", "reviewing", "--summary", "a.ts を足した").code
   ).toBe(0)
-  const merged = update("--status", "merged", "--review-summary", "所見なし")
+  // merged へ進むときは、レビューの結果を求めない(Issue #369)
+  const merged = update("--status", "merged")
   expect(merged.code, merged.err).toBe(0)
-  expect(readSub(root, "sub-a").implement?.steps.s1.reviewSummary).toBe(
-    "所見なし"
+  expect(readSub(root, "sub-a").implement?.steps.s1.summary).toBe(
+    "a.ts を足した"
   )
   expect(readParent(root).implement).toBeUndefined()
 })
 
-test("step-update --sub の test-loop の単位は、タスクレビューの要約を求めない", () => {
+test("step-update --sub の test-loop の単位は、merged への遷移で要約を受けない", () => {
   const root = withSubWorktree()
   passSubPhases(root, "sub-a", [
     "design",
@@ -395,7 +384,7 @@ test("step-update --sub の test-loop の単位は、タスクレビューの要
     ])
   const first = update("--status", "reviewing", "--summary", "全件パス")
   expect(first.code, first.err).toBe(0)
-  expect(update("--status", "merged", "--review-summary", "不要").err).toMatch(
+  expect(update("--status", "merged", "--summary", "不要").err).toMatch(
     /遷移では指定できません/
   )
   const merged = update("--status", "merged")
@@ -1184,8 +1173,7 @@ test("sub-reset --from implement は、前の回の報告を archive/<m>/ に移
   const dir = writeSubReports(root)
   editSub(root, "sub-a", (st) => {
     Object.assign(st.implement?.steps.s1 ?? {}, {
-      summary: "前の回",
-      reviewSummary: "前の回の確認"
+      summary: "前の回"
     })
   })
   expect(subReset(root, "implement").code).toBe(0)
