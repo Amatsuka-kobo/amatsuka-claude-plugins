@@ -10,6 +10,7 @@ codiel が定める書式を変更したときに、同じコミットで追随�
 - [ ] `skills/preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承`
 - [ ] `skills/capturing-intent/SKILL.md` の `## 意図的な制約` と `## 合意済み事項` の書き方
 - [ ] `references/intent-common.md` の「親 Issue とサブ Issue の起票とつなぎ」(ラベル・依存の書き方・マーカー・つなぎのコマンド)
+- [ ] `skills/orchestrating-runs/references/adjust.md` の「原文の追記」の表(原文への追記を書くタイミングとコミットの扱い)と、`skills/orchestrating-runs/SKILL.md` §2.4 の追記の規則を揃える。`abandoned` で止める理由の一覧(`stop --reason`)を変えたら、`status` の表の注記も揃える
 
 Workflow モードの起票は codiel が自分で行い、issue-craft を呼ばない。他のプラグインのファイルと、リポジトリの `harness-docs/design/` の確定済みの設計書は、この項目の追随先に含めない。書式の変更の記録は `docs/DESIGN.md` に書く。
 

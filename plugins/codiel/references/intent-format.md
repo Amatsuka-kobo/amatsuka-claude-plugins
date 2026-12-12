@@ -35,7 +35,7 @@
 | `approved` | 承認ゲートを通過して保存された状態(文書だけで終えた run もこの値のまま残る) | intent フェーズ |
 | `in-progress` | run が implement に入った状態。Workflow モードでは、親とすべてのサブ intent を同時にこの値にし、finalize でまとめて `done` にする | implement の開始時。Workflow モードでは `workflow` フェーズの開始時 |
 | `done` | finalize の判定で持ち越しを除く原文の要望がすべて達成された状態 | finalize |
-| `abandoned` | run を止め、この intent を続けない状態(`commit-failed`・`migrate`・`restart-workflow`・`intent-extended` の停止では `abandoned` にせず元の値を保つ。`restart-workflow` は Workflow モードで始め直すための停止、`intent-extended` は run の途中の要望を含めるための停止である) | `stop` の後にオーケストレーターが更新する |
+| `abandoned` | run を止め、この intent を続けない状態(`commit-failed`・`migrate`・`restart-workflow` の停止では `abandoned` にせず元の値を保つ。`restart-workflow` は Workflow モードで始め直すための停止である) | `stop` の後にオーケストレーターが更新する |
 | `withdrawn` | Workflow モードで `sub-drop` か `reopen --mode standard` により外したサブ intent の状態。外したサブの slug は使い直せず、`reopen` の後も `approved` に戻さない | 外した後にオーケストレーターが更新する |
 
 ## 本文のセクション
@@ -90,7 +90,9 @@
 
 - 要約・言い換え・並べ替え・翻訳や執筆規則の適用を行わず、原語のまま記録し、各記録の前に日付・話者・出所(Issue 由来は作成者/投稿者と URL)の行を置く。
 - ユーザーが現状を語っていなければ聞き取りで1問だけ現状を尋ねて `## ASIS` に記録する(`## 現状調査` とは別)。
-- run の途中でユーザーが言葉を足したら、どのフェーズでも承認なしで即座に末尾(`---` 区切り線の直前)へ日付・話者・出所つきで追記し、既存の原文は書き換えない。
+- run の途中でユーザーが言葉を足したら、adjust の中で承認なしに末尾(`---` 区切り線の直前)へ日付・話者・出所つきで追記し、既存の原文は書き換えない。
+  - Raguel の ASK を待っている間に割り込まれたときは、追記を書かずに控え、裁定の後に書く。
+  - フェーズの間に割り込まれたときは、追記をコミットせずに残し、次のフェーズの `start-phase` の後にコミットする。
 - 原文がまだ無い草案(triage が local モードで書く草案など)では、見出し直下に次の未記録マーカー1行だけを置き、run 開始時の聞き取りで原文に置き換える。
   ```markdown
   ## ASIS
