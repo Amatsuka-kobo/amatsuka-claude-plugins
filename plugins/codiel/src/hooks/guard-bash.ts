@@ -49,7 +49,18 @@ function joinContinuedLines(cmd: string): string {
 }
 // git のサブコマンドより前で値を取るオプション。次のトークンが値として続く
 // (`--git-dir=x` のように = で連結されている場合はそのトークン自身で完結する)。
-const VALUE_TAKING_OPTS = ["-C", "--git-dir", "--work-tree", "-c"]
+// git 2.43 の `git --help` と、各オプションを空白で区切って渡して動くかで確かめた。--exec-path は = で
+// つないだときだけ値を取る。--super-prefix は 2.40 で無くなったが、古い git のために残す
+const VALUE_TAKING_OPTS = [
+  "-C",
+  "--git-dir",
+  "--work-tree",
+  "-c",
+  "--namespace",
+  "--config-env",
+  "--attr-source",
+  "--super-prefix"
+]
 
 // トークンが git 起動を指すかどうかを判定する。`(git ...)` のようなサブシェルの
 // 先頭に付く `(` を剥がした上で、`git` 完全一致、または `/usr/bin/git` のような
@@ -84,11 +95,20 @@ function gitCommandsByLines(cmd: string): string[][] {
 // 語の列ごとに `git`(env 等の前置後や絶対パス・サブシェルの `(` 付きでも可)の語を探し、
 // その直後のオプション列を読み飛ばして最初の非オプションの語をサブコマンドとして返す。
 // 1 つのコマンドに複数の git の語が残る場合に備え、全ての git の語を走査する。
-function findGitInvocations(commands: string[][]): GitInvocation[] {
+// allowAt を渡すと、それを満たす位置の git の語だけを起動とする
+function findGitInvocations(
+  commands: string[][],
+  allowAt: (tokens: string[], idx: number) => boolean = () => true
+): GitInvocation[] {
   const invocations: GitInvocation[] = []
   for (const tokens of commands) {
     let gitIdx = tokens.findIndex((tok) => isGitToken(tok))
     while (gitIdx !== -1) {
+      if (!allowAt(tokens, gitIdx)) {
+        const rest = tokens.slice(gitIdx + 1).findIndex((t) => isGitToken(t))
+        gitIdx = rest === -1 ? -1 : gitIdx + 1 + rest
+        continue
+      }
       let idx = gitIdx + 1
       while (idx < tokens.length) {
         const tok = tokens[idx]
@@ -1162,6 +1182,8 @@ function wordPath(word: string, cwd: string): string {
 }
 
 // cmd が Raguel の設定か記録を書き換えるか。書き換えるなら、その語を返す。
+// 相対パスは、cwd と、コマンドの cd・pushd の行き先のすべてを基準に解く(state.json の判定と同じ候補。
+// cd の効く範囲は追わず、拒否が広がる向きに倒す)。symlink を通したパスは見分けない(既知の限界)
 function writesRaguelFiles(
   cmd: string,
   cwd: string,
@@ -1183,14 +1205,16 @@ function writesRaguelFiles(
         path.dirname(f) === abs &&
         args.some((a) => path.basename(a) === path.basename(f))
     )
+  const commands = parseCommands(cmd) ?? splitLoosely(cmd)
+  const cwds = cwdCandidatesOf(commands, cwd) ?? [cwd]
+  const paths = (word: string) => cwds.map((c) => wordPath(word, c))
   let found: string | undefined
   const hit = (word: string | undefined): boolean => {
     if (word === undefined || word === "") return false
-    if (!isTarget(wordPath(word, cwd))) return false
+    if (!paths(word).some(isTarget)) return false
     found = word
     return true
   }
-  const commands = parseCommands(cmd) ?? splitLoosely(cmd)
   for (let ci = 0; ci < commands.length; ci++) {
     const words = commands[ci]
     if (redirectsTo(commands, ci, hit) || teeOrSedWrites(words, hit))
@@ -1207,13 +1231,15 @@ function writesRaguelFiles(
       else if (!a.startsWith("-") && a !== "") args.push(a)
     }
     for (const [k, a] of args.entries()) {
-      const abs = wordPath(a, cwd)
       // mv の最後の引数は行き先なので、含む判定に入れない(`mv x .` を止めない)
       const moved = name === "rm" || (name === "mv" && k < args.length - 1)
       if (
-        isTarget(abs) ||
-        (moved && contains(abs)) ||
-        (name !== "rm" && name !== "dd" && isParent(abs, args))
+        paths(a).some(
+          (abs) =>
+            isTarget(abs) ||
+            (moved && contains(abs)) ||
+            (name !== "rm" && name !== "dd" && isParent(abs, args))
+        )
       )
         return a
     }
@@ -1531,7 +1557,7 @@ function pushesOnly(commands: StrictCommand[], branch: string): boolean {
 // ---------------------------------------------------------------------------
 
 interface RemoteWrites {
-  // push と同じに扱う書き込み(ref の更新・ブランチへのファイルの書き込み)
+  // push と同じに扱う書き込み。コミットを運ぶもの(ブランチへのファイルの書き込み・ref の更新・マージ)
   push: boolean
   // PR の作成
   pr: boolean
@@ -1556,40 +1582,29 @@ const GH_BUILTINS = new Set(
 
 const GIT_PUSH_TEXT_RE = /\bgit\b[^\n;|&]*\b(push|send-pack)\b/
 const GH_PR_TEXT_RE = /\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|new)\b/
-// コードを 1 語で受けるインタプリタ(`python3 -c`・`node -e` など)
+// コードを 1 語で受けるインタプリタと、コードを値に取るオプション(`python3 -c`・`node -e` など)
 const INTERPRETER_RE = /^(python[\d.]*|node|nodejs|perl|ruby|deno|bun|php)$/
+const CODE_OPTION_RE = /^(-[A-Za-z]*[ceEpr]|--eval|--print)$/
 
-// GitHub の REST の、PR の作成と、ブランチの ref・ファイルを書き換えるエンドポイント
-const API_PULLS_RE = /(^|\/)repos\/[^/\s]+\/[^/\s]+\/pulls\/?(\?|$)/
-const API_BRANCH_WRITE_RE =
-  /(^|\/)repos\/[^/\s]+\/[^/\s]+\/(contents\/|git\/refs(\/|\?|$)|merges\/?(\?|$))/
-const API_GRAPHQL_RE = /(^|\/)graphql\/?$/
-// GraphQL の、PR を作る mutation と、ブランチを書き換える mutation
+// GitHub の REST の、PR の作成と、コミットを運ぶ書き込みのエンドポイントとメソッド。
+// ref の作成(git/refs への POST)と削除(DELETE)は新しいコミットを運ばないので数えない。
+// PR のマージ(pulls/N/merge)は base のブランチへの書き込みなので数えない(README の既知の限界)
+const API_REPO = String.raw`(^|/)repos/[^/\s]+/[^/\s]+/`
+const API_PULLS_RE = new RegExp(`${API_REPO}pulls/?(\\?|$)`, "i")
+const API_PUSH_ENDPOINTS: [RegExp, string[]][] = [
+  [new RegExp(`${API_REPO}contents/`, "i"), ["PUT", "DELETE"]],
+  [new RegExp(`${API_REPO}git/refs/`, "i"), ["PATCH"]],
+  [new RegExp(`${API_REPO}merges/?(\\?|$)`, "i"), ["POST"]],
+  [new RegExp(`${API_REPO}merge-upstream/?(\\?|$)`, "i"), ["POST"]],
+  [new RegExp(`${API_REPO}pulls/\\d+/update-branch/?(\\?|$)`, "i"), ["PUT"]],
+  [new RegExp(`${API_REPO}branches/[^\\s?]+/rename/?(\\?|$)`, "i"), ["POST"]]
+]
+const API_GRAPHQL_RE = /(^|\/)graphql\/?$/i
+// GraphQL の、PR を作る mutation と、コミットを運ぶ mutation。createRef・deleteRef は数えない
 const GRAPHQL_PR_RE = /\bcreatePullRequest\b/
 const GRAPHQL_PUSH_RE =
-  /\b(createCommitOnBranch|createRef|updateRef|updateRefs|deleteRef|mergeBranch)\b/
-const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
-
-// メソッドと、エンドポイントの語と、送る中身から、書き込みの種類を決める。
-// 書き込みのメソッドで、中身を読めない(標準入力・読めないファイル)ときは、PR の作成と push の両方とみなす
-function classifyApi(
-  method: string,
-  words: string[],
-  { text: payload, unreadable }: Payload
-): RemoteWrites {
-  if (unreadable && WRITE_METHODS.includes(method))
-    return { push: true, pr: true }
-  const graphql = words.some((w) => API_GRAPHQL_RE.test(w.split("?")[0]))
-  return {
-    pr:
-      (method === "POST" && words.some((w) => API_PULLS_RE.test(w))) ||
-      (graphql && GRAPHQL_PR_RE.test(payload)),
-    push:
-      (WRITE_METHODS.includes(method) &&
-        words.some((w) => API_BRANCH_WRITE_RE.test(w))) ||
-      (graphql && GRAPHQL_PUSH_RE.test(payload))
-  }
-}
+  /\b(createCommitOnBranch|updateRef|updateRefs|mergeBranch|updatePullRequestBranch)\b/
+const GITHUB_HOST_RE = /api\.github\.com|\/api\/(v3|graphql)\b/i
 
 interface Payload {
   text: string
@@ -1597,45 +1612,103 @@ interface Payload {
   unreadable: boolean
 }
 
-// 送る中身。`@<パス>` の値(`-F key=@<パス>`・curl の `-d @<パス>`)と files はファイルの中身を読む
-function payloadOf(values: string[], files: string[], cwd: string): Payload {
+// 送る中身。literals はそのまま、files はファイルの中身を読む
+function payloadOf(literals: string[], files: string[], cwd: string): Payload {
   let unreadable = false
   const read = (file: string): string => {
-    if (file === "-") {
-      unreadable = true
-      return ""
-    }
     try {
+      if (file === "-") throw new Error("stdin")
       return fs.readFileSync(path.resolve(cwd, file), "utf8")
     } catch {
       unreadable = true
       return ""
     }
   }
-  const text = [
-    ...values.map((v) => {
-      const file = v.replace(/^[^=]*=/, "")
-      return file.startsWith("@") ? read(file.slice(1)) : v
-    }),
-    ...files.map(read)
-  ].join("\n")
-  return { text, unreadable }
+  return { text: [...literals, ...files.map(read)].join("\n"), unreadable }
 }
 
-// curl と wget のメソッド。データを送るオプションがあれば POST、ファイルを送るなら PUT とする
-function curlMethod(words: string[]): string {
-  let method: string | undefined
-  let data = false
-  let upload = false
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i]
-    const m = /^(?:-X|--request=?|--method=)(.*)$/.exec(w)
-    if (m) method = (m[1] || words[i + 1] || "").toUpperCase()
-    else if (/^(-d|--data|--json|-F|--form|--post-data|--post-file)/.test(w))
-      data = true
-    else if (/^(-T|--upload-file)/.test(w)) upload = true
+// メソッドと、エンドポイントの語と、送る中身から、書き込みの種類を決める。REST はメソッドと
+// エンドポイントで決める。GraphQL は中身の mutation で決め、中身を読めないときは両方とみなす
+function classifyApi(
+  method: string,
+  words: string[],
+  payload: Payload
+): RemoteWrites {
+  if (words.some((w) => API_GRAPHQL_RE.test(w.split("?")[0]))) {
+    if (payload.unreadable) return { push: true, pr: true }
+    return {
+      pr: GRAPHQL_PR_RE.test(payload.text),
+      push: GRAPHQL_PUSH_RE.test(payload.text)
+    }
   }
-  return method ?? (upload ? "PUT" : data ? "POST" : "GET")
+  return {
+    pr: method === "POST" && words.some((w) => API_PULLS_RE.test(w)),
+    push: API_PUSH_ENDPOINTS.some(
+      ([re, methods]) =>
+        methods.includes(method) && words.some((w) => re.test(w))
+    )
+  }
+}
+
+// gh api の書き込み。tokens は gh から始まる語の列。短いフラグの結合(`-iX DELETE`)を分けてから読む。
+// `@<パス>` をファイルとして読むのは -F・--field と --input だけで、-f の値は文字列のまま送る
+function ghApiWrites(tokens: string[], cwd: string): RemoteWrites {
+  const t = expandShortFlags(tokens, GH_POST_COMMANDS.api)
+  const literals = flagValues(t, ["--raw-field", "-f"])
+  const files = flagValues(t, ["--input"])
+  for (const v of flagValues(t, ["--field", "-F"])) {
+    const value = v.replace(/^[^=]*=/, "")
+    if (value.startsWith("@")) files.push(value.slice(1))
+    else literals.push(v)
+  }
+  return classifyApi(ghApiMethod(t), t, payloadOf(literals, files, cwd))
+}
+
+// curl の、値を取る短いオプションの文字(結合した `-sX POST` を分けるのに使う)
+const CURL_VALUE_SHORTS = "XdFTHoAbcDEeKmrUuwxYyzCtPQ"
+const CURL_DATA_OPTS = [
+  "-d",
+  "--data",
+  "--data-ascii",
+  "--data-binary",
+  "--json"
+]
+
+// curl と wget の書き込み。メソッドは -X・--request・--method の値、無ければ -G・--get は GET、
+// -I・--head は HEAD、ファイルを送るなら PUT、データを送るなら POST とする。
+// `@<パス>` をファイルとして読むのは、データのオプション・-F・--form・-T・--upload-file の値だけ
+function curlWrites(words: string[], cwd: string): RemoteWrites {
+  const w = expandShortFlags(words, CURL_VALUE_SHORTS)
+  const has = (names: string[]) => flagValues(w, names).length > 0
+  const literals = flagValues(w, ["--data-raw", "--post-data", "--body-data"])
+  const files = flagValues(w, [
+    "-T",
+    "--upload-file",
+    "--post-file",
+    "--body-file"
+  ])
+  for (const v of flagValues(w, CURL_DATA_OPTS)) {
+    if (v.startsWith("@")) files.push(v.slice(1))
+    else literals.push(v)
+  }
+  for (const v of flagValues(w, ["-F", "--form"])) {
+    const value = v.replace(/^[^=]*=/, "")
+    if (/^[@<]/.test(value)) files.push(value.slice(1))
+    else literals.push(v)
+  }
+  const explicit = flagValues(w, ["-X", "--request", "--method"]).at(-1)
+  const method =
+    explicit?.toUpperCase() ??
+    (w.some((x) => x === "-G" || x === "--get")
+      ? "GET"
+      : w.some((x) => x === "-I" || x === "--head")
+        ? "HEAD"
+        : has(["-T", "--upload-file"])
+          ? "PUT"
+          : literals.length + files.length > 0
+            ? "POST"
+            : "GET")
+  return classifyApi(method, w, payloadOf(literals, files, cwd))
 }
 
 // 名前が alias の定義(`!` で始まるシェルの alias を含む)なら、その中身が push かを読む
@@ -1647,10 +1720,10 @@ function aliasPushes(
   const body = aliases.get(name)
   if (body === undefined || depth > 8) return false
   if (body.startsWith("!")) return GIT_PUSH_TEXT_RE.test(body)
-  const [first, second] = body.trim().split(/\s+/)
+  const [first, ...rest] = body.trim().split(/\s+/)
   return (
     GIT_PUSH_SUBCOMMANDS.includes(first) ||
-    (first === "subtree" && second === "push") ||
+    (first === "subtree" && rest.includes("push")) ||
     aliasPushes(first, aliases, depth + 1)
   )
 }
@@ -1675,6 +1748,38 @@ function readAliases(
   return out
 }
 
+// コマンドの前に置く語(代入・env・sudo・time・`{`・`then` など)と、そのオプション
+const ASSIGN_PREFIXES = new Set(
+  "export declare typeset local readonly env sudo command builtin exec time nice nohup timeout { ! if then else elif do while until".split(
+    " "
+  )
+)
+// 前に置く語の、値を空白で区切って取るオプション(env -C <dir>・timeout -s <sig>・sudo -u <user> など)
+const PREFIX_VALUE_OPTS = new Set(
+  "-C -u -S -s -k -n -g --chdir --unset --split-string --signal --kill-after --adjustment --user --group".split(
+    " "
+  )
+)
+function isPrefixWord(words: string[], j: number): boolean {
+  const p = words[j]
+  return (
+    /^[A-Za-z_]\w*\+?=/.test(p) ||
+    ASSIGN_PREFIXES.has(path.basename(p)) ||
+    p.startsWith("-") ||
+    /^\d+[smhd]?$/.test(p) ||
+    PREFIX_VALUE_OPTS.has(words[j - 1] ?? "")
+  )
+}
+// words[k] の前の語が、どれもコマンドの前に置く語か(words[k] がコマンドか代入の位置にあるか)
+function inAssignPosition(words: string[], k: number): boolean {
+  for (let j = 0; j < k; j++) if (!isPrefixWord(words, j)) return false
+  return true
+}
+// コマンドの位置の語の添字。無ければ -1
+function commandAt(words: string[]): number {
+  return words.findIndex((_, k) => !isPrefixWord(words, k))
+}
+
 function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   const res: RemoteWrites = { push: false, pr: false }
   const add = (w: RemoteWrites) => {
@@ -1697,7 +1802,7 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
     else if (
       GIT_PUSH_SUBCOMMANDS.includes(sub) ||
       (sub === "subtree" &&
-        inv.tokens.slice(inv.subIdx + 1).some((t) => t.startsWith("push"))) ||
+        inv.tokens.slice(inv.subIdx + 1).includes("push")) ||
       /[$`]/.test(sub)
     )
       res.push = true
@@ -1719,65 +1824,70 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   let ghAliases: Map<string, string> | undefined
   const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd)
   for (const words of commands) {
-    const at = words.findIndex((w) => {
-      const b = path.basename(w)
-      return (
-        b === "gh" || INTERPRETER_RE.test(b) || ["curl", "wget"].includes(b)
-      )
-    })
-    if (words.some((w) => GIT_PUSH_BINARY_RE.test(path.basename(w))))
-      res.push = true
+    const head = commandAt(words)
+    const headName = head === -1 ? "" : path.basename(words[head])
+    // git-push などの実体は、コマンドの位置の語だけを見る(`git checkout -b fix/git-push` を通す)
+    if (GIT_PUSH_BINARY_RE.test(headName)) res.push = true
+    if (INTERPRETER_RE.test(headName)) {
+      // -c・-e などの値に書いたコード。スクリプトのファイルの引数は見ない
+      for (let k = head + 1; k < words.length - 1; k++)
+        if (CODE_OPTION_RE.test(words[k]))
+          add({
+            push: GIT_PUSH_TEXT_RE.test(words[k + 1]),
+            pr: GH_PR_TEXT_RE.test(words[k + 1])
+          })
+      continue
+    }
+    const at = words.findIndex((w) =>
+      ["gh", "curl", "wget"].includes(path.basename(w))
+    )
     if (at === -1) continue
     const name = path.basename(words[at])
     const rest = words.slice(at + 1)
-    if (INTERPRETER_RE.test(name)) {
-      // 1 語の中に書いたコード。パスの形の語(スクリプトのファイル名)は見ない
-      for (const w of rest.filter((x) => !PATH_SHAPED_RE.test(x)))
-        add({ push: GIT_PUSH_TEXT_RE.test(w), pr: GH_PR_TEXT_RE.test(w) })
-    } else if (name === "curl" || name === "wget") {
-      if (rest.some((w) => /api\.github\.com|\/api\/(v3|graphql)\b/.test(w)))
-        add(classifyApi(curlMethod(rest), rest, payloadOf(rest, [], cwd)))
-    } else {
-      const ghTokens = [words[at], ...rest]
-      const skip = (from: number): number => {
-        let idx = from
-        while (idx < ghTokens.length && ghTokens[idx].startsWith("-"))
-          idx += GH_VALUE_OPTS.includes(ghTokens[idx]) ? 2 : 1
-        return idx
-      }
-      const object = ghTokens[skip(1)]
-      if (object === undefined) continue
-      if (object === "api")
-        add(
-          classifyApi(
-            ghApiMethod(ghTokens),
-            ghTokens,
-            payloadOf(ghTokens, flagValues(ghTokens, ["--input"]), cwd)
-          )
+    if (name === "curl" || name === "wget") {
+      if (rest.some((w) => GITHUB_HOST_RE.test(w))) add(curlWrites(rest, cwd))
+      continue
+    }
+    const ghTokens = [words[at], ...rest]
+    const skip = (from: number): number => {
+      let idx = from
+      while (idx < ghTokens.length && ghTokens[idx].startsWith("-"))
+        idx += GH_VALUE_OPTS.includes(ghTokens[idx]) ? 2 : 1
+      return idx
+    }
+    const objIdx = skip(1)
+    const object = ghTokens[objIdx]
+    if (object === undefined) continue
+    if (object === "api") add(ghApiWrites(ghTokens, cwd))
+    else if (!GH_BUILTINS.has(object)) {
+      // 同じコマンドで gh の alias を定義していれば、未知のコマンドを PR の作成と push の両方とみなす
+      if (definesGhAlias) add({ push: true, pr: true })
+      else {
+        ghAliases ??= readAliases(
+          "gh",
+          ["alias", "list"],
+          cwd,
+          /^(\S+):\s+(.*)$/
         )
-      else if (!GH_BUILTINS.has(object)) {
-        // 同じコマンドで gh の alias を定義していれば、未知のコマンドを PR の作成と push の両方とみなす
-        if (definesGhAlias) add({ push: true, pr: true })
-        else {
-          ghAliases ??= readAliases(
-            "gh",
-            ["alias", "list"],
-            cwd,
-            /^(\S+):\s+(.*)$/
-          )
-          const body = ghAliases.get(object)
-          if (body !== undefined)
-            add(
-              /^\s*api\b/.test(body)
-                ? { push: true, pr: true }
-                : {
-                    push: GIT_PUSH_TEXT_RE.test(body),
-                    pr:
-                      /^\s*pr\s+(create|new)\b/.test(body) ||
-                      GH_PR_TEXT_RE.test(body)
-                  }
+        const body = ghAliases.get(object)
+        if (body === undefined) continue
+        // `api` で始まる alias は、展開した後の gh api として読む
+        if (/^\s*api\b/.test(body))
+          add(
+            ghApiWrites(
+              [
+                "gh",
+                ...body.trim().split(/\s+/),
+                ...ghTokens.slice(objIdx + 1)
+              ],
+              cwd
             )
-        }
+          )
+        else
+          add({
+            push: GIT_PUSH_TEXT_RE.test(body),
+            pr: /^\s*pr\s+(create|new)\b/.test(body) || GH_PR_TEXT_RE.test(body)
+          })
       }
     }
   }
@@ -1785,29 +1895,11 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
 }
 
 // コマンドが RAGUEL_CONFIG を変えるか。代入、unset と env -u による削除、env -i による環境の消去を見る。
-// 代入は、代入として実行される位置の語だけを見る。前の語がどれも、代入・ASSIGN_PREFIXES の語・
-// オプションとその値・数のときである(行頭、export・env・declare の引数、`time`・`{`・`then` の後ろ、
+// 代入は、代入として実行される位置の語だけを見る(行頭、export・env・declare の引数、`time`・`{`・`then` の後ろ、
 // `env -C <dir>` の後ろ)。`grep "RAGUEL_CONFIG=" src` のような、ほかのコマンドの引数は拒まない。
-// heredoc でシェルへ渡した本文の代入は、行の走査でも拾う。env -i は字句解析の語だけで見る
-// (`grep "env -i"` を拒まないため)。読むだけの `$RAGUEL_CONFIG` は通す。
-// 名前を変数や置換で組み立てた代入は見ない(既知の限界)
-const ASSIGN_PREFIXES = new Set(
-  "export declare typeset local readonly env sudo command builtin exec time nice nohup timeout { ! if then else elif do while until".split(
-    " "
-  )
-)
-function inAssignPosition(words: string[], k: number): boolean {
-  return words
-    .slice(0, k)
-    .every(
-      (p, j) =>
-        /^[A-Za-z_]\w*\+?=/.test(p) ||
-        ASSIGN_PREFIXES.has(path.basename(p)) ||
-        p.startsWith("-") ||
-        /^\d+[smhd]?$/.test(p) ||
-        (words[j - 1] ?? "").startsWith("-")
-    )
-}
+// heredoc でシェルへ渡した本文の代入は、行の走査でも拾う。env -i は、コマンドの位置の env だけを見る
+// (`grep env -i` を拒まないため)。読むだけの `$RAGUEL_CONFIG` は通す。
+// 名前を変数や置換で組み立てた代入と、printf -v・read・for・declare -n による代入は見ない(既知の限界)
 function swapsRaguelConfig(cmd: string): boolean {
   const tokens = parseCommands(cmd) ?? splitLoosely(cmd)
   for (const words of [
@@ -1826,7 +1918,9 @@ function swapsRaguelConfig(cmd: string): boolean {
         return true
     }
   for (const words of tokens) {
-    const envAt = words.findIndex((w) => path.basename(w) === "env")
+    const envAt = words.findIndex(
+      (w, k) => path.basename(w) === "env" && inAssignPosition(words, k)
+    )
     if (envAt === -1) continue
     for (const w of words.slice(envAt + 1)) {
       if (!w.startsWith("-")) break
@@ -1858,7 +1952,17 @@ try {
   // 行の走査は heredoc と here-string でシェルへ渡した本文の push も拾う(誤検知の側に倒す)
   const pushCandidates = [
     ...findGitInvocations(gitCommandsByTokens(cmd)),
-    ...findGitInvocations(gitCommandsByLines(cmd))
+    // 行の走査では、コマンドの位置(前置きの語の後ろ)・`<<<` の直後・シェルの -c の直後の git だけを
+    // 起動とする。`--reason "git push の前"` や `grep "git push"` のような引数の中の語を起動と読まないため。
+    // heredoc でシェルへ渡した本文の行は、行の先頭の git として拾う
+    ...findGitInvocations(
+      gitCommandsByLines(cmd),
+      (t, i) =>
+        i === commandAt(t) ||
+        t[i - 1] === "<<<" ||
+        (/^-\w*c$/.test(t[i - 1] ?? "") &&
+          t.slice(0, i - 1).some((w) => SHELLS.includes(path.basename(w))))
+    )
   ]
   const isGitPush = pushCandidates.some((inv) => inv.subcommand === "push")
 
@@ -1892,33 +1996,29 @@ try {
     ...new Set([cwd, ...targetDirs(cmd, cwd)].map((d) => findMainRoot(d)))
   ].filter((r) => fs.existsSync(path.join(r, ".codiel", "runs")))
   if (roots.length === 0) pass()
-  const found = roots
-    .map((r) => ({ root: r, run: findActiveRun(r) }))
-    .find((x) => x.run !== null)
-  const root = found?.root ?? roots[0]
-  const run = found?.run ?? null
+  // cd と -C で指した先を含め、見つかった active な run をすべて照らし、どれかが拒めば拒む
+  const actives = roots.flatMap((r) => {
+    const run = findActiveRun(r)
+    return run ? [{ root: r, run }] : []
+  })
   // Raguel の記録は、終わっていない run(止めた run と PR の結末を待つ run を含む)がある間、守る。
   // 止めた後に書き換えると、reopen と adjust-end が数える裁定の無い ASK と STOP を偽れる。
-  // 設定(.codiel/config.json と RAGUEL_CONFIG のファイル)は、run が active・awaiting_human の間だけ守る。
-  // 止めた run は片付けずに残ることが多く、その間ずっと設定の変更を拒むと影響が大きいため
-  // (止めた後の設定の書き換えによる置き場の差し替えは、README の既知の限界)
-  const raguelRoot =
-    run !== null ? root : roots.find((r) => unfinishedRuns(r).length > 0)
-  if (raguelRoot !== undefined) {
-    const raguelWord = writesRaguelFiles(
-      cmd,
-      cwd,
-      raguelTargets(raguelRoot, run !== null)
-    )
+  // 設定(.codiel/config.json と RAGUEL_CONFIG のファイル)と、RAGUEL_CONFIG の代入・削除・env -i は、
+  // run が active・awaiting_human の間だけ拒む。止めた run は片付けずに残ることが多く、その間ずっと
+  // 設定の変更を拒むと影響が大きいため(止めた後の置き場の差し替えは、README の既知の限界)
+  for (const r of roots) {
+    const active = actives.some((a) => a.root === r)
+    if (!active && unfinishedRuns(r).length === 0) continue
+    const raguelWord = writesRaguelFiles(cmd, cwd, raguelTargets(r, active))
     if (raguelWord !== undefined)
       emit(
         "deny",
-        `Raguel の設定と記録(${raguelWord})はシェルで書き換えられません。記録は終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間、設定は run が active・awaiting_human の間守ります。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください`
+        `Raguel の設定と記録(${raguelWord})はシェルで書き換えられません。記録は終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間、設定は run が active・awaiting_human の間守ります。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください。止めた run を片付ける(人が再開して終えるか、run のディレクトリを消す)と、記録の保護は外れます`
       )
-    if (swapsRaguelConfig(cmd))
+    if (active && swapsRaguelConfig(cmd))
       emit(
         "deny",
-        "終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間は、RAGUEL_CONFIG を代入・削除するコマンドと env -i を使えません。Raguel の記録の置き場を差し替えると、codiel-state が裁定の無い ASK と STOP を数えずにフェーズを戻せるためです"
+        "run が active・awaiting_human の間は、RAGUEL_CONFIG を代入・削除するコマンドと env -i を使えません。Raguel の記録の置き場を差し替えると、codiel-state が裁定の無い ASK と STOP を数えずにフェーズを戻せるためです"
       )
   }
   const extra = remoteWrites(cmd, cwd)
@@ -1926,7 +2026,7 @@ try {
   // findActiveRun は active / awaiting_human の run しか返さない。
   // 人間の判断待ち(awaiting_human)中こそ PR 作成や push を許してはならないため、
   // run が存在する限りゲートを適用する(status による分岐はしない)。
-  if (run) {
+  for (const { root, run } of actives) {
     // 親が workflow フェーズの間は、サブ intent が動く。この間の push と PR の操作は、
     // 決まった形のコマンドだけでできた行でしか受けない。標準の run と、ほかのフェーズでは、
     // 既存の字句解析の結果だけで判定する

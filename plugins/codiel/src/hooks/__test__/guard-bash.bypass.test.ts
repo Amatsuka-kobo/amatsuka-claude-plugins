@@ -60,13 +60,20 @@ const RAGUEL_CONFIG_SWAPS = [
   `timeout 5 env RAGUEL_CONFIG=/tmp/empty.json ${CLI}`
 ]
 
-test("active と止めた run がある間は、RAGUEL_CONFIG を差し替えるコマンドを拒む", () => {
-  for (const root of [setupRun(), stopped()])
-    for (const command of RAGUEL_CONFIG_SWAPS) {
-      const r = hook(root, command)
-      expect(r?.permissionDecision, command).toBe("deny")
-      expect(r?.permissionDecisionReason).toContain("RAGUEL_CONFIG")
-    }
+test("run が active の間は、RAGUEL_CONFIG を差し替えるコマンドを拒む", () => {
+  const root = setupRun()
+  for (const command of RAGUEL_CONFIG_SWAPS) {
+    const r = hook(root, command)
+    expect(r?.permissionDecision, command).toBe("deny")
+    expect(r?.permissionDecisionReason).toContain("RAGUEL_CONFIG")
+  }
+})
+
+// 止めた後は .codiel/config.json の書き換えで同じ差し替えができるので、環境変数も設定と同じ期間だけ拒む
+test("止めた run だけがあるときは、RAGUEL_CONFIG の差し替えを拒まない", () => {
+  const root = stopped()
+  for (const command of RAGUEL_CONFIG_SWAPS)
+    expect(decision(root, command), command).toBe(undefined)
 })
 
 test("RAGUEL_CONFIG を読むだけのコマンドと、run が無いときの差し替えは通す", () => {
@@ -81,7 +88,8 @@ test("RAGUEL_CONFIG を読むだけのコマンドと、run が無いときの�
     "rg 'RAGUEL_CONFIG=/tmp/x' -n .",
     'echo "RAGUEL_CONFIG=/tmp/x"',
     'git commit --allow-empty -m "RAGUEL_CONFIG=/tmp/x の例を書く"',
-    'git commit --allow-empty -m "docs: env -i を使わない"'
+    'git commit --allow-empty -m "docs: env -i を使わない"',
+    "grep env -i README.md"
   ])
     expect(decision(root, command), command).toBe(undefined)
   expect(decision(newProject(), RAGUEL_CONFIG_SWAPS[0])).toBe(undefined)
@@ -97,6 +105,14 @@ test("止めた run がある間も Raguel の記録はシェルで書き換え�
   expect(r?.permissionDecision).toBe("deny")
   expect(r?.permissionDecisionReason).toContain("Raguel の設定と記録")
   expect(hook(root, "echo '{}' > .codiel/config.json", env)).toBe(null)
+  // cd の後の相対パスも、cd の行き先を基準に解く
+  const cdWrite = hook(
+    root,
+    "cd .raguel && echo x >> cases/demo/outcomes.jsonl",
+    env
+  )
+  expect(cdWrite?.permissionDecision).toBe("deny")
+  expect(cdWrite?.permissionDecisionReason).toContain("片付ける")
 })
 
 // --- gh api・curl・GitHub MCP 以外の書き方の push と PR の作成 ---
@@ -109,7 +125,13 @@ const API_PR_CREATES = [
 ]
 const API_PUSHES = [
   "gh api -X PATCH repos/o/r/git/refs/heads/codiel/demo -f sha=abc",
-  "gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc",
+  "gh api -iX PATCH repos/o/r/git/refs/heads/x -f sha=abc",
+  "gh api -X PUT repos/o/r/pulls/1/update-branch",
+  "gh api repos/o/r/merge-upstream -f branch=main",
+  "gh api repos/o/r/branches/x/rename -f new_name=y",
+  "gh api graphql -f query='mutation { updatePullRequestBranch(input: {}) { clientMutationId } }'",
+  "curl -sX PATCH https://API.GitHub.com/repos/o/r/git/refs/heads/x -d '{}'",
+  "curl -sT a.txt https://api.github.com/repos/o/r/contents/a.txt",
   "gh api -X PUT repos/o/r/contents/a.txt -f message=m -f content=eA== -f branch=codiel/demo",
   "gh api -X DELETE repos/o/r/contents/a.txt -f message=m -f sha=abc",
   "gh api graphql -f query='mutation { createCommitOnBranch(input: {}) { clientMutationId } }'",
@@ -317,4 +339,71 @@ test("止めた adjust の run がある間も、標準入力で本文を渡す 
       command
     ).toContain("adjust の途中で止めた run")
   expect(decision(root, "gh api repos/o/r/pulls")).toBe(undefined)
+})
+
+// --- push とみなさない書き込みと語(#435 のレビュー) ---
+
+test("ref の作成と削除・PR のマージ・GET の結合フラグ・-f の @ は、push できないフェーズでも通す", () => {
+  const root = setupRun()
+  for (const command of [
+    "gh api repos/o/r/git/refs/heads/codiel/demo--sub-a -X DELETE",
+    "gh api -iX DELETE repos/o/r/git/refs/heads/x",
+    "gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc",
+    "gh api graphql -f query='mutation { deleteRef(input: {}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { createRef(input: {}) { clientMutationId } }'",
+    "gh api -iX GET repos/o/r/git/refs/heads/x",
+    "curl -sG https://api.github.com/repos/o/r/pulls -d state=open",
+    "gh api graphql -f query=@q.graphql",
+    "git checkout -b fix/git-push",
+    'node scripts/codiel-state.mjs stop --slug demo --reason "git push の前"',
+    'grep -rn "git[ ]push" docs',
+    'grep -rn "git push" docs',
+    'git commit --allow-empty -m "docs: git push の手順を書く"',
+    "git --namespace foo status"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+test("値を空白で区切って取る git のグローバルオプションの後ろの push を拒む", () => {
+  const root = setupRun()
+  for (const command of [
+    "git --namespace foo push origin codiel/demo",
+    "git --attr-source HEAD push origin codiel/demo",
+    "git --config-env core.pager=HOME push origin codiel/demo"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+})
+
+test("REST は本文を読めなくても書き込みとみなさず、GraphQL は読めない本文を書き込みとみなす", () => {
+  const root = setupRunAtTriage()
+  cli(root, ["complete-phase", "triage", "--slug", SLUG])
+  cli(root, ["adjust-start", "--slug", SLUG])
+  cli(root, ["stop", "--slug", SLUG, "--reason", "user"])
+  expect(decision(root, "gh api repos/o/r/issues/1/comments --input -")).toBe(
+    undefined
+  )
+  expect(decision(root, "gh api graphql --input -")).toBe("deny")
+})
+
+test.skipIf(!hasGh)(
+  "gh の alias の本文が api で始まるときは、展開した gh api として読む",
+  () => {
+    const root = setupRun()
+    const env = ghEnv()
+    fs.writeFileSync(
+      path.join(env.GH_CONFIG_DIR, "config.yml"),
+      "aliases:\n    rf: api -X PATCH repos/o/r/git/refs/heads/x\n    prs: api repos/o/r/pulls\n"
+    )
+    expect(hook(root, "gh rf -f sha=abc", env)?.permissionDecision).toBe("deny")
+    expect(hook(root, "gh prs", env)).toBe(null)
+  }
+)
+
+test("cd と -C で指した複数のプロジェクトの active な run をすべて照らす", () => {
+  const atPr = setupRunAtPr()
+  const atIntent = setupRun()
+  expect(decision(atPr, `git -C ${atIntent} push origin codiel/demo`)).toBe(
+    "deny"
+  )
+  expect(decision(atPr, "git push origin codiel/demo")).toBe(undefined)
 })

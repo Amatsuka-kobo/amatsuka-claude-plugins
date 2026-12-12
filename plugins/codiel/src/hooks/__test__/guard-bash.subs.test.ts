@@ -717,3 +717,32 @@ test("コマンドの名前によらず、1 語の中に書いた push と PR �
   ])
     expect(decisionOf(main, `cd "${wt}" && ${tail}`), tail).toBe("ask")
 })
+
+// phase-workflow.md の「ブランチの作り直し」の手順8・「マージ」の手順7・「サブを外す」の手順3と4の
+// コマンドを、そのまま流す(#435 のレビュー。ref の削除を push とみなして止めた退行の再発を防ぐ)
+const WORKFLOW_REFERENCE_COMMANDS = [
+  `gh api repos/o/r/git/refs/heads/${SUB_BRANCH} -X DELETE`,
+  `gh api repos/o/r/git/refs/heads/${SUB_BRANCH}-r1 -X DELETE`,
+  "gh pr close 5",
+  `git branch -D ${SUB_BRANCH}`
+]
+
+test("workflow フェーズでは、phase-workflow.md のサブの片付けのコマンドを通す", () => {
+  const { main } = setupWorkflowRun()
+  for (const cmd of WORKFLOW_REFERENCE_COMMANDS)
+    expect(decisionOf(main, cmd), cmd).toBeNull()
+})
+
+test("親が adjust に割り込んだ間も、phase-workflow.md のサブの片付けのコマンドを通す", () => {
+  const { main } = setupWorkflowRun()
+  patchState(main, (s) => {
+    s.adjust = {
+      from: "workflow",
+      fromRunStatus: "active",
+      fromPhaseStatus: "in_progress",
+      startHead: "0000000000000000000000000000000000000000"
+    } as never
+  })
+  for (const cmd of WORKFLOW_REFERENCE_COMMANDS)
+    expect(decisionOf(main, cmd), cmd).toBeNull()
+})
