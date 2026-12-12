@@ -222,13 +222,13 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 
 ## サブを外す
 
-サブ intent の分け方を変えるときなど、不要になった未マージのサブを、親の `workflow` が pending か in_progress の間に外す。マージ済みのサブは外せない。`reopen --mode standard` は未マージのサブをまとめて外すので、その場面ではこの手順を行わない。
+サブ intent の分け方を変えるときなど、不要になった未マージのサブを、親の `workflow` が pending か in_progress の間と、親が adjust の間に外す。マージ済みのサブは外せない。`reopen --mode standard` は未マージのサブをまとめて外すので、その場面ではこの手順を行わない。
 
 1. 外すサブに依存する外していないサブがあるときは、依存するサブを先に外すか、`depends` を直す。
-2. `sub-drop --slug <親> --sub <サブ>` を呼ぶ。人の裁定を待つフェーズか裁定の無い STOP を理由に拒否されたら、`mark-ask workflow` で「承認して外す」「中止」を聞き、承認されたら `--human-approved` を付けて呼び直す。
+2. `sub-drop --slug <親> --sub <サブ>` を呼ぶ。人の裁定を待つフェーズか裁定の無い STOP を理由に拒否されたら、`mark-ask workflow` で「承認して外す」「中止」を聞き、承認されたら `--human-approved` を付けて呼び直す。親が adjust の間は `mark-ask` が使えないので、AskUserQuestion だけで聞く。
 3. github モードで `<PR>` が開いていれば、`gh pr close <PR>` で閉じる。
 4. サブの worktree とローカルのブランチを、「マージ」の手順7と同じに消す。github モードでは、リモートのブランチも消す。
-5. サブ intent の `status` を `withdrawn` にする。`workflow` が pending のときは、`start-phase workflow` の後に、「始め方」の手順3のコミットへ含める。in_progress のときは、すぐにコミットする。
+5. サブ intent の `status` を `withdrawn` にする。`workflow` が pending のときは、`start-phase workflow` の後に、「始め方」の手順3のコミットへ含める。in_progress のときと、親が adjust の間は、すぐにコミットする。
 
 外したサブの slug は、`sub-add` で使い直せない。同じ内容のサブを足すときは、別の slug の intent を作る。
 
