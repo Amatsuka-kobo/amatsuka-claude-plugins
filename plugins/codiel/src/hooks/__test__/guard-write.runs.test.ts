@@ -214,6 +214,27 @@ test("R12: active と awaiting_human の run で、3 種のパスへの Write �
   }
 })
 
+// 止めた後に記録を書き換えると、裁定の無い ASK と STOP を偽れる。reopen と adjust-end はその数で判定する(#435)
+test("R12: 止めた run と PR の結末を待つ run があれば 3 種のパスへの Write を拒み、終えた run だけなら通す", () => {
+  for (const [status, expected] of [
+    ["stopped", "deny"],
+    ["awaiting_outcome", "deny"],
+    ["completed", undefined],
+    ["rejected", undefined]
+  ] as const) {
+    const root = setupRun()
+    patchState(root, (s) => {
+      s.status = status
+    })
+    const { env, targets } = raguelEnv(root)
+    for (const rel of targets)
+      expect(
+        hook(root, "Write", path.join(root, rel), env)?.permissionDecision,
+        `${status} ${rel}`
+      ).toBe(expected)
+  }
+})
+
 test("R12: run が無ければ、3 種のパスへの Write と Edit は通す", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "gw-"))
   const { env, targets } = raguelEnv(root)

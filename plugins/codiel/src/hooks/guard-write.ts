@@ -21,6 +21,7 @@ import {
   resolvePhysicalPath,
   subForPath
 } from "./lib.js"
+import { unfinishedRuns } from "./runs.js"
 
 const DOC_PHASES = new Set<string | null>([
   "intent",
@@ -344,13 +345,14 @@ try {
   const run = findActiveRun(mainRoot)
   // Raguel の設定と記録(Raguel 設計書 §6.13.4)。awaiting_human の run でも効かせるため、
   // status で通す分岐より前に置く。state.intent・config の読み込み・退避先の判定より前なので、
-  // それらの扱いに左右されない。
-  if (run) {
+  // それらの扱いに左右されない。止めた run と PR の結末を待つ run の間も守る。止めた後に書き換えると、
+  // reopen と adjust-end が数える裁定の無い ASK と STOP を偽れるため(#435)
+  if (run || unfinishedRuns(mainRoot).length > 0) {
     const target = raguelTarget(abs, mainRoot)
     if (target)
       emit(
         "deny",
-        `run の間(active・awaiting_human)は Raguel の設定と記録(${target})を書き換えられません。ゲートの偽装を防ぐためです。変更するときは run を止めるか、利用者が自分で変更してください`
+        `終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間は、Raguel の設定と記録(${target})を書き換えられません。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください`
       )
   }
   if (!run) pass()
