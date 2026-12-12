@@ -105,6 +105,54 @@ test("pass-gate 検査 7: ASK は誤検知の裁定(false-positive)でも --huma
   expect(r.out.state.phases.intent.humanApproved).toBe(true)
 })
 
+test("pass-gate --jev-approved: ASK だけを受け、裁定 jev-as-is を求め、jevApproved を humanApproved と分けて残す(#375)", () => {
+  const root = gateRun()
+  recordEvaluation(root, "demo", "intent", "ASK", "ev-jev")
+  const jev = (...extra: string[]) =>
+    run(root, [
+      ...gateArgs("intent", "ev-jev", "ASK"),
+      "--jev-approved",
+      ...extra
+    ])
+  // 人の承認と同時には付けられない
+  let r = jev("--human-approved")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/同時に付けられません/)
+  r = jev()
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/裁定の記録が要ります/)
+  // 人の as-is では Jev の承認として通らない
+  recordRuling(root, "demo", "intent", "ev-jev", "as-is")
+  r = jev()
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(
+    /ruling が jev-as-is であることが要ります\(記録: as-is\)/
+  )
+  recordRuling(root, "demo", "intent", "ev-jev", "jev-as-is")
+  r = jev()
+  expect(r.code).toBe(0)
+  expect(r.out.state.phases.intent.jevApproved).toBe(true)
+  expect(r.out.state.phases.intent.humanApproved).toBeUndefined()
+})
+
+test("pass-gate --jev-approved は --verdict ASK のときだけ受け、人の --human-approved は jev-as-is を受けない(#375)", () => {
+  const root = gateRun()
+  recordEvaluation(root, "demo", "intent", "STOP", "ev-stop")
+  let r = run(root, [
+    ...gateArgs("intent", "ev-stop", "STOP"),
+    "--jev-approved"
+  ])
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/--verdict ASK のときだけ/)
+  recordEvaluation(root, "demo", "intent", "ASK", "ev-ask")
+  recordRuling(root, "demo", "intent", "ev-ask", "jev-as-is")
+  r = run(root, [...gateArgs("intent", "ev-ask", "ASK"), "--human-approved"])
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(
+    /ruling が as-is か false-positive であることが要ります\(記録: jev-as-is\)/
+  )
+})
+
 test("pass-gate 検査 7: --human-approved には裁定の記録が要り、ASK は as-is か false-positive、STOP は false-positive だけを受ける", () => {
   const root = gateRun()
   recordEvaluation(root, "demo", "intent", "ASK", "ev-ask")
