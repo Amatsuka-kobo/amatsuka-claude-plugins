@@ -437,7 +437,15 @@ var PUSH_VALUE_OPTIONS = [
   "--receive-pack",
   "--exec"
 ];
-function pushTargets(inv, current) {
+function pushTargets(inv, cwd) {
+  let dir = cwd;
+  const before = inv.tokens.slice(0, inv.subIdx);
+  for (let i = 0; i < before.length; i++) {
+    if (before[i] === "-C") dir = path4.resolve(dir, before[++i] ?? "");
+    else if (before[i].startsWith("--git-dir") || before[i].startsWith("--work-tree"))
+      return null;
+  }
+  const current = gitCurrentBranch(dir);
   const positional = [];
   const args = pushArgs(inv);
   for (let i = 0; i < args.length; i++) {
@@ -460,6 +468,24 @@ function pushTargets(inv, current) {
     }
   }
   return names;
+}
+function ghPrCreateTokens(cmd) {
+  const out = [];
+  for (const words of parseCommands(cmd) ?? splitLoosely(cmd)) {
+    const start = words.findIndex((w) => w === "gh" || w.endsWith("/gh"));
+    if (start === -1) continue;
+    const tokens = words.slice(start);
+    const skip = (from) => {
+      let idx = from;
+      while (idx < tokens.length && tokens[idx].startsWith("-"))
+        idx += GH_VALUE_OPTS.includes(tokens[idx]) ? 2 : 1;
+      return idx;
+    };
+    const objIdx = skip(1);
+    if (tokens[objIdx] === "pr" && ["create", "new"].includes(tokens[skip(objIdx + 1)]))
+      out.push(tokens);
+  }
+  return out;
 }
 var FORCE_TOKENS = [
   "--force",
@@ -1453,20 +1479,19 @@ try {
     ))
       emit("deny", "run \u4E2D\u306E PR \u306B\u306F `--label codiel` \u3092\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044");
   }
-  const stopped = stoppedAdjustRuns(root);
-  if (stopped.length > 0) {
-    const current = gitCurrentBranch(cwd);
+  const pushes = pushCandidates.filter((inv) => inv.subcommand === "push");
+  const prCreates = ghPrCreateTokens(cmd);
+  if (pushes.length > 0 || prCreates.length > 0) {
+    const stopped = stoppedAdjustRuns(root);
     const branches = new Set(stopped.map((r) => r.branch));
     const hits = (names) => names.some((n) => n === null || branches.has(n));
-    const blocked = pushCandidates.some(
-      (inv) => inv.subcommand === "push" && hits(pushTargets(inv, current) ?? [null])
-    ) || findGhInvocations(cmd).some((inv) => {
-      if (inv.command !== "pr create") return false;
-      const heads = flagValues(inv.tokens, ["--head", "-H"]).map(
+    const current = gitCurrentBranch(cwd);
+    const blocked = stopped.length > 0 && (pushes.some((inv) => hits(pushTargets(inv, cwd) ?? [null])) || prCreates.some((tokens) => {
+      const heads = flagValues(tokens, ["--head", "-H"]).map(
         (h) => h.slice(h.lastIndexOf(":") + 1)
       );
       return hits(heads.length > 0 ? heads : [current]);
-    });
+    }));
     if (blocked)
       emit(
         "deny",

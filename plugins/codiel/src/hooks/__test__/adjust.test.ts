@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "vitest"
@@ -169,4 +170,23 @@ test("止めた run と関係の無いブランチへの push と PR の作成�
   expect(
     mcp(root, "push_files", { branch: "other" })?.permissionDecision
   ).not.toBe("deny")
+})
+
+test("git -C で別の作業ツリーの今のブランチを送る push と、gh pr new も拒む", () => {
+  const root = setupStoppedFromOtherBranch()
+  // root は other にいるので、cwd と -C の指す先で今のブランチが違う作業ツリーを用意する
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), "wt-"))
+  git(root, "worktree", "add", "-q", other, "codiel/demo")
+  const viaC = hook(root, `git -C ${other} push origin`)
+  expect(viaC?.permissionDecision).toBe("deny")
+  expect(
+    hook(root, `git -C ${other} push origin HEAD`)?.permissionDecision
+  ).toBe("deny")
+  expect(
+    hook(
+      root,
+      `gh pr new --label codiel --head codiel/demo --title t --body "x ${MARKER}"`
+    )?.permissionDecision
+  ).toBe("deny")
+  expect(hook(root, "git push origin")).toBe(null)
 })

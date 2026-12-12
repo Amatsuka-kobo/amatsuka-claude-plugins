@@ -120,10 +120,19 @@ const PUSH_VALUE_OPTIONS = [
 // push の宛先と送り元のブランチ名。refspec の左辺と右辺の両方を返し、HEAD は今のブランチ、
 // refs/heads/ と先頭の + は外す。refspec が無ければ今のブランチを返す。
 // --all・--mirror・ワイルドカードと、今のブランチを知れない HEAD は解析できないので null
-function pushTargets(
-  inv: GitInvocation,
-  current: string | null
-): string[] | null {
+function pushTargets(inv: GitInvocation, cwd: string): string[] | null {
+  // git -C <dir> push は、その作業ツリーの今のブランチを使う。--git-dir・--work-tree は解析しない
+  let dir = cwd
+  const before = inv.tokens.slice(0, inv.subIdx)
+  for (let i = 0; i < before.length; i++) {
+    if (before[i] === "-C") dir = path.resolve(dir, before[++i] ?? "")
+    else if (
+      before[i].startsWith("--git-dir") ||
+      before[i].startsWith("--work-tree")
+    )
+      return null
+  }
+  const current = gitCurrentBranch(dir)
   const positional: string[] = []
   const args = pushArgs(inv)
   for (let i = 0; i < args.length; i++) {
@@ -147,6 +156,29 @@ function pushTargets(
     }
   }
   return names
+}
+
+// gh pr create と、別名の gh pr new の起動(トークン列)
+function ghPrCreateTokens(cmd: string): string[][] {
+  const out: string[][] = []
+  for (const words of parseCommands(cmd) ?? splitLoosely(cmd)) {
+    const start = words.findIndex((w) => w === "gh" || w.endsWith("/gh"))
+    if (start === -1) continue
+    const tokens = words.slice(start)
+    const skip = (from: number): number => {
+      let idx = from
+      while (idx < tokens.length && tokens[idx].startsWith("-"))
+        idx += GH_VALUE_OPTS.includes(tokens[idx]) ? 2 : 1
+      return idx
+    }
+    const objIdx = skip(1)
+    if (
+      tokens[objIdx] === "pr" &&
+      ["create", "new"].includes(tokens[skip(objIdx + 1)])
+    )
+      out.push(tokens)
+  }
+  return out
 }
 
 // force push とみなすオプショントークン。`--force-with-lease`/`--force-if-includes` は
@@ -1762,25 +1794,25 @@ try {
       emit("deny", "run 中の PR には `--label codiel` を付けてください")
   }
   // adjust の途中で止めた run は、reopen --to adjust で戻るまで、adjust で入れたコミットを出させない。
-  // push の宛先と PR の head を、止めた run のブランチと照らす。宛先を解析できない push も拒む
-  const stopped = stoppedAdjustRuns(root)
-  if (stopped.length > 0) {
-    const current = gitCurrentBranch(cwd)
+  // push と PR の作成と分かったときだけ、止めた run を読み、push の宛先と PR の head を照らす。
+  // 宛先を解析できない push も拒む
+  const pushes = pushCandidates.filter((inv) => inv.subcommand === "push")
+  const prCreates = ghPrCreateTokens(cmd)
+  if (pushes.length > 0 || prCreates.length > 0) {
+    const stopped = stoppedAdjustRuns(root)
     const branches = new Set(stopped.map((r) => r.branch))
     const hits = (names: (string | null)[]): boolean =>
       names.some((n) => n === null || branches.has(n))
+    const current = gitCurrentBranch(cwd)
     const blocked =
-      pushCandidates.some(
-        (inv) =>
-          inv.subcommand === "push" && hits(pushTargets(inv, current) ?? [null])
-      ) ||
-      findGhInvocations(cmd).some((inv) => {
-        if (inv.command !== "pr create") return false
-        const heads = flagValues(inv.tokens, ["--head", "-H"]).map((h) =>
-          h.slice(h.lastIndexOf(":") + 1)
-        )
-        return hits(heads.length > 0 ? heads : [current])
-      })
+      stopped.length > 0 &&
+      (pushes.some((inv) => hits(pushTargets(inv, cwd) ?? [null])) ||
+        prCreates.some((tokens) => {
+          const heads = flagValues(tokens, ["--head", "-H"]).map((h) =>
+            h.slice(h.lastIndexOf(":") + 1)
+          )
+          return hits(heads.length > 0 ? heads : [current])
+        }))
     if (blocked)
       emit(
         "deny",
