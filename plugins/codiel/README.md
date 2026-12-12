@@ -105,6 +105,7 @@ run があれば自動的に再開します。人の確認を待って `awaiting
                  (所見が 0 件なら skip)                         ▶ Raguel: evaluate_code(修正の都度)
 [triage]         fix-loop で不採用にした medium/low の指摘をユーザーに提示し、指示のもと
                  github はフォローアップ Issue を起票、local は intent 草案を書く
+                 (Auto Ask が有効で、全所見を Jev が決めたときは、人に聞かずに起票)
 [adjust]         人と AI が run の規則に縛られずに会話し、修正や Issue の起票をする。終えるときは
                  AI がやり直すフェーズを提案し、人が決める。Auto Ask が有効でも必ず人を待つ
 [finalize]       intent の原文(`## ASIS`/`## TOBE`)の要望ごとに達成/未達/要確認/持ち越しを報告し、
@@ -131,7 +132,7 @@ adjust は、triage の後に置いたフェーズです。run の規則に縛�
 
 - 修正は `codiel(adjust): <要約> (<slug>)` でコミットします。adjust の間は、`git push` と PR の作成を hook が拒みます。
 - どのフェーズの途中でも、待っている問いへの答えでない発言で adjust に割り込めます。対象は、run の成果物か進め方を変える要望です。進み具合の質問や「続けて」は、割り込みに当たりません。答えか割り込みか迷うときは、どちらとして扱うかを聞きます。合図はスキルの文面で見分けるので、答えと取り違えたときは adjust に入りません。
-- 割り込みで足した要望は、intent の原文の末尾へ追記します。Raguel の ASK を待っている間は、追記を書かずに控え、裁定の後に書きます。
+- 割り込みで足した要望は、intent の原文の末尾へ追記します。作業中のフェーズか人の確認を待っている間の割り込みは、adjust の間にコミットします。フェーズの間の割り込みは、`continue` で戻るときだけ、コミットせずに残して次のフェーズの `start-phase` の後にコミットし、フェーズ名で戻すときは `adjust-end` の前にコミットします。test-spec と dev-plan の一方だけが passed のときも、フェーズの間と同じです。Raguel の ASK を待っている間の割り込みは、追記を書かずに控えます。`continue` なら裁定の後に、フェーズ名なら戻り先の `start-phase` の後に、戻り先が intent なら intent の書き込みに含めて書きます。詳細は `skills/orchestrating-runs/references/adjust.md` の「原文の追記」にあります。
 - 終えるときは、変えたものから成果物が古くなった最も早いフェーズを、AI が戻り先として提案します。人が決めると、`adjust-end` がそのフェーズを戻します。変えたものが会話と Issue の起票だけなら、そのまま続けます。
 - PR 待ちから adjust に戻ったときは、直した後に finalize をやり直します。
 
@@ -139,11 +140,15 @@ adjust は、triage の後に置いたフェーズです。run の規則に縛�
 | --- | --- |
 | intent の原文に、run に含める要望を足した | intent |
 | 設計の論点・設計書 | discuss・design |
+| サブ intent の分け方(Workflow モード) | workflow |
 | テスト仕様・開発手順書 | test-spec・dev-plan |
 | テストのコード | test-code |
 | 製品のコード | test-loop |
+| Workflow モードの親で、マージ済みのサブの成果物 | test-loop |
 | 持続層の文書 | intent-sync |
 | run の外の文書だけ(README など) | pr |
+| 新しい intent 草案 | triage |
+| run に含めない原文の追記と持ち越しの注記だけ | そのまま続ける |
 | 会話と Issue の起票だけ | そのまま続ける |
 
 実装フェーズでは、依存関係の無い開発ステップを worktree(`.codiel/worktrees/` 配下の一時ディレクトリ)
@@ -242,6 +247,7 @@ Raguel の設定が `.codiel/config.json` の `raguel` に無く、`.gitignore` 
 - 1.2 で intent だけを残して終えた run は、1.3 で同じ intent から本来の run を始められません。slug を付け直して始めてください。
 - slug に `-try-<数字>` を含められません。Raguel の run ID は `<slug>`、サブは `<slug>.s<k>`(作り直した後は `.r<m>`)、サブのブランチは `codiel/<親>--<サブ>[.r<m>]` に変わりました。コミットの件名の `try-<n>` もありません。
 - `.gitignore` に要る E2E の行が変わりました(`<testsDir>/e2e/**/reports/[0-9]*-*` とその `/**`・`results.json` などの否定の行)。更新後の `/codiel:run` は、行が足りないと止まって `/codiel:init` を案内します。`/codiel:init` をやり直すと新しい行が足されます。古い行は残るので、消すかどうかは利用者が決めてください。
+- 1.2 で `TYPESAFE_API_KEY` を Raguel に届けていた利用者は、更新した時点から Auto Ask が有効になります。ASK が先に Jev に回り、Jev が「このまま承認」を選ぶとゲートを通ります。切るには鍵を外してください。鍵を外すと、Jev による内容の判定も止まります。
 - `CLAUDE.md` の `## Codiel` の規則が変わりました。ASK は Raguel の手順で Jev の裁定を受け、Jev を使えないときか Jev が人に回したときに人が裁定します。`/codiel:init` をやり直して差分を取り込んでください。取り込まなくても run は止まらず、run の中では Raguel の手順を優先します。`/codiel:run` が、違いがあることを1回知らせます。
 - 次のものを廃止しました。PR の前のタスクレビューと `step-update` の `--review`・`--review-summary`(使うと、廃止した旨のエラーで止まります)、`sub-add --merged`、`subs --try`、carry-over フェーズ、`stop --reason intent-updated` です。run の途中の要望の追加は adjust で扱います。
 - review の観点は、frontend・backend・data・infra を `application` にまとめ、`application`・`doc`・`security`・`generic` の4つにしました。
@@ -359,14 +365,20 @@ Raguel の判定は、決定論のルール層に、Jev(TypeSafe AI)による判
 
 ### Auto Ask: 鍵を Raguel MCP に届けると、確認が先に Jev に回る
 
-`TYPESAFE_API_KEY` が Raguel MCP のプロセスに届いていると、Auto Ask が有効になります。有効にする引数や設定はありません。オーケストレーターは確認のたびに Raguel の `ask_jev` ツールを呼び、Jev を使えないと返ってきたら人に聞きます。鍵は Claude Code を起動したときの環境変数が正なので、設定したり外したりした後は Claude Code を起動し直してください。切る設定は無く、切るときは鍵を外します。鍵を外すと、Jev による内容の判定も止まります。Auto Ask は、確認の問いに添えるユーザーの原文・持続層の意図的な制約・所見の抜粋を TypeSafe AI へ送ります。
+`TYPESAFE_API_KEY` が Raguel MCP のプロセスに届いていると、Auto Ask が有効になります。有効にする引数や設定はありません。オーケストレーターは確認のたびに Raguel の `ask_jev` ツールを呼び、Jev を使えないと返ってきたら人に聞きます。鍵は Claude Code を起動したときの環境変数が正なので、設定したり外したりした後は Claude Code を起動し直してください。切る設定は無く、切るときは鍵を外します。鍵を外すと、Jev による内容の判定も止まります。
+
+Auto Ask が TypeSafe AI へ送るものは、確認の種類で違います。
+
+- `raguel-ask`(Raguel の ASK)は、評価対象の本文(秘密情報をマスクしたもの。最大 40,000 バイト)と `objective`・`decisionPoint`・所見、ユーザーの原文と持続層の意図的な制約の引用を送ります。
+- `outside-files`(run の外のファイル)と `triage` は、intent の本文と、確認の対象の引用を送ります。
+- `stop-fix` は、評価対象の本文を送りません。所見と直し方の案を送ります。
 
 Jev に回る確認は、次の4つです。
 
 - Raguel の ASK。Jev が選ぶのは「修正して再提出」と「このまま承認」の2つで、決められないときは人に回します。
 - pr の前の、run の外のファイルの扱い
 - 持続層の領域名の決定(intent-sync で `domains` が空のとき)
-- triage の起票の判断
+- triage の起票の判断。全所見を Jev が決めたときは、人に聞かずに起票します。
 
 人に聞く確認は、次のとおりです。
 

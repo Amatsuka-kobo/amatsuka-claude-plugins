@@ -477,6 +477,7 @@ digraph filing_followup_issues {
 
   read_report [label="reports/review-<n>.md の\nfix-loop で不採用にした\nmedium/low 所見を抽出", shape=box];
   jev [label="所見ごとに ask_jev(kind: triage)で\n起票するかを Jev に通す\n(file-issue は起票対象、skip は見送り。\nJev を使えないとき・人に回ったときは人へ)", shape=box];
+  need_ask [label="人に聞く事柄が残っているか?\n(人に回った所見がある、または\n起票の対象が2件以上でまとめ方を決める)", shape=diamond];
   list [label="人に回った所見の\n番号付き一覧を提示\n(番号・severity・要約・対象)", shape=box];
   ask_user [label="起票対象・まとめ方・見送りを\nユーザーに確認", shape=box, style=filled, fillcolor="#fff2cc"];
   wait [label="ユーザーの回答が\n来たか?", shape=diamond];
@@ -495,7 +496,10 @@ digraph filing_followup_issues {
   complete [label="codiel-state complete-phase triage --slug <slug>", shape=box, style=filled, fillcolor="#ccffcc"];
   adjust [label="adjust-start で adjust に入る\n(人が終わりを告げるまで finalize へ進まない)", shape=ellipse, style=filled, fillcolor="#fff2cc"];
 
-  read_report -> jev -> list -> ask_user -> wait;
+  read_report -> jev -> need_ask;
+  need_ask -> list [label="あり"];
+  need_ask -> for_each [label="なし\n(一覧の提示と質問を省く)"];
+  list -> ask_user -> wait;
   wait -> ask_user [label="未回答\n(先に進まない)"];
   wait -> for_each [label="回答あり"];
   for_each -> mode;

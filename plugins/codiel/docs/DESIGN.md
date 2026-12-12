@@ -11,7 +11,7 @@
 - スキルの記述様式は superpowers を模倣する(チェックリスト・プロセスフローチャート)。HARD-GATE と Red Flags は廃止した(§6 に理由)。
   ただし superpowers への依存はなく、プラグインとして自己完結する。
 - **設計工程は人間と共同で行う**: intent フェーズ(聞き取りと承認ゲート)・discuss フェーズ
-  (論点の合意)・design ウォークスルー(設計書の確認)・triage(起票指示)・adjust(人との会話)が常設の人間参加ポイント。
+  (論点の合意)・design ウォークスルー(設計書の確認)・triage(起票指示。Auto Ask が無効なとき)・adjust(人との会話)が常設の人間参加ポイント。
   それ以外のフェーズに固定承認ポイントはなく、人間が介入するのは Raguel が ASK / STOP を
   出したときと、手順が定める確認(`mark-ask --kind confirm`)のときだけである。
 - **Claude Code 上で完結するプラグインである**(下記「実行環境の制約」)。
@@ -37,7 +37,7 @@
 |---|---|
 | 実行環境 | Claude Code 上で完結。Anthropic API 不使用・Python 等の追加ランタイム不使用・ユーザーへの CLI 操作要求なし(§0) |
 | superpowers の扱い | スタイルのみ模倣。依存しない自前スキル群 |
-| 人間の承認ゲート | discuss フェーズ・design ウォークスルー・triage・adjust は常設の人間参加ポイント(adjust は Auto Ask が有効でも必ず人を待つ)。それ以外は Raguel の ASK / STOP と、手順が定める確認(`mark-ask --kind confirm`。pr フェーズの `codiel` ラベルの用意、委譲先が決めずに返した単位など)だけで、PROCEED が続く限り自律 |
+| 人間の承認ゲート | discuss フェーズ・design ウォークスルー・adjust は常設の人間参加ポイント(adjust は Auto Ask が有効でも必ず人を待つ)。triage も、Auto Ask が無効なときは常設の人間参加ポイントである(有効なときは、全所見を Jev が決めれば人に聞かずに起票する)。それ以外は Raguel の ASK / STOP と、手順が定める確認(`mark-ask --kind confirm`。pr フェーズの `codiel` ラベルの用意、委譲先が決めずに返した単位など)だけで、PROCEED が続く限り自律 |
 | 成果物の置き場 | 対象プロジェクトの `.codiel/` 配下。feature ブランチにコミットする |
 | コマンド構成 | `/codiel:run [--workflow] [<Issue番号> \| <IssueのURL> \| <intentパス> \| <やりたいこと>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
 | 連携モード | `github`(gh / GitHub MCP で起票・PR・投稿する)と `local`(投稿せず記録だけで終える)の 2 択。§0 で判定し run の間固定する(§2) |
@@ -54,7 +54,7 @@
 
 ## 2. 全体フロー(フェーズと Raguel ゲート)
 
-コード上の `STAGES`(正本 `plugins/codiel/src/codiel-state.ts`)は次の 15 ステージである。`workflow` は 1.2 で、`adjust` は 1.3 で足したステージで、`mode` が `workflow` の run だけが進める。標準の run では `init` が `SKIPPED` にし、`mode` が `workflow` の run では design から implement までを `SKIPPED` にする(§13)。テスト駆動の
+コード上の `STAGES`(正本 `plugins/codiel/src/codiel-state.ts`)は次の 15 ステージである。`workflow` は 1.2 で、`adjust` は 1.3 で足したステージである。`adjust` は、すべての run が triage の後に進める。`workflow` を進めるのは、`mode` が `workflow` の run だけである。標準の run では `init` が `SKIPPED` にし、`mode` が `workflow` の run では design から implement までを `SKIPPED` にする(§13)。テスト駆動の
 順序(決定 73)により、test-code フェーズが test-spec / dev-plan と implement の間に入る。
 
 ```
@@ -163,9 +163,11 @@
                `codiel-state skip-phase fix-loop --slug <slug> --reason ...` でスキップする
                ▶ Raguel: 修正毎に evaluate_code
    ▼
-[triage]       fix-loop で不採用にした medium / low の指摘を一覧化してユーザーに提示し、指示を待つ。
+[triage]       fix-loop で不採用にした medium / low の指摘を一覧化してユーザーに提示し、指示を待つ
+               (Auto Ask が有効で、全所見を Jev が決めたときは、提示も質問も省く)。
                github: 起票対象に選ばれた指摘を `gh issue create` で別 Issue として起票する
-               (起票の判断は Auto Ask が有効なら Jev に回す)
+               (Auto Ask が有効なら、起票の判断を所見ごとに Jev に回す。全所見を Jev が決めたときは、
+               人に聞かずに起票する。人に回った所見と、起票が2件以上のときのまとめ方だけを聞く)
                / local: `status: proposed` の intent 草案として `docs/intents/` に書く
                ▶ Raguel ゲートなし(人間が直接指示するフェーズのため)
    ▼
@@ -304,11 +306,11 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   `.codiel/reports/test-run-<日時>/` にだけ置く。
 - **run の再開**: `/codiel:run` 実行時、同じ slug の run が未完了(active / awaiting_human)なら**その run を再開**する。
   `stopped` の run と、文書だけ残して終えた `completed` の run は、`codiel-state reopen` が同じ state のまま戻り先のフェーズから再開する。
-  `awaiting_outcome` の run は再開できず、結末が記録されるまで待つ。それ以外の `completed` と `rejected` の run は、新しい slug の intent で始める。
+  `awaiting_outcome` の run は、PR が開いている間(local モードでは run ブランチが取り込まれていない間)だけ adjust に戻して再開できる。PR の結果が決まった後は、結末が記録されるのを待つ。それ以外の `completed` と `rejected` の run は、新しい slug の intent で始める。
   フェーズを戻すと、戻す前の state と戻したフェーズの記録は `rewinds/<m>/` へ移り、`reports/` の番号は続きから数える。
   run のブランチは slug ごとに 1 本(`codiel/<slug>`)で、戻した後は戻した時点の HEAD から続ける。ブランチに残ったコードは評価し直さない。
   run の文書は同じパスへ書き直すので、前の文書は同じブランチの履歴(`git log -p -- <runsDir>/<slug>/<ファイル名>`)で読む。
-  1.2 までの `try-<n>/` の置き場の run は 1.3 で続けない。`codiel-state get --active` が `legacyRuns` で知らせ、`stop` と `record-outcome` だけを受け付ける。
+  1.2 までの `try-<n>/` の置き場の run は 1.3 で続けない。`codiel-state get --active` が `legacyRuns` で知らせ、読み取り(`get`・`subs`)と、`stop` と `record-outcome` だけを受け付ける。
 - Raguel へ渡す `raguelRunId` は `<slug>` で、サブは `<slug>.s<k>`(作り直した後は `.r<m>` を足す)。サブのブランチは `codiel/<親>--<サブ>[.r<m>]` である。
 - テストの仕様の置き場(`testsDir`)と run の文書の置き場(`runsDir`)は `.codiel/config.json` で設定する。
   既定は `docs/codiel/tests` と `docs/codiel/runs`。ファイルが無い、またはキーが無ければ既定値を使う。
@@ -1267,7 +1269,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 - 再開できるのは `stopped` の run と `awaiting_outcome` の run である。`awaiting_outcome` の run は adjust に戻す。
 - 名前から try の番号を外した。Raguel の run ID は `<slug>`、サブは `<slug>.s<k>`(作り直しの後は `.r<m>`)、サブのブランチは `codiel/<親>--<サブ>[.r<m>]` である。
 - 未マージのサブを外す `sub-drop` を足し、`sub-add --merged` と `subs --try` を消した。外したサブは進みの表に `dropped` の印で残る。
-- 1.2 の置き場の run は 1.3 で続けない。`get --active` が `legacyRuns` で返し、`stop` と `record-outcome` だけを受け付ける。
+- 1.2 の置き場の run は 1.3 で続けない。`get --active` が `legacyRuns` で返し、読み取り(`get`・`subs`)と、`stop` と `record-outcome` だけを受け付ける。
 
 ### adjust
 
@@ -1281,7 +1283,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 ### Auto Ask
 
 - `TYPESAFE_API_KEY` が Raguel MCP のプロセスに届いているかで決まる。state に持たず、確認のたびに `ask_jev` を呼び、Jev を使えないと返ったら人に聞く。有効にする引数と、切る設定は無い。
-- Jev に任せるのは、Raguel の ASK(「修正して再提出」か「このまま承認」)、pr の前の run の外のファイルの扱い、持続層の領域名の決定、triage の起票の判断である。それ以外の確認は人に聞く。
+- Jev に任せるのは、Raguel の ASK(「修正して再提出」か「このまま承認」)、pr の前の run の外のファイルの扱い、持続層の領域名の決定、triage の起票の判断である。triage は、全所見を Jev が決めれば、人に聞かずに起票する。それ以外の確認は人に聞く。
 - Jev の裁定は、`record_outcome` の ruling `jev-as-is`・`jev-revise` として残す。`pass-gate --jev-approved` で通し、state のフェーズの `jevApproved` に `humanApproved` と分けて記録する。Jev の裁定から判例は作らない。
 - 答えの自信度が `raguel.autoAsk.minConfidence`(既定 0.8)を下回ると、確認を人に回す。
 - STOP は人が裁定する。直し方の案を1〜2件作って選択肢に並べ、Jev を使えるときは Jev の推奨を添える。案 k を選ぶと run を止め、`reopen` の手順が戻るフェーズを提案する。
