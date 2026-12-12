@@ -262,6 +262,7 @@ export type ConfirmationKind =
   | "outside-files"
   | "domain-name"
   | "triage"
+  | "stop-fix"
 
 /**
  * 確認を人に回した理由。no-key と jev-error は Jev の呼び出しの失敗で、呼び直してよい。
@@ -284,8 +285,15 @@ export interface ConfirmationRecord {
   confirmationId: string
   runId: string
   kind: ConfirmationKind
-  /** kind が raguel-ask のときだけ */
+  /** kind が raguel-ask か stop-fix のときだけ */
   evaluationId?: string
+  /** kind が stop-fix のときだけ。伏せ字を当てた後の直し方の案で、fix-<k> は k 番目の案を指す */
+  plans?: {
+    location: string
+    method: string
+    phase: string
+    consequence: string
+  }[]
   phase?: GatedPhase
   /** Jev に送った問いの全文(伏せ字を当てた後)。Jev を呼ばずに人に回したときは null */
   question: {

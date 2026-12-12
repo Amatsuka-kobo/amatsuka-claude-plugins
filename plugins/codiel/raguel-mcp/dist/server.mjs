@@ -39768,6 +39768,46 @@ function buildDomainQuestion(candidates, facts) {
     state: { facts }
   };
 }
+var REOPEN_PHASES = [
+  "intent",
+  "discuss",
+  "workflow",
+  "design",
+  "test-spec",
+  "dev-plan",
+  "test-code",
+  "implement",
+  "test-loop",
+  "intent-sync",
+  "pr",
+  "review",
+  "fix-loop",
+  "triage"
+];
+var SUB_PLAN_PHASES = ["design", "implement"];
+var STOP_FIX_INSTRUCTIONS = `A review of an artifact returned STOP with the findings in state.findings and the decision point in state.decisionPoint. state.objective is the goal of the artifact. state.plans describes, for each fix-<k> option, where to fix, how to fix, the phase to go back to and the consequence. state.facts, when present, quotes the original request of the user and the deliberate constraints of the project. A human makes the final decision; choose the option you recommend. Which option do state.objective, state.findings and state.facts support? ${GUARD2}`;
+function stopFixCriteria(plans) {
+  return {
+    "false-positive": "If chosen: the findings are judged false positives, the run passes the gate, and the same findings become info in later evaluations of the project.",
+    stop: "If chosen: the run stops, and no fix approach is recorded for the restart.",
+    ...Object.fromEntries(
+      plans.map((p, i) => [
+        `fix-${i + 1}`,
+        `If chosen: the run stops, and on restart it goes back to the ${p.phase} phase and applies the approach in state.plans["fix-${i + 1}"].`
+      ])
+    )
+  };
+}
+function buildStopFixQuestion(state, plans) {
+  return {
+    instructions: STOP_FIX_INSTRUCTIONS,
+    criteria: stopFixCriteria(plans),
+    state: {
+      ...state,
+      plans: Object.fromEntries(plans.map((p, i) => [`fix-${i + 1}`, p]))
+    }
+  };
+}
 function buildAskQuestion(state) {
   return {
     instructions: ASK_INSTRUCTIONS,
@@ -45221,25 +45261,42 @@ var HUMAN_ONLY_RULE_IDS = [
 ];
 var ARTIFACT_EXCERPT_BYTES = 4e4;
 var RETRYABLE = ["no-key", "jev-error"];
+var planText = (what) => external_exports.string().min(1).max(2e3).describe(what);
+var planSchema = external_exports.strictObject({
+  location: planText("\u76F4\u3059\u7B87\u6240(\u30D5\u30A1\u30A4\u30EB\u3068\u884C\u3001\u6210\u679C\u7269\u306E\u7BC0\u306A\u3069)"),
+  method: planText("\u76F4\u3057\u65B9"),
+  phase: external_exports.enum(REOPEN_PHASES).describe(
+    "\u518D\u958B\u3059\u308B\u3068\u304D\u306B\u623B\u308B\u30D5\u30A7\u30FC\u30BA\u3002\u6B62\u3081\u305F\u30D5\u30A7\u30FC\u30BA\u3088\u308A\u5F8C\u306B\u306F\u3067\u304D\u306A\u3044\u3002\u30B5\u30D6\u306E run \u3067\u306F design \u304B implement \u3067\u3001\u6848\u306F 1 \u4EF6"
+  ),
+  consequence: planText("\u3053\u306E\u6848\u3092\u53D6\u3063\u305F\u3068\u304D\u306E\u5E30\u7D50")
+});
 var quoteSchema = external_exports.strictObject({
   source: external_exports.string().min(1).describe("\u5F15\u7528\u306E\u51FA\u5178(\u30D5\u30A1\u30A4\u30EB\u306E\u30D1\u30B9\u3068\u884C\u3001Issue \u306E\u756A\u53F7\u306A\u3069)"),
   text: external_exports.string().min(1).max(2e4).describe("\u5F15\u7528\u3002\u8981\u7D04\u305B\u305A\u306B\u539F\u6587\u306E\u307E\u307E\u6E21\u3059")
 });
 var askJevInput = external_exports.strictObject({
   runId: runIdSchema,
-  kind: external_exports.enum(["raguel-ask", "outside-files", "domain-name", "triage"]).describe(
-    "\u78BA\u8A8D\u306E\u7A2E\u985E\u3002raguel-ask \u306F Raguel \u306E ASK\u3001outside-files \u306F pr \u306E\u524D\u306E run \u306E\u5916\u306E\u30D5\u30A1\u30A4\u30EB\u3001domain-name \u306F\u6301\u7D9A\u5C64\u306E\u9818\u57DF\u540D\u3001triage \u306F\u8D77\u7968\u306E\u5224\u65AD"
+  kind: external_exports.enum(["raguel-ask", "outside-files", "domain-name", "triage", "stop-fix"]).describe(
+    "\u78BA\u8A8D\u306E\u7A2E\u985E\u3002raguel-ask \u306F Raguel \u306E ASK\u3001outside-files \u306F pr \u306E\u524D\u306E run \u306E\u5916\u306E\u30D5\u30A1\u30A4\u30EB\u3001domain-name \u306F\u6301\u7D9A\u5C64\u306E\u9818\u57DF\u540D\u3001triage \u306F\u8D77\u7968\u306E\u5224\u65AD\u3001stop-fix \u306F STOP \u306E\u76F4\u3057\u65B9\u306E\u6848\u304B\u3089 Jev \u306E\u63A8\u5968\u3092\u9078\u3070\u305B\u308B"
   ),
-  evaluationId: external_exports.string().min(1).optional().describe("kind \u304C raguel-ask \u306E\u3068\u304D\u3060\u3051\u3001\u5FC5\u9808\u3002ASK \u306E\u8A55\u4FA1\u306E ID"),
+  evaluationId: external_exports.string().min(1).optional().describe(
+    "kind \u304C raguel-ask \u306E\u3068\u304D\u306F ASK \u306E\u8A55\u4FA1\u306E ID\u3001stop-fix \u306E\u3068\u304D\u306F STOP \u306E\u8A55\u4FA1\u306E ID\u3002\u3069\u3061\u3089\u3082\u5FC5\u9808"
+  ),
   facts: external_exports.array(quoteSchema).max(20).optional().describe(
     "\u4E8B\u5B9F\u306E\u51FA\u5178\u4ED8\u304D\u306E\u5F15\u7528\u3002raguel-ask \u3067\u306F\u3001\u30E6\u30FC\u30B6\u30FC\u306E\u539F\u6587\u3068\u6301\u7D9A\u5C64\u306E\u610F\u56F3\u7684\u306A\u5236\u7D04\u3092\u4EFB\u610F\u3067\u6E21\u3059\u3002\u307B\u304B\u306E kind \u3067\u306F\u5FC5\u9808\u3067\u3001run \u306E intent \u306E\u7BC4\u56F2\u3068\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u898F\u7D04\u3068\u3001\u78BA\u8A8D\u306E\u5BFE\u8C61(\u30D5\u30A1\u30A4\u30EB\u306E\u4E00\u89A7\u30FB\u6240\u898B\u30FB\u9818\u57DF\u540D\u306E\u6839\u62E0)\u3092\u6E21\u3059"
   ),
   candidates: external_exports.array(external_exports.string().min(1).max(64)).min(2).max(10).optional().describe(
     "kind \u304C domain-name \u306E\u3068\u304D\u3060\u3051\u3001\u5FC5\u9808\u3002\u9818\u57DF\u540D\u306E\u5019\u88DC\u3002\u9078\u629E\u80A2\u306E\u4E26\u3073\u306F\u30B3\u30FC\u30C9\u304C\u6C7A\u3081\u308B"
+  ),
+  plans: external_exports.array(planSchema).min(1).max(2).optional().describe(
+    "kind \u304C stop-fix \u306E\u3068\u304D\u3060\u3051\u3001\u5FC5\u9808\u3002STOP \u306E\u76F4\u3057\u65B9\u306E\u6848\u3092 1\u301C2 \u4EF6\u3002\u4EBA\u306B\u793A\u3059\u9078\u629E\u80A2\u306F\u56FA\u5B9A\u306E 2 \u3064\u3068\u5408\u308F\u305B\u3066 4 \u3064\u307E\u3067\u306B\u306A\u308B"
   )
 });
 function resultOf(r, repeated) {
-  const rep = repeated ? { repeated: true } : {};
+  const rep = {
+    ...r.plans ? { plans: r.plans } : {},
+    ...repeated ? { repeated: true } : {}
+  };
   if (r.chosen !== null && r.answer !== null) {
     return {
       decision: "jev",
@@ -45270,9 +45327,9 @@ function maskedCandidates(candidates) {
   return candidates.map(maskSecrets);
 }
 function askState(v, synthesis, artifact, facts) {
-  const bytes = Buffer.from(artifact, "utf8");
+  const bytes = Buffer.from(artifact ?? "", "utf8");
   const truncated = bytes.length > ARTIFACT_EXCERPT_BYTES;
-  const excerpt = truncated ? bytes.subarray(0, ARTIFACT_EXCERPT_BYTES).toString("utf8").replace(/\uFFFD+$/, "") : artifact;
+  const excerpt = truncated ? bytes.subarray(0, ARTIFACT_EXCERPT_BYTES).toString("utf8").replace(/\uFFFD+$/, "") : artifact ?? "";
   const state = {
     objective: maskSecrets(synthesis.objective),
     phase: v.phase,
@@ -45282,7 +45339,7 @@ function askState(v, synthesis, artifact, facts) {
       severity: f.severity,
       message: maskSecrets(f.message)
     })),
-    artifact: maskSecrets(excerpt),
+    ...artifact === null ? {} : { artifact: maskSecrets(excerpt) },
     ...facts.length > 0 ? { facts } : {}
   };
   return { state, truncated };
@@ -45301,11 +45358,16 @@ async function handleAskJev(args, deps, signal) {
   let question;
   const base = { runId: args.runId, kind: args.kind };
   let humanBeforeJev = null;
-  if (args.kind === "raguel-ask") {
+  if (args.kind === "raguel-ask" || args.kind === "stop-fix") {
+    const want = args.kind === "raguel-ask" ? "ASK" : "STOP";
     if (args.evaluationId === void 0)
-      throw new InputError("kind \u304C raguel-ask \u306E\u3068\u304D\u306F evaluationId \u304C\u5FC5\u9808");
+      throw new InputError(`kind \u304C ${args.kind} \u306E\u3068\u304D\u306F evaluationId \u304C\u5FC5\u9808`);
     if (args.candidates !== void 0)
       throw new InputError("candidates \u306F kind \u304C domain-name \u306E\u3068\u304D\u3060\u3051\u6E21\u3059");
+    if (args.kind === "stop-fix" && args.plans === void 0)
+      throw new InputError("kind \u304C stop-fix \u306E\u3068\u304D\u306F plans \u304C\u5FC5\u9808");
+    if (args.kind === "raguel-ask" && args.plans !== void 0)
+      throw new InputError("plans \u306F kind \u304C stop-fix \u306E\u3068\u304D\u3060\u3051\u6E21\u3059");
     const entry = store.lookupEvaluation(args.evaluationId);
     if (!entry)
       throw new InputError(`${NO_EVALUATION_RECORD}: ${args.evaluationId}`);
@@ -45319,10 +45381,15 @@ async function handleAskJev(args, deps, signal) {
         `\u30B1\u30FC\u30B9\u30D5\u30A1\u30A4\u30EB\u304C\u6539\u7AC4\u3055\u308C\u3066\u3044\u308B\u306E\u3067\u88C1\u5B9A\u3067\u304D\u306A\u3044: ${check2.mismatches.join("; ")}`
       );
     const v = store.readVerdict(entry.casePath);
-    if (v.verdict !== "ASK")
+    if (v.verdict !== want)
       throw new InputError(
-        `verdict \u304C ${v.verdict} \u306E\u8A55\u4FA1\u306F\u88C1\u5B9A\u3067\u304D\u306A\u3044(ASK \u306B\u9650\u308B)`
+        `verdict \u304C ${v.verdict} \u306E\u8A55\u4FA1\u306F kind ${args.kind} \u3067\u554F\u3048\u306A\u3044(${want} \u306B\u9650\u308B)`
       );
+    if (v.findings.some((f) => f.ruleId === "casefile/tampered"))
+      throw new InputError(
+        "casefile/tampered \u306E STOP \u306B\u306F\u9078\u629E\u80A2\u3092\u51FA\u3055\u306A\u3044\u3002\u7406\u7531\u3092\u5831\u544A\u3057\u3066\u6B62\u3081\u308B"
+      );
+    if (args.plans) checkPlans(args.plans, entry.runId, v.phase);
     if (store.lookupOutcome(args.evaluationId))
       throw new InputError(
         `\u65E2\u306B\u88C1\u5B9A\u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u308B\u8A55\u4FA1\u306F\u88C1\u5B9A\u3067\u304D\u306A\u3044: ${args.evaluationId}`
@@ -45334,8 +45401,16 @@ async function handleAskJev(args, deps, signal) {
       throw new InputError(
         `\u8A55\u4FA1 ${args.evaluationId} \u306F ${entry.phase} \u306E\u6700\u65B0\u306E attempt \u3067\u306F\u306A\u3044`
       );
-    const earlier = canonical(store, args.evaluationId);
-    if (earlier) return resultOf(earlier, true);
+    const plans = args.plans?.map(maskedPlan);
+    if (plans) base.plans = plans;
+    const earlier = canonical(store, args.evaluationId, args.kind);
+    if (earlier) {
+      if (plans && JSON.stringify(earlier.plans) !== JSON.stringify(plans))
+        throw new InputError(
+          `\u3053\u306E STOP \u306E\u63A8\u5968\u306F\u524D\u306E\u6848\u3067\u554F\u3044\u6E08\u307F\u306A\u306E\u3067\u3001\u6848\u3092\u5909\u3048\u3066\u554F\u3044\u76F4\u305B\u306A\u3044\u3002\u524D\u306E\u6848: ${JSON.stringify(earlier.plans)}`
+        );
+      return resultOf(earlier, true);
+    }
     const humanRules = v.findings.filter(
       (f) => f.severity !== "info" && HUMAN_ONLY_RULE_IDS.includes(f.ruleId)
     );
@@ -45350,7 +45425,7 @@ async function handleAskJev(args, deps, signal) {
         detail: `\u4EBA\u304C\u88C1\u5B9A\u3059\u308B\u30EB\u30FC\u30EB\u306E ASK \u304C\u3042\u308B: ${[...new Set(humanRules.map((f) => f.ruleId))].join(", ")}`
       };
     }
-    if (!humanBeforeJev) {
+    if (!humanBeforeJev && args.kind === "raguel-ask") {
       const status = readJudgeStatus(store, entry.casePath);
       if (status !== "ok")
         humanBeforeJev = {
@@ -45362,7 +45437,7 @@ async function handleAskJev(args, deps, signal) {
       question = null;
     } else {
       const synthesis = readSynthesis(store, entry.casePath);
-      const artifact = store.readEvidence(entry.casePath, "submission.txt") ?? "";
+      const artifact = plans ? null : store.readEvidence(entry.casePath, "submission.txt") ?? "";
       const built = askState(v, synthesis, artifact, maskedFacts(args.facts));
       if (built.truncated) {
         humanBeforeJev = {
@@ -45371,12 +45446,16 @@ async function handleAskJev(args, deps, signal) {
         };
         question = null;
       } else {
-        question = buildAskQuestion(built.state);
+        question = plans ? buildStopFixQuestion(built.state, plans) : buildAskQuestion(built.state);
       }
     }
   } else {
     if (args.evaluationId !== void 0)
-      throw new InputError("evaluationId \u306F kind \u304C raguel-ask \u306E\u3068\u304D\u3060\u3051\u6E21\u3059");
+      throw new InputError(
+        "evaluationId \u306F kind \u304C raguel-ask \u304B stop-fix \u306E\u3068\u304D\u3060\u3051\u6E21\u3059"
+      );
+    if (args.plans !== void 0)
+      throw new InputError("plans \u306F kind \u304C stop-fix \u306E\u3068\u304D\u3060\u3051\u6E21\u3059");
     if (!args.facts || args.facts.length === 0)
       throw new InputError(
         `kind \u304C ${args.kind} \u306E\u3068\u304D\u306F facts \u304C\u5FC5\u9808(\u4E8B\u5B9F\u306E\u51FA\u5178\u4ED8\u304D\u306E\u5F15\u7528)`
@@ -45443,14 +45522,40 @@ async function handleAskJev(args, deps, signal) {
     humanReason: record3.humanReason
   });
   if (args.evaluationId !== void 0) {
-    const first = canonical(store, args.evaluationId);
+    const first = canonical(store, args.evaluationId, args.kind);
     if (first && first.confirmationId !== record3.confirmationId)
       return resultOf(first, true);
   }
   return resultOf(record3, false);
 }
-function canonical(store, evaluationId) {
-  return store.readConfirmations(evaluationId).find((r) => !RETRYABLE.includes(r.humanReason));
+function canonical(store, evaluationId, kind) {
+  return store.readConfirmations(evaluationId).find(
+    (r) => r.kind === kind && !RETRYABLE.includes(r.humanReason)
+  );
+}
+function maskedPlan(p) {
+  return {
+    location: maskSecrets(p.location),
+    method: maskSecrets(p.method),
+    phase: p.phase,
+    consequence: maskSecrets(p.consequence)
+  };
+}
+function checkPlans(plans, runId, stoppedPhase) {
+  const stopped = REOPEN_PHASES.indexOf(stoppedPhase);
+  const sub = /\.s\d+(\.r\d+)?$/.test(runId);
+  if (sub && plans.length > 1)
+    throw new InputError("\u30B5\u30D6\u306E STOP \u306E\u6848\u306F 1 \u4EF6\u306B\u9650\u308B");
+  for (const p of plans) {
+    if (REOPEN_PHASES.indexOf(p.phase) > stopped)
+      throw new InputError(
+        `\u6848\u306E\u623B\u308A\u5148 ${p.phase} \u306F\u3001\u6B62\u3081\u305F\u30D5\u30A7\u30FC\u30BA ${stoppedPhase} \u3088\u308A\u5F8C\u306B\u306F\u3067\u304D\u306A\u3044`
+      );
+    if (sub && !SUB_PLAN_PHASES.includes(p.phase))
+      throw new InputError(
+        `\u30B5\u30D6\u306E\u6848\u306E\u623B\u308A\u5148\u306F\u3001\u4F5C\u308A\u76F4\u305B\u308B ${SUB_PLAN_PHASES.join("\u30FB")} \u306B\u9650\u308B: ${p.phase}`
+      );
+  }
 }
 function readJudgeStatus(store, dir) {
   try {

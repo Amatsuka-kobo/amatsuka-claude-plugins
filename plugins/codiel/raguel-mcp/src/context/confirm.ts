@@ -34,7 +34,7 @@ const GUARD =
 
 /** 評価を伴わない確認の型。選択肢は固定の順に並べる */
 const FIXED: Record<
-  Exclude<ConfirmationKind, "raguel-ask" | "domain-name">,
+  Exclude<ConfirmationKind, "raguel-ask" | "domain-name" | "stop-fix">,
   { instructions: string; criteria: Record<string, string> }
 > = {
   "outside-files": {
@@ -95,6 +95,75 @@ export function buildDomainQuestion(
     instructions: DOMAIN_INSTRUCTIONS,
     criteria: domainCriteria(candidates),
     state: { facts }
+  }
+}
+
+/**
+ * codiel の run のフェーズの並び(adjust と finalize を除く)。STOP の直し方の案の戻り先は、
+ * `reopen --to` が受けるこの並びのフェーズで、止めたフェーズより後にはできない
+ */
+export const REOPEN_PHASES: readonly string[] = [
+  "intent",
+  "discuss",
+  "workflow",
+  "design",
+  "test-spec",
+  "dev-plan",
+  "test-code",
+  "implement",
+  "test-loop",
+  "intent-sync",
+  "pr",
+  "review",
+  "fix-loop",
+  "triage"
+]
+
+/** サブの案の戻り先。親の「ブランチの作り直し」がやり直せる位置に限る */
+export const SUB_PLAN_PHASES: readonly string[] = ["design", "implement"]
+
+/** STOP の直し方の案 1 件。どの項目も呼び出し側が書き、ツールは形だけを検査する */
+export interface StopFixPlan {
+  location: string
+  method: string
+  phase: string
+  consequence: string
+}
+
+const STOP_FIX_INSTRUCTIONS = `A review of an artifact returned STOP with the findings in state.findings and the decision point in state.decisionPoint. state.objective is the goal of the artifact. state.plans describes, for each fix-<k> option, where to fix, how to fix, the phase to go back to and the consequence. state.facts, when present, quotes the original request of the user and the deliberate constraints of the project. A human makes the final decision; choose the option you recommend. Which option do state.objective, state.findings and state.facts support? ${GUARD}`
+
+/**
+ * STOP の直し方の案の選択肢。固定の 2 つの後に、案を渡された順に fix-1, fix-2 … と並べる。
+ * 案の本文は選択肢の文に入れず state.plans に置き、選択肢の文はコードが書く
+ */
+export function stopFixCriteria(
+  plans: readonly StopFixPlan[]
+): Record<string, string> {
+  return {
+    "false-positive":
+      "If chosen: the findings are judged false positives, the run passes the gate, and the same findings become info in later evaluations of the project.",
+    stop: "If chosen: the run stops, and no fix approach is recorded for the restart.",
+    ...Object.fromEntries(
+      plans.map((p, i) => [
+        `fix-${i + 1}`,
+        `If chosen: the run stops, and on restart it goes back to the ${p.phase} phase and applies the approach in state.plans["fix-${i + 1}"].`
+      ])
+    )
+  }
+}
+
+/** state は呼び出し側が伏せ字を当てて渡す。plans も伏せ字を当てた後のもの */
+export function buildStopFixQuestion(
+  state: Record<string, unknown>,
+  plans: readonly StopFixPlan[]
+): Question {
+  return {
+    instructions: STOP_FIX_INSTRUCTIONS,
+    criteria: stopFixCriteria(plans),
+    state: {
+      ...state,
+      plans: Object.fromEntries(plans.map((p, i) => [`fix-${i + 1}`, p]))
+    }
   }
 }
 
