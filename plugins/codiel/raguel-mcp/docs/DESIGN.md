@@ -400,14 +400,17 @@ src/
 | フェーズ | ステージ番号 | kind | ツール |
 | --- | --- | --- | --- |
 | intent | 0 | decision | evaluate_decision |
-| design | 2 | design | evaluate_design |
-| test-spec | 3 | plan | evaluate_plan |
-| dev-plan | 3 | plan | evaluate_plan |
-| test-code | 4 | code | evaluate_code |
-| implement | 5 | code | evaluate_code |
-| test-loop | 6 | code | evaluate_code |
-| intent-sync | 7 | design | evaluate_design |
-| fix-loop | 10 | code | evaluate_code |
+| workflow | 2 | code | evaluate_code |
+| design | 3 | design | evaluate_design |
+| test-spec | 4 | plan | evaluate_plan |
+| dev-plan | 4 | plan | evaluate_plan |
+| test-code | 5 | code | evaluate_code |
+| implement | 6 | code | evaluate_code |
+| test-loop | 7 | code | evaluate_code |
+| intent-sync | 8 | design | evaluate_design |
+| fix-loop | 11 | code | evaluate_code |
+
+ステージ番号は codiel の `STAGES` の添字で、ゲートの無いステージ(discuss・pr・review・triage・adjust・finalize)も数える。workflow は、`mode` が `workflow` の run だけが評価する。
 
 あるフェーズの前フェーズは、ステージ番号がそれより小さいゲート付きフェーズすべてである。test-spec と dev-plan は同じステージなので互いに前フェーズにならない。
 
