@@ -13,7 +13,7 @@ import {
   type Quote,
   REOPEN_PHASES,
   type StopFixPlan,
-  SUB_RESET_PHASES
+  SUB_PLAN_PHASES
 } from "../context/confirm.js"
 import { log } from "../core/log.js"
 import type { PipelineDeps } from "../core/pipeline.js"
@@ -50,7 +50,7 @@ const planSchema = z.strictObject({
   phase: z
     .enum(REOPEN_PHASES as [string, ...string[]])
     .describe(
-      "再開するときに戻るフェーズ。止めたフェーズより後にはできない。サブの run では design・implement・fix-loop のどれか"
+      "再開するときに戻るフェーズ。止めたフェーズより後にはできない。サブの run では design か implement で、案は 1 件"
     ),
   consequence: planText("この案を取ったときの帰結")
 })
@@ -112,6 +112,8 @@ export type AskJevResult =
       choice: string
       confidence: number
       threshold: number
+      /** kind が stop-fix のときだけ。fix-<k> は記録したこの案の k 番目を指す */
+      plans?: StopFixPlan[]
       repeated?: true
     }
   | {
@@ -120,11 +122,15 @@ export type AskJevResult =
       kind: ConfirmationKind
       reason: HumanReason
       detail: string
+      plans?: StopFixPlan[]
       repeated?: true
     }
 
 function resultOf(r: ConfirmationRecord, repeated: boolean): AskJevResult {
-  const rep = repeated ? { repeated: true as const } : {}
+  const rep = {
+    ...(r.plans ? { plans: r.plans } : {}),
+    ...(repeated ? { repeated: true as const } : {})
+  }
   if (r.chosen !== null && r.answer !== null) {
     return {
       decision: "jev",
@@ -271,8 +277,15 @@ export async function handleAskJev(
     // 同じ評価の呼び直しは、前の呼び出しが Jev の失敗だったときに限る。そうでなければ前の結果を返す
     const plans = args.plans?.map(maskedPlan)
     if (plans) base.plans = plans
-    const earlier = canonical(store, args.evaluationId, args.kind, plans)
-    if (earlier) return resultOf(earlier, true)
+    const earlier = canonical(store, args.evaluationId, args.kind)
+    if (earlier) {
+      // 案を変えて呼び直しても推奨を引き直させない。fix-<k> は前に記録した案を指す
+      if (plans && JSON.stringify(earlier.plans) !== JSON.stringify(plans))
+        throw new InputError(
+          `この STOP の推奨は前の案で問い済みなので、案を変えて問い直せない。前の案: ${JSON.stringify(earlier.plans)}`
+        )
+      return resultOf(earlier, true)
+    }
 
     const humanRules = v.findings.filter(
       (f) => f.severity !== "info" && HUMAN_ONLY_RULE_IDS.includes(f.ruleId)
@@ -399,36 +412,24 @@ export async function handleAskJev(
   // 同じ evaluationId の並行の呼び出しは、どちらも追記する。正は失敗を除く最初の行なので、
   // 追記の後に引き直し、自分の行でなければ正の行から返す
   if (args.evaluationId !== undefined) {
-    const first = canonical(
-      store,
-      args.evaluationId,
-      args.kind,
-      args.plans?.map(maskedPlan)
-    )
+    const first = canonical(store, args.evaluationId, args.kind)
     if (first && first.confirmationId !== record.confirmationId)
       return resultOf(first, true)
   }
   return resultOf(record, false)
 }
 
-/**
- * 評価の確認の記録のうち、同じ kind で Jev の呼び出しの失敗を除く最初の行。
- * stop-fix は案が同じ記録に限る。案を変えると fix-<k> の指す案が変わるので、前の答えを使わない
- */
+/** 評価の確認の記録のうち、同じ kind で Jev の呼び出しの失敗を除く最初の行 */
 function canonical(
   store: CaseStore,
   evaluationId: string,
-  kind: ConfirmationKind,
-  plans?: StopFixPlan[]
+  kind: ConfirmationKind
 ): ConfirmationRecord | undefined {
-  const key = plans && JSON.stringify(plans)
   return store
     .readConfirmations(evaluationId)
     .find(
       (r) =>
-        r.kind === kind &&
-        !RETRYABLE.includes(r.humanReason as HumanReason) &&
-        (key === undefined || JSON.stringify(r.plans) === key)
+        r.kind === kind && !RETRYABLE.includes(r.humanReason as HumanReason)
     )
 }
 
@@ -441,23 +442,26 @@ function maskedPlan(p: StopFixPlan): StopFixPlan {
   }
 }
 
-/** 戻り先の検査。止めたフェーズより後へは戻れず、サブは sub-reset が受けるフェーズに限る */
+/** 案の検査。止めたフェーズより後へは戻れず、サブは作り直せるフェーズの 1 件に限る */
 function checkPlans(
   plans: readonly StopFixPlan[],
   runId: string,
   stoppedPhase: string
 ): void {
   const stopped = REOPEN_PHASES.indexOf(stoppedPhase)
-  // サブの run ID は <slug>.s<k>[.r<m>]。親の run ID は slug で . を含まない
-  const sub = runId.includes(".")
+  // サブの run ID は <slug>.s<k>[.r<m>]
+  const sub = /\.s\d+(\.r\d+)?$/.test(runId)
+  // サブでは「サブを作り直す」も並べるので、人に示す選択肢を 4 つまでにするため案は 1 件に限る
+  if (sub && plans.length > 1)
+    throw new InputError("サブの STOP の案は 1 件に限る")
   for (const p of plans) {
     if (REOPEN_PHASES.indexOf(p.phase) > stopped)
       throw new InputError(
         `案の戻り先 ${p.phase} は、止めたフェーズ ${stoppedPhase} より後にはできない`
       )
-    if (sub && !SUB_RESET_PHASES.includes(p.phase))
+    if (sub && !SUB_PLAN_PHASES.includes(p.phase))
       throw new InputError(
-        `サブの案の戻り先は sub-reset --from が受ける ${SUB_RESET_PHASES.join("・")} に限る: ${p.phase}`
+        `サブの案の戻り先は、作り直せる ${SUB_PLAN_PHASES.join("・")} に限る: ${p.phase}`
       )
   }
 }

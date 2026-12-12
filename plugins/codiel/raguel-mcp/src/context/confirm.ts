@@ -119,12 +119,8 @@ export const REOPEN_PHASES: readonly string[] = [
   "triage"
 ]
 
-/** サブの戻り先。サブは `sub-reset --from` で作り直すので、受けるフェーズが限られる */
-export const SUB_RESET_PHASES: readonly string[] = [
-  "design",
-  "implement",
-  "fix-loop"
-]
+/** サブの案の戻り先。親の「ブランチの作り直し」がやり直せる位置に限る */
+export const SUB_PLAN_PHASES: readonly string[] = ["design", "implement"]
 
 /** STOP の直し方の案 1 件。どの項目も呼び出し側が書き、ツールは形だけを検査する */
 export interface StopFixPlan {

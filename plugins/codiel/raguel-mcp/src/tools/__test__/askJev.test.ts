@@ -672,7 +672,7 @@ describe("ask_jev: STOP の直し方の案と Jev の推奨(#376)", () => {
     })
   })
 
-  it("同じ案の呼び直しは前の結果を返し、案を変えた呼び直しは新しく問う", async () => {
+  it("同じ案の呼び直しは前の結果と案を返し、案を変えた呼び直しは例外で、引き直させない", async () => {
     const jev = stopFixJev()
     const h = harness(jev)
     const ev = await stopEvaluation(h)
@@ -686,9 +686,13 @@ describe("ask_jev: STOP の直し方の案と Jev の推奨(#376)", () => {
     const calls = jev.call.mock.calls.length
     expect(await handleAskJev(args, h.deps)).toMatchObject({ repeated: true })
     expect(jev.call.mock.calls.length).toBe(calls)
-    const changed = await handleAskJev({ ...args, plans: [plan(3)] }, h.deps)
-    expect(changed).not.toHaveProperty("repeated")
-    expect(jev.call.mock.calls.length).toBe(calls + 1)
+    await expect(
+      handleAskJev({ ...args, plans: [plan(3)] }, h.deps)
+    ).rejects.toThrow("問い直せない")
+    expect(jev.call.mock.calls.length).toBe(calls)
+    expect(await handleAskJev(args, h.deps)).toMatchObject({
+      plans: [{ method: plan(1).method }]
+    })
   })
 
   it("鍵が無ければ推奨を付けずに人に回す", async () => {
@@ -769,7 +773,18 @@ describe("ask_jev: STOP の直し方の案と Jev の推奨(#376)", () => {
         },
         sh.deps
       )
-    ).rejects.toThrow("sub-reset")
+    ).rejects.toThrow("作り直せる")
+    await expect(
+      handleAskJev(
+        {
+          runId: "demo.s1",
+          kind: "stop-fix",
+          evaluationId: sub.evaluationId,
+          plans: [plan(1, "design"), plan(2, "design")]
+        },
+        sh.deps
+      )
+    ).rejects.toThrow("1 件に限る")
     await expect(
       handleAskJev(
         {

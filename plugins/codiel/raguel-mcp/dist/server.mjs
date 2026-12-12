@@ -39784,11 +39784,7 @@ var REOPEN_PHASES = [
   "fix-loop",
   "triage"
 ];
-var SUB_RESET_PHASES = [
-  "design",
-  "implement",
-  "fix-loop"
-];
+var SUB_PLAN_PHASES = ["design", "implement"];
 var STOP_FIX_INSTRUCTIONS = `A review of an artifact returned STOP with the findings in state.findings and the decision point in state.decisionPoint. state.objective is the goal of the artifact. state.plans describes, for each fix-<k> option, where to fix, how to fix, the phase to go back to and the consequence. state.facts, when present, quotes the original request of the user and the deliberate constraints of the project. A human makes the final decision; choose the option you recommend. Which option do state.objective, state.findings and state.facts support? ${GUARD2}`;
 function stopFixCriteria(plans) {
   return {
@@ -45270,7 +45266,7 @@ var planSchema = external_exports.strictObject({
   location: planText("\u76F4\u3059\u7B87\u6240(\u30D5\u30A1\u30A4\u30EB\u3068\u884C\u3001\u6210\u679C\u7269\u306E\u7BC0\u306A\u3069)"),
   method: planText("\u76F4\u3057\u65B9"),
   phase: external_exports.enum(REOPEN_PHASES).describe(
-    "\u518D\u958B\u3059\u308B\u3068\u304D\u306B\u623B\u308B\u30D5\u30A7\u30FC\u30BA\u3002\u6B62\u3081\u305F\u30D5\u30A7\u30FC\u30BA\u3088\u308A\u5F8C\u306B\u306F\u3067\u304D\u306A\u3044\u3002\u30B5\u30D6\u306E run \u3067\u306F design\u30FBimplement\u30FBfix-loop \u306E\u3069\u308C\u304B"
+    "\u518D\u958B\u3059\u308B\u3068\u304D\u306B\u623B\u308B\u30D5\u30A7\u30FC\u30BA\u3002\u6B62\u3081\u305F\u30D5\u30A7\u30FC\u30BA\u3088\u308A\u5F8C\u306B\u306F\u3067\u304D\u306A\u3044\u3002\u30B5\u30D6\u306E run \u3067\u306F design \u304B implement \u3067\u3001\u6848\u306F 1 \u4EF6"
   ),
   consequence: planText("\u3053\u306E\u6848\u3092\u53D6\u3063\u305F\u3068\u304D\u306E\u5E30\u7D50")
 });
@@ -45297,7 +45293,10 @@ var askJevInput = external_exports.strictObject({
   )
 });
 function resultOf(r, repeated) {
-  const rep = repeated ? { repeated: true } : {};
+  const rep = {
+    ...r.plans ? { plans: r.plans } : {},
+    ...repeated ? { repeated: true } : {}
+  };
   if (r.chosen !== null && r.answer !== null) {
     return {
       decision: "jev",
@@ -45404,8 +45403,14 @@ async function handleAskJev(args, deps, signal) {
       );
     const plans = args.plans?.map(maskedPlan);
     if (plans) base.plans = plans;
-    const earlier = canonical(store, args.evaluationId, args.kind, plans);
-    if (earlier) return resultOf(earlier, true);
+    const earlier = canonical(store, args.evaluationId, args.kind);
+    if (earlier) {
+      if (plans && JSON.stringify(earlier.plans) !== JSON.stringify(plans))
+        throw new InputError(
+          `\u3053\u306E STOP \u306E\u63A8\u5968\u306F\u524D\u306E\u6848\u3067\u554F\u3044\u6E08\u307F\u306A\u306E\u3067\u3001\u6848\u3092\u5909\u3048\u3066\u554F\u3044\u76F4\u305B\u306A\u3044\u3002\u524D\u306E\u6848: ${JSON.stringify(earlier.plans)}`
+        );
+      return resultOf(earlier, true);
+    }
     const humanRules = v.findings.filter(
       (f) => f.severity !== "info" && HUMAN_ONLY_RULE_IDS.includes(f.ruleId)
     );
@@ -45517,21 +45522,15 @@ async function handleAskJev(args, deps, signal) {
     humanReason: record3.humanReason
   });
   if (args.evaluationId !== void 0) {
-    const first = canonical(
-      store,
-      args.evaluationId,
-      args.kind,
-      args.plans?.map(maskedPlan)
-    );
+    const first = canonical(store, args.evaluationId, args.kind);
     if (first && first.confirmationId !== record3.confirmationId)
       return resultOf(first, true);
   }
   return resultOf(record3, false);
 }
-function canonical(store, evaluationId, kind, plans) {
-  const key = plans && JSON.stringify(plans);
+function canonical(store, evaluationId, kind) {
   return store.readConfirmations(evaluationId).find(
-    (r) => r.kind === kind && !RETRYABLE.includes(r.humanReason) && (key === void 0 || JSON.stringify(r.plans) === key)
+    (r) => r.kind === kind && !RETRYABLE.includes(r.humanReason)
   );
 }
 function maskedPlan(p) {
@@ -45544,15 +45543,17 @@ function maskedPlan(p) {
 }
 function checkPlans(plans, runId, stoppedPhase) {
   const stopped = REOPEN_PHASES.indexOf(stoppedPhase);
-  const sub = runId.includes(".");
+  const sub = /\.s\d+(\.r\d+)?$/.test(runId);
+  if (sub && plans.length > 1)
+    throw new InputError("\u30B5\u30D6\u306E STOP \u306E\u6848\u306F 1 \u4EF6\u306B\u9650\u308B");
   for (const p of plans) {
     if (REOPEN_PHASES.indexOf(p.phase) > stopped)
       throw new InputError(
         `\u6848\u306E\u623B\u308A\u5148 ${p.phase} \u306F\u3001\u6B62\u3081\u305F\u30D5\u30A7\u30FC\u30BA ${stoppedPhase} \u3088\u308A\u5F8C\u306B\u306F\u3067\u304D\u306A\u3044`
       );
-    if (sub && !SUB_RESET_PHASES.includes(p.phase))
+    if (sub && !SUB_PLAN_PHASES.includes(p.phase))
       throw new InputError(
-        `\u30B5\u30D6\u306E\u6848\u306E\u623B\u308A\u5148\u306F sub-reset --from \u304C\u53D7\u3051\u308B ${SUB_RESET_PHASES.join("\u30FB")} \u306B\u9650\u308B: ${p.phase}`
+        `\u30B5\u30D6\u306E\u6848\u306E\u623B\u308A\u5148\u306F\u3001\u4F5C\u308A\u76F4\u305B\u308B ${SUB_PLAN_PHASES.join("\u30FB")} \u306B\u9650\u308B: ${p.phase}`
       );
   }
 }
