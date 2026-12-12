@@ -274,7 +274,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   `.codiel/reports/test-run-<日時>/` にだけ置く。
 - **run の再開**: `/codiel:run` 実行時、同じ slug の run が未完了(active / awaiting_human)なら**その run を再開**する。
   `stopped` の run と、文書だけ残して終えた `completed` の run は、`codiel-state reopen` が同じ state のまま戻り先のフェーズから再開する。
-  `awaiting_outcome` の run は、PR が OPEN のときだけ `--to adjust` で戻す。それ以外の `completed` と `rejected` の run は、新しい slug の intent で始める。
+  `awaiting_outcome` の run は再開できず、結末が記録されるまで待つ。それ以外の `completed` と `rejected` の run は、新しい slug の intent で始める。
   フェーズを戻すと、戻す前の state と戻したフェーズの記録は `rewinds/<m>/` へ移り、`reports/` の番号は続きから数える。
   run のブランチは slug ごとに 1 本(`codiel/<slug>`)で、戻した後は戻した時点の HEAD から続ける。ブランチに残ったコードは評価し直さない。
   run の文書は同じパスへ書き直すので、前の文書は同じブランチの履歴(`git log -p -- <runsDir>/<slug>/<ファイル名>`)で読む。
