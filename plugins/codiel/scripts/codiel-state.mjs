@@ -332,7 +332,7 @@ function gitDirtyPaths(dir) {
       const entry = parts[i];
       if (entry.length < 4) continue;
       paths.push(entry.slice(3));
-      if (/^[RC]/.test(entry)) i++;
+      if (/^[RC]/.test(entry) && i + 1 < parts.length) paths.push(parts[++i]);
     }
     return paths;
   } catch {
@@ -455,6 +455,12 @@ function unresolvedStops(store, runId, approved = []) {
   return readEvaluationIndex(store).filter(
     (e) => e.runId === runId && isOpenStop(e, outcomes) && !approved.includes(e.evaluationId)
   ).map((e) => e.evaluationId);
+}
+function unresolvedAsks(store, runId, approved = []) {
+  const outcomes = readOutcomes(store);
+  return readEvaluationIndex(store).filter(
+    (e) => e.runId === runId && e.verdict === "ASK" && !outcomes.get(e.evaluationId)?.ruling && !approved.includes(e.evaluationId)
+  );
 }
 
 // src/codiel-state.ts
@@ -954,7 +960,12 @@ function continuityProblem(root, st, phase, head) {
     if (found.length === 0 && phase === "workflow") continue;
     if (found.length === 0) return null;
     if (phase === "workflow")
-      return workflowStartProblem(root, st, found[0].passedHead, head);
+      return workflowStartProblem(
+        root,
+        st,
+        st.rebaseHead ?? found[0].passedHead,
+        head
+      );
     const names = found.map((c) => c.phase).join("\u30FB");
     if (found.some((c) => CODE_PHASES.has(c.phase))) {
       const passedHead = st.rebaseHead ?? found[0].passedHead;
@@ -1159,14 +1170,29 @@ function subRaguelRunIds(parent, entry) {
 }
 var COMMIT_ID_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
 function openStops(st, store, approved = []) {
-  return Object.entries(st.phases ?? {}).flatMap(
-    ([name, ph]) => ph?.verdict === "STOP" && !ph.humanApproved && !(ph.evaluationId && approved.includes(ph.evaluationId)) && !ruledFalsePositive(store, ph, st.raguelRunId, name) ? [
-      ph.evaluationId ? { id: ph.evaluationId, evaluated: true } : { id: `${name} \u306E STOP`, evaluated: false }
-    ] : []
-  );
+  const index = readEvaluationIndex(store);
+  return Object.entries(st.phases ?? {}).flatMap(([name, ph]) => {
+    if (ph?.verdict !== "STOP" || ph.humanApproved || ph.evaluationId && approved.includes(ph.evaluationId) || ruledFalsePositive(store, ph, st.raguelRunId, name))
+      return [];
+    const row = ph.evaluationId ? findEvaluation(index, ph.evaluationId) : void 0;
+    const evaluated = row?.runId === st.raguelRunId && row.phase === name && row.verdict === "STOP";
+    return [
+      evaluated ? { id: ph.evaluationId, evaluated: true } : { id: ph.evaluationId ?? `${name} \u306E STOP`, evaluated: false }
+    ];
+  });
 }
 function addStops(into, more) {
   for (const s of more) if (!into.some((t) => t.id === s.id)) into.push(s);
+}
+function readSubStateForGate(parent, entry) {
+  if (!fs3.existsSync(path3.join(subDir(parent, entry.slug), "state.json")))
+    return { old: null, broken: false };
+  try {
+    const st = readSubState(parent, entry.slug);
+    return isSubStateShape(st) ? { old: st, broken: false } : { old: null, broken: true };
+  } catch {
+    return { old: null, broken: true };
+  }
 }
 function subStopGate(root, parent, entry, old, humanApproved, action) {
   const approved = entry.approvedStops ?? [];
@@ -1174,7 +1200,7 @@ function subStopGate(root, parent, entry, old, humanApproved, action) {
   try {
     const store = raguelStore(root);
     if (old) addStops(stops, openStops(old, store, approved));
-    for (const id of subRaguelRunIds(parent, entry))
+    for (const id of subRaguelRunIds(parent, entry)) {
       addStops(
         stops,
         unresolvedStops(store, id, approved).map((ev) => ({
@@ -1182,6 +1208,14 @@ function subStopGate(root, parent, entry, old, humanApproved, action) {
           evaluated: true
         }))
       );
+      addStops(
+        stops,
+        unresolvedAsks(store, id, approved).map((e) => ({
+          id: e.evaluationId,
+          evaluated: true
+        }))
+      );
+    }
   } catch (e) {
     if (!humanApproved)
       fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
@@ -1201,7 +1235,7 @@ function subStopGate(root, parent, entry, old, humanApproved, action) {
   ).map(([name]) => name) : [];
   if (pending.length > 0 || stops.length > 0)
     fail(
-      `\u30B5\u30D6 intent ${entry.slug} \u306B\u306F\u3001\u4EBA\u306E\u88C1\u5B9A\u3092\u5F85\u3064\u30D5\u30A7\u30FC\u30BA(${pending.join(", ") || "\u306A\u3057"})\u304B\u3001\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP(evaluationId: ${stops.map((s) => s.id).join(", ") || "\u306A\u3057"})\u304C\u3042\u308A\u307E\u3059\u3002${action}\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+      `\u30B5\u30D6 intent ${entry.slug} \u306B\u306F\u3001\u4EBA\u306E\u88C1\u5B9A\u3092\u5F85\u3064\u30D5\u30A7\u30FC\u30BA(${pending.join(", ") || "\u306A\u3057"})\u304B\u3001\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP \u304B\u88C1\u5B9A\u306E\u7121\u3044 ASK(evaluationId: ${stops.map((s) => s.id).join(", ") || "\u306A\u3057"})\u304C\u3042\u308A\u307E\u3059\u3002${action}\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
     );
 }
 function ruledFalsePositive(store, ph, runId, phase) {
@@ -1334,16 +1368,11 @@ function rewindRun(root, run, to, humanApproved, opts) {
   };
   let asks = [];
   let lost = [];
+  const broken = [];
   try {
     const store = raguelStore(root);
     const index = readEvaluationIndex(store);
-    const outcomes = readOutcomes(store);
-    asks = rewound.filter((ph) => {
-      const last = index.findLast(
-        (e) => e.runId === st.raguelRunId && e.phase === ph
-      );
-      return last?.verdict === "ASK" && !outcomes.get(last.evaluationId)?.ruling;
-    });
+    asks = unresolvedAsks(store, st.raguelRunId, st.approvedStops ?? []).filter((e) => rewound.includes(e.phase)).map((e) => e.evaluationId);
     lost = kept.filter((ph) => {
       const p = st.phases[ph];
       return !!p?.evaluationId && p.verdict !== "SKIPPED" && !findEvaluation(index, p.evaluationId);
@@ -1367,9 +1396,16 @@ function rewindRun(root, run, to, humanApproved, opts) {
             evaluated: true
           }))
         );
-      try {
-        add(sub, openStops(readSubState(run, sub.slug), store, subApproved));
-      } catch {
+      if (fs3.existsSync(path3.join(subDir(run, sub.slug), "state.json"))) {
+        let subState = null;
+        try {
+          subState = readSubState(run, sub.slug);
+        } catch {
+          subState = null;
+        }
+        if (subState && isSubStateShape(subState))
+          add(sub, openStops(subState, store, subApproved));
+        else broken.push(sub.slug);
       }
       for (const old of archivedSubStates(run, sub.slug))
         add(sub, openStops(old, store, subApproved));
@@ -1377,14 +1413,20 @@ function rewindRun(root, run, to, humanApproved, opts) {
   } catch (e) {
     fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
   }
+  if (broken.length > 0 && !humanApproved)
+    fail(
+      `\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u6B8B\u308B STOP \u3092\u78BA\u304B\u3081\u3089\u308C\u307E\u305B\u3093: ${broken.join(", ")}\u3002\u623B\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+    );
   if (lost.length > 0)
     fail(
       `\u623B\u3055\u306A\u3044 ${lost.join("\u30FB")} \u306E\u8A55\u4FA1\u304C Raguel \u306E\u8A18\u9332\u306B\u3042\u308A\u307E\u305B\u3093(\u4FDD\u6301\u671F\u9593\u3092\u904E\u304E\u3066\u6D88\u3048\u305F)\u3002--to intent \u304B\u3089\u623B\u3057\u3066\u304F\u3060\u3055\u3044`
     );
   if (!humanApproved && (asks.length > 0 || owned.length > 0))
     fail(
-      `\u4EBA\u306E\u88C1\u5B9A\u306E\u7121\u3044 ASK \u3092\u5F85\u3064\u30D5\u30A7\u30FC\u30BA(${asks.join(", ") || "\u306A\u3057"})\u304B\u3001\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP(evaluationId: ${owned.map((o) => o.stop.id).join(", ") || "\u306A\u3057"})\u304C\u3042\u308A\u307E\u3059\u3002\u623B\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+      `\u4EBA\u306E\u88C1\u5B9A\u306E\u7121\u3044 ASK(evaluationId: ${asks.join(", ") || "\u306A\u3057"})\u304B\u3001\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP(evaluationId: ${owned.map((o) => o.stop.id).join(", ") || "\u306A\u3057"})\u304C\u3042\u308A\u307E\u3059\u3002\u623B\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
     );
+  if (asks.length > 0)
+    st.approvedStops = [.../* @__PURE__ */ new Set([...st.approvedStops ?? [], ...asks])];
   for (const { stop, sub } of owned) {
     if (!stop.evaluated) continue;
     const holder = sub ?? st;
@@ -1392,23 +1434,30 @@ function rewindRun(root, run, to, humanApproved, opts) {
       .../* @__PURE__ */ new Set([...holder.approvedStops ?? [], stop.id])
     ];
   }
-  const dir = path3.dirname(run.statePath);
-  const rewindsDir = path3.join(dir, "rewinds");
-  const m = (fs3.existsSync(rewindsDir) ? fs3.readdirSync(rewindsDir).filter((d) => /^\d+$/.test(d)).length : 0) + 1;
-  const dest = path3.join(rewindsDir, String(m));
-  fs3.mkdirSync(dest, { recursive: true });
-  fs3.copyFileSync(run.statePath, path3.join(dest, "state.json"));
-  const waitsDir = path3.join(dir, "waits");
-  if (fs3.existsSync(waitsDir)) fs3.renameSync(waitsDir, path3.join(dest, "waits"));
-  const stepsDir = path3.join(dir, "steps");
-  if (fs3.existsSync(stepsDir)) {
-    const prefixes = rewound.flatMap((ph) => STEP_DIR_PREFIXES[ph] ?? []);
-    for (const name of fs3.readdirSync(stepsDir)) {
-      const move = prefixes.some((p) => name.startsWith(p)) || name === "intent-sync" && rewound.includes("intent-sync");
-      if (!move) continue;
-      fs3.mkdirSync(path3.join(dest, "steps"), { recursive: true });
-      fs3.renameSync(path3.join(stepsDir, name), path3.join(dest, "steps", name));
+  try {
+    const dir = path3.dirname(run.statePath);
+    const rewindsDir = path3.join(dir, "rewinds");
+    const m = (fs3.existsSync(rewindsDir) ? fs3.readdirSync(rewindsDir).filter((d) => /^\d+$/.test(d)).length : 0) + 1;
+    const dest = path3.join(rewindsDir, String(m));
+    fs3.mkdirSync(dest, { recursive: true });
+    fs3.copyFileSync(run.statePath, path3.join(dest, "state.json"));
+    const waitsDir = path3.join(dir, "waits");
+    if (fs3.existsSync(waitsDir))
+      fs3.renameSync(waitsDir, path3.join(dest, "waits"));
+    const stepsDir = path3.join(dir, "steps");
+    if (fs3.existsSync(stepsDir)) {
+      const prefixes = rewound.flatMap((ph) => STEP_DIR_PREFIXES[ph] ?? []);
+      for (const name of fs3.readdirSync(stepsDir)) {
+        const move = prefixes.some((p) => name.startsWith(p)) || name === "intent-sync" && rewound.includes("intent-sync");
+        if (!move) continue;
+        fs3.mkdirSync(path3.join(dest, "steps"), { recursive: true });
+        fs3.renameSync(path3.join(stepsDir, name), path3.join(dest, "steps", name));
+      }
     }
+  } catch (e) {
+    fail(
+      `\u30D5\u30A7\u30FC\u30BA\u3092\u623B\u3059\u524D\u306E\u8A18\u9332\u3092 rewinds/ \u306B\u79FB\u305B\u307E\u305B\u3093: ${e.message}\u3002${path3.dirname(run.statePath)} \u306E rewinds/ \u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+    );
   }
   if (CODE_WRITING_PHASES.some((ph) => st.phases[ph]?.startHead))
     st.implementedBeforeRewind = true;
@@ -1533,6 +1582,10 @@ function main(argv, root = process.cwd()) {
     if (!SLUG_RE.test(sub) || sub.length > SLUG_MAX)
       fail(
         `\u4E0D\u6B63\u306A --sub: ${sub}\u3002\u82F1\u5C0F\u6587\u5B57\u3068\u6570\u5B57\u3092\u30CF\u30A4\u30D5\u30F3\u3067\u3064\u306A\u3044\u3060 ${SLUG_MAX} \u6587\u5B57\u4EE5\u5185\u306B\u3057\u3066\u304F\u3060\u3055\u3044`
+      );
+    if (bools.has("merged"))
+      fail(
+        "sub-add \u306E --merged \u306F 1.3 \u3067\u7121\u304F\u306A\u308A\u307E\u3057\u305F\u3002\u9032\u307F\u306E\u8868\u306F run \u306E state \u306B\u6B8B\u308A\u7D9A\u3051\u308B\u306E\u3067\u3001\u767B\u9332\u3057\u76F4\u3055\u305A\u306B\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044"
       );
     const subs = pst.subs ?? [];
     const same = subs.find((e) => e.slug === sub);
@@ -1902,13 +1955,11 @@ function main(argv, root = process.cwd()) {
       fail(
         `\u30B5\u30D6 intent ${entry.slug} \u306B\u4F9D\u5B58\u3059\u308B\u30B5\u30D6\u304C\u3042\u308A\u307E\u3059: ${dependents.map((e) => e.slug).join(", ")}\u3002\u4F9D\u5B58\u3059\u308B\u30B5\u30D6\u3092\u5148\u306B\u5916\u3059\u304B\u3001\u4F9D\u5B58\u3092\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
-    let old = null;
-    try {
-      const st = readSubState(parent, entry.slug);
-      if (isSubStateShape(st)) old = st;
-    } catch {
-      old = null;
-    }
+    const { old, broken } = readSubStateForGate(parent, entry);
+    if (broken && !bools.has("human-approved"))
+      fail(
+        `\u30B5\u30D6 intent ${entry.slug} \u306E state \u3092\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u6B8B\u308B STOP \u3092\u78BA\u304B\u3081\u3089\u308C\u307E\u305B\u3093\u3002\u5916\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+      );
     subStopGate(root, parent, entry, old, bools.has("human-approved"), "\u5916\u3057\u3066");
     try {
       dropSubState(parent, entry);
@@ -1970,6 +2021,15 @@ function main(argv, root = process.cwd()) {
       fail(
         "\u3053\u306E run \u306F Raguel \u306E STOP \u3067\u6B62\u307E\u3063\u3066\u3044\u307E\u3059(stopReason: raguel-stop)\u3002\u518D\u958B\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044"
       );
+    const toDrop = modeOf(st) === "workflow" && mode === "standard" ? (st.subs ?? []).filter((e) => !e.merged && !e.dropped) : [];
+    for (const sub of toDrop) {
+      const { old, broken } = readSubStateForGate(latest, sub);
+      if (broken && !humanApproved)
+        fail(
+          `\u30B5\u30D6 intent ${sub.slug} \u306E state \u3092\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u6B8B\u308B STOP \u3092\u78BA\u304B\u3081\u3089\u308C\u307E\u305B\u3093\u3002\u5916\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+        );
+      subStopGate(root, latest, sub, old, humanApproved, "\u5916\u3057\u3066");
+    }
     const beforeIntent = target === "intent" && st.phases.intent.status !== "passed";
     rewindRun(root, latest, target, humanApproved, {
       allowOffBranch: st.branch === null || beforeIntent,
@@ -1995,9 +2055,13 @@ function main(argv, root = process.cwd()) {
           verdict: "SKIPPED",
           note: `mode: ${mode}`
         };
-      if (oldMode === "workflow") {
-        for (const sub of st.subs ?? [])
-          if (!sub.merged && !sub.dropped) dropSubState(latest, sub);
+      try {
+        for (const sub of toDrop) dropSubState(latest, sub);
+      } catch (e) {
+        writeState(latest.statePath, st);
+        fail(
+          `\u30B5\u30D6\u306E state \u3092\u79FB\u305B\u307E\u305B\u3093: ${e.message}\u3002\u5916\u3057\u7D42\u3048\u3066\u3044\u306A\u3044\u30B5\u30D6\u3092 sub-drop \u3067\u5916\u3057\u3066\u304F\u3060\u3055\u3044`
+        );
       }
       st.mode = mode;
     }
@@ -2005,6 +2069,10 @@ function main(argv, root = process.cwd()) {
     return ok({ statePath: latest.statePath, state: st });
   }
   if (cmd === "subs") {
+    if ("try" in flags)
+      fail(
+        "subs \u306E --try \u306F 1.3 \u3067\u7121\u304F\u306A\u308A\u307E\u3057\u305F\u3002run \u306F state \u3092 1 \u3064\u3060\u3051\u6301\u3064\u306E\u3067\u3001--slug \u3060\u3051\u3067\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044"
+      );
     const parent = loadRun(root, flags, true);
     const entries = parent.state.subs ?? [];
     const stages = new Map(
@@ -2170,6 +2238,10 @@ function main(argv, root = process.cwd()) {
       if (open.length > 0)
         fail(
           `\u30DE\u30FC\u30B8\u3057\u3066\u3044\u306A\u3044\u30B5\u30D6 intent \u304C\u3042\u308A\u307E\u3059: ${open.map((e) => e.slug).join(", ")}`
+        );
+      if (!(latest.state.subs ?? []).some((e) => e.merged && !e.dropped))
+        fail(
+          "workflow \u3092\u901A\u305B\u307E\u305B\u3093\u3002\u30DE\u30FC\u30B8\u3057\u305F(\u5916\u3057\u3066\u3044\u306A\u3044)\u30B5\u30D6 intent \u304C 1 \u4EF6\u3082\u3042\u308A\u307E\u305B\u3093"
         );
     }
     const ph = latest.state.phases[phase];

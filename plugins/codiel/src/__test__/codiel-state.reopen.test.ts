@@ -258,7 +258,7 @@ test("reopen は、戻すフェーズの最新の評価が裁定の無い ASK �
   expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
   const denied = reopen(root)
   expect(denied.code).toBe(1)
-  expect(denied.err).toContain("implement")
+  expect(denied.err).toContain("ev-ask")
   expect(reopen(root, "--human-approved").code).toBe(0)
 })
 
@@ -405,6 +405,10 @@ test("sub-drop は未解決の STOP に人の承認を求め、承認した STOP
     evaluationId: "ev-sub"
   }
   fs.writeFileSync(p, JSON.stringify(st))
+  // 承認の記録に足すのは、索引にこのサブの run の STOP の行がある評価だけ
+  recordEvaluation(root, "demo", "design", "STOP", "ev-sub", {
+    runId: "demo.s2"
+  })
   expect(drop(root, "sub-b").code).toBe(1)
   const r = drop(root, "sub-b", "--human-approved")
   expect(r.code, r.err).toBe(0)

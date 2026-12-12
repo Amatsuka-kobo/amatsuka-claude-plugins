@@ -422,7 +422,7 @@ export function gitCurrentBranch(dir: string): string | null {
 }
 
 // コミットしていない変更のパス(追跡するファイルの変更と、無視されていない未追跡のファイル)。
-// 名前の変更は移動先だけを返す。git が失敗したら null
+// 名前の変更とコピーは、移動先と移動元の両方を返す。git が失敗したら null
 export function gitDirtyPaths(dir: string): string[] | null {
   try {
     const out = execFileSync(
@@ -437,7 +437,7 @@ export function gitDirtyPaths(dir: string): string[] | null {
       if (entry.length < 4) continue
       paths.push(entry.slice(3))
       // 名前の変更とコピーは、次の要素に移動元を持つ
-      if (/^[RC]/.test(entry)) i++
+      if (/^[RC]/.test(entry) && i + 1 < parts.length) paths.push(parts[++i])
     }
     return paths
   } catch {
@@ -659,4 +659,22 @@ export function unresolvedStops(
         !approved.includes(e.evaluationId)
     )
     .map((e) => e.evaluationId)
+}
+
+// run の ASK のうち、人の裁定(outcomes の ruling)の無いものを索引の順に返す。
+// judgeStatus を問わない(Jev の判定が働かなかった ASK も人の答えを待つ)。
+// approved は、人がやり直しを承認した評価の evaluationId で、数えない
+export function unresolvedAsks(
+  store: RaguelStore,
+  runId: string,
+  approved: readonly string[] = []
+): EvaluationIndexEntry[] {
+  const outcomes = readOutcomes(store)
+  return readEvaluationIndex(store).filter(
+    (e) =>
+      e.runId === runId &&
+      e.verdict === "ASK" &&
+      !outcomes.get(e.evaluationId)?.ruling &&
+      !approved.includes(e.evaluationId)
+  )
 }

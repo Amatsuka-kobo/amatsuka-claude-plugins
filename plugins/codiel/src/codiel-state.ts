@@ -24,6 +24,7 @@ import {
   readEvaluationIndex,
   readOutcomes,
   resolveRaguelStore,
+  unresolvedAsks,
   unresolvedStops
 } from "./raguel-records.js"
 
@@ -128,7 +129,7 @@ export interface RunState {
   // Raguel の記録の形式(Raguel 設計書 §6.13.3)。init が 2 を記録する。
   // 持たない run(この作り直しより前に作ったもの)は pass-gate を通せない
   raguelContract?: 2
-  // 人がやり直しを承認した時点で未解決だった、この run の STOP の evaluationId。
+  // 人がやり直しを承認した時点で未解決だった、この run の STOP と裁定の無い ASK の evaluationId。
   // 同じ run ID でフェーズをやり直しても、pass-gate とやり直しの検査は数えない(1.3 設計書 2.4)
   approvedStops?: string[]
   // フェーズを戻した時点で、製品のコードを入れるフェーズを始めていたか。戻した後の test-code が
@@ -167,7 +168,8 @@ export interface SubEntry {
   ruling?: string
   // 進みの表に反映し終えた、最後の Workflow の待ちの id
   appliedWait?: string
-  // 人が作り直しを承認した時点で未解決だった STOP の evaluationId。後の sub-reset は数えない
+  // 人が作り直しか外すことを承認した時点で未解決だった STOP と裁定の無い ASK の evaluationId。
+  // 後の sub-reset・sub-drop・reopen は数えない
   approvedStops?: string[]
   // sub-drop で外したサブ。表から消さず、STOP を数え続ける(1.3 設計書 2.4)
   dropped?: true
@@ -928,7 +930,13 @@ function continuityProblem(
     if (found.length === 0 && phase === "workflow") continue
     if (found.length === 0) return null
     if (phase === "workflow")
-      return workflowStartProblem(root, st, found[0].passedHead, head)
+      // reopen と sub-reset の後は、戻した時点の HEAD と照らす(1.3 設計書 2.4)
+      return workflowStartProblem(
+        root,
+        st,
+        st.rebaseHead ?? found[0].passedHead,
+        head
+      )
     const names = found.map((c) => c.phase).join("・")
     if (found.some((c) => CODE_PHASES.has(c.phase))) {
       // sub-reset の後は、写した passedHead でなく、作り直した時点の HEAD と照らす
@@ -1211,23 +1219,52 @@ function openStops(
   store: RaguelStore,
   approved: readonly string[] = []
 ): OpenStop[] {
-  return Object.entries(st.phases ?? {}).flatMap(([name, ph]) =>
-    ph?.verdict === "STOP" &&
-    !ph.humanApproved &&
-    !(ph.evaluationId && approved.includes(ph.evaluationId)) &&
-    !ruledFalsePositive(store, ph, st.raguelRunId, name)
-      ? [
-          ph.evaluationId
-            ? { id: ph.evaluationId, evaluated: true }
-            : { id: `${name} の STOP`, evaluated: false }
-        ]
-      : []
-  )
+  const index = readEvaluationIndex(store)
+  return Object.entries(st.phases ?? {}).flatMap(([name, ph]) => {
+    if (
+      ph?.verdict !== "STOP" ||
+      ph.humanApproved ||
+      (ph.evaluationId && approved.includes(ph.evaluationId)) ||
+      ruledFalsePositive(store, ph, st.raguelRunId, name)
+    )
+      return []
+    // 承認の記録に足せるのは、索引にこの run の STOP の行がある評価だけにする。
+    // mark-ask --kind confirm は任意の evaluationId を付けられるためである
+    const row = ph.evaluationId
+      ? findEvaluation(index, ph.evaluationId)
+      : undefined
+    const evaluated =
+      row?.runId === st.raguelRunId &&
+      row.phase === name &&
+      row.verdict === "STOP"
+    return [
+      evaluated
+        ? { id: ph.evaluationId as string, evaluated: true }
+        : { id: ph.evaluationId ?? `${name} の STOP`, evaluated: false }
+    ]
+  })
 }
 
 // 重なりを除いて足す
 function addStops(into: OpenStop[], more: readonly OpenStop[]): void {
   for (const s of more) if (!into.some((t) => t.id === s.id)) into.push(s)
+}
+
+// サブの state を読む。無ければ old も broken も持たない。読めないか形が違えば broken
+function readSubStateForGate(
+  parent: LoadedRun,
+  entry: SubEntry
+): { old: RunState | null; broken: boolean } {
+  if (!fs.existsSync(path.join(subDir(parent, entry.slug), "state.json")))
+    return { old: null, broken: false }
+  try {
+    const st = readSubState(parent, entry.slug)
+    return isSubStateShape(st)
+      ? { old: st, broken: false }
+      : { old: null, broken: true }
+  } catch {
+    return { old: null, broken: true }
+  }
 }
 
 // サブを作り直すか外す前の検査(1.3 設計書 2.4)。人の裁定を待つフェーズか、未解決の STOP があれば
@@ -1246,7 +1283,7 @@ function subStopGate(
   try {
     const store = raguelStore(root)
     if (old) addStops(stops, openStops(old, store, approved))
-    for (const id of subRaguelRunIds(parent, entry))
+    for (const id of subRaguelRunIds(parent, entry)) {
       addStops(
         stops,
         unresolvedStops(store, id, approved).map((ev) => ({
@@ -1254,6 +1291,15 @@ function subStopGate(
           evaluated: true
         }))
       )
+      // 裁定の無い ASK も、人の答えなしには捨てさせない
+      addStops(
+        stops,
+        unresolvedAsks(store, id, approved).map((e) => ({
+          id: e.evaluationId,
+          evaluated: true
+        }))
+      )
+    }
   } catch (e) {
     // 人が承認したときは、記録を読めなくても進める。承認した STOP は残らない
     if (!humanApproved)
@@ -1284,7 +1330,7 @@ function subStopGate(
     : []
   if (pending.length > 0 || stops.length > 0)
     fail(
-      `サブ intent ${entry.slug} には、人の裁定を待つフェーズ(${pending.join(", ") || "なし"})か、誤検知の裁定の無い Raguel の STOP(evaluationId: ${stops.map((s) => s.id).join(", ") || "なし"})があります。${action}よいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
+      `サブ intent ${entry.slug} には、人の裁定を待つフェーズ(${pending.join(", ") || "なし"})か、誤検知の裁定の無い Raguel の STOP か裁定の無い ASK(evaluationId: ${stops.map((s) => s.id).join(", ") || "なし"})があります。${action}よいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
     )
 }
 
@@ -1480,17 +1526,15 @@ function rewindRun(
   }
   let asks: string[] = []
   let lost: string[] = []
+  const broken: string[] = []
   try {
     const store = raguelStore(root)
     const index = readEvaluationIndex(store)
-    const outcomes = readOutcomes(store)
-    // 戻すフェーズの最新の評価が裁定の無い ASK なら、人の答えなしに越えさせない
-    asks = rewound.filter((ph) => {
-      const last = index.findLast(
-        (e) => e.runId === st.raguelRunId && e.phase === ph
-      )
-      return last?.verdict === "ASK" && !outcomes.get(last.evaluationId)?.ruling
-    })
+    // 戻すフェーズの裁定の無い ASK は、最新でなくても人の答えなしに越えさせない。
+    // 後に別の評価を足して、最新の行から ASK を外せるためである
+    asks = unresolvedAsks(store, st.raguelRunId, st.approvedStops ?? [])
+      .filter((e) => rewound.includes(e.phase))
+      .map((e) => e.evaluationId)
     // 戻さないフェーズの評価が Raguel の掃除で消えていると、後の連続性の検査が読めない
     lost = kept.filter((ph) => {
       const p = st.phases[ph]
@@ -1519,10 +1563,18 @@ function rewindRun(
             evaluated: true
           }))
         )
-      try {
-        add(sub, openStops(readSubState(run, sub.slug), store, subApproved))
-      } catch {
-        // state を持たないサブ(外したサブ)と読めない state は、archive で数える
+      // state を持たないサブ(外したサブ)は archive で数える。読めない state は STOP を
+      // 確かめられないので、黙って飛ばさない
+      if (fs.existsSync(path.join(subDir(run, sub.slug), "state.json"))) {
+        let subState: RunState | null = null
+        try {
+          subState = readSubState(run, sub.slug)
+        } catch {
+          subState = null
+        }
+        if (subState && isSubStateShape(subState))
+          add(sub, openStops(subState, store, subApproved))
+        else broken.push(sub.slug)
       }
       for (const old of archivedSubStates(run, sub.slug))
         add(sub, openStops(old, store, subApproved))
@@ -1530,15 +1582,21 @@ function rewindRun(
   } catch (e) {
     fail(`Raguel の記録を読めません: ${(e as Error).message}`)
   }
+  if (broken.length > 0 && !humanApproved)
+    fail(
+      `サブの state を読めないので、残る STOP を確かめられません: ${broken.join(", ")}。戻してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
+    )
   if (lost.length > 0)
     fail(
       `戻さない ${lost.join("・")} の評価が Raguel の記録にありません(保持期間を過ぎて消えた)。--to intent から戻してください`
     )
   if (!humanApproved && (asks.length > 0 || owned.length > 0))
     fail(
-      `人の裁定の無い ASK を待つフェーズ(${asks.join(", ") || "なし"})か、誤検知の裁定の無い Raguel の STOP(evaluationId: ${owned.map((o) => o.stop.id).join(", ") || "なし"})があります。戻してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
+      `人の裁定の無い ASK(evaluationId: ${asks.join(", ") || "なし"})か、誤検知の裁定の無い Raguel の STOP(evaluationId: ${owned.map((o) => o.stop.id).join(", ") || "なし"})があります。戻してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
     )
-  // 承認した STOP は、後の pass-gate とやり直しで数えない。evaluationId の無い STOP は足さず、戻すたびに聞く
+  // 承認した STOP と ASK は、後の pass-gate とやり直しで数えない。evaluationId の無い STOP は足さず、戻すたびに聞く
+  if (asks.length > 0)
+    st.approvedStops = [...new Set([...(st.approvedStops ?? []), ...asks])]
   for (const { stop, sub } of owned) {
     if (!stop.evaluated) continue
     const holder = sub ?? st
@@ -1547,28 +1605,36 @@ function rewindRun(
     ]
   }
   // 戻す前の state と、待ちの報告と、戻すフェーズの単位の記録を rewinds/<m>/ に移す
-  const dir = path.dirname(run.statePath)
-  const rewindsDir = path.join(dir, "rewinds")
-  const m =
-    (fs.existsSync(rewindsDir)
-      ? fs.readdirSync(rewindsDir).filter((d) => /^\d+$/.test(d)).length
-      : 0) + 1
-  const dest = path.join(rewindsDir, String(m))
-  fs.mkdirSync(dest, { recursive: true })
-  fs.copyFileSync(run.statePath, path.join(dest, "state.json"))
-  const waitsDir = path.join(dir, "waits")
-  if (fs.existsSync(waitsDir)) fs.renameSync(waitsDir, path.join(dest, "waits"))
-  const stepsDir = path.join(dir, "steps")
-  if (fs.existsSync(stepsDir)) {
-    const prefixes = rewound.flatMap((ph) => STEP_DIR_PREFIXES[ph] ?? [])
-    for (const name of fs.readdirSync(stepsDir)) {
-      const move =
-        prefixes.some((p) => name.startsWith(p)) ||
-        (name === "intent-sync" && rewound.includes("intent-sync"))
-      if (!move) continue
-      fs.mkdirSync(path.join(dest, "steps"), { recursive: true })
-      fs.renameSync(path.join(stepsDir, name), path.join(dest, "steps", name))
+  // 移す途中で失敗したら、state を書き換えずに止める。呼び直すと、次の番号の rewinds/ に残りを移す
+  try {
+    const dir = path.dirname(run.statePath)
+    const rewindsDir = path.join(dir, "rewinds")
+    const m =
+      (fs.existsSync(rewindsDir)
+        ? fs.readdirSync(rewindsDir).filter((d) => /^\d+$/.test(d)).length
+        : 0) + 1
+    const dest = path.join(rewindsDir, String(m))
+    fs.mkdirSync(dest, { recursive: true })
+    fs.copyFileSync(run.statePath, path.join(dest, "state.json"))
+    const waitsDir = path.join(dir, "waits")
+    if (fs.existsSync(waitsDir))
+      fs.renameSync(waitsDir, path.join(dest, "waits"))
+    const stepsDir = path.join(dir, "steps")
+    if (fs.existsSync(stepsDir)) {
+      const prefixes = rewound.flatMap((ph) => STEP_DIR_PREFIXES[ph] ?? [])
+      for (const name of fs.readdirSync(stepsDir)) {
+        const move =
+          prefixes.some((p) => name.startsWith(p)) ||
+          (name === "intent-sync" && rewound.includes("intent-sync"))
+        if (!move) continue
+        fs.mkdirSync(path.join(dest, "steps"), { recursive: true })
+        fs.renameSync(path.join(stepsDir, name), path.join(dest, "steps", name))
+      }
     }
+  } catch (e) {
+    fail(
+      `フェーズを戻す前の記録を rewinds/ に移せません: ${(e as Error).message}。${path.dirname(run.statePath)} の rewinds/ を確かめてから呼び直してください`
+    )
   }
   if (CODE_WRITING_PHASES.some((ph) => st.phases[ph]?.startHead))
     st.implementedBeforeRewind = true
@@ -1725,6 +1791,11 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (!SLUG_RE.test(sub) || sub.length > SLUG_MAX)
       fail(
         `不正な --sub: ${sub}。英小文字と数字をハイフンでつないだ ${SLUG_MAX} 文字以内にしてください`
+      )
+    // 1.2 の前の try のマージ済みのサブを登録し直す --merged は、1.3 で消した(1.3 設計書 2.7)
+    if (bools.has("merged"))
+      fail(
+        "sub-add の --merged は 1.3 で無くなりました。進みの表は run の state に残り続けるので、登録し直さずに使ってください"
       )
     const subs = pst.subs ?? []
     const same = subs.find((e) => e.slug === sub)
@@ -2152,13 +2223,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `サブ intent ${entry.slug} に依存するサブがあります: ${dependents.map((e) => e.slug).join(", ")}。依存するサブを先に外すか、依存を直してください`
       )
-    let old: RunState | null = null
-    try {
-      const st = readSubState(parent, entry.slug)
-      if (isSubStateShape(st)) old = st
-    } catch {
-      old = null
-    }
+    const { old, broken } = readSubStateForGate(parent, entry)
+    // 読めない state は STOP を確かめられないので、人の承認なしに外させない
+    if (broken && !bools.has("human-approved"))
+      fail(
+        `サブ intent ${entry.slug} の state を読めないので、残る STOP を確かめられません。外してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
+      )
     subStopGate(root, parent, entry, old, bools.has("human-approved"), "外して")
     try {
       dropSubState(parent, entry)
@@ -2234,6 +2304,20 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         "この run は Raguel の STOP で止まっています(stopReason: raguel-stop)。再開してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください"
       )
+    // 標準の run へ切り替えるときに外すサブも、sub-drop と同じ検査を当てる。
+    // 人の答えを待つサブの問いを、答えなしに捨てさせない
+    const toDrop =
+      modeOf(st) === "workflow" && mode === "standard"
+        ? (st.subs ?? []).filter((e) => !e.merged && !e.dropped)
+        : []
+    for (const sub of toDrop) {
+      const { old, broken } = readSubStateForGate(latest, sub)
+      if (broken && !humanApproved)
+        fail(
+          `サブ intent ${sub.slug} の state を読めないので、残る STOP を確かめられません。外してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
+        )
+      subStopGate(root, latest, sub, old, humanApproved, "外して")
+    }
     // intent を通す前に止めた run(commit-failed など)は、ブランチの作成と intent のコミットを
     // capturing-intent がやり直すので、ブランチと intent 文書を照らさない
     const beforeIntent =
@@ -2263,9 +2347,15 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
           note: `mode: ${mode}`
         }
       // 標準の run へ切り替えるときは、未マージのサブをすべて外す。マージ済みのサブは記録に残す
-      if (oldMode === "workflow")
-        for (const sub of st.subs ?? [])
-          if (!sub.merged && !sub.dropped) dropSubState(latest, sub)
+      try {
+        for (const sub of toDrop) dropSubState(latest, sub)
+      } catch (e) {
+        // 移し終えたサブの印も残すため、state を書いてから止める
+        writeState(latest.statePath, st)
+        fail(
+          `サブの state を移せません: ${(e as Error).message}。外し終えていないサブを sub-drop で外してください`
+        )
+      }
       st.mode = mode
     }
     writeState(latest.statePath, st)
@@ -2274,6 +2364,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
 
   // 進みの表と、サブの state から導いた次の工程を返す
   if (cmd === "subs") {
+    if ("try" in flags)
+      fail(
+        "subs の --try は 1.3 で無くなりました。run は state を 1 つだけ持つので、--slug だけで読んでください"
+      )
     const parent = loadRun(root, flags, true)
     const entries = parent.state.subs ?? []
     const stages = new Map(
@@ -2470,6 +2564,11 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       if (open.length > 0)
         fail(
           `マージしていないサブ intent があります: ${open.map((e) => e.slug).join(", ")}`
+        )
+      // サブをすべて外すと、design から implement までのゲートをどこも通らない run になる
+      if (!(latest.state.subs ?? []).some((e) => e.merged && !e.dropped))
+        fail(
+          "workflow を通せません。マージした(外していない)サブ intent が 1 件もありません"
         )
     }
     const ph = latest.state.phases[phase]

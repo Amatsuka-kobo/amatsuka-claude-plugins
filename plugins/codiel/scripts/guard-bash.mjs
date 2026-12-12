@@ -801,7 +801,7 @@ function teeOrSedWrites(words, hit) {
   const sedArgs = after("sed");
   return after("tee").some(hit) || sedArgs.some((a) => /^(-[A-Za-z]*i|--in-place)/.test(a)) && sedArgs.some(hit);
 }
-var STATE_JSON_RE = /\.codiel\/runs\/\S*state\.json/;
+var STATE_JSON_RE = /\.codiel\/runs\/\S*(state\.json|\/archive\/[^/\s]+\.json)/;
 var STATE_FILE_COMMANDS = ["rm", "mv", "cp", "ln", "install", "dd"];
 var MAX_CWD_CANDIDATES = 256;
 function cdTargets(commands) {
@@ -849,7 +849,7 @@ function stateJsonProblem(cmd, cwd) {
     ];
   });
   const isStateFile = (word) => word !== void 0 && word !== "" && (STATE_JSON_RE.test(word) || resolved(word).some(
-    (p) => path4.basename(p) === "state.json" && underRuns(p)
+    (p) => (path4.basename(p) === "state.json" || path4.basename(path4.dirname(p)) === "archive" && p.endsWith(".json")) && underRuns(p)
   ));
   const holdsState = (word) => resolved(word).some(
     (p) => runsDirs.some((d) => isUnder(d, p)) || underRuns(p) && !isRegularFile(p)
