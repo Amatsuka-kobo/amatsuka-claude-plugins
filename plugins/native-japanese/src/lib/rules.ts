@@ -36,8 +36,9 @@ const TRANSLATION: Rule[] = [
   }
 ]
 
-// 語がカタカナか漢字で始まるとき、複合語の一部(承認ポイントは)に当たらないようにする
-const KATAKANA_OR_KANJI = "[\\u30A0-\\u30FF\\p{sc=Han}]"
+// 語がカタカナか漢字で始まるとき、複合語の一部(承認ポイントは)に当たらないようにする。
+// 並べる区切りの「・」(U+30FB)は複合語の一部にしない
+const KATAKANA_OR_KANJI = "[\\u30A0-\\u30FA\\u30FC-\\u30FF\\p{sc=Han}]"
 
 // 先頭と末尾の「〜」は落とす。任意の語句に一致させると、一致が「」の外まで広がるためである
 function wordPattern(entry: string): RegExp {
@@ -91,9 +92,11 @@ const LITERAL_EXCEPTIONS: Record<
   },
   課題: {
     // GitHub・GitLab などの Issue と区別できる語が同じ文の少し前にあるときだけ拾う。
-    // Jira・Backlog など課題を正式な呼び名にするサービスが同じ文にあるときと、英字の語の一部(SMR・PRD)は拾わない
+    // Jira・Backlog など課題を正式な呼び名にするサービスが同じ文の前後にあるときと、
+    // 英字の語の一部(SMR・PRD)・自己PR・約束の意味のコミットは拾わない
     before:
-      "(?<!(?:Jira|Backlog|Redmine|チケット)(?:(?![。\\n]).){0,40})(?<=(?:(?<![A-Za-z])(?:[Gg]it[Hh]ub|[Gg]it[Ll]ab|Gitea|Bitbucket|PR|MR|pull request)(?![A-Za-z])|プルリクエスト|マージリクエスト|リポジトリ|ブランチ|コミット(?!メント|する))(?:(?![。\\n]).){0,20})",
+      "(?<!(?:Jira|Backlog|Redmine|チケット)(?:(?![。\\n]).){0,40})(?<=(?:(?<![A-Za-z])(?i:github|gitlab|gitea|bitbucket|pull requests?|merge requests?)(?![A-Za-z])|(?<![A-Za-z]|自己)(?:PRs?|MRs?)(?![A-Za-z])|プルリク|マージリクエスト|リポジトリ|ブランチ|コミット(?!メント|す|し|さ|で))(?:(?![。\\n]).){0,20})",
+    after: "(?!(?:(?![。\\n]).)*(?:Jira|Backlog|Redmine|チケット))",
     note: "Jira・Backlog の課題や、問題点を指す「課題」なら、そのまま残す"
   },
   入口: {

@@ -149,7 +149,11 @@ describe("直訳語", () => {
     "PRD の課題を洗い出す",
     "コミットメントの課題を整理する",
     "目標にコミットする上での課題を洗い出す",
-    "ラベル印刷の課題を整理する"
+    "ラベル印刷の課題を整理する",
+    "PR を課題に紐づける方法は Jira と Backlog で違います",
+    "自己PRの課題を洗い出す",
+    "目標にコミットした以上、残る課題は予算です",
+    "目標にコミットできる体制の課題"
   ])("慣用の語「%s」は違反にしない", (text) => {
     expect(hitIds(literalRules, text), text).toEqual([])
   })
@@ -166,7 +170,12 @@ describe("直訳語", () => {
     ["literal:出荷", "修正を今週中に出荷します"],
     ["literal:課題", "GitHub の課題を3つ起票する"],
     ["literal:課題", "PR 本文に課題の番号を書く"],
-    ["literal:課題", "github の課題を3つ起票する"]
+    ["literal:課題", "github の課題を3つ起票する"],
+    ["literal:課題", "GITHUB の課題を3つ起票する"],
+    ["literal:課題", "Pull Request に課題の番号を書く"],
+    ["literal:課題", "Merge Request で課題を閉じる"],
+    ["literal:課題", "プルリクに課題の番号を書く"],
+    ["literal:課題", "GitHub のラベル・課題・マイルストーンを整理する"]
   ])("%s は「%s」で違反のまま残る", (id, text) => {
     expect(hitIds(literalRules, text)).toContain(id)
   })

@@ -629,7 +629,7 @@ var TRANSLATION = [
     advice: "\u6BD4\u3079\u305F\u4E00\u65B9\u3092\u6307\u3059\u3068\u304D\u306F\u300C\u65B9\u300D\u3068\u66F8\u304F(\u53E4\u3044\u65B9)\u3002\u7ACB\u5834\u3084\u4F4D\u7F6E\u3092\u6307\u3059\u300C\u5074\u300D\u306F\u305D\u306E\u307E\u307E\u6B8B\u3059"
   }
 ];
-var KATAKANA_OR_KANJI = "[\\u30A0-\\u30FF\\p{sc=Han}]";
+var KATAKANA_OR_KANJI = "[\\u30A0-\\u30FA\\u30FC-\\u30FF\\p{sc=Han}]";
 function wordPattern(entry) {
   const word = entry.replace(/^〜+|〜+$/g, "");
   const body = word.split("\u301C").map((part) => part.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join(".{0,30}?");
@@ -668,8 +668,10 @@ var LITERAL_EXCEPTIONS = {
   },
   \u8AB2\u984C: {
     // GitHub・GitLab などの Issue と区別できる語が同じ文の少し前にあるときだけ拾う。
-    // Jira・Backlog など課題を正式な呼び名にするサービスが同じ文にあるときと、英字の語の一部(SMR・PRD)は拾わない
-    before: "(?<!(?:Jira|Backlog|Redmine|\u30C1\u30B1\u30C3\u30C8)(?:(?![\u3002\\n]).){0,40})(?<=(?:(?<![A-Za-z])(?:[Gg]it[Hh]ub|[Gg]it[Ll]ab|Gitea|Bitbucket|PR|MR|pull request)(?![A-Za-z])|\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8|\u30DE\u30FC\u30B8\u30EA\u30AF\u30A8\u30B9\u30C8|\u30EA\u30DD\u30B8\u30C8\u30EA|\u30D6\u30E9\u30F3\u30C1|\u30B3\u30DF\u30C3\u30C8(?!\u30E1\u30F3\u30C8|\u3059\u308B))(?:(?![\u3002\\n]).){0,20})",
+    // Jira・Backlog など課題を正式な呼び名にするサービスが同じ文の前後にあるときと、
+    // 英字の語の一部(SMR・PRD)・自己PR・約束の意味のコミットは拾わない
+    before: "(?<!(?:Jira|Backlog|Redmine|\u30C1\u30B1\u30C3\u30C8)(?:(?![\u3002\\n]).){0,40})(?<=(?:(?<![A-Za-z])(?i:github|gitlab|gitea|bitbucket|pull requests?|merge requests?)(?![A-Za-z])|(?<![A-Za-z]|\u81EA\u5DF1)(?:PRs?|MRs?)(?![A-Za-z])|\u30D7\u30EB\u30EA\u30AF|\u30DE\u30FC\u30B8\u30EA\u30AF\u30A8\u30B9\u30C8|\u30EA\u30DD\u30B8\u30C8\u30EA|\u30D6\u30E9\u30F3\u30C1|\u30B3\u30DF\u30C3\u30C8(?!\u30E1\u30F3\u30C8|\u3059|\u3057|\u3055|\u3067))(?:(?![\u3002\\n]).){0,20})",
+    after: "(?!(?:(?![\u3002\\n]).)*(?:Jira|Backlog|Redmine|\u30C1\u30B1\u30C3\u30C8))",
     note: "Jira\u30FBBacklog \u306E\u8AB2\u984C\u3084\u3001\u554F\u984C\u70B9\u3092\u6307\u3059\u300C\u8AB2\u984C\u300D\u306A\u3089\u3001\u305D\u306E\u307E\u307E\u6B8B\u3059"
   },
   \u5165\u53E3: {
