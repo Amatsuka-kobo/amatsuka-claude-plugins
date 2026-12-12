@@ -134,7 +134,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [pr] | 本体: `references/phase-pr.md` | `complete-phase`(github モードでは `--pr-url` 必須) |
 | [review] | 観点ごとの読み取り単位: `reviewing-diffs`・`references/phase-review.md`・`references/review-common.md`。契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `complete-phase` |
 | [fix-loop] | 本体・修正単位・回帰・再レビュー単位: `fixing-review-findings`・`running-regression-tests`・`reviewing-diffs`・`references/phase-fix-loop.md`。再レビューの契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `pass-gate`(`evaluate_code`) |
-| [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の medium・low 所見を提示し Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
+| [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見を提示し Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
 | [finalize] | 本体: `references/phase-finalize.md` | `node <plugin-root>/scripts/codiel-state.mjs finalize --slug <slug>`(`complete-phase` ではない) |
 
 - 単位を並列に進めるかは運用方針に任せ、並列にする場合は `references/delegation-env.md` の「並列に進める場合」の条件を守る。
