@@ -128,12 +128,45 @@ test("adjust の途中で止めた run がある間は、push と PR の作成�
   expect(hook(root, PUSH)?.permissionDecisionReason).not.toContain("止めた")
 })
 
-test("別のブランチでは、adjust の途中で止めた run があっても push を拒まない", () => {
+// adjust の途中で止めた run(ブランチ codiel/demo)があり、別のブランチ other にいる
+function setupStoppedFromOtherBranch(): string {
   const root = setupRunAtTriage()
   cli(root, ["complete-phase", "triage", "--slug", SLUG])
   git(root, "switch", "-q", "-c", "codiel/demo")
   cli(root, ["adjust-start", "--slug", SLUG])
   cli(root, ["stop", "--slug", SLUG, "--reason", "user"])
   git(root, "switch", "-q", "-c", "other")
-  expect(hook(root, PUSH)).toBe(null)
+  return root
+}
+
+test("別のブランチからでも、止めた run のブランチへの push と --head 指定の PR の作成は拒む", () => {
+  const root = setupStoppedFromOtherBranch()
+  for (const command of [
+    "git push origin codiel/demo",
+    "git push origin HEAD:codiel/demo",
+    "git push origin HEAD:refs/heads/codiel/demo",
+    "git push origin codiel/demo:other",
+    `git push -u origin ${"+"}codiel/demo`,
+    "git push --all",
+    "git push origin 'refs/heads/*:refs/heads/*'",
+    `gh pr create --label codiel --head codiel/demo --title t --body "x ${MARKER}"`,
+    `gh pr create --label codiel -H owner:codiel/demo --title t --body "x ${MARKER}"`
+  ])
+    expect(hook(root, command)?.permissionDecision, command).toBe("deny")
+  expect(
+    mcp(root, "create_pull_request", { head: "codiel/demo", title: "t" })
+      ?.permissionDecision
+  ).toBe("deny")
+  expect(
+    mcp(root, "push_files", { branch: "codiel/demo" })?.permissionDecision
+  ).toBe("deny")
+})
+
+test("止めた run と関係の無いブランチへの push と PR の作成は拒まない", () => {
+  const root = setupStoppedFromOtherBranch()
+  expect(hook(root, "git push origin other")).toBe(null)
+  expect(hook(root, "git push origin HEAD:other")).toBe(null)
+  expect(
+    mcp(root, "push_files", { branch: "other" })?.permissionDecision
+  ).not.toBe("deny")
 })

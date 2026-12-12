@@ -53,20 +53,6 @@ function findMainRoot(startDir) {
   return findProjectRoot(startDir);
 }
 
-// src/raguel-records.ts
-import { execFileSync } from "node:child_process";
-function gitCurrentBranch(dir) {
-  try {
-    const out = execFileSync("git", ["-C", dir, "branch", "--show-current"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"]
-    }).trim();
-    return out === "" ? null : out;
-  } catch {
-    return null;
-  }
-}
-
 // src/codiel-state.ts
 var STAGES = [
   ["intent"],
@@ -174,31 +160,34 @@ function findActiveRun(root) {
   }
   return best;
 }
-function findStoppedAdjustRun(root, cwd) {
-  const branch = gitCurrentBranch(cwd);
-  if (!branch) return null;
-  for (const r of allRuns(root)) {
-    const st = r.state;
-    if (!r.legacy && st.status === "stopped" && st.adjustBaseHead && st.branch === branch)
-      return st;
-  }
-  return null;
+function stoppedAdjustRuns(root) {
+  return allRuns(root).flatMap(
+    (r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead && r.state.branch ? [{ runId: r.state.runId, branch: r.state.branch }] : []
+  );
 }
 
 // src/hooks/guard-github-mcp.ts
 var MARKER = "<!-- codiel:generated -->";
 var TARGET_TOOL_RE = /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(issue_write|create_issue|update_issue|update_issue_body|add_issue_comment|update_issue_comment|create_pull_request|update_pull_request|update_pull_request_body|create_pull_request_review|pull_request_review_write|submit_pending_pull_request_review|add_comment_to_pending_review|add_pull_request_review_comment|add_reply_to_pull_request_comment)$/;
+var BRANCH_WRITE_TOOL_RE = /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(create_pull_request|push_files|create_or_update_file|delete_file)$/;
 try {
   const input = await readStdin();
+  if (BRANCH_WRITE_TOOL_RE.test(input.tool_name ?? "")) {
+    const cwd2 = input.cwd ?? process.cwd();
+    const stopped = stoppedAdjustRuns(findMainRoot(cwd2));
+    if (stopped.length > 0) {
+      const raw = input.tool_input?.head ?? input.tool_input?.branch;
+      const name = typeof raw === "string" ? raw.slice(raw.lastIndexOf(":") + 1) : null;
+      if (name === null || stopped.some((r) => r.branch === name))
+        emit(
+          "deny",
+          `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run(${stopped.map((r) => r.runId).join(", ")})\u306E\u30D6\u30E9\u30F3\u30C1\u3078\u306E\u66F8\u304D\u8FBC\u307F\u3068 PR \u306E\u4F5C\u6210\u306F\u3001codiel-state reopen --slug <slug> --to adjust \u3067 adjust \u306B\u623B\u3063\u3066\u304B\u3089\u884C\u3063\u3066\u304F\u3060\u3055\u3044`
+        );
+    }
+  }
   if (!TARGET_TOOL_RE.test(input.tool_name ?? "")) pass();
   const cwd = input.cwd ?? process.cwd();
   const run = findActiveRun(findMainRoot(cwd));
-  const stoppedAdjust = findStoppedAdjustRun(findMainRoot(cwd), cwd);
-  if (stoppedAdjust && /__create_pull_request$/.test(input.tool_name ?? ""))
-    emit(
-      "deny",
-      `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run(${stoppedAdjust.runId})\u304C\u3042\u308A\u307E\u3059\u3002PR \u306E\u4F5C\u6210\u306F\u3001codiel-state reopen --slug ${stoppedAdjust.runId} --to adjust \u3067 adjust \u306B\u623B\u3063\u3066\u304B\u3089\u884C\u3063\u3066\u304F\u3060\u3055\u3044`
-    );
   if (!run) pass();
   const tool = (input.tool_name ?? "").replace(/^.*__/, "");
   const kind = tool === "create_pull_request" ? "pr" : tool === "create_issue" || tool === "issue_write" && input.tool_input?.method === "create" ? "issue" : null;

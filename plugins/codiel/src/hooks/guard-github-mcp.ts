@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { findActiveRun, findStoppedAdjustRun } from "../codiel-state.js"
+import { findActiveRun, stoppedAdjustRuns } from "../codiel-state.js"
 import {
   emit,
   findMainRoot,
@@ -22,20 +22,33 @@ const MARKER = "<!-- codiel:generated -->"
 const TARGET_TOOL_RE =
   /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(issue_write|create_issue|update_issue|update_issue_body|add_issue_comment|update_issue_comment|create_pull_request|update_pull_request|update_pull_request_body|create_pull_request_review|pull_request_review_write|submit_pending_pull_request_review|add_comment_to_pending_review|add_pull_request_review_comment|add_reply_to_pull_request_comment)$/
 
+// ブランチへコミットを出す・PR を作る GitHub MCP のツール。adjust の途中で止めた run のブランチを照らす
+const BRANCH_WRITE_TOOL_RE =
+  /^mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(create_pull_request|push_files|create_or_update_file|delete_file)$/
+
 try {
   const input = await readStdin()
+  // adjust の途中で止めた run は、reopen --to adjust で戻るまで、そのブランチへ出させない。
+  // head か branch が分からない呼び出しも拒む
+  if (BRANCH_WRITE_TOOL_RE.test(input.tool_name ?? "")) {
+    const cwd = input.cwd ?? process.cwd()
+    const stopped = stoppedAdjustRuns(findMainRoot(cwd))
+    if (stopped.length > 0) {
+      const raw = input.tool_input?.head ?? input.tool_input?.branch
+      const name =
+        typeof raw === "string" ? raw.slice(raw.lastIndexOf(":") + 1) : null
+      if (name === null || stopped.some((r) => r.branch === name))
+        emit(
+          "deny",
+          `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})のブランチへの書き込みと PR の作成は、codiel-state reopen --slug <slug> --to adjust で adjust に戻ってから行ってください`
+        )
+    }
+  }
   if (!TARGET_TOOL_RE.test(input.tool_name ?? "")) pass()
 
   // run はメインの作業ツリーで探す。cwd が worktree の中でも同じ run に届く(設計書 §6.8 の (a))
   const cwd = input.cwd ?? process.cwd()
   const run = findActiveRun(findMainRoot(cwd))
-  // adjust の途中で止めた run は、reopen --to adjust で戻るまで PR を作らせない
-  const stoppedAdjust = findStoppedAdjustRun(findMainRoot(cwd), cwd)
-  if (stoppedAdjust && /__create_pull_request$/.test(input.tool_name ?? ""))
-    emit(
-      "deny",
-      `adjust の途中で止めた run(${stoppedAdjust.runId})があります。PR の作成は、codiel-state reopen --slug ${stoppedAdjust.runId} --to adjust で adjust に戻ってから行ってください`
-    )
   // findActiveRun は active / awaiting_human の run しか返さない。
   // guard-bash と同じく、人間の判断待ち中も投稿を防ぐため status では分岐しない。
   if (!run) pass()

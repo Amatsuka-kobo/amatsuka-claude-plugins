@@ -4,12 +4,12 @@ import os from "node:os"
 import path from "node:path"
 import {
   findActiveRun,
-  findStoppedAdjustRun,
   type RunState,
   readSubState,
-  type SubEntry
+  type SubEntry,
+  stoppedAdjustRuns
 } from "../codiel-state.js"
-import { resolveRaguelStore } from "../raguel-records.js"
+import { gitCurrentBranch, resolveRaguelStore } from "../raguel-records.js"
 import { withoutInertBodies } from "./heredoc.js"
 import {
   emit,
@@ -107,6 +107,46 @@ function findGitInvocations(commands: string[][]): GitInvocation[] {
 // push サブコマンド自身に続く引数(remote・refspec・オプション)のトークン列。
 function pushArgs(inv: GitInvocation): string[] {
   return inv.tokens.slice(inv.subIdx + 1)
+}
+
+// 値を次のトークンに取る push のオプション
+const PUSH_VALUE_OPTIONS = [
+  "-o",
+  "--push-option",
+  "--repo",
+  "--receive-pack",
+  "--exec"
+]
+// push の宛先と送り元のブランチ名。refspec の左辺と右辺の両方を返し、HEAD は今のブランチ、
+// refs/heads/ と先頭の + は外す。refspec が無ければ今のブランチを返す。
+// --all・--mirror・ワイルドカードと、今のブランチを知れない HEAD は解析できないので null
+function pushTargets(
+  inv: GitInvocation,
+  current: string | null
+): string[] | null {
+  const positional: string[] = []
+  const args = pushArgs(inv)
+  for (let i = 0; i < args.length; i++) {
+    const t = args[i]
+    if (["--all", "--mirror", "--branches"].includes(t)) return null
+    if (PUSH_VALUE_OPTIONS.includes(t)) i++
+    else if (!t.startsWith("-")) positional.push(t)
+  }
+  // remote の後ろの refspec。remote だけか何も無いときは、今のブランチを送る
+  const refspecs = positional.slice(1)
+  if (refspecs.length === 0) return current ? [current] : null
+  const names: string[] = []
+  for (const spec of refspecs) {
+    if (spec.includes("*")) return null
+    for (const side of spec.replace(/^\+/, "").split(":")) {
+      if (side === "") continue
+      if (side === "HEAD") {
+        if (!current) return null
+        names.push(current)
+      } else names.push(side.replace(/^refs\/heads\//, ""))
+    }
+  }
+  return names
 }
 
 // force push とみなすオプショントークン。`--force-with-lease`/`--force-if-includes` は
@@ -1539,9 +1579,7 @@ try {
     // 既存の字句解析の結果だけで判定する
     const parentBranch = `codiel/${run.state.runId}`
     const inWorkflow =
-      run.state.mode === "workflow" &&
-      run.state.phase === "workflow" &&
-      !run.state.adjust
+      run.state.mode === "workflow" && run.state.phase === "workflow"
     const strict = inWorkflow ? strictCommands(cmd) : null
     const looseGh = findGhInvocations(cmd)
     const strictGh = strict ? ghInvocationsOf(strict.map((c) => c.words)) : []
@@ -1723,16 +1761,32 @@ try {
     )
       emit("deny", "run 中の PR には `--label codiel` を付けてください")
   }
-  // adjust の途中で止めた run は、reopen --to adjust で戻るまで、adjust で入れたコミットを出させない
-  const stoppedAdjust = findStoppedAdjustRun(root, cwd)
-  if (
-    stoppedAdjust &&
-    (isGitPush || findGhInvocations(cmd).some((i) => i.command === "pr create"))
-  )
-    emit(
-      "deny",
-      `adjust の途中で止めた run(${stoppedAdjust.runId})があります。push と PR の作成は、codiel-state reopen --slug ${stoppedAdjust.runId} --to adjust で adjust に戻ってから行ってください`
-    )
+  // adjust の途中で止めた run は、reopen --to adjust で戻るまで、adjust で入れたコミットを出させない。
+  // push の宛先と PR の head を、止めた run のブランチと照らす。宛先を解析できない push も拒む
+  const stopped = stoppedAdjustRuns(root)
+  if (stopped.length > 0) {
+    const current = gitCurrentBranch(cwd)
+    const branches = new Set(stopped.map((r) => r.branch))
+    const hits = (names: (string | null)[]): boolean =>
+      names.some((n) => n === null || branches.has(n))
+    const blocked =
+      pushCandidates.some(
+        (inv) =>
+          inv.subcommand === "push" && hits(pushTargets(inv, current) ?? [null])
+      ) ||
+      findGhInvocations(cmd).some((inv) => {
+        if (inv.command !== "pr create") return false
+        const heads = flagValues(inv.tokens, ["--head", "-H"]).map((h) =>
+          h.slice(h.lastIndexOf(":") + 1)
+        )
+        return hits(heads.length > 0 ? heads : [current])
+      })
+    if (blocked)
+      emit(
+        "deny",
+        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})のブランチへの push と PR の作成は、codiel-state reopen --slug <slug> --to adjust で adjust に戻ってから行ってください。宛先を解析できない push も拒みます`
+      )
+  }
   pass()
 } catch (e) {
   emit(

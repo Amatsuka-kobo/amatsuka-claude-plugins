@@ -558,25 +558,20 @@ export function findActiveRun(root: string): ActiveRun | null {
   return best
 }
 
-// 今のブランチの run のうち、adjust の途中で止めたもの(stopped で adjustBaseHead を持つ)。
-// reopen --to adjust で戻るまでは、adjust で入れたコミットを push と PR の作成で出させないために、hook が使う
-export function findStoppedAdjustRun(
-  root: string,
-  cwd: string
-): RunState | null {
-  const branch = gitCurrentBranch(cwd)
-  if (!branch) return null
-  for (const r of allRuns(root)) {
-    const st = r.state
-    if (
-      !r.legacy &&
-      st.status === "stopped" &&
-      st.adjustBaseHead &&
-      st.branch === branch
-    )
-      return st
-  }
-  return null
+// adjust の途中で止めた run(stopped で adjustBaseHead と run のブランチを持つもの)すべて。
+// reopen --to adjust で戻るまでは、adjust で入れたコミットを push と PR の作成で出させないために、
+// hook が push の宛先と PR の head をこの run のブランチと照らす
+export function stoppedAdjustRuns(
+  root: string
+): { runId: string; branch: string }[] {
+  return allRuns(root).flatMap((r) =>
+    !r.legacy &&
+    r.state.status === "stopped" &&
+    r.state.adjustBaseHead &&
+    r.state.branch
+      ? [{ runId: r.state.runId, branch: r.state.branch }]
+      : []
+  )
 }
 
 // 1.2 以前の置き場の run を、読み取りと stop・record-outcome のほかで指したときの文言
