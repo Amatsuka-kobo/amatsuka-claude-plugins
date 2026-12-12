@@ -36,7 +36,7 @@ try {
     if (stopped.length > 0)
       emit(
         "deny",
-        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、PR の作成は拒みます。codiel-state reopen --slug <slug> --to adjust で adjust に戻るか、adjust 以外へ戻す codiel-state reopen --slug <slug> --to <フェーズ>(adjustBaseHead が消える)で再開してから行ってください`
+        `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、PR の作成は拒みます。codiel-state reopen --slug <slug> --to <戻り先> で再開してから行ってください。triage の後の adjust で止めた run は --to adjust で adjust に戻れ、フェーズの途中で割り込んだ adjust で止めた run は、adjust で変えたものを最も早く作ったフェーズを --to に渡す(adjustBaseHead が消える)`
       )
   }
   if (!TARGET_TOOL_RE.test(input.tool_name ?? "")) pass()
