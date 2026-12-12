@@ -67,7 +67,7 @@ fix-loop で採った修正判断は、intent 文書の `## 合意済み事項` 
 
 引数を省略するとユーザーへの聞き取りから、Issue 番号または Issue の URL(github モードと、local モードの同じリポジトリの URL だけ)を渡すと Issue の内容を intent の原文の
 入力として、intent 文書のパスを渡すとその内容から、やりたいことを文で渡すとその文を原文として聞き取りから、それぞれ run を開始・再開します。未完了の
-run があれば自動的に再開します。人の確認を待って `awaiting_human` になっている run も未完了に含みます。止まった run は `codiel-state reopen` が、同じ state のまま戻り先のフェーズから再開します。内部では `orchestrating-runs` スキルの手順に従い、
+run があれば自動的に再開します。人の確認を待って `awaiting_human` になっている run も未完了に含みます。内部では `orchestrating-runs` スキルの手順に従い、
 以下のフェーズを順に進めます(各フェーズは Raguel MCP のゲートを通過して初めて次に進みます)。
 
 ```
@@ -83,9 +83,11 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 [design]         設計書 design.md を執筆し、ユーザーとウォークスルー(軽量な run では skip。
                  新しい画面があれば候補から名前を決める)      ▶ Raguel: evaluate_design
 [test-spec ∥ dev-plan]  並列: テスト仕様(spec.md/cases.md)作成・更新 / 開発手順書作成
+                 (test-spec は全仕様が揃った後、ゲートの前に 1 回だけレビューし、採った指摘を直す)
                                                                 ▶ Raguel: evaluate_plan ×2
 [test-code]      仕様のディレクトリごとに worktree でテストコードを実装より先に書き、
-                 失敗すること(Red)を確認してから run ブランチへマージ
+                 失敗すること(Red)を確認してから run ブランチへマージ。全ディレクトリのマージ後に、
+                 差分のレビューを 1 回だけ行い、採った指摘を直す
                                                                 ▶ Raguel: evaluate_code
 [implement]      依存の無い開発ステップを wave(worktree の並列グループ)ごとに実装し、
                  通すテスト(ユニットと E2E)を Green にする  ▶ Raguel: evaluate_code
@@ -98,10 +100,13 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 [review]         application(画面・API・スキーマ・インフラの変更があるとき)+ 毎回選ぶ doc/security を並列
                  にレビュー(どれにも当たらない変更パスがあるときだけ generic を足す)、所見を統合
                  (github は PR にも投稿、local は投稿しない)
-[fix-loop]       critical/high を修正 → 回帰テスト → 再レビュー、ゼロになるまで反復(所見が無ければ skip)
-                                                                ▶ Raguel: evaluate_code(修正の都度)
-[triage]         medium/low の指摘をユーザーに提示し、指示のもと github はフォローアップ Issue を起票、
-                 local は intent 草案を書く
+[fix-loop]       全所見の採否を決め、採用した所見を重大度によらず直す → 回帰テスト → 再レビュー。
+                 採用した所見がすべて直り、採否が未決の critical・high が無くなるまで反復
+                 (所見が 0 件なら skip)                         ▶ Raguel: evaluate_code(修正の都度)
+[triage]         fix-loop で不採用にした medium/low の指摘をユーザーに提示し、指示のもと
+                 github はフォローアップ Issue を起票、local は intent 草案を書く
+[adjust]         人と AI が run の規則に縛られずに会話し、修正や Issue の起票をする。終えるときは
+                 AI がやり直すフェーズを提案し、人が決める。Auto Ask が有効でも必ず人を待つ
 [finalize]       intent の原文(`## ASIS`/`## TOBE`)の要望ごとに達成/未達/要確認/持ち越しを報告し、
                  持ち越しを除いてすべて達成のときだけ intent の status を done にして run を終了
                  (以後 PR のマージ/クローズを検知して自動で outcome を記録)
@@ -110,6 +115,36 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 Issue 番号を渡した場合、本文に `<!-- intent:v2 -->` を持つ Issue は確定済みの intent として、
 `<!-- intent:v1 -->` を持つ Issue は聞き直しが要る intent として取り込みます。マーカーが無い
 Issue は本文を原文としてそのまま記録します。
+
+#### 止まった run の再開(`reopen`)
+
+1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(local モードでは run ブランチが取り込まれていない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。
+
+- フェーズを戻すと、戻す前の state と戻したフェーズの記録は `rewinds/<m>/` へ移り、`reports/` のファイルの番号は続きから数えます。
+- 戻した後は、戻した時点の HEAD を起点にします。ブランチに残ったコードは評価し直しません。残ったコードには、adjust で直したコードと、Raguel が STOP を出したコードも含みます。STOP の後の再開には人の承認が要ります。
+- 人の裁定が無い STOP や ASK があるフェーズを戻すときは、人の承認を求めます。
+- 長く置いた `stopped` の run は、Raguel の記録の掃除で戻さないフェーズの評価が消え、`intent` からしか再開できないことがあります。
+
+#### adjust フェーズ
+
+adjust は、triage の後に置いたフェーズです。run の規則に縛られずに人と AI が会話し、修正と Issue の起票ができます。人が終わりを告げるまで待ちます。Auto Ask が有効でも、adjust は必ず人を待ちます。
+
+- 修正は `codiel(adjust): <要約> (<slug>)` でコミットします。adjust の間は、`git push` と PR の作成を hook が拒みます。
+- どのフェーズの途中でも、待っている問いへの答えでない発言で adjust に割り込めます。対象は、run の成果物か進め方を変える要望です。進み具合の質問や「続けて」は、割り込みに当たりません。答えか割り込みか迷うときは、どちらとして扱うかを聞きます。合図はスキルの文面で見分けるので、答えと取り違えたときは adjust に入りません。
+- 割り込みで足した要望は、intent の原文の末尾へ追記します。Raguel の ASK を待っている間は、追記を書かずに控え、裁定の後に書きます。
+- 終えるときは、変えたものから成果物が古くなった最も早いフェーズを、AI が戻り先として提案します。人が決めると、`adjust-end` がそのフェーズを戻します。変えたものが会話と Issue の起票だけなら、そのまま続けます。
+- PR 待ちから adjust に戻ったときは、直した後に finalize をやり直します。
+
+| adjust で変えたもの | 提案する戻り先 |
+| --- | --- |
+| intent の原文に、run に含める要望を足した | intent |
+| 設計の論点・設計書 | discuss・design |
+| テスト仕様・開発手順書 | test-spec・dev-plan |
+| テストのコード | test-code |
+| 製品のコード | test-loop |
+| 持続層の文書 | intent-sync |
+| run の外の文書だけ(README など) | pr |
+| 会話と Issue の起票だけ | そのまま続ける |
 
 実装フェーズでは、依存関係の無い開発ステップを worktree(`.codiel/worktrees/` 配下の一時ディレクトリ)
 に分けて並列に進めます。ステップはレビューを終えたものから run ブランチへマージされ、
@@ -143,7 +178,7 @@ E2E のテストは実行のたびに、仕様のディレクトリの `reports/
 run は親 intent に1つだけ作られ、親ブランチ `codiel/<親の slug>` で進みます。サブ intent は、サブごとのブランチと worktree で次のように進みます。
 
 1. 依存先がすべて親ブランチに入ったサブを、1体のエージェントが design から pr フェーズまで進めます。github モードではサブ PR を作り、local モードでは作りません。依存の無いサブは、同時に進みます。
-2. サブごとに、観点のレビューと修正を、critical と high の所見が無くなるまで繰り返します。
+2. サブごとに、観点のレビューと修正を繰り返します。全所見の採否を決め、採用した所見がすべて直り、採否が未決の critical・high が無くなったら終わります。
 3. レビューを終えたサブを、1件ずつ親ブランチへ入れます。github モードではサブ PR をマージします。
 4. すべてのサブが入ったら、親ブランチで test-loop から finalize までを進めます。github モードでは、親 PR を1つ作ります。
 
@@ -164,7 +199,7 @@ github モードでは、承認の後に親 Issue とサブ Issue を起票し�
 止めた Workflow の run の親 intent のパスで `/codiel:run` を実行すると、`reopen` が同じ state のまま戻り先のフェーズから、これまでと同じサブで続きを進めます。親ブランチに入っているサブは済んだものとして扱い、残りのサブを design から進めます。
 
 - サブ intent を足したとき、サブ intent の文書を動かしたとき、`parent` を書き換えたときは、直し方を示して止まります。
-- 親 PR の結果を待っている run は、再開できません。PR がマージか却下で決まった後に `/codiel:run` を実行すると、結果が記録されます。記録の後は、続きを新しい slug の intent で始めてください。この決まりは、標準の run にも当たります。
+- 親 PR の結果を待っている run は、PR が開いている間だけ、adjust に戻して再開できます。PR がマージか却下で決まった後に `/codiel:run` を実行すると、結果が記録されます。記録の後は、続きを新しい slug の intent で始めてください。この決まりは、標準の run にも当たります。
 
 ### git で共有するもの・しないもの
 
@@ -199,6 +234,18 @@ Raguel の設定が `.codiel/config.json` の `raguel` に無く、`.gitignore` 
 
 1.2 へ上げても、`--workflow` を付けない run は 1.1 と同じに動きます。1.2 で作った run を、1.1.x へ戻したプラグインで続けないでください。1.1.x は、1.2 が state に足した `workflow` のフェーズを知りません。Workflow モードの run は続けられず、標準の run でも、文書だけ残して終える操作が拒否されます。戻すときは、進行中の run を 1.2 で終えてからにしてください。
 
+1.3 へ上げるときは、次の点に注意してください。
+
+- 1.2 で始めた run(`.codiel/runs/<slug>/try-<n>/` に state を持つ run)は、1.3 で続けられず、hook も守りません。1.2 のうちに終えるか、1.3 の `stop` で止めてから新しい slug の intent で始めてください。1.2 の intent を使い直すときは、intent のファイル名と frontmatter の `run` を新しい slug に付け直します。
+- `/codiel:run` は、`try-<n>/` を持つ `active`・`awaiting_human` の run があると、run を作らずに止まって手順を案内します。`awaiting_outcome` の古い run は止めず、PR の結末を記録するだけです。PR が開いている間も、1.3 の run を始められます。
+- 止めた 1.2 の run を新しい slug で始めても、前の `codiel/<旧 slug>` のコミットと開いている PR は引き継がれません。使うときは手で取り込んでください。
+- 1.2 で intent だけを残して終えた run は、1.3 で同じ intent から本来の run を始められません。slug を付け直して始めてください。
+- slug に `-try-<数字>` を含められません。Raguel の run ID は `<slug>`、サブは `<slug>.s<k>`(作り直した後は `.r<m>`)、サブのブランチは `codiel/<親>--<サブ>[.r<m>]` に変わりました。コミットの件名の `try-<n>` もありません。
+- `.gitignore` に要る E2E の行が変わりました(`<testsDir>/e2e/**/reports/[0-9]*-*` とその `/**`・`results.json` などの否定の行)。更新後の `/codiel:run` は、行が足りないと止まって `/codiel:init` を案内します。`/codiel:init` をやり直すと新しい行が足されます。古い行は残るので、消すかどうかは利用者が決めてください。
+- `CLAUDE.md` の `## Codiel` の規則が変わりました。ASK は Raguel の手順で Jev の裁定を受け、Jev を使えないときか Jev が人に回したときに人が裁定します。`/codiel:init` をやり直して差分を取り込んでください。取り込まなくても run は止まらず、run の中では Raguel の手順を優先します。`/codiel:run` が、違いがあることを1回知らせます。
+- 次のものを廃止しました。PR の前のタスクレビューと `step-update` の `--review`・`--review-summary`(使うと、廃止した旨のエラーで止まります)、`sub-add --merged`、`subs --try`、carry-over フェーズ、`stop --reason intent-updated` です。run の途中の要望の追加は adjust で扱います。
+- review の観点は、frontend・backend・data・infra を `application` にまとめ、`application`・`doc`・`security`・`generic` の4つにしました。
+
 ### 既知の限界
 
 `.codiel` は git のルートに置いてください。git のルートの下のディレクトリ(たとえば `app/.codiel`)に置くと、
@@ -226,7 +273,7 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 - サブの中止を選ぶと、親の run ごと止まります。親ブランチに入っていないサブは、`reopen` の後に design からやり直しになります。
 - hook は、どのサブの担当の書き込みかを見分けません。あるサブの担当が別のサブの worktree へ書き込んでも止めず、サブ同士の境界は担当への契約だけが守ります。
 - レビューの担当に当てる Agent 定義は、観点によらず1つです。観点ごとに定義を変えられません。
-- 修正のループに上限が無いので、あるサブで critical と high の所見か、NG のテストケースが出続けると、Workflow が終わりません。利用者が止めるまで、次のサイクルに進みません。
+- 修正のループに上限が無いので、あるサブで採用した所見が新しい所見を呼び続けるか、NG のテストケースが出続けると、Workflow が終わりません。利用者が止めるまで、次のサイクルに進みません。上限を設けないのは 1.1 からの決まりです。
 - 依存しないサブは同時に進むので、サブをまたいでテストが同時に走ります。ポートやデータベースを取り合うテストは、失敗することがあります。
 - 親 PR のレビューは、サブ PR のレビューと範囲が重なります。
 - すべてのサブを入れた後のゲートは、全サブの差分をまとめて評価します。差分の行数の規則(既定は500行)と、差分の大きさの規則(`common/max-size`)で、確認(ASK)になりやすくなります。
@@ -236,7 +283,7 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 - リモートに残ったサブのブランチは、finalize で消しません。
 - サブの担当とオーケストレーターは、`cd` の後に `git` を呼ぶコマンドを使います。Claude Code は、この形のコマンドに許可の確認を出します。サブ3件の run で、67回と92回出ました。ほかの操作への確認を合わせると、1本の run で590〜730回でした。
 - 同時に進めたサブが同じファイルに行を足すと、親ブランチへ入れる前の取り込みで競合します。競合したテスト仕様をオーケストレーターが直すときは、hook が確認を出します。
-- サブの中の作業の単位は、報告とタスクレビューの結果をファイルに残しません。要約だけが、サブの state に残ります。サブの E2E の実行は、`results.json` と、失敗したときの `failure.md` だけを残します。テストが失敗することを確かめる実行では、`failure.md` も残しません。
+- サブの中の作業の単位は、報告をファイルに残しません。要約だけが、サブの state に残ります。サブの E2E の実行は、`results.json` と、失敗したときの `failure.md` だけを残します。テストが失敗することを確かめる実行では、`failure.md` も残しません。
 
 #### hook のガードが止めるもの・止めないもの
 
@@ -309,6 +356,38 @@ Raguel の判定は、決定論のルール層に、Jev(TypeSafe AI)による判
 - Jev に確認を裁定させる `ask_jev` ツールは、答えの自信度が `raguel.autoAsk.minConfidence`(既定 0.8。0.5 より大きく 1 以下)を下回ると人に回します。同じ値なら Jev の答えを採ります。
 - 判定の閾値は `contextJudge.thresholds` の `lower`(既定 0.5。確率がこれ以下なら stop を ask に下げ、「満たす」型の問いを ask にする)と `raise`(既定 0.7。これ以上なら info を ask に上げ、「持ち込む」型の問いを ask にする)です。
 - 鍵があっても、Jev が失敗した(時間切れ・応答の形の不正)・入力が大きすぎるときは、失敗した問い合わせの結果だけを使わず、`contextJudge/unavailable`(info)に原因を残します。再試行はしません。判定が ASK や degraded になることはありません。
+
+### Auto Ask: 鍵を Raguel MCP に届けると、確認が先に Jev に回る
+
+`TYPESAFE_API_KEY` が Raguel MCP のプロセスに届いていると、Auto Ask が有効になります。有効にする引数や設定はありません。オーケストレーターは確認のたびに Raguel の `ask_jev` ツールを呼び、Jev を使えないと返ってきたら人に聞きます。鍵は Claude Code を起動したときの環境変数が正なので、設定したり外したりした後は Claude Code を起動し直してください。切る設定は無く、切るときは鍵を外します。鍵を外すと、Jev による内容の判定も止まります。Auto Ask は、確認の問いに添えるユーザーの原文・持続層の意図的な制約・所見の抜粋を TypeSafe AI へ送ります。
+
+Jev に回る確認は、次の4つです。
+
+- Raguel の ASK。Jev が選ぶのは「修正して再提出」と「このまま承認」の2つで、決められないときは人に回します。
+- pr の前の、run の外のファイルの扱い
+- 持続層の領域名の決定(intent-sync で `domains` が空のとき)
+- triage の起票の判断
+
+人に聞く確認は、次のとおりです。
+
+- intent の承認ゲートと discuss の論点
+- 新しい画面名の決定と、受け入れ基準の変更の確認
+- broken のテストの修正の承認と、degraded の ASK
+- adjust と、その戻り先
+- STOP
+- ASK のうち、所見に `common/resubmission-loop`(行き詰まり)・`code/test-deletion`(テストは仕様)・`code/unsafe-exec`・`common/injection-marker`(セキュリティ)を持つもの
+- ASK の「中止」と「誤検知として続ける」。中止は run を止め、誤検知の裁定は以後プロジェクト全体で同じ所見を info に下げるので、人だけが選びます。
+
+Jev の裁定は、Raguel の裁定の記録に `jev-as-is`(このまま承認)か `jev-revise`(修正して再提出)として残します。人の `as-is` とは分けて記録し、評価の verdict は変えません。Jev の裁定からは判例を作りません。`pass-gate` には、Jev が承認した ASK を通す `--jev-approved` を足しました。
+
+STOP は、直し方の案を1〜2件作って選択肢に並べます。選択肢は、「誤検知として続ける」「妥当として止める」と、案ごとの「妥当と認めて止め、再開するときに案 k の直し方を取る」です。Jev を使えるときは、Jev が選んだ選択肢に「Jev の推奨」と添えます。案 k を選ぶと run を止め、直し方を `reports/stop-fix-<m>.md` に残します。次の `reopen` が、その戻り先のフェーズを提案します。STOP を人の承認なしに評価し直すことはありません。
+
+Auto Ask には、次の既知の限界があります。
+
+- 所見が Jev の判定(`judge/*`)だけの ASK は、成果物を少し変えて評価し直すと、評価の時の Jev の答えしだいで再提出の検知が出ません。そのとき、新しい評価として Jev の承認を受けることがあります。
+- Raguel MCP に鍵が届いているかを返すツールはありません。`/codiel:init` の報告にあるのは、シェルでの `TYPESAFE_API_KEY` の設定の有無だけです。シェルに鍵があっても Claude Code と Raguel MCP のプロセスの環境が違うと、鍵は Raguel MCP に届かず、Auto Ask は無効のままで、ASK などの確認は人に回ります。`ask_jev` が `no-key` を返したときは、Raguel MCP に鍵が届いていません。このときは、Claude Code を起動するシェルに鍵を設定してください。
+- Jev の裁定の記録は、`outcomes.jsonl` と同じくケースファイルの封印の外にあります。書き換えを検出できません。
+- Jev の呼び出しの失敗や、自信度が `raguel.autoAsk.minConfidence` を下回った確認は、人に回ります。Jev が「修正して再提出」を選び続けても、修正のループに上限は無いので、止まるのは `common/resubmission-loop` の ASK が人に回ったときか、人が止めたときです。
 
 ### 評価は Jev の上限(既定 20 秒)で返る
 
