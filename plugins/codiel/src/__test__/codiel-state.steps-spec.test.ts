@@ -181,10 +181,8 @@ test("step-update は計画書 §6.2 の表の遷移だけを許し、記録の�
   expect(stepUpdate(root, "1", "pending").code).not.toBe(0)
   expect(stepUpdate(root, "1", "merged").code).not.toBe(0)
   expect(stepUpdate(root, "1", "reviewing").code).toBe(0)
-  // reviewing → running で attempts を 1 増やす
-  const again = stepUpdate(root, "1", "running")
-  expect(again.out.state.implement.steps["1"].attempts).toBe(1)
-  expect(stepUpdate(root, "1", "reviewing").code).toBe(0)
+  // タスクレビューの修正ラウンドは 1.3 で無くなった。reviewing から running へは戻れない
+  expect(stepUpdate(root, "1", "running").code).not.toBe(0)
   const merged = stepUpdate(root, "1", "merged", ["--head", "h1"])
   expect(merged.code).toBe(0)
   expect(merged.out.state.implement.steps["1"].status).toBe("merged")
@@ -277,14 +275,12 @@ test("step-update は test-code と test-loop でも報告を求め、merged へ
   }
 })
 
-test("step-update は failed から pending で worktree・branch・commits を null に戻し、attempts は残す", () => {
+test("step-update は failed から pending で worktree・branch・commits を null に戻す", () => {
   const root = tmpProject()
   init(root)
   stepAdd(root, "1", ["src/a/**"])
   const record = ["--worktree", "w", "--branch", "br", "--base", "b"]
   stepUpdate(root, "1", "running", record)
-  stepUpdate(root, "1", "reviewing")
-  stepUpdate(root, "1", "running")
   expect(stepUpdate(root, "1", "failed").code).toBe(0)
   expect(stepUpdate(root, "1", "running").code).not.toBe(0)
   const reset = stepUpdate(root, "1", "pending")
@@ -294,7 +290,6 @@ test("step-update は failed から pending で worktree・branch・commits を 
   expect(s.worktree).toBeNull()
   expect(s.branch).toBeNull()
   expect(s.commits).toStrictEqual({ base: null, head: null })
-  expect(s.attempts).toBe(1)
   // reviewing からも failed にできる
   stepUpdate(root, "1", "running")
   stepUpdate(root, "1", "reviewing")
@@ -562,16 +557,16 @@ test("clear-test-edit は testEdit を消し、値が無いときも終端の ru
   expect(saved.status).toBe("stopped")
 })
 
-test("ステップの attempts はフェーズの record-attempt と独立に数える", () => {
+test("step-update は 1.3 で廃止した --review と --review-summary を、エラーにして止める", () => {
   const root = tmpProject()
   init(root)
   stepAdd(root, "1", ["src/a/**"])
-  const recordAttempt = ["record-attempt", "implement", "--slug", "demo"]
-  expect(run(root, recordAttempt).code).toBe(0)
-  expect(run(root, recordAttempt).code).toBe(0)
   stepUpdate(root, "1", "running")
   stepUpdate(root, "1", "reviewing")
-  const r = stepUpdate(root, "1", "running")
-  expect(r.out.state.implement.steps["1"].attempts).toBe(1)
-  expect(r.out.state.phases.implement.attempts).toBe(2)
+  for (const old of ["--review", "--review-summary"]) {
+    const r = stepUpdateRaw(root, "1", "merged", ["--head", "h", old, "x"])
+    expect(r.code, old).toBe(1)
+    expect(r.err, old).toMatch(/1\.3 で廃止しました/)
+  }
+  expect(readState(root).implement.steps["1"].status).toBe("reviewing")
 })

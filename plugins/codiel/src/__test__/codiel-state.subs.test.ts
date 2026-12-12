@@ -325,13 +325,7 @@ test("step-update --sub は、報告とタスクレビューの結果を、フ�
   expect(readSub(root, "sub-a").implement?.steps.s1.summary).toBe(
     "a.ts を足した"
   )
-  // running へ戻すときは、前の報告の要約を消す
-  expect(update("--status", "running").code).toBe(0)
-  expect(readSub(root, "sub-a").implement?.steps.s1.summary).toBeUndefined()
-  // 失敗した単位をやり直すときも、要約を消す
-  expect(
-    update("--status", "reviewing", "--summary", "a.ts を足した").code
-  ).toBe(0)
+  // 失敗した単位をやり直すときは、要約を消す
   expect(update("--status", "failed").code).toBe(0)
   expect(update("--status", "pending").code).toBe(0)
   expect(readSub(root, "sub-a").implement?.steps.s1.summary).toBeUndefined()

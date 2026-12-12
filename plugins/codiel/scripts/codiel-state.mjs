@@ -576,7 +576,6 @@ var STEP_STATUSES = [
 var STEP_TRANSITIONS = {
   "pending>running": ["worktree", "branch", "base"],
   "running>reviewing": [],
-  "reviewing>running": [],
   "reviewing>merged": ["head"],
   "running>failed": [],
   "reviewing>failed": [],
@@ -2616,6 +2615,11 @@ function main(argv, root = process.cwd()) {
     const id = flags.id;
     if (!id) fail("--id \u304C\u5FC5\u8981\u3067\u3059");
     const to = oneOf(flags, "status", STEP_STATUSES);
+    for (const old of ["review", "review-summary"])
+      if (old in flags)
+        fail(
+          `--${old} \u306F 1.3 \u3067\u5EC3\u6B62\u3057\u307E\u3057\u305F\u3002\u5358\u4F4D\u3054\u3068\u306E\u30BF\u30B9\u30AF\u30EC\u30D3\u30E5\u30FC\u306F\u7121\u304F\u306A\u3063\u305F\u306E\u3067\u3001\u4ED8\u3051\u305A\u306B\u547C\u3093\u3067\u304F\u3060\u3055\u3044`
+        );
     const latest = load();
     const st = latest.state;
     if (TERMINAL.has(st.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${st.status}`);
@@ -2642,8 +2646,6 @@ function main(argv, root = process.cwd()) {
         );
       step.summary = text;
     }
-    if (subTarget && step.status === "reviewing" && to === "running")
-      delete step.summary;
     if (!subTarget && step.status === "running" && to === "reviewing")
       requireStepFile(root, latest, flags.report, {
         flag: "report",
@@ -2682,7 +2684,6 @@ function main(argv, root = process.cwd()) {
               `--worktree ${record.worktree} \u306F ${k} ${otherId} \u304C\u3059\u3067\u306B\u8A18\u9332\u3057\u3066\u3044\u307E\u3059`
             );
     }
-    if (step.status === "reviewing" && to === "running") step.attempts++;
     if (step.status === "failed" && to === "pending") {
       step.worktree = null;
       step.branch = null;

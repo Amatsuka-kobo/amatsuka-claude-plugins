@@ -209,7 +209,8 @@ export interface StepState {
   worktree: string | null
   branch: string | null
   commits: { base: string | null; head: string | null }
-  // 修正ラウンド数。phases[phase].attempts(record-attempt)とは別に数える
+  // 1.2 までの単位ごとの修正ラウンド数。1.3 でタスクレビューを廃止し、増やす遷移が無くなったので
+  // 0 のまま残る。読み込む state の形を変えないために持つ
   attempts: number
   domain: string | null
   // サブの中の単位だけが持つ。担当は報告をファイルに書かず、要約をここに残す
@@ -369,7 +370,6 @@ const STEP_STATUSES = [
 const STEP_TRANSITIONS: Record<string, string[]> = {
   "pending>running": ["worktree", "branch", "base"],
   "running>reviewing": [],
-  "reviewing>running": [],
   "reviewing>merged": ["head"],
   "running>failed": [],
   "reviewing>failed": [],
@@ -3021,6 +3021,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const id = flags.id
     if (!id) fail("--id が必要です")
     const to = oneOf(flags, "status", STEP_STATUSES)
+    // タスクレビューは 1.3 で廃止した(Issue #369)。古い手順のまま渡されたら、黙って進めずに止める
+    for (const old of ["review", "review-summary"])
+      if (old in flags)
+        fail(
+          `--${old} は 1.3 で廃止しました。単位ごとのタスクレビューは無くなったので、付けずに呼んでください`
+        )
     const latest = load()
     const st = latest.state
     if (TERMINAL.has(st.status)) fail(`すでに終端状態です: ${st.status}`)
@@ -3058,9 +3064,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         )
       step.summary = text
     }
-    // 直し直すときは、前の報告の要約を、直した後の報告で置き換えるまで消す
-    if (subTarget && step.status === "reviewing" && to === "running")
-      delete step.summary
     if (!subTarget && step.status === "running" && to === "reviewing")
       requireStepFile(root, latest, flags.report, {
         flag: "report",
@@ -3106,8 +3109,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
               `--worktree ${record.worktree} は ${k} ${otherId} がすでに記録しています`
             )
     }
-    // 修正ラウンドは phases[phase].attempts(record-attempt)と別に数える
-    if (step.status === "reviewing" && to === "running") step.attempts++
     // やり直しの前に worktree とブランチを消したので、記録も消す
     if (step.status === "failed" && to === "pending") {
       step.worktree = null
