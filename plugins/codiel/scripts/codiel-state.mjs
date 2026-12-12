@@ -1368,10 +1368,12 @@ function rewindRun(root, run, to, humanApproved, opts) {
   };
   let asks = [];
   let lost = [];
+  let rewoundEvaluations = [];
   const broken = [];
   try {
     const store = raguelStore(root);
     const index = readEvaluationIndex(store);
+    rewoundEvaluations = index.filter((e) => e.runId === st.raguelRunId && rewound.includes(e.phase)).map((e) => e.evaluationId);
     asks = unresolvedAsks(store, st.raguelRunId, st.approvedStops ?? []).filter((e) => rewound.includes(e.phase)).map((e) => e.evaluationId);
     lost = kept.filter((ph) => {
       const p = st.phases[ph];
@@ -1459,6 +1461,10 @@ function rewindRun(root, run, to, humanApproved, opts) {
       `\u30D5\u30A7\u30FC\u30BA\u3092\u623B\u3059\u524D\u306E\u8A18\u9332\u3092 rewinds/ \u306B\u79FB\u305B\u307E\u305B\u3093: ${e.message}\u3002${path3.dirname(run.statePath)} \u306E rewinds/ \u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
     );
   }
+  if (rewoundEvaluations.length > 0)
+    st.rewoundEvaluations = [
+      .../* @__PURE__ */ new Set([...st.rewoundEvaluations ?? [], ...rewoundEvaluations])
+    ];
   if (CODE_WRITING_PHASES.some((ph) => st.phases[ph]?.startHead))
     st.implementedBeforeRewind = true;
   for (const ph of rewound)

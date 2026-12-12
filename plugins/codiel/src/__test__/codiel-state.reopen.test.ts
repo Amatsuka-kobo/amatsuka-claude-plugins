@@ -262,6 +262,20 @@ test("reopen は、戻すフェーズの最新の評価が裁定の無い ASK �
   expect(reopen(root, "--human-approved").code).toBe(0)
 })
 
+test("reopen は戻すフェーズの評価を rewoundEvaluations に残し、戻さないフェーズの評価は残さない", () => {
+  const root = branchRun()
+  passThrough(root, "demo", UNTIL_PR.slice(0, 6))
+  expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(0)
+  recordEvaluation(root, "demo", "implement", "ASK", "ev-impl-1")
+  recordEvaluation(root, "demo", "implement", "ASK", "ev-impl-2")
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
+  const design = latestState(root, "demo").phases.design.evaluationId
+  expect(reopen(root, "--human-approved").code).toBe(0)
+  const st = latestState(root, "demo")
+  expect(st.rewoundEvaluations).toEqual(["ev-impl-1", "ev-impl-2"])
+  expect(st.rewoundEvaluations).not.toContain(design)
+})
+
 test("reopen は待ちが残る run と、止まっていない run・終わった run を拒む", () => {
   const root = branchRun()
   expect(reopen(root).code).toBe(1)
