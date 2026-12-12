@@ -1749,7 +1749,7 @@ try {
     )
       emit("deny", "run 中の PR には `--label codiel` を付けてください")
   }
-  // adjust の途中で止めた run が1つでもあれば、reopen で戻るまで、宛先を問わず push と PR の作成を拒む。
+  // adjust の途中で止めた run が1つでもあれば、再開して adjust-end を通すまで、宛先を問わず push と PR の作成を拒む。
   // 宛先を読んで照らす方式は、cd・pushd・env・GIT_DIR などシェルの書き方で迂回できるため使わない。
   // 解除は人がその run を再開して adjust-end で adjust を終えるか、adjust 以外へ戻して止める
   if (isGitPush || ghPrCreateTokens(cmd).length > 0) {

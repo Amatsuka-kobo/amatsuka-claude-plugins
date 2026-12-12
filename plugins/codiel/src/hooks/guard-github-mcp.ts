@@ -33,7 +33,7 @@ const PR_CREATE_TOOL_RE =
 
 try {
   const input = await readStdin()
-  // adjust の途中で止めた run が1つでもあれば、reopen で戻るまで、head を問わず PR を作らせない
+  // adjust の途中で止めた run が1つでもあれば、再開して adjust-end を通すまで、head を問わず PR を作らせない
   if (PR_CREATE_TOOL_RE.test(input.tool_name ?? "")) {
     const cwd = input.cwd ?? process.cwd()
     const stopped = stoppedAdjustRuns(findMainRoot(cwd))
