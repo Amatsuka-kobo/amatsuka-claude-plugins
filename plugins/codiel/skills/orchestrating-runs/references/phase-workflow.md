@@ -55,6 +55,7 @@
    - `merged` が true で、worktree かローカルのブランチが残るサブは、「マージ」の手順7の片付けだけを行う。
    - `<サブの置き場>/rebuild.md` が残るサブは、「ブランチの作り直し」の決まりで行い直す。
    - `rebuild.md` が無く、`merged` が false で `dropped` が true でないサブのうち、`worktree` の記録があるのにその worktree のディレクトリが無いサブは、「ブランチの作り直し」を design から行う。`reopen` の前の `stop` が、未マージのサブの worktree とブランチを消している。
+   - そのサブの slug を持ち、末尾に `使用:` の行が無い親の `reports/stop-fix-<m>.md` があれば、`m` が最も大きいものを使う。「ブランチの作り直し」を、design からでなくそのファイルの戻るフェーズから行い、直し方を担当に渡す人の答えに含める。作り直しを始めたら、そのファイルの末尾に `使用: <日時>` の行を足す。
    - `stage` が `broken` のサブは、`mark-ask workflow` で「design から作り直す」「中止」を聞く。作り直すときは、「ブランチの作り直し」を行う。
 2. `needsHuman` のサブがあれば、「人への確認」を行う。
 3. `ready` が true で `stage` が `implement` のサブを、実装の Workflow に回す。先に「worktree」を行う。
@@ -151,7 +152,7 @@ Workflow の戻り値の配列にあるサブごとに、次の順で進みの�
 | 聞く理由 | 選択肢 | 続けるときに行うこと |
 | --- | --- | --- |
 | `raguel-ask` | `raguel-gating` の ASK の選択肢 | 「このまま承認」は、`record_outcome`(`ruling: "as-is"`)→ `resume --slug <親> --sub <サブ>` → `pass-gate <フェーズ> --slug <親> --sub <サブ> --evaluation-id <ID> --verdict ASK --human-approved` の順に済ませる。「誤検知として続ける」は、`record_outcome`(`ruling: "false-positive"`)の後に「このまま承認」と同じく `resume` と `pass-gate` を済ませる。「修正して再提出」は、`record_outcome` で差し戻しを記録してから `resume --sub` を呼び、裁定を `ruling` に書く |
-| `raguel-stop` | `raguel-gating` の STOP の選択肢と、「サブを作り直す」 | 「誤検知として続ける」は、`record_outcome`(`ruling: "false-positive"`)→ `resume --sub` → `pass-gate … --verdict STOP --human-approved` の順に済ませる。「サブを作り直す」は、「ブランチの作り直し」を `--human-approved` を付けて行う |
+| `raguel-stop` | `raguel-gating` の STOP の選択肢(直し方の案は1件まで)と、「サブを作り直す」 | 「誤検知として続ける」は、`record_outcome`(`ruling: "false-positive"`)→ `resume --sub` → `pass-gate … --verdict STOP --human-approved` の順に済ませる。「サブを作り直す」は、「ブランチの作り直し」を `--human-approved` を付けて行う。直し方の案は、`ask-stop.md` の STOP の手順7で親 run を止め、`stop-fix-<m>.md` にサブの slug を書く |
 | `raguel-degraded` | 「再評価」「そのまま承認」「止める」 | 「再評価」は `resume --sub` を呼ぶ。「そのまま承認」は、1行目の「このまま承認」と同じ順に済ませる。「止める」は「中止」に従う |
 | `screen-name` | 名前の候補と自由入力 | `resume --sub` を呼び、名前を `ruling` に書く |
 | `confirm` | 担当が返した問いの選択肢 | `resume --sub` を呼び、答えを `ruling` に書く |
