@@ -129,13 +129,14 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 - `evaluate_*` には、`runId` に依頼文の `raguelRunId` を、`repoPath` に `<wt>` を渡す。ほかの引数は `<plugin-root>/skills/raguel-gating/SKILL.md` の「フェーズ→ツール対応表」に従う。`startHead` は `<state>` から読む。
 - `PROCEED` なら `pass-gate <フェーズ> --evaluation-id <評価の ID> --verdict PROCEED` を呼ぶ。
-- `ASK` で `judgeStatus` が `degraded` でなく、所見に `common/resubmission-loop`・`code/test-deletion`・`code/unsafe-exec`・`common/injection-marker` の ruleId が無いときは、自分で `ask_jev` に通す。`kind` は `raguel-ask`、`runId` は依頼文の `raguelRunId`、`evaluationId` は ASK の評価の ID である。`facts` には、サブ intent の `## ASIS`・`## TOBE` の原文と、持続層の `## 意図的な制約` の行を、出典付きで要約せずに渡す。
+- `ASK` で `judgeStatus` が `degraded` でなく、所見に `common/resubmission-loop`・`code/test-deletion`・`code/unsafe-exec`・`common/injection-marker` の ruleId が無いときは、自分で `ask_jev` に通す。`kind` は `raguel-ask`、`runId` は依頼文の `raguelRunId`、`evaluationId` は ASK の評価の ID である。`facts` には、親 intent の `## ASIS`・`## TOBE` の原文(サブ intent のそれは親を指すマーカーだけなので、サブに原文があればそれも)と、持続層の `## 意図的な制約` の行を、出典付きで要約せずに渡す。
   - `choice` が `as-is` なら、`record_outcome`(`outcome: "approved"`、`ruling: "jev-as-is"`)を記録し、`pass-gate <フェーズ> --evaluation-id <評価の ID> --verdict ASK --jev-approved` で通す。`mark-ask` は呼ばない。
   - `choice` が `revise` なら、`record_outcome`(`outcome: "rejected"`、`ruling: "jev-revise"`)を記録し、所見に沿って成果物を直し、評価し直す。
-  - `decision` が `human` なら、次の項目に進む。入力の誤りで失敗したときは、エラーに従って1回だけ呼び直し、それでも失敗したら次の項目に進む。
+  - `record_outcome` が接続断・タイムアウトで失敗したら1回だけ再試行し、それでも失敗したら `pass-gate` に進まず `undecided` で返す。
+  - `decision` が `human` なら、次の項目に進む。入力の誤りで失敗したときは、エラーに従って1回だけ呼び直し、それでも失敗したら次の項目に進む。`ask_jev` を使えないときと、接続が切れたときも、次の項目に進む。
 - 上の「自分で `ask_jev` に通す」に当たらない `ASK`(`ask_jev` が人に回したときを含む)は、`mark-ask <フェーズ> --kind raguel --evaluation-id <評価の ID>` を呼んでから、`awaiting-human` で返す。`ask.kind` は、`judgeStatus` が `degraded` なら `raguel-degraded`、それ以外は `raguel-ask` にする。
 - `STOP` なら、評価し直さずに `mark-ask <フェーズ> --kind raguel --evaluation-id <評価の ID> --verdict STOP` を呼んでから、`awaiting-human`(`ask.kind` は `raguel-stop`)で返す。
-- 並列に進める2つのフェーズで ASK か STOP が出たら、もう一方のフェーズのゲートまで進めてから、`mark-ask` を呼んで返す。両方が ASK か STOP のときは、両方に `mark-ask` を呼ぶ。`phase` と `ask.evaluationId` には test-spec のものを入れ、`ask.materials` に両方の評価の ID と所見の要約を書く。
+- 並列に進める2つのフェーズで、人に回った ASK か STOP が出たら、もう一方のフェーズのゲートまで進めてから、`mark-ask` を呼んで返す。Jev が承認して通した ASK は数えない。両方が人に回った ASK か STOP のときは、両方に `mark-ask` を呼ぶ。`phase` と `ask.evaluationId` には test-spec のものを入れ、`ask.materials` に両方の評価の ID と所見の要約を書く。
 - `evaluate_code` が未コミットの変更で入力エラーを返したら、run の成果物ならコミットして呼び直す。run の外のファイルなら `undecided` で返す。
 - `pass-gate` が「Raguel の STOP が記録されています」で拒否されたら、評価し直さずに `undecided` で返し、`reason` にそのエラーの文を入れる。
 - Raguel のツールを使えないときと、評価がバックグラウンドへ移って verdict を受け取れなかったときは、`gate-pending` で返す。`gate` には、`phase` と、評価に渡した引数(`objective`・`baseRef`・`paths`・`testResults`)を入れる。評価の ID が分かっていれば `evaluationId` も入れる。

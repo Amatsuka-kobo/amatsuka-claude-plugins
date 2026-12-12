@@ -5,7 +5,7 @@ description: Codiel の triage フェーズで、オーケストレーター本�
 
 # triage フェーズ運転規約
 
-triage フェーズで、最新の `reports/review-<m>.md` のうち、fix-loop が全所見の採否を記録し終えた時点で `→ 採否: 不採用` の medium・low 所見をユーザーに提示し、指示に従って github モードでは Issue を起票し、local モードでは `references/local-mode.md` を読んで intent 草案を作成する。Raguel のゲートは無く、起票対象・まとめ方・見送るかはすべてユーザーの指示に従う。
+triage フェーズで、最新の `reports/review-<m>.md` のうち、fix-loop が全所見の採否を記録し終えた時点で `→ 採否: 不採用` の medium・low 所見をユーザーに提示し、指示に従って github モードでは Issue を起票し、local モードでは `references/local-mode.md` を読んで intent 草案を作成する。Raguel のゲートは無い。起票するかの判断は、まず Jev に通し(「Jev に任せる起票の判断」)、Jev が人に回した所見と、まとめ方だけをユーザーの指示に従って決める。
 
 `mode` が `workflow` の run では、`dropped` が true でないサブごとの `.codiel/runs/<slug>/subs/<サブ>/reports/` の `review-<数字>.md` のうち番号が最大のものの medium・low 所見も扱う。親とサブ、サブどうしで、同じ箇所の同じ問題は1件にまとめ、起票の記録を元のすべてのファイルに追記する。local モードの手順1と手順4も、同じに扱う。サブは `node <plugin-root>/scripts/codiel-state.mjs subs --slug <slug>` で読む。一覧の各所見には、サブの slug を添える。起票の記録は、その所見のある `review-<m>.md` に追記する。PR へのコメントは、親 PR に行う。
 
@@ -13,12 +13,12 @@ triage フェーズで、最新の `reports/review-<m>.md` のうち、fix-loop 
 
 ## Jev に任せる起票の判断
 
-起票するかの判断は、所見ごとに `ask_jev`(`kind: "triage"`、`runId` は `raguelRunId`)に通す。`facts` には、所見のブロックと、intent の範囲(`## 要求`・`## 受け入れ基準`)を、出典付きで引用して渡す。`choice` が `file-issue` なら起票対象、`skip` なら見送りとする。人に回った所見(`decision` が `human`)と、まとめ方の判断は、各モードの手順のとおりユーザーに聞く。ユーザーに聞く所見が無いときは、一覧の提示と質問を省く。
+起票するかの判断は、所見ごとに `ask_jev`(`kind: "triage"`、`runId` は `raguelRunId`)に通す。`facts` には、所見のブロックと、intent の本文を、出典付きで引用して渡す。`ask_jev` を使えないときと、接続が切れたときは、その所見を人に回す。`choice` が `file-issue` の所見は起票の対象にし、`skip` の所見は見送る。ユーザーには、人に回った所見(`decision` が `human`)の起票対象の選択と見送るかを聞く。まとめ方は、起票の対象が2件以上のときだけ聞く。ユーザーに聞く事柄が無いときは、一覧の提示と質問を省く。
 
 ## github モードの手順
 
 1. 最新の `reports/review-<m>.md` から medium・low の所見を抽出し、`→ 採否: 採用` の所見は直した所見として除く。既に `→ フォローアップ: #<Issue番号>` が付いている所見は起票済みとして除く。
-2. 所見を番号付き一覧(番号・severity・要約・対象 `src/...:42`)で示し、起票対象の選択・複数所見のまとめ方・見送るかをユーザーに聞く。選択式の質問は AskUserQuestion で聞き、回答を待つ(回答前に一部だけ先行起票しない)。`gh` が使えないときは一覧を示して triage を保留する。
+2. 人に回った所見と、起票の対象が2件以上のときのまとめ方を、番号付き一覧(番号・severity・要約・対象 `src/...:42`)で示し、起票対象の選択・まとめ方・見送るかをユーザーに聞く。Jev が `file-issue` を選んだ所見は起票の対象にし、聞かない。選択式の質問は AskUserQuestion で聞き、回答を待つ(回答前に一部だけ先行起票しない)。`gh` が使えないときは一覧を示して triage を保留する。
 3. 指示された対象ごとに、このスキルの `references/issue-template.md` を読んでテンプレート(無ければ既定書式)を選ぶ。
 4. `gh issue list --search "<要約のキーワード>"` で既存 Issue との重複を調べる。ヒットがあればリンクを提示し、「新規起票する」「既存 Issue に集約する」「見送る」のどれにするかをユーザーに聞く。
 5. `../../references/github-writing.md`(画像は `../../references/github-writing-images.md`)に従ってテンプレートを埋めた本文を組み立て、`<!-- codiel:generated -->` を含める。`review-<m>.md` は git に載らないため、行の参照だけにせず所見の内容(severity・対象・内容)を本文に書く。Write ツールで `.codiel/runs/<slug>/reports/issue-<連番>.md` に書き(コミットしない)、別の Bash 呼び出しで `gh issue create --title "<タイトル>" --body-file .codiel/runs/<slug>/reports/issue-<連番>.md --label "<ラベル>"` を実行する(複数ラベルは `--label` を繰り返す)。
