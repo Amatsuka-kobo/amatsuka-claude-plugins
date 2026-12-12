@@ -136,12 +136,17 @@ run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件
 2. 次のどれかに当たるときは、当たった intent と直し方を示し、直してからやり直すよう伝えて終える。
    - 進みの表のサブの intent 文書が、進みの表の `intent` のパスに無い。直し方は、文書をそのパスに戻すことである。
    - 進みの表のサブの intent の `parent` が `<親>` でない。直し方は、`parent` を `<親>` に戻すことである。
-   - frontmatter の `parent` が `<親>` で、`status` が `done`・`abandoned`・`withdrawn` のどれでもない intent に、進みの表に無いものがある。この入口はサブを足さない。直し方は、その intent の `parent` を外すか、`status` を `abandoned` にすることである。
+   - frontmatter の `parent` が `<親>` で、`status` が `done`・`abandoned`・`withdrawn` のどれでもない intent に、進みの表に無いものがある。この入口はサブを足さない。直し方は、その intent の `parent` を外すか、`status` を `abandoned` にすることである。`stopReason` が `intent-extended` の run には、この項目を当てない。
    - 進みの表のサブの `depends` が、進みの表に無い slug を指すか、循環する。直し方は、`depends` を直すことである。
 3. run の `status` と `stopReason`、進みの表のサブの一覧とマージ済みかどうかを示し、AskUserQuestion で「再開する」「やめる」を聞く。「やめる」なら、何もせずに終える。
-4. `orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順1・3〜6に従って、戻り先を決めて片付ける。手順2は行わず、`mode` は `workflow` のままにする。サブの STOP を理由に承認を求められたときは、その STOP を示して再開してよいかを人に確かめる。承認されなければ、何も書き換えずに終える。
-5. 戻り先が `intent` のときは、`resume.md` の手順8の `reopen` を `--to intent`(承認されたときだけ `--human-approved` を付ける)で1回だけ呼ぶ。続けて、「続行の後」の項目5と項目6に従い、親ブランチへ移って、親と進みの表のサブの intent をコミットし、項目7に従う。
-6. 戻り先が `intent` でないときは、`resume.md` の手順8〜10に従う。
+4. `orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順1・3〜6に従って、戻り先を決めて片付ける。`mode` は `workflow` のままにする。サブの STOP を理由に承認を求められたときは、その STOP を示して再開してよいかを人に確かめる。承認されなければ、何も書き換えずに終える。
+5. `stopReason` が `intent-extended` でなく、戻り先が `intent` のときは、`resume.md` の手順8の `reopen` を `--to intent`(承認されたときだけ `--human-approved` を付ける)で1回だけ呼ぶ。続けて、「続行の後」の項目5と項目6に従い、親ブランチへ移って、親と進みの表のサブの intent をコミットし、項目7に従う。
+6. `stopReason` が `intent-extended` のときは、戻り先が `intent` に決まっている。足した要望を取り込み直すため、次の順で進める。`reopen` は、手順4で呼ばず、次の d で1回だけ呼ぶ。
+   - a. 親 intent の原文に足した要望が未コミットなら、`codiel(intent): <要約> (<親>)` でコミットする。`reopen` は、コミットしていない変更で失敗する。
+   - b. `SKILL.md` の手順3を、足した要望について行う。`## 要求`・`## 受け入れ基準` とサブへの分け方を、足した要望を含めて見直し、「聞き取りから始める」の項目2〜6で親 intent とサブ intent のドラフトを作り直す。ドラフトは、項目2で書くまで会話の中に置き、文書へ書かない。
+   - c. 「承認ゲート」へ進む。進め方の問いは出さない。
+   - d. 承認の後は、「続行の後」の項目1と項目3を行い、`resume.md` の手順8の `reopen` を `--to intent`(承認されたときだけ `--human-approved` を付ける)で1回だけ呼ぶ。続けて、項目2と項目5〜7を行う。
+7. `stopReason` が `intent-extended` でなく、戻り先が `intent` でないときは、`resume.md` の手順8〜10に従う。
 
 ## 親 Issue の番号から始める
 

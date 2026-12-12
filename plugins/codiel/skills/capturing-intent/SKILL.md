@@ -108,7 +108,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 (3) intent 以外の未コミット変更があれば、`references/uncommitted-changes.md` を読んで従う。
 
-(4) 次を実行する(`--intent` は repoRoot 相対パス)。止まった run を再開するときは、`init` の代わりに `resume.md` の手順8の `reopen` を、`--to intent --scale <承認ゲートで選んだ規模>` を付けて実行する。`resume.md` の手順2で `--mode` を決めたときは付け、手順3で承認を得たときだけ `--human-approved` を付ける。
+(4) 次を実行する(`--intent` は repoRoot 相対パス)。止まった run を再開するときは、`init` の代わりに `resume.md` の手順8の `reopen` を、`--to intent --scale <承認ゲートで選んだ規模>` を付けて実行する。`resume.md` の手順3で承認を得たときだけ `--human-approved` を付ける。
 ```
 node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>]
 ```

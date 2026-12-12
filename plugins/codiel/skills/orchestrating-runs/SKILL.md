@@ -208,7 +208,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   ```
   `mark-ask` が受け付けるのは `in_progress` または `awaiting_human` のフェーズと、`pending` の finalize である。次のフェーズが `pending` の合間で確認するときは、先に次のフェーズを `start-phase` してから `mark-ask` する。
 - run の途中でユーザーが言葉を足したら、どのフェーズでも承認を取らず即座に intent の原文(`## ASIS` / `## TOBE`)末尾へ日付・話者・出所の行つきで追記し、既存の原文は書き換えない。追記が intent-sync より後のときは、`mark-ask --kind confirm` の後にこの run に含めるかを確認して `resume` する。
-  - 含める: `references/stop-cleanup.md` を経て `node <plugin-root>/scripts/codiel-state.mjs stop --slug <slug> --reason intent-extended` で止め、intent の `status` は書き換えずに、`--to intent` へ戻す。`mode` が `workflow` の run は、`capturing-intent` の `references/workflow-intents.md` の「入口の判定」に従って再開する。それ以外は、`references/resume.md` の「止まった run の再開」に従う。
+  - 含める: `references/stop-cleanup.md` を経て `node <plugin-root>/scripts/codiel-state.mjs stop --slug <slug> --reason intent-extended` で止め、intent の `status` は書き換えずに、`--to intent` へ戻す。`mode` が `workflow` の run は、`capturing-intent` の `references/workflow-intents.md` の「入口の判定」に従って再開する。`stopReason` が `intent-extended` なので、戻り先は `intent` に決まり、足した要望をその「再開」の手順6が取り込み直す。それ以外は、`references/resume.md` の「止まった run の再開」に従う。
   - 含めない: run を続け、追記の直後に `<plugin-root>/references/intent-format.md` の持ち越しの注記を足す(finalize で「持ち越し」に載せる)。
 - `codiel-state stop` を呼ぶすべての場面では、先に `references/stop-cleanup.md` を読んで待ち・E2E レポート・worktree の後片付けと完了報告の一覧を行う。
 
