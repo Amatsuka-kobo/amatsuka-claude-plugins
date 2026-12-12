@@ -14,6 +14,7 @@
    - ラベル確認後、`state.issue` があり `gh issue view <番号> --json labels` に `codiel` が無ければ `gh issue edit <番号> --add-label codiel` で付与する(失敗時はエラーを伝えて続行する)。
 4. `git push -u origin <state.branch>` を実行し、別の Bash 呼び出しで `gh pr list --head <state.branch> --state all --json url,state` を確認する。
    - `OPEN` の PR があれば `gh pr edit <URL> --title "<タイトル>" --body-file .codiel/runs/<slug>/reports/pr-body.md --add-label codiel` で更新し、無いか `CLOSED`・`MERGED` のみなら次で新規作成する(`-T` / `--template`・`--fill` 系・`--web` / `-w` は使わない)。
+   - 新規作成の前に、`state.pr.url` と同じ URL の PR が `MERGED` で、`OPEN` の PR が無いか確かめる。当たるとき(adjust で `pr` 以前へ戻した run)は、`<plugin-root>/skills/raguel-gating/references/outcome-sync.md` の「adjust で戻した run の古い PR」に従って古い PR の結末を記録してから、新しい PR を作る。
      ```
      gh pr create --title "<タイトル>" --label codiel --body-file .codiel/runs/<slug>/reports/pr-body.md
      ```

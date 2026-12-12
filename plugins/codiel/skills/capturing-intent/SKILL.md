@@ -21,7 +21,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 0. active run の確認
 
-聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。返った run のうち、入口の intent の run が `awaiting_outcome` のときは、PR の結果が決まって結末が記録されてから、新しい slug の intent で始めるよう伝えて終える。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の run の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。run の `mode` は、入口が intent パスのときに、ファイル名の slug で `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行して確かめる。run が無くて失敗したときは、`workflow` でないものとして扱う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
+聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。返った run のうち、入口の intent の run が `awaiting_outcome` のときは、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」に従い、以降の手順は行わない。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の run の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。run の `mode` は、入口が intent パスのときに、ファイル名の slug で `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行して確かめる。run が無くて失敗したときは、`workflow` でないものとして扱う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
 
 ## 1. 前提確認とベースブランチの最新化
 
@@ -54,7 +54,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 | どうなったら「できた」と言えるか | `## TOBE` |
 | 今回やらないこと | `## TOBE` |
 
-原文の記録規則(要約・翻訳をせず日付・話者・出所の行を置くこと、現状が語られていないときの1問を含む)は `../../references/intent-format.md` の「本文のセクション」に従う。run の途中でユーザーが言葉を足したときは、どのフェーズでも承認なしで即座に末尾へ追記する。
+原文の記録規則(要約・翻訳をせず日付・話者・出所の行を置くこと、現状が語られていないときの1問を含む)は `../../references/intent-format.md` の「本文のセクション」に従う。run の途中でユーザーが言葉を足したときは、`orchestrating-runs` の本文 §2.4 に従う。
 
 ### 3-2. 現状調査・領域名・持続層
 
@@ -94,7 +94,9 @@ github モードで入力に Issue があるときと local モードでは、Is
 4. (1) を行う。控えた起票番号を frontmatter `issue` に入れる。
 5. (5) と (6) の「続行する」を行う。
 
-`reopen` の後に (1) の Write が失敗したときは、人に聞かず、`references/commit-failure.md` の手順1と同じに `codiel-state stop --slug <slug> --reason commit-failed` で止める。失敗の出力と、同じ intent のパスで `/codiel:run` を再実行できることを伝えて終える。
+`orchestrating-runs` の `references/adjust.md` の「終え方」で戻り先が `intent` になった標準の run は、手順3〜4を `adjust-end` の前に済ませる。`adjust-end` はコミットしていない変更で失敗するので、ドラフトは文書へ書かず、会話の中に置く。規模・文書だけ残して終えるか・Issue 起票の問いは出さない。承認の後に、`adjust.md` の「終え方」の手順5が `adjust-end --to intent` を呼ぶ。呼んだ後は、`init` も `reopen` も呼ばずに、(1) の Write、(5)、(6) の「続行する」の2と3を行う。ブランチの切り替えは要らない。
+
+`reopen` か `adjust-end` の後に (1) の Write が失敗したときは、人に聞かず、`references/commit-failure.md` の手順1と同じに `codiel-state stop --slug <slug> --reason commit-failed` で止める。失敗の出力と、同じ intent のパスで `/codiel:run` を再実行できることを伝えて終える。
 
 承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要。止まった run の再開では、上の順の (2)〜(3) まで)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug> --kind confirm` と `resume` を使う)。
 
