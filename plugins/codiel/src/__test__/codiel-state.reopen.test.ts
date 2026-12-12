@@ -5,6 +5,7 @@ import {
   git,
   init,
   latestState,
+  passAdjust,
   passThrough,
   recordEvaluation,
   run,
@@ -280,6 +281,7 @@ test("reopen は待ちが残る run と、止まっていない run・終わっ�
   const root = branchRun()
   expect(reopen(root).code).toBe(1)
   passThrough(root, "demo", UNTIL_FINALIZE)
+  passAdjust(root, "demo")
   expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(0)
   expect(reopen(root, "--to", "triage").code).toBe(1)
   expect(

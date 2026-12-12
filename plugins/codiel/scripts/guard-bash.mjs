@@ -62,7 +62,9 @@ function subForPath(state, mainRoot, abs) {
 function ghPostPhaseProblem(kind, state) {
   const phase = state.phase;
   if (kind === "issue")
-    return phase === "triage" ? null : `Issue \u306E\u4F5C\u6210\u306F triage \u30D5\u30A7\u30FC\u30BA\u3067\u306E\u307F\u5B9F\u884C\u3067\u304D\u307E\u3059(\u73FE\u5728: ${phase})`;
+    return phase === "triage" || state.adjust ? null : `Issue \u306E\u4F5C\u6210\u306F triage \u30D5\u30A7\u30FC\u30BA\u304B adjust \u306E\u9593\u3067\u306E\u307F\u5B9F\u884C\u3067\u304D\u307E\u3059(\u73FE\u5728: ${phase})`;
+  if (state.adjust)
+    return "adjust \u306E\u9593\u306F PR \u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3002adjust \u3067\u5165\u308C\u305F\u30B3\u30DF\u30C3\u30C8\u3092 adjust-end \u306E\u691C\u67FB\u306E\u524D\u306B PR \u3078\u51FA\u3055\u306A\u3044\u305F\u3081\u3067\u3059\u3002adjust-end \u3067 adjust \u3092\u7D42\u3048\u3066\u304B\u3089\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044";
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
   return phase === "pr" && testLoopPassed ? null : `PR \u4F5C\u6210\u306F pr \u30D5\u30A7\u30FC\u30BA\u304B\u3064 test-loop \u5408\u683C\u5F8C\u306E\u307F\u53EF\u80FD\u3067\u3059(\u73FE\u5728: ${phase}, test-loop passed: ${testLoopPassed})`;
 }
@@ -208,6 +210,7 @@ var STAGES = [
   ["review"],
   ["fix-loop"],
   ["triage"],
+  ["adjust"],
   ["finalize"]
 ];
 var PHASES = STAGES.flat();
@@ -220,6 +223,20 @@ function readState(p) {
       evaluationId: null,
       verdict: "SKIPPED",
       note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    };
+  if (st.version === 2 && st.phases && !("adjust" in st.phases))
+    st.phases.adjust = st.mode === "sub" || st.phases.finalize?.status === "passed" ? {
+      status: "passed",
+      attempts: 0,
+      evaluationId: null,
+      verdict: "SKIPPED",
+      note: "adjust \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    } : {
+      status: "pending",
+      attempts: 0,
+      evaluationId: null,
+      verdict: null,
+      note: null
     };
   return st;
 }
@@ -1319,9 +1336,14 @@ try {
       ["issue create", "issue"],
       ["pr create", "pr"]
     ]) {
-      const problem = invokes(command) && ghPostPhaseProblem(kind, st);
+      const problem = invokes(command) && ghPostPhaseProblem(kind, { ...st, adjust: run.state.adjust });
       if (problem) emit("deny", problem);
     }
+    if (run.state.adjust && (isGitPush || strictPush))
+      emit(
+        "deny",
+        "adjust \u306E\u9593\u306F push \u3067\u304D\u307E\u305B\u3093\u3002adjust \u3067\u5165\u308C\u305F\u30B3\u30DF\u30C3\u30C8\u3092 adjust-end \u306E\u691C\u67FB\u306E\u524D\u306B PR \u3078\u51FA\u3055\u306A\u3044\u305F\u3081\u3067\u3059\u3002adjust-end \u3067 adjust \u3092\u7D42\u3048\u3066\u304B\u3089 push \u3057\u3066\u304F\u3060\u3055\u3044"
+      );
     if (guarded && strict) {
       if (strictActions.some(
         (a) => ["pr", "issue"].includes(a.object) && a.action === "new"

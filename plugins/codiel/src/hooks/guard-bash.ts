@@ -1625,9 +1625,19 @@ try {
       ["issue create", "issue"],
       ["pr create", "pr"]
     ] as const) {
-      const problem = invokes(command) && ghPostPhaseProblem(kind, st)
+      // adjust は親の run が持つので、サブの state で判定するときも親の adjust を渡す
+      const problem =
+        invokes(command) &&
+        ghPostPhaseProblem(kind, { ...st, adjust: run.state.adjust })
       if (problem) emit("deny", problem)
     }
+    // adjust の間は、割り込んだフェーズが何であっても push を拒む。
+    // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させないため(1.3 設計書 3.2)
+    if (run.state.adjust && (isGitPush || strictPush))
+      emit(
+        "deny",
+        "adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください"
+      )
     if (guarded && strict) {
       // gh は pr new・issue new を create の別名として受ける。hook は create だけを検査する
       if (

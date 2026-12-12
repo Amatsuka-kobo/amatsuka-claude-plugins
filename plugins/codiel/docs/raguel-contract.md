@@ -21,7 +21,7 @@ Raguel は codiel のゲート付きフェーズを定数として持つ(`R/codi
 | intent-sync | 8 | design | evaluate_design |
 | fix-loop | 11 | code | evaluate_code |
 
-- ステージ番号は `STAGES` の添字で、ゲートの無いステージ(discuss・pr・review・triage・finalize)も数える。
+- ステージ番号は `STAGES` の添字で、ゲートの無いステージ(discuss・pr・review・triage・adjust・finalize)も数える。
 - workflow は、親 intent をサブ intent に分けて進める run(state の `mode` が `workflow`)だけが評価する。標準の run では `init` が `SKIPPED` で通し、Raguel は評価を受けない。
 - evaluate_* は `phase` を必須で受ける。表の kind とツールが合わなければ入力の誤り(isError)になる。
 - あるフェーズの前フェーズは、ステージ番号がそれより小さいゲート付きフェーズすべてである。test-spec と dev-plan は同じステージなので、互いに前フェーズにならない。

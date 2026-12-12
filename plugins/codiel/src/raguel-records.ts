@@ -445,6 +445,49 @@ export function gitDirtyPaths(dir: string): string[] | null {
   }
 }
 
+// コミットしていない変更(追跡するファイルの変更と、無視されていない未追跡のファイル)の指紋。
+// 変更ごとの状態・パス・中身をハッシュにする。skip が真を返すパスは数えない。git が失敗したら null
+export function gitTreeFingerprint(
+  dir: string,
+  skip: (rel: string) => boolean
+): string | null {
+  try {
+    const out = execFileSync(
+      "git",
+      ["-C", dir, "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    )
+    const hash = createHash("sha256")
+    const parts = out.split("\0")
+    for (let i = 0; i < parts.length; i++) {
+      const entry = parts[i]
+      if (entry.length < 4) continue
+      const rel = entry.slice(3)
+      // 名前の変更とコピーは、次の要素に移動元を持つ
+      const from = /^[RC]/.test(entry) ? parts[++i] : undefined
+      if (skip(rel)) continue
+      hash.update(`${entry.slice(0, 2)} ${rel} ${from ?? ""}\0`)
+      const abs = path.join(dir, rel)
+      try {
+        const stat = fs.lstatSync(abs)
+        hash.update(
+          stat.isSymbolicLink()
+            ? `link:${fs.readlinkSync(abs)}`
+            : stat.isFile()
+              ? createHash("sha256").update(fs.readFileSync(abs)).digest("hex")
+              : "other"
+        )
+      } catch {
+        hash.update("absent")
+      }
+      hash.update("\0")
+    }
+    return hash.digest("hex")
+  } catch {
+    return null
+  }
+}
+
 // base..HEAD で変わったファイルの repoRoot 相対のパス。名前の変更は --no-renames で削除と追加に
 // 分け、移動元と移動先の両方を返す。git が失敗したら null
 export function changedPathsSince(dir: string, base: string): string[] | null {

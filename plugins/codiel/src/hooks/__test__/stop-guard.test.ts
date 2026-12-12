@@ -280,6 +280,38 @@ test("stop-guard: phase が pending のフェーズなら start-phase を案内�
   expect(parsed.reason).not.toMatch(/try-/)
 })
 
+test("stop-guard: triage を通した run には adjust-start を案内する", () => {
+  const root = setupRunAtIntent()
+  const p = path.join(root, ".codiel", "runs", SLUG, "state.json")
+  const st = readState(p)
+  st.phase = "triage"
+  st.phases.triage.status = "passed"
+  writeState(p, st)
+  const parsed = JSON.parse(callHook(STOP_GUARD, root).stdout)
+  expect(parsed.decision).toBe("block")
+  expect(parsed.reason).toContain("codiel-state adjust-start --slug demo")
+})
+
+test("stop-guard: phase が pending の adjust には adjust-start を、finalize には mark-ask finalize を案内する", () => {
+  const root = setupRunAtIntent()
+  const p = path.join(root, ".codiel", "runs", SLUG, "state.json")
+  const st = readState(p)
+  st.phase = "adjust"
+  st.phases.adjust.status = "pending"
+  writeState(p, st)
+  const adjust = JSON.parse(callHook(STOP_GUARD, root).stdout)
+  expect(adjust.reason).toContain("codiel-state adjust-start --slug demo")
+  expect(adjust.reason).not.toContain("start-phase adjust")
+  st.phase = "finalize"
+  st.phases.finalize.status = "pending"
+  writeState(p, st)
+  const finalize = JSON.parse(callHook(STOP_GUARD, root).stdout)
+  expect(finalize.reason).toContain(
+    "codiel-state mark-ask finalize --slug demo --kind confirm"
+  )
+  expect(finalize.reason).not.toContain("start-phase finalize")
+})
+
 test("stop-guard: 古い置き場(try-1/state.json)の active run は守らず、出力なし", () => {
   const root = setupRunAtIntent()
   const dir = path.join(root, ".codiel", "runs", SLUG)

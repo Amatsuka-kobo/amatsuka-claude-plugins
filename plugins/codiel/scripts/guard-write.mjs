@@ -547,6 +547,7 @@ var STAGES = [
   ["review"],
   ["fix-loop"],
   ["triage"],
+  ["adjust"],
   ["finalize"]
 ];
 var PHASES = STAGES.flat();
@@ -561,6 +562,20 @@ function readState(p) {
       evaluationId: null,
       verdict: "SKIPPED",
       note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    };
+  if (st.version === 2 && st.phases && !("adjust" in st.phases))
+    st.phases.adjust = st.mode === "sub" || st.phases.finalize?.status === "passed" ? {
+      status: "passed",
+      attempts: 0,
+      evaluationId: null,
+      verdict: "SKIPPED",
+      note: "adjust \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+    } : {
+      status: "pending",
+      attempts: 0,
+      evaluationId: null,
+      verdict: null,
+      note: null
     };
   return st;
 }
@@ -699,7 +714,9 @@ var INTENT_DOC_PHASES = /* @__PURE__ */ new Set([
   null,
   "intent",
   "intent-sync",
-  "triage"
+  "triage",
+  // adjust の後の finalize も、triage の作業中と同じ intent 文書の書き込みを受ける
+  "finalize"
 ]);
 var INTENT_DOMAIN_RE = /^docs\/intents\/domains\/.+/i;
 var INTENT_DESIGN_RE = /^docs\/intents\/design\/.+/i;

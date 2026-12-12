@@ -45,6 +45,13 @@ try {
             `${header}` +
             stopHint +
             `finalize は完了済みだが run が active のまま残っている。codiel-state finalize --slug ${runId} を実行し直して awaiting_outcome にしてから停止すること。`
+        } else if (phase === "triage") {
+          // triage の次は adjust で、start-phase ではなく adjust-start で入る(1.3 設計書 3.1)。
+          // adjust は Auto Ask が有効でも必ず人を待つ
+          reason =
+            `${header}` +
+            stopHint +
+            `triage は完了済みです。codiel-state adjust-start --slug ${runId} で adjust に入り、人と会話してから停止すること(start-phase は使えない)。`
         } else {
           // 次のフェーズは並列ステージやスキップの有無で変わり、機械的には決められない
           // (M2-FX3-AR medium)。フェーズ名を決め打ちせず、手順の一般則(決定 61・§6.1.1)を示す。
@@ -66,11 +73,16 @@ try {
         }
       } else if (run.state.phases[phase].status === "pending") {
         // reopen でフェーズを戻した直後は、戻したフェーズが pending のまま phase に入る。
-        // mark-ask は pending を拒むので、start-phase を案内する(1.3 設計書 2.4)
+        // mark-ask は pending を拒むので、start-phase を案内する(1.3 設計書 2.4)。
+        // adjust は start-phase で始められず adjust-start で入り、finalize は start-phase を持たない
         reason =
           `${header}` +
           stopHint +
-          `phase の ${phase} は pending なので、codiel-state start-phase ${phase} --slug ${runId} で開始してから進めること。`
+          (phase === "adjust"
+            ? `phase の adjust は pending なので、codiel-state adjust-start --slug ${runId} で入ること(start-phase は使えない)。`
+            : phase === "finalize"
+              ? `phase の finalize は pending なので、codiel-state mark-ask finalize --slug ${runId} --kind confirm で確認してから進めること(start-phase は使わない)。`
+              : `phase の ${phase} は pending なので、codiel-state start-phase ${phase} --slug ${runId} で開始してから進めること。`)
       } else {
         reason =
           `${header}` +

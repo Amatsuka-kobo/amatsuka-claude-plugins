@@ -27,6 +27,7 @@ test("STAGES は 14 ステージで、workflow が discuss の直後、intent-sy
     ["review"],
     ["fix-loop"],
     ["triage"],
+    ["adjust"],
     ["finalize"]
   ])
   expect([...GATED].sort()).toStrictEqual([

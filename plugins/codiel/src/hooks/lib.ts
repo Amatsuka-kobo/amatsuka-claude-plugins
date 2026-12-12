@@ -84,16 +84,19 @@ export function subForPath(
 
 // Issue と PR の作成を許すフェーズの検査。guard-bash(gh)と guard-github-mcp(GitHub MCP)が
 // 同じ規則で判定するために共有する。マーカーの検査は共有せず、各 hook に置く。
+// adjust の間(state が adjust を持つ間)は、Issue の作成を許し、PR の作成を拒む(1.3 設計書 3.2)。
 // 許すときは null、拒むときは理由を返す。
 export function ghPostPhaseProblem(
   kind: "pr" | "issue",
-  state: Pick<RunState, "phase" | "phases">
+  state: Pick<RunState, "phase" | "phases" | "adjust">
 ): string | null {
   const phase = state.phase
   if (kind === "issue")
-    return phase === "triage"
+    return phase === "triage" || state.adjust
       ? null
-      : `Issue の作成は triage フェーズでのみ実行できます(現在: ${phase})`
+      : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})`
+  if (state.adjust)
+    return "adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから作成してください"
   const testLoopPassed = state.phases["test-loop"]?.status === "passed"
   return phase === "pr" && testLoopPassed
     ? null

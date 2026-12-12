@@ -15,6 +15,7 @@ import {
   gitDirtyPaths,
   gitHead,
   gitMergeBase,
+  gitTreeFingerprint,
   isAncestor,
   mergesSince,
   openPhaseStops,
@@ -140,6 +141,27 @@ export interface RunState {
   // フェーズを戻した時点で Raguel の索引にあった、戻すフェーズの評価の evaluationId。Raguel の
   // common/resubmission-loop は、これを比べる相手から外す(#424、1.3 設計書 8章 S5)
   rewoundEvaluations?: string[]
+  // adjust の間だけ持つ(1.3 設計書 3.2)。持つかどうかが adjust の間かの判定になる。
+  // 終えたら消し、rewinds/ に移す state の控えにだけ残す
+  adjust?: AdjustState
+  // stop が adjust.startHead を残したもの。adjust の途中で止めた run を reopen が adjust へ戻すとき、
+  // 新しい adjust.startHead に引き継ぐ。adjust-end と、adjust 以外へ戻す reopen で消す(1.3 設計書 2.5)
+  adjustBaseHead?: string
+}
+
+// adjust の間の記録。割り込みでは、割り込む前の状態を from 以下に控える
+export interface AdjustState {
+  // 割り込まれたフェーズ。フェーズの間なら直前のフェーズ。triage の後のステージとしての adjust では adjust
+  from: string
+  // 割り込む前の run の status
+  fromRunStatus: "active" | "awaiting_human"
+  // 割り込む前の from のフェーズの status
+  fromPhaseStatus: PhaseStatus
+  // 始めた時点の HEAD
+  startHead: string
+  // 始めた時点の作業ツリーの状態の指紋(intent 文書と codiel の置き場を除く)
+  startTree: string
+  at: string
 }
 
 export type RunMode = "standard" | "workflow" | "sub"
@@ -251,6 +273,7 @@ export const STAGES: string[][] = [
   ["review"],
   ["fix-loop"],
   ["triage"],
+  ["adjust"],
   ["finalize"]
 ]
 export const PHASES: string[] = STAGES.flat()
@@ -275,7 +298,15 @@ const MODE_SKIPPED: Record<RunMode, string[]> = {
   standard: ["workflow"],
   workflow: ["design", "test-spec", "dev-plan", "test-code", "implement"],
   // サブの state は、親 run が受け持つフェーズを持たない
-  sub: ["intent", "discuss", "workflow", "intent-sync", "triage", "finalize"]
+  sub: [
+    "intent",
+    "discuss",
+    "workflow",
+    "intent-sync",
+    "triage",
+    "adjust",
+    "finalize"
+  ]
 }
 const modeOf = (st: RunState): RunMode => st.mode ?? "standard"
 // init がモードに合わないために SKIPPED で通したフェーズか
@@ -411,6 +442,25 @@ export function readState(p: string): RunState {
       verdict: "SKIPPED",
       note: "workflow フェーズの導入前の run"
     }
+  // adjust フェーズの導入前に作った state。サブと finalize を通した run は SKIPPED で通した扱いに、
+  // それ以外は pending に補う
+  if (st.version === 2 && st.phases && !("adjust" in st.phases))
+    st.phases.adjust =
+      st.mode === "sub" || st.phases.finalize?.status === "passed"
+        ? {
+            status: "passed",
+            attempts: 0,
+            evaluationId: null,
+            verdict: "SKIPPED",
+            note: "adjust フェーズの導入前の run"
+          }
+        : {
+            status: "pending",
+            attempts: 0,
+            evaluationId: null,
+            verdict: null,
+            note: null
+          }
   return st
 }
 export function writeState(p: string, state: RunState): void {
@@ -1106,6 +1156,8 @@ function resolveSub(
     fail(
       `親の run が終端状態です(${parent.state.status})。サブ intent の state は進められません`
     )
+  const adjusting = adjustProblem(parent.state, cmd)
+  if (adjusting) fail(adjusting)
   if (!readOnly && entry.merged)
     fail(`サブ intent ${entry.slug} はマージ済みです`)
   if (!readOnly && entry.dropped)
@@ -1436,6 +1488,99 @@ const CODIEL_LOCAL_DIRS = [
   ".codiel/worktrees/"
 ]
 
+// adjust の間に使えるコマンド(1.3 設計書 3.2)。adjust-start も入れない。ほかは、状態を問わず通すもののほか、
+// adjust の間にサブを作り直す・外すコマンドと、adjust を終えるコマンドに限る
+const ADJUST_ALLOWED = new Set([
+  "get",
+  "subs",
+  "sub-reset",
+  "sub-drop",
+  "sub-update",
+  "stop",
+  "adjust-end",
+  "clear-domain",
+  "wait-clear",
+  "set-integration",
+  "record-outcome",
+  "clear-test-edit",
+  "config",
+  "gitignore"
+])
+
+// adjust の間に使えないコマンドを呼んだときの失敗の文言。使えるなら null
+function adjustProblem(st: RunState, cmd: string): string | null {
+  return st.adjust && !ADJUST_ALLOWED.has(cmd)
+    ? `adjust の間は ${cmd} を使えません。codiel-state adjust-end --slug ${st.runId} --to <フェーズ|continue> で adjust を終えてから呼んでください`
+    : null
+}
+
+// run の intent 文書(Workflow モードではサブ intent の文書を含む)。adjust で書き足してよい文書で、
+// 作業ツリーの指紋にも数えない
+function intentDocsOf(st: RunState): Set<string> {
+  return new Set([st.intent, ...(st.subs ?? []).map((e) => e.intent)])
+}
+
+// 作業ツリーの指紋の対象外にするパス。intent 文書と、codiel の置き場
+function adjustSkips(st: RunState): (rel: string) => boolean {
+  const docs = intentDocsOf(st)
+  return (rel) =>
+    docs.has(rel) || CODIEL_LOCAL_DIRS.some((d) => rel.startsWith(d))
+}
+
+// adjust に入る(1.3 設計書 3.2)。triage が passed で adjust が pending なら、ステージとしての adjust に入る。
+// それ以外は割り込みとして、フェーズの status を変えずに入る。startHead は reopen が引き継ぐ起点を渡す
+function beginAdjust(root: string, st: RunState, startHead?: string): void {
+  const stage =
+    st.phases.triage?.status === "passed" &&
+    st.phases.adjust?.status === "pending"
+  const from = stage ? "adjust" : (st.phase ?? "intent")
+  const head = gitHead(root)
+  if (!head)
+    fail("adjust の起点の HEAD を読めません(git rev-parse HEAD が失敗した)")
+  const tree = gitTreeFingerprint(root, adjustSkips(st))
+  if (tree === null) fail("作業ツリーの状態を読めません(git status が失敗した)")
+  st.adjust = {
+    from,
+    fromRunStatus: st.status === "awaiting_human" ? "awaiting_human" : "active",
+    fromPhaseStatus: st.phases[from]?.status ?? "pending",
+    startHead: startHead ?? (head as string),
+    startTree: tree as string,
+    at: new Date().toISOString()
+  }
+  if (stage) {
+    st.phases.adjust.status = "in_progress"
+    st.phase = "adjust"
+  }
+  st.status = "awaiting_human"
+}
+
+// adjust-end --to continue の検査(1.3 設計書 3.2)。外れたら理由の文を返す
+function adjustContinueProblem(
+  root: string,
+  st: RunState,
+  adjust: AdjustState
+): string | null {
+  const head = gitHead(root)
+  if (!head) return "HEAD を読めません(git rev-parse HEAD が失敗した)"
+  if (!isAncestor(root, adjust.startHead, head))
+    return `起点の HEAD(${adjust.startHead})が、今の HEAD(${head})の祖先ではありません`
+  const changed = changedPathsSince(root, adjust.startHead)
+  if (!changed)
+    return `起点の後の変更を読めません(git diff ${adjust.startHead} HEAD が失敗した)`
+  const docs = intentDocsOf(st)
+  const extra = changed.filter((p) => !docs.has(p))
+  if (extra.length > 0)
+    return `起点の後に、intent 文書のほかのファイルのコミットがあります(${adjust.startHead}..${head}: ${extra.join(", ")})`
+  if (st.branch !== null) {
+    const current = gitCurrentBranch(root)
+    if (current !== st.branch)
+      return `今のブランチ(${current ?? "なし"})が run のブランチ(${st.branch})と違います`
+  }
+  if (gitTreeFingerprint(root, adjustSkips(st)) !== adjust.startTree)
+    return "作業ツリーが、起点から intent 文書のほかも変わっています"
+  return null
+}
+
 // サブの state を外す。state を archive/dropped.json に移し、進みの表に印を付ける。
 // 進みの表から消さないので、外したサブの run ID の STOP も数え続けられる
 function dropSubState(parent: LoadedRun, entry: SubEntry): void {
@@ -1447,15 +1592,46 @@ function dropSubState(parent: LoadedRun, entry: SubEntry): void {
   entry.dropped = true
 }
 
+// adjust の起点の後に、run の文書・intent 文書・testsDir の外のファイルが変わったか。
+// 読めないときは、変わったものとして数える
+function adjustChangedProduct(
+  root: string,
+  st: RunState,
+  startHead: string
+): boolean {
+  const changed = changedPathsSince(root, startHead)
+  if (!changed) return true
+  let dirs: string[] = []
+  try {
+    const cfg = readCodielConfig(root)
+    dirs = [cfg.runsDir, cfg.testsDir]
+  } catch {
+    dirs = []
+  }
+  const docs = intentDocsOf(st)
+  return changed.some(
+    (p) =>
+      !docs.has(p) &&
+      !INTENT_PATH_RE.test(p) &&
+      !dirs.some((d) => d === "." || p === d || p.startsWith(`${d}/`))
+  )
+}
+
 // フェーズを戻す処理(1.3 設計書 2.4)。CLI に出さず、reopen の中でだけ行う。
 // 検査に外れたら失敗し、何も書き換えない。allowOffBranch は今のブランチを照らさないとき、
-// ignorePaths はコミットしていない変更の検査で数えないパス
+// ignorePaths はコミットしていない変更の検査で数えないパス。allowStops が偽なら、誤検知の裁定の無い
+// STOP を --human-approved でも越えさせない(adjust-end)。adjustStartHead は、adjust の起点の HEAD
 function rewindRun(
   root: string,
   run: LoadedRun,
   to: string,
   humanApproved: boolean,
-  opts: { allowOffBranch: boolean; ignorePaths: string[] }
+  opts: {
+    allowOffBranch: boolean
+    ignorePaths: string[]
+    allowStops: boolean
+    adjustStartHead?: string
+  }
 ): void {
   const st = run.state
   if (!PHASES.includes(to)) fail(`不正な --to: ${to}`)
@@ -1595,9 +1771,14 @@ function rewindRun(
     fail(
       `サブの state を読めないので、残る STOP を確かめられません: ${broken.join(", ")}。戻してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
     )
-  if (lost.length > 0)
+  // adjust へ戻すときは、この後に連続性の検査が無いので、評価の記録を確かめない
+  if (lost.length > 0 && to !== "adjust")
     fail(
       `戻さない ${lost.join("・")} の評価が Raguel の記録にありません(保持期間を過ぎて消えた)。--to intent から戻してください`
+    )
+  if (!opts.allowStops && owned.length > 0)
+    fail(
+      `誤検知の裁定の無い Raguel の STOP(evaluationId: ${owned.map((o) => o.stop.id).join(", ")})があります。adjust-end では戻せません。codiel-state stop で止め、人の裁定の後に codiel-state reopen --human-approved で再開してください`
     )
   if (!humanApproved && (asks.length > 0 || owned.length > 0))
     fail(
@@ -1649,7 +1830,11 @@ function rewindRun(
     st.rewoundEvaluations = [
       ...new Set([...(st.rewoundEvaluations ?? []), ...rewoundEvaluations])
     ]
-  if (CODE_WRITING_PHASES.some((ph) => st.phases[ph]?.startHead))
+  if (
+    CODE_WRITING_PHASES.some((ph) => st.phases[ph]?.startHead) ||
+    (opts.adjustStartHead &&
+      adjustChangedProduct(root, st, opts.adjustStartHead))
+  )
     st.implementedBeforeRewind = true
   for (const ph of rewound)
     st.phases[ph] = {
@@ -1683,8 +1868,14 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       ? resolveSub(root, flags, cmd)
       : null
   const gitRoot = subTarget ? subTarget.gitRoot : root
-  const load = (allowLegacy = false): LoadedRun =>
-    subTarget ? subTarget.latest : loadRun(root, flags, allowLegacy)
+  const load = (allowLegacy = false): LoadedRun => {
+    const r = subTarget ? subTarget.latest : loadRun(root, flags, allowLegacy)
+    // adjust の間は、使えるコマンドのほかを拒む(1.3 設計書 3.2)。サブの state は親の adjust を持たず、
+    // --sub を付けたコマンドは resolveSub が親の state で拒む
+    const problem = adjustProblem(r.state, cmd)
+    if (problem) fail(problem)
+    return r
+  }
 
   if (cmd === "init") {
     const slug = flags.slug
@@ -1790,6 +1981,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   if (cmd === "sub-add") {
     const parent = loadRun(root, flags)
     const pst = parent.state
+    const adjusting = adjustProblem(pst, cmd)
+    if (adjusting) fail(adjusting)
     if (modeOf(pst) !== "workflow")
       fail(
         `sub-add は mode が workflow の run でだけ使えます(mode: ${modeOf(pst)})`
@@ -2225,9 +2418,9 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(`サブ intent ${entry.slug} はマージ済みなので外せません`)
     if (entry.dropped) fail(`サブ intent ${entry.slug} は外し済みです`)
     const workflow = pst.phases.workflow.status
-    if (workflow !== "pending" && workflow !== "in_progress")
+    if (!pst.adjust && workflow !== "pending" && workflow !== "in_progress")
       fail(
-        `sub-drop は workflow が pending か in_progress のときだけ使えます(workflow: ${workflow})`
+        `sub-drop は adjust の間か、workflow が pending か in_progress のときだけ使えます(workflow: ${workflow})`
       )
     const dependents = (pst.subs ?? []).filter(
       (e) => !e.dropped && e.depends.includes(entry.slug)
@@ -2260,18 +2453,26 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const humanApproved = bools.has("human-approved")
     let to: string | undefined = flags.to
     let intentOnly = false
+    const baseHead = st.adjustBaseHead
+    const fromOutcome = st.status === "awaiting_outcome"
     if (st.status === "stopped") {
-      to ??= PHASES.find((ph) => st.phases[ph].status !== "passed")
-      // adjust フェーズを持つまでは、triage まで通した run を戻す先が無い
-      if (!to || to === "finalize")
+      // adjust の途中で止めた run は、adjustBaseHead..HEAD の変更に合わせて戻り先を人に確かめる
+      if (baseHead && !to)
         fail(
-          "triage まで通して止めた run は、このバージョンでは再開できません。--to で前のフェーズを指定してください"
+          `adjust の途中で止めた run の reopen には --to が必要です。adjustBaseHead(${baseHead})..HEAD の変更に、設計書 3.4 の表を当てて戻り先を人に確かめてください`
         )
-    } else if (st.status === "awaiting_outcome")
-      fail(
-        "PR の結末を待つ run の再開は、このバージョンでは受け付けません。結末が決まるのを待ってください"
-      )
-    else if (st.status === "completed" && st.branch === null) {
+      if (!to) {
+        const open = PHASES.find((ph) => st.phases[ph].status !== "passed")
+        // finalize と、全フェーズを通した run は、adjust に戻す
+        to = open === undefined || open === "finalize" ? "adjust" : open
+      }
+    } else if (fromOutcome) {
+      // PR が OPEN かは、オーケストレーターが reopen の前に確かめる
+      if (to !== "adjust")
+        fail(
+          "PR の結末を待つ run は --to adjust でだけ再開できます。直す内容を adjust で人と決めてください"
+        )
+    } else if (st.status === "completed" && st.branch === null) {
       // intent だけを残した run は、同じ intent から本来の run を始める
       if (to !== undefined && to !== "intent")
         fail(`intent だけの run は --to intent でだけ再開できます: ${to}`)
@@ -2287,7 +2488,9 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       )
     else
       fail(
-        `止まっていない run は reopen できません(status: ${st.status})。resume か stop を使ってください`
+        st.adjust
+          ? `adjust の間の run は reopen できません。adjust-end で adjust を終えるか、stop で止めてください`
+          : `止まっていない run は reopen できません(status: ${st.status})。resume か stop を使ってください`
       )
     const target = to as string
     if (("scale" in flags || "mode" in flags) && target !== "intent")
@@ -2337,8 +2540,16 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       target === "intent" && st.phases.intent.status !== "passed"
     rewindRun(root, latest, target, humanApproved, {
       allowOffBranch: st.branch === null || beforeIntent,
-      ignorePaths: beforeIntent ? [st.intent] : []
+      ignorePaths: beforeIntent ? [st.intent] : [],
+      allowStops: true,
+      adjustStartHead: baseHead
     })
+    if (target === "adjust") {
+      // 止めて再開するだけで、adjust で入れたコミットが continue の検査を経ずに finalize で push されないよう、
+      // 止める前の起点を引き継ぐ。PR 待ちから戻すときは、今の HEAD が起点になる
+      beginAdjust(root, st, baseHead)
+      if (fromOutcome) st.adjustBaseHead = st.adjust?.startHead
+    } else delete st.adjustBaseHead
     if (intentOnly) st.branch = `codiel/${slug}`
     st.scale = scale
     const oldMode = modeOf(st)
@@ -2371,6 +2582,63 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       }
       st.mode = mode
     }
+    writeState(latest.statePath, st)
+    return ok({ statePath: latest.statePath, state: st })
+  }
+
+  // adjust に入る(1.3 設計書 3.2)。run の規則に縛られずに人と会話し、直す場である。
+  // 出入りはこのコマンドと adjust-end に限る
+  if (cmd === "adjust-start") {
+    const latest = load()
+    const st = latest.state
+    if (TERMINAL.has(st.status)) fail(`すでに終端状態です: ${st.status}`)
+    if (st.branch === null)
+      fail("branch が null の run(init --intent-only)では adjust に入れません")
+    const waits = st.waits ?? []
+    if (waits.length > 0)
+      fail(
+        `待ちが残っています: ${waits.map((w) => w.id).join(", ")}。完了を待つか、委譲を止めて待ちを片付けてから呼んでください`
+      )
+    beginAdjust(root, st)
+    writeState(latest.statePath, st)
+    return ok({ statePath: latest.statePath, state: st })
+  }
+
+  // adjust を終える(1.3 設計書 3.2)。--to continue は割り込みの前の状態か finalize へ、フェーズ名は
+  // そのフェーズから戻す。戻す処理は reopen と同じ rewindRun で、adjust-end の中でだけ呼ぶ
+  if (cmd === "adjust-end") {
+    const to = flags.to
+    if (!to) fail("--to が必要です(戻り先のフェーズか continue)")
+    const latest = load()
+    const st = latest.state
+    const adjust = st.adjust
+    if (!adjust) fail(`adjust の間ではありません(status: ${st.status})`)
+    const a = adjust as AdjustState
+    if (to === "continue") {
+      const problem = adjustContinueProblem(root, st, a)
+      if (problem)
+        fail(
+          `${problem}。戻り先のフェーズを --to に渡してください(設計書 3.4 の表を当てて人に確かめる)`
+        )
+      if (a.from === "adjust") {
+        st.phases.adjust.status = "passed"
+        st.status = "active"
+        st.phase = "finalize"
+      } else st.status = a.fromRunStatus
+    } else {
+      if (to === "adjust")
+        fail(
+          "adjust-end は --to adjust を受けません。adjust を続けるなら adjust-end を呼ばずに会話を続けてください"
+        )
+      rewindRun(root, latest, to, bools.has("human-approved"), {
+        allowOffBranch: false,
+        ignorePaths: [],
+        allowStops: false,
+        adjustStartHead: a.startHead
+      })
+    }
+    delete st.adjust
+    delete st.adjustBaseHead
     writeState(latest.statePath, st)
     return ok({ statePath: latest.statePath, state: st })
   }
@@ -2462,6 +2730,11 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         `待ちが残っています: ${waits.map((w) => w.id).join(", ")}。委譲を止めるか完了を待って片付けてください。止められず待てないときだけ、人に確かめてから --abandon-waits を付けます`
       )
     if (bools.has("abandon-waits")) delete latest.state.waits
+    // adjust の起点は残し、reopen が adjust へ戻すときに引き継ぐ
+    if (latest.state.adjust) {
+      latest.state.adjustBaseHead = latest.state.adjust.startHead
+      delete latest.state.adjust
+    }
     latest.state.status = "stopped"
     latest.state.stopReason = flags.reason ?? null
     writeState(latest.statePath, latest.state)
@@ -2471,6 +2744,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   if (cmd === "start-phase") {
     const phase = pos[1]
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
+    if (phase === "adjust")
+      fail(
+        `adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`
+      )
     const latest = load()
     const st = latest.state
     if (st.status !== "active")
@@ -2516,6 +2793,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   if (cmd === "skip-phase") {
     const phase = pos[1]
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
+    if (phase === "adjust")
+      fail(
+        `adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`
+      )
     if (!SKIPPABLE.has(phase))
       fail(
         `${phase} はスキップできません(skip-phase は discuss・design・fix-loop のみ対応)`
@@ -2696,6 +2977,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   if (cmd === "complete-phase") {
     const phase = pos[1]
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
+    if (phase === "adjust")
+      fail(
+        `adjust は complete-phase で完了できません。codiel-state adjust-end --slug ${flags.slug ?? "<slug>"} --to continue で終えてください`
+      )
     if (GATED.has(phase))
       fail(`${phase} はゲート対象フェーズです(pass-gate を使用)`)
     const latest = load()
