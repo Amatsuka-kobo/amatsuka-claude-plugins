@@ -110,7 +110,7 @@ adjust の終わり(`adjust-end`)と、止まった run の再開(`reopen`)は�
 - 今のブランチが `state.branch` と同じでなければ失敗する。次の2つは除く。
   - `state.branch` が null の run(intent だけの run)。この検査の後で `branch` を書き換える(2.5)。
   - intent が passed でない run を `--to intent` で戻すとき(`commit-failed` で止まった run など)。ブランチを作る前やコミットの前に止まっているので、ブランチの作成と intent のコミットは `capturing-intent` がやり直す。このときは、コミットしていない変更の検査も run の intent 文書を除いて行う。
-- 戻すフェーズの、Raguel の索引にある裁定の無い ASK を、最新の評価かを問わずすべて数える。1件でもあれば、`--human-approved` を求め、承認した ASK を `approvedStops` に足して後の戻しで数えない。最新の評価だけを見ると、ASK の後に別の評価を足して外せる。state の `askKind` だけを見ると、評価が ASK を返してから `mark-ask` を呼ぶまでの間の ASK を見落とし、adjust を経て人の答えなしに越えられるためである。
+- 戻すフェーズの裁定の無い ASK を、Raguel の索引から最新の評価かを問わずすべて数える。1件でもあれば `--human-approved` を求め、承認した ASK を `approvedStops` に足して後の戻しで数えない(J17)。state の `askKind` だけを見ると、評価が ASK を返してから `mark-ask` を呼ぶまでの間の ASK を見落とし、adjust を経て人の答えなしに越えられるためである。
 - `--to` が adjust 以外のとき、戻さないフェーズのうち evaluationId を持つもの(`SKIPPED` を除く)の evaluationId が Raguel の索引に無ければ失敗させ、`--to intent` を案内する。Raguel は最後の評価から90日を過ぎた run と、新しい順で200件を超えた run の記録を消す(`raguel-mcp/src/casefile/store.ts:493-541`、`config/defaults.ts:15`)。消えた評価と照らす連続性の検査(`evaluatedFiles`、`:959-966`)が失敗するためである。adjust へ戻すときは、この後に連続性の検査が無いので確かめない。
 - 戻さないゲート付きのフェーズの `passedHead` が今の HEAD の祖先でなければ失敗する。adjust の間は書き込みの制御が外れるので、reset・amend・rebase でゲートを通したコミットを消せるためである。
 
@@ -154,13 +154,13 @@ codiel-state sub-drop --slug <親 slug> --sub <サブ slug>
 - 外したサブを読む側は、次のように扱う。
   - hook の `subForPath`(`src/hooks/lib.ts:70-71`)は外したサブを選ばない。
   - `subs` は外したサブの段階を `dropped` と返す。外したサブに依存するサブが残るときは、`sub-drop` を失敗させ、依存するサブを先に外すか依存を直すよう求める。
-  - `start-phase workflow` は、外していないサブが1件も無ければ失敗する。`pass-gate workflow` も、マージした外していないサブが1件も無ければ失敗する。workflow の途中で全サブを外すと、design から implement までのゲートをどこも通らない run になるためである。
+  - `start-phase workflow` は、外していないサブが1件も無ければ失敗する。`pass-gate workflow` も、マージした外していないサブが1件も無ければ失敗する(J16)。
   - `sub-reset`・`sub-update` は外したサブを拒む。
   - 止めるときの片付けと結末の同期は、外したサブを対象にしない。
   - pr の本文(`phase-pr.md:10`)は、外したサブの slug・サブ PR・`Closes #<N>` を載せない。
   - finalize の手順3(intent の `status`)・手順4(`fix-decisions.md` の集約)・手順8(ブランチの削除)は、外したサブを対象にしない。外したサブの intent 文書は親ブランチに残し、`status` を `done` にしない。取り下げを表す値は #366 で `references/intent-format.md` に決める。
 - `archive/*.json`(`dropped.json` を含む)は STOP を数える出どころなので、`.codiel/runs/**/archive/*.json` を guard-write の書き込みの保護に足す(今は `state.json` だけ、`src/hooks/guard-write.ts:305`)。adjust の間に書き換えて STOP を外させないためである。
-- `archive/*.json` は guard-bash でも、シェル経由の書き込みと削除を state.json と同じく拒む。
+- `archive/*.json` は guard-bash でも、シェル経由の書き込みと削除を state.json と同じく拒む(J18)。
 - 外した slug で `sub-add` し直すことは拒む。外したサブの intent のパスは、別の slug で登録し直してよい(`sub-add` の intent の重複の検査で外したサブを数えない)。`sub-add` のサブの番号 `k` は、今の `subs.length + 1`(`:1571`)をやめ、使った `k` の最大に 1 を足す。
 - `sub-drop` を受け付けるのは、親が adjust の間か、親の workflow が pending か in_progress のときだけとする。マージ済みのサブは外せない。
 - `pass-gate workflow` は、印の無い全サブのマージを求める(`:2166-2171`)ので、サブ intent の分け方を変えたときは、不要になったサブを `sub-drop` で外してから workflow を進め直す。
@@ -478,6 +478,9 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 | J13 | rewind を CLI に出さず、`adjust-end` と `reopen` の中でだけ行う。Raguel の ASK を待つフェーズを戻すときは `--human-approved` を求める | active の run で直接呼んだり adjust を経たりすると、ASK を待つフェーズの記録を人の裁定なしに消せる |
 | J14 | adjust の間は push と PR の作成を拒む | adjust で入れたコミットを、`adjust-end` の検査の前に PR へ出させない |
 | J15 | 未マージのサブを外す `sub-drop` を足す | 進みの表を作り直す新しい try が無くなり、サブ intent の分け方を変えると workflow のゲートを通れなくなる |
+| J16 | `pass-gate workflow` は、マージした外していないサブを1件以上求める | workflow の途中で全サブを外すと、design から implement までのゲートをどこも通らない run になる(#365 のレビュー) |
+| J17 | 戻すときは裁定の無い ASK を最新の評価に限らず数え、承認した ASK を `approvedStops` に残す | 最新の評価だけを見ると、ASK の後に別の評価を足して外せる。承認を残さないと、戻すたびに同じ承認を求める(#365 のレビュー) |
+| J18 | guard-bash も `archive/*.json` を守る | guard-write だけでは、シェルのリダイレクトや `rm` で STOP の出どころを消せる(#365 のレビュー) |
 
 ## 7. 採らなかった案
 
