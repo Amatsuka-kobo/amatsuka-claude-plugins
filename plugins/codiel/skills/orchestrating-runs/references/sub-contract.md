@@ -194,7 +194,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - test-spec の仕様のディレクトリの `spec.md`・`cases.md` を書いた後、test-spec のゲートの前に、レビューを1回だけ行う。レビューの単位は作らない。
   - `<報告>/test-spec-review.md` が無ければ、`test-spec-review` で返す。Workflow が、別の担当(test-spec のレビュアー)にレビューさせる。
   - 依頼文に「test-spec のレビューの指摘」があれば、全件を `<報告>/test-spec-review.md` に書き、各指摘に採否と理由を付ける。指摘が0件なら「所見なし」と書く。受け入れ基準を満たすために要るケースを削る指摘は採らない。
-  - 採った指摘をすべて `spec.md`・`cases.md` に反映する。
+  - 採った指摘をすべて `spec.md`・`cases.md` に反映する。削ったケースは、`spec.md` の `## 変更履歴` に ID と削除理由を記録してから `cases.md` から除く。
   - 最後に、`<報告>/test-spec-review.md` の末尾へ `修正: 済み` の行を足す。指摘が0件のときと、採る指摘が0件のときも足す。
   - 続けるときに `<報告>/test-spec-review.md` があれば、採否の無い指摘に採否を付け、`修正: 済み` の行が無ければ、`spec.md`・`cases.md` の現状で直し終えた指摘を確かめて残りを直す。
 - test-code と test-loop の単位は登録の順に、実装のステップは `waves` の `groups` の順に、グループの中は登録の順に、1つずつ進める。`final` のステップは最後に進める。状態は `running` → `reviewing` → `merged` の順に進める。
@@ -244,7 +244,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 - `<plugin-root>/skills/writing-test-specs/SKILL.md` を読む。
 - 観点は、ケースが受け入れ基準か設計の振る舞いに結び付き本当に必要か、ケースが多すぎないか、他のケースと役割が重なっていないか(同じ仕様のディレクトリの中と、仕様のディレクトリの間の両方)の3つである。
-- 対象は、`cd "<wt>" && git status --short -- <testsDir>` に挙がる、未コミットの `spec.md`・`cases.md` とする。入力は、サブ intent の文書と、`<wt>/<runsDir>/<親>/<サブ>/design.md` である。`scale` が `light` のサブには `design.md` が無い。
+- 対象は、`cd "<wt>" && git status --short -- <testsDir>` に挙がる、未コミットの `spec.md`・`cases.md` とする。ディレクトリ単位で挙がった仕様のディレクトリは、中の `spec.md`・`cases.md` を読む。入力は、サブ intent の文書と、`<wt>/<runsDir>/<親>/<サブ>/design.md` である。`scale` が `light` のサブには `design.md` が無い。
 - `<wt>` を読むだけにする。ファイルを書かず、git と gh で状態を変えない。`codiel-state` は `get` と `config` だけを呼ぶ。
 - 指摘は1件ずつ `findings` に入れる。`title` には一行要約を、`body` には観点・対象(`<パス>`のケース ID)・内容・提案を入れる。
 - 指摘を返すときは `result` を `done` にする。指摘が無ければ `findings` を空の配列にする。
