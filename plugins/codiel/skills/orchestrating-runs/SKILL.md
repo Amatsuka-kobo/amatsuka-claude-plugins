@@ -24,7 +24,7 @@ worktree を操作するときは単独の `cd` を残さず、`git -C <パス>`
 - [ ] 2. `codiel-state get --active` で他の active run を確かめ、`capturing-intent` で run を開始または再開する(§1)
 - [ ] 3. 現在のフェーズからフェーズ進行表(§2)の順に進める(`start-phase` → 手順ファイル・参照スキルを読む → 単位の作業(§3・§4) → 成果物の確認 → `raguel-gating` でゲート → `pass-gate` または `complete-phase`)
 - [ ] 4. `ASK`・`STOP` が返ったフェーズは `raguel-gating` に従う(ASK は Jev が、STOP は人が裁定する)
-- [ ] 5. triage まで `passed` になったら `adjust-start` で adjust に入り、人が終わりを告げて `adjust-end --to continue` で終えたら、`references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
+- [ ] 5. triage を終えると `filing-followup-issues` が `adjust-start` で adjust に入る。`references/adjust.md` に従って人と会話し、人が終わりを告げて `adjust-end --to continue` で終えたら、`references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
 
 ## 0. 前提確認と実行モードの決定
 
@@ -113,7 +113,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
 ## 2. フェーズ進行表
 
-`STAGES` は次の14ステージである。`<n>` は test-loop の回、`<m>` はレビューの回(review が1、fix-loop の再レビューごとに +1)を表す。コミットは §2.1 に従う。
+`STAGES` は次の15ステージである。`<n>` は test-loop の回、`<m>` はレビューの回(review が1、fix-loop の再レビューごとに +1)を表す。コミットは §2.1 に従う。
 
 ```ts
 [["intent"], ["discuss"], ["workflow"], ["design"], ["test-spec", "dev-plan"], ["test-code"], ["implement"],
@@ -136,7 +136,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [review] | 観点ごとの読み取り単位: `reviewing-diffs`・`references/phase-review.md`・`references/review-common.md`。契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `complete-phase` |
 | [fix-loop] | 本体・修正単位・回帰・再レビュー単位: `fixing-review-findings`・`running-regression-tests`・`reviewing-diffs`・`references/phase-fix-loop.md`。再レビューの契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `pass-gate`(`evaluate_code`) |
 | [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見を提示し Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
-| [adjust] | 本体: 人との会話(手順は adjust の割り込みの規則に従う) | `adjust-start` で入り、`adjust-end`(`--to continue` か戻り先のフェーズ)で出る(`start-phase`・`complete-phase`・`skip-phase` は使えない。ゲートなし) |
+| [adjust] | 本体: 人との会話(`references/adjust.md`)。triage の後のほか、どのフェーズの途中でも、ユーザーの発言で割り込める(§2.4) | `adjust-start` で入り、`adjust-end`(`--to continue` か戻り先のフェーズ)で出る(`start-phase`・`complete-phase`・`skip-phase` は使えない。ゲートなし) |
 | [finalize] | 本体: `references/phase-finalize.md` | `node <plugin-root>/scripts/codiel-state.mjs finalize --slug <slug>`(`complete-phase` ではない) |
 
 - 単位を並列に進めるかは運用方針に任せ、並列にする場合は `references/delegation-env.md` の「並列に進める場合」の条件を守る。
@@ -150,7 +150,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
 ### 手順ファイルと読む時点
 
-intent・discuss・design・triage・adjust は手順ファイルを持たず、フェーズ進行表の参照スキルに従う。それ以外は下表の時点で Read して従う。
+intent・discuss・design・triage は手順ファイルを持たず、フェーズ進行表の参照スキルに従う。それ以外は下表の時点で Read して従う。
 
 | 手順ファイル | 読む時点 |
 | --- | --- |
@@ -163,6 +163,7 @@ intent・discuss・design・triage・adjust は手順ファイルを持たず、
 | `references/phase-pr.md` | `start-phase pr` の直後 |
 | `references/phase-review.md` | `start-phase review` の直後 |
 | `references/phase-fix-loop.md` | `start-phase fix-loop` の直後 |
+| `references/adjust.md` | `adjust-start` を呼ぶ前(triage の後と、割り込みの合図を受けたとき)、`reopen` が adjust へ戻した直後、state に `adjust` がある run を続けるとき |
 | `references/phase-finalize.md` | adjust を終えて finalize の作業を始める前 |
 | `references/delegation-env.md` | test-code・implement・test-loop・fix-loop に入ったとき |
 | `references/review-common.md` | review に入ったとき、fix-loop で再レビューの単位を始める前 |
@@ -174,14 +175,15 @@ intent・discuss・design・triage・adjust は手順ファイルを持たず、
 
 手順ファイルは次の4時点で読む。
 
-1. フェーズ開始時: `start-phase` の直後(adjust は `adjust-start` の直後、finalize は adjust 完了後)。
+1. フェーズ開始時: `start-phase` の直後(adjust は `adjust-start` の前、finalize は adjust 完了後)。
 2. 共有手順を使う直前: 上表の条件に入ったとき。
-3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、adjust が `passed` で finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順を読む。
+3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed` で finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順を読む。
 4. compaction 後(会話の先頭が要約で始まるとき): 次の順で読み直す。
    1. このスキルの本文を Read し直す。
    2. 要約から slug を取って `codiel-state get --slug <slug>` を呼ぶ。slug が無ければ `codiel-state get --active` のうち `status` が `active` または `awaiting_human` の run を使う(0件か2件以上なら人に確認する)。
    3. 時点3と同じ範囲の手順ファイルを読む。
-   4. 他のスキルは、そのスキルを使う手順に入ったときに読む。
+   4. state に `adjust` があるときは、`resume` を呼ばず、`adjust.md` の「途中で切れたとき」に従う。
+   5. 他のスキルは、そのスキルを使う手順に入ったときに読む。
 
 state の `waits` が空であるフェーズの境目では、新しいセッションへ移って `/codiel:run`(`references/resume.md`)で再開してよい。
 
@@ -209,9 +211,12 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>
   ```
   `mark-ask` が受け付けるのは `in_progress` または `awaiting_human` のフェーズと、`pending` の finalize である。次のフェーズが `pending` の合間で確認するときは、先に次のフェーズを `start-phase` してから `mark-ask` する。
-- run の途中でユーザーが言葉を足したら、どのフェーズでも承認を取らず即座に intent の原文(`## ASIS` / `## TOBE`)末尾へ日付・話者・出所の行つきで追記し、既存の原文は書き換えない。追記が intent-sync より後のときは、`mark-ask --kind confirm` の後にこの run に含めるかを確認して `resume` する。
-  - 含める: `references/stop-cleanup.md` を経て `node <plugin-root>/scripts/codiel-state.mjs stop --slug <slug> --reason intent-extended` で止め、intent の `status` は書き換えずに、`--to intent` へ戻す。`mode` が `workflow` の run は、`capturing-intent` の `references/workflow-intents.md` の「入口の判定」に従って再開する。`stopReason` が `intent-extended` なので、戻り先は `intent` に決まり、足した要望をその「再開」の手順6が取り込み直す。それ以外は、`references/resume.md` の「止まった run の再開」に従う。
-  - 含めない: run を続け、追記の直後に `<plugin-root>/references/intent-format.md` の持ち越しの注記を足す(finalize で「持ち越し」に載せる)。
+- run の途中でユーザーから受けた発言は、次のとおり分ける。
+  - 待っている問い(AskUserQuestion)への答えは、問いを出した手順に従って扱う。
+  - 進み具合の質問と「続けて」のような指示には、`adjust-start` を呼ばずに答える。
+  - 待っている問いへの答えでなく、run の成果物か進め方を変える要望は、adjust への割り込みの合図である。`references/adjust.md` を読み、「入り方」に従って adjust に入る。
+  - 答えと合図のどちらか決められないときは、AskUserQuestion で「待っている問いへの答えとして扱う」「adjust で扱う」を聞く。Auto Ask が有効でも、人に聞く。
+- 割り込みで足された要望は、承認を取らずに intent の原文(`## ASIS` / `## TOBE`)末尾へ日付・話者・出所の行つきで追記し、既存の原文は書き換えない。追記の置き場は `references/adjust.md` の「原文の追記」に従う。run に含めるかは、`adjust.md` の「終え方」で戻り先を決めるときに確かめる。含めるなら戻り先は `intent`、含めないなら持ち越しの注記を足して `continue` で戻る。
 - `codiel-state stop` を呼ぶすべての場面では、先に `references/stop-cleanup.md` を読んで待ち・E2E レポート・worktree の後片付けと完了報告の一覧を行う。
 
 ## 3. 作業の単位と契約
