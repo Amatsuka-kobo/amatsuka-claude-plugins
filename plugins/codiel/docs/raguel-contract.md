@@ -158,6 +158,16 @@ Raguel はこの判定を `classifyPath(repoRel, config, testsDir)` で使い、
 - evaluate_plan・evaluate_design の `files` は読んだファイルで、`sha256` は読んだバイト列の sha256 である。pass-gate の検査 9 が、この値と現在のファイルを比べる。
 - evaluate_decision は `files` を空にし、`contentSha256` に本文の sha256 を持つ。
 
+### run の state の `rewoundEvaluations`
+
+Raguel が codiel の run の state を読む唯一の場所である。codiel-state がフェーズを戻すとき(`reopen` と `adjust-end` の rewind)に、戻すフェーズの evaluationId を、run の state(`<プロジェクトルート>/.codiel/runs/<slug>/state.json`)の `rewoundEvaluations`(文字列の配列)へ足す。足すのは、評価の索引にある、この run ID の行のうち戻すフェーズのものである。索引とケースファイルの記録は消さない。
+
+Raguel は、`common/resubmission-loop` が比べる相手(同じ run・フェーズの過去の attempt)から、`rewoundEvaluations` に挙がった評価を外す(`R/casefile/store.ts` の `readPriorAttempts` の除外)。戻した後のフェーズは、戻した時点の HEAD を起点にする新しい評価なので、戻す前に承認した評価と似た提出でも、再提出として ASK にしないためである(1.3 設計書の 8章 S5)。
+
+- Raguel が読むのは、この 1 つのキーだけである(`R/codiel/runState.ts`)。run ID が slug の形(`[a-z0-9]+(-[a-z0-9]+)*`)でないとき、state が無いとき、読めないとき、キーが無いときは、空として扱い、評価は止めない。サブの run ID(`<slug>.s<k>`)は slug の形でないので、サブの評価は対象にならない。
+- state は codiel-state だけが書き、hook が書き込みを止めるので、評価を頼む側の申告には当たらない。
+- この読み書きは 2 者比較のテストを持たず、`R/codiel/__test__/runState.test.ts`(読み)と `C/__test__/codiel-state.reopen.test.ts`(書き)が別々に確かめる。キーの名前か値の形を変えたら、両方を同じコミットで追随させる。
+
 ## 4. 裁定の組み合わせ
 
 `record_outcome` の `ruling` は、フェーズのゲートでの人の裁定を表す。無いときは run 全体の結末(PR のマージ・却下・incident)を表す。受け付ける組み合わせは次のとおりで、ほかは `recorded: false` と理由で返す。
