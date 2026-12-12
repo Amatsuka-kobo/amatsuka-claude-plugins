@@ -11,16 +11,15 @@ Raguel は codiel のゲート付きフェーズを定数として持つ(`R/codi
 | フェーズ | ステージ番号 | kind | ツール |
 | --- | --- | --- | --- |
 | intent | 0 | decision | evaluate_decision |
-| carry-over | 1 | code | evaluate_code |
-| workflow | 3 | code | evaluate_code |
-| design | 4 | design | evaluate_design |
-| test-spec | 5 | plan | evaluate_plan |
-| dev-plan | 5 | plan | evaluate_plan |
-| test-code | 6 | code | evaluate_code |
-| implement | 7 | code | evaluate_code |
-| test-loop | 8 | code | evaluate_code |
-| intent-sync | 9 | design | evaluate_design |
-| fix-loop | 12 | code | evaluate_code |
+| workflow | 2 | code | evaluate_code |
+| design | 3 | design | evaluate_design |
+| test-spec | 4 | plan | evaluate_plan |
+| dev-plan | 4 | plan | evaluate_plan |
+| test-code | 5 | code | evaluate_code |
+| implement | 6 | code | evaluate_code |
+| test-loop | 7 | code | evaluate_code |
+| intent-sync | 8 | design | evaluate_design |
+| fix-loop | 11 | code | evaluate_code |
 
 - ステージ番号は `STAGES` の添字で、ゲートの無いステージ(discuss・pr・review・triage・finalize)も数える。
 - workflow は、親 intent をサブ intent に分けて進める run(state の `mode` が `workflow`)だけが評価する。標準の run では `init` が `SKIPPED` で通し、Raguel は評価を受けない。
@@ -188,23 +187,23 @@ Raguel はこの判定を `classifyPath(repoRel, config, testsDir)` で使い、
 5. 行の `casePath` の `verdict.json` が読め、`evaluationId`・`runId`・`phase`・`verdict` が索引の行と等しい。
 6. `--human-approved` が無ければ、verdict が PROCEED である。
 7. `--human-approved` があれば、裁定の記録に同じ evaluationId の行があり、verdict が ASK なら `ruling` が `as-is` か `false-positive`、STOP なら `false-positive` である。
-8. code 系フェーズ(carry-over・workflow・test-code・implement・test-loop・fix-loop)では、`verdict.json` の `subject.head` が現在の `git rev-parse HEAD` と等しく、`subject.base` がフェーズの `startHead` と等しい。`startHead` は `start-phase` が 6 フェーズで記録する。carry-over では `git merge-base <baseBranch> HEAD`、ほかの 5 フェーズでは開始時の HEAD である。さらに `subject.paths` が無いことを要り、`paths` で範囲を絞った評価では通さない。空の配列も絞った評価として扱う。
+8. code 系フェーズ(workflow・test-code・implement・test-loop・fix-loop)では、`verdict.json` の `subject.head` が現在の `git rev-parse HEAD` と等しく、`subject.base` がフェーズの `startHead` と等しい。`startHead` は `start-phase` が 5 フェーズで記録する開始時の HEAD である。さらに `subject.paths` が無いことを要り、`paths` で範囲を絞った評価では通さない。空の配列も絞った評価として扱う。
 9. 文書のフェーズ(design・test-spec・dev-plan・intent-sync)では、`subject.files` の各ファイルの現在の sha256 が記録と等しい。加えて、フェーズごとに期待するファイルが `subject.files` に含まれる。design は run の文書の置き場の `design.md`、dev-plan は `dev-plan.md`、test-spec は `testsDir` 配下の `spec.md` か `cases.md` が 1 件以上である。intent-sync は書き換えるファイルが run ごとに違うので、期待するファイルを照合しない。
 10. state に `raguelContract: 2` が無い run(この作り直しより前に作った run)では、検査の代わりに次の文言で失敗する。
 
 ```
-codiel: この run は Raguel の記録の形式が古い(raguelContract なし)ため、この版ではゲートを通せない。`codiel-state stop --slug <slug> --reason migrate` で止めてから、`/codiel:run <intent パス>` で同じ intent の新しい try を始める。
+codiel: この run は Raguel の記録の形式が古い(raguelContract なし)ため、このバージョンではゲートを通せない。`codiel-state stop --slug <slug> --reason migrate` で止めてから、新しい slug の intent で始める。
 ```
 
-`<slug>` と `<intent パス>` は state の値に置き換えて出す。
+`<slug>` は state の値に置き換えて出す。
 
-STOP を記録したフェーズの `--human-approved` の無い pass-gate は、検査の前に codiel 側で拒否する。carry-over だけは、STOP の評価と別の evaluationId の PROCEED で、検査 3〜5 を通るもの(直してから評価し直した、そのフェーズの最新の評価)を受け付け、STOP の evaluationId を state の `note` に残す。Raguel の側の検査は変わらない。
+STOP を記録したフェーズの `--human-approved` の無い pass-gate は、検査の前に codiel 側で拒否する。ただし、`reopen --human-approved` で人がやり直しを承認した STOP(state の `approvedStops`、サブは進みの表の `approvedStops`)は数えない。同じ run ID でフェーズをやり直しても、前の STOP でゲートが止まらないようにするためである。Raguel の側の検査は変わらない。
 
 検査 8 の `subject.base` の照合と `paths` の拒否は、範囲を絞ってフェーズの差分の一部だけを評価させる抜け道を塞ぐ。検査 9 の sha256 の照合は、ゲートの後で文書を書き換える抜け道を塞ぎ、期待するファイルの照合は、無関係なファイルを評価させて通す抜け道を塞ぐ。
 
-`mode` が `workflow` の run は、サブ intent ごとに state を持つ(`.codiel/runs/<slug>/try-<n>/subs/<サブ slug>/state.json`)。`--sub <サブ slug>` を付けた pass-gate は、サブの state に対して同じ検査を行い、基準だけを次のように替える。
+`mode` が `workflow` の run は、サブ intent ごとに state を持つ(`.codiel/runs/<slug>/subs/<サブ slug>/state.json`)。`--sub <サブ slug>` を付けた pass-gate は、サブの state に対して同じ検査を行い、基準だけを次のように替える。
 
-- 評価の記録は、サブの state の `raguelRunId`(`<slug>-try-<n>-s<k>`)で引く。親の run ID の記録では通らない。
+- 評価の記録は、サブの state の `raguelRunId`(`<slug>.s<k>`、作り直した後は `.r<m>` が付く)で引く。親の run ID の記録では通らない。
 - 検査 8 の HEAD と、検査 9 の sha256 は、サブの worktree(`.codiel/worktrees/<slug>/<サブ slug>`)で照らす。
 - 検査 9 が期待する文書の置き場は、`<runsDir>/<runId>/<サブ slug>/<フェーズ>.md` である。
 - `start-phase` の連続性も、サブの worktree の HEAD で照らす。
@@ -219,12 +218,14 @@ pass-gate は、通したときの HEAD を `phases.<phase>.passedHead` に記�
 
 `init` がモードに合わないために `SKIPPED` で通したフェーズ(標準の run の workflow、`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は、直前のフェーズに数えず、その前のゲート付きフェーズと照らす。
 
-workflow の `start-phase` は、`passedHead` を持つ最も近いゲート付きフェーズ(try-1 は intent、try-2 以降は carry-over)と照らす。そのフェーズの種類によらず、`passedHead` が今の HEAD の祖先であることと、その後の変更が `<runsDir>/<runId>/agenda.md`・`discussion.md`・intent 文書だけであることを要る。
+workflow の `start-phase` は、`passedHead` を持つ最も近いゲート付きフェーズ(intent)と照らす。そのフェーズの種類によらず、`passedHead` が今の HEAD の祖先であることと、その後の変更が `<runsDir>/<runId>/agenda.md`・`discussion.md`・intent 文書だけであることを要る。
 
-`skip-phase` で通したフェーズは `passedHead` を持たないので、照合しない。carry-over の `start-phase` も照合しない。起点がベースブランチとの分岐点なので、intent の評価の後のコミットも carry-over の評価の差分に入る。
+`skip-phase` で通したフェーズは `passedHead` を持たないので、照合しない。
+
+`sub-reset` と `reopen` の後は、写したか戻さなかったフェーズの `passedHead` の代わりに、作り直した時点か戻した時点の HEAD(state の `rebaseHead`)と照らす。workflow の `start-phase` も同じである。`rebaseHead` を消すのは、ゲート付きフェーズの `pass-gate` だけである。戻した時点でブランチに残っていたコミットは、ゲートを通らない。
 
 Raguel の側では、`head` が `null` になる場合がある。プロジェクトルートが git の管理外のとき、または最初のコミットが無いリポジトリで文書と判断を評価したときで、索引の `head` と `subject.head` が `null` になる。evaluate_code は HEAD を解決できなければ入力の誤りにするので、code 系フェーズの `subject.head` は `null` にならない。
 
 差分が空のときと、レポートと生成物しかないときも、Raguel は前フェーズの改竄の検証を行う。改竄があれば `casefile/tampered` の STOP にする。変更なしを理由に、改竄の検証を飛ばさない。
 
-関連する `codiel-state` の変更は 3 つある。`mark-ask --kind raguel` は `--evaluation-id` を必須にし、索引の行があり、`runId`・`phase` が合い、`verdict` が `--verdict`(既定 ASK)と等しいことを確かめる。`init` は、同じ slug の最新の try の索引に、judgeStatus が ok の STOP で `false-positive` の裁定を持たないものがあれば `--human-approved` を要る。また `init` は、新しい state に `raguelContract: 2` を記録する。
+関連する `codiel-state` の変更は 3 つある。`mark-ask --kind raguel` は `--evaluation-id` を必須にし、索引の行があり、`runId`・`phase` が合い、`verdict` が `--verdict`(既定 ASK)と等しいことを確かめる。`reopen` は、この run ID と各サブの run ID の索引に、judgeStatus が ok の STOP で `false-positive` の裁定を持たず、`approvedStops` に無いものがあれば `--human-approved` を要る。また `init` は、新しい state に `raguelContract: 2` を記録する。
