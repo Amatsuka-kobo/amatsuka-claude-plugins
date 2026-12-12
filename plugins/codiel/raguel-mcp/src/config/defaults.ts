@@ -18,6 +18,8 @@ export const defaultConfig: RaguelConfig = {
     timeoutMs: 20000,
     thresholds: { lower: 0.5, raise: 0.7 }
   },
+  // 仮の既定値。Jev の choice の confidence の幅は未測定(1.3 の設計書 S3)
+  autoAsk: { minConfidence: 0.8 },
   precedent: {
     seedCatalog: true,
     topN: 5

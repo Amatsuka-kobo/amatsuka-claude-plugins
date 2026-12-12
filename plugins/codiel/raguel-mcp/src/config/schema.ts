@@ -43,6 +43,10 @@ const contextJudgeSchema = z.strictObject({
   })
 })
 
+const autoAskSchema = z.strictObject({
+  minConfidence: z.number().min(0).max(1)
+})
+
 const precedentSchema = z.strictObject({
   seedCatalog: z.boolean(),
   topN: z.number().int().positive()
@@ -57,6 +61,7 @@ export const configSchema = z.strictObject({
   onError: z.literal("ASK"),
   storage: storageSchema,
   contextJudge: contextJudgeSchema,
+  autoAsk: autoAskSchema,
   precedent: precedentSchema,
   subject: subjectSchema,
   rules: z.strictObject(ruleSettingsShape)

@@ -454,6 +454,38 @@ describe("CaseStore", () => {
       fs.utimesSync(runDir, new Date(mtime), new Date(mtime))
     }
 
+    it("確認の記録(confirmations.jsonl)も、消した run の行を run ID で一緒に消す", () => {
+      const now = Date.now()
+      evaluateAt("run-stale", now - 91 * DAY, now)
+      evaluateAt("run-fresh", now - 1 * DAY, now)
+      const record = (runId: string, at: number) => ({
+        schemaVersion: 1 as const,
+        confirmationId: `c-${runId}`,
+        runId,
+        kind: "triage" as const,
+        question: null,
+        answer: null,
+        chosen: null,
+        threshold: 0.8,
+        humanReason: "no-key" as const,
+        at: new Date(at).toISOString()
+      })
+      store.appendConfirmation(record("run-stale", now - 91 * DAY))
+      store.appendConfirmation(record("run-fresh", now - DAY))
+      // 評価の無い run の確認は、確認の時刻で新しさを決める
+      store.appendConfirmation(record("run-noeval", now - 92 * DAY))
+      store.appendConfirmation(record("run-noeval-new", now - DAY))
+
+      expect(store.sweepRetention(now).sort()).toEqual([
+        "run-noeval",
+        "run-stale"
+      ])
+      expect(store.readConfirmations().map((r) => r.runId)).toEqual([
+        "run-fresh",
+        "run-noeval-new"
+      ])
+    })
+
     it("maxRuns は最後の評価の at で数え、ディレクトリの mtime を見ない", () => {
       store = new CaseStore(
         configFor(tmpDir, "demo", { maxRuns: 2, maxDays: 9999 }),

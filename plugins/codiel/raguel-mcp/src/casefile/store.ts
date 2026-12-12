@@ -5,6 +5,7 @@
  *   <casesDir>/cases/<projectId>/
  *     evaluations.jsonl   評価の索引
  *     outcomes.jsonl      裁定の記録
+ *     confirmations.jsonl Jev に裁定させた確認の記録(封印の外の追記型)
  *     <runId>/<phase>/attempt-NN/   EVIDENCE_FILES と verdict.json
  */
 
@@ -14,6 +15,7 @@ import { findPhase } from "../codiel/phases.js"
 import { parseAskFindingRecords } from "../core/fingerprint.js"
 import { log } from "../core/log.js"
 import type {
+  ConfirmationRecord,
   EvaluationIndexEntry,
   Finding,
   GatedPhase,
@@ -38,6 +40,7 @@ const RULES_FILE = "01-rules.json"
 const SUBMISSION_DIGEST_FILE = "submission-digest.json"
 const EVALUATIONS_FILE = "evaluations.jsonl"
 const OUTCOMES_FILE = "outcomes.jsonl"
+const CONFIRMATIONS_FILE = "confirmations.jsonl"
 
 /** 既知の証拠ファイル(verdict.json を除く)。チェーンと照合はこの名前に限る(所見 G6) */
 export const EVIDENCE_FILES = [
@@ -453,6 +456,23 @@ export class CaseStore {
     this.appendLine(OUTCOMES_FILE, record)
   }
 
+  /**
+   * confirmations.jsonl に 1 行を追記する。ケースファイルの封印の外の追記型の記録で、
+   * outcomes.jsonl と同じ置き場にあるので sweepRetention が run ID で一緒に消す
+   */
+  appendConfirmation(record: ConfirmationRecord): void {
+    this.appendLine(CONFIRMATIONS_FILE, record)
+  }
+
+  /** 確認の記録を、書かれた順に返す。evaluationId を渡すとその評価の行だけ */
+  readConfirmations(evaluationId?: string): ConfirmationRecord[] {
+    return readJsonl<ConfirmationRecord>(
+      path.join(this.projectDir, CONFIRMATIONS_FILE)
+    ).filter(
+      (r) => evaluationId === undefined || r.evaluationId === evaluationId
+    )
+  }
+
   private appendLine(name: string, value: unknown): void {
     fs.mkdirSync(this.projectDir, { recursive: true })
     fs.appendFileSync(
@@ -496,12 +516,21 @@ export class CaseStore {
     const outFile = path.join(this.projectDir, OUTCOMES_FILE)
     const evaluations = readJsonl<EvaluationIndexEntry>(evalFile)
     const outcomes = readJsonl<OutcomeRecord>(outFile)
+    const confFile = path.join(this.projectDir, CONFIRMATIONS_FILE)
+    const confirmations = readJsonl<ConfirmationRecord>(confFile)
 
     const lastAt = new Map<string, number>()
     for (const e of evaluations) {
       const t = Date.parse(e.at)
       if (!Number.isNaN(t) && t > (lastAt.get(e.runId) ?? -Infinity)) {
         lastAt.set(e.runId, t)
+      }
+    }
+    // 評価の無い確認(run の外のファイルなど)だけの run も、確認の時刻で新しさを決める
+    for (const c of confirmations) {
+      const t = Date.parse(c.at)
+      if (!Number.isNaN(t) && t > (lastAt.get(c.runId) ?? -Infinity)) {
+        lastAt.set(c.runId, t)
       }
     }
     for (const entry of fs.readdirSync(this.projectDir, {
@@ -530,6 +559,7 @@ export class CaseStore {
         .join("")
     if (fs.existsSync(evalFile)) writeFileAtomic(evalFile, keep(evaluations))
     if (fs.existsSync(outFile)) writeFileAtomic(outFile, keep(outcomes))
+    if (fs.existsSync(confFile)) writeFileAtomic(confFile, keep(confirmations))
     for (const runId of removed) {
       if (!isRunDirName(runId, this.projectDir)) continue
       fs.rmSync(path.join(this.projectDir, runId), {

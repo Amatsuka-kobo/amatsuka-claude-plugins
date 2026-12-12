@@ -81,6 +81,26 @@ function touchLater(path: string, offsetMs: number): void {
   utimesSync(path, later, later)
 }
 
+describe("loadConfig - autoAsk のしきい値", () => {
+  it("既定は defaults の値で、raguel.autoAsk.minConfidence で変えられる", () => {
+    useProjectConfig({ raguel: {} })
+    expect(loadConfig().config.autoAsk).toEqual(defaultConfig.autoAsk)
+    useProjectConfig({ raguel: { autoAsk: { minConfidence: 0.6 } } })
+    expect(loadConfig().config.autoAsk.minConfidence).toBe(0.6)
+  })
+
+  it("範囲外の値と未知のキーは読み込みエラーになる", () => {
+    for (const autoAsk of [
+      { minConfidence: 1.1 },
+      { minConfidence: -0.1 },
+      { minConfidence: 0.5, other: 1 }
+    ]) {
+      useProjectConfig({ raguel: { autoAsk } })
+      expect(() => loadConfig()).toThrow(/autoAsk/)
+    }
+  })
+})
+
 describe("loadConfig - 読む順と configSource(R23)", () => {
   it("RAGUEL_CONFIG が指すパスを JSON として読み、source は env:<パス> になる", () => {
     const path = useConfig({ contextJudge: { model: "sonnet" } })
