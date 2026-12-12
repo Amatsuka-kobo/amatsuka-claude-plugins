@@ -1,0 +1,251 @@
+// guard-bash の抜け道を塞いだことを確かめる(#435)。
+// 対象は RAGUEL_CONFIG、gh api と curl、push の書き方、止めた run の記録、プロジェクトの外の cwd、読めない state である
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { expect, test } from "vitest"
+import { hook, MARKER } from "./helpers/guard-bash-fixtures.js"
+import {
+  cli,
+  git,
+  newProject,
+  raguelConfigPath,
+  SLUG,
+  setupRun,
+  setupRunAtPr,
+  setupRunAtTriage
+} from "./helpers/run-setup.js"
+
+// gh の alias を読む置き場。利用者の gh の設定を読まないよう、空の置き場を渡す
+function ghEnv(): Record<string, string> {
+  return {
+    GH_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "gh-config-"))
+  }
+}
+
+function decision(
+  root: string,
+  command: string,
+  env: Record<string, string> = {}
+): string | undefined {
+  return hook(root, command, { ...ghEnv(), ...env })?.permissionDecision
+}
+
+function stopped(): string {
+  const root = setupRun()
+  cli(root, ["stop", "--slug", SLUG, "--reason", "user"])
+  return root
+}
+
+// --- RAGUEL_CONFIG の差し替え ---
+
+const CLI = "node scripts/codiel-state.mjs adjust-end --slug demo --to continue"
+const RAGUEL_CONFIG_SWAPS = [
+  `RAGUEL_CONFIG=/tmp/empty.json ${CLI}`,
+  `export RAGUEL_CONFIG=/tmp/empty.json; ${CLI}`,
+  `env RAGUEL_CONFIG=/tmp/empty.json ${CLI}`,
+  `declare -x RAGUEL_CONFIG=/tmp/empty.json; ${CLI}`,
+  `"RAGUEL_CONFIG"=/tmp/empty.json ${CLI}`,
+  `RAGUEL_CONFIG+=x ${CLI}`,
+  `unset RAGUEL_CONFIG; ${CLI}`,
+  `env -u RAGUEL_CONFIG ${CLI}`,
+  `env --unset=RAGUEL_CONFIG ${CLI}`,
+  `env -i PATH=/usr/bin ${CLI}`,
+  `bash -c "RAGUEL_CONFIG=/tmp/empty.json ${CLI}"`
+]
+
+test("active と止めた run がある間は、RAGUEL_CONFIG を差し替えるコマンドを拒む", () => {
+  for (const root of [setupRun(), stopped()])
+    for (const command of RAGUEL_CONFIG_SWAPS) {
+      const r = hook(root, command)
+      expect(r?.permissionDecision, command).toBe("deny")
+      expect(r?.permissionDecisionReason).toContain("RAGUEL_CONFIG")
+    }
+})
+
+test("RAGUEL_CONFIG を読むだけのコマンドと、run が無いときの差し替えは通す", () => {
+  const root = setupRun()
+  for (const command of [
+    "echo $RAGUEL_CONFIG",
+    'cat "$RAGUEL_CONFIG"',
+    "grep -rn RAGUEL_CONFIG README.md",
+    "env | grep RAGUEL"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+  expect(decision(newProject(), RAGUEL_CONFIG_SWAPS[0])).toBe(undefined)
+})
+
+// --- 止めた run の Raguel の記録 ---
+
+test("止めた run がある間も、Raguel の設定と記録をシェルで書き換えられない", () => {
+  const root = stopped()
+  const env = { RAGUEL_CONFIG: raguelConfigPath(root) }
+  for (const command of [
+    "echo x >> .raguel/cases/demo/outcomes.jsonl",
+    "echo '{}' > .codiel/config.json",
+    `echo '{}' > ${raguelConfigPath(root)}`
+  ]) {
+    const r = hook(root, command, env)
+    expect(r?.permissionDecision, command).toBe("deny")
+    expect(r?.permissionDecisionReason).toContain("Raguel の設定と記録")
+  }
+})
+
+// --- gh api・curl・GitHub MCP 以外の書き方の push と PR の作成 ---
+
+const API_PR_CREATES = [
+  "gh api repos/o/r/pulls -f title=t -f head=codiel/demo -f base=main",
+  "gh api -X POST /repos/{owner}/{repo}/pulls -f title=t -f head=x -f base=main",
+  "gh api graphql -f query='mutation { createPullRequest(input: {}) { clientMutationId } }'",
+  `curl -X POST -H "Authorization: token x" https://api.github.com/repos/o/r/pulls -d '{"head":"x"}'`
+]
+const API_PUSHES = [
+  "gh api -X PATCH repos/o/r/git/refs/heads/codiel/demo -f sha=abc",
+  "gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc",
+  "gh api -X PUT repos/o/r/contents/a.txt -f message=m -f content=eA== -f branch=codiel/demo",
+  "gh api -X DELETE repos/o/r/contents/a.txt -f message=m -f sha=abc",
+  "gh api graphql -f query='mutation { createCommitOnBranch(input: {}) { clientMutationId } }'",
+  "curl -X PATCH https://api.github.com/repos/o/r/git/refs/heads/x -d '{}'",
+  "curl --request PUT https://api.github.com/repos/o/r/contents/a.txt --data @body.json"
+]
+
+test("push できないフェーズでは、gh api と curl による ref の書き込みと PR の作成を拒む", () => {
+  const root = setupRun()
+  for (const command of [...API_PR_CREATES, ...API_PUSHES])
+    expect(decision(root, command), command).toBe("deny")
+})
+
+test("pr フェーズでは gh api と curl の ref の書き込みを通し、PR の作成はラベルを付けられないので拒む", () => {
+  const root = setupRunAtPr()
+  for (const command of API_PUSHES)
+    expect(decision(root, command), command).toBe(undefined)
+  for (const command of API_PR_CREATES) {
+    const r = hook(root, command, ghEnv())
+    expect(r?.permissionDecision, command).toBe("deny")
+    expect(r?.permissionDecisionReason).toContain("--label codiel")
+  }
+})
+
+test("adjust の間と、止めた adjust の run がある間は、gh api と curl の書き込みを拒む", () => {
+  const inAdjust = setupRunAtTriage()
+  cli(inAdjust, ["complete-phase", "triage", "--slug", SLUG])
+  cli(inAdjust, ["adjust-start", "--slug", SLUG])
+  for (const command of [...API_PR_CREATES, ...API_PUSHES])
+    expect(decision(inAdjust, command), command).toBe("deny")
+  cli(inAdjust, ["stop", "--slug", SLUG, "--reason", "user"])
+  for (const command of [...API_PR_CREATES, ...API_PUSHES]) {
+    const r = hook(inAdjust, command, ghEnv())
+    expect(r?.permissionDecision, command).toBe("deny")
+    expect(r?.permissionDecisionReason).toContain("adjust の途中で止めた run")
+  }
+})
+
+test("GitHub の読み取りと、PR へのコメントは、push できないフェーズでも通す", () => {
+  const root = setupRun()
+  for (const command of [
+    "gh api repos/o/r/pulls",
+    "gh api -X GET repos/o/r/pulls -f state=open",
+    "gh api repos/o/r/git/refs/heads/main",
+    `gh api repos/o/r/issues/1/comments -f body="x ${MARKER}"`,
+    "gh api graphql -f query='query { viewer { login } }'",
+    "curl -s https://api.github.com/repos/o/r/pulls",
+    "curl -s -H 'Accept: application/json' https://api.github.com/repos/o/r/git/refs"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+// --- push の書き方の漏れ ---
+
+const LEXICAL_PUSHES = [
+  "git -c alias.p=push p origin codiel/demo",
+  "git config alias.p push && git p origin codiel/demo",
+  "p=push; git $p origin codiel/demo",
+  "git $(echo push) origin codiel/demo",
+  "git `echo push` origin codiel/demo",
+  "git-push origin codiel/demo",
+  "/usr/lib/git-core/git-push origin codiel/demo",
+  "git send-pack origin codiel/demo",
+  "git subtree push --prefix d origin codiel/demo",
+  "hub push origin codiel/demo",
+  "hub pull-request -m t",
+  "gh alias set pc 'pr create' && gh pc --title t --body x",
+  `python3 -c "import subprocess; subprocess.run(['git','push','origin','x'])"`,
+  `node -e "require('child_process').execSync('git push origin x')"`,
+  `perl -e 'system("gh pr create --title t")'`
+]
+
+test("push できないフェーズでは、alias・変数・置換・別名のコマンド・インタプリタの中の push を拒む", () => {
+  const root = setupRun()
+  for (const command of LEXICAL_PUSHES)
+    expect(decision(root, command), command).toBe("deny")
+})
+
+test("前の呼び出しで定義した git と gh の alias の push と PR の作成も拒む", () => {
+  const root = setupRun()
+  git(root, "config", "alias.pp", "push")
+  git(root, "config", "alias.sh-push", "!git push")
+  expect(decision(root, "git pp origin codiel/demo")).toBe("deny")
+  expect(decision(root, "git sh-push")).toBe("deny")
+  const env = ghEnv()
+  fs.writeFileSync(
+    path.join(env.GH_CONFIG_DIR, "config.yml"),
+    "aliases:\n    pc: pr create\n    co: pr checkout\n"
+  )
+  expect(hook(root, "gh pc --title t", env)?.permissionDecision).toBe("deny")
+  expect(hook(root, "gh co 1", env)).toBe(null)
+})
+
+test("push を含まない日常の git・gh・grep の操作は、push できないフェーズでも通す", () => {
+  const root = setupRun()
+  git(root, "config", "alias.st", "status")
+  for (const command of [
+    "git status",
+    "git st",
+    "git stash push -m wip",
+    'git commit --allow-empty -m "docs: 手順を書く"',
+    "git lfs ls-files",
+    "git -c core.pager=cat log -1",
+    'grep -rn "push_files" docs',
+    'rg "gh pr create" README.md',
+    "gh pr view 1",
+    "gh dash",
+    'python3 -c "print(1)"',
+    "node -e 'console.log(1)'"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+// --- hook の cwd がプロジェクトの外 ---
+
+test("cwd がプロジェクトの外でも、-C と cd で指したプロジェクトの run で判定する", () => {
+  const root = setupRun()
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "outside-"))
+  for (const command of [
+    `git -C ${root} push origin codiel/demo`,
+    `cd ${root} && git push origin codiel/demo`,
+    `env -C ${root} git push origin codiel/demo`
+  ])
+    expect(decision(outside, command), command).toBe("deny")
+  expect(decision(outside, `git -C ${root} status`)).toBe(undefined)
+  expect(decision(outside, `git -C ${outside} push origin x`)).toBe(undefined)
+})
+
+// --- 読めない state ---
+
+// #440 は、state を読めない run も数えて push を拒む。ここでは、その拒否が gh api の書き込みにも当たることを見る
+test("state を読めない run があれば、gh api の書き込みを含む push と PR の作成を拒み、ほかの操作は通す", () => {
+  const root = newProject()
+  const dir = path.join(root, ".codiel", "runs", "broken")
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, "state.json"), "{")
+  for (const command of [
+    "git push origin x",
+    `gh pr create --label codiel --title t --body "x ${MARKER}"`,
+    "gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=abc"
+  ]) {
+    const r = hook(root, command, ghEnv())
+    expect(r?.permissionDecision, command).toBe("deny")
+    expect(r?.permissionDecisionReason).toContain("broken")
+  }
+  expect(decision(root, "git status")).toBe(undefined)
+})

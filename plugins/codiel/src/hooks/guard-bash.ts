@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -17,10 +18,12 @@ import {
   findMainRoot,
   ghPostPhaseProblem,
   pass,
+  pushPhaseProblem,
   readStdin,
   resolvePhysicalPath,
   subForPath
 } from "./lib.js"
+import { unfinishedRuns } from "./runs.js"
 
 interface GitInvocation {
   tokens: string[]
@@ -51,9 +54,10 @@ const VALUE_TAKING_OPTS = ["-C", "--git-dir", "--work-tree", "-c"]
 // トークンが git 起動を指すかどうかを判定する。`(git ...)` のようなサブシェルの
 // 先頭に付く `(` を剥がした上で、`git` 完全一致、または `/usr/bin/git` のような
 // 絶対パス経由の起動(`/git` で終わる)を許容する。
+// hub は git を包むコマンドで、`hub push` は git push と同じに動く(#435)。
 function isGitToken(tok: string): boolean {
   const stripped = tok.replace(/^\(+/, "")
-  return stripped === "git" || stripped.endsWith("/git")
+  return ["git", "hub"].includes(path.basename(stripped))
 }
 
 // cmd を gh と同じ字句解析でコマンドの語の列に分ける(parseCommands。閉じていないクォートか
@@ -654,15 +658,26 @@ function readGhPost({ command, tokens }: GhInvocation): BodyPost | undefined {
   return { command, inline, files }
 }
 
-// gh api で送る本文を読む(決定 60。§6.8 の 7 コマンドの外)。
-// メソッドは gh と同じく、-X/--method の指定があれば最後の値、無ければ
+// gh api のメソッド。gh と同じく、-X/--method の指定があれば最後の値、無ければ
 // フィールドか --input があるとき POST、どちらも無いとき GET とする。
+function ghApiMethod(tokens: string[]): string {
+  const explicit = flagValues(tokens, ["--method", "-X"]).at(-1)
+  if (explicit !== undefined) return explicit.toUpperCase()
+  return flagValues(tokens, ["--raw-field", "-f", "--field", "-F", "--input"])
+    .length > 0
+    ? "POST"
+    : "GET"
+}
+
+// gh api で送る本文を読む(決定 60。§6.8 の 7 コマンドの外)。
 // POST・PATCH・PUT のときだけ、次を本文として返す。
 // - フィールド(-f/--raw-field・-F/--field)のキーが body か `…[body]` のもの。
 //   -F の値が `@<パス>` ならそのファイル、それ以外は本文を引数で渡すものとする。
 // - --input のファイル(中身に "body" のキーがあるときだけマーカーを求める)。
 // 本文を持たない呼び出し(読み取り、ラベルだけの更新など)は undefined を返す。
 function readGhApiPost(tokens: string[]): BodyPost | undefined {
+  const method = ghApiMethod(tokens)
+  if (!["POST", "PATCH", "PUT"].includes(method)) return undefined
   const fields = [
     ...flagValues(tokens, ["--raw-field", "-f"]).map((value) => ({
       typed: false,
@@ -674,15 +689,6 @@ function readGhApiPost(tokens: string[]): BodyPost | undefined {
     }))
   ]
   const inputs = flagValues(tokens, ["--input"])
-  const explicitMethod = flagValues(tokens, ["--method", "-X"]).at(-1)
-  const method =
-    explicitMethod !== undefined
-      ? explicitMethod.toUpperCase()
-      : fields.length > 0 || inputs.length > 0
-        ? "POST"
-        : "GET"
-  if (!["POST", "PATCH", "PUT"].includes(method)) return undefined
-
   const post: BodyPost = { command: "api", inline: [], files: [] }
   for (const { typed, value } of fields) {
     const eq = value.indexOf("=")
@@ -1515,6 +1521,311 @@ function pushesOnly(commands: StrictCommand[], branch: string): boolean {
   )
 }
 
+// ---------------------------------------------------------------------------
+// git push と gh pr create の外の書き方による、ブランチへの書き込みと PR の作成(#435)
+//
+// どれも字句で読むので、書き方を意図的に変えた回避は防がない(README の「hook のガードが止めるもの・
+// 止めないもの」)。迷う形は書き込みとみなす。
+// ---------------------------------------------------------------------------
+
+interface RemoteWrites {
+  // push と同じに扱う書き込み(ref の更新・ブランチへのファイルの書き込み)
+  push: boolean
+  // PR の作成
+  pr: boolean
+}
+
+// git の組み込みのサブコマンド。これに無い語は alias か外部のコマンドである
+const GIT_BUILTINS = new Set(
+  "add am annotate apply archive bisect blame branch bundle cat-file check-attr check-ignore check-mailmap check-ref-format checkout checkout-index cherry cherry-pick citool clean clone column commit commit-graph commit-tree config count-objects credential describe diff diff-files diff-index diff-tree difftool fetch fetch-pack fmt-merge-msg for-each-ref for-each-repo format-patch fsck gc get-tar-commit-id grep gui hash-object help index-pack init init-db instaweb interpret-trailers log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge merge-base merge-file merge-index merge-tree mktag mktree multi-pack-index mv name-rev notes pack-objects pack-refs patch-id prune prune-packed pull range-diff read-tree rebase reflog remote repack replace request-pull rerere reset restore rev-list rev-parse revert rm shortlog show show-branch show-index show-ref sparse-checkout stage stash status stripspace submodule switch symbolic-ref tag unpack-file unpack-objects update-index update-ref update-server-info var verify-commit verify-pack verify-tag version whatchanged worktree write-tree".split(
+    " "
+  )
+)
+// リモートの ref を書き換える git のサブコマンドと、その実体のコマンド
+const GIT_PUSH_SUBCOMMANDS = ["push", "send-pack", "http-push"]
+const GIT_PUSH_BINARY_RE = /^git-(push|send-pack|http-push)$/
+
+// gh の組み込みのコマンド。これに無い語は alias か拡張である
+const GH_BUILTINS = new Set(
+  "accessibility agent-task alias api attestation auth browse cache codespace completion config copilot extension ext gist gpg-key help issue label licenses org pr preview project release repo ruleset run search secret ssh-key status variable version workflow".split(
+    " "
+  )
+)
+
+const GIT_PUSH_TEXT_RE = /\bgit\b[^\n;|&]*\b(push|send-pack)\b/
+const GH_PR_TEXT_RE = /\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|new)\b/
+// コードを 1 語で受けるインタプリタ(`python3 -c`・`node -e` など)
+const INTERPRETER_RE = /^(python[\d.]*|node|nodejs|perl|ruby|deno|bun|php)$/
+
+// GitHub の REST の、PR の作成と、ブランチの ref・ファイルを書き換えるエンドポイント
+const API_PULLS_RE = /(^|\/)repos\/[^/\s]+\/[^/\s]+\/pulls\/?(\?|$)/
+const API_BRANCH_WRITE_RE =
+  /(^|\/)repos\/[^/\s]+\/[^/\s]+\/(contents\/|git\/refs(\/|\?|$)|merges\/?(\?|$))/
+const API_GRAPHQL_RE = /(^|\/)graphql\/?$/
+// GraphQL の、PR を作る mutation と、ブランチを書き換える mutation
+const GRAPHQL_PR_RE = /\bcreatePullRequest\b/
+const GRAPHQL_PUSH_RE =
+  /\b(createCommitOnBranch|createRef|updateRef|updateRefs|deleteRef|mergeBranch)\b/
+const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
+
+// メソッドと、エンドポイントの語と、送る中身から、書き込みの種類を決める
+function classifyApi(
+  method: string,
+  words: string[],
+  payload: string
+): RemoteWrites {
+  const graphql = words.some((w) => API_GRAPHQL_RE.test(w.split("?")[0]))
+  return {
+    pr:
+      (method === "POST" && words.some((w) => API_PULLS_RE.test(w))) ||
+      (graphql && GRAPHQL_PR_RE.test(payload)),
+    push:
+      (WRITE_METHODS.includes(method) &&
+        words.some((w) => API_BRANCH_WRITE_RE.test(w))) ||
+      (graphql && GRAPHQL_PUSH_RE.test(payload))
+  }
+}
+
+// `@<パス>` で渡したファイルの中身。読めなければ、mutation を含むとみなす
+function payloadOf(values: string[], cwd: string): string {
+  return values
+    .map((v) => {
+      const file = v.replace(/^[^=]*=/, "")
+      if (!file.startsWith("@")) return v
+      try {
+        return fs.readFileSync(path.resolve(cwd, file.slice(1)), "utf8")
+      } catch {
+        return "createPullRequest createCommitOnBranch"
+      }
+    })
+    .join("\n")
+}
+
+// curl と wget のメソッド。データを送るオプションがあれば POST、ファイルを送るなら PUT とする
+function curlMethod(words: string[]): string {
+  let method: string | undefined
+  let data = false
+  let upload = false
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]
+    const m = /^(?:-X|--request=?|--method=)(.*)$/.exec(w)
+    if (m) method = (m[1] || words[i + 1] || "").toUpperCase()
+    else if (/^(-d|--data|--json|-F|--form|--post-data|--post-file)/.test(w))
+      data = true
+    else if (/^(-T|--upload-file)/.test(w)) upload = true
+  }
+  return method ?? (upload ? "PUT" : data ? "POST" : "GET")
+}
+
+// 名前が alias の定義(`!` で始まるシェルの alias を含む)なら、その中身が push かを読む
+function aliasPushes(
+  name: string,
+  aliases: Map<string, string>,
+  depth = 0
+): boolean {
+  const body = aliases.get(name)
+  if (body === undefined || depth > 8) return false
+  if (body.startsWith("!")) return GIT_PUSH_TEXT_RE.test(body)
+  const [first, second] = body.trim().split(/\s+/)
+  return (
+    GIT_PUSH_SUBCOMMANDS.includes(first) ||
+    (first === "subtree" && second === "push") ||
+    aliasPushes(first, aliases, depth + 1)
+  )
+}
+
+// 子プロセスの標準出力を行に分けて、`<名前><区切り><中身>` の対応にする。起動できなければ空
+function readAliases(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  sep: RegExp
+): Map<string, string> {
+  const r = spawnSync(cmd, args, {
+    cwd,
+    encoding: "utf8",
+    timeout: 5000
+  })
+  const out = new Map<string, string>()
+  for (const line of (r.stdout ?? "").split("\n")) {
+    const m = sep.exec(line)
+    if (m) out.set(m[1], m[2])
+  }
+  return out
+}
+
+function remoteWrites(cmd: string, cwd: string): RemoteWrites {
+  const res: RemoteWrites = { push: false, pr: false }
+  const add = (w: RemoteWrites) => {
+    res.push ||= w.push
+    res.pr ||= w.pr
+  }
+  const commands = gitCommandsByTokens(cmd)
+
+  // git(と hub)の起動。サブコマンドが変数か置換なら、何を呼ぶか読めないので push とみなす
+  const invocations = findGitInvocations(commands)
+  const definesAlias = invocations.some((inv) =>
+    inv.tokens.some((t) => /(^|=)alias\./.test(t))
+  )
+  let gitAliases: Map<string, string> | undefined
+  for (const inv of invocations) {
+    const sub = inv.subcommand
+    const next = inv.tokens
+      .slice(inv.subIdx + 1)
+      .find((t) => !t.startsWith("-"))
+    // push そのものは isGitPush が数える。workflow フェーズの決まった形の push を、ここで拒まないため
+    if (sub === "push") continue
+    if (sub === "pull-request") res.pr = true
+    else if (
+      GIT_PUSH_SUBCOMMANDS.includes(sub) ||
+      (sub === "subtree" && next?.startsWith("push")) ||
+      /[$`]/.test(sub)
+    )
+      res.push = true
+    else if (!GIT_BUILTINS.has(sub)) {
+      // 同じコマンドで alias を定義していれば、未知のサブコマンドを push とみなす
+      if (definesAlias) res.push = true
+      else {
+        gitAliases ??= readAliases(
+          "git",
+          ["config", "--get-regexp", "^alias\\."],
+          cwd,
+          /^alias\.(\S+) (.*)$/
+        )
+        if (aliasPushes(sub, gitAliases)) res.push = true
+      }
+    }
+  }
+
+  let ghAliases: Map<string, string> | undefined
+  const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd)
+  for (const words of commands) {
+    const at = words.findIndex((w) => {
+      const b = path.basename(w)
+      return (
+        b === "gh" || INTERPRETER_RE.test(b) || ["curl", "wget"].includes(b)
+      )
+    })
+    if (words.some((w) => GIT_PUSH_BINARY_RE.test(path.basename(w))))
+      res.push = true
+    if (at === -1) continue
+    const name = path.basename(words[at])
+    const rest = words.slice(at + 1)
+    if (INTERPRETER_RE.test(name)) {
+      // 1 語の中に書いたコード。パスの形の語(スクリプトのファイル名)は見ない
+      for (const w of rest.filter((x) => !PATH_SHAPED_RE.test(x)))
+        add({ push: GIT_PUSH_TEXT_RE.test(w), pr: GH_PR_TEXT_RE.test(w) })
+    } else if (name === "curl" || name === "wget") {
+      if (rest.some((w) => /api\.github\.com|\/api\/(v3|graphql)\b/.test(w)))
+        add(classifyApi(curlMethod(rest), rest, payloadOf(rest, cwd)))
+    } else {
+      const ghTokens = [words[at], ...rest]
+      const skip = (from: number): number => {
+        let idx = from
+        while (idx < ghTokens.length && ghTokens[idx].startsWith("-"))
+          idx += GH_VALUE_OPTS.includes(ghTokens[idx]) ? 2 : 1
+        return idx
+      }
+      const object = ghTokens[skip(1)]
+      if (object === undefined) continue
+      if (object === "api")
+        add(
+          classifyApi(ghApiMethod(ghTokens), ghTokens, payloadOf(ghTokens, cwd))
+        )
+      else if (!GH_BUILTINS.has(object)) {
+        // 同じコマンドで gh の alias を定義していれば、未知のコマンドを PR の作成と push の両方とみなす
+        if (definesGhAlias) add({ push: true, pr: true })
+        else {
+          ghAliases ??= readAliases(
+            "gh",
+            ["alias", "list"],
+            cwd,
+            /^(\S+):\s+(.*)$/
+          )
+          const body = ghAliases.get(object)
+          if (body !== undefined)
+            add(
+              /^\s*api\b/.test(body)
+                ? { push: true, pr: true }
+                : {
+                    push: GIT_PUSH_TEXT_RE.test(body),
+                    pr:
+                      /^\s*pr\s+(create|new)\b/.test(body) ||
+                      GH_PR_TEXT_RE.test(body)
+                  }
+            )
+        }
+      }
+    }
+  }
+  return res
+}
+
+// コマンドが RAGUEL_CONFIG を変えるか。代入(コマンドの前置き・export・declare・env の引数)、
+// unset と env -u による削除、env -i による環境の消去を見る。読むだけの `$RAGUEL_CONFIG` は通す。
+// 名前を変数や置換で組み立てた代入は見ない(既知の限界)
+const ASSIGNING_COMMANDS = new Set([
+  "export",
+  "declare",
+  "typeset",
+  "local",
+  "readonly",
+  "env",
+  "sudo",
+  "command",
+  "builtin",
+  "exec"
+])
+function swapsRaguelConfig(cmd: string): boolean {
+  const lists = [
+    ...(parseCommands(cmd) ?? splitLoosely(cmd)),
+    ...gitCommandsByLines(withoutInertBodies(cmd))
+  ]
+  for (const words of lists) {
+    for (const [k, w] of words.entries()) {
+      // 前の語がどれも代入か、代入を受けるコマンドかそのオプションなら、w は代入の位置にある
+      const assignable = words
+        .slice(0, k)
+        .every(
+          (p) =>
+            /^[A-Za-z_]\w*\+?=/.test(p) ||
+            ASSIGNING_COMMANDS.has(path.basename(p)) ||
+            p.startsWith("-")
+        )
+      if (assignable && /^RAGUEL_CONFIG\+?=/.test(w)) return true
+      if (/^(-u|--unset=)RAGUEL_CONFIG$/.test(w)) return true
+      if (
+        w === "RAGUEL_CONFIG" &&
+        (["-u", "--unset"].includes(words[k - 1] ?? "") ||
+          words.slice(0, k).includes("unset"))
+      )
+        return true
+    }
+    const envAt = words.findIndex((w) => path.basename(w) === "env")
+    if (envAt === -1) continue
+    for (const w of words.slice(envAt + 1)) {
+      if (!w.startsWith("-")) break
+      if (w === "-" || w === "--ignore-environment" || /^-[A-Za-z]*i/.test(w))
+        return true
+    }
+  }
+  return false
+}
+
+// cd・pushd の行き先と、-C・--chdir の値。hook の cwd がプロジェクトの外でも、
+// `git -C <repo> push` や `cd <repo> && git push` の run を見つけるために使う
+function targetDirs(cmd: string, cwd: string): string[] {
+  const commands = parseCommands(cmd) ?? splitLoosely(cmd)
+  const dirs = cdTargets(commands)
+  for (const words of commands)
+    for (const [k, w] of words.entries()) {
+      if ((w === "-C" || w === "--chdir") && words[k + 1])
+        dirs.push(words[k + 1])
+      else if (w.startsWith("--chdir=")) dirs.push(w.slice("--chdir=".length))
+    }
+  return dirs.map((d) => path.resolve(cwd, expandHome(d)))
+}
+
 try {
   const input = await readStdin()
   const cmd = input.tool_input?.command ?? ""
@@ -1549,19 +1860,41 @@ try {
   for (const [triggered, why] of ALWAYS_DENY)
     if (triggered) emit("deny", `禁止コマンド: ${why}`)
 
-  // run はメインの作業ツリーで探す。cwd が worktree の中でも同じ run に届く(設計書 §6.8 の (a))
-  const root = findMainRoot(cwd)
-  const run = findActiveRun(root)
+  // run はメインの作業ツリーで探す。cwd が worktree の中でも同じ run に届く(設計書 §6.8 の (a))。
+  // cwd のほかに、cd と -C で指したディレクトリのプロジェクトも探す(cwd がプロジェクトの外の
+  // `git -C <repo> push` のため)。active な run が見つかったプロジェクトを root にする
+  const roots = [
+    ...new Set([cwd, ...targetDirs(cmd, cwd)].map((d) => findMainRoot(d)))
+  ].filter((r) => fs.existsSync(path.join(r, ".codiel", "runs")))
+  if (roots.length === 0) pass()
+  const found = roots
+    .map((r) => ({ root: r, run: findActiveRun(r) }))
+    .find((x) => x.run !== null)
+  const root = found?.root ?? roots[0]
+  const run = found?.run ?? null
+  // Raguel の設定と記録は、終わっていない run(止めた run と PR の結末を待つ run を含む)がある間、
+  // 守る。止めた後に書き換えると、reopen と adjust-end が数える裁定の無い ASK と STOP を偽れる
+  const raguelRoot =
+    run !== null ? root : roots.find((r) => unfinishedRuns(r).length > 0)
+  if (raguelRoot !== undefined) {
+    const raguelWord = writesRaguelFiles(cmd, cwd, raguelTargets(raguelRoot))
+    if (raguelWord !== undefined)
+      emit(
+        "deny",
+        `終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間は、Raguel の設定と記録(${raguelWord})をシェルで書き換えられません。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください`
+      )
+    if (swapsRaguelConfig(cmd))
+      emit(
+        "deny",
+        "終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間は、RAGUEL_CONFIG を代入・削除するコマンドと env -i を使えません。Raguel の記録の置き場を差し替えると、codiel-state が裁定の無い ASK と STOP を数えずにフェーズを戻せるためです"
+      )
+  }
+  const extra = remoteWrites(cmd, cwd)
+  const pushLike = isGitPush || extra.push
   // findActiveRun は active / awaiting_human の run しか返さない。
   // 人間の判断待ち(awaiting_human)中こそ PR 作成や push を許してはならないため、
   // run が存在する限りゲートを適用する(status による分岐はしない)。
   if (run) {
-    const raguelWord = writesRaguelFiles(cmd, cwd, raguelTargets(root))
-    if (raguelWord !== undefined)
-      emit(
-        "deny",
-        `run の間(active・awaiting_human)は Raguel の設定と記録(${raguelWord})をシェルで書き換えられません。ゲートの偽装を防ぐためです。変更するときは run を止めるか、利用者が自分で変更してください`
-      )
     // 親が workflow フェーズの間は、サブ intent が動く。この間の push と PR の操作は、
     // 決まった形のコマンドだけでできた行でしか受けない。標準の run と、ほかのフェーズでは、
     // 既存の字句解析の結果だけで判定する
@@ -1575,7 +1908,8 @@ try {
     const strictActions = (strict ?? []).flatMap((c) => ghAction(c.words) ?? [])
     const guarded =
       inWorkflow &&
-      (isGitPush ||
+      (pushLike ||
+        extra.pr ||
         strictPush ||
         looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) ||
         strictActions.some(
@@ -1660,13 +1994,23 @@ try {
         ghPostPhaseProblem(kind, { ...st, adjust: run.state.adjust })
       if (problem) emit("deny", problem)
     }
-    // adjust の間は、割り込んだフェーズが何であっても push を拒む。
-    // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させないため(1.3 設計書 3.2)
-    if (run.state.adjust && (isGitPush || strictPush))
+    // gh api・curl・hub などによる PR の作成。フェーズは gh pr create と同じに判定し、通っても
+    // codiel のラベルを付けられないので拒む(GitHub MCP の create_pull_request と同じ)
+    if (extra.pr) {
+      const problem = ghPostPhaseProblem("pr", {
+        ...st,
+        adjust: run.state.adjust
+      })
       emit(
         "deny",
-        "adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください"
+        problem ??
+          "gh pr create のほかの方法(gh api・curl・hub など)で作る PR には、codiel のラベルを付けられません。run 中の PR は `gh pr create --label codiel` で作成してください"
       )
+    }
+    // adjust の間は、割り込んだフェーズが何であっても push を拒む。
+    // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させないため(1.3 設計書 3.2)
+    if (run.state.adjust && (pushLike || strictPush))
+      emit("deny", pushPhaseProblem(run.state) ?? "")
     if (guarded && strict) {
       // gh は pr new・issue new を create の別名として受ける。hook は create だけを検査する
       if (
@@ -1716,6 +2060,12 @@ try {
             `サブ intent の PR の head は、サブのブランチにしてください(--head ${sub.branch})`
           )
       }
+      // gh api などによるブランチへの書き込みは、宛先を確かめられない
+      if (extra.push)
+        emit(
+          "deny",
+          "workflow フェーズの間は、gh api・curl などでブランチへ書き込めません。push は git push で行ってください"
+        )
       if (isGitPush || strictPush) {
         if (sub && !testLoopPassed)
           emit(
@@ -1731,15 +2081,10 @@ try {
             `workflow フェーズの間の push は、origin へ ${branch} だけを送る形にしてください(git push -u origin ${branch})。付けられるオプションは ${PUSH_OPTIONS_ALLOWED.join("・")} だけです`
           )
       }
-    } else if (
-      isGitPush &&
-      (!["pr", "fix-loop", "triage", "finalize"].includes(phase as string) ||
-        !testLoopPassed)
-    )
-      emit(
-        "deny",
-        `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})`
-      )
+    } else if (pushLike) {
+      const problem = pushPhaseProblem({ phase, phases: st.phases })
+      if (problem) emit("deny", problem)
+    }
     checkGeneratedMarker(ghInvocations, cmd, cwd)
     // codiel が対応する PR の印。フェーズとマーカーの検査の後に置き、既存の拒否の理由を変えない
     if (
@@ -1752,8 +2097,9 @@ try {
   // adjust の途中で止めた run が1つでもあれば、再開して adjust-end を通すまで、宛先を問わず push と PR の作成を拒む。
   // 宛先を読んで照らす方式は、cd・pushd・env・GIT_DIR などシェルの書き方で迂回できるため使わない。
   // 解除は人がその run を再開して adjust-end で adjust を終えるか、adjust 以外へ戻して止める
-  if (isGitPush || ghPrCreateTokens(cmd).length > 0) {
-    const stopped = stoppedAdjustRuns(root)
+  // gh api・curl などによる書き込みも、cd と -C で指したプロジェクトの run も同じに拒む
+  if (pushLike || extra.pr || ghPrCreateTokens(cmd).length > 0) {
+    const stopped = roots.flatMap((r) => stoppedAdjustRuns(r))
     if (stopped.length > 0)
       emit(
         "deny",
