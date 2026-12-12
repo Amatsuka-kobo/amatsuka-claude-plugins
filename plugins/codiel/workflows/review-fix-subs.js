@@ -1,7 +1,7 @@
 export const meta = {
   name: "review-fix-subs",
   description:
-    "サブ intent ごとに、観点のレビュアーと修正の担当をラウンドごとに起動し、critical と high の所見が無くなるまで回す",
+    "サブ intent ごとに、観点のレビュアーと修正の担当をラウンドごとに起動し、採った所見がすべて直り、新しい critical と high が出なくなるまで回す",
   phases: [{ title: "Review" }, { title: "Fix" }]
 }
 
@@ -254,7 +254,7 @@ async function reviewFix(sub) {
       )
     )
     const findings = findingsText(current, reviews)
-    // 観点が1つでも欠けたら、修正へ進まない。欠けた観点の critical・high を見落とすためである。
+    // 観点が1つでも欠けたら、修正へ進まない。欠けた観点の所見を見落とすためである。
     // 次のサイクルでは、同じラウンドの全観点をやり直す。欠け方が複数あるときは、
     // 結果を返さなかったもの、断ったもの、決めずに返したものの順に選ぶ
     const pick = (test) => reviews.findIndex(test)
@@ -287,7 +287,9 @@ async function reviewFix(sub) {
     const lines = [
       `- ラウンド: ${round}`,
       `- critical の件数: ${count("critical")}`,
-      `- high の件数: ${count("high")}`
+      `- high の件数: ${count("high")}`,
+      `- medium の件数: ${count("medium")}`,
+      `- low の件数: ${count("low")}`
     ]
     // 4 以上の偶数のラウンドは、同じ直し方が続いている。行き詰まりの打開として起動する
     if (round >= 4 && round % 2 === 0)

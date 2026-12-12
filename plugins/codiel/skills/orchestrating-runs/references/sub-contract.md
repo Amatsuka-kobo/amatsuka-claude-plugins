@@ -253,10 +253,10 @@ Workflow が起動したサブの担当・観点のレビュアー・test-code �
 1. `get` でサブの state を読む。state に `domain` が残っていれば `clear-domain` を、`testEdit` が残っていれば `clear-test-edit` を呼ぶ。
 2. 依頼文の全レビュアーの所見を、`review-common.md` の「所見の統合と投稿」に従って `<報告>/review-<ラウンド>.md` に書く。`review-<ラウンド>.md` が既にあるときは、依頼文の所見のうちファイルに無いものだけを追記する。`integration` が `github` なら、書き足した所見だけをサブ PR に投稿する。
 3. 前のラウンドまでの `<報告>/review-*.md` と、反論・対応・再主張の記録を読む。
-4. critical と high の件数を数え直す。依頼文の件数は使わない。数えるのは、依頼文の所見と、`review-<ラウンド>.md` にあって対応も反論も記録していない所見である。反論した所見と同じ所見は、反論を覆す新しい根拠が無ければ件数から除き、`fixing-review-findings` の定める再主張の記録を残す。対応を記録済みの所見は、依頼文にもう一度挙がっていれば数える。このラウンドの `review-<ラウンド>.md` に既にある所見は、再主張として扱わない。
+4. 残件を数え直す。依頼文の件数は使わない。残件は、依頼文の所見と、`review-<ラウンド>.md` にある所見のうち、採否を記録していないもの、または採用して対応を記録していないものである(重大度は問わない。採否を決める前のレビューの所見は、すべて残件である)。反論した所見と同じ所見は、反論を覆す新しい根拠が無ければ件数から除き、`fixing-review-findings` の定める再主張の記録を残す。対応を記録済みの所見は、依頼文にもう一度挙がっていれば数える。このラウンドの `review-<ラウンド>.md` に既にある所見は、再主張として扱わない。
 5. サブの state と、数え直した件数から、次の表の動きを選ぶ。ラウンドの番号では選ばない。
 
-| サブの state | critical と high が0件 | critical と high が1件以上 |
+| サブの state | 残件が0件 | 残件が1件以上 |
 | --- | --- | --- |
 | review が pending | `start-phase review` → `complete-phase review` → `skip-phase fix-loop --reason <理由>` → `closed` | `start-phase review` → `complete-phase review` → `start-phase fix-loop` → 修正 |
 | review が in_progress | `complete-phase review` → `skip-phase fix-loop --reason <理由>` → `closed` | `complete-phase review` → `start-phase fix-loop` → 修正 |
@@ -279,7 +279,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-code �
 - 修正が返るごとの `evaluate_code` は、Raguel のツールを使えないときと verdict を受け取れなかったときに、`gate-pending` で返さず、省いて先へ進む。この評価では `pass-gate` を呼ばない。
 - 所見がテスト・`spec.md`・`cases.md` に向くときは、コードの修正より先に、ドメインを当てずに直す。
 - `phase-fix-loop.md` が `pass-gate` の後に書くと定める記録(設計を変えた修正の記録、失敗の記録)は、修正をコミットした直後に、そのラウンドで書く。
-- サブの文書(`design.md`・`dev-plan.md`)は、fix-loop では書き換えられない。この文書に向く critical か high の所見は、反論するか、`undecided` で返す。
+- サブの文書(`design.md`・`dev-plan.md`)は、fix-loop では書き換えられない。この文書に向く所見は、critical か high なら反論するか、`undecided` で返す。
 - 回帰が `green` にならないまま、`fixed` で返さない。
 - `integration` が `local` なら、push も投稿も行わない。
 

@@ -1,11 +1,11 @@
 ---
 name: filing-followup-issues
-description: Codiel の triage フェーズで、オーケストレーター本体が review-<m>.md の medium・low 所見をユーザーの指示のもと Issue または intent 草案として起票するときに使う。orchestrating-runs が名指しで起動する。
+description: Codiel の triage フェーズで、オーケストレーター本体が review-<m>.md の fix-loop で採らなかった medium・low 所見をユーザーの指示のもと Issue または intent 草案として起票するときに使う。orchestrating-runs が名指しで起動する。
 ---
 
 # triage フェーズ運転規約
 
-triage フェーズで、最新の `reports/review-<m>.md` の medium・low 所見をユーザーに提示し、指示に従って github モードでは Issue を起票し、local モードでは `references/local-mode.md` を読んで intent 草案を作成する。Raguel のゲートは無く、起票対象・まとめ方・見送るかはすべてユーザーの指示に従う。
+triage フェーズで、最新の `reports/review-<m>.md` のうち fix-loop で `→ 採否: 不採用` と記録した medium・low 所見(fix-loop をスキップした run では、採否の記録が無い medium・low 所見)をユーザーに提示し、指示に従って github モードでは Issue を起票し、local モードでは `references/local-mode.md` を読んで intent 草案を作成する。Raguel のゲートは無く、起票対象・まとめ方・見送るかはすべてユーザーの指示に従う。
 
 `mode` が `workflow` の run では、`dropped` が true でないサブごとの `.codiel/runs/<slug>/subs/<サブ>/reports/` の `review-<数字>.md` のうち番号が最大のものの medium・low 所見も扱う。親とサブ、サブどうしで、同じ箇所の同じ問題は1件にまとめ、起票の記録を元のすべてのファイルに追記する。local モードの手順1と手順4も、同じに扱う。サブは `node <plugin-root>/scripts/codiel-state.mjs subs --slug <slug>` で読む。一覧の各所見には、サブの slug を添える。起票の記録は、その所見のある `review-<m>.md` に追記する。PR へのコメントは、親 PR に行う。
 
@@ -13,7 +13,7 @@ triage フェーズで、最新の `reports/review-<m>.md` の medium・low 所�
 
 ## github モードの手順
 
-1. 最新の `reports/review-<m>.md` から medium・low の所見を抽出する。既に `→ フォローアップ: #<Issue番号>` が付いている所見は起票済みとして除く。
+1. 最新の `reports/review-<m>.md` から medium・low の所見を抽出し、`→ 採否: 採用` の所見は直した所見として除く。既に `→ フォローアップ: #<Issue番号>` が付いている所見は起票済みとして除く。
 2. 所見を番号付き一覧(番号・severity・要約・対象 `src/...:42`)で示し、起票対象の選択・複数所見のまとめ方・見送るかをユーザーに聞く。選択式の質問は AskUserQuestion で聞き、回答を待つ(回答前に一部だけ先行起票しない)。`gh` が使えないときは一覧を示して triage を保留する。
 3. 指示された対象ごとに、このスキルの `references/issue-template.md` を読んでテンプレート(無ければ既定書式)を選ぶ。
 4. `gh issue list --search "<要約のキーワード>"` で既存 Issue との重複を調べる。ヒットがあればリンクを提示し、「新規起票する」「既存 Issue に集約する」「見送る」のどれにするかをユーザーに聞く。
