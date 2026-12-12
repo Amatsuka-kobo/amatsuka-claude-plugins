@@ -585,7 +585,7 @@ function stoppedAdjustProblem(
   const stopped = stoppedAdjustRuns(root).filter((r) => r.runId !== slug)
   if (stopped.length > 0)
     fail(
-      `adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは push と PR の作成が止まるので、先に codiel-state reopen --slug <その slug> --to <戻り先> で再開し、adjust を終えるか run を終えてから、この run を${verb}してください。止めた adjust の run が2つ以上あるときは、1つずつ再開して終えてください`
+      `adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは push と PR の作成が止まるので、先に codiel-state reopen --slug <その slug> --to <戻り先> で再開し、adjust を終えるか run を終えてから、この run を${verb}してください。止めた adjust の run が2つ以上あるときは、1つを再開して adjust-end を呼んだ後に stop で止め(adjustBaseHead が消える)、次の run を再開してください`
     )
 }
 

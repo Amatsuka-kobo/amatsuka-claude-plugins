@@ -1277,7 +1277,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 - adjust の間、run の `status` は `awaiting_human` で、run 全体の項目 `adjust`(`from`・`fromRunStatus`・`fromPhaseStatus`・`startHead`・`startTree`・`at`)で見分ける。
 - 入るのは、triage の後と、どのフェーズの途中でもユーザーの発言で割り込んだときである。割り込みの合図はスキルの文面で見分け、hook は足していない。
 - 終えるとき、AI が変えたものから戻り先を提案し、人が決める。`continue` は、割り込みなら割り込む前の status に戻り、triage の後の adjust なら finalize へ進む。`continue` の条件は、`startHead..HEAD` で変わったファイルが run の intent 文書だけで、作業ツリーが `startTree` から変わっていないことである。
-- adjust の間は、`gh issue create` を許し、`git push` と PR の作成を拒む。adjust の途中で止めた run があるときも、`reopen` で戻るまで拒む。別の slug の run の `init` と `reopen` も失敗する(#438)。止めた adjust の run 自身の `reopen` は解除の手段なので通す。2つ以上あるときは1つずつ再開して終える。
+- adjust の間は、`gh issue create` を許し、`git push` と PR の作成を拒む。adjust の途中で止めた run があるときも、`reopen` で戻るまで拒む。別の slug の run の `init` と `reopen` も失敗する(#438)。止めた adjust の run 自身の `reopen` は解除の手段なので通す。2つ以上あるときは、1つを再開して `adjust-end` の後に `stop` で止め(`adjustBaseHead` が消える)、次の run を再開する。finalize で終えると、adjust のコミットが push されないまま結末を待つ。
 - adjust の間に使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` などに限る。
 
 ### Auto Ask
