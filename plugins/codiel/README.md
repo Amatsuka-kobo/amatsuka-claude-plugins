@@ -65,7 +65,7 @@ carry-over と fix-loop で採った修正判断は、intent 文書の `## 合�
 
 ### `/codiel:run [--workflow] [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]`
 
-引数を省略するとユーザーへの聞き取りから、Issue 番号または Issue の URL(今のリポジトリのものだけ)を渡すと Issue の内容を intent の原文の
+引数を省略するとユーザーへの聞き取りから、Issue 番号または Issue の URL(github モードと、local モードの同じリポジトリの URL だけ)を渡すと Issue の内容を intent の原文の
 入力として、intent 文書のパスを渡すとその内容から、やりたいことを文で渡すとその文を原文として聞き取りから、それぞれ run を開始・再開します。未完了の
 run(試行)があれば自動的に再開します。人の確認を待って `awaiting_human` になっている run も未完了に含みます。内部では `orchestrating-runs` スキルの手順に従い、
 以下のフェーズを順に進めます(各フェーズは Raguel MCP のゲートを通過して初めて次に進みます)。

@@ -39,7 +39,7 @@
 | superpowers の扱い | スタイルのみ模倣。依存しない自前スキル群 |
 | 人間の承認ゲート | discuss フェーズ・design ウォークスルー・triage は常設の人間参加ポイント。それ以外は Raguel の ASK / STOP と、手順が定める確認(`mark-ask --kind confirm`。pr フェーズの `codiel` ラベルの用意、委譲先が決めずに返した単位など)だけで、PROCEED が続く限り自律 |
 | 成果物の置き場 | 対象プロジェクトの `.codiel/` 配下。feature ブランチにコミットする |
-| コマンド構成 | `/codiel:run [--workflow] [<Issue番号> \| <intentパス>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
+| コマンド構成 | `/codiel:run [--workflow] [<Issue番号> \| <IssueのURL> \| <intentパス> \| <やりたいこと>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
 | 連携モード | `github`(gh / GitHub MCP で起票・PR・投稿する)と `local`(投稿せず記録だけで終える)の 2 択。§0 で判定し run の間固定する(§2) |
 | 実行モデル | メインセッション=オーケストレーター。文書(agenda.md・design.md・dev-plan.md・discussion.md・intent 文書と、持続層の領域ファイル・設計資料)の執筆と、テストコマンドの実行は、オーケストレーターが自分で行う。spec.md / cases.md・テストコード・実装・レビュー・E2E の実行は作業の単位とし、委譲するかは運用方針に任せる(1.1。§7) |
 | テスト仕様書 | run 使い捨てではなく**機能単位の永続資産**。機能更新時に仕様書を更新しテストケースを再生成する |
@@ -346,7 +346,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   にトポロジカル順で分け、循環依存は非ゼロで終了する(§6.6)。
 - Edit / Write ツールによる state.json への直接変更は hooks で拒否(§8)。
   これが「フェーズ飛ばし」「ゲート偽装」への構造的防壁。
-- **再開**: `/codiel:run` を Issue 番号・intent パス・省略のいずれかで再実行すると、対応する
+- **再開**: `/codiel:run` を Issue 番号・Issue の URL・intent パス・自由記述・省略のいずれかで再実行すると、対応する
   run の state.json を読み、未完了フェーズから自動再開する(解決の手順は orchestrating-runs)。
 
 ### 報告とタスクレビューの検査(Issue #144)
@@ -980,7 +980,7 @@ plugins/codiel/
   .claude-plugin/plugin.json
   commands/
     init.md                    # /codiel:init(薄い入口。initializing-harness を起動)
-    run.md                     # /codiel:run [--workflow] [<Issue番号> | <intentパス>](薄い入口。orchestrating-runs を起動)
+    run.md                     # /codiel:run [--workflow] [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>](薄い入口。orchestrating-runs を起動)
     test.md                    # /codiel:test [パス](testsDir からの相対パス。省略時は全体)
   skills/
     initializing-harness/SKILL.md(+ config.example.json)
