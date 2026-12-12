@@ -134,14 +134,14 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [pr] | 本体: `references/phase-pr.md` | `complete-phase`(github モードでは `--pr-url` 必須) |
 | [review] | 観点ごとの読み取り単位: `reviewing-diffs`・`references/phase-review.md`・`references/review-common.md`。契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `complete-phase` |
 | [fix-loop] | 本体・修正単位・回帰・再レビュー単位: `fixing-review-findings`・`running-regression-tests`・`reviewing-diffs`・`references/phase-fix-loop.md`。再レビューの契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `pass-gate`(`evaluate_code`) |
-| [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の medium・low 所見を提示し Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
+| [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見を提示し Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
 | [finalize] | 本体: `references/phase-finalize.md` | `node <plugin-root>/scripts/codiel-state.mjs finalize --slug <slug>`(`complete-phase` ではない) |
 
 - 単位を並列に進めるかは運用方針に任せ、並列にする場合は `references/delegation-env.md` の「並列に進める場合」の条件を守る。
 - `state.scale` が `light` のときは discuss と design を `skip-phase` で飛ばし、他フェーズは定型どおり進める。
-- review の所見に critical・high が0件なら fix-loop を `start-phase` せず、次でスキップする(1件以上あれば fix-loop を進める)。
+- review の所見が重大度によらず0件なら fix-loop を `start-phase` せず、次でスキップする(1件以上あれば fix-loop を進める)。
   ```
-  node <plugin-root>/scripts/codiel-state.mjs skip-phase fix-loop --slug <slug> --reason "review で critical/high 0 件"
+  node <plugin-root>/scripts/codiel-state.mjs skip-phase fix-loop --slug <slug> --reason "review で所見 0 件"
   ```
 - ゲートの引数(`phase`・`paths`・`baseRef` など)は `raguel-gating` の「フェーズ→ツール対応表」に従い、そのフェーズの `evaluate_*` が返した `evaluationId` で `pass-gate` する。workflow・test-code・implement・test-loop・fix-loop の `baseRef` には、`start-phase` が記録した `phases.<phase>.startHead` を使う。
 - state は `codiel-state` で変える。
@@ -273,7 +273,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 観点ファイルの選び方・再レビュー・完了確認は次のとおりとする。
 
 - 実装・修正の単位: 変更対象と内容に合うファイルを `<plugin-root>/skills/implementing/references/` から選ぶ(`mapped` でタグと同名のファイルがあれば含める。手順ファイルの `worktree.md`・`e2e.md`・`fix-mode.md` は選ばない)。review・再レビューは `references/review-common.md` に従う。
-- 再レビュー: 契約に `fixing-review-findings` の「反論済み一覧」を載せない。返った所見のうち反論済み一覧と同じ指摘は、反論を覆す新根拠が無い限り `review-<m>.md` に書く前に除き、件数と要約だけを `review-<m>.md` の先頭段落に記録する。
+- 再レビュー: 契約に `fixing-review-findings` の「反論済み一覧」を載せない。返った所見のうち反論済み一覧と同じ指摘は、反論を覆す新根拠が無い限り `review-<m>.md` に書く前に除き、件数と要約だけを `review-<m>.md` の先頭段落に記録する。不採用にした medium・low と同じ指摘は、除かずに記録を引き継いで書く(`review-common.md` に従う)。
 - 成果物の確認: 作業完了後、成果物ファイルが存在し空でないことを確かめてからゲートへ進む。
 - 作業者が `result: undecided` か `result: declined` で返したとき(任せない判断・範囲外の判断・食い違いや必須項目の欠落など)、または自分で作業中に同じ場面に当たったときは、`references/undecided.md` を読んで扱う。
 
