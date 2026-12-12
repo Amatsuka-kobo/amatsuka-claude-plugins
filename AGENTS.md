@@ -5,25 +5,27 @@
 ## 作業の仕方
 
 - ユーザーからの依頼内容がプラグインの改修であったとき、まだGitHubのIssueとして作られていないときは要件を詰めてIssueを作る。
-- 要件を詰めた結果人間が作業したときに1日を超える時間がかかりそうなタスクは`Story`、そうでないものは`Subtask`と呼称し、Storyはタスク分解を行い子IssueとしてSubtaskを起票する。
-- ひとつのSubtaskにつき原則ひとつのPRとし、close #issue番号 を付ける。
 - devブランチからEnterWorktreeで切ったworktreeで作業する。
-
-## GitHub Issueの運用
-
-このプロジェクトで管理するIssueにはすべて[Codiel Agentのprojects](https://github.com/orgs/Amatsuka-kobo/projects/3)を設定する。
-
-- system: `Amatsuka Claude Plugins`
-- ticket-type: `Story` or `Subtask`
-- 新しく作るIssue: `Backlog`
-- 直近で着手するSubtask: `Todo`
-- 着手中のIssue: `In Progress`
-- closeしたIssue: `Done`
-
-Subtaskに着手するときは以下の設定を行う。
-
-- Subtaskのみ、currentのiterationと、ログイン中GitHubアカウントをAssigneeに設定する。
 - 着手するSubtaskとその親StoryとEpicのstatusをIn Progressにする。
+- Subtaskのみ、currentのiterationと、ログイン中GitHubアカウントをAssigneeに設定する
+- main向け以外のPRはマージ方法をsquash mergeする。
+- ひとつのSubtaskにつきひとつのPRとし、dev向けのPR本文に`close #<issue 番号>`を付ける。
+- PRの本文に、実行した検証のコマンドと結果を書く。
+- PRがマージされたら、作業を行ったworktreeとブランチをローカル・リモートともに削除し、SubtaskがクローズされstatusがDoneになっていることを確認する。
+
+## Issueの立て方
+
+- 1日を超える時間がかかりそうなタスクは`Story`と呼ぶ。そうでないものは`Subtask`と呼び、Storyの子として起票する。
+- 複数のStoryを束ねる単位を`Epic`と呼称し、要件を詰めた結果複数のStoryに分ける必要がある時は起票する。
+- Epic/Storyを立てるときは`gh-utility:issue-craft`、Subtaskを立てるときは`gh-utility:issue-split`を使い、issue templateに沿って起票する。
+
+### Projects設定
+
+- status: `Backlog`
+- system: `Amatsuka Claude Plugins`
+- Epic Issueのticket-type: `Epic`
+- Story Issueのticket-type: `Story`
+- Subtask Issueのticket-type: `Subtask`
 
 ## 探索と編集
 
@@ -35,6 +37,8 @@ Subtaskに着手するときは以下の設定を行う。
 以下に挙げるファイルは AI 向けの指示書であり、作成・編集する前に `prompt-smith:prompt-smith` を起動し、その規律に従って書く。
 
 - `CLAUDE.md`
+- `AGENTS.md`
+- `ARCHITECTURE.md`
 - `docs/prompts/*.md`
 - `harness-docs/**/*.md`
 - `.claude/rules/**/*.md`

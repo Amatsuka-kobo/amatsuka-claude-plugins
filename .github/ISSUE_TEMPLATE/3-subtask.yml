@@ -1,6 +1,6 @@
 name: 🖥️ Subtask
-description: 実装したい機能の大まかな機能カテゴリ
-labels: ["subtask"]
+description: Storyを実現するための詳細なタスク
+projects: ["Amatsuka-kobo/3"]
 body:
   - type: textarea
     id: background

@@ -1,7 +1,7 @@
 name: 🐛 バグ報告
 description: バグを報告する
-title: "[BUG] "
-labels: ["bug"]
+title: "[Bug] "
+Storyを実現するための詳細なタスク
 body:
   - type: markdown
     attributes:

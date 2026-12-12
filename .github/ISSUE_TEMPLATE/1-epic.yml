@@ -1,7 +1,7 @@
 name: ✨ Epic
 description: "実装したい機能の大まかなカテゴリ"
-title: "[EPIC] "
-labels: ["epic"]
+title: "[Epic] "
+projects: ["Amatsuka-kobo/3"]
 body:
   - type: textarea
     id: background

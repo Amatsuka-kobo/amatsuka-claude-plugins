@@ -1,7 +1,7 @@
 name: 💡 Story
 description: "実装したい機能の詳細"
 title: "[Story] "
-labels: ["story"]
+projects: ["Amatsuka-kobo/3"]
 body:
   - type: textarea
     id: background
