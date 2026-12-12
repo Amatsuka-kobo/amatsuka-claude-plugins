@@ -88,12 +88,13 @@ describe("直訳語", () => {
       "帳簿やデータベースなら、そのまま残す"
     )
     expect(advice("literal:入口")).toContain("「入り口」と書く")
+    expect(advice("literal:節")).toContain("「文」を付けるか何も付けない")
   })
 
-  test("直訳語の規則は 13 本で、規則の id は重複しない", () => {
+  test("直訳語の規則は 14 本で、規則の id は重複しない", () => {
     const ids = rules.map((r) => r.id)
     expect(new Set(ids).size).toBe(ids.length)
-    expect(literalRules).toHaveLength(13)
+    expect(literalRules).toHaveLength(14)
     expect(literalRules.map((r) => r.id)).toEqual(
       expect.arrayContaining(["literal:段", "literal:契機", "literal:節"])
     )
@@ -139,7 +140,20 @@ describe("直訳語", () => {
     "本日の出荷は30件です",
     "出荷判定を通す",
     "出荷の記録に残す",
-    "変更を反映した製品を出荷する"
+    "変更を反映した製品を出荷する",
+    "性能の課題を洗い出す",
+    "Backlog の課題に担当者を付ける",
+    "PR を Jira の課題に紐づける",
+    "Backlog でもブランチ名に課題キーを入れると課題に紐づく",
+    "SMR の課題を整理する",
+    "PRD の課題を洗い出す",
+    "コミットメントの課題を整理する",
+    "目標にコミットする上での課題を洗い出す",
+    "ラベル印刷の課題を整理する",
+    "PR を課題に紐づける方法は Jira と Backlog で違います",
+    "自己PRの課題を洗い出す",
+    "目標にコミットした以上、残る課題は予算です",
+    "目標にコミットできる体制の課題"
   ])("慣用の語「%s」は違反にしない", (text) => {
     expect(hitIds(literalRules, text), text).toEqual([])
   })
@@ -153,7 +167,15 @@ describe("直訳語", () => {
     ["literal:根", "システムの根を確認する"],
     ["literal:出荷", "変更は小さく刻んで出荷する"],
     ["literal:出荷", "機能の出荷を2回に分ける"],
-    ["literal:出荷", "修正を今週中に出荷します"]
+    ["literal:出荷", "修正を今週中に出荷します"],
+    ["literal:課題", "GitHub の課題を3つ起票する"],
+    ["literal:課題", "PR 本文に課題の番号を書く"],
+    ["literal:課題", "github の課題を3つ起票する"],
+    ["literal:課題", "GITHUB の課題を3つ起票する"],
+    ["literal:課題", "Pull Request に課題の番号を書く"],
+    ["literal:課題", "Merge Request で課題を閉じる"],
+    ["literal:課題", "プルリクに課題の番号を書く"],
+    ["literal:課題", "GitHub のラベル・課題・マイルストーンを整理する"]
   ])("%s は「%s」で違反のまま残る", (id, text) => {
     expect(hitIds(literalRules, text)).toContain(id)
   })

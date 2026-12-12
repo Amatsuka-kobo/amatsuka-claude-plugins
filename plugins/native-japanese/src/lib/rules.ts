@@ -36,8 +36,9 @@ const TRANSLATION: Rule[] = [
   }
 ]
 
-// 語がカタカナか漢字で始まるとき、複合語の一部(承認ポイントは)に当たらないようにする
-const KATAKANA_OR_KANJI = "[\\u30A0-\\u30FF\\p{sc=Han}]"
+// 語がカタカナか漢字で始まるとき、複合語の一部(承認ポイントは)に当たらないようにする。
+// 並べる区切りの「・」(U+30FB)は複合語の一部にしない
+const KATAKANA_OR_KANJI = "[\\u30A0-\\u30FA\\u30FC-\\u30FF\\p{sc=Han}]"
 
 // 先頭と末尾の「〜」は落とす。任意の語句に一致させると、一致が「」の外まで広がるためである
 function wordPattern(entry: string): RegExp {
@@ -89,6 +90,15 @@ const LITERAL_EXCEPTIONS: Record<
   台帳: {
     note: "企業や行政が基本の情報を継続して記録・管理する帳簿やデータベースなら、そのまま残す"
   },
+  課題: {
+    // GitHub・GitLab などの Issue と区別できる語が同じ文の少し前にあるときだけ拾う。
+    // Jira・Backlog など課題を正式な呼び名にするサービスが同じ文の前後にあるときと、
+    // 英字の語の一部(SMR・PRD)・自己PR・約束の意味のコミットは拾わない
+    before:
+      "(?<!(?:Jira|Backlog|Redmine|チケット)(?:(?![。\\n]).){0,40})(?<=(?:(?<![A-Za-z])(?i:github|gitlab|gitea|bitbucket|pull requests?|merge requests?)(?![A-Za-z])|(?<![A-Za-z]|自己)(?:PRs?|MRs?)(?![A-Za-z])|プルリク|マージリクエスト|リポジトリ|ブランチ|コミット(?!メント|す|し|さ|で))(?:(?![。\\n]).){0,20})",
+    after: "(?!(?:(?![。\\n]).)*(?:Jira|Backlog|Redmine|チケット))",
+    note: "Jira・Backlog の課題や、問題点を指す「課題」なら、そのまま残す"
+  },
   入口: {
     note: "人や物が出入りする場所と物事の始まりは「入り口」と書く"
   },
@@ -99,7 +109,8 @@ const LITERAL_EXCEPTIONS: Record<
   節: {
     // 数字(間の空白 1 つを許す)の後の「1 節」と、「お節」「かつお節」
     before: "(?<![0-9０-９] ?)(?<!お)",
-    after: "(?!々|(?<=その節)(?:は|には)|(?<=[るたいな]節)(?:がある|もある))"
+    after: "(?!々|(?<=その節)(?:は|には)|(?<=[るたいな]節)(?:がある|もある))",
+    note: "プログラムの予約語の後なら、「文」を付けるか何も付けない(catch 文、catch)"
   }
 }
 
