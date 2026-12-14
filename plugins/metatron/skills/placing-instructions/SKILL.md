@@ -6,7 +6,8 @@ description: 今後の振る舞いを残すとき、書く前に置き場(CLAUDE
 # 指示の置き場の判定
 
 残す内容の置き場を決め、案を示す。ARCHITECTURE に当たる内容だけを書き込みまで進め、それ以外の書き込みはセッションに任せる。
-承認・選択をユーザーに求めるときは、`../../references/asking-the-user.md` に従う。
+
+ユーザーに尋ねるときは、`../../references/asking-the-user.md` に従う。
 
 ## 手順
 

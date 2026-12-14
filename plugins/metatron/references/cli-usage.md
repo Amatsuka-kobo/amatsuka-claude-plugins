@@ -95,7 +95,7 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 - 写した後に元を消せなかったときは `source_remove_failed` で、設定の書き換えだけが失敗したときは `config_write_failed` で終わる。どちらも文書は正本へ写っている。`get config` を実行し直し、残った元の文書か `paths.architecture` の要素をユーザーに示す。
 - 成功の出力の `warnings` は、移した後の設定で取り直したものである。設定を書き換えられず、移した元が `paths.architecture` に残ったときは `stillListed` が `true` になる。
 - `--from` が無いときは、呼び出し方の誤りとして exit 2 で終わる。
-- 実行の前にユーザーの承認を得る。移す元と移す先を応答の本文に書いてから実行する。
+- 実行の前に、移す元と移す先を示してユーザーの承認を得る。尋ね方は `asking-the-user.md` に従う。
 
 ## stage から commit の 2 段階
 
@@ -104,7 +104,7 @@ ARCHITECTURE の書き込みは 2 段階で行う。
 `stage-architecture` と `commit-architecture` は、`updating-architecture` か `capturing-architecture` のスキルの手順の中で実行する。スキルの外で更新が要るときは、Skill ツールで `updating-architecture` を起動してから実行する。
 
 1. `stage-architecture` を実行し、`stagingId` と diff を得る。
-2. diff を小見出しごとに応答の本文に全文書き写し、ユーザーの承認を得る。ツールの出力を指して承認を求めない。
+2. diff を小見出しごとに示し、ユーザーの承認を得る。
 3. `commit-architecture --staging-id <id>` を実行して書き込む。
 
 `commit-architecture` が受けるのは `stage-architecture` の staging である。
@@ -125,7 +125,7 @@ ARCHITECTURE の書き込みは 2 段階で行う。
 
 diff は小見出しを単位に示し、単位ごとに承認を得る。単位は `diff.sections[].subsections` のうち `changed` が `true` の要素である。
 
-- 単位ごとに、何が変わるかの 1 行の要約、diff、承認の順で 1 メッセージに示す。
+- 単位ごとに、何が変わるかの 1 行の要約、diff、承認の順で 1 メッセージに示す。尋ね方は `asking-the-user.md` に従う。
 - diff は要素の `unified` を、バッククォート 4 つの ````diff のコードブロックに全文書き写す。文書のコードブロックの閉じ行で、3 つのフェンスが途中で閉じる。
 - 要素の `truncated` が `true` のときは、`unified` の代わりに `before` / `after` を、それぞれバッククォート 4 つのコードブロックに全文書き写す。
 - `heading` が `null` の要素は、セクション名に「(冒頭)」を付けて示す。セクションの唯一の要素なら、セクション名だけで示す。

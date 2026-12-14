@@ -15,7 +15,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 - ARCHITECTURE の更新は CLI だけで行う。Edit / Write で直接書き換えない。
 - ARCHITECTURE の本文は hook が毎セッション注入する。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
 - ARCHITECTURE と CLAUDE.md のどちらに書くかは `../../references/document-boundary.md` に従う。
-- 承認・確定・選択をユーザーに求めるときは、`../../references/asking-the-user.md` に従う。
+- ユーザーに尋ねるときは、`../../references/asking-the-user.md` に従う。
 
 ## 対象の文書
 
