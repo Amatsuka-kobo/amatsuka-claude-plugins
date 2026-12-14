@@ -17,7 +17,12 @@ import {
 import { loadConfig } from "../lib/config.js"
 import { createStaging } from "../lib/staging.js"
 import { type UnifiedDiffResult, unifiedDiff } from "./diff.js"
-import { isPlainObject, loadInputJson, readDocument } from "./input.js"
+import {
+  isPlainObject,
+  loadInputJson,
+  outsideDocumentMessage,
+  readDocument
+} from "./input.js"
 import {
   EXIT_USAGE,
   emitResult,
@@ -221,7 +226,17 @@ export function runStageArchitecture(ctx: StageContext): void {
     return
   }
   const { target } = resolved
-  const file = readDocument(target.path)
+  const file = readDocument(target.path, config.docRoot)
+  if (file.outside) {
+    // 外の本文との diff を返さず、リンク越しに書き込む staging も作らない。
+    emitWriteFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(target.path),
+      { valid: false, stagingId: null, path: target.path }
+    )
+    return
+  }
   const rawSections = (input.value as { sections?: unknown }).sections
   const reason = (input.value as { reason?: unknown }).reason
   const changes = rawSections as SectionChange[]

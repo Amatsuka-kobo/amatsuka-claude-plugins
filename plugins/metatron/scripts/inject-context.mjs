@@ -6,7 +6,26 @@ import path4 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/lib/architecture.ts
+import fs2 from "node:fs";
+
+// src/lib/inside-root.ts
 import fs from "node:fs";
+import path from "node:path";
+function realFileInside(file, root) {
+  try {
+    const real = fs.realpathSync(file);
+    const relative = path.relative(fs.realpathSync(root), real);
+    const inside = fs.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+    return inside ? real : null;
+  } catch {
+    return null;
+  }
+}
+function outsideRootWarning(relative) {
+  return `${relative} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6CE8\u5165\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+}
+
+// src/lib/architecture.ts
 var ARCHITECTURE_TITLE = "# ARCHITECTURE";
 var UNCLOSED_FENCE_WARNING = "\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u304C\u3042\u308A\u307E\u3059\u3002\u672A\u9589\u30D5\u30A7\u30F3\u30B9\u4EE5\u964D\u3092 1 \u30BB\u30AF\u30B7\u30E7\u30F3\u3068\u3057\u3066\u6271\u3044\u307E\u3057\u305F\u3002";
 function splitLines(text) {
@@ -132,7 +151,7 @@ function readArchitectureFile(filePath) {
   let text = "";
   let exists = false;
   try {
-    text = fs.readFileSync(filePath, "utf8");
+    text = fs2.readFileSync(filePath, "utf8");
     exists = true;
   } catch (err) {
     const code = err?.code;
@@ -153,12 +172,12 @@ function readArchitectureFile(filePath) {
 }
 
 // src/lib/claude-md.ts
-import fs2 from "node:fs";
-import path from "node:path";
+import fs3 from "node:fs";
+import path2 from "node:path";
 var CLAUDE_MD_CANDIDATES = ["CLAUDE.md", ".claude/CLAUDE.md"];
 function readOrNull(filePath) {
   try {
-    return fs2.readFileSync(filePath, "utf8");
+    return fs3.readFileSync(filePath, "utf8");
   } catch {
     return null;
   }
@@ -181,7 +200,7 @@ function mentions(text) {
     const outsideCode = line.replace(/`[^`]*`/g, " ");
     for (const match of outsideCode.matchAll(/(?:^|\s)@(\S+)/g)) {
       const token = match[1].replace(/[.,;:)\]、。」]+$/, "");
-      if (token !== "") found.add(path.posix.normalize(token));
+      if (token !== "") found.add(path2.posix.normalize(token));
     }
   }
   return found;
@@ -189,11 +208,11 @@ function mentions(text) {
 function existingMentions(docRoot) {
   const existing = /* @__PURE__ */ new Set();
   for (const rel of CLAUDE_MD_CANDIDATES) {
-    const text = readOrNull(path.join(docRoot, rel));
+    const text = readOrNull(path2.join(docRoot, rel));
     if (text === null) continue;
     for (const m of mentions(text)) {
       existing.add(
-        rel === "CLAUDE.md" ? m : path.posix.normalize(`.claude/${m}`)
+        rel === "CLAUDE.md" ? m : path2.posix.normalize(`.claude/${m}`)
       );
     }
   }
@@ -202,8 +221,8 @@ function existingMentions(docRoot) {
 
 // src/lib/config.ts
 import { spawnSync } from "node:child_process";
-import fs3 from "node:fs";
-import path2 from "node:path";
+import fs4 from "node:fs";
+import path3 from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var ARCHITECTURE_PATH = "ARCHITECTURE.md";
@@ -213,21 +232,21 @@ function isPlainObject(value) {
 }
 function realpathOrSelf(dir) {
   try {
-    return fs3.realpathSync(dir);
+    return fs4.realpathSync(dir);
   } catch {
     return dir;
   }
 }
 function hasConfigFile(dir) {
   try {
-    return fs3.existsSync(path2.join(dir, CONFIG_FILENAME));
+    return fs4.existsSync(path3.join(dir, CONFIG_FILENAME));
   } catch {
     return false;
   }
 }
 function existsGit(dir) {
   try {
-    return fs3.existsSync(path2.join(dir, ".git"));
+    return fs4.existsSync(path3.join(dir, ".git"));
   } catch {
     return false;
   }
@@ -243,20 +262,20 @@ function gitToplevel(cwd) {
     if (res.status !== 0) return null;
     const out = res.stdout?.trim();
     if (!out) return null;
-    return path2.resolve(out);
+    return path3.resolve(out);
   } catch {
     return null;
   }
 }
 function findDocRoot(startDir) {
-  const start = realpathOrSelf(path2.resolve(startDir ?? process.cwd()));
+  const start = realpathOrSelf(path3.resolve(startDir ?? process.cwd()));
   if (hasConfigFile(start)) return start;
   const top = gitToplevel(start);
   let dir = start;
   while (true) {
     if (hasConfigFile(dir)) return dir;
     if (top ? dir === top : existsGit(dir)) break;
-    const parent = path2.dirname(dir);
+    const parent = path3.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -267,10 +286,10 @@ function normalizeSeparators(value) {
   return value.replace(/\\/g, "/");
 }
 function looksAbsolute(value) {
-  return path2.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
+  return path3.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
 }
 function toPosix(value) {
-  return value.split(path2.sep).join("/");
+  return value.split(path3.sep).join("/");
 }
 function resolveConfiguredPath(docRoot, raw, label, warnings) {
   if (typeof raw !== "string" || raw.trim() === "") {
@@ -284,9 +303,9 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
     );
     return null;
   }
-  const absolute = path2.resolve(docRoot, value);
-  const relative = path2.relative(docRoot, absolute);
-  const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative);
+  const absolute = path3.resolve(docRoot, value);
+  const relative = path3.relative(docRoot, absolute);
+  const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path3.sep}`) || path3.isAbsolute(relative);
   if (escapes) {
     warnings.push(
       `${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
@@ -298,13 +317,13 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
 function resolveFolderArchitectures(docRoot, raw, warnings) {
   if (raw === void 0) return [];
   const items = Array.isArray(raw) ? raw : [raw];
-  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
   const result = [];
   items.forEach((item, index) => {
     const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
     const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
     if (absolute === null) return;
-    if (path2.basename(absolute) !== ARCHITECTURE_PATH) {
+    if (path3.basename(absolute) !== ARCHITECTURE_PATH) {
       warnings.push(
         `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
       );
@@ -322,28 +341,28 @@ function renamedFolders(docRoot, raw) {
   for (const item of items) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
     if (absolute === null) continue;
-    if (path2.basename(absolute) === ARCHITECTURE_PATH) continue;
+    if (path3.basename(absolute) === ARCHITECTURE_PATH) continue;
     if (!result.includes(absolute)) result.push(absolute);
   }
   return result;
 }
 function isFileSafe(target) {
   try {
-    return fs3.statSync(target).isFile();
+    return fs4.statSync(target).isFile();
   } catch {
     return false;
   }
 }
 function sameFile(a, b) {
   try {
-    return fs3.realpathSync(a) === fs3.realpathSync(b);
+    return fs4.realpathSync(a) === fs4.realpathSync(b);
   } catch {
     return false;
   }
 }
 function migrationWarning(docRoot, folders, warnings, renamed = []) {
-  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
-  const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
+  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
+  const legacy = path3.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
   const rootExists = isFileSafe(root);
   const parts = [];
   const candidates = [];
@@ -357,14 +376,14 @@ function migrationWarning(docRoot, folders, warnings, renamed = []) {
     const listed = [...folders, ...renamed].filter((p) => isFileSafe(p));
     if (listed.length > 0) {
       candidates.push(...listed);
-      const names = listed.map((p) => toPosix(path2.relative(docRoot, p))).join("\u30FB");
+      const names = listed.map((p) => toPosix(path3.relative(docRoot, p))).join("\u30FB");
       parts.push(
         `\u6B63\u672C\u306E ${ARCHITECTURE_PATH} \u304C\u3042\u308A\u307E\u305B\u3093\u3002${names} \u306E\u3046\u3061\u6B63\u672C\u306B\u3059\u308B\u3082\u306E\u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
       );
     }
   }
   if (parts.length > 0) warnings.push(parts.join(""));
-  return candidates.map((p) => toPosix(path2.relative(docRoot, p)));
+  return candidates.map((p) => toPosix(path3.relative(docRoot, p)));
 }
 function resolveExcludeAgentTypes(source, warnings) {
   const injection = source?.injection;
@@ -380,7 +399,7 @@ function resolveExcludeAgentTypes(source, warnings) {
   return [...new Set(raw.map((v) => v.trim()))];
 }
 function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
-  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
   const migrationCandidates = migrationWarning(
     docRoot,
     folders,
@@ -403,7 +422,7 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings, exclu
 function defaultsFor(docRoot, warnings) {
   return buildConfig(
     docRoot,
-    path2.join(docRoot, CONFIG_FILENAME),
+    path3.join(docRoot, CONFIG_FILENAME),
     false,
     [],
     warnings
@@ -412,14 +431,14 @@ function defaultsFor(docRoot, warnings) {
 function loadConfigInner(startDir) {
   const warnings = [];
   const docRoot = findDocRoot(startDir);
-  const configPath = path2.join(docRoot, CONFIG_FILENAME);
+  const configPath = path3.join(docRoot, CONFIG_FILENAME);
   let configExists = false;
   let parsed;
   let parseOk = false;
   try {
-    if (fs3.existsSync(configPath)) {
+    if (fs4.existsSync(configPath)) {
       configExists = true;
-      parsed = JSON.parse(fs3.readFileSync(configPath, "utf8"));
+      parsed = JSON.parse(fs4.readFileSync(configPath, "utf8"));
       parseOk = true;
     }
   } catch {
@@ -473,7 +492,7 @@ function loadConfig(startDir) {
   } catch {
     let docRoot;
     try {
-      docRoot = path2.resolve(startDir ?? process.cwd());
+      docRoot = path3.resolve(startDir ?? process.cwd());
     } catch {
       docRoot = startDir ?? ".";
     }
@@ -529,23 +548,6 @@ function readHookInput() {
     });
     process.stdin.on("error", () => finish({}));
   });
-}
-
-// src/lib/inside-root.ts
-import fs4 from "node:fs";
-import path3 from "node:path";
-function realFileInside(file, root) {
-  try {
-    const real = fs4.realpathSync(file);
-    const relative = path3.relative(fs4.realpathSync(root), real);
-    const inside = fs4.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path3.sep}`) && !path3.isAbsolute(relative);
-    return inside ? real : null;
-  } catch {
-    return null;
-  }
-}
-function outsideRootWarning(relative) {
-  return `${relative} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6CE8\u5165\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
 }
 
 // src/lib/render-architecture.ts

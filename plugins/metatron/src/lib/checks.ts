@@ -6,6 +6,7 @@
 
 import fs from "node:fs"
 import path from "node:path"
+import { realFileInside } from "./inside-root.js"
 
 export const CHECKS_MARKER = "metatron:checks"
 
@@ -496,9 +497,16 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
         skipped++
         continue
       }
+      // 走査から読むまでの間に、外を指すリンクへ差し替えられたファイルは読まない。
+      // 読むのは確かめた実体パスにする。
+      const real = realFileInside(path.join(root, file), root)
+      if (real === null) {
+        skipped++
+        continue
+      }
       let text: string
       try {
-        text = fs.readFileSync(path.join(root, file), "utf8")
+        text = fs.readFileSync(real, "utf8")
       } catch {
         return {
           ok: false,

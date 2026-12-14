@@ -14,7 +14,7 @@ import {
   type ArchitectureSection as ScanArchitectureSection,
   scan
 } from "../lib/scan.js"
-import { readDocument } from "./input.js"
+import { outsideDocumentMessage, readDocument } from "./input.js"
 import {
   emitReadFailure,
   emitResult,
@@ -64,7 +64,16 @@ export function runDiffArchitecture(ctx: AnalysisContext): void {
       return
     }
     const { target } = resolved
-    const file = readDocument(target.path)
+    const file = readDocument(target.path, config.docRoot)
+    if (file.outside) {
+      emitReadFailure(
+        command,
+        "outside_root",
+        outsideDocumentMessage(target.path),
+        { path: target.path, warnings: [...config.warnings, ...file.warnings] }
+      )
+      return
+    }
     const doc = parseArchitectureForRead(file.text)
     const domains = extractDomains(file.text)
 

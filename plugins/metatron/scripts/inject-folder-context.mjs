@@ -303,7 +303,26 @@ import fs5 from "node:fs";
 import path4 from "node:path";
 
 // src/lib/architecture.ts
+import fs3 from "node:fs";
+
+// src/lib/inside-root.ts
 import fs2 from "node:fs";
+import path2 from "node:path";
+function realFileInside(file, root) {
+  try {
+    const real = fs2.realpathSync(file);
+    const relative = path2.relative(fs2.realpathSync(root), real);
+    const inside = fs2.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path2.sep}`) && !path2.isAbsolute(relative);
+    return inside ? real : null;
+  } catch {
+    return null;
+  }
+}
+function outsideRootWarning(relative) {
+  return `${relative} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6CE8\u5165\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+}
+
+// src/lib/architecture.ts
 var ARCHITECTURE_TITLE = "# ARCHITECTURE";
 var UNCLOSED_FENCE_WARNING = "\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u304C\u3042\u308A\u307E\u3059\u3002\u672A\u9589\u30D5\u30A7\u30F3\u30B9\u4EE5\u964D\u3092 1 \u30BB\u30AF\u30B7\u30E7\u30F3\u3068\u3057\u3066\u6271\u3044\u307E\u3057\u305F\u3002";
 function splitLines(text) {
@@ -429,7 +448,7 @@ function readArchitectureFile(filePath) {
   let text = "";
   let exists = false;
   try {
-    text = fs2.readFileSync(filePath, "utf8");
+    text = fs3.readFileSync(filePath, "utf8");
     exists = true;
   } catch (err) {
     const code = err?.code;
@@ -450,9 +469,9 @@ function readArchitectureFile(filePath) {
 }
 
 // src/lib/bash-paths.ts
-import fs3 from "node:fs";
+import fs4 from "node:fs";
 import os from "node:os";
-import path2 from "node:path";
+import path3 from "node:path";
 var MAX_WORD_BYTES = 4096;
 var MAX_PATHS = 500;
 var KEYWORDS = /* @__PURE__ */ new Set([
@@ -469,7 +488,7 @@ var KEYWORDS = /* @__PURE__ */ new Set([
 ]);
 function expandHome(word) {
   if (word === "~") return os.homedir();
-  if (word.startsWith("~/")) return path2.join(os.homedir(), word.slice(2));
+  if (word.startsWith("~/")) return path3.join(os.homedir(), word.slice(2));
   return word;
 }
 function usable(word) {
@@ -478,8 +497,8 @@ function usable(word) {
 function looksLikePath(word, base) {
   if (!usable(word)) return null;
   const expanded = expandHome(word);
-  const absolute = path2.resolve(base, expanded);
-  if (expanded.includes("/") || fs3.existsSync(absolute)) return absolute;
+  const absolute = path3.resolve(base, expanded);
+  if (expanded.includes("/") || fs4.existsSync(absolute)) return absolute;
   return null;
 }
 function pathsInCommand(command, cwd) {
@@ -516,7 +535,7 @@ function pathsInCommand(command, cwd) {
       if (word.startsWith("-") && word !== "-") return;
       cdPending = false;
       if (!usable(word)) return;
-      const target = path2.resolve(base, expandHome(word));
+      const target = path3.resolve(base, expandHome(word));
       add(target);
       base = target;
       return;
@@ -644,23 +663,6 @@ function pathsInCommand(command, cwd) {
   }
   finishWord();
   return [...found];
-}
-
-// src/lib/inside-root.ts
-import fs4 from "node:fs";
-import path3 from "node:path";
-function realFileInside(file, root) {
-  try {
-    const real = fs4.realpathSync(file);
-    const relative = path3.relative(fs4.realpathSync(root), real);
-    const inside = fs4.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path3.sep}`) && !path3.isAbsolute(relative);
-    return inside ? real : null;
-  } catch {
-    return null;
-  }
-}
-function outsideRootWarning(relative) {
-  return `${relative} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6CE8\u5165\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
 }
 
 // src/lib/patch-paths.ts

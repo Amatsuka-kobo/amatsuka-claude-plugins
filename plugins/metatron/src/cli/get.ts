@@ -15,7 +15,7 @@ import {
 } from "../lib/architecture.js"
 import { loadConfig, type ResolvedConfig } from "../lib/config.js"
 import { stringFlag } from "./args.js"
-import { readDocument } from "./input.js"
+import { outsideDocumentMessage, readDocument } from "./input.js"
 import {
   emitReadFailure,
   emitResult,
@@ -55,7 +55,7 @@ function targetOf(
 export function runGetConfig(ctx: GetContext): void {
   const command = "get config"
   const config = configOf(ctx.cwd)
-  const architecture = readDocument(config.architecturePath)
+  const architecture = readDocument(config.architecturePath, config.docRoot)
   const warnings = [...config.warnings, ...architecture.warnings]
   noteWarnings(warnings)
   emitResult(command, {
@@ -96,12 +96,27 @@ export function runGetArchitecture(ctx: GetContext): void {
   const config = configOf(ctx.cwd)
   const target = targetOf(command, config, ctx)
   if (target === null) return
-  const file = readDocument(target.path)
+  const file = readDocument(target.path, config.docRoot)
   const doc = parseArchitectureForRead(file.text)
   const warnings = [...config.warnings, ...file.warnings, ...doc.warnings]
   noteWarnings(warnings)
 
   const section = stringFlag(ctx.flags, "section")
+
+  if (file.outside) {
+    emitReadFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(target.path),
+      {
+        path: target.path,
+        exists: false,
+        section: section ?? null,
+        warnings
+      }
+    )
+    return
+  }
 
   if (!file.exists) {
     emitReadFailure(
@@ -179,10 +194,26 @@ export function runGetDomains(ctx: GetContext): void {
   const config = configOf(ctx.cwd)
   const target = targetOf(command, config, ctx)
   if (target === null) return
-  const file = readDocument(target.path)
+  const file = readDocument(target.path, config.docRoot)
   const result = extractDomains(file.text)
   const warnings = [...config.warnings, ...file.warnings, ...result.warnings]
   noteWarnings(warnings)
+
+  if (file.outside) {
+    emitReadFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(target.path),
+      {
+        path: target.path,
+        exists: false,
+        reason: "outside_root",
+        domains: null,
+        warnings
+      }
+    )
+    return
+  }
 
   if (!result.ok) {
     emitReadFailure(

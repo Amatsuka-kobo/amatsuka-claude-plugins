@@ -6,7 +6,7 @@
 import { extractChecks } from "../lib/architecture.js"
 import { runChecks } from "../lib/checks.js"
 import { loadConfig } from "../lib/config.js"
-import { readDocument } from "./input.js"
+import { outsideDocumentMessage, readDocument } from "./input.js"
 import { emitResult, note, noteWarnings } from "./output.js"
 import { resolveTarget } from "./target.js"
 
@@ -34,8 +34,12 @@ export function runCheck(ctx: CheckContext): void {
     return
   }
   const { target } = resolved
-  const file = readDocument(target.path)
+  const file = readDocument(target.path, config.docRoot)
   const warnings = [...config.warnings, ...file.warnings]
+  if (file.outside) {
+    fail("outside_root", outsideDocumentMessage(target.path), warnings)
+    return
+  }
   if (!file.exists) {
     fail("architecture_missing", `${target.path} がありません。`, warnings)
     return

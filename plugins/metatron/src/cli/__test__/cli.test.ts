@@ -9,7 +9,7 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterAll, expect, test } from "vitest"
 import { findSection, parseArchitecture } from "../../lib/architecture.js"
 import { lockPathFor } from "../../lib/file-lock.js"
@@ -20,6 +20,9 @@ import { READ_SUBCOMMANDS, WRITE_SUBCOMMANDS } from "../main.js"
 import { USAGE_LINES } from "../paths.js"
 
 const CLI = fileURLToPath(new URL("../../metatron-cli.ts", import.meta.url))
+const FAULT_SWAP = fileURLToPath(
+  new URL("../../testing/fault-swap-link.mjs", import.meta.url)
+)
 
 const tmpDirs: string[] = []
 
@@ -1326,4 +1329,86 @@ test("空の本文のセクションを追加すると、見出しだけの単�
     before: null,
     changed: true
   })
+})
+
+// #290: docRoot の外を指す symlink の文書は、本文を出さずに理由を返す。
+function outsideLinkRoot(): { root: string; secret: string } {
+  const outside = mkTmp()
+  const secret = writeFile(outside, "secret.md", "## 秘密\n\nSECRET-290\n")
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  fs.symlinkSync(secret, path.join(root, "ARCHITECTURE.md"))
+  return { root, secret }
+}
+
+test.each(
+  [
+    ["get", "architecture"],
+    ["get", "domains"],
+    ["get", "config"],
+    ["check"],
+    ["diff-architecture"]
+  ].map((args) => [args.join(" "), args] as const)
+)("OR1: %s は外を指す文書の本文を出さない", (_name, args) => {
+  const { root } = outsideLinkRoot()
+  const run = runCli([...args], root)
+  expect(run.json).not.toBeNull()
+  expect(run.stdout).not.toContain("SECRET-290")
+  expect(run.stdout).not.toContain("秘密")
+})
+
+test("OR2: get architecture は外を指す文書に outside_root を返す", () => {
+  const { root } = outsideLinkRoot()
+  const run = runCli(["get", "architecture"], root)
+  expect(run.status).toBe(0)
+  expect(run.json).toMatchObject({ ok: false, error: "outside_root" })
+})
+
+test("OR3: stage-architecture は外を指す文書を拒否し、リンク先を変えない", () => {
+  const { root, secret } = outsideLinkRoot()
+  const inputPath = writeFile(
+    mkTmp(),
+    "input.json",
+    JSON.stringify({
+      sections: [{ heading: "システム概要", body: "概要" }]
+    })
+  )
+  const run = runCli(["stage-architecture", "--input", inputPath], root)
+  expect(run.status).not.toBe(0)
+  expect(run.json).toMatchObject({ error: "outside_root" })
+  expect(run.stdout).not.toContain("SECRET-290")
+  expect(fs.readFileSync(secret, "utf8")).toBe("## 秘密\n\nSECRET-290\n")
+})
+
+test("OR4: リポジトリの中を指す symlink の文書は今までどおり読む", () => {
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  writeFile(root, "shared/arch.md", ARCHITECTURE)
+  fs.symlinkSync("shared/arch.md", path.join(root, "ARCHITECTURE.md"))
+  const run = runCli(["get", "architecture"], root)
+  expect(run.json).toMatchObject({ ok: true, text: ARCHITECTURE })
+})
+
+test("OR5: 確かめた後にリンクを外へ差し替えられても、外の本文を出さない", () => {
+  const outside = mkTmp()
+  const secret = writeFile(outside, "secret.md", "## 秘密\n\nSECRET-290\n")
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  writeFile(root, "shared/arch.md", ARCHITECTURE)
+  const link = path.join(root, "ARCHITECTURE.md")
+  fs.symlinkSync("shared/arch.md", link)
+  const stdout = runTs(CLI, ["get", "architecture"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+      SWAP_LINK: link,
+      SWAP_TARGET: secret
+    },
+    stdio: ["pipe", "pipe", "pipe"],
+    encoding: "utf8"
+  })
+  expect(fs.readlinkSync(link)).toBe(secret)
+  expect(stdout).not.toContain("SECRET-290")
+  expect(JSON.parse(stdout)).toMatchObject({ ok: true, text: ARCHITECTURE })
 })

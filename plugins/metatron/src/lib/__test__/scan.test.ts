@@ -1028,3 +1028,26 @@ test("diffArchitecture は壊れた入力でも例外を投げない", () => {
     ARCHITECTURE_SECTIONS.length
   )
 })
+
+test("#290: root の外を指す設定ファイルの symlink は読まず、中を指すものは読む", () => {
+  const outside = mkTmp()
+  writeJson(outside, "package.json", { scripts: { "secret-290": "x" } })
+  write(outside, "pyproject.toml", '[project]\nname = "secret-290"\n')
+  const dir = mkTmp()
+  fs.symlinkSync(
+    path.join(outside, "package.json"),
+    path.join(dir, "package.json")
+  )
+  fs.symlinkSync(
+    path.join(outside, "pyproject.toml"),
+    path.join(dir, "pyproject.toml")
+  )
+  writeJson(dir, "shared/tsconfig.json", {
+    compilerOptions: { target: "es2099" }
+  })
+  fs.symlinkSync("shared/tsconfig.json", path.join(dir, "tsconfig.json"))
+
+  const result = scan(dir, { root: dir })
+  expect(JSON.stringify(result)).not.toContain("secret-290")
+  expect(JSON.stringify(result.languages)).toContain("es2099")
+})

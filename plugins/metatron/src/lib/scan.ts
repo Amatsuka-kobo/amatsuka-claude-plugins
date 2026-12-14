@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { findDocRoot } from "./config.js"
+import { realFileInside } from "./inside-root.js"
 
 // ---------------------------------------------------------------------------
 // 定数
@@ -435,9 +436,15 @@ function compareStrings(a: string, b: string): number {
   return 0
 }
 
-function readTextFile(file: string): string | null {
+/**
+ * root の中の通常のファイルなら、その実体を読む。root の外を指す symlink の先は読まない。
+ * ponytail: 境界は走査の root。フォルダの文書の走査では、リポジトリの中でもフォルダの外を指すリンクは読まない。
+ */
+function readTextFile(file: string, root: string): string | null {
+  const real = realFileInside(file, root)
+  if (real === null) return null
   try {
-    return fs.readFileSync(file, "utf8")
+    return fs.readFileSync(real, "utf8")
   } catch {
     return null
   }
@@ -452,8 +459,8 @@ function fileExists(file: string): boolean {
 }
 
 /** JSON を読む。読めない・壊れている場合は `null` を返し、例外を投げない。 */
-function readJsonFile(file: string): unknown {
-  const text = readTextFile(file)
+function readJsonFile(file: string, root: string): unknown {
+  const text = readTextFile(file, root)
   if (text === null) return null
   try {
     return JSON.parse(text)
@@ -466,8 +473,8 @@ function readJsonFile(file: string): unknown {
  * JSONC(コメント付き JSON)を読む。`tsconfig.json` がコメントを含みうるため。
  * 素の `JSON.parse` に失敗したときだけ、コメントを除去して 1 度だけ再試行する。
  */
-function readJsoncFile(file: string): unknown {
-  const text = readTextFile(file)
+function readJsoncFile(file: string, root: string): unknown {
+  const text = readTextFile(file, root)
   if (text === null) return null
   try {
     return JSON.parse(text)
@@ -738,7 +745,7 @@ function readRootText(
   rel: string
 ): string | null {
   const file = rootFile(root, ignored, rel)
-  return file === null ? null : readTextFile(file)
+  return file === null ? null : readTextFile(file, root)
 }
 
 function recordFile(state: WalkState, rel: string): void {
@@ -916,7 +923,7 @@ function scanLanguages(
   const tsconfigPath = rootFile(root, ignored, "tsconfig.json")
   if (tsconfigPath !== null && fileExists(tsconfigPath)) {
     const details: Record<string, string> = {}
-    const parsed = readJsoncFile(tsconfigPath)
+    const parsed = readJsoncFile(tsconfigPath, root)
     if (isPlainObject(parsed)) {
       const options = parsed.compilerOptions
       if (isPlainObject(options)) {
@@ -1223,7 +1230,7 @@ function scanDocuments(
       truncation.documents = true
       break
     }
-    const text = readTextFile(path.join(root, rel))
+    const text = readTextFile(path.join(root, rel), root)
     if (text === null) continue
     const { headings, truncated } = extractHeadings(
       text,
@@ -1285,7 +1292,7 @@ function scanInner(
 
   const packageJsonPath = rootFile(root, state.ignored, "package.json")
   const packageJsonRaw =
-    packageJsonPath === null ? null : readJsonFile(packageJsonPath)
+    packageJsonPath === null ? null : readJsonFile(packageJsonPath, root)
   const packageJsonExists =
     packageJsonPath !== null && fileExists(packageJsonPath)
   const packageJson = isPlainObject(packageJsonRaw) ? packageJsonRaw : null
