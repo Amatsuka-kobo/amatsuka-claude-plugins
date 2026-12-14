@@ -217,8 +217,7 @@ function pushesToProtectedBranch(invocations: GitInvocation[]): boolean {
 // 投稿する本文のマーカー(設計書 §6.8「投稿する本文のマーカー」)
 //
 // run が active な間、GitHub へ本文を投稿する gh のコマンドには
-// `<!-- codiel:generated -->` を求める。マーカーの検査は guard-github-mcp と
-// 関数を共有せず、このファイルの中だけで完結させる(計画書 §12 の不採用案)。
+// `<!-- codiel:generated -->` を求める。
 // ---------------------------------------------------------------------------
 
 const GENERATED_MARKER = "<!-- codiel:generated -->"
@@ -2200,7 +2199,7 @@ try {
       if (problem) emit("deny", problem)
     }
     // gh api・curl・hub などによる PR の作成。フェーズは gh pr create と同じに判定し、通っても
-    // codiel のラベルを付けられないので拒む(GitHub MCP の create_pull_request と同じ)
+    // codiel のラベルを付けられないので拒む
     if (extra.pr) {
       const problem = ghPostPhaseProblem("pr", {
         ...st,

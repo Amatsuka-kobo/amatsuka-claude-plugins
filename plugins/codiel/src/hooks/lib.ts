@@ -82,8 +82,7 @@ export function subForPath(
   return null
 }
 
-// Issue と PR の作成を許すフェーズの検査。guard-bash(gh)と guard-github-mcp(GitHub MCP)が
-// 同じ規則で判定するために共有する。マーカーの検査は共有せず、各 hook に置く。
+// Issue と PR の作成を許すフェーズの検査。guard-bash が gh の作成のコマンドに当てる。
 // adjust の間(state が adjust を持つ間)は、Issue の作成を許し、PR の作成を拒む(1.3 設計書 3.2)。
 // 許すときは null、拒むときは理由を返す。
 export function ghPostPhaseProblem(
@@ -107,7 +106,7 @@ export function ghPostPhaseProblem(
 const PUSH_FALSE_POSITIVE_HINT =
   'push のつもりが無いのに拒まれたとき(コミットメッセージ・検索の語・引数の値に git と push が並ぶとき、語に git-push を含むとき)は、メッセージを Write ツールでファイルに書いて -F で渡すか、検索の語を分けて(`grep "git[ ]push"` など)書き直すか、引数の値やブランチ名から git と push の並びを外してください'
 
-// push と、ブランチへの書き込み(gh api・GitHub MCP)をフェーズで判定する。workflow フェーズの決まった形の
+// push と、ブランチへの書き込み(gh api など)をフェーズで判定する。workflow フェーズの決まった形の
 // push は guard-bash だけが読むので、ここでは扱わない
 export function pushPhaseProblem(
   state: Pick<RunState, "phase" | "phases" | "adjust">

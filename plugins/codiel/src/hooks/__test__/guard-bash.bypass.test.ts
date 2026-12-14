@@ -115,7 +115,7 @@ test("止めた run がある間も Raguel の記録はシェルで書き換え�
   expect(cdWrite?.permissionDecisionReason).toContain("片付ける")
 })
 
-// --- gh api・curl・GitHub MCP 以外の書き方の push と PR の作成 ---
+// --- gh api・curl など、git push と gh pr create 以外の書き方の push と PR の作成 ---
 
 const API_PR_CREATES = [
   "gh api repos/o/r/pulls -f title=t -f head=codiel/demo -f base=main",
