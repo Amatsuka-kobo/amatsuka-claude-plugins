@@ -464,7 +464,7 @@ function findGitInvocations(commands) {
       }
       const subcommand = tokens[idx];
       if (subcommand !== void 0) {
-        invocations.push({ tokens, subIdx: idx, subcommand });
+        invocations.push({ tokens, gitIdx, subIdx: idx, subcommand });
       }
       const rest = tokens.slice(gitIdx + 1).findIndex((tok) => isGitToken(tok));
       gitIdx = rest === -1 ? -1 : gitIdx + 1 + rest;
@@ -1453,6 +1453,9 @@ function readAliases(cmd, args, cwd, sep) {
   }
   return out;
 }
+var CONFIG_RELOCATION_RE = /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|HOME|XDG_CONFIG_HOME)\b|\.git\/config|gitconfig|\[alias\]/;
+var GH_CONFIG_RELOCATION_RE = /\b(GH_CONFIG_DIR|XDG_CONFIG_HOME|HOME|AppData)\b|gh\/config\.yml/;
+var GIT_LAUNCHER_RE = /^(xargs|find|parallel|watch|flock|stdbuf|ionice|strace)$/;
 var ASSIGN_PREFIXES = new Set(
   "export declare typeset local readonly env sudo command builtin exec time nice nohup timeout { ! if then else elif do while until".split(
     " "
@@ -1480,17 +1483,25 @@ function remoteWrites(cmd, cwd) {
   const commands = gitCommandsByTokens(cmd);
   const invocations = findGitInvocations(commands);
   const definesAlias = invocations.some(
-    (inv) => inv.tokens.some((t) => /(^|=)alias\./.test(t))
+    (inv) => inv.tokens.some(
+      (t) => /(^|=)(alias|include|includeif)\./i.test(t) || t.startsWith("--config-env")
+    )
   );
+  const relocates = CONFIG_RELOCATION_RE.test(cmd);
   let gitAliases;
   for (const inv of invocations) {
-    const sub = inv.subcommand;
-    if (sub === "push") continue;
+    let subIdx = inv.subIdx;
+    while (/^(\d*|&)[<>]/.test(inv.tokens[subIdx] ?? ""))
+      subIdx += /^(\d*|&)[<>]+&?$/.test(inv.tokens[subIdx]) ? 2 : 1;
+    const sub = inv.tokens[subIdx];
+    if (sub === void 0 || sub === "push") continue;
     if (sub === "pull-request") res.pr = true;
     else if (GIT_PUSH_SUBCOMMANDS.includes(sub) || sub === "subtree" && inv.tokens.slice(inv.subIdx + 1).includes("push") || /[$`]/.test(sub))
       res.push = true;
     else if (!GIT_BUILTINS.has(sub)) {
-      if (definesAlias) res.push = true;
+      const gitAtCommand = inAssignPosition(inv.tokens, inv.gitIdx) || GIT_LAUNCHER_RE.test(path5.basename(inv.tokens[0]));
+      if (definesAlias || relocates && gitAtCommand && sub !== "lfs")
+        res.push = true;
       else {
         gitAliases ??= readAliases(
           "git",
@@ -1503,7 +1514,7 @@ function remoteWrites(cmd, cwd) {
     }
   }
   let ghAliases;
-  const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd);
+  const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd) || GH_CONFIG_RELOCATION_RE.test(cmd);
   for (const words of commands) {
     if (words.some((w) => GIT_PUSH_BINARY_RE.test(path5.basename(w))))
       res.push = true;
@@ -1515,56 +1526,54 @@ function remoteWrites(cmd, cwd) {
             push: GIT_PUSH_TEXT_RE.test(words[k + 1]),
             pr: GH_PR_TEXT_RE.test(words[k + 1])
           });
-      continue;
     }
-    const at = words.findIndex(
-      (w) => ["gh", "curl", "wget"].includes(path5.basename(w))
-    );
-    if (at === -1) continue;
-    const name = path5.basename(words[at]);
-    const rest = words.slice(at + 1);
-    if (name === "curl" || name === "wget") {
-      if (rest.some((w) => GITHUB_HOST_RE.test(w))) add(curlWrites(rest, cwd));
-      continue;
-    }
-    const ghTokens = [words[at], ...rest];
-    const skip = (from) => {
-      let idx = from;
-      while (idx < ghTokens.length && ghTokens[idx].startsWith("-"))
-        idx += GH_VALUE_OPTS.includes(ghTokens[idx]) ? 2 : 1;
-      return idx;
-    };
-    const objIdx = skip(1);
-    const object = ghTokens[objIdx];
-    if (object === void 0) continue;
-    if (object === "api") add(ghApiWrites(ghTokens, cwd));
-    else if (!GH_BUILTINS.has(object)) {
-      if (definesGhAlias) add({ push: true, pr: true });
-      else {
-        ghAliases ??= readAliases(
-          "gh",
-          ["alias", "list"],
-          cwd,
-          /^(\S+):\s+(.*)$/
-        );
-        const body = ghAliases.get(object);
-        if (body === void 0) continue;
-        if (/^\s*api\b/.test(body))
-          add(
-            ghApiWrites(
-              [
-                "gh",
-                ...body.trim().split(/\s+/),
-                ...ghTokens.slice(objIdx + 1)
-              ],
-              cwd
-            )
+    for (let at = 0; at < words.length; at++) {
+      if (!["gh", "curl", "wget"].includes(path5.basename(words[at]))) continue;
+      const name = path5.basename(words[at]);
+      const rest = words.slice(at + 1);
+      if (name === "curl" || name === "wget") {
+        if (rest.some((w) => GITHUB_HOST_RE.test(w))) add(curlWrites(rest, cwd));
+        continue;
+      }
+      const ghTokens = [words[at], ...rest];
+      const skip = (from) => {
+        let idx = from;
+        while (idx < ghTokens.length && ghTokens[idx].startsWith("-"))
+          idx += GH_VALUE_OPTS.includes(ghTokens[idx]) ? 2 : 1;
+        return idx;
+      };
+      const objIdx = skip(1);
+      const object = ghTokens[objIdx];
+      if (object === void 0) continue;
+      if (object === "api") add(ghApiWrites(ghTokens, cwd));
+      else if (!GH_BUILTINS.has(object)) {
+        if (definesGhAlias) add({ push: true, pr: true });
+        else {
+          ghAliases ??= readAliases(
+            "gh",
+            ["alias", "list"],
+            cwd,
+            /^(\S+):\s+(.*)$/
           );
-        else
-          add({
-            push: GIT_PUSH_TEXT_RE.test(body),
-            pr: /^\s*pr\s+(create|new)\b/.test(body) || GH_PR_TEXT_RE.test(body)
-          });
+          const body = ghAliases.get(object);
+          if (body === void 0) continue;
+          if (/^\s*api\b/.test(body))
+            add(
+              ghApiWrites(
+                [
+                  "gh",
+                  ...body.trim().split(/\s+/),
+                  ...ghTokens.slice(objIdx + 1)
+                ],
+                cwd
+              )
+            );
+          else
+            add({
+              push: GIT_PUSH_TEXT_RE.test(body),
+              pr: /^\s*pr\s+(create|new)\b/.test(body) || GH_PR_TEXT_RE.test(body)
+            });
+        }
       }
     }
   }

@@ -236,6 +236,74 @@ test.skipIf(!hasGh)(
   }
 )
 
+// インタプリタ名の語を引数に置いても、gh api と curl の書き込みの判定を飛ばさない(#488)
+test("インタプリタ名の語を含む gh api と curl の書き込みも、push できないフェーズでは拒む", () => {
+  const root = setupRun()
+  for (const command of [
+    "curl -X PATCH -A node https://api.github.com/repos/o/r/git/refs/heads/x -d '{}'",
+    "gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=abc --jq ruby",
+    "gh api repos/o/r/pulls -f title=python -f head=x -f base=main"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+})
+
+// cd・-C・設定の置き場の環境変数で、alias を読む置き場を変えうるときは、未知のサブコマンドを push とみなす(#488)
+test("設定の置き場を変えうる書き方で呼んだ未知の git サブコマンドは拒み、組み込みのサブコマンドは通す", () => {
+  const root = setupRun()
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "other-"))
+  const other = path.join(parent, "git")
+  fs.mkdirSync(other)
+  git(other, "init", "-q")
+  git(other, "config", "alias.p", "push")
+  for (const command of [
+    `git -C ${other} p origin x`,
+    `git -C ${parent} -C git p origin x`,
+    `cd ${other} && git p origin x`,
+    `{ cd ${other}; git p origin x; }`,
+    `if true; then cd ${other}; git p origin x; fi`,
+    `builtin cd ${other} && git p origin x`,
+    `env -C ${other} git p origin x`,
+    `env --chdir=${other} git p origin x`,
+    `sudo -D ${other} git p origin x`,
+    `git --git-dir=${other}/.git p origin x`,
+    `GIT_DIR=${other}/.git git p origin x`,
+    `export GIT_DIR=${other}/.git; git p origin x`,
+    "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0=push; git p origin x",
+    `HOME=${other} git p origin x`,
+    `XDG_CONFIG_HOME=${other} git p origin x`,
+    `GIT_COMMON_DIR=${other}/.git git p origin x`,
+    `export CDPATH=${parent}; cd git && git p origin x`,
+    `echo ${other} | xargs -I{} git -C {} p origin x`,
+    `find ${other} -maxdepth 0 -exec git -C {} p origin x \\;`,
+    `git -c include.path=${other}/cfg p origin x`,
+    `V=${other}/cfg git --config-env=include.path=V p origin x`,
+    `git config include.path ${other}/cfg && git p origin x`,
+    `printf '[alias]\\n\\tp = push\\n' >> .git/config && git p origin x`,
+    `cd ${other} && git st2`
+  ])
+    expect(decision(root, command), command).toBe("deny")
+  for (const command of [
+    `git -C ${other} status`,
+    `cd ${other} && git log -1`,
+    "git -C $DIR status",
+    'cd "$d" && grep -rn git src',
+    "grep -e GIT_DIR= -e git src",
+    'cd "$(git rev-parse --show-toplevel)" && git lfs ls-files',
+    "GIT_CONFIG_NOSYSTEM=1 git status"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+test("gh の alias の置き場を変える書き方と、囮の curl の後ろの gh api の書き込みを拒む", () => {
+  const root = setupRun()
+  for (const command of [
+    "GH_CONFIG_DIR=/tmp/x gh p",
+    "env -u curl gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=abc",
+    "env -u gh curl -X PATCH https://api.github.com/repos/o/r/git/refs/heads/x -d '{}'"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+})
+
 test("push を含まない日常の git・gh・grep の操作は、push できないフェーズでも通す", () => {
   const root = setupRun()
   git(root, "config", "alias.st", "status")

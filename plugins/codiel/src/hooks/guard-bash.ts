@@ -27,6 +27,7 @@ import { unfinishedRuns } from "./runs.js"
 
 interface GitInvocation {
   tokens: string[]
+  gitIdx: number
   subIdx: number
   subcommand: string
 }
@@ -114,7 +115,7 @@ function findGitInvocations(commands: string[][]): GitInvocation[] {
       }
       const subcommand = tokens[idx]
       if (subcommand !== undefined) {
-        invocations.push({ tokens, subIdx: idx, subcommand })
+        invocations.push({ tokens, gitIdx, subIdx: idx, subcommand })
       }
       const rest = tokens.slice(gitIdx + 1).findIndex((tok) => isGitToken(tok))
       gitIdx = rest === -1 ? -1 : gitIdx + 1 + rest
@@ -1757,6 +1758,21 @@ function readAliases(
   return out
 }
 
+// git が alias を読む設定の置き場を、今の cwd と設定から変えうる書き方(#488)。cd・pushd、-C・-D・
+// --chdir(git・env・sudo の作業ディレクトリ)、--git-dir、設定の置き場を決める環境変数、設定ファイルへの
+// 直接の書き込みのどれかがコマンドのどこかにあれば当たる。当たれば、コマンドの位置で起動した git の
+// 未知のサブコマンドを、alias の中身を読まずに push とみなす。
+// ponytail: 行き先を解いて読む作りは前置き・代入・ディレクトリ名の書き方ごとに抜けが出たので、
+// 書き方を見たら拒む側に倒す。その代わり `cd x && git st` のような push でない alias も拒む
+const CONFIG_RELOCATION_RE =
+  /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|HOME|XDG_CONFIG_HOME)\b|\.git\/config|gitconfig|\[alias\]/
+// gh が alias を読む設定の置き場を変えうる書き方
+const GH_CONFIG_RELOCATION_RE =
+  /\b(GH_CONFIG_DIR|XDG_CONFIG_HOME|HOME|AppData)\b|gh\/config\.yml/
+// git をコマンドとして起動する語(`xargs git p`・`find -exec git p`)
+const GIT_LAUNCHER_RE =
+  /^(xargs|find|parallel|watch|flock|stdbuf|ionice|strace)$/
+
 // コマンドの前に置く語(代入・env・sudo・time・`{`・`then` など)と、そのオプション
 const ASSIGN_PREFIXES = new Set(
   "export declare typeset local readonly env sudo command builtin exec time nice nohup timeout { ! if then else elif do while until".split(
@@ -1794,14 +1810,26 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
 
   // git(と hub)の起動。サブコマンドが変数か置換なら、何を呼ぶか読めないので push とみなす
   const invocations = findGitInvocations(commands)
+  // alias の定義と、alias を取り込む include・--config-env
   const definesAlias = invocations.some((inv) =>
-    inv.tokens.some((t) => /(^|=)alias\./.test(t))
+    inv.tokens.some(
+      (t) =>
+        /(^|=)(alias|include|includeif)\./i.test(t) ||
+        t.startsWith("--config-env")
+    )
   )
+  const relocates = CONFIG_RELOCATION_RE.test(cmd)
   let gitAliases: Map<string, string> | undefined
   for (const inv of invocations) {
-    const sub = inv.subcommand
-    // push そのものは isGitPush が数える。workflow フェーズの決まった形の push を、ここで拒まないため
-    if (sub === "push") continue
+    // `git 2>/dev/null push` のように git とサブコマンドの間に置いたリダイレクトは読み飛ばす
+    let subIdx = inv.subIdx
+    while (/^(\d*|&)[<>]/.test(inv.tokens[subIdx] ?? ""))
+      subIdx += /^(\d*|&)[<>]+&?$/.test(inv.tokens[subIdx]) ? 2 : 1
+    const sub = inv.tokens[subIdx]
+    // push そのものは isGitPush が数える。workflow フェーズの決まった形の push を、ここで拒まないため。
+    // ponytail: 字句解析は `git 2>&1 push` を `git 2>` と `1 push` に分けるので、リダイレクトの後に
+    // サブコマンドが残らない。その形の alias(`git 2>&1 p`)は読めない。字句解析を直すときに塞ぐ
+    if (sub === undefined || sub === "push") continue
     if (sub === "pull-request") res.pr = true
     else if (
       GIT_PUSH_SUBCOMMANDS.includes(sub) ||
@@ -1811,8 +1839,14 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
     )
       res.push = true
     else if (!GIT_BUILTINS.has(sub)) {
-      // 同じコマンドで alias を定義していれば、未知のサブコマンドを push とみなす
-      if (definesAlias) res.push = true
+      // 同じコマンドで alias を定義しているか、設定の置き場を変えうるなら、未知のサブコマンドを push とみなす
+      // 置き場の変更は、git をコマンドとして起動したときだけ数える(`cd "$d" && grep -rn git src` を通す)。
+      // git lfs は alias でない拡張なので数えない
+      const gitAtCommand =
+        inAssignPosition(inv.tokens, inv.gitIdx) ||
+        GIT_LAUNCHER_RE.test(path.basename(inv.tokens[0]))
+      if (definesAlias || (relocates && gitAtCommand && sub !== "lfs"))
+        res.push = true
       else {
         gitAliases ??= readAliases(
           "git",
@@ -1826,74 +1860,76 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   }
 
   let ghAliases: Map<string, string> | undefined
-  const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd)
+  const definesGhAlias =
+    /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd) ||
+    GH_CONFIG_RELOCATION_RE.test(cmd)
   for (const words of commands) {
     // git-push などの実体は、語の位置を問わず見る(`xargs git-push` を拾う。
     // `git checkout -b fix/git-push` の誤検知は受け入れる)
     if (words.some((w) => GIT_PUSH_BINARY_RE.test(path.basename(w))))
       res.push = true
     // インタプリタ(`xargs python3 -c` のように前に別のコマンドがあってもよい)の、-c・-e などの値に
-    // 書いたコード。スクリプトのファイルの引数は見ない
+    // 書いたコード。スクリプトのファイルの引数は見ない。インタプリタ名の語が引数の位置にあることも
+    // あるので(`curl -A node`)、この後の gh・curl・wget の判定も続ける(#488)
     const interp = words.findIndex((w) => INTERPRETER_RE.test(path.basename(w)))
-    if (interp !== -1) {
+    if (interp !== -1)
       for (let k = interp + 1; k < words.length - 1; k++)
         if (CODE_OPTION_RE.test(words[k]))
           add({
             push: GIT_PUSH_TEXT_RE.test(words[k + 1]),
             pr: GH_PR_TEXT_RE.test(words[k + 1])
           })
-      continue
-    }
-    const at = words.findIndex((w) =>
-      ["gh", "curl", "wget"].includes(path.basename(w))
-    )
-    if (at === -1) continue
-    const name = path.basename(words[at])
-    const rest = words.slice(at + 1)
-    if (name === "curl" || name === "wget") {
-      if (rest.some((w) => GITHUB_HOST_RE.test(w))) add(curlWrites(rest, cwd))
-      continue
-    }
-    const ghTokens = [words[at], ...rest]
-    const skip = (from: number): number => {
-      let idx = from
-      while (idx < ghTokens.length && ghTokens[idx].startsWith("-"))
-        idx += GH_VALUE_OPTS.includes(ghTokens[idx]) ? 2 : 1
-      return idx
-    }
-    const objIdx = skip(1)
-    const object = ghTokens[objIdx]
-    if (object === undefined) continue
-    if (object === "api") add(ghApiWrites(ghTokens, cwd))
-    else if (!GH_BUILTINS.has(object)) {
-      // 同じコマンドで gh の alias を定義していれば、未知のコマンドを PR の作成と push の両方とみなす
-      if (definesGhAlias) add({ push: true, pr: true })
-      else {
-        ghAliases ??= readAliases(
-          "gh",
-          ["alias", "list"],
-          cwd,
-          /^(\S+):\s+(.*)$/
-        )
-        const body = ghAliases.get(object)
-        if (body === undefined) continue
-        // `api` で始まる alias は、展開した後の gh api として読む
-        if (/^\s*api\b/.test(body))
-          add(
-            ghApiWrites(
-              [
-                "gh",
-                ...body.trim().split(/\s+/),
-                ...ghTokens.slice(objIdx + 1)
-              ],
-              cwd
-            )
+    // gh・curl・wget の語はすべて見る(`env -u curl gh api …` の囮の curl で、後ろの gh api を外さない)
+    for (let at = 0; at < words.length; at++) {
+      if (!["gh", "curl", "wget"].includes(path.basename(words[at]))) continue
+      const name = path.basename(words[at])
+      const rest = words.slice(at + 1)
+      if (name === "curl" || name === "wget") {
+        if (rest.some((w) => GITHUB_HOST_RE.test(w))) add(curlWrites(rest, cwd))
+        continue
+      }
+      const ghTokens = [words[at], ...rest]
+      const skip = (from: number): number => {
+        let idx = from
+        while (idx < ghTokens.length && ghTokens[idx].startsWith("-"))
+          idx += GH_VALUE_OPTS.includes(ghTokens[idx]) ? 2 : 1
+        return idx
+      }
+      const objIdx = skip(1)
+      const object = ghTokens[objIdx]
+      if (object === undefined) continue
+      if (object === "api") add(ghApiWrites(ghTokens, cwd))
+      else if (!GH_BUILTINS.has(object)) {
+        // 同じコマンドで gh の alias を定義していれば、未知のコマンドを PR の作成と push の両方とみなす
+        if (definesGhAlias) add({ push: true, pr: true })
+        else {
+          ghAliases ??= readAliases(
+            "gh",
+            ["alias", "list"],
+            cwd,
+            /^(\S+):\s+(.*)$/
           )
-        else
-          add({
-            push: GIT_PUSH_TEXT_RE.test(body),
-            pr: /^\s*pr\s+(create|new)\b/.test(body) || GH_PR_TEXT_RE.test(body)
-          })
+          const body = ghAliases.get(object)
+          if (body === undefined) continue
+          // `api` で始まる alias は、展開した後の gh api として読む
+          if (/^\s*api\b/.test(body))
+            add(
+              ghApiWrites(
+                [
+                  "gh",
+                  ...body.trim().split(/\s+/),
+                  ...ghTokens.slice(objIdx + 1)
+                ],
+                cwd
+              )
+            )
+          else
+            add({
+              push: GIT_PUSH_TEXT_RE.test(body),
+              pr:
+                /^\s*pr\s+(create|new)\b/.test(body) || GH_PR_TEXT_RE.test(body)
+            })
+        }
       }
     }
   }
