@@ -24,7 +24,7 @@
 
 ## 承認前のドラフト
 
-intent のドラフトと起票する Issue の本文は、承認の前にファイルへ書き、会話には要点とパスだけを出す。
+intent のドラフトと Workflow モードで起票する Issue の本文は、承認の前にファイルへ書き、会話には要点とパスだけを出す。
 
 - 確定先の `docs/intents/YYYY-MM-DD-<slug>.md` にファイルが無く、run も無いときだけ、確定先にドラフトを書き、frontmatter の `status` を `proposed` にする。`docs/intents/` が無ければ作る。標準の run のドラフトは、承認の後に `run` へ slug を入れるまで、`run` を空にする。
 - 確定先にファイルが既にあるとき(既存の intent を入口にした場合と v1 から v2 への昇格を含む)と、止まった run の再開と adjust では、`.codiel/runs/<run の slug>/intent-drafts/<intent の slug>.md` に書く。承認まで元のファイルを書き換えない。再開と adjust は、`reopen` と `adjust-end` が未コミットの変更で失敗することも理由である。
@@ -34,7 +34,7 @@ intent のドラフトと起票する Issue の本文は、承認の前にファ
 - 承認の前には、stage もコミットもしない。
 - 承認の後は、`proposed` のドラフトの `status` を `approved` に書き換える。`.codiel/runs/` のドラフトは、確定先へ Write してから消す。
 - 中止が選ばれたら、このセッションが新規に作ったドラフトと Issue の本文のファイルだけを消す。既にあった intent 文書は消さない。
-- 承認されないままセッションが終わると、`status: proposed` で `run` の無いドラフトが `docs/intents/` に残る。次の起動でそれに当たったら、消すか使うかを人に聞く。
+- 承認されないままセッションが終わると、`status: proposed` で `run` の無いドラフトが `docs/intents/` に残る。`capturing-intent` の既存 intent との重なりの確認でそれに当たったら、消すか使うかを人に聞く。`## ASIS` か `## TOBE` に `<!-- codiel:unrecorded -->` がある triage の草案は、残ったドラフトとして扱わない。
 
 ## 自前起票
 
