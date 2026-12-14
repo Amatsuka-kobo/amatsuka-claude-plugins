@@ -1215,7 +1215,7 @@ function stageSubsections(
   return sections.find((s) => s.heading === "システム概要")?.subsections ?? []
 }
 
-test("小見出しの 1 つだけを変えると、その要素だけ changed と unified を持つ", () => {
+test("小見出しの構成が同じなら、変えた小見出しだけが changed と unified を持つ", () => {
   const subs = stageSubsections(
     "### A\na1\n\n### B\nb1\n",
     "### A\na1\n\n### B\nb2\n"
@@ -1230,32 +1230,39 @@ test("小見出しの 1 つだけを変えると、その要素だけ changed �
   expect(subs[1].truncated).toBe(false)
 })
 
-test("小見出しの追加は before が null、削除は after が null で、削除は直前の位置に入る", () => {
+test("小見出しの無いセクションを小見出しで分けると、セクション全体の単位を 1 つ返す", () => {
   const subs = stageSubsections(
-    "### A\na\n### B\nb\n### C\nc\n",
-    "### A\na\n### C\nc\n### D\nd\n"
+    "- a\n- b\n",
+    "概要。\n\n### A\n\n- a\n\n### B\n\n- b\n"
   )
-  expect(
-    subs.map((s) => [s.heading, s.before === null, s.after === null])
-  ).toEqual([
-    ["A", false, false],
-    ["B", false, true],
-    ["C", false, false],
-    ["D", true, false]
-  ])
-  expect(subs[1].changed).toBe(true)
-  expect(subs[3].unified).toContain("+d")
+  expect(subs).toHaveLength(1)
+  expect(subs[0]).toMatchObject({ heading: null, changed: true })
+  expect(subs[0].before?.trim()).toBe("- a\n- b")
+  expect(subs[0].unified).toContain("システム概要 (現行)")
+  expect(subs[0].unified).toContain("+### A")
 })
 
-test("削除は変更前で直前だった要素の後ろに入り、冒頭の散文は (冒頭) として組になる", () => {
-  const subs = stageSubsections(
-    "前置き\n### A\na\n### B\nb\n",
-    "前置き2\n### B\nb\n"
-  )
+test("小見出しの追加・削除・改名・並べ替えは、セクション全体の単位を 1 つ返す", () => {
+  const cases: [string, string][] = [
+    ["### A\na\n", "### A\na\n\n### B\nb\n"],
+    ["### A\na\n\n### B\nb\n", "### A\na\n"],
+    ["### A\na\n", "### A2\na\n"],
+    ["### A\na\n\n### B\nb\n", "### B\nb\n\n### A\na\n"],
+    ["### A\na\n", "前置き\n\n### A\na\n"]
+  ]
+  for (const [before, after] of cases) {
+    const subs = stageSubsections(before, after)
+    expect(subs, `${before} → ${after}`).toHaveLength(1)
+    expect(subs[0]).toMatchObject({ heading: null, changed: true })
+    expect(subs[0].unified).not.toBe("")
+  }
+})
+
+test("冒頭の散文を持つ同じ構成のセクションは、(冒頭) と小見出しを組にする", () => {
+  const subs = stageSubsections("前置き\n### A\na\n", "前置き2\n### A\na\n")
   expect(subs.map((s) => [s.heading, s.changed])).toEqual([
     [null, true],
-    ["A", true],
-    ["B", false]
+    ["A", false]
   ])
   expect(subs[0].unified).toContain("システム概要 / (冒頭) (現行)")
 })
@@ -1271,18 +1278,6 @@ test("行数の上限を超える小見出しは truncated になり、before / 
   expect(subs[0].before).toContain("- x1599")
 })
 
-test("小見出しの並べ替えは、移した要素を moved と changed にする", () => {
-  const subs = stageSubsections(
-    "### A\na\n\n### B\nb\n\n### C\nc\n",
-    "### B\nb\n\n### A\na\n\n### C\nc\n"
-  )
-  const moved = subs.filter((s) => (s as { moved?: boolean }).moved)
-  expect(moved).toHaveLength(1)
-  expect(moved[0].changed).toBe(true)
-  expect(["A", "B"]).toContain(moved[0].heading)
-  expect(subs.find((s) => s.heading === "C")?.changed).toBe(false)
-})
-
 test("最後でない小見出しの空行だけの差も changed にする", () => {
   const subs = stageSubsections(
     "### A\na\n\n### B\nb\n",
@@ -1292,6 +1287,23 @@ test("最後でない小見出しの空行だけの差も changed にする", ()
     ["A", true],
     ["B", false]
   ])
+})
+
+test("小見出しの行の空白だけの差も changed にする", () => {
+  const subs = stageSubsections(
+    "### A\na\n\n### B\nb\n",
+    "### A   \na\n\n### B\nb\n"
+  )
+  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
+    ["A", true],
+    ["B", false]
+  ])
+})
+
+test("どの要素にも出ない空白の差は、セクション全体の単位を 1 つ返す", () => {
+  const subs = stageSubsections("\n\n\n### A\na\n", "\n### A\na\n")
+  expect(subs).toHaveLength(1)
+  expect(subs[0]).toMatchObject({ heading: null, changed: true })
 })
 
 test("空の本文のセクションを追加すると、見出しだけの単位を 1 つ返す", () => {
@@ -1314,39 +1326,4 @@ test("空の本文のセクションを追加すると、見出しだけの単�
     before: null,
     changed: true
   })
-})
-
-test("1 つの小見出しを末尾へ移すと、移した要素だけが moved になる", () => {
-  const subs = stageSubsections(
-    "### A\na\n\n### B\nb\n\n### C\nc\n\n### D\nd\n",
-    "### B\nb\n\n### C\nc\n\n### D\nd\n\n### A\na\n"
-  )
-  expect(
-    subs.filter((s) => (s as { moved?: boolean }).moved).map((s) => s.heading)
-  ).toEqual(["A"])
-})
-
-test("小見出しの行の空白だけの差も changed にする", () => {
-  const subs = stageSubsections(
-    "### A\na\n\n### B\nb\n",
-    "### A   \na\n\n### B\nb\n"
-  )
-  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
-    ["A", true],
-    ["B", false]
-  ])
-})
-
-test("どの要素にも出ない空白の差は、セクション全体の単位を 1 つ返す", () => {
-  const subs = stageSubsections("\n\n\n### A\na\n", "\n### A\na\n")
-  expect(subs).toHaveLength(1)
-  expect(subs[0]).toMatchObject({ heading: null, changed: true })
-})
-
-test("冒頭の散文が無いとき、先頭の小見出しの削除は先頭に入る", () => {
-  const subs = stageSubsections("### A\na\n### B\nb\n", "### B\nb\n")
-  expect(subs.map((s) => [s.heading, s.after === null])).toEqual([
-    ["A", true],
-    ["B", false]
-  ])
 })
