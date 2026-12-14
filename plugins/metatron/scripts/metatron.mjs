@@ -3825,10 +3825,10 @@ function diffOps(a, b) {
   const n = a.length;
   const m = b.length;
   const width = m + 1;
-  const lcs2 = new Int32Array((n + 1) * width);
+  const lcs = new Int32Array((n + 1) * width);
   for (let i2 = n - 1; i2 >= 0; i2--) {
     for (let j2 = m - 1; j2 >= 0; j2--) {
-      lcs2[i2 * width + j2] = a[i2] === b[j2] ? lcs2[(i2 + 1) * width + (j2 + 1)] + 1 : Math.max(lcs2[(i2 + 1) * width + j2], lcs2[i2 * width + (j2 + 1)]);
+      lcs[i2 * width + j2] = a[i2] === b[j2] ? lcs[(i2 + 1) * width + (j2 + 1)] + 1 : Math.max(lcs[(i2 + 1) * width + j2], lcs[i2 * width + (j2 + 1)]);
     }
   }
   const entries = [];
@@ -3848,7 +3848,7 @@ function diffOps(a, b) {
       push("eq", a[i]);
       i++;
       j++;
-    } else if (lcs2[(i + 1) * width + j] >= lcs2[i * width + (j + 1)]) {
+    } else if (lcs[(i + 1) * width + j] >= lcs[i * width + (j + 1)]) {
       push("del", a[i]);
       i++;
     } else {
@@ -3961,85 +3961,51 @@ function keyed(body) {
     };
   });
 }
-function lcs(a, b) {
-  const w = b.length + 1;
-  const t = new Int32Array((a.length + 1) * w);
-  for (let i2 = a.length - 1; i2 >= 0; i2--)
-    for (let j2 = b.length - 1; j2 >= 0; j2--)
-      t[i2 * w + j2] = a[i2] === b[j2] ? t[(i2 + 1) * w + j2 + 1] + 1 : Math.max(t[(i2 + 1) * w + j2], t[i2 * w + j2 + 1]);
-  const out = /* @__PURE__ */ new Set();
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) {
-      out.add(a[i]);
-      i++;
-      j++;
-    } else if (t[(i + 1) * w + j] >= t[i * w + j + 1]) i++;
-    else j++;
-  }
-  return out;
+function wholeSection(section, beforeBody, afterBody) {
+  const diff = unifiedDiff(beforeBody ?? "", afterBody ?? "", {
+    fromLabel: `${section} (\u73FE\u884C)`,
+    toLabel: `${section} (stage)`
+  });
+  return [
+    {
+      heading: null,
+      before: beforeBody,
+      after: afterBody,
+      changed: true,
+      unified: diff.unified,
+      truncated: diff.truncated
+    }
+  ];
 }
 function subsectionDiffs(section, beforeBody, afterBody) {
   const before = keyed(beforeBody);
   const after = keyed(afterBody);
-  const order = after.map((s) => s.key);
-  const afterKeys = new Set(order);
-  before.forEach((sub, i) => {
-    if (afterKeys.has(sub.key)) return;
-    const prev = i === 0 ? -1 : order.indexOf(before[i - 1].key);
-    order.splice(prev + 1, 0, sub.key);
-  });
-  const beforeBy = new Map(before.map((s) => [s.key, s]));
-  const afterBy = new Map(after.map((s) => [s.key, s]));
-  const common = (list) => list.map((s) => s.key).filter((k) => beforeBy.has(k) && afterBy.has(k));
-  const stay = lcs(common(before), common(after));
-  const lastKeys = /* @__PURE__ */ new Set([before.at(-1)?.key, after.at(-1)?.key]);
-  const result = order.map((key) => {
-    const b = beforeBy.get(key);
-    const a = afterBy.get(key);
-    const heading = (a ?? b)?.heading ?? null;
-    const moved = b !== void 0 && a !== void 0 && !stay.has(key);
-    const text = (s) => {
-      if (s === void 0) return null;
-      const body = lastKeys.has(key) ? s.body.replace(/\n+$/, "") : s.body;
-      return `${s.line ?? ""}
-${body}`;
-    };
-    const changed = moved || text(b) !== text(a);
-    const label = heading ?? "(\u5192\u982D)";
-    const diff = changed ? unifiedDiff(b?.body ?? "", a?.body ?? "", {
+  const keys = (list) => list.map((s) => s.key).join("\0");
+  if (keys(before) !== keys(after))
+    return wholeSection(section, beforeBody, afterBody);
+  const last = after.length - 1;
+  const result = after.map((a, i) => {
+    const b = before[i];
+    const text = (s) => `${s.line ?? ""}
+${i === last ? s.body.replace(/\n+$/, "") : s.body}`;
+    const changed = text(b) !== text(a);
+    const label = a.heading ?? "(\u5192\u982D)";
+    const diff = changed ? unifiedDiff(b.body, a.body, {
       fromLabel: `${section} / ${label} (\u73FE\u884C)`,
       toLabel: `${section} / ${label} (stage)`
     }) : null;
     return {
-      heading,
-      before: b?.body ?? null,
-      after: a?.body ?? null,
+      heading: a.heading,
+      before: b.body,
+      after: a.body,
       changed,
-      moved,
       unified: diff?.unified ?? "",
       truncated: diff?.truncated ?? false
     };
   });
   const strip = (s) => s === null ? null : s.replace(/\n+$/, "");
-  if (!result.some((s) => s.changed) && strip(beforeBody) !== strip(afterBody)) {
-    const diff = unifiedDiff(beforeBody ?? "", afterBody ?? "", {
-      fromLabel: `${section} (\u73FE\u884C)`,
-      toLabel: `${section} (stage)`
-    });
-    return [
-      {
-        heading: null,
-        before: beforeBody,
-        after: afterBody,
-        changed: true,
-        moved: false,
-        unified: diff.unified,
-        truncated: diff.truncated
-      }
-    ];
-  }
+  if (!result.some((s) => s.changed) && strip(beforeBody) !== strip(afterBody))
+    return wholeSection(section, beforeBody, afterBody);
   return result;
 }
 function sectionDiffs(beforeText, afterText, headings) {
