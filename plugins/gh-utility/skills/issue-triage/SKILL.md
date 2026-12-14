@@ -25,7 +25,7 @@ description: ユーザーが GitHub Issue の棚卸し・整理を依頼した�
 
 ### 2. 操作手段の決定
 
-共通規律の §操作手段の決定 に従う。必要な操作は Issue のラベル付与・コメント・クローズである。一覧の取得は MCP Tool を使わず、手順 3 のスクリプトに統一する。
+共通規律の §操作手段の決定 に従う。
 
 ### 3. Issue の取得
 
@@ -65,7 +65,7 @@ Issue が 30 件を超える場合は、分析をサブエージェントに委�
 ### 7. 適用
 
 - 適用時に対象 Issue が既にクローズ済み・ラベル付与済みだったときは、その Issue への操作を飛ばし、飛ばした件を最終報告に含める
-- MCP Tool、または `gh issue edit <番号> --add-label <label>` / `gh issue comment <番号> --body-file <一時ファイル>` / `gh issue close <番号> --comment <理由>`
+- `gh issue edit <番号> --add-label <label>` / `gh issue comment <番号> --body-file <一時ファイル>` / `gh issue close <番号> --comment <理由>`
 - クローズには必ず理由コメントを添える
 - 全件完了で、操作結果の一覧(Issue URL+実施内容)を報告する
 
