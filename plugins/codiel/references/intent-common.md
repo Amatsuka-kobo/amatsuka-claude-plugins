@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | `isGitRepo: false` | Issue 経路と作業ブランチ作成 | intent 文書はカレントディレクトリ基準の保存先を絶対パスで示し、確認を得て保存する |
 | `repoSlug: null` | Issue 経路 | remote 未設定または GitHub 以外である旨 |
-| `ghInstalled: false` | Issue 経路(GitHub 操作系 MCP ツールが使えればそちらを使い畳まない) | `gh` の導入 |
+| `ghInstalled: false` | Issue 経路 | `gh` の導入 |
 | `ghAuthenticated: false` | 同上 | `gh auth login` で Issue 起票が使える旨 |
 | 利用可能スキルに `issue-craft` が無い | 委譲(下の「自前起票」に切り替える) | なし |
 | `blankIssuesEnabled: false` かつ `templates` が非空 | なし | 自前起票でテンプレートと衝突するときは衝突内容を示して3択でユーザーに選ばせる |

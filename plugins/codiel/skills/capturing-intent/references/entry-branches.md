@@ -4,7 +4,7 @@
 
 ## Issue 番号
 
-github モードでは `gh issue view`(読めなければ GitHub MCP の読み取りツール)で本文とコメントを取得し、local モードではユーザーに本文を貼ってもらう。
+github モードでは `gh issue view` で本文とコメントを取得し、local モードではユーザーに本文を貼ってもらう。
 
 - 本文のマーカーに応じた原文・派生文の振り分けは `../../references/intent-format.md` の「intent-issue の本文」に従う。
 - 人が書いたコメント(bot と `<!-- codiel:generated -->` 付きを除く)は話者・日付・出所つきで原文に記録し、不要な記録の除外は手順4の承認ゲートでユーザーが選ぶ。
