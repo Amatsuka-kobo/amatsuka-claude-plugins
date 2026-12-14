@@ -15,9 +15,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 - ARCHITECTURE の更新は CLI だけで行う。Edit / Write で直接書き換えない。
 - ARCHITECTURE の本文は hook が毎セッション注入する。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
 - ARCHITECTURE と CLAUDE.md のどちらに書くかは `../../references/document-boundary.md` に従う。
-- 承認を求めるときは、承認の対象(diff・書き換える文面・作るファイルの中身・削除するパス・移す元と先)を、ツールの出力を指さずに応答の本文へ書き写す。ツールの出力はユーザーの画面で折りたたまれる。
-- 承認の対象を本文に書いたら、承認は本文の最後の問いで求める。AskUserQuestion の選択肢の画面は、その前に書いた本文を隠すので使わない。
-- 承認の対象を本文に書かない質問を AskUserQuestion で尋ねるときは、問いの中に判断の材料を書く。
+- 承認・確定・選択をユーザーに求めるときは、`../../references/asking-the-user.md` に従う。
 
 ## 対象の文書
 
