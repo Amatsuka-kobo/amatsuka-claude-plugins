@@ -91,10 +91,7 @@ export function recordEvaluation(
   verdict: string
 ): string {
   const st = JSON.parse(
-    fs.readFileSync(
-      path.join(root, ".codiel/runs", slug, "try-1/state.json"),
-      "utf8"
-    )
+    fs.readFileSync(path.join(root, ".codiel/runs", slug, "state.json"), "utf8")
   )
   const evaluationId = `e-${slug}-${phase}`
   const head = git(root, "rev-parse", "HEAD")

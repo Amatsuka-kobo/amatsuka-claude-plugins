@@ -52,10 +52,7 @@ test("run あり(phase=intent)で gh issue create は deny", () => {
 test("issue を持たない run でも、guard-bash が gh issue create を phase に応じて拒否する", () => {
   const root = setupRun()
   const state = JSON.parse(
-    fs.readFileSync(
-      path.join(root, ".codiel/runs", SLUG, "try-1/state.json"),
-      "utf8"
-    )
+    fs.readFileSync(path.join(root, ".codiel/runs", SLUG, "state.json"), "utf8")
   )
   expect(state.issue).toBe(null)
   const r = hook(root, "gh issue create -t x")

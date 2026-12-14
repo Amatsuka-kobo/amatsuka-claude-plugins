@@ -43,6 +43,11 @@ const contextJudgeSchema = z.strictObject({
   })
 })
 
+const autoAskSchema = z.strictObject({
+  // 0.5 以下では、2 択でどちらとも決められない答えも採るので、0.5 より大きい値に限る
+  minConfidence: z.number().gt(0.5).max(1)
+})
+
 const precedentSchema = z.strictObject({
   seedCatalog: z.boolean(),
   topN: z.number().int().positive()
@@ -57,6 +62,7 @@ export const configSchema = z.strictObject({
   onError: z.literal("ASK"),
   storage: storageSchema,
   contextJudge: contextJudgeSchema,
+  autoAsk: autoAskSchema,
   precedent: precedentSchema,
   subject: subjectSchema,
   rules: z.strictObject(ruleSettingsShape)

@@ -8,6 +8,6 @@
    3. ベースブランチへ `git switch` する(`git stash` は使わない)。
    4. 退避した本文を同じ intent パスへ書き戻す。
    5. `git add -- <intent パス>` を実行してから退避ファイルを消す。
-2. `git commit -m "codiel(intent): <要約> (<slug> try-<n>)" -- <intent パス>` を実行する(失敗時は `references/commit-failure.md` に従う)。
+2. `git commit -m "codiel(intent): <要約> (<slug>)" -- <intent パス>` を実行する(失敗時は `references/commit-failure.md` に従う)。
 3. `codiel-state start-phase intent --slug <slug>` を実行し、`evaluate_decision` を呼ぶ(`ASK`・`STOP` は `raguel-gating` に従う)。
 4. `codiel-state pass-gate intent --slug <slug> --evaluation-id <id> --verdict PROCEED` の後に `codiel-state close --slug <slug> --reason intent-only` を実行して終える。

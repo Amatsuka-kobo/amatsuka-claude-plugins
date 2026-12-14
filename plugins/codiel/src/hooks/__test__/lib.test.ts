@@ -7,6 +7,7 @@ import { afterAll, expect, test } from "vitest"
 // codiel の実行時に metatron を参照することはない(テストコード限定)。
 import { extractDomains } from "../../../../metatron/src/lib/architecture.js"
 import { loadConfig } from "../../../../metatron/src/lib/config.js"
+import type { RunState } from "../../codiel-state.js"
 import {
   findDocRoot,
   findMainRoot,
@@ -14,7 +15,8 @@ import {
   globToRegExp,
   readDomains,
   readDomainsResult,
-  resolveDocPaths
+  resolveDocPaths,
+  subForPath
 } from "../lib.js"
 
 const tmpDirs: string[] = []
@@ -1125,4 +1127,22 @@ test("R4-h: git 管理外のワークスペースの直下の設定ファイル�
   execFileSync("git", ["init", "-q"], { cwd: repo, stdio: "ignore" })
   expectSameResolution(sub, "ワークスペースの直下の設定")
   expect(findDocRoot(sub)).toBe(fs.realpathSync(repo))
+})
+
+test("subForPath: 外したサブの worktree はサブとして選ばず、外していないサブは選ぶ", () => {
+  const root = mkTmp("lib-sub-dropped-")
+  const sub = (slug: string, dropped?: true) => ({
+    slug,
+    worktree: `.codiel/worktrees/demo/${slug}`,
+    merged: false,
+    ...(dropped ? { dropped } : {})
+  })
+  const state = {
+    mode: "workflow",
+    subs: [sub("sub-a", true), sub("sub-b")]
+  } as unknown as RunState
+  const inA = path.join(root, ".codiel/worktrees/demo/sub-a/src/a.ts")
+  const inB = path.join(root, ".codiel/worktrees/demo/sub-b/src/b.ts")
+  expect(subForPath(state, root, inA)).toBeNull()
+  expect(subForPath(state, root, inB)?.slug).toBe("sub-b")
 })

@@ -59,7 +59,7 @@ function realOrAncestor(p: string): string {
 
 // abs が、進みの表に記録したサブ intent の worktree の中か。中なら、そのサブを返す。
 // 見分けるのは worktree の記録との照合だけで、パスから slug を読み取らない。
-// マージ済みのサブは対象にしない。片付けた後の同じパスを、別の単位が使いうるためである
+// マージ済みのサブと外したサブは対象にしない。片付けた後の同じパスを、別の単位が使いうるためである
 export function subForPath(
   state: RunState,
   mainRoot: string,
@@ -68,7 +68,7 @@ export function subForPath(
   if (state.mode !== "workflow") return null
   const target = realOrAncestor(abs)
   for (const sub of state.subs ?? []) {
-    if (sub.merged || !sub.worktree) continue
+    if (sub.merged || sub.dropped || !sub.worktree) continue
     const wt = realOrAncestor(path.join(mainRoot, sub.worktree))
     const rel = path.relative(wt, target)
     if (
@@ -84,20 +84,42 @@ export function subForPath(
 
 // Issue と PR の作成を許すフェーズの検査。guard-bash(gh)と guard-github-mcp(GitHub MCP)が
 // 同じ規則で判定するために共有する。マーカーの検査は共有せず、各 hook に置く。
+// adjust の間(state が adjust を持つ間)は、Issue の作成を許し、PR の作成を拒む(1.3 設計書 3.2)。
 // 許すときは null、拒むときは理由を返す。
 export function ghPostPhaseProblem(
   kind: "pr" | "issue",
-  state: Pick<RunState, "phase" | "phases">
+  state: Pick<RunState, "phase" | "phases" | "adjust">
 ): string | null {
   const phase = state.phase
   if (kind === "issue")
-    return phase === "triage"
+    return phase === "triage" || state.adjust
       ? null
-      : `Issue の作成は triage フェーズでのみ実行できます(現在: ${phase})`
+      : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})`
+  if (state.adjust)
+    return "adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから作成してください"
   const testLoopPassed = state.phases["test-loop"]?.status === "passed"
   return phase === "pr" && testLoopPassed
     ? null
     : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})`
+}
+
+// push と見誤った拒否の書き換え方。hook は迷う書き方を push とみなすので、拒否の理由文に添える
+const PUSH_FALSE_POSITIVE_HINT =
+  'push のつもりが無いのに拒まれたとき(コミットメッセージ・検索の語・引数の値に git と push が並ぶとき、語に git-push を含むとき)は、メッセージを Write ツールでファイルに書いて -F で渡すか、検索の語を分けて(`grep "git[ ]push"` など)書き直すか、引数の値やブランチ名から git と push の並びを外してください'
+
+// push と、ブランチへの書き込み(gh api・GitHub MCP)をフェーズで判定する。workflow フェーズの決まった形の
+// push は guard-bash だけが読むので、ここでは扱わない
+export function pushPhaseProblem(
+  state: Pick<RunState, "phase" | "phases" | "adjust">
+): string | null {
+  // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させない(1.3 設計書 3.2)
+  if (state.adjust)
+    return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください。${PUSH_FALSE_POSITIVE_HINT}`
+  const phase = state.phase
+  return ["pr", "fix-loop", "triage", "finalize"].includes(phase as string) &&
+    state.phases["test-loop"]?.status === "passed"
+    ? null
+    : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})。${PUSH_FALSE_POSITIVE_HINT}`
 }
 
 // base と p を結合したパスを、OS が開くときと同じ順で実体へ辿る。`..` を字句で先に畳まず、

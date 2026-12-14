@@ -247,6 +247,31 @@ test("review-fix-subs は、修正の担当が fixed → closed と返すと、2
   expect(fixCalls[0].prompt).toContain("[high] t")
 })
 
+test("review-fix-subs は、修正の担当に全重大度の件数を渡し、採用が0件で closed を返されたら次のラウンドへ進まず pr-created を返す", async () => {
+  const medium = { severity: "medium", title: "m", body: "b" }
+  const low = { severity: "low", title: "l", body: "b" }
+  const { result, calls } = await runScript(
+    "review-fix-subs",
+    argsOf([sub("sub-a", { round: 1, perspectives: ["/p/a.md"] })]),
+    ({ prompt }) =>
+      prompt.includes("修正の担当")
+        ? { result: "closed" }
+        : done([medium, medium, low])
+  )
+  expect(result).toEqual([
+    { slug: "sub-a", role: "fix", result: "pr-created", round: 2 }
+  ])
+  expect(
+    calls.filter((c) => c.prompt.includes("観点のレビュアー"))
+  ).toHaveLength(1)
+  const fixCalls = calls.filter((c) => c.prompt.includes("修正の担当"))
+  expect(fixCalls).toHaveLength(1)
+  expect(fixCalls[0].prompt).toContain("critical の件数: 0")
+  expect(fixCalls[0].prompt).toContain("high の件数: 0")
+  expect(fixCalls[0].prompt).toContain("medium の件数: 2")
+  expect(fixCalls[0].prompt).toContain("low の件数: 1")
+})
+
 test("review-fix-subs は、レビュアーが1体でも done 以外を返したサブで、修正の担当を起動しない", async () => {
   for (const bad of [
     { result: "declined", reason: "断った", findings: [] },
@@ -462,6 +487,169 @@ test("裁定の文は専用の見出しに置き、改行のある値を持つ�
     result: "failed",
     reason: expect.stringContaining("worktree")
   })
+})
+
+test("implement-subs は、サブが test-code のレビューを求めると、別のレビュアーを1回だけ起動し、指摘を渡して続けさせる", async () => {
+  const subReplies = [
+    { result: "test-code-review" },
+    { result: "pr-created", pr: "url" }
+  ]
+  const { result, calls } = await runScript(
+    "implement-subs",
+    argsOf([sub("sub-a", { ruling: "A 案で進める" })], {
+      delegation: { review: { model: "haiku" } }
+    }),
+    ({ prompt }) =>
+      prompt.includes("test-code のレビュアー")
+        ? done([{ title: "固定の待ち", body: "sleep を外す" }])
+        : subReplies.shift()
+  )
+  expect(calls).toHaveLength(3)
+  const [first, reviewer, after] = calls
+  expect(reviewer.prompt).toContain("sub-contract.md")
+  expect(reviewer.prompt).not.toContain("A 案で進める")
+  // レビュアーには review の委譲の指定を当てる
+  expect(reviewer.opts.model).toBe("haiku")
+  expect("model" in first.opts).toBe(false)
+  expect(first.prompt).toContain("A 案で進める")
+  // 続きの担当には指摘を渡し、裁定は渡し直さない
+  expect(after.prompt).toContain("サブの担当")
+  expect(after.prompt).toContain("## test-code のレビューの指摘")
+  expect(after.prompt).toContain("- 固定の待ち\nsleep を外す")
+  expect(after.prompt).not.toContain("A 案で進める")
+  expect(result).toEqual([
+    { slug: "sub-a", role: "sub", result: "pr-created", pr: "url" }
+  ])
+})
+
+test("implement-subs は、指摘が無いときも「所見なし」を渡して続けさせる", async () => {
+  const subReplies = [{ result: "test-code-review" }, { result: "pr-created" }]
+  const { calls } = await runScript(
+    "implement-subs",
+    argsOf([sub("sub-a")]),
+    ({ prompt }) =>
+      prompt.includes("test-code のレビュアー") ? done() : subReplies.shift()
+  )
+  expect(calls[2].prompt).toMatch(/## test-code のレビューの指摘\n所見なし/)
+})
+
+test("implement-subs は、test-code のレビュアーが done 以外を返したら、サブを続けさせずに review の役割で返す", async () => {
+  const cases: [unknown, string][] = [
+    [null, "failed"],
+    [{ result: "declined", reason: "断った", findings: [] }, "declined"],
+    [{ result: "undecided", findings: [] }, "undecided"]
+  ]
+  for (const [bad, expected] of cases) {
+    const { result, calls } = await runScript(
+      "implement-subs",
+      argsOf([sub("sub-a")]),
+      ({ prompt }) =>
+        prompt.includes("test-code のレビュアー")
+          ? bad
+          : { result: "test-code-review" }
+    )
+    expect(calls, expected).toHaveLength(2)
+    expect(result, expected).toEqual([
+      {
+        slug: "sub-a",
+        role: "review",
+        result: expected,
+        phase: "test-code",
+        reason: expect.stringMatching(/.+/)
+      }
+    ])
+  }
+})
+
+test("implement-subs は、指摘を受けた担当がもう一度レビューを求めたら failed で返す", async () => {
+  const { result, calls } = await runScript(
+    "implement-subs",
+    argsOf([sub("sub-a")]),
+    ({ prompt }) =>
+      prompt.includes("test-code のレビュアー")
+        ? done()
+        : { result: "test-code-review" }
+  )
+  expect(calls).toHaveLength(3)
+  expect(result).toEqual([
+    {
+      slug: "sub-a",
+      role: "sub",
+      result: "failed",
+      reason: expect.stringContaining("もう一度")
+    }
+  ])
+})
+
+test("implement-subs は、サブが test-spec のレビューを求めると、別のレビュアーを1回だけ起動し、続けて test-code のレビューも回せる", async () => {
+  const subReplies = [
+    { result: "test-spec-review" },
+    { result: "test-code-review" },
+    { result: "pr-created", pr: "url" }
+  ]
+  const { result, calls } = await runScript(
+    "implement-subs",
+    argsOf([sub("sub-a", { ruling: "A 案で進める" })], {
+      delegation: { review: { model: "haiku" } }
+    }),
+    ({ prompt }) =>
+      prompt.includes("のレビュアー")
+        ? done([{ title: "重複したケース", body: "C-2 を削る" }])
+        : subReplies.shift()
+  )
+  expect(calls).toHaveLength(5)
+  const [first, specReviewer, afterSpec, codeReviewer, afterCode] = calls
+  expect(specReviewer.prompt).toContain("test-spec のレビュアー")
+  expect(specReviewer.prompt).not.toContain("A 案で進める")
+  expect(specReviewer.opts.model).toBe("haiku")
+  expect(first.prompt).toContain("A 案で進める")
+  expect(afterSpec.prompt).toContain("## test-spec のレビューの指摘")
+  expect(afterSpec.prompt).toContain("- 重複したケース\nC-2 を削る")
+  expect(afterSpec.prompt).not.toContain("A 案で進める")
+  expect(codeReviewer.prompt).toContain("test-code のレビュアー")
+  expect(afterCode.prompt).toContain("## test-code のレビューの指摘")
+  expect(result).toEqual([
+    { slug: "sub-a", role: "sub", result: "pr-created", pr: "url" }
+  ])
+})
+
+test("implement-subs は、test-spec のレビュアーが done 以外を返したら、phase を test-spec にして review の役割で返す", async () => {
+  const { result, calls } = await runScript(
+    "implement-subs",
+    argsOf([sub("sub-a")]),
+    ({ prompt }) =>
+      prompt.includes("test-spec のレビュアー")
+        ? { result: "declined", reason: "断った", findings: [] }
+        : { result: "test-spec-review" }
+  )
+  expect(calls).toHaveLength(2)
+  expect(result).toEqual([
+    {
+      slug: "sub-a",
+      role: "review",
+      result: "declined",
+      phase: "test-spec",
+      reason: "断った"
+    }
+  ])
+})
+
+test("implement-subs は、指摘を受けた担当が test-spec のレビューをもう一度求めたら failed で返す", async () => {
+  const { result, calls } = await runScript(
+    "implement-subs",
+    argsOf([sub("sub-a")]),
+    ({ prompt }) =>
+      prompt.includes("のレビュアー") ? done() : { result: "test-spec-review" }
+  )
+  expect(calls).toHaveLength(3)
+  expect(result).toEqual([
+    {
+      slug: "sub-a",
+      role: "sub",
+      result: "failed",
+      reason: expect.stringContaining("もう一度")
+    }
+  ])
 })
 
 test("review-fix-subs は、修正の担当の agent() が例外を投げても、役割と今のラウンドの番号を返す", async () => {

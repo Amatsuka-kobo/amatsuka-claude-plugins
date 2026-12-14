@@ -20,6 +20,22 @@ test.each([
   expect(r?.permissionDecisionReason).toContain("state.json")
 })
 
+// サブの archive/*.json(作り直す前と外したサブの state)も、STOP を数える出どころとして守る
+test.each([
+  "rm .codiel/runs/x/subs/a/archive/dropped.json",
+  "echo '{}' > .codiel/runs/x/subs/a/archive/1.json",
+  "mv .codiel/runs/x/subs/a/archive/1.json /tmp/1.json",
+  "cd .codiel/runs/x/subs/a/archive && rm dropped.json",
+  "sed -i s/STOP/PROCEED/ .codiel/runs/x/subs/a/archive/1.json"
+])("%s は deny", (command) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/x/subs/a/archive"), {
+    recursive: true
+  })
+  const r = hook(root, command)
+  expect(r?.permissionDecision).toBe("deny")
+})
+
 // cp・mv・install・ln の書き込み先が runs の配下・runs そのもの・runs を含む祖先なら、コピー元を問わず拒否する
 test.each([
   "cp -a backup/try-1 .codiel/runs/demo",

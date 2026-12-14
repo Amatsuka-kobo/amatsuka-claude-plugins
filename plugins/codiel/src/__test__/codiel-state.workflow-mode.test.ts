@@ -54,9 +54,9 @@ function startWorkflow(root: string) {
   return run(root, ["start-phase", "workflow", "--slug", "demo"])
 }
 
-// state を直接書き換える(1.1.x が書いた形や、前の try から引き継いだ状態を作る)
-function editState(root: string, edit: (st: RunState) => void, tryN = 1): void {
-  const p = statePath(root, "demo", tryN)
+// state を直接書き換える(1.1.x が書いた形を作る)
+function editState(root: string, edit: (st: RunState) => void): void {
+  const p = statePath(root, "demo")
   const st = JSON.parse(fs.readFileSync(p, "utf8"))
   edit(st)
   fs.writeFileSync(p, JSON.stringify(st))
@@ -110,17 +110,6 @@ test("workflow のキーと mode の無い state でも、標準の run を続�
   })
 })
 
-test("try-2 以降の init は、--mode を省くと前の try の mode を引き継ぐ", () => {
-  const root = tmpProject()
-  init(root, "demo", { "base-branch": "main" }, ["--mode", "workflow"])
-  run(root, ["stop", "--slug", "demo", "--reason", "x"])
-  const r = init(root, "demo", { "base-branch": "main" })
-  expect(r.code).toBe(0)
-  expect(r.out.state.try).toBe(2)
-  expect(r.out.state.mode).toBe("workflow")
-  expect(r.out.state.phases.implement.verdict).toBe("SKIPPED")
-})
-
 test("start-phase workflow は、intent のゲートの後のコミットが discuss の文書と intent 文書だけなら通り、startHead を記録する", () => {
   const root = workflowRun()
   commitFiles(
@@ -148,29 +137,6 @@ test("start-phase workflow は、intent のゲートの後にほかのファイ�
   expect(r.err).toMatch(/src\/a\.ts/)
 })
 
-test("try-2 以降の start-phase workflow は、carry-over のゲートの後のコードのコミットを拒否する", () => {
-  const root = workflowRun()
-  const passed = git(root, "rev-parse", "HEAD")
-  // carry-over のゲートを通した状態にする
-  editState(root, (st) => {
-    Object.assign(st.phases["carry-over"], {
-      status: "passed",
-      verdict: "PROCEED",
-      passedHead: passed
-    })
-  })
-  commitFiles(root, ["docs/codiel/runs/demo/discussion.md"], "discuss")
-  expect(startWorkflow(root).code).toBe(0)
-  editState(root, (st) => {
-    st.phases.workflow.status = "pending"
-    delete st.phases.workflow.startHead
-  })
-  commitFiles(root, ["src/carried.ts"], "code")
-  const r = startWorkflow(root)
-  expect(r.code).toBe(1)
-  expect(r.err).toMatch(/src\/carried\.ts/)
-})
-
 test("start-phase workflow は、直前のゲートの HEAD が今の HEAD の祖先でないと拒否する", () => {
   const root = workflowRun()
   const main = git(root, "rev-parse", "--abbrev-ref", "HEAD")
@@ -179,7 +145,7 @@ test("start-phase workflow は、直前のゲートの HEAD が今の HEAD の�
   const other = git(root, "rev-parse", "HEAD")
   git(root, "checkout", "-q", main)
   editState(root, (st) => {
-    Object.assign(st.phases["carry-over"], {
+    Object.assign(st.phases.intent, {
       status: "passed",
       verdict: "PROCEED",
       passedHead: other

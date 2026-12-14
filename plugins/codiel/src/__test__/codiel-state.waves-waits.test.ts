@@ -277,8 +277,8 @@ test("重なりの判定: 固定部が空の *.ts と **/* は全ステップと
 
 // テストヘルパー
 
-const waitReportPath = (root: string, id: string, tryN = 1): string =>
-  path.join(path.dirname(statePath(root, "demo", tryN)), "waits", `${id}.md`)
+const waitReportPath = (root: string, id: string): string =>
+  path.join(path.dirname(statePath(root, "demo")), "waits", `${id}.md`)
 
 function writeWaitReport(root: string, id: string): void {
   const p = waitReportPath(root, id)

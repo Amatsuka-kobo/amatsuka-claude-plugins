@@ -5,7 +5,12 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "vitest"
 import { runTs } from "../../testing/run-ts.js"
-import { setupRunAtPr, setupRunAtTriage } from "./helpers/run-setup.js"
+import {
+  cli as runSetupCli,
+  SLUG,
+  setupRunAtPr,
+  setupRunAtTriage
+} from "./helpers/run-setup.js"
 
 const HOOK = fileURLToPath(new URL("../guard-github-mcp.ts", import.meta.url))
 const CLI = fileURLToPath(new URL("../../codiel-state-cli.ts", import.meta.url))
@@ -298,4 +303,76 @@ test("run なしでマーカー無しの body でも素通し(無出力)", () =>
     body: "マーカーが無い本文"
   })
   expect(r).toBe(null)
+})
+
+// --- ブランチへファイルを書き込むツール(#435) ---
+
+const FILE_WRITE_TOOLS: [string, Record<string, unknown>][] = [
+  [
+    "push_files",
+    {
+      owner: "o",
+      repo: "r",
+      branch: "codiel/demo",
+      files: [{ path: "a", content: "x" }],
+      message: "m"
+    }
+  ],
+  [
+    "create_or_update_file",
+    {
+      owner: "o",
+      repo: "r",
+      branch: "codiel/demo",
+      path: "a",
+      content: "x",
+      message: "m"
+    }
+  ],
+  [
+    "delete_file",
+    { owner: "o", repo: "r", branch: "codiel/demo", path: "a", message: "m" }
+  ]
+]
+
+test("hooks.json の matcher がブランチへの書き込みの 3 ツールに当たる", () => {
+  const hooks = JSON.parse(fs.readFileSync(HOOKS_JSON, "utf8")) as {
+    hooks: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] }
+  }
+  const entry = hooks.hooks.PreToolUse.find((e) =>
+    e.hooks.some((h) => h.command.includes("guard-github-mcp"))
+  )
+  const matcher = new RegExp(entry?.matcher ?? "")
+  for (const [tool] of FILE_WRITE_TOOLS) {
+    expect(matcher.test(`mcp__github__${tool}`), tool).toBe(true)
+    expect(matcher.test(`mcp__linear__${tool}`), tool).toBe(false)
+  }
+})
+
+test("ブランチへの書き込みは、push と同じく pr フェーズで通し、push できないフェーズと adjust の間は拒む", () => {
+  const atPr = setupRunAtPr()
+  const atIntent = setupRun()
+  const inAdjust = setupRunAtTriage()
+  runSetupCli(inAdjust, ["complete-phase", "triage", "--slug", SLUG])
+  runSetupCli(inAdjust, ["adjust-start", "--slug", SLUG])
+  for (const [tool, input] of FILE_WRITE_TOOLS) {
+    expect(hook(atPr, `mcp__github__${tool}`, input), tool).toBe(null)
+    expect(
+      hook(atIntent, `mcp__github__${tool}`, input)?.permissionDecisionReason,
+      tool
+    ).toContain("push は")
+    expect(
+      hook(inAdjust, `mcp__github__${tool}`, input)?.permissionDecisionReason,
+      tool
+    ).toContain("adjust")
+  }
+  runSetupCli(inAdjust, ["stop", "--slug", SLUG, "--reason", "user"])
+  for (const [tool, input] of FILE_WRITE_TOOLS)
+    expect(
+      hook(inAdjust, `mcp__github__${tool}`, input)?.permissionDecisionReason,
+      tool
+    ).toContain("adjust の途中で止めた run")
+  const noRun = fs.mkdtempSync(path.join(os.tmpdir(), "guard-github-mcp-"))
+  for (const [tool, input] of FILE_WRITE_TOOLS)
+    expect(hook(noRun, `mcp__github__${tool}`, input), tool).toBe(null)
 })

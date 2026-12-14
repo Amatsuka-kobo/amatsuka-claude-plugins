@@ -82,7 +82,7 @@ export function setupRun(slug = SLUG): string {
 export const PHASE_SEQUENCE = STAGES.flat()
 
 export function statePathFor(root: string, slug: string): string {
-  return path.join(root, ".codiel/runs", slug, "try-1/state.json")
+  return path.join(root, ".codiel/runs", slug, "state.json")
 }
 
 // root の run を、targetPhase が in_progress になるまで進める。CLI を 1 フェーズ
@@ -230,7 +230,7 @@ export function addWorktree(main: string, name: string): string {
     "add",
     "-q",
     "-b",
-    `codiel/${SLUG}-try-1-${name}`,
+    `codiel/${SLUG}.w-${name}`,
     worktreeRel(name)
   ])
   return path.join(main, worktreeRel(name))
