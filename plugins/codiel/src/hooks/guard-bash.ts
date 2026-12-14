@@ -372,6 +372,12 @@ function parseCommands(text: string): string[][] | undefined {
     let out = ""
     while (i < text.length) {
       const c = text[i]
+      // `2>&1`・`>&2`・`&>f` の & はリダイレクトの一部で、コマンドの区切りでない(#488)
+      if (c === "&" && (/[<>]$/.test(out) || text[i + 1] === ">")) {
+        out += c
+        i++
+        continue
+      }
       if (" \t\n;&|()".includes(c) || (c === "`" && close === "`")) break
       if (c === "\\") {
         if (text[i + 1] !== "\n") out += text[i + 1] ?? ""
@@ -443,6 +449,7 @@ function parseCommands(text: string): string[][] | undefined {
       }
       if (c === "\\" && text[i + 1] === "\n") i += 2
       else if (c === " " || c === "\t") i++
+      else if (c === "&" && text[i + 1] === ">") words.push(readWord(close))
       else if (";&|()\n".includes(c)) {
         flush()
         if (c === "(") depth++
@@ -1573,7 +1580,7 @@ interface RemoteWrites {
 
 // git の組み込みのサブコマンド。これに無い語は alias か外部のコマンドである
 const GIT_BUILTINS = new Set(
-  "add am annotate apply archive bisect blame branch bundle cat-file check-attr check-ignore check-mailmap check-ref-format checkout checkout-index cherry cherry-pick citool clean clone column commit commit-graph commit-tree config count-objects credential describe diff diff-files diff-index diff-tree difftool fetch fetch-pack fmt-merge-msg for-each-ref for-each-repo format-patch fsck gc get-tar-commit-id grep gui hash-object help index-pack init init-db instaweb interpret-trailers log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge merge-base merge-file merge-index merge-tree mktag mktree multi-pack-index mv name-rev notes pack-objects pack-refs patch-id prune prune-packed pull range-diff read-tree rebase reflog remote repack replace request-pull rerere reset restore rev-list rev-parse revert rm shortlog show show-branch show-index show-ref sparse-checkout stage stash status stripspace submodule switch symbolic-ref tag unpack-file unpack-objects update-index update-ref update-server-info var verify-commit verify-pack verify-tag version whatchanged worktree write-tree".split(
+  "add am annotate apply archive bisect blame branch bundle cat-file check-attr check-ignore check-mailmap check-ref-format checkout checkout-index cherry cherry-pick citool clean clone column commit commit-graph commit-tree config count-objects credential describe diff diff-files diff-index diff-tree difftool fetch fetch-pack fmt-merge-msg for-each-ref for-each-repo format-patch fsck gc get-tar-commit-id grep gui hash-object help index-pack init init-db instaweb interpret-trailers log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge merge-base merge-file merge-index merge-tree mktag mktree multi-pack-index mv name-rev notes pack-objects pack-refs patch-id prune prune-packed pull range-diff read-tree rebase reflog remote repack replace request-pull rerere reset restore rev-list rev-parse revert rm shortlog show show-branch show-index show-ref sparse-checkout stage stash status stripspace submodule switch symbolic-ref tag unpack-file unpack-objects update-index update-ref update-server-info var verify-commit verify-pack verify-tag version whatchanged worktree write-tree mergetool filter-branch send-email gitk".split(
     " "
   )
 )
@@ -1765,13 +1772,37 @@ function readAliases(
 // ponytail: 行き先を解いて読む作りは前置き・代入・ディレクトリ名の書き方ごとに抜けが出たので、
 // 書き方を見たら拒む側に倒す。その代わり `cd x && git st` のような push でない alias も拒む
 const CONFIG_RELOCATION_RE =
-  /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|HOME|XDG_CONFIG_HOME)\b|\.git\/config|gitconfig|\[alias\]/
-// gh が alias を読む設定の置き場を変えうる書き方
+  /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH|HOME|XDG_CONFIG_HOME|PATH)\+?=|\.git\/config|gitconfig|\[alias\]/
+// gh が alias と拡張を読む置き場を変えうる書き方
 const GH_CONFIG_RELOCATION_RE =
-  /\b(GH_CONFIG_DIR|XDG_CONFIG_HOME|HOME|AppData)\b|gh\/config\.yml/
-// git をコマンドとして起動する語(`xargs git p`・`find -exec git p`)
-const GIT_LAUNCHER_RE =
-  /^(xargs|find|parallel|watch|flock|stdbuf|ionice|strace)$/
+  /\b(GH_CONFIG_DIR|XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|AppData|PATH)\+?=|gh\/config\.yml/
+// 引数を読むだけで実行しないコマンド。git の語の直前のコマンドがこれなら、その git は引数である
+// (`grep -rn git src`・`find … -exec grep -l git {} +`)
+const ARG_READERS = new Set(
+  "grep egrep fgrep rg ag ack echo printf cat head tail less more ls wc file stat diff which man".split(
+    " "
+  )
+)
+// find の、後ろの語をコマンドとして起動するオプション
+const EXEC_OPTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"])
+// git の語が、引数を読むだけのコマンドの引数か。git の前の語をさかのぼり、引数を読むだけのコマンドに
+// 当たれば引数、find の -exec などに先に当たれば起動とみなす(`grep -e GIT_DIR= -e git src` は引数)。
+// ponytail: `xargs -a grep git …` のように値に読むだけのコマンド名の語を置くと引数と読む。字句から
+// オプションの値を見分けるときに塞ぐ
+function gitIsReaderArg(tokens: string[], gitIdx: number): boolean {
+  for (let j = gitIdx - 1; j >= 0; j--) {
+    if (EXEC_OPTIONS.has(tokens[j])) return false
+    if (ARG_READERS.has(path.basename(tokens[j]))) return true
+  }
+  return false
+}
+let gitLfsInstalled: boolean | undefined
+// git lfs が入っていれば、lfs は alias でなく拡張である
+function hasGitLfs(): boolean {
+  gitLfsInstalled ??=
+    spawnSync("git-lfs", ["version"], { timeout: 5000 }).status === 0
+  return gitLfsInstalled
+}
 
 // コマンドの前に置く語(代入・env・sudo・time・`{`・`then` など)と、そのオプション
 const ASSIGN_PREFIXES = new Set(
@@ -1818,7 +1849,14 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
         t.startsWith("--config-env")
     )
   )
-  const relocates = CONFIG_RELOCATION_RE.test(cmd)
+  // 生のコマンドと、クォートを外し `//`・`/./` を畳んだ語の列の両方に当てる(`"c"d`・`git "-C"`・`.git//config`)
+  const relocates =
+    CONFIG_RELOCATION_RE.test(cmd) ||
+    commands.some((words) =>
+      CONFIG_RELOCATION_RE.test(
+        words.map((w) => (w.includes("/") ? path.normalize(w) : w)).join(" ")
+      )
+    )
   let gitAliases: Map<string, string> | undefined
   for (const inv of invocations) {
     // `git 2>/dev/null push` のように git とサブコマンドの間に置いたリダイレクトは読み飛ばす
@@ -1826,9 +1864,7 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
     while (/^(\d*|&)[<>]/.test(inv.tokens[subIdx] ?? ""))
       subIdx += /^(\d*|&)[<>]+&?$/.test(inv.tokens[subIdx]) ? 2 : 1
     const sub = inv.tokens[subIdx]
-    // push そのものは isGitPush が数える。workflow フェーズの決まった形の push を、ここで拒まないため。
-    // ponytail: 字句解析は `git 2>&1 push` を `git 2>` と `1 push` に分けるので、リダイレクトの後に
-    // サブコマンドが残らない。その形の alias(`git 2>&1 p`)は読めない。字句解析を直すときに塞ぐ
+    // push そのものは isGitPush が数える。workflow フェーズの決まった形の push を、ここで拒まないため
     if (sub === undefined || sub === "push") continue
     if (sub === "pull-request") res.pr = true
     else if (
@@ -1840,12 +1876,14 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
       res.push = true
     else if (!GIT_BUILTINS.has(sub)) {
       // 同じコマンドで alias を定義しているか、設定の置き場を変えうるなら、未知のサブコマンドを push とみなす
-      // 置き場の変更は、git をコマンドとして起動したときだけ数える(`cd "$d" && grep -rn git src` を通す)。
-      // git lfs は alias でない拡張なので数えない
-      const gitAtCommand =
-        inAssignPosition(inv.tokens, inv.gitIdx) ||
-        GIT_LAUNCHER_RE.test(path.basename(inv.tokens[0]))
-      if (definesAlias || (relocates && gitAtCommand && sub !== "lfs"))
+      // 置き場の変更は、引数を読むだけのコマンドの引数の git には数えない。前置きの語が何であれ(setsid・
+      // doas など)、それ以外の git は起動とみなす。git lfs は、入っていれば alias でない拡張なので数えない
+      if (
+        definesAlias ||
+        (relocates &&
+          !gitIsReaderArg(inv.tokens, inv.gitIdx) &&
+          !(sub === "lfs" && hasGitLfs()))
+      )
         res.push = true
       else {
         gitAliases ??= readAliases(
@@ -1862,7 +1900,8 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   let ghAliases: Map<string, string> | undefined
   const definesGhAlias =
     /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd) ||
-    GH_CONFIG_RELOCATION_RE.test(cmd)
+    GH_CONFIG_RELOCATION_RE.test(cmd) ||
+    commands.some((words) => GH_CONFIG_RELOCATION_RE.test(words.join(" ")))
   for (const words of commands) {
     // git-push などの実体は、語の位置を問わず見る(`xargs git-push` を拾う。
     // `git checkout -b fix/git-push` の誤検知は受け入れる)

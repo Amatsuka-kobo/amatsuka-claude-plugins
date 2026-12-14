@@ -279,17 +279,35 @@ test("設定の置き場を変えうる書き方で呼んだ未知の git サブ
     `V=${other}/cfg git --config-env=include.path=V p origin x`,
     `git config include.path ${other}/cfg && git p origin x`,
     `printf '[alias]\\n\\tp = push\\n' >> .git/config && git p origin x`,
-    `cd ${other} && git st2`
+    `cd ${other} && git st2`,
+    `cd ${other} && setsid git p origin x`,
+    `cd ${other} && taskset -c 0 git p origin x`,
+    `cd ${other} && doas git p origin x`,
+    `echo ${other} | sudo xargs -I{} git -C {} p origin x`,
+    `"cd" ${other} && git p origin x`,
+    `c''d ${other} && git p origin x`,
+    `git "-C" ${other} p origin x`,
+    `git '--git-dir' ${other}/.git p origin x`,
+    `export GIT_""DIR=${other}/.git; git p origin x`,
+    `printf '[alias]\\n\\tp = push\\n' >> .git//config && git p origin x`,
+    "PATH=/tmp/bin:$PATH git foo origin x",
+    "git --exec-path=/tmp/bin foo origin x",
+    `cd ${other} && git 2>&1 p origin x`
   ])
     expect(decision(root, command), command).toBe("deny")
+  git(root, "config", "alias.lg", "log")
   for (const command of [
     `git -C ${other} status`,
     `cd ${other} && git log -1`,
+    `cd ${other} && git 2>&1 status`,
     "git -C $DIR status",
     'cd "$d" && grep -rn git src',
+    "cd docs && find . -name '*.md' -exec grep -l git {} +",
+    "cd x && ls | xargs grep -rn git src",
     "grep -e GIT_DIR= -e git src",
-    'cd "$(git rev-parse --show-toplevel)" && git lfs ls-files',
-    "GIT_CONFIG_NOSYSTEM=1 git status"
+    "echo $HOME && git lg",
+    'cd "$d" && git mergetool --tool-help',
+    "GIT_CONFIG_NOSYSTEM=1 git lg"
   ])
     expect(decision(root, command), command).toBe(undefined)
 })

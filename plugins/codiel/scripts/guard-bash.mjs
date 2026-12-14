@@ -588,6 +588,11 @@ function parseCommands(text) {
     let out = "";
     while (i < text.length) {
       const c = text[i];
+      if (c === "&" && (/[<>]$/.test(out) || text[i + 1] === ">")) {
+        out += c;
+        i++;
+        continue;
+      }
       if (" 	\n;&|()".includes(c) || c === "`" && close === "`") break;
       if (c === "\\") {
         if (text[i + 1] !== "\n") out += text[i + 1] ?? "";
@@ -651,6 +656,7 @@ function parseCommands(text) {
       }
       if (c === "\\" && text[i + 1] === "\n") i += 2;
       else if (c === " " || c === "	") i++;
+      else if (c === "&" && text[i + 1] === ">") words.push(readWord(close));
       else if (";&|()\n".includes(c)) {
         flush();
         if (c === "(") depth++;
@@ -1333,7 +1339,7 @@ function pushesOnly(commands, branch) {
   });
 }
 var GIT_BUILTINS = new Set(
-  "add am annotate apply archive bisect blame branch bundle cat-file check-attr check-ignore check-mailmap check-ref-format checkout checkout-index cherry cherry-pick citool clean clone column commit commit-graph commit-tree config count-objects credential describe diff diff-files diff-index diff-tree difftool fetch fetch-pack fmt-merge-msg for-each-ref for-each-repo format-patch fsck gc get-tar-commit-id grep gui hash-object help index-pack init init-db instaweb interpret-trailers log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge merge-base merge-file merge-index merge-tree mktag mktree multi-pack-index mv name-rev notes pack-objects pack-refs patch-id prune prune-packed pull range-diff read-tree rebase reflog remote repack replace request-pull rerere reset restore rev-list rev-parse revert rm shortlog show show-branch show-index show-ref sparse-checkout stage stash status stripspace submodule switch symbolic-ref tag unpack-file unpack-objects update-index update-ref update-server-info var verify-commit verify-pack verify-tag version whatchanged worktree write-tree".split(
+  "add am annotate apply archive bisect blame branch bundle cat-file check-attr check-ignore check-mailmap check-ref-format checkout checkout-index cherry cherry-pick citool clean clone column commit commit-graph commit-tree config count-objects credential describe diff diff-files diff-index diff-tree difftool fetch fetch-pack fmt-merge-msg for-each-ref for-each-repo format-patch fsck gc get-tar-commit-id grep gui hash-object help index-pack init init-db instaweb interpret-trailers log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge merge-base merge-file merge-index merge-tree mktag mktree multi-pack-index mv name-rev notes pack-objects pack-refs patch-id prune prune-packed pull range-diff read-tree rebase reflog remote repack replace request-pull rerere reset restore rev-list rev-parse revert rm shortlog show show-branch show-index show-ref sparse-checkout stage stash status stripspace submodule switch symbolic-ref tag unpack-file unpack-objects update-index update-ref update-server-info var verify-commit verify-pack verify-tag version whatchanged worktree write-tree mergetool filter-branch send-email gitk".split(
     " "
   )
 );
@@ -1453,9 +1459,26 @@ function readAliases(cmd, args, cwd, sep) {
   }
   return out;
 }
-var CONFIG_RELOCATION_RE = /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|HOME|XDG_CONFIG_HOME)\b|\.git\/config|gitconfig|\[alias\]/;
-var GH_CONFIG_RELOCATION_RE = /\b(GH_CONFIG_DIR|XDG_CONFIG_HOME|HOME|AppData)\b|gh\/config\.yml/;
-var GIT_LAUNCHER_RE = /^(xargs|find|parallel|watch|flock|stdbuf|ionice|strace)$/;
+var CONFIG_RELOCATION_RE = /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH|HOME|XDG_CONFIG_HOME|PATH)\+?=|\.git\/config|gitconfig|\[alias\]/;
+var GH_CONFIG_RELOCATION_RE = /\b(GH_CONFIG_DIR|XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|AppData|PATH)\+?=|gh\/config\.yml/;
+var ARG_READERS = new Set(
+  "grep egrep fgrep rg ag ack echo printf cat head tail less more ls wc file stat diff which man".split(
+    " "
+  )
+);
+var EXEC_OPTIONS = /* @__PURE__ */ new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+function gitIsReaderArg(tokens, gitIdx) {
+  for (let j = gitIdx - 1; j >= 0; j--) {
+    if (EXEC_OPTIONS.has(tokens[j])) return false;
+    if (ARG_READERS.has(path5.basename(tokens[j]))) return true;
+  }
+  return false;
+}
+var gitLfsInstalled;
+function hasGitLfs() {
+  gitLfsInstalled ??= spawnSync("git-lfs", ["version"], { timeout: 5e3 }).status === 0;
+  return gitLfsInstalled;
+}
 var ASSIGN_PREFIXES = new Set(
   "export declare typeset local readonly env sudo command builtin exec time nice nohup timeout { ! if then else elif do while until".split(
     " "
@@ -1487,7 +1510,11 @@ function remoteWrites(cmd, cwd) {
       (t) => /(^|=)(alias|include|includeif)\./i.test(t) || t.startsWith("--config-env")
     )
   );
-  const relocates = CONFIG_RELOCATION_RE.test(cmd);
+  const relocates = CONFIG_RELOCATION_RE.test(cmd) || commands.some(
+    (words) => CONFIG_RELOCATION_RE.test(
+      words.map((w) => w.includes("/") ? path5.normalize(w) : w).join(" ")
+    )
+  );
   let gitAliases;
   for (const inv of invocations) {
     let subIdx = inv.subIdx;
@@ -1499,8 +1526,7 @@ function remoteWrites(cmd, cwd) {
     else if (GIT_PUSH_SUBCOMMANDS.includes(sub) || sub === "subtree" && inv.tokens.slice(inv.subIdx + 1).includes("push") || /[$`]/.test(sub))
       res.push = true;
     else if (!GIT_BUILTINS.has(sub)) {
-      const gitAtCommand = inAssignPosition(inv.tokens, inv.gitIdx) || GIT_LAUNCHER_RE.test(path5.basename(inv.tokens[0]));
-      if (definesAlias || relocates && gitAtCommand && sub !== "lfs")
+      if (definesAlias || relocates && !gitIsReaderArg(inv.tokens, inv.gitIdx) && !(sub === "lfs" && hasGitLfs()))
         res.push = true;
       else {
         gitAliases ??= readAliases(
@@ -1514,7 +1540,7 @@ function remoteWrites(cmd, cwd) {
     }
   }
   let ghAliases;
-  const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd) || GH_CONFIG_RELOCATION_RE.test(cmd);
+  const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd) || GH_CONFIG_RELOCATION_RE.test(cmd) || commands.some((words) => GH_CONFIG_RELOCATION_RE.test(words.join(" ")));
   for (const words of commands) {
     if (words.some((w) => GIT_PUSH_BINARY_RE.test(path5.basename(w))))
       res.push = true;
