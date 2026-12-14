@@ -1260,6 +1260,17 @@ test("削除は変更前で直前だった要素の後ろに入り、冒頭の�
   expect(subs[0].unified).toContain("システム概要 / (冒頭) (現行)")
 })
 
+test("行数の上限を超える小見出しは truncated になり、before / after に全文が残る", () => {
+  const big = (tag: string) =>
+    Array.from({ length: 1600 }, (_, i) => `- ${tag}${i}`).join("\n")
+  const subs = stageSubsections(`### A\n${big("x")}\n`, `### A\n${big("y")}\n`)
+  expect(subs).toHaveLength(1)
+  expect(subs[0].changed).toBe(true)
+  expect(subs[0].truncated).toBe(true)
+  expect(subs[0].after).toContain("- y1599")
+  expect(subs[0].before).toContain("- x1599")
+})
+
 test("冒頭の散文が無いとき、先頭の小見出しの削除は先頭に入る", () => {
   const subs = stageSubsections("### A\na\n### B\nb\n", "### B\nb\n")
   expect(subs.map((s) => [s.heading, s.after === null])).toEqual([

@@ -88,6 +88,7 @@ function subsectionDiffs(
     const b = beforeBy.get(key)
     const a = afterBy.get(key)
     const heading = (a ?? b)?.heading ?? null
+    // 末尾の空行は stage が文書の末尾をそろえるときに変わるので、差として示さない。
     const changed = (b?.body.trimEnd() ?? null) !== (a?.body.trimEnd() ?? null)
     const label = heading ?? "(冒頭)"
     const diff = changed

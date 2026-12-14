@@ -150,7 +150,7 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 - diff を `../../references/cli-usage.md` の「小見出しごとの提示と承認」に従って示し、書き込んでよいかの明示的な承認を単位ごとに得る。要約・抜粋・変更行数の報告に置き換えない。
 - `warnings` があれば最初の単位と併せて提示する。
 - `stage-architecture` が exit 0 で返ったことを承認と読み替えない。
-- 否認された単位を直すときは、該当単位のウォークスルーへ戻る。`stagingId` は使い回さず、stage からやり直す。
+- 否認された単位は、`cli-usage.md` に従って外して stage し直す。直したい単位があれば、その単位のウォークスルーへ戻って直してから stage し直す。`stagingId` は使い回さない。
 
 ## 7. commit-architecture
 
