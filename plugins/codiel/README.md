@@ -117,6 +117,20 @@ Issue 番号を渡した場合、本文に `<!-- intent:v2 -->` を持つ Issue 
 `<!-- intent:v1 -->` を持つ Issue は聞き直しが要る intent として取り込みます。マーカーが無い
 Issue は本文を原文としてそのまま記録します。
 
+Claude が自分の判断で `/codiel:run` を起動し、依頼が README や設計書のような文書の作成・編集だけのときは、
+state もブランチも作らずに抜け、run の外で文書を直します。指示書(`CLAUDE.md`・`SKILL.md` など)と intent 文書は
+文書に含めません。ユーザーが `/codiel:run` を入力したとき、Codiel や run を使うよう言葉で頼んだとき、
+Issue 番号・URL・intent パス・`--workflow` を渡したときは、文書だけの依頼でも run を進めます。
+
+intent の承認では、ドラフトを先にファイルへ書き、会話には目的・要求・受け入れ基準の要点を1行ずつと
+ファイルのパスだけを示します。全文はファイルを開いて読めます。承認は選択肢で答え、中止するとこのセッションで
+新しく作ったドラフトを消します。既にある intent 文書から始めたときは、承認まで元のファイルを書き換えません。
+
+discuss では、論点ごとに背景・選択肢の比較表・推奨案と理由を本文に示してから質問します。「すべて推奨案で進める」を
+選んだときは、最初の論点の一覧(背景と推奨案)だけを示します。決まった方針は「論点・決定・理由」の表と
+未決の論点の箇条書きで示します。design のウォークスルーでは、方針で決めた事柄を同じ列の表で示し、
+変更対象やリスクなどは1行ずつの箇条書きで示します。
+
 #### 止まった run の再開(`reopen`)
 
 1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(local モードでは run ブランチが取り込まれていない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。
@@ -182,7 +196,7 @@ E2E のテストは実行のたびに、仕様のディレクトリの `reports/
 
 | 呼び出し | 動き |
 | --- | --- |
-| `/codiel:run --workflow` | 親 intent を聞き取り、サブ intent への分解の案を示します。親とサブの全文をまとめて承認すると、run を始めます |
+| `/codiel:run --workflow` | 親 intent を聞き取り、サブ intent への分解の案を示します。親とサブのドラフトをファイルに書いて要点とパスを示し、まとめて承認すると run を始めます |
 | `/codiel:run --workflow <親 intent のパス>` | 既にある親 intent と、それを `parent` に指定したサブ intent から始めます。サブ intent が無ければ、分解の案から進めます |
 | `/codiel:run --workflow <親 Issue の番号>` | 親 Issue と、その Sub-issues を取り込んで、親 intent とサブ intent を作ります。github モードだけで使えます。Sub-issues が無いときは、標準の run を案内して終えます |
 
@@ -259,6 +273,9 @@ Raguel の設定が `.codiel/config.json` の `raguel` に無く、`.gitignore` 
 - review の観点は、frontend・backend・data・infra を `application` にまとめ、`application`・`doc`・`security`・`generic` の4つにしました。
 
 ### 既知の限界
+
+intent の承認を待つ間にセッションが終わると、`status: proposed` で `run` が空のドラフトが `docs/intents/` に
+残ります。次の `/codiel:run` の聞き取りで重なる intent として見つかったときに、消すか使うかを聞きます。
 
 `.codiel` は git のルートに置いてください。git のルートの下のディレクトリ(たとえば `app/.codiel`)に置くと、
 `/codiel:init` が足す `.gitignore` の行が当たらず、`.codiel/runs/` などが `git status` に出続けます。

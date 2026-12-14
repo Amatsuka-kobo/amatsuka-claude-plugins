@@ -38,13 +38,13 @@ digraph facilitating_design_discussions {
   node [fontname="sans-serif"];
 
   read [label="agenda.md を読む", shape=box];
-  overview [label="論点一覧+推奨案要約を提示\n進め方を確認(個別 or 一括推奨)", shape=box];
+  overview [label="論点一覧(背景+推奨案と理由)を提示\n進め方を確認(個別 or 一括推奨)", shape=box];
   mode [label="進め方?", shape=diamond];
-  present [label="論点を一つ提示\n(選択肢/トレードオフ/推奨)", shape=box];
+  present [label="論点を一つ本文で説明\n(背景/比較表/推奨と理由)\nしてから短い質問で聞く", shape=box];
   record [label="決定/理由/却下案を\ndiscussion.md に記録", shape=box];
   more [label="未提示の論点が残る?", shape=diamond];
   bulk [label="残り全論点に推奨案を\n採用として記録", shape=box];
-  confirm [label="決定一覧+未決の有無を提示\n最終確認", shape=diamond];
+  confirm [label="決定の表(論点/決定/理由)\n+未決の箇条書きを提示\n最終確認", shape=diamond];
   commit [label="agenda.md/discussion.md をコミット\ncomplete-phase discuss --slug <slug>", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   read -> overview -> mode;
@@ -604,6 +604,8 @@ digraph codiel_run {
   node [fontname="sans-serif"];
 
   start [label="/codiel:run [--workflow]\n[<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]", shape=ellipse];
+  docexit [label="Claude の判断で起動し、\n引数が無いか自由記述で、\n依頼が文書だけ?", shape=diamond];
+  docdone [label="run を作らずに抜け、\n文書を直接直す", shape=ellipse];
   precheck [label="前提チェック\nB + C + D / raguel MCP / check-intent-env", shape=box];
   sync [label="outcome 自動同期\n(raguel-gating。github は gh pr view、\nlocal は git merge-base で判定)", shape=box];
   resolve [label="run を解決\n(引数の frontmatter run /\n未完了 run の走査)", shape=diamond];
@@ -634,7 +636,10 @@ digraph codiel_run {
   outcome [label="run 完了\n(awaiting_outcome)\n次回起動時に outcome 自動同期", shape=ellipse];
   intentonly [label="run 完了\n(intent-only。close --reason intent-only)", shape=ellipse];
 
-  start -> precheck -> sync -> resolve;
+  start -> docexit;
+  docexit -> docdone [label="yes"];
+  docexit -> precheck [label="no"];
+  precheck -> sync -> resolve;
   resolve -> resume [label="未完了 run あり"];
   resolve -> reopen [label="stopped /\nPR 待ち(PR が開いている間は adjust へ)/\nintent だけの run"];
   resolve -> intent [label="なし(新規)"];

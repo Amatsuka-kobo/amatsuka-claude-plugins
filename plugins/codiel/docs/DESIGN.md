@@ -286,6 +286,8 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
       test-run-<n>.md       # 各回のテスト実行結果
       review-<n>.md         # 各回のレビュー所見
     rewinds/<m>/            # フェーズを戻す前の state と、戻したフェーズの steps・waits(reopen が移す)
+    intent-drafts/          # 承認前の intent のドラフト(既存の intent から始めたとき・昇格・再開・adjust。§15)
+    issue-drafts/           # 承認前の Workflow モードの Issue 本文(state.json より先にできる。§15)
     subs/<サブ>/            # Workflow モードのサブごとの state・steps・reports(§13)
 ```
 
@@ -710,10 +712,10 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 
 | スキル | 内容 |
 |---|---|
-| `orchestrating-runs` | `/codiel:run` の本体プロセス。state 駆動のフェーズ進行(test-code フェーズを含む)、並列実装(dev-plan のステップを `codiel-state waves` で wave に分け、依存の無いステップを worktree で並列実装してから run ブランチへ順にマージする)の運転、作業の単位と契約(担当スキル名・入出力パスを必ず含める・ARCHITECTURE のパスは review の単位にだけ渡す・返し方と決めずに返したときの受け方)、再開手順、修正のラウンドの数え方。本文はフェーズ別・共有の手順を `skills/orchestrating-runs/references/`(`phase-<フェーズ名>.md`・`delegation-env.md`・`review-common.md`・`e2e.md`・`resume.md`・`failure-records.md`・`stop-cleanup.md`・`undecided.md`)へ切り出し、フェーズに入るときに読む。本文の規律:「委譲するかは運用方針に任せる」 |
-| `capturing-intent` | intent フェーズの進行規約。TOBE の聞き取り、ASIS(現状調査)の突き合わせ、分岐の合意、ドラフト全文提示、承認ゲートでの規模・終え方・Issue 起票の決定、`docs/intents/` への保存までの手順。原文(`## ASIS`/`## TOBE`)はユーザーの言葉のまま記録し、要約・翻訳をしない |
+| `orchestrating-runs` | `/codiel:run` の本体プロセス。§0 の冒頭で、Claude が自分で起動した文書だけの依頼を run を作らずに抜ける判定(§15)。state 駆動のフェーズ進行(test-code フェーズを含む)、並列実装(dev-plan のステップを `codiel-state waves` で wave に分け、依存の無いステップを worktree で並列実装してから run ブランチへ順にマージする)の運転、作業の単位と契約(担当スキル名・入出力パスを必ず含める・ARCHITECTURE のパスは review の単位にだけ渡す・返し方と決めずに返したときの受け方)、再開手順、修正のラウンドの数え方。本文はフェーズ別・共有の手順を `skills/orchestrating-runs/references/`(`phase-<フェーズ名>.md`・`delegation-env.md`・`review-common.md`・`e2e.md`・`resume.md`・`failure-records.md`・`stop-cleanup.md`・`undecided.md`)へ切り出し、フェーズに入るときに読む。本文の規律:「委譲するかは運用方針に任せる」 |
+| `capturing-intent` | intent フェーズの進行規約。TOBE の聞き取り、ASIS(現状調査)の突き合わせ、分岐の合意、ドラフトのファイルへの書き込みと要点・パスの提示、承認ゲートでの規模・終え方・Issue 起票の決定、`docs/intents/` への保存までの手順。原文(`## ASIS`/`## TOBE`)はユーザーの言葉のまま記録し、要約・翻訳をしない |
 | `raguel-gating` | Raguel 呼び出し規約。フェーズ→evaluate ツールの対応、objective の書き方、verdict 別ハンドリング(STOP は人が「誤検知として続ける」か「妥当として止める」かを裁定する)、findings の次フェーズへの引き継ぎ、record_outcome の運用(承認・却下・incident)。本文はまれな分岐の詳細を `skills/raguel-gating/references/`(`ask-stop.md`・`outcome-sync.md`・`parallel-gates.md`・`uncommitted-changes.md`)へ切り出し、該当の場面で読む。本文の規律:「ASK と STOP を PROCEED として扱わない」 |
-| `facilitating-design-discussions` | discuss フェーズの進行規約。論点の提示順序、AskUserQuestion と自由議論の使い分け、「すべて推奨案で進める」ショートカット、discussion.md の記録書式、design フェーズの設計ウォークスルー手順。本文の規律:「合意の捏造禁止」「アジェンダの改変禁止」 |
+| `facilitating-design-discussions` | discuss フェーズの進行規約。論点の提示順序、質問の前に本文で示す論点の説明(背景・比較表・推奨案と理由)、AskUserQuestion と自由議論の使い分け、決定の一覧とウォークスルーの要点の表の形、「すべて推奨案で進める」ショートカット、discussion.md の記録書式、design フェーズの設計ウォークスルー手順。本文の規律:「合意の捏造禁止」「アジェンダの改変禁止」 |
 
 ### フェーズ用(各単位の作業者が読む)
 
@@ -1091,7 +1093,7 @@ plugins/codiel/
 実装は仕様への追従作業であり、そこに人間の判断を挟んでも情報が増えないためである。
 
 数え方の注意として、issue の起票はゲートではない。起票は外部公開行為であり、ゲートの数え方
-(フェーズを進めてよいかの判断点)とは別に、常に全文提示と明示承認を要する。両者を同じ枠で数えると
+(フェーズを進めてよいかの判断点)とは別に、常に全文提示と明示承認を要する(1.3.1 での読み替えは §15)。両者を同じ枠で数えると
 「ゲートを減らす」議論が起票の承認を巻き込み、「gh が無いから承認を省く」ような縮退が入り込む。
 経路の選択はグレースフルデグラデーション、承認はフェイルクローズドという 2 分割はここに由来する。
 
@@ -1227,7 +1229,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 | ブランチの作り直し | サブを implement か design からやり直すときは、親ブランチの HEAD から新しいブランチを作り、`sub-reset` でサブの state を作り直す | 親ブランチが進んだ後のサブを、古い起点のまま続けない |
 | 後のフェーズ | 全サブのマージの後は、親ブランチで test-loop から finalize までを標準の run と同じに進める。親のレビューは、親の原文を必ず基準にする | サブ PR では見えない結合の問題を拾う |
 | 結末の記録 | 親 PR の結果が決まったら、同じ結末を各サブの評価にも記録する。サブ PR のマージの時点では記録しない | サブ PR から親ブランチへのマージは、最終の結末でない |
-| 入口 | `--workflow` と引数の組み合わせで、聞き取り・親 intent のパス・親 Issue の番号から始める。親とサブの全文をまとめて承認する | 起票と run の作成の前に、分解の全体を人が確かめる |
+| 入口 | `--workflow` と引数の組み合わせで、聞き取り・親 intent のパス・親 Issue の番号から始める。親とサブのドラフトをファイルに書き、要点とパスを示してまとめて承認する | 起票と run の作成の前に、分解の全体を人が確かめる |
 | 分解の基準 | gh-utility の issue-split の基準の内容を写す | Issue の分解と同じ粒度にそろえる |
 | やり直し | 止めた run は `reopen` で戻し、進みの表と同じサブで続きを進める。未マージのサブは design から作り直すか `sub-drop` で外す。再開の入り口では、サブの追加・起票・選び直しを行わない | やり直しの中でサブの構成を変える作りは、状態の組み合わせが増え、レビューのたびに抜けが見つかった |
 | 外したサブ | `sub-drop` が未マージのサブを外す。進みの表から消さずに `dropped` の印を付け、サブの state は `archive/dropped.json` へ移す。サブ intent の `status` は `withdrawn` にする | 表から消さないので、外したサブの run ID の STOP を数え続けられる。`abandoned` で表すと、止めた run の `abandoned` と見分けが付かず、`reopen` の後の書き戻しが外したサブを戻してしまう |
@@ -1309,3 +1311,34 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 - Auto Ask を切るには鍵を外すしかなく、鍵を外すと Raguel の Jev による内容の判定も止まる。
 - 所見が Jev の判定(`judge/*`)だけの ASK は、成果物を少し変えて評価し直すと、評価の時の Jev の答えしだいで再提出の検知が出ない。このとき、新しい評価として Jev の承認を受けることがある(#431)。前回の評価が `judge/*` の所見だけを持つと、`common/resubmission-loop` は、Jev に問えれば修正ありとみなして対処の有無を Jev に問うので、Jev の答えが比べるかどうかを決める。
 - Raguel MCP に鍵が届いているかを返すツールは無い。`codiel:init` の報告にあるのは、シェルでの `TYPESAFE_API_KEY` の設定の有無だけで、シェルに鍵があっても Raguel MCP に届いていない環境では、Auto Ask が無効のまま、確認が人に回る(#433 の S2)。ツールは足さず、既知の限界として残した。`ask_jev` が `no-key` を返したときが、鍵が届いていない合図である。
+
+## 15. 1.3.1 の変更(run の始め方と、intent・discuss の会話の見せ方)
+
+1.3.1 は、Claude が自分で始めた run が文書だけの依頼で抜けるようにし、intent と discuss の会話を見やすくした(#448)。
+
+### Claude が自分で始めた run は、文書だけの依頼なら抜ける
+
+- `orchestrating-runs` の §0 の冒頭で、run を誰が始めたかと依頼の中身を確かめる。Claude の判断で起動し、引数が無いか自由記述で、依頼が文書の作成・編集だけなら、state もブランチも作らずに抜けて run の外で直す。
+- 文書は、プログラムと AI の挙動を変えないファイルに限る。指示書と intent 文書は含めない。言い切れないときは run を進める。
+- ユーザーがこの依頼のために `/codiel:run` を入力したとき、Codiel や run を使うよう言葉で頼んだとき、Issue 番号・URL・intent パス・`--workflow` を渡したときは、従来どおり進む。
+- 採らなかった案: `commands/run.md` に `disable-model-invocation: true` を付ける案は、Claude が自分で run を始める動きも止めるので採らない。description に除外を書く案は、prompt-smith の description の発火の測定で除外の列挙が発火を変えなかったので採らない(#451 の検討)。
+
+### intent のドラフトを先にファイルへ書く
+
+- 承認の前にドラフトをファイルへ書き、会話には目的・要求・受け入れ基準の要点とパスだけを示す。承認は AskUserQuestion で取る。規定の正本は `references/intent-common.md` の「承認前のドラフト」である。
+- 置き場は、確定先にファイルが無く run も無いときだけ確定先(`status: proposed`)である。既存の intent から始めたとき・v1 からの昇格・再開・adjust は `.codiel/runs/<slug>/intent-drafts/` に書き、既存の intent 文書を承認まで書き換えない。
+- 再開と adjust で `.codiel/runs/` を選んだのは、`reopen` と `adjust-end` の中の rewind が、`.codiel/runs/`・`.codiel/reports/`・`.codiel/worktrees/` の外の未コミットの変更で失敗するためである。
+- 中止のときは、このセッションが新しく作ったドラフトと Issue 本文のファイルだけを消す。1.3 までの「何も書いていない」保証は、「何も残さない」に置き換えた。
+- Workflow モードの Issue 本文も、`.codiel/runs/<親>/issue-drafts/` に書いて要点とパスを示す。標準の run の起票は gh-utility の issue-craft が本文の全文を示す形のままにした。codiel 側から issue-craft の持ち込みモードの提示を変えられないためである。
+- §12 の「起票は外部公開なので常に全文提示と明示承認を要する」は、承認の時点でファイルを開けば全文を読めることで満たすと読み替えた。
+
+### discuss の説明と決定の一覧の形
+
+- 各論点を AskUserQuestion で聞く前に、背景・比較表(選択肢・概要・トレードオフ)・推奨案と理由を本文に書き、質問文は短くする。
+- 決定の一覧は「論点・決定・理由」の表と、未決の論点の箇条書きで示す。design のウォークスルーは、`## 方針` の決めた事柄を同じ列の表で示し、変更対象などの決定ではない見出しは1行ずつの箇条書きにする。
+
+### 既知の限界
+
+- 承認待ちのままセッションが終わると、`status: proposed` で `run` が空のドラフトが `docs/intents/` に残る。次の聞き取りで既存 intent との重なりの確認に当たったときに、消すか使うかを人に聞く。
+- 自分で起動したかどうかは、ユーザーの `/codiel:run` の入力と言葉での頼みから見分けるので、スキルの文面の解釈に依存する。
+- 標準の run で issue-craft を使えず自前起票に切り替えたときは、Issue 本文を示す手順も承認の手順も無い。本文の大半は intent 文書の写しなので、承認ゲートで開ける intent のドラフトで読める。この抜けは 1.3.1 より前からある。
