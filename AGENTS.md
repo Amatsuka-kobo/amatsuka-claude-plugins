@@ -17,9 +17,10 @@
 
 ## Issueの立て方
 
-- 1日を超える時間がかかりそうなタスクは`Story`と呼ぶ。そうでないものは`Subtask`と呼び、Storyの子として起票する。
-- 複数のStoryを束ねる単位を`Epic`と呼称し、要件を詰めた結果複数のStoryに分ける必要がある時は起票する。
-- Epic/Storyを立てるときは`gh-utility:issue-craft`、Subtaskを立てるときは`gh-utility:issue-split`を使い、issue templateに沿って起票する。
+- 実際に作業を行う単位を`Subtask`と呼ぶ。
+- 複数の関係するSubtaskを束ねる単位を`Story`と呼称し、作業時間が8時間を超えると予想される場合は起票する。
+- 複数の関係するStoryを束ねる単位を`Epic`と呼称し、各Storyの規模は問わず複数起票できるタスクであれば起票する。
+- Issueを立てるときは`gh-utility:issue-craft`、EpicまたはStoryの子となるIssueを立てるときは`gh-utility:issue-split`を使い、issue templateに沿って起票する。
 
 ### Projects設定
 
@@ -27,7 +28,7 @@
 - system: `Amatsuka Claude Plugins`
 - Epic Issueのticket-type: `Epic`
 - Story Issueのticket-type: `Story`
-- Subtask Issueのticket-type: `Subtask`
+- Subtask/Bug Issueのticket-type: `Subtask`
 
 ## 探索と編集
 
