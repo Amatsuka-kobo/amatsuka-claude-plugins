@@ -11,7 +11,8 @@ import {
   lineLimitWarning,
   parseArchitectureForRead,
   prepareArchitectureUpdate,
-  type SectionChange
+  type SectionChange,
+  splitSubsections
 } from "../lib/architecture.js"
 import { loadConfig } from "../lib/config.js"
 import { createStaging } from "../lib/staging.js"
@@ -31,11 +32,109 @@ export interface StageContext {
   cwd: string
 }
 
+interface SubsectionDiff {
+  heading: string | null
+  before: string | null
+  after: string | null
+  changed: boolean
+  unified: string
+  truncated: boolean
+}
+
 interface SectionDiff {
   heading: string
   mode: string
   before: string | null
   after: string | null
+  subsections: SubsectionDiff[]
+}
+
+// 同名の中での出現順(n 番目)を足した突き合わせ用のキー。
+function keyed(body: string | null): {
+  key: string
+  body: string
+  line: string | null
+  heading: string | null
+}[] {
+  const seen = new Map<string, number>()
+  return splitSubsections(body ?? "").map((sub) => {
+    const name = sub.heading ?? ""
+    const n = seen.get(name) ?? 0
+    seen.set(name, n + 1)
+    // heading: null と空見出しを区別するため、先頭の印を変える。
+    return {
+      key: `${sub.heading === null ? "n" : "h"}${n}:${name}`,
+      body: sub.body,
+      line: sub.line,
+      heading: sub.heading
+    }
+  })
+}
+
+// セクション全体を 1 つの単位として返す。
+function wholeSection(
+  section: string,
+  beforeBody: string | null,
+  afterBody: string | null
+): SubsectionDiff[] {
+  const diff = unifiedDiff(beforeBody ?? "", afterBody ?? "", {
+    fromLabel: `${section} (現行)`,
+    toLabel: `${section} (stage)`
+  })
+  return [
+    {
+      heading: null,
+      before: beforeBody,
+      after: afterBody,
+      changed: true,
+      unified: diff.unified,
+      truncated: diff.truncated
+    }
+  ]
+}
+
+function subsectionDiffs(
+  section: string,
+  beforeBody: string | null,
+  afterBody: string | null
+): SubsectionDiff[] {
+  const before = keyed(beforeBody)
+  const after = keyed(afterBody)
+  // 小見出しの分け方・名前・並びが変わると、項目の移り先を小見出しの組では示せない。
+  // そのときはセクション全体を 1 つの単位にする。
+  const keys = (list: { key: string }[]) =>
+    list.map((s) => s.key).join("\u0000")
+  if (keys(before) !== keys(after))
+    return wholeSection(section, beforeBody, afterBody)
+  // 末尾の要素の末尾の空行は stage が文書の末尾をそろえるときに変わるので、差として示さない。
+  const last = after.length - 1
+  const result = after.map((a, i) => {
+    const b = before[i]
+    const text = (s: { body: string; line: string | null }) =>
+      `${s.line ?? ""}\n${i === last ? s.body.replace(/\n+$/, "") : s.body}`
+    const changed = text(b) !== text(a)
+    const label = a.heading ?? "(冒頭)"
+    const diff = changed
+      ? unifiedDiff(b.body, a.body, {
+          fromLabel: `${section} / ${label} (現行)`,
+          toLabel: `${section} / ${label} (stage)`
+        })
+      : null
+    return {
+      heading: a.heading,
+      before: b.body,
+      after: a.body,
+      changed,
+      unified: diff?.unified ?? "",
+      truncated: diff?.truncated ?? false
+    }
+  })
+  // 冒頭の空行のようにどの要素にも出ない差は、セクション全体を 1 つの単位として返す。
+  const strip = (s: string | null) =>
+    s === null ? null : s.replace(/\n+$/, "")
+  if (!result.some((s) => s.changed) && strip(beforeBody) !== strip(afterBody))
+    return wholeSection(section, beforeBody, afterBody)
+  return result
 }
 
 function sectionDiffs(
@@ -45,12 +144,17 @@ function sectionDiffs(
 ): SectionDiff[] {
   const before = parseArchitectureForRead(beforeText)
   const after = parseArchitectureForRead(afterText)
-  return headings.map((entry) => ({
-    heading: entry.heading,
-    mode: entry.mode,
-    before: findSection(before, entry.heading)?.body ?? null,
-    after: findSection(after, entry.heading)?.body ?? null
-  }))
+  return headings.map((entry) => {
+    const b = findSection(before, entry.heading)?.body ?? null
+    const a = findSection(after, entry.heading)?.body ?? null
+    return {
+      heading: entry.heading,
+      mode: entry.mode,
+      before: b,
+      after: a,
+      subsections: subsectionDiffs(entry.heading, b, a)
+    }
+  })
 }
 
 // 省略の有無は文字列ではなくフィールドで返す。呼び出し元が「提示できる差分が返って
@@ -72,7 +176,7 @@ function diffPayload(
 
 function withTruncationNote(diff: UnifiedDiffResult, reminder: string): string {
   if (!diff.truncated) return reminder
-  return `${reminder} なお unified diff は省略されている(diff.truncated)。diff.sections の before / after からセクション単位で全文を提示すること。省略されたまま承認を求めない。`
+  return `${reminder} なお unified diff は省略されている(diff.truncated)。diff.sections[].subsections から小見出しごとに提示すること。省略されたまま承認を求めない。`
 }
 
 // ---------------------------------------------------------------------------
@@ -188,7 +292,7 @@ export function runStageArchitecture(ctx: StageContext): void {
     next: commandLine(`commit-architecture --staging-id ${staged.stagingId}`),
     reminder: withTruncationNote(
       diff,
-      "diff を全文提示してユーザーの承認を得るまで commit-architecture を実行しないこと。CLI は承認の有無を判定できない。"
+      "diff.sections[].subsections の changed な要素を小見出しごとに全文提示し、単位ごとにユーザーの承認を得るまで commit-architecture を実行しないこと。CLI は承認の有無を判定できない。"
     )
   })
 }

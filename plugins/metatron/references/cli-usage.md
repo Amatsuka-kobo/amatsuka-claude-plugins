@@ -95,7 +95,7 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 - 写した後に元を消せなかったときは `source_remove_failed` で、設定の書き換えだけが失敗したときは `config_write_failed` で終わる。どちらも文書は正本へ写っている。`get config` を実行し直し、残った元の文書か `paths.architecture` の要素をユーザーに示す。
 - 成功の出力の `warnings` は、移した後の設定で取り直したものである。設定を書き換えられず、移した元が `paths.architecture` に残ったときは `stillListed` が `true` になる。
 - `--from` が無いときは、呼び出し方の誤りとして exit 2 で終わる。
-- 実行の前にユーザーの承認を得る。移す元と移す先を応答の本文に書いてから実行する。
+- 実行の前に、移す元と移す先を示してユーザーの承認を得る。尋ね方は `asking-the-user.md` に従う。
 
 ## stage から commit の 2 段階
 
@@ -104,7 +104,7 @@ ARCHITECTURE の書き込みは 2 段階で行う。
 `stage-architecture` と `commit-architecture` は、`updating-architecture` か `capturing-architecture` のスキルの手順の中で実行する。スキルの外で更新が要るときは、Skill ツールで `updating-architecture` を起動してから実行する。
 
 1. `stage-architecture` を実行し、`stagingId` と diff を得る。
-2. diff を応答の本文に全文書き写し、ユーザーの承認を得る。ツールの出力を指して承認を求めない。
+2. diff を小見出しごとに示し、ユーザーの承認を得る。
 3. `commit-architecture --staging-id <id>` を実行して書き込む。
 
 `commit-architecture` が受けるのは `stage-architecture` の staging である。
@@ -118,13 +118,30 @@ ARCHITECTURE の書き込みは 2 段階で行う。
 | `diff.truncatedReason` | 省略の理由。省略していなければ `null` |
 | `diff.beforeLines` / `diff.afterLines` | 変更前・変更後の行数 |
 | `diff.maxLines` | 省略の判定に使った上限行数 |
-| `diff.sections` | 変更対象セクションごとの `heading` / `mode` / `before` / `after`。`before` / `after` は省略が起きたときも完全な本文が入る |
+| `diff.sections` | 変更対象セクションごとの `heading` / `mode` / `before` / `after` / `subsections`。`before` / `after` は省略が起きたときも完全な本文が入る |
+| `diff.sections[].subsections` | `###` の小見出しごとの `heading` / `before` / `after` / `changed` / `unified` / `truncated`。`heading` が `null` の要素は最初の小見出しより前の本文である。小見出しの分け方・名前・並び(冒頭の散文の有無を含む)が変わるセクション、小見出しの無いセクション、どの要素にも出ない空行の差は、セクション全体を `heading` が `null` の要素 1 つで返す |
 
-- 省略の有無は `diff.truncated` で判定する。`diff.unified` の文面から判定しない。
-- `diff.truncated` が `false` のときは `diff.unified` をバッククォート 4 つの ````diff のコードブロックに全文書き写す。文書のコードブロックの閉じ行で、3 つのフェンスが途中で閉じる。
-- `diff.truncated` が `true` のときは `diff.unified` を提示に使わない。`diff.sections` の `before` / `after` をセクション単位で、それぞれバッククォート 4 つのコードブロックに全文を書き写す。
-- セクション単位でも一度に提示しきれないときは、`diff.sections` の `heading` を一覧で示し、どのセクションから見るかをユーザーに尋ねる。
-- 省略されたまま承認を求めない。
+### 小見出しごとの提示と承認
+
+diff は小見出しを単位に示し、単位ごとに承認を得る。単位は `diff.sections[].subsections` のうち `changed` が `true` の要素である。
+
+- 単位ごとに、何が変わるかの 1 行の要約、diff、承認の順で 1 メッセージに示す。尋ね方は `asking-the-user.md` に従う。
+- diff は要素の `unified` を、バッククォート 4 つの ````diff のコードブロックに全文書き写す。文書のコードブロックの閉じ行で、3 つのフェンスが途中で閉じる。
+- 要素の `truncated` が `true` のときは、`unified` の代わりに `before` / `after` を、それぞれバッククォート 4 つのコードブロックに全文書き写す。
+- `heading` が `null` の要素は、セクション名に「(冒頭)」を付けて示す。セクションの唯一の要素なら、セクション名だけで示す。
+- 1 つの単位の承認を得てから、次の単位を示す。
+- 否認された単位があれば、次のとおり `sections` を組み替えて stage し直す。
+  - `body` は `subsections` の並びに従い、`heading` のある要素は `### <heading>` の行に続けて本文を、`heading` が `null` の要素は本文だけをつなげて作る。
+  - 本文は、否認された単位には `before`、それ以外の要素には `after` を使う。
+  - 単位がすべて否認されたセクションは、`sections` から外す。
+  - 否認された単位を持たないセクションは、元の指定(`remove: true` を含む)のまま `sections` に残す。
+- stage し直した diff で、`changed` の要素が承認した単位と `heading`・`before`・`after` の全文で一致することを確かめる。`unified` は比べない。
+- 一致すれば承認を取り直さずに書き込む。一致しない要素は、新しい単位として示して承認を得る。
+- 承認した単位が stage し直した diff に無いときは、その単位が書き込まれないことをユーザーに伝える。
+- 書き込むのは最後に stage した `stagingId` だけで、それより前の `stagingId` は使わない。
+- 承認した単位が 1 つも無いときは、stage し直さずに書き込みをやめる。
+- 省略されたまま承認を求めない。`diff.unified` と `diff.truncated` は提示に使わない。
+- 対象セクションの外の書式の変更(新規作成時のタイトル行・セクションの間の空行・文書末尾の空行)は、単位に出ない。
 
 ### 保証されるもの
 

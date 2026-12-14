@@ -2,7 +2,7 @@
 
 ## 保存先と命名
 
-- 対象リポジトリのルートを基準に `docs/intents/YYYY-MM-DD-<slug>.md` に保存する(設定による変更は持たない)。承認ゲート通過後の保存時に、`docs/intents/` が無ければ作成する。git 管理外のときはカレントディレクトリ基準の `docs/intents/` を絶対パスで示し、ユーザーの確認を得て保存する。
+- 対象リポジトリのルートを基準に `docs/intents/YYYY-MM-DD-<slug>.md` に保存する(設定による変更は持たない)。承認前のドラフトを書くときに、`docs/intents/` が無ければ作成する。git 管理外のときはカレントディレクトリ基準の `docs/intents/` を絶対パスで示し、ユーザーの確認を得て保存する。
 - ファイル名の `YYYY-MM-DD` と frontmatter の `created` はローカルタイムゾーンの日付(`date +%F`、`date -u` 不使用、タイムゾーン表記なし)とする。
 - `<slug>` は TOBE を表す ASCII 英小文字ケバブケース(`^[a-z0-9]+(-[a-z0-9]+)*$`)とし、最大40文字とする(日本語プロジェクトでも英字とし、`^issue-\d+$` に一致する名前は使わない)。
 - 同日に同じ slug が既にあるときは上書きせず `-2`・`-3` を付けて `YYYY-MM-DD-<slug>-2.md` のようにし(接尾辞込みで40文字以内に収める)、run の slug も接尾辞込みのファイル名の `<slug>` 部分に揃える。
@@ -31,7 +31,7 @@
 
 | status | 意味 | 遷移させる主体 |
 | --- | --- | --- |
-| `proposed` | triage が local モードで書いた未承認の草案 | triage |
+| `proposed` | 未承認の草案(triage が local モードで書いたものと、intent フェーズが承認ゲートの前に確定先へ書いたドラフト) | triage・intent フェーズ |
 | `approved` | 承認ゲートを通過して保存された状態(文書だけで終えた run もこの値のまま残る) | intent フェーズ |
 | `in-progress` | run が implement に入った状態。Workflow モードでは、親とすべてのサブ intent を同時にこの値にし、finalize でまとめて `done` にする | implement の開始時。Workflow モードでは `workflow` フェーズの開始時 |
 | `done` | finalize の判定で持ち越しを除く原文の要望がすべて達成された状態 | finalize |

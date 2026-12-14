@@ -64,7 +64,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
    - Issue の本文の言語を1回確かめる。
    - 起票する親とサブの Issue の本文を、`../../../references/intent-format.md` の「intent-issue の本文」の形で組み立て、`<!-- codiel:generated -->` を含める。サブの原文のセクションは、サブ intent のとおりに写す。サブの本文の末尾の依存の行は、依存先の slug で書いておく。
    - `gh label list --search <名前> --json name` の出力に、名前が一致するラベルがあるかを、`codiel`・`story`・`subtask` のそれぞれについて確かめる。
-2. メッセージの本文で、親 intent と全サブ intent のドラフトの全文を示す。要約と抜粋にしない。既にある intent 文書は、パスと `status` の一覧で示す。起票する Issue の本文の全文も示す。
+2. `../../../references/intent-common.md` の「承認前のドラフト」に従い、親 intent と全サブ intent のドラフトと、起票する Issue の本文をファイルに書く。メッセージの本文には、intent ごとの要点とパス、Issue ごとの要点とパスを示す。既にある intent 文書は、書き換えず、パスと `status` の一覧で示す。
 3. AskUserQuestion で、次を1回の呼び出しで聞く。
 
    | 問い | 選択肢 | 出す条件 |
@@ -72,11 +72,11 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
    | 進め方 | 「続行」「終える」 | 止まった run を再開するときと、adjust で `intent` に戻すときは出さず、続行として扱う。それ以外は常に出す |
    | 無いラベルを作るか | 「作る(推奨)」「作らない」 | github モードで、起票する intent かラベルを付ける Issue があり、`codiel`・`story`・`subtask` のどれかが無いとき。無いラベルの名前を質問文に書く |
 
-4. 「その他」などで差し戻されたら、入口に応じて動く。伝えて終えるときは、「入口の判定」で run を止めていれば、そのことも伝える。
-   - 聞き取りから始めたときは、差し戻しの内容に応じて、`SKILL.md` の手順3か分解の案に戻り、全文を示し直す。親 intent のパスから分解へ進んだときは、分解の案に戻る。
+4. 「その他」などで差し戻されたら、入口に応じて動く。伝えて終えるときは、このセッションが新規に作ったドラフトと Issue の本文のファイルだけを消し、「入口の判定」で run を止めていれば、そのことも伝える。
+   - 聞き取りから始めたときは、差し戻しの内容に応じて、`SKILL.md` の手順3か分解の案に戻り、ファイルを直して要点とパスを示し直す。親 intent のパスから分解へ進んだときは、分解の案に戻る。
    - 親 Issue の番号から始めたときは、親の聞き取り、サブの規模、依存、取り込むサブ Issue を直して示し直す。サブ Issue の分け方を直したいと言われたら、Issue を直してからやり直すよう伝えて終える。
    - 既にある intent 文書を直したいと言われたら、文書を直してからやり直すよう伝えて終える。
-5. 「その他」などで中止が選ばれたら、保存・起票・`init` を行わず、何も書いていないことと、再実行できることを伝えて終える。「入口の判定」で run を止めていたときは、そのことも伝える。
+5. 「その他」などで中止が選ばれたら、このセッションが新規に作ったドラフトと Issue の本文のファイルだけを消し、起票・`init` を行わずに、何も残していないことと、再実行できることを伝えて終える。「入口の判定」で run を止めていたときは、そのことも伝える。
 
 ## 続行の後
 
@@ -89,7 +89,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
    - サブは、起票のたびに親へつなぐ。
    - つなぎの確認として、親が `issue` を持つときは、`gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues` を読み、`issue` を持つサブのうち一覧に無いものを、`link-sub-issue.mjs` でつなぐ。
    - 起票かつなぎが途中で失敗したときは、項目2で intent 文書を書いてから、作成済みの Issue とつなぎ済みの組を報告して止まる。`init`(止まった run の再開では `reopen`)は呼ばない。やり直すときは `/codiel:run --workflow <親 intent のパス>` を使うと伝える。
-2. 開始時のブランチの作業ツリーに、親と全サブの intent 文書を Write で書く。`status` は `approved` にする。既にある intent 文書は、`status`・`issue`・`run` を変えるときだけ、その値だけを書き換える。
+2. 開始時のブランチの作業ツリーに、親と全サブの intent 文書を確定する。確定先の `proposed` のドラフトは `status` を `approved` に書き換え、`.codiel/runs/` のドラフトは確定先へ Write してから消す。既にある intent 文書は、`status`・`issue`・`run` を変えるときだけ、その値だけを書き換える。起票済みの Issue の本文のファイルは消す。
 3. intent のほかの未コミットの変更があれば、`references/uncommitted-changes.md` に従う。
 4. `SKILL.md` の手順5の (4) の `init` を、親 intent について `--mode workflow --scale standard` を付けて呼ぶ。親が `issue` を持てば `--issue` に渡す。親の run が `stopped` か、`branch` が `null` の `completed` のときは、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順3〜6を先に行い、`init` の代わりに、手順8の `reopen` を `--to intent --scale standard --mode workflow` を付けて1回だけ呼ぶ。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、項目1と項目3を先に行い、項目2の前に呼ぶ。項目4の後は、項目2、項目5〜7の順に進める。
 5. 親ブランチ `codiel/<親>` へ移る。`init` の前には作らない。
@@ -148,7 +148,7 @@ run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件
 `orchestrating-runs` の `references/adjust.md` の「終え方」で、Workflow モードの run の戻り先が `intent` になったときに従う。足した要望を取り込み直すので、進みの表と同じサブを基にする。
 
 1. 親 intent の原文に足した要望がコミット済みであることを確かめる。`adjust-end` は、コミットしていない変更で失敗する。
-2. `SKILL.md` の手順3を、足した要望について行う。`## 要求`・`## 受け入れ基準` とサブへの分け方を、足した要望を含めて見直し、「聞き取りから始める」の項目2〜6で親 intent とサブ intent のドラフトを作り直す。ドラフトは `adjust-end` が通るまで会話の中に置き、文書へ書かない。
+2. `SKILL.md` の手順3を、足した要望について行う。`## 要求`・`## 受け入れ基準` とサブへの分け方を、足した要望を含めて見直し、「聞き取りから始める」の項目2〜6で親 intent とサブ intent のドラフトを作り直す。ドラフトは `.codiel/runs/<親>/intent-drafts/` に書き、`adjust-end` が通るまで intent 文書へは書かない。
 3. 「承認ゲート」へ進む。進め方の問いは出さない。
 4. 承認の後は、「続行の後」の項目1を行う。項目1が途中で失敗したときは、報告して止まり、`adjust-end` は呼ばない。
 5. `adjust.md` の「終え方」の手順5が、`adjust-end --to intent` を呼ぶ。

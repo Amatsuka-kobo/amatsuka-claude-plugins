@@ -1,6 +1,6 @@
 name: 🐛 バグ報告
 description: バグを報告する
-title: "[BUG] "
+title: "[Bug] "
 labels: ["bug"]
 body:
   - type: markdown

@@ -673,7 +673,7 @@ var TRANSLATION = [
     advice: "\u6BD4\u3079\u305F\u4E00\u65B9\u3092\u6307\u3059\u3068\u304D\u306F\u300C\u65B9\u300D\u3068\u66F8\u304F(\u53E4\u3044\u65B9)\u3002\u7ACB\u5834\u3084\u4F4D\u7F6E\u3092\u6307\u3059\u300C\u5074\u300D\u306F\u305D\u306E\u307E\u307E\u6B8B\u3059"
   }
 ];
-var KATAKANA_OR_KANJI = "[\\u30A0-\\u30FF\\p{sc=Han}]";
+var KATAKANA_OR_KANJI = "[\\u30A0-\\u30FA\\u30FC-\\u30FF\\p{sc=Han}]";
 function wordPattern(entry) {
   const word = entry.replace(/^〜+|〜+$/g, "");
   const body = word.split("\u301C").map((part) => part.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join(".{0,30}?");
@@ -710,6 +710,14 @@ var LITERAL_EXCEPTIONS = {
   \u53F0\u5E33: {
     note: "\u4F01\u696D\u3084\u884C\u653F\u304C\u57FA\u672C\u306E\u60C5\u5831\u3092\u7D99\u7D9A\u3057\u3066\u8A18\u9332\u30FB\u7BA1\u7406\u3059\u308B\u5E33\u7C3F\u3084\u30C7\u30FC\u30BF\u30D9\u30FC\u30B9\u306A\u3089\u3001\u305D\u306E\u307E\u307E\u6B8B\u3059"
   },
+  \u8AB2\u984C: {
+    // GitHub・GitLab などの Issue と区別できる語が同じ文の少し前にあるときだけ拾う。
+    // Jira・Backlog など課題を正式な呼び名にするサービスが同じ文の前後にあるときと、
+    // 英字の語の一部(SMR・PRD)・自己PR・約束の意味のコミットは拾わない
+    before: "(?<!(?:Jira|Backlog|Redmine|\u30C1\u30B1\u30C3\u30C8)(?:(?![\u3002\\n]).){0,40})(?<=(?:(?<![A-Za-z])(?i:github|gitlab|gitea|bitbucket|pull requests?|merge requests?)(?![A-Za-z])|(?<![A-Za-z]|\u81EA\u5DF1)(?:PRs?|MRs?)(?![A-Za-z])|\u30D7\u30EB\u30EA\u30AF|\u30DE\u30FC\u30B8\u30EA\u30AF\u30A8\u30B9\u30C8|\u30EA\u30DD\u30B8\u30C8\u30EA|\u30D6\u30E9\u30F3\u30C1|\u30B3\u30DF\u30C3\u30C8(?!\u30E1\u30F3\u30C8|\u3059|\u3057|\u3055|\u3067))(?:(?![\u3002\\n]).){0,20})",
+    after: "(?!(?:(?![\u3002\\n]).)*(?:Jira|Backlog|Redmine|\u30C1\u30B1\u30C3\u30C8))",
+    note: "Jira\u30FBBacklog \u306E\u8AB2\u984C\u3084\u3001\u554F\u984C\u70B9\u3092\u6307\u3059\u300C\u8AB2\u984C\u300D\u306A\u3089\u3001\u305D\u306E\u307E\u307E\u6B8B\u3059"
+  },
   \u5165\u53E3: {
     note: "\u4EBA\u3084\u7269\u304C\u51FA\u5165\u308A\u3059\u308B\u5834\u6240\u3068\u7269\u4E8B\u306E\u59CB\u307E\u308A\u306F\u300C\u5165\u308A\u53E3\u300D\u3068\u66F8\u304F"
   },
@@ -720,7 +728,8 @@ var LITERAL_EXCEPTIONS = {
   \u7BC0: {
     // 数字(間の空白 1 つを許す)の後の「1 節」と、「お節」「かつお節」
     before: "(?<![0-9\uFF10-\uFF19] ?)(?<!\u304A)",
-    after: "(?!\u3005|(?<=\u305D\u306E\u7BC0)(?:\u306F|\u306B\u306F)|(?<=[\u308B\u305F\u3044\u306A]\u7BC0)(?:\u304C\u3042\u308B|\u3082\u3042\u308B))"
+    after: "(?!\u3005|(?<=\u305D\u306E\u7BC0)(?:\u306F|\u306B\u306F)|(?<=[\u308B\u305F\u3044\u306A]\u7BC0)(?:\u304C\u3042\u308B|\u3082\u3042\u308B))",
+    note: "\u30D7\u30ED\u30B0\u30E9\u30E0\u306E\u4E88\u7D04\u8A9E\u306E\u5F8C\u306A\u3089\u3001\u300C\u6587\u300D\u3092\u4ED8\u3051\u308B\u304B\u4F55\u3082\u4ED8\u3051\u306A\u3044(catch \u6587\u3001catch)"
   }
 };
 function literalRule(id, word) {

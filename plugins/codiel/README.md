@@ -117,6 +117,20 @@ Issue 番号を渡した場合、本文に `<!-- intent:v2 -->` を持つ Issue 
 `<!-- intent:v1 -->` を持つ Issue は聞き直しが要る intent として取り込みます。マーカーが無い
 Issue は本文を原文としてそのまま記録します。
 
+Claude が自分の判断で `/codiel:run` を起動し、依頼が README や設計書のような文書の作成・編集だけのときは、
+state もブランチも作らずに抜け、run の外で文書を直します。指示書(`CLAUDE.md`・`SKILL.md` など)と intent 文書は
+文書に含めません。ユーザーが `/codiel:run` を入力したとき、Codiel や run を使うよう言葉で頼んだとき、
+Issue 番号・URL・intent パス・`--workflow` を渡したときは、文書だけの依頼でも run を進めます。
+
+intent の承認では、ドラフトを先にファイルへ書き、会話には目的・要求・受け入れ基準の要点を1行ずつと
+ファイルのパスだけを示します。全文はファイルを開いて読めます。承認は選択肢で答え、中止するとこのセッションで
+新しく作ったドラフトを消します。既にある intent 文書から始めたときは、承認まで元のファイルを書き換えません。
+
+discuss では、論点ごとに背景・選択肢の比較表・推奨案と理由を本文に示してから質問します。最初の進め方の問いで
+「すべて推奨案で進める」を選んだときは、論点の一覧(背景と推奨案と理由)だけを示します。決まった方針は「論点・決定・理由」の表と
+未決の論点の箇条書きで示します。design のウォークスルーでは、方針で決めた事柄を同じ列の表で示し、
+変更対象やリスクなどは1行ずつの箇条書きで示します。
+
 #### 止まった run の再開(`reopen`)
 
 1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(local モードでは run ブランチが取り込まれていない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。
@@ -182,7 +196,7 @@ E2E のテストは実行のたびに、仕様のディレクトリの `reports/
 
 | 呼び出し | 動き |
 | --- | --- |
-| `/codiel:run --workflow` | 親 intent を聞き取り、サブ intent への分解の案を示します。親とサブの全文をまとめて承認すると、run を始めます |
+| `/codiel:run --workflow` | 親 intent を聞き取り、サブ intent への分解の案を示します。親とサブのドラフトをファイルに書いて要点とパスを示し、まとめて承認すると run を始めます |
 | `/codiel:run --workflow <親 intent のパス>` | 既にある親 intent と、それを `parent` に指定したサブ intent から始めます。サブ intent が無ければ、分解の案から進めます |
 | `/codiel:run --workflow <親 Issue の番号>` | 親 Issue と、その Sub-issues を取り込んで、親 intent とサブ intent を作ります。github モードだけで使えます。Sub-issues が無いときは、標準の run を案内して終えます |
 
@@ -260,6 +274,9 @@ Raguel の設定が `.codiel/config.json` の `raguel` に無く、`.gitignore` 
 
 ### 既知の限界
 
+intent の承認を待つ間にセッションが終わると、`status: proposed` で `run` が空のドラフトが `docs/intents/` に
+残ります。次の `/codiel:run` の聞き取りで重なる intent として見つかったときに、消すか使うかを聞きます。
+
 `.codiel` は git のルートに置いてください。git のルートの下のディレクトリ(たとえば `app/.codiel`)に置くと、
 `/codiel:init` が足す `.gitignore` の行が当たらず、`.codiel/runs/` などが `git status` に出続けます。
 
@@ -308,16 +325,17 @@ codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操�
     - REST: `contents/<パス>` への PUT・DELETE、`git/refs` への POST(ref の作成)、`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<ブランチ>/rename` への POST、`pulls/<番号>/update-branch` への PUT
     - GraphQL: `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`
   - GitHub MCP の `push_files`・`create_or_update_file`・`delete_file`
-  - git の alias(同じコマンドの `-c alias.…` と `git config alias.…`、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、`git-push` の直接の実行(`xargs git-push` を含む)、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias(本文が `api` で始まる alias は展開した `gh api` として読む)
+  - git の alias(同じコマンドの `-c alias.…`・`git config alias.…`・`include.path` での取り込み、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、`git-push` の直接の実行(`xargs git-push` を含む)、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias(本文が `api` で始まる alias は展開した `gh api` として読む)
   - `python3 -c`・`node -e` など、インタプリタの `-c`・`-e` の値に書いたコードの中の `git push`・`gh pr create`(`xargs python3 -c`・`pnpm exec node -e` のように前置きのコマンドがあっても読む)
   - `env -S`・`env --split-string` の値に書いたコマンド
   - heredoc と here-string でシェルへ渡す本文の push(`xargs git push`・`eval "git push"`・`$(git push)`・`find -exec git push` を含む)
+  - alias と外部のサブコマンドを読む置き場を変えうる書き方を含むコマンドでは、git の組み込みでないサブコマンドを、alias の中身を読まずに push とみなします。置き場を変えうる書き方は、`cd`・`pushd`、`-C`・`-D`・`--chdir`・`--git-dir`・`--exec-path`、`GIT_DIR`・`GIT_CONFIG_*`・`GIT_EXEC_PATH` の名前、`HOME`・`XDG_CONFIG_HOME`・`PATH` への代入と `read`・`export` など、代入の組み込みコマンドの引数の `$`、`source`・`.` による読み込み、`.git/config` への直接の書き込みです。コマンドの先頭が `grep` や `echo` など引数を読むだけのコマンドで、`xargs`・`find -exec` を含まないときは、その引数の `git` を数えません。push でない alias(`cd x && git st`)も止まるので、push できないフェーズでは組み込みのサブコマンドで書いてください。gh の alias と拡張も、`GH_CONFIG_DIR` などへの代入で置き場を変えると PR の作成と push の両方とみなします。
   - hook の cwd がプロジェクトの外でも、`git -C <プロジェクト>`・`cd <プロジェクト> &&` で指したプロジェクトの run で判定します。指した先に active な run が複数あれば、すべてで判定し、どれかが拒めば拒みます。
 - GraphQL に送る中身を読めないとき(`--input -`・`-d @-`・読めないファイル)は、PR の作成と push の両方とみなします。REST はメソッドとエンドポイントで決めるので、中身を読めなくても書き込みとみなしません。`@<パス>` をファイルとして読むのは、`gh api` の `-F`・`--field`・`--input` と、`curl` のデータのオプション・`-F`・`-T` だけです。`gh api` の `-f` の `@` は文字列のまま送ります。
 - run の中で `gh api`・`curl`・hub などで作る PR は、`codiel` ラベルを付けられないので、フェーズを問わず拒みます。workflow フェーズの間は、`gh api`・`curl`・GitHub MCP によるブランチへの書き込みも拒みます。宛先のブランチを確かめられないためです。
 - 止めないもの: 引数の組み立てを意図的に変えた回避(heredoc や `eval` の中の投稿など)と、hook の matcher が対象にしないツールです。たとえば、名前に `github` を含まない MCP サーバーには guard-github-mcp が掛かりません。次の書き方も見分けません。
   - スクリプトのファイルの中の push と PR の作成(`python3 deploy.py`・`./push.sh`)
-  - コマンド名を変数で渡した起動(`$G push`)と、環境変数(`GIT_CONFIG_*`)で作った git の alias
+  - コマンド名を変数で渡した起動(`$G push`)
   - `GIT_COMMON_DIR` などの環境変数で、別のリポジトリを指した push
   - `curl` 以外の HTTP クライアント(httpie など)と、`api.github.com` と `/api/v3`・`/api/graphql` の外の GitHub Enterprise のホスト
   - ref の削除(`git/refs` への DELETE、GraphQL の `deleteRef`)。ref の削除はコミットを運ばないので push とみなしません。サブのブランチを消す手順(`gh api …/git/refs/heads/<ブランチ> -X DELETE`)もこれに当たります。ref の作成は、API で作ったコミットを指せば push を経ずに新しいコミットのブランチができるので、push とみなします。

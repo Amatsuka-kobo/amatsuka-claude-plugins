@@ -1180,3 +1180,150 @@ test("AT5: commit は staging を読む前に --architecture を検査し、未�
     `stage-architecture --architecture ${FOLDER_DOC}`
   )
 })
+
+// ---------------------------------------------------------------------------
+// diff.sections[].subsections(小見出しごとの差分)
+// ---------------------------------------------------------------------------
+
+interface SubsectionOut {
+  heading: string | null
+  before: string | null
+  after: string | null
+  changed: boolean
+  unified: string
+  truncated: boolean
+}
+
+function stageSubsections(
+  beforeBody: string,
+  afterBody: string
+): SubsectionOut[] {
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", "{}")
+  writeFile(
+    root,
+    "ARCHITECTURE.md",
+    `# ARCHITECTURE\n\n## システム概要\n\n${beforeBody}\n## 規約\n\n規約です。\n`
+  )
+  const diff = stageDiff(root, {
+    sections: [{ heading: "システム概要", body: afterBody }]
+  })
+  const sections = diff.sections as {
+    heading: string
+    subsections: SubsectionOut[]
+  }[]
+  return sections.find((s) => s.heading === "システム概要")?.subsections ?? []
+}
+
+test("小見出しの構成が同じなら、変えた小見出しだけが changed と unified を持つ", () => {
+  const subs = stageSubsections(
+    "### A\na1\n\n### B\nb1\n",
+    "### A\na1\n\n### B\nb2\n"
+  )
+  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
+    ["A", false],
+    ["B", true]
+  ])
+  expect(subs[0].unified).toBe("")
+  expect(subs[1].unified).toContain("+b2")
+  expect(subs[1].unified).toContain("システム概要 / B (現行)")
+  expect(subs[1].truncated).toBe(false)
+})
+
+test("小見出しの無いセクションを小見出しで分けると、セクション全体の単位を 1 つ返す", () => {
+  const subs = stageSubsections(
+    "- a\n- b\n",
+    "概要。\n\n### A\n\n- a\n\n### B\n\n- b\n"
+  )
+  expect(subs).toHaveLength(1)
+  expect(subs[0]).toMatchObject({ heading: null, changed: true })
+  expect(subs[0].before?.trim()).toBe("- a\n- b")
+  expect(subs[0].unified).toContain("システム概要 (現行)")
+  expect(subs[0].unified).toContain("+### A")
+})
+
+test("小見出しの追加・削除・改名・並べ替えは、セクション全体の単位を 1 つ返す", () => {
+  const cases: [string, string][] = [
+    ["### A\na\n", "### A\na\n\n### B\nb\n"],
+    ["### A\na\n\n### B\nb\n", "### A\na\n"],
+    ["### A\na\n", "### A2\na\n"],
+    ["### A\na\n\n### B\nb\n", "### B\nb\n\n### A\na\n"],
+    ["### A\na\n", "前置き\n\n### A\na\n"]
+  ]
+  for (const [before, after] of cases) {
+    const subs = stageSubsections(before, after)
+    expect(subs, `${before} → ${after}`).toHaveLength(1)
+    expect(subs[0]).toMatchObject({ heading: null, changed: true })
+    expect(subs[0].unified).not.toBe("")
+  }
+})
+
+test("冒頭の散文を持つ同じ構成のセクションは、(冒頭) と小見出しを組にする", () => {
+  const subs = stageSubsections("前置き\n### A\na\n", "前置き2\n### A\na\n")
+  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
+    [null, true],
+    ["A", false]
+  ])
+  expect(subs[0].unified).toContain("システム概要 / (冒頭) (現行)")
+})
+
+test("行数の上限を超える小見出しは truncated になり、before / after に全文が残る", () => {
+  const big = (tag: string) =>
+    Array.from({ length: 1600 }, (_, i) => `- ${tag}${i}`).join("\n")
+  const subs = stageSubsections(`### A\n${big("x")}\n`, `### A\n${big("y")}\n`)
+  expect(subs).toHaveLength(1)
+  expect(subs[0].changed).toBe(true)
+  expect(subs[0].truncated).toBe(true)
+  expect(subs[0].after).toContain("- y1599")
+  expect(subs[0].before).toContain("- x1599")
+})
+
+test("最後でない小見出しの空行だけの差も changed にする", () => {
+  const subs = stageSubsections(
+    "### A\na\n\n### B\nb\n",
+    "### A\na\n\n\n\n### B\nb\n"
+  )
+  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
+    ["A", true],
+    ["B", false]
+  ])
+})
+
+test("小見出しの行の空白だけの差も changed にする", () => {
+  const subs = stageSubsections(
+    "### A\na\n\n### B\nb\n",
+    "### A   \na\n\n### B\nb\n"
+  )
+  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
+    ["A", true],
+    ["B", false]
+  ])
+})
+
+test("どの要素にも出ない空白の差は、セクション全体の単位を 1 つ返す", () => {
+  const subs = stageSubsections("\n\n\n### A\na\n", "\n### A\na\n")
+  expect(subs).toHaveLength(1)
+  expect(subs[0]).toMatchObject({ heading: null, changed: true })
+})
+
+test("空の本文のセクションを追加すると、見出しだけの単位を 1 つ返す", () => {
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", "{}")
+  writeFile(
+    root,
+    "ARCHITECTURE.md",
+    "# ARCHITECTURE\n\n## システム概要\n\n概要。\n"
+  )
+  const diff = stageDiff(root, {
+    sections: [{ heading: "テスト方針", body: "\n" }]
+  })
+  const section = (
+    diff.sections as { heading: string; subsections: SubsectionOut[] }[]
+  ).find((s) => s.heading === "テスト方針")
+  expect(section?.subsections).toHaveLength(1)
+  expect(section?.subsections[0]).toMatchObject({
+    heading: null,
+    before: null,
+    changed: true
+  })
+})

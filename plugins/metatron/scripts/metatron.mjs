@@ -471,6 +471,31 @@ function detectEol(text) {
 var FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 var FENCE_CLOSE_RE = /^ {0,3}(`+|~+)[ \t]*$/;
 var HEADING_RE = /^ {0,3}## (.*)$/;
+var SUBHEADING_RE = /^ {0,3}### (.*)$/;
+function splitSubsections(body) {
+  const scan2 = scanFences(body);
+  const out = [];
+  let heading = null;
+  let headingLine = null;
+  let buf = "";
+  const flush = () => {
+    if (heading !== null || buf.trim() !== "")
+      out.push({ heading, line: headingLine, body: buf });
+  };
+  scan2.lines.forEach((line, i) => {
+    const m = scan2.insideFence[i] ? null : SUBHEADING_RE.exec(line.text);
+    if (m === null) {
+      buf += line.raw;
+      return;
+    }
+    flush();
+    heading = m[1].trim();
+    headingLine = line.text;
+    buf = "";
+  });
+  flush();
+  return out;
+}
 function matchFenceOpen(lineText) {
   const m = FENCE_OPEN_RE.exec(lineText);
   if (!m) return null;
@@ -3922,15 +3947,81 @@ function unifiedDiff(beforeText, afterText, options = {}) {
 }
 
 // src/cli/stage.ts
+function keyed(body) {
+  const seen = /* @__PURE__ */ new Map();
+  return splitSubsections(body ?? "").map((sub) => {
+    const name = sub.heading ?? "";
+    const n = seen.get(name) ?? 0;
+    seen.set(name, n + 1);
+    return {
+      key: `${sub.heading === null ? "n" : "h"}${n}:${name}`,
+      body: sub.body,
+      line: sub.line,
+      heading: sub.heading
+    };
+  });
+}
+function wholeSection(section, beforeBody, afterBody) {
+  const diff = unifiedDiff(beforeBody ?? "", afterBody ?? "", {
+    fromLabel: `${section} (\u73FE\u884C)`,
+    toLabel: `${section} (stage)`
+  });
+  return [
+    {
+      heading: null,
+      before: beforeBody,
+      after: afterBody,
+      changed: true,
+      unified: diff.unified,
+      truncated: diff.truncated
+    }
+  ];
+}
+function subsectionDiffs(section, beforeBody, afterBody) {
+  const before = keyed(beforeBody);
+  const after = keyed(afterBody);
+  const keys = (list) => list.map((s) => s.key).join("\0");
+  if (keys(before) !== keys(after))
+    return wholeSection(section, beforeBody, afterBody);
+  const last = after.length - 1;
+  const result = after.map((a, i) => {
+    const b = before[i];
+    const text = (s) => `${s.line ?? ""}
+${i === last ? s.body.replace(/\n+$/, "") : s.body}`;
+    const changed = text(b) !== text(a);
+    const label = a.heading ?? "(\u5192\u982D)";
+    const diff = changed ? unifiedDiff(b.body, a.body, {
+      fromLabel: `${section} / ${label} (\u73FE\u884C)`,
+      toLabel: `${section} / ${label} (stage)`
+    }) : null;
+    return {
+      heading: a.heading,
+      before: b.body,
+      after: a.body,
+      changed,
+      unified: diff?.unified ?? "",
+      truncated: diff?.truncated ?? false
+    };
+  });
+  const strip = (s) => s === null ? null : s.replace(/\n+$/, "");
+  if (!result.some((s) => s.changed) && strip(beforeBody) !== strip(afterBody))
+    return wholeSection(section, beforeBody, afterBody);
+  return result;
+}
 function sectionDiffs(beforeText, afterText, headings) {
   const before = parseArchitectureForRead(beforeText);
   const after = parseArchitectureForRead(afterText);
-  return headings.map((entry) => ({
-    heading: entry.heading,
-    mode: entry.mode,
-    before: findSection(before, entry.heading)?.body ?? null,
-    after: findSection(after, entry.heading)?.body ?? null
-  }));
+  return headings.map((entry) => {
+    const b = findSection(before, entry.heading)?.body ?? null;
+    const a = findSection(after, entry.heading)?.body ?? null;
+    return {
+      heading: entry.heading,
+      mode: entry.mode,
+      before: b,
+      after: a,
+      subsections: subsectionDiffs(entry.heading, b, a)
+    };
+  });
 }
 function diffPayload(diff, sections) {
   return {
@@ -3945,7 +4036,7 @@ function diffPayload(diff, sections) {
 }
 function withTruncationNote(diff, reminder) {
   if (!diff.truncated) return reminder;
-  return `${reminder} \u306A\u304A unified diff \u306F\u7701\u7565\u3055\u308C\u3066\u3044\u308B(diff.truncated)\u3002diff.sections \u306E before / after \u304B\u3089\u30BB\u30AF\u30B7\u30E7\u30F3\u5358\u4F4D\u3067\u5168\u6587\u3092\u63D0\u793A\u3059\u308B\u3053\u3068\u3002\u7701\u7565\u3055\u308C\u305F\u307E\u307E\u627F\u8A8D\u3092\u6C42\u3081\u306A\u3044\u3002`;
+  return `${reminder} \u306A\u304A unified diff \u306F\u7701\u7565\u3055\u308C\u3066\u3044\u308B(diff.truncated)\u3002diff.sections[].subsections \u304B\u3089\u5C0F\u898B\u51FA\u3057\u3054\u3068\u306B\u63D0\u793A\u3059\u308B\u3053\u3068\u3002\u7701\u7565\u3055\u308C\u305F\u307E\u307E\u627F\u8A8D\u3092\u6C42\u3081\u306A\u3044\u3002`;
 }
 function runStageArchitecture(ctx) {
   const command = "stage-architecture";
@@ -4048,7 +4139,7 @@ function runStageArchitecture(ctx) {
     next: commandLine(`commit-architecture --staging-id ${staged.stagingId}`),
     reminder: withTruncationNote(
       diff,
-      "diff \u3092\u5168\u6587\u63D0\u793A\u3057\u3066\u30E6\u30FC\u30B6\u30FC\u306E\u627F\u8A8D\u3092\u5F97\u308B\u307E\u3067 commit-architecture \u3092\u5B9F\u884C\u3057\u306A\u3044\u3053\u3068\u3002CLI \u306F\u627F\u8A8D\u306E\u6709\u7121\u3092\u5224\u5B9A\u3067\u304D\u306A\u3044\u3002"
+      "diff.sections[].subsections \u306E changed \u306A\u8981\u7D20\u3092\u5C0F\u898B\u51FA\u3057\u3054\u3068\u306B\u5168\u6587\u63D0\u793A\u3057\u3001\u5358\u4F4D\u3054\u3068\u306B\u30E6\u30FC\u30B6\u30FC\u306E\u627F\u8A8D\u3092\u5F97\u308B\u307E\u3067 commit-architecture \u3092\u5B9F\u884C\u3057\u306A\u3044\u3053\u3068\u3002CLI \u306F\u627F\u8A8D\u306E\u6709\u7121\u3092\u5224\u5B9A\u3067\u304D\u306A\u3044\u3002"
     )
   });
 }

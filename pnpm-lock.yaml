@@ -318,6 +318,8 @@ importers:
 
   plugins/raphael: {}
 
+  plugins/raziel: {}
+
   plugins/webcraft: {}
 
 packages:

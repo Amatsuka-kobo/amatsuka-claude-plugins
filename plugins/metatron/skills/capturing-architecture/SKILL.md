@@ -13,9 +13,9 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 
 - CLI の呼び出しは `../../references/cli-usage.md` に従う。
 - ARCHITECTURE のセクション構成と書式は `../../references/architecture-format.md` に従う。
-- ドラフトの文体は `../../references/writing-discipline.md` に従い草案を書いたのち、サブエージェントに同じ規律を守った上でより簡潔にさせる。
+- ドラフトの文体は `../../references/writing-discipline.md` に従う。
 - ARCHITECTURE と CLAUDE.md のどちらに書くかは `../../references/document-boundary.md` に従う。
-- 承認を求めるときは、承認の対象(diff・書き換える文面・作るファイルの中身・削除するパス・移す元と先)を、ツールの出力を指さずに応答の本文へ書き写す。ツールの出力はユーザーの画面で折りたたまれる。
+- ユーザーに尋ねるときは、`../../references/asking-the-user.md` に従う。
 
 ## CLI の呼び出し
 
@@ -55,9 +55,10 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 - [ ] 1. 現状確認
 - [ ] 2. 事実の収集(`scan`)
 - [ ] 3. ドラフトの起草
+- [ ] サブエージェントによる簡潔化
 - [ ] 4. 対話ウォークスルー
 - [ ] 5. stage(`stage-architecture` 1 回)
-- [ ] 6. 提示と承認(1 回)
+- [ ] 6. 提示と承認(小見出しごと)
 - [ ] 7. 書き込み(`commit-architecture` 1 回)
 - [ ] 8. 設定ファイルの作成(`init-config`)
 - [ ] 9. 完了報告
@@ -101,14 +102,20 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 - 旧ファイルの移行と削除はこのスキルで行わず、手順 9 で `/metatron:update` を案内する。
 - `document-boundary.md` で CLAUDE.md に当たる内容は起草しない。材料の中に見つけたときは、CLAUDE.md へ移す案として手順 9 で示す。CLAUDE.md は、手順 9 で頼まれて承認を得たとき以外は書き換えない。
 - `## システム概要` に Mermaid 図を置くかどうかを含めてウォークスルーで問う。置く場合は解析結果から起草し、粒度も問う。
-- ARCHITECTURE の各セクションの起草は `../../references/architecture-format.md` の該当節の要件を満たす形で行う。
+- ARCHITECTURE の各セクションの起草は `../../references/architecture-format.md` の該当節の要件と、同じ文書の「小見出し」の規定を満たす形で行う。
+- 草案の項目が入れ子を含めて 7 を超えるときだけ記入例の分け方に倣い、小見出しはプロジェクトの対象で名付ける。
 - `../../references/writing-discipline.md` の「削れる内容」の 4 種類は起草しない。
 - 情報が足りずドラフトを書けない単位は推測で埋めない。その単位だけ質問形式に切り替える。
 - 質問しても材料が得られないときは、その単位を生成対象から外し、未記入であることを完了報告に載せる。
 
+## サブエージェントによる簡潔化
+
+手順 3 のドラフトをすべて、`../../references/condensing-drafts.md` に従って簡潔にしてから、手順 4 で使う。手順 1 の既存の内容は、外す行として指定する。
+
 ## 4. 対話ウォークスルー
 
-- 1 ドラフト単位につき、ドラフト本文と確認すべき点 1〜3 個を 1 メッセージで提示する。
+- `###` の小見出しごとに、何を書いたかの 1 行の要約、差分かドラフト本文、確認すべき点 1〜3 個の順で 1 メッセージに提示する。小見出しの無いドラフト単位は、単位を 1 つとして同じ順で示す。
+- 手順 1 の既存の内容を書き換える単位と削る単位は、`../updating-architecture/SKILL.md` の手順 7 と同じ方法で作った差分を示す。
 - 確認点は、誤りに気づける具体的な問いにする。「問題ないか」だけを尋ねない。
 - 生成物のファイルを直読させず、提示はメッセージ本文で行う。
 - 修正の指示を受けたらその単位を直して再提示し、確定を得てから次の単位へ進む。
@@ -141,15 +148,11 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 
 ## 6. diff の全文提示と承認
 
-- 承認は ARCHITECTURE の 1 回だけ得る。
-- 提示の前に `diff.truncated` を見る。省略の有無を `diff.unified` の文面から判断しない。
-- `diff.truncated` が `false` のときは `diff.unified` をバッククォート 4 つの ````diff のコードブロックに**全文**書き写して提示する。文書のコードブロックの閉じ行で、3 つのフェンスが途中で閉じる。要約・抜粋・変更行数の報告に置き換えない。
-- `stage-architecture` の diff が `truncated` のときは `diff.unified` を提示に使わず、`diff.sections` の `before` / `after` をセクション単位で、それぞれバッククォート 4 つのコードブロックに全文を書き写してから承認を得る。
-- セクション単位でも一度に提示しきれないときは、`diff.sections` の `heading` を一覧で示し、どのセクションから見るかをユーザーに尋ねる。
-- `warnings` があれば併せて提示する。
-- 提示したうえで、書き込んでよいかの明示的な承認を得る。
+- diff を `../../references/cli-usage.md` の「小見出しごとの提示と承認」に従って示す。
+- 単位ごとに、何が変わるかの 1 行の要約、diff、承認の順で示し、書き込んでよいかの明示的な承認を得る。要約・抜粋・変更行数の報告に置き換えない。
+- `warnings` があれば最初の単位と併せて提示する。
 - `stage-architecture` が exit 0 で返ったことを承認と読み替えない。
-- 否認されたら該当単位のウォークスルーへ戻る。`stagingId` は使い回さない。stage からやり直す。
+- 否認された単位は、`cli-usage.md` に従って外して stage し直す。直したい単位があれば、その単位のウォークスルーへ戻って直してから stage し直す。`stagingId` は使い回さない。
 
 ## 7. commit-architecture
 

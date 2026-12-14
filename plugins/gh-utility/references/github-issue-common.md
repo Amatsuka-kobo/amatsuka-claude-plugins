@@ -23,10 +23,10 @@ node "<plugin-root>/scripts/check-issue-env.mjs"
 
 ## 操作手段の決定
 
-自分の利用可能ツール一覧を確認し、次の優先順で決める。必要な操作の範囲は各スキルの手順に書かれたものを用いる。
+GitHub の操作には `gh` コマンドを使う。
 
-1. 必要な操作ができる GitHub 操作系の MCP Tool があればそれを使う。
-2. なければ `gh` コマンドを使う。`ghInstalled: false` なら導入手順を案内して STOP。`ghAuthenticated: false` なら `gh auth login` の実行を案内して STOP。
+- `ghInstalled: false` なら導入手順を案内して STOP。
+- `ghAuthenticated: false` なら `gh auth login` の実行を案内して STOP。
 
 ## コマンドの実行
 
@@ -34,7 +34,7 @@ Issue 本文・コメント本文は一時ファイルに書き、`--body-file` 
 
 ## ラベル・アサイン
 
-- ラベルはリポジトリの既存ラベル(`gh label list` または MCP Tool)から提案する。存在しないラベルを勝手に作らない。
+- ラベルはリポジトリの既存ラベル(`gh label list`)から提案する。存在しないラベルを勝手に作らない。
 - 既存ラベルが 0 件のときはラベルなしで進め、ラベル体系の整備が必要な旨を報告に添える。
 - アサイン・マイルストーンはユーザーから明示的に指示されたときだけ設定する。
 
