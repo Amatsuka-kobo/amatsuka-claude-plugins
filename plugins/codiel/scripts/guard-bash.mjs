@@ -588,7 +588,8 @@ function parseCommands(text) {
     let out = "";
     while (i < text.length) {
       const c = text[i];
-      if (c === "&" && (/[<>]$/.test(out) || text[i + 1] === ">")) {
+      const afterRedirect = /[<>]/.test(text[i - 1] ?? "") && !/["'\\]/.test(text[i - 2] ?? "");
+      if (c === "&" && (afterRedirect || text[i + 1] === ">")) {
         out += c;
         i++;
         continue;
@@ -1459,20 +1460,39 @@ function readAliases(cmd, args, cwd, sep) {
   }
   return out;
 }
-var CONFIG_RELOCATION_RE = /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH|HOME|XDG_CONFIG_HOME|PATH)\+?=|\.git\/config|gitconfig|\[alias\]/;
-var GH_CONFIG_RELOCATION_RE = /\b(GH_CONFIG_DIR|XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|AppData|PATH)\+?=|gh\/config\.yml/;
+var CONFIG_RELOCATION_RE = /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH)\b|\b(HOME|XDG_CONFIG_HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(HOME|XDG_CONFIG_HOME|PATH)\b|\.git\/config|gitconfig|\[alias\]/;
+var GH_CONFIG_RELOCATION_RE = /\b(GH_CONFIG_DIR|AppData)\b|\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\b|gh\/config\.yml/;
 var ARG_READERS = new Set(
   "grep egrep fgrep rg ag ack echo printf cat head tail less more ls wc file stat diff which man".split(
     " "
   )
 );
 var EXEC_OPTIONS = /* @__PURE__ */ new Set(["-exec", "-execdir", "-ok", "-okdir"]);
-function gitIsReaderArg(tokens, gitIdx) {
-  for (let j = gitIdx - 1; j >= 0; j--) {
-    if (EXEC_OPTIONS.has(tokens[j])) return false;
-    if (ARG_READERS.has(path5.basename(tokens[j]))) return true;
+var XARGS_VALUE_OPTS = new Set(
+  "-a -d -E -I -L -n -P -s --arg-file --delimiter --eof --replace --max-lines --max-args --max-procs --max-chars".split(
+    " "
+  )
+);
+function commandWordPositions(tokens) {
+  const out = /* @__PURE__ */ new Set();
+  let j = 0;
+  while (j < tokens.length && isPrefixWord(tokens, j)) j++;
+  out.add(j);
+  for (let k = 0; k < tokens.length; k++) {
+    if (EXEC_OPTIONS.has(tokens[k])) out.add(k + 1);
+    if (path5.basename(tokens[k]) !== "xargs") continue;
+    let n = k + 1;
+    while (n < tokens.length && tokens[n].startsWith("-"))
+      n += XARGS_VALUE_OPTS.has(tokens[n]) ? 2 : 1;
+    out.add(n);
   }
-  return false;
+  return out;
+}
+function gitIsReaderArg(tokens, gitIdx) {
+  const positions = commandWordPositions(tokens);
+  if (positions.has(gitIdx)) return false;
+  const nearest = Math.max(...[...positions].filter((p) => p < gitIdx));
+  return Number.isFinite(nearest) && ARG_READERS.has(path5.basename(tokens[nearest]));
 }
 var gitLfsInstalled;
 function hasGitLfs() {

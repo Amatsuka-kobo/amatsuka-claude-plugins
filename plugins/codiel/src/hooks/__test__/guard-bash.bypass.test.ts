@@ -292,7 +292,11 @@ test("設定の置き場を変えうる書き方で呼んだ未知の git サブ
     `printf '[alias]\\n\\tp = push\\n' >> .git//config && git p origin x`,
     "PATH=/tmp/bin:$PATH git foo origin x",
     "git --exec-path=/tmp/bin foo origin x",
-    `cd ${other} && git 2>&1 p origin x`
+    `cd ${other} && git 2>&1 p origin x`,
+    `sudo -u grep git -C ${other} p origin x`,
+    `echo ${other} | xargs -a grep git -C {} p origin x`,
+    `read -r GIT_DIR <<< ${other}/.git; export GIT_DIR; git p origin x`,
+    `read HOME <<< ${other}; export HOME; git p origin x`
   ])
     expect(decision(root, command), command).toBe("deny")
   git(root, "config", "alias.lg", "log")
@@ -310,6 +314,13 @@ test("設定の置き場を変えうる書き方で呼んだ未知の git サブ
     "GIT_CONFIG_NOSYSTEM=1 git lg"
   ])
     expect(decision(root, command), command).toBe(undefined)
+})
+
+test("クォートの中の > の後ろの & は区切りとして読み、後ろの git の alias の push を拒む", () => {
+  const root = setupRun()
+  git(root, "config", "alias.p", "push")
+  for (const command of ['echo ">"&git p origin x', "echo '>'&git p origin x"])
+    expect(decision(root, command), command).toBe("deny")
 })
 
 test("gh の alias の置き場を変える書き方と、囮の curl の後ろの gh api の書き込みを拒む", () => {

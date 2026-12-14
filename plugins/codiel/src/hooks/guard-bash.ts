@@ -372,8 +372,11 @@ function parseCommands(text: string): string[][] | undefined {
     let out = ""
     while (i < text.length) {
       const c = text[i]
-      // `2>&1`・`>&2`・`&>f` の & はリダイレクトの一部で、コマンドの区切りでない(#488)
-      if (c === "&" && (/[<>]$/.test(out) || text[i + 1] === ">")) {
+      // `2>&1`・`>&2`・`&>f` の & はリダイレクトの一部で、コマンドの区切りでない(#488)。直前の `<`・`>` は
+      // 元の文字列で見る。クォートの中か `\` で逃がした `>` の後ろの & は区切りのまま読む(`">"&`)
+      const afterRedirect =
+        /[<>]/.test(text[i - 1] ?? "") && !/["'\\]/.test(text[i - 2] ?? "")
+      if (c === "&" && (afterRedirect || text[i + 1] === ">")) {
         out += c
         i++
         continue
@@ -1772,10 +1775,10 @@ function readAliases(
 // ponytail: 行き先を解いて読む作りは前置き・代入・ディレクトリ名の書き方ごとに抜けが出たので、
 // 書き方を見たら拒む側に倒す。その代わり `cd x && git st` のような push でない alias も拒む
 const CONFIG_RELOCATION_RE =
-  /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH|HOME|XDG_CONFIG_HOME|PATH)\+?=|\.git\/config|gitconfig|\[alias\]/
+  /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH)\b|\b(HOME|XDG_CONFIG_HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(HOME|XDG_CONFIG_HOME|PATH)\b|\.git\/config|gitconfig|\[alias\]/
 // gh が alias と拡張を読む置き場を変えうる書き方
 const GH_CONFIG_RELOCATION_RE =
-  /\b(GH_CONFIG_DIR|XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|AppData|PATH)\+?=|gh\/config\.yml/
+  /\b(GH_CONFIG_DIR|AppData)\b|\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\b|gh\/config\.yml/
 // 引数を読むだけで実行しないコマンド。git の語の直前のコマンドがこれなら、その git は引数である
 // (`grep -rn git src`・`find … -exec grep -l git {} +`)
 const ARG_READERS = new Set(
@@ -1785,16 +1788,39 @@ const ARG_READERS = new Set(
 )
 // find の、後ろの語をコマンドとして起動するオプション
 const EXEC_OPTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"])
-// git の語が、引数を読むだけのコマンドの引数か。git の前の語をさかのぼり、引数を読むだけのコマンドに
-// 当たれば引数、find の -exec などに先に当たれば起動とみなす(`grep -e GIT_DIR= -e git src` は引数)。
-// ponytail: `xargs -a grep git …` のように値に読むだけのコマンド名の語を置くと引数と読む。字句から
-// オプションの値を見分けるときに塞ぐ
-function gitIsReaderArg(tokens: string[], gitIdx: number): boolean {
-  for (let j = gitIdx - 1; j >= 0; j--) {
-    if (EXEC_OPTIONS.has(tokens[j])) return false
-    if (ARG_READERS.has(path.basename(tokens[j]))) return true
+// xargs の、値を空白で区切って取るオプション
+const XARGS_VALUE_OPTS = new Set(
+  "-a -d -E -I -L -n -P -s --arg-file --delimiter --eof --replace --max-lines --max-args --max-procs --max-chars".split(
+    " "
+  )
+)
+// 語の列の中で、コマンドとして実行される語の位置。先頭の前置き(代入・env・sudo など)の後ろの語、
+// find の -exec の後ろの語、xargs のオプションの後ろの語である
+function commandWordPositions(tokens: string[]): Set<number> {
+  const out = new Set<number>()
+  let j = 0
+  while (j < tokens.length && isPrefixWord(tokens, j)) j++
+  out.add(j)
+  for (let k = 0; k < tokens.length; k++) {
+    if (EXEC_OPTIONS.has(tokens[k])) out.add(k + 1)
+    if (path.basename(tokens[k]) !== "xargs") continue
+    let n = k + 1
+    while (n < tokens.length && tokens[n].startsWith("-"))
+      n += XARGS_VALUE_OPTS.has(tokens[n]) ? 2 : 1
+    out.add(n)
   }
-  return false
+  return out
+}
+// git の語が、引数を読むだけのコマンドの引数か。git の語自体が実行される位置なら起動である。そうでなければ、
+// git より前で最も近い実行される位置の語が、引数を読むだけのコマンドかで決める
+// (`grep -e GIT_DIR= -e git src`・`find … -exec grep -l git {} +` は引数、`sudo -u grep git …` は起動)
+function gitIsReaderArg(tokens: string[], gitIdx: number): boolean {
+  const positions = commandWordPositions(tokens)
+  if (positions.has(gitIdx)) return false
+  const nearest = Math.max(...[...positions].filter((p) => p < gitIdx))
+  return (
+    Number.isFinite(nearest) && ARG_READERS.has(path.basename(tokens[nearest]))
+  )
 }
 let gitLfsInstalled: boolean | undefined
 // git lfs が入っていれば、lfs は alias でなく拡張である
