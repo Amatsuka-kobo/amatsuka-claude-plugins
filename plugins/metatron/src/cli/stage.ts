@@ -146,7 +146,7 @@ function diffPayload(
 
 function withTruncationNote(diff: UnifiedDiffResult, reminder: string): string {
   if (!diff.truncated) return reminder
-  return `${reminder} なお unified diff は省略されている(diff.truncated)。diff.sections の before / after からセクション単位で全文を提示すること。省略されたまま承認を求めない。`
+  return `${reminder} なお unified diff は省略されている(diff.truncated)。diff.sections[].subsections から小見出しごとに提示すること。省略されたまま承認を求めない。`
 }
 
 // ---------------------------------------------------------------------------
@@ -262,7 +262,7 @@ export function runStageArchitecture(ctx: StageContext): void {
     next: commandLine(`commit-architecture --staging-id ${staged.stagingId}`),
     reminder: withTruncationNote(
       diff,
-      "diff を全文提示してユーザーの承認を得るまで commit-architecture を実行しないこと。CLI は承認の有無を判定できない。"
+      "diff.sections[].subsections の changed な要素を小見出しごとに全文提示し、単位ごとにユーザーの承認を得るまで commit-architecture を実行しないこと。CLI は承認の有無を判定できない。"
     )
   })
 }
