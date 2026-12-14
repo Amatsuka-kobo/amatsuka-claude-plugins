@@ -302,7 +302,16 @@ test("設定の置き場を変えうる書き方で呼んだ未知の git サブ
     `cd ${other} && rg --pre git -C ${other} p origin x`,
     `echo ${other} | xargs --process-slot-var=V grep git -C ${other} p origin x`,
     `n=HOME; declare -n r=$n; r=${other}; export HOME; git p origin x`,
-    `. ./env.sh; git p origin x`
+    `. ./env.sh; git p origin x`,
+    `cd ${other} && cat <(git p origin x)`,
+    `cd ${other} && echo $(git p origin x)`,
+    `cd ${other} && echo \`git p origin x\``,
+    `cd ${other} && echo x | tee >(git p origin x)`,
+    `cd ${other} && cat < <(git p origin x)`,
+    `cd ${other} && diff <(git p origin x) <(git log)`,
+    `cd ${other} && cat <(git -C . p origin x)`,
+    `cd ${other} && grep x <(git p origin x)`,
+    `cd ${other} && echo "$(git p origin x)"`
   ])
     expect(decision(root, command), command).toBe("deny")
   git(root, "config", "alias.lg", "log")
