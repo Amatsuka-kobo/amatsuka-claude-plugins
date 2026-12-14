@@ -1460,39 +1460,16 @@ function readAliases(cmd, args, cwd, sep) {
   }
   return out;
 }
-var CONFIG_RELOCATION_RE = /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH)\b|\b(HOME|XDG_CONFIG_HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(HOME|XDG_CONFIG_HOME|PATH)\b|\.git\/config|gitconfig|\[alias\]/;
-var GH_CONFIG_RELOCATION_RE = /\b(GH_CONFIG_DIR|AppData)\b|\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\b|gh\/config\.yml/;
+var CONFIG_RELOCATION_RE = /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH)\b|\b(HOME|XDG_CONFIG_HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(HOME|XDG_CONFIG_HOME|PATH)\b|\.git\/config|gitconfig|\[alias\]|\$\{?\w+\}?\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|eval|source)\b[^;&|\n]*([$`]|\s-n\b)|(^|[\s;&|(])\.\s+\S/;
+var GH_CONFIG_RELOCATION_RE = /\b(GH_CONFIG_DIR|AppData)\b|\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\b|gh\/config\.yml|\$\{?\w+\}?\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|eval|source)\b[^;&|\n]*([$`]|\s-n\b)|(^|[\s;&|(])\.\s+\S/;
 var ARG_READERS = new Set(
-  "grep egrep fgrep rg ag ack echo printf cat head tail less more ls wc file stat diff which man".split(
+  "grep egrep fgrep echo printf cat head tail ls wc file stat diff which".split(
     " "
   )
 );
 var EXEC_OPTIONS = /* @__PURE__ */ new Set(["-exec", "-execdir", "-ok", "-okdir"]);
-var XARGS_VALUE_OPTS = new Set(
-  "-a -d -E -I -L -n -P -s --arg-file --delimiter --eof --replace --max-lines --max-args --max-procs --max-chars".split(
-    " "
-  )
-);
-function commandWordPositions(tokens) {
-  const out = /* @__PURE__ */ new Set();
-  let j = 0;
-  while (j < tokens.length && isPrefixWord(tokens, j)) j++;
-  out.add(j);
-  for (let k = 0; k < tokens.length; k++) {
-    if (EXEC_OPTIONS.has(tokens[k])) out.add(k + 1);
-    if (path5.basename(tokens[k]) !== "xargs") continue;
-    let n = k + 1;
-    while (n < tokens.length && tokens[n].startsWith("-"))
-      n += XARGS_VALUE_OPTS.has(tokens[n]) ? 2 : 1;
-    out.add(n);
-  }
-  return out;
-}
-function gitIsReaderArg(tokens, gitIdx) {
-  const positions = commandWordPositions(tokens);
-  if (positions.has(gitIdx)) return false;
-  const nearest = Math.max(...[...positions].filter((p) => p < gitIdx));
-  return Number.isFinite(nearest) && ARG_READERS.has(path5.basename(tokens[nearest]));
+function gitIsReaderArg(tokens) {
+  return ARG_READERS.has(path5.basename(tokens[0])) && !tokens.some((t) => EXEC_OPTIONS.has(t) || path5.basename(t) === "xargs");
 }
 var gitLfsInstalled;
 function hasGitLfs() {
@@ -1546,7 +1523,7 @@ function remoteWrites(cmd, cwd) {
     else if (GIT_PUSH_SUBCOMMANDS.includes(sub) || sub === "subtree" && inv.tokens.slice(inv.subIdx + 1).includes("push") || /[$`]/.test(sub))
       res.push = true;
     else if (!GIT_BUILTINS.has(sub)) {
-      if (definesAlias || relocates && !gitIsReaderArg(inv.tokens, inv.gitIdx) && !(sub === "lfs" && hasGitLfs()))
+      if (definesAlias || relocates && !gitIsReaderArg(inv.tokens) && !(sub === "lfs" && hasGitLfs()))
         res.push = true;
       else {
         gitAliases ??= readAliases(

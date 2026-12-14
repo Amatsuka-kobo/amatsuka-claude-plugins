@@ -296,7 +296,13 @@ test("設定の置き場を変えうる書き方で呼んだ未知の git サブ
     `sudo -u grep git -C ${other} p origin x`,
     `echo ${other} | xargs -a grep git -C {} p origin x`,
     `read -r GIT_DIR <<< ${other}/.git; export GIT_DIR; git p origin x`,
-    `read HOME <<< ${other}; export HOME; git p origin x`
+    `read HOME <<< ${other}; export HOME; git p origin x`,
+    `n=HOME; export "$n=${other}"; git p origin x`,
+    `n=GIT_DIR; env "\${n}=${other}/.git" git p origin x`,
+    `cd ${other} && rg --pre git -C ${other} p origin x`,
+    `echo ${other} | xargs --process-slot-var=V grep git -C ${other} p origin x`,
+    `n=HOME; declare -n r=$n; r=${other}; export HOME; git p origin x`,
+    `. ./env.sh; git p origin x`
   ])
     expect(decision(root, command), command).toBe("deny")
   git(root, "config", "alias.lg", "log")
@@ -306,8 +312,6 @@ test("設定の置き場を変えうる書き方で呼んだ未知の git サブ
     `cd ${other} && git 2>&1 status`,
     "git -C $DIR status",
     'cd "$d" && grep -rn git src',
-    "cd docs && find . -name '*.md' -exec grep -l git {} +",
-    "cd x && ls | xargs grep -rn git src",
     "grep -e GIT_DIR= -e git src",
     "echo $HOME && git lg",
     'cd "$d" && git mergetool --tool-help',

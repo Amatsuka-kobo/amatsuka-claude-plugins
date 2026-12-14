@@ -1775,51 +1775,27 @@ function readAliases(
 // ponytail: 行き先を解いて読む作りは前置き・代入・ディレクトリ名の書き方ごとに抜けが出たので、
 // 書き方を見たら拒む側に倒す。その代わり `cd x && git st` のような push でない alias も拒む
 const CONFIG_RELOCATION_RE =
-  /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH)\b|\b(HOME|XDG_CONFIG_HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(HOME|XDG_CONFIG_HOME|PATH)\b|\.git\/config|gitconfig|\[alias\]/
+  /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH)\b|\b(HOME|XDG_CONFIG_HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(HOME|XDG_CONFIG_HOME|PATH)\b|\.git\/config|gitconfig|\[alias\]|\$\{?\w+\}?\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|eval|source)\b[^;&|\n]*([$`]|\s-n\b)|(^|[\s;&|(])\.\s+\S/
 // gh が alias と拡張を読む置き場を変えうる書き方
 const GH_CONFIG_RELOCATION_RE =
-  /\b(GH_CONFIG_DIR|AppData)\b|\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\b|gh\/config\.yml/
-// 引数を読むだけで実行しないコマンド。git の語の直前のコマンドがこれなら、その git は引数である
+  /\b(GH_CONFIG_DIR|AppData)\b|\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\b|gh\/config\.yml|\$\{?\w+\}?\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|eval|source)\b[^;&|\n]*([$`]|\s-n\b)|(^|[\s;&|(])\.\s+\S/
+// 引数を読むだけで実行しないコマンド(`rg --pre`・`less` のように引数でコマンドを動かせるものは入れない)。git の語の直前のコマンドがこれなら、その git は引数である
 // (`grep -rn git src`・`find … -exec grep -l git {} +`)
 const ARG_READERS = new Set(
-  "grep egrep fgrep rg ag ack echo printf cat head tail less more ls wc file stat diff which man".split(
+  "grep egrep fgrep echo printf cat head tail ls wc file stat diff which".split(
     " "
   )
 )
 // find の、後ろの語をコマンドとして起動するオプション
 const EXEC_OPTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"])
-// xargs の、値を空白で区切って取るオプション
-const XARGS_VALUE_OPTS = new Set(
-  "-a -d -E -I -L -n -P -s --arg-file --delimiter --eof --replace --max-lines --max-args --max-procs --max-chars".split(
-    " "
-  )
-)
-// 語の列の中で、コマンドとして実行される語の位置。先頭の前置き(代入・env・sudo など)の後ろの語、
-// find の -exec の後ろの語、xargs のオプションの後ろの語である
-function commandWordPositions(tokens: string[]): Set<number> {
-  const out = new Set<number>()
-  let j = 0
-  while (j < tokens.length && isPrefixWord(tokens, j)) j++
-  out.add(j)
-  for (let k = 0; k < tokens.length; k++) {
-    if (EXEC_OPTIONS.has(tokens[k])) out.add(k + 1)
-    if (path.basename(tokens[k]) !== "xargs") continue
-    let n = k + 1
-    while (n < tokens.length && tokens[n].startsWith("-"))
-      n += XARGS_VALUE_OPTS.has(tokens[n]) ? 2 : 1
-    out.add(n)
-  }
-  return out
-}
-// git の語が、引数を読むだけのコマンドの引数か。git の語自体が実行される位置なら起動である。そうでなければ、
-// git より前で最も近い実行される位置の語が、引数を読むだけのコマンドかで決める
-// (`grep -e GIT_DIR= -e git src`・`find … -exec grep -l git {} +` は引数、`sudo -u grep git …` は起動)
-function gitIsReaderArg(tokens: string[], gitIdx: number): boolean {
-  const positions = commandWordPositions(tokens)
-  if (positions.has(gitIdx)) return false
-  const nearest = Math.max(...[...positions].filter((p) => p < gitIdx))
+// git の語が、引数を読むだけのコマンドの引数か。前置きの無い先頭の語が読むだけのコマンドで、語の列に
+// xargs と find の -exec などが無いときだけ引数とみなす(`grep -rn git src`)。
+// ponytail: 前置き・xargs・-exec の後ろの読むだけのコマンド(`xargs grep git`)は、オプションの値の数え方で
+// 抜けが出るので起動とみなす。alias を使わなければ拒まれない
+function gitIsReaderArg(tokens: string[]): boolean {
   return (
-    Number.isFinite(nearest) && ARG_READERS.has(path.basename(tokens[nearest]))
+    ARG_READERS.has(path.basename(tokens[0])) &&
+    !tokens.some((t) => EXEC_OPTIONS.has(t) || path.basename(t) === "xargs")
   )
 }
 let gitLfsInstalled: boolean | undefined
@@ -1907,7 +1883,7 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
       if (
         definesAlias ||
         (relocates &&
-          !gitIsReaderArg(inv.tokens, inv.gitIdx) &&
+          !gitIsReaderArg(inv.tokens) &&
           !(sub === "lfs" && hasGitLfs()))
       )
         res.push = true
