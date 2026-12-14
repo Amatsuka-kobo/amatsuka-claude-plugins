@@ -50,5 +50,5 @@ prompt-smith の `plugins/prompt-smith/skills/prompt-smith/SKILL.md` を改訂�
 
 - [ ] 削る基準・残す基準・書き方の基準・引くための記述の例外を、prompt-smith の現行規律に追随させる
 - [ ] ARCHITECTURE 向けの特化(適用の強さ、図の基準、削れる内容)は変えない
-- [ ] `skills/{capturing-architecture,updating-architecture}/SKILL.md` の writing-discipline への参照が、見出し名と揃っているかを確認する
+- [ ] `skills/{capturing-architecture,updating-architecture}/SKILL.md` と `references/condensing-drafts.md` の writing-discipline への参照が、見出し名と揃っているかを確認する
 - [ ] `plugins/metatron/references/writing-discipline.md` の既存の `##` 見出しの行を変えない

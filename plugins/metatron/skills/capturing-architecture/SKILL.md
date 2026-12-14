@@ -13,7 +13,7 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 
 - CLI の呼び出しは `../../references/cli-usage.md` に従う。
 - ARCHITECTURE のセクション構成と書式は `../../references/architecture-format.md` に従う。
-- ドラフトの文体は `../../references/writing-discipline.md` に従い草案を書いたのち、サブエージェントに同じ規律を守った上でより簡潔にさせる。
+- ドラフトの文体は `../../references/writing-discipline.md` に従う。
 - ARCHITECTURE と CLAUDE.md のどちらに書くかは `../../references/document-boundary.md` に従う。
 - 承認を求めるときは、承認の対象(diff・書き換える文面・作るファイルの中身・削除するパス・移す元と先)を、ツールの出力を指さずに応答の本文へ書き写す。ツールの出力はユーザーの画面で折りたたまれる。
 
@@ -55,6 +55,7 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 - [ ] 1. 現状確認
 - [ ] 2. 事実の収集(`scan`)
 - [ ] 3. ドラフトの起草
+- [ ] サブエージェントによる簡潔化
 - [ ] 4. 対話ウォークスルー
 - [ ] 5. stage(`stage-architecture` 1 回)
 - [ ] 6. 提示と承認(1 回)
@@ -106,6 +107,10 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 - `../../references/writing-discipline.md` の「削れる内容」の 4 種類は起草しない。
 - 情報が足りずドラフトを書けない単位は推測で埋めない。その単位だけ質問形式に切り替える。
 - 質問しても材料が得られないときは、その単位を生成対象から外し、未記入であることを完了報告に載せる。
+
+## サブエージェントによる簡潔化
+
+手順 3 のドラフトをすべて、`../../references/condensing-drafts.md` に従って簡潔にしてから、手順 4 で使う。
 
 ## 4. 対話ウォークスルー
 
