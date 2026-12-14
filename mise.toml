@@ -1,3 +1,15 @@
 [tools]
 node = "26.15.0"
 pnpm = "12.29.0"
+
+[tasks.setup]
+# セットアップ
+run = "mise install && uv venv && pnpm install && scripts/install-plugins.sh"
+
+[tasks."setup:worktree"]
+# Worktreeのセットアップ
+usage = '''
+arg <root_path> help="リポジトリルートパス"
+arg <worktree_path> help="Worktreeのパス"
+'''
+run = "pnpm install && uv venv && cp ${usage_root_path?}/CLAUDE.local.md ${usage_worktree_path?}/CLAUDE.local.md && cp ${usage_root_path?}/.claude/settings.local.json ${usage_worktree_path?}/.claude/settings.local.json && cp ${usage_root_path?}/sandbox.local.env ${usage_worktree_path}/sandbox.local.env && mkdir ${usage_worktree_path?}/.codiel/reports ${usage_worktree_path}/.codiel/runs"
