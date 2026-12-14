@@ -110,7 +110,7 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 
 ## サブエージェントによる簡潔化
 
-手順 3 のドラフトをすべて、`../../references/condensing-drafts.md` に従って簡潔にしてから、手順 4 で使う。
+手順 3 のドラフトをすべて、`../../references/condensing-drafts.md` に従って簡潔にしてから、手順 4 で使う。手順 1 の既存の内容は、外す行として指定する。
 
 ## 4. 対話ウォークスルー
 
