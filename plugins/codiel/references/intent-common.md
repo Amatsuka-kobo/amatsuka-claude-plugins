@@ -22,13 +22,26 @@
 
 畳んだ経路があるときは、無言で選択肢を減らさず、理由と使えるようにする方法を1行で報告する。
 
+## 承認前のドラフト
+
+intent のドラフトと起票する Issue の本文は、承認の前にファイルへ書き、会話には要点とパスだけを出す。
+
+- 置き場は、run がまだ無い intent では確定先の `docs/intents/YYYY-MM-DD-<slug>.md` とし、frontmatter の `status` を `proposed` にする。`docs/intents/` が無ければ作る。
+- 止まった run の再開と adjust では、`reopen` と `adjust-end` が未コミットの変更で失敗するので、`.codiel/runs/<run の slug>/intent-drafts/<intent の slug>.md` に書く。既にある intent 文書は、承認まで書き換えない。
+- Issue の本文は、`.codiel/runs/<run の slug>/issue-drafts/<intent の slug>.md` に書く。
+- 会話には、intent ごとに、目的・要求・受け入れ基準の要点を1行ずつと、ドラフトのパスを出す。Issue の本文は、要点を1行と、パスを出す。全文は貼らない。
+- 承認は AskUserQuestion で取る。差し戻されたら、ファイルを直し、要点とパスを示し直す。
+- 承認の前には、stage もコミットもしない。
+- 承認の後は、`proposed` のドラフトの `status` を `approved` に書き換える。`.codiel/runs/` のドラフトは、確定先へ Write してから消す。
+- 中止が選ばれたら、このセッションで書いたドラフトと Issue の本文のファイルをすべて消す。
+
 ## 自前起票
 
 Issue 本文を一時ファイルに書き、`gh issue create --title "<title>" --body-file <一時ファイル>`(`capturing-intent` の手順5の (2) で `codiel` ラベルがあれば `--label codiel` を追加)で起票する。
 
 ## 親 Issue とサブ Issue の起票とつなぎ
 
-Workflow モードの intent フェーズでは、issue-craft を呼ばず、codiel 自身が親 Issue とサブ Issue を「自前起票」の手順で起票する。承認ゲートで親とサブの全文を示した承認が、起票の承認を兼ねる。起票は run を作る前に行う。
+Workflow モードの intent フェーズでは、issue-craft を呼ばず、codiel 自身が親 Issue とサブ Issue を「自前起票」の手順で起票する。承認ゲートで親とサブの要点とドラフトのパスを示した承認が、起票の承認を兼ねる。起票は run を作る前に行う。
 
 - 親 Issue を先に起票し、サブ Issue を依存先から順に1件ずつ起票して、起票のたびに親へつなぐ。
 - ラベルは、親 Issue に `codiel` と `story`、サブ Issue に `codiel` と `subtask` を付ける。起票のコマンドには、親では `--label codiel --label story` を、サブでは `--label codiel --label subtask` を付ける。

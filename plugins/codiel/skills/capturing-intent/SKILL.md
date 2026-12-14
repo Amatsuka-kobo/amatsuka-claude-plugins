@@ -71,8 +71,8 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 ## 4. ドラフトの提示と承認ゲート
 
 - ドラフト作成前に派生文の言語を1回確認する(既存文書からの推定言語、無ければユーザーの使用言語を推奨にする。原文は原語のまま保つ)。
-- `../../references/intent-format.md` の書式(`## 実装方針` を含む全セクションと命名規則)でドラフトを作り、ファイル保存や `docs/intents/` 作成より前にメッセージ本文で全文を提示する(要約・抜粋にしない)。
-- 明示的な承認と同時に下表の3項目を決める(Issue から取り込んだ記録のうち原文から除くものがあればこのゲートで選んでもらう)。差し戻されたら手順3に戻って聞き直し、全文を再提示する。AskUserQuestion の「その他」などで中止が選ばれたら、保存・起票・`init`(再開では `reopen`)を行わず何も書いていないことと再実行できることを伝えて終了する。
+- `../../references/intent-format.md` の書式(`## 実装方針` を含む全セクションと命名規則)でドラフトを作り、`../../references/intent-common.md` の「承認前のドラフト」に従ってファイルに書く。メッセージ本文には、目的・要求・受け入れ基準の要点を1行ずつと、ドラフトのパスを出す。
+- 明示的な承認と同時に下表の3項目を決める(Issue から取り込んだ記録のうち原文から除くものがあればこのゲートで選んでもらう)。差し戻されたら手順3に戻って聞き直し、ドラフトのファイルを直して要点とパスを示し直す。AskUserQuestion の「その他」などで中止が選ばれたら、ドラフトのファイルを消し、起票・`init`(再開では `reopen`)を行わずに、何も残していないことと再実行できることを伝えて終了する。
 
 | 項目 | 選択肢 | 決めた後の動き |
 | --- | --- | --- |
@@ -84,7 +84,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 ## 5. run の作成と保存
 
-`references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。run があるとき、新しく作る intent では slug を付け直して手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、何も書かずに、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。止まった run を再開するときは、この確認を行わない。
+`references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。run があるとき、新しく作る intent では slug を付け直し(ドラフトのファイルは新しい slug のパスへ書き直して古いパスを消す)、手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、ドラフトのファイルを消して何も書き換えず、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。止まった run を再開するときは、この確認を行わない。
 
 `orchestrating-runs` の `references/resume.md` の「止まった run の再開」で戻り先が `intent` になった run は、`init` を呼ばず、次の順で進める。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、人への確認・中止・起票の失敗の分岐は `reopen` の前に済ませる。戻り先が `intent` 以外の run は、`resume.md` が再開するので、この手順に入らない。
 
@@ -94,19 +94,19 @@ github モードで入力に Issue があるときと local モードでは、Is
 4. (1) を行う。控えた起票番号を frontmatter `issue` に入れる。
 5. (5) と (6) の「続行する」を行う。
 
-`orchestrating-runs` の `references/adjust.md` の「終え方」で戻り先が `intent` になった標準の run は、手順3〜4を `adjust-end` の前に済ませる。`adjust-end` はコミットしていない変更で失敗するので、ドラフトは文書へ書かず、会話の中に置く。規模・文書だけ残して終えるか・Issue 起票の問いは出さない。承認の後に、`adjust.md` の「終え方」の手順5が `adjust-end --to intent` を呼ぶ。呼んだ後は、`init` も `reopen` も呼ばずに、(1) の Write、(5)、(6) の「続行する」の2と3を行う。ブランチの切り替えは要らない。
+`orchestrating-runs` の `references/adjust.md` の「終え方」で戻り先が `intent` になった標準の run は、手順3〜4を `adjust-end` の前に済ませる。`adjust-end` はコミットしていない変更で失敗するので、ドラフトは `.codiel/runs/<slug>/intent-drafts/` に置く。規模・文書だけ残して終えるか・Issue 起票の問いは出さない。承認の後に、`adjust.md` の「終え方」の手順5が `adjust-end --to intent` を呼ぶ。呼んだ後は、`init` も `reopen` も呼ばずに、(1) の Write、(5)、(6) の「続行する」の2と3を行う。ブランチの切り替えは要らない。
 
 `reopen` か `adjust-end` の後に (1) の Write が失敗したときは、人に聞かず、`references/commit-failure.md` の手順1と同じに `codiel-state stop --slug <slug> --reason commit-failed` で止める。失敗の出力と、同じ intent のパスで `/codiel:run` を再実行できることを伝えて終える。
 
 承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要。止まった run の再開では、上の順の (2)〜(3) まで)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug> --kind confirm` と `resume` を使う)。
 
-(1) 開始時のブランチの作業ツリーに intent 文書を Write で書く(frontmatter `run` に slug を入れ、再開する run の intent は同じパスに書く。Write 失敗時は全文をセッション内に示して保存先を確認する)。
+(1) 開始時のブランチの作業ツリーに intent 文書を確定する(承認前のドラフトが確定先にあれば `status` を `approved` に、frontmatter `run` を slug に Edit で書き換える。`.codiel/runs/` のドラフトは確定先へ Write してから消す。再開する run の intent は同じパスに書く。失敗時はドラフトのパスを示して保存先を確認する)。
 
 (2) github モードで Issue を扱うとき(Issue 番号の入口、または Issue 起票「する」)は `codiel` ラベルを確認・付与し、必要なら起票する。
 - `gh label list --search codiel --json name` に `codiel`(大文字小文字不問)が無ければ、AskUserQuestion で「作る(推奨)」「作らない」を聞く。「作る」なら `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を実行し、失敗時や「作らない」のときは pr フェーズで再度聞く旨を伝えてラベル付与を飛ばす。
 - Issue 番号の入口でラベルがあれば、`gh issue view <番号> --json labels` に無いときに `gh issue edit <番号> --add-label codiel` で付与する(失敗時はエラーを伝えて続行する)。
-- Issue 起票「する」のときだけ、`../../references/handoff-contract.md` に従い固定開始句「持ち込みモード: 以下の完成済み本文で起票」で gh-utility `issue-craft` を起動し、`<!-- codiel:generated -->` を含む `body` と `title`・`labels`(ラベルがあれば `codiel` を含める)を渡して起票番号を frontmatter `issue` に書く(再開では (1) で書く。`issue-craft` が使えなければ `../../references/intent-common.md` の「自前起票」に従う)。
-  - 持ち込みモードで承認が得られなかったら AskUserQuestion で「起票せず続行(`issue` は空のまま)」「本文を直して再提示」「中止」を聞く。「中止」なら `init`(再開では `reopen`)を呼ばず、再実行できることを伝えて終える。再開でないときは、intent が作業ツリーに残っていることも伝える。起票コマンド失敗時は `intent-common.md` の「失敗時」に従う(再試行前に重複起票を確かめる)。
+- Issue 起票「する」のときだけ、本文を `.codiel/runs/<slug>/issue-drafts/<slug>.md` に書き、`../../references/handoff-contract.md` に従い固定開始句「持ち込みモード: 以下の完成済み本文で起票」で gh-utility `issue-craft` を起動し、`<!-- codiel:generated -->` を含む `body` と `title`・`labels`(ラベルがあれば `codiel` を含める)を渡して起票番号を frontmatter `issue` に書く(再開では (1) で書く。`issue-craft` が使えなければ `../../references/intent-common.md` の「自前起票」に従う)。
+  - 持ち込みモードで承認が得られなかったら AskUserQuestion で「起票せず続行(`issue` は空のまま)」「本文を直して再提示」「中止」を聞く。「中止」なら本文のファイルを消し、`init`(再開では `reopen`)を呼ばず、再実行できることを伝えて終える。再開でないときは、intent が作業ツリーに残っていることも伝える。起票コマンド失敗時は `intent-common.md` の「失敗時」に従う(再試行前に重複起票を確かめる)。
 
 (3) intent 以外の未コミット変更があれば、`references/uncommitted-changes.md` を読んで従う。
 
