@@ -69,7 +69,7 @@ function ghPostPhaseProblem(kind, state) {
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
   return phase === "pr" && testLoopPassed ? null : `PR \u4F5C\u6210\u306F pr \u30D5\u30A7\u30FC\u30BA\u304B\u3064 test-loop \u5408\u683C\u5F8C\u306E\u307F\u53EF\u80FD\u3067\u3059(\u73FE\u5728: ${phase}, test-loop passed: ${testLoopPassed})`;
 }
-var PUSH_FALSE_POSITIVE_HINT = 'push \u306E\u3064\u3082\u308A\u304C\u7121\u3044\u306E\u306B\u62D2\u307E\u308C\u305F\u3068\u304D(\u30B3\u30DF\u30C3\u30C8\u30E1\u30C3\u30BB\u30FC\u30B8\u3084\u691C\u7D22\u306E\u8A9E\u306B git \u3068 push \u304C\u4E26\u3076\u3068\u304D)\u306F\u3001\u30E1\u30C3\u30BB\u30FC\u30B8\u3092 Write \u30C4\u30FC\u30EB\u3067\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u3044\u3066 -F \u3067\u6E21\u3059\u304B\u3001\u691C\u7D22\u306E\u8A9E\u3092\u5206\u3051\u3066(`grep "git[ ]push"` \u306A\u3069)\u66F8\u304D\u76F4\u3057\u3066\u304F\u3060\u3055\u3044';
+var PUSH_FALSE_POSITIVE_HINT = 'push \u306E\u3064\u3082\u308A\u304C\u7121\u3044\u306E\u306B\u62D2\u307E\u308C\u305F\u3068\u304D(\u30B3\u30DF\u30C3\u30C8\u30E1\u30C3\u30BB\u30FC\u30B8\u30FB\u691C\u7D22\u306E\u8A9E\u30FB\u5F15\u6570\u306E\u5024\u306B git \u3068 push \u304C\u4E26\u3076\u3068\u304D\u3001\u8A9E\u306B git-push \u3092\u542B\u3080\u3068\u304D)\u306F\u3001\u30E1\u30C3\u30BB\u30FC\u30B8\u3092 Write \u30C4\u30FC\u30EB\u3067\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u3044\u3066 -F \u3067\u6E21\u3059\u304B\u3001\u691C\u7D22\u306E\u8A9E\u3092\u5206\u3051\u3066(`grep "git[ ]push"` \u306A\u3069)\u66F8\u304D\u76F4\u3059\u304B\u3001\u5F15\u6570\u306E\u5024\u3084\u30D6\u30E9\u30F3\u30C1\u540D\u304B\u3089 git \u3068 push \u306E\u4E26\u3073\u3092\u5916\u3057\u3066\u304F\u3060\u3055\u3044';
 function pushPhaseProblem(state) {
   if (state.adjust)
     return `adjust \u306E\u9593\u306F push \u3067\u304D\u307E\u305B\u3093\u3002adjust \u3067\u5165\u308C\u305F\u30B3\u30DF\u30C3\u30C8\u3092 adjust-end \u306E\u691C\u67FB\u306E\u524D\u306B PR \u3078\u51FA\u3055\u306A\u3044\u305F\u3081\u3067\u3059\u3002adjust-end \u3067 adjust \u3092\u7D42\u3048\u3066\u304B\u3089 push \u3057\u3066\u304F\u3060\u3055\u3044\u3002${PUSH_FALSE_POSITIVE_HINT}`;
@@ -445,19 +445,16 @@ function gitCommandsByTokens(cmd) {
 }
 function gitCommandsByLines(cmd) {
   return joinContinuedLines(cmd).split(SEGMENT_SPLIT_RE).map(
-    (segment) => segment.split(/\s+/).map((tok) => tok.replace(/^[("'`$]+|["'`)]+$/g, "")).filter(Boolean)
+    (segment) => segment.split(/\s+/).map(
+      (tok) => tok.replace(/^<<<(?=.)/, "").replace(/^[("'`$]+|["'`)]+$/g, "")
+    ).filter(Boolean)
   );
 }
-function findGitInvocations(commands, allowAt = () => true) {
+function findGitInvocations(commands) {
   const invocations = [];
   for (const tokens of commands) {
     let gitIdx = tokens.findIndex((tok) => isGitToken(tok));
     while (gitIdx !== -1) {
-      if (!allowAt(tokens, gitIdx)) {
-        const rest2 = tokens.slice(gitIdx + 1).findIndex((t) => isGitToken(t));
-        gitIdx = rest2 === -1 ? -1 : gitIdx + 1 + rest2;
-        continue;
-      }
       let idx = gitIdx + 1;
       while (idx < tokens.length) {
         const tok = tokens[idx];
@@ -672,8 +669,18 @@ function parseCommands(text) {
   if (unclosed) return void 0;
   for (const words of [...commands]) {
     const shellAt = words.findIndex((w) => SHELLS.includes(path5.basename(w)));
+    const envAt = words.findIndex((w) => path5.basename(w) === "env");
     for (let k = 1; k < words.length; k++) {
       const prev = words[k - 1];
+      if (envAt !== -1 && envAt < k) {
+        const split = ["-S", "--split-string"].includes(prev) ? words[k] : /^(--split-string=|-S)(.+)$/.exec(words[k])?.[2];
+        if (split !== void 0) {
+          const inner2 = parseCommands(split);
+          if (inner2 === void 0) return void 0;
+          commands.push(...inner2);
+          continue;
+        }
+      }
       if (prev !== "eval" && !(shellAt !== -1 && shellAt < k - 1 && /^-\w*c$/.test(prev)))
         continue;
       const inner = parseCommands(words[k]);
@@ -1345,6 +1352,7 @@ var API_REPO = String.raw`(^|/)repos/[^/\s]+/[^/\s]+/`;
 var API_PULLS_RE = new RegExp(`${API_REPO}pulls/?(\\?|$)`, "i");
 var API_PUSH_ENDPOINTS = [
   [new RegExp(`${API_REPO}contents/`, "i"), ["PUT", "DELETE"]],
+  [new RegExp(`${API_REPO}git/refs/?(\\?|$)`, "i"), ["POST"]],
   [new RegExp(`${API_REPO}git/refs/`, "i"), ["PATCH"]],
   [new RegExp(`${API_REPO}merges/?(\\?|$)`, "i"), ["POST"]],
   [new RegExp(`${API_REPO}merge-upstream/?(\\?|$)`, "i"), ["POST"]],
@@ -1353,7 +1361,7 @@ var API_PUSH_ENDPOINTS = [
 ];
 var API_GRAPHQL_RE = /(^|\/)graphql\/?$/i;
 var GRAPHQL_PR_RE = /\bcreatePullRequest\b/;
-var GRAPHQL_PUSH_RE = /\b(createCommitOnBranch|updateRef|updateRefs|mergeBranch|updatePullRequestBranch)\b/;
+var GRAPHQL_PUSH_RE = /\b(createCommitOnBranch|createRef|updateRef|updateRefs|mergeBranch|updatePullRequestBranch)\b/;
 var GITHUB_HOST_RE = /api\.github\.com|\/api\/(v3|graphql)\b/i;
 function payloadOf(literals, files, cwd) {
   let unreadable = false;
@@ -1451,7 +1459,7 @@ var ASSIGN_PREFIXES = new Set(
   )
 );
 var PREFIX_VALUE_OPTS = new Set(
-  "-C -u -S -s -k -n -g --chdir --unset --split-string --signal --kill-after --adjustment --user --group".split(
+  "-C -u -s -k -n -g --chdir --unset --signal --kill-after --adjustment --user --group".split(
     " "
   )
 );
@@ -1462,9 +1470,6 @@ function isPrefixWord(words, j) {
 function inAssignPosition(words, k) {
   for (let j = 0; j < k; j++) if (!isPrefixWord(words, j)) return false;
   return true;
-}
-function commandAt(words) {
-  return words.findIndex((_, k) => !isPrefixWord(words, k));
 }
 function remoteWrites(cmd, cwd) {
   const res = { push: false, pr: false };
@@ -1500,11 +1505,11 @@ function remoteWrites(cmd, cwd) {
   let ghAliases;
   const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd);
   for (const words of commands) {
-    const head = commandAt(words);
-    const headName = head === -1 ? "" : path5.basename(words[head]);
-    if (GIT_PUSH_BINARY_RE.test(headName)) res.push = true;
-    if (INTERPRETER_RE.test(headName)) {
-      for (let k = head + 1; k < words.length - 1; k++)
+    if (words.some((w) => GIT_PUSH_BINARY_RE.test(path5.basename(w))))
+      res.push = true;
+    const interp = words.findIndex((w) => INTERPRETER_RE.test(path5.basename(w)));
+    if (interp !== -1) {
+      for (let k = interp + 1; k < words.length - 1; k++)
         if (CODE_OPTION_RE.test(words[k]))
           add({
             push: GIT_PUSH_TEXT_RE.test(words[k + 1]),
@@ -1607,13 +1612,7 @@ try {
   const cmd = input.tool_input?.command ?? "";
   const pushCandidates = [
     ...findGitInvocations(gitCommandsByTokens(cmd)),
-    // 行の走査では、コマンドの位置(前置きの語の後ろ)・`<<<` の直後・シェルの -c の直後の git だけを
-    // 起動とする。`--reason "git push の前"` や `grep "git push"` のような引数の中の語を起動と読まないため。
-    // heredoc でシェルへ渡した本文の行は、行の先頭の git として拾う
-    ...findGitInvocations(
-      gitCommandsByLines(cmd),
-      (t, i) => i === commandAt(t) || t[i - 1] === "<<<" || /^-\w*c$/.test(t[i - 1] ?? "") && t.slice(0, i - 1).some((w) => SHELLS.includes(path5.basename(w)))
-    )
+    ...findGitInvocations(gitCommandsByLines(cmd))
   ];
   const isGitPush = pushCandidates.some((inv) => inv.subcommand === "push");
   const cwd = input.cwd ?? process.cwd();

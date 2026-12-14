@@ -126,6 +126,8 @@ const API_PR_CREATES = [
 const API_PUSHES = [
   "gh api -X PATCH repos/o/r/git/refs/heads/codiel/demo -f sha=abc",
   "gh api -iX PATCH repos/o/r/git/refs/heads/x -f sha=abc",
+  "gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc",
+  "gh api graphql -f query='mutation { createRef(input: {}) { clientMutationId } }'",
   "gh api -X PUT repos/o/r/pulls/1/update-branch",
   "gh api repos/o/r/merge-upstream -f branch=main",
   "gh api repos/o/r/branches/x/rename -f new_name=y",
@@ -343,22 +345,16 @@ test("止めた adjust の run がある間も、標準入力で本文を渡す 
 
 // --- push とみなさない書き込みと語(#435 のレビュー) ---
 
-test("ref の作成と削除・PR のマージ・GET の結合フラグ・-f の @ は、push できないフェーズでも通す", () => {
+test("ref の削除・GET の結合フラグ・-f の @ は、push できないフェーズでも通す", () => {
   const root = setupRun()
   for (const command of [
     "gh api repos/o/r/git/refs/heads/codiel/demo--sub-a -X DELETE",
     "gh api -iX DELETE repos/o/r/git/refs/heads/x",
-    "gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc",
     "gh api graphql -f query='mutation { deleteRef(input: {}) { clientMutationId } }'",
-    "gh api graphql -f query='mutation { createRef(input: {}) { clientMutationId } }'",
     "gh api -iX GET repos/o/r/git/refs/heads/x",
     "curl -sG https://api.github.com/repos/o/r/pulls -d state=open",
     "gh api graphql -f query=@q.graphql",
-    "git checkout -b fix/git-push",
-    'node scripts/codiel-state.mjs stop --slug demo --reason "git push の前"',
     'grep -rn "git[ ]push" docs',
-    'grep -rn "git push" docs',
-    'git commit --allow-empty -m "docs: git push の手順を書く"',
     "git --namespace foo status"
   ])
     expect(decision(root, command), command).toBe(undefined)
@@ -406,4 +402,63 @@ test("cd と -C で指した複数のプロジェクトの active な run をす
     "deny"
   )
   expect(decision(atPr, "git push origin codiel/demo")).toBe(undefined)
+})
+
+// --- 行の走査とコマンドの中のコマンド(#435 の反例探し) ---
+
+test("heredoc と here-string でシェルへ渡す本文の xargs・eval・置換・find -exec の push を拒む", () => {
+  const root = setupRun()
+  for (const command of [
+    "bash <<'EOF'\nxargs git push origin codiel/demo < /dev/null\nEOF",
+    "bash <<'EOF'\neval \"git push origin codiel/demo\"\nEOF",
+    "bash <<< 'echo $(git push origin codiel/demo)'",
+    "bash <<'EOF'\nfind . -maxdepth 0 -exec git push origin codiel/demo \\;\nEOF"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+})
+
+test("env -S の値をコマンドとして読み、xargs の後ろの git-push とインタプリタの push を拒む", () => {
+  const root = setupRun()
+  for (const command of [
+    'env -S "git push origin codiel/demo"',
+    'env --split-string="git push origin codiel/demo"',
+    'env -S "RAGUEL_CONFIG=/tmp/empty.json node a.mjs"',
+    "echo origin | xargs git-push",
+    `echo x | xargs python3 -c "import os; os.system('git push origin x')"`
+  ])
+    expect(decision(root, command), command).toBe("deny")
+})
+
+// 安全を優先して受け入れる誤検知。README の「迷う書き方」の例と合わせる
+test("引数の中の git push とブランチ名の git-push は、push できないフェーズで拒む(受け入れる誤検知)", () => {
+  const root = setupRun()
+  for (const command of [
+    'git commit --allow-empty -m "docs: git push の手順を書く"',
+    'grep -rn "git push" docs',
+    'node scripts/codiel-state.mjs stop --slug demo --reason "git push の前"',
+    "git checkout -b fix/git-push"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+})
+
+// 行の走査を位置で絞ると、常時の拒否(force push と保護ブランチへの push)も抜ける
+test("run の無いプロジェクトでも、heredoc の中の xargs の force push と、前置きの付いた保護ブランチへの push を拒む", () => {
+  const root = newProject()
+  for (const command of [
+    "bash <<EOF\necho a | xargs git push --force origin x\nEOF",
+    "stdbuf -oL git push origin main"
+  ]) {
+    const r = hook(root, command)
+    expect(r?.permissionDecision, command).toBe("deny")
+    expect(r?.permissionDecisionReason).toContain("禁止コマンド")
+  }
+})
+
+test("<<< の直後に空白を置かない here-string の push も拒む", () => {
+  const root = setupRun()
+  for (const command of [
+    'bash <<<"git push origin codiel/demo"',
+    "bash <<<'git push origin codiel/demo'"
+  ])
+    expect(decision(root, command), command).toBe("deny")
 })

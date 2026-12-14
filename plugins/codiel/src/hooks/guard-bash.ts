@@ -87,7 +87,10 @@ function gitCommandsByLines(cmd: string): string[][] {
     .map((segment) =>
       segment
         .split(/\s+/)
-        .map((tok) => tok.replace(/^[("'`$]+|["'`)]+$/g, ""))
+        // here-string の `<<<"git push"` のように、`<<<` に続けて書いた語も読む
+        .map((tok) =>
+          tok.replace(/^<<<(?=.)/, "").replace(/^[("'`$]+|["'`)]+$/g, "")
+        )
         .filter(Boolean)
     )
 }
@@ -95,20 +98,11 @@ function gitCommandsByLines(cmd: string): string[][] {
 // 語の列ごとに `git`(env 等の前置後や絶対パス・サブシェルの `(` 付きでも可)の語を探し、
 // その直後のオプション列を読み飛ばして最初の非オプションの語をサブコマンドとして返す。
 // 1 つのコマンドに複数の git の語が残る場合に備え、全ての git の語を走査する。
-// allowAt を渡すと、それを満たす位置の git の語だけを起動とする
-function findGitInvocations(
-  commands: string[][],
-  allowAt: (tokens: string[], idx: number) => boolean = () => true
-): GitInvocation[] {
+function findGitInvocations(commands: string[][]): GitInvocation[] {
   const invocations: GitInvocation[] = []
   for (const tokens of commands) {
     let gitIdx = tokens.findIndex((tok) => isGitToken(tok))
     while (gitIdx !== -1) {
-      if (!allowAt(tokens, gitIdx)) {
-        const rest = tokens.slice(gitIdx + 1).findIndex((t) => isGitToken(t))
-        gitIdx = rest === -1 ? -1 : gitIdx + 1 + rest
-        continue
-      }
       let idx = gitIdx + 1
       while (idx < tokens.length) {
         const tok = tokens[idx]
@@ -467,8 +461,21 @@ function parseCommands(text: string): string[][] | undefined {
   if (unclosed) return undefined
   for (const words of [...commands]) {
     const shellAt = words.findIndex((w) => SHELLS.includes(path.basename(w)))
+    const envAt = words.findIndex((w) => path.basename(w) === "env")
     for (let k = 1; k < words.length; k++) {
       const prev = words[k - 1]
+      // env -S・--split-string の値は、env が語に分けてコマンドとして実行する
+      if (envAt !== -1 && envAt < k) {
+        const split = ["-S", "--split-string"].includes(prev)
+          ? words[k]
+          : /^(--split-string=|-S)(.+)$/.exec(words[k])?.[2]
+        if (split !== undefined) {
+          const inner = parseCommands(split)
+          if (inner === undefined) return undefined
+          commands.push(...inner)
+          continue
+        }
+      }
       if (
         prev !== "eval" &&
         !(shellAt !== -1 && shellAt < k - 1 && /^-\w*c$/.test(prev))
@@ -1587,12 +1594,14 @@ const INTERPRETER_RE = /^(python[\d.]*|node|nodejs|perl|ruby|deno|bun|php)$/
 const CODE_OPTION_RE = /^(-[A-Za-z]*[ceEpr]|--eval|--print)$/
 
 // GitHub の REST の、PR の作成と、コミットを運ぶ書き込みのエンドポイントとメソッド。
-// ref の作成(git/refs への POST)と削除(DELETE)は新しいコミットを運ばないので数えない。
+// ref の削除(git/refs への DELETE)は新しいコミットを運ばないので数えない。ref の作成(POST)は数える。
+// API で作ったコミットを指す ref を作れば、push を経ずに新しいコミットのブランチができるため。
 // PR のマージ(pulls/N/merge)は base のブランチへの書き込みなので数えない(README の既知の限界)
 const API_REPO = String.raw`(^|/)repos/[^/\s]+/[^/\s]+/`
 const API_PULLS_RE = new RegExp(`${API_REPO}pulls/?(\\?|$)`, "i")
 const API_PUSH_ENDPOINTS: [RegExp, string[]][] = [
   [new RegExp(`${API_REPO}contents/`, "i"), ["PUT", "DELETE"]],
+  [new RegExp(`${API_REPO}git/refs/?(\\?|$)`, "i"), ["POST"]],
   [new RegExp(`${API_REPO}git/refs/`, "i"), ["PATCH"]],
   [new RegExp(`${API_REPO}merges/?(\\?|$)`, "i"), ["POST"]],
   [new RegExp(`${API_REPO}merge-upstream/?(\\?|$)`, "i"), ["POST"]],
@@ -1600,10 +1609,10 @@ const API_PUSH_ENDPOINTS: [RegExp, string[]][] = [
   [new RegExp(`${API_REPO}branches/[^\\s?]+/rename/?(\\?|$)`, "i"), ["POST"]]
 ]
 const API_GRAPHQL_RE = /(^|\/)graphql\/?$/i
-// GraphQL の、PR を作る mutation と、コミットを運ぶ mutation。createRef・deleteRef は数えない
+// GraphQL の、PR を作る mutation と、コミットを運ぶ mutation。deleteRef は数えない
 const GRAPHQL_PR_RE = /\bcreatePullRequest\b/
 const GRAPHQL_PUSH_RE =
-  /\b(createCommitOnBranch|updateRef|updateRefs|mergeBranch|updatePullRequestBranch)\b/
+  /\b(createCommitOnBranch|createRef|updateRef|updateRefs|mergeBranch|updatePullRequestBranch)\b/
 const GITHUB_HOST_RE = /api\.github\.com|\/api\/(v3|graphql)\b/i
 
 interface Payload {
@@ -1756,7 +1765,7 @@ const ASSIGN_PREFIXES = new Set(
 )
 // 前に置く語の、値を空白で区切って取るオプション(env -C <dir>・timeout -s <sig>・sudo -u <user> など)
 const PREFIX_VALUE_OPTS = new Set(
-  "-C -u -S -s -k -n -g --chdir --unset --split-string --signal --kill-after --adjustment --user --group".split(
+  "-C -u -s -k -n -g --chdir --unset --signal --kill-after --adjustment --user --group".split(
     " "
   )
 )
@@ -1775,11 +1784,6 @@ function inAssignPosition(words: string[], k: number): boolean {
   for (let j = 0; j < k; j++) if (!isPrefixWord(words, j)) return false
   return true
 }
-// コマンドの位置の語の添字。無ければ -1
-function commandAt(words: string[]): number {
-  return words.findIndex((_, k) => !isPrefixWord(words, k))
-}
-
 function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   const res: RemoteWrites = { push: false, pr: false }
   const add = (w: RemoteWrites) => {
@@ -1824,13 +1828,15 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   let ghAliases: Map<string, string> | undefined
   const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd)
   for (const words of commands) {
-    const head = commandAt(words)
-    const headName = head === -1 ? "" : path.basename(words[head])
-    // git-push などの実体は、コマンドの位置の語だけを見る(`git checkout -b fix/git-push` を通す)
-    if (GIT_PUSH_BINARY_RE.test(headName)) res.push = true
-    if (INTERPRETER_RE.test(headName)) {
-      // -c・-e などの値に書いたコード。スクリプトのファイルの引数は見ない
-      for (let k = head + 1; k < words.length - 1; k++)
+    // git-push などの実体は、語の位置を問わず見る(`xargs git-push` を拾う。
+    // `git checkout -b fix/git-push` の誤検知は受け入れる)
+    if (words.some((w) => GIT_PUSH_BINARY_RE.test(path.basename(w))))
+      res.push = true
+    // インタプリタ(`xargs python3 -c` のように前に別のコマンドがあってもよい)の、-c・-e などの値に
+    // 書いたコード。スクリプトのファイルの引数は見ない
+    const interp = words.findIndex((w) => INTERPRETER_RE.test(path.basename(w)))
+    if (interp !== -1) {
+      for (let k = interp + 1; k < words.length - 1; k++)
         if (CODE_OPTION_RE.test(words[k]))
           add({
             push: GIT_PUSH_TEXT_RE.test(words[k + 1]),
@@ -1952,17 +1958,7 @@ try {
   // 行の走査は heredoc と here-string でシェルへ渡した本文の push も拾う(誤検知の側に倒す)
   const pushCandidates = [
     ...findGitInvocations(gitCommandsByTokens(cmd)),
-    // 行の走査では、コマンドの位置(前置きの語の後ろ)・`<<<` の直後・シェルの -c の直後の git だけを
-    // 起動とする。`--reason "git push の前"` や `grep "git push"` のような引数の中の語を起動と読まないため。
-    // heredoc でシェルへ渡した本文の行は、行の先頭の git として拾う
-    ...findGitInvocations(
-      gitCommandsByLines(cmd),
-      (t, i) =>
-        i === commandAt(t) ||
-        t[i - 1] === "<<<" ||
-        (/^-\w*c$/.test(t[i - 1] ?? "") &&
-          t.slice(0, i - 1).some((w) => SHELLS.includes(path.basename(w))))
-    )
+    ...findGitInvocations(gitCommandsByLines(cmd))
   ]
   const isGitPush = pushCandidates.some((inv) => inv.subcommand === "push")
 
