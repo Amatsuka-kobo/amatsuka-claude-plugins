@@ -19,7 +19,7 @@ worktree を操作するときは単独の `cd` を残さず、`git -C <パス>`
 
 ## チェックリスト
 
-- [ ] 0. 前提確認・実行モード・連携モードを決定する(§0)。停止条件に当たれば終了する
+- [ ] 0. §0 に従う。冒頭の判定で run を作らずに抜けるか、前提確認・実行モード・連携モードの決定へ進むかが決まる。停止条件に当たれば終了する
 - [ ] 1. `<plugin-root>/skills/raguel-gating/references/outcome-sync.md` を読んで outcome の自動同期を起動時に1回行う
 - [ ] 2. `codiel-state get --active` で他の active run を確かめ、`capturing-intent` で run を開始または再開する(§1)
 - [ ] 3. 現在のフェーズからフェーズ進行表(§2)の順に進める(`start-phase` → 手順ファイル・参照スキルを読む → 単位の作業(§3・§4) → 成果物の確認 → `raguel-gating` でゲート → `pass-gate` または `complete-phase`)
@@ -27,6 +27,18 @@ worktree を操作するときは単独の `cd` を残さず、`git -C <パス>`
 - [ ] 5. triage を終えると `filing-followup-issues` が `adjust-start` で adjust に入る。`references/adjust.md` に従って人と会話し、人が終わりを告げて `adjust-end --to continue` で終えたら、`references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
 
 ## 0. 前提確認と実行モードの決定
+
+手順1より前に、run を誰が始めたかと依頼の中身を確かめる。
+
+- 次のどれかに当たるときは、依頼の中身にかかわらず手順1へ進む。
+  - ユーザーがこの依頼のために `/codiel:run` を入力した。
+  - ユーザーが Codiel や run を使うよう言葉で頼んだ。
+  - 引数に `--workflow`・Issue 番号・URL・intent パスのどれかがある。
+- 上のどれにも当たらず、Claude の判断で起動したときは、依頼が文書の作成・編集だけかを判定する。文書だけなら、手順1以降のコマンドを実行せず、state もブランチも作らずに抜ける。抜けたことを会話に1行で伝え、依頼された文書を run の外で直接作るか直す。
+  - 文書は、README・設計書・`docs/` の説明文書のように、プログラムと AI の挙動を変えないファイルを指す。AI が読む指示書(CLAUDE.md・SKILL.md・コマンド定義など)と intent 文書は文書に含めない。
+  - 文書だけに当たる例: 「README の誤字を直して」「この機能の設計書を書いて」。
+  - 当たらない例: 「API を追加して README も直して」「設定ファイルの既定値を変えて」。
+  - 文書だけと言い切れないときは、手順1へ進む。
 
 run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェクトのルートで実行し(`<plugin-root>` は絶対パスに展開する)、解決した値を作業の契約で各単位へ渡す。ドメインマップの不在自体は初期化の欠落に当たらない。
 
