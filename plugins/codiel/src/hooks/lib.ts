@@ -105,7 +105,7 @@ export function ghPostPhaseProblem(
 
 // push と見誤った拒否の書き換え方。hook は迷う書き方を push とみなすので、拒否の理由文に添える
 const PUSH_FALSE_POSITIVE_HINT =
-  'push のつもりが無いのに拒まれたとき(コミットメッセージや検索の語に git と push が並ぶとき)は、メッセージを Write ツールでファイルに書いて -F で渡すか、検索の語を分けて(`grep "git[ ]push"` など)書き直してください'
+  'push のつもりが無いのに拒まれたとき(コミットメッセージ・検索の語・引数の値に git と push が並ぶとき、語に git-push を含むとき)は、メッセージを Write ツールでファイルに書いて -F で渡すか、検索の語を分けて(`grep "git[ ]push"` など)書き直すか、引数の値やブランチ名から git と push の並びを外してください'
 
 // push と、ブランチへの書き込み(gh api・GitHub MCP)をフェーズで判定する。workflow フェーズの決まった形の
 // push は guard-bash だけが読むので、ここでは扱わない
