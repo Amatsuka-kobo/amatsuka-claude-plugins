@@ -471,6 +471,28 @@ function detectEol(text) {
 var FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 var FENCE_CLOSE_RE = /^ {0,3}(`+|~+)[ \t]*$/;
 var HEADING_RE = /^ {0,3}## (.*)$/;
+var SUBHEADING_RE = /^ {0,3}### (.*)$/;
+function splitSubsections(body) {
+  const scan2 = scanFences(body);
+  const out = [];
+  let heading = null;
+  let buf = "";
+  const flush = () => {
+    if (heading !== null || buf.trim() !== "") out.push({ heading, body: buf });
+  };
+  scan2.lines.forEach((line, i) => {
+    const m = scan2.insideFence[i] ? null : SUBHEADING_RE.exec(line.text);
+    if (m === null) {
+      buf += line.raw;
+      return;
+    }
+    flush();
+    heading = m[1].trim();
+    buf = "";
+  });
+  flush();
+  return out;
+}
 function matchFenceOpen(lineText) {
   const m = FENCE_OPEN_RE.exec(lineText);
   if (!m) return null;
@@ -3922,15 +3944,65 @@ function unifiedDiff(beforeText, afterText, options = {}) {
 }
 
 // src/cli/stage.ts
+function keyed(body) {
+  const seen = /* @__PURE__ */ new Map();
+  return splitSubsections(body ?? "").map((sub) => {
+    const name = sub.heading ?? "";
+    const n = seen.get(name) ?? 0;
+    seen.set(name, n + 1);
+    return {
+      key: `${sub.heading === null ? "n" : "h"}${n}:${name}`,
+      body: sub.body,
+      heading: sub.heading
+    };
+  });
+}
+function subsectionDiffs(section, beforeBody, afterBody) {
+  const before = keyed(beforeBody);
+  const after = keyed(afterBody);
+  const order = after.map((s) => s.key);
+  const afterKeys = new Set(order);
+  before.forEach((sub, i) => {
+    if (afterKeys.has(sub.key)) return;
+    const prev = i === 0 ? -1 : order.indexOf(before[i - 1].key);
+    order.splice(prev + 1, 0, sub.key);
+  });
+  const beforeBy = new Map(before.map((s) => [s.key, s]));
+  const afterBy = new Map(after.map((s) => [s.key, s]));
+  return order.map((key) => {
+    const b = beforeBy.get(key);
+    const a = afterBy.get(key);
+    const heading = (a ?? b)?.heading ?? null;
+    const changed = (b?.body.trimEnd() ?? null) !== (a?.body.trimEnd() ?? null);
+    const label = heading ?? "(\u5192\u982D)";
+    const diff = changed ? unifiedDiff(b?.body ?? "", a?.body ?? "", {
+      fromLabel: `${section} / ${label} (\u73FE\u884C)`,
+      toLabel: `${section} / ${label} (stage)`
+    }) : null;
+    return {
+      heading,
+      before: b?.body ?? null,
+      after: a?.body ?? null,
+      changed,
+      unified: diff?.unified ?? "",
+      truncated: diff?.truncated ?? false
+    };
+  });
+}
 function sectionDiffs(beforeText, afterText, headings) {
   const before = parseArchitectureForRead(beforeText);
   const after = parseArchitectureForRead(afterText);
-  return headings.map((entry) => ({
-    heading: entry.heading,
-    mode: entry.mode,
-    before: findSection(before, entry.heading)?.body ?? null,
-    after: findSection(after, entry.heading)?.body ?? null
-  }));
+  return headings.map((entry) => {
+    const b = findSection(before, entry.heading)?.body ?? null;
+    const a = findSection(after, entry.heading)?.body ?? null;
+    return {
+      heading: entry.heading,
+      mode: entry.mode,
+      before: b,
+      after: a,
+      subsections: subsectionDiffs(entry.heading, b, a)
+    };
+  });
 }
 function diffPayload(diff, sections) {
   return {

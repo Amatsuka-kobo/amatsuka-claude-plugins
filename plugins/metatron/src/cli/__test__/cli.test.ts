@@ -1180,3 +1180,90 @@ test("AT5: commit は staging を読む前に --architecture を検査し、未�
     `stage-architecture --architecture ${FOLDER_DOC}`
   )
 })
+
+// ---------------------------------------------------------------------------
+// diff.sections[].subsections(小見出しごとの差分)
+// ---------------------------------------------------------------------------
+
+interface SubsectionOut {
+  heading: string | null
+  before: string | null
+  after: string | null
+  changed: boolean
+  unified: string
+  truncated: boolean
+}
+
+function stageSubsections(
+  beforeBody: string,
+  afterBody: string
+): SubsectionOut[] {
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", "{}")
+  writeFile(
+    root,
+    "ARCHITECTURE.md",
+    `# ARCHITECTURE\n\n## システム概要\n\n${beforeBody}\n## 規約\n\n規約です。\n`
+  )
+  const diff = stageDiff(root, {
+    sections: [{ heading: "システム概要", body: afterBody }]
+  })
+  const sections = diff.sections as {
+    heading: string
+    subsections: SubsectionOut[]
+  }[]
+  return sections.find((s) => s.heading === "システム概要")?.subsections ?? []
+}
+
+test("小見出しの 1 つだけを変えると、その要素だけ changed と unified を持つ", () => {
+  const subs = stageSubsections(
+    "### A\na1\n\n### B\nb1\n",
+    "### A\na1\n\n### B\nb2\n"
+  )
+  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
+    ["A", false],
+    ["B", true]
+  ])
+  expect(subs[0].unified).toBe("")
+  expect(subs[1].unified).toContain("+b2")
+  expect(subs[1].unified).toContain("システム概要 / B (現行)")
+  expect(subs[1].truncated).toBe(false)
+})
+
+test("小見出しの追加は before が null、削除は after が null で、削除は直前の位置に入る", () => {
+  const subs = stageSubsections(
+    "### A\na\n### B\nb\n### C\nc\n",
+    "### A\na\n### C\nc\n### D\nd\n"
+  )
+  expect(
+    subs.map((s) => [s.heading, s.before === null, s.after === null])
+  ).toEqual([
+    ["A", false, false],
+    ["B", false, true],
+    ["C", false, false],
+    ["D", true, false]
+  ])
+  expect(subs[1].changed).toBe(true)
+  expect(subs[3].unified).toContain("+d")
+})
+
+test("削除は変更前で直前だった要素の後ろに入り、冒頭の散文は (冒頭) として組になる", () => {
+  const subs = stageSubsections(
+    "前置き\n### A\na\n### B\nb\n",
+    "前置き2\n### B\nb\n"
+  )
+  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
+    [null, true],
+    ["A", true],
+    ["B", false]
+  ])
+  expect(subs[0].unified).toContain("システム概要 / (冒頭) (現行)")
+})
+
+test("冒頭の散文が無いとき、先頭の小見出しの削除は先頭に入る", () => {
+  const subs = stageSubsections("### A\na\n### B\nb\n", "### B\nb\n")
+  expect(subs.map((s) => [s.heading, s.after === null])).toEqual([
+    ["A", true],
+    ["B", false]
+  ])
+})

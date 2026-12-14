@@ -15,6 +15,7 @@ import {
   parseDomainsContent,
   prepareArchitectureUpdate,
   type SectionChange,
+  splitSubsections,
   UNCLOSED_FENCE_WARNING,
   validateHeadingKey
 } from "../architecture.js"
@@ -1401,4 +1402,54 @@ test("A39: 末尾の空白だけの行も除き、混在する文書では末尾
     expect(r2.text.endsWith("\r\n")).toBe(false)
     expect(r2.text.endsWith("\n\n")).toBe(false)
   }
+})
+
+describe("splitSubsections", () => {
+  test("小見出しが無い本文は heading: null の 1 要素になる", () => {
+    expect(splitSubsections("a\nb\n")).toEqual([
+      { heading: null, body: "a\nb\n" }
+    ])
+  })
+
+  test("本文が空(空白行だけ)なら空配列", () => {
+    expect(splitSubsections("")).toEqual([])
+    expect(splitSubsections("\n\n")).toEqual([])
+  })
+
+  test("冒頭の散文は heading: null の要素になり、小見出しの本文は見出し行を含まない", () => {
+    expect(splitSubsections("前置き\n\n### A\na1\n### B\nb1\n")).toEqual([
+      { heading: null, body: "前置き\n\n" },
+      { heading: "A", body: "a1\n" },
+      { heading: "B", body: "b1\n" }
+    ])
+  })
+
+  test("冒頭が空白行だけなら heading: null の要素を作らない", () => {
+    expect(splitSubsections("\n### A\na1\n").map((s) => s.heading)).toEqual([
+      "A"
+    ])
+  })
+
+  test("#### 以下は区切らず直前の ### の本文に含める", () => {
+    expect(splitSubsections("### A\n#### A1\nx\n### B\n")).toEqual([
+      { heading: "A", body: "#### A1\nx\n" },
+      { heading: "B", body: "" }
+    ])
+  })
+
+  test("フェンス内の ### は区切らない", () => {
+    const body = "### A\n```md\n### not\n```\nz\n"
+    expect(splitSubsections(body)).toEqual([
+      { heading: "A", body: "```md\n### not\n```\nz\n" }
+    ])
+  })
+
+  test("同名の小見出しは別の要素として並ぶ", () => {
+    expect(
+      splitSubsections("### A\n1\n### A\n2\n").map((s) => [s.heading, s.body])
+    ).toEqual([
+      ["A", "1\n"],
+      ["A", "2\n"]
+    ])
+  })
 })
