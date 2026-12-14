@@ -305,11 +305,13 @@ codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操�
 - push と PR の作成は、`git push`・`gh pr create` のほかの書き方も同じフェーズの条件で止めます。push とみなすのは、コミットを運ぶ書き込みだけです。止めるのは次の書き方です。
   - `gh api` と `curl` で GitHub の API に送る PR の作成(`repos/<owner>/<repo>/pulls` への POST、GraphQL の `createPullRequest`)
   - `gh api` と `curl` で GitHub の API に送る、コミットを運ぶ書き込み
-    - REST: `contents/<パス>` への PUT・DELETE、`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<ブランチ>/rename` への POST、`pulls/<番号>/update-branch` への PUT
-    - GraphQL: `createCommitOnBranch`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`
+    - REST: `contents/<パス>` への PUT・DELETE、`git/refs` への POST(ref の作成)、`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<ブランチ>/rename` への POST、`pulls/<番号>/update-branch` への PUT
+    - GraphQL: `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`
   - GitHub MCP の `push_files`・`create_or_update_file`・`delete_file`
-  - git の alias(同じコマンドの `-c alias.…` と `git config alias.…`、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、コマンドの位置で実行する `git-push`、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias(本文が `api` で始まる alias は展開した `gh api` として読む)
-  - `python3 -c`・`node -e` など、インタプリタの `-c`・`-e` の値に書いたコードの中の `git push`・`gh pr create`
+  - git の alias(同じコマンドの `-c alias.…` と `git config alias.…`、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、`git-push` の直接の実行(`xargs git-push` を含む)、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias(本文が `api` で始まる alias は展開した `gh api` として読む)
+  - `python3 -c`・`node -e` など、インタプリタの `-c`・`-e` の値に書いたコードの中の `git push`・`gh pr create`(`xargs python3 -c`・`pnpm exec node -e` のように前置きのコマンドがあっても読む)
+  - `env -S`・`env --split-string` の値に書いたコマンド
+  - heredoc と here-string でシェルへ渡す本文の push(`xargs git push`・`eval "git push"`・`$(git push)`・`find -exec git push` を含む)
   - hook の cwd がプロジェクトの外でも、`git -C <プロジェクト>`・`cd <プロジェクト> &&` で指したプロジェクトの run で判定します。指した先に active な run が複数あれば、すべてで判定し、どれかが拒めば拒みます。
 - GraphQL に送る中身を読めないとき(`--input -`・`-d @-`・読めないファイル)は、PR の作成と push の両方とみなします。REST はメソッドとエンドポイントで決めるので、中身を読めなくても書き込みとみなしません。`@<パス>` をファイルとして読むのは、`gh api` の `-F`・`--field`・`--input` と、`curl` のデータのオプション・`-F`・`-T` だけです。`gh api` の `-f` の `@` は文字列のまま送ります。
 - run の中で `gh api`・`curl`・hub などで作る PR は、`codiel` ラベルを付けられないので、フェーズを問わず拒みます。workflow フェーズの間は、`gh api`・`curl`・GitHub MCP によるブランチへの書き込みも拒みます。宛先のブランチを確かめられないためです。
@@ -318,13 +320,17 @@ codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操�
   - コマンド名を変数で渡した起動(`$G push`)と、環境変数(`GIT_CONFIG_*`)で作った git の alias
   - `GIT_COMMON_DIR` などの環境変数で、別のリポジトリを指した push
   - `curl` 以外の HTTP クライアント(httpie など)と、`api.github.com` と `/api/v3`・`/api/graphql` の外の GitHub Enterprise のホスト
-  - ref の作成と削除(`git/refs` への POST・DELETE、GraphQL の `createRef`・`deleteRef`、GitHub MCP の `create_branch`)。新しいコミットを運ばないので push とみなしません。サブのブランチを消す手順(`gh api …/git/refs/heads/<ブランチ> -X DELETE`)もこれに当たります。
-  - PR のマージ(`gh pr merge`・`pulls/<番号>/merge`・GraphQL の `mergePullRequest`・GitHub MCP の `merge_pull_request`)。押し出す先は PR の base のブランチで、run のブランチへの push ではないためです。サブ PR を親ブランチへ入れる手順もこれに当たります。
+  - ref の削除(`git/refs` への DELETE、GraphQL の `deleteRef`)。ref の削除はコミットを運ばないので push とみなしません。サブのブランチを消す手順(`gh api …/git/refs/heads/<ブランチ> -X DELETE`)もこれに当たります。ref の作成は、API で作ったコミットを指せば push を経ずに新しいコミットのブランチができるので、push とみなします。
+  - GitHub MCP の `create_branch`。元にできるのは既存のブランチ(`from_branch`)だけで、API で作ったコミットを指せないので、新しいコミットを運びません。
+  - PR のマージ(`gh pr merge`・`pulls/<番号>/merge`・GraphQL の `mergePullRequest`・GitHub MCP の `merge_pull_request`)。マージが運ぶのは既にリモートにある PR のコミットだけで、手元の未検査のコミットを運ばないためです。サブ PR を親ブランチへ入れる手順もこれに当たります。
   - `RAGUEL_CONFIG` の代入のうち、名前を変数で組み立てたもの(`export "RAGUEL_${x}=…"`)、`printf -v`・`read`・`for`・`declare -n` によるもの、スクリプトのファイルやインタプリタのコード(`python3 -c` の `os.environ`)の中のもの
   - `HOME=` の代入による、既定の記録の置き場(`~/.raguel`)の差し替え
   - Bash による Raguel の設定と記録の書き換えのうち、symlink を通したパス
-- 迷う書き方は push とみなします。heredoc でシェルへ渡す本文の行を拾うため、行の先頭(コマンドの位置)の `git push` は、引用符の中でも push と読みます。たとえば、2行目から `git push` で始まる複数行のコミットメッセージは、push できないフェーズで拒まれます。止めた adjust の run がある間も同じです。
-  - 引数の中の語(`git commit -m "… git push …"`・`grep "git push" docs`)は push と読みません。
+- 迷う書き方は push とみなします。heredoc でシェルへ渡す本文の push を拾うため、引用符の中や引数の中の `git push` と、語の中の `git-push` も push と読みます。push できないフェーズでは、次のようなコマンドも拒まれます。止めた adjust の run がある間も同じです。
+  - `git commit -m "… git push …"`
+  - `grep "git push" docs`
+  - `node scripts/codiel-state.mjs stop --reason "git push の前"`
+  - `git checkout -b fix/git-push`
   - 拒まれたときは、メッセージを Write ツールでファイルに書いて `git commit -F <ファイル>` で渡すか、検索の語を分けて(`grep "git[ ]push" docs`)書き直してください。
 - finalize の間に Bash で製品のファイルを書き換えてコミットすることは止めません。Edit・Write による書き込みは guard-write が確認を出しますが、Bash は書き込み先を字句で特定できず、finalize には intent の更新のコミットと E2E のレポートを消す `git rm` の正当な手順があるためです。
 - パスの解釈が割れるとき(字句で畳んだパスと、symlink を辿った実体のパス)は、どちらかで保護対象に当たれば拒否します。
