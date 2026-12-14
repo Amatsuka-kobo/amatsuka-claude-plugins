@@ -37,8 +37,6 @@ interface SubsectionDiff {
   before: string | null
   after: string | null
   changed: boolean
-  /** 本文は同じで、ほかの小見出しとの前後が変わった。 */
-  moved: boolean
   unified: string
   truncated: boolean
 }
@@ -73,27 +71,26 @@ function keyed(body: string | null): {
   })
 }
 
-function lcs(a: string[], b: string[]): Set<string> {
-  const w = b.length + 1
-  const t = new Int32Array((a.length + 1) * w)
-  for (let i = a.length - 1; i >= 0; i--)
-    for (let j = b.length - 1; j >= 0; j--)
-      t[i * w + j] =
-        a[i] === b[j]
-          ? t[(i + 1) * w + j + 1] + 1
-          : Math.max(t[(i + 1) * w + j], t[i * w + j + 1])
-  const out = new Set<string>()
-  let i = 0
-  let j = 0
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) {
-      out.add(a[i])
-      i++
-      j++
-    } else if (t[(i + 1) * w + j] >= t[i * w + j + 1]) i++
-    else j++
-  }
-  return out
+// セクション全体を 1 つの単位として返す。
+function wholeSection(
+  section: string,
+  beforeBody: string | null,
+  afterBody: string | null
+): SubsectionDiff[] {
+  const diff = unifiedDiff(beforeBody ?? "", afterBody ?? "", {
+    fromLabel: `${section} (現行)`,
+    toLabel: `${section} (stage)`
+  })
+  return [
+    {
+      heading: null,
+      before: beforeBody,
+      after: afterBody,
+      changed: true,
+      unified: diff.unified,
+      truncated: diff.truncated
+    }
+  ]
 }
 
 function subsectionDiffs(
@@ -103,75 +100,40 @@ function subsectionDiffs(
 ): SubsectionDiff[] {
   const before = keyed(beforeBody)
   const after = keyed(afterBody)
-  const order = after.map((s) => s.key)
-  // 変更前にだけある小見出しは、変更前で直前にあった小見出しの後ろ(無ければ先頭)へ入れる。
-  const afterKeys = new Set(order)
-  before.forEach((sub, i) => {
-    if (afterKeys.has(sub.key)) return
-    const prev = i === 0 ? -1 : order.indexOf(before[i - 1].key)
-    order.splice(prev + 1, 0, sub.key)
-  })
-  const beforeBy = new Map(before.map((s) => [s.key, s]))
-  const afterBy = new Map(after.map((s) => [s.key, s]))
-  // 並べ替えは本文が同じでも書き込まれる変更なので、共通の要素の中での位置が変わったものを示す。
-  const common = (list: { key: string }[]) =>
-    list.map((s) => s.key).filter((k) => beforeBy.has(k) && afterBy.has(k))
-  // 最長共通部分列に入らない要素だけを、移した要素とみなす。
-  const stay = lcs(common(before), common(after))
+  // 小見出しの分け方・名前・並びが変わると、項目の移り先を小見出しの組では示せない。
+  // そのときはセクション全体を 1 つの単位にする。
+  const keys = (list: { key: string }[]) =>
+    list.map((s) => s.key).join("\u0000")
+  if (keys(before) !== keys(after))
+    return wholeSection(section, beforeBody, afterBody)
   // 末尾の要素の末尾の空行は stage が文書の末尾をそろえるときに変わるので、差として示さない。
-  const lastKeys = new Set([before.at(-1)?.key, after.at(-1)?.key])
-  const result = order.map((key) => {
-    const b = beforeBy.get(key)
-    const a = afterBy.get(key)
-    const heading = (a ?? b)?.heading ?? null
-    const moved = b !== undefined && a !== undefined && !stay.has(key)
-    const text = (s: { body: string; line: string | null } | undefined) => {
-      if (s === undefined) return null
-      const body = lastKeys.has(key) ? s.body.replace(/\n+$/, "") : s.body
-      return `${s.line ?? ""}\n${body}`
-    }
-    const changed = moved || text(b) !== text(a)
-    const label = heading ?? "(冒頭)"
+  const last = after.length - 1
+  const result = after.map((a, i) => {
+    const b = before[i]
+    const text = (s: { body: string; line: string | null }) =>
+      `${s.line ?? ""}\n${i === last ? s.body.replace(/\n+$/, "") : s.body}`
+    const changed = text(b) !== text(a)
+    const label = a.heading ?? "(冒頭)"
     const diff = changed
-      ? unifiedDiff(b?.body ?? "", a?.body ?? "", {
+      ? unifiedDiff(b.body, a.body, {
           fromLabel: `${section} / ${label} (現行)`,
           toLabel: `${section} / ${label} (stage)`
         })
       : null
     return {
-      heading,
-      before: b?.body ?? null,
-      after: a?.body ?? null,
+      heading: a.heading,
+      before: b.body,
+      after: a.body,
       changed,
-      moved,
       unified: diff?.unified ?? "",
       truncated: diff?.truncated ?? false
     }
   })
-  // 空の本文のセクションの追加・削除と、冒頭の空行のようにどの要素にも出ない差は、
-  // セクション全体を 1 つの単位として返す。
+  // 冒頭の空行のようにどの要素にも出ない差は、セクション全体を 1 つの単位として返す。
   const strip = (s: string | null) =>
     s === null ? null : s.replace(/\n+$/, "")
-  if (
-    !result.some((s) => s.changed) &&
-    strip(beforeBody) !== strip(afterBody)
-  ) {
-    const diff = unifiedDiff(beforeBody ?? "", afterBody ?? "", {
-      fromLabel: `${section} (現行)`,
-      toLabel: `${section} (stage)`
-    })
-    return [
-      {
-        heading: null,
-        before: beforeBody,
-        after: afterBody,
-        changed: true,
-        moved: false,
-        unified: diff.unified,
-        truncated: diff.truncated
-      }
-    ]
-  }
+  if (!result.some((s) => s.changed) && strip(beforeBody) !== strip(afterBody))
+    return wholeSection(section, beforeBody, afterBody)
   return result
 }
 
