@@ -319,6 +319,8 @@ test("設定の置き場を変えうる書き方で呼んだ未知の git サブ
     `git -C ${other} status`,
     `cd ${other} && git log -1`,
     `cd ${other} && git 2>&1 status`,
+    `cd ${other} && echo $(git log -1)`,
+    `cd ${other} && diff <(git log -1) <(git status)`,
     "git -C $DIR status",
     'cd "$d" && grep -rn git src',
     "grep -e GIT_DIR= -e git src",
