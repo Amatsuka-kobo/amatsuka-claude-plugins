@@ -9,7 +9,7 @@
 | 区分 | 採用技術 |
 | --- | --- |
 | 言語 | TypeScript 6.0(ESM) |
-| ランタイム | Node.js 26.12 |
+| ランタイム | Node.js 26.15 |
 
 - Node.js と pnpm のバージョンは `mise.toml` で固定する。
 - バンドルの出力は ESM、拡張子は `.mjs`、esbuild の target は node22 に揃える。
@@ -74,16 +74,20 @@
 - テストは対象ソースと同じディレクトリの `__test__/` に `<対象ファイル名>.test.ts` として置く(`src/lib/architecture.ts` のテストは `src/lib/__test__/architecture.test.ts`)。
 - 複数のモジュールにまたがる統合テストは、入口のあるディレクトリの `__test__/` に置く。
 - 複数のテストから使うヘルパーは `__test__/helpers/` に置き、`.test.ts` を付けない。
-- 子プロセスとして起動するエントリポイントと故障注入は `src/testing/` に置く。lint と型検査の対象外にするものは拡張子を `.mjs` にする。
+- 子プロセスとして起動するエントリポイントと故障注入は、`src/testing/` に置く。
+- `src/testing/` のうち lint と型検査の対象外にするものは、拡張子を `.mjs` にする。
 - テストが読み込む固定データは `src/fixtures/` に置く。
 
 ## 禁止事項
 
-- 実装層は他プラグインの `src/` を import しない。同じ規則が複数のプラグインに要るときは各プラグインで独立に実装し、規則を変えたら同じ規則を持つ全プラグインの実装を追随させる。テスト(`__test__/`)は 2 者比較テストのために除く。
-- 指示層と参照層に、リポジトリルート固有のパスや他プラグインの名前を書かない。参照が要る内容は、プラグイン内に閉じた表現へ書き換える。例外は `codiel` `metatron` `gh-utility` の 3 プラグイン同士の言及だけである。
-- 配布物層(`plugins/*/scripts/`・`plugins/*/dist/`・`plugins/codiel/raguel-mcp/dist/`)を手で編集しない。`src/` を変更して `pnpm run build` で再生成する。例外は ShellScript で書かれた `plugins/codiel/scripts/install-harness.sh` で、直接編集してよい。
-- ネイティブコードと辞書を、バンドル・git・`package.json` に入れない。初回に取得して `${CLAUDE_PLUGIN_DATA}` に置き、取得元の URL と sha256 をコードに固定する。
-- ルートの `docs/` は読まない。ただし `docs/chat/**/*.md` は chat-recorder と chat-reader のエージェントだけが読み、過去の記録が要るときは `chat-history:recall`、前回セッションの再開には `chat-history:resume` を使う。`docs/prompts/**/*.md` は依頼文で名指しされたときだけ読む。
+プラグインは、他のプラグインが無くても単独で配布できる形を保つ。
+
+### 依存と import
+
+- 実装層は他プラグインの `src/` を import しない。同じ規則は各プラグインで独立に実装する。
+- `__test__/` は、2 者比較テストのために他プラグインの `src/` を import してよい。
+- 指示層と参照層に、リポジトリルート固有のパスや他プラグインの名前を書かない。プラグイン内で閉じた表現で書く。
+- `codiel`・`metatron`・`gh-utility` の 3 プラグインは、互いの名前を書いてよい。
 
 ```json metatron:checks
 [
@@ -121,19 +125,49 @@
 ]
 ```
 
+### 配布物と取得物
+
+- 配布物層(`plugins/*/scripts/`・`plugins/*/dist/`・`plugins/codiel/raguel-mcp/dist/`)を手で編集しない。`src/` を変えて `pnpm run build` で再生成する。
+- ShellScript の `plugins/codiel/scripts/install-harness.sh` は、直接編集する。
+- ネイティブコードと辞書は、バンドル・git・`package.json` に入れず、初回に取得して `${CLAUDE_PLUGIN_DATA}` に置く。
+- 取得元の URL と sha256 は、コードに固定する。
+
+### 読まない文書
+
+- ルートの `docs/` は読まない。過去の記録は `chat-history:recall`、前回セッションの再開は `chat-history:resume` で取る。
+- `docs/chat/**/*.md` は、chat-recorder と chat-reader のエージェントだけが読む。
+- `docs/prompts/**/*.md` は、依頼文で名指しされたときだけ読む。
+
 ## 変更時の追随
 
-- `plugins/*/src/`・`plugins/codiel/raguel-mcp/src/`: `pnpm run build` を実行し、`scripts/` と `dist/` の差分を同じコミットに入れる。
-- `plugins/*/.claude-plugin/plugin.json`: 改修したらバージョンを上げる。`package.json` を持つプラグインは `version` を同じ値に揃える。
-  - 形式は `x1.x2.x3`(メジャー・マイナー・パッチ)で、開発中は末尾に `-dev` を付け、付けないものはリリース済みである。
-  - 改修ではパッチだけを上げる。メジャーとマイナーはユーザーの指示があったときだけ上げる。
-  - dev から main にまだ出ていない同じプラグインのバージョンアップがあれば、据え置く。
-- `plugins/*/.grok-plugin/plugin.json`: `version` を `.claude-plugin/plugin.json` と同じ値に揃える。
-- `plugins/*/hooks/grok-hooks.json`(Grok Build だけが読む hook の宣言): `hooks/hooks.json` を変えたら、同じ変更の要否を確かめる。
-- `.claude-plugin/marketplace.json`(配布するプラグインの一覧): プラグインを追加・削除するときだけ変える。変えたら対応する `plugins/<plugin>/.claude-plugin/plugin.json` があることを確かめる。
-- `plugins/*/hooks/hooks.json`: 全セッションの挙動が変わる。変えたら新しいセッションで発火することを確かめる。
-- `pnpm-workspace.yaml`: スクリプトを持つプラグインを追加・削除するときだけ変える。変えたら `pnpm install` を実行し、`pnpm run build` を通す。
-- `tsconfig.json`・`biome.json`・`vitest.config.ts`: 全プラグインに影響する。変えたら全プラグインで検査が通ることを確かめる。
-- `CLAUDE.md`: 全セッションで読まれる。ARCHITECTURE と内容が重ならないことを確かめる。
-- `plugins/metatron/references/architecture-format.md`・`document-boundary.md`・`config-schema.md`・`writing-discipline.md`・`instruction-placement.md`・`check-format.md`(書式と規則の契約): `plugins/metatron/docs/format-change-checklist.md` の該当セクションの項目をすべて追随させる。`config-schema.md` を変えたら metatron と codiel の独立実装を追随させ、2 者比較テストを通す。
-- `plugins/codiel/references/intent-format.md`(intent 文書の書式契約): `plugins/codiel/docs/format-change-checklist.md` の項目をすべて追随させる。
+変更したパスと、それに追随させたファイルは同じコミットに入れる。
+
+### ソースとビルド
+
+- `plugins/*/src/`・`plugins/codiel/raguel-mcp/src/` を変えたら、`pnpm run build` を実行する。
+- 複数のプラグインが独立に実装する同じ規則を変えたら、その規則を持つ全プラグインの実装を追随させる。
+- `pnpm-workspace.yaml` は、スクリプトを持つプラグインを追加・削除するときだけ変える。
+- `pnpm-workspace.yaml` を変えたら、`pnpm install` を実行して `pnpm run build` を通す。
+- `tsconfig.json`・`biome.json`・`vitest.config.ts` を変えたら、全プラグインで検査を通す。
+
+### バージョン
+
+- プラグインを改修したら、`.claude-plugin/plugin.json` のパッチを上げる。
+- メジャーとマイナーは、ユーザーの指示があったときだけ上げる。
+- dev から main にまだ出ていない同じプラグインのバージョンアップがあれば、据え置く。
+- `package.json` と `.grok-plugin/plugin.json` の `version` を、`.claude-plugin/plugin.json` に揃える。
+- 開発中のバージョンには末尾に `-dev` を付け、付けないものをリリース済みとする。
+
+### 設定と hook
+
+- `hooks/hooks.json` を変えたら、新しいセッションで発火することを確かめる。
+- `hooks/hooks.json` を変えたら、Grok Build 向けの `hooks/grok-hooks.json` にも同じ変更が要るか確かめる。
+- `.claude-plugin/marketplace.json` は、プラグインを追加・削除するときだけ変える。
+- `marketplace.json` を変えたら、対応する `plugins/<plugin>/.claude-plugin/plugin.json` があることを確かめる。
+- `CLAUDE.md` を変えたら、ARCHITECTURE と内容が重ならないことを確かめる。
+
+### 書式の契約
+
+- `plugins/metatron/references/` の `architecture-format.md`・`document-boundary.md`・`config-schema.md`・`writing-discipline.md`・`instruction-placement.md`・`check-format.md` を変えたら、`plugins/metatron/docs/format-change-checklist.md` の該当項目をすべて追随させる。
+- `config-schema.md` を変えたら、metatron と codiel の独立実装を追随させ、2 者比較テストを通す。
+- `plugins/codiel/references/intent-format.md` を変えたら、`plugins/codiel/docs/format-change-checklist.md` の項目をすべて追随させる。
