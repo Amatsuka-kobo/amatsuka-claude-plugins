@@ -1271,18 +1271,16 @@ test("行数の上限を超える小見出しは truncated になり、before / 
   expect(subs[0].before).toContain("- x1599")
 })
 
-test("小見出しの並べ替えは、位置が変わった要素を moved と changed にする", () => {
+test("小見出しの並べ替えは、移した要素を moved と changed にする", () => {
   const subs = stageSubsections(
     "### A\na\n\n### B\nb\n\n### C\nc\n",
     "### B\nb\n\n### A\na\n\n### C\nc\n"
   )
-  expect(
-    subs.map((s) => [s.heading, s.changed, (s as { moved?: boolean }).moved])
-  ).toEqual([
-    ["B", true, true],
-    ["A", true, true],
-    ["C", false, false]
-  ])
+  const moved = subs.filter((s) => (s as { moved?: boolean }).moved)
+  expect(moved).toHaveLength(1)
+  expect(moved[0].changed).toBe(true)
+  expect(["A", "B"]).toContain(moved[0].heading)
+  expect(subs.find((s) => s.heading === "C")?.changed).toBe(false)
 })
 
 test("最後でない小見出しの空行だけの差も changed にする", () => {
@@ -1316,6 +1314,33 @@ test("空の本文のセクションを追加すると、見出しだけの単�
     before: null,
     changed: true
   })
+})
+
+test("1 つの小見出しを末尾へ移すと、移した要素だけが moved になる", () => {
+  const subs = stageSubsections(
+    "### A\na\n\n### B\nb\n\n### C\nc\n\n### D\nd\n",
+    "### B\nb\n\n### C\nc\n\n### D\nd\n\n### A\na\n"
+  )
+  expect(
+    subs.filter((s) => (s as { moved?: boolean }).moved).map((s) => s.heading)
+  ).toEqual(["A"])
+})
+
+test("小見出しの行の空白だけの差も changed にする", () => {
+  const subs = stageSubsections(
+    "### A\na\n\n### B\nb\n",
+    "### A   \na\n\n### B\nb\n"
+  )
+  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
+    ["A", true],
+    ["B", false]
+  ])
+})
+
+test("どの要素にも出ない空白の差は、セクション全体の単位を 1 つ返す", () => {
+  const subs = stageSubsections("\n\n\n### A\na\n", "\n### A\na\n")
+  expect(subs).toHaveLength(1)
+  expect(subs[0]).toMatchObject({ heading: null, changed: true })
 })
 
 test("冒頭の散文が無いとき、先頭の小見出しの削除は先頭に入る", () => {

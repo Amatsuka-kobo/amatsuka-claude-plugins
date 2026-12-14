@@ -167,6 +167,8 @@ const SUBHEADING_RE = /^ {0,3}### (.*)$/
 export interface Subsection {
   /** `### ` を除いた見出し名。最初の小見出しより前の本文は null。 */
   heading: string | null
+  /** 見出し行の原文(改行を除く)。最初の小見出しより前の本文は null。 */
+  line: string | null
   /** 見出し行を含まない本文。 */
   body: string
 }
@@ -179,9 +181,11 @@ export function splitSubsections(body: string): Subsection[] {
   const scan = scanFences(body)
   const out: Subsection[] = []
   let heading: string | null = null
+  let headingLine: string | null = null
   let buf = ""
   const flush = (): void => {
-    if (heading !== null || buf.trim() !== "") out.push({ heading, body: buf })
+    if (heading !== null || buf.trim() !== "")
+      out.push({ heading, line: headingLine, body: buf })
   }
   scan.lines.forEach((line, i) => {
     const m = scan.insideFence[i] ? null : SUBHEADING_RE.exec(line.text)
@@ -191,6 +195,7 @@ export function splitSubsections(body: string): Subsection[] {
     }
     flush()
     heading = m[1].trim()
+    headingLine = line.text
     buf = ""
   })
   flush()

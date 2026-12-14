@@ -1407,7 +1407,7 @@ test("A39: 末尾の空白だけの行も除き、混在する文書では末尾
 describe("splitSubsections", () => {
   test("小見出しが無い本文は heading: null の 1 要素になる", () => {
     expect(splitSubsections("a\nb\n")).toEqual([
-      { heading: null, body: "a\nb\n" }
+      { heading: null, line: null, body: "a\nb\n" }
     ])
   })
 
@@ -1418,9 +1418,9 @@ describe("splitSubsections", () => {
 
   test("冒頭の散文は heading: null の要素になり、小見出しの本文は見出し行を含まない", () => {
     expect(splitSubsections("前置き\n\n### A\na1\n### B\nb1\n")).toEqual([
-      { heading: null, body: "前置き\n\n" },
-      { heading: "A", body: "a1\n" },
-      { heading: "B", body: "b1\n" }
+      { heading: null, line: null, body: "前置き\n\n" },
+      { heading: "A", line: "### A", body: "a1\n" },
+      { heading: "B", line: "### B", body: "b1\n" }
     ])
   })
 
@@ -1432,15 +1432,15 @@ describe("splitSubsections", () => {
 
   test("#### 以下は区切らず直前の ### の本文に含める", () => {
     expect(splitSubsections("### A\n#### A1\nx\n### B\n")).toEqual([
-      { heading: "A", body: "#### A1\nx\n" },
-      { heading: "B", body: "" }
+      { heading: "A", line: "### A", body: "#### A1\nx\n" },
+      { heading: "B", line: "### B", body: "" }
     ])
   })
 
   test("フェンス内の ### は区切らない", () => {
     const body = "### A\n```md\n### not\n```\nz\n"
     expect(splitSubsections(body)).toEqual([
-      { heading: "A", body: "```md\n### not\n```\nz\n" }
+      { heading: "A", line: "### A", body: "```md\n### not\n```\nz\n" }
     ])
   })
 

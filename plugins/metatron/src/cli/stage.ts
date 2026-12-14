@@ -52,9 +52,12 @@ interface SectionDiff {
 }
 
 // 同名の中での出現順(n 番目)を足した突き合わせ用のキー。
-function keyed(
-  body: string | null
-): { key: string; body: string; heading: string | null }[] {
+function keyed(body: string | null): {
+  key: string
+  body: string
+  line: string | null
+  heading: string | null
+}[] {
   const seen = new Map<string, number>()
   return splitSubsections(body ?? "").map((sub) => {
     const name = sub.heading ?? ""
@@ -64,9 +67,33 @@ function keyed(
     return {
       key: `${sub.heading === null ? "n" : "h"}${n}:${name}`,
       body: sub.body,
+      line: sub.line,
       heading: sub.heading
     }
   })
+}
+
+function lcs(a: string[], b: string[]): Set<string> {
+  const w = b.length + 1
+  const t = new Int32Array((a.length + 1) * w)
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      t[i * w + j] =
+        a[i] === b[j]
+          ? t[(i + 1) * w + j + 1] + 1
+          : Math.max(t[(i + 1) * w + j], t[i * w + j + 1])
+  const out = new Set<string>()
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      out.add(a[i])
+      i++
+      j++
+    } else if (t[(i + 1) * w + j] >= t[i * w + j + 1]) i++
+    else j++
+  }
+  return out
 }
 
 function subsectionDiffs(
@@ -89,21 +116,21 @@ function subsectionDiffs(
   // 並べ替えは本文が同じでも書き込まれる変更なので、共通の要素の中での位置が変わったものを示す。
   const common = (list: { key: string }[]) =>
     list.map((s) => s.key).filter((k) => beforeBy.has(k) && afterBy.has(k))
-  const beforeCommon = common(before)
-  const afterCommon = common(after)
-  const last = order.length - 1
-  const result = order.map((key, i) => {
+  // 最長共通部分列に入らない要素だけを、移した要素とみなす。
+  const stay = lcs(common(before), common(after))
+  // 末尾の要素の末尾の空行は stage が文書の末尾をそろえるときに変わるので、差として示さない。
+  const lastKeys = new Set([before.at(-1)?.key, after.at(-1)?.key])
+  const result = order.map((key) => {
     const b = beforeBy.get(key)
     const a = afterBy.get(key)
     const heading = (a ?? b)?.heading ?? null
-    const moved =
-      b !== undefined &&
-      a !== undefined &&
-      beforeCommon.indexOf(key) !== afterCommon.indexOf(key)
-    // 最後の要素の末尾の空行は stage が文書の末尾をそろえるときに変わるので、差として示さない。
-    const body = (s: { body: string } | undefined) =>
-      s === undefined ? null : i === last ? s.body.trimEnd() : s.body
-    const changed = moved || body(b) !== body(a)
+    const moved = b !== undefined && a !== undefined && !stay.has(key)
+    const text = (s: { body: string; line: string | null } | undefined) => {
+      if (s === undefined) return null
+      const body = lastKeys.has(key) ? s.body.replace(/\n+$/, "") : s.body
+      return `${s.line ?? ""}\n${body}`
+    }
+    const changed = moved || text(b) !== text(a)
     const label = heading ?? "(冒頭)"
     const diff = changed
       ? unifiedDiff(b?.body ?? "", a?.body ?? "", {
@@ -121,10 +148,13 @@ function subsectionDiffs(
       truncated: diff?.truncated ?? false
     }
   })
-  // 空の本文のセクションの追加・削除は要素が出ないので、見出しだけの単位を 1 つ返す。
+  // 空の本文のセクションの追加・削除と、冒頭の空行のようにどの要素にも出ない差は、
+  // セクション全体を 1 つの単位として返す。
+  const strip = (s: string | null) =>
+    s === null ? null : s.replace(/\n+$/, "")
   if (
     !result.some((s) => s.changed) &&
-    (beforeBody === null) !== (afterBody === null)
+    strip(beforeBody) !== strip(afterBody)
   ) {
     const diff = unifiedDiff(beforeBody ?? "", afterBody ?? "", {
       fromLabel: `${section} (現行)`,
