@@ -13,6 +13,7 @@ metatron が定める書式と規則を変更したときに、同じコミッ�
 - [ ] `plugins/metatron/src/lib/architecture.ts` の全文の読み直し(`rejectBrokenResult`)と、`references/cli-usage.md` の `stage-architecture` のエラーコード
 - [ ] `## 技術スタック` と `## コマンド定義` の規定を変えたら、`src/lib/scan.ts` の `SOURCE_FILE_RES`(`diff-architecture` の `sources`)、`src/lib/__test__/scan.test.ts` の sources のテスト、`skills/updating-architecture/SKILL.md` の手順 2 の sources の読み方、`skills/capturing-architecture/SKILL.md` の起草の材料、`docs/ARCHITECTURE.example.md` を揃える
 - [ ] 書式や執筆規律を変えたら、利用者の既存の文書を追随させる。見出しの変更は `/metatron:update` の旧構成の移行で、書き方の変更は `/metatron:audit` で追随させる。見出しを廃止したら `LEGACY_HEADINGS` と `LEGACY_SECTIONS` に旧見出しを足し、`skills/updating-architecture/SKILL.md` の旧構成の移行と README の `/metatron:update` と `/metatron:audit` の説明が変更後の規定と食い違わないかを確かめる
+- [ ] 小見出しの規定(`### 小見出し`)を変えたら、`docs/ARCHITECTURE.example.md` の `## 変更時の追随` の記入例と、`skills/capturing-architecture/SKILL.md` の手順 3、`skills/updating-architecture/SKILL.md` の手順 5 と監査、`references/condensing-drafts.md` の当て直しを揃える。`###` は見出し許可リストの対象外で、`ARCHITECTURE_HEADINGS` と `ARCHITECTURE_SECTIONS` は変えない。注入の要約は `src/lib/render-architecture.ts` の `summarizeSection` が作る。`##` の直下からフェンス・表・見出し・`<!--` で始まる行を除き、最初の行(箇条書きは記号を除く)を使う
 - [ ] ARCHITECTURE と CLAUDE.md の境界(`references/document-boundary.md`)を変えたら、`skills/capturing-architecture/SKILL.md` と `skills/updating-architecture/SKILL.md` の参照と起草の規律を揃える
 - [ ] 行数の目安(`src/lib/architecture.ts` の `ARCHITECTURE_LINE_LIMIT`)を変えたら、`references/cli-usage.md` の `get architecture`・`stage-architecture`、README の行数の説明、CLI のテスト S16 を揃える
 
@@ -49,5 +50,5 @@ prompt-smith の `plugins/prompt-smith/skills/prompt-smith/SKILL.md` を改訂�
 
 - [ ] 削る基準・残す基準・書き方の基準・引くための記述の例外を、prompt-smith の現行規律に追随させる
 - [ ] ARCHITECTURE 向けの特化(適用の強さ、図の基準、削れる内容)は変えない
-- [ ] `skills/{capturing-architecture,updating-architecture}/SKILL.md` の writing-discipline への参照が、見出し名と揃っているかを確認する
+- [ ] `skills/{capturing-architecture,updating-architecture}/SKILL.md` と `references/condensing-drafts.md` の writing-discipline への参照が、見出し名と揃っているかを確認する
 - [ ] `plugins/metatron/references/writing-discipline.md` の既存の `##` 見出しの行を変えない

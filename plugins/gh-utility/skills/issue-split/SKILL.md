@@ -25,15 +25,11 @@ description: 既存の GitHub Issue をタスク分解し、子 Issue を起票�
 
 ### 2. 操作手段の決定
 
-自分の利用可能ツール一覧を確認し、次の優先順で決める:
-
-1. GitHub 操作系の MCP Tool で **Issue の作成と Sub-issue リンクの両方**ができるなら、それを使う
-2. Issue 作成だけできる MCP Tool の場合、作成は MCP Tool・リンクは `link-sub-issue.mjs`(gh を使用)を併用する。ただし JSON が `ghInstalled: false` または `ghAuthenticated: false` なら、Sub-issues リンクを張れない旨を説明し、gh の導入・認証を案内して **STOP**
-3. MCP Tool がなければ `gh` コマンド。`ghInstalled: false` なら導入手順を、`ghAuthenticated: false` なら `gh auth login` の実行を案内して **STOP**
+共通規律の §操作手段の決定 に従う。
 
 ### 3. 親 Issue の取得
 
-ユーザーか呼び出し元のスキルが指定した番号 / URL から親 Issue を読み取る(`gh issue view <番号>`、または MCP Tool)。あわせて既存の Sub-issues も確認する(`gh api repos/<owner/repo>/issues/<番号>/sub_issues`、または MCP Tool)。
+ユーザーか呼び出し元のスキルが指定した番号 / URL から親 Issue を読み取る(`gh issue view <番号>`)。あわせて既存の Sub-issues も確認する(`gh api repos/<owner/repo>/issues/<番号>/sub_issues`)。
 
 - 親 Issue が存在しない・アクセスできない → 生のエラーを伝えて **STOP**
 - 既に Sub-issues がある → 一覧を提示し、追加分解でよいかユーザーに確認してから続行
@@ -93,8 +89,8 @@ description: 既存の GitHub Issue をタスク分解し、子 Issue を起票�
 
 承認された子 Issue を 1 件ずつ、次の順で処理する:
 
-1. **作成**: MCP Tool、または `gh issue create --title <title> --body-file <一時ファイル> --label <label>`
-2. **リンク**: MCP Tool、または次のコマンド。この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える:
+1. **作成**: `gh issue create --title <title> --body-file <一時ファイル> --label <label>`
+2. **リンク**: 次のコマンド。この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える:
 
    ```bash
    node "<plugin-root>/scripts/link-sub-issue.mjs" <owner/repo> <親番号> <子番号>

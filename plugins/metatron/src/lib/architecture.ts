@@ -161,6 +161,47 @@ const FENCE_CLOSE_RE = /^ {0,3}(`+|~+)[ \t]*$/
 // 契約 §4-2 規則 4。`#` 2 個の直後に半角スペース。`#` 1 個と `###` 以下は見出しにしない。
 const HEADING_RE = /^ {0,3}## (.*)$/
 
+// セクション本文の小見出し。`#### ` 以下は区切らない。
+const SUBHEADING_RE = /^ {0,3}### (.*)$/
+
+export interface Subsection {
+  /** `### ` を除いた見出し名。最初の小見出しより前の本文は null。 */
+  heading: string | null
+  /** 見出し行の原文(改行を除く)。最初の小見出しより前の本文は null。 */
+  line: string | null
+  /** 見出し行を含まない本文。 */
+  body: string
+}
+
+/**
+ * セクションの本文を、フェンスの外にある `### ` の行で区切る。
+ * 最初の小見出しより前の本文は `heading: null` の要素にする(空白行だけなら作らない)。
+ */
+export function splitSubsections(body: string): Subsection[] {
+  const scan = scanFences(body)
+  const out: Subsection[] = []
+  let heading: string | null = null
+  let headingLine: string | null = null
+  let buf = ""
+  const flush = (): void => {
+    if (heading !== null || buf.trim() !== "")
+      out.push({ heading, line: headingLine, body: buf })
+  }
+  scan.lines.forEach((line, i) => {
+    const m = scan.insideFence[i] ? null : SUBHEADING_RE.exec(line.text)
+    if (m === null) {
+      buf += line.raw
+      return
+    }
+    flush()
+    heading = m[1].trim()
+    headingLine = line.text
+    buf = ""
+  })
+  flush()
+  return out
+}
+
 interface FenceState {
   char: string
   count: number
