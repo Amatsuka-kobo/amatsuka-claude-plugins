@@ -6,7 +6,6 @@
 
 export type GatedPhase =
   | "intent"
-  | "carry-over"
   | "workflow"
   | "design"
   | "test-spec"
@@ -35,16 +34,15 @@ export interface PhaseEntry {
 
 export const GATED_PHASES: readonly PhaseEntry[] = [
   { phase: "intent", stage: 0, kind: "decision", tool: "evaluate_decision" },
-  { phase: "carry-over", stage: 1, kind: "code", tool: "evaluate_code" },
-  { phase: "workflow", stage: 3, kind: "code", tool: "evaluate_code" },
-  { phase: "design", stage: 4, kind: "design", tool: "evaluate_design" },
-  { phase: "test-spec", stage: 5, kind: "plan", tool: "evaluate_plan" },
-  { phase: "dev-plan", stage: 5, kind: "plan", tool: "evaluate_plan" },
-  { phase: "test-code", stage: 6, kind: "code", tool: "evaluate_code" },
-  { phase: "implement", stage: 7, kind: "code", tool: "evaluate_code" },
-  { phase: "test-loop", stage: 8, kind: "code", tool: "evaluate_code" },
-  { phase: "intent-sync", stage: 9, kind: "design", tool: "evaluate_design" },
-  { phase: "fix-loop", stage: 12, kind: "code", tool: "evaluate_code" }
+  { phase: "workflow", stage: 2, kind: "code", tool: "evaluate_code" },
+  { phase: "design", stage: 3, kind: "design", tool: "evaluate_design" },
+  { phase: "test-spec", stage: 4, kind: "plan", tool: "evaluate_plan" },
+  { phase: "dev-plan", stage: 4, kind: "plan", tool: "evaluate_plan" },
+  { phase: "test-code", stage: 5, kind: "code", tool: "evaluate_code" },
+  { phase: "implement", stage: 6, kind: "code", tool: "evaluate_code" },
+  { phase: "test-loop", stage: 7, kind: "code", tool: "evaluate_code" },
+  { phase: "intent-sync", stage: 8, kind: "design", tool: "evaluate_design" },
+  { phase: "fix-loop", stage: 11, kind: "code", tool: "evaluate_code" }
 ]
 
 /** 表にあるフェーズの表引き。表に無ければ undefined。 */

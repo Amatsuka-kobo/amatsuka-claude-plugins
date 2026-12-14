@@ -5,9 +5,9 @@ description: Codiel の implement フェーズ、および test-loop・fix-loop 
 
 # 実装手順書 実行規約
 
-implement フェーズのステップ実装(通常モード)と、test-loop・fix-loop・carry-over の修正(修正モード)を担う。テストと `<testsDir>/**`(`spec.md`・`cases.md`)は書き換えず、プロダクトコードの変更でテストを通す。
+implement フェーズのステップ実装(通常モード)と、test-loop・fix-loop の修正(修正モード)を担う。テストと `<testsDir>/**`(`spec.md`・`cases.md`)は書き換えず、プロダクトコードの変更でテストを通す。
 
-- 修正モードではこのスキルの `references/fix-mode.md` を読んで従う(carry-over では `dev-plan.md` がまだ無いため読まない)。
+- 修正モードではこのスキルの `references/fix-mode.md` を読んで従う。
 - `parallel` グループのステップ(worktree で作業する)では `references/worktree.md` を読んで従う。
 - 通すテストに E2E があるとき、または E2E の実行環境や環境の失敗を扱うときは `references/e2e.md` を読んで従う。
 - 契約で観点ファイルのパスが渡されたときは、それを読んで従う。
@@ -33,14 +33,13 @@ implement フェーズのステップ実装(通常モード)と、test-loop・fi
 
 ## コミット
 
-ステップや修正が完了条件を満たすたびにコミットし、複数ステップをまとめない。`<slug> try-<n>` は現在の run の値をそのまま使う。
+ステップや修正が完了条件を満たすたびにコミットし、複数ステップをまとめない。`<slug>` は現在の run の値をそのまま使う。
 
 ```
-codiel(implement): <ステップ名> (<slug> try-<n>)           # 通常モード
-codiel(implement): <ステップ名> の整理 (<slug> try-<n>)    # 通常モードの手順4-5の整理
-codiel(test-loop): <修正内容> (<slug> try-<n>)              # test-loop の修正モード
-codiel(fix-loop): <修正内容> (<slug> try-<n>)               # fix-loop の修正モード
-codiel(carry-over): <修正内容> (<slug> try-<n>)             # carry-over の修正モード
+codiel(implement): <ステップ名> (<slug>)           # 通常モード
+codiel(implement): <ステップ名> の整理 (<slug>)    # 通常モードの手順4-5の整理
+codiel(test-loop): <修正内容> (<slug>)              # test-loop の修正モード
+codiel(fix-loop): <修正内容> (<slug>)               # fix-loop の修正モード
 ```
 
 ## 完了報告

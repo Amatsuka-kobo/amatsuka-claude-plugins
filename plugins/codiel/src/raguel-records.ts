@@ -16,7 +16,6 @@ const VERDICT_FILE = "verdict.json"
 
 // 検査 8 の対象(code 系フェーズ)と検査 9 の対象(文書のフェーズ)
 export const CODE_PHASES = new Set([
-  "carry-over",
   "workflow",
   "test-code",
   "implement",
@@ -422,6 +421,96 @@ export function gitCurrentBranch(dir: string): string | null {
   }
 }
 
+// コミットしていない変更のパス(追跡するファイルの変更と、無視されていない未追跡のファイル)。
+// 名前の変更とコピーは、移動先と移動元の両方を返す。git が失敗したら null
+export function gitDirtyPaths(dir: string): string[] | null {
+  try {
+    const out = execFileSync(
+      "git",
+      ["-C", dir, "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    )
+    const paths: string[] = []
+    const parts = out.split("\0")
+    for (let i = 0; i < parts.length; i++) {
+      const entry = parts[i]
+      if (entry.length < 4) continue
+      paths.push(entry.slice(3))
+      // 名前の変更とコピーは、次の要素に移動元を持つ
+      if (/^[RC]/.test(entry) && i + 1 < parts.length) paths.push(parts[++i])
+    }
+    return paths
+  } catch {
+    return null
+  }
+}
+
+// コミットしていない変更(追跡するファイルの変更と、無視されていない未追跡のファイル)の指紋。
+// 変更ごとの状態・パス・中身(作業ツリーのファイルと、index に載せた内容)をハッシュにする。
+// skip は、git のルートからの相対パスと、dir からの相対パス(dir の外なら null)を受け、真なら数えない。
+// git が失敗したら null
+export function gitTreeFingerprint(
+  dir: string,
+  skip: (relTop: string, relDir: string | null) => boolean
+): string | null {
+  try {
+    const git = (args: string[]): string =>
+      execFileSync("git", ["-C", dir, ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"]
+      })
+    // porcelain のパスは git のルートからの相対である。.codiel が git のルートより下にある構成でも読める
+    const top = git(["rev-parse", "--show-toplevel"]).trim()
+    // 名前の変更は --no-renames で削除と追加に分ける。移動先が数えない置き場でも、
+    // 移動元の削除を数えるためである
+    const out = git([
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=all",
+      "--no-renames"
+    ])
+    const hash = createHash("sha256")
+    for (const entry of out.split("\0")) {
+      if (entry.length < 4) continue
+      const rel = entry.slice(3)
+      const abs = path.join(top, rel)
+      const fromDir = path.relative(
+        realpathOrResolve(dir),
+        path.join(realpathOrResolve(top), rel)
+      )
+      const relDir =
+        fromDir === ".." || fromDir.startsWith(`..${path.sep}`)
+          ? null
+          : fromDir.split(path.sep).join("/")
+      if (skip(rel, relDir)) continue
+      const xy = entry.slice(0, 2)
+      hash.update(`${xy} ${rel}\0`)
+      try {
+        const stat = fs.lstatSync(abs)
+        hash.update(
+          stat.isSymbolicLink()
+            ? `link:${fs.readlinkSync(abs)}`
+            : stat.isFile()
+              ? createHash("sha256").update(fs.readFileSync(abs)).digest("hex")
+              : "other"
+        )
+      } catch {
+        hash.update("absent")
+      }
+      // index に載せた内容。MM の状態で index だけを差し替えても指紋が変わるようにする
+      if (xy[0] !== " " && xy[0] !== "?")
+        hash.update(
+          `\0index:${execFileSync("git", ["-C", top, "ls-files", "-s", "-z", "--", rel], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })}`
+        )
+      hash.update("\0")
+    }
+    return hash.digest("hex")
+  } catch {
+    return null
+  }
+}
+
 // base..HEAD で変わったファイルの repoRoot 相対のパス。名前の変更は --no-renames で削除と追加に
 // 分け、移動元と移動先の両方を返す。git が失敗したら null
 export function changedPathsSince(dir: string, base: string): string[] | null {
@@ -468,6 +557,8 @@ export interface GateInput {
   evaluationId: string
   verdict: string
   humanApproved: boolean
+  // pass-gate --jev-approved。ASK を Jev の裁定(ruling jev-as-is)で通す(1.3 設計書 4.4)
+  jevApproved?: boolean
   // state の phases.<phase>.startHead
   startHead?: string
   // 検査 9 で期待するファイルの置き場(repoRoot 相対)。runDocsDir は `<runsDir>/<slug>`、
@@ -523,7 +614,7 @@ export function checkEvaluationRow(
 }
 
 // pass-gate の検査 1〜5・7〜9(設計書 §6.13.3)。すべて通れば null、外れたら理由の文を返す。
-// 検査 6(--human-approved が無ければ PROCEED)と検査 10(raguelContract)は呼び出し側が先に行う。
+// 検査 6(--human-approved も --jev-approved も無ければ PROCEED)と検査 10(raguelContract)は呼び出し側が先に行う。
 export function checkGate(input: GateInput): string | null {
   const index = readEvaluationIndex(input.store)
   const row = findEvaluation(index, input.evaluationId)
@@ -542,6 +633,13 @@ export function checkGate(input: GateInput): string | null {
     if (v[key] !== row[key])
       return `verdict.json の ${key}(${String(v[key])})が評価の索引(${row[key]})と合いません: ${row.casePath}`
   // 検査 7
+  if (input.jevApproved) {
+    const outcome = readOutcomes(input.store).get(input.evaluationId)
+    if (!outcome)
+      return `--jev-approved には Raguel の裁定の記録が要ります(evaluationId ${input.evaluationId} の行がありません)。record_outcome で Jev の裁定(ruling jev-as-is)を記録してください`
+    if (outcome.ruling !== "jev-as-is")
+      return `ASK を --jev-approved で通すには裁定の ruling が jev-as-is であることが要ります(記録: ${outcome.ruling})`
+  }
   if (input.humanApproved) {
     const outcome = readOutcomes(input.store).get(input.evaluationId)
     if (!outcome)
@@ -581,12 +679,6 @@ export function checkGate(input: GateInput): string | null {
   return null
 }
 
-// carry-over で STOP の後の再提出で通したことを state の note に残す文。
-// pass-gate が書く。人が読む記録で、判定には使わない
-export function resubmitNote(stopEvaluationIds: readonly string[]): string {
-  return `STOP(evaluationId: ${stopEvaluationIds.join(", ")})の後の再提出で通した`
-}
-
 // run のフェーズの STOP の評価を、索引の順に返す
 export function phaseStops(
   index: readonly EvaluationIndexEntry[],
@@ -613,44 +705,51 @@ function isOpenStop(
 
 // run のフェーズの、人の裁定の無い STOP を索引の順に返す。pass-gate が state の verdict ではなく
 // この結果で STOP の有無を決める(mark-ask の前に中断した STOP も数えるため)
+// approved は、人がやり直しを承認した STOP の evaluationId で、数えない(1.3 設計書 2.4)
 export function openPhaseStops(
   store: RaguelStore,
   runId: string,
-  phase: string
+  phase: string,
+  approved: readonly string[] = []
 ): EvaluationIndexEntry[] {
   const outcomes = readOutcomes(store)
-  return phaseStops(readEvaluationIndex(store), runId, phase).filter((e) =>
-    isOpenStop(e, outcomes)
+  return phaseStops(readEvaluationIndex(store), runId, phase).filter(
+    (e) => isOpenStop(e, outcomes) && !approved.includes(e.evaluationId)
   )
 }
 
-// run の STOP のうち、人の裁定の無いものの evaluationId を返す。init は新しい try を作る前に、
-// これらへ人の承認を求める。carryOverPassedId は前の try の carry-over が passed のときの
-// evaluationId で、索引でそれより前にある carry-over の STOP は、再提出で通したものとして数えない。
-// その評価が同じ run の carry-over の PROCEED の行でなければ、どの STOP も外さない
+// run の STOP のうち、人の裁定の無いものの evaluationId を索引の順に返す。
+// approved は、人がやり直しを承認した STOP の evaluationId で、数えない
 export function unresolvedStops(
   store: RaguelStore,
   runId: string,
-  carryOverPassedId: string | null = null
+  approved: readonly string[] = []
 ): string[] {
   const outcomes = readOutcomes(store)
-  const index = readEvaluationIndex(store)
-  const passedAt =
-    carryOverPassedId === null
-      ? -1
-      : index.findLastIndex(
-          (e) =>
-            e.evaluationId === carryOverPassedId &&
-            e.runId === runId &&
-            e.phase === "carry-over" &&
-            e.verdict === "PROCEED"
-        )
-  return index
+  return readEvaluationIndex(store)
     .filter(
-      (e, i) =>
+      (e) =>
         e.runId === runId &&
         isOpenStop(e, outcomes) &&
-        !(e.phase === "carry-over" && i < passedAt)
+        !approved.includes(e.evaluationId)
     )
     .map((e) => e.evaluationId)
+}
+
+// run の ASK のうち、人の裁定(outcomes の ruling)の無いものを索引の順に返す。
+// judgeStatus を問わない(Jev の判定が働かなかった ASK も人の答えを待つ)。
+// approved は、人がやり直しを承認した評価の evaluationId で、数えない
+export function unresolvedAsks(
+  store: RaguelStore,
+  runId: string,
+  approved: readonly string[] = []
+): EvaluationIndexEntry[] {
+  const outcomes = readOutcomes(store)
+  return readEvaluationIndex(store).filter(
+    (e) =>
+      e.runId === runId &&
+      e.verdict === "ASK" &&
+      !outcomes.get(e.evaluationId)?.ruling &&
+      !approved.includes(e.evaluationId)
+  )
 }

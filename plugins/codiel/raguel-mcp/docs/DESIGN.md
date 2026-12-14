@@ -73,7 +73,7 @@ codiel-state pass-gate ── 索引・verdict.json・裁定の記録・HEAD を
 
 ## 4. MCP ツール
 
-ツールは 8 本である。
+ツールは 9 本である。
 
 | ツール | 入力(主要フィールド) | 用途 |
 | --- | --- | --- |
@@ -82,6 +82,7 @@ codiel-state pass-gate ── 索引・verdict.json・裁定の記録・HEAD を
 | `evaluate_design` | `runId`, `phase`, `objective`, `paths`(1〜50 件) | 設計文書のファイルの検査 |
 | `evaluate_code` | `runId`, `phase`, `objective`, `baseRef`, `paths?`, `testResults?` | HEAD までの git 差分の検査 |
 | `record_outcome` | `evaluationId`, `outcome`, `ruling?`, `notes?` | 判定の結末と人の裁定の記録 |
+| `ask_jev` | `runId`, `kind`, `evaluationId?`, `facts?`, `candidates?`, `plans?` | 確認を Jev に裁定させる(1.3 の設計書 4.3)。`kind: stop-fix` は STOP の直し方の案(`plans`、1〜2 件)と固定の 2 つ(誤検知として続ける・止める)から Jev の推奨を 1 つ選ばせる(4.5)。案の戻り先は止めたフェーズより後にできず、サブでは作り直せる design・implement の 1 件に限る。同じ STOP で案を変えて問い直すことはできず、`fix-<k>` は最初に記録した案を指す(結果の `plans`)。STOP は評価の Jev の判定が走らないので、評価対象の本文は送らない。`casefile/tampered` の STOP は受けない。問いと選択肢の並びはコードが組み立て、Jev の選択肢と自信度か、人に回す理由(`no-key`・`jev-error`・`low-confidence`・`human-rule`・`degraded`・`over-limit`・`truncated`)を返す。結果は `confirmations.jsonl` に追記する。自信度が `autoAsk.minConfidence`(既定 0.8、0.5 より大きい値に限る)を下回れば人に回す。既知の限界: 問いに混ざった指示への対策は指示文の固定の一文だけで隔離は無く、自信度は Jev の自己申告で、`facts` の出典は検証しない |
 | `list_rules` | `kind?` | 有効なルール・設定できるパラメータ・プロバイダーの解決結果・設定の出所 |
 | `list_precedents` | `outcome?`, `phase?`, `includeRetired?` | 判例の一覧(保守用) |
 | `retire_precedent` | `id`, `reason` | 判例の退役(保守用) |
@@ -93,7 +94,7 @@ codiel-state pass-gate ── 索引・verdict.json・裁定の記録・HEAD を
 
 ### 4.1 共通の入力とフェーズ
 
-`phase` は必須で、codiel のゲート付き 10 フェーズ(intent・carry-over・design・test-spec・dev-plan・test-code・implement・test-loop・intent-sync・fix-loop)のどれかである。フェーズの表は `src/codiel/phases.ts` にあり、表の kind とツールが合わなければ入力の誤りになる。`repoPath`(任意)は、プロジェクトルートと git の共通ディレクトリが同じ作業ツリーだけを受ける。省略時はプロジェクトルートである。
+`phase` は必須で、codiel のゲート付き 10 フェーズ(intent・workflow・design・test-spec・dev-plan・test-code・implement・test-loop・intent-sync・fix-loop)のどれかである。フェーズの表は `src/codiel/phases.ts` にあり、表の kind とツールが合わなければ入力の誤りになる。`repoPath`(任意)は、プロジェクトルートと git の共通ディレクトリが同じ作業ツリーだけを受ける。省略時はプロジェクトルートである。
 
 ### 4.2 evaluate_code の差分の作り方と空の差分
 
@@ -114,6 +115,8 @@ plan・design の `paths` は repoPath 相対で、実体パスが repoPath の�
 | `as-is` | approved | verdict が ASK | judgeStatus が ok のときだけ作る |
 | `false-positive` | approved | verdict が ASK か STOP で、`casefile/tampered` の所見を持たない | 作る。`notes` が必須。所見の指紋を抑止に書き写す |
 | `revise` | rejected | verdict が ASK か STOP | judgeStatus が ok のときだけ作る |
+| `jev-as-is` | approved | verdict が ASK で、まだ裁定が記録されておらず、judgeStatus が degraded でなく、人が裁定するルール(`common/resubmission-loop`・`code/test-deletion`・`code/unsafe-exec`・`common/injection-marker`)の ask 以上の所見を持たない。`ask_jev` がその評価に残した、Jev の呼び出しの失敗を除く最初の記録で、Jev が `as-is` を選んでいる | 作らない |
+| `jev-revise` | rejected | `jev-as-is` と同じ。ただし最初の記録で Jev が `revise` を選んでいる | 作らない |
 | なし | approved / rejected / incident | すべて | judgeStatus が ok のときだけ作る |
 
 裁定はすべて `outcomes.jsonl` に書き、判例を作らない組み合わせも記録を残す。`casefile/tampered` の STOP は覆せない。改竄は成果物の懸念ではなく記録の信頼の問題だからである。`incident`(PROCEED したのに実害が出た)は見逃しの記録で、最も価値の高い判例になる。
@@ -290,7 +293,7 @@ head = 既知の証拠ファイルを名前順に H(prev + name + ":" + sha256) 
 
 - verdict と judgeStatus をチェーンの入力に含めるので、verdict.json だけを書き換えると `chainHead` が合わなくなる。`prevChainHead` で前の attempt の差し替えや削除も検出する。
 - 照合するのは既知の証拠ファイル名だけで、エディタの一時ファイルなどは無視する。
-- チェーンは秘密の鍵を持たないので、計算手順を知る者はすべてを書き直せる。書き直しを防ぐのは codiel の guard で、run が active か awaiting_human の間、`.codiel/config.json`・`RAGUEL_CONFIG` のファイル・`casesDir` の配下への書き込みを拒む。チェーンが検出するのは部分的な書き換えである。
+- チェーンは秘密の鍵を持たないので、計算手順を知る者はすべてを書き直せる。書き直しを防ぐのは codiel の guard で、run が active か awaiting_human の間は `.codiel/config.json`・`RAGUEL_CONFIG` のファイルへの書き込みを、終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間は `casesDir` の配下への書き込みを拒む。チェーンが検出するのは部分的な書き換えである。
 - 検証の不一致は `casefile/tampered`(stop)になり、人の裁定でも覆せない。
 
 ## 12. 判例は人の裁定と incident だけから作る
@@ -397,23 +400,27 @@ src/
 | フェーズ | ステージ番号 | kind | ツール |
 | --- | --- | --- | --- |
 | intent | 0 | decision | evaluate_decision |
-| design | 2 | design | evaluate_design |
-| test-spec | 3 | plan | evaluate_plan |
-| dev-plan | 3 | plan | evaluate_plan |
-| test-code | 4 | code | evaluate_code |
-| implement | 5 | code | evaluate_code |
-| test-loop | 6 | code | evaluate_code |
-| intent-sync | 7 | design | evaluate_design |
-| fix-loop | 10 | code | evaluate_code |
+| workflow | 2 | code | evaluate_code |
+| design | 3 | design | evaluate_design |
+| test-spec | 4 | plan | evaluate_plan |
+| dev-plan | 4 | plan | evaluate_plan |
+| test-code | 5 | code | evaluate_code |
+| implement | 6 | code | evaluate_code |
+| test-loop | 7 | code | evaluate_code |
+| intent-sync | 8 | design | evaluate_design |
+| fix-loop | 11 | code | evaluate_code |
+
+ステージ番号は codiel の `STAGES` の添字で、ゲートの無いステージ(discuss・pr・review・triage・adjust・finalize)も数える。workflow は、`mode` が `workflow` の run だけが評価する。
 
 あるフェーズの前フェーズは、ステージ番号がそれより小さいゲート付きフェーズすべてである。test-spec と dev-plan は同じステージなので互いに前フェーズにならない。
 
 ### 16.2 記録の形と pass-gate の検査
 
 - Raguel が書く記録は 3 つで、評価の索引(`evaluations.jsonl`)、裁定の記録(`outcomes.jsonl`)、attempt ごとの `verdict.json` である。すべて `schemaVersion: 2` を持つ。
-- codiel の `codiel-state pass-gate` はこれらを自分の実装で読み、evaluationId・runId・フェーズ・verdict の一致、最後の評価であること、`--human-approved` のときの裁定(ASK は `as-is` か `false-positive`、STOP は `false-positive`)、code 系フェーズの `subject.head` と `subject.base`(検査 8。`subject.paths` があれば通さない)、文書のフェーズの sha256(検査 9。フェーズごとに期待するファイルが `subject.files` に含まれることも要る)を照合する。ASK に `--verdict PROCEED` を付けても通らない。
+- codiel の `codiel-state pass-gate` はこれらを自分の実装で読み、evaluationId・runId・フェーズ・verdict の一致、最後の評価であること、`--human-approved` のときの裁定(ASK は `as-is` か `false-positive`、STOP は `false-positive`)、`--jev-approved` のときの裁定(`--verdict ASK` で `jev-as-is`)、code 系フェーズの `subject.head` と `subject.base`(検査 8。`subject.paths` があれば通さない)、文書のフェーズの sha256(検査 9。フェーズごとに期待するファイルが `subject.files` に含まれることも要る)を照合する。ASK に `--verdict PROCEED` を付けても通らない。
 - pass-gate は通したときの HEAD を `phases.<phase>.passedHead` に記録し、start-phase は直前に通ったゲート付きフェーズの `passedHead` が今の HEAD と等しいことを要る(フェーズの間の連続性)。pass-gate の後にコミットを足すと、次の start-phase が失敗する。
 - 既知の限界として、intent-sync のゲートは、書き換えるべきファイルがすべて評価されたかを照合しない。書き換えるファイルが run ごとに違うので、評価したファイルが変わっていないことだけを見る。
+- Raguel は、codiel の run の state(`.codiel/runs/<slug>/state.json`)のキー `rewoundEvaluations` だけを読む(`src/codiel/runState.ts`)。codiel-state がフェーズを戻したときに、戻すフェーズの evaluationId を足す。`common/resubmission-loop` は、このキーに挙がった評価を比べる相手から外す。戻した後のフェーズは新しい起点からの評価なので、戻す前に承認した評価と似ていても ASK にしないためである。state は codiel-state だけが書き、hook が書き込みを止めるが、hook は誤操作を止める安全網で、意図的な回避は防がない。外れるのは比べる相手だけで、pass-gate の検査は外れない。配線は `src/core/pipeline.ts` の `readPriorAttempts` の呼び出しにある。state が無い・読めない・キーが無いときと、サブの run ID は、空として扱う。
 - 両者は互いの src を import せず、同じ形を独立に実装する。2 者比較のテストだけが両方を読み、置き場の解決・projectId・`testsDir`・E2E のレポートの判定・pass-gate の検査が等しいことを確かめる。
 
 ## 17. 旧設計から変えたこと

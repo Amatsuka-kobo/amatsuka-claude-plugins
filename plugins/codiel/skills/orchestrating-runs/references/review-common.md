@@ -4,11 +4,11 @@ review に入ったときと、fix-loop で再レビューの単位を始める�
 
 ## 観点を選ぶ規則
 
-`<plugin-root>/skills/reviewing-diffs/references/` にある `frontend`・`backend`・`data`・`doc`・`security`・`infra`・`generic` の7観点から選ぶ(`Glob` か `ls` でファイルの存在を確かめる)。
+`<plugin-root>/skills/reviewing-diffs/references/` にある `application`・`doc`・`security`・`generic` の4観点から選ぶ(`Glob` か `ls` でファイルの存在を確かめる)。
 
-- `git diff --name-only <base>...<branch>`(契約の「diff の範囲」と同じ値)の変更パスと内容に当たるものを `frontend`・`backend`・`data`・`infra` から選ぶ。
+- `git diff --name-only <base>...<branch>`(契約の「diff の範囲」と同じ値)の変更パスと内容に、画面・API とサーバーの処理・スキーマとデータ・インフラと CI の定義のどれかがあれば、`application` を選ぶ。
 - `doc` と `security` は毎回選ぶ。
-- `generic` は、`frontend`・`backend`・`data`・`infra` のどれにも当たらず、`doc` の担当(Markdown 文書、`docs/intents/` の intent 文書、agenda・discussion・design・dev-plan)でもない変更パスがあるときだけ選ぶ。
+- `generic` は、`application` に当たらず、`doc` の担当(Markdown 文書、`docs/intents/` の intent 文書、agenda・discussion・design・dev-plan)でもない変更パスがあるときだけ選ぶ。
 - fix-loop の再レビューも同じ規則で選び直し、前回所見が出た観点だけに絞らない。
 - 選んだ観点ごとに読み取りだけの単位を1つ作り、契約の「観点ファイル」に `<plugin-root>/skills/reviewing-diffs/references/<観点>.md` を渡す。
 
@@ -18,17 +18,18 @@ review に入ったときと、fix-loop で再レビューの単位を始める�
 
 1. 現在の HEAD を確認し、最新の `test-run-<n>.md` の `- 実行時の HEAD:` から現在の HEAD までの変更が結果に影響しないパス(`docs/intents/**`、`<runsDir>/<slug>/`、`<testsDir>/**` の `spec.md`・`cases.md`・`reports/**`)だけならその `test-run-<n>.md` を使う。それ以外(`test-run` 不在・HEAD 行不在・テストや製品コードの変更あり)なら、run ブランチ上でプロジェクトの test コマンドだけを1回実行する(E2E は実行しない)。
 2. 型検査コマンド(コンテキストの宣言、無ければ `package.json` の `scripts.typecheck`、どちらも無ければ「型検査なし」)を1回実行する。
-3. `.codiel/runs/<slug>/try-<n>/reports/review-checks-<m>.md` に現在の HEAD、使った `test-run` のパスまたは test コマンド結果、型検査コマンドと終了コード、失敗時の出力抜粋を書き、各観点の契約の「入力ファイル」に `review-checks-<m>.md`(および使った `test-run-<n>.md`)の絶対パスを追加する。
+3. `.codiel/runs/<slug>/reports/review-checks-<m>.md` に現在の HEAD、使った `test-run` のパスまたは test コマンド結果、型検査コマンドと終了コード、失敗時の出力抜粋を書き、各観点の契約の「入力ファイル」に `review-checks-<m>.md`(および使った `test-run-<n>.md`)の絶対パスを追加する。
 
 ## 所見の統合と投稿
 
-全観点の単位が完了し、委譲時は各返答の `waits/<id>.md` への書き込みと `wait-done` がすべて済んでから行う。`<m>` はレビューの回(review が1、fix-loop の再レビューごとに +1)である。
+全観点の単位が完了し、委譲時は各返答の `waits/<id>.md` への書き込みと `wait-done` がすべて済んでから行う。`<m>` はレビューの回(review が1、fix-loop の再レビューごとに +1)である。フェーズを戻した後は、`reports/` に既にある `review-<m>.md` の最大の番号の続きから数える。
 
-1. `.codiel/runs/<slug>/try-<n>/reports/review-<m>.md` を書く。
+1. `.codiel/runs/<slug>/reports/review-<m>.md` を書く。
    - 先頭段落(所見一覧の外)に、選んだ観点ごとの名前と選定理由(当たった変更パス)、および再レビューで反論済み一覧により除外した所見があればその件数と要約を書く。作業者が「結果が無かった」と返したテスト・型検査の確認結果も所見一覧に入れずここに記録する。
    - 所見を severity 順(`critical` → `high` → `medium` → `low`)に並べ、同じ対象・内容の重複は最高 severity で1件に統合して観点を併記する。各所見は `reviewing-diffs` が返した見出し `### [<severity>] <一行要約>` と項目(`- 観点:`・`- 対象:`(`src/...:42` 形式)・`- 抜粋:`・`- 内容:`・`- 根拠:`・`- 提案:`)をそのまま保つ。
+   - 再レビューの所見のうち、前回までに不採用と記録した medium・low と同じ対象・内容のものは、採否を決め直さず、その所見ブロックの末尾に前回の `→ 採否:` の行を写す。
    - 統合した所見が0件のときは「所見なし」と書く。
 2. local モードでは投稿せず、`review-<m>.md` の作成で終える。
 3. github モードでは `<plugin-root>/references/github-writing.md`(画像は `<plugin-root>/references/github-writing-images.md` のレビュー本文の縮退順)に従って投稿する。
-   - 概要(件数・severity 内訳・fix-loop 対象の有無)に `<!-- codiel:generated -->` を含めて `.codiel/runs/<slug>/try-<n>/reports/review-body-<m>.md` に Write で書き、別の Bash 呼び出しで `gh pr review <PR番号> --comment --body-file .codiel/runs/<slug>/try-<n>/reports/review-body-<m>.md` を実行する。
-   - 各所見の `- 対象:` に対し、`<!-- codiel:generated -->` を含む本文を `.codiel/runs/<slug>/try-<n>/reports/review-comment-<連番>.md`(`<連番>` は try 内の通し番号)に Write で書き、review では push せず `gh pr view <PR番号> --json headRefOid` で得た PR の head を `commit_id` に使って、別の Bash 呼び出しで `gh api`(`-F body=@.codiel/runs/<slug>/try-<n>/reports/review-comment-<連番>.md`)により1件ずつ行コメントを投稿する。
+   - 概要(件数・severity 内訳・fix-loop 対象の有無)に `<!-- codiel:generated -->` を含めて `.codiel/runs/<slug>/reports/review-body-<m>.md` に Write で書き、別の Bash 呼び出しで `gh pr review <PR番号> --comment --body-file .codiel/runs/<slug>/reports/review-body-<m>.md` を実行する。
+   - 各所見の `- 対象:` に対し、`<!-- codiel:generated -->` を含む本文を `.codiel/runs/<slug>/reports/review-comment-<連番>.md`(`<連番>` は run 内の通し番号)に Write で書き、review では push せず `gh pr view <PR番号> --json headRefOid` で得た PR の head を `commit_id` に使って、別の Bash 呼び出しで `gh api`(`-F body=@.codiel/runs/<slug>/reports/review-comment-<連番>.md`)により1件ずつ行コメントを投稿する。

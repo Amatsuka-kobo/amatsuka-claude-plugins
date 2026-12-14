@@ -4,7 +4,7 @@
 
 ## 委譲した単位
 
-1. 返答を要約せずに `.codiel/runs/<slug>/try-<n>/waits/<id>.md` へ書き、`codiel-state wait-done --slug <slug> --id <id>` を実行する。
+1. 返答を要約せずに `.codiel/runs/<slug>/waits/<id>.md` へ書き、`codiel-state wait-done --slug <slug> --id <id>` を実行する。
 2. 理由が契約の不備(必須項目の欠落、観点ファイルの指定誤りなど)なら、人に聞かずに契約を直し、新しい回の `id` でその単位を1回やり直す。直した契約でも契約の不備で返ったら手順3へ進む。
 3. 同じフェーズの待ちがすべて消えてから、`codiel-state mark-ask <phase> --slug <slug> --kind confirm` を実行し、AskUserQuestion で聞く(待ちが残る間は `mark-ask` しない)。
    - 選択肢は「判断か対応を示して続ける」「委譲先を変えて続ける」「中止」とする。「判断か対応を示して続ける」は、返答に問いか進められない理由があるときだけ出す。

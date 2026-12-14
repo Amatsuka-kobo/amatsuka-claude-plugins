@@ -10,6 +10,7 @@ codiel が定める書式を変更したときに、同じコミットで追随�
 - [ ] `skills/preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承`
 - [ ] `skills/capturing-intent/SKILL.md` の `## 意図的な制約` と `## 合意済み事項` の書き方
 - [ ] `references/intent-common.md` の「親 Issue とサブ Issue の起票とつなぎ」(ラベル・依存の書き方・マーカー・つなぎのコマンド)
+- [ ] `skills/orchestrating-runs/references/adjust.md` の「原文の追記」の表(原文への追記を書くタイミングとコミットの扱い)と、`skills/orchestrating-runs/SKILL.md` §2.4 の追記の規則を揃える。`intent-format.md` の `status` の表にある `abandoned` の例外(`commit-failed`・`migrate`・`restart-workflow` など、元の値を保つ停止の理由)が、その一覧の正本である。`stop --reason` に元の値を保つ理由を足したら、この注記を揃える
 
 Workflow モードの起票は codiel が自分で行い、issue-craft を呼ばない。他のプラグインのファイルと、リポジトリの `harness-docs/design/` の確定済みの設計書は、この項目の追随先に含めない。書式の変更の記録は `docs/DESIGN.md` に書く。
 
@@ -42,7 +43,7 @@ Workflow モードの起票は codiel が自分で行い、issue-craft を呼ば
 
 ## Raguel との契約(`docs/raguel-contract.md`)
 
-契約の正本は `docs/raguel-contract.md` である。フェーズの表・ケースファイルの配置と置き場の解決・記録の形・裁定の組み合わせ・pass-gate の検査・`testsDir` の読み方・E2E のレポートの判定のどれかを変えたら、次を同じコミットで追随させる。`R/` は `raguel-mcp/src/`、`C/` は `src/` である。
+契約の正本は `docs/raguel-contract.md` である。フェーズの表・ケースファイルの配置と置き場の解決・記録の形・裁定の組み合わせ・pass-gate の検査・run の state の `rewoundEvaluations`・`testsDir` の読み方・E2E のレポートの判定のどれかを変えたら、次を同じコミットで追随させる。`R/` は `raguel-mcp/src/`、`C/` は `src/` である。
 
 - [ ] `R/codiel/phases.ts` のフェーズの表(フェーズ名・ステージ番号・kind・ツール)
 - [ ] `R/casefile/`(`store.ts` の `EVIDENCE_FILES`・索引と裁定の記録の形・verdict.json・ハッシュチェーン)
@@ -50,6 +51,7 @@ Workflow モードの起票は codiel が自分で行い、issue-craft を呼ば
 - [ ] `C/codiel-state.ts` の `STAGES`・`GATED`と、`readCodielConfig` の `testsDir` の読み方
 - [ ] `C/hooks/guard-write.ts` の `isE2eReport`
 - [ ] `C/raguel-records.ts`(置き場の解決・索引と裁定の記録・verdict.json の読み込み)と、`C/codiel-state.ts` の `start-phase`・`pass-gate`・`mark-ask`・`init` の検査
+- [ ] `R/codiel/runState.ts` の `readRewoundEvaluations`(state の `rewoundEvaluations` の読み)と、`R/casefile/store.ts` の `readPriorAttempts` の除外と、`R/core/pipeline.ts` の配線(`readPriorAttempts` へ `readRewoundEvaluations` の結果を渡す呼び出し)。書く側の `C/codiel-state.ts` の rewind(`reopen`・`adjust-end`)が足す値と、キーの名前・値の形を揃える。2 者比較テストは無いので、`R/codiel/__test__/runState.test.ts`・`R/core/__test__/pipeline.golden.test.ts`・`C/__test__/codiel-state.reopen.test.ts` を直す
 - [ ] `skills/raguel-gating/SKILL.md` のフェーズ→ツール対応表と、`phase`・`baseRef`・`paths` の渡し方
 - [ ] 2 者比較テスト 2 本。`R/codiel/__test__/phases.test.ts`(フェーズの表。codiel の `STAGES`・`GATED` と照らす)と、`C/__test__/raguel-records.test.ts`(記録の読み込み・置き場の解決・projectId・`testsDir`・レポートの判定を、raguel-mcp の CaseStore と照らす)
 

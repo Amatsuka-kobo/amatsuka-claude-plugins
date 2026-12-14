@@ -21,6 +21,7 @@ import {
   resolvePhysicalPath,
   subForPath
 } from "./lib.js"
+import { unfinishedRuns } from "./runs.js"
 
 const DOC_PHASES = new Set<string | null>([
   "intent",
@@ -31,7 +32,6 @@ const DOC_PHASES = new Set<string | null>([
   "intent-sync"
 ])
 const CODE_PHASES = new Set<string | null>([
-  "carry-over",
   "workflow",
   "test-code",
   "implement",
@@ -59,7 +59,9 @@ const INTENT_DOC_PHASES = new Set<string | null>([
   null,
   "intent",
   "intent-sync",
-  "triage"
+  "triage",
+  // adjust の後の finalize も、triage の作業中と同じ intent 文書の書き込みを受ける
+  "finalize"
 ])
 const INTENT_DOMAIN_RE = /^docs\/intents\/domains\/.+/i
 // 持続層の設計資料。書くのは intent-sync だけで、finalize の例外は付けない
@@ -252,12 +254,20 @@ function isUnder(p: string, dir: string): boolean {
   )
 }
 
-function raguelTarget(abs: string, mainRoot: string): string | null {
+// withConfig が偽なら、設定(.codiel/config.json と RAGUEL_CONFIG のファイル)は見ず、casesDir だけを見る
+function raguelTarget(
+  abs: string,
+  mainRoot: string,
+  withConfig: boolean
+): string | null {
   const absReal = realpathOrAncestor(abs)
-  if (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(absReal))
+  if (
+    withConfig &&
+    (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(absReal))
+  )
     return ".codiel/config.json"
   const env = process.env.RAGUEL_CONFIG
-  if (env) {
+  if (env && withConfig) {
     const file = path.resolve(env)
     if (abs === file || absReal === realpathOrAncestor(file))
       return `RAGUEL_CONFIG が指す ${file}`
@@ -288,7 +298,12 @@ try {
   // `.codiel/runs` 自体が外への symlink でも止めるため、メインの作業ツリーの runs の字句パスと
   // 実体パスを求め、その配下の state.json かでも判定する(guard-bash と同じ考え方)。
   // 名前の照合(STATE_JSON_PATH_RE)は、大文字小文字を区別しない FS でのすり抜けを防ぐために残す
-  const STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\]state\.json$/i
+  // サブの archive/*.json(作り直す前と外したサブの state)も、STOP を数える出どころなので守る
+  const STATE_JSON_PATH_RE =
+    /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/i
+  const isStateFile = (p: string): boolean =>
+    path.basename(p) === "state.json" ||
+    (path.basename(path.dirname(p)) === "archive" && p.endsWith(".json"))
   const mainRoot = findMainRoot(cwd)
   const runsDirs = [
     path.join(mainRoot, ".codiel", "runs"),
@@ -302,13 +317,12 @@ try {
     ].some(
       (p) =>
         STATE_JSON_PATH_RE.test(p) ||
-        (path.basename(p) === "state.json" &&
-          runsDirs.some((d) => p !== d && isUnder(p, d)))
+        (isStateFile(p) && runsDirs.some((d) => p !== d && isUnder(p, d)))
     )
   )
     emit(
       "deny",
-      "state.json は codiel-state スクリプト経由でのみ変更できます(フェーズ飛ばし・ゲート偽装の防止)"
+      "state.json とサブの archive/*.json は codiel-state スクリプト経由でのみ変更できます(フェーズ飛ばし・ゲート偽装の防止)"
     )
 
   // 基準の異なる 3 つの相対パスを持つ。同じ「rel」で複数を指すと取り違えが起きる。
@@ -339,13 +353,16 @@ try {
   const run = findActiveRun(mainRoot)
   // Raguel の設定と記録(Raguel 設計書 §6.13.4)。awaiting_human の run でも効かせるため、
   // status で通す分岐より前に置く。state.intent・config の読み込み・退避先の判定より前なので、
-  // それらの扱いに左右されない。
-  if (run) {
-    const target = raguelTarget(abs, mainRoot)
+  // それらの扱いに左右されない。止めた run と PR の結末を待つ run の間も守る。止めた後に書き換えると、
+  // reopen と adjust-end が数える裁定の無い ASK と STOP を偽れるため(#435)
+  // 設定は run が active・awaiting_human の間だけ守る。止めた run は片付けずに残ることが多く、
+  // その間ずっと /codiel:init のやり直しや設定の変更を拒むと影響が大きいため(README の既知の限界)
+  if (run || unfinishedRuns(mainRoot).length > 0) {
+    const target = raguelTarget(abs, mainRoot, run !== null)
     if (target)
       emit(
         "deny",
-        `run の間(active・awaiting_human)は Raguel の設定と記録(${target})を書き換えられません。ゲートの偽装を防ぐためです。変更するときは run を止めるか、利用者が自分で変更してください`
+        `Raguel の設定と記録(${target})は書き換えられません。記録は終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間、設定は run が active・awaiting_human の間守ります。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください`
       )
   }
   if (!run) pass()
@@ -358,7 +375,7 @@ try {
   if (sub) {
     try {
       st = readSubState(
-        { tryN: run.state.try, statePath: run.statePath, state: run.state },
+        { statePath: run.statePath, state: run.state },
         sub.slug
       )
     } catch (e) {
@@ -493,7 +510,7 @@ try {
     if (phase === "intent-sync") pass()
     // finalize の作業中(triage が passed で、finalize がまだ status を awaiting_outcome にしていない間)は、
     // 最後の intent-sync より後に出た失敗の記録を持続層へ写す。finalize は start-phase を呼ばないので、
-    // この間の phase は triage のままである。
+    // この間の phase は adjust-end が書いた finalize のままである(adjust の前の run は triage のままだった)。
     if (st.phases.triage?.status === "passed" && !sub) pass()
     emit(
       "ask",

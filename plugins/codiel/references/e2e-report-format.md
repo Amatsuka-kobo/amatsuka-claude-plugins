@@ -4,7 +4,7 @@ E2E の仕様のディレクトリのテスト実行レポート(run の中と `
 
 ## 置き場と名前
 
-- run の中では `<testsDir>/e2e/{frontend,backend,cli}/<名前>/reports/<日時>-<slug>-try<n>/` に実行ごとのディレクトリを作る。`<日時>` はローカルタイムゾーンの `YYYYMMDD-HHMMSS`(`date +%Y%m%d-%H%M%S`、タイムゾーン表記なし)とする。
+- run の中では `<testsDir>/e2e/{frontend,backend,cli}/<名前>/reports/<日時>-<slug>/` に実行ごとのディレクトリを作る。`<日時>` はローカルタイムゾーンの `YYYYMMDD-HHMMSS`(`date +%Y%m%d-%H%M%S`、タイムゾーン表記なし)とする。
 - `/codiel:test` の単独実行では `<testsDir>` には書かず、報告 `.codiel/reports/test-run-<日時>.md` と同じ `<日時>` で `.codiel/reports/test-run-<日時>/<仕様のディレクトリの ID>/` にだけ置く。
 - 仕様のディレクトリごとにテストフレームワークを1回起動する(複数ディレクトリを1回でまとめない)。実行ディレクトリの名前とメインの作業ツリーの絶対パスはオーケストレーターが実行前に決めて契約(worktree では `brief.md`)に渡し、worktree 内の実行でも出力はその絶対パス配下に出す。
 
@@ -27,7 +27,7 @@ E2E の仕様のディレクトリのテスト実行レポート(run の中と `
 ```markdown
 # E2E の実行: e2e/frontend/login
 
-- 実行: 20261001-121500-add-login-try1
+- 実行: 20261001-121500-add-login
 - 結果: 失敗(パス 3 / 失敗 1 / 全 4)
 - フェーズ: test-loop(回帰の実行の単位)
 - コミット: 3f2a9c1

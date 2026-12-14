@@ -9,6 +9,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { log } from "./core/log.js"
 import type { PipelineDeps } from "./core/pipeline.js"
 import { resolveProjectRoot } from "./project/root.js"
+import { registerAskJev } from "./tools/askJev.js"
 import { registerEvaluateCode } from "./tools/evaluateCode.js"
 import { registerEvaluateDecision } from "./tools/evaluateDecision.js"
 import { registerEvaluateDesign } from "./tools/evaluateDesign.js"
@@ -42,6 +43,7 @@ async function main(): Promise<void> {
     registerRecordOutcome,
     registerListPrecedents,
     registerRetirePrecedent,
+    registerAskJev,
     registerSuppressionTools
   ]) {
     register(server, deps)

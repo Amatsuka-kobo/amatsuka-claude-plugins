@@ -16,7 +16,7 @@ import {
 } from "./guard-write-fixtures.js"
 
 export const SUB = "sub-a"
-export const SUB_BRANCH = `codiel/${SLUG}--${SUB}-try-1`
+export const SUB_BRANCH = `codiel/${SLUG}--${SUB}`
 export const PARENT_BRANCH = `codiel/${SLUG}`
 export const SUB_WT_REL = `.codiel/worktrees/${SLUG}/${SUB}`
 export const SUB_INTENT = `docs/intents/2026-09-27-${SUB}.md`
@@ -24,7 +24,6 @@ export const SUB_INTENT = `docs/intents/2026-09-27-${SUB}.md`
 // 親 run が受け持ち、サブの state では通した扱いにするフェーズ
 const PARENT_ONLY = [
   "intent",
-  "carry-over",
   "discuss",
   "workflow",
   "intent-sync",
@@ -88,7 +87,7 @@ export function setupWorkflowRun(): { main: string; wt: string } {
     depends: [],
     worktree: SUB_WT_REL,
     branch: SUB_BRANCH,
-    raguelRunId: `${SLUG}-try-1-s1`,
+    raguelRunId: `${SLUG}.s1`,
     merged: false,
     round: 1,
     failures: 0

@@ -19,7 +19,8 @@ import {
   type JevCall,
   type JevRequest,
   MAX_QUESTIONS_PER_BATCH,
-  type QuestionSpec
+  type QuestionSpec,
+  validChoiceAnswer
 } from "./jev.js"
 
 export interface ContextJudgeSettings {
@@ -135,8 +136,6 @@ const GUARD =
 /** 本文の問い合わせの state に入れる、フェーズごとの担当範囲(設計書 §10.1) */
 const PHASE_SCOPE: Record<GatedPhase, string> = {
   intent: "This phase records the intent of the whole change.",
-  "carry-over":
-    "This phase evaluates the whole diff of the run branch. The diff was carried over from an earlier try and may contain both test code and product code.",
   workflow:
     "This phase evaluates the whole diff of the parent branch after every sub-intent was merged into it. Each sub-intent was already designed, tested and reviewed on its own branch, so judge how the merged parts fit together and whether merge conflicts were resolved correctly.",
   design: "This phase designs the whole change.",
@@ -433,6 +432,8 @@ function withModel(req: JevRequest, model: string | undefined): JevRequest {
 
 function validAnswer(spec: QuestionSpec, answer: Answer | undefined): boolean {
   if (answer === undefined || answer.type !== spec.type) return false
+  if (spec.type === "choice") return validChoiceAnswer(spec.criteria, answer)
+  if (answer.type === "choice") return false
   const value = answer.type === "noul" ? answer.noul : answer.score
   const max = spec.type === "noul" ? 1 : spec.criteria.length - 1
   return Number.isFinite(value) && value >= 0 && value <= max

@@ -7,4 +7,4 @@
    - `mode` が `workflow` の run では、`design.md` の代わりに、全サブ intent と、サブごとの設計の文書を入力ファイルに書く。標準のサブは `<runsDir>/<slug>/<サブ>/design.md`、軽量のサブは `<runsDir>/<slug>/<サブ>/dev-plan.md` である。サブは `codiel-state subs --slug <slug>` で読む。fix-loop の再レビューの契約も同じにする。
 3. 全観点の単位が完了したら(委譲時は全待ちが消えたら)、`references/review-common.md` の「所見の統合と投稿」を行う。
 4. `complete-phase review` を実行する。
-5. `reports/review-<m>.md` に critical・high が1件以上あれば fix-loop へ進み、0件なら本文 §2 の `skip-phase fix-loop` でスキップして triage へ進む。
+5. `reports/review-<m>.md` に所見が重大度によらず1件以上あれば fix-loop へ進み、0件なら本文 §2 の `skip-phase fix-loop` でスキップして triage へ進む。

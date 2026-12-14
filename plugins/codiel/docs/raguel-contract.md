@@ -11,18 +11,17 @@ Raguel は codiel のゲート付きフェーズを定数として持つ(`R/codi
 | フェーズ | ステージ番号 | kind | ツール |
 | --- | --- | --- | --- |
 | intent | 0 | decision | evaluate_decision |
-| carry-over | 1 | code | evaluate_code |
-| workflow | 3 | code | evaluate_code |
-| design | 4 | design | evaluate_design |
-| test-spec | 5 | plan | evaluate_plan |
-| dev-plan | 5 | plan | evaluate_plan |
-| test-code | 6 | code | evaluate_code |
-| implement | 7 | code | evaluate_code |
-| test-loop | 8 | code | evaluate_code |
-| intent-sync | 9 | design | evaluate_design |
-| fix-loop | 12 | code | evaluate_code |
+| workflow | 2 | code | evaluate_code |
+| design | 3 | design | evaluate_design |
+| test-spec | 4 | plan | evaluate_plan |
+| dev-plan | 4 | plan | evaluate_plan |
+| test-code | 5 | code | evaluate_code |
+| implement | 6 | code | evaluate_code |
+| test-loop | 7 | code | evaluate_code |
+| intent-sync | 8 | design | evaluate_design |
+| fix-loop | 11 | code | evaluate_code |
 
-- ステージ番号は `STAGES` の添字で、ゲートの無いステージ(discuss・pr・review・triage・finalize)も数える。
+- ステージ番号は `STAGES` の添字で、ゲートの無いステージ(discuss・pr・review・triage・adjust・finalize)も数える。
 - workflow は、親 intent をサブ intent に分けて進める run(state の `mode` が `workflow`)だけが評価する。標準の run では `init` が `SKIPPED` で通し、Raguel は評価を受けない。
 - evaluate_* は `phase` を必須で受ける。表の kind とツールが合わなければ入力の誤り(isError)になる。
 - あるフェーズの前フェーズは、ステージ番号がそれより小さいゲート付きフェーズすべてである。test-spec と dev-plan は同じステージなので、互いに前フェーズにならない。
@@ -119,7 +118,7 @@ Raguel はこの判定を `classifyPath(repoRel, config, testsDir)` で使い、
 | `schemaVersion` | `2` |
 | `evaluationId`・`runId`・`phase` | 識別 |
 | `outcome` | `approved` / `rejected` / `incident` |
-| `ruling` | `as-is` / `false-positive` / `revise`。無ければ `null` |
+| `ruling` | `as-is` / `false-positive` / `revise` / `jev-as-is` / `jev-revise`。無ければ `null` |
 | `notes` | 任意 |
 | `precedentId` | 作った判例の id。無ければ `null` |
 | `at` | ISO 8601 |
@@ -159,6 +158,16 @@ Raguel はこの判定を `classifyPath(repoRel, config, testsDir)` で使い、
 - evaluate_plan・evaluate_design の `files` は読んだファイルで、`sha256` は読んだバイト列の sha256 である。pass-gate の検査 9 が、この値と現在のファイルを比べる。
 - evaluate_decision は `files` を空にし、`contentSha256` に本文の sha256 を持つ。
 
+### run の state の `rewoundEvaluations`
+
+Raguel が codiel の run の state を読む唯一の場所である。codiel-state がフェーズを戻すとき(`reopen` と `adjust-end` の rewind)に、戻すフェーズの evaluationId を、run の state(`<プロジェクトルート>/.codiel/runs/<slug>/state.json`)の `rewoundEvaluations`(文字列の配列)へ足す。足すのは、評価の索引にある、この run ID の行のうち戻すフェーズのものである。索引とケースファイルの記録は消さない。
+
+Raguel は、`common/resubmission-loop` が比べる相手(同じ run・フェーズの過去の attempt)から、`rewoundEvaluations` に挙がった評価を外す(`R/casefile/store.ts` の `readPriorAttempts` の除外)。戻した後のフェーズは、戻した時点の HEAD を起点にする新しい評価なので、戻す前に承認した評価と似た提出でも、再提出として ASK にしないためである(1.3 設計書の 8章 S5)。
+
+- Raguel が読むのは、この 1 つのキーだけである(`R/codiel/runState.ts`)。run ID が slug の形(`[a-z0-9]+(-[a-z0-9]+)*`)でないとき、state が無いとき、読めないとき、キーが無いときは、空として扱い、評価は止めない。サブの run ID(`<slug>.s<k>`)は slug の形でないので、サブの評価は対象にならない。
+- state は codiel-state だけが書く。hook が state への書き込みを止めるので、オーケストレーターの申告に頼らずに済む。hook は誤操作を止める安全網で、意図的な回避は防がない。この記録で外れるのは `common/resubmission-loop` の比べる相手だけで、ゲート(pass-gate の検査)は外れない。
+- この読み書きは 2 者比較のテストを持たず、`R/codiel/__test__/runState.test.ts`(読み)と `C/__test__/codiel-state.reopen.test.ts`(書き)が別々に確かめる。キーの名前か値の形を変えたら、両方と、配線の `R/core/pipeline.ts`、`R/core/__test__/pipeline.golden.test.ts` を同じコミットで追随させる。
+
 ## 4. 裁定の組み合わせ
 
 `record_outcome` の `ruling` は、フェーズのゲートでの人の裁定を表す。無いときは run 全体の結末(PR のマージ・却下・incident)を表す。受け付ける組み合わせは次のとおりで、ほかは `recorded: false` と理由で返す。
@@ -168,11 +177,13 @@ Raguel はこの判定を `classifyPath(repoRel, config, testsDir)` で使い、
 | `as-is` | approved | verdict が ASK | judgeStatus が ok のときだけ作る |
 | `false-positive` | approved | verdict が ASK か STOP で、`casefile/tampered` の所見を持たない | 作る。`notes` が必須。所見の指紋を抑止に書き写す |
 | `revise` | rejected | verdict が ASK か STOP | judgeStatus が ok のときだけ作る |
+| `jev-as-is` | approved | verdict が ASK で、まだ裁定が記録されておらず、judgeStatus が degraded でなく、人が裁定するルール(`common/resubmission-loop`・`code/test-deletion`・`code/unsafe-exec`・`common/injection-marker`)の ask 以上の所見を持たない。`ask_jev` がその評価に残した、Jev の呼び出しの失敗を除く最初の記録で、Jev が `as-is` を選んでいる | 作らない |
+| `jev-revise` | rejected | `jev-as-is` と同じ。ただし最初の記録で Jev が `revise` を選んでいる | 作らない |
 | なし | approved / rejected / incident | すべて | judgeStatus が ok のときだけ作る |
 
 - 裁定はすべて `outcomes.jsonl` に書く。判例を作らない組み合わせも記録は残り、pass-gate がそれを読む。
 - `casefile/tampered` の STOP は覆せない。改竄は成果物の懸念ではなく、記録の信頼の問題だからである。
-- 再提出の比較(`common/resubmission-loop`)から外れるのは、`as-is` と `false-positive` の裁定を持つ attempt だけである。`revise` は「直して再提出せよ」の指示なので、比較の相手に残る。
+- 再提出の比較(`common/resubmission-loop`)から外れるのは、`as-is`・`false-positive`・`jev-as-is` の裁定を持つ attempt だけである。`revise` と `jev-revise` は「直して再提出せよ」の指示なので、比較の相手に残る。
 - `false-positive` の裁定は、その評価の ask 以上の所見のうち、Jev の前のルール層に出て、値の鍵(`evidence.key`)か、ファイルのパスと空でない抜粋を持つ所見の指紋を、プロジェクトのケースファイルの置き場の `suppressions.jsonl` に書き写す。裁定の記録(`outcomes.jsonl`)の後に書く。以後このプロジェクトの評価では、`outcomes.jsonl` に残るその評価の最新の裁定が `false-positive` でない行を除いて使い(裁定の行が保存期間で消えても抑止は残る)、指紋が一致した所見を info に下げ、応答の `reasons` に `suppressed:` の行を足す。集約した所見は、抜粋の区切りごとの指紋がすべて一致し、件数が指紋の数を超えないときだけ下げる。Jev の所見、証拠の無い所見(`code/max-diff-lines` など)、パスの無い所見(plan・design・decision の所見の多く)、鍵の無い `common/secrets` の所見、`casefile/tampered` は抑止しない。鍵を持つ `common/secrets` の所見は値だけで指紋を作るので、同じ値は別のファイルでも抑止される。誤った裁定で抑止された秘密情報は、review フェーズの `security` の観点で拾う。抑止の記録は、各行が前の行のハッシュ(`prev`)と自分のハッシュ(`hash`)を持つ鎖である(ケースファイルのハッシュチェーンと同じ方式)。読むときに鎖を確かめ、行の書き換え・削除・差し込みで鎖が切れていたら、抑止を 1 件も使わずに判定し、info の所見 `casefile/suppressions-tampered` と `reasons` の `suppressions-tampered:` の行で示す。署名の無い行(手で足した行や、鎖の形になる前の記録)は使わない。同じ文面の違反が増えた分は、指紋の出現の順の番号で区別するので、裁定のときに見た件数を超えて下げない。抑止は保存期間の整理の対象にせず、取り消すまで残る。取り消しは `retire_suppression`(evaluationId か fingerprint)で取り消しの行を鎖に足して行い、一覧は `list_suppressions` で見る。鎖が切れたときや署名の無い行を取り込むときは `repair_suppressions` で鎖を作り直す(どれも保守用で、codiel の run からは呼ばない)。鎖は鍵を持たず、方式はコードに書かれているので、守れるのは偶発の編集と、方式を知らない人の手での編集である。鎖を作り直せる人の改竄と、末尾の行の削除は見つけられない(末尾の取り消しの行を消すと、取り消した抑止が戻る)。置き場はリポジトリの外のケースファイルの置き場で、PR の差分からは書き換えられない。鎖が切れていると、`record_outcome` と `retire_suppression` の応答に `warning` を付け、評価の `reasons` に `suppressions-tampered:` の行を足す。署名の無い行があると、`reasons` に `suppressions-unsigned:` の行を足す。
 - 応答は `{ recorded, precedentId, suppressed, reason? }` で、判例を作らなければ `precedentId` は `null` である。`suppressed` は抑止に書き写した指紋の数である。
 - 判例の id は `prec-<evaluationId の先頭 8 文字>-<ruling か run>-<outcome>` である。
@@ -186,25 +197,25 @@ Raguel はこの判定を `classifyPath(repoRel, config, testsDir)` で使い、
 3. その行が、同じ run・同じフェーズの索引の最後の行である。後の評価で ASK が出た後に、前の PROCEED で通さないためである。
 4. 行の `verdict` が `--verdict` と等しい。
 5. 行の `casePath` の `verdict.json` が読め、`evaluationId`・`runId`・`phase`・`verdict` が索引の行と等しい。
-6. `--human-approved` が無ければ、verdict が PROCEED である。
-7. `--human-approved` があれば、裁定の記録に同じ evaluationId の行があり、verdict が ASK なら `ruling` が `as-is` か `false-positive`、STOP なら `false-positive` である。
-8. code 系フェーズ(carry-over・workflow・test-code・implement・test-loop・fix-loop)では、`verdict.json` の `subject.head` が現在の `git rev-parse HEAD` と等しく、`subject.base` がフェーズの `startHead` と等しい。`startHead` は `start-phase` が 6 フェーズで記録する。carry-over では `git merge-base <baseBranch> HEAD`、ほかの 5 フェーズでは開始時の HEAD である。さらに `subject.paths` が無いことを要り、`paths` で範囲を絞った評価では通さない。空の配列も絞った評価として扱う。
+6. `--human-approved` も `--jev-approved` も無ければ、verdict が PROCEED である。
+7. `--human-approved` があれば、裁定の記録に同じ evaluationId の行があり、verdict が ASK なら `ruling` が `as-is` か `false-positive`、STOP なら `false-positive` である。`--jev-approved` があれば、`--verdict ASK` で、裁定の記録の `ruling` が `jev-as-is` である。`--jev-approved` と `--human-approved` は同時に付けられず、state のフェーズには `jevApproved` を `humanApproved` と分けて残す。
+8. code 系フェーズ(workflow・test-code・implement・test-loop・fix-loop)では、`verdict.json` の `subject.head` が現在の `git rev-parse HEAD` と等しく、`subject.base` がフェーズの `startHead` と等しい。`startHead` は `start-phase` が 5 フェーズで記録する開始時の HEAD である。さらに `subject.paths` が無いことを要り、`paths` で範囲を絞った評価では通さない。空の配列も絞った評価として扱う。
 9. 文書のフェーズ(design・test-spec・dev-plan・intent-sync)では、`subject.files` の各ファイルの現在の sha256 が記録と等しい。加えて、フェーズごとに期待するファイルが `subject.files` に含まれる。design は run の文書の置き場の `design.md`、dev-plan は `dev-plan.md`、test-spec は `testsDir` 配下の `spec.md` か `cases.md` が 1 件以上である。intent-sync は書き換えるファイルが run ごとに違うので、期待するファイルを照合しない。
 10. state に `raguelContract: 2` が無い run(この作り直しより前に作った run)では、検査の代わりに次の文言で失敗する。
 
 ```
-codiel: この run は Raguel の記録の形式が古い(raguelContract なし)ため、この版ではゲートを通せない。`codiel-state stop --slug <slug> --reason migrate` で止めてから、`/codiel:run <intent パス>` で同じ intent の新しい try を始める。
+codiel: この run は Raguel の記録の形式が古い(raguelContract なし)ため、このバージョンではゲートを通せない。`codiel-state stop --slug <slug> --reason migrate` で止めてから、新しい slug の intent で始める。
 ```
 
-`<slug>` と `<intent パス>` は state の値に置き換えて出す。
+`<slug>` は state の値に置き換えて出す。
 
-STOP を記録したフェーズの `--human-approved` の無い pass-gate は、検査の前に codiel 側で拒否する。carry-over だけは、STOP の評価と別の evaluationId の PROCEED で、検査 3〜5 を通るもの(直してから評価し直した、そのフェーズの最新の評価)を受け付け、STOP の evaluationId を state の `note` に残す。Raguel の側の検査は変わらない。
+STOP を記録したフェーズの `--human-approved` の無い pass-gate は、検査の前に codiel 側で拒否する。ただし、`reopen --human-approved` で人がやり直しを承認した STOP(state の `approvedStops`、サブは進みの表の `approvedStops`)は数えない。同じ run ID でフェーズをやり直しても、前の STOP でゲートが止まらないようにするためである。Raguel の側の検査は変わらない。
 
 検査 8 の `subject.base` の照合と `paths` の拒否は、範囲を絞ってフェーズの差分の一部だけを評価させる抜け道を塞ぐ。検査 9 の sha256 の照合は、ゲートの後で文書を書き換える抜け道を塞ぎ、期待するファイルの照合は、無関係なファイルを評価させて通す抜け道を塞ぐ。
 
-`mode` が `workflow` の run は、サブ intent ごとに state を持つ(`.codiel/runs/<slug>/try-<n>/subs/<サブ slug>/state.json`)。`--sub <サブ slug>` を付けた pass-gate は、サブの state に対して同じ検査を行い、基準だけを次のように替える。
+`mode` が `workflow` の run は、サブ intent ごとに state を持つ(`.codiel/runs/<slug>/subs/<サブ slug>/state.json`)。`--sub <サブ slug>` を付けた pass-gate は、サブの state に対して同じ検査を行い、基準だけを次のように替える。
 
-- 評価の記録は、サブの state の `raguelRunId`(`<slug>-try-<n>-s<k>`)で引く。親の run ID の記録では通らない。
+- 評価の記録は、サブの state の `raguelRunId`(`<slug>.s<k>`、作り直した後は `.r<m>` が付く)で引く。親の run ID の記録では通らない。
 - 検査 8 の HEAD と、検査 9 の sha256 は、サブの worktree(`.codiel/worktrees/<slug>/<サブ slug>`)で照らす。
 - 検査 9 が期待する文書の置き場は、`<runsDir>/<runId>/<サブ slug>/<フェーズ>.md` である。
 - `start-phase` の連続性も、サブの worktree の HEAD で照らす。
@@ -219,12 +230,14 @@ pass-gate は、通したときの HEAD を `phases.<phase>.passedHead` に記�
 
 `init` がモードに合わないために `SKIPPED` で通したフェーズ(標準の run の workflow、`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は、直前のフェーズに数えず、その前のゲート付きフェーズと照らす。
 
-workflow の `start-phase` は、`passedHead` を持つ最も近いゲート付きフェーズ(try-1 は intent、try-2 以降は carry-over)と照らす。そのフェーズの種類によらず、`passedHead` が今の HEAD の祖先であることと、その後の変更が `<runsDir>/<runId>/agenda.md`・`discussion.md`・intent 文書だけであることを要る。
+workflow の `start-phase` は、`passedHead` を持つ最も近いゲート付きフェーズ(intent)と照らす。そのフェーズの種類によらず、`passedHead` が今の HEAD の祖先であることと、その後の変更が `<runsDir>/<runId>/agenda.md`・`discussion.md`・intent 文書だけであることを要る。
 
-`skip-phase` で通したフェーズは `passedHead` を持たないので、照合しない。carry-over の `start-phase` も照合しない。起点がベースブランチとの分岐点なので、intent の評価の後のコミットも carry-over の評価の差分に入る。
+`skip-phase` で通したフェーズは `passedHead` を持たないので、照合しない。
+
+`sub-reset` と `reopen` の後は、写したか戻さなかったフェーズの `passedHead` の代わりに、作り直した時点か戻した時点の HEAD(state の `rebaseHead`)と照らす。workflow の `start-phase` も同じである。`rebaseHead` を消すのは、ゲート付きフェーズの `pass-gate` だけである。戻した時点でブランチに残っていたコミットは、ゲートを通らない。
 
 Raguel の側では、`head` が `null` になる場合がある。プロジェクトルートが git の管理外のとき、または最初のコミットが無いリポジトリで文書と判断を評価したときで、索引の `head` と `subject.head` が `null` になる。evaluate_code は HEAD を解決できなければ入力の誤りにするので、code 系フェーズの `subject.head` は `null` にならない。
 
 差分が空のときと、レポートと生成物しかないときも、Raguel は前フェーズの改竄の検証を行う。改竄があれば `casefile/tampered` の STOP にする。変更なしを理由に、改竄の検証を飛ばさない。
 
-関連する `codiel-state` の変更は 3 つある。`mark-ask --kind raguel` は `--evaluation-id` を必須にし、索引の行があり、`runId`・`phase` が合い、`verdict` が `--verdict`(既定 ASK)と等しいことを確かめる。`init` は、同じ slug の最新の try の索引に、judgeStatus が ok の STOP で `false-positive` の裁定を持たないものがあれば `--human-approved` を要る。また `init` は、新しい state に `raguelContract: 2` を記録する。
+関連する `codiel-state` の変更は 3 つある。`mark-ask --kind raguel` は `--evaluation-id` を必須にし、索引の行があり、`runId`・`phase` が合い、`verdict` が `--verdict`(既定 ASK)と等しいことを確かめる。`reopen` は、この run ID と各サブの run ID の索引に、judgeStatus が ok の STOP で `false-positive` の裁定を持たず、`approvedStops` に無いものがあれば `--human-approved` を要る。また `init` は、新しい state に `raguelContract: 2` を記録する。
