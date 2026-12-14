@@ -16,6 +16,8 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 - ドラフトの文体は `../../references/writing-discipline.md` に従う。
 - ARCHITECTURE と CLAUDE.md のどちらに書くかは `../../references/document-boundary.md` に従う。
 - 承認を求めるときは、承認の対象(diff・書き換える文面・作るファイルの中身・削除するパス・移す元と先)を、ツールの出力を指さずに応答の本文へ書き写す。ツールの出力はユーザーの画面で折りたたまれる。
+- 承認の対象を本文に書いたら、承認は本文の最後の問いで求める。AskUserQuestion の選択肢の画面は、その前に書いた本文を隠すので使わない。
+- 承認の対象を本文に書かない質問を AskUserQuestion で尋ねるときは、問いの中に判断の材料を書く。
 
 ## CLI の呼び出し
 
