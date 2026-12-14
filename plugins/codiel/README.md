@@ -43,7 +43,7 @@ Codiel は `docs/intents/design/` にも持続層を持ちます。run で決ま
 
 `basicDesignDir` の下に成果物が既にあるプロジェクトでは、置き場がその側に切り替わります。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルが 1 つでもあれば、intent-sync は種別ごとの成果物を編集して更新し、成果物が無い種別は `basicDesignDir` の側に、同じ種別の形式で新しく作ります。その場合、`docs/intents/design/` には書きません。基本設計の成果物を別の場所に置いているときは、`basicDesignDir` に repoRoot からの相対パスを書いてください。
 
-GitHub と連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます。ラベルは `/codiel:init`、intent の確定時、pr フェーズの push の前のどこかで、承認を得て作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成と GitHub MCP での PR の作成は hooks が拒否します。pr フェーズでラベルが無ければ、作るか、自分で用意してから続けるか、run を中止するかを聞き、Codiel の手順にラベルの無いまま PR を作る道はありません。`gh api`・`curl`・hub などで PR を作る操作は、ラベルを付けられないので run の中では拒否します。後続の作業として triage で起票する Issue には付けません。
+GitHub と連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます。ラベルは `/codiel:init`、intent の確定時、pr フェーズの push の前のどこかで、承認を得て作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成は hooks が拒否します。pr フェーズでラベルが無ければ、作るか、自分で用意してから続けるか、run を中止するかを聞き、Codiel の手順にラベルの無いまま PR を作る道はありません。`gh api`・`curl`・hub などで PR を作る操作は、ラベルを付けられないので run の中では拒否します。後続の作業として triage で起票する Issue には付けません。
 
 run で起きた失敗は、領域ファイルの `## 失敗の記録` に残します。記録するのは、Raguel の STOP を妥当と裁定したとき、
 完了後に不具合を incident として申告したとき、review で設計時に想定していなかった漏れが見つかったときです。
@@ -316,15 +316,14 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 
 #### hook のガードが止めるもの・止めないもの
 
-codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操作を止める安全網です。意図的な回避は防ぎません。
+codiel の hook(guard-bash・guard-write)は、AI の誤操作を止める安全網です。意図的な回避は防ぎません。
 
-- 止めるもの: AI が Write・Edit・Bash・GitHub MCP を通常の書き方で使ったときの、保護対象(`state.json`・Raguel の設定と記録・ドメインの外のパスなど)への変更と、フェーズに合わない GitHub への投稿や push です。`rm`、`cd` の後の相対パス、引用符で囲んだ引数も対象です。symlink を通したパスは、`state.json` と、Edit・Write による Raguel の設定と記録の書き換えだけが対象です。
+- 止めるもの: AI が Write・Edit・Bash を通常の書き方で使ったときの、保護対象(`state.json`・Raguel の設定と記録・ドメインの外のパスなど)への変更と、フェーズに合わない GitHub への投稿や push です。`rm`、`cd` の後の相対パス、引用符で囲んだ引数も対象です。symlink を通したパスは、`state.json` と、Edit・Write による Raguel の設定と記録の書き換えだけが対象です。
 - push と PR の作成は、`git push`・`gh pr create` のほかの書き方も同じフェーズの条件で止めます。push とみなすのは、コミットを運ぶ書き込みだけです。止めるのは次の書き方です。
   - `gh api` と `curl` で GitHub の API に送る PR の作成(`repos/<owner>/<repo>/pulls` への POST、GraphQL の `createPullRequest`)
   - `gh api` と `curl` で GitHub の API に送る、コミットを運ぶ書き込み
     - REST: `contents/<パス>` への PUT・DELETE、`git/refs` への POST(ref の作成)、`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<ブランチ>/rename` への POST、`pulls/<番号>/update-branch` への PUT
     - GraphQL: `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`
-  - GitHub MCP の `push_files`・`create_or_update_file`・`delete_file`
   - git の alias(同じコマンドの `-c alias.…`・`git config alias.…`・`include.path` での取り込み、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、`git-push` の直接の実行(`xargs git-push` を含む)、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias(本文が `api` で始まる alias は展開した `gh api` として読む)
   - `python3 -c`・`node -e` など、インタプリタの `-c`・`-e` の値に書いたコードの中の `git push`・`gh pr create`(`xargs python3 -c`・`pnpm exec node -e` のように前置きのコマンドがあっても読む)
   - `env -S`・`env --split-string` の値に書いたコマンド
@@ -332,15 +331,14 @@ codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操�
   - alias と外部のサブコマンドを読む置き場を変えうる書き方を含むコマンドでは、git の組み込みでないサブコマンドを、alias の中身を読まずに push とみなします。置き場を変えうる書き方は、`cd`・`pushd`、`-C`・`-D`・`--chdir`・`--git-dir`・`--exec-path`、`GIT_DIR`・`GIT_CONFIG_*`・`GIT_EXEC_PATH` の名前、`HOME`・`XDG_CONFIG_HOME`・`PATH` への代入と `read`・`export` など、代入の組み込みコマンドの引数の `$`、`source`・`.` による読み込み、`.git/config` への直接の書き込みです。コマンドの先頭が `grep` や `echo` など引数を読むだけのコマンドで、`xargs`・`find -exec` を含まないときは、その引数の `git` を数えません。push でない alias(`cd x && git st`)も止まるので、push できないフェーズでは組み込みのサブコマンドで書いてください。gh の alias と拡張も、`GH_CONFIG_DIR` などへの代入で置き場を変えると PR の作成と push の両方とみなします。
   - hook の cwd がプロジェクトの外でも、`git -C <プロジェクト>`・`cd <プロジェクト> &&` で指したプロジェクトの run で判定します。指した先に active な run が複数あれば、すべてで判定し、どれかが拒めば拒みます。
 - GraphQL に送る中身を読めないとき(`--input -`・`-d @-`・読めないファイル)は、PR の作成と push の両方とみなします。REST はメソッドとエンドポイントで決めるので、中身を読めなくても書き込みとみなしません。`@<パス>` をファイルとして読むのは、`gh api` の `-F`・`--field`・`--input` と、`curl` のデータのオプション・`-F`・`-T` だけです。`gh api` の `-f` の `@` は文字列のまま送ります。
-- run の中で `gh api`・`curl`・hub などで作る PR は、`codiel` ラベルを付けられないので、フェーズを問わず拒みます。workflow フェーズの間は、`gh api`・`curl`・GitHub MCP によるブランチへの書き込みも拒みます。宛先のブランチを確かめられないためです。
-- 止めないもの: 引数の組み立てを意図的に変えた回避(heredoc や `eval` の中の投稿など)と、hook の matcher が対象にしないツールです。たとえば、名前に `github` を含まない MCP サーバーには guard-github-mcp が掛かりません。次の書き方も見分けません。
+- run の中で `gh api`・`curl`・hub などで作る PR は、`codiel` ラベルを付けられないので、フェーズを問わず拒みます。workflow フェーズの間は、`gh api`・`curl` によるブランチへの書き込みも拒みます。宛先のブランチを確かめられないためです。
+- 止めないもの: 引数の組み立てを意図的に変えた回避(heredoc や `eval` の中の投稿など)と、hook の matcher が対象にしないツールです。MCP サーバーのツールによる書き込みには、GitHub の MCP サーバーを含めて hook が掛かりません。次の書き方も見分けません。
   - スクリプトのファイルの中の push と PR の作成(`python3 deploy.py`・`./push.sh`)
   - コマンド名を変数で渡した起動(`$G push`)
   - `GIT_COMMON_DIR` などの環境変数で、別のリポジトリを指した push
   - `curl` 以外の HTTP クライアント(httpie など)と、`api.github.com` と `/api/v3`・`/api/graphql` の外の GitHub Enterprise のホスト
   - ref の削除(`git/refs` への DELETE、GraphQL の `deleteRef`)。ref の削除はコミットを運ばないので push とみなしません。サブのブランチを消す手順(`gh api …/git/refs/heads/<ブランチ> -X DELETE`)もこれに当たります。ref の作成は、API で作ったコミットを指せば push を経ずに新しいコミットのブランチができるので、push とみなします。
-  - GitHub MCP の `create_branch`。元にできるのは既存のブランチ(`from_branch`)だけで、API で作ったコミットを指せないので、新しいコミットを運びません。
-  - PR のマージ(`gh pr merge`・`pulls/<番号>/merge`・GraphQL の `mergePullRequest`・GitHub MCP の `merge_pull_request`)。マージが運ぶのは既にリモートにある PR のコミットだけで、手元の未検査のコミットを運ばないためです。サブ PR を親ブランチへ入れる手順もこれに当たります。
+  - PR のマージ(`gh pr merge`・`pulls/<番号>/merge`・GraphQL の `mergePullRequest`)。マージが運ぶのは既にリモートにある PR のコミットだけで、手元の未検査のコミットを運ばないためです。サブ PR を親ブランチへ入れる手順もこれに当たります。
   - `RAGUEL_CONFIG` の代入のうち、名前を変数で組み立てたもの(`export "RAGUEL_${x}=…"`)、`printf -v`・`read`・`for`・`declare -n` によるもの、スクリプトのファイルやインタプリタのコード(`python3 -c` の `os.environ`)の中のもの
   - `HOME=` の代入による、既定の記録の置き場(`~/.raguel`)の差し替え
   - Bash による Raguel の設定と記録の書き換えのうち、symlink を通したパス
@@ -372,7 +370,7 @@ codiel の hook(guard-bash・guard-write・guard-github-mcp)は、AI の誤操�
 
 ## 推奨 MCP サーバー(任意)
 
-MCP サーバーを登録すると、作業者が仕様確認や GitHub 情報の参照に利用できます。役に立つのは、ドキュメントの検索、GitHub、ブラウザ操作の MCP サーバーです。テスト・実装・レビューの作業者は、ブラウザを操作できるツールが付与されていれば画面挙動の確認にも使います。委譲先にどの MCP が付与されるかはプロジェクト側の定義によります。未接続でもエラーにはならず、利用可能な他のツールで作業を継続します。GitHub は読み取り系ツールだけを許可しています。
+MCP サーバーを登録すると、作業者が仕様確認に利用できます。役に立つのは、ドキュメントの検索とブラウザ操作の MCP サーバーです。テスト・実装・レビューの作業者は、ブラウザを操作できるツールが付与されていれば画面挙動の確認にも使います。委譲先にどの MCP が付与されるかはプロジェクト側の定義によります。未接続でもエラーにはならず、利用可能な他のツールで作業を継続します。GitHub の操作は gh で行うので、GitHub の MCP サーバーは要りません。
 
 ## Raguel の運用
 
