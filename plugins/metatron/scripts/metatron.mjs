@@ -3969,11 +3969,17 @@ function subsectionDiffs(section, beforeBody, afterBody) {
   });
   const beforeBy = new Map(before.map((s) => [s.key, s]));
   const afterBy = new Map(after.map((s) => [s.key, s]));
-  return order.map((key) => {
+  const common = (list) => list.map((s) => s.key).filter((k) => beforeBy.has(k) && afterBy.has(k));
+  const beforeCommon = common(before);
+  const afterCommon = common(after);
+  const last = order.length - 1;
+  const result = order.map((key, i) => {
     const b = beforeBy.get(key);
     const a = afterBy.get(key);
     const heading = (a ?? b)?.heading ?? null;
-    const changed = (b?.body.trimEnd() ?? null) !== (a?.body.trimEnd() ?? null);
+    const moved = b !== void 0 && a !== void 0 && beforeCommon.indexOf(key) !== afterCommon.indexOf(key);
+    const body = (s) => s === void 0 ? null : i === last ? s.body.trimEnd() : s.body;
+    const changed = moved || body(b) !== body(a);
     const label = heading ?? "(\u5192\u982D)";
     const diff = changed ? unifiedDiff(b?.body ?? "", a?.body ?? "", {
       fromLabel: `${section} / ${label} (\u73FE\u884C)`,
@@ -3984,10 +3990,29 @@ function subsectionDiffs(section, beforeBody, afterBody) {
       before: b?.body ?? null,
       after: a?.body ?? null,
       changed,
+      moved,
       unified: diff?.unified ?? "",
       truncated: diff?.truncated ?? false
     };
   });
+  if (!result.some((s) => s.changed) && beforeBody === null !== (afterBody === null)) {
+    const diff = unifiedDiff(beforeBody ?? "", afterBody ?? "", {
+      fromLabel: `${section} (\u73FE\u884C)`,
+      toLabel: `${section} (stage)`
+    });
+    return [
+      {
+        heading: null,
+        before: beforeBody,
+        after: afterBody,
+        changed: true,
+        moved: false,
+        unified: diff.unified,
+        truncated: diff.truncated
+      }
+    ];
+  }
+  return result;
 }
 function sectionDiffs(beforeText, afterText, headings) {
   const before = parseArchitectureForRead(beforeText);

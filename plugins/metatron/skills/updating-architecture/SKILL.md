@@ -240,7 +240,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 
 ## 10. 書き込み
 
-- 手順 9 で承認を得た staging だけを `commit-architecture --staging-id <id>` で書き込む。
+- 手順 9 で承認を得た staging のうち、最後に stage したものだけを `commit-architecture --staging-id <id>` で書き込む。
 - staging の期限切れや `file_changed` で commit が失敗したときは、現行を読み直して手順 8 からやり直す。
 
 ## 11. 旧構成の移行

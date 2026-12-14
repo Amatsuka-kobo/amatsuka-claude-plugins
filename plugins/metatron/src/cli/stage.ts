@@ -37,6 +37,8 @@ interface SubsectionDiff {
   before: string | null
   after: string | null
   changed: boolean
+  /** 本文は同じで、ほかの小見出しとの前後が変わった。 */
+  moved: boolean
   unified: string
   truncated: boolean
 }
@@ -84,12 +86,24 @@ function subsectionDiffs(
   })
   const beforeBy = new Map(before.map((s) => [s.key, s]))
   const afterBy = new Map(after.map((s) => [s.key, s]))
-  return order.map((key) => {
+  // 並べ替えは本文が同じでも書き込まれる変更なので、共通の要素の中での位置が変わったものを示す。
+  const common = (list: { key: string }[]) =>
+    list.map((s) => s.key).filter((k) => beforeBy.has(k) && afterBy.has(k))
+  const beforeCommon = common(before)
+  const afterCommon = common(after)
+  const last = order.length - 1
+  const result = order.map((key, i) => {
     const b = beforeBy.get(key)
     const a = afterBy.get(key)
     const heading = (a ?? b)?.heading ?? null
-    // 末尾の空行は stage が文書の末尾をそろえるときに変わるので、差として示さない。
-    const changed = (b?.body.trimEnd() ?? null) !== (a?.body.trimEnd() ?? null)
+    const moved =
+      b !== undefined &&
+      a !== undefined &&
+      beforeCommon.indexOf(key) !== afterCommon.indexOf(key)
+    // 最後の要素の末尾の空行は stage が文書の末尾をそろえるときに変わるので、差として示さない。
+    const body = (s: { body: string } | undefined) =>
+      s === undefined ? null : i === last ? s.body.trimEnd() : s.body
+    const changed = moved || body(b) !== body(a)
     const label = heading ?? "(冒頭)"
     const diff = changed
       ? unifiedDiff(b?.body ?? "", a?.body ?? "", {
@@ -102,10 +116,33 @@ function subsectionDiffs(
       before: b?.body ?? null,
       after: a?.body ?? null,
       changed,
+      moved,
       unified: diff?.unified ?? "",
       truncated: diff?.truncated ?? false
     }
   })
+  // 空の本文のセクションの追加・削除は要素が出ないので、見出しだけの単位を 1 つ返す。
+  if (
+    !result.some((s) => s.changed) &&
+    (beforeBody === null) !== (afterBody === null)
+  ) {
+    const diff = unifiedDiff(beforeBody ?? "", afterBody ?? "", {
+      fromLabel: `${section} (現行)`,
+      toLabel: `${section} (stage)`
+    })
+    return [
+      {
+        heading: null,
+        before: beforeBody,
+        after: afterBody,
+        changed: true,
+        moved: false,
+        unified: diff.unified,
+        truncated: diff.truncated
+      }
+    ]
+  }
+  return result
 }
 
 function sectionDiffs(

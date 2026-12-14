@@ -119,7 +119,7 @@ ARCHITECTURE の書き込みは 2 段階で行う。
 | `diff.beforeLines` / `diff.afterLines` | 変更前・変更後の行数 |
 | `diff.maxLines` | 省略の判定に使った上限行数 |
 | `diff.sections` | 変更対象セクションごとの `heading` / `mode` / `before` / `after` / `subsections`。`before` / `after` は省略が起きたときも完全な本文が入る |
-| `diff.sections[].subsections` | `###` の小見出しごとの `heading` / `before` / `after` / `changed` / `unified` / `truncated`。`heading` が `null` の要素は最初の小見出しより前の本文で、小見出しの無いセクションでは本文全体になる。空行だけの冒頭と、末尾の空行だけの差は `changed` にならない |
+| `diff.sections[].subsections` | `###` の小見出しごとの `heading` / `before` / `after` / `changed` / `moved` / `unified` / `truncated`。`heading` が `null` の要素は最初の小見出しより前の本文で、小見出しの無いセクションでは本文全体になる。`moved` は本文が同じで前後の並びが変わった要素である。空の本文のセクションを追加・削除したときは、`heading` が `null` の要素が 1 つ返る |
 
 ### 小見出しごとの提示と承認
 
@@ -129,13 +129,19 @@ diff は小見出しを単位に示し、単位ごとに承認を得る。単位
 - diff は要素の `unified` を、バッククォート 4 つの ````diff のコードブロックに全文書き写す。文書のコードブロックの閉じ行で、3 つのフェンスが途中で閉じる。
 - 要素の `truncated` が `true` のときは、`unified` の代わりに `before` / `after` を、それぞれバッククォート 4 つのコードブロックに全文書き写す。
 - `heading` が `null` の要素は、セクション名に「(冒頭)」を付けて示す。
+- `moved` が `true` の要素は、diff の代わりに、変わる前と後の小見出しの並びを示す。
 - 1 つの単位の承認を得てから、次の単位を示す。
 - 否認された単位があれば、次のとおり `sections` を組み替えて stage し直す。
+  - `body` は `subsections` の並びに従い、`heading` のある要素は `### <heading>` の行に続けて本文を、`heading` が `null` の要素は本文だけをつなげて作る。
+  - 本文は、否認された単位には `before`、それ以外の要素には `after` を使う。`after` が `null` の要素は入れない。
   - 否認された単位は `before` の本文に戻す。`before` が `null` の単位は、小見出しごと外す。
+  - 否認された `moved` の単位は、変わる前の並びに戻す。
   - 単位がすべて否認されたセクションは、`sections` から外す。
   - `remove: true` のセクションで一部の単位が否認されたときは、`remove` の代わりに、否認された単位だけを並べた `body` を渡す。
 - stage し直した diff で、`changed` の要素が承認した単位と `heading`・`before`・`after` の全文で一致することを確かめる。`unified` は比べない。
 - 一致すれば承認を取り直さずに書き込む。一致しない要素は、新しい単位として示して承認を得る。
+- 承認した単位が stage し直した diff に無いときは、その単位が書き込まれないことをユーザーに伝える。
+- 書き込むのは最後に stage した `stagingId` だけで、それより前の `stagingId` は使わない。
 - 承認した単位が 1 つも無いときは、stage し直さずに書き込みをやめる。
 - 省略されたまま承認を求めない。`diff.unified` と `diff.truncated` は提示に使わない。
 
