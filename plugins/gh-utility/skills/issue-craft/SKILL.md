@@ -23,7 +23,7 @@ description: ユーザーが GitHub Issue の起票・作成・下書きを依�
 
 ### 2. 操作手段の決定
 
-共通規律の §操作手段の決定 に従う。必要な操作は Issue の作成・更新である。
+共通規律の §操作手段の決定 に従う。
 
 ### 3. 最初の確認(1 回の質問にまとめる)
 
@@ -60,7 +60,7 @@ description: ユーザーが GitHub Issue の起票・作成・下書きを依�
 
 ### 6. 起票
 
-- MCP Tool、または `gh issue create --title <title> --body-file <一時ファイル> --label <label>`
+- `gh issue create --title <title> --body-file <一時ファイル> --label <label>`
 - 成功したら Issue の URL を報告する
 
 ### 7. 子 Issue への分解
@@ -125,7 +125,7 @@ description: ユーザーが GitHub Issue の起票・作成・下書きを依�
 親トラッキング Issue は作らず、各 Issue の本文末尾に `Related: #番号` を入れる。番号は起票するまで確定しないため、次の順序で解決する:
 
 1. Issue を順に起票する(先行 Issue の番号は判明済みなので、後続 Issue の本文には起票前に反映できる)
-2. 全件起票後、先行 Issue の本文に後続 Issue の番号を追記する(`gh issue edit <番号> --body-file <一時ファイル>` または MCP Tool の Issue 更新)
+2. 全件起票後、先行 Issue の本文に後続 Issue の番号を追記する(`gh issue edit <番号> --body-file <一時ファイル>`)
 
 ### 途中で失敗した場合
 
