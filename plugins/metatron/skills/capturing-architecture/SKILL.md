@@ -15,7 +15,7 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 - ARCHITECTURE のセクション構成と書式は `../../references/architecture-format.md` に従う。
 - ドラフトの文体は `../../references/writing-discipline.md` に従う。
 - ARCHITECTURE と CLAUDE.md のどちらに書くかは `../../references/document-boundary.md` に従う。
-- 承認を求めるときは、承認の対象(diff・書き換える文面・作るファイルの中身・削除するパス・移す元と先)を、ツールの出力を指さずに応答の本文へ書き写す。ツールの出力はユーザーの画面で折りたたまれる。
+- ユーザーに尋ねるときは、`../../references/asking-the-user.md` に従う。
 
 ## CLI の呼び出し
 
