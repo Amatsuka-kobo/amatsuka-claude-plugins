@@ -1321,7 +1321,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 - `orchestrating-runs` の §0 の冒頭で、run を誰が始めたかと依頼の中身を確かめる。Claude の判断で起動し、引数が無いか自由記述で、依頼が文書の作成・編集だけなら、state もブランチも作らずに抜けて run の外で直す。
 - 文書は、プログラムと AI の挙動を変えないファイルに限る。指示書と intent 文書は含めない。言い切れないときは run を進める。
 - ユーザーがこの依頼のために `/codiel:run` を入力したとき、Codiel や run を使うよう言葉で頼んだとき、Issue 番号・URL・intent パス・`--workflow` を渡したときは、従来どおり進む。
-- 採らなかった案: `commands/run.md` に `disable-model-invocation: true` を付ける案は、Claude が自分で run を始める動きも止めるので採らない。description に除外を書く案は、prompt-smith の description の発火の測定で除外の列挙が発火を変えなかったので採らない(#451 の検討)。
+- 採らなかった案: `commands/run.md` に `disable-model-invocation: true` を付ける案は、Claude が自分で run を始める動きも止めるので採らない。description に除外を書く案は、除外の列挙で発火を確実に止められる裏付けが無いので採らない(#451)。
 
 ### intent のドラフトを先にファイルへ書く
 

@@ -604,7 +604,7 @@ digraph codiel_run {
   node [fontname="sans-serif"];
 
   start [label="/codiel:run [--workflow]\n[<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]", shape=ellipse];
-  docexit [label="Claude の判断で起動し、\n引数が無いか自由記述で、\n依頼が文書だけ?", shape=diamond];
+  docexit [label="ユーザーの入力や頼みが無く\nClaude の判断で起動し、\n引数が無いか自由記述で、\n依頼が文書だけ?", shape=diamond];
   docdone [label="run を作らずに抜け、\n文書を直接直す", shape=ellipse];
   precheck [label="前提チェック\nB + C + D / raguel MCP / check-intent-env", shape=box];
   sync [label="outcome 自動同期\n(raguel-gating。github は gh pr view、\nlocal は git merge-base で判定)", shape=box];
