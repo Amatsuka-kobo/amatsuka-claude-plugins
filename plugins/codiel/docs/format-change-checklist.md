@@ -8,6 +8,7 @@ codiel が定める書式を変更したときに、同じコミットで追随�
 - [ ] `skills/filing-followup-issues/references/local-mode.md` の intent 草案の書き方(`status: proposed`・frontmatter の `run`・原文のセクションに置くマーカー)
 - [ ] `skills/syncing-intents/references/persistent-layer.md` の持続層への取り込み(`## 意図的な制約` の表を読む箇所)
 - [ ] `skills/preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承`
+- [ ] `references/intent-common.md` の「承認前のドラフト」(`status: proposed` の意味と置き場)
 - [ ] `skills/capturing-intent/SKILL.md` の `## 意図的な制約` と `## 合意済み事項` の書き方
 - [ ] `references/intent-common.md` の「親 Issue とサブ Issue の起票とつなぎ」(ラベル・依存の書き方・マーカー・つなぎのコマンド)
 - [ ] `skills/orchestrating-runs/references/adjust.md` の「原文の追記」の表(原文への追記を書くタイミングとコミットの扱い)と、`skills/orchestrating-runs/SKILL.md` §2.4 の追記の規則を揃える。`intent-format.md` の `status` の表にある `abandoned` の例外(`commit-failed`・`migrate`・`restart-workflow` など、元の値を保つ停止の理由)が、その一覧の正本である。`stop --reason` に元の値を保つ理由を足したら、この注記を揃える

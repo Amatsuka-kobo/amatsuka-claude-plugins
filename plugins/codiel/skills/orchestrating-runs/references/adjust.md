@@ -56,7 +56,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 4. `adjust-end` の直後は `mark-ask` が使えないので、確認をここで終える。
    - フェーズ名で戻すときは、コミットしていない変更をコミットするか退避するかを人に聞いて片付ける。未コミットの原文の追記は、コミットする。
    - 未コミットの E2E のレポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは残す。
-   - 戻り先が `intent` のときは、手順5の前に、ドラフトの作成と承認ゲートを済ませる。標準の run は `capturing-intent` の `SKILL.md` の手順3〜4、Workflow モードは `capturing-intent` の `references/workflow-intents.md` の「adjust で intent に戻す」の項目1〜4に従う。ドラフトは文書へ書かず、会話の中に置く。
+   - 戻り先が `intent` のときは、手順5の前に、ドラフトの作成と承認ゲートを済ませる。標準の run は `capturing-intent` の `SKILL.md` の手順3〜4、Workflow モードは `capturing-intent` の `references/workflow-intents.md` の「adjust で intent に戻す」の項目1〜4に従う。ドラフトは `.codiel/runs/<slug>/intent-drafts/` に置き、intent 文書へは書かない。
    - Raguel の ASK の評価待ちで割り込んだ run を戻すときは、ASK を越えて戻してよいかを人に聞く。承認されたら `--human-approved` を付ける。未裁定の STOP があると `adjust-end` は失敗するので、`stop` で止め、人の裁定の後に `reopen --human-approved` で再開する。
    - `integration` が `github` で `state.pr.url` が null でないときは、`gh pr view <state.pr.url> --json state` で PR の状態を確かめる。`OPEN` でなく、戻り先が `review` 以降のときは、新しい PR が作られず直した内容が届かないことを人に伝え、`pr` を推奨にして選び直してもらう。戻り先が `pr` 以前なら、`pr` フェーズが新しい PR を作る。
 5. `node <plugin-root>/scripts/codiel-state.mjs adjust-end --slug <slug> --to <フェーズ|continue> [--human-approved]` を1回呼ぶ。失敗したときは、標準エラー出力の理由に従って直し、1回だけ呼び直す。`continue` が失敗したときは、戻り先を選び直す。

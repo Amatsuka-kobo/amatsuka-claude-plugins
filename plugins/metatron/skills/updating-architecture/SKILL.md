@@ -174,7 +174,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 
 - `../../references/architecture-format.md`・`../../references/writing-discipline.md`・`../../references/document-boundary.md` を読む。
 - ARCHITECTURE の各セクションを規定と照らし、合わない箇所を候補に加える。
-- 書式の表に無い見出しは候補に加える。旧見出しは「旧構成の移行」の候補に、`## ADR 一覧` は「旧 ADR 一覧」の候補に回し、監査の候補と二重にしない。監査だけの依頼でも、旧見出しの有無は `get architecture` の本文で確かめる。
+- 書式の表に無い `##` の見出しは候補に加える。旧見出しは「旧構成の移行」の候補に、`## ADR 一覧` は「旧 ADR 一覧」の候補に回し、監査の候補と二重にしない。監査だけの依頼でも、旧見出しの有無は `get architecture` の本文で確かめる。
 - 旧見出しの本文には監査の候補を作らない。書き方は移行の起草で直す。
 - CLAUDE.md に書く内容(`document-boundary.md` の作業の進め方)が ARCHITECTURE にあれば、CLAUDE.md へ移す候補に加える。CLAUDE.md に同じ内容が既にあるときは「削れる内容」の候補で扱い、二重にしない。
 - 候補には、当たった規定の文書名と項目を添える。
@@ -194,7 +194,8 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 ## 5. 起草
 
 - 文面は `../../references/writing-discipline.md` の執筆規律に従って書く。
-- セクションごとに書く内容は `../../references/architecture-format.md` に合わせる。
+- セクションごとに書く内容は `../../references/architecture-format.md` の該当節と、同じ文書の「小見出し」の規定に合わせる。
+- 草案の項目が入れ子を含めて 7 を超えるときだけ記入例の分け方に倣い、小見出しはプロジェクトの対象で名付ける。
 - 欠けているセクションを足すときは `scan` を実行し、その事実で埋まる範囲だけを草案にする。埋まらない箇所は推測せずユーザーに聞く。
 - `## 禁止事項`・`## 変更時の追随`・`## テスト方針` の草案を `scan` の事実から起こさない。移す元が無く、セクションが欠けているときは `../../docs/ARCHITECTURE.example.md` の該当セクションの記入例を型にし、既存の設定ファイルと文書から既定の草案を作る。
 - `## 禁止事項` の起草では、`../../references/check-format.md` の `no-import` で判定できる禁止(import の方向)に、`json metatron:checks` の定義の案を添える。定義を書いたら、手順 10 の書き込みの後に `check` を実行し、違反と終了コードを手順 13 で報告する。
