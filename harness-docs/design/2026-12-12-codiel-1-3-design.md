@@ -483,6 +483,12 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 | J17 | 戻すときは裁定の無い ASK を最新の評価に限らず数え、承認した ASK を `approvedStops` に残す | 最新の評価だけを見ると、ASK の後に別の評価を足して外せる。承認を残さないと、戻すたびに同じ承認を求める(#365 のレビュー) |
 | J18 | guard-bash も `archive/*.json` を守る | guard-write だけでは、シェルのリダイレクトや `rm` で STOP の出どころを消せる(#365 のレビュー) |
 | J19 | adjust の途中で止めた run があるうちは、宛先を問わずプロジェクト全体の push と PR の作成を拒み、別の slug の `init` と `reopen` を失敗させる(#438) | J14 は `stop` で `adjust` が消えると外れる。止めた run のブランチと宛先を照らす方式は、`cd`・`pushd`・`env -C`・`GIT_DIR` などシェルの書き方で迂回できた。別の run を許すと、その run は PR を出せず、止めた run も `reopen` できなくなる |
+| J20 | Raguel の設定(`.codiel/config.json`・`RAGUEL_CONFIG` のファイル)と `RAGUEL_CONFIG` の代入は run が active・awaiting_human の間だけ守り、記録(`casesDir` の配下)は終わっていない run(stopped・awaiting_outcome と、state を読めない run を含む)がある間守る(#435) | 止めた後に記録を書き換えると、`reopen` と `adjust-end` が数える裁定の無い ASK と STOP を偽れる。止めた run は片付けずに残ることが多く、設定まで守ると、その間ずっと `/codiel:init` のやり直しと設定の変更を拒む。止めた後の設定の書き換えによる置き場の差し替えは、既知の限界にする |
+| J21 | run の中で `gh pr create` のほかの経路(`gh api`・`curl`・hub・GitHub MCP)で作る PR は、フェーズの検査を通っても拒む(#435) | これらの経路は `codiel` ラベルを付けられない。ラベルの無い PR は、codiel が対応する PR として見分けられない |
+| J22 | push とみなすのは、コミットを運ぶ書き込み(ファイルの書き込み・ref の作成と更新・マージの作成)だけにし、ref の削除と PR のマージは含めない(#435) | ref の削除は新しいコミットを運ばない。サブのブランチを消す手順(`git/refs` への DELETE)を止めないためでもある。ref の作成は、API で作ったコミットを指せば push を経ずに新しいコミットのブランチができるので含める。PR のマージが運ぶのは既にリモートにある PR のコミットだけで、手元の未検査のコミットを運ばない |
+| J23 | 中身を読めない送信(`--input -`・`@-`・読めないファイル)を書き込みとみなすのは GraphQL だけにし、REST はメソッドとエンドポイントで決める(#435) | GraphQL は書き込みの種類が中身の mutation にしか現れない。REST はエンドポイントで決まるので、中身を読めなくても判定できる |
+| J24 | 行の走査は、行の中のどの位置の git も起動と読む。コミットメッセージ・検索の語・引数の値の `git push` と、語の中の `git-push` の誤検知は、回避の書き方(メッセージをファイルにして `-F` で渡す、`grep "git[ ]push"` のように語を分ける)で受け入れる(#435) | 位置で絞ると、heredoc と here-string でシェルへ渡す本文の `xargs git push`・`eval`・`$( )`・`find -exec` と、force push と保護ブランチへの push の常時の拒否が抜けた。拒否の理由文に回避の書き方を添える。後続の改善として、シェルへ渡す heredoc の本文を字句解析に通せば、誤検知を減らせる |
+| J25 | finalize の間に Bash で製品のファイルを書き換えてコミットすることは、hook で制限しない(#435) | Bash の書き込み先は字句で特定できない。finalize には intent の更新のコミットと E2E のレポートを消す `git rm` の正当な手順がある。確実に止めるには、finalize の開始時の HEAD を state に残し、push の時に差分を照らす必要がある |
 
 ## 7. 採らなかった案
 
@@ -524,7 +530,7 @@ Raguel MCP に、確認を Jev に裁定させるツールを足す(#374)。ツ�
 - 割り込みの合図はスキルの文面で見分ける(D6)ので、オーケストレーターが答えと取り違えたときは adjust に入らない。
 - STOP の直し方の案と、Jev に渡す確認の選択肢は LLM が作る。ツールは形式だけを検査する(2.0 の 5.4)。
 - Auto Ask を切るには鍵を外すしかなく、鍵を外すと Raguel の Jev による内容の判定も止まる。
-- adjust の途中で止めた run があるうちは、止めた run を脇に置いたまま無関係な push や別の run を進められない(J19)。解除はその run を再開して `adjust-end` を通すか、`reopen --to <adjust 以外>` の後に `stop` で止める。git の alias・`gh api`・スクリプトの中の push など、hook の字句の検出を経ない push は拾わない(#435)。
+- adjust の途中で止めた run があるうちは、止めた run を脇に置いたまま無関係な push や別の run を進められない(J19)。解除はその run を再開して `adjust-end` を通すか、`reopen --to <adjust 以外>` の後に `stop` で止める。git の alias・`gh api`・`curl`・GitHub MCP の書き込み・インタプリタの `-c`・`-e` の中の push は拾う(#435、J22)。スクリプトのファイルの中の push、コマンド名を変数で渡した起動、`GIT_CONFIG_*`・`GIT_COMMON_DIR` を使った push は拾わない。
 - 1.2 で intent だけを残した run は、1.3 で同じ intent から本来の run を始められない(D3 の例外は 1.3 の run に限る)。slug を付け直して始める。
 
 ## 出典

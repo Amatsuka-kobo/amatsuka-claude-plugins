@@ -293,7 +293,7 @@ head = 既知の証拠ファイルを名前順に H(prev + name + ":" + sha256) 
 
 - verdict と judgeStatus をチェーンの入力に含めるので、verdict.json だけを書き換えると `chainHead` が合わなくなる。`prevChainHead` で前の attempt の差し替えや削除も検出する。
 - 照合するのは既知の証拠ファイル名だけで、エディタの一時ファイルなどは無視する。
-- チェーンは秘密の鍵を持たないので、計算手順を知る者はすべてを書き直せる。書き直しを防ぐのは codiel の guard で、run が active か awaiting_human の間、`.codiel/config.json`・`RAGUEL_CONFIG` のファイル・`casesDir` の配下への書き込みを拒む。チェーンが検出するのは部分的な書き換えである。
+- チェーンは秘密の鍵を持たないので、計算手順を知る者はすべてを書き直せる。書き直しを防ぐのは codiel の guard で、run が active か awaiting_human の間は `.codiel/config.json`・`RAGUEL_CONFIG` のファイルへの書き込みを、終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間は `casesDir` の配下への書き込みを拒む。チェーンが検出するのは部分的な書き換えである。
 - 検証の不一致は `casefile/tampered`(stop)になり、人の裁定でも覆せない。
 
 ## 12. 判例は人の裁定と incident だけから作る

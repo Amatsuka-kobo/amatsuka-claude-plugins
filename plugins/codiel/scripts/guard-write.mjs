@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 // src/hooks/guard-write.ts
-import fs4 from "node:fs";
-import path4 from "node:path";
+import fs5 from "node:fs";
+import path5 from "node:path";
 
 // src/codiel-state.ts
 import fs3 from "node:fs";
@@ -688,6 +688,38 @@ function readSubState(parent, sub) {
   return st;
 }
 
+// src/hooks/runs.ts
+import fs4 from "node:fs";
+import path4 from "node:path";
+var UNFINISHED = /* @__PURE__ */ new Set([
+  "active",
+  "awaiting_human",
+  "awaiting_outcome",
+  "stopped"
+]);
+function unfinishedRuns(root) {
+  const runsRoot = path4.join(root, ".codiel", "runs");
+  let dirs;
+  try {
+    dirs = fs4.readdirSync(runsRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return dirs.flatMap((d) => {
+    if (!d.isDirectory()) return [];
+    const direct = fs4.existsSync(path4.join(runsRoot, d.name, "state.json"));
+    try {
+      const r = readRun(root, d.name);
+      if (r === null || r.legacy) return [];
+      if (typeof r.state.phases !== "object" || r.state.phases === null)
+        return direct ? [d.name] : [];
+      return UNFINISHED.has(r.state.status) ? [d.name] : [];
+    } catch {
+      return direct ? [d.name] : [];
+    }
+  });
+}
+
 // src/hooks/guard-write.ts
 var DOC_PHASES = /* @__PURE__ */ new Set([
   "intent",
@@ -732,15 +764,15 @@ function hasDanglingLink(abs) {
   let cur = abs;
   for (; ; ) {
     try {
-      if (!fs4.lstatSync(cur).isSymbolicLink()) return false;
+      if (!fs5.lstatSync(cur).isSymbolicLink()) return false;
       try {
-        fs4.realpathSync(cur);
+        fs5.realpathSync(cur);
         return false;
       } catch {
         return true;
       }
     } catch {
-      const parent = path4.dirname(cur);
+      const parent = path5.dirname(cur);
       if (parent === cur) return false;
       cur = parent;
     }
@@ -751,11 +783,11 @@ function realpathOrAncestor(abs) {
   let rest = "";
   while (true) {
     try {
-      return path4.join(fs4.realpathSync(dir), rest);
+      return path5.join(fs5.realpathSync(dir), rest);
     } catch {
-      const parent = path4.dirname(dir);
+      const parent = path5.dirname(dir);
       if (parent === dir) return abs;
-      rest = path4.join(path4.basename(dir), rest);
+      rest = path5.join(path5.basename(dir), rest);
       dir = parent;
     }
   }
@@ -769,7 +801,7 @@ function toPosix(p) {
   return p.replaceAll("\\", "/");
 }
 function normalizeRel2(p) {
-  return path4.posix.normalize(toPosix(p)).replace(/\/+$/, "");
+  return path5.posix.normalize(toPosix(p)).replace(/\/+$/, "");
 }
 function underDir(repoRel, dir) {
   return dir === "." || repoRel.startsWith(`${dir}/`);
@@ -802,12 +834,12 @@ function frontmatterTests(text) {
 function recordedTests(testsRoot) {
   const found = /* @__PURE__ */ new Set();
   const walk = (dir) => {
-    if (!fs4.existsSync(dir)) return;
-    for (const e of fs4.readdirSync(dir, { withFileTypes: true })) {
-      const p = path4.join(dir, e.name);
+    if (!fs5.existsSync(dir)) return;
+    for (const e of fs5.readdirSync(dir, { withFileTypes: true })) {
+      const p = path5.join(dir, e.name);
       if (e.isDirectory()) walk(p);
       else if (e.name === "spec.md")
-        for (const t of frontmatterTests(fs4.readFileSync(p, "utf8")))
+        for (const t of frontmatterTests(fs5.readFileSync(p, "utf8")))
           found.add(normalizeRel2(t));
     }
   };
@@ -830,7 +862,7 @@ function worktreeElements(st, wtRel) {
 function intentParent(abs, content) {
   let text = "";
   try {
-    text = fs4.readFileSync(abs, "utf8");
+    text = fs5.readFileSync(abs, "utf8");
   } catch {
     text = typeof content === "string" ? content : "";
   }
@@ -845,16 +877,16 @@ function intentParent(abs, content) {
 }
 var CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i;
 function isUnder(p, dir) {
-  const rel = path4.relative(dir, p);
-  return rel === "" || rel !== ".." && !rel.startsWith(`..${path4.sep}`) && !path4.isAbsolute(rel);
+  const rel = path5.relative(dir, p);
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${path5.sep}`) && !path5.isAbsolute(rel);
 }
-function raguelTarget(abs, mainRoot) {
+function raguelTarget(abs, mainRoot, withConfig) {
   const absReal = realpathOrAncestor(abs);
-  if (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(absReal))
+  if (withConfig && (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(absReal)))
     return ".codiel/config.json";
   const env = process.env.RAGUEL_CONFIG;
-  if (env) {
-    const file = path4.resolve(env);
+  if (env && withConfig) {
+    const file = path5.resolve(env);
     if (abs === file || absReal === realpathOrAncestor(file))
       return `RAGUEL_CONFIG \u304C\u6307\u3059 ${file}`;
   }
@@ -873,13 +905,13 @@ try {
   const cwd = input.cwd ?? process.cwd();
   const filePath = input.tool_input?.file_path;
   if (!filePath) pass();
-  const abs = path4.resolve(cwd, filePath);
+  const abs = path5.resolve(cwd, filePath);
   const STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/i;
-  const isStateFile = (p) => path4.basename(p) === "state.json" || path4.basename(path4.dirname(p)) === "archive" && p.endsWith(".json");
+  const isStateFile = (p) => path5.basename(p) === "state.json" || path5.basename(path5.dirname(p)) === "archive" && p.endsWith(".json");
   const mainRoot = findMainRoot(cwd);
   const runsDirs = [
-    path4.join(mainRoot, ".codiel", "runs"),
-    resolvePhysicalPath(mainRoot, path4.join(".codiel", "runs"))
+    path5.join(mainRoot, ".codiel", "runs"),
+    resolvePhysicalPath(mainRoot, path5.join(".codiel", "runs"))
   ];
   if ([
     abs,
@@ -893,12 +925,12 @@ try {
       "state.json \u3068\u30B5\u30D6\u306E archive/*.json \u306F codiel-state \u30B9\u30AF\u30EA\u30D7\u30C8\u7D4C\u7531\u3067\u306E\u307F\u5909\u66F4\u3067\u304D\u307E\u3059(\u30D5\u30A7\u30FC\u30BA\u98DB\u3070\u3057\u30FB\u30B2\u30FC\u30C8\u507D\u88C5\u306E\u9632\u6B62)"
     );
   const run = findActiveRun(mainRoot);
-  if (run) {
-    const target = raguelTarget(abs, mainRoot);
+  if (run || unfinishedRuns(mainRoot).length > 0) {
+    const target = raguelTarget(abs, mainRoot, run !== null);
     if (target)
       emit(
         "deny",
-        `run \u306E\u9593(active\u30FBawaiting_human)\u306F Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${target})\u3092\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F run \u3092\u6B62\u3081\u308B\u304B\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
+        `Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${target})\u306F\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u8A18\u9332\u306F\u7D42\u308F\u3063\u3066\u3044\u306A\u3044 run(active\u30FBawaiting_human\u30FBawaiting_outcome\u30FBstopped)\u304C\u3042\u308B\u9593\u3001\u8A2D\u5B9A\u306F run \u304C active\u30FBawaiting_human \u306E\u9593\u5B88\u308A\u307E\u3059\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
   }
   if (!run) pass();
@@ -932,10 +964,10 @@ try {
   const repoRoot = findRepoRoot(mainRoot);
   const mainReal = realpathOrAncestor(mainRoot);
   const absReal = realpathOrAncestor(abs);
-  const wt = WORKTREE_REL_RE.exec(toPosix(path4.relative(mainReal, absReal)));
-  const worktreeRoot = wt ? path4.join(mainReal, wt[1]) : null;
-  const codielRel = wt ? wt[2] ?? "" : toPosix(path4.relative(mainRoot, abs));
-  const repoRel = wt ? wt[2] ?? "" : toPosix(path4.relative(repoRoot, absReal));
+  const wt = WORKTREE_REL_RE.exec(toPosix(path5.relative(mainReal, absReal)));
+  const worktreeRoot = wt ? path5.join(mainReal, wt[1]) : null;
+  const codielRel = wt ? wt[2] ?? "" : toPosix(path5.relative(mainRoot, abs));
+  const repoRel = wt ? wt[2] ?? "" : toPosix(path5.relative(repoRoot, absReal));
   if (sub && phase === null)
     emit(
       "ask",
@@ -950,13 +982,13 @@ try {
     if (hasDanglingLink(abs))
       emit(
         "ask",
-        `${toPosix(path4.relative(mainRoot, abs))} \u306F\u3001\u6307\u3059\u5148\u306E\u7121\u3044 symlink \u3092\u901A\u308A\u307E\u3059\u3002\u66F8\u304D\u8FBC\u307F\u5148\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093`
+        `${toPosix(path5.relative(mainRoot, abs))} \u306F\u3001\u6307\u3059\u5148\u306E\u7121\u3044 symlink \u3092\u901A\u308A\u307E\u3059\u3002\u66F8\u304D\u8FBC\u307F\u5148\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093`
       );
-    const logical = WORKTREE_REL_RE.exec(toPosix(path4.relative(mainRoot, abs)));
+    const logical = WORKTREE_REL_RE.exec(toPosix(path5.relative(mainRoot, abs)));
     if (logical && (!wt || wt[1] !== logical[1]))
       emit(
         "ask",
-        `${toPosix(path4.relative(mainRoot, abs))} \u306F\u3001symlink \u3092\u901A\u3057\u3066 worktree \u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059`
+        `${toPosix(path5.relative(mainRoot, abs))} \u306F\u3001symlink \u3092\u901A\u3057\u3066 worktree \u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059`
       );
   }
   if (!sub && run.state.intent === repoRel) pass();
@@ -964,8 +996,8 @@ try {
     if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass();
     if (!sub && (run.state.phase === "intent" || run.state.phase === "discuss") && /^docs\/intents\/[^/]+\.md$/.test(repoRel) && intentParent(abs, input.tool_input?.content) === run.state.runId)
       pass();
-    const realRel = toPosix(path4.relative(mainReal, absReal));
-    if (!sub && (wt !== null || !realRel.startsWith(".codiel/")) && realRel !== ".." && !realRel.startsWith("../") && !path4.isAbsolute(realRel) && (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-")))
+    const realRel = toPosix(path5.relative(mainReal, absReal));
+    if (!sub && (wt !== null || !realRel.startsWith(".codiel/")) && realRel !== ".." && !realRel.startsWith("../") && !path5.isAbsolute(realRel) && (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-")))
       emit(
         "ask",
         `Workflow \u306E\u5B9F\u884C\u4E2D(\u5F85\u3061: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})\u306B\u3001\u9032\u884C\u4E2D\u306E\u30B5\u30D6 intent \u306E worktree \u306E\u5916\u306E ${realRel} \u3078\u66F8\u304D\u8FBC\u3082\u3046\u3068\u3057\u3066\u3044\u307E\u3059`
@@ -1021,7 +1053,7 @@ try {
       const testEdit = phase === "fix-loop" && st.testEdit === true;
       if (!testEdit && (underDir(repoRel, testsDir) && /(^|\/)(spec|cases)\.md$/.test(repoRel) || // サブの test-code が記録したテストは、マージの前はサブの worktree にしか無い
       recordedTests(
-        path4.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)
+        path5.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)
       ).has(repoRel)))
         emit(
           "ask",
@@ -1040,7 +1072,7 @@ try {
       );
     let domain = st.domain;
     if (worktreeRoot && !sub) {
-      const wtRel = normalizeRel2(path4.relative(repoRoot, worktreeRoot));
+      const wtRel = normalizeRel2(path5.relative(repoRoot, worktreeRoot));
       const hits = worktreeElements(run.state, wtRel);
       if (hits.length >= 2)
         emit(
@@ -1051,12 +1083,12 @@ try {
     }
     if (domain && !codielRel.startsWith(".codiel/") && !isE2eReport(repoRel, config.testsDir)) {
       const cwdWt = WORKTREE_REL_RE.exec(
-        toPosix(path4.relative(mainReal, realpathOrAncestor(cwd)))
+        toPosix(path5.relative(mainReal, realpathOrAncestor(cwd)))
       );
-      const docStart = cwdWt ? path4.join(repoRoot, cwdWt[2] ?? "") : cwd;
+      const docStart = cwdWt ? path5.join(repoRoot, cwdWt[2] ?? "") : cwd;
       const mainDocRoot = findDocRoot(docStart);
-      const docRoot = worktreeRoot ? path4.join(worktreeRoot, path4.relative(repoRoot, mainDocRoot)) : mainDocRoot;
-      const docRel = toPosix(path4.relative(docRoot, absReal));
+      const docRoot = worktreeRoot ? path5.join(worktreeRoot, path5.relative(repoRoot, mainDocRoot)) : mainDocRoot;
+      const docRel = toPosix(path5.relative(docRoot, absReal));
       const { domains: rawDomains, warnings } = readDomainsResult(docStart);
       const domains = toDomainMap(rawDomains);
       if (domains) {
