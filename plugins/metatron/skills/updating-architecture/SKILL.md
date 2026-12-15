@@ -110,6 +110,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 
 対象がルートの文書で、正本(`architecture.exists`)が無く、`migrationCandidates` が空でないときは、手順 2 へ進む前に正本へ移す。
 
+- 拡張子が `.md` でない候補は示さず、移さない。残る候補の数で次の 2 項目を当てる。
 - 候補が 1 件のときは、移す元と移す先(`architecture.relative`)を示して承認を得る。
 - 候補が 2 件以上のときは、どれを正本にするかをユーザーに選ばせる。選ばれなかった候補は移さない。
 - 承認を得てから `move-architecture --from <候補>` を実行し、`get config` を実行し直す。
