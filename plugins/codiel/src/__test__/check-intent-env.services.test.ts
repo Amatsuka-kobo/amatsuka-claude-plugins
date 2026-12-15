@@ -214,6 +214,24 @@ test("bee: SSH のホストは --space で .git を除き、引数だけでも�
   expect(lines(log2)[1]).toBe("user me --json id --space sp.backlog.jp")
 })
 
+test("--github-host: remote が GitHub でなくても、課題のホストで gh の認証を確かめる", () => {
+  const log = path.join(tmpdir(), "gh.log")
+  const gh = [
+    "#!/bin/sh",
+    `echo "$@" >> ${log}`,
+    'if [ "$1" = "--version" ]; then echo "gh version 2.99.0"; exit 0; fi',
+    '[ "$4" = "github.com" ]',
+    ""
+  ].join("\n")
+  const repo = gitRepo("git@gitlab.com:g/r.git")
+  const bin = fakeBin({ gh })
+  expect(runScript(repo, [bin]).ghAuthenticated).toBe(false)
+  const out = runScript(repo, [bin], {}, ["--github-host", "github.com"])
+  expect(out.ghAuthenticated).toBe(true)
+  expect(out.repoSlug).toBe(null)
+  expect(lines(log)).toContain("auth status --hostname github.com")
+})
+
 test("引数の順は問わず、projectDir は位置引数として使える", () => {
   const dir = gitRepo("git@git.example.com:a/b.git")
   const stdout = runTs(SCRIPT, ["--gitlab-host", "git.example.com", dir], {

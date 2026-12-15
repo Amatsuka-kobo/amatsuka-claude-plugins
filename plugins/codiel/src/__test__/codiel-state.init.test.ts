@@ -388,6 +388,45 @@ test("set-integration は、記録済みの課題を指せなくなる ticket �
     expect(change(from, issue, to).code, `${from} ${to}`).toBe(0)
 })
 
+test("init は課題の置き場を config.json から写し、課題を記録した run では後の変更を反映しない", () => {
+  const root = tmpProject()
+  const config = (body: object) => {
+    fs.mkdirSync(path.join(root, ".codiel"), { recursive: true })
+    fs.writeFileSync(
+      path.join(root, ".codiel/config.json"),
+      JSON.stringify(body)
+    )
+  }
+  const set = (ticket: string) =>
+    run(root, [
+      "set-integration",
+      "--slug",
+      "demo",
+      "--ticket",
+      ticket,
+      "--vcs",
+      "gitlab",
+      "--image-upload",
+      "none"
+    ]).out.state
+  const host = "https://gl.example.com"
+  config({ ticket: "gitlab", ticketProject: "g/a", hosts: { gitlab: host } })
+  const st = init(root, "demo", { ticket: "gitlab", vcs: "gitlab", issue: "3" })
+  expect(st.out.state).toMatchObject({ ticketProject: "g/a", ticketHost: host })
+  // 同じ番号が別のプロジェクトの課題を指さないよう、置き場を変えない
+  config({ ticket: "gitlab", ticketProject: "g/b" })
+  expect(set("gitlab")).toMatchObject({
+    ticketProject: "g/a",
+    ticketHost: host
+  })
+  expect(set("none")).toMatchObject({ ticketProject: null, ticketHost: null })
+})
+
+test("設定が無い run は、課題の置き場を null で持つ", () => {
+  const st = init(tmpProject()).out.state
+  expect(st).toMatchObject({ ticketProject: null, ticketHost: null })
+})
+
 test("--integration を渡すと、--ticket と --vcs に分かれたことを案内する", () => {
   const r = run(tmpProject(), ["set-integration", "--integration", "github"])
   expect(r.code).toBe(1)

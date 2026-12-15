@@ -801,6 +801,19 @@ function issueOf(flags, ticket) {
     );
   return Number(v);
 }
+function ticketTarget(root, ticket) {
+  let cfg;
+  try {
+    cfg = readCodielConfig(findMainRoot(root));
+  } catch (e) {
+    return fail(e.message);
+  }
+  const own = cfg.ticket === ticket;
+  return {
+    ticketProject: own ? cfg.ticketProject : null,
+    ticketHost: own && (ticket === "gitlab" || ticket === "backlog") ? cfg.hosts[ticket] ?? null : null
+  };
+}
 function issueFits(issue, from, to) {
   if (issue === null || from === to || to === "none") return true;
   return from === "none" && typeof issue === "string" === (to === "backlog");
@@ -1005,6 +1018,8 @@ function readSubState(parent, sub) {
   const st = readState(path3.join(subDir(parent, sub), "state.json"));
   st.ticket = parent.state.ticket;
   st.vcs = parent.state.vcs;
+  st.ticketProject = parent.state.ticketProject;
+  st.ticketHost = parent.state.ticketHost;
   st.imageUpload = parent.state.imageUpload;
   st.knowledgeTarget = parent.state.knowledgeTarget;
   if (parent.state.domainMode) st.domainMode = parent.state.domainMode;
@@ -1459,6 +1474,7 @@ function main(argv, root = process.cwd()) {
       mode
     );
     if (flags["base-branch"]) state.baseBranch = flags["base-branch"];
+    Object.assign(state, ticketTarget(root, services.ticket));
     if (domainMode) state.domainMode = domainMode;
     const p = runStatePath(root, slug);
     writeState(p, state);
@@ -2327,6 +2343,8 @@ function main(argv, root = process.cwd()) {
       fail(
         `ticket \u3092 ${st.ticket} \u304B\u3089 ${services.ticket} \u306B\u5909\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u8A18\u9332\u6E08\u307F\u306E\u8AB2\u984C\u304C\u3001\u5909\u3048\u305F\u5F8C\u306E\u30B5\u30FC\u30D3\u30B9\u306E\u8AB2\u984C\u3092\u6307\u3055\u306A\u3044\u305F\u3081\u3067\u3059\u3002ticket \u3092\u623B\u3057\u3066\u7D9A\u3051\u308B\u304B\u3001run \u3092\u6B62\u3081\u3066\u65B0\u3057\u3044 slug \u306E intent \u3067\u59CB\u3081\u3066\u304F\u3060\u3055\u3044`
       );
+    if (services.ticket !== st.ticket || issues.every((i) => i === null))
+      Object.assign(st, ticketTarget(root, services.ticket));
     Object.assign(st, services);
     latest.state.imageUpload = upload;
     writeState(latest.statePath, latest.state);

@@ -246,6 +246,8 @@ function readSubState(parent, sub) {
   const st = readState(path2.join(subDir(parent, sub), "state.json"));
   st.ticket = parent.state.ticket;
   st.vcs = parent.state.vcs;
+  st.ticketProject = parent.state.ticketProject;
+  st.ticketHost = parent.state.ticketHost;
   st.imageUpload = parent.state.imageUpload;
   st.knowledgeTarget = parent.state.knowledgeTarget;
   if (parent.state.domainMode) st.domainMode = parent.state.domainMode;

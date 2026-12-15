@@ -6,7 +6,7 @@
 // `docs/intents/` の作成と intent 文書の `status` の更新はスキルが行う
 // (検出のたびにファイルが変わる副作用を持たせないため)。
 //
-// 使い方: node check-intent-env.mjs [projectDir] [--gitlab-host <URL かホスト>] [--backlog-host <URL かホスト>]
+// 使い方: node check-intent-env.mjs [projectDir] [--github-host <ホスト>] [--gitlab-host <URL かホスト>] [--backlog-host <URL かホスト>]
 // 引数の順は問わない。--gitlab-host / --backlog-host は Self-Managed・独自ドメインの
 // ホストを渡す口で、glab・bee の認証確認の対象にもなる。
 //
@@ -86,21 +86,27 @@ function normalizeHost(value: string | undefined): string | null {
 // 位置引数は projectDir(最初の 1 つ)、--gitlab-host / --backlog-host は値を次の引数から読む。
 function parseArgs(argv: string[]) {
   let projectDir: string | undefined
+  let githubHostArg: string | null = null
   let gitlabHostArg: string | null = null
   let backlogHostArg: string | null = null
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === "--gitlab-host" || a === "--backlog-host") {
+    if (
+      a === "--github-host" ||
+      a === "--gitlab-host" ||
+      a === "--backlog-host"
+    ) {
       // 値が欠けて次のフラグが続くときは、そのフラグを値として読まない
       const value = argv[i + 1]?.startsWith("--") ? undefined : argv[++i]
-      if (a === "--gitlab-host") gitlabHostArg = normalizeHost(value)
+      if (a === "--github-host") githubHostArg = normalizeHost(value)
+      else if (a === "--gitlab-host") gitlabHostArg = normalizeHost(value)
       else backlogHostArg = normalizeHost(value)
     } else if (!a.startsWith("--") && projectDir === undefined) projectDir = a
   }
-  return { projectDir, gitlabHostArg, backlogHostArg }
+  return { projectDir, githubHostArg, gitlabHostArg, backlogHostArg }
 }
 
-const { projectDir, gitlabHostArg, backlogHostArg } = parseArgs(
+const { projectDir, githubHostArg, gitlabHostArg, backlogHostArg } = parseArgs(
   process.argv.slice(2)
 )
 
@@ -240,13 +246,13 @@ function ghExitZero(args: string[]): boolean {
 }
 
 const ghInstalled = ghExitZero(["--version"])
-// remoteHost が分かればホストを固定して認証を確かめ、無ければ現行どおりホスト指定なしで確かめる。
+// --github-host(課題だけを GitHub に置く run のホスト)か remoteHost が分かれば、ホストを固定して
+// 認証を確かめる。どちらも無ければホスト指定なしで確かめる。
+const ghHost = githubHostArg ?? remoteHost
 const ghAuthenticated =
   ghInstalled &&
   ghExitZero(
-    remoteHost
-      ? ["auth", "status", "--hostname", remoteHost]
-      : ["auth", "status"]
+    ghHost ? ["auth", "status", "--hostname", ghHost] : ["auth", "status"]
   )
 
 // gh --version の出力(例 "gh version 2.99.0 (2026-09-01)")からバージョン番号を取り出す。

@@ -2,6 +2,7 @@
 
 `ticket` が `backlog` のときの、課題の操作である。本文は、見出しの名前でこのファイルを呼ぶ。コマンドは対象プロジェクトのルートで実行する。本文の「Issue」と「サブ Issue」は、Backlog の課題と子課題を指し、「ラベル」はカテゴリーを指す。
 
+- `ticketProject` は、state があれば `state.ticketProject`、まだ無ければ `config.json` の値を使う。`hosts.backlog` も同じに、state があれば `state.ticketHost` を使う。
 - 対象の URL は `hosts.backlog` で、対象のホストは、その URL からスキーム(`https://`)を除いたものである。対象のプロジェクトは `ticketProject` のプロジェクトキーで、無いときは環境判定の `remotePath`(`PROJ/repo`)の `/` より前である。以下では、プロジェクトキーを `<キー>` と書く。
 - どの `bee` のコマンドにも `--space <対象のホスト>` を付ける。以下のコマンドは `--space` を省いて書く。
 - `bee` の `--json` は、作成者のメールアドレスまで出力する。必ず項目を名指しし、`createdUser`・`updatedUser`・`attachments` のように利用者を入れ子で持つ項目は指定しない。
@@ -143,3 +144,7 @@ bee issue list -p <キー> --parent-issue <親の ID> -L 100 --json issueKey,sum
 ```bash
 bee issue comment <課題キー> --json id < <本文のファイル>
 ```
+
+## 課題を閉じる
+
+Backlog は、PR のマージで課題を閉じない。`bee issue view <課題キー> --json status` の `status.id` が `4`(完了)でなければ、`bee issue close <課題キー>` で閉じる。
