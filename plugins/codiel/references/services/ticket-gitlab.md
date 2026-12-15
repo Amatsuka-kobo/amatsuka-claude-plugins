@@ -27,15 +27,15 @@
 
 ## 課題を読む
 
-次のコマンドで、タイトル・状態・ラベル・本文・人が書いたコメントを読む。コメントは20件ずつなので、20件のときは `-p 2` 以降も読む。
+次のコマンドで、タイトル・状態・ラベル・本文・人が書いたコメントを読む。`page_notes` は、システムの記録を含む、そのページのコメントの数である。コメントは20件ずつなので、`page_notes` が20のときは `-p 2` 以降も読む。
 
 ```bash
-glab issue view <番号> --comments -F json --jq '{title, state, labels, description, comments: [(.Notes // [])[] | select(.system | not) | {author: .author.username, created_at, body}]}'
+glab issue view <番号> --comments -F json --jq '{title, state, labels, description, page_notes: ((.Notes // []) | length), comments: [(.Notes // [])[] | select(.system | not) | {author: .author.username, created_at, body}]}'
 ```
 
 ## 似た課題を探す
 
-`glab issue list --search "<要約のキーワード>" --all -O json --jq '.[] | {iid, title, state, web_url}'` で探す。3文字未満のキーワードは何にも当たらないので、3文字以上で書く。
+`glab issue list --search "<要約のキーワード>" --all -O json --jq '.[] | {iid, title, state, web_url}'` で探す。検索は3文字未満の語を無視する(語がすべて3文字未満なら何にも当たらない)ので、キーワードは3文字以上の語を含める。
 
 ## リポジトリを確かめる
 
@@ -55,7 +55,7 @@ glab issue view <番号> --comments -F json --jq '{title, state, labels, descrip
 
 ## 課題にラベルを付ける
 
-付いているラベルを既に読んでいなければ、`glab issue view <番号> -F json --jq .labels` で読む。無いときだけ、`glab issue update <番号> --label <名前>` で付ける。無い名前を渡すと、`glab` はラベルを作ってしまうので、「ラベルを確かめる」で確かめた名前だけを渡す。
+付いているラベルを既に読んでいなければ、`glab issue view <番号> -F json --jq .labels` で読む。無いときだけ、`glab issue update <番号> --label <名前>` で付ける。無い名前を渡すと `glab` がラベルを作ってしまうので、「ラベルを確かめる」で対象のプロジェクトにあると確かめた名前だけを渡す。
 
 ## テンプレートを探す
 
@@ -70,11 +70,11 @@ glab issue view <番号> --comments -F json --jq '{title, state, labels, descrip
 
 自分で起票する。`gh-utility` の `issue-craft` は使わない。
 
-本文を `<!-- codiel:generated -->` を含むファイルに書き、別の Bash 呼び出しで実行する。出力の最後の行の URL の末尾の数字が、起票した課題の番号である。`-w` / `--web`・`--template`・`--attach` は使わない。
+本文を `<!-- codiel:generated -->` を含むファイルに書き、別の Bash 呼び出しで実行する。出力の最後の行の URL の末尾の数字が、起票した課題の番号である。`-w` / `--web`・`--template`・`--attach` は使わない。ラベルは、「ラベルを確かめる」で対象のプロジェクトにあると確かめた名前だけを渡す。無い名前を渡すと、`glab` がラベルを作ってしまう。
 
 - 親 Issue とサブ Issue のどちらでもない課題: `glab issue create -t "<タイトル>" --description-file <本文のファイル> -l <ラベル> --yes`。複数のラベルは `-l` を繰り返す
-- 親 Issue: 上のコマンドに `-l codiel -l story` を付ける
-- サブ Issue: 親 Issue の下の task として作る。`glab work-items create --type task -t "<タイトル>" --description-file <本文のファイル> --parent <親の番号>` を実行し、続けて `glab issue update <番号> --label codiel --label subtask` でラベルを付ける。task は `-l` を持たない
+- 親 Issue: 上のコマンドの `-l` に `codiel` と `story` を渡す
+- サブ Issue: 親 Issue の下の task として作る。`glab work-items create --type task -t "<タイトル>" --description-file <本文のファイル> --parent <親の番号>` を実行し、続けて `glab issue update <番号> --label <名前>` で、`codiel` と `subtask` を付ける。task は `-l` を持たない
 
 起票した所見は、`reports/review-<m>.md` の該当所見ブロックの末尾へ、次の形で記録する。
 
