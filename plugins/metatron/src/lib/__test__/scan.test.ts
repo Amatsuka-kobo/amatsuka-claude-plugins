@@ -1065,5 +1065,18 @@ test("#290: 外のディレクトリを指す docs の文書と package.json は
 
   const result = scan(dir, { root: dir })
   expect(JSON.stringify(result.documents)).not.toContain("SECRET-DOCS-290")
-  expect(result.warnings.join("\n")).toContain("外にあるため")
+  expect(result.warnings.join("\n")).toContain("package.json の実体")
+})
+
+test("#290: 外を指す tsconfig.json も、読まなかったことを警告する", () => {
+  const outside = mkTmp()
+  writeJson(outside, "tsconfig.json", { compilerOptions: { target: "x" } })
+  const dir = mkTmp()
+  writeJson(dir, "package.json", {})
+  fs.symlinkSync(
+    path.join(outside, "tsconfig.json"),
+    path.join(dir, "tsconfig.json")
+  )
+  const result = scan(dir, { root: dir })
+  expect(result.warnings.join("\n")).toContain("tsconfig.json")
 })

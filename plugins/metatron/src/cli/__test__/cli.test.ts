@@ -1473,3 +1473,52 @@ test("OR9: ARCHITECTURE.md がフォルダでも、本文を読まずに outside
   expect(run.json).toMatchObject({ ok: false, error: "outside_root" })
   expect(String(run.json?.message)).toContain("フォルダ")
 })
+
+test("OR10: 外のまだ無いパスを指すリンクは、未作成として stage せず、外に書かない", () => {
+  const outside = mkTmp()
+  const target = path.join(outside, "new/arch.md")
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  fs.symlinkSync(target, path.join(root, "ARCHITECTURE.md"))
+  expect(runCli(["get", "architecture"], root).json).toMatchObject({
+    error: "outside_root"
+  })
+  const inputPath = writeFile(
+    mkTmp(),
+    "input.json",
+    JSON.stringify({ sections: [{ heading: "システム概要", body: "概要" }] })
+  )
+  const run = runCli(["stage-architecture", "--input", inputPath], root)
+  expect(run.json).toMatchObject({ error: "outside_root" })
+  expect(fs.existsSync(target)).toBe(false)
+})
+
+test("OR11: フォルダ自体が外を指すと、get・stage・check は outside_root で止め、外に書かない", () => {
+  const outside = mkTmp()
+  writeFile(outside, "x.ts", 'import s from "../secret-290/s"\n')
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"paths":{"architecture":["pkg/ARCHITECTURE.md"]}}'
+  )
+  fs.symlinkSync(outside, path.join(root, "pkg"))
+  const flag = ["--architecture", "pkg/ARCHITECTURE.md"]
+  expect(runCli(["get", "architecture", ...flag], root).json).toMatchObject({
+    error: "outside_root"
+  })
+  const check = runCli(["check", ...flag], root)
+  expect(check.json).toMatchObject({ error: "outside_root" })
+  expect(check.stdout).not.toContain("secret-290")
+  const inputPath = writeFile(
+    mkTmp(),
+    "input.json",
+    JSON.stringify({ sections: [{ heading: "システム概要", body: "概要" }] })
+  )
+  const stage = runCli(
+    ["stage-architecture", "--input", inputPath, ...flag],
+    root
+  )
+  expect(stage.json).toMatchObject({ error: "outside_root" })
+  expect(fs.existsSync(path.join(outside, "ARCHITECTURE.md"))).toBe(false)
+})

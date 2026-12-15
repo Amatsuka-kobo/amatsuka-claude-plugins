@@ -6,7 +6,12 @@
 // CLI は読み取り後に一時ファイルを削除しない。
 
 import fs from "node:fs"
-import { realFileInside } from "../lib/inside-root.js"
+import path from "node:path"
+import {
+  readRealFile,
+  realDirInside,
+  realFileInside
+} from "../lib/inside-root.js"
 import { hashContent } from "../lib/staging.js"
 import { stringFlag } from "./args.js"
 import { messageOf } from "./output.js"
@@ -104,11 +109,17 @@ export function readDocument(filePath: string, root: string): DocumentRead {
   try {
     // docRoot の外を指す symlink の先は読まない。本文が会話へ出る。
     // 読むのは確かめた実体パスにする。確かめた後にリンクを差し替えられても、外を読まない。
-    const real = realFileInside(filePath, root)
-    if (real === null) {
-      // 無い(切れたリンクを含む)なら未作成。あるのに外れたなら outside。
+    // フォルダごと外を指すときと、外を指す切れたリンクは、未作成にしない。
+    // 未作成にすると stage・commit がリンクの先(外)に書く。
+    const folderInside = realDirInside(path.dirname(filePath), root)
+    const real = folderInside ? realFileInside(filePath, root) : null
+    if (real === null && folderInside) {
+      // 何も無ければ ENOENT で未作成になる。権限で見えなければ、その理由の警告になる。
+      fs.lstatSync(filePath)
+    }
+    const buf = real === null ? null : readRealFile(real)
+    if (buf === null) {
       // 呼び出し元が outside を理由にして返すので、警告には入れない。
-      fs.statSync(filePath)
       return {
         path: filePath,
         exists: false,
@@ -118,7 +129,6 @@ export function readDocument(filePath: string, root: string): DocumentRead {
         warnings: []
       }
     }
-    const buf = fs.readFileSync(real)
     return {
       path: filePath,
       exists: true,

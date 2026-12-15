@@ -23,6 +23,27 @@ export function realFileInside(file: string, root: string): string | null {
 }
 
 /**
+ * realFileInside が返した実体パスを、リンクをたどらずに開いて読む。通常のファイルでなければ null。
+ * 確かめた後に実体パスそのものをリンクへ差し替えられても、外を読まない。
+ */
+export function readRealFile(real: string): Buffer | null {
+  let fd: number
+  try {
+    fd = fs.openSync(
+      real,
+      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)
+    )
+  } catch {
+    return null
+  }
+  try {
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+/**
  * dir の実体が root の実体と同じか、その中にあるか。dir が無いときは true(読むものが無い)。
  * フォルダ自体が外を指すリンクだと、その下を読む境界ごと外へ移るので、先に確かめる。
  */

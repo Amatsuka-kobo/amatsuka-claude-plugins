@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { findDocRoot } from "./config.js"
-import { realFileInside } from "./inside-root.js"
+import { readRealFile, realFileInside } from "./inside-root.js"
 
 // ---------------------------------------------------------------------------
 // 定数
@@ -441,12 +441,7 @@ function compareStrings(a: string, b: string): number {
 /** 実体が boundary の中の通常のファイルなら、その実体を読む。外を指す symlink の先は読まない。 */
 function readTextFile(file: string, boundary: string): string | null {
   const real = realFileInside(file, boundary)
-  if (real === null) return null
-  try {
-    return fs.readFileSync(real, "utf8")
-  } catch {
-    return null
-  }
+  return real === null ? null : (readRealFile(real)?.toString("utf8") ?? null)
 }
 
 function fileExists(file: string): boolean {
@@ -1306,11 +1301,33 @@ function scanInner(
   const packageJsonExists =
     packageJsonPath !== null && fileExists(packageJsonPath)
   const packageJson = isPlainObject(packageJsonRaw) ? packageJsonRaw : null
-  if (packageJsonExists && packageJson === null) {
+  // 名前で読む設定ファイルのうち、あるのに実体が範囲の外か通常のファイルでないため読まなかったもの。
+  const skippedConfigs = [
+    "package.json",
+    "tsconfig.json",
+    "pyproject.toml",
+    "go.mod",
+    "Cargo.toml"
+  ].filter((rel) => {
+    const file = rootFile(root, state.ignored, rel)
+    return (
+      file !== null &&
+      fs.existsSync(file) &&
+      realFileInside(file, boundary) === null
+    )
+  })
+  if (skippedConfigs.length > 0) {
     warnings.push(
-      realFileInside(packageJsonPath, boundary) === null
-        ? "package.json の実体が metatron.config.json のあるフォルダの外にあるため、依存とコマンドを収集しませんでした。"
-        : "package.json を JSON として読めなかったため、依存とコマンドを収集できませんでした。"
+      `${skippedConfigs.join(", ")} の実体が metatron.config.json のあるフォルダの外にあるか、通常のファイルでないため、読みませんでした。`
+    )
+  }
+  if (
+    packageJsonExists &&
+    packageJson === null &&
+    !skippedConfigs.includes("package.json")
+  ) {
+    warnings.push(
+      "package.json を JSON として読めなかったため、依存とコマンドを収集できませんでした。"
     )
   }
 

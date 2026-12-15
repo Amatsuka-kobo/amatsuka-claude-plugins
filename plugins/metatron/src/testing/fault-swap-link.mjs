@@ -23,6 +23,13 @@ export function realFileInside(file, root) {
   fs.symlinkSync(process.env.SWAP_TARGET, process.env.SWAP_LINK)
   return result
 }
+export function readRealFile(real) {
+  try {
+    return fs.readFileSync(real)
+  } catch {
+    return null
+  }
+}
 export function realDirInside() {
   return true
 }
