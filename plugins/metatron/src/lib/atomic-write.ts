@@ -27,9 +27,10 @@ function resolveWriteTarget(target: string): string {
   return resolveLoose(path.resolve(target))
 }
 
+// 書き込み先は解決済みの実体パスなので、lstat で見る。リンクに差し替えられていても、その先を見ない。
 function existingIsDirectory(filePath: string): boolean {
   try {
-    return fs.statSync(filePath).isDirectory()
+    return fs.lstatSync(filePath).isDirectory()
   } catch {
     return false
   }
@@ -37,7 +38,9 @@ function existingIsDirectory(filePath: string): boolean {
 
 function existingMode(filePath: string): number | null {
   try {
-    return fs.statSync(filePath).mode & 0o7777
+    const stat = fs.lstatSync(filePath)
+    // リンクのモードも、その先のモードも写さない。
+    return stat.isSymbolicLink() ? null : stat.mode & 0o7777
   } catch (error) {
     if (errnoCode(error) === "ENOENT") return null
     throw error

@@ -7,6 +7,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterAll, expect, test } from "vitest"
+import { replaceFileAtomic } from "../atomic-write.js"
 import {
   type CommitStagingResult,
   commitStaging,
@@ -1123,5 +1124,40 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
       fs.chmodSync(docPath(root), 0o644)
     }
     expect(fs.readFileSync(docPath(root), "utf8")).toBe("KEEP-ME\n")
+  }
+)
+
+test("H5: 未作成で stage した後に親がファイルになると、staging を消費せず file_changed で止まる", () => {
+  const root = mkProject()
+  const staged = stageMissing(root)
+  fs.rmSync(path.dirname(docPath(root)), { recursive: true })
+  fs.writeFileSync(path.dirname(docPath(root)), "file\n")
+
+  for (let i = 0; i < 2; i++) {
+    const result = commitStaging({
+      projectRoot: root,
+      stagingId: staged.stagingId
+    })
+    expect(result).toMatchObject({ ok: false, error: "file_changed" })
+  }
+})
+
+test.skipIf(process.platform === "win32")(
+  "H6: replaceFileAtomic はリンクに差し替えられた書き込み先の、その先のモードを写さず、その先も書き換えない",
+  () => {
+    const root = mkProject()
+    const outside = mkProject()
+    const secret = writeDoc(outside, "secret.md", "SECRET-527\n")
+    fs.chmodSync(secret, 0o4666)
+    const dest = path.join(root, "ARCHITECTURE.md")
+    fs.symlinkSync(secret, dest)
+
+    replaceFileAtomic(dest, "新\n")
+
+    const stat = fs.lstatSync(dest)
+    expect(stat.isFile()).toBe(true)
+    expect(stat.mode & 0o7777).not.toBe(0o4666)
+    expect(fs.readFileSync(dest, "utf8")).toBe("新\n")
+    expect(fs.readFileSync(secret, "utf8")).toBe("SECRET-527\n")
   }
 )

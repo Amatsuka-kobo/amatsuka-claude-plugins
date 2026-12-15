@@ -150,7 +150,7 @@ export function hashContent(content: string | Buffer): string {
 
 /**
  * 書き込み対象の今の状態。照合と書き込みは、ここで読んだ実体パスにそろえる。
- * - missing: まだ無い(ENOENT・ENOTDIR)。ハッシュは null として照合する。
+ * - missing: まだ無い(ENOENT)。ハッシュは null として照合する。
  * - file: root の中の通常のファイル。real は読んだ実体パスで、書き込み先にもする。
  * - unusable: 外を指すリンク・FIFO・デバイス・権限で読めないもの。読まず、照合では常に変化として扱う。
  *   読めない文書を未作成と同じに扱うと、照合を通って上書きされ中身を失う。
@@ -179,9 +179,8 @@ function inspectTarget(filePath: string, root: string): TargetState {
       : { kind: "file", hash: hashBuffer(buf), real }
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    return code === "ENOENT" || code === "ENOTDIR"
-      ? { kind: "missing" }
-      : { kind: "unusable" }
+    // ENOTDIR(親がファイル)は、フォルダができた場合と同じく変化として扱う。
+    return code === "ENOENT" ? { kind: "missing" } : { kind: "unusable" }
   }
 }
 

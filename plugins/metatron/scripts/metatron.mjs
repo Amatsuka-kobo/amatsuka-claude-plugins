@@ -2725,14 +2725,15 @@ function resolveWriteTarget(target) {
 }
 function existingIsDirectory(filePath) {
   try {
-    return fs5.statSync(filePath).isDirectory();
+    return fs5.lstatSync(filePath).isDirectory();
   } catch {
     return false;
   }
 }
 function existingMode(filePath) {
   try {
-    return fs5.statSync(filePath).mode & 4095;
+    const stat = fs5.lstatSync(filePath);
+    return stat.isSymbolicLink() ? null : stat.mode & 4095;
   } catch (error) {
     if (errnoCode(error) === "ENOENT") return null;
     throw error;
@@ -2788,7 +2789,7 @@ function inspectTarget(filePath, root) {
     return buf === null ? { kind: "unusable" } : { kind: "file", hash: hashBuffer(buf), real };
   } catch (error) {
     const code = error.code;
-    return code === "ENOENT" || code === "ENOTDIR" ? { kind: "missing" } : { kind: "unusable" };
+    return code === "ENOENT" ? { kind: "missing" } : { kind: "unusable" };
   }
 }
 function projectKey(projectRoot) {
@@ -4434,6 +4435,20 @@ function runStageArchitecture(ctx) {
       "outside_root",
       outsideDocumentMessage(target.path),
       { valid: false, stagingId: null, path: target.path }
+    );
+    return;
+  }
+  if (!file.exists && file.warnings.length > 0) {
+    emitWriteFailure(
+      command,
+      "write_failed",
+      `${target.path} \u3092\u8AAD\u3081\u306A\u3044\u305F\u3081\u3001stage \u3057\u307E\u305B\u3093\u3002\u6A29\u9650\u3092\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`,
+      {
+        valid: false,
+        stagingId: null,
+        path: target.path,
+        warnings: file.warnings
+      }
     );
     return;
   }

@@ -1697,6 +1697,29 @@ test.skipIf(process.getuid?.() === 0)(
   }
 )
 
+test.skipIf(process.getuid?.() === 0)(
+  "OR14b: 権限で読めない文書は stage せず、staging を発行しない",
+  () => {
+    const root = mkTmp()
+    writeFile(root, "metatron.config.json", '{"version":1}')
+    const file = writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
+    fs.chmodSync(file, 0o000)
+    try {
+      const run = runCli(["stage-architecture", "--input", stageInput()], root)
+      expect(run.status).not.toBe(0)
+      expect(run.json).toMatchObject({
+        ok: false,
+        error: "write_failed",
+        stagingId: null
+      })
+      expect(JSON.stringify(run.json?.warnings)).toContain("EACCES")
+    } finally {
+      fs.chmodSync(file, 0o644)
+    }
+    expect(fs.readFileSync(file, "utf8")).toBe(ARCHITECTURE)
+  }
+)
+
 test("OR15: get config の folderArchitectures は、外を指す文書に outside と警告を返す", () => {
   const outside = mkTmp()
   writeFile(outside, "arch.md", "SECRET-290\n")
