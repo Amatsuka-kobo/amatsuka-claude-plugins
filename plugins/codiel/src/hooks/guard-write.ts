@@ -261,7 +261,8 @@ try {
   // `.codiel/runs` 自体が外への symlink でも止めるため、メインの作業ツリーの runs の字句パスと
   // 実体パスを求め、その配下の state.json かでも判定する(guard-bash と同じ考え方)。
   // 名前の照合(STATE_JSON_PATH_RE)は、大文字小文字を区別しない FS でのすり抜けを防ぐために残す
-  // サブの archive/*.json(作り直す前と外したサブの state)も守る。sub-reset は番号つき .json の数で次の番号を決めるので、書き換えられると番号が狂う
+  // サブの archive/*.json(作り直す前と外したサブの state)も守る。
+  // 番号つきの archive は、sub-reset が数と最後のファイルの内容で次の番号を決めるので守る。dropped.json は、外したサブの記録として同じ規則で守る
   const STATE_JSON_PATH_RE =
     /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/i
   const isStateFile = (p: string): boolean =>

@@ -490,7 +490,7 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
 ## 4. テスト資産モデル(永続・仕様のディレクトリ単位)
 
 テストの仕様は run の使い捨て成果物ではなく、`<testsDir>`(既定 `docs/codiel/tests`。`.codiel/config.json` の
-`testsDir` で変更できる。§4)配下に、仕様のディレクトリ単位で蓄積する永続資産である(決定 74)。
+`testsDir` で変更できる。§3)配下に、仕様のディレクトリ単位で蓄積する永続資産である(決定 74)。
 
 - **仕様のディレクトリの系統と ID**: `testsDir` からの相対パスがそのディレクトリの ID になる。
 
@@ -659,7 +659,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
   テストだけを同時に実行し(上限 4 件)、持たないもの(ポート・データベースなど共有資源を使う
   テスト)は直列に実行する。frontmatter やキーが無ければ直列とする。この規則は test-loop・
   `/codiel:test`・implement の wave のマージ後の実行に共通で当てる。
-- **並列に進める場合(§5。1.1 で単位の語に改めた)**: 単位を並列に進めるかは運用方針に任せ、並列に進めるときは、書き込むファイルが重ならず、互いの成果を入力にしない単位に限る。中でテストを実行する単位(test-code・implement・
+- **並列に進める場合(1.1 で単位の語に改めた)**: 単位を並列に進めるかは運用方針に任せ、並列に進めるときは、書き込むファイルが重ならず、互いの成果を入力にしない単位に限る。中でテストを実行する単位(test-code・implement・
   test-loop の単位、run ブランチ上の修正の単位、環境の失敗の実行し直しの単位)は、`parallel: true`
   の仕様のディレクトリだけを実行する「並列可の単位」と、それ以外の「単独の単位」に分ける。
   並列可の単位は、動いている単位が無いか並列可の単位だけのときに、4 件まで同時に進める。単独の単位は、
@@ -1027,7 +1027,7 @@ plugins/codiel/
     syncing-intents/SKILL.md
     filing-followup-issues/SKILL.md
   references/
-    intent-format.md          # 変更 intent と持続層の書式(§3「持続層」)
+    intent-format.md          # 変更 intent と持続層の書式(持続層の書式は §3「持続層」)
     intent-writing.md         # intent 文書・持続層の執筆規則
     github-writing.md         # Issue・PR・コメント・レビュー本文の執筆規則
     github-writing-images.md  # 画像の載せ方と縮退の順序
@@ -1140,7 +1140,7 @@ Codiel は ARCHITECTURE のドメイン定義を読めないときも、`unscope
 `domainsReadable` の判定だけで、`dirExists` は残るため、誤って「初期化済み」と判定する側には倒れない。
 
 `codielHandoffCandidate`・`codielHarness`・`testRunner` の 3 フィールドは、本改修で codiel の
-`check-intent-env` から削った(`harness-docs/design/2026-09-27-codiel-intent-driven-design.md`)。
+`check-intent-env` から削った(`harness-docs/design/2026-09-27-codiel-intent-driven-design.md` §6.9.3)。
 capturing-intent はもう Codiel への委譲可否を自分で判定しない。ここに残すのは、なぜ当時この形にしたかの記録である。
 
 ### 不採用案
@@ -1361,7 +1361,7 @@ hook と run の開始時の環境の確認(check-intent-env)は、設定ファ�
 
 廃止した理由は、決定論のルールによる判定の誤検知が多く、抑止(suppressions)と判例(precedents)で逃がす運用にも手間がかかったことである。run 中の検査は置かず、intent・discuss・design は人が承認し、コードは review フェーズの 4 観点と fix-loop で確かめる。人が見ない test-spec と dev-plan の誤りは、review が受け入れ基準と照らすときに見つかると判断した。
 
-1.4 では、Raguel ゲートの廃止で根拠を失った2つの整理の制約を、指示書から外した。
+1.4 では、根拠を失った2つの整理の制約を指示書から外した。`skills/implementing` の「削除や実行の操作を含む行は変えない」と、`skills/scripting-tests` の「データを削除する操作を含む行は変えない」である。1.3 までは、Raguel ゲートが整理で移した行を差分の追加行として検出していた。
 
 ### 秘密情報と破壊的な操作は、review の security 観点に任せた
 

@@ -20,7 +20,7 @@ test.each([
   expect(r?.permissionDecisionReason).toContain("state.json")
 })
 
-// サブの archive/*.json(作り直す前と外したサブの state)も、STOP を数える出どころとして守る
+// サブの archive/*.json(作り直す前と外したサブの state)も守る。sub-reset が次の番号を決めるのに読む
 test.each([
   "rm .codiel/runs/x/subs/a/archive/dropped.json",
   "echo '{}' > .codiel/runs/x/subs/a/archive/1.json",

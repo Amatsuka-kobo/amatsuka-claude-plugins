@@ -874,7 +874,7 @@ function teeOrSedWrites(
   )
 }
 
-// state.json と、サブの archive/*.json(作り直す前と外したサブの state。STOP を数える出どころ)
+// state.json と、サブの archive/*.json(作り直す前と外したサブの state。sub-reset が次の番号を決めるのに読む)
 const STATE_JSON_RE =
   /\.codiel\/runs\/\S*(state\.json|\/archive\/[^/\s]+\.json)/
 
