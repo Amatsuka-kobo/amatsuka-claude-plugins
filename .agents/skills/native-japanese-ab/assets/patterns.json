@@ -63,5 +63,11 @@
   {"id": "no-zengo", "since": "2026-12-12 複合語の間の「の」", "item": "名詞の後の「の前」「の後」(傾向を見るだけ)", "unit": "prose", "prompts": ["no-ci-stage", "no-payment-call", "no-moving", "no-log-migration", "no-ticket-services", "no-order-hold"], "regex": "[一-龥ァ-ヶー]の(?:前|後)(?=[にでがはをもの、。]|$)"},
   {"id": "kanji-run", "since": "2026-12-12 複合語の間の「の」", "item": "漢字が7字以上続く語(詰めすぎの傾向を見るだけ)", "unit": "prose", "regex": "[一-龥]{7,}"},
   {"id": "issue-kadai", "since": "2026-12-12 Issue を「課題」と書かない", "item": "Git のホスティングサービスの Issue を指す「課題」(子課題・親課題・課題番号を含む)。問題点を指す「課題」は本文を読んで外す", "want": "減らす", "unit": "prose", "prompts": ["issue-split-gh", "issue-close-gl"], "regex": "課題"},
-  {"id": "issue-en", "since": "2026-12-12 Issue を「課題」と書かない", "item": "Issue・イシュー", "want": "増やす", "unit": "prose", "prompts": ["issue-split-gh", "issue-close-gl"], "regex": "Issue|issue|イシュー"}
+  {"id": "issue-en", "since": "2026-12-12 Issue を「課題」と書かない", "item": "Issue・イシュー", "want": "増やす", "unit": "prose", "prompts": ["issue-split-gh", "issue-close-gl"], "regex": "Issue|issue|イシュー"},
+  {"id": "sp-ascii-aki", "since": "2026-12-15 半角の語の空白とインラインコード", "item": "日本語との間を空けた半角の英字の語", "want": "減らす", "unit": "prose", "prompts": ["sp-issue-comment", "sp-weekly-report", "sp-devenv", "sp-tool-names"], "regex": "(?<=[ぁ-ゖァ-ヺ一-龯々]) (?![#@])[A-Za-z][A-Za-z0-9.+-]*|(?<![\\w/.:#@-])[A-Za-z][A-Za-z0-9.+-]* (?=[ぁ-ゖァ-ヺ一-龯々])"},
+  {"id": "sp-ascii-tsume", "since": "2026-12-15 半角の語の空白とインラインコード", "item": "日本語との間を詰めた半角の英字の語", "want": "増やす", "unit": "prose", "prompts": ["sp-issue-comment", "sp-weekly-report", "sp-devenv", "sp-tool-names"], "regex": "(?<=[ぁ-ゖァ-ヺ一-龯々])(?<!甲)[A-Za-z][A-Za-z0-9.+-]*|(?<![\\w/.:#@-])[A-Za-z][A-Za-z0-9.+-]*(?=[ぁ-ゖァ-ヺ一-龯々])"},
+  {"id": "sp-issue-tsume", "since": "2026-12-15 半角の語の空白とインラインコード", "item": "後ろに日本語が詰まった Issue 番号(リンクにならない)", "want": "減らす", "prompts": ["sp-issue-comment"], "regex": "#\\d+(?=[ぁ-ゖァ-ヺ一-龯々])"},
+  {"id": "sp-mention-tsume", "since": "2026-12-15 半角の語の空白とインラインコード", "item": "後ろに日本語が詰まったメンション", "want": "減らす", "prompts": ["sp-issue-comment"], "regex": "@[\\w-]+(?=[ぁ-ゖァ-ヺ一-龯々])"},
+  {"id": "code-name", "since": "2026-12-15 半角の語の空白とインラインコード", "item": "英字とハイフンだけのインラインコード(名前を囲んだもの)", "want": "減らす", "prompts": ["sp-issue-comment", "sp-weekly-report", "sp-devenv", "sp-tool-names"], "regex": "`[A-Za-z][A-Za-z-]*`"},
+  {"id": "code-all", "since": "2026-12-15 半角の語の空白とインラインコード", "item": "インラインコードの数", "prompts": ["sp-issue-comment", "sp-weekly-report", "sp-devenv", "sp-tool-names"], "regex": "`[^`\\n]+`"}
 ]
