@@ -25,7 +25,7 @@ triage フェーズで、最新の `reports/review-<m>.md` のうち、fix-loop 
 以下の見出しの名前(「課題を起票する」など)は、`../../references/services/ticket-<ticket>.md` の見出しである。
 
 1. 最新の `reports/review-<m>.md` から medium・low の所見を抽出し、`→ 採否: 採用` の所見は直した所見として除く。既に起票の記録(`→ フォローアップ: …`、または代わりの intent 草案のパス)がある所見は起票済みとして除く。
-2. 「起票の判断の聞き方」に従って、起票する所見とまとめ方を決める(回答前に一部だけ先行起票しない)。`../../references/services/ticket-<ticket>.md` の「使えないとき」に当たるときは、一覧を示して triage を保留する。
+2. 「起票の判断の聞き方」に従って、起票する所見とまとめ方を決める(回答前に一部だけ先行起票しない)。`../../references/services/ticket-<ticket>.md` の「使えないとき」に当たるときと、認証切れなどでそのサービスの CLI を使えないときは、一覧を示して triage を保留する。
 3. 指示された対象ごとに、「テンプレートを探す」でテンプレートを選ぶ。無ければ、このスキルの `references/issue-template.md` の既定書式を使う。
 4. 「似た課題を探す」で既存 Issue との重複を調べる。ヒットがあればリンクを提示し、「新規起票する」「既存 Issue に集約する」「見送る」のどれにするかをユーザーに聞く。
 5. Issue を起票するときは、`../../references/github-writing.md`(画像は `../../references/github-writing-images.md`)に従ってテンプレートを埋めた本文を組み立て、`<!-- codiel:generated -->` を含める。`review-<m>.md` は git に載らないため、行の参照だけにせず所見の内容(severity・対象・内容)を本文に書く。Write ツールで `.codiel/runs/<slug>/reports/issue-<連番>.md` に書き(コミットしない)、そのファイルを本文として「課題を起票する」で起票する。Issue を起票しないときは、「課題を起票する」に書かれた代わりの手段を行う。

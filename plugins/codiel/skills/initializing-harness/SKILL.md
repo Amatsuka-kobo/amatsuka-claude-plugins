@@ -32,22 +32,22 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 | C | `.codiel/config.json`・`raguel.config.yaml` | `config.json` が JSON オブジェクトとして読め、`raguel` キーが無く、`raguel.config.yaml` が無い |
 | D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`node <plugin-root>/scripts/codiel-state.mjs gitignore` の `missing` が空(`config.json` 不正で失敗したときは理由を控えて未充足とする) |
 | S | `.codiel/config.json` の `ticket`・`vcs` | `config.json` に `ticket` と `vcs` のキーがどちらもあり、`node <plugin-root>/scripts/codiel-state.mjs config` が成功し、手順2(b) の2の表で必要な値が揃っている |
-| L | 連携するサービスの `codiel`・`story`・`subtask` ラベル | 下の L の対象ごとに、「ラベルを確かめる」が確かめられないと返すか、要るラベルそれぞれと一致する名前がある。対象が無ければ揃っている |
+| L | 連携するサービスの `codiel`・`story`・`subtask` ラベル | 下の L の対象ごとに、「リポジトリを確かめる」が確かめられないと返すか、「ラベルを確かめる」の結果に要るラベルそれぞれと一致する名前がある。対象が無ければ揃っている |
 
 - B の比較コマンド(`## Codiel` 行から次の `## ` 見出し直前または末尾までを取り、CR と空行差を除いて比べる):
   ```bash
   sec() { awk '{sub(/\r$/,"")} /^[[:space:]]*## Codiel[[:space:]]*$/{f=1;print;next} f&&/^[[:space:]]*## /{f=0} f' "$1"; }
   diff -B <(sec CLAUDE.md) <(sec <plugin-root>/CLAUDE.example.md)
   ```
-- L の対象は、`config.json` の `ticket`・`vcs` で決まる。キーが無いときは `auto` とみなす。「ラベルを確かめる」と「ラベルを作る」は、課題の対象では `../../references/services/ticket-<ticket>.md` の、PR の対象では `../../references/services/vcs-<vcs>.md` の見出しである(`auto` は `github` として読む)。対象が `ticketProject` のリポジトリのときは、その見出しに `ticketProject` を渡す。
+- L の対象は、`config.json` の `ticket`・`vcs` で決まる。キーが無いときは `auto` とみなす。「リポジトリを確かめる」「ラベルを確かめる」「ラベルを作る」は、課題の対象では `../../references/services/ticket-<ticket>.md` の、PR の対象では `../../references/services/vcs-<vcs>.md` の見出しである(`auto` は `github` として読む)。対象が `ticketProject` のリポジトリのときは、その見出しに `ticketProject` を渡す。
 
   | 条件 | 対象のリポジトリ | 要るラベル |
   |---|---|---|
-  | `ticket` が `auto`・`github` で、`ticketProject` が無い | カレントディレクトリ | `codiel`・`story`・`subtask` |
-  | `ticket` が `github` で、`ticketProject` がある | `ticketProject` | `codiel`・`story`・`subtask` |
-  | `vcs` が `auto`・`github` | カレントディレクトリ | `codiel` |
+  | `ticket` が `none` でなく、`ticketProject` が無い | カレントディレクトリ | `codiel`・`story`・`subtask` |
+  | `ticket` が `none` でなく、`ticketProject` がある | `ticketProject` | `codiel`・`story`・`subtask` |
+  | `vcs` が `none` でない | カレントディレクトリ | `codiel` |
 
-  `github` と書かれた対象で「ラベルを確かめる」が確かめられないと返したときは、揃っているとみなしたうえで、リポジトリを確かめられなかったことと理由を完了報告に書く。
+  見出しが「行わない」と書く対象は、揃っているとみなす。`auto` でない対象で「リポジトリを確かめる」が確かめられないと返したときは、揃っているとみなしたうえで、リポジトリを確かめられなかったことと理由を完了報告に書く。
 - `config` が失敗したままか、手順2(b) の2の表で必要な値が足りないまま終えたときは、初期化の欠落として報告する。
 - 手順2(b) で値を書いたときは、L が揃っていても手順4(d) を行う。
 - 次は初期化の欠落に数えない。他が揃えば「初期化済み」とし、完了報告に経緯と次回(`/codiel:init` や pr フェーズ)での再確認を添える。
