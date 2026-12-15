@@ -109,11 +109,14 @@ export const INTENT_DOC = (
     ""
   ].join("\n")
 
-// PATH 制御用の bin ディレクトリ。スクリプトが spawn するのは git と gh のみ。
+// node と同じディレクトリにある実物の glab・bee を隠し、テストから通信させないためのスタブ
+const NOT_INSTALLED = "#!/bin/sh\nexit 127\n"
+
+// PATH 制御用の bin ディレクトリ。スクリプトが spawn するのは git・gh・glab・bee のみ。
 export function fakeBin({
   gh,
-  glab,
-  bee,
+  glab = NOT_INSTALLED,
+  bee = NOT_INSTALLED,
   git = true
 }: {
   gh?: string

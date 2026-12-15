@@ -70,8 +70,6 @@ function readdirSafe(target: string): string[] {
 // 開始ディレクトリと git
 // ---------------------------------------------------------------------------
 
-// 引数(無ければ `process.cwd()`)を絶対パスにしたもの。実体パスへの解決は findDocRoot が行う。
-// git の探索には論理パスのまま渡してよい(`--show-toplevel` は実体パスを返す)。
 // URL なら host(ポートを含む)、ホストだけならそのまま小文字にして返す。
 function normalizeHost(value: string | undefined): string | null {
   if (!value) return null
@@ -92,9 +90,12 @@ function parseArgs(argv: string[]) {
   let backlogHostArg: string | null = null
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === "--gitlab-host") gitlabHostArg = normalizeHost(argv[++i])
-    else if (a === "--backlog-host") backlogHostArg = normalizeHost(argv[++i])
-    else if (!a.startsWith("--") && projectDir === undefined) projectDir = a
+    if (a === "--gitlab-host" || a === "--backlog-host") {
+      // 値が欠けて次のフラグが続くときは、そのフラグを値として読まない
+      const value = argv[i + 1]?.startsWith("--") ? undefined : argv[++i]
+      if (a === "--gitlab-host") gitlabHostArg = normalizeHost(value)
+      else backlogHostArg = normalizeHost(value)
+    } else if (!a.startsWith("--") && projectDir === undefined) projectDir = a
   }
   return { projectDir, gitlabHostArg, backlogHostArg }
 }
@@ -103,6 +104,8 @@ const { projectDir, gitlabHostArg, backlogHostArg } = parseArgs(
   process.argv.slice(2)
 )
 
+// 引数(無ければ `process.cwd()`)を絶対パスにしたもの。実体パスへの解決は findDocRoot が行う。
+// git の探索には論理パスのまま渡してよい(`--show-toplevel` は実体パスを返す)。
 function resolveStartDir(): string {
   try {
     return path.resolve(projectDir ?? process.cwd())
@@ -134,7 +137,14 @@ function git(...args: string[]): string | null {
 const isGitRepo = git("rev-parse", "--is-inside-work-tree") === "true"
 const gitToplevel = git("rev-parse", "--show-toplevel")
 const repoRoot = isGitRepo && gitToplevel ? path.resolve(gitToplevel) : null
-const remoteUrl = isGitRepo ? git("remote", "get-url", "origin") : null
+// `https://x:<トークン>@host` の形で remote に埋めた認証情報は、読んだ時点で落とす。
+// remoteUrl と remoteHost の出力を通して AI の文脈に出さないため
+const remoteUrl = isGitRepo
+  ? (git("remote", "get-url", "origin")?.replace(
+      /^(https?:\/\/)[^/]*@/i,
+      "$1"
+    ) ?? null)
+  : null
 
 // SSH (git@host:owner/repo.git) と HTTPS (https://host/owner/repo) の両形式からホストと
 // owner/repo を抽出する。repoSlug を返すのは github.com と <名前>.ghe.com のホストだけ
@@ -155,7 +165,7 @@ const repoSlug = isGithubHost ? (remoteMatch?.[2] ?? null) : null
 
 // 既存の remoteHost / repoSlug とは別に読む。scp 形式(user@host:path)・ssh:// ・http(s)://、
 // ポート付き、サブグループ(group/sub/repo)を扱う。
-// host は https ならポートを含み、ssh ではポート(SSH のポート)を除く。
+// host は http(s) ならポートを含み、ssh ではポート(SSH のポート)を除く。
 function parseRemote(
   url: string | null
 ): { host: string; hostname: string; path: string; web: boolean } | null {
@@ -194,8 +204,12 @@ function detectRemote(): {
   if (isGithubHost)
     return { service: "github", path: repoSlug, host: r?.host ?? null }
   if (!r) return { service: null, path: null, host: null }
+  // 引数は Web の URL のホストなので、ssh の remote とはポートを除いて比べる
   const is = (arg: string | null) =>
-    arg !== null && (r.host === arg || r.hostname === arg)
+    arg !== null &&
+    (r.host === arg ||
+      r.hostname === arg ||
+      (!r.web && r.hostname === arg.replace(/:\d+$/, "")))
   let service: RemoteService | null = null
   if (r.hostname === "gitlab.com" || is(gitlabHostArg)) service = "gitlab"
   else if (BACKLOG_HOST.test(r.hostname) || is(backlogHostArg))
@@ -203,7 +217,7 @@ function detectRemote(): {
   else if (ARTIFACTS_HOST.test(r.hostname)) service = "artifacts"
   if (!service) return { service: null, path: null, host: null }
   let p = r.path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "")
-  // Backlog と Artifacts の https は /git/ が前に付く
+  // Backlog と Artifacts の http(s) は /git/ が前に付く
   if (r.web && service !== "gitlab") p = p.replace(/^git\//, "")
   const segments = p.split("/")
   const valid =
@@ -310,6 +324,8 @@ function cliState(
   }
 }
 
+// 引数は利用者が設定に書いたサービスの URL なので、remote のホストより先に使う
+// (課題を Self-Managed に、コードを gitlab.com に置く構成では、確かめたいのは引数のホスト)
 const glabHost =
   gitlabHostArg ??
   (remoteService === "gitlab" ? remote.host : null) ??

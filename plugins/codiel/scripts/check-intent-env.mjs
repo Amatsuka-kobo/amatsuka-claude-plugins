@@ -495,9 +495,11 @@ function parseArgs(argv) {
   let backlogHostArg2 = null;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--gitlab-host") gitlabHostArg2 = normalizeHost(argv[++i]);
-    else if (a === "--backlog-host") backlogHostArg2 = normalizeHost(argv[++i]);
-    else if (!a.startsWith("--") && projectDir2 === void 0) projectDir2 = a;
+    if (a === "--gitlab-host" || a === "--backlog-host") {
+      const value = argv[i + 1]?.startsWith("--") ? void 0 : argv[++i];
+      if (a === "--gitlab-host") gitlabHostArg2 = normalizeHost(value);
+      else backlogHostArg2 = normalizeHost(value);
+    } else if (!a.startsWith("--") && projectDir2 === void 0) projectDir2 = a;
   }
   return { projectDir: projectDir2, gitlabHostArg: gitlabHostArg2, backlogHostArg: backlogHostArg2 };
 }
@@ -530,7 +532,10 @@ function git(...args) {
 var isGitRepo = git("rev-parse", "--is-inside-work-tree") === "true";
 var gitToplevel2 = git("rev-parse", "--show-toplevel");
 var repoRoot = isGitRepo && gitToplevel2 ? path2.resolve(gitToplevel2) : null;
-var remoteUrl = isGitRepo ? git("remote", "get-url", "origin") : null;
+var remoteUrl = isGitRepo ? git("remote", "get-url", "origin")?.replace(
+  /^(https?:\/\/)[^/]*@/i,
+  "$1"
+) ?? null : null;
 var remoteMatch = remoteUrl?.match(
   /^(?:git@|ssh:\/\/git@|https?:\/\/)([^/:]+)[/:]([^/]+\/[^/]+?)(?:\.git)?\/?$/
 );
@@ -565,7 +570,7 @@ function detectRemote() {
   if (isGithubHost)
     return { service: "github", path: repoSlug, host: r?.host ?? null };
   if (!r) return { service: null, path: null, host: null };
-  const is = (arg) => arg !== null && (r.host === arg || r.hostname === arg);
+  const is = (arg) => arg !== null && (r.host === arg || r.hostname === arg || !r.web && r.hostname === arg.replace(/:\d+$/, ""));
   let service = null;
   if (r.hostname === "gitlab.com" || is(gitlabHostArg)) service = "gitlab";
   else if (BACKLOG_HOST.test(r.hostname) || is(backlogHostArg))

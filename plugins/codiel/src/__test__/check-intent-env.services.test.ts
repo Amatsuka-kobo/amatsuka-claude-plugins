@@ -80,6 +80,20 @@ test("引数のホスト: 完全一致だけが対象になる", () => {
       "bl.example.com"
     ])
   ).toEqual(["backlog", "P/r"])
+  // Web の URL のポートは、ssh の remote とは比べない
+  expect(
+    svc("ssh://git@git.example.com:2222/a/b.git", [
+      "--gitlab-host",
+      "https://git.example.com:8443"
+    ])
+  ).toEqual(["gitlab", "a/b"])
+  // http(s) の remote は、ポートが違えば別のホストとして扱う
+  expect(
+    svc("http://git.example.com/a/b.git", [
+      "--gitlab-host",
+      "https://git.example.com:8443"
+    ])
+  ).toEqual([null, null])
   expect(
     svc("git@git.example.com:a/b.git", ["--gitlab-host", "example.com"])
   ).toEqual([null, null])
@@ -115,11 +129,7 @@ const lines = (f: string) =>
   fs.existsSync(f) ? fs.readFileSync(f, "utf8").trim().split("\n") : []
 
 test("glab・bee が無ければ installed false、関わるなら authenticated false", () => {
-  // node と同じ場所の実物の glab・bee を隠すため、--version が失敗するスタブを置く
-  const broken = "#!/bin/sh\nexit 127\n"
-  const out = runScript(gitRepo("git@gitlab.com:a/b.git"), [
-    fakeBin({ glab: broken, bee: broken })
-  ])
+  const out = runScript(gitRepo("git@gitlab.com:a/b.git"))
   expect(out.glab).toEqual({
     installed: false,
     version: null,
@@ -129,6 +139,11 @@ test("glab・bee が無ければ installed false、関わるなら authenticated
     installed: false,
     version: null,
     authenticated: null
+  })
+  expect(runScript(gitRepo("sp@sp.git.backlog.com:/P/r.git")).bee).toEqual({
+    installed: false,
+    version: null,
+    authenticated: false
   })
 })
 
@@ -207,6 +222,31 @@ test("引数の順は問わず、projectDir は位置引数として使える", 
   const out = JSON.parse(stdout)
   expect(out.repoRoot).toBe(dir)
   expect(out.remoteService).toBe("gitlab")
+})
+
+test("値の無い --gitlab-host は、次のフラグを値として読まない", () => {
+  const url = "https://bl.example.com/git/P/r.git"
+  expect(
+    svc(url, ["--gitlab-host", "--backlog-host", "bl.example.com"])
+  ).toEqual(["backlog", "P/r"])
+  expect(svc(url, ["--gitlab-host"])).toEqual([null, null])
+})
+
+test("出力は、http(s) の URL に埋めた認証情報を含めない", () => {
+  const tokenUrl = runScript(gitRepo("https://dummy-token@github.com/o/r.git"))
+  expect(JSON.stringify(tokenUrl)).not.toContain("dummy-token")
+  expect(tokenUrl.remoteHost).toBe("github.com")
+  expect(tokenUrl.repoSlug).toBe("o/r")
+  const url = (remote: string) => runScript(gitRepo(remote)).remoteUrl
+  expect(
+    url("https://x:dummy-secret@a.artifacts.cloudflare.net/git/n/r.git")
+  ).toBe("https://a.artifacts.cloudflare.net/git/n/r.git")
+  expect(url("https://dummy-token@github.com/o/r.git")).toBe(
+    "https://github.com/o/r.git"
+  )
+  expect(url("ssh://git@gitlab.com/g/r.git")).toBe(
+    "ssh://git@gitlab.com/g/r.git"
+  )
 })
 
 test("子プロセスの標準エラーを出力に含めない", () => {
