@@ -37,6 +37,7 @@ metatron が定める書式と規則を変更したときに、同じコミッ�
 - [ ] `plugins/metatron/src/lib/config.ts`(正本の実装)
 - [ ] `plugins/codiel/src/hooks/lib.ts` の `findDocRoot` / `resolveDocPaths` / `loadPathsConfig`(`injection.excludeAgentTypes` の検査)
 - [ ] 2 者比較テスト(metatron のテスト R4・C2b・C15〜C20 / codiel のケース 16f・16g)
+- [ ] 外を指す symlink の判定(リンク 40 個の上限、無い要素の後の `..`)を変えたら、metatron の `src/lib/inside-root.ts` の `pathInside`・`readRealFile` と `src/lib/config.ts` の `readConfigText`、codiel の `src/hooks/lib.ts` の `targetInsideDocRoot`・`readTextInside`
 - [ ] `injection` のキーを変えたら、`src/inject-context.ts` の SubagentStart の判定とテスト I18
 - [ ] 保護するパス(`ResolvedConfig.protectedPaths`)が変わるなら、`src/guard-docs.ts` とテスト D26
 
