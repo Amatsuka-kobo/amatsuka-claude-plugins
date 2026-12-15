@@ -1655,7 +1655,7 @@ test("OR17: stage の後にフォルダを外へのリンクに差し替えて�
 test("OR18: 外を指す metatron.config.json は読まず、move-architecture も書き換えない", () => {
   const outside = mkTmp()
   const body =
-    '{"version":"SECRET-TOKEN-290","paths":{"architecture":["docs/ARCHITECTURE.md"]},"secret":"keep"}'
+    '{"version":1,"paths":{"architecture":["docs/ARCHITECTURE.md","SECRET-TOKEN-290/ARCHITECTURE.md"]}}'
   const cfg = writeFile(outside, "cfg.json", body)
   const root = mkTmp()
   fs.symlinkSync(cfg, path.join(root, "metatron.config.json"))
@@ -1664,4 +1664,59 @@ test("OR18: 外を指す metatron.config.json は読まず、move-architecture �
   expect(config.stdout).not.toContain("SECRET-TOKEN-290")
   runCli(["move-architecture", "--from", "docs/ARCHITECTURE.md"], root)
   expect(fs.readFileSync(cfg, "utf8")).toBe(body)
+})
+
+test("OR19: フォルダが外を指し、その文書が中を指すリンクでも、check は外を走査しない", () => {
+  const outside = mkTmp()
+  writeFile(outside, "src/x.ts", 'import s from "../secret/OUTSIDE-290"\n')
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"paths":{"architecture":["pkg/ARCHITECTURE.md"]}}'
+  )
+  writeFile(root, "real.md", ARCHITECTURE)
+  fs.symlinkSync(
+    path.join(root, "real.md"),
+    path.join(outside, "ARCHITECTURE.md")
+  )
+  fs.symlinkSync(outside, path.join(root, "pkg"))
+  const run = runCli(["check", "--architecture", "pkg/ARCHITECTURE.md"], root)
+  expect(run.json).toMatchObject({ error: "outside_root" })
+  expect(run.stdout).not.toContain("OUTSIDE-290")
+})
+
+test("OR20: リンクの値の .. は途中のリンクを解いてから辿り、中の既存ファイルを上書きしない", () => {
+  const outside = mkTmp()
+  fs.mkdirSync(path.join(outside, "deep/dir"), { recursive: true })
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  const notes = writeFile(root, "notes.md", "NOTES\n")
+  fs.symlinkSync(path.join(outside, "deep/dir"), path.join(root, "evil"))
+  fs.symlinkSync("evil/../notes.md", path.join(root, "ARCHITECTURE.md"))
+  expect(runCli(["get", "architecture"], root).json).toMatchObject({
+    error: "outside_root"
+  })
+  const stage = runCli(["stage-architecture", "--input", stageInput()], root)
+  expect(stage.json).toMatchObject({ error: "outside_root" })
+  expect(fs.readFileSync(notes, "utf8")).toBe("NOTES\n")
+})
+
+test("OR21: stage の後に文書をフォルダへのリンクにしても、commit はフォルダの親に書かない", () => {
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  const stage = runCli(["stage-architecture", "--input", stageInput()], root)
+  expect(stage.json).toMatchObject({ ok: true })
+  fs.symlinkSync(".", path.join(root, "ARCHITECTURE.md"))
+  const commit = runCli(
+    ["commit-architecture", "--staging-id", String(stage.json?.stagingId)],
+    root
+  )
+  expect(commit.json).toMatchObject({ ok: false })
+  const parent = path.dirname(root)
+  expect(
+    fs
+      .readdirSync(parent)
+      .some((n) => n.startsWith(`${path.basename(root)}.tmp-`))
+  ).toBe(false)
 })

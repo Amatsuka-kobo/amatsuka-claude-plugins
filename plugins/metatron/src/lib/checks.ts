@@ -479,6 +479,7 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
     }
     const fromGlobs = check.from.map(compileGlob)
     let readable = 0
+    let outsideFiles = 0
     for (const file of files) {
       let values: Record<string, string> | null = null
       for (const glob of fromGlobs) {
@@ -502,6 +503,7 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
       const real = realFileInside(path.join(root, file), root)
       if (real === null) {
         skipped++
+        outsideFiles++
         continue
       }
       let buf: Buffer | null
@@ -550,7 +552,10 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
       return {
         ok: false,
         reason: "no_match",
-        message: `検査「${check.id}」の from に一致する ECMAScript のファイルがありません。glob が古くなっていないか確かめてください。`
+        message:
+          outsideFiles > 0
+            ? `検査「${check.id}」の from に一致するファイルは、実体が docRoot の外にあるか消えたため、${String(outsideFiles)} 件とも読みませんでした。`
+            : `検査「${check.id}」の from に一致する ECMAScript のファイルがありません。glob が古くなっていないか確かめてください。`
       }
     }
   }

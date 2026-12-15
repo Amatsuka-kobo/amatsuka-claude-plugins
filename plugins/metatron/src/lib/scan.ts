@@ -1201,7 +1201,8 @@ function scanDocuments(
   boundary: string,
   limits: ScanLimits,
   truncation: ScanTruncation,
-  ignored: ReadonlySet<string>
+  ignored: ReadonlySet<string>,
+  warnings: string[]
 ): DocumentFact[] {
   const targets: string[] = []
 
@@ -1237,18 +1238,28 @@ function scanDocuments(
   for (const file of docsFiles) targets.push(file)
 
   const documents: DocumentFact[] = []
+  const outsideDocuments: string[] = []
   for (const rel of targets) {
     if (documents.length >= limits.maxDocuments) {
       truncation.documents = true
       break
     }
-    const text = readTextFile(path.join(root, rel), boundary)
-    if (text === null) continue
+    const file = path.join(root, rel)
+    const text = readTextFile(file, boundary)
+    if (text === null) {
+      if (realFileInside(file, boundary) === null) outsideDocuments.push(rel)
+      continue
+    }
     const { headings, truncated } = extractHeadings(
       text,
       limits.maxHeadingsPerDocument
     )
     documents.push({ path: rel, headings, truncated })
+  }
+  if (outsideDocuments.length > 0) {
+    warnings.push(
+      `${outsideDocuments.join(", ")} の実体が metatron.config.json のあるフォルダの外にあるか、通常のファイルでないため、見出しを読みませんでした。`
+    )
   }
   return documents
 }
@@ -1360,7 +1371,8 @@ function scanInner(
     boundary,
     limits,
     truncation,
-    state.ignored
+    state.ignored,
+    warnings
   )
 
   if (truncation.walk) {

@@ -72,11 +72,18 @@ export function resolveLoose(p: string, links = 0): string {
     err.code = "ELOOP"
     throw err
   }
-  // 相対のリンクは、親のリンクを解いた物理パスから解決する(カーネルと同じ)。
-  return resolveLoose(
-    path.resolve(resolveLoose(parent, links), link),
-    links + 1
-  )
+  // リンクの値は要素ごとに解く。`..` は、手前の要素のリンクを解いた物理パスの親へ移る(カーネルと同じ)。
+  let current = path.isAbsolute(link)
+    ? path.parse(path.resolve(link)).root
+    : resolveLoose(parent, links)
+  for (const segment of link.split(/[\\/]+/)) {
+    if (segment === "" || segment === ".") continue
+    current =
+      segment === ".."
+        ? path.dirname(current)
+        : resolveLoose(path.join(current, segment), links + 1)
+  }
+  return current
 }
 
 /**

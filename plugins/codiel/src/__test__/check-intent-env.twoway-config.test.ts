@@ -285,3 +285,15 @@ test("ケース 16f: 外を指す metatron.config.json は、2 実装とも読�
   expect(config.warnings.join("\n")).toContain("外にある")
   expect(resolveDocPaths(dir).warnings.join("\n")).toContain("外にある")
 })
+
+test("ケース 16f: 中を指す metatron.config.json は、2 実装とも今までどおり読む", () => {
+  const dir = gitRepo()
+  write(
+    dir,
+    "shared/cfg.json",
+    '{"version":1,"paths":{"architecture":["docs/ARCHITECTURE.md"]}}'
+  )
+  fs.symlinkSync("shared/cfg.json", path.join(dir, "metatron.config.json"))
+  expectTwoWayMatch(dir, "中を指す設定ファイル")
+  expect(loadConfig(dir).warnings).toEqual([])
+})

@@ -6,7 +6,6 @@
 // CLI は読み取り後に一時ファイルを削除しない。
 
 import fs from "node:fs"
-import path from "node:path"
 import { pathInside, readRealFile, realFileInside } from "../lib/inside-root.js"
 import { hashContent } from "../lib/staging.js"
 import { stringFlag } from "./args.js"

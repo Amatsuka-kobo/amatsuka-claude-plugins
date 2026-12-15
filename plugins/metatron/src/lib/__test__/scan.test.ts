@@ -1066,6 +1066,7 @@ test("#290: 外のディレクトリを指す docs の文書と package.json は
   const result = scan(dir, { root: dir })
   expect(JSON.stringify(result.documents)).not.toContain("SECRET-DOCS-290")
   expect(result.warnings.join("\n")).toContain("package.json の実体")
+  expect(result.warnings.join("\n")).toContain("docs/x.md")
 })
 
 test("#290: 外を指す tsconfig.json も、読まなかったことを警告する", () => {

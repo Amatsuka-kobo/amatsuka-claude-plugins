@@ -27,6 +27,14 @@ function resolveWriteTarget(target: string): string {
   return resolveLoose(path.resolve(target))
 }
 
+function existingIsDirectory(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isDirectory()
+  } catch {
+    return false
+  }
+}
+
 function existingMode(filePath: string): number | null {
   try {
     return fs.statSync(filePath).mode & 0o7777
@@ -38,6 +46,14 @@ function existingMode(filePath: string): number | null {
 
 export function writeFileAtomic(target: string, data: string | Buffer): void {
   const dest = resolveWriteTarget(target)
+  // 書き込み先がフォルダなら、隣(フォルダの親)に一時ファイルを作る前に止める。
+  if (existingIsDirectory(dest)) {
+    const err: NodeJS.ErrnoException = new Error(
+      `EISDIR: illegal operation on a directory, '${dest}'`
+    )
+    err.code = "EISDIR"
+    throw err
+  }
   fs.mkdirSync(path.dirname(dest), { recursive: true })
   const mode = existingMode(dest)
   // 実体の隣に置くので、rename が別のファイルシステムへまたがらない

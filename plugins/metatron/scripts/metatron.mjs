@@ -54,10 +54,12 @@ function resolveLoose(p, links = 0) {
     err.code = "ELOOP";
     throw err;
   }
-  return resolveLoose(
-    path.resolve(resolveLoose(parent, links), link),
-    links + 1
-  );
+  let current = path.isAbsolute(link) ? path.parse(path.resolve(link)).root : resolveLoose(parent, links);
+  for (const segment of link.split(/[\\/]+/)) {
+    if (segment === "" || segment === ".") continue;
+    current = segment === ".." ? path.dirname(current) : resolveLoose(path.join(current, segment), links + 1);
+  }
+  return current;
 }
 function pathInside(p, root) {
   try {
@@ -415,6 +417,7 @@ function runChecks(root, checks) {
     }
     const fromGlobs = check.from.map(compileGlob);
     let readable = 0;
+    let outsideFiles = 0;
     for (const file of files) {
       let values = null;
       for (const glob of fromGlobs) {
@@ -436,6 +439,7 @@ function runChecks(root, checks) {
       const real = realFileInside(path2.join(root, file), root);
       if (real === null) {
         skipped++;
+        outsideFiles++;
         continue;
       }
       let buf;
@@ -480,7 +484,7 @@ function runChecks(root, checks) {
       return {
         ok: false,
         reason: "no_match",
-        message: `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B ECMAScript \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093\u3002glob \u304C\u53E4\u304F\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`
+        message: outsideFiles > 0 ? `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B\u30D5\u30A1\u30A4\u30EB\u306F\u3001\u5B9F\u4F53\u304C docRoot \u306E\u5916\u306B\u3042\u308B\u304B\u6D88\u3048\u305F\u305F\u3081\u3001${String(outsideFiles)} \u4EF6\u3068\u3082\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002` : `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B ECMAScript \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093\u3002glob \u304C\u53E4\u304F\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`
       };
     }
   }
@@ -2150,7 +2154,7 @@ function collectMarkdownFiles(dir, rel, depth, maxDepth, out, limit, ignored) {
     }
   }
 }
-function scanDocuments(root, boundary, limits, truncation, ignored) {
+function scanDocuments(root, boundary, limits, truncation, ignored, warnings) {
   const targets = [];
   let rootEntries = [];
   try {
@@ -2180,18 +2184,28 @@ function scanDocuments(root, boundary, limits, truncation, ignored) {
   }
   for (const file of docsFiles) targets.push(file);
   const documents = [];
+  const outsideDocuments = [];
   for (const rel of targets) {
     if (documents.length >= limits.maxDocuments) {
       truncation.documents = true;
       break;
     }
-    const text = readTextFile(path4.join(root, rel), boundary);
-    if (text === null) continue;
+    const file = path4.join(root, rel);
+    const text = readTextFile(file, boundary);
+    if (text === null) {
+      if (realFileInside(file, boundary) === null) outsideDocuments.push(rel);
+      continue;
+    }
     const { headings, truncated } = extractHeadings(
       text,
       limits.maxHeadingsPerDocument
     );
     documents.push({ path: rel, headings, truncated });
+  }
+  if (outsideDocuments.length > 0) {
+    warnings.push(
+      `${outsideDocuments.join(", ")} \u306E\u5B9F\u4F53\u304C metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u3001\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u898B\u51FA\u3057\u3092\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002`
+    );
   }
   return documents;
 }
@@ -2275,7 +2289,8 @@ function scanInner(startDir, options) {
     boundary,
     limits,
     truncation,
-    state.ignored
+    state.ignored,
+    warnings
   );
   if (truncation.walk) {
     truncation.notes.push(
@@ -2660,6 +2675,13 @@ function resolveWriteTarget(target) {
   }
   return resolveLoose(path5.resolve(target));
 }
+function existingIsDirectory(filePath) {
+  try {
+    return fs5.statSync(filePath).isDirectory();
+  } catch {
+    return false;
+  }
+}
 function existingMode(filePath) {
   try {
     return fs5.statSync(filePath).mode & 4095;
@@ -2670,6 +2692,13 @@ function existingMode(filePath) {
 }
 function writeFileAtomic(target, data) {
   const dest = resolveWriteTarget(target);
+  if (existingIsDirectory(dest)) {
+    const err = new Error(
+      `EISDIR: illegal operation on a directory, '${dest}'`
+    );
+    err.code = "EISDIR";
+    throw err;
+  }
   fs5.mkdirSync(path5.dirname(dest), { recursive: true });
   const mode = existingMode(dest);
   const tmp = `${dest}.tmp-${crypto.randomUUID()}`;
@@ -3320,7 +3349,7 @@ function runCheck(ctx) {
   const { target } = resolved;
   const file = readDocument(target.path, config.docRoot);
   const warnings = [...config.warnings, ...file.warnings];
-  if (file.outside) {
+  if (file.outside || !pathInside(target.baseDir, config.docRoot)) {
     fail("outside_root", outsideDocumentMessage(target.path), warnings);
     return;
   }
