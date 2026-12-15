@@ -90,7 +90,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | 4 | `state.domainMode` の記録がある(行3以外) | 記録された値で開始・続行する(`unscoped` ならマップが読めても維持する) |
    | 5 | `unreadable === null` | `mapped` で開始する |
    | 6 | `unreadable` が `architecture_missing` または `block_missing` | 「ドメイン別の境界を設けずに実行してよいか」を確認し、許可されたら恒久ファイルを作らず state にだけ記録して `unscoped` で開始・続行する。不許可なら理由(`architecture_missing` か `block_missing`)を示してドメインマップの用意を案内し、新規 run は作らず、既存 run は `stop` せず状態を保って終了する |
-   | 7 | `unreadable` が `invalid_json`・`invalid_shape`・`read_error` | 読めない理由と `warnings` 全文を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる((b) を選んだ事実は完了報告に残す) |
+   | 7 | `unreadable` が `invalid_json`・`invalid_shape`・`read_error`・`outside_root` | 読めない理由と `warnings` 全文を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる((b) を選んだ事実は完了報告に残す) |
 
 7. 手順1の `warnings` や手順2の `configWarnings` が空でなければ、全文をユーザーに示してから進む(警告だけでは止めない)。
 8. `node <plugin-root>/scripts/codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。
