@@ -31,7 +31,7 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 | B | `CLAUDE.md` / `.claude/rules/codiel.md` | 下の比較コマンドが成功し、かつ `.claude/rules/codiel.md` が存在しない |
 | C | `.codiel/config.json`・`raguel.config.yaml` | `config.json` が JSON オブジェクトとして読め、`raguel` キーが無く、`raguel.config.yaml` が無い |
 | D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`node <plugin-root>/scripts/codiel-state.mjs gitignore` の `missing` が空(`config.json` 不正で失敗したときは理由を控えて未充足とする) |
-| S | `.codiel/config.json` の `ticket`・`vcs` | `config.json` に `ticket` と `vcs` のキーがどちらもあり、`node <plugin-root>/scripts/codiel-state.mjs config` が成功し、手順2(b) の4の表で足りない値が無い |
+| S | `.codiel/config.json` の `ticket`・`vcs` | `config.json` に `ticket` と `vcs` のキーがどちらもあり、`node <plugin-root>/scripts/codiel-state.mjs config` が成功し、手順2(b) の2の表で必要な値が揃っている |
 | L | GitHub の `codiel`・`story`・`subtask` ラベル | 下の L の対象ごとに、`gh repo view` が失敗するか、`gh label list --search <名前> --json name` の結果に、要るラベルそれぞれと一致する名前(大文字小文字不問)がある。対象が無ければ揃っている |
 
 - B の比較コマンド(`## Codiel` 行から次の `## ` 見出し直前または末尾までを取り、CR と空行差を除いて比べる):
@@ -46,11 +46,12 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
   | `ticket` が `auto`・`github` で、`ticketProject` が無い | カレントディレクトリ | `codiel`・`story`・`subtask` |
   | `ticket` が `github` で、`ticketProject` がある | `ticketProject` | `codiel`・`story`・`subtask` |
   | `vcs` が `auto`・`github` | カレントディレクトリ | `codiel` |
-- `config` が失敗する値か、手順2(b) の4の表で足りない値が残ったときは、初期化の欠落として報告する。
+- `config` が失敗したままか、手順2(b) の2の表で必要な値が足りないまま終えたときは、初期化の欠落として報告する。
+- 手順2(b) で値を書いたときは、L が揃っていても手順4(d) を行う。
 - 次は初期化の欠落に数えない。他が揃えば「初期化済み」とし、完了報告に経緯と次回(`/codiel:init` や pr フェーズ)での再確認を添える。
   - 手順2(a) の `raguel` キー・`raguel.config.yaml` の削除拒否
   - 手順2(b) の `ticket`・`vcs` を書き加えることを断られた場合
-  - run が active・awaiting_human のため、`raguel` キーを残した場合と、`ticket`・`vcs` を書かなかった場合
+  - run が active・awaiting_human のため、`raguel` キーを残した場合と、無い `ticket`・`vcs` のキーをそのままにした場合
   - 手順4(a) の置き換え拒否
   - 手順4(c) の削除拒否・未確認
   - 手順4(d) のラベル作成拒否・失敗
@@ -77,37 +78,39 @@ bash <plugin-root>/scripts/install-harness.sh
 
 ### (b) 連携するサービス
 
-チケット(Issue・課題)を置くサービス(`ticket`)と、コードを置くサービス(`vcs`)を決める。`codiel-state config` が `ticket`・`vcs`・`ticketProject`・`hosts` 以外の理由で失敗しているときは、(b) を飛ばし、その理由を欠落として報告する。
+チケット(Issue・課題)を置くサービス(`ticket`)と、コードを置くサービス(`vcs`)を利用者に決めてもらい、`codiel-state config` が成功して、下の表で必要な値がすべて揃った `config.json` にする。`config` が `ticket`・`vcs`・`ticketProject`・`hosts` 以外の理由で失敗しているときは、(b) を飛ばし、その理由を欠落として報告する。
 
-1. `ticket`・`vcs` のうち、キーが無いものと、値が6の表に無いものを「決める項目」とする。それ以外の値は変えない。決める項目が無ければ4へ進む。
-2. `git remote get-url origin` のホストを確かめ、決める項目をどうするかを AskUserQuestion で聞く。ホストが `github.com` か `*.ghe.com` のときと、remote が無いときは前者を、それ以外は後者を先頭に置いて推奨とする。
-   - 自動判定にする: run の開始時に remote から GitHub を使えるかを判定し、使えなければ Issue と PR を作らない。4へ進む。
-   - サービスを選ぶ: 3へ進む。
-3. 決める項目だけを、AskUserQuestion の1回の呼び出しで聞く。remote のホストから分かるサービスを先頭に置く。一覧に無いサービスを答えられたら、対応していないことを伝えて聞き直す。
-   - チケットを置くサービス: GitHub・GitLab・Backlog・使わない
-   - コードを置くサービス: GitHub・GitLab・Backlog・Cloudflare Artifacts。質問文に、どれも使わないときは自由記述で「使わない」と答えるよう書く。
-4. 決まった `ticket`・`vcs` を下表に当て、足りない値を聞く。remote から分かる値があれば AskUserQuestion の選択肢に出し、無ければ応答の本文で入力を求めてターンを終える。値があっても `config` がその値を理由に失敗しているときは、足りないものとして扱う。
+値は利用者の答えか、remote から確かに分かるものだけを使い、推測で決めない。既に正しく書かれている値は聞かずに残す。
 
-   | 足りない値 | 必要な条件 | 書き方 |
+1. `ticket`・`vcs` のうち、キーが無いか、書ける値でないものを聞く。どちらも正しければ2へ進む。
+   - 最初に、自動判定にするか、サービスを選ぶかを AskUserQuestion で聞く。自動判定(`auto`)は、run の開始時に remote から GitHub を使えるかを判定し、使えなければ Issue と PR を作らない。remote のホストが `github.com` か `*.ghe.com` のときと、remote が無いときは、自動判定を推奨とする。
+   - サービスを選ぶなら、チケットを置くサービスとコードを置くサービスを、1回の AskUserQuestion で聞く。コードの質問文には、どれも使わないときは自由記述で「使わない」と答えるよう書く。
+
+   | キー | 書ける値 |
+   |---|---|
+   | `ticket` | `auto`・`github`・`gitlab`・`backlog`・`none`(使わない) |
+   | `vcs` | `auto`・`github`・`gitlab`・`backlog`・`artifacts`(Cloudflare Artifacts)・`none`(使わない) |
+
+2. 次の表で必要な値のうち、無いものと書き方に合わないものを聞く。候補が remote から分かるときは AskUserQuestion の選択肢に出し、分からないときは応答の本文で入力を求めてターンを終える。
+
+   | 値 | 必要な条件 | 書き方 |
    |---|---|---|
-   | `hosts.gitlab` | `ticket` か `vcs` が `gitlab` で、remote が `gitlab.com` でない | GitLab の URL。`gitlab.com` を使うときも `https://gitlab.com` と書く |
-   | `hosts.backlog` | `ticket` か `vcs` が `backlog` | スペースの URL(`https://<スペース>.backlog.com` など) |
-   | `ticketProject` | `ticket` が `github`・`gitlab`・`backlog` で、remote のサービスと違うか remote が無い | GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog はプロジェクトキー |
+   | `hosts.gitlab` | `ticket` か `vcs` が `gitlab` で、remote が `gitlab.com` でない | GitLab の Web の URL。`gitlab.com` を使うときも書く |
+   | `hosts.backlog` | `ticket` か `vcs` が `backlog` | スペースの URL(`https://<スペース>.backlog.com` など。git のホストの `.git.` は含めない) |
+   | `ticketProject` | `ticket` が `github`・`gitlab`・`backlog` で、remote のサービスと違うか remote が無い | GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog は大文字のプロジェクトキー |
 
-5. 答えの URL は `https://<ホスト>` の形(ホストは小文字、ポートは既定でないときだけ付ける。`http` も可)に直す。プロジェクトのページの URL を答えられたら、ホストだけを使う。パスの下に置いた GitLab には対応していないので、そう伝えて2から聞き直す。
-6. 決めた値を下表で直し、変更の差分を示して承認を得て書く。`config` の失敗の原因になっている値のうち4の表で要らないものは、消す差分も含める。差分と応答の本文では、URL の認証情報を `[伏せた値]` に置き換える。
-7. 断られたら書かずに手順3へ進む。`config` が失敗する値か、4の表で足りない値が残ったときは、そのままでは `/codiel:run` が始められないことを完了報告に書く。
+   - URL は `https://<ホスト>` の形(`http` も可)で、ホストは小文字にし、ポートは既定でないときだけ付ける。SSH の remote のポートは使わない。
+   - 答えの URL にパスがあるときは、ホストだけを使ってよいかを確かめる。
+   - 表で必要でない値が書き方に合わないときは、直すか消すかを聞く。`ticket` が `auto`・`none` のときの `ticketProject` は消す。
+3. 決めた値の差分をまとめて示し、承認を得て書く。差分と応答の本文では、URL の認証情報を `[伏せた値]` に置き換える。
+4. `codiel-state config` を実行する。失敗したら、理由に挙がった値を2と同じく聞き、差分の承認を得て直す。
 
-| 答え | 値 |
-|---|---|
-| 自動判定にする | `auto` |
-| GitHub | `github` |
-| GitLab | `gitlab` |
-| Backlog | `backlog` |
-| Cloudflare Artifacts(`vcs` だけ) | `artifacts` |
-| 使わない | `none` |
+次のどちらかのときは、書かずに(既に書いた分は残して)(b) を終え、「## 3」の手順(`.gitignore` の整備)へ進む。`config` が失敗したままのときは `/codiel:run` を始められないこと、必要な値が足りないときはそのサービスを使えないことを、完了報告に書く。
 
-次は例示であり、値は実際の答えに置き換える。`hosts` に書けるキーは `gitlab` と `backlog` だけである。4の表で要らない値は書かない。
+- 利用者が差分の承認か回答を断った
+- 利用者の構成に対応しておらず、ほかのサービスや自動判定を選ばない。対応していないのは、パスの下に置いた GitLab、`*.ghe.com` 以外の GitHub Enterprise Server、ホストの違う2つの GitLab にチケットとコードを分けて置く構成、表に無いサービスである
+
+次は例示であり、値は実際の答えに置き換える。
 
 ```json
 {
@@ -144,7 +147,7 @@ bash <plugin-root>/scripts/install-harness.sh
 実施した手順について次を確かめ、失敗があれば修正して再検証してから完了報告へ進む。
 
 - 手順2(a): `raguel` キーを消したときは、`.codiel/config.json` を Read し、`raguel` キーが無く既存のほかのキーが不変で、JSON のオブジェクトとして読めること。`raguel.config.yaml` を消したときは、ファイルが無いこと。
-- 手順2(b): `ticket`・`vcs` を書いたときは、`codiel-state config` が成功し、出力が書いた値と一致すること。
+- 手順2(b): 値を書いたときは、`codiel-state config` が成功し、出力が書いた値と一致すること。
 - 手順3: `codiel-state gitignore` の `missing` が空であること。
 - 手順4: (a) 実施時は比較コマンドが成功すること、(c) 削除時は `.claude/rules/codiel.md` が無いこと、(d) 作成成功時は、作った先のリポジトリの `gh label list --search <名前> --json name` で、作ったラベルの名前を確認できること。
 
@@ -161,4 +164,4 @@ bash <plugin-root>/scripts/install-harness.sh
 - 承認されず残した `## Codiel` の差分・旧セクション・`.claude/rules/codiel.md`
 - `codiel`・`story`・`subtask` ラベルの結果(未作成や失敗エラーと再確認の時点)
 - 変更ファイル(run 外のファイル)をコミットしたか利用者に任せたか
-- `/codiel:run [<Issue番号> | <Issue の URL> | <intent パス> | <やりたいこと> | 省略]` で run を開始できること
+- `/codiel:run [<Issue番号> | <Issue の URL> | <intent パス> | <やりたいこと> | 省略]` で run を開始できること(`codiel-state config` が失敗したままのときは、直すまで開始できないこと)

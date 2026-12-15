@@ -210,7 +210,7 @@ adjust は、triage の後に置いたフェーズです。run の規則に縛�
 の `tests` に記録されます。run の文書(`agenda.md`・`discussion.md`・`design.md`・`dev-plan.md`)は
 `runsDir`(既定は `docs/codiel/runs`)の `<slug>/` に置きます。`testsDir` と `runsDir` は
 repoRoot からの相対パスで書きます。値は、空でない文字列で、絶対パスでなく、`..` を含まないものだけが使えます。
-不正な値のときは、codiel-state が理由を示して失敗します。`.codiel/config.json` の未知のキーは無視されます。
+不正な値のときは、codiel-state が理由を示して失敗します。`.codiel/config.json` の未知のキーは無視されます(`hosts` の中を除く)。
 
 チケットを置くサービスとコードを置くサービスは、`.codiel/config.json` の次のキーで別々に選びます。片方だけを書くこともできます。
 `/codiel:init` が聞き取って書きます。`auto` のときとキーが無いときは、run の開始時に remote から自動で判定します。
@@ -219,8 +219,8 @@ repoRoot からの相対パスで書きます。値は、空でない文字列�
 |---|---|
 | `ticket` | `auto`・`github`・`gitlab`・`backlog`・`none`(使わない) |
 | `vcs` | `auto`・`github`・`gitlab`・`backlog`・`artifacts`(Cloudflare Artifacts)・`none`(使わない) |
-| `ticketProject` | チケットを置くプロジェクト。GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog はプロジェクトキー。書かなければ remote のリポジトリと同じプロジェクトを使うので、チケットとコードを別のサービスに置くときに書く |
-| `hosts` | 自社で運用する GitLab の URL と、Backlog のスペースの URL。`{ "backlog": "https://example.backlog.com" }` の形で、パスと認証情報を付けずに書く(`http` も可)。既定のポートは付けず、日本語のドメインは `xn--` の形で書く |
+| `ticketProject` | チケットを置くプロジェクト。GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog はプロジェクトキー。`ticket` に `github`・`gitlab`・`backlog` を書いたときだけ使える。書かなければ remote のリポジトリと同じプロジェクトを使うので、チケットとコードを別のサービスに置くときに書く |
+| `hosts` | `gitlab` と `backlog` の URL。GitLab は、remote が `gitlab.com` でないときに書く(`gitlab.com` を使うときも書く)。Backlog は、スペースの URL を必ず書く。`{ "backlog": "https://example.backlog.com" }` の形で、パスと認証情報を付けずに書く(`http` も可)。既定のポートは付けず、日本語のドメインは `xn--` の形で書く |
 
 一覧に無い値は、codiel-state が理由を示して失敗します。パスの下に置いた GitLab(`https://example.com/gitlab` の形)は指定できません。
 `hosts` に書ける URL は、サービスごとに1つです。チケットを gitlab.com に、コードを自社で運用する GitLab に置く構成は指定できません。
