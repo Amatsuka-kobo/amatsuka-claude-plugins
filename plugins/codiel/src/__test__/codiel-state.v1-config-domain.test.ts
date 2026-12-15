@@ -67,7 +67,7 @@ test("v1 の run には get と stop だけが通り、ほかのコマンドは 
   for (const args of [
     ["start-phase", "design"],
     ["skip-phase", "fix-loop", "--reason", "r"],
-    ["pass-gate", "design", "--evaluation-id", "e", "--verdict", "PROCEED"],
+    ["pass-gate", "design"],
     ["complete-phase", "review"],
     ["mark-ask", "design"],
     ["resume"],
@@ -339,7 +339,7 @@ test("M4 より前の state の run には get と stop だけが通り、ほか
   for (const args of [
     ["start-phase", "intent"],
     ["skip-phase", "discuss", "--reason", "r"],
-    ["pass-gate", "intent", "--evaluation-id", "e", "--verdict", "PROCEED"],
+    ["pass-gate", "intent"],
     ["complete-phase", "discuss"],
     ["mark-ask", "intent"],
     ["resume"],
@@ -845,7 +845,6 @@ test("set-domain 後も既存サブコマンドが正常に動き、他フィー
     "issue",
     "intent",
     "branch",
-    "raguelRunId",
     "integration",
     "scale",
     "imageUpload",

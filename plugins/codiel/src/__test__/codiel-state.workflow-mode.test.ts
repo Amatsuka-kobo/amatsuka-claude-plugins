@@ -7,7 +7,6 @@ import {
   init,
   latestState,
   passThrough,
-  recordEvaluation,
   run,
   statePath,
   tmpProject
@@ -166,7 +165,7 @@ test("Workflow モードの start-phase test-loop は、workflow のゲートの
   commitFiles(root, ["src/late.ts"], "late")
   const bad = run(root, ["start-phase", "test-loop", "--slug", "demo"])
   expect(bad.code).toBe(1)
-  expect(bad.err).toMatch(/評価の後にコミットがある/)
+  expect(bad.err).toMatch(/を通した後にコミットがある/)
   expect(bad.err).toMatch(/workflow/)
 })
 
@@ -194,18 +193,8 @@ test("close は、モードに合わないために SKIPPED で通したフェ�
       mode
     ).toBe(0)
     run(root, ["start-phase", "intent", "--slug", "demo"])
-    recordEvaluation(root, "demo", "intent", "PROCEED", "e-intent")
     expect(
-      run(root, [
-        "pass-gate",
-        "intent",
-        "--slug",
-        "demo",
-        "--evaluation-id",
-        "e-intent",
-        "--verdict",
-        "PROCEED"
-      ]).code,
+      run(root, ["pass-gate", "intent", "--slug", "demo"]).code,
       mode
     ).toBe(0)
     const r = run(root, ["close", "--slug", "demo"])

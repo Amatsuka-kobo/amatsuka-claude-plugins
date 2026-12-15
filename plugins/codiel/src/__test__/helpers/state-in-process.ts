@@ -16,22 +16,16 @@ export interface InProcessResult {
   stderr: string
 }
 
-// 終了コード・stdout・stderr を子プロセスと同じ形で返す。env は呼び出しの間だけ process.env に重ねる。
+// 終了コード・stdout・stderr を子プロセスと同じ形で返す。
 // 最初の process.exit で実行が終わった扱いにし、その後の書き込みと終了コードは捨てる
 // (catch の中で fail が再び呼ばれても、実プロセスなら最初の exit で止まるため)。
 export function runStateInProcess(
   cwd: string,
-  args: string[],
-  env: Record<string, string> = {}
+  args: string[]
 ): InProcessResult {
   const out: string[] = []
   const err: string[] = []
   let exitCode: number | null = null
-  const saved = new Map<string, string | undefined>()
-  for (const [k, v] of Object.entries(env)) {
-    saved.set(k, process.env[k])
-    process.env[k] = v
-  }
   const origOut = process.stdout.write
   const origErr = process.stderr.write
   const origExit = process.exit
@@ -61,10 +55,6 @@ export function runStateInProcess(
     process.stdout.write = origOut
     process.stderr.write = origErr
     process.exit = origExit
-    for (const [k, v] of saved) {
-      if (v === undefined) delete process.env[k]
-      else process.env[k] = v
-    }
   }
   return { code: exitCode ?? 0, stdout: out.join(""), stderr: err.join("") }
 }

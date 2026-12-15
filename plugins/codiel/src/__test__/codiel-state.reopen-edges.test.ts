@@ -3,23 +3,21 @@ import path from "node:path"
 import { expect, test } from "vitest"
 import type { RunState } from "../codiel-state.js"
 import {
-  casesProjectDir,
   commitFiles,
   git,
   init,
   latestState,
   passThrough,
-  recordEvaluation,
   run,
   statePath,
   tmpProject,
   UNTIL_PR
 } from "./helpers/codiel-state-fixtures.js"
 
-// .raguel と .codiel を git に無視させ、作業ツリーを片付いた状態にしたプロジェクト
+// .codiel を git に無視させ、作業ツリーを片付いた状態にしたプロジェクト
 function cleanProject(): string {
   const root = tmpProject()
-  fs.writeFileSync(path.join(root, ".gitignore"), ".raguel/\n.codiel/\n")
+  fs.writeFileSync(path.join(root, ".gitignore"), ".codiel/\n")
   git(root, "add", ".gitignore")
   git(root, "commit", "-q", "-m", "ignore")
   return root
@@ -110,17 +108,6 @@ function addSub(root: string, sub: string, depends?: string) {
 const drop = (root: string, sub: string, ...extra: string[]) =>
   run(root, ["sub-drop", "--slug", "demo", "--sub", sub, ...extra])
 
-// サブの design が、STOP の確認で人の裁定を待っている state にする
-function awaitStop(root: string, sub: string, evaluationId: string): void {
-  editSub(root, sub, (st) => {
-    Object.assign(st.phases.design, {
-      status: "awaiting_human",
-      verdict: "STOP",
-      evaluationId
-    })
-  })
-}
-
 // workflow を始めた後に、サブのマージの代わりに製品のファイルをコミットして止めた run
 function stoppedWorkflow(): string {
   const root = workflowRun()
@@ -169,43 +156,14 @@ test("workflow が in_progress の間に全サブを外すと、pass-gate workfl
   expect(startWorkflow(root).code).toBe(0)
   expect(drop(root, "sub-b").code).toBe(0)
   expect(drop(root, "sub-a").code).toBe(0)
-  const r = run(root, [
-    "pass-gate",
-    "workflow",
-    "--slug",
-    "demo",
-    "--evaluation-id",
-    "ev",
-    "--verdict",
-    "PROCEED"
-  ])
+  const r = run(root, ["pass-gate", "workflow", "--slug", "demo"])
   expect(r.code).toBe(1)
   expect(r.err).toContain(
     "マージした(外していない)サブ intent が 1 件もありません"
   )
 })
 
-test("戻すフェーズの裁定の無い ASK は、後に PROCEED を足しても承認を求め、承認した ASK は次から求めない", () => {
-  const root = branchRun()
-  passThrough(root, "demo", UNTIL_PR.slice(0, 6))
-  expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(0)
-  recordEvaluation(root, "demo", "implement", "ASK", "ev-ask")
-  recordEvaluation(root, "demo", "implement", "PROCEED", "ev-ok")
-  expect(stop(root).code).toBe(0)
-  const denied = reopen(root)
-  expect(denied.code).toBe(1)
-  expect(denied.err).toContain("--human-approved")
-  expect(denied.err).toContain("ev-ask")
-  const r = reopen(root, "--human-approved")
-  expect(r.code, r.err).toBe(0)
-  expect(r.out.state.approvedStops).toStrictEqual(["ev-ask"])
-  expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(0)
-  expect(stop(root).code).toBe(0)
-  const again = reopen(root)
-  expect(again.code, again.err).toBe(0)
-})
-
-test("reopen --to intent --mode standard は人の答えを待つサブに承認を求め、承認すると未マージのサブだけを外す", () => {
+test("reopen --to intent --mode standard は、人の答えを待つサブも含め、未マージのサブだけを外す", () => {
   const root = workflowRun()
   editState(root, (st) => {
     const a = st.subs?.find((e) => e.slug === "sub-a")
@@ -218,19 +176,7 @@ test("reopen --to intent --mode standard は人の答えを待つサブに承認
     })
   })
   expect(stop(root).code).toBe(0)
-  const denied = reopen(root, "--to", "intent", "--mode", "standard")
-  expect(denied.code).toBe(1)
-  expect(denied.err).toContain("--human-approved")
-  expect(latestState(root, "demo").status).toBe("stopped")
-  expect(subEntry(root, "sub-b").dropped).toBeUndefined()
-  const r = reopen(
-    root,
-    "--to",
-    "intent",
-    "--mode",
-    "standard",
-    "--human-approved"
-  )
+  const r = reopen(root, "--to", "intent", "--mode", "standard")
   expect(r.code, r.err).toBe(0)
   expect(r.out.state.mode).toBe("standard")
   expect(subEntry(root, "sub-b").dropped).toBe(true)
@@ -239,20 +185,6 @@ test("reopen --to intent --mode standard は人の答えを待つサブに承認
   expect(fs.existsSync(path.join(dir, "sub-b/archive/dropped.json"))).toBe(true)
   expect(fs.existsSync(path.join(dir, "sub-b/state.json"))).toBe(false)
   expect(fs.existsSync(path.join(dir, "sub-a/state.json"))).toBe(true)
-})
-
-test("Raguel の索引にだけある裁定の無い ASK を持つサブの sub-drop は、承認を求める", () => {
-  const root = workflowRun()
-  recordEvaluation(root, "demo", "design", "ASK", "ev-sub-ask", {
-    runId: "demo.s2"
-  })
-  const denied = drop(root, "sub-b")
-  expect(denied.code).toBe(1)
-  expect(denied.err).toContain("--human-approved")
-  expect(denied.err).toContain("ev-sub-ask")
-  const r = drop(root, "sub-b", "--human-approved")
-  expect(r.code, r.err).toBe(0)
-  expect(r.out.sub.approvedStops).toStrictEqual(["ev-sub-ask"])
 })
 
 test("名前を変えて移動元が消えた作業ツリーでは、reopen が移動元のパスを挙げて失敗する", () => {
@@ -381,21 +313,6 @@ test("戻さないゲートの passedHead が今の HEAD の祖先でないと�
   expect(latestState(root, "demo").status).toBe("stopped")
 })
 
-test("戻さないフェーズの評価が Raguel の索引に無いと、reopen が失敗して --to intent を案内する", () => {
-  const root = stoppedInImplement()
-  const index = path.join(casesProjectDir(root), "evaluations.jsonl")
-  const rows = fs
-    .readFileSync(index, "utf8")
-    .split("\n")
-    .filter((l) => l !== "" && !l.includes('"evaluationId":"e-design"'))
-  fs.writeFileSync(index, `${rows.join("\n")}\n`)
-  const r = reopen(root)
-  expect(r.code).toBe(1)
-  expect(r.err).toContain("design")
-  expect(r.err).toContain("--to intent")
-  expect(reopen(root, "--to", "intent").code).toBe(0)
-})
-
 test("戻すフェーズの単位の worktree がディスクに残っていると、reopen が失敗する", () => {
   const root = stoppedInImplement()
   const wt = ".codiel/worktrees/demo/s1"
@@ -510,14 +427,6 @@ test("別の slug に active の run があると、reopen が失敗する", () 
   expect(r.err).toContain("other")
 })
 
-test("stopReason が raguel-stop の run は、STOP の記録が無くても --human-approved を求める", () => {
-  const root = stoppedInImplement("raguel-stop")
-  const denied = reopen(root)
-  expect(denied.code).toBe(1)
-  expect(denied.err).toContain("--human-approved")
-  expect(reopen(root, "--human-approved").code).toBe(0)
-})
-
 test("外したサブへの sub-reset は失敗し、外したサブしか無い run の start-phase workflow は失敗する", () => {
   const root = workflowRun()
   expect(drop(root, "sub-b").code).toBe(0)
@@ -536,152 +445,6 @@ test("外したサブへの sub-reset は失敗し、外したサブしか無い
   const s = startWorkflow(root)
   expect(s.code).toBe(1)
   expect(s.err).toContain("外していないサブ intent が 1 件も登録されていません")
-})
-
-test("sub-drop は、進みの表の approvedStops にある STOP で awaiting_human になったフェーズを数えない", () => {
-  const control = workflowRun()
-  awaitStop(control, "sub-b", "ev-sub")
-  expect(drop(control, "sub-b").code).toBe(1)
-
-  const root = workflowRun()
-  awaitStop(root, "sub-b", "ev-sub")
-  editState(root, (st) => {
-    const b = st.subs?.find((e) => e.slug === "sub-b")
-    if (b) b.approvedStops = ["ev-sub"]
-  })
-  const r = drop(root, "sub-b")
-  expect(r.code, r.err).toBe(0)
-})
-
-test("sub-reset は、進みの表の approvedStops にある STOP で awaiting_human になったフェーズを数えない", () => {
-  const WT = ".codiel/worktrees/demo/sub-b"
-  const prepare = () => {
-    const root = workflowRun()
-    git(root, "worktree", "add", "-q", "-b", "codiel/demo--sub-b", WT)
-    const update = run(root, [
-      "sub-update",
-      "--slug",
-      "demo",
-      "--sub",
-      "sub-b",
-      "--worktree",
-      WT,
-      "--base",
-      git(root, "rev-parse", "HEAD")
-    ])
-    expect(update.code, update.err).toBe(0)
-    awaitStop(root, "sub-b", "ev-sub")
-    return root
-  }
-  const reset = (root: string) =>
-    run(root, [
-      "sub-reset",
-      "--slug",
-      "demo",
-      "--sub",
-      "sub-b",
-      "--from",
-      "design"
-    ])
-  const control = prepare()
-  const denied = reset(control)
-  expect(denied.code).toBe(1)
-  expect(denied.err).toContain("--human-approved")
-
-  const root = prepare()
-  editState(root, (st) => {
-    const b = st.subs?.find((e) => e.slug === "sub-b")
-    if (b) b.approvedStops = ["ev-sub"]
-  })
-  const r = reset(root)
-  expect(r.code, r.err).toBe(0)
-})
-
-test("reopen は、サブの STOP を索引・サブの state・archive・dropped.json のどれからも数え、承認するとサブの approvedStops に足す", () => {
-  const root = workflowRun()
-  expect(addSub(root, "sub-c").code).toBe(0)
-  expect(drop(root, "sub-c").code).toBe(0)
-  const subs = path.join(root, ".codiel/runs/demo/subs")
-  const stopRow = (id: string, runId: string, phase: string) =>
-    recordEvaluation(root, "demo", phase, "STOP", id, { runId })
-  const stoppedState = (runId: string, phase: string, id: string): RunState => {
-    const st = JSON.parse(
-      fs.readFileSync(subStatePath(root, "sub-a"), "utf8")
-    ) as RunState
-    st.raguelRunId = runId
-    Object.assign(st.phases[phase], {
-      status: "awaiting_human",
-      verdict: "STOP",
-      evaluationId: id
-    })
-    return st
-  }
-  // sub-a: 索引(元の run ID と .r1)と archive/1.json
-  stopRow("ev-a-idx", "demo.s1", "design")
-  stopRow("ev-a-r1", "demo.s1.r1", "design")
-  stopRow("ev-a-arch", "demo.s9", "design")
-  fs.mkdirSync(path.join(subs, "sub-a/archive"), { recursive: true })
-  fs.writeFileSync(
-    path.join(subs, "sub-a/archive/1.json"),
-    JSON.stringify(stoppedState("demo.s9", "design", "ev-a-arch"))
-  )
-  // sub-b: サブの state の STOP(索引の run ID は別)と、evaluationId を持たない確認の STOP と、索引に無い evaluationId の確認の STOP
-  stopRow("ev-b-state", "demo.s8", "dev-plan")
-  editSub(root, "sub-b", (st) => {
-    st.raguelRunId = "demo.s8"
-    Object.assign(st.phases["dev-plan"], {
-      status: "awaiting_human",
-      verdict: "STOP",
-      evaluationId: "ev-b-state"
-    })
-    Object.assign(st.phases.design, {
-      status: "awaiting_human",
-      verdict: "STOP",
-      evaluationId: null,
-      askKind: "confirm"
-    })
-    Object.assign(st.phases["test-spec"], {
-      status: "awaiting_human",
-      verdict: "STOP",
-      evaluationId: "ev-fake",
-      askKind: "confirm"
-    })
-  })
-  // sub-c: 外したサブの archive/dropped.json
-  stopRow("ev-c-dropped", "demo.s7", "design")
-  fs.writeFileSync(
-    path.join(subs, "sub-c/archive/dropped.json"),
-    JSON.stringify(stoppedState("demo.s7", "design", "ev-c-dropped"))
-  )
-  expect(stop(root).code).toBe(0)
-
-  const denied = reopen(root)
-  expect(denied.code).toBe(1)
-  for (const id of [
-    "ev-a-idx",
-    "ev-a-r1",
-    "ev-a-arch",
-    "ev-b-state",
-    "ev-c-dropped",
-    "ev-fake"
-  ])
-    expect(denied.err, id).toContain(id)
-
-  const r = reopen(root, "--human-approved")
-  expect(r.code, r.err).toBe(0)
-  const approved = (sub: string): string[] =>
-    [...(subEntry(root, sub).approvedStops ?? [])].sort()
-  expect(approved("sub-a")).toStrictEqual(["ev-a-arch", "ev-a-idx", "ev-a-r1"])
-  expect(approved("sub-b")).toStrictEqual(["ev-b-state"])
-  expect(approved("sub-c")).toStrictEqual(["ev-c-dropped"])
-
-  // 確認の STOP は承認の記録に足さないので、次の reopen でも承認を求める
-  expect(stop(root).code).toBe(0)
-  const again = reopen(root)
-  expect(again.code).toBe(1)
-  expect(again.err).toContain("--human-approved")
-  expect(again.err).toContain("ev-fake")
-  expect(again.err).not.toContain("ev-a-idx")
 })
 
 test("1.2 の置き場の run(try-1/state.json、サブを持つ)は、get --sub と subs で読める", () => {
@@ -704,24 +467,6 @@ test("1.2 の置き場の run(try-1/state.json、サブを持つ)は、get --sub
     "sub-a",
     "sub-b"
   ])
-})
-
-test("読めないサブの state があると、reopen と sub-drop は --human-approved を求める", () => {
-  const dropRoot = workflowRun()
-  fs.writeFileSync(subStatePath(dropRoot, "sub-b"), "{not json")
-  const denied = drop(dropRoot, "sub-b")
-  expect(denied.code).toBe(1)
-  expect(denied.err).toContain("--human-approved")
-  expect(drop(dropRoot, "sub-b", "--human-approved").code).toBe(0)
-
-  const root = workflowRun()
-  fs.writeFileSync(subStatePath(root, "sub-b"), "{not json")
-  expect(stop(root).code).toBe(0)
-  const r = reopen(root)
-  expect(r.code).toBe(1)
-  expect(r.err).toContain("--human-approved")
-  expect(r.err).toContain("sub-b")
-  expect(reopen(root, "--human-approved").code).toBe(0)
 })
 
 test("sub-add --merged と subs --try は失敗する", () => {

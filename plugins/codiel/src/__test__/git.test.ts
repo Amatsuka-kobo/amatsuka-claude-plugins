@@ -3,7 +3,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, expect, test } from "vitest"
-import { gitTreeFingerprint } from "../raguel-records.js"
+import { gitTreeFingerprint } from "../git.js"
 
 const roots: string[] = []
 afterEach(() => {

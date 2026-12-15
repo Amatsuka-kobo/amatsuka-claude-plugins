@@ -3,7 +3,6 @@ import {
   init,
   passGate,
   passThrough,
-  recordEvaluation,
   run,
   tmpProject,
   UNTIL_PR,
@@ -24,7 +23,7 @@ test("test-code が passed でないと start-phase implement が失敗し、pas
   const complete = run(root, ["complete-phase", "test-code", "--slug", "demo"])
   expect(complete.code).toBe(1)
   expect(complete.err).toMatch(/ゲート対象フェーズです/)
-  expect(passGate(root, "test-code", "PROCEED").code).toBe(0)
+  expect(passGate(root, "test-code").code).toBe(0)
   expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(0)
 })
 
@@ -68,17 +67,7 @@ test("intent-sync は pass-gate で通し、通るまで pr を開始できな�
   ])
   expect(complete.code).toBe(1)
   expect(complete.err).toMatch(/ゲート対象フェーズです/)
-  recordEvaluation(root, "demo", "intent-sync", "PROCEED", "e1")
-  const gate = run(root, [
-    "pass-gate",
-    "intent-sync",
-    "--slug",
-    "demo",
-    "--evaluation-id",
-    "e1",
-    "--verdict",
-    "PROCEED"
-  ])
+  const gate = passGate(root, "intent-sync")
   expect(gate.code).toBe(0)
   expect(run(root, ["start-phase", "pr", "--slug", "demo"]).code).toBe(0)
 })
@@ -91,37 +80,36 @@ test("start-phase は前ステージ未passedなら失敗する", () => {
   expect(r.err).toMatch(/intent/)
 })
 
-test("GATEDフェーズは pass-gate(PROCEED)でのみ passed になる", () => {
+test("GATEDフェーズは pass-gate でのみ passed になり、verdict と評価の記録を持たない", () => {
   const root = tmpProject()
   init(root)
   run(root, ["start-phase", "intent", "--slug", "demo"])
-  let r = passGate(root, "intent", "ASK")
-  expect(r.code).toBe(1)
-  r = run(root, ["complete-phase", "intent", "--slug", "demo"])
+  let r = run(root, ["complete-phase", "intent", "--slug", "demo"])
   expect(r.code).toBe(1) // GATED に complete-phase は使えない
-  r = passGate(root, "intent", "PROCEED")
+  r = passGate(root, "intent")
   expect(r.code).toBe(0)
   expect(r.out.state.phases.intent.status).toBe("passed")
-  expect(r.out.state.phases.intent.evaluationId).toBe("ev1")
+  expect(r.out.state.phases.intent.verdict).toBeNull()
+  expect("evaluationId" in r.out.state.phases.intent).toBe(false)
 })
 
-test("pass-gate は --human-approved 指定時に ASK を受理し humanApproved を記録する", () => {
+test("pass-gate は無くなったフラグ(--evaluation-id・--verdict・--human-approved・--jev-approved)を拒否し、フェーズを通さない", () => {
   const root = tmpProject()
   init(root)
   run(root, ["start-phase", "intent", "--slug", "demo"])
-  const r = passGate(root, "intent", "ASK", ["--human-approved"])
-  expect(r.code).toBe(0)
-  expect(r.out.state.phases.intent.status).toBe("passed")
-  expect(r.out.state.phases.intent.verdict).toBe("ASK")
-  expect(r.out.state.phases.intent.humanApproved).toBe(true)
-})
-
-test("--human-approved で passed になったフェーズの次フェーズを start-phase できる", () => {
-  const root = tmpProject()
-  init(root)
-  run(root, ["start-phase", "intent", "--slug", "demo"])
-  passGate(root, "intent", "ASK", ["--human-approved"])
-  expect(run(root, ["start-phase", "discuss", "--slug", "demo"]).code).toBe(0)
+  for (const flag of [
+    ["--evaluation-id", "ev1"],
+    ["--verdict", "PROCEED"],
+    ["--human-approved"],
+    ["--jev-approved"]
+  ]) {
+    const r = run(root, ["pass-gate", "intent", "--slug", "demo", ...flag])
+    expect(r.code, flag[0]).toBe(1)
+    expect(r.err, flag[0]).toContain(`${flag[0]} は 1.4 で無くなりました`)
+  }
+  expect(
+    run(root, ["get", "--slug", "demo"]).out.state.phases.intent.status
+  ).toBe("in_progress")
 })
 
 test("並列ステージ(test-spec/dev-plan)は design passed 後に両方 start できる", () => {
@@ -131,7 +119,7 @@ test("並列ステージ(test-spec/dev-plan)は design passed 後に両方 start
   expect(run(root, ["start-phase", "test-spec", "--slug", "demo"]).code).toBe(0)
   expect(run(root, ["start-phase", "dev-plan", "--slug", "demo"]).code).toBe(0)
   // 片方だけ passed では implement に進めない
-  passGate(root, "test-spec", "PROCEED")
+  passGate(root, "test-spec")
   expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(1)
 })
 
@@ -140,7 +128,7 @@ test("discuss は intent passed 後に start でき、complete-phase で passed 
   init(root)
   passThrough(root, "demo", ["intent"])
   expect(run(root, ["start-phase", "discuss", "--slug", "demo"]).code).toBe(0)
-  const rGate = passGate(root, "discuss", "PROCEED")
+  const rGate = passGate(root, "discuss")
   expect(rGate.code).toBe(1)
   expect(rGate.err).toMatch(/ゲート対象フェーズではありません/)
   const r = run(root, ["complete-phase", "discuss", "--slug", "demo"])
@@ -162,7 +150,7 @@ test("不正なフェーズ名は complete-phase・mark-ask・record-attempt・s
   init(root)
   for (const args of [
     ["complete-phase", "bogus"],
-    ["mark-ask", "bogus", "--evaluation-id", "e"],
+    ["mark-ask", "bogus"],
     ["record-attempt", "bogus"],
     ["skip-phase", "bogus", "--reason", "理由"],
     ["start-phase", "init"]
