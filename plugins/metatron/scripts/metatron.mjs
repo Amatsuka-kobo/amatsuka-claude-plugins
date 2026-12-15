@@ -3728,6 +3728,16 @@ function runMoveArchitecture(ctx) {
     );
     return;
   }
+  if (path9.extname(fromRelative).toLowerCase() !== ".md") {
+    noteWarnings(config.warnings);
+    emitWriteFailure(
+      command,
+      "not_markdown",
+      `${fromRelative} \u306F Markdown(\u62E1\u5F35\u5B50 .md)\u3067\u306F\u306A\u3044\u305F\u3081\u79FB\u3057\u307E\u305B\u3093\u3002\u4E2D\u8EAB\u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u624B\u3067 ${config.architectureRelative} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`,
+      { written: false }
+    );
+    return;
+  }
   let architectureIsLink = false;
   try {
     architectureIsLink = fs9.lstatSync(config.architecturePath).isSymbolicLink();
