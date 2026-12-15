@@ -92,3 +92,7 @@ node <plugin-root>/scripts/link-sub-issue.mjs --repo <owner/repo> --parent <親�
 ## 画像を載せる
 
 同じディレクトリの `vcs-github.md` の「画像を載せる」の、「Issue・PR・コメント全般」の列に従う。
+
+## 課題にコメントする
+
+`gh issue comment <番号> --body-file <本文のファイル>` を実行する。`ticketProject` のリポジトリに書くときは、`-R <ticketProject>` を付ける。出力に URL があれば、そのコメントの URL とする。
