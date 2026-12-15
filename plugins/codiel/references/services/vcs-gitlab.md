@@ -6,6 +6,8 @@
 
 親の run と Workflow モードのサブの担当で形が違う操作は、「親の run」と「サブの担当」に分けて書く。サブの担当の Bash は、すべて `cd "<wt>" && ` で始める。push と MR の操作は、それだけの Bash の呼び出しで実行し、`git add`・`git commit` などとつながない。
 
+MR の本文とコメントでは、行頭が `/` の行を GitLab が操作の命令(quick action)として実行し、本文から消す。行頭が `/` になる文は、コードブロックに入れる。
+
 ## 使えないとき
 
 次のどれかに当たるときは、PR 経路を畳む。畳むときは、右の案内を1行添える。
@@ -14,7 +16,7 @@
 | --- | --- |
 | `remoteService` が `gitlab` でない | `origin` が GitLab でない旨。自社で運用する GitLab なら、`.codiel/config.json` の `hosts.gitlab` に URL を書く |
 | `glab.installed: false` | `glab` の導入 |
-| `glab.authenticated: false` | `glab auth login --hostname <ホスト>` か環境変数 `GITLAB_TOKEN` の設定。環境変数は、Claude Code を起動する前に設定する |
+| `glab.authenticated: false` | `glab auth login --hostname <ホスト>`。`gitlab.com` では、環境変数 `GITLAB_TOKEN` でもよい(Claude Code を起動する前に設定する) |
 
 ## push する
 
@@ -36,7 +38,7 @@
 
 ## ラベルを作る
 
-`glab label create --name codiel --color '#1D76DB' --description "codiel が対応する Issue と PR"` を実行する。
+`glab label create --name codiel --color '#1D76DB' --description "codiel が対応する Issue と MR"` を実行する。
 
 ## テンプレートを探す
 
