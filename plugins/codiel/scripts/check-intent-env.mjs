@@ -480,11 +480,35 @@ function readdirSafe(target) {
     return [];
   }
 }
+function normalizeHost(value) {
+  if (!value) return null;
+  try {
+    const host = value.includes("://") ? new URL(value).host : value.split("/")[0];
+    return host ? host.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+function parseArgs(argv) {
+  let projectDir2;
+  let gitlabHostArg2 = null;
+  let backlogHostArg2 = null;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--gitlab-host") gitlabHostArg2 = normalizeHost(argv[++i]);
+    else if (a === "--backlog-host") backlogHostArg2 = normalizeHost(argv[++i]);
+    else if (!a.startsWith("--") && projectDir2 === void 0) projectDir2 = a;
+  }
+  return { projectDir: projectDir2, gitlabHostArg: gitlabHostArg2, backlogHostArg: backlogHostArg2 };
+}
+var { projectDir, gitlabHostArg, backlogHostArg } = parseArgs(
+  process.argv.slice(2)
+);
 function resolveStartDir() {
   try {
-    return path2.resolve(process.argv[2] ?? process.cwd());
+    return path2.resolve(projectDir ?? process.cwd());
   } catch {
-    return process.argv[2] ?? ".";
+    return projectDir ?? ".";
   }
 }
 var startDir = resolveStartDir();
@@ -513,6 +537,50 @@ var remoteMatch = remoteUrl?.match(
 var remoteHost = remoteMatch?.[1] ?? null;
 var isGithubHost = remoteHost !== null && /^(?:github\.com|[^./]+\.ghe\.com)$/.test(remoteHost);
 var repoSlug = isGithubHost ? remoteMatch?.[2] ?? null : null;
+function parseRemote(url) {
+  if (!url) return null;
+  try {
+    if (url.includes("://")) {
+      const u = new URL(url);
+      const web = u.protocol === "http:" || u.protocol === "https:";
+      return {
+        host: (web ? u.host : u.hostname).toLowerCase(),
+        hostname: u.hostname.toLowerCase(),
+        path: u.pathname,
+        web
+      };
+    }
+    const m = url.match(/^(?:[^@/]+@)?([^/:@]+):(.+)$/);
+    if (!m) return null;
+    const h = m[1].toLowerCase();
+    return { host: h, hostname: h, path: m[2], web: false };
+  } catch {
+    return null;
+  }
+}
+var BACKLOG_HOST = /^[^./]+\.(?:git\.)?backlog\.(?:com|jp)$/;
+var ARTIFACTS_HOST = /^[^./]+\.artifacts\.cloudflare\.net$/;
+function detectRemote() {
+  const r = parseRemote(remoteUrl);
+  if (isGithubHost)
+    return { service: "github", path: repoSlug, host: r?.host ?? null };
+  if (!r) return { service: null, path: null, host: null };
+  const is = (arg) => arg !== null && (r.host === arg || r.hostname === arg);
+  let service = null;
+  if (r.hostname === "gitlab.com" || is(gitlabHostArg)) service = "gitlab";
+  else if (BACKLOG_HOST.test(r.hostname) || is(backlogHostArg))
+    service = "backlog";
+  else if (ARTIFACTS_HOST.test(r.hostname)) service = "artifacts";
+  if (!service) return { service: null, path: null, host: null };
+  let p = r.path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
+  if (r.web && service !== "gitlab") p = p.replace(/^git\//, "");
+  const segments = p.split("/");
+  const valid = segments.every(Boolean) && (service === "gitlab" ? segments.length >= 2 : segments.length === 2);
+  return { service, path: valid ? p : null, host: r.host };
+}
+var remote = detectRemote();
+var remoteService = remote.service;
+var remotePath = remote.path;
 function ghExitZero(args) {
   try {
     return spawnSync2("gh", args, { encoding: "utf8" }).status === 0;
@@ -544,6 +612,53 @@ function versionGte(a, b) {
   return true;
 }
 var ghAttachSupported = ghVersion !== null && versionGte(ghVersion, "2.99.0") && isGithubHost;
+var CLI_TIMEOUT_MS = 1e4;
+function runCli(cmd, args) {
+  try {
+    const res = spawnSync2(cmd, args, {
+      cwd: isDir(startDir) ? startDir : void 0,
+      encoding: "utf8",
+      timeout: CLI_TIMEOUT_MS,
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true
+    });
+    return { ok: res.status === 0, stdout: res.stdout ?? "" };
+  } catch {
+    return { ok: false, stdout: "" };
+  }
+}
+function cliState(cmd, relevant, authArgs) {
+  const v = runCli(cmd, ["--version"]);
+  if (!v.ok)
+    return {
+      installed: false,
+      version: null,
+      authenticated: relevant ? false : null
+    };
+  return {
+    installed: true,
+    version: v.stdout.match(/(\d+\.\d+\.\d+)/)?.[1] ?? null,
+    authenticated: relevant ? runCli(cmd, authArgs).ok : null
+  };
+}
+var glabHost = gitlabHostArg ?? (remoteService === "gitlab" ? remote.host : null) ?? "gitlab.com";
+var backlogHost = (backlogHostArg ?? (remoteService === "backlog" ? remote.host : null))?.replace(/^([^./]+)\.git\.(backlog\.(?:com|jp))$/, "$1.$2");
+var glab = cliState(
+  "glab",
+  gitlabHostArg !== null || remoteService === "gitlab",
+  ["auth", "status", "--hostname", glabHost]
+);
+var bee = cliState(
+  "bee",
+  backlogHostArg !== null || remoteService === "backlog",
+  [
+    "user",
+    "me",
+    "--json",
+    "id",
+    ...backlogHost ? ["--space", backlogHost] : []
+  ]
+);
 var unquote = (v) => v.replace(/^(["'])(.*)\1$/, "$2");
 function parseTopLevel(src) {
   const top = {};
@@ -650,10 +765,14 @@ console.log(
       remoteUrl,
       remoteHost,
       repoSlug,
+      remoteService,
+      remotePath,
       ghInstalled,
       ghVersion,
       ghAuthenticated,
       ghAttachSupported,
+      glab,
+      bee,
       templates,
       blankIssuesEnabled,
       docRoot,
