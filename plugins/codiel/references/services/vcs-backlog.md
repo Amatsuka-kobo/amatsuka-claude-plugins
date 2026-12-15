@@ -57,10 +57,10 @@ Backlog は、同じブランチの PR を重ねて作れてしまう。作る�
 親の run:
 
 1. 「push する」を行った後、別の Bash の呼び出しで `bee pr list -S open -L 100 --json number,branch` を実行し、`branch` が `<state.branch>` の PR を探す。100件返ったら、`--offset 100` から続きを読む。
-2. あれば、`bee api <PR の API>/<番号> -X PATCH -F 'summary=<タイトル>' -f 'description=@.codiel/runs/<slug>/reports/pr-body.md' | jq '{number, errors}'` で更新する。
+2. あれば、`bee api <PR の API>/<番号> -X PATCH -F 'summary=<タイトル>' -f 'description=@.codiel/runs/<slug>/reports/pr-body.md' --json number` で更新する。
 3. 無ければ、次で新規作成する。PR の URL は、`https://<スペース>/git/<プロジェクト>/<リポジトリ>/pullRequests/<番号>` である。
    ```
-   bee api <PR の API> -X POST -F 'summary=<タイトル>' -f 'description=@.codiel/runs/<slug>/reports/pr-body.md' -F base=<state.baseBranch> -F branch=<state.branch> | jq '{number, errors}'
+   bee api <PR の API> -X POST -F 'summary=<タイトル>' -f 'description=@.codiel/runs/<slug>/reports/pr-body.md' -F base=<state.baseBranch> -F branch=<state.branch> --json number
    ```
    `state.ticket` が `backlog` で `state.issue` があるときは、`-F issueId=<課題の数値の ID>` を加えて PR と課題をつなぐ。ID は `bee issue view <課題キー> -s <スペース> --json id` で読む。
 
@@ -120,8 +120,8 @@ Backlog の PR には行コメントの口が無いので、概要も所見も�
 
 1. 画像をアップロードする。API キーをコマンドの引数と出力に出さないため、設定を標準入力から渡す。
    ```bash
-   printf 'url = "https://%s/api/v2/space/attachment?apiKey=%s"\nform = "file=@%s"\nsilent\n' "<スペース>" "$BACKLOG_API_KEY" "<画像のパス>" | curl -K - | jq .id
+   printf 'url = "https://%s/api/v2/space/attachment?apiKey=%s"\nform = "file=@%s"\nsilent\n' "<スペース>" "$BACKLOG_API_KEY" "<画像のパス>" | curl -K -
    ```
-2. `bee api <PR の API>/<番号>/comments -X POST -f 'content=@<本文のファイル>' -f 'attachmentId[]=<ID>' | jq '{id, errors}'` で、コメントと一緒に付ける。PR の本文に画像が要るときは、PR を作った後にこのコメントを投稿する。
+2. `bee api <PR の API>/<番号>/comments -X POST -f 'content=@<本文のファイル>' -f 'attachmentId[]=<ID>' --json id` で、コメントと一緒に付ける。`<ID>` は、1の出力の `id` である。PR の本文に画像が要るときは、PR を作った後にこのコメントを投稿する。
 
 環境変数 `BACKLOG_API_KEY` が無いときと、失敗したときは、画像をローカルに保存する。載せる前に公開可否を確かめる。
