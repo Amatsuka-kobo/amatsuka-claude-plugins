@@ -33,7 +33,8 @@ import { existingMentions } from "./lib/claude-md.js"
 import {
   LEGACY_ARCHITECTURE_PATH,
   loadConfig,
-  type ResolvedConfig
+  type ResolvedConfig,
+  readConfigText
 } from "./lib/config.js"
 import { injectContext } from "./lib/emit.js"
 import { type HookInput, readHookInput } from "./lib/hook-input.js"
@@ -59,7 +60,9 @@ const LEGACY_RULES_FILES = [
 // このキーを無視するので、移行の案内のためだけに設定ファイルを直接読む。
 function legacyRulesDir(config: ResolvedConfig): string {
   try {
-    const raw = JSON.parse(fs.readFileSync(config.configPath, "utf8")) as {
+    const raw = JSON.parse(
+      readConfigText(config.configPath, config.docRoot)
+    ) as {
       paths?: { rulesDir?: unknown }
     }
     const dir = raw?.paths?.rulesDir
@@ -168,7 +171,9 @@ function migrationLines(
 // 0.6 までは独自の名前のファイルを正本にできたので、その @行を見つけるのに使う。
 function rawArchitecturePaths(config: ResolvedConfig): string[] {
   try {
-    const raw = JSON.parse(fs.readFileSync(config.configPath, "utf8")) as {
+    const raw = JSON.parse(
+      readConfigText(config.configPath, config.docRoot)
+    ) as {
       paths?: { architecture?: unknown }
     }
     const value = raw?.paths?.architecture

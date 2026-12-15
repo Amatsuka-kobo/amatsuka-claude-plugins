@@ -21,6 +21,21 @@ function realFileInside(file, root) {
     return null;
   }
 }
+function readRealFile(real) {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  let fd;
+  try {
+    fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  } catch (error) {
+    if (error.code === "ELOOP") return null;
+    throw error;
+  }
+  try {
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 function outsideRootWarning(relative) {
   return `${relative} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6CE8\u5165\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
 }
@@ -428,6 +443,14 @@ function defaultsFor(docRoot, warnings) {
     warnings
   );
 }
+var OutsideConfigError = class extends Error {
+};
+function readConfigText(configPath, docRoot) {
+  const real = realFileInside(configPath, docRoot);
+  const buf = real === null ? null : readRealFile(real);
+  if (buf === null) throw new OutsideConfigError(configPath);
+  return buf.toString("utf8");
+}
 function loadConfigInner(startDir) {
   const warnings = [];
   const docRoot = findDocRoot(startDir);
@@ -438,11 +461,13 @@ function loadConfigInner(startDir) {
   try {
     if (fs4.existsSync(configPath)) {
       configExists = true;
-      parsed = JSON.parse(fs4.readFileSync(configPath, "utf8"));
+      parsed = JSON.parse(readConfigText(configPath, docRoot));
       parseOk = true;
     }
-  } catch {
-    warnings.push("\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002");
+  } catch (error) {
+    warnings.push(
+      error instanceof OutsideConfigError ? "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u5B9F\u4F53\u304C\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307E\u305A\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002" : "\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
+    );
   }
   let source;
   if (parseOk) {
@@ -680,7 +705,9 @@ var LEGACY_RULES_FILES = [
 ];
 function legacyRulesDir(config) {
   try {
-    const raw = JSON.parse(fs5.readFileSync(config.configPath, "utf8"));
+    const raw = JSON.parse(
+      readConfigText(config.configPath, config.docRoot)
+    );
     const dir = raw?.paths?.rulesDir;
     if (typeof dir === "string" && dir.trim() !== "") {
       const value = dir.replace(/\\/g, "/");
@@ -747,7 +774,9 @@ function migrationLines(config, hasArchitecture) {
 }
 function rawArchitecturePaths(config) {
   try {
-    const raw = JSON.parse(fs5.readFileSync(config.configPath, "utf8"));
+    const raw = JSON.parse(
+      readConfigText(config.configPath, config.docRoot)
+    );
     const value = raw?.paths?.architecture;
     const items = Array.isArray(value) ? value : [value];
     return items.filter((v) => typeof v === "string" && v.trim() !== "").map((v) => path4.posix.normalize(v.replace(/\\/g, "/")));

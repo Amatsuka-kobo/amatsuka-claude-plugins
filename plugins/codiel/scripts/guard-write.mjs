@@ -102,6 +102,31 @@ function realpathOrSelf(dir) {
     return dir;
   }
 }
+function readConfigInside(configPath, docRoot) {
+  let real;
+  try {
+    real = fs.realpathSync(configPath);
+    const relative = path.relative(fs.realpathSync(docRoot), real);
+    if (relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  let fd;
+  try {
+    fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  } catch (error) {
+    if (error.code === "ELOOP") return null;
+    throw error;
+  }
+  try {
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd, "utf8") : null;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 function existsSafe(target) {
   try {
     return fs.existsSync(target);
@@ -262,8 +287,15 @@ function loadPathsConfig(startDir) {
   let parseOk = false;
   try {
     if (existsSafe(configPath)) {
-      parsed = JSON.parse(fs.readFileSync(configPath, "utf8"));
-      parseOk = true;
+      const text = readConfigInside(configPath, docRoot);
+      if (text === null) {
+        warnings.push(
+          "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u5B9F\u4F53\u304C\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307E\u305A\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
+        );
+      } else {
+        parsed = JSON.parse(text);
+        parseOk = true;
+      }
     }
   } catch {
     warnings.push("\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002");

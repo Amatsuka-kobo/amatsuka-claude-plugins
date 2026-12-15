@@ -48,7 +48,7 @@ export function readRealFile(real: string): Buffer | null {
  * p をリンクをたどって解決したパス。まだ無い部分は、最も近い実在の祖先の実体の下にそのまま付ける。
  * 切れたリンクは、その指す先をたどる。たどるリンクが 40 を超えたら例外を投げる(循環を含む)。
  */
-function resolveLoose(p: string, links = 0): string {
+export function resolveLoose(p: string, links = 0): string {
   try {
     return fs.realpathSync(p)
   } catch {
@@ -65,8 +65,18 @@ function resolveLoose(p: string, links = 0): string {
   if (link === null) {
     return path.join(resolveLoose(parent, links), path.basename(p))
   }
-  if (links >= 40) throw new Error(`${p}: リンクが多すぎます`)
-  return resolveLoose(path.resolve(parent, link), links + 1)
+  if (links >= 40) {
+    const err: NodeJS.ErrnoException = new Error(
+      `ELOOP: too many symbolic links encountered, '${p}'`
+    )
+    err.code = "ELOOP"
+    throw err
+  }
+  // 相対のリンクは、親のリンクを解いた物理パスから解決する(カーネルと同じ)。
+  return resolveLoose(
+    path.resolve(resolveLoose(parent, links), link),
+    links + 1
+  )
 }
 
 /**

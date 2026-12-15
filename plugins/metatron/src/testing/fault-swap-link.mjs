@@ -33,6 +33,13 @@ export function readRealFile(real) {
     return null
   }
 }
+export function resolveLoose(p) {
+  try {
+    return fs.realpathSync(p)
+  } catch {
+    return path.resolve(p)
+  }
+}
 export function pathInside() {
   return true
 }

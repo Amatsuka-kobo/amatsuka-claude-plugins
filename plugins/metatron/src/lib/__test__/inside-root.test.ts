@@ -38,3 +38,22 @@ test("pathInside は、まだ無い部分や切れたリンクを含むパスも
   expect(pathInside(path.join(root, "inner"), root)).toBe(true)
   expect(pathInside(path.join(root, "new/a.md"), root)).toBe(true)
 })
+
+test("pathInside は、切れたリンクの相対パスを親のリンクを解いた先から解決する", () => {
+  const base = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "metatron-inside-"))
+  )
+  tmpDirs.push(base)
+  const root = path.join(base, "repo")
+  fs.mkdirSync(path.join(root, "a/b"), { recursive: true })
+  fs.mkdirSync(path.join(root, "top"))
+  fs.symlinkSync("../../top", path.join(root, "a/b/c"))
+  fs.symlinkSync("../../x", path.join(root, "top/ARCHITECTURE.md"))
+  expect(pathInside(path.join(root, "a/b/c/ARCHITECTURE.md"), root)).toBe(false)
+
+  fs.mkdirSync(path.join(root, "pkgs/p"), { recursive: true })
+  fs.mkdirSync(path.join(root, "docs"))
+  fs.symlinkSync("../../docs/new.md", path.join(root, "pkgs/p/ARCHITECTURE.md"))
+  fs.symlinkSync("pkgs/p", path.join(root, "p"))
+  expect(pathInside(path.join(root, "p/ARCHITECTURE.md"), root)).toBe(true)
+})

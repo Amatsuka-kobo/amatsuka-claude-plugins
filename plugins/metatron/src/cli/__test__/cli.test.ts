@@ -1418,7 +1418,7 @@ test("OR6: get config は外を指す文書に outside: true と警告を返す"
   const run = runCli(["get", "config"], root)
   expect(run.json).toMatchObject({
     ok: true,
-    architecture: { exists: false, outside: true }
+    architecture: { exists: true, outside: true }
   })
   expect(JSON.stringify(run.json?.warnings)).toContain("ARCHITECTURE.md")
 })
@@ -1650,4 +1650,18 @@ test("OR17: stage の後にフォルダを外へのリンクに差し替えて�
   )
   expect(commit.json).toMatchObject({ error: "outside_root" })
   expect(fs.readdirSync(outside)).toEqual([])
+})
+
+test("OR18: 外を指す metatron.config.json は読まず、move-architecture も書き換えない", () => {
+  const outside = mkTmp()
+  const body =
+    '{"version":"SECRET-TOKEN-290","paths":{"architecture":["docs/ARCHITECTURE.md"]},"secret":"keep"}'
+  const cfg = writeFile(outside, "cfg.json", body)
+  const root = mkTmp()
+  fs.symlinkSync(cfg, path.join(root, "metatron.config.json"))
+  writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE)
+  const config = runCli(["get", "config"], root)
+  expect(config.stdout).not.toContain("SECRET-TOKEN-290")
+  runCli(["move-architecture", "--from", "docs/ARCHITECTURE.md"], root)
+  expect(fs.readFileSync(cfg, "utf8")).toBe(body)
 })

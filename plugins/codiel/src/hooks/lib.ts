@@ -207,6 +207,41 @@ function realpathOrSelf(dir: string): string {
   }
 }
 
+/**
+ * 設定ファイルの本文。実体が docRoot の中の通常のファイルでなければ null(外を指す symlink の先は読まない)。
+ * metatron の loadConfig と同じ規則の独立した実装である。開けないときは例外を投げる。
+ */
+function readConfigInside(configPath: string, docRoot: string): string | null {
+  let real: string
+  try {
+    real = fs.realpathSync(configPath)
+    const relative = path.relative(fs.realpathSync(docRoot), real)
+    if (
+      relative === "" ||
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    ) {
+      return null
+    }
+  } catch {
+    return null
+  }
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
+  let fd: number
+  try {
+    fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ELOOP") return null
+    throw error
+  }
+  try {
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd, "utf8") : null
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
 function existsSafe(target: string): boolean {
   try {
     return fs.existsSync(target)
@@ -484,8 +519,15 @@ function loadPathsConfig(startDir?: string): {
   let parseOk = false
   try {
     if (existsSafe(configPath)) {
-      parsed = JSON.parse(fs.readFileSync(configPath, "utf8"))
-      parseOk = true
+      const text = readConfigInside(configPath, docRoot)
+      if (text === null) {
+        warnings.push(
+          "設定ファイルの実体が、そのフォルダの外にあるか通常のファイルでないため、読まずに既定値を使用します。"
+        )
+      } else {
+        parsed = JSON.parse(text)
+        parseOk = true
+      }
     }
   } catch {
     // 「設定ファイルが無い」は警告にしないが、「あるのに読めなかった」は 1 行添える。

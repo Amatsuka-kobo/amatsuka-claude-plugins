@@ -47,8 +47,17 @@ function resolveLoose(p, links = 0) {
   if (link === null) {
     return path.join(resolveLoose(parent, links), path.basename(p));
   }
-  if (links >= 40) throw new Error(`${p}: \u30EA\u30F3\u30AF\u304C\u591A\u3059\u304E\u307E\u3059`);
-  return resolveLoose(path.resolve(parent, link), links + 1);
+  if (links >= 40) {
+    const err = new Error(
+      `ELOOP: too many symbolic links encountered, '${p}'`
+    );
+    err.code = "ELOOP";
+    throw err;
+  }
+  return resolveLoose(
+    path.resolve(resolveLoose(parent, links), link),
+    links + 1
+  );
 }
 function pathInside(p, root) {
   try {
@@ -1379,6 +1388,14 @@ function defaultsFor(docRoot, warnings) {
     warnings
   );
 }
+var OutsideConfigError = class extends Error {
+};
+function readConfigText(configPath, docRoot) {
+  const real = realFileInside(configPath, docRoot);
+  const buf = real === null ? null : readRealFile(real);
+  if (buf === null) throw new OutsideConfigError(configPath);
+  return buf.toString("utf8");
+}
 function loadConfigInner(startDir) {
   const warnings = [];
   const docRoot = findDocRoot(startDir);
@@ -1389,11 +1406,13 @@ function loadConfigInner(startDir) {
   try {
     if (fs3.existsSync(configPath)) {
       configExists = true;
-      parsed = JSON.parse(fs3.readFileSync(configPath, "utf8"));
+      parsed = JSON.parse(readConfigText(configPath, docRoot));
       parseOk = true;
     }
-  } catch {
-    warnings.push("\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002");
+  } catch (error) {
+    warnings.push(
+      error instanceof OutsideConfigError ? "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u5B9F\u4F53\u304C\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307E\u305A\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002" : "\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
+    );
   }
   let source;
   if (parseOk) {
@@ -1922,7 +1941,7 @@ function scanLanguages(root, ignored, packageJson, boundary) {
     out.push({ name: "Node.js", source: "package.json", details });
   }
   const tsconfigPath = rootFile(root, ignored, "tsconfig.json");
-  if (tsconfigPath !== null && fileExists(tsconfigPath)) {
+  if (tsconfigPath !== null && fileExists(tsconfigPath) && realFileInside(tsconfigPath, boundary) !== null) {
     const details = {};
     const parsed = readJsoncFile(tsconfigPath, boundary);
     if (isPlainObject2(parsed)) {
@@ -2630,7 +2649,6 @@ import path6 from "node:path";
 import crypto from "node:crypto";
 import fs5 from "node:fs";
 import path5 from "node:path";
-var MAX_LINK_HOPS = 40;
 function errnoCode(error) {
   return error?.code;
 }
@@ -2640,23 +2658,7 @@ function resolveWriteTarget(target) {
   } catch (error) {
     if (errnoCode(error) !== "ENOENT") throw error;
   }
-  let current = path5.resolve(target);
-  for (let hop = 0; hop < MAX_LINK_HOPS; hop++) {
-    let link;
-    try {
-      link = fs5.readlinkSync(current);
-    } catch (error) {
-      const code = errnoCode(error);
-      if (code === "ENOENT" || code === "EINVAL") return current;
-      throw error;
-    }
-    current = path5.resolve(path5.dirname(current), link);
-  }
-  const err = new Error(
-    `ELOOP: too many symbolic links encountered, '${target}'`
-  );
-  err.code = "ELOOP";
-  throw err;
+  return resolveLoose(path5.resolve(target));
 }
 function existingMode(filePath) {
   try {
@@ -3683,7 +3685,7 @@ function runMoveArchitecture(ctx) {
   try {
     if (fs9.existsSync(config.configPath)) {
       nextConfig = withoutFolder(
-        fs9.readFileSync(config.configPath, "utf8"),
+        readConfigText(config.configPath, config.docRoot),
         config.docRoot,
         source
       );
@@ -3830,7 +3832,7 @@ function runGetConfig(ctx) {
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
-      exists: architecture.exists,
+      exists: fs10.existsSync(config.architecturePath),
       outside: architecture.outside
     },
     // 移動を促す警告の候補。move-architecture --from に渡す。

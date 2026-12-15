@@ -922,7 +922,11 @@ function scanLanguages(
   }
 
   const tsconfigPath = rootFile(root, ignored, "tsconfig.json")
-  if (tsconfigPath !== null && fileExists(tsconfigPath)) {
+  if (
+    tsconfigPath !== null &&
+    fileExists(tsconfigPath) &&
+    realFileInside(tsconfigPath, boundary) !== null
+  ) {
     const details: Record<string, string> = {}
     const parsed = readJsoncFile(tsconfigPath, boundary)
     if (isPlainObject(parsed)) {

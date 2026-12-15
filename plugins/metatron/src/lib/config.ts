@@ -13,6 +13,7 @@
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
+import { readRealFile, realFileInside } from "./inside-root.js"
 
 export const CONFIG_FILENAME = "metatron.config.json"
 export const SUPPORTED_VERSION = 1
@@ -376,6 +377,17 @@ function defaultsFor(docRoot: string, warnings: string[]): ResolvedConfig {
   )
 }
 
+/** 実体が docRoot の外か、通常のファイルでない設定ファイル。 */
+export class OutsideConfigError extends Error {}
+
+/** 設定ファイルの実体が docRoot の中の通常のファイルなら、その本文。外を指す symlink の先は読まない。 */
+export function readConfigText(configPath: string, docRoot: string): string {
+  const real = realFileInside(configPath, docRoot)
+  const buf = real === null ? null : readRealFile(real)
+  if (buf === null) throw new OutsideConfigError(configPath)
+  return buf.toString("utf8")
+}
+
 function loadConfigInner(startDir?: string): ResolvedConfig {
   const warnings: string[] = []
   const docRoot = findDocRoot(startDir)
@@ -387,12 +399,17 @@ function loadConfigInner(startDir?: string): ResolvedConfig {
   try {
     if (fs.existsSync(configPath)) {
       configExists = true
-      parsed = JSON.parse(fs.readFileSync(configPath, "utf8"))
+      // 外を指す symlink の先は読まない。値が警告や注入文に出る。
+      parsed = JSON.parse(readConfigText(configPath, docRoot))
       parseOk = true
     }
-  } catch {
+  } catch (error) {
     // 「設定ファイルが無い」は警告にしないが、「あるのに読めなかった」は 1 行添える。
-    warnings.push("設定を読めなかったため既定値を使用します。")
+    warnings.push(
+      error instanceof OutsideConfigError
+        ? "設定ファイルの実体が、そのフォルダの外にあるか通常のファイルでないため、読まずに既定値を使用します。"
+        : "設定を読めなかったため既定値を使用します。"
+    )
   }
 
   // 契約 §2: 構文エラーだけでなく、トップレベルがオブジェクトでない場合

@@ -5,7 +5,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { writeFileAtomic } from "../lib/atomic-write.js"
-import { loadConfig } from "../lib/config.js"
+import { loadConfig, readConfigText } from "../lib/config.js"
 import { realFileInside } from "../lib/inside-root.js"
 import { stringFlag } from "./args.js"
 import {
@@ -174,8 +174,9 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
   let nextConfig: string | null = null
   try {
     if (fs.existsSync(config.configPath)) {
+      // 外を指す symlink の設定は読まず、書き換えもしない(書き込みがリンクの先へ届く)。
       nextConfig = withoutFolder(
-        fs.readFileSync(config.configPath, "utf8"),
+        readConfigText(config.configPath, config.docRoot),
         config.docRoot,
         source
       )

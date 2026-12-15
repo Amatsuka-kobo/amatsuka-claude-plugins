@@ -266,3 +266,22 @@ test("ケース 16g: injection.excludeAgentTypes の検査で 2 実装の警告�
     expectTwoWayMatch(dir, label)
   }
 })
+
+test("ケース 16f: 外を指す metatron.config.json は、2 実装とも読まずに既定値と警告にする", () => {
+  const outside = tmpdir()
+  write(
+    outside,
+    "cfg.json",
+    '{"version":1,"paths":{"architecture":["docs/ARCHITECTURE.md"]}}'
+  )
+  const dir = gitRepo()
+  fs.symlinkSync(
+    path.join(outside, "cfg.json"),
+    path.join(dir, "metatron.config.json")
+  )
+  expectTwoWayMatch(dir, "外を指す設定ファイル")
+  const config = loadConfig(dir)
+  expect(config.folderArchitecturePaths).toEqual([])
+  expect(config.warnings.join("\n")).toContain("外にある")
+  expect(resolveDocPaths(dir).warnings.join("\n")).toContain("外にある")
+})

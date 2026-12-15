@@ -83,7 +83,7 @@ export function runGetConfig(ctx: GetContext): void {
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
-      exists: architecture.exists,
+      exists: fs.existsSync(config.architecturePath),
       outside: architecture.outside
     },
     // 移動を促す警告の候補。move-architecture --from に渡す。
