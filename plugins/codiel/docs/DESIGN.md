@@ -232,7 +232,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
   - github・gitlab・backlog: PR の現況を確認する(`state.pr.url` が null の run は none と同じに扱う)。
     - マージ済み → `codiel-state record-outcome --outcome approved`
     - マージされずクローズ → `record-outcome --outcome rejected`
-    - オープンのまま → 何もしない(次回また確認)
+    - オープンのまま → 何もしない(次回また確認)。backlog では、run ブランチが origin のベースブランチに入っていれば approved とする
   - artifacts: origin のベースブランチに run のコミットが入っているかで判定し、確かめられなければ none と同じに聞く。
   - none: `git merge-base --is-ancestor <run ブランチ> <ベースブランチ>` が真なら取り込み済み
     として `record-outcome --outcome approved`。偽なら squash merge・未取り込み・却下を履歴だけでは
@@ -745,7 +745,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 | `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、PR か課題への投稿(`vcs` が none なら投稿しない)。観点ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
 | `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。対象は全所見(重大度によらず)で、所見ごとに採否を決め、採用した所見を直し、不採用にした critical / high は反論を記録する。不採用にした medium / low は triage へ持ち越す |
 | `syncing-intents` | (独自) | intent-sync フェーズの運転規約。承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、人の確認つきで派生文のセクションへ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「原文のセクションは書き換えない」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
-| `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の一覧提示の形式、所見 1 件を 1 問にした起票の確認(「起票する」「見送る」)と、まとめ方の確認。`ticket` が none 以外: Issue 本文の書式(指摘内容・severity・関連ファイル・元 PR へのリンク・ラベル付け)、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`.github/ISSUE_TEMPLATE/` の form 形式 .yml / markdown 形式 .md や `.github/ISSUE_TEMPLATE.md` を探索し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「ユーザーの指示なしに起票しない」 |
+| `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の一覧提示の形式、所見 1 件を 1 問にした起票の確認(「起票する」「見送る」)と、まとめ方の確認。`ticket` が none 以外: Issue 本文の書式(指摘内容・severity・関連ファイル・元 PR へのリンク・ラベル付け)、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`ticket-<ticket>.md` の「テンプレートを探す」で探し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「ユーザーの指示なしに起票しない」 |
 
 ### スキル本文に置かない根拠(退避)
 
@@ -1408,9 +1408,9 @@ run の外のファイルの扱い(pr フェーズの開始時)・持続層の�
 - 設定に書いたサービスに接続できないときは、run を始めずに止める。`none` に替えて進めると、PR も課題も無いまま run が終わり、利用者が後で気づくためである。
 - `glab`・`bee` での投稿を検査する hook は加えない。run 中のゲートを廃止したのと同じく、書き方の照合は誤検知が多い。`git push` の検査は、どのサービスにも当たる。
 - `git` の操作と認証は共通にし、codiel はサービスのトークンを読まない。Artifacts の `origin` の URL に認証情報が埋めてあると、git の出力から会話と記録に出るので、run の開始時に止める。
-- Backlog の PR をマージする API は無いので、手元でマージして push する。Backlog は、push されたコミットから PR をマージ済みにする。
+- Backlog の PR をマージする API は無いので、Workflow モードのサブの PR は手元でマージして push する。確認用のプロジェクトでは、push の後に PR がマージ済みになった(2026-12-16)。`Open` のまま残ったときは、画面で閉じるよう案内する。
 - 課題は finalize で閉じず、結末の同期で取り込みを確かめた後に閉じる。finalize の時点では PR がマージされておらず、却下されることもある。
-- state は課題の置き場(`ticketProject`・`ticketHost`)を run の作成時に記録する。途中で設定が変わったときに、別のプロジェクトの同じ番号の課題を閉じないためである。
+- state は課題の置き場(`ticketProject`・`ticketHost`)を run の作成時に記録する。`set-integration` が写し直すのは、`ticket` が変わったときと、課題を記録していないときだけである。途中で設定が変わったときに、別のプロジェクトの同じ番号の課題を閉じないためである。
 - 課題とコードが別のサービスか別のプロジェクトにあるときは、PR の本文に課題の URL だけを書く。
 
 ### /codiel:init の移行

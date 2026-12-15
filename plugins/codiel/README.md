@@ -20,13 +20,13 @@ Claude Code 本体はネイティブバイナリで配布され Node.js を同�
 | Backlog | 課題・コード | `bee`(`@nulab/bee`)と、環境変数 `BACKLOG_SPACE`・`BACKLOG_API_KEY` |
 | Cloudflare Artifacts | コード | `git` の認証 |
 
-環境変数は、Claude Code を起動する前に設定してください。`glab` と `bee` の認証は、`git push` に使われません。`git push` の認証は、`git` の設定で別に用意してください。
+環境変数は、Claude Code を起動する前に設定してください。`glab` と `bee` にログインしただけでは、`git push` の認証は通りません。`git push` の認証は、`git` の設定で用意してください。
 
 サービスに無い機能は、次のとおり代わりの手段で補います。
 
-- Backlog には PR をマージする API も閉じる API もありません。codiel は手元でマージして push します。マージされずに残った PR は、Backlog の画面で閉じてください
+- Backlog には PR をマージする API も閉じる API もありません。Workflow モードでサブの PR を親ブランチへ入れるときは、codiel が手元でマージして push します。run の PR は、ほかのサービスと同じく利用者が取り込みます。使わなくなった PR は、Backlog の画面で閉じてください
 - Backlog の課題では、ラベルの代わりにカテゴリーを使います。PR にはラベルを付けません
-- Cloudflare Artifacts には PR とコメントがありません。レビューの所見と対応は、課題へのコメントに残します。課題を置くサービスが無ければ、手元の記録だけに残します
+- Cloudflare Artifacts には PR とコメントがありません。レビューの所見と対応は、課題へのコメントに残します。課題を置くサービスが無いときと、課題の無い run では、手元の記録だけに残します
 
 ## コマンド
 
@@ -195,7 +195,7 @@ run の途中でフェーズを止めて聞く場面では、オーケストレ�
 
 adjust は、triage の後に置いたフェーズです。run の規則に縛られずに人と AI が会話し、修正と Issue の起票ができます。人が終わりを告げるまで待ちます。
 
-- 修正は `codiel(adjust): <要約> (<slug>)` でコミットします。adjust の間は、`git push` と PR の作成を hook が拒みます。
+- 修正は `codiel(adjust): <要約> (<slug>)` でコミットします。adjust の間は、`git push` と PR の作成を hook が拒みます。PR の作成を拒むのは GitHub だけです。
 - adjust の途中で `stop` した run があるうちは、hook がプロジェクト全体の push と PR の作成を拒み、別の run も始められません。adjust で入れたコミットを、`adjust-end` の検査の前に出させないためです。AI はこの拒否を受けると、自分で再開せずに人へ伝えます。
   - 解除するには、その run の intent のパスで `/codiel:run` を実行して再開し(戻り先は人が決めます)、`adjust-end` で adjust を終えます。adjust の途中でもう一度 `stop` すると、同じ拒否に戻ります。
   - 再開せずに捨てるときは、`codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ>` の後に `stop` で止めます。adjust で入れたコミットの印(`adjustBaseHead`)が消えます。
@@ -280,7 +280,7 @@ E2E のテストは実行のたびに、仕様のディレクトリの `reports/
 | --- | --- |
 | `/codiel:run --workflow` | 親 intent を聞き取り、サブ intent への分解の案を示します。親とサブのドラフトをファイルに書いて要点とパスを示し、まとめて承認すると run を始めます |
 | `/codiel:run --workflow <親 intent のパス>` | 既にある親 intent と、それを `parent` に指定したサブ intent から始めます。サブ intent が無ければ、分解の案から進めます |
-| `/codiel:run --workflow <親 Issue の番号>` | 親 Issue と、その子の Issue を取り込んで、親 intent とサブ intent を作ります。課題を置くサービスがあるときに使えます。閉じた子と、別のリポジトリかプロジェクトの子は取り込みません。子どうしの依存は、子の本文の `依存: #12, #13` の形の行から読みます。GitHub では、Issue の依存の登録からも読みます。子の Issue が無いときは、標準の run を案内して終えます |
+| `/codiel:run --workflow <親 Issue の番号>` | 親 Issue と、その子の Issue を取り込んで、親 intent とサブ intent を作ります。課題を置くサービスがあるときに使えます。閉じた子と、別のリポジトリかプロジェクトの子は取り込みません。子どうしの依存は、子の本文の `依存: #12, #13`(Backlog では `依存: PROJ-1, PROJ-2`)の形の行から読みます。Backlog では、親の番号の代わりに課題キーを渡します。GitHub では、Issue の依存の登録からも読みます。子の Issue が無いときは、標準の run を案内して終えます |
 
 run は親 intent に1つだけ作られ、親ブランチ `codiel/<親の slug>` で進みます。サブ intent は、サブごとのブランチと worktree で次のように進みます。
 
@@ -291,7 +291,7 @@ run は親 intent に1つだけ作られ、親ブランチ `codiel/<親の slug>
 
 Workflow の中のエージェントは、利用者と対話できません。確認が要るサブは止まり、ほかのサブが進んだ後にまとめて聞かれます。
 
-課題を置くサービスがある run では、承認の後に親 Issue とサブ Issue を起票し、親子としてつなぎます。GitLab の子は task として作ります。親 Issue には `codiel` と `story`、サブ Issue には `codiel` と `subtask` のラベルを付けます。ラベルが無ければ、作るかを聞きます。
+課題を置くサービスがある run では、承認の後に親 Issue とサブ Issue を起票し、親子としてつなぎます。GitLab の子は task として作ります。Backlog では、プロジェクトの設定で子課題を使えるようにしておいてください。親 Issue には `codiel` と `story`、サブ Issue には `codiel` と `subtask` のラベルを付けます。ラベルが無ければ、作るかを聞きます。
 
 承認のときに「終える」を選ぶと、run を進めずに、親とサブの intent 文書を残して終えます。課題を置くサービスがあれば、親 Issue とサブ Issue の起票とつなぎも行います。後から `--workflow <親 intent のパス>` で始めると Workflow モードで、`--workflow` を付けずに始めると親 intent だけの標準の run で進みます。
 
