@@ -852,6 +852,7 @@ function isUnder(p, dir) {
   const rel = path3.relative(dir, p);
   return rel === "" || rel !== ".." && !rel.startsWith(`..${path3.sep}`) && !path3.isAbsolute(rel);
 }
+var CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i;
 try {
   const input = await readStdin();
   const cwd = input.cwd ?? process.cwd();
@@ -877,6 +878,11 @@ try {
       "state.json \u3068\u30B5\u30D6\u306E archive/*.json \u306F codiel-state \u30B9\u30AF\u30EA\u30D7\u30C8\u7D4C\u7531\u3067\u306E\u307F\u5909\u66F4\u3067\u304D\u307E\u3059(\u30D5\u30A7\u30FC\u30BA\u98DB\u3070\u3057\u30FB\u30B2\u30FC\u30C8\u507D\u88C5\u306E\u9632\u6B62)"
     );
   const run = findActiveRun(mainRoot);
+  if (run && (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(realpathOrAncestor(abs))))
+    emit(
+      "deny",
+      ".codiel/config.json \u306F\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002run \u304C active\u30FBawaiting_human \u306E\u9593\u3001testsDir \u3068 runsDir \u3092\u66F8\u304D\u63DB\u3048\u3066\u3001\u30C6\u30B9\u30C8\u306E\u4FDD\u8B77\u3068 run \u306E\u6587\u66F8\u306E\u78BA\u8A8D\u3092\u5916\u3059\u306E\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044"
+    );
   if (!run) pass();
   const sub = subForPath(run.state, mainRoot, abs);
   if (run.state.status !== "active" && !sub) pass();

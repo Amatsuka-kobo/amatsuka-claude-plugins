@@ -1,3 +1,5 @@
+import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { expect, test } from "vitest"
 import {
@@ -168,4 +170,56 @@ test("R-13: unrecorded-gotchas.md への書き込みは免除されず、ほか�
   advanceRunTo(r, "finalize")
   writeConfig(r, JSON.stringify({ runsDir: "notes/runs" }))
   expect(decision(r, "notes/runs/demo/unrecorded-gotchas.md")).toBe("ask")
+})
+
+// --- .codiel/config.json の保護(testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐ) ---
+
+test("implement と test-loop と fix-loop の間、config.json への Write と Edit は deny になる", () => {
+  for (const phase of ["implement", "test-loop", "fix-loop"]) {
+    const root = setupRun()
+    advanceRunTo(root, phase)
+    for (const tool of ["Write", "Edit"]) {
+      const r = hook(root, tool, path.join(root, ".codiel/config.json"))
+      expect(r?.permissionDecision, `${phase} ${tool}`).toBe("deny")
+      expect(r?.permissionDecisionReason).toContain("testsDir と runsDir")
+    }
+  }
+})
+
+test("awaiting_human の run でも config.json への Write は deny になる", () => {
+  const root = setupRun()
+  advanceRunTo(root, "implement")
+  patchState(root, (s) => {
+    s.status = "awaiting_human"
+  })
+  expect(decision(root, ".codiel/config.json")).toBe("deny")
+})
+
+test("worktree の中の config.json の写しも deny し、config.json が不正でも deny は変わらない", () => {
+  const root = setupRun()
+  advanceRunTo(root, "implement")
+  writeConfig(root, "{ runsDir: ")
+  expect(decision(root, ".codiel/config.json")).toBe("deny")
+  expect(decision(root, ".codiel/worktrees/demo/s1/.codiel/config.json")).toBe(
+    "deny"
+  )
+})
+
+test("config.json を書き換えられないので、testsDir の cases.md の保護は外れない", () => {
+  const root = setupRun()
+  advanceRunTo(root, "implement")
+  expect(decision(root, ".codiel/config.json")).toBe("deny")
+  expect(decision(root, "docs/codiel/tests/e2e/frontend/login/cases.md")).toBe(
+    "ask"
+  )
+})
+
+test("run が無いときと、run が終わった後は、config.json への Write を通す", () => {
+  const none = fs.mkdtempSync(path.join(os.tmpdir(), "gw-"))
+  expect(hook(none, "Write", path.join(none, ".codiel/config.json"))).toBe(null)
+  const done = setupRun()
+  patchState(done, (s) => {
+    s.status = "completed"
+  })
+  expect(hook(done, "Write", path.join(done, ".codiel/config.json"))).toBe(null)
 })

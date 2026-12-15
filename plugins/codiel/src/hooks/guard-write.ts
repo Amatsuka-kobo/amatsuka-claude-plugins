@@ -241,6 +241,11 @@ function isUnder(p: string, dir: string): boolean {
   )
 }
 
+// `.codiel/config.json`。testsDir と runsDir を持つので、run の間に書き換えると、テストの保護と
+// run の文書の確認が外れる。codiel の worktree の写しも同じ形なので、パスの末尾で判定する。
+// シンボリックリンクの別名は、論理パスと実体パスの両方で比べて塞ぐ。
+const CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i
+
 try {
   const input = await readStdin()
   const cwd = input.cwd ?? process.cwd()
@@ -309,6 +314,17 @@ try {
   // run は常にメインの作業ツリーで探す(設計書 §6.8 の (a))。cwd が worktree の中でも
   // findMainRoot がメインのルートを返す(mainRoot は state.json の判定の前に求めてある)。
   const run = findActiveRun(mainRoot)
+  // run が active・awaiting_human の間は config.json を書き換えさせない。awaiting_human でも効かせるため、
+  // status で通す分岐と、`.codiel/` 配下を通す規則より先に置く
+  if (
+    run &&
+    (CODIEL_CONFIG_RE.test(abs) ||
+      CODIEL_CONFIG_RE.test(realpathOrAncestor(abs)))
+  )
+    emit(
+      "deny",
+      ".codiel/config.json は書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためです。変更するときは、利用者が自分で変更してください"
+    )
   if (!run) pass()
   // 書き込み先がサブ intent の worktree の中なら、そのサブの state で判定する。
   // サブは、親 run の workflow フェーズの間に、design から fix-loop までを自分の state で進める。

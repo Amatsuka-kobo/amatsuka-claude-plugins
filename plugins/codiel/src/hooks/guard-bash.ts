@@ -816,7 +816,7 @@ function checkGeneratedMarker(
 // state.json は止めない。
 // ---------------------------------------------------------------------------
 
-// リダイレクトの行き先が hit を満たすか(state.json の判定と Raguel の設定と記録の判定で共有する)。
+// リダイレクトの行き先が hit を満たすか(state.json の判定と config.json の判定で共有する)。
 // readWord は `>` で語を区切らないので、
 // 語の中の `>` のそれぞれから演算子(`>` か `>>`)を切り出し、後ろから次の `>` か `<` の
 // 手前までを行き先とする(`2>` の `2` のような前の部分は含めない)。`&` と `|` は区切りなので、
@@ -1143,9 +1143,92 @@ function isUnder(p: string, dir: string): boolean {
   )
 }
 
+// ---------------------------------------------------------------------------
+// `.codiel/config.json` へのシェル経由の書き込み
+//
+// run が active か awaiting_human の間は、これを書き換えるコマンドを止める。config.json は
+// testsDir と runsDir を持つ。実装・テスト・修正のフェーズの間に書き換えると、guard-write の
+// テストの保護と、run の文書の確認が外れるためである。
+// 判定は state.json と同じく parseCommands の語の列に当てる(閉じていないクォートでは
+// splitLoosely)。見るのはリダイレクト・tee・sed -i・cp・mv・rm・dd・install である。
+// 既知の限界はどれも書き込みを見逃す側である。
+// - 変数(`$HOME` と `${HOME}` を除く)・グロブ・コマンド置換で組み立てたパスは展開しない。
+// - 上の 8 つ以外で書くコマンド(`truncate`・`perl -i`・`python -c`・`node -e` など)と、
+//   `bash <<EOF` の本文は見ない。
+// - シンボリックリンクを経由した別名のパスは、論理パスのまま比べるので見逃す。
+// 厳しい側の限界もある。cp と install はコピー元も判定に入れるので、config.json を
+// 外へ写すだけのコマンドも止める。
+// ---------------------------------------------------------------------------
+
+const FILE_COMMANDS = ["cp", "mv", "rm", "dd", "install"]
+const CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i
+
 // `~`・`$HOME`・`${HOME}` の先頭だけをホームディレクトリへ展開する
 function expandHome(word: string): string {
   return word.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, os.homedir())
+}
+
+// 語をパスとして読む
+function wordPath(word: string, cwd: string): string {
+  return path.resolve(cwd, expandHome(word))
+}
+
+// cmd が root の `.codiel/config.json` を書き換えるか。書き換えるなら、その語を返す。
+// 相対パスは、cwd と、コマンドの cd・pushd の行き先のすべてを基準に解く(state.json の判定と同じ候補。
+// cd の効く範囲は追わず、拒否が広がる向きに倒す)。codiel の worktree の写しも名前で止める
+function writesCodielConfig(
+  cmd: string,
+  cwd: string,
+  root: string
+): string | undefined {
+  const config = path.join(root, ".codiel", "config.json")
+  const isTarget = (abs: string) => CODIEL_CONFIG_RE.test(abs)
+  // rm と mv で動かすディレクトリが、config.json を含むか(`rm -rf .codiel`)
+  const contains = (abs: string) => isUnder(config, abs)
+  // cp・mv・install の行き先が .codiel で、config.json を写すか(`cp x/config.json .codiel`)
+  const isParent = (abs: string, args: string[]) =>
+    path.dirname(config) === abs &&
+    args.some((a) => path.basename(a) === "config.json")
+  const commands = parseCommands(cmd) ?? splitLoosely(cmd)
+  const cwds = cwdCandidatesOf(commands, cwd) ?? [cwd]
+  const paths = (word: string) => cwds.map((c) => wordPath(word, c))
+  let found: string | undefined
+  const hit = (word: string | undefined): boolean => {
+    if (word === undefined || word === "") return false
+    if (!paths(word).some(isTarget)) return false
+    found = word
+    return true
+  }
+  for (let ci = 0; ci < commands.length; ci++) {
+    const words = commands[ci]
+    if (redirectsTo(commands, ci, hit) || teeOrSedWrites(words, hit))
+      return found
+    const at = words.findIndex((w) => FILE_COMMANDS.includes(path.basename(w)))
+    if (at === -1) continue
+    const name = path.basename(words[at])
+    const args: string[] = []
+    for (const a of words.slice(at + 1)) {
+      if (name === "dd") {
+        if (a.startsWith("of=")) args.push(a.slice(3))
+      } else if (a.startsWith("--target-directory="))
+        args.push(a.slice("--target-directory=".length))
+      else if (!a.startsWith("-") && a !== "") args.push(a)
+    }
+    for (const [k, a] of args.entries()) {
+      // mv の最後の引数は行き先なので、含む判定に入れない(`mv x .` を止めない)
+      const moved = name === "rm" || (name === "mv" && k < args.length - 1)
+      if (
+        paths(a).some(
+          (abs) =>
+            isTarget(abs) ||
+            (moved && contains(abs)) ||
+            (name !== "rm" && name !== "dd" && isParent(abs, args))
+        )
+      )
+        return a
+    }
+  }
+  return undefined
 }
 
 // 親が workflow フェーズの間(サブ intent が動く間)に、push と PR の操作を含むコマンドを読む。
@@ -1893,6 +1976,16 @@ try {
     const run = findActiveRun(r)
     return run ? [{ root: r, run }] : []
   })
+  // run が active・awaiting_human の間は、config.json への書き込みを止める。
+  // testsDir と runsDir を書き換えると、テストの保護と run の文書の確認が外れるため
+  for (const { root } of actives) {
+    const word = writesCodielConfig(cmd, cwd, root)
+    if (word !== undefined)
+      emit(
+        "deny",
+        `.codiel/config.json(${word})はシェルで書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためです。変更するときは、利用者が自分で変更してください`
+      )
+  }
   const extra = remoteWrites(cmd, cwd)
   const pushLike = isGitPush || extra.push
   // findActiveRun は active / awaiting_human の run しか返さない。

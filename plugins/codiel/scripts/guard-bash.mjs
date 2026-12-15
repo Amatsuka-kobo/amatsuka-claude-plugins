@@ -938,8 +938,53 @@ function isUnder(p, dir) {
   const rel = path3.relative(dir, p);
   return rel === "" || rel !== ".." && !rel.startsWith(`..${path3.sep}`) && !path3.isAbsolute(rel);
 }
+var FILE_COMMANDS = ["cp", "mv", "rm", "dd", "install"];
+var CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i;
 function expandHome(word) {
   return word.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, os.homedir());
+}
+function wordPath(word, cwd) {
+  return path3.resolve(cwd, expandHome(word));
+}
+function writesCodielConfig(cmd, cwd, root) {
+  const config = path3.join(root, ".codiel", "config.json");
+  const isTarget = (abs) => CODIEL_CONFIG_RE.test(abs);
+  const contains = (abs) => isUnder(config, abs);
+  const isParent = (abs, args) => path3.dirname(config) === abs && args.some((a) => path3.basename(a) === "config.json");
+  const commands = parseCommands(cmd) ?? splitLoosely(cmd);
+  const cwds = cwdCandidatesOf(commands, cwd) ?? [cwd];
+  const paths = (word) => cwds.map((c) => wordPath(word, c));
+  let found;
+  const hit = (word) => {
+    if (word === void 0 || word === "") return false;
+    if (!paths(word).some(isTarget)) return false;
+    found = word;
+    return true;
+  };
+  for (let ci = 0; ci < commands.length; ci++) {
+    const words = commands[ci];
+    if (redirectsTo(commands, ci, hit) || teeOrSedWrites(words, hit))
+      return found;
+    const at = words.findIndex((w) => FILE_COMMANDS.includes(path3.basename(w)));
+    if (at === -1) continue;
+    const name = path3.basename(words[at]);
+    const args = [];
+    for (const a of words.slice(at + 1)) {
+      if (name === "dd") {
+        if (a.startsWith("of=")) args.push(a.slice(3));
+      } else if (a.startsWith("--target-directory="))
+        args.push(a.slice("--target-directory=".length));
+      else if (!a.startsWith("-") && a !== "") args.push(a);
+    }
+    for (const [k, a] of args.entries()) {
+      const moved = name === "rm" || name === "mv" && k < args.length - 1;
+      if (paths(a).some(
+        (abs) => isTarget(abs) || moved && contains(abs) || name !== "rm" && name !== "dd" && isParent(abs, args)
+      ))
+        return a;
+    }
+  }
+  return void 0;
 }
 var STRICT_WORD_CHAR = /[A-Za-z0-9_./:=@%+,-]/;
 function strictCommands(cmd) {
@@ -1448,6 +1493,14 @@ try {
     const run = findActiveRun(r);
     return run ? [{ root: r, run }] : [];
   });
+  for (const { root } of actives) {
+    const word = writesCodielConfig(cmd, cwd, root);
+    if (word !== void 0)
+      emit(
+        "deny",
+        `.codiel/config.json(${word})\u306F\u30B7\u30A7\u30EB\u3067\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002run \u304C active\u30FBawaiting_human \u306E\u9593\u3001testsDir \u3068 runsDir \u3092\u66F8\u304D\u63DB\u3048\u3066\u3001\u30C6\u30B9\u30C8\u306E\u4FDD\u8B77\u3068 run \u306E\u6587\u66F8\u306E\u78BA\u8A8D\u3092\u5916\u3059\u306E\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
+      );
+  }
   const extra = remoteWrites(cmd, cwd);
   const pushLike = isGitPush || extra.push;
   for (const { root, run } of actives) {
