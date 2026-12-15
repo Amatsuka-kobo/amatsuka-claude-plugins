@@ -421,7 +421,7 @@ var VCS_SERVICES = [
 ];
 var TICKET_PROJECT_FORMS = {
   github: {
-    re: /^(?:[\w-]+\.ghe\.com\/)?\w[\w.-]*\/[\w.][\w.-]*$/,
+    re: /^(?:\w[\w-]*\.ghe\.com\/)?\w[\w.-]*\/[\w.][\w.-]*$/,
     form: "owner/repo(*.ghe.com \u306F <\u30DB\u30B9\u30C8>/owner/repo)"
   },
   gitlab: { re: /^\w[\w.-]*(?:\/[\w.][\w.-]*)+$/, form: "group/project" },

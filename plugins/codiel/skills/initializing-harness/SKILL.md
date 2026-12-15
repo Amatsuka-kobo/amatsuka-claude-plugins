@@ -46,6 +46,8 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
   | `ticket` が `auto`・`github` で、`ticketProject` が無い | カレントディレクトリ | `codiel`・`story`・`subtask` |
   | `ticket` が `github` で、`ticketProject` がある | `ticketProject` | `codiel`・`story`・`subtask` |
   | `vcs` が `auto`・`github` | カレントディレクトリ | `codiel` |
+
+  `github` と書かれた対象で `gh repo view` が失敗したときは、揃っているとみなしたうえで、リポジトリを確かめられなかったことと理由を完了報告に書く。
 - `config` が失敗したままか、手順2(b) の2の表で必要な値が足りないまま終えたときは、初期化の欠落として報告する。
 - 手順2(b) で値を書いたときは、L が揃っていても手順4(d) を行う。
 - 次は初期化の欠落に数えない。他が揃えば「初期化済み」とし、完了報告に経緯と次回(`/codiel:init` や pr フェーズ)での再確認を添える。
@@ -99,16 +101,17 @@ bash <plugin-root>/scripts/install-harness.sh
    | `hosts.backlog` | `ticket` か `vcs` が `backlog` | スペースの URL(`https://<スペース>.backlog.com` など。git のホストの `.git.` は含めない) |
    | `ticketProject` | `ticket` が `github`・`gitlab`・`backlog` で、remote のサービスと違うか remote が無い | GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog は大文字のプロジェクトキー |
 
-   - URL は `https://<ホスト>` の形(`http` も可)で、ホストは小文字にし、ポートは既定でないときだけ付ける。SSH の remote のポートは使わない。
+   - URL は `https://<ホスト>` の形(`http` も可)で、ホストは小文字にし、日本語のドメインは `xn--` の形にし、ポートは既定でないときだけ付ける。SSH の remote のポートは使わない。
+   - `ticket` と `vcs` がどちらも `gitlab` か、どちらも `backlog` のときは、チケットとコードが同じホストにあるかを確かめる。
    - 答えの URL にパスがあるときは、ホストだけを使ってよいかを確かめる。
    - 表で必要でない値が書き方に合わないときは、直すか消すかを聞く。`ticket` が `auto`・`none` のときの `ticketProject` は消す。
 3. 決めた値の差分をまとめて示し、承認を得て書く。差分と応答の本文では、URL の認証情報を `[伏せた値]` に置き換える。
-4. `codiel-state config` を実行する。失敗したら、理由に挙がった値を2と同じく聞き、差分の承認を得て直す。
+4. `codiel-state config` を実行する。失敗したら、理由に挙がった値を2と同じく聞き、差分の承認を得て直す。直すことを断られたら、(b) で書いた分を書く前の内容に戻す。
 
-次のどちらかのときは、書かずに(既に書いた分は残して)(b) を終え、「## 3」の手順(`.gitignore` の整備)へ進む。`config` が失敗したままのときは `/codiel:run` を始められないこと、必要な値が足りないときはそのサービスを使えないことを、完了報告に書く。
+次のどちらかのときは、書かずに (b) を終え、「## 3」の手順(`.gitignore` の整備)へ進む。`config` が失敗したままのときは `/codiel:run` を始められないこと、必要な値が足りないときはそのサービスを使えないことを、完了報告に書く。
 
 - 利用者が差分の承認か回答を断った
-- 利用者の構成に対応しておらず、ほかのサービスや自動判定を選ばない。対応していないのは、パスの下に置いた GitLab、`*.ghe.com` 以外の GitHub Enterprise Server、ホストの違う2つの GitLab にチケットとコードを分けて置く構成、表に無いサービスである
+- 利用者の構成に対応しておらず、ほかのサービスや自動判定を選ばない。対応していないのは、パスの下に置いた GitLab、`*.ghe.com` 以外の GitHub Enterprise Server、ホストの違う2つの GitLab か2つの Backlog のスペースに、チケットとコードを分けて置く構成、表に無いサービスである
 
 次は例示であり、値は実際の答えに置き換える。
 

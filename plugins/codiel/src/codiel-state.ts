@@ -403,7 +403,7 @@ const VCS_SERVICES = [
 // チケットを置くプロジェクト(ticketProject)の書き方。CLI の引数に渡すので、先頭の - を許さない
 const TICKET_PROJECT_FORMS = {
   github: {
-    re: /^(?:[\w-]+\.ghe\.com\/)?\w[\w.-]*\/[\w.][\w.-]*$/,
+    re: /^(?:\w[\w-]*\.ghe\.com\/)?\w[\w.-]*\/[\w.][\w.-]*$/,
     form: "owner/repo(*.ghe.com は <ホスト>/owner/repo)"
   },
   gitlab: { re: /^\w[\w.-]*(?:\/[\w.][\w.-]*)+$/, form: "group/project" },

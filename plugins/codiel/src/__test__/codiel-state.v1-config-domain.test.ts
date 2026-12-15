@@ -695,6 +695,7 @@ test("config は ticket・vcs・hosts の不正な値で失敗し、書かれた
     '{ "ticket": "none", "ticketProject": "PROJ" }',
     '{ "ticket": "github", "ticketProject": "repo" }',
     '{ "ticket": "github", "ticketProject": "-R/repo" }',
+    '{ "ticket": "github", "ticketProject": "-x.ghe.com/o/r" }',
     '{ "ticket": "github", "ticketProject": "owner/.." }',
     '{ "ticket": "gitlab", "ticketProject": "group/../project" }',
     '{ "ticket": "github", "ticketProject": "https://github.com/o/r" }',
