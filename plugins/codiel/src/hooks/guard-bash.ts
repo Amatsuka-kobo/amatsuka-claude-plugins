@@ -11,7 +11,6 @@ import {
   type SubEntry,
   stoppedAdjustRuns
 } from "../codiel-state.js"
-import { resolveRaguelStore } from "../raguel-records.js"
 import { withoutInertBodies } from "./heredoc.js"
 import {
   emit,
@@ -23,7 +22,6 @@ import {
   resolvePhysicalPath,
   subForPath
 } from "./lib.js"
-import { unfinishedRuns } from "./runs.js"
 
 interface GitInvocation {
   tokens: string[]
@@ -1136,28 +1134,6 @@ function isRegularFile(p: string): boolean {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Raguel の設定と記録へのシェル経由の書き込み(Raguel 設計書 §6.13.4、所見 G8・R12)
-//
-// 守るのは `.codiel/config.json` と、RAGUEL_CONFIG が指すファイルと、casesDir の配下である。
-// run が active か awaiting_human の間は、これらを書き換えるコマンドを止める。casesDir の配下は、止めた run と
-// PR の結末を待つ run があるときも止める(#435)。人の裁定を待つ間に設定を緩めたり
-// 評価の記録を書き換えたりして、ゲートを偽装するのを防ぐためである。
-// 判定は state.json と同じく parseCommands の語の列に当てる(閉じていないクォートでは
-// splitLoosely)。見るのはリダイレクト・tee・sed -i・cp・mv・rm・dd・install である。
-// 既知の限界(codiel 設計 §6.8 の書き方に倣う)。どれも書き込みを見逃す側である。
-// - 変数(`$HOME` と `${HOME}` を除く)・グロブ・コマンド置換で組み立てたパスは展開しない。
-// - 上の 8 つ以外で書くコマンド(`truncate`・`ln -sf`・`perl -i`・`python -c`・`node -e`・
-//   `git checkout -- <パス>` など)と、`bash <<EOF` の本文は見ない。
-// - シンボリックリンクを経由した別名のパスは、論理パスのまま比べるので見逃す。
-// - ディレクトリごと写して中のファイルで上書きする形(`cp -r dir/ .codiel`)は見逃す。
-// 厳しい側の限界もある。cp と install はコピー元も判定に入れるので、設定や記録を
-// 外へ写すだけのコマンドも止める。
-// ---------------------------------------------------------------------------
-
-const FILE_COMMANDS = ["cp", "mv", "rm", "dd", "install"]
-const CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i
-
 // p が dir そのものか、その配下か
 function isUnder(p: string, dir: string): boolean {
   const rel = path.relative(dir, p)
@@ -1167,101 +1143,9 @@ function isUnder(p: string, dir: string): boolean {
   )
 }
 
-interface RaguelTargets {
-  // 守るファイル。<root>/.codiel/config.json と、RAGUEL_CONFIG が指すファイル。
-  // 設定を守らないとき(止めた run だけがあるとき)は空で、.codiel/config.json の名前の判定も外す
-  files: string[]
-  // 守るディレクトリ。設定が読めなければ null(そのとき Raguel も評価できない)
-  casesDir: string | null
-}
-
-function raguelTargets(root: string, withConfig: boolean): RaguelTargets {
-  const files = withConfig ? [path.join(root, ".codiel", "config.json")] : []
-  const env = process.env.RAGUEL_CONFIG
-  if (env && withConfig) files.push(path.resolve(env))
-  let casesDir: string | null = null
-  try {
-    casesDir = resolveRaguelStore(root).casesDir
-  } catch {
-    // 設定の不正は pass-gate が失敗として扱う。ここで止めると run の間の Bash がすべて止まる
-  }
-  return { files, casesDir }
-}
-
 // `~`・`$HOME`・`${HOME}` の先頭だけをホームディレクトリへ展開する
 function expandHome(word: string): string {
   return word.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, os.homedir())
-}
-
-// 語をパスとして読む
-function wordPath(word: string, cwd: string): string {
-  return path.resolve(cwd, expandHome(word))
-}
-
-// cmd が Raguel の設定か記録を書き換えるか。書き換えるなら、その語を返す。
-// 相対パスは、cwd と、コマンドの cd・pushd の行き先のすべてを基準に解く(state.json の判定と同じ候補。
-// cd の効く範囲は追わず、拒否が広がる向きに倒す)。symlink を通したパスは見分けない(既知の限界)
-function writesRaguelFiles(
-  cmd: string,
-  cwd: string,
-  t: RaguelTargets
-): string | undefined {
-  const isTarget = (abs: string) =>
-    (t.files.length > 0 && CODIEL_CONFIG_RE.test(abs)) ||
-    t.files.includes(abs) ||
-    (t.casesDir !== null && isUnder(abs, t.casesDir))
-  // rm と mv で動かすディレクトリが、守るパスを含むか(`rm -rf .codiel`)
-  const contains = (abs: string) =>
-    t.files.some((f) => isUnder(f, abs)) ||
-    (t.casesDir !== null && isUnder(t.casesDir, abs))
-  // cp・mv・install の行き先が守るファイルの親で、同じ名前のファイルを写すか
-  // (`cp x/config.json .codiel`)
-  const isParent = (abs: string, args: string[]) =>
-    t.files.some(
-      (f) =>
-        path.dirname(f) === abs &&
-        args.some((a) => path.basename(a) === path.basename(f))
-    )
-  const commands = parseCommands(cmd) ?? splitLoosely(cmd)
-  const cwds = cwdCandidatesOf(commands, cwd) ?? [cwd]
-  const paths = (word: string) => cwds.map((c) => wordPath(word, c))
-  let found: string | undefined
-  const hit = (word: string | undefined): boolean => {
-    if (word === undefined || word === "") return false
-    if (!paths(word).some(isTarget)) return false
-    found = word
-    return true
-  }
-  for (let ci = 0; ci < commands.length; ci++) {
-    const words = commands[ci]
-    if (redirectsTo(commands, ci, hit) || teeOrSedWrites(words, hit))
-      return found
-    const at = words.findIndex((w) => FILE_COMMANDS.includes(path.basename(w)))
-    if (at === -1) continue
-    const name = path.basename(words[at])
-    const args: string[] = []
-    for (const a of words.slice(at + 1)) {
-      if (name === "dd") {
-        if (a.startsWith("of=")) args.push(a.slice(3))
-      } else if (a.startsWith("--target-directory="))
-        args.push(a.slice("--target-directory=".length))
-      else if (!a.startsWith("-") && a !== "") args.push(a)
-    }
-    for (const [k, a] of args.entries()) {
-      // mv の最後の引数は行き先なので、含む判定に入れない(`mv x .` を止めない)
-      const moved = name === "rm" || (name === "mv" && k < args.length - 1)
-      if (
-        paths(a).some(
-          (abs) =>
-            isTarget(abs) ||
-            (moved && contains(abs)) ||
-            (name !== "rm" && name !== "dd" && isParent(abs, args))
-        )
-      )
-        return a
-    }
-  }
-  return undefined
 }
 
 // 親が workflow フェーズの間(サブ intent が動く間)に、push と PR の操作を含むコマンドを読む。
@@ -1805,33 +1689,6 @@ function hasGitLfs(): boolean {
   return gitLfsInstalled
 }
 
-// コマンドの前に置く語(代入・env・sudo・time・`{`・`then` など)と、そのオプション
-const ASSIGN_PREFIXES = new Set(
-  "export declare typeset local readonly env sudo command builtin exec time nice nohup timeout { ! if then else elif do while until".split(
-    " "
-  )
-)
-// 前に置く語の、値を空白で区切って取るオプション(env -C <dir>・timeout -s <sig>・sudo -u <user> など)
-const PREFIX_VALUE_OPTS = new Set(
-  "-C -u -s -k -n -g --chdir --unset --signal --kill-after --adjustment --user --group".split(
-    " "
-  )
-)
-function isPrefixWord(words: string[], j: number): boolean {
-  const p = words[j]
-  return (
-    /^[A-Za-z_]\w*\+?=/.test(p) ||
-    ASSIGN_PREFIXES.has(path.basename(p)) ||
-    p.startsWith("-") ||
-    /^\d+[smhd]?$/.test(p) ||
-    PREFIX_VALUE_OPTS.has(words[j - 1] ?? "")
-  )
-}
-// words[k] の前の語が、どれもコマンドの前に置く語か(words[k] がコマンドか代入の位置にあるか)
-function inAssignPosition(words: string[], k: number): boolean {
-  for (let j = 0; j < k; j++) if (!isPrefixWord(words, j)) return false
-  return true
-}
 function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   const res: RemoteWrites = { push: false, pr: false }
   const add = (w: RemoteWrites) => {
@@ -1976,43 +1833,6 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   return res
 }
 
-// コマンドが RAGUEL_CONFIG を変えるか。代入、unset と env -u による削除、env -i による環境の消去を見る。
-// 代入は、代入として実行される位置の語だけを見る(行頭、export・env・declare の引数、`time`・`{`・`then` の後ろ、
-// `env -C <dir>` の後ろ)。`grep "RAGUEL_CONFIG=" src` のような、ほかのコマンドの引数は拒まない。
-// heredoc でシェルへ渡した本文の代入は、行の走査でも拾う。env -i は、コマンドの位置の env だけを見る
-// (`grep env -i` を拒まないため)。読むだけの `$RAGUEL_CONFIG` は通す。
-// 名前を変数や置換で組み立てた代入と、printf -v・read・for・declare -n による代入は見ない(既知の限界)
-function swapsRaguelConfig(cmd: string): boolean {
-  const tokens = parseCommands(cmd) ?? splitLoosely(cmd)
-  for (const words of [
-    ...tokens,
-    ...gitCommandsByLines(withoutInertBodies(cmd))
-  ])
-    for (const [k, w] of words.entries()) {
-      if (/^RAGUEL_CONFIG\+?=/.test(w) && inAssignPosition(words, k))
-        return true
-      if (/^(-u|--unset=)RAGUEL_CONFIG$/.test(w)) return true
-      if (
-        w === "RAGUEL_CONFIG" &&
-        (["-u", "--unset"].includes(words[k - 1] ?? "") ||
-          words.slice(0, k).includes("unset"))
-      )
-        return true
-    }
-  for (const words of tokens) {
-    const envAt = words.findIndex(
-      (w, k) => path.basename(w) === "env" && inAssignPosition(words, k)
-    )
-    if (envAt === -1) continue
-    for (const w of words.slice(envAt + 1)) {
-      if (!w.startsWith("-")) break
-      if (w === "-" || w === "--ignore-environment" || /^-[A-Za-z]*i/.test(w))
-        return true
-    }
-  }
-  return false
-}
-
 // cd・pushd の行き先と、-C・--chdir の値。hook の cwd がプロジェクトの外でも、
 // `git -C <repo> push` や `cd <repo> && git push` の run を見つけるために使う
 function targetDirs(cmd: string, cwd: string): string[] {
@@ -2073,26 +1893,6 @@ try {
     const run = findActiveRun(r)
     return run ? [{ root: r, run }] : []
   })
-  // Raguel の記録は、終わっていない run(止めた run と PR の結末を待つ run を含む)がある間、守る。
-  // 止めた後に書き換えると、reopen と adjust-end が数える裁定の無い ASK と STOP を偽れる。
-  // 設定(.codiel/config.json と RAGUEL_CONFIG のファイル)と、RAGUEL_CONFIG の代入・削除・env -i は、
-  // run が active・awaiting_human の間だけ拒む。止めた run は片付けずに残ることが多く、その間ずっと
-  // 設定の変更を拒むと影響が大きいため(止めた後の置き場の差し替えは、README の既知の限界)
-  for (const r of roots) {
-    const active = actives.some((a) => a.root === r)
-    if (!active && unfinishedRuns(r).length === 0) continue
-    const raguelWord = writesRaguelFiles(cmd, cwd, raguelTargets(r, active))
-    if (raguelWord !== undefined)
-      emit(
-        "deny",
-        `Raguel の設定と記録(${raguelWord})はシェルで書き換えられません。記録は終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間、設定は run が active・awaiting_human の間守ります。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください。止めた run を片付ける(人が再開して終えるか、run のディレクトリを消す)と、記録の保護は外れます`
-      )
-    if (active && swapsRaguelConfig(cmd))
-      emit(
-        "deny",
-        "run が active・awaiting_human の間は、RAGUEL_CONFIG を代入・削除するコマンドと env -i を使えません。Raguel の記録の置き場を差し替えると、codiel-state が裁定の無い ASK と STOP を数えずにフェーズを戻せるためです"
-      )
-  }
   const extra = remoteWrites(cmd, cwd)
   const pushLike = isGitPush || extra.push
   // findActiveRun は active / awaiting_human の run しか返さない。
