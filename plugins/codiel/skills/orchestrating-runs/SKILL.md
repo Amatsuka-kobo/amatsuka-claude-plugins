@@ -78,7 +78,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | `github` | `repoSlug` が非 null かつ `ghAuthenticated` が `true` で、`ticketProject` が null |
    | `gitlab`・`backlog`・`artifacts` | 使う手順がまだ無いので、使えない |
 
-   手順の「github モード」「local モード」は、次の値が `github` か `none` かを指す。課題(Issue)と、課題の `codiel`・`story`・`subtask` ラベルの操作では `ticket`、push・PR・レビューの投稿と、PR の `codiel` ラベルの操作では `vcs` である。2つの値は違うことがある。
+   サービスの操作は、`<plugin-root>/references/services/ticket-<ticket>.md` と `vcs-<vcs>.md` の見出しの名前で呼ぶ。課題(Issue)と、課題の `codiel`・`story`・`subtask` ラベルの操作は `ticket` のファイル、push・PR・レビューの投稿・結末の同期と、PR の `codiel` ラベルの操作は `vcs` のファイルである。2つの値は違うことがある。見出しの下が「行わない」の操作は行わず、その結果を前提にする手順(人への質問・記録)も行わない。読む時点は、§2「手順ファイルと読む時点」に従う。
 
 4. 初期化の外形を B・C・D の3点で確認する。
 
@@ -125,7 +125,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | `.md` で終わり、空白を含まないトークン1つ | intent パス |
 | それ以外 | 自由記述 |
 
-  - URL は、ホストが §0 の `remoteHost`(`www.` を除く)と一致し、`<owner>/<repo>` が §0 の `repoSlug` と大文字小文字を区別せず一致し、`issues` の形のときだけ、`<番号>` の Issue 番号として扱う。local モードでも、同じ条件なら Issue 番号を渡したときと同じに扱う(本文は利用者に貼ってもらう)。
+  - URL から Issue 番号を読む条件は、`<plugin-root>/references/services/ticket-github.md` の「課題の番号の書き方」に従う。`ticket` が `none` のときも同じ条件で、同じに扱う(本文は `ticket-none.md` の「課題を読む」に従う)。
   - 上の条件を満たさない URL(`pull` の形、別のリポジトリ、別のホスト、`remoteHost`・`repoSlug` が null)は、理由を示し、何も書かずに終える。URL らしい入力を自由記述にしない。
   - intent パスのファイルの有無は、`capturing-intent` の `references/entry-branches.md` と `references/carry-over-intent.md` が確かめる。
   - 自由記述は、省略と同じ聞き取りを、その文を原文の最初の記録として始める。出所は「`/codiel:run` の引数」とし、`../../references/intent-format.md` の「本文のセクション」に従って `## ASIS`・`## TOBE` へ振り分ける。
@@ -155,7 +155,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [implement] | ステップごとの書く単位、`e2e/` 実行単位: `implementing`・`fixing-failures`・`references/phase-implement.md` | 全 wave の後に `pass-gate` を1回 |
 | [test-loop] | 本体(`units/`・test コマンド)、`e2e/` 実行単位、NG 修正単位(worktree): `running-regression-tests`・`fixing-failures`・`references/phase-test-loop.md` | `pass-gate` |
 | [intent-sync] | 本体: `syncing-intents`・`references/phase-intent-sync.md` | `pass-gate` |
-| [pr] | 本体: `references/phase-pr.md` | `complete-phase`(github モードでは `--pr-url` 必須) |
+| [pr] | 本体: `references/phase-pr.md` | `complete-phase`(`vcs-<vcs>.md` の「PR を作る」が「行わない」でないときは `--pr-url` 必須) |
 | [review] | 観点ごとの読み取り単位: `reviewing-diffs`・`references/phase-review.md`・`references/review-common.md`。契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `complete-phase` |
 | [fix-loop] | 本体・修正単位・回帰・再レビュー単位: `fixing-review-findings`・`running-regression-tests`・`reviewing-diffs`・`references/phase-fix-loop.md`。再レビューの契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `pass-gate` |
 | [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見を提示し Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
@@ -196,12 +196,14 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/stop-cleanup.md` | `codiel-state stop` を呼ぶ前 |
 | `references/undecided.md` | 作業者が `result: undecided` か `result: declined` で返したとき、自分で作業中に `undecided` に当たったとき |
 | `references/resume.md` | run を再開するとき |
+| `<plugin-root>/references/services/ticket-<ticket>.md` | 課題の操作を見出しの名前で呼ぶ手順に入る前。`<ticket>` は `state.ticket`(state がまだ無い intent フェーズでは §0 手順3の値) |
+| `<plugin-root>/references/services/vcs-<vcs>.md` | push・PR・レビューの投稿・マージ・結末の同期を見出しの名前で呼ぶ手順に入る前。`<vcs>` は `state.vcs`(結末の同期では対象の run の `state.vcs`) |
 
 手順ファイルは次の4時点で読む。
 
 1. フェーズ開始時: `start-phase` の直後(adjust は `adjust-start` の前、finalize は adjust 完了後)。
 2. 共有手順を使う直前: 上表の条件に入ったとき。
-3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed` で finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順を読む。
+3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed` で finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順とサービスのファイルを読む。
 4. compaction 後(会話の先頭が要約で始まるとき): 次の順で読み直す。
    1. このスキルの本文を Read し直す。
    2. 要約から slug を取って `codiel-state get --slug <slug>` を呼ぶ。slug が無ければ `codiel-state get --active` のうち `status` が `active` または `awaiting_human` の run を使う(0件か2件以上なら人に確認する)。
