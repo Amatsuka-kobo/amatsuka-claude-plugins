@@ -143,7 +143,6 @@ test("I1: 案内文の後に本文を注入し、CLI の絶対パスと更新・
     "サブエージェントには SubagentStart hook が同じ本文を注入する。"
   )
   expect(content).not.toContain("rules")
-  expect(content).not.toContain("CLAUDE.md に @")
 })
 
 test("I16: ARCHITECTURE の有無に関わらず、置き場を決めるスキルの案内を 1 行出す", () => {
@@ -167,52 +166,8 @@ test("I2: ARCHITECTURE が無ければ init へ誘導し、CLI の案内も出�
   expect(content).not.toContain("技術的前提")
 })
 
-test("I4: CLAUDE.md に @ARCHITECTURE.md が残っていれば、二重の読み込みを画面にも出して消すよう促す", () => {
-  for (const claudeMd of ["CLAUDE.md", ".claude/CLAUDE.md"]) {
-    const root = project({
-      "ARCHITECTURE.md": ARCH,
-      [claudeMd]:
-        claudeMd === "CLAUDE.md"
-          ? "@ARCHITECTURE.md\n"
-          : "@../ARCHITECTURE.md\n"
-    })
-    const expected =
-      "CLAUDE.md に @ARCHITECTURE.md が残っており、本文が二重に読み込まれる。"
-    expect(mustInject(root), claudeMd).toContain(expected)
-    expect(systemMessageOf(root), claudeMd).toContain(expected)
-  }
-})
-
-test("I27: 移した後に指す先が無くなった 0.6 までの @行は消すよう促し、読み込みに使っている @行は数えない", () => {
-  const root = project({
-    "ARCHITECTURE.md": ARCH,
-    "pkg/ARCHITECTURE.md": ARCH,
-    "CLAUDE.md":
-      "@docs/ARCHITECTURE.md\n@design/arch.md\n@pkg/ARCHITECTURE.md\n@docs/GUIDE.md\n"
-  })
-  // 0.6 では独自の名前の design/arch.md を正本にしていた(移した後なので実体は無い)。
-  write(
-    root,
-    "metatron.config.json",
-    '{"version":1,"paths":{"architecture":["pkg/ARCHITECTURE.md","design/arch.md"]}}'
-  )
-  const content = mustInject(root)
-  expect(content).toContain(
-    "CLAUDE.md の @docs/ARCHITECTURE.md・@design/arch.md は指す先が無い"
-  )
-  // フォルダの文書を指す行は、消すと読まれなくなるので案内しない。
-  expect(content).not.toContain("@pkg/ARCHITECTURE.md")
-  expect(content).not.toContain("@docs/GUIDE.md")
-  expect(systemMessageOf(root)).toContain("@docs/ARCHITECTURE.md")
-
-  // 中身の違う docs/ARCHITECTURE.md が残っているなら、その @行は案内しない。
-  write(root, "docs/ARCHITECTURE.md", "# 残した文書\n")
-  expect(mustInject(root)).not.toContain("@docs/ARCHITECTURE.md・")
-})
-
-test("I10: 移行が要らなければ画面への表示は出さない(@メンションが無くてよい)", () => {
+test("I10: 移行が要らなければ画面への表示は出さない", () => {
   const root = project({ "ARCHITECTURE.md": ARCH, "CLAUDE.md": "# P\n" })
-  expect(mustInject(root)).not.toContain("CLAUDE.md に @")
   expect(systemMessageOf(root)).toBe(undefined)
 })
 

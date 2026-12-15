@@ -173,7 +173,7 @@ PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経
 
 リポジトリのルート直下に置くと、ルートとは別にフォルダごとの ARCHITECTURE を登録できます。無くても全項目が既定値で動きます。旧既定の `docs/ARCHITECTURE.md` があるときだけ、下に書く移動の警告が出ます。`/metatron:init` と `/metatron:update` は、設定ファイルが無ければ `{ "version": 1 }` で作ります。Codiel はこのファイルの有無で Metatron の利用を判定するので、消さずにコミットしてください。
 
-0.6 までの `CLAUDE.md` の `@ARCHITECTURE.md` の行は不要です。残っていると本文が二重に読み込まれるので、`/metatron:update` が承認を得て消します。判定するのはルートの `CLAUDE.md` と `.claude/CLAUDE.md` だけです。
+0.6 までの `CLAUDE.md` の `@ARCHITECTURE.md` の行は不要です。残っていると本文が二重に読み込まれるので、手で消してください。metatron はこの行を探しません。
 
 ```json
 {

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 // src/inject-context.ts
-import fs5 from "node:fs";
-import path4 from "node:path";
+import fs4 from "node:fs";
+import path3 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/lib/architecture.ts
@@ -187,58 +187,10 @@ function readArchitectureFile(filePath) {
   };
 }
 
-// src/lib/claude-md.ts
-import fs3 from "node:fs";
-import path2 from "node:path";
-var CLAUDE_MD_CANDIDATES = ["CLAUDE.md", ".claude/CLAUDE.md"];
-function readOrNull(filePath) {
-  try {
-    return fs3.readFileSync(filePath, "utf8");
-  } catch {
-    return null;
-  }
-}
-function mentions(text) {
-  const found = /* @__PURE__ */ new Set();
-  const withoutComments = text.replace(/^\uFEFF/, "").replace(/`[^`\n]*`|<!--[\s\S]*?-->/g, (m) => m[0] === "`" ? m : " ");
-  let fence = null;
-  for (const line of withoutComments.split(/\r?\n/)) {
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (marker) {
-      const char = marker[1][0];
-      const length = marker[1].length;
-      if (fence === null) fence = { char, length };
-      else if (char === fence.char && length >= fence.length && line.trim() === marker[1])
-        fence = null;
-      continue;
-    }
-    if (fence !== null) continue;
-    const outsideCode = line.replace(/`[^`]*`/g, " ");
-    for (const match of outsideCode.matchAll(/(?:^|\s)@(\S+)/g)) {
-      const token = match[1].replace(/[.,;:)\]、。」]+$/, "");
-      if (token !== "") found.add(path2.posix.normalize(token));
-    }
-  }
-  return found;
-}
-function existingMentions(docRoot) {
-  const existing = /* @__PURE__ */ new Set();
-  for (const rel of CLAUDE_MD_CANDIDATES) {
-    const text = readOrNull(path2.join(docRoot, rel));
-    if (text === null) continue;
-    for (const m of mentions(text)) {
-      existing.add(
-        rel === "CLAUDE.md" ? m : path2.posix.normalize(`.claude/${m}`)
-      );
-    }
-  }
-  return existing;
-}
-
 // src/lib/config.ts
 import { spawnSync } from "node:child_process";
-import fs4 from "node:fs";
-import path3 from "node:path";
+import fs3 from "node:fs";
+import path2 from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var ARCHITECTURE_PATH = "ARCHITECTURE.md";
@@ -248,21 +200,21 @@ function isPlainObject(value) {
 }
 function realpathOrSelf(dir) {
   try {
-    return fs4.realpathSync(dir);
+    return fs3.realpathSync(dir);
   } catch {
     return dir;
   }
 }
 function hasConfigFile(dir) {
   try {
-    return fs4.existsSync(path3.join(dir, CONFIG_FILENAME));
+    return fs3.existsSync(path2.join(dir, CONFIG_FILENAME));
   } catch {
     return false;
   }
 }
 function existsGit(dir) {
   try {
-    return fs4.existsSync(path3.join(dir, ".git"));
+    return fs3.existsSync(path2.join(dir, ".git"));
   } catch {
     return false;
   }
@@ -278,20 +230,20 @@ function gitToplevel(cwd) {
     if (res.status !== 0) return null;
     const out = res.stdout?.trim();
     if (!out) return null;
-    return path3.resolve(out);
+    return path2.resolve(out);
   } catch {
     return null;
   }
 }
 function findDocRoot(startDir) {
-  const start = realpathOrSelf(path3.resolve(startDir ?? process.cwd()));
+  const start = realpathOrSelf(path2.resolve(startDir ?? process.cwd()));
   if (hasConfigFile(start)) return start;
   const top = gitToplevel(start);
   let dir = start;
   while (true) {
     if (hasConfigFile(dir)) return dir;
     if (top ? dir === top : existsGit(dir)) break;
-    const parent = path3.dirname(dir);
+    const parent = path2.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -302,10 +254,10 @@ function normalizeSeparators(value) {
   return value.replace(/\\/g, "/");
 }
 function looksAbsolute(value) {
-  return path3.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
+  return path2.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
 }
 function toPosix(value) {
-  return value.split(path3.sep).join("/");
+  return value.split(path2.sep).join("/");
 }
 function resolveConfiguredPath(docRoot, raw, label, warnings) {
   if (typeof raw !== "string" || raw.trim() === "") {
@@ -319,9 +271,9 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
     );
     return null;
   }
-  const absolute = path3.resolve(docRoot, value);
-  const relative = path3.relative(docRoot, absolute);
-  const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path3.sep}`) || path3.isAbsolute(relative);
+  const absolute = path2.resolve(docRoot, value);
+  const relative = path2.relative(docRoot, absolute);
+  const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative);
   if (escapes) {
     warnings.push(
       `${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
@@ -333,13 +285,13 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
 function resolveFolderArchitectures(docRoot, raw, warnings) {
   if (raw === void 0) return [];
   const items = Array.isArray(raw) ? raw : [raw];
-  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
+  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
   const result = [];
   items.forEach((item, index) => {
     const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
     const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
     if (absolute === null) return;
-    if (path3.basename(absolute) !== ARCHITECTURE_PATH) {
+    if (path2.basename(absolute) !== ARCHITECTURE_PATH) {
       warnings.push(
         `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
       );
@@ -357,28 +309,28 @@ function renamedFolders(docRoot, raw) {
   for (const item of items) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
     if (absolute === null) continue;
-    if (path3.basename(absolute) === ARCHITECTURE_PATH) continue;
+    if (path2.basename(absolute) === ARCHITECTURE_PATH) continue;
     if (!result.includes(absolute)) result.push(absolute);
   }
   return result;
 }
 function isFileSafe(target) {
   try {
-    return fs4.statSync(target).isFile();
+    return fs3.statSync(target).isFile();
   } catch {
     return false;
   }
 }
 function sameFile(a, b) {
   try {
-    return fs4.realpathSync(a) === fs4.realpathSync(b);
+    return fs3.realpathSync(a) === fs3.realpathSync(b);
   } catch {
     return false;
   }
 }
 function migrationWarning(docRoot, folders, warnings, renamed = []) {
-  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
-  const legacy = path3.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
+  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
   const rootExists = isFileSafe(root);
   const parts = [];
   const candidates = [];
@@ -392,14 +344,14 @@ function migrationWarning(docRoot, folders, warnings, renamed = []) {
     const listed = [...folders, ...renamed].filter((p) => isFileSafe(p));
     if (listed.length > 0) {
       candidates.push(...listed);
-      const names = listed.map((p) => toPosix(path3.relative(docRoot, p))).join("\u30FB");
+      const names = listed.map((p) => toPosix(path2.relative(docRoot, p))).join("\u30FB");
       parts.push(
         `\u6B63\u672C\u306E ${ARCHITECTURE_PATH} \u304C\u3042\u308A\u307E\u305B\u3093\u3002${names} \u306E\u3046\u3061\u6B63\u672C\u306B\u3059\u308B\u3082\u306E\u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
       );
     }
   }
   if (parts.length > 0) warnings.push(parts.join(""));
-  return candidates.map((p) => toPosix(path3.relative(docRoot, p)));
+  return candidates.map((p) => toPosix(path2.relative(docRoot, p)));
 }
 function resolveExcludeAgentTypes(source, warnings) {
   const injection = source?.injection;
@@ -415,7 +367,7 @@ function resolveExcludeAgentTypes(source, warnings) {
   return [...new Set(raw.map((v) => v.trim()))];
 }
 function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
-  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
+  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
   const migrationCandidates = migrationWarning(
     docRoot,
     folders,
@@ -438,7 +390,7 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings, exclu
 function defaultsFor(docRoot, warnings) {
   return buildConfig(
     docRoot,
-    path3.join(docRoot, CONFIG_FILENAME),
+    path2.join(docRoot, CONFIG_FILENAME),
     false,
     [],
     warnings
@@ -455,12 +407,12 @@ function readConfigText(configPath, docRoot) {
 function loadConfigInner(startDir) {
   const warnings = [];
   const docRoot = findDocRoot(startDir);
-  const configPath = path3.join(docRoot, CONFIG_FILENAME);
+  const configPath = path2.join(docRoot, CONFIG_FILENAME);
   let configExists = false;
   let parsed;
   let parseOk = false;
   try {
-    if (fs4.existsSync(configPath)) {
+    if (fs3.existsSync(configPath)) {
       configExists = true;
       parsed = JSON.parse(readConfigText(configPath, docRoot));
       parseOk = true;
@@ -518,7 +470,7 @@ function loadConfig(startDir) {
   } catch {
     let docRoot;
     try {
-      docRoot = path3.resolve(startDir ?? process.cwd());
+      docRoot = path2.resolve(startDir ?? process.cwd());
     } catch {
       docRoot = startDir ?? ".";
     }
@@ -712,13 +664,13 @@ function legacyRulesDir(config) {
     const dir = raw?.paths?.rulesDir;
     if (typeof dir === "string" && dir.trim() !== "") {
       const value = dir.replace(/\\/g, "/");
-      const looksAbsolute2 = path4.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
-      const relative = path4.relative(
+      const looksAbsolute2 = path3.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
+      const relative = path3.relative(
         config.docRoot,
-        path4.resolve(config.docRoot, value)
+        path3.resolve(config.docRoot, value)
       );
-      const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path4.sep}`) || path4.isAbsolute(relative);
-      if (!looksAbsolute2 && !escapes) return relative.split(path4.sep).join("/");
+      const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path3.sep}`) || path3.isAbsolute(relative);
+      if (!looksAbsolute2 && !escapes) return relative.split(path3.sep).join("/");
     }
   } catch {
   }
@@ -726,8 +678,8 @@ function legacyRulesDir(config) {
 }
 function metatronCliPath(env) {
   const fromEnv = env.CLAUDE_PLUGIN_ROOT;
-  const root = typeof fromEnv === "string" && fromEnv !== "" ? path4.resolve(fromEnv) : path4.resolve(path4.dirname(fileURLToPath(import.meta.url)), "..");
-  return path4.join(root, "scripts", "metatron.mjs");
+  const root = typeof fromEnv === "string" && fromEnv !== "" ? path3.resolve(fromEnv) : path3.resolve(path3.dirname(fileURLToPath(import.meta.url)), "..");
+  return path3.join(root, "scripts", "metatron.mjs");
 }
 function cliLines(cli) {
   return [
@@ -747,7 +699,7 @@ function migrationLines(config, hasArchitecture) {
   const lines = [];
   const rulesDir = legacyRulesDir(config);
   if (LEGACY_RULES_FILES.some(
-    (name) => fs5.existsSync(path4.join(config.docRoot, rulesDir, name))
+    (name) => fs4.existsSync(path3.join(config.docRoot, rulesDir, name))
   )) {
     lines.push(
       `\u5EC3\u6B62\u3057\u305F rules(${rulesDir}/)\u304C\u6B8B\u3063\u3066\u3044\u308B\u3002/metatron:update \u3067 ARCHITECTURE \u3068 CLAUDE.md \u3078\u79FB\u884C\u3059\u308B\u3002`
@@ -755,58 +707,16 @@ function migrationLines(config, hasArchitecture) {
   }
   if (!hasArchitecture) return { lines, screen: lines };
   const screen = [...lines];
-  if (!fs5.existsSync(config.configPath)) {
+  if (!fs4.existsSync(config.configPath)) {
     lines.push(
       "metatron.config.json \u304C\u7121\u304F\u3001codiel \u304C metatron \u306E\u5229\u7528\u3092\u5224\u5B9A\u3067\u304D\u306A\u3044\u3002/metatron:update \u3067\u4F5C\u308B\u3002"
     );
   }
-  const { duplicate, dangling } = staleMentions(config);
-  if (duplicate.length > 0) {
-    const line = `CLAUDE.md \u306B ${duplicate.map((rel) => `@${rel}`).join("\u30FB")} \u304C\u6B8B\u3063\u3066\u304A\u308A\u3001\u672C\u6587\u304C\u4E8C\u91CD\u306B\u8AAD\u307F\u8FBC\u307E\u308C\u308B\u3002/metatron:update \u3067\u6D88\u3059\u3002`;
-    lines.push(line);
-    screen.push(line);
-  }
-  if (dangling.length > 0) {
-    const line = `CLAUDE.md \u306E ${dangling.map((rel) => `@${rel}`).join("\u30FB")} \u306F\u6307\u3059\u5148\u304C\u7121\u3044(\u79FB\u3057\u305F\u5F8C\u306E\u6B8B\u308A)\u3002/metatron:update \u3067\u6D88\u3059\u3002`;
-    lines.push(line);
-    screen.push(line);
-  }
   return { lines, screen };
-}
-function rawArchitecturePaths(config) {
-  try {
-    const raw = JSON.parse(
-      readConfigText(config.configPath, config.docRoot)
-    );
-    const value = raw?.paths?.architecture;
-    const items = Array.isArray(value) ? value : [value];
-    return items.filter((v) => typeof v === "string" && v.trim() !== "").map((v) => path4.posix.normalize(v.replace(/\\/g, "/")));
-  } catch {
-    return [];
-  }
-}
-function staleMentions(config) {
-  const mentions2 = [...existingMentions(config.docRoot)];
-  const documents = /* @__PURE__ */ new Set([
-    LEGACY_ARCHITECTURE_PATH,
-    ...rawArchitecturePaths(config)
-  ]);
-  const duplicate = [];
-  const dangling = [];
-  for (const rel of mentions2) {
-    const absolute = path4.resolve(config.docRoot, rel);
-    if (rel === config.architectureRelative) {
-      duplicate.push(rel);
-      continue;
-    }
-    const looksLikeArchitecture = documents.has(rel) || path4.basename(rel) === config.architectureRelative;
-    if (looksLikeArchitecture && !fs5.existsSync(absolute)) dangling.push(rel);
-  }
-  return { duplicate, dangling };
 }
 function readArchitecture(config) {
   let target = config.architecturePath;
-  if (fs5.existsSync(target)) {
+  if (fs4.existsSync(target)) {
     const real = realFileInside(target, config.docRoot);
     if (real === null) {
       return {
@@ -869,11 +779,11 @@ function alreadyInjected(env, sessionId, agentId) {
   if (typeof agentId !== "string" || agentId === "") return false;
   const session = typeof sessionId === "string" ? sessionId : "unknown";
   const name = `${session}__${agentId}`.replace(/[^A-Za-z0-9._-]/g, "_");
-  const marker = path4.join(data, "subagent-injected", name);
+  const marker = path3.join(data, "subagent-injected", name);
   try {
-    if (fs5.existsSync(marker)) return true;
-    fs5.mkdirSync(path4.dirname(marker), { recursive: true });
-    fs5.writeFileSync(marker, "");
+    if (fs4.existsSync(marker)) return true;
+    fs4.mkdirSync(path3.dirname(marker), { recursive: true });
+    fs4.writeFileSync(marker, "");
   } catch {
   }
   return false;
@@ -882,7 +792,7 @@ function sessionMarker(env, sessionId) {
   const data = env.CLAUDE_PLUGIN_DATA;
   if (typeof data !== "string" || data === "") return null;
   if (typeof sessionId !== "string" || sessionId === "") return null;
-  return path4.join(
+  return path3.join(
     data,
     "session-injected",
     sessionId.replace(/[^A-Za-z0-9._-]/g, "_")
@@ -892,8 +802,8 @@ function claimSession(env, sessionId) {
   const marker = sessionMarker(env, sessionId);
   if (marker === null) return false;
   try {
-    fs5.mkdirSync(path4.dirname(marker), { recursive: true });
-    fs5.writeFileSync(marker, "", { flag: "wx" });
+    fs4.mkdirSync(path3.dirname(marker), { recursive: true });
+    fs4.writeFileSync(marker, "", { flag: "wx" });
     return true;
   } catch {
     return false;
@@ -925,7 +835,7 @@ try {
   const event = process.argv[2] ?? hookInput.hook_event_name;
   if (event === "PostCompact") {
     const marker = sessionMarker(process.env, hookInput.session_id);
-    if (marker !== null) fs5.rmSync(marker, { force: true });
+    if (marker !== null) fs4.rmSync(marker, { force: true });
   } else if (event === "PreToolUse") {
     if (claimSession(process.env, hookInput.session_id)) {
       const subagentType = hookInput.subagent_type;
