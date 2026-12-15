@@ -88,7 +88,16 @@ node <plugin-root>/scripts/link-sub-issue.mjs --repo <owner/repo> --parent <親�
 
 ## 子の課題と依存を読む
 
-親の Issue のサブ Issue の一覧は `gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues` で、サブ Issue どうしの依存は `gh api --paginate repos/<owner/repo>/issues/<番号>/dependencies/blocked_by` で、サブ Issue ごとに読む。
+親の Issue のサブ Issue の一覧は、次のコマンドで、番号・タイトル・状態・本文を1回で読む。
+
+```bash
+gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues --jq '.[] | {number, title, state, body}'
+```
+
+サブ Issue どうしの依存は、次の2つを合わせたものである。
+
+- サブ Issue の本文の `依存:` で始まる行に書かれた番号
+- `gh api --paginate repos/<owner/repo>/issues/<番号>/dependencies/blocked_by --jq '.[].number'` の出力。サブ Issue ごとに読む
 
 ## PR の本文に書く課題
 
