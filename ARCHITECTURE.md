@@ -40,8 +40,6 @@
     └── README.md              利用者が読まないと使えない情報
 ```
 
-- `plugins/codiel/raguel-mcp/` は codiel 内の独立した pnpm workspace で、MCP サーバーとして `dist/` へ出力する。
-
 許される依存方向:
 
 - 指示層は参照層を読む。
@@ -54,9 +52,9 @@
 
 ```json metatron:domains
 {
-  "impl": ["plugins/*/src/**", "plugins/*/build.ts", "plugins/codiel/raguel-mcp/src/**", "plugins/codiel/raguel-mcp/build.ts"],
+  "impl": ["plugins/*/src/**", "plugins/*/build.ts"],
   "prompt": ["plugins/*/skills/**", "plugins/*/agents/**", "plugins/*/commands/**", "plugins/*/references/**", "plugins/*/assets/**", "plugins/*/workflows/**", ".claude/**", ".agents/**"],
-  "bundle": ["plugins/*/scripts/**", "plugins/*/dist/**", "plugins/codiel/raguel-mcp/dist/**"],
+  "bundle": ["plugins/*/scripts/**", "plugins/*/dist/**"],
   "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/.grok-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "pnpm-workspace.yaml", "tsconfig.json", "biome.json", "vitest.config.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**"],
   "docs": ["ARCHITECTURE.md", "harness-docs/**", "docs/**", "plugins/*/docs/**", "plugins/*/README.md", "README.md", "CLAUDE.md"]
 }
@@ -107,27 +105,13 @@
       "plugins/<plugin>/src/**"
     ],
     "message": "他プラグインの src/ を import しない。同じ規則は各プラグインで独立に実装する"
-  },
-  {
-    "id": "no-raguel-to-plugin-src-import",
-    "kind": "no-import",
-    "from": [
-      "plugins/codiel/raguel-mcp/src/**"
-    ],
-    "exceptFrom": [
-      "plugins/codiel/raguel-mcp/src/**/__test__/**"
-    ],
-    "to": [
-      "plugins/*/src/**"
-    ],
-    "message": "raguel-mcp は独立した実装であり、プラグインの src/ を import しない"
   }
 ]
 ```
 
 ### 配布物と取得物
 
-- 配布物層(`plugins/*/scripts/`・`plugins/*/dist/`・`plugins/codiel/raguel-mcp/dist/`)を手で編集しない。`src/` を変えて `pnpm run build` で再生成する。
+- 配布物層(`plugins/*/scripts/`・`plugins/*/dist/`)を手で編集しない。`src/` を変えて `pnpm run build` で再生成する。
 - ShellScript の `plugins/codiel/scripts/install-harness.sh` は、直接編集する。
 - ネイティブコードと辞書は、バンドル・git・`package.json` に入れず、初回に取得して `${CLAUDE_PLUGIN_DATA}` に置く。
 - 取得元の URL と sha256 は、コードに固定する。
@@ -144,7 +128,7 @@
 
 ### ソースとビルド
 
-- `plugins/*/src/`・`plugins/codiel/raguel-mcp/src/` を変えたら、`pnpm run build` を実行する。
+- `plugins/*/src/` を変えたら、`pnpm run build` を実行する。
 - 複数のプラグインが独立に実装する同じ規則を変えたら、その規則を持つ全プラグインの実装を追随させる。
 - `pnpm-workspace.yaml` は、スクリプトを持つプラグインを追加・削除するときだけ変える。
 - `pnpm-workspace.yaml` を変えたら、`pnpm install` を実行して `pnpm run build` を通す。
