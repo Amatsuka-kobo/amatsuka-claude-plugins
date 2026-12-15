@@ -2725,21 +2725,24 @@ function resolveWriteTarget(target) {
 }
 function existingIsDirectory(filePath) {
   try {
-    return fs5.statSync(filePath).isDirectory();
+    return fs5.lstatSync(filePath).isDirectory();
   } catch {
     return false;
   }
 }
 function existingMode(filePath) {
   try {
-    return fs5.statSync(filePath).mode & 4095;
+    const stat = fs5.lstatSync(filePath);
+    return stat.isSymbolicLink() ? null : stat.mode & 4095;
   } catch (error) {
     if (errnoCode(error) === "ENOENT") return null;
     throw error;
   }
 }
 function writeFileAtomic(target, data) {
-  const dest = resolveWriteTarget(target);
+  replaceFileAtomic(resolveWriteTarget(target), data);
+}
+function replaceFileAtomic(dest, data) {
   if (existingIsDirectory(dest)) {
     const err = new Error(
       `EISDIR: illegal operation on a directory, '${dest}'`
@@ -2774,11 +2777,19 @@ function hashContent(content) {
   const buf = Buffer.isBuffer(content) ? content : Buffer.from(content, "utf8");
   return hashBuffer(buf);
 }
-function hashFileOrNull(filePath) {
+function inspectTarget(filePath, root) {
   try {
-    return hashBuffer(fs6.readFileSync(filePath));
-  } catch {
-    return null;
+    if (!pathInside(filePath, root)) return { kind: "unusable" };
+    const real = realFileInside(filePath, root);
+    if (real === null) {
+      fs6.statSync(filePath);
+      return { kind: "unusable" };
+    }
+    const buf = readRealFile(real);
+    return buf === null ? { kind: "unusable" } : { kind: "file", hash: hashBuffer(buf), real };
+  } catch (error) {
+    const code = error.code;
+    return code === "ENOENT" ? { kind: "missing" } : { kind: "unusable" };
   }
 }
 function projectKey(projectRoot) {
@@ -2915,7 +2926,22 @@ function createStaging(input) {
   }
   const now = input.now ?? Date.now();
   const ttlMs = typeof input.ttlMs === "number" && Number.isFinite(input.ttlMs) && input.ttlMs > 0 ? input.ttlMs : DEFAULT_STAGING_TTL_MS;
-  const baseHash = input.baseHash === void 0 ? hashFileOrNull(targetPath) : input.baseHash;
+  let baseHash;
+  if (input.baseHash !== void 0) {
+    baseHash = input.baseHash;
+  } else {
+    const state = inspectTarget(targetPath, projectRoot);
+    if (state.kind === "unusable") {
+      return {
+        ok: false,
+        error: "invalid",
+        reasons: [
+          `\u66F8\u304D\u8FBC\u307F\u5BFE\u8C61 ${targetPath} \u304C\u3001\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30EB\u30FC\u30C8 ${projectRoot} \u306E\u4E2D\u306E\u8AAD\u3081\u308B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002`
+        ]
+      };
+    }
+    baseHash = state.kind === "file" ? state.hash : null;
+  }
   const stagingId = crypto2.randomUUID();
   const draft = {
     version: STAGING_RECORD_VERSION,
@@ -3006,7 +3032,15 @@ function commitStaging(input) {
       reason: `staging ${record.stagingId} \u306E\u66F8\u304D\u8FBC\u307F\u5148\u304C\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30EB\u30FC\u30C8\u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059\u3002stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
     };
   }
-  const currentHash = hashFileOrNull(record.targetPath);
+  const current = inspectTarget(record.targetPath, projectRoot);
+  if (current.kind === "unusable") {
+    return {
+      ok: false,
+      error: "file_changed",
+      reason: `${record.targetPath} \u304C\u3001\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30EB\u30FC\u30C8\u306E\u4E2D\u306E\u8AAD\u3081\u308B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+    };
+  }
+  const currentHash = current.kind === "file" ? current.hash : null;
   if (currentHash !== record.baseHash) {
     const before = record.baseHash === null ? "\u672A\u4F5C\u6210" : record.baseHash;
     const after = currentHash === null ? "\u672A\u4F5C\u6210" : currentHash;
@@ -3036,7 +3070,8 @@ function commitStaging(input) {
   }
   const buf = Buffer.from(record.nextContent, "utf8");
   try {
-    writeFileAtomic(record.targetPath, buf);
+    if (current.kind === "file") replaceFileAtomic(current.real, buf);
+    else writeFileAtomic(record.targetPath, buf);
   } catch (err) {
     return {
       ok: false,
@@ -4400,6 +4435,20 @@ function runStageArchitecture(ctx) {
       "outside_root",
       outsideDocumentMessage(target.path),
       { valid: false, stagingId: null, path: target.path }
+    );
+    return;
+  }
+  if (!file.exists && file.warnings.length > 0) {
+    emitWriteFailure(
+      command,
+      "write_failed",
+      `${target.path} \u3092\u8AAD\u3081\u306A\u3044\u305F\u3081\u3001stage \u3057\u307E\u305B\u3093\u3002\u6A29\u9650\u3092\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`,
+      {
+        valid: false,
+        stagingId: null,
+        path: target.path,
+        warnings: file.warnings
+      }
     );
     return;
   }

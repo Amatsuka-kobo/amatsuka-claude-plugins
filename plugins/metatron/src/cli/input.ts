@@ -102,7 +102,7 @@ export function outsideDocumentMessage(filePath: string): string {
  * 文書ファイルの読み取り。存在しない場合も読めない場合も例外を投げない。
  *
  * ハッシュは**読み取ったバイト列**から計算する。commit 時の照合は
- * `hashFileOrNull`(バイト列)と行うため、文字列へ復号してから計算すると
+ * `lib/staging.ts` の inspectTarget(バイト列)と行うため、文字列へ復号してから計算すると
  * 不正な UTF-8 を含むファイルで食い違う。
  */
 export function readDocument(filePath: string, root: string): DocumentRead {
