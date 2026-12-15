@@ -78,7 +78,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | 書かれた値 | 使える条件 |
    | --- | --- |
    | `github` | `repoSlug` が非 null かつ `ghAuthenticated` が `true` である。`ticket` が `github` のときは、`ticketProject` が null でもある |
-   | `gitlab` | `glab.authenticated` が `true` である。`vcs` が `gitlab` のときは、`remoteService` も `gitlab` である。`ticket` が `gitlab` のときは、`remoteService` が `gitlab` か、`ticketProject` が非 null でもある |
+   | `gitlab` | `glab.authenticated` が `true` である。`vcs` が `gitlab` のときは、`remoteService` も `gitlab` である。`ticket` が `gitlab` のときは、`ticketProject` が非 null か、`origin` のホストが `hosts.gitlab`(無ければ `gitlab.com`)のホストと同じでもある |
    | `backlog` | `hosts.backlog` があり、`bee.authenticated` が `true` である。`vcs` が `backlog` のときは、`remoteService` も `backlog` で、`GIT_TERMINAL_PROMPT=0 git ls-remote origin` も成功する。`ticket` が `backlog` のときは、`remoteService` が `backlog` か、`ticketProject` が非 null でもある |
    | `artifacts` | `remoteService` が `artifacts` で、`vcs-artifacts.md` の「使えないとき」のどの行にも当たらない |
 

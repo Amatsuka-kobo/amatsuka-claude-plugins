@@ -93,7 +93,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | 実行モード | `<state>` の `domainMode`。無ければ、上の `domains` が null でないとき `mapped`、null のとき `unscoped` |
 | 課題とコードを置くサービス・画像の載せ方 | 依頼文の `ticket`・`vcs` と、`<state>` の `imageUpload`。手順ファイルがサービスの操作を呼ぶ見出しの名前は、下の「サービスの手順ファイル」のファイルを読んで解く |
 | `ticketProject`・`hosts` | 1行目の `config` の出力 |
-| リモートのホストとリポジトリの名前 | `cd "<wt>" && git remote get-url origin` の出力 |
+| リモートのホストとリポジトリの名前 | `cd "<wt>" && git remote get-url origin \| sed 's#//[^/]*@#//#'` の出力(`sed` は、URL に埋めた認証情報を会話に出さないために付ける) |
 | サブ PR の番号 | `vcs-<vcs>.md` の「PR の状態を読む」のサブの担当の項 |
 | diff の範囲 | `<親ブランチ>...<ブランチ>` |
 
