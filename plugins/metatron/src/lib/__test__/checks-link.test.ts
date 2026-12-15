@@ -1,5 +1,5 @@
 // #290: 走査の後に対象のファイルが外を指すリンクへ差し替えられても、外の中身を読まない。
-// 走査はリンクをたどらないので、通常の入力では読み込みに届かない。realFileInside を
+// 走査はリンクをたどらないので、通常の入力では読み込みに届かない。readRealFile を
 // 「呼ばれた時点でファイルを外へのリンクに差し替える」実装に替え、読み込みの直前の確認を検証する。
 
 import fs from "node:fs"
@@ -14,14 +14,14 @@ vi.mock("../inside-root.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../inside-root.js")>()
   return {
     ...actual,
-    realFileInside(file: string, root: string): string | null {
+    readRealFile(file: string): Buffer | null {
       const target = process.env.SWAP_TARGET
       if (target !== undefined && path.basename(file) === "x.ts") {
         fs.rmSync(file)
         fs.symlinkSync(target, file)
         swapped.push(file)
       }
-      return actual.realFileInside(file, root)
+      return actual.readRealFile(file)
     }
   }
 })

@@ -13,7 +13,7 @@
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import { readRealFile, realFileInside } from "./inside-root.js"
+import { pathInside, readRealFile, realFileInside } from "./inside-root.js"
 
 export const CONFIG_FILENAME = "metatron.config.json"
 export const SUPPORTED_VERSION = 1
@@ -377,6 +377,14 @@ function defaultsFor(docRoot: string, warnings: string[]): ResolvedConfig {
   )
 }
 
+function isSymlink(p: string): boolean {
+  try {
+    return fs.lstatSync(p).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
 /** 実体が docRoot の外か、通常のファイルでない設定ファイル。 */
 export class OutsideConfigError extends Error {}
 
@@ -397,8 +405,11 @@ function loadConfigInner(startDir?: string): ResolvedConfig {
   let parsed: unknown
   let parseOk = false
   try {
-    if (fs.existsSync(configPath)) {
+    // 外を指す symlink は、先の有無によらず「あるが読まない」として扱う(外のファイルの有無を出さない)。
+    const outside = isSymlink(configPath) && !pathInside(configPath, docRoot)
+    if (outside || fs.existsSync(configPath)) {
       configExists = true
+      if (outside) throw new OutsideConfigError(configPath)
       // 外を指す symlink の先は読まない。値が警告や注入文に出る。
       parsed = JSON.parse(readConfigText(configPath, docRoot))
       parseOk = true

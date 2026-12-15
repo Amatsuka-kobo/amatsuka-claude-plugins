@@ -38,7 +38,65 @@ function readRealFile(real) {
     fs.closeSync(fd);
   }
 }
+function errno(code, message) {
+  const err = new Error(`${code}: ${message}`);
+  err.code = code;
+  return err;
+}
 var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+function resolveLoose(p) {
+  const absolute = path.resolve(p);
+  let resolved = path.parse(absolute).root;
+  const pending = absolute.slice(resolved.length).split(LINK_SEPARATOR).reverse();
+  let missing = false;
+  let links = 0;
+  while (pending.length > 0) {
+    const segment = pending.pop();
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      if (missing) {
+        throw errno("ENOENT", `no such directory before '..', '${resolved}'`);
+      }
+      resolved = path.dirname(resolved);
+      continue;
+    }
+    const next = path.join(resolved, segment);
+    if (missing) {
+      resolved = next;
+      continue;
+    }
+    let stat;
+    try {
+      stat = fs.lstatSync(next);
+    } catch {
+      missing = true;
+      resolved = next;
+      continue;
+    }
+    if (!stat.isSymbolicLink()) {
+      resolved = next;
+      continue;
+    }
+    links++;
+    if (links > 40) {
+      throw errno("ELOOP", `too many symbolic links encountered, '${p}'`);
+    }
+    const link = fs.readlinkSync(next);
+    const linkRoot = path.parse(link).root;
+    if (linkRoot !== "") resolved = path.resolve(linkRoot);
+    const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR);
+    for (let k = parts.length - 1; k >= 0; k--) pending.push(parts[k]);
+  }
+  return resolved;
+}
+function pathInside(p, root) {
+  try {
+    const relative = path.relative(fs.realpathSync(root), resolveLoose(p));
+    return relative === "" || relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
 
 // src/lib/config.ts
 var CONFIG_FILENAME = "metatron.config.json";
@@ -246,6 +304,13 @@ function defaultsFor(docRoot, warnings) {
     warnings
   );
 }
+function isSymlink(p) {
+  try {
+    return fs2.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
 var OutsideConfigError = class extends Error {
 };
 function readConfigText(configPath, docRoot) {
@@ -262,8 +327,10 @@ function loadConfigInner(startDir) {
   let parsed;
   let parseOk = false;
   try {
-    if (fs2.existsSync(configPath)) {
+    const outside = isSymlink(configPath) && !pathInside(configPath, docRoot);
+    if (outside || fs2.existsSync(configPath)) {
       configExists = true;
+      if (outside) throw new OutsideConfigError(configPath);
       parsed = JSON.parse(readConfigText(configPath, docRoot));
       parseOk = true;
     }

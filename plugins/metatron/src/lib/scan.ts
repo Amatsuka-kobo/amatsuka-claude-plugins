@@ -449,7 +449,12 @@ function readTextFile(file: string, boundary: string): string | null {
   }
 }
 
-function fileExists(file: string): boolean {
+/**
+ * 範囲の中の通常のファイルとして存在するか。範囲の外を指すリンクは、先の有無によらず false にする
+ * (外のファイルの有無を出力に出さない)。
+ */
+function fileExists(file: string, boundary: string): boolean {
+  if (!pathInside(file, boundary)) return false
   try {
     return fs.statSync(file).isFile()
   } catch {
@@ -872,13 +877,14 @@ function scanPackageManager(
   root: string,
   ignored: ReadonlySet<string>,
   packageJson: Record<string, unknown> | null,
-  warnings: string[]
+  warnings: string[],
+  boundary: string
 ): PackageManagerFact {
   const lockfiles: string[] = []
   let name: string | null = null
   for (const entry of LOCKFILES) {
     const file = rootFile(root, ignored, entry.file)
-    if (file === null || !fileExists(file)) continue
+    if (file === null || !fileExists(file, boundary)) continue
     lockfiles.push(entry.file)
     if (name === null) name = entry.name
   }
@@ -924,7 +930,7 @@ function scanLanguages(
   const tsconfigPath = rootFile(root, ignored, "tsconfig.json")
   if (
     tsconfigPath !== null &&
-    fileExists(tsconfigPath) &&
+    fileExists(tsconfigPath, boundary) &&
     realFileInside(tsconfigPath, boundary) !== null
   ) {
     const details: Record<string, string> = {}
@@ -1327,7 +1333,7 @@ function scanInner(
   const packageJsonRaw =
     packageJsonPath === null ? null : readJsonFile(packageJsonPath, boundary)
   const packageJsonExists =
-    packageJsonPath !== null && fileExists(packageJsonPath)
+    packageJsonPath !== null && fileExists(packageJsonPath, boundary)
   const packageJson = isPlainObject(packageJsonRaw) ? packageJsonRaw : null
   // 名前で読む設定ファイルのうち、あるのに実体が範囲の外か通常のファイルでないため読まなかったもの。
   const skippedConfigs = [
@@ -1338,10 +1344,11 @@ function scanInner(
     "Cargo.toml"
   ].filter((rel) => {
     const file = rootFile(root, state.ignored, rel)
+    // 外を指すリンクは、先の有無によらず同じく警告する(外のファイルの有無を出さない)。
     return (
       file !== null &&
-      fs.existsSync(file) &&
-      realFileInside(file, boundary) === null
+      (!pathInside(file, boundary) ||
+        (fs.existsSync(file) && realFileInside(file, boundary) === null))
     )
   })
   if (skippedConfigs.length > 0) {
@@ -1363,7 +1370,8 @@ function scanInner(
     root,
     state.ignored,
     packageJson,
-    warnings
+    warnings,
+    boundary
   )
   const languages = scanLanguages(root, state.ignored, packageJson, boundary)
   const dependencies: DependencyFacts = {

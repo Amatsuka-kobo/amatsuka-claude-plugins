@@ -123,7 +123,12 @@ export function runGetArchitecture(ctx: GetContext): void {
   if (target === null) return
   const file = readDocument(target.path, config.docRoot)
   const doc = parseArchitectureForRead(file.text)
-  const warnings = [...config.warnings, ...file.warnings, ...doc.warnings]
+  // 外を指して読まなかった本文の解析の警告は混ぜない。
+  const warnings = [
+    ...config.warnings,
+    ...file.warnings,
+    ...(file.outside ? [] : doc.warnings)
+  ]
   noteWarnings(warnings)
 
   const section = stringFlag(ctx.flags, "section")
@@ -221,7 +226,12 @@ export function runGetDomains(ctx: GetContext): void {
   if (target === null) return
   const file = readDocument(target.path, config.docRoot)
   const result = extractDomains(file.text)
-  const warnings = [...config.warnings, ...file.warnings, ...result.warnings]
+  // 外を指して読まなかった本文の解析の警告は混ぜない。
+  const warnings = [
+    ...config.warnings,
+    ...file.warnings,
+    ...(file.outside ? [] : result.warnings)
+  ]
   noteWarnings(warnings)
 
   if (file.outside) {

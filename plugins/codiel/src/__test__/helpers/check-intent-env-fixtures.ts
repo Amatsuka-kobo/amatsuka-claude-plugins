@@ -211,10 +211,17 @@ export function expectTwoWayMatch(
   ).toBe(metatronDomains.ok)
   // 重複ブロック・未閉フェンスの警告も揃える(契約 §1「警告は経路を問わず返す」)。
   // 文言までは求めず、有無と件数を突き合わせる(2 実装の同期コストを上げない)。
+  // metatron の get domains は外を指す文書に outside_root の理由を返す。codiel はそれを警告 1 件で返す。
+  const metatronOutside = readDocument(
+    metatron.architecturePath,
+    metatron.docRoot
+  ).outside
+  const metatronDomainWarnings =
+    metatronDomains.warnings.length + (metatronOutside ? 1 : 0)
   expect(
     codielDomains.warnings.length,
     `${label}: metatron と codiel のドメイン警告の件数`
-  ).toBe(metatronDomains.warnings.length)
+  ).toBe(metatronDomainWarnings)
 
   const script = runScript(
     startDir,
@@ -234,8 +241,7 @@ export function expectTwoWayMatch(
   )
   // check-intent-env は設定の警告と文書構造の警告を configWarnings の 1 本で返すため、
   // 比較相手も metatron の両方(loadConfig + extractDomains)の合計にする。
-  const expectedWarnings =
-    metatron.warnings.length + metatronDomains.warnings.length
+  const expectedWarnings = metatron.warnings.length + metatronDomainWarnings
   expect(
     script.configWarnings.length > 0,
     `${label}: check-intent-env の警告の有無`

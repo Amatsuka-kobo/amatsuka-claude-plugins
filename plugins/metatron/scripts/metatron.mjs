@@ -458,24 +458,20 @@ function runChecks(root, checks) {
         skipped++;
         continue;
       }
-      const real = realFileInside(path2.join(root, file), root);
-      if (real === null) {
-        skipped++;
-        outsideFiles++;
-        continue;
-      }
       let buf;
       try {
-        buf = readRealFile(real);
+        buf = readRealFile(path2.join(root, file));
       } catch {
-        buf = null;
-      }
-      if (buf === null) {
         return {
           ok: false,
           reason: "unreadable",
           message: `\u691C\u67FB\u300C${check.id}\u300D\u306E\u5BFE\u8C61 ${file} \u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002`
         };
+      }
+      if (buf === null) {
+        skipped++;
+        outsideFiles++;
+        continue;
       }
       const text = buf.toString("utf8");
       readable++;
@@ -1414,6 +1410,13 @@ function defaultsFor(docRoot, warnings) {
     warnings
   );
 }
+function isSymlink(p) {
+  try {
+    return fs3.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
 var OutsideConfigError = class extends Error {
 };
 function readConfigText(configPath, docRoot) {
@@ -1430,8 +1433,10 @@ function loadConfigInner(startDir) {
   let parsed;
   let parseOk = false;
   try {
-    if (fs3.existsSync(configPath)) {
+    const outside = isSymlink(configPath) && !pathInside(configPath, docRoot);
+    if (outside || fs3.existsSync(configPath)) {
       configExists = true;
+      if (outside) throw new OutsideConfigError(configPath);
       parsed = JSON.parse(readConfigText(configPath, docRoot));
       parseOk = true;
     }
@@ -1638,7 +1643,8 @@ function readTextFile(file, boundary) {
     return null;
   }
 }
-function fileExists(file) {
+function fileExists(file, boundary) {
+  if (!pathInside(file, boundary)) return false;
   try {
     return fs4.statSync(file).isFile();
   } catch {
@@ -1928,12 +1934,12 @@ function testFilePattern(rel) {
   }
   return null;
 }
-function scanPackageManager(root, ignored, packageJson, warnings) {
+function scanPackageManager(root, ignored, packageJson, warnings, boundary) {
   const lockfiles = [];
   let name = null;
   for (const entry of LOCKFILES) {
     const file = rootFile(root, ignored, entry.file);
-    if (file === null || !fileExists(file)) continue;
+    if (file === null || !fileExists(file, boundary)) continue;
     lockfiles.push(entry.file);
     if (name === null) name = entry.name;
   }
@@ -1967,7 +1973,7 @@ function scanLanguages(root, ignored, packageJson, boundary) {
     out.push({ name: "Node.js", source: "package.json", details });
   }
   const tsconfigPath = rootFile(root, ignored, "tsconfig.json");
-  if (tsconfigPath !== null && fileExists(tsconfigPath) && realFileInside(tsconfigPath, boundary) !== null) {
+  if (tsconfigPath !== null && fileExists(tsconfigPath, boundary) && realFileInside(tsconfigPath, boundary) !== null) {
     const details = {};
     const parsed = readJsoncFile(tsconfigPath, boundary);
     if (isPlainObject2(parsed)) {
@@ -2276,7 +2282,7 @@ function scanInner(startDir, options) {
   }
   const packageJsonPath = rootFile(root, state.ignored, "package.json");
   const packageJsonRaw = packageJsonPath === null ? null : readJsonFile(packageJsonPath, boundary);
-  const packageJsonExists = packageJsonPath !== null && fileExists(packageJsonPath);
+  const packageJsonExists = packageJsonPath !== null && fileExists(packageJsonPath, boundary);
   const packageJson = isPlainObject2(packageJsonRaw) ? packageJsonRaw : null;
   const skippedConfigs = [
     "package.json",
@@ -2286,7 +2292,7 @@ function scanInner(startDir, options) {
     "Cargo.toml"
   ].filter((rel) => {
     const file = rootFile(root, state.ignored, rel);
-    return file !== null && fs4.existsSync(file) && realFileInside(file, boundary) === null;
+    return file !== null && (!pathInside(file, boundary) || fs4.existsSync(file) && realFileInside(file, boundary) === null);
   });
   if (skippedConfigs.length > 0) {
     warnings.push(
@@ -2302,7 +2308,8 @@ function scanInner(startDir, options) {
     root,
     state.ignored,
     packageJson,
-    warnings
+    warnings,
+    boundary
   );
   const languages = scanLanguages(root, state.ignored, packageJson, boundary);
   const dependencies = {
@@ -3943,7 +3950,11 @@ function runGetArchitecture(ctx) {
   if (target === null) return;
   const file = readDocument(target.path, config.docRoot);
   const doc = parseArchitectureForRead(file.text);
-  const warnings = [...config.warnings, ...file.warnings, ...doc.warnings];
+  const warnings = [
+    ...config.warnings,
+    ...file.warnings,
+    ...file.outside ? [] : doc.warnings
+  ];
   noteWarnings(warnings);
   const section = stringFlag(ctx.flags, "section");
   if (file.outside) {
@@ -4031,7 +4042,11 @@ function runGetDomains(ctx) {
   if (target === null) return;
   const file = readDocument(target.path, config.docRoot);
   const result = extractDomains(file.text);
-  const warnings = [...config.warnings, ...file.warnings, ...result.warnings];
+  const warnings = [
+    ...config.warnings,
+    ...file.warnings,
+    ...file.outside ? [] : result.warnings
+  ];
   noteWarnings(warnings);
   if (file.outside) {
     emitReadFailure(

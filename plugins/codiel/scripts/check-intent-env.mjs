@@ -31,6 +31,7 @@ function readTextInside(configPath, docRoot2) {
     if (relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
       return null;
     }
+    if (!fs.statSync(real).isFile()) return null;
   } catch {
     return null;
   }
@@ -254,8 +255,14 @@ function loadPathsConfig(startDir2) {
   let parsed;
   let parseOk = false;
   try {
-    if (existsSafe(configPath)) {
-      const text = readTextInside(configPath, docRoot2);
+    let isLink = false;
+    try {
+      isLink = fs.lstatSync(configPath).isSymbolicLink();
+    } catch {
+    }
+    const outside = isLink && !targetInsideDocRoot(configPath, docRoot2);
+    if (outside || existsSafe(configPath)) {
+      const text = outside ? null : readTextInside(configPath, docRoot2);
       if (text === null) {
         warnings.push(
           "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u5B9F\u4F53\u304C\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307E\u305A\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
@@ -389,11 +396,16 @@ function validateDomainsValue(value) {
   }
   return value;
 }
+var OUTSIDE_ARCHITECTURE_WARNING = "ARCHITECTURE.md \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u3092\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002";
 function readDomainsResult(startDir2) {
   try {
     const { docRoot: docRoot2, architecture } = resolveDocPaths(startDir2);
     if (!targetInsideDocRoot(architecture, docRoot2))
-      return { domains: null, warnings: [], unreadable: "outside_root" };
+      return {
+        domains: null,
+        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        unreadable: "outside_root"
+      };
     if (!fs.existsSync(architecture))
       return {
         domains: null,
@@ -402,7 +414,11 @@ function readDomainsResult(startDir2) {
       };
     const text = readTextInside(architecture, docRoot2);
     if (text === null)
-      return { domains: null, warnings: [], unreadable: "outside_root" };
+      return {
+        domains: null,
+        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        unreadable: "outside_root"
+      };
     const { block, warnings } = findDomainsBlocks(text);
     if (block === null)
       return { domains: null, warnings, unreadable: "block_missing" };

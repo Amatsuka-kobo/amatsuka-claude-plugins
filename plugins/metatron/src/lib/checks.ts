@@ -6,7 +6,7 @@
 
 import fs from "node:fs"
 import path from "node:path"
-import { readRealFile, realFileInside } from "./inside-root.js"
+import { readRealFile } from "./inside-root.js"
 
 export const CHECKS_MARKER = "metatron:checks"
 
@@ -498,26 +498,23 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
         skipped++
         continue
       }
-      // 走査から読むまでの間に、外を指すリンクへ差し替えられたファイルは読まない。
-      // 読むのは確かめた実体パスにし、リンクをたどらずに開く。
-      const real = realFileInside(path.join(root, file), root)
-      if (real === null) {
-        skipped++
-        outsideFiles++
-        continue
-      }
+      // 走査はリンクを除き、開始点の実体も確かめている。走査から読むまでの間にリンクへ
+      // 差し替えられたファイルは、リンクをたどらずに開くので読まずに飛ばす(ファイルごとに
+      // 実体を確かめ直すと、ファイル数×検査数だけ realpath が増えて遅くなる)。
       let buf: Buffer | null
       try {
-        buf = readRealFile(real)
+        buf = readRealFile(path.join(root, file))
       } catch {
-        buf = null
-      }
-      if (buf === null) {
         return {
           ok: false,
           reason: "unreadable",
           message: `検査「${check.id}」の対象 ${file} を読めませんでした。`
         }
+      }
+      if (buf === null) {
+        skipped++
+        outsideFiles++
+        continue
       }
       const text = buf.toString("utf8")
       readable++

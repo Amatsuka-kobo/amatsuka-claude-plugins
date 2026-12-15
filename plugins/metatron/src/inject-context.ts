@@ -30,7 +30,6 @@ import {
   readArchitectureFile
 } from "./lib/architecture.js"
 import {
-  LEGACY_ARCHITECTURE_PATH,
   loadConfig,
   type ResolvedConfig,
   readConfigText

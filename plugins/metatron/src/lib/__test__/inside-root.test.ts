@@ -2,7 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterAll, expect, test } from "vitest"
-import { pathInside, readRealFile } from "../inside-root.js"
+import { pathInside, readRealFile, resolveLoose } from "../inside-root.js"
 
 const tmpDirs: string[] = []
 afterAll(() => {
@@ -58,7 +58,7 @@ test("pathInside は、切れたリンクの相対パスを親のリンクを解
   expect(pathInside(path.join(root, "p/ARCHITECTURE.md"), root)).toBe(true)
 })
 
-test("pathInside は、同じ切れたリンクを何度も書いた鎖でも、たどったリンクの総数で止まる", () => {
+test("pathInside は、同じリンクを何度も書いた鎖でも、たどったリンクの総数 40 で止めて外にする", () => {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "metatron-inside-"))
   )
@@ -70,9 +70,14 @@ test("pathInside は、同じ切れたリンクを何度も書いた鎖でも、
       path.join(root, `l${String(k)}`)
     )
   }
-  fs.symlinkSync("l0", path.join(root, "ARCHITECTURE.md"))
+  // 末尾をフォルダにし、.. で止まらずにリンクの総数の上限まで届かせる。
+  fs.mkdirSync(path.join(root, "l14"))
+  fs.symlinkSync("l0/x.md", path.join(root, "ARCHITECTURE.md"))
   const started = performance.now()
-  pathInside(path.join(root, "ARCHITECTURE.md"), root)
+  expect(pathInside(path.join(root, "ARCHITECTURE.md"), root)).toBe(false)
+  expect(() => resolveLoose(path.join(root, "ARCHITECTURE.md"))).toThrow(
+    /ELOOP/
+  )
   expect(performance.now() - started).toBeLessThan(2000)
 })
 

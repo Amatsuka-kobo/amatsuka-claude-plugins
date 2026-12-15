@@ -650,7 +650,17 @@ try {
       // **担当範囲内の書き込みが範囲外として ask される**。
       const docRel = toPosix(path.relative(docRoot, absReal))
       // 契約 §1「警告は経路を問わず返す」。警告を捨てる readDomains を使わない。
-      const { domains: rawDomains, warnings } = readDomainsResult(docStart)
+      const {
+        domains: rawDomains,
+        warnings,
+        unreadable
+      } = readDomainsResult(docStart)
+      // 外を指す文書は読めないだけでなく、境界が黙って外れる。理由を示して確かめる。
+      if (unreadable === "outside_root")
+        emit(
+          "ask",
+          `ドメインマップを読めないため、${docRel} への書き込みが担当範囲内か判定できません(${warnings.join(" ")})`
+        )
       const domains = toDomainMap(rawDomains)
       // ドメイン定義が無い・読めない環境で新たに書き込みを止めるのは配線の目的ではない。
       if (domains) {

@@ -1082,3 +1082,32 @@ test("#290: 外を指す tsconfig.json も、読まなかったことを警告�
   const result = scan(dir, { root: dir })
   expect(result.warnings.join("\n")).toContain("tsconfig.json")
 })
+
+test("#290: 外を指す lockfile と設定ファイルは、外の先の有無によらず同じ結果になる", () => {
+  const outside = mkTmp()
+  write(outside, "pnpm-lock.yaml", "")
+  write(outside, "tsconfig.json", "{}")
+  const results = ["pnpm-lock.yaml", "none.yaml"].map((lockTarget) => {
+    const dir = mkTmp()
+    writeJson(dir, "package.json", {})
+    fs.symlinkSync(
+      path.join(outside, lockTarget),
+      path.join(dir, "pnpm-lock.yaml")
+    )
+    fs.symlinkSync(
+      path.join(
+        outside,
+        lockTarget === "none.yaml" ? "none.json" : "tsconfig.json"
+      ),
+      path.join(dir, "tsconfig.json")
+    )
+    const result = scan(dir, { root: dir })
+    return {
+      packageManager: result.packageManager,
+      languages: result.languages,
+      warnings: result.warnings
+    }
+  })
+  expect(results[0]).toEqual(results[1])
+  expect(results[0]?.packageManager.lockfiles).toEqual([])
+})

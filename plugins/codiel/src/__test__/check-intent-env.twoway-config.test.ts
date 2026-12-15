@@ -439,3 +439,17 @@ test("ケース 16f: 切れたリンクとフォルダの metatron.config.json �
   fs.mkdirSync(path.join(folder, "metatron.config.json"))
   expectTwoWayMatch(folder, "フォルダの設定ファイル")
 })
+
+test("ケース 16f: たどったリンクが 40 を超える鎖は、2 実装とも外として扱う", () => {
+  const dir = gitRepo()
+  for (let k = 0; k < 14; k++) {
+    const next = `l${String(k + 1)}`
+    fs.symlinkSync(
+      `${next}/../${next}/../${next}`,
+      path.join(dir, `l${String(k)}`)
+    )
+  }
+  fs.mkdirSync(path.join(dir, "l14"))
+  fs.symlinkSync("l0/x.md", path.join(dir, "ARCHITECTURE.md"))
+  expect(expectSameOutside(dir, "リンクの総数の上限")).toBe(true)
+})
