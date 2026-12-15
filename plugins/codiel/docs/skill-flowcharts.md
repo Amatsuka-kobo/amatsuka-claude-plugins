@@ -525,7 +525,7 @@ digraph codiel_run {
   docexit [label="ユーザーの入力や頼みが無く\nClaude の判断で起動し、\n引数が無いか自由記述で、\n依頼が文書だけ?", shape=diamond];
   docdone [label="run を作らずに抜け、\n文書を直接直す", shape=ellipse];
   precheck [label="前提チェック\nB + C + D / check-intent-env", shape=box];
-  sync [label="結末の同期(awaiting_outcome の run に\nrecord-outcome を記録。\nreferences/outcome-sync.md。github は gh pr view、\nlocal は git merge-base で判定し、\n取り込み済みでなければ人に聞く)", shape=box];
+  sync [label="結末の同期(awaiting_outcome の run に\nrecord-outcome を記録。\nreferences/outcome-sync.md。github は gh pr view、\nlocal は git merge-base で判定。\n人に聞くのは local で\n取り込みを確かめられないときだけ)", shape=box];
   resolve [label="run を解決\n(引数の frontmatter run /\n未完了 run の走査)", shape=diamond];
   resume [label="未完了の run を再開\n(state.phase から続行。\n連携モードを再判定し set-integration)", shape=box];
   reopen [label="止まった run を再開\ncodiel-state reopen --slug <slug>\n--to <フェーズ>(戻したフェーズを pending にする)", shape=box];
@@ -592,8 +592,8 @@ digraph codiel_run {
   outcome -> adjust [label="PR が開いている間\nreopen --to adjust", style=dashed];
   { intent discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage } -> adjust [label="ユーザーの発言で割り込み\n(adjust-start)", style=dashed];
 
-  { discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage } -> human [label="人の判断が要る場面\n(決めずに返った単位、broken の承認、\n新しい画面の名前など)", style=dashed];
+  { discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage finalize } -> human [label="人の判断が要る場面\n(決めずに返った単位、broken の承認、\n新しい画面の名前など)", style=dashed];
   human -> stopped [label="「中止」の答え\n(stop --reason ask-aborted)"];
-  human -> { discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage } [label="続ける答え\n(resume で元のフェーズに戻る)", style=dashed];
+  human -> { discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage finalize } [label="続ける答え\n(resume で元のフェーズに戻る)", style=dashed];
 }
 ```

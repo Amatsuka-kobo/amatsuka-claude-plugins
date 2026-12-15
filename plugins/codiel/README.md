@@ -17,12 +17,13 @@ Claude Code 本体はネイティブバイナリで配布され Node.js を同�
 `.codiel/config.json`(testsDir・runsDir)と `.gitignore` の Codiel 用の行、
 `CLAUDE.md` の `## Codiel` セクション(置き場の地図と運用の規律)、
 `.codiel/` 配下のディレクトリを用意します。`.gitignore` に足す行は差分を示して承認を得てから書きます。
-既存ファイルへの変更は不足分の追記を基本とし、次の 4 つだけを承認を得てから行うため、再実行は安全です。
+既存ファイルへの変更は不足分の追記を基本とし、次の 5 つだけを承認を得てから行うため、再実行は安全です。
 
 - `## Codiel` セクションが同梱の文面と違うときの置き換え
 - 旧セクション「## Codiel ハーネス運用ルール」の取り除き
 - 以前のバージョンが置いた `.claude/rules/codiel.md` の削除。`## Codiel` セクションが同梱の文面と一致しているときだけ聞きます
 - 以前のバージョンが書いた設定の撤去(「以前の版からの移行」の 1.4 の項目を参照)
+- `.codiel/config.json` が構文不正で読めないときの、問題箇所と修正案を示した該当キーだけの修復
 
 内部では `initializing-harness` スキルの手順に従います。
 
@@ -108,7 +109,7 @@ run があれば自動的に再開します。人の確認を待って `awaiting
                  AI がやり直すフェーズを提案し、人が決める。必ず人を待つ
 [finalize]       intent の原文(`## ASIS`/`## TOBE`)の要望ごとに達成/未達/要確認/持ち越しを報告し、
                  持ち越しを除いてすべて達成のときだけ intent の status を done にして run を終了
-                 (以後 PR のマージ/クローズを検知して自動で outcome を記録)
+                 (結末は、次の `/codiel:run` か `/codiel:test` の起動時に、PR のマージ/クローズを確かめて記録)
 ```
 
 Issue 番号を渡した場合、本文に `<!-- intent:v2 -->` を持つ Issue は確定済みの intent として、
@@ -131,25 +132,32 @@ discuss では、論点ごとに背景・選択肢の比較表・推奨案と理
 
 #### 成果物の確かめ方とコミットの時点
 
-各フェーズの成果物は、人の承認と review フェーズで確かめます。intent・discuss・design は人が承認します。実装の差分は、review フェーズの4つの観点(application・doc・security・generic)と、続く fix-loop で確かめます。秘密情報の混入と取り消せない操作は、security 観点が差分の文脈から所見にします。
+各フェーズの成果物は、人の承認とレビューで確かめます。intent・discuss・design は人が承認します。ただし、軽量な run は discuss と design を skip するので承認がなく、Workflow モードのサブの design も、利用者のウォークスルーを経ません。test-spec は全仕様が揃った後に、test-code は全ディレクトリのマージ後に、それぞれ1回だけレビューし、採った指摘を直します。実装の差分は、review フェーズの4つの観点(application・doc・security・generic)と、続く fix-loop で確かめます。秘密情報の混入と取り消せない操作は、security 観点が差分の文脈から所見にします。
 
 コミットの時点は、フェーズの種類で決まります。コード系フェーズ(workflow・test-code・implement・test-loop・fix-loop)の成果物は、E2E のレポートを含めて `pass-gate` の前にコミットします。文書のフェーズのうち design・test-spec・dev-plan・intent-sync の成果物は、`pass-gate` の直後にコミットします。intent と discuss は、それぞれの手順が決める時点でコミットします。`pass-gate` は通した時点の HEAD を記録し、次のフェーズの `start-phase` が、その後に想定外のコミットが入っていないかを確かめます(連続性の検査)。コード系フェーズの後は、HEAD が同じであることを求めます。文書のフェーズの後は、run の文書・テスト仕様・intent 文書・持続層・設計資料のコミットだけを許します。外れたときは、コミットを残すなら `stop` の後に `reopen --to <フェーズ>` でそのフェーズをやり直します。残さないなら、コミットを取り消してから続けます。
 
 #### run の結末の記録
 
-finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` の起動時に、github モードでは PR のマージか却下を、local モードでは run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。マージした変更で実害が出たときは、人が incident として申告します。incident は自動で検知せず、`record-outcome --outcome incident` で記録し、失敗の記録に残します。
+finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` と `/codiel:test` の起動時に、結末を1回ずつ同期します。github モードでは PR のマージか却下を、local モードでは run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。local モードで取り込みを確かめられないときは、人に「取り込み済み」「却下」「未定」を聞きます。「未定」を選ぶと何も記録せず、次の起動時にもう一度確かめます。マージした変更で実害が出たときは、人が incident として申告します。incident は自動で検知せず、`record-outcome --outcome incident` で記録し、失敗の記録に残します。
 
 #### 人に確認する場面
 
-人の判断が要る場面では、オーケストレーターが `mark-ask` で run を `awaiting_human` にしてから AskUserQuestion で聞き、答えを受けて `resume` で再開します。問いには、続ける答えのほかに「中止」を入れます。「中止」を選ぶと、片付けの後に run を止めます。人に聞くのは、次の場面です。
+run の途中でフェーズを止めて聞く場面では、オーケストレーターが `mark-ask` で run を `awaiting_human` にしてから AskUserQuestion で聞き、答えを受けて `resume` で再開します。問いには、続ける答えのほかに「中止」を入れます。「中止」を選ぶと、片付けの後に run を止めます。この流れで聞く主な場面は、次のとおりです。
 
-- intent の承認、discuss の論点、design のウォークスルー
+- discuss の論点、design のウォークスルー
 - 新しい画面名の決定と、受け入れ基準の変更の確認
 - broken のテストの修正の承認
-- pr の前の、run の外のファイルの扱い
+- pr の前の、run の外のファイルの扱いと、`codiel` ラベルが無いとき
 - intent-sync での、持続層の記述の改訂・削除の案と、領域名の決定(`domains` が空のとき)
-- triage の起票の判断(所見1件ごとに「起票する」「見送る」)
-- adjust と、その戻り先
+- finalize で、派生文や設計・実装が intent の原文と食い違うとき
+- 作業者が判断できずに返したときと、委譲や環境の失敗が続いたとき
+- Workflow モードの問い(サブの作り直しやマージの競合など)
+
+次の場面は、この流れに当たりません。
+
+- intent の承認と、ドメインの境界を設けずに進めてよいか(unscoped)の確認は、run の作成や再開の前に聞くので、`mark-ask` を使いません。intent の承認で中止すると、ドラフトを消します。
+- adjust の間は `mark-ask` を使えないので、AskUserQuestion だけで聞きます。戻り先の問いも同じです。
+- triage は `mark-ask` を使いますが、問いは所見1件ごとの「起票する」「見送る」の2択で、「中止」はありません。
 
 #### 止まった run の再開(`reopen`)
 
@@ -299,7 +307,7 @@ github モードでは、承認の後に親 Issue とサブ Issue を起票し�
 - `TYPESAFE_API_KEY` は、codiel では使いません。
 - Raguel MCP の登録は無くなりました(`raguel-mcp/` と `.mcp.json` を削除しました)。サブの担当に当てる Agent 定義の `tools` に `mcp__plugin_codiel_raguel` で始まるツールを入れていたときは、外してください。
 - `~/.raguel`(`raguel.storage.casesDir` で変えていたときは、その置き場)に残る記録は codiel が読まないので、消してかまいません。`.gitignore` に自分で書いた Raguel の記録の置き場の行は、`/codiel:init` が消しません。
-- codiel-state の `pass-gate` は、評価 ID と承認のフラグを受けません。`mark-ask` は `--kind` を受けません。`--evaluation-id`・`--verdict`・`--human-approved`・`--jev-approved` を渡すと、1.4 で無くなった旨のエラーで失敗します。
+- codiel-state の `pass-gate` は、評価 ID と承認のフラグを受けません。`--evaluation-id`・`--verdict`・`--human-approved`・`--jev-approved` を渡すと、1.4 で無くなった旨のエラーで失敗します。`mark-ask` の `--kind` は、エラーにならず、値ごと読み飛ばされます。
 
 ### 既知の限界
 

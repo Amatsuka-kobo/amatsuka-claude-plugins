@@ -194,8 +194,8 @@ AI の暴走(フェーズ飛ばし・自己承認・テストの改竄)は、こ
   review フェーズの観点別のレビューと fix-loop が確かめる。人が見ない test-spec と dev-plan の誤りは、
   review が受け入れ基準と照らすときに見つかる。
   `pass-gate` は、フェーズが `in_progress` であることを確かめ(workflow は全サブのマージも確かめ)、
-  通した時点の HEAD を記録する。フェーズの順序と、その HEAD を使う連続性の検査は、
-  次のフェーズの `start-phase` が行う(§3)。
+  通した時点の HEAD を記録する。フェーズの順序は次のフェーズの `start-phase` が検査し、
+  その HEAD を使う連続性の検査は、コードを書くフェーズの `start-phase` だけが行う(§3)。
 - review の security 観点は、秘密情報と破壊的な操作を、差分の文脈を読んで所見にする(§18)。
 - 修正のループ(implement・test-code のステップの修正、test-loop、fix-loop)に上限は置かない(1.1)。
   `record-attempt` は回数を数えるだけで、止める働きは持たない。
@@ -368,8 +368,11 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     持続層(`docs/intents/domains/`・`docs/intents/design/`)の下だけであることを求める。
     workflow の開始は、変更が discuss の文書と intent 文書だけであることを求める。
     外れたときは、コミットを残すなら `stop` の後に `reopen --to <フェーズ>` でそのフェーズをやり直すよう案内して失敗する。
-    `reopen` と `sub-reset` は戻した時点の HEAD を `rebaseHead` に記録し、戻した後の最初の検査は `passedHead` でなく `rebaseHead` と照らす。
+    `reopen` と `adjust-end`(フェーズを戻すとき)と `sub-reset` は戻した時点の HEAD を `rebaseHead` に記録し、戻した後の最初の検査は `passedHead` でなく `rebaseHead` と照らす。
     次の `pass-gate` が `rebaseHead` を消す。
+    この検査は、コミットの時点が決まっていることを前提にする。コード系のフェーズの成果物は `pass-gate` の前に、
+    文書のフェーズの成果物は `pass-gate` の直後にコミットし、`pass-gate` の後は次の `start-phase` までコミットを足さない。
+    正本は `skills/orchestrating-runs/SKILL.md` の §2.1 である。
 - **並列実装・test-code・test-loop のステップ**は `step-add --kind step|test-code|test-loop` で登録し、
   `reviewing` へ進むときは単位の報告(`--report`)を求める(下の「報告の検査」)。
   `pending → running → reviewing → merged / failed` の順でのみ遷移する(test-loop は `merged` の要素を
@@ -545,7 +548,8 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
     溜まる。
   - 整理で変えてよい行は 2 種類である。このステップで変更した行と、前からある行のうち、
     パスを確かめた通すテストが実行している行である。テストコードと、削除や実行の操作を含む
-    行は変えない。条件ごとの理由は次のとおりである。
+    行は変えない。削除や実行の操作を含む行を変えない制約は、根拠が無くなっている(§18)。
+    条件ごとの理由は次のとおりである。
     - ステップの検証コマンドはそのステップの通すテストだけを実行する。通すテストが実行しない
       行を変えると、壊しても整理がコミットされる。
     - 「触るファイル」は glob で書くので、`spec.md` の `tests` に記録されていない既存のテストが
@@ -573,7 +577,7 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
     複数のテストファイルにまたがる重複は、この手順では解消できない。
   - 整理の前の実行で動かなかったコードは変えない。skip されたテストと、そのテストから呼ぶ
     ヘルパーは、壊しても前後の実行では検出できない。
-  - データを削除する操作(`DELETE`・`TRUNCATE`・`DROP`・ファイル削除)を含む行は変えない。
+  - データを削除する操作(`DELETE`・`TRUNCATE`・`DROP`・ファイル削除)を含む行は変えない。この制約は、根拠が無くなっている(§18)。
   - test-code のレビューが整理に所見を挙げたときは、所見の箇所だけを整理の前の内容に戻す。
     整理のコミットを丸ごと取り消すと、整理の後のヘルパーを使う新しいケースのテストが壊れる。
   - test-code のレビューの 4 つ目の観点は、整理のコミットの有無によらず、単位を始める前からある行の
@@ -898,7 +902,7 @@ GOTCHAS は `/codiel:init` の対象ではない。codiel は台帳を作らな�
 - エントリ書式: 執筆当時は 日付 / 発生フェーズ / 症状 / 根本原因 / 予防策 / 関連ファイル と決めた。
   **この旧書式は廃止され、互換読みも設けない**(契約 §6)。現行の書式・挿入位置・採番・タグは
   契約 §6-1〜§6-4 が正本である
-- 記録の条件(執筆当時): ゲートの STOP、ループ上限超過、incident の記録、レビューで発覚した設計漏れ
+- 記録の条件(執筆当時): ゲートの STOP(1.4 で廃止した。§18)、ループ上限超過、incident の記録、レビューで発覚した設計漏れ
 - 執筆当時は、全フェーズのサブエージェントが作業前に必読とした(ディスパッチプロンプトで強制)
 
 2026-09-27 から 2026-10-02 までは、codiel が上の条件が成り立ったときに metatron の `recording-gotchas` を起動し、CLI の案内が無い環境では「未記録の GOTCHAS」を `<runsDir>/<slug>/unrecorded-gotchas.md`(run が無いときは `.codiel/reports/unrecorded-gotchas.md`)へ退避していた(`orchestrating-runs` の `references/failures.md`)。K12 でこの手順と必読の規律を外した。理由は次の「ARCHITECTURE と GOTCHAS を codiel の指示層から外した理由(K12)」に書く。guard-write の退避先の免除(§8)も外した。2026-10-03 からは、同じ条件で台帳へ書かずに GOTCHAS 候補を残す(次の K12 の説明の「失敗の記録を持続層に残す理由」)。
@@ -915,7 +919,7 @@ K12 は 2026-10-02 のユーザー決定で、正本は設計書 `harness-docs/d
 1. §0 のドメインマップの抽出。`mapped` / `unscoped` の判定と guard-write の境界に使う。抽出のために ARCHITECTURE のパスを解決する手順は、この目的に限って残す。`knowledgeTarget` の判定では ARCHITECTURE の有無と docRoot の `metatron.config.json` の有無(`projectDocs.metatronConfig`)だけを使い、ARCHITECTURE の中身は読まない。
 2. review の単位に ARCHITECTURE のパスを渡すこと。`reviewing-diffs/references/doc.md` の観点が、ARCHITECTURE と実装の乖離を見るためである。作業の契約の「前提」の ARCHITECTURE の行は、review と再レビューの単位のときだけ書く。
 
-外した規則は、各フェーズの入力列の ARCHITECTURE・GOTCHAS、`implementing`・`writing-design-docs`・`preparing-design-agendas`・`writing-dev-plans`・`capturing-intent` の読む規則、finalize の乖離の一覧化、`references/failures.md` とそれを指す参照(ゲートの STOP・誤検知の退避・incident・fix-loop の設計漏れ)である。
+外した規則は、各フェーズの入力列の ARCHITECTURE・GOTCHAS、`implementing`・`writing-design-docs`・`preparing-design-agendas`・`writing-dev-plans`・`capturing-intent` の読む規則、finalize の乖離の一覧化、`references/failures.md` とそれを指す参照(ゲートの STOP(1.4 で廃止した。§18)・誤検知の退避・incident・fix-loop の設計漏れ)である。
 
 #### 失敗の記録を持続層に残す理由
 
@@ -1190,6 +1194,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 - Workflow の中のエージェントは、利用者と対話できず、Workflow も Agent も起動できない。人への確認は、サブを止めて Workflow の後にまとめて行う。
 - Workflow のスクリプトは、ファイルもコマンドも扱えない。state の読み書きは、エージェントとオーケストレーターが `codiel-state` で行う。
 - hook の入力の作業ディレクトリは、Workflow の中のエージェントでもメインの作業ツリーである。hook は、書き込みのパスと、コマンドの `cd` と `git -C` の行き先から、どのサブの操作かを見分ける。
+- 定義を指定して起動したエージェントは、定義の `tools` に無い MCP を使えない。
 - Workflow の中のエージェントは、`report`・`summary`・`findings`・`analysis` で始まる名前の `.md` を Write で書けない。Claude Code が断る。
 
 ### 決めたこと
@@ -1229,6 +1234,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 
 ### 実装の前に確かめたこと(2026-12-09、Claude Code 2.1.340)
 
+- 定義を指定しないエージェントは Skill と ToolSearch を持ち、MCP のツールを呼べた。定義を指定したエージェントは、定義の `tools` に無い MCP を持たなかった。
 - PreToolUse の入力に `agent_id` と `agent_type: "workflow-subagent"` が入る。`cd` は次の呼び出しに引き継がれず、hook の `cwd` はメインのままだった。
 - プラグインの `workflows/` に置いたスクリプトは、スキルからも、別の Workflow からも、名前で呼べた。Workflow ツールが許可されていないと、実行の前に確認で止まる。
 - 実装の役割の定義を当てたエージェントは、任せた判断を問い返さずに決め、コミットと push を済ませ、`gh pr create` を実行した。
@@ -1364,7 +1370,7 @@ run の外のファイルの扱い(pr フェーズの前)・持続層の領域�
 - run の結末の記録は `codiel-state record-outcome` だけで行い、手順を `skills/orchestrating-runs/references/outcome-sync.md` に置いた(§2)
 - hooks は、Raguel の設定と記録を守る保護を持たない。state.json の保護、ドメインの外への書き込みの確認、run 中の `.codiel/config.json` への書き込みの拒否(`testsDir` と `runsDir` を守る)は残した
 
-通過時の HEAD を次のフェーズの開始時に照らす連続性の検査は残した(§3)。文書のフェーズが直前のときに許すパスは、評価の記録に代えて、固定の一覧にした。
+通した時点の HEAD を、コードを書くフェーズの `start-phase` で照らす連続性の検査は残した(§3)。文書のフェーズが直前のときに許すパスは、評価の記録に代えて、固定の一覧にした。
 
 ### /codiel:init の移行
 
@@ -1376,12 +1382,13 @@ run の外のファイルの扱い(pr フェーズの前)・持続層の領域�
 
 移行の操作は要らない。state.json に残る旧項目は読み飛ばし、エラーにしない。
 
-- 旧項目の ASK・STOP で `awaiting_human` になっている run は、`resume` の前に、`orchestrating-runs` の `references/resume.md` の手順7が「成果物を確かめて続ける」か「中止」かを聞く。続けると同じフェーズが `in_progress` に戻り、そのまま `pass-gate` で通せる
+- 旧項目の ASK・STOP で `awaiting_human` になっている run は、`resume` の前に、`orchestrating-runs` の `references/resume.md` の「再開手順」の手順7が「成果物を確かめて続ける」か「中止」かを聞く。続けると同じフェーズが `in_progress` に戻り、そのまま `pass-gate` で通せる
 - `stopReason` が `raguel-stop` の stopped の run は、`reopen` が承認のフラグなしで再開する
 - Workflow モードでは、進みの表の待ちの種類が表に無い値のサブと、問いのファイルが無い待ちを、「続ける」「サブを作り直す」「中止」の確認として聞く(`orchestrating-runs` の `references/phase-workflow.md`)
 
 ### 既知の限界
 
+- `skills/implementing` の整理の手順にある「削除や実行の操作を含む行は変えない」と、`skills/scripting-tests` の整理の制約にある「データを削除する操作を含む行は変えない」は、根拠が無くなった。1.3 までは、ゲートが整理で移した行を差分の追加行として検出していた。1.4 でゲートを廃止したので、この根拠は消えた。2つの制約は指示書に残っていて、残すかは決めていない(§4 の 2 か所がこの項目を指す)。
 - security 観点が見るのは、差分の最終形である。run の途中のコミットで入り、後のコミットで消えた秘密情報は検査しない。pr フェーズが review より先に push するので、値はリモートの履歴に残る(#543)。
 - security 観点は、使える値の所見に、値の失効と取り替えを提案として書く。fix-loop には、それを利用者に示す手順が無く、行を消すだけで所見が閉じる(#543)。
 - 資格情報の値を所見と完了報告に写さない規則は、fix-loop が PR に投稿する反論と解決の記録(`rebuttal-`・`resolution-`)には当たらない(#543)。
