@@ -18,6 +18,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { writeFileAtomic } from "./atomic-write.js"
+import { pathInside, readRealFile, realFileInside } from "./inside-root.js"
 
 export const STAGING_DIR_NAME = "metatron-staging"
 // 2: レコードへ recordHash を追加した(改竄検知。computeRecordHash のコメントを見よ)。
@@ -148,15 +149,32 @@ export function hashContent(content: string | Buffer): string {
 }
 
 /**
- * ファイルの内容ハッシュ。読めない場合は null を返す。
+ * 行き着く先が root の中の通常のファイルでないときの hashFileOrNull の値。
+ * どのハッシュとも一致せず、照合では常に変化として扱う。外のファイルのハッシュを出さないための印。
+ */
+const NOT_REGULAR_FILE = "not-regular-file"
+
+/**
+ * ファイルの内容ハッシュ。存在しない・読めない場合は null を返す。
  *
  * 「存在しない」と「読めない」を区別しない。stage 時と commit 時で同じ判定を通すため、
  * 権限で読めないファイルは両方 null になり `file_changed` にはならず、
  * 実際の書き込みで `write_failed` として現れる。
+ *
+ * 読むのは root の中の実体だけで、リンクをたどらずに開く(`cli/input.ts` の readDocument と同じ)。
+ * 外を指すリンクや FIFO・デバイスに差し替えられていたら、読まずに NOT_REGULAR_FILE を返す。
  */
-export function hashFileOrNull(filePath: string): string | null {
+export function hashFileOrNull(filePath: string, root: string): string | null {
   try {
-    return hashBuffer(fs.readFileSync(filePath))
+    if (!pathInside(filePath, root)) return NOT_REGULAR_FILE
+    const real = realFileInside(filePath, root)
+    if (real === null) {
+      // 行き着く先が中で、まだ無いなら未作成(ENOENT で下の catch)。
+      fs.statSync(filePath)
+      return NOT_REGULAR_FILE
+    }
+    const buf = readRealFile(real)
+    return buf === null ? NOT_REGULAR_FILE : hashBuffer(buf)
   } catch {
     return null
   }
@@ -371,7 +389,18 @@ export function createStaging(input: CreateStagingInput): CreateStagingResult {
       : DEFAULT_STAGING_TTL_MS
 
   const baseHash =
-    input.baseHash === undefined ? hashFileOrNull(targetPath) : input.baseHash
+    input.baseHash === undefined
+      ? hashFileOrNull(targetPath, projectRoot)
+      : input.baseHash
+  if (baseHash === NOT_REGULAR_FILE) {
+    return {
+      ok: false,
+      error: "invalid",
+      reasons: [
+        `書き込み対象 ${targetPath} が、プロジェクトルート ${projectRoot} の中の通常のファイルではありません。`
+      ]
+    }
+  }
 
   const stagingId = crypto.randomUUID()
   const draft: Omit<StagingRecord, "recordHash"> = {
@@ -504,7 +533,14 @@ export function commitStaging(input: CommitStagingInput): CommitStagingResult {
     }
   }
 
-  const currentHash = hashFileOrNull(record.targetPath)
+  const currentHash = hashFileOrNull(record.targetPath, projectRoot)
+  if (currentHash === NOT_REGULAR_FILE) {
+    return {
+      ok: false,
+      error: "file_changed",
+      reason: `${record.targetPath} が stage 後に、プロジェクトルートの中の通常のファイルではなくなっています。stage からやり直してください。`
+    }
+  }
   if (currentHash !== record.baseHash) {
     const before = record.baseHash === null ? "未作成" : record.baseHash
     const after = currentHash === null ? "未作成" : currentHash
