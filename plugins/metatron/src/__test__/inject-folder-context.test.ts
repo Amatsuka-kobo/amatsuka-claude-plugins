@@ -516,3 +516,40 @@ test("F18: 確かめた後に文書のリンクが外へ差し替わっても、
   expect(out).toContain("INSIDE-BODY")
   expect(out).not.toContain("SECRET-BODY")
 })
+
+test("F19: 確かめた後に実体パスそのものが外へのリンクに差し替わっても、外の本文を注入しない", () => {
+  const root = mkTmp("metatron-folder-")
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+    })
+  )
+  const secret = path.join(mkTmp("metatron-folder-outside-"), "secret")
+  fs.writeFileSync(secret, doc("SECRET-BODY"), "utf8")
+  write(root, "pkg/real.md", doc("INSIDE-BODY"))
+  const real = path.join(root, "pkg/real.md")
+  fs.symlinkSync(real, path.join(root, "pkg/ARCHITECTURE.md"))
+  const out = runTs(HOOK, ["PreToolUse"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      CLAUDE_PLUGIN_DATA: mkTmp("metatron-folder-data-"),
+      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+      SWAP_LINK: real,
+      SWAP_TARGET: secret
+    },
+    input: JSON.stringify({
+      cwd: root,
+      session_id: "s1",
+      ...read(path.join(root, "pkg/x.ts"))
+    }),
+    timeout: 20_000
+  })
+  // 差し替えが起きたことを確かめてから、本文を見る。
+  expect(fs.readlinkSync(real)).toBe(secret)
+  expect(out).not.toContain("SECRET-BODY")
+  expect(out).toContain("pkg/ARCHITECTURE.md")
+})

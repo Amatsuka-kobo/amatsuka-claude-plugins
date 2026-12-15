@@ -18,6 +18,10 @@ const CLI = path.join(PLUGIN_ROOT, "scripts", "metatron.mjs")
 const FAULT_CONFIG = fileURLToPath(
   new URL("../testing/fault-config.mjs", import.meta.url)
 )
+/** 確かめた直後にリンクを差し替える故障注入モジュール。 */
+const FAULT_SWAP = fileURLToPath(
+  new URL("../testing/fault-swap-link.mjs", import.meta.url)
+)
 /** Claude Code が additionalContext に課す上限。 */
 const PLATFORM_MAX_CHARS = 10_000
 
@@ -487,6 +491,45 @@ test("I28: 正本がリポジトリの外を指すシンボリックリンクな
     path.join(inside, "ARCHITECTURE.md")
   )
   expect(mustInject(inside)).toContain("ARCH-BODY")
+})
+
+test.each([
+  ["外のファイル", "secret"],
+  ["/dev/zero", "/dev/zero"]
+])("I29: 確かめた後に実体パスが%sへのリンクに差し替わっても、外を読まずに止まらない", (_, kind) => {
+  const secret =
+    kind === "secret" ? path.join(mkTmp(), "id_rsa") : (kind as string)
+  if (kind === "secret") fs.writeFileSync(secret, "SECRET-BODY", "utf8")
+  const root = project({ "shared/arch.md": ARCH })
+  const real = path.join(root, "shared/arch.md")
+  fs.symlinkSync("shared/arch.md", path.join(root, "ARCHITECTURE.md"))
+  const env = { ...process.env }
+  delete env.CLAUDE_PLUGIN_ROOT
+  const out = runTs(HOOK, [], {
+    cwd: root,
+    env: {
+      ...env,
+      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+      SWAP_LINK: real,
+      SWAP_TARGET: secret
+    },
+    input: JSON.stringify({ cwd: root, hook_event_name: "SessionStart" }),
+    timeout: 20_000
+  })
+  // 差し替えが起きたことを確かめてから、本文を見る。
+  expect(fs.readlinkSync(real)).toBe(secret)
+  expect(out).not.toContain("SECRET-BODY")
+  expect(out).toContain("※注意:")
+  expect(out).not.toContain("`/metatron:init` で作成する")
+})
+
+test("I30: 正本が外のまだ無いパスを指す切れたリンクなら、未作成と扱わず読まない", () => {
+  const root = project({})
+  const missing = path.join(mkTmp(), "later.md")
+  fs.symlinkSync(missing, path.join(root, "ARCHITECTURE.md"))
+  const content = mustInject(root)
+  expect(content).toContain("※注意:")
+  expect(content).not.toContain("`/metatron:init` で作成する")
 })
 
 function preToolUse(
