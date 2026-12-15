@@ -1466,7 +1466,7 @@ test.each([
       },
       stdio: ["pipe", "pipe", "pipe"],
       encoding: "utf8",
-      // 修正前は /dev/zero を読み続けて終わらない。
+      // 差し替えの後に読み続けて止まったときに、テストを失敗として終える。
       timeout: 20_000
     })
   } catch (error) {
@@ -1480,6 +1480,45 @@ test.each([
   })
   expect(stdout).not.toContain(hashContent("## 秘密\n\nSECRET-527\n"))
   expect(fs.readFileSync(secret, "utf8")).toBe("## 秘密\n\nSECRET-527\n")
+})
+
+test("OR5c: 中を指すリンクの文書を、照合の後に外へのリンクへ差し替えても、外のファイルを書き換えない", () => {
+  const outside = mkTmp()
+  const secret = writeFile(outside, "secret.md", "SECRET-527\n")
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  const shared = writeFile(root, "shared/arch.md", ARCHITECTURE)
+  const link = path.join(root, "ARCHITECTURE.md")
+  fs.symlinkSync("shared/arch.md", link)
+  const inputPath = writeFile(
+    root,
+    "stage.json",
+    JSON.stringify({ sections: [{ heading: "技術スタック", body: "- Go" }] })
+  )
+  const staged = runCli(["stage-architecture", "--input", inputPath], root)
+  const stagingId = String(staged.json?.stagingId)
+
+  const stdout = runTs(
+    CLI,
+    ["commit-architecture", "--staging-id", stagingId],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+        SWAP_LINK: link,
+        SWAP_TARGET: secret
+      },
+      stdio: ["pipe", "pipe", "pipe"],
+      encoding: "utf8",
+      timeout: 20_000
+    }
+  )
+  expect(fs.readlinkSync(link)).toBe(secret)
+  expect(fs.readFileSync(secret, "utf8")).toBe("SECRET-527\n")
+  // 照合で読んだ実体(リンクの元の先)へ書く。
+  expect(JSON.parse(stdout)).toMatchObject({ ok: true, written: true })
+  expect(fs.readFileSync(shared, "utf8")).toContain("- Go")
 })
 
 test("OR6: get config は外を指す文書に outside: true と警告を返す", () => {

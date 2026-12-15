@@ -45,7 +45,14 @@ function existingMode(filePath: string): number | null {
 }
 
 export function writeFileAtomic(target: string, data: string | Buffer): void {
-  const dest = resolveWriteTarget(target)
+  replaceFileAtomic(resolveWriteTarget(target), data)
+}
+
+/**
+ * dest をリンクをたどらずに置き換える。dest がリンクに差し替えられていれば、リンクそのものを置き換え、
+ * その先は書き換えない。照合で読んだ実体パスへ書くときに使う。
+ */
+export function replaceFileAtomic(dest: string, data: string | Buffer): void {
   // 書き込み先がフォルダなら、隣(フォルダの親)に一時ファイルを作る前に止める。
   if (existingIsDirectory(dest)) {
     const err: NodeJS.ErrnoException = new Error(

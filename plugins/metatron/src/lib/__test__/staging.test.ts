@@ -1068,22 +1068,26 @@ test.each([
   expect(fs.lstatSync(docPath(root)).isSymbolicLink()).toBe(true)
 })
 
-test.each([
+// mkfifo は Windows に無い。
+test.skipIf(process.platform === "win32").each([
   ["既存の文書", stageExisting],
   ["未作成の文書", stageMissing]
-])("H2: %s を stage 後に FIFO へ差し替えても、読み込みで止まらず file_changed で止まる", (_, stage) => {
-  const root = mkProject()
-  const staged = stage(root)
-  fs.rmSync(docPath(root), { force: true })
-  execFileSync("mkfifo", [docPath(root)])
+])(
+  "H2: %s を stage 後に FIFO へ差し替えても、読み込みで止まらず file_changed で止まる",
+  (_, stage) => {
+    const root = mkProject()
+    const staged = stage(root)
+    fs.rmSync(docPath(root), { force: true })
+    execFileSync("mkfifo", [docPath(root)])
 
-  const result = commitStaging({
-    projectRoot: root,
-    stagingId: staged.stagingId
-  })
-  expect(result).toMatchObject({ ok: false, error: "file_changed" })
-  expect(fs.lstatSync(docPath(root)).isFIFO()).toBe(true)
-})
+    const result = commitStaging({
+      projectRoot: root,
+      stagingId: staged.stagingId
+    })
+    expect(result).toMatchObject({ ok: false, error: "file_changed" })
+    expect(fs.lstatSync(docPath(root)).isFIFO()).toBe(true)
+  }
+)
 
 test("H3: 書き込み対象が外を指すリンクなら、baseHash を省いた stage は invalid で止まる", () => {
   const root = mkProject()
@@ -1101,3 +1105,23 @@ test("H3: 書き込み対象が外を指すリンクなら、baseHash を省い�
   expect(staged).toMatchObject({ ok: false, error: "invalid" })
   expect(JSON.stringify(staged)).not.toContain(hashContent("SECRET-527\n"))
 })
+
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "H4: 権限で読めない文書は未作成と同じに扱わず、上書きせずに file_changed で止まる",
+  () => {
+    const root = mkProject()
+    const staged = stageMissing(root)
+    writeDoc(root, "docs/ARCHITECTURE.md", "KEEP-ME\n")
+    fs.chmodSync(docPath(root), 0o000)
+    try {
+      const result = commitStaging({
+        projectRoot: root,
+        stagingId: staged.stagingId
+      })
+      expect(result).toMatchObject({ ok: false, error: "file_changed" })
+    } finally {
+      fs.chmodSync(docPath(root), 0o644)
+    }
+    expect(fs.readFileSync(docPath(root), "utf8")).toBe("KEEP-ME\n")
+  }
+)
