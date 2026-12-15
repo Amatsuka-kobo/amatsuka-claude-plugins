@@ -88,16 +88,16 @@ node <plugin-root>/scripts/link-sub-issue.mjs --repo <owner/repo> --parent <親�
 
 ## 子の課題と依存を読む
 
-親の Issue のサブ Issue の一覧は、次のコマンドで、番号・タイトル・状態・本文を1回で読む。
+親の Issue のサブ Issue の一覧は、次のコマンドで、番号・タイトル・状態・本文・リポジトリを1回で読む。`repository_url` の末尾の2つの部分が `<owner/repo>` と違う Issue は、別のリポジトリのものである。
 
 ```bash
-gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues --jq '.[] | {number, title, state, body}'
+gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues --jq '.[] | {number, title, state, body, repository_url}'
 ```
 
 サブ Issue どうしの依存は、次の2つを合わせたものである。
 
 - サブ Issue の本文の `依存:` で始まる行に書かれた番号
-- `gh api --paginate repos/<owner/repo>/issues/<番号>/dependencies/blocked_by --jq '.[].number'` の出力。サブ Issue ごとに読む
+- `gh api --paginate repos/<owner/repo>/issues/<番号>/dependencies/blocked_by --jq '.[] | {number, repository_url}'` の出力のうち、`<owner/repo>` の Issue の番号。サブ Issue ごとに読む
 
 ## PR の本文に書く課題
 
@@ -113,4 +113,4 @@ gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues --jq '.[] 
 
 ## 課題を閉じる
 
-`state.vcs` が `github` で `ticketProject` が無い run では行わない。PR のマージで、`Closes` が閉じる。それ以外の run では、`gh issue view <番号> --json state` が `OPEN` なら、`gh issue close <番号>` で閉じる。
+`state.vcs` が `github` で `ticketProject` が無く、`state.baseBranch` が `gh api repos/<owner/repo> --jq .default_branch` の出力と同じ run では行わない。PR のマージで、`Closes` が閉じる。`Closes` は、既定のブランチへのマージでだけ働く。それ以外の run では、`gh issue view <番号> --json state` が `OPEN` なら、`gh issue close <番号>` で閉じる。
