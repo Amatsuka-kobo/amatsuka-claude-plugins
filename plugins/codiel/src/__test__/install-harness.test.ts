@@ -45,6 +45,19 @@ test(".codiel/config.json が無ければ既定値で作る", () => {
   })
 })
 
+test("config.json に raguel キーを作らず、raguel.config.yaml も作らない", () => {
+  const root = tmpProject()
+  run(root)
+  const config = JSON.parse(
+    fs.readFileSync(path.join(root, ".codiel/config.json"), "utf8")
+  )
+  expect(config, "raguel キーを作ってはいけない").not.toHaveProperty("raguel")
+  expect(
+    fs.existsSync(path.join(root, "raguel.config.yaml")),
+    "raguel.config.yaml を作ってはいけない"
+  ).toBeFalsy()
+})
+
 test("既存の .codiel/config.json を変更しない", () => {
   const root = tmpProject()
   fs.mkdirSync(path.join(root, ".codiel"), { recursive: true })
