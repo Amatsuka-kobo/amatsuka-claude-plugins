@@ -31,6 +31,8 @@ Codiel は単体で完結します。技術スタック・ディレクトリ構�
 Codiel が使うのは、ARCHITECTURE のドメインマップ(ドメインごとの境界の判定に使う)と、review で
 ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。読むのはリポジトリのルートの `ARCHITECTURE.md` だけです。
 metatron 0.6 までのように `docs/ARCHITECTURE.md` などに置いたままだとドメインマップを読めず、ドメインの境界の判定が働きません。
+`ARCHITECTURE.md` が `metatron.config.json` のあるフォルダの外を指すシンボリックリンクのときも読まず、同じく境界の判定が働きません。
+`metatron.config.json` が外を指すシンボリックリンクのときは、読まずに既定値を使い、警告を出します。
 metatron を併用するときは 0.7.0 以上と組で使い、`/metatron:update` で文書をルートへ移してください。
 
 Codiel は `docs/intents/domains/` に持続層を持ちます。領域ごとに 1 ファイルで、intent をまたいで効き続ける

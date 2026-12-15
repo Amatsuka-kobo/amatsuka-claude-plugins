@@ -4,6 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect } from "vitest"
+import { readDocument } from "../../../../metatron/src/cli/input.js"
 // 契約 §14 / ケース 16f の 2 者比較のためだけの相対 import(テストコード限定)。
 // codiel の実行時に metatron を参照することはない。
 import { extractDomains } from "../../../../metatron/src/lib/architecture.js"
@@ -192,7 +193,11 @@ export function expectTwoWayMatch(
   // 2 実装が同じ ARCHITECTURE から同じドメイン定義を読むか(契約 §1・§4-2)。
   // **「読めたか」の真偽だけでは足りない。** 検証 4 項目のどれかを 1 実装だけが
   // 見ていなければ、同じ `{}` や `{"x":[]}` を片方だけが受け入れる割れになる。
-  const architectureText = fs.readFileSync(metatron.architecturePath, "utf8")
+  // metatron の CLI と同じ読み込みを通す。外を指す文書は読まずに空になる。
+  const architectureText = readDocument(
+    metatron.architecturePath,
+    metatron.docRoot
+  ).text
   const metatronDomains = extractDomains(architectureText)
   const codielDomains = call(() => readDomainsResult(startDir))
 
@@ -206,10 +211,17 @@ export function expectTwoWayMatch(
   ).toBe(metatronDomains.ok)
   // 重複ブロック・未閉フェンスの警告も揃える(契約 §1「警告は経路を問わず返す」)。
   // 文言までは求めず、有無と件数を突き合わせる(2 実装の同期コストを上げない)。
+  // metatron の get domains は外を指す文書に outside_root の理由を返す。codiel はそれを警告 1 件で返す。
+  const metatronOutside = readDocument(
+    metatron.architecturePath,
+    metatron.docRoot
+  ).outside
+  const metatronDomainWarnings =
+    metatronDomains.warnings.length + (metatronOutside ? 1 : 0)
   expect(
     codielDomains.warnings.length,
     `${label}: metatron と codiel のドメイン警告の件数`
-  ).toBe(metatronDomains.warnings.length)
+  ).toBe(metatronDomainWarnings)
 
   const script = runScript(
     startDir,
@@ -221,11 +233,15 @@ export function expectTwoWayMatch(
   expect(
     script.projectDocs.architecture,
     `${label}: check-intent-env の architecture`
-  ).toBe(metatron.architecturePath)
+  ).toBe(
+    // metatron が外として扱う文書は、check-intent-env も無いものとして返す。
+    readDocument(metatron.architecturePath, metatron.docRoot).outside
+      ? null
+      : metatron.architecturePath
+  )
   // check-intent-env は設定の警告と文書構造の警告を configWarnings の 1 本で返すため、
   // 比較相手も metatron の両方(loadConfig + extractDomains)の合計にする。
-  const expectedWarnings =
-    metatron.warnings.length + metatronDomains.warnings.length
+  const expectedWarnings = metatron.warnings.length + metatronDomainWarnings
   expect(
     script.configWarnings.length > 0,
     `${label}: check-intent-env の警告の有無`

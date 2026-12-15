@@ -1028,3 +1028,86 @@ test("diffArchitecture は壊れた入力でも例外を投げない", () => {
     ARCHITECTURE_SECTIONS.length
   )
 })
+
+test("#290: root の外を指す設定ファイルの symlink は読まず、中を指すものは読む", () => {
+  const outside = mkTmp()
+  writeJson(outside, "package.json", { scripts: { "secret-290": "x" } })
+  write(outside, "pyproject.toml", '[project]\nname = "secret-290"\n')
+  const dir = mkTmp()
+  fs.symlinkSync(
+    path.join(outside, "package.json"),
+    path.join(dir, "package.json")
+  )
+  fs.symlinkSync(
+    path.join(outside, "pyproject.toml"),
+    path.join(dir, "pyproject.toml")
+  )
+  writeJson(dir, "shared/tsconfig.json", {
+    compilerOptions: { target: "es2099" }
+  })
+  fs.symlinkSync("shared/tsconfig.json", path.join(dir, "tsconfig.json"))
+
+  const result = scan(dir, { root: dir })
+  expect(JSON.stringify(result)).not.toContain("secret-290")
+  expect(JSON.stringify(result.languages)).toContain("es2099")
+})
+
+test("#290: 外のディレクトリを指す docs の文書と package.json は読まず、外にあると警告する", () => {
+  const outside = mkTmp()
+  write(outside, "docs/x.md", "# SECRET-DOCS-290\n")
+  writeJson(outside, "package.json", { scripts: { s: "x" } })
+  const dir = mkTmp()
+  fs.symlinkSync(path.join(outside, "docs"), path.join(dir, "docs"))
+  fs.symlinkSync(
+    path.join(outside, "package.json"),
+    path.join(dir, "package.json")
+  )
+
+  const result = scan(dir, { root: dir })
+  expect(JSON.stringify(result.documents)).not.toContain("SECRET-DOCS-290")
+  expect(result.warnings.join("\n")).toContain("package.json の実体")
+  expect(result.warnings.join("\n")).toContain("docs の実体")
+  expect(result.warnings.join("\n")).not.toContain("docs/x.md")
+})
+
+test("#290: 外を指す tsconfig.json も、読まなかったことを警告する", () => {
+  const outside = mkTmp()
+  writeJson(outside, "tsconfig.json", { compilerOptions: { target: "x" } })
+  const dir = mkTmp()
+  writeJson(dir, "package.json", {})
+  fs.symlinkSync(
+    path.join(outside, "tsconfig.json"),
+    path.join(dir, "tsconfig.json")
+  )
+  const result = scan(dir, { root: dir })
+  expect(result.warnings.join("\n")).toContain("tsconfig.json")
+})
+
+test("#290: 外を指す lockfile と設定ファイルは、外の先の有無によらず同じ結果になる", () => {
+  const outside = mkTmp()
+  write(outside, "pnpm-lock.yaml", "")
+  write(outside, "tsconfig.json", "{}")
+  const results = ["pnpm-lock.yaml", "none.yaml"].map((lockTarget) => {
+    const dir = mkTmp()
+    writeJson(dir, "package.json", {})
+    fs.symlinkSync(
+      path.join(outside, lockTarget),
+      path.join(dir, "pnpm-lock.yaml")
+    )
+    fs.symlinkSync(
+      path.join(
+        outside,
+        lockTarget === "none.yaml" ? "none.json" : "tsconfig.json"
+      ),
+      path.join(dir, "tsconfig.json")
+    )
+    const result = scan(dir, { root: dir })
+    return {
+      packageManager: result.packageManager,
+      languages: result.languages,
+      warnings: result.warnings
+    }
+  })
+  expect(results[0]).toEqual(results[1])
+  expect(results[0]?.packageManager.lockfiles).toEqual([])
+})

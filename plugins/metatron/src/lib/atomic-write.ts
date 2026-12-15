@@ -6,9 +6,7 @@
 import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-
-// 実体が未作成の symlink を辿る回数の上限。循環したリンクはここで止める。
-const MAX_LINK_HOPS = 40
+import { resolveLoose } from "./inside-root.js"
 
 function errnoCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code
@@ -17,8 +15,8 @@ function errnoCode(error: unknown): string | undefined {
 /**
  * 書き込む実体のパスを返す。symlink は辿った先へ書き、リンクそのものは潰さない。
  *
- * 実体がまだ無い symlink は `realpathSync` が ENOENT になるので、`readlinkSync` で
- * リンクを 1 つずつ辿り、symlink でないパスに行き着いたらそこへ書く。
+ * 実体がまだ無い symlink は `realpathSync` が ENOENT になるので、resolveLoose でリンクを辿る。
+ * 相対のリンクは親のリンクを解いた物理パスから解決するので、pathInside の判定と書き込み先が一致する。
  */
 function resolveWriteTarget(target: string): string {
   try {
@@ -26,25 +24,15 @@ function resolveWriteTarget(target: string): string {
   } catch (error) {
     if (errnoCode(error) !== "ENOENT") throw error
   }
+  return resolveLoose(path.resolve(target))
+}
 
-  let current = path.resolve(target)
-  for (let hop = 0; hop < MAX_LINK_HOPS; hop++) {
-    let link: string
-    try {
-      link = fs.readlinkSync(current)
-    } catch (error) {
-      // ENOENT は未作成のファイル、EINVAL は symlink でない既存のパス
-      const code = errnoCode(error)
-      if (code === "ENOENT" || code === "EINVAL") return current
-      throw error
-    }
-    current = path.resolve(path.dirname(current), link)
+function existingIsDirectory(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isDirectory()
+  } catch {
+    return false
   }
-  const err: NodeJS.ErrnoException = new Error(
-    `ELOOP: too many symbolic links encountered, '${target}'`
-  )
-  err.code = "ELOOP"
-  throw err
 }
 
 function existingMode(filePath: string): number | null {
@@ -58,6 +46,14 @@ function existingMode(filePath: string): number | null {
 
 export function writeFileAtomic(target: string, data: string | Buffer): void {
   const dest = resolveWriteTarget(target)
+  // 書き込み先がフォルダなら、隣(フォルダの親)に一時ファイルを作る前に止める。
+  if (existingIsDirectory(dest)) {
+    const err: NodeJS.ErrnoException = new Error(
+      `EISDIR: illegal operation on a directory, '${dest}'`
+    )
+    err.code = "EISDIR"
+    throw err
+  }
   fs.mkdirSync(path.dirname(dest), { recursive: true })
   const mode = existingMode(dest)
   // 実体の隣に置くので、rename が別のファイルシステムへまたがらない

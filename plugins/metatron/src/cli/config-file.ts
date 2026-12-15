@@ -5,9 +5,10 @@
 import fs from "node:fs"
 import path from "node:path"
 import { writeFileAtomic } from "../lib/atomic-write.js"
-import { loadConfig } from "../lib/config.js"
-import { realFileInside } from "../lib/inside-root.js"
+import { loadConfig, readConfigText } from "../lib/config.js"
+import { pathInside, realFileInside } from "../lib/inside-root.js"
 import { stringFlag } from "./args.js"
+import { outsideDocumentMessage } from "./input.js"
 import {
   EXIT_USAGE,
   emitResult,
@@ -147,6 +148,26 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
     )
     return
   }
+  // 正本の場所が外を指すリンク(切れたものを含む)なら、外へ写さずに理由を返す。
+  let architectureIsLink = false
+  try {
+    architectureIsLink = fs.lstatSync(config.architecturePath).isSymbolicLink()
+  } catch {
+    // 無ければリンクでもない
+  }
+  if (
+    architectureIsLink &&
+    !pathInside(config.architecturePath, config.docRoot)
+  ) {
+    noteWarnings(config.warnings)
+    emitWriteFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(config.architecturePath),
+      { written: false }
+    )
+    return
+  }
   if (fs.existsSync(config.architecturePath)) {
     noteWarnings(config.warnings)
     emitWriteFailure(
@@ -174,8 +195,9 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
   let nextConfig: string | null = null
   try {
     if (fs.existsSync(config.configPath)) {
+      // 外を指す symlink の設定は読まず、書き換えもしない(書き込みがリンクの先へ届く)。
       nextConfig = withoutFolder(
-        fs.readFileSync(config.configPath, "utf8"),
+        readConfigText(config.configPath, config.docRoot),
         config.docRoot,
         source
       )

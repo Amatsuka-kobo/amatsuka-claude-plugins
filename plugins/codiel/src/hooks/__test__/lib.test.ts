@@ -530,7 +530,7 @@ test("R11: ARCHITECTURE が無ければ警告も出ない(正常な状態)", () 
   })
 })
 
-test("DomainsRead.unreadable は読めない 5 状態を区別する", () => {
+test("DomainsRead.unreadable は読めない 6 状態を区別する", () => {
   const architectureMissingRoot = mkTmp("lib-domains-reason-architecture-")
   expect(readDomainsResult(architectureMissingRoot).unreadable).toBe(
     "architecture_missing"
@@ -559,11 +559,25 @@ test("DomainsRead.unreadable は読めない 5 状態を区別する", () => {
     expect(readDomainsResult(root).unreadable, name).toBe("invalid_shape")
   }
 
-  const readErrorRoot = mkTmp("lib-domains-reason-read-error-")
-  fs.mkdirSync(path.join(readErrorRoot, "ARCHITECTURE.md"), {
+  // フォルダは通常のファイルでないので、metatron の outside_root と揃えて読まない。
+  const dirRoot = mkTmp("lib-domains-reason-dir-")
+  fs.mkdirSync(path.join(dirRoot, "ARCHITECTURE.md"), {
     recursive: true
   })
-  expect(readDomainsResult(readErrorRoot).unreadable).toBe("read_error")
+  expect(readDomainsResult(dirRoot).unreadable).toBe("outside_root")
+
+  // root では権限で開けない状態を作れない。
+  if (process.getuid?.() !== 0) {
+    const readErrorRoot = mkTmp("lib-domains-reason-read-error-")
+    writeArchitecture(readErrorRoot, ["# A"])
+    const file = path.join(readErrorRoot, "ARCHITECTURE.md")
+    fs.chmodSync(file, 0o000)
+    try {
+      expect(readDomainsResult(readErrorRoot).unreadable).toBe("read_error")
+    } finally {
+      fs.chmodSync(file, 0o644)
+    }
+  }
 })
 
 test("DomainsRead.unreadable は読めたとき null になる", () => {

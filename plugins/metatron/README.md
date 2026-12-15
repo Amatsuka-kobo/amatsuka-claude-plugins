@@ -173,7 +173,7 @@ PreToolUse hook が拒否するのは **Edit / Write / NotebookEdit ツール経
 
 リポジトリのルート直下に置くと、ルートとは別にフォルダごとの ARCHITECTURE を登録できます。無くても全項目が既定値で動きます。旧既定の `docs/ARCHITECTURE.md` があるときだけ、下に書く移動の警告が出ます。`/metatron:init` と `/metatron:update` は、設定ファイルが無ければ `{ "version": 1 }` で作ります。Codiel はこのファイルの有無で Metatron の利用を判定するので、消さずにコミットしてください。
 
-0.6 までの `CLAUDE.md` の `@ARCHITECTURE.md` の行は不要です。残っていると本文が二重に読み込まれるので、`/metatron:update` が承認を得て消します。判定するのはルートの `CLAUDE.md` と `.claude/CLAUDE.md` だけです。
+0.6 までの `CLAUDE.md` の `@ARCHITECTURE.md` の行は不要です。残っていると本文が二重に読み込まれるので、手で消してください。metatron はこの行を探しません。
 
 ```json
 {
@@ -214,6 +214,7 @@ ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.m
 - 注入するのは、フォルダの中のファイルを Read・Write・Edit・NotebookEdit・Bash で扱うときです。
 - 文書が symlink のときは、挙げたフォルダとリンク先のフォルダのどちらのファイルを扱っても注入します。
 - 文書の実体が `metatron.config.json` のあるフォルダの中の通常のファイルでないとき(その外を指す symlink など)は、注入せずに警告を出します。ルートの `ARCHITECTURE.md` も同じです。警告はその会話で1回だけ出します。
+- CLI も、実体がそのフォルダの外にある文書・フォルダと、`package.json` などの走査で読む設定ファイルを読みません。`get architecture` などは本文を返さず、`outside_root` で理由を返します。`metatron.config.json` がそのフォルダの外を指すときは、読まずに既定値を使い、警告を出します。
 - Bash は、コマンドの語のうちパスに見えるものと `cd` の移動先で判定します。パスに見える語とは、`/` を含む語と、そのときのディレクトリにある名前の語です。
   - 引用符と行継続を解き、`;`・`&&`・`|`・サブシェル・バッククォートで区切られた各コマンドを見ます。
   - リダイレクトの先(`>`・`>>`・`&>`・`>&`・`<`)と `--opt=value` の value も見ます。

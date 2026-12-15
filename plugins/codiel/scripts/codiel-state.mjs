@@ -8,6 +8,7 @@ import path3 from "node:path";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 function gitToplevel(cwd) {
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
