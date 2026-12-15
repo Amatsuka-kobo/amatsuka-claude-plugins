@@ -2,13 +2,18 @@
 
 `ticket` が `github` のときの、課題(Issue)の操作である。本文は、見出しの名前でこのファイルを呼ぶ。コマンドは対象プロジェクトのルートで実行する。
 
+対象のリポジトリは `config.json` の `ticketProject` で、無いときは `origin` のリポジトリである。`ticketProject` があるときは、次のとおり書く。以下のコマンドは、これを省いて書く。
+
+- `gh issue` と `gh label` のコマンドには、`-R <ticketProject>` を付ける。
+- `<owner/repo>` は、`ticketProject` の末尾の2つの部分である(`ticketProject` が無いときは、環境判定の `repoSlug`)。`ticketProject` が `<ホスト>/owner/repo` の形なら、`gh api` と `link-sub-issue.mjs` のコマンドの前に `GH_HOST=<ホスト> ` を付ける。
+
 ## 使えないとき
 
 次のどれかに当たるときは、Issue 経路を畳む。畳むときは、右の案内を1行添える。
 
 | 条件 | 添える案内 |
 | --- | --- |
-| `repoSlug: null` | remote 未設定または GitHub 以外である旨 |
+| `ticketProject` が null で、`repoSlug: null` | remote 未設定または GitHub 以外である旨と、`ticketProject` を設定すれば使える旨 |
 | `ghInstalled: false` | `gh` の導入 |
 | `ghAuthenticated: false` | `gh auth login` で Issue 起票が使える旨 |
 
@@ -18,7 +23,7 @@
 
 引数の番号の形は、`#` を除いた正の整数である(`0`・`007` は当たらない)。
 
-引数の URL の形は、末尾の `/` と、`#`・`?` 以降を除いた後の、`<ホスト>/<owner>/<repo>/issues/<番号>` か `<ホスト>/<owner>/<repo>/pull/<番号>` である(`http://`・`https://`・スキームなしのどれでもよい)。ホストが環境判定の `remoteHost`(`www.` を除く)と一致し、`<owner>/<repo>` が `repoSlug` と大文字小文字を区別せず一致し、`issues` の形のときだけ、`<番号>` の Issue 番号として扱う。`pull` の形は受けない。
+引数の URL の形は、末尾の `/` と、`#`・`?` 以降を除いた後の、`<ホスト>/<owner>/<repo>/issues/<番号>` か `<ホスト>/<owner>/<repo>/pull/<番号>` である(`http://`・`https://`・スキームなしのどれでもよい)。ホスト(`www.` を除く)と `<owner>/<repo>` が、対象のリポジトリと大文字小文字を区別せず一致し(`ticketProject` にホストが無ければ `github.com`、`ticketProject` が無ければ環境判定の `remoteHost` と `repoSlug`)、`issues` の形のときだけ、`<番号>` の Issue 番号として扱う。`pull` の形は受けない。
 
 ## 課題を読む
 
@@ -34,11 +39,11 @@
 
 ## ラベルを確かめる
 
-ラベルの名前ごとに、`gh label list --search <名前> --json name` の出力に、名前が一致する(大文字小文字不問)ラベルがあるかを見る。`ticketProject` のリポジトリを対象にするときは、`-R <ticketProject>` を付ける。
+ラベルの名前ごとに、`gh label list --search <名前> --json name` の出力に、名前が一致する(大文字小文字不問)ラベルがあるかを見る。
 
 ## ラベルを作る
 
-名前ごとに次のコマンドで作る。`ticketProject` のリポジトリに作るときは、`-R <ticketProject>` を付ける。
+名前ごとに次のコマンドで作る。
 
 - `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"`
 - `gh label create story --color 5319E7 --description "codiel が対応する親 Issue"`
@@ -50,7 +55,7 @@
 
 ## テンプレートを探す
 
-次の順でテンプレートを探す(`config.yml` は選択画面の設定なので除く)。複数あれば所見の種類(バグ・改善・タスク)に最も合うものを選び、無ければ「無い」と返す。
+`ticketProject` があるときは、手元のファイルは別のリポジトリのものなので、探さずに「無い」と返す。無いときは、次の順でテンプレートを探す(`config.yml` は選択画面の設定なので除く)。複数あれば所見の種類(バグ・改善・タスク)に最も合うものを選び、無ければ「無い」と返す。
 
 - `.github/ISSUE_TEMPLATE/*.yml` と `*.yaml`(`config.yml` を除くフォーム形式)
 - `.github/ISSUE_TEMPLATE/*.md`(frontmatter 付き Markdown 形式)
@@ -63,7 +68,7 @@
 
 ## 課題を起票する
 
-標準の run の intent フェーズでは、gh-utility `issue-craft` に任せる。使えないときと、ほかの場面では、次のとおり自分で起票する。
+`ticketProject` が無い標準の run の intent フェーズでは、gh-utility `issue-craft` に任せる。使えないときと、ほかの場面では、次のとおり自分で起票する。
 
 本文をファイルに書き、別の Bash 呼び出しで `gh issue create --title "<タイトル>" --body-file <本文のファイル> --label "<ラベル>"` を実行する。複数のラベルは `--label` を繰り返す。`-T` / `--template` と `-w` / `--web` は使わない。親 Issue には `--label codiel --label story` を、サブ Issue には `--label codiel --label subtask` を付ける。
 
@@ -75,7 +80,7 @@
 
 ## 親子をつなぐ
 
-次のコマンドで、子の Issue を親の Issue のサブ Issue にする。`<owner/repo>` は、`orchestrating-runs` の本文の §0 で得た `repoSlug` である。出力の JSON 1行の `ok` で成否を判定する。
+次のコマンドで、子の Issue を親の Issue のサブ Issue にする。出力の JSON 1行の `ok` で成否を判定する。
 
 ```bash
 node <plugin-root>/scripts/link-sub-issue.mjs --repo <owner/repo> --parent <親の番号> --child <子の番号>
@@ -83,11 +88,11 @@ node <plugin-root>/scripts/link-sub-issue.mjs --repo <owner/repo> --parent <親�
 
 ## 子の課題と依存を読む
 
-親の Issue のサブ Issue の一覧は `gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues` で、サブ Issue どうしの依存は `gh api --paginate repos/<owner/repo>/issues/<番号>/dependencies/blocked_by` で、サブ Issue ごとに読む。`<owner/repo>` は `repoSlug` である。
+親の Issue のサブ Issue の一覧は `gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues` で、サブ Issue どうしの依存は `gh api --paginate repos/<owner/repo>/issues/<番号>/dependencies/blocked_by` で、サブ Issue ごとに読む。
 
 ## PR の本文に書く課題
 
-`state.issue` があるときは、PR の本文に `Closes #<番号>` と書く。
+`state.issue` があるときは、`state.vcs` が `github` で `ticketProject` が無ければ、PR の本文に `Closes #<番号>` と書く。それ以外の組み合わせでは、課題の URL `https://<ホスト>/<owner>/<repo>/issues/<番号>` だけを書く。
 
 ## 画像を載せる
 
@@ -95,4 +100,8 @@ node <plugin-root>/scripts/link-sub-issue.mjs --repo <owner/repo> --parent <親�
 
 ## 課題にコメントする
 
-`gh issue comment <番号> --body-file <本文のファイル>` を実行する。`ticketProject` のリポジトリに書くときは、`-R <ticketProject>` を付ける。出力に URL があれば、そのコメントの URL とする。
+`gh issue comment <番号> --body-file <本文のファイル>` を実行する。出力に URL があれば、そのコメントの URL とする。
+
+## 課題を閉じる
+
+`state.vcs` が `github` で `ticketProject` が無い run では行わない。PR のマージで、`Closes` が閉じる。それ以外の run では、`gh issue view <番号> --json state` が `OPEN` なら、`gh issue close <番号>` で閉じる。

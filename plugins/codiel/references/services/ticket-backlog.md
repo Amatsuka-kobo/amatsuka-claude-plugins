@@ -143,3 +143,7 @@ bee issue list -p <キー> --parent-issue <親の ID> -L 100 --json issueKey,sum
 ```bash
 bee issue comment <課題キー> --json id < <本文のファイル>
 ```
+
+## 課題を閉じる
+
+Backlog は、PR のマージで課題を閉じない。`bee issue view <課題キー> --json status` の `status.name` が `完了` でなければ、`bee issue close <課題キー>` で閉じる。

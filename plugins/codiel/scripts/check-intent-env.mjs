@@ -491,19 +491,21 @@ function normalizeHost(value) {
 }
 function parseArgs(argv) {
   let projectDir2;
+  let githubHostArg2 = null;
   let gitlabHostArg2 = null;
   let backlogHostArg2 = null;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--gitlab-host" || a === "--backlog-host") {
+    if (a === "--github-host" || a === "--gitlab-host" || a === "--backlog-host") {
       const value = argv[i + 1]?.startsWith("--") ? void 0 : argv[++i];
-      if (a === "--gitlab-host") gitlabHostArg2 = normalizeHost(value);
+      if (a === "--github-host") githubHostArg2 = normalizeHost(value);
+      else if (a === "--gitlab-host") gitlabHostArg2 = normalizeHost(value);
       else backlogHostArg2 = normalizeHost(value);
     } else if (!a.startsWith("--") && projectDir2 === void 0) projectDir2 = a;
   }
-  return { projectDir: projectDir2, gitlabHostArg: gitlabHostArg2, backlogHostArg: backlogHostArg2 };
+  return { projectDir: projectDir2, githubHostArg: githubHostArg2, gitlabHostArg: gitlabHostArg2, backlogHostArg: backlogHostArg2 };
 }
-var { projectDir, gitlabHostArg, backlogHostArg } = parseArgs(
+var { projectDir, githubHostArg, gitlabHostArg, backlogHostArg } = parseArgs(
   process.argv.slice(2)
 );
 function resolveStartDir() {
@@ -594,8 +596,9 @@ function ghExitZero(args) {
   }
 }
 var ghInstalled = ghExitZero(["--version"]);
+var ghHost = githubHostArg ?? remoteHost;
 var ghAuthenticated = ghInstalled && ghExitZero(
-  remoteHost ? ["auth", "status", "--hostname", remoteHost] : ["auth", "status"]
+  ghHost ? ["auth", "status", "--hostname", ghHost] : ["auth", "status"]
 );
 function ghVersionOf() {
   if (!ghInstalled) return null;

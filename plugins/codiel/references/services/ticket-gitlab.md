@@ -120,3 +120,7 @@ GITLAB_HOST=<ホストの URL> glab api projects/<パス>/uploads --form file=@<
 ## 課題にコメントする
 
 本文を `<!-- codiel:generated -->` を含むファイルに書き、別の Bash 呼び出しで `glab issue note <番号> < <本文のファイル>` を実行する。出力の URL を、そのコメントの URL とする。
+
+## 課題を閉じる
+
+`state.vcs` が `gitlab` で `ticketProject` が無い run では行わない。MR のマージで、`Closes` が閉じる。それ以外の run では、`glab issue view <番号> -F json --jq .state` が `opened` なら、`glab issue close <番号>` で閉じる。
