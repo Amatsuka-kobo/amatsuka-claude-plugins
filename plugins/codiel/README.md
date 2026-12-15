@@ -72,7 +72,7 @@ fix-loop で採った修正判断は、intent 文書の `## 合意済み事項` 
 引数を省略するとユーザーへの聞き取りから、Issue 番号または Issue の URL(github モードと、local モードの同じリポジトリの URL だけ)を渡すと Issue の内容を intent の原文の
 入力として、intent 文書のパスを渡すとその内容から、やりたいことを文で渡すとその文を原文として聞き取りから、それぞれ run を開始・再開します。未完了の
 run があれば自動的に再開します。人の確認を待って `awaiting_human` になっている run も未完了に含みます。内部では `orchestrating-runs` スキルの手順に従い、
-以下のフェーズを順に進めます(各フェーズは、成果物を確かめたうえで `pass-gate` か `complete-phase` を呼び、通してから次に進みます)。
+以下のフェーズを順に進めます(各フェーズは、成果物を確かめて `codiel-state` で通してから次に進みます)。
 
 ```
 [intent]        TOBE を聞き取り ASIS(現状調査)と突き合わせ、intent 文書
@@ -134,11 +134,11 @@ discuss では、論点ごとに背景・選択肢の比較表・推奨案と理
 
 各フェーズの成果物は、人の承認とレビューで確かめます。intent・discuss・design は人が承認します。ただし、軽量な run は discuss と design を skip するので承認がなく、Workflow モードのサブの design も、利用者のウォークスルーを経ません。test-spec は全仕様が揃った後に、test-code は全ディレクトリのマージ後に、それぞれ1回だけレビューし、採った指摘を直します。実装の差分は、review フェーズの4つの観点(application・doc・security・generic)と、続く fix-loop で確かめます。秘密情報の混入と取り消せない操作は、security 観点が差分の文脈から所見にします。
 
-コミットの時点は、フェーズの種類で決まります。コード系フェーズ(workflow・test-code・implement・test-loop・fix-loop)の成果物は、E2E のレポートを含めて `pass-gate` の前にコミットします。文書のフェーズのうち design・test-spec・dev-plan・intent-sync の成果物は、`pass-gate` の直後にコミットします。intent と discuss は、それぞれの手順が決める時点でコミットします。`pass-gate` は通した時点の HEAD を記録し、次のフェーズの `start-phase` が、その後に想定外のコミットが入っていないかを確かめます(連続性の検査)。コード系フェーズの後は、HEAD が同じであることを求めます。文書のフェーズの後は、run の文書・テスト仕様・intent 文書・持続層・設計資料のコミットだけを許します。外れたときは、コミットを残すなら `stop` の後に `reopen --to <フェーズ>` でそのフェーズをやり直します。残さないなら、コミットを取り消してから続けます。
+コミットの時点は、フェーズの種類で決まります。コード系フェーズ(workflow・test-code・implement・test-loop・fix-loop)の成果物は、E2E のレポートを含めて `pass-gate` の前にコミットします。文書のフェーズのうち design・test-spec・dev-plan・intent-sync の成果物は、`pass-gate` の直後にコミットします。intent と discuss は、それぞれの手順が決める時点でコミットします。`pass-gate` は通した時点の HEAD を記録し、次のフェーズの `start-phase` が、その後に想定外のコミットが入っていないかを確かめます(連続性の検査)。コード系フェーズの後は、HEAD が同じであることを求めます。文書のフェーズの後は、run の文書・テスト仕様・intent 文書・持続層・設計資料のコミットだけを許します。workflow フェーズの開始では、discuss の文書と intent 文書のコミットだけを許します。外れたときは、コミットを残すなら `stop` の後に `reopen --to <フェーズ>` でそのフェーズをやり直します。残さないなら、コミットを取り消してから続けます。
 
 #### run の結末の記録
 
-finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` と `/codiel:test` の起動時に、結末を1回ずつ同期します。github モードでは PR のマージか却下を、local モードでは run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。local モードで取り込みを確かめられないときは、人に「取り込み済み」「却下」「未定」を聞きます。「未定」を選ぶと何も記録せず、次の起動時にもう一度確かめます。マージした変更で実害が出たときは、人が incident として申告します。incident は自動で検知せず、`record-outcome --outcome incident` で記録し、失敗の記録に残します。
+finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` と `/codiel:test` の起動時に、結末を1回ずつ同期します。github モードでは PR のマージか却下を、local モードでは run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。local モードと、PR の URL を記録していない github モードの run では、run ブランチがベースブランチの祖先でないとき(まだ取り込んでいないときを含む)に、人に「取り込み済み」「却下」「未定」を聞きます。「未定」を選ぶと何も記録せず、次の起動時にもう一度聞きます。マージした変更で実害が出たときは、人が incident として申告します。incident は自動で検知せず、`record-outcome --outcome incident` で記録し、失敗の記録に残します。
 
 #### 人に確認する場面
 
@@ -147,7 +147,7 @@ run の途中でフェーズを止めて聞く場面では、オーケストレ�
 - discuss の論点、design のウォークスルー
 - 新しい画面名の決定と、受け入れ基準の変更の確認
 - broken のテストの修正の承認
-- pr の前の、run の外のファイルの扱いと、`codiel` ラベルが無いとき
+- pr フェーズの初めの、run の外のファイルの扱いと、`codiel` ラベルが無いとき
 - intent-sync での、持続層の記述の改訂・削除の案と、領域名の決定(`domains` が空のとき)
 - finalize で、派生文や設計・実装が intent の原文と食い違うとき
 - 作業者が判断できずに返したときと、委譲や環境の失敗が続いたとき
@@ -155,7 +155,7 @@ run の途中でフェーズを止めて聞く場面では、オーケストレ�
 
 次の場面は、この流れに当たりません。
 
-- intent の承認と、ドメインの境界を設けずに進めてよいか(unscoped)の確認は、run の作成や再開の前に聞くので、`mark-ask` を使いません。intent の承認で中止すると、ドラフトを消します。
+- intent の承認と、ドメインの境界を設けずに進めてよいか(unscoped)の確認は、run の作成や再開の前に聞くので、`mark-ask` を使いません。intent の承認で中止すると、このセッションで新しく作ったドラフトだけを消します。
 - adjust の間は `mark-ask` を使えないので、AskUserQuestion だけで聞きます。戻り先の問いも同じです。
 - triage は `mark-ask` を使いますが、問いは所見1件ごとの「起票する」「見送る」の2択で、「中止」はありません。
 
@@ -301,13 +301,13 @@ github モードでは、承認の後に親 Issue とサブ Issue を起票し�
 
 1.4 へ上げるときは、次の点に注意してください。1.4 は、1.3 までの Raguel のゲート(各フェーズの成果物を検査して PROCEED・ASK・STOP を返す仕組み)を廃止しました。Jev(TypeSafe AI による判定)、Auto Ask、判例と抑止、保護パスも無くなりました。各フェーズの成果物は、人の承認と review フェーズの観点で確かめます。
 
-- 1.3 で始めた実行中の run は、移行の操作なしで 1.4 で続けられます。state に残る古い項目は読み飛ばされます。1.3 で Raguel の判定の待ちになっていた run は、`/codiel:run` で再開すると、再開の前に続けるか中止するかを聞かれます。
+- 1.3 で始めた実行中の run は、移行の操作なしで 1.4 で続けられます。state に残る古い項目は読み飛ばされます。1.3 で Raguel の判定の待ちになっていた run は、`/codiel:run` で再開すると、再開の前に続けるか中止するかを聞かれます。1.3 で Raguel の STOP によって止めた run も、ほかの止めた run と同じく `/codiel:run` で再開でき、人の承認を求められません。
 - `/codiel:init` を実行すると、`.codiel/config.json` の `raguel` キーと `raguel.config.yaml` を消すかを聞かれます。断ると残りますが、codiel は読みません。run が active・awaiting_human の間は `raguel` キーを残すので、消すときは run を終えてからやり直してください。
 - `CLAUDE.md` の `## Codiel` の文面が変わりました。同じ `/codiel:init` で差分を取り込んでください。取り込まなくても run は止まらず、`/codiel:run` が違いがあることを1回知らせます。
 - `TYPESAFE_API_KEY` は、codiel では使いません。
 - Raguel MCP の登録は無くなりました(`raguel-mcp/` と `.mcp.json` を削除しました)。サブの担当に当てる Agent 定義の `tools` に `mcp__plugin_codiel_raguel` で始まるツールを入れていたときは、外してください。
 - `~/.raguel`(`raguel.storage.casesDir` で変えていたときは、その置き場)に残る記録は codiel が読まないので、消してかまいません。`.gitignore` に自分で書いた Raguel の記録の置き場の行は、`/codiel:init` が消しません。
-- codiel-state の `pass-gate` は、評価 ID と承認のフラグを受けません。`--evaluation-id`・`--verdict`・`--human-approved`・`--jev-approved` を渡すと、1.4 で無くなった旨のエラーで失敗します。`mark-ask` の `--kind` は、エラーにならず、値ごと読み飛ばされます。
+- codiel-state は、評価 ID と承認のフラグを受けません。`--evaluation-id`・`--verdict`・`--human-approved`・`--jev-approved` は、どのコマンドに渡しても、1.4 で無くなった旨のエラーで失敗します。`mark-ask` の `--kind` は、エラーにならず、値ごと読み飛ばされます。
 
 ### 既知の限界
 
@@ -391,8 +391,9 @@ codiel の hook(guard-bash・guard-write)は、AI の誤操作を止める安全
 
 `.codiel/config.json` の `testsDir`(既定 `docs/codiel/tests`)配下のテスト仕様に基づく回帰テストを、run とは
 独立に単体実行します。引数を省略すると testsDir 全体、指定するとその配下の仕様のディレクトリだけが
-対象です。NG があってもコード修正の単位は始めず、結果を `.codiel/reports/` にレポートするだけに
-留めます(run のフェーズの遷移は行いません)。
+対象です。起動時に1回、結末を待つ run の結末を同期します(「run の結末の記録」を参照)。
+NG があってもコード修正の単位は始めず、結果を `.codiel/reports/` にレポートするだけに
+留めます(run のフェーズは進めません)。
 
 ## セットアップ
 

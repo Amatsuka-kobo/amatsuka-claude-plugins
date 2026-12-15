@@ -6,8 +6,11 @@
 確定済み intent 文書のパス・省略のいずれからも始められる(§2)。
 
 各フェーズの成果物は、人の承認(intent・discuss・design)と、review フェーズの観点別のレビューと
-fix-loop で確かめる。フェーズの遷移は `codiel-state` が機械的に検証し、書き込みと投稿は hooks が止める。
-AI の暴走(フェーズ飛ばし・自己承認・テストの改竄)は、この 3 つの組み合わせで抑えるハーネスエンジニアリングを行う。
+fix-loop で確かめる。人の承認は、intent・discuss・design の手順(AskUserQuestion)が担う。
+`pass-gate` が確かめるのはフェーズの状態で、人が承認した証拠は受け取らず、記録もしない。hooks も承認の有無を見ない。
+フェーズの遷移は `codiel-state` が機械的に検証し、書き込みと投稿は hooks が止める。
+AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-state` と hooks が抑え、承認を得ずに先へ進むことは手順が抑える(§18)。
+この組み合わせで抑えるハーネスエンジニアリングを行う。
 
 - スキルの記述様式は superpowers を模倣する(チェックリスト・プロセスフローチャート)。HARD-GATE と Red Flags は廃止した(§6 に理由)。
   ただし superpowers への依存はなく、プラグインとして自己完結する。
@@ -195,7 +198,8 @@ AI の暴走(フェーズ飛ばし・自己承認・テストの改竄)は、こ
   review が受け入れ基準と照らすときに見つかる。
   `pass-gate` は、フェーズが `in_progress` であることを確かめ(workflow は全サブのマージも確かめ)、
   通した時点の HEAD を記録する。フェーズの順序は次のフェーズの `start-phase` が検査し、
-  その HEAD を使う連続性の検査は、コードを書くフェーズの `start-phase` だけが行う(§3)。
+  その HEAD を使う連続性の検査は、コードを書くフェーズを最初に `start-phase` したときと、
+  サブでコード系のフェーズを `skip-phase` するときだけが行う(§3)。
 - review の security 観点は、秘密情報と破壊的な操作を、差分の文脈を読んで所見にする(§18)。
 - 修正のループ(implement・test-code のステップの修正、test-loop、fix-loop)に上限は置かない(1.1)。
   `record-attempt` は回数を数えるだけで、止める働きは持たない。
@@ -213,7 +217,7 @@ AI の暴走(フェーズ飛ばし・自己承認・テストの改竄)は、こ
   次のフェーズが `pending` の合間で確認するときは、先にそのフェーズを `start-phase` してから `mark-ask` する。
 - 委譲の待ちが 1 件でも残る間は、どのフェーズにも `mark-ask` を呼ばない。`awaiting_human` の間は
   `guard-write` のフェーズ制御が外れるためである。
-- 手順が定める確認は、pr フェーズの前の run の外のファイルの扱いと `codiel` ラベルの用意、
+- 手順が定める確認は、pr フェーズの開始時(`start-phase pr` の後)の run の外のファイルの扱いと `codiel` ラベルの用意、
   intent-sync の持続層の領域名の決定、test-spec の新しい画面の名前、test-loop の `broken` の修復、
   委譲先が決めずに返した単位などである。triage の起票の判断は、所見ごとに 1 問で聞く。
 - run の途中の発言が、待っている問いへの答えでなく、成果物か進め方を変える要望のときは、
@@ -331,7 +335,8 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   "status": "active",                     // run の状態。active | awaiting_human | awaiting_outcome | completed | rejected | stopped
   "phase": "implement",            // 現在フェーズ
   // phases の各フェーズは、status・attempts・verdict・note を持つ。verdict は skip・モードに合わず飛ばしたときの
-  // "SKIPPED" だけで、それ以外は null。passedHead は pass-gate を通した時点の HEAD、startHead は
+  // "SKIPPED" だけで、それ以外は null。passedHead は pass-gate を通した時点の HEAD(サブでコード系のフェーズを
+  // skip-phase したときは、skip した時点の HEAD)、startHead は
   // コードを書くフェーズ(workflow・test-code・implement・test-loop・fix-loop)を始めた時点の HEAD
   "phases": {
     "intent":    { "status": "passed", "attempts": 0, "verdict": null, "note": null, "passedHead": "<コミット>" },
@@ -359,9 +364,11 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     (skip できる design・fix-loop と、モードに合わず init が飛ばすフェーズを除く)。
     `pass-gate` は `in_progress` のフェーズだけを通す
   - フェーズ順序のスキップ不可(intent → discuss → workflow → design → … の順序を強制)
-  - 試行カウンタはインクリメントのみ(リセット不可)
+  - 試行カウンタは `record-attempt` で増やすだけで、減らす操作は無い。フェーズを戻したとき(`reopen`・`adjust-end`・`sub-reset`)だけ、戻したフェーズの分が 0 に戻る
   - フェーズの連続性: `pass-gate` が通した時点の HEAD を `passedHead` に記録し、コードを書くフェーズ
-    (workflow・test-code・implement・test-loop・fix-loop)の `start-phase` が、直前のゲートの `passedHead` と今の HEAD を照らす。
+    (workflow・test-code・implement・test-loop・fix-loop)を最初に `start-phase` したときに、直前のゲートの `passedHead` と今の HEAD を照らす。
+    開始し直すときは照らさない。サブでコード系のフェーズを `skip-phase` するときも同じに照らし、skip した時点の HEAD をそのフェーズの `passedHead` に記録する。
+    直前のゲートに `passedHead` が無ければ照らさない(メインの run で `skip-phase` したフェーズは持たない)。ただし workflow の開始は、`passedHead` を持つ最も近いゲートまで遡り、持つゲートが無ければ開始できない。
     照らし方は直前のゲートで分かれる。コードを書くフェーズなら、今の HEAD が `passedHead` と等しいことを求める。
     文書のフェーズなら、`passedHead` が今の HEAD の祖先で、`passedHead` から HEAD までの変更のパスが、
     run の文書・テスト仕様(`testsDir`)・設計資料(`basicDesignDir`)・intent 文書(サブの分を含む)・
@@ -370,8 +377,9 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     外れたときは、コミットを残すなら `stop` の後に `reopen --to <フェーズ>` でそのフェーズをやり直すよう案内して失敗する。
     `reopen` と `adjust-end`(フェーズを戻すとき)と `sub-reset` は戻した時点の HEAD を `rebaseHead` に記録し、戻した後の最初の検査は `passedHead` でなく `rebaseHead` と照らす。
     次の `pass-gate` が `rebaseHead` を消す。
-    この検査は、コミットの時点が決まっていることを前提にする。コード系のフェーズの成果物は `pass-gate` の前に、
-    文書のフェーズの成果物は `pass-gate` の直後にコミットし、`pass-gate` の後は次の `start-phase` までコミットを足さない。
+    この検査は、コミットの時点が決まっていることを前提にする。コード系のフェーズでは、成果物を `pass-gate` の前にコミットし、
+    `pass-gate` の後は次の `start-phase` までコミットを足さない。文書のフェーズでは、成果物を `pass-gate` の直後にコミットし、
+    その後に足してよいのは、上に挙げた許可のパスの下のファイルだけである。
     正本は `skills/orchestrating-runs/SKILL.md` の §2.1 である。
 - **並列実装・test-code・test-loop のステップ**は `step-add --kind step|test-code|test-loop` で登録し、
   `reviewing` へ進むときは単位の報告(`--report`)を求める(下の「報告の検査」)。
@@ -380,7 +388,8 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   ステップ・lockfile の有無から wave(最大 4 ステップの並列グループ、または 1 ステップの直列グループ)
   にトポロジカル順で分け、循環依存は非ゼロで終了する(§6.6)。
 - Edit / Write ツールによる state.json への直接変更は hooks で拒否(§8)。
-  これが「フェーズ飛ばし」「ゲートの偽装」への構造的防壁。
+  これが、state.json を直接書き換えてフェーズの順序や状態を偽る操作への構造的防壁である。
+  `pass-gate` を承認なしに呼ぶ操作は止めない(§18)。
 - **再開**: `/codiel:run` を Issue 番号・Issue の URL・intent パス・自由記述・省略のいずれかで再実行すると、対応する
   run の state.json を読み、未完了フェーズから自動再開する(解決の手順は orchestrating-runs)。
 
@@ -574,6 +583,8 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
     同じヘルパーを書き換えると、マージで衝突する。
   - ファイルの追加・削除・移動はしない。ヘルパーのファイルを新しく作ると、
     `spec.md` の `tests` に記録されないファイルになり、implement 以降の保護から外れる。
+    テストファイルを別のパスへ移したときも、新しいパスは `tests` に記録されず、guard-write は
+    記録されたパスだけを守るので、同じく保護から外れる。削除を禁じる根拠は確かめられていない(§18)。
     複数のテストファイルにまたがる重複は、この手順では解消できない。
   - 整理の前の実行で動かなかったコードは変えない。skip されたテストと、そのテストから呼ぶ
     ヘルパーは、壊しても前後の実行では検出できない。
@@ -772,7 +783,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - 条項を削る前に、本文の手順に同じ内容があるかを 1 条項ずつ確かめた。本文に無い条項だけを、その操作をする手順の中へ条件付きの 1 文として移した。意味は変えていない。
 - 直前の設計書 `2026-10-01-codiel-run-speedup-design.md` §5.4 が定めた、オーケストレーターが自分で書かない物(コード・spec.md / cases.md・レビューの所見)の規律は、`orchestrating-runs` の本文に残している。置き場を HARD-GATE から手順へ移しただけで、中身は同じである。
 - 合理化への反論の表(Red Flags)は、反論が手順の条件と重なるので持たない。規律が弱まっていないかは、改修後の run の transcript で、オーケストレーターがコードや spec を自分で書いていないかを見て確かめる。
-- `filing-followup-issues` の HARD-GATE が引いていた出典は、本書の §8 の PreToolUse(Bash)の行(`gh issue create` は triage か adjust でなければ deny)と、§2 の [triage](ユーザーに提示して指示を待つ。fix-loop で採用した所見は修正し、不採用にした medium / low だけを triage へ持ち越す)に書いてある。
+- `filing-followup-issues` の HARD-GATE が引いていた出典は、本書の §8 の PreToolUse(Bash)の行(`gh issue create` は triage か adjust でなければ deny)と、§2 の [triage](不採用にした medium / low を一覧化して提示し、所見 1 件を 1 問にして起票するかを聞く)に書いてある。
 
 ## 7. Agents(同梱しない。作業の単位と契約だけを書く)
 
@@ -1043,6 +1054,7 @@ plugins/codiel/
     review-fix-subs.js        # サブ intent ごとに、観点のレビューと修正を繰り返す Workflow(§13)
   docs/
     DESIGN.md                 # 本書
+    skill-flowcharts.md       # スキルのプロセスフローチャート(§6)
     format-change-checklist.md
   CLAUDE.example.md
 ```
@@ -1359,7 +1371,7 @@ security 観点の指示は、秘密情報を値の形だけで判定せず、�
 
 ### ask_jev の 3 つの用途は人への確認にした
 
-run の外のファイルの扱い(pr フェーズの前)・持続層の領域名の決定(intent-sync)・triage の起票の判断は、`mark-ask` の後に AskUserQuestion で人に聞く(§2)。triage は、所見 1 件を 1 問にして「起票する」「見送る」を聞く。
+run の外のファイルの扱い(pr フェーズの開始時)・持続層の領域名の決定(intent-sync)・triage の起票の判断は、`mark-ask` の後に AskUserQuestion で人に聞く(§2)。triage は、所見 1 件を 1 問にして「起票する」「見送る」を聞く。
 
 ### codiel-state と hooks から評価の仕組みを取り除いた
 
@@ -1388,6 +1400,8 @@ run の外のファイルの扱い(pr フェーズの前)・持続層の領域�
 
 ### 既知の限界
 
+- AI が人の承認を得ずに `pass-gate` を呼ぶことは、機械的には止められず、スキルの手順だけが止める。`pass-gate` はフェーズの状態を確かめるだけで、承認の証拠を受け取らず、hooks も承認を見ない。1.3 までは、評価の記録と承認の記録の照合が止めていた。
+- `skills/scripting-tests` の整理の制約にある「ファイルの削除はしない」は、禁じる根拠を指示書と実装から確かめられなかった。追加と移動を禁じる根拠は確かめられた(§4)。新しいパスは `spec.md` の `tests` に記録されず、guard-write の保護から外れる。削除に当たる根拠は見つかっていない。
 - `skills/implementing` の整理の手順にある「削除や実行の操作を含む行は変えない」と、`skills/scripting-tests` の整理の制約にある「データを削除する操作を含む行は変えない」は、根拠が無くなった。1.3 までは、ゲートが整理で移した行を差分の追加行として検出していた。1.4 でゲートを廃止したので、この根拠は消えた。2つの制約は指示書に残っていて、残すかは決めていない(§4 の 2 か所がこの項目を指す)。
 - security 観点が見るのは、差分の最終形である。run の途中のコミットで入り、後のコミットで消えた秘密情報は検査しない。pr フェーズが review より先に push するので、値はリモートの履歴に残る(#543)。
 - security 観点は、使える値の所見に、値の失効と取り替えを提案として書く。fix-loop には、それを利用者に示す手順が無く、行を消すだけで所見が閉じる(#543)。
