@@ -407,7 +407,7 @@ digraph reviewing_diffs {
   more [label="未確認の観点・変更点が残っているか?", shape=diamond];
   zero_findings [label="所見ゼロの観点がある場合、\n確認項目と確認方法を記録", shape=box];
   report [label="所見(または確認記録)を\nテキストで返す(ファイル書き込みなし)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
-  orchestrator [label="オーケストレーターが統合し review-<n>.md 記録\n(github は gh pr review でも投稿、local は投稿しない)", shape=box];
+  orchestrator [label="オーケストレーターが統合し review-<n>.md 記録\n(PR か課題にも投稿。vcs が none なら投稿しない)", shape=box];
 
   read_docs -> get_diff -> scope -> check_missing;
   check_missing -> write_finding [label="未達あり"];
@@ -477,13 +477,13 @@ digraph filing_followup_issues {
   resume_ask [label="resume --slug <slug>\n(「起票する」の所見だけを\n後の手順の対象にする)", shape=box];
   for_each [label="起票対象ごとに処理", shape=box];
   mode [label="ticket?", shape=diamond];
-  find_template [label="Glob で ISSUE_TEMPLATE を探索\n(yml form / md / レガシー)", shape=box];
+  find_template [label="「テンプレートを探す」で\nテンプレートの一覧を得る", shape=box];
   select_template [label="所見の種類に最も合う\nテンプレートを選択\n(なければ既定書式)", shape=box];
-  dup_check [label="gh issue list --search で\n重複確認", shape=box];
+  dup_check [label="「似た課題を探す」で\n重複確認", shape=box];
   dup_found [label="重複あり?", shape=diamond];
   ask_dup [label="重複 Issue を提示し\nユーザーに判断を仰ぐ", shape=box, style=filled, fillcolor="#fff2cc"];
-  create [label="gh issue create\n(テンプレート項目を最大限埋める。\n本文に <!-- codiel:generated -->)", shape=box];
-  record [label="review-<n>.md に Issue 番号追記\n+ gh pr comment でフォローアップ投稿", shape=box];
+  create [label="「課題を起票する」\n(テンプレート項目を最大限埋める。\n本文に <!-- codiel:generated -->)", shape=box];
+  record [label="review-<n>.md に Issue 番号追記\n+ PR にフォローアップをコメント", shape=box];
   draft_local [label="docs/intents/ に status: proposed の\nintent 草案を書く\n(intent-writing.md に従う。原文の\nセクションは <!-- codiel:unrecorded -->)", shape=box];
   record_local [label="review-<n>.md に草案パスを追記", shape=box];
   more [label="未処理の起票対象が\n残っているか?", shape=diamond];
@@ -499,7 +499,7 @@ digraph filing_followup_issues {
   resume_ask -> for_each [label="起票する所見あり"];
   resume_ask -> complete [label="全件見送り", style=dashed];
   for_each -> mode;
-  mode -> find_template [label="github"];
+  mode -> find_template [label="none 以外"];
   mode -> draft_local [label="none"];
   find_template -> select_template -> dup_check -> dup_found;
   dup_found -> ask_dup [label="あり"];
@@ -525,7 +525,7 @@ digraph codiel_run {
   docexit [label="ユーザーの入力や頼みが無く\nClaude の判断で起動し、\n引数が無いか自由記述で、\n依頼が文書だけ?", shape=diamond];
   docdone [label="run を作らずに抜け、\n文書を直接直す", shape=ellipse];
   precheck [label="前提チェック\nB + C + D / check-intent-env", shape=box];
-  sync [label="結末の同期(awaiting_outcome の run に\nrecord-outcome を記録。\nreferences/outcome-sync.md。github は gh pr view、\nnone は git merge-base で判定。\n人に聞くのは none で\n取り込みを確かめられないときだけ)", shape=box];
+  sync [label="結末の同期(awaiting_outcome の run に\nrecord-outcome を記録。\nreferences/outcome-sync.md。PR があれば PR の状態、\n無ければ git の履歴で判定。\n取り込みを確かめられないときは人に聞く。\n取り込んだ run の課題を閉じる)", shape=box];
   resolve [label="run を解決\n(引数の frontmatter run /\n未完了 run の走査)", shape=diamond];
   resume [label="未完了の run を再開\n(state.phase から続行。\nticket・vcs を再判定し set-integration)", shape=box];
   reopen [label="止まった run を再開\ncodiel-state reopen --slug <slug>\n--to <フェーズ>(戻したフェーズを pending にする)", shape=box];
@@ -542,10 +542,10 @@ digraph codiel_run {
   implement [label="[implement]\nwave ごとに worktree で並列実装\n(通すテストを Green にする。\nE2E も含む。wave のマージ後に\nrun ブランチで通すテストを実行)", shape=box];
   testloop [label="[test-loop]\n記録された全テストと test コマンドの回帰を確認\n(units/ と test コマンドは自分で、e2e/ は実行の単位)\nNG は worktree で修正(broken は人の確認後に直す)", shape=box];
   intentsync [label="[intent-sync]\nオーケストレーターが書く\n(受け入れ基準の変更・追記原文を\n派生文へ反映。持続層と\n設計資料 docs/intents/design/ を更新。\nbasicDesignDir の下に成果物があれば\n成果物の側を更新)", shape=box];
-  pr [label="[pr]\ngithub: codiel ラベルを確かめ、push して\ngh pr create --label codiel\nlocal: state に記録するだけ", shape=box];
-  review [label="[review]\napplication+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(github は PR にも投稿)", shape=box];
+  pr [label="[pr]\ncodiel ラベルを確かめ、push して\nPR を作る\n(vcs が none なら state に記録するだけ)", shape=box];
+  review [label="[review]\napplication+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(PR か課題にも投稿)", shape=box];
   fixloop [label="[fix-loop]\n修正・再レビューは作業の単位、回帰は\nunits/ を自分で・e2e/ は実行の単位", shape=box];
-  triage [label="[triage]\nfix-loop で不採用にした medium/low を、\nユーザー指示+filing-followup-issues\n(github: Issue 起票 / local: intent 草案)", shape=box];
+  triage [label="[triage]\nfix-loop で不採用にした medium/low を、\nユーザー指示+filing-followup-issues\n(Issue 起票 / ticket が none なら intent 草案)", shape=box];
   adjust [label="[adjust]\n人と AI が run の規則に縛られずに会話し、\n修正や Issue の起票をする。\n人が終わりを告げるまで待つ\n(adjust-start で入り adjust-end で出る)", shape=box, style=filled, fillcolor="#fff2cc"];
   finalize [label="[finalize]\n原文の要望ごとに達成/未達/要確認/\n持ち越しを判定し status を決める", shape=box];
 
