@@ -981,6 +981,26 @@ test("MV7: 0.6 の独自の名前の正本も、ルートが無ければ移し�
   )
 })
 
+test("MV8: 候補でも拡張子が .md でない移動元は not_markdown で拒否し、何も変えない", () => {
+  const root = mkTmp()
+  const configText =
+    '{ "version": 1, "paths": { "architecture": "src/index.ts" } }\n'
+  writeFile(root, "metatron.config.json", configText)
+  writeFile(root, "src/index.ts", "export {}\n")
+  const config = runCli(["get", "config"], root).json as Record<string, unknown>
+  expect(config.migrationCandidates).toStrictEqual(["src/index.ts"])
+  const moved = runCli(["move-architecture", "--from", "src/index.ts"], root)
+  expect(moved.status).not.toBe(0)
+  expect(moved.json).toMatchObject({ error: "not_markdown", written: false })
+  expect(fs.readFileSync(path.join(root, "src/index.ts"), "utf8")).toBe(
+    "export {}\n"
+  )
+  expect(fs.existsSync(path.join(root, "ARCHITECTURE.md"))).toBe(false)
+  expect(fs.readFileSync(path.join(root, "metatron.config.json"), "utf8")).toBe(
+    configText
+  )
+})
+
 test("IC2: 設定ファイルの場所に切れた symlink があれば、作れないものとして失敗する", () => {
   const root = mkTmp()
   fs.mkdirSync(path.join(root, ".git"))

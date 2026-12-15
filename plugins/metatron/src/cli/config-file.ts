@@ -148,6 +148,18 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
     )
     return
   }
+  // 候補には 0.6 の独自の名前の正本も入るので、名前ではなく拡張子で絞る。
+  // paths.architecture に書かれたソースなどを正本へ写して消さない。
+  if (path.extname(fromRelative).toLowerCase() !== ".md") {
+    noteWarnings(config.warnings)
+    emitWriteFailure(
+      command,
+      "not_markdown",
+      `${fromRelative} は Markdown(拡張子 .md)ではないため移しません。中身を確かめてから手で ${config.architectureRelative} へ移してください。`,
+      { written: false }
+    )
+    return
+  }
   // 正本の場所が外を指すリンク(切れたものを含む)なら、外へ写さずに理由を返す。
   let architectureIsLink = false
   try {

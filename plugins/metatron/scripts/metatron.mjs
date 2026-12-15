@@ -27,9 +27,20 @@ function readRealFile(real) {
     throw error;
   }
   try {
-    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null;
+    const opened = fs.fstatSync(fd, { bigint: true });
+    if (!opened.isFile() || !isOpenedAt(real, fd, opened)) return null;
+    return fs.readFileSync(fd);
   } finally {
     fs.closeSync(fd);
+  }
+}
+function isOpenedAt(real, fd, opened) {
+  try {
+    const now = fs.statSync(real, { bigint: true });
+    return now.dev === opened.dev && now.ino === opened.ino && fs.realpathSync(real) === real && // 上の2つは別々の時点のパスを見る。間で親のディレクトリを戻されると両方を通る。
+    (process.platform !== "linux" || fs.readlinkSync(`/proc/self/fd/${fd}`) === real);
+  } catch {
+    return false;
   }
 }
 function errno(code, message) {
@@ -460,7 +471,8 @@ function runChecks(root, checks) {
       }
       let buf;
       try {
-        buf = readRealFile(path2.join(root, file));
+        const real = realFileInside(path2.join(root, file), realRoot);
+        buf = real === null ? null : readRealFile(real);
       } catch {
         return {
           ok: false,
@@ -3725,6 +3737,16 @@ function runMoveArchitecture(ctx) {
       "not_a_candidate",
       `${fromRelative} \u306F\u79FB\u52D5\u306E\u5019\u88DC\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u5019\u88DC: ${config.migrationCandidates.join("\u30FB") || "\u7121\u3057"}`,
       { written: false, candidates: config.migrationCandidates }
+    );
+    return;
+  }
+  if (path9.extname(fromRelative).toLowerCase() !== ".md") {
+    noteWarnings(config.warnings);
+    emitWriteFailure(
+      command,
+      "not_markdown",
+      `${fromRelative} \u306F Markdown(\u62E1\u5F35\u5B50 .md)\u3067\u306F\u306A\u3044\u305F\u3081\u79FB\u3057\u307E\u305B\u3093\u3002\u4E2D\u8EAB\u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u624B\u3067 ${config.architectureRelative} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`,
+      { written: false }
     );
     return;
   }

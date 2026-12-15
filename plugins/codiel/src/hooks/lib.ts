@@ -238,9 +238,36 @@ function readTextInside(configPath: string, docRoot: string): string | null {
     throw error
   }
   try {
-    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd, "utf8") : null
+    const opened = fs.fstatSync(fd, { bigint: true })
+    if (!opened.isFile() || !isOpenedAt(real, fd, opened)) return null
+    return fs.readFileSync(fd, "utf8")
   } finally {
     fs.closeSync(fd)
+  }
+}
+
+/**
+ * 開いたもの(fd)が、今も実体パス real にある同じファイルか。O_NOFOLLOW は最後の要素しか守らず、
+ * 親のディレクトリのリンクはたどる。metatron の readRealFile と同じ規則の独立した実装である。
+ * ponytail: macOS と Windows では照合のたびに入れ替える競合が残る。Linux は /proc でカーネルに聞く。
+ */
+function isOpenedAt(
+  real: string,
+  fd: number,
+  opened: { dev: bigint; ino: bigint }
+): boolean {
+  try {
+    const now = fs.statSync(real, { bigint: true })
+    return (
+      now.dev === opened.dev &&
+      now.ino === opened.ino &&
+      fs.realpathSync(real) === real &&
+      // 上の2つは別々の時点のパスを見る。間で親のディレクトリを戻されると両方を通る。
+      (process.platform !== "linux" ||
+        fs.readlinkSync(`/proc/self/fd/${fd}`) === real)
+    )
+  } catch {
+    return false
   }
 }
 

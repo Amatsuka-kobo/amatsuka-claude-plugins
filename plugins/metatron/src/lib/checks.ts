@@ -6,7 +6,7 @@
 
 import fs from "node:fs"
 import path from "node:path"
-import { readRealFile } from "./inside-root.js"
+import { readRealFile, realFileInside } from "./inside-root.js"
 
 export const CHECKS_MARKER = "metatron:checks"
 
@@ -498,12 +498,13 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
         skipped++
         continue
       }
-      // 走査はリンクを除き、開始点の実体も確かめている。走査から読むまでの間にリンクへ
-      // 差し替えられたファイルは、リンクをたどらずに開くので読まずに飛ばす(ファイルごとに
-      // 実体を確かめ直すと、ファイル数×検査数だけ realpath が増えて遅くなる)。
+      // 開始点は途中に docRoot の中を指すリンクを含みうるので、ファイルごとに実体を確かめる。
+      // 走査から読むまでの間にリンクへ差し替えられたファイルは、読まずに飛ばす
+      // (この repo の 316 件で、確かめ直しによる遅れは測れなかった)。
       let buf: Buffer | null
       try {
-        buf = readRealFile(path.join(root, file))
+        const real = realFileInside(path.join(root, file), realRoot)
+        buf = real === null ? null : readRealFile(real)
       } catch {
         return {
           ok: false,
