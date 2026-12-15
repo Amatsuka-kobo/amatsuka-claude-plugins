@@ -312,10 +312,11 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   値は repoRoot 相対で、run が active・awaiting_human の間は書き換えない(hooks が拒否する。§8)。
 - 連携するサービスは `.codiel/config.json` の `ticket`(`auto`・`github`・`gitlab`・`backlog`・`none`)と
   `vcs`(`auto`・`github`・`gitlab`・`backlog`・`artifacts`・`none`)で別々に設定する。GitLab Self-Managed と
-  Backlog のスペースの URL は `hosts` に、チケットを置くプロジェクトは `ticketProject` に書く(無ければ remote のリポジトリと同じ)。`auto` とキーが無いときは、remote からの自動判定に従う。一覧に無い値と、
-  パスか認証情報を含む URL は `readCodielConfig` が例外にする。認証情報の貼り間違いがありうるので、書かれた値は
-  エラーの文面に出さない。hooks と `codiel-state gitignore` など、置き場だけを使う処理は `readCodielDirs` で読み、
-  サービスの設定の誤りでは止めない。
+  Backlog のスペースの URL は `hosts` に、チケットを置くプロジェクトは `ticketProject` に書く(無ければ remote のリポジトリと同じ)。
+  `auto` とキーが無いときは、remote からの自動判定に従う。
+  一覧に無い値と、パスか認証情報を含む URL は `readCodielConfig` が例外にする。認証情報の貼り間違いがありうるので、書かれた値は
+  エラーの文面に出さない。hooks・`codiel-state gitignore`・連続性の検査は `readCodielDirs` で読み、
+  サービスの設定の誤りでは止めない。`codiel-state config` は run の開始時に誤りを見つけるため、失敗させる。
 - 並列実装・test-code・test-loop の並列の単位は 1 ステップ(または 1 仕様のディレクトリ)につき 1 worktree
   (`.codiel/worktrees/<slug>/<名前>`)で行い、報告を受けたものから run ブランチへ
   `git merge --no-ff` する。worktree はマージ後、または run の終了時(finalize / stop)に削除する。

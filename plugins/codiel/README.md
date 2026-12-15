@@ -24,7 +24,7 @@ Claude Code 本体はネイティブバイナリで配布され Node.js を同�
 - 以前のバージョンが置いた `.claude/rules/codiel.md` の削除。`## Codiel` セクションが同梱の文面と一致しているときだけ聞きます
 - 以前のバージョンが書いた設定の撤去(「以前の版からの移行」の 1.4 の項目を参照)
 - `.codiel/config.json` が構文不正で読めないときの、問題箇所と修正案を示した該当キーだけの修復
-- `.codiel/config.json` の `ticket`・`vcs`・`hosts` に使えない値があるときの修正
+- `.codiel/config.json` の `ticket`・`vcs`・`ticketProject`・`hosts` に使えない値があるときの修正
 
 内部では `initializing-harness` スキルの手順に従います。
 
@@ -220,10 +220,11 @@ repoRoot からの相対パスで書きます。値は、空でない文字列�
 | `ticket` | `auto`・`github`・`gitlab`・`backlog`・`none`(使わない) |
 | `vcs` | `auto`・`github`・`gitlab`・`backlog`・`artifacts`(Cloudflare Artifacts)・`none`(使わない) |
 | `ticketProject` | チケットを置くプロジェクト。GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog はプロジェクトキー。書かなければ remote のリポジトリと同じプロジェクトを使うので、チケットとコードを別のサービスに置くときに書く |
-| `hosts` | 自社で運用する GitLab の URL と、Backlog のスペースの URL。`{ "backlog": "https://example.backlog.com" }` の形で、パスと認証情報を付けずに書く(`http` も可) |
+| `hosts` | 自社で運用する GitLab の URL と、Backlog のスペースの URL。`{ "backlog": "https://example.backlog.com" }` の形で、パスと認証情報を付けずに書く(`http` も可)。既定のポートは付けず、日本語のドメインは `xn--` の形で書く |
 
 一覧に無い値は、codiel-state が理由を示して失敗します。パスの下に置いた GitLab(`https://example.com/gitlab` の形)は指定できません。
 `hosts` に書ける URL は、サービスごとに1つです。チケットを gitlab.com に、コードを自社で運用する GitLab に置く構成は指定できません。
+`*.ghe.com` 以外のホストで運用する GitHub Enterprise Server も指定できません。
 
 run が active・awaiting_human の間は、hook が `.codiel/config.json` への書き込みを拒みます。
 run の途中で書き換えると、テストの保護と run の文書の確認が外れます。進行中の作業の単位が使う値とも食い違います。

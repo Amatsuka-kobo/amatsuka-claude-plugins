@@ -586,7 +586,7 @@ function configTicketProject(cfg, ticket) {
       "ticketProject \u306F\u3001ticket \u306B github\u30FBgitlab\u30FBbacklog \u306E\u3069\u308C\u304B\u3092\u66F8\u3044\u305F\u3068\u304D\u3060\u3051\u66F8\u3051\u307E\u3059"
     );
   const { re, form } = TICKET_PROJECT_FORMS[ticket];
-  if (typeof v !== "string" || !re.test(v))
+  if (typeof v !== "string" || !re.test(v) || v.split("/").some((s) => /^\.+$/.test(s)))
     throw new Error(
       `ticket \u304C ${ticket} \u306E\u3068\u304D\u3001ticketProject \u306B\u306F ${form} \u306E\u5F62\u3067\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`
     );
@@ -607,7 +607,7 @@ function configHosts(cfg) {
     const url = typeof v === "string" && URL.canParse(v) ? new URL(v) : null;
     if (url === null || !["http:", "https:"].includes(url.protocol) || v.toLowerCase().replace(/\/$/, "") !== url.origin)
       throw new Error(
-        `hosts.${service} \u306B\u306F\u3001https://<\u30DB\u30B9\u30C8> \u306E\u5F62\u306E URL \u3092\u3001\u30D1\u30B9\u3068\u8A8D\u8A3C\u60C5\u5831\u3092\u4ED8\u3051\u305A\u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044(http \u3082\u4F7F\u3048\u307E\u3059)`
+        `hosts.${service} \u306B\u306F\u3001https://<\u30DB\u30B9\u30C8> \u306E\u5F62\u306E URL \u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002\u30D1\u30B9\u30FB\u8A8D\u8A3C\u60C5\u5831\u30FB\u65E2\u5B9A\u306E\u30DD\u30FC\u30C8\u306F\u4ED8\u3051\u305A\u3001\u65E5\u672C\u8A9E\u306E\u30C9\u30E1\u30A4\u30F3\u306F xn-- \u306E\u5F62\u3067\u66F8\u304D\u307E\u3059(http \u3082\u4F7F\u3048\u307E\u3059)`
       );
     hosts[service] = url.origin;
   }

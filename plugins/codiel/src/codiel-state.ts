@@ -675,7 +675,11 @@ function configTicketProject(
       "ticketProject は、ticket に github・gitlab・backlog のどれかを書いたときだけ書けます"
     )
   const { re, form } = TICKET_PROJECT_FORMS[ticket]
-  if (typeof v !== "string" || !re.test(v))
+  if (
+    typeof v !== "string" ||
+    !re.test(v) ||
+    v.split("/").some((s) => /^\.+$/.test(s))
+  )
     throw new Error(
       `ticket が ${ticket} のとき、ticketProject には ${form} の形で書いてください`
     )
@@ -704,7 +708,7 @@ function configHosts(cfg: Record<string, unknown>): CodielConfig["hosts"] {
       (v as string).toLowerCase().replace(/\/$/, "") !== url.origin
     )
       throw new Error(
-        `hosts.${service} には、https://<ホスト> の形の URL を、パスと認証情報を付けずに書いてください(http も使えます)`
+        `hosts.${service} には、https://<ホスト> の形の URL を書いてください。パス・認証情報・既定のポートは付けず、日本語のドメインは xn-- の形で書きます(http も使えます)`
       )
     hosts[service] = url.origin
   }
