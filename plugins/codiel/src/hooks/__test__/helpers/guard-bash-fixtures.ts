@@ -26,7 +26,7 @@ export interface HookOutput {
   permissionDecisionReason: string
 }
 
-// env を渡すと、フックの環境変数に足す(RAGUEL_CONFIG を指すときに使う)
+// env を渡すと、フックの環境変数に足す(利用者の gh の設定を避けるときに使う)
 export function hook(
   cwd: string,
   command: string,
@@ -77,6 +77,7 @@ export function writeV1Run(root: string): void {
       try: 1,
       issue: 1,
       branch: "codiel/issue-1-try-1",
+      // 1.2 以前の state の形を再現するため、読まれない raguelRunId も残す
       raguelRunId: "issue-1-try-1",
       status: "active",
       phase: "design",

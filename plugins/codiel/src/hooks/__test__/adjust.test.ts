@@ -1,5 +1,4 @@
 import fs from "node:fs"
-import os from "node:os"
 import path from "node:path"
 import { expect, test } from "vitest"
 import { ghPostPhaseProblem } from "../lib.js"
@@ -73,7 +72,7 @@ test("ghPostPhaseProblem は adjust があるとき Issue の作成を許し、P
 test("adjust の途中で止めた run がある間は、push と PR の作成を拒み、reopen --to adjust を案内する", () => {
   const root = setupRunAtTriage()
   cli(root, ["complete-phase", "triage", "--slug", SLUG])
-  fs.writeFileSync(path.join(root, ".gitignore"), ".raguel/\n.codiel/\n")
+  fs.writeFileSync(path.join(root, ".gitignore"), ".codiel/\n")
   git(root, "add", ".gitignore")
   git(root, "commit", "-q", "-m", "ignore")
   git(root, "switch", "-q", "-c", "codiel/demo")

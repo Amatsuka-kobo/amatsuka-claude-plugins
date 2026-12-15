@@ -5,7 +5,6 @@ import {
   init,
   passAdjust,
   passThrough,
-  recordEvaluation,
   run,
   statePath,
   tmpProject,
@@ -93,54 +92,19 @@ test("record-attempt は stop の後の終端の run を拒否し、run は stop
   expect(st.phases.intent.attempts).toBe(0)
 })
 
-// --- mark-ask --kind ---
+// --- mark-ask ---
 
-test("mark-ask は --kind を省くと askKind を raguel にし、resume の後も残す", () => {
+test("mark-ask は run とフェーズを awaiting_human にし、resume で in_progress に戻す", () => {
   const root = tmpProject()
   init(root)
   run(root, ["start-phase", "intent", "--slug", "demo"])
-  recordEvaluation(root, "demo", "intent", "ASK", "e1")
-  let r = run(root, [
-    "mark-ask",
-    "intent",
-    "--slug",
-    "demo",
-    "--evaluation-id",
-    "e1"
-  ])
+  let r = run(root, ["mark-ask", "intent", "--slug", "demo"])
   expect(r.code).toBe(0)
   expect(r.out.state.status).toBe("awaiting_human")
   expect(r.out.state.phases.intent.status).toBe("awaiting_human")
-  expect(r.out.state.phases.intent.askKind).toBe("raguel")
   r = run(root, ["resume", "--slug", "demo"])
   expect(r.out.state.status).toBe("active")
   expect(r.out.state.phases.intent.status).toBe("in_progress")
-  expect(r.out.state.phases.intent.askKind).toBe("raguel")
-})
-
-test("mark-ask --kind confirm は askKind を confirm にし、それ以外の値を拒否する", () => {
-  const root = tmpProject()
-  init(root)
-  run(root, ["start-phase", "intent", "--slug", "demo"])
-  for (const bad of ["human", "RAGUEL"]) {
-    const r = run(root, ["mark-ask", "intent", "--slug", "demo", "--kind", bad])
-    expect(r.code).toBe(1)
-    expect(r.err).toMatch(/不正な --kind/)
-  }
-  expect(run(root, ["get", "--slug", "demo"]).out.state.status).toBe("active")
-  const r = run(root, [
-    "mark-ask",
-    "intent",
-    "--slug",
-    "demo",
-    "--kind",
-    "confirm"
-  ])
-  expect(r.code).toBe(0)
-  expect(r.out.state.phases.intent.askKind).toBe("confirm")
-  expect(r.out.state.phases.intent.evaluationId).toBeNull()
-  const resumed = run(root, ["resume", "--slug", "demo"])
-  expect(resumed.out.state.phases.intent.askKind).toBe("confirm")
 })
 
 test("finalize で mark-ask → resume した後に codiel-state finalize が成功する", () => {
@@ -148,14 +112,7 @@ test("finalize で mark-ask → resume した後に codiel-state finalize が成
   init(root)
   passThrough(root, "demo", UNTIL_FINALIZE)
   passAdjust(root, "demo")
-  const asked = run(root, [
-    "mark-ask",
-    "finalize",
-    "--slug",
-    "demo",
-    "--kind",
-    "confirm"
-  ])
+  const asked = run(root, ["mark-ask", "finalize", "--slug", "demo"])
   expect(asked.code).toBe(0)
   const resumed = run(root, ["resume", "--slug", "demo"])
   expect(resumed.out.state.phases.finalize.status).toBe("in_progress")
@@ -163,7 +120,6 @@ test("finalize で mark-ask → resume した後に codiel-state finalize が成
   expect(r.code).toBe(0)
   expect(r.out.state.status).toBe("awaiting_outcome")
   expect(r.out.state.phases.finalize.status).toBe("passed")
-  expect(r.out.state.phases.finalize.askKind).toBe("confirm")
 })
 
 test("mark-ask は passed と skip 済みのフェーズを拒否し、ゲートの記録を残す", () => {
@@ -172,15 +128,13 @@ test("mark-ask は passed と skip 済みのフェーズを拒否し、ゲート
   passThrough(root, "demo", ["intent"])
   run(root, ["skip-phase", "discuss", "--slug", "demo", "--reason", "軽量"])
   for (const ph of ["intent", "discuss"]) {
-    const r = run(root, ["mark-ask", ph, "--slug", "demo", "--kind", "confirm"])
+    const r = run(root, ["mark-ask", ph, "--slug", "demo"])
     expect(r.code, ph).toBe(1)
     expect(r.err, ph).toMatch(/passed のため mark-ask できません/)
   }
   const st = run(root, ["get", "--slug", "demo"]).out.state
   expect(st.status).toBe("active")
   expect(st.phases.intent.status).toBe("passed")
-  expect(st.phases.intent.evaluationId).toBe("e-intent")
-  expect(st.phases.intent.verdict).toBe("PROCEED")
   expect(st.phases.discuss.status).toBe("passed")
   expect(st.phases.discuss.verdict).toBe("SKIPPED")
 })

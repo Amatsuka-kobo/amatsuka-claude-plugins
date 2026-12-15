@@ -5,7 +5,6 @@ import { expect, test } from "vitest"
 import { hook, setupRunAtIntentSync } from "./helpers/guard-bash-fixtures.js"
 import {
   cli,
-  recordEvaluation,
   SLUG,
   setupRun,
   setupRunAtImplement,
@@ -165,14 +164,7 @@ test("git -C <dir> push origin main はバイパスされず deny", () => {
 
 test("awaiting_human 中(phase=intent)の gh pr create は deny(ゲートスキップ防止)", () => {
   const root = setupRun()
-  cli(root, [
-    "mark-ask",
-    "intent",
-    "--slug",
-    SLUG,
-    "--evaluation-id",
-    recordEvaluation(root, SLUG, "intent", "ASK")
-  ])
+  cli(root, ["mark-ask", "intent", "--slug", SLUG])
   const r = hook(root, "gh pr create")
   expect(r?.permissionDecision).toBe("deny")
 })

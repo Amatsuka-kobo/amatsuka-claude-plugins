@@ -3,9 +3,9 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { expect, test } from "vitest"
-import { raguelConfigPath, runCli } from "./helpers/run-cli.js"
+import { runCli } from "./helpers/run-cli.js"
 
-// メインの作業ツリー(git のリポジトリと Raguel の設定)を作り、run を 1 本 init する
+// メインの作業ツリー(git のリポジトリ)を作り、run を 1 本 init する
 function mainWithRun(slug = "demo"): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codiel-state-cli-"))
   for (const args of [
@@ -19,13 +19,6 @@ function mainWithRun(slug = "demo"): string {
     )
     if (r.status !== 0) throw new Error(r.stderr)
   }
-  fs.mkdirSync(path.join(root, ".raguel"))
-  fs.writeFileSync(
-    raguelConfigPath(root),
-    JSON.stringify({
-      storage: { casesDir: path.join(root, ".raguel"), projectId: "demo" }
-    })
-  )
   const r = runCli(root, [
     "init",
     "--slug",
@@ -50,7 +43,7 @@ test("worktree の中の cwd でも、メインのルートの run を読む", (
   const wt = path.join(root, ".codiel/worktrees/demo/step-1/src")
   fs.mkdirSync(wt, { recursive: true })
   const fromMain = runCli(root, ["get", "--slug", "demo"])
-  const fromWt = runCli(wt, ["get", "--slug", "demo"], root)
+  const fromWt = runCli(wt, ["get", "--slug", "demo"])
   expect(fromWt.code).toBe(0)
   expect(fromWt.out.state).toEqual(fromMain.out.state)
   expect(fs.realpathSync(fromWt.out.statePath)).toBe(
@@ -62,7 +55,7 @@ test("メインのサブディレクトリの cwd でも、同じ run を読む"
   const root = mainWithRun()
   const sub = path.join(root, "src")
   fs.mkdirSync(sub)
-  const r = runCli(sub, ["get", "--slug", "demo"], root)
+  const r = runCli(sub, ["get", "--slug", "demo"])
   expect(r.code).toBe(0)
   expect(r.out.state).toEqual(runCli(root, ["get", "--slug", "demo"]).out.state)
 })
@@ -77,11 +70,15 @@ test("worktree の中の cwd の wait-add は、メインの run に書く", () 
   const root = mainWithRun()
   const wt = path.join(root, ".codiel/worktrees/demo/step-1/src")
   fs.mkdirSync(wt, { recursive: true })
-  const r = runCli(
-    wt,
-    ["wait-add", "--slug", "demo", "--id", "implement-1-1", "--purpose", "p"],
-    root
-  )
+  const r = runCli(wt, [
+    "wait-add",
+    "--slug",
+    "demo",
+    "--id",
+    "implement-1-1",
+    "--purpose",
+    "p"
+  ])
   expect(r.code).toBe(0)
   expect(fs.existsSync(path.join(wt, ".codiel"))).toBe(false)
   const main = runCli(root, ["get", "--slug", "demo"])

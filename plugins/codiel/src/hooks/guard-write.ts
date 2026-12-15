@@ -8,7 +8,6 @@ import {
   readSubState,
   type StepState
 } from "../codiel-state.js"
-import { resolveRaguelStore } from "../raguel-records.js"
 import {
   emit,
   findDocRoot,
@@ -21,7 +20,6 @@ import {
   resolvePhysicalPath,
   subForPath
 } from "./lib.js"
-import { unfinishedRuns } from "./runs.js"
 
 const DOC_PHASES = new Set<string | null>([
   "intent",
@@ -234,17 +232,6 @@ function intentParent(abs: string, content: unknown): string | null {
   return null
 }
 
-// Raguel の設定と記録(Raguel 設計書 §6.13.4、所見 G8・R12)。守るのは次の 3 つである。
-// - `.codiel/config.json`。raguel キーだけでなくファイル全体を守る。
-//   codiel の worktree の写しも同じ形なので、パスの末尾で判定する。
-// - RAGUEL_CONFIG が指すファイル。
-// - casesDir の配下。
-// 当たればそのパスの表示を返し、当たらなければ null を返す。
-// casesDir は raguel-records の置き場の解決で求める。設定が読めないときは casesDir の判定だけを外す。
-// そのとき Raguel も評価できず、pass-gate が失敗として扱う。
-// シンボリックリンクの別名は、論理パスと実体パスの両方で比べて塞ぐ。
-const CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i
-
 // p が dir そのものか、その配下か
 function isUnder(p: string, dir: string): boolean {
   const rel = path.relative(dir, p)
@@ -254,34 +241,10 @@ function isUnder(p: string, dir: string): boolean {
   )
 }
 
-// withConfig が偽なら、設定(.codiel/config.json と RAGUEL_CONFIG のファイル)は見ず、casesDir だけを見る
-function raguelTarget(
-  abs: string,
-  mainRoot: string,
-  withConfig: boolean
-): string | null {
-  const absReal = realpathOrAncestor(abs)
-  if (
-    withConfig &&
-    (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(absReal))
-  )
-    return ".codiel/config.json"
-  const env = process.env.RAGUEL_CONFIG
-  if (env && withConfig) {
-    const file = path.resolve(env)
-    if (abs === file || absReal === realpathOrAncestor(file))
-      return `RAGUEL_CONFIG が指す ${file}`
-  }
-  let casesDir: string
-  try {
-    casesDir = resolveRaguelStore(mainRoot).casesDir
-  } catch {
-    return null
-  }
-  if (isUnder(abs, casesDir) || isUnder(absReal, realpathOrAncestor(casesDir)))
-    return `casesDir ${casesDir} の配下`
-  return null
-}
+// `.codiel/config.json`。testsDir と runsDir を持つので、run の間に書き換えると、テストの保護と
+// run の文書の確認が外れる。codiel の worktree の写しも同じ形なので、パスの末尾で判定する。
+// シンボリックリンクの別名は、論理パスと実体パスの両方で比べて塞ぐ。
+const CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i
 
 try {
   const input = await readStdin()
@@ -351,20 +314,17 @@ try {
   // run は常にメインの作業ツリーで探す(設計書 §6.8 の (a))。cwd が worktree の中でも
   // findMainRoot がメインのルートを返す(mainRoot は state.json の判定の前に求めてある)。
   const run = findActiveRun(mainRoot)
-  // Raguel の設定と記録(Raguel 設計書 §6.13.4)。awaiting_human の run でも効かせるため、
-  // status で通す分岐より前に置く。state.intent・config の読み込み・退避先の判定より前なので、
-  // それらの扱いに左右されない。止めた run と PR の結末を待つ run の間も守る。止めた後に書き換えると、
-  // reopen と adjust-end が数える裁定の無い ASK と STOP を偽れるため(#435)
-  // 設定は run が active・awaiting_human の間だけ守る。止めた run は片付けずに残ることが多く、
-  // その間ずっと /codiel:init のやり直しや設定の変更を拒むと影響が大きいため(README の既知の限界)
-  if (run || unfinishedRuns(mainRoot).length > 0) {
-    const target = raguelTarget(abs, mainRoot, run !== null)
-    if (target)
-      emit(
-        "deny",
-        `Raguel の設定と記録(${target})は書き換えられません。記録は終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間、設定は run が active・awaiting_human の間守ります。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください`
-      )
-  }
+  // run が active・awaiting_human の間は config.json を書き換えさせない。awaiting_human でも効かせるため、
+  // status で通す分岐と、`.codiel/` 配下を通す規則より先に置く
+  if (
+    run &&
+    (CODIEL_CONFIG_RE.test(abs) ||
+      CODIEL_CONFIG_RE.test(realpathOrAncestor(abs)))
+  )
+    emit(
+      "deny",
+      ".codiel/config.json は書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためです。変更するときは、利用者が自分で変更してください"
+    )
   if (!run) pass()
   // 書き込み先がサブ intent の worktree の中なら、そのサブの state で判定する。
   // サブは、親 run の workflow フェーズの間に、design から fix-loop までを自分の state で進める。

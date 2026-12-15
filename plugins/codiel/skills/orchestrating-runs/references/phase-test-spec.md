@@ -7,24 +7,22 @@
 `state.scale` が `light` のときは、`design.md` の代わりに intent の `## 受け入れ基準`・`## 実装方針` と関係する持続層を入力とし、`start-phase test-spec` の直後にオーケストレーターがファイルを書かず仕様のディレクトリを同定する。
 
 - intent・持続層(`docs/intents/domains/<領域>.md`)・コード・`<testsDir>` の現状を読み、対象一覧を作る。この場面では `writing-test-specs` のうち ID と作る仕様の規則のセクション(`## 仕様のディレクトリの ID と置き場`・`## 画面名の決め方と作る仕様の規則`)だけを読む。
-- 新しい画面があるときだけ `mark-ask test-spec --slug <slug> --kind confirm` の後に画面ごとの名前の候補を AskUserQuestion で聞き(候補外の回答はケバブケース1セグメントに直して確認する)、決まったら `resume` する。
+- 新しい画面があるときだけ `mark-ask test-spec --slug <slug>` の後に画面ごとの名前の候補を AskUserQuestion で聞き(候補外の回答はケバブケース1セグメントに直して確認する)、決まったら `resume` する。
 - 確定した一覧を dev-plan の執筆と test-spec の単位の契約に共通で渡す。
 
 ## 並列の進め方
 
 1. 仕様のディレクトリを同定する(標準では `design.md` の `## 影響を受ける機能単位` を使う)。
 2. `spec.md`・`cases.md` の単位を始める(委譲時は `wait-add` する)。
-3. `start-phase dev-plan` の後に `dev-plan.md` を自分で書き、`evaluate_plan` でゲートする(test-spec を委譲したときは完了待ちの間に進める)。
+3. `start-phase dev-plan` の後に `dev-plan.md` を自分で書き、`pass-gate dev-plan` を呼ぶ(test-spec を委譲したときは完了待ちの間に進める)。
 4. test-spec の単位が終わったら(委譲時は待ちが消えたら)、下の「test-spec のレビュー」を1回だけ行う。
-5. レビューの後、test-spec を `evaluate_plan` でゲートする。
+5. レビューの後、`pass-gate test-spec` を呼ぶ。
 
-- 2つのゲートは独立であり、dev-plan が `ASK`・`STOP` でも test-spec の単位は止めずにゲートまで進める。
-- test-spec の委譲の待ちが残っている間は、`awaiting_human` で `guard-write` のフェーズ制御が外れるため、dev-plan が `ASK`・`STOP` でも `mark-ask` を呼ばない。
-- 両方のゲート結果が揃ってからまとめて人に示す。数えるのは人に回った `ASK`・`STOP` だけで、Jev が承認して通した `ASK` は数えない。両方が人に回ったときは両方に `mark-ask` し、両方の裁定を `record_outcome` で記録してから `resume` を1回呼ぶ(`raguel-gating` の `references/parallel-gates.md`)。両方 `passed` になってから test-code へ進む。
+2つのゲートは独立である。両方 `passed` になってから test-code へ進む。
 
 ## test-spec のレビュー
 
-全仕様のディレクトリの `spec.md`・`cases.md` が揃った後、ゲートの前に1回だけ行う。dev-plan の `ASK`・`STOP` や裁定は、この手順に関わらない。
+全仕様のディレクトリの `spec.md`・`cases.md` が揃った後、ゲートの前に1回だけ行う。
 
 1. 読み取りだけの単位を1つ作る。契約の読むスキルは `writing-test-specs`、観点ファイルは「なし」とし、入力ファイルに仕様のディレクトリごとの `spec.md`・`cases.md` と、`design.md`(軽量では intent)を渡す。作業内容には、レビューする仕様のディレクトリの一覧と、次の観点を書く。
    - 各ケースが、受け入れ基準か設計の振る舞いに結び付き、本当に必要か。
@@ -37,8 +35,7 @@
 
 ## 再開
 
-1. 裁定待ちの `ASK`・`STOP` があれば先に人の裁定を受ける(`STOP` 後に再評価しない)。
-2. dev-plan が `passed` でも裁定待ちでもなければ、`dev-plan.md` を書いてゲートする。
-3. test-spec を委譲していたときの出し直しは `references/resume.md` に従い、受取済みの返答があれば手順4に従ってレビューへ進み、無ければ出し直した委譲を待つ(待つ間に手順2を進めてよい)。
-4. `steps/test-spec-review/review.md` があれば、レビューを回し直さず、次のとおり続ける。採否の無い指摘が残っていれば、先に採否を付ける。採った指摘が0件か `steps/test-spec-review/report.md` があれば、ゲートへ進む。無ければ、`spec.md`・`cases.md` の現状で直し終えた指摘を確かめてから、残りを直す。
-5. 一覧が手元に無いときは、dev-plan が `passed` なら `dev-plan.md` の通すテストから取り直し、そうでなければ同定し直す。両方 `passed` なら test-code へ進む。
+1. dev-plan が `passed` でなければ、`dev-plan.md` を書いて `pass-gate dev-plan` を呼ぶ。
+2. test-spec を委譲していたときの出し直しは `references/resume.md` に従い、受取済みの返答があれば手順3に従ってレビューへ進み、無ければ出し直した委譲を待つ(待つ間に手順1を進めてよい)。
+3. `steps/test-spec-review/review.md` があれば、レビューを回し直さず、次のとおり続ける。採否の無い指摘が残っていれば、先に採否を付ける。採った指摘が0件か `steps/test-spec-review/report.md` があれば、ゲートへ進む。無ければ、`spec.md`・`cases.md` の現状で直し終えた指摘を確かめてから、残りを直す。
+4. 一覧が手元に無いときは、dev-plan が `passed` なら `dev-plan.md` の通すテストから取り直し、そうでなければ同定し直す。両方 `passed` なら test-code へ進む。

@@ -87,7 +87,6 @@ export function setupWorkflowRun(): { main: string; wt: string } {
     depends: [],
     worktree: SUB_WT_REL,
     branch: SUB_BRANCH,
-    raguelRunId: `${SLUG}.s1`,
     merged: false,
     round: 1,
     failures: 0
@@ -100,7 +99,6 @@ export function setupWorkflowRun(): { main: string; wt: string } {
     s.phases.workflow = {
       status: "in_progress",
       attempts: 0,
-      evaluationId: null,
       verdict: null,
       note: null
     }
@@ -113,7 +111,6 @@ export function setupWorkflowRun(): { main: string; wt: string } {
     ...structuredClone(parent),
     mode: "sub",
     branch: SUB_BRANCH,
-    raguelRunId: entry.raguelRunId,
     intent: SUB_INTENT,
     phase: null,
     domain: null
@@ -124,14 +121,12 @@ export function setupWorkflowRun(): { main: string; wt: string } {
       ? {
           status: "passed",
           attempts: 0,
-          evaluationId: null,
           verdict: "SKIPPED",
           note: "mode: sub"
         }
       : {
           status: "pending",
           attempts: 0,
-          evaluationId: null,
           verdict: null,
           note: null
         }

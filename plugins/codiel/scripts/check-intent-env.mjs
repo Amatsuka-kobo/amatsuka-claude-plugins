@@ -44,9 +44,20 @@ function readTextInside(configPath, docRoot2) {
     throw error;
   }
   try {
-    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd, "utf8") : null;
+    const opened = fs.fstatSync(fd, { bigint: true });
+    if (!opened.isFile() || !isOpenedAt(real, fd, opened)) return null;
+    return fs.readFileSync(fd, "utf8");
   } finally {
     fs.closeSync(fd);
+  }
+}
+function isOpenedAt(real, fd, opened) {
+  try {
+    const now = fs.statSync(real, { bigint: true });
+    return now.dev === opened.dev && now.ino === opened.ino && fs.realpathSync(real) === real && // 上の2つは別々の時点のパスを見る。間で親のディレクトリを戻されると両方を通る。
+    (process.platform !== "linux" || fs.readlinkSync(`/proc/self/fd/${fd}`) === real);
+  } catch {
+    return false;
   }
 }
 var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;

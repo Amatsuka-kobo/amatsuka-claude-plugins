@@ -1,5 +1,5 @@
 // guard-bash の抜け道を塞いだことを確かめる(#435)。
-// 対象は RAGUEL_CONFIG、gh api と curl、push の書き方、止めた run の記録、プロジェクトの外の cwd、読めない state である
+// 対象は gh api と curl、push の書き方、プロジェクトの外の cwd、読めない state である
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -10,7 +10,6 @@ import {
   cli,
   git,
   newProject,
-  raguelConfigPath,
   SLUG,
   setupRun,
   setupRunAtPr,
@@ -31,89 +30,6 @@ function decision(
 ): string | undefined {
   return hook(root, command, { ...ghEnv(), ...env })?.permissionDecision
 }
-
-function stopped(): string {
-  const root = setupRun()
-  cli(root, ["stop", "--slug", SLUG, "--reason", "user"])
-  return root
-}
-
-// --- RAGUEL_CONFIG の差し替え ---
-
-const CLI = "node scripts/codiel-state.mjs adjust-end --slug demo --to continue"
-const RAGUEL_CONFIG_SWAPS = [
-  `RAGUEL_CONFIG=/tmp/empty.json ${CLI}`,
-  `export RAGUEL_CONFIG=/tmp/empty.json; ${CLI}`,
-  `env RAGUEL_CONFIG=/tmp/empty.json ${CLI}`,
-  `declare -x RAGUEL_CONFIG=/tmp/empty.json; ${CLI}`,
-  `export "RAGUEL_CONFIG=/tmp/empty.json"; ${CLI}`,
-  `RAGUEL_CONFIG+=x ${CLI}`,
-  `unset RAGUEL_CONFIG; ${CLI}`,
-  `env -u RAGUEL_CONFIG ${CLI}`,
-  `env --unset=RAGUEL_CONFIG ${CLI}`,
-  `env -i PATH=/usr/bin ${CLI}`,
-  `bash -c "RAGUEL_CONFIG=/tmp/empty.json ${CLI}"`,
-  `env -C /tmp RAGUEL_CONFIG=/tmp/empty.json ${CLI}`,
-  `time RAGUEL_CONFIG=/tmp/empty.json ${CLI}`,
-  `{ RAGUEL_CONFIG=/tmp/empty.json ${CLI}; }`,
-  `if :; then RAGUEL_CONFIG=/tmp/empty.json ${CLI}; fi`,
-  `timeout 5 env RAGUEL_CONFIG=/tmp/empty.json ${CLI}`
-]
-
-test("run が active の間は、RAGUEL_CONFIG を差し替えるコマンドを拒む", () => {
-  const root = setupRun()
-  for (const command of RAGUEL_CONFIG_SWAPS) {
-    const r = hook(root, command)
-    expect(r?.permissionDecision, command).toBe("deny")
-    expect(r?.permissionDecisionReason).toContain("RAGUEL_CONFIG")
-  }
-})
-
-// 止めた後は .codiel/config.json の書き換えで同じ差し替えができるので、環境変数も設定と同じ期間だけ拒む
-test("止めた run だけがあるときは、RAGUEL_CONFIG の差し替えを拒まない", () => {
-  const root = stopped()
-  for (const command of RAGUEL_CONFIG_SWAPS)
-    expect(decision(root, command), command).toBe(undefined)
-})
-
-test("RAGUEL_CONFIG を読むだけのコマンドと、run が無いときの差し替えは通す", () => {
-  const root = setupRun()
-  for (const command of [
-    "echo $RAGUEL_CONFIG",
-    'cat "$RAGUEL_CONFIG"',
-    "grep -rn RAGUEL_CONFIG README.md",
-    "env | grep RAGUEL",
-    'grep -rn "env -i" src',
-    'grep -rn "RAGUEL_CONFIG=" src',
-    "rg 'RAGUEL_CONFIG=/tmp/x' -n .",
-    'echo "RAGUEL_CONFIG=/tmp/x"',
-    'git commit --allow-empty -m "RAGUEL_CONFIG=/tmp/x の例を書く"',
-    'git commit --allow-empty -m "docs: env -i を使わない"',
-    "grep env -i README.md"
-  ])
-    expect(decision(root, command), command).toBe(undefined)
-  expect(decision(newProject(), RAGUEL_CONFIG_SWAPS[0])).toBe(undefined)
-})
-
-// --- 止めた run の Raguel の記録 ---
-
-// 設定は、止めた run が残るだけでは守らない(README の既知の限界)
-test("止めた run がある間も Raguel の記録はシェルで書き換えられず、.codiel/config.json は書き換えられる", () => {
-  const root = stopped()
-  const env = { RAGUEL_CONFIG: raguelConfigPath(root) }
-  const r = hook(root, "echo x >> .raguel/cases/demo/outcomes.jsonl", env)
-  expect(r?.permissionDecision).toBe("deny")
-  expect(r?.permissionDecisionReason).toContain("Raguel の設定と記録")
-  expect(hook(root, "echo '{}' > .codiel/config.json", env)).toBe(null)
-  // cd の後の相対パスも、cd の行き先を基準に解く
-  const cdWrite = hook(
-    root,
-    "cd .raguel && echo x >> cases/demo/outcomes.jsonl",
-    env
-  )
-  expect(cdWrite?.permissionDecision).toBe("deny")
-  expect(cdWrite?.permissionDecisionReason).toContain("片付ける")
-})
 
 // --- gh api・curl など、git push と gh pr create 以外の書き方の push と PR の作成 ---
 
@@ -534,7 +450,6 @@ test("env -S の値をコマンドとして読み、xargs の後ろの git-push 
   for (const command of [
     'env -S "git push origin codiel/demo"',
     'env --split-string="git push origin codiel/demo"',
-    'env -S "RAGUEL_CONFIG=/tmp/empty.json node a.mjs"',
     "echo origin | xargs git-push",
     `echo x | xargs python3 -c "import os; os.system('git push origin x')"`
   ])

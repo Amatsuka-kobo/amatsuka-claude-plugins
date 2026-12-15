@@ -92,6 +92,7 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 入力 JSON を持たない。`--from` に移す文書の docRoot からの相対パスを渡す。
 
 - 移せるのは `get config` の `migrationCandidates` に載った文書だけである。それ以外は `not_a_candidate` で拒否される。
+- 候補でも、移す元の拡張子が `.md` でないときは `not_markdown` で拒否される。
 - 正本の `ARCHITECTURE.md` が既にあるときは `architecture_exists` で拒否される。中身を突き合わせて 1 つにまとめてから、移す元を消す。
 - 移す元の中身を正本へ写してから、元を消す。元が symlink のときはリンク先の中身を写す。リンク先が docRoot の中の通常のファイルでないときは `source_outside_root` で拒否される。
 - 移した文書を `paths.architecture` に挙げていたときは、そこから外す。外した後に空になった `paths.architecture` と `paths` は消す。字下げは元の設定ファイルに合わせる。未知の `version` の設定は書き換えない。

@@ -2,10 +2,12 @@
 // 「staging の保証と保存先」の検証。
 // ケース ID は metatron 設計書 §13-1 の staging.ts の表(T1〜T6)に対応する。
 
+import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterAll, expect, test } from "vitest"
+import { replaceFileAtomic } from "../atomic-write.js"
 import {
   type CommitStagingResult,
   commitStaging,
@@ -1020,3 +1022,142 @@ test("T8g: 実体が未作成の symlink → commit でリンク先にファイ�
     fs.readFileSync(path.join(root, "shared/ARCHITECTURE.md"), "utf8")
   ).toBe("新規\n")
 })
+
+// #527: 照合のハッシュは、外を指すリンクや通常のファイルでないものを読まない。
+function stageExisting(root: string) {
+  writeDoc(root, "docs/ARCHITECTURE.md", "旧\n")
+  const staged = createStaging({
+    projectRoot: root,
+    kind: "architecture",
+    targetPath: docPath(root),
+    nextContent: "新\n"
+  })
+  if (!staged.ok) throw new Error("stage に失敗")
+  return staged
+}
+
+function stageMissing(root: string) {
+  fs.mkdirSync(path.dirname(docPath(root)), { recursive: true })
+  const staged = createStaging({
+    projectRoot: root,
+    kind: "architecture",
+    targetPath: docPath(root),
+    nextContent: "新\n"
+  })
+  if (!staged.ok || staged.baseHash !== null) throw new Error("stage に失敗")
+  return staged
+}
+
+test.each([
+  ["既存の文書", stageExisting],
+  ["未作成の文書", stageMissing]
+])("H1: %s を stage 後に外のファイルへのリンクへ差し替えると、外のハッシュを出さず file_changed で止まる", (_, stage) => {
+  const root = mkProject()
+  const outside = mkProject()
+  const secret = writeDoc(outside, "secret.md", "SECRET-527\n")
+  const staged = stage(root)
+  fs.rmSync(docPath(root), { force: true })
+  fs.symlinkSync(secret, docPath(root))
+
+  const result = commitStaging({
+    projectRoot: root,
+    stagingId: staged.stagingId
+  })
+  expect(result).toMatchObject({ ok: false, error: "file_changed" })
+  expect(JSON.stringify(result)).not.toContain(hashContent("SECRET-527\n"))
+  expect(fs.readFileSync(secret, "utf8")).toBe("SECRET-527\n")
+  expect(fs.lstatSync(docPath(root)).isSymbolicLink()).toBe(true)
+})
+
+// mkfifo は Windows に無い。
+test.skipIf(process.platform === "win32").each([
+  ["既存の文書", stageExisting],
+  ["未作成の文書", stageMissing]
+])(
+  "H2: %s を stage 後に FIFO へ差し替えても、読み込みで止まらず file_changed で止まる",
+  (_, stage) => {
+    const root = mkProject()
+    const staged = stage(root)
+    fs.rmSync(docPath(root), { force: true })
+    execFileSync("mkfifo", [docPath(root)])
+
+    const result = commitStaging({
+      projectRoot: root,
+      stagingId: staged.stagingId
+    })
+    expect(result).toMatchObject({ ok: false, error: "file_changed" })
+    expect(fs.lstatSync(docPath(root)).isFIFO()).toBe(true)
+  }
+)
+
+test("H3: 書き込み対象が外を指すリンクなら、baseHash を省いた stage は invalid で止まる", () => {
+  const root = mkProject()
+  const outside = mkProject()
+  const secret = writeDoc(outside, "secret.md", "SECRET-527\n")
+  fs.mkdirSync(path.dirname(docPath(root)), { recursive: true })
+  fs.symlinkSync(secret, docPath(root))
+
+  const staged = createStaging({
+    projectRoot: root,
+    kind: "architecture",
+    targetPath: docPath(root),
+    nextContent: "新\n"
+  })
+  expect(staged).toMatchObject({ ok: false, error: "invalid" })
+  expect(JSON.stringify(staged)).not.toContain(hashContent("SECRET-527\n"))
+})
+
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "H4: 権限で読めない文書は未作成と同じに扱わず、上書きせずに file_changed で止まる",
+  () => {
+    const root = mkProject()
+    const staged = stageMissing(root)
+    writeDoc(root, "docs/ARCHITECTURE.md", "KEEP-ME\n")
+    fs.chmodSync(docPath(root), 0o000)
+    try {
+      const result = commitStaging({
+        projectRoot: root,
+        stagingId: staged.stagingId
+      })
+      expect(result).toMatchObject({ ok: false, error: "file_changed" })
+    } finally {
+      fs.chmodSync(docPath(root), 0o644)
+    }
+    expect(fs.readFileSync(docPath(root), "utf8")).toBe("KEEP-ME\n")
+  }
+)
+
+test("H5: 未作成で stage した後に親がファイルになると、staging を消費せず file_changed で止まる", () => {
+  const root = mkProject()
+  const staged = stageMissing(root)
+  fs.rmSync(path.dirname(docPath(root)), { recursive: true })
+  fs.writeFileSync(path.dirname(docPath(root)), "file\n")
+
+  for (let i = 0; i < 2; i++) {
+    const result = commitStaging({
+      projectRoot: root,
+      stagingId: staged.stagingId
+    })
+    expect(result).toMatchObject({ ok: false, error: "file_changed" })
+  }
+})
+
+test.skipIf(process.platform === "win32")(
+  "H6: replaceFileAtomic はリンクに差し替えられた書き込み先の、その先のモードを写さず、その先も書き換えない",
+  () => {
+    const root = mkProject()
+    const outside = mkProject()
+    const secret = writeDoc(outside, "secret.md", "SECRET-527\n")
+    fs.chmodSync(secret, 0o4666)
+    const dest = path.join(root, "ARCHITECTURE.md")
+    fs.symlinkSync(secret, dest)
+
+    replaceFileAtomic(dest, "新\n")
+
+    const stat = fs.lstatSync(dest)
+    expect(stat.isFile()).toBe(true)
+    expect(stat.mode & 0o7777).not.toBe(0o4666)
+    expect(fs.readFileSync(dest, "utf8")).toBe("新\n")
+    expect(fs.readFileSync(secret, "utf8")).toBe("SECRET-527\n")
+  }
+)

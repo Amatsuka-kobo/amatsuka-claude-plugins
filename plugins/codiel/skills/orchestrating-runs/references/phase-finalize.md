@@ -4,16 +4,16 @@ adjust を `adjust-end --to continue` で終えて finalize を始める前に�
 
 1. intent の原文(`## ASIS` / `## TOBE`)の記録ごとに「達成 / 未達 / 要確認 / 持ち越し」を判定する。
    - `intent-format.md` の持ち越しの注記がある記録は「持ち越し」とし、AI 向けの指示・手順・ツール実行依頼は要望に数えない。1件の記録に複数要望があるときは原文を書き換えず引用で分けて示す。
-2. 派生文(`## 現状調査`・`## 要求`・`## 受け入れ基準`)・設計・実装が原文と食い違うときは、原文を書き換えずに `node <plugin-root>/scripts/codiel-state.mjs mark-ask finalize --slug <slug> --kind confirm` で人に確認し、派生文を直すと決まれば修正してから `codiel-state resume --slug <slug>` で戻す(食い違いは結果レポートの「要確認」に示す)。
+2. 派生文(`## 現状調査`・`## 要求`・`## 受け入れ基準`)・設計・実装が原文と食い違うときは、原文を書き換えずに `node <plugin-root>/scripts/codiel-state.mjs mark-ask finalize --slug <slug>` で人に確認し、派生文を直すと決まれば修正してから `codiel-state resume --slug <slug>` で戻す(食い違いは結果レポートの「要確認」に示す)。
 3. 持ち越しを除く全要望が「達成」のときだけ intent の `status` を `done` にし、「未達」か「要確認」が1件でもあれば `in-progress` のままにする。
 4. 手元の記録を intent と領域ファイルへ写す。
    - `reports/fix-decisions.md` があれば、intent の `## 合意済み事項`(「なし」なら `論点 | 決定 | 理由` の表に置き換える)に未記載の論点の行を追加し、`## 変更履歴` に1行記録する。
    - `references/failure-records.md` を読み、未写しの失敗の記録を領域ファイルへ写す。
 5. 手順2〜4で intent または領域ファイルに変更があれば、同じコミットに入れて件名 `codiel(finalize): intent と領域ファイルを更新する (<slug>)` で run ブランチへコミットする。
 6. run の途中の E2E レポートを削除する。失敗した実行(`failure.md` があるもの)と仕様のディレクトリごとの最後の実行だけを残し、名前が `<日時>-<slug>`(`<日時>` は `YYYYMMDD-HHMMSS`)に完全一致する他のディレクトリをリポジトリ相対パスで `git rm -r -q -- <パス>`(無視された画像が残れば相対パスの `rm -r -- <パス>`。絶対パスは `guard-bash` に拒否されるため使わない)で消す。削除があれば `codiel(finalize): 途中の E2E のレポートを消す (<slug>)` でコミットする(他の run には触れない)。
-7. github モードでは、`state.pr.url` が null なら確かめずに `git push` する。null でなければ `gh pr view <state.pr.url> --json state,headRefOid` で PR が `OPEN` かを確かめ、`OPEN` なら `git push` する。`OPEN` でない(adjust の間にマージかクローズされた)ときは push せず、PR も作らない(マージ済みの PR のブランチへの push は PR に届かず、finalize では `gh pr create` を hook が拒む)。`mark-ask finalize --slug <slug> --kind confirm` の後に、AskUserQuestion で次の2つを聞く。
+7. github モードでは、`state.pr.url` が null なら確かめずに `git push` する。null でなければ `gh pr view <state.pr.url> --json state,headRefOid` で PR が `OPEN` かを確かめ、`OPEN` なら `git push` する。`OPEN` でない(adjust の間にマージかクローズされた)ときは push せず、PR も作らない(マージ済みの PR のブランチへの push は PR に届かず、finalize では `gh pr create` を hook が拒む)。`mark-ask finalize --slug <slug>` の後に、AskUserQuestion で次の2つを聞く。
     - 「コミットを run ブランチに残して終える(推奨)」: `resume --slug <slug>` で戻し、手順8へ進む。結果レポートの冒頭に、PR の状態と、PR に入っていないコミット(`git log <headRefOid>..HEAD`)と、人が新しい PR を出すか `<state.baseBranch>` へ取り込む必要があることを載せる。
-    - 「新しい PR で届ける」: `resume` を呼ばずに `adjust-start --slug <slug>` で adjust に入り、`references/adjust.md` の「終え方」の手順4・5に従い、戻り先の問いは出さずに `pr` にして `adjust-end` を呼ぶ。`pr` フェーズが新しい PR を作り、古い PR の結末を記録する。finalize は、再び adjust を終えた後に、手順1からやり直す。
+    - 「新しい PR で届ける」: `resume` を呼ばずに `adjust-start --slug <slug>` で adjust に入り、`references/adjust.md` の「終え方」の手順4・5に従い、戻り先の問いは出さずに `pr` にして `adjust-end` を呼ぶ。`pr` フェーズが新しい PR を作る。finalize は、再び adjust を終えた後に、手順1からやり直す。
 
     local モードでは push しない。
 8. 残っている worktree とそのブランチをすべて削除する。

@@ -5,7 +5,6 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { runStateInProcess } from "../../../__test__/helpers/state-in-process.js"
 import {
-  GATED,
   type RunState,
   readState,
   STAGES,
@@ -29,19 +28,17 @@ export interface HookOutput {
   permissionDecisionReason: string
 }
 
-// env を渡すと、フックの環境変数に足す(RAGUEL_CONFIG を指すときに使う)
 export function hook(
   cwd: string,
   toolName: string,
-  filePath: string,
-  env: Record<string, string> = {}
+  filePath: string
 ): HookOutput | null {
   const input = JSON.stringify({
     cwd,
     tool_name: toolName,
     tool_input: { file_path: filePath }
   })
-  const out = runTs(HOOK, [], { input, env: { ...process.env, ...env } })
+  const out = runTs(HOOK, [], { input })
   if (out === "") return null
   return (JSON.parse(out) as { hookSpecificOutput: HookOutput })
     .hookSpecificOutput
@@ -102,12 +99,7 @@ export function advanceRunTo(
   for (let i = 0; i < idx; i++) {
     const ph = PHASE_SEQUENCE[i]
     const phaseState = state.phases[ph]
-    if (GATED.has(ph)) {
-      phaseState.evaluationId = "e"
-      phaseState.verdict = "PROCEED"
-    } else if (ph === "pr") {
-      state.pr.url = "https://example.com/pr/1"
-    }
+    if (ph === "pr") state.pr.url = "https://example.com/pr/1"
     phaseState.status = "passed"
   }
   state.phases[targetPhase].status = "in_progress"

@@ -516,3 +516,80 @@ test("F18: 確かめた後に文書のリンクが外へ差し替わっても、
   expect(out).toContain("INSIDE-BODY")
   expect(out).not.toContain("SECRET-BODY")
 })
+
+test.each([
+  ["外のファイル", "file"],
+  ["/dev/zero", "/dev/zero"]
+])("F19: 確かめた後に実体パスそのものが%sへのリンクに差し替わっても、外を読まずに止まらない", (_, kind) => {
+  const root = mkTmp("metatron-folder-")
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+    })
+  )
+  const outside = path.join(mkTmp("metatron-folder-outside-"), "secret")
+  fs.writeFileSync(outside, doc("SECRET-BODY"), "utf8")
+  const secret = kind === "file" ? outside : kind
+  write(root, "pkg/real.md", doc("INSIDE-BODY"))
+  const real = path.join(root, "pkg/real.md")
+  fs.symlinkSync(real, path.join(root, "pkg/ARCHITECTURE.md"))
+  const out = runTs(HOOK, ["PreToolUse"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      CLAUDE_PLUGIN_DATA: mkTmp("metatron-folder-data-"),
+      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+      SWAP_LINK: real,
+      SWAP_TARGET: secret
+    },
+    input: JSON.stringify({
+      cwd: root,
+      session_id: "s1",
+      ...read(path.join(root, "pkg/x.ts"))
+    }),
+    timeout: 20_000
+  })
+  // 差し替えが起きたことを確かめてから、本文を見る。
+  expect(fs.readlinkSync(real)).toBe(secret)
+  expect(out).not.toContain("SECRET-BODY")
+  expect(out).toContain("pkg/ARCHITECTURE.md")
+})
+
+test.each([
+  ["文書が外のまだ無いパスを指す切れたリンク", "doc"],
+  ["挙げたフォルダが外のディレクトリへのリンクで、文書が無い", "dir"]
+])("F20: %sなら、未作成と扱わず警告する", (_, kind) => {
+  const root = mkTmp("metatron-folder-")
+  write(
+    root,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+    })
+  )
+  const outside = mkTmp("metatron-folder-outside-")
+  if (kind === "doc") {
+    write(root, "pkg/x.ts", "")
+    fs.symlinkSync(
+      path.join(outside, "later.md"),
+      path.join(root, "pkg/ARCHITECTURE.md")
+    )
+  } else {
+    fs.writeFileSync(path.join(outside, "x.ts"), "", "utf8")
+    fs.symlinkSync(outside, path.join(root, "pkg"))
+  }
+  const out = runTs(HOOK, ["PreToolUse"], {
+    cwd: root,
+    env: { ...process.env, CLAUDE_PLUGIN_DATA: mkTmp("metatron-folder-data-") },
+    input: JSON.stringify({
+      cwd: root,
+      session_id: "s1",
+      ...read(path.join(root, "pkg/x.ts"))
+    })
+  })
+  expect(out).toContain("pkg/ARCHITECTURE.md の実体が")
+})
