@@ -7,4 +7,4 @@ E2E を実行する単位を始める前に読む。置き場・名前・md の�
 - 対象があるときだけ次の2時点でレポート(`results.json` と md。画像は `.gitignore` で除外される)をコミットする。
   - `pass-gate` の前: そのフェーズで作った実行ディレクトリと直し方を更新した既存 `failure.md` を `git add -- <パス>` し、`codiel(<phase>): E2E のレポート (<slug>)` でコミットする。
   - `codiel-state stop` の直前: 未コミットの実行ディレクトリと `failure.md`(直し方を「なし」にしたものを含む)を同じ件名でコミットする。
-- PR・Issue・コメントに証拠を載せるときはレポートの画像とログを使い、画像は `state.imageUpload` の手段(`vcs-<state.vcs>.md` の「画像を載せる」が手段を持たないときと、手段が使えないときは実行ディレクトリのパス記載)で載せる。
+- PR・Issue・コメントに証拠を載せるときはレポートの画像とログを使い、画像は `state.imageUpload` の手段で、`<plugin-root>/references/github-writing-images.md` に従って載せる。手段を持たないときと、手段が使えないときは、実行ディレクトリのパスを書く。

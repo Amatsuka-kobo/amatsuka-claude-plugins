@@ -125,8 +125,8 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | `.md` で終わり、空白を含まないトークン1つ | intent パス |
 | それ以外 | 自由記述 |
 
-  - URL から Issue 番号を読む条件は、`<plugin-root>/references/services/ticket-github.md` の「課題の番号の書き方」に従う。`ticket` が `none` のときも同じ条件で、同じに扱う(本文は `ticket-none.md` の「課題を読む」に従う)。
-  - 上の条件を満たさない URL(`pull` の形、別のリポジトリ、別のホスト、`remoteHost`・`repoSlug` が null)は、理由を示し、何も書かずに終える。URL らしい入力を自由記述にしない。
+  - URL から Issue 番号を読む条件は、`<plugin-root>/references/services/ticket-<ticket>.md` の「課題の番号の書き方」に従う。
+  - 上の条件を満たさない URL(PR の URL、別のリポジトリ、別のホスト、環境判定で remote が分からないとき)は、理由を示し、何も書かずに終える。URL らしい入力を自由記述にしない。
   - intent パスのファイルの有無は、`capturing-intent` の `references/entry-branches.md` と `references/carry-over-intent.md` が確かめる。
   - 自由記述は、省略と同じ聞き取りを、その文を原文の最初の記録として始める。出所は「`/codiel:run` の引数」とし、`../../references/intent-format.md` の「本文のセクション」に従って `## ASIS`・`## TOBE` へ振り分ける。
 - Issue 番号・intent パス・自由記述・省略のどの入口も `capturing-intent` スキルへつなぎ、重複確認・聞き取り・現状調査・ドラフト承認・`codiel-state init` までを進める。

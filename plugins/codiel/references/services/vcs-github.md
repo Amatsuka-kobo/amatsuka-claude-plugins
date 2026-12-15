@@ -2,7 +2,7 @@
 
 `state.vcs` が `github` のときに読む。本文は、各見出しの名前で操作を呼ぶ。コマンドは `git` と `gh` である。
 
-親の run と Workflow モードのサブの担当で形が違う操作は、「親の run」と「サブの担当」に分けて書く。サブの担当の Bash は、すべて `cd "<wt>" && ` で始める。push と PR の操作は、それだけの Bash の呼び出しで実行し、`git add`・`git commit` などとつながない。
+親の run と Workflow モードのサブの担当で形が違う操作は、「親の run」と「サブの担当」に分けて書く。サブの担当の Bash は、すべて `cd "<wt>" && ` で始める。push と PR の操作は、それだけの Bash の呼び出しで実行し、`git add`・`git commit` などとつながない。`gh api` は、エンドポイントを `gh api` の直後に書き、オプションはその後ろに置く。
 
 ## 使えないとき
 
@@ -24,9 +24,13 @@
 
 メインの作業ツリーで `git fetch origin <親ブランチ>` と `git merge --ff-only origin/<親ブランチ>` を実行する。取り込む先は `origin/<親ブランチ>` である。
 
+## リポジトリを確かめる
+
+`gh repo view` を実行する。失敗したら、確かめられないとして理由を返す。
+
 ## ラベルを確かめる
 
-`gh label list --search codiel --json name` の出力に、名前が `codiel` と一致するラベル(大文字小文字不問の完全一致)があるかを確かめる。先に `gh repo view` を実行し、失敗したときは、ラベルを確かめられないとして理由を返す。
+`gh label list --search codiel --json name` の出力に、名前が `codiel` と一致するラベル(大文字小文字不問の完全一致)があるかを確かめる。
 
 ## ラベルを作る
 
@@ -54,8 +58,9 @@ PR の本文は、タイトルとともに `--body-file` で渡す。`-T` / `--t
    ```
 4. `gh pr create` が `already exists` で失敗したら、示された URL に手順2の更新を行う。
 
-サブの担当:
+サブの担当は、同じ手順1〜4を、次の形のコマンドで行う。
 
+- 既にある PR は `cd "<wt>" && gh pr list --head <ブランチ> --state all --json url,state` で確かめる。
 - 作成は `cd "<wt>" && gh pr create --title '<題>' --body-file "<本文の絶対パス>" --label codiel --base <親ブランチ>` の形で書く。`--base` は1回だけ書き、`--head` を書くときは `<ブランチ>` にする。
 - 更新は `cd "<wt>" && gh pr edit <PR の番号> --title '<題>' --body-file "<本文の絶対パス>" --add-label codiel` の形で書く。`--base` は付けない。
 - 題は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュを含めない。
@@ -87,8 +92,6 @@ PR の本文は、タイトルとともに `--body-file` で渡す。`-T` / `--t
 
 - 概要: `gh pr review <PR番号> --comment --body-file <概要のファイル>` を実行する。
 - 行コメント: review では push せず、「PR の状態を読む」の `gh pr view <PR番号> --json headRefOid` で得た PR の head を `commit_id` に使い、`gh api`(`-F body=@<行コメントのファイル>`)で1件ずつ投稿する。
-
-サブの担当が `gh api` を使うときは、エンドポイントを `gh api` の直後に書き、オプションはその後ろに置く。
 
 ## 所見に返信する
 

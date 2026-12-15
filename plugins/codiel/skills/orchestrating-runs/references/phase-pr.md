@@ -2,7 +2,7 @@
 
 `start-phase pr` の直後に読む(開始前の `git status --short` は本文 §2.1 に従う)。`<plugin-root>/references/services/vcs-<state.vcs>.md` の見出しの名前で操作を呼ぶ。課題の操作は `<plugin-root>/references/services/ticket-<state.ticket>.md` の見出しの名前で呼ぶ。
 
-1. 「PR を作る」が「行わない」のときは、`node <plugin-root>/scripts/codiel-state.mjs complete-phase pr --slug <slug>` を `--pr-url` なしで実行し、完了報告に「取り込みの手順を報告する」の内容を載せて終える。以降の手順は行わない。
+1. 「PR を作る」が「行わない」のときは、「push する」を行い(「行わない」なら飛ばす)、`node <plugin-root>/scripts/codiel-state.mjs complete-phase pr --slug <slug>` を `--pr-url` なしで実行し、完了報告に「取り込みの手順を報告する」の内容を載せて終える。以降の手順は行わない。
 2. 「テンプレートを探す」で PR テンプレートを探す。
 3. `<plugin-root>/references/github-writing-pr.md` と `<plugin-root>/references/github-writing.md`(画像は `state.imageUpload` に応じて `<plugin-root>/references/github-writing-images.md` の縮退順)に従って本文を組み立て、`<!-- codiel:generated -->` を含めて `.codiel/runs/<slug>/reports/pr-body.md` に Write で書く。
    - テンプレートを使うときは見出し構成を保って案内用 HTML コメントを消し(codiel のマーカーは残す)、必須項目(変更の説明、intent 文書へのリンク、`state.issue` があるときの「PR の本文に書く課題」(「行わない」なら無し)、テスト結果)の見出しが無ければ末尾に追加する。要望・受け入れ基準・原文・run の経緯を求める見出しには intent 文書へのリンクだけを置き、同意・署名・人の確認のチェックボックスは付けずに人が確認する項目である旨を添える。
