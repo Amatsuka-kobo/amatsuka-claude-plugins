@@ -7,7 +7,7 @@ description: Codiel の intent フェーズで、オーケストレーター本�
 
 TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意した上で intent 文書に確定し、承認後に run の作成と intent フェーズの完了までを進める。環境検出と `codiel-state` は対象プロジェクトのルートで実行する(`<plugin-root>` は `orchestrating-runs` で解決した絶対パスを使う)。
 
-- 経路の選択と承認・畳む経路は `../../references/intent-common.md`、書式は `../../references/intent-format.md`、intent の執筆は `../../references/intent-writing.md`、GitHub 投稿本文は `../../references/github-writing.md`(画像は `../../references/github-writing-images.md`)、gh-utility `issue-craft` への委譲は `../../references/handoff-contract.md` に従う。
+- 課題の操作は `../../references/services/ticket-<ticket>.md` の見出しの名前で呼ぶ。経路の選択と承認・畳む経路は `../../references/intent-common.md`、書式は `../../references/intent-format.md`、intent の執筆は `../../references/intent-writing.md`、GitHub 投稿本文は `../../references/github-writing.md`(画像は `../../references/github-writing-images.md`)、gh-utility `issue-craft` への委譲は `../../references/handoff-contract.md` に従う。
 - 対話はユーザーの使用言語で行う。intent 文書(派生文)の言語は手順4のドラフト作成前に1回、Issue 本文の言語は Issue 起票が決まったときに1回、それぞれ別に確認する。
 
 ## 手順
@@ -78,9 +78,9 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 | --- | --- | --- |
 | 規模 | 標準 / 軽量 | `codiel-state init --scale`(再開では `reopen --scale`)に渡す |
 | 文書だけ残して終えるか | 続行 / 終える | 終えるときは `--intent-only` で `init` し、intent の `pass-gate` 後に `close` で `completed` にする(run ブランチは作らない)。止まった run の再開では、この問いを出さず、続行として扱う |
-| Issue 起票 | する / しない | github モードで入力に Issue が無いときだけ選択肢に出し、「する」が選ばれたら Issue 本文の言語を1回確認する |
+| Issue 起票 | する / しない | 「課題を起票する」が課題を起票するサービスで入力に Issue が無いときだけ選択肢に出し、「する」が選ばれたら Issue 本文の言語を1回確認する |
 
-github モードで入力に Issue があるときと local モードでは、Issue 起票の問いを作らない。起票しない理由を、質問とは別に応答の本文に1行書く。
+課題を起票するサービスで入力に Issue があるときと、課題を起票しないサービスでは、Issue 起票の問いを作らない。起票しない理由を、質問とは別に応答の本文に1行書く。
 
 ## 5. run の作成と保存
 
@@ -102,10 +102,10 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 (1) 開始時のブランチの作業ツリーに intent 文書を確定する(確定先のドラフトは `status` を `approved` に、frontmatter `run` を slug に Edit で書き換える。`.codiel/runs/` のドラフトは確定先へ Write してから消す。再開する run の intent は同じパスに書く。失敗時はドラフトのパスを示して保存先を確認する)。
 
-(2) github モードで Issue を扱うとき(Issue 番号の入口、または Issue 起票「する」)は `codiel` ラベルを確認・付与し、必要なら起票する。
-- `gh label list --search codiel --json name` に `codiel`(大文字小文字不問)が無ければ、AskUserQuestion で「作る(推奨)」「作らない」を聞く。「作る」なら `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を実行し、失敗時や「作らない」のときはラベル付与を飛ばす。`vcs` が `github` なら、pr フェーズで再度聞く旨を伝える。
-- Issue 番号の入口でラベルがあれば、`gh issue view <番号> --json labels` に無いときに `gh issue edit <番号> --add-label codiel` で付与する(失敗時はエラーを伝えて続行する)。
-- Issue 起票「する」のときだけ、`../../references/handoff-contract.md` に従い固定開始句「持ち込みモード: 以下の完成済み本文で起票」で gh-utility `issue-craft` を起動し、`<!-- codiel:generated -->` を含む `body` と `title`・`labels`(ラベルがあれば `codiel` を含める)を渡して起票番号を frontmatter `issue` に書く(再開では (1) で書く。`issue-craft` が使えなければ `../../references/intent-common.md` の「自前起票」に従う)。
+(2) Issue を扱うとき(Issue 番号の入口、または Issue 起票「する」)は `codiel` ラベルを確認・付与し、必要なら起票する。
+- 「ラベルを確かめる」で `codiel` が無ければ、AskUserQuestion で「作る(推奨)」「作らない」を聞く。「作る」なら「ラベルを作る」で `codiel` を作り、失敗時や「作らない」のときはラベル付与を飛ばす。pr フェーズが `vcs` の PR のラベルを確かめるときは、そこで再度聞く旨を伝える。
+- Issue 番号の入口でラベルがあれば、「課題にラベルを付ける」で `codiel` を付与する(失敗時はエラーを伝えて続行する)。
+- Issue 起票「する」のときだけ起票する。「課題を起票する」が gh-utility `issue-craft` に任せると書くときは、`../../references/handoff-contract.md` に従い固定開始句「持ち込みモード: 以下の完成済み本文で起票」で gh-utility `issue-craft` を起動し、`<!-- codiel:generated -->` を含む `body` と `title`・`labels`(ラベルがあれば `codiel` を含める)を渡して起票番号を frontmatter `issue` に書く(再開では (1) で書く。任せると書いていないときと、`issue-craft` が使えないときは、`../../references/intent-common.md` の「自前起票」に従う)。
   - 持ち込みモードで承認が得られなかったら AskUserQuestion で「起票せず続行(`issue` は空のまま)」「本文を直して再提示」「中止」を聞く。「中止」なら `init`(再開では `reopen`)を呼ばず、再実行できることを伝えて終える。再開でないときは、intent が作業ツリーに残っていることも伝える。起票コマンド失敗時は `intent-common.md` の「失敗時」に従う(再試行前に重複起票を確かめる)。
 
 (3) intent 以外の未コミット変更があれば、`references/uncommitted-changes.md` を読んで従う。
