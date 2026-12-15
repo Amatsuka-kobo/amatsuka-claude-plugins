@@ -15,7 +15,6 @@
 | `<サブの置き場>` | `.codiel/runs/<親>/subs/<サブ>` |
 | `<報告>` | `<サブの置き場>/reports` |
 | `<待ち>` | `.codiel/runs/<親>/waits` |
-| `<owner>/<repo>` | `git remote get-url origin` の URL が示す、リポジトリの所有者と名前 |
 
 進みの表は、手順の前後で読み直す。書き換えは `sub-update --slug <親> --sub <サブ>` で行い、1件のサブへの書き換えは1回の呼び出しにまとめる。`--delegation` には、変えない役割の指定も含めた JSON の全体を渡す。
 
@@ -28,8 +27,7 @@
 ## Bash の書き方
 
 - サブの worktree の操作は、`git -C <wt>` か、行の先頭の `cd "<wt>" && ` で行う。`cd` を単独で呼ばない。
-- push と PR の操作は、それだけの Bash の呼び出しで実行する。受ける形は、`git push -u origin <親ブランチ>`、`git -C <wt> push -u origin <サブのブランチ>`、gh の起動である。後ろに付けてよいのは `2>&1`・`>/dev/null` と、`| tail`・`| head`・`| grep`・`| cat`・`| wc`・`| jq` だけである。
-- `git push --delete` は使わない。
+- push と PR の操作は、それだけの Bash の呼び出しで実行する。受ける形は、`vcs-<state.vcs>.md` の「push する」と PR の操作が示す形である。後ろに付けてよいのは `2>&1`・`>/dev/null` と、`| tail`・`| head`・`| grep`・`| cat`・`| wc`・`| jq` だけである。
 
 ## 親を人の判断待ちにする場面
 
@@ -42,8 +40,8 @@
    node <plugin-root>/scripts/codiel-state.mjs sub-add --slug <親> --sub <サブ> --intent <サブ intent の repoRoot 相対のパス> --scale <standard|light> [--issue <番号か課題キー>] [--depends <a,b>]
    ```
 2. `start-phase workflow --slug <親>` を呼ぶ。
-3. 親と、`dropped` が true でないサブの intent の `status` を `in-progress` にしてコミットする。コミットする変更が無ければ、コミットを飛ばす。github モードでは `git push -u origin <親ブランチ>` を実行する。
-4. `state.vcs` が `github` のときは、`gh label list --search codiel --json name` の出力に、名前が `codiel` と一致するラベルがあるかを確かめる。無ければ、`mark-ask workflow` で「作る(推奨)」「自分で用意してから続ける」「中止」を聞く。「作る」では `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を実行する。続ける前に、ラベルを確かめ直す。
+3. 親と、`dropped` が true でないサブの intent の `status` を `in-progress` にしてコミットする。コミットする変更が無ければ、コミットを飛ばす。続けて、親ブランチの「push する」を行う。
+4. `vcs-<state.vcs>.md` の「ラベルを確かめる」で `codiel` ラベルの有無を確かめる(「行わない」なら、この手順を飛ばす)。無ければ、`mark-ask workflow` で「作る(推奨)」「自分で用意してから続ける」「中止」を聞く。「作る」では「ラベルを作る」を行う。続ける前に、ラベルを確かめ直す。
 
 ## サイクル
 
@@ -161,7 +159,7 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 サブを implement か design からやり直すときに、次の順で行う。やり直す位置の指定が無いときは、`get --slug <親> --sub <サブ>` の test-code が passed なら implement から、そうでなければ design からやり直す。
 
 1. 作り直しの記録を `<サブの置き場>/rebuild.md` に書く。書くのは、やり直す位置、進みの表の `nextReset`(以下 `m`)、今の `branch` と `base`、担当に渡す人の答えのパスである。implement からやり直すときは、`get --slug <親> --sub <サブ>` の test-code の `passedHead` も書く。
-2. github モードで、`<PR>` が開いていれば、`gh pr close <PR>` で閉じる。
+2. `<PR>` が開いていれば、「PR を閉じる」を行う。
 3. サブの worktree があれば、`git worktree remove --force .codiel/worktrees/<親>/<サブ>` で消す。新しいブランチ `codiel/<親>--<サブ>.r<m>` が既にあれば、`git branch -D` で消す。
 4. 親ブランチの HEAD から、新しいブランチと worktree を同じパスに作る。
    ```
@@ -170,7 +168,7 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 5. implement からやり直すときだけ、記録した前の `branch` の `<base>..<test-code の passedHead>` のコミットを、新しい worktree で cherry-pick する。衝突したら `git -C <wt> cherry-pick --abort` で取り消し、下の「design への切り替え」を行う。コミットが見つからないなど、ほかの理由で失敗したときも、「design への切り替え」を行う。
 6. `sub-update --slug <親> --sub <サブ> --worktree .codiel/worktrees/<親>/<サブ> --branch codiel/<親>--<サブ>.r<m> --base <親ブランチの HEAD のコミットの ID> --round 1 --failures 0 --ask '' --ruling ''` を呼ぶ。人の答えを担当に渡すときは、`--ruling ''` の代わりに、答えを書いたファイルのパスを渡す。前の `ruling` は、`merge-test-` のファイルを指していても残さない。
 7. `sub-reset --slug <親> --sub <サブ> --from <implement|design>` を呼ぶ。
-8. 記録した前の `branch` を、ローカルは `git branch -D` で、github モードのリモートは `gh api repos/<owner>/<repo>/git/refs/heads/<前の branch> -X DELETE` で消す。既に無ければ、そのまま進む。最後に `<サブの置き場>/rebuild.md` を消す。
+8. 記録した前の `branch` を、ローカルは `git branch -D` で、リモートは「リモートのブランチを消す」で消す。既に無ければ、そのまま進む。最後に `<サブの置き場>/rebuild.md` を消す。
 
 - design への切り替えでは、`mark-ask workflow` で「design からやり直す」「中止」を聞く。やり直すときは、`rebuild.md` のやり直す位置を design に書き換え、手順3から行い直す。
 - 手順7の `sub-reset` が拒否したときは、理由で分ける。
@@ -183,15 +181,13 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 
 `stage` が `merge` で、`<サブの置き場>/rebuild.md` の無いサブを、1件ずつ次の順で親ブランチへ入れる。
 
-1. github モードでは、メインの作業ツリーで `git fetch origin <親ブランチ>` と `git merge --ff-only origin/<親ブランチ>` を実行する。
+1. 「親ブランチを取り込む」を行う。
 2. `git merge-base --is-ancestor <サブのブランチ> <親ブランチ>` が成功し、サブのブランチの HEAD が進みの表の `base` と違うときは、手順7へ進む。
 3. `clear-test-edit --slug <親> --sub <サブ>` を呼ぶ。サブの HEAD が、`get --slug <親> --sub <サブ>` の fix-loop の `passedHead` と違うときは、マージせず、`sub-reset --slug <親> --sub <サブ> --from fix-loop` を呼んで、次のサイクルのレビューと修正に戻す。
-4. `git -C <wt> merge --no-edit <取り込む先>` を実行する。取り込む先は、github モードでは `origin/<親ブランチ>`、local モードでは `<親ブランチ>` である。コンフリクトは、サブの worktree で解消してコミットする。
+4. `git -C <wt> merge --no-edit <取り込む先>` を実行する。取り込む先は、「親ブランチを取り込む」が示す参照である。コンフリクトは、サブの worktree で解消してコミットする。
 5. サブの worktree で、プロジェクトの test コマンドを実行する。
-6. 親ブランチへ入れる。
-   - github モード: `git -C <wt> push -u origin <サブのブランチ>` の後、別の Bash の呼び出しで `gh pr merge <PR> --merge` を実行する。続けて、手順1を行い直す。
-   - local モード: メインの作業ツリーで `git merge --no-ff --no-edit <サブのブランチ>` を実行する。
-7. `sub-update --slug <親> --sub <サブ> --merged` を呼んでから、片付ける。サブの worktree を `git worktree remove --force` で、ローカルのサブのブランチを `git branch -D` で消す。github モードでは、リモートのサブのブランチを `gh api repos/<owner>/<repo>/git/refs/heads/<サブのブランチ> -X DELETE` で消す。どれも、既に無ければそのまま進む。
+6. 親ブランチへ入れる。「push する」でサブのブランチを push してから(「行わない」なら飛ばす)、「PR をマージする」を行う。「親ブランチを取り込む」が「行わない」でなければ、続けて手順1を行い直す。
+7. `sub-update --slug <親> --sub <サブ> --merged` を呼んでから、片付ける。サブの worktree を `git worktree remove --force` で、ローカルのサブのブランチを `git branch -D` で消し、リモートのサブのブランチは「リモートのブランチを消す」で消す。どれも、既に無ければそのまま進む。
 
 - 手順5でテストが落ちたら、出力を `<報告>/merge-test-<回>.md` に書き、`--ruling <そのパス>` を進みの表に書いてから、`sub-reset --slug <親> --sub <サブ> --from fix-loop` を呼ぶ。`<回>` は、既にある `merge-test-*.md` の数に1を足した数である。そのサブは、次のサイクルのレビューと修正に戻る。
 - この `sub-reset` が、サブに `awaiting_human` のフェーズがあるという理由で拒否したら、`resume --slug <親> --sub <サブ>` で待ちを解いてから呼び直す。ほかの理由で拒否したら、`mark-ask workflow` で、エラーを示して「サブを作り直す」「中止」を聞く。
@@ -204,8 +200,8 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 
 1. 外すサブに依存する外していないサブがあるときは、依存するサブを先に外すか、`depends` を直す。
 2. `sub-drop --slug <親> --sub <サブ>` を呼ぶ。サブに `awaiting_human` のフェーズがあるという理由で拒否されたら、`resume --slug <親> --sub <サブ>` で待ちを解いてから呼び直す。
-3. github モードで `<PR>` が開いていれば、`gh pr close <PR>` で閉じる。
-4. サブの worktree とローカルのブランチを、「マージ」の手順7と同じに消す。github モードでは、リモートのブランチも消す。
+3. `<PR>` が開いていれば、「PR を閉じる」を行う。
+4. サブの worktree とローカルのブランチを、「マージ」の手順7と同じに消す。リモートのブランチも「リモートのブランチを消す」で消す。
 5. サブ intent の `status` を `withdrawn` にする。`workflow` が pending のときは、`start-phase workflow` の後に、「始め方」の手順3のコミットへ含める。in_progress のときと、親が adjust の間は、すぐにコミットする。
 
 外したサブの slug は、`sub-add` で使い直せない。同じ内容のサブを足すときは、別の slug の intent を作る。

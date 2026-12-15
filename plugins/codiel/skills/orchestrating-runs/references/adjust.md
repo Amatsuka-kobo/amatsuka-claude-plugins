@@ -25,7 +25,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 ## 会話の間
 
 - 人と会話し、頼まれた修正を run ブランチの作業ツリーで行い、`codiel(adjust): <要約> (<slug>)` でコミットする。
-- Issue は、`state.ticket` が `github` のとき、`<!-- codiel:generated -->` を含む本文で `gh issue create` を呼んで起票できる。
+- Issue は、`ticket-<state.ticket>.md` の「課題を起票する」が課題を起票するサービスなら、`<!-- codiel:generated -->` を含む本文で起票できる。
 - `git push` と PR の作成は、hook が拒む。adjust で入れたコミットは、`adjust-end` の検査を通した後にだけ出せる。
 - 使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` と、サブの待ちを解く `resume --slug <slug> --sub <サブ>` である。`start-phase`・`pass-gate`・`complete-phase`・`skip-phase`・`mark-ask`・`wait-add` と、`--sub` を付けない `resume` は失敗する。人への問いは、`mark-ask` を挟まずに AskUserQuestion だけで聞く。
 - Workflow モードでは、未マージのサブの worktree にコミットしても、`sub-reset` で持ち越せない。サブを直すときは、`sub-reset` でサブを戻し、次の Workflow で直させる。サブを外すときは `references/phase-workflow.md` の「サブを外す」に従う。サブに `awaiting_human` のフェーズがあると `sub-reset`・`sub-drop` は失敗する。先に `resume --slug <slug> --sub <サブ>` で待ちを解いてから呼び直す。
@@ -55,7 +55,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
    - フェーズ名で戻すときは、コミットしていない変更をコミットするか退避するかを人に聞いて片付ける。未コミットの原文の追記は、コミットする。
    - 未コミットの E2E のレポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは残す。
    - 戻り先が `intent` のときは、手順5の前に、ドラフトの作成と承認ゲートを済ませる。標準の run は `capturing-intent` の `SKILL.md` の手順3〜4、Workflow モードは `capturing-intent` の `references/workflow-intents.md` の「adjust で intent に戻す」の項目1〜4に従う。ドラフトは `.codiel/runs/<slug>/intent-drafts/` に置き、intent 文書へは書かない。
-   - `state.vcs` が `github` で `state.pr.url` が null でないときは、`gh pr view <state.pr.url> --json state` で PR の状態を確かめる。`OPEN` でなく、戻り先が `review` 以降のときは、新しい PR が作られず直した内容が届かないことを人に伝え、`pr` を推奨にして選び直してもらう。戻り先が `pr` 以前なら、`pr` フェーズが新しい PR を作る。
+   - `vcs-<state.vcs>.md` の「PR の状態を読む」が「行わない」でなく、`state.pr.url` が null でないときは、「PR の状態を読む」で PR が開いているかを確かめる。`OPEN` でなく、戻り先が `review` 以降のときは、新しい PR が作られず直した内容が届かないことを人に伝え、`pr` を推奨にして選び直してもらう。戻り先が `pr` 以前なら、`pr` フェーズが新しい PR を作る。
 5. `node <plugin-root>/scripts/codiel-state.mjs adjust-end --slug <slug> --to <フェーズ|continue>` を1回呼ぶ。失敗したときは、標準エラー出力の理由に従って直し、1回だけ呼び直す。`continue` が失敗したときは、戻り先を選び直す。
 6. 呼んだ後の動きは、次のとおりである。
 

@@ -300,7 +300,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   `.codiel/reports/test-run-<日時>/` にだけ置く。
 - **run の再開**: `/codiel:run` 実行時、同じ slug の run が未完了(active / awaiting_human)なら**その run を再開**する。
   `stopped` の run と、文書だけ残して終えた `completed` の run は、`codiel-state reopen` が同じ state のまま戻り先のフェーズから再開する。
-  `awaiting_outcome` の run は、PR が開いている間(local モードでは run ブランチが取り込まれていない間)だけ adjust に戻して再開できる。PR の結果が決まった後は、結末が記録されるのを待つ。それ以外の `completed` と `rejected` の run は、新しい slug の intent で始める。
+  `awaiting_outcome` の run は、PR が開いている間(`vcs` が none の run では run ブランチが取り込まれていない間)だけ adjust に戻して再開できる。PR の結果が決まった後は、結末が記録されるのを待つ。それ以外の `completed` と `rejected` の run は、新しい slug の intent で始める。
   フェーズを戻すと、戻す前の state と戻したフェーズの記録は `rewinds/<m>/` へ移り、`reports/` の番号は続きから数える。
   run のブランチは slug ごとに 1 本(`codiel/<slug>`)で、戻した後は戻した時点の HEAD から続ける。ブランチに残ったコードはそのまま残る。
   run の文書は同じパスへ書き直すので、前の文書は同じブランチの履歴(`git log -p -- <runsDir>/<slug>/<ファイル名>`)で読む。
@@ -324,7 +324,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 - フェーズ間の引き継ぎは**すべてファイル経由**。作業者には「入力ファイルパス」と
   「出力ファイルパス」を渡す。コンテキストが切れても壊れない。
 - PR に intent・設計書・テスト仕様書・テストケースが含まれるため、人間のレビュアーが要望の出所・
-  設計意図・テスト根拠を diff 上で確認できる(github モードだけの手順。local は push しない)。
+  設計意図・テスト根拠を diff 上で確認できる(PR の仕組みを持つ `vcs` だけの手順。none は push しない)。
 
 ### state.json とフェーズ遷移の保護
 
@@ -760,7 +760,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `preparing-design-agendas`(合意済みとして継承): 継承の一覧は体験を良くするためのものである。合意した事項は intent 文書の本文に残るので、継承が働かなくても discuss は成り立つ。
 - `implementing`(コミット件名): 件名の末尾の `(<slug>)` は、`orchestrating-runs` が run の diff を辿るときの識別子になる。
 - `filing-followup-issues`(起票済みの除外): `→ フォローアップ: #N` の付いた所見を先に除くのは、triage の途中で再開したときに二重に提示・起票しないための一次防壁である。`gh issue list --search` はキーワードの一致に頼るので、これだけでは防げない(コミット 22eab352)。
-- `filing-followup-issues`(local モードの草案): 草案の `## ASIS`・`## TOBE` に `<!-- codiel:unrecorded -->` だけを置くのは、AI が生成したレビューの所見をユーザーの原文として扱わないためである。この草案で run を始めると、足りないセクションとして聞き取りで埋める。
+- `filing-followup-issues`(`ticket` が none の run の草案): 草案の `## ASIS`・`## TOBE` に `<!-- codiel:unrecorded -->` だけを置くのは、AI が生成したレビューの所見をユーザーの原文として扱わないためである。この草案で run を始めると、足りないセクションとして聞き取りで埋める。
 - `syncing-intents`(領域を外したとき): `resume` の後に `domains` から外れた領域の失敗の記録を消しても、手元の記録にはまだ `写し先` の行が付いていないので、後の run が写し直せる。
 - `syncing-intents`(`steps/intent-sync/report.md`): 領域ごとの行を1回の追記で書き、`取り込み:` を末尾に置くのは、途中で止まったときに `取り込み:` の有無だけで全行が揃っているかを判定できるようにするためである。
 - `reviewing-diffs`(application 観点の「スキーマとデータ」。1.2 までは data 観点): 不可逆な操作は、観点ファイルが、design.md に根拠と既存データの移行・切り戻しの手順があるかを確かめる。
@@ -1396,7 +1396,7 @@ run の外のファイルの扱い(pr フェーズの開始時)・持続層の�
 
 1.3 までの `integration`(`github` か `local`)を、課題を置くサービス `ticket` と、コードを置くサービス `vcs` に分けた(§2・§4)。1.3 の state は `readState` が読むときに直す(`github` は両方を `github`、`local` は両方を `none`)。書き込むと新しい形だけが残る。
 
-指示書の「github モード」「local モード」は、課題の操作では `ticket`、push・PR・レビューの投稿の操作では `vcs` の値を指す。定義は `orchestrating-runs` の本文の §0 と `sub-contract.md` に置く。
+サービスの操作は、`references/services/ticket-<ticket>.md` と `vcs-<vcs>.md` に置く。どのファイルも同じ見出しを持ち、スキルと手順ファイルの本文は見出しの名前で操作を呼ぶ。操作が無いサービスのファイルには「行わない」か代わりの手段を書き、本文ではサービスごとに分岐しない。新しいサービスは、ファイルを加えて `orchestrating-runs` の §0 の使える条件に足すと使える。
 
 ### /codiel:init の移行
 

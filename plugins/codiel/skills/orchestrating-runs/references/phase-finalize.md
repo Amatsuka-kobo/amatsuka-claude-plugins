@@ -11,11 +11,10 @@ adjust を `adjust-end --to continue` で終えて finalize を始める前に�
    - `references/failure-records.md` を読み、未写しの失敗の記録を領域ファイルへ写す。
 5. 手順2〜4で intent または領域ファイルに変更があれば、同じコミットに入れて件名 `codiel(finalize): intent と領域ファイルを更新する (<slug>)` で run ブランチへコミットする。
 6. run の途中の E2E レポートを削除する。失敗した実行(`failure.md` があるもの)と仕様のディレクトリごとの最後の実行だけを残し、名前が `<日時>-<slug>`(`<日時>` は `YYYYMMDD-HHMMSS`)に完全一致する他のディレクトリをリポジトリ相対パスで `git rm -r -q -- <パス>`(無視された画像が残れば相対パスの `rm -r -- <パス>`。絶対パスは `guard-bash` に拒否されるため使わない)で消す。削除があれば `codiel(finalize): 途中の E2E のレポートを消す (<slug>)` でコミットする(他の run には触れない)。
-7. github モードでは、`state.pr.url` が null なら確かめずに `git push` する。null でなければ `gh pr view <state.pr.url> --json state,headRefOid` で PR が `OPEN` かを確かめ、`OPEN` なら `git push` する。`OPEN` でない(adjust の間にマージかクローズされた)ときは push せず、PR も作らない(マージ済みの PR のブランチへの push は PR に届かず、finalize では `gh pr create` を hook が拒む)。`mark-ask finalize --slug <slug>` の後に、AskUserQuestion で次の2つを聞く。
-    - 「コミットを run ブランチに残して終える(推奨)」: `resume --slug <slug>` で戻し、手順8へ進む。結果レポートの冒頭に、PR の状態と、PR に入っていないコミット(`git log <headRefOid>..HEAD`)と、人が新しい PR を出すか `<state.baseBranch>` へ取り込む必要があることを載せる。
+7. `<plugin-root>/references/services/vcs-<state.vcs>.md` の「push する」が「行わない」なら、この手順を飛ばす。`state.pr.url` が null なら、確かめずに「push する」を行う。null でなければ「PR の状態を読む」で PR が開いているか(`OPEN`)を確かめ、開いていれば「push する」を行う。開いていない(adjust の間にマージかクローズされた)ときは push せず、PR も作らない(マージ済みの PR のブランチへの push は PR に届かず、finalize では PR の作成を hook が拒む)。`mark-ask finalize --slug <slug>` の後に、AskUserQuestion で次の2つを聞く。
+    - 「コミットを run ブランチに残して終える(推奨)」: `resume --slug <slug>` で戻し、手順8へ進む。結果レポートの冒頭に、PR の状態と、PR に入っていないコミット(「PR の状態を読む」が返す PR の head のコミットから HEAD までの `git log`)と、人が新しい PR を出すか `<state.baseBranch>` へ取り込む必要があることを載せる。
     - 「新しい PR で届ける」: `resume` を呼ばずに `adjust-start --slug <slug>` で adjust に入り、`references/adjust.md` の「終え方」の手順4・5に従い、戻り先の問いは出さずに `pr` にして `adjust-end` を呼ぶ。`pr` フェーズが新しい PR を作る。finalize は、再び adjust を終えた後に、手順1からやり直す。
 
-    local モードでは push しない。
 8. 残っている worktree とそのブランチをすべて削除する。
 9. `codiel-state finalize` を呼ぶ前に、次を含む結果レポートを組み立てる。
    - 原文の要望ごとの「達成 / 未達 / 要確認 / 持ち越し」の表

@@ -5,7 +5,7 @@ description: Codiel の review フェーズと fix-loop の再レビューで、
 
 # diff レビュー規約
 
-review フェーズと fix-loop の再レビューで、契約が指定した1つの観点について diff と基準文書の整合を検査し、所見一覧をテキストで返す。ファイルへの書き込み・`git commit`・`gh pr review` の投稿・`codiel-state` の呼び出しは行わない。
+review フェーズと fix-loop の再レビューで、契約が指定した1つの観点について diff と基準文書の整合を検査し、所見一覧をテキストで返す。ファイルへの書き込み・`git commit`・PR へのレビューの投稿・`codiel-state` の呼び出しは行わない。
 
 ## 基準と手順
 
