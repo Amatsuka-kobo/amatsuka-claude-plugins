@@ -220,13 +220,24 @@ function parseArchitectureForRead(text) {
   if (doc.error === null) return doc;
   return { ...doc, warnings: [...doc.warnings, UNCLOSED_FENCE_WARNING] };
 }
-function readArchitectureFile(filePath) {
+function readArchitectureFile(filePath, root) {
   const warnings = [];
   let text = "";
   let exists = false;
+  let outside = false;
   try {
-    text = fs2.readFileSync(filePath, "utf8");
-    exists = true;
+    if (!pathInside(filePath, root)) {
+      outside = true;
+    } else {
+      const real = realFileInside(filePath, root);
+      if (real === null) fs2.statSync(filePath);
+      const buf = real === null ? null : readRealFile(real);
+      if (buf === null) outside = true;
+      else {
+        text = buf.toString("utf8");
+        exists = true;
+      }
+    }
   } catch (err) {
     const code = err?.code;
     if (code !== "ENOENT") {
@@ -239,6 +250,7 @@ function readArchitectureFile(filePath) {
   return {
     path: filePath,
     exists,
+    outside,
     text,
     doc,
     warnings: [...warnings, ...doc.warnings]
@@ -782,19 +794,14 @@ function migrationLines(config, hasArchitecture) {
   return { lines, screen };
 }
 function readArchitecture(config) {
-  let target = config.architecturePath;
-  if (fs4.existsSync(target)) {
-    const real = realFileInside(target, config.docRoot);
-    if (real === null) {
-      return {
-        doc: null,
-        unreadable: true,
-        warnings: [outsideRootWarning(config.architectureRelative)]
-      };
-    }
-    target = real;
+  const file = readArchitectureFile(config.architecturePath, config.docRoot);
+  if (file.outside) {
+    return {
+      doc: null,
+      unreadable: true,
+      warnings: [outsideRootWarning(config.architectureRelative)]
+    };
   }
-  const file = readArchitectureFile(target);
   const empty = !file.exists || file.text.trim() === "";
   return {
     doc: empty ? null : file.doc,
