@@ -382,13 +382,46 @@ test("complete-phase pr --sub は、親の今の連携モードで --pr-url の�
       "set-integration",
       "--slug",
       "demo",
-      "--integration",
-      "local",
+      "--ticket",
+      "none",
+      "--vcs",
+      "none",
       "--image-upload",
       "none"
     ]).code
   ).toBe(0)
   expect(run(root, ["complete-phase", "pr", ...sub]).code).toBe(0)
+})
+
+test("サブは親の ticket と vcs を引き継ぎ、sub-add は課題キーを受ける", () => {
+  const root = parentRun()
+  const set = (ticket: string, vcs: string) =>
+    run(root, [
+      "set-integration",
+      "--slug",
+      "demo",
+      "--ticket",
+      ticket,
+      "--vcs",
+      vcs,
+      "--image-upload",
+      "none"
+    ])
+  expect(set("backlog", "gitlab").code).toBe(0)
+  expect(subAdd(root, "sub-a", ["--issue", "12"]).code).toBe(1)
+  const added = subAdd(root, "sub-a", ["--issue", "PROJ-12"])
+  expect(added.code).toBe(0)
+  expect(added.out.sub.issue).toBe("PROJ-12")
+  const sub = () =>
+    run(root, ["get", "--slug", "demo", "--sub", "sub-a"]).out.state
+  expect(sub()).toMatchObject({
+    issue: "PROJ-12",
+    ticket: "backlog",
+    vcs: "gitlab"
+  })
+  // 親の設定を途中で変えると、サブにも同じ値が当たる
+  expect(set("backlog", "github").code).toBe(0)
+  expect(sub()).toMatchObject({ ticket: "backlog", vcs: "github" })
 })
 
 test("mark-ask --sub はサブの state だけを awaiting_human にし、resume --sub で戻る", () => {

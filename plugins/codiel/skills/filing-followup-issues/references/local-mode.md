@@ -1,6 +1,6 @@
 # local モードの手順
 
-連携モードが local のときは、Issue 起票の代わりに `status: proposed` の intent 草案を `docs/intents/` に作成する。ユーザー確認の前後の `mark-ask`・`resume` は `../SKILL.md` に従う。
+`state.ticket` が `none` のときは、Issue 起票の代わりに `status: proposed` の intent 草案を `docs/intents/` に作成する。ユーザー確認の前後の `mark-ask`・`resume` は `../SKILL.md` に従う。
 
 1. 最新の `reports/review-<m>.md` から medium・low の所見を抽出し、`→ 採否: 採用` の所見は直した所見として除く。既に intent 草案のパスが追記されている所見は処理済みとして除く。
 2. `../SKILL.md` の「起票の判断の聞き方」に従って、intent 草案を作る所見とまとめ方を決める。

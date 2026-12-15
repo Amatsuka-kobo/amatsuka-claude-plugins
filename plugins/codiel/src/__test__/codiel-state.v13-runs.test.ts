@@ -217,3 +217,60 @@ test("1.3 の run の文書のフェーズの後の連続性は、評価の記�
   expect(again.code).toBe(1)
   expect(again.err).toContain("src/extra.ts")
 })
+
+test("1.3 の run の integration は、読むときに ticket と vcs に直り、書き込みで置き換わる", () => {
+  for (const [integration, service] of [
+    ["github", "github"],
+    ["local", "none"],
+    // integration を持たない 1.0.x の run
+    [undefined, "github"]
+  ]) {
+    const root = tmpProject()
+    init(root)
+    const p = statePath(root, "demo")
+    const old = JSON.parse(fs.readFileSync(p, "utf8"))
+    delete old.ticket
+    delete old.vcs
+    fs.writeFileSync(p, JSON.stringify({ ...old, integration }))
+    const got = run(root, ["get", "--slug", "demo"]).out.state
+    expect(got).toMatchObject({ ticket: service, vcs: service })
+    expect("integration" in got).toBe(false)
+    expect(run(root, ["start-phase", "intent", "--slug", "demo"]).code).toBe(0)
+    const saved = JSON.parse(fs.readFileSync(p, "utf8"))
+    expect(saved).toMatchObject({ ticket: service, vcs: service })
+    expect("integration" in saved).toBe(false)
+  }
+})
+
+test("1.3 のサブの state は、親の ticket と vcs で読む", () => {
+  const root = tmpProject()
+  init(root, "demo", { mode: "workflow" })
+  expect(
+    run(root, [
+      "sub-add",
+      "--slug",
+      "demo",
+      "--sub",
+      "sub-a",
+      "--intent",
+      "docs/intents/2026-09-27-sub-a.md",
+      "--scale",
+      "standard"
+    ]).code
+  ).toBe(0)
+  const parent = statePath(root, "demo")
+  const sub = path.join(path.dirname(parent), "subs/sub-a/state.json")
+  // 親とサブの値が食い違っていても、親の値を使う
+  for (const [p, integration] of [
+    [parent, "local"],
+    [sub, "github"]
+  ]) {
+    const st = JSON.parse(fs.readFileSync(p, "utf8"))
+    delete st.ticket
+    delete st.vcs
+    fs.writeFileSync(p, JSON.stringify({ ...st, integration }))
+  }
+  const got = run(root, ["get", "--slug", "demo", "--sub", "sub-a"]).out.state
+  expect(got).toMatchObject({ ticket: "none", vcs: "none" })
+  expect("integration" in got).toBe(false)
+})

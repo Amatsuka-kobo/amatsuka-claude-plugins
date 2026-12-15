@@ -12,7 +12,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 3. 作業ブランチを合わせる。
    - `state.branch` が非 null でブランチが存在すれば `git switch <state.branch>` する。ブランチがまだ無ければ `capturing-intent` の手順 5 の (6) の続きとして `git switch -c <state.branch>` で作成してから続ける。
    - `state.branch` が `null`(`--intent-only`)なら開始時のブランチのまま intent フェーズを続ける。
-4. 本文 §0 の判定をやり直す。連携モードが `state.integration` と変わっていれば人に確認し、変更するなら `codiel-state set-integration --slug <slug> --integration <github|local> --image-upload <値>` を呼ぶ。実行モードは §0 分岐表の行2・行3(記録が無ければ行4〜6)に従う。
+4. 本文 §0 の判定をやり直す。`ticket`・`vcs` が `state.ticket`・`state.vcs` と変わっていれば人に確認し、変更するなら `codiel-state set-integration --slug <slug> --ticket <値> --vcs <値> --image-upload <値>` を呼ぶ。実行モードは §0 分岐表の行2・行3(記録が無ければ行4〜6)に従う。
 5. `mode` が `workflow` の run で `state.phase` が `workflow` のときは、`references/phase-workflow.md` を読み、次の順で進みの表を合わせる。手順6の出し直しは、`workflow-` で始まる待ちには当てない。
    - `waits` に残る `workflow-` の待ちは、`waits/<id>.md` があれば `wait-done` で消す。無ければ、戻り値が無い旨を `waits/<id>.md` に書いてから `wait-done` で消す。同じ `args` で Workflow を出し直さない。
    - `waits/workflow-*.md` のうち、戻り値を持つ報告を、サイクルと回の番号を数値として比べて選ぶ。最も新しい報告の戻り値の配列にあるサブのうち、進みの表の `appliedWait` がその待ちの id でないサブにだけ、`phase-workflow.md` の「戻り値の扱い」を当てる。
@@ -59,7 +59,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 4. `state.branch` が `null` でなく、intent のフェーズを通した run は、`git switch <state.branch>` で run ブランチに合わせる。`state.branch` が `null` の run と、intent のフェーズを通す前に止めた run(`commit-failed` など)は、切り替えない。`reopen` が今のブランチを照らさず、ブランチの作成は `capturing-intent` が行う。
 5. intent の `status` が `abandoned` なら、`approved` に戻す。implement か workflow を始めていた run は `in-progress` に戻す。`awaiting_outcome` の run は、finalize で `done` にした intent を `in-progress` に戻す。Workflow モードでは、親と、`dropped` が true でない全サブの intent に同じ値を書く。変更があれば、`codiel(intent): <要約> (<slug>)` でコミットする。`reopen` は、その後の HEAD を連続性の起点にする。
 6. 戻り先が `intent` のときは、`capturing-intent` の手順2に戻る。承認ゲートの後に `capturing-intent` の手順5が手順7を行うので、ここでは `reopen` を呼ばない。
-7. `node <plugin-root>/scripts/codiel-state.mjs reopen --slug <slug> --to <フェーズ> [--scale <standard|light>] [--mode <standard|workflow>]` を1回だけ実行する。`--scale` と `--mode` は `--to intent` のときだけ付ける。`--mode` は、`workflow-intents.md` の「続行の後」が標準の run を Workflow モードへ切り替えるときだけ付ける。失敗したときは、標準エラー出力の理由に従って直し、同じ引数で1回だけ呼び直す。
+7. `node <plugin-root>/scripts/codiel-state.mjs reopen --slug <slug> --to <フェーズ> [--scale <standard|light>] [--mode <standard|workflow>]` を1回だけ実行する。`--scale` と `--mode` は `--to intent` のときだけ付ける。`--mode` は、`workflow-intents.md` の「続行の後」が標準の run を Workflow モードへ切り替えるときだけ付ける。失敗したときは、標準エラー出力の理由に従って直し、同じ引数で1回だけ呼び直す。戻り先が `adjust` でなければ、続けて「再開手順」の手順4の `ticket`・`vcs` の比較を行う。
 8. 戻り先が `adjust` のときは、`reopen` が adjust に入っているので、`start-phase` を呼ばず、`references/adjust.md` の「会話の間」から進める。それ以外は、戻り先で `start-phase` を呼び、本文 §2 の手順ファイルに従って進める。
 9. `mode` が `workflow` の run を `workflow` 以前へ戻したときは、`start-phase workflow` の後に、`phase-workflow.md` の「サイクル」の手順1が、未マージのサブを親ブランチの HEAD から作り直す。具体的には、「ブランチの作り直し」の手順で新しいブランチと worktree を作り、`sub-update --worktree --branch --base` で付け直してから、`sub-reset --from design` で作り直す。マージ済みのサブは、そのまま残る。
 
