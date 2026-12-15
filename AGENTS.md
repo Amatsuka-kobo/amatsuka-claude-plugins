@@ -20,7 +20,7 @@
 - 実際に作業を行う単位を`Subtask`と呼ぶ。
 - 複数の関係するSubtaskを束ねる単位を`Story`と呼称し、作業時間が8時間を超えると予想される場合は起票する。
 - 複数の関係するStoryを束ねる単位を`Epic`と呼称し、各Storyの規模は問わず複数起票できるタスクであれば起票する。
-- Issueを立てるときは`gh-utility:issue-craft`、EpicまたはStoryの子となるIssueを立てるときは`gh-utility:issue-split`を使い、issue templateに沿って起票する。
+- Issueを立てるときは`gh-utility:issue-craft`、まだ子が無いEpicまたはStoryの子となるIssueを立てるときは`gh-utility:issue-split`を使い、issue templateに沿って起票する。
 
 ### Projects設定
 
