@@ -14,8 +14,9 @@ import {
   parseArchitectureForRead
 } from "../lib/architecture.js"
 import { loadConfig, type ResolvedConfig } from "../lib/config.js"
+import { pathInside, realFileInside } from "../lib/inside-root.js"
 import { stringFlag } from "./args.js"
-import { readDocument } from "./input.js"
+import { outsideDocumentMessage, readDocument } from "./input.js"
 import {
   emitReadFailure,
   emitResult,
@@ -55,8 +56,28 @@ function targetOf(
 export function runGetConfig(ctx: GetContext): void {
   const command = "get config"
   const config = configOf(ctx.cwd)
-  const architecture = readDocument(config.architecturePath)
-  const warnings = [...config.warnings, ...architecture.warnings]
+  const architecture = readDocument(config.architecturePath, config.docRoot)
+  // outside は実体が docRoot の中の通常のファイルでないこと。exists は中の文書が存在するか
+  // (読めるかは問わない)。外を指すときは常に false にし、外のファイルの有無を出さない。
+  const presence = (p: string): { exists: boolean; outside: boolean } => {
+    const outside =
+      !pathInside(p, config.docRoot) ||
+      (fs.existsSync(p) && realFileInside(p, config.docRoot) === null)
+    return { exists: !outside && fs.existsSync(p), outside }
+  }
+  const folderArchitectures = config.folderArchitecturePaths.map((p) => ({
+    path: p,
+    relative: path.relative(config.docRoot, p).split(path.sep).join("/"),
+    ...presence(p)
+  }))
+  const warnings = [
+    ...config.warnings,
+    ...architecture.warnings,
+    ...[
+      ...(architecture.outside ? [config.architecturePath] : []),
+      ...folderArchitectures.filter((d) => d.outside).map((d) => d.path)
+    ].map(outsideDocumentMessage)
+  ]
   noteWarnings(warnings)
   emitResult(command, {
     ok: true,
@@ -66,15 +87,19 @@ export function runGetConfig(ctx: GetContext): void {
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
-      exists: architecture.exists
+      exists: presence(config.architecturePath).exists,
+      outside: architecture.outside
     },
     // 移動を促す警告の候補。move-architecture --from に渡す。
     migrationCandidates: config.migrationCandidates,
     // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
-    folderArchitectures: config.folderArchitecturePaths.map((p) => ({
-      relative: path.relative(config.docRoot, p).split(path.sep).join("/"),
-      exists: fs.existsSync(p)
-    })),
+    folderArchitectures: folderArchitectures.map(
+      ({ relative, exists, outside }) => ({
+        relative,
+        exists,
+        outside
+      })
+    ),
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),
@@ -96,12 +121,32 @@ export function runGetArchitecture(ctx: GetContext): void {
   const config = configOf(ctx.cwd)
   const target = targetOf(command, config, ctx)
   if (target === null) return
-  const file = readDocument(target.path)
+  const file = readDocument(target.path, config.docRoot)
   const doc = parseArchitectureForRead(file.text)
-  const warnings = [...config.warnings, ...file.warnings, ...doc.warnings]
+  // 外を指して読まなかった本文の解析の警告は混ぜない。
+  const warnings = [
+    ...config.warnings,
+    ...file.warnings,
+    ...(file.outside ? [] : doc.warnings)
+  ]
   noteWarnings(warnings)
 
   const section = stringFlag(ctx.flags, "section")
+
+  if (file.outside) {
+    emitReadFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(target.path),
+      {
+        path: target.path,
+        exists: false,
+        section: section ?? null,
+        warnings
+      }
+    )
+    return
+  }
 
   if (!file.exists) {
     emitReadFailure(
@@ -179,10 +224,31 @@ export function runGetDomains(ctx: GetContext): void {
   const config = configOf(ctx.cwd)
   const target = targetOf(command, config, ctx)
   if (target === null) return
-  const file = readDocument(target.path)
+  const file = readDocument(target.path, config.docRoot)
   const result = extractDomains(file.text)
-  const warnings = [...config.warnings, ...file.warnings, ...result.warnings]
+  // 外を指して読まなかった本文の解析の警告は混ぜない。
+  const warnings = [
+    ...config.warnings,
+    ...file.warnings,
+    ...(file.outside ? [] : result.warnings)
+  ]
   noteWarnings(warnings)
+
+  if (file.outside) {
+    emitReadFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(target.path),
+      {
+        path: target.path,
+        exists: false,
+        reason: "outside_root",
+        domains: null,
+        warnings
+      }
+    )
+    return
+  }
 
   if (!result.ok) {
     emitReadFailure(

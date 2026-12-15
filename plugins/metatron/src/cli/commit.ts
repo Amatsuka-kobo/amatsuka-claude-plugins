@@ -9,12 +9,14 @@
 
 import { loadConfig } from "../lib/config.js"
 import { FileLockError, withFileLock } from "../lib/file-lock.js"
+import { pathInside } from "../lib/inside-root.js"
 import {
   type CommitStagingResult,
   commitStaging,
   readStaging
 } from "../lib/staging.js"
 import { stringFlag } from "./args.js"
+import { outsideDocumentMessage } from "./input.js"
 import {
   EXIT_USAGE,
   emitResult,
@@ -85,6 +87,21 @@ function runCommit(ctx: CommitContext, spec: CommitSpec): void {
       `staging ${stagingId.trim()} の書き込み先は ${targetPath} で、--architecture の ${requested.target.relative} と一致しません。`,
       { written: false, stagingId: stagingId.trim(), path: targetPath },
       EXIT_USAGE
+    )
+    return
+  }
+
+  // stage の後にフォルダを外へのリンクに差し替えられても、外に書かない。
+  if (!pathInside(targetPath, config.docRoot)) {
+    emitWriteFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(targetPath),
+      {
+        written: false,
+        stagingId: stagingId.trim(),
+        path: targetPath
+      }
     )
     return
   }

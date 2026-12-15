@@ -82,8 +82,7 @@ export function subForPath(
   return null
 }
 
-// Issue と PR の作成を許すフェーズの検査。guard-bash(gh)と guard-github-mcp(GitHub MCP)が
-// 同じ規則で判定するために共有する。マーカーの検査は共有せず、各 hook に置く。
+// Issue と PR の作成を許すフェーズの検査。guard-bash が gh の作成のコマンドに当てる。
 // adjust の間(state が adjust を持つ間)は、Issue の作成を許し、PR の作成を拒む(1.3 設計書 3.2)。
 // 許すときは null、拒むときは理由を返す。
 export function ghPostPhaseProblem(
@@ -107,7 +106,7 @@ export function ghPostPhaseProblem(
 const PUSH_FALSE_POSITIVE_HINT =
   'push のつもりが無いのに拒まれたとき(コミットメッセージ・検索の語・引数の値に git と push が並ぶとき、語に git-push を含むとき)は、メッセージを Write ツールでファイルに書いて -F で渡すか、検索の語を分けて(`grep "git[ ]push"` など)書き直すか、引数の値やブランチ名から git と push の並びを外してください'
 
-// push と、ブランチへの書き込み(gh api・GitHub MCP)をフェーズで判定する。workflow フェーズの決まった形の
+// push と、ブランチへの書き込み(gh api など)をフェーズで判定する。workflow フェーズの決まった形の
 // push は guard-bash だけが読むので、ここでは扱わない
 export function pushPhaseProblem(
   state: Pick<RunState, "phase" | "phases" | "adjust">
@@ -204,6 +203,112 @@ function realpathOrSelf(dir: string): string {
     return fs.realpathSync(dir)
   } catch {
     return dir
+  }
+}
+
+/**
+ * 設定ファイルと ARCHITECTURE の本文。実体が docRoot の中の通常のファイルでなければ null
+ * (外を指す symlink の先は読まない)。metatron の loadConfig・readDocument と同じ規則の独立した実装である。
+ * 開けないときは例外を投げる。
+ */
+function readTextInside(configPath: string, docRoot: string): string | null {
+  let real: string
+  try {
+    real = fs.realpathSync(configPath)
+    const relative = path.relative(fs.realpathSync(docRoot), real)
+    if (
+      relative === "" ||
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    ) {
+      return null
+    }
+    // metatron の realFileInside と同じく、開く前に通常のファイルかを確かめる。
+    if (!fs.statSync(real).isFile()) return null
+  } catch {
+    return null
+  }
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
+  let fd: number
+  try {
+    fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ELOOP") return null
+    throw error
+  }
+  try {
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd, "utf8") : null
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+// リンクの値の区切り。POSIX では `\` はファイル名の文字である。
+const LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/
+
+/**
+ * target がリンクをたどって行き着く先が docRoot の実体の中か。まだ無い部分や切れたリンクも判定する。
+ * metatron の pathInside と同じ規則の独立した実装である。たどったリンクが 40 を超えたとき、
+ * 実在しない要素の後に `..` があるとき、判定できないときは false(外として扱う)。
+ */
+function targetInsideDocRoot(target: string, docRoot: string): boolean {
+  // realpath と同じく、要素を前から 1 つずつ処理する。まだ無い要素からは、残りを名前のまま付ける。
+  const resolve = (p: string): string => {
+    const absolute = path.resolve(p)
+    let resolved = path.parse(absolute).root
+    const pending = absolute
+      .slice(resolved.length)
+      .split(LINK_SEPARATOR)
+      .reverse()
+    let missing = false
+    let links = 0
+    while (pending.length > 0) {
+      const segment = pending.pop() as string
+      if (segment === "" || segment === ".") continue
+      if (segment === "..") {
+        if (missing) throw new Error("ENOENT")
+        resolved = path.dirname(resolved)
+        continue
+      }
+      const next = path.join(resolved, segment)
+      if (missing) {
+        resolved = next
+        continue
+      }
+      let stat: fs.Stats
+      try {
+        stat = fs.lstatSync(next)
+      } catch {
+        missing = true
+        resolved = next
+        continue
+      }
+      if (!stat.isSymbolicLink()) {
+        resolved = next
+        continue
+      }
+      links++
+      if (links > 40) throw new Error("ELOOP")
+      const link = fs.readlinkSync(next)
+      const linkRoot = path.parse(link).root
+      if (linkRoot !== "") resolved = path.resolve(linkRoot)
+      const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR)
+      for (let k = parts.length - 1; k >= 0; k--)
+        pending.push(parts[k] as string)
+    }
+    return resolved
+  }
+  try {
+    const relative = path.relative(fs.realpathSync(docRoot), resolve(target))
+    return (
+      relative === "" ||
+      (relative !== ".." &&
+        !relative.startsWith(`..${path.sep}`) &&
+        !path.isAbsolute(relative))
+    )
+  } catch {
+    return false
   }
 }
 
@@ -483,9 +588,24 @@ function loadPathsConfig(startDir?: string): {
   let parsed: unknown
   let parseOk = false
   try {
-    if (existsSafe(configPath)) {
-      parsed = JSON.parse(fs.readFileSync(configPath, "utf8"))
-      parseOk = true
+    // 外を指す symlink は、先の有無によらず「あるが読まない」として扱う(外のファイルの有無を出さない)。
+    let isLink = false
+    try {
+      isLink = fs.lstatSync(configPath).isSymbolicLink()
+    } catch {
+      // 無ければリンクでもない
+    }
+    const outside = isLink && !targetInsideDocRoot(configPath, docRoot)
+    if (outside || existsSafe(configPath)) {
+      const text = outside ? null : readTextInside(configPath, docRoot)
+      if (text === null) {
+        warnings.push(
+          "設定ファイルの実体が、そのフォルダの外にあるか通常のファイルでないため、読まずに既定値を使用します。"
+        )
+      } else {
+        parsed = JSON.parse(text)
+        parseOk = true
+      }
     }
   } catch {
     // 「設定ファイルが無い」は警告にしないが、「あるのに読めなかった」は 1 行添える。
@@ -717,6 +837,7 @@ export type DomainsUnreadableReason =
   | "invalid_json" // ブロック内が有効な JSON でない
   | "invalid_shape" // 検証 4 項目の 2〜4 に違反
   | "read_error" // 例外
+  | "outside_root" // 実体が docRoot の中の通常のファイルでない(外を指す symlink など)
 
 export interface DomainsRead {
   /** 契約 §1 の検証 4 項目をすべて満たしたドメインマップ。満たさなければ null。 */
@@ -739,18 +860,35 @@ export interface DomainsRead {
  * 契約 §1 の検証 4 項目を満たさない値は `domains: null`(=「読めない」)にする。
  * 例外は投げない。警告が要らない呼び出し元は `readDomains` を使う。
  */
+// 読まなかった理由を、guard-write の問い合わせと check-intent-env の警告に届ける。
+const OUTSIDE_ARCHITECTURE_WARNING =
+  "ARCHITECTURE.md の実体が、metatron.config.json のあるフォルダの外にあるか通常のファイルでないため、ドメインマップを読みませんでした。"
+
 export function readDomainsResult(startDir: string): DomainsRead {
   try {
-    const { architecture } = resolveDocPaths(startDir)
+    const { docRoot, architecture } = resolveDocPaths(startDir)
+    // 外のまだ無いパスを指すリンクや循環するリンクも、metatron の get domains と同じく outside_root にする。
+    if (!targetInsideDocRoot(architecture, docRoot))
+      return {
+        domains: null,
+        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        unreadable: "outside_root"
+      }
     if (!fs.existsSync(architecture))
       return {
         domains: null,
         warnings: [],
         unreadable: "architecture_missing"
       }
-    const { block, warnings } = findDomainsBlocks(
-      fs.readFileSync(architecture, "utf8")
-    )
+    // 外を指す symlink の先は読まない。metatron の get domains の outside_root と揃える。
+    const text = readTextInside(architecture, docRoot)
+    if (text === null)
+      return {
+        domains: null,
+        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        unreadable: "outside_root"
+      }
+    const { block, warnings } = findDomainsBlocks(text)
     if (block === null)
       return { domains: null, warnings, unreadable: "block_missing" }
     // 1. ブロック内が有効な JSON である。

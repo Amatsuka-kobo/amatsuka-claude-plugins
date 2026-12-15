@@ -6,6 +6,7 @@
 
 import fs from "node:fs"
 import path from "node:path"
+import { readRealFile } from "./inside-root.js"
 
 export const CHECKS_MARKER = "metatron:checks"
 
@@ -478,6 +479,7 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
     }
     const fromGlobs = check.from.map(compileGlob)
     let readable = 0
+    let outsideFiles = 0
     for (const file of files) {
       let values: Record<string, string> | null = null
       for (const glob of fromGlobs) {
@@ -496,9 +498,12 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
         skipped++
         continue
       }
-      let text: string
+      // 走査はリンクを除き、開始点の実体も確かめている。走査から読むまでの間にリンクへ
+      // 差し替えられたファイルは、リンクをたどらずに開くので読まずに飛ばす(ファイルごとに
+      // 実体を確かめ直すと、ファイル数×検査数だけ realpath が増えて遅くなる)。
+      let buf: Buffer | null
       try {
-        text = fs.readFileSync(path.join(root, file), "utf8")
+        buf = readRealFile(path.join(root, file))
       } catch {
         return {
           ok: false,
@@ -506,6 +511,12 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
           message: `検査「${check.id}」の対象 ${file} を読めませんでした。`
         }
       }
+      if (buf === null) {
+        skipped++
+        outsideFiles++
+        continue
+      }
+      const text = buf.toString("utf8")
       readable++
       checkedFiles.add(file)
       const toRes = check.to.map((g) => compileGlob(g).re)
@@ -538,7 +549,10 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
       return {
         ok: false,
         reason: "no_match",
-        message: `検査「${check.id}」の from に一致する ECMAScript のファイルがありません。glob が古くなっていないか確かめてください。`
+        message:
+          outsideFiles > 0
+            ? `検査「${check.id}」の from に一致するファイルは、実体が検査の基準のフォルダの外にあるか消えたため、${String(outsideFiles)} 件とも読みませんでした。`
+            : `検査「${check.id}」の from に一致する ECMAScript のファイルがありません。glob が古くなっていないか確かめてください。`
       }
     }
   }

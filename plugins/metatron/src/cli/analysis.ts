@@ -9,12 +9,17 @@ import {
   parseArchitectureForRead
 } from "../lib/architecture.js"
 import { loadConfig } from "../lib/config.js"
+import { pathInside } from "../lib/inside-root.js"
 import {
   diffArchitecture,
   type ArchitectureSection as ScanArchitectureSection,
   scan
 } from "../lib/scan.js"
-import { readDocument } from "./input.js"
+import {
+  outsideDocumentMessage,
+  outsideFolderMessage,
+  readDocument
+} from "./input.js"
 import {
   emitReadFailure,
   emitResult,
@@ -32,7 +37,7 @@ export function runScan(ctx: AnalysisContext): void {
   const command = "scan"
   try {
     // --architecture にフォルダの文書を渡したときは、そのフォルダを走査する。
-    let root: string | undefined
+    let options: { root: string; boundary: string } | undefined
     if (ctx.flags.architecture !== undefined) {
       const config = loadConfig(ctx.cwd)
       const resolved = resolveTarget(config, ctx.flags)
@@ -42,9 +47,16 @@ export function runScan(ctx: AnalysisContext): void {
         })
         return
       }
-      root = resolved.target.baseDir
+      const root = resolved.target.baseDir
+      if (!pathInside(root, config.docRoot)) {
+        emitReadFailure(command, "outside_root", outsideFolderMessage(root), {
+          warnings: config.warnings
+        })
+        return
+      }
+      options = { root, boundary: config.docRoot }
     }
-    const result = scan(ctx.cwd, root === undefined ? {} : { root })
+    const result = scan(ctx.cwd, options ?? {})
     noteWarnings(result.warnings)
     emitResult(command, { ok: true, ...result })
   } catch (error) {
@@ -64,7 +76,25 @@ export function runDiffArchitecture(ctx: AnalysisContext): void {
       return
     }
     const { target } = resolved
-    const file = readDocument(target.path)
+    if (!pathInside(target.baseDir, config.docRoot)) {
+      emitReadFailure(
+        command,
+        "outside_root",
+        outsideFolderMessage(target.baseDir),
+        { path: target.path, warnings: config.warnings }
+      )
+      return
+    }
+    const file = readDocument(target.path, config.docRoot)
+    if (file.outside) {
+      emitReadFailure(
+        command,
+        "outside_root",
+        outsideDocumentMessage(target.path),
+        { path: target.path, warnings: [...config.warnings, ...file.warnings] }
+      )
+      return
+    }
     const doc = parseArchitectureForRead(file.text)
     const domains = extractDomains(file.text)
 
@@ -73,7 +103,10 @@ export function runDiffArchitecture(ctx: AnalysisContext): void {
       body: section.body
     }))
 
-    const scanned = scan(ctx.cwd, { root: target.baseDir })
+    const scanned = scan(ctx.cwd, {
+      root: target.baseDir,
+      boundary: config.docRoot
+    })
     const result = diffArchitecture({
       scan: scanned,
       sections,

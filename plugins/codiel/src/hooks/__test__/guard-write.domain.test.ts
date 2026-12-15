@@ -434,3 +434,23 @@ test("symlink を使わない通常構成では既存の挙動が変わらない
     hook(real, "Write", path.join(real, ".codiel/reports/test-run-1.md"))
   ).toBe(null)
 })
+
+test("ARCHITECTURE.md が外を指すリンクなら、境界を黙って外さず理由を示して ask する", () => {
+  const root = setupRun()
+  advanceToImplement(root)
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "guard-write-outside-"))
+  writeArchitecture(outside, DOMAINS)
+  fs.symlinkSync(
+    path.join(outside, "ARCHITECTURE.md"),
+    path.join(root, "ARCHITECTURE.md")
+  )
+  runTs(CLI, ["set-domain", "--slug", SLUG, "--domain", "backend"], {
+    cwd: root
+  })
+  const r = hook(root, "Edit", path.join(root, "src/server/db.ts"))
+  expect(r?.permissionDecision).toBe("ask")
+  expect(r?.permissionDecisionReason).toContain(
+    "ドメインマップを読みませんでした"
+  )
+  fs.rmSync(outside, { recursive: true, force: true })
+})

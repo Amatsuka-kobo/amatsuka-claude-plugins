@@ -246,13 +246,15 @@ if (tplDir) {
 const docPaths = resolveDocPaths(startDir)
 const docRoot = docPaths.docRoot
 // 存在するファイルだけを返す(ディレクトリや未作成のパスは null)。
-const architecturePath = isFile(docPaths.architecture)
-  ? docPaths.architecture
-  : null
+const domains = readDomainsResult(startDir)
+// 外を指す symlink の文書は、読まないので無いものとして扱う。
+const architecturePath =
+  isFile(docPaths.architecture) && domains.unreadable !== "outside_root"
+    ? docPaths.architecture
+    : null
 // docRoot に metatron.config.json があるか。knowledgeTarget の判定に使う。
 const metatronConfig = isFile(path.join(docRoot, DOC_CONFIG_FILENAME))
 
-const domains = readDomainsResult(startDir)
 // 契約 §1: 警告は経路を問わず返す。読み取り専用のこのスクリプトも黙って落とさない。
 // configWarnings は「既定値へ落とした理由」と文書構造の指摘を 1 本で返す。
 const configWarnings = [...docPaths.warnings, ...domains.warnings]

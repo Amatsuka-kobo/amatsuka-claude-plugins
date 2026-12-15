@@ -2,8 +2,9 @@ import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { expect, test } from "vitest"
+import { readDocument } from "../../../metatron/src/cli/input.js"
 import { loadConfig } from "../../../metatron/src/lib/config.js"
-import { resolveDocPaths } from "../hooks/lib.js"
+import { readDomainsResult, resolveDocPaths } from "../hooks/lib.js"
 import {
   expectTwoWayMatch,
   gitRepo,
@@ -265,4 +266,190 @@ test("ケース 16g: injection.excludeAgentTypes の検査で 2 実装の警告�
     )
     expectTwoWayMatch(dir, label)
   }
+})
+
+test("ケース 16f: 外を指す metatron.config.json は、2 実装とも読まずに既定値と警告にする", () => {
+  const outside = tmpdir()
+  write(
+    outside,
+    "cfg.json",
+    '{"version":1,"paths":{"architecture":["docs/ARCHITECTURE.md"]}}'
+  )
+  const dir = gitRepo()
+  fs.symlinkSync(
+    path.join(outside, "cfg.json"),
+    path.join(dir, "metatron.config.json")
+  )
+  expectTwoWayMatch(dir, "外を指す設定ファイル")
+  const config = loadConfig(dir)
+  expect(config.folderArchitecturePaths).toEqual([])
+  expect(config.warnings.join("\n")).toContain("外にある")
+  expect(resolveDocPaths(dir).warnings.join("\n")).toContain("外にある")
+})
+
+test("ケース 16f: 中を指す metatron.config.json は、2 実装とも今までどおり読む", () => {
+  const dir = gitRepo()
+  write(
+    dir,
+    "shared/cfg.json",
+    '{"version":1,"paths":{"architecture":["docs/ARCHITECTURE.md"]}}'
+  )
+  fs.symlinkSync("shared/cfg.json", path.join(dir, "metatron.config.json"))
+  expectTwoWayMatch(dir, "中を指す設定ファイル")
+  expect(loadConfig(dir).warnings).toEqual([])
+})
+
+/** 同じ ARCHITECTURE.md を、metatron は外として扱い codiel は outside_root にするかを比べる。 */
+function expectSameOutside(dir: string, label: string): boolean {
+  const architecture = path.join(dir, "ARCHITECTURE.md")
+  const metatronOutside = readDocument(architecture, dir).outside
+  const codielOutside = readDomainsResult(dir).unreadable === "outside_root"
+  expect(codielOutside, `${label}: 外として扱うか`).toBe(metatronOutside)
+  return metatronOutside
+}
+
+const DOMAINS_ARCHITECTURE = [
+  "# A",
+  "",
+  "```json metatron:domains",
+  '{"impl":["src/**"]}',
+  "```",
+  ""
+].join("\n")
+
+test("ケース 16f: リンクの ARCHITECTURE.md を、2 実装とも同じく外か中か判定する", () => {
+  const outside = tmpdir()
+  const outsideArch = write(outside, "arch.md", DOMAINS_ARCHITECTURE)
+  const cases: [string, (dir: string) => void, boolean][] = [
+    [
+      "外の既存ファイル",
+      (dir) => fs.symlinkSync(outsideArch, path.join(dir, "ARCHITECTURE.md")),
+      true
+    ],
+    [
+      "外のまだ無いパス",
+      (dir) =>
+        fs.symlinkSync(
+          path.join(outside, "none.md"),
+          path.join(dir, "ARCHITECTURE.md")
+        ),
+      true
+    ],
+    [
+      "循環",
+      (dir) =>
+        fs.symlinkSync("ARCHITECTURE.md", path.join(dir, "ARCHITECTURE.md")),
+      true
+    ],
+    [
+      "無い要素の後の ..",
+      (dir) =>
+        fs.symlinkSync("missing/../x.md", path.join(dir, "ARCHITECTURE.md")),
+      true
+    ],
+    [
+      "フォルダ",
+      (dir) => fs.mkdirSync(path.join(dir, "ARCHITECTURE.md")),
+      true
+    ],
+    [
+      "中のまだ無いパス",
+      (dir) =>
+        fs.symlinkSync("docs/none.md", path.join(dir, "ARCHITECTURE.md")),
+      false
+    ],
+    [
+      "中の既存ファイル",
+      (dir) => {
+        write(dir, "shared/arch.md", DOMAINS_ARCHITECTURE)
+        fs.symlinkSync("shared/arch.md", path.join(dir, "ARCHITECTURE.md"))
+      },
+      false
+    ]
+  ]
+  for (const [label, arrange, outsideExpected] of cases) {
+    const dir = gitRepo()
+    arrange(dir)
+    expect(expectSameOutside(dir, label), label).toBe(outsideExpected)
+  }
+})
+
+test("ケース 16f: 外を指す ARCHITECTURE.md のドメインマップは、2 実装とも読まない", () => {
+  const outside = tmpdir()
+  const arch = write(
+    outside,
+    "arch.md",
+    [
+      "# A",
+      "",
+      "```json metatron:domains",
+      '{"impl":["src/**"]}',
+      "```",
+      ""
+    ].join("\n")
+  )
+  const dir = gitRepo()
+  fs.symlinkSync(arch, path.join(dir, "ARCHITECTURE.md"))
+  expectTwoWayMatch(dir, "外を指す ARCHITECTURE.md")
+  expect(readDomainsResult(dir)).toMatchObject({
+    domains: null,
+    unreadable: "outside_root"
+  })
+})
+
+test("ケース 16f: 中を指す ARCHITECTURE.md のドメインマップは、2 実装とも今までどおり読む", () => {
+  const dir = gitRepo()
+  write(
+    dir,
+    "shared/arch.md",
+    [
+      "# A",
+      "",
+      "```json metatron:domains",
+      '{"impl":["src/**"]}',
+      "```",
+      ""
+    ].join("\n")
+  )
+  fs.symlinkSync("shared/arch.md", path.join(dir, "ARCHITECTURE.md"))
+  expect(readDomainsResult(dir).domains).toEqual({ impl: ["src/**"] })
+  expectTwoWayMatch(dir, "中を指す ARCHITECTURE.md")
+})
+
+test("ケース 16f: 要素の多い切れたリンクの ARCHITECTURE.md も、すぐに判定する", () => {
+  const dir = gitRepo()
+  fs.symlinkSync(
+    Array(2000).fill("a").join("/"),
+    path.join(dir, "ARCHITECTURE.md")
+  )
+  const started = performance.now()
+  expect(expectSameOutside(dir, "要素の多い切れたリンク")).toBe(false)
+  expect(performance.now() - started).toBeLessThan(2000)
+})
+
+test("ケース 16f: 切れたリンクとフォルダの metatron.config.json で、2 実装の警告が揃う", () => {
+  const outside = tmpdir()
+  const dangling = gitRepo()
+  fs.symlinkSync(
+    path.join(outside, "none.json"),
+    path.join(dangling, "metatron.config.json")
+  )
+  expectTwoWayMatch(dangling, "切れたリンクの設定ファイル")
+  const folder = gitRepo()
+  fs.mkdirSync(path.join(folder, "metatron.config.json"))
+  expectTwoWayMatch(folder, "フォルダの設定ファイル")
+})
+
+test("ケース 16f: たどったリンクが 40 を超える鎖は、2 実装とも外として扱う", () => {
+  const dir = gitRepo()
+  for (let k = 0; k < 14; k++) {
+    const next = `l${String(k + 1)}`
+    fs.symlinkSync(
+      `${next}/../${next}/../${next}`,
+      path.join(dir, `l${String(k)}`)
+    )
+  }
+  fs.mkdirSync(path.join(dir, "l14"))
+  fs.symlinkSync("l0/x.md", path.join(dir, "ARCHITECTURE.md"))
+  expect(expectSameOutside(dir, "リンクの総数の上限")).toBe(true)
 })

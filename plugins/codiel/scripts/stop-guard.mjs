@@ -12,6 +12,7 @@ async function readStdin() {
   for await (const chunk of process.stdin) data += chunk;
   return JSON.parse(data);
 }
+var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 function findProjectRoot(startDir) {
   let dir = startDir;
   while (true) {

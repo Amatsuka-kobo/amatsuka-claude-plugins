@@ -1,8 +1,98 @@
 #!/usr/bin/env node
 
 // src/lib/checks.ts
+import fs2 from "node:fs";
+import path2 from "node:path";
+
+// src/lib/inside-root.ts
 import fs from "node:fs";
 import path from "node:path";
+function realFileInside(file, root) {
+  try {
+    const real = fs.realpathSync(file);
+    const relative = path.relative(fs.realpathSync(root), real);
+    const inside = fs.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+    return inside ? real : null;
+  } catch {
+    return null;
+  }
+}
+function readRealFile(real) {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  let fd;
+  try {
+    fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  } catch (error) {
+    if (error.code === "ELOOP") return null;
+    throw error;
+  }
+  try {
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+function errno(code, message) {
+  const err = new Error(`${code}: ${message}`);
+  err.code = code;
+  return err;
+}
+var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+function resolveLoose(p) {
+  const absolute = path.resolve(p);
+  let resolved = path.parse(absolute).root;
+  const pending = absolute.slice(resolved.length).split(LINK_SEPARATOR).reverse();
+  let missing = false;
+  let links = 0;
+  while (pending.length > 0) {
+    const segment = pending.pop();
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      if (missing) {
+        throw errno("ENOENT", `no such directory before '..', '${resolved}'`);
+      }
+      resolved = path.dirname(resolved);
+      continue;
+    }
+    const next = path.join(resolved, segment);
+    if (missing) {
+      resolved = next;
+      continue;
+    }
+    let stat;
+    try {
+      stat = fs.lstatSync(next);
+    } catch {
+      missing = true;
+      resolved = next;
+      continue;
+    }
+    if (!stat.isSymbolicLink()) {
+      resolved = next;
+      continue;
+    }
+    links++;
+    if (links > 40) {
+      throw errno("ELOOP", `too many symbolic links encountered, '${p}'`);
+    }
+    const link = fs.readlinkSync(next);
+    const linkRoot = path.parse(link).root;
+    if (linkRoot !== "") resolved = path.resolve(linkRoot);
+    const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR);
+    for (let k = parts.length - 1; k >= 0; k--) pending.push(parts[k]);
+  }
+  return resolved;
+}
+function pathInside(p, root) {
+  try {
+    const relative = path.relative(fs.realpathSync(root), resolveLoose(p));
+    return relative === "" || relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
+
+// src/lib/checks.ts
 var CHECKS_MARKER = "metatron:checks";
 var MAX_CHECK_FILES = 2e4;
 var ECMASCRIPT_EXTENSIONS = /* @__PURE__ */ new Set([
@@ -269,13 +359,13 @@ function extractImports(text) {
   return [...found.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
 }
 function toPosix(p) {
-  return p.split(path.sep).join("/");
+  return p.split(path2.sep).join("/");
 }
 function walk(root, start, out) {
-  const absolute = path.join(root, start);
+  const absolute = path2.join(root, start);
   let entries;
   try {
-    entries = fs.readdirSync(absolute, { withFileTypes: true });
+    entries = fs2.readdirSync(absolute, { withFileTypes: true });
   } catch {
     return "unreadable";
   }
@@ -302,24 +392,24 @@ function runChecks(root, checks) {
   const violations = [];
   const checkedFiles = /* @__PURE__ */ new Set();
   let skipped = 0;
-  const realRoot = fs.realpathSync(root);
+  const realRoot = fs2.realpathSync(root);
   for (const check of checks) {
     const files = [];
     for (const start of startDirectories(check.from)) {
-      const startPath = path.join(root, start);
+      const startPath = path2.join(root, start);
       let stat;
       try {
-        stat = fs.lstatSync(startPath);
+        stat = fs2.lstatSync(startPath);
       } catch {
         continue;
       }
       let real;
       try {
-        real = fs.realpathSync(startPath);
+        real = fs2.realpathSync(startPath);
       } catch {
         continue;
       }
-      if (real !== realRoot && !real.startsWith(`${realRoot}${path.sep}`)) {
+      if (real !== realRoot && !real.startsWith(`${realRoot}${path2.sep}`)) {
         return {
           ok: false,
           reason: "outside_root",
@@ -349,6 +439,7 @@ function runChecks(root, checks) {
     }
     const fromGlobs = check.from.map(compileGlob);
     let readable = 0;
+    let outsideFiles = 0;
     for (const file of files) {
       let values = null;
       for (const glob of fromGlobs) {
@@ -363,13 +454,13 @@ function runChecks(root, checks) {
       if (values === null) continue;
       const bound = values;
       if (check.exceptFrom.some((g) => bindGlob(g, bound).test(file))) continue;
-      if (!ECMASCRIPT_EXTENSIONS.has(path.extname(file))) {
+      if (!ECMASCRIPT_EXTENSIONS.has(path2.extname(file))) {
         skipped++;
         continue;
       }
-      let text;
+      let buf;
       try {
-        text = fs.readFileSync(path.join(root, file), "utf8");
+        buf = readRealFile(path2.join(root, file));
       } catch {
         return {
           ok: false,
@@ -377,6 +468,12 @@ function runChecks(root, checks) {
           message: `\u691C\u67FB\u300C${check.id}\u300D\u306E\u5BFE\u8C61 ${file} \u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002`
         };
       }
+      if (buf === null) {
+        skipped++;
+        outsideFiles++;
+        continue;
+      }
+      const text = buf.toString("utf8");
       readable++;
       checkedFiles.add(file);
       const toRes = check.to.map((g) => compileGlob(g).re);
@@ -386,7 +483,7 @@ function runChecks(root, checks) {
         const relative = spec === "." || spec === ".." || spec.startsWith("./") || spec.startsWith("../");
         if (!relative) continue;
         const target = toPosix(
-          path.normalize(path.join(path.dirname(file), imp.specifier))
+          path2.normalize(path2.join(path2.dirname(file), imp.specifier))
         );
         if (target === ".." || target.startsWith("../")) continue;
         if (!toRes.some((re) => re.test(target))) continue;
@@ -405,7 +502,7 @@ function runChecks(root, checks) {
       return {
         ok: false,
         reason: "no_match",
-        message: `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B ECMAScript \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093\u3002glob \u304C\u53E4\u304F\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`
+        message: outsideFiles > 0 ? `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B\u30D5\u30A1\u30A4\u30EB\u306F\u3001\u5B9F\u4F53\u304C\u691C\u67FB\u306E\u57FA\u6E96\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u6D88\u3048\u305F\u305F\u3081\u3001${String(outsideFiles)} \u4EF6\u3068\u3082\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002` : `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B ECMAScript \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093\u3002glob \u304C\u53E4\u304F\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`
       };
     }
   }
@@ -1106,8 +1203,8 @@ function extractChecks(text) {
 
 // src/lib/config.ts
 import { spawnSync } from "node:child_process";
-import fs2 from "node:fs";
-import path2 from "node:path";
+import fs3 from "node:fs";
+import path3 from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var ARCHITECTURE_PATH = "ARCHITECTURE.md";
@@ -1117,21 +1214,21 @@ function isPlainObject(value) {
 }
 function realpathOrSelf(dir) {
   try {
-    return fs2.realpathSync(dir);
+    return fs3.realpathSync(dir);
   } catch {
     return dir;
   }
 }
 function hasConfigFile(dir) {
   try {
-    return fs2.existsSync(path2.join(dir, CONFIG_FILENAME));
+    return fs3.existsSync(path3.join(dir, CONFIG_FILENAME));
   } catch {
     return false;
   }
 }
 function existsGit(dir) {
   try {
-    return fs2.existsSync(path2.join(dir, ".git"));
+    return fs3.existsSync(path3.join(dir, ".git"));
   } catch {
     return false;
   }
@@ -1147,20 +1244,20 @@ function gitToplevel(cwd) {
     if (res.status !== 0) return null;
     const out = res.stdout?.trim();
     if (!out) return null;
-    return path2.resolve(out);
+    return path3.resolve(out);
   } catch {
     return null;
   }
 }
 function findDocRoot(startDir) {
-  const start = realpathOrSelf(path2.resolve(startDir ?? process.cwd()));
+  const start = realpathOrSelf(path3.resolve(startDir ?? process.cwd()));
   if (hasConfigFile(start)) return start;
   const top = gitToplevel(start);
   let dir = start;
   while (true) {
     if (hasConfigFile(dir)) return dir;
     if (top ? dir === top : existsGit(dir)) break;
-    const parent = path2.dirname(dir);
+    const parent = path3.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -1171,10 +1268,10 @@ function normalizeSeparators(value) {
   return value.replace(/\\/g, "/");
 }
 function looksAbsolute(value) {
-  return path2.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
+  return path3.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
 }
 function toPosix2(value) {
-  return value.split(path2.sep).join("/");
+  return value.split(path3.sep).join("/");
 }
 function resolveConfiguredPath(docRoot, raw, label, warnings) {
   if (typeof raw !== "string" || raw.trim() === "") {
@@ -1188,9 +1285,9 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
     );
     return null;
   }
-  const absolute = path2.resolve(docRoot, value);
-  const relative = path2.relative(docRoot, absolute);
-  const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative);
+  const absolute = path3.resolve(docRoot, value);
+  const relative = path3.relative(docRoot, absolute);
+  const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path3.sep}`) || path3.isAbsolute(relative);
   if (escapes) {
     warnings.push(
       `${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
@@ -1202,13 +1299,13 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
 function resolveFolderArchitectures(docRoot, raw, warnings) {
   if (raw === void 0) return [];
   const items = Array.isArray(raw) ? raw : [raw];
-  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
   const result = [];
   items.forEach((item, index) => {
     const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
     const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
     if (absolute === null) return;
-    if (path2.basename(absolute) !== ARCHITECTURE_PATH) {
+    if (path3.basename(absolute) !== ARCHITECTURE_PATH) {
       warnings.push(
         `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
       );
@@ -1226,28 +1323,28 @@ function renamedFolders(docRoot, raw) {
   for (const item of items) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
     if (absolute === null) continue;
-    if (path2.basename(absolute) === ARCHITECTURE_PATH) continue;
+    if (path3.basename(absolute) === ARCHITECTURE_PATH) continue;
     if (!result.includes(absolute)) result.push(absolute);
   }
   return result;
 }
 function isFileSafe(target) {
   try {
-    return fs2.statSync(target).isFile();
+    return fs3.statSync(target).isFile();
   } catch {
     return false;
   }
 }
 function sameFile(a, b) {
   try {
-    return fs2.realpathSync(a) === fs2.realpathSync(b);
+    return fs3.realpathSync(a) === fs3.realpathSync(b);
   } catch {
     return false;
   }
 }
 function migrationWarning(docRoot, folders, warnings, renamed = []) {
-  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
-  const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
+  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
+  const legacy = path3.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
   const rootExists = isFileSafe(root);
   const parts = [];
   const candidates = [];
@@ -1261,14 +1358,14 @@ function migrationWarning(docRoot, folders, warnings, renamed = []) {
     const listed = [...folders, ...renamed].filter((p) => isFileSafe(p));
     if (listed.length > 0) {
       candidates.push(...listed);
-      const names = listed.map((p) => toPosix2(path2.relative(docRoot, p))).join("\u30FB");
+      const names = listed.map((p) => toPosix2(path3.relative(docRoot, p))).join("\u30FB");
       parts.push(
         `\u6B63\u672C\u306E ${ARCHITECTURE_PATH} \u304C\u3042\u308A\u307E\u305B\u3093\u3002${names} \u306E\u3046\u3061\u6B63\u672C\u306B\u3059\u308B\u3082\u306E\u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
       );
     }
   }
   if (parts.length > 0) warnings.push(parts.join(""));
-  return candidates.map((p) => toPosix2(path2.relative(docRoot, p)));
+  return candidates.map((p) => toPosix2(path3.relative(docRoot, p)));
 }
 function resolveExcludeAgentTypes(source, warnings) {
   const injection = source?.injection;
@@ -1284,7 +1381,7 @@ function resolveExcludeAgentTypes(source, warnings) {
   return [...new Set(raw.map((v) => v.trim()))];
 }
 function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
-  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
   const migrationCandidates = migrationWarning(
     docRoot,
     folders,
@@ -1307,27 +1404,46 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings, exclu
 function defaultsFor(docRoot, warnings) {
   return buildConfig(
     docRoot,
-    path2.join(docRoot, CONFIG_FILENAME),
+    path3.join(docRoot, CONFIG_FILENAME),
     false,
     [],
     warnings
   );
 }
+function isSymlink(p) {
+  try {
+    return fs3.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+var OutsideConfigError = class extends Error {
+};
+function readConfigText(configPath, docRoot) {
+  const real = realFileInside(configPath, docRoot);
+  const buf = real === null ? null : readRealFile(real);
+  if (buf === null) throw new OutsideConfigError(configPath);
+  return buf.toString("utf8");
+}
 function loadConfigInner(startDir) {
   const warnings = [];
   const docRoot = findDocRoot(startDir);
-  const configPath = path2.join(docRoot, CONFIG_FILENAME);
+  const configPath = path3.join(docRoot, CONFIG_FILENAME);
   let configExists = false;
   let parsed;
   let parseOk = false;
   try {
-    if (fs2.existsSync(configPath)) {
+    const outside = isSymlink(configPath) && !pathInside(configPath, docRoot);
+    if (outside || fs3.existsSync(configPath)) {
       configExists = true;
-      parsed = JSON.parse(fs2.readFileSync(configPath, "utf8"));
+      if (outside) throw new OutsideConfigError(configPath);
+      parsed = JSON.parse(readConfigText(configPath, docRoot));
       parseOk = true;
     }
-  } catch {
-    warnings.push("\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002");
+  } catch (error) {
+    warnings.push(
+      error instanceof OutsideConfigError ? "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u5B9F\u4F53\u304C\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307E\u305A\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002" : "\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
+    );
   }
   let source;
   if (parseOk) {
@@ -1377,7 +1493,7 @@ function loadConfig(startDir) {
   } catch {
     let docRoot;
     try {
-      docRoot = path2.resolve(startDir ?? process.cwd());
+      docRoot = path3.resolve(startDir ?? process.cwd());
     } catch {
       docRoot = startDir ?? ".";
     }
@@ -1389,8 +1505,8 @@ function loadConfig(startDir) {
 
 // src/lib/scan.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs4 from "node:fs";
+import path4 from "node:path";
 var ARCHITECTURE_SECTIONS = [
   "\u30B7\u30B9\u30C6\u30E0\u6982\u8981",
   "\u6280\u8853\u30B9\u30BF\u30C3\u30AF",
@@ -1518,22 +1634,25 @@ function compareStrings(a, b) {
   if (a > b) return 1;
   return 0;
 }
-function readTextFile(file) {
+function readTextFile(file, boundary) {
+  const real = realFileInside(file, boundary);
+  if (real === null) return null;
   try {
-    return fs3.readFileSync(file, "utf8");
+    return readRealFile(real)?.toString("utf8") ?? null;
   } catch {
     return null;
   }
 }
-function fileExists(file) {
+function fileExists(file, boundary) {
+  if (!pathInside(file, boundary)) return false;
   try {
-    return fs3.statSync(file).isFile();
+    return fs4.statSync(file).isFile();
   } catch {
     return false;
   }
 }
-function readJsonFile(file) {
-  const text = readTextFile(file);
+function readJsonFile(file, root) {
+  const text = readTextFile(file, root);
   if (text === null) return null;
   try {
     return JSON.parse(text);
@@ -1541,8 +1660,8 @@ function readJsonFile(file) {
     return null;
   }
 }
-function readJsoncFile(file) {
-  const text = readTextFile(file);
+function readJsoncFile(file, root) {
+  const text = readTextFile(file, root);
   if (text === null) return null;
   try {
     return JSON.parse(text);
@@ -1727,11 +1846,11 @@ function isIgnored(ignored, rel, isDirectory) {
   return ignored.has(isDirectory ? `${rel}/` : rel);
 }
 function rootFile(root, ignored, rel) {
-  return ignored.has(rel) ? null : path3.join(root, rel);
+  return ignored.has(rel) ? null : path4.join(root, rel);
 }
-function readRootText(root, ignored, rel) {
+function readRootText(root, ignored, rel, boundary) {
   const file = rootFile(root, ignored, rel);
-  return file === null ? null : readTextFile(file);
+  return file === null ? null : readTextFile(file, boundary);
 }
 function recordFile(state, rel) {
   state.fileCount += 1;
@@ -1765,7 +1884,7 @@ function walkDirectory(state, dir, rel, depth) {
   if (state.truncation.walk) return;
   let dirents;
   try {
-    dirents = fs3.readdirSync(dir, { withFileTypes: true });
+    dirents = fs4.readdirSync(dir, { withFileTypes: true });
   } catch {
     state.unreadable.push(rel === "" ? "." : rel);
     return;
@@ -1783,7 +1902,7 @@ function walkDirectory(state, dir, rel, depth) {
       if (EXCLUDED_DIRECTORY_NAMES.has(dirent.name)) continue;
       if (depth + 1 <= 2) state.dirs.add(childRel);
       pushTree(state, childRel, depth + 1, "directory");
-      walkDirectory(state, path3.join(dir, dirent.name), childRel, depth + 1);
+      walkDirectory(state, path4.join(dir, dirent.name), childRel, depth + 1);
     } else if (dirent.isFile()) {
       recordFile(state, childRel);
       pushTree(state, childRel, depth + 1, "file");
@@ -1815,12 +1934,12 @@ function testFilePattern(rel) {
   }
   return null;
 }
-function scanPackageManager(root, ignored, packageJson, warnings) {
+function scanPackageManager(root, ignored, packageJson, warnings, boundary) {
   const lockfiles = [];
   let name = null;
   for (const entry of LOCKFILES) {
     const file = rootFile(root, ignored, entry.file);
-    if (file === null || !fileExists(file)) continue;
+    if (file === null || !fileExists(file, boundary)) continue;
     lockfiles.push(entry.file);
     if (name === null) name = entry.name;
   }
@@ -1840,7 +1959,7 @@ function tomlValue(text, key) {
   const re = new RegExp(`^\\s*${key}\\s*=\\s*["']([^"']*)["']\\s*$`, "m");
   return re.exec(text)?.[1];
 }
-function scanLanguages(root, ignored, packageJson) {
+function scanLanguages(root, ignored, packageJson, boundary) {
   const out = [];
   if (packageJson !== null) {
     const details = {};
@@ -1854,9 +1973,9 @@ function scanLanguages(root, ignored, packageJson) {
     out.push({ name: "Node.js", source: "package.json", details });
   }
   const tsconfigPath = rootFile(root, ignored, "tsconfig.json");
-  if (tsconfigPath !== null && fileExists(tsconfigPath)) {
+  if (tsconfigPath !== null && fileExists(tsconfigPath, boundary) && realFileInside(tsconfigPath, boundary) !== null) {
     const details = {};
-    const parsed = readJsoncFile(tsconfigPath);
+    const parsed = readJsoncFile(tsconfigPath, boundary);
     if (isPlainObject2(parsed)) {
       const options = parsed.compilerOptions;
       if (isPlainObject2(options)) {
@@ -1870,7 +1989,7 @@ function scanLanguages(root, ignored, packageJson) {
     }
     out.push({ name: "TypeScript", source: "tsconfig.json", details });
   }
-  const pyproject = readRootText(root, ignored, "pyproject.toml");
+  const pyproject = readRootText(root, ignored, "pyproject.toml", boundary);
   if (pyproject !== null) {
     const details = {};
     const requires = tomlValue(pyproject, "requires-python");
@@ -1879,7 +1998,7 @@ function scanLanguages(root, ignored, packageJson) {
     if (name !== void 0) details.name = name;
     out.push({ name: "Python", source: "pyproject.toml", details });
   }
-  const goMod = readRootText(root, ignored, "go.mod");
+  const goMod = readRootText(root, ignored, "go.mod", boundary);
   if (goMod !== null) {
     const details = {};
     const moduleName = /^module\s+(\S+)\s*$/m.exec(goMod)?.[1];
@@ -1888,7 +2007,7 @@ function scanLanguages(root, ignored, packageJson) {
     if (goVersion !== void 0) details.go = goVersion;
     out.push({ name: "Go", source: "go.mod", details });
   }
-  const cargo = readRootText(root, ignored, "Cargo.toml");
+  const cargo = readRootText(root, ignored, "Cargo.toml", boundary);
   if (cargo !== null) {
     const details = {};
     const edition = tomlValue(cargo, "edition");
@@ -1950,7 +2069,7 @@ function scanScripts(packageJson, packageManager) {
   }
   return { scripts, commands };
 }
-function scanTestFrameworks(root, state, dependencies) {
+function scanTestFrameworks(root, state, dependencies, boundary) {
   const configs = [];
   const seenConfigs = /* @__PURE__ */ new Set();
   for (const entry of state.tree) {
@@ -1972,7 +2091,12 @@ function scanTestFrameworks(root, state, dependencies) {
     seenConfigs.add(key);
     configs.push({ framework, path: entry.path });
   }
-  const pyproject = readRootText(root, state.ignored, "pyproject.toml");
+  const pyproject = readRootText(
+    root,
+    state.ignored,
+    "pyproject.toml",
+    boundary
+  );
   if (pyproject !== null && /^\s*\[tool\.pytest/m.test(pyproject)) {
     configs.push({ framework: "pytest", path: "pyproject.toml" });
   }
@@ -2033,7 +2157,7 @@ function collectMarkdownFiles(dir, rel, depth, maxDepth, out, limit, ignored) {
   if (depth > maxDepth || out.length >= limit) return;
   let dirents;
   try {
-    dirents = fs3.readdirSync(dir, { withFileTypes: true });
+    dirents = fs4.readdirSync(dir, { withFileTypes: true });
   } catch {
     return;
   }
@@ -2045,7 +2169,7 @@ function collectMarkdownFiles(dir, rel, depth, maxDepth, out, limit, ignored) {
     if (dirent.isDirectory()) {
       if (EXCLUDED_DIRECTORY_NAMES.has(dirent.name)) continue;
       collectMarkdownFiles(
-        path3.join(dir, dirent.name),
+        path4.join(dir, dirent.name),
         childRel,
         depth + 1,
         maxDepth,
@@ -2058,11 +2182,11 @@ function collectMarkdownFiles(dir, rel, depth, maxDepth, out, limit, ignored) {
     }
   }
 }
-function scanDocuments(root, limits, truncation, ignored) {
+function scanDocuments(root, boundary, limits, truncation, ignored, warnings) {
   const targets = [];
   let rootEntries = [];
   try {
-    rootEntries = fs3.readdirSync(root, { withFileTypes: true });
+    rootEntries = fs4.readdirSync(root, { withFileTypes: true });
   } catch {
     rootEntries = [];
   }
@@ -2073,9 +2197,16 @@ function scanDocuments(root, limits, truncation, ignored) {
     if (lower === "readme.md" || lower === "claude.md")
       targets.push(dirent.name);
   }
-  const docsDir = path3.join(root, "docs");
+  const docsDir = path4.join(root, "docs");
   const docsFiles = [];
-  if (!isIgnored(ignored, "docs", true)) {
+  const docsIgnored = isIgnored(ignored, "docs", true);
+  const docsInside = docsIgnored || pathInside(docsDir, boundary);
+  if (!docsInside) {
+    warnings.push(
+      "docs \u306E\u5B9F\u4F53\u304C metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u305F\u3081\u3001\u305D\u306E\u4E2D\u306E\u6587\u66F8\u3092\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002"
+    );
+  }
+  if (docsInside && !docsIgnored) {
     collectMarkdownFiles(
       docsDir,
       "docs",
@@ -2088,24 +2219,35 @@ function scanDocuments(root, limits, truncation, ignored) {
   }
   for (const file of docsFiles) targets.push(file);
   const documents = [];
+  const outsideDocuments = [];
   for (const rel of targets) {
     if (documents.length >= limits.maxDocuments) {
       truncation.documents = true;
       break;
     }
-    const text = readTextFile(path3.join(root, rel));
-    if (text === null) continue;
+    const file = path4.join(root, rel);
+    const text = readTextFile(file, boundary);
+    if (text === null) {
+      if (realFileInside(file, boundary) === null) outsideDocuments.push(rel);
+      continue;
+    }
     const { headings, truncated } = extractHeadings(
       text,
       limits.maxHeadingsPerDocument
     );
     documents.push({ path: rel, headings, truncated });
   }
+  if (outsideDocuments.length > 0) {
+    warnings.push(
+      `${outsideDocuments.join(", ")} \u306E\u5B9F\u4F53\u304C metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u3001\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u898B\u51FA\u3057\u3092\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002`
+    );
+  }
   return documents;
 }
 function scanInner(startDir, options) {
   const limits = { ...DEFAULT_SCAN_LIMITS, ...options.limits };
-  const root = options.root !== void 0 ? path3.resolve(options.root) : findDocRoot(startDir);
+  const root = options.root !== void 0 ? path4.resolve(options.root) : findDocRoot(startDir);
+  const boundary = options.boundary !== void 0 ? path4.resolve(options.boundary) : root;
   const warnings = [];
   const truncation = {
     walk: false,
@@ -2139,10 +2281,25 @@ function scanInner(startDir, options) {
     );
   }
   const packageJsonPath = rootFile(root, state.ignored, "package.json");
-  const packageJsonRaw = packageJsonPath === null ? null : readJsonFile(packageJsonPath);
-  const packageJsonExists = packageJsonPath !== null && fileExists(packageJsonPath);
+  const packageJsonRaw = packageJsonPath === null ? null : readJsonFile(packageJsonPath, boundary);
+  const packageJsonExists = packageJsonPath !== null && fileExists(packageJsonPath, boundary);
   const packageJson = isPlainObject2(packageJsonRaw) ? packageJsonRaw : null;
-  if (packageJsonExists && packageJson === null) {
+  const skippedConfigs = [
+    "package.json",
+    "tsconfig.json",
+    "pyproject.toml",
+    "go.mod",
+    "Cargo.toml"
+  ].filter((rel) => {
+    const file = rootFile(root, state.ignored, rel);
+    return file !== null && (!pathInside(file, boundary) || fs4.existsSync(file) && realFileInside(file, boundary) === null);
+  });
+  if (skippedConfigs.length > 0) {
+    warnings.push(
+      `${skippedConfigs.join(", ")} \u306E\u5B9F\u4F53\u304C metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u3001\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002`
+    );
+  }
+  if (packageJsonExists && packageJson === null && !skippedConfigs.includes("package.json")) {
     warnings.push(
       "package.json \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u3001\u4F9D\u5B58\u3068\u30B3\u30DE\u30F3\u30C9\u3092\u53CE\u96C6\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002"
     );
@@ -2151,18 +2308,26 @@ function scanInner(startDir, options) {
     root,
     state.ignored,
     packageJson,
-    warnings
+    warnings,
+    boundary
   );
-  const languages = scanLanguages(root, state.ignored, packageJson);
+  const languages = scanLanguages(root, state.ignored, packageJson, boundary);
   const dependencies = {
     source: packageJson === null ? null : "package.json",
     dependencies: toDependencyEntries(packageJson?.dependencies),
     devDependencies: toDependencyEntries(packageJson?.devDependencies)
   };
   const { scripts, commands } = scanScripts(packageJson, packageManager.name);
-  const testFrameworks = scanTestFrameworks(root, state, dependencies);
+  const testFrameworks = scanTestFrameworks(root, state, dependencies, boundary);
   const domainCandidates = scanDomainCandidates(state);
-  const documents = scanDocuments(root, limits, truncation, state.ignored);
+  const documents = scanDocuments(
+    root,
+    boundary,
+    limits,
+    truncation,
+    state.ignored,
+    warnings
+  );
   if (truncation.walk) {
     truncation.notes.push(
       `\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u8D70\u67FB\u3092 ${String(limits.maxEntries)} \u30A8\u30F3\u30C8\u30EA\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F\u3002`
@@ -2213,7 +2378,7 @@ function scan(startDir, options = {}) {
   } catch (error) {
     let root;
     try {
-      root = options.root ?? path3.resolve(startDir ?? process.cwd());
+      root = options.root ?? path4.resolve(startDir ?? process.cwd());
     } catch {
       root = options.root ?? startDir ?? ".";
     }
@@ -2345,14 +2510,14 @@ function pathStateFromRoot(root, relative) {
   for (const segment of relative.split("/")) {
     let names;
     try {
-      names = fs3.readdirSync(current);
+      names = fs4.readdirSync(current);
     } catch {
       return "missing";
     }
     if (!names.includes(segment)) return "missing";
-    current = path3.join(current, segment);
+    current = path4.join(current, segment);
     try {
-      if (fs3.lstatSync(current).isSymbolicLink()) return "link";
+      if (fs4.lstatSync(current).isSymbolicLink()) return "link";
     } catch {
       return "missing";
     }
@@ -2523,49 +2688,39 @@ function diffArchitecture(input) {
 }
 
 // src/cli/input.ts
-import fs6 from "node:fs";
+import fs7 from "node:fs";
 
 // src/lib/staging.ts
 import crypto2 from "node:crypto";
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import os from "node:os";
-import path5 from "node:path";
+import path6 from "node:path";
 
 // src/lib/atomic-write.ts
 import crypto from "node:crypto";
-import fs4 from "node:fs";
-import path4 from "node:path";
-var MAX_LINK_HOPS = 40;
+import fs5 from "node:fs";
+import path5 from "node:path";
 function errnoCode(error) {
   return error?.code;
 }
 function resolveWriteTarget(target) {
   try {
-    return fs4.realpathSync(target);
+    return fs5.realpathSync(target);
   } catch (error) {
     if (errnoCode(error) !== "ENOENT") throw error;
   }
-  let current = path4.resolve(target);
-  for (let hop = 0; hop < MAX_LINK_HOPS; hop++) {
-    let link;
-    try {
-      link = fs4.readlinkSync(current);
-    } catch (error) {
-      const code = errnoCode(error);
-      if (code === "ENOENT" || code === "EINVAL") return current;
-      throw error;
-    }
-    current = path4.resolve(path4.dirname(current), link);
+  return resolveLoose(path5.resolve(target));
+}
+function existingIsDirectory(filePath) {
+  try {
+    return fs5.statSync(filePath).isDirectory();
+  } catch {
+    return false;
   }
-  const err = new Error(
-    `ELOOP: too many symbolic links encountered, '${target}'`
-  );
-  err.code = "ELOOP";
-  throw err;
 }
 function existingMode(filePath) {
   try {
-    return fs4.statSync(filePath).mode & 4095;
+    return fs5.statSync(filePath).mode & 4095;
   } catch (error) {
     if (errnoCode(error) === "ENOENT") return null;
     throw error;
@@ -2573,16 +2728,23 @@ function existingMode(filePath) {
 }
 function writeFileAtomic(target, data) {
   const dest = resolveWriteTarget(target);
-  fs4.mkdirSync(path4.dirname(dest), { recursive: true });
+  if (existingIsDirectory(dest)) {
+    const err = new Error(
+      `EISDIR: illegal operation on a directory, '${dest}'`
+    );
+    err.code = "EISDIR";
+    throw err;
+  }
+  fs5.mkdirSync(path5.dirname(dest), { recursive: true });
   const mode = existingMode(dest);
   const tmp = `${dest}.tmp-${crypto.randomUUID()}`;
   try {
-    fs4.writeFileSync(tmp, data);
-    if (mode !== null) fs4.chmodSync(tmp, mode);
-    fs4.renameSync(tmp, dest);
+    fs5.writeFileSync(tmp, data);
+    if (mode !== null) fs5.chmodSync(tmp, mode);
+    fs5.renameSync(tmp, dest);
   } catch (error) {
     try {
-      fs4.rmSync(tmp, { force: true });
+      fs5.rmSync(tmp, { force: true });
     } catch {
     }
     throw error;
@@ -2602,7 +2764,7 @@ function hashContent(content) {
 }
 function hashFileOrNull(filePath) {
   try {
-    return hashBuffer(fs5.readFileSync(filePath));
+    return hashBuffer(fs6.readFileSync(filePath));
   } catch {
     return null;
   }
@@ -2610,22 +2772,22 @@ function hashFileOrNull(filePath) {
 function projectKey(projectRoot) {
   let resolved;
   try {
-    resolved = path5.resolve(projectRoot);
+    resolved = path6.resolve(projectRoot);
   } catch {
     resolved = projectRoot;
   }
   let real = resolved;
   try {
-    real = fs5.realpathSync(resolved);
+    real = fs6.realpathSync(resolved);
   } catch {
   }
-  return hashContent(real.split(path5.sep).join("/")).slice(0, 16);
+  return hashContent(real.split(path6.sep).join("/")).slice(0, 16);
 }
 function stagingRootDir() {
-  return path5.join(os.tmpdir(), STAGING_DIR_NAME);
+  return path6.join(os.tmpdir(), STAGING_DIR_NAME);
 }
 function stagingDirFor(projectRoot) {
-  return path5.join(stagingRootDir(), projectKey(projectRoot));
+  return path6.join(stagingRootDir(), projectKey(projectRoot));
 }
 var STAGING_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 function isSafeStagingId(stagingId) {
@@ -2633,12 +2795,12 @@ function isSafeStagingId(stagingId) {
 }
 function stagingRecordPath(projectRoot, stagingId) {
   if (!isSafeStagingId(stagingId)) return null;
-  return path5.join(stagingDirFor(projectRoot), `${stagingId}.json`);
+  return path6.join(stagingDirFor(projectRoot), `${stagingId}.json`);
 }
 function isInside(root, target) {
-  const rel = path5.relative(root, target);
+  const rel = path6.relative(root, target);
   if (rel === "" || rel === "..") return false;
-  return !rel.startsWith(`..${path5.sep}`) && !path5.isAbsolute(rel);
+  return !rel.startsWith(`..${path6.sep}`) && !path6.isAbsolute(rel);
 }
 function isPlainObject3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -2700,24 +2862,24 @@ function loadRecord(projectRoot, stagingId) {
   const recordPath = stagingRecordPath(projectRoot, stagingId);
   if (recordPath === null) return null;
   try {
-    const text = fs5.readFileSync(recordPath, "utf8");
+    const text = fs6.readFileSync(recordPath, "utf8");
     return parseRecord(JSON.parse(text), stagingId);
   } catch {
     return null;
   }
 }
 function writeRecord(recordPath, record) {
-  const dir = path5.dirname(recordPath);
-  fs5.mkdirSync(dir, { recursive: true });
+  const dir = path6.dirname(recordPath);
+  fs6.mkdirSync(dir, { recursive: true });
   const tmpPath = `${recordPath}.tmp-${crypto2.randomUUID()}`;
   const body = `${JSON.stringify(record, null, 2)}
 `;
-  fs5.writeFileSync(tmpPath, body, { encoding: "utf8", mode: 384 });
+  fs6.writeFileSync(tmpPath, body, { encoding: "utf8", mode: 384 });
   try {
-    fs5.renameSync(tmpPath, recordPath);
+    fs6.renameSync(tmpPath, recordPath);
   } catch (err) {
     try {
-      fs5.rmSync(tmpPath, { force: true });
+      fs6.rmSync(tmpPath, { force: true });
     } catch {
     }
     throw err;
@@ -2728,8 +2890,8 @@ function createStaging(input) {
   if (errors.length > 0) {
     return { ok: false, error: "invalid", reasons: [...errors] };
   }
-  const projectRoot = path5.resolve(input.projectRoot);
-  const targetPath = path5.resolve(projectRoot, input.targetPath);
+  const projectRoot = path6.resolve(input.projectRoot);
+  const targetPath = path6.resolve(projectRoot, input.targetPath);
   if (!isInside(projectRoot, targetPath)) {
     return {
       ok: false,
@@ -2755,7 +2917,7 @@ function createStaging(input) {
     usedAt: null,
     meta: input.meta ?? {}
   };
-  const recordPath = path5.join(stagingDirFor(projectRoot), `${stagingId}.json`);
+  const recordPath = path6.join(stagingDirFor(projectRoot), `${stagingId}.json`);
   try {
     writeRecord(recordPath, { ...draft, recordHash: computeRecordHash(draft) });
   } catch (err) {
@@ -2794,7 +2956,7 @@ function readStaging(projectRoot, stagingId) {
   return { ok: true, record };
 }
 function commitStaging(input) {
-  const projectRoot = path5.resolve(input.projectRoot);
+  const projectRoot = path6.resolve(input.projectRoot);
   const now = input.now ?? Date.now();
   const record = loadRecord(projectRoot, input.stagingId);
   if (record === null) {
@@ -2956,7 +3118,7 @@ function messageOf(error) {
 function readStdinSync() {
   if (process.stdin.isTTY === true) return null;
   try {
-    return fs6.readFileSync(0, "utf8");
+    return fs7.readFileSync(0, "utf8");
   } catch {
     return null;
   }
@@ -2968,7 +3130,7 @@ function loadInputJson(flags) {
   if (inputPath !== void 0) {
     source = inputPath;
     try {
-      raw = fs6.readFileSync(inputPath, "utf8");
+      raw = fs7.readFileSync(inputPath, "utf8");
     } catch (error) {
       return {
         ok: false,
@@ -3001,14 +3163,37 @@ function loadInputJson(flags) {
 function isPlainObject4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function readDocument(filePath) {
+function outsideFolderMessage(dir) {
+  return `${dir} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u305F\u3081\u3001\u8D70\u67FB\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+}
+function outsideDocumentMessage(filePath) {
+  return `${filePath} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6271\u3044\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u3084\u3001\u30D5\u30A9\u30EB\u30C0\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+}
+function readDocument(filePath, root) {
   try {
-    const buf = fs6.readFileSync(filePath);
+    const outside = {
+      path: filePath,
+      exists: false,
+      text: "",
+      hash: null,
+      outside: true,
+      // 呼び出し元が outside を理由にして返すので、警告には入れない。
+      warnings: []
+    };
+    if (!pathInside(filePath, root)) return outside;
+    const real = realFileInside(filePath, root);
+    if (real === null) {
+      fs7.statSync(filePath);
+      return outside;
+    }
+    const buf = readRealFile(real);
+    if (buf === null) return outside;
     return {
       path: filePath,
       exists: true,
       text: buf.toString("utf8"),
       hash: hashContent(buf),
+      outside: false,
       warnings: []
     };
   } catch (error) {
@@ -3016,14 +3201,21 @@ function readDocument(filePath) {
     const warnings = code === "ENOENT" ? [] : [
       `${filePath} \u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F(${code ?? "unknown"})\u3002\u672A\u4F5C\u6210\u3068\u3057\u3066\u6271\u3044\u307E\u3059\u3002`
     ];
-    return { path: filePath, exists: false, text: "", hash: null, warnings };
+    return {
+      path: filePath,
+      exists: false,
+      text: "",
+      hash: null,
+      outside: false,
+      warnings
+    };
   }
 }
 
 // src/cli/target.ts
-import path6 from "node:path";
+import path7 from "node:path";
 function relativeOf(docRoot, p) {
-  return path6.relative(docRoot, p).split(path6.sep).join("/");
+  return path7.relative(docRoot, p).split(path7.sep).join("/");
 }
 function acceptedTargets(config) {
   return [
@@ -3040,13 +3232,13 @@ function resolveTarget(config, flags) {
   if (flags.architecture === void 0) return { ok: true, target: root };
   const raw = stringFlag(flags, "architecture")?.trim() ?? "";
   const accepted = acceptedTargets(config).join(" / ");
-  if (raw === "" || path6.isAbsolute(raw)) {
+  if (raw === "" || path7.isAbsolute(raw)) {
     return {
       ok: false,
       message: `--architecture \u306B\u306F docRoot \u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u53D7\u3051\u4ED8\u3051\u308B\u6587\u66F8: ${accepted}`
     };
   }
-  const resolved = path6.resolve(config.docRoot, raw);
+  const resolved = path7.resolve(config.docRoot, raw);
   if (resolved === config.architecturePath) return { ok: true, target: root };
   if (config.folderArchitecturePaths.includes(resolved)) {
     return {
@@ -3054,7 +3246,7 @@ function resolveTarget(config, flags) {
       target: {
         path: resolved,
         relative: relativeOf(config.docRoot, resolved),
-        baseDir: path6.dirname(resolved)
+        baseDir: path7.dirname(resolved)
       }
     };
   }
@@ -3068,7 +3260,7 @@ function resolveTarget(config, flags) {
 function runScan(ctx) {
   const command = "scan";
   try {
-    let root;
+    let options;
     if (ctx.flags.architecture !== void 0) {
       const config = loadConfig(ctx.cwd);
       const resolved = resolveTarget(config, ctx.flags);
@@ -3078,9 +3270,16 @@ function runScan(ctx) {
         });
         return;
       }
-      root = resolved.target.baseDir;
+      const root = resolved.target.baseDir;
+      if (!pathInside(root, config.docRoot)) {
+        emitReadFailure(command, "outside_root", outsideFolderMessage(root), {
+          warnings: config.warnings
+        });
+        return;
+      }
+      options = { root, boundary: config.docRoot };
     }
-    const result = scan(ctx.cwd, root === void 0 ? {} : { root });
+    const result = scan(ctx.cwd, options ?? {});
     noteWarnings(result.warnings);
     emitResult(command, { ok: true, ...result });
   } catch (error) {
@@ -3099,14 +3298,35 @@ function runDiffArchitecture(ctx) {
       return;
     }
     const { target } = resolved;
-    const file = readDocument(target.path);
+    if (!pathInside(target.baseDir, config.docRoot)) {
+      emitReadFailure(
+        command,
+        "outside_root",
+        outsideFolderMessage(target.baseDir),
+        { path: target.path, warnings: config.warnings }
+      );
+      return;
+    }
+    const file = readDocument(target.path, config.docRoot);
+    if (file.outside) {
+      emitReadFailure(
+        command,
+        "outside_root",
+        outsideDocumentMessage(target.path),
+        { path: target.path, warnings: [...config.warnings, ...file.warnings] }
+      );
+      return;
+    }
     const doc = parseArchitectureForRead(file.text);
     const domains = extractDomains(file.text);
     const sections = doc.sections.map((section) => ({
       heading: section.heading,
       body: section.body
     }));
-    const scanned = scan(ctx.cwd, { root: target.baseDir });
+    const scanned = scan(ctx.cwd, {
+      root: target.baseDir,
+      boundary: config.docRoot
+    });
     const result = diffArchitecture({
       scan: scanned,
       sections,
@@ -3163,8 +3383,16 @@ function runCheck(ctx) {
     return;
   }
   const { target } = resolved;
-  const file = readDocument(target.path);
+  const file = readDocument(target.path, config.docRoot);
   const warnings = [...config.warnings, ...file.warnings];
+  if (!pathInside(target.baseDir, config.docRoot)) {
+    fail("outside_root", outsideFolderMessage(target.baseDir), warnings);
+    return;
+  }
+  if (file.outside) {
+    fail("outside_root", outsideDocumentMessage(target.path), warnings);
+    return;
+  }
   if (!file.exists) {
     fail("architecture_missing", `${target.path} \u304C\u3042\u308A\u307E\u305B\u3093\u3002`, warnings);
     return;
@@ -3195,8 +3423,8 @@ function runCheck(ctx) {
 }
 
 // src/lib/file-lock.ts
-import fs7 from "node:fs";
-import path7 from "node:path";
+import fs8 from "node:fs";
+import path8 from "node:path";
 var LOCK_RETRY_INTERVAL_MS = 50;
 var LOCK_MAX_RETRIES = 20;
 var LOCK_STALE_MS = 6e4;
@@ -3219,12 +3447,12 @@ function errnoCode2(error) {
 }
 function tryCreateLock(lockPath) {
   try {
-    const fd = fs7.openSync(lockPath, "wx");
+    const fd = fs8.openSync(lockPath, "wx");
     try {
-      fs7.writeSync(fd, `${process.pid} ${(/* @__PURE__ */ new Date()).toISOString()}
+      fs8.writeSync(fd, `${process.pid} ${(/* @__PURE__ */ new Date()).toISOString()}
 `);
     } finally {
-      fs7.closeSync(fd);
+      fs8.closeSync(fd);
     }
     return true;
   } catch (error) {
@@ -3234,7 +3462,7 @@ function tryCreateLock(lockPath) {
 }
 function statMtimeMs(lockPath) {
   try {
-    return fs7.statSync(lockPath).mtimeMs;
+    return fs8.statSync(lockPath).mtimeMs;
   } catch {
     return null;
   }
@@ -3244,7 +3472,7 @@ function tryStealStaleLock(lockPath) {
   if (mtimeMs === null) return tryCreateLock(lockPath);
   if (Date.now() - mtimeMs <= LOCK_STALE_MS) return false;
   try {
-    fs7.unlinkSync(lockPath);
+    fs8.unlinkSync(lockPath);
   } catch (error) {
     if (errnoCode2(error) !== "ENOENT") return false;
   }
@@ -3253,7 +3481,7 @@ function tryStealStaleLock(lockPath) {
 function withFileLock(targetPath, fn) {
   const lockPath = lockPathFor(targetPath);
   try {
-    fs7.mkdirSync(path7.dirname(lockPath), { recursive: true });
+    fs8.mkdirSync(path8.dirname(lockPath), { recursive: true });
   } catch {
   }
   let acquired = tryCreateLock(lockPath);
@@ -3275,7 +3503,7 @@ function withFileLock(targetPath, fn) {
     return fn();
   } finally {
     try {
-      fs7.rmSync(lockPath, { force: true });
+      fs8.rmSync(lockPath, { force: true });
     } catch {
     }
   }
@@ -3323,6 +3551,19 @@ function runCommit(ctx, spec) {
       `staging ${stagingId.trim()} \u306E\u66F8\u304D\u8FBC\u307F\u5148\u306F ${targetPath} \u3067\u3001--architecture \u306E ${requested.target.relative} \u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002`,
       { written: false, stagingId: stagingId.trim(), path: targetPath },
       EXIT_USAGE
+    );
+    return;
+  }
+  if (!pathInside(targetPath, config.docRoot)) {
+    emitWriteFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(targetPath),
+      {
+        written: false,
+        stagingId: stagingId.trim(),
+        path: targetPath
+      }
     );
     return;
   }
@@ -3381,22 +3622,6 @@ function runCommitArchitecture(ctx) {
 // src/cli/config-file.ts
 import fs9 from "node:fs";
 import path9 from "node:path";
-
-// src/lib/inside-root.ts
-import fs8 from "node:fs";
-import path8 from "node:path";
-function realFileInside(file, root) {
-  try {
-    const real = fs8.realpathSync(file);
-    const relative = path8.relative(fs8.realpathSync(root), real);
-    const inside = fs8.statSync(real).isFile() && relative !== "" && relative !== ".." && !relative.startsWith(`..${path8.sep}`) && !path8.isAbsolute(relative);
-    return inside ? real : null;
-  } catch {
-    return null;
-  }
-}
-
-// src/cli/config-file.ts
 function runInitConfig(ctx) {
   const command = "init-config";
   const config = loadConfig(ctx.cwd);
@@ -3503,6 +3728,21 @@ function runMoveArchitecture(ctx) {
     );
     return;
   }
+  let architectureIsLink = false;
+  try {
+    architectureIsLink = fs9.lstatSync(config.architecturePath).isSymbolicLink();
+  } catch {
+  }
+  if (architectureIsLink && !pathInside(config.architecturePath, config.docRoot)) {
+    noteWarnings(config.warnings);
+    emitWriteFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(config.architecturePath),
+      { written: false }
+    );
+    return;
+  }
   if (fs9.existsSync(config.architecturePath)) {
     noteWarnings(config.warnings);
     emitWriteFailure(
@@ -3529,7 +3769,7 @@ function runMoveArchitecture(ctx) {
   try {
     if (fs9.existsSync(config.configPath)) {
       nextConfig = withoutFolder(
-        fs9.readFileSync(config.configPath, "utf8"),
+        readConfigText(config.configPath, config.docRoot),
         config.docRoot,
         source
       );
@@ -3652,8 +3892,24 @@ function targetOf(command, config, ctx) {
 function runGetConfig(ctx) {
   const command = "get config";
   const config = configOf(ctx.cwd);
-  const architecture = readDocument(config.architecturePath);
-  const warnings = [...config.warnings, ...architecture.warnings];
+  const architecture = readDocument(config.architecturePath, config.docRoot);
+  const presence = (p) => {
+    const outside = !pathInside(p, config.docRoot) || fs10.existsSync(p) && realFileInside(p, config.docRoot) === null;
+    return { exists: !outside && fs10.existsSync(p), outside };
+  };
+  const folderArchitectures = config.folderArchitecturePaths.map((p) => ({
+    path: p,
+    relative: path11.relative(config.docRoot, p).split(path11.sep).join("/"),
+    ...presence(p)
+  }));
+  const warnings = [
+    ...config.warnings,
+    ...architecture.warnings,
+    ...[
+      ...architecture.outside ? [config.architecturePath] : [],
+      ...folderArchitectures.filter((d) => d.outside).map((d) => d.path)
+    ].map(outsideDocumentMessage)
+  ];
   noteWarnings(warnings);
   emitResult(command, {
     ok: true,
@@ -3663,15 +3919,19 @@ function runGetConfig(ctx) {
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
-      exists: architecture.exists
+      exists: presence(config.architecturePath).exists,
+      outside: architecture.outside
     },
     // 移動を促す警告の候補。move-architecture --from に渡す。
     migrationCandidates: config.migrationCandidates,
     // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
-    folderArchitectures: config.folderArchitecturePaths.map((p) => ({
-      relative: path11.relative(config.docRoot, p).split(path11.sep).join("/"),
-      exists: fs10.existsSync(p)
-    })),
+    folderArchitectures: folderArchitectures.map(
+      ({ relative, exists, outside }) => ({
+        relative,
+        exists,
+        outside
+      })
+    ),
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),
@@ -3688,11 +3948,29 @@ function runGetArchitecture(ctx) {
   const config = configOf(ctx.cwd);
   const target = targetOf(command, config, ctx);
   if (target === null) return;
-  const file = readDocument(target.path);
+  const file = readDocument(target.path, config.docRoot);
   const doc = parseArchitectureForRead(file.text);
-  const warnings = [...config.warnings, ...file.warnings, ...doc.warnings];
+  const warnings = [
+    ...config.warnings,
+    ...file.warnings,
+    ...file.outside ? [] : doc.warnings
+  ];
   noteWarnings(warnings);
   const section = stringFlag(ctx.flags, "section");
+  if (file.outside) {
+    emitReadFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(target.path),
+      {
+        path: target.path,
+        exists: false,
+        section: section ?? null,
+        warnings
+      }
+    );
+    return;
+  }
   if (!file.exists) {
     emitReadFailure(
       command,
@@ -3762,10 +4040,29 @@ function runGetDomains(ctx) {
   const config = configOf(ctx.cwd);
   const target = targetOf(command, config, ctx);
   if (target === null) return;
-  const file = readDocument(target.path);
+  const file = readDocument(target.path, config.docRoot);
   const result = extractDomains(file.text);
-  const warnings = [...config.warnings, ...file.warnings, ...result.warnings];
+  const warnings = [
+    ...config.warnings,
+    ...file.warnings,
+    ...file.outside ? [] : result.warnings
+  ];
   noteWarnings(warnings);
+  if (file.outside) {
+    emitReadFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(target.path),
+      {
+        path: target.path,
+        exists: false,
+        reason: "outside_root",
+        domains: null,
+        warnings
+      }
+    );
+    return;
+  }
   if (!result.ok) {
     emitReadFailure(
       command,
@@ -4074,7 +4371,16 @@ function runStageArchitecture(ctx) {
     return;
   }
   const { target } = resolved;
-  const file = readDocument(target.path);
+  const file = readDocument(target.path, config.docRoot);
+  if (file.outside) {
+    emitWriteFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(target.path),
+      { valid: false, stagingId: null, path: target.path }
+    );
+    return;
+  }
   const rawSections = input.value.sections;
   const reason = input.value.reason;
   const changes = rawSections;

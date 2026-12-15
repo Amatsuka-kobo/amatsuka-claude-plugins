@@ -6,7 +6,12 @@
 import { extractChecks } from "../lib/architecture.js"
 import { runChecks } from "../lib/checks.js"
 import { loadConfig } from "../lib/config.js"
-import { readDocument } from "./input.js"
+import { pathInside } from "../lib/inside-root.js"
+import {
+  outsideDocumentMessage,
+  outsideFolderMessage,
+  readDocument
+} from "./input.js"
 import { emitResult, note, noteWarnings } from "./output.js"
 import { resolveTarget } from "./target.js"
 
@@ -34,8 +39,17 @@ export function runCheck(ctx: CheckContext): void {
     return
   }
   const { target } = resolved
-  const file = readDocument(target.path)
+  const file = readDocument(target.path, config.docRoot)
   const warnings = [...config.warnings, ...file.warnings]
+  // フォルダが外を指すと、走査の境界ごと外へ移る。文書が中を指すリンクでも止める。
+  if (!pathInside(target.baseDir, config.docRoot)) {
+    fail("outside_root", outsideFolderMessage(target.baseDir), warnings)
+    return
+  }
+  if (file.outside) {
+    fail("outside_root", outsideDocumentMessage(target.path), warnings)
+    return
+  }
   if (!file.exists) {
     fail("architecture_missing", `${target.path} がありません。`, warnings)
     return

@@ -102,6 +102,83 @@ function realpathOrSelf(dir) {
     return dir;
   }
 }
+function readTextInside(configPath, docRoot) {
+  let real;
+  try {
+    real = fs.realpathSync(configPath);
+    const relative = path.relative(fs.realpathSync(docRoot), real);
+    if (relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      return null;
+    }
+    if (!fs.statSync(real).isFile()) return null;
+  } catch {
+    return null;
+  }
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  let fd;
+  try {
+    fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  } catch (error) {
+    if (error.code === "ELOOP") return null;
+    throw error;
+  }
+  try {
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd, "utf8") : null;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+function targetInsideDocRoot(target, docRoot) {
+  const resolve = (p) => {
+    const absolute = path.resolve(p);
+    let resolved = path.parse(absolute).root;
+    const pending = absolute.slice(resolved.length).split(LINK_SEPARATOR).reverse();
+    let missing = false;
+    let links = 0;
+    while (pending.length > 0) {
+      const segment = pending.pop();
+      if (segment === "" || segment === ".") continue;
+      if (segment === "..") {
+        if (missing) throw new Error("ENOENT");
+        resolved = path.dirname(resolved);
+        continue;
+      }
+      const next = path.join(resolved, segment);
+      if (missing) {
+        resolved = next;
+        continue;
+      }
+      let stat;
+      try {
+        stat = fs.lstatSync(next);
+      } catch {
+        missing = true;
+        resolved = next;
+        continue;
+      }
+      if (!stat.isSymbolicLink()) {
+        resolved = next;
+        continue;
+      }
+      links++;
+      if (links > 40) throw new Error("ELOOP");
+      const link = fs.readlinkSync(next);
+      const linkRoot = path.parse(link).root;
+      if (linkRoot !== "") resolved = path.resolve(linkRoot);
+      const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR);
+      for (let k = parts.length - 1; k >= 0; k--)
+        pending.push(parts[k]);
+    }
+    return resolved;
+  };
+  try {
+    const relative = path.relative(fs.realpathSync(docRoot), resolve(target));
+    return relative === "" || relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
 function existsSafe(target) {
   try {
     return fs.existsSync(target);
@@ -261,9 +338,22 @@ function loadPathsConfig(startDir) {
   let parsed;
   let parseOk = false;
   try {
-    if (existsSafe(configPath)) {
-      parsed = JSON.parse(fs.readFileSync(configPath, "utf8"));
-      parseOk = true;
+    let isLink = false;
+    try {
+      isLink = fs.lstatSync(configPath).isSymbolicLink();
+    } catch {
+    }
+    const outside = isLink && !targetInsideDocRoot(configPath, docRoot);
+    if (outside || existsSafe(configPath)) {
+      const text = outside ? null : readTextInside(configPath, docRoot);
+      if (text === null) {
+        warnings.push(
+          "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u5B9F\u4F53\u304C\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307E\u305A\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
+        );
+      } else {
+        parsed = JSON.parse(text);
+        parseOk = true;
+      }
     }
   } catch {
     warnings.push("\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002");
@@ -389,18 +479,30 @@ function validateDomainsValue(value) {
   }
   return value;
 }
+var OUTSIDE_ARCHITECTURE_WARNING = "ARCHITECTURE.md \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u3092\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002";
 function readDomainsResult(startDir) {
   try {
-    const { architecture } = resolveDocPaths(startDir);
+    const { docRoot, architecture } = resolveDocPaths(startDir);
+    if (!targetInsideDocRoot(architecture, docRoot))
+      return {
+        domains: null,
+        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        unreadable: "outside_root"
+      };
     if (!fs.existsSync(architecture))
       return {
         domains: null,
         warnings: [],
         unreadable: "architecture_missing"
       };
-    const { block, warnings } = findDomainsBlocks(
-      fs.readFileSync(architecture, "utf8")
-    );
+    const text = readTextInside(architecture, docRoot);
+    if (text === null)
+      return {
+        domains: null,
+        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        unreadable: "outside_root"
+      };
+    const { block, warnings } = findDomainsBlocks(text);
     if (block === null)
       return { domains: null, warnings, unreadable: "block_missing" };
     let parsed;
@@ -1089,7 +1191,16 @@ try {
       const mainDocRoot = findDocRoot(docStart);
       const docRoot = worktreeRoot ? path5.join(worktreeRoot, path5.relative(repoRoot, mainDocRoot)) : mainDocRoot;
       const docRel = toPosix(path5.relative(docRoot, absReal));
-      const { domains: rawDomains, warnings } = readDomainsResult(docStart);
+      const {
+        domains: rawDomains,
+        warnings,
+        unreadable
+      } = readDomainsResult(docStart);
+      if (unreadable === "outside_root")
+        emit(
+          "ask",
+          `\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u3092\u8AAD\u3081\u306A\u3044\u305F\u3081\u3001${docRel} \u3078\u306E\u66F8\u304D\u8FBC\u307F\u304C\u62C5\u5F53\u7BC4\u56F2\u5185\u304B\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(${warnings.join(" ")})`
+        );
       const domains = toDomainMap(rawDomains);
       if (domains) {
         const globs = domains[domain];

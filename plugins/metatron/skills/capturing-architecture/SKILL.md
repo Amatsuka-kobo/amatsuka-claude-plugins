@@ -66,6 +66,7 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 ## 1. 現状確認
 
 - `get config` で ARCHITECTURE の解決先パスと存在の有無を確認し、「起動したフォルダ」に従って docRoot を決める。
+- `architecture.outside` か、対象の `folderArchitectures[].outside` が true なら、未作成として扱わずに終える。その文書が外を指すシンボリックリンクかフォルダになっていることをユーザーへ伝える。
 - ARCHITECTURE があれば `get architecture` で既存セクションの見出しと本文を取得する。
 - 既存の内容は「既存の内容」としてウォークスルーに載せ、残りの単位を埋める。
 - 既存の内容を勝手に上書きしない。書き換えが要ると判断したときは、変更案を提示してその単位単独で承認を得る。
