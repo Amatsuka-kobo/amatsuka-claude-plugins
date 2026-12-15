@@ -16,6 +16,8 @@
 
 本文・記録・つなぎのコマンドでは、番号を `#<番号>` と書く(つなぎのコマンドの引数だけは数字)。サブ Issue の本文の末尾の依存の行は、`依存: #<番号>, #<番号>` と書く。
 
+引数の URL は、ホストが環境判定の `remoteHost`(`www.` を除く)と一致し、`<owner>/<repo>` が `repoSlug` と大文字小文字を区別せず一致し、`issues` の形のときだけ、`<番号>` の Issue 番号として扱う。
+
 ## 課題を読む
 
 本文とコメントは `gh issue view <番号>` で、ラベルは `gh issue view <番号> --json labels` で読む。
@@ -57,7 +59,7 @@
 
 ## 課題を起票する
 
-本文をファイルに書き、別の Bash 呼び出しで `gh issue create --title "<タイトル>" --body-file <本文のファイル> --label "<ラベル>"` を実行する。複数のラベルは `--label` を繰り返す。親 Issue には `--label codiel --label story` を、サブ Issue には `--label codiel --label subtask` を付ける。
+本文をファイルに書き、別の Bash 呼び出しで `gh issue create --title "<タイトル>" --body-file <本文のファイル> --label "<ラベル>"` を実行する。複数のラベルは `--label` を繰り返す。`-T` / `--template` と `-w` / `--web` は使わない。親 Issue には `--label codiel --label story` を、サブ Issue には `--label codiel --label subtask` を付ける。
 
 起票した所見は、`reports/review-<m>.md` の該当所見ブロックの末尾へ、次の形で記録する。
 
@@ -80,3 +82,7 @@ node <plugin-root>/scripts/link-sub-issue.mjs --repo <owner/repo> --parent <親�
 ## PR の本文に書く課題
 
 `state.issue` があるときは、PR の本文に `Closes #<番号>` と書く。
+
+## 画像を載せる
+
+同じディレクトリの `vcs-github.md` の「画像を載せる」の、「Issue・PR・コメント全般」の列に従う。
