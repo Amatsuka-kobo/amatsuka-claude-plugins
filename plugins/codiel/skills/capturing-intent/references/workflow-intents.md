@@ -158,7 +158,7 @@ run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件
 
 1. 「子の課題と依存を読む」が「行わない」サービスでは、課題を連携したときだけ受けることを伝えて終える。
 2. 「課題を読む」で親 Issue を、「子の課題と依存を読む」でサブ Issue の一覧を読む。親の番号を `issue` に持つ親 intent が既にあるかを、`docs/intents/` の frontmatter と、`.codiel/runs/*/state.json`(古い置き場は `.codiel/runs/*/try-*/state.json`)の `issue` と `intent` から探す。複数あれば、一覧を示して選んでもらう。あれば、新しい親 intent を作らず、入口をその intent のパスに替えて「入口の判定」からやり直す。無ければ、サブ Issue が1件も無いときに、`/codiel:run <親の番号>` で標準の run を始めるよう案内して終える。
-3. AskUserQuestion で「すべてのサブ Issue を取り込む」「外すものがある」を聞く。質問の前に、サブ Issue の番号とタイトルの一覧を本文で示す。外すときは、外す番号を答えてもらう。
+3. 閉じたサブ Issue と、別のリポジトリかプロジェクトのサブ Issue は、取り込まない。残りが1件も無ければ、そのことを伝えて終える。AskUserQuestion で「残りのサブ Issue をすべて取り込む」「外すものがある」を聞く。質問の前に、残りのサブ Issue の番号とタイトルの一覧と、取り込まないサブ Issue とその理由を本文で示す。外すときは、外す番号を答えてもらう。
 4. 親 Issue から親 intent を、取り込む各サブ Issue からサブ intent を作る。分解の聞き取りは行わない。親 intent が既にあるときは、親 intent を作らず、下の2つ目の項目も行わない。
    - 本文とコメントの取り込みは、`references/entry-branches.md` の「Issue 番号」に従う。
    - 親 intent について、`SKILL.md` の手順3を行う。聞くのは、不足する観点だけである。
