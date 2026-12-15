@@ -25,16 +25,17 @@ export function realFileInside(file: string, root: string): string | null {
 /**
  * realFileInside が返した実体パスを、リンクをたどらずに開いて読む。通常のファイルでなければ null。
  * 確かめた後に実体パスそのものをリンクへ差し替えられても、外を読まない。
+ * 権限などで開けないときは例外をそのまま投げ、呼び出し元が理由を伝える。
  */
 export function readRealFile(real: string): Buffer | null {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
   let fd: number
   try {
-    fd = fs.openSync(
-      real,
-      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)
-    )
-  } catch {
-    return null
+    // O_NONBLOCK: FIFO に差し替えられても open で止まらない。
+    fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ELOOP") return null
+    throw error
   }
   try {
     return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null
@@ -44,18 +45,35 @@ export function readRealFile(real: string): Buffer | null {
 }
 
 /**
- * dir の実体が root の実体と同じか、その中にあるか。dir が無いときは true(読むものが無い)。
- * フォルダ自体が外を指すリンクだと、その下を読む境界ごと外へ移るので、先に確かめる。
+ * p をリンクをたどって解決したパス。まだ無い部分は、最も近い実在の祖先の実体の下にそのまま付ける。
+ * 切れたリンクは、その指す先をたどる。
  */
-export function realDirInside(dir: string, root: string): boolean {
-  let real: string
+function resolveLoose(p: string, depth = 0): string {
   try {
-    real = fs.realpathSync(dir)
+    return fs.realpathSync(p)
   } catch {
-    return true
+    // 続けて下で解決する
   }
+  const parent = path.dirname(p)
+  if (parent === p || depth > 40) return p
+  let link: string | null = null
   try {
-    const relative = path.relative(fs.realpathSync(root), real)
+    if (fs.lstatSync(p).isSymbolicLink()) link = fs.readlinkSync(p)
+  } catch {
+    // 無い・見えない要素は、名前のまま親の下に付ける
+  }
+  return link === null
+    ? path.join(resolveLoose(parent, depth + 1), path.basename(p))
+    : resolveLoose(path.resolve(parent, link), depth + 1)
+}
+
+/**
+ * p の行き着く先が root の実体と同じか、その中にあるか。p やその途中がまだ無くても判定する。
+ * フォルダや文書が外を指すリンクだと、読む境界や書き込み先ごと外へ移るので、先に確かめる。
+ */
+export function pathInside(p: string, root: string): boolean {
+  try {
+    const relative = path.relative(fs.realpathSync(root), resolveLoose(p))
     return (
       relative === "" ||
       (relative !== ".." &&

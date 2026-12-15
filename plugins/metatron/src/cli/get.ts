@@ -78,10 +78,14 @@ export function runGetConfig(ctx: GetContext): void {
     // 移動を促す警告の候補。move-architecture --from に渡す。
     migrationCandidates: config.migrationCandidates,
     // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
-    folderArchitectures: config.folderArchitecturePaths.map((p) => ({
-      relative: path.relative(config.docRoot, p).split(path.sep).join("/"),
-      exists: fs.existsSync(p)
-    })),
+    folderArchitectures: config.folderArchitecturePaths.map((p) => {
+      const doc = readDocument(p, config.docRoot)
+      return {
+        relative: path.relative(config.docRoot, p).split(path.sep).join("/"),
+        exists: doc.exists,
+        outside: doc.outside
+      }
+    }),
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),

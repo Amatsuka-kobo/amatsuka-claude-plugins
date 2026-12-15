@@ -9,7 +9,7 @@ import {
   parseArchitectureForRead
 } from "../lib/architecture.js"
 import { loadConfig } from "../lib/config.js"
-import { realDirInside } from "../lib/inside-root.js"
+import { pathInside } from "../lib/inside-root.js"
 import {
   diffArchitecture,
   type ArchitectureSection as ScanArchitectureSection,
@@ -49,7 +49,7 @@ export function runScan(ctx: AnalysisContext): void {
         return
       }
       const root = resolved.target.baseDir
-      if (!realDirInside(root, config.docRoot)) {
+      if (!pathInside(root, config.docRoot)) {
         emitReadFailure(command, "outside_root", outsideFolderMessage(root), {
           warnings: config.warnings
         })
@@ -77,7 +77,7 @@ export function runDiffArchitecture(ctx: AnalysisContext): void {
       return
     }
     const { target } = resolved
-    if (!realDirInside(target.baseDir, config.docRoot)) {
+    if (!pathInside(target.baseDir, config.docRoot)) {
       emitReadFailure(
         command,
         "outside_root",

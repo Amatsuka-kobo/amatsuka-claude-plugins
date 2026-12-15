@@ -504,7 +504,12 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
         skipped++
         continue
       }
-      const buf = readRealFile(real)
+      let buf: Buffer | null
+      try {
+        buf = readRealFile(real)
+      } catch {
+        buf = null
+      }
       if (buf === null) {
         return {
           ok: false,

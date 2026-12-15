@@ -2,7 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterAll, expect, test } from "vitest"
-import { readRealFile } from "../inside-root.js"
+import { pathInside, readRealFile } from "../inside-root.js"
 
 const tmpDirs: string[] = []
 afterAll(() => {
@@ -20,4 +20,21 @@ test("readRealFile はリンクをたどらず、通常のファイルだけを�
   expect(readRealFile(file)?.toString()).toBe("A")
   expect(readRealFile(path.join(dir, "link.md"))).toBeNull()
   expect(readRealFile(dir)).toBeNull()
+})
+
+test("pathInside は、まだ無い部分や切れたリンクを含むパスも行き着く先で判定する", () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "metatron-inside-"))
+  )
+  const outside = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "metatron-outside-"))
+  )
+  tmpDirs.push(root, outside)
+  fs.symlinkSync(outside, path.join(root, "out"))
+  fs.symlinkSync(path.join(outside, "none"), path.join(root, "dangling"))
+  fs.symlinkSync("docs/none", path.join(root, "inner"))
+  expect(pathInside(path.join(root, "out/sub/a.md"), root)).toBe(false)
+  expect(pathInside(path.join(root, "dangling/a.md"), root)).toBe(false)
+  expect(pathInside(path.join(root, "inner"), root)).toBe(true)
+  expect(pathInside(path.join(root, "new/a.md"), root)).toBe(true)
 })

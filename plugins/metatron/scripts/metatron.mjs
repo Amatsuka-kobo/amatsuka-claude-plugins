@@ -18,14 +18,13 @@ function realFileInside(file, root) {
   }
 }
 function readRealFile(real) {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
   let fd;
   try {
-    fd = fs.openSync(
-      real,
-      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)
-    );
-  } catch {
-    return null;
+    fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  } catch (error) {
+    if (error.code === "ELOOP") return null;
+    throw error;
   }
   try {
     return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null;
@@ -33,15 +32,23 @@ function readRealFile(real) {
     fs.closeSync(fd);
   }
 }
-function realDirInside(dir, root) {
-  let real;
+function resolveLoose(p, depth = 0) {
   try {
-    real = fs.realpathSync(dir);
+    return fs.realpathSync(p);
   } catch {
-    return true;
   }
+  const parent = path.dirname(p);
+  if (parent === p || depth > 40) return p;
+  let link = null;
   try {
-    const relative = path.relative(fs.realpathSync(root), real);
+    if (fs.lstatSync(p).isSymbolicLink()) link = fs.readlinkSync(p);
+  } catch {
+  }
+  return link === null ? path.join(resolveLoose(parent, depth + 1), path.basename(p)) : resolveLoose(path.resolve(parent, link), depth + 1);
+}
+function pathInside(p, root) {
+  try {
+    const relative = path.relative(fs.realpathSync(root), resolveLoose(p));
     return relative === "" || relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
   } catch {
     return false;
@@ -418,7 +425,12 @@ function runChecks(root, checks) {
         skipped++;
         continue;
       }
-      const buf = readRealFile(real);
+      let buf;
+      try {
+        buf = readRealFile(real);
+      } catch {
+        buf = null;
+      }
       if (buf === null) {
         return {
           ok: false,
@@ -1373,7 +1385,10 @@ function loadConfigInner(startDir) {
   try {
     if (fs3.existsSync(configPath)) {
       configExists = true;
-      parsed = JSON.parse(fs3.readFileSync(configPath, "utf8"));
+      const real = realFileInside(configPath, docRoot);
+      const buf = real === null ? null : readRealFile(real);
+      if (buf === null) throw new Error("outside");
+      parsed = JSON.parse(buf.toString("utf8"));
       parseOk = true;
     }
   } catch {
@@ -1570,7 +1585,12 @@ function compareStrings(a, b) {
 }
 function readTextFile(file, boundary) {
   const real = realFileInside(file, boundary);
-  return real === null ? null : readRealFile(real)?.toString("utf8") ?? null;
+  if (real === null) return null;
+  try {
+    return readRealFile(real)?.toString("utf8") ?? null;
+  } catch {
+    return null;
+  }
 }
 function fileExists(file) {
   try {
@@ -2598,7 +2618,6 @@ function diffArchitecture(input) {
 
 // src/cli/input.ts
 import fs7 from "node:fs";
-import path7 from "node:path";
 
 // src/lib/staging.ts
 import crypto2 from "node:crypto";
@@ -3081,22 +3100,23 @@ function outsideDocumentMessage(filePath) {
 }
 function readDocument(filePath, root) {
   try {
-    const folderInside = realDirInside(path7.dirname(filePath), root);
-    const real = folderInside ? realFileInside(filePath, root) : null;
-    if (real === null && folderInside) {
-      fs7.lstatSync(filePath);
+    const outside = {
+      path: filePath,
+      exists: false,
+      text: "",
+      hash: null,
+      outside: true,
+      // 呼び出し元が outside を理由にして返すので、警告には入れない。
+      warnings: []
+    };
+    if (!pathInside(filePath, root)) return outside;
+    const real = realFileInside(filePath, root);
+    if (real === null) {
+      fs7.statSync(filePath);
+      return outside;
     }
-    const buf = real === null ? null : readRealFile(real);
-    if (buf === null) {
-      return {
-        path: filePath,
-        exists: false,
-        text: "",
-        hash: null,
-        outside: true,
-        warnings: []
-      };
-    }
+    const buf = readRealFile(real);
+    if (buf === null) return outside;
     return {
       path: filePath,
       exists: true,
@@ -3122,9 +3142,9 @@ function readDocument(filePath, root) {
 }
 
 // src/cli/target.ts
-import path8 from "node:path";
+import path7 from "node:path";
 function relativeOf(docRoot, p) {
-  return path8.relative(docRoot, p).split(path8.sep).join("/");
+  return path7.relative(docRoot, p).split(path7.sep).join("/");
 }
 function acceptedTargets(config) {
   return [
@@ -3141,13 +3161,13 @@ function resolveTarget(config, flags) {
   if (flags.architecture === void 0) return { ok: true, target: root };
   const raw = stringFlag(flags, "architecture")?.trim() ?? "";
   const accepted = acceptedTargets(config).join(" / ");
-  if (raw === "" || path8.isAbsolute(raw)) {
+  if (raw === "" || path7.isAbsolute(raw)) {
     return {
       ok: false,
       message: `--architecture \u306B\u306F docRoot \u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u53D7\u3051\u4ED8\u3051\u308B\u6587\u66F8: ${accepted}`
     };
   }
-  const resolved = path8.resolve(config.docRoot, raw);
+  const resolved = path7.resolve(config.docRoot, raw);
   if (resolved === config.architecturePath) return { ok: true, target: root };
   if (config.folderArchitecturePaths.includes(resolved)) {
     return {
@@ -3155,7 +3175,7 @@ function resolveTarget(config, flags) {
       target: {
         path: resolved,
         relative: relativeOf(config.docRoot, resolved),
-        baseDir: path8.dirname(resolved)
+        baseDir: path7.dirname(resolved)
       }
     };
   }
@@ -3183,7 +3203,7 @@ function runScan(ctx) {
         return;
       }
       const root = resolved.target.baseDir;
-      if (!realDirInside(root, config.docRoot)) {
+      if (!pathInside(root, config.docRoot)) {
         emitReadFailure(command, "outside_root", outsideFolderMessage(root), {
           warnings: config.warnings
         });
@@ -3210,7 +3230,7 @@ function runDiffArchitecture(ctx) {
       return;
     }
     const { target } = resolved;
-    if (!realDirInside(target.baseDir, config.docRoot)) {
+    if (!pathInside(target.baseDir, config.docRoot)) {
       emitReadFailure(
         command,
         "outside_root",
@@ -3332,7 +3352,7 @@ function runCheck(ctx) {
 
 // src/lib/file-lock.ts
 import fs8 from "node:fs";
-import path9 from "node:path";
+import path8 from "node:path";
 var LOCK_RETRY_INTERVAL_MS = 50;
 var LOCK_MAX_RETRIES = 20;
 var LOCK_STALE_MS = 6e4;
@@ -3389,7 +3409,7 @@ function tryStealStaleLock(lockPath) {
 function withFileLock(targetPath, fn) {
   const lockPath = lockPathFor(targetPath);
   try {
-    fs8.mkdirSync(path9.dirname(lockPath), { recursive: true });
+    fs8.mkdirSync(path8.dirname(lockPath), { recursive: true });
   } catch {
   }
   let acquired = tryCreateLock(lockPath);
@@ -3516,7 +3536,7 @@ function runCommitArchitecture(ctx) {
 
 // src/cli/config-file.ts
 import fs9 from "node:fs";
-import path10 from "node:path";
+import path9 from "node:path";
 function runInitConfig(ctx) {
   const command = "init-config";
   const config = loadConfig(ctx.cwd);
@@ -3563,7 +3583,7 @@ function createConfigIfMissing(configPath) {
   return true;
 }
 function toPosix3(value) {
-  return value.split(path10.sep).join("/");
+  return value.split(path9.sep).join("/");
 }
 function indentOf(raw) {
   const match = /\n([ \t]+)"/.exec(raw);
@@ -3579,7 +3599,7 @@ function withoutFolder(raw, docRoot, target) {
   if (typeof paths !== "object" || paths === null || Array.isArray(paths))
     return null;
   const value = paths.architecture;
-  const matches = (item) => typeof item === "string" && path10.resolve(docRoot, item.replace(/\\/g, "/")) === target;
+  const matches = (item) => typeof item === "string" && path9.resolve(docRoot, item.replace(/\\/g, "/")) === target;
   if (typeof value === "string") {
     if (!matches(value)) return null;
     delete paths.architecture;
@@ -3611,7 +3631,7 @@ function runMoveArchitecture(ctx) {
     return;
   }
   const fromRelative = toPosix3(
-    path10.relative(config.docRoot, path10.resolve(config.docRoot, from))
+    path9.relative(config.docRoot, path9.resolve(config.docRoot, from))
   );
   if (!config.migrationCandidates.includes(fromRelative)) {
     noteWarnings(config.warnings);
@@ -3633,7 +3653,7 @@ function runMoveArchitecture(ctx) {
     );
     return;
   }
-  const source = path10.resolve(config.docRoot, fromRelative);
+  const source = path9.resolve(config.docRoot, fromRelative);
   const real = realFileInside(source, config.docRoot);
   if (real === null) {
     noteWarnings(config.warnings);
@@ -3713,17 +3733,16 @@ function runMoveArchitecture(ctx) {
 }
 
 // src/cli/get.ts
-import fs10 from "node:fs";
-import path12 from "node:path";
+import path11 from "node:path";
 
 // src/cli/paths.ts
-import path11 from "node:path";
+import path10 from "node:path";
 import { fileURLToPath } from "node:url";
 function metatronCliPath() {
   const here = fileURLToPath(import.meta.url);
-  if (path11.basename(here) === "metatron.mjs") return here;
-  const pluginRoot = path11.resolve(path11.dirname(here), "..", "..");
-  return path11.join(pluginRoot, "scripts", "metatron.mjs");
+  if (path10.basename(here) === "metatron.mjs") return here;
+  const pluginRoot = path10.resolve(path10.dirname(here), "..", "..");
+  return path10.join(pluginRoot, "scripts", "metatron.mjs");
 }
 function commandLine(args) {
   return `node ${metatronCliPath()} ${args}`;
@@ -3793,10 +3812,14 @@ function runGetConfig(ctx) {
     // 移動を促す警告の候補。move-architecture --from に渡す。
     migrationCandidates: config.migrationCandidates,
     // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
-    folderArchitectures: config.folderArchitecturePaths.map((p) => ({
-      relative: path12.relative(config.docRoot, p).split(path12.sep).join("/"),
-      exists: fs10.existsSync(p)
-    })),
+    folderArchitectures: config.folderArchitecturePaths.map((p) => {
+      const doc = readDocument(p, config.docRoot);
+      return {
+        relative: path11.relative(config.docRoot, p).split(path11.sep).join("/"),
+        exists: doc.exists,
+        outside: doc.outside
+      };
+    }),
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),

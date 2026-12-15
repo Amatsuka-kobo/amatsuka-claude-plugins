@@ -1522,3 +1522,100 @@ test("OR11: フォルダ自体が外を指すと、get・stage・check は outsi
   expect(stage.json).toMatchObject({ error: "outside_root" })
   expect(fs.existsSync(path.join(outside, "ARCHITECTURE.md"))).toBe(false)
 })
+
+function stageInput(): string {
+  return writeFile(
+    mkTmp(),
+    "input.json",
+    JSON.stringify({ sections: [{ heading: "システム概要", body: "概要" }] })
+  )
+}
+
+test.each([
+  [
+    "外の既存フォルダを指すリンクの下の、まだ無いサブフォルダ",
+    "pkg/sub/ARCHITECTURE.md",
+    "exists"
+  ],
+  ["外のまだ無いフォルダを指す切れたリンク", "pkg/ARCHITECTURE.md", "missing"]
+])("OR12: %s の文書は、get・stage が outside_root で止め、外に書かない", (_name, rel, kind) => {
+  const outside = mkTmp()
+  const linkTarget = kind === "exists" ? outside : path.join(outside, "newdir")
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    JSON.stringify({ version: 1, paths: { architecture: [rel] } })
+  )
+  fs.symlinkSync(linkTarget, path.join(root, "pkg"))
+  const flag = ["--architecture", rel]
+  expect(runCli(["get", "architecture", ...flag], root).json).toMatchObject({
+    error: "outside_root"
+  })
+  const stage = runCli(
+    ["stage-architecture", "--input", stageInput(), ...flag],
+    root
+  )
+  expect(stage.json).toMatchObject({ error: "outside_root" })
+  expect(fs.readdirSync(outside)).toEqual([])
+})
+
+test("OR13: リポジトリの中のまだ無いパスを指すリンクは、未作成として stage できる", () => {
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  fs.mkdirSync(path.join(root, "docs"))
+  fs.symlinkSync("docs/arch.md", path.join(root, "ARCHITECTURE.md"))
+  expect(runCli(["get", "architecture"], root).json).toMatchObject({
+    error: "not_created"
+  })
+  const stage = runCli(["stage-architecture", "--input", stageInput()], root)
+  expect(stage.json).toMatchObject({ ok: true })
+})
+
+test.skipIf(process.getuid?.() === 0)(
+  "OR14: 権限で読めない文書は outside_root にせず、読めなかった理由を警告する",
+  () => {
+    const root = mkTmp()
+    writeFile(root, "metatron.config.json", '{"version":1}')
+    const file = writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
+    fs.chmodSync(file, 0o000)
+    try {
+      const run = runCli(["get", "architecture"], root)
+      expect(run.json).toMatchObject({ error: "not_created" })
+      expect(JSON.stringify(run.json?.warnings)).toContain("EACCES")
+    } finally {
+      fs.chmodSync(file, 0o644)
+    }
+  }
+)
+
+test("OR15: 外を指す metatron.config.json の値を読まず、get config の folderArchitectures も外を示す", () => {
+  const outside = mkTmp()
+  const secretConfig = writeFile(
+    outside,
+    "metatron.config.json",
+    '{"version":"SECRET-TOKEN-290"}'
+  )
+  writeFile(outside, "arch.md", "SECRET-290\n")
+  const root = mkTmp()
+  fs.symlinkSync(secretConfig, path.join(root, "metatron.config.json"))
+  const config = runCli(["get", "config"], root)
+  expect(config.stdout).not.toContain("SECRET-TOKEN-290")
+
+  const root2 = mkTmp()
+  writeFile(
+    root2,
+    "metatron.config.json",
+    '{"version":1,"paths":{"architecture":["pkg/ARCHITECTURE.md"]}}'
+  )
+  fs.mkdirSync(path.join(root2, "pkg"))
+  fs.symlinkSync(
+    path.join(outside, "arch.md"),
+    path.join(root2, "pkg/ARCHITECTURE.md")
+  )
+  expect(runCli(["get", "config"], root2).json).toMatchObject({
+    folderArchitectures: [
+      { relative: "pkg/ARCHITECTURE.md", exists: false, outside: true }
+    ]
+  })
+})

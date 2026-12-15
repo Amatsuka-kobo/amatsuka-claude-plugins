@@ -19,8 +19,11 @@ export function realFileInside(file, root) {
     const relative = path.relative(fs.realpathSync(root), real)
     if (fs.statSync(real).isFile() && relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)) result = real
   } catch {}
-  fs.rmSync(process.env.SWAP_LINK)
-  fs.symlinkSync(process.env.SWAP_TARGET, process.env.SWAP_LINK)
+  // 設定ファイルなど、文書のリンク以外の確認では差し替えない。
+  if (path.resolve(file) === path.resolve(process.env.SWAP_LINK)) {
+    fs.rmSync(process.env.SWAP_LINK)
+    fs.symlinkSync(process.env.SWAP_TARGET, process.env.SWAP_LINK)
+  }
   return result
 }
 export function readRealFile(real) {
@@ -30,7 +33,7 @@ export function readRealFile(real) {
     return null
   }
 }
-export function realDirInside() {
+export function pathInside() {
   return true
 }
 export function outsideRootWarning(relative) {

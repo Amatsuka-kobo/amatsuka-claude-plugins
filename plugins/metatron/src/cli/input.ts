@@ -7,11 +7,7 @@
 
 import fs from "node:fs"
 import path from "node:path"
-import {
-  readRealFile,
-  realDirInside,
-  realFileInside
-} from "../lib/inside-root.js"
+import { pathInside, readRealFile, realFileInside } from "../lib/inside-root.js"
 import { hashContent } from "../lib/staging.js"
 import { stringFlag } from "./args.js"
 import { messageOf } from "./output.js"
@@ -111,24 +107,25 @@ export function readDocument(filePath: string, root: string): DocumentRead {
     // 読むのは確かめた実体パスにする。確かめた後にリンクを差し替えられても、外を読まない。
     // フォルダごと外を指すときと、外を指す切れたリンクは、未作成にしない。
     // 未作成にすると stage・commit がリンクの先(外)に書く。
-    const folderInside = realDirInside(path.dirname(filePath), root)
-    const real = folderInside ? realFileInside(filePath, root) : null
-    if (real === null && folderInside) {
-      // 何も無ければ ENOENT で未作成になる。権限で見えなければ、その理由の警告になる。
-      fs.lstatSync(filePath)
-    }
-    const buf = real === null ? null : readRealFile(real)
-    if (buf === null) {
+    const outside: DocumentRead = {
+      path: filePath,
+      exists: false,
+      text: "",
+      hash: null,
+      outside: true,
       // 呼び出し元が outside を理由にして返すので、警告には入れない。
-      return {
-        path: filePath,
-        exists: false,
-        text: "",
-        hash: null,
-        outside: true,
-        warnings: []
-      }
+      warnings: []
     }
+    if (!pathInside(filePath, root)) return outside
+    const real = realFileInside(filePath, root)
+    if (real === null) {
+      // 行き着く先が中で、まだ無いなら未作成(ENOENT)。あるのに通常のファイルでなければ outside。
+      fs.statSync(filePath)
+      return outside
+    }
+    // 開けなければ、その理由の警告で未作成として扱う(下の catch)。
+    const buf = readRealFile(real)
+    if (buf === null) return outside
     return {
       path: filePath,
       exists: true,

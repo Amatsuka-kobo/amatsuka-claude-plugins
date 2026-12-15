@@ -441,7 +441,12 @@ function compareStrings(a: string, b: string): number {
 /** 実体が boundary の中の通常のファイルなら、その実体を読む。外を指す symlink の先は読まない。 */
 function readTextFile(file: string, boundary: string): string | null {
   const real = realFileInside(file, boundary)
-  return real === null ? null : (readRealFile(real)?.toString("utf8") ?? null)
+  if (real === null) return null
+  try {
+    return readRealFile(real)?.toString("utf8") ?? null
+  } catch {
+    return null
+  }
 }
 
 function fileExists(file: string): boolean {
