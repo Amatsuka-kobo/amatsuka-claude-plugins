@@ -40,7 +40,7 @@
 | 人間の承認ゲート | discuss フェーズ・design ウォークスルー・adjust は常設の人間参加ポイント(adjust は Auto Ask が有効でも必ず人を待つ)。triage も、Auto Ask が無効なときは常設の人間参加ポイントである(有効なときは、全所見を Jev が決めれば人に聞かずに起票する)。それ以外は Raguel の ASK / STOP と、手順が定める確認(`mark-ask --kind confirm`。pr フェーズの `codiel` ラベルの用意、委譲先が決めずに返した単位など)だけで、PROCEED が続く限り自律 |
 | 成果物の置き場 | 対象プロジェクトの `.codiel/` 配下。feature ブランチにコミットする |
 | コマンド構成 | `/codiel:run [--workflow] [<Issue番号> \| <IssueのURL> \| <intentパス> \| <やりたいこと>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
-| 連携モード | `github`(gh / GitHub MCP で起票・PR・投稿する)と `local`(投稿せず記録だけで終える)の 2 択。§0 で判定し run の間固定する(§2) |
+| 連携モード | `github`(gh で起票・PR・投稿する)と `local`(投稿せず記録だけで終える)の 2 択。§0 で判定し run の間固定する(§2) |
 | 実行モデル | メインセッション=オーケストレーター。文書(agenda.md・design.md・dev-plan.md・discussion.md・intent 文書と、持続層の領域ファイル・設計資料)の執筆と、テストコマンドの実行は、オーケストレーターが自分で行う。spec.md / cases.md・テストコード・実装・レビュー・E2E の実行は作業の単位とし、委譲するかは運用方針に任せる(1.1。§7) |
 | テスト仕様書 | run 使い捨てではなく**機能単位の永続資産**。機能更新時に仕様書を更新しテストケースを再生成する |
 | テスト体系 | 仕様書駆動テストは **Playwright 等の E2E** とユニットテストの両方。どちらも `spec.md`・`cases.md` を持ち、test-code フェーズが実装より先に書く(決定 73) |
@@ -807,9 +807,7 @@ test-designer の「Bash を持たず、テスト仕様のディレクトリの 
 ### MCP ツールの付与方針
 
 codiel の指示層は特定の MCP サーバーやツールを名指しせず、「ドキュメントを調べるツール」「ブラウザを操作できるツール」のように働きで書く(#222)。
-GitHub は読み取り系ツールだけを列挙して付与する。
-guard-bash hooks の matcher は Bash のみであり、GitHub MCP の書き込みツールは state ゲートを迂回するため、
-サーバー単位では許可しない。ブラウザを操作できるツールは、テスト・実装・レビューの作業を受ける委譲先に必要に応じて付与する。
+GitHub の操作は gh で行い、GitHub MCP を前提にしない(1.3.2。§16)。ブラウザを操作できるツールは、テスト・実装・レビューの作業を受ける委譲先に必要に応じて付与する。
 どの委譲先に MCP を付与するかは、委譲先の定義側で判断する。未接続の MCP エントリは他に解決する
 ツールがあるため無視されるだけで、未接続環境でも動作に支障はない。
 
@@ -856,7 +854,6 @@ Raguel が「成果物」を検査するのに対し、hooks は「行動」を�
 |---|---|---|
 | PreToolUse | Bash(`gh pr create`, `git push` 等の投稿系コマンド) | state.json を参照し、`gh pr create` は「pr フェーズかつ test-loop が passed」、`git push` は「pr・fix-loop・triage・finalize のフェーズかつ test-loop が passed」でなければ **deny**。passed は、PROCEED か human-approved の ASK・STOP で pass-gate を通った状態を指す。テストの結果そのものと implement の passed は検査せず、フェーズの順序が test-loop の前に implement の合格を保証する。ほかの投稿系コマンドは、後述の `gh issue create` のフェーズの検査を除き、次のマーカーだけを検査する。保護ブランチ(main 等)への push は常に deny。`gh issue create`・`gh pr create`・`gh pr comment`・`gh issue comment`・`gh pr edit`・`gh issue edit`・`gh pr review`・`gh api` の本文を持つ呼び出しに、本文へ `<!-- codiel:generated -->` マーカーを含むことを求める(active run が無ければ通す)。`--fill` 系・`-T`/`--template`・`--web`/`-w` を持つ呼び出しは、本文が検査できないため deny。`gh issue create` はアクティブ run の現在フェーズが **triage でなく、adjust の間(state が `adjust` を持つ間)でもなければ deny**(ユーザーの指示なき起票の防止)。adjust の間は、`gh pr create` と `git push` を、割り込みでもステージとしての adjust でも deny する(adjust で入れたコミットを `adjust-end` の検査の前に PR へ出さないため)。adjust の途中で止めた run があるときも、`reopen` で戻るまで、どの run の `git push` と PR の作成も deny する。追補(1.1): run 中の `gh pr create` は、フェーズとマーカーの検査の後で、`--label`・`-l` の値(繰り返しとカンマ区切り)に `codiel` が無ければ **deny**。`gh pr edit` と `gh issue create` にはラベルを求めない。`gh api` などで PR を作る経路はラベルを付けられないので、run 中は deny する(追補(#435))。追補(決定 96・99): push の拒否の理由文は「push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: <フェーズ>)」の形にし、`gh api` の本文に `@` で始まる `-f` の値があるときは、マーカー欠落の理由文に「`-f` は値をそのまま送る。ファイルの中身を本文にするには `-F body=@<パス>` を使う」旨を添える(deny の判定は変えない)。追補(#435): `gh api` と `curl` による PR の作成(`pulls` への POST・GraphQL の `createPullRequest`)と、コミットを運ぶ書き込み(`contents/` への PUT・DELETE、`git/refs` への POST・`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<b>/rename`・`pulls/N/update-branch`、GraphQL の `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`)も、それぞれ `gh pr create` と `git push` と同じに判定する。ref の削除と PR のマージは push とみなさない。GraphQL の中身を読めない送信は両方とみなす。run 中のこの経路の PR の作成はラベルを付けられないので deny する。git の alias・変数と置換のサブコマンド・`git-push`・`env -S` の値・`send-pack`・`subtree push`・hub・gh の alias・インタプリタの `-c`・`-e` の値の中の push と PR の作成も同じに扱う。run は cwd のほかに `cd` と `-C` で指したプロジェクトでも探し、見つかった active な run をすべて照らす。終わっていない run(active・awaiting_human・awaiting_outcome・stopped と、state.json を読めない run)がある間は、Raguel の記録(`casesDir` の配下)への書き込みを deny する。設定(`.codiel/config.json` と `RAGUEL_CONFIG` のファイル)と、代入の位置の `RAGUEL_CONFIG` の代入・削除・コマンドの位置の `env -i` は、run が active・awaiting_human の間だけ deny する(止めた後の差し替えは既知の限界) |
 | PreToolUse | Bash(危険コマンド) | `rm -rf`(作業ツリー外)、`curl \| sh`、`git push --force` 等を deny。Raguel の `code/dangerous-patterns` はコード成果物を見るが、こちらは実行コマンドそのものを見る。追補(決定 96): state.json へのシェル経由の書き込みも deny する。対象は、クォートの外のリダイレクトの行き先と、同じコマンドの区切りの中の `tee`・`sed -i` の引数が state.json のパスのとき。コミットの trailer の `>` から後ろのコマンドのパスへ誤って当たらないよう、判定を区切りの中に限る |
-| PreToolUse | GitHub MCP の本文を書き込むツール(`issue_write`・`create_pull_request` 等。新設 `guard-github-mcp`) | 本文の引数(`body`)に `<!-- codiel:generated -->` マーカーが無ければ **deny**(active run が無ければ通す)。guard-bash と同じマーカーの規律を GitHub MCP 経由の投稿にも及ぼす。追補(1.1): run 中の PR の作成(`create_pull_request`)は、フェーズの検査の後で常に **deny** し、`gh pr create --label codiel` へ誘導する。このツールはラベルを受け取れないためである。追補(#435): `push_files`・`create_or_update_file`・`delete_file` も matcher に加え、`git push` と同じフェーズで判定する(adjust の間と、adjust の途中で止めた run があるときは deny。workflow フェーズでは deny) |
 | PreToolUse | Edit / Write(`.codiel/runs/**/state.json`) | **deny**。state 遷移は `codiel-state` スクリプト経由のみ(§3)。Bash からの書き込みの判定は Bash の行に書く |
 | PreToolUse | Edit / Write(フェーズ別書き込み制御) | アクティブ run の現在フェーズを参照し、フェーズと不整合な書き込みを **ask**(人間に確認)。例: 文書フェーズ(intent/discuss/design/test-spec/dev-plan/intent-sync)中の `src/**` への書き込み、コードフェーズ(workflow/**test-code**/implement/test-loop/fix-loop)のうち implement・test-loop・fix-loop 中の `<testsDir>/**` の spec.md / cases.md(期待値)と、`spec.md` の `tests` に記録されたテストコードへの書き込み(test-spec と test-code は通す。fix-loop は `set-test-edit` を立てている間だけ通す。§4)。deny にしない(ask)のは、正当な例外書き込みでの誤爆に備えるため。worktree(`.codiel/worktrees/<slug>/<名前>`)の中への書き込みは、そのメインの作業ツリーと worktree のルートを基準に同じ規則を当てる。**ドメイン単位の制御は、worktree の中では `step-add --domain` で記録した値、メインの作業ツリーでは state.json の `domain`(`codiel-state` の `set-domain` / `clear-domain` で設定・解除する)を根拠に行う** — hooks はツール呼び出しの発行元エージェントを識別できないため、エージェント名ではなく**宣言された domain** を境界の根拠にする。コードフェーズ中に `domain` が決まるとき、ARCHITECTURE のドメインマップにあるそのドメインの glob に一致しない書き込みは **ask**(ドメイン名がマップに無いときも ask)。`domain` が無いとき・ドメインマップが読めないときは境界を課さない。追補(決定 106。K12 で退避先 `unrecorded-gotchas.md` の免除を外した): 判定の順序は state.json の deny → active run → `state.intent`(どのフェーズでも通す)→ config.json を 1 回読む(不正なら「読めない」として扱う)→ `docs/intents/**`(`design/**` は intent-sync だけで通し、finalize の例外を付けない。`domains/**` は intent-sync のほか、triage が passed で finalize が未完了の間も通す。失敗の記録の写しのため)→ 文書フェーズ(`.codiel/`・`docs/`・`<testsDir>/`・`<runsDir>/` を通す)→ コード系フェーズ(テストの保護 → `<runsDir>/` の下への書き込みは実行モードと `domain` によらず ask → ドメイン境界。境界から `<testsDir>/**/reports/**` の E2E のレポートを免除する)→ pr・review・triage・finalize(`.codiel/` の外は ask。変更なし)。config.json が不正なときは、コード系フェーズの書き込みに ask を返し、文書フェーズの `<testsDir>/`・`<runsDir>/` の免除を外す。理由文は「run の文書(<パス>)は文書フェーズで書きます(<フェーズ> 中の変更は想定外)」と、「.codiel/config.json が不正なため、<フェーズ> 中の書き込みが run の文書(runsDir)に当たるか判定できません(<理由>)」である |
 | Stop | メインセッション | アクティブ run が `completed` / `stopped` / `awaiting_human` / `awaiting_outcome` 以外の状態で停止しようとしたら block し「run が未完了。継続するか、明示的に中止せよ」と通知(尻切れ完了宣言の防止)。委譲は常にバックグラウンドで動くので、待ちが 1 件以上記録されている間は止めずに通す。待ちが無く `in_progress` のときは、委譲の完了を待つなら `codiel-state wait-add` で待ちを記録してから停止するよう案内する(設計書 2026-10-01-codiel-run-speedup-design.md §10.2) |
@@ -1342,3 +1339,15 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 - 承認待ちのままセッションが終わると、`status: proposed` で `run` が空のドラフトが `docs/intents/` に残る。次の聞き取りで既存 intent との重なりの確認に当たったときに、消すか使うかを人に聞く。
 - 自分で起動したかどうかは、ユーザーの `/codiel:run` の入力と言葉での頼みから見分けるので、スキルの文面の解釈に依存する。
 - 標準の run で issue-craft を使えず自前起票に切り替えたときは、Issue 本文を示す手順も承認の手順も無い。本文の大半は intent 文書の写しなので、承認ゲートで開ける intent のドラフトで読める。この抜けは 1.3.1 より前からある。
+
+## 16. 1.3.2 の変更(GitHub への接続を gh CLI だけにする)
+
+1.3.2 は、codiel が GitHub に接続する経路を gh CLI だけにした(#447)。
+
+- 指示書から、gh が無い・未認証のときと `gh issue view` が読めないときに GitHub MCP を使う経路を削った。gh が無い・未認証のときは、`references/intent-common.md` の「畳む経路の対応表」に従って Issue 経路を畳む。gh があっても `gh issue view` が失敗したときは、同じファイルの「失敗時」に従い、エラーを報告して指示を待つ(#457)。
+- hook の guard-github-mcp を削除した(#458)。GitHub MCP は codiel が使わない MCP になったので、ほかの書き込みのできる MCP と同じく hook では止めない。§8 の hook の表から、GitHub MCP の行を外した。
+- run がある間は GitHub MCP の書き込みツールをすべて拒む形に縮める案は採らなかった。GitHub MCP だけを止めるなら、ほかの書き込みのできる MCP も止めなければ筋が通らない。
+
+### 既知の限界
+
+- run の間に MCP サーバーのツールで GitHub へ書き込むと、マーカー・フェーズ・ラベルの検査と、adjust の途中で止めた run の検査が掛からない。ツールの呼び出しを見る hook(PreToolUse)の対象は、Bash・Edit・Write だけである。

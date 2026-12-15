@@ -1,4 +1,4 @@
-// guard-bash と guard-github-mcp のテストが使う、run を作ってフェーズを進めるヘルパー
+// guard-bash のテストが使う、run を作ってフェーズを進めるヘルパー
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import fs from "node:fs"

@@ -1,9 +1,7 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { fileURLToPath } from "node:url"
 import { expect, test } from "vitest"
-import { runTs } from "../../testing/run-ts.js"
 import { ghPostPhaseProblem } from "../lib.js"
 import { hook, MARKER } from "./helpers/guard-bash-fixtures.js"
 import {
@@ -13,10 +11,6 @@ import {
   setupRunAtPr,
   setupRunAtTriage
 } from "./helpers/run-setup.js"
-
-const MCP_HOOK = fileURLToPath(
-  new URL("../guard-github-mcp.ts", import.meta.url)
-)
 
 // triage を終えて adjust に入った run(ステージとしての adjust)
 function setupRunInAdjust(): string {
@@ -66,35 +60,6 @@ test("adjust を終えると、割り込みで拒んだ push は pr フェーズ
   expect(hook(root, PUSH)).toBe(null)
 })
 
-function mcp(root: string, tool: string, input: Record<string, unknown>) {
-  const out = runTs(MCP_HOOK, [], {
-    input: JSON.stringify({
-      cwd: root,
-      tool_name: `mcp__github__${tool}`,
-      tool_input: input
-    })
-  })
-  return out === ""
-    ? null
-    : (
-        JSON.parse(out) as {
-          hookSpecificOutput: { permissionDecision: string }
-        }
-      ).hookSpecificOutput
-}
-
-test("adjust の間は、GitHub MCP の Issue の作成を許し、PR の作成を拒む", () => {
-  const root = setupRunInAdjust()
-  const body = `内容\n\n${MARKER}`
-  expect(mcp(root, "create_issue", { title: "t", body })).toBe(null)
-  expect(mcp(root, "issue_write", { method: "create", title: "t", body })).toBe(
-    null
-  )
-  expect(
-    mcp(root, "create_pull_request", { title: "t", body })?.permissionDecision
-  ).toBe("deny")
-})
-
 test("ghPostPhaseProblem は adjust があるとき Issue の作成を許し、PR の作成を拒む", () => {
   const phases = { "test-loop": { status: "passed" } } as never
   const base = { phase: "pr", phases }
@@ -120,10 +85,6 @@ test("adjust の途中で止めた run がある間は、push と PR の作成�
     expect(r?.permissionDecisionReason).toContain("/codiel:run")
     expect(r?.permissionDecisionReason).toContain("adjust-end")
   }
-  expect(
-    mcp(root, "create_pull_request", { title: "t", body: MARKER })
-      ?.permissionDecision
-  ).toBe("deny")
   // adjust に戻れば、止めた run の拒否は外れる(adjust の間の拒否に変わる)
   cli(root, ["reopen", "--slug", SLUG, "--to", "adjust"])
   expect(hook(root, PUSH)?.permissionDecisionReason).not.toContain("止めた")
@@ -154,10 +115,6 @@ test("別のブランチからでも、止めた run があれば push と --hea
     `gh pr create --label codiel -H owner:codiel/demo --title t --body "x ${MARKER}"`
   ])
     expect(hook(root, command)?.permissionDecision, command).toBe("deny")
-  expect(
-    mcp(root, "create_pull_request", { head: "codiel/demo", title: "t" })
-      ?.permissionDecision
-  ).toBe("deny")
 })
 
 test("止めた run がある間は、宛先やシェルの書き方を問わず push と PR の作成を拒む", () => {
@@ -177,10 +134,6 @@ test("止めた run がある間は、宛先やシェルの書き方を問わず
     `gh pr create --label codiel --head=other --title t --body "x ${MARKER}"`
   ])
     expect(hook(root, command)?.permissionDecision, command).toBe("deny")
-  expect(
-    mcp(root, "create_pull_request", { head: "other", title: "t" })
-      ?.permissionDecision
-  ).toBe("deny")
 })
 
 test("止めた adjust の run が無ければ、関係の無いブランチへの push は止めない", () => {
