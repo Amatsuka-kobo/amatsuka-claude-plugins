@@ -203,7 +203,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 
 ### 2.1 成果物コミット規約
 
-- 文書系フェーズ(intent・discuss・design・test-spec・dev-plan・intent-sync)の単位では git 操作をせず、ゲート通過直後にオーケストレーターがそのフェーズの成果物の文書だけを次の形でコミットする。文書のフェーズを通した後から次のフェーズの `start-phase` までにコミットしてよいのは、run の文書・テスト仕様・intent 文書・持続層の文書だけである。ほかのファイルを含めると `start-phase` が失敗する。
+- 文書系フェーズ(intent・discuss・design・test-spec・dev-plan・intent-sync)の単位では git 操作をせず、ゲート通過直後にオーケストレーターがそのフェーズの成果物の文書だけを次の形でコミットする。文書のフェーズを通した後から次のフェーズの `start-phase` までにコミットしてよいのは、run の文書・テスト仕様・intent 文書・持続層の文書・設計資料(`basicDesignDir` の下を含む)だけである。ほかのファイルを含めると `start-phase` が失敗する。
   ```
   git add <成果物パス>
   git commit -m "codiel(<phase>): <要約> (<slug>)"
@@ -218,7 +218,6 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、`start-phase pr` の後に `mark-ask pr --slug <slug>` で一覧を示し、AskUserQuestion で「残したまま pr を続ける(PR には入らない)」「ユーザーが自分で扱ってから続ける」「中止」を聞く。
     - 「残したまま pr を続ける」は、`resume` してから続ける。
     - 「ユーザーが自分で扱ってから続ける」は、人が済んだと伝えるまで待つ。伝えられたら `git status --short` を取り直し、run の外のファイルが残っていれば同じ問いを聞き直し、無くなってから `resume` する。
-    - 「中止」は、`resume` を呼ばず、`references/stop-cleanup.md` を経て `stop --slug <slug> --reason ask-aborted` で止める。
 
 ### 2.4 共通
 
@@ -227,7 +226,8 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   node <plugin-root>/scripts/codiel-state.mjs mark-ask <phase> --slug <slug>
   node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>
   ```
-  `mark-ask` が受け付けるのは `in_progress` または `awaiting_human` のフェーズと、`pending` の finalize である。次のフェーズが `pending` の合間で確認するときは、先に次のフェーズを `start-phase` してから `mark-ask` する。委譲の待ちが残る間は、`awaiting_human` で `guard-write` のフェーズ制御が外れるため、`mark-ask` を呼ばない。
+  `mark-ask` が受け付けるのは `in_progress` または `awaiting_human` のフェーズと、`pending` の finalize である。次のフェーズが `pending` の合間で確認するときは、先に次のフェーズを `start-phase` してから `mark-ask` する。委譲の待ちが1件でも残る間は、`awaiting_human` で `guard-write` のフェーズ制御が外れるため、どのフェーズにも `mark-ask` を呼ばない。
+- `mark-ask` の後の AskUserQuestion には、続ける答えのほかに「中止」を入れる。「中止」が選ばれたら、`resume` を呼ばず、`references/stop-cleanup.md` を経て `stop --slug <slug> --reason ask-aborted` で止める。手順が「中止」に固有の動きを定めているときは、それに従う。
 - run の途中でユーザーから受けた発言は、次のとおり分ける。
   - 待っている問い(AskUserQuestion)への答えは、問いを出した手順に従って扱う。
   - 進み具合の質問と「続けて」のような指示には、`adjust-start` を呼ばずに答える。
@@ -306,7 +306,7 @@ run がある間のバックグラウンド委譲は次の順で扱う(run が�
 - 並列の委譲は同じ応答でまとめて起動し、`wait-add` は1件ずつ直列に呼ぶ(state にロックが無いため `codiel-state` を並列の Bash で呼ばない)。
 - 待つ間に自分が書く文書や、`references/delegation-env.md` が許す自分のテスト実行があれば進め、無ければターンを終えて通知を待つ。並列グループは全件の待ちが消えてからマージ・一括実行・`pass-gate` へ進む(報告の書き写しなど要素単位の作業は個別に進めてよい)。
 - 完了通知を受けたら、次の操作より先に返答全文を要約せず `.codiel/runs/<slug>/waits/<id>.md` に書き、続けて `references/delegation-env.md` の報告の置き場に書いてから `codiel-state wait-done --slug <slug> --id <id>` を呼ぶ(`review-<m>.md` のように複数返答を統合する報告は、各返答の `waits/<id>.md` と `wait-done` を終えて全待ちが消えてから書く)。
-- 起動失敗・異常終了・空返答・成果物の不在や空のときは、新しい回の `id` で1回だけ出し直し、2回目も同じなら、同じフェーズの待ちがすべて消えてから(§2.4)、`mark-ask <phase> --slug <slug>` の後に人に確認する(既に登録した待ちで返答が無いものはその旨を `waits/<id>.md` に書いて `wait-done --id <id>` で消してから出し直す)。
+- 起動失敗・異常終了・空返答・成果物の不在や空のときは、新しい回の `id` で1回だけ出し直し、2回目も同じなら、待ちがすべて消えてから(§2.4)、`mark-ask <phase> --slug <slug>` の後に人に確認する(既に登録した待ちで返答が無いものはその旨を `waits/<id>.md` に書いて `wait-done --id <id>` で消してから出し直す)。
 
 ## 4. ドメインに紐づく単位
 

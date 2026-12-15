@@ -63,7 +63,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 | --- | --- |
 | `continue` で、`from` が `adjust` | `references/phase-finalize.md` に従って finalize を進める。`start-phase` は呼ばない |
 | `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `active` | 割り込まれたフェーズの作業に戻る。`fromPhaseStatus` が `passed` なら次のフェーズの `start-phase` から進め、未コミットの追記は `start-phase` の後にコミットする。`fromPhaseStatus` が `in_progress` で、止めた単位や前のセッションの単位が `running` のまま残っているときは、`references/resume.md` の手順6に従って出し直す |
-| `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `awaiting_human` | 待っていた問いを AskUserQuestion で聞き直し、回答の後に `resume` を呼ぶ |
+| `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `awaiting_human` | 待っていた問いを AskUserQuestion で聞き直し、回答の後に `resume` を呼ぶ。聞き直す問いは、`references/resume.md` の手順7に従って決める |
 | フェーズ名 | run は `active` になり、そのフェーズが `pending` になる。同じステージのフェーズを含めて `start-phase` で始め、本文 §2 に従って進める。戻り先が `intent` なら、標準の run は `capturing-intent` の `SKILL.md` の手順5の、`adjust-end` で戻った run の項目を、Workflow モードは `workflow-intents.md` の「adjust で intent に戻す」の項目6を続ける |
 
 フェーズ名で戻したときの、`mode` が `workflow` の run のサブの作り直しと、戻した後の最初の test-code と `reports/` の番号は、`references/resume.md` の「止まった run の再開」の手順9と、その後の2つの段落に従う。
