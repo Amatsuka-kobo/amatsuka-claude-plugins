@@ -245,7 +245,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 ### 置き場と git の扱い(run の文書と intent 文書は feature ブランチにコミットする)
 
 ```
-docs/intents/<slug>.md      # 確定した intent 文書(原文の ASIS/TOBE・派生文・受け入れ基準。§6.3)[git で共有]
+docs/intents/<slug>.md      # 確定した intent 文書(原文の ASIS/TOBE・派生文・受け入れ基準)[git で共有]
 docs/intents/domains/       # 持続層(領域ごとの意図的な制約・非ゴール)[git で共有]
 docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファイル。システムの今の姿。`basicDesignDir` の下に成果物があれば使わない)[git で共有]
 <runsDir>/<slug>/           # run の文書(既定 docs/codiel/runs)。フェーズを戻したときは同じパスへ書き直す [git で共有]
@@ -267,7 +267,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   reports/                  # /codiel:test(単独実行)のレポートと E2E のレポート [.gitignore で外す]
   runs/<slug>/              # slug は intent フェーズの承認ゲートで決める識別子 [.gitignore で外す]
     state.json              # フェーズ進捗・ゲートを通した時点の HEAD・試行カウンタ(直接編集は hooks で禁止)
-    steps/                  # ステップ・仕様のディレクトリ毎の brief.md / report.md(§6.6.4)
+    steps/                  # ステップ・仕様のディレクトリ毎の brief.md / report.md
       step-<k>/              # implement の直列グループ・最終ステップ・run ブランチ上の修正
       test-code-<k>/         # test-code の仕様のディレクトリごとの単位
       test-loop-<k>/         # test-loop の NG 修正の単位
@@ -312,7 +312,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   値は repoRoot 相対で、run が active・awaiting_human の間は書き換えない(hooks が拒否する。§8)。
 - 並列実装・test-code・test-loop の並列の単位は 1 ステップ(または 1 仕様のディレクトリ)につき 1 worktree
   (`.codiel/worktrees/<slug>/<名前>`)で行い、報告を受けたものから run ブランチへ
-  `git merge --no-ff` する。worktree はマージ後、または run の終了時(finalize / stop)に削除する(§6.6)。
+  `git merge --no-ff` する。worktree はマージ後、または run の終了時(finalize / stop)に削除する。
 
 - フェーズ間の引き継ぎは**すべてファイル経由**。作業者には「入力ファイルパス」と
   「出力ファイルパス」を渡す。コンテキストが切れても壊れない。
@@ -346,7 +346,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     "test-code": { "status": "passed", "attempts": 0, "verdict": null, "note": null, "startHead": "<コミット>", "passedHead": "<コミット>" },
     "implement": { "status": "in_progress", "attempts": 1, "verdict": null, "note": null, "startHead": "<コミット>" }
   },
-  // 並列実装のステップと、test-code・test-loop の仕様のディレクトリの進捗(任意フィールド。§6.6.5)。
+  // 並列実装のステップと、test-code・test-loop の仕様のディレクトリの進捗(任意フィールド)。
   // キーは implement.steps がステップ番号、testCode.units / testLoop.units が仕様のディレクトリの ID。
   // 各要素は状態(pending/running/reviewing/merged/failed)・触るファイル・前提ステップ・
   // wave の位置・worktree のパスとブランチ・コミット範囲・修正ラウンド数・ドメインを持つ
@@ -386,7 +386,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   `pending → running → reviewing → merged / failed` の順でのみ遷移する(test-loop は `merged` の要素を
   次の巡で `pending` に登録し直せる)。実行順は `codiel-state waves` が、触るファイルの重なり・前提
   ステップ・lockfile の有無から wave(最大 4 ステップの並列グループ、または 1 ステップの直列グループ)
-  にトポロジカル順で分け、循環依存は非ゼロで終了する(§6.6)。
+  にトポロジカル順で分け、循環依存は非ゼロで終了する。
 - Edit / Write ツールによる state.json への直接変更は hooks で拒否(§8)。
   これが、state.json を直接書き換えてフェーズの順序や状態を偽る操作への構造的防壁である。
   `pass-gate` を承認なしに呼ぶ操作は止めない(§18)。
@@ -490,7 +490,7 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
 ## 4. テスト資産モデル(永続・仕様のディレクトリ単位)
 
 テストの仕様は run の使い捨て成果物ではなく、`<testsDir>`(既定 `docs/codiel/tests`。`.codiel/config.json` の
-`testsDir` で変更できる。§6.13.4)配下に、仕様のディレクトリ単位で蓄積する永続資産である(決定 74)。
+`testsDir` で変更できる。§3)配下に、仕様のディレクトリ単位で蓄積する永続資産である(決定 74)。
 
 - **仕様のディレクトリの系統と ID**: `testsDir` からの相対パスがそのディレクトリの ID になる。
 
@@ -556,8 +556,7 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
     出なかった(Issue #128)。作業者は書いた直後のコードに重複を残さず、重複は run をまたいで
     溜まる。
   - 整理で変えてよい行は 2 種類である。このステップで変更した行と、前からある行のうち、
-    パスを確かめた通すテストが実行している行である。テストコードと、削除や実行の操作を含む
-    行は変えない。削除や実行の操作を含む行を変えない制約は、根拠が無くなっている(§18)。
+    パスを確かめた通すテストが実行している行である。テストコードは変えない。
     条件ごとの理由は次のとおりである。
     - ステップの検証コマンドはそのステップの通すテストだけを実行する。通すテストが実行しない
       行を変えると、壊しても整理がコミットされる。
@@ -588,7 +587,6 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
     複数のテストファイルにまたがる重複は、この手順では解消できない。
   - 整理の前の実行で動かなかったコードは変えない。skip されたテストと、そのテストから呼ぶ
     ヘルパーは、壊しても前後の実行では検出できない。
-  - データを削除する操作(`DELETE`・`TRUNCATE`・`DROP`・ファイル削除)を含む行は変えない。この制約は、根拠が無くなっている(§18)。
   - test-code のレビューが整理に所見を挙げたときは、所見の箇所だけを整理の前の内容に戻す。
     整理のコミットを丸ごと取り消すと、整理の後のヘルパーを使う新しいケースのテストが壊れる。
   - test-code のレビューの 4 つ目の観点は、整理のコミットの有無によらず、単位を始める前からある行の
@@ -661,7 +659,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
   テストだけを同時に実行し(上限 4 件)、持たないもの(ポート・データベースなど共有資源を使う
   テスト)は直列に実行する。frontmatter やキーが無ければ直列とする。この規則は test-loop・
   `/codiel:test`・implement の wave のマージ後の実行に共通で当てる。
-- **並列に進める場合(§6.13.1。1.1 で単位の語に改めた)**: 単位を並列に進めるかは運用方針に任せ、並列に進めるときは、書き込むファイルが重ならず、互いの成果を入力にしない単位に限る。中でテストを実行する単位(test-code・implement・
+- **並列に進める場合(1.1 で単位の語に改めた)**: 単位を並列に進めるかは運用方針に任せ、並列に進めるときは、書き込むファイルが重ならず、互いの成果を入力にしない単位に限る。中でテストを実行する単位(test-code・implement・
   test-loop の単位、run ブランチ上の修正の単位、環境の失敗の実行し直しの単位)は、`parallel: true`
   の仕様のディレクトリだけを実行する「並列可の単位」と、それ以外の「単独の単位」に分ける。
   並列可の単位は、動いている単位が無いか並列可の単位だけのときに、4 件まで同時に進める。単独の単位は、
@@ -1029,10 +1027,10 @@ plugins/codiel/
     syncing-intents/SKILL.md
     filing-followup-issues/SKILL.md
   references/
-    intent-format.md          # 変更 intent と持続層の書式(§6.3、§6.4)
-    intent-writing.md         # intent 文書・持続層の執筆規則(§6.12.2)
-    github-writing.md         # Issue・PR・コメント・レビュー本文の執筆規則(§6.12.3)
-    github-writing-images.md  # 画像の載せ方と縮退の順序(§6.12.4)
+    intent-format.md          # 変更 intent と持続層の書式(持続層の書式は §3「持続層」)
+    intent-writing.md         # intent 文書・持続層の執筆規則
+    github-writing.md         # Issue・PR・コメント・レビュー本文の執筆規則
+    github-writing-images.md  # 画像の載せ方と縮退の順序
     github-writing-pr.md      # PR 本文の書式
     readable-writing.md       # 人が読む文書の共通の執筆規則(intent-writing.md・github-writing.md が共有)
     handoff-contract.md       # gh-utility issue-craft への持ち込みモードの契約
@@ -1363,6 +1361,8 @@ hook と run の開始時の環境の確認(check-intent-env)は、設定ファ�
 
 廃止した理由は、決定論のルールによる判定の誤検知が多く、抑止(suppressions)と判例(precedents)で逃がす運用にも手間がかかったことである。run 中の検査は置かず、intent・discuss・design は人が承認し、コードは review フェーズの 4 観点と fix-loop で確かめる。人が見ない test-spec と dev-plan の誤りは、review が受け入れ基準と照らすときに見つかると判断した。
 
+1.4 では、根拠を失った2つの整理の制約を指示書から外した。`skills/implementing` の「削除や実行の操作を含む行は変えない」と、`skills/scripting-tests` の「データを削除する操作を含む行は変えない」である。1.3 までは、Raguel ゲートが整理で移した行を差分の追加行として検出していた。
+
 ### 秘密情報と破壊的な操作は、review の security 観点に任せた
 
 秘密情報と破壊的な操作の検査は、誤検知が最も多かった。仮に置いたテストデータ・公開鍵・必要な DB の変更まで止めていた。決定論のまま hook へ移すと同じ誤検知が残るので、hook へは移さず、文脈を読める review フェーズの security 観点に任せた。hooks が見るのは実行するコマンドで、成果物の中身は見ない(§8)。
@@ -1402,7 +1402,6 @@ run の外のファイルの扱い(pr フェーズの開始時)・持続層の�
 
 - AI が人の承認を得ずに `pass-gate` を呼ぶことは、機械的には止められず、スキルの手順だけが止める。`pass-gate` はフェーズの状態を確かめるだけで、承認の証拠を受け取らず、hooks も承認を見ない。1.3 までは、評価の記録と承認の記録の照合が止めていた。
 - `skills/scripting-tests` の整理の制約にある「ファイルの削除はしない」は、禁じる根拠を指示書と実装から確かめられなかった。追加と移動を禁じる根拠は確かめられた(§4)。新しいパスは `spec.md` の `tests` に記録されず、guard-write の保護から外れる。削除に当たる根拠は見つかっていない。
-- `skills/implementing` の整理の手順にある「削除や実行の操作を含む行は変えない」と、`skills/scripting-tests` の整理の制約にある「データを削除する操作を含む行は変えない」は、根拠が無くなった。1.3 までは、ゲートが整理で移した行を差分の追加行として検出していた。1.4 でゲートを廃止したので、この根拠は消えた。2つの制約は指示書に残っていて、残すかは決めていない(§4 の 2 か所がこの項目を指す)。
 - security 観点が見るのは、差分の最終形である。run の途中のコミットで入り、後のコミットで消えた秘密情報は検査しない。pr フェーズが review より先に push するので、値はリモートの履歴に残る(#543)。
 - security 観点は、使える値の所見に、値の失効と取り替えを提案として書く。fix-loop には、それを利用者に示す手順が無く、行を消すだけで所見が閉じる(#543)。
 - 資格情報の値を所見と完了報告に写さない規則は、fix-loop が PR に投稿する反論と解決の記録(`rebuttal-`・`resolution-`)には当たらない(#543)。
