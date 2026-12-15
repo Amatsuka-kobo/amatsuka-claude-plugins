@@ -24,7 +24,8 @@ export function realFileInside(file: string, root: string): string | null {
 
 /**
  * realFileInside が返した実体パスを、リンクをたどらずに開いて読む。通常のファイルでなければ null。
- * 確かめた後に実体パスそのものをリンクへ差し替えられても、外を読まない。
+ * 確かめた後に実体パスそのものや親のディレクトリをリンクへ差し替えられても、外を読まない。
+ * 開いたものが実体パスにあるかを照合できないときも null。
  * 権限などで開けないときは例外をそのまま投げ、呼び出し元が理由を伝える。
  */
 export function readRealFile(real: string): Buffer | null {
@@ -38,9 +39,36 @@ export function readRealFile(real: string): Buffer | null {
     throw error
   }
   try {
-    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null
+    const opened = fs.fstatSync(fd, { bigint: true })
+    if (!opened.isFile() || !isOpenedAt(real, fd, opened)) return null
+    return fs.readFileSync(fd)
   } finally {
     fs.closeSync(fd)
+  }
+}
+
+/**
+ * 開いたもの(fd)が、今も実体パス real にある同じファイルか。
+ * O_NOFOLLOW は最後の要素しか守らず、親のディレクトリのリンクはたどる。
+ * ponytail: macOS と Windows では照合のたびに入れ替える競合が残る。Linux は /proc でカーネルに聞く。
+ */
+function isOpenedAt(
+  real: string,
+  fd: number,
+  opened: { dev: bigint; ino: bigint }
+): boolean {
+  try {
+    const now = fs.statSync(real, { bigint: true })
+    return (
+      now.dev === opened.dev &&
+      now.ino === opened.ino &&
+      fs.realpathSync(real) === real &&
+      // 上の2つは別々の時点のパスを見る。間で親のディレクトリを戻されると両方を通る。
+      (process.platform !== "linux" ||
+        fs.readlinkSync(`/proc/self/fd/${fd}`) === real)
+    )
+  } catch {
+    return false
   }
 }
 
@@ -129,7 +157,7 @@ export function pathInside(p: string, root: string): boolean {
   }
 }
 
-/** realFileInside で外れた文書の警告。 */
+/** 実体が外にある、または通常のファイルでない文書の警告。 */
 export function outsideRootWarning(relative: string): string {
   return `${relative} の実体が、metatron.config.json のあるフォルダの中の通常のファイルではないため、注入しません。そのフォルダの外を指すシンボリックリンクになっていないか確かめてください。`
 }

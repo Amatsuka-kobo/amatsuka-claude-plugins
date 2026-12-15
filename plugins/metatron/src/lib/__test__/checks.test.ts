@@ -342,4 +342,21 @@ describe("C6: レビューで見つかった入力", () => {
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.reason).toBe("outside_root")
   })
+
+  test("途中の区間のリンクが docRoot の中を指す開始点は、そのまま読んで検査する", () => {
+    const root = project({ "real/src/a.ts": 'import x from "../lib/x"\n' })
+    fs.symlinkSync(path.join(root, "real"), path.join(root, "linked"))
+    const result = runChecks(root, [
+      {
+        id: "in",
+        kind: "no-import",
+        from: ["linked/src/**"],
+        exceptFrom: [],
+        to: ["**"],
+        exceptTo: [],
+        message: "m"
+      }
+    ])
+    expect(result.ok && result.violations.length).toBe(1)
+  })
 })
