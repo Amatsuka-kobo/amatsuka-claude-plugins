@@ -276,7 +276,6 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 手順 4 で配置の移行が選ばれたときだけ行う。手順 3 で当たったものごとに、承認を得てから次の順で行う。
 
 - `metatron.config.json` が無いときは、最初に `init-config` を実行する。`write_failed` で終わったときは `message` を示し、手順 13 で報告する。
-- CLAUDE.md の `@<相対パス>` は、消すものを示して承認を得てから、Edit でその語だけを消す。行に他の内容が無ければ行ごと消す。
 - `migrationCandidates` に残った文書は、手順 4 で選ばれた扱いに従う。
   - フォルダの文書として残すときは、`metatron.config.json` の `paths.architecture` に挙げる。追記する値を示して承認を得てから Edit で書き換える。
   - 正本にまとめるときは、手順 10 で正本に書き込んだ後に、元の文書の削除をユーザーに依頼する。
