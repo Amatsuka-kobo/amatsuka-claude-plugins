@@ -471,7 +471,8 @@ function runChecks(root, checks) {
       }
       let buf;
       try {
-        buf = readRealFile(path2.join(realRoot, file));
+        const real = realFileInside(path2.join(root, file), realRoot);
+        buf = real === null ? null : readRealFile(real);
       } catch {
         return {
           ok: false,
