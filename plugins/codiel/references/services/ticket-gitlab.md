@@ -3,8 +3,8 @@
 `ticket` が `gitlab` のときの、課題(Issue)の操作である。本文は、見出しの名前でこのファイルを呼ぶ。コマンドは対象プロジェクトのルートで実行する。
 
 - 対象のホストは `hosts.gitlab` のホストで、`hosts.gitlab` が無いときは `gitlab.com` である。対象のプロジェクトは `ticketProject` で、無いときは環境判定の `remotePath` である。
-- `ticketProject` があるときは、どの `glab` のコマンドにも `-R <ホストの URL>/<ticketProject>` を付ける。`<ホストの URL>` は `hosts.gitlab` で、無ければ `https://gitlab.com` である。以下のコマンドは `-R` を省いて書く。
-- `glab api` は `-R` を持たないので、常に `--hostname <対象のホスト>` を付ける。プロジェクトのパスは `/` を `%2F` に替え、`projects/<パス>` の形で書く。
+- `glab` は、`upstream` か `gitlab` という名前の remote があると、`origin` でなくそのプロジェクトを操作する。そのため、`glab api` 以外のどのコマンドにも `-R <ホストの URL>/<対象のプロジェクト>` を付ける。`<ホストの URL>` は `hosts.gitlab` で、無ければ `https://gitlab.com` である。以下のコマンドは `-R` を省いて書く。
+- `glab api` は `-R` を持たず、`--hostname` はポート付きのホストを受けないので、`GITLAB_HOST=<ホストの URL> glab api …` の形で書く。プロジェクトのパスは `/` を `%2F` に替え、`projects/<パス>` の形で書く。
 - 本文とコメントの行頭の `/<語>` は、GitLab が quick action として実行する。行頭が `/` になる文は、コードブロックに入れる。
 
 ## 使えないとき
@@ -19,7 +19,7 @@
 
 ## 課題の番号の書き方
 
-本文・記録・つなぎのコマンドでは、番号を `#<番号>` と書く(つなぎのコマンドの引数だけは数字)。サブ Issue の本文の末尾の依存の行は、`依存: #<番号>, #<番号>` と書く。
+本文・記録・つなぎのコマンドでは、番号を `#<番号>` と書く(つなぎのコマンドの引数だけは数字)。課題のプロジェクトの外(`ticketProject` があるときの PR の本文とコメント)では、課題の URL で書く。サブ Issue の本文の末尾の依存の行は、`依存: #<番号>, #<番号>` と書く。
 
 引数の番号の形は、`#` を除いた正の整数である(`0`・`007` は当たらない)。
 
@@ -62,7 +62,7 @@ glab issue view <番号> --comments -F json --jq '{title, state, labels, descrip
 次の順でテンプレートを探す。複数あれば所見の種類(バグ・改善・タスク)に最も合うものを選び、合うものが無ければ `Default.md` を選び、それも無ければ「無い」と返す。`Default.md` は、`glab` が本文に自動では入れないので、選んだときだけ本文に使う。
 
 - `ticketProject` が無いとき: `.gitlab/issue_templates/*.md`
-- `ticketProject` があるとき: カレントディレクトリのファイルは別のプロジェクトのものなので、`glab api --hostname <対象のホスト> projects/<パス>/templates/issues` で名前を読み、選んだ名前の本文を `projects/<パス>/templates/issues/<名前>` の `.content` で読む。名前は URL エンコードする
+- `ticketProject` があるとき: カレントディレクトリのファイルは別のプロジェクトのものなので、`GITLAB_HOST=<ホストの URL> glab api projects/<パス>/templates/issues` で名前を読み、選んだ名前の本文を `projects/<パス>/templates/issues/<名前>` の `.content` で読む。名前は URL エンコードする
 
 テンプレートは frontmatter を持たない Markdown なので、見出し構造を保って所見の情報を埋める。`/` で始まる行は quick action なので、取り除く(付けたいラベルは起票のコマンドの `-l` に渡す)。
 
@@ -87,19 +87,19 @@ glab issue view <番号> --comments -F json --jq '{title, state, labels, descrip
 サブ Issue は、起票のときに `--parent` で親を渡して作るので、ここでは親子になっているかを確かめる。確かめる子は、次のコマンドで親の番号を読む。
 
 ```bash
-glab api graphql --hostname <対象のホスト> -f path=<プロジェクトのパス> -f iid=<子の番号> -f query='query($path: ID!, $iid: String!) { project(fullPath: $path) { workItems(iid: $iid) { nodes { widgets { ... on WorkItemWidgetHierarchy { parent { iid } } } } } } }' --jq '.data.project.workItems.nodes[0].widgets[].parent.iid? // empty'
+GITLAB_HOST=<ホストの URL> glab api graphql -f path=<プロジェクトのパス> -f iid=<子の番号> -f query='query($path: ID!, $iid: String!) { project(fullPath: $path) { workItems(iid: $iid) { nodes { widgets { ... on WorkItemWidgetHierarchy { parent { iid } } } } } } }' --jq '.data.project.workItems.nodes[0].widgets[].parent.iid? // empty'
 ```
 
 - 出力が親の番号と同じなら、つながっている
 - 出力が無く、`glab issue view <子の番号> -F json --jq .issue_type` が `task` なら、`glab work-items update <子の番号> --parent <親の番号>` でつなぎ、上のコマンドで読み直す。つないだ直後に親が見えないときは、数秒待って1回だけ読み直す
-- それ以外(子が通常の Issue のとき、子が別の親の下にあるとき)は、つなげない。GitLab は通常の Issue を Issue の子にできないとして、理由を返す
+- それ以外(子が通常の Issue のとき、子が別の親の下にあるとき)は、つなげない。GitLab は通常の Issue を Issue の子にできないとして、理由を返す。サブ intent の frontmatter の `issue` を空にして task として起票し直すか、`issue` を直してから再開するよう案内する
 
 ## 子の課題と依存を読む
 
 親の Issue の子の一覧は、次のコマンドで、番号・タイトル・状態・本文を1回で読む。子ごとに本文の末尾の `依存: #<番号>, #<番号>` の行が、サブ Issue どうしの依存である。行が無い子には依存が無い。
 
 ```bash
-glab api graphql --hostname <対象のホスト> -f path=<プロジェクトのパス> -f iid=<親の番号> -f query='query($path: ID!, $iid: String!) { project(fullPath: $path) { workItems(iid: $iid) { nodes { widgets { ... on WorkItemWidgetHierarchy { children(first: 100) { nodes { iid title state widgets { ... on WorkItemWidgetDescription { description } } } } } } } } } }' --jq '.data.project.workItems.nodes[0].widgets[].children.nodes[]? | {iid, title, state, description: ([.widgets[].description?] | map(select(.)) | first)}'
+GITLAB_HOST=<ホストの URL> glab api graphql -f path=<プロジェクトのパス> -f iid=<親の番号> -f query='query($path: ID!, $iid: String!) { project(fullPath: $path) { workItems(iid: $iid) { nodes { widgets { ... on WorkItemWidgetHierarchy { children(first: 100) { nodes { iid title state widgets { ... on WorkItemWidgetDescription { description } } } } } } } } } }' --jq '.data.project.workItems.nodes[0].widgets[].children.nodes[]? | {iid, title, state, description: ([.widgets[].description?] | map(select(.)) | first)}'
 ```
 
 ## PR の本文に書く課題
@@ -111,8 +111,12 @@ glab api graphql --hostname <対象のホスト> -f path=<プロジェクトの�
 `state.imageUpload` の値に関わらず、次のコマンドで画像をアップロードし、出力の `![alt](/uploads/…)` を本文に書く。
 
 ```bash
-glab api --hostname <対象のホスト> projects/<パス>/uploads --form file=@<画像のパス> --jq .markdown
+GITLAB_HOST=<ホストの URL> glab api projects/<パス>/uploads --form file=@<画像のパス> --jq .markdown
 ```
 
 - アップロードに失敗したときは、画像をローカルに保存する
 - 画像のアップロードは取り消せない外部公開行為である。可視性はプロジェクトに従うため、載せる前に公開可否を確かめる
+
+## 課題にコメントする
+
+本文を `<!-- codiel:generated -->` を含むファイルに書き、別の Bash 呼び出しで `glab issue note <番号> < <本文のファイル>` を実行する。出力の URL を、そのコメントの URL とする。

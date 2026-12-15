@@ -2,7 +2,11 @@
 
 `state.vcs` が `gitlab` のときに読む。本文は、各見出しの名前で操作を呼ぶ。本文の PR は、GitLab の Merge Request(MR)を指す。コマンドは `git` と `glab` である。
 
-`glab` は、対象のリポジトリの中で実行し、プロジェクトとホストを `origin` から決めさせる。`glab api` のパスの `:fullpath` は、`glab` がプロジェクトのパスに置き換えるので、そのまま書く。`<番号>` は、MR の URL の末尾の番号である。
+`glab` は、`upstream` か `gitlab` という名前の remote があると、`origin` でなくそのプロジェクトを操作する。対象を必ず明示する。
+
+- `<ホストの URL>` は、`origin` のホストが `gitlab.com` なら `https://gitlab.com`、それ以外なら `config.json` の `hosts.gitlab` である。`<パス>` は、環境判定の `remotePath` の `/` を `%2F` に替えたものである。`<番号>` は、MR の URL の末尾の番号である。
+- `glab api` 以外のコマンドには、`-R <ホストの URL>/<remotePath>` を付ける。以下のコマンドは `-R` を省いて書く。
+- `glab api` は `-R` を持たないので、`GITLAB_HOST=<ホストの URL> glab api projects/<パス>/…` の形で書く。以下のコマンドは `GITLAB_HOST=<ホストの URL>` を省いて書く。
 
 親の run と Workflow モードのサブの担当で形が違う操作は、「親の run」と「サブの担当」に分けて書く。サブの担当の Bash は、すべて `cd "<wt>" && ` で始める。push と MR の操作は、それだけの Bash の呼び出しで実行し、`git add`・`git commit` などとつながない。
 
@@ -34,7 +38,7 @@ MR の本文とコメントでは、行頭が `/` の行を GitLab が操作の�
 
 ## ラベルを確かめる
 
-`glab api --paginate "projects/:fullpath/labels?search=codiel" --jq '.[].name'` の出力に、名前が `codiel` と一致するラベル(大文字小文字不問の完全一致)があるかを確かめる。
+`glab api --paginate "projects/<パス>/labels?search=codiel" --jq '.[].name'` の出力に、名前が `codiel` と一致するラベル(大文字小文字不問の完全一致)があるかを確かめる。
 
 ## ラベルを作る
 
@@ -46,7 +50,7 @@ MR の本文とコメントでは、行頭が `/` の行を GitLab が操作の�
 
 ## ファイルへのリンク
 
-`https://<ホスト>/<remotePath>/-/blob/<SHA>/<リポジトリ相対のパス>` の形で書く。`https://<ホスト>` は `config.json` の `hosts.gitlab`(無ければ `https://gitlab.com`)、`remotePath` は環境判定の出力、`<SHA>` は本文作成直前の run ブランチの HEAD である。
+`<ホストの URL>/<remotePath>/-/blob/<SHA>/<リポジトリ相対のパス>` の形で書く。`<SHA>` は本文作成直前の run ブランチの HEAD である。
 
 ## PR を作る
 
@@ -66,7 +70,7 @@ MR の本文とコメントでは、行頭が `/` の行を GitLab が操作の�
 - 既にある MR は `cd "<wt>" && glab mr list --source-branch <ブランチ> --all -F json --jq 'map({state,web_url})'` で確かめる。
 - 作成は `cd "<wt>" && glab mr create --source-branch <ブランチ> --target-branch <親ブランチ> --title '<題>' --description-file "<本文の絶対パス>" --label codiel --yes` の形で書く。
 - 更新は `cd "<wt>" && glab mr update <番号> --title '<題>' --description-file "<本文の絶対パス>" --label codiel --yes` の形で書く。
-- 題は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュを含めない。
+- 題は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュを含めない。`git` の後ろに `push` が続く並びと、`gh` の後ろに `pr`・`issue` と `create`・`edit`・`new` が続く並びも書かない。
 
 ## PR の状態を読む
 
@@ -86,13 +90,13 @@ MR の本文とコメントでは、行頭が `/` の行を GitLab が操作の�
 
 ## PR にコメントする
 
-`glab mr note create <番号> < <本文のファイル>` を実行する。
+`glab mr note create <番号> --resolvable=false < <本文のファイル>` を実行する。`--resolvable=false` を省くと、解決するまで MR をマージできないスレッドになることがある。
 
 ## レビューを投稿する
 
 投稿は、概要と行コメントで別の Bash の呼び出しにする。本文は `<!-- codiel:generated -->` を含むファイルで渡す。どちらも、出力の URL(`#note_<ID>` で終わる)を、そのコメントの URL とする。
 
-- 概要: `glab mr note create <番号> < <概要のファイル>` を実行する。
+- 概要: `glab mr note create <番号> --resolvable=false < <概要のファイル>` を実行する。
 - 行コメント: review では push せず、`glab mr note create <番号> --file <所見の対象のパス> --line <行> < <行コメントのファイル>` で1件ずつ投稿する。行が MR の差分に無くて `not found in` で失敗した所見は、`--file` と `--line` を外し、本文の先頭に `<パス>:<行>` を書いて投稿する。
 
 ## 所見に返信する
@@ -101,15 +105,16 @@ MR の本文とコメントでは、行頭が `/` の行を GitLab が操作の�
 
 1. 所見のコメントの URL の `<ID>` から、スレッドの ID を次で読む。
    ```
-   glab api --paginate "projects/:fullpath/merge_requests/<番号>/discussions" --jq '.[]|select(any(.notes[];.id==<ID>))|.id'
+   glab api --paginate "projects/<パス>/merge_requests/<番号>/discussions" --jq '.[]|select(any(.notes[];.id==<ID>))|.id'
    ```
 2. `glab mr note create <番号> --reply <スレッドの ID> < <本文のファイル>` を実行する。
+3. 対応を返信したときは、`glab mr note resolve <番号> <スレッドの ID>` でスレッドを解決する。反論と再主張のスレッドは、人が読めるように残す。
 
 反論で URL が未記録なら、「PR にコメントする」で新規コメントにする。
 
 ## PR をマージする
 
-`glab mr merge <番号> --yes --auto-merge=false` を、「push する」とは別の Bash の呼び出しで実行する。失敗したら `glab mr view <番号> -F json --jq .detailed_merge_status` を読み、`checking`・`unchecked`・`preparing` のどれかなら、GitLab がマージの可否を調べ終えるまで待ってから、もう一度実行する。
+`glab mr merge <番号> --yes --auto-merge=false` を、「push する」とは別の Bash の呼び出しで実行する。失敗したら `glab mr view <番号> -F json --jq .detailed_merge_status` を読み、`checking`・`unchecked`・`preparing` のどれかなら、GitLab がマージの可否を調べ終えるまで待ってから、もう一度実行する。`discussions_not_resolved` なら、未解決のスレッドの URL を示し、解決してから続けるかを人に確かめる。
 
 ## PR を閉じる
 
@@ -117,7 +122,7 @@ MR の本文とコメントでは、行頭が `/` の行を GitLab が操作の�
 
 ## リモートのブランチを消す
 
-`glab api -X DELETE "projects/:fullpath/repository/branches/<ブランチ>"` を実行する。`<ブランチ>` の `/` は `%2F` と書く。GitLab はマージのときにブランチを消すことがあるので、`404` で失敗したら、既に無いものとしてそのまま進む。`git push --delete` は使わない。
+`glab api -X DELETE "projects/<パス>/repository/branches/<ブランチ>"` を実行する。`<ブランチ>` の `/` は `%2F` と書く。GitLab はマージのときにブランチを消すことがあるので、`404` で失敗したら、既に無いものとしてそのまま進む。`git push --delete` は使わない。
 
 ## 取り込みの手順を報告する
 
@@ -127,7 +132,7 @@ MR の本文とコメントでは、行頭が `/` の行を GitLab が操作の�
 
 `state.imageUpload` によらず、MR の本文・コメント・レビュー本文のどれにも、次の方法で載せる。
 
-1. `glab api "projects/:fullpath/uploads" --form "file=@<画像のパス>" --jq .markdown` で画像をアップロードする。アップロードは取り消せない公開行為なので、載せる前に公開可否を確かめる。
+1. `glab api "projects/<パス>/uploads" --form "file=@<画像のパス>" --jq .markdown` で画像をアップロードする。アップロードは取り消せない公開行為なので、載せる前に公開可否を確かめる。
 2. 出力の `![…](/uploads/…)` を、本文の載せたい場所に書く。`alt` は画像の内容に書き換えてよい。
 
 失敗したら、画像をローカルに保存する。

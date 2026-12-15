@@ -13,7 +13,7 @@
 `src/...:42`
 
 ## 元 PR
-#<PR番号>(フォローアップ)
+<state.pr.url>(フォローアップ)
 
 ## severity
 medium|low
