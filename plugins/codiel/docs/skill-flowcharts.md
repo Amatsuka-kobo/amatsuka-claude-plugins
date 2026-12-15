@@ -82,7 +82,7 @@ digraph writing_design_docs {
   selfcheck [label="各変更対象の根拠を\nintent上で即答できるか?", shape=diamond];
   demote [label="根拠不明な行を削るか\n要件との対応を書き直す", shape=box];
   done [label="design.md を書き終える\n(design.md パス + 影響 unit 数)\n※コミットもオーケストレーターが行う", shape=ellipse, style=filled, fillcolor="#ccffcc"];
-  gate [label="raguel-gating:\ndesign ゲート(evaluate_design)\nへ引き継ぎ", shape=ellipse];
+  gate [label="pass-gate design\n(成果物の確認と設計ウォークスルーの後に\nオーケストレーターが呼ぶ)", shape=ellipse];
 
   read_issue -> read_discussion -> read_existing -> map_criteria -> check_criteria;
   check_criteria -> map_criteria [label="No: 未対応の基準あり"];
@@ -123,7 +123,7 @@ digraph writing_test_specs {
   fix [label="実装詳細混入のケースを\n振る舞い記述に書き直す", shape=box];
   more_units [label="未処理の仕様のディレクトリが\n残っているか?", shape=diamond];
   done [label="作業者の報告\n(仕様のディレクトリごとの\nspec.md / cases.md のパス・\n新しい画面の名前の候補)\n※コミットはオーケストレーターが行う", shape=ellipse, style=filled, fillcolor="#ccffcc"];
-  gate [label="raguel-gating:\ntest-spec ゲートへ引き継ぎ", shape=ellipse];
+  gate [label="pass-gate test-spec\n(全仕様が揃った後のレビューの後に\nオーケストレーターが呼ぶ)", shape=ellipse];
 
   read_design -> read_criteria -> for_each_unit -> exists;
   exists -> create_spec [label="新規"];
@@ -166,7 +166,7 @@ digraph writing_dev_plans {
   trim [label="要件外のステップ/項目を削る", shape=box];
   write [label="dev-plan.md を出力書式で作成", shape=box];
   done [label="planner 報告\n(dev-plan.md パス + ステップ数 + ドメイン内訳)\n※コミットはオーケストレーターが行う", shape=ellipse, style=filled, fillcolor="#ccffcc"];
-  gate [label="raguel-gating:\ndev-plan ゲート(evaluate_plan)\nへ引き継ぎ", shape=ellipse];
+  gate [label="pass-gate dev-plan\n(成果物の確認の後に\nオーケストレーターが呼ぶ)", shape=ellipse];
 
   read_design -> read_arch -> group -> split_check;
   split_check -> split [label="Yes"];
@@ -213,7 +213,7 @@ digraph implementing {
   reproduce [label="再現する\n(fixing-failures スキルの手順)", shape=box];
   root_cause [label="根本原因を特定する", shape=box];
   spec_wrong [label="テストの方が\n間違っていると判断?\n(implementing の\nreferences/fix-mode.md の規律)", shape=diamond];
-  escalate [label="修正せず報告(ASKへ)", shape=box, style=filled, fillcolor="#ffe0b3"];
+  escalate [label="修正せず報告", shape=box, style=filled, fillcolor="#ffe0b3"];
   minimal_fix [label="最小修正を実装する\n(テストコードには触れない)", shape=box];
   verify_fix [label="通すテストを再実行し\n通るか確認", shape=diamond];
   commit_fix [label="git commit\ncodiel(<test-loop|fix-loop>): <修正内容> (<slug>)", shape=box];
@@ -274,7 +274,7 @@ digraph scripting_tests {
   commit [label="worktree の中で\ncodiel(test-code): ... とコミット", shape=box];
   report [label="結果・理由・置き場の根拠・\n出力抜粋を最終の返答に挙げる\n(report.md はオーケストレーターが書く)", shape=box];
   done [label="作業者の報告\n(テストコードのパス・tests の記録・\nRed の確認・コミットハッシュ)\n※オーケストレーターが\nrun ブランチへマージ(全件のマージ後に\n差分を1回だけレビュー)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
-  gate [label="raguel-gating:\ntest-code ゲート\n(全ディレクトリのマージ後に1回)", shape=ellipse];
+  gate [label="pass-gate test-code\n(全ディレクトリのマージ後の差分のレビューと\nE2E レポートのコミットの後に1回)", shape=ellipse];
 
   read_inputs -> decide_place -> install -> exists;
   exists -> create [label="なし"];
@@ -314,7 +314,7 @@ digraph running_regression_tests {
   report [label="レポート作成\n(実行出力の抜粋・NG は3項目)", shape=box];
   standalone_end [label="単独実行(/codiel:test):\nNG があっても修正の単位を始めず\n報告のみで終了", shape=ellipse, style=filled, fillcolor="#ccffcc"];
   report_ng [label="run 経由: NG を仕様のディレクトリ\nごとにまとめてオーケストレーターへ報告\n(修正の単位はオーケストレーターが始める)", shape=box];
-  broken_gate [label="broken はテストが保護されているため\nmark-ask test-loop --kind confirm の後に\n人が承認してから直す", shape=box, style=filled, fillcolor="#fff2cc"];
+  broken_gate [label="broken はテストが保護されているため\nmark-ask test-loop の後に\n人が承認してから直す", shape=box, style=filled, fillcolor="#fff2cc"];
   done [label="最終の返答で報告\n(レポート本文 / 実行したテストの件数 /\nOK・NG・broken・環境の失敗の内訳)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   mode -> scope;
@@ -340,7 +340,7 @@ digraph fixing_failures {
 
   receive [label="入力系統(a)test-loopの4項目 または\n(b)fix-loopの所見+対象ファイルを受け取る", shape=box];
   complete_input [label="入力契約の項目は揃っているか?\n(a)4項目 / (b)所見5項目+対象ファイル", shape=diamond];
-  request_more [label="不足分の提示を要求\n(推測で埋めない)", shape=box];
+  request_more [label="不足分を添えて\nresult: undecided で返す\n(推測で埋めない)", shape=box];
 
   reproduce [label="再現手順どおりに\n再現する", shape=box];
   reproduced [label="再現したか?", shape=diamond];
@@ -350,7 +350,7 @@ digraph fixing_failures {
   verify_cause [label="言語化した原因で\n再現結果を説明できるか裏取り", shape=diamond];
 
   spec_wrong [label="テストの方が\n間違っていると判断?\n(implementing の\nreferences/fix-mode.md の規律)", shape=diamond];
-  escalate [label="修正せず報告(ASKへ)", shape=box, style=filled, fillcolor="#ffe0b3"];
+  escalate [label="修正せず報告", shape=box, style=filled, fillcolor="#ffe0b3"];
 
   minimal_fix [label="最小修正を実装\n(原因と1対1で対応する変更のみ)", shape=box];
   verify_target [label="対象ケースを再実行し\n実行出力でOKを確認", shape=diamond];
@@ -437,14 +437,11 @@ digraph fixing_review_findings {
   rebut [label="不採用の critical/high:\nPRコメントで反論\n(修正しない)\n反論済み一覧に追記", shape=box, style=filled, fillcolor="#ffe0b3"];
   defer [label="不採用の medium/low:\n「→ 採否: 不採用」の行だけを残し\ntriage へ持ち越す", shape=box, style=filled, fillcolor="#ffe0b3"];
   record_attempt [label="record-attempt fix-loop --slug <slug>\n(1 サイクルの修正がすべて返った時点で 1 回。\n上限なし。4 ラウンド以上は 2 ラウンドごとに\n「行き詰まりの打開」の新しい単位)", shape=box];
-  evaluate [label="evaluate_code で\n修正diffを検査", shape=box];
-  verdict [label="verdict?", shape=diamond];
-  stop_ask [label="STOP/ASKハンドリング\n(raguel-gating)", shape=box, style=filled, fillcolor="#fff2cc"];
   regress [label="running-regression-tests で\n回帰全体を再実行", shape=box];
   push [label="git push で\nPRブランチを最新化\n(再レビューの diff には影響しない)", shape=box, style=filled, fillcolor="#d9e8ff"];
   rereview [label="観点を選び直して再レビューの単位を始める\n(reviewing-diffs)\n反論済み一覧は契約に載せない\nreview-<n+1>.md 作成", shape=box];
   remaining [label="採用した所見が\nすべて直り、採否が未決の\ncritical/high が無いか?\n(反論済み一覧は除く。\n新根拠の再主張は未決に戻す)", shape=diamond];
-  passgate [label="pass-gate fix-loop --slug <slug>\n--verdict PROCEED\n(ループの最後に1回)", shape=box, style=filled, fillcolor="#ccffcc"];
+  passgate [label="pass-gate fix-loop --slug <slug>\n(E2E レポートなどのコミットの後、\nループの最後に1回)", shape=box, style=filled, fillcolor="#ccffcc"];
   triage [label="triageフェーズへ\n(不採用の medium/low はここで)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
   skip [label="所見が重大度によらず最初から0件\n=> skip-phase fix-loop --slug <slug>\n(orchestrating-runs 本文の\nfix-loop をスキップする規則)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
@@ -453,10 +450,7 @@ digraph fixing_review_findings {
   valid -> rebut [label="不採用\n(critical/high)"];
   valid -> defer [label="不採用\n(medium/low)"];
   dispatch -> record_attempt;
-  record_attempt -> evaluate;
-  evaluate -> verdict;
-  verdict -> stop_ask [label="STOP/ASK"];
-  verdict -> regress [label="PROCEED"];
+  record_attempt -> regress;
   regress -> push -> rereview -> remaining;
   remaining -> verify [label="残りあり"];
   remaining -> passgate [label="Yes"];
@@ -476,11 +470,11 @@ digraph filing_followup_issues {
   node [fontname="sans-serif"];
 
   read_report [label="reports/review-<n>.md の\nfix-loop で不採用にした\nmedium/low 所見を抽出", shape=box];
-  jev [label="所見ごとに ask_jev(kind: triage)で\n起票するかを Jev に通す\n(file-issue は起票対象、skip は見送り。\nJev を使えないとき・人に回ったときは人へ)", shape=box];
-  need_ask [label="人に聞く事柄が残っているか?\n(人に回った所見がある、または\n起票の対象が2件以上でまとめ方を決める)", shape=diamond];
-  list [label="人に回った所見の\n番号付き一覧を提示\n(番号・severity・要約・対象)", shape=box];
-  ask_user [label="起票対象・まとめ方・見送りを\nユーザーに確認", shape=box, style=filled, fillcolor="#fff2cc"];
-  wait [label="ユーザーの回答が\n来たか?", shape=diamond];
+  need_ask [label="対象の所見が\n1件以上あるか?", shape=diamond];
+  list [label="mark-ask triage の後に\n番号付き一覧を提示\n(番号・severity・要約・対象)", shape=box];
+  ask_user [label="所見1件を1問にして\n「起票する」「見送る」を聞く\n(2件以上起票するときは\nまとめ方も聞く)", shape=box, style=filled, fillcolor="#fff2cc"];
+  wait [label="全件の回答が\n来たか?", shape=diamond];
+  resume_ask [label="resume --slug <slug>\n(「起票する」の所見だけを\n後の手順の対象にする)", shape=box];
   for_each [label="起票対象ごとに処理", shape=box];
   mode [label="連携モード?", shape=diamond];
   find_template [label="Glob で ISSUE_TEMPLATE を探索\n(yml form / md / レガシー)", shape=box];
@@ -496,12 +490,14 @@ digraph filing_followup_issues {
   complete [label="codiel-state complete-phase triage --slug <slug>", shape=box, style=filled, fillcolor="#ccffcc"];
   adjust [label="adjust-start で adjust に入る\n(人が終わりを告げるまで finalize へ進まない)", shape=ellipse, style=filled, fillcolor="#fff2cc"];
 
-  read_report -> jev -> need_ask;
-  need_ask -> list [label="あり"];
-  need_ask -> for_each [label="なし\n(一覧の提示と質問を省く)"];
+  read_report -> need_ask;
+  need_ask -> list [label="Yes"];
+  need_ask -> complete [label="No: 0件\n(一覧の提示と質問を省く)"];
   list -> ask_user -> wait;
   wait -> ask_user [label="未回答\n(先に進まない)"];
-  wait -> for_each [label="回答あり"];
+  wait -> resume_ask [label="回答あり"];
+  resume_ask -> for_each [label="起票する所見あり"];
+  resume_ask -> complete [label="全件見送り", style=dashed];
   for_each -> mode;
   mode -> find_template [label="github"];
   mode -> draft_local [label="local"];
@@ -518,84 +514,6 @@ digraph filing_followup_issues {
 }
 ```
 
-## raguel-gating
-
-```dot
-digraph raguel_gate {
-  rankdir=TB;
-  node [fontname="sans-serif"];
-
-  evaluate [label="evaluate_* を呼ぶ\n(runId=raguelRunId, objective)", shape=box];
-  verdict [label="verdict?", shape=diamond];
-
-  proceed [label="codiel-state pass-gate <phase> --slug <slug>\n--verdict PROCEED", shape=box, style=filled, fillcolor="#ccffcc"];
-  next [label="次フェーズへ自動遷移", shape=ellipse];
-
-  jev [label="ask_jev(kind: raguel-ask)で\nJev に裁定させる", shape=box];
-  jev_choice [label="Jev の選択?", shape=diamond];
-  jev_asis [label="record_outcome(ruling: jev-as-is)\npass-gate <phase> --slug <slug>\n--verdict ASK --jev-approved", shape=box, style=filled, fillcolor="#ccffcc"];
-  jev_revise [label="record_outcome(ruling: jev-revise)\n成果物を修正して evaluate し直す", shape=box];
-  ask [label="findings を人間に提示\ncodiel-state mark-ask <phase> --slug <slug>\n--kind raguel", shape=box, style=filled, fillcolor="#fff2cc"];
-  human [label="人間の裁定?", shape=diamond];
-
-  resume_a [label="裁定A: codiel-state resume --slug <slug>\n(in_progress に戻すのみ)", shape=box];
-  refix [label="成果物を修正\n(人間の指示に沿って)", shape=box];
-  record_a [label="record_outcome\n(approved / rejected)", shape=box];
-
-  record_ha [label="裁定B: record_outcome\n(approved, ASKのevaluationId)", shape=box];
-  resume_b [label="codiel-state resume --slug <slug>", shape=box];
-  pass_gate_ha [label="pass-gate <phase> --slug <slug>\n--verdict ASK\n--human-approved", shape=box, style=filled, fillcolor="#ccffcc"];
-
-  stop_mark [label="mark-ask <phase> --slug <slug>\n--kind raguel --verdict STOP\n--evaluation-id <STOPのevaluationId>", shape=box, style=filled, fillcolor="#ffcccc"];
-  stop_plans [label="直し方の案を1〜2件作り、\nask_jev(kind: stop-fix)で\nJev の推奨を得る(使えるとき)", shape=box];
-  stop_ask [label="AskUserQuestion:\n誤検知として続けるか\n妥当として止めるか\n案 k の直し方を取って止めるか?", shape=diamond, style=filled, fillcolor="#ffcccc"];
-  stop_fix [label="record_outcome(rejected,\nruling: revise)\nreports/stop-fix-<m>.md に直し方を書く\nstop --slug <slug> --reason raguel-stop", shape=box, style=filled, fillcolor="#ffcccc"];
-  stop_misdetect [label="record_outcome(approved,\nruling: false-positive)", shape=box];
-  stop_pass [label="resume の後に\npass-gate <phase> --slug <slug>\n--verdict STOP --human-approved", shape=box, style=filled, fillcolor="#ccffcc"];
-  stop_valid [label="stop --slug <slug>\n--reason raguel-stop", shape=box, style=filled, fillcolor="#ffcccc"];
-  stop_abort [label="stop --slug <slug>\n--reason ask-aborted", shape=box, style=filled, fillcolor="#ffcccc"];
-  stopped [label="run 終了(stopped)", shape=ellipse];
-
-  evaluate -> verdict;
-  verdict -> proceed [label="PROCEED"];
-  verdict -> jev [label="ASK"];
-  verdict -> ask [label="ASK(degraded、または所見に\nresubmission-loop・test-deletion・\nunsafe-exec・injection-marker)"];
-  jev -> jev_choice;
-  jev_choice -> jev_asis [label="as-is"];
-  jev_choice -> jev_revise [label="revise"];
-  jev_choice -> ask [label="人に回す\n(鍵なし・自信度不足・失敗)"];
-  jev_asis -> next;
-  jev_revise -> evaluate;
-  verdict -> stop_mark [label="STOP"];
-
-  proceed -> next;
-
-  ask -> human;
-  human -> resume_a [label="裁定A: 修正して再提出"];
-  human -> record_ha [label="裁定B: as-is 承認"];
-  human -> stop_abort [label="中止の裁定"];
-
-  resume_a -> refix;
-  refix -> evaluate [label="再 evaluate\n(resubmission-loop に注意)"];
-  evaluate -> record_a [style=dashed, label="裁定が固まったら"];
-
-  record_ha -> resume_b;
-  resume_b -> pass_gate_ha;
-  pass_gate_ha -> next;
-
-  stop_mark -> stop_plans -> stop_ask;
-  stop_ask -> stop_fix [label="妥当と認めて止め、\n案 k を取る"];
-  stop_fix -> stopped;
-  stop_ask -> stop_misdetect [label="誤検知として続ける"];
-  stop_misdetect -> stop_pass;
-  stop_pass -> next [label="次フェーズへ\n(所見は引き継ぐ)"];
-  stop_ask -> stop_valid [label="妥当として止める"];
-
-  stop_valid -> stopped;
-  stop_abort -> stopped;
-}
-```
-
 ## orchestrating-runs
 
 ```dot
@@ -606,8 +524,8 @@ digraph codiel_run {
   start [label="/codiel:run [--workflow]\n[<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]", shape=ellipse];
   docexit [label="ユーザーの入力や頼みが無く\nClaude の判断で起動し、\n引数が無いか自由記述で、\n依頼が文書だけ?", shape=diamond];
   docdone [label="run を作らずに抜け、\n文書を直接直す", shape=ellipse];
-  precheck [label="前提チェック\nB + C + D / raguel MCP / check-intent-env", shape=box];
-  sync [label="outcome 自動同期\n(raguel-gating。github は gh pr view、\nlocal は git merge-base で判定)", shape=box];
+  precheck [label="前提チェック\nB + C + D / check-intent-env", shape=box];
+  sync [label="結末の同期(awaiting_outcome の run に\nrecord-outcome を記録。\nreferences/outcome-sync.md。github は gh pr view、\nlocal は git merge-base で判定。\n人に聞くのは local で\n取り込みを確かめられないときだけ)", shape=box];
   resolve [label="run を解決\n(引数の frontmatter run /\n未完了 run の走査)", shape=diamond];
   resume [label="未完了の run を再開\n(state.phase から続行。\n連携モードを再判定し set-integration)", shape=box];
   reopen [label="止まった run を再開\ncodiel-state reopen --slug <slug>\n--to <フェーズ>(戻したフェーズを pending にする)", shape=box];
@@ -628,12 +546,12 @@ digraph codiel_run {
   review [label="[review]\napplication+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(github は PR にも投稿)", shape=box];
   fixloop [label="[fix-loop]\n修正・再レビューは作業の単位、回帰は\nunits/ を自分で・e2e/ は実行の単位", shape=box];
   triage [label="[triage]\nfix-loop で不採用にした medium/low を、\nユーザー指示+filing-followup-issues\n(github: Issue 起票 / local: intent 草案)", shape=box];
-  adjust [label="[adjust]\n人と AI が run の規則に縛られずに会話し、\n修正や Issue の起票をする。\nAuto Ask が有効でも必ず人を待つ\n(adjust-start で入り adjust-end で出る)", shape=box, style=filled, fillcolor="#fff2cc"];
+  adjust [label="[adjust]\n人と AI が run の規則に縛られずに会話し、\n修正や Issue の起票をする。\n人が終わりを告げるまで待つ\n(adjust-start で入り adjust-end で出る)", shape=box, style=filled, fillcolor="#fff2cc"];
   finalize [label="[finalize]\n原文の要望ごとに達成/未達/要確認/\n持ち越しを判定し status を決める", shape=box];
 
-  human [label="人間の裁定待ち\n(awaiting_human)", shape=box, style=filled, fillcolor="#fff2cc"];
+  human [label="人の判断待ち(awaiting_human)\nmark-ask <フェーズ> の後に AskUserQuestion\n(選択肢に「中止」を入れる)", shape=box, style=filled, fillcolor="#fff2cc"];
   stopped [label="run 停止", shape=box, style=filled, fillcolor="#ffcccc"];
-  outcome [label="run 完了\n(awaiting_outcome)\n次回起動時に outcome 自動同期", shape=ellipse];
+  outcome [label="run 完了\n(awaiting_outcome)\n次回起動時に結末の同期", shape=ellipse];
   intentonly [label="run 完了\n(intent-only。close --reason intent-only)", shape=ellipse];
 
   start -> docexit;
@@ -646,27 +564,27 @@ digraph codiel_run {
   resume -> intent [label="intent フェーズ以降を継続"];
   reopen -> intent [label="戻り先のフェーズから継続"];
 
-  intent -> intent_init [label="承認ゲート通過\n(evaluate_decision PROCEED)"];
+  intent -> intent_init [label="ユーザーの承認\n(承認ゲート)"];
   intent_init -> discuss [label="続行"];
   intent_init -> intentonly [label="intent-only"];
   discuss -> design [label="合意記録+complete-phase\n(標準の run)"];
   discuss -> workflow [label="合意記録+complete-phase\n(mode が workflow の run)"];
   workflow -> workflow [label="サイクル\n(実装の Workflow → レビューと修正の Workflow\n→ 人への確認 → 親ブランチへのマージ)"];
-  workflow -> testloop [label="全サブがマージ済み・PROCEED\n(design から implement までは SKIPPED)"];
-  design -> testspec [label="PROCEED"];
+  workflow -> testloop [label="全サブがマージ済み\npass-gate workflow\n(design から implement までは SKIPPED)"];
+  design -> testspec [label="pass-gate design"];
   testspec -> devplan [label="同定の一覧を渡す"];
-  devplan -> testcode [label="dev-plan と spec の\n両方 PROCEED"];
-  testcode -> waves [label="PROCEED"];
+  devplan -> testcode [label="dev-plan と test-spec の\n両方 pass-gate"];
+  testcode -> waves [label="pass-gate test-code"];
   waves -> implement;
-  implement -> testloop [label="全 wave 完了・PROCEED"];
+  implement -> testloop [label="全 wave 完了\npass-gate implement"];
   testloop -> testloop [label="NG(worktree で修正)\nrecord-attempt"];
-  testloop -> intentsync [label="全テスト green"];
-  intentsync -> pr [label="PROCEED"];
+  testloop -> intentsync [label="全テスト green\npass-gate test-loop"];
+  intentsync -> pr [label="pass-gate intent-sync"];
   pr -> review;
   review -> fixloop [label="所見あり"];
   review -> triage [label="所見が重大度によらず0件\nskip-phase fix-loop"];
   fixloop -> fixloop [label="record-attempt\n(再レビューで残あり)"];
-  fixloop -> triage [label="採用した所見がすべて直り、\n未決の critical/high なし"];
+  fixloop -> triage [label="採用した所見がすべて直り、\n未決の critical/high なし\npass-gate fix-loop"];
   triage -> adjust [label="adjust-start"];
   adjust -> finalize [label="adjust-end --to continue"];
   adjust -> intent [label="adjust-end --to <フェーズ>\n(戻り先のフェーズから継続)", style=dashed];
@@ -674,10 +592,8 @@ digraph codiel_run {
   outcome -> adjust [label="PR が開いている間\nreopen --to adjust", style=dashed];
   { intent discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage } -> adjust [label="ユーザーの発言で割り込み\n(adjust-start)", style=dashed];
 
-  { intent workflow design testspec devplan testcode implement testloop intentsync fixloop } -> human [label="ASK / 決めずに返った単位", style=dashed];
-  { intent workflow design testspec devplan testcode implement testloop intentsync fixloop } -> stopped [label="STOP(誤検知として続けるか\n妥当として止めるかを人が裁定)", style=dashed];
-  human -> stopped [label="裁定: 中止"];
-  human -> implement [label="裁定A: 修正して再提出\n(該当フェーズへ)", style=dashed];
-  human -> pr [label="裁定B: as-is承認\n(--human-approved で次へ)", style=dashed];
+  { discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage finalize } -> human [label="人の判断が要る場面\n(決めずに返った単位、broken の承認、\n新しい画面の名前など)", style=dashed];
+  human -> stopped [label="「中止」の答え\n(stop --reason ask-aborted)"];
+  human -> { discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage finalize } [label="続ける答え\n(resume で元のフェーズに戻る)", style=dashed];
 }
 ```
