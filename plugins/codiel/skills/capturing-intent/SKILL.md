@@ -90,7 +90,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 1. (2) を行う。起票した番号は、まだ書かずに控える。
 2. (3) を行う。
-3. (4) の `reopen` を1回だけ呼ぶ。通ったら、`resume.md` の手順9の `stop-fix-<m>.md` の印と申し送りを行う。
+3. (4) の `reopen` を1回だけ呼ぶ。
 4. (1) を行う。控えた起票番号を frontmatter `issue` に入れる。
 5. (5) と (6) の「続行する」を行う。
 
@@ -98,7 +98,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 `reopen` か `adjust-end` の後に (1) の Write が失敗したときは、人に聞かず、`references/commit-failure.md` の手順1と同じに `codiel-state stop --slug <slug> --reason commit-failed` で止める。失敗の出力と、同じ intent のパスで `/codiel:run` を再実行できることを伝えて終える。
 
-承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要。止まった run の再開では、上の順の (2)〜(3) まで)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug> --kind confirm` と `resume` を使う)。
+承認後、(1)〜(6) を順に行う。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要。止まった run の再開では、上の順の (2)〜(3) まで)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug>` と `resume` を使う)。
 
 (1) 開始時のブランチの作業ツリーに intent 文書を確定する(確定先のドラフトは `status` を `approved` に、frontmatter `run` を slug に Edit で書き換える。`.codiel/runs/` のドラフトは確定先へ Write してから消す。再開する run の intent は同じパスに書く。失敗時はドラフトのパスを示して保存先を確認する)。
 
@@ -110,7 +110,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 (3) intent 以外の未コミット変更があれば、`references/uncommitted-changes.md` を読んで従う。
 
-(4) 次を実行する(`--intent` は repoRoot 相対パス)。止まった run を再開するときは、`init` の代わりに `resume.md` の手順8の `reopen` を、`--to intent --scale <承認ゲートで選んだ規模>` を付けて実行する。`resume.md` の手順3で承認を得たときだけ `--human-approved` を付ける。
+(4) 次を実行する(`--intent` は repoRoot 相対パス)。止まった run を再開するときは、`init` の代わりに `resume.md` の手順7の `reopen` を、`--to intent --scale <承認ゲートで選んだ規模>` を付けて実行する。
 ```
 node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>]
 ```
@@ -118,11 +118,11 @@ node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス>
 
 (5) `git add -- <intent パス>` で intent 文書だけを stage する。
 
-(6) 手順4の選択で分岐する(Raguel の `ASK`・`STOP` 裁定待ちを除きユーザー確認を挟まない)。
+(6) 手順4の選択で分岐する(ユーザー確認を挟まない)。
 - 終える(intent-only): `references/intent-only.md` を読んで従う。
 - 続行する:
   1. コミット先ブランチ(`state.branch` = `codiel/<slug>`)へ合わせる。開始時のブランチが既に `state.branch` ならそのまま、ブランチが未作成なら `git switch -c <state.branch>` する。開始時のブランチが別で `state.branch` が既存なら、(a) `.codiel/runs/<slug>/intent-backup.md` へ退避 → (b) `git restore --source=HEAD --staged --worktree <intent パス>` → (c) `git switch <state.branch>`(`git stash` 不使用) → (d) intent パスへ書き戻し → (e) `git add -- <intent パス>` 後に退避ファイル削除(失敗時は残す)、の順で切り替える。
   2. `git commit -m "codiel(intent): <要約> (<slug>)" -- <intent パス>` を実行する(1の切り替えかこのコミットが失敗したら `references/commit-failure.md` を読んで従う)。
-  3. `codiel-state start-phase intent --slug <slug>` → `evaluate_decision`(`ASK`・`STOP` は `raguel-gating` に従う) → `codiel-state pass-gate intent --slug <slug> --evaluation-id <id> --verdict PROCEED` の順に進め、後続フェーズへ移る。
+  3. `codiel-state start-phase intent --slug <slug>` → `codiel-state pass-gate intent --slug <slug>` の順に進め、後続フェーズへ移る。
 
 畳んだ経路があれば `../../references/intent-common.md` の「畳んだことの報告」に従い1行で添える。

@@ -10,4 +10,4 @@
 6. 完了した順に run ブランチへ `git merge --no-ff` し、`step-update --slug <slug> --id <ステップ> --status merged --head <ステップのブランチの HEAD>` で記録する。衝突時は `git merge --abort` して `--status failed` にし、グループ内の他マージ後に worktree を削除して `--status pending` に戻し、新しい HEAD で手順4から直列にやり直す。
 7. グループのマージ後、run ブランチ上でそのグループの全通すテスト(作業者が未実行と報告したものを含む)を実行する。test コマンドと `units/` は自分で実行し、`e2e/` は仕様のディレクトリごとの実行の単位にして結果を `steps/merge-test-<g>/report.md` に統合する。環境の失敗以外の失敗は run ブランチ上で直列に修正の単位を進め、`steps/merge-fix-<g>/report.md` に記録する。
 8. `dev-plan.md` の `## 生成物` が方式 b のときは、全グループの後に `final` ステップ(生成物の生成とコミット)を run ブランチ上の単位として行う。
-9. 全グループと `final` の完了後、`references/e2e.md` に従って E2E レポートをコミットし、`raguel-gating` の implement の行に従って `evaluate_code` を1回呼んで `pass-gate implement` する。
+9. 全グループと `final` の完了後、`references/e2e.md` に従って E2E レポートをコミットし、`pass-gate implement` を呼ぶ。

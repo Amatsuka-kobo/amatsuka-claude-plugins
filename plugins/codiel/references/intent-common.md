@@ -16,7 +16,6 @@
 | 利用可能スキルに `issue-craft` が無い | 委譲(下の「自前起票」に切り替える) | なし |
 | `blankIssuesEnabled: false` かつ `templates` が非空 | なし | 自前起票でテンプレートと衝突するときは衝突内容を示して3択でユーザーに選ばせる |
 | metatron 未導入 | なし | なし |
-| 利用可能ツールに `mcp__plugin_codiel_raguel__*` が無い | なし | `/codiel:run` は Raguel MCP が無いと開始しない旨 |
 
 ## 畳んだことの報告
 

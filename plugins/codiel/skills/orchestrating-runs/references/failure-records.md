@@ -1,11 +1,10 @@
 # 失敗の記録の書き残し
 
-run の中で下表の条件に1回当たるごとに失敗の記録を1件書き残す(STOP を誤検知と裁定したときは `record_outcome` の `false-positive` に残るため書かない)。
+run の中で下表の条件に1回当たるごとに失敗の記録を1件書き残す。
 
 | 条件 | 書く時点 |
 | --- | --- |
-| 人が Raguel の STOP を妥当と裁定した | `stop --reason raguel-stop` の直後 |
-| `record_outcome(incident)` を記録した | 記録の直後 |
+| `record-outcome --outcome incident` を実行した | 実行の直後 |
 | review で設計時に想定していなかった仕様漏れ・考慮漏れが見つかった | fix-loop の `pass-gate` の後 |
 
 ## 手元の記録
@@ -23,7 +22,7 @@ run の中で下表の条件に1回当たるごとに失敗の記録を1件書�
 - intent-sync(`syncing-intents` の `references/persistent-layer.md` の手順3):
   - この run の `reports/failure-records.md` から未写しのエントリを集め、`references/phase-intent-sync.md` で決めた取り込み先領域へ写す(取り込みを行わないときは写さない)。
   - 加えて Glob と Read で、新しい置き場 `.codiel/runs/*/reports/failure-records.md` と古い置き場 `.codiel/runs/*/try-*/reports/failure-records.md` の両方から `- 由来: incident` を持つ未写しのエントリを集め(`get` や `git merge-base` が失敗したものは未写し扱い)、`task` と `mistake` に合う既存の `docs/intents/domains/*.md` を1つ選んで写す(今の run の取り込み先でなくてよく、選べなければ手元に残して結果レポートに理由を添えて一覧する)。
-  - 写した領域ファイルはすべて intent-sync の `evaluate_design` の `paths` と通過直後のコミットに含め、コミット後に元の手元の記録へ `写し先` を書く。
+  - 写した領域ファイルはすべて intent-sync の通過直後のコミットに含め、コミット後に元の手元の記録へ `写し先` を書く。
 - finalize:
   - この run の `reports/failure-records.md` から未写しのエントリを集め、`steps/intent-sync/report.md` の `取り込み:` にある領域ファイルへ写し(無ければ手元に残す)、`references/phase-finalize.md` の手順5のコミットに含める。
 - 領域ファイルの選び方と書き方:
@@ -33,4 +32,4 @@ run の中で下表の条件に1回当たるごとに失敗の記録を1件書�
 ## 一覧
 
 - finalize の結果レポートには、この run の全エントリについて、タイトル・`写し先` の値(未写しは「未」と理由: 取り込み未実施 / 領域選定不能 / 人が写さないと決定)・手元の記録のパスを一覧する(無ければ「なし」。`stop` 時は本文 §2.4 と `references/stop-cleanup.md` に従う)。
-- incident を記録した outcome 同期の報告には、タイトルと手元の記録のパスを一覧し「次の intent-sync で写す」と添える。
+- incident を記録した結末の同期の報告には、タイトルと手元の記録のパスを一覧し「次の intent-sync で写す」と添える。

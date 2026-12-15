@@ -91,13 +91,13 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
    - 起票かつなぎが途中で失敗したときは、項目2で intent 文書を書いてから、作成済みの Issue とつなぎ済みの組を報告して止まる。`init`(止まった run の再開では `reopen`)は呼ばない。やり直すときは `/codiel:run --workflow <親 intent のパス>` を使うと伝える。
 2. 開始時のブランチの作業ツリーに、親と全サブの intent 文書を確定する。確定先の `proposed` のドラフトは `status` を `approved` に書き換え、`.codiel/runs/` のドラフトは確定先へ Write してから消す。既にある intent 文書は、`status`・`issue`・`run` を変えるときだけ、その値だけを書き換える。起票済みの Issue の本文のファイルは消す。
 3. intent のほかの未コミットの変更があれば、`references/uncommitted-changes.md` に従う。
-4. `SKILL.md` の手順5の (4) の `init` を、親 intent について `--mode workflow --scale standard` を付けて呼ぶ。親が `issue` を持てば `--issue` に渡す。親の run が `stopped` か、`branch` が `null` の `completed` のときは、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順3〜6を先に行い、`init` の代わりに、手順8の `reopen` を `--to intent --scale standard --mode workflow` を付けて1回だけ呼ぶ。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、項目1と項目3を先に行い、項目2の前に呼ぶ。項目4の後は、項目2、項目5〜7の順に進める。
+4. `SKILL.md` の手順5の (4) の `init` を、親 intent について `--mode workflow --scale standard` を付けて呼ぶ。親が `issue` を持てば `--issue` に渡す。親の run が `stopped` か、`branch` が `null` の `completed` のときは、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順3〜5を先に行い、`init` の代わりに、手順7の `reopen` を `--to intent --scale standard --mode workflow` を付けて1回だけ呼ぶ。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、項目1と項目3を先に行い、項目2の前に呼ぶ。項目4の後は、項目2、項目5〜7の順に進める。
 5. 親ブランチ `codiel/<親>` へ移る。`init` の前には作らない。
    - 親ブランチが無いときは、`git switch -c codiel/<親>` で作る。
    - 開始時のブランチが親ブランチのときは、そのまま進む。
    - 開始時のブランチが別で、親ブランチが既にあるときは、下の「intent を持ってブランチを移る」で移る。
 6. `git add -- <親と全サブの intent のパス>` の後、`git commit -m "codiel(intent): <要約> (<親>)" -- <親と全サブの intent のパス>` でコミットする。コミットする変更が無ければ、コミットを飛ばす。ほかの失敗は `references/commit-failure.md` に従う。
-7. `SKILL.md` の手順5の (6) の「続行する」の3に従い、`start-phase intent --slug <親>` から intent のゲートまでを進める。`evaluate_decision` の判断文には、サブへの分解と依存を含める。
+7. `SKILL.md` の手順5の (6) の「続行する」の3に従い、`start-phase intent --slug <親>` から `pass-gate intent --slug <親>` までを進める。
 
 ### intent を持ってブランチを移る
 
@@ -139,9 +139,9 @@ run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件
    - frontmatter の `parent` が `<親>` で、`status` が `done`・`abandoned`・`withdrawn` のどれでもない intent に、進みの表に無いものがある。この入口はサブを足さない。直し方は、その intent の `parent` を外すか、`status` を `abandoned` にすることである。
    - 進みの表のサブの `depends` が、進みの表に無い slug を指すか、循環する。直し方は、`depends` を直すことである。
 3. run の `status` と `stopReason`、進みの表のサブの一覧とマージ済みかどうかを示し、AskUserQuestion で「再開する」「やめる」を聞く。「やめる」なら、何もせずに終える。
-4. `orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順1・3〜6に従って、戻り先を決めて片付ける。`mode` は `workflow` のままにする。サブの STOP を理由に承認を求められたときは、その STOP を示して再開してよいかを人に確かめる。承認されなければ、何も書き換えずに終える。
-5. 戻り先が `intent` のときは、`resume.md` の手順8の `reopen` を `--to intent`(承認されたときだけ `--human-approved` を付ける)で1回だけ呼ぶ。続けて、「続行の後」の項目5と項目6に従い、親ブランチへ移って、親と進みの表のサブの intent をコミットし、項目7に従う。
-6. 戻り先が `intent` でないときは、`resume.md` の手順8〜10に従う。
+4. `orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順1・3〜5に従って、戻り先を決めて片付ける。`mode` は `workflow` のままにする。
+5. 戻り先が `intent` のときは、`resume.md` の手順7の `reopen` を `--to intent` で1回だけ呼ぶ。続けて、「続行の後」の項目5と項目6に従い、親ブランチへ移って、親と進みの表のサブの intent をコミットし、項目7に従う。
+6. 戻り先が `intent` でないときは、`resume.md` の手順7〜9に従う。
 
 ## adjust で intent に戻す
 
