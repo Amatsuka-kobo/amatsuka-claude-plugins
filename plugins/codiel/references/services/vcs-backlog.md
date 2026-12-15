@@ -28,7 +28,7 @@
 
 ## 親ブランチを取り込む
 
-メインの作業ツリーで `git fetch origin <親ブランチ>` と `git merge --ff-only origin/<親ブランチ>` を実行する。取り込む先は `origin/<親ブランチ>` である。
+メインの作業ツリーで `git fetch origin <親ブランチ>` と `git merge --ff-only origin/<親ブランチ>` を実行する。サブは手元でマージするので、取り込む先は手元の `<親ブランチ>` である。
 
 ## リポジトリを確かめる
 
@@ -62,13 +62,14 @@ Backlog は、同じブランチの PR を重ねて作れてしまう。作る�
    ```
    bee api <PR の API> -X POST -F 'summary=<タイトル>' -f 'description=@.codiel/runs/<slug>/reports/pr-body.md' -F base=<state.baseBranch> -F branch=<state.branch> --json number
    ```
-   `state.ticket` が `backlog` で `state.issue` があるときは、`-F issueId=<課題の数値の ID>` を加えて PR と課題をつなぐ。ID は `bee issue view <課題キー> -s <スペース> --json id` で読む。
+   `state.ticket` が `backlog` で `state.issue` があり、課題キーの `-` より前が `<プロジェクト>` と同じときは、`-F issueId=<課題の数値の ID>` を加えて PR と課題をつなぐ。ID は `bee issue view <課題キー> -s <スペース> --json id` で読む。
 
 サブの担当は、同じ手順1〜3を行う。コマンドの前に `cd "<wt>" && ` を付け、本文は絶対パスで渡し、`base` に `<親ブランチ>`、`branch` に `<ブランチ>` を渡す。題は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュを含めない。
 
 ## PR の状態を読む
 
 - 開いているか: `bee pr view <番号> --json status`。`status.name` が `Open` なら開いている。
+- PR の head のコミット: `bee` では読めないので、`git rev-parse origin/<state.branch>` の出力を使う。
 - サブの担当が自分のサブ PR の番号を求めるとき: `<state>` の PR の URL の末尾を使う。無ければ「PR を作る」の手順1で探す。
 
 ## 結末を判定する
@@ -100,7 +101,9 @@ Backlog の PR には行コメントの口が無いので、概要も所見も�
 
 ## PR をマージする
 
-`bee` にも API にもマージの操作が無いので、git で取り込む。メインの作業ツリーで `git merge --no-ff --no-edit <サブのブランチ>` を実行し、別の Bash の呼び出しで、親ブランチを「push する」で push する。
+`bee` にも API にもマージの操作が無いので、git で取り込む。メインの作業ツリーで `git merge --no-ff --no-edit <サブのブランチ>` を実行し、別の Bash の呼び出しで、親ブランチを「push する」で push する。push が失敗しても、マージは取り消さない。pr フェーズの「push する」が、親ブランチを送り直す。
+
+push の後に「PR の状態を読む」でサブの PR を読む。`Open` のままなら、PR の URL と、Backlog の画面で閉じる必要があることを完了報告に書く。
 
 ## PR を閉じる
 
