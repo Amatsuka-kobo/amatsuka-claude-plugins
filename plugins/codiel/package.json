@@ -7,7 +7,6 @@
     "build": "tsx build.ts"
   },
   "devDependencies": {
-    "metatron-scripts": "workspace:*",
-    "raguel-mcp": "workspace:*"
+    "metatron-scripts": "workspace:*"
   }
 }
