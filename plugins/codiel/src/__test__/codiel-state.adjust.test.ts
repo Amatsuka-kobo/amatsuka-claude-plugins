@@ -466,6 +466,59 @@ test("親が adjust の間は、サブの state を進めるコマンドと sub-
   expect(dropped.code, dropped.err).toBe(0)
 })
 
+test("adjust の間は、サブの待ちを resume --sub で解いてから sub-drop できる。親の resume は拒む", () => {
+  const root = branchRun({ mode: "workflow" })
+  passThrough(root, "demo", ["intent", "discuss"])
+  const add = (sub: string) =>
+    run(root, [
+      "sub-add",
+      "--slug",
+      "demo",
+      "--sub",
+      sub,
+      "--intent",
+      `docs/intents/2026-09-27-${sub}.md`,
+      "--scale",
+      "standard"
+    ])
+  expect(add("sub-a").code).toBe(0)
+  const p = statePath(root, "demo")
+  const st = JSON.parse(fs.readFileSync(p, "utf8"))
+  st.phases.workflow.status = "passed"
+  fs.writeFileSync(p, JSON.stringify(st))
+  // resume --sub はサブの worktree の記録を要するので、adjust に入る前に記録する
+  const wt = ".codiel/worktrees/demo/sub-a"
+  git(root, "worktree", "add", "-q", "-b", "codiel/demo--sub-a", wt)
+  const upd = run(root, [
+    "sub-update",
+    "--slug",
+    "demo",
+    "--sub",
+    "sub-a",
+    "--worktree",
+    wt,
+    "--base",
+    git(root, "rev-parse", "HEAD")
+  ])
+  expect(upd.code, upd.err).toBe(0)
+  expect(start(root).code).toBe(0)
+  const sp = path.join(path.dirname(p), "subs", "sub-a", "state.json")
+  const sub = JSON.parse(fs.readFileSync(sp, "utf8"))
+  sub.phases.design.status = "awaiting_human"
+  sub.status = "awaiting_human"
+  fs.writeFileSync(sp, JSON.stringify(sub))
+  const drop = () => run(root, ["sub-drop", "--slug", "demo", "--sub", "sub-a"])
+  const waiting = drop()
+  expect(waiting.code).toBe(1)
+  expect(waiting.err).toContain("resume --slug demo --sub sub-a")
+  const parent = run(root, ["resume", "--slug", "demo"])
+  expect(parent.code).toBe(1)
+  expect(parent.err).toContain("adjust-end")
+  const resumed = run(root, ["resume", "--slug", "demo", "--sub", "sub-a"])
+  expect(resumed.code, resumed.err).toBe(0)
+  expect(drop().code).toBe(0)
+})
+
 test("adjust を持たない finalize 通過済みの state は、SKIPPED で補い、reopen --to adjust で戻せる", () => {
   const root = adjustRun()
   expect(end(root, "continue").code).toBe(0)

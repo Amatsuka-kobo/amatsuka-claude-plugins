@@ -388,6 +388,7 @@ const SPEC_ID_RE = /^(units\/.+|e2e\/backend\/.+|e2e\/(frontend|cli)\/[^/]+)$/
 // .codiel/config.json が無いとき、またはキーが無いときの値(設計書 §6.13.4)
 const DEFAULT_TESTS_DIR = "docs/codiel/tests"
 const DEFAULT_RUNS_DIR = "docs/codiel/runs"
+const DEFAULT_BASIC_DESIGN_DIR = "docs/design"
 
 const fail = (msg: string, code = 1): never => {
   process.stderr.write(`${msg}\n`)
@@ -593,6 +594,19 @@ export function readCodielConfig(codielRoot: string): {
     testsDir: configDir(obj, "testsDir", DEFAULT_TESTS_DIR),
     runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR)
   }
+}
+
+// config.json の basicDesignDir(intent-sync が設計資料を書く置き場)。キーかファイルが無ければ既定の値。
+// 検査は testsDir・runsDir と同じ。config コマンドの出力と readCodielConfig の戻り値は変えない
+function readBasicDesignDir(codielRoot: string): string {
+  const file = path.join(codielRoot, ".codiel", "config.json")
+  if (!fs.existsSync(file)) return DEFAULT_BASIC_DESIGN_DIR
+  readCodielConfig(codielRoot)
+  const obj = JSON.parse(fs.readFileSync(file, "utf8")) as Record<
+    string,
+    unknown
+  >
+  return configDir(obj, "basicDesignDir", DEFAULT_BASIC_DESIGN_DIR)
 }
 
 // config.json の 1 つのキーを repoRoot 相対のディレクトリとして検査し、正規化して返す
@@ -952,13 +966,19 @@ function docPhasePaths(
   root: string,
   st: RunState
 ): ((p: string) => boolean) | string {
-  let cfg: { runsDir: string; testsDir: string }
+  let cfg: { runsDir: string; testsDir: string; basicDesignDir: string }
   try {
-    cfg = readCodielConfig(findMainRoot(root))
+    const main = findMainRoot(root)
+    cfg = {
+      ...readCodielConfig(main),
+      basicDesignDir: readBasicDesignDir(main)
+    }
   } catch (e) {
     return `.codiel/config.json を読めません: ${(e as Error).message}`
   }
-  const dirs = [cfg.runsDir, cfg.testsDir].map((d) => normalizeRel(d))
+  const dirs = [cfg.runsDir, cfg.testsDir, cfg.basicDesignDir].map((d) =>
+    normalizeRel(d)
+  )
   const files = new Set([st.intent, ...(st.subs ?? []).map((s) => s.intent)])
   return (p) =>
     files.has(p) ||
@@ -1182,7 +1202,8 @@ function resolveSub(
     fail(
       `親の run が終端状態です(${parent.state.status})。サブ intent の state は進められません`
     )
-  const adjusting = adjustProblem(parent.state, cmd)
+  // resume --sub は、adjust の間も通す。sub-reset・sub-drop が拒むサブの待ちを、adjust の中で解く唯一の手段になる
+  const adjusting = cmd === "resume" ? null : adjustProblem(parent.state, cmd)
   if (adjusting) fail(adjusting)
   if (!readOnly && entry.merged)
     fail(`サブ intent ${entry.slug} はマージ済みです`)

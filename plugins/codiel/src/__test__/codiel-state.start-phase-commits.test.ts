@@ -10,7 +10,8 @@ import {
   latestState,
   passThrough,
   run,
-  tmpProject
+  tmpProject,
+  UNTIL_PR
 } from "./helpers/codiel-state-fixtures.js"
 
 test("start-phase は、直前のゲート付きフェーズの pass-gate の後にコミットがあれば code 系フェーズを開始しない(W4R2-04)", () => {
@@ -122,4 +123,43 @@ test("start-phase は、文書のフェーズの後に文書のほかのファ�
   r = run(root, ["start-phase", "test-code", "--slug", "demo"])
   expect(r.code).toBe(1)
   expect(r.err).toMatch(/: old\.txt\)/)
+})
+
+// intent-sync が設計資料を basicDesignDir(既定は docs/design)の下に書き、コミットした後、pr と review を通してから始める fix-loop
+function intentSyncThenPr(
+  config: string | null,
+  rel: string
+): { root: string; r: ReturnType<typeof run> } {
+  const root = tmpProject()
+  if (config !== null) {
+    fs.mkdirSync(path.join(root, ".codiel"), { recursive: true })
+    fs.writeFileSync(path.join(root, ".codiel/config.json"), config)
+  }
+  expect(init(root).code).toBe(0)
+  passThrough(root, "demo", UNTIL_PR)
+  commitFiles(root, [rel], "after intent-sync")
+  // intent-sync の次に連続性を照らすのは、pr と review の後に始める fix-loop
+  passThrough(root, "demo", ["pr", "review"])
+  return { root, r: run(root, ["start-phase", "fix-loop", "--slug", "demo"]) }
+}
+
+test("start-phase fix-loop は、intent-sync の後の basicDesignDir(既定は docs/design)の下のコミットを許す", () => {
+  const a = intentSyncThenPr(null, "docs/design/overview.md")
+  expect(a.r.code, a.r.err).toBe(0)
+  const b = intentSyncThenPr(
+    '{"basicDesignDir": "specs/basic"}',
+    "specs/basic/overview.md"
+  )
+  expect(b.r.code, b.r.err).toBe(0)
+})
+
+test("start-phase fix-loop は、intent-sync の後の製品コードと、設定で外れた既定の置き場のコミットを拒む", () => {
+  const a = intentSyncThenPr(null, "src/product.ts")
+  expect(a.r.code).toBe(1)
+  expect(a.r.err).toContain("src/product.ts")
+  const b = intentSyncThenPr(
+    '{"basicDesignDir": "specs/basic"}',
+    "docs/design/overview.md"
+  )
+  expect(b.r.code).toBe(1)
 })

@@ -409,6 +409,7 @@ var STEP_KINDS = ["step", "test-code", "test-loop"];
 var SPEC_ID_RE = /^(units\/.+|e2e\/backend\/.+|e2e\/(frontend|cli)\/[^/]+)$/;
 var DEFAULT_TESTS_DIR = "docs/codiel/tests";
 var DEFAULT_RUNS_DIR = "docs/codiel/runs";
+var DEFAULT_BASIC_DESIGN_DIR = "docs/design";
 var fail = (msg, code = 1) => {
   process.stderr.write(`${msg}
 `);
@@ -538,6 +539,13 @@ function readCodielConfig(codielRoot) {
     testsDir: configDir(obj, "testsDir", DEFAULT_TESTS_DIR),
     runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR)
   };
+}
+function readBasicDesignDir(codielRoot) {
+  const file = path3.join(codielRoot, ".codiel", "config.json");
+  if (!fs3.existsSync(file)) return DEFAULT_BASIC_DESIGN_DIR;
+  readCodielConfig(codielRoot);
+  const obj = JSON.parse(fs3.readFileSync(file, "utf8"));
+  return configDir(obj, "basicDesignDir", DEFAULT_BASIC_DESIGN_DIR);
 }
 function configDir(cfg, key, fallback) {
   if (!(key in cfg)) return fallback;
@@ -789,11 +797,17 @@ function workflowStartProblem(root, st, passedHead, head) {
 function docPhasePaths(root, st) {
   let cfg;
   try {
-    cfg = readCodielConfig(findMainRoot(root));
+    const main2 = findMainRoot(root);
+    cfg = {
+      ...readCodielConfig(main2),
+      basicDesignDir: readBasicDesignDir(main2)
+    };
   } catch (e) {
     return `.codiel/config.json \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`;
   }
-  const dirs = [cfg.runsDir, cfg.testsDir].map((d) => normalizeRel(d));
+  const dirs = [cfg.runsDir, cfg.testsDir, cfg.basicDesignDir].map(
+    (d) => normalizeRel(d)
+  );
   const files = /* @__PURE__ */ new Set([st.intent, ...(st.subs ?? []).map((s) => s.intent)]);
   return (p) => files.has(p) || dirs.some((d) => d === "." || p.startsWith(`${d}/`)) || /^docs\/intents\/(domains|design)\//.test(p);
 }
@@ -944,7 +958,7 @@ function resolveSub(root, flags, cmd) {
     fail(
       `\u89AA\u306E run \u304C\u7D42\u7AEF\u72B6\u614B\u3067\u3059(${parent.state.status})\u3002\u30B5\u30D6 intent \u306E state \u306F\u9032\u3081\u3089\u308C\u307E\u305B\u3093`
     );
-  const adjusting = adjustProblem(parent.state, cmd);
+  const adjusting = cmd === "resume" ? null : adjustProblem(parent.state, cmd);
   if (adjusting) fail(adjusting);
   if (!readOnly && entry.merged)
     fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u3067\u3059`);
