@@ -2,7 +2,11 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { expect, test } from "vitest"
-import { findActiveRun, readCodielConfig } from "../codiel-state.js"
+import {
+  findActiveRun,
+  readCodielConfig,
+  readCodielDirs
+} from "../codiel-state.js"
 import {
   fullRun,
   init,
@@ -517,8 +521,9 @@ test("findActiveRun は M4 より前の state の run を返さない", () => {
 const DEFAULTS = {
   testsDir: "docs/codiel/tests",
   runsDir: "docs/codiel/runs",
-  ticket: null,
-  vcs: null,
+  ticket: "auto",
+  vcs: "auto",
+  ticketProject: null,
   hosts: {}
 }
 
@@ -610,8 +615,15 @@ test("config は不正な値で非ゼロ終了し、readCodielConfig は例外�
 
 test("config は ticket・vcs・hosts を返し、URL の末尾の / を落とす", () => {
   const root = tmpProject()
-  for (const ticket of ["github", "gitlab", "backlog", "none"])
-    for (const vcs of ["github", "gitlab", "backlog", "artifacts", "none"]) {
+  for (const ticket of ["auto", "github", "gitlab", "backlog", "none"])
+    for (const vcs of [
+      "auto",
+      "github",
+      "gitlab",
+      "backlog",
+      "artifacts",
+      "none"
+    ]) {
       writeConfig(root, JSON.stringify({ ticket, vcs }))
       expect(readCodielConfig(root)).toStrictEqual({ ...DEFAULTS, ticket, vcs })
     }
@@ -643,9 +655,33 @@ test("config は ticket・vcs・hosts を返し、URL の末尾の / を落と�
       backlog: "https://example.backlog.jp"
     }
   })
+  for (const [ticket, ticketProject] of [
+    ["github", "owner/.github"],
+    ["github", "corp.ghe.com/owner/repo"],
+    ["gitlab", "group/sub/project"],
+    ["backlog", "PROJ_1"]
+  ]) {
+    writeConfig(root, JSON.stringify({ ticket, ticketProject }))
+    expect(readCodielConfig(root)).toStrictEqual({
+      ...DEFAULTS,
+      ticket,
+      ticketProject
+    })
+  }
+  // 出力をそのまま書き戻せる
+  writeConfig(root, JSON.stringify(r.out))
+  expect(run(root, ["config"]).out).toStrictEqual(r.out)
+  // 大文字は小文字に揃え、http も受ける
+  for (const [url, origin] of [
+    ["HTTPS://GitLab.Example.COM", "https://gitlab.example.com"],
+    ["http://gitlab.internal:8080", "http://gitlab.internal:8080"]
+  ]) {
+    writeConfig(root, JSON.stringify({ hosts: { gitlab: url } }))
+    expect(readCodielConfig(root).hosts).toStrictEqual({ gitlab: origin })
+  }
 })
 
-test("config は ticket・vcs・hosts の不正な値で失敗し、URL の認証情報を出力に出さない", () => {
+test("config は ticket・vcs・hosts の不正な値で失敗し、書かれた値を文面に出さず、ほかの処理は止めない", () => {
   const root = tmpProject()
   for (const body of [
     '{ "ticket": "jira" }',
@@ -653,13 +689,26 @@ test("config は ticket・vcs・hosts の不正な値で失敗し、URL の認�
     '{ "ticket": "artifacts" }',
     '{ "ticket": null }',
     '{ "ticket": "GitHub" }',
+    '{ "ticket": "dummy-key" }',
     '{ "vcs": "svn" }',
+    '{ "ticketProject": "owner/repo" }',
+    '{ "ticket": "none", "ticketProject": "PROJ" }',
+    '{ "ticket": "github", "ticketProject": "repo" }',
+    '{ "ticket": "github", "ticketProject": "-R/repo" }',
+    '{ "ticket": "github", "ticketProject": "https://github.com/o/r" }',
+    '{ "ticket": "gitlab", "ticketProject": "project" }',
+    '{ "ticket": "backlog", "ticketProject": "proj" }',
+    '{ "ticket": "backlog", "ticketProject": 1 }',
     '{ "vcs": "" }',
     '{ "vcs": ["github"] }',
     '{ "hosts": "https://gitlab.example.com" }',
     '{ "hosts": null }',
     '{ "hosts": [] }',
     '{ "hosts": { "github": "https://ghe.example.com" } }',
+    '{ "hosts": { "https://user:dummy-pass@gitlab.example.com": "x" } }',
+    '{ "hosts": { "gitlab": " https://gitlab.example.com" } }',
+    '{ "hosts": { "gitlab": "https://gitlab.example.com/x/.." } }',
+    '{ "hosts": { "gitlab": "https:gitlab.example.com" } }',
     '{ "hosts": { "gitlab": "gitlab.example.com" } }',
     '{ "hosts": { "gitlab": 1 } }',
     '{ "hosts": { "gitlab": "ssh://gitlab.example.com" } }',
@@ -673,6 +722,12 @@ test("config は ticket・vcs・hosts の不正な値で失敗し、URL の認�
     expect(r.err, body).not.toBe("")
     expect(r.err, body).not.toMatch(/dummy-(key|pass)/)
     expect(() => readCodielConfig(root), body).toThrow()
+    // サービスに関わらない処理(hook のテストの保護・gitignore など)は、サービスの設定の誤りで止まらない
+    expect(readCodielDirs(root), body).toStrictEqual({
+      testsDir: DEFAULTS.testsDir,
+      runsDir: DEFAULTS.runsDir
+    })
+    expect(run(root, ["gitignore"]).code, body).toBe(0)
   }
 })
 

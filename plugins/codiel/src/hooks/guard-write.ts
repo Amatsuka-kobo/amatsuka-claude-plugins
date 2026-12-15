@@ -4,7 +4,7 @@ import path from "node:path"
 import {
   findActiveRun,
   type RunState,
-  readCodielConfig,
+  readCodielDirs,
   readSubState,
   type StepState
 } from "../codiel-state.js"
@@ -453,7 +453,7 @@ try {
   let config: { testsDir: string; runsDir: string } | null = null
   let configError = ""
   try {
-    config = readCodielConfig(mainRoot)
+    config = readCodielDirs(mainRoot)
   } catch (e) {
     configError = (e as Error).message
   }

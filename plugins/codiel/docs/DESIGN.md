@@ -262,7 +262,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     cases.md                        # ID 付きテストケース表(前提・操作・期待結果)。仕様書から生成
     reports/<日時>-<slug>/          # E2E のレポート(実行ごと)。results.json・summary.md・failure.md だけ共有し、画像などは共有しない
 .codiel/
-  config.json               # testsDir・runsDir のキーを持つ設定(basicDesignDir と、連携するサービスの ticket・vcs・hosts も置ける。キーが無ければ既定値。§4)[git で共有]
+  config.json               # testsDir・runsDir のキーを持つ設定(basicDesignDir と、連携するサービスの ticket・vcs・ticketProject・hosts も置ける。キーが無ければ既定値。§4)[git で共有]
   worktrees/<slug>/<名前>/  # 並列実装・test-code・test-loop が作る一時 worktree(マージ後・run 終了時に削除)[.git/info/exclude で外す]
   reports/                  # /codiel:test(単独実行)のレポートと E2E のレポート [.gitignore で外す]
   runs/<slug>/              # slug は intent フェーズの承認ゲートで決める識別子 [.gitignore で外す]
@@ -310,11 +310,12 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 - テストの仕様の置き場(`testsDir`)と run の文書の置き場(`runsDir`)は `.codiel/config.json` で設定する。
   既定は `docs/codiel/tests` と `docs/codiel/runs`。ファイルが無い、またはキーが無ければ既定値を使う。
   値は repoRoot 相対で、run が active・awaiting_human の間は書き換えない(hooks が拒否する。§8)。
-- 連携するサービスは `.codiel/config.json` の `ticket`(`github`・`gitlab`・`backlog`・`none`)と
-  `vcs`(`github`・`gitlab`・`backlog`・`artifacts`・`none`)で別々に設定する。GitLab Self-Managed と独自ドメインの
-  Backlog の URL は `hosts` に書く。キーが無ければ null とし、remote からの自動判定に従う。一覧に無い値と、
-  パスか認証情報を含む URL は `readCodielConfig` が例外にする。config.json は git で共有するため、URL の認証情報は
-  エラーの文面にも出さない。
+- 連携するサービスは `.codiel/config.json` の `ticket`(`auto`・`github`・`gitlab`・`backlog`・`none`)と
+  `vcs`(`auto`・`github`・`gitlab`・`backlog`・`artifacts`・`none`)で別々に設定する。GitLab Self-Managed と
+  Backlog のスペースの URL は `hosts` に、チケットを置くプロジェクトは `ticketProject` に書く(無ければ remote のリポジトリと同じ)。`auto` とキーが無いときは、remote からの自動判定に従う。一覧に無い値と、
+  パスか認証情報を含む URL は `readCodielConfig` が例外にする。認証情報の貼り間違いがありうるので、書かれた値は
+  エラーの文面に出さない。hooks と `codiel-state gitignore` など、置き場だけを使う処理は `readCodielDirs` で読み、
+  サービスの設定の誤りでは止めない。
 - 並列実装・test-code・test-loop の並列の単位は 1 ステップ(または 1 仕様のディレクトリ)につき 1 worktree
   (`.codiel/worktrees/<slug>/<名前>`)で行い、報告を受けたものから run ブランチへ
   `git merge --no-ff` する。worktree はマージ後、または run の終了時(finalize / stop)に削除する。

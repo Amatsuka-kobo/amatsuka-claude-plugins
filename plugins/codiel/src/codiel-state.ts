@@ -389,16 +389,28 @@ const SPEC_ID_RE = /^(units\/.+|e2e\/backend\/.+|e2e\/(frontend|cli)\/[^/]+)$/
 const DEFAULT_TESTS_DIR = "docs/codiel/tests"
 const DEFAULT_RUNS_DIR = "docs/codiel/runs"
 const DEFAULT_BASIC_DESIGN_DIR = "docs/design"
-// .codiel/config.json の ticket(チケット管理)と vcs(バージョン管理)に書けるサービス
-const TICKET_SERVICES = ["github", "gitlab", "backlog", "none"] as const
+// .codiel/config.json の ticket(チケット管理)と vcs(バージョン管理)に書ける値。
+// auto は remote からの自動判定で、キーが無いときの値でもある
+const TICKET_SERVICES = ["auto", "github", "gitlab", "backlog", "none"] as const
 const VCS_SERVICES = [
+  "auto",
   "github",
   "gitlab",
   "backlog",
   "artifacts",
   "none"
 ] as const
-// hosts に URL を書けるサービス。GitHub と Cloudflare Artifacts のホストは remote から決まる
+// チケットを置くプロジェクト(ticketProject)の書き方。CLI の引数に渡すので、先頭の - を許さない
+const TICKET_PROJECT_FORMS = {
+  github: {
+    re: /^(?:[\w-]+\.ghe\.com\/)?\w[\w.-]*\/[\w.][\w.-]*$/,
+    form: "owner/repo(*.ghe.com は <ホスト>/owner/repo)"
+  },
+  gitlab: { re: /^\w[\w.-]*(?:\/[\w.][\w.-]*)+$/, form: "group/project" },
+  backlog: { re: /^[A-Z][A-Z0-9_]*$/, form: "プロジェクトキー(PROJ など)" }
+}
+// hosts に URL を書けるサービス。GitHub のホストは remote か ticketProject から、
+// Cloudflare Artifacts のホストは remote から決まる
 const HOST_SERVICES = ["gitlab", "backlog"] as const
 
 const fail = (msg: string, code = 1): never => {
@@ -583,29 +595,41 @@ function legacyMessage(slug: string, st: RunState): string {
 export interface CodielConfig {
   testsDir: string
   runsDir: string
-  // null は設定が無いことを表し、連携先を今の自動判定で決める
-  ticket: (typeof TICKET_SERVICES)[number] | null
-  vcs: (typeof VCS_SERVICES)[number] | null
+  ticket: (typeof TICKET_SERVICES)[number]
+  vcs: (typeof VCS_SERVICES)[number]
+  // チケットを置くプロジェクト。null は、remote のリポジトリと同じプロジェクトを表す
+  ticketProject: string | null
   // サービスの URL(`https://gitlab.example.com` の形)。書かれたものだけを持つ
   hosts: Partial<Record<(typeof HOST_SERVICES)[number], string>>
 }
 
 // .codiel を持つディレクトリの .codiel/config.json を読む(設計書 §6.13.4)。
-// ファイルかキーが無ければ、testsDir と runsDir は既定の値、ticket と vcs は null、hosts は空を返す。
+// ファイルかキーが無ければ、testsDir と runsDir は既定の値、ticket と vcs は auto、
+// ticketProject は null、hosts は空を返す。
 // JSON として読めない・オブジェクトでない・testsDir か runsDir が文字列でない・空文字列・絶対パス・
-// `..` のセグメントを含む・ticket か vcs が一覧に無い・hosts が不正、のいずれかは例外を投げる。
+// `..` のセグメントを含む・ticket か vcs が一覧に無い・ticketProject か hosts が不正、のいずれかは例外を投げる。
 // パスは `./` と末尾の `/` を落とした repoRoot 相対の形、URL は末尾の `/` を落とした形にして返す。
 // 未知のキー(1.3 までが書いた raguel など)は無視する。
 export function readCodielConfig(codielRoot: string): CodielConfig {
-  const { testsDir, runsDir } = readConfigDirs(codielRoot, false)
+  const dirs = readCodielDirs(codielRoot)
   const obj = readConfigObject(codielRoot)
+  const ticket = configService(obj, "ticket", TICKET_SERVICES)
   return {
-    testsDir,
-    runsDir,
-    ticket: configService(obj, "ticket", TICKET_SERVICES),
+    ...dirs,
+    ticket,
     vcs: configService(obj, "vcs", VCS_SERVICES),
+    ticketProject: configTicketProject(obj, ticket),
     hosts: configHosts(obj)
   }
+}
+
+// testsDir と runsDir だけを読む。サービスの設定の誤りで、テストの保護や .gitignore の確認など、
+// サービスに関わらない処理まで止めないために、ticket・vcs・ticketProject・hosts を検査しない
+export function readCodielDirs(
+  codielRoot: string
+): Pick<CodielConfig, "testsDir" | "runsDir"> {
+  const { testsDir, runsDir } = readConfigDirs(codielRoot, false)
+  return { testsDir, runsDir }
 }
 
 // config.json を JSON のオブジェクトとして読む。ファイルが無ければ空のオブジェクトを返す
@@ -623,23 +647,44 @@ function readConfigObject(codielRoot: string): Record<string, unknown> {
   return cfg as Record<string, unknown>
 }
 
-// config.json の ticket・vcs を、書けるサービスの一覧と照らして返す
+// config.json の ticket・vcs を、書ける値の一覧と照らして返す。
+// 書かれた値は、認証情報の貼り間違いでありうるので文面に出さない
 function configService<T extends string>(
   cfg: Record<string, unknown>,
   key: string,
-  allowed: readonly T[]
-): T | null {
-  if (!(key in cfg)) return null
+  allowed: readonly (T | "auto")[]
+): T | "auto" {
+  if (!(key in cfg)) return "auto"
   const hit = allowed.find((s) => s === cfg[key])
   if (hit === undefined)
     throw new Error(
-      `${key} には ${allowed.join("・")} のどれかを書いてください: ${JSON.stringify(cfg[key])}`
+      `${key} には ${allowed.join("・")} のどれかを書いてください`
     )
   return hit
 }
 
+// config.json の ticketProject を、ticket のサービスの書き方と照らして返す
+function configTicketProject(
+  cfg: Record<string, unknown>,
+  ticket: CodielConfig["ticket"]
+): string | null {
+  const v = cfg.ticketProject ?? null
+  if (v === null) return null
+  if (ticket === "auto" || ticket === "none")
+    throw new Error(
+      "ticketProject は、ticket に github・gitlab・backlog のどれかを書いたときだけ書けます"
+    )
+  const { re, form } = TICKET_PROJECT_FORMS[ticket]
+  if (typeof v !== "string" || !re.test(v))
+    throw new Error(
+      `ticket が ${ticket} のとき、ticketProject には ${form} の形で書いてください`
+    )
+  return v
+}
+
 // config.json の hosts を検査する。URL は http か https のホスト(とポート)だけの形にする。
-// 認証情報を git で共有させないため、ユーザー名とパスワードを含む URL は値を出さずに拒む
+// 認証情報を git で共有させないため、ユーザー名とパスワードを含む URL は拒み、書かれたキーと値を文面に出さない。
+// URL の解析は空白や `..` を黙って直すので、書かれた文字列が解析後の形と一致することまで求める
 function configHosts(cfg: Record<string, unknown>): CodielConfig["hosts"] {
   if (!("hosts" in cfg)) return {}
   const raw = cfg.hosts
@@ -650,20 +695,16 @@ function configHosts(cfg: Record<string, unknown>): CodielConfig["hosts"] {
     const service = HOST_SERVICES.find((s) => s === key)
     if (service === undefined)
       throw new Error(
-        `hosts のキーには ${HOST_SERVICES.join("・")} のどれかを書いてください: ${key}`
+        `hosts のキーには ${HOST_SERVICES.join("・")} のどれかを書いてください`
       )
     const url = typeof v === "string" && URL.canParse(v) ? new URL(v) : null
     if (
       url === null ||
       !["http:", "https:"].includes(url.protocol) ||
-      url.username !== "" ||
-      url.password !== "" ||
-      url.pathname !== "/" ||
-      url.search !== "" ||
-      url.hash !== ""
+      (v as string).toLowerCase().replace(/\/$/, "") !== url.origin
     )
       throw new Error(
-        `hosts.${service} には、https://<ホスト> の形の URL を、パスと認証情報を付けずに書いてください`
+        `hosts.${service} には、https://<ホスト> の形の URL を、パスと認証情報を付けずに書いてください(http も使えます)`
       )
     hosts[service] = url.origin
   }
@@ -1021,7 +1062,7 @@ function workflowStartProblem(
     return `直前のゲートを通した HEAD(${passedHead})が、今の HEAD(${head})の祖先ではありません`
   let runsDir: string
   try {
-    runsDir = readCodielConfig(findMainRoot(root)).runsDir
+    runsDir = readCodielDirs(findMainRoot(root)).runsDir
   } catch (e) {
     return `.codiel/config.json を読めません: ${(e as Error).message}`
   }
@@ -1558,7 +1599,7 @@ function adjustChangedProduct(
   if (!changed) return true
   let dirs: string[] = []
   try {
-    const cfg = readCodielConfig(root)
+    const cfg = readCodielDirs(root)
     dirs = [cfg.runsDir, cfg.testsDir]
   } catch {
     dirs = []
@@ -3114,7 +3155,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok(plan)
   }
 
-  // .codiel/config.json の testsDir・runsDir・ticket・vcs・hosts を返す(設計書 §6.13.4)。run を要しない
+  // .codiel/config.json の testsDir・runsDir・ticket・vcs・ticketProject・hosts を返す(設計書 §6.13.4)。run を要しない
   if (cmd === "config") {
     try {
       return ok(readCodielConfig(root))
@@ -3128,7 +3169,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   if (cmd === "gitignore") {
     let testsDir = ""
     try {
-      testsDir = readCodielConfig(root).testsDir
+      testsDir = readCodielDirs(root).testsDir
     } catch (e) {
       fail((e as Error).message)
     }

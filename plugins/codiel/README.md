@@ -212,16 +212,18 @@ adjust は、triage の後に置いたフェーズです。run の規則に縛�
 repoRoot からの相対パスで書きます。値は、空でない文字列で、絶対パスでなく、`..` を含まないものだけが使えます。
 不正な値のときは、codiel-state が理由を示して失敗します。`.codiel/config.json` の未知のキーは無視されます。
 
-チケットを置くサービスとコードを置くサービスは、`.codiel/config.json` の次のキーで別々に選びます。
-`/codiel:init` が聞き取って書きます。キーが無ければ、run の開始時に remote から自動で判定します。
+チケットを置くサービスとコードを置くサービスは、`.codiel/config.json` の次のキーで別々に選びます。片方だけを書くこともできます。
+`/codiel:init` が聞き取って書きます。`auto` のときとキーが無いときは、run の開始時に remote から自動で判定します。
 
 | キー | 値 |
 |---|---|
-| `ticket` | `github`・`gitlab`・`backlog`・`none`(使わない) |
-| `vcs` | `github`・`gitlab`・`backlog`・`artifacts`(Cloudflare Artifacts)・`none`(使わない) |
-| `hosts` | `gitlab` と `backlog` の URL。`{ "backlog": "https://example.backlog.com" }` の形で、パスと認証情報を付けずに書く |
+| `ticket` | `auto`・`github`・`gitlab`・`backlog`・`none`(使わない) |
+| `vcs` | `auto`・`github`・`gitlab`・`backlog`・`artifacts`(Cloudflare Artifacts)・`none`(使わない) |
+| `ticketProject` | チケットを置くプロジェクト。GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog はプロジェクトキー。書かなければ remote のリポジトリと同じプロジェクトを使うので、チケットとコードを別のサービスに置くときに書く |
+| `hosts` | 自社で運用する GitLab の URL と、Backlog のスペースの URL。`{ "backlog": "https://example.backlog.com" }` の形で、パスと認証情報を付けずに書く(`http` も可) |
 
 一覧に無い値は、codiel-state が理由を示して失敗します。パスの下に置いた GitLab(`https://example.com/gitlab` の形)は指定できません。
+`hosts` に書ける URL は、サービスごとに1つです。チケットを gitlab.com に、コードを自社で運用する GitLab に置く構成は指定できません。
 
 run が active・awaiting_human の間は、hook が `.codiel/config.json` への書き込みを拒みます。
 run の途中で書き換えると、テストの保護と run の文書の確認が外れます。進行中の作業の単位が使う値とも食い違います。

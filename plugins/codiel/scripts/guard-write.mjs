@@ -570,15 +570,6 @@ var PHASES = STAGES.flat();
 var DEFAULT_TESTS_DIR = "docs/codiel/tests";
 var DEFAULT_RUNS_DIR = "docs/codiel/runs";
 var DEFAULT_BASIC_DESIGN_DIR = "docs/design";
-var TICKET_SERVICES = ["github", "gitlab", "backlog", "none"];
-var VCS_SERVICES = [
-  "github",
-  "gitlab",
-  "backlog",
-  "artifacts",
-  "none"
-];
-var HOST_SERVICES = ["gitlab", "backlog"];
 function readState(p) {
   const st = JSON.parse(fs2.readFileSync(p, "utf8"));
   if (st.version === 2 && st.phases && !("workflow" in st.phases))
@@ -666,16 +657,9 @@ function findActiveRun(root) {
   }
   return best;
 }
-function readCodielConfig(codielRoot) {
+function readCodielDirs(codielRoot) {
   const { testsDir, runsDir } = readConfigDirs(codielRoot, false);
-  const obj = readConfigObject(codielRoot);
-  return {
-    testsDir,
-    runsDir,
-    ticket: configService(obj, "ticket", TICKET_SERVICES),
-    vcs: configService(obj, "vcs", VCS_SERVICES),
-    hosts: configHosts(obj)
-  };
+  return { testsDir, runsDir };
 }
 function readConfigObject(codielRoot) {
   const file = path2.join(codielRoot, ".codiel", "config.json");
@@ -689,36 +673,6 @@ function readConfigObject(codielRoot) {
   if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
     throw new Error(`${file} \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
   return cfg;
-}
-function configService(cfg, key, allowed) {
-  if (!(key in cfg)) return null;
-  const hit = allowed.find((s) => s === cfg[key]);
-  if (hit === void 0)
-    throw new Error(
-      `${key} \u306B\u306F ${allowed.join("\u30FB")} \u306E\u3069\u308C\u304B\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044: ${JSON.stringify(cfg[key])}`
-    );
-  return hit;
-}
-function configHosts(cfg) {
-  if (!("hosts" in cfg)) return {};
-  const raw = cfg.hosts;
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
-    throw new Error("hosts \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044");
-  const hosts = {};
-  for (const [key, v] of Object.entries(raw)) {
-    const service = HOST_SERVICES.find((s) => s === key);
-    if (service === void 0)
-      throw new Error(
-        `hosts \u306E\u30AD\u30FC\u306B\u306F ${HOST_SERVICES.join("\u30FB")} \u306E\u3069\u308C\u304B\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044: ${key}`
-      );
-    const url = typeof v === "string" && URL.canParse(v) ? new URL(v) : null;
-    if (url === null || !["http:", "https:"].includes(url.protocol) || url.username !== "" || url.password !== "" || url.pathname !== "/" || url.search !== "" || url.hash !== "")
-      throw new Error(
-        `hosts.${service} \u306B\u306F\u3001https://<\u30DB\u30B9\u30C8> \u306E\u5F62\u306E URL \u3092\u3001\u30D1\u30B9\u3068\u8A8D\u8A3C\u60C5\u5831\u3092\u4ED8\u3051\u305A\u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`
-      );
-    hosts[service] = url.origin;
-  }
-  return hosts;
 }
 function readConfigDirs(codielRoot, withBasic) {
   const obj = readConfigObject(codielRoot);
@@ -1018,7 +972,7 @@ try {
   let config = null;
   let configError = "";
   try {
-    config = readCodielConfig(mainRoot);
+    config = readCodielDirs(mainRoot);
   } catch (e) {
     configError = e.message;
   }

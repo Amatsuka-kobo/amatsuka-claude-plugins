@@ -14,7 +14,7 @@ CLAUDE.md へ常駐させるための雛形です。このセクションは `/c
 ## Codiel
 
 - `docs/intents/`: 変更ごとの intent 文書。`domains/` は持続層
-- `.codiel/config.json`: `testsDir`・`runsDir` と、連携するサービス(`ticket`・`vcs`・`hosts`)の設定。git で共有する
+- `.codiel/config.json`: `testsDir`・`runsDir` と、連携するサービス(`ticket`・`vcs`・`ticketProject`・`hosts`)の設定。git で共有する
 - `<testsDir>`(既定は `docs/codiel/tests`): 仕様のディレクトリごとのテスト仕様書
 - `<runsDir>/<slug>/`(既定は `docs/codiel/runs/<slug>/`): run の文書(`agenda.md`・`design.md` など)。git で共有する
 - `.codiel/runs/`・`.codiel/reports/`: run の状態(codiel-state で管理)とレポート。`.gitignore` で git に載せない
