@@ -2193,13 +2193,14 @@ function scanDocuments(root, boundary, limits, truncation, ignored, warnings) {
   }
   const docsDir = path4.join(root, "docs");
   const docsFiles = [];
-  const docsInside = pathInside(docsDir, boundary);
+  const docsIgnored = isIgnored(ignored, "docs", true);
+  const docsInside = docsIgnored || pathInside(docsDir, boundary);
   if (!docsInside) {
     warnings.push(
       "docs \u306E\u5B9F\u4F53\u304C metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u305F\u3081\u3001\u305D\u306E\u4E2D\u306E\u6587\u66F8\u3092\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002"
     );
   }
-  if (docsInside && !isIgnored(ignored, "docs", true)) {
+  if (docsInside && !docsIgnored) {
     collectMarkdownFiles(
       docsDir,
       "docs",
@@ -3717,6 +3718,21 @@ function runMoveArchitecture(ctx) {
       "not_a_candidate",
       `${fromRelative} \u306F\u79FB\u52D5\u306E\u5019\u88DC\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u5019\u88DC: ${config.migrationCandidates.join("\u30FB") || "\u7121\u3057"}`,
       { written: false, candidates: config.migrationCandidates }
+    );
+    return;
+  }
+  let architectureIsLink = false;
+  try {
+    architectureIsLink = fs9.lstatSync(config.architecturePath).isSymbolicLink();
+  } catch {
+  }
+  if (architectureIsLink && !pathInside(config.architecturePath, config.docRoot)) {
+    noteWarnings(config.warnings);
+    emitWriteFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(config.architecturePath),
+      { written: false }
     );
     return;
   }

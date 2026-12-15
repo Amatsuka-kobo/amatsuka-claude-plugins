@@ -226,7 +226,12 @@ export function expectTwoWayMatch(
   expect(
     script.projectDocs.architecture,
     `${label}: check-intent-env の architecture`
-  ).toBe(metatron.architecturePath)
+  ).toBe(
+    // metatron が外として扱う文書は、check-intent-env も無いものとして返す。
+    readDocument(metatron.architecturePath, metatron.docRoot).outside
+      ? null
+      : metatron.architecturePath
+  )
   // check-intent-env は設定の警告と文書構造の警告を configWarnings の 1 本で返すため、
   // 比較相手も metatron の両方(loadConfig + extractDomains)の合計にする。
   const expectedWarnings =

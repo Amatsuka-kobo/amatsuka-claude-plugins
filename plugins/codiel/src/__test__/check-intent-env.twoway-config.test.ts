@@ -348,6 +348,11 @@ test("ケース 16f: リンクの ARCHITECTURE.md を、2 実装とも同じく�
       true
     ],
     [
+      "フォルダ",
+      (dir) => fs.mkdirSync(path.join(dir, "ARCHITECTURE.md")),
+      true
+    ],
+    [
       "中のまだ無いパス",
       (dir) =>
         fs.symlinkSync("docs/none.md", path.join(dir, "ARCHITECTURE.md")),
@@ -420,4 +425,17 @@ test("ケース 16f: 要素の多い切れたリンクの ARCHITECTURE.md も、
   const started = performance.now()
   expect(expectSameOutside(dir, "要素の多い切れたリンク")).toBe(false)
   expect(performance.now() - started).toBeLessThan(2000)
+})
+
+test("ケース 16f: 切れたリンクとフォルダの metatron.config.json で、2 実装の警告が揃う", () => {
+  const outside = tmpdir()
+  const dangling = gitRepo()
+  fs.symlinkSync(
+    path.join(outside, "none.json"),
+    path.join(dangling, "metatron.config.json")
+  )
+  expectTwoWayMatch(dangling, "切れたリンクの設定ファイル")
+  const folder = gitRepo()
+  fs.mkdirSync(path.join(folder, "metatron.config.json"))
+  expectTwoWayMatch(folder, "フォルダの設定ファイル")
 })

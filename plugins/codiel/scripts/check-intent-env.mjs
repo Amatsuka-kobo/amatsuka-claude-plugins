@@ -570,9 +570,9 @@ if (tplDir) {
 }
 var docPaths = resolveDocPaths(startDir);
 var docRoot = docPaths.docRoot;
-var architecturePath = isFile(docPaths.architecture) ? docPaths.architecture : null;
-var metatronConfig = isFile(path2.join(docRoot, DOC_CONFIG_FILENAME));
 var domains = readDomainsResult(startDir);
+var architecturePath = isFile(docPaths.architecture) && domains.unreadable !== "outside_root" ? docPaths.architecture : null;
+var metatronConfig = isFile(path2.join(docRoot, DOC_CONFIG_FILENAME));
 var configWarnings = [...docPaths.warnings, ...domains.warnings];
 var intentsDirPath = repoRoot ? path2.join(repoRoot, "docs", "intents") : null;
 var intentsDir = intentsDirPath && isDir(intentsDirPath) ? intentsDirPath : null;

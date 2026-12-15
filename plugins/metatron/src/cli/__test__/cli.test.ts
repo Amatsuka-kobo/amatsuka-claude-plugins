@@ -1726,3 +1726,21 @@ test("OR21: stage の後に文書をフォルダへのリンクにしても、co
       .some((n) => n.startsWith(`${path.basename(root)}.tmp-`))
   ).toBe(false)
 })
+
+test("OR22: 正本の場所が外のまだ無いパスを指すリンクなら、move-architecture は outside_root で止める", () => {
+  const outside = mkTmp()
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE)
+  fs.symlinkSync(
+    path.join(outside, "none.md"),
+    path.join(root, "ARCHITECTURE.md")
+  )
+  const run = runCli(
+    ["move-architecture", "--from", "docs/ARCHITECTURE.md"],
+    root
+  )
+  expect(run.json).toMatchObject({ error: "outside_root" })
+  expect(fs.readdirSync(outside)).toEqual([])
+  expect(fs.existsSync(path.join(root, "docs/ARCHITECTURE.md"))).toBe(true)
+})

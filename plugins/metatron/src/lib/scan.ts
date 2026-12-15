@@ -1225,13 +1225,14 @@ function scanDocuments(
   const docsDir = path.join(root, "docs")
   const docsFiles: string[] = []
   // docs 自体が範囲の外を指すリンクなら一覧も取らない。外のファイル名が警告に出る。
-  const docsInside = pathInside(docsDir, boundary)
+  const docsIgnored = isIgnored(ignored, "docs", true)
+  const docsInside = docsIgnored || pathInside(docsDir, boundary)
   if (!docsInside) {
     warnings.push(
       "docs の実体が metatron.config.json のあるフォルダの外にあるため、その中の文書を読みませんでした。"
     )
   }
-  if (docsInside && !isIgnored(ignored, "docs", true)) {
+  if (docsInside && !docsIgnored) {
     collectMarkdownFiles(
       docsDir,
       "docs",

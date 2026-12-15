@@ -6,8 +6,9 @@ import fs from "node:fs"
 import path from "node:path"
 import { writeFileAtomic } from "../lib/atomic-write.js"
 import { loadConfig, readConfigText } from "../lib/config.js"
-import { realFileInside } from "../lib/inside-root.js"
+import { pathInside, realFileInside } from "../lib/inside-root.js"
 import { stringFlag } from "./args.js"
+import { outsideDocumentMessage } from "./input.js"
 import {
   EXIT_USAGE,
   emitResult,
@@ -144,6 +145,26 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
       "not_a_candidate",
       `${fromRelative} は移動の候補ではありません。候補: ${config.migrationCandidates.join("・") || "無し"}`,
       { written: false, candidates: config.migrationCandidates }
+    )
+    return
+  }
+  // 正本の場所が外を指すリンク(切れたものを含む)なら、外へ写さずに理由を返す。
+  let architectureIsLink = false
+  try {
+    architectureIsLink = fs.lstatSync(config.architecturePath).isSymbolicLink()
+  } catch {
+    // 無ければリンクでもない
+  }
+  if (
+    architectureIsLink &&
+    !pathInside(config.architecturePath, config.docRoot)
+  ) {
+    noteWarnings(config.warnings)
+    emitWriteFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(config.architecturePath),
+      { written: false }
     )
     return
   }
