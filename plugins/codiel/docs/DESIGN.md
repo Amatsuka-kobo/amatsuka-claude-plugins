@@ -51,7 +51,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 | レビューの単位 | application / doc / security / generic の観点別に分ける。application は画面・API・スキーマ・インフラの変更をまとめて見る(1.3) |
 | ドメイン縮退 | ドメイン分割が馴染まないプロジェクトは、ドメインマップを `generic` 1 つに縮退させ、実装とレビューの単位も汎用の 1 つで回す |
 | runId / 再開 | runId は intent フェーズで決めた **slug**(英小文字ケバブケース)。1 つの run は `.codiel/runs/<slug>/` に state を 1 つだけ持ち、止まった run も同じ state のまま `reopen` で戻して再開する |
-| 結末の記録 | **マージ検知を自動化**: codiel コマンド起動時に未確定 run の PR 状態を gh で走査し、`codiel-state record-outcome` で自動記録。incident のみ人間の明示申告 |
+| 結末の記録 | **マージ検知を自動化**: codiel コマンド起動時に未確定 run の PR 状態を、コードを置くサービスに応じた手順で走査し、`codiel-state record-outcome` で自動記録。incident のみ人間の明示申告 |
 | 役割別書き込み制御 | 書き込み制御の hooks の判定は deny ではなく **ask**(誤爆に備える。投稿系のフェーズ・マーカー・ラベルの検査と、state.json・`.codiel/config.json` の保護は deny。§8)。hooks が機械的に制御するのはフェーズ単位まで(エージェント個体を識別できないため)。ドメイン単位の規律はエージェント定義とレビューで担保 |
 | 設計ディスカッション | 常に実施・アジェンダ駆動型(論点抽出・進行・記録=オーケストレーター、決定=ユーザー)。discuss は非 GATED、ウォークスルーは design フェーズ内。詳細は `harness-docs/superpowers/specs/2026-07-10-codiel-discuss-phase-design.md` |
 
@@ -141,9 +141,9 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                (`done` を付けるのは finalize だけである)。
                ▶ `pass-gate`
    ▼
-[pr]           github: `codiel` ラベルの有無を確かめ(無ければ作るか、利用者が用意するか、中止するかを聞く)、
-               `git push` して `gh pr create --label codiel` で PR を作成する(本文に intent パスを書く)
-               / local: push せず、run ブランチと base を state に記録するだけで終える
+[pr]           `vcs` が none 以外: `codiel` ラベルの有無を確かめ(無ければ作るか、利用者が用意するか、中止するかを聞く。
+               ラベルの無いサービスでは省く)、`git push` して PR を作成する(本文に intent パスを書く。artifacts は push だけ)
+               / none: push せず、run ブランチと base を state に記録するだけで終える
                ▶ hooks が「pr フェーズであること + test-loop が passed」を state で検証してから許可
    ▼
 [review]       diff(`git diff <base>...<branch>`)の変更パスと内容に当たる観点
@@ -151,7 +151,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                レビューの単位を作る(並列に進めてよい)。application に当たらず、
                doc の担当でもない変更パスがあるときだけ generic を足す。intent の原文(`## ASIS` / `## TOBE`)の要望が未達なら
                severity high、持続層の制約に反していても、この diff が誤動作や既存の振る舞いの回帰を起こしていても high とする。所見を統合し、
-               github では PR コメントに投稿し(local では投稿しない)、
+               PR に投稿し(artifacts は課題にコメントし、none は投稿しない)、
                severity(critical / high / medium / low)を付ける
    ▼
 [fix-loop]     最新の review-<m>.md の全所見(重大度によらず)について、オーケストレーターが
@@ -167,9 +167,9 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
    ▼
 [triage]       fix-loop で不採用にした medium / low の指摘を一覧化してユーザーに提示し、
                所見 1 件を 1 問にして起票するかを聞く(対象が 0 件なら、提示も質問も省く)。
-               github: 起票対象に選ばれた指摘を `gh issue create` で別 Issue として起票する
+               `ticket` が none 以外: 起票対象に選ばれた指摘を別 Issue として起票する
                (起票が 2 件以上のときは、まとめ方も聞く)
-               / local: `status: proposed` の intent 草案として `docs/intents/` に書く
+               / none: `status: proposed` の intent 草案として `docs/intents/` に書く
                ▶ `complete-phase`(ゲートなし。人間が直接指示するフェーズのため)
    ▼
 [adjust]       triage の後、人と AI が run の規則に縛られずに会話し、修正や Issue の起票をする。
@@ -229,13 +229,15 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 - **`/codiel:run` は起動時に `awaiting_outcome` の run を走査**し(`/codiel:test` では `running-regression-tests` が
   同じ同期を行う)、`state.vcs` に応じて次のとおり自動記録する。手順の正本は
   `skills/orchestrating-runs/references/outcome-sync.md` である。
-  - github: `gh pr view --json state,mergedAt` で PR の現況を確認する(`state.pr.url` が null の run は none と同じに扱う)。
+  - github・gitlab・backlog: PR の現況を確認する(`state.pr.url` が null の run は none と同じに扱う)。
     - マージ済み → `codiel-state record-outcome --outcome approved`
     - マージされずクローズ → `record-outcome --outcome rejected`
     - オープンのまま → 何もしない(次回また確認)
+  - artifacts: origin のベースブランチに run のコミットが入っているかで判定し、確かめられなければ none と同じに聞く。
   - none: `git merge-base --is-ancestor <run ブランチ> <ベースブランチ>` が真なら取り込み済み
     として `record-outcome --outcome approved`。偽なら squash merge・未取り込み・却下を履歴だけでは
     区別できないため、`mark-ask` を呼ばずに AskUserQuestion で「取り込み済み」「却下」「未定」を聞く。
+- 取り込み済みの run の課題を、PR のマージで閉じない構成では codiel が閉じる(§18)。
 - **incident(マージした変更で実害が出た場合)だけは自動検知できない**ため、人間が明示的に申告したときに
   `record-outcome --outcome incident` を記録する。記録の直後に、`- 由来: incident` の失敗の記録を手元へ書き、
   次の intent-sync が持続層へ写す(§9)。CLAUDE.md の `## Codiel` に申告の運用ルールを書く(§9)。
@@ -335,6 +337,8 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   "issue": null,                          // 課題の番号。Backlog では課題キーの文字列("PROJ-123")。課題が無い run では null
   "intent": "docs/intents/2026-09-27-add-dark-mode-toggle.md",
   "branch": "codiel/add-dark-mode-toggle",   // ブランチは slug ごとに 1 本。止まった run を戻した後も同じブランチを使う
+  "ticketProject": null,                  // 課題のプロジェクト。null は origin と同じ。init が config.json から写す
+  "ticketHost": null,                     // 課題のサービスの URL(gitlab と backlog だけ)。init が config.json から写す
   "ticket": "github",                     // 課題を置くサービス。"github" | "gitlab" | "backlog" | "none"。§0 で決め run の間固定
   "vcs": "github",                        // コードを置くサービス。"github" | "gitlab" | "backlog" | "artifacts" | "none"。1.3 までの integration は、読むときにこの 2 つへ直す
   "scale": "standard",                    // "standard" | "light"
@@ -738,10 +742,10 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 | `scripting-tests` | (独自) | test-code フェーズで、`cases.md` から実装より先にテストコード(ユニットと E2E)を書いて実行し、失敗すること(Red)を確かめる規約。既存のテストファイルに書くときは、新しいケースの前に準備コードとヘルパーを整理し、別のコミットにする(§4)。置いたパスを `spec.md` の `tests` に記録する。期待結果が変わらず通ってしまったケースは「cases.md の誤り」として報告し、cases.md 自体は書き換えない。本文の規律:「Red を消すための実装の先取り・期待値の緩和の禁止」「`cases.md`・`spec.md` の本文・プロダクトコードを変更しない」 |
 | `running-regression-tests` | verification-before-completion | 記録された全テスト(`<testsDir>/**/spec.md` の `tests`)とプロジェクトの test コマンドの回帰を確認し、判定(green/red/broken)を出す規約(§5)。テストを書く手順は持たない。NG の修正・broken の人への確認はオーケストレーターが担う。`/codiel:test` の単独実行にも使う。本文の規律:「出力を見ずに合格を主張しない」「broken と NG を混同しない」「単独実行では修正の単位を始めない」 |
 | `fixing-failures` | systematic-debugging | test-loop の NG 修正、fix-loop のレビュー所見修正を担う。根本原因特定→最小修正。**テストコード・`spec.md`・`cases.md` を触る修正の禁止**(所見がテストに向くときは `set-test-edit` の間だけ解除される)。「テストの方が間違っている」と思ったら、修正せずに報告する(`implementing` の `references/fix-mode.md`) |
-| `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、github では `gh pr review` / `gh pr comment` での投稿(local では投稿しない)。観点ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
+| `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、PR か課題への投稿(`vcs` が none なら投稿しない)。観点ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
 | `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。対象は全所見(重大度によらず)で、所見ごとに採否を決め、採用した所見を直し、不採用にした critical / high は反論を記録する。不採用にした medium / low は triage へ持ち越す |
 | `syncing-intents` | (独自) | intent-sync フェーズの運転規約。承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、人の確認つきで派生文のセクションへ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「原文のセクションは書き換えない」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
-| `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の一覧提示の形式、所見 1 件を 1 問にした起票の確認(「起票する」「見送る」)と、まとめ方の確認。github: Issue 本文の書式(指摘内容・severity・関連ファイル・元 PR へのリンク・ラベル付け)、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`.github/ISSUE_TEMPLATE/` の form 形式 .yml / markdown 形式 .md や `.github/ISSUE_TEMPLATE.md` を探索し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。local: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「ユーザーの指示なしに起票しない」 |
+| `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の一覧提示の形式、所見 1 件を 1 問にした起票の確認(「起票する」「見送る」)と、まとめ方の確認。`ticket` が none 以外: Issue 本文の書式(指摘内容・severity・関連ファイル・元 PR へのリンク・ラベル付け)、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`.github/ISSUE_TEMPLATE/` の form 形式 .yml / markdown 形式 .md や `.github/ISSUE_TEMPLATE.md` を探索し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「ユーザーの指示なしに起票しない」 |
 
 ### スキル本文に置かない根拠(退避)
 
@@ -812,7 +816,7 @@ test-designer の「Bash を持たず、テスト仕様のディレクトリの 
 ### MCP ツールの付与方針
 
 codiel の指示層は特定の MCP サーバーやツールを名指しせず、「ドキュメントを調べるツール」「ブラウザを操作できるツール」のように働きで書く(#222)。
-GitHub の操作は gh で行い、GitHub MCP を前提にしない(1.3.2。§16)。ブラウザを操作できるツールは、テスト・実装・レビューの作業を受ける委譲先に必要に応じて付与する。
+サービスの操作は CLI(gh・glab・bee・git)で行い、GitHub MCP を前提にしない(1.3.2。§16)。ブラウザを操作できるツールは、テスト・実装・レビューの作業を受ける委譲先に必要に応じて付与する。
 どの委譲先に MCP を付与するかは、委譲先の定義側で判断する。未接続の MCP エントリは他に解決する
 ツールがあるため無視されるだけで、未接続環境でも動作に支障はない。
 
@@ -1044,6 +1048,7 @@ plugins/codiel/
     handoff-contract.md       # gh-utility issue-craft への持ち込みモードの契約
     intent-common.md          # 経路選択・畳む経路の共通規律
     e2e-report-format.md      # E2E のレポート(summary.md・failure.md)の書式と、作業者が返す項目(§3)
+    services/                 # サービスごとの操作。課題は ticket-<サービス>.md、コードと PR は vcs-<サービス>.md(§18)
   hooks/
     hooks.json                # イベントとフックスクリプトの対応(スクリプトは scripts/ にある)
   scripts/
@@ -1397,6 +1402,16 @@ run の外のファイルの扱い(pr フェーズの開始時)・持続層の�
 1.3 までの `integration`(`github` か `local`)を、課題を置くサービス `ticket` と、コードを置くサービス `vcs` に分けた(§2・§4)。1.3 の state は `readState` が読むときに直す(`github` は両方を `github`、`local` は両方を `none`)。書き込むと新しい形だけが残る。
 
 サービスの操作は、`references/services/ticket-<ticket>.md` と `vcs-<vcs>.md` に置く。どのファイルも同じ見出しを持ち、スキルと手順ファイルの本文は見出しの名前で操作を呼ぶ。操作が無いサービスのファイルには「行わない」か代わりの手段を書き、本文ではサービスごとに分岐しない。新しいサービスは、ファイルを加えて `orchestrating-runs` の §0 の使える条件に足すと使える。
+
+サービスに関わる決定は次のとおりである。
+
+- 設定に書いたサービスに接続できないときは、run を始めずに止める。`none` に替えて進めると、PR も課題も無いまま run が終わり、利用者が後で気づくためである。
+- `glab`・`bee` での投稿を検査する hook は加えない。run 中のゲートを廃止したのと同じく、書き方の照合は誤検知が多い。`git push` の検査は、どのサービスにも当たる。
+- `git` の操作と認証は共通にし、codiel はサービスのトークンを読まない。Artifacts の `origin` の URL に認証情報が埋めてあると、git の出力から会話と記録に出るので、run の開始時に止める。
+- Backlog の PR をマージする API は無いので、手元でマージして push する。Backlog は、push されたコミットから PR をマージ済みにする。
+- 課題は finalize で閉じず、結末の同期で取り込みを確かめた後に閉じる。finalize の時点では PR がマージされておらず、却下されることもある。
+- state は課題の置き場(`ticketProject`・`ticketHost`)を run の作成時に記録する。途中で設定が変わったときに、別のプロジェクトの同じ番号の課題を閉じないためである。
+- 課題とコードが別のサービスか別のプロジェクトにあるときは、PR の本文に課題の URL だけを書く。
 
 ### /codiel:init の移行
 

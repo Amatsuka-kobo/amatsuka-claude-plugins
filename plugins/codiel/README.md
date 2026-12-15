@@ -9,6 +9,25 @@
 
 Claude Code 本体はネイティブバイナリで配布され Node.js を同梱しないため、未導入の場合は別途インストールしてください。
 
+### 連携するサービス
+
+課題(Issue)を置くサービスと、コードを置くサービスを別々に選べます。GitHub だけを使うときは設定が要りません。ほかのサービスを使うときは、`/codiel:init` で選びます。どのサービスとも連携せずに使うこともできます。
+
+| サービス | 置けるもの | 必要なもの |
+| --- | --- | --- |
+| GitHub | 課題・コード | [`gh`](https://cli.github.com/) と `gh auth login` |
+| GitLab | 課題・コード | [`glab`](https://gitlab.com/gitlab-org/cli) と `glab auth login`。`gitlab.com` では環境変数 `GITLAB_TOKEN` でもよい |
+| Backlog | 課題・コード | `bee`(`@nulab/bee`)と、環境変数 `BACKLOG_SPACE`・`BACKLOG_API_KEY` |
+| Cloudflare Artifacts | コード | `git` の認証 |
+
+環境変数は、Claude Code を起動する前に設定してください。`glab` と `bee` の認証は、`git push` に使われません。`git push` の認証は、`git` の設定で別に用意してください。
+
+サービスに無い機能は、次のとおり代わりの手段で補います。
+
+- Backlog には PR をマージする API も閉じる API もありません。codiel は手元でマージして push します。マージされずに残った PR は、Backlog の画面で閉じてください
+- Backlog の課題では、ラベルの代わりにカテゴリーを使います。PR にはラベルを付けません
+- Cloudflare Artifacts には PR とコメントがありません。レビューの所見と対応は、課題へのコメントに残します。課題を置くサービスが無ければ、手元の記録だけに残します
+
 ## コマンド
 
 ### `/codiel:init`
@@ -48,7 +67,7 @@ Codiel は `docs/intents/design/` にも持続層を持ちます。run で決ま
 
 `basicDesignDir` の下に成果物が既にあるプロジェクトでは、置き場がその側に切り替わります。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルが 1 つでもあれば、intent-sync は種別ごとの成果物を編集して更新し、成果物が無い種別は `basicDesignDir` の側に、同じ種別の形式で新しく作ります。その場合、`docs/intents/design/` には書きません。基本設計の成果物を別の場所に置いているときは、`basicDesignDir` に repoRoot からの相対パスを書いてください。
 
-GitHub と連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます。ラベルは `/codiel:init`、intent の確定時、pr フェーズの push の前のどこかで、承認を得て作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成は hooks が拒否します。pr フェーズでラベルが無ければ、作るか、自分で用意してから続けるか、run を中止するかを聞き、Codiel の手順にラベルの無いまま PR を作る道はありません。`gh api`・`curl`・hub などで PR を作る操作は、ラベルを付けられないので run の中では拒否します。後続の作業として triage で起票する Issue には付けません。
+サービスと連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます(Backlog は課題のカテゴリーだけ)。ラベルは `/codiel:init`、intent の確定時、pr フェーズの push の前のどこかで、承認を得て作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。GitHub の run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成は hooks が拒否します。pr フェーズでラベルが無ければ、作るか、自分で用意してから続けるか、run を中止するかを聞き、Codiel の手順にラベルの無いまま PR を作る道はありません。`gh api`・`curl`・hub などで PR を作る操作は、ラベルを付けられないので run の中では拒否します。後続の作業として triage で起票する Issue には付けません。
 
 run で起きた失敗は、領域ファイルの `## 失敗の記録` に残します。記録するのは、
 完了後に不具合を incident として申告したときと、review で設計時に想定していなかった漏れが見つかったときです。
@@ -70,7 +89,7 @@ fix-loop で採った修正判断は、intent 文書の `## 合意済み事項` 
 
 ### `/codiel:run [--workflow] [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]`
 
-引数を省略するとユーザーへの聞き取りから、Issue 番号または Issue の URL(github モードと、local モードの同じリポジトリの URL だけ)を渡すと Issue の内容を intent の原文の
+引数を省略するとユーザーへの聞き取りから、Issue 番号(Backlog では課題キー)または Issue の URL を渡すと Issue の内容を intent の原文の
 入力として、intent 文書のパスを渡すとその内容から、やりたいことを文で渡すとその文を原文として聞き取りから、それぞれ run を開始・再開します。未完了の
 run があれば自動的に再開します。人の確認を待って `awaiting_human` になっている run も未完了に含みます。内部では `orchestrating-runs` スキルの手順に従い、
 以下のフェーズを順に進めます(各フェーズは、成果物を確かめて `codiel-state` で通してから次に進みます)。
@@ -97,15 +116,16 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 [test-loop]      記録された全テストと test コマンドの回帰を確認し、NG を修正、全件 green まで反復
                  (broken の疑いがあるテストは人の確認後に直す)
 [intent-sync]    承認済みの受け入れ基準の変更と、途中で追記された原文を派生文へ反映。持続層と設計資料を更新
-[pr]             github: `codiel` ラベル付きで PR 作成(pr フェーズで test-loop が passed であることを hooks が検証) / local: 記録だけで終える
+[pr]             コードを置くサービスへ push し、PR(GitLab では Merge Request)を作成
+                 (PR の無いサービスでは push だけ、連携しない run では記録だけ)
 [review]         application(画面・API・スキーマ・インフラの変更があるとき)+ 毎回選ぶ doc/security を並列
                  にレビュー(どれにも当たらない変更パスがあるときだけ generic を足す)、所見を統合
-                 (github は PR にも投稿、local は投稿しない)
+                 (PR か課題にも投稿。連携しない run は投稿しない)
 [fix-loop]       全所見の採否を決め、採用した所見を重大度によらず直す → 回帰テスト → 再レビュー。
                  採用した所見がすべて直り、採否が未決の critical・high が無くなるまで反復
                  (所見が 0 件なら skip)
 [triage]         fix-loop で不採用にした medium/low の指摘をユーザーに提示し、指示のもと
-                 github はフォローアップ Issue を起票、local は intent 草案を書く
+                 フォローアップの Issue を起票(課題を置くサービスが無ければ intent 草案を書く)
 [adjust]         人と AI が run の規則に縛られずに会話し、修正や Issue の起票をする。終えるときは
                  AI がやり直すフェーズを提案し、人が決める。必ず人を待つ
 [finalize]       intent の原文(`## ASIS`/`## TOBE`)の要望ごとに達成/未達/要確認/持ち越しを報告し、
@@ -139,7 +159,11 @@ discuss では、論点ごとに背景・選択肢の比較表・推奨案と理
 
 #### run の結末の記録
 
-finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` と `/codiel:test` の起動時に、結末を1回ずつ同期します。github モードでは PR のマージか却下を、local モードでは run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。local モードと、PR の URL を記録していない github モードの run では、run ブランチがベースブランチの祖先でないとき(まだ取り込んでいないときを含む)に、人に「取り込み済み」「却下」「未定」を聞きます。「未定」を選ぶと何も記録せず、次の起動時にもう一度聞きます。マージした変更で実害が出たときは、人が incident として申告します。incident は自動で検知せず、`record-outcome --outcome incident` で記録し、失敗の記録に残します。
+finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` と `/codiel:test` の起動時に、結末を1回ずつ同期します。PR があれば PR のマージか却下を、無ければ run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。PR の無い run では、取り込みを履歴から確かめられないとき(まだ取り込んでいないときを含む)に、人に「取り込み済み」「却下」「未定」を聞きます。「未定」を選ぶと何も記録せず、次の起動時にもう一度聞きます。
+
+取り込まれた run の課題は、PR のマージで閉じます。PR のマージで閉じない構成(課題とコードが別のサービスかプロジェクトにあるとき、Backlog の課題、既定のブランチ以外へのマージなど)では、この同期のときに codiel が課題を閉じます。
+
+マージした変更で実害が出たときは、人が incident として申告します。incident は自動で検知せず、`record-outcome --outcome incident` で記録し、失敗の記録に残します。
 
 #### 人に確認する場面
 
@@ -162,7 +186,7 @@ run の途中でフェーズを止めて聞く場面では、オーケストレ�
 
 #### 止まった run の再開(`reopen`)
 
-1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(local モードでは run ブランチが取り込まれていない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。
+1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(PR の無い run では、run ブランチが取り込まれていない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。
 
 - フェーズを戻すと、戻す前の state と戻したフェーズの記録は `rewinds/<m>/` へ移り、`reports/` のファイルの番号は続きから数えます。
 - 戻した後は、戻した時点の HEAD を、連続性の検査の起点にします。ブランチに残ったコードのコミットは、検査の対象にしません。残ったコードには、adjust で直したコードも含みます。
@@ -223,7 +247,16 @@ repoRoot からの相対パスで書きます。値は、空でない文字列�
 | `ticketProject` | チケットを置くプロジェクト。GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog はプロジェクトキー。`ticket` に `github`・`gitlab`・`backlog` を書いたときだけ使える。書かなければ remote のリポジトリと同じプロジェクトを使うので、チケットとコードを別のサービスに置くときに書く |
 | `hosts` | `gitlab` と `backlog` の URL。GitLab は、remote が `gitlab.com` でないときに書く。使う GitLab が `gitlab.com` でも書く。Backlog は、スペースの URL を必ず書く。`{ "backlog": "https://example.backlog.com" }` の形で、パスと認証情報を付けずに書く(`http` も可)。既定のポートは付けず、日本語のドメインは `xn--` の形で書く |
 
-この README の「github モード」「local モード」は、Issue については `ticket`、push と PR については `vcs` が、`github` か `none` かを指します。
+たとえば、課題を Backlog に、コードを GitHub に置くときは、次のように書きます。PR の本文には課題の URL が入ります。
+
+```json
+{
+  "ticket": "backlog",
+  "vcs": "github",
+  "ticketProject": "PROJ",
+  "hosts": { "backlog": "https://example.backlog.com" }
+}
+```
 
 一覧に無い値は、codiel-state が理由を示して失敗します。パスの下に置いた GitLab(`https://example.com/gitlab` の形)は指定できません。
 `hosts` に書ける URL は、サービスごとに1つです。チケットを gitlab.com に、コードを自社で運用する GitLab に置く構成は指定できません。
@@ -247,20 +280,20 @@ E2E のテストは実行のたびに、仕様のディレクトリの `reports/
 | --- | --- |
 | `/codiel:run --workflow` | 親 intent を聞き取り、サブ intent への分解の案を示します。親とサブのドラフトをファイルに書いて要点とパスを示し、まとめて承認すると run を始めます |
 | `/codiel:run --workflow <親 intent のパス>` | 既にある親 intent と、それを `parent` に指定したサブ intent から始めます。サブ intent が無ければ、分解の案から進めます |
-| `/codiel:run --workflow <親 Issue の番号>` | 親 Issue と、その Sub-issues を取り込んで、親 intent とサブ intent を作ります。github モードだけで使えます。Sub-issues が無いときは、標準の run を案内して終えます |
+| `/codiel:run --workflow <親 Issue の番号>` | 親 Issue と、その子の Issue を取り込んで、親 intent とサブ intent を作ります。課題を置くサービスがあるときに使えます。閉じた子と、別のリポジトリかプロジェクトの子は取り込みません。子どうしの依存は、子の本文の `依存: #12, #13` の形の行から読みます。GitHub では、Issue の依存の登録からも読みます。子の Issue が無いときは、標準の run を案内して終えます |
 
 run は親 intent に1つだけ作られ、親ブランチ `codiel/<親の slug>` で進みます。サブ intent は、サブごとのブランチと worktree で次のように進みます。
 
-1. 依存先がすべて親ブランチに入ったサブを、1体のエージェントが design から pr フェーズまで進めます。github モードではサブ PR を作り、local モードでは作りません。依存の無いサブは、同時に進みます。
+1. 依存先がすべて親ブランチに入ったサブを、1体のエージェントが design から pr フェーズまで進めます。PR のあるサービスではサブ PR を作ります。依存の無いサブは、同時に進みます。
 2. サブごとに、観点のレビューと修正を繰り返します。全所見の採否を決め、採用した所見がすべて直り、採否が未決の critical・high が無くなったら終わります。
-3. レビューを終えたサブを、1件ずつ親ブランチへ入れます。github モードではサブ PR をマージします。
-4. すべてのサブが入ったら、親ブランチで test-loop から finalize までを進めます。github モードでは、親 PR を1つ作ります。
+3. レビューを終えたサブを、1件ずつ親ブランチへ入れます。サブ PR があれば、それをマージします。
+4. すべてのサブが入ったら、親ブランチで test-loop から finalize までを進めます。PR のあるサービスでは、親 PR を1つ作ります。
 
 Workflow の中のエージェントは、利用者と対話できません。確認が要るサブは止まり、ほかのサブが進んだ後にまとめて聞かれます。
 
-github モードでは、承認の後に親 Issue とサブ Issue を起票し、Sub-issues としてつなぎます。親 Issue には `codiel` と `story`、サブ Issue には `codiel` と `subtask` のラベルを付けます。ラベルが無ければ、作るかを聞きます。
+課題を置くサービスがある run では、承認の後に親 Issue とサブ Issue を起票し、親子としてつなぎます。GitLab の子は task として作ります。親 Issue には `codiel` と `story`、サブ Issue には `codiel` と `subtask` のラベルを付けます。ラベルが無ければ、作るかを聞きます。
 
-承認のときに「終える」を選ぶと、run を進めずに、親とサブの intent 文書を残して終えます。github モードでは、親 Issue とサブ Issue の起票とつなぎも行います。後から `--workflow <親 intent のパス>` で始めると Workflow モードで、`--workflow` を付けずに始めると親 intent だけの標準の run で進みます。
+承認のときに「終える」を選ぶと、run を進めずに、親とサブの intent 文書を残して終えます。課題を置くサービスがあれば、親 Issue とサブ Issue の起票とつなぎも行います。後から `--workflow <親 intent のパス>` で始めると Workflow モードで、`--workflow` を付けずに始めると親 intent だけの標準の run で進みます。
 
 #### 使う前に確かめること
 
@@ -324,6 +357,7 @@ github モードでは、承認の後に親 Issue とサブ Issue を起票し�
 - `/codiel:init` を実行すると、`.codiel/config.json` の `raguel` キーと `raguel.config.yaml` を消すかを聞かれます。断ると残りますが、codiel は読みません。run が active・awaiting_human の間は `raguel` キーを残すので、消すときは run を終えてからやり直してください。
 - `CLAUDE.md` の `## Codiel` の文面が変わりました。同じ `/codiel:init` で差分を取り込んでください。取り込まなくても run は止まらず、`/codiel:run` が違いがあることを1回知らせます。
 - `TYPESAFE_API_KEY` は、codiel では使いません。
+- GitHub のほかに GitLab・Backlog・Cloudflare Artifacts と連携できるようになりました。設定を書かないプロジェクトは、1.3 までと同じに GitHub を自動で見分けます。
 - Raguel MCP の登録は無くなりました(`raguel-mcp/` と `.mcp.json` を削除しました)。サブの担当に当てる Agent 定義の `tools` に `mcp__plugin_codiel_raguel` で始まるツールを入れていたときは、外してください。
 - `~/.raguel`(`raguel.storage.casesDir` で変えていたときは、その置き場)に残る記録は codiel が読まないので、消してかまいません。`.gitignore` に自分で書いた Raguel の記録の置き場の行は、`/codiel:init` が消しません。
 - codiel-state は、評価 ID と承認のフラグを受けません。`--evaluation-id`・`--verdict`・`--human-approved`・`--jev-approved` は、どのコマンドに渡しても、1.4 で無くなった旨のエラーで失敗します。`mark-ask` の `--kind` は、エラーにならず、値ごと読み飛ばされます。
@@ -372,6 +406,7 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 #### hook のガードが止めるもの・止めないもの
 
 codiel の hook(guard-bash・guard-write)は、AI の誤操作を止める安全網です。意図的な回避は防ぎません。
+PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の API だけです。`glab` と `bee` での投稿は検査しません。`git push` は、どのサービスでも検査します。
 
 - 止めるもの: AI が Write・Edit・Bash を通常の書き方で使ったときの、保護対象(`state.json`・run 中の `.codiel/config.json`・ドメインの外のパスなど)への変更と、フェーズに合わない GitHub への投稿や push です。`state.json` と `.codiel/config.json` への書き込みは拒否し、ドメインの外のパスへの書き込みは人に確認します。`rm`、`cd` の後の相対パス、引用符で囲んだ引数も対象です。symlink を通したパスは、`state.json` と、Edit・Write による `.codiel/config.json` の書き換えだけが対象です。
 - `.codiel/config.json` は `testsDir` と `runsDir` を持ちます。書き換えるとテストの保護と run の文書の確認が外れるので、run が active・awaiting_human の間は、Edit・Write と、Bash のリダイレクト・`tee`・`sed -i`・`cp`・`mv`・`rm`・`dd`・`install` による書き込みを拒みます。run を止めた後と終えた後は通します。
