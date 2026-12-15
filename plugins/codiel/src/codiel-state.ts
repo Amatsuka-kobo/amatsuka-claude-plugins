@@ -68,6 +68,10 @@ export interface RunState {
   // 1.3 までの state は integration("github" | "local")を持ち、readState がこの2つに直す
   ticket: Exclude<CodielConfig["ticket"], "auto">
   vcs: Exclude<CodielConfig["vcs"], "auto">
+  // issue がどこの課題かを表す、課題のプロジェクト(null は origin と同じ)とサービスの URL。init が
+  // config.json から写し、以降は config.json が変わっても変えない。1.3 までの state は持たない
+  ticketProject?: string | null
+  ticketHost?: string | null
   scale: "standard" | "light"
   // run の進め方。workflow は、親 intent をサブ intent に分けて Workflow で進める run。
   // 持たない state(1.1.x までの run)は standard として扱う
@@ -990,6 +994,28 @@ function issueOf(
   return Number(v)
 }
 
+// 課題の置き場を config.json から読む。init と set-integration が state に写す
+function ticketTarget(
+  root: string,
+  ticket: RunState["ticket"]
+): Pick<RunState, "ticketProject" | "ticketHost"> {
+  let cfg: CodielConfig
+  try {
+    cfg = readCodielConfig(findMainRoot(root))
+  } catch (e) {
+    return fail((e as Error).message)
+  }
+  // auto から決まったサービスは、origin のリポジトリを使う
+  const own = cfg.ticket === ticket
+  return {
+    ticketProject: own ? cfg.ticketProject : null,
+    ticketHost:
+      own && (ticket === "gitlab" || ticket === "backlog")
+        ? (cfg.hosts[ticket] ?? null)
+        : null
+  }
+}
+
 // 記録済みの課題を、ticket を変えた後もそのまま使えるか。別のサービスの課題を指すことになるときと、
 // 番号と課題キーの形が合わないときは使えない。none との行き来では、同じ課題を指し続ける
 function issueFits(
@@ -1298,6 +1324,8 @@ export function readSubState(parent: LoadedRun, sub: string): RunState {
   const st = readState(path.join(subDir(parent, sub), "state.json"))
   st.ticket = parent.state.ticket
   st.vcs = parent.state.vcs
+  st.ticketProject = parent.state.ticketProject
+  st.ticketHost = parent.state.ticketHost
   st.imageUpload = parent.state.imageUpload
   st.knowledgeTarget = parent.state.knowledgeTarget
   if (parent.state.domainMode) st.domainMode = parent.state.domainMode
@@ -1931,6 +1959,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       mode
     )
     if (flags["base-branch"]) state.baseBranch = flags["base-branch"]
+    Object.assign(state, ticketTarget(root, services.ticket))
     if (domainMode) state.domainMode = domainMode
     const p = runStatePath(root, slug)
     writeState(p, state)
@@ -2948,6 +2977,9 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `ticket を ${st.ticket} から ${services.ticket} に変えられません。記録済みの課題が、変えた後のサービスの課題を指さないためです。ticket を戻して続けるか、run を止めて新しい slug の intent で始めてください`
       )
+    // 課題を記録した run では、同じサービスの中で置き場を変えない。番号が別の課題を指すためである
+    if (services.ticket !== st.ticket || issues.every((i) => i === null))
+      Object.assign(st, ticketTarget(root, services.ticket))
     Object.assign(st, services)
     latest.state.imageUpload = upload
     writeState(latest.statePath, latest.state)

@@ -2,6 +2,7 @@
 
 `ticket` が `gitlab` のときの、課題(Issue)の操作である。本文は、見出しの名前でこのファイルを呼ぶ。コマンドは対象プロジェクトのルートで実行する。
 
+- `ticketProject` は、state があれば `state.ticketProject`、まだ無ければ `config.json` の値を使う。`hosts.gitlab` も同じに、state があれば `state.ticketHost` を使う。
 - 対象のホストは `hosts.gitlab` のホストで、`hosts.gitlab` が無いときは `gitlab.com` である。対象のプロジェクトは `ticketProject` で、無いときは環境判定の `remotePath` である。
 - `glab` は、`upstream` か `gitlab` という名前の remote があると、`origin` でなくそのプロジェクトを操作する。そのため、`glab api` 以外のどのコマンドにも `-R <ホストの URL>/<対象のプロジェクト>` を付ける。`<ホストの URL>` は `hosts.gitlab` で、無ければ `https://gitlab.com` である。以下のコマンドは `-R` を省いて書く。
 - `glab api` は `-R` を持たず、`--hostname` はポート付きのホストを受けないので、`GITLAB_HOST=<ホストの URL> glab api …` の形で書く。プロジェクトのパスは `/` を `%2F` に替え、`projects/<パス>` の形で書く。

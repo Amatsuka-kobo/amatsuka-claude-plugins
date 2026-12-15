@@ -2,7 +2,7 @@
 
 `ticket` が `github` のときの、課題(Issue)の操作である。本文は、見出しの名前でこのファイルを呼ぶ。コマンドは対象プロジェクトのルートで実行する。
 
-対象のリポジトリは `config.json` の `ticketProject` で、無いときは `origin` のリポジトリである。`ticketProject` があるときは、次のとおり書く。以下のコマンドは、これを省いて書く。
+対象のリポジトリは `ticketProject` で、無いときは `origin` のリポジトリである。`ticketProject` があるときは、次のとおり書く。以下のコマンドは、これを省いて書く。`ticketProject` は、state があれば `state.ticketProject`、まだ無ければ `config.json` の値を使う。
 
 - `gh issue` と `gh label` のコマンドには、`-R <ticketProject>` を付ける。
 - `<owner/repo>` は、`ticketProject` の末尾の2つの部分である(`ticketProject` が無いときは、環境判定の `repoSlug`)。`ticketProject` が `<ホスト>/owner/repo` の形なら、`gh api` と `link-sub-issue.mjs` のコマンドの前に `GH_HOST=<ホスト> ` を付ける。
@@ -19,7 +19,7 @@
 
 ## 課題の番号の書き方
 
-本文・記録・つなぎのコマンドでは、番号を `#<番号>` と書く(つなぎのコマンドの引数だけは数字)。サブ Issue の本文の末尾の依存の行は、`依存: #<番号>, #<番号>` と書く。
+本文・記録・つなぎのコマンドでは、番号を `#<番号>` と書く(つなぎのコマンドの引数だけは数字)。課題のリポジトリの外(`ticketProject` があるときの PR の本文とコメント)では、課題の URL で書く。サブ Issue の本文の末尾の依存の行は、`依存: #<番号>, #<番号>` と書く。
 
 引数の番号の形は、`#` を除いた正の整数である(`0`・`007` は当たらない)。
 
