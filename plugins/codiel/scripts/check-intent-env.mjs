@@ -50,40 +50,47 @@ function readTextInside(configPath, docRoot2) {
 }
 var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 function targetInsideDocRoot(target, docRoot2) {
-  const followed = { links: 0 };
-  const isDir2 = (p) => {
-    try {
-      return fs.statSync(p).isDirectory();
-    } catch {
-      return false;
-    }
-  };
   const resolve = (p) => {
-    try {
-      return fs.realpathSync(p);
-    } catch {
-    }
-    const parent = path.dirname(p);
-    if (parent === p) return p;
-    let link = null;
-    try {
-      if (fs.lstatSync(p).isSymbolicLink()) link = fs.readlinkSync(p);
-    } catch {
-    }
-    if (link === null) return path.join(resolve(parent), path.basename(p));
-    followed.links++;
-    if (followed.links > 40) throw new Error("ELOOP");
-    let current = path.isAbsolute(link) ? path.parse(path.resolve(link)).root : resolve(parent);
-    for (const segment of link.split(LINK_SEPARATOR)) {
+    const absolute = path.resolve(p);
+    let resolved = path.parse(absolute).root;
+    const pending = absolute.slice(resolved.length).split(LINK_SEPARATOR).reverse();
+    let missing = false;
+    let links = 0;
+    while (pending.length > 0) {
+      const segment = pending.pop();
       if (segment === "" || segment === ".") continue;
       if (segment === "..") {
-        if (!isDir2(current)) throw new Error("ENOENT");
-        current = path.dirname(current);
-      } else {
-        current = resolve(path.join(current, segment));
+        if (missing) throw new Error("ENOENT");
+        resolved = path.dirname(resolved);
+        continue;
       }
+      const next = path.join(resolved, segment);
+      if (missing) {
+        resolved = next;
+        continue;
+      }
+      let stat;
+      try {
+        stat = fs.lstatSync(next);
+      } catch {
+        missing = true;
+        resolved = next;
+        continue;
+      }
+      if (!stat.isSymbolicLink()) {
+        resolved = next;
+        continue;
+      }
+      links++;
+      if (links > 40) throw new Error("ELOOP");
+      const link = fs.readlinkSync(next);
+      const linkRoot = path.parse(link).root;
+      if (linkRoot !== "") resolved = path.resolve(linkRoot);
+      const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR);
+      for (let k = parts.length - 1; k >= 0; k--)
+        pending.push(parts[k]);
     }
-    return current;
+    return resolved;
   };
   try {
     const relative = path.relative(fs.realpathSync(docRoot2), resolve(target));

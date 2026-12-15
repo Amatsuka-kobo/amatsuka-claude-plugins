@@ -251,44 +251,51 @@ const LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/
  * 実在しない要素の後に `..` があるとき、判定できないときは false(外として扱う)。
  */
 function targetInsideDocRoot(target: string, docRoot: string): boolean {
-  const followed = { links: 0 }
-  const isDir = (p: string): boolean => {
-    try {
-      return fs.statSync(p).isDirectory()
-    } catch {
-      return false
-    }
-  }
+  // realpath と同じく、要素を前から 1 つずつ処理する。まだ無い要素からは、残りを名前のまま付ける。
   const resolve = (p: string): string => {
-    try {
-      return fs.realpathSync(p)
-    } catch {
-      // 続けて下で解決する
-    }
-    const parent = path.dirname(p)
-    if (parent === p) return p
-    let link: string | null = null
-    try {
-      if (fs.lstatSync(p).isSymbolicLink()) link = fs.readlinkSync(p)
-    } catch {
-      // 無い要素は名前のまま親の下に付ける
-    }
-    if (link === null) return path.join(resolve(parent), path.basename(p))
-    followed.links++
-    if (followed.links > 40) throw new Error("ELOOP")
-    let current = path.isAbsolute(link)
-      ? path.parse(path.resolve(link)).root
-      : resolve(parent)
-    for (const segment of link.split(LINK_SEPARATOR)) {
+    const absolute = path.resolve(p)
+    let resolved = path.parse(absolute).root
+    const pending = absolute
+      .slice(resolved.length)
+      .split(LINK_SEPARATOR)
+      .reverse()
+    let missing = false
+    let links = 0
+    while (pending.length > 0) {
+      const segment = pending.pop() as string
       if (segment === "" || segment === ".") continue
       if (segment === "..") {
-        if (!isDir(current)) throw new Error("ENOENT")
-        current = path.dirname(current)
-      } else {
-        current = resolve(path.join(current, segment))
+        if (missing) throw new Error("ENOENT")
+        resolved = path.dirname(resolved)
+        continue
       }
+      const next = path.join(resolved, segment)
+      if (missing) {
+        resolved = next
+        continue
+      }
+      let stat: fs.Stats
+      try {
+        stat = fs.lstatSync(next)
+      } catch {
+        missing = true
+        resolved = next
+        continue
+      }
+      if (!stat.isSymbolicLink()) {
+        resolved = next
+        continue
+      }
+      links++
+      if (links > 40) throw new Error("ELOOP")
+      const link = fs.readlinkSync(next)
+      const linkRoot = path.parse(link).root
+      if (linkRoot !== "") resolved = path.resolve(linkRoot)
+      const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR)
+      for (let k = parts.length - 1; k >= 0; k--)
+        pending.push(parts[k] as string)
     }
-    return current
+    return resolved
   }
   try {
     const relative = path.relative(fs.realpathSync(docRoot), resolve(target))

@@ -57,14 +57,18 @@ export function runGetConfig(ctx: GetContext): void {
   const command = "get config"
   const config = configOf(ctx.cwd)
   const architecture = readDocument(config.architecturePath, config.docRoot)
-  // exists は存在だけを見る(読めるかは問わない)。outside は実体が docRoot の中の通常のファイルでないこと。
+  // outside は実体が docRoot の中の通常のファイルでないこと。exists は中の文書が存在するか
+  // (読めるかは問わない)。外を指すときは常に false にし、外のファイルの有無を出さない。
+  const presence = (p: string): { exists: boolean; outside: boolean } => {
+    const outside =
+      !pathInside(p, config.docRoot) ||
+      (fs.existsSync(p) && realFileInside(p, config.docRoot) === null)
+    return { exists: !outside && fs.existsSync(p), outside }
+  }
   const folderArchitectures = config.folderArchitecturePaths.map((p) => ({
     path: p,
     relative: path.relative(config.docRoot, p).split(path.sep).join("/"),
-    exists: fs.existsSync(p),
-    outside:
-      !pathInside(p, config.docRoot) ||
-      (fs.existsSync(p) && realFileInside(p, config.docRoot) === null)
+    ...presence(p)
   }))
   const warnings = [
     ...config.warnings,
@@ -83,7 +87,7 @@ export function runGetConfig(ctx: GetContext): void {
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
-      exists: fs.existsSync(config.architecturePath),
+      exists: presence(config.architecturePath).exists,
       outside: architecture.outside
     },
     // 移動を促す警告の候補。move-architecture --from に渡す。

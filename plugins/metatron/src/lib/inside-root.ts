@@ -54,56 +54,61 @@ function errno(code: string, message: string): NodeJS.ErrnoException {
 const LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/
 
 /**
- * p をリンクをたどって解決したパス。まだ無い部分は、最も近い実在の祖先の実体の下にそのまま付ける。
- * 切れたリンクは、その指す先をたどる。たどったリンクが解決全体で 40 を超えたら ELOOP を投げる
- * (カーネルの上限と同じ数え方。循環や、同じリンクを何度も書いた値で止まらないようにする)。
- * 実在しない要素の後の `..` はカーネルと同じく解けないので ENOENT を投げる。
+ * p をリンクをたどって解決したパス。realpath と同じく、要素を前から 1 つずつ処理する。
+ * まだ無い要素からは、残りの要素をそのまま付ける(切れたリンクは、その指す先をたどる)。
+ * たどったリンクが 40 を超えたら ELOOP、実在しない要素の後の `..` は ENOENT を投げる
+ * (カーネルと同じく解けない)。時間は要素とリンクの値の長さの合計に比例する。
  */
-export function resolveLoose(p: string, followed = { links: 0 }): string {
-  try {
-    return fs.realpathSync(p)
-  } catch {
-    // 続けて下で解決する
-  }
-  const parent = path.dirname(p)
-  if (parent === p) return p
-  let link: string | null = null
-  try {
-    if (fs.lstatSync(p).isSymbolicLink()) link = fs.readlinkSync(p)
-  } catch {
-    // 無い・見えない要素は、名前のまま親の下に付ける
-  }
-  if (link === null) {
-    return path.join(resolveLoose(parent, followed), path.basename(p))
-  }
-  followed.links++
-  if (followed.links > 40) {
-    throw errno("ELOOP", `too many symbolic links encountered, '${p}'`)
-  }
-  // リンクの値は要素ごとに解く。`..` は、手前の要素のリンクを解いた物理パスの親へ移る(カーネルと同じ)。
-  let current = path.isAbsolute(link)
-    ? path.parse(path.resolve(link)).root
-    : resolveLoose(parent, followed)
-  for (const segment of link.split(LINK_SEPARATOR)) {
+export function resolveLoose(p: string): string {
+  const absolute = path.resolve(p)
+  let resolved = path.parse(absolute).root
+  // 処理を待つ要素。先頭から取り出し、リンクの値は先頭へ差し込む。
+  const pending = absolute
+    .slice(resolved.length)
+    .split(LINK_SEPARATOR)
+    .reverse()
+  let missing = false
+  let links = 0
+  while (pending.length > 0) {
+    const segment = pending.pop() as string
     if (segment === "" || segment === ".") continue
     if (segment === "..") {
-      if (!isDirectory(current)) {
-        throw errno("ENOENT", `no such directory before '..', '${current}'`)
+      if (missing) {
+        throw errno("ENOENT", `no such directory before '..', '${resolved}'`)
       }
-      current = path.dirname(current)
-    } else {
-      current = resolveLoose(path.join(current, segment), followed)
+      resolved = path.dirname(resolved)
+      continue
     }
+    const next = path.join(resolved, segment)
+    if (missing) {
+      resolved = next
+      continue
+    }
+    let stat: fs.Stats
+    try {
+      stat = fs.lstatSync(next)
+    } catch {
+      // 無い・見えない要素から先は、名前のまま付ける
+      missing = true
+      resolved = next
+      continue
+    }
+    if (!stat.isSymbolicLink()) {
+      resolved = next
+      continue
+    }
+    links++
+    if (links > 40) {
+      throw errno("ELOOP", `too many symbolic links encountered, '${p}'`)
+    }
+    const link = fs.readlinkSync(next)
+    // 絶対パスの値は、ルート(Windows ならドライブを含む)から辿り直す。
+    const linkRoot = path.parse(link).root
+    if (linkRoot !== "") resolved = path.resolve(linkRoot)
+    const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR)
+    for (let k = parts.length - 1; k >= 0; k--) pending.push(parts[k] as string)
   }
-  return current
-}
-
-function isDirectory(p: string): boolean {
-  try {
-    return fs.statSync(p).isDirectory()
-  } catch {
-    return false
-  }
+  return resolved
 }
 
 /**

@@ -85,3 +85,17 @@ test("pathInside は、無い要素の後の .. を解けないものとして�
   fs.symlinkSync("missing/../notes.md", path.join(root, "ARCHITECTURE.md"))
   expect(pathInside(path.join(root, "ARCHITECTURE.md"), root)).toBe(false)
 })
+
+test("pathInside は、要素の多い切れたリンクも要素の数に比例する時間で解く", () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "metatron-inside-"))
+  )
+  tmpDirs.push(root)
+  fs.symlinkSync(
+    Array(2000).fill("a").join("/"),
+    path.join(root, "ARCHITECTURE.md")
+  )
+  const started = performance.now()
+  expect(pathInside(path.join(root, "ARCHITECTURE.md"), root)).toBe(true)
+  expect(performance.now() - started).toBeLessThan(1000)
+})

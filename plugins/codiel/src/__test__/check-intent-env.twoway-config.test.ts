@@ -410,3 +410,14 @@ test("ケース 16f: 中を指す ARCHITECTURE.md のドメインマップは、
   expect(readDomainsResult(dir).domains).toEqual({ impl: ["src/**"] })
   expectTwoWayMatch(dir, "中を指す ARCHITECTURE.md")
 })
+
+test("ケース 16f: 要素の多い切れたリンクの ARCHITECTURE.md も、すぐに判定する", () => {
+  const dir = gitRepo()
+  fs.symlinkSync(
+    Array(2000).fill("a").join("/"),
+    path.join(dir, "ARCHITECTURE.md")
+  )
+  const started = performance.now()
+  expect(expectSameOutside(dir, "要素の多い切れたリンク")).toBe(false)
+  expect(performance.now() - started).toBeLessThan(2000)
+})

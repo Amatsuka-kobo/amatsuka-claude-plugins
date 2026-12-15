@@ -1418,7 +1418,7 @@ test("OR6: get config は外を指す文書に outside: true と警告を返す"
   const run = runCli(["get", "config"], root)
   expect(run.json).toMatchObject({
     ok: true,
-    architecture: { exists: true, outside: true }
+    architecture: { exists: false, outside: true }
   })
   expect(JSON.stringify(run.json?.warnings)).toContain("ARCHITECTURE.md")
 })
@@ -1606,7 +1606,7 @@ test("OR15: get config の folderArchitectures は、外を指す文書に outsi
   const run = runCli(["get", "config"], root2)
   expect(run.json).toMatchObject({
     folderArchitectures: [
-      { relative: "pkg/ARCHITECTURE.md", exists: true, outside: true }
+      { relative: "pkg/ARCHITECTURE.md", exists: false, outside: true }
     ]
   })
   expect(JSON.stringify(run.json?.warnings)).toContain("pkg/ARCHITECTURE.md")

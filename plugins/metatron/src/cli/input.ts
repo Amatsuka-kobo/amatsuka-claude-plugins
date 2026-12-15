@@ -95,7 +95,7 @@ export function outsideFolderMessage(dir: string): string {
 
 /** readDocument が outside を返した文書の説明。 */
 export function outsideDocumentMessage(filePath: string): string {
-  return `${filePath} の実体が、metatron.config.json のあるフォルダの中の通常のファイルではないため、読みません。そのフォルダの外を指すシンボリックリンクや、フォルダになっていないか確かめてください。`
+  return `${filePath} の実体が、metatron.config.json のあるフォルダの中の通常のファイルではないため、扱いません。そのフォルダの外を指すシンボリックリンクや、フォルダになっていないか確かめてください。`
 }
 
 /**

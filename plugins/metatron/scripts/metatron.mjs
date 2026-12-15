@@ -38,45 +38,50 @@ function errno(code, message) {
   return err;
 }
 var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
-function resolveLoose(p, followed = { links: 0 }) {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-  }
-  const parent = path.dirname(p);
-  if (parent === p) return p;
-  let link = null;
-  try {
-    if (fs.lstatSync(p).isSymbolicLink()) link = fs.readlinkSync(p);
-  } catch {
-  }
-  if (link === null) {
-    return path.join(resolveLoose(parent, followed), path.basename(p));
-  }
-  followed.links++;
-  if (followed.links > 40) {
-    throw errno("ELOOP", `too many symbolic links encountered, '${p}'`);
-  }
-  let current = path.isAbsolute(link) ? path.parse(path.resolve(link)).root : resolveLoose(parent, followed);
-  for (const segment of link.split(LINK_SEPARATOR)) {
+function resolveLoose(p) {
+  const absolute = path.resolve(p);
+  let resolved = path.parse(absolute).root;
+  const pending = absolute.slice(resolved.length).split(LINK_SEPARATOR).reverse();
+  let missing = false;
+  let links = 0;
+  while (pending.length > 0) {
+    const segment = pending.pop();
     if (segment === "" || segment === ".") continue;
     if (segment === "..") {
-      if (!isDirectory(current)) {
-        throw errno("ENOENT", `no such directory before '..', '${current}'`);
+      if (missing) {
+        throw errno("ENOENT", `no such directory before '..', '${resolved}'`);
       }
-      current = path.dirname(current);
-    } else {
-      current = resolveLoose(path.join(current, segment), followed);
+      resolved = path.dirname(resolved);
+      continue;
     }
+    const next = path.join(resolved, segment);
+    if (missing) {
+      resolved = next;
+      continue;
+    }
+    let stat;
+    try {
+      stat = fs.lstatSync(next);
+    } catch {
+      missing = true;
+      resolved = next;
+      continue;
+    }
+    if (!stat.isSymbolicLink()) {
+      resolved = next;
+      continue;
+    }
+    links++;
+    if (links > 40) {
+      throw errno("ELOOP", `too many symbolic links encountered, '${p}'`);
+    }
+    const link = fs.readlinkSync(next);
+    const linkRoot = path.parse(link).root;
+    if (linkRoot !== "") resolved = path.resolve(linkRoot);
+    const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR);
+    for (let k = parts.length - 1; k >= 0; k--) pending.push(parts[k]);
   }
-  return current;
-}
-function isDirectory(p) {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
+  return resolved;
 }
 function pathInside(p, root) {
   try {
@@ -1831,8 +1836,8 @@ function gitIgnoredPaths(root) {
     return null;
   }
 }
-function isIgnored(ignored, rel, isDirectory2) {
-  return ignored.has(isDirectory2 ? `${rel}/` : rel);
+function isIgnored(ignored, rel, isDirectory) {
+  return ignored.has(isDirectory ? `${rel}/` : rel);
 }
 function rootFile(root, ignored, rel) {
   return ignored.has(rel) ? null : path4.join(root, rel);
@@ -3154,7 +3159,7 @@ function outsideFolderMessage(dir) {
   return `${dir} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u305F\u3081\u3001\u8D70\u67FB\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
 }
 function outsideDocumentMessage(filePath) {
-  return `${filePath} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u8AAD\u307F\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u3084\u3001\u30D5\u30A9\u30EB\u30C0\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+  return `${filePath} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6271\u3044\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u3084\u3001\u30D5\u30A9\u30EB\u30C0\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
 }
 function readDocument(filePath, root) {
   try {
@@ -3865,11 +3870,14 @@ function runGetConfig(ctx) {
   const command = "get config";
   const config = configOf(ctx.cwd);
   const architecture = readDocument(config.architecturePath, config.docRoot);
+  const presence = (p) => {
+    const outside = !pathInside(p, config.docRoot) || fs10.existsSync(p) && realFileInside(p, config.docRoot) === null;
+    return { exists: !outside && fs10.existsSync(p), outside };
+  };
   const folderArchitectures = config.folderArchitecturePaths.map((p) => ({
     path: p,
     relative: path11.relative(config.docRoot, p).split(path11.sep).join("/"),
-    exists: fs10.existsSync(p),
-    outside: !pathInside(p, config.docRoot) || fs10.existsSync(p) && realFileInside(p, config.docRoot) === null
+    ...presence(p)
   }));
   const warnings = [
     ...config.warnings,
@@ -3888,7 +3896,7 @@ function runGetConfig(ctx) {
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
-      exists: fs10.existsSync(config.architecturePath),
+      exists: presence(config.architecturePath).exists,
       outside: architecture.outside
     },
     // 移動を促す警告の候補。move-architecture --from に渡す。
