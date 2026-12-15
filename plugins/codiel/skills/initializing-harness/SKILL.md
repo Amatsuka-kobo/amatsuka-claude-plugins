@@ -99,7 +99,7 @@ bash <plugin-root>/scripts/install-harness.sh
    |---|---|---|
    | `hosts.gitlab` | `ticket` か `vcs` が `gitlab` で、remote が `gitlab.com` でない | GitLab の Web の URL。`gitlab.com` を使うときも書く |
    | `hosts.backlog` | `ticket` か `vcs` が `backlog` | スペースの URL(`https://<スペース>.backlog.com` など。git のホストの `.git.` は含めない) |
-   | `ticketProject` | `ticket` が `github`・`gitlab`・`backlog` で、remote のサービスと違うか remote が無い | GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog は大文字のプロジェクトキー |
+   | `ticketProject` | `ticket` が `github`・`gitlab`・`backlog` で、remote のサービスかホストと違うか、remote が無い | GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog は大文字のプロジェクトキー |
 
    - URL は `https://<ホスト>` の形(`http` も可)で、ホストは小文字にし、日本語のドメインは `xn--` の形にし、ポートは既定でないときだけ付ける。SSH の remote のポートは使わない。
    - `ticket` と `vcs` がどちらも `gitlab` か、どちらも `backlog` のときは、チケットとコードが同じホストにあるかを確かめる。

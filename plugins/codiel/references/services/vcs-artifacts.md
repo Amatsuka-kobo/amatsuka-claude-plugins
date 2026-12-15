@@ -12,6 +12,7 @@ Cloudflare Artifacts は git のホスティングだけを提供し、PR・Issu
 
 | 条件 | 添える案内 |
 | --- | --- |
+| `git remote get-url origin \| grep -q '//[^/]*@'` が成功する(`origin` の URL に認証情報が埋めてある) | URL の認証情報は、git の出力から会話と記録に出る旨。`git remote set-url origin <認証情報の無い URL>` を実行し、下の設定に替える |
 | `GIT_TERMINAL_PROMPT=0 git ls-remote origin` が失敗する | `origin` が Artifacts のリポジトリを指していないか、git の認証が通らない旨。下の設定 |
 
 認証は利用者の git の設定に任せる。codiel はトークンを読まず、設定もしない。案内する設定は次のとおりである。`<アカウント ID>` は `origin` の URL の `<アカウント ID>.artifacts.cloudflare.net` の部分、`<トークンのファイル>` はトークン(`?expires=` 以降を含む全体)を書いた、リポジトリの外のファイルである。トークンは、URL にもコマンドの引数にも書かない。

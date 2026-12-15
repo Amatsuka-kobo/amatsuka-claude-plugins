@@ -13,7 +13,7 @@
 
 | 条件 | 添える案内 |
 | --- | --- |
-| `ticketProject` が null で、`remoteService` が `gitlab` でない | remote 未設定または GitLab 以外である旨と、`ticketProject` を設定すれば使える旨 |
+| `ticketProject` が null で、`origin` のホストが対象のホストと違う | remote 未設定または GitLab 以外である旨と、`ticketProject` を設定すれば使える旨 |
 | `glab.installed: false` | `glab` の導入 |
 | `glab.authenticated: false` | 対象のホストで `glab auth login` すれば Issue 起票が使える旨 |
 

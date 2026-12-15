@@ -22,19 +22,19 @@
 
 本文・記録・つなぎのコマンドでは、課題を課題キー(`PROJ-123`)と書く。サブ Issue の本文の末尾の依存の行は、`依存: PROJ-1, PROJ-2` と書く。「親子をつなぐ」のコマンドの引数だけは、親の課題の数値の ID である。
 
-引数の課題キーの形は、`^[A-Z][A-Z0-9_]*-[1-9]\d*$` に当たる文字列である(`PROJ-0`・`proj-1` は当たらない)。
+引数の課題キーの形は、`^[A-Z][A-Z0-9_]*-[1-9]\d*$` に当たる文字列である(`PROJ-0`・`proj-1` は当たらない)。`-` より前が `<キー>` と違う課題キーは、別のプロジェクトの課題なので受けず、理由を示す。
 
-引数の URL の形は、末尾の `/` と、`#`・`?` 以降を除いた後の、`<ホスト>/view/<課題キー>` である(`http://`・`https://`・スキームなしのどれでもよい)。ホストが対象のホストと大文字小文字を区別せず一致し、`<課題キー>` が上の形に当たるときだけ、課題キーとして扱う。PR の URL(`<ホスト>/git/…/pullRequests/<番号>`)は受けない。
+引数の URL の形は、末尾の `/` と、`#`・`?` 以降を除いた後の、`<ホスト>/view/<課題キー>` である(`http://`・`https://`・スキームなしのどれでもよい)。ホストが対象のホストと大文字小文字を区別せず一致し、`<課題キー>` が上の形と条件に当たるときだけ、課題キーとして扱う。PR の URL(`<ホスト>/git/…/pullRequests/<番号>`)は受けない。
 
 課題の URL は `<対象の URL>/view/<課題キー>` と書く。
 
 ## 課題を読む
 
-次のコマンドで、タイトル・状態・カテゴリー・本文・親の ID と、人が書いたコメントを読む。2つ目の出力の `content` が null のコメントは、課題の項目の変更の記録なので除く。コメントは100件ずつなので、100件のときは、最後の `id` を `-f minId=<id>` に渡して続きを読む。`bee issue view --comments` は先頭の20件だけで、本文のバッククォートを崩すので使わない。
+次のコマンドで、タイトル・状態・カテゴリー・本文・親の ID と、人が書いたコメントを読む。2つ目のコマンドは、作成者のメールアドレスと、`content` が null の変更の記録を除いて出力する。`count` は除く前の件数なので、100のときは `-f minId=<lastId>` を加えて続きを読む。`bee issue view --comments` は先頭の20件だけで、本文のバッククォートを崩すので使わない。
 
 ```bash
 bee issue view <課題キー> --json issueKey,summary,status,description,category,parentIssueId
-bee api issues/<課題キー>/comments -f count=100 -f order=asc | jq -c '.[] | select(.content != null) | {id, created, author: .createdUser.name, content}'
+bee api issues/<課題キー>/comments -f count=100 -f order=asc | node -e 'const a=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(JSON.stringify({count:a.length,lastId:a.at(-1)?.id,comments:a.filter(c=>c.content).map(c=>({created:c.created,author:c.createdUser?.name,content:c.content}))}))'
 ```
 
 ## 似た課題を探す
@@ -59,7 +59,7 @@ bee api issues/<課題キー>/comments -f count=100 -f order=asc | jq -c '.[] | 
 
 ## 課題にラベルを付ける
 
-付いているカテゴリーを既に読んでいなければ、`bee issue view <課題キー> --json category` で読む。無いときだけ、次のコマンドで付ける。`--category` はカテゴリーを置き換えるので、付いているカテゴリーすべての ID と、付けるカテゴリーの ID を、`--category` を繰り返して渡す。ID は、`<キー>`(課題キーの `-` より前)で `bee category list -p <キー> --json id,name` を読んで得る。無い ID を渡しても失敗しないので、「ラベルを確かめる」で対象のプロジェクトにあると確かめた名前の ID だけを渡す。
+付ける直前に、`bee issue view <課題キー> --json category` で付いているカテゴリーを読む。無いときだけ、次のコマンドで付ける。`--category` はカテゴリーを置き換えるので、付いているカテゴリーすべての ID と、付けるカテゴリーの ID を、`--category` を繰り返して渡す。ID は、`<キー>`(課題キーの `-` より前)で `bee category list -p <キー> --json id,name` を読んで得る。無い ID を渡しても失敗しないので、「ラベルを確かめる」で対象のプロジェクトにあると確かめた名前の ID だけを渡す。
 
 ```bash
 bee issue edit <課題キー> --category <付いているカテゴリーの ID> --category <付けるカテゴリーの ID> --json category
@@ -119,7 +119,7 @@ bee issue list -p <キー> --parent-issue <親の ID> -L 100 --json issueKey,sum
 
 ## PR の本文に書く課題
 
-`state.issue` があるときは、`state.vcs` が `backlog` で、課題のプロジェクトのキーがコードのプロジェクトのキー(`remotePath` の `/` より前)と同じときだけ、PR の本文に `<課題キー>` を書く。PR の関連課題としてつながるので、課題を閉じる書き方(コミットメッセージの `#fix` など)は使わない。それ以外の組み合わせでは、課題の URL だけを書く。
+`state.issue` があるときは、`state.vcs` が `backlog` で、課題のプロジェクトのキーがコードのプロジェクトのキー(`remotePath` の `/` より前)と同じときだけ、PR の本文に `<課題キー>` を書く。「PR を作る」が PR の関連課題としてもつなぐので、課題を閉じる書き方(コミットメッセージの `#fix` など)は使わない。それ以外の組み合わせでは、課題の URL だけを書く。
 
 ## 画像を載せる
 
@@ -128,7 +128,7 @@ bee issue list -p <キー> --parent-issue <親の ID> -L 100 --json issueKey,sum
 1. 次のコマンドでアップロードする。API キーは、設定を標準入力から渡すので、コマンドラインにも出力にも出ない。出力の `id` が添付 ID で、`name` が本文に書くファイル名である。`bee` にアップロードのコマンドは無く、`bee api` は multipart を送れない。
 
    ```bash
-   printf 'url = "<対象の URL>/api/v2/space/attachment?apiKey=%s"\n' "$BACKLOG_API_KEY" | curl -sS -K - -F "file=@<画像のパス>"
+   printf 'url = "https://<対象のホスト>/api/v2/space/attachment?apiKey=%s"\n' "$BACKLOG_API_KEY" | curl -sS -K - -F "file=@<画像のパス>"
    ```
 
 2. 本文に `![image][<ファイル名>]` を書き、添付 ID を投稿に渡す。起票は `-f 'attachmentId[]=<添付 ID>'`、コメントは `bee issue comment <課題キー> --attachment <添付 ID>` である。使われなかった添付 ID は、1時間後に消える。

@@ -114,7 +114,7 @@ MR の本文とコメントでは、行頭が `/` の行を GitLab が操作の�
 
 ## PR をマージする
 
-`glab mr merge <番号> --yes --auto-merge=false` を、「push する」とは別の Bash の呼び出しで実行する。失敗したら `glab mr view <番号> -F json --jq .detailed_merge_status` を読み、`checking`・`unchecked`・`preparing` のどれかなら、GitLab がマージの可否を調べ終えるまで待ってから、もう一度実行する。`discussions_not_resolved` なら、未解決のスレッドの URL を示し、解決してから続けるかを人に確かめる。
+`glab mr merge <番号> --yes --auto-merge=false` を、「push する」とは別の Bash の呼び出しで実行する。失敗したら `glab mr view <番号> -F json --jq .detailed_merge_status` を読み、`checking`・`unchecked`・`preparing` のどれかなら、GitLab がマージの可否を調べ終えるまで待ってから、もう一度実行する。`discussions_not_resolved` なら、未解決のスレッドの URL を示し、「codiel が投稿したスレッドを解決して続ける」「自分で解決してから続ける」「中止」を人に聞く。1つ目では、`<!-- codiel:generated -->` を含むスレッドだけを「所見に返信する」の3と同じコマンドで解決する。
 
 ## PR を閉じる
 
