@@ -554,7 +554,7 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
         reason: "no_match",
         message:
           outsideFiles > 0
-            ? `検査「${check.id}」の from に一致するファイルは、実体が docRoot の外にあるか消えたため、${String(outsideFiles)} 件とも読みませんでした。`
+            ? `検査「${check.id}」の from に一致するファイルは、実体が検査の基準のフォルダの外にあるか消えたため、${String(outsideFiles)} 件とも読みませんでした。`
             : `検査「${check.id}」の from に一致する ECMAScript のファイルがありません。glob が古くなっていないか確かめてください。`
       }
     }

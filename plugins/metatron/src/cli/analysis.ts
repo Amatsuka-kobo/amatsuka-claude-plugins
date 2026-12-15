@@ -15,7 +15,11 @@ import {
   type ArchitectureSection as ScanArchitectureSection,
   scan
 } from "../lib/scan.js"
-import { outsideDocumentMessage, readDocument } from "./input.js"
+import {
+  outsideDocumentMessage,
+  outsideFolderMessage,
+  readDocument
+} from "./input.js"
 import {
   emitReadFailure,
   emitResult,
@@ -27,11 +31,6 @@ import { resolveTarget } from "./target.js"
 export interface AnalysisContext {
   flags: Record<string, string | true>
   cwd: string
-}
-
-/** フォルダ自体が docRoot の外を指すときの説明。 */
-function outsideFolderMessage(dir: string): string {
-  return `${dir} の実体が、metatron.config.json のあるフォルダの外にあるため、走査しません。そのフォルダの外を指すシンボリックリンクになっていないか確かめてください。`
 }
 
 export function runScan(ctx: AnalysisContext): void {

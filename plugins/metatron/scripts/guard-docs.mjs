@@ -38,6 +38,7 @@ function readRealFile(real) {
     fs.closeSync(fd);
   }
 }
+var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 
 // src/lib/config.ts
 var CONFIG_FILENAME = "metatron.config.json";

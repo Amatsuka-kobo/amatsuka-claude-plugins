@@ -242,6 +242,67 @@ function readTextInside(configPath: string, docRoot: string): string | null {
   }
 }
 
+// リンクの値の区切り。POSIX では `\` はファイル名の文字である。
+const LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/
+
+/**
+ * target がリンクをたどって行き着く先が docRoot の実体の中か。まだ無い部分や切れたリンクも判定する。
+ * metatron の pathInside と同じ規則の独立した実装である。たどったリンクが 40 を超えたとき、
+ * 実在しない要素の後に `..` があるとき、判定できないときは false(外として扱う)。
+ */
+function targetInsideDocRoot(target: string, docRoot: string): boolean {
+  const followed = { links: 0 }
+  const isDir = (p: string): boolean => {
+    try {
+      return fs.statSync(p).isDirectory()
+    } catch {
+      return false
+    }
+  }
+  const resolve = (p: string): string => {
+    try {
+      return fs.realpathSync(p)
+    } catch {
+      // 続けて下で解決する
+    }
+    const parent = path.dirname(p)
+    if (parent === p) return p
+    let link: string | null = null
+    try {
+      if (fs.lstatSync(p).isSymbolicLink()) link = fs.readlinkSync(p)
+    } catch {
+      // 無い要素は名前のまま親の下に付ける
+    }
+    if (link === null) return path.join(resolve(parent), path.basename(p))
+    followed.links++
+    if (followed.links > 40) throw new Error("ELOOP")
+    let current = path.isAbsolute(link)
+      ? path.parse(path.resolve(link)).root
+      : resolve(parent)
+    for (const segment of link.split(LINK_SEPARATOR)) {
+      if (segment === "" || segment === ".") continue
+      if (segment === "..") {
+        if (!isDir(current)) throw new Error("ENOENT")
+        current = path.dirname(current)
+      } else {
+        current = resolve(path.join(current, segment))
+      }
+    }
+    return current
+  }
+  try {
+    const relative = path.relative(fs.realpathSync(docRoot), resolve(target))
+    return (
+      relative === "" ||
+      (relative !== ".." &&
+        !relative.startsWith(`..${path.sep}`) &&
+        !path.isAbsolute(relative))
+    )
+  } catch {
+    return false
+  }
+}
+
 function existsSafe(target: string): boolean {
   try {
     return fs.existsSync(target)
@@ -785,6 +846,9 @@ export interface DomainsRead {
 export function readDomainsResult(startDir: string): DomainsRead {
   try {
     const { docRoot, architecture } = resolveDocPaths(startDir)
+    // 外のまだ無いパスを指すリンクや循環するリンクも、metatron の get domains と同じく outside_root にする。
+    if (!targetInsideDocRoot(architecture, docRoot))
+      return { domains: null, warnings: [], unreadable: "outside_root" }
     if (!fs.existsSync(architecture))
       return {
         domains: null,

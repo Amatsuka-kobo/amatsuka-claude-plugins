@@ -44,11 +44,22 @@ export function readRealFile(real: string): Buffer | null {
   }
 }
 
+function errno(code: string, message: string): NodeJS.ErrnoException {
+  const err: NodeJS.ErrnoException = new Error(`${code}: ${message}`)
+  err.code = code
+  return err
+}
+
+// リンクの値の区切り。POSIX では `\` はファイル名の文字である。
+const LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/
+
 /**
  * p をリンクをたどって解決したパス。まだ無い部分は、最も近い実在の祖先の実体の下にそのまま付ける。
- * 切れたリンクは、その指す先をたどる。たどるリンクが 40 を超えたら例外を投げる(循環を含む)。
+ * 切れたリンクは、その指す先をたどる。たどったリンクが解決全体で 40 を超えたら ELOOP を投げる
+ * (カーネルの上限と同じ数え方。循環や、同じリンクを何度も書いた値で止まらないようにする)。
+ * 実在しない要素の後の `..` はカーネルと同じく解けないので ENOENT を投げる。
  */
-export function resolveLoose(p: string, links = 0): string {
+export function resolveLoose(p: string, followed = { links: 0 }): string {
   try {
     return fs.realpathSync(p)
   } catch {
@@ -63,27 +74,36 @@ export function resolveLoose(p: string, links = 0): string {
     // 無い・見えない要素は、名前のまま親の下に付ける
   }
   if (link === null) {
-    return path.join(resolveLoose(parent, links), path.basename(p))
+    return path.join(resolveLoose(parent, followed), path.basename(p))
   }
-  if (links >= 40) {
-    const err: NodeJS.ErrnoException = new Error(
-      `ELOOP: too many symbolic links encountered, '${p}'`
-    )
-    err.code = "ELOOP"
-    throw err
+  followed.links++
+  if (followed.links > 40) {
+    throw errno("ELOOP", `too many symbolic links encountered, '${p}'`)
   }
   // リンクの値は要素ごとに解く。`..` は、手前の要素のリンクを解いた物理パスの親へ移る(カーネルと同じ)。
   let current = path.isAbsolute(link)
     ? path.parse(path.resolve(link)).root
-    : resolveLoose(parent, links)
-  for (const segment of link.split(/[\\/]+/)) {
+    : resolveLoose(parent, followed)
+  for (const segment of link.split(LINK_SEPARATOR)) {
     if (segment === "" || segment === ".") continue
-    current =
-      segment === ".."
-        ? path.dirname(current)
-        : resolveLoose(path.join(current, segment), links + 1)
+    if (segment === "..") {
+      if (!isDirectory(current)) {
+        throw errno("ENOENT", `no such directory before '..', '${current}'`)
+      }
+      current = path.dirname(current)
+    } else {
+      current = resolveLoose(path.join(current, segment), followed)
+    }
   }
   return current
+}
+
+function isDirectory(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory()
+  } catch {
+    return false
+  }
 }
 
 /**

@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { expect, test } from "vitest"
+import { readDocument } from "../../../metatron/src/cli/input.js"
 import { loadConfig } from "../../../metatron/src/lib/config.js"
 import { readDomainsResult, resolveDocPaths } from "../hooks/lib.js"
 import {
@@ -298,6 +299,76 @@ test("ケース 16f: 中を指す metatron.config.json は、2 実装とも今�
   expect(loadConfig(dir).warnings).toEqual([])
 })
 
+/** 同じ ARCHITECTURE.md を、metatron は外として扱い codiel は outside_root にするかを比べる。 */
+function expectSameOutside(dir: string, label: string): boolean {
+  const architecture = path.join(dir, "ARCHITECTURE.md")
+  const metatronOutside = readDocument(architecture, dir).outside
+  const codielOutside = readDomainsResult(dir).unreadable === "outside_root"
+  expect(codielOutside, `${label}: 外として扱うか`).toBe(metatronOutside)
+  return metatronOutside
+}
+
+const DOMAINS_ARCHITECTURE = [
+  "# A",
+  "",
+  "```json metatron:domains",
+  '{"impl":["src/**"]}',
+  "```",
+  ""
+].join("\n")
+
+test("ケース 16f: リンクの ARCHITECTURE.md を、2 実装とも同じく外か中か判定する", () => {
+  const outside = tmpdir()
+  const outsideArch = write(outside, "arch.md", DOMAINS_ARCHITECTURE)
+  const cases: [string, (dir: string) => void, boolean][] = [
+    [
+      "外の既存ファイル",
+      (dir) => fs.symlinkSync(outsideArch, path.join(dir, "ARCHITECTURE.md")),
+      true
+    ],
+    [
+      "外のまだ無いパス",
+      (dir) =>
+        fs.symlinkSync(
+          path.join(outside, "none.md"),
+          path.join(dir, "ARCHITECTURE.md")
+        ),
+      true
+    ],
+    [
+      "循環",
+      (dir) =>
+        fs.symlinkSync("ARCHITECTURE.md", path.join(dir, "ARCHITECTURE.md")),
+      true
+    ],
+    [
+      "無い要素の後の ..",
+      (dir) =>
+        fs.symlinkSync("missing/../x.md", path.join(dir, "ARCHITECTURE.md")),
+      true
+    ],
+    [
+      "中のまだ無いパス",
+      (dir) =>
+        fs.symlinkSync("docs/none.md", path.join(dir, "ARCHITECTURE.md")),
+      false
+    ],
+    [
+      "中の既存ファイル",
+      (dir) => {
+        write(dir, "shared/arch.md", DOMAINS_ARCHITECTURE)
+        fs.symlinkSync("shared/arch.md", path.join(dir, "ARCHITECTURE.md"))
+      },
+      false
+    ]
+  ]
+  for (const [label, arrange, outsideExpected] of cases) {
+    const dir = gitRepo()
+    arrange(dir)
+    expect(expectSameOutside(dir, label), label).toBe(outsideExpected)
+  }
+})
+
 test("ケース 16f: 外を指す ARCHITECTURE.md のドメインマップは、2 実装とも読まない", () => {
   const outside = tmpdir()
   const arch = write(
@@ -314,6 +385,7 @@ test("ケース 16f: 外を指す ARCHITECTURE.md のドメインマップは、
   )
   const dir = gitRepo()
   fs.symlinkSync(arch, path.join(dir, "ARCHITECTURE.md"))
+  expectTwoWayMatch(dir, "外を指す ARCHITECTURE.md")
   expect(readDomainsResult(dir)).toMatchObject({
     domains: null,
     unreadable: "outside_root"
@@ -336,4 +408,5 @@ test("ケース 16f: 中を指す ARCHITECTURE.md のドメインマップは、
   )
   fs.symlinkSync("shared/arch.md", path.join(dir, "ARCHITECTURE.md"))
   expect(readDomainsResult(dir).domains).toEqual({ impl: ["src/**"] })
+  expectTwoWayMatch(dir, "中を指す ARCHITECTURE.md")
 })

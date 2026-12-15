@@ -133,6 +133,50 @@ function readTextInside(configPath, docRoot) {
     fs.closeSync(fd);
   }
 }
+var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+function targetInsideDocRoot(target, docRoot) {
+  const followed = { links: 0 };
+  const isDir = (p) => {
+    try {
+      return fs.statSync(p).isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  const resolve = (p) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+    }
+    const parent = path.dirname(p);
+    if (parent === p) return p;
+    let link = null;
+    try {
+      if (fs.lstatSync(p).isSymbolicLink()) link = fs.readlinkSync(p);
+    } catch {
+    }
+    if (link === null) return path.join(resolve(parent), path.basename(p));
+    followed.links++;
+    if (followed.links > 40) throw new Error("ELOOP");
+    let current = path.isAbsolute(link) ? path.parse(path.resolve(link)).root : resolve(parent);
+    for (const segment of link.split(LINK_SEPARATOR)) {
+      if (segment === "" || segment === ".") continue;
+      if (segment === "..") {
+        if (!isDir(current)) throw new Error("ENOENT");
+        current = path.dirname(current);
+      } else {
+        current = resolve(path.join(current, segment));
+      }
+    }
+    return current;
+  };
+  try {
+    const relative = path.relative(fs.realpathSync(docRoot), resolve(target));
+    return relative === "" || relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
 function existsSafe(target) {
   try {
     return fs.existsSync(target);
@@ -430,6 +474,8 @@ function validateDomainsValue(value) {
 function readDomainsResult(startDir) {
   try {
     const { docRoot, architecture } = resolveDocPaths(startDir);
+    if (!targetInsideDocRoot(architecture, docRoot))
+      return { domains: null, warnings: [], unreadable: "outside_root" };
     if (!fs.existsSync(architecture))
       return {
         domains: null,

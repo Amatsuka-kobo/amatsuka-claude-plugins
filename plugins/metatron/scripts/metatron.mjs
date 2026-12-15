@@ -32,7 +32,13 @@ function readRealFile(real) {
     fs.closeSync(fd);
   }
 }
-function resolveLoose(p, links = 0) {
+function errno(code, message) {
+  const err = new Error(`${code}: ${message}`);
+  err.code = code;
+  return err;
+}
+var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+function resolveLoose(p, followed = { links: 0 }) {
   try {
     return fs.realpathSync(p);
   } catch {
@@ -45,21 +51,32 @@ function resolveLoose(p, links = 0) {
   } catch {
   }
   if (link === null) {
-    return path.join(resolveLoose(parent, links), path.basename(p));
+    return path.join(resolveLoose(parent, followed), path.basename(p));
   }
-  if (links >= 40) {
-    const err = new Error(
-      `ELOOP: too many symbolic links encountered, '${p}'`
-    );
-    err.code = "ELOOP";
-    throw err;
+  followed.links++;
+  if (followed.links > 40) {
+    throw errno("ELOOP", `too many symbolic links encountered, '${p}'`);
   }
-  let current = path.isAbsolute(link) ? path.parse(path.resolve(link)).root : resolveLoose(parent, links);
-  for (const segment of link.split(/[\\/]+/)) {
+  let current = path.isAbsolute(link) ? path.parse(path.resolve(link)).root : resolveLoose(parent, followed);
+  for (const segment of link.split(LINK_SEPARATOR)) {
     if (segment === "" || segment === ".") continue;
-    current = segment === ".." ? path.dirname(current) : resolveLoose(path.join(current, segment), links + 1);
+    if (segment === "..") {
+      if (!isDirectory(current)) {
+        throw errno("ENOENT", `no such directory before '..', '${current}'`);
+      }
+      current = path.dirname(current);
+    } else {
+      current = resolveLoose(path.join(current, segment), followed);
+    }
   }
   return current;
+}
+function isDirectory(p) {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
 }
 function pathInside(p, root) {
   try {
@@ -484,7 +501,7 @@ function runChecks(root, checks) {
       return {
         ok: false,
         reason: "no_match",
-        message: outsideFiles > 0 ? `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B\u30D5\u30A1\u30A4\u30EB\u306F\u3001\u5B9F\u4F53\u304C docRoot \u306E\u5916\u306B\u3042\u308B\u304B\u6D88\u3048\u305F\u305F\u3081\u3001${String(outsideFiles)} \u4EF6\u3068\u3082\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002` : `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B ECMAScript \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093\u3002glob \u304C\u53E4\u304F\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`
+        message: outsideFiles > 0 ? `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B\u30D5\u30A1\u30A4\u30EB\u306F\u3001\u5B9F\u4F53\u304C\u691C\u67FB\u306E\u57FA\u6E96\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u6D88\u3048\u305F\u305F\u3081\u3001${String(outsideFiles)} \u4EF6\u3068\u3082\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002` : `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B ECMAScript \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093\u3002glob \u304C\u53E4\u304F\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`
       };
     }
   }
@@ -1814,8 +1831,8 @@ function gitIgnoredPaths(root) {
     return null;
   }
 }
-function isIgnored(ignored, rel, isDirectory) {
-  return ignored.has(isDirectory ? `${rel}/` : rel);
+function isIgnored(ignored, rel, isDirectory2) {
+  return ignored.has(isDirectory2 ? `${rel}/` : rel);
 }
 function rootFile(root, ignored, rel) {
   return ignored.has(rel) ? null : path4.join(root, rel);
@@ -2171,7 +2188,13 @@ function scanDocuments(root, boundary, limits, truncation, ignored, warnings) {
   }
   const docsDir = path4.join(root, "docs");
   const docsFiles = [];
-  if (!isIgnored(ignored, "docs", true)) {
+  const docsInside = pathInside(docsDir, boundary);
+  if (!docsInside) {
+    warnings.push(
+      "docs \u306E\u5B9F\u4F53\u304C metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u305F\u3081\u3001\u305D\u306E\u4E2D\u306E\u6587\u66F8\u3092\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002"
+    );
+  }
+  if (docsInside && !isIgnored(ignored, "docs", true)) {
     collectMarkdownFiles(
       docsDir,
       "docs",
@@ -3127,6 +3150,9 @@ function loadInputJson(flags) {
 function isPlainObject4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+function outsideFolderMessage(dir) {
+  return `${dir} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u305F\u3081\u3001\u8D70\u67FB\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+}
 function outsideDocumentMessage(filePath) {
   return `${filePath} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u8AAD\u307F\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u3084\u3001\u30D5\u30A9\u30EB\u30C0\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
 }
@@ -3218,9 +3244,6 @@ function resolveTarget(config, flags) {
 }
 
 // src/cli/analysis.ts
-function outsideFolderMessage(dir) {
-  return `${dir} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u305F\u3081\u3001\u8D70\u67FB\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
-}
 function runScan(ctx) {
   const command = "scan";
   try {
@@ -3349,7 +3372,11 @@ function runCheck(ctx) {
   const { target } = resolved;
   const file = readDocument(target.path, config.docRoot);
   const warnings = [...config.warnings, ...file.warnings];
-  if (file.outside || !pathInside(target.baseDir, config.docRoot)) {
+  if (!pathInside(target.baseDir, config.docRoot)) {
+    fail("outside_root", outsideFolderMessage(target.baseDir), warnings);
+    return;
+  }
+  if (file.outside) {
     fail("outside_root", outsideDocumentMessage(target.path), warnings);
     return;
   }

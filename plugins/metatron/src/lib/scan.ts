@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { findDocRoot } from "./config.js"
-import { readRealFile, realFileInside } from "./inside-root.js"
+import { pathInside, readRealFile, realFileInside } from "./inside-root.js"
 
 // ---------------------------------------------------------------------------
 // 定数
@@ -1224,7 +1224,14 @@ function scanDocuments(
   // docs/ 配下の md(深さ 3 まで)。
   const docsDir = path.join(root, "docs")
   const docsFiles: string[] = []
-  if (!isIgnored(ignored, "docs", true)) {
+  // docs 自体が範囲の外を指すリンクなら一覧も取らない。外のファイル名が警告に出る。
+  const docsInside = pathInside(docsDir, boundary)
+  if (!docsInside) {
+    warnings.push(
+      "docs の実体が metatron.config.json のあるフォルダの外にあるため、その中の文書を読みませんでした。"
+    )
+  }
+  if (docsInside && !isIgnored(ignored, "docs", true)) {
     collectMarkdownFiles(
       docsDir,
       "docs",

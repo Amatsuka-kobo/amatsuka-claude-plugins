@@ -1648,6 +1648,7 @@ test("OR17: stage の後にフォルダを外へのリンクに差し替えて�
     ["commit-architecture", "--staging-id", String(stage.json?.stagingId)],
     root
   )
+  expect(commit.status).toBe(1)
   expect(commit.json).toMatchObject({ error: "outside_root" })
   expect(fs.readdirSync(outside)).toEqual([])
 })
@@ -1682,7 +1683,9 @@ test("OR19: フォルダが外を指し、その文書が中を指すリンク�
   )
   fs.symlinkSync(outside, path.join(root, "pkg"))
   const run = runCli(["check", "--architecture", "pkg/ARCHITECTURE.md"], root)
+  expect(run.status).toBe(2)
   expect(run.json).toMatchObject({ error: "outside_root" })
+  expect(String(run.json?.message)).toContain("走査しません")
   expect(run.stdout).not.toContain("OUTSIDE-290")
 })
 
@@ -1693,13 +1696,16 @@ test("OR20: リンクの値の .. は途中のリンクを解いてから辿り�
   writeFile(root, "metatron.config.json", '{"version":1}')
   const notes = writeFile(root, "notes.md", "NOTES\n")
   fs.symlinkSync(path.join(outside, "deep/dir"), path.join(root, "evil"))
-  fs.symlinkSync("evil/../notes.md", path.join(root, "ARCHITECTURE.md"))
-  expect(runCli(["get", "architecture"], root).json).toMatchObject({
-    error: "outside_root"
-  })
-  const stage = runCli(["stage-architecture", "--input", stageInput()], root)
-  expect(stage.json).toMatchObject({ error: "outside_root" })
-  expect(fs.readFileSync(notes, "utf8")).toBe("NOTES\n")
+  for (const link of ["evil/../notes.md", "missing/../notes.md"]) {
+    fs.rmSync(path.join(root, "ARCHITECTURE.md"), { force: true })
+    fs.symlinkSync(link, path.join(root, "ARCHITECTURE.md"))
+    expect(runCli(["get", "architecture"], root).json).toMatchObject({
+      error: "outside_root"
+    })
+    const stage = runCli(["stage-architecture", "--input", stageInput()], root)
+    expect(stage.json).toMatchObject({ error: "outside_root" })
+    expect(fs.readFileSync(notes, "utf8")).toBe("NOTES\n")
+  }
 })
 
 test("OR21: stage の後に文書をフォルダへのリンクにしても、commit はフォルダの親に書かない", () => {

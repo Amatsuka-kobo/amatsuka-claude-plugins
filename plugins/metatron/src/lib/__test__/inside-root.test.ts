@@ -57,3 +57,31 @@ test("pathInside は、切れたリンクの相対パスを親のリンクを解
   fs.symlinkSync("pkgs/p", path.join(root, "p"))
   expect(pathInside(path.join(root, "p/ARCHITECTURE.md"), root)).toBe(true)
 })
+
+test("pathInside は、同じ切れたリンクを何度も書いた鎖でも、たどったリンクの総数で止まる", () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "metatron-inside-"))
+  )
+  tmpDirs.push(root)
+  for (let k = 0; k < 14; k++) {
+    const next = `l${String(k + 1)}`
+    fs.symlinkSync(
+      `${next}/../${next}/../${next}`,
+      path.join(root, `l${String(k)}`)
+    )
+  }
+  fs.symlinkSync("l0", path.join(root, "ARCHITECTURE.md"))
+  const started = performance.now()
+  pathInside(path.join(root, "ARCHITECTURE.md"), root)
+  expect(performance.now() - started).toBeLessThan(2000)
+})
+
+test("pathInside は、無い要素の後の .. を解けないものとして外にする", () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "metatron-inside-"))
+  )
+  tmpDirs.push(root)
+  fs.writeFileSync(path.join(root, "notes.md"), "N")
+  fs.symlinkSync("missing/../notes.md", path.join(root, "ARCHITECTURE.md"))
+  expect(pathInside(path.join(root, "ARCHITECTURE.md"), root)).toBe(false)
+})

@@ -88,6 +88,11 @@ export interface DocumentRead {
   warnings: string[]
 }
 
+/** フォルダ自体が docRoot の外を指すときの説明。 */
+export function outsideFolderMessage(dir: string): string {
+  return `${dir} の実体が、metatron.config.json のあるフォルダの外にあるため、走査しません。そのフォルダの外を指すシンボリックリンクになっていないか確かめてください。`
+}
+
 /** readDocument が outside を返した文書の説明。 */
 export function outsideDocumentMessage(filePath: string): string {
   return `${filePath} の実体が、metatron.config.json のあるフォルダの中の通常のファイルではないため、読みません。そのフォルダの外を指すシンボリックリンクや、フォルダになっていないか確かめてください。`
