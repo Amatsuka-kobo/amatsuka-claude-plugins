@@ -26,11 +26,13 @@
 
 `gh issue list --search "<要約のキーワード>"` で探す。
 
+## リポジトリを確かめる
+
+`gh repo view` を実行する(`ticketProject` のリポジトリでは `gh repo view <ticketProject>`)。失敗したら、確かめられないとして理由を返す。
+
 ## ラベルを確かめる
 
 ラベルの名前ごとに、`gh label list --search <名前> --json name` の出力に、名前が一致する(大文字小文字不問)ラベルがあるかを見る。`ticketProject` のリポジトリを対象にするときは、`-R <ticketProject>` を付ける。
-
-先に `gh repo view` を実行し(`ticketProject` のリポジトリでは `gh repo view <ticketProject>`)、失敗したときは、ラベルを確かめられないとして理由を返す。
 
 ## ラベルを作る
 
@@ -58,6 +60,8 @@
 - Markdown 形式(`.md`): 先頭の frontmatter(`name`・`about`・`title`・`labels`)を読み、本文の見出し構造を保って所見の情報を埋める。
 
 ## 課題を起票する
+
+標準の run の intent フェーズでは、gh-utility `issue-craft` に任せる。使えないときと、ほかの場面では、次のとおり自分で起票する。
 
 本文をファイルに書き、別の Bash 呼び出しで `gh issue create --title "<タイトル>" --body-file <本文のファイル> --label "<ラベル>"` を実行する。複数のラベルは `--label` を繰り返す。`-T` / `--template` と `-w` / `--web` は使わない。親 Issue には `--label codiel --label story` を、サブ Issue には `--label codiel --label subtask` を付ける。
 
