@@ -39,7 +39,7 @@ export function hook(
     tool_name: toolName,
     tool_input: { file_path: filePath }
   })
-  const out = runTs(HOOK, [], { input, env: { ...process.env } })
+  const out = runTs(HOOK, [], { input })
   if (out === "") return null
   return (JSON.parse(out) as { hookSpecificOutput: HookOutput })
     .hookSpecificOutput

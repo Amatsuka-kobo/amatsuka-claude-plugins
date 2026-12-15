@@ -186,6 +186,12 @@ test("implement と test-loop と fix-loop の間、config.json への Write と
   }
 })
 
+test("文書フェーズ(intent)の間も、config.json への Write は deny になり、run の文書は通す", () => {
+  const root = setupRun()
+  expect(decision(root, ".codiel/config.json")).toBe("deny")
+  expect(decision(root, ".codiel/runs/demo/intent.md")).toBe(null)
+})
+
 test("awaiting_human の run でも config.json への Write は deny になる", () => {
   const root = setupRun()
   advanceRunTo(root, "implement")

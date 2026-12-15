@@ -1,5 +1,6 @@
 import { expect, test } from "vitest"
 import { hook } from "./helpers/guard-bash-fixtures.js"
+import { patchState } from "./helpers/guard-write-fixtures.js"
 import { newProject, setupRun } from "./helpers/run-setup.js"
 
 // --- .codiel/config.json の保護(testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐ) ---
@@ -28,6 +29,18 @@ test("run が active の間、config.json への書き込みの各形は deny �
   // worktree の中の写しも止める
   const copy = ".codiel/worktrees/demo/s1/.codiel/config.json"
   expect(hook(root, `echo x > ${copy}`)?.permissionDecision).toBe("deny")
+})
+
+test("run が awaiting_human の間も、config.json への書き込みの各形は deny になる", () => {
+  const root = setupRun()
+  patchState(root, (s) => {
+    s.status = "awaiting_human"
+  })
+  for (const form of WRITE_FORMS)
+    expect(
+      hook(root, form(".codiel/config.json"))?.permissionDecision,
+      form(".codiel/config.json")
+    ).toBe("deny")
 })
 
 test("config.json を書き換える複合コマンドと、.codiel ごとの rm・cp は deny になる", () => {
