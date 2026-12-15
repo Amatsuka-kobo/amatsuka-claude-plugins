@@ -1225,9 +1225,13 @@ export function readArchitectureFile(
     if (!pathInside(filePath, root)) {
       outside = true
     } else {
-      const real = realFileInside(filePath, root)
+      let real = realFileInside(filePath, root)
       // 行き着く先が中でまだ無いなら未作成(ENOENT)。あるのに通常のファイルでなければ外。
-      if (real === null) fs.statSync(filePath)
+      // 確かめてから stat までに作られた文書を外と警告しないよう、確かめ直す。
+      if (real === null) {
+        fs.statSync(filePath)
+        real = realFileInside(filePath, root)
+      }
       const buf = real === null ? null : readRealFile(real)
       if (buf === null) outside = true
       else {

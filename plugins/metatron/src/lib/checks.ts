@@ -503,7 +503,7 @@ export function runChecks(root: string, checks: CheckDefinition[]): ChecksRun {
       // 実体を確かめ直すと、ファイル数×検査数だけ realpath が増えて遅くなる)。
       let buf: Buffer | null
       try {
-        buf = readRealFile(path.join(root, file))
+        buf = readRealFile(path.join(realRoot, file))
       } catch {
         return {
           ok: false,
