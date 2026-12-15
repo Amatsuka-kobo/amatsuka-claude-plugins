@@ -64,11 +64,11 @@ try {
             stopHint +
             `次に進めるフェーズを codiel-state start-phase <フェーズ> --slug ${runId} で開始してから` +
             `(スキップするフェーズなら先に codiel-state skip-phase <フェーズ> --slug ${runId} --reason "<理由>" で飛ばしてから)、` +
-            `codiel-state mark-ask <フェーズ> --slug ${runId} --kind confirm で awaiting_human にしてから停止すること。` +
-            `finalize へ進むときは start-phase を使わず、codiel-state mark-ask finalize --slug ${runId} --kind confirm で直接 awaiting_human にすること。` +
+            `codiel-state mark-ask <フェーズ> --slug ${runId} で awaiting_human にしてから停止すること。` +
+            `finalize へ進むときは start-phase を使わず、codiel-state mark-ask finalize --slug ${runId} で直接 awaiting_human にすること。` +
             // 並列ステージの in_progress のきょうだいへの確認案内(M2-FX5-B b)。
             (inProgressSibling
-              ? `同じステージの ${inProgressSibling} が in_progress のまま残っているなら、次のフェーズへ進む前に codiel-state mark-ask ${inProgressSibling} --slug ${runId} --kind confirm で確認すること。`
+              ? `同じステージの ${inProgressSibling} が in_progress のまま残っているなら、次のフェーズへ進む前に codiel-state mark-ask ${inProgressSibling} --slug ${runId} で確認すること。`
               : "")
         }
       } else if (run.state.phases[phase].status === "pending") {
@@ -81,13 +81,13 @@ try {
           (phase === "adjust"
             ? `phase の adjust は pending なので、codiel-state adjust-start --slug ${runId} で入ること(start-phase は使えない)。`
             : phase === "finalize"
-              ? `phase の finalize は pending なので、codiel-state mark-ask finalize --slug ${runId} --kind confirm で確認してから進めること(start-phase は使わない)。`
+              ? `phase の finalize は pending なので、codiel-state mark-ask finalize --slug ${runId} で確認してから進めること(start-phase は使わない)。`
               : `phase の ${phase} は pending なので、codiel-state start-phase ${phase} --slug ${runId} で開始してから進めること。`)
       } else {
         reason =
           `${header}` +
           stopHint +
-          `人に確認して止まるときは codiel-state mark-ask ${phase} --slug ${runId} --kind confirm で awaiting_human にしてから停止すること。` +
+          `人に確認して止まるときは codiel-state mark-ask ${phase} --slug ${runId} で awaiting_human にしてから停止すること。` +
           // 委譲の完了を待つ停止は、待ちを記録すれば通る(設計書 §10.2.2)
           `委譲の完了を待つなら、codiel-state wait-add で待ちを記録してから停止すること。`
       }

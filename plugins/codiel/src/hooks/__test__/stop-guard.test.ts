@@ -225,7 +225,7 @@ test("stop-guard: phase が pending の adjust には adjust-start を、finaliz
   writeState(p, st)
   const finalize = JSON.parse(callHook(STOP_GUARD, root).stdout)
   expect(finalize.reason).toContain(
-    "codiel-state mark-ask finalize --slug demo --kind confirm"
+    "codiel-state mark-ask finalize --slug demo"
   )
   expect(finalize.reason).not.toContain("start-phase finalize")
 })
@@ -257,11 +257,11 @@ test("stop-guard: 入力に stop_hook_active: true → run active でも出力�
   expect(result.stdout.trim()).toBe("")
 })
 
-test("stop-guard: phase が in_progress のとき mark-ask --kind confirm での確認を案内する(決定 52)", () => {
+test("stop-guard: phase が in_progress のとき mark-ask での確認を案内する(決定 52)", () => {
   const root = setupRunAtIntent()
   const result = callHook(STOP_GUARD, root)
   const parsed = JSON.parse(result.stdout)
-  expect(parsed.reason).toMatch(/mark-ask intent --slug demo --kind confirm/)
+  expect(parsed.reason).toMatch(/mark-ask intent --slug demo/)
   expect(parsed.reason).toMatch(/awaiting_human/)
 })
 
@@ -318,10 +318,8 @@ test("stop-guard: phase が passed のとき次に進めるフェーズの start
   expect(parsed.reason).toMatch(
     /codiel-state skip-phase <フェーズ> --slug demo --reason "<理由>"/
   )
-  expect(parsed.reason).toMatch(
-    /mark-ask <フェーズ> --slug demo --kind confirm/
-  )
-  expect(parsed.reason).toMatch(/mark-ask finalize --slug demo --kind confirm/)
+  expect(parsed.reason).toMatch(/mark-ask <フェーズ> --slug demo/)
+  expect(parsed.reason).toMatch(/mark-ask finalize --slug demo/)
   expect(parsed.reason).not.toMatch(/undefined/)
 })
 
@@ -382,9 +380,7 @@ test("stop-guard: 並列ステージで別フェーズが in_progress のとき�
   const result = callHook(STOP_GUARD, root)
   const parsed = JSON.parse(result.stdout)
   expect(parsed.reason).toMatch(/phase: dev-plan/)
-  expect(parsed.reason).toMatch(
-    /codiel-state mark-ask test-spec --slug demo --kind confirm/
-  )
+  expect(parsed.reason).toMatch(/codiel-state mark-ask test-spec --slug demo/)
 })
 
 test("stop-guard: finalize が passed で status が active のときは finalize の再実行を案内する(M2-FX5-B c)", () => {

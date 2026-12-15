@@ -1198,7 +1198,10 @@ function resolveSub(
   const statePath = path.join(subDir(parent, entry.slug), "state.json")
   // 読むだけの get は、親の run を止めた後と、サブをマージした後にも使う
   const readOnly = cmd === "get"
-  if (!readOnly && TERMINAL.has(parent.state.status))
+  // resume --sub は、サブの state の待ちを解くだけなので、止めた親の run にも通す。
+  // 親が stopped でも解けないと、reopen --to intent --mode standard の案内が行き止まりになる
+  const resuming = cmd === "resume" && parent.state.status === "stopped"
+  if (!readOnly && !resuming && TERMINAL.has(parent.state.status))
     fail(
       `親の run が終端状態です(${parent.state.status})。サブ intent の state は進められません`
     )
@@ -1221,7 +1224,8 @@ function resolveSub(
   }
   if (!isSubStateShape(state))
     fail(`サブの state を読めません: ${statePath}(フェーズが欠けています)`)
-  if (readOnly)
+  // resume は git を呼ばないので、worktree の記録も実体も問わない
+  if (readOnly || cmd === "resume")
     return {
       parent,
       entry,

@@ -954,7 +954,8 @@ function resolveSub(root, flags, cmd) {
   const entry = findSub(parent, flags.sub);
   const statePath = path3.join(subDir(parent, entry.slug), "state.json");
   const readOnly = cmd === "get";
-  if (!readOnly && TERMINAL.has(parent.state.status))
+  const resuming = cmd === "resume" && parent.state.status === "stopped";
+  if (!readOnly && !resuming && TERMINAL.has(parent.state.status))
     fail(
       `\u89AA\u306E run \u304C\u7D42\u7AEF\u72B6\u614B\u3067\u3059(${parent.state.status})\u3002\u30B5\u30D6 intent \u306E state \u306F\u9032\u3081\u3089\u308C\u307E\u305B\u3093`
     );
@@ -976,7 +977,7 @@ function resolveSub(root, flags, cmd) {
   }
   if (!isSubStateShape(state))
     fail(`\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u307E\u305B\u3093: ${statePath}(\u30D5\u30A7\u30FC\u30BA\u304C\u6B20\u3051\u3066\u3044\u307E\u3059)`);
-  if (readOnly)
+  if (readOnly || cmd === "resume")
     return {
       parent,
       entry,
