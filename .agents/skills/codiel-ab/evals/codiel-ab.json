@@ -12,7 +12,7 @@
     "should_trigger": true
   },
   {
-    "query": "orchestrating-runs の references を整理しました。これで Raguel の ASK や hook の確認待ちが増えていないか、整理前のコミットと並べて測ってもらえますか",
+    "query": "orchestrating-runs の references を整理しました。これで人への確認や hook の確認待ちが増えていないか、整理前のコミットと並べて測ってもらえますか",
     "should_trigger": true
   },
   {
@@ -64,7 +64,7 @@
     "should_trigger": false
   },
   {
-    "query": "Raguel の evaluate_plan が ASK ばっかり返してくる。なんでか調べて",
+    "query": "codiel の run が review フェーズで止まったまま動かない。なんでか調べて",
     "should_trigger": false
   },
   {

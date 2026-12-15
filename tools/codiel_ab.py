@@ -619,9 +619,11 @@ def measure(run_dir, contracts):
         except Exception:  # 区間が見つからない transcript は合計を出せない
             tokens = None
     m.update({"合計トークン": tokens or None, "ターン数": turns, "1ターンのコンテキスト(中央値)": median})
-    verdicts = [e.get("verdict") for e in jsonl(next(iter(run_dir.glob("raguel/evaluations.jsonl")), run_dir / "none"))]
-    m.update({"Raguel の評価回数": len(verdicts), "Raguel の ASK": verdicts.count("ASK"), "Raguel の STOP": verdicts.count("STOP"),
-              "test-loop の修正回数": (phases.get("test-loop") or {}).get("attempts"),
+    # Raguel の記録は Raguel を使う 1.3 以前の run にだけある。1.4 以降の run は指標を出さない
+    if next(iter(run_dir.glob("raguel/evaluations.jsonl")), None):
+        verdicts = [e.get("verdict") for e in jsonl(next(iter(run_dir.glob("raguel/evaluations.jsonl"))))]
+        m.update({"Raguel の評価回数": len(verdicts), "Raguel の ASK": verdicts.count("ASK"), "Raguel の STOP": verdicts.count("STOP")})
+    m.update({"test-loop の修正回数": (phases.get("test-loop") or {}).get("attempts"),
               "fix-loop の修正回数": (phases.get("fix-loop") or {}).get("attempts")})
     # review-checks-<m>.md は review の報告ではないので、番号だけの名前を数える
     reviews = sorted(run_dir.glob("codiel-runs/*/try-*/reports/review-[0-9]*.md"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
