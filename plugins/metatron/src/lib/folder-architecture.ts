@@ -11,7 +11,7 @@ import {
 import { pathsInCommand } from "./bash-paths.js"
 import type { ResolvedConfig } from "./config.js"
 import type { HookInput } from "./hook-input.js"
-import { outsideRootWarning, realFileInside } from "./inside-root.js"
+import { outsideRootWarning } from "./inside-root.js"
 import { patchPaths } from "./patch-paths.js"
 import { fitToBudget, PLATFORM_MAX_CHARS } from "./render-architecture.js"
 
@@ -175,19 +175,14 @@ export function buildFolderContext(
         .relative(config.docRoot, absolute)
         .split(path.sep)
         .join("/")
-      // docRoot の外を指す symlink の先は読まない。中身がモデルの API へ送られる。
-      // 読むのは確かめた実体パスにする。確かめた後にリンクを差し替えられても、外を読まない。
-      const real = fs.existsSync(absolute)
-        ? realFileInside(absolute, config.docRoot)
-        : absolute
-      if (real === null) {
+      const file = readArchitectureFile(absolute, config.docRoot)
+      if (file.outside) {
         // 警告はその会話で 1 回だけ出す(記録できないときは毎回出す)。記録は注入と別の名前にし、
         // 会話の途中でリンクを直したら次の操作で注入する。
         if (mark(dir, `${absolute}\0outside`) !== "injected")
           warnings.push(outsideRootWarning(relative))
         continue
       }
-      const file = readArchitectureFile(real)
       if (!file.exists || file.text.trim() === "") continue
       const marker = mark(dir, absolute)
       if (marker === "injected") continue

@@ -31,9 +31,20 @@ function readRealFile(real) {
     throw error;
   }
   try {
-    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null;
+    const opened = fs.fstatSync(fd, { bigint: true });
+    if (!opened.isFile() || !isOpenedAt(real, fd, opened)) return null;
+    return fs.readFileSync(fd);
   } finally {
     fs.closeSync(fd);
+  }
+}
+function isOpenedAt(real, fd, opened) {
+  try {
+    const now = fs.statSync(real, { bigint: true });
+    return now.dev === opened.dev && now.ino === opened.ino && fs.realpathSync(real) === real && // 上の2つは別々の時点のパスを見る。間で親のディレクトリを戻されると両方を通る。
+    (process.platform !== "linux" || fs.readlinkSync(`/proc/self/fd/${fd}`) === real);
+  } catch {
+    return false;
   }
 }
 function errno(code, message) {
@@ -220,13 +231,27 @@ function parseArchitectureForRead(text) {
   if (doc.error === null) return doc;
   return { ...doc, warnings: [...doc.warnings, UNCLOSED_FENCE_WARNING] };
 }
-function readArchitectureFile(filePath) {
+function readArchitectureFile(filePath, root) {
   const warnings = [];
   let text = "";
   let exists = false;
+  let outside = false;
   try {
-    text = fs2.readFileSync(filePath, "utf8");
-    exists = true;
+    if (!pathInside(filePath, root)) {
+      outside = true;
+    } else {
+      let real = realFileInside(filePath, root);
+      if (real === null) {
+        fs2.statSync(filePath);
+        real = realFileInside(filePath, root);
+      }
+      const buf = real === null ? null : readRealFile(real);
+      if (buf === null) outside = true;
+      else {
+        text = buf.toString("utf8");
+        exists = true;
+      }
+    }
   } catch (err) {
     const code = err?.code;
     if (code !== "ENOENT") {
@@ -239,6 +264,7 @@ function readArchitectureFile(filePath) {
   return {
     path: filePath,
     exists,
+    outside,
     text,
     doc,
     warnings: [...warnings, ...doc.warnings]
@@ -782,19 +808,14 @@ function migrationLines(config, hasArchitecture) {
   return { lines, screen };
 }
 function readArchitecture(config) {
-  let target = config.architecturePath;
-  if (fs4.existsSync(target)) {
-    const real = realFileInside(target, config.docRoot);
-    if (real === null) {
-      return {
-        doc: null,
-        unreadable: true,
-        warnings: [outsideRootWarning(config.architectureRelative)]
-      };
-    }
-    target = real;
+  const file = readArchitectureFile(config.architecturePath, config.docRoot);
+  if (file.outside) {
+    return {
+      doc: null,
+      unreadable: true,
+      warnings: [outsideRootWarning(config.architectureRelative)]
+    };
   }
-  const file = readArchitectureFile(target);
   const empty = !file.exists || file.text.trim() === "";
   return {
     doc: empty ? null : file.doc,

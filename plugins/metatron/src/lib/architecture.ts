@@ -21,6 +21,7 @@ import {
   type ChecksParse,
   parseChecksContent
 } from "./checks.js"
+import { pathInside, readRealFile, realFileInside } from "./inside-root.js"
 
 /** 契約 §4-1。ファイルタイトルの行。 */
 export const ARCHITECTURE_TITLE = "# ARCHITECTURE"
@@ -1198,22 +1199,46 @@ export interface ArchitectureFile {
   path: string
   /** 読み取りに成功したか。存在しない・読めないのいずれも false。 */
   exists: boolean
+  /** 実体が root の外か、通常のファイルでないため読まなかった。 */
+  outside: boolean
   text: string
   doc: ArchitectureDocument
   warnings: string[]
 }
 
 /**
- * 読み取り経路の入口。存在しない場合も読めない場合も例外を投げず、
+ * hook が文書を読む窓口。存在しない場合も読めない場合も例外を投げず、
  * 空文書として返す(第 2 層・フェイルオープン)。
+ * root の外を指す symlink の先は読まない。本文がモデルの API へ送られる。
+ * 確かめた実体パスをリンクをたどらずに開くので、確かめた後に差し替えられても外を読まない。
  */
-export function readArchitectureFile(filePath: string): ArchitectureFile {
+export function readArchitectureFile(
+  filePath: string,
+  root: string
+): ArchitectureFile {
   const warnings: string[] = []
   let text = ""
   let exists = false
+  let outside = false
   try {
-    text = fs.readFileSync(filePath, "utf8")
-    exists = true
+    // 外を指す切れたリンクも、確かめた後に先を作られうるので外として扱う。
+    if (!pathInside(filePath, root)) {
+      outside = true
+    } else {
+      let real = realFileInside(filePath, root)
+      // 行き着く先が中でまだ無いなら未作成(ENOENT)。あるのに通常のファイルでなければ外。
+      // 確かめてから stat までに作られた文書を外と警告しないよう、確かめ直す。
+      if (real === null) {
+        fs.statSync(filePath)
+        real = realFileInside(filePath, root)
+      }
+      const buf = real === null ? null : readRealFile(real)
+      if (buf === null) outside = true
+      else {
+        text = buf.toString("utf8")
+        exists = true
+      }
+    }
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code
     if (code !== "ENOENT") {
@@ -1226,6 +1251,7 @@ export function readArchitectureFile(filePath: string): ArchitectureFile {
   return {
     path: filePath,
     exists,
+    outside,
     text,
     doc,
     warnings: [...warnings, ...doc.warnings]
