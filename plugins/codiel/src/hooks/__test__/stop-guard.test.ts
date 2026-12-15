@@ -14,7 +14,9 @@ const SLUG = "demo"
 const INIT_FLAGS = [
   "--intent",
   "docs/intents/2026-09-27-demo.md",
-  "--integration",
+  "--ticket",
+  "github",
+  "--vcs",
   "github",
   "--scale",
   "standard",
@@ -27,7 +29,9 @@ const INIT_FLAGS = [
 const INIT_FLAGS_LIGHT = [
   "--intent",
   "docs/intents/2026-09-27-demo.md",
-  "--integration",
+  "--ticket",
+  "github",
+  "--vcs",
   "github",
   "--scale",
   "light",

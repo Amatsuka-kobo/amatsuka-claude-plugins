@@ -24,7 +24,8 @@ export const UNTIL_FINALIZE = [...UNTIL_REVIEW, "fix-loop", "triage"]
 
 export const INIT_DEFAULTS: Record<string, string> = {
   intent: "docs/intents/2026-09-27-demo.md",
-  integration: "github",
+  ticket: "github",
+  vcs: "github",
   scale: "standard",
   "knowledge-target": "metatron",
   "image-upload": "gh-attach,browser"

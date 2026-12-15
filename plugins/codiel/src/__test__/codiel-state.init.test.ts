@@ -22,7 +22,9 @@ test("init は slug から識別子を作り、version 2 の state を書く", (
   expect("raguelContract" in st).toBe(false)
   expect(st.intent).toBe("docs/intents/2026-09-27-demo.md")
   expect(st.issue).toBeNull()
-  expect(st.integration).toBe("github")
+  expect(st.ticket).toBe("github")
+  expect(st.vcs).toBe("github")
+  expect("integration" in st).toBe(false)
   expect(st.scale).toBe("standard")
   expect(st.knowledgeTarget).toBe("metatron")
   expect(st.imageUpload).toStrictEqual({ ghAttach: true, browser: true })
@@ -62,7 +64,9 @@ test("init は --slug と --intent を必須とする", () => {
     "init",
     "--intent",
     "docs/intents/x.md",
-    "--integration",
+    "--ticket",
+    "github",
+    "--vcs",
     "github",
     "--scale",
     "standard",
@@ -146,11 +150,15 @@ test("init は issue-<N> の形の slug を拒否し、issue-tracker は受け�
   expect(ok.out.state.runId).toBe("issue-tracker")
 })
 
-test("init は --integration と --scale を必須とし、値域の外を拒否する", () => {
+test("init は --ticket・--vcs・--scale を必須とし、値域の外を拒否する", () => {
   const root = tmpProject()
   const cases: [Record<string, string | null>, RegExp][] = [
-    [{ integration: null }, /--integration が必要です/],
-    [{ integration: "gitlab" }, /不正な --integration: gitlab/],
+    [{ ticket: null }, /--ticket が必要です/],
+    [{ vcs: null }, /--vcs が必要です/],
+    // auto は、開始時の判定で決めた値に直してから渡す
+    [{ ticket: "auto" }, /不正な --ticket: auto/],
+    [{ vcs: "auto" }, /不正な --vcs: auto/],
+    [{ ticket: "artifacts" }, /不正な --ticket: artifacts/],
     [{ scale: null }, /--scale が必要です/],
     [{ scale: "heavy" }, /不正な --scale: heavy/]
   ]
@@ -160,9 +168,55 @@ test("init は --integration と --scale を必須とし、値域の外を拒否
     expect(r.err).toMatch(msg)
   }
   expect(fs.existsSync(statePath(root, "demo"))).toBe(false)
-  const local = init(root, "demo", { integration: "local", scale: "light" })
-  expect(local.out.state.integration).toBe("local")
+  const local = init(root, "demo", {
+    ticket: "none",
+    vcs: "none",
+    scale: "light"
+  })
+  expect(local.out.state).toMatchObject({ ticket: "none", vcs: "none" })
   expect(local.out.state.scale).toBe("light")
+})
+
+test("init は ticket と vcs を別々に記録し、--issue をサービスの形で受ける", () => {
+  const cases: [string, string, string, number | string | null][] = [
+    ["backlog", "github", "PROJ-123", "PROJ-123"],
+    ["backlog", "artifacts", "MY_PROJ2-1", "MY_PROJ2-1"],
+    ["gitlab", "backlog", "12", 12],
+    ["github", "gitlab", "12", 12],
+    ["none", "github", "12", 12]
+  ]
+  for (const [ticket, vcs, issue, saved] of cases) {
+    const r = init(tmpProject(), "demo", { ticket, vcs, issue })
+    expect(r.code, `${ticket}/${vcs}`).toBe(0)
+    expect(r.out.state).toMatchObject({ ticket, vcs, issue: saved })
+  }
+  for (const [ticket, issue] of [
+    ["backlog", "12"],
+    ["backlog", "proj-1"],
+    ["backlog", "PROJ-0"],
+    ["backlog", "PROJ-1; ls"],
+    ["github", "PROJ-123"],
+    ["gitlab", "0"],
+    ["none", "PROJ-123"]
+  ]) {
+    const r = init(tmpProject(), "demo", { ticket, issue })
+    expect(r.code, `${ticket} ${issue}`).toBe(1)
+    expect(r.err).toMatch(/不正な --issue/)
+  }
+})
+
+test("imageUpload は、ticket か vcs のどちらかが github なら記録する", () => {
+  for (const [ticket, vcs, kept] of [
+    ["github", "gitlab", true],
+    ["backlog", "github", true],
+    ["backlog", "gitlab", false]
+  ] as const) {
+    const r = init(tmpProject(), "demo", { ticket, vcs })
+    expect(r.out.state.imageUpload, `${ticket}/${vcs}`).toStrictEqual({
+      ghAttach: kept,
+      browser: kept
+    })
+  }
 })
 
 // --- knowledgeTarget ---
@@ -234,7 +288,7 @@ test("init は --image-upload の省略と値域の外を拒否する", () => {
   expect(fs.existsSync(statePath(root, "demo"))).toBe(false)
 })
 
-test("integration が local の run は --image-upload にかかわらず imageUpload を両方 false にする", () => {
+test("ticket と vcs のどちらも github でない run は --image-upload にかかわらず imageUpload を両方 false にする", () => {
   const root = tmpProject()
   for (const [i, value] of [
     "gh-attach",
@@ -242,7 +296,8 @@ test("integration が local の run は --image-upload にかかわらず imageU
     "gh-attach,browser"
   ].entries()) {
     const r = init(root, `local-${i}`, {
-      integration: "local",
+      ticket: "none",
+      vcs: "none",
       "image-upload": value
     })
     expect(r.code).toBe(0)
@@ -254,26 +309,29 @@ test("integration が local の run は --image-upload にかかわらず imageU
   }
   // local でも値域の外は拒否する
   const bad = init(root, "local-bad", {
-    integration: "local",
+    ticket: "none",
+    vcs: "none",
     "image-upload": "all"
   })
   expect(bad.code).toBe(1)
 })
 
-test("set-integration は integration と imageUpload を書き換え、local では imageUpload を両方 false にする", () => {
+test("set-integration は ticket・vcs・imageUpload を書き換え、GitHub を使わなければ imageUpload を両方 false にする", () => {
   const root = tmpProject()
   init(root)
   const toLocal = run(root, [
     "set-integration",
     "--slug",
     "demo",
-    "--integration",
-    "local",
+    "--ticket",
+    "none",
+    "--vcs",
+    "none",
     "--image-upload",
     "gh-attach,browser"
   ])
   expect(toLocal.code).toBe(0)
-  expect(toLocal.out.state.integration).toBe("local")
+  expect(toLocal.out.state).toMatchObject({ ticket: "none", vcs: "none" })
   expect(toLocal.out.state.imageUpload).toStrictEqual({
     ghAttach: false,
     browser: false
@@ -282,14 +340,16 @@ test("set-integration は integration と imageUpload を書き換え、local �
     "set-integration",
     "--slug",
     "demo",
-    "--integration",
+    "--ticket",
+    "github",
+    "--vcs",
     "github",
     "--image-upload",
     "gh-attach"
   ])
   expect(toGithub.code).toBe(0)
   const saved = run(root, ["get", "--slug", "demo"]).out.state
-  expect(saved.integration).toBe("github")
+  expect(saved).toMatchObject({ ticket: "github", vcs: "github" })
   expect(saved.imageUpload).toStrictEqual({ ghAttach: true, browser: false })
 })
 
@@ -298,14 +358,15 @@ test("set-integration は引数の省略・値域の外・終端の run を拒�
   init(root)
   const base = ["set-integration", "--slug", "demo"]
   const cases: [string[], RegExp][] = [
-    [["--image-upload", "none"], /--integration が必要です/],
-    [["--integration", "local"], /--image-upload が必要です/],
+    [["--image-upload", "none"], /--ticket が必要です/],
+    [["--ticket", "none", "--image-upload", "none"], /--vcs が必要です/],
+    [["--ticket", "none", "--vcs", "none"], /--image-upload が必要です/],
     [
-      ["--integration", "gitlab", "--image-upload", "none"],
-      /不正な --integration/
+      ["--ticket", "svn", "--vcs", "none", "--image-upload", "none"],
+      /不正な --ticket/
     ],
     [
-      ["--integration", "github", "--image-upload", "both"],
+      ["--ticket", "github", "--vcs", "github", "--image-upload", "both"],
       /不正な --image-upload/
     ]
   ]
@@ -314,14 +375,14 @@ test("set-integration は引数の省略・値域の外・終端の run を拒�
     expect(r.code).toBe(1)
     expect(r.err).toMatch(msg)
   }
-  expect(run(root, ["get", "--slug", "demo"]).out.state.integration).toBe(
-    "github"
-  )
+  expect(run(root, ["get", "--slug", "demo"]).out.state.vcs).toBe("github")
   run(root, ["stop", "--slug", "demo", "--reason", "test"])
   const stopped = run(root, [
     ...base,
-    "--integration",
-    "local",
+    "--ticket",
+    "none",
+    "--vcs",
+    "none",
     "--image-upload",
     "none"
   ])

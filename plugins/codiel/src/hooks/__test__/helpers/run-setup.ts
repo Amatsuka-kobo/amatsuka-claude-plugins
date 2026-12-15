@@ -9,7 +9,9 @@ export const SLUG = "demo"
 export const INIT_FLAGS = [
   "--intent",
   "docs/intents/2026-09-27-demo.md",
-  "--integration",
+  "--ticket",
+  "github",
+  "--vcs",
   "github",
   "--scale",
   "standard",

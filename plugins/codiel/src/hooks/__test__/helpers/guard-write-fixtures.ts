@@ -50,7 +50,8 @@ export const SLUG = "demo"
 // 「state.intent のファイル」の判定を実際に検証できるようにする。
 export const INIT_DEFAULTS: Record<string, string> = {
   intent: "docs/intents/2026-09-27-demo.md",
-  integration: "github",
+  ticket: "github",
+  vcs: "github",
   scale: "standard",
   "knowledge-target": "metatron",
   "image-upload": "gh-attach,browser"
@@ -87,7 +88,7 @@ export function statePathFor(root: string, slug: string): string {
 // 組み立てる(guard-write が読むのは state.json の内容だけであり、CLI 側の
 // バリデーションはここでの検証対象ではない)。手前までの GATED なフェーズは
 // pass-gate 相当、それ以外は complete-phase 相当で終える
-// (pr だけ integration が github の run に必須の pr.url を添える)。
+// (pr だけ vcs が github の run に必須の pr.url を添える)。
 export function advanceRunTo(
   root: string,
   targetPhase: string,

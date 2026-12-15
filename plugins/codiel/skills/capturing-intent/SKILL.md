@@ -25,7 +25,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 1. 前提確認とベースブランチの最新化
 
-1. `orchestrating-runs` §0 を経て起動されたときは、そこで得た `check-intent-env.mjs` の出力と判定結果(連携モード・`imageUpload`・`knowledgeTarget`・実行モード)をそのまま使う(経ていなければ `orchestrating-runs` §0 をここで行う)。`configWarnings` が空でなければ、読めた文書だけで進めて警告内容を完了報告に残す。
+1. `orchestrating-runs` §0 を経て起動されたときは、そこで得た `check-intent-env.mjs` の出力と判定結果(`ticket`・`vcs`・`imageUpload`・`knowledgeTarget`・実行モード)をそのまま使う(経ていなければ `orchestrating-runs` §0 をここで行う)。`configWarnings` が空でなければ、読めた文書だけで進めて警告内容を完了報告に残す。
 2. ベースブランチ名を (a) 同じ intent の run の `state.baseBranch` → (b) `git symbolic-ref --short refs/remotes/origin/HEAD` から `origin/` を除いた名前 → (c) ローカルに `main` と `master` の片方だけがあるときのその名前、の順で解決し、決まらなければ AskUserQuestion で聞く(`init --base-branch` に渡す)。
 3. intent を書く「開始時のブランチ」を上から順に当てはめて決める(intent パスの入口では `codiel-state get --slug <slug>` と `git rev-parse --verify --quiet refs/heads/codiel/<slug>` を先に確かめる)。
    - run が無いのに `codiel/<slug>` ブランチがあるとき: 切り替えずに止まり、ブランチ削除か別 slug かを人に確認する。
@@ -112,7 +112,7 @@ github モードで入力に Issue があるときと local モードでは、Is
 
 (4) 次を実行する(`--intent` は repoRoot 相対パス)。止まった run を再開するときは、`init` の代わりに `resume.md` の手順7の `reopen` を、`--to intent --scale <承認ゲートで選んだ規模>` を付けて実行する。
 ```
-node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス> --integration <github|local> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <N>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>]
+node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス> --ticket <github|gitlab|backlog|none> --vcs <github|gitlab|backlog|artifacts|none> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <番号か課題キー>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>]
 ```
 引数誤りは標準エラー出力に従って1回だけ直し、それ以外の失敗は `../../references/intent-common.md` の「失敗時」に従う。
 

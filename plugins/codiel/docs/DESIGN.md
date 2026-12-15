@@ -43,7 +43,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 | 人間の承認ゲート | discuss フェーズ・design ウォークスルー・adjust・triage は常設の人間参加ポイント(adjust は必ず人を待つ)。それ以外は、手順が定める確認(`mark-ask` の後に AskUserQuestion で聞く。pr フェーズの run の外のファイルの扱いと `codiel` ラベルの用意、持続層の領域名の決定、委譲先が決めずに返した単位など)だけで、自律 |
 | 成果物の置き場 | 対象プロジェクトの `.codiel/` 配下。feature ブランチにコミットする |
 | コマンド構成 | `/codiel:run [--workflow] [<Issue番号> \| <IssueのURL> \| <intentパス> \| <やりたいこと>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
-| 連携モード | `github`(gh で起票・PR・投稿する)と `local`(投稿せず記録だけで終える)の 2 択。§0 で判定し run の間固定する(§2) |
+| 連携するサービス | 課題を置くサービス(`ticket`)と、コードを置くサービス(`vcs`)を別々に持つ。`none` は、投稿せず記録だけで終える。§0 で `.codiel/config.json` の設定か自動判定から決め、run の間固定する。設定に書かれたサービスを使えないときは、`none` に替えずに止まる(§2) |
 | 実行モデル | メインセッション=オーケストレーター。文書(agenda.md・design.md・dev-plan.md・discussion.md・intent 文書と、持続層の領域ファイル・設計資料)の執筆と、テストコマンドの実行は、オーケストレーターが自分で行う。spec.md / cases.md・テストコード・実装・レビュー・E2E の実行は作業の単位とし、委譲するかは運用方針に任せる(1.1。§7) |
 | テスト仕様書 | run 使い捨てではなく**機能単位の永続資産**。機能更新時に仕様書を更新しテストケースを再生成する |
 | テスト体系 | 仕様書駆動テストは **Playwright 等の E2E** とユニットテストの両方。どちらも `spec.md`・`cases.md` を持ち、test-code フェーズが実装より先に書く(決定 73) |
@@ -66,7 +66,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
    ▼
 [intent]       オーケストレーター本体がユーザーと対話し、TOBE を聞き取って ASIS(現状調査)と
                突き合わせ、intent 文書 `docs/intents/<slug>.md` に確定する(capturing-intent の
-               手順)。連携モード(github / local)は §0 でこのフェーズより前に判定し、run の間
+               手順)。連携するサービス(`ticket` と `vcs`)は §0 でこのフェーズより前に判定し、run の間
                固定する。
                ▶ ユーザーの承認の後に `pass-gate`(承認ゲートで規模・終え方・Issue 起票の 3 項目も決める)
    ▼
@@ -227,13 +227,13 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 
 - finalize 後の run は state `awaiting_outcome` で残る。
 - **`/codiel:run` は起動時に `awaiting_outcome` の run を走査**し(`/codiel:test` では `running-regression-tests` が
-  同じ同期を行う)、連携モードに応じて次のとおり自動記録する。手順の正本は
+  同じ同期を行う)、`state.vcs` に応じて次のとおり自動記録する。手順の正本は
   `skills/orchestrating-runs/references/outcome-sync.md` である。
-  - github: `gh pr view --json state,mergedAt` で PR の現況を確認する(`state.pr.url` が null の run は local と同じに扱う)。
+  - github: `gh pr view --json state,mergedAt` で PR の現況を確認する(`state.pr.url` が null の run は none と同じに扱う)。
     - マージ済み → `codiel-state record-outcome --outcome approved`
     - マージされずクローズ → `record-outcome --outcome rejected`
     - オープンのまま → 何もしない(次回また確認)
-  - local: `git merge-base --is-ancestor <run ブランチ> <ベースブランチ>` が真なら取り込み済み
+  - none: `git merge-base --is-ancestor <run ブランチ> <ベースブランチ>` が真なら取り込み済み
     として `record-outcome --outcome approved`。偽なら squash merge・未取り込み・却下を履歴だけでは
     区別できないため、`mark-ask` を呼ばずに AskUserQuestion で「取り込み済み」「却下」「未定」を聞く。
 - **incident(マージした変更で実害が出た場合)だけは自動検知できない**ため、人間が明示的に申告したときに
@@ -332,10 +332,11 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 {
   "version": 2,
   "runId": "add-dark-mode-toggle",       // slug。intent フェーズの承認ゲートで決める
-  "issue": null,                          // Issue が無い run では null
+  "issue": null,                          // 課題の番号。Backlog では課題キーの文字列("PROJ-123")。課題が無い run では null
   "intent": "docs/intents/2026-09-27-add-dark-mode-toggle.md",
   "branch": "codiel/add-dark-mode-toggle",   // ブランチは slug ごとに 1 本。止まった run を戻した後も同じブランチを使う
-  "integration": "github",                // "github" | "local"。§0 で判定し run の間固定
+  "ticket": "github",                     // 課題を置くサービス。"github" | "gitlab" | "backlog" | "none"。§0 で決め run の間固定
+  "vcs": "github",                        // コードを置くサービス。"github" | "gitlab" | "backlog" | "artifacts" | "none"。1.3 までの integration は、読むときにこの 2 つへ直す
   "scale": "standard",                    // "standard" | "light"
   "imageUpload": { "ghAttach": true, "browser": false },
   "knowledgeTarget": "metatron",          // "metatron" | "intents"。プロジェクトが metatron.config.json を持ち、metatron が構造の文書を管理しているか
@@ -1051,7 +1052,7 @@ plugins/codiel/
     guard-write.mjs           # PreToolUse(Edit / Write)のフックスクリプト(§8)
     stop-guard.mjs            # Stop のフックスクリプト(§8)
     lib.mjs                   # フックスクリプトと環境判定が共有する関数
-    check-intent-env.mjs      # 前提確認・連携モード判定に使う環境判定スクリプト
+    check-intent-env.mjs      # 前提確認と、連携するサービスの判定に使う環境判定スクリプト
     install-harness.sh        # .codiel/ 配下のディレクトリを機械的に配置(initializing-harness から呼ばれる)
     link-sub-issue.mjs        # サブ Issue を親 Issue の Sub-issues につなぐ(§13)
   workflows/
@@ -1390,6 +1391,12 @@ run の外のファイルの扱い(pr フェーズの開始時)・持続層の�
 - hooks は、Raguel の設定と記録を守る保護を持たない。state.json の保護、ドメインの外への書き込みの確認、run 中の `.codiel/config.json` への書き込みの拒否(`testsDir` と `runsDir` を守る)は残した
 
 通した時点の HEAD を、コードを書くフェーズの `start-phase` で照らす連続性の検査は残した(§3)。文書のフェーズが直前のときに許すパスは、評価の記録に代えて、固定の一覧にした。
+
+### 連携するサービスを 2 つに分けた
+
+1.3 までの `integration`(`github` か `local`)を、課題を置くサービス `ticket` と、コードを置くサービス `vcs` に分けた(§2・§4)。1.3 の state は `readState` が読むときに直す(`github` は両方を `github`、`local` は両方を `none`)。書き込むと新しい形だけが残る。
+
+指示書の「github モード」「local モード」は、課題の操作では `ticket`、push・PR・レビューの投稿の操作では `vcs` の値を指す。定義は `orchestrating-runs` の本文の §0 と `sub-contract.md` に置く。
 
 ### /codiel:init の移行
 

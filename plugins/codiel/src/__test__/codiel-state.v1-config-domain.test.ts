@@ -81,7 +81,15 @@ test("v1 の run には get と stop だけが通り、ほかのコマンドは 
     ["wait-add", "--id", "w-1", "--purpose", "p"],
     ["wait-done", "--id", "w-1"],
     ["wait-clear"],
-    ["set-integration", "--integration", "local", "--image-upload", "none"],
+    [
+      "set-integration",
+      "--ticket",
+      "none",
+      "--vcs",
+      "none",
+      "--image-upload",
+      "none"
+    ],
     ["record-attempt", "design"],
     ["close"],
     ["finalize"],
@@ -353,7 +361,15 @@ test("M4 より前の state の run には get と stop だけが通り、ほか
     ["wait-add", "--id", "w-1", "--purpose", "p"],
     ["wait-done", "--id", "w-1"],
     ["wait-clear"],
-    ["set-integration", "--integration", "local", "--image-upload", "none"],
+    [
+      "set-integration",
+      "--ticket",
+      "none",
+      "--vcs",
+      "none",
+      "--image-upload",
+      "none"
+    ],
     ["record-attempt", "intent"],
     ["close"],
     ["finalize"],

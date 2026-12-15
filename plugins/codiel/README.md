@@ -77,8 +77,8 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 
 ```
 [intent]        TOBE を聞き取り ASIS(現状調査)と突き合わせ、intent 文書
-                 docs/intents/<slug>.md に確定(連携モード github/local は
-                 このフェーズより前に判定)
+                 docs/intents/<slug>.md に確定(連携するサービスは
+                 このフェーズより前に決める)
 [discuss]        論点リストを基にユーザーとディスカッションし、設計方針・スコープを合意
                  (合意は discussion.md に記録。軽量な run では skip)
 [workflow]       `--workflow` の run だけで進める。親 intent を分けたサブ intent ごとに、design から
@@ -213,7 +213,8 @@ repoRoot からの相対パスで書きます。値は、空でない文字列�
 不正な値のときは、codiel-state が理由を示して失敗します。`.codiel/config.json` の未知のキーは無視されます(`hosts` の中を除く)。
 
 チケットを置くサービスとコードを置くサービスは、`.codiel/config.json` の次のキーで別々に選びます。片方だけを書くこともできます。
-`/codiel:init` が聞き取って書きます。`auto` のときとキーが無いときは、run の開始時に remote から自動で判定します。
+`/codiel:init` が聞き取って書きます。`auto` のときとキーが無いときは、run の開始時に remote から自動で判定します。remote が GitHub で `gh` が認証済みなら GitHub を、それ以外は「使わない」を選びます。
+サービスを書いたのに、CLI が無いか認証が通らなくて使えないときは、run を始めずに止まり、足りないものを示します。
 
 | キー | 値 |
 |---|---|

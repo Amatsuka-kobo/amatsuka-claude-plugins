@@ -342,7 +342,6 @@ var SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 var SLUG_MAX = 40;
 var V1_RUN_RE = /^issue-\d+$/;
 var INTENT_PATH_RE = /^docs\/intents\/[^/]+\.md$/;
-var INTEGRATIONS = ["github", "local"];
 var REMOVED_FLAGS = [
   "human-approved",
   "jev-approved",
@@ -427,6 +426,8 @@ var TICKET_PROJECT_FORMS = {
   gitlab: { re: /^\w[\w.-]*(?:\/[\w.][\w.-]*)+$/, form: "group/project" },
   backlog: { re: /^[A-Z][A-Z0-9_]*$/, form: "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30AD\u30FC(PROJ \u306A\u3069)" }
 };
+var STATE_TICKETS = TICKET_SERVICES.filter((s) => s !== "auto");
+var STATE_VCS = VCS_SERVICES.filter((s) => s !== "auto");
 var HOST_SERVICES = ["gitlab", "backlog"];
 var fail = (msg, code = 1) => {
   process.stderr.write(`${msg}
@@ -459,6 +460,13 @@ function readState(p) {
       verdict: null,
       note: null
     };
+  const old = st;
+  if (old.ticket === void 0 || old.vcs === void 0) {
+    const service = old.integration === "local" ? "none" : "github";
+    st.ticket = service;
+    st.vcs = service;
+  }
+  delete old.integration;
   return st;
 }
 function writeState(p, state) {
@@ -766,14 +774,37 @@ function oneOf(flags, name, values) {
     fail(`\u4E0D\u6B63\u306A --${name}: ${v}\u3002\u8A31\u3055\u308C\u308B\u5024\u306F ${values.join(", ")} \u3067\u3059`);
   return v;
 }
-function imageUpload(flags, integration) {
+function hasPullRequests(st) {
+  return st.vcs !== "none" && st.vcs !== "artifacts";
+}
+function servicesOf(flags) {
+  return {
+    ticket: oneOf(flags, "ticket", STATE_TICKETS),
+    vcs: oneOf(flags, "vcs", STATE_VCS)
+  };
+}
+function issueOf(flags, ticket) {
+  if (!("issue" in flags)) return null;
+  const v = flags.issue ?? "";
+  if (ticket === "backlog") {
+    if (!/^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(v))
+      fail(
+        `\u4E0D\u6B63\u306A --issue: ${v}\u3002Backlog \u306E\u8AB2\u984C\u30AD\u30FC(PROJ-123 \u306E\u5F62)\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`
+      );
+    return v;
+  }
+  if (!/^[1-9]\d*$/.test(v) || !Number.isSafeInteger(Number(v)))
+    fail(`\u4E0D\u6B63\u306A --issue: ${v}`);
+  return Number(v);
+}
+function imageUpload(flags, services) {
   const v = oneOf(flags, "image-upload", [
     "gh-attach",
     "browser",
     "gh-attach,browser",
     "none"
   ]);
-  const github = integration === "github";
+  const github = services.ticket === "github" || services.vcs === "github";
   return {
     ghAttach: github && v.includes("gh-attach"),
     browser: github && v.includes("browser")
@@ -942,7 +973,8 @@ function newSubState(parent, entry) {
       issue: entry.issue,
       intent: entry.intent,
       branch: entry.branch,
-      integration: pst.integration,
+      ticket: pst.ticket,
+      vcs: pst.vcs,
       scale: entry.scale,
       imageUpload: pst.imageUpload,
       knowledgeTarget: pst.knowledgeTarget
@@ -963,7 +995,8 @@ function subDir(parent, sub) {
 }
 function readSubState(parent, sub) {
   const st = readState(path3.join(subDir(parent, sub), "state.json"));
-  st.integration = parent.state.integration;
+  st.ticket = parent.state.ticket;
+  st.vcs = parent.state.vcs;
   st.imageUpload = parent.state.imageUpload;
   st.knowledgeTarget = parent.state.knowledgeTarget;
   if (parent.state.domainMode) st.domainMode = parent.state.domainMode;
@@ -1370,15 +1403,14 @@ function main(argv, root = process.cwd()) {
       fail(
         `--intent \u306B\u306F docs/intents/ \u76F4\u4E0B\u306E .md \u3092 repoRoot \u76F8\u5BFE\u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${rawIntent}`
       );
-    if ("issue" in flags && !/^[1-9]\d*$/.test(flags.issue ?? ""))
-      fail(`\u4E0D\u6B63\u306A --issue: ${flags.issue}`);
-    const integration = oneOf(flags, "integration", INTEGRATIONS);
+    const services = servicesOf(flags);
+    const issue = issueOf(flags, services.ticket);
     const scale = oneOf(flags, "scale", ["standard", "light"]);
     const knowledgeTarget = oneOf(flags, "knowledge-target", [
       "metatron",
       "intents"
     ]);
-    const upload = imageUpload(flags, integration);
+    const upload = imageUpload(flags, services);
     const domainMode = "domain-mode" in flags ? oneOf(flags, "domain-mode", ["mapped", "unscoped"]) : void 0;
     const mode = "mode" in flags ? oneOf(flags, "mode", ["standard", "workflow"]) : "standard";
     if (mode === "workflow" && scale === "light")
@@ -1408,10 +1440,10 @@ function main(argv, root = process.cwd()) {
     const state = newState(
       slug,
       {
-        issue: "issue" in flags ? Number(flags.issue) : null,
+        issue,
         intent,
         branch: bools.has("intent-only") ? null : `codiel/${slug}`,
-        integration,
+        ...services,
         scale,
         imageUpload: upload,
         knowledgeTarget
@@ -1466,8 +1498,7 @@ function main(argv, root = process.cwd()) {
       fail(
         `--intent \u304C\u3001\u89AA\u306E intent \u304B\u767B\u9332\u6E08\u307F\u306E\u30B5\u30D6 intent \u3068\u540C\u3058\u3067\u3059: ${intent}`
       );
-    if ("issue" in flags && (!/^[1-9]\d*$/.test(flags.issue ?? "") || !Number.isSafeInteger(Number(flags.issue))))
-      fail(`\u4E0D\u6B63\u306A --issue: ${flags.issue}`);
+    const issue = issueOf(flags, pst.ticket);
     const scale = oneOf(flags, "scale", ["standard", "light"]);
     const depends = (flags.depends ?? "").split(",").map((d) => d.trim()).filter((d) => d !== "");
     for (const d of depends)
@@ -1480,7 +1511,7 @@ function main(argv, root = process.cwd()) {
       k,
       slug: sub,
       intent,
-      issue: "issue" in flags ? Number(flags.issue) : null,
+      issue,
       scale,
       depends,
       branch: `codiel/${pst.runId}--${sub}`,
@@ -2162,10 +2193,10 @@ function main(argv, root = process.cwd()) {
     const ph = latest.state.phases[phase];
     if (ph.status !== "in_progress")
       fail(`\u30D5\u30A7\u30FC\u30BA ${phase} \u306F in_progress \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${ph.status})`);
-    if (phase === "pr" && latest.state.integration === "github") {
+    if (phase === "pr" && hasPullRequests(latest.state)) {
       if (!flags["pr-url"])
         fail(
-          "integration \u304C github \u306E run \u306E pr \u30D5\u30A7\u30FC\u30BA\u306B\u306F --pr-url \u304C\u5FC5\u8981\u3067\u3059"
+          `vcs \u304C ${latest.state.vcs} \u306E run \u306E pr \u30D5\u30A7\u30FC\u30BA\u306B\u306F --pr-url \u304C\u5FC5\u8981\u3067\u3059`
         );
       latest.state.pr.url = flags["pr-url"];
     }
@@ -2274,12 +2305,12 @@ function main(argv, root = process.cwd()) {
     return ok({ statePath: latest.statePath, state: latest.state, cleared });
   }
   if (cmd === "set-integration") {
-    const integration = oneOf(flags, "integration", INTEGRATIONS);
-    const upload = imageUpload(flags, integration);
+    const services = servicesOf(flags);
+    const upload = imageUpload(flags, services);
     const latest = load();
     if (TERMINAL.has(latest.state.status))
       fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
-    latest.state.integration = integration;
+    Object.assign(latest.state, services);
     latest.state.imageUpload = upload;
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });

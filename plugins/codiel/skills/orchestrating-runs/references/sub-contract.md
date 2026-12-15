@@ -91,7 +91,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | `testsDir`・`runsDir` | `cd "<wt>" && node <plugin-root>/scripts/codiel-state.mjs config` の出力。`--sub` は付けない |
 | ARCHITECTURE のパスとドメインマップ | `cd "<main>" && node -e 'import("<plugin-root>/scripts/lib.mjs").then(({ resolveDocPaths, readDomainsResult }) => { const p = resolveDocPaths(process.cwd()); const d = readDomainsResult(process.cwd()); console.log(JSON.stringify({ architecture: p.architecture, domains: d.domains })); })'` の出力。ARCHITECTURE を読むときは、返ったパスの `<main>` を `<wt>` に置き換える |
 | 実行モード | `<state>` の `domainMode`。無ければ、上の `domains` が null でないとき `mapped`、null のとき `unscoped` |
-| 連携モード・画像の載せ方 | 依頼文の `integration` と、`<state>` の `imageUpload` |
+| 課題とコードを置くサービス・画像の載せ方 | 依頼文の `ticket`・`vcs` と、`<state>` の `imageUpload`。手順ファイルの「github モード」「local モード」は、課題の操作では `ticket`、push・PR・レビューの投稿の操作では `vcs` が、`github` か `none` かを指す |
 | リモートのホストとリポジトリの名前 | `cd "<wt>" && git remote get-url origin` の出力 |
 | サブ PR の番号 | `<state>` の PR の URL の末尾。無ければ `cd "<wt>" && gh pr list --head <ブランチ> --state open --json url` の出力 |
 | diff の範囲 | `<親ブランチ>...<ブランチ>` |
@@ -163,7 +163,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 4. passed でない最初のフェーズから続ける。依頼文の「止まったフェーズ」と「人の裁定か、示された判断」は、その補足として使う。「人の裁定か、示された判断」がファイルのパスなら、そのファイルを読む。
 5. passed のフェーズの文書が未コミットなら、最初にコミットする。
 6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`reviewing` の単位は、state の `summary` と `<wt>` のコミットを読んで、`merged` へ進める。`running` の単位は、`<wt>` のコミットと未コミットの変更を読んで続ける。`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。
-7. pr フェーズを通したら、`pr-created` で返す。`integration` が `github` なら `pr` に PR の URL を入れ、`local` なら `pr` を入れない。
+7. pr フェーズを通したら、`pr-created` で返す。`vcs` が `github` なら `pr` に PR の URL を入れ、`none` なら `pr` を入れない。
 8. 止まって返すときは、`phase` に止まったフェーズを入れる。
 
 ### フェーズごとに読むもの
@@ -259,7 +259,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 ### 始め方
 
 1. `get` でサブの state を読む。state に `domain` が残っていれば `clear-domain` を、`testEdit` が残っていれば `clear-test-edit` を呼ぶ。
-2. 依頼文の全レビュアーの所見を、`review-common.md` の「所見の統合と投稿」に従って `<報告>/review-<ラウンド>.md` に書く。前のラウンドまでに不採用と記録した medium・low と同じ所見は、同ファイルの写す規則に従って採否の行を引き継ぐ。`review-<ラウンド>.md` が既にあるときは、依頼文の所見のうちファイルに無いものだけを追記し、既にある所見の採否の行は保つ。`integration` が `github` なら、書き足した所見だけをサブ PR に投稿する。
+2. 依頼文の全レビュアーの所見を、`review-common.md` の「所見の統合と投稿」に従って `<報告>/review-<ラウンド>.md` に書く。前のラウンドまでに不採用と記録した medium・low と同じ所見は、同ファイルの写す規則に従って採否の行を引き継ぐ。`review-<ラウンド>.md` が既にあるときは、依頼文の所見のうちファイルに無いものだけを追記し、既にある所見の採否の行は保つ。`vcs` が `github` なら、書き足した所見だけをサブ PR に投稿する。
 3. 前のラウンドまでの `<報告>/review-*.md` と、反論・対応・再主張の記録を読む。
 4. 残件を数え直す。依頼文の件数は使わない。残件は、依頼文の所見と、`review-<ラウンド>.md` にある所見のうち、採否を記録していないもの、または採用して対応を記録していないものである(重大度は問わない。採否を決める前のレビューの所見は、すべて残件である)。前のラウンドの `review-*.md` で不採用と記録した medium・low と同じ所見は、数えない。反論した所見と同じ所見は、反論を覆す新しい根拠が無ければ件数から除き、`fixing-review-findings` の定める再主張の記録を残す。対応を記録済みの所見は、依頼文にもう一度挙がっていれば数える。このラウンドの `review-<ラウンド>.md` に既にある所見は、再主張として扱わない。
 5. サブの state と、数え直した件数から、次の表の動きを選ぶ。ラウンドの番号では選ばない。
@@ -276,7 +276,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - 採否を決めた結果、採用が0件で、このラウンドに critical・high の不採用も無いときは、修正せず、表の fix-loop が in_progress の行の「残件が0件」の動き(`pass-gate fix-loop`)を行って `closed` で返す。critical・high を不採用にしたときは、修正が0件でも、次のラウンドの準備を行って `fixed` で返す。
 - 採用した修正が新しい所見を呼ぶ連鎖に、ラウンド数の上限は設けない。止まるのは、採用が0件で `closed` を返すときである。
 - `pass-gate fix-loop` の前に、`review-common.md` の「レビューの単位の前の準備」の手順1で、最新の `test-run-<回>.md` を使えるかを確かめる。使えなければ、回帰を実行し直す。NG が出たら「1件以上」の列へ移る。
-- `closed` で返す前に、`integration` が `github` なら、`<ブランチ>` を push し、まだ投稿していない対応・反論・再主張の記録をサブ PR に投稿する。fix-loop が既に passed の行でも行う。
+- `closed` で返す前に、`vcs` が `github` なら、`<ブランチ>` を push し、まだ投稿していない対応・反論・再主張の記録をサブ PR に投稿する。fix-loop が既に passed の行でも行う。
 
 ### 修正
 
@@ -289,7 +289,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - `phase-fix-loop.md` が `pass-gate` の後に書くと定める記録(設計を変えた修正の記録、失敗の記録)は、修正をコミットした直後に、そのラウンドで書く。
 - サブの文書(`design.md`・`dev-plan.md`)は、fix-loop では書き換えられない。この文書に向く所見は、critical か high なら反論するか、`undecided` で返す。
 - 回帰が `green` にならないまま、`fixed` で返さない。
-- `integration` が `local` なら、push も投稿も行わない。
+- `vcs` が `none` なら、push も投稿も行わない。
 
 次のラウンドの準備は、次の順で行う。
 

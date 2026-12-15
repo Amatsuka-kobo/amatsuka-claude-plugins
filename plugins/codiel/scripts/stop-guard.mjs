@@ -48,6 +48,17 @@ var STAGES = [
   ["finalize"]
 ];
 var PHASES = STAGES.flat();
+var TICKET_SERVICES = ["auto", "github", "gitlab", "backlog", "none"];
+var VCS_SERVICES = [
+  "auto",
+  "github",
+  "gitlab",
+  "backlog",
+  "artifacts",
+  "none"
+];
+var STATE_TICKETS = TICKET_SERVICES.filter((s) => s !== "auto");
+var STATE_VCS = VCS_SERVICES.filter((s) => s !== "auto");
 function readState(p) {
   const st = JSON.parse(fs2.readFileSync(p, "utf8"));
   if (st.version === 2 && st.phases && !("workflow" in st.phases))
@@ -69,6 +80,13 @@ function readState(p) {
       verdict: null,
       note: null
     };
+  const old = st;
+  if (old.ticket === void 0 || old.vcs === void 0) {
+    const service = old.integration === "local" ? "none" : "github";
+    st.ticket = service;
+    st.vcs = service;
+  }
+  delete old.integration;
   return st;
 }
 function runDir(root, slug) {

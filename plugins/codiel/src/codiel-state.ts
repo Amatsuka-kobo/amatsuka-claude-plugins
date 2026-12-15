@@ -57,17 +57,22 @@ export interface Wait {
 export interface RunState {
   version: number
   runId: string
-  issue: number | null
+  // GitHub と GitLab は番号、Backlog は課題キー(PROJ-123)
+  issue: number | string | null
   // intent 文書の repoRoot 相対パス
   intent: string
   // init --intent-only の run は run ブランチを作らないので null
   branch: string | null
-  integration: "github" | "local"
+  // チケットとコードを置くサービス。run の開始時に決め、run の間固定する。値は config.json の設定から
+  // auto を除いたもので、auto は開始時の判定で github か none に決まる。
+  // 1.3 までの state は integration("github" | "local")を持ち、readState がこの2つに直す
+  ticket: Exclude<CodielConfig["ticket"], "auto">
+  vcs: Exclude<CodielConfig["vcs"], "auto">
   scale: "standard" | "light"
   // run の進め方。workflow は、親 intent をサブ intent に分けて Workflow で進める run。
   // 持たない state(1.1.x までの run)は standard として扱う
   mode?: RunMode
-  // 画像を GitHub に載せる手段が使えるか。integration が local なら両方 false
+  // 画像を GitHub に載せる手段が使えるか。ticket と vcs のどちらも github でなければ両方 false
   imageUpload: { ghAttach: boolean; browser: boolean }
   // プロジェクトが metatron.config.json を持ち、metatron が構造の文書を管理しているか
   knowledgeTarget: "metatron" | "intents"
@@ -144,7 +149,8 @@ export interface SubEntry {
   slug: string
   // サブ intent 文書の repoRoot 相対パス
   intent: string
-  issue: number | null
+  // GitHub と GitLab は番号、Backlog は課題キー(PROJ-123)
+  issue: number | string | null
   scale: "standard" | "light"
   depends: string[]
   // repoRoot 相対の worktree のパス。作るまで持たない
@@ -302,7 +308,6 @@ const SLUG_MAX = 40
 const V1_RUN_RE = /^issue-\d+$/
 // intent 文書の置き場。domains/ 配下は持続層なので含めない
 const INTENT_PATH_RE = /^docs\/intents\/[^/]+\.md$/
-const INTEGRATIONS = ["github", "local"] as const
 // 1.4 で無くなったフラグ。parseArgs が値を取る形で読むと次のフラグを巻き込むので、先に拒む
 const REMOVED_FLAGS = [
   "human-approved",
@@ -409,6 +414,9 @@ const TICKET_PROJECT_FORMS = {
   gitlab: { re: /^\w[\w.-]*(?:\/[\w.][\w.-]*)+$/, form: "group/project" },
   backlog: { re: /^[A-Z][A-Z0-9_]*$/, form: "プロジェクトキー(PROJ など)" }
 }
+// state の ticket・vcs に書ける値(auto を除く)
+const STATE_TICKETS = TICKET_SERVICES.filter((s) => s !== "auto")
+const STATE_VCS = VCS_SERVICES.filter((s) => s !== "auto")
 // hosts に URL を書けるサービス。GitHub のホストは remote か ticketProject から、
 // Cloudflare Artifacts のホストは remote から決まる
 const HOST_SERVICES = ["gitlab", "backlog"] as const
@@ -450,6 +458,14 @@ export function readState(p: string): RunState {
             verdict: null,
             note: null
           }
+  // 1.3 までの state。integration を持たない 1.0.x 以前の run は GitHub で進めたものである
+  const old = st as Partial<RunState> & { integration?: "github" | "local" }
+  if (old.ticket === undefined || old.vcs === undefined) {
+    const service = old.integration === "local" ? "none" : "github"
+    st.ticket = service
+    st.vcs = service
+  }
+  delete (old as { integration?: string }).integration
   return st
 }
 export function writeState(p: string, state: RunState): void {
@@ -936,10 +952,44 @@ function oneOf<T extends string>(
   return v as T
 }
 
-// --image-upload を state.imageUpload にする。local では値にかかわらず両方 false。
+// コードを置くサービスが PR(GitLab では MR)の仕組みを持つか
+function hasPullRequests(st: Pick<RunState, "vcs">): boolean {
+  return st.vcs !== "none" && st.vcs !== "artifacts"
+}
+
+// --ticket と --vcs を読む。auto は、開始時の判定で決めた値に直してから渡させる
+function servicesOf(
+  flags: Record<string, string>
+): Pick<RunState, "ticket" | "vcs"> {
+  return {
+    ticket: oneOf(flags, "ticket", STATE_TICKETS),
+    vcs: oneOf(flags, "vcs", STATE_VCS)
+  }
+}
+
+// --issue を読む。Backlog は課題キー、ほかは番号を受ける
+function issueOf(
+  flags: Record<string, string>,
+  ticket: RunState["ticket"]
+): RunState["issue"] {
+  if (!("issue" in flags)) return null
+  const v = flags.issue ?? ""
+  if (ticket === "backlog") {
+    if (!/^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(v))
+      fail(
+        `不正な --issue: ${v}。Backlog の課題キー(PROJ-123 の形)を渡してください`
+      )
+    return v
+  }
+  if (!/^[1-9]\d*$/.test(v) || !Number.isSafeInteger(Number(v)))
+    fail(`不正な --issue: ${v}`)
+  return Number(v)
+}
+
+// --image-upload を state.imageUpload にする。GitHub を使わない run では値にかかわらず両方 false。
 function imageUpload(
   flags: Record<string, string>,
-  integration: RunState["integration"]
+  services: Pick<RunState, "ticket" | "vcs">
 ): RunState["imageUpload"] {
   const v = oneOf(flags, "image-upload", [
     "gh-attach",
@@ -947,7 +997,7 @@ function imageUpload(
     "gh-attach,browser",
     "none"
   ] as const)
-  const github = integration === "github"
+  const github = services.ticket === "github" || services.vcs === "github"
   return {
     ghAttach: github && v.includes("gh-attach"),
     browser: github && v.includes("browser")
@@ -1015,7 +1065,8 @@ function newState(
     | "issue"
     | "intent"
     | "branch"
-    | "integration"
+    | "ticket"
+    | "vcs"
     | "scale"
     | "imageUpload"
     | "knowledgeTarget"
@@ -1202,7 +1253,8 @@ function newSubState(parent: LoadedRun, entry: SubEntry): RunState {
       issue: entry.issue,
       intent: entry.intent,
       branch: entry.branch,
-      integration: pst.integration,
+      ticket: pst.ticket,
+      vcs: pst.vcs,
       scale: entry.scale,
       imageUpload: pst.imageUpload,
       knowledgeTarget: pst.knowledgeTarget
@@ -1229,7 +1281,8 @@ function subDir(parent: LoadedRun, sub: string): string {
 // 親の設定を途中で変えても、サブに同じ値を当てるためである
 export function readSubState(parent: LoadedRun, sub: string): RunState {
   const st = readState(path.join(subDir(parent, sub), "state.json"))
-  st.integration = parent.state.integration
+  st.ticket = parent.state.ticket
+  st.vcs = parent.state.vcs
   st.imageUpload = parent.state.imageUpload
   st.knowledgeTarget = parent.state.knowledgeTarget
   if (parent.state.domainMode) st.domainMode = parent.state.domainMode
@@ -1798,15 +1851,14 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `--intent には docs/intents/ 直下の .md を repoRoot 相対で渡してください: ${rawIntent}`
       )
-    if ("issue" in flags && !/^[1-9]\d*$/.test(flags.issue ?? ""))
-      fail(`不正な --issue: ${flags.issue}`)
-    const integration = oneOf(flags, "integration", INTEGRATIONS)
+    const services = servicesOf(flags)
+    const issue = issueOf(flags, services.ticket)
     const scale = oneOf(flags, "scale", ["standard", "light"] as const)
     const knowledgeTarget = oneOf(flags, "knowledge-target", [
       "metatron",
       "intents"
     ] as const)
-    const upload = imageUpload(flags, integration)
+    const upload = imageUpload(flags, services)
     const domainMode =
       "domain-mode" in flags
         ? oneOf(flags, "domain-mode", ["mapped", "unscoped"] as const)
@@ -1853,10 +1905,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const state = newState(
       slug,
       {
-        issue: "issue" in flags ? Number(flags.issue) : null,
+        issue,
         intent,
         branch: bools.has("intent-only") ? null : `codiel/${slug}`,
-        integration,
+        ...services,
         scale,
         imageUpload: upload,
         knowledgeTarget
@@ -1919,12 +1971,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `--intent が、親の intent か登録済みのサブ intent と同じです: ${intent}`
       )
-    if (
-      "issue" in flags &&
-      (!/^[1-9]\d*$/.test(flags.issue ?? "") ||
-        !Number.isSafeInteger(Number(flags.issue)))
-    )
-      fail(`不正な --issue: ${flags.issue}`)
+    const issue = issueOf(flags, pst.ticket)
     const scale = oneOf(flags, "scale", ["standard", "light"] as const)
     const depends = (flags.depends ?? "")
       .split(",")
@@ -1942,7 +1989,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       k,
       slug: sub,
       intent,
-      issue: "issue" in flags ? Number(flags.issue) : null,
+      issue,
       scale,
       depends,
       branch: `codiel/${pst.runId}--${sub}`,
@@ -2741,11 +2788,11 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const ph = latest.state.phases[phase]
     if (ph.status !== "in_progress")
       fail(`フェーズ ${phase} は in_progress ではありません(${ph.status})`)
-    // local の run は PR を作らないので、pr.url は null のまま残す
-    if (phase === "pr" && latest.state.integration === "github") {
+    // PR の仕組みが無い run(vcs が none か artifacts)は、pr.url を null のまま残す
+    if (phase === "pr" && hasPullRequests(latest.state)) {
       if (!flags["pr-url"])
         fail(
-          "integration が github の run の pr フェーズには --pr-url が必要です"
+          `vcs が ${latest.state.vcs} の run の pr フェーズには --pr-url が必要です`
         )
       latest.state.pr.url = flags["pr-url"]
     }
@@ -2869,15 +2916,15 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok({ statePath: latest.statePath, state: latest.state, cleared })
   }
 
-  // resume 時の再判定で連携モードを変えるときに使う(計画書 §2)。
-  // imageUpload も連携モードと同じ扱いなので、1 回で両方を書き換える。
+  // resume 時の再判定で、連携するサービスを変えるときに使う(計画書 §2)。
+  // imageUpload もサービスで決まるので、1 回で書き換える。
   if (cmd === "set-integration") {
-    const integration = oneOf(flags, "integration", INTEGRATIONS)
-    const upload = imageUpload(flags, integration)
+    const services = servicesOf(flags)
+    const upload = imageUpload(flags, services)
     const latest = load()
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
-    latest.state.integration = integration
+    Object.assign(latest.state, services)
     latest.state.imageUpload = upload
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })

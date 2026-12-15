@@ -217,3 +217,25 @@ test("1.3 の run の文書のフェーズの後の連続性は、評価の記�
   expect(again.code).toBe(1)
   expect(again.err).toContain("src/extra.ts")
 })
+
+test("1.3 の run の integration は、読むときに ticket と vcs に直り、書き込みで置き換わる", () => {
+  for (const [integration, service] of [
+    ["github", "github"],
+    ["local", "none"]
+  ]) {
+    const root = tmpProject()
+    init(root)
+    const p = statePath(root, "demo")
+    const old = JSON.parse(fs.readFileSync(p, "utf8"))
+    delete old.ticket
+    delete old.vcs
+    fs.writeFileSync(p, JSON.stringify({ ...old, integration }))
+    const got = run(root, ["get", "--slug", "demo"]).out.state
+    expect(got).toMatchObject({ ticket: service, vcs: service })
+    expect("integration" in got).toBe(false)
+    expect(run(root, ["start-phase", "intent", "--slug", "demo"]).code).toBe(0)
+    const saved = JSON.parse(fs.readFileSync(p, "utf8"))
+    expect(saved).toMatchObject({ ticket: service, vcs: service })
+    expect("integration" in saved).toBe(false)
+  }
+})

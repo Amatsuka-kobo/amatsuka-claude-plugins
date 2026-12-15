@@ -570,6 +570,17 @@ var PHASES = STAGES.flat();
 var DEFAULT_TESTS_DIR = "docs/codiel/tests";
 var DEFAULT_RUNS_DIR = "docs/codiel/runs";
 var DEFAULT_BASIC_DESIGN_DIR = "docs/design";
+var TICKET_SERVICES = ["auto", "github", "gitlab", "backlog", "none"];
+var VCS_SERVICES = [
+  "auto",
+  "github",
+  "gitlab",
+  "backlog",
+  "artifacts",
+  "none"
+];
+var STATE_TICKETS = TICKET_SERVICES.filter((s) => s !== "auto");
+var STATE_VCS = VCS_SERVICES.filter((s) => s !== "auto");
 function readState(p) {
   const st = JSON.parse(fs2.readFileSync(p, "utf8"));
   if (st.version === 2 && st.phases && !("workflow" in st.phases))
@@ -591,6 +602,13 @@ function readState(p) {
       verdict: null,
       note: null
     };
+  const old = st;
+  if (old.ticket === void 0 || old.vcs === void 0) {
+    const service = old.integration === "local" ? "none" : "github";
+    st.ticket = service;
+    st.vcs = service;
+  }
+  delete old.integration;
   return st;
 }
 function runDir(root, slug) {
@@ -701,7 +719,8 @@ function subDir(parent, sub) {
 }
 function readSubState(parent, sub) {
   const st = readState(path2.join(subDir(parent, sub), "state.json"));
-  st.integration = parent.state.integration;
+  st.ticket = parent.state.ticket;
+  st.vcs = parent.state.vcs;
   st.imageUpload = parent.state.imageUpload;
   st.knowledgeTarget = parent.state.knowledgeTarget;
   if (parent.state.domainMode) st.domainMode = parent.state.domainMode;

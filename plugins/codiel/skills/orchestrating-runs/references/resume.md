@@ -12,7 +12,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 3. 作業ブランチを合わせる。
    - `state.branch` が非 null でブランチが存在すれば `git switch <state.branch>` する。ブランチがまだ無ければ `capturing-intent` の手順 5 の (6) の続きとして `git switch -c <state.branch>` で作成してから続ける。
    - `state.branch` が `null`(`--intent-only`)なら開始時のブランチのまま intent フェーズを続ける。
-4. 本文 §0 の判定をやり直す。連携モードが `state.integration` と変わっていれば人に確認し、変更するなら `codiel-state set-integration --slug <slug> --integration <github|local> --image-upload <値>` を呼ぶ。実行モードは §0 分岐表の行2・行3(記録が無ければ行4〜6)に従う。
+4. 本文 §0 の判定をやり直す。`ticket`・`vcs` が `state.ticket`・`state.vcs` と変わっていれば人に確認し、変更するなら `codiel-state set-integration --slug <slug> --ticket <値> --vcs <値> --image-upload <値>` を呼ぶ。実行モードは §0 分岐表の行2・行3(記録が無ければ行4〜6)に従う。
 5. `mode` が `workflow` の run で `state.phase` が `workflow` のときは、`references/phase-workflow.md` を読み、次の順で進みの表を合わせる。手順6の出し直しは、`workflow-` で始まる待ちには当てない。
    - `waits` に残る `workflow-` の待ちは、`waits/<id>.md` があれば `wait-done` で消す。無ければ、戻り値が無い旨を `waits/<id>.md` に書いてから `wait-done` で消す。同じ `args` で Workflow を出し直さない。
    - `waits/workflow-*.md` のうち、戻り値を持つ報告を、サイクルと回の番号を数値として比べて選ぶ。最も新しい報告の戻り値の配列にあるサブのうち、進みの表の `appliedWait` がその待ちの id でないサブにだけ、`phase-workflow.md` の「戻り値の扱い」を当てる。

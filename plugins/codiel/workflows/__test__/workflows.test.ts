@@ -90,7 +90,8 @@ function argsOf(subs: unknown[], over: Record<string, unknown> = {}) {
       slug: "demo",
       try: 1,
       branch: "codiel/demo",
-      integration: "github"
+      ticket: "backlog",
+      vcs: "github"
     },
     subs,
     ...over
@@ -142,6 +143,7 @@ test("implement-subs は、サブごとに1体を起動し、契約のパスと�
   expect(calls).toHaveLength(2)
   expect(calls[0].prompt).toContain("sub-contract.md")
   expect(calls[0].prompt).toContain("サブの担当")
+  expect(calls[0].prompt).toContain("- ticket: backlog\n- vcs: github")
   expect(calls[0].prompt).toContain("/main/.codiel/worktrees/demo/sub-a")
   expect(calls[0].prompt).toContain("止まったフェーズ: implement")
   expect(calls[0].prompt).toContain("A 案で進める")

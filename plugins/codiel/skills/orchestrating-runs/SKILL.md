@@ -19,7 +19,7 @@ worktree を操作するときは単独の `cd` を残さず、`git -C <パス>`
 
 ## チェックリスト
 
-- [ ] 0. §0 に従う。冒頭の判定で run を作らずに抜けるか、前提確認・実行モード・連携モードの決定へ進むかが決まる。停止条件に当たれば終了する
+- [ ] 0. §0 に従う。冒頭の判定で run を作らずに抜けるか、前提確認・実行モード・連携するサービスの決定へ進むかが決まる。停止条件に当たれば終了する
 - [ ] 1. `references/outcome-sync.md` を読んで、結末の同期を起動時に1回行う
 - [ ] 2. `codiel-state get --active` で他の active run を確かめ、`capturing-intent` で run を開始または再開する(§1)
 - [ ] 3. 現在のフェーズからフェーズ進行表(§2)の順に進める(`start-phase` → 手順ファイル・参照スキルを読む → 単位の作業(§3・§4) → 成果物の確認 → `pass-gate` または `complete-phase`)
@@ -61,14 +61,24 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
    手順1・2のコマンドのどれかが非ゼロで終わったとき、または出力が JSON として解析できないときは、標準エラー出力を示してプラグインの再インストールか再ビルドを案内し、run を作らず止める。ただし、`config` と `gitignore` が `.codiel/config.json` の不正で終了コード1になったときは、標準エラー出力の理由を控えて C・D の欠落として扱い、手順6の行1で `.codiel/config.json` の修正か `/codiel:init` の再実行を案内して止める。
 
-3. 手順2の出力から次の値を決めて固定する。新規 run では `capturing-intent` が `codiel-state init` の `--integration`・`--image-upload`・`--knowledge-target`・`--domain-mode` に渡す(再開時の再判定は `references/resume.md` に従う)。
+3. 手順2の出力から次の値を決めて固定する。新規 run では `capturing-intent` が `codiel-state init` の `--ticket`・`--vcs`・`--image-upload`・`--knowledge-target`・`--domain-mode` に渡す(再開時の再判定は `references/resume.md` に従う)。
 
    | 項目 | 判断 |
    | --- | --- |
-   | 連携モード | `repoSlug` が非 null かつ `ghAuthenticated` が `true` なら `github`、それ以外は `local`(GHES を含む) |
-   | `imageUpload.ghAttach` | `github` かつ `ghAttachSupported` が `true` なら `true`、それ以外は `false` |
-   | `imageUpload.browser` | `github` かつセッションでブラウザを操作できるツールが使えるなら `true`、それ以外は `false` |
+   | 課題を置くサービス `ticket` | `config` の `ticket` が `auto` 以外なら、その値。`auto` なら、`repoSlug` が非 null かつ `ghAuthenticated` が `true` のとき `github`、それ以外は `none`(GHES を含む) |
+   | コードを置くサービス `vcs` | `config` の `vcs` を、`ticket` と同じに決める |
+   | `imageUpload.ghAttach` | `ticket` か `vcs` が `github` かつ `ghAttachSupported` が `true` なら `true`、それ以外は `false` |
+   | `imageUpload.browser` | `ticket` か `vcs` が `github` かつセッションでブラウザを操作できるツールが使えるなら `true`、それ以外は `false` |
    | `knowledgeTarget` | `projectDocs.architecture` が非 null かつ `projectDocs.metatronConfig` が `true` なら `metatron`、それ以外は `intents` |
+
+   `config` の `ticket`・`vcs` に `auto`・`none` 以外の値が書かれているときは、そのサービスを使えることを確かめる。使えなければ `none` に替えずに止め、足りないものと直し方を示す。新規 run は作らず、既存 run は `stop` せず状態を保って終了する。
+
+   | 書かれた値 | 使える条件 |
+   | --- | --- |
+   | `github` | `repoSlug` が非 null かつ `ghAuthenticated` が `true` で、`ticketProject` が null |
+   | `gitlab`・`backlog`・`artifacts` | 使う手順がまだ無いので、使えない |
+
+   手順の「github モード」「local モード」は、次の値が `github` か `none` かを指す。課題(Issue)と、課題の `codiel`・`story`・`subtask` ラベルの操作では `ticket`、push・PR・レビューの投稿と、PR の `codiel` ラベルの操作では `vcs` である。2つの値は違うことがある。
 
 4. 初期化の外形を B・C・D の3点で確認する。
 

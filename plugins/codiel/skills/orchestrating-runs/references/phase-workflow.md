@@ -39,7 +39,7 @@
 
 1. frontmatter の `parent` が `<親>` の intent 文書を、サブ intent として集める。`status` が `done`・`abandoned`・`withdrawn` のどれかのものは除く。その今の frontmatter(`scale`・`depends`・`issue`)を読み、進みの表に無いサブを、依存先から順に登録する。
    ```
-   node <plugin-root>/scripts/codiel-state.mjs sub-add --slug <親> --sub <サブ> --intent <サブ intent の repoRoot 相対のパス> --scale <standard|light> [--issue <番号>] [--depends <a,b>]
+   node <plugin-root>/scripts/codiel-state.mjs sub-add --slug <親> --sub <サブ> --intent <サブ intent の repoRoot 相対のパス> --scale <standard|light> [--issue <番号か課題キー>] [--depends <a,b>]
    ```
 2. `start-phase workflow --slug <親>` を呼ぶ。
 3. 親と、`dropped` が true でないサブの intent の `status` を `in-progress` にしてコミットする。コミットする変更が無ければ、コミットを飛ばす。github モードでは `git push -u origin <親ブランチ>` を実行する。
@@ -80,7 +80,7 @@
    | --- | --- |
    | `pluginRoot`・`mainRoot` | プラグインのルートと、メインの作業ツリー |
    | `contract` | `<plugin-root>/skills/orchestrating-runs/references/sub-contract.md` |
-   | `parent` | `{ slug: <親>, branch: <親ブランチ>, integration: <state.integration> }` |
+   | `parent` | `{ slug: <親>, branch: <親ブランチ>, ticket: <state.ticket>, vcs: <state.vcs> }` |
    | `delegation` | 運用方針が役割(`sub`・`review`・`fix`)ごとの委譲の指定を返したときだけ入れる。`review` は、サブの test-spec・test-code のレビュアーにも当たる |
    | `subs[]` の `slug`・`k`・`scale`・`branch` | 進みの表の値 |
    | `subs[]` の `worktree` | `<wt>` |
