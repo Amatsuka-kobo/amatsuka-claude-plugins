@@ -6,7 +6,9 @@
 // `docs/intents/` の作成と intent 文書の `status` の更新はスキルが行う
 // (検出のたびにファイルが変わる副作用を持たせないため)。
 //
-// 使い方: node check-intent-env.mjs [projectDir]
+// 使い方: node check-intent-env.mjs [projectDir] [--gitlab-host <URL かホスト>] [--backlog-host <URL かホスト>]
+// 引数の順は問わない。--gitlab-host / --backlog-host は Self-Managed・独自ドメインの
+// ホストを渡す口で、glab・bee の認証確認の対象にもなる。
 //
 // 文書のルート(docRoot)と ARCHITECTURE のパスの解決、ドメインマップの読み取りは
 // `hooks/lib.ts` の findDocRoot / resolveDocPaths / readDomainsResult に任せ、ここに写しを持たない。
@@ -68,13 +70,47 @@ function readdirSafe(target: string): string[] {
 // 開始ディレクトリと git
 // ---------------------------------------------------------------------------
 
+// URL なら host(ポートを含む)、ホストだけならそのまま小文字にして返す。
+function normalizeHost(value: string | undefined): string | null {
+  if (!value) return null
+  try {
+    const host = value.includes("://")
+      ? new URL(value).host
+      : value.split("/")[0]
+    return host ? host.toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
+// 位置引数は projectDir(最初の 1 つ)、--gitlab-host / --backlog-host は値を次の引数から読む。
+function parseArgs(argv: string[]) {
+  let projectDir: string | undefined
+  let gitlabHostArg: string | null = null
+  let backlogHostArg: string | null = null
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === "--gitlab-host" || a === "--backlog-host") {
+      // 値が欠けて次のフラグが続くときは、そのフラグを値として読まない
+      const value = argv[i + 1]?.startsWith("--") ? undefined : argv[++i]
+      if (a === "--gitlab-host") gitlabHostArg = normalizeHost(value)
+      else backlogHostArg = normalizeHost(value)
+    } else if (!a.startsWith("--") && projectDir === undefined) projectDir = a
+  }
+  return { projectDir, gitlabHostArg, backlogHostArg }
+}
+
+const { projectDir, gitlabHostArg, backlogHostArg } = parseArgs(
+  process.argv.slice(2)
+)
+
 // 引数(無ければ `process.cwd()`)を絶対パスにしたもの。実体パスへの解決は findDocRoot が行う。
 // git の探索には論理パスのまま渡してよい(`--show-toplevel` は実体パスを返す)。
 function resolveStartDir(): string {
   try {
-    return path.resolve(process.argv[2] ?? process.cwd())
+    return path.resolve(projectDir ?? process.cwd())
   } catch {
-    return process.argv[2] ?? "."
+    return projectDir ?? "."
   }
 }
 
@@ -101,7 +137,14 @@ function git(...args: string[]): string | null {
 const isGitRepo = git("rev-parse", "--is-inside-work-tree") === "true"
 const gitToplevel = git("rev-parse", "--show-toplevel")
 const repoRoot = isGitRepo && gitToplevel ? path.resolve(gitToplevel) : null
-const remoteUrl = isGitRepo ? git("remote", "get-url", "origin") : null
+// `https://x:<トークン>@host` の形で remote に埋めた認証情報は、読んだ時点で落とす。
+// remoteUrl と remoteHost の出力を通して AI の文脈に出さないため
+const remoteUrl = isGitRepo
+  ? (git("remote", "get-url", "origin")?.replace(
+      /^(https?:\/\/)[^/]*@/i,
+      "$1"
+    ) ?? null)
+  : null
 
 // SSH (git@host:owner/repo.git) と HTTPS (https://host/owner/repo) の両形式からホストと
 // owner/repo を抽出する。repoSlug を返すのは github.com と <名前>.ghe.com のホストだけ
@@ -115,6 +158,77 @@ const remoteHost = remoteMatch?.[1] ?? null
 const isGithubHost =
   remoteHost !== null && /^(?:github\.com|[^./]+\.ghe\.com)$/.test(remoteHost)
 const repoSlug = isGithubHost ? (remoteMatch?.[2] ?? null) : null
+
+// ---------------------------------------------------------------------------
+// GitHub 以外のリモート(GitLab・Backlog・Cloudflare Artifacts)
+// ---------------------------------------------------------------------------
+
+// 既存の remoteHost / repoSlug とは別に読む。scp 形式(user@host:path)・ssh:// ・http(s)://、
+// ポート付き、サブグループ(group/sub/repo)を扱う。
+// host は http(s) ならポートを含み、ssh ではポート(SSH のポート)を除く。
+function parseRemote(
+  url: string | null
+): { host: string; hostname: string; path: string; web: boolean } | null {
+  if (!url) return null
+  try {
+    if (url.includes("://")) {
+      const u = new URL(url)
+      const web = u.protocol === "http:" || u.protocol === "https:"
+      return {
+        host: (web ? u.host : u.hostname).toLowerCase(),
+        hostname: u.hostname.toLowerCase(),
+        path: u.pathname,
+        web
+      }
+    }
+    const m = url.match(/^(?:[^@/]+@)?([^/:@]+):(.+)$/)
+    if (!m) return null
+    const h = m[1].toLowerCase()
+    return { host: h, hostname: h, path: m[2], web: false }
+  } catch {
+    return null
+  }
+}
+
+const BACKLOG_HOST = /^[^./]+\.(?:git\.)?backlog\.(?:com|jp)$/
+const ARTIFACTS_HOST = /^[^./]+\.artifacts\.cloudflare\.net$/
+
+type RemoteService = "github" | "gitlab" | "backlog" | "artifacts"
+
+function detectRemote(): {
+  service: RemoteService | null
+  path: string | null
+  host: string | null
+} {
+  const r = parseRemote(remoteUrl)
+  if (isGithubHost)
+    return { service: "github", path: repoSlug, host: r?.host ?? null }
+  if (!r) return { service: null, path: null, host: null }
+  // 引数は Web の URL のホストなので、ssh の remote とはポートを除いて比べる
+  const is = (arg: string | null) =>
+    arg !== null &&
+    (r.host === arg ||
+      r.hostname === arg ||
+      (!r.web && r.hostname === arg.replace(/:\d+$/, "")))
+  let service: RemoteService | null = null
+  if (r.hostname === "gitlab.com" || is(gitlabHostArg)) service = "gitlab"
+  else if (BACKLOG_HOST.test(r.hostname) || is(backlogHostArg))
+    service = "backlog"
+  else if (ARTIFACTS_HOST.test(r.hostname)) service = "artifacts"
+  if (!service) return { service: null, path: null, host: null }
+  let p = r.path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "")
+  // Backlog と Artifacts の http(s) は /git/ が前に付く
+  if (r.web && service !== "gitlab") p = p.replace(/^git\//, "")
+  const segments = p.split("/")
+  const valid =
+    segments.every(Boolean) &&
+    (service === "gitlab" ? segments.length >= 2 : segments.length === 2)
+  return { service, path: valid ? p : null, host: r.host }
+}
+
+const remote = detectRemote()
+const remoteService = remote.service
+const remotePath = remote.path
 
 // gh 未インストール時、spawnSync は ENOENT で status: null を返す(例外は投げない)
 function ghExitZero(args: string[]): boolean {
@@ -164,6 +278,79 @@ function versionGte(a: string, b: string): boolean {
 // (画像の載せ方 §6.12.4)。判定は事実だけを返し、imageUpload の決定はスキルが行う。
 const ghAttachSupported =
   ghVersion !== null && versionGte(ghVersion, "2.99.0") && isGithubHost
+
+// ---------------------------------------------------------------------------
+// glab・bee(認証の確認はネットワークを使うので、対象のサービスが関わるときだけ呼ぶ)
+// ---------------------------------------------------------------------------
+
+const CLI_TIMEOUT_MS = 10000
+
+// stdin は閉じ、タイムアウトを付ける。出力は version の抽出にだけ使い、外へ出さない。
+function runCli(cmd: string, args: string[]) {
+  try {
+    const res = spawnSync(cmd, args, {
+      cwd: isDir(startDir) ? startDir : undefined,
+      encoding: "utf8",
+      timeout: CLI_TIMEOUT_MS,
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true
+    })
+    return { ok: res.status === 0, stdout: res.stdout ?? "" }
+  } catch {
+    return { ok: false, stdout: "" }
+  }
+}
+
+function cliState(
+  cmd: string,
+  relevant: boolean,
+  authArgs: string[]
+): {
+  installed: boolean
+  version: string | null
+  authenticated: boolean | null
+} {
+  const v = runCli(cmd, ["--version"])
+  if (!v.ok)
+    return {
+      installed: false,
+      version: null,
+      authenticated: relevant ? false : null
+    }
+  return {
+    installed: true,
+    version: v.stdout.match(/(\d+\.\d+\.\d+)/)?.[1] ?? null,
+    authenticated: relevant ? runCli(cmd, authArgs).ok : null
+  }
+}
+
+// 引数は利用者が設定に書いたサービスの URL なので、remote のホストより先に使う
+// (課題を Self-Managed に、コードを gitlab.com に置く構成では、確かめたいのは引数のホスト)
+const glabHost =
+  gitlabHostArg ??
+  (remoteService === "gitlab" ? remote.host : null) ??
+  "gitlab.com"
+// bee の --space は <space>.backlog.com 形。SSH の <space>.git.backlog.com は直す。
+const backlogHost = (
+  backlogHostArg ?? (remoteService === "backlog" ? remote.host : null)
+)?.replace(/^([^./]+)\.git\.(backlog\.(?:com|jp))$/, "$1.$2")
+
+const glab = cliState(
+  "glab",
+  gitlabHostArg !== null || remoteService === "gitlab",
+  ["auth", "status", "--hostname", glabHost]
+)
+const bee = cliState(
+  "bee",
+  backlogHostArg !== null || remoteService === "backlog",
+  [
+    "user",
+    "me",
+    "--json",
+    "id",
+    ...(backlogHost ? ["--space", backlogHost] : [])
+  ]
+)
 
 // ---------------------------------------------------------------------------
 // Issue テンプレート(gh-utility の check-issue-env.ts と同一の実装パターン)
@@ -342,10 +529,14 @@ console.log(
       remoteUrl,
       remoteHost,
       repoSlug,
+      remoteService,
+      remotePath,
       ghInstalled,
       ghVersion,
       ghAuthenticated,
       ghAttachSupported,
+      glab,
+      bee,
       templates,
       blankIssuesEnabled,
       docRoot,
