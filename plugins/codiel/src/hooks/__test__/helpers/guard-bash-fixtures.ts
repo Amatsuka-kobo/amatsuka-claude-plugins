@@ -77,6 +77,7 @@ export function writeV1Run(root: string): void {
       try: 1,
       issue: 1,
       branch: "codiel/issue-1-try-1",
+      // 1.2 以前の state の形を再現するため、読まれない raguelRunId も残す
       raguelRunId: "issue-1-try-1",
       status: "active",
       phase: "design",

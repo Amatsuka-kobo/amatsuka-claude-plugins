@@ -88,6 +88,7 @@ function writeLegacyRun(root: string, status: string): string {
       ...st,
       runId: "old",
       try: 1,
+      // 1.2 以前の state の形を再現するため、読まれない raguelRunId も残す
       raguelRunId: "old-try-1",
       status
     })

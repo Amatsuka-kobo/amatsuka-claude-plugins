@@ -39,6 +39,7 @@ function writeV1(root: string, n: number, status: string): void {
     try: 1,
     issue: n,
     branch: `codiel/issue-${n}-try-1`,
+    // 1.2 以前の state の形を再現するため、読まれない raguelRunId も残す
     raguelRunId: `issue-${n}-try-1`,
     status,
     phase: "design",

@@ -786,6 +786,17 @@ function workflowStartProblem(root, st, passedHead, head) {
   const extra = changed.filter((p) => !allowed.has(p));
   return extra.length === 0 ? null : `\u76F4\u524D\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001discuss \u306E\u6587\u66F8\u3068 intent \u6587\u66F8\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${passedHead}..${head}: ${extra.join(", ")})`;
 }
+function docPhasePaths(root, st) {
+  let cfg;
+  try {
+    cfg = readCodielConfig(findMainRoot(root));
+  } catch (e) {
+    return `.codiel/config.json \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`;
+  }
+  const dirs = [cfg.runsDir, cfg.testsDir].map((d) => normalizeRel(d));
+  const files = /* @__PURE__ */ new Set([st.intent, ...(st.subs ?? []).map((s) => s.intent)]);
+  return (p) => files.has(p) || dirs.some((d) => d === "." || p.startsWith(`${d}/`)) || /^docs\/intents\/(domains|design)\//.test(p);
+}
 function continuityProblem(root, st, phase, head) {
   const stageIdx = STAGES.findIndex((s) => s.includes(phase));
   for (let i = stageIdx - 1; i >= 0; i--) {
@@ -806,15 +817,24 @@ function continuityProblem(root, st, phase, head) {
         head
       );
     const names = found.map((c) => c.phase).join("\u30FB");
-    if (found.some((c) => CODE_PHASES.has(c.phase))) {
+    const codePhase = found.find((c) => CODE_PHASES.has(c.phase));
+    if (codePhase) {
       const passedHead = st.rebaseHead ?? found[0].passedHead;
-      return passedHead === head ? null : `${names} \u3092\u901A\u3057\u305F\u5F8C\u306B\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${passedHead}..${head})\u3002\u30B3\u30DF\u30C3\u30C8\u3092\u623B\u3057\u3066\u304F\u3060\u3055\u3044`;
+      return passedHead === head ? null : `${names} \u3092\u901A\u3057\u305F\u5F8C\u306B\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${passedHead}..${head})\u3002\u30B3\u30DF\u30C3\u30C8\u3092\u6B8B\u3059\u306A\u3089\u3001run \u3092 stop \u3057\u3066\u304B\u3089 reopen --to ${codePhase.phase} \u3067\u305D\u306E\u30D5\u30A7\u30FC\u30BA\u3092\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u6B8B\u3055\u306A\u3044\u306A\u3089\u3001\u30B3\u30DF\u30C3\u30C8\u3092\u53D6\u308A\u6D88\u3057\u3066\u304B\u3089\u7D9A\u3051\u3066\u304F\u3060\u3055\u3044`;
     }
     const base = found.find(
       (c) => found.every((o) => isAncestor(root, c.passedHead, o.passedHead))
     ) ?? found[0];
     const since = st.rebaseHead ?? base.passedHead;
-    return isAncestor(root, since, head) ? null : `${names} \u3092\u901A\u3057\u305F\u3068\u304D\u306E HEAD(${since})\u304C\u3001\u4ECA\u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`;
+    if (!isAncestor(root, since, head))
+      return `${names} \u3092\u901A\u3057\u305F\u3068\u304D\u306E HEAD(${since})\u304C\u3001\u4ECA\u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`;
+    const isDoc = docPhasePaths(root, st);
+    if (typeof isDoc === "string") return isDoc;
+    const changed = changedPathsSince(root, since);
+    if (!changed)
+      return `${names} \u3092\u901A\u3057\u305F\u5F8C\u306E\u5909\u66F4\u3092\u8AAD\u3081\u307E\u305B\u3093(git diff ${since} HEAD \u304C\u5931\u6557\u3057\u305F)`;
+    const extra = changed.filter((p) => !isDoc(p));
+    return extra.length === 0 ? null : `${names} \u3092\u901A\u3057\u305F\u5F8C\u306B\u3001\u6587\u66F8\u306E\u30D5\u30A7\u30FC\u30BA\u306E\u6210\u679C\u7269\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${since}..${head}: ${extra.join(", ")})\u3002\u30B3\u30DF\u30C3\u30C8\u3092\u6B8B\u3059\u306A\u3089\u3001run \u3092 stop \u3057\u3066\u304B\u3089 reopen --to <\u3084\u308A\u76F4\u3059\u30D5\u30A7\u30FC\u30BA> \u3067\u305D\u306E\u30D5\u30A7\u30FC\u30BA\u3092\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u6B8B\u3055\u306A\u3044\u306A\u3089\u3001\u30B3\u30DF\u30C3\u30C8\u3092\u53D6\u308A\u6D88\u3057\u3066\u304B\u3089\u7D9A\u3051\u3066\u304F\u3060\u3055\u3044`;
   }
   if (phase === "workflow")
     return "workflow \u3092\u958B\u59CB\u3067\u304D\u307E\u305B\u3093\u3002HEAD \u3092\u8A18\u9332\u3057\u3066\u901A\u3057\u305F\u30B2\u30FC\u30C8\u304C\u3042\u308A\u307E\u305B\u3093(\u30B3\u30DF\u30C3\u30C8\u306E\u7121\u3044\u30EA\u30DD\u30B8\u30C8\u30EA\u3067 intent \u3092\u901A\u3057\u305F run \u306F\u3001\u6B62\u3081\u3066\u304B\u3089 reopen --to intent \u3067 intent \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044)";
@@ -884,6 +904,22 @@ function isSubStateShape(st) {
   return PHASES.every(
     (ph) => typeof phases[ph] === "object" && phases[ph] !== null
   );
+}
+function subWaitingGate(parent, entry, action) {
+  let st;
+  try {
+    st = readSubState(parent, entry.slug);
+  } catch {
+    return;
+  }
+  if (!isSubStateShape(st)) return;
+  const waiting = PHASES.filter(
+    (ph) => st.phases[ph].status === "awaiting_human"
+  );
+  if (waiting.length > 0)
+    fail(
+      `\u30B5\u30D6 intent ${entry.slug} \u306F\u4EBA\u306E\u7B54\u3048\u3092\u5F85\u3064\u30D5\u30A7\u30FC\u30BA(${waiting.join(", ")})\u304C\u3042\u308B\u305F\u3081${action}\u3002resume --slug ${parent.state.runId} --sub ${entry.slug} \u3067\u5F85\u3061\u3092\u89E3\u3044\u3066\u304B\u3089\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+    );
 }
 function subWorktreeProblem(gitRoot) {
   let real;
@@ -1467,6 +1503,7 @@ function main(argv, root = process.cwd()) {
     if (entry.merged) fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u3067\u3059`);
     if (entry.dropped)
       fail(`\u30B5\u30D6 intent ${entry.slug} \u306F sub-drop \u3067\u5916\u3057\u3066\u3044\u307E\u3059`);
+    subWaitingGate(parent, entry, "\u4F5C\u308A\u76F4\u305B\u307E\u305B\u3093");
     const from = flags.from;
     if (!from || !SUB_RESET_FROM.includes(from))
       fail(
@@ -1581,11 +1618,11 @@ function main(argv, root = process.cwd()) {
       );
       if (fake.length > 0)
         fail(
-          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u3067\u306A\u3044\u30DE\u30FC\u30B8\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${fake.map((mc) => mc.commit).join(", ")})\u3002\u8A55\u4FA1\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
+          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u3067\u306A\u3044\u30DE\u30FC\u30B8\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${fake.map((mc) => mc.commit).join(", ")})\u3002\u30B2\u30FC\u30C8\u3092\u901A\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
         );
       if ((own ?? []).length > 0)
         fail(
-          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u306E\u307B\u304B\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${(own ?? []).join(", ")})\u3002\u8A55\u4FA1\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
+          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u306E\u307B\u304B\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${(own ?? []).join(", ")})\u3002\u30B2\u30FC\u30C8\u3092\u901A\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
         );
     }
     const st = newSubState(parent, entry);
@@ -1656,6 +1693,7 @@ function main(argv, root = process.cwd()) {
       fail(
         `\u30B5\u30D6 intent ${entry.slug} \u306B\u4F9D\u5B58\u3059\u308B\u30B5\u30D6\u304C\u3042\u308A\u307E\u3059: ${dependents.map((e) => e.slug).join(", ")}\u3002\u4F9D\u5B58\u3059\u308B\u30B5\u30D6\u3092\u5148\u306B\u5916\u3059\u304B\u3001\u4F9D\u5B58\u3092\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
+    subWaitingGate(parent, entry, "\u5916\u305B\u307E\u305B\u3093");
     try {
       dropSubState(parent, entry);
     } catch (e) {
@@ -1720,6 +1758,7 @@ function main(argv, root = process.cwd()) {
     if (!(st.status === "stopped" && baseHead))
       stoppedAdjustProblem(root, slug, "\u518D\u958B");
     const toDrop = modeOf(st) === "workflow" && mode === "standard" ? (st.subs ?? []).filter((e) => !e.merged && !e.dropped) : [];
+    for (const sub of toDrop) subWaitingGate(latest, sub, "\u5916\u305B\u307E\u305B\u3093");
     const beforeIntent = target === "intent" && st.phases.intent.status !== "passed";
     if (target === "adjust") {
       if (!gitHead(root))

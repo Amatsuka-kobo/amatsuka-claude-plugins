@@ -873,6 +873,21 @@ function gateSubCode(root: string, phase: string) {
   return run(root, ["pass-gate", phase, ...SUB])
 }
 
+test("sub-reset は、人の答えを待つフェーズがあるサブを作り直さず、resume --sub を案内する", () => {
+  const root = prSub()
+  passSubWithHead(root, ["review"])
+  editSub(root, "sub-a", (st) => {
+    st.phases["fix-loop"].status = "awaiting_human"
+    st.status = "awaiting_human"
+  })
+  const r = subReset(root, "fix-loop")
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("resume --slug demo --sub sub-a")
+  expect(readSub(root, "sub-a").phases["fix-loop"].status).toBe(
+    "awaiting_human"
+  )
+})
+
 test("sub-reset は、前の state を archive/<m>.json に残し、nextReset と同じ番号を使う", () => {
   const root = prSub()
   const old = readSub(root, "sub-a")

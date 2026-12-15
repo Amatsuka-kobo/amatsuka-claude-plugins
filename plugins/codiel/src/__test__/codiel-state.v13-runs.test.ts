@@ -146,7 +146,7 @@ test("stopReason が raguel-stop で止まった run は、--human-approved な�
   )
 })
 
-test("1.3 の Workflow モードの run は、サブの Raguel の項目を読み飛ばし、人の裁定を待つサブを --human-approved なしに外せる", () => {
+test("1.3 の Workflow モードの run は、サブの Raguel の項目を読み飛ばし、人の答えを待つサブは resume --sub を案内して外さない", () => {
   const root = tmpProject()
   init(root, "demo", {}, ["--mode", "workflow"])
   passThrough(root, "demo", ["intent", "discuss"])
@@ -187,6 +187,33 @@ test("1.3 の Workflow モードの run は、サブの Raguel の項目を読�
   expect(list.code, list.err).toBe(0)
   expect(list.out.subs[0]).toMatchObject({ slug: "sub-a", needsHuman: true })
   const dropped = run(root, ["sub-drop", "--slug", "demo", "--sub", "sub-a"])
-  expect(dropped.code, dropped.err).toBe(0)
-  expect(ownerOf(root).subs[0].dropped).toBe(true)
+  expect(dropped.code).toBe(1)
+  expect(dropped.err).toContain("resume --slug demo --sub sub-a")
+  expect(ownerOf(root).subs[0].dropped).toBeUndefined()
+})
+
+test("1.3 の run の文書のフェーズの後の連続性は、評価の記録なしに成果物のパスだけを許す", () => {
+  const root = tmpProject()
+  init(root)
+  passThrough(root, "demo", ["intent", "discuss", "design", "test-spec"])
+  as13(root)
+  fs.mkdirSync(path.join(root, "docs/codiel/tests/units/demo"), {
+    recursive: true
+  })
+  fs.writeFileSync(
+    path.join(root, "docs/codiel/tests/units/demo/spec.md"),
+    "spec\n"
+  )
+  git(root, "add", "-A")
+  git(root, "commit", "-q", "-m", "spec")
+  expect(run(root, ["start-phase", "dev-plan", "--slug", "demo"]).code).toBe(0)
+  fs.mkdirSync(path.join(root, "src"), { recursive: true })
+  fs.writeFileSync(path.join(root, "src/extra.ts"), "x\n")
+  git(root, "add", "-A")
+  git(root, "commit", "-q", "-m", "product")
+  const r = run(root, ["pass-gate", "dev-plan", "--slug", "demo"])
+  expect(r.code, r.err).toBe(0)
+  const again = run(root, ["start-phase", "test-code", "--slug", "demo"])
+  expect(again.code).toBe(1)
+  expect(again.err).toContain("src/extra.ts")
 })

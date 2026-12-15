@@ -945,11 +945,33 @@ function workflowStartProblem(
     : `直前のゲートの後に、discuss の文書と intent 文書のほかのファイルのコミットがある(${passedHead}..${head}: ${extra.join(", ")})`
 }
 
+// 文書のフェーズ(design・test-spec・dev-plan・intent-sync)が成果物として書くパスか。
+// guard-write が文書のフェーズで確認なしに通すもののうち、製品コードを含まない範囲に絞る:
+// run の文書・テスト仕様(testsDir)・intent 文書・持続層(docs/intents/domains と design)
+function docPhasePaths(
+  root: string,
+  st: RunState
+): ((p: string) => boolean) | string {
+  let cfg: { runsDir: string; testsDir: string }
+  try {
+    cfg = readCodielConfig(findMainRoot(root))
+  } catch (e) {
+    return `.codiel/config.json を読めません: ${(e as Error).message}`
+  }
+  const dirs = [cfg.runsDir, cfg.testsDir].map((d) => normalizeRel(d))
+  const files = new Set([st.intent, ...(st.subs ?? []).map((s) => s.intent)])
+  return (p) =>
+    files.has(p) ||
+    dirs.some((d) => d === "." || p.startsWith(`${d}/`)) ||
+    /^docs\/intents\/(domains|design)\//.test(p)
+}
+
 // フェーズの間の連続性。phase より前でゲート付きフェーズを持つ最も近いステージの、
 // passedHead を持つフェーズと照らす。持つフェーズが無ければ照らさない
 // (skip-phase で通したフェーズは passedHead を持たない)。外れたら理由の文を返す。
 // 直前が code 系フェーズなら、今の HEAD が passedHead と等しいことを求める。文書のフェーズなら、
-// passedHead が今の HEAD の祖先であることを求める(ゲート通過の直後の文書のコミットを許す)
+// passedHead が今の HEAD の祖先で、passedHead..HEAD の変更が文書のフェーズの成果物のパス
+// (docPhasePaths)だけであることを求める(ゲート通過の直後の文書のコミットを許す)
 function continuityProblem(
   root: string,
   st: RunState,
@@ -978,12 +1000,13 @@ function continuityProblem(
         head
       )
     const names = found.map((c) => c.phase).join("・")
-    if (found.some((c) => CODE_PHASES.has(c.phase))) {
+    const codePhase = found.find((c) => CODE_PHASES.has(c.phase))
+    if (codePhase) {
       // sub-reset の後は、写した passedHead でなく、作り直した時点の HEAD と照らす
       const passedHead = st.rebaseHead ?? found[0].passedHead
       return passedHead === head
         ? null
-        : `${names} を通した後にコミットがある(${passedHead}..${head})。コミットを戻してください`
+        : `${names} を通した後にコミットがある(${passedHead}..${head})。コミットを残すなら、run を stop してから reopen --to ${codePhase.phase} でそのフェーズをやり直してください。残さないなら、コミットを取り消してから続けてください`
     }
     // state は通した順を持たない。passedHead が最も古いコミットのフェーズを起点にする
     const base =
@@ -991,12 +1014,20 @@ function continuityProblem(
         found.every((o) => isAncestor(root, c.passedHead, o.passedHead))
       ) ?? found[0]
     const since = st.rebaseHead ?? base.passedHead
-    return isAncestor(root, since, head)
+    if (!isAncestor(root, since, head))
+      return `${names} を通したときの HEAD(${since})が、今の HEAD(${head})の祖先ではありません`
+    const isDoc = docPhasePaths(root, st)
+    if (typeof isDoc === "string") return isDoc
+    const changed = changedPathsSince(root, since)
+    if (!changed)
+      return `${names} を通した後の変更を読めません(git diff ${since} HEAD が失敗した)`
+    const extra = changed.filter((p) => !isDoc(p))
+    return extra.length === 0
       ? null
-      : `${names} を通したときの HEAD(${since})が、今の HEAD(${head})の祖先ではありません`
+      : `${names} を通した後に、文書のフェーズの成果物のほかのファイルのコミットがある(${since}..${head}: ${extra.join(", ")})。コミットを残すなら、run を stop してから reopen --to <やり直すフェーズ> でそのフェーズをやり直してください。残さないなら、コミットを取り消してから続けてください`
   }
   // workflow の開始は、照らす相手が無いまま通さない。サブ intent に任せる設計とテストの
-  // ゲートを持たない run なので、評価していない変更を紛れ込ませない
+  // ゲートを持たない run なので、通したゲートの後の変更を確かめずに進めない
   if (phase === "workflow")
     return "workflow を開始できません。HEAD を記録して通したゲートがありません(コミットの無いリポジトリで intent を通した run は、止めてから reopen --to intent で intent からやり直してください)"
   return null
@@ -1093,6 +1124,30 @@ function isSubStateShape(st: unknown): st is RunState {
   return PHASES.every(
     (ph) => typeof phases[ph] === "object" && phases[ph] !== null
   )
+}
+
+// サブを作り直すか外す前の検査。人の答えを待つフェーズ(awaiting_human)があれば、答えを捨てないよう拒む。
+// state が無いか読めないサブは、待ちを確かめられないので止めない(壊れた state は --from design で
+// 作り直す手段であり、止めると外せないサブが残る)
+function subWaitingGate(
+  parent: LoadedRun,
+  entry: SubEntry,
+  action: string
+): void {
+  let st: RunState
+  try {
+    st = readSubState(parent, entry.slug)
+  } catch {
+    return
+  }
+  if (!isSubStateShape(st)) return
+  const waiting = PHASES.filter(
+    (ph) => st.phases[ph].status === "awaiting_human"
+  )
+  if (waiting.length > 0)
+    fail(
+      `サブ intent ${entry.slug} は人の答えを待つフェーズ(${waiting.join(", ")})があるため${action}。resume --slug ${parent.state.runId} --sub ${entry.slug} で待ちを解いてから呼び直してください`
+    )
 }
 
 // 記録したパスが、git の作業ツリーのルートかを確かめる。
@@ -1379,7 +1434,7 @@ function adjustContinueProblem(
 }
 
 // サブの state を外す。state を archive/dropped.json に移し、進みの表に印を付ける。
-// 進みの表から消さないので、外したサブの run ID の STOP も数え続けられる
+// 進みの表から消さないので、外したサブの slug と番号 k を使い直させない
 function dropSubState(parent: LoadedRun, entry: SubEntry): void {
   const dir = subDir(parent, entry.slug)
   const cur = path.join(dir, "state.json")
@@ -1860,6 +1915,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (entry.merged) fail(`サブ intent ${entry.slug} はマージ済みです`)
     if (entry.dropped)
       fail(`サブ intent ${entry.slug} は sub-drop で外しています`)
+    subWaitingGate(parent, entry, "作り直せません")
     const from = flags.from
     if (!from || !SUB_RESET_FROM.includes(from))
       fail(
@@ -1909,7 +1965,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         `サブの state を読めません: ${subStatePath}。壊れた state は --from design でだけ作り直せます`
       )
     // rebaseHead は、次の start-phase の連続性の検査で、写したフェーズの passedHead の代わりに使う。
-    // 評価していないコミットを隠さないよう、HEAD が手順どおりの位置にあることを先に確かめる
+    // ゲートの後のコミットを隠さないよう、HEAD が手順どおりの位置にあることを先に確かめる
     // 親ブランチは、メインの作業ツリーで完全な名前(refs/heads/…)からコミットに解く。
     // 短い名前のままだと、同じ名前のタグやほかの ref が先に当たる
     const parentBranch = `codiel/${pst.runId}`
@@ -1994,11 +2050,11 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       )
       if (fake.length > 0)
         fail(
-          `前の回のゲートの後に、親ブランチの取り込みでないマージコミットがあります(${fake.map((mc) => mc.commit).join(", ")})。評価していない変更を fix-loop の起点に含められません`
+          `前の回のゲートの後に、親ブランチの取り込みでないマージコミットがあります(${fake.map((mc) => mc.commit).join(", ")})。ゲートを通していない変更を fix-loop の起点に含められません`
         )
       if ((own ?? []).length > 0)
         fail(
-          `前の回のゲートの後に、親ブランチの取り込みのほかのコミットがあります(${(own ?? []).join(", ")})。評価していない変更を fix-loop の起点に含められません`
+          `前の回のゲートの後に、親ブランチの取り込みのほかのコミットがあります(${(own ?? []).join(", ")})。ゲートを通していない変更を fix-loop の起点に含められません`
         )
     }
     // sub-add と同じ値で作る。モードに合わないフェーズと軽量の design は、ここで SKIPPED になる
@@ -2075,6 +2131,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `サブ intent ${entry.slug} に依存するサブがあります: ${dependents.map((e) => e.slug).join(", ")}。依存するサブを先に外すか、依存を直してください`
       )
+    subWaitingGate(parent, entry, "外せません")
     try {
       dropSubState(parent, entry)
     } catch (e) {
@@ -2163,6 +2220,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       modeOf(st) === "workflow" && mode === "standard"
         ? (st.subs ?? []).filter((e) => !e.merged && !e.dropped)
         : []
+    for (const sub of toDrop) subWaitingGate(latest, sub, "外せません")
     // intent を通す前に止めた run(commit-failed など)は、ブランチの作成と intent のコミットを
     // capturing-intent がやり直すので、ブランチと intent 文書を照らさない
     const beforeIntent =
@@ -2468,7 +2526,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       for (const prev of STAGES[i])
         if (st.phases[prev].status !== "passed")
           fail(`前フェーズが未完了です: ${prev}(${st.phases[prev].status})`)
-    // サブでは、前のゲートの後に積んだコミットを、評価しないまま飛ばさせない
+    // サブでは、前のゲートの後に積んだコミットを、確かめないまま飛ばさせない
     if (flags.sub && CODE_PHASES.has(phase)) {
       const head = gitHead(gitRoot)
       if (!head)

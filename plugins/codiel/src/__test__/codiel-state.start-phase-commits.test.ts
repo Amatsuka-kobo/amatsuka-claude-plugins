@@ -22,7 +22,7 @@ test("start-phase は、直前のゲート付きフェーズの pass-gate の後
   const r = run(root, ["start-phase", "implement", "--slug", "demo"])
   expect(r.code).toBe(1)
   expect(r.err).toContain(
-    `test-code を通した後にコミットがある(${passed}..${head})。コミットを戻してください`
+    `test-code を通した後にコミットがある(${passed}..${head})。コミットを残すなら、run を stop してから reopen --to test-code でそのフェーズをやり直してください。残さないなら、コミットを取り消してから続けてください`
   )
   const st = latestState(root, "demo")
   expect(st.phases.implement.status).toBe("pending")
@@ -100,11 +100,26 @@ test("start-phase は、文書のフェーズを通したときの HEAD が今�
   expect(latestState(root, "demo").phases["test-code"].status).toBe("pending")
 })
 
-test("start-phase は、文書のフェーズの後に文書のほかのファイルをコミットしていても開始する", () => {
+test("start-phase は、文書のフェーズの後に文書のほかのファイルもコミットしていれば開始せず、そのパスを出す", () => {
   const root = tmpProject()
   init(root)
+  commitFiles(root, ["old.txt"], "old")
   passDocStage(root, ["test-spec", "dev-plan"], true)
+  const clean = git(root, "rev-parse", "HEAD")
+  const base = latestState(root, "demo").phases["test-spec"].passedHead
   commitFiles(root, ["src/extra.ts"], "after")
-  const r = run(root, ["start-phase", "test-code", "--slug", "demo"])
-  expect(r.code, r.err).toBe(0)
+  let r = run(root, ["start-phase", "test-code", "--slug", "demo"])
+  expect(r.code).toBe(1)
+  expect(r.err).toContain(
+    `test-spec・dev-plan を通した後に、文書のフェーズの成果物のほかのファイルのコミットがある(${base}..${git(root, "rev-parse", "HEAD")}: src/extra.ts)`
+  )
+  expect(latestState(root, "demo").phases["test-code"].status).toBe("pending")
+  // 名前の変更は移動元も見る(移動先が成果物のパスでも、移動元は許されない)
+  git(root, "reset", "-q", "--hard", clean)
+  fs.renameSync(path.join(root, "old.txt"), path.join(root, PLAN_DOC))
+  git(root, "add", "-A", "--", "old.txt", PLAN_DOC)
+  git(root, "commit", "-q", "-m", "rename")
+  r = run(root, ["start-phase", "test-code", "--slug", "demo"])
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/: old\.txt\)/)
 })

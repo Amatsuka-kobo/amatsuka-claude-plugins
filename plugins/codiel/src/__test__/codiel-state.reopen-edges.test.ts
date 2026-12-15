@@ -163,7 +163,7 @@ test("workflow が in_progress の間に全サブを外すと、pass-gate workfl
   )
 })
 
-test("reopen --to intent --mode standard は、人の答えを待つサブも含め、未マージのサブだけを外す", () => {
+test("reopen --to intent --mode standard は、人の答えを待つサブがあれば外さず、resume --sub を案内する", () => {
   const root = workflowRun()
   editState(root, (st) => {
     const a = st.subs?.find((e) => e.slug === "sub-a")
@@ -177,14 +177,36 @@ test("reopen --to intent --mode standard は、人の答えを待つサブも含
   })
   expect(stop(root).code).toBe(0)
   const r = reopen(root, "--to", "intent", "--mode", "standard")
-  expect(r.code, r.err).toBe(0)
-  expect(r.out.state.mode).toBe("standard")
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("resume --slug demo --sub sub-b")
+  expect(latestState(root, "demo").status).toBe("stopped")
+  expect(subEntry(root, "sub-b").dropped).toBeUndefined()
+  // 待ちを解いてから呼び直すと、未マージのサブを外す
+  editSub(root, "sub-b", (st) => {
+    st.phases.design.status = "pending"
+  })
+  const again = reopen(root, "--to", "intent", "--mode", "standard")
+  expect(again.code, again.err).toBe(0)
   expect(subEntry(root, "sub-b").dropped).toBe(true)
-  expect(subEntry(root, "sub-a").dropped).toBeUndefined()
   const dir = path.join(root, ".codiel/runs/demo/subs")
   expect(fs.existsSync(path.join(dir, "sub-b/archive/dropped.json"))).toBe(true)
-  expect(fs.existsSync(path.join(dir, "sub-b/state.json"))).toBe(false)
   expect(fs.existsSync(path.join(dir, "sub-a/state.json"))).toBe(true)
+})
+
+test("sub-drop は、人の答えを待つサブを外さず、resume --sub を案内する。読めない state のサブは外せる", () => {
+  const root = workflowRun()
+  editSub(root, "sub-b", (st) => {
+    st.phases.design.status = "awaiting_human"
+  })
+  const r = drop(root, "sub-b")
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("resume --slug demo --sub sub-b")
+  expect(subEntry(root, "sub-b").dropped).toBeUndefined()
+  fs.writeFileSync(
+    path.join(root, ".codiel/runs/demo/subs/sub-b/state.json"),
+    "{ broken"
+  )
+  expect(drop(root, "sub-b").code).toBe(0)
 })
 
 test("名前を変えて移動元が消えた作業ツリーでは、reopen が移動元のパスを挙げて失敗する", () => {
@@ -454,6 +476,7 @@ test("1.2 の置き場の run(try-1/state.json、サブを持つ)は、get --sub
   fs.renameSync(path.join(runs, "demo"), path.join(runs, "old/try-1"))
   const p = path.join(runs, "old/try-1/state.json")
   const st = JSON.parse(fs.readFileSync(p, "utf8"))
+  // 1.2 以前の state の形を再現するため、読まれない raguelRunId も残す
   fs.writeFileSync(
     p,
     JSON.stringify({ ...st, runId: "old", try: 1, raguelRunId: "old-try-1" })
