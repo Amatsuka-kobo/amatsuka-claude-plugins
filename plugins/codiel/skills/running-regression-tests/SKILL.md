@@ -12,7 +12,7 @@ test-loop フェーズ(run 経由)と `/codiel:test`(単独実行モード)で�
 - 共通の対象は `<testsDir>/**/spec.md` の `tests` に記録された全テストと、プロジェクトの test コマンド(コンテキストの宣言、無ければ `package.json` の `scripts` から取り、どちらも無ければ対象外)であり、影響の有無で絞らない。`tests` を持たない仕様のディレクトリは「テストコードなし」と扱い、テストは書かない。対象が1件も無いときは判定を出さず報告して終える。
 - run 経由(test-loop): レポートを `.codiel/runs/<slug>/reports/test-run-<n>.md` に書く。NG が残ったら仕様のディレクトリごとにまとめて報告し、修正の開始・`record-attempt`・state 更新は `orchestrating-runs` に委ねる。
 - 単独実行モード(`/codiel:test`): run の有無によらず state を変えず、報告だけを行う。
-  - 起動時に1回だけ、コマンドを受けたセッションが `<plugin-root>/skills/raguel-gating/references/outcome-sync.md` を読んで実行し、run の中で読むオーケストレーターと `e2e/` の作業者は実行しない。
+  - 起動時に1回だけ、コマンドを受けたセッションが `<plugin-root>/skills/orchestrating-runs/references/outcome-sync.md` を読んで実行し、run の中で読むオーケストレーターと `e2e/` の作業者は実行しない。
   - 引数(`testsDir` からの相対パス)があればその配下の仕様のディレクトリのテストだけに絞り、プロジェクトの test コマンドは実行しない。
   - active な run があるときに委譲した待ちは、`adhoc-` で始まる id で記録する(`orchestrating-runs` §3)。
   - `<日時>` はローカルタイムゾーンの `YYYYMMDD-HHMMSS`(`date +%Y%m%d-%H%M%S`)とし、レポートは `.codiel/reports/test-run-<日時>.md` に、E2E のレポートは `.codiel/reports/test-run-<日時>/<仕様のディレクトリの ID>/` にだけ置く(`testsDir` の `reports/` には書かない)。`failure.md` の直し方には「なし」と単独実行は報告だけを行う旨を書く。
@@ -28,7 +28,7 @@ test-loop フェーズ(run 経由)と `/codiel:test`(単独実行モード)で�
 
 - `green`: 全テストが OK で、test コマンドも成功し(コマンドが無ければテストの OK のみ)、環境の失敗が残っていない。
 - `red`: 期待結果と異なる失敗(NG)が1件以上残っている、または test コマンドに失敗がある。
-- `broken`: 判定が出ないケース(NG か broken か判断がつかないケースを含む)が1件以上残っている。run 経由で broken を直すときは、テスト保護のためオーケストレーターが `mark-ask test-loop --kind confirm` で人の承認を得てから行う。
+- `broken`: 判定が出ないケース(NG か broken か判断がつかないケースを含む)が1件以上残っている。run 経由で broken を直すときは、テスト保護のためオーケストレーターが `mark-ask test-loop` で人の承認を得てから行う。
 
 ## レポート書式(`test-run-<n>.md` / `test-run-<日時>.md`)
 
@@ -50,7 +50,7 @@ test-loop フェーズ(run 経由)と `/codiel:test`(単独実行モード)で�
 - 期待結果: <cases.md の記載>
 - 実際の結果: <実行出力の抜粋>
 
-<broken は「判定不能(ASK)」と理由を書く>
+<broken は「判定不能」と理由を書く>
 <環境の失敗は理由と出力の抜粋を書く>
 
 ## E2E のレポート

@@ -409,6 +409,7 @@ var STEP_KINDS = ["step", "test-code", "test-loop"];
 var SPEC_ID_RE = /^(units\/.+|e2e\/backend\/.+|e2e\/(frontend|cli)\/[^/]+)$/;
 var DEFAULT_TESTS_DIR = "docs/codiel/tests";
 var DEFAULT_RUNS_DIR = "docs/codiel/runs";
+var DEFAULT_BASIC_DESIGN_DIR = "docs/design";
 var fail = (msg, code = 1) => {
   process.stderr.write(`${msg}
 `);
@@ -522,9 +523,17 @@ function legacyMessage(slug, st) {
   return `codiel: .codiel/runs/${slug} \u306F 1.2 \u4EE5\u524D\u306E codiel \u3067\u59CB\u3081\u305F run(status: ${st.status})\u3067\u3042\u308A\u30011.3 \u3067\u306F\u7D9A\u3051\u3089\u308C\u306A\u3044\u30021.2 \u306E\u3046\u3061\u306B\u7D42\u3048\u308B\u304B\u3001\`codiel-state stop --slug ${slug} --reason migrate\` \u3067\u6B62\u3081\u3066\u304B\u3089\u3001intent \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u3068 frontmatter \u306E run \u3092\u65B0\u3057\u3044 slug \u306B\u4ED8\u3051\u76F4\u3057\u3066 \`/codiel:run\` \u3067\u59CB\u3081\u308B\u3002`;
 }
 function readCodielConfig(codielRoot) {
+  const { testsDir, runsDir } = readConfigDirs(codielRoot, false);
+  return { testsDir, runsDir };
+}
+function readConfigDirs(codielRoot, withBasic) {
   const file = path3.join(codielRoot, ".codiel", "config.json");
   if (!fs3.existsSync(file))
-    return { testsDir: DEFAULT_TESTS_DIR, runsDir: DEFAULT_RUNS_DIR };
+    return {
+      testsDir: DEFAULT_TESTS_DIR,
+      runsDir: DEFAULT_RUNS_DIR,
+      basicDesignDir: DEFAULT_BASIC_DESIGN_DIR
+    };
   let cfg;
   try {
     cfg = JSON.parse(fs3.readFileSync(file, "utf8"));
@@ -536,7 +545,8 @@ function readCodielConfig(codielRoot) {
   const obj = cfg;
   return {
     testsDir: configDir(obj, "testsDir", DEFAULT_TESTS_DIR),
-    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR)
+    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR),
+    basicDesignDir: withBasic ? configDir(obj, "basicDesignDir", DEFAULT_BASIC_DESIGN_DIR) : DEFAULT_BASIC_DESIGN_DIR
   };
 }
 function configDir(cfg, key, fallback) {
@@ -789,11 +799,14 @@ function workflowStartProblem(root, st, passedHead, head) {
 function docPhasePaths(root, st) {
   let cfg;
   try {
-    cfg = readCodielConfig(findMainRoot(root));
+    const main2 = findMainRoot(root);
+    cfg = readConfigDirs(main2, true);
   } catch (e) {
     return `.codiel/config.json \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`;
   }
-  const dirs = [cfg.runsDir, cfg.testsDir].map((d) => normalizeRel(d));
+  const dirs = [cfg.runsDir, cfg.testsDir, cfg.basicDesignDir].map(
+    (d) => normalizeRel(d)
+  );
   const files = /* @__PURE__ */ new Set([st.intent, ...(st.subs ?? []).map((s) => s.intent)]);
   return (p) => files.has(p) || dirs.some((d) => d === "." || p.startsWith(`${d}/`)) || /^docs\/intents\/(domains|design)\//.test(p);
 }
@@ -940,11 +953,12 @@ function resolveSub(root, flags, cmd) {
   const entry = findSub(parent, flags.sub);
   const statePath = path3.join(subDir(parent, entry.slug), "state.json");
   const readOnly = cmd === "get";
-  if (!readOnly && TERMINAL.has(parent.state.status))
+  const resuming = cmd === "resume" && parent.state.status === "stopped";
+  if (!readOnly && !resuming && TERMINAL.has(parent.state.status))
     fail(
       `\u89AA\u306E run \u304C\u7D42\u7AEF\u72B6\u614B\u3067\u3059(${parent.state.status})\u3002\u30B5\u30D6 intent \u306E state \u306F\u9032\u3081\u3089\u308C\u307E\u305B\u3093`
     );
-  const adjusting = adjustProblem(parent.state, cmd);
+  const adjusting = cmd === "resume" ? null : adjustProblem(parent.state, cmd);
   if (adjusting) fail(adjusting);
   if (!readOnly && entry.merged)
     fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u3067\u3059`);
@@ -962,7 +976,7 @@ function resolveSub(root, flags, cmd) {
   }
   if (!isSubStateShape(state))
     fail(`\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u307E\u305B\u3093: ${statePath}(\u30D5\u30A7\u30FC\u30BA\u304C\u6B20\u3051\u3066\u3044\u307E\u3059)`);
-  if (readOnly)
+  if (readOnly || cmd === "resume")
     return {
       parent,
       entry,

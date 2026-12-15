@@ -569,6 +569,7 @@ var STAGES = [
 var PHASES = STAGES.flat();
 var DEFAULT_TESTS_DIR = "docs/codiel/tests";
 var DEFAULT_RUNS_DIR = "docs/codiel/runs";
+var DEFAULT_BASIC_DESIGN_DIR = "docs/design";
 function readState(p) {
   const st = JSON.parse(fs2.readFileSync(p, "utf8"));
   if (st.version === 2 && st.phases && !("workflow" in st.phases))
@@ -657,9 +658,17 @@ function findActiveRun(root) {
   return best;
 }
 function readCodielConfig(codielRoot) {
+  const { testsDir, runsDir } = readConfigDirs(codielRoot, false);
+  return { testsDir, runsDir };
+}
+function readConfigDirs(codielRoot, withBasic) {
   const file = path2.join(codielRoot, ".codiel", "config.json");
   if (!fs2.existsSync(file))
-    return { testsDir: DEFAULT_TESTS_DIR, runsDir: DEFAULT_RUNS_DIR };
+    return {
+      testsDir: DEFAULT_TESTS_DIR,
+      runsDir: DEFAULT_RUNS_DIR,
+      basicDesignDir: DEFAULT_BASIC_DESIGN_DIR
+    };
   let cfg;
   try {
     cfg = JSON.parse(fs2.readFileSync(file, "utf8"));
@@ -671,7 +680,8 @@ function readCodielConfig(codielRoot) {
   const obj = cfg;
   return {
     testsDir: configDir(obj, "testsDir", DEFAULT_TESTS_DIR),
-    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR)
+    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR),
+    basicDesignDir: withBasic ? configDir(obj, "basicDesignDir", DEFAULT_BASIC_DESIGN_DIR) : DEFAULT_BASIC_DESIGN_DIR
   };
 }
 function configDir(cfg, key, fallback) {

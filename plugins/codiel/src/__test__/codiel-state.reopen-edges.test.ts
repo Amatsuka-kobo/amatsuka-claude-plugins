@@ -170,6 +170,7 @@ test("reopen --to intent --mode standard は、人の答えを待つサブがあ
     if (a) a.merged = true
   })
   editSub(root, "sub-b", (st) => {
+    st.status = "awaiting_human"
     Object.assign(st.phases.design, {
       status: "awaiting_human",
       verdict: "ASK"
@@ -181,16 +182,47 @@ test("reopen --to intent --mode standard は、人の答えを待つサブがあ
   expect(r.err).toContain("resume --slug demo --sub sub-b")
   expect(latestState(root, "demo").status).toBe("stopped")
   expect(subEntry(root, "sub-b").dropped).toBeUndefined()
-  // 待ちを解いてから呼び直すと、未マージのサブを外す
-  editSub(root, "sub-b", (st) => {
-    st.phases.design.status = "pending"
-  })
+  // 親が stopped のまま、CLI で待ちを解いてから呼び直すと、未マージのサブを外す
+  const resumed = run(root, ["resume", "--slug", "demo", "--sub", "sub-b"])
+  expect(resumed.code, resumed.err).toBe(0)
+  expect(latestState(root, "demo").status).toBe("stopped")
   const again = reopen(root, "--to", "intent", "--mode", "standard")
   expect(again.code, again.err).toBe(0)
   expect(subEntry(root, "sub-b").dropped).toBe(true)
   const dir = path.join(root, ".codiel/runs/demo/subs")
   expect(fs.existsSync(path.join(dir, "sub-b/archive/dropped.json"))).toBe(true)
   expect(fs.existsSync(path.join(dir, "sub-a/state.json"))).toBe(true)
+})
+
+test("resume --sub は、親が active で worktree の無いサブにも通り、サブの待ちを解く", () => {
+  const root = workflowRun()
+  editState(root, (st) => {
+    const b = st.subs?.find((e) => e.slug === "sub-b")
+    if (b) b.worktree = ".codiel/worktrees/gone"
+  })
+  editSub(root, "sub-b", (st) => {
+    st.status = "awaiting_human"
+    st.phases.design.status = "awaiting_human"
+  })
+  const r = run(root, ["resume", "--slug", "demo", "--sub", "sub-b"])
+  expect(r.code, r.err).toBe(0)
+  const st = JSON.parse(fs.readFileSync(subStatePath(root, "sub-b"), "utf8"))
+  expect(st.status).toBe("active")
+  expect(st.phases.design.status).toBe("in_progress")
+})
+
+test.each([
+  "completed",
+  "rejected",
+  "awaiting_outcome"
+] as const)("resume --sub は、親の run が %s のとき、終端状態を理由に拒否する", (status) => {
+  const root = workflowRun()
+  editState(root, (st) => {
+    st.status = status
+  })
+  const r = run(root, ["resume", "--slug", "demo", "--sub", "sub-b"])
+  expect(r.code).toBe(1)
+  expect(r.err).toContain(`親の run が終端状態です(${status})`)
 })
 
 test("sub-drop は、人の答えを待つサブを外さず、resume --sub を案内する。読めない state のサブは外せる", () => {

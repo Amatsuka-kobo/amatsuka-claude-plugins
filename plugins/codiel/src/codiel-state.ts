@@ -388,6 +388,7 @@ const SPEC_ID_RE = /^(units\/.+|e2e\/backend\/.+|e2e\/(frontend|cli)\/[^/]+)$/
 // .codiel/config.json が無いとき、またはキーが無いときの値(設計書 §6.13.4)
 const DEFAULT_TESTS_DIR = "docs/codiel/tests"
 const DEFAULT_RUNS_DIR = "docs/codiel/runs"
+const DEFAULT_BASIC_DESIGN_DIR = "docs/design"
 
 const fail = (msg: string, code = 1): never => {
   process.stderr.write(`${msg}\n`)
@@ -577,9 +578,27 @@ export function readCodielConfig(codielRoot: string): {
   testsDir: string
   runsDir: string
 } {
+  const { testsDir, runsDir } = readConfigDirs(codielRoot, false)
+  return { testsDir, runsDir }
+}
+
+// readCodielConfig の本体。withBasic のときだけ、config.json の basicDesignDir(intent-sync が設計資料を書く置き場)も
+// testsDir・runsDir と同じ検査をして返す。config コマンドの出力と readCodielConfig の戻り値は変えない
+function readConfigDirs(
+  codielRoot: string,
+  withBasic: boolean
+): {
+  testsDir: string
+  runsDir: string
+  basicDesignDir: string
+} {
   const file = path.join(codielRoot, ".codiel", "config.json")
   if (!fs.existsSync(file))
-    return { testsDir: DEFAULT_TESTS_DIR, runsDir: DEFAULT_RUNS_DIR }
+    return {
+      testsDir: DEFAULT_TESTS_DIR,
+      runsDir: DEFAULT_RUNS_DIR,
+      basicDesignDir: DEFAULT_BASIC_DESIGN_DIR
+    }
   let cfg: unknown
   try {
     cfg = JSON.parse(fs.readFileSync(file, "utf8"))
@@ -591,7 +610,10 @@ export function readCodielConfig(codielRoot: string): {
   const obj = cfg as Record<string, unknown>
   return {
     testsDir: configDir(obj, "testsDir", DEFAULT_TESTS_DIR),
-    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR)
+    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR),
+    basicDesignDir: withBasic
+      ? configDir(obj, "basicDesignDir", DEFAULT_BASIC_DESIGN_DIR)
+      : DEFAULT_BASIC_DESIGN_DIR
   }
 }
 
@@ -952,13 +974,16 @@ function docPhasePaths(
   root: string,
   st: RunState
 ): ((p: string) => boolean) | string {
-  let cfg: { runsDir: string; testsDir: string }
+  let cfg: { runsDir: string; testsDir: string; basicDesignDir: string }
   try {
-    cfg = readCodielConfig(findMainRoot(root))
+    const main = findMainRoot(root)
+    cfg = readConfigDirs(main, true)
   } catch (e) {
     return `.codiel/config.json を読めません: ${(e as Error).message}`
   }
-  const dirs = [cfg.runsDir, cfg.testsDir].map((d) => normalizeRel(d))
+  const dirs = [cfg.runsDir, cfg.testsDir, cfg.basicDesignDir].map((d) =>
+    normalizeRel(d)
+  )
   const files = new Set([st.intent, ...(st.subs ?? []).map((s) => s.intent)])
   return (p) =>
     files.has(p) ||
@@ -1178,11 +1203,15 @@ function resolveSub(
   const statePath = path.join(subDir(parent, entry.slug), "state.json")
   // 読むだけの get は、親の run を止めた後と、サブをマージした後にも使う
   const readOnly = cmd === "get"
-  if (!readOnly && TERMINAL.has(parent.state.status))
+  // resume --sub は、サブの state の待ちを解くだけなので、止めた親の run にも通す。
+  // 親が stopped でも解けないと、reopen --to intent --mode standard の案内が行き止まりになる
+  const resuming = cmd === "resume" && parent.state.status === "stopped"
+  if (!readOnly && !resuming && TERMINAL.has(parent.state.status))
     fail(
       `親の run が終端状態です(${parent.state.status})。サブ intent の state は進められません`
     )
-  const adjusting = adjustProblem(parent.state, cmd)
+  // resume --sub は、adjust の間も通す。sub-reset・sub-drop が拒むサブの待ちを、adjust の中で解く唯一の手段になる
+  const adjusting = cmd === "resume" ? null : adjustProblem(parent.state, cmd)
   if (adjusting) fail(adjusting)
   if (!readOnly && entry.merged)
     fail(`サブ intent ${entry.slug} はマージ済みです`)
@@ -1200,7 +1229,8 @@ function resolveSub(
   }
   if (!isSubStateShape(state))
     fail(`サブの state を読めません: ${statePath}(フェーズが欠けています)`)
-  if (readOnly)
+  // resume は git を呼ばないので、worktree の記録も実体も問わない
+  if (readOnly || cmd === "resume")
     return {
       parent,
       entry,

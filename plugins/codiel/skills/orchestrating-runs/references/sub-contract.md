@@ -36,8 +36,8 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | コミットの件名の末尾の `(<slug>)` | `(<親> <サブ>)` |
 | オーケストレーター・本体・作業者・委譲先 | 自分 |
 | 本文の §0 が解く値(`testsDir`・`runsDir`・実行モード・ARCHITECTURE・ドメインマップ) | 「前提の値」 |
-| 本文の §2.1 のコミットの決まり | 文書のフェーズでは、ゲートを通した直後に、評価した文書だけをコミットする。test-spec と dev-plan は、両方のゲートを通した後にコミットする。コードのフェーズでは、単位ごとにコミットする |
-| 本文の §2.1 の pr フェーズの前の確認 | test-loop の `evaluate_code` の前に `cd "<wt>" && git status --short` を確かめ、未コミットの run の成果物をコミットする。`start-phase pr` の前にも確かめ、未コミットのファイルが残っていたら、コミットせずに `undecided` で返す |
+| 本文の §2.1 のコミットの決まり | 文書のフェーズでは、`pass-gate` を通した直後に、そのフェーズの文書だけをコミットする。test-spec と dev-plan は、両方の `pass-gate` を通した後にコミットする。コードのフェーズでは、単位ごとにコミットする |
+| 本文の §2.1 の pr フェーズの前の確認 | test-loop の `pass-gate` の前に `cd "<wt>" && git status --short` を確かめ、未コミットの run の成果物をコミットする。`start-phase pr` の前にも確かめ、未コミットのファイルが残っていたら、コミットせずに `undecided` で返す |
 | 本文の §4 のドメインの当て方 | 「前提の値」の `set-domain` の決まり |
 | 本文の §3 の作業の契約・読むスキルの言う「作業の契約」 | この契約を指す。この契約は、単位の報告の要約の記録、`codiel-state` の呼び出し、文書のコミットを作業に含める |
 | `brief.md` | 無い。`brief.md` が渡すとされる値は、自分で読んで解く |
@@ -49,7 +49,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - グループのマージの後のテストの実行と修正(`merge-test-<g>`・`merge-fix-<g>`)。通すテストは、ステップごとに実行する。
 - 人に質問する手順と、その後の `resume`。「人に聞く場面と、決めずに返す場面」に置き換える。
 - `codiel-state stop` と、その直前の手順。
-- `orchestrating-runs` の `SKILL.md` と、`raguel-gating` の `references/` を読む手順。
+- `orchestrating-runs` の `SKILL.md` を読む手順。
 
 手順ファイルと読むスキルが別々の者に分ける作業は、どちらも自分で行う。
 
@@ -63,7 +63,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - 修正のラウンドの後の要約にも、直した箇所だけでなく、その単位のすべてのケースの今の結果を書く。
 - 要約は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュ・改行を含めない。下の「Bash の書き方」の、引数に書かない並びも含めない。テストの名前がその並びを含むときは、ケースの ID で書く。
 - `--report` は付けない。
-- 手順ファイルが単位の `report.md` を読むと定める箇所(test-code のゲートに渡す `testResults` など)では、`get` で読んだ state の単位の `summary` を使う。
+- 手順ファイルが単位の `report.md` を読むと定める箇所では、`get` で読んだ state の単位の `summary` を使う。
 - E2E の実行では、`results.json` と、失敗した実行の `failure.md` を書く。`summary.md` は書かない。test-code の Red の確認の実行では、`failure.md` も書かない。回帰の報告に載せる E2E のリンクは、`failure.md` か、実行ごとのディレクトリにする。
 
 ### 置き場
@@ -76,7 +76,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - サブ intent の文書は、依頼文の「サブ intent の文書」の絶対パスにある。持続層は `<wt>/docs/intents/domains/` にある。
 - intent の文書は書き換えない。原文の追加が要るときは `undecided` で返す。
 - 自分のサブの `<wt>` と `<報告>` のほかには書き込まない。
-- Write と Read に渡すパスは絶対パスで書き、`.` と `..` の区切りを含めない。Raguel の `paths` と `step-add --files` は、`<wt>` からの相対パスで書く。
+- Write と Read に渡すパスは絶対パスで書き、`.` と `..` の区切りを含めない。`step-add --files` は、`<wt>` からの相対パスで書く。
 - 単位の名前は、種類ごとの登録の順の番号で `test-code-<番号>`・`step-<番号>`・`test-loop-<番号>` にする。登録し直した単位は、最初の番号のままにする。仕様のディレクトリに属さない失敗の修正は、登録せず、直した内容をコミットのメッセージに書く。
 - 実装のステップの ID は `step-<dev-plan のステップの番号>` にする。`--deps` にも同じ形で渡す。
 - `test-run-<回>.md` の `<回>` は、`<報告>/` に既にある `test-run-*.md` の数に1を足した数である。
@@ -125,53 +125,31 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 確認か拒否を受けたら、同じ操作を書き方を変えて繰り返さず、理由の文が示す形に1回だけ直す。直しても止まるときは、その操作を行わず、サブの state に触れずに `undecided` で返し、`reason` に hook の理由の文を入れる。
 
-### Raguel のゲート
+### ゲート
 
-- `evaluate_*` には、`runId` に依頼文の `raguelRunId` を、`repoPath` に `<wt>` を渡す。ほかの引数は `<plugin-root>/skills/raguel-gating/SKILL.md` の「フェーズ→ツール対応表」に従う。`startHead` は `<state>` から読む。
-- `PROCEED` なら `pass-gate <フェーズ> --evaluation-id <評価の ID> --verdict PROCEED` を呼ぶ。
-- `ASK` で `judgeStatus` が `degraded` でなく、所見に `common/resubmission-loop`・`code/test-deletion`・`code/unsafe-exec`・`common/injection-marker` の ruleId が無いときは、自分で `ask_jev` に通す。`kind` は `raguel-ask`、`runId` は依頼文の `raguelRunId`、`evaluationId` は ASK の評価の ID である。`facts` には、親 intent の `## ASIS`・`## TOBE` の原文(サブ intent のそれは親を指すマーカーだけなので、サブに原文があればそれも)と、持続層の `## 意図的な制約` の行を、出典付きで要約せずに渡す。
-  - `choice` が `as-is` なら、`record_outcome`(`outcome: "approved"`、`ruling: "jev-as-is"`)を記録し、`pass-gate <フェーズ> --evaluation-id <評価の ID> --verdict ASK --jev-approved` で通す。`mark-ask` は呼ばない。
-  - `choice` が `revise` なら、`record_outcome`(`outcome: "rejected"`、`ruling: "jev-revise"`)を記録し、所見に沿って成果物を直し、評価し直す。
-  - `record_outcome` が接続断・タイムアウトで失敗したら1回だけ再試行し、それでも失敗したら `pass-gate` に進まず `undecided` で返す。
-  - `decision` が `human` なら、次の項目に進む。入力の誤りで失敗したときは、エラーに従って1回だけ呼び直し、それでも失敗したら次の項目に進む。`ask_jev` を使えないときと、接続が切れたときも、次の項目に進む。
-- 上の「自分で `ask_jev` に通す」に当たらない `ASK`(`ask_jev` が人に回したときを含む)は、`mark-ask <フェーズ> --kind raguel --evaluation-id <評価の ID>` を呼んでから、`awaiting-human` で返す。`ask.kind` は、`judgeStatus` が `degraded` なら `raguel-degraded`、それ以外は `raguel-ask` にする。
-- `STOP` なら、評価し直さずに `mark-ask <フェーズ> --kind raguel --evaluation-id <評価の ID> --verdict STOP` を呼んでから、`awaiting-human`(`ask.kind` は `raguel-stop`)で返す。
-- 並列に進める2つのフェーズで、人に回った ASK か STOP が出たら、もう一方のフェーズのゲートまで進めてから、`mark-ask` を呼んで返す。Jev が承認して通した ASK は数えない。両方が人に回った ASK か STOP のときは、両方に `mark-ask` を呼ぶ。`phase` と `ask.evaluationId` には test-spec のものを入れ、`ask.materials` に両方の評価の ID と所見の要約を書く。
-- `evaluate_code` が未コミットの変更で入力エラーを返したら、run の成果物ならコミットして呼び直す。run の外のファイルなら `undecided` で返す。
-- `pass-gate` が「Raguel の STOP が記録されています」で拒否されたら、評価し直さずに `undecided` で返し、`reason` にそのエラーの文を入れる。
-- Raguel のツールを使えないときと、評価がバックグラウンドへ移って verdict を受け取れなかったときは、`gate-pending` で返す。`gate` には、`phase` と、評価に渡した引数(`objective`・`baseRef`・`paths`・`testResults`)を入れる。評価の ID が分かっていれば `evaluationId` も入れる。
-- 接続断とタイムアウトは1回だけ呼び直し、それでも失敗したら `gate-pending` で返す。
+- 手順ファイルと読むスキルが定める成果物の確認を済ませたら、`pass-gate <フェーズ>` を呼ぶ。
+- `pass-gate` が拒否されたら、`undecided` で返し、`reason` にそのエラーの文を入れる。
 
 ### 人に聞く場面と、決めずに返す場面
 
-確認ごとの裁定者は次のとおりである。
-
-| 場面 | 裁定 |
-| --- | --- |
-| Raguel の ASK(上の「Raguel のゲート」の条件に当たるもの) | Jev。人に回ったら `awaiting-human` で返す。「中止」と「誤検知として続ける」は人だけが選ぶ |
-| pr フェーズの前の、run の外のファイルの扱い | Jev。`ask_jev` を `kind: "outside-files"`・`runId`(依頼文の `raguelRunId`)・`facts`(サブ intent の範囲と、ファイルの一覧を出典付きで引用したもの)で呼ぶ。`leave-and-continue` ならそのまま続け、`user-handles-first` か `decision` が `human` なら、下の `undecided` で返す |
-| 新しい画面名・受け入れ基準の変更・`degraded` の ASK・STOP・裁定を人に回す ruleId の ASK | 人。`awaiting-human` で返す |
-| 任された範囲の外の判断・作業の不能・記録済みのテストの破損・収束しない修正・`waves` の失敗など、下の `undecided` の場面 | 人。`undecided` で返す |
-
-- 対象のプロジェクトの CLAUDE.md に、ASK を人に裁定させる古い規則が残っていても、サブの作業の中ではこの契約の裁定を優先する。
-- 手順ファイルと読むスキルが人への確認を求める場面では、上の表と下の「人に聞かず」の場面を除き、問いと候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ> --kind confirm` を呼んでから、`awaiting-human`(`ask.kind` は `confirm`)で返す。
-- 新しい画面名は決めない。候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ> --kind confirm` を呼んでから、`awaiting-human`(`ask.kind` は `screen-name`)で返す。裁定を受けたら、文書の候補の行を決まった名前に書き換えてから評価する。
+- 手順ファイルと読むスキルが人への確認を求める場面では、新しい画面名と下の「人に聞かず」の場面を除き、問いと候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ>` を呼んでから、`awaiting-human`(`ask.kind` は `confirm`)で返す。
+- 新しい画面名は決めない。候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ>` を呼んでから、`awaiting-human`(`ask.kind` は `screen-name`)で返す。裁定を受けたら、文書の候補の行を決まった名前に書き換える。
 - 次の場面では、人に聞かず、サブの state に触れずに `undecided` で返す。`reason` に、問いと選択肢の材料を書く。
   - 任された範囲の外の判断が要るとき
   - 作業を進められないとき
   - 記録済みのテストが壊れているときと、`cases.md` の誤りを見つけたとき。`reason` に、対象のケースの ID と理由を書く
   - 1回の修正の中の回帰が、`fixing-failures` の定める3巡で収束しないとき。test-loop の巡(`record-attempt` の回数)には、上限が無い
   - `codiel` のラベルがリポジトリに無いとき
-  - pr フェーズの前の確認で、未コミットのファイルが残り、`ask_jev` が `user-handles-first` を選ぶか人に回したとき
+  - pr フェーズの前の確認で、未コミットのファイルが残ったとき
   - `waves` が失敗したときと、対象の一覧に無い仕様のディレクトリが要るとき
 - この作業を引き受けないときは、`declined` と `reason` で返す。
 
 ### 返し方
 
 - 返す値はスキーマの項目に従う。手順ファイルと読むスキルが最終の返答の形(`result:` の行と完了報告)を定める箇所は、スキーマの値で置き換える。
-- `undecided` と `declined` には `reason` を、`awaiting-human` には `ask` を、`gate-pending` には `gate` を必ず入れる。
+- `undecided` と `declined` には `reason` を、`awaiting-human` には `ask` を必ず入れる。
 - 読むスキルの完了報告の項目のうち、スキーマに欄の無いものは返さない。
-- `ask.question` には、人に聞く問いを1文で書く。`ask.materials` には、候補、Raguel の所見の要約、読むべきファイルの絶対パスを書く。Raguel の確認では `ask.evaluationId` に評価の ID を入れる。
+- `ask.question` には、人に聞く問いを1文で書く。`ask.materials` には、候補と、読むべきファイルの絶対パスを書く。
 
 ## サブの担当
 
@@ -185,9 +163,8 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 4. passed でない最初のフェーズから続ける。依頼文の「止まったフェーズ」と「人の裁定か、示された判断」は、その補足として使う。「人の裁定か、示された判断」がファイルのパスなら、そのファイルを読む。
 5. passed のフェーズの文書が未コミットなら、最初にコミットする。
 6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`reviewing` の単位は、state の `summary` と `<wt>` のコミットを読んで、`merged` へ進める。`running` の単位は、`<wt>` のコミットと未コミットの変更を読んで続ける。`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。
-7. Raguel の所見への裁定を渡されたら、止まったフェーズの成果物を裁定に沿って直してから、評価し直す。
-8. pr フェーズを通したら、`pr-created` で返す。`integration` が `github` なら `pr` に PR の URL を入れ、`local` なら `pr` を入れない。
-9. 止まって返すときは、`phase` に止まったフェーズを入れる。
+7. pr フェーズを通したら、`pr-created` で返す。`integration` が `github` なら `pr` に PR の URL を入れ、`local` なら `pr` を入れない。
+8. 止まって返すときは、`phase` に止まったフェーズを入れる。
 
 ### フェーズごとに読むもの
 
@@ -195,17 +172,17 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 | フェーズ | 手順ファイル | 読むスキル |
 | --- | --- | --- |
-| design(`scale` が `standard` のサブだけ) | なし | `writing-design-docs`・`raguel-gating` |
-| test-spec・dev-plan | `<手順>/phase-test-spec.md` | `writing-test-specs`・`writing-dev-plans`・`raguel-gating` |
-| test-code | `<手順>/phase-test-code.md`・`<手順>/e2e.md` | `scripting-tests`・`raguel-gating` |
-| implement | `<手順>/phase-implement.md`・`<手順>/e2e.md` | `implementing`・`fixing-failures`・`raguel-gating` |
-| test-loop | `<手順>/phase-test-loop.md`・`<手順>/e2e.md` | `running-regression-tests`・`fixing-failures`・`raguel-gating` |
+| design(`scale` が `standard` のサブだけ) | なし | `writing-design-docs` |
+| test-spec・dev-plan | `<手順>/phase-test-spec.md` | `writing-test-specs`・`writing-dev-plans` |
+| test-code | `<手順>/phase-test-code.md`・`<手順>/e2e.md` | `scripting-tests` |
+| implement | `<手順>/phase-implement.md`・`<手順>/e2e.md` | `implementing`・`fixing-failures` |
+| test-loop | `<手順>/phase-test-loop.md`・`<手順>/e2e.md` | `running-regression-tests`・`fixing-failures` |
 | pr | `<手順>/phase-pr.md` | `<plugin-root>/references/github-writing.md`・`github-writing-pr.md`・`github-writing-images.md` |
 
 ### 標準の run との違い
 
-- design では、設計ウォークスルーを行わない。新しい画面名の確認は、design の評価の前に行う。`scale` が `light` のサブでは、test-spec の中で行う。
-- test-spec と dev-plan は、先に両方の `start-phase` を呼んでから文書を書く。`spec.md`・`cases.md`・`dev-plan.md` は、両方のゲートを通した後にコミットする。
+- design では、設計ウォークスルーを行わない。新しい画面名の確認は、design の `pass-gate` の前に行う。`scale` が `light` のサブでは、test-spec の中で行う。
+- test-spec と dev-plan は、先に両方の `start-phase` を呼んでから文書を書く。`spec.md`・`cases.md`・`dev-plan.md` は、両方の `pass-gate` を通した後にコミットする。
 - test-spec の仕様のディレクトリの `spec.md`・`cases.md` を書いた後、test-spec のゲートの前に、レビューを1回だけ行う。レビューの単位は作らない。
   - `<報告>/test-spec-review.md` が無ければ、`test-spec-review` で返す。Workflow が、別の担当(test-spec のレビュアー)にレビューさせる。
   - 依頼文に「test-spec のレビューの指摘」があれば、全件を `<報告>/test-spec-review.md` に書き、各指摘に採否と理由を付ける。指摘が0件なら「所見なし」と書く。受け入れ基準を満たすために要るケースを削る指摘は採らない。
@@ -219,9 +196,8 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
   - 採った指摘を `<wt>` の上で直してコミットし、Red の確認をし直す。
   - 最後に、`<報告>/test-code-review.md` の末尾へ `修正: 済み` の行を足す。指摘が0件のときと、採る指摘が0件のときも足す。
   - 続けるときに `<報告>/test-code-review.md` があれば、手順6の再開の決まりに従う。`steps/test-code-review/report.md` は、`修正: 済み` の行と読み替える。
-  - test-code の評価の `testResults` には、直した後の Red の確認の結果を加える。
 - Red の対象を求める差分の起点は `<親ブランチ>` である。`cd "<wt>" && git diff <親ブランチ>...HEAD -- <cases.md のパス>` で読む。
-- test-loop は、最新の `test-run-<回>.md` の判定が `green` になってから評価する。
+- test-loop は、最新の `test-run-<回>.md` の判定が `green` になってから `pass-gate` を呼ぶ。
 - pr フェーズでは、`gh label create` を呼ばない。
 - PR の本文にはマーカー `<!-- codiel:generated -->` を入れる。
 
@@ -235,7 +211,6 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - `<ブランチ>` の push
 - サブ PR の作成と更新、サブ Issue へのラベルの付与
 - 画像のアップロード
-- Raguel のゲートの評価
 
 ### 呼んでよいコマンド
 
@@ -279,7 +254,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ## 修正の担当
 
-依頼文の「全レビュアーの所見」を受けて、1ラウンド分の修正を行う。`<手順>/phase-fix-loop.md`・`<手順>/review-common.md`・`<手順>/e2e.md` と、`<plugin-root>/skills/` の `fixing-review-findings`・`running-regression-tests`・`raguel-gating` の `SKILL.md` を読む。`fixing-review-findings` の手順が指すスキルと参照ファイル(`implementing` とその `references/fix-mode.md`、`fixing-failures`、`writing-test-specs`、`scripting-tests`)は、その手順に入ったときに読む。
+依頼文の「全レビュアーの所見」を受けて、1ラウンド分の修正を行う。`<手順>/phase-fix-loop.md`・`<手順>/review-common.md`・`<手順>/e2e.md` と、`<plugin-root>/skills/` の `fixing-review-findings`・`running-regression-tests` の `SKILL.md` を読む。`fixing-review-findings` の手順が指すスキルと参照ファイル(`implementing` とその `references/fix-mode.md`、`fixing-failures`、`writing-test-specs`、`scripting-tests`)は、その手順に入ったときに読む。
 
 ### 始め方
 
@@ -293,15 +268,14 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | --- | --- | --- |
 | review が pending | `start-phase review` → `complete-phase review` → `skip-phase fix-loop --reason <理由>` → `closed` | `start-phase review` → `complete-phase review` → `start-phase fix-loop` → 修正 |
 | review が in_progress | `complete-phase review` → `skip-phase fix-loop --reason <理由>` → `closed` | `complete-phase review` → `start-phase fix-loop` → 修正 |
-| review が passed で fix-loop が pending | `start-phase fix-loop` → 閉じる評価 → `pass-gate fix-loop` → `closed` | `start-phase fix-loop` → 修正 |
-| fix-loop が in_progress | 閉じる評価 → `pass-gate fix-loop` → `closed` | 修正 |
+| review が passed で fix-loop が pending | `start-phase fix-loop` → `pass-gate fix-loop` → `closed` | `start-phase fix-loop` → 修正 |
+| fix-loop が in_progress | `pass-gate fix-loop` → `closed` | 修正 |
 | fix-loop が passed | `closed` | `closed` |
 
-- 落ちたテストの出力、Raguel の所見への裁定、人が示した判断のどれかを渡されたときは、件数が0件でも「1件以上」の列を選び、その内容に沿って直す。渡された内容がファイルのパスなら、そのファイルを読む。
-- 採否を決めた結果、採用が0件で、このラウンドに critical・high の不採用も無いときは、修正せず、表の fix-loop が in_progress の行の「残件が0件」の動き(閉じる評価 → `pass-gate fix-loop`)を行って `closed` で返す。critical・high を不採用にしたときは、修正が0件でも、次のラウンドの準備を行って `fixed` で返す。
+- 落ちたテストの出力か人が示した判断を渡されたときは、件数が0件でも「1件以上」の列を選び、その内容に沿って直す。渡された内容がファイルのパスなら、そのファイルを読む。
+- 採否を決めた結果、採用が0件で、このラウンドに critical・high の不採用も無いときは、修正せず、表の fix-loop が in_progress の行の「残件が0件」の動き(`pass-gate fix-loop`)を行って `closed` で返す。critical・high を不採用にしたときは、修正が0件でも、次のラウンドの準備を行って `fixed` で返す。
 - 採用した修正が新しい所見を呼ぶ連鎖に、ラウンド数の上限は設けない。止まるのは、採用が0件で `closed` を返すときである。
-- 閉じる評価の前に、`review-common.md` の「レビューの単位の前の準備」の手順1で、最新の `test-run-<回>.md` を使えるかを確かめる。使えなければ、回帰を実行し直す。NG が出たら「1件以上」の列へ移る。
-- `pass-gate fix-loop` に渡す最後の評価を、閉じる評価と呼ぶ。範囲は、fix-loop の `startHead` から今の HEAD までである。
+- `pass-gate fix-loop` の前に、`review-common.md` の「レビューの単位の前の準備」の手順1で、最新の `test-run-<回>.md` を使えるかを確かめる。使えなければ、回帰を実行し直す。NG が出たら「1件以上」の列へ移る。
 - `closed` で返す前に、`integration` が `github` なら、`<ブランチ>` を push し、まだ投稿していない対応・反論・再主張の記録をサブ PR に投稿する。fix-loop が既に passed の行でも行う。
 
 ### 修正
@@ -311,7 +285,6 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - 再レビューは起動しない。`fixing-review-findings` の手順6の回帰と push を終えたら、手順7〜9の代わりに、下の「次のラウンドの準備」を行って返す。
 - 対応と反論の投稿は、push の後にまとめて行う。
 - `record-attempt fix-loop` は、修正を1件以上コミットしたラウンドで、コミットの後に1回だけ呼ぶ。呼んだら、`<報告>/review-<ラウンド>.md` の末尾に `record-attempt: 済み` の行を足す。その行があるラウンドでは、呼び直さない。
-- 修正が返るごとの `evaluate_code` は、Raguel のツールを使えないときと verdict を受け取れなかったときに、`gate-pending` で返さず、省いて先へ進む。この評価では `pass-gate` を呼ばない。
 - 所見がテスト・`spec.md`・`cases.md` に向くときは、コードの修正より先に、ドメインを当てずに直す。
 - `phase-fix-loop.md` が `pass-gate` の後に書くと定める記録(設計を変えた修正の記録、失敗の記録)は、修正をコミットした直後に、そのラウンドで書く。
 - サブの文書(`design.md`・`dev-plan.md`)は、fix-loop では書き換えられない。この文書に向く所見は、critical か high なら反論するか、`undecided` で返す。
@@ -328,7 +301,6 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 - `<ブランチ>` の push
 - サブ PR への所見・対応・反論・再主張の投稿
-- Raguel のゲートの評価
 
 ### 呼んでよいコマンド
 
