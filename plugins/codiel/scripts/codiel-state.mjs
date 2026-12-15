@@ -4,119 +4,16 @@
 import fs3 from "node:fs";
 import path3 from "node:path";
 
-// src/hooks/lib.ts
-import { spawnSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
-var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
-function gitToplevel(cwd) {
-  try {
-    const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
-      cwd,
-      encoding: "utf8",
-      timeout: 5e3,
-      windowsHide: true
-    });
-    if (res.status !== 0) return null;
-    const out = res.stdout?.trim();
-    if (!out) return null;
-    return path.resolve(out);
-  } catch {
-    return null;
-  }
-}
-function findProjectRoot(startDir) {
-  let dir = startDir;
-  while (true) {
-    if (fs.existsSync(path.join(dir, ".codiel"))) return dir;
-    const parent = path.dirname(dir);
-    if (parent === dir) return startDir;
-    dir = parent;
-  }
-}
-var CODIEL_WORKTREES_RE = /[/\\]\.codiel[/\\]worktrees[/\\]/;
-function findMainRoot(startDir) {
-  const m = CODIEL_WORKTREES_RE.exec(startDir);
-  if (m) return startDir.slice(0, m.index) || startDir.slice(0, 1);
-  return findProjectRoot(startDir);
-}
-
-// src/raguel-records.ts
+// src/git.ts
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import fs2 from "node:fs";
-import os from "node:os";
-import path2 from "node:path";
-var DEFAULT_CASES_DIR = "~/.raguel";
-var EVALUATIONS_FILE = "evaluations.jsonl";
-var OUTCOMES_FILE = "outcomes.jsonl";
-var VERDICT_FILE = "verdict.json";
-var CODE_PHASES = /* @__PURE__ */ new Set([
-  "workflow",
-  "test-code",
-  "implement",
-  "test-loop",
-  "fix-loop"
-]);
-var DOC_PHASES = /* @__PURE__ */ new Set([
-  "design",
-  "test-spec",
-  "dev-plan",
-  "intent-sync"
-]);
-function isObject(v) {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-function readJsonObject(file) {
-  let parsed;
-  try {
-    parsed = JSON.parse(fs2.readFileSync(file, "utf8"));
-  } catch {
-    throw new Error(`Raguel \u306E\u8A2D\u5B9A ${file} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093`);
-  }
-  if (!isObject(parsed))
-    throw new Error(
-      `Raguel \u306E\u8A2D\u5B9A ${file} \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
-  return parsed;
-}
-function readStorage(mainRoot) {
-  let raguel;
-  const env = process.env.RAGUEL_CONFIG;
-  if (env) raguel = readJsonObject(env);
-  else {
-    const file = path2.join(mainRoot, ".codiel", "config.json");
-    if (!fs2.existsSync(file)) return {};
-    raguel = readJsonObject(file).raguel;
-    if (raguel === void 0) return {};
-    if (!isObject(raguel))
-      throw new Error(`${file} \u306E raguel \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
-  }
-  const storage = raguel.storage;
-  if (storage === void 0) return {};
-  if (!isObject(storage))
-    throw new Error("raguel.storage \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044");
-  const text = (key) => {
-    const v = storage[key];
-    if (v === void 0) return void 0;
-    if (typeof v !== "string")
-      throw new Error(`raguel.storage.${key} \u306F\u6587\u5B57\u5217\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
-    return v;
-  };
-  return { casesDir: text("casesDir"), projectId: text("projectId") };
-}
-function resolveCasesDir(mainRoot, configured) {
-  const dir = configured || DEFAULT_CASES_DIR;
-  if (dir === "~") return path2.resolve(os.homedir());
-  if (dir.startsWith("~/") || dir.startsWith("~\\"))
-    return path2.resolve(os.homedir(), dir.slice(2));
-  return path2.resolve(mainRoot, dir);
-}
+import fs from "node:fs";
+import path from "node:path";
 function realpathOrResolve(p) {
   try {
-    return fs2.realpathSync(p);
+    return fs.realpathSync(p);
   } catch {
-    return path2.resolve(p);
+    return path.resolve(p);
   }
 }
 function gitCommonDir(dir) {
@@ -130,65 +27,6 @@ function gitCommonDir(dir) {
   } catch {
     return null;
   }
-}
-function resolveProjectId(projectRoot, storageProjectId) {
-  if (storageProjectId) return storageProjectId;
-  const common = gitCommonDir(projectRoot);
-  const base = common ?? realpathOrResolve(projectRoot);
-  let name;
-  if (common === null) name = path2.basename(base);
-  else if (path2.basename(base) === ".git")
-    name = path2.basename(path2.dirname(base));
-  else name = path2.basename(base).replace(/\.git$/, "");
-  const hash = createHash("sha256").update(base).digest("hex").slice(0, 12);
-  return `${name}-${hash}`;
-}
-function resolveRaguelStore(mainRoot) {
-  const storage = readStorage(mainRoot);
-  const casesDir = resolveCasesDir(mainRoot, storage.casesDir);
-  const projectId = resolveProjectId(mainRoot, storage.projectId);
-  return {
-    casesDir,
-    projectId,
-    projectDir: path2.join(casesDir, "cases", projectId)
-  };
-}
-function readJsonl(file) {
-  if (!fs2.existsSync(file)) return [];
-  const rows = [];
-  fs2.readFileSync(file, "utf8").split("\n").forEach((line, i) => {
-    if (!line.trim()) return;
-    try {
-      rows.push(JSON.parse(line));
-    } catch {
-      throw new Error(`Raguel \u306E\u8A18\u9332\u306E\u884C\u304C\u8AAD\u3081\u307E\u305B\u3093: ${file}:${i + 1}`);
-    }
-  });
-  return rows;
-}
-function readEvaluationIndex(store) {
-  return readJsonl(path2.join(store.projectDir, EVALUATIONS_FILE));
-}
-function readOutcomes(store) {
-  const map = /* @__PURE__ */ new Map();
-  for (const r of readJsonl(
-    path2.join(store.projectDir, OUTCOMES_FILE)
-  ))
-    map.set(r.evaluationId, r);
-  return map;
-}
-function readVerdictRecord(casePath) {
-  try {
-    const v = JSON.parse(
-      fs2.readFileSync(path2.join(casePath, VERDICT_FILE), "utf8")
-    );
-    return isObject(v) ? v : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function findEvaluation(index, evaluationId) {
-  return index.findLast((e) => e.evaluationId === evaluationId);
 }
 function gitHead(dir) {
   try {
@@ -358,19 +196,19 @@ function gitTreeFingerprint(dir, skip) {
     for (const entry of out.split("\0")) {
       if (entry.length < 4) continue;
       const rel = entry.slice(3);
-      const abs = path2.join(top, rel);
-      const fromDir = path2.relative(
+      const abs = path.join(top, rel);
+      const fromDir = path.relative(
         realpathOrResolve(dir),
-        path2.join(realpathOrResolve(top), rel)
+        path.join(realpathOrResolve(top), rel)
       );
-      const relDir = fromDir === ".." || fromDir.startsWith(`..${path2.sep}`) ? null : fromDir.split(path2.sep).join("/");
+      const relDir = fromDir === ".." || fromDir.startsWith(`..${path.sep}`) ? null : fromDir.split(path.sep).join("/");
       if (skip(rel, relDir)) continue;
       const xy = entry.slice(0, 2);
       hash.update(`${xy} ${rel}\0`);
       try {
-        const stat = fs2.lstatSync(abs);
+        const stat = fs.lstatSync(abs);
         hash.update(
-          stat.isSymbolicLink() ? `link:${fs2.readlinkSync(abs)}` : stat.isFile() ? createHash("sha256").update(fs2.readFileSync(abs)).digest("hex") : "other"
+          stat.isSymbolicLink() ? `link:${fs.readlinkSync(abs)}` : stat.isFile() ? createHash("sha256").update(fs.readFileSync(abs)).digest("hex") : "other"
         );
       } catch {
         hash.update("absent");
@@ -397,124 +235,42 @@ function changedPathsSince(dir, base) {
     return null;
   }
 }
-function evaluatedFiles(store, evaluationId) {
-  const row = findEvaluation(readEvaluationIndex(store), evaluationId);
-  const v = row && readVerdictRecord(row.casePath);
-  if (!v || !isObject(v.subject) || !Array.isArray(v.subject.files)) return null;
-  return v.subject.files.map((f) => path2.posix.normalize(f.path));
-}
-function sha256OfFile(file) {
+
+// src/hooks/lib.ts
+import { spawnSync } from "node:child_process";
+import fs2 from "node:fs";
+import path2 from "node:path";
+var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+function gitToplevel(cwd) {
   try {
-    return createHash("sha256").update(fs2.readFileSync(file)).digest("hex");
+    const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      encoding: "utf8",
+      timeout: 5e3,
+      windowsHide: true
+    });
+    if (res.status !== 0) return null;
+    const out = res.stdout?.trim();
+    if (!out) return null;
+    return path2.resolve(out);
   } catch {
     return null;
   }
 }
-function missingExpectedDoc(input, files) {
-  const paths = files.map((f) => path2.posix.normalize(f.path));
-  const listed = paths.length > 0 ? paths.join(", ") : "\u306A\u3057";
-  const need = (expected, found) => found ? null : `${input.phase} \u306E\u8A55\u4FA1\u306B ${expected} \u304C\u542B\u307E\u308C\u3066\u3044\u307E\u305B\u3093(\u8A55\u4FA1\u3057\u305F\u30D5\u30A1\u30A4\u30EB: ${listed})\u3002${expected} \u3092 paths \u306B\u5165\u308C\u3066\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
-  if (input.phase === "design" || input.phase === "dev-plan") {
-    const expected = path2.posix.join(input.runDocsDir, `${input.phase}.md`);
-    return need(expected, paths.includes(expected));
+function findProjectRoot(startDir) {
+  let dir = startDir;
+  while (true) {
+    if (fs2.existsSync(path2.join(dir, ".codiel"))) return dir;
+    const parent = path2.dirname(dir);
+    if (parent === dir) return startDir;
+    dir = parent;
   }
-  if (input.phase === "test-spec") {
-    const underTests = (p) => input.testsDir === "." || p.startsWith(`${input.testsDir}/`);
-    return need(
-      `${input.testsDir}/ \u914D\u4E0B\u306E spec.md \u304B cases.md`,
-      paths.some(
-        (p) => underTests(p) && ["spec.md", "cases.md"].includes(path2.posix.basename(p))
-      )
-    );
-  }
-  return null;
 }
-function checkEvaluationRow(row, input) {
-  if (!row)
-    return `Raguel \u306E\u8A55\u4FA1\u306E\u7D22\u5F15\u306B evaluationId ${input.evaluationId} \u306E\u884C\u304C\u3042\u308A\u307E\u305B\u3093(\u8A55\u4FA1\u306E\u8A18\u9332\u304C\u7121\u3044\u3002\u6383\u9664\u6E08\u307F\u304B\u3001\u5B58\u5728\u3057\u306A\u3044)`;
-  if (row.runId !== input.runId || row.phase !== input.phase)
-    return `evaluationId ${input.evaluationId} \u306F\u5225\u306E run \u304B\u30D5\u30A7\u30FC\u30BA\u306E\u8A55\u4FA1\u3067\u3059(\u7D22\u5F15: runId ${row.runId}\u30FBphase ${row.phase}\u3001\u3053\u306E run: runId ${input.runId}\u30FBphase ${input.phase})`;
-  if (row.verdict !== input.verdict)
-    return `--verdict ${input.verdict} \u304C Raguel \u306E\u8A55\u4FA1\u306E verdict ${row.verdict} \u3068\u5408\u3044\u307E\u305B\u3093(evaluationId: ${input.evaluationId})`;
-  return null;
-}
-function checkGate(input) {
-  const index = readEvaluationIndex(input.store);
-  const row = findEvaluation(index, input.evaluationId);
-  const rowProblem = checkEvaluationRow(row, input);
-  if (rowProblem || !row) return rowProblem;
-  const last = index.findLast(
-    (e) => e.runId === input.runId && e.phase === input.phase
-  );
-  if (last && last.evaluationId !== input.evaluationId)
-    return `evaluationId ${input.evaluationId} \u306F ${input.phase} \u306E\u6700\u65B0\u306E\u8A55\u4FA1\u3067\u306F\u3042\u308A\u307E\u305B\u3093(\u6700\u65B0: ${last.evaluationId}\u3001verdict: ${last.verdict})`;
-  const v = readVerdictRecord(row.casePath);
-  if (!v) return `verdict.json \u3092\u8AAD\u3081\u307E\u305B\u3093: ${row.casePath}`;
-  for (const key of ["evaluationId", "runId", "phase", "verdict"])
-    if (v[key] !== row[key])
-      return `verdict.json \u306E ${key}(${String(v[key])})\u304C\u8A55\u4FA1\u306E\u7D22\u5F15(${row[key]})\u3068\u5408\u3044\u307E\u305B\u3093: ${row.casePath}`;
-  if (input.jevApproved) {
-    const outcome = readOutcomes(input.store).get(input.evaluationId);
-    if (!outcome)
-      return `--jev-approved \u306B\u306F Raguel \u306E\u88C1\u5B9A\u306E\u8A18\u9332\u304C\u8981\u308A\u307E\u3059(evaluationId ${input.evaluationId} \u306E\u884C\u304C\u3042\u308A\u307E\u305B\u3093)\u3002record_outcome \u3067 Jev \u306E\u88C1\u5B9A(ruling jev-as-is)\u3092\u8A18\u9332\u3057\u3066\u304F\u3060\u3055\u3044`;
-    if (outcome.ruling !== "jev-as-is")
-      return `ASK \u3092 --jev-approved \u3067\u901A\u3059\u306B\u306F\u88C1\u5B9A\u306E ruling \u304C jev-as-is \u3067\u3042\u308B\u3053\u3068\u304C\u8981\u308A\u307E\u3059(\u8A18\u9332: ${outcome.ruling})`;
-  }
-  if (input.humanApproved) {
-    const outcome = readOutcomes(input.store).get(input.evaluationId);
-    if (!outcome)
-      return `--human-approved \u306B\u306F Raguel \u306E\u88C1\u5B9A\u306E\u8A18\u9332\u304C\u8981\u308A\u307E\u3059(evaluationId ${input.evaluationId} \u306E\u884C\u304C\u3042\u308A\u307E\u305B\u3093)\u3002record_outcome \u3067\u4EBA\u306E\u88C1\u5B9A\u3092\u8A18\u9332\u3057\u3066\u304F\u3060\u3055\u3044`;
-    const want = row.verdict === "ASK" ? ["as-is", "false-positive"] : row.verdict === "STOP" ? ["false-positive"] : null;
-    if (want && !want.includes(String(outcome.ruling)))
-      return `${row.verdict} \u3092 --human-approved \u3067\u901A\u3059\u306B\u306F\u88C1\u5B9A\u306E ruling \u304C ${want.join(" \u304B ")} \u3067\u3042\u308B\u3053\u3068\u304C\u8981\u308A\u307E\u3059(\u8A18\u9332: ${outcome.ruling})`;
-  }
-  const subject = isObject(v.subject) ? v.subject : void 0;
-  if (!subject) return `verdict.json \u306B subject \u304C\u3042\u308A\u307E\u305B\u3093: ${row.casePath}`;
-  if (CODE_PHASES.has(input.phase)) {
-    const head = gitHead(input.root);
-    if (!head || subject.head !== head)
-      return `\u8A55\u4FA1\u3057\u305F HEAD(${subject.head})\u304C\u73FE\u5728\u306E HEAD(${head})\u3068\u5408\u3044\u307E\u305B\u3093\u3002\u4ECA\u306E HEAD \u3067\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
-    if (!input.startHead || subject.base !== input.startHead)
-      return `\u8A55\u4FA1\u306E\u8D77\u70B9(${subject.base})\u304C\u30D5\u30A7\u30FC\u30BA\u306E\u958B\u59CB\u306E HEAD(${input.startHead ?? "\u8A18\u9332\u306A\u3057"})\u3068\u5408\u3044\u307E\u305B\u3093\u3002baseRef \u306B\u30D5\u30A7\u30FC\u30BA\u306E\u958B\u59CB\u306E HEAD \u3092\u6E21\u3057\u3066\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
-    if (subject.paths !== void 0)
-      return `\u8A55\u4FA1\u306E\u7BC4\u56F2\u304C paths(${JSON.stringify(subject.paths)})\u3067\u7D5E\u3089\u308C\u3066\u3044\u307E\u3059\u3002code \u7CFB\u30D5\u30A7\u30FC\u30BA\u306F paths \u3092\u6E21\u3055\u305A\u306B\u3001\u30D5\u30A7\u30FC\u30BA\u306E\u5DEE\u5206\u306E\u5168\u4F53\u3092\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
-  }
-  if (DOC_PHASES.has(input.phase)) {
-    const files = Array.isArray(subject.files) ? subject.files : [];
-    for (const f of files) {
-      const now = sha256OfFile(path2.join(input.root, f.path));
-      if (now !== f.sha256)
-        return `${f.path} \u304C\u8A55\u4FA1\u306E\u5F8C\u306B\u5909\u308F\u3063\u3066\u3044\u307E\u3059(\u8A18\u9332: ${f.sha256}\u3001\u73FE\u5728: ${now})\u3002\u4ECA\u306E\u4E2D\u8EAB\u3067\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
-    }
-    return missingExpectedDoc(input, files);
-  }
-  return null;
-}
-function phaseStops(index, runId, phase) {
-  return index.filter(
-    (e) => e.runId === runId && e.phase === phase && e.verdict === "STOP"
-  );
-}
-function isOpenStop(e, outcomes) {
-  return e.verdict === "STOP" && e.judgeStatus === "ok" && outcomes.get(e.evaluationId)?.ruling !== "false-positive";
-}
-function openPhaseStops(store, runId, phase, approved = []) {
-  const outcomes = readOutcomes(store);
-  return phaseStops(readEvaluationIndex(store), runId, phase).filter(
-    (e) => isOpenStop(e, outcomes) && !approved.includes(e.evaluationId)
-  );
-}
-function unresolvedStops(store, runId, approved = []) {
-  const outcomes = readOutcomes(store);
-  return readEvaluationIndex(store).filter(
-    (e) => e.runId === runId && isOpenStop(e, outcomes) && !approved.includes(e.evaluationId)
-  ).map((e) => e.evaluationId);
-}
-function unresolvedAsks(store, runId, approved = []) {
-  const outcomes = readOutcomes(store);
-  return readEvaluationIndex(store).filter(
-    (e) => e.runId === runId && e.verdict === "ASK" && !outcomes.get(e.evaluationId)?.ruling && !approved.includes(e.evaluationId)
-  );
+var CODIEL_WORKTREES_RE = /[/\\]\.codiel[/\\]worktrees[/\\]/;
+function findMainRoot(startDir) {
+  const m = CODIEL_WORKTREES_RE.exec(startDir);
+  if (m) return startDir.slice(0, m.index) || startDir.slice(0, 1);
+  return findProjectRoot(startDir);
 }
 
 // src/codiel-state.ts
@@ -546,6 +302,13 @@ var GATED = /* @__PURE__ */ new Set([
   "implement",
   "test-loop",
   "intent-sync",
+  "fix-loop"
+]);
+var CODE_PHASES = /* @__PURE__ */ new Set([
+  "workflow",
+  "test-code",
+  "implement",
+  "test-loop",
   "fix-loop"
 ]);
 var SKIPPABLE = /* @__PURE__ */ new Set(["discuss", "design", "fix-loop"]);
@@ -580,16 +343,13 @@ var SLUG_MAX = 40;
 var V1_RUN_RE = /^issue-\d+$/;
 var INTENT_PATH_RE = /^docs\/intents\/[^/]+\.md$/;
 var INTEGRATIONS = ["github", "local"];
-var VERDICTS = ["PROCEED", "ASK", "STOP"];
-var BOOL_FLAGS = [
-  "active",
+var REMOVED_FLAGS = [
   "human-approved",
   "jev-approved",
-  "intent-only",
-  "final",
-  "abandon-waits",
-  "merged"
+  "evaluation-id",
+  "verdict"
 ];
+var BOOL_FLAGS = ["active", "intent-only", "final", "abandon-waits", "merged"];
 var SUB_COMMANDS = /* @__PURE__ */ new Set([
   "get",
   "start-phase",
@@ -613,7 +373,6 @@ var SUB_TABLE_COMMANDS = /* @__PURE__ */ new Set([
   "sub-reset",
   "sub-drop"
 ]);
-var RAGUEL_RUN_ID_MAX = 64;
 var SUB_RESET_FROM = ["design", "implement", "fix-loop"];
 var LOCKFILES = /* @__PURE__ */ new Set([
   "pnpm-lock.yaml",
@@ -666,7 +425,6 @@ function readState(p) {
     st.phases.workflow = {
       status: "passed",
       attempts: 0,
-      evaluationId: null,
       verdict: "SKIPPED",
       note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
     };
@@ -674,13 +432,11 @@ function readState(p) {
     st.phases.adjust = st.mode === "sub" || st.phases.finalize?.status === "passed" ? {
       status: "passed",
       attempts: 0,
-      evaluationId: null,
       verdict: "SKIPPED",
       note: "adjust \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
     } : {
       status: "pending",
       attempts: 0,
-      evaluationId: null,
       verdict: null,
       note: null
     };
@@ -820,6 +576,8 @@ function parseArgs(argv) {
   const bools = /* @__PURE__ */ new Set();
   for (let i = 0; i < argv.length; i++) {
     const name = argv[i].slice(2);
+    if (argv[i].startsWith("--") && REMOVED_FLAGS.includes(name))
+      fail(`--${name} \u306F 1.4 \u3067\u7121\u304F\u306A\u308A\u307E\u3057\u305F(Raguel \u30B2\u30FC\u30C8\u306E\u5EC3\u6B62)`);
     if (!argv[i].startsWith("--")) pos.push(argv[i]);
     else if (BOOL_FLAGS.includes(name)) bools.add(name);
     else {
@@ -982,7 +740,6 @@ function newState(slug, fields, mode) {
     phases[ph] = {
       status: "pending",
       attempts: 0,
-      evaluationId: null,
       verdict: null,
       note: null
     };
@@ -998,7 +755,6 @@ function newState(slug, fields, mode) {
     runId: slug,
     ...fields,
     mode,
-    raguelRunId: slug,
     status: "active",
     phase: null,
     phases,
@@ -1006,19 +762,8 @@ function newState(slug, fields, mode) {
     stopReason: null,
     incidents: [],
     createdAt: now,
-    updatedAt: now,
-    raguelContract: 2
+    updatedAt: now
   };
-}
-function raguelStore(root) {
-  try {
-    return resolveRaguelStore(findMainRoot(root));
-  } catch (e) {
-    return fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
-  }
-}
-function oldContractMessage(st) {
-  return `codiel: \u3053\u306E run \u306F Raguel \u306E\u8A18\u9332\u306E\u5F62\u5F0F\u304C\u53E4\u3044(raguelContract \u306A\u3057)\u305F\u3081\u3001\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u3067\u306F\u30B2\u30FC\u30C8\u3092\u901A\u305B\u306A\u3044\u3002\`codiel-state stop --slug ${st.runId} --reason migrate\` \u3067\u6B62\u3081\u3066\u304B\u3089\u3001\u65B0\u3057\u3044 slug \u306E intent \u3067\u59CB\u3081\u308B\u3002`;
 }
 function workflowStartProblem(root, st, passedHead, head) {
   if (!isAncestor(root, passedHead, head))
@@ -1041,6 +786,17 @@ function workflowStartProblem(root, st, passedHead, head) {
   const extra = changed.filter((p) => !allowed.has(p));
   return extra.length === 0 ? null : `\u76F4\u524D\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001discuss \u306E\u6587\u66F8\u3068 intent \u6587\u66F8\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${passedHead}..${head}: ${extra.join(", ")})`;
 }
+function docPhasePaths(root, st) {
+  let cfg;
+  try {
+    cfg = readCodielConfig(findMainRoot(root));
+  } catch (e) {
+    return `.codiel/config.json \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`;
+  }
+  const dirs = [cfg.runsDir, cfg.testsDir].map((d) => normalizeRel(d));
+  const files = /* @__PURE__ */ new Set([st.intent, ...(st.subs ?? []).map((s) => s.intent)]);
+  return (p) => files.has(p) || dirs.some((d) => d === "." || p.startsWith(`${d}/`)) || /^docs\/intents\/(domains|design)\//.test(p);
+}
 function continuityProblem(root, st, phase, head) {
   const stageIdx = STAGES.findIndex((s) => s.includes(phase));
   for (let i = stageIdx - 1; i >= 0; i--) {
@@ -1061,29 +817,24 @@ function continuityProblem(root, st, phase, head) {
         head
       );
     const names = found.map((c) => c.phase).join("\u30FB");
-    if (found.some((c) => CODE_PHASES.has(c.phase))) {
+    const codePhase = found.find((c) => CODE_PHASES.has(c.phase));
+    if (codePhase) {
       const passedHead = st.rebaseHead ?? found[0].passedHead;
-      return passedHead === head ? null : `\u8A55\u4FA1\u306E\u5F8C\u306B\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${passedHead}..${head})\u3002${names} \u3092\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
+      return passedHead === head ? null : `${names} \u3092\u901A\u3057\u305F\u5F8C\u306B\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${passedHead}..${head})\u3002\u30B3\u30DF\u30C3\u30C8\u3092\u6B8B\u3059\u306A\u3089\u3001run \u3092 stop \u3057\u3066\u304B\u3089 reopen --to ${codePhase.phase} \u3067\u305D\u306E\u30D5\u30A7\u30FC\u30BA\u3092\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u6B8B\u3055\u306A\u3044\u306A\u3089\u3001\u30B3\u30DF\u30C3\u30C8\u3092\u53D6\u308A\u6D88\u3057\u3066\u304B\u3089\u7D9A\u3051\u3066\u304F\u3060\u3055\u3044`;
     }
     const base = found.find(
       (c) => found.every((o) => isAncestor(root, c.passedHead, o.passedHead))
     ) ?? found[0];
-    const allowed = /* @__PURE__ */ new Set();
-    for (const c of found) {
-      const files = evaluatedFiles(
-        raguelStore(root),
-        st.phases[c.phase].evaluationId ?? ""
-      );
-      if (!files)
-        return `${c.phase} \u306E\u8A55\u4FA1\u306E\u8A18\u9332(evaluationId: ${st.phases[c.phase].evaluationId})\u304B\u3089\u8A55\u4FA1\u3057\u305F\u6587\u66F8\u3092\u8AAD\u3081\u307E\u305B\u3093`;
-      for (const f of files) allowed.add(f);
-    }
     const since = st.rebaseHead ?? base.passedHead;
+    if (!isAncestor(root, since, head))
+      return `${names} \u3092\u901A\u3057\u305F\u3068\u304D\u306E HEAD(${since})\u304C\u3001\u4ECA\u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`;
+    const isDoc = docPhasePaths(root, st);
+    if (typeof isDoc === "string") return isDoc;
     const changed = changedPathsSince(root, since);
     if (!changed)
-      return `\u8A55\u4FA1\u306E\u5F8C\u306E\u5909\u66F4\u3092\u8AAD\u3081\u307E\u305B\u3093(git diff ${since} HEAD \u304C\u5931\u6557\u3057\u305F)`;
-    const extra = changed.filter((p) => !allowed.has(p));
-    return extra.length === 0 ? null : `\u8A55\u4FA1\u306E\u5F8C\u306B\u3001\u8A55\u4FA1\u3057\u305F\u6587\u66F8\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${since}..${head}: ${extra.join(", ")})\u3002${names} \u3092\u8A55\u4FA1\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
+      return `${names} \u3092\u901A\u3057\u305F\u5F8C\u306E\u5909\u66F4\u3092\u8AAD\u3081\u307E\u305B\u3093(git diff ${since} HEAD \u304C\u5931\u6557\u3057\u305F)`;
+    const extra = changed.filter((p) => !isDoc(p));
+    return extra.length === 0 ? null : `${names} \u3092\u901A\u3057\u305F\u5F8C\u306B\u3001\u6587\u66F8\u306E\u30D5\u30A7\u30FC\u30BA\u306E\u6210\u679C\u7269\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${since}..${head}: ${extra.join(", ")})\u3002\u30B3\u30DF\u30C3\u30C8\u3092\u6B8B\u3059\u306A\u3089\u3001run \u3092 stop \u3057\u3066\u304B\u3089 reopen --to <\u3084\u308A\u76F4\u3059\u30D5\u30A7\u30FC\u30BA> \u3067\u305D\u306E\u30D5\u30A7\u30FC\u30BA\u3092\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u6B8B\u3055\u306A\u3044\u306A\u3089\u3001\u30B3\u30DF\u30C3\u30C8\u3092\u53D6\u308A\u6D88\u3057\u3066\u304B\u3089\u7D9A\u3051\u3066\u304F\u3060\u3055\u3044`;
   }
   if (phase === "workflow")
     return "workflow \u3092\u958B\u59CB\u3067\u304D\u307E\u305B\u3093\u3002HEAD \u3092\u8A18\u9332\u3057\u3066\u901A\u3057\u305F\u30B2\u30FC\u30C8\u304C\u3042\u308A\u307E\u305B\u3093(\u30B3\u30DF\u30C3\u30C8\u306E\u7121\u3044\u30EA\u30DD\u30B8\u30C8\u30EA\u3067 intent \u3092\u901A\u3057\u305F run \u306F\u3001\u6B62\u3081\u3066\u304B\u3089 reopen --to intent \u3067 intent \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044)";
@@ -1113,7 +864,6 @@ function newSubState(parent, entry) {
     },
     "sub"
   );
-  st.raguelRunId = entry.raguelRunId;
   st.baseBranch = `codiel/${pst.runId}`;
   if (entry.scale === "light")
     Object.assign(st.phases.design, {
@@ -1154,6 +904,22 @@ function isSubStateShape(st) {
   return PHASES.every(
     (ph) => typeof phases[ph] === "object" && phases[ph] !== null
   );
+}
+function subWaitingGate(parent, entry, action) {
+  let st;
+  try {
+    st = readSubState(parent, entry.slug);
+  } catch {
+    return;
+  }
+  if (!isSubStateShape(st)) return;
+  const waiting = PHASES.filter(
+    (ph) => st.phases[ph].status === "awaiting_human"
+  );
+  if (waiting.length > 0)
+    fail(
+      `\u30B5\u30D6 intent ${entry.slug} \u306F\u4EBA\u306E\u7B54\u3048\u3092\u5F85\u3064\u30D5\u30A7\u30FC\u30BA(${waiting.join(", ")})\u304C\u3042\u308B\u305F\u3081${action}\u3002resume --slug ${parent.state.runId} --sub ${entry.slug} \u3067\u5F85\u3061\u3092\u89E3\u3044\u3066\u304B\u3089\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
+    );
 }
 function subWorktreeProblem(gitRoot) {
   let real;
@@ -1257,107 +1023,7 @@ function nextResetOf(parent, sub) {
     return m;
   }
 }
-function subRaguelRunIds(parent, entry) {
-  const base = `${parent.state.runId}.s${entry.k}`;
-  const resets = nextResetOf(parent, entry.slug) - 1;
-  const ids = [base];
-  for (let m = 1; m <= resets; m++) ids.push(`${base}.r${m}`);
-  return [.../* @__PURE__ */ new Set([...ids, entry.raguelRunId])];
-}
 var COMMIT_ID_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
-function openStops(st, store, approved = []) {
-  const index = readEvaluationIndex(store);
-  return Object.entries(st.phases ?? {}).flatMap(([name, ph]) => {
-    if (ph?.verdict !== "STOP" || ph.humanApproved || ph.evaluationId && approved.includes(ph.evaluationId) || ruledFalsePositive(store, ph, st.raguelRunId, name))
-      return [];
-    const row = ph.evaluationId ? findEvaluation(index, ph.evaluationId) : void 0;
-    const evaluated = row?.runId === st.raguelRunId && row.phase === name && row.verdict === "STOP";
-    return [
-      evaluated ? { id: ph.evaluationId, evaluated: true } : { id: ph.evaluationId ?? `${name} \u306E STOP`, evaluated: false }
-    ];
-  });
-}
-function addStops(into, more) {
-  for (const s of more) if (!into.some((t) => t.id === s.id)) into.push(s);
-}
-function readSubStateForGate(parent, entry) {
-  if (!fs3.existsSync(path3.join(subDir(parent, entry.slug), "state.json")))
-    return { old: null, broken: false };
-  try {
-    const st = readSubState(parent, entry.slug);
-    return isSubStateShape(st) ? { old: st, broken: false } : { old: null, broken: true };
-  } catch {
-    return { old: null, broken: true };
-  }
-}
-function subStopGate(root, parent, entry, old, humanApproved, action) {
-  const approved = entry.approvedStops ?? [];
-  let stops = [];
-  try {
-    const store = raguelStore(root);
-    if (old) addStops(stops, openStops(old, store, approved));
-    for (const id of subRaguelRunIds(parent, entry)) {
-      addStops(
-        stops,
-        unresolvedStops(store, id, approved).map((ev) => ({
-          id: ev,
-          evaluated: true
-        }))
-      );
-      addStops(
-        stops,
-        unresolvedAsks(store, id, approved).map((e) => ({
-          id: e.evaluationId,
-          evaluated: true
-        }))
-      );
-    }
-  } catch (e) {
-    if (!humanApproved)
-      fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
-    stops = [];
-  }
-  if (humanApproved) {
-    entry.approvedStops = [
-      .../* @__PURE__ */ new Set([
-        ...approved,
-        ...stops.filter((s) => s.evaluated).map((s) => s.id)
-      ])
-    ];
-    return;
-  }
-  const pending = old ? Object.entries(old.phases).filter(
-    ([, ph]) => ph?.status === "awaiting_human" && !(ph.verdict === "STOP" && ph.evaluationId && approved.includes(ph.evaluationId))
-  ).map(([name]) => name) : [];
-  if (pending.length > 0 || stops.length > 0)
-    fail(
-      `\u30B5\u30D6 intent ${entry.slug} \u306B\u306F\u3001\u4EBA\u306E\u88C1\u5B9A\u3092\u5F85\u3064\u30D5\u30A7\u30FC\u30BA(${pending.join(", ") || "\u306A\u3057"})\u304B\u3001\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP \u304B\u88C1\u5B9A\u306E\u7121\u3044 ASK(evaluationId: ${stops.map((s) => s.id).join(", ") || "\u306A\u3057"})\u304C\u3042\u308A\u307E\u3059\u3002${action}\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
-}
-function ruledFalsePositive(store, ph, runId, phase) {
-  if (!ph.evaluationId) return false;
-  const row = findEvaluation(readEvaluationIndex(store), ph.evaluationId);
-  if (row?.runId !== runId || row.phase !== phase || row.verdict !== "STOP")
-    return false;
-  return readOutcomes(store).get(ph.evaluationId)?.ruling === "false-positive";
-}
-function archivedSubStates(parent, sub) {
-  const dir = path3.join(subDir(parent, sub), "archive");
-  let names = [];
-  try {
-    names = fs3.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f) || f === "dropped.json");
-  } catch {
-    return [];
-  }
-  return names.flatMap((name) => {
-    try {
-      const st = readState(path3.join(dir, name));
-      return typeof st === "object" && st !== null ? [st] : [];
-    } catch {
-      return [];
-    }
-  });
-}
 function waitReport(latest, id) {
   return path3.join(path3.dirname(latest.statePath), "waits", `${id}.md`);
 }
@@ -1482,7 +1148,7 @@ function adjustChangedProduct(root, st, startHead) {
     (p) => !docs.has(p) && !INTENT_PATH_RE.test(p) && !dirs.some((d) => d === "." || p === d || p.startsWith(`${d}/`))
   );
 }
-function rewindRun(root, run, to, humanApproved, opts) {
+function rewindRun(root, run, to, opts) {
   const st = run.state;
   if (!PHASES.includes(to)) fail(`\u4E0D\u6B63\u306A --to: ${to}`);
   if (to === "finalize") fail("--to \u306B finalize \u306F\u6E21\u305B\u307E\u305B\u3093");
@@ -1540,85 +1206,6 @@ function rewindRun(root, run, to, humanApproved, opts) {
         `\u623B\u3055\u306A\u3044 ${ph} \u306E\u30B2\u30FC\u30C8\u3092\u901A\u3057\u305F HEAD(${h})\u304C\u3001\u4ECA\u306E HEAD(${head ?? "\u306A\u3057"})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002--to ${ph} \u304B\u3001\u305D\u308C\u3088\u308A\u524D\u306E\u30D5\u30A7\u30FC\u30BA\u304B\u3089\u623B\u3057\u3066\u304F\u3060\u3055\u3044`
       );
   }
-  const owned = [];
-  const add = (sub, stops) => {
-    for (const stop of stops)
-      if (!owned.some((o) => o.stop.id === stop.id)) owned.push({ stop, sub });
-  };
-  let asks = [];
-  let lost = [];
-  let rewoundEvaluations = [];
-  const broken = [];
-  try {
-    const store = raguelStore(root);
-    const index = readEvaluationIndex(store);
-    rewoundEvaluations = index.filter((e) => e.runId === st.raguelRunId && rewound.includes(e.phase)).map((e) => e.evaluationId);
-    asks = unresolvedAsks(store, st.raguelRunId, st.approvedStops ?? []).filter((e) => rewound.includes(e.phase)).map((e) => e.evaluationId);
-    lost = kept.filter((ph) => {
-      const p = st.phases[ph];
-      return !!p?.evaluationId && p.verdict !== "SKIPPED" && !findEvaluation(index, p.evaluationId);
-    });
-    const approved = st.approvedStops ?? [];
-    add(
-      null,
-      unresolvedStops(store, st.raguelRunId, approved).map((id) => ({
-        id,
-        evaluated: true
-      }))
-    );
-    add(null, openStops(st, store, approved));
-    for (const sub of st.subs ?? []) {
-      const subApproved = sub.approvedStops ?? [];
-      for (const id of subRaguelRunIds(run, sub))
-        add(
-          sub,
-          unresolvedStops(store, id, subApproved).map((ev) => ({
-            id: ev,
-            evaluated: true
-          }))
-        );
-      if (fs3.existsSync(path3.join(subDir(run, sub.slug), "state.json"))) {
-        let subState = null;
-        try {
-          subState = readSubState(run, sub.slug);
-        } catch {
-          subState = null;
-        }
-        if (subState && isSubStateShape(subState))
-          add(sub, openStops(subState, store, subApproved));
-        else broken.push(sub.slug);
-      }
-      for (const old of archivedSubStates(run, sub.slug))
-        add(sub, openStops(old, store, subApproved));
-    }
-  } catch (e) {
-    fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
-  }
-  if (broken.length > 0 && !humanApproved)
-    fail(
-      `\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u6B8B\u308B STOP \u3092\u78BA\u304B\u3081\u3089\u308C\u307E\u305B\u3093: ${broken.join(", ")}\u3002\u623B\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
-  if (lost.length > 0 && to !== "adjust")
-    fail(
-      `\u623B\u3055\u306A\u3044 ${lost.join("\u30FB")} \u306E\u8A55\u4FA1\u304C Raguel \u306E\u8A18\u9332\u306B\u3042\u308A\u307E\u305B\u3093(\u4FDD\u6301\u671F\u9593\u3092\u904E\u304E\u3066\u6D88\u3048\u305F)\u3002--to intent \u304B\u3089\u623B\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
-  if (!opts.allowStops && owned.length > 0)
-    fail(
-      `\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP(evaluationId: ${owned.map((o) => o.stop.id).join(", ")})\u304C\u3042\u308A\u307E\u3059\u3002adjust-end \u3067\u306F\u623B\u305B\u307E\u305B\u3093\u3002codiel-state stop \u3067\u6B62\u3081\u3001\u4EBA\u306E\u88C1\u5B9A\u306E\u5F8C\u306B codiel-state reopen --human-approved \u3067\u518D\u958B\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
-  if (!humanApproved && (asks.length > 0 || owned.length > 0))
-    fail(
-      `\u4EBA\u306E\u88C1\u5B9A\u306E\u7121\u3044 ASK(evaluationId: ${asks.join(", ") || "\u306A\u3057"})\u304B\u3001\u8AA4\u691C\u77E5\u306E\u88C1\u5B9A\u306E\u7121\u3044 Raguel \u306E STOP(evaluationId: ${owned.map((o) => o.stop.id).join(", ") || "\u306A\u3057"})\u304C\u3042\u308A\u307E\u3059\u3002\u623B\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
-  if (asks.length > 0)
-    st.approvedStops = [.../* @__PURE__ */ new Set([...st.approvedStops ?? [], ...asks])];
-  for (const { stop, sub } of owned) {
-    if (!stop.evaluated) continue;
-    const holder = sub ?? st;
-    holder.approvedStops = [
-      .../* @__PURE__ */ new Set([...holder.approvedStops ?? [], stop.id])
-    ];
-  }
   try {
     const dir = path3.dirname(run.statePath);
     const rewindsDir = path3.join(dir, "rewinds");
@@ -1644,17 +1231,12 @@ function rewindRun(root, run, to, humanApproved, opts) {
       `\u30D5\u30A7\u30FC\u30BA\u3092\u623B\u3059\u524D\u306E\u8A18\u9332\u3092 rewinds/ \u306B\u79FB\u305B\u307E\u305B\u3093: ${e.message}\u3002${path3.dirname(run.statePath)} \u306E rewinds/ \u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
     );
   }
-  if (rewoundEvaluations.length > 0)
-    st.rewoundEvaluations = [
-      .../* @__PURE__ */ new Set([...st.rewoundEvaluations ?? [], ...rewoundEvaluations])
-    ];
   if (CODE_WRITING_PHASES.some((ph) => st.phases[ph]?.startHead) || opts.adjustStartHead && adjustChangedProduct(root, st, opts.adjustStartHead))
     st.implementedBeforeRewind = true;
   for (const ph of rewound)
     st.phases[ph] = {
       status: "pending",
       attempts: 0,
-      evaluationId: null,
       verdict: null,
       note: null
     };
@@ -1712,10 +1294,6 @@ function main(argv, root = process.cwd()) {
     ]);
     const upload = imageUpload(flags, integration);
     const domainMode = "domain-mode" in flags ? oneOf(flags, "domain-mode", ["mapped", "unscoped"]) : void 0;
-    if (/-try-\d+(-|$)/.test(slug))
-      fail(
-        `--slug \u306B -try-<\u6570\u5B57> \u3092\u542B\u3080\u5F62\u306F\u4F7F\u3048\u307E\u305B\u3093(1.2 \u306E Raguel \u306E run ID \u3068\u91CD\u306A\u308B\u305F\u3081): ${slug}`
-      );
     const mode = "mode" in flags ? oneOf(flags, "mode", ["standard", "workflow"]) : "standard";
     if (mode === "workflow" && scale === "light")
       fail("--mode workflow \u306E run \u306F --scale standard \u3067\u4F5C\u3063\u3066\u304F\u3060\u3055\u3044");
@@ -1820,7 +1398,6 @@ function main(argv, root = process.cwd()) {
       scale,
       depends,
       branch: `codiel/${pst.runId}--${sub}`,
-      raguelRunId: `${pst.runId}.s${k}`,
       merged: false,
       round: 1,
       failures: 0
@@ -1926,6 +1503,7 @@ function main(argv, root = process.cwd()) {
     if (entry.merged) fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u3067\u3059`);
     if (entry.dropped)
       fail(`\u30B5\u30D6 intent ${entry.slug} \u306F sub-drop \u3067\u5916\u3057\u3066\u3044\u307E\u3059`);
+    subWaitingGate(parent, entry, "\u4F5C\u308A\u76F4\u305B\u307E\u305B\u3093");
     const from = flags.from;
     if (!from || !SUB_RESET_FROM.includes(from))
       fail(
@@ -1937,11 +1515,6 @@ function main(argv, root = process.cwd()) {
     } catch (e) {
       fail(`\u30B5\u30D6\u306E archive \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
     }
-    const raguelRunId = `${pst.runId}.s${entry.k}.r${m}`;
-    if (raguelRunId.length > RAGUEL_RUN_ID_MAX)
-      fail(
-        `raguelRunId \u304C ${RAGUEL_RUN_ID_MAX} \u6587\u5B57\u3092\u8D85\u3048\u307E\u3059(${raguelRunId.length} \u6587\u5B57): ${raguelRunId}`
-      );
     if (!entry.worktree)
       fail(
         `\u30B5\u30D6 intent ${entry.slug} \u306E worktree \u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002sub-update --worktree \u3067\u8A18\u9332\u3057\u3066\u304F\u3060\u3055\u3044`
@@ -1977,28 +1550,6 @@ function main(argv, root = process.cwd()) {
       fail(
         `\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u307E\u305B\u3093: ${subStatePath}\u3002\u58CA\u308C\u305F state \u306F --from design \u3067\u3060\u3051\u4F5C\u308A\u76F4\u305B\u307E\u3059`
       );
-    if (old && old.raguelRunId !== entry.raguelRunId) {
-      const next = PHASES.find((ph) => old?.phases[ph]?.status !== "passed");
-      const between = PHASES.slice(
-        PHASES.indexOf(from),
-        next ? PHASES.indexOf(next) : PHASES.length
-      );
-      const same = PHASES.indexOf(from) <= (next ? PHASES.indexOf(next) : PHASES.length) && between.every((ph) => old?.phases[ph]?.verdict === "SKIPPED");
-      if (old.rebaseHead && !same)
-        fail(
-          `\u524D\u306E sub-reset \u306F --from ${next} \u3067\u4F5C\u308A\u76F4\u3057\u305F\u5F8C\u3001\u9032\u307F\u306E\u8868\u3092\u66F8\u304F\u524D\u306B\u6B62\u307E\u3063\u3066\u3044\u307E\u3059\u3002\u540C\u3058 --from ${next} \u3067\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-        );
-      entry.raguelRunId = old.raguelRunId;
-      writeState(parent.statePath, pst);
-      return ok({
-        statePath: parent.statePath,
-        subStatePath,
-        archive: null,
-        repaired: true,
-        from: next ?? null,
-        sub: entry
-      });
-    }
     const parentBranch = `codiel/${pst.runId}`;
     const parentHead = gitBranchHead(root, parentBranch);
     if (!parentHead) fail(`\u89AA\u30D6\u30E9\u30F3\u30C1 ${parentBranch} \u3092\u8AAD\u3081\u307E\u305B\u3093`);
@@ -2067,22 +1618,13 @@ function main(argv, root = process.cwd()) {
       );
       if (fake.length > 0)
         fail(
-          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u3067\u306A\u3044\u30DE\u30FC\u30B8\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${fake.map((mc) => mc.commit).join(", ")})\u3002\u8A55\u4FA1\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
+          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u3067\u306A\u3044\u30DE\u30FC\u30B8\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${fake.map((mc) => mc.commit).join(", ")})\u3002\u30B2\u30FC\u30C8\u3092\u901A\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
         );
       if ((own ?? []).length > 0)
         fail(
-          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u306E\u307B\u304B\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${(own ?? []).join(", ")})\u3002\u8A55\u4FA1\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
+          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u306E\u307B\u304B\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${(own ?? []).join(", ")})\u3002\u30B2\u30FC\u30C8\u3092\u901A\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
         );
     }
-    subStopGate(
-      root,
-      parent,
-      entry,
-      old,
-      bools.has("human-approved"),
-      "\u4F5C\u308A\u76F4\u3057\u3066"
-    );
-    entry.raguelRunId = raguelRunId;
     const st = newSubState(parent, entry);
     st.rebaseHead = head;
     const fromIdx = PHASES.indexOf(from);
@@ -2119,7 +1661,6 @@ function main(argv, root = process.cwd()) {
         }
       fs3.mkdirSync(path3.join(dir, "reports"), { recursive: true });
       writeState(subStatePath, st);
-      writeState(parent.statePath, pst);
     } catch (e) {
       fail(
         `\u30B5\u30D6\u306E state \u3092\u4F5C\u308A\u76F4\u305B\u307E\u305B\u3093: ${e.message}\u3002\u540C\u3058 --from \u3067\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
@@ -2152,12 +1693,7 @@ function main(argv, root = process.cwd()) {
       fail(
         `\u30B5\u30D6 intent ${entry.slug} \u306B\u4F9D\u5B58\u3059\u308B\u30B5\u30D6\u304C\u3042\u308A\u307E\u3059: ${dependents.map((e) => e.slug).join(", ")}\u3002\u4F9D\u5B58\u3059\u308B\u30B5\u30D6\u3092\u5148\u306B\u5916\u3059\u304B\u3001\u4F9D\u5B58\u3092\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
-    const { old, broken } = readSubStateForGate(parent, entry);
-    if (broken && !bools.has("human-approved"))
-      fail(
-        `\u30B5\u30D6 intent ${entry.slug} \u306E state \u3092\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u6B8B\u308B STOP \u3092\u78BA\u304B\u3081\u3089\u308C\u307E\u305B\u3093\u3002\u5916\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
-    subStopGate(root, parent, entry, old, bools.has("human-approved"), "\u5916\u3057\u3066");
+    subWaitingGate(parent, entry, "\u5916\u305B\u307E\u305B\u3093");
     try {
       dropSubState(parent, entry);
     } catch (e) {
@@ -2170,7 +1706,6 @@ function main(argv, root = process.cwd()) {
     const latest = loadRun(root, flags);
     const st = latest.state;
     const slug = flags.slug;
-    const humanApproved = bools.has("human-approved");
     let to = flags.to;
     let intentOnly = false;
     const baseHead = st.adjustBaseHead;
@@ -2222,19 +1757,8 @@ function main(argv, root = process.cwd()) {
       );
     if (!(st.status === "stopped" && baseHead))
       stoppedAdjustProblem(root, slug, "\u518D\u958B");
-    if (st.stopReason === "raguel-stop" && !humanApproved)
-      fail(
-        "\u3053\u306E run \u306F Raguel \u306E STOP \u3067\u6B62\u307E\u3063\u3066\u3044\u307E\u3059(stopReason: raguel-stop)\u3002\u518D\u958B\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044"
-      );
     const toDrop = modeOf(st) === "workflow" && mode === "standard" ? (st.subs ?? []).filter((e) => !e.merged && !e.dropped) : [];
-    for (const sub of toDrop) {
-      const { old, broken } = readSubStateForGate(latest, sub);
-      if (broken && !humanApproved)
-        fail(
-          `\u30B5\u30D6 intent ${sub.slug} \u306E state \u3092\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u6B8B\u308B STOP \u3092\u78BA\u304B\u3081\u3089\u308C\u307E\u305B\u3093\u3002\u5916\u3057\u3066\u3088\u3044\u304B\u4EBA\u306B\u78BA\u304B\u3081\u3001\u627F\u8A8D\u3055\u308C\u305F\u3089 --human-approved \u3092\u4ED8\u3051\u3066\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-        );
-      subStopGate(root, latest, sub, old, humanApproved, "\u5916\u3057\u3066");
-    }
+    for (const sub of toDrop) subWaitingGate(latest, sub, "\u5916\u305B\u307E\u305B\u3093");
     const beforeIntent = target === "intent" && st.phases.intent.status !== "passed";
     if (target === "adjust") {
       if (!gitHead(root))
@@ -2242,10 +1766,9 @@ function main(argv, root = process.cwd()) {
       if (gitTreeFingerprint(root, adjustSkips(st)) === null)
         fail("\u4F5C\u696D\u30C4\u30EA\u30FC\u306E\u72B6\u614B\u3092\u8AAD\u3081\u307E\u305B\u3093(git status \u304C\u5931\u6557\u3057\u305F)");
     }
-    rewindRun(root, latest, target, humanApproved, {
+    rewindRun(root, latest, target, {
       allowOffBranch: st.branch === null || beforeIntent,
       ignorePaths: beforeIntent ? [st.intent] : [],
-      allowStops: true,
       adjustStartHead: baseHead
     });
     if (target === "adjust") {
@@ -2260,7 +1783,6 @@ function main(argv, root = process.cwd()) {
         st.phases[ph] = {
           status: "pending",
           attempts: 0,
-          evaluationId: null,
           verdict: null,
           note: null
         };
@@ -2268,7 +1790,6 @@ function main(argv, root = process.cwd()) {
         st.phases[ph] = {
           status: "passed",
           attempts: 0,
-          evaluationId: null,
           verdict: "SKIPPED",
           note: `mode: ${mode}`
         };
@@ -2324,10 +1845,9 @@ function main(argv, root = process.cwd()) {
         fail(
           "adjust-end \u306F --to adjust \u3092\u53D7\u3051\u307E\u305B\u3093\u3002adjust \u3092\u7D9A\u3051\u308B\u306A\u3089 adjust-end \u3092\u547C\u3070\u305A\u306B\u4F1A\u8A71\u3092\u7D9A\u3051\u3066\u304F\u3060\u3055\u3044"
         );
-      rewindRun(root, latest, to, bools.has("human-approved"), {
+      rewindRun(root, latest, to, {
         allowOffBranch: false,
         ignorePaths: [],
-        allowStops: false,
         adjustStartHead: a.startHead
       });
     }
@@ -2352,15 +1872,8 @@ function main(argv, root = process.cwd()) {
       const depsMerged = (e.depends ?? []).every(
         (d) => stages.get(d)?.stage === "merged"
       );
-      let raguelRunId = e.raguelRunId;
-      try {
-        if (!e.merged && !e.dropped)
-          raguelRunId = readSubState(parent, e.slug).raguelRunId ?? raguelRunId;
-      } catch {
-      }
       return {
         ...e,
-        raguelRunId,
         stage,
         // サブ PR の URL。サブの state の pr フェーズが持つ値
         prUrl,
@@ -2526,8 +2039,6 @@ function main(argv, root = process.cwd()) {
     if (!GATED.has(phase))
       fail(`${phase} \u306F\u30B2\u30FC\u30C8\u5BFE\u8C61\u30D5\u30A7\u30FC\u30BA\u3067\u306F\u3042\u308A\u307E\u305B\u3093(complete-phase \u3092\u4F7F\u7528)`);
     const latest = load();
-    if (latest.state.raguelContract !== 2)
-      fail(oldContractMessage(latest.state));
     if (phase === "workflow") {
       const open = (latest.state.subs ?? []).filter(
         (e) => !e.merged && !e.dropped
@@ -2544,87 +2055,8 @@ function main(argv, root = process.cwd()) {
     const ph = latest.state.phases[phase];
     if (ph.status !== "in_progress")
       fail(`\u30D5\u30A7\u30FC\u30BA ${phase} \u306F in_progress \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${ph.status})`);
-    if (!flags["evaluation-id"]) fail("--evaluation-id \u304C\u5FC5\u8981\u3067\u3059");
-    const humanApproved = bools.has("human-approved");
-    const jevApproved = bools.has("jev-approved");
-    if (jevApproved && humanApproved)
-      fail("--jev-approved \u3068 --human-approved \u306F\u540C\u6642\u306B\u4ED8\u3051\u3089\u308C\u307E\u305B\u3093");
-    if (jevApproved && flags.verdict !== "ASK")
-      fail(
-        `--jev-approved \u306F --verdict ASK \u306E\u3068\u304D\u3060\u3051\u53D7\u3051\u4ED8\u3051\u307E\u3059(--verdict ${flags.verdict ?? "\u306A\u3057"})`
-      );
-    let stops = [];
-    try {
-      const approved = subTarget ? subTarget.entry.approvedStops ?? [] : latest.state.approvedStops ?? [];
-      stops = openPhaseStops(
-        raguelStore(root),
-        latest.state.raguelRunId,
-        phase,
-        approved
-      );
-    } catch (e) {
-      fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
-    }
-    let stateStop = ph.verdict === "STOP";
-    try {
-      stateStop = stateStop && !ruledFalsePositive(
-        raguelStore(root),
-        ph,
-        latest.state.raguelRunId,
-        phase
-      );
-    } catch (e) {
-      fail(`Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
-    }
-    const blockedByStop = (stops.length > 0 || stateStop) && !humanApproved;
-    const stopMessage = `\u30D5\u30A7\u30FC\u30BA ${phase} \u306B\u306F Raguel \u306E STOP \u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u307E\u3059\u3002\u4EBA\u304C\u8AA4\u691C\u77E5\u3068\u88C1\u5B9A\u3057\u305F\u3068\u304D\u3060\u3051 --verdict STOP --human-approved \u3067\u901A\u3057\u3066\u304F\u3060\u3055\u3044`;
-    if (blockedByStop && stateStop) fail(stopMessage);
-    if (jevApproved) {
-    } else if (humanApproved) {
-      if (!VERDICTS.includes(flags.verdict))
-        fail(
-          `\u4E0D\u6B63\u306A --verdict: ${flags.verdict}\u3002\u8A31\u3055\u308C\u308B\u5024\u306F ${VERDICTS.join(", ")} \u3067\u3059`
-        );
-    } else if (flags.verdict !== "PROCEED")
-      fail(
-        `verdict \u304C PROCEED \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${flags.verdict}\u3002ASK \u3068 STOP \u306F mark-ask(STOP \u306F --verdict STOP \u3092\u4ED8\u3051\u308B)\u3067\u4EBA\u306E\u88C1\u5B9A\u306B\u304B\u3051\u3066\u304F\u3060\u3055\u3044`
-      );
-    if (blockedByStop) fail(stopMessage);
-    let dirs = { testsDir: "", runsDir: "" };
-    try {
-      dirs = readCodielConfig(root);
-    } catch (e) {
-      fail(e.message);
-    }
-    let problem = null;
-    try {
-      problem = checkGate({
-        store: raguelStore(root),
-        root: gitRoot,
-        runId: latest.state.raguelRunId,
-        phase,
-        evaluationId: flags["evaluation-id"],
-        verdict: flags.verdict,
-        humanApproved,
-        jevApproved,
-        startHead: ph.startHead,
-        // サブの文書は、親の run の文書の置き場の下の <サブ slug>/ に置く
-        runDocsDir: subTarget ? path3.posix.join(
-          dirs.runsDir,
-          latest.state.runId,
-          subTarget.entry.slug
-        ) : path3.posix.join(dirs.runsDir, latest.state.runId),
-        testsDir: dirs.testsDir
-      });
-    } catch (e) {
-      problem = `Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`;
-    }
-    if (problem) fail(problem);
     ph.status = "passed";
-    ph.evaluationId = flags["evaluation-id"];
-    ph.verdict = flags.verdict;
-    if (humanApproved) ph.humanApproved = true;
-    if (jevApproved) ph.jevApproved = true;
+    ph.verdict = null;
     const passedHead = gitHead(gitRoot);
     if (passedHead) ph.passedHead = passedHead;
     delete latest.state.rebaseHead;
@@ -2659,8 +2091,6 @@ function main(argv, root = process.cwd()) {
   if (cmd === "mark-ask") {
     const phase = pos[1];
     if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
-    const askKind = "kind" in flags ? oneOf(flags, "kind", ["raguel", "confirm"]) : "raguel";
-    const verdict = "verdict" in flags ? oneOf(flags, "verdict", VERDICTS) : "ASK";
     const latest = load();
     if (TERMINAL.has(latest.state.status))
       fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
@@ -2671,41 +2101,7 @@ function main(argv, root = process.cwd()) {
       fail(
         `\u30D5\u30A7\u30FC\u30BA ${phase} \u306F pending \u306E\u305F\u3081 mark-ask \u3067\u304D\u307E\u305B\u3093\u3002start-phase \u3057\u3066\u304B\u3089\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044`
       );
-    if (askKind === "raguel") {
-      const evaluationId = flags["evaluation-id"];
-      if (!evaluationId) fail("--kind raguel \u306B\u306F --evaluation-id \u304C\u5FC5\u8981\u3067\u3059");
-      let problem = null;
-      try {
-        problem = checkEvaluationRow(
-          findEvaluation(readEvaluationIndex(raguelStore(root)), evaluationId),
-          {
-            evaluationId,
-            runId: latest.state.raguelRunId,
-            phase,
-            verdict
-          }
-        );
-      } catch (e) {
-        problem = `Raguel \u306E\u8A18\u9332\u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`;
-      }
-      if (problem) fail(problem);
-    }
     ph.status = "awaiting_human";
-    let ruled = false;
-    try {
-      ruled = ruledFalsePositive(
-        raguelStore(root),
-        ph,
-        latest.state.raguelRunId,
-        phase
-      );
-    } catch {
-    }
-    if (ph.verdict !== "STOP" || ruled) {
-      ph.evaluationId = flags["evaluation-id"] ?? null;
-      ph.verdict = verdict;
-    }
-    ph.askKind = askKind;
     latest.state.status = "awaiting_human";
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });

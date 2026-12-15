@@ -132,7 +132,6 @@ function readState(p) {
     st.phases.workflow = {
       status: "passed",
       attempts: 0,
-      evaluationId: null,
       verdict: "SKIPPED",
       note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
     };
@@ -140,13 +139,11 @@ function readState(p) {
     st.phases.adjust = st.mode === "sub" || st.phases.finalize?.status === "passed" ? {
       status: "passed",
       attempts: 0,
-      evaluationId: null,
       verdict: "SKIPPED",
       note: "adjust \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
     } : {
       status: "pending",
       attempts: 0,
-      evaluationId: null,
       verdict: null,
       note: null
     };

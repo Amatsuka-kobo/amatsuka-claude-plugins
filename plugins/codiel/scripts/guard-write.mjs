@@ -575,7 +575,6 @@ function readState(p) {
     st.phases.workflow = {
       status: "passed",
       attempts: 0,
-      evaluationId: null,
       verdict: "SKIPPED",
       note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
     };
@@ -583,13 +582,11 @@ function readState(p) {
     st.phases.adjust = st.mode === "sub" || st.phases.finalize?.status === "passed" ? {
       status: "passed",
       attempts: 0,
-      evaluationId: null,
       verdict: "SKIPPED",
       note: "adjust \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
     } : {
       status: "pending",
       attempts: 0,
-      evaluationId: null,
       verdict: null,
       note: null
     };
@@ -713,7 +710,7 @@ var DOC_PHASES = /* @__PURE__ */ new Set([
   "dev-plan",
   "intent-sync"
 ]);
-var CODE_PHASES2 = /* @__PURE__ */ new Set([
+var CODE_PHASES = /* @__PURE__ */ new Set([
   "workflow",
   "test-code",
   "implement",
@@ -1003,7 +1000,7 @@ try {
       `\u6587\u66F8\u30D5\u30A7\u30FC\u30BA(${phase})\u4E2D\u306B\u30B3\u30FC\u30C9\u9818\u57DF ${codielRel} \u3078\u66F8\u304D\u8FBC\u3082\u3046\u3068\u3057\u3066\u3044\u307E\u3059`
     );
   }
-  if (CODE_PHASES2.has(phase)) {
+  if (CODE_PHASES.has(phase)) {
     if (TEST_GUARD_PHASES.has(phase)) {
       if (!config)
         emit(

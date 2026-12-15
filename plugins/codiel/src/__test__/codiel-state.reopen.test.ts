@@ -7,7 +7,6 @@ import {
   latestState,
   passAdjust,
   passThrough,
-  recordEvaluation,
   run,
   statePath,
   tmpProject,
@@ -15,10 +14,10 @@ import {
   UNTIL_PR
 } from "./helpers/codiel-state-fixtures.js"
 
-// .raguel と .codiel を git に無視させ、作業ツリーを片付いた状態にしたプロジェクト
+// .codiel を git に無視させ、作業ツリーを片付いた状態にしたプロジェクト
 function cleanProject(): string {
   const root = tmpProject()
-  fs.writeFileSync(path.join(root, ".gitignore"), ".raguel/\n.codiel/\n")
+  fs.writeFileSync(path.join(root, ".gitignore"), ".codiel/\n")
   git(root, "add", ".gitignore")
   git(root, "commit", "-q", "-m", "ignore")
   return root
@@ -44,12 +43,11 @@ function stoppedInImplement(reason = "user"): string {
 const reopen = (root: string, ...args: string[]) =>
   run(root, ["reopen", "--slug", "demo", ...args])
 
-test("init は run の直下に state を書き、Raguel の run ID を slug にする", () => {
+test("init は run の直下に state を書く", () => {
   const root = tmpProject()
   const r = init(root)
   expect(r.code).toBe(0)
   expect(r.out.statePath).toBe(statePath(root, "demo"))
-  expect(r.out.state.raguelRunId).toBe("demo")
   expect("try" in r.out.state).toBe(false)
   expect("carry-over" in r.out.state.phases).toBe(false)
   expect(fs.existsSync(path.join(root, ".codiel/runs/demo/reports"))).toBe(true)
@@ -64,14 +62,12 @@ test("init は同じ slug の run があると失敗し、reopen を案内する
   expect(r.err).toContain("codiel-state reopen --slug demo")
 })
 
-test("init は -try-<数字> を含む slug と、1.2 の置き場を持つ slug を拒む", () => {
+test("init は 1.2 の置き場を持つ slug を拒み、-try-<数字> を含む slug を受ける", () => {
   const root = tmpProject()
-  for (const slug of ["demo-try-2", "a-try-1-b"]) {
-    const r = init(root, slug)
-    expect(r.code, slug).toBe(1)
-    expect(r.err).toContain("-try-<数字>")
+  for (const slug of ["demo-try-2", "a-try-1-b", "try-1"]) {
+    expect(init(root, slug).code, slug).toBe(0)
+    expect(run(root, ["stop", "--slug", slug, "--reason", "x"]).code).toBe(0)
   }
-  expect(init(root, "try-1").code).toBe(0)
   fs.mkdirSync(path.join(root, ".codiel/runs/old/try-1"), { recursive: true })
   const r = init(root, "old", { intent: "docs/intents/2026-09-27-old.md" })
   expect(r.code).toBe(1)
@@ -92,6 +88,7 @@ function writeLegacyRun(root: string, status: string): string {
       ...st,
       runId: "old",
       try: 1,
+      // 1.2 以前の state の形を再現するため、読まれない raguelRunId も残す
       raguelRunId: "old-try-1",
       status
     })
@@ -147,7 +144,6 @@ test("reopen は止まった run を、最初の passed でないフェーズへ
   expect(st.phases.implement).toStrictEqual({
     status: "pending",
     attempts: 0,
-    evaluationId: null,
     verdict: null,
     note: null
   })
@@ -179,7 +175,7 @@ test("reopen --to はステージ全体と後のステージを戻し、前の�
   ])
     expect(st.phases[ph].status, ph).toBe("pending")
   expect(st.phases.design.status).toBe("passed")
-  expect(st.phases.design.evaluationId).toBe("e-design")
+  expect(st.phases.design.passedHead).toBeDefined()
   // モードに合わないために SKIPPED で作ったフェーズは戻さない
   expect(st.phases.workflow.verdict).toBe("SKIPPED")
   expect(st.phase).toBe("dev-plan")
@@ -206,75 +202,6 @@ test("reopen は、コミットしていない変更と、run のブランチで
   expect(off.code).toBe(1)
   expect(off.err).toContain("codiel/demo")
   expect(latestState(root, "demo").status).toBe("stopped")
-})
-
-test("reopen は未解決の STOP に人の承認を求め、承認した STOP を approvedStops に残して pass-gate で数えない", () => {
-  const root = branchRun()
-  passThrough(root, "demo", UNTIL_PR.slice(0, 6))
-  expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(0)
-  recordEvaluation(root, "demo", "implement", "STOP", "ev-stop")
-  const ask = [
-    "mark-ask",
-    "implement",
-    "--slug",
-    "demo",
-    "--verdict",
-    "STOP",
-    "--evaluation-id",
-    "ev-stop"
-  ]
-  expect(run(root, ask).code).toBe(0)
-  expect(
-    run(root, ["stop", "--slug", "demo", "--reason", "raguel-stop"]).code
-  ).toBe(0)
-  const denied = reopen(root)
-  expect(denied.code).toBe(1)
-  expect(denied.err).toContain("--human-approved")
-  const r = reopen(root, "--human-approved")
-  expect(r.code, r.err).toBe(0)
-  expect(r.out.state.approvedStops).toStrictEqual(["ev-stop"])
-  expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(0)
-  recordEvaluation(root, "demo", "implement", "PROCEED", "ev-ok")
-  const gate = run(root, [
-    "pass-gate",
-    "implement",
-    "--slug",
-    "demo",
-    "--evaluation-id",
-    "ev-ok",
-    "--verdict",
-    "PROCEED"
-  ])
-  expect(gate.code, gate.err).toBe(0)
-  // 承認した STOP は、次の reopen でも承認を求め直さない
-  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
-  expect(reopen(root, "--to", "implement").code).toBe(0)
-})
-
-test("reopen は、戻すフェーズの最新の評価が裁定の無い ASK なら人の承認を求める", () => {
-  const root = branchRun()
-  passThrough(root, "demo", UNTIL_PR.slice(0, 6))
-  expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(0)
-  recordEvaluation(root, "demo", "implement", "ASK", "ev-ask")
-  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
-  const denied = reopen(root)
-  expect(denied.code).toBe(1)
-  expect(denied.err).toContain("ev-ask")
-  expect(reopen(root, "--human-approved").code).toBe(0)
-})
-
-test("reopen は戻すフェーズの評価を rewoundEvaluations に残し、戻さないフェーズの評価は残さない", () => {
-  const root = branchRun()
-  passThrough(root, "demo", UNTIL_PR.slice(0, 6))
-  expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(0)
-  recordEvaluation(root, "demo", "implement", "ASK", "ev-impl-1")
-  recordEvaluation(root, "demo", "implement", "ASK", "ev-impl-2")
-  expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
-  const design = latestState(root, "demo").phases.design.evaluationId
-  expect(reopen(root, "--human-approved").code).toBe(0)
-  const st = latestState(root, "demo")
-  expect(st.rewoundEvaluations).toEqual(["ev-impl-1", "ev-impl-2"])
-  expect(st.rewoundEvaluations).not.toContain(design)
 })
 
 test("reopen は待ちが残る run と、止まっていない run・終わった run を拒む", () => {
@@ -348,7 +275,6 @@ function workflowRun(): string {
   expect(add("sub-a").code).toBe(0)
   const b = add("sub-b", "sub-a")
   expect(b.code).toBe(0)
-  expect(b.out.sub.raguelRunId).toBe("demo.s2")
   expect(b.out.sub.branch).toBe("codiel/demo--sub-b")
   return root
 }
@@ -407,28 +333,7 @@ test("外した slug の sub-add は拒み、外したサブの intent は別の
   const c = run(root, args("sub-c"))
   expect(c.code, c.err).toBe(0)
   expect(c.out.sub.k).toBe(3)
-  expect(c.out.sub.raguelRunId).toBe("demo.s3")
-})
-
-test("sub-drop は未解決の STOP に人の承認を求め、承認した STOP を進みの表に残す", () => {
-  const root = workflowRun()
-  const p = path.join(root, ".codiel/runs/demo/subs/sub-b/state.json")
-  const st = JSON.parse(fs.readFileSync(p, "utf8"))
-  st.phases.design = {
-    ...st.phases.design,
-    status: "awaiting_human",
-    verdict: "STOP",
-    evaluationId: "ev-sub"
-  }
-  fs.writeFileSync(p, JSON.stringify(st))
-  // 承認の記録に足すのは、索引にこのサブの run の STOP の行がある評価だけ
-  recordEvaluation(root, "demo", "design", "STOP", "ev-sub", {
-    runId: "demo.s2"
-  })
-  expect(drop(root, "sub-b").code).toBe(1)
-  const r = drop(root, "sub-b", "--human-approved")
-  expect(r.code, r.err).toBe(0)
-  expect(r.out.sub.approvedStops).toStrictEqual(["ev-sub"])
+  expect("raguelRunId" in c.out.sub).toBe(false)
 })
 
 test("sub-drop は workflow を通した後には使えない", () => {
