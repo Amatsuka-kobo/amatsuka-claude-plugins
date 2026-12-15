@@ -28,6 +28,8 @@ CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cl
 - `<path>` には docRoot からの相対パスを渡す。受け付けるのは、ルートの `ARCHITECTURE.md` と、`get config` の `folderArchitectures` に載った文書だけである。
 - 省くとルートの `ARCHITECTURE.md` を対象にする。
 - 受け付けない文書は `unknown_architecture` で拒否される。読み取り系は exit 0、`stage-architecture`・`commit-architecture`・`check` は exit 2 で終わる。
+- 文書かそのフォルダの実体が docRoot の中に無いとき、または文書が通常のファイルでないときは、`outside_root` で拒否され、本文は返らない。読み取り系は exit 0、`stage-architecture` は exit 1、`check` は exit 2 で終わる。
+- `outside_root` で拒否された文書は、Read などで直接読まず、外を指すシンボリックリンクかフォルダになっていることをユーザーへ伝える。
 - フォルダの文書の `scan`・`diff-architecture`・`check` は、その文書のあるフォルダを基準に走査し、パスと glob を解決する。
 - `commit-architecture` の書き込み先は staging が決める。`--architecture` を渡したときは、staging の書き込み先と違えば `architecture_mismatch` で拒否される。
 
