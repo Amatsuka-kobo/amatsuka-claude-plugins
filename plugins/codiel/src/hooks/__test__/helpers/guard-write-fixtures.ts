@@ -5,7 +5,6 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { runStateInProcess } from "../../../__test__/helpers/state-in-process.js"
 import {
-  GATED,
   type RunState,
   readState,
   STAGES,
@@ -100,12 +99,7 @@ export function advanceRunTo(
   for (let i = 0; i < idx; i++) {
     const ph = PHASE_SEQUENCE[i]
     const phaseState = state.phases[ph]
-    if (GATED.has(ph)) {
-      phaseState.evaluationId = "e"
-      phaseState.verdict = "PROCEED"
-    } else if (ph === "pr") {
-      state.pr.url = "https://example.com/pr/1"
-    }
+    if (ph === "pr") state.pr.url = "https://example.com/pr/1"
     phaseState.status = "passed"
   }
   state.phases[targetPhase].status = "in_progress"
