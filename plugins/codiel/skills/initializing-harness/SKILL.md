@@ -20,7 +20,7 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 ## 承認と既存記述の規律
 
 - ファイルの書き込み・新規作成・置換・削除とラベルの作成は、承認を聞く前に必ず対象を応答の本文に出してから承認を得る(既存への書き込みは差分、新規作成は全文、削除はパス、置換は変更前後、ラベルは作成コマンドを出す。AskUserQuestion の質問文や思考内の整理は提示に数えず、質問文には本文に出したどれを承認するかだけを書く)。
-- 既存ファイルの記述は、承認を得た不足分の追記、手順2の `raguel` キーと `raguel.config.yaml` の削除、手順3の Raguel の行の削除、手順4の `## Codiel` 置き換え・旧 `## Codiel ハーネス運用ルール` 削除・旧 `.claude/rules/codiel.md` 削除、および `.codiel/config.json` が構文不正で読めないときに問題箇所と修正案を示して承認を得た該当キーのみの修復を除き、削除・改変しない。
+- 既存ファイルの記述は、承認を得た不足分の追記、手順2の `raguel` キーと `raguel.config.yaml` の削除、手順4の `## Codiel` 置き換え・旧 `## Codiel ハーネス運用ルール` 削除・旧 `.claude/rules/codiel.md` 削除、および `.codiel/config.json` が構文不正で読めないときに問題箇所と修正案を示して承認を得た該当キーのみの修復を除き、削除・改変しない。
 
 ## 0. 現状調査
 
@@ -30,7 +30,7 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 |---|---|---|
 | B | `CLAUDE.md` / `.claude/rules/codiel.md` | 下の比較コマンドが成功し、かつ `.claude/rules/codiel.md` が存在しない |
 | C | `.codiel/config.json`・`raguel.config.yaml` | `config.json` が JSON オブジェクトとして読め、`raguel` キーが無く、`raguel.config.yaml` が無い |
-| D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`node <plugin-root>/scripts/codiel-state.mjs gitignore` の `missing` が空で、`.gitignore` に手順3の Raguel の行が無い(`config.json` 不正で失敗したときは理由を控えて未充足とする) |
+| D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`node <plugin-root>/scripts/codiel-state.mjs gitignore` の `missing` が空(`config.json` 不正で失敗したときは理由を控えて未充足とする) |
 | L | GitHub の `codiel`・`story`・`subtask` ラベル | `gh repo view` が失敗するか、`gh label list --search <名前> --json name` の結果に、3つの名前それぞれと一致する名前(大文字小文字不問)がある |
 
 - B の比較コマンド(`## Codiel` 行から次の `## ` 見出し直前または末尾までを取り、CR と空行差を除いて比べる):
@@ -38,7 +38,11 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
   sec() { awk '{sub(/\r$/,"")} /^[[:space:]]*## Codiel[[:space:]]*$/{f=1;print;next} f&&/^[[:space:]]*## /{f=0} f' "$1"; }
   diff -B <(sec CLAUDE.md) <(sec <plugin-root>/CLAUDE.example.md)
   ```
-- 手順2の `raguel` キー・`raguel.config.yaml` の削除拒否、手順3の Raguel の行の削除拒否と `.raguel/` が残っているための保持、手順4(a) の置き換え拒否、手順4(c) の削除拒否・未確認、手順4(d) のラベル作成拒否・失敗は初期化の欠落に数えず、他が揃えば「初期化済み」とし完了報告に経緯と次回(`/codiel:init` や pr フェーズ)での再確認を添える。
+- 次は初期化の欠落に数えない。他が揃えば「初期化済み」とし、完了報告に経緯と次回(`/codiel:init` や pr フェーズ)での再確認を添える。
+  - 手順2の `raguel` キー・`raguel.config.yaml` の削除拒否と、run が active・awaiting_human のため `raguel` キーを残した場合
+  - 手順4(a) の置き換え拒否
+  - 手順4(c) の削除拒否・未確認
+  - 手順4(d) のラベル作成拒否・失敗
 - ARCHITECTURE は確認対象に含めず、作成と更新は metatron が行う。git 管理外でも警告を1行添えて実行する。
 
 ## 1. `.codiel/` の配置
@@ -51,7 +55,7 @@ bash <plugin-root>/scripts/install-harness.sh
 
 ## 2. 旧 Raguel の設定の撤去
 
-次のうち存在するものを、変更前後の差分またはパスを示して承認を得てから消す。中身は移さない。断られた項目は残し、同じ実行の中で聞き直さない。`.codiel/config.json` の書き込みは run が active・awaiting_human でないときに行う。
+次のうち存在するものを、変更前後の差分またはパスを示して承認を得てから消す。中身は移さない。断られた項目は残し、同じ実行の中で聞き直さない。`.codiel/config.json` の書き込みは run が active・awaiting_human でないときに行う。該当する run があるときは `raguel` キーを消さずに残し、完了報告に書く。
 
 - `.codiel/config.json` の `raguel` キー: そのキーだけを消し、ほかのキーは変えない。断られたら残し、Codiel が読まない旨を報告する。
 - カレントディレクトリの `raguel.config.yaml`: `rm` で消す。断られたら残し、Codiel が読まない旨を報告する。
@@ -60,8 +64,7 @@ bash <plugin-root>/scripts/install-harness.sh
 
 1. カレントディレクトリの `.gitignore` に対し `node <plugin-root>/scripts/codiel-state.mjs gitignore` を実行する(`{ path, required, missing }` が返る)。
 2. `missing` が空でなければ、既存行を変えずに末尾へ `# codiel` と `missing` の行を追加する差分(新規は全文)を示し、承認を得て書く(`<runsDir>/` は共有資産のため追加しない)。
-3. `grep -nE '^[[:space:]]*/?\.raguel/?[[:space:]]*$' .gitignore` に当たる行(Raguel の行)があれば、カレントディレクトリに `.raguel/` があるかを確かめる。あれば行を残し、ディレクトリを消さずに、残っていることを完了報告に書く。無ければ、その行だけを消す差分を示し、承認を得て書く。断られたら残す。
-4. `git check-ignore -q .codiel/config.json` が成功するとき(`.codiel/` 行などで `config.json` まで無視されるとき)は、自動変更せず事実を示して扱いを AskUserQuestion で聞く。
+3. `git check-ignore -q .codiel/config.json` が成功するとき(`.codiel/` 行などで `config.json` まで無視されるとき)は、自動変更せず事実を示して扱いを AskUserQuestion で聞く。
 
 ## 4. `CLAUDE.md`・旧ルール・ラベルの整備
 
@@ -79,17 +82,20 @@ bash <plugin-root>/scripts/install-harness.sh
 
 実施した手順について次を確かめ、失敗があれば修正して再検証してから完了報告へ進む。
 
-- 手順2: `raguel` キーを消したときは、`.codiel/config.json` を Read し、`raguel` キーが無く既存のほかのキーが不変であること。`raguel.config.yaml` を消したときは、ファイルが無いこと。
-- 手順3: `codiel-state gitignore` の `missing` が空であること。Raguel の行を消したときは、その行を探す `grep` に当たる行が無いこと。
+- 手順2: `raguel` キーを消したときは、`.codiel/config.json` を Read し、`raguel` キーが無く既存のほかのキーが不変で、JSON のオブジェクトとして読めること。`raguel.config.yaml` を消したときは、ファイルが無いこと。
+- 手順3: `codiel-state gitignore` の `missing` が空であること。
 - 手順4: (a) 実施時は比較コマンドが成功すること、(c) 削除時は `.claude/rules/codiel.md` が無いこと、(d) 作成成功時は `gh label list --search <名前> --json name` で、作ったラベルの名前を確認できること。
 
 ## 6. コミット確認と完了報告
 
-今回実際に変更・削除した git 追跡対象のファイル(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・`.claude/rules/codiel.md`・`raguel.config.yaml`)があれば、コミットしてよいかを AskUserQuestion で聞く。承認されたら対象パスだけを指定して `git add -- <パス>` と `git commit -m "codiel(init): ハーネスを初期化する" -- <パス>` を実行し、断られたら未コミットのまま利用者に任せる。
+今回実際に変更・作成したファイルと、削除したファイルのうち git が追跡していたもの(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・`.claude/rules/codiel.md`・`raguel.config.yaml`)があれば、コミットしてよいかを AskUserQuestion で聞く。承認されたら対象パスだけを指定して `git add -- <パス>` と `git commit -m "codiel(init): ハーネスを初期化する" -- <パス>` を実行し、断られたら未コミットのまま利用者に任せる。
 
 最後に次を報告して終了する。
 
 - 配置・生成・追記・削除したファイルと skip した項目、未記入で残した項目
-- 承認されず残した `raguel` キー・`raguel.config.yaml`・Raguel の行(Codiel は読まない旨)、`.raguel/` が残っているため残した Raguel の行とそのディレクトリ・`## Codiel` の差分・旧セクション・`.claude/rules/codiel.md`、および `codiel`・`story`・`subtask` ラベルの結果(未作成や失敗エラーと再確認の時点)
+- 承認されず残した `raguel` キー・`raguel.config.yaml`(Codiel は読まない旨)
+- run が active・awaiting_human のため残した `raguel` キー
+- 承認されず残した `## Codiel` の差分・旧セクション・`.claude/rules/codiel.md`
+- `codiel`・`story`・`subtask` ラベルの結果(未作成や失敗エラーと再確認の時点)
 - 変更ファイル(run 外のファイル)をコミットしたか利用者に任せたか
 - `/codiel:run [<Issue番号> | <Issue の URL> | <intent パス> | <やりたいこと> | 省略]` で run を開始できること
