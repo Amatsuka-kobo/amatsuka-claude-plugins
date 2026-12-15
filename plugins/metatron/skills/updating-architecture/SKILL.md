@@ -116,7 +116,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 - 移した文書に相対リンクや画像のパスがあるときは、ルートから辿れるかを確かめる。辿れないものは手順 4 で乖離の候補に加える。
 - `config_write_failed` か `source_remove_failed` で終わったときは、文書は正本へ移っている。やり直さずに手順 2 へ進む。前者は `paths.architecture` に残った移した元の要素を、後者は残った元の文書を、手順 3 の候補に加える。
 - 成功しても `stillListed` が `true` のときは、移した元が `paths.architecture` に残っている。手順 3 の候補に加える。
-- `write_failed` と `source_outside_root` で終わったときは、文書は移っていない。出力の `message` を示して終える。
+- `write_failed`・`source_outside_root`・`not_markdown` で終わったときは、文書は移っていない。出力の `message` を示して終える。
 - 移さないと決まったときは、正本を新しく起こすかを尋ねる。起こすときは `/metatron:init` を案内し、起こさないときは正本が無いので更新を続けられないことを報告して終える。
 
 ## 2. 乖離の検出
