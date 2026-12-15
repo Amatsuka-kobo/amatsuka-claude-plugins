@@ -32,14 +32,14 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 | C | `.codiel/config.json`・`raguel.config.yaml` | `config.json` が JSON オブジェクトとして読め、`raguel` キーが無く、`raguel.config.yaml` が無い |
 | D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`node <plugin-root>/scripts/codiel-state.mjs gitignore` の `missing` が空(`config.json` 不正で失敗したときは理由を控えて未充足とする) |
 | S | `.codiel/config.json` の `ticket`・`vcs` | `config.json` に `ticket` と `vcs` のキーがどちらもあり、`node <plugin-root>/scripts/codiel-state.mjs config` が成功し、手順2(b) の2の表で必要な値が揃っている |
-| L | GitHub の `codiel`・`story`・`subtask` ラベル | 下の L の対象ごとに、`gh repo view` が失敗するか、`gh label list --search <名前> --json name` の結果に、要るラベルそれぞれと一致する名前(大文字小文字不問)がある。対象が無ければ揃っている |
+| L | 連携するサービスの `codiel`・`story`・`subtask` ラベル | 下の L の対象ごとに、「ラベルを確かめる」が確かめられないと返すか、要るラベルそれぞれと一致する名前がある。対象が無ければ揃っている |
 
 - B の比較コマンド(`## Codiel` 行から次の `## ` 見出し直前または末尾までを取り、CR と空行差を除いて比べる):
   ```bash
   sec() { awk '{sub(/\r$/,"")} /^[[:space:]]*## Codiel[[:space:]]*$/{f=1;print;next} f&&/^[[:space:]]*## /{f=0} f' "$1"; }
   diff -B <(sec CLAUDE.md) <(sec <plugin-root>/CLAUDE.example.md)
   ```
-- L の対象は、`config.json` の `ticket`・`vcs` で決まる。キーが無いときは `auto` とみなす。`ticketProject` のリポジトリは、`gh repo view <ticketProject>` と `gh label list -R <ticketProject>` のように指定する。
+- L の対象は、`config.json` の `ticket`・`vcs` で決まる。キーが無いときは `auto` とみなす。「ラベルを確かめる」と「ラベルを作る」は、課題の対象では `../../references/services/ticket-<ticket>.md` の、PR の対象では `../../references/services/vcs-<vcs>.md` の見出しである(`auto` は `github` として読む)。対象が `ticketProject` のリポジトリのときは、その見出しに `ticketProject` を渡す。
 
   | 条件 | 対象のリポジトリ | 要るラベル |
   |---|---|---|
@@ -47,7 +47,7 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
   | `ticket` が `github` で、`ticketProject` がある | `ticketProject` | `codiel`・`story`・`subtask` |
   | `vcs` が `auto`・`github` | カレントディレクトリ | `codiel` |
 
-  `github` と書かれた対象で `gh repo view` が失敗したときは、揃っているとみなしたうえで、リポジトリを確かめられなかったことと理由を完了報告に書く。
+  `github` と書かれた対象で「ラベルを確かめる」が確かめられないと返したときは、揃っているとみなしたうえで、リポジトリを確かめられなかったことと理由を完了報告に書く。
 - `config` が失敗したままか、手順2(b) の2の表で必要な値が足りないまま終えたときは、初期化の欠落として報告する。
 - 手順2(b) で値を書いたときは、L が揃っていても手順4(d) を行う。
 - 次は初期化の欠落に数えない。他が揃えば「初期化済み」とし、完了報告に経緯と次回(`/codiel:init` や pr フェーズ)での再確認を添える。
@@ -140,10 +140,7 @@ bash <plugin-root>/scripts/install-harness.sh
 - (a) `CLAUDE.md` の `## Codiel`: 同梱の文面を固定文言のまま使う。前後の空白を除き行全体が `## Codiel` と一致する行が無ければ末尾への追記差分(`CLAUDE.md` 不在なら `# CLAUDE.md` + 同梱文面の全文)を示して承認後に書く。行があり手順0の比較コマンドに差分があれば、置き換え差分を示して AskUserQuestion で聞き、承認後にそのセクションだけを同梱文面で置き換える。
 - (b) 旧セクションの削除: `CLAUDE.md` に `## Codiel ハーネス運用ルール` があれば削除差分を示し、承認後に取り除く。
 - (c) 旧 `.claude/rules/codiel.md` の削除: ファイルが存在し、かつ (a) の後に手順0の比較コマンドが成功するときだけ、パスを示して AskUserQuestion で聞き、承認後に `rm` で消す((a) の置き換えを断られたときは削除を聞かずに残す)。
-- (d) ラベルの作成: 手順2(b) を終えた後の `config.json` で手順0の L を判定し直し、欠けていれば、欠けた名前の作成コマンドをまとめて本文に出し、AskUserQuestion を1回で、欠けたラベルをすべて作るかを聞いて、承認後に実行する。失敗時はエラー文言を控えて続行する。`ticketProject` のリポジトリに作るコマンドには `-R <ticketProject>` を付ける。
-  - `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"`
-  - `gh label create story --color 5319E7 --description "codiel が対応する親 Issue"`
-  - `gh label create subtask --color 0E8A16 --description "codiel が対応するサブ Issue"`
+- (d) ラベルの作成: 手順2(b) を終えた後の `config.json` で手順0の L を判定し直し、欠けていれば、欠けた名前の「ラベルを作る」のコマンドを、対象ごとにまとめて本文に出し、AskUserQuestion を1回で、欠けたラベルをすべて作るかを聞いて、承認後に実行する。失敗時はエラー文言を控えて続行する。
 
 ## 5. 検証
 
@@ -152,7 +149,7 @@ bash <plugin-root>/scripts/install-harness.sh
 - 手順2(a): `raguel` キーを消したときは、`.codiel/config.json` を Read し、`raguel` キーが無く既存のほかのキーが不変で、JSON のオブジェクトとして読めること。`raguel.config.yaml` を消したときは、ファイルが無いこと。
 - 手順2(b): 値を書いたときは、`codiel-state config` が成功し、出力が書いた値と一致すること。
 - 手順3: `codiel-state gitignore` の `missing` が空であること。
-- 手順4: (a) 実施時は比較コマンドが成功すること、(c) 削除時は `.claude/rules/codiel.md` が無いこと、(d) 作成成功時は、作った先のリポジトリの `gh label list --search <名前> --json name` で、作ったラベルの名前を確認できること。
+- 手順4: (a) 実施時は比較コマンドが成功すること、(c) 削除時は `.claude/rules/codiel.md` が無いこと、(d) 作成成功時は、作った先のリポジトリの「ラベルを確かめる」で、作ったラベルの名前を確認できること。
 
 ## 6. コミット確認と完了報告
 

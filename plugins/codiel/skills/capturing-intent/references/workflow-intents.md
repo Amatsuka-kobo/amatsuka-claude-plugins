@@ -33,7 +33,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 - `<親>` が決まっているセクションの始めと、決まっていないセクションでは slug が決まった時点で、`.codiel/runs/<親>/intent-backup/` にファイルが残っているかを確かめる。残っていれば、その一覧を示し、AskUserQuestion で「退避した本文を使う」「捨てる」を聞く。使うなら、その場で、今のブランチの同じパスへ Write で書き戻す。どちらでも、退避したファイルを、1つずつパスを指定して消す。
 - 新しく付けた親の slug は、ドラフトを示す前に `get --slug <親>` で確かめる。run があれば、slug を付け直す。
 - 親の `init` には、`--scale standard` を渡す。`SKILL.md` の手順4の規模の問いは、親については出さない。`--mode workflow` は、「続行の後」の `init` に付ける。
-- `SKILL.md` の手順4の承認ゲートの代わりに、下の「承認ゲート」を使う。Issue の起票の問いは出さない。github モードでは、`issue` を持たない親とサブを必ず起票する。local モードでは起票しない。
+- `SKILL.md` の手順4の承認ゲートの代わりに、下の「承認ゲート」を使う。Issue の起票の問いは出さない。課題を起票するサービスでは、`issue` を持たない親とサブを必ず起票する。課題を起票しないサービスでは起票しない。課題の操作は、`../../../references/services/ticket-<ticket>.md` の見出しの名前で呼ぶ。
 - サブ intent の書式は `../../../references/intent-format.md` に従う。frontmatter の `parent` に `<親>`、`run` に `<親>`、`scale` にサブの規模、`depends` に依存先のサブの slug を書く。親 intent の `run` にも `<親>` を書く。既にある intent 文書の `run` が空のときも書く。
 - サブの登録(`sub-add`)は行わない。`workflow` フェーズの始め方が行う。
 - ドラフトを作る前に、`SKILL.md` の手順4と同じに、派生文の言語を1回確かめる。
@@ -58,19 +58,19 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 
 ## 承認ゲート
 
-既にある intent 文書だけで進め、このセッションで作ったドラフトが無く、親と全サブの intent の `status` がすべて `approved` で、起票する intent が無いときは、このゲートを省き、「続行」として扱う。省いたときも、「続行の後」の項目1のつなぎの確認は行う。起票する intent は、github モードで `issue` を持たない intent である。
+既にある intent 文書だけで進め、このセッションで作ったドラフトが無く、親と全サブの intent の `status` がすべて `approved` で、起票する intent が無いときは、このゲートを省き、「続行」として扱う。省いたときも、「続行の後」の項目1のつなぎの確認は行う。起票する intent は、課題を起票するサービスで `issue` を持たない intent である。
 
-1. github モードでは、ゲートの前に次を済ませる。Issue の本文の言語の確認と本文の組み立ては、起票する intent があるときだけ行う。
+1. ゲートの前に次を済ませる。Issue の本文の言語の確認と本文の組み立ては、起票する intent があるときだけ行う。
    - Issue の本文の言語を1回確かめる。
    - 起票する親とサブの Issue の本文を、`../../../references/intent-format.md` の「intent-issue の本文」の形で組み立て、`<!-- codiel:generated -->` を含める。サブの原文のセクションは、サブ intent のとおりに写す。サブの本文の末尾の依存の行は、依存先の slug で書いておく。
-   - `gh label list --search <名前> --json name` の出力に、名前が一致するラベルがあるかを、`codiel`・`story`・`subtask` のそれぞれについて確かめる。
+   - 「ラベルを確かめる」で、`codiel`・`story`・`subtask` のそれぞれがあるかを確かめる。
 2. `../../../references/intent-common.md` の「承認前のドラフト」に従い、親 intent と全サブ intent のドラフトと、起票する Issue の本文をファイルに書く。メッセージの本文には、intent ごとの要点とパス、Issue ごとの要点とパスを示す。既にある intent 文書は、書き換えず、パスと `status` の一覧で示す。
 3. AskUserQuestion で、次を1回の呼び出しで聞く。
 
    | 問い | 選択肢 | 出す条件 |
    | --- | --- | --- |
    | 進め方 | 「続行」「終える」 | 止まった run を再開するときと、adjust で `intent` に戻すときは出さず、続行として扱う。それ以外は常に出す |
-   | 無いラベルを作るか | 「作る(推奨)」「作らない」 | github モードで、起票する intent かラベルを付ける Issue があり、`codiel`・`story`・`subtask` のどれかが無いとき。無いラベルの名前を質問文に書く |
+   | 無いラベルを作るか | 「作る(推奨)」「作らない」 | 起票する intent かラベルを付ける Issue があり、`codiel`・`story`・`subtask` のどれかが無いとき。無いラベルの名前を質問文に書く |
 
 4. 「その他」などで差し戻されたら、入口に応じて動く。伝えて終えるときは、このセッションが新規に作ったドラフトと Issue の本文のファイルだけを消し、「入口の判定」で run を止めていれば、そのことも伝える。
    - 聞き取りから始めたときは、差し戻しの内容に応じて、`SKILL.md` の手順3か分解の案に戻り、ファイルを直して要点とパスを示し直す。親 intent のパスから分解へ進んだときは、分解の案に戻る。
@@ -82,12 +82,12 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 
 項目4の `init` から項目7の `start-phase intent` までは、ユーザーへの確認を挟まない。
 
-1. github モードでは、`../../../references/intent-common.md` の「親 Issue とサブ Issue の起票とつなぎ」に従う。起票する intent が無いときは、下のつなぎの確認だけを行う。`<owner/repo>` は、`orchestrating-runs` の本文の §0 で得た `repoSlug` である。
+1. `../../../references/intent-common.md` の「親 Issue とサブ Issue の起票とつなぎ」に従う。起票する intent が無いときは、下のつなぎの確認だけを行う。
    - 「作る」と答えたラベルのうち、まだ無いものを先に作る。「作らない」と答えたラベルと、作成に失敗したラベルは、付けずに起票する。
    - 親が `issue` を持たないときは、親から起票する。サブは、依存先から順に起票し、本文の依存の行の slug を、起票済みの番号に置き換える。
    - 起票した番号は、その intent の frontmatter の `issue` に入れる。
    - サブは、起票のたびに親へつなぐ。
-   - つなぎの確認として、親が `issue` を持つときは、`gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues` を読み、`issue` を持つサブのうち一覧に無いものを、`link-sub-issue.mjs` でつなぐ。
+   - つなぎの確認として、親が `issue` を持つときは、「子の課題と依存を読む」で親のサブ Issue の一覧を読み、`issue` を持つサブのうち一覧に無いものを、「親子をつなぐ」でつなぐ。
    - 起票かつなぎが途中で失敗したときは、項目2で intent 文書を書いてから、作成済みの Issue とつなぎ済みの組を報告して止まる。`init`(止まった run の再開では `reopen`)は呼ばない。やり直すときは `/codiel:run --workflow <親 intent のパス>` を使うと伝える。
 2. 開始時のブランチの作業ツリーに、親と全サブの intent 文書を確定する。確定先の `proposed` のドラフトは `status` を `approved` に書き換え、`.codiel/runs/` のドラフトは確定先へ Write してから消す。既にある intent 文書は、`status`・`issue`・`run` を変えるときだけ、その値だけを書き換える。起票済みの Issue の本文のファイルは消す。
 3. intent のほかの未コミットの変更があれば、`references/uncommitted-changes.md` に従う。
@@ -156,15 +156,15 @@ run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件
 
 ## 親 Issue の番号から始める
 
-1. local モードでは、github モードでだけ受けることを伝えて終える。
-2. `gh issue view <親の番号>` で親 Issue を、`gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues` でサブ Issue の一覧を読む。親の番号を `issue` に持つ親 intent が既にあるかを、`docs/intents/` の frontmatter と、`.codiel/runs/*/state.json`(古い置き場は `.codiel/runs/*/try-*/state.json`)の `issue` と `intent` から探す。複数あれば、一覧を示して選んでもらう。あれば、新しい親 intent を作らず、入口をその intent のパスに替えて「入口の判定」からやり直す。無ければ、サブ Issue が1件も無いときに、`/codiel:run <親の番号>` で標準の run を始めるよう案内して終える。
+1. 「子の課題と依存を読む」が「行わない」サービスでは、課題を連携したときだけ受けることを伝えて終える。
+2. 「課題を読む」で親 Issue を、「子の課題と依存を読む」でサブ Issue の一覧を読む。親の番号を `issue` に持つ親 intent が既にあるかを、`docs/intents/` の frontmatter と、`.codiel/runs/*/state.json`(古い置き場は `.codiel/runs/*/try-*/state.json`)の `issue` と `intent` から探す。複数あれば、一覧を示して選んでもらう。あれば、新しい親 intent を作らず、入口をその intent のパスに替えて「入口の判定」からやり直す。無ければ、サブ Issue が1件も無いときに、`/codiel:run <親の番号>` で標準の run を始めるよう案内して終える。
 3. AskUserQuestion で「すべてのサブ Issue を取り込む」「外すものがある」を聞く。質問の前に、サブ Issue の番号とタイトルの一覧を本文で示す。外すときは、外す番号を答えてもらう。
 4. 親 Issue から親 intent を、取り込む各サブ Issue からサブ intent を作る。分解の聞き取りは行わない。親 intent が既にあるときは、親 intent を作らず、下の2つ目の項目も行わない。
    - 本文とコメントの取り込みは、`references/entry-branches.md` の「Issue 番号」に従う。
    - 親 intent について、`SKILL.md` の手順3を行う。聞くのは、不足する観点だけである。
    - サブ intent の派生文は、サブ Issue の本文を材料に、`SKILL.md` の手順3-2と手順3-3の決まりで書く。slug は `../../../references/intent-format.md` の決まりで、サブ Issue のタイトルから付ける。
    - サブの規模は、サブ Issue の内容から案を作る。
-5. サブどうしの依存は、取り込むサブ Issue ごとに `gh api --paginate repos/<owner/repo>/issues/<番号>/dependencies/blocked_by` で読む。外したサブ Issue への依存と、取り込むサブ Issue のほかへの依存は外す。依存が循環するときは、依存の案を作り直す。読めないときと、依存が1件も無いときは、依存の案を作る。依存を案から作ったときと、依存を外したときは、依存を本文で示し、AskUserQuestion で「この依存で進める」「依存を直す」を聞く。
+5. サブどうしの依存は、取り込むサブ Issue ごとに「子の課題と依存を読む」で読む。外したサブ Issue への依存と、取り込むサブ Issue のほかへの依存は外す。依存が循環するときは、依存の案を作り直す。読めないときと、依存が1件も無いときは、依存の案を作る。依存を案から作ったときと、依存を外したときは、依存を本文で示し、AskUserQuestion で「この依存で進める」「依存を直す」を聞く。
 6. 「承認ゲート」へ進む。メッセージの本文には、取り込むサブ Issue の一覧、サブの規模、依存も示す。原文から除く記録があれば、ゲートの問いに、`SKILL.md` の手順4と同じ選択を追加する。
-7. 承認の後、「作る」と答えたラベルを作ってから、ラベルを付ける。親 Issue には `codiel` と `story` を、取り込むサブ Issue には `codiel` と `subtask` を、無いものだけ、ラベルごとに `gh issue edit <番号> --add-label <名前>` で付ける。外したサブ Issue には付けない。作らなかったラベルは付けない。付与に失敗したら、エラーを伝えて続ける。
+7. 承認の後、「作る」と答えたラベルを作ってから、ラベルを付ける。親 Issue には `codiel` と `story` を、取り込むサブ Issue には `codiel` と `subtask` を、ラベルごとに「課題にラベルを付ける」で付ける。外したサブ Issue には付けない。作らなかったラベルは付けない。付与に失敗したら、エラーを伝えて続ける。
 8. 各 intent の frontmatter の `issue` に番号を入れ、「続行の後」か「「終える」の後」に従う。起票は行わない。

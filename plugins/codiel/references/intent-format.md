@@ -31,7 +31,7 @@
 
 | status | 意味 | 遷移させる主体 |
 | --- | --- | --- |
-| `proposed` | 未承認の草案(triage が local モードで書いたものと、intent フェーズが承認ゲートの前に確定先へ書いたドラフト) | triage・intent フェーズ |
+| `proposed` | 未承認の草案(triage が課題の代わりに書いたものと、intent フェーズが承認ゲートの前に確定先へ書いたドラフト) | triage・intent フェーズ |
 | `approved` | 承認ゲートを通過して保存された状態(文書だけで終えた run もこの値のまま残る) | intent フェーズ |
 | `in-progress` | run が implement に入った状態。Workflow モードでは、親とすべてのサブ intent を同時にこの値にし、finalize でまとめて `done` にする | implement の開始時。Workflow モードでは `workflow` フェーズの開始時 |
 | `done` | finalize の判定で持ち越しを除く原文の要望がすべて達成された状態 | finalize |
@@ -94,7 +94,7 @@
   - 作業中のフェーズか、人の確認を待っている間に割り込まれたときは、adjust の間にコミットする。
   - フェーズの間(直前のフェーズが passed)に割り込まれ、`continue` で戻るときだけ、コミットせずに残し、次のフェーズの `start-phase` の後にコミットする。フェーズ名で戻すときは、`adjust-end` の前にコミットする。
   - 詳細は orchestrating-runs の `references/adjust.md` の「原文の追記」に従う。
-- 原文がまだ無い草案(triage が local モードで書く草案など)では、見出し直下に次の未記録マーカー1行だけを置き、run 開始時の聞き取りで原文に置き換える。
+- 原文がまだ無い草案(triage が課題の代わりに書く草案など)では、見出し直下に次の未記録マーカー1行だけを置き、run 開始時の聞き取りで原文に置き換える。
   ```markdown
   ## ASIS
   <!-- codiel:unrecorded -->

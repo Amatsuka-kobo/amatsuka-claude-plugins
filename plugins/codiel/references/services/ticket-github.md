@@ -1,0 +1,88 @@
+# GitHub の Issue の操作
+
+`ticket` が `github` のときの、課題(Issue)の操作である。本文は、見出しの名前でこのファイルを呼ぶ。コマンドは対象プロジェクトのルートで実行する。
+
+## 使えないとき
+
+次のどれかに当たるときは、Issue 経路を畳む。畳むときは、右の案内を1行添える。
+
+| 条件 | 添える案内 |
+| --- | --- |
+| `repoSlug: null` | remote 未設定または GitHub 以外である旨 |
+| `ghInstalled: false` | `gh` の導入 |
+| `ghAuthenticated: false` | `gh auth login` で Issue 起票が使える旨 |
+
+## 課題の番号の書き方
+
+本文・記録・つなぎのコマンドでは、番号を `#<番号>` と書く(つなぎのコマンドの引数だけは数字)。サブ Issue の本文の末尾の依存の行は、`依存: #<番号>, #<番号>` と書く。
+
+引数の URL は、ホストが環境判定の `remoteHost`(`www.` を除く)と一致し、`<owner>/<repo>` が `repoSlug` と大文字小文字を区別せず一致し、`issues` の形のときだけ、`<番号>` の Issue 番号として扱う。
+
+## 課題を読む
+
+本文とコメントは `gh issue view <番号>` で、ラベルは `gh issue view <番号> --json labels` で読む。
+
+## 似た課題を探す
+
+`gh issue list --search "<要約のキーワード>"` で探す。
+
+## ラベルを確かめる
+
+ラベルの名前ごとに、`gh label list --search <名前> --json name` の出力に、名前が一致する(大文字小文字不問)ラベルがあるかを見る。`ticketProject` のリポジトリを対象にするときは、`-R <ticketProject>` を付ける。
+
+先に `gh repo view` を実行し(`ticketProject` のリポジトリでは `gh repo view <ticketProject>`)、失敗したときは、ラベルを確かめられないとして理由を返す。
+
+## ラベルを作る
+
+名前ごとに次のコマンドで作る。`ticketProject` のリポジトリに作るときは、`-R <ticketProject>` を付ける。
+
+- `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"`
+- `gh label create story --color 5319E7 --description "codiel が対応する親 Issue"`
+- `gh label create subtask --color 0E8A16 --description "codiel が対応するサブ Issue"`
+
+## 課題にラベルを付ける
+
+`gh issue view <番号> --json labels` に無いときだけ、`gh issue edit <番号> --add-label <名前>` で付ける。
+
+## テンプレートを探す
+
+次の順でテンプレートを探す(`config.yml` は選択画面の設定なので除く)。複数あれば所見の種類(バグ・改善・タスク)に最も合うものを選び、無ければ「無い」と返す。
+
+- `.github/ISSUE_TEMPLATE/*.yml` と `*.yaml`(`config.yml` を除くフォーム形式)
+- `.github/ISSUE_TEMPLATE/*.md`(frontmatter 付き Markdown 形式)
+- `.github/ISSUE_TEMPLATE.md`(単一テンプレート)
+
+テンプレートの埋め方は次のとおりである。
+
+- フォーム形式(`.yml` / `.yaml`): `name`・`description`・`labels`・`title` を読み、`body` の各フィールドを `### <label>` の見出しと内容に展開する。`required: true` の項目には症状・根拠・対象ファイル・severity・元 PR リンク(`state.pr.url` が null なら run ブランチの名前)を割り当て、埋められない項目は空欄にせず「(triage 起票のため情報なし)」のように明記する。`checkboxes` のうち行動規範への同意・CLA 署名・「テストした」など同意・署名・人の確認を表す項目にはチェックを付けず、人が確かめる項目である旨を本文に書く。
+- Markdown 形式(`.md`): 先頭の frontmatter(`name`・`about`・`title`・`labels`)を読み、本文の見出し構造を保って所見の情報を埋める。
+
+## 課題を起票する
+
+本文をファイルに書き、別の Bash 呼び出しで `gh issue create --title "<タイトル>" --body-file <本文のファイル> --label "<ラベル>"` を実行する。複数のラベルは `--label` を繰り返す。`-T` / `--template` と `-w` / `--web` は使わない。親 Issue には `--label codiel --label story` を、サブ Issue には `--label codiel --label subtask` を付ける。
+
+起票した所見は、`reports/review-<m>.md` の該当所見ブロックの末尾へ、次の形で記録する。
+
+```markdown
+→ フォローアップ: #<Issue番号>
+```
+
+## 親子をつなぐ
+
+次のコマンドで、子の Issue を親の Issue のサブ Issue にする。`<owner/repo>` は、`orchestrating-runs` の本文の §0 で得た `repoSlug` である。出力の JSON 1行の `ok` で成否を判定する。
+
+```bash
+node <plugin-root>/scripts/link-sub-issue.mjs --repo <owner/repo> --parent <親の番号> --child <子の番号>
+```
+
+## 子の課題と依存を読む
+
+親の Issue のサブ Issue の一覧は `gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues` で、サブ Issue どうしの依存は `gh api --paginate repos/<owner/repo>/issues/<番号>/dependencies/blocked_by` で、サブ Issue ごとに読む。`<owner/repo>` は `repoSlug` である。
+
+## PR の本文に書く課題
+
+`state.issue` があるときは、PR の本文に `Closes #<番号>` と書く。
+
+## 画像を載せる
+
+同じディレクトリの `vcs-github.md` の「画像を載せる」の、「Issue・PR・コメント全般」の列に従う。
