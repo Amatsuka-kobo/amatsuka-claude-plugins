@@ -523,9 +523,17 @@ function legacyMessage(slug, st) {
   return `codiel: .codiel/runs/${slug} \u306F 1.2 \u4EE5\u524D\u306E codiel \u3067\u59CB\u3081\u305F run(status: ${st.status})\u3067\u3042\u308A\u30011.3 \u3067\u306F\u7D9A\u3051\u3089\u308C\u306A\u3044\u30021.2 \u306E\u3046\u3061\u306B\u7D42\u3048\u308B\u304B\u3001\`codiel-state stop --slug ${slug} --reason migrate\` \u3067\u6B62\u3081\u3066\u304B\u3089\u3001intent \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u3068 frontmatter \u306E run \u3092\u65B0\u3057\u3044 slug \u306B\u4ED8\u3051\u76F4\u3057\u3066 \`/codiel:run\` \u3067\u59CB\u3081\u308B\u3002`;
 }
 function readCodielConfig(codielRoot) {
+  const { testsDir, runsDir } = readConfigDirs(codielRoot, false);
+  return { testsDir, runsDir };
+}
+function readConfigDirs(codielRoot, withBasic) {
   const file = path3.join(codielRoot, ".codiel", "config.json");
   if (!fs3.existsSync(file))
-    return { testsDir: DEFAULT_TESTS_DIR, runsDir: DEFAULT_RUNS_DIR };
+    return {
+      testsDir: DEFAULT_TESTS_DIR,
+      runsDir: DEFAULT_RUNS_DIR,
+      basicDesignDir: DEFAULT_BASIC_DESIGN_DIR
+    };
   let cfg;
   try {
     cfg = JSON.parse(fs3.readFileSync(file, "utf8"));
@@ -537,15 +545,9 @@ function readCodielConfig(codielRoot) {
   const obj = cfg;
   return {
     testsDir: configDir(obj, "testsDir", DEFAULT_TESTS_DIR),
-    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR)
+    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR),
+    basicDesignDir: withBasic ? configDir(obj, "basicDesignDir", DEFAULT_BASIC_DESIGN_DIR) : DEFAULT_BASIC_DESIGN_DIR
   };
-}
-function readBasicDesignDir(codielRoot) {
-  const file = path3.join(codielRoot, ".codiel", "config.json");
-  if (!fs3.existsSync(file)) return DEFAULT_BASIC_DESIGN_DIR;
-  readCodielConfig(codielRoot);
-  const obj = JSON.parse(fs3.readFileSync(file, "utf8"));
-  return configDir(obj, "basicDesignDir", DEFAULT_BASIC_DESIGN_DIR);
 }
 function configDir(cfg, key, fallback) {
   if (!(key in cfg)) return fallback;
@@ -798,10 +800,7 @@ function docPhasePaths(root, st) {
   let cfg;
   try {
     const main2 = findMainRoot(root);
-    cfg = {
-      ...readCodielConfig(main2),
-      basicDesignDir: readBasicDesignDir(main2)
-    };
+    cfg = readConfigDirs(main2, true);
   } catch (e) {
     return `.codiel/config.json \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`;
   }

@@ -211,6 +211,20 @@ test("resume --sub は、親が active で worktree の無いサブにも通り�
   expect(st.phases.design.status).toBe("in_progress")
 })
 
+test.each([
+  "completed",
+  "rejected",
+  "awaiting_outcome"
+] as const)("resume --sub は、親の run が %s のとき、終端状態を理由に拒否する", (status) => {
+  const root = workflowRun()
+  editState(root, (st) => {
+    st.status = status
+  })
+  const r = run(root, ["resume", "--slug", "demo", "--sub", "sub-b"])
+  expect(r.code).toBe(1)
+  expect(r.err).toContain(`親の run が終端状態です(${status})`)
+})
+
 test("sub-drop は、人の答えを待つサブを外さず、resume --sub を案内する。読めない state のサブは外せる", () => {
   const root = workflowRun()
   editSub(root, "sub-b", (st) => {

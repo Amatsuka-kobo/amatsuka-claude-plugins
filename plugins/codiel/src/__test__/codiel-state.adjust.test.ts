@@ -486,21 +486,7 @@ test("adjust の間は、サブの待ちを resume --sub で解いてから sub-
   const st = JSON.parse(fs.readFileSync(p, "utf8"))
   st.phases.workflow.status = "passed"
   fs.writeFileSync(p, JSON.stringify(st))
-  // resume --sub はサブの worktree の記録を要するので、adjust に入る前に記録する
-  const wt = ".codiel/worktrees/demo/sub-a"
-  git(root, "worktree", "add", "-q", "-b", "codiel/demo--sub-a", wt)
-  const upd = run(root, [
-    "sub-update",
-    "--slug",
-    "demo",
-    "--sub",
-    "sub-a",
-    "--worktree",
-    wt,
-    "--base",
-    git(root, "rev-parse", "HEAD")
-  ])
-  expect(upd.code, upd.err).toBe(0)
+  // sub-a は worktree を持たない。resume --sub は worktree の記録も実体も問わない
   expect(start(root).code).toBe(0)
   const sp = path.join(path.dirname(p), "subs", "sub-a", "state.json")
   const sub = JSON.parse(fs.readFileSync(sp, "utf8"))

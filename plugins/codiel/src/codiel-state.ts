@@ -578,9 +578,27 @@ export function readCodielConfig(codielRoot: string): {
   testsDir: string
   runsDir: string
 } {
+  const { testsDir, runsDir } = readConfigDirs(codielRoot, false)
+  return { testsDir, runsDir }
+}
+
+// readCodielConfig の本体。withBasic のときだけ、config.json の basicDesignDir(intent-sync が設計資料を書く置き場)も
+// testsDir・runsDir と同じ検査をして返す。config コマンドの出力と readCodielConfig の戻り値は変えない
+function readConfigDirs(
+  codielRoot: string,
+  withBasic: boolean
+): {
+  testsDir: string
+  runsDir: string
+  basicDesignDir: string
+} {
   const file = path.join(codielRoot, ".codiel", "config.json")
   if (!fs.existsSync(file))
-    return { testsDir: DEFAULT_TESTS_DIR, runsDir: DEFAULT_RUNS_DIR }
+    return {
+      testsDir: DEFAULT_TESTS_DIR,
+      runsDir: DEFAULT_RUNS_DIR,
+      basicDesignDir: DEFAULT_BASIC_DESIGN_DIR
+    }
   let cfg: unknown
   try {
     cfg = JSON.parse(fs.readFileSync(file, "utf8"))
@@ -592,21 +610,11 @@ export function readCodielConfig(codielRoot: string): {
   const obj = cfg as Record<string, unknown>
   return {
     testsDir: configDir(obj, "testsDir", DEFAULT_TESTS_DIR),
-    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR)
+    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR),
+    basicDesignDir: withBasic
+      ? configDir(obj, "basicDesignDir", DEFAULT_BASIC_DESIGN_DIR)
+      : DEFAULT_BASIC_DESIGN_DIR
   }
-}
-
-// config.json の basicDesignDir(intent-sync が設計資料を書く置き場)。キーかファイルが無ければ既定の値。
-// 検査は testsDir・runsDir と同じ。config コマンドの出力と readCodielConfig の戻り値は変えない
-function readBasicDesignDir(codielRoot: string): string {
-  const file = path.join(codielRoot, ".codiel", "config.json")
-  if (!fs.existsSync(file)) return DEFAULT_BASIC_DESIGN_DIR
-  readCodielConfig(codielRoot)
-  const obj = JSON.parse(fs.readFileSync(file, "utf8")) as Record<
-    string,
-    unknown
-  >
-  return configDir(obj, "basicDesignDir", DEFAULT_BASIC_DESIGN_DIR)
 }
 
 // config.json の 1 つのキーを repoRoot 相対のディレクトリとして検査し、正規化して返す
@@ -969,10 +977,7 @@ function docPhasePaths(
   let cfg: { runsDir: string; testsDir: string; basicDesignDir: string }
   try {
     const main = findMainRoot(root)
-    cfg = {
-      ...readCodielConfig(main),
-      basicDesignDir: readBasicDesignDir(main)
-    }
+    cfg = readConfigDirs(main, true)
   } catch (e) {
     return `.codiel/config.json を読めません: ${(e as Error).message}`
   }

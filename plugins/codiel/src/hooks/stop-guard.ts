@@ -47,7 +47,7 @@ try {
             `finalize は完了済みだが run が active のまま残っている。codiel-state finalize --slug ${runId} を実行し直して awaiting_outcome にしてから停止すること。`
         } else if (phase === "triage") {
           // triage の次は adjust で、start-phase ではなく adjust-start で入る(1.3 設計書 3.1)。
-          // adjust は Auto Ask が有効でも必ず人を待つ
+          // adjust は必ず人と会話するので、start-phase ではなく adjust-start で入る
           reason =
             `${header}` +
             stopHint +

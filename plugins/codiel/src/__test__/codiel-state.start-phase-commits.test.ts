@@ -163,3 +163,26 @@ test("start-phase fix-loop は、intent-sync の後の製品コードと、設�
   )
   expect(b.r.code).toBe(1)
 })
+
+test("start-phase fix-loop は、basicDesignDir が不正なら、キーの名前と不正な理由を示して失敗する", () => {
+  for (const [value, reason] of [
+    ["1", "basicDesignDir は文字列にしてください"],
+    ['"/abs"', "basicDesignDir には repoRoot 相対のパスを書いてください"],
+    ['"../up"', "basicDesignDir に .. のセグメントは使えません"]
+  ]) {
+    const root = tmpProject()
+    expect(init(root).code).toBe(0)
+    passThrough(root, "demo", UNTIL_PR)
+    commitFiles(root, ["docs/design/overview.md"], "after intent-sync")
+    passThrough(root, "demo", ["pr", "review"])
+    fs.mkdirSync(path.join(root, ".codiel"), { recursive: true })
+    fs.writeFileSync(
+      path.join(root, ".codiel/config.json"),
+      `{"basicDesignDir": ${value}}`
+    )
+    const r = run(root, ["start-phase", "fix-loop", "--slug", "demo"])
+    expect(r.code, value).toBe(1)
+    expect(r.err, value).toContain(".codiel/config.json を読めません")
+    expect(r.err, value).toContain(reason)
+  }
+})
