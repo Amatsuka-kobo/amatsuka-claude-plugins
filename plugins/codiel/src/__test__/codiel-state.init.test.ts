@@ -353,6 +353,47 @@ test("set-integration は ticket・vcs・imageUpload を書き換え、GitHub �
   expect(saved.imageUpload).toStrictEqual({ ghAttach: true, browser: false })
 })
 
+test("set-integration は、記録済みの課題を指せなくなる ticket への変更を拒む", () => {
+  const change = (from: string, issue: string | null, to: string) => {
+    const root = tmpProject()
+    init(root, "demo", { ticket: from, issue })
+    return run(root, [
+      "set-integration",
+      "--slug",
+      "demo",
+      "--ticket",
+      to,
+      "--vcs",
+      "github",
+      "--image-upload",
+      "none"
+    ])
+  }
+  for (const [from, issue, to] of [
+    ["github", "12", "backlog"],
+    ["github", "12", "gitlab"],
+    ["backlog", "PROJ-1", "github"],
+    ["none", "12", "backlog"]
+  ]) {
+    const r = change(from, issue, to)
+    expect(r.code, `${from} ${to}`).toBe(1)
+    expect(r.err).toMatch(/ticket を .* に変えられません/)
+  }
+  for (const [from, issue, to] of [
+    ["github", null, "backlog"],
+    ["github", "12", "none"],
+    ["none", "12", "github"],
+    ["backlog", "PROJ-1", "none"]
+  ] as const)
+    expect(change(from, issue, to).code, `${from} ${to}`).toBe(0)
+})
+
+test("--integration を渡すと、--ticket と --vcs に分かれたことを案内する", () => {
+  const r = run(tmpProject(), ["set-integration", "--integration", "github"])
+  expect(r.code).toBe(1)
+  expect(r.err).toMatch(/--ticket と --vcs に分かれました/)
+})
+
 test("set-integration は引数の省略・値域の外・終端の run を拒否する", () => {
   const root = tmpProject()
   init(root)

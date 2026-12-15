@@ -152,7 +152,9 @@ test("get --active は v1 の awaiting_outcome の run を version 1 のまま r
   expect(byId["issue-2"].statePath).toBe(legacyPath(root, "issue-2"))
   expect(byId["issue-2"].state.version).toBe(1)
   expect(byId["issue-2"].state.status).toBe("awaiting_outcome")
-  expect("integration" in byId["issue-2"].state).toBe(false)
+  // version 1 の state には、1.4 の項目を足さない
+  expect("ticket" in byId["issue-2"].state).toBe(false)
+  expect("vcs" in byId["issue-2"].state).toBe(false)
   expect(byId.demo.state.version).toBe(2)
 })
 
@@ -201,7 +203,8 @@ test("record-outcome は v1 の awaiting_outcome の run を v2 と同じ遷移�
     expect(saved.version).toBe(1)
     expect(saved.status).toBe(status)
     expect(saved.runId).toBe(`issue-${n}`)
-    expect("integration" in saved).toBe(false)
+    expect("ticket" in saved).toBe(false)
+    expect("vcs" in saved).toBe(false)
     expect("intent" in saved).toBe(false)
   }
   // 終端にした v1 の run は get --active に出ない
@@ -995,7 +998,8 @@ test("set-domain 後も既存サブコマンドが正常に動き、他フィー
     "issue",
     "intent",
     "branch",
-    "integration",
+    "ticket",
+    "vcs",
     "scale",
     "imageUpload",
     "knowledgeTarget",

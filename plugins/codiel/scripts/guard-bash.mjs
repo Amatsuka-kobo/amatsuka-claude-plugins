@@ -159,12 +159,12 @@ function readState(p) {
       note: null
     };
   const old = st;
-  if (old.ticket === void 0 || old.vcs === void 0) {
+  if (old?.version === 2) {
     const service = old.integration === "local" ? "none" : "github";
-    st.ticket = service;
-    st.vcs = service;
+    st.ticket = old.ticket ?? service;
+    st.vcs = old.vcs ?? service;
+    delete old.integration;
   }
-  delete old.integration;
   return st;
 }
 function runDir(root, slug) {

@@ -43,7 +43,7 @@
    ```
 2. `start-phase workflow --slug <親>` を呼ぶ。
 3. 親と、`dropped` が true でないサブの intent の `status` を `in-progress` にしてコミットする。コミットする変更が無ければ、コミットを飛ばす。github モードでは `git push -u origin <親ブランチ>` を実行する。
-4. github モードでは、`gh label list --search codiel --json name` の出力に、名前が `codiel` と一致するラベルがあるかを確かめる。無ければ、`mark-ask workflow` で「作る(推奨)」「自分で用意してから続ける」「中止」を聞く。「作る」では `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を実行する。続ける前に、ラベルを確かめ直す。
+4. `state.vcs` が `github` のときは、`gh label list --search codiel --json name` の出力に、名前が `codiel` と一致するラベルがあるかを確かめる。無ければ、`mark-ask workflow` で「作る(推奨)」「自分で用意してから続ける」「中止」を聞く。「作る」では `gh label create codiel --color 1D76DB --description "codiel が対応する Issue と PR"` を実行する。続ける前に、ラベルを確かめ直す。
 
 ## サイクル
 

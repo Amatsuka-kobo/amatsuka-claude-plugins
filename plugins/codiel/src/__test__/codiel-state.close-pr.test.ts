@@ -128,17 +128,19 @@ test("github の run では pr フェーズの complete-phase に --pr-url が�
 })
 
 test("complete-phase pr は、PR の仕組みを持つ vcs でだけ --pr-url を求める", () => {
-  for (const [vcs, needed] of [
-    ["gitlab", true],
-    ["backlog", true],
-    ["artifacts", false]
+  for (const [ticket, vcs, needed] of [
+    ["none", "github", true],
+    ["github", "none", false],
+    ["github", "gitlab", true],
+    ["github", "backlog", true],
+    ["github", "artifacts", false]
   ] as const) {
     const root = tmpProject()
-    init(root, "demo", { vcs })
+    init(root, "demo", { ticket, vcs })
     passThrough(root, "demo", UNTIL_PR)
     run(root, ["start-phase", "pr", "--slug", "demo"])
     const r = run(root, ["complete-phase", "pr", "--slug", "demo"])
-    expect(r.code, vcs).toBe(needed ? 1 : 0)
+    expect(r.code, `${ticket}/${vcs}`).toBe(needed ? 1 : 0)
     if (needed) expect(r.err).toMatch(/--pr-url が必要です/)
   }
 })

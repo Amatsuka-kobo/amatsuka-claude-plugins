@@ -1,8 +1,8 @@
 # pr の運転
 
-`start-phase pr` の直後に読む(開始前の `git status --short` は本文 §2.1 に従う)。本文 §0 の `vcs` で分岐する。
+`start-phase pr` の直後に読む(開始前の `git status --short` は本文 §2.1 に従う)。`state.vcs` で分岐する。
 
-## github
+## `vcs` が github
 
 1. `find . -maxdepth 2 -iname 'pull_request_template.*'` で PR テンプレートを探す。対象は `.github/` → リポジトリルート → `docs/` の `pull_request_template.md` / `.txt`(大文字小文字不問)とし、最初に見つかったものを使う(`PULL_REQUEST_TEMPLATE/` 配下のみのヒットは使わない)。
 2. `<plugin-root>/references/github-writing-pr.md` と `<plugin-root>/references/github-writing.md`(画像は `state.imageUpload` に応じて `<plugin-root>/references/github-writing-images.md` の「Issue・PR・コメント全般」の縮退順)に従って本文を組み立て、`<!-- codiel:generated -->` を含めて `.codiel/runs/<slug>/reports/pr-body.md` に Write で書く。
@@ -20,6 +20,6 @@
    - `gh pr create` が `already exists` で失敗したら示された URL に上の `gh pr edit` を行い、認証切れや原因不明の失敗は `mark-ask pr --slug <slug>` でエラーを示して人の対応・指示を待ってから `resume` してやり直す。
 5. `node <plugin-root>/scripts/codiel-state.mjs complete-phase pr --slug <slug> --pr-url <URL>` を実行する。
 
-## local
+## `vcs` が none
 
 push せず、`node <plugin-root>/scripts/codiel-state.mjs complete-phase pr --slug <slug>` を `--pr-url` なしで実行し、完了報告に `state.branch` から `state.baseBranch` へのマージ手順を載せる。

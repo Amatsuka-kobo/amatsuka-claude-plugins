@@ -223,6 +223,8 @@ repoRoot からの相対パスで書きます。値は、空でない文字列�
 | `ticketProject` | チケットを置くプロジェクト。GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog はプロジェクトキー。`ticket` に `github`・`gitlab`・`backlog` を書いたときだけ使える。書かなければ remote のリポジトリと同じプロジェクトを使うので、チケットとコードを別のサービスに置くときに書く |
 | `hosts` | `gitlab` と `backlog` の URL。GitLab は、remote が `gitlab.com` でないときに書く。使う GitLab が `gitlab.com` でも書く。Backlog は、スペースの URL を必ず書く。`{ "backlog": "https://example.backlog.com" }` の形で、パスと認証情報を付けずに書く(`http` も可)。既定のポートは付けず、日本語のドメインは `xn--` の形で書く |
 
+この README の「github モード」「local モード」は、Issue については `ticket`、push と PR については `vcs` が、`github` か `none` かを指します。
+
 一覧に無い値は、codiel-state が理由を示して失敗します。パスの下に置いた GitLab(`https://example.com/gitlab` の形)は指定できません。
 `hosts` に書ける URL は、サービスごとに1つです。チケットを gitlab.com に、コードを自社で運用する GitLab に置く構成は指定できません。
 `*.ghe.com` 以外のホストで運用する GitHub Enterprise Server も指定できません。

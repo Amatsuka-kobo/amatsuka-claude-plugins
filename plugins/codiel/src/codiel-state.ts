@@ -458,14 +458,14 @@ export function readState(p: string): RunState {
             verdict: null,
             note: null
           }
-  // 1.3 までの state。integration を持たない 1.0.x 以前の run は GitHub で進めたものである
+  // 1.3 までの state。version 1(0.x)の state は結末の記録だけに使うので、項目を足さない
   const old = st as Partial<RunState> & { integration?: "github" | "local" }
-  if (old.ticket === undefined || old.vcs === undefined) {
+  if (old?.version === 2) {
     const service = old.integration === "local" ? "none" : "github"
-    st.ticket = service
-    st.vcs = service
+    st.ticket = old.ticket ?? service
+    st.vcs = old.vcs ?? service
+    delete old.integration
   }
-  delete (old as { integration?: string }).integration
   return st
 }
 export function writeState(p: string, state: RunState): void {
@@ -816,6 +816,8 @@ function parseArgs(argv: string[]): {
     const name = argv[i].slice(2)
     if (argv[i].startsWith("--") && REMOVED_FLAGS.includes(name))
       fail(`--${name} は 1.4 で無くなりました(Raguel ゲートの廃止)`)
+    if (argv[i] === "--integration")
+      fail("--integration は 1.4 で --ticket と --vcs に分かれました")
     if (!argv[i].startsWith("--")) pos.push(argv[i])
     else if (BOOL_FLAGS.includes(name)) bools.add(name)
     else {
@@ -982,8 +984,21 @@ function issueOf(
     return v
   }
   if (!/^[1-9]\d*$/.test(v) || !Number.isSafeInteger(Number(v)))
-    fail(`不正な --issue: ${v}`)
+    fail(
+      `不正な --issue: ${v}。ticket が ${ticket} の run では番号を渡してください`
+    )
   return Number(v)
+}
+
+// 記録済みの課題を、ticket を変えた後もそのまま使えるか。別のサービスの課題を指すことになるときと、
+// 番号と課題キーの形が合わないときは使えない。none との行き来では、同じ課題を指し続ける
+function issueFits(
+  issue: RunState["issue"],
+  from: RunState["ticket"],
+  to: RunState["ticket"]
+): boolean {
+  if (issue === null || from === to || to === "none") return true
+  return from === "none" && (typeof issue === "string") === (to === "backlog")
 }
 
 // --image-upload を state.imageUpload にする。GitHub を使わない run では値にかかわらず両方 false。
@@ -2924,7 +2939,16 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const latest = load()
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
-    Object.assign(latest.state, services)
+    const st = latest.state
+    const issues = [
+      st.issue,
+      ...(st.subs ?? []).filter((e) => !e.dropped).map((e) => e.issue)
+    ]
+    if (!issues.every((i) => issueFits(i, st.ticket, services.ticket)))
+      fail(
+        `ticket を ${st.ticket} から ${services.ticket} に変えられません。記録済みの課題が、変えた後のサービスの課題を指さないためです。ticket を戻して続けるか、run を止めて新しい slug の intent で始めてください`
+      )
+    Object.assign(st, services)
     latest.state.imageUpload = upload
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })

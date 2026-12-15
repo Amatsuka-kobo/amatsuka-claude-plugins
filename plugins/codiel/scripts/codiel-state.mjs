@@ -461,12 +461,12 @@ function readState(p) {
       note: null
     };
   const old = st;
-  if (old.ticket === void 0 || old.vcs === void 0) {
+  if (old?.version === 2) {
     const service = old.integration === "local" ? "none" : "github";
-    st.ticket = service;
-    st.vcs = service;
+    st.ticket = old.ticket ?? service;
+    st.vcs = old.vcs ?? service;
+    delete old.integration;
   }
-  delete old.integration;
   return st;
 }
 function writeState(p, state) {
@@ -668,6 +668,8 @@ function parseArgs(argv) {
     const name = argv[i].slice(2);
     if (argv[i].startsWith("--") && REMOVED_FLAGS.includes(name))
       fail(`--${name} \u306F 1.4 \u3067\u7121\u304F\u306A\u308A\u307E\u3057\u305F(Raguel \u30B2\u30FC\u30C8\u306E\u5EC3\u6B62)`);
+    if (argv[i] === "--integration")
+      fail("--integration \u306F 1.4 \u3067 --ticket \u3068 --vcs \u306B\u5206\u304B\u308C\u307E\u3057\u305F");
     if (!argv[i].startsWith("--")) pos.push(argv[i]);
     else if (BOOL_FLAGS.includes(name)) bools.add(name);
     else {
@@ -794,8 +796,14 @@ function issueOf(flags, ticket) {
     return v;
   }
   if (!/^[1-9]\d*$/.test(v) || !Number.isSafeInteger(Number(v)))
-    fail(`\u4E0D\u6B63\u306A --issue: ${v}`);
+    fail(
+      `\u4E0D\u6B63\u306A --issue: ${v}\u3002ticket \u304C ${ticket} \u306E run \u3067\u306F\u756A\u53F7\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`
+    );
   return Number(v);
+}
+function issueFits(issue, from, to) {
+  if (issue === null || from === to || to === "none") return true;
+  return from === "none" && typeof issue === "string" === (to === "backlog");
 }
 function imageUpload(flags, services) {
   const v = oneOf(flags, "image-upload", [
@@ -2310,7 +2318,16 @@ function main(argv, root = process.cwd()) {
     const latest = load();
     if (TERMINAL.has(latest.state.status))
       fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
-    Object.assign(latest.state, services);
+    const st = latest.state;
+    const issues = [
+      st.issue,
+      ...(st.subs ?? []).filter((e) => !e.dropped).map((e) => e.issue)
+    ];
+    if (!issues.every((i) => issueFits(i, st.ticket, services.ticket)))
+      fail(
+        `ticket \u3092 ${st.ticket} \u304B\u3089 ${services.ticket} \u306B\u5909\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u8A18\u9332\u6E08\u307F\u306E\u8AB2\u984C\u304C\u3001\u5909\u3048\u305F\u5F8C\u306E\u30B5\u30FC\u30D3\u30B9\u306E\u8AB2\u984C\u3092\u6307\u3055\u306A\u3044\u305F\u3081\u3067\u3059\u3002ticket \u3092\u623B\u3057\u3066\u7D9A\u3051\u308B\u304B\u3001run \u3092\u6B62\u3081\u3066\u65B0\u3057\u3044 slug \u306E intent \u3067\u59CB\u3081\u3066\u304F\u3060\u3055\u3044`
+      );
+    Object.assign(st, services);
     latest.state.imageUpload = upload;
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });
