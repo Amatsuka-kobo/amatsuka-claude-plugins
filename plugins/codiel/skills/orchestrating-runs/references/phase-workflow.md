@@ -121,6 +121,7 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 | `failed` で、`stage` が `-before.json` の値より進んでいるか、サブの state に `awaiting_human` のフェーズがある | `--failures 0` |
 | `failed` で、上の行に当たらず、`failures` が 0 | `--failures 1`。次のサイクルで、止まったフェーズからやり直させる |
 | `failed` で、上の2行に当たらない | `--failures 2`、`--ask '<JSON>'` |
+| この表に無い値 | `--failures` は書かない。次のサイクルで、止まったフェーズからやり直させる |
 
 - `--ask` の JSON は `{ kind, question, materials, role }` である。`kind` は、`awaiting-human` では戻り値の `ask.kind` を、`undecided`・`declined`・`failed` では戻り値の `result` を入れる。`role` は戻り値の `role` である。
 - サブの Workflow が `role: review`・`phase: test-spec` か `phase: test-code` で返したとき(test-spec・test-code のレビュアーからの戻り)は、`role` が `sub` の行と同じに扱い、`--ruling ''` も書く。
@@ -138,11 +139,13 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 
 | 聞く理由 | 選択肢 | 続けるときに行うこと |
 | --- | --- | --- |
-| `screen-name` | 名前の候補と自由入力 | `resume --sub` を呼び、名前を `ruling` に書く |
-| `confirm` | 担当が返した問いの選択肢 | `resume --sub` を呼び、答えを `ruling` に書く |
+| `screen-name` | 名前の候補と自由入力、「中止」 | 名前が選ばれたら、`resume --sub` を呼び、名前を `ruling` に書く。「中止」は、`resume --sub` を呼ばず、「中止」へ進む |
+| `confirm` | 担当が返した問いの選択肢と「中止」 | 選択肢が選ばれたら、`resume --sub` を呼び、答えを `ruling` に書く。「中止」は、`resume --sub` を呼ばず、「中止」へ進む |
+| 表に無い `ask.kind`、`<報告>/ask-<フェーズ>.md` が無い `awaiting_human` のフェーズ | 「続ける」「サブを作り直す」「中止」 | 「続ける」は、`resume --sub` を呼ぶ。`ruling` は書かない。「サブを作り直す」は「ブランチの作り直し」へ、「中止」は「中止」へ進む |
 | `undecided`・`declined` | 「判断か対応を示して続ける」「委譲先を変えて続ける」「中止」。1つ目は、`role` が `review` でなく、問いが返ったときだけ出す | `resume --sub` を呼ばない。示された判断を `ruling` に書くか、その役割の `delegation` を置き換える |
 | `failed` | 「再試行」「委譲先を変えて続ける」「中止」 | `--failures 0` を書く。委譲先を変えるときは、その役割の `delegation` を置き換える |
 
+- 表の最後の行は、`confirm` として聞く。問いは、進みの表の `ask` の `question` と `materials` から組み立てる。`ask` も無いときは、質問文にサブの slug と止まったフェーズを示し、成果物を確かめて続けてよいかを聞く。
 - 「判断か対応を示して続ける」が選ばれたら、担当が返した問いと選択肢の材料で、2問目を聞く。
 - 「委譲先を変えて続ける」では、運用方針に従って、断ったか失敗した役割の指定だけを選び直す。人が指定を示したときは、それを使う。運用方針が指定を返さなければ、その役割の指定を外す。
 - 答えの処理の途中で止まった後に聞き直すときは、サブの state を先に読む。そのフェーズが `awaiting_human` でなければ、`resume --sub` は済んでいるので飛ばし、進みの表の書き換えだけを行う。

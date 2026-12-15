@@ -215,7 +215,10 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - `.codiel/runs/` 配下(`state.json`・`steps/`・`waits/`・`reports/`)と、`reports/` に Write で書く投稿本文(`pr-body.md`・`review-body-<m>.md` など)はコミットしない。報告ファイル(`report.md`・`test-run-<n>.md` など)は `references/delegation-env.md` の表の置き場にオーケストレーターが書く。
 - 確認義務: `pr` フェーズを始める前に `git status --short` を確認する。
   - run の成果物(作業者の変更、run 文書、intent、E2E レポートの `results.json` と md)が未コミットなら `pr` を開始せず、E2E レポートは自分でコミットし、他は委譲先の続きを起こしてコミットさせる(起こせないときと自分で作業した単位は自分でコミットする)。
-  - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、`start-phase pr` の後に `mark-ask pr --slug <slug>` で一覧を示し、AskUserQuestion で「残したまま pr を続ける(PR には入らない)」か「ユーザーが自分で扱ってから続ける」かを聞いてから `resume` する。
+  - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、`start-phase pr` の後に `mark-ask pr --slug <slug>` で一覧を示し、AskUserQuestion で「残したまま pr を続ける(PR には入らない)」「ユーザーが自分で扱ってから続ける」「中止」を聞く。
+    - 「残したまま pr を続ける」は、`resume` してから続ける。
+    - 「ユーザーが自分で扱ってから続ける」は、人が済んだと伝えるまで待つ。伝えられたら `git status --short` を取り直し、run の外のファイルが残っていれば同じ問いを聞き直し、無くなってから `resume` する。
+    - 「中止」は、`resume` を呼ばず、`references/stop-cleanup.md` を経て `stop --slug <slug> --reason ask-aborted` で止める。
 
 ### 2.4 共通
 
@@ -303,7 +306,7 @@ run がある間のバックグラウンド委譲は次の順で扱う(run が�
 - 並列の委譲は同じ応答でまとめて起動し、`wait-add` は1件ずつ直列に呼ぶ(state にロックが無いため `codiel-state` を並列の Bash で呼ばない)。
 - 待つ間に自分が書く文書や、`references/delegation-env.md` が許す自分のテスト実行があれば進め、無ければターンを終えて通知を待つ。並列グループは全件の待ちが消えてからマージ・一括実行・`pass-gate` へ進む(報告の書き写しなど要素単位の作業は個別に進めてよい)。
 - 完了通知を受けたら、次の操作より先に返答全文を要約せず `.codiel/runs/<slug>/waits/<id>.md` に書き、続けて `references/delegation-env.md` の報告の置き場に書いてから `codiel-state wait-done --slug <slug> --id <id>` を呼ぶ(`review-<m>.md` のように複数返答を統合する報告は、各返答の `waits/<id>.md` と `wait-done` を終えて全待ちが消えてから書く)。
-- 起動失敗・異常終了・空返答・成果物の不在や空のときは、新しい回の `id` で1回だけ出し直し、2回目も同じなら `mark-ask <phase> --slug <slug>` の後に人に確認する(既に登録した待ちで返答が無いものはその旨を `waits/<id>.md` に書いて `wait-done --id <id>` で消してから出し直す)。
+- 起動失敗・異常終了・空返答・成果物の不在や空のときは、新しい回の `id` で1回だけ出し直し、2回目も同じなら、同じフェーズの待ちがすべて消えてから(§2.4)、`mark-ask <phase> --slug <slug>` の後に人に確認する(既に登録した待ちで返答が無いものはその旨を `waits/<id>.md` に書いて `wait-done --id <id>` で消してから出し直す)。
 
 ## 4. ドメインに紐づく単位
 

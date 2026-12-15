@@ -24,7 +24,12 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    3. `cleared` に無くても、委譲していた要素(`implement.steps`・`testCode.units`・`testLoop.units`)が `running` で該当 `waits/*.md` が無いものは、新しい回の `id` で出し直す。`reviewing` の要素は出し直さず、`steps/<単位の名前>/report.md` を確かめてから、そのままマージへ進める。
    4. worktree の委譲を出し直すときは、残っている worktree とブランチを削除して新しい HEAD で作り直す。
    5. 委譲を出し直す判断はこの手順に一本化する。フェーズごとの再開の分岐(test-spec など)は、この手順の後に、受け取り済みの返答でレビューを経てゲートへ進むかだけを決める。
-7. `state.status` が `awaiting_human` で、`awaiting_human` のフェーズがあるときは、`resume --slug <slug>` で戻してから手順8の再開位置で続け、その位置以降の確認(`persistent-layer.md` の手順5など)をやり直す(前セッションの回答は使わない)。
+7. `state.status` が `awaiting_human` で、`awaiting_human` のフェーズがあるときは、次のとおり進める。前セッションの回答は使わない。
+   - 問いの材料(その待ちを作った手順が残す問い・ファイル)が残っているフェーズは、`resume --slug <slug>` で戻してから手順8の再開位置で続け、その位置以降の確認(`persistent-layer.md` の手順5など)をやり直す。
+   - 問いの材料が残っていないフェーズは、`resume` の前に AskUserQuestion で聞く。質問文に、フェーズの名前と `note`、成果物のパスを示す。選択肢は「成果物を確かめて続ける」「そのフェーズをやり直す」「中止」である。
+     - 「成果物を確かめて続ける」は、成果物が揃っているかを確かめてから、上の項目と同じに `resume` して続ける。
+     - 「そのフェーズをやり直す」は、`references/stop-cleanup.md` を経て `stop --slug <slug> --reason ask-redo` で止め、「止まった run の再開」の手順3以降で `reopen --to <フェーズ>` を呼んで続ける。
+     - 「中止」は、`resume` を呼ばず、`references/stop-cleanup.md` を経て `stop --slug <slug> --reason ask-aborted` で止める。
 8. どの `status` でも、`passed` のフェーズは飛ばし、`in_progress` のフェーズから再開する。
    - triage が `passed` で adjust が `pending` なら、`adjust-start --slug <slug>` で adjust に入り、`references/adjust.md` に従う。
    - workflow: `phase-workflow.md` の「サイクル」の手順1から始める。

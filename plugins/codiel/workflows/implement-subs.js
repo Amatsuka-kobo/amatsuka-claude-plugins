@@ -102,7 +102,7 @@ function promptOf(sub, role, roleName, lines, withRuling) {
   return d.preamble ? `${d.preamble}\n\n${text}` : text
 }
 
-// 戻り値の1要素を、オーケストレーターが使える形にそろえる。問いの手がかりが欠けた結果は、
+// 戻り値の1要素を、オーケストレーターが使える形にそろえる。awaiting-human なのに問い(ask)が無い結果は、
 // 続けられないので failed にする。理由の要る結果には、必ず理由を入れる
 function settle(r) {
   if (r.result === "awaiting-human" && !r.ask)
