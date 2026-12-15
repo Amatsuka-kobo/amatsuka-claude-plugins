@@ -54,10 +54,12 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 2. 環境・設定(`config` の出力の `testsDir`・`runsDir`)・`.gitignore` の状態を取得する。
 
    ```
-   node <plugin-root>/scripts/check-intent-env.mjs
    node <plugin-root>/scripts/codiel-state.mjs config
+   node <plugin-root>/scripts/check-intent-env.mjs [--gitlab-host <URL>]
    node <plugin-root>/scripts/codiel-state.mjs gitignore
    ```
+
+   `config` の `ticket` か `vcs` が `gitlab` のときは、`--gitlab-host` に `hosts.gitlab`(無ければ `https://gitlab.com`)を渡す。
 
    手順1・2のコマンドのどれかが非ゼロで終わったとき、または出力が JSON として解析できないときは、標準エラー出力を示してプラグインの再インストールか再ビルドを案内し、run を作らず止める。ただし、`config` と `gitignore` が `.codiel/config.json` の不正で終了コード1になったときは、標準エラー出力の理由を控えて C・D の欠落として扱い、手順6の行1で `.codiel/config.json` の修正か `/codiel:init` の再実行を案内して止める。
 
@@ -75,8 +77,9 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
    | 書かれた値 | 使える条件 |
    | --- | --- |
-   | `github` | `repoSlug` が非 null かつ `ghAuthenticated` が `true` で、`ticketProject` が null |
-   | `gitlab`・`backlog`・`artifacts` | 使う手順がまだ無いので、使えない |
+   | `github` | `repoSlug` が非 null かつ `ghAuthenticated` が `true` である。`ticket` が `github` のときは、`ticketProject` が null でもある |
+   | `gitlab` | `glab.authenticated` が `true` である。`vcs` が `gitlab` のときは、`remoteService` も `gitlab` である。`ticket` が `gitlab` のときは、`remoteService` が `gitlab` か、`ticketProject` が非 null でもある |
+   | `backlog`・`artifacts` | 使う手順がまだ無いので、使えない |
 
    サービスの操作は、`<plugin-root>/references/services/ticket-<ticket>.md` と `vcs-<vcs>.md` の見出しの名前で呼ぶ。課題(Issue)と、課題の `codiel`・`story`・`subtask` ラベルの操作は `ticket` のファイル、push・PR・レビューの投稿・結末の同期と、PR の `codiel` ラベルの操作は `vcs` のファイルである。2つの値は違うことがある。見出しの下が「行わない」の操作は行わず、その結果を前提にする手順(人への質問・記録)も行わない。読む時点は、§2「手順ファイルと読む時点」に従う。
 
