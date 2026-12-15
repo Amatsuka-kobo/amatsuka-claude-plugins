@@ -23,6 +23,9 @@ export function realFileInside(file, root) {
   fs.symlinkSync(process.env.SWAP_TARGET, process.env.SWAP_LINK)
   return result
 }
+export function realDirInside() {
+  return true
+}
 export function outsideRootWarning(relative) {
   return relative
 }

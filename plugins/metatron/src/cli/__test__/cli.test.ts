@@ -1412,3 +1412,64 @@ test("OR5: 確かめた後にリンクを外へ差し替えられても、外の
   expect(stdout).not.toContain("SECRET-290")
   expect(JSON.parse(stdout)).toMatchObject({ ok: true, text: ARCHITECTURE })
 })
+
+test("OR6: get config は外を指す文書に outside: true と警告を返す", () => {
+  const { root } = outsideLinkRoot()
+  const run = runCli(["get", "config"], root)
+  expect(run.json).toMatchObject({
+    ok: true,
+    architecture: { exists: false, outside: true }
+  })
+  expect(JSON.stringify(run.json?.warnings)).toContain("ARCHITECTURE.md")
+})
+
+test("OR7: フォルダ自体が外を指すリンクなら、scan と diff-architecture は外を走査しない", () => {
+  const outside = mkTmp()
+  writeFile(
+    outside,
+    "package.json",
+    JSON.stringify({ scripts: { "secret-290": "x" } })
+  )
+  writeFile(outside, "README.md", "# SECRET-HEADING-290\n")
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"paths":{"architecture":["pkg/ARCHITECTURE.md"]}}'
+  )
+  fs.symlinkSync(outside, path.join(root, "pkg"))
+  for (const command of ["scan", "diff-architecture"]) {
+    const run = runCli([command, "--architecture", "pkg/ARCHITECTURE.md"], root)
+    expect(run.json).toMatchObject({ ok: false, error: "outside_root" })
+    expect(run.stdout).not.toContain("secret-290")
+    expect(run.stdout).not.toContain("SECRET-HEADING-290")
+  }
+})
+
+test("OR8: フォルダの走査でも、リポジトリの中を指すリンクは読む", () => {
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"paths":{"architecture":["pkg/ARCHITECTURE.md"]}}'
+  )
+  writeFile(
+    root,
+    "shared/package.json",
+    JSON.stringify({ scripts: { "inrepo-290": "x" } })
+  )
+  fs.mkdirSync(path.join(root, "pkg"))
+  fs.symlinkSync("../shared/package.json", path.join(root, "pkg/package.json"))
+  const run = runCli(["scan", "--architecture", "pkg/ARCHITECTURE.md"], root)
+  expect(run.json).toMatchObject({ ok: true })
+  expect(run.stdout).toContain("inrepo-290")
+})
+
+test("OR9: ARCHITECTURE.md がフォルダでも、本文を読まずに outside_root を返す", () => {
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  fs.mkdirSync(path.join(root, "ARCHITECTURE.md"))
+  const run = runCli(["get", "architecture"], root)
+  expect(run.json).toMatchObject({ ok: false, error: "outside_root" })
+  expect(String(run.json?.message)).toContain("フォルダ")
+})

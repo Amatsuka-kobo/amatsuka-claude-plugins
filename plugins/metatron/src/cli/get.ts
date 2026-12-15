@@ -56,7 +56,13 @@ export function runGetConfig(ctx: GetContext): void {
   const command = "get config"
   const config = configOf(ctx.cwd)
   const architecture = readDocument(config.architecturePath, config.docRoot)
-  const warnings = [...config.warnings, ...architecture.warnings]
+  const warnings = [
+    ...config.warnings,
+    ...architecture.warnings,
+    ...(architecture.outside
+      ? [outsideDocumentMessage(config.architecturePath)]
+      : [])
+  ]
   noteWarnings(warnings)
   emitResult(command, {
     ok: true,
@@ -66,7 +72,8 @@ export function runGetConfig(ctx: GetContext): void {
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
-      exists: architecture.exists
+      exists: architecture.exists,
+      outside: architecture.outside
     },
     // 移動を促す警告の候補。move-architecture --from に渡す。
     migrationCandidates: config.migrationCandidates,

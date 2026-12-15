@@ -22,6 +22,30 @@ export function realFileInside(file: string, root: string): string | null {
   }
 }
 
+/**
+ * dir の実体が root の実体と同じか、その中にあるか。dir が無いときは true(読むものが無い)。
+ * フォルダ自体が外を指すリンクだと、その下を読む境界ごと外へ移るので、先に確かめる。
+ */
+export function realDirInside(dir: string, root: string): boolean {
+  let real: string
+  try {
+    real = fs.realpathSync(dir)
+  } catch {
+    return true
+  }
+  try {
+    const relative = path.relative(fs.realpathSync(root), real)
+    return (
+      relative === "" ||
+      (relative !== ".." &&
+        !relative.startsWith(`..${path.sep}`) &&
+        !path.isAbsolute(relative))
+    )
+  } catch {
+    return false
+  }
+}
+
 /** realFileInside で外れた文書の警告。 */
 export function outsideRootWarning(relative: string): string {
   return `${relative} の実体が、metatron.config.json のあるフォルダの中の通常のファイルではないため、注入しません。そのフォルダの外を指すシンボリックリンクになっていないか確かめてください。`

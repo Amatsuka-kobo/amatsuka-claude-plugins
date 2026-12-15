@@ -90,7 +90,7 @@ export interface DocumentRead {
 
 /** readDocument が outside を返した文書の説明。 */
 export function outsideDocumentMessage(filePath: string): string {
-  return `${filePath} の実体が、metatron.config.json のあるフォルダの中の通常のファイルではないため、読みません。そのフォルダの外を指すシンボリックリンクになっていないか確かめてください。`
+  return `${filePath} の実体が、metatron.config.json のあるフォルダの中の通常のファイルではないため、読みません。そのフォルダの外を指すシンボリックリンクや、フォルダになっていないか確かめてください。`
 }
 
 /**
@@ -104,17 +104,18 @@ export function readDocument(filePath: string, root: string): DocumentRead {
   try {
     // docRoot の外を指す symlink の先は読まない。本文が会話へ出る。
     // 読むのは確かめた実体パスにする。確かめた後にリンクを差し替えられても、外を読まない。
-    const real = fs.existsSync(filePath)
-      ? realFileInside(filePath, root)
-      : filePath
+    const real = realFileInside(filePath, root)
     if (real === null) {
+      // 無い(切れたリンクを含む)なら未作成。あるのに外れたなら outside。
+      // 呼び出し元が outside を理由にして返すので、警告には入れない。
+      fs.statSync(filePath)
       return {
         path: filePath,
         exists: false,
         text: "",
         hash: null,
         outside: true,
-        warnings: [outsideDocumentMessage(filePath)]
+        warnings: []
       }
     }
     const buf = fs.readFileSync(real)

@@ -207,6 +207,8 @@ export const DEFAULT_SCAN_LIMITS: ScanLimits = {
 export interface ScanOptions {
   /** 走査の基準ディレクトリ。省略時は `findDocRoot(startDir)` の結果。 */
   root?: string
+  /** 読んでよい範囲。実体がこの中の通常のファイルだけを読む。省略時は root。 */
+  boundary?: string
   /** 打ち切り上限の上書き。指定した項目だけ差し替わる。 */
   limits?: Partial<ScanLimits>
 }
@@ -436,12 +438,9 @@ function compareStrings(a: string, b: string): number {
   return 0
 }
 
-/**
- * root の中の通常のファイルなら、その実体を読む。root の外を指す symlink の先は読まない。
- * ponytail: 境界は走査の root。フォルダの文書の走査では、リポジトリの中でもフォルダの外を指すリンクは読まない。
- */
-function readTextFile(file: string, root: string): string | null {
-  const real = realFileInside(file, root)
+/** 実体が boundary の中の通常のファイルなら、その実体を読む。外を指す symlink の先は読まない。 */
+function readTextFile(file: string, boundary: string): string | null {
+  const real = realFileInside(file, boundary)
   if (real === null) return null
   try {
     return fs.readFileSync(real, "utf8")
@@ -742,10 +741,11 @@ function rootFile(
 function readRootText(
   root: string,
   ignored: ReadonlySet<string>,
-  rel: string
+  rel: string,
+  boundary: string
 ): string | null {
   const file = rootFile(root, ignored, rel)
-  return file === null ? null : readTextFile(file, root)
+  return file === null ? null : readTextFile(file, boundary)
 }
 
 function recordFile(state: WalkState, rel: string): void {
@@ -904,7 +904,8 @@ function tomlValue(text: string, key: string): string | undefined {
 function scanLanguages(
   root: string,
   ignored: ReadonlySet<string>,
-  packageJson: Record<string, unknown> | null
+  packageJson: Record<string, unknown> | null,
+  boundary: string
 ): LanguageFact[] {
   const out: LanguageFact[] = []
 
@@ -923,7 +924,7 @@ function scanLanguages(
   const tsconfigPath = rootFile(root, ignored, "tsconfig.json")
   if (tsconfigPath !== null && fileExists(tsconfigPath)) {
     const details: Record<string, string> = {}
-    const parsed = readJsoncFile(tsconfigPath, root)
+    const parsed = readJsoncFile(tsconfigPath, boundary)
     if (isPlainObject(parsed)) {
       const options = parsed.compilerOptions
       if (isPlainObject(options)) {
@@ -938,7 +939,7 @@ function scanLanguages(
     out.push({ name: "TypeScript", source: "tsconfig.json", details })
   }
 
-  const pyproject = readRootText(root, ignored, "pyproject.toml")
+  const pyproject = readRootText(root, ignored, "pyproject.toml", boundary)
   if (pyproject !== null) {
     const details: Record<string, string> = {}
     const requires = tomlValue(pyproject, "requires-python")
@@ -948,7 +949,7 @@ function scanLanguages(
     out.push({ name: "Python", source: "pyproject.toml", details })
   }
 
-  const goMod = readRootText(root, ignored, "go.mod")
+  const goMod = readRootText(root, ignored, "go.mod", boundary)
   if (goMod !== null) {
     const details: Record<string, string> = {}
     const moduleName = /^module\s+(\S+)\s*$/m.exec(goMod)?.[1]
@@ -958,7 +959,7 @@ function scanLanguages(
     out.push({ name: "Go", source: "go.mod", details })
   }
 
-  const cargo = readRootText(root, ignored, "Cargo.toml")
+  const cargo = readRootText(root, ignored, "Cargo.toml", boundary)
   if (cargo !== null) {
     const details: Record<string, string> = {}
     const edition = tomlValue(cargo, "edition")
@@ -1055,7 +1056,8 @@ function scanScripts(
 function scanTestFrameworks(
   root: string,
   state: WalkState,
-  dependencies: DependencyFacts
+  dependencies: DependencyFacts,
+  boundary: string
 ): TestFrameworkFacts {
   const configs: TestConfigFact[] = []
   const seenConfigs = new Set<string>()
@@ -1081,7 +1083,12 @@ function scanTestFrameworks(
   }
 
   // pyproject.toml の [tool.pytest] は設定ファイルと同じ強さの決定的な signal。
-  const pyproject = readRootText(root, state.ignored, "pyproject.toml")
+  const pyproject = readRootText(
+    root,
+    state.ignored,
+    "pyproject.toml",
+    boundary
+  )
   if (pyproject !== null && /^\s*\[tool\.pytest/m.test(pyproject)) {
     configs.push({ framework: "pytest", path: "pyproject.toml" })
   }
@@ -1187,6 +1194,7 @@ function collectMarkdownFiles(
 
 function scanDocuments(
   root: string,
+  boundary: string,
   limits: ScanLimits,
   truncation: ScanTruncation,
   ignored: ReadonlySet<string>
@@ -1230,7 +1238,7 @@ function scanDocuments(
       truncation.documents = true
       break
     }
-    const text = readTextFile(path.join(root, rel), root)
+    const text = readTextFile(path.join(root, rel), boundary)
     if (text === null) continue
     const { headings, truncated } = extractHeadings(
       text,
@@ -1254,6 +1262,8 @@ function scanInner(
     options.root !== undefined
       ? path.resolve(options.root)
       : findDocRoot(startDir)
+  const boundary =
+    options.boundary !== undefined ? path.resolve(options.boundary) : root
 
   const warnings: string[] = []
   const truncation: ScanTruncation = {
@@ -1292,13 +1302,15 @@ function scanInner(
 
   const packageJsonPath = rootFile(root, state.ignored, "package.json")
   const packageJsonRaw =
-    packageJsonPath === null ? null : readJsonFile(packageJsonPath, root)
+    packageJsonPath === null ? null : readJsonFile(packageJsonPath, boundary)
   const packageJsonExists =
     packageJsonPath !== null && fileExists(packageJsonPath)
   const packageJson = isPlainObject(packageJsonRaw) ? packageJsonRaw : null
   if (packageJsonExists && packageJson === null) {
     warnings.push(
-      "package.json を JSON として読めなかったため、依存とコマンドを収集できませんでした。"
+      realFileInside(packageJsonPath, boundary) === null
+        ? "package.json の実体が metatron.config.json のあるフォルダの外にあるため、依存とコマンドを収集しませんでした。"
+        : "package.json を JSON として読めなかったため、依存とコマンドを収集できませんでした。"
     )
   }
 
@@ -1308,16 +1320,22 @@ function scanInner(
     packageJson,
     warnings
   )
-  const languages = scanLanguages(root, state.ignored, packageJson)
+  const languages = scanLanguages(root, state.ignored, packageJson, boundary)
   const dependencies: DependencyFacts = {
     source: packageJson === null ? null : "package.json",
     dependencies: toDependencyEntries(packageJson?.dependencies),
     devDependencies: toDependencyEntries(packageJson?.devDependencies)
   }
   const { scripts, commands } = scanScripts(packageJson, packageManager.name)
-  const testFrameworks = scanTestFrameworks(root, state, dependencies)
+  const testFrameworks = scanTestFrameworks(root, state, dependencies, boundary)
   const domainCandidates = scanDomainCandidates(state)
-  const documents = scanDocuments(root, limits, truncation, state.ignored)
+  const documents = scanDocuments(
+    root,
+    boundary,
+    limits,
+    truncation,
+    state.ignored
+  )
 
   if (truncation.walk) {
     truncation.notes.push(

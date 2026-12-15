@@ -1051,3 +1051,19 @@ test("#290: root の外を指す設定ファイルの symlink は読まず、中
   expect(JSON.stringify(result)).not.toContain("secret-290")
   expect(JSON.stringify(result.languages)).toContain("es2099")
 })
+
+test("#290: 外のディレクトリを指す docs の文書と package.json は読まず、外にあると警告する", () => {
+  const outside = mkTmp()
+  write(outside, "docs/x.md", "# SECRET-DOCS-290\n")
+  writeJson(outside, "package.json", { scripts: { s: "x" } })
+  const dir = mkTmp()
+  fs.symlinkSync(path.join(outside, "docs"), path.join(dir, "docs"))
+  fs.symlinkSync(
+    path.join(outside, "package.json"),
+    path.join(dir, "package.json")
+  )
+
+  const result = scan(dir, { root: dir })
+  expect(JSON.stringify(result.documents)).not.toContain("SECRET-DOCS-290")
+  expect(result.warnings.join("\n")).toContain("外にあるため")
+})

@@ -17,6 +17,20 @@ function realFileInside(file, root) {
     return null;
   }
 }
+function realDirInside(dir, root) {
+  let real;
+  try {
+    real = fs.realpathSync(dir);
+  } catch {
+    return true;
+  }
+  try {
+    const relative = path.relative(fs.realpathSync(root), real);
+    return relative === "" || relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
 
 // src/lib/checks.ts
 var CHECKS_MARKER = "metatron:checks";
@@ -1539,8 +1553,8 @@ function compareStrings(a, b) {
   if (a > b) return 1;
   return 0;
 }
-function readTextFile(file, root) {
-  const real = realFileInside(file, root);
+function readTextFile(file, boundary) {
+  const real = realFileInside(file, boundary);
   if (real === null) return null;
   try {
     return fs4.readFileSync(real, "utf8");
@@ -1752,9 +1766,9 @@ function isIgnored(ignored, rel, isDirectory) {
 function rootFile(root, ignored, rel) {
   return ignored.has(rel) ? null : path4.join(root, rel);
 }
-function readRootText(root, ignored, rel) {
+function readRootText(root, ignored, rel, boundary) {
   const file = rootFile(root, ignored, rel);
-  return file === null ? null : readTextFile(file, root);
+  return file === null ? null : readTextFile(file, boundary);
 }
 function recordFile(state, rel) {
   state.fileCount += 1;
@@ -1863,7 +1877,7 @@ function tomlValue(text, key) {
   const re = new RegExp(`^\\s*${key}\\s*=\\s*["']([^"']*)["']\\s*$`, "m");
   return re.exec(text)?.[1];
 }
-function scanLanguages(root, ignored, packageJson) {
+function scanLanguages(root, ignored, packageJson, boundary) {
   const out = [];
   if (packageJson !== null) {
     const details = {};
@@ -1879,7 +1893,7 @@ function scanLanguages(root, ignored, packageJson) {
   const tsconfigPath = rootFile(root, ignored, "tsconfig.json");
   if (tsconfigPath !== null && fileExists(tsconfigPath)) {
     const details = {};
-    const parsed = readJsoncFile(tsconfigPath, root);
+    const parsed = readJsoncFile(tsconfigPath, boundary);
     if (isPlainObject2(parsed)) {
       const options = parsed.compilerOptions;
       if (isPlainObject2(options)) {
@@ -1893,7 +1907,7 @@ function scanLanguages(root, ignored, packageJson) {
     }
     out.push({ name: "TypeScript", source: "tsconfig.json", details });
   }
-  const pyproject = readRootText(root, ignored, "pyproject.toml");
+  const pyproject = readRootText(root, ignored, "pyproject.toml", boundary);
   if (pyproject !== null) {
     const details = {};
     const requires = tomlValue(pyproject, "requires-python");
@@ -1902,7 +1916,7 @@ function scanLanguages(root, ignored, packageJson) {
     if (name !== void 0) details.name = name;
     out.push({ name: "Python", source: "pyproject.toml", details });
   }
-  const goMod = readRootText(root, ignored, "go.mod");
+  const goMod = readRootText(root, ignored, "go.mod", boundary);
   if (goMod !== null) {
     const details = {};
     const moduleName = /^module\s+(\S+)\s*$/m.exec(goMod)?.[1];
@@ -1911,7 +1925,7 @@ function scanLanguages(root, ignored, packageJson) {
     if (goVersion !== void 0) details.go = goVersion;
     out.push({ name: "Go", source: "go.mod", details });
   }
-  const cargo = readRootText(root, ignored, "Cargo.toml");
+  const cargo = readRootText(root, ignored, "Cargo.toml", boundary);
   if (cargo !== null) {
     const details = {};
     const edition = tomlValue(cargo, "edition");
@@ -1973,7 +1987,7 @@ function scanScripts(packageJson, packageManager) {
   }
   return { scripts, commands };
 }
-function scanTestFrameworks(root, state, dependencies) {
+function scanTestFrameworks(root, state, dependencies, boundary) {
   const configs = [];
   const seenConfigs = /* @__PURE__ */ new Set();
   for (const entry of state.tree) {
@@ -1995,7 +2009,12 @@ function scanTestFrameworks(root, state, dependencies) {
     seenConfigs.add(key);
     configs.push({ framework, path: entry.path });
   }
-  const pyproject = readRootText(root, state.ignored, "pyproject.toml");
+  const pyproject = readRootText(
+    root,
+    state.ignored,
+    "pyproject.toml",
+    boundary
+  );
   if (pyproject !== null && /^\s*\[tool\.pytest/m.test(pyproject)) {
     configs.push({ framework: "pytest", path: "pyproject.toml" });
   }
@@ -2081,7 +2100,7 @@ function collectMarkdownFiles(dir, rel, depth, maxDepth, out, limit, ignored) {
     }
   }
 }
-function scanDocuments(root, limits, truncation, ignored) {
+function scanDocuments(root, boundary, limits, truncation, ignored) {
   const targets = [];
   let rootEntries = [];
   try {
@@ -2116,7 +2135,7 @@ function scanDocuments(root, limits, truncation, ignored) {
       truncation.documents = true;
       break;
     }
-    const text = readTextFile(path4.join(root, rel), root);
+    const text = readTextFile(path4.join(root, rel), boundary);
     if (text === null) continue;
     const { headings, truncated } = extractHeadings(
       text,
@@ -2129,6 +2148,7 @@ function scanDocuments(root, limits, truncation, ignored) {
 function scanInner(startDir, options) {
   const limits = { ...DEFAULT_SCAN_LIMITS, ...options.limits };
   const root = options.root !== void 0 ? path4.resolve(options.root) : findDocRoot(startDir);
+  const boundary = options.boundary !== void 0 ? path4.resolve(options.boundary) : root;
   const warnings = [];
   const truncation = {
     walk: false,
@@ -2162,12 +2182,12 @@ function scanInner(startDir, options) {
     );
   }
   const packageJsonPath = rootFile(root, state.ignored, "package.json");
-  const packageJsonRaw = packageJsonPath === null ? null : readJsonFile(packageJsonPath, root);
+  const packageJsonRaw = packageJsonPath === null ? null : readJsonFile(packageJsonPath, boundary);
   const packageJsonExists = packageJsonPath !== null && fileExists(packageJsonPath);
   const packageJson = isPlainObject2(packageJsonRaw) ? packageJsonRaw : null;
   if (packageJsonExists && packageJson === null) {
     warnings.push(
-      "package.json \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u3001\u4F9D\u5B58\u3068\u30B3\u30DE\u30F3\u30C9\u3092\u53CE\u96C6\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002"
+      realFileInside(packageJsonPath, boundary) === null ? "package.json \u306E\u5B9F\u4F53\u304C metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u305F\u3081\u3001\u4F9D\u5B58\u3068\u30B3\u30DE\u30F3\u30C9\u3092\u53CE\u96C6\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002" : "package.json \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u3001\u4F9D\u5B58\u3068\u30B3\u30DE\u30F3\u30C9\u3092\u53CE\u96C6\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002"
     );
   }
   const packageManager = scanPackageManager(
@@ -2176,16 +2196,22 @@ function scanInner(startDir, options) {
     packageJson,
     warnings
   );
-  const languages = scanLanguages(root, state.ignored, packageJson);
+  const languages = scanLanguages(root, state.ignored, packageJson, boundary);
   const dependencies = {
     source: packageJson === null ? null : "package.json",
     dependencies: toDependencyEntries(packageJson?.dependencies),
     devDependencies: toDependencyEntries(packageJson?.devDependencies)
   };
   const { scripts, commands } = scanScripts(packageJson, packageManager.name);
-  const testFrameworks = scanTestFrameworks(root, state, dependencies);
+  const testFrameworks = scanTestFrameworks(root, state, dependencies, boundary);
   const domainCandidates = scanDomainCandidates(state);
-  const documents = scanDocuments(root, limits, truncation, state.ignored);
+  const documents = scanDocuments(
+    root,
+    boundary,
+    limits,
+    truncation,
+    state.ignored
+  );
   if (truncation.walk) {
     truncation.notes.push(
       `\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u8D70\u67FB\u3092 ${String(limits.maxEntries)} \u30A8\u30F3\u30C8\u30EA\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F\u3002`
@@ -3025,19 +3051,20 @@ function isPlainObject4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function outsideDocumentMessage(filePath) {
-  return `${filePath} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u8AAD\u307F\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+  return `${filePath} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u8AAD\u307F\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u3084\u3001\u30D5\u30A9\u30EB\u30C0\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
 }
 function readDocument(filePath, root) {
   try {
-    const real = fs7.existsSync(filePath) ? realFileInside(filePath, root) : filePath;
+    const real = realFileInside(filePath, root);
     if (real === null) {
+      fs7.statSync(filePath);
       return {
         path: filePath,
         exists: false,
         text: "",
         hash: null,
         outside: true,
-        warnings: [outsideDocumentMessage(filePath)]
+        warnings: []
       };
     }
     const buf = fs7.readFileSync(real);
@@ -3110,10 +3137,13 @@ function resolveTarget(config, flags) {
 }
 
 // src/cli/analysis.ts
+function outsideFolderMessage(dir) {
+  return `${dir} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u305F\u3081\u3001\u8D70\u67FB\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+}
 function runScan(ctx) {
   const command = "scan";
   try {
-    let root;
+    let options;
     if (ctx.flags.architecture !== void 0) {
       const config = loadConfig(ctx.cwd);
       const resolved = resolveTarget(config, ctx.flags);
@@ -3123,9 +3153,16 @@ function runScan(ctx) {
         });
         return;
       }
-      root = resolved.target.baseDir;
+      const root = resolved.target.baseDir;
+      if (!realDirInside(root, config.docRoot)) {
+        emitReadFailure(command, "outside_root", outsideFolderMessage(root), {
+          warnings: config.warnings
+        });
+        return;
+      }
+      options = { root, boundary: config.docRoot };
     }
-    const result = scan(ctx.cwd, root === void 0 ? {} : { root });
+    const result = scan(ctx.cwd, options ?? {});
     noteWarnings(result.warnings);
     emitResult(command, { ok: true, ...result });
   } catch (error) {
@@ -3144,6 +3181,15 @@ function runDiffArchitecture(ctx) {
       return;
     }
     const { target } = resolved;
+    if (!realDirInside(target.baseDir, config.docRoot)) {
+      emitReadFailure(
+        command,
+        "outside_root",
+        outsideFolderMessage(target.baseDir),
+        { path: target.path, warnings: config.warnings }
+      );
+      return;
+    }
     const file = readDocument(target.path, config.docRoot);
     if (file.outside) {
       emitReadFailure(
@@ -3160,7 +3206,10 @@ function runDiffArchitecture(ctx) {
       heading: section.heading,
       body: section.body
     }));
-    const scanned = scan(ctx.cwd, { root: target.baseDir });
+    const scanned = scan(ctx.cwd, {
+      root: target.baseDir,
+      boundary: config.docRoot
+    });
     const result = diffArchitecture({
       scan: scanned,
       sections,
@@ -3695,7 +3744,11 @@ function runGetConfig(ctx) {
   const command = "get config";
   const config = configOf(ctx.cwd);
   const architecture = readDocument(config.architecturePath, config.docRoot);
-  const warnings = [...config.warnings, ...architecture.warnings];
+  const warnings = [
+    ...config.warnings,
+    ...architecture.warnings,
+    ...architecture.outside ? [outsideDocumentMessage(config.architecturePath)] : []
+  ];
   noteWarnings(warnings);
   emitResult(command, {
     ok: true,
@@ -3705,7 +3758,8 @@ function runGetConfig(ctx) {
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
-      exists: architecture.exists
+      exists: architecture.exists,
+      outside: architecture.outside
     },
     // 移動を促す警告の候補。move-architecture --from に渡す。
     migrationCandidates: config.migrationCandidates,
