@@ -1344,10 +1344,10 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 
 1.3.2 は、codiel が GitHub に接続する経路を gh CLI だけにした(#447)。
 
-- 指示書から、gh が無い・未認証のときと `gh issue view` が読めないときに GitHub MCP を使う経路を削った。gh が使えないときは、`references/intent-common.md` の「畳む経路の対応表」に従って Issue 経路を畳む(#457)。
+- 指示書から、gh が無い・未認証のときと `gh issue view` が読めないときに GitHub MCP を使う経路を削った。gh が無い・未認証のときは、`references/intent-common.md` の「畳む経路の対応表」に従って Issue 経路を畳む。gh があっても `gh issue view` が失敗したときは、同じファイルの「失敗時」に従い、エラーを報告して指示を待つ(#457)。
 - hook の guard-github-mcp を削除した(#458)。GitHub MCP は codiel が使わない MCP になったので、ほかの書き込みのできる MCP と同じく hook では止めない。§8 の hook の表から、GitHub MCP の行を外した。
-- 採らなかった案: run がある間は GitHub MCP の書き込みツールをすべて拒む形に縮める案。GitHub MCP だけを止めるなら、ほかの書き込みのできる MCP も止めなければ筋が通らないので採らない。
+- run がある間は GitHub MCP の書き込みツールをすべて拒む形に縮める案は採らなかった。GitHub MCP だけを止めるなら、ほかの書き込みのできる MCP も止めなければ筋が通らない。
 
 ### 既知の限界
 
-- run の間に MCP サーバーのツールで GitHub へ書き込むと、マーカー・フェーズ・ラベルの検査と、adjust の途中で止めた run の検査が掛からない。hook が見るのは Bash・Edit・Write だけである。
+- run の間に MCP サーバーのツールで GitHub へ書き込むと、マーカー・フェーズ・ラベルの検査と、adjust の途中で止めた run の検査が掛からない。ツールの呼び出しを見る hook(PreToolUse)の対象は、Bash・Edit・Write だけである。
