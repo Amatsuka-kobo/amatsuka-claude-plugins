@@ -1,6 +1,7 @@
 // テスト用の故障注入。`lib/inside-root.ts` の `realFileInside` を、確かめた直後に
 // SWAP_LINK をリンクに作り直し、SWAP_TARGET へ向ける実装へ差し替える。
-// SWAP_LINK には、文書のリンクか、確かめた実体パスを渡す。ほかの関数は元の実装を使う。
+// SWAP_LINK には、文書のリンク・確かめた実体パス・その親のディレクトリのどれかを渡す。
+// ほかの関数は元の実装を使う。
 //
 // 確かめてから読むまでの間にリンクを差し替えられる競合は、通常の入力では決まって再現できない。
 // 確かめた実体パスをリンクをたどらずに開くなら、どちらを差し替えられても外の本文は入らない。
@@ -23,8 +24,14 @@ export function realFileInside(file, root) {
   const result = original(file, root)
   // 設定ファイルなど、SWAP_LINK にかかわらない確認では差し替えない。
   const swap = path.resolve(process.env.SWAP_LINK)
-  if (path.resolve(file) === swap || result === swap) {
-    fs.rmSync(swap)
+  const hit =
+    path.resolve(file) === swap ||
+    result === swap ||
+    (result?.startsWith(swap + path.sep) ?? false)
+  if (hit) {
+    // 親のディレクトリは名前を変えて残し、同じ名前のリンクを作る。
+    if (fs.lstatSync(swap).isDirectory()) fs.renameSync(swap, swap + ".bak")
+    else fs.rmSync(swap)
     fs.symlinkSync(process.env.SWAP_TARGET, swap)
   }
   return result

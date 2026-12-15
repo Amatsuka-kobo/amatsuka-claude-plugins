@@ -494,14 +494,20 @@ test("I28: 正本がリポジトリの外を指すシンボリックリンクな
 })
 
 test.each([
-  ["外のファイル", "secret"],
-  ["/dev/zero", "/dev/zero"]
-])("I29: 確かめた後に実体パスが%sへのリンクに差し替わっても、外を読まずに止まらない", (_, kind) => {
+  ["実体パスが外のファイル", "shared/arch.md", "file"],
+  ["実体パスが/dev/zero", "shared/arch.md", "/dev/zero"],
+  ["親のディレクトリが外のディレクトリ", "shared", "dir"]
+])("I29: 確かめた後に%sへのリンクに差し替わっても、外を読まずに止まらない", (_, swapped, kind) => {
+  const outside = mkTmp()
+  fs.writeFileSync(path.join(outside, "arch.md"), "SECRET-BODY", "utf8")
   const secret =
-    kind === "secret" ? path.join(mkTmp(), "id_rsa") : (kind as string)
-  if (kind === "secret") fs.writeFileSync(secret, "SECRET-BODY", "utf8")
+    kind === "file"
+      ? path.join(outside, "arch.md")
+      : kind === "dir"
+        ? outside
+        : kind
   const root = project({ "shared/arch.md": ARCH })
-  const real = path.join(root, "shared/arch.md")
+  const real = path.join(root, swapped)
   fs.symlinkSync("shared/arch.md", path.join(root, "ARCHITECTURE.md"))
   const env = { ...process.env }
   delete env.CLAUDE_PLUGIN_ROOT
