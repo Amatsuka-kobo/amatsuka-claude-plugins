@@ -389,6 +389,17 @@ const SPEC_ID_RE = /^(units\/.+|e2e\/backend\/.+|e2e\/(frontend|cli)\/[^/]+)$/
 const DEFAULT_TESTS_DIR = "docs/codiel/tests"
 const DEFAULT_RUNS_DIR = "docs/codiel/runs"
 const DEFAULT_BASIC_DESIGN_DIR = "docs/design"
+// .codiel/config.json の ticket(チケット管理)と vcs(バージョン管理)に書けるサービス
+const TICKET_SERVICES = ["github", "gitlab", "backlog", "none"] as const
+const VCS_SERVICES = [
+  "github",
+  "gitlab",
+  "backlog",
+  "artifacts",
+  "none"
+] as const
+// hosts に URL を書けるサービス。GitHub と Cloudflare Artifacts のホストは remote から決まる
+const HOST_SERVICES = ["gitlab", "backlog"] as const
 
 const fail = (msg: string, code = 1): never => {
   process.stderr.write(`${msg}\n`)
@@ -569,36 +580,38 @@ function legacyMessage(slug: string, st: RunState): string {
   )
 }
 
-// .codiel を持つディレクトリの .codiel/config.json から testsDir と runsDir を読む(設計書 §6.13.4)。
-// ファイルかキーが無ければ既定の値を返す。JSON として読めない・オブジェクトでない・
-// testsDir か runsDir が文字列でない・空文字列・絶対パス・`..` のセグメントを含む、のいずれかは例外を投げる。
-// 値は `./` と末尾の `/` を落とした repoRoot 相対のパスにして返す。
-// 未知のキー(1.3 までが書いた raguel など)は無視する。
-export function readCodielConfig(codielRoot: string): {
+export interface CodielConfig {
   testsDir: string
   runsDir: string
-} {
-  const { testsDir, runsDir } = readConfigDirs(codielRoot, false)
-  return { testsDir, runsDir }
+  // null は設定が無いことを表し、連携先を今の自動判定で決める
+  ticket: (typeof TICKET_SERVICES)[number] | null
+  vcs: (typeof VCS_SERVICES)[number] | null
+  // サービスの URL(`https://gitlab.example.com` の形)。書かれたものだけを持つ
+  hosts: Partial<Record<(typeof HOST_SERVICES)[number], string>>
 }
 
-// readCodielConfig の本体。withBasic のときだけ、config.json の basicDesignDir(intent-sync が設計資料を書く置き場)も
-// testsDir・runsDir と同じ検査をして返す。config コマンドの出力と readCodielConfig の戻り値は変えない
-function readConfigDirs(
-  codielRoot: string,
-  withBasic: boolean
-): {
-  testsDir: string
-  runsDir: string
-  basicDesignDir: string
-} {
+// .codiel を持つディレクトリの .codiel/config.json を読む(設計書 §6.13.4)。
+// ファイルかキーが無ければ、testsDir と runsDir は既定の値、ticket と vcs は null、hosts は空を返す。
+// JSON として読めない・オブジェクトでない・testsDir か runsDir が文字列でない・空文字列・絶対パス・
+// `..` のセグメントを含む・ticket か vcs が一覧に無い・hosts が不正、のいずれかは例外を投げる。
+// パスは `./` と末尾の `/` を落とした repoRoot 相対の形、URL は末尾の `/` を落とした形にして返す。
+// 未知のキー(1.3 までが書いた raguel など)は無視する。
+export function readCodielConfig(codielRoot: string): CodielConfig {
+  const { testsDir, runsDir } = readConfigDirs(codielRoot, false)
+  const obj = readConfigObject(codielRoot)
+  return {
+    testsDir,
+    runsDir,
+    ticket: configService(obj, "ticket", TICKET_SERVICES),
+    vcs: configService(obj, "vcs", VCS_SERVICES),
+    hosts: configHosts(obj)
+  }
+}
+
+// config.json を JSON のオブジェクトとして読む。ファイルが無ければ空のオブジェクトを返す
+function readConfigObject(codielRoot: string): Record<string, unknown> {
   const file = path.join(codielRoot, ".codiel", "config.json")
-  if (!fs.existsSync(file))
-    return {
-      testsDir: DEFAULT_TESTS_DIR,
-      runsDir: DEFAULT_RUNS_DIR,
-      basicDesignDir: DEFAULT_BASIC_DESIGN_DIR
-    }
+  if (!fs.existsSync(file)) return {}
   let cfg: unknown
   try {
     cfg = JSON.parse(fs.readFileSync(file, "utf8"))
@@ -607,7 +620,67 @@ function readConfigDirs(
   }
   if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
     throw new Error(`${file} は JSON のオブジェクトにしてください`)
-  const obj = cfg as Record<string, unknown>
+  return cfg as Record<string, unknown>
+}
+
+// config.json の ticket・vcs を、書けるサービスの一覧と照らして返す
+function configService<T extends string>(
+  cfg: Record<string, unknown>,
+  key: string,
+  allowed: readonly T[]
+): T | null {
+  if (!(key in cfg)) return null
+  const hit = allowed.find((s) => s === cfg[key])
+  if (hit === undefined)
+    throw new Error(
+      `${key} には ${allowed.join("・")} のどれかを書いてください: ${JSON.stringify(cfg[key])}`
+    )
+  return hit
+}
+
+// config.json の hosts を検査する。URL は http か https のホスト(とポート)だけの形にする。
+// 認証情報を git で共有させないため、ユーザー名とパスワードを含む URL は値を出さずに拒む
+function configHosts(cfg: Record<string, unknown>): CodielConfig["hosts"] {
+  if (!("hosts" in cfg)) return {}
+  const raw = cfg.hosts
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+    throw new Error("hosts は JSON のオブジェクトにしてください")
+  const hosts: CodielConfig["hosts"] = {}
+  for (const [key, v] of Object.entries(raw)) {
+    const service = HOST_SERVICES.find((s) => s === key)
+    if (service === undefined)
+      throw new Error(
+        `hosts のキーには ${HOST_SERVICES.join("・")} のどれかを書いてください: ${key}`
+      )
+    const url = typeof v === "string" && URL.canParse(v) ? new URL(v) : null
+    if (
+      url === null ||
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username !== "" ||
+      url.password !== "" ||
+      url.pathname !== "/" ||
+      url.search !== "" ||
+      url.hash !== ""
+    )
+      throw new Error(
+        `hosts.${service} には、https://<ホスト> の形の URL を、パスと認証情報を付けずに書いてください`
+      )
+    hosts[service] = url.origin
+  }
+  return hosts
+}
+
+// testsDir と runsDir を読む。withBasic のときだけ、config.json の basicDesignDir(intent-sync が設計資料を書く置き場)も
+// 同じ検査をして返す。config コマンドの出力と readCodielConfig の戻り値には含めない
+function readConfigDirs(
+  codielRoot: string,
+  withBasic: boolean
+): {
+  testsDir: string
+  runsDir: string
+  basicDesignDir: string
+} {
+  const obj = readConfigObject(codielRoot)
   return {
     testsDir: configDir(obj, "testsDir", DEFAULT_TESTS_DIR),
     runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR),
@@ -3041,7 +3114,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok(plan)
   }
 
-  // .codiel/config.json の testsDir と runsDir を返す(設計書 §6.13.4)。run を要しない
+  // .codiel/config.json の testsDir・runsDir・ticket・vcs・hosts を返す(設計書 §6.13.4)。run を要しない
   if (cmd === "config") {
     try {
       return ok(readCodielConfig(root))

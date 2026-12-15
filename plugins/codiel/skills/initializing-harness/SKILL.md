@@ -9,9 +9,9 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 
 ## チェックリスト
 
-- [ ] 0. 現状調査(4点すべて揃っていれば「初期化済み。作業なし」と報告して終了する)
+- [ ] 0. 現状調査(5点すべて揃っていれば「初期化済み。作業なし」と報告して終了する)
 - [ ] 1. `.codiel/` の配置
-- [ ] 2. 旧 Raguel の設定の撤去
+- [ ] 2. 旧 Raguel の設定の撤去と、連携するサービスの設定
 - [ ] 3. `.gitignore` の整備
 - [ ] 4. `CLAUDE.md` の `## Codiel` の追記・置き換え、旧セクション・旧 `.claude/rules/codiel.md` の削除、`codiel`・`story`・`subtask` ラベルの作成
 - [ ] 5. 検証
@@ -20,17 +20,18 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 ## 承認と既存記述の規律
 
 - ファイルの書き込み・新規作成・置換・削除とラベルの作成は、承認を聞く前に必ず対象を応答の本文に出してから承認を得る(既存への書き込みは差分、新規作成は全文、削除はパス、置換は変更前後、ラベルは作成コマンドを出す。AskUserQuestion の質問文や思考内の整理は提示に数えず、質問文には本文に出したどれを承認するかだけを書く)。
-- 既存ファイルの記述は、承認を得た不足分の追記、手順2の `raguel` キーと `raguel.config.yaml` の削除、手順4の `## Codiel` 置き換え・旧 `## Codiel ハーネス運用ルール` 削除・旧 `.claude/rules/codiel.md` 削除、および `.codiel/config.json` が構文不正で読めないときに問題箇所と修正案を示して承認を得た該当キーのみの修復を除き、削除・改変しない。
+- 既存ファイルの記述は、承認を得た不足分の追記、手順2(a) の `raguel` キーと `raguel.config.yaml` の削除、手順4の `## Codiel` 置き換え・旧 `## Codiel ハーネス運用ルール` 削除・旧 `.claude/rules/codiel.md` 削除、および `.codiel/config.json` が構文不正で読めないときに問題箇所と修正案を示して承認を得た該当キーのみの修復、手順2(b) の不正な値の修正を除き、削除・改変しない。
 
 ## 0. 現状調査
 
-下表の4点を確認し、欠けている項目に対応する手順だけを実施する(4点すべて揃っていれば何も書き込まず終了する)。
+下表の5点を確認し、欠けている項目に対応する手順だけを実施する(5点すべて揃っていれば何も書き込まず終了する)。
 
 | # | 確認対象 | 揃っている条件 |
 |---|---|---|
 | B | `CLAUDE.md` / `.claude/rules/codiel.md` | 下の比較コマンドが成功し、かつ `.claude/rules/codiel.md` が存在しない |
 | C | `.codiel/config.json`・`raguel.config.yaml` | `config.json` が JSON オブジェクトとして読め、`raguel` キーが無く、`raguel.config.yaml` が無い |
 | D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`node <plugin-root>/scripts/codiel-state.mjs gitignore` の `missing` が空(`config.json` 不正で失敗したときは理由を控えて未充足とする) |
+| S | `.codiel/config.json` の `ticket`・`vcs` | `node <plugin-root>/scripts/codiel-state.mjs config` が成功し、出力の `ticket` と `vcs` がどちらも null でない |
 | L | GitHub の `codiel`・`story`・`subtask` ラベル | `gh repo view` が失敗するか、`gh label list --search <名前> --json name` の結果に、3つの名前それぞれと一致する名前(大文字小文字不問)がある |
 
 - B の比較コマンド(`## Codiel` 行から次の `## ` 見出し直前または末尾までを取り、CR と空行差を除いて比べる):
@@ -39,7 +40,9 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
   diff -B <(sec CLAUDE.md) <(sec <plugin-root>/CLAUDE.example.md)
   ```
 - 次は初期化の欠落に数えない。他が揃えば「初期化済み」とし、完了報告に経緯と次回(`/codiel:init` や pr フェーズ)での再確認を添える。
-  - 手順2の `raguel` キー・`raguel.config.yaml` の削除拒否と、run が active・awaiting_human のため `raguel` キーを残した場合
+  - 手順2(a) の `raguel` キー・`raguel.config.yaml` の削除拒否
+  - 手順2(b) で自動判定を選んだ場合と、書き込みを断られた場合
+  - run が active・awaiting_human のため、`raguel` キーを残した場合と、`ticket`・`vcs` を書かなかった場合
   - 手順4(a) の置き換え拒否
   - 手順4(c) の削除拒否・未確認
   - 手順4(d) のラベル作成拒否・失敗
@@ -53,12 +56,53 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 bash <plugin-root>/scripts/install-harness.sh
 ```
 
-## 2. 旧 Raguel の設定の撤去
+## 2. `.codiel/config.json` の整備
 
-次のうち存在するものを、変更前後の差分またはパスを示して承認を得てから消す。中身は移さない。断られた項目は残し、同じ実行の中で聞き直さない。`.codiel/config.json` の書き込みは run が active・awaiting_human でないときに行う。該当する run があるときは `raguel` キーを消さずに残し、完了報告に書く。
+`.codiel/config.json` の書き込みは run が active・awaiting_human でないときに行う。該当する run があるときは、(a) の `raguel` キーを残し、(b) を聞かずに飛ばして、どちらも完了報告に書く。
+
+### (a) 旧 Raguel の設定の撤去
+
+次のうち存在するものを、変更前後の差分またはパスを示して承認を得てから消す。中身は移さない。断られた項目は残し、同じ実行の中で聞き直さない。
 
 - `.codiel/config.json` の `raguel` キー: そのキーだけを消し、ほかのキーは変えない。断られたら残し、Codiel が読まない旨を報告する。
 - カレントディレクトリの `raguel.config.yaml`: `rm` で消す。断られたら残し、Codiel が読まない旨を報告する。
+
+### (b) 連携するサービス
+
+手順0の S が欠けているときに、チケット(Issue・課題)を置くサービスと、コードを置くサービスを決める。
+
+1. `codiel-state config` が `ticket`・`vcs`・`hosts` の値を理由に失敗していたら、その理由と修正案を示し、承認を得て直す。
+2. `git remote get-url origin` のホストを確かめ、AskUserQuestion で次のどちらにするかを聞く。ホストが `github.com` か `*.ghe.com` のときと、remote が無いときは前者を、それ以外は後者を先頭に置いて推奨とする。
+   - 自動判定のままにする: run の開始時に remote から GitHub を使えるかを判定し、使えなければ Issue と PR を作らない。キーを書かずに手順3へ進む。
+   - サービスを選ぶ: 次へ進む。
+3. AskUserQuestion の1回の呼び出しで、次の2問を聞く。remote のホストから分かるサービスを先頭に置く。
+   - チケットを置くサービス: GitHub・GitLab・Backlog・使わない
+   - コードを置くサービス: GitHub・GitLab・Backlog・Cloudflare Artifacts。質問文に、どれも使わないときは自由記述で「使わない」と答えるよう書く。
+4. 次に当たるサービスの URL を聞く。remote から分かるときは、その URL を選択肢に出す。
+   - GitLab を選び、`gitlab.com` のほかのホストを使う: `https://<ホスト>` の形の URL
+   - Backlog を選んだ: スペースの URL(`https://<スペース>.backlog.com` など)
+5. 下表の値で `ticket`・`vcs` と、手順4で聞いた URL の `hosts` を加える差分を示し、承認を得て書く。ほかのキーは変えない。
+
+| 答え | 値 |
+|---|---|
+| GitHub | `github` |
+| GitLab | `gitlab` |
+| Backlog | `backlog` |
+| Cloudflare Artifacts(`vcs` だけ) | `artifacts` |
+| 使わない | `none` |
+
+次は例示であり、値は実際の答えに置き換える。`hosts` に書けるキーは `gitlab` と `backlog` だけで、URL を聞かなかったときは `hosts` を書かない。
+
+```json
+{
+  "ticket": "backlog",
+  "vcs": "gitlab",
+  "hosts": {
+    "gitlab": "https://gitlab.example.com",
+    "backlog": "https://example.backlog.com"
+  }
+}
+```
 
 ## 3. `.gitignore` の整備
 
@@ -82,7 +126,8 @@ bash <plugin-root>/scripts/install-harness.sh
 
 実施した手順について次を確かめ、失敗があれば修正して再検証してから完了報告へ進む。
 
-- 手順2: `raguel` キーを消したときは、`.codiel/config.json` を Read し、`raguel` キーが無く既存のほかのキーが不変で、JSON のオブジェクトとして読めること。`raguel.config.yaml` を消したときは、ファイルが無いこと。
+- 手順2(a): `raguel` キーを消したときは、`.codiel/config.json` を Read し、`raguel` キーが無く既存のほかのキーが不変で、JSON のオブジェクトとして読めること。`raguel.config.yaml` を消したときは、ファイルが無いこと。
+- 手順2(b): `ticket`・`vcs` を書いたときは、`codiel-state config` が成功し、出力が聞いた答えと一致すること。
 - 手順3: `codiel-state gitignore` の `missing` が空であること。
 - 手順4: (a) 実施時は比較コマンドが成功すること、(c) 削除時は `.claude/rules/codiel.md` が無いこと、(d) 作成成功時は `gh label list --search <名前> --json name` で、作ったラベルの名前を確認できること。
 
@@ -94,7 +139,8 @@ bash <plugin-root>/scripts/install-harness.sh
 
 - 配置・生成・追記・削除したファイルと skip した項目、未記入で残した項目
 - 承認されず残した `raguel` キー・`raguel.config.yaml`(Codiel は読まない旨)
-- run が active・awaiting_human のため残した `raguel` キー
+- 連携するサービスの設定(書いた値、自動判定のままにしたこと)
+- run が active・awaiting_human のため残した `raguel` キーと、書かなかったサービスの設定
 - 承認されず残した `## Codiel` の差分・旧セクション・`.claude/rules/codiel.md`
 - `codiel`・`story`・`subtask` ラベルの結果(未作成や失敗エラーと再確認の時点)
 - 変更ファイル(run 外のファイル)をコミットしたか利用者に任せたか

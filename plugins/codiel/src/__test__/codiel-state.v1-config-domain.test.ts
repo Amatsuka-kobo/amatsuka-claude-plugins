@@ -514,7 +514,13 @@ test("findActiveRun は M4 より前の state の run を返さない", () => {
 
 // --- config(設計書 §6.13.4、A6-2・A7-1) ---
 
-const DEFAULTS = { testsDir: "docs/codiel/tests", runsDir: "docs/codiel/runs" }
+const DEFAULTS = {
+  testsDir: "docs/codiel/tests",
+  runsDir: "docs/codiel/runs",
+  ticket: null,
+  vcs: null,
+  hosts: {}
+}
 
 function writeConfig(root: string, body: string): void {
   fs.mkdirSync(path.join(root, ".codiel"), { recursive: true })
@@ -539,7 +545,7 @@ test("config は .codiel/config.json が無いときとキーが無いときに�
     ['{ "runsDir": "./notes/runs/" }', { ...DEFAULTS, runsDir: "notes/runs" }],
     [
       '{ "testsDir": "qa", "runsDir": "qa-runs" }',
-      { testsDir: "qa", runsDir: "qa-runs" }
+      { ...DEFAULTS, testsDir: "qa", runsDir: "qa-runs" }
     ]
   ] as const) {
     writeConfig(root, body)
@@ -598,6 +604,74 @@ test("config は不正な値で非ゼロ終了し、readCodielConfig は例外�
     const r = run(root, ["config"])
     expect(r.code, body).toBe(1)
     expect(r.err, body).not.toBe("")
+    expect(() => readCodielConfig(root), body).toThrow()
+  }
+})
+
+test("config は ticket・vcs・hosts を返し、URL の末尾の / を落とす", () => {
+  const root = tmpProject()
+  for (const ticket of ["github", "gitlab", "backlog", "none"])
+    for (const vcs of ["github", "gitlab", "backlog", "artifacts", "none"]) {
+      writeConfig(root, JSON.stringify({ ticket, vcs }))
+      expect(readCodielConfig(root)).toStrictEqual({ ...DEFAULTS, ticket, vcs })
+    }
+  // 片方だけを書ける
+  writeConfig(root, '{ "ticket": "backlog" }')
+  expect(readCodielConfig(root)).toStrictEqual({
+    ...DEFAULTS,
+    ticket: "backlog"
+  })
+  writeConfig(
+    root,
+    JSON.stringify({
+      ticket: "backlog",
+      vcs: "gitlab",
+      hosts: {
+        gitlab: "https://gitlab.example.com:8443/",
+        backlog: "https://example.backlog.jp"
+      }
+    })
+  )
+  const r = run(root, ["config"])
+  expect(r.code).toBe(0)
+  expect(r.out).toStrictEqual({
+    ...DEFAULTS,
+    ticket: "backlog",
+    vcs: "gitlab",
+    hosts: {
+      gitlab: "https://gitlab.example.com:8443",
+      backlog: "https://example.backlog.jp"
+    }
+  })
+})
+
+test("config は ticket・vcs・hosts の不正な値で失敗し、URL の認証情報を出力に出さない", () => {
+  const root = tmpProject()
+  for (const body of [
+    '{ "ticket": "jira" }',
+    // artifacts はチケット管理を持たない
+    '{ "ticket": "artifacts" }',
+    '{ "ticket": null }',
+    '{ "ticket": "GitHub" }',
+    '{ "vcs": "svn" }',
+    '{ "vcs": "" }',
+    '{ "vcs": ["github"] }',
+    '{ "hosts": "https://gitlab.example.com" }',
+    '{ "hosts": null }',
+    '{ "hosts": [] }',
+    '{ "hosts": { "github": "https://ghe.example.com" } }',
+    '{ "hosts": { "gitlab": "gitlab.example.com" } }',
+    '{ "hosts": { "gitlab": 1 } }',
+    '{ "hosts": { "gitlab": "ssh://gitlab.example.com" } }',
+    '{ "hosts": { "gitlab": "https://example.com/gitlab" } }',
+    '{ "hosts": { "backlog": "https://example.backlog.com/?apiKey=dummy-key" } }',
+    '{ "hosts": { "gitlab": "https://user:dummy-pass@gitlab.example.com" } }'
+  ]) {
+    writeConfig(root, body)
+    const r = run(root, ["config"])
+    expect(r.code, body).toBe(1)
+    expect(r.err, body).not.toBe("")
+    expect(r.err, body).not.toMatch(/dummy-(key|pass)/)
     expect(() => readCodielConfig(root), body).toThrow()
   }
 })
