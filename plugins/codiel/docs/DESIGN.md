@@ -262,7 +262,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     cases.md                        # ID 付きテストケース表(前提・操作・期待結果)。仕様書から生成
     reports/<日時>-<slug>/          # E2E のレポート(実行ごと)。results.json・summary.md・failure.md だけ共有し、画像などは共有しない
 .codiel/
-  config.json               # testsDir・runsDir のキーを持つ設定(basicDesignDir も置ける。キーが無ければ既定値。§4)[git で共有]
+  config.json               # testsDir・runsDir のキーを持つ設定(basicDesignDir と、連携するサービスの ticket・vcs・ticketProject・hosts も置ける。キーが無ければ既定値。§4)[git で共有]
   worktrees/<slug>/<名前>/  # 並列実装・test-code・test-loop が作る一時 worktree(マージ後・run 終了時に削除)[.git/info/exclude で外す]
   reports/                  # /codiel:test(単独実行)のレポートと E2E のレポート [.gitignore で外す]
   runs/<slug>/              # slug は intent フェーズの承認ゲートで決める識別子 [.gitignore で外す]
@@ -310,6 +310,13 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 - テストの仕様の置き場(`testsDir`)と run の文書の置き場(`runsDir`)は `.codiel/config.json` で設定する。
   既定は `docs/codiel/tests` と `docs/codiel/runs`。ファイルが無い、またはキーが無ければ既定値を使う。
   値は repoRoot 相対で、run が active・awaiting_human の間は書き換えない(hooks が拒否する。§8)。
+- 連携するサービスは `.codiel/config.json` の `ticket`(`auto`・`github`・`gitlab`・`backlog`・`none`)と
+  `vcs`(`auto`・`github`・`gitlab`・`backlog`・`artifacts`・`none`)で別々に設定する。GitLab(remote が
+  `gitlab.com` でないとき)と Backlog のスペースの URL は `hosts` に、チケットを置くプロジェクトは `ticketProject` に書く(無ければ remote のリポジトリと同じ)。
+  `auto` とキーが無いときは、remote からの自動判定に従う。
+  一覧に無い値と、パスか認証情報を含む URL は `readCodielConfig` が例外にする。認証情報の貼り間違いがありうるので、書かれた値は
+  エラーの文面に出さない。hooks・`codiel-state gitignore`・連続性の検査は `readCodielDirs` で読み、
+  サービスの設定の誤りでは止めない。`codiel-state config` は run の開始時に誤りを見つけるため、失敗させる。
 - 並列実装・test-code・test-loop の並列の単位は 1 ステップ(または 1 仕様のディレクトリ)につき 1 worktree
   (`.codiel/worktrees/<slug>/<名前>`)で行い、報告を受けたものから run ブランチへ
   `git merge --no-ff` する。worktree はマージ後、または run の終了時(finalize / stop)に削除する。
@@ -874,7 +881,7 @@ dev-plan のドメインも同じ考え方である。hooks はエージェン�
 ARCHITECTURE は `/codiel:init` の対象ではない。ドメインマップの生成は metatron が行う。codiel は
 ドメインマップを作らない。
 GOTCHAS は `/codiel:init` の対象ではない。codiel は台帳を作らない。
-`/codiel:run` は資産配置を行わず、B + C + D が揃っていることを初期化済みと判定する。B は `CLAUDE.md` に行全体が(前後の空白を除き)`## Codiel` と一致する行があること。`/codiel:init` の B は、これに加えて「## Codiel」セクションが同梱の文面と一致し、`.claude/rules/codiel.md` が無いことを見る。C は `.codiel/config.json` が JSON のオブジェクトとして読めること。`/codiel:init` の C は、これに加えて旧設定が無いことを見る(§18)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。
+`/codiel:run` は資産配置を行わず、B + C + D が揃っていることを初期化済みと判定する。B は `CLAUDE.md` に行全体が(前後の空白を除き)`## Codiel` と一致する行があること。`/codiel:init` の B は、これに加えて「## Codiel」セクションが同梱の文面と一致し、`.claude/rules/codiel.md` が無いことを見る。C は `.codiel/config.json` が JSON のオブジェクトとして読めること。`/codiel:init` の C は、これに加えて旧設定が無いことを見る(§18)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。連携するサービス(`ticket`・`vcs`)も、キーが無ければ自動判定で動くため、`/codiel:run` は見ない。`/codiel:init` だけが、キーが無ければサービスを聞く。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。
 
 以下 2 節の見出しは既定パスであり、`metatron.config.json` で変更されうる。
 本節が記す ARCHITECTURE の節構成と GOTCHAS のエントリ書式は執筆当時の設計であり、

@@ -2,7 +2,11 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { expect, test } from "vitest"
-import { findActiveRun, readCodielConfig } from "../codiel-state.js"
+import {
+  findActiveRun,
+  readCodielConfig,
+  readCodielDirs
+} from "../codiel-state.js"
 import {
   fullRun,
   init,
@@ -514,7 +518,14 @@ test("findActiveRun は M4 より前の state の run を返さない", () => {
 
 // --- config(設計書 §6.13.4、A6-2・A7-1) ---
 
-const DEFAULTS = { testsDir: "docs/codiel/tests", runsDir: "docs/codiel/runs" }
+const DEFAULTS = {
+  testsDir: "docs/codiel/tests",
+  runsDir: "docs/codiel/runs",
+  ticket: "auto",
+  vcs: "auto",
+  ticketProject: null,
+  hosts: {}
+}
 
 function writeConfig(root: string, body: string): void {
   fs.mkdirSync(path.join(root, ".codiel"), { recursive: true })
@@ -539,7 +550,7 @@ test("config は .codiel/config.json が無いときとキーが無いときに�
     ['{ "runsDir": "./notes/runs/" }', { ...DEFAULTS, runsDir: "notes/runs" }],
     [
       '{ "testsDir": "qa", "runsDir": "qa-runs" }',
-      { testsDir: "qa", runsDir: "qa-runs" }
+      { ...DEFAULTS, testsDir: "qa", runsDir: "qa-runs" }
     ]
   ] as const) {
     writeConfig(root, body)
@@ -599,6 +610,128 @@ test("config は不正な値で非ゼロ終了し、readCodielConfig は例外�
     expect(r.code, body).toBe(1)
     expect(r.err, body).not.toBe("")
     expect(() => readCodielConfig(root), body).toThrow()
+  }
+})
+
+test("config は ticket・vcs・hosts を返し、URL の末尾の / を落とす", () => {
+  const root = tmpProject()
+  for (const ticket of ["auto", "github", "gitlab", "backlog", "none"])
+    for (const vcs of [
+      "auto",
+      "github",
+      "gitlab",
+      "backlog",
+      "artifacts",
+      "none"
+    ]) {
+      writeConfig(root, JSON.stringify({ ticket, vcs }))
+      expect(readCodielConfig(root)).toStrictEqual({ ...DEFAULTS, ticket, vcs })
+    }
+  // 片方だけを書ける
+  writeConfig(root, '{ "ticket": "backlog" }')
+  expect(readCodielConfig(root)).toStrictEqual({
+    ...DEFAULTS,
+    ticket: "backlog"
+  })
+  writeConfig(
+    root,
+    JSON.stringify({
+      ticket: "backlog",
+      vcs: "gitlab",
+      hosts: {
+        gitlab: "https://gitlab.example.com:8443/",
+        backlog: "https://example.backlog.jp"
+      }
+    })
+  )
+  const r = run(root, ["config"])
+  expect(r.code).toBe(0)
+  expect(r.out).toStrictEqual({
+    ...DEFAULTS,
+    ticket: "backlog",
+    vcs: "gitlab",
+    hosts: {
+      gitlab: "https://gitlab.example.com:8443",
+      backlog: "https://example.backlog.jp"
+    }
+  })
+  for (const [ticket, ticketProject] of [
+    ["github", "owner/.github"],
+    ["github", "corp.ghe.com/owner/repo"],
+    ["gitlab", "group/sub/project"],
+    ["backlog", "PROJ_1"]
+  ]) {
+    writeConfig(root, JSON.stringify({ ticket, ticketProject }))
+    expect(readCodielConfig(root)).toStrictEqual({
+      ...DEFAULTS,
+      ticket,
+      ticketProject
+    })
+  }
+  // 出力をそのまま書き戻せる
+  writeConfig(root, JSON.stringify(r.out))
+  expect(run(root, ["config"]).out).toStrictEqual(r.out)
+  // 大文字は小文字に揃え、http も受ける
+  for (const [url, origin] of [
+    ["HTTPS://GitLab.Example.COM", "https://gitlab.example.com"],
+    ["http://gitlab.internal:8080", "http://gitlab.internal:8080"]
+  ]) {
+    writeConfig(root, JSON.stringify({ hosts: { gitlab: url } }))
+    expect(readCodielConfig(root).hosts).toStrictEqual({ gitlab: origin })
+  }
+})
+
+test("config は ticket・vcs・hosts の不正な値で失敗し、書かれた値を文面に出さず、ほかの処理は止めない", () => {
+  const root = tmpProject()
+  for (const body of [
+    '{ "ticket": "jira" }',
+    // artifacts はチケット管理を持たない
+    '{ "ticket": "artifacts" }',
+    '{ "ticket": null }',
+    '{ "ticket": "GitHub" }',
+    '{ "ticket": "dummy-key" }',
+    '{ "vcs": "svn" }',
+    '{ "ticketProject": "owner/repo" }',
+    '{ "ticket": "none", "ticketProject": "PROJ" }',
+    '{ "ticket": "github", "ticketProject": "repo" }',
+    '{ "ticket": "github", "ticketProject": "-R/repo" }',
+    '{ "ticket": "github", "ticketProject": "-x.ghe.com/o/r" }',
+    '{ "ticket": "github", "ticketProject": "owner/.." }',
+    '{ "ticket": "gitlab", "ticketProject": "group/../project" }',
+    '{ "ticket": "github", "ticketProject": "https://github.com/o/r" }',
+    '{ "ticket": "gitlab", "ticketProject": "project" }',
+    '{ "ticket": "backlog", "ticketProject": "proj" }',
+    '{ "ticket": "backlog", "ticketProject": 1 }',
+    '{ "vcs": "" }',
+    '{ "vcs": ["github"] }',
+    '{ "hosts": "https://gitlab.example.com" }',
+    '{ "hosts": null }',
+    '{ "hosts": [] }',
+    '{ "hosts": { "github": "https://ghe.example.com" } }',
+    '{ "hosts": { "https://user:dummy-pass@gitlab.example.com": "x" } }',
+    '{ "hosts": { "gitlab": " https://gitlab.example.com" } }',
+    '{ "hosts": { "gitlab": "https://gitlab.example.com/x/.." } }',
+    '{ "hosts": { "gitlab": "https:gitlab.example.com" } }',
+    '{ "hosts": { "gitlab": "https://gitlab.example.com:443" } }',
+    '{ "hosts": { "gitlab": "gitlab.example.com" } }',
+    '{ "hosts": { "gitlab": 1 } }',
+    '{ "hosts": { "gitlab": "ssh://gitlab.example.com" } }',
+    '{ "hosts": { "gitlab": "https://example.com/gitlab" } }',
+    '{ "hosts": { "backlog": "https://example.backlog.com/?apiKey=dummy-key" } }',
+    '{ "hosts": { "gitlab": "https://user:dummy-pass@gitlab.example.com" } }'
+  ]) {
+    writeConfig(root, body)
+    const r = run(root, ["config"])
+    expect(r.code, body).toBe(1)
+    expect(r.err, body).not.toBe("")
+    expect(r.err, body).not.toMatch(/dummy-(key|pass)/)
+    expect(() => readCodielConfig(root), body).toThrow()
+    // サービスに関わらない処理(hook のテストの保護・gitignore など)は、サービスの設定の誤りで止まらない
+    expect(readCodielDirs(root), body).toStrictEqual({
+      testsDir: DEFAULTS.testsDir,
+      runsDir: DEFAULTS.runsDir
+    })
+    expect(run(root, ["gitignore"]).code, body).toBe(0)
   }
 })
 

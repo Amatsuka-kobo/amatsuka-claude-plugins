@@ -410,6 +410,24 @@ var SPEC_ID_RE = /^(units\/.+|e2e\/backend\/.+|e2e\/(frontend|cli)\/[^/]+)$/;
 var DEFAULT_TESTS_DIR = "docs/codiel/tests";
 var DEFAULT_RUNS_DIR = "docs/codiel/runs";
 var DEFAULT_BASIC_DESIGN_DIR = "docs/design";
+var TICKET_SERVICES = ["auto", "github", "gitlab", "backlog", "none"];
+var VCS_SERVICES = [
+  "auto",
+  "github",
+  "gitlab",
+  "backlog",
+  "artifacts",
+  "none"
+];
+var TICKET_PROJECT_FORMS = {
+  github: {
+    re: /^(?:\w[\w-]*\.ghe\.com\/)?\w[\w.-]*\/[\w.][\w.-]*$/,
+    form: "owner/repo(*.ghe.com \u306F <\u30DB\u30B9\u30C8>/owner/repo)"
+  },
+  gitlab: { re: /^\w[\w.-]*(?:\/[\w.][\w.-]*)+$/, form: "group/project" },
+  backlog: { re: /^[A-Z][A-Z0-9_]*$/, form: "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30AD\u30FC(PROJ \u306A\u3069)" }
+};
+var HOST_SERVICES = ["gitlab", "backlog"];
 var fail = (msg, code = 1) => {
   process.stderr.write(`${msg}
 `);
@@ -523,17 +541,24 @@ function legacyMessage(slug, st) {
   return `codiel: .codiel/runs/${slug} \u306F 1.2 \u4EE5\u524D\u306E codiel \u3067\u59CB\u3081\u305F run(status: ${st.status})\u3067\u3042\u308A\u30011.3 \u3067\u306F\u7D9A\u3051\u3089\u308C\u306A\u3044\u30021.2 \u306E\u3046\u3061\u306B\u7D42\u3048\u308B\u304B\u3001\`codiel-state stop --slug ${slug} --reason migrate\` \u3067\u6B62\u3081\u3066\u304B\u3089\u3001intent \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u3068 frontmatter \u306E run \u3092\u65B0\u3057\u3044 slug \u306B\u4ED8\u3051\u76F4\u3057\u3066 \`/codiel:run\` \u3067\u59CB\u3081\u308B\u3002`;
 }
 function readCodielConfig(codielRoot) {
+  const dirs = readCodielDirs(codielRoot);
+  const obj = readConfigObject(codielRoot);
+  const ticket = configService(obj, "ticket", TICKET_SERVICES);
+  return {
+    ...dirs,
+    ticket,
+    vcs: configService(obj, "vcs", VCS_SERVICES),
+    ticketProject: configTicketProject(obj, ticket),
+    hosts: configHosts(obj)
+  };
+}
+function readCodielDirs(codielRoot) {
   const { testsDir, runsDir } = readConfigDirs(codielRoot, false);
   return { testsDir, runsDir };
 }
-function readConfigDirs(codielRoot, withBasic) {
+function readConfigObject(codielRoot) {
   const file = path3.join(codielRoot, ".codiel", "config.json");
-  if (!fs3.existsSync(file))
-    return {
-      testsDir: DEFAULT_TESTS_DIR,
-      runsDir: DEFAULT_RUNS_DIR,
-      basicDesignDir: DEFAULT_BASIC_DESIGN_DIR
-    };
+  if (!fs3.existsSync(file)) return {};
   let cfg;
   try {
     cfg = JSON.parse(fs3.readFileSync(file, "utf8"));
@@ -542,7 +567,54 @@ function readConfigDirs(codielRoot, withBasic) {
   }
   if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
     throw new Error(`${file} \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
-  const obj = cfg;
+  return cfg;
+}
+function configService(cfg, key, allowed) {
+  if (!(key in cfg)) return "auto";
+  const hit = allowed.find((s) => s === cfg[key]);
+  if (hit === void 0)
+    throw new Error(
+      `${key} \u306B\u306F ${allowed.join("\u30FB")} \u306E\u3069\u308C\u304B\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`
+    );
+  return hit;
+}
+function configTicketProject(cfg, ticket) {
+  const v = cfg.ticketProject ?? null;
+  if (v === null) return null;
+  if (ticket === "auto" || ticket === "none")
+    throw new Error(
+      "ticketProject \u306F\u3001ticket \u306B github\u30FBgitlab\u30FBbacklog \u306E\u3069\u308C\u304B\u3092\u66F8\u3044\u305F\u3068\u304D\u3060\u3051\u66F8\u3051\u307E\u3059"
+    );
+  const { re, form } = TICKET_PROJECT_FORMS[ticket];
+  if (typeof v !== "string" || !re.test(v) || v.split("/").some((s) => /^\.+$/.test(s)))
+    throw new Error(
+      `ticket \u304C ${ticket} \u306E\u3068\u304D\u3001ticketProject \u306B\u306F ${form} \u306E\u5F62\u3067\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`
+    );
+  return v;
+}
+function configHosts(cfg) {
+  if (!("hosts" in cfg)) return {};
+  const raw = cfg.hosts;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+    throw new Error("hosts \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044");
+  const hosts = {};
+  for (const [key, v] of Object.entries(raw)) {
+    const service = HOST_SERVICES.find((s) => s === key);
+    if (service === void 0)
+      throw new Error(
+        `hosts \u306E\u30AD\u30FC\u306B\u306F ${HOST_SERVICES.join("\u30FB")} \u306E\u3069\u308C\u304B\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`
+      );
+    const url = typeof v === "string" && URL.canParse(v) ? new URL(v) : null;
+    if (url === null || !["http:", "https:"].includes(url.protocol) || v.toLowerCase().replace(/\/$/, "") !== url.origin)
+      throw new Error(
+        `hosts.${service} \u306B\u306F\u3001https://<\u30DB\u30B9\u30C8> \u306E\u5F62\u306E URL \u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002\u30D1\u30B9\u30FB\u8A8D\u8A3C\u60C5\u5831\u30FB\u65E2\u5B9A\u306E\u30DD\u30FC\u30C8\u306F\u4ED8\u3051\u305A\u3001\u65E5\u672C\u8A9E\u306E\u30C9\u30E1\u30A4\u30F3\u306F xn-- \u306E\u5F62\u3067\u66F8\u304D\u307E\u3059(http \u3082\u4F7F\u3048\u307E\u3059)`
+      );
+    hosts[service] = url.origin;
+  }
+  return hosts;
+}
+function readConfigDirs(codielRoot, withBasic) {
+  const obj = readConfigObject(codielRoot);
   return {
     testsDir: configDir(obj, "testsDir", DEFAULT_TESTS_DIR),
     runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR),
@@ -780,7 +852,7 @@ function workflowStartProblem(root, st, passedHead, head) {
     return `\u76F4\u524D\u306E\u30B2\u30FC\u30C8\u3092\u901A\u3057\u305F HEAD(${passedHead})\u304C\u3001\u4ECA\u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`;
   let runsDir;
   try {
-    runsDir = readCodielConfig(findMainRoot(root)).runsDir;
+    runsDir = readCodielDirs(findMainRoot(root)).runsDir;
   } catch (e) {
     return `.codiel/config.json \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`;
   }
@@ -1152,7 +1224,7 @@ function adjustChangedProduct(root, st, startHead) {
   if (!changed) return true;
   let dirs = [];
   try {
-    const cfg = readCodielConfig(root);
+    const cfg = readCodielDirs(root);
     dirs = [cfg.runsDir, cfg.testsDir];
   } catch {
     dirs = [];
@@ -2446,7 +2518,7 @@ function main(argv, root = process.cwd()) {
   if (cmd === "gitignore") {
     let testsDir = "";
     try {
-      testsDir = readCodielConfig(root).testsDir;
+      testsDir = readCodielDirs(root).testsDir;
     } catch (e) {
       fail(e.message);
     }

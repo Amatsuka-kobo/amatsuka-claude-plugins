@@ -104,6 +104,16 @@ test("P-10: implement で .codiel/config.json が JSON として読めなけれ�
   expect(r?.permissionDecisionReason).toMatch(/config\.json が不正/)
 })
 
+test("サービスの設定だけが不正なら、実装とテスト仕様の書き込みは止めない", () => {
+  const root = setupProtectedRun("implement")
+  writeConfig(root, '{ "ticket": "jira", "hosts": { "gitlab": "x" } }')
+  expect(decision(root, "src/index.ts")).toBe(null)
+  const specRoot = setupRun()
+  advanceRunTo(specRoot, "test-spec")
+  writeConfig(specRoot, '{ "testsDir": "qa", "vcs": "svn" }')
+  expect(decision(specRoot, "qa/units/x.ts/spec.md")).toBe(null)
+})
+
 test("設定が不正でも、文書フェーズでは testsDir を通す規則だけを外し、docs/ は通す", () => {
   const root = setupRun()
   advanceRunTo(root, "test-spec")

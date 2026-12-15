@@ -14,16 +14,17 @@ Claude Code 本体はネイティブバイナリで配布され Node.js を同�
 ### `/codiel:init`
 
 対象プロジェクトに Codiel ハーネスを初期化します。
-`.codiel/config.json`(testsDir・runsDir)と `.gitignore` の Codiel 用の行、
+`.codiel/config.json`(testsDir・runsDir・連携するサービス)と `.gitignore` の Codiel 用の行、
 `CLAUDE.md` の `## Codiel` セクション(置き場の地図と運用の規律)、
 `.codiel/` 配下のディレクトリを用意します。`.gitignore` に足す行は差分を示して承認を得てから書きます。
-既存ファイルへの変更は不足分の追記を基本とし、次の 5 つだけを承認を得てから行うため、再実行は安全です。
+既存ファイルへの変更は不足分の追記を基本とし、次の 6 つだけを承認を得てから行うため、再実行は安全です。
 
 - `## Codiel` セクションが同梱の文面と違うときの置き換え
 - 旧セクション「## Codiel ハーネス運用ルール」の取り除き
 - 以前のバージョンが置いた `.claude/rules/codiel.md` の削除。`## Codiel` セクションが同梱の文面と一致しているときだけ聞きます
 - 以前のバージョンが書いた設定の撤去(「以前の版からの移行」の 1.4 の項目を参照)
 - `.codiel/config.json` が構文不正で読めないときの、問題箇所と修正案を示した該当キーだけの修復
+- `.codiel/config.json` の `ticket`・`vcs`・`ticketProject`・`hosts` に使えない値があるときの修正
 
 内部では `initializing-harness` スキルの手順に従います。
 
@@ -209,7 +210,22 @@ adjust は、triage の後に置いたフェーズです。run の規則に縛�
 の `tests` に記録されます。run の文書(`agenda.md`・`discussion.md`・`design.md`・`dev-plan.md`)は
 `runsDir`(既定は `docs/codiel/runs`)の `<slug>/` に置きます。`testsDir` と `runsDir` は
 repoRoot からの相対パスで書きます。値は、空でない文字列で、絶対パスでなく、`..` を含まないものだけが使えます。
-不正な値のときは、codiel-state が理由を示して失敗します。`.codiel/config.json` の未知のキーは無視されます。
+不正な値のときは、codiel-state が理由を示して失敗します。`.codiel/config.json` の未知のキーは無視されます(`hosts` の中を除く)。
+
+チケットを置くサービスとコードを置くサービスは、`.codiel/config.json` の次のキーで別々に選びます。片方だけを書くこともできます。
+`/codiel:init` が聞き取って書きます。`auto` のときとキーが無いときは、run の開始時に remote から自動で判定します。
+
+| キー | 値 |
+|---|---|
+| `ticket` | `auto`・`github`・`gitlab`・`backlog`・`none`(使わない) |
+| `vcs` | `auto`・`github`・`gitlab`・`backlog`・`artifacts`(Cloudflare Artifacts)・`none`(使わない) |
+| `ticketProject` | チケットを置くプロジェクト。GitHub は `owner/repo`(`*.ghe.com` は `<ホスト>/owner/repo`)、GitLab は `group/project`、Backlog はプロジェクトキー。`ticket` に `github`・`gitlab`・`backlog` を書いたときだけ使える。書かなければ remote のリポジトリと同じプロジェクトを使うので、チケットとコードを別のサービスに置くときに書く |
+| `hosts` | `gitlab` と `backlog` の URL。GitLab は、remote が `gitlab.com` でないときに書く。使う GitLab が `gitlab.com` でも書く。Backlog は、スペースの URL を必ず書く。`{ "backlog": "https://example.backlog.com" }` の形で、パスと認証情報を付けずに書く(`http` も可)。既定のポートは付けず、日本語のドメインは `xn--` の形で書く |
+
+一覧に無い値は、codiel-state が理由を示して失敗します。パスの下に置いた GitLab(`https://example.com/gitlab` の形)は指定できません。
+`hosts` に書ける URL は、サービスごとに1つです。チケットを gitlab.com に、コードを自社で運用する GitLab に置く構成は指定できません。
+`*.ghe.com` 以外のホストで運用する GitHub Enterprise Server も指定できません。
+
 run が active・awaiting_human の間は、hook が `.codiel/config.json` への書き込みを拒みます。
 run の途中で書き換えると、テストの保護と run の文書の確認が外れます。進行中の作業の単位が使う値とも食い違います。
 `testsDir` と `runsDir` を書き換えるのは、run を止めるか終えてからにしてください。

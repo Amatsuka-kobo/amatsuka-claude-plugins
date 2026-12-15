@@ -657,18 +657,13 @@ function findActiveRun(root) {
   }
   return best;
 }
-function readCodielConfig(codielRoot) {
+function readCodielDirs(codielRoot) {
   const { testsDir, runsDir } = readConfigDirs(codielRoot, false);
   return { testsDir, runsDir };
 }
-function readConfigDirs(codielRoot, withBasic) {
+function readConfigObject(codielRoot) {
   const file = path2.join(codielRoot, ".codiel", "config.json");
-  if (!fs2.existsSync(file))
-    return {
-      testsDir: DEFAULT_TESTS_DIR,
-      runsDir: DEFAULT_RUNS_DIR,
-      basicDesignDir: DEFAULT_BASIC_DESIGN_DIR
-    };
+  if (!fs2.existsSync(file)) return {};
   let cfg;
   try {
     cfg = JSON.parse(fs2.readFileSync(file, "utf8"));
@@ -677,7 +672,10 @@ function readConfigDirs(codielRoot, withBasic) {
   }
   if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
     throw new Error(`${file} \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
-  const obj = cfg;
+  return cfg;
+}
+function readConfigDirs(codielRoot, withBasic) {
+  const obj = readConfigObject(codielRoot);
   return {
     testsDir: configDir(obj, "testsDir", DEFAULT_TESTS_DIR),
     runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR),
@@ -974,7 +972,7 @@ try {
   let config = null;
   let configError = "";
   try {
-    config = readCodielConfig(mainRoot);
+    config = readCodielDirs(mainRoot);
   } catch (e) {
     configError = e.message;
   }
