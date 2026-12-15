@@ -14,7 +14,7 @@ CLAUDE.md へ常駐させるための雛形です。このセクションは `/c
 ## Codiel
 
 - `docs/intents/`: 変更ごとの intent 文書。`domains/` は持続層
-- `.codiel/config.json`: `testsDir`・`runsDir`・`raguel`(Raguel の保護パス)の設定。git で共有する
+- `.codiel/config.json`: `testsDir`・`runsDir` の設定。git で共有する
 - `<testsDir>`(既定は `docs/codiel/tests`): 仕様のディレクトリごとのテスト仕様書
 - `<runsDir>/<slug>/`(既定は `docs/codiel/runs/<slug>/`): run の文書(`agenda.md`・`design.md` など)。git で共有する
 - `.codiel/runs/`・`.codiel/reports/`: run の状態(codiel-state で管理)とレポート。`.gitignore` で git に載せない
@@ -34,8 +34,5 @@ CLAUDE.md へ常駐させるための雛形です。このセクションは `/c
 - すべてのフェーズ(intent〜finalize)で、作業を始める前に run から渡された前提を使う。
 - run の状態(フェーズの遷移・ゲートの通過・人の判断待ちの印)は、同梱スクリプト `codiel-state` の操作だけで更新する。
   `.codiel/runs/**/state.json` への Edit / Write は hooks が拒否する。別名でのコピー→上書きなどで迂回せず、`codiel-state` を使う。
-- 各フェーズで定められた Raguel の evaluate ツールは、PROCEED の見込みや前回の判定にかかわらず呼ぶ。
-- ASK が出たら、Raguel の手順で Jev の裁定を受ける。Jev を使えないとき、または Jev が人に回したときは、人間の裁定を待つ。
-- STOP が出たら、人間の裁定を待つ。人間が止めると決めたら、run を停止する。
-- マージ・リリース後の障害やリグレッションの原因が、Codiel で PROCEED と判定された変更にあると
+- マージ・リリース後の障害やリグレッションの原因が、Codiel の run を通った変更にあると
   分かったら、人間(または気づいたエージェント)は incident としてその旨を明示的に申告する。
