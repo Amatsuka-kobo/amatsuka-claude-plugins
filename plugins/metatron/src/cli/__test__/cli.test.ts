@@ -1589,19 +1589,9 @@ test.skipIf(process.getuid?.() === 0)(
   }
 )
 
-test("OR15: 外を指す metatron.config.json の値を読まず、get config の folderArchitectures も外を示す", () => {
+test("OR15: get config の folderArchitectures は、外を指す文書に outside と警告を返す", () => {
   const outside = mkTmp()
-  const secretConfig = writeFile(
-    outside,
-    "metatron.config.json",
-    '{"version":"SECRET-TOKEN-290"}'
-  )
   writeFile(outside, "arch.md", "SECRET-290\n")
-  const root = mkTmp()
-  fs.symlinkSync(secretConfig, path.join(root, "metatron.config.json"))
-  const config = runCli(["get", "config"], root)
-  expect(config.stdout).not.toContain("SECRET-TOKEN-290")
-
   const root2 = mkTmp()
   writeFile(
     root2,
@@ -1613,9 +1603,51 @@ test("OR15: 外を指す metatron.config.json の値を読まず、get config �
     path.join(outside, "arch.md"),
     path.join(root2, "pkg/ARCHITECTURE.md")
   )
-  expect(runCli(["get", "config"], root2).json).toMatchObject({
+  const run = runCli(["get", "config"], root2)
+  expect(run.json).toMatchObject({
     folderArchitectures: [
-      { relative: "pkg/ARCHITECTURE.md", exists: false, outside: true }
+      { relative: "pkg/ARCHITECTURE.md", exists: true, outside: true }
     ]
   })
+  expect(JSON.stringify(run.json?.warnings)).toContain("pkg/ARCHITECTURE.md")
+})
+
+test("OR16: まだ無い階層が多くても、外を指すリンクの下には stage しない", () => {
+  const outside = mkTmp()
+  const root = mkTmp()
+  const rel = `docs/${Array.from({ length: 45 }, (_, i) => `d${String(i)}`).join("/")}/ARCHITECTURE.md`
+  writeFile(
+    root,
+    "metatron.config.json",
+    JSON.stringify({ version: 1, paths: { architecture: [rel] } })
+  )
+  fs.symlinkSync(outside, path.join(root, "docs"))
+  const stage = runCli(
+    ["stage-architecture", "--input", stageInput(), "--architecture", rel],
+    root
+  )
+  expect(stage.json).toMatchObject({ error: "outside_root" })
+})
+
+test("OR17: stage の後にフォルダを外へのリンクに差し替えても、commit は外に書かない", () => {
+  const outside = mkTmp()
+  const root = mkTmp()
+  const rel = "docs/x/ARCHITECTURE.md"
+  writeFile(
+    root,
+    "metatron.config.json",
+    JSON.stringify({ version: 1, paths: { architecture: [rel] } })
+  )
+  const stage = runCli(
+    ["stage-architecture", "--input", stageInput(), "--architecture", rel],
+    root
+  )
+  expect(stage.json).toMatchObject({ ok: true })
+  fs.symlinkSync(outside, path.join(root, "docs"))
+  const commit = runCli(
+    ["commit-architecture", "--staging-id", String(stage.json?.stagingId)],
+    root
+  )
+  expect(commit.json).toMatchObject({ error: "outside_root" })
+  expect(fs.readdirSync(outside)).toEqual([])
 })

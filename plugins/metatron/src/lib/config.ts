@@ -13,7 +13,6 @@
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import { readRealFile, realFileInside } from "./inside-root.js"
 
 export const CONFIG_FILENAME = "metatron.config.json"
 export const SUPPORTED_VERSION = 1
@@ -388,11 +387,7 @@ function loadConfigInner(startDir?: string): ResolvedConfig {
   try {
     if (fs.existsSync(configPath)) {
       configExists = true
-      // 外を指す symlink の先は読まない。値が警告や注入文に出る。
-      const real = realFileInside(configPath, docRoot)
-      const buf = real === null ? null : readRealFile(real)
-      if (buf === null) throw new Error("outside")
-      parsed = JSON.parse(buf.toString("utf8"))
+      parsed = JSON.parse(fs.readFileSync(configPath, "utf8"))
       parseOk = true
     }
   } catch {

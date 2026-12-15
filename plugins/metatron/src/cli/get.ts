@@ -14,6 +14,7 @@ import {
   parseArchitectureForRead
 } from "../lib/architecture.js"
 import { loadConfig, type ResolvedConfig } from "../lib/config.js"
+import { pathInside, realFileInside } from "../lib/inside-root.js"
 import { stringFlag } from "./args.js"
 import { outsideDocumentMessage, readDocument } from "./input.js"
 import {
@@ -56,12 +57,22 @@ export function runGetConfig(ctx: GetContext): void {
   const command = "get config"
   const config = configOf(ctx.cwd)
   const architecture = readDocument(config.architecturePath, config.docRoot)
+  // exists は存在だけを見る(読めるかは問わない)。outside は実体が docRoot の中の通常のファイルでないこと。
+  const folderArchitectures = config.folderArchitecturePaths.map((p) => ({
+    path: p,
+    relative: path.relative(config.docRoot, p).split(path.sep).join("/"),
+    exists: fs.existsSync(p),
+    outside:
+      !pathInside(p, config.docRoot) ||
+      (fs.existsSync(p) && realFileInside(p, config.docRoot) === null)
+  }))
   const warnings = [
     ...config.warnings,
     ...architecture.warnings,
-    ...(architecture.outside
-      ? [outsideDocumentMessage(config.architecturePath)]
-      : [])
+    ...[
+      ...(architecture.outside ? [config.architecturePath] : []),
+      ...folderArchitectures.filter((d) => d.outside).map((d) => d.path)
+    ].map(outsideDocumentMessage)
   ]
   noteWarnings(warnings)
   emitResult(command, {
@@ -78,14 +89,13 @@ export function runGetConfig(ctx: GetContext): void {
     // 移動を促す警告の候補。move-architecture --from に渡す。
     migrationCandidates: config.migrationCandidates,
     // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
-    folderArchitectures: config.folderArchitecturePaths.map((p) => {
-      const doc = readDocument(p, config.docRoot)
-      return {
-        relative: path.relative(config.docRoot, p).split(path.sep).join("/"),
-        exists: doc.exists,
-        outside: doc.outside
-      }
-    }),
+    folderArchitectures: folderArchitectures.map(
+      ({ relative, exists, outside }) => ({
+        relative,
+        exists,
+        outside
+      })
+    ),
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),

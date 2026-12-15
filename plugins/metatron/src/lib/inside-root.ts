@@ -46,25 +46,27 @@ export function readRealFile(real: string): Buffer | null {
 
 /**
  * p をリンクをたどって解決したパス。まだ無い部分は、最も近い実在の祖先の実体の下にそのまま付ける。
- * 切れたリンクは、その指す先をたどる。
+ * 切れたリンクは、その指す先をたどる。たどるリンクが 40 を超えたら例外を投げる(循環を含む)。
  */
-function resolveLoose(p: string, depth = 0): string {
+function resolveLoose(p: string, links = 0): string {
   try {
     return fs.realpathSync(p)
   } catch {
     // 続けて下で解決する
   }
   const parent = path.dirname(p)
-  if (parent === p || depth > 40) return p
+  if (parent === p) return p
   let link: string | null = null
   try {
     if (fs.lstatSync(p).isSymbolicLink()) link = fs.readlinkSync(p)
   } catch {
     // 無い・見えない要素は、名前のまま親の下に付ける
   }
-  return link === null
-    ? path.join(resolveLoose(parent, depth + 1), path.basename(p))
-    : resolveLoose(path.resolve(parent, link), depth + 1)
+  if (link === null) {
+    return path.join(resolveLoose(parent, links), path.basename(p))
+  }
+  if (links >= 40) throw new Error(`${p}: リンクが多すぎます`)
+  return resolveLoose(path.resolve(parent, link), links + 1)
 }
 
 /**

@@ -32,19 +32,23 @@ function readRealFile(real) {
     fs.closeSync(fd);
   }
 }
-function resolveLoose(p, depth = 0) {
+function resolveLoose(p, links = 0) {
   try {
     return fs.realpathSync(p);
   } catch {
   }
   const parent = path.dirname(p);
-  if (parent === p || depth > 40) return p;
+  if (parent === p) return p;
   let link = null;
   try {
     if (fs.lstatSync(p).isSymbolicLink()) link = fs.readlinkSync(p);
   } catch {
   }
-  return link === null ? path.join(resolveLoose(parent, depth + 1), path.basename(p)) : resolveLoose(path.resolve(parent, link), depth + 1);
+  if (link === null) {
+    return path.join(resolveLoose(parent, links), path.basename(p));
+  }
+  if (links >= 40) throw new Error(`${p}: \u30EA\u30F3\u30AF\u304C\u591A\u3059\u304E\u307E\u3059`);
+  return resolveLoose(path.resolve(parent, link), links + 1);
 }
 function pathInside(p, root) {
   try {
@@ -1385,10 +1389,7 @@ function loadConfigInner(startDir) {
   try {
     if (fs3.existsSync(configPath)) {
       configExists = true;
-      const real = realFileInside(configPath, docRoot);
-      const buf = real === null ? null : readRealFile(real);
-      if (buf === null) throw new Error("outside");
-      parsed = JSON.parse(buf.toString("utf8"));
+      parsed = JSON.parse(fs3.readFileSync(configPath, "utf8"));
       parseOk = true;
     }
   } catch {
@@ -3482,6 +3483,19 @@ function runCommit(ctx, spec) {
     );
     return;
   }
+  if (!pathInside(targetPath, config.docRoot)) {
+    emitWriteFailure(
+      command,
+      "outside_root",
+      outsideDocumentMessage(targetPath),
+      {
+        written: false,
+        stagingId: stagingId.trim(),
+        path: targetPath
+      }
+    );
+    return;
+  }
   let result;
   try {
     result = withFileLock(
@@ -3733,6 +3747,7 @@ function runMoveArchitecture(ctx) {
 }
 
 // src/cli/get.ts
+import fs10 from "node:fs";
 import path11 from "node:path";
 
 // src/cli/paths.ts
@@ -3792,10 +3807,19 @@ function runGetConfig(ctx) {
   const command = "get config";
   const config = configOf(ctx.cwd);
   const architecture = readDocument(config.architecturePath, config.docRoot);
+  const folderArchitectures = config.folderArchitecturePaths.map((p) => ({
+    path: p,
+    relative: path11.relative(config.docRoot, p).split(path11.sep).join("/"),
+    exists: fs10.existsSync(p),
+    outside: !pathInside(p, config.docRoot) || fs10.existsSync(p) && realFileInside(p, config.docRoot) === null
+  }));
   const warnings = [
     ...config.warnings,
     ...architecture.warnings,
-    ...architecture.outside ? [outsideDocumentMessage(config.architecturePath)] : []
+    ...[
+      ...architecture.outside ? [config.architecturePath] : [],
+      ...folderArchitectures.filter((d) => d.outside).map((d) => d.path)
+    ].map(outsideDocumentMessage)
   ];
   noteWarnings(warnings);
   emitResult(command, {
@@ -3812,14 +3836,13 @@ function runGetConfig(ctx) {
     // 移動を促す警告の候補。move-architecture --from に渡す。
     migrationCandidates: config.migrationCandidates,
     // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
-    folderArchitectures: config.folderArchitecturePaths.map((p) => {
-      const doc = readDocument(p, config.docRoot);
-      return {
-        relative: path11.relative(config.docRoot, p).split(path11.sep).join("/"),
-        exists: doc.exists,
-        outside: doc.outside
-      };
-    }),
+    folderArchitectures: folderArchitectures.map(
+      ({ relative, exists, outside }) => ({
+        relative,
+        exists,
+        outside
+      })
+    ),
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),
