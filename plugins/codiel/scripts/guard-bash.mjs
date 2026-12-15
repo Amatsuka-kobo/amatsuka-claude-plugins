@@ -2,13 +2,13 @@
 
 // src/hooks/guard-bash.ts
 import { spawnSync } from "node:child_process";
-import fs5 from "node:fs";
-import os2 from "node:os";
-import path5 from "node:path";
+import fs3 from "node:fs";
+import os from "node:os";
+import path3 from "node:path";
 
 // src/codiel-state.ts
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs2 from "node:fs";
+import path2 from "node:path";
 
 // src/hooks/lib.ts
 import fs from "node:fs";
@@ -107,103 +107,6 @@ function findMainRoot(startDir) {
   return findProjectRoot(startDir);
 }
 
-// src/raguel-records.ts
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import fs2 from "node:fs";
-import os from "node:os";
-import path2 from "node:path";
-var DEFAULT_CASES_DIR = "~/.raguel";
-function isObject(v) {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-function readJsonObject(file) {
-  let parsed;
-  try {
-    parsed = JSON.parse(fs2.readFileSync(file, "utf8"));
-  } catch {
-    throw new Error(`Raguel \u306E\u8A2D\u5B9A ${file} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093`);
-  }
-  if (!isObject(parsed))
-    throw new Error(
-      `Raguel \u306E\u8A2D\u5B9A ${file} \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
-  return parsed;
-}
-function readStorage(mainRoot) {
-  let raguel;
-  const env = process.env.RAGUEL_CONFIG;
-  if (env) raguel = readJsonObject(env);
-  else {
-    const file = path2.join(mainRoot, ".codiel", "config.json");
-    if (!fs2.existsSync(file)) return {};
-    raguel = readJsonObject(file).raguel;
-    if (raguel === void 0) return {};
-    if (!isObject(raguel))
-      throw new Error(`${file} \u306E raguel \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
-  }
-  const storage = raguel.storage;
-  if (storage === void 0) return {};
-  if (!isObject(storage))
-    throw new Error("raguel.storage \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044");
-  const text = (key) => {
-    const v = storage[key];
-    if (v === void 0) return void 0;
-    if (typeof v !== "string")
-      throw new Error(`raguel.storage.${key} \u306F\u6587\u5B57\u5217\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
-    return v;
-  };
-  return { casesDir: text("casesDir"), projectId: text("projectId") };
-}
-function resolveCasesDir(mainRoot, configured) {
-  const dir = configured || DEFAULT_CASES_DIR;
-  if (dir === "~") return path2.resolve(os.homedir());
-  if (dir.startsWith("~/") || dir.startsWith("~\\"))
-    return path2.resolve(os.homedir(), dir.slice(2));
-  return path2.resolve(mainRoot, dir);
-}
-function realpathOrResolve(p) {
-  try {
-    return fs2.realpathSync(p);
-  } catch {
-    return path2.resolve(p);
-  }
-}
-function gitCommonDir(dir) {
-  try {
-    const out = execFileSync(
-      "git",
-      ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    ).trim();
-    return out ? realpathOrResolve(out) : null;
-  } catch {
-    return null;
-  }
-}
-function resolveProjectId(projectRoot, storageProjectId) {
-  if (storageProjectId) return storageProjectId;
-  const common = gitCommonDir(projectRoot);
-  const base = common ?? realpathOrResolve(projectRoot);
-  let name;
-  if (common === null) name = path2.basename(base);
-  else if (path2.basename(base) === ".git")
-    name = path2.basename(path2.dirname(base));
-  else name = path2.basename(base).replace(/\.git$/, "");
-  const hash = createHash("sha256").update(base).digest("hex").slice(0, 12);
-  return `${name}-${hash}`;
-}
-function resolveRaguelStore(mainRoot) {
-  const storage = readStorage(mainRoot);
-  const casesDir = resolveCasesDir(mainRoot, storage.casesDir);
-  const projectId = resolveProjectId(mainRoot, storage.projectId);
-  return {
-    casesDir,
-    projectId,
-    projectDir: path2.join(casesDir, "cases", projectId)
-  };
-}
-
 // src/codiel-state.ts
 var STAGES = [
   ["intent"],
@@ -224,7 +127,7 @@ var STAGES = [
 ];
 var PHASES = STAGES.flat();
 function readState(p) {
-  const st = JSON.parse(fs3.readFileSync(p, "utf8"));
+  const st = JSON.parse(fs2.readFileSync(p, "utf8"));
   if (st.version === 2 && st.phases && !("workflow" in st.phases))
     st.phases.workflow = {
       status: "passed",
@@ -250,32 +153,32 @@ function readState(p) {
   return st;
 }
 function runDir(root, slug) {
-  return path3.join(root, ".codiel", "runs", slug);
+  return path2.join(root, ".codiel", "runs", slug);
 }
 function runStatePath(root, slug) {
-  return path3.join(runDir(root, slug), "state.json");
+  return path2.join(runDir(root, slug), "state.json");
 }
 function legacyRun(root, slug) {
   const dir = runDir(root, slug);
-  if (!fs3.existsSync(dir)) return null;
-  const ns = fs3.readdirSync(dir).filter((d) => /^try-\d+$/.test(d)).map((d) => Number(d.slice(4))).sort((a, b) => b - a);
+  if (!fs2.existsSync(dir)) return null;
+  const ns = fs2.readdirSync(dir).filter((d) => /^try-\d+$/.test(d)).map((d) => Number(d.slice(4))).sort((a, b) => b - a);
   for (const n of ns) {
-    const p = path3.join(dir, `try-${n}`, "state.json");
-    if (fs3.existsSync(p))
+    const p = path2.join(dir, `try-${n}`, "state.json");
+    if (fs2.existsSync(p))
       return { statePath: p, state: readState(p), legacy: true };
   }
   return null;
 }
 function readRun(root, slug) {
   const p = runStatePath(root, slug);
-  if (fs3.existsSync(p)) return { statePath: p, state: readState(p) };
+  if (fs2.existsSync(p)) return { statePath: p, state: readState(p) };
   return legacyRun(root, slug);
 }
 function allRuns(root, broken = []) {
-  const runsRoot = path3.join(root, ".codiel", "runs");
-  if (!fs3.existsSync(runsRoot)) return [];
+  const runsRoot = path2.join(root, ".codiel", "runs");
+  if (!fs2.existsSync(runsRoot)) return [];
   const found = [];
-  for (const d of fs3.readdirSync(runsRoot, { withFileTypes: true })) {
+  for (const d of fs2.readdirSync(runsRoot, { withFileTypes: true })) {
     if (!d.isDirectory()) continue;
     let r = null;
     let isBroken = false;
@@ -285,7 +188,7 @@ function allRuns(root, broken = []) {
     } catch {
       isBroken = true;
     }
-    const direct = fs3.existsSync(path3.join(runsRoot, d.name, "state.json"));
+    const direct = fs2.existsSync(path2.join(runsRoot, d.name, "state.json"));
     if (isBroken) {
       process.stderr.write(
         `codiel: \u58CA\u308C\u305F state \u306E run \u3092\u98DB\u3070\u3057\u307E\u3057\u305F: ${d.name}
@@ -306,7 +209,7 @@ function findActiveRun(root) {
     if (st.status !== "active" && st.status !== "awaiting_human") continue;
     if (!best || st.updatedAt > best.state.updatedAt)
       best = {
-        dir: path3.dirname(r.statePath),
+        dir: path2.dirname(r.statePath),
         statePath: r.statePath,
         state: st
       };
@@ -322,10 +225,10 @@ function stoppedAdjustRuns(root) {
 }
 var STOPPED_ADJUST_GUIDE = "\u81EA\u5206\u3067 codiel-state reopen \u3092\u547C\u3070\u305A\u306B\u3001\u4EBA\u3078\u4F1D\u3048\u3066\u304F\u3060\u3055\u3044\u3002\u89E3\u9664\u3059\u308B\u306B\u306F\u3001\u4EBA\u304C\u305D\u306E run \u306E intent \u306E\u30D1\u30B9\u3067 /codiel:run \u3092\u5B9F\u884C\u3057\u3066\u518D\u958B\u3057(\u623B\u308A\u5148\u306F\u4EBA\u304C\u6C7A\u3081\u308B)\u3001adjust-end \u3067 adjust \u3092\u7D42\u3048\u307E\u3059\u3002adjust \u306E\u9014\u4E2D\u3067 stop \u3059\u308B\u3068\u3001\u307E\u305F\u540C\u3058\u62D2\u5426\u306B\u623B\u308A\u307E\u3059\u3002\u305D\u306E run \u3092\u518D\u958B\u305B\u305A\u306B\u6368\u3066\u308B\u3068\u304D\u306F\u3001codiel-state reopen --slug <slug> --to <adjust \u4EE5\u5916\u306E\u30D5\u30A7\u30FC\u30BA> \u306E\u5F8C\u306B stop \u3067\u6B62\u3081\u307E\u3059(adjustBaseHead \u304C\u6D88\u3048\u308B)\u3002\u6B62\u3081\u305F adjust \u306E run \u304C2\u3064\u4EE5\u4E0A\u3042\u308B\u3068\u304D\u306F\u30011\u3064\u305A\u3064\u3053\u306E\u3069\u3061\u3089\u304B\u3067\u7247\u4ED8\u3051\u307E\u3059\u3002state.json \u3092\u8AAD\u3081\u306A\u3044 run \u3082\u3001\u6B62\u3081\u305F adjust \u306E run \u304B\u3092\u78BA\u304B\u3081\u3089\u308C\u306A\u3044\u306E\u3067\u6570\u3048\u307E\u3059\u3002\u305D\u306E run \u306E state \u3092\u4EBA\u304C\u76F4\u3059\u304B\u3001run \u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u4EBA\u304C\u7247\u4ED8\u3051\u308B\u307E\u3067\u62D2\u307F\u307E\u3059";
 function subDir(parent, sub) {
-  return path3.join(path3.dirname(parent.statePath), "subs", sub);
+  return path2.join(path2.dirname(parent.statePath), "subs", sub);
 }
 function readSubState(parent, sub) {
-  const st = readState(path3.join(subDir(parent, sub), "state.json"));
+  const st = readState(path2.join(subDir(parent, sub), "state.json"));
   st.integration = parent.state.integration;
   st.imageUpload = parent.state.imageUpload;
   st.knowledgeTarget = parent.state.knowledgeTarget;
@@ -390,38 +293,6 @@ function withoutInertBodies(cmd) {
   return lines.join("\n");
 }
 
-// src/hooks/runs.ts
-import fs4 from "node:fs";
-import path4 from "node:path";
-var UNFINISHED = /* @__PURE__ */ new Set([
-  "active",
-  "awaiting_human",
-  "awaiting_outcome",
-  "stopped"
-]);
-function unfinishedRuns(root) {
-  const runsRoot = path4.join(root, ".codiel", "runs");
-  let dirs;
-  try {
-    dirs = fs4.readdirSync(runsRoot, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  return dirs.flatMap((d) => {
-    if (!d.isDirectory()) return [];
-    const direct = fs4.existsSync(path4.join(runsRoot, d.name, "state.json"));
-    try {
-      const r = readRun(root, d.name);
-      if (r === null || r.legacy) return [];
-      if (typeof r.state.phases !== "object" || r.state.phases === null)
-        return direct ? [d.name] : [];
-      return UNFINISHED.has(r.state.status) ? [d.name] : [];
-    } catch {
-      return direct ? [d.name] : [];
-    }
-  });
-}
-
 // src/hooks/guard-bash.ts
 var SEGMENT_SPLIT_RE = /;|&&|&|\|\||\||\n/;
 function joinContinuedLines(cmd) {
@@ -439,7 +310,7 @@ var VALUE_TAKING_OPTS = [
 ];
 function isGitToken(tok) {
   const stripped = tok.replace(/^\(+/, "");
-  return ["git", "hub"].includes(path5.basename(stripped));
+  return ["git", "hub"].includes(path3.basename(stripped));
 }
 function gitCommandsByTokens(cmd) {
   return parseCommands(cmd) ?? splitLoosely(cmd);
@@ -676,8 +547,8 @@ function parseCommands(text) {
   parseList();
   if (unclosed) return void 0;
   for (const words of [...commands]) {
-    const shellAt = words.findIndex((w) => SHELLS.includes(path5.basename(w)));
-    const envAt = words.findIndex((w) => path5.basename(w) === "env");
+    const shellAt = words.findIndex((w) => SHELLS.includes(path3.basename(w)));
+    const envAt = words.findIndex((w) => path3.basename(w) === "env");
     for (let k = 1; k < words.length; k++) {
       const prev = words[k - 1];
       if (envAt !== -1 && envAt < k) {
@@ -791,7 +662,7 @@ function readBodyFile(flag, file, cwd) {
       `${flag} \u306B - (\u6A19\u6E96\u5165\u529B)\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093\u3002\u672C\u6587\u3092\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u304D\u3001\u30D1\u30B9\u3067\u6E21\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
     );
   try {
-    return fs5.readFileSync(path5.resolve(cwd, file), "utf8");
+    return fs3.readFileSync(path3.resolve(cwd, file), "utf8");
   } catch {
     return emit("deny", `${flag} \u306E\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093: ${file}`);
   }
@@ -916,7 +787,7 @@ function teeOrSedWrites(words, hit) {
     else if (/^[<>]+$/.test(words[k])) k++;
   }
   const after = (name) => {
-    const at = args.findIndex((a) => path5.basename(a) === name);
+    const at = args.findIndex((a) => path3.basename(a) === name);
     return at === -1 ? [] : args.slice(at + 1);
   };
   const sedArgs = after("sed");
@@ -936,7 +807,7 @@ function cwdCandidatesOf(commands, cwd) {
   const out = /* @__PURE__ */ new Set([cwd]);
   for (const dir of cdTargets(commands)) {
     for (const c of [...out]) {
-      out.add(path5.resolve(c, expandHome(dir)));
+      out.add(path3.resolve(c, expandHome(dir)));
       out.add(resolvePhysicalPath(c, expandHome(dir)));
       if (out.size > MAX_CWD_CANDIDATES) return null;
     }
@@ -955,14 +826,14 @@ function stateJsonProblem(cmd, cwd) {
   const lineCommands = gitCommandsByLines(withoutInertBodies(cmd));
   const root = findMainRoot(cwd);
   const runsDirs = [
-    path5.join(root, ".codiel", "runs"),
-    resolvePhysicalPath(root, path5.join(".codiel", "runs"))
+    path3.join(root, ".codiel", "runs"),
+    resolvePhysicalPath(root, path3.join(".codiel", "runs"))
   ];
   const underRuns = (p) => runsDirs.some((d) => isUnder(p, d));
   const cwds = cwdCandidates(tokenCommands, lineCommands, cwd);
   if (cwds === null) return "cd \u304C\u591A\u3059\u304E\u3066\u66F8\u304D\u8FBC\u307F\u5148\u3092\u5224\u5B9A\u3067\u304D\u306A\u3044";
   const resolved = (word) => cwds.flatMap((c) => {
-    const lexical = path5.resolve(c, expandHome(word));
+    const lexical = path3.resolve(c, expandHome(word));
     return [
       lexical,
       resolvePhysicalPath(c, expandHome(word)),
@@ -970,7 +841,7 @@ function stateJsonProblem(cmd, cwd) {
     ];
   });
   const isStateFile = (word) => word !== void 0 && word !== "" && (STATE_JSON_RE.test(word) || resolved(word).some(
-    (p) => (path5.basename(p) === "state.json" || path5.basename(path5.dirname(p)) === "archive" && p.endsWith(".json")) && underRuns(p)
+    (p) => (path3.basename(p) === "state.json" || path3.basename(path3.dirname(p)) === "archive" && p.endsWith(".json")) && underRuns(p)
   ));
   const holdsState = (word) => resolved(word).some(
     (p) => runsDirs.some((d) => isUnder(d, p)) || underRuns(p) && !isRegularFile(p)
@@ -980,7 +851,7 @@ function stateJsonProblem(cmd, cwd) {
   );
   const fileOpWrites = (words, at) => {
     if (at < 0 || at >= words.length) return false;
-    const name = path5.basename(words[at]);
+    const name = path3.basename(words[at]);
     if (!STATE_FILE_COMMANDS.includes(name)) return false;
     const args = [];
     let targetDir;
@@ -1010,7 +881,7 @@ function stateJsonProblem(cmd, cwd) {
     if (dest !== void 0) {
       if (parents && touchesRuns(dest)) return true;
       for (const src of sources) {
-        if (touchesRuns(noTargetDir ? dest : `${dest}/${path5.basename(src)}`))
+        if (touchesRuns(noTargetDir ? dest : `${dest}/${path3.basename(src)}`))
           return true;
         if (parents && [src, expandHome(src)].some(
           (s) => touchesRuns(`${dest}/${s.replace(/^\/+/, "")}`)
@@ -1024,12 +895,12 @@ function stateJsonProblem(cmd, cwd) {
   const byTokens = tokenCommands.some(
     (words, ci) => redirectsTo(tokenCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || fileOpWrites(
       words,
-      words.findIndex((w) => STATE_FILE_COMMANDS.includes(path5.basename(w)))
+      words.findIndex((w) => STATE_FILE_COMMANDS.includes(path3.basename(w)))
     )
   );
   const byLines = lineCommands.some(
     (words, ci) => redirectsTo(lineCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || words.some(
-      (_, k) => (k === 0 || words[k - 1] === "<<<" || /^-\w*c$/.test(words[k - 1]) && words.slice(0, k - 1).some((w) => SHELLS.includes(path5.basename(w)))) && fileOpWrites(words, k)
+      (_, k) => (k === 0 || words[k - 1] === "<<<" || /^-\w*c$/.test(words[k - 1]) && words.slice(0, k - 1).some((w) => SHELLS.includes(path3.basename(w)))) && fileOpWrites(words, k)
     )
   );
   return byTokens || byLines ? "state.json \u3078\u306E\u30B7\u30A7\u30EB\u7D4C\u7531\u306E\u66F8\u304D\u8FBC\u307F\u304B\u524A\u9664" : void 0;
@@ -1058,40 +929,28 @@ function isParentsOption(a) {
 }
 function isRegularFile(p) {
   try {
-    return fs5.statSync(p).isFile();
+    return fs3.statSync(p).isFile();
   } catch {
     return false;
   }
 }
+function isUnder(p, dir) {
+  const rel = path3.relative(dir, p);
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${path3.sep}`) && !path3.isAbsolute(rel);
+}
 var FILE_COMMANDS = ["cp", "mv", "rm", "dd", "install"];
 var CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i;
-function isUnder(p, dir) {
-  const rel = path5.relative(dir, p);
-  return rel === "" || rel !== ".." && !rel.startsWith(`..${path5.sep}`) && !path5.isAbsolute(rel);
-}
-function raguelTargets(root, withConfig) {
-  const files = withConfig ? [path5.join(root, ".codiel", "config.json")] : [];
-  const env = process.env.RAGUEL_CONFIG;
-  if (env && withConfig) files.push(path5.resolve(env));
-  let casesDir = null;
-  try {
-    casesDir = resolveRaguelStore(root).casesDir;
-  } catch {
-  }
-  return { files, casesDir };
-}
 function expandHome(word) {
-  return word.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, os2.homedir());
+  return word.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, os.homedir());
 }
 function wordPath(word, cwd) {
-  return path5.resolve(cwd, expandHome(word));
+  return path3.resolve(cwd, expandHome(word));
 }
-function writesRaguelFiles(cmd, cwd, t) {
-  const isTarget = (abs) => t.files.length > 0 && CODIEL_CONFIG_RE.test(abs) || t.files.includes(abs) || t.casesDir !== null && isUnder(abs, t.casesDir);
-  const contains = (abs) => t.files.some((f) => isUnder(f, abs)) || t.casesDir !== null && isUnder(t.casesDir, abs);
-  const isParent = (abs, args) => t.files.some(
-    (f) => path5.dirname(f) === abs && args.some((a) => path5.basename(a) === path5.basename(f))
-  );
+function writesCodielConfig(cmd, cwd, root) {
+  const config = path3.join(root, ".codiel", "config.json");
+  const isTarget = (abs) => CODIEL_CONFIG_RE.test(abs);
+  const contains = (abs) => isUnder(config, abs);
+  const isParent = (abs, args) => path3.dirname(config) === abs && args.some((a) => path3.basename(a) === "config.json");
   const commands = parseCommands(cmd) ?? splitLoosely(cmd);
   const cwds = cwdCandidatesOf(commands, cwd) ?? [cwd];
   const paths = (word) => cwds.map((c) => wordPath(word, c));
@@ -1106,9 +965,9 @@ function writesRaguelFiles(cmd, cwd, t) {
     const words = commands[ci];
     if (redirectsTo(commands, ci, hit) || teeOrSedWrites(words, hit))
       return found;
-    const at = words.findIndex((w) => FILE_COMMANDS.includes(path5.basename(w)));
+    const at = words.findIndex((w) => FILE_COMMANDS.includes(path3.basename(w)));
     if (at === -1) continue;
-    const name = path5.basename(words[at]);
+    const name = path3.basename(words[at]);
     const args = [];
     for (const a of words.slice(at + 1)) {
       if (name === "dd") {
@@ -1286,14 +1145,14 @@ function hasDotSegment(p) {
 }
 function isDirectory(p) {
   try {
-    return fs5.statSync(p).isDirectory();
+    return fs3.statSync(p).isDirectory();
   } catch {
     return false;
   }
 }
 function cdPrefixLength(commands) {
   let k = 0;
-  while (k < commands.length - 1 && commands[k].words[0] === "cd" && commands[k].words.length === 2 && path5.isAbsolute(commands[k].words[1]) && !hasDotSegment(commands[k].words[1]) && isDirectory(commands[k].words[1]) && (k === 0 || commands[k].sep === "&&") && commands[k + 1].sep === "&&")
+  while (k < commands.length - 1 && commands[k].words[0] === "cd" && commands[k].words.length === 2 && path3.isAbsolute(commands[k].words[1]) && !hasDotSegment(commands[k].words[1]) && isDirectory(commands[k].words[1]) && (k === 0 || commands[k].sep === "&&") && commands[k + 1].sep === "&&")
     k++;
   return k;
 }
@@ -1324,7 +1183,7 @@ function postCommandDirs(commands, cwd) {
   const dirs = [];
   for (const c of commands.slice(start)) {
     const shape = pushShape(c.words);
-    if (shape) dirs.push(shape.dirs.reduce((d, x) => path5.resolve(d, x), cur));
+    if (shape) dirs.push(shape.dirs.reduce((d, x) => path3.resolve(d, x), cur));
     const gh = ghAction(c.words);
     if (gh && GH_STATE_COMMANDS.includes(`${gh.object} ${gh.action}`))
       dirs.push(cur);
@@ -1376,7 +1235,7 @@ function payloadOf(literals, files, cwd) {
   const read = (file) => {
     try {
       if (file === "-") throw new Error("stdin");
-      return fs5.readFileSync(path5.resolve(cwd, file), "utf8");
+      return fs3.readFileSync(path3.resolve(cwd, file), "utf8");
     } catch {
       unreadable = true;
       return "";
@@ -1470,30 +1329,12 @@ var ARG_READERS = new Set(
 );
 var EXEC_OPTIONS = /* @__PURE__ */ new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 function gitIsReaderArg(tokens) {
-  return ARG_READERS.has(path5.basename(tokens[0])) && !tokens.some((t) => EXEC_OPTIONS.has(t) || path5.basename(t) === "xargs");
+  return ARG_READERS.has(path3.basename(tokens[0])) && !tokens.some((t) => EXEC_OPTIONS.has(t) || path3.basename(t) === "xargs");
 }
 var gitLfsInstalled;
 function hasGitLfs() {
   gitLfsInstalled ??= spawnSync("git-lfs", ["version"], { timeout: 5e3 }).status === 0;
   return gitLfsInstalled;
-}
-var ASSIGN_PREFIXES = new Set(
-  "export declare typeset local readonly env sudo command builtin exec time nice nohup timeout { ! if then else elif do while until".split(
-    " "
-  )
-);
-var PREFIX_VALUE_OPTS = new Set(
-  "-C -u -s -k -n -g --chdir --unset --signal --kill-after --adjustment --user --group".split(
-    " "
-  )
-);
-function isPrefixWord(words, j) {
-  const p = words[j];
-  return /^[A-Za-z_]\w*\+?=/.test(p) || ASSIGN_PREFIXES.has(path5.basename(p)) || p.startsWith("-") || /^\d+[smhd]?$/.test(p) || PREFIX_VALUE_OPTS.has(words[j - 1] ?? "");
-}
-function inAssignPosition(words, k) {
-  for (let j = 0; j < k; j++) if (!isPrefixWord(words, j)) return false;
-  return true;
 }
 function remoteWrites(cmd, cwd) {
   const res = { push: false, pr: false };
@@ -1510,7 +1351,7 @@ function remoteWrites(cmd, cwd) {
   );
   const relocates = CONFIG_RELOCATION_RE.test(cmd) || commands.some(
     (words) => CONFIG_RELOCATION_RE.test(
-      words.map((w) => w.includes("/") ? path5.normalize(w) : w).join(" ")
+      words.map((w) => w.includes("/") ? path3.normalize(w) : w).join(" ")
     )
   );
   let gitAliases;
@@ -1540,9 +1381,9 @@ function remoteWrites(cmd, cwd) {
   let ghAliases;
   const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd) || GH_CONFIG_RELOCATION_RE.test(cmd) || commands.some((words) => GH_CONFIG_RELOCATION_RE.test(words.join(" ")));
   for (const words of commands) {
-    if (words.some((w) => GIT_PUSH_BINARY_RE.test(path5.basename(w))))
+    if (words.some((w) => GIT_PUSH_BINARY_RE.test(path3.basename(w))))
       res.push = true;
-    const interp = words.findIndex((w) => INTERPRETER_RE.test(path5.basename(w)));
+    const interp = words.findIndex((w) => INTERPRETER_RE.test(path3.basename(w)));
     if (interp !== -1) {
       for (let k = interp + 1; k < words.length - 1; k++)
         if (CODE_OPTION_RE.test(words[k]))
@@ -1552,8 +1393,8 @@ function remoteWrites(cmd, cwd) {
           });
     }
     for (let at = 0; at < words.length; at++) {
-      if (!["gh", "curl", "wget"].includes(path5.basename(words[at]))) continue;
-      const name = path5.basename(words[at]);
+      if (!["gh", "curl", "wget"].includes(path3.basename(words[at]))) continue;
+      const name = path3.basename(words[at]);
       const rest = words.slice(at + 1);
       if (name === "curl" || name === "wget") {
         if (rest.some((w) => GITHUB_HOST_RE.test(w))) add(curlWrites(rest, cwd));
@@ -1603,32 +1444,6 @@ function remoteWrites(cmd, cwd) {
   }
   return res;
 }
-function swapsRaguelConfig(cmd) {
-  const tokens = parseCommands(cmd) ?? splitLoosely(cmd);
-  for (const words of [
-    ...tokens,
-    ...gitCommandsByLines(withoutInertBodies(cmd))
-  ])
-    for (const [k, w] of words.entries()) {
-      if (/^RAGUEL_CONFIG\+?=/.test(w) && inAssignPosition(words, k))
-        return true;
-      if (/^(-u|--unset=)RAGUEL_CONFIG$/.test(w)) return true;
-      if (w === "RAGUEL_CONFIG" && (["-u", "--unset"].includes(words[k - 1] ?? "") || words.slice(0, k).includes("unset")))
-        return true;
-    }
-  for (const words of tokens) {
-    const envAt = words.findIndex(
-      (w, k) => path5.basename(w) === "env" && inAssignPosition(words, k)
-    );
-    if (envAt === -1) continue;
-    for (const w of words.slice(envAt + 1)) {
-      if (!w.startsWith("-")) break;
-      if (w === "-" || w === "--ignore-environment" || /^-[A-Za-z]*i/.test(w))
-        return true;
-    }
-  }
-  return false;
-}
 function targetDirs(cmd, cwd) {
   const commands = parseCommands(cmd) ?? splitLoosely(cmd);
   const dirs = cdTargets(commands);
@@ -1638,7 +1453,7 @@ function targetDirs(cmd, cwd) {
         dirs.push(words[k + 1]);
       else if (w.startsWith("--chdir=")) dirs.push(w.slice("--chdir=".length));
     }
-  return dirs.map((d) => path5.resolve(cwd, expandHome(d)));
+  return dirs.map((d) => path3.resolve(cwd, expandHome(d)));
 }
 try {
   const input = await readStdin();
@@ -1672,25 +1487,18 @@ try {
     if (triggered) emit("deny", `\u7981\u6B62\u30B3\u30DE\u30F3\u30C9: ${why}`);
   const roots = [
     ...new Set([cwd, ...targetDirs(cmd, cwd)].map((d) => findMainRoot(d)))
-  ].filter((r) => fs5.existsSync(path5.join(r, ".codiel", "runs")));
+  ].filter((r) => fs3.existsSync(path3.join(r, ".codiel", "runs")));
   if (roots.length === 0) pass();
   const actives = roots.flatMap((r) => {
     const run = findActiveRun(r);
     return run ? [{ root: r, run }] : [];
   });
-  for (const r of roots) {
-    const active = actives.some((a) => a.root === r);
-    if (!active && unfinishedRuns(r).length === 0) continue;
-    const raguelWord = writesRaguelFiles(cmd, cwd, raguelTargets(r, active));
-    if (raguelWord !== void 0)
+  for (const { root } of actives) {
+    const word = writesCodielConfig(cmd, cwd, root);
+    if (word !== void 0)
       emit(
         "deny",
-        `Raguel \u306E\u8A2D\u5B9A\u3068\u8A18\u9332(${raguelWord})\u306F\u30B7\u30A7\u30EB\u3067\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u8A18\u9332\u306F\u7D42\u308F\u3063\u3066\u3044\u306A\u3044 run(active\u30FBawaiting_human\u30FBawaiting_outcome\u30FBstopped)\u304C\u3042\u308B\u9593\u3001\u8A2D\u5B9A\u306F run \u304C active\u30FBawaiting_human \u306E\u9593\u5B88\u308A\u307E\u3059\u3002\u30B2\u30FC\u30C8\u306E\u507D\u88C5\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u6B62\u3081\u305F run \u3092\u7247\u4ED8\u3051\u308B(\u4EBA\u304C\u518D\u958B\u3057\u3066\u7D42\u3048\u308B\u304B\u3001run \u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u6D88\u3059)\u3068\u3001\u8A18\u9332\u306E\u4FDD\u8B77\u306F\u5916\u308C\u307E\u3059`
-      );
-    if (active && swapsRaguelConfig(cmd))
-      emit(
-        "deny",
-        "run \u304C active\u30FBawaiting_human \u306E\u9593\u306F\u3001RAGUEL_CONFIG \u3092\u4EE3\u5165\u30FB\u524A\u9664\u3059\u308B\u30B3\u30DE\u30F3\u30C9\u3068 env -i \u3092\u4F7F\u3048\u307E\u305B\u3093\u3002Raguel \u306E\u8A18\u9332\u306E\u7F6E\u304D\u5834\u3092\u5DEE\u3057\u66FF\u3048\u308B\u3068\u3001codiel-state \u304C\u88C1\u5B9A\u306E\u7121\u3044 ASK \u3068 STOP \u3092\u6570\u3048\u305A\u306B\u30D5\u30A7\u30FC\u30BA\u3092\u623B\u305B\u308B\u305F\u3081\u3067\u3059"
+        `.codiel/config.json(${word})\u306F\u30B7\u30A7\u30EB\u3067\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002run \u304C active\u30FBawaiting_human \u306E\u9593\u3001testsDir \u3068 runsDir \u3092\u66F8\u304D\u63DB\u3048\u3066\u3001\u30C6\u30B9\u30C8\u306E\u4FDD\u8B77\u3068 run \u306E\u6587\u66F8\u306E\u78BA\u8A8D\u3092\u5916\u3059\u306E\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044`
       );
   }
   const extra = remoteWrites(cmd, cwd);

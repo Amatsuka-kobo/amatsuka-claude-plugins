@@ -29,19 +29,17 @@ export interface HookOutput {
   permissionDecisionReason: string
 }
 
-// env を渡すと、フックの環境変数に足す(RAGUEL_CONFIG を指すときに使う)
 export function hook(
   cwd: string,
   toolName: string,
-  filePath: string,
-  env: Record<string, string> = {}
+  filePath: string
 ): HookOutput | null {
   const input = JSON.stringify({
     cwd,
     tool_name: toolName,
     tool_input: { file_path: filePath }
   })
-  const out = runTs(HOOK, [], { input, env: { ...process.env, ...env } })
+  const out = runTs(HOOK, [], { input })
   if (out === "") return null
   return (JSON.parse(out) as { hookSpecificOutput: HookOutput })
     .hookSpecificOutput

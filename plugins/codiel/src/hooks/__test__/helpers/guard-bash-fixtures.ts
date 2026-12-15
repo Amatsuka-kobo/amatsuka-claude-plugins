@@ -26,7 +26,7 @@ export interface HookOutput {
   permissionDecisionReason: string
 }
 
-// env を渡すと、フックの環境変数に足す(RAGUEL_CONFIG を指すときに使う)
+// env を渡すと、フックの環境変数に足す(利用者の gh の設定を避けるときに使う)
 export function hook(
   cwd: string,
   command: string,

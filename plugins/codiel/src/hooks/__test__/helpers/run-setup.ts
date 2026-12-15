@@ -21,7 +21,7 @@ export const INIT_FLAGS = [
 ]
 
 // Raguel の設定。cli が RAGUEL_CONFIG でこのファイルを指す
-export function raguelConfigPath(root: string): string {
+function raguelConfigPath(root: string): string {
   return path.join(root, ".raguel", "config.json")
 }
 
