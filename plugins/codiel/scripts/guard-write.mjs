@@ -102,7 +102,7 @@ function realpathOrSelf(dir) {
     return dir;
   }
 }
-function readConfigInside(configPath, docRoot) {
+function readTextInside(configPath, docRoot) {
   let real;
   try {
     real = fs.realpathSync(configPath);
@@ -287,7 +287,7 @@ function loadPathsConfig(startDir) {
   let parseOk = false;
   try {
     if (existsSafe(configPath)) {
-      const text = readConfigInside(configPath, docRoot);
+      const text = readTextInside(configPath, docRoot);
       if (text === null) {
         warnings.push(
           "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u5B9F\u4F53\u304C\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307E\u305A\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
@@ -423,16 +423,17 @@ function validateDomainsValue(value) {
 }
 function readDomainsResult(startDir) {
   try {
-    const { architecture } = resolveDocPaths(startDir);
+    const { docRoot, architecture } = resolveDocPaths(startDir);
     if (!fs.existsSync(architecture))
       return {
         domains: null,
         warnings: [],
         unreadable: "architecture_missing"
       };
-    const { block, warnings } = findDomainsBlocks(
-      fs.readFileSync(architecture, "utf8")
-    );
+    const text = readTextInside(architecture, docRoot);
+    if (text === null)
+      return { domains: null, warnings: [], unreadable: "outside_root" };
+    const { block, warnings } = findDomainsBlocks(text);
     if (block === null)
       return { domains: null, warnings, unreadable: "block_missing" };
     let parsed;

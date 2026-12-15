@@ -4,6 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect } from "vitest"
+import { readDocument } from "../../../../metatron/src/cli/input.js"
 // 契約 §14 / ケース 16f の 2 者比較のためだけの相対 import(テストコード限定)。
 // codiel の実行時に metatron を参照することはない。
 import { extractDomains } from "../../../../metatron/src/lib/architecture.js"
@@ -192,7 +193,11 @@ export function expectTwoWayMatch(
   // 2 実装が同じ ARCHITECTURE から同じドメイン定義を読むか(契約 §1・§4-2)。
   // **「読めたか」の真偽だけでは足りない。** 検証 4 項目のどれかを 1 実装だけが
   // 見ていなければ、同じ `{}` や `{"x":[]}` を片方だけが受け入れる割れになる。
-  const architectureText = fs.readFileSync(metatron.architecturePath, "utf8")
+  // metatron の CLI と同じ読み込みを通す。外を指す文書は読まずに空になる。
+  const architectureText = readDocument(
+    metatron.architecturePath,
+    metatron.docRoot
+  ).text
   const metatronDomains = extractDomains(architectureText)
   const codielDomains = call(() => readDomainsResult(startDir))
 

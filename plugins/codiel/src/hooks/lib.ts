@@ -207,10 +207,11 @@ function realpathOrSelf(dir: string): string {
 }
 
 /**
- * 設定ファイルの本文。実体が docRoot の中の通常のファイルでなければ null(外を指す symlink の先は読まない)。
- * metatron の loadConfig と同じ規則の独立した実装である。開けないときは例外を投げる。
+ * 設定ファイルと ARCHITECTURE の本文。実体が docRoot の中の通常のファイルでなければ null
+ * (外を指す symlink の先は読まない)。metatron の loadConfig・readDocument と同じ規則の独立した実装である。
+ * 開けないときは例外を投げる。
  */
-function readConfigInside(configPath: string, docRoot: string): string | null {
+function readTextInside(configPath: string, docRoot: string): string | null {
   let real: string
   try {
     real = fs.realpathSync(configPath)
@@ -518,7 +519,7 @@ function loadPathsConfig(startDir?: string): {
   let parseOk = false
   try {
     if (existsSafe(configPath)) {
-      const text = readConfigInside(configPath, docRoot)
+      const text = readTextInside(configPath, docRoot)
       if (text === null) {
         warnings.push(
           "設定ファイルの実体が、そのフォルダの外にあるか通常のファイルでないため、読まずに既定値を使用します。"
@@ -758,6 +759,7 @@ export type DomainsUnreadableReason =
   | "invalid_json" // ブロック内が有効な JSON でない
   | "invalid_shape" // 検証 4 項目の 2〜4 に違反
   | "read_error" // 例外
+  | "outside_root" // 実体が docRoot の中の通常のファイルでない(外を指す symlink など)
 
 export interface DomainsRead {
   /** 契約 §1 の検証 4 項目をすべて満たしたドメインマップ。満たさなければ null。 */
@@ -782,16 +784,18 @@ export interface DomainsRead {
  */
 export function readDomainsResult(startDir: string): DomainsRead {
   try {
-    const { architecture } = resolveDocPaths(startDir)
+    const { docRoot, architecture } = resolveDocPaths(startDir)
     if (!fs.existsSync(architecture))
       return {
         domains: null,
         warnings: [],
         unreadable: "architecture_missing"
       }
-    const { block, warnings } = findDomainsBlocks(
-      fs.readFileSync(architecture, "utf8")
-    )
+    // 外を指す symlink の先は読まない。metatron の get domains の outside_root と揃える。
+    const text = readTextInside(architecture, docRoot)
+    if (text === null)
+      return { domains: null, warnings: [], unreadable: "outside_root" }
+    const { block, warnings } = findDomainsBlocks(text)
     if (block === null)
       return { domains: null, warnings, unreadable: "block_missing" }
     // 1. ブロック内が有効な JSON である。

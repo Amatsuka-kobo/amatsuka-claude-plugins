@@ -3,7 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { expect, test } from "vitest"
 import { loadConfig } from "../../../metatron/src/lib/config.js"
-import { resolveDocPaths } from "../hooks/lib.js"
+import { readDomainsResult, resolveDocPaths } from "../hooks/lib.js"
 import {
   expectTwoWayMatch,
   gitRepo,
@@ -296,4 +296,44 @@ test("ケース 16f: 中を指す metatron.config.json は、2 実装とも今�
   fs.symlinkSync("shared/cfg.json", path.join(dir, "metatron.config.json"))
   expectTwoWayMatch(dir, "中を指す設定ファイル")
   expect(loadConfig(dir).warnings).toEqual([])
+})
+
+test("ケース 16f: 外を指す ARCHITECTURE.md のドメインマップは、2 実装とも読まない", () => {
+  const outside = tmpdir()
+  const arch = write(
+    outside,
+    "arch.md",
+    [
+      "# A",
+      "",
+      "```json metatron:domains",
+      '{"impl":["src/**"]}',
+      "```",
+      ""
+    ].join("\n")
+  )
+  const dir = gitRepo()
+  fs.symlinkSync(arch, path.join(dir, "ARCHITECTURE.md"))
+  expect(readDomainsResult(dir)).toMatchObject({
+    domains: null,
+    unreadable: "outside_root"
+  })
+})
+
+test("ケース 16f: 中を指す ARCHITECTURE.md のドメインマップは、2 実装とも今までどおり読む", () => {
+  const dir = gitRepo()
+  write(
+    dir,
+    "shared/arch.md",
+    [
+      "# A",
+      "",
+      "```json metatron:domains",
+      '{"impl":["src/**"]}',
+      "```",
+      ""
+    ].join("\n")
+  )
+  fs.symlinkSync("shared/arch.md", path.join(dir, "ARCHITECTURE.md"))
+  expect(readDomainsResult(dir).domains).toEqual({ impl: ["src/**"] })
 })
