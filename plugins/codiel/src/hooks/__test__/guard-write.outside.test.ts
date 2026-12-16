@@ -10,6 +10,7 @@ import {
   setupRun,
   writeArchitecture
 } from "./helpers/guard-write-fixtures.js"
+import { advanceSubTo, setupWorkflowRun } from "./helpers/workflow-fixtures.js"
 
 // chat-history などが run の間に書く、メインの作業ツリーの外の一時ファイル(#574)
 function outsideFile(): string {
@@ -90,4 +91,46 @@ test("外への Write を通しても、state.json への別名の書き込み�
     hook(root, "Write", path.join(outside, "runs/demo/state.json"))
       ?.permissionDecision
   ).toBe("deny")
+})
+
+// PR #576 の第2巡 R2-2: 外の symlink の後ろの `..` の先に、指す先の無い symlink を置く形
+test("外の link/../ の先の、指す先の無い symlink から中へ届く書き込みは ask", () => {
+  const root = setupRun()
+  advanceRunTo(root, "design")
+  const o = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gw-dd-")))
+  const p = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gw-dd-p-")))
+  fs.mkdirSync(path.join(p, "child"))
+  fs.symlinkSync(path.join(p, "child"), path.join(o, "link"), "dir")
+  fs.mkdirSync(path.join(root, "src"), { recursive: true })
+  fs.symlinkSync(path.join(root, "src/evil.ts"), path.join(p, "d"))
+  expect(hook(root, "Write", `${o}/link/../d`)?.permissionDecision).toBe("ask")
+})
+
+// R2-3: 外にある、中のファイルへの hard link
+test("外の hard link から中のファイルを書く書き込みは ask", () => {
+  const root = setupRun()
+  advanceRunTo(root, "design")
+  const inner = path.join(root, "src/app.ts")
+  fs.mkdirSync(path.dirname(inner), { recursive: true })
+  fs.writeFileSync(inner, "orig\n")
+  const outer = path.join(
+    fs.mkdtempSync(path.join(os.tmpdir(), "gw-hl-")),
+    "app.ts"
+  )
+  fs.linkSync(inner, outer)
+  expect(hook(root, "Write", outer)?.permissionDecision).toBe("ask")
+})
+
+// R2-1: `.codiel/worktrees` が外への symlink のとき、サブの worktree を実体パスで書く形
+test("外へ symlink した .codiel/worktrees のサブの worktree を実体パスで書いても判定する", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "design")
+  const ext = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "gw-wtext-"))
+  )
+  const wtDir = path.join(main, ".codiel/worktrees")
+  fs.renameSync(wtDir, path.join(ext, "worktrees"))
+  fs.symlinkSync(path.join(ext, "worktrees"), wtDir, "dir")
+  const target = path.join(fs.realpathSync(wt), "src/server/a.ts")
+  expect(hook(main, "Write", target)?.permissionDecision).toBe("ask")
 })
