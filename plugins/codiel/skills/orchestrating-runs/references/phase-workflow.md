@@ -219,3 +219,4 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 
 1. `dropped` が true でないすべてのサブの `merged` が true になったら、`pass-gate workflow --slug <親>` を呼ぶ。
 2. `pass-gate` の後は、test-loop を始めるまでコミットを足さない。
+3. すべてのサブをマージした後に見つけた不具合は、修正用のブランチと PR を作らず、test-loop で直す。

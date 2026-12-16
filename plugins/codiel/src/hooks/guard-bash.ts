@@ -2036,7 +2036,7 @@ try {
       const offending = strict ? lineProblem(strict) : null
       if (strict === null || offending !== null)
         emit(
-          "ask",
+          "deny",
           `workflow フェーズの間は、push と PR の操作を、決まった形のコマンドだけの行で実行してください${offending ? `(受けないコマンド: ${offending})` : ""}。受けるのは、先頭の cd <絶対パス> &&、git [-C <dir>] push、gh、パイプの後ろの tail・head・grep・cat・wc・jq、echo です。変数・コマンド置換・サブシェル・ヒアドキュメント・バックスラッシュは使えません。ほかの操作は、別の Bash の呼び出しに分けてください`
         )
       // push と gh の起動がサブ intent の worktree を指すなら、そのサブの state で判定する。
@@ -2048,7 +2048,7 @@ try {
       }
       if (subjects.size > 1)
         emit(
-          "ask",
+          "deny",
           `1 つのコマンドの push と gh が、複数の作業ツリー(${[...subjects.keys()].map((k) => k || "親 run").join("、")})にまたがっています。作業ツリーごとにコマンドを分けてください`
         )
       sub = [...subjects.values()][0] ?? null
