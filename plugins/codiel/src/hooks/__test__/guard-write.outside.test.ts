@@ -1,0 +1,68 @@
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { expect, test } from "vitest"
+import {
+  advanceRunTo,
+  DOMAINS,
+  hook,
+  patchState,
+  setupRun,
+  writeArchitecture
+} from "./helpers/guard-write-fixtures.js"
+
+// chat-history などが run の間に書く、メインの作業ツリーの外の一時ファイル(#574)
+function outsideFile(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gw-outside-"))
+  return path.join(dir, "temp", "a.session-title.md")
+}
+
+test.each([
+  "intent",
+  "design",
+  "pr",
+  "review",
+  "triage"
+])("%s フェーズ中も、メインの作業ツリーの外への Write は素通し(無出力)", (phase) => {
+  const root = setupRun()
+  advanceRunTo(root, phase)
+  expect(hook(root, "Write", outsideFile())).toBe(null)
+})
+
+test("ドメインを設定して委譲している間も、メインの作業ツリーの外への Write は素通し", () => {
+  const root = setupRun()
+  advanceRunTo(root, "implement")
+  writeArchitecture(root, DOMAINS)
+  patchState(root, (s) => {
+    s.domain = "frontend"
+  })
+  expect(hook(root, "Write", outsideFile())).toBe(null)
+  // 作業ツリーの中の範囲外は、今までどおり確かめる
+  expect(
+    hook(root, "Write", path.join(root, "src/server/a.ts"))?.permissionDecision
+  ).toBe("ask")
+})
+
+test("外の symlink が作業ツリーの中を指すなら、中への書き込みとして判定する", () => {
+  const root = setupRun()
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "gw-link-"))
+  fs.mkdirSync(path.join(root, "src"), { recursive: true })
+  fs.symlinkSync(path.join(root, "src"), path.join(outside, "src"), "dir")
+  expect(
+    hook(root, "Write", path.join(outside, "src/app.ts"))?.permissionDecision
+  ).toBe("ask")
+})
+
+test("外への Write を通しても、state.json への別名の書き込みは deny のまま", () => {
+  const root = setupRun()
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "gw-link-"))
+  fs.symlinkSync(
+    path.join(root, ".codiel/runs"),
+    path.join(outside, "runs"),
+    "dir"
+  )
+  expect(
+    hook(root, "Write", path.join(outside, "runs/demo/state.json"))
+      ?.permissionDecision
+  ).toBe("deny")
+})

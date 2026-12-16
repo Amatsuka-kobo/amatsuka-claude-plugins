@@ -371,6 +371,15 @@ try {
   const repoRoot = findRepoRoot(mainRoot)
   const mainReal = realpathOrAncestor(mainRoot)
   const absReal = realpathOrAncestor(abs)
+  // メインの作業ツリーとリポジトリの外(一時ディレクトリ・プラグインのデータ置き場など)は、run の
+  // 成果物ではないので判定しない。バックグラウンドのエージェントには ask に答える人がおらず、拒否になる(#574)。
+  // 論理パスと実体パスの両方が外にあるときだけ通し、symlink で中を指す書き込みは下の判定に回す
+  if (
+    [mainRoot, repoRoot].every(
+      (r) => !isUnder(abs, r) && !isUnder(absReal, realpathOrAncestor(r))
+    )
+  )
+    pass()
 
   // 書き込み先が worktree の中なら、その worktree のルートを基準に判定する(設計書 §6.8 の (b))。
   // codielRel と repoRel は worktreeRoot 基準の相対パスになる。メインのルート基準のままだと、
