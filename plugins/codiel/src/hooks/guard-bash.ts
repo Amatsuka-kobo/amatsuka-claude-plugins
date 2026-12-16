@@ -2004,19 +2004,17 @@ try {
     const strictGh = strict ? ghInvocationsOf(strict.map((c) => c.words)) : []
     const strictPush = (strict ?? []).some((c) => pushShape(c.words) !== null)
     const strictActions = (strict ?? []).flatMap((c) => ghAction(c.words) ?? [])
+    const changesState = (a: (typeof strictActions)[number]) =>
+      a.odd ||
+      (a.object === "pr" && ["create", "edit", "new"].includes(a.action)) ||
+      (a.object === "issue" && ["create", "new"].includes(a.action))
     const guarded =
       inWorkflow &&
       (pushLike ||
         extra.pr ||
         strictPush ||
         looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) ||
-        strictActions.some(
-          (a) =>
-            a.odd ||
-            (a.object === "pr" &&
-              ["create", "edit", "new"].includes(a.action)) ||
-            (a.object === "issue" && ["create", "new"].includes(a.action))
-        ) ||
+        strictActions.some(changesState) ||
         (strict ?? []).some(
           (c) =>
             hasRiskyGitGlobal(c.words) ||
@@ -2034,10 +2032,19 @@ try {
     let sub: SubEntry | null = null
     if (guarded) {
       const offending = strict ? lineProblem(strict) : null
+      // 起動だと確かに読めるものだけを拒否し、AI に書き直させる。引数の字面が似ているだけの
+      // コマンド(`grep "git push"` など)は、書き直しようが無いので人に確かめる
+      const certain =
+        looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) ||
+        strictActions.some(changesState) ||
+        [
+          ...(strict?.map((c) => c.words) ?? parseCommands(cmd) ?? []),
+          ...(strict ? [] : gitCommandsByLines(withoutInertBodies(cmd)))
+        ].some((words) => pushShape(words) !== null)
       if (strict === null || offending !== null)
         emit(
-          "ask",
-          `workflow フェーズの間は、push と PR の操作を、決まった形のコマンドだけの行で実行してください${offending ? `(受けないコマンド: ${offending})` : ""}。受けるのは、先頭の cd <絶対パス> &&、git [-C <dir>] push、gh、パイプの後ろの tail・head・grep・cat・wc・jq、echo です。変数・コマンド置換・サブシェル・ヒアドキュメント・バックスラッシュは使えません。ほかの操作は、別の Bash の呼び出しに分けてください`
+          certain ? "deny" : "ask",
+          `workflow フェーズの間は、push と PR の操作を、決まった形のコマンドだけの行で実行してください${offending ? `(受けないコマンド: ${offending})` : ""}。受けるのは、先頭の cd <絶対パス> &&、git [-C <dir>] push、gh、パイプの後ろの tail・head・grep・cat・wc・jq、echo です。リダイレクトは 2>&1 と >/dev/null だけです。パスと日本語の値は引用符で囲んでください。変数・コマンド置換・サブシェル・ヒアドキュメント・バックスラッシュは使えません。ほかの操作は、別の Bash の呼び出しに分けてください`
         )
       // push と gh の起動がサブ intent の worktree を指すなら、そのサブの state で判定する。
       // 親とサブ、または別々のサブにまたがる行は、どの state で判定するかを決められない
@@ -2048,7 +2055,7 @@ try {
       }
       if (subjects.size > 1)
         emit(
-          "ask",
+          "deny",
           `1 つのコマンドの push と gh が、複数の作業ツリー(${[...subjects.keys()].map((k) => k || "親 run").join("、")})にまたがっています。作業ツリーごとにコマンドを分けてください`
         )
       sub = [...subjects.values()][0] ?? null

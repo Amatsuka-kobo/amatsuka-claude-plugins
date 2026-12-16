@@ -17,7 +17,7 @@
 ## push する
 
 - 親の run: `git push -u origin <state.branch>` を実行する。pr フェーズの後は、引数の無い `git push` を実行する。
-- Workflow モードの親: 親ブランチは `git push -u origin <親ブランチ>`、サブのブランチは `git -C <wt> push -u origin <サブのブランチ>` を実行する。
+- Workflow モードの親: 親ブランチは `git push -u origin <親ブランチ>`、サブのブランチは `git -C "<wt>" push -u origin <サブのブランチ>` を実行する。
 - サブの担当: `cd "<wt>" && git push -u origin <ブランチ>` の形で書く。付けてよいオプションは `-u`・`-q`・`-v` だけである。
 
 ## 親ブランチを取り込む

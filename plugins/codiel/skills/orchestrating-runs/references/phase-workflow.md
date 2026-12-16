@@ -26,7 +26,7 @@
 
 ## Bash の書き方
 
-- サブの worktree の操作は、`git -C <wt>` か、行の先頭の `cd "<wt>" && ` で行う。`cd` を単独で呼ばない。
+- サブの worktree の操作は、`git -C "<wt>"` か、行の先頭の `cd "<wt>" && ` で行う。`cd` を単独で呼ばない。
 - push と PR の操作は、それだけの Bash の呼び出しで実行する。受ける形は、`vcs-<state.vcs>.md` の「push する」と PR の操作が示す形である。後ろに付けてよいのは `2>&1`・`>/dev/null` と、`| tail`・`| head`・`| grep`・`| cat`・`| wc`・`| jq` だけである。
 
 ## 親を人の判断待ちにする場面
@@ -219,3 +219,4 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 
 1. `dropped` が true でないすべてのサブの `merged` が true になったら、`pass-gate workflow --slug <親>` を呼ぶ。
 2. `pass-gate` の後は、test-loop を始めるまでコミットを足さない。
+3. すべてのサブをマージした後に見つけた不具合は、修正用のブランチと PR を作らず、test-loop で直す。記録したテストが落ちない不具合は、adjust で直す。

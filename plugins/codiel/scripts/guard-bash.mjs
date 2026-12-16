@@ -1529,9 +1529,8 @@ try {
     const strictGh = strict ? ghInvocationsOf(strict.map((c) => c.words)) : [];
     const strictPush = (strict ?? []).some((c) => pushShape(c.words) !== null);
     const strictActions = (strict ?? []).flatMap((c) => ghAction(c.words) ?? []);
-    const guarded = inWorkflow && (pushLike || extra.pr || strictPush || looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) || strictActions.some(
-      (a) => a.odd || a.object === "pr" && ["create", "edit", "new"].includes(a.action) || a.object === "issue" && ["create", "new"].includes(a.action)
-    ) || (strict ?? []).some(
+    const changesState = (a) => a.odd || a.object === "pr" && ["create", "edit", "new"].includes(a.action) || a.object === "issue" && ["create", "new"].includes(a.action);
+    const guarded = inWorkflow && (pushLike || extra.pr || strictPush || looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) || strictActions.some(changesState) || (strict ?? []).some(
       (c) => hasRiskyGitGlobal(c.words) || embedsPushOrPrOp(c.words) || // `bash -c '…'`・`node -e '…'` のように、1 語の中にコマンドを書く形。
       // コマンドの名前では絞らない。git・gh・echo の引数(コミットメッセージや PR の題)は
       // 実行されないので見ない。パスやファイルの名前の形の語も見ない
@@ -1543,10 +1542,14 @@ try {
     let sub = null;
     if (guarded) {
       const offending = strict ? lineProblem(strict) : null;
+      const certain = looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) || strictActions.some(changesState) || [
+        ...strict?.map((c) => c.words) ?? parseCommands(cmd) ?? [],
+        ...strict ? [] : gitCommandsByLines(withoutInertBodies(cmd))
+      ].some((words) => pushShape(words) !== null);
       if (strict === null || offending !== null)
         emit(
-          "ask",
-          `workflow \u30D5\u30A7\u30FC\u30BA\u306E\u9593\u306F\u3001push \u3068 PR \u306E\u64CD\u4F5C\u3092\u3001\u6C7A\u307E\u3063\u305F\u5F62\u306E\u30B3\u30DE\u30F3\u30C9\u3060\u3051\u306E\u884C\u3067\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044${offending ? `(\u53D7\u3051\u306A\u3044\u30B3\u30DE\u30F3\u30C9: ${offending})` : ""}\u3002\u53D7\u3051\u308B\u306E\u306F\u3001\u5148\u982D\u306E cd <\u7D76\u5BFE\u30D1\u30B9> &&\u3001git [-C <dir>] push\u3001gh\u3001\u30D1\u30A4\u30D7\u306E\u5F8C\u308D\u306E tail\u30FBhead\u30FBgrep\u30FBcat\u30FBwc\u30FBjq\u3001echo \u3067\u3059\u3002\u5909\u6570\u30FB\u30B3\u30DE\u30F3\u30C9\u7F6E\u63DB\u30FB\u30B5\u30D6\u30B7\u30A7\u30EB\u30FB\u30D2\u30A2\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u30FB\u30D0\u30C3\u30AF\u30B9\u30E9\u30C3\u30B7\u30E5\u306F\u4F7F\u3048\u307E\u305B\u3093\u3002\u307B\u304B\u306E\u64CD\u4F5C\u306F\u3001\u5225\u306E Bash \u306E\u547C\u3073\u51FA\u3057\u306B\u5206\u3051\u3066\u304F\u3060\u3055\u3044`
+          certain ? "deny" : "ask",
+          `workflow \u30D5\u30A7\u30FC\u30BA\u306E\u9593\u306F\u3001push \u3068 PR \u306E\u64CD\u4F5C\u3092\u3001\u6C7A\u307E\u3063\u305F\u5F62\u306E\u30B3\u30DE\u30F3\u30C9\u3060\u3051\u306E\u884C\u3067\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044${offending ? `(\u53D7\u3051\u306A\u3044\u30B3\u30DE\u30F3\u30C9: ${offending})` : ""}\u3002\u53D7\u3051\u308B\u306E\u306F\u3001\u5148\u982D\u306E cd <\u7D76\u5BFE\u30D1\u30B9> &&\u3001git [-C <dir>] push\u3001gh\u3001\u30D1\u30A4\u30D7\u306E\u5F8C\u308D\u306E tail\u30FBhead\u30FBgrep\u30FBcat\u30FBwc\u30FBjq\u3001echo \u3067\u3059\u3002\u30EA\u30C0\u30A4\u30EC\u30AF\u30C8\u306F 2>&1 \u3068 >/dev/null \u3060\u3051\u3067\u3059\u3002\u30D1\u30B9\u3068\u65E5\u672C\u8A9E\u306E\u5024\u306F\u5F15\u7528\u7B26\u3067\u56F2\u3093\u3067\u304F\u3060\u3055\u3044\u3002\u5909\u6570\u30FB\u30B3\u30DE\u30F3\u30C9\u7F6E\u63DB\u30FB\u30B5\u30D6\u30B7\u30A7\u30EB\u30FB\u30D2\u30A2\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u30FB\u30D0\u30C3\u30AF\u30B9\u30E9\u30C3\u30B7\u30E5\u306F\u4F7F\u3048\u307E\u305B\u3093\u3002\u307B\u304B\u306E\u64CD\u4F5C\u306F\u3001\u5225\u306E Bash \u306E\u547C\u3073\u51FA\u3057\u306B\u5206\u3051\u3066\u304F\u3060\u3055\u3044`
         );
       const subjects = /* @__PURE__ */ new Map();
       for (const dir of postCommandDirs(strict ?? [], cwd)) {
@@ -1555,7 +1558,7 @@ try {
       }
       if (subjects.size > 1)
         emit(
-          "ask",
+          "deny",
           `1 \u3064\u306E\u30B3\u30DE\u30F3\u30C9\u306E push \u3068 gh \u304C\u3001\u8907\u6570\u306E\u4F5C\u696D\u30C4\u30EA\u30FC(${[...subjects.keys()].map((k) => k || "\u89AA run").join("\u3001")})\u306B\u307E\u305F\u304C\u3063\u3066\u3044\u307E\u3059\u3002\u4F5C\u696D\u30C4\u30EA\u30FC\u3054\u3068\u306B\u30B3\u30DE\u30F3\u30C9\u3092\u5206\u3051\u3066\u304F\u3060\u3055\u3044`
         );
       sub = [...subjects.values()][0] ?? null;

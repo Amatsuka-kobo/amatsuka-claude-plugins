@@ -110,13 +110,13 @@ test("サブの文脈の Issue の作成を拒否する", () => {
   ).toBe("deny")
 })
 
-test("親とサブ、または別々の作業ツリーにまたがる push は、人に確かめる", () => {
+test("親とサブ、または別々の作業ツリーにまたがる push は、拒否する", () => {
   const { main, wt } = subAtPr()
   const out = hook(
     main,
     `git -C ${wt} push origin ${SUB_BRANCH} && git push origin ${PARENT_BRANCH}`
   )
-  expect(out?.permissionDecision).toBe("ask")
+  expect(out?.permissionDecision).toBe("deny")
   expect(out?.permissionDecisionReason).toMatch(/複数の作業ツリー/)
 })
 
@@ -271,7 +271,7 @@ test("サブの push と gh pr merge を続けて呼んでも、作業ツリー�
   ).toBeNull()
 })
 
-test("別々のサブの worktree にまたがる push は、人に確かめる", () => {
+test("別々のサブの worktree にまたがる push は、拒否する", () => {
   const { main, wt } = subAtPr()
   const other = `.codiel/worktrees/${SLUG}/sub-b`
   git(main, [
@@ -299,7 +299,7 @@ test("別々のサブの worktree にまたがる push は、人に確かめる"
     main,
     `git -C ${wt} push origin ${SUB_BRANCH} && git -C ${main}/${other} push origin codiel/${SLUG}--sub-b-try-1`
   )
-  expect(out?.permissionDecision).toBe("ask")
+  expect(out?.permissionDecision).toBe("deny")
   expect(out?.permissionDecisionReason).toMatch(/複数の作業ツリー/)
 })
 
@@ -398,14 +398,14 @@ test("gh のオプションを前に置いたサブ PR の作成も、サブの 
   ).toBeNull()
 })
 
-test("行き先を求められない cd の後の push は、人に確かめる", () => {
+test("行き先を求められない cd の後の push は、拒否する", () => {
   const { main, wt } = subAtPr()
   for (const cmd of [
     `cd ${wt} && cd - && git push origin ${PARENT_BRANCH}`,
     `cd "$WT" && git push origin ${SUB_BRANCH}`,
     `cd && git push origin ${PARENT_BRANCH}`
   ])
-    expect(decisionOf(main, cmd), cmd).toBe("ask")
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
 })
 
 test("リダイレクトを続けた後ろの引数と、行の継続で分けたリダイレクトの後ろの引数を検査する", () => {
@@ -451,7 +451,7 @@ test("同じコマンドのほかの場所のクォートと、タイトルの�
     expect(decisionOf(main, cmd), cmd).toBeNull()
 })
 
-test("展開とサブシェルを使った push と PR の操作は、人に確かめる", () => {
+test("展開とサブシェルを使った push と PR の操作は、拒否する", () => {
   const { main, wt } = subAtPr()
   for (const cmd of [
     `( cd ${wt} && git push origin ${SUB_BRANCH} )`,
@@ -459,7 +459,7 @@ test("展開とサブシェルを使った push と PR の操作は、人に確�
     `cd ${wt} && git push origin ${SUB_BRANCH} && gh pr create --title "$(date)" --base ${PARENT_BRANCH}`,
     `{ cd ${wt}; git push origin ${SUB_BRANCH}; }`
   ])
-    expect(decisionOf(main, cmd), cmd).toBe("ask")
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
 })
 
 test("変数を設定するコマンドと並べた push と、gh pr new を拒否する", () => {
@@ -473,14 +473,14 @@ test("変数を設定するコマンドと並べた push と、gh pr new を拒�
     expect(decisionOf(main, cmd), cmd).not.toBeNull()
 })
 
-test("行の先頭の cd <絶対パス> && のほかの cd を含む push は、人に確かめる", () => {
+test("行の先頭の cd <絶対パス> && のほかの cd を含む push は、拒否する", () => {
   const { main, wt } = subAtPr()
   expect(
     decisionOf(main, `cd - ; cd ${wt} && git push origin ${SUB_BRANCH}`)
-  ).toBe("ask")
+  ).toBe("deny")
 })
 
-test("bash と区切りの読み方が食い違う制御文字を含む push と PR の操作は、人に確かめる", () => {
+test("bash と区切りの読み方が食い違う制御文字を含む push と PR の操作は、拒否する", () => {
   const { main, wt } = subAtPr()
   for (const cmd of [
     `cd ${wt} && git push origin ${SUB_BRANCH} >o\r# --delete ${PARENT_BRANCH}`,
@@ -489,10 +489,10 @@ test("bash と区切りの読み方が食い違う制御文字を含む push と
     `cd ${wt} && git push -u 2147483648>/dev/null origin ${SUB_BRANCH}`,
     `cd ${wt} && git push "orig\\in" ${SUB_BRANCH}`
   ])
-    expect(decisionOf(main, cmd), JSON.stringify(cmd)).toBe("ask")
+    expect(decisionOf(main, cmd), JSON.stringify(cmd)).toBe("deny")
 })
 
-test("push の横に、決まった形でないコマンドを並べた行は、人に確かめる", () => {
+test("push の横に、決まった形でないコマンドを並べた行は、拒否する", () => {
   const { main, wt } = subAtPr()
   for (const cmd of [
     `cd ${wt} && git push -u origin ${SUB_BRANCH}; bash -c 'git push origin --delete ${PARENT_BRANCH}'`,
@@ -503,7 +503,7 @@ test("push の横に、決まった形でないコマンドを並べた行は、
     `cd ${wt} | git push -u origin ${SUB_BRANCH}`,
     `git push -u origin ${PARENT_BRANCH} | sh`
   ])
-    expect(decisionOf(main, cmd), cmd).toBe("ask")
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
 })
 
 test("git と push の間のリダイレクトでは、push の検査を外せない", () => {
@@ -568,16 +568,19 @@ test("cd の並びの後ろは && とパイプだけを受け、cd の行き先�
     `cd ${wt} && git push -u origin ${SUB_BRANCH}; echo done`,
     `cd ${wt}/nope && git push -u origin ${SUB_BRANCH}`
   ])
-    expect(decisionOf(main, cmd), cmd).toBe("ask")
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
 })
 
-test("gh の操作の語の前にオプションを書いた行と、gh を行の先頭に置かない PR の操作は、人に確かめる", () => {
+test("gh の操作の語の前にオプションを書いた行と、gh を行の先頭に置かない PR の操作を通さない", () => {
   const { main } = subAtPr()
   for (const cmd of [
     `gh pr -t view create --title x --body "本文 ${MARKER}" --label codiel`,
     `gh pr -t edit create --title x --body "本文 ${MARKER}" --label codiel`,
     "gh pr -t view edit 12 --base trunk",
-    "gh -t pr issue create --title x",
+    "gh -t pr issue create --title x"
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
+  for (const cmd of [
     "time gh pr new --title t --body x --base main",
     "env gh issue new --title t",
     "command gh pr new --title t --base main"
@@ -595,11 +598,14 @@ test("git の読み方を変えるオプションと、git という名前の別
     `git --namespace ns push origin ${PARENT_BRANCH}`,
     `git --config-env core.abc=HOME push origin ${PARENT_BRANCH}`,
     `git -c alias.p=push p origin ${PARENT_BRANCH}`,
-    `./git push origin ${PARENT_BRANCH}`,
+    `./git push origin ${PARENT_BRANCH}`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("ask")
+  for (const cmd of [
     `echo x >> .git/config && git push origin ${PARENT_BRANCH}`,
     `git push origin ${PARENT_BRANCH} > push.log`
   ])
-    expect(decisionOf(main, cmd), cmd).toBe("ask")
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
 })
 
 test("値を取るフラグ --recover・--attach の後ろの --base= を、base の指定と読まない", () => {
@@ -624,7 +630,7 @@ test("ヒアドキュメントの本文に git と push を書いたコミット
   ).toBeNull()
 })
 
-test("cd と git -C の値に . か .. の区切りがある行は、人に確かめる", () => {
+test("cd と git -C の値に . か .. の区切りがある行は、拒否する", () => {
   const { main, wt } = subAtPr()
   fs.symlinkSync(path.join(main, "docs"), path.join(wt, "lnk"))
   for (const cmd of [
@@ -633,7 +639,7 @@ test("cd と git -C の値に . か .. の区切りがある行は、人に確�
     `cd ${wt}/lnk/.. && ${PR_CREATE} --base ${PARENT_BRANCH}`,
     `cd ${wt}/./ && git push origin ${SUB_BRANCH}`
   ])
-    expect(decisionOf(main, cmd), cmd).toBe("ask")
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
 })
 
 test("fd の番号の形の行き先は、>& の後ろだけで受ける", () => {
@@ -642,7 +648,7 @@ test("fd の番号の形の行き先は、>& の後ろだけで受ける", () =>
     expect(
       decisionOf(main, `git push origin ${PARENT_BRANCH} ${tail}`),
       tail
-    ).toBe("ask")
+    ).toBe("deny")
   expect(
     decisionOf(main, `git push origin ${PARENT_BRANCH} >/dev/null 2>&1`)
   ).toBeNull()
@@ -745,4 +751,30 @@ test("親が adjust に割り込んだ間も、phase-workflow.md のサブの片
   })
   for (const cmd of WORKFLOW_REFERENCE_COMMANDS)
     expect(decisionOf(main, cmd), cmd).toBeNull()
+})
+
+test("push と PR の操作に見える文字を引数に含むだけの行は、拒否せずに人に確かめる", () => {
+  const { main, wt } = subAtPr()
+  for (const cmd of [
+    "grep -rn 'gh pr create' README.md",
+    `cd "${wt}" && rg -n "git push" src | head`,
+    `cd "${wt}" && pnpm vitest run -t "git push を拒否" 2>&1 | tail -20`,
+    "printf '%s\\n' 'git push の説明' > note.md",
+    `git -C .codiel/worktrees/demo/web-push commit -m "$(cat <<'EOF'\n要約\nEOF\n)"`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("ask")
+})
+
+test("変数・ヒアドキュメント・ほかのコマンドと組んだ push と PR の操作は、受ける形を示して拒否する", () => {
+  const { main, wt } = subAtPr()
+  for (const cmd of [
+    `W=${wt}; cd $W && git add a && git commit -q -F - <<'EOF'\n要約\nEOF\ngit push -u origin ${SUB_BRANCH} 2>&1 | tail -2`,
+    `W=${wt}; cd $W && gh pr create --base ${PARENT_BRANCH} --label codiel --title t --body-file - <<'EOF'\n${MARKER}\nEOF`,
+    `cd ${wt} && sed 's/a/b/' a > b && gh pr edit 77 --body-file b`,
+    `git push -u origin ${SUB_BRANCH} > push.log 2>&1`
+  ]) {
+    const out = hook(main, cmd)
+    expect(out?.permissionDecision, cmd).toBe("deny")
+    expect(out?.permissionDecisionReason).toMatch(/受けるのは/)
+  }
 })
