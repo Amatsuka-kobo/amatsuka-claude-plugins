@@ -951,6 +951,28 @@ try {
   const repoRoot = findRepoRoot(mainRoot);
   const mainReal = realpathOrAncestor(mainRoot);
   const absReal = realpathOrAncestor(abs);
+  const fold = (p) => p.normalize("NFC").toLowerCase();
+  const roots = [
+    mainRoot,
+    mainReal,
+    repoRoot,
+    realpathOrAncestor(repoRoot),
+    realpathOrAncestor(path3.join(mainRoot, ".codiel", "worktrees"))
+  ].map(fold);
+  const physical = resolvePhysicalPath(cwd, filePath);
+  const inside = [abs, absReal, physical].some(
+    (t) => roots.some((r) => isUnder(fold(t), r))
+  );
+  const hardLinked = (() => {
+    try {
+      const s = fs3.statSync(abs);
+      return s.isFile() && s.nlink > 1;
+    } catch {
+      return false;
+    }
+  })();
+  if (!inside && !sub && !/(^|[\\/])\.\.([\\/]|$)/.test(filePath) && !hasDanglingLink(abs) && !hasDanglingLink(physical) && !hardLinked)
+    pass();
   const wt = WORKTREE_REL_RE.exec(toPosix(path3.relative(mainReal, absReal)));
   const worktreeRoot = wt ? path3.join(mainReal, wt[1]) : null;
   const codielRel = wt ? wt[2] ?? "" : toPosix(path3.relative(mainRoot, abs));

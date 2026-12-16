@@ -431,6 +431,7 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - ref の削除(`git/refs` への DELETE、GraphQL の `deleteRef`)。ref の削除はコミットを運ばないので push とみなしません。サブのブランチを消す手順(`gh api …/git/refs/heads/<ブランチ> -X DELETE`)もこれに当たります。ref の作成は、API で作ったコミットを指せば push を経ずに新しいコミットのブランチができるので、push とみなします。
   - PR のマージ(`gh pr merge`・`pulls/<番号>/merge`・GraphQL の `mergePullRequest`)。マージが運ぶのは既にリモートにある PR のコミットだけで、手元の未検査のコミットを運ばないためです。サブ PR を親ブランチへ入れる手順もこれに当たります。
   - Bash による `.codiel/config.json` の書き換えのうち、symlink を通したパスと、`truncate`・`perl -i`・`python3 -c` など、拒否の対象に挙げたコマンド以外による書き込み
+- guard-write は、プロジェクトとリポジトリの外(一時ディレクトリやプラグインのデータ置き場)への Edit・Write を判定せずに通します。run の間も、バックグラウンドで動く他のプラグイン(会話の記録など)が外の一時ファイルを書けるようにするためです。外のパスが symlink を通してプロジェクトの中を指すとき(symlink の後ろの `..` を含む)と、指す先がまだ無い symlink のときは、中への書き込みとして判定します。
 - 書き込む内容の秘密情報は検査しません。秘密情報の混入は、review の security 観点が差分の文脈から所見にします。
 - 迷う書き方は push とみなします。heredoc でシェルへ渡す本文の push を拾うため、引用符の中や引数の中の `git push` と、語の中の `git-push` も push と読みます。push できないフェーズでは、次のようなコマンドも拒まれます。止めた adjust の run がある間も同じです。
   - `git commit -m "… git push …"`

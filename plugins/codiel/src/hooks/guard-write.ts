@@ -371,6 +371,45 @@ try {
   const repoRoot = findRepoRoot(mainRoot)
   const mainReal = realpathOrAncestor(mainRoot)
   const absReal = realpathOrAncestor(abs)
+  // メインの作業ツリーとリポジトリの外(一時ディレクトリ・プラグインのデータ置き場など)は、run の
+  // 成果物ではないので判定しない。バックグラウンドのエージェントには ask に答える人がおらず、拒否になる(#574)。
+  // 比べるパスは 3 つある。字句で畳んだパス、実体パス、生のパスを 1 区切りずつ実体へたどったパス(symlink の後ろの `..`)である。
+  // 3 つとも外にあるときだけ通す。`.codiel/worktrees` が外への symlink でも、その実体の配下は中とみなす。
+  // 大文字小文字と Unicode の正規化を区別しない FS では、綴りを変えたパスが同じファイルを指す。外とみなさないよう、比べる前にそろえる。
+  // 次の書き込みは、書き込み先を字句で決められないので下の判定に回す。
+  // - `..` を含む生のパス。後ろに dangling link を置かれると、実体へたどれない
+  // - 指す先の無い symlink を通るもの
+  // - 既にあるファイルで hard link が 2 つ以上あるもの(中のファイルと同じ実体かもしれない)
+  // - サブ intent の worktree への書き込み(サブの state で判定する)
+  const fold = (p: string) => p.normalize("NFC").toLowerCase()
+  const roots = [
+    mainRoot,
+    mainReal,
+    repoRoot,
+    realpathOrAncestor(repoRoot),
+    realpathOrAncestor(path.join(mainRoot, ".codiel", "worktrees"))
+  ].map(fold)
+  const physical = resolvePhysicalPath(cwd, filePath)
+  const inside = [abs, absReal, physical].some((t) =>
+    roots.some((r) => isUnder(fold(t), r))
+  )
+  const hardLinked = (() => {
+    try {
+      const s = fs.statSync(abs)
+      return s.isFile() && s.nlink > 1
+    } catch {
+      return false
+    }
+  })()
+  if (
+    !inside &&
+    !sub &&
+    !/(^|[\\/])\.\.([\\/]|$)/.test(filePath as string) &&
+    !hasDanglingLink(abs) &&
+    !hasDanglingLink(physical) &&
+    !hardLinked
+  )
+    pass()
 
   // 書き込み先が worktree の中なら、その worktree のルートを基準に判定する(設計書 §6.8 の (b))。
   // codielRel と repoRel は worktreeRoot 基準の相対パスになる。メインのルート基準のままだと、
