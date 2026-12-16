@@ -40,8 +40,16 @@ Git for Windows は、既定の設定では `Git\cmd` だけを PATH に入れ�
 
 - 値の判定はランチャーだけが行う。実装(`src/`)は AMATSUKA_JS_RUNTIME を読まない。
 - 終了コード1を返すと、Claude Code と Grok Build は hook の失敗を「止めない失敗」として扱い、動作を続ける。PreToolUse のガードの hook だけは、hooks.json に `"onFailure": "block"` を付けて止める。
-- `onFailure: "block"` を付けるのは、既定で有効で、ツールの呼び出しを止めることが目的の PreToolUse の hook である。codiel の `guard-write`・`guard-bash` と metatron の `guard-docs` が当たる。
-- 止めないことを設計にしている hook と、既定で無効のガードには付けない。agent-policy の `delegation-gate` は既定で無効なので付けない。付けると、ゲートを使わない利用者でも、ランチャーの失敗で Edit と Write が止まる。
+- `onFailure: "block"` を付けるのは、既定で有効で、取り消しにくい操作を守る PreToolUse のガードだけである。
+
+| hook | 守る操作 | 止めなかったときの代償 | `onFailure: "block"` |
+| --- | --- | --- | --- |
+| codiel の `guard-bash` | フェーズに合わない push と GitHub への投稿 | リモートへの push と投稿が残り、取り消しにくい | 付ける |
+| codiel の `guard-write` | run の `state.json` と `.codiel/config.json` への書き込み | run の状態が壊れ、run の成果物を信頼できなくなる | 付ける |
+| metatron の `guard-docs` | ARCHITECTURE への直接編集(スキルの手順へ回す) | 直接の編集が1回通る。git で取り消せる | 付けない |
+| agent-policy の `delegation-gate` | 保護対象への直接編集(委譲へ回す)。既定で無効 | 付けると、ゲートを使わない利用者でもランチャーの失敗で Edit と Write が止まる | 付けない |
+
+- 止めないことを設計にしている hook と、既定で無効のガードには付けない。
 - `onFailure: "block"` は、ランチャーの失敗のほか、ガード自体の例外による異常終了とタイムアウトでも止める。付ける Story では、ガードの例外がどの終了コードで終わるかを確かめ、止めてよいかを決める。
 - `onFailure` は Claude Code 2.1.295 以降だけが読む。Grok Build には無いので、`grok-hooks.json` には付けない。Grok Build のガードは不正な値のときに止まらず、これを許容する。
 
@@ -72,14 +80,15 @@ case $rt in
   node) set -- node "$d/$s" "$@" ;;
   bun) set -- bun --config=/dev/null --no-env-file "$d/$s" "$@" ;;
   deno) set -- deno run -A --no-config "$d/$s" "$@" ;;
-  *) echo "AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $rt)" >&2; exit 1 ;;
+  *) echo "AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $rt). Set one of them, or unset it to use node." >&2; exit 1 ;;
 esac
-command -v "$1" >/dev/null 2>&1 || { echo "$1 not found in PATH (AMATSUKA_JS_RUNTIME=$rt)" >&2; exit 1; }
+command -v "$1" >/dev/null 2>&1 || { echo "$1 not found in PATH (AMATSUKA_JS_RUNTIME=$rt). Add $1 to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node." >&2; exit 1; }
 exec "$@"
 ```
 
 - 呼び出しは `sh "<プラグインのルート>/scripts/run.sh" <スクリプト> [引数...]` の形にする。`sh` に渡すので、実行ビットは要らない。
 - `exec` で置き換えるので、標準入出力と終了コードはそのまま呼び出し元へ通る。
+- 失敗のメッセージには、何が起きたかと次に取れる手(値を直す・PATH に入れる・未設定にして node に戻す)を書く。メッセージは、今の `.mcp.json` の起動のメッセージに合わせて英語にする。
 - `scripts/` の外のファイルは、`scripts/` からの相対パスで渡す(`../dist/server.mjs`)。
 - `scripts/` は配布物の層で手編集を禁じている。`run.sh` は codiel の `install-harness.sh` と同じ例外として ARCHITECTURE に書く。ARCHITECTURE は、最初にランチャーを置く Subtask(#504)で metatron:updating-architecture を通して直す。
 - 改行は LF に固定する。CRLF の `run.sh` は sh で構文エラーになり、終了コード2で全 hook を止めた。Git for Windows は既定で `core.autocrlf=true` にすると推定するので、ルートの `.gitattributes` に `*.sh text eol=lf` を書く。
@@ -98,7 +107,7 @@ agent-policy と cogni-code を空白を含むパスに置き、このランチ�
 | 条件 | 結果 |
 | --- | --- |
 | 未設定・`node`・`bun`・`deno` で `session-start.mjs` | 4通りとも終了コード0で、標準出力が一致した |
-| 同じ4通りで `delegation-gate.mjs`(標準入力に JSON) | 4通りとも同じ出力と終了コード0 |
+| 同じ4通りで `delegation-gate.mjs`(ゲートを有効にし、保護対象への Write を標準入力に渡す) | 4通りとも同じ拒否の JSON と終了コード0 |
 | 同じ4通りで cogni-code の MCP サーバー | 4通りとも initialize に応答し、9ツールを返した |
 | プロジェクトに `bunfig.toml` の preload・`.env`・壊れた `deno.json` | preload は実行されず、どの実行環境も起動した |
 | `AMATSUKA_JS_RUNTIME=python` | メッセージを出して終了コード1 |
@@ -341,6 +350,15 @@ Bun.build は構文を古い形へ変えないので、出力が動く Node.js �
 
 ## 実装の Story で合わせて直すこと
 
+リポジトリのルートの変更は、すべて #504 が持つ。#505 と後続の Story は、#504 がマージされてから着手する。並列の worktree でルートのファイルを変えると衝突するためである。#504 が持つルートの変更は次のとおりである。
+
+- `.gitattributes` の作成
+- `tsconfig.json`・`tsconfig.build.json`・`package.json` の `typecheck` と `@types/bun`・lockfile の変更
+- `run.sh` の同一性のテスト
+- ARCHITECTURE の更新
+
+各 Story で直すことは次のとおりである。
+
 - 標準入力を読む hook が `process.stdin.destroy()` で待ちを打ち切る箇所は、直後に `process.exit(0)` を呼ぶ。Deno では、destroy の後も標準入力の EOF まで終了しなかった。該当は agent-policy の `src/hooks/delegation-gate.ts` と metatron の `src/lib/hook-input.ts` である。
 - ARCHITECTURE の「esbuild の target は node22 に揃える」を、9の取り決めに合わせて直す。`scripts/run.sh` の例外も書く。どちらも #504 で metatron:updating-architecture を通す。
 - リポジトリの `.claude/settings.json` の `Bash(node *)` の許可は、`sh "…/scripts/run.sh" *` の形にも合わせる。
@@ -387,6 +405,10 @@ Bun.build は構文を古い形へ変えないので、出力が動く Node.js �
 | Windows・macOS で、hook と MCP サーバーがランチャーから起動するか【要確認】 | 同上 |
 | Windows で、`.mcp.json` の `sh` が PATH から見つかるか。Claude Code が `${CLAUDE_PLUGIN_ROOT}` を `C:\…` と `C:/…` のどちらで渡すか【要確認】 | 同上 |
 | CRLF で取り出した `run.sh` が `.gitattributes` で LF になるか【要確認】 | 同上。CI は `core.autocrlf false` で取り出しているので、確かめる間はこれを外す |
+| cogni-code は、git に渡す PATH を絶対パスの要素に絞り、PATH が空なら git を起動しない。Bun は PATH を空にしても git を起動できたので、Bun の下でもこの守りが効くか【要確認】 | #505 |
+| `tsconfig.build.json` の `types: ["node", "bun"]` で、全プラグインの build.ts の型検査が通るか【要確認】 | #504 |
+| スキル本文の `--dir "$PWD"` のような変数を含む引数が、ランチャーの形の `allowed-tools` に当たるか。変数を先頭に置いた形が拒否されることだけを確かめた【要確認】 | #504 |
+| native-japanese の子の `cwd` をプラグインのルートにしても、`fetch-morph.mjs` が動くか【要確認】 | native-japanese の Story |
 | Codex CLI で、MCP サーバーの handshake と `tools/list` が返るか。今回は起動の引数・カレントディレクトリ・環境変数までを確かめた【要確認】 | #505 |
 | Antigravity での hook と MCP サーバーの起動【要確認】 | Antigravity で配布するプラグインの Story |
 | Grok Build の hook が、実機でランチャーから発火するか。文書だけで確かめた【要確認】 | metatron・native-japanese・webcraft の Story |
