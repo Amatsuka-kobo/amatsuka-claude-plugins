@@ -69,5 +69,7 @@
   {"id": "sp-issue-tsume", "since": "2026-12-15 半角の語の空白とインラインコード", "item": "後ろに日本語が詰まった Issue 番号(リンクにならない)", "want": "減らす", "prompts": ["sp-issue-comment"], "regex": "#\\d+(?=[ぁ-ゖァ-ヺ一-龯々])"},
   {"id": "sp-mention-tsume", "since": "2026-12-15 半角の語の空白とインラインコード", "item": "後ろに日本語が詰まったメンション", "want": "減らす", "prompts": ["sp-issue-comment"], "regex": "@[\\w-]+(?=[ぁ-ゖァ-ヺ一-龯々])"},
   {"id": "code-name", "since": "2026-12-15 半角の語の空白とインラインコード", "item": "英字とハイフンだけのインラインコード(名前を囲んだもの)", "want": "減らす", "prompts": ["sp-issue-comment", "sp-weekly-report", "sp-devenv", "sp-tool-names"], "regex": "`[A-Za-z][A-Za-z-]*`"},
-  {"id": "code-all", "since": "2026-12-15 半角の語の空白とインラインコード", "item": "インラインコードの数", "prompts": ["sp-issue-comment", "sp-weekly-report", "sp-devenv", "sp-tool-names"], "regex": "`[^`\\n]+`"}
+  {"id": "code-all", "since": "2026-12-15 半角の語の空白とインラインコード", "item": "インラインコードの数", "prompts": ["sp-issue-comment", "sp-weekly-report", "sp-devenv", "sp-tool-names"], "regex": "`[^`\\n]+`"},
+  {"id": "kgr-short", "since": "2026-12-16 細切れの文と否定の組", "item": "句点か疑問符で終わる、句点を除いて20字以下の文。見出しと句点の無い箇条書きの項目は数えない", "want": "減らす", "unit": "sentence", "regex": "^.{1,20}[。？?！!]$"},
+  {"id": "kgr-neg-pair", "since": "2026-12-16 細切れの文と否定の組", "item": "肯定の文の直後に続く、40字以下の否定の文。直前が否定の過去形の文は外す。「少ない。」のような否定でない「〜ない」も拾う", "want": "減らす", "unit": "prose", "regex": "(?<!ませんでした。)(?<!なかった。)(?:(?<=[るたすだ]。)|(?<=[^な]い。))[^。\\n]{1,40}(?:ない|ません|ず|なかった|ませんでした)。"}
 ]
