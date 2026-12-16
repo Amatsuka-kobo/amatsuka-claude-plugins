@@ -951,10 +951,12 @@ try {
   const repoRoot = findRepoRoot(mainRoot);
   const mainReal = realpathOrAncestor(mainRoot);
   const absReal = realpathOrAncestor(abs);
-  if ([mainRoot, repoRoot].every(
-    (r) => !isUnder(abs, r) && !isUnder(absReal, realpathOrAncestor(r))
-  ))
-    pass();
+  const roots = [mainRoot, mainReal, repoRoot, realpathOrAncestor(repoRoot)];
+  const targets = [abs, absReal, resolvePhysicalPath(cwd, filePath)];
+  const inside = targets.some(
+    (t) => roots.some((r) => isUnder(t.toLowerCase(), r.toLowerCase()))
+  );
+  if (!inside && !hasDanglingLink(abs)) pass();
   const wt = WORKTREE_REL_RE.exec(toPosix(path3.relative(mainReal, absReal)));
   const worktreeRoot = wt ? path3.join(mainReal, wt[1]) : null;
   const codielRel = wt ? wt[2] ?? "" : toPosix(path3.relative(mainRoot, abs));

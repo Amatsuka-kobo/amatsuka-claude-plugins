@@ -53,6 +53,31 @@ test("外の symlink が作業ツリーの中を指すなら、中への書き�
   ).toBe("ask")
 })
 
+// 外のパスを起点に、OS がたどると作業ツリーの中へ届く 2 つの形(PR #576 の第1巡 R1-1・R1-2)
+function aliasesIntoRepo(root: string): { dotdot: string; dangling: string } {
+  fs.mkdirSync(path.join(root, "src/sub"), { recursive: true })
+  const o = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gw-alias-")))
+  fs.symlinkSync(path.join(root, "src/sub"), path.join(o, "link"), "dir")
+  // 指す先はまだ無い。書き込むと src/evil.ts ができる
+  fs.symlinkSync(path.join(root, "src/evil.ts"), path.join(o, "x"))
+  return { dotdot: `${o}/link/../a.ts`, dangling: path.join(o, "x") }
+}
+
+test.each([
+  "standard",
+  "workflow"
+])("%s モード: 外の link/../ と、指す先の無い外の symlink から中へ届く書き込みは ask", (mode) => {
+  const root = setupRun()
+  if (mode === "workflow")
+    patchState(root, (s) => {
+      s.mode = "workflow"
+    })
+  advanceRunTo(root, "design")
+  const { dotdot, dangling } = aliasesIntoRepo(root)
+  expect(hook(root, "Write", dotdot)?.permissionDecision).toBe("ask")
+  expect(hook(root, "Write", dangling)?.permissionDecision).toBe("ask")
+})
+
 test("外への Write を通しても、state.json への別名の書き込みは deny のまま", () => {
   const root = setupRun()
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "gw-link-"))
