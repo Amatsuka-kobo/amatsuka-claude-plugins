@@ -13,14 +13,21 @@ Epic #481 の全プラグインが同じ書き方で実行環境を切り替え�
 
 ## Windows の利用者には Git Bash を必須にする
 
-起動はすべて sh を通す。Git Bash の無い Windows では、hook と MCP サーバーが起動しなくなる。2026-12-16 に利用者が費用対効果を比べて決めた。
+起動はすべて sh を通す。2026-12-16 に利用者が費用対効果を比べて決めた。
 
-- sh を通さずに切り替えると、各プラグインに sh と PowerShell の2つのランチャーが要る。スキル本文と `allowed-tools` も2通りになり、Codex 向けの MCP の宣言も別に要る。
+- sh を通さずに切り替えると、各プラグインに sh と PowerShell の2つのランチャーが必要になる。スキル本文と `allowed-tools` も2通りになり、Codex 向けの MCP の宣言も別に必要になる。
 - Claude Code は、Git Bash があれば hook とスキルのコマンドを Git Bash で動かす。無ければ PowerShell で動かす。
 - 今もスキル本文のコマンドは Bash ツールに頼っており、Git Bash の無い環境では一部しか動かない。
 - `harness-docs/design/2026-12-08-multi-harness-load-check.md` の「`.mcp.json` で `sh` を使わない」という決定は、この文書で改める。
 
-各プラグインの README の動作環境に「Windows では Git Bash(Git for Windows)が必要」と書く。
+Git Bash の無い Windows では、hook が PowerShell で動いて失敗する。Claude Code は、Git Bash が見つからずに失敗した PreToolUse・PermissionRequest・PreSkillShellCommand の hook を、`onFailure` が無くてもツールの呼び出しを止める失敗として扱う。matcher の無い PreToolUse の hook を持つプラグイン(metatron など)を入れると、すべてのツールの呼び出しが拒否される。
+
+各プラグインの README の動作環境に、次の2つを書く。
+
+- Windows では Git Bash(Git for Windows)が必要である。無いと、ツールの呼び出しが拒否され、MCP サーバーも起動しない。
+- MCP サーバーを持つプラグインでは、`sh.exe` のあるディレクトリ(`Git\usr\bin` か `Git\bin`)を Windows の PATH に入れる。MCP サーバーは Git Bash を通さずに `sh` を起動するためである。
+
+Git for Windows は、既定の設定では `Git\cmd` だけを PATH に入れると推定する。`.mcp.json` の `sh` が PATH から見つかるかは、Windows で確かめる(「確かめていないこと」を参照)。
 
 ## 1. AMATSUKA_JS_RUNTIME は、未設定と空文字列なら node にし、それ以外の不正な値なら止める
 
@@ -33,8 +40,10 @@ Epic #481 の全プラグインが同じ書き方で実行環境を切り替え�
 
 - 値の判定はランチャーだけが行う。実装(`src/`)は AMATSUKA_JS_RUNTIME を読まない。
 - 終了コード1を返すと、Claude Code と Grok Build は hook の失敗を「止めない失敗」として扱い、動作を続ける。PreToolUse のガードの hook だけは、hooks.json に `"onFailure": "block"` を付けて止める。
-- `onFailure: "block"` を付けるのは、ツールの呼び出しを止めることが目的の PreToolUse の hook である。agent-policy の `delegation-gate`、codiel の `guard-write`・`guard-bash`、metatron の `guard-docs` が当たる。止めないことを設計にしている hook には付けない。
-- `onFailure` は Claude Code 2.1.295 以降だけが読む。Grok Build には無く、ガードは不正な値のときに止まらない。Grok Build ではこれを許容する。
+- `onFailure: "block"` を付けるのは、既定で有効で、ツールの呼び出しを止めることが目的の PreToolUse の hook である。codiel の `guard-write`・`guard-bash` と metatron の `guard-docs` が当たる。
+- 止めないことを設計にしている hook と、既定で無効のガードには付けない。agent-policy の `delegation-gate` は既定で無効なので付けない。付けると、ゲートを使わない利用者でも、ランチャーの失敗で Edit と Write が止まる。
+- `onFailure: "block"` は、ランチャーの失敗のほか、ガード自体の例外による異常終了とタイムアウトでも止める。付ける Story では、ガードの例外がどの終了コードで終わるかを確かめ、止めてよいかを決める。
+- `onFailure` は Claude Code 2.1.295 以降だけが読む。Grok Build には無いので、`grok-hooks.json` には付けない。Grok Build のガードは不正な値のときに止まらず、これを許容する。
 
 ランチャーが終了コード2を返す案は採らない。UserPromptSubmit では全プロンプトが処理前に止まり、Stop では同じ失敗で続行を繰り返すおそれがあるためである。
 
@@ -73,7 +82,8 @@ exec "$@"
 - `exec` で置き換えるので、標準入出力と終了コードはそのまま呼び出し元へ通る。
 - `scripts/` の外のファイルは、`scripts/` からの相対パスで渡す(`../dist/server.mjs`)。
 - `scripts/` は配布物の層で手編集を禁じている。`run.sh` は codiel の `install-harness.sh` と同じ例外として ARCHITECTURE に書く。ARCHITECTURE は、最初にランチャーを置く Subtask(#504)で metatron:updating-architecture を通して直す。
-- 全プラグインの `run.sh` がバイト単位で同じであることは、ルートの vitest のテスト1本で確かめる。テストは #504 で作り、後続の Story はそのテストを通す。
+- 改行は LF に固定する。CRLF の `run.sh` は sh で構文エラーになり、終了コード2で全 hook を止めた。Git for Windows は既定で `core.autocrlf=true` にすると推定するので、ルートの `.gitattributes` に `*.sh text eol=lf` を書く。
+- 全プラグインの `run.sh` がバイト単位で同じで、CR を含まないことは、`plugins/agent-policy/src/__test__/run-sh.test.ts` の1本で確かめる。このテストは全プラグインの `scripts/run.sh` をファイルとして読んで比べ、import はしない。テストと `.gitattributes` は #504 で作り、後続の Story はこのテストを通す。
 - `bin/` には置かない。Claude Code は `bin/` を Bash ツールの PATH に載せるので、同じ名前の `run.sh` が全プラグイン分並ぶ。
 
 実行環境ごとの引数は、次の理由で決めた。
@@ -104,9 +114,9 @@ Deno の下限は 2.9 とする。2.9 から、`node:` の付かない組み込�
 ```
 
 - 今の `node "${CLAUDE_PLUGIN_ROOT}/scripts/<名前>.mjs" [引数]` の `node` と `scripts/` までを置き換え、引数はそのまま後ろに付ける。
-- `args` を使う exec 形にはしない。exec 形では AMATSUKA_JS_RUNTIME を読めない。
+- `args` を使う exec 形(`"command": "sh", "args": [...]`)にはしない。exec 形でも環境変数はランチャーが読める。ただし Windows では Git Bash を通さずに PATH から `sh` を探すことになり、Grok Build で動くかも確かめていない。
 - `timeout` などの他の項目は変えない。ガードの hook には、1の `onFailure` を足す。
-- Grok Build の `grok-hooks.json` も同じ文字列にする。Grok Build はシェルの記号を含む command を `sh -c` に渡す。
+- Grok Build の `grok-hooks.json` も同じ文字列にする。Grok Build の文書には、シェルの記号を含む command を `sh -c` に渡すとある。実機では確かめていない。
 
 Claude Code 2.1.348 で、この形の SessionStart の hook が発火した。未設定・`node` では Node.js 26.15.0、`bun` では Bun 1.4.5、`deno` では Deno 2.9.9 で動いた。native-japanese の `inject.mjs` も、3つの実行環境で同じ注入文を返した。
 
@@ -120,8 +130,11 @@ allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" setup-agents.mjs *
 
 - 本文と `allowed-tools` の文字列は、実行環境を切り替えても変わらない。
 - `allowed-tools` にはスクリプト名まで書き、今と同じ粒度の許可にする。
-- `${CLAUDE_PLUGIN_ROOT}` が展開されないハーネス向けに `<plugin-root>` と書いている本文(codiel・metatron・guidepost)は、`sh "<plugin-root>/scripts/run.sh" <スクリプト>` にする。パスの組み立ては今どおり AI が行う。
-- 本文に `node -e '…'` で書いた一行のコードは、bun と deno で書き方が違う。Deno には `-e` が無く、`deno eval` では `process.argv[1]` が評価用の仮のファイル名になる。そこで、そのコードを `src/` のスクリプトにしてビルドし、ランチャーから呼ぶ。今の該当箇所は codiel の `skills/orchestrating-runs/SKILL.md`・`references/services/ticket-backlog.md` と、raphael の `agents/antibody-synthesizer.md` である。
+- `${CLAUDE_PLUGIN_ROOT}` が展開されないハーネス向けに、プラグインのルートを `<plugin-root>`・`<metatron-plugin-root>`・`<CLAUDE_PLUGIN_ROOT の絶対パス>` などの置き場所の印で書いている本文がある。これらも `sh "<印>/scripts/run.sh" <スクリプト>` にし、パスの組み立ては今どおり AI が行う。印は各プラグインの今の書き方を変えない。
+- 本文に `node -e '…'` で書いた一行のコードは、bun と deno で書き方が違う。Deno には `-e` が無く、`deno eval` では `process.argv[1]` が評価用の仮のファイル名になる。そこで、そのコードを `src/` のスクリプトにしてビルドし、ランチャーから呼ぶ。作業はそのプラグインの Story が持つ。
+- 印と `node -e` の箇所は、各 Story で指示層を `node -e`・`node "`・`node <` で grep して洗い出す。2026-12-16 の時点で見つかった箇所の例は、次のとおりである。
+  - 印: codiel・metatron・guidepost・basic-design・gh-utility・prompt-smith・pitcrew
+  - `node -e`: codiel の `skills/orchestrating-runs/SKILL.md`・`skills/orchestrating-runs/references/sub-contract.md`・`references/services/ticket-backlog.md`、raphael の `agents/antibody-synthesizer.md`
 
 本文に `${AMATSUKA_JS_RUNTIME:-node}` を書く形は採らない。Claude Code 2.1.348 で、先頭に変数を置いたコマンドは「A variable in braces in this command can't be checked before it runs.」で拒否された。`allowed-tools` に同じ文字列を書いても拒否された。ランチャーの形は、`bun` と `deno` を選んでも、`!` の埋め込みと `$ARGUMENTS` を使っても、確認なしで実行された。
 
@@ -134,7 +147,7 @@ allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" setup-agents.mjs *
       "command": "sh",
       "args": [
         "-c",
-        "case \"$1\" in /*) amk_root=\"$1\";; *) case \"$PWD\" in \"$HOME\"/.codex/*) amk_root=\"$PWD\";; *) echo \"cogni-code: cannot locate the plugin root\" >&2; exit 1;; esac;; esac; exec sh \"$amk_root/scripts/run.sh\" ../dist/server.mjs",
+        "case \"$1\" in /*|[A-Za-z]:[\\\\/]*) amk_root=\"$1\";; *) case \"$PWD\" in \"$HOME\"/.codex/*) amk_root=\"$PWD\";; *) echo \"cogni-code: cannot locate the plugin root\" >&2; exit 1;; esac;; esac; exec sh \"$amk_root/scripts/run.sh\" ../dist/server.mjs",
         "cogni-code",
         "${CLAUDE_PLUGIN_ROOT}"
       ],
@@ -147,11 +160,13 @@ allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" setup-agents.mjs *
 
 例は cogni-code の値である。jevriel では、メッセージの名前を変え、今の `env_vars` に `AMATSUKA_JS_RUNTIME` を足す。
 
-- 今の `node -e` のランチャーと同じく、引数が絶対パスならそこをルートとする。絶対パスでなければ、カレントディレクトリが `~/.codex` の下にあるときだけカレントディレクトリをルートとする。どちらでもなければ止める。
+- 今の `node -e` のランチャーと同じく、引数が絶対パスならそこをルートとする。Windows のドライブ文字で始まるパス(`C:\…`・`C:/…`)も絶対パスとして扱う。絶対パスでなければ、カレントディレクトリが `~/.codex` の下にあるときだけカレントディレクトリをルートとする。どちらでもなければ止める。
 - スクリプトの中の `${…}` は、Claude Code と Grok Build が読み込み時に展開する。意図して書く参照は、引数の `${CLAUDE_PLUGIN_ROOT}` だけにする。
 - Grok Build は `$HOME` と `$PWD` も読み込み時に置き換える。置き換えられても動くよう、二重引用符で囲む。
 - スクリプトの変数は `amk_` で始め、利用者の環境変数と重ねない。
-- Codex CLI は、`env_vars` に挙げた環境変数だけを MCP サーバーに渡す。
+- Codex CLI は、`env_vars` に挙げた環境変数だけを MCP サーバーに渡す。Claude Code と Grok Build は `env_vars` を読まずに無視し、利用者の環境変数をそのまま MCP サーバーに渡す。
+
+この一行のスクリプトを `sh -c` で実行し、ルートの判定を確かめた。`/home/x/plug`・`C:\Users\x\plug`・`C:/Users/x/plug` はルートとして受け付けた。展開されないままの `${CLAUDE_PLUGIN_ROOT}` と相対パスは、カレントディレクトリが `~/.codex` の下に無いので止まった。
 
 ハーネスごとに確かめた結果は次のとおりである。
 
@@ -170,6 +185,11 @@ allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" setup-agents.mjs *
 - 実行ファイルには `process.execPath` を渡し、引数はスクリプトのパスから始める。
 - 実行ファイルを `"node"`・`"deno"` などの名前や AMATSUKA_JS_RUNTIME の値で選ばない。
 - スクリプトより前に実行環境の引数(`run`・`-A`)を置かない。
+- 子のカレントディレクトリは、利用者のプロジェクトのままにせず、プラグインのルートにする。子にはランチャーの `--config=/dev/null --no-env-file` が渡らず、Bun の子はカレントディレクトリの `bunfig.toml` の preload と `.env` を読み込む。子が利用者のプロジェクトで動く必要があるときは、プロジェクトのパスを引数か環境変数で渡す。
+
+Bun の親から子を起動した実験では、子のカレントディレクトリがプロジェクトのとき、プロジェクトの preload が子で実行された。プラグインのディレクトリにすると、実行されなかった。
+
+Deno の子にも `--no-config` は渡らず、スクリプトの置き場から上の階層の `deno.json` を読む。プラグインのスクリプトの上の階層に壊れた `deno.json` があると、子は起動に失敗する。プラグインの置き場の上の階層に `deno.json` を置く利用者は少ないと推定し、制限として扱う。
 
 Bun と Deno では、この書き方で親と同じ実行環境が子として動く。
 
@@ -180,15 +200,18 @@ Bun と Deno では、この書き方で親と同じ実行環境が子として�
 
 Deno の書き換えは文書に無い挙動である。`mise.toml` の Deno を上げるときは、`deno run -A` で起動した agent-policy の `setup-agents.mjs --list-mcp` が、node で起動したときと同じ結果を返すことを確かめる。
 
-対象は次の箇所で、どれも変更は要らない。
+対象は次の箇所である。
 
-| 箇所 | 中身 |
-| --- | --- |
-| `plugins/native-japanese/src/morph-runtime.ts` | 切り離した子プロセスとして自分を起動する |
-| `plugins/agent-policy/src/agents/mcp.ts` | テスト用の `AGENT_POLICY_CLAUDE_BIN` があるときだけ、そのスクリプトを起動する |
-| `plugins/better-agentics/src/lib/mcp.ts` | 同上 |
+| 箇所 | 中身 | 変えること |
+| --- | --- | --- |
+| `plugins/native-japanese/src/morph-runtime.ts` | 切り離した子プロセスとして自分を起動する。今は `cwd` を指定していない | `cwd` をプラグインのルートにする |
+| `plugins/agent-policy/src/agents/mcp.ts` | テスト用の `AGENT_POLICY_CLAUDE_BIN` があるときだけ、そのスクリプトを起動する | なし |
+| `plugins/better-agentics/src/lib/mcp.ts` | 同上 | なし |
 
-cogni-code の `src/language-server.ts` の `execDir`(`path.dirname(process.execPath)`)は、起動し直しではない。PATH に絶対パスの要素が無いとき、`#!/usr/bin/env node` の言語サーバーを探すために代わりに使うディレクトリである。bun と deno の下ではそのディレクトリに node が無いので、この場合の言語サーバーは起動に失敗する。PATH に絶対パスの要素があれば起きないので、変えずに #505 の README に制限として書く。
+cogni-code には、bun と deno の下で言語サーバーを起動できない場合が2つある。どちらも変えずに、#505 で README に制限として書く。
+
+- `src/language-server.ts` の `execDir`(`path.dirname(process.execPath)`)は、起動し直しではない。PATH に絶対パスの要素が無いとき、`#!/usr/bin/env node` の言語サーバーを探すために代わりに使うディレクトリである。bun と deno の下ではそのディレクトリに node が無いので、この場合の言語サーバーは起動に失敗する。
+- Windows で `.cmd` から起動する言語サーバーは、実行環境によらず `node.exe` を探す(`src/windows-command.ts`)。node の無い環境では起動できない。
 
 ## 7. hook や CLI が出す案内文の起動コマンドも、ランチャーを呼ぶ形にする
 
@@ -202,11 +225,20 @@ sh "<プラグインのルートの絶対パス>/scripts/run.sh" metatron.mjs ge
 - パスは二重引用符で囲む。今の metatron の `commandLine()` は引用符なしで出しており、`allowed-tools` の形と食い違っている。
 - 対象は metatron の `src/cli/paths.ts`・`src/guard-docs.ts`・`src/inject-context.ts`、raphael の `src/check-distill-needed.ts` の案内文と、basic-design・chat-history・metatron の使い方の文字列である。
 
+metatron は、CLI の起動を外に出す契約を持つ。`get config` は `cli.path` に `metatron.mjs` の絶対パスを返し、注入文は「M = <パス>」と「node M get architecture」を出す。スキルと references(`references/cli-usage.md`・`references/check-format.md` など)は、このパスから `node <パス> <サブコマンド>` を組み立てさせている。
+
+- `cli.path` は `metatron.mjs` の絶対パスのまま残す。
+- 起動コマンドの前置き(`sh "<ルート>/scripts/run.sh" metatron.mjs`)を返す項目を、`get config` に加える。
+- 注入文とスキル・references は、その前置きを使う形に直す。
+- `check-format.md` は書式の契約に当たるので、`plugins/metatron/docs/format-change-checklist.md` の項目をすべて追随させる。
+
 案内文だけを実行環境に合わせる形は採らない。AI は案内文のコマンドをそのまま実行し、スキル本文と `allowed-tools` は静的な文字列なので、案内文と食い違う。
 
 ## 8. bun test に無い vi.* は、ヘルパーかテストの書き方の変更で置き換える
 
-Bun 1.4.5 の `vi` には、#485 の6つのほか `vi.stubEnv`・`vi.doMock`・`vi.doUnmock` も無い。Bun の文書は `vi.mocked`・`vi.hoisted`・`vi.resetModules`・`vi.advanceTimersByTimeAsync` があると書くが、1.4.5 には無かった。
+Bun 1.4.5 の `vi` には、#485 の6つのほか `vi.stubEnv`・`vi.doMock`・`vi.doUnmock` も無い。`bun test` の中で `import { vi } from "bun:test"` のキーを出すと、15個だけで、これらはどれも無かった。Bun の文書は `vi.mocked`・`vi.hoisted`・`vi.resetModules`・`vi.advanceTimersByTimeAsync` があると書くが、1.4.5 には無かった。
+
+2026-12-16 の時点でリポジトリが使っているのは、`waitFor`(5箇所)・`advanceTimersByTimeAsync`(2箇所)・`hoisted`・`mocked`・`stubEnv`・`unstubAllEnvs`(各1箇所)の6つである。`resetModules`・`doMock`・`doUnmock` の使用箇所は無く、表の置き換えは今後使うときのために書く。
 
 | vitest の機能 | 置き換え |
 | --- | --- |
@@ -220,9 +252,17 @@ Bun 1.4.5 の `vi` には、#485 の6つのほか `vi.stubEnv`・`vi.doMock`・`
 - ヘルパーは使うプラグインごとに置く。他のプラグインの `src/` は import しない。
 - `advanceTimersByTimeAsync` の置き換えでは、vitest の偽のタイマーが `setImmediate` も差し替えるので、本物を読み込んだ時点で取っておく。進める途中で新しく登録されたタイマーは拾わないので、その形のテストは細かく刻んで進める。
 - `vi.mock` の差し替えは、bun test では `--isolate` を付けないと次のファイルに残る。bun test は常に `--isolate` を付けて実行する。
-- `vi.resetModules` の使用箇所は、raguel-mcp の削除(#544)で無くなった。
+次の7ファイルのコピーに置き換えを当て、vitest 4.1.10 と `bun test --isolate` の両方で122件が通り、型検査も通った。
 
-jevriel・prompt-smith・native-japanese の対象の7ファイルに置き換えを当てたコピーで、vitest と `bun test --isolate` の両方で122件が通り、型検査も通った。
+| ファイル | 件数 |
+| --- | --- |
+| `plugins/jevriel/src/browser/__test__/driver.test.ts` | 7 |
+| `plugins/jevriel/src/browser/__test__/playwright.test.ts` | 19 |
+| `plugins/jevriel/src/browser/__test__/loop.test.ts` | 14 |
+| `plugins/jevriel/src/jev/__test__/client.test.ts` | 11 |
+| `plugins/prompt-smith/src/__test__/claude-cli.test.ts` | 13 |
+| `plugins/prompt-smith/src/__test__/run-trigger-eval.test.ts` | 16 |
+| `plugins/native-japanese/src/__test__/morph-runtime.test.ts` | 42 |
 
 テストは各プラグインで次のコマンドで通す。
 
@@ -231,7 +271,20 @@ pnpm exec vitest run plugins/<plugin>
 TZ=Asia/Tokyo bun test --isolate --timeout=20000 plugins/<plugin>
 ```
 
-ルートの `bunfig.toml` の `timeout` は効かないので、`--timeout` は引数で渡す。
+- vitest は `vitest.config.ts` で `TZ` と時間切れを渡している。bun test にはその設定が無いので、引数と環境変数で同じ値を渡す。
+- `bunfig.toml` の `[test] timeout` は、置いても効かなかった。
+
+### vi.* のほかに bun test で失敗するテストの扱い
+
+全プラグインのテストを `bun test --isolate` で流すと、4848件が通り42件が失敗した。vi.* の不足のほかに、失敗には次の2種類がある。
+
+| 種類 | 例 | 扱い |
+| --- | --- | --- |
+| node の仕組みに頼る故障の注入 | metatron と cogni-code のテストが `NODE_OPTIONS="--import <注入>"` で子プロセスに故障を入れる。bun と deno は `NODE_OPTIONS` の `--import` を読まない | bun test では `test.skipIf(process.versions.bun !== undefined)` で飛ばし、飛ばす理由をコメントに書く |
+| 実行環境による実装の挙動の違い | `readdir` の並び順(basic-design)、PATH を空にしても `spawnSync("git")` が起動する(codiel・metatron)、時間切れ(raphael・codiel) | テストを飛ばさず、実装かテストを直して bun でも通す。実装の違いは本番で bun を選んだ利用者にも起きるためである |
+
+- 飛ばしてよいのは1行目の種類だけである。飛ばしたテストは、PR の本文に一覧で書く。
+- 2行目の種類で、直し方を決められないものは、そのプラグインの Story で設計書を直す提案として報告する。
 
 ## 9. ビルドは Bun.build をエントリーごとに呼び、banner と keepNames を書かない
 
@@ -259,8 +312,10 @@ for (const [name, entry] of Object.entries(entries)) {
 
 - エントリーごとに呼ぶのは、名前をソースのファイル名と変えるためである。3つのエントリーを1回の呼び出しに渡すと、使われない関数が出力に残った。
 - Bun は `createRequire` を自動で入れる。今の banner を移すと、CJS の依存の `__filename` を Bun が宣言する箇所と重なり、node で SyntaxError になった。
-- Bun は、CJS の依存が参照する `__filename`・`__dirname` を、ビルドした機械の絶対パスの文字列に置き換える。build.ts はビルドの後に出力を読み、`process.cwd()` の文字列を含んでいたら失敗にする。
-- `keepNames` が要るのは、クラスの名前を実行時に読むコードがあるときである。better-agentics の SDK は `new.target.name` を読む。名前に頼るプラグインは、ビルドした出力のクラス名をテストで確かめる。
+- Bun は、CJS の依存が参照する `__filename`・`__dirname` を、ビルドした機械の絶対パスの文字列に置き換える。pnpm は依存の実体をリポジトリのルートの `node_modules/.pnpm` に置くので、埋め込まれるのはそのパスである。build.ts はビルドの後に出力を読み、リポジトリのルートの絶対パス(`path.resolve(import.meta.dir, "../..")`)を含んでいたら失敗にする。
+- 2026-12-16 の時点では、全15プラグインの全エントリーを Bun.build で作った出力に、ホームディレクトリのパスは無かった。
+- 今 `keepNames: true` を指定しているのは、cogni-code・jevriel・better-agentics の3つである。better-agentics の SDK は `new.target.name` を読む。この3つの Story は、クラスの名前を実行時に読むコードがあるかを調べ、あれば、ビルドした出力のクラス名をテストで確かめる。Bun.build では、名前の衝突する2つ目のクラスは `Foo2` のように改名された。
+- テストの補助関数(`src/testing/run-ts.ts`)が esbuild の `buildSync` でスクリプトを作る形は、esbuild のまま残す。vitest は node で動き、テストの中から Bun.build を呼べないためである。esbuild と tsx はルートの devDependencies に残す。テストで作る出力と本番の出力は、ビルドに使うツールが違うことを許す。
 
 cogni-code と agent-policy を Bun.build で作った出力は、node・bun・deno のどれでも esbuild の出力と同じ結果を返した。
 
@@ -280,7 +335,9 @@ cogni-code の出力は、esbuild が残していた zod の75ファイルが落
 - ルートの devDependencies に `@types/bun` を足し、`typecheck` を `tsc --noEmit && tsc --noEmit -p tsconfig.build.json` にする。
 - `src/` の型検査に Bun の型を入れない。`src/` は3つの実行環境で動く必要があるので、`Bun` のグローバルを書けないようにしておく。
 
-ビルドする人には Bun が必須になる。`mise.toml` に Bun と Deno を追加し、開発者の手元で3つの実行環境を試せるようにした。
+ビルドする人には Bun が必須になる。`mise.toml` に Bun と Deno を追加し、開発者の手元で3つの実行環境を試せるようにした。CI のワークフロー(`.github/workflows/cogni-code.yml`)はビルドを実行しないので、ビルドのためには Bun を入れなくてよい。
+
+Bun.build は構文を古い形へ変えないので、出力が動く Node.js の下限は、依存とソースが使う構文で決まる。下限は今の ARCHITECTURE と同じ Node.js 22 とし、#504 で Node.js 22 で動かして確かめる。
 
 ## 実装の Story で合わせて直すこと
 
@@ -289,6 +346,7 @@ cogni-code の出力は、esbuild が残していた zod の75ファイルが落
 - リポジトリの `.claude/settings.json` の `Bash(node *)` の許可は、`sh "…/scripts/run.sh" *` の形にも合わせる。
 - 各プラグインの `.claude-plugin/plugin.json`・`package.json`・`.grok-plugin/plugin.json` のバージョンのパッチを上げる。
 - hooks.json を変えたら、新しいセッションで発火することを確かめる。
+- `bun`・`deno` を使うには、Claude Code を起動するプロセスの PATH にその実行環境が入っている必要がある。README の動作環境にこれを書き、mise で入れたときは mise を有効にしたシェルから起動すると添える。
 
 各プラグインの Story は、次のことを確かめて終える。
 
@@ -299,7 +357,8 @@ cogni-code の出力は、esbuild が残していた zod の75ファイルが落
 ## Issue #485 から変えた点
 
 - 「実装が自分を子プロセスとして起動し直すときの書き方(`process.execPath` の置き換え)」は、置き換えないことにした。3つの実行環境で今の書き方が動くためである。
-- `vi.*` は6つではなく、`vi.stubEnv`・`vi.doMock`・`vi.doUnmock` を含む9つを置き換える。`vi.resetModules` の使用箇所は無くなった。
+- 置き換える `vi.*` は、リポジトリが今使っている6つとした。#485 の6つから、使用箇所の無くなった `vi.resetModules` を外し、`vi.stubEnv` を加えた。使用箇所の無い `vi.resetModules`・`vi.doMock`・`vi.doUnmock` の置き換えも書いた。
+- vi.* のほかに bun test で失敗するテストの扱いを加えた。
 - Windows の利用者に Git Bash を必須にした。
 
 ## 却下した案
@@ -310,9 +369,9 @@ cogni-code の出力は、esbuild が残していた zod の75ファイルが落
 | hook ごとに `sh -c 'case …'` を直接書く | 46件に同じ分岐を複製し、扱いを変えるたびに全件を直すことになる |
 | ランチャーを `.mjs` で書く | 起動に node が要り、bun や deno だけの環境で動かせない |
 | `allowed-tools` を `Bash(* "…/x.mjs" *)` にする | 先頭の `*` はどのプログラムにも一致し、Claude Code が起動時に警告する |
-| `allowed-tools` に node・bun・`deno run -A` の3本を並べる | 本文のコマンドが1つに定まらず、AI が実行環境を判定する規律が全スキルに要る |
+| `allowed-tools` に node・bun・`deno run -A` の3本を並べる | 本文のコマンドが1つに定まらず、AI が実行環境を判定する規律が全スキルに必要になる |
 | 案内文だけを `process.versions` で判定した実行環境に合わせる | スキル本文と `allowed-tools` は静的なので食い違う |
-| Deno に個別の許可(`--allow-read` など)を渡す | cogni-code は `/proc` の読み取りに `-A` が要る。許可が足りないと誤った結果を黙って返す |
+| Deno に個別の許可(`--allow-read` など)を渡す | cogni-code は `/proc` の読み取りに `-A` が必要である。許可が足りないと誤った結果を黙って返す |
 | 環境変数を2つにして Deno の `-A` を渡す | 利用者の設定が増え、Codex CLI では展開されず、Bun の設定の読み込みも防げない |
 | Codex 向けに `.codex-plugin/plugin.json` から別の MCP 定義を指す | 動くことは確かめたが、配布の宣言が増える。sh の1つの定義で足りる |
 | 実行環境を判定して子の起動コマンドを組み立てる関数を各プラグインに置く | 今の書き方が3つの実行環境で動き、置き換えても変わる箇所が無い |
@@ -324,8 +383,10 @@ cogni-code の出力は、esbuild が残していた zod の75ファイルが落
 
 | 内容 | 確かめる Subtask |
 | --- | --- |
-| Git Bash の Windows で、`--config=/dev/null` が bun に正しく渡るか【要確認】 | Windows の CI があるプラグインの Story |
+| Git Bash の Windows で、`--config=/dev/null` が bun に正しく渡るか【要確認】 | #505。Windows の CI を持つのは cogni-code だけなので、`cogni-code.yml` に bun と deno の導入とランチャーからの起動を加える |
 | Windows・macOS で、hook と MCP サーバーがランチャーから起動するか【要確認】 | 同上 |
+| Windows で、`.mcp.json` の `sh` が PATH から見つかるか。Claude Code が `${CLAUDE_PLUGIN_ROOT}` を `C:\…` と `C:/…` のどちらで渡すか【要確認】 | 同上 |
+| CRLF で取り出した `run.sh` が `.gitattributes` で LF になるか【要確認】 | 同上。CI は `core.autocrlf false` で取り出しているので、確かめる間はこれを外す |
 | Codex CLI で、MCP サーバーの handshake と `tools/list` が返るか。今回は起動の引数・カレントディレクトリ・環境変数までを確かめた【要確認】 | #505 |
 | Antigravity での hook と MCP サーバーの起動【要確認】 | Antigravity で配布するプラグインの Story |
 | Grok Build の hook が、実機でランチャーから発火するか。文書だけで確かめた【要確認】 | metatron・native-japanese・webcraft の Story |
