@@ -30,7 +30,7 @@ test("P-1: implement で testsDir の cases.md は ask になり、理由はテ�
   const root = setupProtectedRun("implement")
   const r = hook(root, "Edit", path.join(root, CASES))
   expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toBe(
+  expect(r?.permissionDecisionReason).toContain(
     `テスト(${CASES})の変更は test-spec と test-code フェーズの担当です(implement 中の変更は改竄の疑い)`
   )
 })

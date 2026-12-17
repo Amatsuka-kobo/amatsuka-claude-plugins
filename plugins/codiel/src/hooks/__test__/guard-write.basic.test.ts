@@ -196,3 +196,27 @@ test("cwd がサブディレクトリでも intent-sync の制御が機能する
   const r = hook(srcDir, "Write", path.join(root, "src/app.ts"))
   expect(r?.permissionDecision).toBe("ask")
 })
+
+test("残す分岐の理由の文は、エージェントが次に取れる手を含む(#580)", () => {
+  const root = setupRun()
+  advanceRunTo(root, "review")
+  expect(
+    hook(root, "Write", path.join(root, "src/app.ts"))?.permissionDecisionReason
+  ).toMatch(/fix-loop の所見として.*adjust で直してください/)
+  advanceRunTo(root, "intent-sync")
+  expect(
+    hook(root, "Write", path.join(root, "src/app.ts"))?.permissionDecisionReason
+  ).toMatch(/書かずに、人に知らせてください/)
+  advanceRunTo(root, "implement")
+  expect(
+    hook(root, "Write", path.join(root, "docs/codiel/runs/demo/design.md"))
+      ?.permissionDecisionReason
+  ).toMatch(/書き換えずに、誤りを人に知らせてください/)
+  expect(
+    hook(
+      root,
+      "Write",
+      path.join(root, "docs/codiel/tests/units/x.ts/cases.md")
+    )?.permissionDecisionReason
+  ).toMatch(/テストの誤りが疑われるときは/)
+})
