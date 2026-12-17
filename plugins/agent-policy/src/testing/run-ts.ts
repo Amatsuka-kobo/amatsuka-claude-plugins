@@ -52,9 +52,9 @@ export function bundledScript(script: string): string {
 }
 
 // bun test は exit の後始末を呼ばずに終わり、.test-bundle-* を残す。次に作るときに古いものを消す。
-// ponytail: 10 分より古いものだけを消す。同時に動く別のテストのバンドルを消さないため
+// ponytail: 30 分より古いものだけを消す。同時に動く別のテストのバンドルを消さないため。WSL2 は時計の補正で Date.now() が進むので余裕を取る
 function removeStaleBundles(): void {
-  const limit = Date.now() - 10 * 60 * 1000
+  const limit = Date.now() - 30 * 60 * 1000
   for (const name of fs.readdirSync(PLUGIN_ROOT)) {
     if (!name.startsWith(".test-bundle-")) continue
     const dir = path.join(PLUGIN_ROOT, name)

@@ -247,23 +247,27 @@ describe("ランチャーの動き", () => {
     }
   })
 
-  test.each(
-    shells
-  )("$name: 実行環境が PATH に無いときは理由を出して終了コード1になる", (s) => {
-    // 実行環境の名前に当たらない値(空のディレクトリだけの PATH)で、シェル自身は絶対パスで起動する
+  // 実行環境の名前に当たらない値(空のディレクトリだけの PATH)で、シェル自身は絶対パスで起動する。
+  // シェルと同じ場所に deno がある環境では確かめられないので、そのシェルは飛ばしてレポートに残す
+  for (const s of shells) {
     const empty = fs.mkdtempSync(path.join(tmp, "empty-"))
-    const shellPath = whichSync(s.name)
-    const env = baseEnv({ AMATSUKA_JS_RUNTIME: "deno" })
-    env.PATH = [
+    const searchPath = [
       empty,
-      path.dirname(shellPath),
+      path.dirname(whichSync(s.name)),
       ...(process.platform === "win32" ? [] : ["/usr/bin", "/bin"])
     ].join(path.delimiter)
-    if (whichSync("deno", env.PATH) !== "") return // シェルと同じ場所に deno がある環境では確かめられない
-    const r = s.run(env, "{}")
-    expect(r.status).toBe(1)
-    expect(String(r.stderr)).toContain("not found in PATH")
-  })
+    const run = whichSync("deno", searchPath) === "" ? test : test.skip
+    run(
+      `${s.name}: 実行環境が PATH に無いときは理由を出して終了コード1になる`,
+      () => {
+        const env = baseEnv({ AMATSUKA_JS_RUNTIME: "deno" })
+        env.PATH = searchPath
+        const r = s.run(env, "{}")
+        expect(r.status).toBe(1)
+        expect(String(r.stderr)).toContain("not found in PATH")
+      }
+    )
+  }
 
   // スキル本文は PowerShell ツールから bin/<plugin>-run.ps1 を名前で呼ぶ。ここではパスで直接呼んで中身を確かめる
   const ps1 = path.join(root, "bin", "probe-run.ps1")
@@ -330,6 +334,32 @@ describe("ランチャーの動き", () => {
       args: ["--tools", "a,b", "c d", "日本"],
       input: '{"k":"日本語"}'
     })
+  })
+
+  test.each(
+    launchers.filter((l) => l.name !== "sh")
+  )("$name: パイプで渡した入力を子の標準入力に渡す", (l) => {
+    const ps = l.name.split(" ")[0]
+    const r = spawnSync(
+      ps,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        `'{"k":"日本語"}' | & '${ps1}' probe.mjs a,b; exit $LASTEXITCODE`
+      ],
+      {
+        env: baseEnv({ AMATSUKA_JS_RUNTIME: undefined, PROBE_EXIT: "2" }),
+        encoding: "utf8"
+      }
+    )
+    expect(r.status, String(r.stderr)).toBe(2)
+    const out = JSON.parse(String(r.stdout))
+    expect(out.args).toEqual(["a,b"])
+    // PowerShell はパイプの末尾に改行を足す
+    expect(out.input.trimEnd()).toBe('{"k":"日本語"}')
   })
 
   test.each(

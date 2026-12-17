@@ -14,6 +14,14 @@ export function hookCommand(
       throw new Error(`hook の1行に使えない文字を含む: ${v}`)
     }
   }
+  // PowerShell は - で始まり . か : を含む引数と単独の -- を分けるか捨て、sh と届く引数が変わる
+  for (const v of args) {
+    if (v === "--" || (v.startsWith("-") && /[.:]/.test(v))) {
+      throw new Error(
+        `hook の1行に PowerShell が分ける形の引数は使えない: ${v}`
+      )
+    }
+  }
   const tail = args.length > 0 ? ` ${args.join(" ")}` : ""
   // biome-ignore lint/suspicious/noTemplateCurlyInString: Claude Code が置き換える変数をそのまま書く
   const root = "${CLAUDE_PLUGIN_ROOT}"

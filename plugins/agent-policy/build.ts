@@ -35,12 +35,19 @@ for (const [name, entry] of Object.entries(entries)) {
   }
 }
 
-// Bun は CJS の依存の __filename を、ビルドした機械の絶対パスに置き換える
+// Bun は CJS の依存の __filename を、ビルドした機械の絶対パスに置き換える。
+// Windows では文字列の中で \\ にエスケープされるので、その形でも探す。ルートのホームディレクトリ(HOME=/)は外す
+const home = os.homedir()
+const roots = [
+  repoRoot,
+  ...(home && path.parse(home).root !== home ? [home] : [])
+]
+const leakedPaths = roots.flatMap((p) => [p, JSON.stringify(p).slice(1, -1)])
 let leaked = false
 for (const name of Object.keys(entries)) {
   const file = path.join(outdir, `${name}.mjs`)
   const text = await readFile(file, "utf8")
-  if (text.includes(repoRoot) || text.includes(os.homedir())) {
+  if (leakedPaths.some((p) => text.includes(p))) {
     console.error(`absolute path leaked into output: ${file}`)
     leaked = true
   }
