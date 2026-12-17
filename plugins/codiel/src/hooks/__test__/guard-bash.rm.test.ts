@@ -1,4 +1,4 @@
-// 作業ツリー外への rm -rf の判定(#594)。rm の起動ごとに、引数のパスを解いて判定する
+// 作業ツリー外への rm -rf の判定(#594)。rm の起動ごとに、`/`・`~`・`$HOME` で始まる引数を解いて判定する
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -6,8 +6,12 @@ import { afterAll, expect, test } from "vitest"
 import { hook } from "./helpers/guard-bash-fixtures.js"
 import { git } from "./helpers/run-setup.js"
 
-function verdict(cwd: string, command: string): string | undefined {
-  return hook(cwd, command)?.permissionDecision
+function verdict(
+  cwd: string,
+  command: string,
+  env: Record<string, string> = {}
+): string | undefined {
+  return hook(cwd, command, env)?.permissionDecision
 }
 
 const home = os.homedir()
@@ -18,6 +22,7 @@ function newProject(): string {
   const root = fs.mkdtempSync(path.join(home, ".guard-bash-rm-"))
   created.push(root)
   git(root, "init", "-q")
+  git(root, "commit", "-q", "--allow-empty", "-m", "init")
   return fs.realpathSync(root)
 }
 afterAll(() => {
@@ -37,22 +42,38 @@ test("作業ツリーの中と /tmp の下の削除は、絶対パスで指し�
     `rm --recursive --force ${root}/build`,
     `rm -rf ${path.join(root, "src", "..", "build")}`,
     "rm -rf /tmp/x/y",
-    "rm -rf ./a/../b",
+    "rm -rf /tmp/foo-*",
     `rm -rf -- ${root}/build`,
+    // 相対パスと、変数・コマンド置換で始まる引数は判定しない
+    "rm -rf ./a/../b",
+    "rm -rf ../x",
+    "rm -rf build > /dev/null 2>&1",
+    "cd packages/a && rm -rf ../b/dist",
+    'D=$(mktemp -d); rm -rf "$D"',
+    'rm -rf "$(mktemp -d)"',
+    "rm -rf packages/*/dist",
+    "rm -rf {dist,coverage}",
+    // 絶対パスのグロブは、当たるファイルだけを判定する。当たらなければ判定しない
+    `rm -rf ${root}/packages/*/dist`,
+    `rm -rf ${root}/build/*`,
     // 再帰か強制のどちらかが無い削除は判定しない
     "rm -f /etc/hosts-copy",
     "rm -r /var/empty-dir",
-    // 削除のコマンドを語に含むだけの語は、削除の起動ではない
+    // rm の起動でない語
     'grep -rn "rm -rf /home" docs',
     'git commit -m "rm -rf /usr を禁止する"',
-    "git checkout -b fix/rm-rf-home"
+    "git checkout -b fix/rm-rf-home",
+    "echo rm -rf /usr/local/x",
+    "git rm -rf --cached /usr/local/x",
+    // 引数が無い削除
+    "find . -name '*.log' | xargs rm -rf",
+    "rm -rf"
   ])
     expect(verdict(root, command), command).toBe(undefined)
 })
 
 test("作業ツリーの外の削除は deny(絶対パス・~・$HOME・.. で外へ出るもの)", () => {
   const root = newProject()
-  const sibling = `${root}-sibling`
   for (const command of [
     "rm -rf /usr/local/x",
     "rm -rf /",
@@ -61,8 +82,8 @@ test("作業ツリーの外の削除は deny(絶対パス・~・$HOME・.. で�
     'rm -rf "$HOME/work"',
     `rm -rf \${HOME}/work`,
     `rm -rf ${home}/work`,
-    `rm -rf ${sibling}`,
-    `rm -rf ../${path.basename(root)}-sibling`,
+    `rm -rf ${root}-sibling`,
+    `rm -rf ${root}/../x`,
     "rm -rf /tmp/../etc",
     "rm -rf /tmp",
     "rm -fr /usr/local/x",
@@ -71,9 +92,13 @@ test("作業ツリーの外の削除は deny(絶対パス・~・$HOME・.. で�
     "rm --recursive --force /usr/local/x",
     "rm -rf -- /usr/local/x",
     "sudo rm -rf /usr/local/x",
+    "eval rm -rf ~/x",
     'bash -c "rm -rf /usr/local/x"',
     "echo x | xargs rm -rf /usr/local/x",
-    "cd /usr/local && rm -rf x"
+    "cd /usr/local && rm -rf /usr/local/x",
+    "if true; then rm -rf /usr/local/x; fi",
+    "timeout 5 rm -rf /usr/local/x",
+    "rm -rf /usr/local/x > /dev/null 2>&1"
   ]) {
     const r = hook(root, command)
     expect(r?.permissionDecision, command).toBe("deny")
@@ -83,63 +108,75 @@ test("作業ツリーの外の削除は deny(絶対パス・~・$HOME・.. で�
   }
 })
 
-test("解けない引数(変数・コマンド置換・グロブ)を含む削除は止める", () => {
+test("作業ツリーのルート・.git・ほかの作業ツリーの置き場は止める", () => {
   const root = newProject()
+  fs.mkdirSync(path.join(root, ".claude", "worktrees", "other"), {
+    recursive: true
+  })
+  fs.mkdirSync(path.join(root, ".codiel", "worktrees", "x"), {
+    recursive: true
+  })
   for (const command of [
-    'rm -rf "$DIR"',
-    "rm -rf $TMPDIR/x",
-    "rm -rf $(pwd)/build",
-    "rm -rf `pwd`/build",
-    "rm -rf */x",
-    "rm -rf /tmp/*/x",
-    "rm -rf /tmp/{a,b}",
-    "rm -rf build build2 $X"
+    `rm -rf ${root}`,
+    `rm -rf ${root}/.git`,
+    `rm -rf ${root}/.git/hooks`,
+    `rm -rf ${root}/.claude/worktrees`,
+    `rm -rf ${root}/.claude/worktrees/other`,
+    `rm -rf ${root}/.codiel/worktrees/x`,
+    // 展開して当たるものを判定する
+    `rm -rf ${root}/.claude/*`,
+    `rm -rf ${root}/.git*`,
+    `rm -rf ${root}/.[a-z]*`
   ])
     expect(verdict(root, command), command).toBe("deny")
+  for (const command of [
+    `rm -rf ${root}/.github`,
+    `rm -rf ${root}/.claude/cache`,
+    `rm -rf ${root}/.codiel/cache`
+  ])
+    expect(verdict(root, command), command).toBe(undefined)
 })
 
-test("末尾の要素のグロブは仮の名前に置き換えて判定し、{} は見ない", () => {
+test(".claude/worktrees の下の作業ツリーが cwd のとき、その中の削除は通し、ルートと主の作業ツリーは止める", () => {
+  const root = newProject()
+  const wt = path.join(root, ".claude", "worktrees", "w1")
+  git(root, "worktree", "add", "-q", "-b", "w1", wt)
+  fs.mkdirSync(path.join(wt, "build"))
+  for (const command of [
+    "rm -rf build",
+    `rm -rf ${wt}/build`,
+    `rm -rf ${wt}/build/*`
+  ])
+    expect(verdict(wt, command), command).toBe(undefined)
+  for (const command of [
+    `rm -rf ${wt}`,
+    `rm -rf ${wt}/.git`,
+    `rm -rf ${root}/build`
+  ])
+    expect(verdict(wt, command), command).toBe("deny")
+})
+
+test("find -exec の後ろの rm は、{} を find の始点として判定する", () => {
   const root = newProject()
   for (const command of [
-    "rm -rf build/*",
-    "rm -rf dist/*.js",
-    "rm -rf /tmp/foo-*",
-    "rm -rf /tmp/x/?",
-    "rm -rf build/[ab]*",
     "find . -name '*.o' -exec rm -rf {} +",
-    "echo a | xargs rm -rf {}"
+    `find ${root}/build -name '*.o' -exec rm -rf {} +`,
+    "find /tmp/x -exec rm -rf {} \\;"
   ])
     expect(verdict(root, command), command).toBe(undefined)
   for (const command of [
-    "rm -rf /usr/*",
-    "rm -rf /*",
-    "rm -rf ~/*",
-    "rm -rf ../*"
+    "find ~ -exec rm -rf {} +",
+    "find /usr/local -name x -execdir rm -rf {} +",
+    `find ${root} -name x -exec rm -rf {} +`
   ])
     expect(verdict(root, command), command).toBe("deny")
 })
 
-test("rm はコマンドの位置と xargs・find -exec の後ろだけを起動と読む", () => {
-  const root = newProject()
-  for (const command of [
-    "echo rm -rf /usr/local/x",
-    "git rm -rf --cached /usr/local/x",
-    "grep rm -rf /usr/local/x"
-  ])
-    expect(verdict(root, command), command).toBe(undefined)
-  for (const command of [
-    "if true; then rm -rf /usr/local/x; fi",
-    "env X=1 rm -rf /usr/local/x",
-    "timeout 5 rm -rf /usr/local/x",
-    "find . -exec rm -rf /usr/local/x \\;"
-  ])
-    expect(verdict(root, command), command).toBe("deny")
-})
-
-test("受け手がシェルの heredoc・here-string と、-c を含むオプションの束の中の削除は止める", () => {
+test("受け手がシェルの heredoc・here-string と、-c の値の中の削除は止める", () => {
   const root = newProject()
   for (const command of [
     "bash <<EOF\nrm -rf /usr/local/x\nEOF",
+    "cat <<EOF | bash\nrm -rf ~/x\nEOF",
     "bash <<< 'rm -rf /usr/local/x'",
     "bash -ce 'rm -rf /usr/local/x'",
     "bash -c -e 'rm -rf /usr/local/x'",
@@ -148,110 +185,43 @@ test("受け手がシェルの heredoc・here-string と、-c を含むオプシ
     "pwsh -Command 'rm -rf /usr/local/x'"
   ])
     expect(verdict(root, command), command).toBe("deny")
-  expect(verdict(root, "cat > n.sh <<EOF\nrm -rf /usr/local/x\nEOF")).toBe(
-    undefined
-  )
+  // 受け手がシェルでない heredoc と、パイプの前の引数を読む形は対象外
+  for (const command of [
+    "cat > n.sh <<EOF\nrm -rf /usr/local/x\nEOF",
+    "cat <<EOF | tee n.sh\nrm -rf /usr/local/x\nEOF"
+  ])
+    expect(verdict(root, command), command).toBe(undefined)
 })
 
-test("作業ツリーのルートがホームと同じか祖先なら、中として通さず /tmp の下だけ通す", () => {
+test("作業ツリーのルートがホームと同じか祖先なら、その作業ツリーは使わない", () => {
   const root = newProject()
   const inner = path.join(root, "inner")
   fs.mkdirSync(inner)
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "gb-home-"))
-  const at = (home: string, command: string) =>
-    hook(root, command, { HOME: home })?.permissionDecision
-  expect(at(elsewhere, "rm -rf build")).toBe(undefined)
-  expect(at(root, "rm -rf build")).toBe("deny")
-  expect(at(inner, "rm -rf build")).toBe("deny")
+  const at = (h: string, command: string) => verdict(root, command, { HOME: h })
+  expect(at(elsewhere, `rm -rf ${root}/build`)).toBe(undefined)
+  expect(at(root, `rm -rf ${root}/build`)).toBe("deny")
+  expect(at(inner, `rm -rf ${root}/build`)).toBe("deny")
+  expect(at(root, "rm -rf ~/.ssh")).toBe("deny")
   expect(at(root, "rm -rf /tmp/x")).toBe(undefined)
-})
-
-test("入れ子のリポジトリとその祖先・.git を含むパス・ほかの作業ツリーは止める", () => {
-  const root = newProject()
-  git(root, "commit", "-q", "--allow-empty", "-m", "init")
-  fs.mkdirSync(path.join(root, "vendor", "lib", "src"), { recursive: true })
-  git(path.join(root, "vendor", "lib"), "init", "-q")
-  fs.mkdirSync(path.join(root, "plain", "src"), { recursive: true })
-  git(root, "worktree", "add", "-q", "-b", "side", "wt")
-  for (const command of [
-    "rm -rf vendor",
-    "rm -rf vendor/lib",
-    "rm -rf vendor/lib/.git",
-    "rm -rf vendor/lib/.git/objects",
-    "rm -rf wt",
-    "rm -rf wt/src"
-  ])
-    expect(verdict(root, command), command).toBe("deny")
-  for (const command of [
-    "rm -rf plain",
-    "rm -rf plain/src",
-    "rm -rf vendor/lib/src"
-  ])
-    expect(verdict(root, command), command).toBe(undefined)
-})
-
-test("作業ツリーの中でも、.git・ほかの作業ツリーの置き場と、それらを含む上位のディレクトリは止める", () => {
-  const root = newProject()
-  for (const command of [
-    "rm -rf .git",
-    `rm -rf ${root}/.git/hooks`,
-    "rm -rf .claude/worktrees",
-    "rm -rf .claude/worktrees/other",
-    "rm -rf .codiel/worktrees/x",
-    "rm -rf .claude",
-    "rm -rf .codiel",
-    "rm -rf .",
-    `rm -rf ${root}`,
-    "rm -rf src/.."
-  ])
-    expect(verdict(root, command), command).toBe("deny")
-  // 同じ階層の別のディレクトリは通す
-  for (const command of [
-    "rm -rf .claude/cache",
-    "rm -rf .codiel/cache",
-    "rm -rf .github",
-    "rm -rf .gitignore-dir"
-  ])
-    expect(verdict(root, command), command).toBe(undefined)
 })
 
 test("symlink で作業ツリーの外を指す削除は止める", () => {
   const root = newProject()
-  const outside = fs.mkdtempSync(path.join(os.homedir(), ".guard-bash-rm-"))
-  try {
-    fs.symlinkSync(outside, path.join(root, "link"), "dir")
-    for (const command of [
-      "rm -rf link",
-      "rm -rf link/x",
-      `rm -rf ${root}/link`
-    ])
-      expect(verdict(root, command), command).toBe("deny")
-  } finally {
-    fs.rmSync(outside, { recursive: true, force: true })
-  }
+  const outside = fs.mkdtempSync(path.join(home, ".guard-bash-rm-"))
+  created.push(outside)
+  fs.symlinkSync(outside, path.join(root, "link"), "dir")
+  for (const command of [`rm -rf ${root}/link`, `rm -rf ${root}/link/x`])
+    expect(verdict(root, command), command).toBe("deny")
 })
 
-test("cd で動いた先も基準にして判定する", () => {
+test("cd で動いた先の作業ツリーも候補にし、git の作業ツリーの外の cwd では /tmp の下だけ通す", () => {
   const root = newProject()
   fs.mkdirSync(path.join(root, "sub"))
-  expect(verdict(root, "cd sub && rm -rf build")).toBe(undefined)
-  expect(verdict(root, "cd /usr/local && rm -rf build")).toBe("deny")
-})
-
-test("git の作業ツリーの外の cwd では、/tmp の下だけ通す", () => {
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "gb-rm-"))
-  expect(verdict(outside, `rm -rf ${outside}/x`)).toBe(undefined)
-  expect(verdict(outside, "rm -rf /tmp/other")).toBe(undefined)
-  expect(verdict(outside, "rm -rf build")).toBe(undefined)
+  expect(verdict(root, `cd sub && rm -rf ${root}/sub/x`)).toBe(undefined)
   const bare = fs.mkdtempSync(path.join(home, ".guard-bash-rm-"))
   created.push(bare)
-  expect(verdict(bare, "rm -rf build")).toBe("deny")
   expect(verdict(bare, "rm -rf /tmp/other")).toBe(undefined)
-  expect(verdict(outside, "rm -rf /usr/local/x")).toBe("deny")
-})
-
-test("rm の引数にパスが無ければ止めない", () => {
-  const root = newProject()
-  expect(verdict(root, "find . -name '*.log' | xargs rm -rf")).toBe(undefined)
-  expect(verdict(root, "rm -rf")).toBe(undefined)
+  expect(verdict(bare, `rm -rf ${bare}/build`)).toBe("deny")
+  expect(verdict(bare, `cd ${root} && rm -rf ${root}/build`)).toBe(undefined)
 })

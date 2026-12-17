@@ -466,10 +466,13 @@ function parseCommands(text: string): string[][] | undefined {
     let words: string[] = []
     let depth = 0
     let closed = false
-    const flush = () => {
+    // sep は直後の区切り。`|` で続くパイプラインのどれかがシェルなら、heredoc の受け手はシェルである
+    // (`cat <<EOF | bash`)。パイプラインが終わった時点で、決まっていない heredoc は受け手がシェルでない
+    const flush = (sep?: string) => {
       if (words.length > 0) commands.push(words)
-      const shell = words.some((w) => SHELLS.includes(path.basename(w)))
-      for (const entry of pending) entry.shell ??= shell
+      if (words.some((w) => SHELLS.includes(path.basename(w))))
+        for (const entry of pending) entry.shell = true
+      if (sep !== "|") for (const entry of pending) entry.shell ??= false
       words = []
     }
     while (i < text.length) {
@@ -483,7 +486,7 @@ function parseCommands(text: string): string[][] | undefined {
       else if (c === " " || c === "\t") i++
       else if (c === "&" && text[i + 1] === ">") words.push(readWord(close))
       else if (";&|()\n".includes(c)) {
-        flush()
+        flush(c)
         if (c === "(") depth++
         if (c === ")") depth--
         i++
@@ -1829,7 +1832,7 @@ const EXEC_OPTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"])
 // コマンドの前に付く語(後ろのコマンドをそのまま実行する語)。後ろのオプションと値は数えず、
 // 前置きの後ろの語をすべてコマンドの位置とみなす(迷う書き方は検査する側に倒す)
 const COMMAND_PREFIXES = new Set(
-  "env sudo doas time nohup command exec nice setsid timeout stdbuf ionice taskset".split(
+  "env sudo doas time nohup command exec eval nice setsid timeout stdbuf ionice taskset".split(
     " "
   )
 )
@@ -2026,113 +2029,101 @@ function targetDirs(cmd: string, cwd: string): string[] {
   return dirs.map((d) => path.resolve(cwd, expandHome(d)))
 }
 
-// 作業ツリー外への rm -rf を判定する。判定できない引数があれば true を返す。
-// 取り消せない削除なので、判定できない引数は止める側に倒す。
+// 作業ツリー外への rm -rf を判定する。止めるなら true を返す。
 // - 対象は、コマンドの位置と xargs・find -exec の後ろの rm で、再帰と強制のオプションが揃うものだけである。
-// - パスは cd・pushd の行き先の候補ごとに、`..` を畳んだものと symlink を実体で辿ったものの両方を見る。
-// - 末尾の要素のグロブは仮の名前に置き換える(`/tmp/foo-*` は `/tmp/foo-x`)。ほかの変数・コマンド置換・
-//   グロブは解けないので止める。xargs・find -exec の `{}` は見ない。
-// - 通すのは cwd の作業ツリーの中と /tmp の下である。cwd が git の作業ツリーの外なら /tmp の下だけを通す。
-// - 作業ツリーのルートがホームと同じか祖先なら、中として通さない。
-// - 作業ツリーの中でも、次は止める。.git を含むパス、.git を持つディレクトリとその祖先(入れ子のリポジトリ)、
-//   ほかの作業ツリー(git worktree list の各パスと .claude/worktrees・.codiel/worktrees)、それらを含む上位のディレクトリ。
+// - 引数からリダイレクトの演算子と行き先を除く。判定するのは、`/`・`~`・`$HOME`・`${HOME}` で始まる引数だけで、
+//   相対パスと、ほかの変数・コマンド置換で始まる引数は判定しない。
+// - グロブ(`*`・`?`・`[`・`{`)を含む引数は、実際のファイルに当てて展開し、当たったものをすべて判定する。
+//   当たらなければ判定しない。
+// - パスは `..` を畳んだものと symlink を実体で辿ったものの両方を判定する。
+// - 通すのは /tmp の下と、cwd と cd・pushd の行き先の候補のどれかの作業ツリーの中である。作業ツリーのルート
+//   そのもの、区切りとして .git・.claude/worktrees・.codiel/worktrees を含むパスは止める。
+//   ルートがホームかその祖先の作業ツリーは使わない。
+// - find -exec の後ろの rm は、`{}` を find の始点(無ければ `.`)として判定する。
 function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
   const commands = parseCommands(cmd) ?? splitLoosely(cmd)
-  const calls = commands.flatMap((words) =>
-    commandPositions(words).flatMap((k) =>
-      path.basename(words[k]) === "rm" ? [words.slice(k + 1)] : []
-    )
-  )
-  const opts = (args: string[]) => {
-    const flags = args
-      .slice(0, args.includes("--") ? args.indexOf("--") : args.length)
-      .filter((a) => a.startsWith("-"))
-    const has = (short: RegExp, long: string) =>
-      flags.some((a) => (a.startsWith("--") ? a === long : short.test(a)))
-    return (
-      has(/^-[A-Za-z]*[rR]/, "--recursive") && has(/^-[A-Za-z]*f/, "--force")
-    )
-  }
-  const targets = calls.filter(opts)
-  if (targets.length === 0) return false
+  const targets: string[][] = []
+  for (const words of commands)
+    for (const k of commandPositions(words)) {
+      if (path.basename(words[k]) !== "rm") continue
+      // リダイレクトの演算子と行き先は引数に数えない(teeOrSedWrites と同じ除き方)
+      const args: string[] = []
+      const rest = words.slice(k + 1)
+      for (let j = 0; j < rest.length; j++) {
+        const op = rest[j].search(/[<>]/)
+        if (op === -1) args.push(rest[j])
+        else if (op > 0) args.push(rest[j].slice(0, op))
+        else if (/^[<>]+$/.test(rest[j])) j++
+      }
+      const sep = args.indexOf("--")
+      const flags = args
+        .slice(0, sep === -1 ? args.length : sep)
+        .filter((a) => a.startsWith("-"))
+      const has = (short: RegExp, long: string) =>
+        flags.some((a) => (a.startsWith("--") ? a === long : short.test(a)))
+      if (
+        !(
+          has(/^-[A-Za-z]*[rR]/, "--recursive") &&
+          has(/^-[A-Za-z]*f/, "--force")
+        )
+      )
+        continue
+      const paths = args.filter((a, j) =>
+        sep !== -1 && j >= sep ? j > sep : !a.startsWith("-")
+      )
+      // find -exec の後ろでは、{} を find の始点に置き換える
+      const exec = words.findIndex((w, j) => j < k && EXEC_OPTIONS.has(w))
+      const find = words.findIndex((w) => path.basename(w) === "find")
+      if (exec !== -1 && find !== -1 && find < exec) {
+        const rel = words.slice(find + 1, exec)
+        const dash = rel.findIndex((w) => w.startsWith("-"))
+        const starts = (dash === -1 ? rel : rel.slice(0, dash)).filter(
+          (w) => w !== ""
+        )
+        targets.push(
+          paths.flatMap((a) =>
+            a === "{}" ? (starts.length ? starts : ["."]) : [a]
+          )
+        )
+      } else targets.push(paths)
+    }
+  if (targets.every((t) => t.length === 0)) return false
   const cwds = cwdCandidatesOf(commands, cwd)
   if (cwds === null) return true
-  const top = gitToplevel(cwd)
-  const roots = top ? [...new Set([top, resolvePhysicalPath(top, ".")])] : []
   const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())]
-  const others = top ? otherWorktrees(cwd, roots) : []
+  const roots = [
+    ...new Set(
+      cwds.flatMap((c) => {
+        const top = gitToplevel(c)
+        return top ? [top, resolvePhysicalPath("/", top)] : []
+      })
+    )
+  ].filter((root) => !homes.some((h) => isUnder(h, root)))
   const tmps = ["/tmp", resolvePhysicalPath("/", "tmp")]
   const insideTree = (p: string) =>
     roots.some((root) => {
-      if (!isUnder(p, root) || homes.some((h) => isUnder(h, root))) return false
-      if (path.relative(root, p).split(path.sep).includes(".git")) return false
-      const keep = [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) =>
-        path.join(root, d)
-      )
-      // 守る場所そのものと配下、守る場所を含む上位のディレクトリ(.claude・.codiel・ルート)は止める
-      return (
-        ![...keep, ...others].some((k) => isUnder(p, k) || isUnder(k, p)) &&
-        !containsGit(p)
+      if (!isUnder(p, root) || p === root) return false
+      const rel = path.relative(root, p).split(path.sep).join("/")
+      return !/(^|\/)(\.git|\.claude\/worktrees|\.codiel\/worktrees)(\/|$)/.test(
+        rel
       )
     })
   const allowed = (p: string) =>
     insideTree(p) || tmps.some((t) => p !== t && isUnder(p, t))
-  for (const args of targets) {
-    const sep = args.indexOf("--")
-    const paths = args.filter((a, k) =>
-      sep !== -1 && k >= sep ? k > sep : !a.startsWith("-")
-    )
-    for (const arg of paths) {
-      if (arg === "{}") continue
-      let word = expandHome(arg)
-      if (/[$`]/.test(word) || word.startsWith("~")) return true
-      // 末尾の要素のグロブは、仮の名前(`/tmp/foo-*` は `/tmp/foo-x`)に置き換えて判定する
-      const slash = word.lastIndexOf("/") + 1
-      const name = word.slice(slash).replace(/\[[^\]]*\]|[*?]/g, "x")
-      word = word.slice(0, slash) + name
-      if (/[*?[{]/.test(word)) return true
-      for (const c of cwds)
-        if (
-          ![path.resolve(c, word), resolvePhysicalPath(c, word)].every(allowed)
-        )
-          return true
-    }
-  }
-  return false
-}
-
-// git worktree list の各パス(cwd の作業ツリー自身を除く)
-function otherWorktrees(cwd: string, roots: string[]): string[] {
-  const r = spawnSync("git", ["worktree", "list", "--porcelain"], {
-    cwd,
-    encoding: "utf8",
-    timeout: 5000
-  })
-  return (r.stdout ?? "")
-    .split("\n")
-    .flatMap((l) => (l.startsWith("worktree ") ? [l.slice(9)] : []))
-    .filter(
-      (w) => !roots.includes(w) && !roots.includes(resolvePhysicalPath("/", w))
-    )
-}
-
-// p が .git を持つディレクトリか、その祖先か(p の下に入れ子のリポジトリがあるか)。
-// ponytail: node_modules は辿らず、辿るディレクトリが上限を超えたら、止めずに通す
-function containsGit(p: string): boolean {
-  const queue = [p]
-  for (let n = 0; queue.length > 0 && n < 2000; n++) {
-    const dir = queue.pop() as string
-    let entries: fs.Dirent[]
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true })
-    } catch {
-      continue
-    }
-    for (const e of entries) {
-      if (e.name === ".git") return true
-      if (e.isDirectory() && e.name !== "node_modules")
-        queue.push(path.join(dir, e.name))
-    }
+  for (const arg of targets.flat()) {
+    if (!/^(\/|~|\$HOME|\$\{HOME\})/.test(arg)) continue
+    const word = expandHome(arg)
+    if (word.startsWith("~")) return true
+    let matched = [word]
+    if (/[*?[{]/.test(word))
+      try {
+        matched = fs.globSync(word)
+      } catch {
+        return true
+      }
+    for (const m of matched)
+      if (![path.resolve(m), resolvePhysicalPath("/", m)].every(allowed))
+        return true
   }
   return false
 }

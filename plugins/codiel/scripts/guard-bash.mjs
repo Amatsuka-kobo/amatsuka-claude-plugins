@@ -570,10 +570,11 @@ function parseCommands(text) {
     let words = [];
     let depth = 0;
     let closed = false;
-    const flush = () => {
+    const flush = (sep) => {
       if (words.length > 0) commands.push(words);
-      const shell = words.some((w) => SHELLS.includes(path3.basename(w)));
-      for (const entry of pending) entry.shell ??= shell;
+      if (words.some((w) => SHELLS.includes(path3.basename(w))))
+        for (const entry of pending) entry.shell = true;
+      if (sep !== "|") for (const entry of pending) entry.shell ??= false;
       words = [];
     };
     while (i < text.length) {
@@ -587,7 +588,7 @@ function parseCommands(text) {
       else if (c === " " || c === "	") i++;
       else if (c === "&" && text[i + 1] === ">") words.push(readWord(close));
       else if (";&|()\n".includes(c)) {
-        flush();
+        flush(c);
         if (c === "(") depth++;
         if (c === ")") depth--;
         i++;
@@ -1417,7 +1418,7 @@ function readAliases(cmd, args, cwd, sep) {
 var GIT_ALIAS_FILE_RE = /\.git\/config|gitconfig|\[alias\]/;
 var EXEC_OPTIONS = /* @__PURE__ */ new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 var COMMAND_PREFIXES = new Set(
-  "env sudo doas time nohup command exec nice setsid timeout stdbuf ionice taskset".split(
+  "env sudo doas time nohup command exec eval nice setsid timeout stdbuf ionice taskset".split(
     " "
   )
 );
@@ -1574,79 +1575,76 @@ function targetDirs(cmd, cwd) {
 }
 function rmRecursiveForceOutside(cmd, cwd) {
   const commands = parseCommands(cmd) ?? splitLoosely(cmd);
-  const calls = commands.flatMap(
-    (words) => commandPositions(words).flatMap(
-      (k) => path3.basename(words[k]) === "rm" ? [words.slice(k + 1)] : []
-    )
-  );
-  const opts = (args) => {
-    const flags = args.slice(0, args.includes("--") ? args.indexOf("--") : args.length).filter((a) => a.startsWith("-"));
-    const has = (short, long) => flags.some((a) => a.startsWith("--") ? a === long : short.test(a));
-    return has(/^-[A-Za-z]*[rR]/, "--recursive") && has(/^-[A-Za-z]*f/, "--force");
-  };
-  const targets = calls.filter(opts);
-  if (targets.length === 0) return false;
+  const targets = [];
+  for (const words of commands)
+    for (const k of commandPositions(words)) {
+      if (path3.basename(words[k]) !== "rm") continue;
+      const args = [];
+      const rest = words.slice(k + 1);
+      for (let j = 0; j < rest.length; j++) {
+        const op = rest[j].search(/[<>]/);
+        if (op === -1) args.push(rest[j]);
+        else if (op > 0) args.push(rest[j].slice(0, op));
+        else if (/^[<>]+$/.test(rest[j])) j++;
+      }
+      const sep = args.indexOf("--");
+      const flags = args.slice(0, sep === -1 ? args.length : sep).filter((a) => a.startsWith("-"));
+      const has = (short, long) => flags.some((a) => a.startsWith("--") ? a === long : short.test(a));
+      if (!(has(/^-[A-Za-z]*[rR]/, "--recursive") && has(/^-[A-Za-z]*f/, "--force")))
+        continue;
+      const paths = args.filter(
+        (a, j) => sep !== -1 && j >= sep ? j > sep : !a.startsWith("-")
+      );
+      const exec = words.findIndex((w, j) => j < k && EXEC_OPTIONS.has(w));
+      const find = words.findIndex((w) => path3.basename(w) === "find");
+      if (exec !== -1 && find !== -1 && find < exec) {
+        const rel = words.slice(find + 1, exec);
+        const dash = rel.findIndex((w) => w.startsWith("-"));
+        const starts = (dash === -1 ? rel : rel.slice(0, dash)).filter(
+          (w) => w !== ""
+        );
+        targets.push(
+          paths.flatMap(
+            (a) => a === "{}" ? starts.length ? starts : ["."] : [a]
+          )
+        );
+      } else targets.push(paths);
+    }
+  if (targets.every((t) => t.length === 0)) return false;
   const cwds = cwdCandidatesOf(commands, cwd);
   if (cwds === null) return true;
-  const top = gitToplevel(cwd);
-  const roots = top ? [.../* @__PURE__ */ new Set([top, resolvePhysicalPath(top, ".")])] : [];
   const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())];
-  const others = top ? otherWorktrees(cwd, roots) : [];
+  const roots = [
+    ...new Set(
+      cwds.flatMap((c) => {
+        const top = gitToplevel(c);
+        return top ? [top, resolvePhysicalPath("/", top)] : [];
+      })
+    )
+  ].filter((root) => !homes.some((h) => isUnder(h, root)));
   const tmps = ["/tmp", resolvePhysicalPath("/", "tmp")];
   const insideTree = (p) => roots.some((root) => {
-    if (!isUnder(p, root) || homes.some((h) => isUnder(h, root))) return false;
-    if (path3.relative(root, p).split(path3.sep).includes(".git")) return false;
-    const keep = [".git", ".claude/worktrees", ".codiel/worktrees"].map(
-      (d) => path3.join(root, d)
+    if (!isUnder(p, root) || p === root) return false;
+    const rel = path3.relative(root, p).split(path3.sep).join("/");
+    return !/(^|\/)(\.git|\.claude\/worktrees|\.codiel\/worktrees)(\/|$)/.test(
+      rel
     );
-    return ![...keep, ...others].some((k) => isUnder(p, k) || isUnder(k, p)) && !containsGit(p);
   });
   const allowed = (p) => insideTree(p) || tmps.some((t) => p !== t && isUnder(p, t));
-  for (const args of targets) {
-    const sep = args.indexOf("--");
-    const paths = args.filter(
-      (a, k) => sep !== -1 && k >= sep ? k > sep : !a.startsWith("-")
-    );
-    for (const arg of paths) {
-      if (arg === "{}") continue;
-      let word = expandHome(arg);
-      if (/[$`]/.test(word) || word.startsWith("~")) return true;
-      const slash = word.lastIndexOf("/") + 1;
-      const name = word.slice(slash).replace(/\[[^\]]*\]|[*?]/g, "x");
-      word = word.slice(0, slash) + name;
-      if (/[*?[{]/.test(word)) return true;
-      for (const c of cwds)
-        if (![path3.resolve(c, word), resolvePhysicalPath(c, word)].every(allowed))
-          return true;
-    }
-  }
-  return false;
-}
-function otherWorktrees(cwd, roots) {
-  const r = spawnSync2("git", ["worktree", "list", "--porcelain"], {
-    cwd,
-    encoding: "utf8",
-    timeout: 5e3
-  });
-  return (r.stdout ?? "").split("\n").flatMap((l) => l.startsWith("worktree ") ? [l.slice(9)] : []).filter(
-    (w) => !roots.includes(w) && !roots.includes(resolvePhysicalPath("/", w))
-  );
-}
-function containsGit(p) {
-  const queue = [p];
-  for (let n = 0; queue.length > 0 && n < 2e3; n++) {
-    const dir = queue.pop();
-    let entries;
-    try {
-      entries = fs3.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const e of entries) {
-      if (e.name === ".git") return true;
-      if (e.isDirectory() && e.name !== "node_modules")
-        queue.push(path3.join(dir, e.name));
-    }
+  for (const arg of targets.flat()) {
+    if (!/^(\/|~|\$HOME|\$\{HOME\})/.test(arg)) continue;
+    const word = expandHome(arg);
+    if (word.startsWith("~")) return true;
+    let matched = [word];
+    if (/[*?[{]/.test(word))
+      try {
+        matched = fs3.globSync(word);
+      } catch {
+        return true;
+      }
+    for (const m of matched)
+      if (![path3.resolve(m), resolvePhysicalPath("/", m)].every(allowed))
+        return true;
   }
   return false;
 }

@@ -500,6 +500,8 @@ test("heredoc と here-string でシェルへ渡した push は deny、シェル
     'sh <<< "git push origin codiel/demo"',
     "bash <<'EOF'\nxargs git push origin codiel/demo < /dev/null\nEOF",
     "bash <<EOF\ngit push origin codiel/demo\nEOF",
+    "cat <<EOF | bash\ngit push origin codiel/demo\nEOF",
+    "eval git-push origin codiel/demo",
     "sudo bash <<-EOF\n\tgit push origin codiel/demo\nEOF",
     'bash <<<"git push --force origin codiel/demo"',
     "bash <<'EOF'\nxargs git push origin main < /dev/null\nEOF",
