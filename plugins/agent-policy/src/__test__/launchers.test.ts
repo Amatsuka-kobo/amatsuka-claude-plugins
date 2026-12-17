@@ -152,6 +152,13 @@ describe("ランチャーの動き", () => {
 
   const line = hookCommand("probe", "probe.mjs", ["SessionStart"])
   const runtimes = ["node", "bun", "deno"].filter(hasCommand)
+
+  test.runIf(process.env.LAUNCHERS_REQUIRE_ALL_RUNTIMES === "1")(
+    "CI では node・bun・deno の3つが揃っている",
+    () => {
+      expect(runtimes).toEqual(["node", "bun", "deno"])
+    }
+  )
   const shells: {
     name: string
     run: (env: NodeJS.ProcessEnv, input: string) => ReturnType<typeof spawnSync>
@@ -216,7 +223,15 @@ describe("ランチャーの動き", () => {
   })
 
   test.each(shells)("$name: 不正な値は理由を出して終了コード1になる", (s) => {
-    for (const value of ["python", "Node", "deno ", "/usr/bin/node"]) {
+    for (const value of [
+      "python",
+      "Node",
+      "deno ",
+      "/usr/bin/node",
+      "de­no",
+      "deno​",
+      "node\n"
+    ]) {
       const r = s.run(baseEnv({ AMATSUKA_JS_RUNTIME: value }), "{}")
       expect(r.status).toBe(1)
       expect(String(r.stderr)).toContain(
@@ -241,6 +256,117 @@ describe("ランチャーの動き", () => {
     const r = s.run(env, "{}")
     expect(r.status).toBe(1)
     expect(String(r.stderr)).toContain("not found in PATH")
+  })
+
+  // スキル本文は PowerShell ツールから bin/<plugin>-run.ps1 を名前で呼ぶ。ここではパスで直接呼んで中身を確かめる
+  const ps1 = path.join(root, "bin", "probe-run.ps1")
+  const launchers: {
+    name: string
+    run: (
+      env: NodeJS.ProcessEnv,
+      input: string,
+      args: string
+    ) => ReturnType<typeof spawnSync>
+  }[] = []
+  if (process.platform !== "win32" && hasCommand("sh")) {
+    launchers.push({
+      name: "sh",
+      run: (env, input, args) =>
+        spawnSync(
+          "sh",
+          ["-c", `"$0" probe.mjs ${args}`, path.join(root, "bin", "probe-run")],
+          {
+            env,
+            input,
+            encoding: "utf8"
+          }
+        )
+    })
+  }
+  for (const ps of ["pwsh", "powershell"].filter(hasCommand)) {
+    launchers.push({
+      name: `${ps} .ps1`,
+      run: (env, input, args) =>
+        spawnSync(
+          ps,
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            `& '${ps1}' probe.mjs ${args}; exit $LASTEXITCODE`
+          ],
+          { env, input, encoding: "utf8" }
+        )
+    })
+  }
+
+  const launcherMatrix = launchers.flatMap((l) =>
+    runtimes.map((rt) => ({ launcher: l.name, rt, l }))
+  )
+
+  test.each(
+    launcherMatrix
+  )("$launcher: $rt で起動し、引数と標準入力と終了コード2が通る", ({
+    rt,
+    l
+  }) => {
+    const r = l.run(
+      baseEnv({ AMATSUKA_JS_RUNTIME: rt, PROBE_EXIT: "2" }),
+      '{"k":"日本語"}',
+      "--tools a,b 'c d' 日本"
+    )
+    expect(r.status, String(r.stderr)).toBe(2)
+    expect(JSON.parse(String(r.stdout))).toEqual({
+      rt,
+      args: ["--tools", "a,b", "c d", "日本"],
+      input: '{"k":"日本語"}'
+    })
+  })
+
+  test.each(
+    launchers
+  )("$name: カンマ区切りの引数が1つだけでも割らない", (l) => {
+    const r = l.run(baseEnv({ AMATSUKA_JS_RUNTIME: undefined }), "{}", "x,y")
+    expect(r.status, String(r.stderr)).toBe(0)
+    expect(JSON.parse(String(r.stdout)).args).toEqual(["x,y"])
+  })
+
+  test.each(
+    launchers
+  )("$name: 不正な値は理由を出して終了コード1になる", (l) => {
+    for (const value of ["python", "de­no", "node\n"]) {
+      const r = l.run(baseEnv({ AMATSUKA_JS_RUNTIME: value }), "{}", "")
+      expect(r.status).toBe(1)
+      expect(String(r.stderr)).toContain(
+        "AMATSUKA_JS_RUNTIME must be node, bun or deno"
+      )
+    }
+  })
+
+  test.each(
+    launchers
+  )("$name: スクリプト名が無いときは使い方を出して終了コード1になる", (l) => {
+    const r =
+      l.name === "sh"
+        ? spawnSync("sh", [path.join(root, "bin", "probe-run")], {
+            encoding: "utf8"
+          })
+        : spawnSync(
+            l.name.split(" ")[0],
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-Command",
+              `& '${ps1}'; exit $LASTEXITCODE`
+            ],
+            { encoding: "utf8" }
+          )
+    expect(r.status).toBe(1)
+    expect(String(r.stderr)).toContain("usage:")
   })
 })
 

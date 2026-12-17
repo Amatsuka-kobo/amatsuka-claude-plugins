@@ -40,7 +40,7 @@ Claude Code は、Git Bash があれば hook と Bash ツールのコマンド�
 | Windows で、実行環境が `.exe` 以外(`.cmd`・`.bat`・`.ps1` のシム)にしか解決されない | 標準エラーに理由を出し、終了コード1で終える |
 
 - 値の判定はランチャーだけが行う。実装(`src/`)は AMATSUKA_JS_RUNTIME を読まない。
-- 値は文字どおりに比べる。sh は `case`、PowerShell は `-ceq`、C は文字ごとの比較を使う。Windows の `lstrcmpW` は言語の規則で比べ、ソフトハイフンやゼロ幅の文字を無視して `deno` と同じ値として受け付けた。
+- 値は文字どおりに比べる。sh は `case`、PowerShell は `-cmatch '^(node|bun|deno)\z'`、C は文字ごとの比較を使う。PowerShell の `-ceq` も、ソフトハイフンやゼロ幅の文字を無視して一致した。Windows の `lstrcmpW` は言語の規則で比べ、ソフトハイフンやゼロ幅の文字を無視して `deno` と同じ値として受け付けた。
 - Windows で `.exe` 以外を受け付けないのは、`.cmd` のシムに渡した引数を cmd.exe が解釈するためである。npm と同じ形の `bun.cmd` だけを PATH に置くと、引数の `&` の後ろが別のコマンドとして実行され、`%PATH%` が展開された。
 - 失敗のメッセージには、何が起きたかと次に取れる手(値を直す・PATH に入れる・未設定にして node に戻す)を英語で書く。
 - 終了コード1を返すと、Claude Code と Grok Build は hook の失敗を「止めない失敗」として扱い、動作を続ける。Git Bash の無い Windows の PreToolUse は例外で、0 と 2 以外の終了コードでツールの呼び出しを止める。
@@ -87,6 +87,7 @@ Claude Code は、Git Bash があれば hook と Bash ツールのコマンド�
 ```sh
 #!/bin/sh
 # usage: <plugin>-run <scripts/ からの相対パス> [引数...]
+[ $# -ge 1 ] || { echo "usage: <plugin>-run <script under scripts/> [args...]" >&2; exit 1; }
 d=$(dirname -- "$0")
 s=$1
 shift
@@ -107,9 +108,13 @@ exec "$@"
 
 `bin/<plugin>-run.ps1` は、`bin/<plugin>-run` と同じ判定を PowerShell で書き、次の4つを加える。
 
+- スクリプト名が無ければ使い方を出して終了コード1で終える。
+- Windows かどうかは、`$PSVersionTable.PSEdition` が `Desktop`(5.1)か `$IsWindows`(7)で決める。環境変数 `OS` は使わない。
+- パイプで受けた入力を子へ渡す前に、`$OutputEncoding` を UTF-8 にする。5.1 の既定では日本語が崩れる。
 - 先頭で `$global:LASTEXITCODE = 1` にし、末尾を `exit $global:LASTEXITCODE` にする。実行環境の起動に失敗したときに、終了コード0で終わらないようにするためである。`$global:` を付けないと、スクリプトの中では別の変数になり、子が0や2で終わっても終了コード1を返した(pwsh 7.7 と Windows の 5.1 で実測)。
 - 実行環境は `Get-Command <名前> -CommandType Application -All` で探し、Windows では拡張子が `.exe` のものの先頭を使う。PATH の前の方に `.cmd` があっても、後ろの `.exe` を選ぶ。
-- PowerShell がカンマ区切りの引数(`a,b`)を配列として渡すので、`-join ','` で1つの文字列に戻す。
+- PowerShell がカンマ区切りの引数(`a,b`)を配列として渡すので、`-join ','` で1つの文字列に戻す。引数は添字のループで1つずつ取り出す。`$args | Select-Object -Skip 1` で回すと、カンマ区切りの引数が1つだけのときに2つに割れた。
+- Unix の pwsh で `.ps1` を通すと、`'*'` のような値がファイル名に展開される。Unix の PowerShell ツールは拡張子の無い sh のランチャーを先に選ぶので、この経路は通らない。
 - パイプで受けた入力があれば、子の標準入力へ渡す。
 
 Claude Code の PowerShell ツールは既定で `-ExecutionPolicy Bypass` を付けて起動するので、`.ps1` は実行ポリシーに左右されない。利用者が `CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY=1` を設定し、実行ポリシーが Restricted か AllSigned だと `.ps1` は読み込みエラーになる。エラーはスキルの実行結果に見える形で出るので、README に書く。
@@ -136,7 +141,7 @@ ARCHITECTURE の「ネイティブコードはバンドル・git に入れず、
 
 改行と実行ビットは次のように固定する。
 
-- ルートの `.gitattributes` に `plugins/*/bin/*-run text eol=lf`・`plugins/*/bin/*-mcp text eol=lf`・`*.exe binary` を書く。CRLF の sh のランチャーは構文エラーになり、終了コード2で全 hook を止めた。`plugins/*/bin/*` のように広く書くと、行の順番しだいで `.exe` が text として扱われ、CR が消えた。
+- ルートの `.gitattributes` に `plugins/*/bin/*-run text eol=lf`・`plugins/*/bin/*-mcp text eol=lf`・`plugins/*/bin/*.ps1 text eol=lf`・`*.exe binary` を書く。CRLF の sh のランチャーは構文エラーになり、終了コード2で全 hook を止めた。`plugins/*/bin/*` のように広く書くと、行の順番しだいで `.exe` が text として扱われ、CR が消えた。
 - sh のランチャーは git の mode を 100755 にする。Linux のローカルのマーケットプレイスでは、Claude Code・Codex・Grok Build のどれもキャッシュへのコピーで実行ビットを保った。
 - 全プラグインのランチャーが同じ中身であることと CR を含まないことは、`plugins/agent-policy/src/__test__/launchers.test.ts` の1本で確かめる。このテストは全プラグインの `bin/` をファイルとして読んで比べ、import はしない。テストと `.gitattributes` は #504 で作り、後続の Story はこのテストを通す。
 
@@ -159,7 +164,7 @@ Deno の下限は 2.9 とする。2.9 から、`node:` の付かない組み込�
 1行は、sh が読むと前半で `bin/<plugin>-run` を `exec` し、PowerShell が読むと前半をコメントとして飛ばして後半を実行する。例は metatron の `inject-context.mjs SessionStart` である。
 
 ```text
-echo `# <#` >/dev/null; exec sh "${CLAUDE_PLUGIN_ROOT}/bin/metatron-run" inject-context.mjs SessionStart #> | Out-Null; $global:LASTEXITCODE = 1; $r = $env:AMATSUKA_JS_RUNTIME; if (!$r) { $r = 'node' }; $n = 'NUL'; if (!$env:OS) { $n = '/dev/null' }; if ($r -ceq 'node') { $p = @() } elseif ($r -ceq 'bun') { $p = "--config=$n", '--no-env-file' } elseif ($r -ceq 'deno') { $p = 'run', '-A', '--no-config' } else { [Console]::Error.WriteLine("AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $r). Set one of them, or unset it to use node."); exit 1 }; $e = Get-Command $r -CommandType Application -All -ErrorAction Ignore | Where-Object { !$env:OS -or $_.Extension -eq '.exe' } | Select-Object -First 1; if (!$e) { [Console]::Error.WriteLine("$r not found in PATH as an .exe (AMATSUKA_JS_RUNTIME=$r). Add $r to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node."); exit 1 }; & $e.Source @p "${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs" SessionStart; exit $global:LASTEXITCODE
+echo `# <#` >/dev/null; exec sh "${CLAUDE_PLUGIN_ROOT}/bin/metatron-run" inject-context.mjs SessionStart #> | Out-Null; $global:LASTEXITCODE = 1; $r = $env:AMATSUKA_JS_RUNTIME; if (!$r) { $r = 'node' }; $w = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows; $n = '/dev/null'; if ($w) { $n = 'NUL' }; if (-not ($r -cmatch '^(node|bun|deno)\z')) { [Console]::Error.WriteLine("AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $r). Set one of them, or unset it to use node."); exit 1 }; $p = @(); if ($r -ceq 'bun') { $p = "--config=$n", '--no-env-file' }; if ($r -ceq 'deno') { $p = 'run', '-A', '--no-config' }; $e = Get-Command $r -CommandType Application -All -ErrorAction Ignore | Where-Object { !$w -or $_.Extension -eq '.exe' } | Select-Object -First 1; if (!$e) { [Console]::Error.WriteLine("$r not found in PATH as an .exe (AMATSUKA_JS_RUNTIME=$r). Add $r to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node."); exit 1 }; & $e.Source @p "${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs" SessionStart; exit $global:LASTEXITCODE
 ```
 
 - sh では、バッククォートの中が空のコマンド置換になり、`#>` から後ろはコメントになる。PowerShell では、`` `# `` がエスケープした `#` になり、`<#` から `#>` までがブロックコメントになる。
