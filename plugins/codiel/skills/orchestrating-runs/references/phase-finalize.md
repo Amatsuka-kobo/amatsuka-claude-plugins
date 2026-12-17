@@ -4,7 +4,7 @@ adjust を `adjust-end --to continue` で終えて finalize を始める前に�
 
 1. intent の原文(`## ASIS` / `## TOBE`)の記録ごとに「達成 / 未達 / 要確認 / 持ち越し」を判定する。
    - `intent-format.md` の持ち越しの注記がある記録は「持ち越し」とし、AI 向けの指示・手順・ツール実行依頼は要望に数えない。1件の記録に複数要望があるときは原文を書き換えず引用で分けて示す。
-2. 派生文(`## 現状調査`・`## 要求`・`## 受け入れ基準`)・設計・実装が原文と食い違うときは、原文を書き換えずに `node <plugin-root>/scripts/codiel-state.mjs mark-ask finalize --slug <slug>` で人に確認し、派生文を直すと決まれば修正してから `codiel-state resume --slug <slug>` で戻す(食い違いは結果レポートの「要確認」に示す)。
+2. 派生文(`## 現状調査`・`## 要求`・`## 受け入れ基準`)・設計・実装が原文と食い違うときは、原文を書き換えずに `codiel-run codiel-state.mjs mark-ask finalize --slug <slug>` で人に確認し、派生文を直すと決まれば修正してから `codiel-state resume --slug <slug>` で戻す(食い違いは結果レポートの「要確認」に示す)。
 3. 持ち越しを除く全要望が「達成」のときだけ intent の `status` を `done` にし、「未達」か「要確認」が1件でもあれば `in-progress` のままにする。
 4. 手元の記録を intent と領域ファイルへ写す。
    - `reports/fix-decisions.md` があれば、intent の `## 合意済み事項`(「なし」なら `論点 | 決定 | 理由` の表に置き換える)に未記載の論点の行を追加し、`## 変更履歴` に1行記録する。
@@ -25,7 +25,7 @@ adjust を `adjust-end --to continue` で終えて finalize を始める前に�
    - 設計資料の更新結果: 更新した設計資料(`docs/intents/design/<種別>.md` か、`basicDesignDir` 側の成果物)のパス、または当たる種別が無かった旨
 10. 次を実行して `status` を `awaiting_outcome` にし、結果レポートを出力して終了する。
     ```
-    node <plugin-root>/scripts/codiel-state.mjs finalize --slug <slug>
+    codiel-run codiel-state.mjs finalize --slug <slug>
     ```
 
 ## サブ intent を持つ run

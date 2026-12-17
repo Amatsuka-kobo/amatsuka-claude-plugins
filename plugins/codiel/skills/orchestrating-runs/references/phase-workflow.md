@@ -8,7 +8,7 @@
 | --- | --- |
 | `<親>`・`<サブ>` | 親 intent とサブ intent の slug |
 | `<親ブランチ>` | `codiel/<親>` |
-| 進みの表 | `node <plugin-root>/scripts/codiel-state.mjs subs --slug <親>` の出力。サブごとに、登録した項目(`slug`・`k`・`intent`・`issue`・`scale`・`depends`)、記録した項目(`worktree`・`branch`・`base`・`round`・`failures`・`delegation`・`ask`・`ruling`・`appliedWait`・`merged`・`dropped`)、サブの state から導いた項目(`stage`(外したサブは `dropped`)・`ready`・`needsHuman`・`nextReset`・`prUrl`)を持つ |
+| 進みの表 | `codiel-run codiel-state.mjs subs --slug <親>` の出力。サブごとに、登録した項目(`slug`・`k`・`intent`・`issue`・`scale`・`depends`)、記録した項目(`worktree`・`branch`・`base`・`round`・`failures`・`delegation`・`ask`・`ruling`・`appliedWait`・`merged`・`dropped`)、サブの state から導いた項目(`stage`(外したサブは `dropped`)・`ready`・`needsHuman`・`nextReset`・`prUrl`)を持つ |
 | `<wt>` | メインの作業ツリーの絶対パスに、進みの表の `worktree` をつないだ絶対パス |
 | `<サブのブランチ>` | 進みの表の `branch` |
 | `<PR>` | 進みの表の `prUrl` |
@@ -37,7 +37,7 @@
 
 1. frontmatter の `parent` が `<親>` の intent 文書を、サブ intent として集める。`status` が `done`・`abandoned`・`withdrawn` のどれかのものは除く。その今の frontmatter(`scale`・`depends`・`issue`)を読み、進みの表に無いサブを、依存先から順に登録する。
    ```
-   node <plugin-root>/scripts/codiel-state.mjs sub-add --slug <親> --sub <サブ> --intent <サブ intent の repoRoot 相対のパス> --scale <standard|light> [--issue <番号か課題キー>] [--depends <a,b>]
+   codiel-run codiel-state.mjs sub-add --slug <親> --sub <サブ> --intent <サブ intent の repoRoot 相対のパス> --scale <standard|light> [--issue <番号か課題キー>] [--depends <a,b>]
    ```
 2. `start-phase workflow --slug <親>` を呼ぶ。
 3. 親と、`dropped` が true でないサブの intent の `status` を `in-progress` にしてコミットする。コミットする変更が無ければ、コミットを飛ばす。続けて、親ブランチの「push する」を行う。
@@ -66,7 +66,7 @@
 - 着手するサブに `worktree` の記録が無ければ、作って記録する。`<サブのブランチ>` が既にあるときは、`git worktree add .codiel/worktrees/<親>/<サブ> <サブのブランチ>` で作る。
   ```
   git worktree add -b <サブのブランチ> .codiel/worktrees/<親>/<サブ> <親ブランチ>
-  node <plugin-root>/scripts/codiel-state.mjs sub-update --slug <親> --sub <サブ> --worktree .codiel/worktrees/<親>/<サブ> --base <親ブランチの HEAD のコミットの ID>
+  codiel-run codiel-state.mjs sub-update --slug <親> --sub <サブ> --worktree .codiel/worktrees/<親>/<サブ> --base <親ブランチの HEAD のコミットの ID>
   ```
 - 記録のあるサブの worktree は、ディレクトリがあるかぎり作り直さない。ディレクトリが無いときは、サイクルの手順1に従う。
 - 最初の worktree を作る前に、`.git/info/exclude` に `.codiel/worktrees/` の行が無ければ追加する。サブの worktree が、未追跡のファイルとしてメインの作業ツリーの変更に見えないようにするためである。
@@ -91,7 +91,7 @@
 4. Workflow ツールを、`name: "codiel:implement-subs"`(レビューと修正は `"codiel:review-fix-subs"`)と `args` で起動する。
 5. 起動の成功を確かめてから、待ちを記録してターンを終える。
    ```
-   node <plugin-root>/scripts/codiel-state.mjs wait-add --slug <親> --id workflow-<サイクル>-<回> --purpose <目的> --task-id <Workflow が返した taskId>
+   codiel-run codiel-state.mjs wait-add --slug <親> --id workflow-<サイクル>-<回> --purpose <目的> --task-id <Workflow が返した taskId>
    ```
 6. 完了の通知を受けたら、次の操作より先に、戻り値を要約せずに `<待ち>/workflow-<サイクル>-<回>.md` に書き、`wait-done --slug <親> --id workflow-<サイクル>-<回>` を呼ぶ。
 

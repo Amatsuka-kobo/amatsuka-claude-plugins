@@ -13,11 +13,11 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | `<サブ>` | 依頼文の「サブ intent の slug」 |
 | `<親ブランチ>`・`<ブランチ>` | 依頼文の「親ブランチ」と「ブランチ」 |
 | `<ラウンド>` | 依頼文の「ラウンド」 |
-| `<state>` | `node <plugin-root>/scripts/codiel-state.mjs get --slug <親> --sub <サブ>` の出力の `state` |
+| `<state>` | `codiel-run codiel-state.mjs get --slug <親> --sub <サブ>` の出力の `state` |
 | `<報告>` | `<main>/.codiel/runs/<親>/subs/<サブ>/reports` |
 | `<手順>` | `<plugin-root>/skills/orchestrating-runs/references` |
 
-`codiel-state` のコマンドは `node <plugin-root>/scripts/codiel-state.mjs <コマンド> --slug <親> --sub <サブ>` の形で呼ぶ。
+`codiel-state` のコマンドは `codiel-run codiel-state.mjs <コマンド> --slug <親> --sub <サブ>` の形で呼ぶ。
 
 ## 全役割に共通の規律
 
@@ -87,8 +87,8 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 | 値 | 解き方 |
 | --- | --- |
-| `testsDir`・`runsDir` | `cd "<wt>" && node <plugin-root>/scripts/codiel-state.mjs config` の出力。`--sub` は付けない |
-| ARCHITECTURE のパスとドメインマップ | `cd "<main>" && node -e 'import("<plugin-root>/scripts/lib.mjs").then(({ resolveDocPaths, readDomainsResult }) => { const p = resolveDocPaths(process.cwd()); const d = readDomainsResult(process.cwd()); console.log(JSON.stringify({ architecture: p.architecture, domains: d.domains })); })'` の出力。ARCHITECTURE を読むときは、返ったパスの `<main>` を `<wt>` に置き換える |
+| `testsDir`・`runsDir` | `cd "<wt>" && codiel-run codiel-state.mjs config` の出力。`--sub` は付けない |
+| ARCHITECTURE のパスとドメインマップ | `codiel-run codiel-state.mjs doc-paths --dir '<main>'` の出力の `architecture` と `domains`。ARCHITECTURE を読むときは、返ったパスの `<main>` を `<wt>` に置き換える |
 | 実行モード | `<state>` の `domainMode`。無ければ、上の `domains` が null でないとき `mapped`、null のとき `unscoped` |
 | 課題とコードを置くサービス・画像の載せ方 | 依頼文の `ticket`・`vcs` と、`<state>` の `imageUpload`。手順ファイルがサービスの操作を呼ぶ見出しの名前は、下の「サービスの手順ファイル」のファイルを読んで解く |
 | `ticketProject`・`hosts` | `<state>` の `ticketProject`・`ticketHost` と、1行目の `config` の出力の `hosts` |

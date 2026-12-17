@@ -12,8 +12,10 @@ description: Codiel の run で、メインセッション自身がオーケス�
 このスキルのベースディレクトリ(`<plugin-root>/skills/orchestrating-runs`)の2階層上を `<plugin-root>` とする。`references/<file>.md` はベースディレクトリからの相対パスであり、`codiel-state` は対象プロジェクトのルートで次の形で実行する。
 
 ```
-node <plugin-root>/scripts/codiel-state.mjs <command> [引数...] --slug <slug>
+codiel-run codiel-state.mjs <command> [引数...] --slug <slug>
 ```
+
+`codiel-run` が見つからないときは、Unix では `sh "<plugin-root>/bin/codiel-run" <スクリプト> [引数...]`、Windows では `node "<plugin-root>/scripts/<スクリプト>" [引数...]` で呼ぶ。
 
 worktree を操作するときは単独の `cd` を残さず、`git -C <パス>` か `( cd <パス> && <コマンド> )` で実行する。
 
@@ -39,24 +41,20 @@ worktree を操作するときは単独の `cd` を残さず、`git -C <パス>`
   - 当たらない例: 「API を追加して README も直して」「設定ファイルの既定値を変えて」。
   - 文書だけと言い切れないときは、手順1へ進む。
 
-run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェクトのルートで実行し(`<plugin-root>` は絶対パスに展開する)、解決した値を作業の契約で各単位へ渡す。ドメインマップの不在自体は初期化の欠落に当たらない。
+run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェクトのルートで実行し、解決した値を作業の契約で各単位へ渡す。ドメインマップの不在自体は初期化の欠落に当たらない。
 
 1. ARCHITECTURE のパスとドメインマップの状態を解決する。
 
    ```
-   node -e 'import("<plugin-root>/scripts/lib.mjs").then(({ resolveDocPaths, readDomainsResult }) => {
-     const p = resolveDocPaths(process.cwd());
-     const d = readDomainsResult(process.cwd());
-     console.log(JSON.stringify({ architecture: p.architecture, domains: d.domains, unreadable: d.unreadable, warnings: [...p.warnings, ...d.warnings] }));
-   })'
+   codiel-run codiel-state.mjs doc-paths
    ```
 
 2. 環境・設定(`config` の出力の `testsDir`・`runsDir`)・`.gitignore` の状態を取得する。
 
    ```
-   node <plugin-root>/scripts/codiel-state.mjs config
-   node <plugin-root>/scripts/check-intent-env.mjs [--github-host <ホスト>] [--gitlab-host <URL>] [--backlog-host <URL>]
-   node <plugin-root>/scripts/codiel-state.mjs gitignore
+   codiel-run codiel-state.mjs config
+   codiel-run check-intent-env.mjs [--github-host <ホスト>] [--gitlab-host <URL>] [--backlog-host <URL>]
+   codiel-run codiel-state.mjs gitignore
    ```
 
    `config` の `ticket` か `vcs` が `gitlab` のときは、`--gitlab-host` に `hosts.gitlab`(無ければ `https://gitlab.com`)を渡す。`backlog` のときは、`--backlog-host` に `hosts.backlog` を渡す。`ticket` だけが `github` で `ticketProject` があるときは、`--github-host` に `ticketProject` のホスト(無ければ `github.com`)を渡す。
@@ -105,7 +103,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | 6 | `unreadable` が `invalid_json`・`invalid_shape`・`read_error`・`outside_root` | 読めない理由と `warnings` 全文を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる((b) を選んだ事実は完了報告に残す) |
 
 7. 手順1の `warnings` や手順2の `configWarnings` が空でなければ、全文をユーザーに示してから進む(警告だけでは止めない)。
-8. `node <plugin-root>/scripts/codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。
+8. `codiel-run codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。
    - `status` が `active` か `awaiting_human` の run があれば、run を作らずに止まる。slug と `status` を示し、古い置き場の run は続けられないので、止めてから新しい slug で始めるよう案内する。止めるときは、`codiel-state get --slug <slug>` の `waits` を読む。空なら `codiel-state stop --slug <slug> --reason migrate` で止める。残っていれば、待ちの報告が古い置き場の `.codiel/runs/<slug>/try-<n>/waits/` にあることを示し、人に確かめてから `--abandon-waits` を付けて止める。古い置き場の run には `wait-clear`・`wait-done` を呼べないので、`stop-cleanup.md` の待ちの手順1は使わない。未コミットの E2E レポートと worktree の片付けは、`references/stop-cleanup.md` の手順2・3に従う。
    - `status` が `awaiting_outcome` の run は、止めない。PR の結末は結末の同期(`references/outcome-sync.md`)で記録されることだけを伝える。PR が開いている間も、新しい run を始めてよい。
    - `stopped`・`completed`・`rejected` の run は、何もしない。
@@ -164,15 +162,15 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [fix-loop] | 本体・修正単位・回帰・再レビュー単位: `fixing-review-findings`・`running-regression-tests`・`reviewing-diffs`・`references/phase-fix-loop.md`。再レビューの契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `pass-gate` |
 | [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見を提示し Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
 | [adjust] | 本体: 人との会話(`references/adjust.md`)。triage の後のほか、どのフェーズの途中でも、ユーザーの発言で割り込める(§2.4) | `adjust-start` で入り、`adjust-end`(`--to continue` か戻り先のフェーズ)で出る(`start-phase`・`complete-phase`・`skip-phase` は使えない。ゲートなし) |
-| [finalize] | 本体: `references/phase-finalize.md` | `node <plugin-root>/scripts/codiel-state.mjs finalize --slug <slug>`(`complete-phase` ではない) |
+| [finalize] | 本体: `references/phase-finalize.md` | `codiel-run codiel-state.mjs finalize --slug <slug>`(`complete-phase` ではない) |
 
 - 単位を並列に進めるかは運用方針に任せ、並列にする場合は `references/delegation-env.md` の「並列に進める場合」の条件を守る。
 - `state.scale` が `light` のときは discuss と design を `skip-phase` で飛ばし、他フェーズは定型どおり進める。
 - review の所見が重大度によらず0件なら fix-loop を `start-phase` せず、次でスキップする(1件以上あれば fix-loop を進める)。
   ```
-  node <plugin-root>/scripts/codiel-state.mjs skip-phase fix-loop --slug <slug> --reason "review で所見 0 件"
+  codiel-run codiel-state.mjs skip-phase fix-loop --slug <slug> --reason 'review で所見 0 件'
   ```
-- フェーズを通すときは `node <plugin-root>/scripts/codiel-state.mjs pass-gate <phase> --slug <slug>` を呼ぶ(サブは `--sub <サブ>` を足す)。
+- フェーズを通すときは `codiel-run codiel-state.mjs pass-gate <phase> --slug <slug>` を呼ぶ(サブは `--sub <サブ>` を足す)。
 - state は `codiel-state` で変える。
 
 ### 手順ファイルと読む時点
@@ -239,8 +237,8 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 
 - フェーズ途中のユーザー確認は `mark-ask` で `awaiting_human` にしてから行い、回答後に `resume` する。
   ```
-  node <plugin-root>/scripts/codiel-state.mjs mark-ask <phase> --slug <slug>
-  node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>
+  codiel-run codiel-state.mjs mark-ask <phase> --slug <slug>
+  codiel-run codiel-state.mjs resume --slug <slug>
   ```
   `mark-ask` が受け付けるのは `in_progress` または `awaiting_human` のフェーズと、`pending` の finalize である。次のフェーズが `pending` の合間で確認するときは、先に次のフェーズを `start-phase` してから `mark-ask` する。委譲の待ちが1件でも残る間は、`awaiting_human` で `guard-write` のフェーズ制御が外れるため、どのフェーズにも `mark-ask` を呼ばない。
 - `mark-ask` の後の AskUserQuestion には、続ける答えのほかに「中止」を入れる。「中止」が選ばれたら、`resume` を呼ばず、`references/stop-cleanup.md` を経て `stop --slug <slug> --reason ask-aborted` で止める。手順が「中止」に固有の動きを定めているときは、それに従う。

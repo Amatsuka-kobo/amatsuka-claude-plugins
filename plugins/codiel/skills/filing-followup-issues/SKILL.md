@@ -7,9 +7,9 @@ description: Codiel の triage フェーズで、オーケストレーター本�
 
 triage フェーズで、最新の `reports/review-<m>.md` のうち、fix-loop が全所見の採否を記録し終えた時点で `→ 採否: 不採用` の medium・low 所見をユーザーに提示し、指示に従って、`../../references/services/ticket-<ticket>.md` の「課題を起票する」で Issue を起票するか、課題を起票しないサービスでは、そこに書かれた代わりの手段で intent 草案を作成する。起票するかの判断とまとめ方は、「起票の判断の聞き方」に従ってユーザーに聞いて決める。
 
-`mode` が `workflow` の run では、`dropped` が true でないサブごとの `.codiel/runs/<slug>/subs/<サブ>/reports/` の `review-<数字>.md` のうち番号が最大のものの medium・low 所見も扱う。親とサブ、サブどうしで、同じ箇所の同じ問題は1件にまとめ、起票の記録を元のすべてのファイルに追記する。手順1の起票済みの判定と、手順6の記録も、同じに扱う。サブは `node <plugin-root>/scripts/codiel-state.mjs subs --slug <slug>` で読む。一覧の各所見には、サブの slug を添える。起票の記録は、その所見のある `review-<m>.md` に追記する。PR へのコメントは、親 PR に行う。
+`mode` が `workflow` の run では、`dropped` が true でないサブごとの `.codiel/runs/<slug>/subs/<サブ>/reports/` の `review-<数字>.md` のうち番号が最大のものの medium・low 所見も扱う。親とサブ、サブどうしで、同じ箇所の同じ問題は1件にまとめ、起票の記録を元のすべてのファイルに追記する。手順1の起票済みの判定と、手順6の記録も、同じに扱う。サブは `codiel-run codiel-state.mjs subs --slug <slug>` で読む。一覧の各所見には、サブの slug を添える。起票の記録は、その所見のある `review-<m>.md` に追記する。PR へのコメントは、親 PR に行う。
 
-ユーザーへの確認の前の `node <plugin-root>/scripts/codiel-state.mjs mark-ask triage --slug <slug>` と回答後の `node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>` は `orchestrating-runs` §2.4に従う。
+ユーザーへの確認の前の `codiel-run codiel-state.mjs mark-ask triage --slug <slug>` と回答後の `codiel-run codiel-state.mjs resume --slug <slug>` は `orchestrating-runs` §2.4に従う。
 
 ## 起票の判断の聞き方
 
@@ -30,4 +30,4 @@ triage フェーズで、最新の `reports/review-<m>.md` のうち、fix-loop 
 4. 「似た課題を探す」で既存 Issue との重複を調べる。ヒットがあればリンクを提示し、「新規起票する」「既存 Issue に集約する」「見送る」のどれにするかをユーザーに聞く。
 5. Issue を起票するときは、`../../references/github-writing.md`(画像は `../../references/github-writing-images.md`)に従ってテンプレートを埋めた本文を組み立て、`<!-- codiel:generated -->` を含める。`review-<m>.md` は git に載らないため、行の参照だけにせず所見の内容(severity・対象・内容)を本文に書く。Write ツールで `.codiel/runs/<slug>/reports/issue-<連番>.md` に書き(コミットしない)、そのファイルを本文として「課題を起票する」で起票する。Issue を起票しないときは、「課題を起票する」に書かれた代わりの手段を行う。
 6. 起票ごとに直ちに、「課題を起票する」が定める記録を `reports/review-<m>.md` の該当所見ブロック末尾へ追記する。Issue を起票したときに限り、`state.pr.url` が null でなければ、続けて `<!-- codiel:generated -->` を含む本文を `.codiel/runs/<slug>/reports/followup-<連番>.md` に Write で書いて(コミットしない)、別の Bash 呼び出しで `../../references/services/vcs-<vcs>.md` の「PR にコメントする」を行う。
-7. 見送られたものを除く全対象の処理を終えたら、`node <plugin-root>/scripts/codiel-state.mjs complete-phase triage --slug <slug>` でフェーズを完了する。続けて、`orchestrating-runs` の `references/adjust.md` を読み、`node <plugin-root>/scripts/codiel-state.mjs adjust-start --slug <slug>` で adjust に入る。adjust は必ず人を待ち、人が終わりを告げるまで finalize へ進まない。
+7. 見送られたものを除く全対象の処理を終えたら、`codiel-run codiel-state.mjs complete-phase triage --slug <slug>` でフェーズを完了する。続けて、`orchestrating-runs` の `references/adjust.md` を読み、`codiel-run codiel-state.mjs adjust-start --slug <slug>` で adjust に入る。adjust は必ず人を待ち、人が終わりを告げるまで finalize へ進まない。
