@@ -288,7 +288,23 @@ const HEREDOC_RE =
   /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n\\$`]+)"|(\\?)([A-Za-z_]\w*))(?=[\s;&|)<>]|$)/
 
 // `-c` の直後の語を、中身もコマンドの列として読むシェル。
-const SHELLS = ["bash", "sh", "zsh", "dash", "ksh"]
+const SHELLS = [
+  "bash",
+  "sh",
+  "zsh",
+  "dash",
+  "ksh",
+  "su",
+  "runuser",
+  "fish",
+  "pwsh"
+]
+
+// シェルのコマンド文字列を取るオプション。`c` を含む短いオプションの束(`-c`・`-lc`・`-ce`・`-xc`・`-cx`)と
+// pwsh の `-Command`
+function isShellCommandOption(w: string): boolean {
+  return /^-[A-Za-z]*c[A-Za-z]*$/.test(w) || /^-command$/i.test(w)
+}
 
 // シェルのコマンド文字列を字句解析し、単純なコマンドごとに、クォートを外した語の列を返す。
 // gh の起動を分けるのは、コマンドの区切り(; & | 改行とサブシェルの括弧)とコマンド置換
@@ -296,8 +312,8 @@ const SHELLS = ["bash", "sh", "zsh", "dash", "ksh"]
 // 書かれた gh で外側の起動を分けない。コマンド置換の中のコマンドは別のコマンドとしても
 // 返し、置換を含む語には置換の原文を残す(`--body "$(gh …)"` の値を失わないため)。
 // 次の語は、中身もコマンドの列として読む。
-// - シェル(SHELLS。絶対パスを含む)の語より後ろにある `-c`(`-lc` などの結合を含む)の
-//   直後の語。`env X=1 bash -lc "gh …"` を読み、`grep -c "gh pr create"` のような
+// - シェル(SHELLS。絶対パスを含む)の語より後ろにある、`c` を含む短いオプション(`-c`・`-lc`・
+//   `-ce`・`-xc`)の後ろで、最初の `-` で始まらない語(`-c -e "…"` の `-e` は読み飛ばす)。`env X=1 bash -lc "gh …"` を読み、`grep -c "gh pr create"` のような
 //   シェルでないコマンドの -c の値は読まない。
 // - `eval` の直後の語。
 // 行末の `\` による継続は語をつなぐ。
@@ -326,7 +342,13 @@ const SHELLS = ["bash", "sh", "zsh", "dash", "ksh"]
 // - `case` の `)` を含むコマンド置換は早く閉じる。
 function parseCommands(text: string): string[][] | undefined {
   const commands: string[][] = []
-  const pending: { word: string; dash: boolean; quoted: boolean }[] = []
+  // shell は、heredoc を受けるコマンドがシェルかどうか。コマンドを区切る flush で決める
+  const pending: {
+    word: string
+    dash: boolean
+    quoted: boolean
+    shell?: boolean
+  }[] = []
   let i = 0
   let inArith = false
   let unclosed = false
@@ -415,7 +437,7 @@ function parseCommands(text: string): string[][] | undefined {
   // 改行の直後で、待っている heredoc の本文を順に読み飛ばす。終端の行が無ければ、
   // その heredoc から後は本文と見なさず、通常のコマンドとして読む。
   const skipHeredocBodies = (): void => {
-    for (const { word, dash, quoted } of pending.splice(0)) {
+    for (const { word, dash, quoted, shell } of pending.splice(0)) {
       const lines = text.slice(i).split("\n")
       const k = lines.findIndex(
         (l) => (dash ? l.replace(/^\t+/, "") : l) === word
@@ -423,6 +445,13 @@ function parseCommands(text: string): string[][] | undefined {
       if (k === -1) return
       let bodyEnd = i
       for (const l of lines.slice(0, k)) bodyEnd += l.length + 1
+      // 受け手がシェルの heredoc の本文は、シェルが実行するのでコマンドとして読む
+      if (shell) {
+        const inner = parseCommands(text.slice(i, bodyEnd))
+        if (inner === undefined) unclosed = true
+        else commands.push(...inner)
+        i = bodyEnd
+      }
       while (!quoted && i < bodyEnd) {
         if (text[i] === "\\") i += 2
         else if (text[i] === "`" || text.startsWith("$(", i)) readSubst()
@@ -439,6 +468,8 @@ function parseCommands(text: string): string[][] | undefined {
     let closed = false
     const flush = () => {
       if (words.length > 0) commands.push(words)
+      const shell = words.some((w) => SHELLS.includes(path.basename(w)))
+      for (const entry of pending) entry.shell ??= shell
       words = []
     }
     while (i < text.length) {
@@ -471,6 +502,15 @@ function parseCommands(text: string): string[][] | undefined {
   for (const words of [...commands]) {
     const shellAt = words.findIndex((w) => SHELLS.includes(path.basename(w)))
     const envAt = words.findIndex((w) => path.basename(w) === "env")
+    // シェルの語より後ろの、コマンド文字列を取るオプションの値。値は、その後ろで最初の `-` で始まらない語
+    // (`bash -c -e "…"` の `-e` は読み飛ばす)
+    const shellValues = new Set<number>()
+    for (let j = shellAt + 1; shellAt !== -1 && j < words.length; j++) {
+      if (!isShellCommandOption(words[j])) continue
+      let v = j + 1
+      while (v < words.length && words[v].startsWith("-")) v++
+      if (v < words.length) shellValues.add(v)
+    }
     for (let k = 1; k < words.length; k++) {
       const prev = words[k - 1]
       // env -S・--split-string の値は、env が語に分けてコマンドとして実行する
@@ -485,12 +525,17 @@ function parseCommands(text: string): string[][] | undefined {
           continue
         }
       }
-      if (
-        prev !== "eval" &&
-        !(shellAt !== -1 && shellAt < k - 1 && /^-\w*c$/.test(prev))
-      )
-        continue
+      if (prev !== "eval" && !shellValues.has(k)) continue
       const inner = parseCommands(words[k])
+      if (inner === undefined) return undefined
+      commands.push(...inner)
+    }
+    // here-string でシェルへ渡す文字列(`bash <<< "…"`・`bash <<<"…"`)
+    for (let k = 0; shellAt !== -1 && k < words.length; k++) {
+      if (k < shellAt || !words[k].startsWith("<<<")) continue
+      const value = words[k].length > 3 ? words[k].slice(3) : words[k + 1]
+      if (value === undefined) continue
+      const inner = parseCommands(value)
       if (inner === undefined) return undefined
       commands.push(...inner)
     }
@@ -797,7 +842,8 @@ function denyRewrittenBodyFile(posts: BodyPost[], text: string): void {
       )
 }
 
-// 投稿する本文にマーカーがあるかを検査し、無ければ deny する。
+// 投稿する本文にマーカーがあるかを検査し、無ければ deny する。投稿が複数あっても、
+// 投稿ごとの照合はしない(#594。本文を引数で渡すものが 1 つなら、コマンド全体にマーカーが 1 つあれば通す)。
 // 本文を引数で渡すもの(--body / -b、gh api の本文のフィールド)が 1 つなら、コマンド
 // 文字列全体で見る(§6.8)。本文は heredoc や変数で組み立てることがあり、値だけでは
 // 中身を追えないためである。
@@ -1780,23 +1826,50 @@ const GIT_ALIAS_FILE_RE = /\.git\/config|gitconfig|\[alias\]/
 // find の、後ろの語をコマンドとして起動するオプション
 const EXEC_OPTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"])
 
-// コマンドの前に付く語(`VAR=値` の代入と、後ろのコマンドをそのまま実行する語)
+// コマンドの前に付く語(後ろのコマンドをそのまま実行する語)。後ろのオプションと値は数えず、
+// 前置きの後ろの語をすべてコマンドの位置とみなす(迷う書き方は検査する側に倒す)
 const COMMAND_PREFIXES = new Set(
-  "env sudo doas time nohup command exec nice setsid".split(" ")
-)
-
-// コマンドの位置の語(前置きを除いた最初の語)と、xargs・find の -exec などの後ろの語
-function binaryWords(words: string[]): string[] {
-  const head = words.findIndex(
-    (w) =>
-      !/^[A-Za-z_]\w*\+?=/.test(w) && !COMMAND_PREFIXES.has(path.basename(w))
+  "env sudo doas time nohup command exec nice setsid timeout stdbuf ionice taskset".split(
+    " "
   )
-  const out = head === -1 ? [] : [words[head]]
+)
+// 後ろの語がコマンドの位置になる予約語
+const RESERVED_WORDS = new Set([
+  "then",
+  "do",
+  "else",
+  "elif",
+  "if",
+  "while",
+  "until",
+  "!",
+  "{"
+])
+
+// words の中で、コマンドの位置の語(先頭の代入と予約語を除いた最初の語)と、前置きの後ろの語と、
+// xargs・find の -exec などの後ろの語の添字
+function commandPositions(words: string[]): number[] {
+  const out = new Set<number>()
+  let head = 0
+  while (
+    head < words.length &&
+    (/^[A-Za-z_]\w*\+?=/.test(words[head]) || RESERVED_WORDS.has(words[head]))
+  )
+    head++
+  if (head < words.length) {
+    out.add(head)
+    if (COMMAND_PREFIXES.has(path.basename(words[head])))
+      for (let k = head + 1; k < words.length; k++) out.add(k)
+  }
   words.forEach((w, k) => {
     if (path.basename(w) === "xargs" || EXEC_OPTIONS.has(w))
-      out.push(...words.slice(k + 1))
+      for (let j = k + 1; j < words.length; j++) out.add(j)
   })
-  return out
+  return [...out]
+}
+
+function binaryWords(words: string[]): string[] {
+  return commandPositions(words).map((k) => words[k])
 }
 
 function remoteWrites(cmd: string, cwd: string): RemoteWrites {
@@ -1953,17 +2026,21 @@ function targetDirs(cmd: string, cwd: string): string[] {
   return dirs.map((d) => path.resolve(cwd, expandHome(d)))
 }
 
-// rm の起動ごとに、再帰と強制のオプションが揃っていれば、引数のパスが cwd の作業ツリーの中か
-// /tmp の下かを見て、外か判定できないものがあれば true を返す(取り消せない削除なので、
-// 判定できない引数は止める側に倒す)。パスは cd・pushd の行き先の候補ごとに、`..` を畳んだものと
-// symlink を実体で辿ったものの両方を見る。作業ツリーの中でも、.git・ほかの作業ツリーの置き場
-// (.claude/worktrees・.codiel/worktrees)と、それらを含む .claude・.codiel・ルートは止める。
-// cwd が git の作業ツリーの外なら、/tmp の下だけを通す。
+// 作業ツリー外への rm -rf を判定する。判定できない引数があれば true を返す。
+// 取り消せない削除なので、判定できない引数は止める側に倒す。
+// - 対象は、コマンドの位置と xargs・find -exec の後ろの rm で、再帰と強制のオプションが揃うものだけである。
+// - パスは cd・pushd の行き先の候補ごとに、`..` を畳んだものと symlink を実体で辿ったものの両方を見る。
+// - 末尾の要素のグロブは仮の名前に置き換える(`/tmp/foo-*` は `/tmp/foo-x`)。ほかの変数・コマンド置換・
+//   グロブは解けないので止める。xargs・find -exec の `{}` は見ない。
+// - 通すのは cwd の作業ツリーの中と /tmp の下である。cwd が git の作業ツリーの外なら /tmp の下だけを通す。
+// - 作業ツリーのルートがホームと同じか祖先なら、中として通さない。
+// - 作業ツリーの中でも、次は止める。.git を含むパス、.git を持つディレクトリとその祖先(入れ子のリポジトリ)、
+//   ほかの作業ツリー(git worktree list の各パスと .claude/worktrees・.codiel/worktrees)、それらを含む上位のディレクトリ。
 function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
   const commands = parseCommands(cmd) ?? splitLoosely(cmd)
   const calls = commands.flatMap((words) =>
-    words.flatMap((w, k) =>
-      path.basename(w) === "rm" ? [words.slice(k + 1)] : []
+    commandPositions(words).flatMap((k) =>
+      path.basename(words[k]) === "rm" ? [words.slice(k + 1)] : []
     )
   )
   const opts = (args: string[]) => {
@@ -1981,16 +2058,22 @@ function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
   const cwds = cwdCandidatesOf(commands, cwd)
   if (cwds === null) return true
   const top = gitToplevel(cwd)
-  const roots = top ? [top, resolvePhysicalPath(top, ".")] : []
+  const roots = top ? [...new Set([top, resolvePhysicalPath(top, ".")])] : []
+  const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())]
+  const others = top ? otherWorktrees(cwd, roots) : []
   const tmps = ["/tmp", resolvePhysicalPath("/", "tmp")]
   const insideTree = (p: string) =>
     roots.some((root) => {
-      if (!isUnder(p, root)) return false
+      if (!isUnder(p, root) || homes.some((h) => isUnder(h, root))) return false
+      if (path.relative(root, p).split(path.sep).includes(".git")) return false
       const keep = [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) =>
         path.join(root, d)
       )
       // 守る場所そのものと配下、守る場所を含む上位のディレクトリ(.claude・.codiel・ルート)は止める
-      return !keep.some((k) => isUnder(p, k) || isUnder(k, p))
+      return (
+        ![...keep, ...others].some((k) => isUnder(p, k) || isUnder(k, p)) &&
+        !containsGit(p)
+      )
     })
   const allowed = (p: string) =>
     insideTree(p) || tmps.some((t) => p !== t && isUnder(p, t))
@@ -2000,13 +2083,55 @@ function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
       sep !== -1 && k >= sep ? k > sep : !a.startsWith("-")
     )
     for (const arg of paths) {
-      const word = expandHome(arg)
-      if (/[$`*?[{]/.test(word) || word.startsWith("~")) return true
+      if (arg === "{}") continue
+      let word = expandHome(arg)
+      if (/[$`]/.test(word) || word.startsWith("~")) return true
+      // 末尾の要素のグロブは、仮の名前(`/tmp/foo-*` は `/tmp/foo-x`)に置き換えて判定する
+      const slash = word.lastIndexOf("/") + 1
+      const name = word.slice(slash).replace(/\[[^\]]*\]|[*?]/g, "x")
+      word = word.slice(0, slash) + name
+      if (/[*?[{]/.test(word)) return true
       for (const c of cwds)
         if (
           ![path.resolve(c, word), resolvePhysicalPath(c, word)].every(allowed)
         )
           return true
+    }
+  }
+  return false
+}
+
+// git worktree list の各パス(cwd の作業ツリー自身を除く)
+function otherWorktrees(cwd: string, roots: string[]): string[] {
+  const r = spawnSync("git", ["worktree", "list", "--porcelain"], {
+    cwd,
+    encoding: "utf8",
+    timeout: 5000
+  })
+  return (r.stdout ?? "")
+    .split("\n")
+    .flatMap((l) => (l.startsWith("worktree ") ? [l.slice(9)] : []))
+    .filter(
+      (w) => !roots.includes(w) && !roots.includes(resolvePhysicalPath("/", w))
+    )
+}
+
+// p が .git を持つディレクトリか、その祖先か(p の下に入れ子のリポジトリがあるか)。
+// ponytail: node_modules は辿らず、辿るディレクトリが上限を超えたら、止めずに通す
+function containsGit(p: string): boolean {
+  const queue = [p]
+  for (let n = 0; queue.length > 0 && n < 2000; n++) {
+    const dir = queue.pop() as string
+    let entries: fs.Dirent[]
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const e of entries) {
+      if (e.name === ".git") return true
+      if (e.isDirectory() && e.name !== "node_modules")
+        queue.push(path.join(dir, e.name))
     }
   }
   return false

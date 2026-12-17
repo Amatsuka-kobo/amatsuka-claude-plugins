@@ -104,7 +104,7 @@ export function ghPostPhaseProblem(
 
 // push と見誤った拒否の書き換え方。hook は迷う書き方を push とみなすので、拒否の理由文に添える
 const PUSH_FALSE_POSITIVE_HINT =
-  "push のつもりが無いのに拒まれたとき(引用符で囲まない引数や、xargs・find -exec の後ろの語に git と push が並ぶとき、同じコマンドで alias を定義して未知のサブコマンドを呼ぶとき)は、検索の語や引数の値を引用符で囲むか、alias の定義と使用を別の Bash の呼び出しに分けて書き直してください"
+  "push のつもりが無いのに拒まれたとき(引用符で囲まない引数や、xargs・find -exec の後ろの語に git と push が並ぶとき、同じコマンドで alias を定義して未知のサブコマンドを呼ぶとき)は、検索の語や引数の値を引用符で囲むか、alias の定義と使用、xargs・find -exec とその前のコマンドを、別の Bash の呼び出しに分けて書き直してください"
 
 // push と、ブランチへの書き込み(gh api など)をフェーズで判定する。workflow フェーズの決まった形の
 // push は guard-bash だけが読むので、ここでは扱わない

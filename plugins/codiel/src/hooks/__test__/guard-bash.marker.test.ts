@@ -90,15 +90,13 @@ test("git commit メッセージの heredoc に書かれた gh の使い方は g
   expect(r).toBe(null)
 })
 
-test("bash <<EOF の中で実際に gh を起動する投稿はマーカーが無くても見逃す(既知の限界)", () => {
+test("bash <<EOF の中で gh を起動する投稿はマーカーを検査し、受け手がシェルでない heredoc の本文は読まない", () => {
   const root = setupRun()
-  const command = [
-    "bash <<EOF",
-    'gh pr comment 1 --body "no marker"',
-    "EOF"
-  ].join("\n")
-  const r = hook(root, command)
-  expect(r).toBe(null)
+  const body = ['gh pr comment 1 --body "no marker"', "EOF"].join("\n")
+  expect(hook(root, ["bash <<EOF", body].join("\n"))?.permissionDecision).toBe(
+    "deny"
+  )
+  expect(hook(root, ["cat > note.sh <<EOF", body].join("\n"))).toBe(null)
 })
 
 test("gh pr comment --body-file はファイルの中身にマーカーがあれば通る", () => {

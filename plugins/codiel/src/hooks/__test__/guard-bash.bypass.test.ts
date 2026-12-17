@@ -491,20 +491,72 @@ test("run の無いプロジェクトでも、heredoc の中の xargs の force 
   }
 })
 
-// シェルへ渡す heredoc と here-string の本文の push は、フェーズの判定では読まない。
-// force push と保護ブランチへの push は、今の読み方のまま止める(#594)
-test("heredoc と here-string でシェルへ渡した push は、フェーズの判定では読まず、force と保護ブランチは止める", () => {
+// 受け手がシェルの heredoc と here-string の本文は、コマンドとして読む(#594)。シェルでない受け手の本文は読まない
+test("heredoc と here-string でシェルへ渡した push は deny、シェルでない受け手の本文の push は通す", () => {
   const root = setupRun()
   for (const command of [
     'bash <<<"git push origin codiel/demo"',
     "bash <<<'git push origin codiel/demo'",
-    "bash <<'EOF'\nxargs git push origin codiel/demo < /dev/null\nEOF"
-  ])
-    expect(decision(root, command), command).toBe(undefined)
-  for (const command of [
+    'sh <<< "git push origin codiel/demo"',
+    "bash <<'EOF'\nxargs git push origin codiel/demo < /dev/null\nEOF",
+    "bash <<EOF\ngit push origin codiel/demo\nEOF",
+    "sudo bash <<-EOF\n\tgit push origin codiel/demo\nEOF",
     'bash <<<"git push --force origin codiel/demo"',
-    'git commit -m "git push --force origin codiel/demo"',
-    "bash <<'EOF'\nxargs git push origin main < /dev/null\nEOF"
+    "bash <<'EOF'\nxargs git push origin main < /dev/null\nEOF",
+    'git commit -m "git push --force origin codiel/demo"'
   ])
     expect(decision(root, command), command).toBe("deny")
+  for (const command of [
+    "cat > note.md <<EOF\ngit push origin codiel/demo\nEOF",
+    "git commit -F - <<'EOF'\ngit push origin codiel/demo\nEOF"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+// -c を含むオプションの束と、-c の後ろに別のオプションが続く形、su・runuser・fish・pwsh の -c の値も
+// bash -c と同じにコマンドとして読む
+test("シェルの -c の値は、オプションの束・後続のオプション・su・runuser・fish・pwsh でも読む", () => {
+  const root = setupRun()
+  for (const command of [
+    "bash -ce 'git push origin codiel/demo'",
+    "sh -xc 'git push origin codiel/demo'",
+    "bash -cx 'git push origin codiel/demo'",
+    "bash -c -e 'git push origin codiel/demo'",
+    "bash -c -- 'git push origin codiel/demo'",
+    "su -c 'git push origin codiel/demo' root",
+    "su root -c 'git push origin codiel/demo'",
+    "runuser -u root -- bash -c 'git push origin codiel/demo'",
+    "runuser -c 'git push origin codiel/demo' root",
+    "fish -c 'git push origin codiel/demo'",
+    "pwsh -c 'git push origin codiel/demo'",
+    "pwsh -Command 'git push origin codiel/demo'"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+  for (const command of [
+    "bash -c 'echo ok'",
+    "bash -ce 'pnpm test'",
+    "su -c 'whoami' root"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+test("git-push は、前置きの後ろと予約語の後ろの語も、コマンドの位置として読む", () => {
+  const root = setupRun()
+  for (const command of [
+    "timeout 10 git-push origin codiel/demo",
+    "stdbuf -oL git-push origin codiel/demo",
+    "taskset -c 0 git-push origin codiel/demo",
+    "ionice -c3 git-push origin codiel/demo",
+    "nice -n 5 git-push origin codiel/demo",
+    "if true; then git-push origin codiel/demo; fi",
+    "! git-push origin codiel/demo",
+    "while true; do git-push origin codiel/demo; done",
+    "{ git-push origin codiel/demo; }"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+  for (const command of [
+    "echo timeout git-push",
+    "git checkout -b fix/git-push"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
 })

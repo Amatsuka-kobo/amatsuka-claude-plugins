@@ -90,11 +90,104 @@ test("解けない引数(変数・コマンド置換・グロブ)を含む削除
     "rm -rf $TMPDIR/x",
     "rm -rf $(pwd)/build",
     "rm -rf `pwd`/build",
-    "rm -rf build/*",
-    "rm -rf /tmp/x/?",
+    "rm -rf */x",
+    "rm -rf /tmp/*/x",
+    "rm -rf /tmp/{a,b}",
     "rm -rf build build2 $X"
   ])
     expect(verdict(root, command), command).toBe("deny")
+})
+
+test("末尾の要素のグロブは仮の名前に置き換えて判定し、{} は見ない", () => {
+  const root = newProject()
+  for (const command of [
+    "rm -rf build/*",
+    "rm -rf dist/*.js",
+    "rm -rf /tmp/foo-*",
+    "rm -rf /tmp/x/?",
+    "rm -rf build/[ab]*",
+    "find . -name '*.o' -exec rm -rf {} +",
+    "echo a | xargs rm -rf {}"
+  ])
+    expect(verdict(root, command), command).toBe(undefined)
+  for (const command of [
+    "rm -rf /usr/*",
+    "rm -rf /*",
+    "rm -rf ~/*",
+    "rm -rf ../*"
+  ])
+    expect(verdict(root, command), command).toBe("deny")
+})
+
+test("rm はコマンドの位置と xargs・find -exec の後ろだけを起動と読む", () => {
+  const root = newProject()
+  for (const command of [
+    "echo rm -rf /usr/local/x",
+    "git rm -rf --cached /usr/local/x",
+    "grep rm -rf /usr/local/x"
+  ])
+    expect(verdict(root, command), command).toBe(undefined)
+  for (const command of [
+    "if true; then rm -rf /usr/local/x; fi",
+    "env X=1 rm -rf /usr/local/x",
+    "timeout 5 rm -rf /usr/local/x",
+    "find . -exec rm -rf /usr/local/x \\;"
+  ])
+    expect(verdict(root, command), command).toBe("deny")
+})
+
+test("受け手がシェルの heredoc・here-string と、-c を含むオプションの束の中の削除は止める", () => {
+  const root = newProject()
+  for (const command of [
+    "bash <<EOF\nrm -rf /usr/local/x\nEOF",
+    "bash <<< 'rm -rf /usr/local/x'",
+    "bash -ce 'rm -rf /usr/local/x'",
+    "bash -c -e 'rm -rf /usr/local/x'",
+    "su -c 'rm -rf /usr/local/x' root",
+    "fish -c 'rm -rf /usr/local/x'",
+    "pwsh -Command 'rm -rf /usr/local/x'"
+  ])
+    expect(verdict(root, command), command).toBe("deny")
+  expect(verdict(root, "cat > n.sh <<EOF\nrm -rf /usr/local/x\nEOF")).toBe(
+    undefined
+  )
+})
+
+test("作業ツリーのルートがホームと同じか祖先なら、中として通さず /tmp の下だけ通す", () => {
+  const root = newProject()
+  const inner = path.join(root, "inner")
+  fs.mkdirSync(inner)
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "gb-home-"))
+  const at = (home: string, command: string) =>
+    hook(root, command, { HOME: home })?.permissionDecision
+  expect(at(elsewhere, "rm -rf build")).toBe(undefined)
+  expect(at(root, "rm -rf build")).toBe("deny")
+  expect(at(inner, "rm -rf build")).toBe("deny")
+  expect(at(root, "rm -rf /tmp/x")).toBe(undefined)
+})
+
+test("入れ子のリポジトリとその祖先・.git を含むパス・ほかの作業ツリーは止める", () => {
+  const root = newProject()
+  git(root, "commit", "-q", "--allow-empty", "-m", "init")
+  fs.mkdirSync(path.join(root, "vendor", "lib", "src"), { recursive: true })
+  git(path.join(root, "vendor", "lib"), "init", "-q")
+  fs.mkdirSync(path.join(root, "plain", "src"), { recursive: true })
+  git(root, "worktree", "add", "-q", "-b", "side", "wt")
+  for (const command of [
+    "rm -rf vendor",
+    "rm -rf vendor/lib",
+    "rm -rf vendor/lib/.git",
+    "rm -rf vendor/lib/.git/objects",
+    "rm -rf wt",
+    "rm -rf wt/src"
+  ])
+    expect(verdict(root, command), command).toBe("deny")
+  for (const command of [
+    "rm -rf plain",
+    "rm -rf plain/src",
+    "rm -rf vendor/lib/src"
+  ])
+    expect(verdict(root, command), command).toBe(undefined)
 })
 
 test("作業ツリーの中でも、.git・ほかの作業ツリーの置き場と、それらを含む上位のディレクトリは止める", () => {

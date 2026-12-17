@@ -70,7 +70,7 @@ function ghPostPhaseProblem(kind, state) {
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
   return phase === "pr" && testLoopPassed ? null : `PR \u4F5C\u6210\u306F pr \u30D5\u30A7\u30FC\u30BA\u304B\u3064 test-loop \u5408\u683C\u5F8C\u306E\u307F\u53EF\u80FD\u3067\u3059(\u73FE\u5728: ${phase}, test-loop passed: ${testLoopPassed})`;
 }
-var PUSH_FALSE_POSITIVE_HINT = "push \u306E\u3064\u3082\u308A\u304C\u7121\u3044\u306E\u306B\u62D2\u307E\u308C\u305F\u3068\u304D(\u5F15\u7528\u7B26\u3067\u56F2\u307E\u306A\u3044\u5F15\u6570\u3084\u3001xargs\u30FBfind -exec \u306E\u5F8C\u308D\u306E\u8A9E\u306B git \u3068 push \u304C\u4E26\u3076\u3068\u304D\u3001\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067 alias \u3092\u5B9A\u7FA9\u3057\u3066\u672A\u77E5\u306E\u30B5\u30D6\u30B3\u30DE\u30F3\u30C9\u3092\u547C\u3076\u3068\u304D)\u306F\u3001\u691C\u7D22\u306E\u8A9E\u3084\u5F15\u6570\u306E\u5024\u3092\u5F15\u7528\u7B26\u3067\u56F2\u3080\u304B\u3001alias \u306E\u5B9A\u7FA9\u3068\u4F7F\u7528\u3092\u5225\u306E Bash \u306E\u547C\u3073\u51FA\u3057\u306B\u5206\u3051\u3066\u66F8\u304D\u76F4\u3057\u3066\u304F\u3060\u3055\u3044";
+var PUSH_FALSE_POSITIVE_HINT = "push \u306E\u3064\u3082\u308A\u304C\u7121\u3044\u306E\u306B\u62D2\u307E\u308C\u305F\u3068\u304D(\u5F15\u7528\u7B26\u3067\u56F2\u307E\u306A\u3044\u5F15\u6570\u3084\u3001xargs\u30FBfind -exec \u306E\u5F8C\u308D\u306E\u8A9E\u306B git \u3068 push \u304C\u4E26\u3076\u3068\u304D\u3001\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067 alias \u3092\u5B9A\u7FA9\u3057\u3066\u672A\u77E5\u306E\u30B5\u30D6\u30B3\u30DE\u30F3\u30C9\u3092\u547C\u3076\u3068\u304D)\u306F\u3001\u691C\u7D22\u306E\u8A9E\u3084\u5F15\u6570\u306E\u5024\u3092\u5F15\u7528\u7B26\u3067\u56F2\u3080\u304B\u3001alias \u306E\u5B9A\u7FA9\u3068\u4F7F\u7528\u3001xargs\u30FBfind -exec \u3068\u305D\u306E\u524D\u306E\u30B3\u30DE\u30F3\u30C9\u3092\u3001\u5225\u306E Bash \u306E\u547C\u3073\u51FA\u3057\u306B\u5206\u3051\u3066\u66F8\u304D\u76F4\u3057\u3066\u304F\u3060\u3055\u3044";
 function pushPhaseProblem(state) {
   if (state.adjust)
     return `adjust \u306E\u9593\u306F push \u3067\u304D\u307E\u305B\u3093\u3002adjust \u3067\u5165\u308C\u305F\u30B3\u30DF\u30C3\u30C8\u3092 adjust-end \u306E\u691C\u67FB\u306E\u524D\u306B PR \u3078\u51FA\u3055\u306A\u3044\u305F\u3081\u3067\u3059\u3002adjust-end \u3067 adjust \u3092\u7D42\u3048\u3066\u304B\u3089 push \u3057\u3066\u304F\u3060\u3055\u3044\u3002${PUSH_FALSE_POSITIVE_HINT}`;
@@ -455,7 +455,20 @@ function hasFlag(tokens, names) {
 }
 var GH_VALUE_OPTS = ["-R", "--repo"];
 var HEREDOC_RE = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n\\$`]+)"|(\\?)([A-Za-z_]\w*))(?=[\s;&|)<>]|$)/;
-var SHELLS = ["bash", "sh", "zsh", "dash", "ksh"];
+var SHELLS = [
+  "bash",
+  "sh",
+  "zsh",
+  "dash",
+  "ksh",
+  "su",
+  "runuser",
+  "fish",
+  "pwsh"
+];
+function isShellCommandOption(w) {
+  return /^-[A-Za-z]*c[A-Za-z]*$/.test(w) || /^-command$/i.test(w);
+}
 function parseCommands(text) {
   const commands = [];
   const pending = [];
@@ -531,7 +544,7 @@ function parseCommands(text) {
     return out;
   };
   const skipHeredocBodies = () => {
-    for (const { word, dash, quoted } of pending.splice(0)) {
+    for (const { word, dash, quoted, shell } of pending.splice(0)) {
       const lines = text.slice(i).split("\n");
       const k = lines.findIndex(
         (l) => (dash ? l.replace(/^\t+/, "") : l) === word
@@ -539,6 +552,12 @@ function parseCommands(text) {
       if (k === -1) return;
       let bodyEnd = i;
       for (const l of lines.slice(0, k)) bodyEnd += l.length + 1;
+      if (shell) {
+        const inner = parseCommands(text.slice(i, bodyEnd));
+        if (inner === void 0) unclosed = true;
+        else commands.push(...inner);
+        i = bodyEnd;
+      }
       while (!quoted && i < bodyEnd) {
         if (text[i] === "\\") i += 2;
         else if (text[i] === "`" || text.startsWith("$(", i)) readSubst();
@@ -553,6 +572,8 @@ function parseCommands(text) {
     let closed = false;
     const flush = () => {
       if (words.length > 0) commands.push(words);
+      const shell = words.some((w) => SHELLS.includes(path3.basename(w)));
+      for (const entry of pending) entry.shell ??= shell;
       words = [];
     };
     while (i < text.length) {
@@ -584,6 +605,13 @@ function parseCommands(text) {
   for (const words of [...commands]) {
     const shellAt = words.findIndex((w) => SHELLS.includes(path3.basename(w)));
     const envAt = words.findIndex((w) => path3.basename(w) === "env");
+    const shellValues = /* @__PURE__ */ new Set();
+    for (let j = shellAt + 1; shellAt !== -1 && j < words.length; j++) {
+      if (!isShellCommandOption(words[j])) continue;
+      let v = j + 1;
+      while (v < words.length && words[v].startsWith("-")) v++;
+      if (v < words.length) shellValues.add(v);
+    }
     for (let k = 1; k < words.length; k++) {
       const prev = words[k - 1];
       if (envAt !== -1 && envAt < k) {
@@ -595,9 +623,16 @@ function parseCommands(text) {
           continue;
         }
       }
-      if (prev !== "eval" && !(shellAt !== -1 && shellAt < k - 1 && /^-\w*c$/.test(prev)))
-        continue;
+      if (prev !== "eval" && !shellValues.has(k)) continue;
       const inner = parseCommands(words[k]);
+      if (inner === void 0) return void 0;
+      commands.push(...inner);
+    }
+    for (let k = 0; shellAt !== -1 && k < words.length; k++) {
+      if (k < shellAt || !words[k].startsWith("<<<")) continue;
+      const value = words[k].length > 3 ? words[k].slice(3) : words[k + 1];
+      if (value === void 0) continue;
+      const inner = parseCommands(value);
       if (inner === void 0) return void 0;
       commands.push(...inner);
     }
@@ -1382,18 +1417,39 @@ function readAliases(cmd, args, cwd, sep) {
 var GIT_ALIAS_FILE_RE = /\.git\/config|gitconfig|\[alias\]/;
 var EXEC_OPTIONS = /* @__PURE__ */ new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 var COMMAND_PREFIXES = new Set(
-  "env sudo doas time nohup command exec nice setsid".split(" ")
+  "env sudo doas time nohup command exec nice setsid timeout stdbuf ionice taskset".split(
+    " "
+  )
 );
-function binaryWords(words) {
-  const head = words.findIndex(
-    (w) => !/^[A-Za-z_]\w*\+?=/.test(w) && !COMMAND_PREFIXES.has(path3.basename(w))
-  );
-  const out = head === -1 ? [] : [words[head]];
+var RESERVED_WORDS = /* @__PURE__ */ new Set([
+  "then",
+  "do",
+  "else",
+  "elif",
+  "if",
+  "while",
+  "until",
+  "!",
+  "{"
+]);
+function commandPositions(words) {
+  const out = /* @__PURE__ */ new Set();
+  let head = 0;
+  while (head < words.length && (/^[A-Za-z_]\w*\+?=/.test(words[head]) || RESERVED_WORDS.has(words[head])))
+    head++;
+  if (head < words.length) {
+    out.add(head);
+    if (COMMAND_PREFIXES.has(path3.basename(words[head])))
+      for (let k = head + 1; k < words.length; k++) out.add(k);
+  }
   words.forEach((w, k) => {
     if (path3.basename(w) === "xargs" || EXEC_OPTIONS.has(w))
-      out.push(...words.slice(k + 1));
+      for (let j = k + 1; j < words.length; j++) out.add(j);
   });
-  return out;
+  return [...out];
+}
+function binaryWords(words) {
+  return commandPositions(words).map((k) => words[k]);
 }
 function remoteWrites(cmd, cwd) {
   const res = { push: false, pr: false };
@@ -1519,8 +1575,8 @@ function targetDirs(cmd, cwd) {
 function rmRecursiveForceOutside(cmd, cwd) {
   const commands = parseCommands(cmd) ?? splitLoosely(cmd);
   const calls = commands.flatMap(
-    (words) => words.flatMap(
-      (w, k) => path3.basename(w) === "rm" ? [words.slice(k + 1)] : []
+    (words) => commandPositions(words).flatMap(
+      (k) => path3.basename(words[k]) === "rm" ? [words.slice(k + 1)] : []
     )
   );
   const opts = (args) => {
@@ -1533,14 +1589,17 @@ function rmRecursiveForceOutside(cmd, cwd) {
   const cwds = cwdCandidatesOf(commands, cwd);
   if (cwds === null) return true;
   const top = gitToplevel(cwd);
-  const roots = top ? [top, resolvePhysicalPath(top, ".")] : [];
+  const roots = top ? [.../* @__PURE__ */ new Set([top, resolvePhysicalPath(top, ".")])] : [];
+  const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())];
+  const others = top ? otherWorktrees(cwd, roots) : [];
   const tmps = ["/tmp", resolvePhysicalPath("/", "tmp")];
   const insideTree = (p) => roots.some((root) => {
-    if (!isUnder(p, root)) return false;
+    if (!isUnder(p, root) || homes.some((h) => isUnder(h, root))) return false;
+    if (path3.relative(root, p).split(path3.sep).includes(".git")) return false;
     const keep = [".git", ".claude/worktrees", ".codiel/worktrees"].map(
       (d) => path3.join(root, d)
     );
-    return !keep.some((k) => isUnder(p, k) || isUnder(k, p));
+    return ![...keep, ...others].some((k) => isUnder(p, k) || isUnder(k, p)) && !containsGit(p);
   });
   const allowed = (p) => insideTree(p) || tmps.some((t) => p !== t && isUnder(p, t));
   for (const args of targets) {
@@ -1549,11 +1608,44 @@ function rmRecursiveForceOutside(cmd, cwd) {
       (a, k) => sep !== -1 && k >= sep ? k > sep : !a.startsWith("-")
     );
     for (const arg of paths) {
-      const word = expandHome(arg);
-      if (/[$`*?[{]/.test(word) || word.startsWith("~")) return true;
+      if (arg === "{}") continue;
+      let word = expandHome(arg);
+      if (/[$`]/.test(word) || word.startsWith("~")) return true;
+      const slash = word.lastIndexOf("/") + 1;
+      const name = word.slice(slash).replace(/\[[^\]]*\]|[*?]/g, "x");
+      word = word.slice(0, slash) + name;
+      if (/[*?[{]/.test(word)) return true;
       for (const c of cwds)
         if (![path3.resolve(c, word), resolvePhysicalPath(c, word)].every(allowed))
           return true;
+    }
+  }
+  return false;
+}
+function otherWorktrees(cwd, roots) {
+  const r = spawnSync2("git", ["worktree", "list", "--porcelain"], {
+    cwd,
+    encoding: "utf8",
+    timeout: 5e3
+  });
+  return (r.stdout ?? "").split("\n").flatMap((l) => l.startsWith("worktree ") ? [l.slice(9)] : []).filter(
+    (w) => !roots.includes(w) && !roots.includes(resolvePhysicalPath("/", w))
+  );
+}
+function containsGit(p) {
+  const queue = [p];
+  for (let n = 0; queue.length > 0 && n < 2e3; n++) {
+    const dir = queue.pop();
+    let entries;
+    try {
+      entries = fs3.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (e.name === ".git") return true;
+      if (e.isDirectory() && e.name !== "node_modules")
+        queue.push(path3.join(dir, e.name));
     }
   }
   return false;

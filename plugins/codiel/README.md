@@ -418,13 +418,13 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - `gh pr new`・`gh issue new`。gh が `create` の別名として受けるので、`create` と同じフェーズ・本文・ラベルの条件で止めます。
   - `python3 -c`・`node -e` など、インタプリタの `-c`・`-e` の値に書いたコードの中の `git push`・`gh pr create`(`xargs python3 -c`・`pnpm exec node -e` のように前置きのコマンドがあっても読む)
   - `env -S`・`env --split-string` の値に書いたコマンド
-  - `xargs git push`・`eval "git push"`・`$(git push)`・`find -exec git push` と、`git submodule foreach` の値・`git rebase` の `-x`・`--exec` の値に書いた push。`bash -c` と同じく、値を中のコマンドとして読みます。
+  - `xargs git push`・`eval "git push"`・`$(git push)`・`find -exec git push` と、`git submodule foreach` の値・`git rebase` の `-x`・`--exec` の値に書いた push。`bash -c` と同じく、値を中のコマンドとして読みます。受け手がシェル(`bash`・`sh`・`zsh`・`dash`・`ksh`・`su`・`runuser`・`fish`・`pwsh`)の heredoc と here-string の本文、`-c` の値(`-ce`・`-xc` の束と、`-c -e` の形を含む。pwsh は `-Command`)も同じです。`cat > file <<EOF` のように受け手がシェルでない本文は読みません。
   - git の alias は、hook の cwd と、`cd`・`pushd`・`-C`・`--chdir` で指したディレクトリの設定から読み、中身が push なら止めます。同じコマンドで alias を定義しているとき(`-c alias.…`・`git config alias.…`・`include.path`・`--config-env`・`.git/config` や `gitconfig` への書き込み・`[alias]`)は、設定にまだ無いので、git の組み込みでないサブコマンドを push とみなします。gh も、同じコマンドの `gh alias set`・`gh alias import` の後は、未知のコマンドを PR の作成と push の両方とみなします。push でない alias(`cd x && git st`)は止めません。
-  - 作業ツリー外への `rm -rf`。`rm` の起動ごとに、再帰(`-r`・`-R`・`--recursive`)と強制(`-f`・`--force`)の両方があるとき、引数を `cd` の行き先の候補を基準に解き、`..` と symlink を解決して判定します。通すのは、cwd の作業ツリーの中と `/tmp` の下です。作業ツリーの中でも、`.git`・`.claude/worktrees`・`.codiel/worktrees` と、それらを含む `.claude`・`.codiel`・作業ツリーのルートは止めます。変数・コマンド置換・グロブを含む引数は解けないので止めます。cwd が git の作業ツリーの外なら、`/tmp` の下だけを通します。
+  - 作業ツリー外への `rm -rf`。コマンドの位置(前置きの後ろと、`xargs`・`find -exec` の後ろを含む)の `rm` ごとに、再帰(`-r`・`-R`・`--recursive`)と強制(`-f`・`--force`)の両方があるとき、引数を `cd` の行き先の候補を基準に解き、`..` と symlink を解決して判定します。`echo rm -rf …`・`git rm -rf …` は判定しません。通すのは、cwd の作業ツリーの中と `/tmp` の下です。作業ツリーの中でも、`.git` を含むパス、入れ子のリポジトリ(`.git` を持つディレクトリ)とその祖先、`git worktree list` のほかの作業ツリー、`.claude/worktrees`・`.codiel/worktrees`、それらを含む `.claude`・`.codiel`・作業ツリーのルートは止めます。末尾の要素のグロブ(`build/*`・`/tmp/foo-*`)は仮の名前に置き換えて判定し、`xargs`・`find -exec` の `{}` は見ません。ほかの変数・コマンド置換・グロブを含む引数は解けないので止めます。作業ツリーのルートがホームと同じか祖先なら中として通さず、cwd が git の作業ツリーの外なら、`/tmp` の下だけを通します。
   - hook の cwd がプロジェクトの外でも、`git -C <プロジェクト>`・`cd <プロジェクト> &&` で指したプロジェクトの run で判定します。指した先に active な run が複数あれば、すべてで判定し、どれかが拒めば拒みます。
 - GraphQL に送る中身を読めないとき(`--input -`・`-d @-`・読めないファイル)は、PR の作成と push の両方とみなします。REST はメソッドとエンドポイントで決めるので、中身を読めなくても書き込みとみなしません。`@<パス>` をファイルとして読むのは、`gh api` の `-F`・`--field`・`--input` と、`curl` のデータのオプション・`-F`・`-T` だけです。`gh api` の `-f` の `@` は文字列のまま送ります。
 - run の中で `gh api`・`curl`・hub などで作る PR は、`codiel` ラベルを付けられないので、フェーズを問わず拒みます。workflow フェーズの間は、`gh api`・`curl` によるブランチへの書き込みも拒みます。宛先のブランチを確かめられないためです。
-- 止めないもの: 引数の組み立てを意図的に変えた回避(`bash <<EOF` や `bash <<< "…"` でシェルへ渡す本文の投稿など)と、hook の matcher が対象にしないツールです。MCP サーバーのツールによる書き込みには、GitHub の MCP サーバーを含めて hook が掛かりません。次の書き方も見分けません。
+- 止めないもの: 引数の組み立てを意図的に変えた回避(`watch`・`trap`・`ssh`・インタプリタの中の `rm`、未知のラッパーの後ろのコマンドなど)と、hook の matcher が対象にしないツールです。MCP サーバーのツールによる書き込みには、GitHub の MCP サーバーを含めて hook が掛かりません。次の書き方も見分けません。
   - 設定の置き場を環境変数や `--git-dir` で変えた alias(`GIT_DIR`・`HOME`・`XDG_CONFIG_HOME`・`GH_CONFIG_DIR` など)。`cd`・`-C` で指したディレクトリ以外の alias は読みません。
   - 1 つのコマンドに本文付きの投稿が複数あるとき、一部の本文にマーカーが無いこと。マーカーはコマンド全体で探します。
   - スクリプトのファイルの中の push と PR の作成(`python3 deploy.py`・`./push.sh`)

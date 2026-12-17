@@ -59,12 +59,12 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 
 | # | 読み方 | 使う分岐 | 止まる正当なコマンドの例 | 区分 | 方針 |
 | --- | --- | --- | --- | --- | --- |
-| F1 | 引用符・引数・heredoc の本文の中の `git push` も push と読む(`gitCommandsByLines`) | #3・#4・#8〜#11・#21・#29 | `git commit -m "… git push …"`、`grep "git push" docs` | 意図した回避 | 絞る(#594)。変えるのは、push かを決める `isGitPush`(1943 行)と、#21 の `certain`(2042 行)の 2 か所で、どちらも字句解析(`parseCommands`)の読み方だけにする。#3・#4 は今の読み方のまま残す。`gitCommandsByLines` は #5 がパスを読むのにも使うので、関数は替えない。字句解析は `bash -c`・`eval`・`$(…)`・`xargs` の中の push も読む。`git submodule foreach` の値と、`git rebase` の `-x`・`--exec` の値も、`bash -c` と同じく中のコマンドとして読み直す。外れるのは、シェルへ渡す heredoc(`bash <<EOF`)と here-string の本文の push で、AI の普段の書き方ではない |
+| F1 | 引用符・引数・heredoc の本文の中の `git push` も push と読む(`gitCommandsByLines`) | #3・#4・#8〜#11・#21・#29 | `git commit -m "… git push …"`、`grep "git push" docs` | 意図した回避 | 絞る(#594)。変えるのは、push かを決める `isGitPush`(1943 行)と、#21 の `certain`(2042 行)の 2 か所で、どちらも字句解析(`parseCommands`)の読み方だけにする。#3・#4 は今の読み方のまま残す。`gitCommandsByLines` は #5 がパスを読むのにも使うので、関数は替えない。字句解析は `bash -c`・`eval`・`$(…)`・`xargs` の中の push も読む。`git submodule foreach` の値と、`git rebase` の `-x`・`--exec` の値も、`bash -c` と同じく中のコマンドとして読み直す。受け手がシェル(`bash`・`sh`・`zsh`・`dash`・`ksh`・`su`・`runuser`・`fish`・`pwsh`)の heredoc と here-string の本文も、コマンドとして読み直す。`-c` は `c` を含む短いオプションの束(`-ce`・`-xc`)と、後ろに別のオプションが続く形(`-c -e`)も受け、pwsh は `-Command` も受ける。受け手がシェルでない heredoc(`cat > file <<EOF`)の本文は読まない |
 | F2 | 設定の置き場を変えうる書き方があると、git と gh の未知のサブコマンドを push・PR の作成とみなす(`CONFIG_RELOCATION_RE`・`GH_CONFIG_RELOCATION_RE`) | #8〜#10・#12・#21・#28 | `cd x && git st` のような、push でない alias | 意図した回避 | 外す(#594)。alias は、hook の cwd と、`cd`・`-C` で指した各ディレクトリ(`targetDirs`)の設定から中身を読み、push かを決める(`readAliases`・`aliasPushes`)。F3 で残す検出は外さない |
 | F3 | 同じコマンドで alias を定義していると、未知のサブコマンドを push とみなす。定義は `-c alias.…`・`git config alias.…`・`include.path`・`.git/config` や `gitconfig` への書き込み・`[alias]`、gh の `alias set`・`alias import` で見分ける | #8〜#10・#21・#28 | `git -c alias.st=status st` | 判定できない | 残す。定義はコマンドの中にあり、hook はまだ設定に無い alias を読めない。`CONFIG_RELOCATION_RE` と `definesGhAlias` のうち、定義を見分ける部分は F2 で外さずに残す |
 | F4 | `cd` の行き先の組み合わせ(cwd の候補)が 256 を超えると、書き込み先を見ずに拒否する(`MAX_CWD_CANDIDATES`) | #5 | `cd` を多く重ねたコマンド | 判定できない | 残す。ほぼ起きない |
 | F5 | コマンドの文字列全体に、`/` か `~` で始まる引数への再帰の削除の正規表現を当てる | #1 | 作業ツリーの中を絶対パスで指す削除、削除のコマンドを語に含む `grep` | 取り違え | 絞る(#594。下の「F5 の読み方」) |
-| F6 | 語の位置を問わず `git-push` などの実体の名前を push と読む(`GIT_PUSH_BINARY_RE`) | #8〜#10・#21・#28 | `git checkout -b fix/git-push` | 取り違え | 絞る(#594)。コマンドの位置の語と、`xargs`・`find -exec` の後ろの語だけを読む |
+| F6 | 語の位置を問わず `git-push` などの実体の名前を push と読む(`GIT_PUSH_BINARY_RE`) | #8〜#10・#21・#28 | `git checkout -b fix/git-push` | 取り違え | 絞る(#594)。コマンドの位置の語と、前置き(`env`・`sudo`・`timeout` など)の後ろの語と、`xargs`・`find -exec` の後ろの語だけを読む |
 | F7 | 1 語の中の `git push`・`gh pr create` の字面を、起動とみなす(`PUSH_OR_PR_TEXT_RE`・`embedsPushOrPrOp`) | #21 | `node -e` のコードの中の文字列 | 判定できない | 残す。#21 の判定に要る |
 
 ## F5 の読み方
@@ -72,9 +72,10 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 #1 は、字句解析で読んだ `rm` の起動ごとに、次のように判定する。止めるのは取り消せない削除なので、判定できない引数は止める側に倒す。
 
 - 再帰と強制のオプションは、`r`・`R` と `f` を含む短いオプションの組み合わせ(`-rf`・`-fr`・`-Rf`・`-rfv`・`-r -f`)と、`--recursive`・`--force` で読む。両方があるときだけ判定する。
-- 引数のパスは、`~`・`$HOME` を展開し(`expandHome`)、`cd`・`pushd` の行き先の候補(`cwdCandidates`)を基準に解き、`..` と symlink を解決してから判定する。ほかの変数・コマンド置換・グロブを含む引数は解けないので止める。
-- 通すのは、cwd の作業ツリーの中と、`/tmp` の下だけにする。cwd が git の作業ツリーの外なら、`/tmp` の下だけを通す。
-- 作業ツリーの中でも、`.git`、`.claude/worktrees`・`.codiel/worktrees`(ほかの作業ツリー)と、それらを含む上位のディレクトリ(`.claude`・作業ツリーのルート)は止める。
+- `rm` は、コマンドの位置の語と、前置き(`env`・`sudo`・`timeout` など)の後ろの語、`xargs`・`find -exec` の後ろの語だけを起動と読む。`echo rm -rf …`・`git rm -rf …` は判定しない。
+- 引数のパスは、`~`・`$HOME` を展開し(`expandHome`)、`cd`・`pushd` の行き先の候補(`cwdCandidates`)を基準に解き、`..` と symlink を解決してから判定する。末尾の要素のグロブは仮の名前に置き換えて判定する(`/tmp/foo-*` は `/tmp/foo-x`)。`xargs`・`find -exec` の `{}` は判定しない。ほかの変数・コマンド置換・グロブを含む引数は解けないので止める。
+- 通すのは、cwd の作業ツリーの中と、`/tmp` の下だけにする。cwd が git の作業ツリーの外なら、`/tmp` の下だけを通す。作業ツリーのルートがホームと同じか、ホームの祖先のときも、`/tmp` の下だけを通す。
+- 作業ツリーの中でも、次は止める。`.git` を含むパス、`.git` を持つディレクトリ(入れ子のリポジトリ)とその祖先、`git worktree list` の各パス(cwd の作業ツリー自身を除く)、`.claude/worktrees`・`.codiel/worktrees`、それらを含む上位のディレクトリ(`.claude`・作業ツリーのルート)。
 
 ## #594 が追随する箇所
 
