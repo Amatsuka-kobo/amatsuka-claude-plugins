@@ -12,7 +12,6 @@ import {
   findDocRoot,
   findMainRoot,
   findProjectRoot,
-  globToRegExp,
   readDomains,
   readDomainsResult,
   resolveDocPaths,
@@ -87,26 +86,6 @@ function expectSameResolution(startDir: string, label: string): void {
     theirs.warnings.length
   )
 }
-
-test("globToRegExp: src/** は src/a/b.ts にマッチする", () => {
-  expect("src/a/b.ts").toMatch(globToRegExp("src/**"))
-})
-
-test("globToRegExp: src/** は other/x にマッチしない", () => {
-  expect("other/x").not.toMatch(globToRegExp("src/**"))
-})
-
-test("globToRegExp: *.md はディレクトリを跨がずファイル名にマッチする", () => {
-  expect("readme.md").toMatch(globToRegExp("*.md"))
-})
-
-test("globToRegExp: *.md はディレクトリを跨ぐパスにはマッチしない", () => {
-  expect("src/readme.md").not.toMatch(globToRegExp("*.md"))
-})
-
-test("globToRegExp: ** は深いネストのパスにもマッチする", () => {
-  expect("a/b/c.ts").toMatch(globToRegExp("**"))
-})
 
 test("R1: readDomains は json metatron:domains ブロックを抽出できる", () => {
   const root = mkTmp("lib-domains-")

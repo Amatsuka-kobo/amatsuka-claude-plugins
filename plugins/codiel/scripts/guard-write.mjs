@@ -73,28 +73,6 @@ function resolvePhysicalPath(base, p) {
   }
   return cur;
 }
-function globToRegExp(glob) {
-  let re = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === "*") {
-      if (glob[i + 1] === "*") {
-        re += ".*";
-        i++;
-        if (glob[i + 1] === "/") i++;
-      } else re += "[^/]*";
-    } else if (c === "?") re += "[^/]";
-    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  }
-  return new RegExp(`^${re}$`);
-}
-var DOC_CONFIG_FILENAME = "metatron.config.json";
-var DOC_CONFIG_SUPPORTED_VERSION = 1;
-var ARCHITECTURE_PATH = "ARCHITECTURE.md";
-var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
-function isPlainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 function realpathOrSelf(dir) {
   try {
     return fs.realpathSync(dir);
@@ -102,107 +80,7 @@ function realpathOrSelf(dir) {
     return dir;
   }
 }
-function readTextInside(configPath, docRoot) {
-  let real;
-  try {
-    real = fs.realpathSync(configPath);
-    const relative = path.relative(fs.realpathSync(docRoot), real);
-    if (relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-      return null;
-    }
-    if (!fs.statSync(real).isFile()) return null;
-  } catch {
-    return null;
-  }
-  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
-  let fd;
-  try {
-    fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
-  } catch (error) {
-    if (error.code === "ELOOP") return null;
-    throw error;
-  }
-  try {
-    const opened = fs.fstatSync(fd, { bigint: true });
-    if (!opened.isFile() || !isOpenedAt(real, fd, opened)) return null;
-    return fs.readFileSync(fd, "utf8");
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-function isOpenedAt(real, fd, opened) {
-  try {
-    const now = fs.statSync(real, { bigint: true });
-    return now.dev === opened.dev && now.ino === opened.ino && fs.realpathSync(real) === real && // 上の2つは別々の時点のパスを見る。間で親のディレクトリを戻されると両方を通る。
-    (process.platform !== "linux" || fs.readlinkSync(`/proc/self/fd/${fd}`) === real);
-  } catch {
-    return false;
-  }
-}
 var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
-function targetInsideDocRoot(target, docRoot) {
-  const resolve = (p) => {
-    const absolute = path.resolve(p);
-    let resolved = path.parse(absolute).root;
-    const pending = absolute.slice(resolved.length).split(LINK_SEPARATOR).reverse();
-    let missing = false;
-    let links = 0;
-    while (pending.length > 0) {
-      const segment = pending.pop();
-      if (segment === "" || segment === ".") continue;
-      if (segment === "..") {
-        if (missing) throw new Error("ENOENT");
-        resolved = path.dirname(resolved);
-        continue;
-      }
-      const next = path.join(resolved, segment);
-      if (missing) {
-        resolved = next;
-        continue;
-      }
-      let stat;
-      try {
-        stat = fs.lstatSync(next);
-      } catch {
-        missing = true;
-        resolved = next;
-        continue;
-      }
-      if (!stat.isSymbolicLink()) {
-        resolved = next;
-        continue;
-      }
-      links++;
-      if (links > 40) throw new Error("ELOOP");
-      const link = fs.readlinkSync(next);
-      const linkRoot = path.parse(link).root;
-      if (linkRoot !== "") resolved = path.resolve(linkRoot);
-      const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR);
-      for (let k = parts.length - 1; k >= 0; k--)
-        pending.push(parts[k]);
-    }
-    return resolved;
-  };
-  try {
-    const relative = path.relative(fs.realpathSync(docRoot), resolve(target));
-    return relative === "" || relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-  } catch {
-    return false;
-  }
-}
-function existsSafe(target) {
-  try {
-    return fs.existsSync(target);
-  } catch {
-    return false;
-  }
-}
-function hasDocConfig(dir) {
-  return existsSafe(path.join(dir, DOC_CONFIG_FILENAME));
-}
-function existsGit(dir) {
-  return existsSafe(path.join(dir, ".git"));
-}
 function gitToplevel(cwd) {
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
@@ -219,318 +97,9 @@ function gitToplevel(cwd) {
     return null;
   }
 }
-function findDocRoot(startDir) {
-  const start = realpathOrSelf(path.resolve(startDir ?? process.cwd()));
-  if (hasDocConfig(start)) return start;
-  const top = gitToplevel(start);
-  let dir = start;
-  while (true) {
-    if (hasDocConfig(dir)) return dir;
-    if (top ? dir === top : existsGit(dir)) break;
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  if (top) return top;
-  return start;
-}
 function findRepoRoot(startDir) {
   const start = realpathOrSelf(path.resolve(startDir));
   return gitToplevel(start) ?? start;
-}
-function normalizeSeparators(value) {
-  return value.replace(/\\/g, "/");
-}
-function looksAbsolute(value) {
-  return path.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
-}
-function resolveConfiguredPath(docRoot, raw, label, warnings) {
-  if (typeof raw !== "string" || raw.trim() === "") {
-    warnings.push(`${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`);
-    return null;
-  }
-  const value = normalizeSeparators(raw);
-  if (looksAbsolute(value)) {
-    warnings.push(`${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`);
-    return null;
-  }
-  const absolute = path.resolve(docRoot, value);
-  const relative = path.relative(docRoot, absolute);
-  const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
-  if (escapes) {
-    warnings.push(
-      `${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
-    );
-    return null;
-  }
-  return absolute;
-}
-function resolveFolderArchitectures(docRoot, raw, warnings) {
-  if (raw === void 0) return [];
-  const items = Array.isArray(raw) ? raw : [raw];
-  const root = path.resolve(docRoot, ARCHITECTURE_PATH);
-  const result = [];
-  items.forEach((item, index) => {
-    const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
-    const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
-    if (absolute === null) return;
-    if (path.basename(absolute) !== ARCHITECTURE_PATH) {
-      warnings.push(
-        `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
-      );
-      return;
-    }
-    if (absolute === root || result.includes(absolute)) return;
-    result.push(absolute);
-  });
-  return result;
-}
-function isFileSafe(target) {
-  try {
-    return fs.statSync(target).isFile();
-  } catch {
-    return false;
-  }
-}
-function sameFile(a, b) {
-  try {
-    return fs.realpathSync(a) === fs.realpathSync(b);
-  } catch {
-    return false;
-  }
-}
-function renamedFolders(docRoot, raw) {
-  if (raw === void 0) return [];
-  const items = Array.isArray(raw) ? raw : [raw];
-  const result = [];
-  for (const item of items) {
-    const absolute = resolveConfiguredPath(docRoot, item, "", []);
-    if (absolute === null) continue;
-    if (path.basename(absolute) === ARCHITECTURE_PATH) continue;
-    if (!result.includes(absolute)) result.push(absolute);
-  }
-  return result;
-}
-function migrationWarning(docRoot, folders, warnings, renamed = []) {
-  const root = path.resolve(docRoot, ARCHITECTURE_PATH);
-  const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
-  const candidates = [];
-  if (isFileSafe(legacy) && !folders.includes(legacy) && ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))) {
-    candidates.push(legacy);
-  }
-  if (!isFileSafe(root)) {
-    for (const folder of [...folders, ...renamed]) {
-      if (isFileSafe(folder) && !candidates.includes(folder))
-        candidates.push(folder);
-    }
-  }
-  if (candidates.length === 0) return;
-  const names = candidates.map((p) => path.relative(docRoot, p).split(path.sep).join("/")).join("\u30FB");
-  warnings.push(
-    `ARCHITECTURE \u306E\u6B63\u672C\u306F ${ARCHITECTURE_PATH} \u3067\u3059\u3002${names} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-  );
-}
-function fallbackDocRoot(startDir) {
-  try {
-    return path.resolve(startDir ?? process.cwd());
-  } catch {
-    return startDir ?? ".";
-  }
-}
-function loadPathsConfig(startDir) {
-  const warnings = [];
-  let docRoot;
-  try {
-    docRoot = findDocRoot(startDir);
-  } catch {
-    docRoot = fallbackDocRoot(startDir);
-  }
-  const configPath = path.join(docRoot, DOC_CONFIG_FILENAME);
-  let parsed;
-  let parseOk = false;
-  try {
-    let isLink = false;
-    try {
-      isLink = fs.lstatSync(configPath).isSymbolicLink();
-    } catch {
-    }
-    const outside = isLink && !targetInsideDocRoot(configPath, docRoot);
-    if (outside || existsSafe(configPath)) {
-      const text = outside ? null : readTextInside(configPath, docRoot);
-      if (text === null) {
-        warnings.push(
-          "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u5B9F\u4F53\u304C\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307E\u305A\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-        );
-      } else {
-        parsed = JSON.parse(text);
-        parseOk = true;
-      }
-    }
-  } catch {
-    warnings.push("\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002");
-  }
-  let source;
-  if (parseOk) {
-    if (isPlainObject(parsed)) {
-      source = parsed;
-    } else {
-      warnings.push(
-        "\u8A2D\u5B9A\u306E\u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-      );
-    }
-  }
-  if (source !== void 0) {
-    const version = source.version;
-    if (version !== void 0 && version !== DOC_CONFIG_SUPPORTED_VERSION) {
-      warnings.push(
-        `\u8A2D\u5B9A\u306E version(${JSON.stringify(version)})\u304C\u672A\u77E5\u306E\u305F\u3081\u3001\u5168\u9805\u76EE\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-      );
-      source = void 0;
-    }
-  }
-  const pathsRaw = source?.paths;
-  const paths = isPlainObject(pathsRaw) ? pathsRaw : void 0;
-  if (pathsRaw !== void 0 && paths === void 0) {
-    warnings.push(
-      "paths \u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u3001\u6587\u66F8\u30D1\u30B9\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-    );
-  }
-  const injection = source?.injection;
-  if (isPlainObject(injection) && injection.excludeAgentTypes !== void 0) {
-    const raw = injection.excludeAgentTypes;
-    if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || v.trim() === "")) {
-      warnings.push(
-        "injection.excludeAgentTypes \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u306E\u914D\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u7121\u8996\u3057\u307E\u3059\u3002"
-      );
-    }
-  }
-  return { docRoot, paths, warnings };
-}
-function resolveDocPaths(startDir) {
-  const { docRoot, paths, warnings } = loadPathsConfig(startDir);
-  const folders = resolveFolderArchitectures(
-    docRoot,
-    paths?.architecture,
-    warnings
-  );
-  migrationWarning(
-    docRoot,
-    folders,
-    warnings,
-    renamedFolders(docRoot, paths?.architecture)
-  );
-  return {
-    docRoot,
-    architecture: path.resolve(docRoot, ARCHITECTURE_PATH),
-    warnings
-  };
-}
-var DOMAINS_MARKER = "metatron:domains";
-var FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-var FENCE_CLOSE_RE = /^ {0,3}(`+|~+)[ \t]*$/;
-function isDomainsInfo(info) {
-  const tokens = info.trim().split(/[ \t]+/).filter(Boolean);
-  return tokens.length === 2 && tokens[0] === "json" && tokens[1] === DOMAINS_MARKER;
-}
-function findDomainsBlocks(text) {
-  const lines = text.split("\n").map((line) => line.replace(/\r$/, ""));
-  const blocks = [];
-  const warnings = [];
-  let fence = null;
-  let isTarget = false;
-  let openIndex = -1;
-  for (let i = 0; i < lines.length; i++) {
-    const t = lines[i];
-    if (fence) {
-      const m = FENCE_CLOSE_RE.exec(t);
-      if (m && m[1][0] === fence.char && m[1].length >= fence.count) {
-        if (isTarget)
-          blocks.push({
-            content: lines.slice(openIndex + 1, i).join("\n"),
-            closed: true
-          });
-        fence = null;
-        isTarget = false;
-      }
-      continue;
-    }
-    const open = FENCE_OPEN_RE.exec(t);
-    if (open) {
-      fence = { char: open[1][0], count: open[1].length };
-      isTarget = isDomainsInfo(open[2]);
-      openIndex = i;
-    }
-  }
-  if (fence && isTarget)
-    blocks.push({
-      content: lines.slice(openIndex + 1).join("\n"),
-      closed: false
-    });
-  if (blocks.length > 1)
-    warnings.push(
-      `\`${DOMAINS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C ${blocks.length} \u500B\u3042\u308A\u307E\u3059\u3002\u6700\u521D\u306E\u3082\u306E\u3060\u3051\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-    );
-  if (blocks.length > 0 && !blocks[0].closed)
-    warnings.push(
-      `\`${DOMAINS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C\u9589\u3058\u3066\u3044\u307E\u305B\u3093\u3002\u30D5\u30A1\u30A4\u30EB\u7D42\u7AEF\u307E\u3067\u3092\u5185\u5BB9\u3068\u3057\u3066\u6271\u3044\u307E\u3057\u305F\u3002`
-    );
-  else if (fence !== null)
-    warnings.push(
-      `\`${DOMAINS_MARKER}\` \u306E\u8D70\u67FB\u4E2D\u306B\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u3092\u691C\u51FA\u3057\u307E\u3057\u305F\u3002\u30DE\u30FC\u30AB\u30FC\u304C\u30D5\u30A7\u30F3\u30B9\u5185\u306B\u53D6\u308A\u8FBC\u307E\u308C\u3066\u3044\u306A\u3044\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-    );
-  return { block: blocks[0] ?? null, warnings };
-}
-function validateDomainsValue(value) {
-  if (!isPlainObject(value)) return null;
-  const entries = Object.entries(value);
-  if (entries.length === 0) return null;
-  for (const [, globs] of entries) {
-    if (!Array.isArray(globs) || globs.length === 0) return null;
-    if (globs.some((g) => typeof g !== "string")) return null;
-  }
-  return value;
-}
-var OUTSIDE_ARCHITECTURE_WARNING = "ARCHITECTURE.md \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u3092\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002";
-function readDomainsResult(startDir) {
-  try {
-    const { docRoot, architecture } = resolveDocPaths(startDir);
-    if (!targetInsideDocRoot(architecture, docRoot))
-      return {
-        domains: null,
-        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
-        unreadable: "outside_root"
-      };
-    if (!fs.existsSync(architecture))
-      return {
-        domains: null,
-        warnings: [],
-        unreadable: "architecture_missing"
-      };
-    const text = readTextInside(architecture, docRoot);
-    if (text === null)
-      return {
-        domains: null,
-        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
-        unreadable: "outside_root"
-      };
-    const { block, warnings } = findDomainsBlocks(text);
-    if (block === null)
-      return { domains: null, warnings, unreadable: "block_missing" };
-    let parsed;
-    try {
-      parsed = JSON.parse(block.content);
-    } catch {
-      return { domains: null, warnings, unreadable: "invalid_json" };
-    }
-    const domains = validateDomainsValue(parsed);
-    return {
-      domains,
-      warnings,
-      unreadable: domains === null ? "invalid_shape" : null
-    };
-  } catch {
-    return { domains: null, warnings: [], unreadable: "read_error" };
-  }
 }
 function findProjectRoot(startDir) {
   let dir = startDir;
@@ -764,12 +333,6 @@ var INTENT_DOC_PHASES = /* @__PURE__ */ new Set([
 ]);
 var INTENT_DOMAIN_RE = /^docs\/intents\/domains\/.+/i;
 var INTENT_DESIGN_RE = /^docs\/intents\/design\/.+/i;
-function toDomainMap(value) {
-  if (value === null) return null;
-  const map = /* @__PURE__ */ Object.create(null);
-  for (const [name, globs] of Object.entries(value)) map[name] = globs;
-  return map;
-}
 function hasDanglingLink(abs) {
   let cur = abs;
   for (; ; ) {
@@ -801,11 +364,6 @@ function realpathOrAncestor(abs) {
       dir = parent;
     }
   }
-}
-function withDomainWarnings(reason, warnings) {
-  if (warnings.length === 0) return reason;
-  return `${reason}
-[\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u306E\u8B66\u544A] ${warnings.join(" / ")}`;
 }
 function toPosix(p) {
   return p.replaceAll("\\", "/");
@@ -855,19 +413,6 @@ function recordedTests(testsRoot) {
   };
   walk(testsRoot);
   return found;
-}
-function worktreeElements(st, wtRel) {
-  const tables = [
-    ["implement.steps", st.implement?.steps],
-    ["testCode.units", st.testCode?.units],
-    ["testLoop.units", st.testLoop?.units]
-  ];
-  const hits = [];
-  for (const [name, table] of tables)
-    for (const [id, step] of Object.entries(table ?? {}))
-      if (step.worktree && normalizeRel2(step.worktree) === wtRel)
-        hits.push({ label: `${name}[${id}]`, step });
-  return hits;
 }
 function intentParent(abs, content) {
   let text = "";
@@ -973,8 +518,13 @@ try {
   })();
   if (!inside && !sub && !/(^|[\\/])\.\.([\\/]|$)/.test(filePath) && !hasDanglingLink(abs) && !hasDanglingLink(physical) && !hardLinked)
     pass();
-  const wt = WORKTREE_REL_RE.exec(toPosix(path3.relative(mainReal, absReal)));
-  const worktreeRoot = wt ? path3.join(mainReal, wt[1]) : null;
+  const worktreesReal = realpathOrAncestor(
+    path3.join(mainRoot, ".codiel", "worktrees")
+  );
+  const relWorktrees = toPosix(path3.relative(worktreesReal, absReal));
+  const viaWorktrees = relWorktrees !== ".." && !relWorktrees.startsWith("../") && !path3.isAbsolute(relWorktrees);
+  const wt = WORKTREE_REL_RE.exec(toPosix(path3.relative(mainReal, absReal))) ?? (viaWorktrees ? WORKTREE_REL_RE.exec(`.codiel/worktrees/${relWorktrees}`) : null);
+  const worktreeRoot = wt ? isUnder(absReal, path3.join(mainReal, wt[1])) ? path3.join(mainReal, wt[1]) : path3.join(worktreesReal, wt[1].slice(".codiel/worktrees/".length)) : null;
   const codielRel = wt ? wt[2] ?? "" : toPosix(path3.relative(mainRoot, abs));
   const repoRel = wt ? wt[2] ?? "" : toPosix(path3.relative(repoRoot, absReal));
   if (sub && phase === null)
@@ -982,35 +532,11 @@ try {
       "ask",
       `\u30B5\u30D6 intent ${sub.slug} \u306F\u3001\u307E\u3060\u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\u3002worktree \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3001start-phase \u306E\u5F8C\u306B\u884C\u3044\u307E\u3059`
     );
-  if (run.state.mode === "workflow") {
-    if (/(^|[\\/])\.\.([\\/]|$)/.test(filePath))
-      emit(
-        "ask",
-        `${filePath} \u306F .. \u3092\u542B\u307F\u307E\u3059\u3002\u66F8\u304D\u8FBC\u307F\u5148\u3092\u5224\u5B9A\u3067\u304D\u306A\u3044\u306E\u3067\u3001.. \u306E\u7121\u3044\u30D1\u30B9\u3067\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`
-      );
-    if (hasDanglingLink(abs))
-      emit(
-        "ask",
-        `${toPosix(path3.relative(mainRoot, abs))} \u306F\u3001\u6307\u3059\u5148\u306E\u7121\u3044 symlink \u3092\u901A\u308A\u307E\u3059\u3002\u66F8\u304D\u8FBC\u307F\u5148\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093`
-      );
-    const logical = WORKTREE_REL_RE.exec(toPosix(path3.relative(mainRoot, abs)));
-    if (logical && (!wt || wt[1] !== logical[1]))
-      emit(
-        "ask",
-        `${toPosix(path3.relative(mainRoot, abs))} \u306F\u3001symlink \u3092\u901A\u3057\u3066 worktree \u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059`
-      );
-  }
   if (!sub && run.state.intent === repoRel) pass();
   if (run.state.mode === "workflow") {
     if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass();
     if (!sub && (run.state.phase === "intent" || run.state.phase === "discuss") && /^docs\/intents\/[^/]+\.md$/.test(repoRel) && intentParent(abs, input.tool_input?.content) === run.state.runId)
       pass();
-    const realRel = toPosix(path3.relative(mainReal, absReal));
-    if (!sub && (wt !== null || !realRel.startsWith(".codiel/")) && realRel !== ".." && !realRel.startsWith("../") && !path3.isAbsolute(realRel) && (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-")))
-      emit(
-        "ask",
-        `Workflow \u306E\u5B9F\u884C\u4E2D(\u5F85\u3061: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})\u306B\u3001\u9032\u884C\u4E2D\u306E\u30B5\u30D6 intent \u306E worktree \u306E\u5916\u306E ${realRel} \u3078\u66F8\u304D\u8FBC\u3082\u3046\u3068\u3057\u3066\u3044\u307E\u3059`
-      );
   }
   let config = null;
   let configError = "";
@@ -1081,56 +607,6 @@ try {
         "ask",
         `run \u306E\u6587\u66F8(${repoRel})\u306F\u6587\u66F8\u30D5\u30A7\u30FC\u30BA\u3067\u66F8\u304D\u307E\u3059(${phase} \u4E2D\u306E\u5909\u66F4\u306F\u60F3\u5B9A\u5916)`
       );
-    let domain = st.domain;
-    if (worktreeRoot && !sub) {
-      const wtRel = normalizeRel2(path3.relative(repoRoot, worktreeRoot));
-      const hits = worktreeElements(run.state, wtRel);
-      if (hits.length >= 2)
-        emit(
-          "ask",
-          `worktree ${wtRel} \u3092\u8A18\u9332\u3057\u305F\u8981\u7D20\u304C ${hits.length} \u500B\u3042\u308A(${hits.map((h) => h.label).join(", ")})\u3001\u5883\u754C\u306B\u4F7F\u3046\u30C9\u30E1\u30A4\u30F3\u3092 1 \u3064\u306B\u6C7A\u3081\u3089\u308C\u307E\u305B\u3093(worktree \u306E\u30D1\u30B9\u306F run \u306E\u4E2D\u3067\u4E00\u610F\u306E\u306F\u305A\u3067\u3059)`
-        );
-      domain = hits[0]?.step.domain ?? null;
-    }
-    if (domain && !codielRel.startsWith(".codiel/") && !isE2eReport(repoRel, config.testsDir)) {
-      const cwdWt = WORKTREE_REL_RE.exec(
-        toPosix(path3.relative(mainReal, realpathOrAncestor(cwd)))
-      );
-      const docStart = cwdWt ? path3.join(repoRoot, cwdWt[2] ?? "") : cwd;
-      const mainDocRoot = findDocRoot(docStart);
-      const docRoot = worktreeRoot ? path3.join(worktreeRoot, path3.relative(repoRoot, mainDocRoot)) : mainDocRoot;
-      const docRel = toPosix(path3.relative(docRoot, absReal));
-      const {
-        domains: rawDomains,
-        warnings,
-        unreadable
-      } = readDomainsResult(docStart);
-      if (unreadable === "outside_root")
-        emit(
-          "ask",
-          `\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u3092\u8AAD\u3081\u306A\u3044\u305F\u3081\u3001${docRel} \u3078\u306E\u66F8\u304D\u8FBC\u307F\u304C\u62C5\u5F53\u7BC4\u56F2\u5185\u304B\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(${warnings.join(" ")})`
-        );
-      const domains = toDomainMap(rawDomains);
-      if (domains) {
-        const globs = domains[domain];
-        if (!globs)
-          emit(
-            "ask",
-            withDomainWarnings(
-              `\u30C9\u30E1\u30A4\u30F3 ${domain} \u304C ARCHITECTURE \u306E\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u306B\u7121\u3044\u305F\u3081\u3001${docRel} \u3078\u306E\u66F8\u304D\u8FBC\u307F\u304C\u62C5\u5F53\u7BC4\u56F2\u5185\u304B\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(\u30C9\u30E1\u30A4\u30F3\u540D\u306E\u8AA4\u308A\u3001\u307E\u305F\u306F\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u306E\u8A18\u8FF0\u6F0F\u308C)`,
-              warnings
-            )
-          );
-        if (!globs.some((g) => globToRegExp(g).test(docRel)))
-          emit(
-            "ask",
-            withDomainWarnings(
-              `${docRel} \u306F\u30C9\u30E1\u30A4\u30F3 ${domain} \u306E\u62C5\u5F53\u7BC4\u56F2\u5916\u3067\u3059(${domain} \u306E\u7BC4\u56F2: ${globs.join(", ")})`,
-              warnings
-            )
-          );
-      }
-    }
     pass();
   }
   if (codielRel.startsWith(".codiel/")) pass();

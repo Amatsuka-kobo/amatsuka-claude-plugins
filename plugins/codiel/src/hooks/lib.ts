@@ -141,22 +141,6 @@ export function resolvePhysicalPath(base: string, p: string): string {
   return cur
 }
 
-export function globToRegExp(glob: string): RegExp {
-  let re = ""
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i]
-    if (c === "*") {
-      if (glob[i + 1] === "*") {
-        re += ".*"
-        i++
-        if (glob[i + 1] === "/") i++
-      } else re += "[^/]*"
-    } else if (c === "?") re += "[^/]"
-    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&")
-  }
-  return new RegExp(`^${re}$`)
-}
-
 // ---------------------------------------------------------------------------
 // 文書パスの解決(ファイル契約 §2・§3 の独立実装)
 //

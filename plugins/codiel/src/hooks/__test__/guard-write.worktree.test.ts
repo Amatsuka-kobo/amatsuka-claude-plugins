@@ -6,7 +6,6 @@ import type { RunState, StepState } from "../../codiel-state.js"
 import {
   addWorktree,
   CASES,
-  DOMAINS,
   element,
   git,
   hook,
@@ -15,7 +14,6 @@ import {
   SPEC_DIR,
   setupGitRun,
   worktreeRel,
-  writeArchitecture,
   writeSpec
 } from "./helpers/guard-write-fixtures.js"
 
@@ -53,7 +51,7 @@ const WORKTREE_KINDS: [string, string, (s: RunState, e: StepState) => void][] =
   ]
 
 for (const [name, phase, record] of WORKTREE_KINDS)
-  test(`W-2・W-2b・W-3(A4-3): ${name} の worktree への書き込みは、cwd が worktree の中でもメインのルートでも worktree ルート基準で判定する`, () => {
+  test(`W-2・W-2b・W-3(A4-3): ${name} の worktree への書き込みは、要素の domain の範囲の外でも止めない(#585)`, () => {
     const main = setupGitRun(phase)
     const wt = addWorktree(main, name)
     patchState(main, (s) => record(s, element(worktreeRel(name), "backend")))
@@ -61,17 +59,13 @@ for (const [name, phase, record] of WORKTREE_KINDS)
       expect(hook(cwd, "Write", path.join(wt, "src/server/db.ts")), cwd).toBe(
         null
       )
-      const r = hook(cwd, "Write", path.join(wt, "src/app/page.tsx"))
-      expect(r?.permissionDecision, cwd).toBe("ask")
-      expect(r?.permissionDecisionReason).toContain(
-        "src/app/page.tsx はドメイン backend の担当範囲外"
+      expect(hook(cwd, "Write", path.join(wt, "src/app/page.tsx")), cwd).toBe(
+        null
       )
-      // メインのルート基準の相対パス(.codiel/ の免除に入る)で判定していない
-      expect(r?.permissionDecisionReason).not.toContain(".codiel/worktrees")
     }
   })
 
-test("W-1・W-1b: cwd が step の worktree の中なら、テストの保護と要素の domain の境界が worktree ルート基準で効く", () => {
+test("W-1・W-1b: cwd が step の worktree の中なら、テストの保護が worktree ルート基準で効き、domain の範囲は確かめない", () => {
   const main = setupGitRun("implement")
   const wt = addWorktree(main, "step-1")
   patchState(main, (s) => {
@@ -81,34 +75,7 @@ test("W-1・W-1b: cwd が step の worktree の中なら、テストの保護と
   const r1 = hook(cwd, "Write", path.join(wt, CASES))
   expect(r1?.permissionDecision).toBe("ask")
   expect(r1?.permissionDecisionReason).toContain(`テスト(${CASES})`)
-  const r1b = hook(cwd, "Write", path.join(wt, "src/app/page.tsx"))
-  expect(r1b?.permissionDecision).toBe("ask")
-  expect(r1b?.permissionDecisionReason).toContain("担当範囲外")
-})
-
-test("W-4: docRoot がメインの sub/ なら、worktree の中の sub/ 配下を worktreeRoot/sub に写して照合する", () => {
-  const main = setupGitRun("implement")
-  const wt = addWorktree(main, "step-1")
-  patchState(main, (s) => {
-    s.implement = { steps: { "1": element(worktreeRel("step-1"), "backend") } }
-  })
-  // 設定と ARCHITECTURE はメインの sub/ にだけ置く。worktree の中から祖先を辿っても届かない
-  const sub = path.join(main, "sub")
-  fs.mkdirSync(sub)
-  fs.writeFileSync(
-    path.join(sub, "metatron.config.json"),
-    `${JSON.stringify({ version: 1 })}\n`
-  )
-  writeArchitecture(sub, DOMAINS)
-  const wtSub = path.join(wt, "sub")
-  fs.mkdirSync(wtSub)
-  expect(hook(wtSub, "Write", path.join(wtSub, "src/server/db.ts"))).toBe(null)
-  const r = hook(wtSub, "Write", path.join(wtSub, "src/app/page.tsx"))
-  expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toContain(
-    "src/app/page.tsx はドメイン backend の担当範囲外"
-  )
-  expect(r?.permissionDecisionReason).not.toContain("sub/src")
+  expect(hook(cwd, "Write", path.join(wt, "src/app/page.tsx"))).toBe(null)
 })
 
 for (const commitCodiel of [true, false])
@@ -135,7 +102,7 @@ test("W-5: メインの外の <other>/.codiel/worktrees/ の中では、git に�
   expect(hook(wt, "Write", path.join(main, CASES))).toBe(null)
 })
 
-test("W-6: test-code の worktree で要素に domain が無ければ、範囲外のテストファイルも通す(state.domain も使わない)", () => {
+test("W-6: test-code の worktree でも、メインの作業ツリーでも、state.domain を使わない", () => {
   const main = setupGitRun("test-code")
   const wt = addWorktree(main, "test-code-1")
   patchState(main, (s) => {
@@ -152,30 +119,8 @@ test("W-6: test-code の worktree で要素に domain が無ければ、範囲�
     s.domain = "backend"
   })
   expect(hook(wt, "Write", target)).toBe(null)
-  // メインの作業ツリーへの書き込みには従来どおり state.domain を使う
-  expect(
-    hook(main, "Write", path.join(main, "src/app/page.tsx"))?.permissionDecision
-  ).toBe("ask")
-})
-
-test("W-7: test-loop の worktree を 2 つの要素が記録していれば、範囲内のソースでも ask", () => {
-  const main = setupGitRun("test-loop")
-  const wt = addWorktree(main, "test-loop-1")
-  const rel = worktreeRel("test-loop-1")
-  patchState(main, (s) => {
-    s.testLoop = {
-      units: {
-        "units/src/server/db.ts": element(rel, "backend"),
-        // `./` と末尾の `/` を付けた記録も同じパスとして数える
-        "units/src/api/x.ts": element(`./${rel}/`, "backend")
-      }
-    }
-  })
-  const r = hook(wt, "Write", path.join(wt, "src/server/db.ts"))
-  expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toBe(
-    `worktree ${rel} を記録した要素が 2 個あり(testLoop.units[units/src/server/db.ts], testLoop.units[units/src/api/x.ts])、境界に使うドメインを 1 つに決められません(worktree のパスは run の中で一意のはずです)`
-  )
+  // メインの作業ツリーへの書き込みにも state.domain を使わない(#585)
+  expect(hook(main, "Write", path.join(main, "src/app/page.tsx"))).toBe(null)
 })
 
 test("P-11: implement で step の worktree の中の記録されたテストは、worktreeRoot 相対で保護が効く", () => {

@@ -1,5 +1,4 @@
 import fs from "node:fs"
-import os from "node:os"
 import path from "node:path"
 import { expect, test } from "vitest"
 import {
@@ -51,26 +50,6 @@ test("サブの worktree への書き込みは、サブの state のフェーズ
 test("フェーズを始めていないサブの worktree への書き込みは、人に確かめる", () => {
   const { main, wt } = setupWorkflowRun()
   expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBe("ask")
-})
-
-test("サブの worktree への書き込みには、サブの state の domain を当てる", () => {
-  const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "implement")
-  patchSub(main, (s) => {
-    s.domain = "backend"
-  })
-  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
-  const out = hook(main, "Write", path.join(wt, "src/app/page.tsx"))
-  expect(out?.permissionDecision).toBe("ask")
-  expect(out?.permissionDecisionReason).toMatch(/backend の担当範囲外/)
-  // 親の state の domain は、サブの worktree に当てない
-  patchSub(main, (s) => {
-    s.domain = null
-  })
-  patchState(main, (s) => {
-    s.domain = "frontend"
-  })
-  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
 })
 
 test("サブのテストの保護は、サブの worktree の spec.md から記録済みのテストを読む", () => {
@@ -190,37 +169,6 @@ test("親の workflow フェーズのメインの作業ツリーには、コー�
   expect(decisionOf(main, `docs/codiel/runs/${SLUG}/design.md`)).toBe("ask")
 })
 
-test("Workflow の待ちが残る間は、メインの作業ツリーの .codiel/ の外への書き込みを人に確かめる", () => {
-  const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "implement")
-  patchState(main, (s) => {
-    s.waits = [
-      {
-        id: "workflow-1-1",
-        purpose: "サブ intent の実装",
-        phase: "workflow",
-        startedAt: "2026-12-09T00:00:00.000Z"
-      }
-    ]
-  })
-  const out = hook(main, "Write", "src/server/a.ts")
-  expect(out?.permissionDecision).toBe("ask")
-  expect(out?.permissionDecisionReason).toMatch(/Workflow の実行中/)
-  // サブの worktree の中と、.codiel/ の下は対象にしない
-  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
-  expect(
-    decisionOf(
-      main,
-      path.join(path.dirname(subStatePath(main)), "reports/report.md")
-    )
-  ).toBeNull()
-  // ほかの待ちでは確かめない
-  patchState(main, (s) => {
-    if (s.waits) s.waits[0].id = "gate-workflow-1"
-  })
-  expect(decisionOf(main, "src/server/a.ts")).toBeNull()
-})
-
 test("メインの作業ツリーを symlink 越しに指しても、サブの worktree の新しいファイルをサブの state で判定する", () => {
   const { main, wt } = setupWorkflowRun()
   advanceSubTo(main, "review")
@@ -236,32 +184,6 @@ test("メインの作業ツリーを symlink 越しに指しても、サブの w
   expect(decisionOf(alias, viaAlias)).toBeNull()
 })
 
-test("サブの worktree の中の symlink で worktree の外を指す書き込みは、人に確かめる", () => {
-  const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "implement")
-  fs.mkdirSync(path.join(main, "src"), { recursive: true })
-  fs.symlinkSync(path.join(main, "src"), path.join(wt, "mainsrc"))
-  const out = hook(main, "Write", path.join(wt, "mainsrc/x.ts"))
-  expect(out?.permissionDecision).toBe("ask")
-  expect(out?.permissionDecisionReason).toMatch(/worktree の外を指しています/)
-})
-
-test("Workflow の待ちの間の確認は、メインの作業ツリーの外への書き込みに当てない", () => {
-  const { main } = setupWorkflowRun()
-  patchState(main, (s) => {
-    s.waits = [
-      {
-        id: "workflow-1-1",
-        purpose: "サブ intent の実装",
-        phase: "workflow",
-        startedAt: "2026-12-09T00:00:00.000Z"
-      }
-    ]
-  })
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "gw-outside-"))
-  expect(decisionOf(main, path.join(outside, "note.md"))).toBeNull()
-})
-
 test("フェーズを始める前のサブの worktree では、intent 文書の置き場への書き込みも人に確かめる", () => {
   const { main, wt } = setupWorkflowRun()
   expect(decisionOf(main, path.join(wt, "docs/intents/x.md"))).toBe("ask")
@@ -272,36 +194,6 @@ test("worktree と名前の先頭が同じ別のディレクトリは、サブ�
   advanceSubTo(main, "design")
   // `<サブの worktree>x` は、サブの worktree の外である
   expect(decisionOf(main, `${wt}x/src/a.ts`)).toBeNull()
-})
-
-test("指す先の無い symlink を通る書き込みは、人に確かめる", () => {
-  const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "implement")
-  fs.symlinkSync(
-    path.join(main, "src/new-in-main.ts"),
-    path.join(wt, "dangling.ts")
-  )
-  const out = hook(main, "Write", path.join(wt, "dangling.ts"))
-  expect(out?.permissionDecision).toBe("ask")
-  expect(out?.permissionDecisionReason).toMatch(/指す先の無い symlink/)
-})
-
-test("Workflow の待ちの間の確認は、cwd とパスの片方だけが symlink の別名でも当たる", () => {
-  const { main } = setupWorkflowRun()
-  patchState(main, (s) => {
-    s.waits = [
-      {
-        id: "workflow-1-1",
-        purpose: "サブ intent の実装",
-        phase: "workflow",
-        startedAt: "2026-12-09T00:00:00.000Z"
-      }
-    ]
-  })
-  const alias = `${main}-alias`
-  fs.symlinkSync(main, alias)
-  expect(decisionOf(alias, path.join(main, "src/z.ts"))).toBe("ask")
-  expect(decisionOf(main, path.join(alias, "src/z.ts"))).toBe("ask")
 })
 
 test("フェーズを始める前のサブの worktree では、intent 文書と同じパスへの書き込みも人に確かめる", () => {
@@ -322,16 +214,6 @@ test("親の intent 文書と同じ名前の、指す先の無い symlink への
   expect(decisionOf(main, link)).toBe("ask")
 })
 
-test("symlink の後ろに .. を書いたパスへの書き込みは、人に確かめる", () => {
-  const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "implement")
-  fs.mkdirSync(path.join(main, "src/inner"), { recursive: true })
-  fs.symlinkSync(path.join(main, "src/inner"), path.join(wt, "s"))
-  const out = hook(main, "Write", `${wt}/s/../escaped.ts`)
-  expect(out?.permissionDecision).toBe("ask")
-  expect(out?.permissionDecisionReason).toMatch(/\.\. を含みます/)
-})
-
 test("親が人の判断を待つ間も、サブの worktree への書き込みをサブの state で判定する", () => {
   const { main, wt } = setupWorkflowRun()
   advanceSubTo(main, "review")
@@ -341,4 +223,34 @@ test("親が人の判断を待つ間も、サブの worktree への書き込み�
   expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBe("ask")
   // メインの作業ツリーへの書き込みは、今までどおり止めない
   expect(decisionOf(main, "src/x.ts")).toBeNull()
+})
+
+test("サブの domain、Workflow の待ち、symlink を通るパスがあっても、範囲の確認はしない(#585)", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "implement")
+  patchSub(main, (s) => {
+    s.domain = "backend"
+  })
+  patchState(main, (s) => {
+    s.waits = [{ id: "workflow-1-1", kind: "workflow", taskId: "t" }] as never
+  })
+  expect(decisionOf(main, path.join(wt, "src/app/page.tsx"))).toBeNull()
+  expect(decisionOf(main, "src/server/a.ts")).toBeNull()
+  fs.mkdirSync(path.join(main, "src/inner"), { recursive: true })
+  fs.symlinkSync(path.join(main, "src/inner"), path.join(wt, "s"))
+  expect(decisionOf(main, `${wt}/s/../escaped.ts`)).toBeNull()
+})
+
+test("`.codiel` が外を指す symlink でも、サブの worktree のテストの保護と review の確認が効く(PR #587 の R1-1)", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "implement")
+  writeSpec(wt, SPEC_DIR, `tests:\n  - ${RECORDED}`)
+  const real = `${main}-codiel-real`
+  fs.renameSync(path.join(main, ".codiel"), real)
+  fs.symlinkSync(real, path.join(main, ".codiel"), "dir")
+  const viaReal = (rel: string) => path.join(fs.realpathSync(wt), rel)
+  expect(decisionOf(main, viaReal(RECORDED))).toBe("ask")
+  expect(decisionOf(main, path.join(wt, RECORDED))).toBe("ask")
+  advanceSubTo(main, "review")
+  expect(decisionOf(main, viaReal("src/server/a.ts"))).toBe("ask")
 })

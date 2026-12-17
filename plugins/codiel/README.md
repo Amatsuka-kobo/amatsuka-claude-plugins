@@ -50,10 +50,10 @@ Claude Code 本体はネイティブバイナリで配布され Node.js を同�
 Codiel は単体で完結します。技術スタック・ディレクトリ構成・禁止事項・変更時の追随といった、より豊かな
 前提をプロジェクトに持たせたい場合は、ARCHITECTURE を専門に扱う metatron の併用を
 検討してください。ARCHITECTURE は metatron の資産で、読み方と更新の仕方は metatron が伝えます。
-Codiel が使うのは、ARCHITECTURE のドメインマップ(ドメインごとの境界の判定に使う)と、review で
+Codiel が使うのは、ARCHITECTURE のドメインマップ(開発手順書のドメイン分割と、担当に渡す担当範囲に使う)と、review で
 ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。読むのはリポジトリのルートの `ARCHITECTURE.md` だけです。
-metatron 0.6 までのように `docs/ARCHITECTURE.md` などに置いたままだとドメインマップを読めず、ドメインの境界の判定が働きません。
-`ARCHITECTURE.md` が `metatron.config.json` のあるフォルダの外を指すシンボリックリンクのときも読まず、同じく境界の判定が働きません。
+metatron 0.6 までのように `docs/ARCHITECTURE.md` などに置いたままだとドメインマップを読めず、ドメインごとの担当範囲を渡せません。
+`ARCHITECTURE.md` が `metatron.config.json` のあるフォルダの外を指すシンボリックリンクのときも読まず、同じくドメインごとの担当範囲を渡せません。
 `metatron.config.json` が外を指すシンボリックリンクのときは、読まずに既定値を使い、警告を出します。
 metatron を併用するときは 0.7.0 以上と組で使い、`/metatron:update` で文書をルートへ移してください。
 
@@ -180,7 +180,7 @@ run の途中でフェーズを止めて聞く場面では、オーケストレ�
 
 次の場面は、この流れに当たりません。
 
-- intent の承認と、ドメインの境界を設けずに進めてよいか(unscoped)の確認は、run の作成や再開の前に聞くので、`mark-ask` を使いません。intent の承認で中止すると、このセッションで新しく作ったドラフトだけを消します。
+- intent の承認と、ドメインごとの担当範囲を持たせずに進めてよいか(unscoped)の確認は、run の作成や再開の前に聞くので、`mark-ask` を使いません。intent の承認で中止すると、このセッションで新しく作ったドラフトだけを消します。
 - adjust の間は `mark-ask` を使えないので、AskUserQuestion だけで聞きます。戻り先の問いも同じです。
 - triage は `mark-ask` を使いますが、問いは所見1件ごとの「起票する」「見送る」の2択で、「中止」はありません。
 
@@ -391,13 +391,12 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 - サブの design は、利用者のウォークスルーを経ません。
 - 人への確認は、Workflow が終わるまで待たされます。Workflow の実行中にセッションが切れると、返るはずだった問いは失われ、再開のときに新しいサイクルから始まります。
 - サブの中止を選ぶと、親の run ごと止まります。親ブランチに入っていないサブは、`reopen` の後に design からやり直しになります。
-- hook は、どのサブの担当の書き込みかを見分けません。あるサブの担当が別のサブの worktree へ書き込んでも止めず、サブ同士の境界は担当への契約だけが守ります。
+- hook は、どのサブの担当の書き込みかを見分けません。あるサブの担当が自分の worktree の外(別のサブの worktree を含む)へ書き込んでも止めず、サブの範囲は担当への契約が守ります。範囲の外の変更は、親の run の test-loop と review が見つけます。
 - レビューの担当に当てる Agent 定義は、観点によらず1つです。観点ごとに定義を変えられません。
 - 修正のループに上限が無いので、あるサブで採用した所見が新しい所見を呼び続けるか、NG のテストケースが出続けると、Workflow が終わりません。利用者が止めるまで、次のサイクルに進みません。上限を設けないのは 1.1 からの決まりです。
 - 依存しないサブは同時に進むので、サブをまたいでテストが同時に走ります。ポートやデータベースを取り合うテストは、失敗することがあります。
 - 親 PR のレビューは、サブ PR のレビューと範囲が重なります。
 - 別のセッションで、別の親 run を同時に進めることはできません。
-- `.codiel` を symlink にしている環境では、サブの worktree への書き込みが、毎回確認になります。
 - リモートに残ったサブのブランチは、finalize で消しません。
 - サブの担当とオーケストレーターは、`cd` の後に `git` を呼ぶコマンドを使います。Claude Code は、この形のコマンドに許可の確認を出します。サブ3件の run で、67回と92回出ました。ほかの操作への確認を合わせると、1本の run で590〜730回でした。
 - 同時に進めたサブが同じファイルに行を足すと、親ブランチへ入れる前の取り込みで競合します。競合したテスト仕様をオーケストレーターが直すときは、hook が確認を出します。
@@ -408,7 +407,7 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 codiel の hook(guard-bash・guard-write)は、AI の誤操作を止める安全網です。意図的な回避は防ぎません。
 PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の API だけです。`glab` と `bee` での投稿は検査しません。`git push` は、どのサービスでも検査します。
 
-- 止めるもの: AI が Write・Edit・Bash を通常の書き方で使ったときの、保護対象(`state.json`・run 中の `.codiel/config.json`・ドメインの外のパスなど)への変更と、フェーズに合わない GitHub への投稿や push です。`state.json` と `.codiel/config.json` への書き込みは拒否し、ドメインの外のパスへの書き込みは人に確認します。`rm`、`cd` の後の相対パス、引用符で囲んだ引数も対象です。symlink を通したパスは、`state.json` と、Edit・Write による `.codiel/config.json` の書き換えだけが対象です。
+- 止めるもの: AI が Write・Edit・Bash を通常の書き方で使ったときの、保護対象(`state.json`・run 中の `.codiel/config.json` など)への変更と、フェーズに合わない GitHub への投稿や push です。`state.json` と `.codiel/config.json` への書き込みは拒否します。担当のドメインの範囲の外への書き込みは確認せず、範囲は担当への契約が守ります。`rm`、`cd` の後の相対パス、引用符で囲んだ引数も対象です。symlink を通したパスは、`state.json` と、Edit・Write による `.codiel/config.json` の書き換えだけが対象です。
 - `.codiel/config.json` は `testsDir` と `runsDir` を持ちます。書き換えるとテストの保護と run の文書の確認が外れるので、run が active・awaiting_human の間は、Edit・Write と、Bash のリダイレクト・`tee`・`sed -i`・`cp`・`mv`・`rm`・`dd`・`install` による書き込みを拒みます。run を止めた後と終えた後は通します。
 - push と PR の作成は、`git push`・`gh pr create` のほかの書き方も同じフェーズの条件で止めます。push とみなすのは、コミットを運ぶ書き込みだけです。止めるのは次の書き方です。
   - `gh api` と `curl` で GitHub の API に送る PR の作成(`repos/<owner>/<repo>/pulls` への POST、GraphQL の `createPullRequest`)

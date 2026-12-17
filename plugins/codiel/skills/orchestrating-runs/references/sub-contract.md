@@ -38,7 +38,6 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | 本文の §0 が解く値(`testsDir`・`runsDir`・実行モード・ARCHITECTURE・ドメインマップ) | 「前提の値」 |
 | 本文の §2.1 のコミットの決まり | 文書のフェーズでは、`pass-gate` を通した直後に、そのフェーズの文書だけをコミットする。test-spec と dev-plan は、両方の `pass-gate` を通した後にコミットする。コードのフェーズでは、単位ごとにコミットする |
 | 本文の §2.1 の pr フェーズの前の確認 | test-loop の `pass-gate` の前に `cd "<wt>" && git status --short` を確かめ、未コミットの run の成果物をコミットする。`start-phase pr` の前にも確かめ、未コミットのファイルが残っていたら、コミットせずに `undecided` で返す |
-| 本文の §4 のドメインの当て方 | 「前提の値」の `set-domain` の決まり |
 | 本文の §3 の作業の契約・読むスキルの言う「作業の契約」 | この契約を指す。この契約は、単位の報告の要約の記録、`codiel-state` の呼び出し、文書のコミットを作業に含める |
 | `brief.md` | 無い。`brief.md` が渡すとされる値は、自分で読んで解く |
 
@@ -98,7 +97,6 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | diff の範囲 | `<親ブランチ>...<ブランチ>` |
 
 - 実行モードが `mapped` で `domains` が null のときは、`undecided` で返す。
-- 実行モードが `mapped` のときは、ドメインのタグを持つ単位(実装のステップ、タグを持つ test-loop の単位、fix-loop のドメインごとの修正)の直前に `set-domain --domain <そのタグ>` を、直後に `clear-domain` を呼ぶ。サブでは、`step-add --domain` の値は境界に使われない。`unscoped` では、どちらも呼ばない。
 - 担当タグは単位のドメインのタグ、担当範囲はドメインマップのそのキーの glob 配列である。`unscoped` では、どちらも「なし」である。
 
 ### サービスの手順ファイル
@@ -128,9 +126,8 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 確認に答える人はいない。次の操作は hook が確認を返す。
 
 - push か PR の操作に見える文字を引数に含む行
-- `.`・`..` を含むパスと、symlink を通るパスへの書き込み
 - 進行中でないサブ、フェーズを始める前のサブ、state の形が欠けたサブの `<wt>` への書き込み
-- サブのフェーズとドメインに合わない書き込み
+- サブのフェーズに合わない書き込み
 - 記録済みのテスト・`spec.md`・`cases.md` への書き込み。fix-loop で `set-test-edit` を呼んだ後だけ通る
 
 確認か拒否を受けたら、同じ操作を書き方を変えて繰り返さず、理由の文が示す形に1回だけ直す。直しても止まるときは、その操作を行わず、サブの state に触れずに `undecided` で返し、`reason` に hook の理由の文を入れる。
@@ -169,7 +166,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 1. `get` でサブの state を読む。
 2. pr が passed なら、何もせず `pr-created` で返す。`pr` には、state の PR の URL があれば入れる。
-3. state に `domain` が残っていれば `clear-domain` を、`testEdit` が残っていれば `clear-test-edit` を呼ぶ。
+3. state に `testEdit` が残っていれば `clear-test-edit` を呼ぶ。
 4. passed でない最初のフェーズから続ける。依頼文の「止まったフェーズ」と「人の裁定か、示された判断」は、その補足として使う。「人の裁定か、示された判断」がファイルのパスなら、そのファイルを読む。
 5. passed のフェーズの文書が未コミットなら、最初にコミットする。
 6. 続けるフェーズが in_progress なら、state の単位の記録(`implement.steps`・`testCode.units`・`testLoop.units`)を読む。`merged` の単位は飛ばし、`reviewing` の単位は、state の `summary` と `<wt>` のコミットを読んで、`merged` へ進める。`running` の単位は、`<wt>` のコミットと未コミットの変更を読んで続ける。`failed` の単位は `step-update … --status pending` で戻してやり直す。登録し直すのは、test-loop の `merged` の単位が最新の回帰でもう一度 NG になったときだけである。
@@ -224,7 +221,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 呼んでよいコマンド
 
-`get`・`start-phase`・`skip-phase`・`complete-phase`・`pass-gate`・`mark-ask`・`set-domain`・`clear-domain`・`step-add`・`step-update`・`waves`・`record-attempt`・`clear-test-edit` を、自分のサブの `--sub` を付けて呼ぶ。`--sub` を付けずに呼んでよいのは `config` だけである。`resume` は呼ばない。
+`get`・`start-phase`・`skip-phase`・`complete-phase`・`pass-gate`・`mark-ask`・`step-add`・`step-update`・`waves`・`record-attempt`・`clear-test-edit` を、自分のサブの `--sub` を付けて呼ぶ。`--sub` を付けずに呼んでよいのは `config` だけである。`resume` は呼ばない。
 
 ## 観点のレビュアー
 
@@ -268,7 +265,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 始め方
 
-1. `get` でサブの state を読む。state に `domain` が残っていれば `clear-domain` を、`testEdit` が残っていれば `clear-test-edit` を呼ぶ。
+1. `get` でサブの state を読む。state に `testEdit` が残っていれば `clear-test-edit` を呼ぶ。
 2. 依頼文の全レビュアーの所見を、`review-common.md` の「所見の統合と投稿」に従って `<報告>/review-<ラウンド>.md` に書く。前のラウンドまでに不採用と記録した medium・low と同じ所見は、同ファイルの写す規則に従って採否の行を引き継ぐ。`review-<ラウンド>.md` が既にあるときは、依頼文の所見のうちファイルに無いものだけを追記し、既にある所見の採否の行は保つ。「レビューを投稿する」を行い、書き足した所見だけをサブ PR に投稿する。
 3. 前のラウンドまでの `<報告>/review-*.md` と、反論・対応・再主張の記録を読む。
 4. 残件を数え直す。依頼文の件数は使わない。残件は、依頼文の所見と、`review-<ラウンド>.md` にある所見のうち、採否を記録していないもの、または採用して対応を記録していないものである(重大度は問わない。採否を決める前のレビューの所見は、すべて残件である)。前のラウンドの `review-*.md` で不採用と記録した medium・low と同じ所見は、数えない。反論した所見と同じ所見は、反論を覆す新しい根拠が無ければ件数から除き、`fixing-review-findings` の定める再主張の記録を残す。対応を記録済みの所見は、依頼文にもう一度挙がっていれば数える。このラウンドの `review-<ラウンド>.md` に既にある所見は、再主張として扱わない。
@@ -295,7 +292,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - 再レビューは起動しない。`fixing-review-findings` の手順6の回帰と push を終えたら、手順7〜9の代わりに、下の「次のラウンドの準備」を行って返す。
 - 対応と反論の投稿は、push の後にまとめて行う。
 - `record-attempt fix-loop` は、修正を1件以上コミットしたラウンドで、コミットの後に1回だけ呼ぶ。呼んだら、`<報告>/review-<ラウンド>.md` の末尾に `record-attempt: 済み` の行を足す。その行があるラウンドでは、呼び直さない。
-- 所見がテスト・`spec.md`・`cases.md` に向くときは、コードの修正より先に、ドメインを当てずに直す。
+- 所見がテスト・`spec.md`・`cases.md` に向くときは、コードの修正より先に直す。
 - `phase-fix-loop.md` が `pass-gate` の後に書くと定める記録(設計を変えた修正の記録、失敗の記録)は、修正をコミットした直後に、そのラウンドで書く。
 - サブの文書(`design.md`・`dev-plan.md`)は、fix-loop では書き換えられない。この文書に向く所見は、critical か high なら反論するか、`undecided` で返す。
 - 回帰が `green` にならないまま、`fixed` で返さない。
@@ -313,4 +310,4 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 呼んでよいコマンド
 
-`get`・`start-phase`・`skip-phase`・`complete-phase`・`pass-gate`・`mark-ask`・`set-domain`・`clear-domain`・`record-attempt`・`set-test-edit`・`clear-test-edit` を、自分のサブの `--sub` を付けて呼ぶ。`--sub` を付けずに呼んでよいのは `config` だけである。`step-add`・`step-update`・`waves`・`resume` は呼ばない。
+`get`・`start-phase`・`skip-phase`・`complete-phase`・`pass-gate`・`mark-ask`・`record-attempt`・`set-test-edit`・`clear-test-edit` を、自分のサブの `--sub` を付けて呼ぶ。`--sub` を付けずに呼んでよいのは `config` だけである。`step-add`・`step-update`・`waves`・`resume` は呼ばない。

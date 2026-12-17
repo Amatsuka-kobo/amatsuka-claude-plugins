@@ -357,8 +357,6 @@ var SUB_COMMANDS = /* @__PURE__ */ new Set([
   "pass-gate",
   "mark-ask",
   "resume",
-  "set-domain",
-  "clear-domain",
   "step-add",
   "step-update",
   "waves",
@@ -1208,10 +1206,9 @@ var ADJUST_ALLOWED = /* @__PURE__ */ new Set([
   "sub-update",
   "stop",
   "adjust-end",
-  "clear-domain",
   "wait-clear",
   "set-integration",
-  // clear-test-edit は、テストの保護を外したまま残さないための解除で、clear-domain と同じく状態を問わず通す
+  // clear-test-edit は、テストの保護を外したまま残さないための解除で、wait-clear と同じく状態を問わず通す
   "clear-test-edit"
 ]);
 function adjustProblem(st, cmd) {
@@ -1386,7 +1383,7 @@ function rewindRun(root, run, to, opts) {
   if (rewound.includes("test-code")) delete st.testCode;
   if (rewound.includes("test-loop")) delete st.testLoop;
   delete st.testEdit;
-  st.domain = null;
+  delete st.domain;
   if (head) st.rebaseHead = head;
   else delete st.rebaseHead;
   st.status = "active";
@@ -2257,25 +2254,6 @@ function main(argv, root = process.cwd()) {
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });
   }
-  if (cmd === "set-domain") {
-    const raw = flags.domain;
-    if (raw === void 0) fail("--domain \u304C\u5FC5\u8981\u3067\u3059");
-    const domain = (raw ?? "").trim();
-    if (domain === "")
-      fail("--domain \u306B\u7A7A\u6587\u5B57\u5217\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093(\u89E3\u9664\u306F clear-domain \u3092\u4F7F\u7528)");
-    const latest = load();
-    if (TERMINAL.has(latest.state.status))
-      fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
-    latest.state.domain = domain;
-    writeState(latest.statePath, latest.state);
-    return ok({ statePath: latest.statePath, state: latest.state });
-  }
-  if (cmd === "clear-domain") {
-    const latest = load();
-    latest.state.domain = null;
-    writeState(latest.statePath, latest.state);
-    return ok({ statePath: latest.statePath, state: latest.state });
-  }
   if (cmd === "wait-add") {
     const id = flags.id;
     if (!id) fail("--id \u304C\u5FC5\u8981\u3067\u3059");
@@ -2438,11 +2416,6 @@ function main(argv, root = process.cwd()) {
         fail(`--files \u306B\u306F repoRoot \u76F8\u5BFE\u306E glob \u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${f}`);
     const deps = jsonList(flags, "deps", isStep);
     const final = bools.has("final");
-    let domain = null;
-    if ("domain" in flags) {
-      domain = (flags.domain ?? "").trim();
-      if (domain === "") fail("--domain \u306B\u7A7A\u6587\u5B57\u5217\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093");
-    }
     const latest = load();
     if (TERMINAL.has(latest.state.status))
       fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
@@ -2460,8 +2433,7 @@ function main(argv, root = process.cwd()) {
       worktree: null,
       branch: null,
       commits: { base: null, head: null },
-      attempts: 0,
-      domain
+      attempts: 0
     };
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });

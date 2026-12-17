@@ -82,13 +82,7 @@ function stepUpdateRaw(
 test("step-add は implement.steps に必須フィールドを持つステップを登録し、version を 2 のまま保つ", () => {
   const root = tmpProject()
   init(root)
-  const r = stepAdd(
-    root,
-    "1",
-    ["src/{a,b}/**"],
-    [],
-    ["--final", "--domain", "backend"]
-  )
+  const r = stepAdd(root, "1", ["src/{a,b}/**"], [], ["--final"])
   expect(r.code).toBe(0)
   expect(r.out.state.version).toBe(2)
   expect(r.out.state.implement.steps["1"]).toStrictEqual({
@@ -100,8 +94,7 @@ test("step-add は implement.steps に必須フィールドを持つステップ
     worktree: null,
     branch: null,
     commits: { base: null, head: null },
-    attempts: 0,
-    domain: "backend"
+    attempts: 0
   })
   expect("testLoop" in r.out.state).toBe(false)
   // 前提ステップは JSON 配列で受ける
@@ -115,9 +108,7 @@ test("step-add --kind test-loop は testLoop.units に登録し、--files を受
   init(root)
   const r = specAdd(root, "test-loop", "e2e/frontend/login", [
     "--files",
-    '["src/pages/login/**"]',
-    "--domain",
-    "frontend"
+    '["src/pages/login/**"]'
   ])
   expect(r.code).toBe(0)
   const unit = r.out.state.testLoop.units["e2e/frontend/login"]
@@ -125,7 +116,7 @@ test("step-add --kind test-loop は testLoop.units に登録し、--files を受
   expect(unit.deps).toStrictEqual([])
   expect(unit.group).toBeNull()
   expect(unit.final).toBe(false)
-  expect(unit.domain).toBe("frontend")
+  expect("domain" in unit).toBe(false)
   expect("implement" in r.out.state).toBe(false)
   expect("testCode" in r.out.state).toBe(false)
   const withDeps = specAdd(root, "test-loop", "units/src/a.ts", [
@@ -355,8 +346,7 @@ test("step-add --kind test-code と test-loop は仕様のディレクトリの 
     worktree: null,
     branch: null,
     commits: { base: null, head: null },
-    attempts: 0,
-    domain: null
+    attempts: 0
   }
   for (const id of SPEC_IDS) {
     expect(st.testCode.units[id], id).toStrictEqual(fresh)
