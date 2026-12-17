@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "cogni-code": {
+      "command": "./bin/cogni-code-mcp",
+      "cwd": "./",
+      "env_vars": ["AMATSUKA_JS_RUNTIME", "CODEX_HOME"]
+    }
+  }
+}
