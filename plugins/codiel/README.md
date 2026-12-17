@@ -5,7 +5,7 @@
 
 ## 動作要件
 
-フック(guard-bash・guard-write・stop-guard)は、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選び、未設定なら Node.js を使います。スキルが実行するスクリプトは、今は Node.js で動きます。
+フック(guard-bash・guard-write・stop-guard)とスキルが実行するスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選び、未設定なら Node.js を使います。Codex CLI と Grok Build では、Windows のスキルのスクリプトは Node.js で動きます。
 
 - 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
 - `AMATSUKA_JS_RUNTIME` にそれ以外の値を書くと、guard-bash と guard-write は起動に失敗し、Bash・Edit・Write のツールの呼び出しがすべて止まります。値を直すか、変数を消してください。
