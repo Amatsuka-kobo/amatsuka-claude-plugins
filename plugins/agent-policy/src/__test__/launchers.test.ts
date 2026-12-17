@@ -153,17 +153,24 @@ describe("ランチャーの動き", () => {
   const line = hookCommand("probe", "probe.mjs", ["SessionStart"])
   const runtimes = ["node", "bun", "deno"].filter(hasCommand)
 
-  test.runIf(process.env.LAUNCHERS_REQUIRE_ALL_RUNTIMES === "1")(
-    "CI では node・bun・deno の3つが揃っている",
+  // bun test に test.runIf は無いので skipIf で書く
+  test.skipIf(process.env.LAUNCHERS_REQUIRE_ALL_RUNTIMES !== "1")(
+    "CI では node・bun・deno と、OS のシェルが揃っている",
     () => {
       expect(runtimes).toEqual(["node", "bun", "deno"])
+      const required =
+        process.platform === "win32"
+          ? ["sh", "pwsh", "powershell"]
+          : ["sh", "pwsh"]
+      expect(required.filter(hasCommand)).toEqual(required)
     }
   )
   const shells: {
     name: string
     run: (env: NodeJS.ProcessEnv, input: string) => ReturnType<typeof spawnSync>
   }[] = []
-  if (process.platform !== "win32" && hasCommand("sh")) {
+  // Windows でも Git Bash の sh があれば流す。Git Bash のある Windows の hook は sh で動く
+  if (hasCommand("sh")) {
     shells.push({
       name: "sh",
       run: (env, input) =>
@@ -228,8 +235,8 @@ describe("ランチャーの動き", () => {
       "Node",
       "deno ",
       "/usr/bin/node",
-      "de­no",
-      "deno​",
+      "de\u00adno",
+      "deno\u200b",
       "node\n"
     ]) {
       const r = s.run(baseEnv({ AMATSUKA_JS_RUNTIME: value }), "{}")
@@ -268,7 +275,7 @@ describe("ランチャーの動き", () => {
       args: string
     ) => ReturnType<typeof spawnSync>
   }[] = []
-  if (process.platform !== "win32" && hasCommand("sh")) {
+  if (hasCommand("sh")) {
     launchers.push({
       name: "sh",
       run: (env, input, args) =>
@@ -336,7 +343,7 @@ describe("ランチャーの動き", () => {
   test.each(
     launchers
   )("$name: 不正な値は理由を出して終了コード1になる", (l) => {
-    for (const value of ["python", "de­no", "node\n"]) {
+    for (const value of ["python", "de\u00adno", "node\n"]) {
       const r = l.run(baseEnv({ AMATSUKA_JS_RUNTIME: value }), "{}", "")
       expect(r.status).toBe(1)
       expect(String(r.stderr)).toContain(

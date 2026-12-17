@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -393,9 +393,27 @@ describe("フック経路の不変条件", () => {
 })
 
 describe("標準入力の待ち", () => {
-  it("標準入力が閉じないときは、待ちを打ち切って終了コード0で終わる", async () => {
-    // Deno は stdin を destroy しても EOF まで終わらないので、打ち切ったときに自分で終える
-    const child = spawn(process.execPath, [bundledScript(HOOK)], {
+  // Deno は stdin を destroy しても EOF まで終わらないので、打ち切ったときに自分で終える。
+  // node と bun は打ち切りが無くても終わるので、Deno で流したときだけ修正を確かめられる
+  const deno = spawnSync("deno", ["--version"], { stdio: "ignore" })
+  const runtimes: { name: string; command: string; prefix: string[] }[] = [
+    { name: "テストの実行環境", command: process.execPath, prefix: [] }
+  ]
+  if (deno.error === undefined && deno.status === 0) {
+    runtimes.push({
+      name: "deno",
+      command: "deno",
+      prefix: ["run", "-A", "--no-config"]
+    })
+  }
+
+  it.each(
+    runtimes
+  )("$name: 標準入力が閉じないときは、待ちを打ち切って終了コード0で終わる", async ({
+    command,
+    prefix
+  }) => {
+    const child = spawn(command, [...prefix, bundledScript(HOOK)], {
       env: environment("1"),
       stdio: ["pipe", "pipe", "pipe"]
     })
@@ -404,12 +422,14 @@ describe("標準入力の待ち", () => {
       stderr += chunk
     })
     const started = performance.now()
+    const timer = setTimeout(() => child.kill(), 15_000)
     const code = await new Promise<number | null>((resolve) =>
       child.on("exit", resolve)
     )
+    clearTimeout(timer)
     child.stdin.destroy()
     expect(code).toBe(0)
     expect(stderr).toContain("delegation-gate: stdin timeout")
     expect(performance.now() - started).toBeLessThan(10_000)
-  })
+  }, 20_000)
 })

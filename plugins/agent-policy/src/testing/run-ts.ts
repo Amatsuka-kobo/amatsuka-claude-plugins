@@ -58,7 +58,9 @@ function removeStaleBundles(): void {
   for (const name of fs.readdirSync(PLUGIN_ROOT)) {
     if (!name.startsWith(".test-bundle-")) continue
     const dir = path.join(PLUGIN_ROOT, name)
-    if (fs.statSync(dir).mtimeMs < limit) {
+    // 並行する別のテストのプロセスが先に消していることがある
+    const stat = fs.statSync(dir, { throwIfNoEntry: false })
+    if (stat !== undefined && stat.mtimeMs < limit) {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   }

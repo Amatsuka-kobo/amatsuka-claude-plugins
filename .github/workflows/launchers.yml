@@ -11,6 +11,7 @@ on:
       - "plugins/agent-policy/src/__test__/launchers.test.ts"
       - "plugins/agent-policy/src/__test__/helpers/hook-command.ts"
       - ".gitattributes"
+      - "mise.toml"
       - ".github/workflows/launchers.yml"
   workflow_dispatch:
 
@@ -29,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:
         shell: bash
