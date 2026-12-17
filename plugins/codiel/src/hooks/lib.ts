@@ -98,9 +98,9 @@ export function ghPostPhaseProblem(
   if (kind === "issue")
     return phase === "triage" || state.adjust
       ? null
-      : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})。Issue の起票は、triage フェーズで人に確かめてから行ってください`
+      : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})。Issue の起票は、triage フェーズで人に確かめてから行ってください。今のフェーズで Issue が要るなら、${NOTIFY_HUMAN}`
   if (state.adjust)
-    return "adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから作成してください"
+    return `adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、PR が要るなら、${NOTIFY_HUMAN}`
   const testLoopPassed = state.phases["test-loop"]?.status === "passed"
   return phase === "pr" && testLoopPassed
     ? null
@@ -118,7 +118,7 @@ export function pushPhaseProblem(
 ): string | null {
   // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させない(1.3 設計書 3.2)
   if (state.adjust)
-    return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください。${PUSH_FALSE_POSITIVE_HINT}`
+    return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、push が要るなら、${NOTIFY_HUMAN}。${PUSH_FALSE_POSITIVE_HINT}`
   const phase = state.phase
   return ["pr", "fix-loop", "triage", "finalize"].includes(phase as string) &&
     state.phases["test-loop"]?.status === "passed"

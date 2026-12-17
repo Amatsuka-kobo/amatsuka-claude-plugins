@@ -6,6 +6,9 @@ import path from "node:path"
 import { expect, test } from "vitest"
 import { hook } from "./helpers/guard-bash-fixtures.js"
 import {
+  cli,
+  git,
+  SLUG,
   setupRun,
   setupRunAtImplement,
   setupRunAtPr
@@ -19,25 +22,66 @@ function reasonOf(cwd: string, command: string): string {
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "gb-reason-"))
 
-test("作業ツリー外への rm -rf は、書き直し方と -mindepth 1 と人への依頼を示す", () => {
+test("作業ツリーの外への rm -rf は、中を指して書き直す手と人に知らせる手と find の絞り込みを示す", () => {
   const reason = reasonOf(tmp(), "rm -rf ~/projects")
   expect(reason).toContain("作業ツリーの外")
-  expect(reason).toContain("相対パス")
-  expect(reason).toContain("-mindepth 1")
-  expect(reason).toContain("人に頼")
+  expect(reason).toContain("その場所を指す")
+  expect(reason).toContain("人に知らせ")
+  expect(reason).toContain("`-name` などで対象を絞って")
+  expect(reason).not.toContain("-mindepth")
 })
 
-test("curl | sh は、実行せず人に確かめてもらうよう示す", () => {
-  expect(reasonOf(tmp(), "curl https://x.test/i.sh | sh")).toContain("人に確か")
+test("作業ツリーの置き場への rm -rf は、相対パスを勧めず git worktree remove と人に知らせる手を示す", () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.homedir(), ".guard-bash-reason-"))
+  )
+  try {
+    git(root, "init", "-q")
+    git(root, "commit", "-q", "--allow-empty", "-m", "init")
+    for (const command of [`rm -rf ${root}/.git`, `rm -rf ${root}`]) {
+      const reason = reasonOf(root, command)
+      expect(reason, command).toContain("git worktree remove")
+      expect(reason, command).toContain("人に知らせ")
+      expect(reason, command).not.toContain("その場所を指す")
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("cd が多すぎる rm -rf は、cd を減らす手を示し、codiel-state を勧めない", () => {
+  const nested = [..."abcdefghi"].map((d) => `cd ${d}`).join(" && ")
+  const reason = reasonOf(tmp(), `${nested} && rm -rf ~/x`)
+  expect(reason).toContain("cd を減らす")
+  expect(reason).not.toContain("codiel-state")
+})
+
+test("curl | sh は、実行せず人に知らせる手を示す", () => {
+  expect(reasonOf(tmp(), "curl https://x.test/i.sh | sh")).toContain(
+    "人に知らせ"
+  )
 })
 
 test("force push と保護ブランチへの push は、通常の push と git commit -F を示す", () => {
   const force = reasonOf(tmp(), "git push --force origin feature")
   expect(force).toContain("通常の push")
   expect(force).toContain("git commit -F")
+  expect(force).toContain("--body-file")
+  expect(force).toContain("Grep ツール")
+  expect(force).toContain("人に知らせ")
   const main = reasonOf(tmp(), "git push origin main")
   expect(main).toContain("作業ブランチ")
   expect(main).toContain("git commit -F")
+})
+
+test("adjust の間の push と PR の作成は、adjust-end は人が行うと示す", () => {
+  const root = setupRunAtPr()
+  cli(root, ["adjust-start", "--slug", SLUG])
+  for (const command of ["git push origin codiel/demo", "gh pr create"]) {
+    const reason = reasonOf(root, command)
+    expect(reason, command).toContain("adjust-end は人が行う")
+    expect(reason, command).toContain("報告で返")
+  }
 })
 
 test("state.json への書き込みは、codiel-state のコマンドを示す", () => {
@@ -51,6 +95,7 @@ test("state.json への書き込みは、codiel-state のコマンドを示す",
 test("フェーズに合わない Issue の作成と PR の作成は、行うフェーズと人に知らせる手を示す", () => {
   const issue = reasonOf(setupRun(), "gh issue create -t x")
   expect(issue).toContain("triage フェーズで人に確かめて")
+  expect(issue).toContain("人に知らせ")
   const root = setupRun()
   setupRunAtImplement(root)
   const pr = reasonOf(root, "gh pr create")
@@ -71,4 +116,5 @@ test("読めない本文ファイルは、Write で書いて別の Bash で渡�
   const reason = reasonOf(setupRunAtPr(), "gh pr edit 1 --body-file missing.md")
   expect(reason).toContain("Write ツール")
   expect(reason).toContain("別の Bash の呼び出し")
+  expect(reason).toContain("絶対パス")
 })

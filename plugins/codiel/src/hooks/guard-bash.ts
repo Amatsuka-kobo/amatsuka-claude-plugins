@@ -756,7 +756,7 @@ function readBodyFile(flag: string, file: string, cwd: string): string {
   } catch {
     return emit(
       "deny",
-      `${flag} のファイルを読み込めません: ${file}。本文を Write ツールでファイルに書き、別の Bash の呼び出しで ${flag} に渡してください`
+      `${flag} のファイルを読み込めません: ${file}。本文を Write ツールでファイルに書き、別の Bash の呼び出しで ${flag} に渡してください。パスは cd の前の cwd を基準に読むので、絶対パスで渡してください`
     )
   }
 }
@@ -1058,7 +1058,8 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
   ]
   const underRuns = (p: string) => runsDirs.some((d) => isUnder(p, d))
   const cwds = cwdCandidates(tokenCommands, lineCommands, cwd)
-  if (cwds === null) return "cd が多すぎて書き込み先を判定できない"
+  if (cwds === null)
+    return "cd が多すぎて書き込み先を判定できません。cd を減らすか、別の Bash の呼び出しに分けてください"
   // 字句で畳んだパス・生の結合パスを実体で辿ったパス・字句で畳んだパスを実体で辿ったパス
   const resolved = (word: string): string[] =>
     cwds.flatMap((c) => {
@@ -1194,7 +1195,7 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
       )
   )
   return byTokens || byLines
-    ? "state.json へのシェル経由の書き込みか削除"
+    ? "state.json へのシェル経由の書き込みか削除。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください"
     : undefined
 }
 
@@ -2100,7 +2101,10 @@ function hasFindFilter(words: string[]): boolean {
 // - 作業ツリーは、cwd と cd・pushd の行き先の候補のものである。ルートがホームかその祖先の作業ツリーは使わない。
 // - find -exec の後ろの rm は、`{}` を find の始点として判定する。絞り込み(-name など)が無ければ始点そのものも
 //   消えるので引数そのもの、あれば切った親と同じに扱う(ただし作業ツリーのルートも通す)。
-function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
+// 止めたときは原因を返す。protected は作業ツリーのルート・.git・worktree の置き場かその祖先、
+// outside は作業ツリーの外、cwd は cd が多くて作業ツリーを決められないとき
+type RmCause = "protected" | "outside" | "cwd"
+function rmRecursiveForceOutside(cmd: string, cwd: string): RmCause | null {
   const parsed = parseCommands(cmd)
   const commands = parsed ?? splitLoosely(cmd)
   // scan は、絞り込みのある find の始点
@@ -2151,9 +2155,9 @@ function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
           else targets.push({ arg: a })
       } else for (const a of paths) targets.push({ arg: a })
     }
-  if (targets.length === 0) return false
+  if (targets.length === 0) return null
   const cwds = cwdCandidatesOf(commands, cwd)
-  if (cwds === null) return true
+  if (cwds === null) return "cwd"
   const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())]
   const roots = [
     ...new Set(
@@ -2189,22 +2193,28 @@ function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
   for (const { arg, scan } of targets) {
     if (!/^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/.test(arg)) continue
     const word = expandHome(arg)
-    if (word.startsWith("~")) return true
+    if (word.startsWith("~")) return "outside"
     // 変数・コマンド置換・グロブ・{} を含む最初の区切りの手前までを、消す対象とする
     const parts = word.split("/")
     const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg))
     const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/"
     // 切った区切りより後ろに .. があると、親の外へ出る
-    if (cut !== -1 && parts.slice(cut + 1).includes("..")) return true
+    if (cut !== -1 && parts.slice(cut + 1).includes("..")) return "outside"
     const mode = cut !== -1 ? "parent" : scan ? "scan" : "exact"
-    if (
-      ![path.resolve(target), resolvePhysicalPath("/", target)].every((m) =>
-        allowed(m, mode)
+    const denied = [
+      path.resolve(target),
+      resolvePhysicalPath("/", target)
+    ].filter((m) => !allowed(m, mode))
+    if (denied.length > 0)
+      return denied.some(
+        (m) =>
+          roots.includes(m) ||
+          protectedDirs.some((k) => isUnder(k, m) || isUnder(m, k))
       )
-    )
-      return true
+        ? "protected"
+        : "outside"
   }
-  return false
+  return null
 }
 
 try {
@@ -2222,27 +2232,29 @@ try {
 
   const cwd = input.cwd ?? process.cwd()
   const stateProblem = stateJsonProblem(cmd, cwd)
+  const rmCause = rmRecursiveForceOutside(cmd, cwd)
+  const RM_FIND_NOTE =
+    "`find … -exec rm -rf {} +` で止まったときは、`.git` を含まないよう `-name` などで対象を絞ってから `-exec` を付けてください"
+  const RM_REASON = {
+    protected: `作業ツリー外への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)かその祖先に当たりました。相対パスで書いても消せません。worktree を外すなら \`git worktree remove\` を使い、それ以外で消す必要があるなら、${NOTIFY_HUMAN}。${RM_FIND_NOTE}`,
+    outside: `作業ツリー外への rm -rf。消す対象が作業ツリーの外に当たりました。作業ツリーの中を消すつもりなら、その場所を指す相対パスか絶対パスに書き直してください。外を消す必要があるなら、${NOTIFY_HUMAN}。${RM_FIND_NOTE}`,
+    cwd: "rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められないので、cd を減らすか、別の Bash の呼び出しに分けてください"
+  }
   const ALWAYS_DENY: [boolean, string][] = [
-    [
-      rmRecursiveForceOutside(cmd, cwd),
-      "作業ツリー外への rm -rf。消す対象が作業ツリーの外か、ルート・`.git`・worktree の置き場に当たりました。作業ツリーの中なら、相対パスか作業ツリーの中の絶対パスで書き直してください。`find … -exec rm -rf {} +` で止まったときは `-mindepth 1` か `-name` などの絞り込みを `-exec` の前に付け、外を消す必要があるなら人に頼んでください"
-    ],
+    [rmCause !== null, rmCause ? RM_REASON[rmCause] : ""],
     [
       /\b(curl|wget)\b[^|;&]*\|\s*(ba|z)?sh\b/.test(cmd),
-      "ダウンロードしたスクリプトの直接実行(curl | sh)。実行せず、必要なときはスクリプトの中身を人に確かめてもらってください"
+      `ダウンロードしたスクリプトの直接実行(curl | sh)。実行せず、必要なときは、${NOTIFY_HUMAN}`
     ],
     [
       hasForcePush(pushCandidates),
-      "force push。リモートの履歴を壊すので実行せず、通常の push で PR を出してください。履歴の書き換えが必要なら人に頼んでください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください"
+      `force push。リモートの履歴を壊すので実行せず、通常の push で PR を出してください。履歴の書き換えが必要なら、${NOTIFY_HUMAN}。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、\`git commit -F <ファイル>\` で渡してください。gh の本文なら \`--body-file\` で渡し、検索なら Grep ツールを使ってください`
     ],
     [
       pushesToProtectedBranch(pushCandidates),
-      "保護ブランチ(main/master)への push。作業ブランチへ push して PR を出してください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください"
+      `保護ブランチ(main/master)への push。作業ブランチへ push して PR を出してください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、\`git commit -F <ファイル>\` で渡してください。gh の本文なら \`--body-file\` で渡し、検索なら Grep ツールを使ってください`
     ],
-    [
-      stateProblem !== undefined,
-      `${stateProblem ?? ""}。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください`
-    ]
+    [stateProblem !== undefined, stateProblem ?? ""]
   ]
   for (const [triggered, why] of ALWAYS_DENY)
     if (triggered) emit("deny", `禁止コマンド: ${why}`)

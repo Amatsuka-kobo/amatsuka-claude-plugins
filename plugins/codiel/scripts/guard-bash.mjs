@@ -67,16 +67,16 @@ var NOTIFY_HUMAN = "人に知らせてください(委譲先の担当とサブ�
 function ghPostPhaseProblem(kind, state) {
   const phase = state.phase;
   if (kind === "issue")
-    return phase === "triage" || state.adjust ? null : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})。Issue の起票は、triage フェーズで人に確かめてから行ってください`;
+    return phase === "triage" || state.adjust ? null : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})。Issue の起票は、triage フェーズで人に確かめてから行ってください。今のフェーズで Issue が要るなら、${NOTIFY_HUMAN}`;
   if (state.adjust)
-    return "adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから作成してください";
+    return `adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、PR が要るなら、${NOTIFY_HUMAN}`;
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
   return phase === "pr" && testLoopPassed ? null : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})。PR は pr フェーズで作成してください。今のフェーズで PR が要るなら、${NOTIFY_HUMAN}`;
 }
 var PUSH_FALSE_POSITIVE_HINT = "push のつもりが無いのに拒まれたとき(引用符で囲まない引数や、xargs・find -exec の後ろの語に git と push が並ぶとき、同じコマンドで alias を定義して未知のサブコマンドを呼ぶとき)は、検索の語や引数の値を引用符で囲むか、alias の定義と使用、xargs・find -exec とその前のコマンドを、別の Bash の呼び出しに分けて書き直してください";
 function pushPhaseProblem(state) {
   if (state.adjust)
-    return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください。${PUSH_FALSE_POSITIVE_HINT}`;
+    return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、push が要るなら、${NOTIFY_HUMAN}。${PUSH_FALSE_POSITIVE_HINT}`;
   const phase = state.phase;
   return ["pr", "fix-loop", "triage", "finalize"].includes(phase) && state.phases["test-loop"]?.status === "passed" ? null : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})。今のフェーズで push が要るなら、${NOTIFY_HUMAN}。${PUSH_FALSE_POSITIVE_HINT}`;
 }
@@ -913,7 +913,7 @@ function readBodyFile(flag, file, cwd) {
   try {
     return fs3.readFileSync(path3.resolve(cwd, file), "utf8");
   } catch {
-    return emit("deny", `${flag} のファイルを読み込めません: ${file}。本文を Write ツールでファイルに書き、別の Bash の呼び出しで ${flag} に渡してください`);
+    return emit("deny", `${flag} のファイルを読み込めません: ${file}。本文を Write ツールでファイルに書き、別の Bash の呼び出しで ${flag} に渡してください。パスは cd の前の cwd を基準に読むので、絶対パスで渡してください`);
   }
 }
 function denyMissingMarker(command, rawFileRef = false) {
@@ -1071,7 +1071,7 @@ function stateJsonProblem(cmd, cwd) {
   const underRuns = (p) => runsDirs.some((d) => isUnder(p, d));
   const cwds = cwdCandidates(tokenCommands, lineCommands, cwd);
   if (cwds === null)
-    return "cd が多すぎて書き込み先を判定できない";
+    return "cd が多すぎて書き込み先を判定できません。cd を減らすか、別の Bash の呼び出しに分けてください";
   const resolved = (word) => cwds.flatMap((c) => {
     const lexical = path3.resolve(c, expandHome(word));
     return [
@@ -1137,7 +1137,7 @@ function stateJsonProblem(cmd, cwd) {
   };
   const byTokens = tokenCommands.some((words, ci) => redirectsTo(tokenCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || fileOpWrites(words, words.findIndex((w) => STATE_FILE_COMMANDS.includes(path3.basename(w)))));
   const byLines = lineCommands.some((words, ci) => redirectsTo(lineCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || words.some((_, k) => (k === 0 || words[k - 1] === "<<<" || /^-\w*c$/.test(words[k - 1]) && words.slice(0, k - 1).some((w) => SHELLS.includes(path3.basename(w)))) && fileOpWrites(words, k)));
-  return byTokens || byLines ? "state.json へのシェル経由の書き込みか削除" : undefined;
+  return byTokens || byLines ? "state.json へのシェル経由の書き込みか削除。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください" : undefined;
 }
 function withoutMessageValues(words) {
   const at = words.findIndex((w) => !/^[A-Za-z_]\w*=/.test(w));
@@ -1792,10 +1792,10 @@ function rmRecursiveForceOutside(cmd, cwd) {
           targets.push({ arg: a });
     }
   if (targets.length === 0)
-    return false;
+    return null;
   const cwds = cwdCandidatesOf(commands, cwd);
   if (cwds === null)
-    return true;
+    return "cwd";
   const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())];
   const roots = [
     ...new Set(cwds.flatMap((c) => {
@@ -1821,17 +1821,21 @@ function rmRecursiveForceOutside(cmd, cwd) {
       continue;
     const word = expandHome(arg);
     if (word.startsWith("~"))
-      return true;
+      return "outside";
     const parts = word.split("/");
     const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg));
     const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/";
     if (cut !== -1 && parts.slice(cut + 1).includes(".."))
-      return true;
+      return "outside";
     const mode = cut !== -1 ? "parent" : scan ? "scan" : "exact";
-    if (![path3.resolve(target), resolvePhysicalPath("/", target)].every((m) => allowed(m, mode)))
-      return true;
+    const denied = [
+      path3.resolve(target),
+      resolvePhysicalPath("/", target)
+    ].filter((m) => !allowed(m, mode));
+    if (denied.length > 0)
+      return denied.some((m) => roots.includes(m) || protectedDirs.some((k) => isUnder(k, m) || isUnder(m, k))) ? "protected" : "outside";
   }
-  return false;
+  return null;
 }
 try {
   const input = await readStdin();
@@ -1844,27 +1848,28 @@ try {
   const isGitPush = tokenInvocations.some((inv) => inv.subcommand === "push");
   const cwd = input.cwd ?? process.cwd();
   const stateProblem = stateJsonProblem(cmd, cwd);
+  const rmCause = rmRecursiveForceOutside(cmd, cwd);
+  const RM_FIND_NOTE = "`find … -exec rm -rf {} +` で止まったときは、`.git` を含まないよう `-name` などで対象を絞ってから `-exec` を付けてください";
+  const RM_REASON = {
+    protected: `作業ツリー外への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)かその祖先に当たりました。相対パスで書いても消せません。worktree を外すなら \`git worktree remove\` を使い、それ以外で消す必要があるなら、${NOTIFY_HUMAN}。${RM_FIND_NOTE}`,
+    outside: `作業ツリー外への rm -rf。消す対象が作業ツリーの外に当たりました。作業ツリーの中を消すつもりなら、その場所を指す相対パスか絶対パスに書き直してください。外を消す必要があるなら、${NOTIFY_HUMAN}。${RM_FIND_NOTE}`,
+    cwd: "rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められないので、cd を減らすか、別の Bash の呼び出しに分けてください"
+  };
   const ALWAYS_DENY = [
-    [
-      rmRecursiveForceOutside(cmd, cwd),
-      "作業ツリー外への rm -rf。消す対象が作業ツリーの外か、ルート・`.git`・worktree の置き場に当たりました。作業ツリーの中なら、相対パスか作業ツリーの中の絶対パスで書き直してください。`find … -exec rm -rf {} +` で止まったときは `-mindepth 1` か `-name` などの絞り込みを `-exec` の前に付け、外を消す必要があるなら人に頼んでください"
-    ],
+    [rmCause !== null, rmCause ? RM_REASON[rmCause] : ""],
     [
       /\b(curl|wget)\b[^|;&]*\|\s*(ba|z)?sh\b/.test(cmd),
-      "ダウンロードしたスクリプトの直接実行(curl | sh)。実行せず、必要なときはスクリプトの中身を人に確かめてもらってください"
+      `ダウンロードしたスクリプトの直接実行(curl | sh)。実行せず、必要なときは、${NOTIFY_HUMAN}`
     ],
     [
       hasForcePush(pushCandidates),
-      "force push。リモートの履歴を壊すので実行せず、通常の push で PR を出してください。履歴の書き換えが必要なら人に頼んでください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください"
+      `force push。リモートの履歴を壊すので実行せず、通常の push で PR を出してください。履歴の書き換えが必要なら、${NOTIFY_HUMAN}。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、\`git commit -F <ファイル>\` で渡してください。gh の本文なら \`--body-file\` で渡し、検索なら Grep ツールを使ってください`
     ],
     [
       pushesToProtectedBranch(pushCandidates),
-      "保護ブランチ(main/master)への push。作業ブランチへ push して PR を出してください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください"
+      `保護ブランチ(main/master)への push。作業ブランチへ push して PR を出してください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、\`git commit -F <ファイル>\` で渡してください。gh の本文なら \`--body-file\` で渡し、検索なら Grep ツールを使ってください`
     ],
-    [
-      stateProblem !== undefined,
-      `${stateProblem ?? ""}。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください`
-    ]
+    [stateProblem !== undefined, stateProblem ?? ""]
   ];
   for (const [triggered, why] of ALWAYS_DENY)
     if (triggered)
