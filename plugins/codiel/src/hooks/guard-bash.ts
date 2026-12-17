@@ -2183,7 +2183,7 @@ function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
     )
   }
   for (const { arg, scan } of targets) {
-    if (!/^(\/|(~|\$HOME|\$\{HOME\})(?=\/|$))/.test(arg)) continue
+    if (!/^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/.test(arg)) continue
     const word = expandHome(arg)
     if (word.startsWith("~")) return true
     // 変数・コマンド置換・グロブ・{} を含む最初の区切りの手前までを、消す対象とする

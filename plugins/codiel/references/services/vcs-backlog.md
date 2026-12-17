@@ -121,9 +121,9 @@ push の後に「PR の状態を読む」でサブの PR を読む。`Open` の�
 
 `state.imageUpload` によらず、次の方法で PR のコメントに添付する。
 
-1. 画像をアップロードする。API キーをコマンドの引数と出力に出さないため、設定を標準入力から渡す。
+1. 画像をアップロードする。API キーは環境変数から読むので、コマンドの引数と出力に出ない。
    ```bash
-   printf 'url = "https://%s/api/v2/space/attachment?apiKey=%s"\nform = "file=@%s"\nsilent\n' "<スペース>" "$BACKLOG_API_KEY" "<画像のパス>" | curl -K -
+   codiel-run backlog.mjs upload --space <スペース> --file '<画像のパス>'
    ```
 2. `bee api <PR の API>/<番号>/comments -X POST -f 'content=@<本文のファイル>' -f 'attachmentId[]=<ID>' --json id` で、コメントと一緒に付ける。`<ID>` は、1の出力の `id` である。PR の本文に画像が要るときは、PR を作った後にこのコメントを投稿する。
 

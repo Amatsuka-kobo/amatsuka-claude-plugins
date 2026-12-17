@@ -18,11 +18,7 @@ function realpathOrResolve(p) {
 }
 function gitCommonDir(dir) {
   try {
-    const out = execFileSync(
-      "git",
-      ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    ).trim();
+    const out = execFileSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return out ? realpathOrResolve(out) : null;
   } catch {
     return null;
@@ -40,11 +36,7 @@ function gitHead(dir) {
 }
 function gitBranchExists(dir, name) {
   try {
-    execFileSync(
-      "git",
-      ["-C", dir, "show-ref", "--verify", "--quiet", `refs/heads/${name}`],
-      { stdio: "ignore" }
-    );
+    execFileSync("git", ["-C", dir, "show-ref", "--verify", "--quiet", `refs/heads/${name}`], { stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -62,11 +54,7 @@ function gitMergeBase(dir, a, b) {
 }
 function isAncestor(dir, ancestor, descendant) {
   try {
-    execFileSync(
-      "git",
-      ["-C", dir, "merge-base", "--is-ancestor", ancestor, descendant],
-      { stdio: "ignore" }
-    );
+    execFileSync("git", ["-C", dir, "merge-base", "--is-ancestor", ancestor, descendant], { stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -74,54 +62,43 @@ function isAncestor(dir, ancestor, descendant) {
 }
 function ownCommitsSince(dir, from, exclude) {
   try {
-    return execFileSync(
-      "git",
-      ["-C", dir, "rev-list", "--no-merges", `${from}..HEAD`, "--not", exclude],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    ).split("\n").filter(Boolean);
+    return execFileSync("git", ["-C", dir, "rev-list", "--no-merges", `${from}..HEAD`, "--not", exclude], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(`
+`).filter(Boolean);
   } catch {
     return null;
   }
 }
 function rawDiff(dir, from, to) {
   try {
-    return execFileSync(
-      "git",
-      [
-        "-C",
-        dir,
-        "diff",
-        "--raw",
-        "--no-abbrev",
-        "--no-renames",
-        // サブモジュールを無視する設定があっても、参照の差し替えを差分に出す
-        "--ignore-submodules=none",
-        "-z",
-        from,
-        to
-      ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    );
+    return execFileSync("git", [
+      "-C",
+      dir,
+      "diff",
+      "--raw",
+      "--no-abbrev",
+      "--no-renames",
+      "--ignore-submodules=none",
+      "-z",
+      from,
+      to
+    ], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return null;
   }
 }
 function mergesSince(dir, from, branchHead) {
   try {
-    return execFileSync(
-      "git",
-      [
-        "-C",
-        dir,
-        "rev-list",
-        "--merges",
-        "--parents",
-        `${from}..HEAD`,
-        "--not",
-        branchHead
-      ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    ).split("\n").filter(Boolean).map((line) => {
+    return execFileSync("git", [
+      "-C",
+      dir,
+      "rev-list",
+      "--merges",
+      "--parents",
+      `${from}..HEAD`,
+      "--not",
+      branchHead
+    ], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(`
+`).filter(Boolean).map((line) => {
       const [commit, ...parents] = line.split(" ");
       return { commit, parents };
     });
@@ -131,18 +108,14 @@ function mergesSince(dir, from, branchHead) {
 }
 function gitBranchHead(dir, branch) {
   try {
-    return execFileSync(
-      "git",
-      [
-        "-C",
-        dir,
-        "rev-parse",
-        "--verify",
-        "-q",
-        `refs/heads/${branch}^{commit}`
-      ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    ).trim();
+    return execFileSync("git", [
+      "-C",
+      dir,
+      "rev-parse",
+      "--verify",
+      "-q",
+      `refs/heads/${branch}^{commit}`
+    ], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return null;
   }
@@ -160,18 +133,16 @@ function gitCurrentBranch(dir) {
 }
 function gitDirtyPaths(dir) {
   try {
-    const out = execFileSync(
-      "git",
-      ["-C", dir, "status", "--porcelain=v1", "-z", "--untracked-files=all"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    );
+    const out = execFileSync("git", ["-C", dir, "status", "--porcelain=v1", "-z", "--untracked-files=all"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     const paths = [];
-    const parts = out.split("\0");
-    for (let i = 0; i < parts.length; i++) {
+    const parts = out.split("\x00");
+    for (let i = 0;i < parts.length; i++) {
       const entry = parts[i];
-      if (entry.length < 4) continue;
+      if (entry.length < 4)
+        continue;
       paths.push(entry.slice(3));
-      if (/^[RC]/.test(entry) && i + 1 < parts.length) paths.push(parts[++i]);
+      if (/^[RC]/.test(entry) && i + 1 < parts.length)
+        paths.push(parts[++i]);
     }
     return paths;
   } catch {
@@ -193,31 +164,26 @@ function gitTreeFingerprint(dir, skip) {
       "--no-renames"
     ]);
     const hash = createHash("sha256");
-    for (const entry of out.split("\0")) {
-      if (entry.length < 4) continue;
+    for (const entry of out.split("\x00")) {
+      if (entry.length < 4)
+        continue;
       const rel = entry.slice(3);
       const abs = path.join(top, rel);
-      const fromDir = path.relative(
-        realpathOrResolve(dir),
-        path.join(realpathOrResolve(top), rel)
-      );
+      const fromDir = path.relative(realpathOrResolve(dir), path.join(realpathOrResolve(top), rel));
       const relDir = fromDir === ".." || fromDir.startsWith(`..${path.sep}`) ? null : fromDir.split(path.sep).join("/");
-      if (skip(rel, relDir)) continue;
+      if (skip(rel, relDir))
+        continue;
       const xy = entry.slice(0, 2);
-      hash.update(`${xy} ${rel}\0`);
+      hash.update(`${xy} ${rel}\x00`);
       try {
         const stat = fs.lstatSync(abs);
-        hash.update(
-          stat.isSymbolicLink() ? `link:${fs.readlinkSync(abs)}` : stat.isFile() ? createHash("sha256").update(fs.readFileSync(abs)).digest("hex") : "other"
-        );
+        hash.update(stat.isSymbolicLink() ? `link:${fs.readlinkSync(abs)}` : stat.isFile() ? createHash("sha256").update(fs.readFileSync(abs)).digest("hex") : "other");
       } catch {
         hash.update("absent");
       }
       if (xy[0] !== " " && xy[0] !== "?")
-        hash.update(
-          `\0index:${execFileSync("git", ["-C", top, "ls-files", "-s", "-z", "--", rel], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })}`
-        );
-      hash.update("\0");
+        hash.update(`\x00index:${execFileSync("git", ["-C", top, "ls-files", "-s", "-z", "--", rel], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })}`);
+      hash.update("\x00");
     }
     return hash.digest("hex");
   } catch {
@@ -226,11 +192,7 @@ function gitTreeFingerprint(dir, skip) {
 }
 function changedPathsSince(dir, base) {
   try {
-    return execFileSync(
-      "git",
-      ["-C", dir, "diff", "--name-only", "--no-renames", "-z", base, "HEAD"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-    ).split("\0").filter(Boolean);
+    return execFileSync("git", ["-C", dir, "diff", "--name-only", "--no-renames", "-z", base, "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\x00").filter(Boolean);
   } catch {
     return null;
   }
@@ -240,36 +202,468 @@ function changedPathsSince(dir, base) {
 import { spawnSync } from "node:child_process";
 import fs2 from "node:fs";
 import path2 from "node:path";
+var DOC_CONFIG_FILENAME = "metatron.config.json";
+var DOC_CONFIG_SUPPORTED_VERSION = 1;
+var ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function realpathOrSelf(dir) {
+  try {
+    return fs2.realpathSync(dir);
+  } catch {
+    return dir;
+  }
+}
+function readTextInside(configPath, docRoot) {
+  let real;
+  try {
+    real = fs2.realpathSync(configPath);
+    const relative = path2.relative(fs2.realpathSync(docRoot), real);
+    if (relative === "" || relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative)) {
+      return null;
+    }
+    if (!fs2.statSync(real).isFile())
+      return null;
+  } catch {
+    return null;
+  }
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs2.constants;
+  let fd;
+  try {
+    fd = fs2.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  } catch (error) {
+    if (error.code === "ELOOP")
+      return null;
+    throw error;
+  }
+  try {
+    const opened = fs2.fstatSync(fd, { bigint: true });
+    if (!opened.isFile() || !isOpenedAt(real, fd, opened))
+      return null;
+    return fs2.readFileSync(fd, "utf8");
+  } finally {
+    fs2.closeSync(fd);
+  }
+}
+function isOpenedAt(real, fd, opened) {
+  try {
+    const now = fs2.statSync(real, { bigint: true });
+    return now.dev === opened.dev && now.ino === opened.ino && fs2.realpathSync(real) === real && (process.platform !== "linux" || fs2.readlinkSync(`/proc/self/fd/${fd}`) === real);
+  } catch {
+    return false;
+  }
+}
 var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+function targetInsideDocRoot(target, docRoot) {
+  const resolve = (p) => {
+    const absolute = path2.resolve(p);
+    let resolved = path2.parse(absolute).root;
+    const pending = absolute.slice(resolved.length).split(LINK_SEPARATOR).reverse();
+    let missing = false;
+    let links = 0;
+    while (pending.length > 0) {
+      const segment = pending.pop();
+      if (segment === "" || segment === ".")
+        continue;
+      if (segment === "..") {
+        if (missing)
+          throw new Error("ENOENT");
+        resolved = path2.dirname(resolved);
+        continue;
+      }
+      const next = path2.join(resolved, segment);
+      if (missing) {
+        resolved = next;
+        continue;
+      }
+      let stat;
+      try {
+        stat = fs2.lstatSync(next);
+      } catch {
+        missing = true;
+        resolved = next;
+        continue;
+      }
+      if (!stat.isSymbolicLink()) {
+        resolved = next;
+        continue;
+      }
+      links++;
+      if (links > 40)
+        throw new Error("ELOOP");
+      const link = fs2.readlinkSync(next);
+      const linkRoot = path2.parse(link).root;
+      if (linkRoot !== "")
+        resolved = path2.resolve(linkRoot);
+      const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR);
+      for (let k = parts.length - 1;k >= 0; k--)
+        pending.push(parts[k]);
+    }
+    return resolved;
+  };
+  try {
+    const relative = path2.relative(fs2.realpathSync(docRoot), resolve(target));
+    return relative === "" || relative !== ".." && !relative.startsWith(`..${path2.sep}`) && !path2.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
+function existsSafe(target) {
+  try {
+    return fs2.existsSync(target);
+  } catch {
+    return false;
+  }
+}
+function hasDocConfig(dir) {
+  return existsSafe(path2.join(dir, DOC_CONFIG_FILENAME));
+}
+function existsGit(dir) {
+  return existsSafe(path2.join(dir, ".git"));
+}
+function pathKey() {
+  return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+}
+function withPath(value) {
+  return { ...process.env, [pathKey()]: value };
+}
 function gitToplevel(cwd) {
+  const gitPath = (process.env[pathKey()] ?? "").split(path2.delimiter).filter((e) => path2.isAbsolute(e)).join(path2.delimiter);
+  if (gitPath === "")
+    return null;
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
+      env: withPath(gitPath),
       encoding: "utf8",
-      timeout: 5e3,
+      timeout: 5000,
       windowsHide: true
     });
-    if (res.status !== 0) return null;
+    if (res.status !== 0)
+      return null;
     const out = res.stdout?.trim();
-    if (!out) return null;
+    if (!out)
+      return null;
     return path2.resolve(out);
   } catch {
     return null;
   }
 }
+function findDocRoot(startDir) {
+  const start = realpathOrSelf(path2.resolve(startDir ?? process.cwd()));
+  if (hasDocConfig(start))
+    return start;
+  const top = gitToplevel(start);
+  let dir = start;
+  while (true) {
+    if (hasDocConfig(dir))
+      return dir;
+    if (top ? dir === top : existsGit(dir))
+      break;
+    const parent = path2.dirname(dir);
+    if (parent === dir)
+      break;
+    dir = parent;
+  }
+  if (top)
+    return top;
+  return start;
+}
+function normalizeSeparators(value) {
+  return value.replace(/\\/g, "/");
+}
+function looksAbsolute(value) {
+  return path2.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
+}
+function resolveConfiguredPath(docRoot, raw, label, warnings) {
+  if (typeof raw !== "string" || raw.trim() === "") {
+    warnings.push(`${label} が空でない文字列でないため、この要素を無視します。`);
+    return null;
+  }
+  const value = normalizeSeparators(raw);
+  if (looksAbsolute(value)) {
+    warnings.push(`${label} が絶対パス(${raw})のため、この要素を無視します。`);
+    return null;
+  }
+  const absolute = path2.resolve(docRoot, value);
+  const relative = path2.relative(docRoot, absolute);
+  const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative);
+  if (escapes) {
+    warnings.push(`${label} がルート外(${raw})を指すため、この要素を無視します。`);
+    return null;
+  }
+  return absolute;
+}
+function resolveFolderArchitectures(docRoot, raw, warnings) {
+  if (raw === undefined)
+    return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const result = [];
+  items.forEach((item, index) => {
+    const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
+    const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
+    if (absolute === null)
+      return;
+    if (path2.basename(absolute) !== ARCHITECTURE_PATH) {
+      warnings.push(`${label} のファイル名が ${ARCHITECTURE_PATH} でない(${String(item)})ため、この要素を無視します。`);
+      return;
+    }
+    if (absolute === root || result.includes(absolute))
+      return;
+    result.push(absolute);
+  });
+  return result;
+}
+function isFileSafe(target) {
+  try {
+    return fs2.statSync(target).isFile();
+  } catch {
+    return false;
+  }
+}
+function sameFile(a, b) {
+  try {
+    return fs2.realpathSync(a) === fs2.realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+function renamedFolders(docRoot, raw) {
+  if (raw === undefined)
+    return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const result = [];
+  for (const item of items) {
+    const absolute = resolveConfiguredPath(docRoot, item, "", []);
+    if (absolute === null)
+      continue;
+    if (path2.basename(absolute) === ARCHITECTURE_PATH)
+      continue;
+    if (!result.includes(absolute))
+      result.push(absolute);
+  }
+  return result;
+}
+function migrationWarning(docRoot, folders, warnings, renamed = []) {
+  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
+  const candidates = [];
+  if (isFileSafe(legacy) && !folders.includes(legacy) && ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))) {
+    candidates.push(legacy);
+  }
+  if (!isFileSafe(root)) {
+    for (const folder of [...folders, ...renamed]) {
+      if (isFileSafe(folder) && !candidates.includes(folder))
+        candidates.push(folder);
+    }
+  }
+  if (candidates.length === 0)
+    return;
+  const names = candidates.map((p) => path2.relative(docRoot, p).split(path2.sep).join("/")).join("・");
+  warnings.push(`ARCHITECTURE の正本は ${ARCHITECTURE_PATH} です。${names} を /metatron:update で ${ARCHITECTURE_PATH} へ移してください。`);
+}
+function fallbackDocRoot(startDir) {
+  try {
+    return path2.resolve(startDir ?? process.cwd());
+  } catch {
+    return startDir ?? ".";
+  }
+}
+function loadPathsConfig(startDir) {
+  const warnings = [];
+  let docRoot;
+  try {
+    docRoot = findDocRoot(startDir);
+  } catch {
+    docRoot = fallbackDocRoot(startDir);
+  }
+  const configPath = path2.join(docRoot, DOC_CONFIG_FILENAME);
+  let parsed;
+  let parseOk = false;
+  try {
+    let isLink = false;
+    try {
+      isLink = fs2.lstatSync(configPath).isSymbolicLink();
+    } catch {}
+    const outside = isLink && !targetInsideDocRoot(configPath, docRoot);
+    if (outside || existsSafe(configPath)) {
+      const text = outside ? null : readTextInside(configPath, docRoot);
+      if (text === null) {
+        warnings.push("設定ファイルの実体が、そのフォルダの外にあるか通常のファイルでないため、読まずに既定値を使用します。");
+      } else {
+        parsed = JSON.parse(text);
+        parseOk = true;
+      }
+    }
+  } catch {
+    warnings.push("設定を読めなかったため既定値を使用します。");
+  }
+  let source;
+  if (parseOk) {
+    if (isPlainObject(parsed)) {
+      source = parsed;
+    } else {
+      warnings.push("設定のトップレベルがオブジェクトでないため既定値を使用します。");
+    }
+  }
+  if (source !== undefined) {
+    const version = source.version;
+    if (version !== undefined && version !== DOC_CONFIG_SUPPORTED_VERSION) {
+      warnings.push(`設定の version(${JSON.stringify(version)})が未知のため、全項目に既定値を使用します。`);
+      source = undefined;
+    }
+  }
+  const pathsRaw = source?.paths;
+  const paths = isPlainObject(pathsRaw) ? pathsRaw : undefined;
+  if (pathsRaw !== undefined && paths === undefined) {
+    warnings.push("paths がオブジェクトでないため、文書パスに既定値を使用します。");
+  }
+  const injection = source?.injection;
+  if (isPlainObject(injection) && injection.excludeAgentTypes !== undefined) {
+    const raw = injection.excludeAgentTypes;
+    if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || v.trim() === "")) {
+      warnings.push("injection.excludeAgentTypes が空でない文字列の配列でないため、無視します。");
+    }
+  }
+  return { docRoot, paths, warnings };
+}
+function resolveDocPaths(startDir) {
+  const { docRoot, paths, warnings } = loadPathsConfig(startDir);
+  const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
+  migrationWarning(docRoot, folders, warnings, renamedFolders(docRoot, paths?.architecture));
+  return {
+    docRoot,
+    architecture: path2.resolve(docRoot, ARCHITECTURE_PATH),
+    warnings
+  };
+}
+var DOMAINS_MARKER = "metatron:domains";
+var FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+var FENCE_CLOSE_RE = /^ {0,3}(`+|~+)[ \t]*$/;
+function isDomainsInfo(info) {
+  const tokens = info.trim().split(/[ \t]+/).filter(Boolean);
+  return tokens.length === 2 && tokens[0] === "json" && tokens[1] === DOMAINS_MARKER;
+}
+function findDomainsBlocks(text) {
+  const lines = text.split(`
+`).map((line) => line.replace(/\r$/, ""));
+  const blocks = [];
+  const warnings = [];
+  let fence = null;
+  let isTarget = false;
+  let openIndex = -1;
+  for (let i = 0;i < lines.length; i++) {
+    const t = lines[i];
+    if (fence) {
+      const m = FENCE_CLOSE_RE.exec(t);
+      if (m && m[1][0] === fence.char && m[1].length >= fence.count) {
+        if (isTarget)
+          blocks.push({
+            content: lines.slice(openIndex + 1, i).join(`
+`),
+            closed: true
+          });
+        fence = null;
+        isTarget = false;
+      }
+      continue;
+    }
+    const open = FENCE_OPEN_RE.exec(t);
+    if (open) {
+      fence = { char: open[1][0], count: open[1].length };
+      isTarget = isDomainsInfo(open[2]);
+      openIndex = i;
+    }
+  }
+  if (fence && isTarget)
+    blocks.push({
+      content: lines.slice(openIndex + 1).join(`
+`),
+      closed: false
+    });
+  if (blocks.length > 1)
+    warnings.push(`\`${DOMAINS_MARKER}\` ブロックが ${blocks.length} 個あります。最初のものだけを使用します。`);
+  if (blocks.length > 0 && !blocks[0].closed)
+    warnings.push(`\`${DOMAINS_MARKER}\` ブロックが閉じていません。ファイル終端までを内容として扱いました。`);
+  else if (fence !== null)
+    warnings.push(`\`${DOMAINS_MARKER}\` の走査中に閉じていないコードフェンスを検出しました。マーカーがフェンス内に取り込まれていないか確認してください。`);
+  return { block: blocks[0] ?? null, warnings };
+}
+function validateDomainsValue(value) {
+  if (!isPlainObject(value))
+    return null;
+  const entries = Object.entries(value);
+  if (entries.length === 0)
+    return null;
+  for (const [, globs] of entries) {
+    if (!Array.isArray(globs) || globs.length === 0)
+      return null;
+    if (globs.some((g) => typeof g !== "string"))
+      return null;
+  }
+  return value;
+}
+var OUTSIDE_ARCHITECTURE_WARNING = "ARCHITECTURE.md の実体が、metatron.config.json のあるフォルダの外にあるか通常のファイルでないため、ドメインマップを読みませんでした。";
+function readDomainsResult(startDir) {
+  try {
+    const { docRoot, architecture } = resolveDocPaths(startDir);
+    if (!targetInsideDocRoot(architecture, docRoot))
+      return {
+        domains: null,
+        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        unreadable: "outside_root"
+      };
+    if (!fs2.existsSync(architecture))
+      return {
+        domains: null,
+        warnings: [],
+        unreadable: "architecture_missing"
+      };
+    const text = readTextInside(architecture, docRoot);
+    if (text === null)
+      return {
+        domains: null,
+        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        unreadable: "outside_root"
+      };
+    const { block, warnings } = findDomainsBlocks(text);
+    if (block === null)
+      return { domains: null, warnings, unreadable: "block_missing" };
+    let parsed;
+    try {
+      parsed = JSON.parse(block.content);
+    } catch {
+      return { domains: null, warnings, unreadable: "invalid_json" };
+    }
+    const domains = validateDomainsValue(parsed);
+    return {
+      domains,
+      warnings,
+      unreadable: domains === null ? "invalid_shape" : null
+    };
+  } catch {
+    return { domains: null, warnings: [], unreadable: "read_error" };
+  }
+}
 function findProjectRoot(startDir) {
   let dir = startDir;
   while (true) {
-    if (fs2.existsSync(path2.join(dir, ".codiel"))) return dir;
+    if (fs2.existsSync(path2.join(dir, ".codiel")))
+      return dir;
     const parent = path2.dirname(dir);
-    if (parent === dir) return startDir;
+    if (parent === dir)
+      return startDir;
     dir = parent;
   }
 }
 var CODIEL_WORKTREES_RE = /[/\\]\.codiel[/\\]worktrees[/\\]/;
 function findMainRoot(startDir) {
   const m = CODIEL_WORKTREES_RE.exec(startDir);
-  if (m) return startDir.slice(0, m.index) || startDir.slice(0, 1);
+  if (m)
+    return startDir.slice(0, m.index) || startDir.slice(0, 1);
   return findProjectRoot(startDir);
 }
 
@@ -292,7 +686,7 @@ var STAGES = [
   ["finalize"]
 ];
 var PHASES = STAGES.flat();
-var GATED = /* @__PURE__ */ new Set([
+var GATED = new Set([
   "intent",
   "workflow",
   "design",
@@ -304,19 +698,18 @@ var GATED = /* @__PURE__ */ new Set([
   "intent-sync",
   "fix-loop"
 ]);
-var CODE_PHASES = /* @__PURE__ */ new Set([
+var CODE_PHASES = new Set([
   "workflow",
   "test-code",
   "implement",
   "test-loop",
   "fix-loop"
 ]);
-var SKIPPABLE = /* @__PURE__ */ new Set(["discuss", "design", "fix-loop"]);
-var LIGHT_ONLY_SKIPPABLE = /* @__PURE__ */ new Set(["discuss", "design"]);
+var SKIPPABLE = new Set(["discuss", "design", "fix-loop"]);
+var LIGHT_ONLY_SKIPPABLE = new Set(["discuss", "design"]);
 var MODE_SKIPPED = {
   standard: ["workflow"],
   workflow: ["design", "test-spec", "dev-plan", "test-code", "implement"],
-  // サブの state は、親 run が受け持つフェーズを持たない
   sub: [
     "intent",
     "discuss",
@@ -328,11 +721,8 @@ var MODE_SKIPPED = {
   ]
 };
 var modeOf = (st) => st.mode ?? "standard";
-var isModeSkipped = (st, name) => (
-  // 一覧に無い mode(先のバージョンが書いた state)では、どのフェーズも当てない
-  (MODE_SKIPPED[modeOf(st)] ?? []).includes(name) && st.phases[name]?.verdict === "SKIPPED"
-);
-var TERMINAL = /* @__PURE__ */ new Set([
+var isModeSkipped = (st, name) => (MODE_SKIPPED[modeOf(st)] ?? []).includes(name) && st.phases[name]?.verdict === "SKIPPED";
+var TERMINAL = new Set([
   "stopped",
   "awaiting_outcome",
   "completed",
@@ -349,7 +739,7 @@ var REMOVED_FLAGS = [
   "verdict"
 ];
 var BOOL_FLAGS = ["active", "intent-only", "final", "abandon-waits", "merged"];
-var SUB_COMMANDS = /* @__PURE__ */ new Set([
+var SUB_COMMANDS = new Set([
   "get",
   "start-phase",
   "skip-phase",
@@ -364,14 +754,14 @@ var SUB_COMMANDS = /* @__PURE__ */ new Set([
   "set-test-edit",
   "clear-test-edit"
 ]);
-var SUB_TABLE_COMMANDS = /* @__PURE__ */ new Set([
+var SUB_TABLE_COMMANDS = new Set([
   "sub-add",
   "sub-update",
   "sub-reset",
   "sub-drop"
 ]);
 var SUB_RESET_FROM = ["design", "implement", "fix-loop"];
-var LOCKFILES = /* @__PURE__ */ new Set([
+var LOCKFILES = new Set([
   "pnpm-lock.yaml",
   "package-lock.json",
   "npm-shrinkwrap.json",
@@ -419,10 +809,10 @@ var VCS_SERVICES = [
 var TICKET_PROJECT_FORMS = {
   github: {
     re: /^(?:\w[\w-]*\.ghe\.com\/)?\w[\w.-]*\/[\w.][\w.-]*$/,
-    form: "owner/repo(*.ghe.com \u306F <\u30DB\u30B9\u30C8>/owner/repo)"
+    form: "owner/repo(*.ghe.com は <ホスト>/owner/repo)"
   },
   gitlab: { re: /^\w[\w.-]*(?:\/[\w.][\w.-]*)+$/, form: "group/project" },
-  backlog: { re: /^[A-Z][A-Z0-9_]*$/, form: "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30AD\u30FC(PROJ \u306A\u3069)" }
+  backlog: { re: /^[A-Z][A-Z0-9_]*$/, form: "プロジェクトキー(PROJ など)" }
 };
 var STATE_TICKETS = TICKET_SERVICES.filter((s) => s !== "auto");
 var STATE_VCS = VCS_SERVICES.filter((s) => s !== "auto");
@@ -435,7 +825,7 @@ var fail = (msg, code = 1) => {
 var ok = (obj) => {
   process.stdout.write(`${JSON.stringify(obj, null, 2)}
 `);
-  return void 0;
+  return;
 };
 function readState(p) {
   const st = JSON.parse(fs3.readFileSync(p, "utf8"));
@@ -444,14 +834,14 @@ function readState(p) {
       status: "passed",
       attempts: 0,
       verdict: "SKIPPED",
-      note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+      note: "workflow フェーズの導入前の run"
     };
   if (st.version === 2 && st.phases && !("adjust" in st.phases))
     st.phases.adjust = st.mode === "sub" || st.phases.finalize?.status === "passed" ? {
       status: "passed",
       attempts: 0,
       verdict: "SKIPPED",
-      note: "adjust \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+      note: "adjust フェーズの導入前の run"
     } : {
       status: "pending",
       attempts: 0,
@@ -468,7 +858,7 @@ function readState(p) {
   return st;
 }
 function writeState(p, state) {
-  state.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  state.updatedAt = new Date().toISOString();
   const tmp = `${p}.tmp`;
   fs3.writeFileSync(tmp, `${JSON.stringify(state, null, 2)}
 `);
@@ -482,12 +872,14 @@ function runStatePath(root, slug) {
 }
 function hasLegacyTries(root, slug) {
   const dir = runDir(root, slug);
-  if (!fs3.existsSync(dir)) return false;
+  if (!fs3.existsSync(dir))
+    return false;
   return fs3.readdirSync(dir).some((d) => /^try-\d+$/.test(d));
 }
 function legacyRun(root, slug) {
   const dir = runDir(root, slug);
-  if (!fs3.existsSync(dir)) return null;
+  if (!fs3.existsSync(dir))
+    return null;
   const ns = fs3.readdirSync(dir).filter((d) => /^try-\d+$/.test(d)).map((d) => Number(d.slice(4))).sort((a, b) => b - a);
   for (const n of ns) {
     const p = path3.join(dir, `try-${n}`, "state.json");
@@ -498,15 +890,18 @@ function legacyRun(root, slug) {
 }
 function readRun(root, slug) {
   const p = runStatePath(root, slug);
-  if (fs3.existsSync(p)) return { statePath: p, state: readState(p) };
+  if (fs3.existsSync(p))
+    return { statePath: p, state: readState(p) };
   return legacyRun(root, slug);
 }
 function allRuns(root, broken = []) {
   const runsRoot = path3.join(root, ".codiel", "runs");
-  if (!fs3.existsSync(runsRoot)) return [];
+  if (!fs3.existsSync(runsRoot))
+    return [];
   const found = [];
   for (const d of fs3.readdirSync(runsRoot, { withFileTypes: true })) {
-    if (!d.isDirectory()) continue;
+    if (!d.isDirectory())
+      continue;
     let r = null;
     let isBroken = false;
     try {
@@ -517,34 +912,30 @@ function allRuns(root, broken = []) {
     }
     const direct = fs3.existsSync(path3.join(runsRoot, d.name, "state.json"));
     if (isBroken) {
-      process.stderr.write(
-        `codiel: \u58CA\u308C\u305F state \u306E run \u3092\u98DB\u3070\u3057\u307E\u3057\u305F: ${d.name}
-`
-      );
-      if (direct) broken.push(d.name);
+      process.stderr.write(`codiel: 壊れた state の run を飛ばしました: ${d.name}
+`);
+      if (direct)
+        broken.push(d.name);
       continue;
     }
-    if (r) found.push(r);
+    if (r)
+      found.push(r);
   }
   return found;
 }
 function stoppedAdjustRuns(root) {
   const broken = [];
-  const runs = allRuns(root, broken).flatMap(
-    (r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead ? [{ runId: r.state.runId }] : []
-  );
+  const runs = allRuns(root, broken).flatMap((r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead ? [{ runId: r.state.runId }] : []);
   return [...runs, ...broken.map((runId) => ({ runId }))];
 }
-var STOPPED_ADJUST_GUIDE = "\u81EA\u5206\u3067 codiel-state reopen \u3092\u547C\u3070\u305A\u306B\u3001\u4EBA\u3078\u4F1D\u3048\u3066\u304F\u3060\u3055\u3044\u3002\u89E3\u9664\u3059\u308B\u306B\u306F\u3001\u4EBA\u304C\u305D\u306E run \u306E intent \u306E\u30D1\u30B9\u3067 /codiel:run \u3092\u5B9F\u884C\u3057\u3066\u518D\u958B\u3057(\u623B\u308A\u5148\u306F\u4EBA\u304C\u6C7A\u3081\u308B)\u3001adjust-end \u3067 adjust \u3092\u7D42\u3048\u307E\u3059\u3002adjust \u306E\u9014\u4E2D\u3067 stop \u3059\u308B\u3068\u3001\u307E\u305F\u540C\u3058\u62D2\u5426\u306B\u623B\u308A\u307E\u3059\u3002\u305D\u306E run \u3092\u518D\u958B\u305B\u305A\u306B\u6368\u3066\u308B\u3068\u304D\u306F\u3001codiel-state reopen --slug <slug> --to <adjust \u4EE5\u5916\u306E\u30D5\u30A7\u30FC\u30BA> \u306E\u5F8C\u306B stop \u3067\u6B62\u3081\u307E\u3059(adjustBaseHead \u304C\u6D88\u3048\u308B)\u3002\u6B62\u3081\u305F adjust \u306E run \u304C2\u3064\u4EE5\u4E0A\u3042\u308B\u3068\u304D\u306F\u30011\u3064\u305A\u3064\u3053\u306E\u3069\u3061\u3089\u304B\u3067\u7247\u4ED8\u3051\u307E\u3059\u3002state.json \u3092\u8AAD\u3081\u306A\u3044 run \u3082\u3001\u6B62\u3081\u305F adjust \u306E run \u304B\u3092\u78BA\u304B\u3081\u3089\u308C\u306A\u3044\u306E\u3067\u6570\u3048\u307E\u3059\u3002\u305D\u306E run \u306E state \u3092\u4EBA\u304C\u76F4\u3059\u304B\u3001run \u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u4EBA\u304C\u7247\u4ED8\u3051\u308B\u307E\u3067\u62D2\u307F\u307E\u3059";
+var STOPPED_ADJUST_GUIDE = "自分で codiel-state reopen を呼ばずに、人へ伝えてください。解除するには、人がその run の intent のパスで /codiel:run を実行して再開し(戻り先は人が決める)、adjust-end で adjust を終えます。adjust の途中で stop すると、また同じ拒否に戻ります。その run を再開せずに捨てるときは、codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ> の後に stop で止めます(adjustBaseHead が消える)。止めた adjust の run が2つ以上あるときは、1つずつこのどちらかで片付けます。state.json を読めない run も、止めた adjust の run かを確かめられないので数えます。その run の state を人が直すか、run のディレクトリを人が片付けるまで拒みます";
 function stoppedAdjustProblem(root, slug, verb) {
   const stopped = stoppedAdjustRuns(root).filter((r) => r.runId !== slug);
   if (stopped.length > 0)
-    fail(
-      `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run \u304C\u3042\u308A\u307E\u3059: ${stopped.map((r) => r.runId).join(", ")}\u3002\u3053\u306E run \u304C\u3042\u308B\u3046\u3061\u306F push \u3068 PR \u306E\u4F5C\u6210\u304C\u6B62\u307E\u308B\u306E\u3067\u3001\u3053\u306E run \u3092${verb}\u3067\u304D\u307E\u305B\u3093\u3002${STOPPED_ADJUST_GUIDE}`
-    );
+    fail(`adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは push と PR の作成が止まるので、この run を${verb}できません。${STOPPED_ADJUST_GUIDE}`);
 }
 function legacyMessage(slug, st) {
-  return `codiel: .codiel/runs/${slug} \u306F 1.2 \u4EE5\u524D\u306E codiel \u3067\u59CB\u3081\u305F run(status: ${st.status})\u3067\u3042\u308A\u30011.3 \u3067\u306F\u7D9A\u3051\u3089\u308C\u306A\u3044\u30021.2 \u306E\u3046\u3061\u306B\u7D42\u3048\u308B\u304B\u3001\`codiel-state stop --slug ${slug} --reason migrate\` \u3067\u6B62\u3081\u3066\u304B\u3089\u3001intent \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u3068 frontmatter \u306E run \u3092\u65B0\u3057\u3044 slug \u306B\u4ED8\u3051\u76F4\u3057\u3066 \`/codiel:run\` \u3067\u59CB\u3081\u308B\u3002`;
+  return `codiel: .codiel/runs/${slug} は 1.2 以前の codiel で始めた run(status: ${st.status})であり、1.3 では続けられない。` + `1.2 のうちに終えるか、\`codiel-state stop --slug ${slug} --reason migrate\` で止めてから、intent のファイル名と frontmatter の run を新しい slug に付け直して \`/codiel:run\` で始める。`;
 }
 function readCodielConfig(codielRoot) {
   const dirs = readCodielDirs(codielRoot);
@@ -564,57 +955,51 @@ function readCodielDirs(codielRoot) {
 }
 function readConfigObject(codielRoot) {
   const file = path3.join(codielRoot, ".codiel", "config.json");
-  if (!fs3.existsSync(file)) return {};
+  if (!fs3.existsSync(file))
+    return {};
   let cfg;
   try {
     cfg = JSON.parse(fs3.readFileSync(file, "utf8"));
   } catch {
-    throw new Error(`${file} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093`);
+    throw new Error(`${file} を JSON として読めません`);
   }
   if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
-    throw new Error(`${file} \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
+    throw new Error(`${file} は JSON のオブジェクトにしてください`);
   return cfg;
 }
 function configService(cfg, key, allowed) {
-  if (!(key in cfg)) return "auto";
+  if (!(key in cfg))
+    return "auto";
   const hit = allowed.find((s) => s === cfg[key]);
-  if (hit === void 0)
-    throw new Error(
-      `${key} \u306B\u306F ${allowed.join("\u30FB")} \u306E\u3069\u308C\u304B\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`
-    );
+  if (hit === undefined)
+    throw new Error(`${key} には ${allowed.join("・")} のどれかを書いてください`);
   return hit;
 }
 function configTicketProject(cfg, ticket) {
   const v = cfg.ticketProject ?? null;
-  if (v === null) return null;
+  if (v === null)
+    return null;
   if (ticket === "auto" || ticket === "none")
-    throw new Error(
-      "ticketProject \u306F\u3001ticket \u306B github\u30FBgitlab\u30FBbacklog \u306E\u3069\u308C\u304B\u3092\u66F8\u3044\u305F\u3068\u304D\u3060\u3051\u66F8\u3051\u307E\u3059"
-    );
+    throw new Error("ticketProject は、ticket に github・gitlab・backlog のどれかを書いたときだけ書けます");
   const { re, form } = TICKET_PROJECT_FORMS[ticket];
   if (typeof v !== "string" || !re.test(v) || v.split("/").some((s) => /^\.+$/.test(s)))
-    throw new Error(
-      `ticket \u304C ${ticket} \u306E\u3068\u304D\u3001ticketProject \u306B\u306F ${form} \u306E\u5F62\u3067\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`
-    );
+    throw new Error(`ticket が ${ticket} のとき、ticketProject には ${form} の形で書いてください`);
   return v;
 }
 function configHosts(cfg) {
-  if (!("hosts" in cfg)) return {};
+  if (!("hosts" in cfg))
+    return {};
   const raw = cfg.hosts;
   if (typeof raw !== "object" || raw === null || Array.isArray(raw))
-    throw new Error("hosts \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044");
+    throw new Error("hosts は JSON のオブジェクトにしてください");
   const hosts = {};
   for (const [key, v] of Object.entries(raw)) {
     const service = HOST_SERVICES.find((s) => s === key);
-    if (service === void 0)
-      throw new Error(
-        `hosts \u306E\u30AD\u30FC\u306B\u306F ${HOST_SERVICES.join("\u30FB")} \u306E\u3069\u308C\u304B\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`
-      );
+    if (service === undefined)
+      throw new Error(`hosts のキーには ${HOST_SERVICES.join("・")} のどれかを書いてください`);
     const url = typeof v === "string" && URL.canParse(v) ? new URL(v) : null;
     if (url === null || !["http:", "https:"].includes(url.protocol) || v.toLowerCase().replace(/\/$/, "") !== url.origin)
-      throw new Error(
-        `hosts.${service} \u306B\u306F\u3001https://<\u30DB\u30B9\u30C8> \u306E\u5F62\u306E URL \u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002\u30D1\u30B9\u30FB\u8A8D\u8A3C\u60C5\u5831\u30FB\u65E2\u5B9A\u306E\u30DD\u30FC\u30C8\u306F\u4ED8\u3051\u305A\u3001\u65E5\u672C\u8A9E\u306E\u30C9\u30E1\u30A4\u30F3\u306F xn-- \u306E\u5F62\u3067\u66F8\u304D\u307E\u3059(http \u3082\u4F7F\u3048\u307E\u3059)`
-      );
+      throw new Error(`hosts.${service} には、https://<ホスト> の形の URL を書いてください。パス・認証情報・既定のポートは付けず、日本語のドメインは xn-- の形で書きます(http も使えます)`);
     hosts[service] = url.origin;
   }
   return hosts;
@@ -628,14 +1013,17 @@ function readConfigDirs(codielRoot, withBasic) {
   };
 }
 function configDir(cfg, key, fallback) {
-  if (!(key in cfg)) return fallback;
+  if (!(key in cfg))
+    return fallback;
   const v = cfg[key];
-  if (typeof v !== "string") throw new Error(`${key} \u306F\u6587\u5B57\u5217\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
-  if (v === "") throw new Error(`${key} \u306B\u7A7A\u6587\u5B57\u5217\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093`);
+  if (typeof v !== "string")
+    throw new Error(`${key} は文字列にしてください`);
+  if (v === "")
+    throw new Error(`${key} に空文字列は指定できません`);
   if (path3.posix.isAbsolute(v) || path3.win32.isAbsolute(v))
-    throw new Error(`${key} \u306B\u306F repoRoot \u76F8\u5BFE\u306E\u30D1\u30B9\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044: ${v}`);
+    throw new Error(`${key} には repoRoot 相対のパスを書いてください: ${v}`);
   if (v.split(/[/\\]/).includes(".."))
-    throw new Error(`${key} \u306B .. \u306E\u30BB\u30B0\u30E1\u30F3\u30C8\u306F\u4F7F\u3048\u307E\u305B\u3093: ${v}`);
+    throw new Error(`${key} に .. のセグメントは使えません: ${v}`);
   return normalizeRel(v);
 }
 function gitignoreLines(testsDir) {
@@ -653,23 +1041,23 @@ function gitignoreLines(testsDir) {
 }
 function missingGitignoreLines(codielRoot, required) {
   const file = path3.join(codielRoot, ".gitignore");
-  const present = new Set(
-    fs3.existsSync(file) ? fs3.readFileSync(file, "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#")) : []
-  );
+  const present = new Set(fs3.existsSync(file) ? fs3.readFileSync(file, "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#")) : []);
   return required.filter((l) => !present.has(l));
 }
 function parseArgs(argv) {
   const pos = [];
   const flags = {};
-  const bools = /* @__PURE__ */ new Set();
-  for (let i = 0; i < argv.length; i++) {
+  const bools = new Set;
+  for (let i = 0;i < argv.length; i++) {
     const name = argv[i].slice(2);
     if (argv[i].startsWith("--") && REMOVED_FLAGS.includes(name))
-      fail(`--${name} \u306F 1.4 \u3067\u7121\u304F\u306A\u308A\u307E\u3057\u305F(Raguel \u30B2\u30FC\u30C8\u306E\u5EC3\u6B62)`);
+      fail(`--${name} は 1.4 で無くなりました(Raguel ゲートの廃止)`);
     if (argv[i] === "--integration")
-      fail("--integration \u306F 1.4 \u3067 --ticket \u3068 --vcs \u306B\u5206\u304B\u308C\u307E\u3057\u305F");
-    if (!argv[i].startsWith("--")) pos.push(argv[i]);
-    else if (BOOL_FLAGS.includes(name)) bools.add(name);
+      fail("--integration は 1.4 で --ticket と --vcs に分かれました");
+    if (!argv[i].startsWith("--"))
+      pos.push(argv[i]);
+    else if (BOOL_FLAGS.includes(name))
+      bools.add(name);
     else {
       flags[name] = argv[i + 1];
       i++;
@@ -679,13 +1067,16 @@ function parseArgs(argv) {
 }
 function expandBraces(glob) {
   const open = glob.indexOf("{");
-  if (open === -1) return [glob];
+  if (open === -1)
+    return [glob];
   const cuts = [];
   let depth = 0;
-  for (let i = open; i < glob.length; i++) {
+  for (let i = open;i < glob.length; i++) {
     const c = glob[i];
-    if (c === "{") depth++;
-    else if (c === "," && depth === 1) cuts.push(i);
+    if (c === "{")
+      depth++;
+    else if (c === "," && depth === 1)
+      cuts.push(i);
     else if (c === "}" && --depth === 0) {
       const head = glob.slice(0, open);
       const tail = glob.slice(i + 1);
@@ -709,7 +1100,8 @@ function globsOverlap(a, b) {
   for (const x of expandBraces(a).map(fixedSegments))
     for (const y of expandBraces(b).map(fixedSegments)) {
       const n = Math.min(x.length, y.length);
-      if (x.slice(0, n).every((s, i) => s === y[i])) return true;
+      if (x.slice(0, n).every((s, i) => s === y[i]))
+        return true;
     }
   return false;
 }
@@ -721,21 +1113,15 @@ function planWaves(steps) {
   for (const id of ids)
     for (const d of steps[id].deps) {
       if (!(d in steps))
-        throw new Error(
-          `\u30B9\u30C6\u30C3\u30D7 ${id} \u306E\u524D\u63D0\u30B9\u30C6\u30C3\u30D7 ${d} \u306F\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093`
-        );
+        throw new Error(`ステップ ${id} の前提ステップ ${d} は登録されていません`);
       if (steps[d].final && !steps[id].final)
-        throw new Error(
-          `\u30B9\u30C6\u30C3\u30D7 ${id} \u306F\u6700\u7D42\u30B9\u30C6\u30C3\u30D7 ${d} \u3092\u524D\u63D0\u306B\u3067\u304D\u307E\u305B\u3093(\u6700\u7D42\u30B9\u30C6\u30C3\u30D7\u306F\u5168\u30B0\u30EB\u30FC\u30D7\u306E\u5F8C\u306B\u5B9F\u884C\u3059\u308B)`
-        );
+        throw new Error(`ステップ ${id} は最終ステップ ${d} を前提にできません(最終ステップは全グループの後に実行する)`);
     }
-  const placed = /* @__PURE__ */ new Set();
-  const readyOf = (rest2) => {
-    const ready = rest2.filter(
-      (id) => steps[id].deps.every((d) => placed.has(d))
-    );
+  const placed = new Set;
+  const readyOf = (rest) => {
+    const ready = rest.filter((id) => steps[id].deps.every((d) => placed.has(d)));
     if (ready.length === 0)
-      throw new Error(`\u5FAA\u74B0\u4F9D\u5B58\u304C\u3042\u308A\u307E\u3059: ${rest2.join(", ")}`);
+      throw new Error(`循環依存があります: ${rest.join(", ")}`);
     return ready;
   };
   const groups = [];
@@ -745,15 +1131,17 @@ function planWaves(steps) {
     const group = touchesLockfile(steps[ready[0]].files) ? { steps: [ready[0]], mode: "serial" } : { steps: [], mode: "parallel" };
     if (group.mode === "parallel")
       for (const id of ready) {
-        if (group.steps.length === PARALLEL_MAX) break;
+        if (group.steps.length === PARALLEL_MAX)
+          break;
         const { files } = steps[id];
-        if (touchesLockfile(files)) continue;
-        const clash = group.steps.some(
-          (m) => steps[m].files.some((a) => files.some((b) => globsOverlap(a, b)))
-        );
-        if (!clash) group.steps.push(id);
+        if (touchesLockfile(files))
+          continue;
+        const clash = group.steps.some((m) => steps[m].files.some((a) => files.some((b) => globsOverlap(a, b))));
+        if (!clash)
+          group.steps.push(id);
       }
-    for (const id of group.steps) placed.add(id);
+    for (const id of group.steps)
+      placed.add(id);
     rest = rest.filter((id) => !placed.has(id));
     groups.push(group);
   }
@@ -769,9 +1157,10 @@ function planWaves(steps) {
 }
 function oneOf(flags, name, values) {
   const v = flags[name];
-  if (v === void 0) fail(`--${name} \u304C\u5FC5\u8981\u3067\u3059`);
+  if (v === undefined)
+    fail(`--${name} が必要です`);
   if (!values.includes(v))
-    fail(`\u4E0D\u6B63\u306A --${name}: ${v}\u3002\u8A31\u3055\u308C\u308B\u5024\u306F ${values.join(", ")} \u3067\u3059`);
+    fail(`不正な --${name}: ${v}。許される値は ${values.join(", ")} です`);
   return v;
 }
 function hasPullRequests(st) {
@@ -784,19 +1173,16 @@ function servicesOf(flags) {
   };
 }
 function issueOf(flags, ticket) {
-  if (!("issue" in flags)) return null;
+  if (!("issue" in flags))
+    return null;
   const v = flags.issue ?? "";
   if (ticket === "backlog") {
     if (!/^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(v))
-      fail(
-        `\u4E0D\u6B63\u306A --issue: ${v}\u3002Backlog \u306E\u8AB2\u984C\u30AD\u30FC(PROJ-123 \u306E\u5F62)\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`不正な --issue: ${v}。Backlog の課題キー(PROJ-123 の形)を渡してください`);
     return v;
   }
   if (!/^[1-9]\d*$/.test(v) || !Number.isSafeInteger(Number(v)))
-    fail(
-      `\u4E0D\u6B63\u306A --issue: ${v}\u3002ticket \u304C ${ticket} \u306E run \u3067\u306F\u756A\u53F7\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
+    fail(`不正な --issue: ${v}。ticket が ${ticket} の run では番号を渡してください`);
   return Number(v);
 }
 function ticketTarget(root, ticket) {
@@ -813,7 +1199,8 @@ function ticketTarget(root, ticket) {
   };
 }
 function issueFits(issue, from, to) {
-  if (issue === null || from === to || to === "none") return true;
+  if (issue === null || from === to || to === "none")
+    return true;
   return from === "none" && typeof issue === "string" === (to === "backlog");
 }
 function imageUpload(flags, services) {
@@ -831,18 +1218,19 @@ function imageUpload(flags, services) {
 }
 function jsonList(flags, name, required) {
   const raw = flags[name];
-  if (raw === void 0) {
-    if (required) fail(`--${name} \u304C\u5FC5\u8981\u3067\u3059`);
+  if (raw === undefined) {
+    if (required)
+      fail(`--${name} が必要です`);
     return [];
   }
   let v = null;
   try {
     v = JSON.parse(raw);
   } catch {
-    fail(`--${name} \u306F JSON \u306E\u914D\u5217\u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${raw}`);
+    fail(`--${name} は JSON の配列で渡してください: ${raw}`);
   }
   if (!Array.isArray(v) || !v.every((s) => typeof s === "string" && s !== ""))
-    fail(`--${name} \u306F\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u306E JSON \u914D\u5217\u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${raw}`);
+    fail(`--${name} は空でない文字列の JSON 配列で渡してください: ${raw}`);
   return v;
 }
 function stepKind(flags) {
@@ -881,7 +1269,7 @@ function newState(slug, fields, mode) {
       verdict: "SKIPPED",
       note: `mode: ${mode}`
     });
-  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const now = new Date().toISOString();
   return {
     version: 2,
     runId: slug,
@@ -899,14 +1287,14 @@ function newState(slug, fields, mode) {
 }
 function workflowStartProblem(root, st, passedHead, head) {
   if (!isAncestor(root, passedHead, head))
-    return `\u76F4\u524D\u306E\u30B2\u30FC\u30C8\u3092\u901A\u3057\u305F HEAD(${passedHead})\u304C\u3001\u4ECA\u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`;
+    return `直前のゲートを通した HEAD(${passedHead})が、今の HEAD(${head})の祖先ではありません`;
   let runsDir;
   try {
     runsDir = readCodielDirs(findMainRoot(root)).runsDir;
   } catch (e) {
-    return `.codiel/config.json \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`;
+    return `.codiel/config.json を読めません: ${e.message}`;
   }
-  const allowed = /* @__PURE__ */ new Set([
+  const allowed = new Set([
     path3.posix.join(runsDir, st.runId, "agenda.md"),
     path3.posix.join(runsDir, st.runId, "discussion.md"),
     st.intent,
@@ -914,92 +1302,88 @@ function workflowStartProblem(root, st, passedHead, head) {
   ]);
   const changed = changedPathsSince(root, passedHead);
   if (!changed)
-    return `\u76F4\u524D\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306E\u5909\u66F4\u3092\u8AAD\u3081\u307E\u305B\u3093(git diff ${passedHead} HEAD \u304C\u5931\u6557\u3057\u305F)`;
+    return `直前のゲートの後の変更を読めません(git diff ${passedHead} HEAD が失敗した)`;
   const extra = changed.filter((p) => !allowed.has(p));
-  return extra.length === 0 ? null : `\u76F4\u524D\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001discuss \u306E\u6587\u66F8\u3068 intent \u6587\u66F8\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${passedHead}..${head}: ${extra.join(", ")})`;
+  return extra.length === 0 ? null : `直前のゲートの後に、discuss の文書と intent 文書のほかのファイルのコミットがある(${passedHead}..${head}: ${extra.join(", ")})`;
 }
 function docPhasePaths(root, st) {
   let cfg;
   try {
-    const main2 = findMainRoot(root);
-    cfg = readConfigDirs(main2, true);
+    const main = findMainRoot(root);
+    cfg = readConfigDirs(main, true);
   } catch (e) {
-    return `.codiel/config.json \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`;
+    return `.codiel/config.json を読めません: ${e.message}`;
   }
-  const dirs = [cfg.runsDir, cfg.testsDir, cfg.basicDesignDir].map(
-    (d) => normalizeRel(d)
-  );
-  const files = /* @__PURE__ */ new Set([st.intent, ...(st.subs ?? []).map((s) => s.intent)]);
+  const dirs = [cfg.runsDir, cfg.testsDir, cfg.basicDesignDir].map((d) => normalizeRel(d));
+  const files = new Set([st.intent, ...(st.subs ?? []).map((s) => s.intent)]);
   return (p) => files.has(p) || dirs.some((d) => d === "." || p.startsWith(`${d}/`)) || /^docs\/intents\/(domains|design)\//.test(p);
 }
 function continuityProblem(root, st, phase, head) {
   const stageIdx = STAGES.findIndex((s) => s.includes(phase));
-  for (let i = stageIdx - 1; i >= 0; i--) {
+  for (let i = stageIdx - 1;i >= 0; i--) {
     const gated = STAGES[i].filter((p) => GATED.has(p));
-    if (gated.length === 0) continue;
-    if (gated.every((p) => isModeSkipped(st, p))) continue;
+    if (gated.length === 0)
+      continue;
+    if (gated.every((p) => isModeSkipped(st, p)))
+      continue;
     const found = gated.flatMap((p) => {
       const h = st.phases[p].passedHead;
       return h ? [{ phase: p, passedHead: h }] : [];
     });
-    if (found.length === 0 && phase === "workflow") continue;
-    if (found.length === 0) return null;
+    if (found.length === 0 && phase === "workflow")
+      continue;
+    if (found.length === 0)
+      return null;
     if (phase === "workflow")
-      return workflowStartProblem(
-        root,
-        st,
-        st.rebaseHead ?? found[0].passedHead,
-        head
-      );
-    const names = found.map((c) => c.phase).join("\u30FB");
+      return workflowStartProblem(root, st, st.rebaseHead ?? found[0].passedHead, head);
+    const names = found.map((c) => c.phase).join("・");
     const codePhase = found.find((c) => CODE_PHASES.has(c.phase));
     if (codePhase) {
       const passedHead = st.rebaseHead ?? found[0].passedHead;
-      return passedHead === head ? null : `${names} \u3092\u901A\u3057\u305F\u5F8C\u306B\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${passedHead}..${head})\u3002\u30B3\u30DF\u30C3\u30C8\u3092\u6B8B\u3059\u306A\u3089\u3001run \u3092 stop \u3057\u3066\u304B\u3089 reopen --to ${codePhase.phase} \u3067\u305D\u306E\u30D5\u30A7\u30FC\u30BA\u3092\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u6B8B\u3055\u306A\u3044\u306A\u3089\u3001\u30B3\u30DF\u30C3\u30C8\u3092\u53D6\u308A\u6D88\u3057\u3066\u304B\u3089\u7D9A\u3051\u3066\u304F\u3060\u3055\u3044`;
+      return passedHead === head ? null : `${names} を通した後にコミットがある(${passedHead}..${head})。コミットを残すなら、run を stop してから reopen --to ${codePhase.phase} でそのフェーズをやり直してください。残さないなら、コミットを取り消してから続けてください`;
     }
-    const base = found.find(
-      (c) => found.every((o) => isAncestor(root, c.passedHead, o.passedHead))
-    ) ?? found[0];
+    const base = found.find((c) => found.every((o) => isAncestor(root, c.passedHead, o.passedHead))) ?? found[0];
     const since = st.rebaseHead ?? base.passedHead;
     if (!isAncestor(root, since, head))
-      return `${names} \u3092\u901A\u3057\u305F\u3068\u304D\u306E HEAD(${since})\u304C\u3001\u4ECA\u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`;
+      return `${names} を通したときの HEAD(${since})が、今の HEAD(${head})の祖先ではありません`;
     const isDoc = docPhasePaths(root, st);
-    if (typeof isDoc === "string") return isDoc;
+    if (typeof isDoc === "string")
+      return isDoc;
     const changed = changedPathsSince(root, since);
     if (!changed)
-      return `${names} \u3092\u901A\u3057\u305F\u5F8C\u306E\u5909\u66F4\u3092\u8AAD\u3081\u307E\u305B\u3093(git diff ${since} HEAD \u304C\u5931\u6557\u3057\u305F)`;
+      return `${names} を通した後の変更を読めません(git diff ${since} HEAD が失敗した)`;
     const extra = changed.filter((p) => !isDoc(p));
-    return extra.length === 0 ? null : `${names} \u3092\u901A\u3057\u305F\u5F8C\u306B\u3001\u6587\u66F8\u306E\u30D5\u30A7\u30FC\u30BA\u306E\u6210\u679C\u7269\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B(${since}..${head}: ${extra.join(", ")})\u3002\u30B3\u30DF\u30C3\u30C8\u3092\u6B8B\u3059\u306A\u3089\u3001run \u3092 stop \u3057\u3066\u304B\u3089 reopen --to <\u3084\u308A\u76F4\u3059\u30D5\u30A7\u30FC\u30BA> \u3067\u305D\u306E\u30D5\u30A7\u30FC\u30BA\u3092\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u6B8B\u3055\u306A\u3044\u306A\u3089\u3001\u30B3\u30DF\u30C3\u30C8\u3092\u53D6\u308A\u6D88\u3057\u3066\u304B\u3089\u7D9A\u3051\u3066\u304F\u3060\u3055\u3044`;
+    return extra.length === 0 ? null : `${names} を通した後に、文書のフェーズの成果物のほかのファイルのコミットがある(${since}..${head}: ${extra.join(", ")})。コミットを残すなら、run を stop してから reopen --to <やり直すフェーズ> でそのフェーズをやり直してください。残さないなら、コミットを取り消してから続けてください`;
   }
   if (phase === "workflow")
-    return "workflow \u3092\u958B\u59CB\u3067\u304D\u307E\u305B\u3093\u3002HEAD \u3092\u8A18\u9332\u3057\u3066\u901A\u3057\u305F\u30B2\u30FC\u30C8\u304C\u3042\u308A\u307E\u305B\u3093(\u30B3\u30DF\u30C3\u30C8\u306E\u7121\u3044\u30EA\u30DD\u30B8\u30C8\u30EA\u3067 intent \u3092\u901A\u3057\u305F run \u306F\u3001\u6B62\u3081\u3066\u304B\u3089 reopen --to intent \u3067 intent \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044)";
+    return "workflow を開始できません。HEAD を記録して通したゲートがありません(コミットの無いリポジトリで intent を通した run は、止めてから reopen --to intent で intent からやり直してください)";
   return null;
 }
 function loadRun(root, flags, allowLegacy = false) {
   const slug = flags.slug;
-  if (!slug) fail("--slug \u304C\u5FC5\u8981\u3067\u3059");
-  if (!SLUG_RE.test(slug)) fail(`\u4E0D\u6B63\u306A --slug: ${slug}`);
+  if (!slug)
+    fail("--slug が必要です");
+  if (!SLUG_RE.test(slug))
+    fail(`不正な --slug: ${slug}`);
   const loaded = readRun(root, slug);
-  if (!loaded) fail(`run \u304C\u5B58\u5728\u3057\u307E\u305B\u3093: ${slug}`);
-  if (loaded.legacy && !allowLegacy) fail(legacyMessage(slug, loaded.state));
+  if (!loaded)
+    fail(`run が存在しません: ${slug}`);
+  if (loaded.legacy && !allowLegacy)
+    fail(legacyMessage(slug, loaded.state));
   return loaded;
 }
 function newSubState(parent, entry) {
   const pst = parent.state;
-  const st = newState(
-    pst.runId,
-    {
-      issue: entry.issue,
-      intent: entry.intent,
-      branch: entry.branch,
-      ticket: pst.ticket,
-      vcs: pst.vcs,
-      scale: entry.scale,
-      imageUpload: pst.imageUpload,
-      knowledgeTarget: pst.knowledgeTarget
-    },
-    "sub"
-  );
+  const st = newState(pst.runId, {
+    issue: entry.issue,
+    intent: entry.intent,
+    branch: entry.branch,
+    ticket: pst.ticket,
+    vcs: pst.vcs,
+    scale: entry.scale,
+    imageUpload: pst.imageUpload,
+    knowledgeTarget: pst.knowledgeTarget
+  }, "sub");
   st.baseBranch = `codiel/${pst.runId}`;
   if (entry.scale === "light")
     Object.assign(st.phases.design, {
@@ -1020,29 +1404,31 @@ function readSubState(parent, sub) {
   st.ticketHost = parent.state.ticketHost;
   st.imageUpload = parent.state.imageUpload;
   st.knowledgeTarget = parent.state.knowledgeTarget;
-  if (parent.state.domainMode) st.domainMode = parent.state.domainMode;
-  else delete st.domainMode;
+  if (parent.state.domainMode)
+    st.domainMode = parent.state.domainMode;
+  else
+    delete st.domainMode;
   return st;
 }
 function findSub(parent, sub) {
-  if (!sub) return fail("--sub \u304C\u5FC5\u8981\u3067\u3059");
+  if (!sub)
+    return fail("--sub が必要です");
   if (!SLUG_RE.test(sub) || sub.length > SLUG_MAX)
-    return fail(`\u4E0D\u6B63\u306A --sub: ${sub}`);
+    return fail(`不正な --sub: ${sub}`);
   if (modeOf(parent.state) !== "workflow")
-    return fail(
-      `--sub \u306F mode \u304C workflow \u306E run \u3067\u3060\u3051\u4F7F\u3048\u307E\u3059(mode: ${modeOf(parent.state)})`
-    );
+    return fail(`--sub は mode が workflow の run でだけ使えます(mode: ${modeOf(parent.state)})`);
   const entry = (parent.state.subs ?? []).find((e) => e.slug === sub);
-  if (!entry) return fail(`\u30B5\u30D6 intent \u304C\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093: ${sub}`);
+  if (!entry)
+    return fail(`サブ intent が登録されていません: ${sub}`);
   return entry;
 }
 function isSubStateShape(st) {
-  if (typeof st !== "object" || st === null || Array.isArray(st)) return false;
+  if (typeof st !== "object" || st === null || Array.isArray(st))
+    return false;
   const phases = st.phases;
-  if (typeof phases !== "object" || phases === null) return false;
-  return PHASES.every(
-    (ph) => typeof phases[ph] === "object" && phases[ph] !== null
-  );
+  if (typeof phases !== "object" || phases === null)
+    return false;
+  return PHASES.every((ph) => typeof phases[ph] === "object" && phases[ph] !== null);
 }
 function subWaitingGate(parent, entry, action) {
   let st;
@@ -1051,27 +1437,24 @@ function subWaitingGate(parent, entry, action) {
   } catch {
     return;
   }
-  if (!isSubStateShape(st)) return;
-  const waiting = PHASES.filter(
-    (ph) => st.phases[ph].status === "awaiting_human"
-  );
+  if (!isSubStateShape(st))
+    return;
+  const waiting = PHASES.filter((ph) => st.phases[ph].status === "awaiting_human");
   if (waiting.length > 0)
-    fail(
-      `\u30B5\u30D6 intent ${entry.slug} \u306F\u4EBA\u306E\u7B54\u3048\u3092\u5F85\u3064\u30D5\u30A7\u30FC\u30BA(${waiting.join(", ")})\u304C\u3042\u308B\u305F\u3081${action}\u3002resume --slug ${parent.state.runId} --sub ${entry.slug} \u3067\u5F85\u3061\u3092\u89E3\u3044\u3066\u304B\u3089\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
+    fail(`サブ intent ${entry.slug} は人の答えを待つフェーズ(${waiting.join(", ")})があるため${action}。resume --slug ${parent.state.runId} --sub ${entry.slug} で待ちを解いてから呼び直してください`);
 }
 function subWorktreeProblem(gitRoot) {
   let real;
   try {
     if (fs3.lstatSync(gitRoot).isSymbolicLink())
-      return `\u30B5\u30D6\u306E worktree \u304C symlink \u3067\u3059: ${gitRoot}`;
+      return `サブの worktree が symlink です: ${gitRoot}`;
     real = fs3.realpathSync(gitRoot);
   } catch {
-    return `\u30B5\u30D6\u306E worktree \u304C\u3042\u308A\u307E\u305B\u3093: ${gitRoot}`;
+    return `サブの worktree がありません: ${gitRoot}`;
   }
   const top = gitToplevel(gitRoot);
   if (!top || fs3.realpathSync(top) !== real)
-    return `\u30B5\u30D6\u306E worktree \u304C git \u306E\u4F5C\u696D\u30C4\u30EA\u30FC\u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${gitRoot}\u3002git worktree add \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`;
+    return `サブの worktree が git の作業ツリーではありません: ${gitRoot}。git worktree add で作り直してください`;
   return null;
 }
 function resolveSub(root, flags, cmd) {
@@ -1081,27 +1464,24 @@ function resolveSub(root, flags, cmd) {
   const readOnly = cmd === "get";
   const resuming = cmd === "resume" && parent.state.status === "stopped";
   if (!readOnly && !resuming && TERMINAL.has(parent.state.status))
-    fail(
-      `\u89AA\u306E run \u304C\u7D42\u7AEF\u72B6\u614B\u3067\u3059(${parent.state.status})\u3002\u30B5\u30D6 intent \u306E state \u306F\u9032\u3081\u3089\u308C\u307E\u305B\u3093`
-    );
+    fail(`親の run が終端状態です(${parent.state.status})。サブ intent の state は進められません`);
   const adjusting = cmd === "resume" ? null : adjustProblem(parent.state, cmd);
-  if (adjusting) fail(adjusting);
+  if (adjusting)
+    fail(adjusting);
   if (!readOnly && entry.merged)
-    fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u3067\u3059`);
+    fail(`サブ intent ${entry.slug} はマージ済みです`);
   if (!readOnly && entry.dropped)
-    fail(`\u30B5\u30D6 intent ${entry.slug} \u306F sub-drop \u3067\u5916\u3057\u3066\u3044\u307E\u3059`);
+    fail(`サブ intent ${entry.slug} は sub-drop で外しています`);
   if (!fs3.existsSync(statePath))
-    fail(`\u30B5\u30D6 intent ${entry.slug} \u306F state \u3092\u6301\u3061\u307E\u305B\u3093: ${statePath}`);
+    fail(`サブ intent ${entry.slug} は state を持ちません: ${statePath}`);
   let state;
   try {
     state = readSubState(parent, entry.slug);
   } catch (e) {
-    return fail(
-      `\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u307E\u305B\u3093: ${statePath}(${e.message})`
-    );
+    return fail(`サブの state を読めません: ${statePath}(${e.message})`);
   }
   if (!isSubStateShape(state))
-    fail(`\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u307E\u305B\u3093: ${statePath}(\u30D5\u30A7\u30FC\u30BA\u304C\u6B20\u3051\u3066\u3044\u307E\u3059)`);
+    fail(`サブの state を読めません: ${statePath}(フェーズが欠けています)`);
   if (readOnly || cmd === "resume")
     return {
       parent,
@@ -1110,12 +1490,11 @@ function resolveSub(root, flags, cmd) {
       gitRoot: root
     };
   if (!entry.worktree)
-    fail(
-      `\u30B5\u30D6 intent ${entry.slug} \u306E worktree \u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002sub-update --worktree \u3067\u8A18\u9332\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
+    fail(`サブ intent ${entry.slug} の worktree が記録されていません。sub-update --worktree で記録してください`);
   const gitRoot = path3.join(root, entry.worktree);
   const problem = subWorktreeProblem(gitRoot);
-  if (problem) fail(problem);
+  if (problem)
+    fail(problem);
   return {
     parent,
     entry,
@@ -1124,11 +1503,13 @@ function resolveSub(root, flags, cmd) {
   };
 }
 function subStageOf(parent, entry) {
-  if (entry.dropped) return { stage: "dropped", awaiting: false, prUrl: null };
+  if (entry.dropped)
+    return { stage: "dropped", awaiting: false, prUrl: null };
   let st;
   try {
     st = readSubState(parent, entry.slug);
-    if (!isSubStateShape(st)) throw new Error("phases");
+    if (!isSubStateShape(st))
+      throw new Error("phases");
   } catch {
     return {
       stage: entry.merged ? "merged" : "broken",
@@ -1137,10 +1518,9 @@ function subStageOf(parent, entry) {
     };
   }
   const prUrl = st.pr?.url ?? null;
-  if (entry.merged) return { stage: "merged", awaiting: false, prUrl };
-  const awaiting = Object.values(st.phases).some(
-    (ph) => ph.status === "awaiting_human"
-  );
+  if (entry.merged)
+    return { stage: "merged", awaiting: false, prUrl };
+  const awaiting = Object.values(st.phases).some((ph) => ph.status === "awaiting_human");
   if (st.phases.pr.status !== "passed")
     return { stage: "implement", awaiting, prUrl };
   return {
@@ -1151,13 +1531,16 @@ function subStageOf(parent, entry) {
 }
 function nextResetOf(parent, sub) {
   const dir = path3.join(subDir(parent, sub), "archive");
-  if (!fs3.existsSync(dir)) return 1;
+  if (!fs3.existsSync(dir))
+    return 1;
   const m = fs3.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f)).length + 1;
-  if (m === 1) return m;
+  if (m === 1)
+    return m;
   const last = path3.join(dir, `${m - 1}.json`);
   const cur = path3.join(subDir(parent, sub), "state.json");
   try {
-    const now = fs3.existsSync(cur) ? fs3.readFileSync(cur, "utf8") : "{}\n";
+    const now = fs3.existsSync(cur) ? fs3.readFileSync(cur, "utf8") : `{}
+`;
     return fs3.readFileSync(last, "utf8") === now ? m - 1 : m;
   } catch {
     return m;
@@ -1169,22 +1552,23 @@ function waitReport(latest, id) {
 }
 function requireStepFile(root, latest, value, spec) {
   const steps = path3.join(path3.dirname(latest.statePath), "steps");
-  const place = `${path3.relative(root, steps)}/${spec.unit ?? "<\u5358\u4F4D\u306E\u540D\u524D>"}/${spec.file}`;
-  const hint = `${spec.what}\u3092 ${place} \u306B\u66F8\u3044\u3066\u304B\u3089\u3001--${spec.flag} <\u305D\u306E\u30D1\u30B9> \u3092\u4ED8\u3051\u3066\u547C\u3093\u3067\u304F\u3060\u3055\u3044`;
-  if (!value) return fail(`--${spec.flag} \u304C\u5FC5\u8981\u3067\u3059\u3002${hint}`);
+  const place = `${path3.relative(root, steps)}/${spec.unit ?? "<単位の名前>"}/${spec.file}`;
+  const hint = `${spec.what}を ${place} に書いてから、--${spec.flag} <そのパス> を付けて呼んでください`;
+  if (!value)
+    return fail(`--${spec.flag} が必要です。${hint}`);
   const abs = path3.resolve(root, value);
   const parts = path3.relative(steps, abs).split(path3.sep);
   if (!abs.startsWith(steps + path3.sep) || parts.length !== 2 || spec.unit !== null && parts[0] !== spec.unit || !spec.pattern.test(parts[1] ?? ""))
-    fail(`--${spec.flag} \u306E\u7F6E\u304D\u5834\u304C\u9055\u3044\u307E\u3059: ${value}\u3002${hint}`);
+    fail(`--${spec.flag} の置き場が違います: ${value}。${hint}`);
   let body = "";
   try {
     body = fs3.readFileSync(abs, "utf8");
   } catch {
-    fail(`--${spec.flag} \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093: ${value}\u3002${hint}`);
+    fail(`--${spec.flag} のファイルがありません: ${value}。${hint}`);
   }
   if (body.trim() === "")
-    fail(`--${spec.flag} \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u7A7A\u3067\u3059: ${value}\u3002${hint}`);
-  return void 0;
+    fail(`--${spec.flag} のファイルが空です: ${value}。${hint}`);
+  return;
 }
 var CODE_WRITING_PHASES = ["workflow", "implement", "test-loop", "fix-loop"];
 var STEP_DIR_PREFIXES = {
@@ -1198,7 +1582,7 @@ var CODIEL_LOCAL_DIRS = [
   ".codiel/reports/",
   ".codiel/worktrees/"
 ];
-var ADJUST_ALLOWED = /* @__PURE__ */ new Set([
+var ADJUST_ALLOWED = new Set([
   "get",
   "subs",
   "sub-reset",
@@ -1208,14 +1592,13 @@ var ADJUST_ALLOWED = /* @__PURE__ */ new Set([
   "adjust-end",
   "wait-clear",
   "set-integration",
-  // clear-test-edit は、テストの保護を外したまま残さないための解除で、wait-clear と同じく状態を問わず通す
   "clear-test-edit"
 ]);
 function adjustProblem(st, cmd) {
-  return st.adjust && !ADJUST_ALLOWED.has(cmd) ? `adjust \u306E\u9593\u306F ${cmd} \u3092\u4F7F\u3048\u307E\u305B\u3093\u3002codiel-state adjust-end --slug ${st.runId} --to <\u30D5\u30A7\u30FC\u30BA|continue> \u3067 adjust \u3092\u7D42\u3048\u3066\u304B\u3089\u547C\u3093\u3067\u304F\u3060\u3055\u3044` : null;
+  return st.adjust && !ADJUST_ALLOWED.has(cmd) ? `adjust の間は ${cmd} を使えません。codiel-state adjust-end --slug ${st.runId} --to <フェーズ|continue> で adjust を終えてから呼んでください` : null;
 }
 function intentDocsOf(st) {
-  return /* @__PURE__ */ new Set([st.intent, ...(st.subs ?? []).map((e) => e.intent)]);
+  return new Set([st.intent, ...(st.subs ?? []).map((e) => e.intent)]);
 }
 function adjustSkips(st) {
   const docs = intentDocsOf(st);
@@ -1226,16 +1609,17 @@ function beginAdjust(root, st, startHead) {
   const from = stage ? "adjust" : st.phase ?? "intent";
   const head = gitHead(root);
   if (!head)
-    fail("adjust \u306E\u8D77\u70B9\u306E HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F)");
+    fail("adjust の起点の HEAD を読めません(git rev-parse HEAD が失敗した)");
   const tree = gitTreeFingerprint(root, adjustSkips(st));
-  if (tree === null) fail("\u4F5C\u696D\u30C4\u30EA\u30FC\u306E\u72B6\u614B\u3092\u8AAD\u3081\u307E\u305B\u3093(git status \u304C\u5931\u6557\u3057\u305F)");
+  if (tree === null)
+    fail("作業ツリーの状態を読めません(git status が失敗した)");
   st.adjust = {
     from,
     fromRunStatus: st.status === "awaiting_human" ? "awaiting_human" : "active",
     fromPhaseStatus: st.phases[from]?.status ?? "pending",
     startHead: startHead ?? head,
     startTree: tree,
-    at: (/* @__PURE__ */ new Date()).toISOString()
+    at: new Date().toISOString()
   };
   if (stage) {
     st.phases.adjust.status = "in_progress";
@@ -1245,23 +1629,24 @@ function beginAdjust(root, st, startHead) {
 }
 function adjustContinueProblem(root, st, adjust) {
   const head = gitHead(root);
-  if (!head) return "HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F)";
+  if (!head)
+    return "HEAD を読めません(git rev-parse HEAD が失敗した)";
   if (!isAncestor(root, adjust.startHead, head))
-    return `\u8D77\u70B9\u306E HEAD(${adjust.startHead})\u304C\u3001\u4ECA\u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`;
+    return `起点の HEAD(${adjust.startHead})が、今の HEAD(${head})の祖先ではありません`;
   const changed = changedPathsSince(root, adjust.startHead);
   if (!changed)
-    return `\u8D77\u70B9\u306E\u5F8C\u306E\u5909\u66F4\u3092\u8AAD\u3081\u307E\u305B\u3093(git diff ${adjust.startHead} HEAD \u304C\u5931\u6557\u3057\u305F)`;
+    return `起点の後の変更を読めません(git diff ${adjust.startHead} HEAD が失敗した)`;
   const docs = intentDocsOf(st);
   const extra = changed.filter((p) => !docs.has(p));
   if (extra.length > 0)
-    return `\u8D77\u70B9\u306E\u5F8C\u306B\u3001intent \u6587\u66F8\u306E\u307B\u304B\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${adjust.startHead}..${head}: ${extra.join(", ")})`;
+    return `起点の後に、intent 文書のほかのファイルのコミットがあります(${adjust.startHead}..${head}: ${extra.join(", ")})`;
   if (st.branch !== null) {
     const current = gitCurrentBranch(root);
     if (current !== st.branch)
-      return `\u4ECA\u306E\u30D6\u30E9\u30F3\u30C1(${current ?? "\u306A\u3057"})\u304C run \u306E\u30D6\u30E9\u30F3\u30C1(${st.branch})\u3068\u9055\u3044\u307E\u3059`;
+      return `今のブランチ(${current ?? "なし"})が run のブランチ(${st.branch})と違います`;
   }
   if (gitTreeFingerprint(root, adjustSkips(st)) !== adjust.startTree)
-    return "\u4F5C\u696D\u30C4\u30EA\u30FC\u304C\u3001\u8D77\u70B9\u304B\u3089 intent \u6587\u66F8\u306E\u307B\u304B\u3082\u5909\u308F\u3063\u3066\u3044\u307E\u3059";
+    return "作業ツリーが、起点から intent 文書のほかも変わっています";
   return null;
 }
 function dropSubState(parent, entry) {
@@ -1274,7 +1659,8 @@ function dropSubState(parent, entry) {
 }
 function adjustChangedProduct(root, st, startHead) {
   const changed = changedPathsSince(root, startHead);
-  if (!changed) return true;
+  if (!changed)
+    return true;
   let dirs = [];
   try {
     const cfg = readCodielDirs(root);
@@ -1283,43 +1669,33 @@ function adjustChangedProduct(root, st, startHead) {
     dirs = [];
   }
   const docs = intentDocsOf(st);
-  return changed.some(
-    (p) => !docs.has(p) && !INTENT_PATH_RE.test(p) && !dirs.some((d) => d === "." || p === d || p.startsWith(`${d}/`))
-  );
+  return changed.some((p) => !docs.has(p) && !INTENT_PATH_RE.test(p) && !dirs.some((d) => d === "." || p === d || p.startsWith(`${d}/`)));
 }
 function rewindRun(root, run, to, opts) {
   const st = run.state;
-  if (!PHASES.includes(to)) fail(`\u4E0D\u6B63\u306A --to: ${to}`);
-  if (to === "finalize") fail("--to \u306B finalize \u306F\u6E21\u305B\u307E\u305B\u3093");
+  if (!PHASES.includes(to))
+    fail(`不正な --to: ${to}`);
+  if (to === "finalize")
+    fail("--to に finalize は渡せません");
   if ((MODE_SKIPPED[modeOf(st)] ?? []).includes(to))
-    fail(`--to ${to} \u306F mode: ${modeOf(st)} \u306E run \u304C\u6301\u305F\u306A\u3044\u30D5\u30A7\u30FC\u30BA\u3067\u3059`);
+    fail(`--to ${to} は mode: ${modeOf(st)} の run が持たないフェーズです`);
   const firstOpen = PHASES.find((ph) => st.phases[ph]?.status !== "passed");
   if (firstOpen && PHASES.indexOf(to) > PHASES.indexOf(firstOpen))
-    fail(
-      `--to \u306B\u306F\u3001\u6700\u521D\u306E passed \u3067\u306A\u3044\u30D5\u30A7\u30FC\u30BA(${firstOpen})\u304B\u3001\u305D\u308C\u3088\u308A\u524D\u306E\u30D5\u30A7\u30FC\u30BA\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${to}`
-    );
+    fail(`--to には、最初の passed でないフェーズ(${firstOpen})か、それより前のフェーズを渡してください: ${to}`);
   const waits = st.waits ?? [];
   if (waits.length > 0)
-    fail(
-      `\u5F85\u3061\u304C\u6B8B\u3063\u3066\u3044\u307E\u3059: ${waits.map((w) => w.id).join(", ")}\u3002\u59D4\u8B72\u3092\u6B62\u3081\u308B\u304B\u5B8C\u4E86\u3092\u5F85\u3063\u3066\u7247\u4ED8\u3051\u3066\u304B\u3089\u547C\u3093\u3067\u304F\u3060\u3055\u3044`
-    );
+    fail(`待ちが残っています: ${waits.map((w) => w.id).join(", ")}。委譲を止めるか完了を待って片付けてから呼んでください`);
   if (st.branch !== null && !opts.allowOffBranch) {
     const current = gitCurrentBranch(root);
     if (current !== st.branch)
-      fail(
-        `\u4ECA\u306E\u30D6\u30E9\u30F3\u30C1(${current ?? "\u306A\u3057"})\u304C run \u306E\u30D6\u30E9\u30F3\u30C1(${st.branch})\u3068\u9055\u3044\u307E\u3059\u3002git switch ${st.branch} \u3057\u3066\u304B\u3089\u547C\u3093\u3067\u304F\u3060\u3055\u3044`
-      );
+      fail(`今のブランチ(${current ?? "なし"})が run のブランチ(${st.branch})と違います。git switch ${st.branch} してから呼んでください`);
   }
   const dirty = gitDirtyPaths(root);
   if (dirty === null)
-    fail("\u30B3\u30DF\u30C3\u30C8\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092\u8AAD\u3081\u307E\u305B\u3093(git status \u304C\u5931\u6557\u3057\u305F)");
-  const extra = (dirty ?? []).filter(
-    (p) => !CODIEL_LOCAL_DIRS.some((d) => p.startsWith(d)) && !opts.ignorePaths.includes(p)
-  );
+    fail("コミットしていない変更を読めません(git status が失敗した)");
+  const extra = (dirty ?? []).filter((p) => !CODIEL_LOCAL_DIRS.some((d) => p.startsWith(d)) && !opts.ignorePaths.includes(p));
   if (extra.length > 0)
-    fail(
-      `\u30B3\u30DF\u30C3\u30C8\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u304C\u3042\u308A\u307E\u3059: ${extra.join(", ")}\u3002\u30B3\u30DF\u30C3\u30C8\u3059\u308B\u304B\u7247\u4ED8\u3051\u3066\u304B\u3089\u547C\u3093\u3067\u304F\u3060\u3055\u3044`
-    );
+    fail(`コミットしていない変更があります: ${extra.join(", ")}。コミットするか片付けてから呼んでください`);
   const stageIdx = STAGES.findIndex((s) => s.includes(to));
   const rewound = STAGES.slice(stageIdx).flat().filter((ph) => !isModeSkipped(st, ph));
   const kept = PHASES.filter((ph) => !rewound.includes(ph));
@@ -1328,22 +1704,14 @@ function rewindRun(root, run, to, opts) {
     ["test-code", st.testCode?.units],
     ["test-loop", st.testLoop?.units]
   ];
-  const leftovers = tables.flatMap(
-    ([ph, table]) => rewound.includes(ph) ? Object.values(table ?? {}).flatMap(
-      (e) => e.worktree && fs3.existsSync(path3.join(root, e.worktree)) ? [e.worktree] : []
-    ) : []
-  );
+  const leftovers = tables.flatMap(([ph, table]) => rewound.includes(ph) ? Object.values(table ?? {}).flatMap((e) => e.worktree && fs3.existsSync(path3.join(root, e.worktree)) ? [e.worktree] : []) : []);
   if (leftovers.length > 0)
-    fail(
-      `\u623B\u3059\u30D5\u30A7\u30FC\u30BA\u306E\u5358\u4F4D\u306E worktree \u304C\u6B8B\u3063\u3066\u3044\u307E\u3059: ${leftovers.join(", ")}\u3002worktree \u3068\u30D6\u30E9\u30F3\u30C1\u3092\u6D88\u3057\u3066\u304B\u3089\u547C\u3093\u3067\u304F\u3060\u3055\u3044`
-    );
+    fail(`戻すフェーズの単位の worktree が残っています: ${leftovers.join(", ")}。worktree とブランチを消してから呼んでください`);
   const head = gitHead(root);
   for (const ph of kept) {
     const h = st.phases[ph]?.passedHead;
     if (h && (!head || !isAncestor(root, h, head)))
-      fail(
-        `\u623B\u3055\u306A\u3044 ${ph} \u306E\u30B2\u30FC\u30C8\u3092\u901A\u3057\u305F HEAD(${h})\u304C\u3001\u4ECA\u306E HEAD(${head ?? "\u306A\u3057"})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002--to ${ph} \u304B\u3001\u305D\u308C\u3088\u308A\u524D\u306E\u30D5\u30A7\u30FC\u30BA\u304B\u3089\u623B\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`戻さない ${ph} のゲートを通した HEAD(${h})が、今の HEAD(${head ?? "なし"})の祖先ではありません。--to ${ph} か、それより前のフェーズから戻してください`);
   }
   try {
     const dir = path3.dirname(run.statePath);
@@ -1360,15 +1728,14 @@ function rewindRun(root, run, to, opts) {
       const prefixes = rewound.flatMap((ph) => STEP_DIR_PREFIXES[ph] ?? []);
       for (const name of fs3.readdirSync(stepsDir)) {
         const move = prefixes.some((p) => name.startsWith(p)) || name === "intent-sync" && rewound.includes("intent-sync");
-        if (!move) continue;
+        if (!move)
+          continue;
         fs3.mkdirSync(path3.join(dest, "steps"), { recursive: true });
         fs3.renameSync(path3.join(stepsDir, name), path3.join(dest, "steps", name));
       }
     }
   } catch (e) {
-    fail(
-      `\u30D5\u30A7\u30FC\u30BA\u3092\u623B\u3059\u524D\u306E\u8A18\u9332\u3092 rewinds/ \u306B\u79FB\u305B\u307E\u305B\u3093: ${e.message}\u3002${path3.dirname(run.statePath)} \u306E rewinds/ \u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-    );
+    fail(`フェーズを戻す前の記録を rewinds/ に移せません: ${e.message}。${path3.dirname(run.statePath)} の rewinds/ を確かめてから呼び直してください`);
   }
   if (CODE_WRITING_PHASES.some((ph) => st.phases[ph]?.startHead) || opts.adjustStartHead && adjustChangedProduct(root, st, opts.adjustStartHead))
     st.implementedBeforeRewind = true;
@@ -1379,13 +1746,18 @@ function rewindRun(root, run, to, opts) {
       verdict: null,
       note: null
     };
-  if (rewound.includes("implement")) delete st.implement;
-  if (rewound.includes("test-code")) delete st.testCode;
-  if (rewound.includes("test-loop")) delete st.testLoop;
+  if (rewound.includes("implement"))
+    delete st.implement;
+  if (rewound.includes("test-code"))
+    delete st.testCode;
+  if (rewound.includes("test-loop"))
+    delete st.testLoop;
   delete st.testEdit;
   delete st.domain;
-  if (head) st.rebaseHead = head;
-  else delete st.rebaseHead;
+  if (head)
+    st.rebaseHead = head;
+  else
+    delete st.rebaseHead;
   st.status = "active";
   st.phase = to;
   st.stopReason = null;
@@ -1394,35 +1766,32 @@ function main(argv, root = process.cwd()) {
   const { pos, flags, bools } = parseArgs(argv);
   const cmd = pos[0];
   if ("sub" in flags && !SUB_COMMANDS.has(cmd) && !SUB_TABLE_COMMANDS.has(cmd))
-    fail(`${cmd ?? "(\u30B3\u30DE\u30F3\u30C9\u306A\u3057)"} \u306F --sub \u3092\u53D7\u3051\u307E\u305B\u3093`);
+    fail(`${cmd ?? "(コマンドなし)"} は --sub を受けません`);
   const subTarget = "sub" in flags && SUB_COMMANDS.has(cmd) ? resolveSub(root, flags, cmd) : null;
   const gitRoot = subTarget ? subTarget.gitRoot : root;
   const load = (allowLegacy = false) => {
     const r = subTarget ? subTarget.latest : loadRun(root, flags, allowLegacy);
     const problem = adjustProblem(r.state, cmd);
-    if (problem) fail(problem);
+    if (problem)
+      fail(problem);
     return r;
   };
   if (cmd === "init") {
     const slug = flags.slug;
-    if (!slug) fail("--slug \u304C\u5FC5\u8981\u3067\u3059");
+    if (!slug)
+      fail("--slug が必要です");
     if (!SLUG_RE.test(slug) || slug.length > SLUG_MAX)
-      fail(
-        `\u4E0D\u6B63\u306A --slug: ${slug}\u3002\u82F1\u5C0F\u6587\u5B57\u3068\u6570\u5B57\u3092\u30CF\u30A4\u30D5\u30F3\u3067\u3064\u306A\u3044\u3060 ${SLUG_MAX} \u6587\u5B57\u4EE5\u5185\u306B\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`不正な --slug: ${slug}。英小文字と数字をハイフンでつないだ ${SLUG_MAX} 文字以内にしてください`);
     if (V1_RUN_RE.test(slug))
-      fail(
-        `--slug \u306B issue-<N> \u306E\u5F62\u306F\u4F7F\u3048\u307E\u305B\u3093(codiel 0.x \u306E run \u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3068\u91CD\u306A\u308B\u305F\u3081): ${slug}`
-      );
+      fail(`--slug に issue-<N> の形は使えません(codiel 0.x の run ディレクトリと重なるため): ${slug}`);
     const rawIntent = flags.intent;
-    if (!rawIntent) fail("--intent \u304C\u5FC5\u8981\u3067\u3059");
+    if (!rawIntent)
+      fail("--intent が必要です");
     if (path3.isAbsolute(rawIntent))
-      fail(`--intent \u306B\u306F repoRoot \u76F8\u5BFE\u306E\u30D1\u30B9\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${rawIntent}`);
+      fail(`--intent には repoRoot 相対のパスを渡してください: ${rawIntent}`);
     const intent = path3.posix.normalize(rawIntent.replaceAll("\\", "/"));
     if (!INTENT_PATH_RE.test(intent))
-      fail(
-        `--intent \u306B\u306F docs/intents/ \u76F4\u4E0B\u306E .md \u3092 repoRoot \u76F8\u5BFE\u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${rawIntent}`
-      );
+      fail(`--intent には docs/intents/ 直下の .md を repoRoot 相対で渡してください: ${rawIntent}`);
     const services = servicesOf(flags);
     const issue = issueOf(flags, services.ticket);
     const scale = oneOf(flags, "scale", ["standard", "light"]);
@@ -1431,48 +1800,36 @@ function main(argv, root = process.cwd()) {
       "intents"
     ]);
     const upload = imageUpload(flags, services);
-    const domainMode = "domain-mode" in flags ? oneOf(flags, "domain-mode", ["mapped", "unscoped"]) : void 0;
+    const domainMode = "domain-mode" in flags ? oneOf(flags, "domain-mode", ["mapped", "unscoped"]) : undefined;
     const mode = "mode" in flags ? oneOf(flags, "mode", ["standard", "workflow"]) : "standard";
     if (mode === "workflow" && scale === "light")
-      fail("--mode workflow \u306E run \u306F --scale standard \u3067\u4F5C\u3063\u3066\u304F\u3060\u3055\u3044");
+      fail("--mode workflow の run は --scale standard で作ってください");
     if (hasLegacyTries(root, slug))
-      fail(
-        `slug ${slug} \u306F 1.2 \u4EE5\u524D\u306E codiel \u3067\u59CB\u3081\u305F run(.codiel/runs/${slug}/try-<n>/)\u3067\u3059\u30021.3 \u3067\u306F\u7D9A\u3051\u3089\u308C\u307E\u305B\u3093\u3002intent \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u3068 frontmatter \u306E run \u3092\u65B0\u3057\u3044 slug \u306B\u4ED8\u3051\u76F4\u3057\u3066\u304B\u3089 init \u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`slug ${slug} は 1.2 以前の codiel で始めた run(.codiel/runs/${slug}/try-<n>/)です。1.3 では続けられません。` + "intent のファイル名と frontmatter の run を新しい slug に付け直してから init してください");
     if (fs3.existsSync(runStatePath(root, slug)))
-      fail(
-        `slug ${slug} \u306E run \u306F\u65E2\u306B\u3042\u308A\u307E\u3059\u3002\u6B62\u307E\u3063\u305F run \u306F codiel-state reopen --slug ${slug} \u3067\u518D\u958B\u3057\u3001\u65B0\u3057\u304F\u59CB\u3081\u308B\u306A\u3089\u5225\u306E slug \u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044`
-      );
-    const others = allRuns(root).filter(
-      (r) => !r.legacy && r.state.runId !== slug && (r.state.status === "active" || r.state.status === "awaiting_human")
-    );
+      fail(`slug ${slug} の run は既にあります。止まった run は codiel-state reopen --slug ${slug} で再開し、新しく始めるなら別の slug を選んでください`);
+    const others = allRuns(root).filter((r) => !r.legacy && r.state.runId !== slug && (r.state.status === "active" || r.state.status === "awaiting_human"));
     if (others.length > 0)
-      fail(
-        `\u5225\u306E slug \u306B\u672A\u5B8C\u4E86\u306E run \u304C\u3042\u308A\u307E\u3059: ${others.map((r) => `${r.state.runId}(status: ${r.state.status})`).join(", ")}\u3002\u540C\u6642\u306B\u9032\u3081\u3089\u308C\u308B run \u306F 1 \u3064\u3060\u3051\u3067\u3059\u3002\u518D\u958B\u3057\u306A\u3044 run \u3092 finalize \u304B codiel-state stop --slug <slug> --reason <\u7406\u7531> \u3067\u7D42\u7AEF\u306B\u3057\u3066\u304B\u3089 init \u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044(orchestrating-runs \u306E \xA71)`
-      );
-    stoppedAdjustProblem(root, slug, "\u958B\u59CB");
+      fail(`別の slug に未完了の run があります: ${others.map((r) => `${r.state.runId}(status: ${r.state.status})`).join(", ")}。` + "同時に進められる run は 1 つだけです。再開しない run を finalize か codiel-state stop --slug <slug> --reason <理由> で終端にしてから init し直してください(orchestrating-runs の §1)");
+    stoppedAdjustProblem(root, slug, "開始");
     if (gitBranchExists(root, `codiel/${slug}`))
-      fail(
-        `\u30D6\u30E9\u30F3\u30C1 codiel/${slug} \u304C\u65E2\u306B\u3042\u308A\u307E\u3059\u304C\u3001slug ${slug} \u306E run \u306F\u3042\u308A\u307E\u305B\u3093\u3002\u30D6\u30E9\u30F3\u30C1\u3092\u6D88\u3059\u304B\u3001\u5225\u306E slug \u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044`
-      );
+      fail(`ブランチ codiel/${slug} が既にありますが、slug ${slug} の run はありません。ブランチを消すか、別の slug を選んでください`);
     const dir = runDir(root, slug);
     fs3.mkdirSync(path3.join(dir, "reports"), { recursive: true });
-    const state = newState(
-      slug,
-      {
-        issue,
-        intent,
-        branch: bools.has("intent-only") ? null : `codiel/${slug}`,
-        ...services,
-        scale,
-        imageUpload: upload,
-        knowledgeTarget
-      },
-      mode
-    );
-    if (flags["base-branch"]) state.baseBranch = flags["base-branch"];
+    const state = newState(slug, {
+      issue,
+      intent,
+      branch: bools.has("intent-only") ? null : `codiel/${slug}`,
+      ...services,
+      scale,
+      imageUpload: upload,
+      knowledgeTarget
+    }, mode);
+    if (flags["base-branch"])
+      state.baseBranch = flags["base-branch"];
     Object.assign(state, ticketTarget(root, services.ticket));
-    if (domainMode) state.domainMode = domainMode;
+    if (domainMode)
+      state.domainMode = domainMode;
     const p = runStatePath(root, slug);
     writeState(p, state);
     return ok({ statePath: p, state });
@@ -1481,52 +1838,41 @@ function main(argv, root = process.cwd()) {
     const parent = loadRun(root, flags);
     const pst = parent.state;
     const adjusting = adjustProblem(pst, cmd);
-    if (adjusting) fail(adjusting);
+    if (adjusting)
+      fail(adjusting);
     if (modeOf(pst) !== "workflow")
-      fail(
-        `sub-add \u306F mode \u304C workflow \u306E run \u3067\u3060\u3051\u4F7F\u3048\u307E\u3059(mode: ${modeOf(pst)})`
-      );
-    if (TERMINAL.has(pst.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${pst.status}`);
+      fail(`sub-add は mode が workflow の run でだけ使えます(mode: ${modeOf(pst)})`);
+    if (TERMINAL.has(pst.status))
+      fail(`すでに終端状態です: ${pst.status}`);
     if (pst.phases.workflow.status !== "pending")
-      fail(
-        `sub-add \u306F workflow \u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u308B\u524D\u306B\u3060\u3051\u4F7F\u3048\u307E\u3059(workflow: ${pst.phases.workflow.status})`
-      );
+      fail(`sub-add は workflow フェーズを始める前にだけ使えます(workflow: ${pst.phases.workflow.status})`);
     const sub = flags.sub;
-    if (!sub) fail("--sub \u304C\u5FC5\u8981\u3067\u3059");
+    if (!sub)
+      fail("--sub が必要です");
     if (!SLUG_RE.test(sub) || sub.length > SLUG_MAX)
-      fail(
-        `\u4E0D\u6B63\u306A --sub: ${sub}\u3002\u82F1\u5C0F\u6587\u5B57\u3068\u6570\u5B57\u3092\u30CF\u30A4\u30D5\u30F3\u3067\u3064\u306A\u3044\u3060 ${SLUG_MAX} \u6587\u5B57\u4EE5\u5185\u306B\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`不正な --sub: ${sub}。英小文字と数字をハイフンでつないだ ${SLUG_MAX} 文字以内にしてください`);
     if (bools.has("merged"))
-      fail(
-        "sub-add \u306E --merged \u306F 1.3 \u3067\u7121\u304F\u306A\u308A\u307E\u3057\u305F\u3002\u9032\u307F\u306E\u8868\u306F run \u306E state \u306B\u6B8B\u308A\u7D9A\u3051\u308B\u306E\u3067\u3001\u767B\u9332\u3057\u76F4\u3055\u305A\u306B\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044"
-      );
+      fail("sub-add の --merged は 1.3 で無くなりました。進みの表は run の state に残り続けるので、登録し直さずに使ってください");
     const subs = pst.subs ?? [];
     const same = subs.find((e) => e.slug === sub);
     if (same?.dropped)
-      fail(
-        `\u30B5\u30D6 intent ${sub} \u306F sub-drop \u3067\u5916\u3057\u3066\u3044\u307E\u3059\u3002\u5916\u3057\u305F slug \u306F\u4F7F\u3044\u76F4\u305B\u306A\u3044\u306E\u3067\u3001\u5225\u306E slug \u3067\u767B\u9332\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
-    if (same) fail(`\u30B5\u30D6 intent \u306F\u767B\u9332\u6E08\u307F\u3067\u3059: ${sub}`);
+      fail(`サブ intent ${sub} は sub-drop で外しています。外した slug は使い直せないので、別の slug で登録してください`);
+    if (same)
+      fail(`サブ intent は登録済みです: ${sub}`);
     const rawIntent = flags.intent;
-    if (!rawIntent) fail("--intent \u304C\u5FC5\u8981\u3067\u3059");
+    if (!rawIntent)
+      fail("--intent が必要です");
     const intent = path3.posix.normalize(rawIntent.replaceAll("\\", "/"));
     if (!INTENT_PATH_RE.test(intent))
-      fail(
-        `--intent \u306B\u306F docs/intents/ \u76F4\u4E0B\u306E .md \u3092 repoRoot \u76F8\u5BFE\u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${rawIntent}`
-      );
+      fail(`--intent には docs/intents/ 直下の .md を repoRoot 相対で渡してください: ${rawIntent}`);
     if (intent === pst.intent || subs.some((e) => !e.dropped && e.intent === intent))
-      fail(
-        `--intent \u304C\u3001\u89AA\u306E intent \u304B\u767B\u9332\u6E08\u307F\u306E\u30B5\u30D6 intent \u3068\u540C\u3058\u3067\u3059: ${intent}`
-      );
+      fail(`--intent が、親の intent か登録済みのサブ intent と同じです: ${intent}`);
     const issue = issueOf(flags, pst.ticket);
     const scale = oneOf(flags, "scale", ["standard", "light"]);
     const depends = (flags.depends ?? "").split(",").map((d) => d.trim()).filter((d) => d !== "");
     for (const d of depends)
       if (!subs.some((e) => e.slug === d && !e.dropped))
-        fail(
-          `--depends \u306E\u30B5\u30D6 intent \u304C\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093: ${d}\u3002\u4F9D\u5B58\u5148\u304B\u3089\u9806\u306B sub-add \u3057\u3066\u304F\u3060\u3055\u3044`
-        );
+        fail(`--depends のサブ intent が登録されていません: ${d}。依存先から順に sub-add してください`);
     const k = Math.max(0, ...subs.map((e) => e.k)) + 1;
     const entry = {
       k,
@@ -1553,55 +1899,48 @@ function main(argv, root = process.cwd()) {
     const parent = loadRun(root, flags);
     const entry = findSub(parent, flags.sub);
     if (TERMINAL.has(parent.state.status))
-      fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${parent.state.status}`);
+      fail(`すでに終端状態です: ${parent.state.status}`);
     if (entry.dropped)
-      fail(`\u30B5\u30D6 intent ${entry.slug} \u306F sub-drop \u3067\u5916\u3057\u3066\u3044\u307E\u3059`);
+      fail(`サブ intent ${entry.slug} は sub-drop で外しています`);
     if (bools.has("merged") && !entry.merged) {
       let fixLoop;
       try {
         fixLoop = readSubState(parent, entry.slug).phases?.["fix-loop"]?.status;
       } catch {
-        fixLoop = void 0;
+        fixLoop = undefined;
       }
       if (fixLoop !== "passed")
-        fail(
-          `--merged \u306F\u3001fix-loop \u304C passed \u306E\u30B5\u30D6 intent \u306B\u3060\u3051\u4ED8\u3051\u3089\u308C\u307E\u3059(fix-loop: ${fixLoop ?? "state \u3092\u8AAD\u3081\u307E\u305B\u3093"})`
-        );
+        fail(`--merged は、fix-loop が passed のサブ intent にだけ付けられます(fix-loop: ${fixLoop ?? "state を読めません"})`);
       entry.merged = true;
     }
     if ("worktree" in flags) {
       const wt = normalizeRel(flags.worktree ?? "");
       if (wt !== `.codiel/worktrees/${parent.state.runId}/${entry.slug}`)
-        fail(
-          `--worktree \u306F .codiel/worktrees/${parent.state.runId}/${entry.slug} \u306B\u3057\u3066\u304F\u3060\u3055\u3044: ${flags.worktree}`
-        );
+        fail(`--worktree は .codiel/worktrees/${parent.state.runId}/${entry.slug} にしてください: ${flags.worktree}`);
       entry.worktree = wt;
     }
     if ("branch" in flags) {
       const prefix = `codiel/${parent.state.runId}--${entry.slug}`;
       if (!new RegExp(`^${prefix}(\\.r[1-9]\\d*)?$`).test(flags.branch ?? ""))
-        fail(
-          `--branch \u306F ${prefix} \u304B\u3001\u305D\u306E\u672B\u5C3E\u306B .r<\u756A\u53F7> \u3092\u4ED8\u3051\u305F\u540D\u524D\u306B\u3057\u3066\u304F\u3060\u3055\u3044: ${flags.branch}`
-        );
+        fail(`--branch は ${prefix} か、その末尾に .r<番号> を付けた名前にしてください: ${flags.branch}`);
       entry.branch = flags.branch;
     }
     if ("base" in flags) {
       if (!COMMIT_ID_RE.test(flags.base ?? ""))
-        fail(
-          `--base \u306B\u306F\u30B3\u30DF\u30C3\u30C8\u306E ID(40 \u6841\u304B 64 \u6841\u306E 16 \u9032\u6570)\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${flags.base}`
-        );
+        fail(`--base にはコミットの ID(40 桁か 64 桁の 16 進数)を渡してください: ${flags.base}`);
       entry.base = flags.base;
     }
     for (const name of ["round", "failures"])
       if (name in flags) {
         const min = name === "round" ? 1 : 0;
         if (!/^\d+$/.test(flags[name] ?? "") || !Number.isSafeInteger(Number(flags[name])) || Number(flags[name]) < min)
-          fail(`\u4E0D\u6B63\u306A --${name}: ${flags[name]}`);
+          fail(`不正な --${name}: ${flags[name]}`);
         entry[name] = Number(flags[name]);
       }
     for (const name of ["delegation", "ask"])
       if (name in flags) {
-        if (flags[name] === void 0) fail(`--${name} \u306B\u5024\u304C\u5FC5\u8981\u3067\u3059`);
+        if (flags[name] === undefined)
+          fail(`--${name} に値が必要です`);
         if (flags[name] === "") {
           delete entry[name];
           continue;
@@ -1610,21 +1949,23 @@ function main(argv, root = process.cwd()) {
         try {
           value = JSON.parse(flags[name]);
         } catch {
-          fail(`--${name} \u304C JSON \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${flags[name]}`);
+          fail(`--${name} が JSON ではありません: ${flags[name]}`);
         }
         if (typeof value !== "object" || value === null || Array.isArray(value))
-          fail(
-            `--${name} \u306B\u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${flags[name]}`
-          );
+          fail(`--${name} には JSON のオブジェクトを渡してください: ${flags[name]}`);
         entry[name] = value;
       }
     if ("ruling" in flags) {
-      if (flags.ruling === void 0) fail("--ruling \u306B\u5024\u304C\u5FC5\u8981\u3067\u3059");
-      if (flags.ruling) entry.ruling = flags.ruling;
-      else delete entry.ruling;
+      if (flags.ruling === undefined)
+        fail("--ruling に値が必要です");
+      if (flags.ruling)
+        entry.ruling = flags.ruling;
+      else
+        delete entry.ruling;
     }
     if ("applied-wait" in flags) {
-      if (!flags["applied-wait"]) fail("--applied-wait \u304C\u7A7A\u3067\u3059");
+      if (!flags["applied-wait"])
+        fail("--applied-wait が空です");
       entry.appliedWait = flags["applied-wait"];
     }
     writeState(parent.statePath, parent.state);
@@ -1635,138 +1976,101 @@ function main(argv, root = process.cwd()) {
     const entry = findSub(parent, flags.sub);
     const pst = parent.state;
     if (TERMINAL.has(pst.status))
-      fail(
-        `\u89AA\u306E run \u304C\u7D42\u7AEF\u72B6\u614B\u3067\u3059(${pst.status})\u3002\u30B5\u30D6 intent \u306E state \u306F\u4F5C\u308A\u76F4\u305B\u307E\u305B\u3093`
-      );
-    if (entry.merged) fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u3067\u3059`);
+      fail(`親の run が終端状態です(${pst.status})。サブ intent の state は作り直せません`);
+    if (entry.merged)
+      fail(`サブ intent ${entry.slug} はマージ済みです`);
     if (entry.dropped)
-      fail(`\u30B5\u30D6 intent ${entry.slug} \u306F sub-drop \u3067\u5916\u3057\u3066\u3044\u307E\u3059`);
-    subWaitingGate(parent, entry, "\u4F5C\u308A\u76F4\u305B\u307E\u305B\u3093");
+      fail(`サブ intent ${entry.slug} は sub-drop で外しています`);
+    subWaitingGate(parent, entry, "作り直せません");
     const from = flags.from;
     if (!from || !SUB_RESET_FROM.includes(from))
-      fail(
-        `--from \u306B\u306F\u30B5\u30D6\u304C\u9032\u3081\u308B\u30D5\u30A7\u30FC\u30BA\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044(${SUB_RESET_FROM.join("\u30FB")}): ${from}`
-      );
+      fail(`--from にはサブが進めるフェーズを渡してください(${SUB_RESET_FROM.join("・")}): ${from}`);
     let m = 0;
     try {
       m = nextResetOf(parent, entry.slug);
     } catch (e) {
-      fail(`\u30B5\u30D6\u306E archive \u3092\u8AAD\u3081\u307E\u305B\u3093: ${e.message}`);
+      fail(`サブの archive を読めません: ${e.message}`);
     }
     if (!entry.worktree)
-      fail(
-        `\u30B5\u30D6 intent ${entry.slug} \u306E worktree \u304C\u8A18\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002sub-update --worktree \u3067\u8A18\u9332\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`サブ intent ${entry.slug} の worktree が記録されていません。sub-update --worktree で記録してください`);
     const wt = path3.join(root, entry.worktree);
     const problem = subWorktreeProblem(wt);
-    if (problem) fail(problem);
+    if (problem)
+      fail(problem);
     const common = gitCommonDir(root);
     if (!common || gitCommonDir(wt) !== common)
-      fail(
-        `\u30B5\u30D6\u306E worktree \u304C\u3001\u30E1\u30A4\u30F3\u306E\u4F5C\u696D\u30C4\u30EA\u30FC\u3068\u540C\u3058\u30EA\u30DD\u30B8\u30C8\u30EA\u306E worktree \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${wt}\u3002git worktree add \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`サブの worktree が、メインの作業ツリーと同じリポジトリの worktree ではありません: ${wt}。git worktree add で作り直してください`);
     const head = gitHead(wt);
     if (!head)
-      fail(
-        `\u30B5\u30D6\u306E worktree \u306E HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F): ${wt}`
-      );
+      fail(`サブの worktree の HEAD を読めません(git rev-parse HEAD が失敗した): ${wt}`);
     const current = gitCurrentBranch(wt);
     if (current !== entry.branch)
-      fail(
-        `\u30B5\u30D6\u306E worktree \u306E\u30D6\u30E9\u30F3\u30C1(${current ?? "\u306A\u3057"})\u304C\u3001\u9032\u307F\u306E\u8868\u306E branch(${entry.branch})\u3068\u9055\u3044\u307E\u3059\u3002sub-update --branch \u3067\u8A18\u9332\u3057\u3066\u304B\u3089\u547C\u3093\u3067\u304F\u3060\u3055\u3044`
-      );
+      fail(`サブの worktree のブランチ(${current ?? "なし"})が、進みの表の branch(${entry.branch})と違います。sub-update --branch で記録してから呼んでください`);
     const dir = subDir(parent, entry.slug);
     const subStatePath = path3.join(dir, "state.json");
     let old = null;
     try {
-      const st2 = readSubState(parent, entry.slug);
-      if (isSubStateShape(st2)) old = st2;
+      const st = readSubState(parent, entry.slug);
+      if (isSubStateShape(st))
+        old = st;
     } catch {
       old = null;
     }
     if (!old && from !== "design")
-      fail(
-        `\u30B5\u30D6\u306E state \u3092\u8AAD\u3081\u307E\u305B\u3093: ${subStatePath}\u3002\u58CA\u308C\u305F state \u306F --from design \u3067\u3060\u3051\u4F5C\u308A\u76F4\u305B\u307E\u3059`
-      );
+      fail(`サブの state を読めません: ${subStatePath}。壊れた state は --from design でだけ作り直せます`);
     const parentBranch = `codiel/${pst.runId}`;
     const parentHead = gitBranchHead(root, parentBranch);
-    if (!parentHead) fail(`\u89AA\u30D6\u30E9\u30F3\u30C1 ${parentBranch} \u3092\u8AAD\u3081\u307E\u305B\u3093`);
+    if (!parentHead)
+      fail(`親ブランチ ${parentBranch} を読めません`);
     if (from !== "fix-loop") {
       if (!entry.base || !COMMIT_ID_RE.test(entry.base))
-        fail(
-          `\u9032\u307F\u306E\u8868\u306E base \u304C\u30B3\u30DF\u30C3\u30C8\u306E ID \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${entry.base ?? "\u306A\u3057"}`
-        );
+        fail(`進みの表の base がコミットの ID ではありません: ${entry.base ?? "なし"}`);
       if (!isAncestor(wt, entry.base, parentHead))
-        fail(
-          `\u9032\u307F\u306E\u8868\u306E base(${entry.base})\u304C\u3001\u89AA\u30D6\u30E9\u30F3\u30C1 ${parentBranch} \u306E\u4E0A\u306E\u30B3\u30DF\u30C3\u30C8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u89AA\u30D6\u30E9\u30F3\u30C1\u306E HEAD \u304B\u3089\u30D6\u30E9\u30F3\u30C1\u3092\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-        );
+        fail(`進みの表の base(${entry.base})が、親ブランチ ${parentBranch} の上のコミットではありません。親ブランチの HEAD からブランチを作り直してください`);
     }
     if (from === "design") {
       if (!entry.base || head !== entry.base)
-        fail(
-          `--from design \u306F\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E HEAD \u304B\u3089\u4F5C\u308A\u76F4\u3057\u305F\u30D6\u30E9\u30F3\u30C1\u3067\u3060\u3051\u4F7F\u3048\u307E\u3059(worktree \u306E HEAD: ${head}\u3001\u9032\u307F\u306E\u8868\u306E base: ${entry.base ?? "\u306A\u3057"})`
-        );
+        fail(`--from design は、親ブランチの HEAD から作り直したブランチでだけ使えます(worktree の HEAD: ${head}、進みの表の base: ${entry.base ?? "なし"})`);
     } else if (from === "implement") {
       const testCode = old?.phases["test-code"];
       if (testCode?.status !== "passed" || !testCode.passedHead)
-        fail(
-          "--from implement \u306F\u3001test-code \u3092\u901A\u3057\u305F\u30B5\u30D6\u3067\u3060\u3051\u4F7F\u3048\u307E\u3059\u3002--from design \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044"
-        );
+        fail("--from implement は、test-code を通したサブでだけ使えます。--from design で作り直してください");
       const oldHead = testCode?.passedHead;
       if (!entry.base || !isAncestor(wt, entry.base, head))
-        fail(
-          `\u9032\u307F\u306E\u8868\u306E base(${entry.base ?? "\u306A\u3057"})\u304C\u3001worktree \u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`
-        );
+        fail(`進みの表の base(${entry.base ?? "なし"})が、worktree の HEAD(${head})の祖先ではありません`);
       const base = entry.base;
       const oldBase = gitMergeBase(wt, oldHead, base);
       const before = oldBase ? rawDiff(wt, oldBase, oldHead) : null;
       const after = rawDiff(wt, base, head);
       if (before === null || after === null)
-        fail(
-          `\u524D\u306E\u56DE\u306E test-code \u307E\u3067\u306E\u5909\u66F4(${oldHead})\u3068\u3001\u7A4D\u307F\u76F4\u3057\u305F\u5909\u66F4\u3092\u6BD4\u3079\u3089\u308C\u307E\u305B\u3093\u3002--from design \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-        );
+        fail(`前の回の test-code までの変更(${oldHead})と、積み直した変更を比べられません。--from design で作り直してください`);
       if (before !== after)
-        fail(
-          `\u7A4D\u307F\u76F4\u3057\u305F\u5909\u66F4(${base}..${head})\u304C\u3001\u524D\u306E\u56DE\u306E test-code \u307E\u3067\u306E\u5909\u66F4\u3068\u9055\u3044\u307E\u3059\u3002test-code \u307E\u3067\u306E\u30B3\u30DF\u30C3\u30C8\u3060\u3051\u3092 cherry-pick \u3057\u3066\u304F\u3060\u3055\u3044\u3002\u89AA\u30D6\u30E9\u30F3\u30C1\u304C\u540C\u3058\u30D5\u30A1\u30A4\u30EB\u3092\u5909\u3048\u3066\u3044\u308B\u3068\u304D\u306F\u3001--from design \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-        );
+        fail(`積み直した変更(${base}..${head})が、前の回の test-code までの変更と違います。test-code までのコミットだけを cherry-pick してください。親ブランチが同じファイルを変えているときは、--from design で作り直してください`);
     } else {
       if (old?.phases.review?.status !== "passed")
-        fail(
-          "--from fix-loop \u306F\u3001review \u3092\u7D42\u3048\u305F\u30B5\u30D6\u3067\u3060\u3051\u4F7F\u3048\u307E\u3059\u3002--from implement \u304B --from design \u3067\u4F5C\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044"
-        );
+        fail("--from fix-loop は、review を終えたサブでだけ使えます。--from implement か --from design で作り直してください");
       const gate = old?.phases["fix-loop"]?.passedHead ?? old?.rebaseHead ?? old?.phases["test-loop"]?.passedHead;
       if (!gate)
-        fail("--from fix-loop \u306F\u3001test-loop \u3092\u901A\u3057\u305F\u30B5\u30D6\u3067\u3060\u3051\u4F7F\u3048\u307E\u3059");
+        fail("--from fix-loop は、test-loop を通したサブでだけ使えます");
       const gateHead = gate;
       if (!isAncestor(wt, gateHead, head))
-        fail(
-          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E HEAD(${gateHead})\u304C\u3001worktree \u306E HEAD(${head})\u306E\u7956\u5148\u3067\u306F\u3042\u308A\u307E\u305B\u3093`
-        );
+        fail(`前の回のゲートの HEAD(${gateHead})が、worktree の HEAD(${head})の祖先ではありません`);
       const own = ownCommitsSince(wt, gateHead, parentHead);
       if (!own)
-        fail(
-          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306E\u30B3\u30DF\u30C3\u30C8\u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-list ${gateHead}..HEAD --not ${parentBranch} \u304C\u5931\u6557\u3057\u305F)`
-        );
+        fail(`前の回のゲートの後のコミットを読めません(git rev-list ${gateHead}..HEAD --not ${parentBranch} が失敗した)`);
       const merges = mergesSince(wt, gateHead, parentHead);
-      if (!merges) fail("\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306E\u30DE\u30FC\u30B8\u30B3\u30DF\u30C3\u30C8\u3092\u8AAD\u3081\u307E\u305B\u3093");
-      const fake = (merges ?? []).filter(
-        (mc) => !mc.parents.some(
-          (p) => isAncestor(wt, p, parentHead) && !isAncestor(wt, p, gateHead)
-        )
-      );
+      if (!merges)
+        fail("前の回のゲートの後のマージコミットを読めません");
+      const fake = (merges ?? []).filter((mc) => !mc.parents.some((p) => isAncestor(wt, p, parentHead) && !isAncestor(wt, p, gateHead)));
       if (fake.length > 0)
-        fail(
-          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u3067\u306A\u3044\u30DE\u30FC\u30B8\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${fake.map((mc) => mc.commit).join(", ")})\u3002\u30B2\u30FC\u30C8\u3092\u901A\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
-        );
+        fail(`前の回のゲートの後に、親ブランチの取り込みでないマージコミットがあります(${fake.map((mc) => mc.commit).join(", ")})。ゲートを通していない変更を fix-loop の起点に含められません`);
       if ((own ?? []).length > 0)
-        fail(
-          `\u524D\u306E\u56DE\u306E\u30B2\u30FC\u30C8\u306E\u5F8C\u306B\u3001\u89AA\u30D6\u30E9\u30F3\u30C1\u306E\u53D6\u308A\u8FBC\u307F\u306E\u307B\u304B\u306E\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059(${(own ?? []).join(", ")})\u3002\u30B2\u30FC\u30C8\u3092\u901A\u3057\u3066\u3044\u306A\u3044\u5909\u66F4\u3092 fix-loop \u306E\u8D77\u70B9\u306B\u542B\u3081\u3089\u308C\u307E\u305B\u3093`
-        );
+        fail(`前の回のゲートの後に、親ブランチの取り込みのほかのコミットがあります(${(own ?? []).join(", ")})。ゲートを通していない変更を fix-loop の起点に含められません`);
     }
     const st = newSubState(parent, entry);
     st.rebaseHead = head;
     const fromIdx = PHASES.indexOf(from);
-    const copied = /* @__PURE__ */ new Set();
+    const copied = new Set;
     for (const ph of PHASES.slice(0, fromIdx)) {
       const prev = old?.phases[ph];
       if (st.phases[ph].status === "passed" || prev?.status !== "passed")
@@ -1775,10 +2079,14 @@ function main(argv, root = process.cwd()) {
       copied.add(ph);
     }
     if (old) {
-      if (copied.has("implement") && old.implement) st.implement = old.implement;
-      if (copied.has("test-code") && old.testCode) st.testCode = old.testCode;
-      if (copied.has("test-loop") && old.testLoop) st.testLoop = old.testLoop;
-      if (copied.has("pr")) st.pr = old.pr;
+      if (copied.has("implement") && old.implement)
+        st.implement = old.implement;
+      if (copied.has("test-code") && old.testCode)
+        st.testCode = old.testCode;
+      if (copied.has("test-loop") && old.testLoop)
+        st.testLoop = old.testLoop;
+      if (copied.has("pr"))
+        st.pr = old.pr;
     }
     st.phase = PHASES.findLast((ph) => copied.has(ph)) ?? null;
     const archive = path3.join(dir, "archive");
@@ -1786,23 +2094,22 @@ function main(argv, root = process.cwd()) {
       fs3.mkdirSync(archive, { recursive: true });
       if (fs3.existsSync(subStatePath))
         fs3.copyFileSync(subStatePath, path3.join(archive, `${m}.json`));
-      else fs3.writeFileSync(path3.join(archive, `${m}.json`), "{}\n");
+      else
+        fs3.writeFileSync(path3.join(archive, `${m}.json`), `{}
+`);
       if (from === "implement" || from === "design")
         for (const name of ["reports", "steps"]) {
-          if (!fs3.existsSync(path3.join(dir, name))) continue;
-          if (fs3.existsSync(path3.join(archive, String(m), name))) continue;
+          if (!fs3.existsSync(path3.join(dir, name)))
+            continue;
+          if (fs3.existsSync(path3.join(archive, String(m), name)))
+            continue;
           fs3.mkdirSync(path3.join(archive, String(m)), { recursive: true });
-          fs3.renameSync(
-            path3.join(dir, name),
-            path3.join(archive, String(m), name)
-          );
+          fs3.renameSync(path3.join(dir, name), path3.join(archive, String(m), name));
         }
       fs3.mkdirSync(path3.join(dir, "reports"), { recursive: true });
       writeState(subStatePath, st);
     } catch (e) {
-      fail(
-        `\u30B5\u30D6\u306E state \u3092\u4F5C\u308A\u76F4\u305B\u307E\u305B\u3093: ${e.message}\u3002\u540C\u3058 --from \u3067\u547C\u3073\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`サブの state を作り直せません: ${e.message}。同じ --from で呼び直してください`);
     }
     return ok({
       statePath: parent.statePath,
@@ -1815,27 +2122,23 @@ function main(argv, root = process.cwd()) {
     const parent = loadRun(root, flags);
     const entry = findSub(parent, flags.sub);
     const pst = parent.state;
-    if (TERMINAL.has(pst.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${pst.status}`);
+    if (TERMINAL.has(pst.status))
+      fail(`すでに終端状態です: ${pst.status}`);
     if (entry.merged)
-      fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u30DE\u30FC\u30B8\u6E08\u307F\u306A\u306E\u3067\u5916\u305B\u307E\u305B\u3093`);
-    if (entry.dropped) fail(`\u30B5\u30D6 intent ${entry.slug} \u306F\u5916\u3057\u6E08\u307F\u3067\u3059`);
+      fail(`サブ intent ${entry.slug} はマージ済みなので外せません`);
+    if (entry.dropped)
+      fail(`サブ intent ${entry.slug} は外し済みです`);
     const workflow = pst.phases.workflow.status;
     if (!pst.adjust && workflow !== "pending" && workflow !== "in_progress")
-      fail(
-        `sub-drop \u306F adjust \u306E\u9593\u304B\u3001workflow \u304C pending \u304B in_progress \u306E\u3068\u304D\u3060\u3051\u4F7F\u3048\u307E\u3059(workflow: ${workflow})`
-      );
-    const dependents = (pst.subs ?? []).filter(
-      (e) => !e.dropped && e.depends.includes(entry.slug)
-    );
+      fail(`sub-drop は adjust の間か、workflow が pending か in_progress のときだけ使えます(workflow: ${workflow})`);
+    const dependents = (pst.subs ?? []).filter((e) => !e.dropped && e.depends.includes(entry.slug));
     if (dependents.length > 0)
-      fail(
-        `\u30B5\u30D6 intent ${entry.slug} \u306B\u4F9D\u5B58\u3059\u308B\u30B5\u30D6\u304C\u3042\u308A\u307E\u3059: ${dependents.map((e) => e.slug).join(", ")}\u3002\u4F9D\u5B58\u3059\u308B\u30B5\u30D6\u3092\u5148\u306B\u5916\u3059\u304B\u3001\u4F9D\u5B58\u3092\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
-    subWaitingGate(parent, entry, "\u5916\u305B\u307E\u305B\u3093");
+      fail(`サブ intent ${entry.slug} に依存するサブがあります: ${dependents.map((e) => e.slug).join(", ")}。依存するサブを先に外すか、依存を直してください`);
+    subWaitingGate(parent, entry, "外せません");
     try {
       dropSubState(parent, entry);
     } catch (e) {
-      fail(`\u30B5\u30D6\u306E state \u3092\u79FB\u305B\u307E\u305B\u3093: ${e.message}`);
+      fail(`サブの state を移せません: ${e.message}`);
     }
     writeState(parent.statePath, pst);
     return ok({ statePath: parent.statePath, sub: entry });
@@ -1850,59 +2153,46 @@ function main(argv, root = process.cwd()) {
     const fromOutcome = st.status === "awaiting_outcome";
     if (st.status === "stopped") {
       if (baseHead && !to)
-        fail(
-          `adjust \u306E\u9014\u4E2D\u3067\u6B62\u3081\u305F run \u306E reopen \u306B\u306F --to \u304C\u5FC5\u8981\u3067\u3059\u3002adjustBaseHead(${baseHead})..HEAD \u306E\u5909\u66F4\u306B\u3001adjust \u3067\u5909\u3048\u305F\u3082\u306E\u3092\u6700\u3082\u65E9\u304F\u4F5C\u3063\u305F\u30D5\u30A7\u30FC\u30BA\u3092\u623B\u308A\u5148\u3068\u3057\u3066\u3001\u4EBA\u306B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044`
-        );
+        fail(`adjust の途中で止めた run の reopen には --to が必要です。adjustBaseHead(${baseHead})..HEAD の変更に、adjust で変えたものを最も早く作ったフェーズを戻り先として、人に確かめてください`);
       if (!to) {
         const open = PHASES.find((ph) => st.phases[ph].status !== "passed");
-        to = open === void 0 || open === "finalize" ? "adjust" : open;
+        to = open === undefined || open === "finalize" ? "adjust" : open;
       }
     } else if (fromOutcome) {
       if (to !== "adjust")
-        fail(
-          "PR \u306E\u7D50\u672B\u3092\u5F85\u3064 run \u306F --to adjust \u3067\u3060\u3051\u518D\u958B\u3067\u304D\u307E\u3059\u3002\u76F4\u3059\u5185\u5BB9\u3092 adjust \u3067\u4EBA\u3068\u6C7A\u3081\u3066\u304F\u3060\u3055\u3044"
-        );
+        fail("PR の結末を待つ run は --to adjust でだけ再開できます。直す内容を adjust で人と決めてください");
     } else if (st.status === "completed" && st.branch === null) {
-      if (to !== void 0 && to !== "intent")
-        fail(`intent \u3060\u3051\u306E run \u306F --to intent \u3067\u3060\u3051\u518D\u958B\u3067\u304D\u307E\u3059: ${to}`);
+      if (to !== undefined && to !== "intent")
+        fail(`intent だけの run は --to intent でだけ再開できます: ${to}`);
       if (gitBranchExists(root, `codiel/${slug}`))
-        fail(
-          `\u30D6\u30E9\u30F3\u30C1 codiel/${slug} \u304C\u65E2\u306B\u3042\u308A\u307E\u3059\u3002\u30D6\u30E9\u30F3\u30C1\u3092\u6D88\u3059\u304B\u3001\u5225\u306E slug \u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044`
-        );
+        fail(`ブランチ codiel/${slug} が既にあります。ブランチを消すか、別の slug を選んでください`);
       to = "intent";
       intentOnly = true;
     } else if (st.status === "completed" || st.status === "rejected")
-      fail(
-        `${st.status} \u306E run \u306F\u518D\u958B\u3067\u304D\u307E\u305B\u3093\u3002\u65B0\u3057\u3044 slug \u306E intent \u3067\u59CB\u3081\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`${st.status} の run は再開できません。新しい slug の intent で始めてください`);
     else
-      fail(
-        st.adjust ? `adjust \u306E\u9593\u306E run \u306F reopen \u3067\u304D\u307E\u305B\u3093\u3002adjust-end \u3067 adjust \u3092\u7D42\u3048\u308B\u304B\u3001stop \u3067\u6B62\u3081\u3066\u304F\u3060\u3055\u3044` : `\u6B62\u307E\u3063\u3066\u3044\u306A\u3044 run \u306F reopen \u3067\u304D\u307E\u305B\u3093(status: ${st.status})\u3002resume \u304B stop \u3092\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(st.adjust ? `adjust の間の run は reopen できません。adjust-end で adjust を終えるか、stop で止めてください` : `止まっていない run は reopen できません(status: ${st.status})。resume か stop を使ってください`);
     const target = to;
-    if (("scale" in flags || "mode" in flags) && target !== "intent")
-      fail("--scale \u3068 --mode \u306F --to intent \u306E\u3068\u304D\u3060\u3051\u6E21\u305B\u307E\u3059");
+    if ((("scale" in flags) || ("mode" in flags)) && target !== "intent")
+      fail("--scale と --mode は --to intent のときだけ渡せます");
     const scale = "scale" in flags ? oneOf(flags, "scale", ["standard", "light"]) : st.scale;
     const mode = "mode" in flags ? oneOf(flags, "mode", ["standard", "workflow"]) : modeOf(st);
     if (mode === "workflow" && scale !== "standard")
-      fail("--mode workflow \u306E run \u306F scale \u3092 standard \u306B\u3057\u3066\u304F\u3060\u3055\u3044");
-    const others = allRuns(root).filter(
-      (r) => !r.legacy && r.state.runId !== slug && (r.state.status === "active" || r.state.status === "awaiting_human")
-    );
+      fail("--mode workflow の run は scale を standard にしてください");
+    const others = allRuns(root).filter((r) => !r.legacy && r.state.runId !== slug && (r.state.status === "active" || r.state.status === "awaiting_human"));
     if (others.length > 0)
-      fail(
-        `\u5225\u306E slug \u306B\u672A\u5B8C\u4E86\u306E run \u304C\u3042\u308A\u307E\u3059: ${others.map((r) => `${r.state.runId}(status: ${r.state.status})`).join(", ")}\u3002\u7D42\u7AEF\u306B\u3057\u3066\u304B\u3089 reopen \u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`別の slug に未完了の run があります: ${others.map((r) => `${r.state.runId}(status: ${r.state.status})`).join(", ")}。終端にしてから reopen してください`);
     if (!(st.status === "stopped" && baseHead))
-      stoppedAdjustProblem(root, slug, "\u518D\u958B");
+      stoppedAdjustProblem(root, slug, "再開");
     const toDrop = modeOf(st) === "workflow" && mode === "standard" ? (st.subs ?? []).filter((e) => !e.merged && !e.dropped) : [];
-    for (const sub of toDrop) subWaitingGate(latest, sub, "\u5916\u305B\u307E\u305B\u3093");
+    for (const sub of toDrop)
+      subWaitingGate(latest, sub, "外せません");
     const beforeIntent = target === "intent" && st.phases.intent.status !== "passed";
     if (target === "adjust") {
       if (!gitHead(root))
-        fail("adjust \u306E\u8D77\u70B9\u306E HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F)");
+        fail("adjust の起点の HEAD を読めません(git rev-parse HEAD が失敗した)");
       if (gitTreeFingerprint(root, adjustSkips(st)) === null)
-        fail("\u4F5C\u696D\u30C4\u30EA\u30FC\u306E\u72B6\u614B\u3092\u8AAD\u3081\u307E\u305B\u3093(git status \u304C\u5931\u6557\u3057\u305F)");
+        fail("作業ツリーの状態を読めません(git status が失敗した)");
     }
     rewindRun(root, latest, target, {
       allowOffBranch: st.branch === null || beforeIntent,
@@ -1911,9 +2201,12 @@ function main(argv, root = process.cwd()) {
     });
     if (target === "adjust") {
       beginAdjust(root, st, baseHead);
-      if (fromOutcome) st.adjustBaseHead = st.adjust?.startHead;
-    } else delete st.adjustBaseHead;
-    if (intentOnly) st.branch = `codiel/${slug}`;
+      if (fromOutcome)
+        st.adjustBaseHead = st.adjust?.startHead;
+    } else
+      delete st.adjustBaseHead;
+    if (intentOnly)
+      st.branch = `codiel/${slug}`;
     st.scale = scale;
     const oldMode = modeOf(st);
     if (mode !== oldMode) {
@@ -1932,12 +2225,11 @@ function main(argv, root = process.cwd()) {
           note: `mode: ${mode}`
         };
       try {
-        for (const sub of toDrop) dropSubState(latest, sub);
+        for (const sub of toDrop)
+          dropSubState(latest, sub);
       } catch (e) {
         writeState(latest.statePath, st);
-        fail(
-          `\u30B5\u30D6\u306E state \u3092\u79FB\u305B\u307E\u305B\u3093: ${e.message}\u3002\u5916\u3057\u7D42\u3048\u3066\u3044\u306A\u3044\u30B5\u30D6\u3092 sub-drop \u3067\u5916\u3057\u3066\u304F\u3060\u3055\u3044`
-        );
+        fail(`サブの state を移せません: ${e.message}。外し終えていないサブを sub-drop で外してください`);
       }
       st.mode = mode;
     }
@@ -1947,42 +2239,40 @@ function main(argv, root = process.cwd()) {
   if (cmd === "adjust-start") {
     const latest = load();
     const st = latest.state;
-    if (TERMINAL.has(st.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${st.status}`);
+    if (TERMINAL.has(st.status))
+      fail(`すでに終端状態です: ${st.status}`);
     if (st.branch === null)
-      fail("branch \u304C null \u306E run(init --intent-only)\u3067\u306F adjust \u306B\u5165\u308C\u307E\u305B\u3093");
+      fail("branch が null の run(init --intent-only)では adjust に入れません");
     const waits = st.waits ?? [];
     if (waits.length > 0)
-      fail(
-        `\u5F85\u3061\u304C\u6B8B\u3063\u3066\u3044\u307E\u3059: ${waits.map((w) => w.id).join(", ")}\u3002\u5B8C\u4E86\u3092\u5F85\u3064\u304B\u3001\u59D4\u8B72\u3092\u6B62\u3081\u3066\u5F85\u3061\u3092\u7247\u4ED8\u3051\u3066\u304B\u3089\u547C\u3093\u3067\u304F\u3060\u3055\u3044`
-      );
+      fail(`待ちが残っています: ${waits.map((w) => w.id).join(", ")}。完了を待つか、委譲を止めて待ちを片付けてから呼んでください`);
     beginAdjust(root, st);
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
   if (cmd === "adjust-end") {
     const to = flags.to;
-    if (!to) fail("--to \u304C\u5FC5\u8981\u3067\u3059(\u623B\u308A\u5148\u306E\u30D5\u30A7\u30FC\u30BA\u304B continue)");
+    if (!to)
+      fail("--to が必要です(戻り先のフェーズか continue)");
     const latest = load();
     const st = latest.state;
     const adjust = st.adjust;
-    if (!adjust) fail(`adjust \u306E\u9593\u3067\u306F\u3042\u308A\u307E\u305B\u3093(status: ${st.status})`);
+    if (!adjust)
+      fail(`adjust の間ではありません(status: ${st.status})`);
     const a = adjust;
     if (to === "continue") {
       const problem = adjustContinueProblem(root, st, a);
       if (problem)
-        fail(
-          `${problem}\u3002adjust \u3067\u5909\u3048\u305F\u3082\u306E\u3092\u6700\u3082\u65E9\u304F\u4F5C\u3063\u305F\u30D5\u30A7\u30FC\u30BA\u3092\u623B\u308A\u5148\u3068\u3057\u3066\u4EBA\u306B\u78BA\u304B\u3081\u3001--to \u306B\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`
-        );
+        fail(`${problem}。adjust で変えたものを最も早く作ったフェーズを戻り先として人に確かめ、--to に渡してください`);
       if (a.from === "adjust") {
         st.phases.adjust.status = "passed";
         st.status = "active";
         st.phase = "finalize";
-      } else st.status = a.fromRunStatus;
+      } else
+        st.status = a.fromRunStatus;
     } else {
       if (to === "adjust")
-        fail(
-          "adjust-end \u306F --to adjust \u3092\u53D7\u3051\u307E\u305B\u3093\u3002adjust \u3092\u7D9A\u3051\u308B\u306A\u3089 adjust-end \u3092\u547C\u3070\u305A\u306B\u4F1A\u8A71\u3092\u7D9A\u3051\u3066\u304F\u3060\u3055\u3044"
-        );
+        fail("adjust-end は --to adjust を受けません。adjust を続けるなら adjust-end を呼ばずに会話を続けてください");
       rewindRun(root, latest, to, {
         allowOffBranch: false,
         ignorePaths: [],
@@ -1996,24 +2286,17 @@ function main(argv, root = process.cwd()) {
   }
   if (cmd === "subs") {
     if ("try" in flags)
-      fail(
-        "subs \u306E --try \u306F 1.3 \u3067\u7121\u304F\u306A\u308A\u307E\u3057\u305F\u3002run \u306F state \u3092 1 \u3064\u3060\u3051\u6301\u3064\u306E\u3067\u3001--slug \u3060\u3051\u3067\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044"
-      );
+      fail("subs の --try は 1.3 で無くなりました。run は state を 1 つだけ持つので、--slug だけで読んでください");
     const parent = loadRun(root, flags, true);
     const entries = parent.state.subs ?? [];
-    const stages = new Map(
-      entries.map((e) => [e.slug, subStageOf(parent, e)])
-    );
+    const stages = new Map(entries.map((e) => [e.slug, subStageOf(parent, e)]));
     const subs = entries.map((e) => {
       const { stage, awaiting, prUrl } = stages.get(e.slug);
-      const needsHuman = e.ask !== void 0 || awaiting;
-      const depsMerged = (e.depends ?? []).every(
-        (d) => stages.get(d)?.stage === "merged"
-      );
+      const needsHuman = e.ask !== undefined || awaiting;
+      const depsMerged = (e.depends ?? []).every((d) => stages.get(d)?.stage === "merged");
       return {
         ...e,
         stage,
-        // サブ PR の URL。サブの state の pr フェーズが持つ値
         prUrl,
         needsHuman,
         ready: depsMerged && !needsHuman && stage !== "merged" && stage !== "broken" && stage !== "dropped",
@@ -2041,16 +2324,14 @@ function main(argv, root = process.cwd()) {
         if (!r.legacy || state.status === "awaiting_outcome")
           runs.push({ statePath, state });
       }
-      const stoppedAdjust = all.flatMap(
-        (r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead ? [
-          {
-            slug: r.state.runId,
-            intent: r.state.intent,
-            branch: r.state.branch,
-            phase: r.state.phase
-          }
-        ] : []
-      );
+      const stoppedAdjust = all.flatMap((r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead ? [
+        {
+          slug: r.state.runId,
+          intent: r.state.intent,
+          branch: r.state.branch,
+          phase: r.state.phase
+        }
+      ] : []);
       return ok({
         runs,
         legacyRuns,
@@ -2064,13 +2345,12 @@ function main(argv, root = process.cwd()) {
   if (cmd === "stop") {
     const latest = load(true);
     if (TERMINAL.has(latest.state.status))
-      fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
+      fail(`すでに終端状態です: ${latest.state.status}`);
     const waits = latest.state.waits ?? [];
     if (waits.length > 0 && !bools.has("abandon-waits"))
-      fail(
-        `\u5F85\u3061\u304C\u6B8B\u3063\u3066\u3044\u307E\u3059: ${waits.map((w) => w.id).join(", ")}\u3002\u59D4\u8B72\u3092\u6B62\u3081\u308B\u304B\u5B8C\u4E86\u3092\u5F85\u3063\u3066\u7247\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002\u6B62\u3081\u3089\u308C\u305A\u5F85\u3066\u306A\u3044\u3068\u304D\u3060\u3051\u3001\u4EBA\u306B\u78BA\u304B\u3081\u3066\u304B\u3089 --abandon-waits \u3092\u4ED8\u3051\u307E\u3059`
-      );
-    if (bools.has("abandon-waits")) delete latest.state.waits;
+      fail(`待ちが残っています: ${waits.map((w) => w.id).join(", ")}。委譲を止めるか完了を待って片付けてください。止められず待てないときだけ、人に確かめてから --abandon-waits を付けます`);
+    if (bools.has("abandon-waits"))
+      delete latest.state.waits;
     if (latest.state.adjust) {
       latest.state.adjustBaseHead = latest.state.adjust.startHead;
       delete latest.state.adjust;
@@ -2082,40 +2362,32 @@ function main(argv, root = process.cwd()) {
   }
   if (cmd === "start-phase") {
     const phase = pos[1];
-    if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
+    if (!PHASES.includes(phase))
+      fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(
-        `adjust \u306F start-phase \u3067\u59CB\u3081\u3089\u308C\u307E\u305B\u3093\u3002triage \u306E\u5F8C\u306F codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} \u3067\u5165\u308A\u3001codiel-state adjust-end \u3067\u51FA\u307E\u3059`
-      );
+      fail(`adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`);
     const latest = load();
     const st = latest.state;
     if (st.status !== "active")
-      fail(`run \u304C active \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${st.status})\u3002resume \u3057\u3066\u304F\u3060\u3055\u3044`);
+      fail(`run が active ではありません(${st.status})。resume してください`);
     if (st.branch === null && phase !== "intent")
-      fail(
-        `branch \u304C null \u306E run(init --intent-only)\u3067\u306F intent \u4EE5\u5916\u306E\u30D5\u30A7\u30FC\u30BA\u3092\u958B\u59CB\u3067\u304D\u307E\u305B\u3093: ${phase}`
-      );
+      fail(`branch が null の run(init --intent-only)では intent 以外のフェーズを開始できません: ${phase}`);
     const stageIdx = STAGES.findIndex((s) => s.includes(phase));
-    for (let i = 0; i < stageIdx; i++)
+    for (let i = 0;i < stageIdx; i++)
       for (const prev of STAGES[i])
         if (st.phases[prev].status !== "passed")
-          fail(`\u524D\u30D5\u30A7\u30FC\u30BA\u304C\u672A\u5B8C\u4E86\u3067\u3059: ${prev}(${st.phases[prev].status})`);
+          fail(`前フェーズが未完了です: ${prev}(${st.phases[prev].status})`);
     if (!["pending", "in_progress"].includes(st.phases[phase].status))
-      fail(
-        `\u30D5\u30A7\u30FC\u30BA ${phase} \u306F ${st.phases[phase].status} \u306E\u305F\u3081\u958B\u59CB\u3067\u304D\u307E\u305B\u3093`
-      );
+      fail(`フェーズ ${phase} は ${st.phases[phase].status} のため開始できません`);
     if (phase === "workflow" && !st.subs?.some((e) => !e.dropped))
-      fail(
-        "workflow \u3092\u958B\u59CB\u3067\u304D\u307E\u305B\u3093\u3002\u5916\u3057\u3066\u3044\u306A\u3044\u30B5\u30D6 intent \u304C 1 \u4EF6\u3082\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093"
-      );
+      fail("workflow を開始できません。外していないサブ intent が 1 件も登録されていません");
     if (CODE_PHASES.has(phase) && !st.phases[phase].startHead) {
       const head = gitHead(gitRoot);
       if (!head)
-        fail(
-          `\u30D5\u30A7\u30FC\u30BA ${phase} \u306E\u958B\u59CB\u306E HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F): ${gitRoot}`
-        );
+        fail(`フェーズ ${phase} の開始の HEAD を読めません(git rev-parse HEAD が失敗した): ${gitRoot}`);
       const problem = continuityProblem(gitRoot, st, phase, head);
-      if (problem) fail(problem);
+      if (problem)
+        fail(problem);
       st.phases[phase].startHead = head;
     }
     st.phases[phase].status = "in_progress";
@@ -2125,44 +2397,37 @@ function main(argv, root = process.cwd()) {
   }
   if (cmd === "skip-phase") {
     const phase = pos[1];
-    if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
+    if (!PHASES.includes(phase))
+      fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(
-        `adjust \u306F skip-phase \u3067\u98DB\u3070\u305B\u307E\u305B\u3093\u3002triage \u306E\u5F8C\u306F codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} \u3067\u5165\u308A\u3001codiel-state adjust-end \u3067\u51FA\u307E\u3059`
-      );
+      fail(`adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`);
     if (!SKIPPABLE.has(phase))
-      fail(
-        `${phase} \u306F\u30B9\u30AD\u30C3\u30D7\u3067\u304D\u307E\u305B\u3093(skip-phase \u306F discuss\u30FBdesign\u30FBfix-loop \u306E\u307F\u5BFE\u5FDC)`
-      );
-    if (!flags.reason) fail("--reason \u304C\u5FC5\u8981\u3067\u3059");
+      fail(`${phase} はスキップできません(skip-phase は discuss・design・fix-loop のみ対応)`);
+    if (!flags.reason)
+      fail("--reason が必要です");
     const latest = load();
     const st = latest.state;
     if (st.status !== "active")
-      fail(`run \u304C active \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${st.status})\u3002resume \u3057\u3066\u304F\u3060\u3055\u3044`);
+      fail(`run が active ではありません(${st.status})。resume してください`);
     if (st.branch === null)
-      fail(
-        `branch \u304C null \u306E run(init --intent-only)\u3067\u306F ${phase} \u3092\u30B9\u30AD\u30C3\u30D7\u3067\u304D\u307E\u305B\u3093`
-      );
+      fail(`branch が null の run(init --intent-only)では ${phase} をスキップできません`);
     if (LIGHT_ONLY_SKIPPABLE.has(phase) && st.scale !== "light")
-      fail(
-        `${phase} \u3092\u30B9\u30AD\u30C3\u30D7\u3067\u304D\u308B\u306E\u306F scale \u304C light \u306E run \u3060\u3051\u3067\u3059(scale: ${st.scale})`
-      );
+      fail(`${phase} をスキップできるのは scale が light の run だけです(scale: ${st.scale})`);
     const ph = st.phases[phase];
     if (ph.status !== "pending")
-      fail(
-        `\u30D5\u30A7\u30FC\u30BA ${phase} \u306F ${ph.status} \u306E\u305F\u3081\u30B9\u30AD\u30C3\u30D7\u3067\u304D\u307E\u305B\u3093(\u958B\u59CB\u6E08\u307F\u306E\u30EB\u30FC\u30D7\u306F pass-gate \u3067\u901A\u904E\u3059\u308B)`
-      );
+      fail(`フェーズ ${phase} は ${ph.status} のためスキップできません(開始済みのループは pass-gate で通過する)`);
     const stageIdx = STAGES.findIndex((s) => s.includes(phase));
-    for (let i = 0; i < stageIdx; i++)
+    for (let i = 0;i < stageIdx; i++)
       for (const prev of STAGES[i])
         if (st.phases[prev].status !== "passed")
-          fail(`\u524D\u30D5\u30A7\u30FC\u30BA\u304C\u672A\u5B8C\u4E86\u3067\u3059: ${prev}(${st.phases[prev].status})`);
+          fail(`前フェーズが未完了です: ${prev}(${st.phases[prev].status})`);
     if (flags.sub && CODE_PHASES.has(phase)) {
       const head = gitHead(gitRoot);
       if (!head)
-        fail(`HEAD \u3092\u8AAD\u3081\u307E\u305B\u3093(git rev-parse HEAD \u304C\u5931\u6557\u3057\u305F): ${gitRoot}`);
+        fail(`HEAD を読めません(git rev-parse HEAD が失敗した): ${gitRoot}`);
       const problem = continuityProblem(gitRoot, st, phase, head);
-      if (problem) fail(problem);
+      if (problem)
+        fail(problem);
       ph.passedHead = head;
     }
     ph.status = "passed";
@@ -2175,50 +2440,42 @@ function main(argv, root = process.cwd()) {
   if (cmd === "pass-gate") {
     const phase = pos[1];
     if (!GATED.has(phase))
-      fail(`${phase} \u306F\u30B2\u30FC\u30C8\u5BFE\u8C61\u30D5\u30A7\u30FC\u30BA\u3067\u306F\u3042\u308A\u307E\u305B\u3093(complete-phase \u3092\u4F7F\u7528)`);
+      fail(`${phase} はゲート対象フェーズではありません(complete-phase を使用)`);
     const latest = load();
     if (phase === "workflow") {
-      const open = (latest.state.subs ?? []).filter(
-        (e) => !e.merged && !e.dropped
-      );
+      const open = (latest.state.subs ?? []).filter((e) => !e.merged && !e.dropped);
       if (open.length > 0)
-        fail(
-          `\u30DE\u30FC\u30B8\u3057\u3066\u3044\u306A\u3044\u30B5\u30D6 intent \u304C\u3042\u308A\u307E\u3059: ${open.map((e) => e.slug).join(", ")}`
-        );
+        fail(`マージしていないサブ intent があります: ${open.map((e) => e.slug).join(", ")}`);
       if (!(latest.state.subs ?? []).some((e) => e.merged && !e.dropped))
-        fail(
-          "workflow \u3092\u901A\u305B\u307E\u305B\u3093\u3002\u30DE\u30FC\u30B8\u3057\u305F(\u5916\u3057\u3066\u3044\u306A\u3044)\u30B5\u30D6 intent \u304C 1 \u4EF6\u3082\u3042\u308A\u307E\u305B\u3093"
-        );
+        fail("workflow を通せません。マージした(外していない)サブ intent が 1 件もありません");
     }
     const ph = latest.state.phases[phase];
     if (ph.status !== "in_progress")
-      fail(`\u30D5\u30A7\u30FC\u30BA ${phase} \u306F in_progress \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${ph.status})`);
+      fail(`フェーズ ${phase} は in_progress ではありません(${ph.status})`);
     ph.status = "passed";
     ph.verdict = null;
     const passedHead = gitHead(gitRoot);
-    if (passedHead) ph.passedHead = passedHead;
+    if (passedHead)
+      ph.passedHead = passedHead;
     delete latest.state.rebaseHead;
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });
   }
   if (cmd === "complete-phase") {
     const phase = pos[1];
-    if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
+    if (!PHASES.includes(phase))
+      fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(
-        `adjust \u306F complete-phase \u3067\u5B8C\u4E86\u3067\u304D\u307E\u305B\u3093\u3002codiel-state adjust-end --slug ${flags.slug ?? "<slug>"} --to continue \u3067\u7D42\u3048\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`adjust は complete-phase で完了できません。codiel-state adjust-end --slug ${flags.slug ?? "<slug>"} --to continue で終えてください`);
     if (GATED.has(phase))
-      fail(`${phase} \u306F\u30B2\u30FC\u30C8\u5BFE\u8C61\u30D5\u30A7\u30FC\u30BA\u3067\u3059(pass-gate \u3092\u4F7F\u7528)`);
+      fail(`${phase} はゲート対象フェーズです(pass-gate を使用)`);
     const latest = load();
     const ph = latest.state.phases[phase];
     if (ph.status !== "in_progress")
-      fail(`\u30D5\u30A7\u30FC\u30BA ${phase} \u306F in_progress \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${ph.status})`);
+      fail(`フェーズ ${phase} は in_progress ではありません(${ph.status})`);
     if (phase === "pr" && hasPullRequests(latest.state)) {
       if (!flags["pr-url"])
-        fail(
-          `vcs \u304C ${latest.state.vcs} \u306E run \u306E pr \u30D5\u30A7\u30FC\u30BA\u306B\u306F --pr-url \u304C\u5FC5\u8981\u3067\u3059`
-        );
+        fail(`vcs が ${latest.state.vcs} の run の pr フェーズには --pr-url が必要です`);
       latest.state.pr.url = flags["pr-url"];
     }
     ph.status = "passed";
@@ -2228,17 +2485,16 @@ function main(argv, root = process.cwd()) {
   }
   if (cmd === "mark-ask") {
     const phase = pos[1];
-    if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
+    if (!PHASES.includes(phase))
+      fail(`不正なフェーズ: ${phase}`);
     const latest = load();
     if (TERMINAL.has(latest.state.status))
-      fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
+      fail(`すでに終端状態です: ${latest.state.status}`);
     const ph = latest.state.phases[phase];
     if (ph.status === "passed")
-      fail(`\u30D5\u30A7\u30FC\u30BA ${phase} \u306F passed \u306E\u305F\u3081 mark-ask \u3067\u304D\u307E\u305B\u3093`);
+      fail(`フェーズ ${phase} は passed のため mark-ask できません`);
     if (ph.status === "pending" && phase !== "finalize")
-      fail(
-        `\u30D5\u30A7\u30FC\u30BA ${phase} \u306F pending \u306E\u305F\u3081 mark-ask \u3067\u304D\u307E\u305B\u3093\u3002start-phase \u3057\u3066\u304B\u3089\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`フェーズ ${phase} は pending のため mark-ask できません。start-phase してから確認してください`);
     ph.status = "awaiting_human";
     latest.state.status = "awaiting_human";
     writeState(latest.statePath, latest.state);
@@ -2247,54 +2503,56 @@ function main(argv, root = process.cwd()) {
   if (cmd === "resume") {
     const latest = load();
     if (latest.state.status !== "awaiting_human")
-      fail(`awaiting_human \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${latest.state.status})`);
+      fail(`awaiting_human ではありません(${latest.state.status})`);
     latest.state.status = "active";
     for (const ph of Object.values(latest.state.phases))
-      if (ph.status === "awaiting_human") ph.status = "in_progress";
+      if (ph.status === "awaiting_human")
+        ph.status = "in_progress";
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });
   }
   if (cmd === "wait-add") {
     const id = flags.id;
-    if (!id) fail("--id \u304C\u5FC5\u8981\u3067\u3059");
+    if (!id)
+      fail("--id が必要です");
     if (!SLUG_RE.test(id) || id.length > 100)
-      fail(
-        `\u4E0D\u6B63\u306A --id: ${id}\u3002\u82F1\u5C0F\u6587\u5B57\u3068\u6570\u5B57\u3092\u30CF\u30A4\u30D5\u30F3\u3067\u3064\u306A\u304E\u3001100 \u6587\u5B57\u4EE5\u5185\u306B\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`不正な --id: ${id}。英小文字と数字をハイフンでつなぎ、100 文字以内にしてください`);
     const purpose = (flags.purpose ?? "").trim();
-    if (purpose === "") fail("--purpose \u304C\u5FC5\u8981\u3067\u3059");
+    if (purpose === "")
+      fail("--purpose が必要です");
     const latest = load();
     const st = latest.state;
-    if (TERMINAL.has(st.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${st.status}`);
+    if (TERMINAL.has(st.status))
+      fail(`すでに終端状態です: ${st.status}`);
     if ((st.waits ?? []).some((w) => w.id === id))
-      fail(`\u5F85\u3061 ${id} \u306F\u3059\u3067\u306B\u6B8B\u3063\u3066\u3044\u307E\u3059`);
+      fail(`待ち ${id} はすでに残っています`);
     if (fs3.existsSync(waitReport(latest, id)))
-      fail(
-        `${waitReport(latest, id)} \u304C\u3059\u3067\u306B\u3042\u308A\u307E\u3059(id \u306F run \u306E\u4E2D\u3067\u4F7F\u3044\u56DE\u3055\u306A\u3044)`
-      );
+      fail(`${waitReport(latest, id)} がすでにあります(id は run の中で使い回さない)`);
     const wait = {
       id,
       purpose,
       phase: st.phase ?? "",
-      startedAt: (/* @__PURE__ */ new Date()).toISOString()
+      startedAt: new Date().toISOString()
     };
-    if (flags["task-id"]) wait.taskId = flags["task-id"];
+    if (flags["task-id"])
+      wait.taskId = flags["task-id"];
     st.waits = [...st.waits ?? [], wait];
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
   if (cmd === "wait-done") {
     const id = flags.id;
-    if (!id) fail("--id \u304C\u5FC5\u8981\u3067\u3059");
-    if (!SLUG_RE.test(id)) fail(`\u4E0D\u6B63\u306A --id: ${id}`);
+    if (!id)
+      fail("--id が必要です");
+    if (!SLUG_RE.test(id))
+      fail(`不正な --id: ${id}`);
     const latest = load();
     const st = latest.state;
     const waits = st.waits ?? [];
-    if (!waits.some((w) => w.id === id)) fail(`\u5F85\u3061 ${id} \u306F\u3042\u308A\u307E\u305B\u3093`);
+    if (!waits.some((w) => w.id === id))
+      fail(`待ち ${id} はありません`);
     if (!fs3.existsSync(waitReport(latest, id)))
-      fail(
-        `${waitReport(latest, id)} \u304C\u3042\u308A\u307E\u305B\u3093\u3002\u8FD4\u7B54\u306E\u672C\u6587\u3092\u66F8\u3044\u3066\u304B\u3089 wait-done \u3057\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`${waitReport(latest, id)} がありません。返答の本文を書いてから wait-done してください`);
     st.waits = waits.filter((w) => w.id !== id);
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
@@ -2311,16 +2569,14 @@ function main(argv, root = process.cwd()) {
     const upload = imageUpload(flags, services);
     const latest = load();
     if (TERMINAL.has(latest.state.status))
-      fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
+      fail(`すでに終端状態です: ${latest.state.status}`);
     const st = latest.state;
     const issues = [
       st.issue,
       ...(st.subs ?? []).filter((e) => !e.dropped).map((e) => e.issue)
     ];
     if (!issues.every((i) => issueFits(i, st.ticket, services.ticket)))
-      fail(
-        `ticket \u3092 ${st.ticket} \u304B\u3089 ${services.ticket} \u306B\u5909\u3048\u3089\u308C\u307E\u305B\u3093\u3002\u8A18\u9332\u6E08\u307F\u306E\u8AB2\u984C\u304C\u3001\u5909\u3048\u305F\u5F8C\u306E\u30B5\u30FC\u30D3\u30B9\u306E\u8AB2\u984C\u3092\u6307\u3055\u306A\u3044\u305F\u3081\u3067\u3059\u3002ticket \u3092\u623B\u3057\u3066\u7D9A\u3051\u308B\u304B\u3001run \u3092\u6B62\u3081\u3066\u65B0\u3057\u3044 slug \u306E intent \u3067\u59CB\u3081\u3066\u304F\u3060\u3055\u3044`
-      );
+      fail(`ticket を ${st.ticket} から ${services.ticket} に変えられません。記録済みの課題が、変えた後のサービスの課題を指さないためです。ticket を戻して続けるか、run を止めて新しい slug の intent で始めてください`);
     if (services.ticket !== st.ticket || issues.every((i) => i === null))
       Object.assign(st, ticketTarget(root, services.ticket));
     Object.assign(st, services);
@@ -2330,10 +2586,11 @@ function main(argv, root = process.cwd()) {
   }
   if (cmd === "record-attempt") {
     const phase = pos[1];
-    if (!PHASES.includes(phase)) fail(`\u4E0D\u6B63\u306A\u30D5\u30A7\u30FC\u30BA: ${phase}`);
+    if (!PHASES.includes(phase))
+      fail(`不正なフェーズ: ${phase}`);
     const latest = load();
     if (TERMINAL.has(latest.state.status))
-      fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
+      fail(`すでに終端状態です: ${latest.state.status}`);
     const ph = latest.state.phases[phase];
     ph.attempts = (ph.attempts ?? 0) + 1;
     writeState(latest.statePath, latest.state);
@@ -2342,16 +2599,15 @@ function main(argv, root = process.cwd()) {
   if (cmd === "close") {
     const latest = load();
     const st = latest.state;
-    if (TERMINAL.has(st.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${st.status}`);
+    if (TERMINAL.has(st.status))
+      fail(`すでに終端状態です: ${st.status}`);
     if (st.branch !== null)
-      fail(
-        `close \u306F branch \u304C null \u306E run(init --intent-only)\u3067\u3060\u3051\u4F7F\u3048\u307E\u3059(branch: ${st.branch})`
-      );
+      fail(`close は branch が null の run(init --intent-only)でだけ使えます(branch: ${st.branch})`);
     if (st.phases.intent.status !== "passed")
-      fail(`intent \u304C passed \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${st.phases.intent.status})`);
+      fail(`intent が passed ではありません(${st.phases.intent.status})`);
     for (const [name, ph] of Object.entries(st.phases))
       if (name !== "intent" && ph.status !== "pending" && !isModeSkipped(st, name))
-        fail(`\u30D5\u30A7\u30FC\u30BA ${name} \u304C pending \u3067\u306F\u3042\u308A\u307E\u305B\u3093(${ph.status})`);
+        fail(`フェーズ ${name} が pending ではありません(${ph.status})`);
     st.status = "completed";
     st.stopReason = flags.reason ?? null;
     writeState(latest.statePath, st);
@@ -2360,11 +2616,10 @@ function main(argv, root = process.cwd()) {
   if (cmd === "finalize") {
     const latest = load();
     for (const [name, ph] of Object.entries(latest.state.phases)) {
-      if (name === "finalize") continue;
+      if (name === "finalize")
+        continue;
       if (ph.status !== "passed")
-        fail(
-          name === "adjust" ? `adjust \u304C\u672A\u5B8C\u4E86\u3067\u3059(${ph.status})\u3002codiel-state adjust-start --slug ${latest.state.runId} \u3067 adjust \u306B\u5165\u308A\u3001\u4EBA\u3068\u4F1A\u8A71\u3057\u3066\u304B\u3089 codiel-state adjust-end --to continue \u3067\u7D42\u3048\u3066\u304F\u3060\u3055\u3044` : `\u30D5\u30A7\u30FC\u30BA ${name} \u304C\u672A\u5B8C\u4E86\u3067\u3059(${ph.status})`
-        );
+        fail(name === "adjust" ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --to continue で終えてください` : `フェーズ ${name} が未完了です(${ph.status})`);
     }
     latest.state.phases.finalize.status = "passed";
     latest.state.status = "awaiting_outcome";
@@ -2375,22 +2630,22 @@ function main(argv, root = process.cwd()) {
     const latest = load(true);
     const outcome = flags.outcome;
     if (!["approved", "rejected", "incident"].includes(outcome))
-      fail(`\u4E0D\u6B63\u306A outcome: ${outcome}`);
+      fail(`不正な outcome: ${outcome}`);
     if (latest.legacy) {
       const st = latest.state.status;
       const terminalIncident = outcome === "incident" && (st === "completed" || st === "rejected");
       if (st !== "awaiting_outcome" && !terminalIncident)
         fail(legacyMessage(flags.slug, latest.state));
     }
-    if (!["awaiting_outcome", "completed", "rejected"].includes(
-      latest.state.status
-    ))
-      fail(`outcome \u3092\u8A18\u9332\u3067\u304D\u308B\u72B6\u614B\u3067\u306F\u3042\u308A\u307E\u305B\u3093(${latest.state.status})`);
-    if (outcome === "approved") latest.state.status = "completed";
-    if (outcome === "rejected") latest.state.status = "rejected";
+    if (!["awaiting_outcome", "completed", "rejected"].includes(latest.state.status))
+      fail(`outcome を記録できる状態ではありません(${latest.state.status})`);
+    if (outcome === "approved")
+      latest.state.status = "completed";
+    if (outcome === "rejected")
+      latest.state.status = "rejected";
     if (outcome === "incident")
       latest.state.incidents.push({
-        at: (/* @__PURE__ */ new Date()).toISOString(),
+        at: new Date().toISOString(),
         note: flags.note ?? null
       });
     writeState(latest.statePath, latest.state);
@@ -2400,30 +2655,30 @@ function main(argv, root = process.cwd()) {
     const kind = stepKind(flags);
     const isStep = kind === "step";
     const id = flags.id;
-    if (!id) fail("--id \u304C\u5FC5\u8981\u3067\u3059");
-    if (isStep && !SLUG_RE.test(id)) fail(`\u4E0D\u6B63\u306A --id: ${id}`);
+    if (!id)
+      fail("--id が必要です");
+    if (isStep && !SLUG_RE.test(id))
+      fail(`不正な --id: ${id}`);
     if (!isStep && !isSpecDirId(id))
-      fail(
-        `\u4E0D\u6B63\u306A --id: ${id}\u3002${kind} \u306B\u306F units/\u30FBe2e/frontend/\u30FBe2e/backend/\u30FBe2e/cli/ \u3067\u59CB\u307E\u308B\u4ED5\u69D8\u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u306E ID \u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`
-      );
-    if (!isStep && ("deps" in flags || bools.has("final")))
-      fail(`${kind} \u306B\u306F --deps \u3068 --final \u3092\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093`);
+      fail(`不正な --id: ${id}。${kind} には units/・e2e/frontend/・e2e/backend/・e2e/cli/ で始まる仕様のディレクトリの ID を渡してください`);
+    if (!isStep && (("deps" in flags) || bools.has("final")))
+      fail(`${kind} には --deps と --final を指定できません`);
     const files = jsonList(flags, "files", isStep);
     if (isStep && files.length === 0)
-      fail("--files \u306B\u306F\u89E6\u308B\u30D5\u30A1\u30A4\u30EB\u3092 1 \u3064\u4EE5\u4E0A\u6E21\u3057\u3066\u304F\u3060\u3055\u3044");
+      fail("--files には触るファイルを 1 つ以上渡してください");
     for (const f of files)
       if (f.startsWith("/") || f.split("/").includes(".."))
-        fail(`--files \u306B\u306F repoRoot \u76F8\u5BFE\u306E glob \u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${f}`);
+        fail(`--files には repoRoot 相対の glob を渡してください: ${f}`);
     const deps = jsonList(flags, "deps", isStep);
     const final = bools.has("final");
     const latest = load();
     if (TERMINAL.has(latest.state.status))
-      fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
+      fail(`すでに終端状態です: ${latest.state.status}`);
     const table = stepTable(latest.state, kind);
     const prev = table[id];
     const reAddable = prev?.status === "pending" || kind === "test-loop" && prev?.status === "merged";
     if (prev && !reAddable)
-      fail(`${kind} ${id} \u306F ${prev.status} \u306E\u305F\u3081\u767B\u9332\u3057\u76F4\u305B\u307E\u305B\u3093`);
+      fail(`${kind} ${id} は ${prev.status} のため登録し直せません`);
     table[id] = {
       status: "pending",
       files,
@@ -2441,37 +2696,32 @@ function main(argv, root = process.cwd()) {
   if (cmd === "step-update") {
     const kind = stepKind(flags);
     const id = flags.id;
-    if (!id) fail("--id \u304C\u5FC5\u8981\u3067\u3059");
+    if (!id)
+      fail("--id が必要です");
     const to = oneOf(flags, "status", STEP_STATUSES);
     for (const old of ["review", "review-summary"])
       if (old in flags)
-        fail(
-          `--${old} \u306F 1.3 \u3067\u5EC3\u6B62\u3057\u307E\u3057\u305F\u3002\u5358\u4F4D\u3054\u3068\u306E\u30BF\u30B9\u30AF\u30EC\u30D3\u30E5\u30FC\u306F\u7121\u304F\u306A\u3063\u305F\u306E\u3067\u3001\u4ED8\u3051\u305A\u306B\u547C\u3093\u3067\u304F\u3060\u3055\u3044`
-        );
+        fail(`--${old} は 1.3 で廃止しました。単位ごとのタスクレビューは無くなったので、付けずに呼んでください`);
     const latest = load();
     const st = latest.state;
-    if (TERMINAL.has(st.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${st.status}`);
+    if (TERMINAL.has(st.status))
+      fail(`すでに終端状態です: ${st.status}`);
     const step = stepTable(st, kind)[id];
-    if (!step) fail(`${kind} ${id} \u306F\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093`);
+    if (!step)
+      fail(`${kind} ${id} は登録されていません`);
     const accepts = STEP_TRANSITIONS[`${step.status}>${to}`];
     if (!accepts)
-      fail(`${kind} ${id} \u306F ${step.status} \u304B\u3089 ${to} \u3078\u9077\u79FB\u3067\u304D\u307E\u305B\u3093`);
+      fail(`${kind} ${id} は ${step.status} から ${to} へ遷移できません`);
     const unit = step.worktree === null ? null : path3.posix.basename(normalizeRel(step.worktree));
     const wantsSummary = subTarget !== null && step.status === "running" && to === "reviewing";
     if (subTarget && "report" in flags)
-      fail(
-        "--sub \u3092\u4ED8\u3051\u305F step-update \u3067\u306F --report \u3092\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093\u3002\u5831\u544A\u306F --summary <\u8981\u7D04> \u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044"
-      );
+      fail("--sub を付けた step-update では --report を指定できません。報告は --summary <要約> で渡してください");
     if ("summary" in flags && !wantsSummary)
-      fail(
-        subTarget ? `--summary \u306F\u3001${kind} ${id} \u306E ${step.status} \u304B\u3089 ${to} \u3078\u306E\u9077\u79FB\u3067\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093` : "--summary \u306F --sub \u3092\u4ED8\u3051\u305F step-update \u3067\u3060\u3051\u6307\u5B9A\u3067\u304D\u307E\u3059"
-      );
+      fail(subTarget ? `--summary は、${kind} ${id} の ${step.status} から ${to} への遷移では指定できません` : "--summary は --sub を付けた step-update でだけ指定できます");
     if (wantsSummary) {
       const text = (flags.summary ?? "").trim();
       if (text === "")
-        fail(
-          `--summary \u304C\u5FC5\u8981\u3067\u3059\u3002${kind} ${id} \u306E\u5831\u544A\u306E\u8981\u7D04\u30921\u6587\u4EE5\u4E0A\u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`
-        );
+        fail(`--summary が必要です。${kind} ${id} の報告の要約を1文以上で渡してください`);
       step.summary = text;
     }
     if (!subTarget && step.status === "running" && to === "reviewing")
@@ -2479,25 +2729,23 @@ function main(argv, root = process.cwd()) {
         flag: "report",
         file: "report.md",
         pattern: /^report\.md$/,
-        what: `${kind} ${id} \u306E\u5831\u544A`,
+        what: `${kind} ${id} の報告`,
         unit
       });
     const record = {};
     for (const name of STEP_RECORD_FLAGS) {
-      if (!(name in flags)) continue;
+      if (!(name in flags))
+        continue;
       if (subTarget)
-        fail(`--${name} \u306F --sub \u3092\u4ED8\u3051\u305F step-update \u3067\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093`);
+        fail(`--${name} は --sub を付けた step-update では指定できません`);
       if (!accepts.includes(name))
-        fail(
-          `--${name} \u306F ${step.status} \u304B\u3089 ${to} \u3078\u306E\u9077\u79FB\u3067\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093`
-        );
-      if (!flags[name]) fail(`--${name} \u306B\u5024\u304C\u5FC5\u8981\u3067\u3059`);
+        fail(`--${name} は ${step.status} から ${to} への遷移では指定できません`);
+      if (!flags[name])
+        fail(`--${name} に値が必要です`);
       record[name] = flags[name];
     }
     if (record.worktree && path3.isAbsolute(record.worktree))
-      fail(
-        `--worktree \u306B\u306F repoRoot \u76F8\u5BFE\u306E\u30D1\u30B9\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044: ${record.worktree}`
-      );
+      fail(`--worktree には repoRoot 相対のパスを渡してください: ${record.worktree}`);
     if (record.worktree) {
       const wt = normalizeRel(record.worktree);
       const tables = {
@@ -2508,9 +2756,7 @@ function main(argv, root = process.cwd()) {
       for (const [k, table] of Object.entries(tables))
         for (const [otherId, other] of Object.entries(table ?? {}))
           if (other !== step && other.worktree !== null && normalizeRel(other.worktree) === wt)
-            fail(
-              `--worktree ${record.worktree} \u306F ${k} ${otherId} \u304C\u3059\u3067\u306B\u8A18\u9332\u3057\u3066\u3044\u307E\u3059`
-            );
+            fail(`--worktree ${record.worktree} は ${k} ${otherId} がすでに記録しています`);
     }
     if (step.status === "failed" && to === "pending") {
       step.worktree = null;
@@ -2518,10 +2764,14 @@ function main(argv, root = process.cwd()) {
       step.commits = { base: null, head: null };
       delete step.summary;
     }
-    if (record.worktree) step.worktree = record.worktree;
-    if (record.branch) step.branch = record.branch;
-    if (record.base) step.commits.base = record.base;
-    if (record.head) step.commits.head = record.head;
+    if (record.worktree)
+      step.worktree = record.worktree;
+    if (record.branch)
+      step.branch = record.branch;
+    if (record.base)
+      step.commits.base = record.base;
+    if (record.head)
+      step.commits.head = record.head;
     step.status = to;
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
@@ -2529,7 +2779,7 @@ function main(argv, root = process.cwd()) {
   if (cmd === "waves") {
     const latest = load();
     if (TERMINAL.has(latest.state.status))
-      fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${latest.state.status}`);
+      fail(`すでに終端状態です: ${latest.state.status}`);
     const steps = latest.state.implement?.steps ?? {};
     let plan = { groups: [], final: [] };
     try {
@@ -2538,13 +2788,23 @@ function main(argv, root = process.cwd()) {
       fail(e.message);
     }
     plan.groups.forEach((g, index) => {
-      for (const id of g.steps) steps[id].group = { index, mode: g.mode };
+      for (const id of g.steps)
+        steps[id].group = { index, mode: g.mode };
     });
     plan.final.forEach((id, index) => {
       steps[id].group = { index, mode: "final" };
     });
-    if (latest.state.implement) writeState(latest.statePath, latest.state);
+    if (latest.state.implement)
+      writeState(latest.statePath, latest.state);
     return ok(plan);
+  }
+  if (cmd === "doc-paths") {
+    const dir = flags.dir ?? process.cwd();
+    const p = resolveDocPaths(dir);
+    const d = readDomainsResult(dir);
+    process.stdout.write(`${JSON.stringify({ architecture: p.architecture, domains: d.domains, unreadable: d.unreadable, warnings: [...p.warnings, ...d.warnings] })}
+`);
+    return;
   }
   if (cmd === "config") {
     try {
@@ -2570,12 +2830,11 @@ function main(argv, root = process.cwd()) {
   if (cmd === "set-test-edit") {
     const latest = load();
     const st = latest.state;
-    if (TERMINAL.has(st.status)) fail(`\u3059\u3067\u306B\u7D42\u7AEF\u72B6\u614B\u3067\u3059: ${st.status}`);
+    if (TERMINAL.has(st.status))
+      fail(`すでに終端状態です: ${st.status}`);
     const fixLoop = st.phases["fix-loop"].status;
     if (st.phase !== "fix-loop" || fixLoop !== "in_progress")
-      fail(
-        `set-test-edit \u306F fix-loop \u304C in_progress \u306E\u3068\u304D\u3060\u3051\u4F7F\u3048\u307E\u3059(phase: ${st.phase}\u3001fix-loop: ${fixLoop})`
-      );
+      fail(`set-test-edit は fix-loop が in_progress のときだけ使えます(phase: ${st.phase}、fix-loop: ${fixLoop})`);
     st.testEdit = true;
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
@@ -2586,7 +2845,7 @@ function main(argv, root = process.cwd()) {
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });
   }
-  fail(`\u4E0D\u660E\u306A\u30B3\u30DE\u30F3\u30C9: ${cmd}`);
+  fail(`不明なコマンド: ${cmd}`);
 }
 
 // src/codiel-state-cli.ts

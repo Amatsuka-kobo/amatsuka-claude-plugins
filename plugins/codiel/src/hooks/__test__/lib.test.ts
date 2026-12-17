@@ -12,6 +12,7 @@ import {
   findDocRoot,
   findMainRoot,
   findProjectRoot,
+  gitToplevel,
   readDomains,
   readDomainsResult,
   resolveDocPaths,
@@ -1037,10 +1038,11 @@ test("R4: 親の設定ファイルを git の境界を越えて拾わず、metat
   expect(resolveDocPaths(sub).docRoot).toBe(inner)
 })
 
-// git を実行できない環境を作る。PATH を空にすると spawnSync("git") が失敗する。
+// git を実行できない環境を作る。PATH を存在しないディレクトリだけにする。
+// Bun は PATH が空だと既定の PATH で git を探すので、空にはしない
 function withoutGit<T>(fn: () => T): T {
   const saved = process.env.PATH
-  process.env.PATH = ""
+  process.env.PATH = path.join(os.tmpdir(), "codiel-no-such-bin")
   try {
     return fn()
   } finally {
@@ -1087,6 +1089,14 @@ test("R1-g1: git を実行できないときの .git ディレクトリの境界
   const start = path.join(repo, "src")
   fs.mkdirSync(start, { recursive: true })
   execFileSync("git", ["init", "-q"], { cwd: repo, stdio: "ignore" })
+  // PATH が空のとき、ランタイムが既定の PATH で git を探しても、git を起動しない(Bun は起動し得る)
+  const saved = process.env.PATH
+  process.env.PATH = ""
+  try {
+    expect(gitToplevel(start)).toBeNull()
+  } finally {
+    process.env.PATH = saved
+  }
   withoutGit(() => expectSameResolution(start, ".git ディレクトリの境界"))
   expect(withoutGit(() => findDocRoot(start))).toBe(fs.realpathSync(start))
 })

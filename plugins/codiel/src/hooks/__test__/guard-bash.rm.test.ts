@@ -110,7 +110,9 @@ test("作業ツリーの外の削除は deny(絶対パス・~・$HOME・.. で�
     "cd /usr/local && rm -rf /usr/local/x",
     "if true; then rm -rf /usr/local/x; fi",
     "timeout 5 rm -rf /usr/local/x",
-    "rm -rf /usr/local/x > /dev/null 2>&1"
+    "rm -rf /usr/local/x > /dev/null 2>&1",
+    "rm -rf ~root",
+    "rm -rf ~-"
   ]) {
     const r = hook(root, command)
     expect(r?.permissionDecision, command).toBe("deny")
