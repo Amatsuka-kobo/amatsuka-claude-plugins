@@ -1433,7 +1433,7 @@ function readAliases(cmd, args, cwd, sep) {
   }
   return out;
 }
-var GIT_ALIAS_FILE_RE = /\.git\/config|gitconfig|\[alias\]/;
+var GIT_ALIAS_FILE_RE = /git\/config|gitconfig|\[alias\]/;
 var EXEC_OPTIONS = /* @__PURE__ */ new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 var COMMAND_PREFIXES = new Set(
   "env sudo doas time nohup command exec eval nice setsid timeout stdbuf ionice taskset".split(

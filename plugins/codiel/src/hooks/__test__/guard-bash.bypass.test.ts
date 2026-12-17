@@ -584,6 +584,7 @@ test("設定ファイルを読むだけのコマンドは alias の定義とみ�
     "sed -i 's/a/b/' .git/config && git p origin x",
     "git config --file .git/config alias.p push && git p origin x",
     "git config --file=.git/config alias.p push && git p origin x",
+    "printf '[alias]\\n\\tp = push\\n' >> ~/.config/git/config && git p origin x",
     "echo x >> ~/.gitconfig && git p origin x"
   ])
     expect(decision(root, command), command).toBe("deny")

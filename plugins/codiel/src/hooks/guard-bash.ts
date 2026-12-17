@@ -1850,7 +1850,7 @@ function readAliases(
 
 // 同じコマンドで alias を定義する書き方のうち、git の語の引数に現れないもの(設定ファイルへの直接の
 // 書き込み)。`-c alias.…`・`git config alias.…`・`include.path` は git の引数として読む(definesAlias)
-const GIT_ALIAS_FILE_RE = /\.git\/config|gitconfig|\[alias\]/
+const GIT_ALIAS_FILE_RE = /git\/config|gitconfig|\[alias\]/
 // find の、後ろの語をコマンドとして起動するオプション
 const EXEC_OPTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"])
 
