@@ -1,0 +1,49 @@
+# プラグインの bin/ のランチャーと hooks.json の1行を、Linux と Windows の sh・PowerShell で確かめる。
+# Windows では PowerShell 5.1(powershell)と 7(pwsh)の両方で流す。Git Bash の無い Windows の hook は PowerShell で動くためである。
+# 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の2と3を参照。
+name: launchers
+
+on:
+  pull_request:
+    paths:
+      - "plugins/*/bin/**"
+      - "plugins/*/hooks/**"
+      - "plugins/agent-policy/src/__test__/launchers.test.ts"
+      - "plugins/agent-policy/src/__test__/helpers/hook-command.ts"
+      - ".gitattributes"
+      - ".github/workflows/launchers.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: launchers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # core.autocrlf は既定のまま取り出し、.gitattributes でランチャーが LF に保たれることも確かめる
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: mise.toml
+      - run: |
+          version="$(sed -n 's/^pnpm = "\(.*\)"$/\1/p' mise.toml)"
+          test -n "$version"
+          npm install --global "pnpm@$version"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run plugins/agent-policy/src/__test__/launchers.test.ts
