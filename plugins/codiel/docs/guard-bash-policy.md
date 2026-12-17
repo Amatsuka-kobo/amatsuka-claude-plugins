@@ -28,7 +28,7 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 | 4 | 1966 | deny | main・master への push(`src:dest`・`refs/heads/` を含む) | 常に | 保護ブランチ | review を経ない変更が既定のブランチに入る | 安全 | 残す |
 | 5 | 1966 | deny | シェルからの state.json とサブの archive への書き込み・削除 | 常に | フェーズの順序と通過の記録 | フェーズを飛ばしても記録上は通ったことになる | 安全 | 残す |
 | 6 | 1985 | deny | シェルからの `.codiel/config.json` への書き込み | run | guard-write のテストと run の文書の保護 | testsDir と runsDir を変えると保護が黙って外れる | 安全 | 残す |
-| 7 | 2100 | deny | フェーズに合わない `gh issue create` と `gh pr create`。PR は pr フェーズで test-loop の合格の後、Issue は triage か adjust の間だけ通す(`lib.ts` の `ghPostPhaseProblem`) | run | 人の指示の無い起票と、test-loop を経ない PR | 外部に公開され、通知が飛ぶ | 安全 | 残す。別名の `gh pr new`・`gh issue new` が workflow の外で #7 と #13〜#16 を抜ける穴を塞ぐ(#594)。別名は `ghInvocationsOf` で `create` に読み替え、`GH_STATE_COMMANDS` にも当てる |
+| 7 | 2100 | deny | フェーズに合わない `gh issue create` と `gh pr create`。PR は pr フェーズで test-loop の合格の後、Issue は triage か adjust の間だけ通す(`lib.ts` の `ghPostPhaseProblem`) | run | 人の指示の無い起票と、test-loop を経ない PR | 外部に公開され、通知が飛ぶ | 安全 | 残す。別名の `gh pr new`・`gh issue new` が workflow の外で #7 と #13〜#19 を抜ける穴を塞ぐ(#594)。別名は `ghInvocationsOf` で `create` に読み替え、`postCommandDirs` の `GH_STATE_COMMANDS` との比較にも当てる |
 | 8 | 2191 | deny | フェーズに合わない push。pr・fix-loop・triage・finalize で test-loop の合格の後だけ通す(`lib.ts` の `pushPhaseProblem`) | run(workflow を除く) | test-loop を経た成果物 | テストを経ないコードがリモートと PR に出る | 安全 | 残す。読み方の F1 を絞る |
 | 9 | 2118 | deny | adjust の間の push | run | adjust-end の検査 | 検査の前のコミットが PR に出る | 安全 | 残す |
 | 10 | 2209 | deny | adjust の途中で止めた run があるときの push と PR の作成 | `.codiel/runs` があるプロジェクト | 同上 | 同上 | 安全 | 残す |
@@ -40,7 +40,7 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 | 16 | 687 | deny | 本文のフラグの無い `--fill`・`--template` | run | 同上 | 本文を検査できない | 手順へ回す | 残す |
 | 17 | 635 | deny | `--body-file -`(標準入力) | run | 同上 | 本文を検査できない | 手順へ回す | 残す |
 | 18 | 642 | deny | 読めない本文ファイル | run | 同上 | 本文を検査できない | 判定できない | 残す(#595) |
-| 19 | 753 | deny | 同じコマンドの中で書き換える本文ファイル(`cat > body.md <<EOF … && gh pr create --body-file body.md`)と、`gh api` の `--input`・`-F body=@…` のファイル | run | 検査した中身と送る中身の一致。`gh api` の `--input` の中身から #7・#8・#12・#28 が PR の作成とブランチへの書き込みを見分ける | 古い中身で判定し、`gh api graphql --input` の PR の作成がフェーズの検査を抜ける | 安全 | 残す(#595) |
+| 19 | 753 | deny | 同じコマンドの中で書き換える本文ファイル(`cat > body.md <<EOF … && gh pr create --body-file body.md`)と、`gh api` の `--input`・`-F body=@…` のファイル | run | 検査した中身と送る中身の一致。`gh api` の `--input` の中身から #8・#12・#28 が PR の作成とブランチへの書き込みを見分ける | 古い中身で判定し、`gh api graphql --input` の PR の作成がフェーズの検査を抜ける | 安全 | 残す(#595) |
 | 20 | 783 | deny | 本文付きの投稿が 2 つ以上あり、引数の本文があるコマンド | run | 投稿ごとのマーカー | 1 つのマーカーで別の投稿がマーカー無しで通り、capturing-intent が AI の文を人の要望として集める。集めた文は intent の承認で人が除ける | 取り違え | 外す(#594) |
 | 21 | 2045 | deny・ask | push と PR の操作を、決まった形の外で書いた行 | workflow | #22・#26〜#29 の判定に要る、push の先とサブの見分け | push の先とサブを見分けられない | 判定できない | 残す(#595)。#26〜#29 を残すので、判定に要る読み方も残す |
 | 22 | 2057 | deny | 複数の作業ツリーにまたがる push と gh | workflow | どのサブの state で判定するか | 判定できない | 判定できない | 残す |
@@ -59,13 +59,22 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 
 | # | 読み方 | 使う分岐 | 止まる正当なコマンドの例 | 区分 | 方針 |
 | --- | --- | --- | --- | --- | --- |
-| F1 | 引用符・引数・heredoc の本文の中の `git push` も push と読む(`gitCommandsByLines`) | #3・#4・#5・#8〜#11・#21・#29 | `git commit -m "… git push …"`、`grep "git push" docs` | 意図した回避 | 絞る(#594)。#3〜#5 にだけ当て、#8〜#11 と #21 の `certain` には字句解析(`parseCommands`)の読み方だけを使う。字句解析は `bash -c`・`eval`・`$(…)`・`xargs` の中の push も読む。外れるのは、シェルへ渡す heredoc(`bash <<EOF`)と here-string の本文の push で、AI の普段の書き方ではない |
-| F2 | 設定の置き場を変えうる書き方があると、git と gh の未知のサブコマンドを push・PR の作成とみなす(`CONFIG_RELOCATION_RE`・`GH_CONFIG_RELOCATION_RE`) | #8〜#12・#21・#28 | `cd x && git st` のような、push でない alias | 意図した回避 | 外す(#594)。alias は、cwd の設定済みの中身を読んで push かを決める(`readAliases`・`aliasPushes`) |
-| F3 | 同じコマンドで alias を定義していると、未知のサブコマンドを push とみなす | #8〜#13 | `git -c alias.st=status st` | 判定できない | 残す。定義はコマンドの中にあり、hook はまだ設定に無い alias を読めない |
+| F1 | 引用符・引数・heredoc の本文の中の `git push` も push と読む(`gitCommandsByLines`) | #3・#4・#8〜#11・#21・#29 | `git commit -m "… git push …"`、`grep "git push" docs` | 意図した回避 | 絞る(#594)。変えるのは、push かを決める `isGitPush`(1943 行)と、#21 の `certain`(2042 行)の 2 か所で、どちらも字句解析(`parseCommands`)の読み方だけにする。#3・#4 は今の読み方のまま残す。`gitCommandsByLines` は #5 がパスを読むのにも使うので、関数は替えない。字句解析は `bash -c`・`eval`・`$(…)`・`xargs` の中の push も読む。`git submodule foreach` の値と、`git rebase` の `-x`・`--exec` の値も、`bash -c` と同じく中のコマンドとして読み直す。外れるのは、シェルへ渡す heredoc(`bash <<EOF`)と here-string の本文の push で、AI の普段の書き方ではない |
+| F2 | 設定の置き場を変えうる書き方があると、git と gh の未知のサブコマンドを push・PR の作成とみなす(`CONFIG_RELOCATION_RE`・`GH_CONFIG_RELOCATION_RE`) | #8〜#10・#12・#21・#28 | `cd x && git st` のような、push でない alias | 意図した回避 | 外す(#594)。alias は、hook の cwd と、`cd`・`-C` で指した各ディレクトリ(`targetDirs`)の設定から中身を読み、push かを決める(`readAliases`・`aliasPushes`)。F3 で残す検出は外さない |
+| F3 | 同じコマンドで alias を定義していると、未知のサブコマンドを push とみなす。定義は `-c alias.…`・`git config alias.…`・`include.path`・`.git/config` や `gitconfig` への書き込み・`[alias]`、gh の `alias set`・`alias import` で見分ける | #8〜#10・#21・#28 | `git -c alias.st=status st` | 判定できない | 残す。定義はコマンドの中にあり、hook はまだ設定に無い alias を読めない。`CONFIG_RELOCATION_RE` と `definesGhAlias` のうち、定義を見分ける部分は F2 で外さずに残す |
 | F4 | `cd` の行き先の組み合わせ(cwd の候補)が 256 を超えると、書き込み先を見ずに拒否する(`MAX_CWD_CANDIDATES`) | #5 | `cd` を多く重ねたコマンド | 判定できない | 残す。ほぼ起きない |
-| F5 | コマンドの文字列全体に `rm -rf /` の正規表現を当てる | #1 | 作業ツリーの中を絶対パスで指す `rm -rf /home/…/repo/dist`、`grep "rm -rf /" docs` | 取り違え | 絞る(#594)。字句解析で `rm` の起動と再帰・強制のオプション(`-rf`・`-Rf`・`-r -f`)と引数を読み、`..` と symlink を解決したパスで判定する。通すのは、cwd の作業ツリーの中と `/tmp` の下だけにする。作業ツリーの中でも、`.git` と `.claude/worktrees`・`.codiel/worktrees`(ほかの作業ツリー)は止める |
-| F6 | 語の位置を問わず `git-push` などの実体の名前を push と読む(`GIT_PUSH_BINARY_RE`) | #8〜#11・#21・#28 | `git checkout -b fix/git-push` | 取り違え | 絞る(#594)。コマンドの位置の語と、`xargs`・`find -exec` の後ろの語だけを読む |
+| F5 | コマンドの文字列全体に、`/` か `~` で始まる引数への再帰の削除の正規表現を当てる | #1 | 作業ツリーの中を絶対パスで指す削除、削除のコマンドを語に含む `grep` | 取り違え | 絞る(#594。下の「F5 の読み方」) |
+| F6 | 語の位置を問わず `git-push` などの実体の名前を push と読む(`GIT_PUSH_BINARY_RE`) | #8〜#10・#21・#28 | `git checkout -b fix/git-push` | 取り違え | 絞る(#594)。コマンドの位置の語と、`xargs`・`find -exec` の後ろの語だけを読む |
 | F7 | 1 語の中の `git push`・`gh pr create` の字面を、起動とみなす(`PUSH_OR_PR_TEXT_RE`・`embedsPushOrPrOp`) | #21 | `node -e` のコードの中の文字列 | 判定できない | 残す。#21 の判定に要る |
+
+## F5 の読み方
+
+#1 は、字句解析で読んだ `rm` の起動ごとに、次のように判定する。止めるのは取り消せない削除なので、判定できない引数は止める側に倒す。
+
+- 再帰と強制のオプションは、`r`・`R` と `f` を含む短いオプションの組み合わせ(`-rf`・`-fr`・`-Rf`・`-rfv`・`-r -f`)と、`--recursive`・`--force` で読む。両方があるときだけ判定する。
+- 引数のパスは、`~`・`$HOME` を展開し(`expandHome`)、`cd`・`pushd` の行き先の候補(`cwdCandidates`)を基準に解き、`..` と symlink を解決してから判定する。ほかの変数・コマンド置換・グロブを含む引数は解けないので止める。
+- 通すのは、cwd の作業ツリーの中と、`/tmp` の下だけにする。cwd が git の作業ツリーの外なら、`/tmp` の下だけを通す。
+- 作業ツリーの中でも、`.git`、`.claude/worktrees`・`.codiel/worktrees`(ほかの作業ツリー)と、それらを含む上位のディレクトリ(`.claude`・作業ツリーのルート)は止める。
 
 ## #594 が追随する箇所
 
