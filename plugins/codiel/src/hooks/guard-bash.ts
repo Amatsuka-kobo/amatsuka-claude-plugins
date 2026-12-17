@@ -17,6 +17,7 @@ import {
   findMainRoot,
   ghPostPhaseProblem,
   gitToplevel,
+  NOTIFY_HUMAN,
   pass,
   pushPhaseProblem,
   readStdin,
@@ -753,7 +754,10 @@ function readBodyFile(flag: string, file: string, cwd: string): string {
   try {
     return fs.readFileSync(path.resolve(cwd, file), "utf8")
   } catch {
-    return emit("deny", `${flag} のファイルを読み込めません: ${file}`)
+    return emit(
+      "deny",
+      `${flag} のファイルを読み込めません: ${file}。本文を Write ツールでファイルに書き、別の Bash の呼び出しで ${flag} に渡してください`
+    )
   }
 }
 
@@ -2219,17 +2223,26 @@ try {
   const cwd = input.cwd ?? process.cwd()
   const stateProblem = stateJsonProblem(cmd, cwd)
   const ALWAYS_DENY: [boolean, string][] = [
-    [rmRecursiveForceOutside(cmd, cwd), "作業ツリー外への rm -rf"],
+    [
+      rmRecursiveForceOutside(cmd, cwd),
+      "作業ツリー外への rm -rf。消す対象が作業ツリーの外か、ルート・`.git`・worktree の置き場に当たりました。作業ツリーの中なら、相対パスか作業ツリーの中の絶対パスで書き直してください。`find … -exec rm -rf {} +` で止まったときは `-mindepth 1` か `-name` などの絞り込みを `-exec` の前に付け、外を消す必要があるなら人に頼んでください"
+    ],
     [
       /\b(curl|wget)\b[^|;&]*\|\s*(ba|z)?sh\b/.test(cmd),
-      "ダウンロードしたスクリプトの直接実行(curl | sh)"
+      "ダウンロードしたスクリプトの直接実行(curl | sh)。実行せず、必要なときはスクリプトの中身を人に確かめてもらってください"
     ],
-    [hasForcePush(pushCandidates), "force push"],
+    [
+      hasForcePush(pushCandidates),
+      "force push。リモートの履歴を壊すので実行せず、通常の push で PR を出してください。履歴の書き換えが必要なら人に頼んでください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください"
+    ],
     [
       pushesToProtectedBranch(pushCandidates),
-      "保護ブランチ(main/master)への push"
+      "保護ブランチ(main/master)への push。作業ブランチへ push して PR を出してください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください"
     ],
-    [stateProblem !== undefined, stateProblem ?? ""]
+    [
+      stateProblem !== undefined,
+      `${stateProblem ?? ""}。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください`
+    ]
   ]
   for (const [triggered, why] of ALWAYS_DENY)
     if (triggered) emit("deny", `禁止コマンド: ${why}`)
@@ -2338,7 +2351,7 @@ try {
       } catch (e) {
         emit(
           "ask",
-          `サブ intent ${sub.slug} の state を読めないため、コマンドを判定できません(${(e as Error).message})`
+          `サブ intent ${sub.slug} の state を読めないため、コマンドを判定できません(${(e as Error).message})。サブの state を直さず、不具合として${NOTIFY_HUMAN}`
         )
       }
     }
@@ -2473,6 +2486,6 @@ try {
 } catch (e) {
   emit(
     "ask",
-    `guard-bash の内部エラー(フェイルクローズド): ${(e as Error).message}`
+    `guard-bash の内部エラー(フェイルクローズド): ${(e as Error).message}。hook の不具合として、${NOTIFY_HUMAN}`
   )
 }

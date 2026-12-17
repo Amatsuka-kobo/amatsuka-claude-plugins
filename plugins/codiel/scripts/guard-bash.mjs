@@ -63,21 +63,22 @@ function subForPath(state, mainRoot, abs) {
   }
   return null;
 }
+var NOTIFY_HUMAN = "人に知らせてください(委譲先の担当とサブは、報告で返してください)";
 function ghPostPhaseProblem(kind, state) {
   const phase = state.phase;
   if (kind === "issue")
-    return phase === "triage" || state.adjust ? null : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})`;
+    return phase === "triage" || state.adjust ? null : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})。Issue の起票は、triage フェーズで人に確かめてから行ってください`;
   if (state.adjust)
     return "adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから作成してください";
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
-  return phase === "pr" && testLoopPassed ? null : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})`;
+  return phase === "pr" && testLoopPassed ? null : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})。PR は pr フェーズで作成してください。今のフェーズで PR が要るなら、${NOTIFY_HUMAN}`;
 }
 var PUSH_FALSE_POSITIVE_HINT = "push のつもりが無いのに拒まれたとき(引用符で囲まない引数や、xargs・find -exec の後ろの語に git と push が並ぶとき、同じコマンドで alias を定義して未知のサブコマンドを呼ぶとき)は、検索の語や引数の値を引用符で囲むか、alias の定義と使用、xargs・find -exec とその前のコマンドを、別の Bash の呼び出しに分けて書き直してください";
 function pushPhaseProblem(state) {
   if (state.adjust)
     return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください。${PUSH_FALSE_POSITIVE_HINT}`;
   const phase = state.phase;
-  return ["pr", "fix-loop", "triage", "finalize"].includes(phase) && state.phases["test-loop"]?.status === "passed" ? null : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})。${PUSH_FALSE_POSITIVE_HINT}`;
+  return ["pr", "fix-loop", "triage", "finalize"].includes(phase) && state.phases["test-loop"]?.status === "passed" ? null : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})。今のフェーズで push が要るなら、${NOTIFY_HUMAN}。${PUSH_FALSE_POSITIVE_HINT}`;
 }
 function resolvePhysicalPath(base, p) {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`;
@@ -912,7 +913,7 @@ function readBodyFile(flag, file, cwd) {
   try {
     return fs3.readFileSync(path3.resolve(cwd, file), "utf8");
   } catch {
-    return emit("deny", `${flag} のファイルを読み込めません: ${file}`);
+    return emit("deny", `${flag} のファイルを読み込めません: ${file}。本文を Write ツールでファイルに書き、別の Bash の呼び出しで ${flag} に渡してください`);
   }
 }
 function denyMissingMarker(command, rawFileRef = false) {
@@ -1844,17 +1845,26 @@ try {
   const cwd = input.cwd ?? process.cwd();
   const stateProblem = stateJsonProblem(cmd, cwd);
   const ALWAYS_DENY = [
-    [rmRecursiveForceOutside(cmd, cwd), "作業ツリー外への rm -rf"],
+    [
+      rmRecursiveForceOutside(cmd, cwd),
+      "作業ツリー外への rm -rf。消す対象が作業ツリーの外か、ルート・`.git`・worktree の置き場に当たりました。作業ツリーの中なら、相対パスか作業ツリーの中の絶対パスで書き直してください。`find … -exec rm -rf {} +` で止まったときは `-mindepth 1` か `-name` などの絞り込みを `-exec` の前に付け、外を消す必要があるなら人に頼んでください"
+    ],
     [
       /\b(curl|wget)\b[^|;&]*\|\s*(ba|z)?sh\b/.test(cmd),
-      "ダウンロードしたスクリプトの直接実行(curl | sh)"
+      "ダウンロードしたスクリプトの直接実行(curl | sh)。実行せず、必要なときはスクリプトの中身を人に確かめてもらってください"
     ],
-    [hasForcePush(pushCandidates), "force push"],
+    [
+      hasForcePush(pushCandidates),
+      "force push。リモートの履歴を壊すので実行せず、通常の push で PR を出してください。履歴の書き換えが必要なら人に頼んでください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください"
+    ],
     [
       pushesToProtectedBranch(pushCandidates),
-      "保護ブランチ(main/master)への push"
+      "保護ブランチ(main/master)への push。作業ブランチへ push して PR を出してください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください"
     ],
-    [stateProblem !== undefined, stateProblem ?? ""]
+    [
+      stateProblem !== undefined,
+      `${stateProblem ?? ""}。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください`
+    ]
   ];
   for (const [triggered, why] of ALWAYS_DENY)
     if (triggered)
@@ -1905,7 +1915,7 @@ try {
       try {
         st = readSubState({ statePath: run.statePath, state: run.state }, sub.slug);
       } catch (e) {
-        emit("ask", `サブ intent ${sub.slug} の state を読めないため、コマンドを判定できません(${e.message})`);
+        emit("ask", `サブ intent ${sub.slug} の state を読めないため、コマンドを判定できません(${e.message})。サブの state を直さず、不具合として${NOTIFY_HUMAN}`);
       }
     }
     const phase = st.phase;
@@ -1974,5 +1984,5 @@ try {
   }
   pass();
 } catch (e) {
-  emit("ask", `guard-bash の内部エラー(フェイルクローズド): ${e.message}`);
+  emit("ask", `guard-bash の内部エラー(フェイルクローズド): ${e.message}。hook の不具合として、${NOTIFY_HUMAN}`);
 }

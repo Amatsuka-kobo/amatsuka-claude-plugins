@@ -51,21 +51,22 @@ function subForPath(state, mainRoot, abs) {
   }
   return null;
 }
+var NOTIFY_HUMAN = "人に知らせてください(委譲先の担当とサブは、報告で返してください)";
 function ghPostPhaseProblem(kind, state) {
   const phase = state.phase;
   if (kind === "issue")
-    return phase === "triage" || state.adjust ? null : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})`;
+    return phase === "triage" || state.adjust ? null : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})。Issue の起票は、triage フェーズで人に確かめてから行ってください`;
   if (state.adjust)
     return "adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから作成してください";
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
-  return phase === "pr" && testLoopPassed ? null : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})`;
+  return phase === "pr" && testLoopPassed ? null : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})。PR は pr フェーズで作成してください。今のフェーズで PR が要るなら、${NOTIFY_HUMAN}`;
 }
 var PUSH_FALSE_POSITIVE_HINT = "push のつもりが無いのに拒まれたとき(引用符で囲まない引数や、xargs・find -exec の後ろの語に git と push が並ぶとき、同じコマンドで alias を定義して未知のサブコマンドを呼ぶとき)は、検索の語や引数の値を引用符で囲むか、alias の定義と使用、xargs・find -exec とその前のコマンドを、別の Bash の呼び出しに分けて書き直してください";
 function pushPhaseProblem(state) {
   if (state.adjust)
     return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください。${PUSH_FALSE_POSITIVE_HINT}`;
   const phase = state.phase;
-  return ["pr", "fix-loop", "triage", "finalize"].includes(phase) && state.phases["test-loop"]?.status === "passed" ? null : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})。${PUSH_FALSE_POSITIVE_HINT}`;
+  return ["pr", "fix-loop", "triage", "finalize"].includes(phase) && state.phases["test-loop"]?.status === "passed" ? null : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})。今のフェーズで push が要るなら、${NOTIFY_HUMAN}。${PUSH_FALSE_POSITIVE_HINT}`;
 }
 function resolvePhysicalPath(base, p) {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`;
@@ -559,6 +560,7 @@ export {
   DOC_CONFIG_SUPPORTED_VERSION,
   DOMAINS_MARKER,
   LEGACY_ARCHITECTURE_PATH,
+  NOTIFY_HUMAN,
   emit,
   findDocRoot,
   findMainRoot,
