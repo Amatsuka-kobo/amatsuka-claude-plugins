@@ -280,7 +280,7 @@ Web システム開発のベストプラクティスを、領域ごとのスキ�
 
 言語サーバー(LSP)に問い合わせて、コードの診断とシンボルの情報を返す MCP プラグインです。読み取り専用の9つのツールを提供します。
 
-Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます。MCP サーバーは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
+Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます(Antigravity は 0.2.1-dev で未確認)。MCP サーバーは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
 
 言語ごとの LSP プラグインを入れなくても、プラグイン1つで、PATH にある言語サーバーを使えます。18の言語サーバーの定義を内蔵し、設定ファイルで追加できます。言語サーバー自体は同梱しないので、利用者が導入します。
 

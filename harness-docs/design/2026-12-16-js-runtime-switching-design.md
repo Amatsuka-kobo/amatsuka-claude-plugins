@@ -104,7 +104,7 @@ exec "$@"
 
 - `exec` で置き換えるので、標準入出力と終了コードはそのまま呼び出し元へ通る。
 - `scripts/` の外のファイル(cogni-code の `dist/server.mjs` など)は、`scripts/` からの相対パスで渡す。
-- `bin/<plugin>-mcp` は、`bin/<plugin>-run ../dist/server.mjs` と同じ処理を、引数を取らずに行う。
+- `bin/<plugin>-mcp` は、`bin/<plugin>-run ../dist/server.mjs` と同じ処理を行い、受け取った引数をそのままサーバーへ渡す。
 
 `bin/<plugin>-run.ps1` は、`bin/<plugin>-run` と同じ判定を PowerShell で書き、次のことを加える。
 
@@ -127,6 +127,7 @@ Windows PowerShell 5.1 は、子に渡す引数から空の引数と引数の中
 - 実行環境は、PATH の絶対パスの要素だけを渡した `SearchPathW` で探す。カレントディレクトリと、PATH の `.`・空・相対の要素は探さない。
 - 子は `CreateProcessW` に `CREATE_SUSPENDED` を付けて起動し、Job に入れてから再開する。標準入出力は `STARTF_USESTDHANDLES` と `GetStdHandle` の3つで明示的に渡す。渡さない試作は、親が `DETACHED_PROCESS` で起動したときに子が標準入出力を受け取れず、応答しなかった。
 - 子を Job に入れ、ランチャーが止められたら子と孫も止める。
+- 子は `CREATE_NO_WINDOW` で別のコンソールに置く。Ctrl+C はランチャーだけが受けて終わり、子は Job が止める。
 - 終わるまで待ち、子の終了コードを返す。
 - ソースは各プラグインの `src/native/mcp-launcher.c` に置き、2つのプラグインでバイト単位で同じにする。`.exe` は build.ts が zig で作る。テストはソースから `.exe` を作り直し、sha256 が置いてある `.exe` と一致することを確かめる。zig が PATH に無いときは、このテストを飛ばす。CI では mise で zig を入れて流す。同じソースを、ファイル名・時刻・zig のキャッシュを変えて4回作り、どれも同じ sha256 になった。
 
@@ -251,10 +252,10 @@ Windows の Codex は PowerShell を `-ExecutionPolicy` なしで起動し、5.1
 Codex CLI は `.mcp.json` の `${…}` を展開しない。Codex 向けには、`.codex-plugin/plugin.json` の `mcpServers` から別のファイルを指し、次のように書く。
 
 ```json
-{ "command": "./bin/cogni-code-mcp", "cwd": "./", "env_vars": ["AMATSUKA_JS_RUNTIME"] }
+{ "command": "./bin/cogni-code-mcp", "cwd": "./", "env_vars": ["AMATSUKA_JS_RUNTIME", "CODEX_HOME"] }
 ```
 
-`.codex-plugin/plugin.json` の中身と、指すファイルの名前は #505 で決める。Codex は `.codex-plugin/plugin.json` を `.claude-plugin/plugin.json` より先に読むので、jevriel では `skills/` が読まれ続けることを `codex plugin list` で確かめる。試作で確かめたのは、`skills/` を持たないプラグインで `"mcpServers": "./codex.mcp.json"` を書き、Codex が `.mcp.json` の代わりにそのファイルを読んだところまでである。
+`.codex-plugin/plugin.json` には `"mcpServers": "./.codex-plugin/mcp.json"` を書き、上の宣言をそのファイルに置く。Codex は `CODEX_HOME` を MCP サーバーに渡さないので、`env_vars` に加える。Codex は `.codex-plugin/plugin.json` を `.claude-plugin/plugin.json` より先に読むので、jevriel では `skills/` が読まれ続けることを `codex plugin list` で確かめる。
 
 Codex は `cwd: "./"` をプラグインのルートに解決する。同じ相対パスの形を `.mcp.json` に書くと、Claude Code はプロジェクトのディレクトリから解決し、プロジェクトに置いた同じ名前のファイルを承認なしで実行した。そのため、Codex 向けの宣言を分ける。
 
@@ -413,6 +414,8 @@ for (const [name, entry] of Object.entries(entries)) {
 - 今 `keepNames: true` を指定しているのは、cogni-code・jevriel・better-agentics の3つである。better-agentics の SDK は `new.target.name` を読む。この3つの Story は、クラスの名前を実行時に読むコードがあるかを調べ、あれば、ビルドした出力のクラス名をテストで確かめる。Bun.build では、名前の衝突する2つ目のクラスは `Foo2` のように改名された。
 - テストの補助関数(`src/testing/run-ts.ts`)が esbuild の `buildSync` でスクリプトを作る形は、esbuild のまま残す。vitest は node で動き、テストの中から Bun.build を呼べないためである。esbuild と tsx はルートの devDependencies に残す。テストで作る出力と本番の出力は、ビルドに使うツールが違うことを許す。
 
+cogni-code の出力で実行時に名前を読むのは zod の `constructor.name` だけで、バンドルしたクラスの名前は読まず、改名されたクラスも無かったので、テストは加えなかった。
+
 cogni-code と agent-policy を Bun.build で作った出力は、node・bun・deno のどれでも esbuild の出力と同じ結果を返した。
 
 | 確かめたこと | 結果 |
@@ -503,23 +506,26 @@ Bun.build は構文を古い形へ変えないので、出力が動く Node.js �
 
 #504 で、macOS の `/bin/sh`(CI の macos-latest)・`tsconfig.build.json` の型検査・Node.js 22 での agent-policy の出力を確かめ、表から外した。
 
+#505 では、次のことを確かめて表から外した。
+
+- Git Bash を PATH から外した Windows で、Bun の spawn が拡張子なしのパスから `.exe` を起動すること(CI の windows-latest)
+- 本物の bun.exe・deno.exe が、ランチャーの付ける引数で MCP サーバーを起動すること(同上)
+- 3つの OS と WSL2 で `.exe` を作り直し、同じ sha256 になること
+- Bun の下でも、cogni-code が git を子に渡した PATH だけから探すこと
+
 Windows の結果は、WSL2 から Windows の実行ファイルを呼び、ファイルを `\\wsl.localhost` に置いて取った。Windows の Claude Code・Codex・Grok Build の本体では、まだ動かしていない。
 
 | 内容 | 確かめる Subtask |
 | --- | --- |
-| Git Bash の無い Windows の Claude Code で、hook の1行・スキルの `.ps1`・MCP サーバーの `.exe` が動くか。MCP サーバーは、node.exe の親が `.exe` で、間に cmd.exe と sh.exe が無いことも見る【要確認】 | #505。Windows の CI を持つのは cogni-code だけなので、`cogni-code.yml` に bun と deno の導入と、Git Bash を外した起動を加える |
-| Windows の Claude Code(Bun の spawn)が、拡張子なしのパスに `.exe` を補うか【要確認】 | 同上 |
+| Git Bash の無い Windows の Claude Code の本体で、hook の1行・スキルの `.ps1`・MCP サーバーの `.exe` が動くか。MCP サーバーは、node.exe の親が `.exe` で、間に cmd.exe と sh.exe が無いことも見る【要確認】 | Windows の実機を用意できたとき(未定) |
 | ローカルの NTFS(`C:\Users\<名 姓>\.claude\plugins\cache\…`)での起動【要確認】 | 同上 |
-| 本物の bun.exe が `--config=NUL --no-env-file` を、deno.exe が `run -A --no-config` を受け付けるか【要確認】 | 同上 |
 | Claude Code・Codex・Grok Build が Windows で MCP サーバーを起動するときの作成フラグ。`STARTF_USESTDHANDLES` の直しで `DETACHED_PROCESS` でも動くことは確かめた【要確認】 | 同上 |
 | Codex が Windows で hook をどのシェルで起動するか。PowerShell なら1行が動き、cmd.exe なら壊れる【要確認】 | metatron・native-japanese・guidepost・webcraft・pitcrew の Story |
-| Codex と Grok Build の Windows で、MCP サーバーの `.exe` が起動するか。Rust の std と which のソースで確かめた【要確認】 | #505 |
-| Codex CLI で、MCP サーバーの handshake と `tools/list` が返るか【要確認】 | #505 |
+| Codex と Grok Build の Windows で、MCP サーバーの `.exe` が起動するか。Codex は相対の command を `cwd`(プラグインのルート)から解決することを、ソースで確かめた【要確認】 | Windows の実機を用意できたとき(未定) |
+| Codex CLI の中で、MCP サーバーの handshake と `tools/list` が返るか。Linux ではランチャーをプラグインのルートで起動することまで確かめた【要確認】 | Codex の認証を用意できたとき(未定) |
 | Grok Build の hook が、実機でランチャーから発火するか【要確認】 | metatron・native-japanese・webcraft の Story |
 | Antigravity での hook と MCP サーバーの起動【要確認】 | Antigravity で配布するプラグインの Story |
-| arm64 の Windows で、x64 の `.exe` が動くか。署名の無い `.exe` が SmartScreen や EDR に止められないか【要確認】 | #505 |
-| 別のホストで `.exe` を作っても同じバイト列になるか【要確認】 | #505 |
-| cogni-code は、git に渡す PATH を絶対パスの要素に絞り、PATH が空なら git を起動しない。Bun は PATH を空にしても git を起動できたので、Bun の下でもこの守りが効くか【要確認】 | #505 |
+| arm64 の Windows で、x64 の `.exe` が動くか。署名の無い `.exe` が SmartScreen や EDR に止められないか【要確認】 | Windows の実機を用意できたとき(未定) |
 | native-japanese の子の `cwd` をプラグインのルートにしても、`fetch-morph.mjs` が動くか【要確認】 | native-japanese の Story |
 | Bun の起動が node と deno より約170ms 遅い原因。WSL2 の測定である【要確認】 | 未定 |
 | jevriel のブラウザのツールが、node の無い環境で動くか。npm と npx を名前で起動している【要確認】 | jevriel の Story |

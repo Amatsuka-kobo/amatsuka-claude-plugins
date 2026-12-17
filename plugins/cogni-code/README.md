@@ -14,7 +14,7 @@ cogni-code は、読み取り専用の9つのツールを提供します。ど�
 
 ## 2. 要件
 
-- Node.js 22以上・Bun・Deno 2.9以上のどれか。環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選びます。未設定なら Node.js を使い、それ以外の値では MCP サーバーを起動しません。選んだ実行環境は、エージェントを起動するプロセスの PATH に入れてください。Windows では `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。
+- Node.js 22以上・Bun・Deno 2.9以上のどれか。環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選びます。未設定なら Node.js を使い、それ以外の値では MCP サーバーを起動しません。選んだ実行環境は、エージェントを起動するプロセスの PATH に入れてください。Windows では `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` のシムは使えません。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動してください。
 - git。ワークスペースの判定と、変更されたファイルの検出に使います。git の管理下に無いファイルは扱えません。
 - 使う言語の言語サーバー(「5. 対応する言語サーバー」を参照)
 
@@ -52,7 +52,7 @@ Marketplace を追加した後、Claude Code でプラグインをインスト�
 
 ### Claude Code 以外のハーネス
 
-Codex CLI・Grok Build・Antigravity からも、同じ9つのツールを使えます。各ハーネスのプラグインの導入手順で、このプラグインをインストールします。
+Codex CLI・Grok Build・Antigravity からも、同じ9つのツールを使えます。Antigravity での起動は、0.2.1-dev ではまだ確かめていません。各ハーネスのプラグインの導入手順で、このプラグインをインストールします。
 
 調べてよいディレクトリと、「7. プロジェクトの設定の承認」の記録の置き場は、ハーネスごとに次のように決まります。
 
@@ -63,8 +63,7 @@ Codex CLI・Grok Build・Antigravity からも、同じ9つのツールを使え
 | Codex CLI | サンドボックスの作業ディレクトリ | `~/.codex/cogni-code-approvals.json` |
 | Grok Build | Grok Build を起動したディレクトリ | `~/.grok/cogni-code-approvals.json` |
 
-- Codex CLI は、`.codex-plugin/` の宣言から MCP サーバーを起動します。
-- Antigravity での起動は、まだ確かめていません。
+- Codex CLI は、`.codex-plugin/` の宣言から MCP サーバーを起動します。`CODEX_HOME` を変えていれば、承認の記録はその下に置きます。
 - Codex CLI と Grok Build では、ホームディレクトリとその上のディレクトリでセッションを起動すると、全ツールがエラーになります。
 - Antigravity のヘッドレス実行(`agy -p`)は、MCP のツールの呼び出しを許可の設定なしでは通しません。
 - どのハーネスでも、ヘッドレス実行では承認のダイアログに答えられないので、承認の必要な定義は飛ばされます。
