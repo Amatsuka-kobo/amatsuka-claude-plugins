@@ -13,6 +13,7 @@ SessionStart フック・delegation gate・`/agent-policy:setup-agents` のス�
 - 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
 - Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
 - Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。サンドボックスの中の PowerShell ツールからは、スキルのスクリプトを起動できません。
+- `AMATSUKA_JS_RUNTIME=bun` では、プロジェクトの `package.json` か `tsconfig.json` が壊れていると、Bun の解析のエラーが標準エラーに出ます。動作は変わりません。
 - 実行ポリシーに従わせる設定(`CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY=1`)で、実行ポリシーが Restricted か AllSigned だと、PowerShell ツールからスキルのスクリプトを起動できません。
 
 Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
