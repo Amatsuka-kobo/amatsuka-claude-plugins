@@ -1573,6 +1573,11 @@ function targetDirs(cmd, cwd) {
     }
   return dirs.map((d) => path3.resolve(cwd, expandHome(d)));
 }
+var FIND_FILTERS = new Set(
+  "-name -iname -path -ipath -regex -iregex -mindepth -newer -mmin -mtime -type".split(
+    " "
+  )
+);
 function rmRecursiveForceOutside(cmd, cwd) {
   const commands = parseCommands(cmd) ?? splitLoosely(cmd);
   const targets = [];
@@ -1603,14 +1608,15 @@ function rmRecursiveForceOutside(cmd, cwd) {
         const starts = (dash === -1 ? rel : rel.slice(0, dash)).filter(
           (w) => w !== ""
         );
-        targets.push(
-          paths.flatMap(
-            (a) => a === "{}" ? starts.length ? starts : ["."] : [a]
-          )
-        );
-      } else targets.push(paths);
+        const scan = rel.concat(words.slice(exec)).some((w) => FIND_FILTERS.has(w));
+        for (const a of paths)
+          if (a === "{}")
+            for (const start of starts.length ? starts : ["."])
+              targets.push({ arg: start, scan });
+          else targets.push({ arg: a });
+      } else for (const a of paths) targets.push({ arg: a });
     }
-  if (targets.every((t) => t.length === 0)) return false;
+  if (targets.length === 0) return false;
   const cwds = cwdCandidatesOf(commands, cwd);
   if (cwds === null) return true;
   const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())];
@@ -1623,28 +1629,35 @@ function rmRecursiveForceOutside(cmd, cwd) {
     )
   ].filter((root) => !homes.some((h) => isUnder(h, root)));
   const tmps = ["/tmp", resolvePhysicalPath("/", "tmp")];
-  const insideTree = (p) => roots.some((root) => {
-    if (!isUnder(p, root) || p === root) return false;
+  const protectedDirs = roots.flatMap(
+    (root) => [".git", ".claude/worktrees", ".codiel/worktrees"].map(
+      (d) => path3.join(root, d)
+    )
+  );
+  const insideTree = (p, rootOk) => roots.some((root) => {
+    if (!isUnder(p, root) || p === root && !rootOk) return false;
     const rel = path3.relative(root, p).split(path3.sep).join("/");
     return !/(^|\/)(\.git|\.claude\/worktrees|\.codiel\/worktrees)(\/|$)/.test(
       rel
     );
   });
-  const allowed = (p) => insideTree(p) || tmps.some((t) => p !== t && isUnder(p, t));
-  for (const arg of targets.flat()) {
+  const allowed = (p, mode) => {
+    if (mode !== "scan" && protectedDirs.some((k) => isUnder(k, p)))
+      return false;
+    return insideTree(p, mode === "scan") || tmps.some((t) => (mode === "exact" ? p !== t : true) && isUnder(p, t));
+  };
+  for (const { arg, scan } of targets) {
     if (!/^(\/|~|\$HOME|\$\{HOME\})/.test(arg)) continue;
     const word = expandHome(arg);
     if (word.startsWith("~")) return true;
-    let matched = [word];
-    if (/[*?[{]/.test(word))
-      try {
-        matched = fs3.globSync(word);
-      } catch {
-        return true;
-      }
-    for (const m of matched)
-      if (![path3.resolve(m), resolvePhysicalPath("/", m)].every(allowed))
-        return true;
+    const parts = word.split("/");
+    const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg));
+    const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/";
+    const mode = cut !== -1 ? "parent" : scan ? "scan" : "exact";
+    if (![path3.resolve(target), resolvePhysicalPath("/", target)].every(
+      (m) => allowed(m, mode)
+    ))
+      return true;
   }
   return false;
 }

@@ -2029,20 +2029,31 @@ function targetDirs(cmd: string, cwd: string): string[] {
   return dirs.map((d) => path.resolve(cwd, expandHome(d)))
 }
 
+// find の絞り込み
+const FIND_FILTERS = new Set(
+  "-name -iname -path -ipath -regex -iregex -mindepth -newer -mmin -mtime -type".split(
+    " "
+  )
+)
+
 // 作業ツリー外への rm -rf を判定する。止めるなら true を返す。
 // - 対象は、コマンドの位置と xargs・find -exec の後ろの rm で、再帰と強制のオプションが揃うものだけである。
 // - 引数からリダイレクトの演算子と行き先を除く。判定するのは、`/`・`~`・`$HOME`・`${HOME}` で始まる引数だけで、
 //   相対パスと、ほかの変数・コマンド置換で始まる引数は判定しない。
-// - グロブ(`*`・`?`・`[`・`{`)を含む引数は、実際のファイルに当てて展開し、当たったものをすべて判定する。
-//   当たらなければ判定しない。
-// - パスは `..` を畳んだものと symlink を実体で辿ったものの両方を判定する。
-// - 通すのは /tmp の下と、cwd と cd・pushd の行き先の候補のどれかの作業ツリーの中である。作業ツリーのルート
-//   そのもの、区切りとして .git・.claude/worktrees・.codiel/worktrees を含むパスは止める。
-//   ルートがホームかその祖先の作業ツリーは使わない。
-// - find -exec の後ろの rm は、`{}` を find の始点(無ければ `.`)として判定する。
+// - 判定する引数は、先頭の `~`・`$HOME` を展開した後、区切りごとに見て、変数・コマンド置換・グロブ・`{}` を
+//   含む最初の区切りの手前までを「消す対象」とする(`~/${NAME}` はホーム、`<root>/dist/*.js` は `<root>/dist`)。
+//   含まなければ引数そのものを消す対象とする。
+// - 消す対象は `..` を畳んだものと symlink を実体で辿ったものの両方を判定する。
+// - 引数そのものなら、/tmp の下か、作業ツリーの中(ルートそのものと、区切りとして .git・.claude/worktrees・
+//   .codiel/worktrees を含むパスを除く)だけを通す。切った親なら、その配下を消すので、/tmp そのものも通す。
+// - 消す対象が .git・.claude/worktrees・.codiel/worktrees の祖先(.claude・.codiel)なら止める。
+// - 作業ツリーは、cwd と cd・pushd の行き先の候補のものである。ルートがホームかその祖先の作業ツリーは使わない。
+// - find -exec の後ろの rm は、`{}` を find の始点として判定する。絞り込み(-name など)が無ければ始点そのものも
+//   消えるので引数そのもの、あれば切った親と同じに扱う(ただし作業ツリーのルートも通す)。
 function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
   const commands = parseCommands(cmd) ?? splitLoosely(cmd)
-  const targets: string[][] = []
+  // scan は、絞り込みのある find の始点
+  const targets: { arg: string; scan?: boolean }[] = []
   for (const words of commands)
     for (const k of commandPositions(words)) {
       if (path.basename(words[k]) !== "rm") continue
@@ -2080,14 +2091,17 @@ function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
         const starts = (dash === -1 ? rel : rel.slice(0, dash)).filter(
           (w) => w !== ""
         )
-        targets.push(
-          paths.flatMap((a) =>
-            a === "{}" ? (starts.length ? starts : ["."]) : [a]
-          )
-        )
-      } else targets.push(paths)
+        const scan = rel
+          .concat(words.slice(exec))
+          .some((w) => FIND_FILTERS.has(w))
+        for (const a of paths)
+          if (a === "{}")
+            for (const start of starts.length ? starts : ["."])
+              targets.push({ arg: start, scan })
+          else targets.push({ arg: a })
+      } else for (const a of paths) targets.push({ arg: a })
     }
-  if (targets.every((t) => t.length === 0)) return false
+  if (targets.length === 0) return false
   const cwds = cwdCandidatesOf(commands, cwd)
   if (cwds === null) return true
   const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())]
@@ -2100,30 +2114,43 @@ function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
     )
   ].filter((root) => !homes.some((h) => isUnder(h, root)))
   const tmps = ["/tmp", resolvePhysicalPath("/", "tmp")]
-  const insideTree = (p: string) =>
+  const protectedDirs = roots.flatMap((root) =>
+    [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) =>
+      path.join(root, d)
+    )
+  )
+  const insideTree = (p: string, rootOk: boolean) =>
     roots.some((root) => {
-      if (!isUnder(p, root) || p === root) return false
+      if (!isUnder(p, root) || (p === root && !rootOk)) return false
       const rel = path.relative(root, p).split(path.sep).join("/")
       return !/(^|\/)(\.git|\.claude\/worktrees|\.codiel\/worktrees)(\/|$)/.test(
         rel
       )
     })
-  const allowed = (p: string) =>
-    insideTree(p) || tmps.some((t) => p !== t && isUnder(p, t))
-  for (const arg of targets.flat()) {
+  // mode: exact は引数そのもの、parent は区切りで切った親、scan は絞り込みのある find の始点
+  const allowed = (p: string, mode: "exact" | "parent" | "scan") => {
+    if (mode !== "scan" && protectedDirs.some((k) => isUnder(k, p)))
+      return false
+    return (
+      insideTree(p, mode === "scan") ||
+      tmps.some((t) => (mode === "exact" ? p !== t : true) && isUnder(p, t))
+    )
+  }
+  for (const { arg, scan } of targets) {
     if (!/^(\/|~|\$HOME|\$\{HOME\})/.test(arg)) continue
     const word = expandHome(arg)
     if (word.startsWith("~")) return true
-    let matched = [word]
-    if (/[*?[{]/.test(word))
-      try {
-        matched = fs.globSync(word)
-      } catch {
-        return true
-      }
-    for (const m of matched)
-      if (![path.resolve(m), resolvePhysicalPath("/", m)].every(allowed))
-        return true
+    // 変数・コマンド置換・グロブ・{} を含む最初の区切りの手前までを、消す対象とする
+    const parts = word.split("/")
+    const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg))
+    const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/"
+    const mode = cut !== -1 ? "parent" : scan ? "scan" : "exact"
+    if (
+      ![path.resolve(target), resolvePhysicalPath("/", target)].every((m) =>
+        allowed(m, mode)
+      )
+    )
+      return true
   }
   return false
 }

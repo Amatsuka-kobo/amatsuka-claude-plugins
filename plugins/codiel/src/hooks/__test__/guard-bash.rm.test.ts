@@ -53,7 +53,6 @@ test("作業ツリーの中と /tmp の下の削除は、絶対パスで指し�
     'rm -rf "$(mktemp -d)"',
     "rm -rf packages/*/dist",
     "rm -rf {dist,coverage}",
-    // 絶対パスのグロブは、当たるファイルだけを判定する。当たらなければ判定しない
     `rm -rf ${root}/packages/*/dist`,
     `rm -rf ${root}/build/*`,
     // 再帰か強制のどちらかが無い削除は判定しない
@@ -123,7 +122,6 @@ test("作業ツリーのルート・.git・ほかの作業ツリーの置き場�
     `rm -rf ${root}/.claude/worktrees`,
     `rm -rf ${root}/.claude/worktrees/other`,
     `rm -rf ${root}/.codiel/worktrees/x`,
-    // 展開して当たるものを判定する
     `rm -rf ${root}/.claude/*`,
     `rm -rf ${root}/.git*`,
     `rm -rf ${root}/.[a-z]*`
@@ -156,20 +154,61 @@ test(".claude/worktrees の下の作業ツリーが cwd のとき、その中の
     expect(verdict(wt, command), command).toBe("deny")
 })
 
-test("find -exec の後ろの rm は、{} を find の始点として判定する", () => {
+test("find -exec の後ろの rm は、{} を find の始点として判定し、絞り込みが無ければ始点そのものも消す", () => {
   const root = newProject()
   for (const command of [
     "find . -name '*.o' -exec rm -rf {} +",
+    `find ${root}/build -exec rm -rf {} +`,
     `find ${root}/build -name '*.o' -exec rm -rf {} +`,
-    "find /tmp/x -exec rm -rf {} \\;"
+    "find /tmp/x -exec rm -rf {} \\;",
+    "find /tmp -maxdepth 1 -name 'vitest-*' -mmin +60 -exec rm -rf {} +",
+    `find ${root} -type d -name __pycache__ -prune -exec rm -rf {} +`,
+    `find ${root} -name __pycache__ -exec rm -rf {} +`
   ])
     expect(verdict(root, command), command).toBe(undefined)
   for (const command of [
     "find ~ -exec rm -rf {} +",
+    "find ~ -name x -exec rm -rf {} +",
     "find /usr/local -name x -execdir rm -rf {} +",
-    `find ${root} -name x -exec rm -rf {} +`
+    `find ${root} -exec rm -rf {} +`,
+    "find /tmp -exec rm -rf {} +"
   ])
     expect(verdict(root, command), command).toBe("deny")
+})
+
+test("変数・グロブ・{} を含む区切りの手前を消す対象として判定する", () => {
+  const root = newProject()
+  fs.mkdirSync(path.join(root, ".claude", "worktrees"), { recursive: true })
+  for (const command of [
+    `rm -rf ~/\${NAME}`,
+    "rm -rf ~/$NAME",
+    `rm -rf /usr/local/\${NAME}`,
+    "rm -rf /usr/local/app/[id]",
+    "rm -rf /usr/local/cache/{a,b}",
+    "xargs -I{} rm -rf /usr/local/cache/{}",
+    `rm -rf ${root}/$D`,
+    `rm -rf ${root}/"$D"`,
+    `rm -rf ${root}/\${D}`,
+    `rm -rf ${root}/$(cat name)`,
+    `rm -rf ${root}/*`,
+    `rm -rf ${root}/.cl*`,
+    `rm -rf ${root}/.claude`,
+    `rm -rf ${root}/.claude/*`,
+    `rm -rf ${root}/.git*`,
+    `rm -rf ${root}/{dist,coverage}`,
+    "rm -rf /*",
+    "rm -rf /tmp/../*"
+  ])
+    expect(verdict(root, command), command).toBe("deny")
+  for (const command of [
+    `rm -rf ${root}/dist/*.js`,
+    `rm -rf ${root}/dist/$D`,
+    `rm -rf ${root}/packages/*/dist`,
+    "rm -rf /tmp/vitest-*",
+    "rm -rf /tmp/*",
+    `rm -rf /tmp/\${NAME}`
+  ])
+    expect(verdict(root, command), command).toBe(undefined)
 })
 
 test("受け手がシェルの heredoc・here-string と、-c の値の中の削除は止める", () => {
