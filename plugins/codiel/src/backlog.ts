@@ -94,8 +94,16 @@ function comments(key: string | undefined, flags: Record<string, string>) {
   )
 }
 
+// API キーを送ってよいホスト。Backlog のクラウドのスペースか、利用者が BACKLOG_SPACE に設定したホストに限る。
+// --space は AI が書くので、別のホストを渡されてもキーを送らない
+const CLOUD_SPACE_RE = /^[a-z0-9-]+\.backlog\.(?:com|jp)$/i
+
 async function upload(flags: Record<string, string>) {
   const space = host(flags)
+  if (!CLOUD_SPACE_RE.test(space) && space !== process.env.BACKLOG_SPACE)
+    fail(
+      `--space ${space} は Backlog のスペースではありません。<スペース>.backlog.com・<スペース>.backlog.jp か、環境変数 BACKLOG_SPACE と同じホストを渡してください`
+    )
   const file = flags.file
   if (!file) fail("--file が必要です")
   const key =

@@ -164,6 +164,7 @@ test("upload: multipart で送り、応答をそのまま出す。キーは出�
   const file = path.join(tmp, "shot.png")
   fs.writeFileSync(file, "PNGDATA")
   const r = await runAsync(["upload", "--space", s.host, "--file", file], {
+    BACKLOG_SPACE: s.host,
     BACKLOG_API_KEY: KEY
   })
   s.close()
@@ -181,6 +182,7 @@ test("upload: 2xx 以外はステータスと本文を出し、キーは出さ�
   const r = await runAsync(
     ["upload", "--space", s.host, "--file", "/dev/null"],
     {
+      BACKLOG_SPACE: s.host,
       BACKLOG_API_KEY: KEY
     }
   )
@@ -209,4 +211,17 @@ test("doc-paths: --dir の起点で JSON 1 行を返し、run を読まない", 
     "unreadable",
     "warnings"
   ])
+})
+
+test("Backlog のスペースでも BACKLOG_SPACE でもないホストには、キーを送らない", () => {
+  const r = run(
+    ["upload", "--space", "evil.example.com", "--file", "/dev/null"],
+    {
+      BACKLOG_SPACE: "x.backlog.com",
+      BACKLOG_API_KEY: KEY
+    }
+  )
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("Backlog のスペースではありません")
+  expect(r.out + r.err).not.toContain(KEY)
 })
