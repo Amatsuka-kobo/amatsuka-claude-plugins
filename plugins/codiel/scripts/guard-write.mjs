@@ -14,20 +14,19 @@ import fs from "node:fs";
 import path from "node:path";
 async function readStdin() {
   let data = "";
-  for await (const chunk of process.stdin) data += chunk;
+  for await (const chunk of process.stdin)
+    data += chunk;
   return JSON.parse(data);
 }
 function emit(decision, reason) {
-  process.stdout.write(
-    `${JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: decision,
-        permissionDecisionReason: reason
-      }
-    })}
-`
-  );
+  process.stdout.write(`${JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: decision,
+      permissionDecisionReason: reason
+    }
+  })}
+`);
   process.exit(0);
 }
 function pass() {
@@ -36,22 +35,25 @@ function pass() {
 function realOrAncestor(p) {
   let cur = path.resolve(p);
   const rest = [];
-  for (; ; ) {
+  for (;; ) {
     try {
       return path.join(fs.realpathSync(cur), ...rest);
     } catch {
       const parent = path.dirname(cur);
-      if (parent === cur) return path.resolve(p);
+      if (parent === cur)
+        return path.resolve(p);
       rest.unshift(path.basename(cur));
       cur = parent;
     }
   }
 }
 function subForPath(state, mainRoot, abs) {
-  if (state.mode !== "workflow") return null;
+  if (state.mode !== "workflow")
+    return null;
   const target = realOrAncestor(abs);
   for (const sub of state.subs ?? []) {
-    if (sub.merged || sub.dropped || !sub.worktree) continue;
+    if (sub.merged || sub.dropped || !sub.worktree)
+      continue;
     const wt = realOrAncestor(path.join(mainRoot, sub.worktree));
     const rel = path.relative(wt, target);
     if (rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
@@ -63,7 +65,8 @@ function resolvePhysicalPath(base, p) {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`;
   let cur = path.parse(path.resolve(base)).root;
   for (const seg of joined.split(/[/\\]+/)) {
-    if (seg === "" || seg === ".") continue;
+    if (seg === "" || seg === ".")
+      continue;
     const next = seg === ".." ? path.dirname(cur) : path.join(cur, seg);
     try {
       cur = fs.realpathSync(next);
@@ -82,16 +85,22 @@ function realpathOrSelf(dir) {
 }
 var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 function gitToplevel(cwd) {
+  const gitPath = (process.env.PATH ?? "").split(path.delimiter).filter((e) => path.isAbsolute(e)).join(path.delimiter);
+  if (gitPath === "")
+    return null;
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
+      ...process.platform === "win32" ? {} : { env: { ...process.env, PATH: gitPath } },
       encoding: "utf8",
-      timeout: 5e3,
+      timeout: 5000,
       windowsHide: true
     });
-    if (res.status !== 0) return null;
+    if (res.status !== 0)
+      return null;
     const out = res.stdout?.trim();
-    if (!out) return null;
+    if (!out)
+      return null;
     return path.resolve(out);
   } catch {
     return null;
@@ -104,16 +113,19 @@ function findRepoRoot(startDir) {
 function findProjectRoot(startDir) {
   let dir = startDir;
   while (true) {
-    if (fs.existsSync(path.join(dir, ".codiel"))) return dir;
+    if (fs.existsSync(path.join(dir, ".codiel")))
+      return dir;
     const parent = path.dirname(dir);
-    if (parent === dir) return startDir;
+    if (parent === dir)
+      return startDir;
     dir = parent;
   }
 }
 var CODIEL_WORKTREES_RE = /[/\\]\.codiel[/\\]worktrees[/\\]/;
 function findMainRoot(startDir) {
   const m = CODIEL_WORKTREES_RE.exec(startDir);
-  if (m) return startDir.slice(0, m.index) || startDir.slice(0, 1);
+  if (m)
+    return startDir.slice(0, m.index) || startDir.slice(0, 1);
   return findProjectRoot(startDir);
 }
 
@@ -136,6 +148,68 @@ var STAGES = [
   ["finalize"]
 ];
 var PHASES = STAGES.flat();
+var GATED = new Set([
+  "intent",
+  "workflow",
+  "design",
+  "test-spec",
+  "dev-plan",
+  "test-code",
+  "implement",
+  "test-loop",
+  "intent-sync",
+  "fix-loop"
+]);
+var CODE_PHASES = new Set([
+  "workflow",
+  "test-code",
+  "implement",
+  "test-loop",
+  "fix-loop"
+]);
+var SKIPPABLE = new Set(["discuss", "design", "fix-loop"]);
+var LIGHT_ONLY_SKIPPABLE = new Set(["discuss", "design"]);
+var TERMINAL = new Set([
+  "stopped",
+  "awaiting_outcome",
+  "completed",
+  "rejected"
+]);
+var SUB_COMMANDS = new Set([
+  "get",
+  "start-phase",
+  "skip-phase",
+  "complete-phase",
+  "pass-gate",
+  "mark-ask",
+  "resume",
+  "step-add",
+  "step-update",
+  "waves",
+  "record-attempt",
+  "set-test-edit",
+  "clear-test-edit"
+]);
+var SUB_TABLE_COMMANDS = new Set([
+  "sub-add",
+  "sub-update",
+  "sub-reset",
+  "sub-drop"
+]);
+var LOCKFILES = new Set([
+  "pnpm-lock.yaml",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "yarn.lock",
+  "bun.lockb",
+  "bun.lock",
+  "Cargo.lock",
+  "poetry.lock",
+  "uv.lock",
+  "Gemfile.lock",
+  "composer.lock",
+  "go.sum"
+]);
 var DEFAULT_TESTS_DIR = "docs/codiel/tests";
 var DEFAULT_RUNS_DIR = "docs/codiel/runs";
 var DEFAULT_BASIC_DESIGN_DIR = "docs/design";
@@ -157,14 +231,14 @@ function readState(p) {
       status: "passed",
       attempts: 0,
       verdict: "SKIPPED",
-      note: "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+      note: "workflow フェーズの導入前の run"
     };
   if (st.version === 2 && st.phases && !("adjust" in st.phases))
     st.phases.adjust = st.mode === "sub" || st.phases.finalize?.status === "passed" ? {
       status: "passed",
       attempts: 0,
       verdict: "SKIPPED",
-      note: "adjust \u30D5\u30A7\u30FC\u30BA\u306E\u5C0E\u5165\u524D\u306E run"
+      note: "adjust フェーズの導入前の run"
     } : {
       status: "pending",
       attempts: 0,
@@ -188,7 +262,8 @@ function runStatePath(root, slug) {
 }
 function legacyRun(root, slug) {
   const dir = runDir(root, slug);
-  if (!fs2.existsSync(dir)) return null;
+  if (!fs2.existsSync(dir))
+    return null;
   const ns = fs2.readdirSync(dir).filter((d) => /^try-\d+$/.test(d)).map((d) => Number(d.slice(4))).sort((a, b) => b - a);
   for (const n of ns) {
     const p = path2.join(dir, `try-${n}`, "state.json");
@@ -199,15 +274,18 @@ function legacyRun(root, slug) {
 }
 function readRun(root, slug) {
   const p = runStatePath(root, slug);
-  if (fs2.existsSync(p)) return { statePath: p, state: readState(p) };
+  if (fs2.existsSync(p))
+    return { statePath: p, state: readState(p) };
   return legacyRun(root, slug);
 }
 function allRuns(root, broken = []) {
   const runsRoot = path2.join(root, ".codiel", "runs");
-  if (!fs2.existsSync(runsRoot)) return [];
+  if (!fs2.existsSync(runsRoot))
+    return [];
   const found = [];
   for (const d of fs2.readdirSync(runsRoot, { withFileTypes: true })) {
-    if (!d.isDirectory()) continue;
+    if (!d.isDirectory())
+      continue;
     let r = null;
     let isBroken = false;
     try {
@@ -218,14 +296,14 @@ function allRuns(root, broken = []) {
     }
     const direct = fs2.existsSync(path2.join(runsRoot, d.name, "state.json"));
     if (isBroken) {
-      process.stderr.write(
-        `codiel: \u58CA\u308C\u305F state \u306E run \u3092\u98DB\u3070\u3057\u307E\u3057\u305F: ${d.name}
-`
-      );
-      if (direct) broken.push(d.name);
+      process.stderr.write(`codiel: 壊れた state の run を飛ばしました: ${d.name}
+`);
+      if (direct)
+        broken.push(d.name);
       continue;
     }
-    if (r) found.push(r);
+    if (r)
+      found.push(r);
   }
   return found;
 }
@@ -233,8 +311,10 @@ function findActiveRun(root) {
   let best = null;
   for (const r of allRuns(root)) {
     const st = r.state;
-    if (r.legacy) continue;
-    if (st.status !== "active" && st.status !== "awaiting_human") continue;
+    if (r.legacy)
+      continue;
+    if (st.status !== "active" && st.status !== "awaiting_human")
+      continue;
     if (!best || st.updatedAt > best.state.updatedAt)
       best = {
         dir: path2.dirname(r.statePath),
@@ -250,15 +330,16 @@ function readCodielDirs(codielRoot) {
 }
 function readConfigObject(codielRoot) {
   const file = path2.join(codielRoot, ".codiel", "config.json");
-  if (!fs2.existsSync(file)) return {};
+  if (!fs2.existsSync(file))
+    return {};
   let cfg;
   try {
     cfg = JSON.parse(fs2.readFileSync(file, "utf8"));
   } catch {
-    throw new Error(`${file} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093`);
+    throw new Error(`${file} を JSON として読めません`);
   }
   if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
-    throw new Error(`${file} \u306F JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
+    throw new Error(`${file} は JSON のオブジェクトにしてください`);
   return cfg;
 }
 function readConfigDirs(codielRoot, withBasic) {
@@ -270,14 +351,17 @@ function readConfigDirs(codielRoot, withBasic) {
   };
 }
 function configDir(cfg, key, fallback) {
-  if (!(key in cfg)) return fallback;
+  if (!(key in cfg))
+    return fallback;
   const v = cfg[key];
-  if (typeof v !== "string") throw new Error(`${key} \u306F\u6587\u5B57\u5217\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
-  if (v === "") throw new Error(`${key} \u306B\u7A7A\u6587\u5B57\u5217\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093`);
+  if (typeof v !== "string")
+    throw new Error(`${key} は文字列にしてください`);
+  if (v === "")
+    throw new Error(`${key} に空文字列は指定できません`);
   if (path2.posix.isAbsolute(v) || path2.win32.isAbsolute(v))
-    throw new Error(`${key} \u306B\u306F repoRoot \u76F8\u5BFE\u306E\u30D1\u30B9\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044: ${v}`);
+    throw new Error(`${key} には repoRoot 相対のパスを書いてください: ${v}`);
   if (v.split(/[/\\]/).includes(".."))
-    throw new Error(`${key} \u306B .. \u306E\u30BB\u30B0\u30E1\u30F3\u30C8\u306F\u4F7F\u3048\u307E\u305B\u3093: ${v}`);
+    throw new Error(`${key} に .. のセグメントは使えません: ${v}`);
   return normalizeRel(v);
 }
 function normalizeRel(p) {
@@ -294,13 +378,27 @@ function readSubState(parent, sub) {
   st.ticketHost = parent.state.ticketHost;
   st.imageUpload = parent.state.imageUpload;
   st.knowledgeTarget = parent.state.knowledgeTarget;
-  if (parent.state.domainMode) st.domainMode = parent.state.domainMode;
-  else delete st.domainMode;
+  if (parent.state.domainMode)
+    st.domainMode = parent.state.domainMode;
+  else
+    delete st.domainMode;
   return st;
 }
+var ADJUST_ALLOWED = new Set([
+  "get",
+  "subs",
+  "sub-reset",
+  "sub-drop",
+  "sub-update",
+  "stop",
+  "adjust-end",
+  "wait-clear",
+  "set-integration",
+  "clear-test-edit"
+]);
 
 // src/hooks/guard-write.ts
-var DOC_PHASES = /* @__PURE__ */ new Set([
+var DOC_PHASES = new Set([
   "intent",
   "discuss",
   "design",
@@ -308,14 +406,14 @@ var DOC_PHASES = /* @__PURE__ */ new Set([
   "dev-plan",
   "intent-sync"
 ]);
-var CODE_PHASES = /* @__PURE__ */ new Set([
+var CODE_PHASES2 = new Set([
   "workflow",
   "test-code",
   "implement",
   "test-loop",
   "fix-loop"
 ]);
-var TEST_GUARD_PHASES = /* @__PURE__ */ new Set([
+var TEST_GUARD_PHASES = new Set([
   "workflow",
   "implement",
   "test-loop",
@@ -323,21 +421,21 @@ var TEST_GUARD_PHASES = /* @__PURE__ */ new Set([
 ]);
 var WORKTREE_REL_RE = /^(\.codiel\/worktrees\/[^/]+\/[^/]+)(?:\/(.*))?$/;
 var INTENT_DOC_RE = /^docs\/intents\/[^/]+\.md$/i;
-var INTENT_DOC_PHASES = /* @__PURE__ */ new Set([
+var INTENT_DOC_PHASES = new Set([
   null,
   "intent",
   "intent-sync",
   "triage",
-  // adjust の後の finalize も、triage の作業中と同じ intent 文書の書き込みを受ける
   "finalize"
 ]);
 var INTENT_DOMAIN_RE = /^docs\/intents\/domains\/.+/i;
 var INTENT_DESIGN_RE = /^docs\/intents\/design\/.+/i;
 function hasDanglingLink(abs) {
   let cur = abs;
-  for (; ; ) {
+  for (;; ) {
     try {
-      if (!fs3.lstatSync(cur).isSymbolicLink()) return false;
+      if (!fs3.lstatSync(cur).isSymbolicLink())
+        return false;
       try {
         fs3.realpathSync(cur);
         return false;
@@ -346,7 +444,8 @@ function hasDanglingLink(abs) {
       }
     } catch {
       const parent = path3.dirname(cur);
-      if (parent === cur) return false;
+      if (parent === cur)
+        return false;
       cur = parent;
     }
   }
@@ -359,7 +458,8 @@ function realpathOrAncestor(abs) {
       return path3.join(fs3.realpathSync(dir), rest);
     } catch {
       const parent = path3.dirname(dir);
-      if (parent === dir) return abs;
+      if (parent === dir)
+        return abs;
       rest = path3.join(path3.basename(dir), rest);
       dir = parent;
     }
@@ -375,37 +475,44 @@ function underDir(repoRel, dir) {
   return dir === "." || repoRel.startsWith(`${dir}/`);
 }
 function isE2eReport(repoRel, testsDir) {
-  if (!underDir(repoRel, testsDir)) return false;
+  if (!underDir(repoRel, testsDir))
+    return false;
   const rest = testsDir === "." ? repoRel : repoRel.slice(testsDir.length + 1);
   return /(^|\/)reports\//.test(rest);
 }
 function frontmatterTests(text) {
   const lines = text.split(/\r?\n/);
-  if (lines[0]?.trim() !== "---") return [];
+  if (lines[0]?.trim() !== "---")
+    return [];
   const unquote = (s) => s.trim().replace(/^(["'])(.*)\1$/, "$2");
   const tests = [];
   let inTests = false;
   for (const line of lines.slice(1)) {
-    if (line.trim() === "---") break;
+    if (line.trim() === "---")
+      break;
     const item = /^\s*-\s+(.+)$/.exec(line);
     if (inTests && (item || line.trim() === "")) {
-      if (item) tests.push(unquote(item[1]));
+      if (item)
+        tests.push(unquote(item[1]));
       continue;
     }
     const key = /^tests:\s*(.*)$/.exec(line);
     inTests = key !== null;
     const flow = key && /^\[(.*)\]$/.exec(key[1].trim());
-    if (flow) tests.push(...flow[1].split(",").map(unquote).filter(Boolean));
+    if (flow)
+      tests.push(...flow[1].split(",").map(unquote).filter(Boolean));
   }
   return tests;
 }
 function recordedTests(testsRoot) {
-  const found = /* @__PURE__ */ new Set();
+  const found = new Set;
   const walk = (dir) => {
-    if (!fs3.existsSync(dir)) return;
+    if (!fs3.existsSync(dir))
+      return;
     for (const e of fs3.readdirSync(dir, { withFileTypes: true })) {
       const p = path3.join(dir, e.name);
-      if (e.isDirectory()) walk(p);
+      if (e.isDirectory())
+        walk(p);
       else if (e.name === "spec.md")
         for (const t of frontmatterTests(fs3.readFileSync(p, "utf8")))
           found.add(normalizeRel2(t));
@@ -422,11 +529,14 @@ function intentParent(abs, content) {
     text = typeof content === "string" ? content : "";
   }
   const lines = text.split(/\r?\n/);
-  if (lines[0]?.trim() !== "---") return null;
+  if (lines[0]?.trim() !== "---")
+    return null;
   for (const line of lines.slice(1)) {
-    if (line.trim() === "---") break;
+    if (line.trim() === "---")
+      break;
     const m = /^parent:\s*(.+?)\s*$/.exec(line);
-    if (m) return m[1].replace(/^(['"])(.*)\1$/, "$2");
+    if (m)
+      return m[1].replace(/^(['"])(.*)\1$/, "$2");
   }
   return null;
 }
@@ -439,7 +549,8 @@ try {
   const input = await readStdin();
   const cwd = input.cwd ?? process.cwd();
   const filePath = input.tool_input?.file_path;
-  if (!filePath) pass();
+  if (!filePath)
+    pass();
   const abs = path3.resolve(cwd, filePath);
   const STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/i;
   const isStateFile = (p) => path3.basename(p) === "state.json" || path3.basename(path3.dirname(p)) === "archive" && p.endsWith(".json");
@@ -452,45 +563,27 @@ try {
     abs,
     resolvePhysicalPath(cwd, filePath),
     resolvePhysicalPath(cwd, abs)
-  ].some(
-    (p) => STATE_JSON_PATH_RE.test(p) || isStateFile(p) && runsDirs.some((d) => p !== d && isUnder(p, d))
-  ))
-    emit(
-      "deny",
-      "state.json \u3068\u30B5\u30D6\u306E archive/*.json \u306F codiel-state \u30B9\u30AF\u30EA\u30D7\u30C8\u7D4C\u7531\u3067\u306E\u307F\u5909\u66F4\u3067\u304D\u307E\u3059(\u30D5\u30A7\u30FC\u30BA\u98DB\u3070\u3057\u30FB\u30B2\u30FC\u30C8\u507D\u88C5\u306E\u9632\u6B62)"
-    );
+  ].some((p) => STATE_JSON_PATH_RE.test(p) || isStateFile(p) && runsDirs.some((d) => p !== d && isUnder(p, d))))
+    emit("deny", "state.json とサブの archive/*.json は codiel-state スクリプト経由でのみ変更できます(フェーズ飛ばし・ゲート偽装の防止)");
   const run = findActiveRun(mainRoot);
   if (run && (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(realpathOrAncestor(abs))))
-    emit(
-      "deny",
-      ".codiel/config.json \u306F\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3002run \u304C active\u30FBawaiting_human \u306E\u9593\u3001testsDir \u3068 runsDir \u3092\u66F8\u304D\u63DB\u3048\u3066\u3001\u30C6\u30B9\u30C8\u306E\u4FDD\u8B77\u3068 run \u306E\u6587\u66F8\u306E\u78BA\u8A8D\u3092\u5916\u3059\u306E\u3092\u9632\u3050\u305F\u3081\u3067\u3059\u3002\u5909\u66F4\u3059\u308B\u3068\u304D\u306F\u3001\u5229\u7528\u8005\u304C\u81EA\u5206\u3067\u5909\u66F4\u3057\u3066\u304F\u3060\u3055\u3044"
-    );
-  if (!run) pass();
+    emit("deny", ".codiel/config.json は書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためです。変更するときは、利用者が自分で変更してください");
+  if (!run)
+    pass();
   const sub = subForPath(run.state, mainRoot, abs);
-  if (run.state.status !== "active" && !sub) pass();
+  if (run.state.status !== "active" && !sub)
+    pass();
   let st = run.state;
   if (sub) {
     try {
-      st = readSubState(
-        { statePath: run.statePath, state: run.state },
-        sub.slug
-      );
+      st = readSubState({ statePath: run.statePath, state: run.state }, sub.slug);
     } catch (e) {
-      emit(
-        "ask",
-        `\u30B5\u30D6 intent ${sub.slug} \u306E state \u3092\u8AAD\u3081\u306A\u3044\u305F\u3081\u3001\u66F8\u304D\u8FBC\u307F\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(${e.message})\u3002state \u3092\u76F4\u3055\u305A\u306B\u3001\u4EBA\u306B state \u306E\u4E0D\u5177\u5408\u3068\u3057\u3066\u77E5\u3089\u305B\u3066\u304F\u3060\u3055\u3044`
-      );
+      emit("ask", `サブ intent ${sub.slug} の state を読めないため、書き込みを判定できません(${e.message})。state を直さずに、人に state の不具合として知らせてください`);
     }
     if (typeof st !== "object" || st === null || typeof st.phases !== "object" || st.phases === null || st.phase !== null && typeof st.phases[st.phase] !== "object")
-      emit(
-        "ask",
-        `\u30B5\u30D6 intent ${sub.slug} \u306E state \u306E\u5F62\u304C\u6B20\u3051\u3066\u3044\u308B\u305F\u3081\u3001\u66F8\u304D\u8FBC\u307F\u3092\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093\u3002state \u3092\u76F4\u3055\u305A\u306B\u3001\u4EBA\u306B state \u306E\u4E0D\u5177\u5408\u3068\u3057\u3066\u77E5\u3089\u305B\u3066\u304F\u3060\u3055\u3044`
-      );
+      emit("ask", `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを判定できません。state を直さずに、人に state の不具合として知らせてください`);
     if (st.status !== "active")
-      emit(
-        "ask",
-        `\u30B5\u30D6 intent ${sub.slug} \u306F\u9032\u884C\u4E2D\u3067\u306F\u3042\u308A\u307E\u305B\u3093(status: ${st.status})\u3002\u4EBA\u306E\u5224\u65AD\u3092\u5F85\u3063\u3066\u304F\u3060\u3055\u3044\u3002worktree \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3001<plugin-root>/skills/orchestrating-runs/references/phase-workflow.md \u306E\u300C\u4EBA\u3078\u306E\u78BA\u8A8D\u300D\u3067 resume --sub \u3092\u547C\u3093\u3060\u5F8C\u306B\u884C\u3044\u307E\u3059`
-      );
+      emit("ask", `サブ intent ${sub.slug} は進行中ではありません(status: ${st.status})。人の判断を待ってください。worktree への書き込みは、<plugin-root>/skills/orchestrating-runs/references/phase-workflow.md の「人への確認」で resume --sub を呼んだ後に行います`);
   }
   const phase = st.phase;
   const repoRoot = findRepoRoot(mainRoot);
@@ -505,9 +598,7 @@ try {
     realpathOrAncestor(path3.join(mainRoot, ".codiel", "worktrees"))
   ].map(fold);
   const physical = resolvePhysicalPath(cwd, filePath);
-  const inside = [abs, absReal, physical].some(
-    (t) => roots.some((r) => isUnder(fold(t), r))
-  );
+  const inside = [abs, absReal, physical].some((t) => roots.some((r) => isUnder(fold(t), r)));
   const hardLinked = (() => {
     try {
       const s = fs3.statSync(abs);
@@ -518,9 +609,7 @@ try {
   })();
   if (!inside && !sub && !/(^|[\\/])\.\.([\\/]|$)/.test(filePath) && !hasDanglingLink(abs) && !hasDanglingLink(physical) && !hardLinked)
     pass();
-  const worktreesReal = realpathOrAncestor(
-    path3.join(mainRoot, ".codiel", "worktrees")
-  );
+  const worktreesReal = realpathOrAncestor(path3.join(mainRoot, ".codiel", "worktrees"));
   const relWorktrees = toPosix(path3.relative(worktreesReal, absReal));
   const viaWorktrees = relWorktrees !== ".." && !relWorktrees.startsWith("../") && !path3.isAbsolute(relWorktrees);
   const wt = WORKTREE_REL_RE.exec(toPosix(path3.relative(mainReal, absReal))) ?? (viaWorktrees ? WORKTREE_REL_RE.exec(`.codiel/worktrees/${relWorktrees}`) : null);
@@ -528,13 +617,12 @@ try {
   const codielRel = wt ? wt[2] ?? "" : toPosix(path3.relative(mainRoot, abs));
   const repoRel = wt ? wt[2] ?? "" : toPosix(path3.relative(repoRoot, absReal));
   if (sub && phase === null)
-    emit(
-      "ask",
-      `\u30B5\u30D6 intent ${sub.slug} \u306F\u3001\u307E\u3060\u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\u3002worktree \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3001start-phase \u306E\u5F8C\u306B\u884C\u3044\u307E\u3059`
-    );
-  if (!sub && run.state.intent === repoRel) pass();
+    emit("ask", `サブ intent ${sub.slug} は、まだフェーズを始めていません。worktree への書き込みは、start-phase の後に行います`);
+  if (!sub && run.state.intent === repoRel)
+    pass();
   if (run.state.mode === "workflow") {
-    if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass();
+    if ((run.state.subs ?? []).some((e) => e.intent === repoRel))
+      pass();
     if (!sub && (run.state.phase === "intent" || run.state.phase === "discuss") && /^docs\/intents\/[^/]+\.md$/.test(repoRel) && intentParent(abs, input.tool_input?.content) === run.state.runId)
       pass();
   }
@@ -546,26 +634,21 @@ try {
     configError = e.message;
   }
   if (INTENT_DESIGN_RE.test(repoRel)) {
-    if (phase === "intent-sync") pass();
-    emit(
-      "ask",
-      `\u8A2D\u8A08\u8CC7\u6599(${repoRel})\u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F intent-sync \u30D5\u30A7\u30FC\u30BA\u306E\u62C5\u5F53\u3067\u3059(\u73FE\u5728\u306E\u30D5\u30A7\u30FC\u30BA: ${phase})`
-    );
+    if (phase === "intent-sync")
+      pass();
+    emit("ask", `設計資料(${repoRel})への書き込みは intent-sync フェーズの担当です(現在のフェーズ: ${phase})`);
   }
   if (INTENT_DOMAIN_RE.test(repoRel)) {
-    if (phase === "intent-sync") pass();
-    if (st.phases.triage?.status === "passed" && !sub) pass();
-    emit(
-      "ask",
-      `\u6301\u7D9A\u5C64(${repoRel})\u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F intent-sync \u30D5\u30A7\u30FC\u30BA\u306E\u62C5\u5F53\u3067\u3059(\u73FE\u5728\u306E\u30D5\u30A7\u30FC\u30BA: ${phase})`
-    );
+    if (phase === "intent-sync")
+      pass();
+    if (st.phases.triage?.status === "passed" && !sub)
+      pass();
+    emit("ask", `持続層(${repoRel})への書き込みは intent-sync フェーズの担当です(現在のフェーズ: ${phase})`);
   }
   if (INTENT_DOC_RE.test(repoRel)) {
-    if (INTENT_DOC_PHASES.has(phase)) pass();
-    emit(
-      "ask",
-      `intent \u6587\u66F8(${repoRel})\u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3053\u306E\u30D5\u30A7\u30FC\u30BA\u3067\u306F\u60F3\u5B9A\u3057\u3066\u3044\u307E\u305B\u3093(\u73FE\u5728\u306E\u30D5\u30A7\u30FC\u30BA: ${phase})\u3002${sub ? "\u30B5\u30D6\u3067\u306F\u66F8\u304B\u305A\u306B\u3001\u5831\u544A\u3067\u8FD4\u3057\u3066\u304F\u3060\u3055\u3044" : "run \u306E\u5916\u306E intent \u6587\u66F8\u3092\u66F8\u3051\u308B\u306E\u306F\u3001\u30D5\u30A7\u30FC\u30BA\u3092\u59CB\u3081\u308B\u524D\u3068 intent\u30FBintent-sync\u30FBtriage\u30FBfinalize \u3067\u3059"}`
-    );
+    if (INTENT_DOC_PHASES.has(phase))
+      pass();
+    emit("ask", `intent 文書(${repoRel})への書き込みはこのフェーズでは想定していません(現在のフェーズ: ${phase})。${sub ? "サブでは書かずに、報告で返してください" : "run の外の intent 文書を書けるのは、フェーズを始める前と intent・intent-sync・triage・finalize です"}`);
   }
   if (phase === null || DOC_PHASES.has(phase) && phase !== "intent-sync")
     pass();
@@ -574,51 +657,28 @@ try {
       pass();
     if (config && (underDir(repoRel, config.testsDir) || underDir(repoRel, config.runsDir)))
       pass();
-    emit(
-      "ask",
-      `\u6587\u66F8\u30D5\u30A7\u30FC\u30BA(${phase})\u4E2D\u306B\u30B3\u30FC\u30C9\u9818\u57DF ${codielRel} \u3078\u66F8\u304D\u8FBC\u3082\u3046\u3068\u3057\u3066\u3044\u307E\u3059\u3002intent-sync \u306F test-loop \u306E\u5F8C\u306A\u306E\u3067\u3001\u3053\u3053\u3067\u5909\u3048\u305F\u30B3\u30FC\u30C9\u306F\u30C6\u30B9\u30C8\u3092\u7D4C\u305A\u306B PR \u3078\u51FA\u307E\u3059\u3002\u66F8\u304B\u305A\u306B\u3001\u4EBA\u306B\u77E5\u3089\u305B\u3066\u304F\u3060\u3055\u3044\u3002\u30B3\u30FC\u30C9\u306E\u5909\u66F4\u306A\u3089\u3001\u3069\u306E\u30D5\u30A7\u30FC\u30BA\u3078\u623B\u3059\u304B\u306F\u4EBA\u304C\u6C7A\u3081\u307E\u3059`
-    );
+    emit("ask", `文書フェーズ(${phase})中にコード領域 ${codielRel} へ書き込もうとしています。intent-sync は test-loop の後なので、ここで変えたコードはテストを経ずに PR へ出ます。書かずに、人に知らせてください。コードの変更なら、どのフェーズへ戻すかは人が決めます`);
   }
-  if (CODE_PHASES.has(phase)) {
+  if (CODE_PHASES2.has(phase)) {
     if (TEST_GUARD_PHASES.has(phase)) {
       if (!config)
-        emit(
-          "ask",
-          `.codiel/config.json \u304C\u4E0D\u6B63\u306A\u305F\u3081\u3001${phase} \u4E2D\u306E\u66F8\u304D\u8FBC\u307F\u304C\u30C6\u30B9\u30C8\u306E\u4FDD\u8B77\u306B\u5F53\u305F\u308B\u304B\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(${configError})\u3002run \u306E\u9593\u306F AI \u304C config.json \u3092\u66F8\u304D\u63DB\u3048\u3089\u308C\u306A\u3044\u306E\u3067\u3001\u4EBA\u306B\u76F4\u3057\u3066\u3082\u3089\u3063\u3066\u304F\u3060\u3055\u3044`
-        );
+        emit("ask", `.codiel/config.json が不正なため、${phase} 中の書き込みがテストの保護に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`);
       const testsDir = config.testsDir;
       const testEdit = phase === "fix-loop" && st.testEdit === true;
-      if (!testEdit && (underDir(repoRel, testsDir) && /(^|\/)(spec|cases)\.md$/.test(repoRel) || // サブの test-code が記録したテストは、マージの前はサブの worktree にしか無い
-      recordedTests(
-        path3.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)
-      ).has(repoRel)))
-        emit(
-          "ask",
-          `\u30C6\u30B9\u30C8(${repoRel})\u306E\u5909\u66F4\u306F test-spec \u3068 test-code \u30D5\u30A7\u30FC\u30BA\u306E\u62C5\u5F53\u3067\u3059(${phase} \u4E2D\u306E\u5909\u66F4\u306F\u6539\u7AC4\u306E\u7591\u3044)\u3002\u30C6\u30B9\u30C8\u3092\u5909\u3048\u305A\u306B\u5B9F\u88C5\u3092\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u30C6\u30B9\u30C8\u306E\u8AA4\u308A\u304C\u7591\u308F\u308C\u308B\u3068\u304D\u306F\u3001\u66F8\u304D\u63DB\u3048\u305A\u306B\u4EBA\u306B\u77E5\u3089\u305B\u3066\u304F\u3060\u3055\u3044\u3002fix-loop \u3067\u6240\u898B\u304C\u30C6\u30B9\u30C8\u306B\u5411\u304F\u3068\u304D\u306F\u3001set-test-edit \u3067\u4FDD\u8B77\u3092\u5916\u3057\u3066\u304B\u3089\u66F8\u304D\u3001\u66F8\u304D\u7D42\u3048\u305F\u3089 clear-test-edit \u3067\u623B\u3057\u307E\u3059`
-        );
+      if (!testEdit && (underDir(repoRel, testsDir) && /(^|\/)(spec|cases)\.md$/.test(repoRel) || recordedTests(path3.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)).has(repoRel)))
+        emit("ask", `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)。テストを変えずに実装を直してください。テストの誤りが疑われるときは、書き換えずに人に知らせてください。fix-loop で所見がテストに向くときは、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します`);
     }
     if (!config)
-      emit(
-        "ask",
-        `.codiel/config.json \u304C\u4E0D\u6B63\u306A\u305F\u3081\u3001${phase} \u4E2D\u306E\u66F8\u304D\u8FBC\u307F\u304C run \u306E\u6587\u66F8(runsDir)\u306B\u5F53\u305F\u308B\u304B\u5224\u5B9A\u3067\u304D\u307E\u305B\u3093(${configError})\u3002run \u306E\u9593\u306F AI \u304C config.json \u3092\u66F8\u304D\u63DB\u3048\u3089\u308C\u306A\u3044\u306E\u3067\u3001\u4EBA\u306B\u76F4\u3057\u3066\u3082\u3089\u3063\u3066\u304F\u3060\u3055\u3044`
-      );
+      emit("ask", `.codiel/config.json が不正なため、${phase} 中の書き込みが run の文書(runsDir)に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`);
     if (underDir(repoRel, config.runsDir) && !isE2eReport(repoRel, config.testsDir))
-      emit(
-        "ask",
-        `run \u306E\u6587\u66F8(${repoRel})\u306F\u6587\u66F8\u30D5\u30A7\u30FC\u30BA\u3067\u66F8\u304D\u307E\u3059(${phase} \u4E2D\u306E\u5909\u66F4\u306F\u60F3\u5B9A\u5916)\u3002run \u306E\u6587\u66F8\u306F\u66F8\u304D\u63DB\u3048\u305A\u306B\u3001\u8AA4\u308A\u3092\u4EBA\u306B\u77E5\u3089\u305B\u3066\u304F\u3060\u3055\u3044\u3002\u59D4\u8B72\u5148\u306E\u62C5\u5F53\u306F\u3001\u5831\u544A\u3067\u8FD4\u3057\u307E\u3059`
-      );
+      emit("ask", `run の文書(${repoRel})は文書フェーズで書きます(${phase} 中の変更は想定外)。run の文書は書き換えずに、誤りを人に知らせてください。委譲先の担当は、報告で返します`);
     pass();
   }
-  if (codielRel.startsWith(".codiel/")) pass();
-  emit(
-    "ask",
-    `\u30D5\u30A7\u30FC\u30BA ${phase} \u4E2D\u306E ${codielRel} \u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u60F3\u5B9A\u5916\u3067\u3059\u3002test-loop \u3068 review \u3092\u7D4C\u305A\u306B PR \u3078\u51FA\u308B\u5909\u66F4\u306B\u306A\u308A\u307E\u3059\u3002pr\u30FBreview \u3067\u306F fix-loop \u306E\u6240\u898B\u3068\u3057\u3066\u76F4\u3057\u3001triage\u30FBfinalize \u3067\u306F\u4EBA\u306B\u4F1D\u3048\u3066 adjust \u3067\u76F4\u3057\u3066\u304F\u3060\u3055\u3044`
-  );
+  if (codielRel.startsWith(".codiel/"))
+    pass();
+  emit("ask", `フェーズ ${phase} 中の ${codielRel} への書き込みは想定外です。test-loop と review を経ずに PR へ出る変更になります。pr・review では fix-loop の所見として直し、triage・finalize では人に伝えて adjust で直してください`);
 } catch (e) {
-  emit(
-    "ask",
-    `guard-write \u306E\u5185\u90E8\u30A8\u30E9\u30FC(\u30D5\u30A7\u30A4\u30EB\u30AF\u30ED\u30FC\u30BA\u30C9): ${e.message}\u3002hook \u306E\u4E0D\u5177\u5408\u3068\u3057\u3066\u4EBA\u306B\u77E5\u3089\u305B\u3066\u304F\u3060\u3055\u3044`
-  );
+  emit("ask", `guard-write の内部エラー(フェイルクローズド): ${e.message}。hook の不具合として人に知らせてください`);
 }
 export {
   isE2eReport

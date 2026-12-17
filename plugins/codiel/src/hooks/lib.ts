@@ -346,9 +346,20 @@ function existsGit(dir: string): boolean {
 // git 未インストール(ENOENT)・git 管理外(exit 128)・タイムアウト・その他の非 0 終了は、
 // 原因を区別せず「無かった」として扱い、例外を外へ投げない。
 export function gitToplevel(cwd: string): string | null {
+  // git を探す PATH は、自分で絶対パスの要素だけに絞る。空の PATH を Node は「git なし」と扱うが、
+  // Bun は既定の PATH で git を起動する。空の要素と相対の要素は cwd の git を起動し得るので外す
+  const gitPath = (process.env.PATH ?? "")
+    .split(path.delimiter)
+    .filter((e) => path.isAbsolute(e))
+    .join(path.delimiter)
+  if (gitPath === "") return null
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
+      // Windows の環境変数の名前は Path で、PATH を加えると大文字小文字だけが違う名前が並ぶ
+      ...(process.platform === "win32"
+        ? {}
+        : { env: { ...process.env, PATH: gitPath } }),
       encoding: "utf8",
       timeout: 5000,
       windowsHide: true
