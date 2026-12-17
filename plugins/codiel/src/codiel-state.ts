@@ -1178,8 +1178,8 @@ function workflowStartProblem(
 }
 
 // 文書のフェーズ(design・test-spec・dev-plan・intent-sync)が成果物として書くパスか。
-// guard-write が文書のフェーズで確認なしに通すもののうち、製品コードを含まない範囲に絞る:
-// run の文書・テスト仕様(testsDir)・intent 文書・持続層(docs/intents/domains と design)
+// 製品コードを含まない範囲に絞る: run の文書・テスト仕様(testsDir)・intent 文書・持続層(docs/intents/domains と design)。
+// guard-write は intent〜dev-plan の書き込みを止めないので(#578)、ゲートの後のコードのコミットはここで止まる
 function docPhasePaths(
   root: string,
   st: RunState
