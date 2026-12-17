@@ -12,7 +12,7 @@ SessionStart フック・delegation gate・`/agent-policy:setup-agents` のス�
 
 - 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
 - Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
-- Windows では Git Bash が無くても動作します。サンドボックスの中の PowerShell ツールからは、スキルのスクリプトを起動できません。
+- Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。サンドボックスの中の PowerShell ツールからは、スキルのスクリプトを起動できません。
 - 実行ポリシーに従わせる設定(`CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY=1`)で、実行ポリシーが Restricted か AllSigned だと、PowerShell ツールからスキルのスクリプトを起動できません。
 
 Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
@@ -318,6 +318,7 @@ gate は、このプラグインの外のスキルやコマンドが定める手
 
 - hook と `/agent-policy:setup-agents` のスクリプトを、`AMATSUKA_JS_RUNTIME` で選んだ実行環境(Node.js・Bun・Deno)で動かします。プラグインの `bin/` に置いたランチャー(`agent-policy-run`)が実行環境を選びます。
 - スクリプトはプロジェクトのルートから実行し、`--dir` を省くとカレントディレクトリを対象にします。
+- `--rewrite-roles` で `agent-policy-role` 行を消すときは、`--roles ""` の代わりに `--clear-roles` を渡します。Windows PowerShell 5.1 は空の引数を落とすためです。
 
 ## 0.21.11-dev の改修で変わる挙動
 

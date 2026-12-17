@@ -106,7 +106,7 @@ exec "$@"
 - `scripts/` の外のファイル(cogni-code の `dist/server.mjs` など)は、`scripts/` からの相対パスで渡す。
 - `bin/<plugin>-mcp` は、`bin/<plugin>-run ../dist/server.mjs` と同じ処理を、引数を取らずに行う。
 
-`bin/<plugin>-run.ps1` は、`bin/<plugin>-run` と同じ判定を PowerShell で書き、次の4つを加える。
+`bin/<plugin>-run.ps1` は、`bin/<plugin>-run` と同じ判定を PowerShell で書き、次のことを加える。
 
 - スクリプト名が無ければ使い方を出して終了コード1で終える。
 - Windows かどうかは、`$PSVersionTable.PSEdition` が `Desktop`(5.1)か `$IsWindows`(7)で決める。環境変数 `OS` は使わない。
@@ -202,6 +202,7 @@ allowed-tools: Bash(agent-policy-run setup-agents.mjs *), PowerShell(agent-polic
 - スクリプトに JSON を渡すときは、AI が一時ファイルに書き、`--input <パス>` で渡す。ヒアドキュメントは PowerShell で構文エラーになり、`echo '<JSON>' |` は macOS の zsh と dash で JSON の `\` を書き換えた。`--input` を持たないスクリプトには、そのプラグインの Story で加える。
 - `printf … |` と `$(…)` は、PowerShell に無いか、承認を求められる。そのファイルの Story で、`--input` か引数で渡す形に書き直す。
 - 引数に空の文字列と `"` を含む値を使わない。Windows PowerShell 5.1 が落とすためである。値に空白を含めるときは `'…'` で囲む。
+- `-名前:値` の形と単独の `--` を使わない。PowerShell はスクリプトに渡すときにこれらを分けるか捨て、sh のランチャーと届く引数が変わる。
 - `node -e '…'` で書いた一行のコードは、`src/` のスクリプトにしてビルドし、ランチャーで呼ぶ。Deno には `-e` が無い。
 - スキルの一時ファイルは `${CLAUDE_PLUGIN_DATA}/tmp/<名前>.json` に書く。Claude Code がスキル本文の `${CLAUDE_PLUGIN_DATA}` を置き換えるので、Bash と PowerShell で同じ文字列になる。agents の本文では置き換わるか確かめていないので、置き場はその Story で決める【要確認】。
 - スクリプトを起動する agents の `tools` には、`Bash` に加えて `PowerShell` を書く。`--input` を使うなら `Write` も書く。Git Bash の無い Windows には Bash ツールが無い。今の該当は chat-history の `chat-recorder` と raphael の `antibody-synthesizer` である。
