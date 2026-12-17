@@ -913,7 +913,7 @@ function readBodyFile(flag, file, cwd) {
   try {
     return fs3.readFileSync(path3.resolve(cwd, file), "utf8");
   } catch {
-    return emit("deny", `${flag} のファイルを読み込めません: ${file}。本文を Write ツールでファイルに書き、別の Bash の呼び出しで ${flag} に渡してください。パスは cd の前の cwd を基準に読むので、絶対パスで渡してください`);
+    return emit("deny", `${flag} のファイルを読み込めません: ${file}。本文を Write ツールでファイルに書き、別の Bash の呼び出しで ${flag} に渡してください。パスは cd の前の cwd を基準に読み、\`~\` を展開しないので、\`~\` を使わない絶対パスで渡してください`);
   }
 }
 function denyMissingMarker(command, rawFileRef = false) {
@@ -1849,11 +1849,11 @@ try {
   const cwd = input.cwd ?? process.cwd();
   const stateProblem = stateJsonProblem(cmd, cwd);
   const rmCause = rmRecursiveForceOutside(cmd, cwd);
-  const RM_FIND_NOTE = "`find … -exec rm -rf {} +` で止まったときは、`.git` を含まないよう `-name` などで対象を絞ってから `-exec` を付けてください";
+  const RM_KEEP = `書き方を変えて消さず、消す必要があるなら、${NOTIFY_HUMAN}`;
   const RM_REASON = {
-    protected: `作業ツリー外への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)かその祖先に当たりました。相対パスで書いても消せません。worktree を外すなら \`git worktree remove\` を使い、それ以外で消す必要があるなら、${NOTIFY_HUMAN}。${RM_FIND_NOTE}`,
-    outside: `作業ツリー外への rm -rf。消す対象が作業ツリーの外に当たりました。作業ツリーの中を消すつもりなら、その場所を指す相対パスか絶対パスに書き直してください。外を消す必要があるなら、${NOTIFY_HUMAN}。${RM_FIND_NOTE}`,
-    cwd: "rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められないので、cd を減らすか、別の Bash の呼び出しに分けてください"
+    protected: `作業ツリー外への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)かその祖先に当たりました。${RM_KEEP}`,
+    outside: `作業ツリー外への rm -rf。消す対象が作業ツリーの外に当たりました。${RM_KEEP}`,
+    cwd: `rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められませんでした。${RM_KEEP}`
   };
   const ALWAYS_DENY = [
     [rmCause !== null, rmCause ? RM_REASON[rmCause] : ""],

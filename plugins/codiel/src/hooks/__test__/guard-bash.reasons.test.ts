@@ -22,16 +22,23 @@ function reasonOf(cwd: string, command: string): string {
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "gb-reason-"))
 
-test("作業ツリーの外への rm -rf は、中を指して書き直す手と人に知らせる手と find の絞り込みを示す", () => {
+// 書き直しの手は抜け道の案内になる(相対パスは判定しない)ので、どの文にも含めない
+const REWRITE_HINTS = [
+  "相対パス",
+  "書き直",
+  "-name",
+  "-mindepth",
+  "git worktree remove"
+]
+
+test("作業ツリーの外への rm -rf は、書き直しの手を示さず人に知らせる手を示す", () => {
   const reason = reasonOf(tmp(), "rm -rf ~/projects")
   expect(reason).toContain("作業ツリーの外")
-  expect(reason).toContain("その場所を指す")
   expect(reason).toContain("人に知らせ")
-  expect(reason).toContain("`-name` などで対象を絞って")
-  expect(reason).not.toContain("-mindepth")
+  for (const hint of REWRITE_HINTS) expect(reason).not.toContain(hint)
 })
 
-test("作業ツリーの置き場への rm -rf は、相対パスを勧めず git worktree remove と人に知らせる手を示す", () => {
+test("作業ツリーの置き場への rm -rf は、書き直しの手を示さず人に知らせる手を示す", () => {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.homedir(), ".guard-bash-reason-"))
   )
@@ -40,20 +47,22 @@ test("作業ツリーの置き場への rm -rf は、相対パスを勧めず gi
     git(root, "commit", "-q", "--allow-empty", "-m", "init")
     for (const command of [`rm -rf ${root}/.git`, `rm -rf ${root}`]) {
       const reason = reasonOf(root, command)
-      expect(reason, command).toContain("git worktree remove")
       expect(reason, command).toContain("人に知らせ")
-      expect(reason, command).not.toContain("その場所を指す")
+      for (const hint of REWRITE_HINTS)
+        expect(reason, command).not.toContain(hint)
     }
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
 
-test("cd が多すぎる rm -rf は、cd を減らす手を示し、codiel-state を勧めない", () => {
+test("cd が多すぎる rm -rf は、書き直しの手と codiel-state を示さず、人に知らせる手を示す", () => {
   const nested = [..."abcdefghi"].map((d) => `cd ${d}`).join(" && ")
   const reason = reasonOf(tmp(), `${nested} && rm -rf ~/x`)
-  expect(reason).toContain("cd を減らす")
+  expect(reason).toContain("cd が多すぎ")
+  expect(reason).toContain("人に知らせ")
   expect(reason).not.toContain("codiel-state")
+  for (const hint of REWRITE_HINTS) expect(reason).not.toContain(hint)
 })
 
 test("curl | sh は、実行せず人に知らせる手を示す", () => {
