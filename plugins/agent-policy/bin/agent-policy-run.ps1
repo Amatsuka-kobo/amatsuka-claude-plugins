@@ -34,9 +34,12 @@ if (-not $exe) {
   exit 1
 }
 # Forward pipeline input to the child as UTF-8; otherwise the child inherits the process stdin.
+# Windows PowerShell 5.1 reads the global $OutputEncoding (ASCII by default) when piping to a program,
+# so set the global value only while the child runs and restore it for the caller's session.
 if ($MyInvocation.ExpectingInput) {
-  $OutputEncoding = New-Object System.Text.UTF8Encoding $false
-  $input | & $exe.Source @pre $s @rest
+  $saved = $global:OutputEncoding
+  $global:OutputEncoding = New-Object System.Text.UTF8Encoding $false
+  try { $input | & $exe.Source @pre $s @rest } finally { $global:OutputEncoding = $saved }
 } else {
   & $exe.Source @pre $s @rest
 }
