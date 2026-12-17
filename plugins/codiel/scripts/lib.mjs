@@ -60,7 +60,7 @@ function ghPostPhaseProblem(kind, state) {
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
   return phase === "pr" && testLoopPassed ? null : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})`;
 }
-var PUSH_FALSE_POSITIVE_HINT = 'push のつもりが無いのに拒まれたとき(コミットメッセージ・検索の語・引数の値に git と push が並ぶとき、語に git-push を含むとき)は、メッセージを Write ツールでファイルに書いて -F で渡すか、検索の語を分けて(`grep "git[ ]push"` など)書き直すか、引数の値やブランチ名から git と push の並びを外してください';
+var PUSH_FALSE_POSITIVE_HINT = "push のつもりが無いのに拒まれたとき(引用符で囲まない引数や、xargs・find -exec の後ろの語に git と push が並ぶとき、同じコマンドで alias を定義して未知のサブコマンドを呼ぶとき)は、検索の語や引数の値を引用符で囲むか、alias の定義と使用、xargs・find -exec とその前のコマンドを、別の Bash の呼び出しに分けて書き直してください";
 function pushPhaseProblem(state) {
   if (state.adjust)
     return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください。${PUSH_FALSE_POSITIVE_HINT}`;
