@@ -624,6 +624,11 @@ function parseCommands(text) {
         v++;
       }
       if (v < words.length) shellValues.add(v);
+      if (!posix && v < words.length - 1) {
+        const inner = parseCommands(words.slice(v).join(" "));
+        if (inner === void 0) return void 0;
+        commands.push(...inner);
+      }
     }
     for (let k = 1; k < words.length; k++) {
       const prev = words[k - 1];

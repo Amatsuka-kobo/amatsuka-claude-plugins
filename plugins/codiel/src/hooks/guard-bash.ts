@@ -518,7 +518,8 @@ function parseCommands(text: string): string[][] | undefined {
       // `-o`・`-O` と、束の中の `o`・`O` は、後ろの語を値に取る(`bash -ceuo pipefail '…'`)
       // pwsh の `-command` は束ではないので数えない
       const posix = !/^(pwsh|powershell)/i.test(path.basename(words[shellAt]))
-      const optionValues = (w: string) => (posix ? (w.match(/[oO]/g) ?? []).length : 0)
+      const optionValues = (w: string) =>
+        posix ? (w.match(/[oO]/g) ?? []).length : 0
       let skip = /^-[a-zO]+$/.test(words[j]) ? optionValues(words[j]) : 0
       let v = j + 1
       while (v < words.length) {
@@ -529,6 +530,12 @@ function parseCommands(text: string): string[][] | undefined {
         v++
       }
       if (v < words.length) shellValues.add(v)
+      // pwsh は -Command の後ろの語をすべてつないで1つのスクリプトとして実行する
+      if (!posix && v < words.length - 1) {
+        const inner = parseCommands(words.slice(v).join(" "))
+        if (inner === undefined) return undefined
+        commands.push(...inner)
+      }
     }
     for (let k = 1; k < words.length; k++) {
       const prev = words[k - 1]
