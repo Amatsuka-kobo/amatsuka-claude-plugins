@@ -10,13 +10,16 @@ import path from "node:path";
 // src/agents/hash.ts
 import crypto from "node:crypto";
 function bodyHash(content) {
-  const lines = content.split("\n");
+  const lines = content.split(`
+`);
   let body = lines;
   if (lines[0]?.trim() === "---") {
     const close = lines.indexOf("---", 1);
-    if (close !== -1) body = lines.slice(close + 1);
+    if (close !== -1)
+      body = lines.slice(close + 1);
   }
-  return textHash(body.join("\n"));
+  return textHash(body.join(`
+`));
 }
 function textHash(text) {
   return crypto.createHash("sha256").update(text.trim()).digest("hex").slice(0, 16);
@@ -26,79 +29,79 @@ function textHash(text) {
 var ROLES = [
   {
     id: "complex-impl",
-    label: "\u8907\u96D1\u307E\u305F\u306F\u91CD\u8981\u306A\u5B9F\u88C5",
+    label: "複雑または重要な実装",
     kind: "impl",
     tools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Skill"]
   },
   {
     id: "normal-impl",
-    label: "\u901A\u5E38\u306E\u5B9F\u88C5",
+    label: "通常の実装",
     kind: "impl",
     tools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Skill"]
   },
   {
     id: "light-impl",
-    label: "\u8EFD\u91CF\u306A\u5B9F\u88C5",
+    label: "軽量な実装",
     kind: "impl",
     tools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"]
   },
   {
     id: "escalation",
-    label: "\u884C\u304D\u8A70\u307E\u308A\u6642\u306E\u30A8\u30B9\u30AB\u30EC\u30FC\u30B7\u30E7\u30F3",
+    label: "行き詰まり時のエスカレーション",
     kind: "impl",
     tools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Skill"]
   },
   {
     id: "general",
-    label: "\u305D\u306E\u4ED6\u306E\u30BF\u30B9\u30AF",
+    label: "その他のタスク",
     kind: "impl",
     tools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Skill"]
   },
   {
     id: "explore",
-    label: "\u30B3\u30FC\u30C9\u30D9\u30FC\u30B9\u63A2\u7D22",
+    label: "コードベース探索",
     kind: "readonly",
     tools: ["Read", "Grep", "Glob", "Bash"]
   },
   {
     id: "realtime-research",
-    label: "\u30EA\u30A2\u30EB\u30BF\u30A4\u30E0\u60C5\u5831\u8ABF\u67FB",
+    label: "リアルタイム情報調査",
     kind: "readonly",
     tools: ["Read", "Grep", "Glob", "Bash", "WebSearch", "WebFetch"]
   },
   {
     id: "e2e-verify",
-    label: "E2E \u52D5\u4F5C\u691C\u8A3C\u30FB\u30D6\u30E9\u30A6\u30B6/GUI \u64CD\u4F5C",
+    label: "E2E 動作検証・ブラウザ/GUI 操作",
     kind: "impl",
     tools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Skill"]
   },
   {
     id: "design-review",
-    label: "\u8A2D\u8A08\u66F8\u30FB\u5B9F\u88C5\u8A08\u753B\u66F8\u306E\u30EC\u30D3\u30E5\u30FC",
+    label: "設計書・実装計画書のレビュー",
     kind: "readonly",
     tools: ["Read", "Grep", "Glob", "Bash"]
   },
   {
     id: "knowledge-elicitation",
-    label: "\u6697\u9ED9\u77E5\u306E\u62BD\u51FA\u30FB\u7406\u89E3\u30EC\u30D3\u30E5\u30FC",
+    label: "暗黙知の抽出・理解レビュー",
     kind: "readonly",
     tools: ["Read", "Grep", "Glob"]
   },
   {
     id: "code-review",
-    label: "\u30B3\u30FC\u30C9\u30EC\u30D3\u30E5\u30FC",
+    label: "コードレビュー",
     kind: "readonly",
     tools: ["Read", "Grep", "Glob", "Bash"]
   },
   {
     id: "complex-review",
-    label: "\u91CD\u8981\u306A\u5B9F\u88C5\u30FB\u9AD8\u30EA\u30B9\u30AF\u8A2D\u8A08\u66F8\u306E\u6700\u7D42\u30EC\u30D3\u30E5\u30FC",
+    label: "重要な実装・高リスク設計書の最終レビュー",
     kind: "readonly",
     tools: ["Read", "Grep", "Glob", "Bash"]
   },
   {
     id: "adversarial-review",
-    label: "\u6575\u5BFE\u7684\u30EC\u30D3\u30E5\u30FC",
+    label: "敵対的レビュー",
     kind: "readonly",
     tools: ["Read", "Grep", "Glob", "Bash"]
   }
@@ -120,36 +123,40 @@ function roleOrder(id) {
   return index === -1 ? ROLES.length : index;
 }
 function sortRoleIds(ids) {
-  return [...ids].sort(
-    (left, right) => roleOrder(left) - roleOrder(right) || left.localeCompare(right)
-  );
+  return [...ids].sort((left, right) => roleOrder(left) - roleOrder(right) || left.localeCompare(right));
 }
 function hasMixedKinds(kinds) {
-  const unique2 = new Set(kinds);
-  return unique2.has("impl") && unique2.has("readonly");
+  const unique = new Set(kinds);
+  return unique.has("impl") && unique.has("readonly");
 }
 
 // src/agents/fragments.ts
 function parse(content) {
-  const lines = content.split("\n");
-  if (lines[0]?.trim() !== "---") throw new Error("Fragment has no frontmatter");
+  const lines = content.split(`
+`);
+  if (lines[0]?.trim() !== "---")
+    throw new Error("Fragment has no frontmatter");
   const close = lines.indexOf("---", 1);
-  if (close === -1) throw new Error("Fragment frontmatter is not closed");
+  if (close === -1)
+    throw new Error("Fragment frontmatter is not closed");
   const meta = {};
   for (const line of lines.slice(1, close)) {
     const at = line.indexOf(":");
-    if (at <= 0) continue;
+    if (at <= 0)
+      continue;
     meta[line.slice(0, at).trim()] = line.slice(at + 1).trim();
   }
-  const sections = /* @__PURE__ */ new Map();
+  const sections = new Map;
   let heading;
   for (const line of lines.slice(close + 1)) {
     if (line.startsWith("## ")) {
       heading = line.trim();
-      if (!sections.has(heading)) sections.set(heading, []);
+      if (!sections.has(heading))
+        sections.set(heading, []);
       continue;
     }
-    if (heading === void 0) continue;
+    if (heading === undefined)
+      continue;
     sections.get(heading)?.push(line);
   }
   for (const [key, body] of sections) {
@@ -160,13 +167,15 @@ function parse(content) {
 function trim(lines) {
   let start = 0;
   let end = lines.length;
-  while (start < end && lines[start]?.trim() === "") start += 1;
-  while (end > start && lines[end - 1]?.trim() === "") end -= 1;
+  while (start < end && lines[start]?.trim() === "")
+    start += 1;
+  while (end > start && lines[end - 1]?.trim() === "")
+    end -= 1;
   return lines.slice(start, end);
 }
 function requireMeta(meta, key, file) {
   const value = meta[key];
-  if (value === void 0 || value === "") {
+  if (value === undefined || value === "") {
     throw new Error(`Fragment is missing "${key}": ${file}`);
   }
   return value;
@@ -191,63 +200,68 @@ function readFragment(file, source) {
 function appendSections(base, extra) {
   for (const [heading, body] of extra) {
     const current = base.sections.get(heading);
-    base.sections.set(
-      heading,
-      current === void 0 ? body : [...current, ...body]
-    );
+    base.sections.set(heading, current === undefined ? body : [...current, ...body]);
   }
 }
 function loadFragments(dirs, vendor) {
-  const fragments = /* @__PURE__ */ new Map();
+  const fragments = new Map;
   for (const dir of dirs) {
-    if (!fs.existsSync(dir.path)) continue;
+    if (!fs.existsSync(dir.path))
+      continue;
     const files = fs.readdirSync(dir.path).filter((name) => name.endsWith(".md") && !name.startsWith("_")).sort((left, right) => left.localeCompare(right));
     for (const name of files) {
-      if (name.split(".").length > 2) continue;
-      if (isRetiredRole(name.replace(/\.md$/, ""))) continue;
+      if (name.split(".").length > 2)
+        continue;
+      if (isRetiredRole(name.replace(/\.md$/, "")))
+        continue;
       const fragment = readFragment(path.join(dir.path, name), dir.source);
-      if (isRetiredRole(fragment.id)) continue;
+      if (isRetiredRole(fragment.id))
+        continue;
       fragments.set(fragment.id, fragment);
     }
   }
-  if (vendor !== void 0) {
-    const overlays = /* @__PURE__ */ new Map();
+  if (vendor !== undefined) {
+    const overlays = new Map;
     for (const dir of dirs) {
-      if (!fs.existsSync(dir.path)) continue;
+      if (!fs.existsSync(dir.path))
+        continue;
       for (const name of fs.readdirSync(dir.path).sort((left, right) => left.localeCompare(right))) {
-        if (!name.endsWith(`.${vendor}.md`)) continue;
-        const { meta, sections } = parse(
-          fs.readFileSync(path.join(dir.path, name), "utf8")
-        );
+        if (!name.endsWith(`.${vendor}.md`))
+          continue;
+        const { meta, sections } = parse(fs.readFileSync(path.join(dir.path, name), "utf8"));
         const id = meta.id;
-        if (id === void 0 || id === "") continue;
+        if (id === undefined || id === "")
+          continue;
         overlays.set(id, sections);
       }
     }
     for (const [id, sections] of overlays) {
       const target = fragments.get(id);
-      if (target !== void 0) appendSections(target, sections);
+      if (target !== undefined)
+        appendSections(target, sections);
     }
   }
   return fragments;
 }
 function loadCommon(dirs) {
-  const sections = /* @__PURE__ */ new Map();
+  const sections = new Map;
   for (const dir of dirs) {
     const file = path.join(dir.path, "_common.md");
-    if (!fs.existsSync(file)) continue;
+    if (!fs.existsSync(file))
+      continue;
     for (const [heading, body] of parse(fs.readFileSync(file, "utf8")).sections) {
       sections.set(heading, body);
     }
   }
-  if (sections.size === 0) throw new Error("_common.md not found");
+  if (sections.size === 0)
+    throw new Error("_common.md not found");
   return sections;
 }
-function fragmentDirsFor(pluginRoot2, projectDir, lang) {
+function fragmentDirsFor(pluginRoot, projectDir, lang) {
   const bundled = lang === "ja" || lang === "en" ? lang : "en";
   const dirs = [
     {
-      path: path.join(pluginRoot2, "assets", "roles", bundled),
+      path: path.join(pluginRoot, "assets", "roles", bundled),
       source: "plugin"
     }
   ];
@@ -258,9 +272,9 @@ function fragmentDirsFor(pluginRoot2, projectDir, lang) {
   dirs.push({ path: projectRoles, source: "project" });
   return dirs;
 }
-function bundledDir(pluginRoot2, lang) {
+function bundledDir(pluginRoot, lang) {
   const bundled = lang === "ja" || lang === "en" ? lang : "en";
-  return path.join(pluginRoot2, "assets", "roles", bundled);
+  return path.join(pluginRoot, "assets", "roles", bundled);
 }
 function translationDir(projectDir, lang) {
   return path.join(projectDir, ".claude", "agent-policy", "roles", lang);
@@ -268,8 +282,8 @@ function translationDir(projectDir, lang) {
 function bundledFiles(dir) {
   return fs.readdirSync(dir).filter((name) => name.endsWith(".md")).sort((left, right) => left.localeCompare(right));
 }
-function checkFragments(pluginRoot2, projectDir, lang) {
-  const sourceDir = bundledDir(pluginRoot2, lang);
+function checkFragments(pluginRoot, projectDir, lang) {
+  const sourceDir = bundledDir(pluginRoot, lang);
   if (lang === "ja" || lang === "en") {
     return {
       lang,
@@ -291,9 +305,7 @@ function checkFragments(pluginRoot2, projectDir, lang) {
       missing.push(id);
       continue;
     }
-    const expected = bodyHash(
-      fs.readFileSync(path.join(sourceDir, name), "utf8")
-    );
+    const expected = bodyHash(fs.readFileSync(path.join(sourceDir, name), "utf8"));
     const actual = parse(fs.readFileSync(target, "utf8")).meta["source-hash"];
     if (actual !== expected) {
       stale.push({ id, expected, actual: actual ?? "" });
@@ -303,9 +315,10 @@ function checkFragments(pluginRoot2, projectDir, lang) {
   }
   return { lang, sourceDir, targetDir, missing, stale, ready };
 }
-function scaffoldFragments(pluginRoot2, projectDir, lang) {
-  if (lang === "ja" || lang === "en") return [];
-  const sourceDir = bundledDir(pluginRoot2, lang);
+function scaffoldFragments(pluginRoot, projectDir, lang) {
+  if (lang === "ja" || lang === "en")
+    return [];
+  const sourceDir = bundledDir(pluginRoot, lang);
   const targetDir = translationDir(projectDir, lang);
   fs.mkdirSync(targetDir, { recursive: true });
   const written = [];
@@ -313,9 +326,11 @@ function scaffoldFragments(pluginRoot2, projectDir, lang) {
     const target = path.join(targetDir, name);
     const source = fs.readFileSync(path.join(sourceDir, name), "utf8");
     const hash = bodyHash(source);
-    const current = fs.existsSync(target) ? parse(fs.readFileSync(target, "utf8")).meta["source-hash"] : void 0;
-    if (current === hash) continue;
-    const lines = source.split("\n");
+    const current = fs.existsSync(target) ? parse(fs.readFileSync(target, "utf8")).meta["source-hash"] : undefined;
+    if (current === hash)
+      continue;
+    const lines = source.split(`
+`);
     const close = lines.indexOf("---", 1);
     const injected = [
       ...lines.slice(0, close),
@@ -323,7 +338,8 @@ function scaffoldFragments(pluginRoot2, projectDir, lang) {
       `source-hash: ${hash}`,
       ...lines.slice(close)
     ];
-    fs.writeFileSync(target, injected.join("\n"));
+    fs.writeFileSync(target, injected.join(`
+`));
     written.push(target);
   }
   return written;
@@ -331,12 +347,12 @@ function scaffoldFragments(pluginRoot2, projectDir, lang) {
 
 // src/agents/vocabulary.ts
 var JA = {
-  bodyOrder: ["## When to invoke", "## Core Responsibilities", "## \u4F5C\u696D\u624B\u9806"],
-  constraintHeading: "## \u5236\u7D04",
+  bodyOrder: ["## When to invoke", "## Core Responsibilities", "## 作業手順"],
+  constraintHeading: "## 制約",
   outputFormatHeading: "## Output Format",
-  listSeparator: "\u3001",
-  roleWithId: (label, id) => `\u300C${label}\u300D(${id})`,
-  describe: (roles) => `Use this agent when ${roles}\u3092\u59D4\u8B72\u3059\u308B\u3068\u304D\u3002\u8A73\u7D30\u306F\u672C\u6587\u306E\u300CWhen to invoke\u300D\u3092\u53C2\u7167\u3002`
+  listSeparator: "、",
+  roleWithId: (label, id) => `「${label}」(${id})`,
+  describe: (roles) => `Use this agent when ${roles}を委譲するとき。詳細は本文の「When to invoke」を参照。`
 };
 var EN = {
   bodyOrder: ["## When to invoke", "## Core Responsibilities", "## Procedure"],
@@ -369,7 +385,7 @@ function compose(input) {
     `name: ${input.name}`,
     `description: ${description}`,
     `model: ${input.model}`,
-    ...input.effort === void 0 ? [] : [`effort: ${input.effort}`],
+    ...input.effort === undefined ? [] : [`effort: ${input.effort}`],
     `color: ${input.color ?? COLORS[input.vendor]}`,
     `tools: ${tools.join(", ")}`,
     ...denyTools.length > 0 ? [`disallowedTools: ${denyTools.join(", ")}`] : [],
@@ -381,50 +397,53 @@ function compose(input) {
   const body = [];
   body.push(...preamble(common, input.name, selected, vocabulary), "");
   for (const heading of vocabulary.bodyOrder) {
-    const items = selected.flatMap(
-      (fragment) => fragment.sections.get(heading) ?? []
-    );
-    if (items.length === 0) continue;
+    const items = selected.flatMap((fragment) => fragment.sections.get(heading) ?? []);
+    if (items.length === 0)
+      continue;
     body.push(heading, "", ...items, "");
   }
   const constraints = [...common.get(vocabulary.constraintHeading) ?? []];
   for (const fragment of selected) {
     const items = fragment.sections.get(vocabulary.constraintHeading);
-    if (items === void 0 || items.length === 0) continue;
-    if (selected.length === 1) constraints.push(...items);
-    else constraints.push("", `### ${fragment.label}`, "", ...items);
+    if (items === undefined || items.length === 0)
+      continue;
+    if (selected.length === 1)
+      constraints.push(...items);
+    else
+      constraints.push("", `### ${fragment.label}`, "", ...items);
   }
   if (constraints.length > 0)
     body.push(vocabulary.constraintHeading, "", ...constraints, "");
   body.push(vocabulary.outputFormatHeading, "");
   if (selected.length === 1) {
-    body.push(
-      ...selected[0]?.sections.get(vocabulary.outputFormatHeading) ?? [],
-      ""
-    );
+    body.push(...selected[0]?.sections.get(vocabulary.outputFormatHeading) ?? [], "");
   } else {
     for (const fragment of selected) {
       const items = fragment.sections.get(vocabulary.outputFormatHeading);
-      if (items === void 0 || items.length === 0) continue;
+      if (items === undefined || items.length === 0)
+        continue;
       body.push(`### ${fragment.label}`, "", ...items, "");
     }
   }
-  const bodyText = body.join("\n").replace(/\n{3,}/g, "\n\n");
-  head.splice(
-    head.length - 2,
-    0,
-    `${DESCRIPTION_HASH_KEY}: ${textHash(description)}`,
-    `${PREAMBLE_HASH_KEY}: ${textHash(preambleOf(bodyText))}`
-  );
-  return `${[...head, bodyText].join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}
+  const bodyText = body.join(`
+`).replace(/\n{3,}/g, `
+
+`);
+  head.splice(head.length - 2, 0, `${DESCRIPTION_HASH_KEY}: ${textHash(description)}`, `${PREAMBLE_HASH_KEY}: ${textHash(preambleOf(bodyText))}`);
+  return `${[...head, bodyText].join(`
+`).replace(/\n{3,}/g, `
+
+`).trimEnd()}
 `;
 }
 var DESCRIPTION_HASH_KEY = "agent-policy-description-hash";
 var PREAMBLE_HASH_KEY = "agent-policy-preamble-hash";
 function preambleOf(body) {
-  const lines = body.split("\n");
+  const lines = body.split(`
+`);
   const heading = lines.findIndex((line) => line.startsWith("## "));
-  return (heading === -1 ? lines : lines.slice(0, heading)).join("\n").trim();
+  return (heading === -1 ? lines : lines.slice(0, heading)).join(`
+`).trim();
 }
 function describeRoles(input) {
   const { ids, selected } = selectFragments(input);
@@ -438,12 +457,13 @@ function describeRoles(input) {
   };
 }
 function selectFragments(input) {
-  const vendor = input.vendor === "none" ? void 0 : input.vendor;
+  const vendor = input.vendor === "none" ? undefined : input.vendor;
   const fragments = loadFragments(input.fragmentDirs, vendor);
   const ids = sortRoleIds(input.roleIds);
   const selected = ids.map((id) => {
     const fragment = fragments.get(id);
-    if (fragment === void 0) throw new Error(`Unknown role id: ${id}`);
+    if (fragment === undefined)
+      throw new Error(`Unknown role id: ${id}`);
     return fragment;
   });
   return { ids, selected };
@@ -452,11 +472,13 @@ function resolveToolsFor(selected, mcpServers) {
   const tools = [];
   for (const fragment of selected) {
     for (const tool of fragment.tools) {
-      if (tool !== "Agent" && !tools.includes(tool)) tools.push(tool);
+      if (tool !== "Agent" && !tools.includes(tool))
+        tools.push(tool);
     }
   }
   for (const server of mcpServers) {
-    if (!tools.includes(server)) tools.push(server);
+    if (!tools.includes(server))
+      tools.push(server);
   }
   return tools;
 }
@@ -466,13 +488,11 @@ function describe(selected, vocabulary) {
 }
 function preamble(common, name, selected, vocabulary) {
   const labels = selected.map((fragment) => vocabulary.roleWithId(fragment.label, fragment.id)).join(vocabulary.listSeparator);
-  return (common.get("## Preamble") ?? []).map(
-    (line) => line.replace("{{NAME}}", name).replace("{{ROLE_LABELS}}", labels)
-  );
+  return (common.get("## Preamble") ?? []).map((line) => line.replace("{{NAME}}", name).replace("{{ROLE_LABELS}}", labels));
 }
 
 // src/agents/live-models.ts
-var TIMEOUT_MS = 3e3;
+var TIMEOUT_MS = 3000;
 function failure(baseUrl, reason) {
   return { ok: false, baseUrl, ids: [], vendors: {}, reason };
 }
@@ -496,7 +516,7 @@ async function fetchLiveModels(env) {
   if (!baseUrl) {
     return { ok: false, ids: [], vendors: {}, reason: "no-base-url" };
   }
-  const controller = new AbortController();
+  const controller = new AbortController;
   const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
   const headers = {};
   const authToken = env.ANTHROPIC_AUTH_TOKEN;
@@ -521,12 +541,9 @@ async function fetchLiveModels(env) {
     try {
       body = await response.json();
     } catch {
-      return failure(
-        baseUrl,
-        controller.signal.aborted ? "timeout" : "parse-error"
-      );
+      return failure(baseUrl, controller.signal.aborted ? "timeout" : "parse-error");
     }
-    const data = typeof body === "object" && body !== null ? body.data : void 0;
+    const data = typeof body === "object" && body !== null ? body.data : undefined;
     if (!Array.isArray(data)) {
       return failure(baseUrl, "parse-error");
     }
@@ -546,10 +563,7 @@ async function fetchLiveModels(env) {
     }
     return { ok: true, baseUrl, ids, vendors };
   } catch {
-    return failure(
-      baseUrl,
-      controller.signal.aborted ? "timeout" : "fetch-failed"
-    );
+    return failure(baseUrl, controller.signal.aborted ? "timeout" : "fetch-failed");
   } finally {
     clearTimeout(timeout);
   }
@@ -557,29 +571,35 @@ async function fetchLiveModels(env) {
 
 // src/agents/mcp.ts
 import { execFileSync } from "node:child_process";
-var USABLE = ["\u2714 Connected", "cached"];
+var USABLE = ["✔ Connected", "cached"];
 var STATUSES = [
-  "\u2714 Connected",
-  "\u2718 Failed to connect",
+  "✔ Connected",
+  "✘ Failed to connect",
   "! Needs authentication",
-  "\u23F8 Pending approval",
-  "\u2718 Rejected",
+  "⏸ Pending approval",
+  "✘ Rejected",
   "cached"
 ];
 function parseMcpList(output) {
   const servers = [];
-  for (const raw of output.split("\n")) {
+  for (const raw of output.split(`
+`)) {
     const line = raw.trim();
-    if (line === "") continue;
-    if (line.startsWith("\u26A0") || line.startsWith("Checking")) continue;
+    if (line === "")
+      continue;
+    if (line.startsWith("⚠") || line.startsWith("Checking"))
+      continue;
     const at = line.lastIndexOf(" - ");
-    if (at === -1) continue;
+    if (at === -1)
+      continue;
     const status = line.slice(at + 3).trim();
-    if (!STATUSES.some((known) => status.startsWith(known))) continue;
+    if (!STATUSES.some((known) => status.startsWith(known)))
+      continue;
     const head = line.slice(0, at).trim();
     const sep = head.indexOf(": ");
     const name = sep === -1 ? head.replace(/:$/, "").trim() : head.slice(0, sep).trim();
-    if (name === "") continue;
+    if (name === "")
+      continue;
     servers.push({
       name,
       status,
@@ -596,30 +616,33 @@ function listMcpServers(env) {
   const options = {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: 3e4,
+    timeout: 30000,
     maxBuffer: 8 * 1024 * 1024,
-    // options.env は process.env と自動マージされないため、PATH を保つ。
     env: { ...process.env, ...env }
   };
   try {
-    const output = bin === void 0 || bin === "" ? execFileSync("claude", ["mcp", "list"], options) : execFileSync(process.execPath, [bin], options);
+    const output = bin === undefined || bin === "" ? execFileSync("claude", ["mcp", "list"], options) : execFileSync(process.execPath, [bin], options);
     return parseMcpList(output);
   } catch {
     return [];
   }
 }
 function mcpCurrentOf(content) {
-  const lines = content.split("\n");
-  if (lines[0]?.trim() !== "---") return { servers: [], denyTools: [] };
+  const lines = content.split(`
+`);
+  if (lines[0]?.trim() !== "---")
+    return { servers: [], denyTools: [] };
   const close = lines.indexOf("---", 1);
-  if (close === -1) return { servers: [], denyTools: [] };
-  const meta = /* @__PURE__ */ new Map();
+  if (close === -1)
+    return { servers: [], denyTools: [] };
+  const meta = new Map;
   for (const line of lines.slice(1, close)) {
     const at = line.indexOf(": ");
-    if (at <= 0) continue;
+    if (at <= 0)
+      continue;
     meta.set(line.slice(0, at).trim(), line.slice(at + 2).trim());
   }
-  const split = (value) => value === void 0 ? [] : value.split(",").map((entry) => entry.trim()).filter((entry) => entry !== "");
+  const split = (value) => value === undefined ? [] : value.split(",").map((entry) => entry.trim()).filter((entry) => entry !== "");
   return {
     servers: split(meta.get("tools")).filter((tool) => tool.startsWith("mcp__")).map((tool) => tool.slice("mcp__".length)),
     denyTools: split(meta.get("disallowedTools"))
@@ -759,7 +782,7 @@ function effortFor(roleIds, modelId) {
   let highest;
   for (const roleId of roleIds) {
     const effort = EFFORT[roleId]?.[modelId];
-    if (effort !== void 0 && (highest === void 0 || EFFORT_ORDER.indexOf(effort) > EFFORT_ORDER.indexOf(highest))) {
+    if (effort !== undefined && (highest === undefined || EFFORT_ORDER.indexOf(effort) > EFFORT_ORDER.indexOf(highest))) {
       highest = effort;
     }
   }
@@ -770,19 +793,19 @@ function modelById(id) {
 }
 function modelIdForAlias(alias) {
   const lower = alias.toLowerCase();
-  if (!lower.startsWith("claude-")) return void 0;
+  if (!lower.startsWith("claude-"))
+    return;
   const tokens = lower.split(/[-._]/);
   return MODELS.find((spec) => {
-    if (spec.vendor === "claude" || !lower.includes(spec.vendor)) return false;
+    if (spec.vendor === "claude" || !lower.includes(spec.vendor))
+      return false;
     const family = spec.id.slice(spec.vendor.length + 1);
     return family === "" || tokens.includes(family);
   })?.id;
 }
 function rankAliases(modelId, aliases) {
   const preset = modelById(modelId)?.model;
-  return aliases.filter((alias) => modelIdForAlias(alias) === modelId).sort(
-    (a, b) => Number(b === preset) - Number(a === preset) || a.length - b.length || (a < b ? -1 : a > b ? 1 : 0)
-  );
+  return aliases.filter((alias) => modelIdForAlias(alias) === modelId).sort((a, b) => Number(b === preset) - Number(a === preset) || a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
 }
 var CUSTOM_INJECTION_VALUES = [
   "custom",
@@ -791,7 +814,8 @@ var CUSTOM_INJECTION_VALUES = [
   "with-codex-grok"
 ];
 function isCustomInjection(value) {
-  if (value === void 0) return false;
+  if (value === undefined)
+    return false;
   return CUSTOM_INJECTION_VALUES.includes(value.trim().toLowerCase());
 }
 var CLAUDE_ENUM_MODELS = [
@@ -800,37 +824,45 @@ var CLAUDE_ENUM_MODELS = [
   "haiku",
   "fable"
 ];
-var CLAUDE_RESOLVED = /* @__PURE__ */ new Set([...CLAUDE_ENUM_MODELS, "inherit"]);
+var CLAUDE_RESOLVED = new Set([...CLAUDE_ENUM_MODELS, "inherit"]);
 function runsOnClaude(model) {
-  return model === void 0 || CLAUDE_RESOLVED.has(model);
+  return model === undefined || CLAUDE_RESOLVED.has(model);
 }
 function candidateScopeFor(value) {
-  if (isCustomInjection(value)) return "with-external";
-  if (value?.trim().toLowerCase() === "claude") return "claude-only";
-  return void 0;
+  if (isCustomInjection(value))
+    return "with-external";
+  if (value?.trim().toLowerCase() === "claude")
+    return "claude-only";
+  return;
 }
 
 // src/hooks/marker-scan.ts
 import fs2 from "node:fs";
 function frontmatter(file) {
-  const lines = fs2.readFileSync(file, "utf8").split("\n");
-  const meta = /* @__PURE__ */ new Map();
-  if (lines[0]?.trim() !== "---") return meta;
+  const lines = fs2.readFileSync(file, "utf8").split(`
+`);
+  const meta = new Map;
+  if (lines[0]?.trim() !== "---")
+    return meta;
   const close = lines.indexOf("---", 1);
-  if (close === -1) return meta;
+  if (close === -1)
+    return meta;
   const metadataLines = lines.slice(1, close);
   let skipUntil = 0;
   for (const [index, line] of metadataLines.entries()) {
-    if (index < skipUntil) continue;
+    if (index < skipUntil)
+      continue;
     const at = line.indexOf(":");
-    if (at <= 0) continue;
+    if (at <= 0)
+      continue;
     const key = line.slice(0, at).trim();
     const value = line.slice(at + 1).trim();
     if (key === "tools" && value === "") {
       const items = [];
       for (const candidate of metadataLines.slice(index + 1)) {
         const item = candidate.match(/^\s*-\s+(.+)$/)?.[1];
-        if (item === void 0) break;
+        if (item === undefined)
+          break;
         items.push(item);
       }
       meta.set(key, items.length === 0 ? value : items);
@@ -839,8 +871,10 @@ function frontmatter(file) {
     if (key === "description" && /^[>|][+-]?$/.test(value)) {
       const folded = [];
       for (const candidate of metadataLines.slice(index + 1)) {
-        if (!/^\s/.test(candidate)) break;
-        if (candidate.trim() !== "") folded.push(candidate.trim());
+        if (!/^\s/.test(candidate))
+          break;
+        if (candidate.trim() !== "")
+          folded.push(candidate.trim());
       }
       skipUntil = index + 1 + folded.length;
       meta.set(key, folded.join(" "));
@@ -862,25 +896,30 @@ function parseToolItems(items) {
   return items.map(unquote).filter((item) => item !== "");
 }
 function parseToolsField(raw) {
-  if (raw === void 0) return void 0;
+  if (raw === undefined)
+    return;
   if (Array.isArray(raw)) {
-    const parsed2 = parseToolItems(raw);
-    return parsed2.length === 0 ? void 0 : parsed2;
+    const parsed = parseToolItems(raw);
+    return parsed.length === 0 ? undefined : parsed;
   }
   const value = raw.trim();
-  if (value === "") return void 0;
+  if (value === "")
+    return;
   if (value.startsWith("[")) {
-    if (!value.endsWith("]")) return void 0;
+    if (!value.endsWith("]"))
+      return;
     const inner = value.slice(1, -1).trim();
-    if (inner === "") return [];
+    if (inner === "")
+      return [];
     return parseToolItems(inner.split(","));
   }
   if (value.startsWith("{") || value.startsWith("|") || value.startsWith(">")) {
-    return void 0;
+    return;
   }
   const parsed = parseToolItems(value.split(","));
-  return parsed.length === 0 ? void 0 : parsed;
+  return parsed.length === 0 ? undefined : parsed;
 }
+var CLAUDE_VENDORS = new Set(["claude", "none"]);
 
 // src/setup-agents.ts
 var VENDOR_COLORS = {
@@ -890,21 +929,22 @@ var VENDOR_COLORS = {
   none: "blue"
 };
 function parseDocument(content) {
-  const lines = content.split("\n");
+  const lines = content.split(`
+`);
   const startsWithFrontmatter = lines[0]?.trim() === "---";
   const close = startsWithFrontmatter ? lines.indexOf("---", 1) : -1;
   const hasFrontmatter = startsWithFrontmatter && close !== -1;
-  const meta = /* @__PURE__ */ new Map();
+  const meta = new Map;
   const order = [];
   if (hasFrontmatter) {
     let blockKey;
     for (const line of lines.slice(1, close)) {
-      if (blockKey !== void 0 && /^(\s|-)/.test(line)) {
+      if (blockKey !== undefined && /^(\s|-)/.test(line)) {
         meta.set(blockKey, `${meta.get(blockKey)}
 ${line}`);
         continue;
       }
-      blockKey = void 0;
+      blockKey = undefined;
       const block = /^([^\s:#][^:]*):$/.exec(line.trimEnd());
       if (block !== null) {
         blockKey = block[1];
@@ -913,31 +953,40 @@ ${line}`);
         continue;
       }
       const at = line.indexOf(": ");
-      if (at <= 0) continue;
+      if (at <= 0)
+        continue;
       const key = line.slice(0, at);
       meta.set(key, line.slice(at + 2));
       order.push(key);
     }
   }
-  const preamble2 = [];
-  const sections = /* @__PURE__ */ new Map();
+  const preamble = [];
+  const sections = new Map;
   let heading;
   let buffer = [];
   for (const line of lines.slice(hasFrontmatter ? close + 1 : 0)) {
     if (line.startsWith("## ")) {
-      if (heading !== void 0) sections.set(heading, buffer.join("\n").trim());
+      if (heading !== undefined)
+        sections.set(heading, buffer.join(`
+`).trim());
       heading = line.trim();
       buffer = [];
       continue;
     }
-    if (heading === void 0) preamble2.push(line);
-    else buffer.push(line);
+    if (heading === undefined)
+      preamble.push(line);
+    else
+      buffer.push(line);
   }
-  if (heading !== void 0) sections.set(heading, buffer.join("\n").trim());
-  return { order, meta, preamble: preamble2.join("\n").trim(), sections };
+  if (heading !== undefined)
+    sections.set(heading, buffer.join(`
+`).trim());
+  return { order, meta, preamble: preamble.join(`
+`).trim(), sections };
 }
 function splitTools(value) {
-  if (value === void 0) return [];
+  if (value === undefined)
+    return [];
   return value.split(/[,\n]/).map((tool) => tool.trim().replace(/^-\s*/, "")).filter((tool) => tool !== "");
 }
 function only(left, right) {
@@ -948,26 +997,24 @@ function pluginRoot() {
 }
 function requireModel(options) {
   const spec = modelById(options.modelId);
-  if (spec === void 0) throw new Error("model-id: is unknown");
+  if (spec === undefined)
+    throw new Error("model-id: is unknown");
   return spec;
 }
 function recommendedForAlias(model) {
   const modelId = modelIdOf(model);
-  if (modelId === null) return [];
-  return sortRoleIds(
-    Object.entries(RECOMMENDED).filter(([, recommended]) => recommended.includes(modelId)).map(([role]) => role)
-  );
+  if (modelId === null)
+    return [];
+  return sortRoleIds(Object.entries(RECOMMENDED).filter(([, recommended]) => recommended.includes(modelId)).map(([role]) => role));
 }
 function validateRoles(options, model) {
-  const fragments = loadFragments(
-    fragmentDirsFor(pluginRoot(), options.dir, options.lang)
-  );
+  const fragments = loadFragments(fragmentDirsFor(pluginRoot(), options.dir, options.lang));
   const invalid = options.roles.filter((role) => !fragments.has(role));
   if (invalid.length > 0) {
     throw new Error(`roles: ${invalid.join(", ")} is unknown`);
   }
   return options.roles.flatMap((role) => {
-    if (roleById(role) === void 0 || RECOMMENDED[role].includes(model.id)) {
+    if (roleById(role) === undefined || RECOMMENDED[role].includes(model.id)) {
       return [];
     }
     return [`roles: ${role} is not recommended for ${model.id}`];
@@ -975,18 +1022,14 @@ function validateRoles(options, model) {
 }
 function validateFragments(options) {
   const status = checkFragments(pluginRoot(), options.dir, options.lang);
-  if (status.missing.length === 0 && status.stale.length === 0) return;
-  throw new Error(
-    `fragments: translation for "${options.lang}" is incomplete. missing=${status.missing.join(", ")} stale=${status.stale.map((entry) => entry.id).join(", ")}. Run --scaffold-fragments and translate them first`
-  );
+  if (status.missing.length === 0 && status.stale.length === 0)
+    return;
+  throw new Error(`fragments: translation for "${options.lang}" is incomplete. missing=${status.missing.join(", ")} stale=${status.stale.map((entry) => entry.id).join(", ")}. Run --scaffold-fragments and translate them first`);
 }
 function defaultAgentName(options, spec, role) {
-  const fragments = loadFragments(
-    fragmentDirsFor(pluginRoot(), options.dir, options.lang),
-    spec.vendor
-  );
+  const fragments = loadFragments(fragmentDirsFor(pluginRoot(), options.dir, options.lang), spec.vendor);
   const defaultName = fragments.get(role)?.defaultName ?? bundledDefaultNames(options.dir).get(role);
-  return defaultName === void 0 ? spec.id : `${spec.id}-${defaultName}`;
+  return defaultName === undefined ? spec.id : `${spec.id}-${defaultName}`;
 }
 function isClaudeEnum(model) {
   return CLAUDE_ENUM_MODELS.includes(model);
@@ -995,33 +1038,37 @@ function unavailableWarning(live) {
   return `live models unavailable (${live.reason ?? "unknown"}); model existence was not validated`;
 }
 function resolveVendor(options, model, spec, live) {
-  if (options.vendor !== "") return options.vendor;
-  if (isClaudeEnum(model)) return "claude";
-  if (!live.ok) return spec.vendor;
+  if (options.vendor !== "")
+    return options.vendor;
+  if (isClaudeEnum(model))
+    return "claude";
+  if (!live.ok)
+    return spec.vendor;
   const vendor = liveVendorOf(model, live);
   if (vendor === "unknown") {
-    throw new Error(
-      `vendor: could not infer vendor for model "${model}"; pass --vendor gpt|grok|claude|none`
-    );
+    throw new Error(`vendor: could not infer vendor for model "${model}"; pass --vendor gpt|grok|claude|none`);
   }
   return vendor;
 }
 function liveVendorOf(model, live) {
   const vendor = live.vendors[model] ?? "unknown";
-  if (vendor !== "unknown") return vendor;
+  if (vendor !== "unknown")
+    return vendor;
   const modelId = modelIdForAlias(model);
-  return modelId === void 0 ? "unknown" : modelById(modelId)?.vendor ?? "unknown";
+  return modelId === undefined ? "unknown" : modelById(modelId)?.vendor ?? "unknown";
 }
 function modelIsAvailable(model, live) {
   return isClaudeEnum(model) || live.ids.includes(model);
 }
 function liveAliasesOf(spec, live) {
-  if (!live.ok || isClaudeEnum(spec.model)) return [spec.model];
+  if (!live.ok || isClaudeEnum(spec.model))
+    return [spec.model];
   return rankAliases(spec.id, live.ids);
 }
 function aliasWarnings(modelId, aliases) {
   const [chosen, ...rest] = aliases;
-  if (chosen === void 0 || rest.length === 0) return [];
+  if (chosen === undefined || rest.length === 0)
+    return [];
   return [
     `model: ${modelId} matches several live aliases; using ${chosen}, not ${rest.join(", ")}`
   ];
@@ -1030,10 +1077,12 @@ function recommendedTarget(options, live, role, warnings) {
   const candidates = options.scope === "claude-only" ? ASSIGNMENTS["claude-model-policy"][role] : RECOMMENDED[role];
   for (const id of candidates) {
     const spec = modelById(id);
-    if (spec === void 0) continue;
+    if (spec === undefined)
+      continue;
     const aliases = liveAliasesOf(spec, live);
     const model = aliases[0];
-    if (model === void 0) continue;
+    if (model === undefined)
+      continue;
     warnings.push(...aliasWarnings(spec.id, aliases));
     return {
       roleId: role,
@@ -1050,29 +1099,22 @@ function recommendedTarget(options, live, role, warnings) {
 function targetsFor(options, live) {
   const warnings = live.ok ? [] : [unavailableWarning(live)];
   if (options.recommended) {
-    const roles = sortRoleIds(
-      options.roles.length > 0 ? options.roles : ROLES.map((role) => role.id)
-    );
+    const roles = sortRoleIds(options.roles.length > 0 ? options.roles : ROLES.map((role) => role.id));
     const definitions = scopedDefinitions(options.dir, options.scope);
-    const fragments = loadFragments(
-      fragmentDirsFor(pluginRoot(), options.dir, options.lang)
-    );
-    const visited = /* @__PURE__ */ new Set();
+    const fragments = loadFragments(fragmentDirsFor(pluginRoot(), options.dir, options.lang));
+    const visited = new Set;
     const targets = [];
     for (const role of roles) {
-      if (roleById(role) === void 0)
-        throw new Error(
-          `roles: ${role} is not a built-in role for --recommended`
-        );
-      const covering = definitions.filter(
-        (definition) => definition.markerIds.includes(role)
-      );
-      if (covering.length === 1 && covering[0] !== void 0) {
-        if (visited.has(covering[0].file)) continue;
+      if (roleById(role) === undefined)
+        throw new Error(`roles: ${role} is not a built-in role for --recommended`);
+      const covering = definitions.filter((definition) => definition.markerIds.includes(role));
+      if (covering.length === 1 && covering[0] !== undefined) {
+        if (visited.has(covering[0].file))
+          continue;
         visited.add(covering[0].file);
       }
       const target = coveringTarget(role, covering, fragments, live, warnings);
-      if (target !== void 0) {
+      if (target !== undefined) {
         targets.push(target ?? recommendedTarget(options, live, role, warnings));
       }
     }
@@ -1080,14 +1122,10 @@ function targetsFor(options, live) {
   }
   const spec = requireModel(options);
   if (options.scope === "claude-only" && spec.vendor !== "claude") {
-    throw new Error(
-      `model-id: ${options.modelId} is not available with --scope claude`
-    );
+    throw new Error(`model-id: ${options.modelId} is not available with --scope claude`);
   }
   if (options.scope === "claude-only" && options.model !== "" && !isClaudeEnum(options.model)) {
-    throw new Error(
-      `model: ${options.model} is not available with --scope claude`
-    );
+    throw new Error(`model: ${options.model} is not available with --scope claude`);
   }
   let model = options.model;
   if (model === "") {
@@ -1096,9 +1134,7 @@ function targetsFor(options, live) {
     warnings.push(...aliasWarnings(spec.id, aliases));
   }
   if (options.write && live.ok && !modelIsAvailable(model, live)) {
-    throw new Error(
-      `model: ${model} is not a Claude enum and was not found in live models`
-    );
+    throw new Error(`model: ${model} is not a Claude enum and was not found in live models`);
   }
   warnings.push(...validateRoles(options, spec));
   const vendor = resolveVendor(options, model, spec, live);
@@ -1140,7 +1176,7 @@ function compare(options, target, input, rendered, existingRaw) {
   const file = targetPath(options, target);
   const relative = path2.relative(options.dir, file).split(path2.sep).join("/");
   const roles = describeRoles(input);
-  if (existingRaw === void 0) {
+  if (existingRaw === undefined) {
     return {
       ok: true,
       target: relative,
@@ -1166,30 +1202,24 @@ function compare(options, target, input, rendered, existingRaw) {
   }
   const existing = parseDocument(existingRaw);
   const expected = parseDocument(rendered);
-  const descriptionState = textState(
-    existing.meta.get("description") ?? "",
-    expected.meta.get("description") ?? "",
-    existing.meta.get(DESCRIPTION_HASH_KEY)
-  );
-  const preambleState = textState(
-    existing.preamble,
-    expected.preamble,
-    existing.meta.get(PREAMBLE_HASH_KEY)
-  );
+  const descriptionState = textState(existing.meta.get("description") ?? "", expected.meta.get("description") ?? "", existing.meta.get(DESCRIPTION_HASH_KEY));
+  const preambleState = textState(existing.preamble, expected.preamble, existing.meta.get(PREAMBLE_HASH_KEY));
   const existingTools = splitTools(existing.meta.get("tools"));
   const expectedTools = splitTools(expected.meta.get("tools"));
   const changed = [];
   for (const [key, value] of expected.meta) {
-    if (key === "tools" || RECORD_KEYS.includes(key)) continue;
+    if (key === "tools" || RECORD_KEYS.includes(key))
+      continue;
     const current = existing.meta.get(key);
-    if (current !== void 0 && current !== value) {
+    if (current !== undefined && current !== value) {
       changed.push({ key, existing: current, template: value });
     }
   }
   const sectionsChanged = [];
   for (const [heading, body] of expected.sections) {
     const current = existing.sections.get(heading);
-    if (current !== void 0 && current !== body) sectionsChanged.push(heading);
+    if (current !== undefined && current !== body)
+      sectionsChanged.push(heading);
   }
   return {
     ok: true,
@@ -1200,46 +1230,33 @@ function compare(options, target, input, rendered, existingRaw) {
       changed,
       toolsOnlyInExisting: only(existingTools, expectedTools),
       toolsOnlyInTemplate: only(expectedTools, existingTools),
-      keysOnlyInExisting: only(
-        [...existing.meta.keys()],
-        [...expected.meta.keys()]
-      )
+      keysOnlyInExisting: only([...existing.meta.keys()], [...expected.meta.keys()])
     },
     preambleChanged: existing.preamble !== expected.preamble,
     body: {
-      sectionsOnlyInExisting: only(
-        [...existing.sections.keys()],
-        [...expected.sections.keys()]
-      ),
-      sectionsOnlyInTemplate: only(
-        [...expected.sections.keys()],
-        [...existing.sections.keys()]
-      ),
+      sectionsOnlyInExisting: only([...existing.sections.keys()], [...expected.sections.keys()]),
+      sectionsOnlyInTemplate: only([...expected.sections.keys()], [...existing.sections.keys()]),
       sectionsChanged
     },
     roles,
     description: descriptionState,
     preamble: preambleState,
-    // description の両方の値は frontmatter.changed に載る。前置きはここで返す。
     preambleTexts: preambleState === "same" ? null : { existing: existing.preamble, template: expected.preamble }
   };
 }
 var RECORD_KEYS = [DESCRIPTION_HASH_KEY, PREAMBLE_HASH_KEY];
 function textState(existing, template, record) {
-  if (existing.trim() === template.trim()) return "same";
-  if (record === void 0) return "unknown";
+  if (existing.trim() === template.trim())
+    return "same";
+  if (record === undefined)
+    return "unknown";
   return textHash(existing) === record ? "templateChanged" : "userEdited";
 }
 function diff(options, target, mcpServers) {
   const input = composeInputFor(options, target, mcpServers);
   const file = targetPath(options, target);
-  const existingRaw = fs3.existsSync(file) ? fs3.readFileSync(file, "utf8") : void 0;
-  const { content, twoKeys } = applyTwoKeys(
-    templateFor(input),
-    existingRaw,
-    target,
-    options.omitClaudeMd
-  );
+  const existingRaw = fs3.existsSync(file) ? fs3.readFileSync(file, "utf8") : undefined;
+  const { content, twoKeys } = applyTwoKeys(templateFor(input), existingRaw, target, options.omitClaudeMd);
   return {
     ...compare(options, target, input, content, existingRaw),
     twoKeys
@@ -1247,9 +1264,9 @@ function diff(options, target, mcpServers) {
 }
 function parseKeep(selectors) {
   const keep = {
-    tools: /* @__PURE__ */ new Set(),
-    keys: /* @__PURE__ */ new Set(),
-    sections: /* @__PURE__ */ new Set(),
+    tools: new Set,
+    keys: new Set,
+    sections: new Set,
     preamble: false
   };
   for (const selector of selectors) {
@@ -1282,22 +1299,26 @@ function render(document) {
   const head = ["---"];
   for (const key of document.order) {
     const value = document.meta.get(key) ?? "";
-    head.push(value.startsWith("\n") ? `${key}:${value}` : `${key}: ${value}`);
+    head.push(value.startsWith(`
+`) ? `${key}:${value}` : `${key}: ${value}`);
   }
   head.push("---", "");
   const body = [];
-  if (document.preamble !== "") body.push(document.preamble, "");
+  if (document.preamble !== "")
+    body.push(document.preamble, "");
   for (const [heading, content] of document.sections) {
     body.push(heading, "");
-    if (content !== "") body.push(content, "");
+    if (content !== "")
+      body.push(content, "");
   }
-  return `${[...head, ...body].join("\n").trimEnd()}
+  return `${[...head, ...body].join(`
+`).trimEnd()}
 `;
 }
 var RETAIN_NONE = { description: false, preamble: false };
 function retainText(existing, merged, recordKey) {
   const record = existing.meta.get(recordKey);
-  if (record === void 0) {
+  if (record === undefined) {
     merged.meta.delete(recordKey);
     merged.order = merged.order.filter((key) => key !== recordKey);
   } else {
@@ -1317,27 +1338,33 @@ function merge(existingRaw, renderedRaw, keep, retain = RETAIN_NONE) {
   }
   const missing = [];
   for (const heading of keep.sections) {
-    if (!existing.sections.has(heading)) missing.push(`section:${heading}`);
+    if (!existing.sections.has(heading))
+      missing.push(`section:${heading}`);
   }
   const existingTools = splitTools(existing.meta.get("tools"));
   for (const tool of keep.tools) {
-    if (!existingTools.includes(tool)) missing.push(`tools:${tool}`);
+    if (!existingTools.includes(tool))
+      missing.push(`tools:${tool}`);
   }
   for (const key of keep.keys) {
-    if (!existing.meta.has(key)) missing.push(`key:${key}`);
+    if (!existing.meta.has(key))
+      missing.push(`key:${key}`);
   }
   if (missing.length > 0) {
     throw new Error(`keep: not found in existing file: ${missing.join(", ")}`);
   }
   const tools = splitTools(merged.meta.get("tools"));
   for (const tool of existingTools) {
-    if (keep.tools.has(tool) && !tools.includes(tool)) tools.push(tool);
+    if (keep.tools.has(tool) && !tools.includes(tool))
+      tools.push(tool);
   }
   merged.meta.set("tools", tools.join(", "));
   for (const key of keep.keys) {
     const value = existing.meta.get(key);
-    if (value === void 0) continue;
-    if (!merged.order.includes(key)) merged.order.push(key);
+    if (value === undefined)
+      continue;
+    if (!merged.order.includes(key))
+      merged.order.push(key);
     merged.meta.set(key, value);
   }
   if (keep.preamble && existing.preamble !== "") {
@@ -1345,7 +1372,8 @@ function merge(existingRaw, renderedRaw, keep, retain = RETAIN_NONE) {
   }
   for (const heading of keep.sections) {
     const content = existing.sections.get(heading);
-    if (content === void 0) continue;
+    if (content === undefined)
+      continue;
     merged.sections.set(heading, content);
   }
   return render(merged);
@@ -1354,9 +1382,7 @@ function automaticKeep(difference) {
   return [
     ...difference.frontmatter.toolsOnlyInExisting.filter((tool) => !tool.startsWith("mcp__")).map((tool) => `tools:${tool}`),
     ...difference.frontmatter.keysOnlyInExisting.filter((key) => key !== "disallowedTools").map((key) => `key:${key}`),
-    ...difference.body.sectionsOnlyInExisting.map(
-      (heading) => `section:${heading}`
-    )
+    ...difference.body.sectionsOnlyInExisting.map((heading) => `section:${heading}`)
   ];
 }
 function unique(selectors) {
@@ -1367,13 +1393,9 @@ function discarded(difference, keep, retain) {
     return { frontmatterKeys: [], preamble: false, sections: [] };
   }
   return {
-    frontmatterKeys: difference.frontmatter.changed.map((entry) => entry.key).filter(
-      (key) => !keep.keys.has(key) && !(key === "description" && retain.description)
-    ),
+    frontmatterKeys: difference.frontmatter.changed.map((entry) => entry.key).filter((key) => !keep.keys.has(key) && !(key === "description" && retain.description)),
     preamble: difference.preambleChanged && !keep.preamble && !retain.preamble,
-    sections: difference.body.sectionsChanged.filter(
-      (heading) => !keep.sections.has(heading)
-    )
+    sections: difference.body.sectionsChanged.filter((heading) => !keep.sections.has(heading))
   };
 }
 function needsReview(selectors) {
@@ -1384,21 +1406,16 @@ function write(options, target, mcpServers) {
   const input = composeInputFor(options, target, mcpServers);
   const rendered = templateFor(input);
   const exists = fs3.existsSync(file);
-  const existingRaw = exists ? fs3.readFileSync(file, "utf8") : void 0;
+  const existingRaw = exists ? fs3.readFileSync(file, "utf8") : undefined;
   const difference = compare(options, target, input, rendered, existingRaw);
   const selectors = unique([
     ...exists && options.merge ? automaticKeep(difference) : [],
     ...options.keep
   ]);
   const keep = parseKeep(selectors);
-  const shouldMerge = existingRaw !== void 0 && (options.merge || options.keep.length > 0);
+  const shouldMerge = existingRaw !== undefined && (options.merge || options.keep.length > 0);
   const retain = shouldMerge ? retainFor(options, difference, keep) : RETAIN_NONE;
-  const { content, twoKeys } = applyTwoKeys(
-    shouldMerge ? merge(existingRaw, rendered, keep, retain) : rendered,
-    existingRaw,
-    target,
-    options.omitClaudeMd
-  );
+  const { content, twoKeys } = applyTwoKeys(shouldMerge ? merge(existingRaw, rendered, keep, retain) : rendered, existingRaw, target, options.omitClaudeMd);
   const kept = shouldMerge ? selectors : [];
   const lost = discarded(difference, shouldMerge ? keep : parseKeep([]), retain);
   fs3.mkdirSync(path2.dirname(file), { recursive: true });
@@ -1409,19 +1426,16 @@ function write(options, target, mcpServers) {
     action: exists ? options.merge ? "merged" : "overwritten" : "written",
     kept,
     keptNeedsReview: needsReview(kept),
-    // 2 キーは applyTwoKeys が書き戻すので、捨てたキーに数えない。
     discarded: {
       ...lost,
-      frontmatterKeys: lost.frontmatterKeys.filter(
-        (key) => key !== "omitClaudeMd" && key !== "experimental"
-      )
+      frontmatterKeys: lost.frontmatterKeys.filter((key) => key !== "omitClaudeMd" && key !== "experimental")
     },
     twoKeys,
     roles: difference.roles,
     description: difference.description,
     preamble: difference.preamble,
     preambleTexts: difference.preambleTexts,
-    toolsBefore: existingRaw === void 0 ? [] : splitTools(parseDocument(existingRaw).meta.get("tools")),
+    toolsBefore: existingRaw === undefined ? [] : splitTools(parseDocument(existingRaw).meta.get("tools")),
     toolsAfter: splitTools(parseDocument(content).meta.get("tools"))
   };
 }
@@ -1429,9 +1443,7 @@ function retainFor(options, difference, keep) {
   const replaceDescription = options.replace.includes("description");
   const replacePreamble = options.replace.includes("preamble");
   if (replaceDescription && keep.keys.has("description")) {
-    throw new Error(
-      "replace: description conflicts with --keep key:description"
-    );
+    throw new Error("replace: description conflicts with --keep key:description");
   }
   if (replacePreamble && keep.preamble) {
     throw new Error("replace: preamble conflicts with --keep preamble");
@@ -1442,19 +1454,23 @@ function retainFor(options, difference, keep) {
   };
 }
 function resolveMcp(options) {
-  if (options.mcpServers.length === 0) return { servers: [], dropped: [] };
+  if (options.mcpServers.length === 0)
+    return { servers: [], dropped: [] };
   const usable = usableMcpPrefixes();
   const servers = [];
   const dropped = [];
   for (const name of options.mcpServers) {
     const prefixed = toolPrefix(name);
-    if (usable.has(prefixed)) servers.push(prefixed);
-    else dropped.push(name);
+    if (usable.has(prefixed))
+      servers.push(prefixed);
+    else
+      dropped.push(name);
   }
   return { servers, dropped };
 }
 function mcpCurrentFor(file) {
-  if (!fs3.existsSync(file)) return { servers: [], denyTools: [] };
+  if (!fs3.existsSync(file))
+    return { servers: [], denyTools: [] };
   return mcpCurrentOf(fs3.readFileSync(file, "utf8"));
 }
 function setup(options, live) {
@@ -1482,7 +1498,7 @@ function setup(options, live) {
     return {
       ...result,
       modelId: target.modelId,
-      ...target.roleId === void 0 ? {} : { roleId: target.roleId },
+      ...target.roleId === undefined ? {} : { roleId: target.roleId },
       mcpCurrent: current,
       mcpDropped: dropped
     };
@@ -1494,22 +1510,18 @@ function setup(options, live) {
   };
 }
 function usableMcpPrefixes() {
-  return new Set(
-    listMcpServers(process.env).filter((server) => server.usable).map((server) => toolPrefix(server.name))
-  );
+  return new Set(listMcpServers(process.env).filter((server) => server.usable).map((server) => toolPrefix(server.name)));
 }
 function inheritMcp(content, usable) {
-  const entries = splitTools(parseDocument(content).meta.get("tools")).filter(
-    (tool) => tool.startsWith("mcp__")
-  );
+  const entries = splitTools(parseDocument(content).meta.get("tools")).filter((tool) => tool.startsWith("mcp__"));
   const servers = [];
   const dropped = [];
   for (const entry of entries) {
-    const alive = [...usable].some(
-      (prefix) => entry === prefix || entry.startsWith(`${prefix}__`)
-    );
-    if (alive) servers.push(entry);
-    else dropped.push(entry.slice("mcp__".length));
+    const alive = [...usable].some((prefix) => entry === prefix || entry.startsWith(`${prefix}__`));
+    if (alive)
+      servers.push(entry);
+    else
+      dropped.push(entry.slice("mcp__".length));
   }
   return { servers, dropped };
 }
@@ -1544,29 +1556,21 @@ function listMcp() {
   return { ok: true, servers: listMcpServers(process.env) };
 }
 function listAvailableRoles(options) {
-  const dirs = fragmentDirsFor(
-    pluginRoot(),
-    options.dir,
-    options.lang
-  );
+  const dirs = fragmentDirsFor(pluginRoot(), options.dir, options.lang);
   const fragments = loadFragments(dirs);
   const ownDir = dirs.at(-1)?.path;
-  const roles = [...fragments.values()].sort(
-    (left, right) => roleOrder(left.id) - roleOrder(right.id) || left.id.localeCompare(right.id)
-  ).map((fragment) => ({
+  const roles = [...fragments.values()].sort((left, right) => roleOrder(left.id) - roleOrder(right.id) || left.id.localeCompare(right.id)).map((fragment) => ({
     id: fragment.id,
     label: fragment.label,
     kind: fragment.kind,
     tools: fragment.tools,
     source: fragment.source,
-    languageMismatch: options.lang !== "ja" && fragment.source === "project" && ownDir !== void 0 && fs3.existsSync(path2.join(ownDir, `${fragment.id}.md`))
+    languageMismatch: options.lang !== "ja" && fragment.source === "project" && ownDir !== undefined && fs3.existsSync(path2.join(ownDir, `${fragment.id}.md`))
   }));
   return { ok: true, lang: options.lang, roles };
 }
 function coveredDefinitions(projectDir, roleIds, scope) {
-  const covered = new Map(
-    roleIds.map((roleId) => [roleId, []])
-  );
+  const covered = new Map(roleIds.map((roleId) => [roleId, []]));
   for (const definition of scopedDefinitions(projectDir, scope)) {
     for (const roleId of definition.markerIds) {
       covered.get(roleId)?.push(definition.name);
@@ -1576,19 +1580,20 @@ function coveredDefinitions(projectDir, roleIds, scope) {
 }
 function scopedDefinitions(projectDir, scope) {
   const agentsDir = path2.join(projectDir, ".claude", "agents");
-  if (!fs3.existsSync(agentsDir)) return [];
+  if (!fs3.existsSync(agentsDir))
+    return [];
   const definitions = [];
   for (const file of fs3.readdirSync(agentsDir).sort()) {
-    if (!file.endsWith(".md")) continue;
+    if (!file.endsWith(".md"))
+      continue;
     try {
-      const document = parseDocument(
-        fs3.readFileSync(path2.join(agentsDir, file), "utf8")
-      );
+      const document = parseDocument(fs3.readFileSync(path2.join(agentsDir, file), "utf8"));
       const marker = document.meta.get("agent-policy-role");
-      if (marker === void 0) continue;
+      if (marker === undefined)
+        continue;
       const model = document.meta.get("model");
       const vendor = document.meta.get("agent-policy-vendor");
-      if (scope === "claude-only" && (!runsOnClaude(model) || vendor !== void 0 && vendor !== "claude" && vendor !== "none")) {
+      if (scope === "claude-only" && (!runsOnClaude(model) || vendor !== undefined && vendor !== "claude" && vendor !== "none")) {
         continue;
       }
       const base = file.replace(/\.md$/, "");
@@ -1599,55 +1604,46 @@ function scopedDefinitions(projectDir, scope) {
         vendor,
         markerIds: splitList(marker)
       });
-    } catch {
-    }
+    } catch {}
   }
   return definitions;
 }
 function modelIdOf(model) {
-  if (model === null || model === void 0) return null;
+  if (model === null || model === undefined)
+    return null;
   return MODELS.find((spec) => spec.model === model)?.id ?? modelIdForAlias(model) ?? null;
 }
 function isVendor(value) {
   return value === "gpt" || value === "grok" || value === "claude" || value === "none";
 }
 function coveringTarget(role, covering, fragments, live, warnings) {
-  if (covering.length === 0) return null;
+  if (covering.length === 0)
+    return null;
   const [definition] = covering;
-  if (covering.length > 1 || definition === void 0) {
-    warnings.push(
-      `roles: ${role} is covered by ${covering.map((entry) => entry.file).join(", ")}; not regenerated`
-    );
-    return void 0;
+  if (covering.length > 1 || definition === undefined) {
+    warnings.push(`roles: ${role} is covered by ${covering.map((entry) => entry.file).join(", ")}; not regenerated`);
+    return;
   }
   const unresolved = definition.markerIds.filter((id) => !fragments.has(id));
   if (unresolved.length > 0) {
-    warnings.push(
-      `roles: ${definition.file} declares retired or unknown role ids (${unresolved.join(", ")}); not regenerated`
-    );
-    return void 0;
+    warnings.push(`roles: ${definition.file} declares retired or unknown role ids (${unresolved.join(", ")}); not regenerated`);
+    return;
   }
   const modelId = modelIdOf(definition.model);
-  if (modelId === null || definition.model === void 0) {
-    warnings.push(
-      `model: ${definition.file} declares model "${definition.model ?? ""}" that matches no model id; not regenerated`
-    );
-    return void 0;
+  if (modelId === null || definition.model === undefined) {
+    warnings.push(`model: ${definition.file} declares model "${definition.model ?? ""}" that matches no model id; not regenerated`);
+    return;
   }
   const vendor = definition.vendor ?? "none";
   if (!isVendor(vendor)) {
-    warnings.push(
-      `vendor: ${definition.file} declares unknown vendor "${vendor}"; not regenerated`
-    );
-    return void 0;
+    warnings.push(`vendor: ${definition.file} declares unknown vendor "${vendor}"; not regenerated`);
+    return;
   }
   if (live.ok && !modelIsAvailable(definition.model, live)) {
     const others = rankAliases(modelId, live.ids);
     const hint = others.length > 0 ? ` (live aliases of ${modelId}: ${others.join(", ")})` : "";
-    warnings.push(
-      `model: ${definition.file} declares model "${definition.model}" that was not found in live models; not regenerated${hint}`
-    );
-    return void 0;
+    warnings.push(`model: ${definition.file} declares model "${definition.model}" that was not found in live models; not regenerated${hint}`);
+    return;
   }
   return {
     roleId: role,
@@ -1660,22 +1656,20 @@ function coveringTarget(role, covering, fragments, live, warnings) {
   };
 }
 function bundledDefaultNames(projectDir) {
-  const fragments = loadFragments(
-    fragmentDirsFor(pluginRoot(), projectDir, "en").filter(
-      (dir) => dir.source === "plugin"
-    )
-  );
-  const names = /* @__PURE__ */ new Map();
+  const fragments = loadFragments(fragmentDirsFor(pluginRoot(), projectDir, "en").filter((dir) => dir.source === "plugin"));
+  const names = new Map;
   for (const [id, fragment] of fragments) {
-    if (fragment.defaultName !== void 0) {
+    if (fragment.defaultName !== undefined) {
       names.set(id, fragment.defaultName);
     }
   }
   return names;
 }
 function toolsFormatOf(raw) {
-  if (raw === void 0) return "none";
-  if (Array.isArray(raw)) return "other";
+  if (raw === undefined)
+    return "none";
+  if (Array.isArray(raw))
+    return "other";
   const value = raw.trim();
   if (value === "" || /^[[{|>]/.test(value) || /["'()#]/.test(value)) {
     return "other";
@@ -1694,35 +1688,38 @@ function disallowedToolsOf(tools, format, selected) {
   if (selected.length === 0) {
     return (tools ?? []).filter((tool) => tool === "Agent");
   }
-  if (format === "none") return ["*"];
+  if (format === "none")
+    return ["*"];
   const allowed = resolveToolsFor(selected, []);
-  return (tools ?? []).filter(
-    (tool) => !tool.startsWith("mcp__") && !allowed.includes(tool)
-  );
+  return (tools ?? []).filter((tool) => !tool.startsWith("mcp__") && !allowed.includes(tool));
 }
 function stringValue(value) {
   return typeof value === "string" && value !== "" ? value : null;
 }
 function inspectDefinitions(projectDir, fragments) {
   const agentsDir = path2.join(projectDir, ".claude", "agents");
-  if (!fs3.existsSync(agentsDir)) return [];
+  if (!fs3.existsSync(agentsDir))
+    return [];
   const definitions = [];
   for (const file of fs3.readdirSync(agentsDir).sort()) {
-    if (!file.endsWith(".md")) continue;
+    if (!file.endsWith(".md"))
+      continue;
     let meta;
     let lines;
     try {
       meta = frontmatter(path2.join(agentsDir, file));
-      lines = fs3.readFileSync(path2.join(agentsDir, file), "utf8").split("\n");
+      lines = fs3.readFileSync(path2.join(agentsDir, file), "utf8").split(`
+`);
     } catch {
       continue;
     }
     const marker = meta.get("agent-policy-role");
-    if (typeof marker !== "string") continue;
+    if (typeof marker !== "string")
+      continue;
     const ids = splitList(marker);
     const selected = ids.flatMap((id) => {
       const fragment = fragments.get(id);
-      return fragment === void 0 ? [] : [fragment];
+      return fragment === undefined ? [] : [fragment];
     });
     const rawTools = meta.get("tools");
     const close = lines.indexOf("---", 1);
@@ -1738,14 +1735,8 @@ function inspectDefinitions(projectDir, fragments) {
         id,
         replacement: RETIRED_ROLE_REPLACEMENTS[id] ?? null
       })),
-      unknownRoles: ids.filter(
-        (id) => !isRetiredRole(id) && !fragments.has(id)
-      ),
-      disallowedTools: disallowedToolsOf(
-        parseToolsField(rawTools),
-        toolsFormat,
-        selected
-      ),
+      unknownRoles: ids.filter((id) => !isRetiredRole(id) && !fragments.has(id)),
+      disallowedTools: disallowedToolsOf(parseToolsField(rawTools), toolsFormat, selected),
       toolsFormat
     });
   }
@@ -1753,10 +1744,11 @@ function inspectDefinitions(projectDir, fragments) {
 }
 function candidatesFor(recommended, scope, live) {
   const pool = scope === "claude-only" ? recommended.filter((id) => isClaudeEnum(id)) : recommended;
-  const ids = [.../* @__PURE__ */ new Set([...pool, ...CLAUDE_ENUM_MODELS])];
+  const ids = [...new Set([...pool, ...CLAUDE_ENUM_MODELS])];
   const candidates = ids.flatMap((id) => {
     const spec = modelById(id);
-    if (spec === void 0) return [];
+    if (spec === undefined)
+      return [];
     return liveAliasesOf(spec, live).map((model, index) => ({
       modelId: spec.id,
       model,
@@ -1770,14 +1762,12 @@ function candidatesFor(recommended, scope, live) {
 }
 function listCoverage(options, live) {
   const roleIds = sortRoleIds(Object.keys(RECOMMENDED));
-  const fragments = loadFragments(
-    fragmentDirsFor(pluginRoot(), options.dir, options.lang)
-  );
+  const fragments = loadFragments(fragmentDirsFor(pluginRoot(), options.dir, options.lang));
   const covered = coveredDefinitions(options.dir, roleIds, options.scope);
-  const fallbackNames = options.lang === "en" ? void 0 : roleIds.some((id) => fragments.get(id)?.defaultName === void 0) ? bundledDefaultNames(options.dir) : void 0;
+  const fallbackNames = options.lang === "en" ? undefined : roleIds.some((id) => fragments.get(id)?.defaultName === undefined) ? bundledDefaultNames(options.dir) : undefined;
   const roles = roleIds.map((id) => {
     const fragment = fragments.get(id);
-    if (fragment === void 0) {
+    if (fragment === undefined) {
       throw new Error(`Role fragment not found: ${id}`);
     }
     const models = options.scope === "claude-only" ? ASSIGNMENTS["claude-model-policy"][id] : RECOMMENDED[id];
@@ -1809,33 +1799,33 @@ function readDefinition(options) {
   const file = path2.join(options.dir, ".claude", "agents", `${options.name}.md`);
   const target = path2.relative(options.dir, file).split(path2.sep).join("/");
   if (!fs3.existsSync(file)) {
-    throw new Error(`target: ${target} \u304C\u5B58\u5728\u3057\u306A\u3044`);
+    throw new Error(`target: ${target} が存在しない`);
   }
   const raw = fs3.readFileSync(file, "utf8");
-  const lines = raw.split("\n");
+  const lines = raw.split(`
+`);
   const close = lines[0]?.trim() === "---" ? lines.indexOf("---", 1) : -1;
   if (close === -1) {
-    throw new Error(
-      raw.includes("\r\n") ? `target: ${target} \u306E frontmatter \u3092\u8AAD\u307F\u53D6\u308C\u306A\u3044\u3002\u6539\u884C\u30B3\u30FC\u30C9\u304C CRLF \u306E\u53EF\u80FD\u6027\u304C\u3042\u308B(CRLF \u306E\u5B9A\u7FA9\u306F\u66F8\u304D\u63DB\u3048\u306E\u5BFE\u8C61\u5916)` : `target: ${target} \u306B frontmatter \u304C\u7121\u3044`
-    );
+    throw new Error(raw.includes(`\r
+`) ? `target: ${target} の frontmatter を読み取れない。改行コードが CRLF の可能性がある(CRLF の定義は書き換えの対象外)` : `target: ${target} に frontmatter が無い`);
   }
   return { file, target, lines, close };
 }
 function keyLineIndex(definition, key) {
   const { lines, close } = definition;
   if (keyLineAmbiguous(lines, close, key)) {
-    throw new Error(
-      `${key}: ${definition.target} \u306E ${key} \u884C\u3092 1 \u884C\u306B\u7279\u5B9A\u3067\u304D\u306A\u3044\u305F\u3081\u66F8\u304D\u63DB\u3048\u306A\u3044(\u540C\u3058\u30AD\u30FC\u304C\u8907\u6570\u3042\u308B\u3001\u307E\u305F\u306F\u5B57\u4E0B\u3052\u3055\u308C\u3066\u3044\u308B)`
-    );
+    throw new Error(`${key}: ${definition.target} の ${key} 行を 1 行に特定できないため書き換えない(同じキーが複数ある、または字下げされている)`);
   }
   return keyLinesOf(lines, close, key)[0] ?? -1;
 }
 function lineValue(line) {
-  if (line === void 0) return "";
+  if (line === undefined)
+    return "";
   return line.slice(line.indexOf(":") + 1);
 }
 function writeDefinition(definition) {
-  fs3.writeFileSync(definition.file, definition.lines.join("\n"));
+  fs3.writeFileSync(definition.file, definition.lines.join(`
+`));
 }
 var CACHE_TTL_ROLES = [
   "design-review",
@@ -1845,17 +1835,19 @@ var CACHE_TTL_ROLES = [
   "adversarial-review"
 ];
 function topLevelBlock(lines, close, key) {
-  const start = lines.findIndex(
-    (line, index) => index > 0 && index < close && new RegExp(`^${key}:`).test(line)
-  );
-  if (start < 0) return void 0;
+  const start = lines.findIndex((line, index) => index > 0 && index < close && new RegExp(`^${key}:`).test(line));
+  if (start < 0)
+    return;
   let end = start + 1;
-  while (end < close && /^\s/.test(lines[end] ?? "")) end += 1;
+  while (end < close && /^\s/.test(lines[end] ?? ""))
+    end += 1;
   return { start, end };
 }
 function frontmatterLines(text) {
-  const lines = text.split("\n");
-  if (lines[0]?.trim() !== "---") return { lines, close: -1 };
+  const lines = text.split(`
+`);
+  if (lines[0]?.trim() !== "---")
+    return { lines, close: -1 };
   return {
     lines,
     close: lines.findIndex((line, i) => i > 0 && line.trim() === "---")
@@ -1867,10 +1859,9 @@ function scalarOf(line) {
 var EXPERIMENTAL_BLOCK = /^experimental:\s*(#.*)?$/;
 function ttlIndex(block) {
   const indent = /^(\s+)/.exec(block[1] ?? "")?.[1];
-  if (indent === void 0) return -1;
-  return block.findIndex(
-    (line, i) => i > 0 && line.startsWith(indent) && /^cacheTtl:/.test(line.slice(indent.length))
-  );
+  if (indent === undefined)
+    return -1;
+  return block.findIndex((line, i) => i > 0 && line.startsWith(indent) && /^cacheTtl:/.test(line.slice(indent.length)));
 }
 function readTwoKeys(existingRaw) {
   const empty = {
@@ -1880,35 +1871,40 @@ function readTwoKeys(existingRaw) {
     experimentalBlock: false,
     cacheTtl: null
   };
-  if (existingRaw === void 0) return empty;
+  if (existingRaw === undefined)
+    return empty;
   const { lines, close } = frontmatterLines(existingRaw);
-  if (close < 0) return empty;
+  if (close < 0)
+    return empty;
   const omitRange = topLevelBlock(lines, close, "omitClaudeMd");
-  const omitLines = omitRange === void 0 ? [] : lines.slice(omitRange.start, omitRange.end);
-  const omitValue = omitLines[0] === void 0 ? "" : scalarOf(omitLines[0]);
+  const omitLines = omitRange === undefined ? [] : lines.slice(omitRange.start, omitRange.end);
+  const omitValue = omitLines[0] === undefined ? "" : scalarOf(omitLines[0]);
   const experimentalRange = topLevelBlock(lines, close, "experimental");
-  const experimentalLines = experimentalRange === void 0 ? [] : lines.slice(experimentalRange.start, experimentalRange.end);
+  const experimentalLines = experimentalRange === undefined ? [] : lines.slice(experimentalRange.start, experimentalRange.end);
   const head = experimentalLines[0] ?? "";
   const experimentalBlock = EXPERIMENTAL_BLOCK.test(head);
-  const ttlLine = experimentalBlock ? experimentalLines[ttlIndex(experimentalLines)] : void 0;
-  const flowTtl = experimentalBlock ? void 0 : /cacheTtl:\s*["']?([^,}"'\s]+)/.exec(head)?.[1];
+  const ttlLine = experimentalBlock ? experimentalLines[ttlIndex(experimentalLines)] : undefined;
+  const flowTtl = experimentalBlock ? undefined : /cacheTtl:\s*["']?([^,}"'\s]+)/.exec(head)?.[1];
   return {
     omitLines,
     omit: omitValue === "true" ? true : omitValue === "false" ? false : null,
     experimentalLines,
     experimentalBlock,
-    cacheTtl: ttlLine !== void 0 ? scalarOf(ttlLine) : flowTtl ?? null
+    cacheTtl: ttlLine !== undefined ? scalarOf(ttlLine) : flowTtl ?? null
   };
 }
 function applyTwoKeys(content, existingRaw, target, answer) {
   const existing = readTwoKeys(existingRaw);
   let omitLines;
-  if (answer === true) omitLines = ["omitClaudeMd: true"];
-  else if (answer === false) omitLines = [];
-  else if (existingRaw !== void 0) omitLines = existing.omitLines;
+  if (answer === true)
+    omitLines = ["omitClaudeMd: true"];
+  else if (answer === false)
+    omitLines = [];
+  else if (existingRaw !== undefined)
+    omitLines = existing.omitLines;
   else
     omitLines = target.roles.every((role) => role === "knowledge-elicitation") ? ["omitClaudeMd: true"] : [];
-  const omitAfter = omitLines[0] === void 0 ? null : scalarOf(omitLines[0]) === "true" ? true : scalarOf(omitLines[0]) === "false" ? false : null;
+  const omitAfter = omitLines[0] === undefined ? null : scalarOf(omitLines[0]) === "true" ? true : scalarOf(omitLines[0]) === "false" ? false : null;
   const reviews = target.roles.some((role) => CACHE_TTL_ROLES.includes(role));
   const onClaude = runsOnClaude(target.model) && (target.vendor === "claude" || target.vendor === "none");
   let experimentalLines = existing.experimentalLines;
@@ -1922,7 +1918,8 @@ function applyTwoKeys(content, existingRaw, target, answer) {
       if (at > 0) {
         experimentalLines = [...experimentalLines];
         experimentalLines[at] = `${indent}cacheTtl: 1h`;
-      } else experimentalLines = [head, ...sub, `${indent}cacheTtl: 1h`];
+      } else
+        experimentalLines = [head, ...sub, `${indent}cacheTtl: 1h`];
       ttlAfter = "1h";
     } else {
       experimentalLines = sub.length === 0 ? [] : [head, ...sub];
@@ -1936,7 +1933,7 @@ function applyTwoKeys(content, existingRaw, target, answer) {
     let head = lines.slice(0, close);
     for (const key of ["omitClaudeMd", "experimental"]) {
       const range = topLevelBlock(head, head.length, key);
-      if (range !== void 0)
+      if (range !== undefined)
         head = [...head.slice(0, range.start), ...head.slice(range.end)];
     }
     const record = head.findIndex((line) => line.startsWith("agent-policy-"));
@@ -1950,7 +1947,8 @@ function applyTwoKeys(content, existingRaw, target, answer) {
     next = [...head, ...body];
   }
   return {
-    content: next.join("\n"),
+    content: next.join(`
+`),
     twoKeys: {
       omitClaudeMd: { before: existing.omit, after: omitAfter },
       cacheTtl: { before: existing.cacheTtl, after: ttlAfter }
@@ -1958,58 +1956,49 @@ function applyTwoKeys(content, existingRaw, target, answer) {
   };
 }
 function definitionFragments(options, ids) {
-  const fragments = loadFragments(
-    fragmentDirsFor(pluginRoot(), options.dir, options.lang)
-  );
+  const fragments = loadFragments(fragmentDirsFor(pluginRoot(), options.dir, options.lang));
   const selected = ids.flatMap((id) => {
     const fragment = fragments.get(id);
-    return fragment === void 0 ? [] : [fragment];
+    return fragment === undefined ? [] : [fragment];
   });
   return { fragments, selected };
 }
 function addToolsLine(definition, options) {
   if (options.tools.length > 1) {
-    throw new Error('tools: "*" \u306F\u4ED6\u306E\u30C4\u30FC\u30EB\u3068\u4F75\u7528\u3067\u304D\u306A\u3044');
+    throw new Error('tools: "*" は他のツールと併用できない');
   }
   if (keyLineIndex(definition, "tools") !== -1) {
-    throw new Error(`tools: ${definition.target} \u306B\u306F tools \u6B04\u304C\u65E2\u306B\u3042\u308B`);
+    throw new Error(`tools: ${definition.target} には tools 欄が既にある`);
   }
   const marker = keyLineIndex(definition, "agent-policy-role");
   const ids = marker === -1 ? [] : splitList(lineValue(definition.lines[marker]));
   const { selected } = definitionFragments(options, ids);
   if (selected.length === 0) {
-    throw new Error(
-      `roles: ${definition.target} \u306B\u306F\u89E3\u6C7A\u3067\u304D\u308B\u5F79\u5272\u304C\u7121\u304F\u3001\u8A31\u53EF\u3059\u308B\u30C4\u30FC\u30EB\u3092\u6C7A\u3081\u3089\u308C\u306A\u3044`
-    );
+    throw new Error(`roles: ${definition.target} には解決できる役割が無く、許可するツールを決められない`);
   }
   const nameLine = keyLineIndex(definition, "name");
   if (nameLine === -1) {
-    throw new Error(`name: ${definition.target} \u306B name \u884C\u304C\u7121\u3044`);
+    throw new Error(`name: ${definition.target} に name 行が無い`);
   }
-  definition.lines.splice(
-    nameLine + 1,
-    0,
-    `tools: ${resolveToolsFor(selected, []).join(", ")}`
-  );
+  definition.lines.splice(nameLine + 1, 0, `tools: ${resolveToolsFor(selected, []).join(", ")}`);
   writeDefinition(definition);
   return { ok: true, target: definition.target, changed: true, warnings: [] };
 }
 function pruneTools(options) {
   const definition = readDefinition(options);
-  if (options.tools.includes("*")) return addToolsLine(definition, options);
+  if (options.tools.includes("*"))
+    return addToolsLine(definition, options);
   const index = keyLineIndex(definition, "tools");
   if (index === -1) {
-    throw new Error(`tools: ${definition.target} \u306B tools \u884C\u304C\u7121\u3044`);
+    throw new Error(`tools: ${definition.target} に tools 行が無い`);
   }
   const line = definition.lines[index] ?? "";
   const value = lineValue(line);
   if (toolsFormatOf(value) !== "csv") {
-    throw new Error(
-      `tools: ${definition.target} \u306E tools \u306F\u672A\u5BFE\u5FDC\u306E\u66F8\u5F0F\u306E\u305F\u3081\u66F8\u304D\u63DB\u3048\u306A\u3044\u30021 \u884C\u306E\u30AB\u30F3\u30DE\u533A\u5207\u308A\u3060\u3051\u3092\u6271\u3046`
-    );
+    throw new Error(`tools: ${definition.target} の tools は未対応の書式のため書き換えない。1 行のカンマ区切りだけを扱う`);
   }
   const current = splitTools(value);
-  const warnings = options.tools.filter((tool) => !current.includes(tool)).map((tool) => `tools: ${tool} \u306F tools \u884C\u306B\u7121\u3044\u305F\u3081\u7121\u8996\u3057\u305F`);
+  const warnings = options.tools.filter((tool) => !current.includes(tool)).map((tool) => `tools: ${tool} は tools 行に無いため無視した`);
   const remaining = current.filter((tool) => !options.tools.includes(tool));
   if (remaining.length === current.length) {
     return {
@@ -2022,9 +2011,7 @@ function pruneTools(options) {
     };
   }
   if (remaining.length === 0) {
-    throw new Error(
-      `tools: ${definition.target} \u306E\u30C4\u30FC\u30EB\u304C\u3059\u3079\u3066\u5916\u308C\u308B\u305F\u3081\u66F8\u304D\u63DB\u3048\u306A\u3044`
-    );
+    throw new Error(`tools: ${definition.target} のツールがすべて外れるため書き換えない`);
   }
   definition.lines[index] = `${line.slice(0, line.indexOf(":") + 1)} ${remaining.join(", ")}`;
   writeDefinition(definition);
@@ -2042,13 +2029,11 @@ function rewriteRoles(options) {
   const { fragments } = definitionFragments(options, []);
   const invalid = options.roles.filter((id) => !fragments.has(id));
   if (invalid.length > 0) {
-    throw new Error(
-      `roles: ${invalid.join(", ")} \u306F\u5EC3\u6B62\u6E08\u307F\u304B\u672A\u77E5\u306E\u5F79\u5272 ID \u306E\u305F\u3081\u66F8\u304D\u8FBC\u307E\u306A\u3044`
-    );
+    throw new Error(`roles: ${invalid.join(", ")} は廃止済みか未知の役割 ID のため書き込まない`);
   }
   const index = keyLineIndex(definition, "agent-policy-role");
   if (index === -1) {
-    throw new Error(`roles: ${definition.target} \u306B agent-policy-role \u884C\u304C\u7121\u3044`);
+    throw new Error(`roles: ${definition.target} に agent-policy-role 行が無い`);
   }
   const before = definition.lines[index];
   if (options.roles.length === 0) {
@@ -2057,7 +2042,8 @@ function rewriteRoles(options) {
     definition.lines[index] = `agent-policy-role: ${options.roles.join(", ")}`;
   }
   const changed = options.roles.length === 0 || definition.lines[index] !== before;
-  if (changed) writeDefinition(definition);
+  if (changed)
+    writeDefinition(definition);
   return { ok: true, target: definition.target, changed, warnings: [] };
 }
 function parseArgs(argv) {
@@ -2086,24 +2072,21 @@ function parseArgs(argv) {
     rewriteRoles: false,
     tools: [],
     replace: [],
-    omitClaudeMd: void 0
+    omitClaudeMd: undefined
   };
-  const seen = /* @__PURE__ */ new Set();
-  for (let index = 0; index < argv.length; index += 1) {
+  const seen = new Set;
+  for (let index = 0;index < argv.length; index += 1) {
     const arg = argv[index];
     const value = argv[index + 1];
-    if (arg !== void 0) seen.add(arg);
+    if (arg !== undefined)
+      seen.add(arg);
     switch (arg) {
       case "--policy":
       case "--list-policies":
       case "--list-models":
-        throw new Error(
-          `Unsupported option: ${arg} was removed; use --scope claude|custom to choose the candidate scope`
-        );
+        throw new Error(`Unsupported option: ${arg} was removed; use --scope claude|custom to choose the candidate scope`);
       case "--models":
-        throw new Error(
-          "Unsupported option: --models was removed; use --recommended"
-        );
+        throw new Error("Unsupported option: --models was removed; use --recommended");
       case "--scope":
         if (value !== "claude" && value !== "custom") {
           throw new Error("scope: must be claude or custom");
@@ -2221,7 +2204,7 @@ function parseArgs(argv) {
       ["--vendor", options.vendor !== ""],
       ["--keep", options.keep.length > 0],
       ["--replace", options.replace.length > 0],
-      ["--omit-claude-md", options.omitClaudeMd !== void 0]
+      ["--omit-claude-md", options.omitClaudeMd !== undefined]
     ]) {
       if (supplied)
         throw new Error(`${flag}: cannot be used with --recommended`);
@@ -2232,7 +2215,7 @@ function parseArgs(argv) {
   }
   if (options.pruneTools || options.rewriteRoles) {
     const operation = options.pruneTools ? "--prune-tools" : "--rewrite-roles";
-    const accepted = /* @__PURE__ */ new Set([
+    const accepted = new Set([
       operation,
       "--name",
       "--dir",
@@ -2243,7 +2226,8 @@ function parseArgs(argv) {
         throw new Error(`${flag}: cannot be used with ${operation}`);
       }
     }
-    if (options.name === "") throw new Error("name: is required");
+    if (options.name === "")
+      throw new Error("name: is required");
     if (options.pruneTools && options.tools.length === 0) {
       throw new Error("tools: is required");
     }
@@ -2252,7 +2236,8 @@ function parseArgs(argv) {
     }
     return options;
   }
-  if (seen.has("--tools")) throw new Error("tools: requires --prune-tools");
+  if (seen.has("--tools"))
+    throw new Error("tools: requires --prune-tools");
   if (options.listLiveModels || options.listRoles || options.listCoverage || options.listMcp || options.checkFragments || options.scaffoldFragments) {
     return options;
   }
@@ -2260,21 +2245,23 @@ function parseArgs(argv) {
     throw new Error("merge: requires --write");
   if (options.replace.length > 0 && !options.merge)
     throw new Error("replace: requires --merge");
-  if (options.recommended) return options;
-  if (options.name === "") throw new Error("name: is required");
-  if (options.modelId === "") throw new Error("model-id: is required");
-  if (options.roles.length === 0) throw new Error("roles: is required");
+  if (options.recommended)
+    return options;
+  if (options.name === "")
+    throw new Error("name: is required");
+  if (options.modelId === "")
+    throw new Error("model-id: is required");
+  if (options.roles.length === 0)
+    throw new Error("roles: is required");
   return options;
 }
 function splitList(value) {
   return [
-    ...new Set(
-      value.split(",").map((entry) => entry.trim()).filter((entry) => entry !== "")
-    )
+    ...new Set(value.split(",").map((entry) => entry.trim()).filter((entry) => entry !== ""))
   ];
 }
 function requireValue(value, field) {
-  if (value === void 0 || value.startsWith("--")) {
+  if (value === undefined || value.startsWith("--")) {
     throw new Error(`${field}: is required`);
   }
   return value;
@@ -2308,9 +2295,7 @@ async function main() {
       respond({
         ok: true,
         lang: options.lang,
-        written: written.map(
-          (file) => path2.relative(options.dir, file).split(path2.sep).join("/")
-        )
+        written: written.map((file) => path2.relative(options.dir, file).split(path2.sep).join("/"))
       });
     } else if (options.listRoles) {
       respond(listAvailableRoles(options));
