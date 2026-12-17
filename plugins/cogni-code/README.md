@@ -14,7 +14,7 @@ cogni-code は、読み取り専用の9つのツールを提供します。ど�
 
 ## 2. 要件
 
-- Node.js 22以上
+- Node.js 22以上・Bun・Deno 2.9以上のどれか。環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選びます。未設定なら Node.js を使い、それ以外の値では MCP サーバーを起動しません。選んだ実行環境は、エージェントを起動するプロセスの PATH に入れてください。Windows では `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。
 - git。ワークスペースの判定と、変更されたファイルの検出に使います。git の管理下に無いファイルは扱えません。
 - 使う言語の言語サーバー(「5. 対応する言語サーバー」を参照)
 
@@ -63,7 +63,8 @@ Codex CLI・Grok Build・Antigravity からも、同じ9つのツールを使え
 | Codex CLI | サンドボックスの作業ディレクトリ | `~/.codex/cogni-code-approvals.json` |
 | Grok Build | Grok Build を起動したディレクトリ | `~/.grok/cogni-code-approvals.json` |
 
-- Codex CLI では、設定ディレクトリが `~/.codex` のときだけ起動します。`CODEX_HOME` で別の場所にしていると、MCP サーバーは起動しません。
+- Codex CLI は、`.codex-plugin/` の宣言から MCP サーバーを起動します。
+- Antigravity での起動は、まだ確かめていません。
 - Codex CLI と Grok Build では、ホームディレクトリとその上のディレクトリでセッションを起動すると、全ツールがエラーになります。
 - Antigravity のヘッドレス実行(`agy -p`)は、MCP のツールの呼び出しを許可の設定なしでは通しません。
 - どのハーネスでも、ヘッドレス実行では承認のダイアログに答えられないので、承認の必要な定義は飛ばされます。
@@ -296,6 +297,16 @@ Codex CLI・Grok Build・Antigravity からも、同じ9つのツールを使え
 - MCP の `roots` に対応しないクライアントでは、Codex CLI と Grok Build を除いて、全ツールがエラーになります。`roots` に対応していて `roots/list` が空の一覧を返すクライアントでも、全ツールがエラーになります。
 - git の管理下に無いディレクトリでセッションを起動すると、その下のリポジトリではプロジェクトの設定が使われません。
 - Linux で `/proc` を読めない環境では、どの文書も読めません。
+
+### 実行環境
+
+MCP サーバーは、`bin/cogni-code-mcp` のランチャーから起動します。Unix ではこの sh のスクリプトが、Windows では同じ場所の `cogni-code-mcp.exe` が動きます。
+
+- 言語サーバーは、`AMATSUKA_JS_RUNTIME` に関係なく、それぞれの言語サーバーが求める実行環境で動きます。Node.js で動く言語サーバー(`typescript-language-server` など)には Node.js が必要です。
+- PATH に絶対パスの要素が1つも無いとき、cogni-code は `#!/usr/bin/env node` の言語サーバーを、実行中の実行環境のディレクトリから探します。Bun と Deno では、そこに `node` が無いので起動できません。
+- Windows で、環境変数 `PATHEXT` に空の要素があると、拡張子の無い sh のランチャーが選ばれ、Git Bash が無ければ MCP サーバーが起動しません。
+- PATH の `node.exe` が Volta などの `.cmd` を通るシムだと、シムの中で cmd.exe を通ります。ネットワーク上のプロジェクトではカレントディレクトリが変わり、インストール先のパスに `%`・`&`・`^` を含むと起動しません。
+- `AMATSUKA_JS_RUNTIME=bun` では、プロジェクトの `package.json` か `tsconfig.json` が壊れていると、Bun の解析のエラーが標準エラーに出ます。動作は変わりません。
 
 ### Windows と macOS
 
