@@ -38,10 +38,6 @@ test("ドメインを設定して委譲している間も、メインの作業�
     s.domain = "frontend"
   })
   expect(hook(root, "Write", outsideFile())).toBe(null)
-  // 作業ツリーの中の範囲外は、今までどおり確かめる
-  expect(
-    hook(root, "Write", path.join(root, "src/server/a.ts"))?.permissionDecision
-  ).toBe("ask")
 })
 
 test("外の symlink が作業ツリーの中を指すなら、中への書き込みとして判定する", () => {

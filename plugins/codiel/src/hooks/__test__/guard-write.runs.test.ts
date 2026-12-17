@@ -44,10 +44,6 @@ test("R-1: implement・mapped・domain x で、E2E のレポートはドメイ�
   const root = setupMappedRun("implement")
   expect(decision(root, `${REPORT_DIR}/summary.md`)).toBe(null)
   expect(decision(root, `${REPORT_DIR}/results.json`)).toBe(null)
-  // 免除が効きすぎていないこと: reports/ の外の範囲外のパスは従来どおり ask
-  const r = hook(root, "Write", path.join(root, "src/y/a.ts"))
-  expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toContain("担当範囲外")
 })
 
 test("R-2: implement・mapped・domain x で、仕様のディレクトリの cases.md はテストの保護が免除より先に効く", () => {

@@ -96,9 +96,7 @@ export interface RunState {
   // init で --domain-mode を省くとキーを持たない。
   // 未記録は「モード未決」として扱い、§0 の判定をやり直す。
   domainMode?: "mapped" | "unscoped"
-  // 実装・レビューを委譲中のドメイン名(ARCHITECTURE のドメインマップのキー)。
-  // 委譲していない間は null / 未定義。
-  // 値がドメインマップに存在するかは検証しない — 判断は読む側(guard-write)の責務。
+  // 1.4 までに set-domain が書いたドメイン名。#585 でドメインの境界を外したので、新しく書かず、読まない
   domain?: string | null
   // 並列実装のステップと、test-code・test-loop の仕様のディレクトリ(設計書 §6.6.5・§6.7・
   // §6.13.2、計画書 §6.2)。units のキーは仕様のディレクトリの ID(§6.13.3)。
@@ -212,7 +210,8 @@ export interface StepState {
   // 1.2 までの単位ごとの修正ラウンド数。1.3 でタスクレビューを廃止し、増やす遷移が無くなったので
   // 0 のまま残る。読み込む state の形を変えないために持つ
   attempts: number
-  domain: string | null
+  // 1.4 までに記録したドメイン名。#585 でドメインの境界を外したので、新しく書かず、読まない
+  domain?: string | null
   // サブの中の単位だけが持つ。担当は報告をファイルに書かず、要約をここに残す
   summary?: string
 }
@@ -330,8 +329,6 @@ const SUB_COMMANDS = new Set([
   "pass-gate",
   "mark-ask",
   "resume",
-  "set-domain",
-  "clear-domain",
   "step-add",
   "step-update",
   "waves",
@@ -1592,10 +1589,9 @@ const ADJUST_ALLOWED = new Set([
   "sub-update",
   "stop",
   "adjust-end",
-  "clear-domain",
   "wait-clear",
   "set-integration",
-  // clear-test-edit は、テストの保護を外したまま残さないための解除で、clear-domain と同じく状態を問わず通す
+  // clear-test-edit は、テストの保護を外したまま残さないための解除で、wait-clear と同じく状態を問わず通す
   "clear-test-edit"
 ])
 
@@ -1842,7 +1838,7 @@ function rewindRun(
   if (rewound.includes("test-code")) delete st.testCode
   if (rewound.includes("test-loop")) delete st.testLoop
   delete st.testEdit
-  st.domain = null
+  delete st.domain
   // 連続性の検査は、戻した時点の HEAD と照らす。ブランチに残ったコミットはゲートを通らない(D2)
   if (head) st.rebaseHead = head
   else delete st.rebaseHead
@@ -2879,29 +2875,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok({ statePath: latest.statePath, state: latest.state })
   }
 
-  if (cmd === "set-domain") {
-    const raw: string | undefined = flags.domain
-    if (raw === undefined) fail("--domain が必要です")
-    const domain = (raw ?? "").trim()
-    if (domain === "")
-      fail("--domain に空文字列は指定できません(解除は clear-domain を使用)")
-    const latest = load()
-    if (TERMINAL.has(latest.state.status))
-      fail(`すでに終端状態です: ${latest.state.status}`)
-    latest.state.domain = domain
-    writeState(latest.statePath, latest.state)
-    return ok({ statePath: latest.statePath, state: latest.state })
-  }
-
-  // clear-domain は状態を問わず通す。委譲中に run が awaiting_human へ落ちても
-  // 解除できないと、古い domain が残ったまま書き込み境界が効き続けるため。
-  if (cmd === "clear-domain") {
-    const latest = load()
-    latest.state.domain = null
-    writeState(latest.statePath, latest.state)
-    return ok({ statePath: latest.statePath, state: latest.state })
-  }
-
   // 待ちの id は報告のファイル名に使うので、パスに使えない文字を拒む
   if (cmd === "wait-add") {
     const id = flags.id
@@ -2951,7 +2924,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok({ statePath: latest.statePath, state: st })
   }
 
-  // wait-clear は状態を問わず通す(clear-domain と同じ)。消した待ちを出力する
+  // wait-clear は状態を問わず通す。消した待ちを出力する
   if (cmd === "wait-clear") {
     const latest = load()
     const cleared = latest.state.waits ?? []
@@ -3097,11 +3070,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         fail(`--files には repoRoot 相対の glob を渡してください: ${f}`)
     const deps = jsonList(flags, "deps", isStep)
     const final = bools.has("final")
-    let domain: string | null = null
-    if ("domain" in flags) {
-      domain = (flags.domain ?? "").trim()
-      if (domain === "") fail("--domain に空文字列は指定できません")
-    }
     const latest = load()
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
@@ -3121,8 +3089,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       worktree: null,
       branch: null,
       commits: { base: null, head: null },
-      attempts: 0,
-      domain
+      attempts: 0
     }
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })
@@ -3303,7 +3270,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok({ statePath: latest.statePath, state: st })
   }
 
-  // clear-test-edit は状態を問わず通す。保護を外したまま残さないため(clear-domain と同じ)
+  // clear-test-edit は状態を問わず通す。保護を外したまま残さないため
   if (cmd === "clear-test-edit") {
     const latest = load()
     delete latest.state.testEdit

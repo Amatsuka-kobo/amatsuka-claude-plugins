@@ -566,8 +566,6 @@ test("--sub を受けるコマンドは、サブの state だけを書き換え�
   const before = fs.readFileSync(statePath(root, "demo"), "utf8")
   const calls: string[][] = [
     ["get"],
-    ["set-domain", "--domain", "impl"],
-    ["clear-domain"],
     ["waves"],
     ["record-attempt", "fix-loop"],
     ["start-phase", "fix-loop"],
@@ -664,7 +662,7 @@ test("マージ済みのサブの state は get --sub で読め、ほかのコ�
   const get = run(root, ["get", ...SUB])
   expect(get.code).toBe(0)
   expect(get.out.state.pr.url).toBe("https://example.test/pr/1")
-  const write = run(root, ["set-domain", ...SUB, "--domain", "impl"])
+  const write = run(root, ["mark-ask", "review", ...SUB])
   expect(write.code).toBe(1)
   expect(write.err).toMatch(/マージ済み/)
   expect(subs(root)[0]).toMatchObject({
@@ -701,7 +699,7 @@ test("親の run を止めた後は、サブの state と進みの表を書き�
     subAdd(root, "sub-b"),
     subUpdate(root, "sub-a", ["--round", "3"]),
     run(root, ["start-phase", "design", ...SUB]),
-    run(root, ["set-domain", ...SUB, "--domain", "impl"])
+    run(root, ["mark-ask", "design", ...SUB])
   ]) {
     expect(r.code).toBe(1)
     expect(r.err).toMatch(/終端状態/)
