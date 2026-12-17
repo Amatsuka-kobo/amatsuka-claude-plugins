@@ -2,7 +2,7 @@
 
 ## システム概要
 
-あまつか工房が開発する Claude Code プラグインを、Claude Code のユーザーへマーケットプレイスで配布するモノレポである。一部のプラグインは Codex CLI・Grok Build・Antigravity でも使える形で配布する。各プラグインは Claude Code が読む宣言(skills / agents / commands / hooks)と TypeScript ソースを持ち、ソースは esbuild でバンドルして git 管理下に置く。Anthropic API を使えないユーザーも全プラグインを使えることを必須要件とし、Anthropic API が要る処理は Claude Code の機構か `claude` CLI のヘッドレス実行に閉じる。Anthropic 以外の外部 API は、利用者が環境変数に設定する API キーを前提に必須依存としてよい。
+あまつか工房が開発する Claude Code プラグインを、Claude Code のユーザーへマーケットプレイスで配布するモノレポである。一部のプラグインは Codex CLI・Grok Build・Antigravity でも使える形で配布する。各プラグインは Claude Code が読む宣言(skills / agents / commands / hooks)と TypeScript ソースを持ち、ソースはバンドルして git 管理下に置く。Anthropic API を使えないユーザーも全プラグインを使えることを必須要件とし、Anthropic API が要る処理は Claude Code の機構か `claude` CLI のヘッドレス実行に閉じる。Anthropic 以外の外部 API は、利用者が環境変数に設定する API キーを前提に必須依存としてよい。
 
 ## 技術スタック
 
@@ -67,7 +67,7 @@
 
 | 用途 | コマンド | 前提 |
 | --- | --- | --- |
-| 1 つのプラグインだけをビルドする | `pnpm --filter "./plugins/<plugin>" build` | `pnpm install` 済み |
+| 1 つのプラグインだけをビルドする | `pnpm --filter "./plugins/<plugin>" build` | `mise install` と `pnpm install` 済み |
 
 ## テスト方針
 
