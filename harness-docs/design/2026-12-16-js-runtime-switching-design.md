@@ -110,7 +110,7 @@ exec "$@"
 
 - スクリプト名が無ければ使い方を出して終了コード1で終える。
 - Windows かどうかは、`$PSVersionTable.PSEdition` が `Desktop`(5.1)か `$IsWindows`(7)で決める。環境変数 `OS` は使わない。
-- パイプで受けた入力を子へ渡す間だけ、`$global:OutputEncoding` を BOM なしの UTF-8 にし、終わったら戻す。5.1 は既定の ASCII で日本語を `?` にし、スクリプトの中の `$OutputEncoding` への代入は効かなかった。
+- パイプで受けた入力を子へ渡す間だけ、`$global:OutputEncoding` を BOM なしの UTF-8 にし、終わったら戻す。5.1 は既定の ASCII で日本語を `?` にし、スクリプトの中の `$OutputEncoding` への代入は効かなかった。UTF-8 にしても、CI の windows-latest の 5.1 では入力の先頭に BOM が付いた。スクリプトに JSON を渡すときは、パイプを使わず `--input` で渡す(4のセクション)。
 - 先頭で `$global:LASTEXITCODE = 1` にし、末尾を `exit $global:LASTEXITCODE` にする。実行環境の起動に失敗したときに、終了コード0で終わらないようにするためである。`$global:` を付けないと、スクリプトの中では別の変数になり、子が0や2で終わっても終了コード1を返した(pwsh 7.7 と Windows の 5.1 で実測)。
 - 実行環境は `Get-Command <名前> -CommandType Application -All` で探し、Windows では拡張子が `.exe` のものの先頭を使う。PATH の前の方に `.cmd` があっても、後ろの `.exe` を選ぶ。
 - PowerShell がカンマ区切りの引数(`a,b`)を配列として渡すので、`-join ','` で1つの文字列に戻す。引数は添字のループで1つずつ取り出す。`$args | Select-Object -Skip 1` で回すと、カンマ区切りの引数が1つだけのときに2つに割れた。

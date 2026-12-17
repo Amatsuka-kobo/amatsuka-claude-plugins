@@ -358,8 +358,8 @@ describe("ランチャーの動き", () => {
     expect(r.status, String(r.stderr)).toBe(2)
     const out = JSON.parse(String(r.stdout))
     expect(out.args).toEqual(["a,b"])
-    // PowerShell はパイプの末尾に改行を足す
-    expect(out.input.trimEnd()).toBe('{"k":"日本語"}')
+    // PowerShell はパイプの末尾に改行を足し、Windows PowerShell 5.1 は先頭に BOM を付けることがある
+    expect(out.input.replace(/^\ufeff/, "").trimEnd()).toBe('{"k":"日本語"}')
   })
 
   test.each(
