@@ -134,9 +134,9 @@ setup-agents を再実行すると、生成の前に役割マーカー付きの�
 点検で直すと決めた定義は、次の 2 つの操作で frontmatter の 1 行だけを書き換えます。他の行は変わりません。どちらも `--dir` だけを受け付け、`--scope` と `--lang` は受け付けません。
 
 ```bash
-# tools 行から指定したツールを外す。--tools "*" は、tools 欄の無い定義に役割の既定ツールの行を足す
+# tools 行から指定したツールを外す。--tools '*' は、tools 欄の無い定義に役割の既定ツールの行を足す
 agent-policy-run setup-agents.mjs --prune-tools --name <定義のファイル名> --tools Agent
-# agent-policy-role 行を指定した役割 ID の並びに置き換える。--roles "" で行を消す
+# agent-policy-role 行を指定した役割 ID の並びに置き換える。--roles の代わりに --clear-roles を渡すと行を消す
 agent-policy-run setup-agents.mjs --rewrite-roles --name <定義のファイル名> --roles code-review
 ```
 

@@ -1853,6 +1853,10 @@ function parseArgs(argv: string[]): Options {
         options.roles = splitList(requireValue(value, "roles")) as RoleId[]
         index += 1
         break
+      case "--clear-roles":
+        // 空の --roles は Windows PowerShell 5.1 が引数ごと落とすので、消すときはこの指定を使う
+        options.roles = []
+        break
       case "--dir":
         options.dir = path.resolve(requireValue(value, "dir"))
         index += 1
@@ -1954,7 +1958,7 @@ function parseArgs(argv: string[]): Options {
       operation,
       "--name",
       "--dir",
-      options.pruneTools ? "--tools" : "--roles"
+      ...(options.pruneTools ? ["--tools"] : ["--roles", "--clear-roles"])
     ])
     for (const flag of seen) {
       if (!accepted.has(flag)) {
@@ -1965,12 +1969,22 @@ function parseArgs(argv: string[]): Options {
     if (options.pruneTools && options.tools.length === 0) {
       throw new Error("tools: is required")
     }
-    if (options.rewriteRoles && !seen.has("--roles")) {
-      throw new Error("roles: is required")
+    if (options.rewriteRoles) {
+      if (seen.has("--roles") && seen.has("--clear-roles")) {
+        throw new Error(
+          "roles: --roles and --clear-roles cannot be used together"
+        )
+      }
+      if (!seen.has("--roles") && !seen.has("--clear-roles")) {
+        throw new Error("roles: is required")
+      }
     }
     return options
   }
   if (seen.has("--tools")) throw new Error("tools: requires --prune-tools")
+  if (seen.has("--clear-roles")) {
+    throw new Error("clear-roles: requires --rewrite-roles")
+  }
   if (
     options.listLiveModels ||
     options.listRoles ||

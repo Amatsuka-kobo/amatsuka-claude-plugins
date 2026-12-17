@@ -2120,6 +2120,9 @@ function parseArgs(argv) {
         options.roles = splitList(requireValue(value, "roles"));
         index += 1;
         break;
+      case "--clear-roles":
+        options.roles = [];
+        break;
       case "--dir":
         options.dir = path2.resolve(requireValue(value, "dir"));
         index += 1;
@@ -2219,7 +2222,7 @@ function parseArgs(argv) {
       operation,
       "--name",
       "--dir",
-      options.pruneTools ? "--tools" : "--roles"
+      ...options.pruneTools ? ["--tools"] : ["--roles", "--clear-roles"]
     ]);
     for (const flag of seen) {
       if (!accepted.has(flag)) {
@@ -2231,13 +2234,21 @@ function parseArgs(argv) {
     if (options.pruneTools && options.tools.length === 0) {
       throw new Error("tools: is required");
     }
-    if (options.rewriteRoles && !seen.has("--roles")) {
-      throw new Error("roles: is required");
+    if (options.rewriteRoles) {
+      if (seen.has("--roles") && seen.has("--clear-roles")) {
+        throw new Error("roles: --roles and --clear-roles cannot be used together");
+      }
+      if (!seen.has("--roles") && !seen.has("--clear-roles")) {
+        throw new Error("roles: is required");
+      }
     }
     return options;
   }
   if (seen.has("--tools"))
     throw new Error("tools: requires --prune-tools");
+  if (seen.has("--clear-roles")) {
+    throw new Error("clear-roles: requires --rewrite-roles");
+  }
   if (options.listLiveModels || options.listRoles || options.listCoverage || options.listMcp || options.checkFragments || options.scaffoldFragments) {
     return options;
   }

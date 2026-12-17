@@ -198,13 +198,13 @@ agent-policy-run setup-agents.mjs --list-coverage --lang <lang> --scope <claude|
    - `disallowedTools` はツールごとに 1 問とし、「削除する(推奨)」「残す」の 2 択で聞く。`*` のときは「役割の既定ツールに絞る(推奨)」「全ツール継承のまま残す」の 2 択にする。
    - `toolsFormat` が `other` の定義には、ツールの質問を出さない。
 3. 回答が出そろったら、変更を選んだ定義にその場で操作を実行する。`--name` には `file` のファイル名から `.md` を除いた値を渡す。同じ定義に両方を実行するときは、`--prune-tools` を先に、`--rewrite-roles` を後に実行する。
-   - 削除または絞り込みを選んだツールは、定義ごとにまとめて外す。`*` の絞り込みには `--tools "*"` を渡す。
+   - 削除または絞り込みを選んだツールは、定義ごとにまとめて外す。`*` の絞り込みには `--tools '*'` を渡す。
 
      ```bash
      agent-policy-run setup-agents.mjs --prune-tools --name <file の名前> --tools <tool,...>
      ```
 
-   - 「廃止 ID を外す」を選んだ定義は、`roles` だけを残した並びでマーカー行を書き換える。`roles` が空なら `--roles ""` を渡し、マーカー行を消す。
+   - 「廃止 ID を外す」を選んだ定義は、`roles` だけを残した並びでマーカー行を書き換える。`roles` が空なら `--roles` の代わりに `--clear-roles` を渡し、マーカー行を消す。
 
      ```bash
      agent-policy-run setup-agents.mjs --rewrite-roles --name <file の名前> --roles <roles をカンマ区切り>
@@ -363,7 +363,7 @@ agent-policy-run setup-agents.mjs --list-mcp
    確認後に生成する。
 
    ```bash
-   agent-policy-run setup-agents.mjs --write --model-id <model-id> --name <name> --model <model-value> --roles <この 1 役割> [--vendor <gpt|grok|claude|none>] [--mcp-servers "<server,...>"] [--mcp-deny <tool,...>] --omit-claude-md <true|false> --scope <claude|custom> --lang <lang>
+   agent-policy-run setup-agents.mjs --write --model-id <model-id> --name <name> --model <model-value> --roles <この 1 役割> [--vendor <gpt|grok|claude|none>] [--mcp-servers '<server,...>'] [--mcp-deny <tool,...>] --omit-claude-md <true|false> --scope <claude|custom> --lang <lang>
    ```
 
 ### ステップ 5: 再生成の生成範囲の確認
@@ -436,7 +436,7 @@ agent-policy-run setup-agents.mjs --list-mcp
 定義ごとに次の個別コマンドで保持マージ生成する。`--recommended` は使わない。複数の役割を持つ定義も 1 回だけ実行する。
 
 ```bash
-agent-policy-run setup-agents.mjs --write --merge --model-id <modelId> --name <file の名前> --model <model 値> --roles <定義の roles> [--vendor <vendor>] [--mcp-servers "<server,...>"] [--mcp-deny <tool,...>] [--replace <description,preamble>] [--omit-claude-md <true|false>] --scope <claude|custom> --lang <lang>
+agent-policy-run setup-agents.mjs --write --merge --model-id <modelId> --name <file の名前> --model <model 値> --roles <定義の roles> [--vendor <vendor>] [--mcp-servers '<server,...>'] [--mcp-deny <tool,...>] [--replace <description,preamble>] [--omit-claude-md <true|false>] --scope <claude|custom> --lang <lang>
 ```
 
 - `--model-id` には、定義の `modelId` か、ステップ 5b で決めたモデル ID を渡す。
