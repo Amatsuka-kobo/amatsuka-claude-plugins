@@ -31,23 +31,25 @@ guard-write の確認(ask)と拒否(deny)の分岐 24 個に、残す・改め�
 | 9 | 450 | ask | Workflow モードで symlink が worktree の外を指す | #10 の判定 | worktree の中に見えるパスで外へ書ける | 判定できない | #10 と一緒に外す |
 | 10 | 484 | ask | Workflow の実行中に、サブの worktree の外へ書く | サブの担当の書き込みの範囲 | 親のブランチに変更が混ざる。git で戻せ、親の test-loop と review を通る | 作業の取り違え | 外す(新しい Subtask) |
 | 11 | 504 | ask | intent-sync の外での `docs/intents/design/**` への書き込み | 持続層の設計資料 | 未承認の内容が持続層に残る。git で戻せる | 手順へ回す | 残す |
-| 12 | 515 | ask | intent-sync の外での `docs/intents/domains/**` への書き込み | 持続層の領域ファイル | 同上 | 手順へ回す | 残す |
+| 12 | 515 | ask | intent-sync と finalize の外での `docs/intents/domains/**` への書き込み | 持続層の領域ファイル | 同上 | 手順へ回す | 残す |
 | 13 | 522 | ask | 決まったフェーズの外での、run の外の `docs/intents/*.md` への書き込み(run の intent はどのフェーズでも通る) | ほかの run の intent 文書 | ほかの run の承認済みの intent が変わる。git で戻せる | 手順へ回す | 残す(#580) |
-| 14 | 539 | ask | 文書フェーズで、`docs/`・`.codiel/`・testsDir・runsDir の外への書き込み | intent〜dev-plan では承認前のコード。intent-sync では test-loop を経た成果物 | intent〜dev-plan で書いたコードは、PR へ進む run では後の test-loop と review を通る。intent-sync は test-loop の後なので、書いたコードと記録済みのテストが test-loop を経ずに PR へ出る | intent〜dev-plan は受け皿。intent-sync は安全 | intent〜dev-plan は外す(#578)。intent-sync は残す(#580) |
+| 14 | 539 | ask | 文書フェーズで、`docs/`・`.codiel/`・testsDir・runsDir の外への書き込み | intent〜dev-plan では承認前のコード。intent-sync では test-loop を経た、`docs/`・testsDir・runsDir の外のコードとテスト | intent〜dev-plan で書いたコードは、PR へ進む run では後の test-loop と review を通る。intent-sync は test-loop の後なので、書いたコードと記録済みのテストが test-loop を経ずに PR へ出る。intent-sync の間の `docs/`・testsDir・runsDir への書き込み(`spec.md`・`cases.md`・`design.md` を含む)は今も通る | intent〜dev-plan は受け皿。intent-sync は安全 | intent〜dev-plan は外す(#578)。intent-sync は残す(#580) |
 | 15 | 552 | ask | config.json が不正で、テストの保護を判定できない | #16 の判定 | テストの保護が黙って外れる | 判定できない | 残す(#580) |
-| 16 | 567 | ask | 実装・修正のフェーズでのテストの書き換え | テストの期待値 | 期待値を実装に合わせると、テストの合格が意味を失ったまま PR に出る | 安全 | 残す |
+| 16 | 567 | ask | 実装・修正のフェーズでのテストの書き換え | テストの期待値 | 期待値を実装に合わせると、テストの合格が意味を失ったまま PR に出る | 安全 | 残す(#580) |
 | 17 | 578 | ask | config.json が不正で、run の文書を判定できない | #18 の判定 | run の文書の保護が黙って外れる | 判定できない | 残す(#580) |
 | 18 | 586 | ask | コードを書くフェーズでの run の文書の書き換え | 承認済みの `design.md` などの run の文書 | review が照らす基準が動き、ずれた実装が通る | 安全 | 残す(#580) |
 | 19 | 612 | ask | 同じ worktree を記録した要素が 2 つ以上あり、ドメインを決められない | #22 の判定 | 違うドメインの範囲で判定する | 判定できない | #22 と一緒に外す |
 | 20 | 660 | ask | ドメインマップが外を指して読めない | 同上 | ドメインの境界が黙って外れる | 判定できない | #22 と一緒に外す |
 | 21 | 671 | ask | ドメインがドメインマップに無い | 同上 | 同上 | 判定できない | #22 と一緒に外す |
-| 22 | 679 | ask | ドメインの範囲の外への書き込み | 担当のドメインの範囲 | 範囲の外の変更が入る。git で戻せ、後の test-loop と review を通る | 作業の取り違え | 外す(新しい Subtask) |
-| 23 | 692 | ask | phase が null・pr・review・triage・finalize で、`.codiel/` の外への書き込み | test-loop と review を経た成果物 | pr 以降の変更は test-loop と review を経ずに PR へ出る | 安全(phase が null のときは受け皿) | pr 以降は残す(#580)。null は外す(#578) |
+| 22 | 679 | ask | ドメインの範囲の外への書き込み | 担当のドメインの範囲 | 範囲の外の変更が入る。git で戻せ、後の test-loop と review(fix-loop では回帰と再レビュー)を通る | 作業の取り違え | 外す(新しい Subtask) |
+| 23 | 692 | ask | phase が null・pr・review・triage・adjust・finalize(どの集合にも無いフェーズ)で、`.codiel/` の外への書き込み | test-loop と review を経た成果物 | pr 以降の変更は test-loop と review を経ずに PR へ出る | 安全(phase が null のときは受け皿) | pr 以降は残す(#580)。null は外す(#578) |
 | 24 | 694 | ask | guard-write の内部エラー | すべての判定 | 判定が黙って外れる | 判定できない | 残す(#580) |
 
 ## #578 で外すもの
 
-intent・discuss・design・test-spec・dev-plan と phase が null の間は、#14 と #23 の受け皿を外し、`docs/intents/**` の規則(#11〜#13)より後に来る書き込みをすべて通す。phase が null になるのは、run を作った直後で intent フェーズを始める前である。intent-sync は test-loop の後にあるので外さず、#14 を安全の分岐として残す。
+intent・discuss・design・test-spec・dev-plan と phase が null の間は、#14 と #23 の受け皿を外し、`docs/intents/**` の規則(#11〜#13)より後に来る書き込みをすべて通す。phase が null になるのは、run を作った直後で intent フェーズを始める前である。intent-sync は test-loop の後にあるので外さず、#14 を安全の分岐として残す。#23 のうち外すのは phase が null のときだけで、pr 以降は残す。サブ intent の文書フェーズ(design・test-spec・dev-plan)も同じに外す。
+
+intent-sync の間に `docs/`・testsDir・runsDir へ書く経路は、今も通る既存の穴である。#575 は新しい検査を足さないので、ここでは変えない。
 
 PR へ進む run では、この間に書いたコードは後の implement・test-loop・review を必ず通るので、取り消しにくい操作に当たらない。`--intent-only` で intent の承認後に終える run では後のフェーズを通らないが、PR を作らないので run の結果を偽ることにはならない。製品のコードを書き出して止める案は採らなかった。ARCHITECTURE のドメインマップは `docs/**`・`.github/**` や、分けない構成の `generic: ["**"]` も持つので、製品のコードの範囲を表さない。
 
@@ -56,7 +58,7 @@ PR へ進む run では、この間に書いたコードは後の implement・te
 #578 は次の箇所に追随する。
 
 - guard-write の #14 と #23 の分岐(intent-sync を残す条件を含む)
-- `src/hooks/__test__/guard-write.basic.test.ts`・`guard-write.runs.test.ts` の、文書フェーズの確認を確かめるテスト
+- 文書フェーズと phase が null の間のコードへの書き込みを確認と確かめるテスト。`guard-write.basic.test.ts`・`guard-write.runs.test.ts`・`guard-write.protect.test.ts`・`guard-write.subs.test.ts`・`guard-write.intents.test.ts`・`guard-write.domain.test.ts`(文書フェーズの理由の文)にある
 - 設計書 §8 の、文書フェーズの `src/**` への確認と判定の順序の記述
 - `codiel-state.ts` の `docPhasePaths` のコメント(guard-write が文書フェーズで通す範囲を前提にしている)
 
@@ -84,15 +86,18 @@ pr・review・triage・finalize の間の変更は、test-loop と review を経
 
 ## ドメインの境界と #10 を外す
 
-#22(ドメインの境界)と #10(Workflow 中のサブの範囲)は、担当が自分の範囲の外を書くことを止める。範囲の外の変更は git で戻せ、親の run の test-loop と review を通るので、AGENTS.md の基準では規則で縛る場面に当たらない。設計書 §18 は 1.4 でゲートを廃止したときにドメインの境界を残し、#10 は #566 で範囲を直して残した。どちらも、この基準ができる前の判断なので見直して外す。#7〜#9 と #19〜#21 は、外す分岐を判定するためのものなので一緒に外す。#7・#8 は Workflow モードで #16・#18 の判定も守っているが、外すと symlink を通した testsDir・runsDir への書き込みが通る水準は標準モードと同じになる。codiel の hook は AI の誤操作を止める安全網であり、意図して組んだ symlink のパスは対象に含めない(README の「hook のガードが止めるもの・止めないもの」)。
+#22(ドメインの境界)と #10(Workflow 中のサブの範囲)は、担当が自分の範囲の外を書くことを止める。範囲の外の変更は git で戻せ、親の run の test-loop と review(fix-loop では回帰と再レビュー)を通るので、AGENTS.md の基準では規則で縛る場面に当たらない。設計書 §18 は 1.4 でゲートを廃止したときにドメインの境界を残し、#10 は #566 で範囲を直して残した。どちらも、この基準ができる前の判断なので見直して外す。#7〜#9 と #19〜#21 は、外す分岐を判定するためのものなので一緒に外す。#7・#8 は Workflow モードで #16・#18 の判定も守っているが、外すと symlink を通した testsDir・runsDir への書き込みが通る水準は標準モードと同じになる。codiel の hook は AI の誤操作を止める安全網であり、意図して組んだ symlink のパスは対象に含めない(README の「hook のガードが止めるもの・止めないもの」)。
 
 外す作業は、#575 の子として起票する Subtask 1 件で行い、#581 の前後比較に含める。その Subtask は次の箇所に追随する。
 
-- guard-write の #7〜#10 と #19〜#22、`worktreeElements`・`toDomainMap`・`withDomainWarnings`。`readDomainsResult`・`findDocRoot`・`globToRegExp` は guard-write の import だけを外す(`lib.ts` の定義は `check-intent-env.ts` も使う)
+- guard-write の #7〜#10 と #19〜#22、`worktreeElements`・`toDomainMap`・`withDomainWarnings`。`readDomainsResult`・`findDocRoot` は guard-write の import だけを外す(`readDomainsResult` は `check-intent-env.ts` が、`findDocRoot` は `lib.ts` の `resolveDocPaths` が使う)。`globToRegExp` はほかに使い手が無いので、`lib.ts` の定義と `__test__/lib.test.ts` のテストも消す
 - `src/hooks/__test__/guard-write.domain.test.ts` と、Workflow モードの #7〜#10 のテスト
 - 設計書 §8・§13・§16・§18
 - `skills/orchestrating-runs/SKILL.md` の `set-domain`・`clear-domain` の規律と、境界の確認を受けたときの手順
-- `codiel-state` の `set-domain`・`clear-domain` を残すかどうか
+- `skills/orchestrating-runs/references/` の `sub-contract.md`・`phase-implement.md`・`phase-review.md`・`phase-test-code.md`・`phase-test-loop.md` の、ドメインと `step-add --domain` の記述
+- `skills/capturing-intent/SKILL.md` の `--domain-mode`
+- codiel の README の、ドメインマップを境界の判定に使うという記述と、「hook のガードが止めるもの・止めないもの」のドメインの外への確認
+- `codiel-state` の `set-domain`・`clear-domain`・`step-add --domain`・`--domain-mode` を残すかどうか
 
 ## 変えないもの
 
