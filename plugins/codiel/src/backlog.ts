@@ -13,8 +13,10 @@ const fail = (msg: string): never => {
   process.exit(1)
 }
 
-// キーを別のホストへ送らないため、URL の区切りと空白を含む値を拒む(ポートの : は通す)
-const HOST_BAD_RE = /[/\\?#@\s]/
+// ホスト名と省略できるポートの形だけを受け付ける。Windows では bee を cmd.exe 経由で起動するので、
+// 値にシェルの記号を含めない
+const HOST_RE = /^[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?$/
+const ISSUE_KEY_RE = /^[A-Za-z0-9_]+-\d+$/
 
 function parse(argv: string[]) {
   const pos: string[] = []
@@ -34,7 +36,7 @@ function parse(argv: string[]) {
 function host(flags: Record<string, string>): string {
   const h = flags.space
   if (!h) return fail("--space が必要です")
-  if (HOST_BAD_RE.test(h) || h.startsWith("-"))
+  if (!HOST_RE.test(h))
     fail(
       `不正な --space: ${h}。<スペース>.backlog.com などのホスト名だけを渡してください`
     )
@@ -42,8 +44,7 @@ function host(flags: Record<string, string>): string {
 }
 
 function comments(key: string | undefined, flags: Record<string, string>) {
-  if (!key || key.startsWith("-") || key.includes("/"))
-    fail("課題キー(PROJ-123 の形)が必要です")
+  if (!key || !ISSUE_KEY_RE.test(key)) fail("課題キー(PROJ-123 の形)が必要です")
   const space = host(flags)
   const args = [
     "api",
@@ -59,7 +60,10 @@ function comments(key: string | undefined, flags: Record<string, string>) {
     args.push("-f", `minId=${flags["min-id"]}`)
   }
   args.push("--space", space)
+  // npm で入れた bee は Windows では bee.cmd なので、cmd.exe を通して起動する。
+  // 引数は上で英数字とホスト名の形だけに絞ってある
   const r = spawnSync("bee", args, {
+    shell: process.platform === "win32",
     encoding: "utf8",
     timeout: TIMEOUT_MS,
     windowsHide: true
@@ -94,15 +98,29 @@ function comments(key: string | undefined, flags: Record<string, string>) {
   )
 }
 
-// API キーを送ってよいホスト。Backlog のクラウドのスペースか、利用者が BACKLOG_SPACE に設定したホストに限る。
-// --space は AI が書くので、別のホストを渡されてもキーを送らない
-const CLOUD_SPACE_RE = /^[a-z0-9-]+\.backlog\.(?:com|jp)$/i
+// API キーを送ってよいのは、利用者が BACKLOG_SPACE に設定したスペースだけである。
+// --space は AI が書くので、別のスペースやホストを渡されてもキーを送らない。
+// BACKLOG_SPACE がスペースのキーだけ(ドットを含まない)なら、クラウドの .backlog.com・.backlog.jp を補う
+const MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml"
+}
+
+function allowedSpaces(): string[] {
+  const v = process.env.BACKLOG_SPACE?.trim().toLowerCase()
+  if (!v) return []
+  return v.includes(".") ? [v] : [`${v}.backlog.com`, `${v}.backlog.jp`]
+}
 
 async function upload(flags: Record<string, string>) {
   const space = host(flags)
-  if (!CLOUD_SPACE_RE.test(space) && space !== process.env.BACKLOG_SPACE)
+  if (!allowedSpaces().includes(space.toLowerCase()))
     fail(
-      `--space ${space} は Backlog のスペースではありません。<スペース>.backlog.com・<スペース>.backlog.jp か、環境変数 BACKLOG_SPACE と同じホストを渡してください`
+      `--space ${space} は環境変数 BACKLOG_SPACE のスペースではありません。BACKLOG_SPACE を設定し、同じホストを --space に渡してください`
     )
   const file = flags.file
   if (!file) fail("--file が必要です")
@@ -115,7 +133,13 @@ async function upload(flags: Record<string, string>) {
     return fail(`--file を読めません: ${(e as Error).message}`)
   }
   const form = new FormData()
-  form.append("file", new Blob([new Uint8Array(data)]), path.basename(file))
+  const type =
+    MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream"
+  form.append(
+    "file",
+    new Blob([new Uint8Array(data)], { type }),
+    path.basename(file)
+  )
   // キーを平文で送らないよう https で送る。http はこの機械の中(テストのサーバー)に限る
   const scheme = /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(space)
     ? "http"
@@ -128,6 +152,8 @@ async function upload(flags: Record<string, string>) {
     res = await fetch(url, {
       method: "POST",
       body: form,
+      // URL にキーがあるので、リダイレクト先へキーを渡さない
+      redirect: "error",
       signal: AbortSignal.timeout(TIMEOUT_MS)
     })
   } catch (e) {

@@ -107,7 +107,9 @@ test.each([
 })
 
 test("upload: BACKLOG_API_KEY が無ければ終了コード 1", () => {
-  const r = run(["upload", "--space", "x.backlog.com", "--file", "/dev/null"])
+  const r = run(["upload", "--space", "x.backlog.com", "--file", "/dev/null"], {
+    BACKLOG_SPACE: "x.backlog.com"
+  })
   expect(r.code).toBe(1)
   expect(r.err).toContain("BACKLOG_API_KEY")
 })
@@ -213,15 +215,40 @@ test("doc-paths: --dir の起点で JSON 1 行を返し、run を読まない", 
   ])
 })
 
-test("Backlog のスペースでも BACKLOG_SPACE でもないホストには、キーを送らない", () => {
+test.each([
+  ["evil.example.com", "x.backlog.com"],
+  ["y.backlog.com", "x.backlog.com"],
+  ["x.backlog.com", ""]
+])("BACKLOG_SPACE(%s を拒む、設定は %j)のスペース以外にはキーを送らない", (space, configured) => {
+  const r = run(["upload", "--space", space, "--file", "/dev/null"], {
+    BACKLOG_SPACE: configured,
+    BACKLOG_API_KEY: KEY
+  })
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("BACKLOG_SPACE のスペースではありません")
+  expect(r.out + r.err).not.toContain(KEY)
+})
+
+test("BACKLOG_SPACE がスペースのキーだけなら、クラウドのホストを受け付ける", () => {
   const r = run(
-    ["upload", "--space", "evil.example.com", "--file", "/dev/null"],
+    ["upload", "--space", "x.backlog.jp", "--file", "/no/such/file"],
     {
-      BACKLOG_SPACE: "x.backlog.com",
+      BACKLOG_SPACE: "x",
       BACKLOG_API_KEY: KEY
     }
   )
+  // ホストの検査を通り、ファイルを読む段で失敗する
   expect(r.code).toBe(1)
-  expect(r.err).toContain("Backlog のスペースではありません")
-  expect(r.out + r.err).not.toContain(KEY)
+  expect(r.err).toContain("--file を読めません")
+})
+
+test.each([
+  "PROJ-1?x",
+  "PROJ-1#x",
+  "PROJ-1&calc",
+  "proj"
+])("comments は課題キーの形でない %s を拒む", (key) => {
+  const r = run(["comments", key, "--space", "x.backlog.com"])
+  expect(r.code).toBe(1)
+  expect(r.err).toContain("課題キー")
 })

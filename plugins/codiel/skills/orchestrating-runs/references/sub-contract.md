@@ -19,6 +19,8 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 `codiel-state` のコマンドは `codiel-run codiel-state.mjs <コマンド> --slug <親> --sub <サブ>` の形で呼ぶ。
 
+`codiel-run` が見つからないときは、Unix では `sh "<plugin-root>/bin/codiel-run" <スクリプト> [引数...]`、Windows では `node "<plugin-root>/scripts/<スクリプト>" [引数...]` で呼ぶ。
+
 ## 全役割に共通の規律
 
 ### 手順ファイルと読むスキルの読み替え

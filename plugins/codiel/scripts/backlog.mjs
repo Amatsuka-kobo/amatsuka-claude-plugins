@@ -10,7 +10,8 @@ var fail = (msg) => {
 `);
   process.exit(1);
 };
-var HOST_BAD_RE = /[/\\?#@\s]/;
+var HOST_RE = /^[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?$/;
+var ISSUE_KEY_RE = /^[A-Za-z0-9_]+-\d+$/;
 function parse(argv) {
   const pos = [];
   const flags = {};
@@ -31,12 +32,12 @@ function host(flags) {
   const h = flags.space;
   if (!h)
     return fail("--space が必要です");
-  if (HOST_BAD_RE.test(h) || h.startsWith("-"))
+  if (!HOST_RE.test(h))
     fail(`不正な --space: ${h}。<スペース>.backlog.com などのホスト名だけを渡してください`);
   return h;
 }
 function comments(key, flags) {
-  if (!key || key.startsWith("-") || key.includes("/"))
+  if (!key || !ISSUE_KEY_RE.test(key))
     fail("課題キー(PROJ-123 の形)が必要です");
   const space = host(flags);
   const args = [
@@ -54,6 +55,7 @@ function comments(key, flags) {
   }
   args.push("--space", space);
   const r = spawnSync("bee", args, {
+    shell: process.platform === "win32",
     encoding: "utf8",
     timeout: TIMEOUT_MS,
     windowsHide: true
@@ -77,11 +79,24 @@ function comments(key, flags) {
   })}
 `);
 }
-var CLOUD_SPACE_RE = /^[a-z0-9-]+\.backlog\.(?:com|jp)$/i;
+var MIME = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml"
+};
+function allowedSpaces() {
+  const v = process.env.BACKLOG_SPACE?.trim().toLowerCase();
+  if (!v)
+    return [];
+  return v.includes(".") ? [v] : [`${v}.backlog.com`, `${v}.backlog.jp`];
+}
 async function upload(flags) {
   const space = host(flags);
-  if (!CLOUD_SPACE_RE.test(space) && space !== process.env.BACKLOG_SPACE)
-    fail(`--space ${space} は Backlog のスペースではありません。<スペース>.backlog.com・<スペース>.backlog.jp か、環境変数 BACKLOG_SPACE と同じホストを渡してください`);
+  if (!allowedSpaces().includes(space.toLowerCase()))
+    fail(`--space ${space} は環境変数 BACKLOG_SPACE のスペースではありません。BACKLOG_SPACE を設定し、同じホストを --space に渡してください`);
   const file = flags.file;
   if (!file)
     fail("--file が必要です");
@@ -93,7 +108,8 @@ async function upload(flags) {
     return fail(`--file を読めません: ${e.message}`);
   }
   const form = new FormData;
-  form.append("file", new Blob([new Uint8Array(data)]), path.basename(file));
+  const type = MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
+  form.append("file", new Blob([new Uint8Array(data)], { type }), path.basename(file));
   const scheme = /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(space) ? "http" : "https";
   const url = `${scheme}://${space}/api/v2/space/attachment?apiKey=${encodeURIComponent(key)}`;
   const scrub = (s) => s.replaceAll(key, "***").replaceAll(encodeURIComponent(key), "***");
@@ -102,6 +118,7 @@ async function upload(flags) {
     res = await fetch(url, {
       method: "POST",
       body: form,
+      redirect: "error",
       signal: AbortSignal.timeout(TIMEOUT_MS)
     });
   } catch (e) {
