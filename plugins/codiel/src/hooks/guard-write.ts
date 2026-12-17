@@ -312,7 +312,7 @@ try {
     if (st.status !== "active")
       emit(
         "ask",
-        `サブ intent ${sub.slug} は進行中ではありません(status: ${st.status})。人の判断を待ってください。worktree への書き込みは、skills/orchestrating-runs/references/phase-workflow.md の「人への確認」で resume --sub を呼んだ後に行います`
+        `サブ intent ${sub.slug} は進行中ではありません(status: ${st.status})。人の判断を待ってください。worktree への書き込みは、<plugin-root>/skills/orchestrating-runs/references/phase-workflow.md の「人への確認」で resume --sub を呼んだ後に行います`
       )
   }
   const phase = st.phase
@@ -450,7 +450,7 @@ try {
     if (INTENT_DOC_PHASES.has(phase)) pass()
     emit(
       "ask",
-      `intent 文書(${repoRel})への書き込みはこのフェーズでは想定していません(現在のフェーズ: ${phase})。run の外の intent 文書を書けるのは、フェーズを始める前と intent・intent-sync・triage・finalize です`
+      `intent 文書(${repoRel})への書き込みはこのフェーズでは想定していません(現在のフェーズ: ${phase})。${sub ? "サブでは書かずに、報告で返してください" : "run の外の intent 文書を書けるのは、フェーズを始める前と intent・intent-sync・triage・finalize です"}`
     )
   }
 
@@ -473,7 +473,7 @@ try {
       pass()
     emit(
       "ask",
-      `文書フェーズ(${phase})中にコード領域 ${codielRel} へ書き込もうとしています。intent-sync は test-loop の後なので、ここで変えたコードはテストを経ずに PR へ出ます。コードを変えるときは、run を止めて reopen --to test-loop でやり直してください`
+      `文書フェーズ(${phase})中にコード領域 ${codielRel} へ書き込もうとしています。intent-sync は test-loop の後なので、ここで変えたコードはテストを経ずに PR へ出ます。書かずに、人に知らせてください。コードの変更なら、どのフェーズへ戻すかは人が決めます`
     )
   }
   if (CODE_PHASES.has(phase)) {
@@ -501,7 +501,7 @@ try {
       )
         emit(
           "ask",
-          `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)。テストを変えずに実装を直してください。fix-loop で所見がテストに向くときは、set-test-edit で保護を外してから書きます`
+          `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)。テストを変えずに実装を直してください。テストの誤りが疑われるときは、書き換えずに人に知らせてください。fix-loop で所見がテストに向くときは、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します`
         )
     }
     // run の文書(設計書 §6.17.6)。書くのは文書フェーズだけなので、コード系フェーズの委譲が
@@ -519,7 +519,7 @@ try {
     )
       emit(
         "ask",
-        `run の文書(${repoRel})は文書フェーズで書きます(${phase} 中の変更は想定外)。run の文書の誤りは、run を止めて人に知らせてください`
+        `run の文書(${repoRel})は文書フェーズで書きます(${phase} 中の変更は想定外)。run の文書は書き換えずに、誤りを人に知らせてください。委譲先の担当は、報告で返します`
       )
     // ドメインの境界は確かめない(#585)。範囲の外の変更は git で戻せ、後の test-loop と review を通る
     pass()
@@ -528,7 +528,7 @@ try {
   if (codielRel.startsWith(".codiel/")) pass()
   emit(
     "ask",
-    `フェーズ ${phase} 中の ${codielRel} への書き込みは想定外です。test-loop と review を経た後の変更になるので、pr・review では fix-loop の所見として、triage・finalize では adjust で直してください`
+    `フェーズ ${phase} 中の ${codielRel} への書き込みは想定外です。test-loop と review を経ずに PR へ出る変更になります。pr・review では fix-loop の所見として直し、triage・finalize では人に伝えて adjust で直してください`
   )
 } catch (e) {
   emit(

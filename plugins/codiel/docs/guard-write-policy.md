@@ -68,21 +68,21 @@ pr・review・triage・finalize の間の変更は、test-loop と review を経
 
 #579 はこの分岐を書き出しへ改める予定だったが、残すので、変える内容は理由の文だけになる。理由の文は #580 で直すので、#579 は閉じ、#581 の依存から外す。
 
-## #580 で直す理由の文
+## #580 で直した理由の文
 
-理由の文に、止めたものと、エージェントが次に取れる手を書く。次の表の「次に取れる手」は、理由の文に載せる内容である。
+理由の文に、止めたものと、エージェントが次に取れる手を書いた(PR #588)。run を止めること、戻り先のフェーズを決めること、adjust に入ることは人の判断なので、エージェントには書かずに人に知らせる手を示す。委譲先の担当とサブは `codiel-state stop` を行わない契約なので、報告で返す。
 
-| # | 今の理由の文の欠け | 次に取れる手 |
-| --- | --- | --- |
-| 3・4 | 直し方が無い | サブの state を直さずに、人に state の不具合として知らせる |
-| 5 | 再開の手順を名指ししていない | 人の判断を待つ。書き込みは、`skills/orchestrating-runs/references/phase-workflow.md` の「人への確認」で `resume --sub` を呼んだ後に行う |
-| 13 | 「想定していません」だけで、書けるフェーズが無い | intent 文書を書けるフェーズ(phase が null・intent・intent-sync・triage・finalize)を名指しする |
-| 14(intent-sync) | 「コード領域へ書き込もうとしています」だけで、次の手が無い | test-loop の後のコードの変更は、run を止めて reopen で test-loop からやり直す |
-| 15・17 | 直し方が無い | `.codiel/config.json` を人に直してもらう(run の間は AI が書き換えられない) |
-| 16 | 「改竄の疑い」だけで、次の手が無い | テストを変えずに実装を直す。fix-loop で所見がテストに向くときは、`set-test-edit` で保護を外してから書く |
-| 18 | 「想定外」だけで、次の手が無い | run の文書の誤りは、run を止めて人に知らせる |
-| 23 | 「想定外です」だけで、次の手が無い | pr・review では fix-loop の所見として直す。triage・finalize では adjust で直す |
-| 24 | 次の手が無い | hook の不具合として人に知らせる |
+| # | 次に取れる手 |
+| --- | --- |
+| 3・4 | サブの state を直さずに、人に state の不具合として知らせる |
+| 5 | 人の判断を待つ。書き込みは、`<plugin-root>/skills/orchestrating-runs/references/phase-workflow.md` の「人への確認」で `resume --sub` を呼んだ後に行う |
+| 13 | 書けるフェーズ(phase が null・intent・intent-sync・triage・finalize)を名指しする。サブでは書かずに報告で返す |
+| 14(intent-sync) | 書かずに人に知らせる。コードの変更なら、戻すフェーズは人が決める |
+| 15・17 | `.codiel/config.json` を人に直してもらう(run の間は AI が書き換えられない) |
+| 16 | テストを変えずに実装を直す。テストの誤りが疑われるときは人に知らせる。fix-loop で所見がテストに向くときは `set-test-edit` で保護を外し、書き終えたら `clear-test-edit` で戻す |
+| 18 | run の文書は書き換えずに、誤りを人に知らせる。委譲先の担当は報告で返す |
+| 23 | test-loop と review を経ずに PR へ出る変更になる。pr・review では fix-loop の所見として直し、triage・finalize では人に伝えて adjust で直す |
+| 24 | hook の不具合として人に知らせる |
 
 ## ドメインの境界と #10 を外す
 

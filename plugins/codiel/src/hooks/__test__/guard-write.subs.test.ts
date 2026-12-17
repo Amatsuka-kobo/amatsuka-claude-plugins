@@ -254,3 +254,13 @@ test("`.codiel` が外を指す symlink でも、サブの worktree のテスト
   advanceSubTo(main, "review")
   expect(decisionOf(main, viaReal("src/server/a.ts"))).toBe("ask")
 })
+
+test("サブの worktree の intent 文書への書き込みは、報告で返すよう案内する(#580)", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "implement")
+  const out = hook(main, "Write", path.join(wt, "docs/intents/other.md"))
+  expect(out?.permissionDecision).toBe("ask")
+  expect(out?.permissionDecisionReason).toMatch(
+    /サブでは書かずに、報告で返してください/
+  )
+})

@@ -206,10 +206,17 @@ test("残す分岐の理由の文は、エージェントが次に取れる手�
   advanceRunTo(root, "intent-sync")
   expect(
     hook(root, "Write", path.join(root, "src/app.ts"))?.permissionDecisionReason
-  ).toMatch(/reopen --to test-loop/)
+  ).toMatch(/書かずに、人に知らせてください/)
   advanceRunTo(root, "implement")
   expect(
     hook(root, "Write", path.join(root, "docs/codiel/runs/demo/design.md"))
       ?.permissionDecisionReason
-  ).toMatch(/run を止めて人に知らせてください/)
+  ).toMatch(/書き換えずに、誤りを人に知らせてください/)
+  expect(
+    hook(
+      root,
+      "Write",
+      path.join(root, "docs/codiel/tests/units/x.ts/cases.md")
+    )?.permissionDecisionReason
+  ).toMatch(/テストの誤りが疑われるときは/)
 })
