@@ -202,7 +202,127 @@ function changedPathsSince(dir, base) {
 import { spawnSync } from "node:child_process";
 import fs2 from "node:fs";
 import path2 from "node:path";
+var DOC_CONFIG_FILENAME = "metatron.config.json";
+var DOC_CONFIG_SUPPORTED_VERSION = 1;
+var ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function realpathOrSelf(dir) {
+  try {
+    return fs2.realpathSync(dir);
+  } catch {
+    return dir;
+  }
+}
+function readTextInside(configPath, docRoot) {
+  let real;
+  try {
+    real = fs2.realpathSync(configPath);
+    const relative = path2.relative(fs2.realpathSync(docRoot), real);
+    if (relative === "" || relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative)) {
+      return null;
+    }
+    if (!fs2.statSync(real).isFile())
+      return null;
+  } catch {
+    return null;
+  }
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs2.constants;
+  let fd;
+  try {
+    fd = fs2.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  } catch (error) {
+    if (error.code === "ELOOP")
+      return null;
+    throw error;
+  }
+  try {
+    const opened = fs2.fstatSync(fd, { bigint: true });
+    if (!opened.isFile() || !isOpenedAt(real, fd, opened))
+      return null;
+    return fs2.readFileSync(fd, "utf8");
+  } finally {
+    fs2.closeSync(fd);
+  }
+}
+function isOpenedAt(real, fd, opened) {
+  try {
+    const now = fs2.statSync(real, { bigint: true });
+    return now.dev === opened.dev && now.ino === opened.ino && fs2.realpathSync(real) === real && (process.platform !== "linux" || fs2.readlinkSync(`/proc/self/fd/${fd}`) === real);
+  } catch {
+    return false;
+  }
+}
 var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+function targetInsideDocRoot(target, docRoot) {
+  const resolve = (p) => {
+    const absolute = path2.resolve(p);
+    let resolved = path2.parse(absolute).root;
+    const pending = absolute.slice(resolved.length).split(LINK_SEPARATOR).reverse();
+    let missing = false;
+    let links = 0;
+    while (pending.length > 0) {
+      const segment = pending.pop();
+      if (segment === "" || segment === ".")
+        continue;
+      if (segment === "..") {
+        if (missing)
+          throw new Error("ENOENT");
+        resolved = path2.dirname(resolved);
+        continue;
+      }
+      const next = path2.join(resolved, segment);
+      if (missing) {
+        resolved = next;
+        continue;
+      }
+      let stat;
+      try {
+        stat = fs2.lstatSync(next);
+      } catch {
+        missing = true;
+        resolved = next;
+        continue;
+      }
+      if (!stat.isSymbolicLink()) {
+        resolved = next;
+        continue;
+      }
+      links++;
+      if (links > 40)
+        throw new Error("ELOOP");
+      const link = fs2.readlinkSync(next);
+      const linkRoot = path2.parse(link).root;
+      if (linkRoot !== "")
+        resolved = path2.resolve(linkRoot);
+      const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR);
+      for (let k = parts.length - 1;k >= 0; k--)
+        pending.push(parts[k]);
+    }
+    return resolved;
+  };
+  try {
+    const relative = path2.relative(fs2.realpathSync(docRoot), resolve(target));
+    return relative === "" || relative !== ".." && !relative.startsWith(`..${path2.sep}`) && !path2.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
+function existsSafe(target) {
+  try {
+    return fs2.existsSync(target);
+  } catch {
+    return false;
+  }
+}
+function hasDocConfig(dir) {
+  return existsSafe(path2.join(dir, DOC_CONFIG_FILENAME));
+}
+function existsGit(dir) {
+  return existsSafe(path2.join(dir, ".git"));
+}
 function pathKey() {
   return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
 }
@@ -229,6 +349,303 @@ function gitToplevel(cwd) {
     return path2.resolve(out);
   } catch {
     return null;
+  }
+}
+function findDocRoot(startDir) {
+  const start = realpathOrSelf(path2.resolve(startDir ?? process.cwd()));
+  if (hasDocConfig(start))
+    return start;
+  const top = gitToplevel(start);
+  let dir = start;
+  while (true) {
+    if (hasDocConfig(dir))
+      return dir;
+    if (top ? dir === top : existsGit(dir))
+      break;
+    const parent = path2.dirname(dir);
+    if (parent === dir)
+      break;
+    dir = parent;
+  }
+  if (top)
+    return top;
+  return start;
+}
+function normalizeSeparators(value) {
+  return value.replace(/\\/g, "/");
+}
+function looksAbsolute(value) {
+  return path2.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
+}
+function resolveConfiguredPath(docRoot, raw, label, warnings) {
+  if (typeof raw !== "string" || raw.trim() === "") {
+    warnings.push(`${label} が空でない文字列でないため、この要素を無視します。`);
+    return null;
+  }
+  const value = normalizeSeparators(raw);
+  if (looksAbsolute(value)) {
+    warnings.push(`${label} が絶対パス(${raw})のため、この要素を無視します。`);
+    return null;
+  }
+  const absolute = path2.resolve(docRoot, value);
+  const relative = path2.relative(docRoot, absolute);
+  const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative);
+  if (escapes) {
+    warnings.push(`${label} がルート外(${raw})を指すため、この要素を無視します。`);
+    return null;
+  }
+  return absolute;
+}
+function resolveFolderArchitectures(docRoot, raw, warnings) {
+  if (raw === undefined)
+    return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const result = [];
+  items.forEach((item, index) => {
+    const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
+    const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
+    if (absolute === null)
+      return;
+    if (path2.basename(absolute) !== ARCHITECTURE_PATH) {
+      warnings.push(`${label} のファイル名が ${ARCHITECTURE_PATH} でない(${String(item)})ため、この要素を無視します。`);
+      return;
+    }
+    if (absolute === root || result.includes(absolute))
+      return;
+    result.push(absolute);
+  });
+  return result;
+}
+function isFileSafe(target) {
+  try {
+    return fs2.statSync(target).isFile();
+  } catch {
+    return false;
+  }
+}
+function sameFile(a, b) {
+  try {
+    return fs2.realpathSync(a) === fs2.realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+function renamedFolders(docRoot, raw) {
+  if (raw === undefined)
+    return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const result = [];
+  for (const item of items) {
+    const absolute = resolveConfiguredPath(docRoot, item, "", []);
+    if (absolute === null)
+      continue;
+    if (path2.basename(absolute) === ARCHITECTURE_PATH)
+      continue;
+    if (!result.includes(absolute))
+      result.push(absolute);
+  }
+  return result;
+}
+function migrationWarning(docRoot, folders, warnings, renamed = []) {
+  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
+  const legacy = path2.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
+  const candidates = [];
+  if (isFileSafe(legacy) && !folders.includes(legacy) && ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))) {
+    candidates.push(legacy);
+  }
+  if (!isFileSafe(root)) {
+    for (const folder of [...folders, ...renamed]) {
+      if (isFileSafe(folder) && !candidates.includes(folder))
+        candidates.push(folder);
+    }
+  }
+  if (candidates.length === 0)
+    return;
+  const names = candidates.map((p) => path2.relative(docRoot, p).split(path2.sep).join("/")).join("・");
+  warnings.push(`ARCHITECTURE の正本は ${ARCHITECTURE_PATH} です。${names} を /metatron:update で ${ARCHITECTURE_PATH} へ移してください。`);
+}
+function fallbackDocRoot(startDir) {
+  try {
+    return path2.resolve(startDir ?? process.cwd());
+  } catch {
+    return startDir ?? ".";
+  }
+}
+function loadPathsConfig(startDir) {
+  const warnings = [];
+  let docRoot;
+  try {
+    docRoot = findDocRoot(startDir);
+  } catch {
+    docRoot = fallbackDocRoot(startDir);
+  }
+  const configPath = path2.join(docRoot, DOC_CONFIG_FILENAME);
+  let parsed;
+  let parseOk = false;
+  try {
+    let isLink = false;
+    try {
+      isLink = fs2.lstatSync(configPath).isSymbolicLink();
+    } catch {}
+    const outside = isLink && !targetInsideDocRoot(configPath, docRoot);
+    if (outside || existsSafe(configPath)) {
+      const text = outside ? null : readTextInside(configPath, docRoot);
+      if (text === null) {
+        warnings.push("設定ファイルの実体が、そのフォルダの外にあるか通常のファイルでないため、読まずに既定値を使用します。");
+      } else {
+        parsed = JSON.parse(text);
+        parseOk = true;
+      }
+    }
+  } catch {
+    warnings.push("設定を読めなかったため既定値を使用します。");
+  }
+  let source;
+  if (parseOk) {
+    if (isPlainObject(parsed)) {
+      source = parsed;
+    } else {
+      warnings.push("設定のトップレベルがオブジェクトでないため既定値を使用します。");
+    }
+  }
+  if (source !== undefined) {
+    const version = source.version;
+    if (version !== undefined && version !== DOC_CONFIG_SUPPORTED_VERSION) {
+      warnings.push(`設定の version(${JSON.stringify(version)})が未知のため、全項目に既定値を使用します。`);
+      source = undefined;
+    }
+  }
+  const pathsRaw = source?.paths;
+  const paths = isPlainObject(pathsRaw) ? pathsRaw : undefined;
+  if (pathsRaw !== undefined && paths === undefined) {
+    warnings.push("paths がオブジェクトでないため、文書パスに既定値を使用します。");
+  }
+  const injection = source?.injection;
+  if (isPlainObject(injection) && injection.excludeAgentTypes !== undefined) {
+    const raw = injection.excludeAgentTypes;
+    if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || v.trim() === "")) {
+      warnings.push("injection.excludeAgentTypes が空でない文字列の配列でないため、無視します。");
+    }
+  }
+  return { docRoot, paths, warnings };
+}
+function resolveDocPaths(startDir) {
+  const { docRoot, paths, warnings } = loadPathsConfig(startDir);
+  const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
+  migrationWarning(docRoot, folders, warnings, renamedFolders(docRoot, paths?.architecture));
+  return {
+    docRoot,
+    architecture: path2.resolve(docRoot, ARCHITECTURE_PATH),
+    warnings
+  };
+}
+var DOMAINS_MARKER = "metatron:domains";
+var FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+var FENCE_CLOSE_RE = /^ {0,3}(`+|~+)[ \t]*$/;
+function isDomainsInfo(info) {
+  const tokens = info.trim().split(/[ \t]+/).filter(Boolean);
+  return tokens.length === 2 && tokens[0] === "json" && tokens[1] === DOMAINS_MARKER;
+}
+function findDomainsBlocks(text) {
+  const lines = text.split(`
+`).map((line) => line.replace(/\r$/, ""));
+  const blocks = [];
+  const warnings = [];
+  let fence = null;
+  let isTarget = false;
+  let openIndex = -1;
+  for (let i = 0;i < lines.length; i++) {
+    const t = lines[i];
+    if (fence) {
+      const m = FENCE_CLOSE_RE.exec(t);
+      if (m && m[1][0] === fence.char && m[1].length >= fence.count) {
+        if (isTarget)
+          blocks.push({
+            content: lines.slice(openIndex + 1, i).join(`
+`),
+            closed: true
+          });
+        fence = null;
+        isTarget = false;
+      }
+      continue;
+    }
+    const open = FENCE_OPEN_RE.exec(t);
+    if (open) {
+      fence = { char: open[1][0], count: open[1].length };
+      isTarget = isDomainsInfo(open[2]);
+      openIndex = i;
+    }
+  }
+  if (fence && isTarget)
+    blocks.push({
+      content: lines.slice(openIndex + 1).join(`
+`),
+      closed: false
+    });
+  if (blocks.length > 1)
+    warnings.push(`\`${DOMAINS_MARKER}\` ブロックが ${blocks.length} 個あります。最初のものだけを使用します。`);
+  if (blocks.length > 0 && !blocks[0].closed)
+    warnings.push(`\`${DOMAINS_MARKER}\` ブロックが閉じていません。ファイル終端までを内容として扱いました。`);
+  else if (fence !== null)
+    warnings.push(`\`${DOMAINS_MARKER}\` の走査中に閉じていないコードフェンスを検出しました。マーカーがフェンス内に取り込まれていないか確認してください。`);
+  return { block: blocks[0] ?? null, warnings };
+}
+function validateDomainsValue(value) {
+  if (!isPlainObject(value))
+    return null;
+  const entries = Object.entries(value);
+  if (entries.length === 0)
+    return null;
+  for (const [, globs] of entries) {
+    if (!Array.isArray(globs) || globs.length === 0)
+      return null;
+    if (globs.some((g) => typeof g !== "string"))
+      return null;
+  }
+  return value;
+}
+var OUTSIDE_ARCHITECTURE_WARNING = "ARCHITECTURE.md の実体が、metatron.config.json のあるフォルダの外にあるか通常のファイルでないため、ドメインマップを読みませんでした。";
+function readDomainsResult(startDir) {
+  try {
+    const { docRoot, architecture } = resolveDocPaths(startDir);
+    if (!targetInsideDocRoot(architecture, docRoot))
+      return {
+        domains: null,
+        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        unreadable: "outside_root"
+      };
+    if (!fs2.existsSync(architecture))
+      return {
+        domains: null,
+        warnings: [],
+        unreadable: "architecture_missing"
+      };
+    const text = readTextInside(architecture, docRoot);
+    if (text === null)
+      return {
+        domains: null,
+        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        unreadable: "outside_root"
+      };
+    const { block, warnings } = findDomainsBlocks(text);
+    if (block === null)
+      return { domains: null, warnings, unreadable: "block_missing" };
+    let parsed;
+    try {
+      parsed = JSON.parse(block.content);
+    } catch {
+      return { domains: null, warnings, unreadable: "invalid_json" };
+    }
+    const domains = validateDomainsValue(parsed);
+    return {
+      domains,
+      warnings,
+      unreadable: domains === null ? "invalid_shape" : null
+    };
+  } catch {
+    return { domains: null, warnings: [], unreadable: "read_error" };
   }
 }
 function findProjectRoot(startDir) {
@@ -2380,6 +2797,14 @@ function main(argv, root = process.cwd()) {
     if (latest.state.implement)
       writeState(latest.statePath, latest.state);
     return ok(plan);
+  }
+  if (cmd === "doc-paths") {
+    const dir = flags.dir ?? process.cwd();
+    const p = resolveDocPaths(dir);
+    const d = readDomainsResult(dir);
+    process.stdout.write(`${JSON.stringify({ architecture: p.architecture, domains: d.domains, unreadable: d.unreadable, warnings: [...p.warnings, ...d.warnings] })}
+`);
+    return;
   }
   if (cmd === "config") {
     try {

@@ -694,7 +694,9 @@ test("パスとファイルの名前に git と push の語が並ぶだけの行
     `cd "${wt}" && pnpm vitest run src/git/push.test.ts`,
     `cd "${wt}" && timeout 600 pnpm vitest run src/git/push.test.ts`,
     `cd "${wt}" && env CI=1 pnpm vitest run tests/git-push/a.test.ts`,
-    `cd "${wt}" && node /plugin/scripts/codiel-state.mjs step-add --slug demo --sub sub-a --id step-1 --files src/git/push.ts`
+    `cd "${wt}" && node /plugin/scripts/codiel-state.mjs step-add --slug demo --sub sub-a --id step-1 --files src/git/push.ts`,
+    // スキルはランチャーの名前で呼ぶ(bin/codiel-run)
+    `cd "${wt}" && codiel-run codiel-state.mjs step-add --slug demo --sub sub-a --id step-1 --files src/git/push.ts`
   ])
     expect(decisionOf(main, cmd), cmd).toBeNull()
   // 1 語の中にコマンドを書く形は、今までどおり人に確かめる

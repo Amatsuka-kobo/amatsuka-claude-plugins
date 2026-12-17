@@ -9,6 +9,7 @@ const entries: Record<string, string> = {
   "codiel-state": "./src/codiel-state-cli.ts",
   "check-intent-env": "./src/check-intent-env.ts",
   "link-sub-issue": "./src/link-sub-issue.ts",
+  backlog: "./src/backlog.ts",
   lib: "./src/hooks/lib.ts"
 }
 
