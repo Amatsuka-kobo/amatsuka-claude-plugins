@@ -40,7 +40,7 @@ Claude Code は、Git Bash があれば hook と Bash ツールのコマンド�
 | Windows で、実行環境が `.exe` 以外(`.cmd`・`.bat`・`.ps1` のシム)にしか解決されない | 標準エラーに理由を出し、終了コード1で終える |
 
 - 値の判定はランチャーだけが行う。実装(`src/`)は AMATSUKA_JS_RUNTIME を読まない。
-- 値は文字どおりに比べる。sh は `case`、PowerShell は `-ceq`、C は文字ごとの比較を使う。Windows の `lstrcmpW` は言語の規則で比べ、ソフトハイフンやゼロ幅の文字を無視して `deno` と同じ値として受け付けた。
+- 値は文字どおりに比べる。sh は `case`、PowerShell は `-cmatch '^(node|bun|deno)\z'`、C は文字ごとの比較を使う。PowerShell の `-ceq` も、ソフトハイフンやゼロ幅の文字を無視して一致した。Windows の `lstrcmpW` は言語の規則で比べ、ソフトハイフンやゼロ幅の文字を無視して `deno` と同じ値として受け付けた。
 - Windows で `.exe` 以外を受け付けないのは、`.cmd` のシムに渡した引数を cmd.exe が解釈するためである。npm と同じ形の `bun.cmd` だけを PATH に置くと、引数の `&` の後ろが別のコマンドとして実行され、`%PATH%` が展開された。
 - 失敗のメッセージには、何が起きたかと次に取れる手(値を直す・PATH に入れる・未設定にして node に戻す)を英語で書く。
 - 終了コード1を返すと、Claude Code と Grok Build は hook の失敗を「止めない失敗」として扱い、動作を続ける。Git Bash の無い Windows の PreToolUse は例外で、0 と 2 以外の終了コードでツールの呼び出しを止める。
@@ -87,6 +87,7 @@ Claude Code は、Git Bash があれば hook と Bash ツールのコマンド�
 ```sh
 #!/bin/sh
 # usage: <plugin>-run <scripts/ からの相対パス> [引数...]
+[ $# -ge 1 ] || { echo "usage: <plugin>-run <script under scripts/> [args...]" >&2; exit 1; }
 d=$(dirname -- "$0")
 s=$1
 shift
@@ -105,11 +106,15 @@ exec "$@"
 - `scripts/` の外のファイル(cogni-code の `dist/server.mjs` など)は、`scripts/` からの相対パスで渡す。
 - `bin/<plugin>-mcp` は、`bin/<plugin>-run ../dist/server.mjs` と同じ処理を、引数を取らずに行う。
 
-`bin/<plugin>-run.ps1` は、`bin/<plugin>-run` と同じ判定を PowerShell で書き、次の4つを加える。
+`bin/<plugin>-run.ps1` は、`bin/<plugin>-run` と同じ判定を PowerShell で書き、次のことを加える。
 
+- スクリプト名が無ければ使い方を出して終了コード1で終える。
+- Windows かどうかは、`$PSVersionTable.PSEdition` が `Desktop`(5.1)か `$IsWindows`(7)で決める。環境変数 `OS` は使わない。
+- パイプで受けた入力を子へ渡す間だけ、`$global:OutputEncoding` を BOM なしの UTF-8 にし、終わったら戻す。5.1 は既定の ASCII で日本語を `?` にし、スクリプトの中の `$OutputEncoding` への代入は効かなかった。UTF-8 にしても、CI の windows-latest の 5.1 では入力の先頭に BOM が付いた。スクリプトに JSON を渡すときは、パイプを使わず `--input` で渡す(4のセクション)。
 - 先頭で `$global:LASTEXITCODE = 1` にし、末尾を `exit $global:LASTEXITCODE` にする。実行環境の起動に失敗したときに、終了コード0で終わらないようにするためである。`$global:` を付けないと、スクリプトの中では別の変数になり、子が0や2で終わっても終了コード1を返した(pwsh 7.7 と Windows の 5.1 で実測)。
 - 実行環境は `Get-Command <名前> -CommandType Application -All` で探し、Windows では拡張子が `.exe` のものの先頭を使う。PATH の前の方に `.cmd` があっても、後ろの `.exe` を選ぶ。
-- PowerShell がカンマ区切りの引数(`a,b`)を配列として渡すので、`-join ','` で1つの文字列に戻す。
+- PowerShell がカンマ区切りの引数(`a,b`)を配列として渡すので、`-join ','` で1つの文字列に戻す。引数は添字のループで1つずつ取り出す。`$args | Select-Object -Skip 1` で回すと、カンマ区切りの引数が1つだけのときに2つに割れた。
+- Unix の pwsh で `.ps1` を通すと、`'*'` のような値がファイル名に展開される。Unix の PowerShell ツールは拡張子の無い sh のランチャーを先に選ぶので、この経路は通らない。
 - パイプで受けた入力があれば、子の標準入力へ渡す。
 
 Claude Code の PowerShell ツールは既定で `-ExecutionPolicy Bypass` を付けて起動するので、`.ps1` は実行ポリシーに左右されない。利用者が `CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY=1` を設定し、実行ポリシーが Restricted か AllSigned だと `.ps1` は読み込みエラーになる。エラーはスキルの実行結果に見える形で出るので、README に書く。
@@ -132,11 +137,12 @@ ARCHITECTURE の「ネイティブコードはバンドル・git に入れず、
 - Bun は、カレントディレクトリの `bunfig.toml` の `preload` と `.env` を読み込む。hook と MCP サーバーのカレントディレクトリは利用者のプロジェクトなので、`--config=<空の設定>`(Unix は `/dev/null`、Windows は `NUL`)と `--no-env-file` で読ませない。プロジェクトに preload を置いた実験では、引数なしでは preload が実行され `.env` の値も入った。引数を付けると、どちらも起きなかった。
 - Deno は権限を `-A` で渡す。cogni-code は `/proc/self/fd` を読むので、`--allow-read` を含む個別の許可では「Requires all access」で失敗した。agent-policy の hook は、環境変数の許可を絞ると path.matchesGlob の内部が読む環境変数で失敗した。許可が足りないとエラーにならずに誤った結果を返すこともある(ガードが拒否を出さずに通る、`--list-mcp` が空の一覧を返す)。`-A` の権限は Node.js での実行と同じである。
 - Deno は、スクリプトの置き場から上の階層の `deno.json` を探して読み、壊れていると起動に失敗した。`--no-config` で読ませない。
+- Bun は、引数を付けてもカレントディレクトリと上の階層の `package.json` と `tsconfig.json` を読む。壊れていると、解析のエラーを標準エラーに出す。標準出力と終了コードは変わらず、ファイルの中身も実行されないので、制限として扱う。
 - `-A` で起動すると権限の確認を出さないので、`--no-prompt` は付けない。
 
 改行と実行ビットは次のように固定する。
 
-- ルートの `.gitattributes` に `plugins/*/bin/*-run text eol=lf`・`plugins/*/bin/*-mcp text eol=lf`・`*.exe binary` を書く。CRLF の sh のランチャーは構文エラーになり、終了コード2で全 hook を止めた。`plugins/*/bin/*` のように広く書くと、行の順番しだいで `.exe` が text として扱われ、CR が消えた。
+- ルートの `.gitattributes` に `plugins/*/bin/*-run text eol=lf`・`plugins/*/bin/*-mcp text eol=lf`・`plugins/*/bin/*.ps1 text eol=lf`・`*.exe binary` を書く。CRLF の sh のランチャーは構文エラーになり、終了コード2で全 hook を止めた。`plugins/*/bin/*` のように広く書くと、行の順番しだいで `.exe` が text として扱われ、CR が消えた。
 - sh のランチャーは git の mode を 100755 にする。Linux のローカルのマーケットプレイスでは、Claude Code・Codex・Grok Build のどれもキャッシュへのコピーで実行ビットを保った。
 - 全プラグインのランチャーが同じ中身であることと CR を含まないことは、`plugins/agent-policy/src/__test__/launchers.test.ts` の1本で確かめる。このテストは全プラグインの `bin/` をファイルとして読んで比べ、import はしない。テストと `.gitattributes` は #504 で作り、後続の Story はこのテストを通す。
 
@@ -159,7 +165,7 @@ Deno の下限は 2.9 とする。2.9 から、`node:` の付かない組み込�
 1行は、sh が読むと前半で `bin/<plugin>-run` を `exec` し、PowerShell が読むと前半をコメントとして飛ばして後半を実行する。例は metatron の `inject-context.mjs SessionStart` である。
 
 ```text
-echo `# <#` >/dev/null; exec sh "${CLAUDE_PLUGIN_ROOT}/bin/metatron-run" inject-context.mjs SessionStart #> | Out-Null; $global:LASTEXITCODE = 1; $r = $env:AMATSUKA_JS_RUNTIME; if (!$r) { $r = 'node' }; $n = 'NUL'; if (!$env:OS) { $n = '/dev/null' }; if ($r -ceq 'node') { $p = @() } elseif ($r -ceq 'bun') { $p = "--config=$n", '--no-env-file' } elseif ($r -ceq 'deno') { $p = 'run', '-A', '--no-config' } else { [Console]::Error.WriteLine("AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $r). Set one of them, or unset it to use node."); exit 1 }; $e = Get-Command $r -CommandType Application -All -ErrorAction Ignore | Where-Object { !$env:OS -or $_.Extension -eq '.exe' } | Select-Object -First 1; if (!$e) { [Console]::Error.WriteLine("$r not found in PATH as an .exe (AMATSUKA_JS_RUNTIME=$r). Add $r to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node."); exit 1 }; & $e.Source @p "${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs" SessionStart; exit $global:LASTEXITCODE
+echo `# <#` >/dev/null; exec sh "${CLAUDE_PLUGIN_ROOT}/bin/metatron-run" inject-context.mjs SessionStart #> | Out-Null; $global:LASTEXITCODE = 1; $r = $env:AMATSUKA_JS_RUNTIME; if (!$r) { $r = 'node' }; $w = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows; $n = '/dev/null'; if ($w) { $n = 'NUL' }; if (-not ($r -cmatch '^(node|bun|deno)\z')) { [Console]::Error.WriteLine("AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $r). Set one of them, or unset it to use node."); exit 1 }; $p = @(); if ($r -ceq 'bun') { $p = "--config=$n", '--no-env-file' }; if ($r -ceq 'deno') { $p = 'run', '-A', '--no-config' }; $e = Get-Command $r -CommandType Application -All -ErrorAction Ignore | Where-Object { !$w -or $_.Extension -eq '.exe' } | Select-Object -First 1; if (!$e) { [Console]::Error.WriteLine("$r not found in PATH as an .exe (AMATSUKA_JS_RUNTIME=$r). Add $r to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node."); exit 1 }; & $e.Source @p "${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs" SessionStart; exit $global:LASTEXITCODE
 ```
 
 - sh では、バッククォートの中が空のコマンド置換になり、`#>` から後ろはコメントになる。PowerShell では、`` `# `` がエスケープした `#` になり、`<#` から `#>` までがブロックコメントになる。
@@ -197,6 +203,7 @@ allowed-tools: Bash(agent-policy-run setup-agents.mjs *), PowerShell(agent-polic
 - スクリプトに JSON を渡すときは、AI が一時ファイルに書き、`--input <パス>` で渡す。ヒアドキュメントは PowerShell で構文エラーになり、`echo '<JSON>' |` は macOS の zsh と dash で JSON の `\` を書き換えた。`--input` を持たないスクリプトには、そのプラグインの Story で加える。
 - `printf … |` と `$(…)` は、PowerShell に無いか、承認を求められる。そのファイルの Story で、`--input` か引数で渡す形に書き直す。
 - 引数に空の文字列と `"` を含む値を使わない。Windows PowerShell 5.1 が落とすためである。値に空白を含めるときは `'…'` で囲む。
+- `-名前:値`・`-名前.値` の形と単独の `--` を使わない。PowerShell はこれらを分けるか捨て、sh のランチャーと届く引数が変わる。hook の1行を作る関数は、これらの形の引数を受け付けない。
 - `node -e '…'` で書いた一行のコードは、`src/` のスクリプトにしてビルドし、ランチャーで呼ぶ。Deno には `-e` が無い。
 - スキルの一時ファイルは `${CLAUDE_PLUGIN_DATA}/tmp/<名前>.json` に書く。Claude Code がスキル本文の `${CLAUDE_PLUGIN_DATA}` を置き換えるので、Bash と PowerShell で同じ文字列になる。agents の本文では置き換わるか確かめていないので、置き場はその Story で決める【要確認】。
 - スクリプトを起動する agents の `tools` には、`Bash` に加えて `PowerShell` を書く。`--input` を使うなら `Write` も書く。Git Bash の無い Windows には Bash ツールが無い。今の該当は chat-history の `chat-recorder` と raphael の `antibody-synthesizer` である。
@@ -494,6 +501,8 @@ Bun.build は構文を古い形へ変えないので、出力が動く Node.js �
 
 ## 確かめていないこと
 
+#504 で、macOS の `/bin/sh`(CI の macos-latest)・`tsconfig.build.json` の型検査・Node.js 22 での agent-policy の出力を確かめ、表から外した。
+
 Windows の結果は、WSL2 から Windows の実行ファイルを呼び、ファイルを `\\wsl.localhost` に置いて取った。Windows の Claude Code・Codex・Grok Build の本体では、まだ動かしていない。
 
 | 内容 | 確かめる Subtask |
@@ -510,10 +519,7 @@ Windows の結果は、WSL2 から Windows の実行ファイルを呼び、フ�
 | Antigravity での hook と MCP サーバーの起動【要確認】 | Antigravity で配布するプラグインの Story |
 | arm64 の Windows で、x64 の `.exe` が動くか。署名の無い `.exe` が SmartScreen や EDR に止められないか【要確認】 | #505 |
 | 別のホストで `.exe` を作っても同じバイト列になるか【要確認】 | #505 |
-| macOS の `/bin/sh` で、sh のランチャーと hook の1行が動くか【要確認】 | #504 |
 | cogni-code は、git に渡す PATH を絶対パスの要素に絞り、PATH が空なら git を起動しない。Bun は PATH を空にしても git を起動できたので、Bun の下でもこの守りが効くか【要確認】 | #505 |
-| `tsconfig.build.json` の `types: ["node", "bun"]` で、全プラグインの build.ts の型検査が通るか【要確認】 | #504 |
 | native-japanese の子の `cwd` をプラグインのルートにしても、`fetch-morph.mjs` が動くか【要確認】 | native-japanese の Story |
-| Node.js 22 で Bun.build の出力が動くか。esbuild で構文を比べた推定にとどまる【要確認】 | #504 |
 | Bun の起動が node と deno より約170ms 遅い原因。WSL2 の測定である【要確認】 | 未定 |
 | jevriel のブラウザのツールが、node の無い環境で動くか。npm と npx を名前で起動している【要確認】 | jevriel の Story |
