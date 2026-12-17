@@ -10,6 +10,7 @@
 - 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
 - `AMATSUKA_JS_RUNTIME` にそれ以外の値を書くと、guard-bash と guard-write は起動に失敗し、Bash・Edit・Write のツールの呼び出しがすべて止まります。値を直すか、変数を消してください。
 - Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。Git Bash が無いときは PowerShell で起動する作りですが、Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。
+- guard-bash が調べるのは Bash ツールのコマンドだけです。PowerShell ツールで実行したコマンド(`git push` など)は調べません。Git Bash の無い Windows では Bash ツールが無いので、guard-bash は動きません。
 - `AMATSUKA_JS_RUNTIME=bun` では、プロジェクトの `package.json` か `tsconfig.json` が壊れていると、Bun の解析のエラーが標準エラーに出ます。動作は変わりません。
 
 Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
