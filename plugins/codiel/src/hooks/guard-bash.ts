@@ -300,6 +300,11 @@ const SHELLS = [
   "pwsh"
 ]
 
+// 語がシェルか。`bash<<'EOF'`・`bash<<<'…'` のように、語の最初の `<` から後ろを切って照らす
+function isShellWord(w: string): boolean {
+  return SHELLS.includes(path.basename(w.split("<")[0]))
+}
+
 // シェルのコマンド文字列を取るオプション。`c` を含む短いオプションの束(`-c`・`-lc`・`-ce`・`-xc`・`-cx`)と
 // pwsh の `-Command`
 function isShellCommandOption(w: string): boolean {
@@ -470,7 +475,7 @@ function parseCommands(text: string): string[][] | undefined {
     // (`cat <<EOF | bash`)。パイプラインが終わった時点で、決まっていない heredoc は受け手がシェルでない
     const flush = (sep?: string) => {
       if (words.length > 0) commands.push(words)
-      if (words.some((w) => SHELLS.includes(path.basename(w))))
+      if (words.some(isShellWord))
         for (const entry of pending) entry.shell = true
       if (sep !== "|") for (const entry of pending) entry.shell ??= false
       words = []
@@ -503,15 +508,24 @@ function parseCommands(text: string): string[][] | undefined {
   parseList()
   if (unclosed) return undefined
   for (const words of [...commands]) {
-    const shellAt = words.findIndex((w) => SHELLS.includes(path.basename(w)))
+    const shellAt = words.findIndex(isShellWord)
     const envAt = words.findIndex((w) => path.basename(w) === "env")
     // シェルの語より後ろの、コマンド文字列を取るオプションの値。値は、その後ろで最初の `-` で始まらない語
     // (`bash -c -e "…"` の `-e` は読み飛ばす)
     const shellValues = new Set<number>()
     for (let j = shellAt + 1; shellAt !== -1 && j < words.length; j++) {
       if (!isShellCommandOption(words[j])) continue
+      // `-o`・`-O` と、束の中の `o`・`O` は、後ろの語を値に取る(`bash -ceuo pipefail '…'`)
+      const optionValues = (w: string) => (w.match(/[oO]/g) ?? []).length
+      let skip = /^-[a-zO]+$/.test(words[j]) ? optionValues(words[j]) : 0
       let v = j + 1
-      while (v < words.length && words[v].startsWith("-")) v++
+      while (v < words.length) {
+        if (words[v].startsWith("-")) {
+          if (/^-[a-zO]+$/.test(words[v])) skip += optionValues(words[v])
+        } else if (skip > 0) skip--
+        else break
+        v++
+      }
       if (v < words.length) shellValues.add(v)
     }
     for (let k = 1; k < words.length; k++) {
@@ -535,8 +549,10 @@ function parseCommands(text: string): string[][] | undefined {
     }
     // here-string でシェルへ渡す文字列(`bash <<< "…"`・`bash <<<"…"`)
     for (let k = 0; shellAt !== -1 && k < words.length; k++) {
-      if (k < shellAt || !words[k].startsWith("<<<")) continue
-      const value = words[k].length > 3 ? words[k].slice(3) : words[k + 1]
+      const at = words[k].indexOf("<<<")
+      if (k < shellAt || at === -1) continue
+      const value =
+        words[k].length > at + 3 ? words[k].slice(at + 3) : words[k + 1]
       if (value === undefined) continue
       const inner = parseCommands(value)
       if (inner === undefined) return undefined
@@ -1853,13 +1869,18 @@ const RESERVED_WORDS = new Set([
 // xargs・find の -exec などの後ろの語の添字
 function commandPositions(words: string[]): number[] {
   const out = new Set<number>()
-  let head = 0
-  while (
-    head < words.length &&
-    (/^[A-Za-z_]\w*\+?=/.test(words[head]) || RESERVED_WORDS.has(words[head]))
-  )
-    head++
-  if (head < words.length) {
+  // コマンドの始まり。行頭と、語の途中にある予約語の後ろ(`function f { rm -rf ~/x; }`)
+  const starts = [0]
+  words.forEach((w, k) => {
+    if (RESERVED_WORDS.has(w)) starts.push(k + 1)
+  })
+  for (let head of starts) {
+    while (
+      head < words.length &&
+      (/^[A-Za-z_]\w*\+?=/.test(words[head]) || RESERVED_WORDS.has(words[head]))
+    )
+      head++
+    if (head >= words.length) continue
     out.add(head)
     if (COMMAND_PREFIXES.has(path.basename(words[head])))
       for (let k = head + 1; k < words.length; k++) out.add(k)
@@ -1893,14 +1914,21 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
         t.startsWith("--config-env")
     )
   )
-  // 生のコマンドと、クォートを外し `//`・`/./` を畳んだ語の列の両方に当てる(`.git//config`)
-  const writesAliasFile =
-    GIT_ALIAS_FILE_RE.test(cmd) ||
-    commands.some((words) =>
-      GIT_ALIAS_FILE_RE.test(
-        words.map((w) => (w.includes("/") ? path.normalize(w) : w)).join(" ")
+  // 設定ファイルへの書き込み(リダイレクトの行き先・tee の引数・sed -i の対象・git config --file の値)。
+  // `//`・`/./` を畳んで当てる(`.git//config`)
+  const isAliasFile = (w: string | undefined): boolean =>
+    w !== undefined &&
+    GIT_ALIAS_FILE_RE.test(w.includes("/") ? path.normalize(w) : w)
+  const writesAliasFile = commands.some(
+    (words, ci) =>
+      redirectsTo(commands, ci, isAliasFile) ||
+      teeOrSedWrites(words, isAliasFile) ||
+      words.some(
+        (w, k) =>
+          (w === "--file" && isAliasFile(words[k + 1])) ||
+          (w.startsWith("--file=") && isAliasFile(w.slice(7)))
       )
-    )
+  )
   // alias は、hook の cwd と、cd・-C で指したディレクトリの設定から読む
   let gitAliases: Map<string, string>[] | undefined
   for (const inv of invocations) {
@@ -2019,22 +2047,31 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
 // `git -C <repo> push` や `cd <repo> && git push` の run を見つけるために使う
 function targetDirs(cmd: string, cwd: string): string[] {
   const commands = parseCommands(cmd) ?? splitLoosely(cmd)
-  const dirs = cdTargets(commands)
+  // cd・pushd の行き先は、前の行き先へ積み重ねて解く(cwdCandidatesOf)
+  const dirs = cwdCandidatesOf(commands, cwd) ?? [
+    cwd,
+    ...cdTargets(commands).map((d) => path.resolve(cwd, expandHome(d)))
+  ]
   for (const words of commands)
     for (const [k, w] of words.entries()) {
       if ((w === "-C" || w === "--chdir") && words[k + 1])
-        dirs.push(words[k + 1])
-      else if (w.startsWith("--chdir=")) dirs.push(w.slice("--chdir=".length))
+        dirs.push(path.resolve(cwd, expandHome(words[k + 1])))
+      else if (w.startsWith("--chdir="))
+        dirs.push(path.resolve(cwd, expandHome(w.slice("--chdir=".length))))
     }
-  return dirs.map((d) => path.resolve(cwd, expandHome(d)))
+  return [...new Set(dirs)]
 }
 
-// find の絞り込み
+// find の絞り込み。値が 1 以上の -mindepth も絞り込みに数える
 const FIND_FILTERS = new Set(
-  "-name -iname -path -ipath -regex -iregex -mindepth -newer -mmin -mtime -type".split(
-    " "
-  )
+  "-name -iname -path -ipath -regex -iregex".split(" ")
 )
+function hasFindFilter(words: string[]): boolean {
+  return words.some(
+    (w, k) =>
+      FIND_FILTERS.has(w) || (w === "-mindepth" && Number(words[k + 1]) >= 1)
+  )
+}
 
 // 作業ツリー外への rm -rf を判定する。止めるなら true を返す。
 // - 対象は、コマンドの位置と xargs・find -exec の後ろの rm で、再帰と強制のオプションが揃うものだけである。
@@ -2051,11 +2088,13 @@ const FIND_FILTERS = new Set(
 // - find -exec の後ろの rm は、`{}` を find の始点として判定する。絞り込み(-name など)が無ければ始点そのものも
 //   消えるので引数そのもの、あれば切った親と同じに扱う(ただし作業ツリーのルートも通す)。
 function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
-  const commands = parseCommands(cmd) ?? splitLoosely(cmd)
+  const parsed = parseCommands(cmd)
+  const commands = parsed ?? splitLoosely(cmd)
   // scan は、絞り込みのある find の始点
   const targets: { arg: string; scan?: boolean }[] = []
+  // 字句解析できず厳しい側に読み直したときは、rm の語をすべて起動とみなす
   for (const words of commands)
-    for (const k of commandPositions(words)) {
+    for (const k of parsed ? commandPositions(words) : words.keys()) {
       if (path.basename(words[k]) !== "rm") continue
       // リダイレクトの演算子と行き先は引数に数えない(teeOrSedWrites と同じ除き方)
       const args: string[] = []
@@ -2063,8 +2102,8 @@ function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
       for (let j = 0; j < rest.length; j++) {
         const op = rest[j].search(/[<>]/)
         if (op === -1) args.push(rest[j])
+        else if (/^(\d*|&)[<>]+&?$/.test(rest[j])) j++
         else if (op > 0) args.push(rest[j].slice(0, op))
-        else if (/^[<>]+$/.test(rest[j])) j++
       }
       const sep = args.indexOf("--")
       const flags = args
@@ -2091,9 +2130,7 @@ function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
         const starts = (dash === -1 ? rel : rel.slice(0, dash)).filter(
           (w) => w !== ""
         )
-        const scan = rel
-          .concat(words.slice(exec))
-          .some((w) => FIND_FILTERS.has(w))
+        const scan = hasFindFilter(rel)
         for (const a of paths)
           if (a === "{}")
             for (const start of starts.length ? starts : ["."])
@@ -2144,6 +2181,8 @@ function rmRecursiveForceOutside(cmd: string, cwd: string): boolean {
     const parts = word.split("/")
     const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg))
     const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/"
+    // 切った区切りより後ろに .. があると、親の外へ出る
+    if (cut !== -1 && parts.slice(cut + 1).includes("..")) return true
     const mode = cut !== -1 ? "parent" : scan ? "scan" : "exact"
     if (
       ![path.resolve(target), resolvePhysicalPath("/", target)].every((m) =>

@@ -64,6 +64,16 @@ test("作業ツリーの中と /tmp の下の削除は、絶対パスで指し�
     "git checkout -b fix/rm-rf-home",
     "echo rm -rf /usr/local/x",
     "git rm -rf --cached /usr/local/x",
+    // リダイレクトの演算子と行き先は引数に数えない
+    `rm -rf ${root}/build 2> /dev/null`,
+    `rm -rf ${root}/build &> /dev/null`,
+    `rm -rf ${root}/dist ${root}/coverage 2> /dev/null; pnpm build`,
+    `rm -rf ${root}/build >> /dev/null 2>&1`,
+    "rm -rf build 2> /dev/null",
+    "rm -rf build &> /dev/null",
+    "rm -rf dist coverage 2> /dev/null; pnpm build",
+    // 絞り込みのある find
+    "find /tmp -maxdepth 1 -name 'vitest-*' -exec rm -rf {} +",
     // 引数が無い削除
     "find . -name '*.log' | xargs rm -rf",
     "rm -rf"
@@ -263,4 +273,39 @@ test("cd で動いた先の作業ツリーも候補にし、git の作業ツリ�
   expect(verdict(bare, "rm -rf /tmp/other")).toBe(undefined)
   expect(verdict(bare, `rm -rf ${bare}/build`)).toBe("deny")
   expect(verdict(bare, `cd ${root} && rm -rf ${root}/build`)).toBe(undefined)
+})
+
+test("切った区切りより後ろの .. と、絞り込みにならない find の条件は止める", () => {
+  const root = newProject()
+  for (const command of [
+    `rm -rf ${root}/dist/*/../../..`,
+    `rm -rf ${root}/dist/$D/..`,
+    `find ${root} -type d -exec rm -rf {} +`,
+    `find ${root} -mmin +60 -exec rm -rf {} +`,
+    `find ${root} -newer x -exec rm -rf {} +`,
+    `find ${root} -mindepth 0 -exec rm -rf {} +`,
+    `find ${root} -exec echo x \\; -name y -exec rm -rf {} +`
+  ])
+    expect(verdict(root, command), command).toBe("deny")
+  for (const command of [
+    `find ${root} -mindepth 1 -exec rm -rf {} +`,
+    `find ${root} -path '*/node_modules' -exec rm -rf {} +`,
+    `find ${root} -iname '*.tmp' -exec rm -rf {} +`
+  ])
+    expect(verdict(root, command), command).toBe(undefined)
+})
+
+test("heredoc・here-string の受け手の直後に空白が無い形と、関数の中の削除と、字句解析できない行の削除を止める", () => {
+  const root = newProject()
+  for (const command of [
+    "bash<<'EOF'\nrm -rf /usr/local/x\nEOF",
+    "bash<<<'rm -rf /usr/local/x'",
+    "function f { rm -rf ~/x; }; f",
+    "f() { rm -rf ~/x; }; f",
+    "while true; do rm -rf ~/x; done",
+    // 字句解析できない行は、rm の語をすべて起動とみなす
+    "echo don't; rm -rf /usr/local/x",
+    "echo x | tee n <<END-OF-MSG\nhello\nEND-OF-MSG\nrm -rf /usr/local/x"
+  ])
+    expect(verdict(root, command), command).toBe("deny")
 })

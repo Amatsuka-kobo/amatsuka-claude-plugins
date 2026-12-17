@@ -59,9 +59,9 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 
 | # | 読み方 | 使う分岐 | 止まる正当なコマンドの例 | 区分 | 方針 |
 | --- | --- | --- | --- | --- | --- |
-| F1 | 引用符・引数・heredoc の本文の中の `git push` も push と読む(`gitCommandsByLines`) | #3・#4・#8〜#11・#21・#29 | `git commit -m "… git push …"`、`grep "git push" docs` | 意図した回避 | 絞る(#594)。変えるのは、push かを決める `isGitPush`(1943 行)と、#21 の `certain`(2042 行)の 2 か所で、どちらも字句解析(`parseCommands`)の読み方だけにする。#3・#4 は今の読み方のまま残す。`gitCommandsByLines` は #5 がパスを読むのにも使うので、関数は替えない。字句解析は `bash -c`・`eval`・`$(…)`・`xargs` の中の push も読む。`git submodule foreach` の値と、`git rebase` の `-x`・`--exec` の値も、`bash -c` と同じく中のコマンドとして読み直す。受け手がシェル(`bash`・`sh`・`zsh`・`dash`・`ksh`・`su`・`runuser`・`fish`・`pwsh`。`cat <<EOF | bash` のように同じパイプラインにあるものを含む)の heredoc と here-string の本文も、コマンドとして読み直す。`-c` は `c` を含む短いオプションの束(`-ce`・`-xc`)と、後ろに別のオプションが続く形(`-c -e`)も受け、pwsh は `-Command` も受ける。受け手がシェルでない heredoc(`cat > file <<EOF`)の本文は読まない |
-| F2 | 設定の置き場を変えうる書き方があると、git と gh の未知のサブコマンドを push・PR の作成とみなす(`CONFIG_RELOCATION_RE`・`GH_CONFIG_RELOCATION_RE`) | #8〜#10・#12・#21・#28 | `cd x && git st` のような、push でない alias | 意図した回避 | 外す(#594)。alias は、hook の cwd と、`cd`・`-C` で指した各ディレクトリ(`targetDirs`)の設定から中身を読み、push かを決める(`readAliases`・`aliasPushes`)。F3 で残す検出は外さない |
-| F3 | 同じコマンドで alias を定義していると、未知のサブコマンドを push とみなす。定義は `-c alias.…`・`git config alias.…`・`include.path`・`.git/config` や `gitconfig` への書き込み・`[alias]`、gh の `alias set`・`alias import` で見分ける | #8〜#10・#21・#28 | `git -c alias.st=status st` | 判定できない | 残す。定義はコマンドの中にあり、hook はまだ設定に無い alias を読めない。`CONFIG_RELOCATION_RE` と `definesGhAlias` のうち、定義を見分ける部分は F2 で外さずに残す |
+| F1 | 引用符・引数・heredoc の本文の中の `git push` も push と読む(`gitCommandsByLines`) | #3・#4・#8〜#11・#21・#29 | `git commit -m "… git push …"`、`grep "git push" docs` | 意図した回避 | 絞る(#594)。変えるのは、push かを決める `isGitPush`(1943 行)と、#21 の `certain`(2042 行)の 2 か所で、どちらも字句解析(`parseCommands`)の読み方だけにする。#3・#4 は今の読み方のまま残す。`gitCommandsByLines` は #5 がパスを読むのにも使うので、関数は替えない。字句解析は `bash -c`・`eval`・`$(…)`・`xargs` の中の push も読む。`git submodule foreach` の値と、`git rebase` の `-x`・`--exec` の値も、`bash -c` と同じく中のコマンドとして読み直す。受け手がシェル(`bash`・`sh`・`zsh`・`dash`・`ksh`・`su`・`runuser`・`fish`・`pwsh`。`cat <<EOF | bash` のように同じパイプラインにあるものを含む)の heredoc と here-string の本文も、コマンドとして読み直す。`-c` は `c` を含む短いオプションの束(`-ce`・`-xc`)と、後ろに別のオプションが続く形(`-c -e`)も受け、pwsh は `-Command` も受ける。語は最初の `<` から後ろを切ってシェルと照らすので、`bash<<'EOF'`・`bash<<<'…'` も読む。`-c` の前後の `-o`・`-O`(束の中の `o`・`O` を含む)は後ろの語を値に取るので、飛ばして次の語を値とする(`bash -ceuo pipefail '…'`)。受け手がシェルでない heredoc(`cat > file <<EOF`)の本文は読まない |
+| F2 | 設定の置き場を変えうる書き方があると、git と gh の未知のサブコマンドを push・PR の作成とみなす(`CONFIG_RELOCATION_RE`・`GH_CONFIG_RELOCATION_RE`) | #8〜#10・#12・#21・#28 | `cd x && git st` のような、push でない alias | 意図した回避 | 外す(#594)。alias は、hook の cwd と、`cd`(前の `cd` の行き先へ積み重ねて解く)・`-C` で指した各ディレクトリ(`targetDirs`)の設定から中身を読み、push かを決める(`readAliases`・`aliasPushes`)。F3 で残す検出は外さない |
+| F3 | 同じコマンドで alias を定義していると、未知のサブコマンドを push とみなす。定義は `-c alias.…`・`git config alias.…`・`include.path`・`.git/config` や `gitconfig` への書き込み(リダイレクトの行き先・`tee` の引数・`sed -i` の対象・`git config --file` の値。読むだけの `grep`・`cat` は含まない)・`[alias]`、gh の `alias set`・`alias import` で見分ける | #8〜#10・#21・#28 | `git -c alias.st=status st` | 判定できない | 残す。定義はコマンドの中にあり、hook はまだ設定に無い alias を読めない。`CONFIG_RELOCATION_RE` と `definesGhAlias` のうち、定義を見分ける部分は F2 で外さずに残す |
 | F4 | `cd` の行き先の組み合わせ(cwd の候補)が 256 を超えると、書き込み先を見ずに拒否する(`MAX_CWD_CANDIDATES`) | #5 | `cd` を多く重ねたコマンド | 判定できない | 残す。ほぼ起きない |
 | F5 | コマンドの文字列全体に、`/` か `~` で始まる引数への再帰の削除の正規表現を当てる | #1 | 作業ツリーの中を絶対パスで指す削除、削除のコマンドを語に含む `grep` | 取り違え | 絞る(#594。下の「F5 の読み方」) |
 | F6 | 語の位置を問わず `git-push` などの実体の名前を push と読む(`GIT_PUSH_BINARY_RE`) | #8〜#10・#21・#28 | `git checkout -b fix/git-push` | 取り違え | 絞る(#594)。コマンドの位置の語と、前置き(`env`・`sudo`・`timeout` など)の後ろの語と、`xargs`・`find -exec` の後ろの語だけを読む |
@@ -71,17 +71,17 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 
 #1 は、字句解析で読んだ `rm` の起動ごとに、次のように判定する。条件を増やすと条件どうしが食い違うので、前の実装に近い単純な形にする。
 
-- `rm` は、コマンドの位置の語と、前置き(`env`・`sudo`・`timeout`・`eval` など)の後ろの語、`xargs`・`find -exec` の後ろの語だけを起動と読む。`echo rm -rf …`・`git rm -rf …` は判定しない。
+- `rm` は、コマンドの位置の語と、前置き(`env`・`sudo`・`timeout`・`eval` など)の後ろの語、`xargs`・`find -exec` の後ろの語、語の途中にある `{`・`then`・`do`・`else`・`elif`・`!` の後ろの語だけを起動と読む(`function f { rm -rf ~/x; }` の `rm` を読む)。字句解析できず厳しい側に読み直したときは、`rm` の語をすべて起動とみなす。`echo rm -rf …`・`git rm -rf …` は判定しない。
 - 再帰と強制のオプションは、`r`・`R` と `f` を含む短いオプションの組み合わせ(`-rf`・`-fr`・`-Rf`・`-rfv`・`-r -f`)と、`--recursive`・`--force` で読む。両方があるときだけ判定する。
-- 引数から、リダイレクトの演算子(`>`・`>>`・`2>`・`&>` など)とその行き先を除く(`teeOrSedWrites` と同じ除き方)。
+- 引数から、リダイレクトの演算子(`>`・`>>`・`2>`・`&>` など)とその行き先を除く。演算子と fd 番号だけの語(`2>`・`&>`)は、その語と次の語を除く。
 - 判定するのは、`/`・`~`・`$HOME`・`${HOME}` で始まる引数だけにする。相対パスと、ほかの変数・コマンド置換で始まる引数は判定しない。
-- 判定する引数は `expandHome` で先頭を展開し、区切りごとに見て、変数(`$`)・コマンド置換・グロブ(`*`・`?`・`[`・`{`)・`{}` を含む最初の区切りの手前までを「消す対象」とする。含まなければ引数そのものを消す対象とする(`~/${NAME}` はホーム、`<root>/$D` は `<root>`、`<root>/dist/*.js` は `<root>/dist`、`/tmp/vitest-*` は `/tmp`)。ファイルへの展開はしない。
+- 判定する引数は `expandHome` で先頭を展開し、区切りごとに見て、変数(`$`)・コマンド置換・グロブ(`*`・`?`・`[`・`{`)・`{}` を含む最初の区切りの手前までを「消す対象」とする。含まなければ引数そのものを消す対象とする(`~/${NAME}` はホーム、`<root>/$D` は `<root>`、`<root>/dist/*.js` は `<root>/dist`、`/tmp/vitest-*` は `/tmp`)。ファイルへの展開はしない。切った区切りより後ろに `..` の区切りがあれば、親の外へ出るので止める。
 - 消す対象は、`..` と symlink を解決してから判定する。
   - 引数そのもの(区切りに特殊な文字が無い)のとき、通すのは `/tmp` の下と、作業ツリーの中(ルートそのものと、区切りとして `.git`・`.claude/worktrees`・`.codiel/worktrees` を含むパスを除く)だけにする。
   - 手前で切った親のとき、その配下を消すので、`/tmp` そのものも通す。作業ツリーのルートそのものは止める。
   - どちらも、消す対象が `<root>/.git`・`<root>/.claude/worktrees`・`<root>/.codiel/worktrees` の祖先(`.claude`・`.codiel`)なら止める。
 - 作業ツリーは、cwd と `cd`・`pushd` の行き先の候補(`cwdCandidatesOf`)のものである(`git rev-parse --show-toplevel`)。ルートがホームかその祖先の作業ツリーは使わない。
-- `find` の `-exec`・`-execdir` の後ろの `rm` は、`{}` の代わりに `find` の始点(`find` と最初の `-` で始まる語の間の語。無ければ `.`)を判定する。絞り込み(`-name`・`-iname`・`-path`・`-ipath`・`-regex`・`-iregex`・`-mindepth`・`-newer`・`-mmin`・`-mtime`・`-type`)が無ければ始点そのものも消えるので、引数そのものと同じに判定する。あれば、切った親と同じに判定し、作業ツリーのルートも通す。
+- `find` の `-exec`・`-execdir` の後ろの `rm` は、`{}` の代わりに `find` の始点(`find` と最初の `-` で始まる語の間の語。無ければ `.`)を判定する。絞り込み(`-exec`・`-execdir` より前の `-name`・`-iname`・`-path`・`-ipath`・`-regex`・`-iregex` と、値が 1 以上の `-mindepth`。`-type`・`-mmin`・`-mtime`・`-newer` は数えない)が無ければ始点そのものも消えるので、引数そのものと同じに判定する。あれば、切った親と同じに判定し、作業ツリーのルートも通す。
 
 ## #594 が追随する箇所
 

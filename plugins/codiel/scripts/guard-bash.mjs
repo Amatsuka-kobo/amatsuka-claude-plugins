@@ -466,6 +466,9 @@ var SHELLS = [
   "fish",
   "pwsh"
 ];
+function isShellWord(w) {
+  return SHELLS.includes(path3.basename(w.split("<")[0]));
+}
 function isShellCommandOption(w) {
   return /^-[A-Za-z]*c[A-Za-z]*$/.test(w) || /^-command$/i.test(w);
 }
@@ -572,7 +575,7 @@ function parseCommands(text) {
     let closed = false;
     const flush = (sep) => {
       if (words.length > 0) commands.push(words);
-      if (words.some((w) => SHELLS.includes(path3.basename(w))))
+      if (words.some(isShellWord))
         for (const entry of pending) entry.shell = true;
       if (sep !== "|") for (const entry of pending) entry.shell ??= false;
       words = [];
@@ -604,13 +607,21 @@ function parseCommands(text) {
   parseList();
   if (unclosed) return void 0;
   for (const words of [...commands]) {
-    const shellAt = words.findIndex((w) => SHELLS.includes(path3.basename(w)));
+    const shellAt = words.findIndex(isShellWord);
     const envAt = words.findIndex((w) => path3.basename(w) === "env");
     const shellValues = /* @__PURE__ */ new Set();
     for (let j = shellAt + 1; shellAt !== -1 && j < words.length; j++) {
       if (!isShellCommandOption(words[j])) continue;
+      const optionValues = (w) => (w.match(/[oO]/g) ?? []).length;
+      let skip = /^-[a-zO]+$/.test(words[j]) ? optionValues(words[j]) : 0;
       let v = j + 1;
-      while (v < words.length && words[v].startsWith("-")) v++;
+      while (v < words.length) {
+        if (words[v].startsWith("-")) {
+          if (/^-[a-zO]+$/.test(words[v])) skip += optionValues(words[v]);
+        } else if (skip > 0) skip--;
+        else break;
+        v++;
+      }
       if (v < words.length) shellValues.add(v);
     }
     for (let k = 1; k < words.length; k++) {
@@ -630,8 +641,9 @@ function parseCommands(text) {
       commands.push(...inner);
     }
     for (let k = 0; shellAt !== -1 && k < words.length; k++) {
-      if (k < shellAt || !words[k].startsWith("<<<")) continue;
-      const value = words[k].length > 3 ? words[k].slice(3) : words[k + 1];
+      const at = words[k].indexOf("<<<");
+      if (k < shellAt || at === -1) continue;
+      const value = words[k].length > at + 3 ? words[k].slice(at + 3) : words[k + 1];
       if (value === void 0) continue;
       const inner = parseCommands(value);
       if (inner === void 0) return void 0;
@@ -1435,10 +1447,14 @@ var RESERVED_WORDS = /* @__PURE__ */ new Set([
 ]);
 function commandPositions(words) {
   const out = /* @__PURE__ */ new Set();
-  let head = 0;
-  while (head < words.length && (/^[A-Za-z_]\w*\+?=/.test(words[head]) || RESERVED_WORDS.has(words[head])))
-    head++;
-  if (head < words.length) {
+  const starts = [0];
+  words.forEach((w, k) => {
+    if (RESERVED_WORDS.has(w)) starts.push(k + 1);
+  });
+  for (let head of starts) {
+    while (head < words.length && (/^[A-Za-z_]\w*\+?=/.test(words[head]) || RESERVED_WORDS.has(words[head])))
+      head++;
+    if (head >= words.length) continue;
     out.add(head);
     if (COMMAND_PREFIXES.has(path3.basename(words[head])))
       for (let k = head + 1; k < words.length; k++) out.add(k);
@@ -1465,9 +1481,10 @@ function remoteWrites(cmd, cwd) {
       (t) => /(^|=)(alias|include|includeif)\./i.test(t) || t.startsWith("--config-env")
     )
   );
-  const writesAliasFile = GIT_ALIAS_FILE_RE.test(cmd) || commands.some(
-    (words) => GIT_ALIAS_FILE_RE.test(
-      words.map((w) => w.includes("/") ? path3.normalize(w) : w).join(" ")
+  const isAliasFile = (w) => w !== void 0 && GIT_ALIAS_FILE_RE.test(w.includes("/") ? path3.normalize(w) : w);
+  const writesAliasFile = commands.some(
+    (words, ci) => redirectsTo(commands, ci, isAliasFile) || teeOrSedWrites(words, isAliasFile) || words.some(
+      (w, k) => w === "--file" && isAliasFile(words[k + 1]) || w.startsWith("--file=") && isAliasFile(w.slice(7))
     )
   );
   let gitAliases;
@@ -1564,33 +1581,41 @@ function remoteWrites(cmd, cwd) {
 }
 function targetDirs(cmd, cwd) {
   const commands = parseCommands(cmd) ?? splitLoosely(cmd);
-  const dirs = cdTargets(commands);
+  const dirs = cwdCandidatesOf(commands, cwd) ?? [
+    cwd,
+    ...cdTargets(commands).map((d) => path3.resolve(cwd, expandHome(d)))
+  ];
   for (const words of commands)
     for (const [k, w] of words.entries()) {
       if ((w === "-C" || w === "--chdir") && words[k + 1])
-        dirs.push(words[k + 1]);
-      else if (w.startsWith("--chdir=")) dirs.push(w.slice("--chdir=".length));
+        dirs.push(path3.resolve(cwd, expandHome(words[k + 1])));
+      else if (w.startsWith("--chdir="))
+        dirs.push(path3.resolve(cwd, expandHome(w.slice("--chdir=".length))));
     }
-  return dirs.map((d) => path3.resolve(cwd, expandHome(d)));
+  return [...new Set(dirs)];
 }
 var FIND_FILTERS = new Set(
-  "-name -iname -path -ipath -regex -iregex -mindepth -newer -mmin -mtime -type".split(
-    " "
-  )
+  "-name -iname -path -ipath -regex -iregex".split(" ")
 );
+function hasFindFilter(words) {
+  return words.some(
+    (w, k) => FIND_FILTERS.has(w) || w === "-mindepth" && Number(words[k + 1]) >= 1
+  );
+}
 function rmRecursiveForceOutside(cmd, cwd) {
-  const commands = parseCommands(cmd) ?? splitLoosely(cmd);
+  const parsed = parseCommands(cmd);
+  const commands = parsed ?? splitLoosely(cmd);
   const targets = [];
   for (const words of commands)
-    for (const k of commandPositions(words)) {
+    for (const k of parsed ? commandPositions(words) : words.keys()) {
       if (path3.basename(words[k]) !== "rm") continue;
       const args = [];
       const rest = words.slice(k + 1);
       for (let j = 0; j < rest.length; j++) {
         const op = rest[j].search(/[<>]/);
         if (op === -1) args.push(rest[j]);
+        else if (/^(\d*|&)[<>]+&?$/.test(rest[j])) j++;
         else if (op > 0) args.push(rest[j].slice(0, op));
-        else if (/^[<>]+$/.test(rest[j])) j++;
       }
       const sep = args.indexOf("--");
       const flags = args.slice(0, sep === -1 ? args.length : sep).filter((a) => a.startsWith("-"));
@@ -1608,7 +1633,7 @@ function rmRecursiveForceOutside(cmd, cwd) {
         const starts = (dash === -1 ? rel : rel.slice(0, dash)).filter(
           (w) => w !== ""
         );
-        const scan = rel.concat(words.slice(exec)).some((w) => FIND_FILTERS.has(w));
+        const scan = hasFindFilter(rel);
         for (const a of paths)
           if (a === "{}")
             for (const start of starts.length ? starts : ["."])
@@ -1653,6 +1678,7 @@ function rmRecursiveForceOutside(cmd, cwd) {
     const parts = word.split("/");
     const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg));
     const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/";
+    if (cut !== -1 && parts.slice(cut + 1).includes("..")) return true;
     const mode = cut !== -1 ? "parent" : scan ? "scan" : "exact";
     if (![path3.resolve(target), resolvePhysicalPath("/", target)].every(
       (m) => allowed(m, mode)

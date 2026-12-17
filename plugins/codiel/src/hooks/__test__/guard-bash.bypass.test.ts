@@ -172,7 +172,13 @@ test("cd・-C で指したディレクトリの alias の push と、同じコ�
   fs.mkdirSync(other)
   git(other, "init", "-q")
   git(other, "config", "alias.p", "push")
+  const nested = path.join(parent, "sub", "other")
+  fs.mkdirSync(nested, { recursive: true })
+  git(nested, "init", "-q")
+  git(nested, "config", "alias.p", "push")
   for (const command of [
+    // cd の行き先は、前の行き先へ積み重ねて解く
+    `cd ${parent}/sub && cd other && git p origin x`,
     `git -C ${other} p origin x`,
     `cd ${other} && git p origin x`,
     `env -C ${other} git p origin x`,
@@ -561,4 +567,37 @@ test("git-push は、前置きの後ろと予約語の後ろの語も、コマ�
     "git checkout -b fix/git-push"
   ])
     expect(decision(root, command), command).toBe(undefined)
+})
+
+test("設定ファイルを読むだけのコマンドは alias の定義とみなさず、書き込むコマンドは止める", () => {
+  const root = setupRun()
+  for (const command of [
+    "grep -n git .git/config",
+    "which git gh && cat ~/.gitconfig",
+    "cat .git/config | grep alias",
+    "git config --file x.cfg --list",
+    "grep -n git .git/config; git log -1"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+  for (const command of [
+    "echo '[alias]' | tee -a .git/config && git p origin x",
+    "sed -i 's/a/b/' .git/config && git p origin x",
+    "git config --file .git/config alias.p push && git p origin x",
+    "git config --file=.git/config alias.p push && git p origin x",
+    "echo x >> ~/.gitconfig && git p origin x"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+})
+
+test("heredoc の受け手の直後に空白が無い形と、-c の束の中の -o の値を読み飛ばして push を読む", () => {
+  const root = setupRun()
+  for (const command of [
+    "bash<<'EOF'\ngit push origin codiel/demo\nEOF",
+    "bash<<<'git push origin codiel/demo'",
+    "bash -ceuo pipefail 'git push origin codiel/demo'",
+    "bash -c -o pipefail 'git push origin codiel/demo'",
+    "bash -O extglob -c 'git push origin codiel/demo'",
+    "function f { git-push origin codiel/demo; }; f"
+  ])
+    expect(decision(root, command), command).toBe("deny")
 })
