@@ -73,7 +73,7 @@ test("R-5: implement・mapped・domain x で、<runsDir>/ への書き込みは 
   const root = setupMappedRun("implement")
   const r = hook(root, "Write", path.join(root, RUN_DOC("dev-plan.md")))
   expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toBe(
+  expect(r?.permissionDecisionReason).toContain(
     `run の文書(${RUN_DOC("dev-plan.md")})は文書フェーズで書きます(implement 中の変更は想定外)`
   )
 })
@@ -83,7 +83,7 @@ test("R-6: review で <runsDir>/ への書き込みは、現行の pr・review�
   advanceRunTo(root, "review")
   const r = hook(root, "Write", path.join(root, RUN_DOC("design.md")))
   expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toBe(
+  expect(r?.permissionDecisionReason).toContain(
     `フェーズ review 中の ${RUN_DOC("design.md")} への書き込みは想定外です`
   )
 })
@@ -117,7 +117,7 @@ test("R-9: test-code の worktree の中の <runsDir>/ への書き込みは、w
   })
   const r = hook(wt, "Write", path.join(wt, RUN_DOC("design.md")))
   expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toBe(
+  expect(r?.permissionDecisionReason).toContain(
     `run の文書(${RUN_DOC("design.md")})は文書フェーズで書きます(test-code 中の変更は想定外)`
   )
   // 同じ worktree のテストファイルは W-6 のとおり通す

@@ -292,7 +292,7 @@ try {
     } catch (e) {
       emit(
         "ask",
-        `サブ intent ${sub.slug} の state を読めないため、書き込みを判定できません(${(e as Error).message})`
+        `サブ intent ${sub.slug} の state を読めないため、書き込みを判定できません(${(e as Error).message})。state を直さずに、人に state の不具合として知らせてください`
       )
     }
     // state の形が欠けていると、フェーズの規則を当てられない
@@ -305,14 +305,14 @@ try {
     )
       emit(
         "ask",
-        `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを判定できません`
+        `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを判定できません。state を直さずに、人に state の不具合として知らせてください`
       )
     // 進行中でないサブの worktree には、担当もオーケストレーターも書かない。
     // 人の判断を待つ間に書き込みを通すと、テストの保護が外れる
     if (st.status !== "active")
       emit(
         "ask",
-        `サブ intent ${sub.slug} は進行中ではありません(status: ${st.status})。worktree への書き込みは、人の判断の後に再開してから行います`
+        `サブ intent ${sub.slug} は進行中ではありません(status: ${st.status})。人の判断を待ってください。worktree への書き込みは、skills/orchestrating-runs/references/phase-workflow.md の「人への確認」で resume --sub を呼んだ後に行います`
       )
   }
   const phase = st.phase
@@ -450,7 +450,7 @@ try {
     if (INTENT_DOC_PHASES.has(phase)) pass()
     emit(
       "ask",
-      `intent 文書(${repoRel})への書き込みはこのフェーズでは想定していません(現在のフェーズ: ${phase})`
+      `intent 文書(${repoRel})への書き込みはこのフェーズでは想定していません(現在のフェーズ: ${phase})。run の外の intent 文書を書けるのは、フェーズを始める前と intent・intent-sync・triage・finalize です`
     )
   }
 
@@ -473,7 +473,7 @@ try {
       pass()
     emit(
       "ask",
-      `文書フェーズ(${phase})中にコード領域 ${codielRel} へ書き込もうとしています`
+      `文書フェーズ(${phase})中にコード領域 ${codielRel} へ書き込もうとしています。intent-sync は test-loop の後なので、ここで変えたコードはテストを経ずに PR へ出ます。コードを変えるときは、run を止めて reopen --to test-loop でやり直してください`
     )
   }
   if (CODE_PHASES.has(phase)) {
@@ -486,7 +486,7 @@ try {
       if (!config)
         emit(
           "ask",
-          `.codiel/config.json が不正なため、${phase} 中の書き込みがテストの保護に当たるか判定できません(${configError})`
+          `.codiel/config.json が不正なため、${phase} 中の書き込みがテストの保護に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`
         )
       const testsDir = config.testsDir
       const testEdit = phase === "fix-loop" && st.testEdit === true
@@ -501,7 +501,7 @@ try {
       )
         emit(
           "ask",
-          `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)`
+          `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)。テストを変えずに実装を直してください。fix-loop で所見がテストに向くときは、set-test-edit で保護を外してから書きます`
         )
     }
     // run の文書(設計書 §6.17.6)。書くのは文書フェーズだけなので、コード系フェーズの委譲が
@@ -511,7 +511,7 @@ try {
     if (!config)
       emit(
         "ask",
-        `.codiel/config.json が不正なため、${phase} 中の書き込みが run の文書(runsDir)に当たるか判定できません(${configError})`
+        `.codiel/config.json が不正なため、${phase} 中の書き込みが run の文書(runsDir)に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`
       )
     if (
       underDir(repoRel, config.runsDir) &&
@@ -519,17 +519,20 @@ try {
     )
       emit(
         "ask",
-        `run の文書(${repoRel})は文書フェーズで書きます(${phase} 中の変更は想定外)`
+        `run の文書(${repoRel})は文書フェーズで書きます(${phase} 中の変更は想定外)。run の文書の誤りは、run を止めて人に知らせてください`
       )
     // ドメインの境界は確かめない(#585)。範囲の外の変更は git で戻せ、後の test-loop と review を通る
     pass()
   }
   // pr / review / triage / finalize
   if (codielRel.startsWith(".codiel/")) pass()
-  emit("ask", `フェーズ ${phase} 中の ${codielRel} への書き込みは想定外です`)
+  emit(
+    "ask",
+    `フェーズ ${phase} 中の ${codielRel} への書き込みは想定外です。test-loop と review を経た後の変更になるので、pr・review では fix-loop の所見として、triage・finalize では adjust で直してください`
+  )
 } catch (e) {
   emit(
     "ask",
-    `guard-write の内部エラー(フェイルクローズド): ${(e as Error).message}`
+    `guard-write の内部エラー(フェイルクローズド): ${(e as Error).message}。hook の不具合として人に知らせてください`
   )
 }
