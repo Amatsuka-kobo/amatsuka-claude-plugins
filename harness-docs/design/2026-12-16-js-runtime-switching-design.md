@@ -44,7 +44,7 @@ Claude Code は、Git Bash があれば hook と Bash ツールのコマンド�
 - Windows で `.exe` 以外を受け付けないのは、`.cmd` のシムに渡した引数を cmd.exe が解釈するためである。npm と同じ形の `bun.cmd` だけを PATH に置くと、引数の `&` の後ろが別のコマンドとして実行され、`%PATH%` が展開された。
 - 失敗のメッセージには、何が起きたかと次に取れる手(値を直す・PATH に入れる・未設定にして node に戻す)を英語で書く。
 - 終了コード1を返すと、Claude Code と Grok Build は hook の失敗を「止めない失敗」として扱い、動作を続ける。Git Bash の無い Windows の PreToolUse は例外で、0 と 2 以外の終了コードでツールの呼び出しを止める。
-- PreToolUse のガードのうち、既定で有効で取り消しにくい操作を守るものには、hooks.json に `"onFailure": "block"` を付けて、どの環境でも止める。
+- PreToolUse・PermissionRequest の hook には、すべて `onFailure` を明示する。既定で有効で取り消しにくい操作を守るガードには `"block"` を付け、どの環境でも止める。それ以外には `"continue"` を付け、Git Bash の無い Windows でもランチャーの失敗でツールの呼び出しを止めない。`continue` を付けないと、matcher が `*` の guidepost の hook が1回失敗しただけで、すべてのツールの呼び出しが止まる。
 
 | hook | 守る操作 | 止めなかったときの代償 | `onFailure: "block"` |
 | --- | --- | --- | --- |
@@ -53,8 +53,11 @@ Claude Code は、Git Bash があれば hook と Bash ツールのコマンド�
 | metatron の `guard-docs` | ARCHITECTURE への直接編集(スキルの手順へ回す) | 直接の編集が1回通る。git で取り消せる | 付けない |
 | agent-policy の `delegation-gate` | 保護対象への直接編集(委譲へ回す)。既定で無効 | 付けると、ゲートを使わない利用者でもランチャーの失敗で Edit と Write が止まる | 付けない |
 
+`"continue"` を付けるのは、guidepost・pitcrew の `inject-pre-tool-use`、metatron の `inject-folder-context` と `guard-docs`、raphael の `inoculate`、agent-policy の `delegation-gate` である。2026-12-17 の時点の hooks.json から数えたもので、各 Story で PreToolUse・PermissionRequest の hook を数え直す。
+
+- codiel の `guard-bash` の matcher は `Bash` だけなので、PowerShell ツールで実行したコマンドは検査しない。今もある制限で、`Bash|PowerShell` に広げるか(ガードに PowerShell の構文の解析が要る)は codiel の Story で決める。
 - `onFailure: "block"` は、ランチャーの失敗のほか、ガード自体の例外による異常終了とタイムアウトでも止める。付ける Story では、ガードの例外がどの終了コードで終わるかを確かめ、止めてよいかを決める。
-- `onFailure` は Claude Code 2.1.295 以降だけが読む。Grok Build と Codex には無いので `grok-hooks.json` には付けず、両方のガードは不正な値のときに止まらない。これを許容する。
+- `onFailure` は、Claude Code 2.1.295 以降と Codex 0.174.0 が読む。Codex の既定は `continue` で、`block` も効く(Codex の本体の文字列とソースで確認)。Grok Build が読むかは確かめていない【要確認】ので、`grok-hooks.json` にも同じ値を書き、読まない場合はガードが不正な値のときに止まらない。
 
 ランチャーが終了コード2を返す案は採らない。UserPromptSubmit では全プロンプトが処理前に止まり、Stop では同じ失敗で続行を繰り返すおそれがあるためである。
 
@@ -104,21 +107,23 @@ exec "$@"
 
 `bin/<plugin>-run.ps1` は、`bin/<plugin>-run` と同じ判定を PowerShell で書き、次の4つを加える。
 
-- 先頭で `$LASTEXITCODE = 1` にする。実行環境の起動に失敗したときに、終了コード0で終わらないようにするためである。
-- 実行環境は `Get-Command <名前> -CommandType Application` で探し、Windows では拡張子が `.exe` のものだけを使う。`.ps1` のシムを選ばないので、実行ポリシーにも左右されない。
+- 先頭で `$global:LASTEXITCODE = 1` にし、末尾を `exit $global:LASTEXITCODE` にする。実行環境の起動に失敗したときに、終了コード0で終わらないようにするためである。`$global:` を付けないと、スクリプトの中では別の変数になり、子が0や2で終わっても終了コード1を返した(pwsh 7.7 と Windows の 5.1 で実測)。
+- 実行環境は `Get-Command <名前> -CommandType Application -All` で探し、Windows では拡張子が `.exe` のものの先頭を使う。PATH の前の方に `.cmd` があっても、後ろの `.exe` を選ぶ。
 - PowerShell がカンマ区切りの引数(`a,b`)を配列として渡すので、`-join ','` で1つの文字列に戻す。
 - パイプで受けた入力があれば、子の標準入力へ渡す。
+
+Claude Code の PowerShell ツールは既定で `-ExecutionPolicy Bypass` を付けて起動するので、`.ps1` は実行ポリシーに左右されない。利用者が `CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY=1` を設定し、実行ポリシーが Restricted か AllSigned だと `.ps1` は読み込みエラーになる。エラーはスキルの実行結果に見える形で出るので、README に書く。
 
 Windows PowerShell 5.1 は、子に渡す引数から空の引数と引数の中の `"` を落とす。ランチャーで引用し直す試作は、`"` と空白の両方を含む引数を割り、`0` を空文字列にしたので採らない。代わりに、スキル本文の引数に空の引数と `"` を含む値を使わない(4のセクション)。
 
 `bin/<plugin>-mcp.exe` は、`bin/<plugin>-mcp` と同じ判定をする Windows のランチャーである。
 
-- CRT を使わない C で書き、`zig cc -target x86_64-windows-gnu -Os -s -nostdlib` で作る。取り込む DLL は KERNEL32.dll だけで、大きさは6,656バイトである。
+- CRT を使わない C で書き、zig 0.17.1 で作る。コマンドは `zig cc -target x86_64-windows-gnu -Os -s -nostdlib -fno-stack-protector -fno-builtin -isystem <zigのlib>/libc/include/any-windows-any -isystem <zigのlib>/include -Wl,--entry,entry -lkernel32` である。試作は取り込む DLL が KERNEL32.dll だけで、大きさは6,656バイトだった。試作は値の比較に `lstrcmpW` を使っていたので、文字ごとの比較に直したソースで #505 が大きさと sha256 を測り直す。
 - 実行環境は、PATH の絶対パスの要素だけを渡した `SearchPathW` で探す。カレントディレクトリと、PATH の `.`・空・相対の要素は探さない。
-- 子は `CreateProcessW` で、`STARTF_USESTDHANDLES` で標準入出力を明示的に渡して起動する。渡さない試作は、親が `DETACHED_PROCESS` で起動したときに子が標準入出力を受け取れず、応答しなかった。
+- 子は `CreateProcessW` に `CREATE_SUSPENDED` を付けて起動し、Job に入れてから再開する。標準入出力は `STARTF_USESTDHANDLES` と `GetStdHandle` の3つで明示的に渡す。渡さない試作は、親が `DETACHED_PROCESS` で起動したときに子が標準入出力を受け取れず、応答しなかった。
 - 子を Job に入れ、ランチャーが止められたら子と孫も止める。
 - 終わるまで待ち、子の終了コードを返す。
-- ソースは各プラグインの `src/native/mcp-launcher.c` に置き、2つのプラグインでバイト単位で同じにする。`.exe` は build.ts が zig で作る。テストはソースから `.exe` を作り直し、sha256 が置いてある `.exe` と一致することを確かめる。同じソースを、ファイル名・時刻・zig のキャッシュを変えて4回作り、どれも同じ sha256 になった。
+- ソースは各プラグインの `src/native/mcp-launcher.c` に置き、2つのプラグインでバイト単位で同じにする。`.exe` は build.ts が zig で作る。テストはソースから `.exe` を作り直し、sha256 が置いてある `.exe` と一致することを確かめる。zig が PATH に無いときは、このテストを飛ばす。CI では mise で zig を入れて流す。同じソースを、ファイル名・時刻・zig のキャッシュを変えて4回作り、どれも同じ sha256 になった。
 
 ARCHITECTURE の「ネイティブコードはバンドル・git に入れず、初回に取得する」は、配布するファイルの大きさを増やさないための規則である。`bin/<plugin>-mcp.exe` は1つ6,656バイトで、2つ合わせても約13KBなので、この規則の例外として git に入れる。2026-12-17 に利用者が認めた。
 
@@ -131,7 +136,7 @@ ARCHITECTURE の「ネイティブコードはバンドル・git に入れず、
 
 改行と実行ビットは次のように固定する。
 
-- ルートの `.gitattributes` に `plugins/*/bin/* text eol=lf` と `*.exe binary` を書く。CRLF の sh のランチャーは構文エラーになり、終了コード2で全 hook を止めた。
+- ルートの `.gitattributes` に `plugins/*/bin/*-run text eol=lf`・`plugins/*/bin/*-mcp text eol=lf`・`*.exe binary` を書く。CRLF の sh のランチャーは構文エラーになり、終了コード2で全 hook を止めた。`plugins/*/bin/*` のように広く書くと、行の順番しだいで `.exe` が text として扱われ、CR が消えた。
 - sh のランチャーは git の mode を 100755 にする。Linux のローカルのマーケットプレイスでは、Claude Code・Codex・Grok Build のどれもキャッシュへのコピーで実行ビットを保った。
 - 全プラグインのランチャーが同じ中身であることと CR を含まないことは、`plugins/agent-policy/src/__test__/launchers.test.ts` の1本で確かめる。このテストは全プラグインの `bin/` をファイルとして読んで比べ、import はしない。テストと `.gitattributes` は #504 で作り、後続の Story はこのテストを通す。
 
@@ -154,16 +159,16 @@ Deno の下限は 2.9 とする。2.9 から、`node:` の付かない組み込�
 1行は、sh が読むと前半で `bin/<plugin>-run` を `exec` し、PowerShell が読むと前半をコメントとして飛ばして後半を実行する。例は metatron の `inject-context.mjs SessionStart` である。
 
 ```text
-echo `# <#` >/dev/null; exec sh "${CLAUDE_PLUGIN_ROOT}/bin/metatron-run" inject-context.mjs SessionStart #> | Out-Null; $LASTEXITCODE = 1; $r = $env:AMATSUKA_JS_RUNTIME; if (!$r) { $r = 'node' }; $n = 'NUL'; if (!$env:OS) { $n = '/dev/null' }; if ($r -ceq 'node') { $p = @() } elseif ($r -ceq 'bun') { $p = "--config=$n", '--no-env-file' } elseif ($r -ceq 'deno') { $p = 'run', '-A', '--no-config' } else { [Console]::Error.WriteLine("AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $r). Set one of them, or unset it to use node."); exit 1 }; $e = Get-Command $r -CommandType Application -ErrorAction Ignore | Select-Object -First 1; if (!$e -or ($env:OS -and $e.Extension -ne '.exe')) { [Console]::Error.WriteLine("$r not found in PATH as an .exe (AMATSUKA_JS_RUNTIME=$r). Add $r to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node."); exit 1 }; & $e.Source @p "${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs" SessionStart; exit $LASTEXITCODE
+echo `# <#` >/dev/null; exec sh "${CLAUDE_PLUGIN_ROOT}/bin/metatron-run" inject-context.mjs SessionStart #> | Out-Null; $global:LASTEXITCODE = 1; $r = $env:AMATSUKA_JS_RUNTIME; if (!$r) { $r = 'node' }; $n = 'NUL'; if (!$env:OS) { $n = '/dev/null' }; if ($r -ceq 'node') { $p = @() } elseif ($r -ceq 'bun') { $p = "--config=$n", '--no-env-file' } elseif ($r -ceq 'deno') { $p = 'run', '-A', '--no-config' } else { [Console]::Error.WriteLine("AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $r). Set one of them, or unset it to use node."); exit 1 }; $e = Get-Command $r -CommandType Application -All -ErrorAction Ignore | Where-Object { !$env:OS -or $_.Extension -eq '.exe' } | Select-Object -First 1; if (!$e) { [Console]::Error.WriteLine("$r not found in PATH as an .exe (AMATSUKA_JS_RUNTIME=$r). Add $r to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node."); exit 1 }; & $e.Source @p "${CLAUDE_PLUGIN_ROOT}/scripts/inject-context.mjs" SessionStart; exit $global:LASTEXITCODE
 ```
 
 - sh では、バッククォートの中が空のコマンド置換になり、`#>` から後ろはコメントになる。PowerShell では、`` `# `` がエスケープした `#` になり、`<#` から `#>` までがブロックコメントになる。
 - PowerShell の側は `.ps1` を呼ばず、実行環境の選択を1行に直接書く。`.ps1` を呼ぶ試作は、ファイルが無い・構文エラーのときに終了コード0で終わり、ガードが素通りになった。利用者が `CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY=1` を設定すると、Claude Code は `-ExecutionPolicy Bypass` を付けずに起動し、5.1 の既定の Restricted で `.ps1` を読めなかった。
-- 先頭の `$LASTEXITCODE = 1` で、どの失敗も終了コード1になる。
+- 先頭の `$global:LASTEXITCODE = 1` で、どの失敗も終了コード1になる。`$global:` を付けるのは、ハーネスが1行をスクリプトブロックで包んだときにも同じ結果にするためである。`$global:` が無い1行を `& { … }` で包むと、子が0で終わっても終了コード1になった。
 - 46件の1行は手で書かず、スクリプト名と引数から作る。作る関数は `plugins/agent-policy/src/__test__/helpers/hook-command.ts` に置き、全プラグインの hooks.json と grok-hooks.json の command がこの関数の出力と一致することを `launchers.test.ts` で確かめる。不一致のときは、期待する文字列をメッセージに出す。
 - `args` を使う exec 形にはしない。exec 形では、Git Bash の無い Windows で拡張子の無いランチャーを起動できない。
 - `timeout` などの他の項目は変えない。ガードの hook には、1の `onFailure` を足す。
-- Codex 向けの `commandWindows` は付けない。Codex 0.174.0 は hook を利用者のシェルで `-c` か `-Command` を付けて起動し、Windows では PowerShell を選ぶので、同じ1行が PowerShell の側で動く。cmd.exe /C で起動する場合だけ1行が壊れる【要確認】。
+- Codex 向けの `commandWindows` は付けない。Codex 0.174.0 は hook を利用者のシェルで `-c` か `-Command` を付けて起動し、Windows では PowerShell を選ぶので、同じ1行が PowerShell の側で動く。Windows で PowerShell を選ぶのはソースの記述で、実機は確かめていない。cmd.exe /C で起動する場合は1行が壊れる【要確認】。Unix の Codex は利用者のログインシェルで起動するので、fish など POSIX でないシェルでは1行が構文エラーになり、`continue` で素通りする(fish 3.7 で実測)。
 
 確かめた結果は次のとおりである。
 
@@ -176,7 +181,7 @@ echo `# <#` >/dev/null; exec sh "${CLAUDE_PLUGIN_ROOT}/bin/metatron-run" inject-
 
 PreToolUse のガードが止めたとき、AI が受け取る結果には約930文字の1行がそのまま入る。
 
-## 4. スキル・コマンド・references の本文は、ランチャーの名前で呼ぶ
+## 4. スキル・コマンド・agents・references・assets の本文は、ランチャーの名前で呼ぶ
 
 ```text
 allowed-tools: Bash(agent-policy-run setup-agents.mjs *), PowerShell(agent-policy-run setup-agents.mjs *)
@@ -193,6 +198,9 @@ allowed-tools: Bash(agent-policy-run setup-agents.mjs *), PowerShell(agent-polic
 - `printf … |` と `$(…)` は、PowerShell に無いか、承認を求められる。そのファイルの Story で、`--input` か引数で渡す形に書き直す。
 - 引数に空の文字列と `"` を含む値を使わない。Windows PowerShell 5.1 が落とすためである。値に空白を含めるときは `'…'` で囲む。
 - `node -e '…'` で書いた一行のコードは、`src/` のスクリプトにしてビルドし、ランチャーで呼ぶ。Deno には `-e` が無い。
+- スキルの一時ファイルは `${CLAUDE_PLUGIN_DATA}/tmp/<名前>.json` に書く。Claude Code がスキル本文の `${CLAUDE_PLUGIN_DATA}` を置き換えるので、Bash と PowerShell で同じ文字列になる。agents の本文では置き換わるか確かめていないので、置き場はその Story で決める【要確認】。
+- スクリプトを起動する agents の `tools` には、`Bash` に加えて `PowerShell` を書く。`--input` を使うなら `Write` も書く。Git Bash の無い Windows には Bash ツールが無い。今の該当は chat-history の `chat-recorder` と raphael の `antibody-synthesizer` である。
+- `$ARGUMENTS` のように利用者が入力した値をそのまま渡す箇所では、Windows PowerShell 5.1 で空の引数と `"` が落ちることを防げない。制限として README に書く。
 
 `bin/` が PATH に載るのは Claude Code だけである。Codex CLI と Grok Build に向けて、プラグインのルートを `<plugin-root>` などの印で書いている本文は、その本文の印の書き方を残し、references に次の1文を加える。
 
@@ -204,7 +212,8 @@ Windows の Codex は PowerShell を `-ExecutionPolicy` なしで起動し、5.1
 
 | 条件 | 結果 |
 | --- | --- |
-| Linux の Claude Code で、Bash ツールと PowerShell ツール(Bash を禁止)に同じ1行を実行させる | どちらも確認なしで実行され、node・bun・deno のどれでも同じ引数と標準入力が届いた |
+| Linux の Claude Code で、Bash ツールと PowerShell ツール(Bash を禁止)に同じ1行を実行させる | どちらも確認なしで実行され、node・bun・deno のどれでも同じ引数と標準入力が届いた。Linux の PowerShell は拡張子なしの sh を `.ps1` より先に選ぶので、`.ps1` の中身はこの実行では動いていない |
+| Windows の powershell.exe 5.1 と pwsh.exe 7 で `.ps1` を名前で呼ぶ | カンマ区切り・日本語・空白の引数が sh と同じ形で届いた。終了コードは `$global:` の版で0と2がそのまま返った |
 | 空白を含むプラグインのパスに置き、親のディレクトリにおとりの実行ファイルを置く | おとりは動かなかった |
 | `!` の埋め込みを、shell 未指定・`shell: powershell`・PowerShell ツールだけで実行する | 3通りとも動いた |
 | PowerShell の規則を式の引数(`$(…)`・`[IO.File]::…`・`>`・`&`・`--%` など10通り)で崩す | すべて拒否され、ファイルは作られなかった |
@@ -237,6 +246,8 @@ Codex CLI は `.mcp.json` の `${…}` を展開しない。Codex 向けには�
 ```json
 { "command": "./bin/cogni-code-mcp", "cwd": "./", "env_vars": ["AMATSUKA_JS_RUNTIME"] }
 ```
+
+`.codex-plugin/plugin.json` の中身と、指すファイルの名前は #505 で決める。Codex は `.codex-plugin/plugin.json` を `.claude-plugin/plugin.json` より先に読むので、jevriel では `skills/` が読まれ続けることを `codex plugin list` で確かめる。試作で確かめたのは、`skills/` を持たないプラグインで `"mcpServers": "./codex.mcp.json"` を書き、Codex が `.mcp.json` の代わりにそのファイルを読んだところまでである。
 
 Codex は `cwd: "./"` をプラグインのルートに解決する。同じ相対パスの形を `.mcp.json` に書くと、Claude Code はプロジェクトのディレクトリから解決し、プロジェクトに置いた同じ名前のファイルを承認なしで実行した。そのため、Codex 向けの宣言を分ける。
 
@@ -286,7 +297,7 @@ Deno の書き換えは文書に無い挙動である。`mise.toml` の Deno を
 | `plugins/agent-policy/src/agents/mcp.ts` | テスト用の `AGENT_POLICY_CLAUDE_BIN` があるときだけ、そのスクリプトを起動する | なし |
 | `plugins/better-agentics/src/lib/mcp.ts` | 同上 | なし |
 
-cogni-code には、bun と deno の下で言語サーバーを起動できない場合が2つある。どちらも変えずに、#505 で README に制限として書く。
+「node を必須にしない」は、プラグイン自身のコードの起動についての決まりである。cogni-code が起動する言語サーバーは利用者が入れた別のソフトウェアで、node で動くもの(typescript-language-server など)はもともと node を必要とする。そのうえで、cogni-code には、bun と deno の下で言語サーバーを起動できない場合が2つある。どちらも変えずに、#505 で README に制限として書く。
 
 - `src/language-server.ts` の `execDir`(`path.dirname(process.execPath)`)は、起動し直しではない。PATH に絶対パスの要素が無いとき、`#!/usr/bin/env node` の言語サーバーを探すために代わりに使うディレクトリである。bun と deno の下ではそのディレクトリに node が無いので、この場合の言語サーバーは起動に失敗する。
 - Windows で `.cmd` から起動する言語サーバーは、実行環境によらず `node.exe` を探す(`src/windows-command.ts`)。node の無い環境では起動できない。
@@ -385,13 +396,13 @@ for (const [name, entry] of Object.entries(entries)) {
 | `entryPoints` の名前付きオブジェクトと `outExtension` | エントリーごとに Bun.build を呼び、`naming: "<名前>.mjs"` にする |
 | `platform: "node"`・`target: "node22"` | `target: "node"`。構文を古い形へ変える指定は無い |
 | `bundle: true`・`sourcemap: false` | 既定と同じなので書かない |
-| `banner`(`createRequire`・`__filename`・`__dirname`) | 書かない |
+| `banner`(`createRequire`・`__filename`・`__dirname`) | 書かない。prompt-smith のライセンスの表示の banner は、`banner` でそのまま移す |
 | `keepNames: true` | 書かない。Bun 1.4.5 には効く指定が無い |
 
 - エントリーごとに呼ぶのは、名前をソースのファイル名と変えるためである。3つのエントリーを1回の呼び出しに渡すと、使われない関数が出力に残った。
 - Bun は `createRequire` を自動で入れる。今の banner を移すと、CJS の依存の `__filename` を Bun が宣言する箇所と重なり、node で SyntaxError になった。
 - Bun は、CJS の依存が参照する `__filename`・`__dirname` を、ビルドした機械の絶対パスの文字列に置き換える。pnpm は依存の実体をリポジトリのルートの `node_modules/.pnpm` に置くので、埋め込まれるのはそのパスである。build.ts はビルドの後に出力を読み、リポジトリのルートの絶対パス(`path.resolve(import.meta.dir, "../..")`)を含んでいたら失敗にする。
-- 2026-12-16 の時点では、全15プラグインの全エントリーを Bun.build で作った出力に、ホームディレクトリのパスは無かった。
+- 2026-12-16 の時点では、確かめた15プラグインの全エントリーを Bun.build で作った出力に、ホームディレクトリのパスは無かった。
 - 今 `keepNames: true` を指定しているのは、cogni-code・jevriel・better-agentics の3つである。better-agentics の SDK は `new.target.name` を読む。この3つの Story は、クラスの名前を実行時に読むコードがあるかを調べ、あれば、ビルドした出力のクラス名をテストで確かめる。Bun.build では、名前の衝突する2つ目のクラスは `Foo2` のように改名された。
 - テストの補助関数(`src/testing/run-ts.ts`)が esbuild の `buildSync` でスクリプトを作る形は、esbuild のまま残す。vitest は node で動き、テストの中から Bun.build を呼べないためである。esbuild と tsx はルートの devDependencies に残す。テストで作る出力と本番の出力は、ビルドに使うツールが違うことを許す。
 
@@ -411,7 +422,7 @@ cogni-code の出力は、esbuild が残していた zod の75ファイルが落
 - ルートの `tsconfig.json` の `include` から `plugins/*/build.ts` を外す。
 - `tsconfig.build.json` を作り、`plugins/*/build.ts` を `types: ["node", "bun"]` で検査する。
 - ルートの devDependencies に `@types/bun` を足し、`typecheck` を `tsc --noEmit && tsc --noEmit -p tsconfig.build.json` にする。
-- `src/` の型検査に Bun の型を入れない。`src/` は3つの実行環境で動く必要があるので、`Bun` のグローバルを書けないようにしておく。
+- `src/` の型検査に Bun の型を入れない。ルートの `tsconfig.json` は `types: ["node"]` を明示しているので、`@types/bun` を入れても `src/` からは `Bun` のグローバルが見えない。
 
 ビルドする人には Bun が必須になる。`mise.toml` に Bun と Deno を追加し、開発者の手元で3つの実行環境を試せるようにした。CI のワークフロー(`.github/workflows/cogni-code.yml`)はビルドを実行しないので、ビルドのためには Bun を入れなくてよい。
 
@@ -424,13 +435,14 @@ Bun.build は構文を古い形へ変えないので、出力が動く Node.js �
 - `.gitattributes` の作成
 - `mise.toml` に zig を加える(`.exe` を作り直すテストに必要になる)
 - `tsconfig.json`・`tsconfig.build.json`・`package.json` の `typecheck` と `@types/bun`・lockfile の変更
-- `launchers.test.ts` と、hook の1行を作る関数
-- ARCHITECTURE の更新(`bin/` を配布物の層に加える、ランチャーの手編集の例外、`.exe` を git に入れる例外、「esbuild の target は node22」を9の取り決めに直す)。metatron:updating-architecture を通す
+- `launchers.test.ts` と、hook の1行を作る関数。テストが調べるのは `bin/<plugin>-run` を持つプラグインだけにし、まだ移していないプラグインでは落ちないようにする
+- `.claude/settings.json` の許可に、全プラグインのランチャーの名前の形(`Bash(<plugin>-run *)` など)をまとめて加える
+- hook の1行と `.ps1` を windows-latest の PowerShell 5.1 と 7 で流すワークフロー
+- ARCHITECTURE の更新(`bin/` を配布物の層とドメインマップの bundle に加える、`.codex-plugin/` を配布宣言の層と manifest に加え、バージョンをそろえる対象に含める、ランチャーの手編集の例外、`.exe` を git に入れる例外、「esbuild の target は node22」を9の取り決めに直す)。metatron:updating-architecture を通す
 
 各 Story で直すことは次のとおりである。
 
 - 標準入力を読む hook が `process.stdin.destroy()` で待ちを打ち切る箇所は、直後に `process.exit(0)` を呼ぶ。Deno では、destroy の後も標準入力の EOF まで終了しなかった。該当は agent-policy の `src/hooks/delegation-gate.ts` と metatron の `src/lib/hook-input.ts` である。
-- リポジトリの `.claude/settings.json` の `Bash(node *)` の許可は、ランチャーの名前の形にも合わせる。
 - 各プラグインの `.claude-plugin/plugin.json`・`package.json`・`.grok-plugin/plugin.json` のバージョンのパッチを上げる。
 - hooks.json を変えたら、新しいセッションで発火することを確かめる。
 - README の動作環境に、次の3つを書く。
