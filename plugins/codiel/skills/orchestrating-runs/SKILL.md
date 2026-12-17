@@ -101,7 +101,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | 2 | `state.domainMode` が `mapped` なのに再開時に `unreadable !== null` | 止めてユーザーに確認する(暗黙にモードを変えない) |
    | 3 | `state.domainMode` の記録がある(行2以外) | 記録された値で開始・続行する(`unscoped` ならマップが読めても維持する) |
    | 4 | `unreadable === null` | `mapped` で開始する |
-   | 5 | `unreadable` が `architecture_missing` または `block_missing` | 「ドメイン別の境界を設けずに実行してよいか」を確認し、許可されたら恒久ファイルを作らず state にだけ記録して `unscoped` で開始・続行する。不許可なら理由(`architecture_missing` か `block_missing`)を示してドメインマップの用意を案内し、新規 run は作らず、既存 run は `stop` せず状態を保って終了する |
+   | 5 | `unreadable` が `architecture_missing` または `block_missing` | 「ドメインごとの担当範囲を持たせずに実行してよいか」を確認し、許可されたら恒久ファイルを作らず state にだけ記録して `unscoped` で開始・続行する。不許可なら理由(`architecture_missing` か `block_missing`)を示してドメインマップの用意を案内し、新規 run は作らず、既存 run は `stop` せず状態を保って終了する |
    | 6 | `unreadable` が `invalid_json`・`invalid_shape`・`read_error`・`outside_root` | 読めない理由と `warnings` 全文を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる((b) を選んだ事実は完了報告に残す) |
 
 7. 手順1の `warnings` や手順2の `configWarnings` が空でなければ、全文をユーザーに示してから進む(警告だけでは止めない)。
@@ -326,14 +326,4 @@ run がある間のバックグラウンド委譲は次の順で扱う(run が�
 
 ## 4. ドメインに紐づく単位
 
-実行モードが `mapped` のとき、implement・test-loop・fix-loop の3フェーズでドメインに紐づく単位を作業する間、担当タグと担当範囲(§0 のドメインマップの該当キーの glob 配列、キーが無ければ「なし」)で境界を持たせる。タグから別名は作らない。
-
-```
-node <plugin-root>/scripts/codiel-state.mjs set-domain --slug <slug> --domain <タグ>
-node <plugin-root>/scripts/codiel-state.mjs clear-domain --slug <slug>
-```
-
-- worktree 内の単位(implement の `parallel` グループ、test-loop の仕様のディレクトリごとの修正)では `step-add --domain` の記録で境界が判定されるため、`set-domain` は呼ばない。
-- メインの作業ツリーの単位(implement の `serial` グループ・`final`・マージ後の修正、test-loop のプロジェクト全体の修正、fix-loop の修正)では、開始直前に `set-domain` を呼び、完了直後(委譲では `wait-done` 直後)に `clear-domain` を呼ぶ。`set-domain` 中はメインの作業ツリーの他の単位を始めない。
-- review・再レビュー・並列に動かす非 worktree 単位・ドメインに紐づかない単位・`unscoped` の全単位では、`set-domain` を呼ばず開始前に `clear-domain` する。
-- 境界違反で `guard-write` が確認(`ask`)を出したときは、`set-domain` の値とステップのドメインタグを照合し、指定誤りなら正しいタグで `set-domain` し直して続け、越境なら書き込みを止め該当ドメインの単位としてやり直す。
+実行モードが `mapped` のとき、implement・test-loop・fix-loop の3フェーズでドメインに紐づく単位の契約に、担当タグと担当範囲(§0 のドメインマップの該当キーの glob 配列、キーが無ければ「なし」)を書く。タグから別名は作らない。担当範囲を守るのは担当自身であり、範囲の外の変更は後の test-loop と review で見つける。

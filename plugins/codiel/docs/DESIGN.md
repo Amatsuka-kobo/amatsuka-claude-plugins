@@ -361,9 +361,9 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   // 並列実装のステップと、test-code・test-loop の仕様のディレクトリの進捗(任意フィールド)。
   // キーは implement.steps がステップ番号、testCode.units / testLoop.units が仕様のディレクトリの ID。
   // 各要素は状態(pending/running/reviewing/merged/failed)・触るファイル・前提ステップ・
-  // wave の位置・worktree のパスとブランチ・コミット範囲・修正ラウンド数・ドメインを持つ
+  // wave の位置・worktree のパスとブランチ・コミット範囲・修正ラウンド数を持つ
   "implement": { "steps": { "1": { "status": "merged", "worktree": null, "branch": null,
-    "attempts": 0, "domain": "frontend" } } },
+    "attempts": 0 } } },
   "testCode": { "units": {} },
   "testLoop": { "units": {} },
   "pr": { "url": null }
@@ -675,8 +675,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
   test-loop の単位、run ブランチ上の修正の単位、環境の失敗の実行し直しの単位)は、`parallel: true`
   の仕様のディレクトリだけを実行する「並列可の単位」と、それ以外の「単独の単位」に分ける。
   並列可の単位は、動いている単位が無いか並列可の単位だけのときに、4 件まで同時に進める。単独の単位は、
-  動いている単位が無いときだけ始め、終わるまで同じフェーズのほかの単位を始めない。メインの作業ツリーで `set-domain` を
-  伴う単位が終わるまでは、メインの作業ツリーのほかの単位も始めない。
+  動いている単位が無いときだけ始め、終わるまで同じフェーズのほかの単位を始めない。
 - **テストの実行環境と環境の失敗**: E2E の実行に要る準備(サーバー起動・データベースの用意など)
   はプロジェクトの規約とテストの設定に従い、codiel は準備の手順を持たない。サーバーが起動しない・
   接続が拒否される・ポートが使用中・必要なサービスが無い、といった理由の失敗は「環境の失敗」とし、
@@ -759,7 +758,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `syncing-intents`: 追記された要望の反映先が誤っていても、書いた時点で派生文のセクションに残るので、確認前に書くと確認の意味が失われる。`## 変更履歴` は承認の経路を残す記録で、省くと後から変更の正当性を追えない。要約は派生文のセクションの役割で、`## ASIS` / `## TOBE` には手を入れない。矛盾の確認は `mark-ask` の後の AskUserQuestion で取り、待たずに書き換えると確認の意味が失われる。
 - `fixing-review-findings`(修正の push): push は再レビューの diff に影響しない。guard-bash は、fix-loop のフェーズで test-loop が passed なら push を許可する。
 - `implementing`: 期待値を書く単位と直す単位を分ける設計(§4)を、実装の側で崩さない。
-- `writing-dev-plans`: `dev-plan.md` は implement が読む唯一の実行手順書である。`[domain: ...]` タグは担当範囲の決定と実装のドメイン規律の 2 箇所から機械的に参照される。タグを誤るか複数ドメインを 1 ステップに混ぜると、誤ったドメインの実装が呼ばれるか、hooks が正当な書き込みを ask で止める誤爆を招く。両者ともタグを機械的にしか読まないため、曖昧・複合のタグは下流のどこかで必ず事故になる。
+- `writing-dev-plans`: `dev-plan.md` は implement が読む唯一の実行手順書である。`[domain: ...]` タグは担当範囲の決定と実装のドメイン規律の 2 箇所から機械的に参照される。タグを誤るか複数ドメインを 1 ステップに混ぜると、誤ったドメインの実装が呼ばれるか、担当範囲が実際の変更と合わなくなる。両者ともタグを機械的にしか読まないため、曖昧・複合のタグは下流のどこかで必ず事故になる。
 - `preparing-design-agendas`(論点の数): ユーザーの手間を理由に論点の数を絞らない。議論のテンポは `facilitating-design-discussions` の「残りの論点をすべて推奨案で進める」が調整する。
 - `preparing-design-agendas`(合意済みとして継承): 継承の一覧は体験を良くするためのものである。合意した事項は intent 文書の本文に残るので、継承が働かなくても discuss は成り立つ。
 - `implementing`(コミット件名): 件名の末尾の `(<slug>)` は、`orchestrating-runs` が run の diff を辿るときの識別子になる。
@@ -802,7 +801,7 @@ codiel が書くのは各フェーズの作業の単位・入出力・書いて�
 どの定義に委譲するかは、セッションに注入された運用方針に任せ、方針が無ければ Claude Code の既定の判断に任せる。
 方針が無いときの既定の委譲先(1.0.x の `general-purpose` / `Explore`)は置かない。
 ドメインの境界(どのパスが frontend/backend/data か)は ARCHITECTURE.md の**ドメインマップ**(§9)で
-宣言し、hooks が書き込み制御に使う。
+宣言し、dev-plan のドメイン分割と、担当への契約で渡す担当範囲に使う。
 
 以前は frontmatter の `tools` で権限を最小化した Agent を同梱し、「できないことは暴走もできない」を
 原則としていた。2026-09-23 の決定(`docs/old/metatron/ADR.md` の ADR-004)で同梱を 2 体に絞り、intent 駆動化(2026-09-27)で残る
@@ -823,7 +822,7 @@ codiel の指示層は特定の MCP サーバーやツールを名指しせず�
 ### 作業の単位と契約
 
 各単位の契約の項目は `skills/orchestrating-runs/SKILL.md` §3 が定める。
-項目は、作業内容、作業者に任せる判断、作業者が読むスキルと観点ファイル、入出力、前提(実行モード・ドメイン境界など)、
+項目は、作業内容、作業者に任せる判断、作業者が読むスキルと観点ファイル、入出力、前提(実行モード・担当範囲など)、
 書き込みの範囲、完了の条件、返し方である。
 委譲するときは契約を依頼文にし、自分で作業するときは契約を自分への作業指示として使う。
 作業者は報告の 1 行目に `result: done`・`result: undecided`・`result: declined` のどれかを書く。
@@ -846,11 +845,12 @@ application にまとめた(Story #363)。
 並列の単位として登録した要素は、作業者によらず worktree で作業する。作業の単位の待ちの記録(`wait-add`・出し直し)は、委譲したときだけ使う。
 
 実装・テストの単位では、開発手順書のドメインタグと契約で渡す担当範囲(担当タグの glob 配列)に
-従う。`mapped` では担当範囲外を書き込まず、`unscoped` ではドメイン境界を設けない。
+従う。`mapped` では担当範囲外を書き込まず、`unscoped` では担当範囲を持たせない。
+hooks は担当範囲を確かめず、範囲の外の変更は後の test-loop と review で見つける(§18)。
 ドメインを跨ぐステップは、開発手順書の段階でドメイン単位に分割することを
 `writing-dev-plans` が要求する。
 
-担保するのは固定した Agent 名ではなく、契約の書いてよい範囲の条項、各作業スキル本文の規律、hooks による境界制御である。
+担保するのは固定した Agent 名ではなく、契約の書いてよい範囲の条項、各作業スキル本文の規律、hooks によるフェーズ単位の制御である。
 自分で作業すると review の独立性が下がり、test-code・implement・review の作業が 1 つのセッションの文脈に載る。
 独立した目で読むかは、運用方針の review の規律に任せる。
 
@@ -865,7 +865,7 @@ hooks が見るのは「行動」(ツールの呼び出しとコマンド)だけ
 | PreToolUse | Bash(`gh pr create`, `git push` 等の投稿系コマンド) | state.json を参照し、`gh pr create` は「pr フェーズかつ test-loop が passed」、`git push` は「pr・fix-loop・triage・finalize のフェーズかつ test-loop が passed」でなければ **deny**。passed は、`pass-gate` を通った状態を指す。テストの結果そのものと implement の passed は検査せず、フェーズの順序が test-loop の前に implement の合格を保証する。ほかの投稿系コマンドは、後述の `gh issue create` のフェーズの検査を除き、次のマーカーだけを検査する。保護ブランチ(main 等)への push は常に deny。`gh issue create`・`gh pr create`・`gh pr comment`・`gh issue comment`・`gh pr edit`・`gh issue edit`・`gh pr review`・`gh api` の本文を持つ呼び出しに、本文へ `<!-- codiel:generated -->` マーカーを含むことを求める(active run が無ければ通す)。`--fill` 系・`-T`/`--template`・`--web`/`-w` を持つ呼び出しは、本文が検査できないため deny。`gh issue create` はアクティブ run の現在フェーズが **triage でなく、adjust の間(state が `adjust` を持つ間)でもなければ deny**(ユーザーの指示なき起票の防止)。adjust の間は、`gh pr create` と `git push` を、割り込みでもステージとしての adjust でも deny する(adjust で入れたコミットを `adjust-end` の検査の前に PR へ出さないため)。adjust の途中で止めた run があるときも、`reopen` で戻るまで、どの run の `git push` と PR の作成も deny する。追補(1.1): run 中の `gh pr create` は、フェーズとマーカーの検査の後で、`--label`・`-l` の値(繰り返しとカンマ区切り)に `codiel` が無ければ **deny**。`gh pr edit` と `gh issue create` にはラベルを求めない。`gh api` などで PR を作る経路はラベルを付けられないので、run 中は deny する(追補(#435))。追補(決定 96・99): push の拒否の理由文は「push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: <フェーズ>)」の形にし、`gh api` の本文に `@` で始まる `-f` の値があるときは、マーカー欠落の理由文に「`-f` は値をそのまま送る。ファイルの中身を本文にするには `-F body=@<パス>` を使う」旨を添える(deny の判定は変えない)。追補(#435): `gh api` と `curl` による PR の作成(`pulls` への POST・GraphQL の `createPullRequest`)と、コミットを運ぶ書き込み(`contents/` への PUT・DELETE、`git/refs` への POST・`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<b>/rename`・`pulls/N/update-branch`、GraphQL の `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`)も、それぞれ `gh pr create` と `git push` と同じに判定する。ref の削除と PR のマージは push とみなさない。GraphQL の中身を読めない送信は両方とみなす。run 中のこの経路の PR の作成はラベルを付けられないので deny する。git の alias・変数と置換のサブコマンド・`git-push`・`env -S` の値・`send-pack`・`subtree push`・hub・gh の alias・インタプリタの `-c`・`-e` の値の中の push と PR の作成も同じに扱う。run は cwd のほかに `cd` と `-C` で指したプロジェクトでも探し、見つかった active な run をすべて照らす |
 | PreToolUse | Bash(危険コマンド) | `rm -rf`(作業ツリー外)、`curl \| sh`、`git push --force` 等を deny。見るのは実行コマンドそのものである。追補(決定 96): state.json へのシェル経由の書き込みも deny する。対象は、クォートの外のリダイレクトの行き先と、同じコマンドの区切りの中の `tee`・`sed -i` の引数が state.json のパスのとき。コミットの trailer の `>` から後ろのコマンドのパスへ誤って当たらないよう、判定を区切りの中に限る。run が active・awaiting_human の間は、`.codiel/config.json` へのシェル経由の書き込み(リダイレクト・`tee`・`sed -i`・`cp`・`mv`・`rm`・`dd`・`install`)も deny する。`testsDir` と `runsDir` を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためである。run が無いときと、run が終わった後の書き込みは通す |
 | PreToolUse | Edit / Write(`.codiel/runs/**/state.json`・`.codiel/config.json`) | **deny**。state.json とサブの `archive/*.json` は、state 遷移を `codiel-state` スクリプト経由のみにするため(§3)。`.codiel/config.json` は、run が active・awaiting_human の間、`testsDir` と `runsDir` を書き換えてテストの保護と run の文書の確認を外すのを防ぐため。run が無いときと、run が終わった後の書き込みは通す。Bash からの書き込みの判定は Bash の行に書く |
-| PreToolUse | Edit / Write(フェーズ別書き込み制御) | アクティブ run の現在フェーズを参照し、フェーズと不整合な書き込みを **ask**(人間に確認)。例: intent-sync 中の `.codiel/`・`docs/`・`<testsDir>/`・`<runsDir>/` の外への書き込み(test-loop の後なので、test-loop を経ないコードを PR へ出さない。#578 で phase が null と intent〜dev-plan の間は止めないことにした)、コードフェーズ(workflow/**test-code**/implement/test-loop/fix-loop)のうち implement・test-loop・fix-loop 中の `<testsDir>/**` の spec.md / cases.md(期待値)と、`spec.md` の `tests` に記録されたテストコードへの書き込み(test-spec と test-code は通す。fix-loop は `set-test-edit` を立てている間だけ通す。§4)。deny にしない(ask)のは、正当な例外書き込みでの誤爆に備えるため。worktree(`.codiel/worktrees/<slug>/<名前>`)の中への書き込みは、そのメインの作業ツリーと worktree のルートを基準に同じ規則を当てる。**ドメイン単位の制御は、worktree の中では `step-add --domain` で記録した値、メインの作業ツリーでは state.json の `domain`(`codiel-state` の `set-domain` / `clear-domain` で設定・解除する)を根拠に行う** — hooks はツール呼び出しの発行元エージェントを識別できないため、エージェント名ではなく**宣言された domain** を境界の根拠にする。コードフェーズ中に `domain` が決まるとき、ARCHITECTURE のドメインマップにあるそのドメインの glob に一致しない書き込みは **ask**(ドメイン名がマップに無いときも ask)。`domain` が無いとき・ドメインマップが読めないときは境界を課さない。ただし ARCHITECTURE の実体が docRoot の外にあるか通常のファイルでない(`outside_root`)ときは、境界が黙って外れないよう ask する(1.3.2。§16)。追補(決定 106。K12 で退避先 `unrecorded-gotchas.md` の免除を外した): 判定の順序は state.json の deny → `.codiel/config.json` の deny(run が active・awaiting_human の間)→ active run → `state.intent`(どのフェーズでも通す)→ config.json を 1 回読む(不正なら「読めない」として扱う)→ `docs/intents/**`(`design/**` は intent-sync だけで通し、finalize の例外を付けない。`domains/**` は intent-sync のほか、triage が passed で finalize が未完了の間も通す。失敗の記録の写しのため)→ phase が null と intent〜dev-plan(すべて通す。#578)→ intent-sync(`.codiel/`・`docs/`・`<testsDir>/`・`<runsDir>/` を通す)→ コード系フェーズ(テストの保護 → `<runsDir>/` の下への書き込みは実行モードと `domain` によらず ask → ドメイン境界。境界から `<testsDir>/**/reports/**` の E2E のレポートを免除する)→ pr・review・triage・finalize(`.codiel/` の外は ask。変更なし)。config.json が不正なときは、コード系フェーズの書き込みに ask を返し、intent-sync の `<testsDir>/`・`<runsDir>/` の免除を外す。理由文は「run の文書(<パス>)は文書フェーズで書きます(<フェーズ> 中の変更は想定外)」と、「.codiel/config.json が不正なため、<フェーズ> 中の書き込みが run の文書(runsDir)に当たるか判定できません(<理由>)」である |
+| PreToolUse | Edit / Write(フェーズ別書き込み制御) | アクティブ run の現在フェーズを参照し、フェーズと不整合な書き込みを **ask**(人間に確認)。例: intent-sync 中の `.codiel/`・`docs/`・`<testsDir>/`・`<runsDir>/` の外への書き込み(test-loop の後なので、test-loop を経ないコードを PR へ出さない。#578 で phase が null と intent〜dev-plan の間は止めないことにした)、コードフェーズ(workflow/**test-code**/implement/test-loop/fix-loop)のうち implement・test-loop・fix-loop 中の `<testsDir>/**` の spec.md / cases.md(期待値)と、`spec.md` の `tests` に記録されたテストコードへの書き込み(test-spec と test-code は通す。fix-loop は `set-test-edit` を立てている間だけ通す。§4)。deny にしない(ask)のは、正当な例外書き込みでの誤爆に備えるため。worktree(`.codiel/worktrees/<slug>/<名前>`)の中への書き込みは、そのメインの作業ツリーと worktree のルートを基準に同じ規則を当てる。ドメイン単位の制御は置かない。hooks はツール呼び出しの発行元エージェントを識別できず、担当が自分の範囲の外を書いても変更は git で戻せて後の test-loop と review を通るので、担当範囲は契約と作業者自身の規律で守る(#585。§18)。追補(決定 106。K12 で退避先 `unrecorded-gotchas.md` の免除を外した): 判定の順序は state.json の deny → `.codiel/config.json` の deny(run が active・awaiting_human の間)→ active run → `state.intent`(どのフェーズでも通す)→ config.json を 1 回読む(不正なら「読めない」として扱う)→ `docs/intents/**`(`design/**` は intent-sync だけで通し、finalize の例外を付けない。`domains/**` は intent-sync のほか、triage が passed で finalize が未完了の間も通す。失敗の記録の写しのため)→ phase が null と intent〜dev-plan(すべて通す。#578)→ intent-sync(`.codiel/`・`docs/`・`<testsDir>/`・`<runsDir>/` を通す)→ コード系フェーズ(テストの保護 → `<runsDir>/` の下への書き込みは実行モードによらず ask)→ pr・review・triage・finalize(`.codiel/` の外は ask。変更なし)。config.json が不正なときは、コード系フェーズの書き込みに ask を返し、intent-sync の `<testsDir>/`・`<runsDir>/` の免除を外す。理由文は「run の文書(<パス>)は文書フェーズで書きます(<フェーズ> 中の変更は想定外)」と、「.codiel/config.json が不正なため、<フェーズ> 中の書き込みが run の文書(runsDir)に当たるか判定できません(<理由>)」である |
 | Stop | メインセッション | アクティブ run が `completed` / `stopped` / `awaiting_human` / `awaiting_outcome` 以外の状態で停止しようとしたら block し「run が未完了。継続するか、明示的に中止せよ」と通知(尻切れ完了宣言の防止)。委譲は常にバックグラウンドで動くので、待ちが 1 件以上記録されている間は止めずに通す。待ちが無く `in_progress` のときは、委譲の完了を待つなら `codiel-state wait-add` で待ちを記録してから停止するよう案内する(設計書 2026-10-01-codiel-run-speedup-design.md §10.2) |
 
 投稿の本文のマーカーは、スキルの規律で付け、hook で強制する。付け忘れた投稿は deny され、付けて投稿し直す。run が active なセッションの本文は、人のアカウントから投稿されても AI が生成した文として扱い、読む側は原文から除ける。intent の承認時の任意の起票は run の作成前なので hook は掛からないが、規律でマーカーを付ける。
@@ -903,7 +903,7 @@ GOTCHAS は `/codiel:init` の対象ではない。codiel は台帳を作らな�
 - 技術スタック(言語・フレームワーク・主要ライブラリとバージョン方針)
 - ディレクトリ構成と各領域の責務
 - **ドメインマップ**: frontend / backend / data それぞれのパス glob。
-  実装とレビューの委譲先の選択と hooks の書き込み制御(§8)の基準になる。
+  実装とレビューの委譲先の選択と、担当への契約で渡す担当範囲の基準になる。
   ドメイン分割が馴染まないプロジェクトは `generic` 1 つに縮退でき、その場合
   実装もレビューも汎用 1 体構成で動く
 - **コマンド定義**: test / lint / build / typecheck の実行コマンド
@@ -912,7 +912,7 @@ GOTCHAS は `/codiel:init` の対象ではない。codiel は台帳を作らな�
   ユニットテストの要否・フレームワーク・配置規約(test-code が書くテストコードはこの宣言に従う)
 - コーディング規約・ブランチ/PR 規約(命名・ベースブランチ)・Definition of Done
 
-このうち**ドメインマップの役割**(実装とレビューの委譲先の選択と hooks の書き込み制御の基準、
+このうち**ドメインマップの役割**(実装とレビューの委譲先の選択と担当範囲の基準、
 `generic` への縮退)は現在も生きている判断である。ブロックの記法(マーカー名を含む)は
 契約 §1 が正本であり、`codiel:domains` から `metatron:domains` へ変わっている。
 
@@ -937,7 +937,7 @@ K12 は 2026-10-02 のユーザー決定で、正本は設計書 `harness-docs/d
 
 残したのは次の 2 つだけである。
 
-1. §0 のドメインマップの抽出。`mapped` / `unscoped` の判定と guard-write の境界に使う。抽出のために ARCHITECTURE のパスを解決する手順は、この目的に限って残す。`knowledgeTarget` の判定では ARCHITECTURE の有無と docRoot の `metatron.config.json` の有無(`projectDocs.metatronConfig`)だけを使い、ARCHITECTURE の中身は読まない。
+1. §0 のドメインマップの抽出。`mapped` / `unscoped` の判定と、担当範囲の割り当てに使う。抽出のために ARCHITECTURE のパスを解決する手順は、この目的に限って残す。`knowledgeTarget` の判定では ARCHITECTURE の有無と docRoot の `metatron.config.json` の有無(`projectDocs.metatronConfig`)だけを使い、ARCHITECTURE の中身は読まない。
 2. review の単位に ARCHITECTURE のパスを渡すこと。`reviewing-diffs/references/doc.md` の観点が、ARCHITECTURE と実装の乖離を見るためである。作業の契約の「前提」の ARCHITECTURE の行は、review と再レビューの単位のときだけ書く。
 
 外した規則は、各フェーズの入力列の ARCHITECTURE・GOTCHAS、`implementing`・`writing-design-docs`・`preparing-design-agendas`・`writing-dev-plans`・`capturing-intent` の読む規則、finalize の乖離の一覧化、`references/failures.md` とそれを指す参照(ゲートの STOP(1.4 で廃止した。§18)・誤検知の退避・incident・fix-loop の設計漏れ)である。
@@ -1242,7 +1242,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 
 ### hook がサブの文脈で確かめること
 
-- 書き込みは、パスからサブを見分け、そのサブの state でフェーズとドメインの規則を当てる。進行中でないサブと、フェーズを始める前のサブの worktree への書き込みは、確認にする。
+- 書き込みは、パスからサブを見分け、そのサブの state でフェーズの規則を当てる。進行中でないサブと、フェーズを始める前のサブの worktree への書き込みは、確認にする。
 - 親が `workflow` フェーズの間、push と PR の操作を含む行を、決まった形に限る。受ける形は、先頭の `cd <絶対パス> &&`、`git [-C <dir>] push`、gh の起動、決まったフィルタへのパイプ、`echo` である。外れた行と、複数の作業ツリーにまたがる行は拒否する。1.4 で確認から変えた。書き方の違いは、理由を読んだ AI が書き直せるためである。push か PR の操作に見える文字を引数に含むだけの行は、書き直しようが無いので確認にする。
 - サブの push は、origin へ、そのサブのブランチだけを送る形に限る。`gh pr create` と `gh pr edit` の `--base` は、親ブランチに限る。外れた push と PR の操作は拒否する。
 - Workflow の待ちが残る間は、メインの作業ツリーの `.codiel/` の外への書き込みを確認にする。
@@ -1345,7 +1345,6 @@ hook と run の開始時の環境の確認(check-intent-env)は、設定ファ�
 
 - 設定ファイルが外にあるか通常のファイルでないときは、既定値を使い、警告を出す。
 - ARCHITECTURE のときは、読めない理由を `outside_root` にする。run の開始時は §0 の表の行6で、マップを修復して再実行するか、この run に限り `unscoped` にするかをユーザーに選ばせる。`mapped` の run を再開したときは、行2で止めて確かめる。
-- guard-write は、ドメインを決めて進めているコード系フェーズで `outside_root` に当たると、境界を判定できないので書き込みのたびに ask する。§8 の hook の表にもこの例外を書いた。
 
 ### 既知の限界
 
@@ -1393,7 +1392,7 @@ run の外のファイルの扱い(pr フェーズの開始時)・持続層の�
 - `--human-approved`・`--jev-approved`・`--evaluation-id`・`--verdict` を渡すと、1.4 で無くなった旨のエラーで失敗する
 - state から、`raguelContract`・`raguelRunId`・`approvedStops`・`rewoundEvaluations` と、フェーズの `evaluationId`・`humanApproved`・`jevApproved`・`askKind` を無くした
 - run の結末の記録は `codiel-state record-outcome` だけで行い、手順を `skills/orchestrating-runs/references/outcome-sync.md` に置いた(§2)
-- hooks は、Raguel の設定と記録を守る保護を持たない。state.json の保護、ドメインの外への書き込みの確認、run 中の `.codiel/config.json` への書き込みの拒否(`testsDir` と `runsDir` を守る)は残した
+- hooks は、Raguel の設定と記録を守る保護を持たない。state.json の保護と、run 中の `.codiel/config.json` への書き込みの拒否(`testsDir` と `runsDir` を守る)は残した
 
 通した時点の HEAD を、コードを書くフェーズの `start-phase` で照らす連続性の検査は残した(§3)。文書のフェーズが直前のときに許すパスは、評価の記録に代えて、固定の一覧にした。
 
@@ -1426,6 +1425,12 @@ run の外のファイルの扱い(pr フェーズの開始時)・持続層の�
 - 旧項目の ASK・STOP で `awaiting_human` になっている run は、`resume` の前に、`orchestrating-runs` の `references/resume.md` の「再開手順」の手順7が「成果物を確かめて続ける」か「中止」かを聞く。続けると同じフェーズが `in_progress` に戻り、そのまま `pass-gate` で通せる
 - `stopReason` が `raguel-stop` の stopped の run は、`reopen` が承認のフラグなしで再開する
 - Workflow モードでは、進みの表の待ちの種類が表に無い値のサブと、問いのファイルが無い待ちを、「続ける」「サブを作り直す」「中止」の確認として聞く(`orchestrating-runs` の `references/phase-workflow.md`)
+
+### 担当の範囲の確認を外した(#585)
+
+guard-write が ask で止めていた、ドメインの範囲の外への書き込みと、Workflow の実行中にサブの worktree の外へ書く書き込みの確認を外した。担当が自分の範囲の外を書いても、変更は git で戻せ、後の test-loop と review(fix-loop では回帰と再レビュー)を通るので、規則で縛る場面に当たらない(AGENTS.md の「AIハーネスを作成・編集するとき」)。1.4 でゲートを廃止したときはドメインの境界を残し、#566 は Workflow の確認の範囲を直して残したが、どちらもこの基準ができる前の判断だったので見直した。
+
+判定の前提だった、`..` を含むパス・指す先の無い symlink・worktree の外を指す symlink の確認と、`codiel-state` の `set-domain`・`clear-domain`・`step-add --domain` も無くした。残したのは、dev-plan の `[domain: ...]` タグ、`init --domain-mode`、契約で渡す担当タグと担当範囲である。範囲を守るのは担当自身の規律で、外れた変更は後の review が見つける。分岐ごとの判断は `guard-write-policy.md` にある。
 
 ### 既知の限界
 
