@@ -10,7 +10,6 @@ adjust は、run の規則に縛られずに人と会話し、修正や Issue �
 - `waits` が残るときは、`mark-ask` を挟まずに AskUserQuestion だけで、「完了を待ってから adjust に入る」「`TaskStop` で止めて待ちを片付けてから入る」を聞く。割り込みの前の状態を変えないためである。前者は、本文 §3 に従って全件の待ちが消えるまで完了通知を待ってから `adjust-start` を呼ぶ。後者は、`references/stop-cleanup.md` の手順1で待ちを片付けてから `adjust-start` を呼ぶ。どちらも `stop` は呼ばない。
 - `reopen --to adjust` で戻った run は、`reopen` が `adjust-start` と同じ処理まで済ませている。`adjust-start` も `start-phase` も呼ばない。
 - Workflow モードの Workflow の中のサブは、人と話さないので adjust に入らない。サブをやり直すときは、親の adjust の中で `sub-reset` を使う。
-- adjust の質問は、Auto Ask が有効でも `ask_jev` に通さず、人に聞く。
 
 `state.adjust` は、入った時点を次の値で持つ。
 
@@ -26,10 +25,10 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 ## 会話の間
 
 - 人と会話し、頼まれた修正を run ブランチの作業ツリーで行い、`codiel(adjust): <要約> (<slug>)` でコミットする。
-- Issue は、`<!-- codiel:generated -->` を含む本文で `gh issue create` を呼んで起票できる。
+- Issue は、`ticket-<state.ticket>.md` の「課題を起票する」が課題を起票するサービスなら、`<!-- codiel:generated -->` を含む本文で起票できる。
 - `git push` と PR の作成は、hook が拒む。adjust で入れたコミットは、`adjust-end` の検査を通した後にだけ出せる。
-- 使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` である。`start-phase`・`pass-gate`・`complete-phase`・`skip-phase`・`mark-ask`・`resume`・`wait-add` は失敗する。人への問いは、`mark-ask` を挟まずに AskUserQuestion だけで聞く。
-- Workflow モードでは、未マージのサブの worktree にコミットしても、`sub-reset` で持ち越せない。サブを直すときは、`sub-reset` でサブを戻し、次の Workflow で直させる。サブを外すときは `references/phase-workflow.md` の「サブを外す」に従う。
+- 使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` と、サブの待ちを解く `resume --slug <slug> --sub <サブ>` である。`start-phase`・`pass-gate`・`complete-phase`・`skip-phase`・`mark-ask`・`wait-add` と、`--sub` を付けない `resume` は失敗する。人への問いは、`mark-ask` を挟まずに AskUserQuestion だけで聞く。
+- Workflow モードでは、未マージのサブの worktree にコミットしても、`sub-reset` で持ち越せない。サブを直すときは、`sub-reset` でサブを戻し、次の Workflow で直させる。サブを外すときは `references/phase-workflow.md` の「サブを外す」に従う。サブに `awaiting_human` のフェーズがあると `sub-reset`・`sub-drop` は失敗する。先に `resume --slug <slug> --sub <サブ>` で待ちを解いてから呼び直す。
 - 止めるときは、先に `references/stop-cleanup.md` を読む。adjust の途中で止めた run が再開して `adjust-end` を通すまで、どの run の `git push` と PR の作成も hook が拒み、別の slug の run の `init` と `reopen` も失敗する。止める前に、このことと、再開せずに捨てるときは `reopen --to <adjust 以外のフェーズ>` の後に `stop` で止めることを人へ伝える。
 
 ## 原文の追記
@@ -38,11 +37,10 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 
 | 割り込んだ時点 | 追記の扱い |
 | --- | --- |
-| `from` が `adjust` か `finalize`。または `fromPhaseStatus` が `in_progress`。または `fromPhaseStatus` が `awaiting_human` で、`state.phases.<from>.askKind` が `confirm`。ただし、2行目に当たるときは2行目を先に判定する | 追記し、adjust の間にコミットする |
-| `fromPhaseStatus` が `passed`(フェーズの間)。または、`from` が test-spec か dev-plan で、もう一方だけが `passed`(`fromPhaseStatus` によらない) | 追記し、コミットせずに残す。`adjust-end --to continue` の後、次のフェーズの `start-phase` の後にコミットする |
-| `fromPhaseStatus` が `awaiting_human` で、`askKind` が `raguel` | 書かずに会話に控える。`continue` で戻ったときは裁定と `pass-gate` の後に、フェーズ名で戻ったときは戻り先の `start-phase` の後に、追記してコミットする。戻り先が `intent` のときは、intent の Write に含める |
+| `from` が `adjust` か `finalize`。または `fromPhaseStatus` が `in_progress` か `awaiting_human` | 追記し、adjust の間にコミットする |
+| `fromPhaseStatus` が `passed`(フェーズの間) | 追記し、コミットせずに残す。`adjust-end --to continue` の後、次のフェーズの `start-phase` の後にコミットする |
 
-評価した HEAD と今の HEAD が食い違うと `pass-gate` が通らない。ゲートの後で次の `start-phase` の前にコミットすると、連続性の検査が失敗する。test-spec と dev-plan は、先に通した方のゲートの後にコミットすると、次の `start-phase` が失敗する。表の扱いは、この3つを避けるためである。
+コード系フェーズの `pass-gate` の後で次の `start-phase` の前にコミットすると、連続性の検査が失敗する。表の扱いは、これを避けるためである。
 
 追記を run に含めるかは、「終え方」の戻り先で決める。含めない追記には、`<plugin-root>/references/intent-format.md` の持ち越しの注記を足す。
 
@@ -57,19 +55,18 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
    - フェーズ名で戻すときは、コミットしていない変更をコミットするか退避するかを人に聞いて片付ける。未コミットの原文の追記は、コミットする。
    - 未コミットの E2E のレポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは残す。
    - 戻り先が `intent` のときは、手順5の前に、ドラフトの作成と承認ゲートを済ませる。標準の run は `capturing-intent` の `SKILL.md` の手順3〜4、Workflow モードは `capturing-intent` の `references/workflow-intents.md` の「adjust で intent に戻す」の項目1〜4に従う。ドラフトは `.codiel/runs/<slug>/intent-drafts/` に置き、intent 文書へは書かない。
-   - Raguel の ASK の評価待ちで割り込んだ run を戻すときは、ASK を越えて戻してよいかを人に聞く。承認されたら `--human-approved` を付ける。未裁定の STOP があると `adjust-end` は失敗するので、`stop` で止め、人の裁定の後に `reopen --human-approved` で再開する。
-   - `integration` が `github` で `state.pr.url` が null でないときは、`gh pr view <state.pr.url> --json state` で PR の状態を確かめる。`OPEN` でなく、戻り先が `review` 以降のときは、新しい PR が作られず直した内容が届かないことを人に伝え、`pr` を推奨にして選び直してもらう。戻り先が `pr` 以前なら、`pr` フェーズが新しい PR を作る。
-5. `node <plugin-root>/scripts/codiel-state.mjs adjust-end --slug <slug> --to <フェーズ|continue> [--human-approved]` を1回呼ぶ。失敗したときは、標準エラー出力の理由に従って直し、1回だけ呼び直す。`continue` が失敗したときは、戻り先を選び直す。
+   - `vcs-<state.vcs>.md` の「PR の状態を読む」が「行わない」でなく、`state.pr.url` が null でないときは、「PR の状態を読む」で PR が開いているかを確かめる。`OPEN` でなく、戻り先が `review` 以降のときは、新しい PR が作られず直した内容が届かないことを人に伝え、`pr` を推奨にして選び直してもらう。戻り先が `pr` 以前なら、`pr` フェーズが新しい PR を作る。
+5. `codiel-run codiel-state.mjs adjust-end --slug <slug> --to <フェーズ|continue>` を1回呼ぶ。失敗したときは、標準エラー出力の理由に従って直し、1回だけ呼び直す。`continue` が失敗したときは、戻り先を選び直す。
 6. 呼んだ後の動きは、次のとおりである。
 
 | `--to` | 動き |
 | --- | --- |
 | `continue` で、`from` が `adjust` | `references/phase-finalize.md` に従って finalize を進める。`start-phase` は呼ばない |
 | `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `active` | 割り込まれたフェーズの作業に戻る。`fromPhaseStatus` が `passed` なら次のフェーズの `start-phase` から進め、未コミットの追記は `start-phase` の後にコミットする。`fromPhaseStatus` が `in_progress` で、止めた単位や前のセッションの単位が `running` のまま残っているときは、`references/resume.md` の手順6に従って出し直す |
-| `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `awaiting_human` | 待っていた問いを聞き直す。Raguel の ASK なら `raguel-gating` の `references/ask-stop.md` に従い、確認なら同じ問いを AskUserQuestion で聞いて、回答の後に `resume` を呼ぶ |
+| `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `awaiting_human` | 待っていた問いを AskUserQuestion で聞き直し、回答の後に `resume` を呼ぶ。聞き直す問いは、`references/resume.md` の手順7に従って決める |
 | フェーズ名 | run は `active` になり、そのフェーズが `pending` になる。同じステージのフェーズを含めて `start-phase` で始め、本文 §2 に従って進める。戻り先が `intent` なら、標準の run は `capturing-intent` の `SKILL.md` の手順5の、`adjust-end` で戻った run の項目を、Workflow モードは `workflow-intents.md` の「adjust で intent に戻す」の項目6を続ける |
 
-フェーズ名で戻したときの、`mode` が `workflow` の run のサブの作り直しと、戻した後の最初の test-code と `reports/` の番号は、`references/resume.md` の「止まった run の再開」の手順10と、その後の2つの段落に従う。
+フェーズ名で戻したときの、`mode` が `workflow` の run のサブの作り直しと、戻した後の最初の test-code と `reports/` の番号は、`references/resume.md` の「止まった run の再開」の手順9と、その後の2つの段落に従う。
 
 ## 戻り先の表
 

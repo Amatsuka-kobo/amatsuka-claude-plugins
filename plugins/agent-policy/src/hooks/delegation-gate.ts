@@ -242,6 +242,8 @@ async function runHook(): Promise<void> {
   const result = await readHookInput()
   if (!result.ok) {
     report(`delegation-gate: ${result.reason}`)
+    // Deno は stdin を destroy しても EOF まで終わらないので、待ちを打ち切ったときは自分で終える
+    if (result.reason === "stdin timeout") process.exit(0)
     return
   }
   if ("agent_id" in result.input) return

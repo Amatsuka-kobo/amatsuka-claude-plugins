@@ -5,7 +5,6 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { runStateInProcess } from "../../../__test__/helpers/state-in-process.js"
 import {
-  GATED,
   type RunState,
   readState,
   STAGES,
@@ -29,19 +28,17 @@ export interface HookOutput {
   permissionDecisionReason: string
 }
 
-// env を渡すと、フックの環境変数に足す(RAGUEL_CONFIG を指すときに使う)
 export function hook(
   cwd: string,
   toolName: string,
-  filePath: string,
-  env: Record<string, string> = {}
+  filePath: string
 ): HookOutput | null {
   const input = JSON.stringify({
     cwd,
     tool_name: toolName,
     tool_input: { file_path: filePath }
   })
-  const out = runTs(HOOK, [], { input, env: { ...process.env, ...env } })
+  const out = runTs(HOOK, [], { input })
   if (out === "") return null
   return (JSON.parse(out) as { hookSpecificOutput: HookOutput })
     .hookSpecificOutput
@@ -53,7 +50,8 @@ export const SLUG = "demo"
 // 「state.intent のファイル」の判定を実際に検証できるようにする。
 export const INIT_DEFAULTS: Record<string, string> = {
   intent: "docs/intents/2026-09-27-demo.md",
-  integration: "github",
+  ticket: "github",
+  vcs: "github",
   scale: "standard",
   "knowledge-target": "metatron",
   "image-upload": "gh-attach,browser"
@@ -90,7 +88,7 @@ export function statePathFor(root: string, slug: string): string {
 // 組み立てる(guard-write が読むのは state.json の内容だけであり、CLI 側の
 // バリデーションはここでの検証対象ではない)。手前までの GATED なフェーズは
 // pass-gate 相当、それ以外は complete-phase 相当で終える
-// (pr だけ integration が github の run に必須の pr.url を添える)。
+// (pr だけ vcs が github の run に必須の pr.url を添える)。
 export function advanceRunTo(
   root: string,
   targetPhase: string,
@@ -102,12 +100,7 @@ export function advanceRunTo(
   for (let i = 0; i < idx; i++) {
     const ph = PHASE_SEQUENCE[i]
     const phaseState = state.phases[ph]
-    if (GATED.has(ph)) {
-      phaseState.evaluationId = "e"
-      phaseState.verdict = "PROCEED"
-    } else if (ph === "pr") {
-      state.pr.url = "https://example.com/pr/1"
-    }
+    if (ph === "pr") state.pr.url = "https://example.com/pr/1"
     phaseState.status = "passed"
   }
   state.phases[targetPhase].status = "in_progress"

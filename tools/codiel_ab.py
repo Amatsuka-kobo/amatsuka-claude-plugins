@@ -144,12 +144,17 @@ def inside(path, root):
     return path.resolve().is_relative_to(root.resolve())
 
 
+def run_files(runs, rel):
+    """runs の下の run の文書を、今の置き場(<slug>/)と 1.2 以前の置き場(<slug>/try-<n>/)の両方から探して返す。"""
+    return [p for pattern in (f"*/{rel}", f"*/try-*/{rel}") for p in runs.glob(pattern)]
+
+
 def latest_state(runs, root):
     """runs の下で最後に更新された state を返す。無ければ None。run の中の判定と集計で同じ選び方をする。
 
     エージェントが置いたリンクを辿ってホストのファイルを読まないよう、root の外に解決される state は選ばない。
     """
-    files = sorted((p for p in runs.glob("*/try-*/state.json") if inside(p, root) and p.is_file()), key=lambda p: p.stat().st_mtime)
+    files = sorted((p for p in run_files(runs, "state.json") if inside(p, root) and p.is_file()), key=lambda p: p.stat().st_mtime)
     if not files:
         return None
     try:
@@ -578,6 +583,12 @@ def findings(text):
     return {s: found.count(s) for s in SEVERITIES}
 
 
+def contract_files(run_dir, c):
+    """契約の対象のファイルを返す。target は glob か glob の配列で、run の文書は両方の置き場に当たる形で書く。"""
+    targets = [c["target"]] if isinstance(c["target"], str) else c["target"]
+    return [p for t in targets for p in sorted(run_dir.glob(t)) if p.is_file()]
+
+
 def check_contracts(run_dir, contracts):
     """契約として残した書式を検査し、破った契約の id と対象を返す。"""
     broken = []
@@ -585,7 +596,7 @@ def check_contracts(run_dir, contracts):
         if c["target"] == "commits":
             texts = [(line.split("\t", 1)[1], line.split("\t", 1)[1]) for line in (run_dir / "commits.txt").read_text().splitlines() if "\t" in line]
         else:
-            texts = [(str(p.relative_to(run_dir)), p.read_text(errors="replace")) for p in sorted(run_dir.glob(c["target"])) if p.is_file() and not p.is_symlink()]
+            texts = [(str(p.relative_to(run_dir)), p.read_text(errors="replace")) for p in contract_files(run_dir, c) if not p.is_symlink()]
         for name, text in texts:
             if re.search(c.get("skip", r"(?!)"), text):
                 continue
@@ -597,7 +608,22 @@ def check_contracts(run_dir, contracts):
 
 def empty_contracts(run_dir, contracts):
     """対象のファイルが 1 件も無い契約の id を返す。glob の書き間違いと、その規模で通らないフェーズを見分けるため。"""
-    return [c["id"] for c in contracts if c["target"] != "commits" and not any(p.is_file() for p in run_dir.glob(c["target"]))]
+    return [c["id"] for c in contracts if c["target"] != "commits" and not contract_files(run_dir, c)]
+
+
+def raguel_metrics(run_dir):
+    """Raguel の評価の記録がある run(Raguel を使う 1.3 以前)の指標を返す。記録が無い run は空にする。"""
+    record = next(iter(run_dir.glob("raguel/evaluations.jsonl")), None)
+    if not record:
+        return {}
+    verdicts = [e.get("verdict") for e in jsonl(record)]
+    return {"Raguel の評価回数": len(verdicts), "Raguel の ASK": verdicts.count("ASK"), "Raguel の STOP": verdicts.count("STOP")}
+
+
+def review_reports(run_dir):
+    """review の報告を番号順に返す。review-checks-<m>.md は review の報告ではないので、番号だけの名前を数える。"""
+    reviews = [p for p in run_files(run_dir / "codiel-runs", "reports/review-[0-9]*.md") if p.is_file()]
+    return sorted(reviews, key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
 
 
 def measure(run_dir, contracts):
@@ -619,12 +645,11 @@ def measure(run_dir, contracts):
         except Exception:  # 区間が見つからない transcript は合計を出せない
             tokens = None
     m.update({"合計トークン": tokens or None, "ターン数": turns, "1ターンのコンテキスト(中央値)": median})
-    verdicts = [e.get("verdict") for e in jsonl(next(iter(run_dir.glob("raguel/evaluations.jsonl")), run_dir / "none"))]
-    m.update({"Raguel の評価回数": len(verdicts), "Raguel の ASK": verdicts.count("ASK"), "Raguel の STOP": verdicts.count("STOP"),
-              "test-loop の修正回数": (phases.get("test-loop") or {}).get("attempts"),
+    # Raguel の記録は Raguel を使う 1.3 以前の run にだけある。1.4 以降の run は指標を出さない
+    m.update(raguel_metrics(run_dir))
+    m.update({"test-loop の修正回数": (phases.get("test-loop") or {}).get("attempts"),
               "fix-loop の修正回数": (phases.get("fix-loop") or {}).get("attempts")})
-    # review-checks-<m>.md は review の報告ではないので、番号だけの名前を数える
-    reviews = sorted(run_dir.glob("codiel-runs/*/try-*/reports/review-[0-9]*.md"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
+    reviews = review_reports(run_dir)
     first = findings(reviews[0].read_text()) if reviews else dict.fromkeys(SEVERITIES)
     m.update({"review の回数": len(reviews), "所見 critical+high(初回)": None if first["critical"] is None else first["critical"] + first["high"],
               "所見 medium+low(初回)": None if first["medium"] is None else first["medium"] + first["low"]})
@@ -814,14 +839,17 @@ def self_check():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         run_dir = Path(d)
-        (run_dir / "commits.txt").write_text("a\tcodiel(implement): 検索欄 (slug try-1)\nb\tfix typo\nc\tstep-1 をマージ\n")
-        commit = [{"id": "commit", "target": "commits", "skip": "をマージ$", "require": [r"^codiel\([a-z-]+\): .+ \(\S+ try-\d+\)$"]}]
+        (run_dir / "commits.txt").write_text("a\tcodiel(implement): 検索欄 (slug)\nb\tfix typo\nc\tstep-1 をマージ\n")
+        commit = [{"id": "commit", "target": "commits", "skip": "をマージ$", "require": [r"^codiel\([a-z-]+\): .+ \(\S+( try-\d+)?\)$"]}]
         assert check_contracts(run_dir, commit) == ["commit: fix typo"]
+        (run_dir / "commits.txt").write_text("a\tcodiel(implement): 検索欄 (slug try-1)\nb\tcodiel(pr): 検索欄 (slug)\nc\tcodiel(pr): 検索欄\n")
+        assert check_contracts(run_dir, commit) == ["commit: codiel(pr): 検索欄"]
         # assets/contracts.json の除外。マージコミットの件名だけを除き、codiel の形式の件名は検査する
         merge_skip = r"^(?!codiel\().*をマージ|^[Mm]erge[ :]"
         (run_dir / "commits.txt").write_text("a\tmerge step-1\nb\tmerge: step-2 (slug try-1)\nc\tMerge branch 'x'\nd\tstep-3 をマージ\ne\tcodiel(implement): 一覧をマージする\nf\tmerge-base を直す\n")
-        merged = [{"id": "commit", "target": "commits", "skip": merge_skip, "require": [r"^codiel\([a-z-]+\): .+ \(\S+ try-\d+\)$"]}]
+        merged = [{"id": "commit", "target": "commits", "skip": merge_skip, "require": [r"^codiel\([a-z-]+\): .+ \(\S+( try-\d+)?\)$"]}]
         assert check_contracts(run_dir, merged) == ["commit: codiel(implement): 一覧をマージする", "commit: merge-base を直す"]
+        (run_dir / "commits.txt").write_text("a\tcodiel(implement): 検索欄 (slug)\nb\tfix typo\nc\tstep-1 をマージ\n")
         (run_dir / "design.md").write_text("# d\n(候補: x)\n")
         assert check_contracts(run_dir, [{"id": "cand", "target": "*.md", "forbid": [r"\(候補:"]}]) == ["cand: design.md"]
         assert empty_contracts(run_dir, [{"id": "spec", "target": "docs-tests/**/spec.md"}] + commit) == ["spec"]
@@ -844,6 +872,23 @@ def self_check():
             copy_tree(run_dir / "w" / "d", run_dir / "o4", run_dir / "w")
             assert sorted(p.name for p in (run_dir / "o4").iterdir()) == ["a.md"]
         (run_dir / "w" / "d" / "secret").chmod(0o600)
+        # 今の置き場(<slug>/)と 1.2 以前の置き場(<slug>/try-<n>/)の run を、どちらも見つける
+        for layout, sub in (("cur", ""), ("old", "try-1")):
+            runs = run_dir / layout / "codiel-runs"
+            (runs / "s" / sub / "reports").mkdir(parents=True)
+            (runs / "s" / sub / "state.json").write_text('{"status": "awaiting_outcome"}')
+            (runs / "s" / sub / "reports" / "review-1.md").write_text("### [high] a\n### [low] b\n")
+            (runs / "s" / sub / "reports" / "review-checks-1.md").write_text("### [high] c\n")
+            (runs / "s" / sub / "reports" / "test-run-1.md").write_text("green")
+            assert latest_state(runs, run_dir / layout) == {"status": "awaiting_outcome"}
+            assert [p.name for p in review_reports(run_dir / layout)] == ["review-1.md"]
+            verdict = [{"id": "v", "target": ["codiel-runs/*/reports/test-run-*.md", "codiel-runs/*/try-*/reports/test-run-*.md"], "require": ["green"]}]
+            assert check_contracts(run_dir / layout, verdict) == [] and empty_contracts(run_dir / layout, verdict) == []
+        # Raguel の評価の記録がある run にだけ、Raguel の指標が出る
+        (run_dir / "cur" / "raguel").mkdir()
+        (run_dir / "cur" / "raguel" / "evaluations.jsonl").write_text('{"verdict": "ASK"}\n{"verdict": "PASS"}\n')
+        assert raguel_metrics(run_dir / "cur") == {"Raguel の評価回数": 2, "Raguel の ASK": 1, "Raguel の STOP": 0}
+        assert raguel_metrics(run_dir / "old") == {}
         (run_dir / "host" / "s" / "try-1").mkdir(parents=True)
         (run_dir / "host" / "s" / "try-1" / "state.json").write_text('{"status": "leak"}')
         (run_dir / "w" / "runs").symlink_to(run_dir / "host")

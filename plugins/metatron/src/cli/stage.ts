@@ -237,6 +237,21 @@ export function runStageArchitecture(ctx: StageContext): void {
     )
     return
   }
+  if (!file.exists && file.warnings.length > 0) {
+    // 読めなかった文書を未作成として stage すると、commit の照合が必ず file_changed で止まる。
+    emitWriteFailure(
+      command,
+      "write_failed",
+      `${target.path} を読めないため、stage しません。権限を確かめてください。`,
+      {
+        valid: false,
+        stagingId: null,
+        path: target.path,
+        warnings: file.warnings
+      }
+    )
+    return
+  }
   const rawSections = (input.value as { sections?: unknown }).sections
   const reason = (input.value as { reason?: unknown }).reason
   const changes = rawSections as SectionChange[]

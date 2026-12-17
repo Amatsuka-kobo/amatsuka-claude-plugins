@@ -11,19 +11,19 @@ import {
   type SubEntry,
   stoppedAdjustRuns
 } from "../codiel-state.js"
-import { resolveRaguelStore } from "../raguel-records.js"
 import { withoutInertBodies } from "./heredoc.js"
 import {
   emit,
   findMainRoot,
   ghPostPhaseProblem,
+  gitToplevel,
+  NOTIFY_HUMAN,
   pass,
   pushPhaseProblem,
   readStdin,
   resolvePhysicalPath,
   subForPath
 } from "./lib.js"
-import { unfinishedRuns } from "./runs.js"
 
 interface GitInvocation {
   tokens: string[]
@@ -289,7 +289,28 @@ const HEREDOC_RE =
   /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n\\$`]+)"|(\\?)([A-Za-z_]\w*))(?=[\s;&|)<>]|$)/
 
 // `-c` の直後の語を、中身もコマンドの列として読むシェル。
-const SHELLS = ["bash", "sh", "zsh", "dash", "ksh"]
+const SHELLS = [
+  "bash",
+  "sh",
+  "zsh",
+  "dash",
+  "ksh",
+  "su",
+  "runuser",
+  "fish",
+  "pwsh"
+]
+
+// 語がシェルか。`bash<<'EOF'`・`bash<<<'…'` のように、語の最初の `<` から後ろを切って照らす
+function isShellWord(w: string): boolean {
+  return SHELLS.includes(path.basename(w.split("<")[0]))
+}
+
+// シェルのコマンド文字列を取るオプション。`c` を含む短いオプションの束(`-c`・`-lc`・`-ce`・`-xc`・`-cx`)と
+// pwsh の `-Command`
+function isShellCommandOption(w: string): boolean {
+  return /^-[A-Za-z]*c[A-Za-z]*$/.test(w) || /^-command$/i.test(w)
+}
 
 // シェルのコマンド文字列を字句解析し、単純なコマンドごとに、クォートを外した語の列を返す。
 // gh の起動を分けるのは、コマンドの区切り(; & | 改行とサブシェルの括弧)とコマンド置換
@@ -297,8 +318,8 @@ const SHELLS = ["bash", "sh", "zsh", "dash", "ksh"]
 // 書かれた gh で外側の起動を分けない。コマンド置換の中のコマンドは別のコマンドとしても
 // 返し、置換を含む語には置換の原文を残す(`--body "$(gh …)"` の値を失わないため)。
 // 次の語は、中身もコマンドの列として読む。
-// - シェル(SHELLS。絶対パスを含む)の語より後ろにある `-c`(`-lc` などの結合を含む)の
-//   直後の語。`env X=1 bash -lc "gh …"` を読み、`grep -c "gh pr create"` のような
+// - シェル(SHELLS。絶対パスを含む)の語より後ろにある、`c` を含む短いオプション(`-c`・`-lc`・
+//   `-ce`・`-xc`)の後ろで、最初の `-` で始まらない語(`-c -e "…"` の `-e` は読み飛ばす)。`env X=1 bash -lc "gh …"` を読み、`grep -c "gh pr create"` のような
 //   シェルでないコマンドの -c の値は読まない。
 // - `eval` の直後の語。
 // 行末の `\` による継続は語をつなぐ。
@@ -327,7 +348,13 @@ const SHELLS = ["bash", "sh", "zsh", "dash", "ksh"]
 // - `case` の `)` を含むコマンド置換は早く閉じる。
 function parseCommands(text: string): string[][] | undefined {
   const commands: string[][] = []
-  const pending: { word: string; dash: boolean; quoted: boolean }[] = []
+  // shell は、heredoc を受けるコマンドがシェルかどうか。コマンドを区切る flush で決める
+  const pending: {
+    word: string
+    dash: boolean
+    quoted: boolean
+    shell?: boolean
+  }[] = []
   let i = 0
   let inArith = false
   let unclosed = false
@@ -416,7 +443,7 @@ function parseCommands(text: string): string[][] | undefined {
   // 改行の直後で、待っている heredoc の本文を順に読み飛ばす。終端の行が無ければ、
   // その heredoc から後は本文と見なさず、通常のコマンドとして読む。
   const skipHeredocBodies = (): void => {
-    for (const { word, dash, quoted } of pending.splice(0)) {
+    for (const { word, dash, quoted, shell } of pending.splice(0)) {
       const lines = text.slice(i).split("\n")
       const k = lines.findIndex(
         (l) => (dash ? l.replace(/^\t+/, "") : l) === word
@@ -424,6 +451,13 @@ function parseCommands(text: string): string[][] | undefined {
       if (k === -1) return
       let bodyEnd = i
       for (const l of lines.slice(0, k)) bodyEnd += l.length + 1
+      // 受け手がシェルの heredoc の本文は、シェルが実行するのでコマンドとして読む
+      if (shell) {
+        const inner = parseCommands(text.slice(i, bodyEnd))
+        if (inner === undefined) unclosed = true
+        else commands.push(...inner)
+        i = bodyEnd
+      }
       while (!quoted && i < bodyEnd) {
         if (text[i] === "\\") i += 2
         else if (text[i] === "`" || text.startsWith("$(", i)) readSubst()
@@ -438,8 +472,13 @@ function parseCommands(text: string): string[][] | undefined {
     let words: string[] = []
     let depth = 0
     let closed = false
-    const flush = () => {
+    // sep は直後の区切り。`|` で続くパイプラインのどれかがシェルなら、heredoc の受け手はシェルである
+    // (`cat <<EOF | bash`)。パイプラインが終わった時点で、決まっていない heredoc は受け手がシェルでない
+    const flush = (sep?: string) => {
       if (words.length > 0) commands.push(words)
+      if (words.some(isShellWord))
+        for (const entry of pending) entry.shell = true
+      if (sep !== "|") for (const entry of pending) entry.shell ??= false
       words = []
     }
     while (i < text.length) {
@@ -453,7 +492,7 @@ function parseCommands(text: string): string[][] | undefined {
       else if (c === " " || c === "\t") i++
       else if (c === "&" && text[i + 1] === ">") words.push(readWord(close))
       else if (";&|()\n".includes(c)) {
-        flush()
+        flush(c)
         if (c === "(") depth++
         if (c === ")") depth--
         i++
@@ -470,8 +509,35 @@ function parseCommands(text: string): string[][] | undefined {
   parseList()
   if (unclosed) return undefined
   for (const words of [...commands]) {
-    const shellAt = words.findIndex((w) => SHELLS.includes(path.basename(w)))
+    const shellAt = words.findIndex(isShellWord)
     const envAt = words.findIndex((w) => path.basename(w) === "env")
+    // シェルの語より後ろの、コマンド文字列を取るオプションの値。値は、その後ろで最初の `-` で始まらない語
+    // (`bash -c -e "…"` の `-e` は読み飛ばす)
+    const shellValues = new Set<number>()
+    for (let j = shellAt + 1; shellAt !== -1 && j < words.length; j++) {
+      if (!isShellCommandOption(words[j])) continue
+      // `-o`・`-O` と、束の中の `o`・`O` は、後ろの語を値に取る(`bash -ceuo pipefail '…'`)
+      // pwsh の `-command` は束ではないので数えない
+      const posix = !/^(pwsh|powershell)/i.test(path.basename(words[shellAt]))
+      const optionValues = (w: string) =>
+        posix ? (w.match(/[oO]/g) ?? []).length : 0
+      let skip = /^-[a-zO]+$/.test(words[j]) ? optionValues(words[j]) : 0
+      let v = j + 1
+      while (v < words.length) {
+        if (words[v].startsWith("-")) {
+          if (/^-[a-zO]+$/.test(words[v])) skip += optionValues(words[v])
+        } else if (skip > 0) skip--
+        else break
+        v++
+      }
+      if (v < words.length) shellValues.add(v)
+      // pwsh は -Command の後ろの語をすべてつないで1つのスクリプトとして実行する
+      if (!posix && v < words.length - 1) {
+        const inner = parseCommands(words.slice(v).join(" "))
+        if (inner === undefined) return undefined
+        commands.push(...inner)
+      }
+    }
     for (let k = 1; k < words.length; k++) {
       const prev = words[k - 1]
       // env -S・--split-string の値は、env が語に分けてコマンドとして実行する
@@ -486,17 +552,54 @@ function parseCommands(text: string): string[][] | undefined {
           continue
         }
       }
-      if (
-        prev !== "eval" &&
-        !(shellAt !== -1 && shellAt < k - 1 && /^-\w*c$/.test(prev))
-      )
-        continue
+      if (prev !== "eval" && !shellValues.has(k)) continue
       const inner = parseCommands(words[k])
+      if (inner === undefined) return undefined
+      commands.push(...inner)
+    }
+    // here-string でシェルへ渡す文字列(`bash <<< "…"`・`bash <<<"…"`)
+    for (let k = 0; shellAt !== -1 && k < words.length; k++) {
+      const at = words[k].indexOf("<<<")
+      if (k < shellAt || at === -1) continue
+      const value =
+        words[k].length > at + 3 ? words[k].slice(at + 3) : words[k + 1]
+      if (value === undefined) continue
+      const inner = parseCommands(value)
+      if (inner === undefined) return undefined
+      commands.push(...inner)
+    }
+    for (const value of gitRunnerValues(words)) {
+      const inner = parseCommands(value)
       if (inner === undefined) return undefined
       commands.push(...inner)
     }
   }
   return commands
+}
+
+// git が値をコマンドとして実行するサブコマンドの、その値。`git submodule foreach [オプション] <値>` の値と、
+// `git rebase` の `-x <値>`・`-x<値>`・`--exec <値>`・`--exec=<値>` の値である。
+function gitRunnerValues(words: string[]): string[] {
+  const values: string[] = []
+  for (const inv of findGitInvocations([words])) {
+    const rest = words.slice(inv.subIdx + 1)
+    if (inv.subcommand === "submodule") {
+      const at = rest.indexOf("foreach")
+      const value =
+        at === -1
+          ? undefined
+          : rest.slice(at + 1).find((w) => !w.startsWith("-"))
+      if (value !== undefined) values.push(value)
+    } else if (inv.subcommand === "rebase") {
+      for (const [k, w] of rest.entries()) {
+        const joined = /^(?:--exec=|-x)(.+)$/.exec(w)?.[1]
+        if (joined !== undefined) values.push(joined)
+        else if ((w === "-x" || w === "--exec") && rest[k + 1] !== undefined)
+          values.push(rest[k + 1])
+      }
+    }
+  }
+  return values
 }
 
 // parseCommands が閉じていないクォートかコマンド置換を残したときの、厳しい側の読み方
@@ -566,6 +669,14 @@ function findGhInvocations(cmd: string): GhInvocation[] {
   return ghInvocationsOf(parseCommands(cmd) ?? splitLoosely(cmd))
 }
 
+// gh は pr new・issue new を create の別名として受ける。別名は create として読み、
+// 本文・ラベル・フェーズの検査を create と同じに当てる
+function ghActionName(object: string | undefined, action: string | undefined) {
+  return (object === "pr" || object === "issue") && action === "new"
+    ? "create"
+    : action
+}
+
 function ghInvocationsOf(commands: string[][]): GhInvocation[] {
   const invocations: GhInvocation[] = []
   for (const words of commands) {
@@ -581,7 +692,9 @@ function ghInvocationsOf(commands: string[][]): GhInvocation[] {
     const objIdx = skipOptions(1)
     const object = tokens[objIdx]
     const command =
-      object === "api" ? "api" : `${object} ${tokens[skipOptions(objIdx + 1)]}`
+      object === "api"
+        ? "api"
+        : `${object} ${ghActionName(object, tokens[skipOptions(objIdx + 1)])}`
     const valueShorts = GH_POST_COMMANDS[command]
     if (valueShorts !== undefined)
       invocations.push({
@@ -641,7 +754,10 @@ function readBodyFile(flag: string, file: string, cwd: string): string {
   try {
     return fs.readFileSync(path.resolve(cwd, file), "utf8")
   } catch {
-    return emit("deny", `${flag} のファイルを読み込めません: ${file}`)
+    return emit(
+      "deny",
+      `${flag} のファイルを読み込めません: ${file}。本文を Write ツールでファイルに書き、別の Bash の呼び出しで ${flag} に渡してください。パスは cd の前の cwd を基準に読み、\`~\` を展開しないので、\`~\` を使わない絶対パスで渡してください`
+    )
   }
 }
 
@@ -758,15 +874,14 @@ function denyRewrittenBodyFile(posts: BodyPost[], text: string): void {
       )
 }
 
-// 投稿する本文にマーカーがあるかを検査し、無ければ deny する。
+// 投稿する本文にマーカーがあるかを検査し、無ければ deny する。投稿が複数あっても、
+// 投稿ごとの照合はしない(#594。本文を引数で渡すものが 1 つなら、コマンド全体にマーカーが 1 つあれば通す)。
 // 本文を引数で渡すもの(--body / -b、gh api の本文のフィールド)が 1 つなら、コマンド
 // 文字列全体で見る(§6.8)。本文は heredoc や変数で組み立てることがあり、値だけでは
 // 中身を追えないためである。
 // 1 つの投稿に本文が 2 つ以上あるとき(本文のフラグの繰り返し、gh api の
 // `comments[][body]`)は、引数の本文ごとに値そのものにマーカーを求める。gh は繰り返した
 // フラグの最後の値を使うので、1 つのマーカーで別の本文を通さないためである。
-// 同じ理由で、本文付きの投稿が 2 つ以上あっていずれかが本文を引数で渡すコマンドは
-// deny する(決定 66)。
 // 本文ファイル(--body-file / -F、gh api の -F body=@<パス>・--input)は、すべてのパスに
 // ついて同じコマンドで書き換えていないことを確かめてから(denyRewrittenBodyFile)、
 // cwd 基準で解決したファイルの中身を見る。本文を持たない呼び出しは通す。
@@ -781,11 +896,6 @@ function checkGeneratedMarker(
       inv.command === "api" ? readGhApiPost(inv.tokens) : readGhPost(inv)
     if (post) posts.push(post)
   }
-  if (posts.length >= 2 && posts.some((p) => p.inline.length > 0))
-    emit(
-      "deny",
-      "1 つのコマンドに本文付きの投稿が複数あり、本文を引数で渡すものがあります。マーカーはコマンド全体で探すので、投稿は 1 回の Bash 呼び出しに 1 つにしてください。本文は Write ツールで書いたファイルを --body-file(gh api では -F body=@<パス>)で渡してください"
-    )
   denyRewrittenBodyFile(posts, joinContinuedLines(cmd))
   for (const { command, inline, files } of posts) {
     const missing =
@@ -818,7 +928,7 @@ function checkGeneratedMarker(
 // state.json は止めない。
 // ---------------------------------------------------------------------------
 
-// リダイレクトの行き先が hit を満たすか(state.json の判定と Raguel の設定と記録の判定で共有する)。
+// リダイレクトの行き先が hit を満たすか(state.json の判定と config.json の判定で共有する)。
 // readWord は `>` で語を区切らないので、
 // 語の中の `>` のそれぞれから演算子(`>` か `>>`)を切り出し、後ろから次の `>` か `<` の
 // 手前までを行き先とする(`2>` の `2` のような前の部分は含めない)。`&` と `|` は区切りなので、
@@ -876,7 +986,7 @@ function teeOrSedWrites(
   )
 }
 
-// state.json と、サブの archive/*.json(作り直す前と外したサブの state。STOP を数える出どころ)
+// state.json と、サブの archive/*.json(作り直す前と外したサブの state。sub-reset が次の番号を決めるのに読む)
 const STATE_JSON_RE =
   /\.codiel\/runs\/\S*(state\.json|\/archive\/[^/\s]+\.json)/
 
@@ -948,7 +1058,8 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
   ]
   const underRuns = (p: string) => runsDirs.some((d) => isUnder(p, d))
   const cwds = cwdCandidates(tokenCommands, lineCommands, cwd)
-  if (cwds === null) return "cd が多すぎて書き込み先を判定できない"
+  if (cwds === null)
+    return "cd が多すぎて書き込み先を判定できません。cd を減らすか、別の Bash の呼び出しに分けてください"
   // 字句で畳んだパス・生の結合パスを実体で辿ったパス・字句で畳んだパスを実体で辿ったパス
   const resolved = (word: string): string[] =>
     cwds.flatMap((c) => {
@@ -1084,7 +1195,7 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
       )
   )
   return byTokens || byLines
-    ? "state.json へのシェル経由の書き込みか削除"
+    ? `state.json へのシェル経由の書き込みか削除。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください。codiel-state で行えない操作が要るなら、${NOTIFY_HUMAN}`
     : undefined
 }
 
@@ -1136,28 +1247,6 @@ function isRegularFile(p: string): boolean {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Raguel の設定と記録へのシェル経由の書き込み(Raguel 設計書 §6.13.4、所見 G8・R12)
-//
-// 守るのは `.codiel/config.json` と、RAGUEL_CONFIG が指すファイルと、casesDir の配下である。
-// run が active か awaiting_human の間は、これらを書き換えるコマンドを止める。casesDir の配下は、止めた run と
-// PR の結末を待つ run があるときも止める(#435)。人の裁定を待つ間に設定を緩めたり
-// 評価の記録を書き換えたりして、ゲートを偽装するのを防ぐためである。
-// 判定は state.json と同じく parseCommands の語の列に当てる(閉じていないクォートでは
-// splitLoosely)。見るのはリダイレクト・tee・sed -i・cp・mv・rm・dd・install である。
-// 既知の限界(codiel 設計 §6.8 の書き方に倣う)。どれも書き込みを見逃す側である。
-// - 変数(`$HOME` と `${HOME}` を除く)・グロブ・コマンド置換で組み立てたパスは展開しない。
-// - 上の 8 つ以外で書くコマンド(`truncate`・`ln -sf`・`perl -i`・`python -c`・`node -e`・
-//   `git checkout -- <パス>` など)と、`bash <<EOF` の本文は見ない。
-// - シンボリックリンクを経由した別名のパスは、論理パスのまま比べるので見逃す。
-// - ディレクトリごと写して中のファイルで上書きする形(`cp -r dir/ .codiel`)は見逃す。
-// 厳しい側の限界もある。cp と install はコピー元も判定に入れるので、設定や記録を
-// 外へ写すだけのコマンドも止める。
-// ---------------------------------------------------------------------------
-
-const FILE_COMMANDS = ["cp", "mv", "rm", "dd", "install"]
-const CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i
-
 // p が dir そのものか、その配下か
 function isUnder(p: string, dir: string): boolean {
   const rel = path.relative(dir, p)
@@ -1167,26 +1256,26 @@ function isUnder(p: string, dir: string): boolean {
   )
 }
 
-interface RaguelTargets {
-  // 守るファイル。<root>/.codiel/config.json と、RAGUEL_CONFIG が指すファイル。
-  // 設定を守らないとき(止めた run だけがあるとき)は空で、.codiel/config.json の名前の判定も外す
-  files: string[]
-  // 守るディレクトリ。設定が読めなければ null(そのとき Raguel も評価できない)
-  casesDir: string | null
-}
+// ---------------------------------------------------------------------------
+// `.codiel/config.json` へのシェル経由の書き込み
+//
+// run が active か awaiting_human の間は、これを書き換えるコマンドを止める。config.json は
+// testsDir と runsDir を持つ。実装・テスト・修正のフェーズの間に書き換えると、guard-write の
+// テストの保護と、run の文書の確認が外れるためである。
+// 判定は state.json と同じく parseCommands の語の列に当てる(閉じていないクォートでは
+// splitLoosely)。見るのはリダイレクト・tee・sed -i・cp・mv・rm・dd・install である。
+// 既知の限界はどれも書き込みを見逃す側である。
+// - 変数(`$HOME` と `${HOME}` を除く)・グロブ・コマンド置換で組み立てたパスは展開しない。
+// - 上の 8 つ以外で書くコマンド(`truncate`・`ln -sf`・`perl -i`・`python -c`・`node -e`・
+//   `git checkout -- <パス>` など)と、`bash <<EOF` の本文は見ない。
+// - シンボリックリンクを経由した別名のパスは、論理パスのまま比べるので見逃す。
+// - ディレクトリごと写して中のファイルで上書きする形(`cp -r dir/ .codiel`)は見逃す。
+// 厳しい側の限界もある。cp と install はコピー元も判定に入れるので、config.json を
+// 外へ写すだけのコマンドも止める。
+// ---------------------------------------------------------------------------
 
-function raguelTargets(root: string, withConfig: boolean): RaguelTargets {
-  const files = withConfig ? [path.join(root, ".codiel", "config.json")] : []
-  const env = process.env.RAGUEL_CONFIG
-  if (env && withConfig) files.push(path.resolve(env))
-  let casesDir: string | null = null
-  try {
-    casesDir = resolveRaguelStore(root).casesDir
-  } catch {
-    // 設定の不正は pass-gate が失敗として扱う。ここで止めると run の間の Bash がすべて止まる
-  }
-  return { files, casesDir }
-}
+const FILE_COMMANDS = ["cp", "mv", "rm", "dd", "install"]
+const CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i
 
 // `~`・`$HOME`・`${HOME}` の先頭だけをホームディレクトリへ展開する
 function expandHome(word: string): string {
@@ -1198,30 +1287,22 @@ function wordPath(word: string, cwd: string): string {
   return path.resolve(cwd, expandHome(word))
 }
 
-// cmd が Raguel の設定か記録を書き換えるか。書き換えるなら、その語を返す。
+// cmd が root の `.codiel/config.json` を書き換えるか。書き換えるなら、その語を返す。
 // 相対パスは、cwd と、コマンドの cd・pushd の行き先のすべてを基準に解く(state.json の判定と同じ候補。
-// cd の効く範囲は追わず、拒否が広がる向きに倒す)。symlink を通したパスは見分けない(既知の限界)
-function writesRaguelFiles(
+// cd の効く範囲は追わず、拒否が広がる向きに倒す)。codiel の worktree の写しも名前で止める
+function writesCodielConfig(
   cmd: string,
   cwd: string,
-  t: RaguelTargets
+  root: string
 ): string | undefined {
-  const isTarget = (abs: string) =>
-    (t.files.length > 0 && CODIEL_CONFIG_RE.test(abs)) ||
-    t.files.includes(abs) ||
-    (t.casesDir !== null && isUnder(abs, t.casesDir))
-  // rm と mv で動かすディレクトリが、守るパスを含むか(`rm -rf .codiel`)
-  const contains = (abs: string) =>
-    t.files.some((f) => isUnder(f, abs)) ||
-    (t.casesDir !== null && isUnder(t.casesDir, abs))
-  // cp・mv・install の行き先が守るファイルの親で、同じ名前のファイルを写すか
-  // (`cp x/config.json .codiel`)
+  const config = path.join(root, ".codiel", "config.json")
+  const isTarget = (abs: string) => CODIEL_CONFIG_RE.test(abs)
+  // rm と mv で動かすディレクトリが、config.json を含むか(`rm -rf .codiel`)
+  const contains = (abs: string) => isUnder(config, abs)
+  // cp・mv・install の行き先が .codiel で、config.json を写すか(`cp x/config.json .codiel`)
   const isParent = (abs: string, args: string[]) =>
-    t.files.some(
-      (f) =>
-        path.dirname(f) === abs &&
-        args.some((a) => path.basename(a) === path.basename(f))
-    )
+    path.dirname(config) === abs &&
+    args.some((a) => path.basename(a) === "config.json")
   const commands = parseCommands(cmd) ?? splitLoosely(cmd)
   const cwds = cwdCandidatesOf(commands, cwd) ?? [cwd]
   const paths = (word: string) => cwds.map((c) => wordPath(word, c))
@@ -1541,7 +1622,12 @@ function postCommandDirs(commands: StrictCommand[], cwd: string): string[] {
     const shape = pushShape(c.words)
     if (shape) dirs.push(shape.dirs.reduce((d, x) => path.resolve(d, x), cur))
     const gh = ghAction(c.words)
-    if (gh && GH_STATE_COMMANDS.includes(`${gh.object} ${gh.action}`))
+    if (
+      gh &&
+      GH_STATE_COMMANDS.includes(
+        `${gh.object} ${ghActionName(gh.object, gh.action)}`
+      )
+    )
       dirs.push(cur)
   }
   return dirs
@@ -1767,71 +1853,63 @@ function readAliases(
   return out
 }
 
-// git が alias を読む設定の置き場を、今の cwd と設定から変えうる書き方(#488)。cd・pushd、-C・-D・
-// --chdir(git・env・sudo の作業ディレクトリ)、--git-dir、設定の置き場を決める環境変数、設定ファイルへの
-// 直接の書き込みのどれかがコマンドのどこかにあれば当たる。当たれば、コマンドの位置で起動した git の
-// 未知のサブコマンドを、alias の中身を読まずに push とみなす。
-// ponytail: 行き先を解いて読む作りは前置き・代入・ディレクトリ名の書き方ごとに抜けが出たので、
-// 書き方を見たら拒む側に倒す。その代わり `cd x && git st` のような push でない alias も拒む
-const CONFIG_RELOCATION_RE =
-  /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH)\b|\b(HOME|XDG_CONFIG_HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(HOME|XDG_CONFIG_HOME|PATH)\b|\.git\/config|gitconfig|\[alias\]|\$\{?\w+\}?\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|eval|source)\b[^;&|\n]*([$`]|\s-n\b)|(^|[\s;&|(])\.\s+\S/
-// gh が alias と拡張を読む置き場を変えうる書き方
-const GH_CONFIG_RELOCATION_RE =
-  /\b(GH_CONFIG_DIR|AppData)\b|\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\b|gh\/config\.yml|\$\{?\w+\}?\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|eval|source)\b[^;&|\n]*([$`]|\s-n\b)|(^|[\s;&|(])\.\s+\S/
-// 引数を読むだけで実行しないコマンド(`rg --pre`・`less` のように引数でコマンドを動かせるものは入れない)。git の語の直前のコマンドがこれなら、その git は引数である
-// (`grep -rn git src`・`find … -exec grep -l git {} +`)
-const ARG_READERS = new Set(
-  "grep egrep fgrep echo printf cat head tail ls wc file stat diff which".split(
-    " "
-  )
-)
+// 同じコマンドで alias を定義する書き方のうち、git の語の引数に現れないもの(設定ファイルへの直接の
+// 書き込み)。`-c alias.…`・`git config alias.…`・`include.path` は git の引数として読む(definesAlias)
+const GIT_ALIAS_FILE_RE = /git\/config|gitconfig|\[alias\]/
 // find の、後ろの語をコマンドとして起動するオプション
 const EXEC_OPTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"])
-// git の語が、引数を読むだけのコマンドの引数か。前置きの無い先頭の語が読むだけのコマンドで、語の列に
-// xargs と find の -exec などが無いときだけ引数とみなす(`grep -rn git src`)。
-// ponytail: 前置き・xargs・-exec の後ろの読むだけのコマンド(`xargs grep git`)は、オプションの値の数え方で
-// 抜けが出るので起動とみなす。alias を使わなければ拒まれない
-function gitIsReaderArg(tokens: string[]): boolean {
-  return (
-    ARG_READERS.has(path.basename(tokens[0])) &&
-    !tokens.some((t) => EXEC_OPTIONS.has(t) || path.basename(t) === "xargs")
+
+// コマンドの前に付く語(後ろのコマンドをそのまま実行する語)。後ろのオプションと値は数えず、
+// 前置きの後ろの語をすべてコマンドの位置とみなす(迷う書き方は検査する側に倒す)
+const COMMAND_PREFIXES = new Set(
+  "env sudo doas time nohup command exec eval nice setsid timeout stdbuf ionice taskset".split(
+    " "
   )
-}
-let gitLfsInstalled: boolean | undefined
-// git lfs が入っていれば、lfs は alias でなく拡張である
-function hasGitLfs(): boolean {
-  gitLfsInstalled ??=
-    spawnSync("git-lfs", ["version"], { timeout: 5000 }).status === 0
-  return gitLfsInstalled
+)
+// 後ろの語がコマンドの位置になる予約語
+const RESERVED_WORDS = new Set([
+  "then",
+  "do",
+  "else",
+  "elif",
+  "if",
+  "while",
+  "until",
+  "!",
+  "{"
+])
+
+// words の中で、コマンドの位置の語(先頭の代入と予約語を除いた最初の語)と、前置きの後ろの語と、
+// xargs・find の -exec などの後ろの語の添字
+function commandPositions(words: string[]): number[] {
+  const out = new Set<number>()
+  // コマンドの始まり。行頭と、語の途中にある予約語の後ろ(`function f { rm -rf ~/x; }`)
+  const starts = [0]
+  words.forEach((w, k) => {
+    if (RESERVED_WORDS.has(w)) starts.push(k + 1)
+  })
+  for (let head of starts) {
+    while (
+      head < words.length &&
+      (/^[A-Za-z_]\w*\+?=/.test(words[head]) || RESERVED_WORDS.has(words[head]))
+    )
+      head++
+    if (head >= words.length) continue
+    out.add(head)
+    if (COMMAND_PREFIXES.has(path.basename(words[head])))
+      for (let k = head + 1; k < words.length; k++) out.add(k)
+  }
+  words.forEach((w, k) => {
+    if (path.basename(w) === "xargs" || EXEC_OPTIONS.has(w))
+      for (let j = k + 1; j < words.length; j++) out.add(j)
+  })
+  return [...out]
 }
 
-// コマンドの前に置く語(代入・env・sudo・time・`{`・`then` など)と、そのオプション
-const ASSIGN_PREFIXES = new Set(
-  "export declare typeset local readonly env sudo command builtin exec time nice nohup timeout { ! if then else elif do while until".split(
-    " "
-  )
-)
-// 前に置く語の、値を空白で区切って取るオプション(env -C <dir>・timeout -s <sig>・sudo -u <user> など)
-const PREFIX_VALUE_OPTS = new Set(
-  "-C -u -s -k -n -g --chdir --unset --signal --kill-after --adjustment --user --group".split(
-    " "
-  )
-)
-function isPrefixWord(words: string[], j: number): boolean {
-  const p = words[j]
-  return (
-    /^[A-Za-z_]\w*\+?=/.test(p) ||
-    ASSIGN_PREFIXES.has(path.basename(p)) ||
-    p.startsWith("-") ||
-    /^\d+[smhd]?$/.test(p) ||
-    PREFIX_VALUE_OPTS.has(words[j - 1] ?? "")
-  )
+function binaryWords(words: string[]): string[] {
+  return commandPositions(words).map((k) => words[k])
 }
-// words[k] の前の語が、どれもコマンドの前に置く語か(words[k] がコマンドか代入の位置にあるか)
-function inAssignPosition(words: string[], k: number): boolean {
-  for (let j = 0; j < k; j++) if (!isPrefixWord(words, j)) return false
-  return true
-}
+
 function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   const res: RemoteWrites = { push: false, pr: false }
   const add = (w: RemoteWrites) => {
@@ -1850,15 +1928,23 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
         t.startsWith("--config-env")
     )
   )
-  // 生のコマンドと、クォートを外し `//`・`/./` を畳んだ語の列の両方に当てる(`"c"d`・`git "-C"`・`.git//config`)
-  const relocates =
-    CONFIG_RELOCATION_RE.test(cmd) ||
-    commands.some((words) =>
-      CONFIG_RELOCATION_RE.test(
-        words.map((w) => (w.includes("/") ? path.normalize(w) : w)).join(" ")
+  // 設定ファイルへの書き込み(リダイレクトの行き先・tee の引数・sed -i の対象・git config --file の値)。
+  // `//`・`/./` を畳んで当てる(`.git//config`)
+  const isAliasFile = (w: string | undefined): boolean =>
+    w !== undefined &&
+    GIT_ALIAS_FILE_RE.test(w.includes("/") ? path.normalize(w) : w)
+  const writesAliasFile = commands.some(
+    (words, ci) =>
+      redirectsTo(commands, ci, isAliasFile) ||
+      teeOrSedWrites(words, isAliasFile) ||
+      words.some(
+        (w, k) =>
+          (w === "--file" && isAliasFile(words[k + 1])) ||
+          (w.startsWith("--file=") && isAliasFile(w.slice(7)))
       )
-    )
-  let gitAliases: Map<string, string> | undefined
+  )
+  // alias は、hook の cwd と、cd・-C で指したディレクトリの設定から読む
+  let gitAliases: Map<string, string>[] | undefined
   for (const inv of invocations) {
     // `git 2>/dev/null push` のように git とサブコマンドの間に置いたリダイレクトは読み飛ばす
     let subIdx = inv.subIdx
@@ -1876,37 +1962,32 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
     )
       res.push = true
     else if (!GIT_BUILTINS.has(sub)) {
-      // 同じコマンドで alias を定義しているか、設定の置き場を変えうるなら、未知のサブコマンドを push とみなす
-      // 置き場の変更は、引数を読むだけのコマンドの引数の git には数えない。前置きの語が何であれ(setsid・
-      // doas など)、それ以外の git は起動とみなす。git lfs は、入っていれば alias でない拡張なので数えない
-      if (
-        definesAlias ||
-        (relocates &&
-          !gitIsReaderArg(inv.tokens) &&
-          !(sub === "lfs" && hasGitLfs()))
-      )
-        res.push = true
+      // 同じコマンドで alias を定義していれば、まだ設定に無い alias を読めないので、
+      // 未知のサブコマンドを push とみなす
+      if (definesAlias || writesAliasFile) res.push = true
       else {
-        gitAliases ??= readAliases(
-          "git",
-          ["config", "--get-regexp", "^alias\\."],
-          cwd,
-          /^alias\.(\S+) (.*)$/
+        gitAliases ??= [cwd, ...targetDirs(cmd, cwd)].map((dir) =>
+          readAliases(
+            "git",
+            ["config", "--get-regexp", "^alias\\."],
+            dir,
+            /^alias\.(\S+) (.*)$/
+          )
         )
-        if (aliasPushes(sub, gitAliases)) res.push = true
+        if (gitAliases.some((aliases) => aliasPushes(sub, aliases)))
+          res.push = true
       }
     }
   }
 
   let ghAliases: Map<string, string> | undefined
-  const definesGhAlias =
-    /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd) ||
-    GH_CONFIG_RELOCATION_RE.test(cmd) ||
-    commands.some((words) => GH_CONFIG_RELOCATION_RE.test(words.join(" ")))
+  const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd)
   for (const words of commands) {
-    // git-push などの実体は、語の位置を問わず見る(`xargs git-push` を拾う。
-    // `git checkout -b fix/git-push` の誤検知は受け入れる)
-    if (words.some((w) => GIT_PUSH_BINARY_RE.test(path.basename(w))))
+    // git-push などの実体は、コマンドの位置の語と、xargs・find -exec の後ろの語だけ見る
+    // (`git checkout -b fix/git-push` は push と読まない)
+    if (
+      binaryWords(words).some((w) => GIT_PUSH_BINARY_RE.test(path.basename(w)))
+    )
       res.push = true
     // インタプリタ(`xargs python3 -c` のように前に別のコマンドがあってもよい)の、-c・-e などの値に
     // 書いたコード。スクリプトのファイルの引数は見ない。インタプリタ名の語が引数の位置にあることも
@@ -1976,85 +2057,205 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   return res
 }
 
-// コマンドが RAGUEL_CONFIG を変えるか。代入、unset と env -u による削除、env -i による環境の消去を見る。
-// 代入は、代入として実行される位置の語だけを見る(行頭、export・env・declare の引数、`time`・`{`・`then` の後ろ、
-// `env -C <dir>` の後ろ)。`grep "RAGUEL_CONFIG=" src` のような、ほかのコマンドの引数は拒まない。
-// heredoc でシェルへ渡した本文の代入は、行の走査でも拾う。env -i は、コマンドの位置の env だけを見る
-// (`grep env -i` を拒まないため)。読むだけの `$RAGUEL_CONFIG` は通す。
-// 名前を変数や置換で組み立てた代入と、printf -v・read・for・declare -n による代入は見ない(既知の限界)
-function swapsRaguelConfig(cmd: string): boolean {
-  const tokens = parseCommands(cmd) ?? splitLoosely(cmd)
-  for (const words of [
-    ...tokens,
-    ...gitCommandsByLines(withoutInertBodies(cmd))
-  ])
-    for (const [k, w] of words.entries()) {
-      if (/^RAGUEL_CONFIG\+?=/.test(w) && inAssignPosition(words, k))
-        return true
-      if (/^(-u|--unset=)RAGUEL_CONFIG$/.test(w)) return true
-      if (
-        w === "RAGUEL_CONFIG" &&
-        (["-u", "--unset"].includes(words[k - 1] ?? "") ||
-          words.slice(0, k).includes("unset"))
-      )
-        return true
-    }
-  for (const words of tokens) {
-    const envAt = words.findIndex(
-      (w, k) => path.basename(w) === "env" && inAssignPosition(words, k)
-    )
-    if (envAt === -1) continue
-    for (const w of words.slice(envAt + 1)) {
-      if (!w.startsWith("-")) break
-      if (w === "-" || w === "--ignore-environment" || /^-[A-Za-z]*i/.test(w))
-        return true
-    }
-  }
-  return false
-}
-
 // cd・pushd の行き先と、-C・--chdir の値。hook の cwd がプロジェクトの外でも、
 // `git -C <repo> push` や `cd <repo> && git push` の run を見つけるために使う
 function targetDirs(cmd: string, cwd: string): string[] {
   const commands = parseCommands(cmd) ?? splitLoosely(cmd)
-  const dirs = cdTargets(commands)
+  // cd・pushd の行き先は、前の行き先へ積み重ねて解く(cwdCandidatesOf)
+  const dirs = cwdCandidatesOf(commands, cwd) ?? [
+    cwd,
+    ...cdTargets(commands).map((d) => path.resolve(cwd, expandHome(d)))
+  ]
   for (const words of commands)
     for (const [k, w] of words.entries()) {
       if ((w === "-C" || w === "--chdir") && words[k + 1])
-        dirs.push(words[k + 1])
-      else if (w.startsWith("--chdir=")) dirs.push(w.slice("--chdir=".length))
+        dirs.push(path.resolve(cwd, expandHome(words[k + 1])))
+      else if (w.startsWith("--chdir="))
+        dirs.push(path.resolve(cwd, expandHome(w.slice("--chdir=".length))))
     }
-  return dirs.map((d) => path.resolve(cwd, expandHome(d)))
+  return [...new Set(dirs)]
+}
+
+// find の絞り込み。値が 1 以上の -mindepth も絞り込みに数える
+const FIND_FILTERS = new Set(
+  "-name -iname -path -ipath -regex -iregex".split(" ")
+)
+function hasFindFilter(words: string[]): boolean {
+  return words.some(
+    (w, k) =>
+      FIND_FILTERS.has(w) || (w === "-mindepth" && Number(words[k + 1]) >= 1)
+  )
+}
+
+// 作業ツリー外への rm -rf を判定する。止めるなら true を返す。
+// - 対象は、コマンドの位置と xargs・find -exec の後ろの rm で、再帰と強制のオプションが揃うものだけである。
+// - 引数からリダイレクトの演算子と行き先を除く。判定するのは、`/`・`~`・`$HOME`・`${HOME}` で始まる引数だけで、
+//   相対パスと、ほかの変数・コマンド置換で始まる引数は判定しない。
+// - 判定する引数は、先頭の `~`・`$HOME` を展開した後、区切りごとに見て、変数・コマンド置換・グロブ・`{}` を
+//   含む最初の区切りの手前までを「消す対象」とする(`~/${NAME}` はホーム、`<root>/dist/*.js` は `<root>/dist`)。
+//   含まなければ引数そのものを消す対象とする。
+// - 消す対象は `..` を畳んだものと symlink を実体で辿ったものの両方を判定する。
+// - 引数そのものなら、/tmp の下か、作業ツリーの中(ルートそのものと、区切りとして .git・.claude/worktrees・
+//   .codiel/worktrees を含むパスを除く)だけを通す。切った親なら、その配下を消すので、/tmp そのものも通す。
+// - 消す対象が .git・.claude/worktrees・.codiel/worktrees の祖先(.claude・.codiel)なら止める。
+// - 作業ツリーは、cwd と cd・pushd の行き先の候補のものである。ルートがホームかその祖先の作業ツリーは使わない。
+// - find -exec の後ろの rm は、`{}` を find の始点として判定する。絞り込み(-name など)が無ければ始点そのものも
+//   消えるので引数そのもの、あれば切った親と同じに扱う(ただし作業ツリーのルートも通す)。
+// 止めたときは原因を返す。protected は作業ツリーのルート・.git・worktree の置き場かその祖先、
+// outside は作業ツリーの外、cwd は cd が多くて作業ツリーを決められないとき
+type RmCause = "protected" | "outside" | "cwd"
+function rmRecursiveForceOutside(cmd: string, cwd: string): RmCause | null {
+  const parsed = parseCommands(cmd)
+  const commands = parsed ?? splitLoosely(cmd)
+  // scan は、絞り込みのある find の始点
+  const targets: { arg: string; scan?: boolean }[] = []
+  // 字句解析できず厳しい側に読み直したときは、rm の語をすべて起動とみなす
+  for (const words of commands)
+    for (const k of parsed ? commandPositions(words) : words.keys()) {
+      if (path.basename(words[k]) !== "rm") continue
+      // リダイレクトの演算子と行き先は引数に数えない(teeOrSedWrites と同じ除き方)
+      const args: string[] = []
+      const rest = words.slice(k + 1)
+      for (let j = 0; j < rest.length; j++) {
+        const op = rest[j].search(/[<>]/)
+        if (op === -1) args.push(rest[j])
+        else if (/^(\d*|&)[<>]+&?$/.test(rest[j])) j++
+        else if (op > 0) args.push(rest[j].slice(0, op))
+      }
+      const sep = args.indexOf("--")
+      const flags = args
+        .slice(0, sep === -1 ? args.length : sep)
+        .filter((a) => a.startsWith("-"))
+      const has = (short: RegExp, long: string) =>
+        flags.some((a) => (a.startsWith("--") ? a === long : short.test(a)))
+      if (
+        !(
+          has(/^-[A-Za-z]*[rR]/, "--recursive") &&
+          has(/^-[A-Za-z]*f/, "--force")
+        )
+      )
+        continue
+      const paths = args.filter((a, j) =>
+        sep !== -1 && j >= sep ? j > sep : !a.startsWith("-")
+      )
+      // find -exec の後ろでは、{} を find の始点に置き換える
+      const exec = words.findIndex((w, j) => j < k && EXEC_OPTIONS.has(w))
+      const find = words.findIndex((w) => path.basename(w) === "find")
+      if (exec !== -1 && find !== -1 && find < exec) {
+        const rel = words.slice(find + 1, exec)
+        const dash = rel.findIndex((w) => w.startsWith("-"))
+        const starts = (dash === -1 ? rel : rel.slice(0, dash)).filter(
+          (w) => w !== ""
+        )
+        const scan = hasFindFilter(rel)
+        for (const a of paths)
+          if (a === "{}")
+            for (const start of starts.length ? starts : ["."])
+              targets.push({ arg: start, scan })
+          else targets.push({ arg: a })
+      } else for (const a of paths) targets.push({ arg: a })
+    }
+  if (targets.length === 0) return null
+  const cwds = cwdCandidatesOf(commands, cwd)
+  if (cwds === null) return "cwd"
+  const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())]
+  const roots = [
+    ...new Set(
+      cwds.flatMap((c) => {
+        const top = gitToplevel(c)
+        return top ? [top, resolvePhysicalPath("/", top)] : []
+      })
+    )
+  ].filter((root) => !homes.some((h) => isUnder(h, root)))
+  const tmps = ["/tmp", resolvePhysicalPath("/", "tmp")]
+  const protectedDirs = roots.flatMap((root) =>
+    [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) =>
+      path.join(root, d)
+    )
+  )
+  const insideTree = (p: string, rootOk: boolean) =>
+    roots.some((root) => {
+      if (!isUnder(p, root) || (p === root && !rootOk)) return false
+      const rel = path.relative(root, p).split(path.sep).join("/")
+      return !/(^|\/)(\.git|\.claude\/worktrees|\.codiel\/worktrees)(\/|$)/.test(
+        rel
+      )
+    })
+  // mode: exact は引数そのもの、parent は区切りで切った親、scan は絞り込みのある find の始点
+  const allowed = (p: string, mode: "exact" | "parent" | "scan") => {
+    if (mode !== "scan" && protectedDirs.some((k) => isUnder(k, p)))
+      return false
+    return (
+      insideTree(p, mode === "scan") ||
+      tmps.some((t) => (mode === "exact" ? p !== t : true) && isUnder(p, t))
+    )
+  }
+  for (const { arg, scan } of targets) {
+    if (!/^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/.test(arg)) continue
+    const word = expandHome(arg)
+    if (word.startsWith("~")) return "outside"
+    // 変数・コマンド置換・グロブ・{} を含む最初の区切りの手前までを、消す対象とする
+    const parts = word.split("/")
+    const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg))
+    const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/"
+    // 切った区切りより後ろに .. があると、親の外へ出る
+    if (cut !== -1 && parts.slice(cut + 1).includes("..")) return "outside"
+    const mode = cut !== -1 ? "parent" : scan ? "scan" : "exact"
+    const denied = [
+      path.resolve(target),
+      resolvePhysicalPath("/", target)
+    ].filter((m) => !allowed(m, mode))
+    if (denied.length > 0)
+      return denied.some(
+        (m) =>
+          roots.includes(m) ||
+          protectedDirs.some((k) => isUnder(k, m) || isUnder(m, k))
+      )
+        ? "protected"
+        : "outside"
+  }
+  return null
 }
 
 try {
   const input = await readStdin()
   const cmd = input.tool_input?.command ?? ""
-  // push の有無・force・保護ブランチは、字句解析と行の走査のどちらかで当たれば当たりとする。
-  // 行の走査は heredoc と here-string でシェルへ渡した本文の push も拾う(誤検知の側に倒す)
+  // force と保護ブランチは、字句解析と行の走査のどちらかで当たれば当たりとする。行の走査は
+  // heredoc と here-string でシェルへ渡した本文の push も拾う(誤検知の側に倒す)。
+  // フェーズの判定に使う push の有無は、字句解析で読んだ起動だけで決める
+  const tokenInvocations = findGitInvocations(gitCommandsByTokens(cmd))
   const pushCandidates = [
-    ...findGitInvocations(gitCommandsByTokens(cmd)),
+    ...tokenInvocations,
     ...findGitInvocations(gitCommandsByLines(cmd))
   ]
-  const isGitPush = pushCandidates.some((inv) => inv.subcommand === "push")
+  const isGitPush = tokenInvocations.some((inv) => inv.subcommand === "push")
 
   const cwd = input.cwd ?? process.cwd()
   const stateProblem = stateJsonProblem(cmd, cwd)
+  const rmCause = rmRecursiveForceOutside(cmd, cwd)
+  // 引数の中の語を push と読んだ誤検知から抜ける手
+  const PUSH_WORD_NOTE =
+    "コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください。gh の本文なら `--body-file` で渡し、検索なら Grep ツールを使ってください。タイトルなど本文以外の値で止まったときは、その値の中で git と push を並べない言い方に変えてください"
+  // 判定は相対パスを見ないので、書き直しの手は示さない(示すと抜け道の案内になる)
+  const RM_KEEP = `書き方を変えて消さず、消す必要があるなら、${NOTIFY_HUMAN}`
+  const RM_REASON = {
+    protected: `作業ツリー外への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)かその祖先に当たりました。${RM_KEEP}`,
+    outside: `作業ツリー外への rm -rf。消す対象が作業ツリーの外に当たりました。${RM_KEEP}`,
+    cwd: `rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められませんでした。${RM_KEEP}`
+  }
   const ALWAYS_DENY: [boolean, string][] = [
-    [
-      /\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)[a-zA-Z]*\s+(\/(?!tmp)|~)/.test(
-        cmd
-      ),
-      "作業ツリー外への rm -rf"
-    ],
+    [rmCause !== null, rmCause ? RM_REASON[rmCause] : ""],
     [
       /\b(curl|wget)\b[^|;&]*\|\s*(ba|z)?sh\b/.test(cmd),
-      "ダウンロードしたスクリプトの直接実行(curl | sh)"
+      `ダウンロードしたスクリプトの直接実行(curl | sh)。実行せず、必要なときは、${NOTIFY_HUMAN}`
     ],
-    [hasForcePush(pushCandidates), "force push"],
+    [
+      hasForcePush(pushCandidates),
+      `force push。リモートの履歴を壊すので実行せず、作業ブランチを作って push し、PR を出してください。履歴の書き換えが必要なら、${NOTIFY_HUMAN}。${PUSH_WORD_NOTE}`
+    ],
     [
       pushesToProtectedBranch(pushCandidates),
-      "保護ブランチ(main/master)への push"
+      `保護ブランチ(main/master)への push。作業ブランチを作って push し、PR を出してください。${PUSH_WORD_NOTE}`
     ],
     [stateProblem !== undefined, stateProblem ?? ""]
   ]
@@ -2073,24 +2274,14 @@ try {
     const run = findActiveRun(r)
     return run ? [{ root: r, run }] : []
   })
-  // Raguel の記録は、終わっていない run(止めた run と PR の結末を待つ run を含む)がある間、守る。
-  // 止めた後に書き換えると、reopen と adjust-end が数える裁定の無い ASK と STOP を偽れる。
-  // 設定(.codiel/config.json と RAGUEL_CONFIG のファイル)と、RAGUEL_CONFIG の代入・削除・env -i は、
-  // run が active・awaiting_human の間だけ拒む。止めた run は片付けずに残ることが多く、その間ずっと
-  // 設定の変更を拒むと影響が大きいため(止めた後の置き場の差し替えは、README の既知の限界)
-  for (const r of roots) {
-    const active = actives.some((a) => a.root === r)
-    if (!active && unfinishedRuns(r).length === 0) continue
-    const raguelWord = writesRaguelFiles(cmd, cwd, raguelTargets(r, active))
-    if (raguelWord !== undefined)
+  // run が active・awaiting_human の間は、config.json への書き込みを止める。
+  // testsDir と runsDir を書き換えると、テストの保護と run の文書の確認が外れるため
+  for (const { root } of actives) {
+    const word = writesCodielConfig(cmd, cwd, root)
+    if (word !== undefined)
       emit(
         "deny",
-        `Raguel の設定と記録(${raguelWord})はシェルで書き換えられません。記録は終わっていない run(active・awaiting_human・awaiting_outcome・stopped)がある間、設定は run が active・awaiting_human の間守ります。ゲートの偽装を防ぐためです。変更するときは、利用者が自分で変更してください。止めた run を片付ける(人が再開して終えるか、run のディレクトリを消す)と、記録の保護は外れます`
-      )
-    if (active && swapsRaguelConfig(cmd))
-      emit(
-        "deny",
-        "run が active・awaiting_human の間は、RAGUEL_CONFIG を代入・削除するコマンドと env -i を使えません。Raguel の記録の置き場を差し替えると、codiel-state が裁定の無い ASK と STOP を数えずにフェーズを戻せるためです"
+        `.codiel/config.json(${word})はシェルで書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためです。変更するときは、利用者が自分で変更してください`
       )
   }
   const extra = remoteWrites(cmd, cwd)
@@ -2110,19 +2301,17 @@ try {
     const strictGh = strict ? ghInvocationsOf(strict.map((c) => c.words)) : []
     const strictPush = (strict ?? []).some((c) => pushShape(c.words) !== null)
     const strictActions = (strict ?? []).flatMap((c) => ghAction(c.words) ?? [])
+    const changesState = (a: (typeof strictActions)[number]) =>
+      a.odd ||
+      (a.object === "pr" && ["create", "edit", "new"].includes(a.action)) ||
+      (a.object === "issue" && ["create", "new"].includes(a.action))
     const guarded =
       inWorkflow &&
       (pushLike ||
         extra.pr ||
         strictPush ||
         looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) ||
-        strictActions.some(
-          (a) =>
-            a.odd ||
-            (a.object === "pr" &&
-              ["create", "edit", "new"].includes(a.action)) ||
-            (a.object === "issue" && ["create", "new"].includes(a.action))
-        ) ||
+        strictActions.some(changesState) ||
         (strict ?? []).some(
           (c) =>
             hasRiskyGitGlobal(c.words) ||
@@ -2140,10 +2329,18 @@ try {
     let sub: SubEntry | null = null
     if (guarded) {
       const offending = strict ? lineProblem(strict) : null
+      // 起動だと確かに読めるものだけを拒否し、AI に書き直させる。引数の字面が似ているだけの
+      // コマンド(`grep "git push"` など)は、書き直しようが無いので人に確かめる
+      const certain =
+        looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) ||
+        strictActions.some(changesState) ||
+        (strict?.map((c) => c.words) ?? gitCommandsByTokens(cmd)).some(
+          (words) => pushShape(words) !== null
+        )
       if (strict === null || offending !== null)
         emit(
-          "ask",
-          `workflow フェーズの間は、push と PR の操作を、決まった形のコマンドだけの行で実行してください${offending ? `(受けないコマンド: ${offending})` : ""}。受けるのは、先頭の cd <絶対パス> &&、git [-C <dir>] push、gh、パイプの後ろの tail・head・grep・cat・wc・jq、echo です。変数・コマンド置換・サブシェル・ヒアドキュメント・バックスラッシュは使えません。ほかの操作は、別の Bash の呼び出しに分けてください`
+          certain ? "deny" : "ask",
+          `workflow フェーズの間は、push と PR の操作を、決まった形のコマンドだけの行で実行してください${offending ? `(受けないコマンド: ${offending})` : ""}。受けるのは、先頭の cd <絶対パス> &&、git [-C <dir>] push、gh、パイプの後ろの tail・head・grep・cat・wc・jq、echo です。リダイレクトは 2>&1 と >/dev/null だけです。パスと日本語の値は引用符で囲んでください。変数・コマンド置換・サブシェル・ヒアドキュメント・バックスラッシュは使えません。ほかの操作は、別の Bash の呼び出しに分けてください`
         )
       // push と gh の起動がサブ intent の worktree を指すなら、そのサブの state で判定する。
       // 親とサブ、または別々のサブにまたがる行は、どの state で判定するかを決められない
@@ -2154,7 +2351,7 @@ try {
       }
       if (subjects.size > 1)
         emit(
-          "ask",
+          "deny",
           `1 つのコマンドの push と gh が、複数の作業ツリー(${[...subjects.keys()].map((k) => k || "親 run").join("、")})にまたがっています。作業ツリーごとにコマンドを分けてください`
         )
       sub = [...subjects.values()][0] ?? null
@@ -2169,7 +2366,7 @@ try {
       } catch (e) {
         emit(
           "ask",
-          `サブ intent ${sub.slug} の state を読めないため、コマンドを判定できません(${(e as Error).message})`
+          `サブ intent ${sub.slug} の state を読めないため、コマンドを判定できません(${(e as Error).message})。サブの state を直さず、不具合として${NOTIFY_HUMAN}`
         )
       }
     }
@@ -2216,16 +2413,6 @@ try {
     if (run.state.adjust && (pushLike || strictPush))
       emit("deny", pushPhaseProblem(run.state) ?? "")
     if (guarded && strict) {
-      // gh は pr new・issue new を create の別名として受ける。hook は create だけを検査する
-      if (
-        strictActions.some(
-          (a) => ["pr", "issue"].includes(a.object) && a.action === "new"
-        )
-      )
-        emit(
-          "deny",
-          "workflow フェーズの間は、gh pr new・gh issue new でなく、gh pr create・gh issue create を使ってください"
-        )
       const prOps = strictGh.filter(
         (inv) => inv.command === "pr create" || inv.command === "pr edit"
       )
@@ -2314,6 +2501,6 @@ try {
 } catch (e) {
   emit(
     "ask",
-    `guard-bash の内部エラー(フェイルクローズド): ${(e as Error).message}`
+    `guard-bash の内部エラー(フェイルクローズド): ${(e as Error).message}。hook の不具合として、${NOTIFY_HUMAN}`
   )
 }

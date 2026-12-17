@@ -1,6 +1,6 @@
 ---
 name: orchestrating-runs
-description: Codiel の run で、メインセッション自身がオーケストレーターとして Issue 番号・Issue の URL・intent 文書のパス・自由記述・省略のいずれかから intent フェーズから finalize フェーズまでの全フェーズを進行させ、作業の単位の進行と Raguel ゲートの運転を担うときに使う。/codiel:run が名指しで起動する。
+description: Codiel の run で、メインセッション自身がオーケストレーターとして Issue 番号・Issue の URL・intent 文書のパス・自由記述・省略のいずれかから intent フェーズから finalize フェーズまでの全フェーズを進行させ、作業の単位の進行を担うときに使う。/codiel:run が名指しで起動する。
 ---
 
 # Codiel run オーケストレーション
@@ -12,19 +12,20 @@ description: Codiel の run で、メインセッション自身がオーケス�
 このスキルのベースディレクトリ(`<plugin-root>/skills/orchestrating-runs`)の2階層上を `<plugin-root>` とする。`references/<file>.md` はベースディレクトリからの相対パスであり、`codiel-state` は対象プロジェクトのルートで次の形で実行する。
 
 ```
-node <plugin-root>/scripts/codiel-state.mjs <command> [引数...] --slug <slug>
+codiel-run codiel-state.mjs <command> [引数...] --slug <slug>
 ```
+
+`codiel-run` が見つからないときは、Unix では `sh "<plugin-root>/bin/codiel-run" <スクリプト> [引数...]`、Windows では `node "<plugin-root>/scripts/<スクリプト>" [引数...]` で呼ぶ。
 
 worktree を操作するときは単独の `cd` を残さず、`git -C <パス>` か `( cd <パス> && <コマンド> )` で実行する。
 
 ## チェックリスト
 
-- [ ] 0. §0 に従う。冒頭の判定で run を作らずに抜けるか、前提確認・実行モード・連携モードの決定へ進むかが決まる。停止条件に当たれば終了する
-- [ ] 1. `<plugin-root>/skills/raguel-gating/references/outcome-sync.md` を読んで outcome の自動同期を起動時に1回行う
+- [ ] 0. §0 に従う。冒頭の判定で run を作らずに抜けるか、前提確認・実行モード・連携するサービスの決定へ進むかが決まる。停止条件に当たれば終了する
+- [ ] 1. `references/outcome-sync.md` を読んで、結末の同期を起動時に1回行う
 - [ ] 2. `codiel-state get --active` で他の active run を確かめ、`capturing-intent` で run を開始または再開する(§1)
-- [ ] 3. 現在のフェーズからフェーズ進行表(§2)の順に進める(`start-phase` → 手順ファイル・参照スキルを読む → 単位の作業(§3・§4) → 成果物の確認 → `raguel-gating` でゲート → `pass-gate` または `complete-phase`)
-- [ ] 4. `ASK`・`STOP` が返ったフェーズは `raguel-gating` に従う(ASK は Jev が、STOP は人が裁定する)
-- [ ] 5. triage を終えると `filing-followup-issues` が `adjust-start` で adjust に入る。`references/adjust.md` に従って人と会話し、人が終わりを告げて `adjust-end --to continue` で終えたら、`references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
+- [ ] 3. 現在のフェーズからフェーズ進行表(§2)の順に進める(`start-phase` → 手順ファイル・参照スキルを読む → 単位の作業(§3・§4) → 成果物の確認 → `pass-gate` または `complete-phase`)
+- [ ] 4. triage を終えると `filing-followup-issues` が `adjust-start` で adjust に入る。`references/adjust.md` に従って人と会話し、人が終わりを告げて `adjust-end --to continue` で終えたら、`references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
 
 ## 0. 前提確認と実行モードの決定
 
@@ -40,43 +41,53 @@ worktree を操作するときは単独の `cd` を残さず、`git -C <パス>`
   - 当たらない例: 「API を追加して README も直して」「設定ファイルの既定値を変えて」。
   - 文書だけと言い切れないときは、手順1へ進む。
 
-run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェクトのルートで実行し(`<plugin-root>` は絶対パスに展開する)、解決した値を作業の契約で各単位へ渡す。ドメインマップの不在自体は初期化の欠落に当たらない。
+run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェクトのルートで実行し、解決した値を作業の契約で各単位へ渡す。ドメインマップの不在自体は初期化の欠落に当たらない。
 
 1. ARCHITECTURE のパスとドメインマップの状態を解決する。
 
    ```
-   node -e 'import("<plugin-root>/scripts/lib.mjs").then(({ resolveDocPaths, readDomainsResult }) => {
-     const p = resolveDocPaths(process.cwd());
-     const d = readDomainsResult(process.cwd());
-     console.log(JSON.stringify({ architecture: p.architecture, domains: d.domains, unreadable: d.unreadable, warnings: [...p.warnings, ...d.warnings] }));
-   })'
+   codiel-run codiel-state.mjs doc-paths
    ```
 
 2. 環境・設定(`config` の出力の `testsDir`・`runsDir`)・`.gitignore` の状態を取得する。
 
    ```
-   node <plugin-root>/scripts/check-intent-env.mjs
-   node <plugin-root>/scripts/codiel-state.mjs config
-   node <plugin-root>/scripts/codiel-state.mjs gitignore
+   codiel-run codiel-state.mjs config
+   codiel-run check-intent-env.mjs [--github-host <ホスト>] [--gitlab-host <URL>] [--backlog-host <URL>]
+   codiel-run codiel-state.mjs gitignore
    ```
 
-   手順1・2のコマンドのどれかが非ゼロで終わったとき、または出力が JSON として解析できないときは、標準エラー出力を示してプラグインの再インストールか再ビルドを案内し、run を作らず止める。ただし、`config` と `gitignore` が `.codiel/config.json` の不正で終了コード1になったときは、標準エラー出力の理由を控えて C・D の欠落として扱い、手順6の行2で `.codiel/config.json` の修正か `/codiel:init` の再実行を案内して止める。
+   `config` の `ticket` か `vcs` が `gitlab` のときは、`--gitlab-host` に `hosts.gitlab`(無ければ `https://gitlab.com`)を渡す。`backlog` のときは、`--backlog-host` に `hosts.backlog` を渡す。`ticket` だけが `github` で `ticketProject` があるときは、`--github-host` に `ticketProject` のホスト(無ければ `github.com`)を渡す。
 
-3. 手順2の出力から次の値を決めて固定する。新規 run では `capturing-intent` が `codiel-state init` の `--integration`・`--image-upload`・`--knowledge-target`・`--domain-mode` に渡す(再開時の再判定は `references/resume.md` に従う)。
+   手順1・2のコマンドのどれかが非ゼロで終わったとき、または出力が JSON として解析できないときは、標準エラー出力を示してプラグインの再インストールか再ビルドを案内し、run を作らず止める。ただし、`config` と `gitignore` が `.codiel/config.json` の不正で終了コード1になったときは、標準エラー出力の理由を控えて C・D の欠落として扱い、手順6の行1で `.codiel/config.json` の修正か `/codiel:init` の再実行を案内して止める。
+
+3. 手順2の出力から次の値を決めて固定する。新規 run では `capturing-intent` が `codiel-state init` の `--ticket`・`--vcs`・`--image-upload`・`--knowledge-target`・`--domain-mode` に渡す(再開時の再判定は `references/resume.md` に従う)。
 
    | 項目 | 判断 |
    | --- | --- |
-   | 連携モード | `repoSlug` が非 null かつ `ghAuthenticated` が `true` なら `github`、それ以外は `local`(GHES を含む) |
-   | `imageUpload.ghAttach` | `github` かつ `ghAttachSupported` が `true` なら `true`、それ以外は `false` |
-   | `imageUpload.browser` | `github` かつセッションでブラウザを操作できるツールが使えるなら `true`、それ以外は `false` |
+   | 課題を置くサービス `ticket` | `config` の `ticket` が `auto` 以外なら、その値。`auto` なら、`repoSlug` が非 null かつ `ghAuthenticated` が `true` のとき `github`、それ以外は `none`(GHES を含む) |
+   | コードを置くサービス `vcs` | `config` の `vcs` を、`ticket` と同じに決める |
+   | `imageUpload.ghAttach` | `ticket` か `vcs` が `github` かつ `ghAttachSupported` が `true` なら `true`、それ以外は `false` |
+   | `imageUpload.browser` | `ticket` か `vcs` が `github` かつセッションでブラウザを操作できるツールが使えるなら `true`、それ以外は `false` |
    | `knowledgeTarget` | `projectDocs.architecture` が非 null かつ `projectDocs.metatronConfig` が `true` なら `metatron`、それ以外は `intents` |
+
+   `config` の `ticket`・`vcs` に `auto`・`none` 以外の値が書かれているときは、そのサービスを使えることを確かめる。使えなければ `none` に替えずに止め、足りないものと直し方を示す。新規 run は作らず、既存 run は `stop` せず状態を保って終了する。
+
+   | 書かれた値 | 使える条件 |
+   | --- | --- |
+   | `github` | `ghAuthenticated` が `true` である。`vcs` が `github` のときは、`repoSlug` も非 null である。`ticket` が `github` のときは、`repoSlug` か `ticketProject` が非 null で、`ticketProject` のホストが `remoteHost` と違えば `gh auth status --hostname <ticketProject のホスト>` も成功する |
+   | `gitlab` | `glab.authenticated` が `true` である。`vcs` が `gitlab` のときは、`remoteService` も `gitlab` である。`ticket` が `gitlab` のときは、`ticketProject` が非 null か、`origin` のホストが `hosts.gitlab`(無ければ `gitlab.com`)のホストと同じでもある |
+   | `backlog` | `hosts.backlog` があり、`bee.authenticated` が `true` である。`vcs` が `backlog` のときは、`remoteService` も `backlog` で、`GIT_TERMINAL_PROMPT=0 git ls-remote origin` も成功する。`ticket` が `backlog` のときは、`remoteService` が `backlog` か、`ticketProject` が非 null でもある |
+   | `artifacts` | `remoteService` が `artifacts` で、`vcs-artifacts.md` の「使えないとき」のどの行にも当たらない |
+
+   サービスの操作は、`<plugin-root>/references/services/ticket-<ticket>.md` と `vcs-<vcs>.md` の見出しの名前で呼ぶ。課題(Issue)と、課題の `codiel`・`story`・`subtask` ラベルの操作は `ticket` のファイル、push・PR・レビューの投稿・結末の同期と、PR の `codiel` ラベルの操作は `vcs` のファイルである。2つの値は違うことがある。見出しの下が「行わない」の操作は行わず、その結果を前提にする手順(人への質問・記録)も行わない。読む時点は、§2「手順ファイルと読む時点」に従う。
 
 4. 初期化の外形を B・C・D の3点で確認する。
 
    | 記号 | 確認対象 | 揃っている条件 |
    | --- | --- | --- |
    | B | `CLAUDE.md` | 前後の空白を除き行全体が `## Codiel` と一致する行がある |
-   | C | `.codiel/config.json` | JSON オブジェクトとして読め、`raguel` がオブジェクトである(空でよい) |
+   | C | `.codiel/config.json` | JSON オブジェクトとして読める |
    | D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`codiel-state gitignore` の `missing` が空である |
 
 5. 既存 run の `state.domainMode` を入力に含める(最初の §0 では記録なしとし、§1 で既存 run に当たったら `references/resume.md` の手順4でその run の `domainMode` を入れて手順6をやり直す)。
@@ -84,23 +95,22 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
    | # | 条件 | 判断 |
    | --- | --- | --- |
-   | 1 | Raguel MCP(`mcp__plugin_codiel_raguel__*`)が使えない | 止める |
-   | 2 | B・C・D のいずれかが欠けている | 欠けた項目(C は `config.json` の `raguel`、D は不足している `.gitignore` の行)を名指しし、`/codiel:init` を案内して止める(`raguel.config.yaml` があれば `config.json` の `raguel` へ移行するため `/codiel:init` の実行を添える) |
-   | 3 | `state.domainMode` が `mapped` なのに再開時に `unreadable !== null` | 止めてユーザーに確認する(暗黙にモードを変えない) |
-   | 4 | `state.domainMode` の記録がある(行3以外) | 記録された値で開始・続行する(`unscoped` ならマップが読めても維持する) |
-   | 5 | `unreadable === null` | `mapped` で開始する |
-   | 6 | `unreadable` が `architecture_missing` または `block_missing` | 「ドメイン別の境界を設けずに実行してよいか」を確認し、許可されたら恒久ファイルを作らず state にだけ記録して `unscoped` で開始・続行する。不許可なら理由(`architecture_missing` か `block_missing`)を示してドメインマップの用意を案内し、新規 run は作らず、既存 run は `stop` せず状態を保って終了する |
-   | 7 | `unreadable` が `invalid_json`・`invalid_shape`・`read_error`・`outside_root` | 読めない理由と `warnings` 全文を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる((b) を選んだ事実は完了報告に残す) |
+   | 1 | B・C・D のいずれかが欠けている | 欠けた項目(C は読めない `.codiel/config.json`、D は不足している `.gitignore` の行)を名指しし、`/codiel:init` を案内して止める |
+   | 2 | `state.domainMode` が `mapped` なのに再開時に `unreadable !== null` | 止めてユーザーに確認する(暗黙にモードを変えない) |
+   | 3 | `state.domainMode` の記録がある(行2以外) | 記録された値で開始・続行する(`unscoped` ならマップが読めても維持する) |
+   | 4 | `unreadable === null` | `mapped` で開始する |
+   | 5 | `unreadable` が `architecture_missing` または `block_missing` | 「ドメインごとの担当範囲を持たせずに実行してよいか」を確認し、許可されたら恒久ファイルを作らず state にだけ記録して `unscoped` で開始・続行する。不許可なら理由(`architecture_missing` か `block_missing`)を示してドメインマップの用意を案内し、新規 run は作らず、既存 run は `stop` せず状態を保って終了する |
+   | 6 | `unreadable` が `invalid_json`・`invalid_shape`・`read_error`・`outside_root` | 読めない理由と `warnings` 全文を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる((b) を選んだ事実は完了報告に残す) |
 
 7. 手順1の `warnings` や手順2の `configWarnings` が空でなければ、全文をユーザーに示してから進む(警告だけでは止めない)。
-8. `node <plugin-root>/scripts/codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。
+8. `codiel-run codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。
    - `status` が `active` か `awaiting_human` の run があれば、run を作らずに止まる。slug と `status` を示し、古い置き場の run は続けられないので、止めてから新しい slug で始めるよう案内する。止めるときは、`codiel-state get --slug <slug>` の `waits` を読む。空なら `codiel-state stop --slug <slug> --reason migrate` で止める。残っていれば、待ちの報告が古い置き場の `.codiel/runs/<slug>/try-<n>/waits/` にあることを示し、人に確かめてから `--abandon-waits` を付けて止める。古い置き場の run には `wait-clear`・`wait-done` を呼べないので、`stop-cleanup.md` の待ちの手順1は使わない。未コミットの E2E レポートと worktree の片付けは、`references/stop-cleanup.md` の手順2・3に従う。
-   - `status` が `awaiting_outcome` の run は、止めない。PR の結末は結末の同期で記録されることだけを伝える。PR が開いている間も、新しい run を始めてよい。
+   - `status` が `awaiting_outcome` の run は、止めない。PR の結末は結末の同期(`references/outcome-sync.md`)で記録されることだけを伝える。PR が開いている間も、新しい run を始めてよい。
    - `stopped`・`completed`・`rejected` の run は、何もしない。
    - 同じ出力の `stoppedAdjustRuns`(adjust の途中で止めた run)か `unreadableRuns`(state を読めない run)が空でなければ、聞き取りや intent の書き込みの前に確かめる。どちらかがあるうちは、プロジェクト全体の push と PR の作成が止まり、別の run の `init` も失敗する。
      - 入口の intent パスの frontmatter `run` が、`stoppedAdjustRuns` のどれかの slug と一致するときは、この確認では止めずに §1 へ進む。止まった run の再開は、§1 の既存の経路(`capturing-intent` の手順1)が行う。`state.intent` だけが一致するときは、`capturing-intent` の `references/active-run-check.md` の手順1と同じに、再開するかを人に確かめる。
      - それ以外は run を作らずに止まる。`stoppedAdjustRuns` の run には、slug・intent パス・止めた時点のフェーズを示し、その run を intent のパスで `/codiel:run` して再開し `adjust-end` で adjust を終えるか、捨てるなら `codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ>` の後に `stop` で止めるよう案内する。`unreadableRuns` の run には、その run の state を人が直すかディレクトリを片付けるよう案内する。どちらにするかは人が決め、オーケストレーターは自分で `reopen` を呼ばない。
-9. 対象プロジェクトの CLAUDE.md の `## Codiel` セクション(`## Codiel` の行から次の `## ` 見出しの直前か末尾まで)を、CR と空行の差を除いて `<plugin-root>/CLAUDE.example.md` の同じセクションと比べる。違えば、`/codiel:init` で同梱の文面へ更新できることを1回知らせ、run は止めない。run の中の裁定は、CLAUDE.md の規則に古い記述が残っていても `raguel-gating` の手順に従う。
+9. 対象プロジェクトの CLAUDE.md の `## Codiel` セクション(`## Codiel` の行から次の `## ` 見出しの直前か末尾まで)を、CR と空行の差を除いて `<plugin-root>/CLAUDE.example.md` の同じセクションと比べる。違えば、`/codiel:init` で同梱の文面へ更新できることを1回知らせ、run は止めない。
 
 ## 1. run の解決
 
@@ -112,13 +122,13 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | 引数 | 入口 |
 | --- | --- |
 | 無い | 省略 |
-| `#` を除いた正の整数(`0`・`007` は当たらない) | Issue 番号 |
-| 末尾の `/` と、`#`・`?` 以降を除いた後、`<ホスト>/<owner>/<repo>/issues/<番号>` か `<ホスト>/<owner>/<repo>/pull/<番号>` の形になる(`http://`・`https://`・スキームなしのどれでもよい) | URL |
+| `<plugin-root>/references/services/ticket-<ticket>.md` の「課題の番号の書き方」の、番号の形に当たる | Issue 番号 |
+| 同じ見出しの、URL の形に当たる | URL |
 | `.md` で終わり、空白を含まないトークン1つ | intent パス |
 | それ以外 | 自由記述 |
 
-  - URL は、ホストが §0 の `remoteHost`(`www.` を除く)と一致し、`<owner>/<repo>` が §0 の `repoSlug` と大文字小文字を区別せず一致し、`issues` の形のときだけ、`<番号>` の Issue 番号として扱う。local モードでも、同じ条件なら Issue 番号を渡したときと同じに扱う(本文は利用者に貼ってもらう)。
-  - 上の条件を満たさない URL(`pull` の形、別のリポジトリ、別のホスト、`remoteHost`・`repoSlug` が null)は、理由を示し、何も書かずに終える。URL らしい入力を自由記述にしない。
+  - URL から Issue 番号を読む条件も、同じ見出しに従う。
+  - 上の条件を満たさない URL(PR の URL、別のリポジトリ、別のホスト、環境判定で remote が分からないとき)は、理由を示し、何も書かずに終える。URL らしい入力を自由記述にしない。
   - intent パスのファイルの有無は、`capturing-intent` の `references/entry-branches.md` と `references/carry-over-intent.md` が確かめる。
   - 自由記述は、省略と同じ聞き取りを、その文を原文の最初の記録として始める。出所は「`/codiel:run` の引数」とし、`../../references/intent-format.md` の「本文のセクション」に従って `## ASIS`・`## TOBE` へ振り分ける。
 - Issue 番号・intent パス・自由記述・省略のどの入口も `capturing-intent` スキルへつなぎ、重複確認・聞き取り・現状調査・ドラフト承認・`codiel-state init` までを進める。
@@ -135,32 +145,32 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
  ["test-loop"], ["intent-sync"], ["pr"], ["review"], ["fix-loop"], ["triage"], ["adjust"], ["finalize"]]
 ```
 
-| フェーズ | 担当と参照先 | ゲート種別と順序の条件 |
+| フェーズ | 担当と参照先 | ゲートと順序の条件 |
 |---|---|---|
-| [intent] | 本体(現状調査は読み取り単位): `capturing-intent` | ユーザー承認後に `pass-gate`(`evaluate_decision`) |
+| [intent] | 本体(現状調査は読み取り単位): `capturing-intent` | ユーザー承認後に `pass-gate` |
 | [discuss] | 本体: `preparing-design-agendas` で `agenda.md` を作成後、`facilitating-design-discussions` で対話して `discussion.md` に記録 | `complete-phase`(ゲートなし) |
-| [workflow] | 本体(サブ intent ごとの作業は Workflow の中の担当): `references/phase-workflow.md` | `mode` が `workflow` の run だけで進める。全サブのマージの後に `pass-gate`(`evaluate_code`)を1回。ほかの run では `init` が `SKIPPED` にするため進めない |
-| [design] | 本体: `writing-design-docs` | `design.md` 執筆後、`evaluate_design` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、新しい画面の名前を確定してから `pass-gate`(`evaluate_design`) |
-| [test-spec] | 同定は本体、執筆は仕様のディレクトリごとの書く単位、揃った後に1回だけのレビュー単位と指摘の修正単位: `writing-test-specs`・`references/phase-test-spec.md` | `pass-gate`(`evaluate_plan`。dev-plan と独立) |
-| [dev-plan] | 本体: `writing-dev-plans`・`references/phase-test-spec.md` | `pass-gate`(`evaluate_plan`。test-spec と独立) |
-| [test-code] | 仕様のディレクトリごとの書く単位(worktree)、全ディレクトリのマージ後に1回だけのレビュー単位と指摘の修正単位: `scripting-tests`・`references/phase-test-code.md` | 全ディレクトリのマージ後に `pass-gate`(`evaluate_code`)を1回 |
-| [implement] | ステップごとの書く単位、`e2e/` 実行単位: `implementing`・`fixing-failures`・`references/phase-implement.md` | 全 wave の後に `pass-gate`(`evaluate_code`)を1回 |
-| [test-loop] | 本体(`units/`・test コマンド)、`e2e/` 実行単位、NG 修正単位(worktree): `running-regression-tests`・`fixing-failures`・`references/phase-test-loop.md` | `pass-gate`(`evaluate_code`) |
-| [intent-sync] | 本体: `syncing-intents`・`references/phase-intent-sync.md` | `pass-gate`(`evaluate_design`) |
-| [pr] | 本体: `references/phase-pr.md` | `complete-phase`(github モードでは `--pr-url` 必須) |
+| [workflow] | 本体(サブ intent ごとの作業は Workflow の中の担当): `references/phase-workflow.md` | `mode` が `workflow` の run だけで進める。全サブのマージの後に `pass-gate` を1回。ほかの run では `init` が `SKIPPED` にするため進めない |
+| [design] | 本体: `writing-design-docs` | `design.md` 執筆後、`pass-gate` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、新しい画面の名前を確定してから `pass-gate` |
+| [test-spec] | 同定は本体、執筆は仕様のディレクトリごとの書く単位、揃った後に1回だけのレビュー単位と指摘の修正単位: `writing-test-specs`・`references/phase-test-spec.md` | `pass-gate`(dev-plan と独立) |
+| [dev-plan] | 本体: `writing-dev-plans`・`references/phase-test-spec.md` | `pass-gate`(test-spec と独立) |
+| [test-code] | 仕様のディレクトリごとの書く単位(worktree)、全ディレクトリのマージ後に1回だけのレビュー単位と指摘の修正単位: `scripting-tests`・`references/phase-test-code.md` | 全ディレクトリのマージ後に `pass-gate` を1回 |
+| [implement] | ステップごとの書く単位、`e2e/` 実行単位: `implementing`・`fixing-failures`・`references/phase-implement.md` | 全 wave の後に `pass-gate` を1回 |
+| [test-loop] | 本体(`units/`・test コマンド)、`e2e/` 実行単位、NG 修正単位(worktree): `running-regression-tests`・`fixing-failures`・`references/phase-test-loop.md` | `pass-gate` |
+| [intent-sync] | 本体: `syncing-intents`・`references/phase-intent-sync.md` | `pass-gate` |
+| [pr] | 本体: `references/phase-pr.md` | `complete-phase`(`vcs-<vcs>.md` の「PR を作る」が「行わない」でないときは `--pr-url` 必須) |
 | [review] | 観点ごとの読み取り単位: `reviewing-diffs`・`references/phase-review.md`・`references/review-common.md`。契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `complete-phase` |
-| [fix-loop] | 本体・修正単位・回帰・再レビュー単位: `fixing-review-findings`・`running-regression-tests`・`reviewing-diffs`・`references/phase-fix-loop.md`。再レビューの契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `pass-gate`(`evaluate_code`) |
+| [fix-loop] | 本体・修正単位・回帰・再レビュー単位: `fixing-review-findings`・`running-regression-tests`・`reviewing-diffs`・`references/phase-fix-loop.md`。再レビューの契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `pass-gate` |
 | [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見を提示し Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
 | [adjust] | 本体: 人との会話(`references/adjust.md`)。triage の後のほか、どのフェーズの途中でも、ユーザーの発言で割り込める(§2.4) | `adjust-start` で入り、`adjust-end`(`--to continue` か戻り先のフェーズ)で出る(`start-phase`・`complete-phase`・`skip-phase` は使えない。ゲートなし) |
-| [finalize] | 本体: `references/phase-finalize.md` | `node <plugin-root>/scripts/codiel-state.mjs finalize --slug <slug>`(`complete-phase` ではない) |
+| [finalize] | 本体: `references/phase-finalize.md` | `codiel-run codiel-state.mjs finalize --slug <slug>`(`complete-phase` ではない) |
 
 - 単位を並列に進めるかは運用方針に任せ、並列にする場合は `references/delegation-env.md` の「並列に進める場合」の条件を守る。
 - `state.scale` が `light` のときは discuss と design を `skip-phase` で飛ばし、他フェーズは定型どおり進める。
 - review の所見が重大度によらず0件なら fix-loop を `start-phase` せず、次でスキップする(1件以上あれば fix-loop を進める)。
   ```
-  node <plugin-root>/scripts/codiel-state.mjs skip-phase fix-loop --slug <slug> --reason "review で所見 0 件"
+  codiel-run codiel-state.mjs skip-phase fix-loop --slug <slug> --reason 'review で所見 0 件'
   ```
-- ゲートの引数(`phase`・`paths`・`baseRef` など)は `raguel-gating` の「フェーズ→ツール対応表」に従い、そのフェーズの `evaluate_*` が返した `evaluationId` で `pass-gate` する。workflow・test-code・implement・test-loop・fix-loop の `baseRef` には、`start-phase` が記録した `phases.<phase>.startHead` を使う。
+- フェーズを通すときは `codiel-run codiel-state.mjs pass-gate <phase> --slug <slug>` を呼ぶ(サブは `--sub <サブ>` を足す)。
 - state は `codiel-state` で変える。
 
 ### 手順ファイルと読む時点
@@ -184,15 +194,18 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/review-common.md` | review に入ったとき、fix-loop で再レビューの単位を始める前 |
 | `references/e2e.md` | E2E を実行する単位を始める前 |
 | `references/failure-records.md` | 失敗の記録を書く前、intent-sync の取り込み先分岐の前、finalize で記録を写す・一覧する前 |
+| `references/outcome-sync.md` | `/codiel:run` の起動時(チェックリスト1) |
 | `references/stop-cleanup.md` | `codiel-state stop` を呼ぶ前 |
 | `references/undecided.md` | 作業者が `result: undecided` か `result: declined` で返したとき、自分で作業中に `undecided` に当たったとき |
 | `references/resume.md` | run を再開するとき |
+| `<plugin-root>/references/services/ticket-<ticket>.md` | 課題の操作を見出しの名前で呼ぶ手順に入る前。`<ticket>` は `state.ticket`(state がまだ無い intent フェーズでは §0 手順3の値) |
+| `<plugin-root>/references/services/vcs-<vcs>.md` | push・PR・レビューの投稿・マージ・結末の同期を見出しの名前で呼ぶ手順に入る前。`<vcs>` は `state.vcs`(結末の同期では対象の run の `state.vcs`) |
 
 手順ファイルは次の4時点で読む。
 
 1. フェーズ開始時: `start-phase` の直後(adjust は `adjust-start` の前、finalize は adjust 完了後)。
 2. 共有手順を使う直前: 上表の条件に入ったとき。
-3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed` で finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順を読む。
+3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed` で finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順とサービスのファイルを読む。
 4. compaction 後(会話の先頭が要約で始まるとき): 次の順で読み直す。
    1. このスキルの本文を Read し直す。
    2. 要約から slug を取って `codiel-state get --slug <slug>` を呼ぶ。slug が無ければ `codiel-state get --active` のうち `status` が `active` または `awaiting_human` の run を使う(0件か2件以上なら人に確認する)。
@@ -204,33 +217,36 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 
 ### 2.1 成果物コミット規約
 
-- 文書系フェーズ(intent・discuss・design・test-spec・dev-plan・intent-sync)の単位では git 操作をせず、ゲート通過直後にオーケストレーターが評価対象(`paths` に渡した文書)だけを次の形でコミットする。無関係なファイルを次のコード系フェーズの `start-phase` より前のコミットに含めると `start-phase` が失敗する。
+- 文書系フェーズ(intent・discuss・design・test-spec・dev-plan・intent-sync)の単位では git 操作をせず、ゲート通過直後にオーケストレーターがそのフェーズの成果物の文書だけを次の形でコミットする。文書のフェーズを通した後から次のフェーズの `start-phase` までにコミットしてよいのは、run の文書・テスト仕様・intent 文書・持続層の文書・設計資料(`basicDesignDir` の下を含む)だけである。ほかのファイルを含めると `start-phase` が失敗する。
   ```
   git add <成果物パス>
   git commit -m "codiel(<phase>): <要約> (<slug>)"
   ```
-  - discuss は `complete-phase` の直前にコミットする(`facilitating-design-discussions` のチェックリスト8)。intent は §1 と `capturing-intent` に従う。test-spec と dev-plan は各ゲート通過直後にそれぞれの評価文書をコミットしてよい。
+  - discuss は `complete-phase` の直前にコミットする(`facilitating-design-discussions` のチェックリスト8)。intent は §1 と `capturing-intent` に従う。test-spec と dev-plan は各ゲート通過直後にそれぞれの成果物の文書をコミットしてよい。
 - workflow フェーズでオーケストレーターが行うコミット(intent の `status` の更新、サブのブランチの取り込み)は、`references/phase-workflow.md` に従う。
-- コード系フェーズ(workflow・test-code・implement・test-loop・fix-loop)では、作業者(オーケストレーター自身の場合を含む)が作業ブランチ(並列は worktree ブランチ、直列は run ブランチ)にコミットする。オーケストレーターが別に行うコミットは worktree の `git merge --no-ff`、E2E レポートのコミット(`references/e2e.md`)、および下の確認義務の補完コミットに限る。コード系フェーズの `pass-gate` 後は次の `start-phase` までコミットしない(`start-phase` が `passedHead` と HEAD の一致を検査する)。
+- コード系フェーズ(workflow・test-code・implement・test-loop・fix-loop)では、作業者(オーケストレーター自身の場合を含む)が作業ブランチ(並列は worktree ブランチ、直列は run ブランチ)にコミットする。オーケストレーターが別に行うコミットは worktree の `git merge --no-ff`、E2E レポートのコミット(`references/e2e.md`)、および下の確認義務の補完コミットに限る。`pass-gate` は通した時点の HEAD を `passedHead` に記録するので、コード系フェーズの成果物と E2E レポートは `pass-gate` の前にコミットしておく。run と無関係なファイル(会話記録など)は run ブランチへコミットしない。`pass-gate` 後は次の `start-phase` までコミットしない(`start-phase` が `passedHead` と HEAD の一致を検査する)。
 - `agenda.md`・`discussion.md`・`design.md`・`dev-plan.md` は `<repoRoot>/<runsDir>/<slug>/` に置き、契約の入出力にはその絶対パスを渡す。戻したフェーズは同じパスを上書きし、前の文書は `git log -p -- <runsDir>/<slug>/<ファイル名>` で読む。
 - `.codiel/runs/` 配下(`state.json`・`steps/`・`waits/`・`reports/`)と、`reports/` に Write で書く投稿本文(`pr-body.md`・`review-body-<m>.md` など)はコミットしない。報告ファイル(`report.md`・`test-run-<n>.md` など)は `references/delegation-env.md` の表の置き場にオーケストレーターが書く。
 - 確認義務: `pr` フェーズを始める前に `git status --short` を確認する。
   - run の成果物(作業者の変更、run 文書、intent、E2E レポートの `results.json` と md)が未コミットなら `pr` を開始せず、E2E レポートは自分でコミットし、他は委譲先の続きを起こしてコミットさせる(起こせないときと自分で作業した単位は自分でコミットする)。
-  - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、`start-phase pr` の後に `ask_jev`(`kind: "outside-files"`、`runId` は `raguelRunId`、`facts` は intent の本文と、一覧を出典付きで引用したもの)に通す。`leave-and-continue` なら、そのまま pr を続ける(PR には入らない)。`user-handles-first` か、人に回ったとき(`decision` が `human`)は、`mark-ask pr --slug <slug> --kind confirm` で一覧を示し、AskUserQuestion で「残したまま pr を続ける(PR には入らない)」か「ユーザーが自分で扱ってから続ける」かを聞いてから `resume` する。
+  - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、`start-phase pr` の後に `mark-ask pr --slug <slug>` で一覧を示し、AskUserQuestion で「残したまま pr を続ける(PR には入らない)」「ユーザーが自分で扱ってから続ける」「中止」を聞く。
+    - 「残したまま pr を続ける」は、`resume` してから続ける。
+    - 「ユーザーが自分で扱ってから続ける」は、人が済んだと伝えるまで待つ。伝えられたら `git status --short` を取り直し、run の外のファイルが残っていれば同じ問いを聞き直し、無くなってから `resume` する。
 
 ### 2.4 共通
 
-- フェーズ途中のユーザー確認は `mark-ask --kind confirm` で `awaiting_human` にしてから行い、回答後に `resume` する(`--evaluation-id` は不要)。
+- フェーズ途中のユーザー確認は `mark-ask` で `awaiting_human` にしてから行い、回答後に `resume` する。
   ```
-  node <plugin-root>/scripts/codiel-state.mjs mark-ask <phase> --slug <slug> --kind confirm
-  node <plugin-root>/scripts/codiel-state.mjs resume --slug <slug>
+  codiel-run codiel-state.mjs mark-ask <phase> --slug <slug>
+  codiel-run codiel-state.mjs resume --slug <slug>
   ```
-  `mark-ask` が受け付けるのは `in_progress` または `awaiting_human` のフェーズと、`pending` の finalize である。次のフェーズが `pending` の合間で確認するときは、先に次のフェーズを `start-phase` してから `mark-ask` する。
+  `mark-ask` が受け付けるのは `in_progress` または `awaiting_human` のフェーズと、`pending` の finalize である。次のフェーズが `pending` の合間で確認するときは、先に次のフェーズを `start-phase` してから `mark-ask` する。委譲の待ちが1件でも残る間は、`awaiting_human` で `guard-write` のフェーズ制御が外れるため、どのフェーズにも `mark-ask` を呼ばない。
+- `mark-ask` の後の AskUserQuestion には、続ける答えのほかに「中止」を入れる。「中止」が選ばれたら、`resume` を呼ばず、`references/stop-cleanup.md` を経て `stop --slug <slug> --reason ask-aborted` で止める。手順が「中止」に固有の動きを定めているときは、それに従う。
 - run の途中でユーザーから受けた発言は、次のとおり分ける。
   - 待っている問い(AskUserQuestion)への答えは、問いを出した手順に従って扱う。
   - 進み具合の質問と「続けて」のような指示には、`adjust-start` を呼ばずに答える。
   - 待っている問いへの答えでなく、run の成果物か進め方を変える要望は、adjust への割り込みの合図である。`references/adjust.md` を読み、「入り方」に従って adjust に入る。
-  - 答えと合図のどちらか決められないときは、`mark-ask` を挟まずに AskUserQuestion だけで、「待っている問いへの答えとして扱う」「adjust で扱う」を聞く。割り込みの前の状態を変えないためである。Auto Ask が有効でも、人に聞く。
+  - 答えと合図のどちらか決められないときは、`mark-ask` を挟まずに AskUserQuestion だけで、「待っている問いへの答えとして扱う」「adjust で扱う」を聞く。割り込みの前の状態を変えないためである。
 - 割り込みで足された要望は、承認を取らずに intent の原文(`## ASIS` / `## TOBE`)末尾へ日付・話者・出所の行つきで追記し、既存の原文は書き換えない。追記の置き場は `references/adjust.md` の「原文の追記」に従う。run に含めるかは、`adjust.md` の「終え方」で戻り先を決めるときに確かめる。含めるなら戻り先は `intent`、含めないなら持ち越しの注記を足して `continue` で戻る。
 - `codiel-state stop` を呼ぶすべての場面では、先に `references/stop-cleanup.md` を読んで待ち・E2E レポート・worktree の後片付けと完了報告の一覧を行う。
 
@@ -270,9 +286,6 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - 担当タグ: <担当するタグ。ドメインに紐づかない単位では「なし」>
 - 担当範囲: <mapped で担当タグがドメインマップのキーにあるときはその glob 配列、それ以外は「なし」>
 
-## 前フェーズの申し送り(findings)
-<前フェーズの EvaluationResult.findings を ruleId + message の箇条書きで要約したもの。無ければ「なし」>
-
 ## 書いてよい範囲
 <単位の種類ごとの条項(下の一覧)>
 
@@ -299,30 +312,16 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - 成果物の確認: 作業完了後、成果物ファイルが存在し空でないことを確かめてからゲートへ進む。
 - 作業者が `result: undecided` か `result: declined` で返したとき(任せない判断・範囲外の判断・食い違いや必須項目の欠落など)、または自分で作業中に同じ場面に当たったときは、`references/undecided.md` を読んで扱う。
 
-### 待ちの記録
-
-- `evaluate_*` がバックグラウンドへ移されたときは `gate-<フェーズ>-<回>`(`<回>` はそのフェーズの attempt)の `id` で `wait-add` し、結果を書いたら `wait-done` する。
-
 ### 委譲したときの扱い
 
 run がある間のバックグラウンド委譲は次の順で扱う(run が無い `capturing-intent` の現状調査や単独の `/codiel:test` では記録せず、active な run があるときの単独 `/codiel:test` は `adhoc-` で始まる `id` で記録する)。
 
 - Agent ツールの起動成功を確かめてから、`codiel-state wait-add --slug <slug> --id <id> --purpose <1文> --task-id <返った ID>` を呼ぶ。`id` は `<フェーズ>-<要素>-<回>`(英小文字と数字以外は小文字ハイフン化し連続ハイフンを1つにまとめる。100文字以下、`waits` の中で一意、やり直し・修正ラウンド・巡ごとに回を上げる)とする。
 - 並列の委譲は同じ応答でまとめて起動し、`wait-add` は1件ずつ直列に呼ぶ(state にロックが無いため `codiel-state` を並列の Bash で呼ばない)。
-- 待つ間に自分が書く文書や、`references/delegation-env.md` が許す自分のテスト実行があれば進め、無ければターンを終えて通知を待つ。並列グループは全件の待ちが消えてからマージ・一括実行・`evaluate_*` へ進む(報告の書き写しなど要素単位の作業は個別に進めてよい)。
+- 待つ間に自分が書く文書や、`references/delegation-env.md` が許す自分のテスト実行があれば進め、無ければターンを終えて通知を待つ。並列グループは全件の待ちが消えてからマージ・一括実行・`pass-gate` へ進む(報告の書き写しなど要素単位の作業は個別に進めてよい)。
 - 完了通知を受けたら、次の操作より先に返答全文を要約せず `.codiel/runs/<slug>/waits/<id>.md` に書き、続けて `references/delegation-env.md` の報告の置き場に書いてから `codiel-state wait-done --slug <slug> --id <id>` を呼ぶ(`review-<m>.md` のように複数返答を統合する報告は、各返答の `waits/<id>.md` と `wait-done` を終えて全待ちが消えてから書く)。
-- 起動失敗・異常終了・空返答・成果物の不在や空のときは、新しい回の `id` で1回だけ出し直し、2回目も同じなら `mark-ask <phase> --slug <slug> --kind confirm` の後に人に確認する(既に登録した待ちで返答が無いものはその旨を `waits/<id>.md` に書いて `wait-done --id <id>` で消してから出し直す)。
+- 起動失敗・異常終了・空返答・成果物の不在や空のときは、新しい回の `id` で1回だけ出し直し、2回目も同じなら、待ちがすべて消えてから(§2.4)、`mark-ask <phase> --slug <slug>` の後に人に確認する(既に登録した待ちで返答が無いものはその旨を `waits/<id>.md` に書いて `wait-done --id <id>` で消してから出し直す)。
 
 ## 4. ドメインに紐づく単位
 
-実行モードが `mapped` のとき、implement・test-loop・fix-loop の3フェーズでドメインに紐づく単位を作業する間、担当タグと担当範囲(§0 のドメインマップの該当キーの glob 配列、キーが無ければ「なし」)で境界を持たせる。タグから別名は作らない。
-
-```
-node <plugin-root>/scripts/codiel-state.mjs set-domain --slug <slug> --domain <タグ>
-node <plugin-root>/scripts/codiel-state.mjs clear-domain --slug <slug>
-```
-
-- worktree 内の単位(implement の `parallel` グループ、test-loop の仕様のディレクトリごとの修正)では `step-add --domain` の記録で境界が判定されるため、`set-domain` は呼ばない。
-- メインの作業ツリーの単位(implement の `serial` グループ・`final`・マージ後の修正、test-loop のプロジェクト全体の修正、fix-loop の修正)では、開始直前に `set-domain` を呼び、完了直後(委譲では `wait-done` 直後)に `clear-domain` を呼ぶ。`set-domain` 中はメインの作業ツリーの他の単位を始めない。
-- review・再レビュー・並列に動かす非 worktree 単位・ドメインに紐づかない単位・`unscoped` の全単位では、`set-domain` を呼ばず開始前に `clear-domain` する。
-- 境界違反で `guard-write` が確認(`ask`)を出したときは、`set-domain` の値とステップのドメインタグを照合し、指定誤りなら正しいタグで `set-domain` し直して続け、越境なら書き込みを止め該当ドメインの単位としてやり直す。
+実行モードが `mapped` のとき、implement・test-loop・fix-loop の3フェーズでドメインに紐づく単位の契約に、担当タグと担当範囲(§0 のドメインマップの該当キーの glob 配列、キーが無ければ「なし」)を書く。タグから別名は作らない。担当範囲を守るのは担当自身であり、範囲の外の変更は後の test-loop と review で見つける。

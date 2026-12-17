@@ -5,7 +5,7 @@ description: Codiel の discuss フェーズで、オーケストレーター本
 
 # ディスカッション進行規約
 
-discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意記録、および design フェーズの設計ウォークスルーを担う。質問の前の `mark-ask <phase> --slug <slug> --kind confirm` と回答後の `resume --slug <slug>` は `orchestrating-runs` §2.4に従う(`<phase>` は discuss では `discuss`、ウォークスルーでは `design`)。
+discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意記録、および design フェーズの設計ウォークスルーを担う。質問の前の `mark-ask <phase> --slug <slug>` と回答後の `resume --slug <slug>` は `orchestrating-runs` §2.4に従う(`<phase>` は discuss では `discuss`、ウォークスルーでは `design`)。
 
 ## チェックリスト(discuss フェーズ)
 
@@ -24,7 +24,7 @@ discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意�
    - 決定した論点は、列を「論点・決定・理由」とする表に1論点1行で書く。一括採用で決めた論点の理由の列には、`agenda.md` の推奨の理由を書く。
    - 未決の論点は表に入れず、表の後に箇条書きで論点名を並べる。未決が無ければ「未決なし」と1行で書く。
 7. 未決の論点が残るときは、未決を前提に設計して設計ウォークスルーで再提示することを示し、了解を得る。
-8. `<runsDir>/<slug>/` の `agenda.md` と `discussion.md` を `orchestrating-runs` §2.1の形でコミットし、`node <plugin-root>/scripts/codiel-state.mjs complete-phase discuss --slug <slug>` でフェーズを完了する。
+8. `<runsDir>/<slug>/` の `agenda.md` と `discussion.md` を `orchestrating-runs` §2.1の形でコミットし、`codiel-run codiel-state.mjs complete-phase discuss --slug <slug>` でフェーズを完了する。
 
 ## discussion.md の書式
 
@@ -43,7 +43,7 @@ discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意�
 
 ## 設計ウォークスルー(design フェーズ)
 
-`design.md` を書き終えたら、`raguel-gating` の `evaluate_design` を呼ぶ前にこのスキルの `references/design-walkthrough.md` を読んで従う。作業の契約が設計ウォークスルーを行わないと定めるときは、行わない。
+`design.md` を書き終えたら、`pass-gate design` の前にこのスキルの `references/design-walkthrough.md` を読んで従う。作業の契約が設計ウォークスルーを行わないと定めるときは、行わない。
 
 ## 中断再開(discuss フェーズ)
 

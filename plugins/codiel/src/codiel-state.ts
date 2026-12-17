@@ -1,13 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
-import { findMainRoot, gitToplevel } from "./hooks/lib.js"
 import {
-  CODE_PHASES,
   changedPathsSince,
-  checkEvaluationRow,
-  checkGate,
-  evaluatedFiles,
-  findEvaluation,
   gitBranchExists,
   gitBranchHead,
   gitCommonDir,
@@ -18,16 +12,15 @@ import {
   gitTreeFingerprint,
   isAncestor,
   mergesSince,
-  openPhaseStops,
   ownCommitsSince,
-  type RaguelStore,
-  rawDiff,
-  readEvaluationIndex,
-  readOutcomes,
-  resolveRaguelStore,
-  unresolvedAsks,
-  unresolvedStops
-} from "./raguel-records.js"
+  rawDiff
+} from "./git.js"
+import {
+  findMainRoot,
+  gitToplevel,
+  readDomainsResult,
+  resolveDocPaths
+} from "./hooks/lib.js"
 
 export type PhaseStatus =
   | "pending"
@@ -41,26 +34,18 @@ export type RunStatus =
   | "completed"
   | "rejected"
   | "stopped"
-export type AskKind = "raguel" | "confirm"
 
 export interface PhaseState {
   status: PhaseStatus
   attempts: number
-  evaluationId: string | null
+  // SKIPPED のときだけ値を持つ
   verdict: string | null
   note: string | null
-  humanApproved?: boolean
-  // Jev が「このまま承認」と裁定して pass-gate --jev-approved で通したか。人の承認と分けて残す(1.3 設計書 4.4)
-  jevApproved?: boolean
-  // mark-ask の確認の種類。raguel は Raguel の ASK、confirm は人への確認。
-  // resume の後も消さず、ゲートの記録と区別できるように残す。
-  askKind?: AskKind
-  // code 系フェーズ(workflow・test-code・implement・test-loop・fix-loop)を始めたときの HEAD
-  // (Raguel 設計書 §6.13.3)。
-  // pass-gate の検査 8 が評価の起点と照らす
+  // code 系フェーズ(workflow・test-code・implement・test-loop・fix-loop)を始めたときの HEAD。
+  // 戻す前にコードを入れるフェーズを始めていたかの判定に使う
   startHead?: string
-  // ゲート付きフェーズの pass-gate を通したときの HEAD(Raguel 設計書 §6.13.3)。git の管理外では持たない。
-  // 次の code 系フェーズの start-phase が、評価の後にコミットが足されていないかを照らす
+  // ゲート付きフェーズの pass-gate を通したときの HEAD。git の管理外では持たない。
+  // 次のフェーズの start-phase が、ゲートの後にコミットが足されていないかを照らす
   passedHead?: string
 }
 
@@ -77,18 +62,26 @@ export interface Wait {
 export interface RunState {
   version: number
   runId: string
-  issue: number | null
+  // GitHub と GitLab は番号、Backlog は課題キー(PROJ-123)
+  issue: number | string | null
   // intent 文書の repoRoot 相対パス
   intent: string
   // init --intent-only の run は run ブランチを作らないので null
   branch: string | null
-  raguelRunId: string
-  integration: "github" | "local"
+  // チケットとコードを置くサービス。run の開始時に決め、run の間固定する。値は config.json の設定から
+  // auto を除いたもので、auto は開始時の判定で github か none に決まる。
+  // 1.3 までの state は integration("github" | "local")を持ち、readState がこの2つに直す
+  ticket: Exclude<CodielConfig["ticket"], "auto">
+  vcs: Exclude<CodielConfig["vcs"], "auto">
+  // issue がどこの課題かを表す、課題のプロジェクト(null は origin と同じ)とサービスの URL。init が
+  // config.json から写し、以降は config.json が変わっても変えない。1.3 までの state は持たない
+  ticketProject?: string | null
+  ticketHost?: string | null
   scale: "standard" | "light"
   // run の進め方。workflow は、親 intent をサブ intent に分けて Workflow で進める run。
   // 持たない state(1.1.x までの run)は standard として扱う
   mode?: RunMode
-  // 画像を GitHub に載せる手段が使えるか。integration が local なら両方 false
+  // 画像を GitHub に載せる手段が使えるか。ticket と vcs のどちらも github でなければ両方 false
   imageUpload: { ghAttach: boolean; browser: boolean }
   // プロジェクトが metatron.config.json を持ち、metatron が構造の文書を管理しているか
   knowledgeTarget: "metatron" | "intents"
@@ -103,14 +96,12 @@ export interface RunState {
   createdAt: string
   updatedAt: string
   baseBranch?: string
-  // 境界の課し方(設計書 2026-09-15 §5.1)。"mapped" は有効なドメインマップに基づく境界、
-  // "unscoped" は境界を設けないことを run 開始時に明示選択した状態。
+  // ドメインマップの使い方(設計書 2026-09-15 §5.1)。"mapped" は dev-plan をドメインごとに分け、
+  // 担当に担当範囲を渡す。"unscoped" はドメインマップを使わないことを run 開始時に明示選択した状態。
   // init で --domain-mode を省くとキーを持たない。
   // 未記録は「モード未決」として扱い、§0 の判定をやり直す。
   domainMode?: "mapped" | "unscoped"
-  // 実装・レビューを委譲中のドメイン名(ARCHITECTURE のドメインマップのキー)。
-  // 委譲していない間は null / 未定義。
-  // 値がドメインマップに存在するかは検証しない — 判断は読む側(guard-write)の責務。
+  // 1.4 までに set-domain が書いたドメイン名。#585 でドメインの境界を外したので、新しく書かず、読まない
   domain?: string | null
   // 並列実装のステップと、test-code・test-loop の仕様のディレクトリ(設計書 §6.6.5・§6.7・
   // §6.13.2、計画書 §6.2)。units のキーは仕様のディレクトリの ID(§6.13.3)。
@@ -129,18 +120,9 @@ export interface RunState {
   rebaseHead?: string
   // 動いている委譲の待ち。stop-guard は 1 件以上あると止めずに通す。version は 2 のまま据え置く
   waits?: Wait[]
-  // Raguel の記録の形式(Raguel 設計書 §6.13.3)。init が 2 を記録する。
-  // 持たない run(この作り直しより前に作ったもの)は pass-gate を通せない
-  raguelContract?: 2
-  // 人がやり直しを承認した時点で未解決だった、この run の STOP と裁定の無い ASK の evaluationId。
-  // 同じ run ID でフェーズをやり直しても、pass-gate とやり直しの検査は数えない(1.3 設計書 2.4)
-  approvedStops?: string[]
   // フェーズを戻した時点で、製品のコードを入れるフェーズを始めていたか。戻した後の test-code が
   // 「残った実装で通る」報告を許すのに使う。一度 true にしたら戻さない(1.3 設計書 2.4)
   implementedBeforeRewind?: boolean
-  // フェーズを戻した時点で Raguel の索引にあった、戻すフェーズの評価の evaluationId。Raguel の
-  // common/resubmission-loop は、これを比べる相手から外す(#424、1.3 設計書 8章 S5)
-  rewoundEvaluations?: string[]
   // adjust の間だけ持つ(1.3 設計書 3.2)。持つかどうかが adjust の間かの判定になる。
   // 終えたら消し、rewinds/ に移す state の控えにだけ残す
   adjust?: AdjustState
@@ -174,7 +156,8 @@ export interface SubEntry {
   slug: string
   // サブ intent 文書の repoRoot 相対パス
   intent: string
-  issue: number | null
+  // GitHub と GitLab は番号、Backlog は課題キー(PROJ-123)
+  issue: number | string | null
   scale: "standard" | "light"
   depends: string[]
   // repoRoot 相対の worktree のパス。作るまで持たない
@@ -182,7 +165,6 @@ export interface SubEntry {
   branch: string
   // worktree を作った時点の親ブランチの HEAD
   base?: string
-  raguelRunId: string
   merged: boolean
   // レビューと修正の、次に始めるラウンドの番号(1 始まり)
   round: number
@@ -195,10 +177,7 @@ export interface SubEntry {
   ruling?: string
   // 進みの表に反映し終えた、最後の Workflow の待ちの id
   appliedWait?: string
-  // 人が作り直しか外すことを承認した時点で未解決だった STOP と裁定の無い ASK の evaluationId。
-  // 後の sub-reset・sub-drop・reopen は数えない
-  approvedStops?: string[]
-  // sub-drop で外したサブ。表から消さず、STOP を数え続ける(1.3 設計書 2.4)
+  // sub-drop で外したサブ。表から消さず、番号 k を使い直させない
   dropped?: true
 }
 
@@ -236,7 +215,8 @@ export interface StepState {
   // 1.2 までの単位ごとの修正ラウンド数。1.3 でタスクレビューを廃止し、増やす遷移が無くなったので
   // 0 のまま残る。読み込む state の形を変えないために持つ
   attempts: number
-  domain: string | null
+  // 1.4 までに記録したドメイン名。#585 でドメインの境界を外したので、新しく書かず、読まない
+  domain?: string | null
   // サブの中の単位だけが持つ。担当は報告をファイルに書かず、要約をここに残す
   summary?: string
 }
@@ -289,6 +269,14 @@ export const GATED = new Set([
   "intent-sync",
   "fix-loop"
 ])
+// コードを書くフェーズ。start-phase が開始の HEAD を記録し、連続性の検査は HEAD の一致で照らす
+const CODE_PHASES = new Set([
+  "workflow",
+  "test-code",
+  "implement",
+  "test-loop",
+  "fix-loop"
+])
 export const SKIPPABLE = new Set(["discuss", "design", "fix-loop"])
 // SKIPPABLE のうち、軽量(scale: light)の run でだけ skip できるフェーズ
 const LIGHT_ONLY_SKIPPABLE = new Set(["discuss", "design"])
@@ -328,18 +316,14 @@ const SLUG_MAX = 40
 const V1_RUN_RE = /^issue-\d+$/
 // intent 文書の置き場。domains/ 配下は持続層なので含めない
 const INTENT_PATH_RE = /^docs\/intents\/[^/]+\.md$/
-const INTEGRATIONS = ["github", "local"] as const
-// Raguel の判定。mark-ask --verdict と pass-gate --human-approved が受け付ける値(設計書 §6.2.2)
-const VERDICTS = ["PROCEED", "ASK", "STOP"] as const
-const BOOL_FLAGS = [
-  "active",
+// 1.4 で無くなったフラグ。parseArgs が値を取る形で読むと次のフラグを巻き込むので、先に拒む
+const REMOVED_FLAGS = [
   "human-approved",
   "jev-approved",
-  "intent-only",
-  "final",
-  "abandon-waits",
-  "merged"
+  "evaluation-id",
+  "verdict"
 ]
+const BOOL_FLAGS = ["active", "intent-only", "final", "abandon-waits", "merged"]
 
 // --sub を付けて、サブの state に対して呼べるコマンド
 const SUB_COMMANDS = new Set([
@@ -350,8 +334,6 @@ const SUB_COMMANDS = new Set([
   "pass-gate",
   "mark-ask",
   "resume",
-  "set-domain",
-  "clear-domain",
   "step-add",
   "step-update",
   "waves",
@@ -367,9 +349,6 @@ const SUB_TABLE_COMMANDS = new Set([
   "sub-reset",
   "sub-drop"
 ])
-
-// Raguel の run ID の長さの上限
-const RAGUEL_RUN_ID_MAX = 64
 
 // sub-reset --from に渡せるフェーズ。
 // 作り直しの手順が使う 3 つに限る。HEAD が動く理由を、フェーズごとに確かめられるものだけを受ける
@@ -420,6 +399,33 @@ const SPEC_ID_RE = /^(units\/.+|e2e\/backend\/.+|e2e\/(frontend|cli)\/[^/]+)$/
 // .codiel/config.json が無いとき、またはキーが無いときの値(設計書 §6.13.4)
 const DEFAULT_TESTS_DIR = "docs/codiel/tests"
 const DEFAULT_RUNS_DIR = "docs/codiel/runs"
+const DEFAULT_BASIC_DESIGN_DIR = "docs/design"
+// .codiel/config.json の ticket(チケット管理)と vcs(バージョン管理)に書ける値。
+// auto は remote からの自動判定で、キーが無いときの値でもある
+const TICKET_SERVICES = ["auto", "github", "gitlab", "backlog", "none"] as const
+const VCS_SERVICES = [
+  "auto",
+  "github",
+  "gitlab",
+  "backlog",
+  "artifacts",
+  "none"
+] as const
+// チケットを置くプロジェクト(ticketProject)の書き方。CLI の引数に渡すので、先頭の - を許さない
+const TICKET_PROJECT_FORMS = {
+  github: {
+    re: /^(?:\w[\w-]*\.ghe\.com\/)?\w[\w.-]*\/[\w.][\w.-]*$/,
+    form: "owner/repo(*.ghe.com は <ホスト>/owner/repo)"
+  },
+  gitlab: { re: /^\w[\w.-]*(?:\/[\w.][\w.-]*)+$/, form: "group/project" },
+  backlog: { re: /^[A-Z][A-Z0-9_]*$/, form: "プロジェクトキー(PROJ など)" }
+}
+// state の ticket・vcs に書ける値(auto を除く)
+const STATE_TICKETS = TICKET_SERVICES.filter((s) => s !== "auto")
+const STATE_VCS = VCS_SERVICES.filter((s) => s !== "auto")
+// hosts に URL を書けるサービス。GitHub のホストは remote か ticketProject から、
+// Cloudflare Artifacts のホストは remote から決まる
+const HOST_SERVICES = ["gitlab", "backlog"] as const
 
 const fail = (msg: string, code = 1): never => {
   process.stderr.write(`${msg}\n`)
@@ -438,7 +444,6 @@ export function readState(p: string): RunState {
     st.phases.workflow = {
       status: "passed",
       attempts: 0,
-      evaluationId: null,
       verdict: "SKIPPED",
       note: "workflow フェーズの導入前の run"
     }
@@ -450,17 +455,23 @@ export function readState(p: string): RunState {
         ? {
             status: "passed",
             attempts: 0,
-            evaluationId: null,
             verdict: "SKIPPED",
             note: "adjust フェーズの導入前の run"
           }
         : {
             status: "pending",
             attempts: 0,
-            evaluationId: null,
             verdict: null,
             note: null
           }
+  // 1.3 までの state。version 1(0.x)の state は結末の記録だけに使うので、項目を足さない
+  const old = st as Partial<RunState> & { integration?: "github" | "local" }
+  if (old?.version === 2) {
+    const service = old.integration === "local" ? "none" : "github"
+    st.ticket = old.ticket ?? service
+    st.vcs = old.vcs ?? service
+    delete old.integration
+  }
   return st
 }
 export function writeState(p: string, state: RunState): void {
@@ -603,18 +614,50 @@ function legacyMessage(slug: string, st: RunState): string {
   )
 }
 
-// .codiel を持つディレクトリの .codiel/config.json から testsDir と runsDir を読む(設計書 §6.13.4)。
-// ファイルかキーが無ければ既定の値を返す。JSON として読めない・オブジェクトでない・
-// testsDir か runsDir が文字列でない・空文字列・絶対パス・`..` のセグメントを含む、のいずれかは例外を投げる。
-// 値は `./` と末尾の `/` を落とした repoRoot 相対のパスにして返す。
-// raguel の中身は Raguel が検査するので見ない(§6.15.1)。未知のキーは無視する。
-export function readCodielConfig(codielRoot: string): {
+export interface CodielConfig {
   testsDir: string
   runsDir: string
-} {
+  ticket: (typeof TICKET_SERVICES)[number]
+  vcs: (typeof VCS_SERVICES)[number]
+  // チケットを置くプロジェクト。null は、remote のリポジトリと同じプロジェクトを表す
+  ticketProject: string | null
+  // サービスの URL(`https://gitlab.example.com` の形)。書かれたものだけを持つ
+  hosts: Partial<Record<(typeof HOST_SERVICES)[number], string>>
+}
+
+// .codiel を持つディレクトリの .codiel/config.json を読む(設計書 §6.13.4)。
+// ファイルかキーが無ければ、testsDir と runsDir は既定の値、ticket と vcs は auto、
+// ticketProject は null、hosts は空を返す。
+// JSON として読めない・オブジェクトでない・testsDir か runsDir が文字列でない・空文字列・絶対パス・
+// `..` のセグメントを含む・ticket か vcs が一覧に無い・ticketProject か hosts が不正、のいずれかは例外を投げる。
+// パスは `./` と末尾の `/` を落とした repoRoot 相対の形、URL は末尾の `/` を落とした形にして返す。
+// 未知のキー(1.3 までが書いた raguel など)は無視する。
+export function readCodielConfig(codielRoot: string): CodielConfig {
+  const dirs = readCodielDirs(codielRoot)
+  const obj = readConfigObject(codielRoot)
+  const ticket = configService(obj, "ticket", TICKET_SERVICES)
+  return {
+    ...dirs,
+    ticket,
+    vcs: configService(obj, "vcs", VCS_SERVICES),
+    ticketProject: configTicketProject(obj, ticket),
+    hosts: configHosts(obj)
+  }
+}
+
+// testsDir と runsDir だけを読む。サービスの設定の誤りで、テストの保護や .gitignore の確認など、
+// サービスに関わらない処理まで止めないために、ticket・vcs・ticketProject・hosts を検査しない
+export function readCodielDirs(
+  codielRoot: string
+): Pick<CodielConfig, "testsDir" | "runsDir"> {
+  const { testsDir, runsDir } = readConfigDirs(codielRoot, false)
+  return { testsDir, runsDir }
+}
+
+// config.json を JSON のオブジェクトとして読む。ファイルが無ければ空のオブジェクトを返す
+function readConfigObject(codielRoot: string): Record<string, unknown> {
   const file = path.join(codielRoot, ".codiel", "config.json")
-  if (!fs.existsSync(file))
-    return { testsDir: DEFAULT_TESTS_DIR, runsDir: DEFAULT_RUNS_DIR }
+  if (!fs.existsSync(file)) return {}
   let cfg: unknown
   try {
     cfg = JSON.parse(fs.readFileSync(file, "utf8"))
@@ -623,10 +666,94 @@ export function readCodielConfig(codielRoot: string): {
   }
   if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
     throw new Error(`${file} は JSON のオブジェクトにしてください`)
-  const obj = cfg as Record<string, unknown>
+  return cfg as Record<string, unknown>
+}
+
+// config.json の ticket・vcs を、書ける値の一覧と照らして返す。
+// 書かれた値は、認証情報の貼り間違いでありうるので文面に出さない
+function configService<T extends string>(
+  cfg: Record<string, unknown>,
+  key: string,
+  allowed: readonly (T | "auto")[]
+): T | "auto" {
+  if (!(key in cfg)) return "auto"
+  const hit = allowed.find((s) => s === cfg[key])
+  if (hit === undefined)
+    throw new Error(
+      `${key} には ${allowed.join("・")} のどれかを書いてください`
+    )
+  return hit
+}
+
+// config.json の ticketProject を、ticket のサービスの書き方と照らして返す
+function configTicketProject(
+  cfg: Record<string, unknown>,
+  ticket: CodielConfig["ticket"]
+): string | null {
+  const v = cfg.ticketProject ?? null
+  if (v === null) return null
+  if (ticket === "auto" || ticket === "none")
+    throw new Error(
+      "ticketProject は、ticket に github・gitlab・backlog のどれかを書いたときだけ書けます"
+    )
+  const { re, form } = TICKET_PROJECT_FORMS[ticket]
+  if (
+    typeof v !== "string" ||
+    !re.test(v) ||
+    v.split("/").some((s) => /^\.+$/.test(s))
+  )
+    throw new Error(
+      `ticket が ${ticket} のとき、ticketProject には ${form} の形で書いてください`
+    )
+  return v
+}
+
+// config.json の hosts を検査する。URL は http か https のホスト(とポート)だけの形にする。
+// 認証情報を git で共有させないため、ユーザー名とパスワードを含む URL は拒み、書かれたキーと値を文面に出さない。
+// URL の解析は空白や `..` を黙って直すので、書かれた文字列が解析後の形と一致することまで求める
+function configHosts(cfg: Record<string, unknown>): CodielConfig["hosts"] {
+  if (!("hosts" in cfg)) return {}
+  const raw = cfg.hosts
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+    throw new Error("hosts は JSON のオブジェクトにしてください")
+  const hosts: CodielConfig["hosts"] = {}
+  for (const [key, v] of Object.entries(raw)) {
+    const service = HOST_SERVICES.find((s) => s === key)
+    if (service === undefined)
+      throw new Error(
+        `hosts のキーには ${HOST_SERVICES.join("・")} のどれかを書いてください`
+      )
+    const url = typeof v === "string" && URL.canParse(v) ? new URL(v) : null
+    if (
+      url === null ||
+      !["http:", "https:"].includes(url.protocol) ||
+      (v as string).toLowerCase().replace(/\/$/, "") !== url.origin
+    )
+      throw new Error(
+        `hosts.${service} には、https://<ホスト> の形の URL を書いてください。パス・認証情報・既定のポートは付けず、日本語のドメインは xn-- の形で書きます(http も使えます)`
+      )
+    hosts[service] = url.origin
+  }
+  return hosts
+}
+
+// testsDir と runsDir を読む。withBasic のときだけ、config.json の basicDesignDir(intent-sync が設計資料を書く置き場)も
+// 同じ検査をして返す。config コマンドの出力と readCodielConfig の戻り値には含めない
+function readConfigDirs(
+  codielRoot: string,
+  withBasic: boolean
+): {
+  testsDir: string
+  runsDir: string
+  basicDesignDir: string
+} {
+  const obj = readConfigObject(codielRoot)
   return {
     testsDir: configDir(obj, "testsDir", DEFAULT_TESTS_DIR),
-    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR)
+    runsDir: configDir(obj, "runsDir", DEFAULT_RUNS_DIR),
+    basicDesignDir: withBasic
+      ? configDir(obj, "basicDesignDir", DEFAULT_BASIC_DESIGN_DIR)
+      : DEFAULT_BASIC_DESIGN_DIR
   }
 }
 
@@ -693,6 +820,10 @@ function parseArgs(argv: string[]): {
   const bools = new Set<string>()
   for (let i = 0; i < argv.length; i++) {
     const name = argv[i].slice(2)
+    if (argv[i].startsWith("--") && REMOVED_FLAGS.includes(name))
+      fail(`--${name} は 1.4 で無くなりました(Raguel ゲートの廃止)`)
+    if (argv[i] === "--integration")
+      fail("--integration は 1.4 で --ticket と --vcs に分かれました")
     if (!argv[i].startsWith("--")) pos.push(argv[i])
     else if (BOOL_FLAGS.includes(name)) bools.add(name)
     else {
@@ -829,10 +960,79 @@ function oneOf<T extends string>(
   return v as T
 }
 
-// --image-upload を state.imageUpload にする。local では値にかかわらず両方 false。
+// コードを置くサービスが PR(GitLab では MR)の仕組みを持つか
+function hasPullRequests(st: Pick<RunState, "vcs">): boolean {
+  return st.vcs !== "none" && st.vcs !== "artifacts"
+}
+
+// --ticket と --vcs を読む。auto は、開始時の判定で決めた値に直してから渡させる
+function servicesOf(
+  flags: Record<string, string>
+): Pick<RunState, "ticket" | "vcs"> {
+  return {
+    ticket: oneOf(flags, "ticket", STATE_TICKETS),
+    vcs: oneOf(flags, "vcs", STATE_VCS)
+  }
+}
+
+// --issue を読む。Backlog は課題キー、ほかは番号を受ける
+function issueOf(
+  flags: Record<string, string>,
+  ticket: RunState["ticket"]
+): RunState["issue"] {
+  if (!("issue" in flags)) return null
+  const v = flags.issue ?? ""
+  if (ticket === "backlog") {
+    if (!/^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(v))
+      fail(
+        `不正な --issue: ${v}。Backlog の課題キー(PROJ-123 の形)を渡してください`
+      )
+    return v
+  }
+  if (!/^[1-9]\d*$/.test(v) || !Number.isSafeInteger(Number(v)))
+    fail(
+      `不正な --issue: ${v}。ticket が ${ticket} の run では番号を渡してください`
+    )
+  return Number(v)
+}
+
+// 課題の置き場を config.json から読む。init と set-integration が state に写す
+function ticketTarget(
+  root: string,
+  ticket: RunState["ticket"]
+): Pick<RunState, "ticketProject" | "ticketHost"> {
+  let cfg: CodielConfig
+  try {
+    cfg = readCodielConfig(findMainRoot(root))
+  } catch (e) {
+    return fail((e as Error).message)
+  }
+  // auto から決まったサービスは、origin のリポジトリを使う
+  const own = cfg.ticket === ticket
+  return {
+    ticketProject: own ? cfg.ticketProject : null,
+    ticketHost:
+      own && (ticket === "gitlab" || ticket === "backlog")
+        ? (cfg.hosts[ticket] ?? null)
+        : null
+  }
+}
+
+// 記録済みの課題を、ticket を変えた後もそのまま使えるか。別のサービスの課題を指すことになるときと、
+// 番号と課題キーの形が合わないときは使えない。none との行き来では、同じ課題を指し続ける
+function issueFits(
+  issue: RunState["issue"],
+  from: RunState["ticket"],
+  to: RunState["ticket"]
+): boolean {
+  if (issue === null || from === to || to === "none") return true
+  return from === "none" && (typeof issue === "string") === (to === "backlog")
+}
+
+// --image-upload を state.imageUpload にする。GitHub を使わない run では値にかかわらず両方 false。
 function imageUpload(
   flags: Record<string, string>,
-  integration: RunState["integration"]
+  services: Pick<RunState, "ticket" | "vcs">
 ): RunState["imageUpload"] {
   const v = oneOf(flags, "image-upload", [
     "gh-attach",
@@ -840,7 +1040,7 @@ function imageUpload(
     "gh-attach,browser",
     "none"
   ] as const)
-  const github = integration === "github"
+  const github = services.ticket === "github" || services.vcs === "github"
   return {
     ghAttach: github && v.includes("gh-attach"),
     browser: github && v.includes("browser")
@@ -908,7 +1108,8 @@ function newState(
     | "issue"
     | "intent"
     | "branch"
-    | "integration"
+    | "ticket"
+    | "vcs"
     | "scale"
     | "imageUpload"
     | "knowledgeTarget"
@@ -920,7 +1121,6 @@ function newState(
     phases[ph] = {
       status: "pending",
       attempts: 0,
-      evaluationId: null,
       verdict: null,
       note: null
     }
@@ -936,7 +1136,6 @@ function newState(
     runId: slug,
     ...fields,
     mode,
-    raguelRunId: slug,
     status: "active",
     phase: null,
     phases,
@@ -944,28 +1143,13 @@ function newState(
     stopReason: null,
     incidents: [],
     createdAt: now,
-    updatedAt: now,
-    raguelContract: 2
+    updatedAt: now
   }
-}
-
-// Raguel の記録の置き場。設定が読めなければ失敗する(黙って既定の置き場を読まない)
-function raguelStore(root: string): RaguelStore {
-  try {
-    return resolveRaguelStore(findMainRoot(root))
-  } catch (e) {
-    return fail(`Raguel の記録を読めません: ${(e as Error).message}`)
-  }
-}
-
-// pass-gate の検査 10 の文言(Raguel 設計書 §6.13.3)
-function oldContractMessage(st: RunState): string {
-  return `codiel: この run は Raguel の記録の形式が古い(raguelContract なし)ため、このバージョンではゲートを通せない。\`codiel-state stop --slug ${st.runId} --reason migrate\` で止めてから、新しい slug の intent で始める。`
 }
 
 // workflow フェーズの開始の連続性。直前のゲートの後のコミットは、discuss の文書と intent 文書
 // だけを許す。discuss の文書は直前のゲートの後に必ずコミットされ、intent 文書は discuss の中で
-// 原文が書き足されうる。intent の評価の後に、ほかの変更を紛れ込ませない
+// 原文が書き足されうる。intent を通した後に、ほかの変更を紛れ込ませない
 function workflowStartProblem(
   root: string,
   st: RunState,
@@ -976,7 +1160,7 @@ function workflowStartProblem(
     return `直前のゲートを通した HEAD(${passedHead})が、今の HEAD(${head})の祖先ではありません`
   let runsDir: string
   try {
-    runsDir = readCodielConfig(findMainRoot(root)).runsDir
+    runsDir = readCodielDirs(findMainRoot(root)).runsDir
   } catch (e) {
     return `.codiel/config.json を読めません: ${(e as Error).message}`
   }
@@ -995,13 +1179,36 @@ function workflowStartProblem(
     : `直前のゲートの後に、discuss の文書と intent 文書のほかのファイルのコミットがある(${passedHead}..${head}: ${extra.join(", ")})`
 }
 
-// フェーズの間の連続性(Raguel 設計書 §6.13.3 の start-phase)。phase より前でゲート付きフェーズを
-// 持つ最も近いステージの、passedHead を持つフェーズと照らす。持つフェーズが無ければ照らさない
+// 文書のフェーズ(design・test-spec・dev-plan・intent-sync)が成果物として書くパスか。
+// 製品コードを含まない範囲に絞る: run の文書・テスト仕様(testsDir)・intent 文書・持続層(docs/intents/domains と design)。
+// guard-write は intent〜dev-plan の書き込みを止めないので(#578)、ゲートの後のコードのコミットはここで止まる
+function docPhasePaths(
+  root: string,
+  st: RunState
+): ((p: string) => boolean) | string {
+  let cfg: { runsDir: string; testsDir: string; basicDesignDir: string }
+  try {
+    const main = findMainRoot(root)
+    cfg = readConfigDirs(main, true)
+  } catch (e) {
+    return `.codiel/config.json を読めません: ${(e as Error).message}`
+  }
+  const dirs = [cfg.runsDir, cfg.testsDir, cfg.basicDesignDir].map((d) =>
+    normalizeRel(d)
+  )
+  const files = new Set([st.intent, ...(st.subs ?? []).map((s) => s.intent)])
+  return (p) =>
+    files.has(p) ||
+    dirs.some((d) => d === "." || p.startsWith(`${d}/`)) ||
+    /^docs\/intents\/(domains|design)\//.test(p)
+}
+
+// フェーズの間の連続性。phase より前でゲート付きフェーズを持つ最も近いステージの、
+// passedHead を持つフェーズと照らす。持つフェーズが無ければ照らさない
 // (skip-phase で通したフェーズは passedHead を持たない)。外れたら理由の文を返す。
-// 直前が code 系フェーズなら、今の HEAD が passedHead と等しいことを要る。文書のフェーズなら、
-// passedHead..HEAD の変更がそのフェーズの subject.files だけであることを要る(ゲート通過の直後の
-// 文書のコミットを許す)。同じステージの test-spec と dev-plan は、両方の subject.files を合わせる。
-// state は通した順を持たない。そこで、passedHead がもう一方の祖先であるほう(先に通したほう)を起点にする
+// 直前が code 系フェーズなら、今の HEAD が passedHead と等しいことを求める。文書のフェーズなら、
+// passedHead が今の HEAD の祖先で、passedHead..HEAD の変更が文書のフェーズの成果物のパス
+// (docPhasePaths)だけであることを求める(ゲート通過の直後の文書のコミットを許す)
 function continuityProblem(
   root: string,
   st: RunState,
@@ -1030,38 +1237,34 @@ function continuityProblem(
         head
       )
     const names = found.map((c) => c.phase).join("・")
-    if (found.some((c) => CODE_PHASES.has(c.phase))) {
+    const codePhase = found.find((c) => CODE_PHASES.has(c.phase))
+    if (codePhase) {
       // sub-reset の後は、写した passedHead でなく、作り直した時点の HEAD と照らす
       const passedHead = st.rebaseHead ?? found[0].passedHead
       return passedHead === head
         ? null
-        : `評価の後にコミットがある(${passedHead}..${head})。${names} を評価し直してください`
+        : `${names} を通した後にコミットがある(${passedHead}..${head})。コミットを残すなら、run を stop してから reopen --to ${codePhase.phase} でそのフェーズをやり直してください。残さないなら、コミットを取り消してから続けてください`
     }
+    // state は通した順を持たない。passedHead が最も古いコミットのフェーズを起点にする
     const base =
       found.find((c) =>
         found.every((o) => isAncestor(root, c.passedHead, o.passedHead))
       ) ?? found[0]
-    const allowed = new Set<string>()
-    for (const c of found) {
-      const files = evaluatedFiles(
-        raguelStore(root),
-        st.phases[c.phase].evaluationId ?? ""
-      )
-      if (!files)
-        return `${c.phase} の評価の記録(evaluationId: ${st.phases[c.phase].evaluationId})から評価した文書を読めません`
-      for (const f of files) allowed.add(f)
-    }
     const since = st.rebaseHead ?? base.passedHead
+    if (!isAncestor(root, since, head))
+      return `${names} を通したときの HEAD(${since})が、今の HEAD(${head})の祖先ではありません`
+    const isDoc = docPhasePaths(root, st)
+    if (typeof isDoc === "string") return isDoc
     const changed = changedPathsSince(root, since)
     if (!changed)
-      return `評価の後の変更を読めません(git diff ${since} HEAD が失敗した)`
-    const extra = changed.filter((p) => !allowed.has(p))
+      return `${names} を通した後の変更を読めません(git diff ${since} HEAD が失敗した)`
+    const extra = changed.filter((p) => !isDoc(p))
     return extra.length === 0
       ? null
-      : `評価の後に、評価した文書のほかのファイルのコミットがある(${since}..${head}: ${extra.join(", ")})。${names} を評価し直してください`
+      : `${names} を通した後に、文書のフェーズの成果物のほかのファイルのコミットがある(${since}..${head}: ${extra.join(", ")})。コミットを残すなら、run を stop してから reopen --to <やり直すフェーズ> でそのフェーズをやり直してください。残さないなら、コミットを取り消してから続けてください`
   }
   // workflow の開始は、照らす相手が無いまま通さない。サブ intent に任せる設計とテストの
-  // ゲートを持たない run なので、評価していない変更を紛れ込ませない
+  // ゲートを持たない run なので、通したゲートの後の変更を確かめずに進めない
   if (phase === "workflow")
     return "workflow を開始できません。HEAD を記録して通したゲートがありません(コミットの無いリポジトリで intent を通した run は、止めてから reopen --to intent で intent からやり直してください)"
   return null
@@ -1093,14 +1296,14 @@ function newSubState(parent: LoadedRun, entry: SubEntry): RunState {
       issue: entry.issue,
       intent: entry.intent,
       branch: entry.branch,
-      integration: pst.integration,
+      ticket: pst.ticket,
+      vcs: pst.vcs,
       scale: entry.scale,
       imageUpload: pst.imageUpload,
       knowledgeTarget: pst.knowledgeTarget
     },
     "sub"
   )
-  st.raguelRunId = entry.raguelRunId
   // サブ PR の base と、レビューの差分の範囲の起点
   st.baseBranch = `codiel/${pst.runId}`
   if (entry.scale === "light")
@@ -1121,7 +1324,10 @@ function subDir(parent: LoadedRun, sub: string): string {
 // 親の設定を途中で変えても、サブに同じ値を当てるためである
 export function readSubState(parent: LoadedRun, sub: string): RunState {
   const st = readState(path.join(subDir(parent, sub), "state.json"))
-  st.integration = parent.state.integration
+  st.ticket = parent.state.ticket
+  st.vcs = parent.state.vcs
+  st.ticketProject = parent.state.ticketProject
+  st.ticketHost = parent.state.ticketHost
   st.imageUpload = parent.state.imageUpload
   st.knowledgeTarget = parent.state.knowledgeTarget
   if (parent.state.domainMode) st.domainMode = parent.state.domainMode
@@ -1161,6 +1367,30 @@ function isSubStateShape(st: unknown): st is RunState {
   )
 }
 
+// サブを作り直すか外す前の検査。人の答えを待つフェーズ(awaiting_human)があれば、答えを捨てないよう拒む。
+// state が無いか読めないサブは、待ちを確かめられないので止めない(壊れた state は --from design で
+// 作り直す手段であり、止めると外せないサブが残る)
+function subWaitingGate(
+  parent: LoadedRun,
+  entry: SubEntry,
+  action: string
+): void {
+  let st: RunState
+  try {
+    st = readSubState(parent, entry.slug)
+  } catch {
+    return
+  }
+  if (!isSubStateShape(st)) return
+  const waiting = PHASES.filter(
+    (ph) => st.phases[ph].status === "awaiting_human"
+  )
+  if (waiting.length > 0)
+    fail(
+      `サブ intent ${entry.slug} は人の答えを待つフェーズ(${waiting.join(", ")})があるため${action}。resume --slug ${parent.state.runId} --sub ${entry.slug} で待ちを解いてから呼び直してください`
+    )
+}
+
 // 記録したパスが、git の作業ツリーのルートかを確かめる。
 // 普通のディレクトリや symlink では、git がメインの作業ツリーを見つける。
 // そのままでは、サブのゲートをメインの HEAD で照らしてしまう
@@ -1189,11 +1419,15 @@ function resolveSub(
   const statePath = path.join(subDir(parent, entry.slug), "state.json")
   // 読むだけの get は、親の run を止めた後と、サブをマージした後にも使う
   const readOnly = cmd === "get"
-  if (!readOnly && TERMINAL.has(parent.state.status))
+  // resume --sub は、サブの state の待ちを解くだけなので、止めた親の run にも通す。
+  // 親が stopped でも解けないと、reopen --to intent --mode standard の案内が行き止まりになる
+  const resuming = cmd === "resume" && parent.state.status === "stopped"
+  if (!readOnly && !resuming && TERMINAL.has(parent.state.status))
     fail(
       `親の run が終端状態です(${parent.state.status})。サブ intent の state は進められません`
     )
-  const adjusting = adjustProblem(parent.state, cmd)
+  // resume --sub は、adjust の間も通す。sub-reset・sub-drop が拒むサブの待ちを、adjust の中で解く唯一の手段になる
+  const adjusting = cmd === "resume" ? null : adjustProblem(parent.state, cmd)
   if (adjusting) fail(adjusting)
   if (!readOnly && entry.merged)
     fail(`サブ intent ${entry.slug} はマージ済みです`)
@@ -1211,7 +1445,8 @@ function resolveSub(
   }
   if (!isSubStateShape(state))
     fail(`サブの state を読めません: ${statePath}(フェーズが欠けています)`)
-  if (readOnly)
+  // resume は git を呼ばないので、worktree の記録も実体も問わない
+  if (readOnly || cmd === "resume")
     return {
       parent,
       entry,
@@ -1286,185 +1521,8 @@ function nextResetOf(parent: LoadedRun, sub: string): number {
   }
 }
 
-// サブのゲートの評価を記録した run ID を、作り直す前のものも含めて返す。
-// sub-reset のたびに .r<m> が付くので、.r の無い ID と、これまでの .r<番号> がある
-function subRaguelRunIds(parent: LoadedRun, entry: SubEntry): string[] {
-  const base = `${parent.state.runId}.s${entry.k}`
-  const resets = nextResetOf(parent, entry.slug) - 1
-  const ids = [base]
-  for (let m = 1; m <= resets; m++) ids.push(`${base}.r${m}`)
-  return [...new Set([...ids, entry.raguelRunId])]
-}
-
 // コミットの ID(SHA-1 か SHA-256)
 const COMMIT_ID_RE = /^([0-9a-f]{40}|[0-9a-f]{64})$/
-
-// state に残る、人の裁定の無い STOP の evaluationId。mark-ask で記録した STOP は
-// evaluationId を持たないので、フェーズの名前を返す
-// evaluated は evaluationId を持つ STOP か。持たないもの(mark-ask --kind confirm --verdict STOP)は
-// フェーズの名前を id にし、承認の記録に足さない。approved は、人がやり直しを承認した STOP の
-// evaluationId で、数えない
-interface OpenStop {
-  id: string
-  evaluated: boolean
-}
-function openStops(
-  st: RunState,
-  store: RaguelStore,
-  approved: readonly string[] = []
-): OpenStop[] {
-  const index = readEvaluationIndex(store)
-  return Object.entries(st.phases ?? {}).flatMap(([name, ph]) => {
-    if (
-      ph?.verdict !== "STOP" ||
-      ph.humanApproved ||
-      (ph.evaluationId && approved.includes(ph.evaluationId)) ||
-      ruledFalsePositive(store, ph, st.raguelRunId, name)
-    )
-      return []
-    // 承認の記録に足せるのは、索引にこの run の STOP の行がある評価だけにする。
-    // mark-ask --kind confirm は任意の evaluationId を付けられるためである
-    const row = ph.evaluationId
-      ? findEvaluation(index, ph.evaluationId)
-      : undefined
-    const evaluated =
-      row?.runId === st.raguelRunId &&
-      row.phase === name &&
-      row.verdict === "STOP"
-    return [
-      evaluated
-        ? { id: ph.evaluationId as string, evaluated: true }
-        : { id: ph.evaluationId ?? `${name} の STOP`, evaluated: false }
-    ]
-  })
-}
-
-// 重なりを除いて足す
-function addStops(into: OpenStop[], more: readonly OpenStop[]): void {
-  for (const s of more) if (!into.some((t) => t.id === s.id)) into.push(s)
-}
-
-// サブの state を読む。無ければ old も broken も持たない。読めないか形が違えば broken
-function readSubStateForGate(
-  parent: LoadedRun,
-  entry: SubEntry
-): { old: RunState | null; broken: boolean } {
-  if (!fs.existsSync(path.join(subDir(parent, entry.slug), "state.json")))
-    return { old: null, broken: false }
-  try {
-    const st = readSubState(parent, entry.slug)
-    return isSubStateShape(st)
-      ? { old: st, broken: false }
-      : { old: null, broken: true }
-  } catch {
-    return { old: null, broken: true }
-  }
-}
-
-// サブを作り直すか外す前の検査(1.3 設計書 2.4)。人の裁定を待つフェーズか、未解決の STOP があれば
-// --human-approved を求める。承認されたら、evaluationId を持つ STOP を進みの表の approvedStops に足し、
-// 後の作り直しで同じ STOP の承認を求め直さない。承認した STOP で人の裁定を待つフェーズは数えない
-function subStopGate(
-  root: string,
-  parent: LoadedRun,
-  entry: SubEntry,
-  old: RunState | null,
-  humanApproved: boolean,
-  action: string
-): void {
-  const approved = entry.approvedStops ?? []
-  let stops: OpenStop[] = []
-  try {
-    const store = raguelStore(root)
-    if (old) addStops(stops, openStops(old, store, approved))
-    for (const id of subRaguelRunIds(parent, entry)) {
-      addStops(
-        stops,
-        unresolvedStops(store, id, approved).map((ev) => ({
-          id: ev,
-          evaluated: true
-        }))
-      )
-      // 裁定の無い ASK も、人の答えなしには捨てさせない
-      addStops(
-        stops,
-        unresolvedAsks(store, id, approved).map((e) => ({
-          id: e.evaluationId,
-          evaluated: true
-        }))
-      )
-    }
-  } catch (e) {
-    // 人が承認したときは、記録を読めなくても進める。承認した STOP は残らない
-    if (!humanApproved)
-      fail(`Raguel の記録を読めません: ${(e as Error).message}`)
-    stops = []
-  }
-  if (humanApproved) {
-    entry.approvedStops = [
-      ...new Set([
-        ...approved,
-        ...stops.filter((s) => s.evaluated).map((s) => s.id)
-      ])
-    ]
-    return
-  }
-  const pending = old
-    ? Object.entries(old.phases)
-        .filter(
-          ([, ph]) =>
-            ph?.status === "awaiting_human" &&
-            !(
-              ph.verdict === "STOP" &&
-              ph.evaluationId &&
-              approved.includes(ph.evaluationId)
-            )
-        )
-        .map(([name]) => name)
-    : []
-  if (pending.length > 0 || stops.length > 0)
-    fail(
-      `サブ intent ${entry.slug} には、人の裁定を待つフェーズ(${pending.join(", ") || "なし"})か、誤検知の裁定の無い Raguel の STOP か裁定の無い ASK(evaluationId: ${stops.map((s) => s.id).join(", ") || "なし"})があります。${action}よいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
-    )
-}
-
-// フェーズの state に残る STOP の評価に、人が誤検知の裁定を記録済みか。
-// 裁定の後に pass-gate を呼ばずに作業へ戻ったフェーズは、verdict が STOP のまま残る
-// ほかの run やフェーズの評価の ID では外さない
-function ruledFalsePositive(
-  store: RaguelStore,
-  ph: { evaluationId?: string | null },
-  runId: string,
-  phase: string
-): boolean {
-  if (!ph.evaluationId) return false
-  const row = findEvaluation(readEvaluationIndex(store), ph.evaluationId)
-  if (row?.runId !== runId || row.phase !== phase || row.verdict !== "STOP")
-    return false
-  return readOutcomes(store).get(ph.evaluationId)?.ruling === "false-positive"
-}
-
-// sub-reset が archive/<m>.json に残した作り直す前のサブの state と、sub-drop が
-// archive/dropped.json に残した外したサブの state。読めないものは飛ばす
-function archivedSubStates(parent: LoadedRun, sub: string): RunState[] {
-  const dir = path.join(subDir(parent, sub), "archive")
-  let names: string[] = []
-  try {
-    names = fs
-      .readdirSync(dir)
-      .filter((f) => /^\d+\.json$/.test(f) || f === "dropped.json")
-  } catch {
-    return []
-  }
-  return names.flatMap((name) => {
-    try {
-      const st = readState(path.join(dir, name))
-      return typeof st === "object" && st !== null ? [st] : []
-    } catch {
-      return []
-    }
-  })
-}
 
 // 待ちの報告のファイル。run のディレクトリの waits/<id>.md
 function waitReport(latest: LoadedRun, id: string): string {
@@ -1536,10 +1594,9 @@ const ADJUST_ALLOWED = new Set([
   "sub-update",
   "stop",
   "adjust-end",
-  "clear-domain",
   "wait-clear",
   "set-integration",
-  // clear-test-edit は、テストの保護を外したまま残さないための解除で、clear-domain と同じく状態を問わず通す
+  // clear-test-edit は、テストの保護を外したまま残さないための解除で、wait-clear と同じく状態を問わず通す
   "clear-test-edit"
 ])
 
@@ -1622,7 +1679,7 @@ function adjustContinueProblem(
 }
 
 // サブの state を外す。state を archive/dropped.json に移し、進みの表に印を付ける。
-// 進みの表から消さないので、外したサブの run ID の STOP も数え続けられる
+// 進みの表から消さないので、外したサブの slug と番号 k を使い直させない
 function dropSubState(parent: LoadedRun, entry: SubEntry): void {
   const dir = subDir(parent, entry.slug)
   const cur = path.join(dir, "state.json")
@@ -1643,7 +1700,7 @@ function adjustChangedProduct(
   if (!changed) return true
   let dirs: string[] = []
   try {
-    const cfg = readCodielConfig(root)
+    const cfg = readCodielDirs(root)
     dirs = [cfg.runsDir, cfg.testsDir]
   } catch {
     dirs = []
@@ -1659,17 +1716,14 @@ function adjustChangedProduct(
 
 // フェーズを戻す処理(1.3 設計書 2.4)。CLI に出さず、reopen の中でだけ行う。
 // 検査に外れたら失敗し、何も書き換えない。allowOffBranch は今のブランチを照らさないとき、
-// ignorePaths はコミットしていない変更の検査で数えないパス。allowStops が偽なら、誤検知の裁定の無い
-// STOP を --human-approved でも越えさせない(adjust-end)。adjustStartHead は、adjust の起点の HEAD
+// ignorePaths はコミットしていない変更の検査で数えないパス。adjustStartHead は、adjust の起点の HEAD
 function rewindRun(
   root: string,
   run: LoadedRun,
   to: string,
-  humanApproved: boolean,
   opts: {
     allowOffBranch: boolean
     ignorePaths: string[]
-    allowStops: boolean
     adjustStartHead?: string
   }
 ): void {
@@ -1740,100 +1794,6 @@ function rewindRun(
         `戻さない ${ph} のゲートを通した HEAD(${h})が、今の HEAD(${head ?? "なし"})の祖先ではありません。--to ${ph} か、それより前のフェーズから戻してください`
       )
   }
-  const owned: { stop: OpenStop; sub: SubEntry | null }[] = []
-  const add = (sub: SubEntry | null, stops: readonly OpenStop[]): void => {
-    for (const stop of stops)
-      if (!owned.some((o) => o.stop.id === stop.id)) owned.push({ stop, sub })
-  }
-  let asks: string[] = []
-  let lost: string[] = []
-  let rewoundEvaluations: string[] = []
-  const broken: string[] = []
-  try {
-    const store = raguelStore(root)
-    const index = readEvaluationIndex(store)
-    rewoundEvaluations = index
-      .filter((e) => e.runId === st.raguelRunId && rewound.includes(e.phase))
-      .map((e) => e.evaluationId)
-    // 戻すフェーズの裁定の無い ASK は、最新でなくても人の答えなしに越えさせない。
-    // 後に別の評価を足して、最新の行から ASK を外せるためである
-    asks = unresolvedAsks(store, st.raguelRunId, st.approvedStops ?? [])
-      .filter((e) => rewound.includes(e.phase))
-      .map((e) => e.evaluationId)
-    // 戻さないフェーズの評価が Raguel の掃除で消えていると、後の連続性の検査が読めない
-    lost = kept.filter((ph) => {
-      const p = st.phases[ph]
-      return (
-        !!p?.evaluationId &&
-        p.verdict !== "SKIPPED" &&
-        !findEvaluation(index, p.evaluationId)
-      )
-    })
-    const approved = st.approvedStops ?? []
-    add(
-      null,
-      unresolvedStops(store, st.raguelRunId, approved).map((id) => ({
-        id,
-        evaluated: true
-      }))
-    )
-    add(null, openStops(st, store, approved))
-    for (const sub of st.subs ?? []) {
-      const subApproved = sub.approvedStops ?? []
-      for (const id of subRaguelRunIds(run, sub))
-        add(
-          sub,
-          unresolvedStops(store, id, subApproved).map((ev) => ({
-            id: ev,
-            evaluated: true
-          }))
-        )
-      // state を持たないサブ(外したサブ)は archive で数える。読めない state は STOP を
-      // 確かめられないので、黙って飛ばさない
-      if (fs.existsSync(path.join(subDir(run, sub.slug), "state.json"))) {
-        let subState: RunState | null = null
-        try {
-          subState = readSubState(run, sub.slug)
-        } catch {
-          subState = null
-        }
-        if (subState && isSubStateShape(subState))
-          add(sub, openStops(subState, store, subApproved))
-        else broken.push(sub.slug)
-      }
-      for (const old of archivedSubStates(run, sub.slug))
-        add(sub, openStops(old, store, subApproved))
-    }
-  } catch (e) {
-    fail(`Raguel の記録を読めません: ${(e as Error).message}`)
-  }
-  if (broken.length > 0 && !humanApproved)
-    fail(
-      `サブの state を読めないので、残る STOP を確かめられません: ${broken.join(", ")}。戻してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
-    )
-  // adjust へ戻すときは、この後に連続性の検査が無いので、評価の記録を確かめない
-  if (lost.length > 0 && to !== "adjust")
-    fail(
-      `戻さない ${lost.join("・")} の評価が Raguel の記録にありません(保持期間を過ぎて消えた)。--to intent から戻してください`
-    )
-  if (!opts.allowStops && owned.length > 0)
-    fail(
-      `誤検知の裁定の無い Raguel の STOP(evaluationId: ${owned.map((o) => o.stop.id).join(", ")})があります。adjust-end では戻せません。codiel-state stop で止め、人の裁定の後に codiel-state reopen --human-approved で再開してください`
-    )
-  if (!humanApproved && (asks.length > 0 || owned.length > 0))
-    fail(
-      `人の裁定の無い ASK(evaluationId: ${asks.join(", ") || "なし"})か、誤検知の裁定の無い Raguel の STOP(evaluationId: ${owned.map((o) => o.stop.id).join(", ") || "なし"})があります。戻してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
-    )
-  // 承認した STOP と ASK は、後の pass-gate とやり直しで数えない。evaluationId の無い STOP は足さず、戻すたびに聞く
-  if (asks.length > 0)
-    st.approvedStops = [...new Set([...(st.approvedStops ?? []), ...asks])]
-  for (const { stop, sub } of owned) {
-    if (!stop.evaluated) continue
-    const holder = sub ?? st
-    holder.approvedStops = [
-      ...new Set([...(holder.approvedStops ?? []), stop.id])
-    ]
-  }
   // 戻す前の state と、待ちの報告と、戻すフェーズの単位の記録を rewinds/<m>/ に移す
   // 移す途中で失敗したら、state を書き換えずに止める。呼び直すと、次の番号の rewinds/ に残りを移す
   try {
@@ -1866,10 +1826,6 @@ function rewindRun(
       `フェーズを戻す前の記録を rewinds/ に移せません: ${(e as Error).message}。${path.dirname(run.statePath)} の rewinds/ を確かめてから呼び直してください`
     )
   }
-  if (rewoundEvaluations.length > 0)
-    st.rewoundEvaluations = [
-      ...new Set([...(st.rewoundEvaluations ?? []), ...rewoundEvaluations])
-    ]
   if (
     CODE_WRITING_PHASES.some((ph) => st.phases[ph]?.startHead) ||
     (opts.adjustStartHead &&
@@ -1880,7 +1836,6 @@ function rewindRun(
     st.phases[ph] = {
       status: "pending",
       attempts: 0,
-      evaluationId: null,
       verdict: null,
       note: null
     }
@@ -1888,7 +1843,7 @@ function rewindRun(
   if (rewound.includes("test-code")) delete st.testCode
   if (rewound.includes("test-loop")) delete st.testLoop
   delete st.testEdit
-  st.domain = null
+  delete st.domain
   // 連続性の検査は、戻した時点の HEAD と照らす。ブランチに残ったコミットはゲートを通らない(D2)
   if (head) st.rebaseHead = head
   else delete st.rebaseHead
@@ -1940,24 +1895,18 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `--intent には docs/intents/ 直下の .md を repoRoot 相対で渡してください: ${rawIntent}`
       )
-    if ("issue" in flags && !/^[1-9]\d*$/.test(flags.issue ?? ""))
-      fail(`不正な --issue: ${flags.issue}`)
-    const integration = oneOf(flags, "integration", INTEGRATIONS)
+    const services = servicesOf(flags)
+    const issue = issueOf(flags, services.ticket)
     const scale = oneOf(flags, "scale", ["standard", "light"] as const)
     const knowledgeTarget = oneOf(flags, "knowledge-target", [
       "metatron",
       "intents"
     ] as const)
-    const upload = imageUpload(flags, integration)
+    const upload = imageUpload(flags, services)
     const domainMode =
       "domain-mode" in flags
         ? oneOf(flags, "domain-mode", ["mapped", "unscoped"] as const)
         : undefined
-    // 1.2 の run ID(<slug>-try-<n>)とサブの run ID(<slug>-try-<n>-s<k>)と、Raguel の記録の置き場が重なる
-    if (/-try-\d+(-|$)/.test(slug))
-      fail(
-        `--slug に -try-<数字> を含む形は使えません(1.2 の Raguel の run ID と重なるため): ${slug}`
-      )
     const mode: RunMode =
       "mode" in flags
         ? oneOf(flags, "mode", ["standard", "workflow"] as const)
@@ -1976,8 +1925,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         `slug ${slug} の run は既にあります。止まった run は codiel-state reopen --slug ${slug} で再開し、新しく始めるなら別の slug を選んでください`
       )
     // hooks は active run を 1 つだけ選ぶので、別の slug に未完了の run が残ると、その run のガードが外れる。
-    // awaiting_outcome は数えない。hook のフェーズのガードは掛からず、掛かるのは Raguel の記録の保護
-    // (stopped と同じく、終わっていない run がある間の保護)だけで、別の run の進行を妨げないため
+    // awaiting_outcome は数えない。hook のフェーズのガードは掛からず、別の run の進行を妨げないため
     const others = allRuns(root).filter(
       (r) =>
         !r.legacy &&
@@ -2001,10 +1949,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const state = newState(
       slug,
       {
-        issue: "issue" in flags ? Number(flags.issue) : null,
+        issue,
         intent,
         branch: bools.has("intent-only") ? null : `codiel/${slug}`,
-        integration,
+        ...services,
         scale,
         imageUpload: upload,
         knowledgeTarget
@@ -2012,6 +1960,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       mode
     )
     if (flags["base-branch"]) state.baseBranch = flags["base-branch"]
+    Object.assign(state, ticketTarget(root, services.ticket))
     if (domainMode) state.domainMode = domainMode
     const p = runStatePath(root, slug)
     writeState(p, state)
@@ -2067,12 +2016,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `--intent が、親の intent か登録済みのサブ intent と同じです: ${intent}`
       )
-    if (
-      "issue" in flags &&
-      (!/^[1-9]\d*$/.test(flags.issue ?? "") ||
-        !Number.isSafeInteger(Number(flags.issue)))
-    )
-      fail(`不正な --issue: ${flags.issue}`)
+    const issue = issueOf(flags, pst.ticket)
     const scale = oneOf(flags, "scale", ["standard", "light"] as const)
     const depends = (flags.depends ?? "")
       .split(",")
@@ -2084,17 +2028,16 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         fail(
           `--depends のサブ intent が登録されていません: ${d}。依存先から順に sub-add してください`
         )
-    // 番号は使った番号の最大の次にする。外したサブの番号を使い直すと、Raguel の run ID が重なる
+    // 番号は使った番号の最大の次にする。外したサブの番号は使い直さない
     const k = Math.max(0, ...subs.map((e) => e.k)) + 1
     const entry: SubEntry = {
       k,
       slug: sub,
       intent,
-      issue: "issue" in flags ? Number(flags.issue) : null,
+      issue,
       scale,
       depends,
       branch: `codiel/${pst.runId}--${sub}`,
-      raguelRunId: `${pst.runId}.s${k}`,
       merged: false,
       round: 1,
       failures: 0
@@ -2212,6 +2155,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (entry.merged) fail(`サブ intent ${entry.slug} はマージ済みです`)
     if (entry.dropped)
       fail(`サブ intent ${entry.slug} は sub-drop で外しています`)
+    subWaitingGate(parent, entry, "作り直せません")
     const from = flags.from
     if (!from || !SUB_RESET_FROM.includes(from))
       fail(
@@ -2223,11 +2167,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     } catch (e) {
       fail(`サブの archive を読めません: ${(e as Error).message}`)
     }
-    const raguelRunId = `${pst.runId}.s${entry.k}.r${m}`
-    if (raguelRunId.length > RAGUEL_RUN_ID_MAX)
-      fail(
-        `raguelRunId が ${RAGUEL_RUN_ID_MAX} 文字を超えます(${raguelRunId.length} 文字): ${raguelRunId}`
-      )
     if (!entry.worktree)
       fail(
         `サブ intent ${entry.slug} の worktree が記録されていません。sub-update --worktree で記録してください`
@@ -2265,35 +2204,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `サブの state を読めません: ${subStatePath}。壊れた state は --from design でだけ作り直せます`
       )
-    // 前の sub-reset が、サブの state を書いた後、進みの表を書く前に止まっていたら、
-    // 番号を進めずに進みの表を合わせる
-    if (old && old.raguelRunId !== entry.raguelRunId) {
-      const next = PHASES.find((ph) => old?.phases[ph]?.status !== "passed")
-      // 軽量のサブの design のように、作り直した時点で SKIPPED になるフェーズは、--from と次のフェーズの間に入る
-      const between = PHASES.slice(
-        PHASES.indexOf(from),
-        next ? PHASES.indexOf(next) : PHASES.length
-      )
-      const same =
-        PHASES.indexOf(from) <= (next ? PHASES.indexOf(next) : PHASES.length) &&
-        between.every((ph) => old?.phases[ph]?.verdict === "SKIPPED")
-      if (old.rebaseHead && !same)
-        fail(
-          `前の sub-reset は --from ${next} で作り直した後、進みの表を書く前に止まっています。同じ --from ${next} で呼び直してください`
-        )
-      entry.raguelRunId = old.raguelRunId
-      writeState(parent.statePath, pst)
-      return ok({
-        statePath: parent.statePath,
-        subStatePath,
-        archive: null,
-        repaired: true,
-        from: next ?? null,
-        sub: entry
-      })
-    }
     // rebaseHead は、次の start-phase の連続性の検査で、写したフェーズの passedHead の代わりに使う。
-    // 評価していないコミットを隠さないよう、HEAD が手順どおりの位置にあることを先に確かめる
+    // ゲートの後のコミットを隠さないよう、HEAD が手順どおりの位置にあることを先に確かめる
     // 親ブランチは、メインの作業ツリーで完全な名前(refs/heads/…)からコミットに解く。
     // 短い名前のままだと、同じ名前のタグやほかの ref が先に当たる
     const parentBranch = `codiel/${pst.runId}`
@@ -2378,24 +2290,13 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       )
       if (fake.length > 0)
         fail(
-          `前の回のゲートの後に、親ブランチの取り込みでないマージコミットがあります(${fake.map((mc) => mc.commit).join(", ")})。評価していない変更を fix-loop の起点に含められません`
+          `前の回のゲートの後に、親ブランチの取り込みでないマージコミットがあります(${fake.map((mc) => mc.commit).join(", ")})。ゲートを通していない変更を fix-loop の起点に含められません`
         )
       if ((own ?? []).length > 0)
         fail(
-          `前の回のゲートの後に、親ブランチの取り込みのほかのコミットがあります(${(own ?? []).join(", ")})。評価していない変更を fix-loop の起点に含められません`
+          `前の回のゲートの後に、親ブランチの取り込みのほかのコミットがあります(${(own ?? []).join(", ")})。ゲートを通していない変更を fix-loop の起点に含められません`
         )
     }
-    // 作り直すと Raguel の run ID が変わり、前の STOP がゲートを止めなくなる。
-    // 人の裁定を待つサブを、裁定なしに作り直させない
-    subStopGate(
-      root,
-      parent,
-      entry,
-      old,
-      bools.has("human-approved"),
-      "作り直して"
-    )
-    entry.raguelRunId = raguelRunId
     // sub-add と同じ値で作る。モードに合わないフェーズと軽量の design は、ここで SKIPPED になる
     const st = newSubState(parent, entry)
     st.rebaseHead = head
@@ -2436,7 +2337,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         }
       fs.mkdirSync(path.join(dir, "reports"), { recursive: true })
       writeState(subStatePath, st)
-      writeState(parent.statePath, pst)
     } catch (e) {
       fail(
         `サブの state を作り直せません: ${(e as Error).message}。同じ --from で呼び直してください`
@@ -2471,13 +2371,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `サブ intent ${entry.slug} に依存するサブがあります: ${dependents.map((e) => e.slug).join(", ")}。依存するサブを先に外すか、依存を直してください`
       )
-    const { old, broken } = readSubStateForGate(parent, entry)
-    // 読めない state は STOP を確かめられないので、人の承認なしに外させない
-    if (broken && !bools.has("human-approved"))
-      fail(
-        `サブ intent ${entry.slug} の state を読めないので、残る STOP を確かめられません。外してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
-      )
-    subStopGate(root, parent, entry, old, bools.has("human-approved"), "外して")
+    subWaitingGate(parent, entry, "外せません")
     try {
       dropSubState(parent, entry)
     } catch (e) {
@@ -2492,7 +2386,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const latest = loadRun(root, flags)
     const st = latest.state
     const slug = flags.slug
-    const humanApproved = bools.has("human-approved")
     let to: string | undefined = flags.to
     let intentOnly = false
     const baseHead = st.adjustBaseHead
@@ -2562,24 +2455,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     // 2つ以上あっても、どれか1つから再開できる
     if (!(st.status === "stopped" && baseHead))
       stoppedAdjustProblem(root, slug, "再開")
-    if (st.stopReason === "raguel-stop" && !humanApproved)
-      fail(
-        "この run は Raguel の STOP で止まっています(stopReason: raguel-stop)。再開してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください"
-      )
-    // 標準の run へ切り替えるときに外すサブも、sub-drop と同じ検査を当てる。
-    // 人の答えを待つサブの問いを、答えなしに捨てさせない
+    // 標準の run へ切り替えるときは、未マージのサブをすべて外す
     const toDrop =
       modeOf(st) === "workflow" && mode === "standard"
         ? (st.subs ?? []).filter((e) => !e.merged && !e.dropped)
         : []
-    for (const sub of toDrop) {
-      const { old, broken } = readSubStateForGate(latest, sub)
-      if (broken && !humanApproved)
-        fail(
-          `サブ intent ${sub.slug} の state を読めないので、残る STOP を確かめられません。外してよいか人に確かめ、承認されたら --human-approved を付けて呼び直してください`
-        )
-      subStopGate(root, latest, sub, old, humanApproved, "外して")
-    }
+    for (const sub of toDrop) subWaitingGate(latest, sub, "外せません")
     // intent を通す前に止めた run(commit-failed など)は、ブランチの作成と intent のコミットを
     // capturing-intent がやり直すので、ブランチと intent 文書を照らさない
     const beforeIntent =
@@ -2591,10 +2472,9 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       if (gitTreeFingerprint(root, adjustSkips(st)) === null)
         fail("作業ツリーの状態を読めません(git status が失敗した)")
     }
-    rewindRun(root, latest, target, humanApproved, {
+    rewindRun(root, latest, target, {
       allowOffBranch: st.branch === null || beforeIntent,
       ignorePaths: beforeIntent ? [st.intent] : [],
-      allowStops: true,
       adjustStartHead: baseHead
     })
     if (target === "adjust") {
@@ -2611,7 +2491,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         st.phases[ph] = {
           status: "pending",
           attempts: 0,
-          evaluationId: null,
           verdict: null,
           note: null
         }
@@ -2619,7 +2498,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         st.phases[ph] = {
           status: "passed",
           attempts: 0,
-          evaluationId: null,
           verdict: "SKIPPED",
           note: `mode: ${mode}`
         }
@@ -2683,10 +2561,9 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         fail(
           "adjust-end は --to adjust を受けません。adjust を続けるなら adjust-end を呼ばずに会話を続けてください"
         )
-      rewindRun(root, latest, to, bools.has("human-approved"), {
+      rewindRun(root, latest, to, {
         allowOffBranch: false,
         ignorePaths: [],
-        allowStops: false,
         adjustStartHead: a.startHead
       })
     }
@@ -2717,17 +2594,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       const depsMerged = (e.depends ?? []).every(
         (d) => stages.get(d)?.stage === "merged"
       )
-      // sub-reset がサブの state を書いた後、進みの表を書く前に止まっていても、評価に使う ID を返す
-      let raguelRunId = e.raguelRunId
-      try {
-        if (!e.merged && !e.dropped)
-          raguelRunId = readSubState(parent, e.slug).raguelRunId ?? raguelRunId
-      } catch {
-        // 読めない state のサブは、進みの表の値を返す
-      }
       return {
         ...e,
-        raguelRunId,
         stage,
         // サブ PR の URL。サブの state の pr フェーズが持つ値
         prUrl,
@@ -2845,8 +2713,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         "workflow を開始できません。外していないサブ intent が 1 件も登録されていません"
       )
-    // code 系フェーズは開始の HEAD を記録する(Raguel 設計書 §6.13.3)。in_progress のフェーズを
-    // 開始し直しても書き換えない。起点を後ろへずらして差分の一部だけを評価させないため
+    // code 系フェーズは開始の HEAD を記録する。in_progress のフェーズを
+    // 開始し直しても書き換えない。起点を後ろへずらせないため
     if (CODE_PHASES.has(phase) && !st.phases[phase].startHead) {
       const head = gitHead(gitRoot)
       if (!head)
@@ -2898,7 +2766,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       for (const prev of STAGES[i])
         if (st.phases[prev].status !== "passed")
           fail(`前フェーズが未完了です: ${prev}(${st.phases[prev].status})`)
-    // サブでは、前のゲートの後に積んだコミットを、評価しないまま飛ばさせない
+    // サブでは、前のゲートの後に積んだコミットを、確かめないまま飛ばさせない
     if (flags.sub && CODE_PHASES.has(phase)) {
       const head = gitHead(gitRoot)
       if (!head)
@@ -2921,9 +2789,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (!GATED.has(phase))
       fail(`${phase} はゲート対象フェーズではありません(complete-phase を使用)`)
     const latest = load()
-    if (latest.state.raguelContract !== 2)
-      fail(oldContractMessage(latest.state))
-    // workflow のゲートは、全サブ intent を親ブランチへマージした後の差分を評価する
+    // workflow のゲートは、全サブ intent を親ブランチへマージした後に通す
     if (phase === "workflow") {
       const open = (latest.state.subs ?? []).filter(
         (e) => !e.merged && !e.dropped
@@ -2941,102 +2807,9 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const ph = latest.state.phases[phase]
     if (ph.status !== "in_progress")
       fail(`フェーズ ${phase} は in_progress ではありません(${ph.status})`)
-    if (!flags["evaluation-id"]) fail("--evaluation-id が必要です")
-    const humanApproved = bools.has("human-approved")
-    const jevApproved = bools.has("jev-approved")
-    if (jevApproved && humanApproved)
-      fail("--jev-approved と --human-approved は同時に付けられません")
-    if (jevApproved && flags.verdict !== "ASK")
-      fail(
-        `--jev-approved は --verdict ASK のときだけ受け付けます(--verdict ${flags.verdict ?? "なし"})`
-      )
-    // STOP を記録したフェーズの verdict は、人の裁定なしに上書きさせない(設計書 §6.2.2、決定 83)。
-    // STOP の有無は state の verdict ではなく Raguel の索引で決める。STOP が返ってから mark-ask
-    // までの間に中断した run も、ここで止めるためである。
-    let stops: ReturnType<typeof openPhaseStops> = []
-    try {
-      // 人がやり直しを承認した STOP は数えない。サブの承認は進みの表に持つ
-      const approved = subTarget
-        ? (subTarget.entry.approvedStops ?? [])
-        : (latest.state.approvedStops ?? [])
-      stops = openPhaseStops(
-        raguelStore(root),
-        latest.state.raguelRunId,
-        phase,
-        approved
-      )
-    } catch (e) {
-      fail(`Raguel の記録を読めません: ${(e as Error).message}`)
-    }
-    // state の verdict が STOP のものに加え、索引にだけある STOP(mark-ask の前に中断したもの)も止める。
-    // state の STOP は --verdict の検査より先に、索引にだけある STOP はその後に知らせる
-    let stateStop = ph.verdict === "STOP"
-    try {
-      stateStop =
-        stateStop &&
-        !ruledFalsePositive(
-          raguelStore(root),
-          ph,
-          latest.state.raguelRunId,
-          phase
-        )
-    } catch (e) {
-      fail(`Raguel の記録を読めません: ${(e as Error).message}`)
-    }
-    const blockedByStop = (stops.length > 0 || stateStop) && !humanApproved
-    const stopMessage = `フェーズ ${phase} には Raguel の STOP が記録されています。人が誤検知と裁定したときだけ --verdict STOP --human-approved で通してください`
-    if (blockedByStop && stateStop) fail(stopMessage)
-    if (jevApproved) {
-      // --verdict ASK は上で確かめた
-    } else if (humanApproved) {
-      if (!(VERDICTS as readonly string[]).includes(flags.verdict))
-        fail(
-          `不正な --verdict: ${flags.verdict}。許される値は ${VERDICTS.join(", ")} です`
-        )
-    } else if (flags.verdict !== "PROCEED")
-      fail(
-        `verdict が PROCEED ではありません: ${flags.verdict}。ASK と STOP は mark-ask(STOP は --verdict STOP を付ける)で人の裁定にかけてください`
-      )
-    if (blockedByStop) fail(stopMessage)
-    // 自己申告の --verdict を Raguel の記録で照らす(Raguel 設計書 §6.13.3 の検査 1〜5・7〜9)
-    // 検査 9 の期待するファイルの置き場
-    let dirs = { testsDir: "", runsDir: "" }
-    try {
-      dirs = readCodielConfig(root)
-    } catch (e) {
-      fail((e as Error).message)
-    }
-    let problem: string | null = null
-    try {
-      problem = checkGate({
-        store: raguelStore(root),
-        root: gitRoot,
-        runId: latest.state.raguelRunId,
-        phase,
-        evaluationId: flags["evaluation-id"],
-        verdict: flags.verdict,
-        humanApproved,
-        jevApproved,
-        startHead: ph.startHead,
-        // サブの文書は、親の run の文書の置き場の下の <サブ slug>/ に置く
-        runDocsDir: subTarget
-          ? path.posix.join(
-              dirs.runsDir,
-              latest.state.runId,
-              subTarget.entry.slug
-            )
-          : path.posix.join(dirs.runsDir, latest.state.runId),
-        testsDir: dirs.testsDir
-      })
-    } catch (e) {
-      problem = `Raguel の記録を読めません: ${(e as Error).message}`
-    }
-    if (problem) fail(problem)
     ph.status = "passed"
-    ph.evaluationId = flags["evaluation-id"]
-    ph.verdict = flags.verdict
-    if (humanApproved) ph.humanApproved = true
-    if (jevApproved) ph.jevApproved = true
+    // 1.3 の run が残した ASK・STOP の判定は、通したフェーズに持ち越さない
+    ph.verdict = null
     const passedHead = gitHead(gitRoot)
     if (passedHead) ph.passedHead = passedHead
     // sub-reset とフェーズを戻した後の最初のゲートを通したので、rebaseHead は使い終わる。
@@ -3060,11 +2833,11 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const ph = latest.state.phases[phase]
     if (ph.status !== "in_progress")
       fail(`フェーズ ${phase} は in_progress ではありません(${ph.status})`)
-    // local の run は PR を作らないので、pr.url は null のまま残す
-    if (phase === "pr" && latest.state.integration === "github") {
+    // PR の仕組みが無い run(vcs が none か artifacts)は、pr.url を null のまま残す
+    if (phase === "pr" && hasPullRequests(latest.state)) {
       if (!flags["pr-url"])
         fail(
-          "integration が github の run の pr フェーズには --pr-url が必要です"
+          `vcs が ${latest.state.vcs} の run の pr フェーズには --pr-url が必要です`
         )
       latest.state.pr.url = flags["pr-url"]
     }
@@ -3077,12 +2850,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   if (cmd === "mark-ask") {
     const phase = pos[1]
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
-    const askKind =
-      "kind" in flags
-        ? oneOf(flags, "kind", ["raguel", "confirm"] as const)
-        : "raguel"
-    const verdict =
-      "verdict" in flags ? oneOf(flags, "verdict", VERDICTS) : "ASK"
     const latest = load()
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
@@ -3096,48 +2863,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         `フェーズ ${phase} は pending のため mark-ask できません。start-phase してから確認してください`
       )
-    // Raguel の ASK・STOP は、評価の索引にその評価があるときだけ人の裁定にかける(Raguel 設計書 §6.13.3)
-    if (askKind === "raguel") {
-      const evaluationId = flags["evaluation-id"]
-      if (!evaluationId) fail("--kind raguel には --evaluation-id が必要です")
-      let problem: string | null = null
-      try {
-        problem = checkEvaluationRow(
-          findEvaluation(readEvaluationIndex(raguelStore(root)), evaluationId),
-          {
-            evaluationId,
-            runId: latest.state.raguelRunId,
-            phase,
-            verdict
-          }
-        )
-      } catch (e) {
-        problem = `Raguel の記録を読めません: ${(e as Error).message}`
-      }
-      if (problem) fail(problem)
-    }
     ph.status = "awaiting_human"
-    // 記録済みの STOP は verdict と evaluationId をどちらも、新しい --verdict と
-    // --evaluation-id の有無と値にかかわらず残す。resume と mark-ask を挟んで
-    // --human-approved の無い pass-gate を通させないためと、STOP の evaluationId を
-    // init の文言と capturing-intent の手順 1 に示し続けるため(設計書 §6.2.2、§6.14.2 の (6)(7)、決定 83)
-    // 誤検知の裁定を記録済みの STOP は、新しい評価で置き換える
-    let ruled = false
-    try {
-      ruled = ruledFalsePositive(
-        raguelStore(root),
-        ph,
-        latest.state.raguelRunId,
-        phase
-      )
-    } catch {
-      // 記録を読めないときは、STOP を残す
-    }
-    if (ph.verdict !== "STOP" || ruled) {
-      ph.evaluationId = flags["evaluation-id"] ?? null
-      ph.verdict = verdict
-    }
-    ph.askKind = askKind
     latest.state.status = "awaiting_human"
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })
@@ -3150,29 +2876,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     latest.state.status = "active"
     for (const ph of Object.values(latest.state.phases))
       if (ph.status === "awaiting_human") ph.status = "in_progress"
-    writeState(latest.statePath, latest.state)
-    return ok({ statePath: latest.statePath, state: latest.state })
-  }
-
-  if (cmd === "set-domain") {
-    const raw: string | undefined = flags.domain
-    if (raw === undefined) fail("--domain が必要です")
-    const domain = (raw ?? "").trim()
-    if (domain === "")
-      fail("--domain に空文字列は指定できません(解除は clear-domain を使用)")
-    const latest = load()
-    if (TERMINAL.has(latest.state.status))
-      fail(`すでに終端状態です: ${latest.state.status}`)
-    latest.state.domain = domain
-    writeState(latest.statePath, latest.state)
-    return ok({ statePath: latest.statePath, state: latest.state })
-  }
-
-  // clear-domain は状態を問わず通す。委譲中に run が awaiting_human へ落ちても
-  // 解除できないと、古い domain が残ったまま書き込み境界が効き続けるため。
-  if (cmd === "clear-domain") {
-    const latest = load()
-    latest.state.domain = null
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })
   }
@@ -3226,7 +2929,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok({ statePath: latest.statePath, state: st })
   }
 
-  // wait-clear は状態を問わず通す(clear-domain と同じ)。消した待ちを出力する
+  // wait-clear は状態を問わず通す。消した待ちを出力する
   if (cmd === "wait-clear") {
     const latest = load()
     const cleared = latest.state.waits ?? []
@@ -3235,15 +2938,27 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok({ statePath: latest.statePath, state: latest.state, cleared })
   }
 
-  // resume 時の再判定で連携モードを変えるときに使う(計画書 §2)。
-  // imageUpload も連携モードと同じ扱いなので、1 回で両方を書き換える。
+  // resume 時の再判定で、連携するサービスを変えるときに使う(計画書 §2)。
+  // imageUpload もサービスで決まるので、1 回で書き換える。
   if (cmd === "set-integration") {
-    const integration = oneOf(flags, "integration", INTEGRATIONS)
-    const upload = imageUpload(flags, integration)
+    const services = servicesOf(flags)
+    const upload = imageUpload(flags, services)
     const latest = load()
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
-    latest.state.integration = integration
+    const st = latest.state
+    const issues = [
+      st.issue,
+      ...(st.subs ?? []).filter((e) => !e.dropped).map((e) => e.issue)
+    ]
+    if (!issues.every((i) => issueFits(i, st.ticket, services.ticket)))
+      fail(
+        `ticket を ${st.ticket} から ${services.ticket} に変えられません。記録済みの課題が、変えた後のサービスの課題を指さないためです。ticket を戻して続けるか、run を止めて新しい slug の intent で始めてください`
+      )
+    // 課題を記録した run では、同じサービスの中で置き場を変えない。番号が別の課題を指すためである
+    if (services.ticket !== st.ticket || issues.every((i) => i === null))
+      Object.assign(st, ticketTarget(root, services.ticket))
+    Object.assign(st, services)
     latest.state.imageUpload = upload
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })
@@ -3360,11 +3075,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         fail(`--files には repoRoot 相対の glob を渡してください: ${f}`)
     const deps = jsonList(flags, "deps", isStep)
     const final = bools.has("final")
-    let domain: string | null = null
-    if ("domain" in flags) {
-      domain = (flags.domain ?? "").trim()
-      if (domain === "") fail("--domain に空文字列は指定できません")
-    }
     const latest = load()
     if (TERMINAL.has(latest.state.status))
       fail(`すでに終端状態です: ${latest.state.status}`)
@@ -3384,8 +3094,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       worktree: null,
       branch: null,
       commits: { base: null, head: null },
-      attempts: 0,
-      domain
+      attempts: 0
     }
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })
@@ -3525,7 +3234,19 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok(plan)
   }
 
-  // .codiel/config.json の testsDir と runsDir を返す(設計書 §6.13.4)。run を要しない
+  // ARCHITECTURE のパスとドメインマップの状態を JSON 1 行で返す。run を要しない。
+  // 起点は --dir か cwd(root はメインの作業ツリーなので使わない)
+  if (cmd === "doc-paths") {
+    const dir = flags.dir ?? process.cwd()
+    const p = resolveDocPaths(dir)
+    const d = readDomainsResult(dir)
+    process.stdout.write(
+      `${JSON.stringify({ architecture: p.architecture, domains: d.domains, unreadable: d.unreadable, warnings: [...p.warnings, ...d.warnings] })}\n`
+    )
+    return undefined
+  }
+
+  // .codiel/config.json の testsDir・runsDir・ticket・vcs・ticketProject・hosts を返す(設計書 §6.13.4)。run を要しない
   if (cmd === "config") {
     try {
       return ok(readCodielConfig(root))
@@ -3539,7 +3260,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   if (cmd === "gitignore") {
     let testsDir = ""
     try {
-      testsDir = readCodielConfig(root).testsDir
+      testsDir = readCodielDirs(root).testsDir
     } catch (e) {
       fail((e as Error).message)
     }
@@ -3566,7 +3287,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok({ statePath: latest.statePath, state: st })
   }
 
-  // clear-test-edit は状態を問わず通す。保護を外したまま残さないため(clear-domain と同じ)
+  // clear-test-edit は状態を問わず通す。保護を外したまま残さないため
   if (cmd === "clear-test-edit") {
     const latest = load()
     delete latest.state.testEdit

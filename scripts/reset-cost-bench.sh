@@ -15,7 +15,7 @@ git for-each-ref --format='%(refname:short)' refs/heads | { grep -vx main || tru
 git clean -q -fdx -e node_modules
 # codiel の初期化が作る空のディレクトリは git に載らないので作り直す
 mkdir -p .codiel/runs .codiel/reports
-# Raguel の記録(この題材の projectId のもの)を消す
+# 1.3 以前の codiel の run は Raguel の記録を残す。この題材の projectId のものを消す
 rm -rf "$HOME"/.raguel/cases/codiel-cost-bench-* "$HOME"/.raguel/precedents/codiel-cost-bench-*
 
 printf '開始状態に戻しました: %s @ %s\n' "$bench" "$(git rev-parse --short HEAD)"

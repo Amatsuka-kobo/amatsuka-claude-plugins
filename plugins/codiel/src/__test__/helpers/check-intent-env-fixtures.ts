@@ -30,7 +30,8 @@ export const mockEnv = (binDir: string) => ({
 export function runScript(
   cwd: string,
   pathDirs?: string[],
-  extra: Record<string, string> = {}
+  extra: Record<string, string> = {},
+  args: string[] = []
 ) {
   // PATH を指定しないときも実物の gh を見せない。gh auth status はネットワークに出て
   // 1 回 0.5 秒かかり、結果も環境で変わるため。git は実物を使う
@@ -38,7 +39,7 @@ export function runScript(
   const base = mockEnv(dirs.join(path.delimiter))
   const env: NodeJS.ProcessEnv = { ...base }
   Object.assign(env, extra)
-  const stdout = runTs(SCRIPT, [cwd], { env })
+  const stdout = runTs(SCRIPT, [cwd, ...args], { env })
   return JSON.parse(stdout)
 }
 
@@ -108,12 +109,19 @@ export const INTENT_DOC = (
     ""
   ].join("\n")
 
-// PATH 制御用の bin ディレクトリ。スクリプトが spawn するのは git と gh のみ。
+// node と同じディレクトリにある実物の glab・bee を隠し、テストから通信させないためのスタブ
+const NOT_INSTALLED = "#!/bin/sh\nexit 127\n"
+
+// PATH 制御用の bin ディレクトリ。スクリプトが spawn するのは git・gh・glab・bee のみ。
 export function fakeBin({
   gh,
+  glab = NOT_INSTALLED,
+  bee = NOT_INSTALLED,
   git = true
 }: {
   gh?: string
+  glab?: string
+  bee?: string
   git?: boolean
 } = {}) {
   const dir = tmpdir()
@@ -123,9 +131,14 @@ export function fakeBin({
     }).trim()
     fs.symlinkSync(realGit, path.join(dir, "git"))
   }
-  if (gh) {
-    const file = path.join(dir, "gh")
-    fs.writeFileSync(file, gh)
+  for (const [name, body] of [
+    ["gh", gh],
+    ["glab", glab],
+    ["bee", bee]
+  ] as const) {
+    if (!body) continue
+    const file = path.join(dir, name)
+    fs.writeFileSync(file, body)
     fs.chmodSync(file, 0o755)
   }
   return dir

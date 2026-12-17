@@ -37,7 +37,7 @@ function rootsSource(server: McpServer): RootsSource {
 
 export async function main(): Promise<void> {
   const server = new McpServer(
-    { name: "cogni-code", version: "0.2.0-dev" },
+    { name: "cogni-code", version: "0.2.1-dev" },
     {
       instructions: INSTRUCTIONS,
       // Codex は、この能力を宣言したサーバーへの呼び出しに、サンドボックスの作業ディレクトリを付ける

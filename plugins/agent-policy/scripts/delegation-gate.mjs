@@ -3,13 +3,9 @@
 // src/hooks/delegation-gate.ts
 import fs from "node:fs";
 import path from "node:path";
-var STDIN_TIMEOUT_MS = 2e3;
-var CONFIG_RELATIVE_PATH = path.join(
-  ".claude",
-  "agent-policy",
-  "delegation-gate.json"
-);
-var DENIAL_REASON = "delegation-gate: \u3053\u306E\u30D1\u30B9\u306F\u30E1\u30A4\u30F3\u30BB\u30C3\u30B7\u30E7\u30F3\u3067\u306F\u7DE8\u96C6\u3057\u306A\u3044\u904B\u7528\u3067\u3042\u308B\u3002\u62C5\u5F53\u8868\u306E\u5F79\u5272\u306B\u5F93\u3044\u3001Agent tool \u3067\u59D4\u8B72\u3059\u308B\u3002Bash \u3067\u306E\u66F8\u304D\u8FBC\u307F\u3084\u4ED6\u30C4\u30FC\u30EB\u3078\u306E\u5207\u308A\u66FF\u3048\u3067\u56DE\u907F\u305B\u305A\u3001\u59D4\u8B72\u3067\u9032\u3081\u308B\u3002";
+var STDIN_TIMEOUT_MS = 2000;
+var CONFIG_RELATIVE_PATH = path.join(".claude", "agent-policy", "delegation-gate.json");
+var DENIAL_REASON = "delegation-gate: このパスはメインセッションでは編集しない運用である。担当表の役割に従い、Agent tool で委譲する。Bash での書き込みや他ツールへの切り替えで回避せず、委譲で進める。";
 var BUILTIN_TOOLS = {
   Edit: { pathParam: "file_path", absolute: true },
   Write: { pathParam: "file_path", absolute: true },
@@ -28,7 +24,8 @@ function readHookInput() {
     let settled = false;
     let timer;
     const finish = (value) => {
-      if (settled) return;
+      if (settled)
+        return;
       settled = true;
       clearTimeout(timer);
       resolve(value);
@@ -53,10 +50,7 @@ function readHookInput() {
         finish({ ok: false, reason: "stdin parse failed" });
       }
     });
-    process.stdin.on(
-      "error",
-      () => finish({ ok: false, reason: "stdin read failed" })
-    );
+    process.stdin.on("error", () => finish({ ok: false, reason: "stdin read failed" }));
   });
 }
 function gateEnabled(env) {
@@ -69,7 +63,8 @@ function canonicalizePath(value) {
   const missing = [];
   while (!fs.existsSync(existing)) {
     const parent = path.dirname(existing);
-    if (parent === existing) return absolute;
+    if (parent === existing)
+      return absolute;
     missing.unshift(path.basename(existing));
     existing = parent;
   }
@@ -78,14 +73,14 @@ function canonicalizePath(value) {
 function resolveProjectRoot(input) {
   const envRoot = process.env.CLAUDE_PROJECT_DIR;
   const inputRoot = input?.cwd;
-  const selected = envRoot !== void 0 && envRoot !== "" ? envRoot : typeof inputRoot === "string" && inputRoot !== "" ? inputRoot : process.cwd();
+  const selected = envRoot !== undefined && envRoot !== "" ? envRoot : typeof inputRoot === "string" && inputRoot !== "" ? inputRoot : process.cwd();
   return canonicalizePath(selected);
 }
 function configPath(projectRoot) {
   return path.join(projectRoot, CONFIG_RELATIVE_PATH);
 }
 function invalidConfigMessage(file) {
-  return `delegation-gate: \u6709\u52B9\u5316\u3055\u308C\u3066\u3044\u308B\u304C\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u304C\u58CA\u308C\u3066\u3044\u308B(${file})`;
+  return `delegation-gate: 有効化されているが設定ファイルが壊れている(${file})`;
 }
 function readConfig(projectRoot) {
   const file = configPath(projectRoot);
@@ -93,10 +88,10 @@ function readConfig(projectRoot) {
   try {
     raw = fs.readFileSync(file, "utf8");
   } catch (error) {
-    const code = isRecord(error) ? error.code : void 0;
+    const code = isRecord(error) ? error.code : undefined;
     return {
       ok: false,
-      message: code === "ENOENT" ? `delegation-gate: \u6709\u52B9\u5316\u3055\u308C\u3066\u3044\u308B\u304C\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u304C\u7121\u3044(${file})` : `delegation-gate: \u6709\u52B9\u5316\u3055\u308C\u3066\u3044\u308B\u304C\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u3081\u306A\u3044(${file})`
+      message: code === "ENOENT" ? `delegation-gate: 有効化されているが設定ファイルが無い(${file})` : `delegation-gate: 有効化されているが設定ファイルを読めない(${file})`
     };
   }
   let parsed;
@@ -115,11 +110,11 @@ function readConfig(projectRoot) {
   if (denyGlobs.length === 0) {
     return {
       ok: false,
-      message: `delegation-gate: \u6709\u52B9\u5316\u3055\u308C\u3066\u3044\u308B\u304C denyGlobs \u304C\u7A7A\u3067\u3042\u308B(${file})`
+      message: `delegation-gate: 有効化されているが denyGlobs が空である(${file})`
     };
   }
   const mcpTools = {};
-  if (parsed.mcpTools !== void 0) {
+  if (parsed.mcpTools !== undefined) {
     if (!isRecord(parsed.mcpTools)) {
       return { ok: false, message: invalidConfigMessage(file) };
     }
@@ -139,39 +134,42 @@ function toolPathSpec(toolName, config) {
   return BUILTIN_TOOLS[toolName] ?? config.mcpTools[toolName];
 }
 function normalizedTargetPath(toolInput, spec, projectRoot) {
-  if (!isRecord(toolInput)) return void 0;
+  if (!isRecord(toolInput))
+    return;
   const rawPath = toolInput[spec.pathParam];
-  if (typeof rawPath !== "string" || rawPath === "") return void 0;
-  if (spec.absolute && !path.isAbsolute(rawPath)) return void 0;
-  const target = canonicalizePath(
-    spec.absolute ? rawPath : path.resolve(projectRoot, rawPath)
-  );
+  if (typeof rawPath !== "string" || rawPath === "")
+    return;
+  if (spec.absolute && !path.isAbsolute(rawPath))
+    return;
+  const target = canonicalizePath(spec.absolute ? rawPath : path.resolve(projectRoot, rawPath));
   const relative = path.relative(projectRoot, target);
   if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-    return void 0;
+    return;
   }
   return relative.split(path.sep).join("/");
 }
 function respondDeny() {
-  process.stdout.write(
-    `${JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: DENIAL_REASON
-      }
-    })}
-`
-  );
+  process.stdout.write(`${JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: DENIAL_REASON
+    }
+  })}
+`);
 }
 async function runHook() {
-  if (!gateEnabled(process.env)) return;
+  if (!gateEnabled(process.env))
+    return;
   const result = await readHookInput();
   if (!result.ok) {
     report(`delegation-gate: ${result.reason}`);
+    if (result.reason === "stdin timeout")
+      process.exit(0);
     return;
   }
-  if ("agent_id" in result.input) return;
+  if ("agent_id" in result.input)
+    return;
   const projectRoot = resolveProjectRoot(result.input);
   const configResult = readConfig(projectRoot);
   if (!configResult.ok) {
@@ -180,22 +178,21 @@ async function runHook() {
   }
   const { config } = configResult;
   const toolName = result.input.tool_name;
-  if (typeof toolName !== "string") return;
+  if (typeof toolName !== "string")
+    return;
   const spec = toolPathSpec(toolName, config);
-  if (spec === void 0) return;
-  const target = normalizedTargetPath(
-    result.input.tool_input,
-    spec,
-    projectRoot
-  );
-  if (target === void 0) return;
-  if (!config.denyGlobs.some((glob) => path.matchesGlob(target, glob))) return;
+  if (spec === undefined)
+    return;
+  const target = normalizedTargetPath(result.input.tool_input, spec, projectRoot);
+  if (target === undefined)
+    return;
+  if (!config.denyGlobs.some((glob) => path.matchesGlob(target, glob)))
+    return;
   respondDeny();
 }
 async function main() {
   try {
     await runHook();
-  } catch {
-  }
+  } catch {}
 }
-void main();
+main();

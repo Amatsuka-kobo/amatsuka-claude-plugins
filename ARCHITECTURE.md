@@ -2,17 +2,18 @@
 
 ## システム概要
 
-あまつか工房が開発する Claude Code プラグインを、Claude Code のユーザーへマーケットプレイスで配布するモノレポである。一部のプラグインは Codex CLI・Grok Build・Antigravity でも使える形で配布する。各プラグインは Claude Code が読む宣言(skills / agents / commands / hooks)と TypeScript ソースを持ち、ソースは esbuild でバンドルして git 管理下に置く。Anthropic API を使えないユーザーも全プラグインを使えることを必須要件とし、Anthropic API が要る処理は Claude Code の機構か `claude` CLI のヘッドレス実行に閉じる。Anthropic 以外の外部 API は、利用者が環境変数に設定する API キーを前提に必須依存としてよい。
+あまつか工房が開発する Claude Code プラグインを、Claude Code のユーザーへマーケットプレイスで配布するモノレポである。一部のプラグインは Codex CLI・Grok Build・Antigravity でも使える形で配布する。各プラグインは Claude Code が読む宣言(skills / agents / commands / hooks)と TypeScript ソースを持ち、ソースはバンドルして git 管理下に置く。Anthropic API を使えないユーザーも全プラグインを使えることを必須要件とし、Anthropic API が要る処理は Claude Code の機構か `claude` CLI のヘッドレス実行に閉じる。Anthropic 以外の外部 API は、利用者が環境変数に設定する API キーを前提に必須依存としてよい。
 
 ## 技術スタック
 
 | 区分 | 採用技術 |
 | --- | --- |
 | 言語 | TypeScript 6.0(ESM) |
-| ランタイム | Node.js 26.15 |
+| ランタイム | Node.js 26.15・Bun 1.4.5・Deno 2.9.9 |
 
-- Node.js と pnpm のバージョンは `mise.toml` で固定する。
-- バンドルの出力は ESM、拡張子は `.mjs`、esbuild の target は node22 に揃える。
+- ランタイムと pnpm のバージョンは `mise.toml` で固定する。
+- プラグインの CLI は、環境変数 `AMATSUKA_JS_RUNTIME` で選んだランタイムで動かす。
+- バンドルは Bun.build(`target: "node"`)で作り、ESM の `.mjs` を出力する。出力は Node.js 22 以上・Deno 2.9 以上でも動く形に保つ。
 - 共通の開発依存はルートの `package.json` に、プラグイン固有のランタイム依存はそのプラグインの `package.json` に置く。
 
 ## ディレクトリ構成
@@ -28,19 +29,19 @@
 └── plugins/<plugin>/
     ├── .claude-plugin/        [配布宣言] プラグイン名とバージョン
     ├── .grok-plugin/          [配布宣言] Grok Build だけが読む宣言。Grok Build 向けの hook を指す
+    ├── .codex-plugin/         [配布宣言] Codex CLI だけが読む宣言。Codex 向けの MCP サーバーの定義を指す
     ├── skills/ commands/ agents/  [指示] AI が読む手順
     ├── references/            [参照] 複数の指示から共有する規律
     ├── assets/                [参照] 指示層が実行時に読む素材と、Agent 定義へ合成する断片。言語別は assets/<種別>/<言語>/
     ├── workflows/             [指示] Workflow ツールが実行する手書きの JavaScript
     ├── hooks/                 [フック] イベントと実行スクリプトの対応
+    ├── bin/                   [配布物] 実行環境を選ぶランチャー。hook・スキル・MCP サーバーが呼ぶ
     ├── scripts/ dist/         [配布物] 単発実行は scripts/、常駐プロセスは dist/
     ├── src/                   [実装] TypeScript ソース
     ├── docs/                  設計・経緯・不採用案と、開発時のチェックリスト
     ├── evals/                 スキルとエージェント定義の評価セット
     └── README.md              利用者が読まないと使えない情報
 ```
-
-- `plugins/codiel/raguel-mcp/` は codiel 内の独立した pnpm workspace で、MCP サーバーとして `dist/` へ出力する。
 
 許される依存方向:
 
@@ -54,10 +55,10 @@
 
 ```json metatron:domains
 {
-  "impl": ["plugins/*/src/**", "plugins/*/build.ts", "plugins/codiel/raguel-mcp/src/**", "plugins/codiel/raguel-mcp/build.ts"],
+  "impl": ["plugins/*/src/**", "plugins/*/build.ts"],
   "prompt": ["plugins/*/skills/**", "plugins/*/agents/**", "plugins/*/commands/**", "plugins/*/references/**", "plugins/*/assets/**", "plugins/*/workflows/**", ".claude/**", ".agents/**"],
-  "bundle": ["plugins/*/scripts/**", "plugins/*/dist/**", "plugins/codiel/raguel-mcp/dist/**"],
-  "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/.grok-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "pnpm-workspace.yaml", "tsconfig.json", "biome.json", "vitest.config.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**"],
+  "bundle": ["plugins/*/bin/**", "plugins/*/scripts/**", "plugins/*/dist/**"],
+  "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/.grok-plugin/**", "plugins/*/.codex-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.build.json", "biome.json", "vitest.config.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**", ".gitattributes"],
   "docs": ["ARCHITECTURE.md", "harness-docs/**", "docs/**", "plugins/*/docs/**", "plugins/*/README.md", "README.md", "CLAUDE.md"]
 }
 ```
@@ -66,7 +67,7 @@
 
 | 用途 | コマンド | 前提 |
 | --- | --- | --- |
-| 1 つのプラグインだけをビルドする | `pnpm --filter "./plugins/<plugin>" build` | `pnpm install` 済み |
+| 1 つのプラグインだけをビルドする | `pnpm --filter "./plugins/<plugin>" build` | `mise install` と `pnpm install` 済み |
 
 ## テスト方針
 
@@ -107,30 +108,19 @@
       "plugins/<plugin>/src/**"
     ],
     "message": "他プラグインの src/ を import しない。同じ規則は各プラグインで独立に実装する"
-  },
-  {
-    "id": "no-raguel-to-plugin-src-import",
-    "kind": "no-import",
-    "from": [
-      "plugins/codiel/raguel-mcp/src/**"
-    ],
-    "exceptFrom": [
-      "plugins/codiel/raguel-mcp/src/**/__test__/**"
-    ],
-    "to": [
-      "plugins/*/src/**"
-    ],
-    "message": "raguel-mcp は独立した実装であり、プラグインの src/ を import しない"
   }
 ]
 ```
 
 ### 配布物と取得物
 
-- 配布物層(`plugins/*/scripts/`・`plugins/*/dist/`・`plugins/codiel/raguel-mcp/dist/`)を手で編集しない。`src/` を変えて `pnpm run build` で再生成する。
+- 配布物層(`plugins/*/scripts/`・`plugins/*/dist/`)を手で編集しない。`src/` を変えて `pnpm run build` で再生成する。
 - ShellScript の `plugins/codiel/scripts/install-harness.sh` は、直接編集する。
+- `plugins/*/bin/` のランチャー(`<plugin>-run`・`<plugin>-run.ps1`・`<plugin>-mcp`)は、直接編集する。中身は全プラグインで同じにする。
 - ネイティブコードと辞書は、バンドル・git・`package.json` に入れず、初回に取得して `${CLAUDE_PLUGIN_DATA}` に置く。
 - 取得元の URL と sha256 は、コードに固定する。
+- ネイティブコードの規則は、配布物を大きくしないためにある。数 KB の `plugins/*/bin/<plugin>-mcp.exe` は例外として git に入れる。
+- `.exe` は、ソースから作り直した sha256 をテストで照合する。
 
 ### 読まない文書
 
@@ -138,13 +128,17 @@
 - `docs/chat/**/*.md` は、chat-recorder と chat-reader のエージェントだけが読む。
 - `docs/prompts/**/*.md` は、依頼文で名指しされたときだけ読む。
 
+### codiel の run
+
+- codiel に、run の途中で成果物を機械的に判定して止める仕組み(ゲート・記録の照合・内容の検査)を追加しない。
+
 ## 変更時の追随
 
 変更したパスと、それに追随させたファイルは同じコミットに入れる。
 
 ### ソースとビルド
 
-- `plugins/*/src/`・`plugins/codiel/raguel-mcp/src/` を変えたら、`pnpm run build` を実行する。
+- `plugins/*/src/` を変えたら、`pnpm run build` を実行する。
 - 複数のプラグインが独立に実装する同じ規則を変えたら、その規則を持つ全プラグインの実装を追随させる。
 - `pnpm-workspace.yaml` は、スクリプトを持つプラグインを追加・削除するときだけ変える。
 - `pnpm-workspace.yaml` を変えたら、`pnpm install` を実行して `pnpm run build` を通す。
@@ -155,7 +149,7 @@
 - プラグインを改修したら、`.claude-plugin/plugin.json` のパッチを上げる。
 - メジャーとマイナーは、ユーザーの指示があったときだけ上げる。
 - dev から main にまだ出ていない同じプラグインのバージョンアップがあれば、据え置く。
-- `package.json` と `.grok-plugin/plugin.json` の `version` を、`.claude-plugin/plugin.json` に揃える。
+- `package.json`・`.grok-plugin/plugin.json`・`.codex-plugin/plugin.json` の `version` を、`.claude-plugin/plugin.json` に揃える。
 - 開発中のバージョンには末尾に `-dev` を付け、付けないものをリリース済みとする。
 
 ### 設定と hook

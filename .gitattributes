@@ -1,0 +1,6 @@
+# プラグインの bin/ のランチャーは、どの OS で取り出しても LF のままにする。
+# CRLF の sh のランチャーは構文エラーになり、全 hook を止める。
+plugins/*/bin/*-run text eol=lf
+plugins/*/bin/*-mcp text eol=lf
+plugins/*/bin/*.ps1 text eol=lf
+*.exe binary

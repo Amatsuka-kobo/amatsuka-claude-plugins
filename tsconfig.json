@@ -16,10 +16,7 @@
   "include": [
     "vitest.config.ts",
     "plugins/*/src/**/*.ts",
-    "plugins/*/build.ts",
-    "plugins/*/workflows/__test__/*.ts",
-    "plugins/codiel/raguel-mcp/src/**/*.ts",
-    "plugins/codiel/raguel-mcp/build.ts"
+    "plugins/*/workflows/__test__/*.ts"
   ],
-  "exclude": ["**/node_modules", "plugins/*/scripts", "plugins/codiel/raguel-mcp/dist"]
+  "exclude": ["**/node_modules", "plugins/*/scripts"]
 }

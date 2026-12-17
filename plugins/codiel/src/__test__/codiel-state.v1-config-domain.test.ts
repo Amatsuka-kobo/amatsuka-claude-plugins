@@ -2,9 +2,12 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { expect, test } from "vitest"
-import { findActiveRun, readCodielConfig } from "../codiel-state.js"
 import {
-  fullRun,
+  findActiveRun,
+  readCodielConfig,
+  readCodielDirs
+} from "../codiel-state.js"
+import {
   init,
   run,
   statePath,
@@ -39,6 +42,7 @@ function writeV1(root: string, n: number, status: string): void {
     try: 1,
     issue: n,
     branch: `codiel/issue-${n}-try-1`,
+    // 1.2 以前の state の形を再現するため、読まれない raguelRunId も残す
     raguelRunId: `issue-${n}-try-1`,
     status,
     phase: "design",
@@ -67,16 +71,22 @@ test("v1 の run には get と stop だけが通り、ほかのコマンドは 
   for (const args of [
     ["start-phase", "design"],
     ["skip-phase", "fix-loop", "--reason", "r"],
-    ["pass-gate", "design", "--evaluation-id", "e", "--verdict", "PROCEED"],
+    ["pass-gate", "design"],
     ["complete-phase", "review"],
     ["mark-ask", "design"],
     ["resume"],
-    ["set-domain", "--domain", "web"],
-    ["clear-domain"],
     ["wait-add", "--id", "w-1", "--purpose", "p"],
     ["wait-done", "--id", "w-1"],
     ["wait-clear"],
-    ["set-integration", "--integration", "local", "--image-upload", "none"],
+    [
+      "set-integration",
+      "--ticket",
+      "none",
+      "--vcs",
+      "none",
+      "--image-upload",
+      "none"
+    ],
     ["record-attempt", "design"],
     ["close"],
     ["finalize"],
@@ -139,7 +149,9 @@ test("get --active は v1 の awaiting_outcome の run を version 1 のまま r
   expect(byId["issue-2"].statePath).toBe(legacyPath(root, "issue-2"))
   expect(byId["issue-2"].state.version).toBe(1)
   expect(byId["issue-2"].state.status).toBe("awaiting_outcome")
-  expect("integration" in byId["issue-2"].state).toBe(false)
+  // version 1 の state には、1.4 の項目を足さない
+  expect("ticket" in byId["issue-2"].state).toBe(false)
+  expect("vcs" in byId["issue-2"].state).toBe(false)
   expect(byId.demo.state.version).toBe(2)
 })
 
@@ -188,7 +200,8 @@ test("record-outcome は v1 の awaiting_outcome の run を v2 と同じ遷移�
     expect(saved.version).toBe(1)
     expect(saved.status).toBe(status)
     expect(saved.runId).toBe(`issue-${n}`)
-    expect("integration" in saved).toBe(false)
+    expect("ticket" in saved).toBe(false)
+    expect("vcs" in saved).toBe(false)
     expect("intent" in saved).toBe(false)
   }
   // 終端にした v1 の run は get --active に出ない
@@ -339,16 +352,22 @@ test("M4 より前の state の run には get と stop だけが通り、ほか
   for (const args of [
     ["start-phase", "intent"],
     ["skip-phase", "discuss", "--reason", "r"],
-    ["pass-gate", "intent", "--evaluation-id", "e", "--verdict", "PROCEED"],
+    ["pass-gate", "intent"],
     ["complete-phase", "discuss"],
     ["mark-ask", "intent"],
     ["resume"],
-    ["set-domain", "--domain", "web"],
-    ["clear-domain"],
     ["wait-add", "--id", "w-1", "--purpose", "p"],
     ["wait-done", "--id", "w-1"],
     ["wait-clear"],
-    ["set-integration", "--integration", "local", "--image-upload", "none"],
+    [
+      "set-integration",
+      "--ticket",
+      "none",
+      "--vcs",
+      "none",
+      "--image-upload",
+      "none"
+    ],
     ["record-attempt", "intent"],
     ["close"],
     ["finalize"],
@@ -513,7 +532,14 @@ test("findActiveRun は M4 より前の state の run を返さない", () => {
 
 // --- config(設計書 §6.13.4、A6-2・A7-1) ---
 
-const DEFAULTS = { testsDir: "docs/codiel/tests", runsDir: "docs/codiel/runs" }
+const DEFAULTS = {
+  testsDir: "docs/codiel/tests",
+  runsDir: "docs/codiel/runs",
+  ticket: "auto",
+  vcs: "auto",
+  ticketProject: null,
+  hosts: {}
+}
 
 function writeConfig(root: string, body: string): void {
   fs.mkdirSync(path.join(root, ".codiel"), { recursive: true })
@@ -538,7 +564,7 @@ test("config は .codiel/config.json が無いときとキーが無いときに�
     ['{ "runsDir": "./notes/runs/" }', { ...DEFAULTS, runsDir: "notes/runs" }],
     [
       '{ "testsDir": "qa", "runsDir": "qa-runs" }',
-      { testsDir: "qa", runsDir: "qa-runs" }
+      { ...DEFAULTS, testsDir: "qa", runsDir: "qa-runs" }
     ]
   ] as const) {
     writeConfig(root, body)
@@ -598,6 +624,128 @@ test("config は不正な値で非ゼロ終了し、readCodielConfig は例外�
     expect(r.code, body).toBe(1)
     expect(r.err, body).not.toBe("")
     expect(() => readCodielConfig(root), body).toThrow()
+  }
+})
+
+test("config は ticket・vcs・hosts を返し、URL の末尾の / を落とす", () => {
+  const root = tmpProject()
+  for (const ticket of ["auto", "github", "gitlab", "backlog", "none"])
+    for (const vcs of [
+      "auto",
+      "github",
+      "gitlab",
+      "backlog",
+      "artifacts",
+      "none"
+    ]) {
+      writeConfig(root, JSON.stringify({ ticket, vcs }))
+      expect(readCodielConfig(root)).toStrictEqual({ ...DEFAULTS, ticket, vcs })
+    }
+  // 片方だけを書ける
+  writeConfig(root, '{ "ticket": "backlog" }')
+  expect(readCodielConfig(root)).toStrictEqual({
+    ...DEFAULTS,
+    ticket: "backlog"
+  })
+  writeConfig(
+    root,
+    JSON.stringify({
+      ticket: "backlog",
+      vcs: "gitlab",
+      hosts: {
+        gitlab: "https://gitlab.example.com:8443/",
+        backlog: "https://example.backlog.jp"
+      }
+    })
+  )
+  const r = run(root, ["config"])
+  expect(r.code).toBe(0)
+  expect(r.out).toStrictEqual({
+    ...DEFAULTS,
+    ticket: "backlog",
+    vcs: "gitlab",
+    hosts: {
+      gitlab: "https://gitlab.example.com:8443",
+      backlog: "https://example.backlog.jp"
+    }
+  })
+  for (const [ticket, ticketProject] of [
+    ["github", "owner/.github"],
+    ["github", "corp.ghe.com/owner/repo"],
+    ["gitlab", "group/sub/project"],
+    ["backlog", "PROJ_1"]
+  ]) {
+    writeConfig(root, JSON.stringify({ ticket, ticketProject }))
+    expect(readCodielConfig(root)).toStrictEqual({
+      ...DEFAULTS,
+      ticket,
+      ticketProject
+    })
+  }
+  // 出力をそのまま書き戻せる
+  writeConfig(root, JSON.stringify(r.out))
+  expect(run(root, ["config"]).out).toStrictEqual(r.out)
+  // 大文字は小文字に揃え、http も受ける
+  for (const [url, origin] of [
+    ["HTTPS://GitLab.Example.COM", "https://gitlab.example.com"],
+    ["http://gitlab.internal:8080", "http://gitlab.internal:8080"]
+  ]) {
+    writeConfig(root, JSON.stringify({ hosts: { gitlab: url } }))
+    expect(readCodielConfig(root).hosts).toStrictEqual({ gitlab: origin })
+  }
+})
+
+test("config は ticket・vcs・hosts の不正な値で失敗し、書かれた値を文面に出さず、ほかの処理は止めない", () => {
+  const root = tmpProject()
+  for (const body of [
+    '{ "ticket": "jira" }',
+    // artifacts はチケット管理を持たない
+    '{ "ticket": "artifacts" }',
+    '{ "ticket": null }',
+    '{ "ticket": "GitHub" }',
+    '{ "ticket": "dummy-key" }',
+    '{ "vcs": "svn" }',
+    '{ "ticketProject": "owner/repo" }',
+    '{ "ticket": "none", "ticketProject": "PROJ" }',
+    '{ "ticket": "github", "ticketProject": "repo" }',
+    '{ "ticket": "github", "ticketProject": "-R/repo" }',
+    '{ "ticket": "github", "ticketProject": "-x.ghe.com/o/r" }',
+    '{ "ticket": "github", "ticketProject": "owner/.." }',
+    '{ "ticket": "gitlab", "ticketProject": "group/../project" }',
+    '{ "ticket": "github", "ticketProject": "https://github.com/o/r" }',
+    '{ "ticket": "gitlab", "ticketProject": "project" }',
+    '{ "ticket": "backlog", "ticketProject": "proj" }',
+    '{ "ticket": "backlog", "ticketProject": 1 }',
+    '{ "vcs": "" }',
+    '{ "vcs": ["github"] }',
+    '{ "hosts": "https://gitlab.example.com" }',
+    '{ "hosts": null }',
+    '{ "hosts": [] }',
+    '{ "hosts": { "github": "https://ghe.example.com" } }',
+    '{ "hosts": { "https://user:dummy-pass@gitlab.example.com": "x" } }',
+    '{ "hosts": { "gitlab": " https://gitlab.example.com" } }',
+    '{ "hosts": { "gitlab": "https://gitlab.example.com/x/.." } }',
+    '{ "hosts": { "gitlab": "https:gitlab.example.com" } }',
+    '{ "hosts": { "gitlab": "https://gitlab.example.com:443" } }',
+    '{ "hosts": { "gitlab": "gitlab.example.com" } }',
+    '{ "hosts": { "gitlab": 1 } }',
+    '{ "hosts": { "gitlab": "ssh://gitlab.example.com" } }',
+    '{ "hosts": { "gitlab": "https://example.com/gitlab" } }',
+    '{ "hosts": { "backlog": "https://example.backlog.com/?apiKey=dummy-key" } }',
+    '{ "hosts": { "gitlab": "https://user:dummy-pass@gitlab.example.com" } }'
+  ]) {
+    writeConfig(root, body)
+    const r = run(root, ["config"])
+    expect(r.code, body).toBe(1)
+    expect(r.err, body).not.toBe("")
+    expect(r.err, body).not.toMatch(/dummy-(key|pass)/)
+    expect(() => readCodielConfig(root), body).toThrow()
+    // サービスに関わらない処理(hook のテストの保護・gitignore など)は、サービスの設定の誤りで止まらない
+    expect(readCodielDirs(root), body).toStrictEqual({
+      testsDir: DEFAULTS.testsDir,
+      runsDir: DEFAULTS.runsDir
+    })
+    expect(run(root, ["gitignore"]).code, body).toBe(0)
   }
 })
 
@@ -755,122 +903,29 @@ test("古い置き場(try-1/state.json)の active run は、findActiveRun が返
 
 // --- ドメイン ---
 
-test("set-domain は domain を書き、clear-domain で null に戻る", () => {
+test("set-domain・clear-domain は #585 で無くなり、不明なコマンドとして失敗する", () => {
   const root = tmpProject()
   init(root)
-  const r = run(root, ["set-domain", "--slug", "demo", "--domain", "frontend"])
-  expect(r.code).toBe(0)
-  expect(r.out.state.domain).toBe("frontend")
-  expect(run(root, ["get", "--slug", "demo"]).out.state.domain).toBe("frontend")
-  const r2 = run(root, ["clear-domain", "--slug", "demo"])
-  expect(r2.code).toBe(0)
-  expect(r2.out.state.domain).toBe(null)
-  expect(run(root, ["get", "--slug", "demo"]).out.state.domain).toBe(null)
+  for (const args of []) {
+    const r = run(root, args)
+    expect(r.code, args[0]).toBe(1)
+    expect(r.err, args[0]).toMatch(/不明なコマンド/)
+  }
 })
 
-test("set-domain は既存の domain を上書きし、ドメインマップに無い名前でも受理する", () => {
-  const root = tmpProject()
-  init(root)
-  run(root, ["set-domain", "--slug", "demo", "--domain", "frontend"])
-  const r = run(root, ["set-domain", "--slug", "demo", "--domain", "backend"])
-  expect(r.out.state.domain).toBe("backend")
-  const unknown = run(root, [
-    "set-domain",
-    "--slug",
-    "demo",
-    "--domain",
-    "存在しない"
-  ])
-  expect(unknown.code).toBe(0)
-  expect(unknown.out.state.domain).toBe("存在しない")
-})
-
-test("set-domain は空文字列・空白のみ・--domain 省略を拒否する", () => {
-  const root = tmpProject()
-  init(root)
-  const empty = run(root, ["set-domain", "--slug", "demo", "--domain", ""])
-  expect(empty.code).toBe(1)
-  expect(empty.err).toMatch(/空文字列/)
-  const blank = run(root, ["set-domain", "--slug", "demo", "--domain", "   "])
-  expect(blank.code).toBe(1)
-  expect(blank.err).toMatch(/空文字列/)
-  const missing = run(root, ["set-domain", "--slug", "demo"])
-  expect(missing.code).toBe(1)
-  expect(missing.err).toMatch(/--domain が必要です/)
-  // 拒否されたときは state に domain が書かれない
-  expect(run(root, ["get", "--slug", "demo"]).out.state.domain).toBeUndefined()
-})
-
-test("set-domain は終端状態の run を拒否し、clear-domain は終端状態でも解除できる", () => {
-  const root = tmpProject()
-  init(root)
-  run(root, ["set-domain", "--slug", "demo", "--domain", "frontend"])
-  run(root, ["stop", "--slug", "demo", "--reason", "test"])
-  const r = run(root, ["set-domain", "--slug", "demo", "--domain", "backend"])
-  expect(r.code).toBe(1)
-  expect(r.err).toMatch(/すでに終端状態です/)
-  // 委譲中に run が落ちても解除できる(古い domain を残さない)
-  const r2 = run(root, ["clear-domain", "--slug", "demo"])
-  expect(r2.code).toBe(0)
-  expect(r2.out.state.domain).toBe(null)
-})
-
-test("domain と domainMode を持たない state でもサブコマンドが動く", () => {
+test("1.4 までの domain を持つ state でも、サブコマンドが動く", () => {
   const root = tmpProject()
   init(root, "demo", {}, ["--domain-mode", "mapped"])
   const raw = JSON.parse(fs.readFileSync(statePath(root, "demo"), "utf8"))
-  expect("domain" in raw).toBe(false)
+  raw.domain = "backend"
   delete raw.domainMode
   fs.writeFileSync(statePath(root, "demo"), `${JSON.stringify(raw, null, 2)}\n`)
   const got = run(root, ["get", "--slug", "demo"])
   expect(got.code).toBe(0)
   expect("domainMode" in got.out.state).toBe(false)
-  expect(run(root, ["start-phase", "intent", "--slug", "demo"]).code).toBe(0)
-  const r = run(root, ["clear-domain", "--slug", "demo"])
+  const r = run(root, ["start-phase", "intent", "--slug", "demo"])
   expect(r.code).toBe(0)
-  expect(r.out.state.version).toBe(2)
   expect(r.out.state.phases.intent.status).toBe("in_progress")
-})
-
-test("set-domain 後も既存サブコマンドが正常に動き、他フィールドを壊さない", () => {
-  const root = tmpProject()
-  init(root, "demo", { issue: "7" }, ["--base-branch", "develop"])
-  const before = run(root, ["get", "--slug", "demo"]).out.state
-  run(root, ["set-domain", "--slug", "demo", "--domain", "backend"])
-  const after = run(root, ["get", "--slug", "demo"]).out.state
-  for (const key of [
-    "version",
-    "runId",
-    "try",
-    "issue",
-    "intent",
-    "branch",
-    "raguelRunId",
-    "integration",
-    "scale",
-    "imageUpload",
-    "knowledgeTarget",
-    "status",
-    "phase",
-    "phases",
-    "pr",
-    "stopReason",
-    "incidents",
-    "createdAt",
-    "baseBranch"
-  ])
-    expect(after[key]).toStrictEqual(before[key])
-  // set-domain を挟んでも通常のフェーズ遷移が最後まで通る
-  fullRun(root, "demo")
-  const done = run(root, ["get", "--slug", "demo"])
-  expect(done.out.state.status).toBe("awaiting_outcome")
-  expect(done.out.state.domain).toBe("backend")
-  expect(done.out.state.baseBranch).toBe("develop")
-  expect(done.out.state.pr.url).toBe("u")
-  expect(
-    run(root, ["record-outcome", "--slug", "demo", "--outcome", "approved"]).out
-      .state.status
-  ).toBe("completed")
 })
 
 // --- implement.steps・testLoop.units・waves(設計書 §6.6.2・§6.6.5、計画書 §6.2) ---

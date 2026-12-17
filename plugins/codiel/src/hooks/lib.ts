@@ -82,6 +82,11 @@ export function subForPath(
   return null
 }
 
+// 人の判断が要る場面(run を止める・戻り先を決める・adjust に入る)で、エージェントに示す次の手。
+// 委譲先の担当とサブは codiel-state stop を行わない契約なので、報告で返させる
+export const NOTIFY_HUMAN =
+  "人に知らせてください(委譲先の担当とサブは、報告で返してください)"
+
 // Issue と PR の作成を許すフェーズの検査。guard-bash が gh の作成のコマンドに当てる。
 // adjust の間(state が adjust を持つ間)は、Issue の作成を許し、PR の作成を拒む(1.3 設計書 3.2)。
 // 許すときは null、拒むときは理由を返す。
@@ -93,18 +98,18 @@ export function ghPostPhaseProblem(
   if (kind === "issue")
     return phase === "triage" || state.adjust
       ? null
-      : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})`
+      : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})。Issue の起票は、triage フェーズで人に確かめてから行ってください。今のフェーズで Issue が要るなら、${NOTIFY_HUMAN}`
   if (state.adjust)
-    return "adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから作成してください"
+    return `adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、PR が要るなら、${NOTIFY_HUMAN}`
   const testLoopPassed = state.phases["test-loop"]?.status === "passed"
   return phase === "pr" && testLoopPassed
     ? null
-    : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})`
+    : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})。PR は pr フェーズで作成してください。今のフェーズで PR が要るなら、${NOTIFY_HUMAN}`
 }
 
 // push と見誤った拒否の書き換え方。hook は迷う書き方を push とみなすので、拒否の理由文に添える
 const PUSH_FALSE_POSITIVE_HINT =
-  'push のつもりが無いのに拒まれたとき(コミットメッセージ・検索の語・引数の値に git と push が並ぶとき、語に git-push を含むとき)は、メッセージを Write ツールでファイルに書いて -F で渡すか、検索の語を分けて(`grep "git[ ]push"` など)書き直すか、引数の値やブランチ名から git と push の並びを外してください'
+  "push のつもりが無いのに拒まれたとき(引用符で囲まない引数や、xargs・find -exec の後ろの語に git と push が並ぶとき、同じコマンドで alias を定義して未知のサブコマンドを呼ぶとき)は、検索の語や引数の値を引用符で囲むか、alias の定義と使用、xargs・find -exec とその前のコマンドを、別の Bash の呼び出しに分けて書き直してください"
 
 // push と、ブランチへの書き込み(gh api など)をフェーズで判定する。workflow フェーズの決まった形の
 // push は guard-bash だけが読むので、ここでは扱わない
@@ -113,12 +118,12 @@ export function pushPhaseProblem(
 ): string | null {
   // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させない(1.3 設計書 3.2)
   if (state.adjust)
-    return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください。${PUSH_FALSE_POSITIVE_HINT}`
+    return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、push が要るなら、${NOTIFY_HUMAN}。${PUSH_FALSE_POSITIVE_HINT}`
   const phase = state.phase
   return ["pr", "fix-loop", "triage", "finalize"].includes(phase as string) &&
     state.phases["test-loop"]?.status === "passed"
     ? null
-    : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})。${PUSH_FALSE_POSITIVE_HINT}`
+    : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})。今のフェーズで push が要るなら、${NOTIFY_HUMAN}。${PUSH_FALSE_POSITIVE_HINT}`
 }
 
 // base と p を結合したパスを、OS が開くときと同じ順で実体へ辿る。`..` を字句で先に畳まず、
@@ -139,22 +144,6 @@ export function resolvePhysicalPath(base: string, p: string): string {
     }
   }
   return cur
-}
-
-export function globToRegExp(glob: string): RegExp {
-  let re = ""
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i]
-    if (c === "*") {
-      if (glob[i + 1] === "*") {
-        re += ".*"
-        i++
-        if (glob[i + 1] === "/") i++
-      } else re += "[^/]*"
-    } else if (c === "?") re += "[^/]"
-    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&")
-  }
-  return new RegExp(`^${re}$`)
 }
 
 // ---------------------------------------------------------------------------
@@ -356,15 +345,35 @@ function existsGit(dir: string): boolean {
   return existsSafe(path.join(dir, ".git"))
 }
 
+// 環境変数の PATH の名前と、PATH の値だけを差し替えた環境変数。Windows の名前は Path のことがあるので、
+// 大文字小文字を区別せずに探し、元の名前のまま差し替える(同じ名前が2つ並ばないようにする)
+function pathKey(): string {
+  return (
+    Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH"
+  )
+}
+
+function withPath(value: string): NodeJS.ProcessEnv {
+  return { ...process.env, [pathKey()]: value }
+}
+
 // 契約 §3 規則 1 の段 2。必ず `git rev-parse --show-toplevel` を実行して得る。
 // `.git` の手作業探索で代替しない(worktree の .git ファイル形式や
 // GIT_CEILING_DIRECTORIES の挙動を再現できず、実装間で結果が割れるため)。
 // git 未インストール(ENOENT)・git 管理外(exit 128)・タイムアウト・その他の非 0 終了は、
 // 原因を区別せず「無かった」として扱い、例外を外へ投げない。
 export function gitToplevel(cwd: string): string | null {
+  // git を探す PATH は、自分で絶対パスの要素だけに絞る。空の PATH を Node は「git なし」と扱うが、
+  // Bun は既定の PATH で git を起動する。空の要素と相対の要素は cwd の git を起動し得るので外す
+  const gitPath = (process.env[pathKey()] ?? "")
+    .split(path.delimiter)
+    .filter((e) => path.isAbsolute(e))
+    .join(path.delimiter)
+  if (gitPath === "") return null
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
+      env: withPath(gitPath),
       encoding: "utf8",
       timeout: 5000,
       windowsHide: true

@@ -14,6 +14,7 @@ codiel が書く Issue、PR 本文、Issue・PR コメント、レビュー本�
 
 ## 投稿する本文のマーカーと手順
 
-- run が active な間に GitHub へ投稿する本文(Issue・PR の作成・編集・コメント、レビュー本文)には `<!-- codiel:generated -->` を含める。
-- 本文は投稿ごとに別名で run の `reports/` に Write ツールで書き(コミットしない)、別の Bash 呼び出しで `--body-file` に渡して1コマンド1件ずつ投稿する(`gh` の `--template` / `-T`・`--fill` 系・`--web` は使わない)。
+- run が active な間にサービスへ投稿する本文(Issue・PR の作成・編集・コメント、レビュー本文)には `<!-- codiel:generated -->` を含める。
+- 本文は投稿ごとに別名で run の `reports/` に Write ツールで書き(コミットしない)、別の Bash 呼び出しでファイルとして渡して1コマンド1件ずつ投稿する(本文を自動で作るオプションと Web の作成画面は使わない。コマンドの形は、`services/` の `ticket-<ticket>.md`・`vcs-<vcs>.md` に従う)。
+- 投稿のコマンドの本文のファイルは、シェルの変数を使わず、パスをそのまま書く。hook が、変数を展開する前のコマンドからファイルを読む。
 - PR 本文は `github-writing-pr.md` も読んで従う。

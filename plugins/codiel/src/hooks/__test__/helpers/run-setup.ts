@@ -1,6 +1,5 @@
 // guard-bash のテストが使う、run を作ってフェーズを進めるヘルパー
 import { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -10,7 +9,9 @@ export const SLUG = "demo"
 export const INIT_FLAGS = [
   "--intent",
   "docs/intents/2026-09-27-demo.md",
-  "--integration",
+  "--ticket",
+  "github",
+  "--vcs",
   "github",
   "--scale",
   "standard",
@@ -20,20 +21,9 @@ export const INIT_FLAGS = [
   "gh-attach,browser"
 ]
 
-// Raguel の設定。cli が RAGUEL_CONFIG でこのファイルを指す
-export function raguelConfigPath(root: string): string {
-  return path.join(root, ".raguel", "config.json")
-}
-
-export function casesProjectDir(root: string): string {
-  return path.join(root, ".raguel", "cases", "demo")
-}
-
 // 前提の組み立て用。子プロセスを起動せずプロセス内で実行し、失敗したら例外にする
 export function cli(root: string, args: string[]): string {
-  const r = runStateInProcess(root, args, {
-    RAGUEL_CONFIG: raguelConfigPath(root)
-  })
+  const r = runStateInProcess(root, args)
   if (r.code !== 0)
     throw new Error(
       `codiel-state ${args.join(" ")} が ${r.code} で終了: ${r.stderr}`
@@ -49,101 +39,16 @@ export function git(root: string, ...args: string[]): string {
   ).trim()
 }
 
-// git のリポジトリ(空のコミット 1 つ)に Raguel の記録の置き場を置く。
-// code 系フェーズの start-phase が HEAD を読み、pass-gate と mark-ask が Raguel の記録を照らすため
+// git のリポジトリ(空のコミット 1 つ)にする。code 系フェーズの start-phase が HEAD を読むため
 export function newProject(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "guard-bash-"))
   git(root, "init", "-q")
   git(root, "commit", "-q", "--allow-empty", "-m", "init")
-  fs.mkdirSync(path.join(root, ".raguel"))
-  fs.writeFileSync(
-    raguelConfigPath(root),
-    JSON.stringify({
-      storage: { casesDir: path.join(root, ".raguel"), projectId: "demo" }
-    })
-  )
   return root
 }
 
-// pass-gate の検査 9 が文書のフェーズに期待するファイル(既定の runsDir と testsDir)を
-// 評価したことにする。ファイルが無ければ sha256 は null
-export function docFiles(root: string, slug: string, phase: string) {
-  const rel = (
-    {
-      design: `docs/codiel/runs/${slug}/design.md`,
-      "dev-plan": `docs/codiel/runs/${slug}/dev-plan.md`,
-      "test-spec": "docs/codiel/tests/units/demo/spec.md"
-    } as Record<string, string | undefined>
-  )[phase]
-  if (!rel) return []
-  const abs = path.join(root, rel)
-  const sha256 = fs.existsSync(abs)
-    ? createHash("sha256").update(fs.readFileSync(abs)).digest("hex")
-    : null
-  return [{ path: rel, sha256, isNew: true }]
-}
-
-// Raguel が書く形で、評価の索引の行と verdict.json を置き、evaluationId を返す
-export function recordEvaluation(
-  root: string,
-  slug: string,
-  phase: string,
-  verdict: string
-): string {
-  const st = JSON.parse(
-    fs.readFileSync(path.join(root, ".codiel/runs", slug, "state.json"), "utf8")
-  )
-  const evaluationId = `e-${slug}-${phase}`
-  const head = git(root, "rev-parse", "HEAD")
-  const casePath = path.join(
-    casesProjectDir(root),
-    st.raguelRunId,
-    phase,
-    "attempt-01"
-  )
-  fs.mkdirSync(casePath, { recursive: true })
-  const startHead = st.phases[phase]?.startHead
-  const row = {
-    schemaVersion: 2,
-    evaluationId,
-    runId: st.raguelRunId,
-    phase,
-    kind: startHead ? "code" : "design",
-    attempt: 1,
-    casePath,
-    verdict,
-    judgeStatus: "ok",
-    head,
-    at: new Date().toISOString()
-  }
-  const subject = {
-    repoPath: root,
-    head,
-    ...(startHead ? { base: startHead } : {}),
-    files: docFiles(root, slug, phase)
-  }
-  fs.writeFileSync(
-    path.join(casePath, "verdict.json"),
-    JSON.stringify({ ...row, subject })
-  )
-  fs.appendFileSync(
-    path.join(casesProjectDir(root), "evaluations.jsonl"),
-    `${JSON.stringify(row)}\n`
-  )
-  return evaluationId
-}
-
 export function passGateOf(root: string, phase: string, slug = SLUG): void {
-  cli(root, [
-    "pass-gate",
-    phase,
-    "--slug",
-    slug,
-    "--evaluation-id",
-    recordEvaluation(root, slug, phase, "PROCEED"),
-    "--verdict",
-    "PROCEED"
-  ])
+  cli(root, ["pass-gate", phase, "--slug", slug])
 }
 
 // run を作成し、intent フェーズを in_progress にしたところで止める(phase=intent)。

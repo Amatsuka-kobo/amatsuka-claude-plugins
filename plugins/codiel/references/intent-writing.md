@@ -1,6 +1,6 @@
 # intent 文書の執筆規則
 
-変更ごとの intent、持続層、および triage が local モードで書く intent 草案に適用する。
+変更ごとの intent、持続層、および triage が課題の代わりに書く intent 草案に適用する。
 
 ## 文の組み立て
 
@@ -16,4 +16,4 @@
 ## 出典と未記録原文の扱い
 
 - 引用・出典は削らず末尾の `## 出典` セクションにまとめる(無ければ「なし」と書く)。
-- triage が local モードで書く intent 草案では、原文のセクション(`## ASIS`・`## TOBE`)の見出し直下に `<!-- codiel:unrecorded -->` だけを置く。
+- triage が課題の代わりに書く intent 草案では、原文のセクション(`## ASIS`・`## TOBE`)の見出し直下に `<!-- codiel:unrecorded -->` だけを置く。

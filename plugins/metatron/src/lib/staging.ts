@@ -17,7 +17,8 @@ import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { writeFileAtomic } from "./atomic-write.js"
+import { replaceFileAtomic, writeFileAtomic } from "./atomic-write.js"
+import { pathInside, readRealFile, realFileInside } from "./inside-root.js"
 
 export const STAGING_DIR_NAME = "metatron-staging"
 // 2: レコードへ recordHash を追加した(改竄検知。computeRecordHash のコメントを見よ)。
@@ -148,17 +149,38 @@ export function hashContent(content: string | Buffer): string {
 }
 
 /**
- * ファイルの内容ハッシュ。読めない場合は null を返す。
- *
- * 「存在しない」と「読めない」を区別しない。stage 時と commit 時で同じ判定を通すため、
- * 権限で読めないファイルは両方 null になり `file_changed` にはならず、
- * 実際の書き込みで `write_failed` として現れる。
+ * 書き込み対象の今の状態。照合と書き込みは、ここで読んだ実体パスにそろえる。
+ * - missing: まだ無い(ENOENT)。ハッシュは null として照合する。
+ * - file: root の中の通常のファイル。real は読んだ実体パスで、書き込み先にもする。
+ * - unusable: 外を指すリンク・FIFO・デバイス・権限で読めないもの。読まず、照合では常に変化として扱う。
+ *   読めない文書を未作成と同じに扱うと、照合を通って上書きされ中身を失う。
  */
-export function hashFileOrNull(filePath: string): string | null {
+type TargetState =
+  | { kind: "missing" }
+  | { kind: "file"; hash: string; real: string }
+  | { kind: "unusable" }
+
+/**
+ * 書き込み対象を、リンクをたどらずに読んで状態を返す(`cli/input.ts` の readDocument と同じ確かめ方)。
+ * 外のファイルや FIFO を読まないので、止まらず、外のハッシュも出ない。
+ */
+function inspectTarget(filePath: string, root: string): TargetState {
   try {
-    return hashBuffer(fs.readFileSync(filePath))
-  } catch {
-    return null
+    if (!pathInside(filePath, root)) return { kind: "unusable" }
+    const real = realFileInside(filePath, root)
+    if (real === null) {
+      // 行き着く先が中で、まだ無いなら未作成(ENOENT で下の catch)。
+      fs.statSync(filePath)
+      return { kind: "unusable" }
+    }
+    const buf = readRealFile(real)
+    return buf === null
+      ? { kind: "unusable" }
+      : { kind: "file", hash: hashBuffer(buf), real }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    // ENOTDIR(親がファイル)は、フォルダができた場合と同じく変化として扱う。
+    return code === "ENOENT" ? { kind: "missing" } : { kind: "unusable" }
   }
 }
 
@@ -370,8 +392,22 @@ export function createStaging(input: CreateStagingInput): CreateStagingResult {
       ? input.ttlMs
       : DEFAULT_STAGING_TTL_MS
 
-  const baseHash =
-    input.baseHash === undefined ? hashFileOrNull(targetPath) : input.baseHash
+  let baseHash: string | null
+  if (input.baseHash !== undefined) {
+    baseHash = input.baseHash
+  } else {
+    const state = inspectTarget(targetPath, projectRoot)
+    if (state.kind === "unusable") {
+      return {
+        ok: false,
+        error: "invalid",
+        reasons: [
+          `書き込み対象 ${targetPath} が、プロジェクトルート ${projectRoot} の中の読める通常のファイルではありません。`
+        ]
+      }
+    }
+    baseHash = state.kind === "file" ? state.hash : null
+  }
 
   const stagingId = crypto.randomUUID()
   const draft: Omit<StagingRecord, "recordHash"> = {
@@ -504,7 +540,15 @@ export function commitStaging(input: CommitStagingInput): CommitStagingResult {
     }
   }
 
-  const currentHash = hashFileOrNull(record.targetPath)
+  const current = inspectTarget(record.targetPath, projectRoot)
+  if (current.kind === "unusable") {
+    return {
+      ok: false,
+      error: "file_changed",
+      reason: `${record.targetPath} が、プロジェクトルートの中の読める通常のファイルではありません。stage からやり直してください。`
+    }
+  }
+  const currentHash = current.kind === "file" ? current.hash : null
   if (currentHash !== record.baseHash) {
     const before = record.baseHash === null ? "未作成" : record.baseHash
     const after = currentHash === null ? "未作成" : currentHash
@@ -539,7 +583,10 @@ export function commitStaging(input: CommitStagingInput): CommitStagingResult {
 
   const buf = Buffer.from(record.nextContent, "utf8")
   try {
-    writeFileAtomic(record.targetPath, buf)
+    // 照合で読んだ実体へ、リンクをたどらずに書く。照合の後にリンクを外へ差し替えられても外を書き換えない。
+    // ponytail: 親のディレクトリの差し替えと、未作成の文書の位置の差し替えは防げない。fd を持ち続ける書き込みが要る。
+    if (current.kind === "file") replaceFileAtomic(current.real, buf)
+    else writeFileAtomic(record.targetPath, buf)
   } catch (err) {
     return {
       ok: false,

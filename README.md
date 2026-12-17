@@ -144,23 +144,19 @@ agy plugin install https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/tree
 
 ユーザーの「やりたいこと」を聞き取り、それを起点に設計・開発・テスト・PR 起票・レビューを一気通貫で行う、Intent-Driven Development (Intent駆動開発) をフルサポートするプラグインです。設計書・実装計画書・intent 文書の執筆とテストコマンドの実行はオーケストレーターが自分で行い、テスト仕様・テストコード・実装・レビュー・E2E の実行は作業の単位に分け、単位ごとの入出力と書いてよい範囲を契約として渡します。単位を委譲するか、どの定義に委譲するかは、プロジェクトの運用方針(better-agentics・agent-policy など)に任せます。
 
-変更ごとの intent とは別に、領域ごとの持続層(`docs/intents/domains/<領域>.md`)に目的と意図的な制約を残し、次の run の聞き取り・設計・レビューの前提にします。run の変更で古くなった持続層の記述は、承認を得て改訂・削除します。run で決まった設計は、データモデル・API 一覧・画面遷移などの種別ごとに `docs/intents/design/` の設計資料へ残します。basic-design の設計資料があるプロジェクトでは、`docs/intents/design/` の代わりに basic-design の成果物を更新します。GitHub と連携するときは、Codiel が対応する Issue と PR にラベル `codiel` を付けます。
+変更ごとの intent とは別に、領域ごとの持続層(`docs/intents/domains/<領域>.md`)に目的と意図的な制約を残し、次の run の聞き取り・設計・レビューの前提にします。run の変更で古くなった持続層の記述は、承認を得て改訂・削除します。run で決まった設計は、データモデル・API 一覧・画面遷移などの種別ごとに `docs/intents/design/` の設計資料へ残します。basic-design の設計資料があるプロジェクトでは、`docs/intents/design/` の代わりに basic-design の成果物を更新します。課題とコードは、GitHub・GitLab・Backlog のどれにも置けます。課題とコードを別々のサービスに置くことも、コードを Cloudflare Artifacts に置くこともできます。どのサービスとも連携せずに、手元だけで進めることもできます。
 
 Codiel を使って開発するには、`/codiel:init` でCodiel のルールなどが記載された CLAUDE.md、Codiel 専用の設定ファイル、.gitignore などの最低限のハーネスを構築することが前提になります。
 
-`/codiel:run` で開発を始めます。GitHub の Issue 番号か Issue の URL(今のリポジトリのものだけ。local モードでは同じリポジトリの URL だけ)、前回の run で作成された intent 文書のパス、やりたいことを書いた文を渡すことができます。文を渡すと、その文を原文として聞き取りを始めます。何も渡さない場合、何を達成したいか(TOBE)と、現在何が問題か(ASIS)の聞き取りが発生します。Issue の内容と聞き取りの内容から Intent 文書としてユーザーがこの run を通して何をしたいかを最初に確定させます。Intent 文書のドラフトは先にファイルへ書き、会話には要点とパスだけを示して承認を取ります。Claude が自分の判断で `/codiel:run` を起動し、依頼が README や設計書のような文書の作成・編集だけのときは、run を作らずに抜けて直接直します。
+`/codiel:run` で開発を始めます。Issue の番号(Backlog では課題キー)か URL、前回の run で作成された intent 文書のパス、やりたいことを書いた文を渡すことができます。文を渡すと、その文を原文として聞き取りを始めます。何も渡さない場合、何を達成したいか(TOBE)と、現在何が問題か(ASIS)の聞き取りが発生します。Issue の内容と聞き取りの内容から Intent 文書としてユーザーがこの run を通して何をしたいかを最初に確定させます。Intent 文書のドラフトは先にファイルへ書き、会話には要点とパスだけを示して承認を取ります。Claude が自分の判断で `/codiel:run` を起動し、依頼が README や設計書のような文書の作成・編集だけのときは、run を作らずに抜けて直接直します。
 
 実装はテスト駆動で進みます。確定した仕様からユニットテストと E2E テストを先に書いて失敗を確かめ、そのテストに合格するように実装を行います。テスト仕様とテストコードは、ゲートの前に1回ずつレビューします。PR のレビューの後の fix-loop は、全所見の採否を決め、採用した所見を重大度によらず直します。レビューの観点は application・doc・security・generic の4つです。
 
 run が止まっても、同じ state のまま `/codiel:run` で戻り先のフェーズから再開できます(1.2 までの try は廃止しました)。triage の後には adjust フェーズがあり、人と AI が run の規則に縛られずに会話して、修正や Issue の起票をします。どのフェーズの途中でも、発言で adjust に割り込めます。1.2 で始めた run は 1.3 で続けられません。上げ方は [`plugins/codiel/README.md`](./plugins/codiel/README.md) の「以前の版からの移行」にあります。
 
-`/codiel:run --workflow` で始めると、1つの要望を複数のサブ intent に分け、サブごとの設計・実装・レビューを Claude Code の Workflow ツールで並列に進めます。依存の無いサブは同時に進み、レビューを終えたサブから親ブランチへ入ります。すべてのサブが入った後に、親ブランチで全体のテストを行い、レビューします。GitHub と連携する run では、サブごとの PR と親 PR を作ります。
+`/codiel:run --workflow` で始めると、1つの要望を複数のサブ intent に分け、サブごとの設計・実装・レビューを Claude Code の Workflow ツールで並列に進めます。依存の無いサブは同時に進み、レビューを終えたサブから親ブランチへ入ります。すべてのサブが入った後に、親ブランチで全体のテストを行い、レビューします。PR のあるサービスと連携する run では、サブごとの PR と親 PR を作ります。
 
-Codiel には、AI の暴走を防ぎ、セキュリティを担保するための `Raguel` というシステムを MCP サーバーとして内蔵しています。フェーズ毎に AI の成果物を逐一チェックし、ゲートに通過したときのみ先に進めます。TypeSafe AI の Jev という判断を行うだけの軽量安価な AI を推奨依存としています。Jev が無くても動作はしますが、あれば判定の制度が向上します。Jev を使用するには、環境変数 `TYPESAFE_API_KEY` が必要です。
-
-`TYPESAFE_API_KEY` を Raguel MCP に届けると Auto Ask が有効になり、Raguel の ASK などの確認が先に Jev に回ります。Jev が決められないときや、中止・STOP・adjust などの人が決める確認は、今までどおり人に聞きます。STOP では、直し方の案を選択肢に並べ、Jev の推奨を添えます。
-
-Raguel が STOP で止めるのは、既知の形の秘密情報と、実行される形の取り消せない操作のように確度の高いものだけです。形だけの推測は確認(ASK)にとどめます。確認や停止を誤検知と裁定すると、同じ所見は以後このプロジェクトの評価で確認を求めません。
+各フェーズの成果物は、人の承認と最後のレビューで確かめます。intent・discuss・design は人が承認し、コードは review フェーズの4観点と fix-loop で確かめます。秘密情報の混入と取り消せない操作は、security 観点が差分の文脈を読んで所見にします。run の途中で人の判断が必要になった場面は、その場で質問します。
 
 ※ Codiel とは、Code + el（ヘブライ語で神を意味する、大天使の名前に付く接尾辞）の造語です。天使（👀🌿）が嬉々としてコーディングする様をイメージしています。
 
@@ -232,6 +228,8 @@ Claude モデルだけの `claude` プロファイルと、GPT / Grok を含め�
 
 環境変数 `AMATSUKA_AGENT_AUTO_INJECTION` にプロファイルを指定することで、SessionStart hookで規律スキルを使用するように促すことができます。 `none(規定値)` / `claude` / `custom` から選んでください。
 
+hook とスクリプトは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
+
 ### prompt-smith
 
 AI が読み手となる指示書(CLAUDE.md・SKILL.md・コマンド定義・Agents 定義・`references/` 配下の文書・他)を、無駄なく理解しやすい形に設計・改善するプラグインです。
@@ -282,7 +280,7 @@ Web システム開発のベストプラクティスを、領域ごとのスキ�
 
 言語サーバー(LSP)に問い合わせて、コードの診断とシンボルの情報を返す MCP プラグインです。読み取り専用の9つのツールを提供します。
 
-Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます。
+Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます(Antigravity は 0.2.1-dev で未確認)。MCP サーバーは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
 
 言語ごとの LSP プラグインを入れなくても、プラグイン1つで、PATH にある言語サーバーを使えます。18の言語サーバーの定義を内蔵し、設定ファイルで追加できます。言語サーバー自体は同梱しないので、利用者が導入します。
 

@@ -9,7 +9,6 @@ export const meta = {
 const RESULTS = [
   "pr-created",
   "awaiting-human",
-  "gate-pending",
   "undecided",
   "declined",
   "failed"
@@ -19,31 +18,12 @@ const ASK_SCHEMA = {
   properties: {
     kind: {
       type: "string",
-      enum: [
-        "raguel-ask",
-        "raguel-stop",
-        "raguel-degraded",
-        "screen-name",
-        "confirm"
-      ]
+      enum: ["screen-name", "confirm"]
     },
     question: { type: "string" },
-    materials: { type: "string" },
-    evaluationId: { type: "string" }
+    materials: { type: "string" }
   },
   required: ["kind", "question", "materials"]
-}
-const GATE_SCHEMA = {
-  type: "object",
-  properties: {
-    phase: { type: "string" },
-    objective: { type: "string" },
-    baseRef: { type: "string" },
-    paths: { type: "array", items: { type: "string" } },
-    testResults: { type: "string" },
-    evaluationId: { type: "string" }
-  },
-  required: ["phase"]
 }
 
 // 委譲の指定は、役割ごとに丸ごと置き換える。サブの指定があれば、全体の指定の項目を混ぜない
@@ -80,7 +60,6 @@ function multilineValue(sub, extra) {
     intent: sub.intent,
     worktree: sub.worktree,
     branch: sub.branch,
-    raguelRunId: sub.raguelRunId,
     resumeFrom: sub.resumeFrom,
     ...extra
   }
@@ -98,14 +77,14 @@ function promptOf(sub, role, roleName, lines, withRuling) {
     `mainRoot: ${args.mainRoot}`,
     `親 intent の slug: ${args.parent.slug}`,
     `親ブランチ: ${args.parent.branch}`,
-    `integration: ${args.parent.integration}`,
+    `ticket: ${args.parent.ticket}`,
+    `vcs: ${args.parent.vcs}`,
     `サブ intent の slug: ${sub.slug}`,
     `k: ${sub.k}`,
     `scale: ${sub.scale}`,
     `サブ intent の文書: ${sub.intent}`,
     `worktree: ${sub.worktree}`,
-    `ブランチ: ${sub.branch}`,
-    `raguelRunId: ${sub.raguelRunId}`
+    `ブランチ: ${sub.branch}`
   ]
   if (withRuling && sub.resumeFrom)
     values.push(`止まったフェーズ: ${sub.resumeFrom}`)
@@ -124,7 +103,7 @@ function promptOf(sub, role, roleName, lines, withRuling) {
   return d.preamble ? `${d.preamble}\n\n${text}` : text
 }
 
-// 戻り値の1要素を、オーケストレーターが使える形にそろえる。問いや評価の手がかりが欠けた結果は、
+// 戻り値の1要素を、オーケストレーターが使える形にそろえる。awaiting-human なのに問い(ask)が無い結果は、
 // 続けられないので failed にする。理由の要る結果には、必ず理由を入れる
 function settle(r) {
   if (r.result === "awaiting-human" && !r.ask)
@@ -132,12 +111,6 @@ function settle(r) {
       ...r,
       result: "failed",
       reason: "担当が awaiting-human を返したが、人に聞く問い(ask)が無い"
-    }
-  if (r.result === "gate-pending" && !r.gate)
-    return {
-      ...r,
-      result: "failed",
-      reason: "担当が gate-pending を返したが、評価の手がかり(gate)が無い"
     }
   if (["undecided", "declined", "failed"].includes(r.result) && !r.reason)
     return { ...r, reason: `担当が、理由を書かずに ${r.result} を返した` }
@@ -163,8 +136,7 @@ const SUB_SCHEMA = {
     reason: { type: "string" },
     pr: { type: "string" },
     phase: { type: "string" },
-    ask: ASK_SCHEMA,
-    gate: GATE_SCHEMA
+    ask: ASK_SCHEMA
   },
   required: ["slug", "role", "result"]
 }
@@ -243,7 +215,7 @@ async function implement(sub) {
   }
   // slug と role は、スクリプトが決める。スキーマに無い項目は返さない
   const r = { slug: sub.slug, role: "sub", result: out.result }
-  for (const key of ["reason", "pr", "phase", "ask", "gate"])
+  for (const key of ["reason", "pr", "phase", "ask"])
     if (out[key]) r[key] = out[key]
   return settle(r)
 }

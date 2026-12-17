@@ -77,7 +77,6 @@ function sub(slug: string, over: Record<string, unknown> = {}) {
     intent: `/main/docs/intents/${slug}.md`,
     worktree: `/main/.codiel/worktrees/demo/${slug}`,
     branch: `codiel/demo--${slug}-try-1`,
-    raguelRunId: `demo-try-1-s1`,
     ...over
   }
 }
@@ -91,7 +90,8 @@ function argsOf(subs: unknown[], over: Record<string, unknown> = {}) {
       slug: "demo",
       try: 1,
       branch: "codiel/demo",
-      integration: "github"
+      ticket: "backlog",
+      vcs: "github"
     },
     subs,
     ...over
@@ -143,6 +143,7 @@ test("implement-subs は、サブごとに1体を起動し、契約のパスと�
   expect(calls).toHaveLength(2)
   expect(calls[0].prompt).toContain("sub-contract.md")
   expect(calls[0].prompt).toContain("サブの担当")
+  expect(calls[0].prompt).toContain("- ticket: backlog\n- vcs: github")
   expect(calls[0].prompt).toContain("/main/.codiel/worktrees/demo/sub-a")
   expect(calls[0].prompt).toContain("止まったフェーズ: implement")
   expect(calls[0].prompt).toContain("A 案で進める")
@@ -425,14 +426,13 @@ test("implement-subs は、agent() が例外を投げたサブを failed で返�
   ])
 })
 
-test("implement-subs は、理由・問い・評価の手がかりが欠けた結果を、使える形にそろえる", async () => {
+test("implement-subs は、理由・問いの手がかりが欠けた結果を、使える形にそろえる", async () => {
   const replies: Record<string, unknown> = {
     "sub-a": { slug: "x", role: "sub", result: "declined" },
     "sub-b": { slug: "x", role: "sub", result: "undecided", reason: "" },
     "sub-c": { slug: "x", role: "sub", result: "awaiting-human" },
-    "sub-d": { slug: "x", role: "sub", result: "gate-pending" },
     // スキーマに無い項目は返さない
-    "sub-e": { slug: "x", role: "sub", result: "pr-created", round: 9 }
+    "sub-d": { slug: "x", role: "sub", result: "pr-created", round: 9 }
   }
   const { result } = await runScript(
     "implement-subs",
@@ -458,13 +458,7 @@ test("implement-subs は、理由・問い・評価の手がかりが欠けた�
       result: "failed",
       reason: expect.stringContaining("ask")
     },
-    {
-      slug: "sub-d",
-      role: "sub",
-      result: "failed",
-      reason: expect.stringContaining("gate")
-    },
-    { slug: "sub-e", role: "sub", result: "pr-created" }
+    { slug: "sub-d", role: "sub", result: "pr-created" }
   ])
 })
 
@@ -675,14 +669,11 @@ test("review-fix-subs は、修正の担当の agent() が例外を投げても�
   ])
 })
 
-test("review-fix-subs は、修正の担当の undecided・declined・gate-pending を、理由と手がかりごと返す", async () => {
-  const gate = { phase: "fix-loop", evaluationId: "e1" }
+test("review-fix-subs は、修正の担当の undecided・declined・awaiting-human を、理由と手がかりごと返す", async () => {
   const replies: Record<string, unknown> = {
     "sub-a": { result: "undecided", reason: "決められない" },
     "sub-b": { result: "declined" },
-    "sub-c": { result: "gate-pending", gate },
-    "sub-d": { result: "gate-pending" },
-    "sub-e": { result: "awaiting-human" }
+    "sub-c": { result: "awaiting-human" }
   }
   const { result } = await runScript(
     "review-fix-subs",
@@ -713,20 +704,6 @@ test("review-fix-subs は、修正の担当の undecided・declined・gate-pendi
     },
     {
       slug: "sub-c",
-      role: "fix",
-      result: "gate-pending",
-      round: 2,
-      gate
-    },
-    {
-      slug: "sub-d",
-      role: "fix",
-      result: "failed",
-      reason: expect.stringContaining("gate"),
-      round: 2
-    },
-    {
-      slug: "sub-e",
       role: "fix",
       result: "failed",
       reason: expect.stringContaining("ask"),

@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -15,7 +14,9 @@ const SLUG = "demo"
 const INIT_FLAGS = [
   "--intent",
   "docs/intents/2026-09-27-demo.md",
-  "--integration",
+  "--ticket",
+  "github",
+  "--vcs",
   "github",
   "--scale",
   "standard",
@@ -28,7 +29,9 @@ const INIT_FLAGS = [
 const INIT_FLAGS_LIGHT = [
   "--intent",
   "docs/intents/2026-09-27-demo.md",
-  "--integration",
+  "--ticket",
+  "github",
+  "--vcs",
   "github",
   "--scale",
   "light",
@@ -68,13 +71,7 @@ function callHook(
 }
 
 function cli(root: string, args: string[]): string {
-  return runTs(CLI, args, {
-    cwd: root,
-    env: {
-      ...process.env,
-      RAGUEL_CONFIG: path.join(root, ".raguel", "config.json")
-    }
-  })
+  return runTs(CLI, args, { cwd: root })
 }
 
 function git(root: string, ...args: string[]): string {
@@ -85,91 +82,17 @@ function git(root: string, ...args: string[]): string {
   ).trim()
 }
 
-// git のリポジトリ(空のコミット 1 つ)にし、Raguel の記録の置き場を root の中へ向ける。
-// code 系フェーズの start-phase が HEAD を読み、pass-gate と mark-ask が Raguel の記録を読むため
+// git のリポジトリ(空のコミット 1 つ)にする。code 系フェーズの start-phase が HEAD を読むため
 function newRoot(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stop-guard-"))
   git(root, "init", "-q")
   git(root, "commit", "-q", "--allow-empty", "-m", "init")
-  fs.mkdirSync(path.join(root, ".raguel"))
-  fs.writeFileSync(
-    path.join(root, ".raguel", "config.json"),
-    JSON.stringify({
-      storage: { casesDir: path.join(root, ".raguel"), projectId: "demo" }
-    })
-  )
   return root
 }
 
-// pass-gate の検査 9 が文書のフェーズに期待するファイル(既定の runsDir と testsDir)
-const DOC_FILE: Record<string, string> = {
-  design: `docs/codiel/runs/${SLUG}/design.md`,
-  "dev-plan": `docs/codiel/runs/${SLUG}/dev-plan.md`,
-  "test-spec": "docs/codiel/tests/units/demo/spec.md"
-}
-
-// 文書のフェーズでは、期待するファイルを評価したことにする。ファイルが無ければ sha256 は null
-function docFiles(root: string, phase: string) {
-  const rel = DOC_FILE[phase]
-  if (!rel) return []
-  const abs = path.join(root, rel)
-  const sha256 = fs.existsSync(abs)
-    ? createHash("sha256").update(fs.readFileSync(abs)).digest("hex")
-    : null
-  return [{ path: rel, sha256, isNew: true }]
-}
-
-// Raguel が書く形で、評価 "e" の索引の行と verdict.json を置く
-function recordEvaluation(root: string, phase: string, verdict: string): void {
-  const stateFile = path.join(root, ".codiel", "runs", SLUG, "state.json")
-  const st = readState(stateFile)
-  const head = git(root, "rev-parse", "HEAD")
-  const isCode = phase === "test-code"
-  const dir = path.join(root, ".raguel", "cases", "demo")
-  const casePath = path.join(dir, st.raguelRunId, phase, "attempt-01")
-  fs.mkdirSync(casePath, { recursive: true })
-  const row = {
-    schemaVersion: 2,
-    evaluationId: "e",
-    runId: st.raguelRunId,
-    phase,
-    kind: isCode ? "code" : "design",
-    attempt: 1,
-    casePath,
-    verdict,
-    judgeStatus: "ok",
-    head,
-    at: new Date().toISOString()
-  }
-  const subject = {
-    repoPath: root,
-    head,
-    ...(isCode ? { base: st.phases[phase]?.startHead ?? null } : {}),
-    files: docFiles(root, phase)
-  }
-  fs.writeFileSync(
-    path.join(casePath, "verdict.json"),
-    JSON.stringify({ ...row, subject })
-  )
-  fs.appendFileSync(
-    path.join(dir, "evaluations.jsonl"),
-    `${JSON.stringify(row)}\n`
-  )
-}
-
-// 評価 "e" を記録してから PROCEED で pass-gate を通す
+// pass-gate でフェーズを通す
 function passGate(root: string, phase: string): string {
-  recordEvaluation(root, phase, "PROCEED")
-  return cli(root, [
-    "pass-gate",
-    phase,
-    "--slug",
-    SLUG,
-    "--evaluation-id",
-    "e",
-    "--verdict",
-    "PROCEED"
-  ])
+  return cli(root, ["pass-gate", phase, "--slug", SLUG])
 }
 
 // intent フェーズを in_progress にしたところで止める(phase=intent)
@@ -199,8 +122,7 @@ function setupRunAtImplement(): string {
 // awaiting_human 状態にする
 function setupRunAwaitingHuman(): string {
   const root = setupRunAtIntent()
-  recordEvaluation(root, "intent", "ASK")
-  cli(root, ["mark-ask", "intent", "--slug", SLUG, "--evaluation-id", "e"])
+  cli(root, ["mark-ask", "intent", "--slug", SLUG])
   return root
 }
 
@@ -307,7 +229,7 @@ test("stop-guard: phase が pending の adjust には adjust-start を、finaliz
   writeState(p, st)
   const finalize = JSON.parse(callHook(STOP_GUARD, root).stdout)
   expect(finalize.reason).toContain(
-    "codiel-state mark-ask finalize --slug demo --kind confirm"
+    "codiel-state mark-ask finalize --slug demo"
   )
   expect(finalize.reason).not.toContain("start-phase finalize")
 })
@@ -339,11 +261,11 @@ test("stop-guard: 入力に stop_hook_active: true → run active でも出力�
   expect(result.stdout.trim()).toBe("")
 })
 
-test("stop-guard: phase が in_progress のとき mark-ask --kind confirm での確認を案内する(決定 52)", () => {
+test("stop-guard: phase が in_progress のとき mark-ask での確認を案内する(決定 52)", () => {
   const root = setupRunAtIntent()
   const result = callHook(STOP_GUARD, root)
   const parsed = JSON.parse(result.stdout)
-  expect(parsed.reason).toMatch(/mark-ask intent --slug demo --kind confirm/)
+  expect(parsed.reason).toMatch(/mark-ask intent --slug demo/)
   expect(parsed.reason).toMatch(/awaiting_human/)
 })
 
@@ -400,10 +322,8 @@ test("stop-guard: phase が passed のとき次に進めるフェーズの start
   expect(parsed.reason).toMatch(
     /codiel-state skip-phase <フェーズ> --slug demo --reason "<理由>"/
   )
-  expect(parsed.reason).toMatch(
-    /mark-ask <フェーズ> --slug demo --kind confirm/
-  )
-  expect(parsed.reason).toMatch(/mark-ask finalize --slug demo --kind confirm/)
+  expect(parsed.reason).toMatch(/mark-ask <フェーズ> --slug demo/)
+  expect(parsed.reason).toMatch(/mark-ask finalize --slug demo/)
   expect(parsed.reason).not.toMatch(/undefined/)
 })
 
@@ -464,9 +384,7 @@ test("stop-guard: 並列ステージで別フェーズが in_progress のとき�
   const result = callHook(STOP_GUARD, root)
   const parsed = JSON.parse(result.stdout)
   expect(parsed.reason).toMatch(/phase: dev-plan/)
-  expect(parsed.reason).toMatch(
-    /codiel-state mark-ask test-spec --slug demo --kind confirm/
-  )
+  expect(parsed.reason).toMatch(/codiel-state mark-ask test-spec --slug demo/)
 })
 
 test("stop-guard: finalize が passed で status が active のときは finalize の再実行を案内する(M2-FX5-B c)", () => {
