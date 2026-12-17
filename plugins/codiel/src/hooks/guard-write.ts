@@ -525,7 +525,13 @@ try {
     )
   }
 
-  if (DOC_PHASES.has(phase)) {
+  // phase が null(intent を始める前)と intent〜dev-plan の間は、書き込みを止めない(#578)。
+  // PR へ進む run では、この間に書いたコードも後の implement・test-loop・review を通る。
+  // 文書の外のファイルをゲートの後にコミットしたときは、次の start-phase が止める
+  if (phase === null || (DOC_PHASES.has(phase) && phase !== "intent-sync"))
+    pass()
+  // intent-sync は test-loop の後にあるので、test-loop を経ないコードが PR へ出ないよう確かめる
+  if (phase === "intent-sync") {
     if (codielRel.startsWith(".codiel/") || codielRel.startsWith("docs/"))
       pass()
     // test-spec が testsDir を docs/ の外に置いた仕様を書けるように、<testsDir>/ も通す
@@ -594,7 +600,7 @@ try {
     // .codiel/ 配下はドメイン境界の対象外。ドメインマップは「どのコードがどの関心事に
     // 属するか」の写像であり、分類の対象はプロジェクトのソースである。.codiel/ 配下は
     // ハーネス自身の運用資産(run の状態・報告・設定)で、どのドメインにも
-    // 属さない。ドメインマップがこれを縛るのは責務の取り違えである。DOC_PHASES 分岐と
+    // 属さない。ドメインマップがこれを縛るのは責務の取り違えである。intent-sync の分岐と
     // 末尾の catch-all は既に同じ免除を持っており、CODE_PHASES だけが例外になっていた。
     // 免除が無いと、ドメインに紐付かない委譲(テストの実行など)と紐付く委譲(コードの修正)を
     // 往復する際に clear-domain を呼び忘れると、`.codiel/runs/` の報告のような

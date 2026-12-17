@@ -64,9 +64,9 @@ test("R-3: test-loop・domain なしで、E2E のレポートの failure.md は�
   expect(decision(root, `${REPORT_DIR}/failure.md`)).toBe(null)
 })
 
-test("R-4: design で runsDir が notes/runs なら、docs/ の外の <runsDir>/ を通す", () => {
+test("R-4: intent-sync で runsDir が notes/runs なら、docs/ の外の <runsDir>/ を通す", () => {
   const root = setupRun()
-  advanceRunTo(root, "design")
+  advanceRunTo(root, "intent-sync")
   writeConfig(root, JSON.stringify({ runsDir: "notes/runs" }))
   expect(decision(root, "notes/runs/demo/design.md")).toBe(null)
   // runsDir の外のコード領域は従来どおり ask
@@ -92,9 +92,9 @@ test("R-6: review で <runsDir>/ への書き込みは、現行の pr・review�
   )
 })
 
-test("R-7: design で config.json の runsDir が /abs なら、<runsDir>/ の規則だけを外す", () => {
+test("R-7: intent-sync で config.json の runsDir が /abs なら、<runsDir>/ の規則だけを外す", () => {
   const root = setupRun()
-  advanceRunTo(root, "design")
+  advanceRunTo(root, "intent-sync")
   writeConfig(root, JSON.stringify({ runsDir: "/abs" }))
   expect(decision(root, "notes/runs/demo/design.md")).toBe("ask")
   // docs/ と .codiel/ を通す規則は残る
