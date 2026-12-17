@@ -1195,7 +1195,7 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
       )
   )
   return byTokens || byLines
-    ? "state.json へのシェル経由の書き込みか削除。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください"
+    ? `state.json へのシェル経由の書き込みか削除。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください。codiel-state で行えない操作が要るなら、${NOTIFY_HUMAN}`
     : undefined
 }
 
@@ -2233,6 +2233,9 @@ try {
   const cwd = input.cwd ?? process.cwd()
   const stateProblem = stateJsonProblem(cmd, cwd)
   const rmCause = rmRecursiveForceOutside(cmd, cwd)
+  // 引数の中の語を push と読んだ誤検知から抜ける手
+  const PUSH_WORD_NOTE =
+    "コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください。gh の本文なら `--body-file` で渡し、検索なら Grep ツールを使ってください。タイトルなど本文以外の値で止まったときは、その値の中で git と push を並べない言い方に変えてください"
   // 判定は相対パスを見ないので、書き直しの手は示さない(示すと抜け道の案内になる)
   const RM_KEEP = `書き方を変えて消さず、消す必要があるなら、${NOTIFY_HUMAN}`
   const RM_REASON = {
@@ -2248,11 +2251,11 @@ try {
     ],
     [
       hasForcePush(pushCandidates),
-      `force push。リモートの履歴を壊すので実行せず、通常の push で PR を出してください。履歴の書き換えが必要なら、${NOTIFY_HUMAN}。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、\`git commit -F <ファイル>\` で渡してください。gh の本文なら \`--body-file\` で渡し、検索なら Grep ツールを使ってください`
+      `force push。リモートの履歴を壊すので実行せず、作業ブランチを作って push し、PR を出してください。履歴の書き換えが必要なら、${NOTIFY_HUMAN}。${PUSH_WORD_NOTE}`
     ],
     [
       pushesToProtectedBranch(pushCandidates),
-      `保護ブランチ(main/master)への push。作業ブランチへ push して PR を出してください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、\`git commit -F <ファイル>\` で渡してください。gh の本文なら \`--body-file\` で渡し、検索なら Grep ツールを使ってください`
+      `保護ブランチ(main/master)への push。作業ブランチを作って push し、PR を出してください。${PUSH_WORD_NOTE}`
     ],
     [stateProblem !== undefined, stateProblem ?? ""]
   ]

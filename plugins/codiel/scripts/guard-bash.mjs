@@ -1137,7 +1137,7 @@ function stateJsonProblem(cmd, cwd) {
   };
   const byTokens = tokenCommands.some((words, ci) => redirectsTo(tokenCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || fileOpWrites(words, words.findIndex((w) => STATE_FILE_COMMANDS.includes(path3.basename(w)))));
   const byLines = lineCommands.some((words, ci) => redirectsTo(lineCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || words.some((_, k) => (k === 0 || words[k - 1] === "<<<" || /^-\w*c$/.test(words[k - 1]) && words.slice(0, k - 1).some((w) => SHELLS.includes(path3.basename(w)))) && fileOpWrites(words, k)));
-  return byTokens || byLines ? "state.json へのシェル経由の書き込みか削除。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください" : undefined;
+  return byTokens || byLines ? `state.json へのシェル経由の書き込みか削除。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください。codiel-state で行えない操作が要るなら、${NOTIFY_HUMAN}` : undefined;
 }
 function withoutMessageValues(words) {
   const at = words.findIndex((w) => !/^[A-Za-z_]\w*=/.test(w));
@@ -1849,6 +1849,7 @@ try {
   const cwd = input.cwd ?? process.cwd();
   const stateProblem = stateJsonProblem(cmd, cwd);
   const rmCause = rmRecursiveForceOutside(cmd, cwd);
+  const PUSH_WORD_NOTE = "コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください。gh の本文なら `--body-file` で渡し、検索なら Grep ツールを使ってください。タイトルなど本文以外の値で止まったときは、その値の中で git と push を並べない言い方に変えてください";
   const RM_KEEP = `書き方を変えて消さず、消す必要があるなら、${NOTIFY_HUMAN}`;
   const RM_REASON = {
     protected: `作業ツリー外への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)かその祖先に当たりました。${RM_KEEP}`,
@@ -1863,11 +1864,11 @@ try {
     ],
     [
       hasForcePush(pushCandidates),
-      `force push。リモートの履歴を壊すので実行せず、通常の push で PR を出してください。履歴の書き換えが必要なら、${NOTIFY_HUMAN}。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、\`git commit -F <ファイル>\` で渡してください。gh の本文なら \`--body-file\` で渡し、検索なら Grep ツールを使ってください`
+      `force push。リモートの履歴を壊すので実行せず、作業ブランチを作って push し、PR を出してください。履歴の書き換えが必要なら、${NOTIFY_HUMAN}。${PUSH_WORD_NOTE}`
     ],
     [
       pushesToProtectedBranch(pushCandidates),
-      `保護ブランチ(main/master)への push。作業ブランチへ push して PR を出してください。コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、\`git commit -F <ファイル>\` で渡してください。gh の本文なら \`--body-file\` で渡し、検索なら Grep ツールを使ってください`
+      `保護ブランチ(main/master)への push。作業ブランチを作って push し、PR を出してください。${PUSH_WORD_NOTE}`
     ],
     [stateProblem !== undefined, stateProblem ?? ""]
   ];

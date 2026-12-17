@@ -71,16 +71,23 @@ test("curl | sh は、実行せず人に知らせる手を示す", () => {
   )
 })
 
-test("force push と保護ブランチへの push は、通常の push と git commit -F を示す", () => {
-  const force = reasonOf(tmp(), "git push --force origin feature")
-  expect(force).toContain("通常の push")
-  expect(force).toContain("git commit -F")
-  expect(force).toContain("--body-file")
-  expect(force).toContain("Grep ツール")
-  expect(force).toContain("人に知らせ")
-  const main = reasonOf(tmp(), "git push origin main")
-  expect(main).toContain("作業ブランチ")
-  expect(main).toContain("git commit -F")
+test("force push と保護ブランチへの push は、作業ブランチを作る手と誤検知から抜ける手を示す", () => {
+  // 引数なしの push は main に届くかもしれないので、push 先を作業ブランチと明示する
+  for (const command of [
+    "git push --force origin feature",
+    "git push origin main"
+  ]) {
+    const reason = reasonOf(tmp(), command)
+    expect(reason, command).toContain("作業ブランチを作って")
+    expect(reason, command).not.toContain("通常の push")
+    expect(reason, command).toContain("git commit -F")
+    expect(reason, command).toContain("--body-file")
+    expect(reason, command).toContain("Grep ツール")
+    expect(reason, command).toContain("git と push を並べない")
+  }
+  expect(reasonOf(tmp(), "git push --force origin feature")).toContain(
+    "人に知らせ"
+  )
 })
 
 test("adjust の間の push と PR の作成は、adjust-end は人が行うと示す", () => {
