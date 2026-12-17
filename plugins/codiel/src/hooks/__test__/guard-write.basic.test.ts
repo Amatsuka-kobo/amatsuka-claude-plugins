@@ -41,11 +41,9 @@ test("アクティブ run がなければ通常の書き込みは素通し(無�
   expect(r).toBe(null)
 })
 
-test("文書フェーズ(intent)中の src への書き込みは ask、.codiel 配下は素通し(無出力)", () => {
+test("文書フェーズ(intent)中は、src への書き込みも .codiel 配下も素通し(#578)", () => {
   const root = setupRun()
-  expect(
-    hook(root, "Write", path.join(root, "src/app.ts"))?.permissionDecision
-  ).toBe("ask")
+  expect(hook(root, "Write", path.join(root, "src/app.ts"))).toBe(null)
   expect(
     hook(root, "Write", path.join(root, ".codiel/runs/demo/try-1/issue.md"))
   ).toBe(null)
@@ -150,10 +148,34 @@ test("discuss フェーズ中: .codiel 配下(agenda.md/discussion.md)は素通�
       path.join(root, ".codiel/runs/demo/try-1/discussion.md")
     )
   ).toBe(null)
+  expect(hook(root, "Write", path.join(root, "src/app.ts"))).toBe(null)
+  expect(hook(root, "Write", path.join(root, "docs/notes.md"))).toBe(null)
+})
+
+test("intent-sync は test-loop の後なので、src への書き込みは ask、docs と .codiel は素通し(#578)", () => {
+  const root = setupRun()
+  advanceRunTo(root, "intent-sync")
   const r = hook(root, "Write", path.join(root, "src/app.ts"))
   expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toMatch(/文書フェーズ\(discuss\)/)
+  expect(r?.permissionDecisionReason).toMatch(/intent-sync/)
   expect(hook(root, "Write", path.join(root, "docs/notes.md"))).toBe(null)
+  expect(
+    hook(root, "Write", path.join(root, ".codiel/runs/demo/try-1/issue.md"))
+  ).toBe(null)
+})
+
+test("intent〜dev-plan の各フェーズでは、src への書き込みを素通しする(#578)", () => {
+  const root = setupRun()
+  for (const phase of [
+    "intent",
+    "discuss",
+    "design",
+    "test-spec",
+    "dev-plan"
+  ]) {
+    advanceRunTo(root, phase)
+    expect(hook(root, "Write", path.join(root, "src/app.ts")), phase).toBe(null)
+  }
 })
 
 test("discuss フェーズ中: <runsDir>/<slug>/ の agenda.md・discussion.md は素通し", () => {
@@ -166,8 +188,9 @@ test("discuss フェーズ中: <runsDir>/<slug>/ の agenda.md・discussion.md �
     ).toBe(null)
 })
 
-test("cwd がサブディレクトリでも文書フェーズ制御が機能する(root/src への書き込みは ask)", () => {
+test("cwd がサブディレクトリでも intent-sync の制御が機能する(root/src への書き込みは ask)", () => {
   const root = setupRun()
+  advanceRunTo(root, "intent-sync")
   const srcDir = path.join(root, "src")
   fs.mkdirSync(srcDir, { recursive: true })
   const r = hook(srcDir, "Write", path.join(root, "src/app.ts"))

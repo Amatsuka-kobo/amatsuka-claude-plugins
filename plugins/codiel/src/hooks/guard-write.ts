@@ -525,7 +525,13 @@ try {
     )
   }
 
-  if (DOC_PHASES.has(phase)) {
+  // phase が null(intent を始める前)と intent〜dev-plan の間は、書き込みを止めない(#578)。
+  // PR へ進む run では、この間に書いたコードも後の implement・test-loop・review を通る。
+  // 文書の外のファイルをゲートの後にコミットしたときは、次の start-phase が止める
+  if (phase === null || (DOC_PHASES.has(phase) && phase !== "intent-sync"))
+    pass()
+  // intent-sync は test-loop の後にあるので、test-loop を経ないコードが PR へ出ないよう確かめる
+  if (phase === "intent-sync") {
     if (codielRel.startsWith(".codiel/") || codielRel.startsWith("docs/"))
       pass()
     // test-spec が testsDir を docs/ の外に置いた仕様を書けるように、<testsDir>/ も通す

@@ -159,17 +159,15 @@ test("domain 設定下でも spec.md / cases.md はドメイン境界より先�
   }
 })
 
-test("文書フェーズでは domain の判定が働かない(既存の文書フェーズ判定が優先)", () => {
+test("文書フェーズでは domain の判定が働かない", () => {
   const root = setupRun()
   writeArchitecture(root, DOMAINS)
   runTs(CLI, ["set-domain", "--slug", SLUG, "--domain", "backend"], {
     cwd: root
   })
-  // 範囲内(src/server/**)でも文書フェーズなので ask。理由はドメインではなく文書フェーズ
-  const r = hook(root, "Write", path.join(root, "src/server/db.ts"))
-  expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toMatch(/文書フェーズ\(intent\)/)
-  expect(r?.permissionDecisionReason).not.toMatch(/担当範囲/)
+  // 文書フェーズ(intent)はコードへの書き込みを止めず(#578)、ドメインの範囲外も確かめない
+  expect(hook(root, "Write", path.join(root, "src/server/db.ts"))).toBe(null)
+  expect(hook(root, "Write", path.join(root, "src/app/page.ts"))).toBe(null)
   // 範囲外の docs / .codiel は文書フェーズの規則どおり素通し
   expect(hook(root, "Write", path.join(root, "docs/notes.md"))).toBe(null)
   expect(

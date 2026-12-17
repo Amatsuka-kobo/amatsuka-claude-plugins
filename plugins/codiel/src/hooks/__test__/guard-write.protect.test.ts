@@ -87,9 +87,9 @@ test("P-8: implement で testsDir が qa/specs なら qa/specs の spec.md は a
   expect(decision(root, "docs/codiel/tests/units/x.ts/spec.md")).toBe(null)
 })
 
-test("P-9: test-spec で testsDir が qa/specs なら、docs/ の外でも qa/specs の spec.md を通す", () => {
+test("P-9: intent-sync で testsDir が qa/specs なら、docs/ の外でも qa/specs の spec.md を通す", () => {
   const root = setupRun()
-  advanceRunTo(root, "test-spec")
+  advanceRunTo(root, "intent-sync")
   writeConfig(root, JSON.stringify({ testsDir: "qa/specs" }))
   expect(decision(root, "qa/specs/units/x.ts/spec.md")).toBe(null)
   // testsDir の外のコード領域は従来どおり ask
@@ -114,9 +114,9 @@ test("サービスの設定だけが不正なら、実装とテスト仕様の�
   expect(decision(specRoot, "qa/units/x.ts/spec.md")).toBe(null)
 })
 
-test("設定が不正でも、文書フェーズでは testsDir を通す規則だけを外し、docs/ は通す", () => {
+test("設定が不正でも、intent-sync では testsDir を通す規則だけを外し、docs/ は通す", () => {
   const root = setupRun()
-  advanceRunTo(root, "test-spec")
+  advanceRunTo(root, "intent-sync")
   writeConfig(root, JSON.stringify({ testsDir: "/abs/specs" }))
   expect(decision(root, "docs/codiel/tests/units/x.ts/spec.md")).toBe(null)
   expect(decision(root, "src/index.ts")).toBe("ask")

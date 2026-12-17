@@ -1041,7 +1041,9 @@ try {
       `intent \u6587\u66F8(${repoRel})\u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3053\u306E\u30D5\u30A7\u30FC\u30BA\u3067\u306F\u60F3\u5B9A\u3057\u3066\u3044\u307E\u305B\u3093(\u73FE\u5728\u306E\u30D5\u30A7\u30FC\u30BA: ${phase})`
     );
   }
-  if (DOC_PHASES.has(phase)) {
+  if (phase === null || DOC_PHASES.has(phase) && phase !== "intent-sync")
+    pass();
+  if (phase === "intent-sync") {
     if (codielRel.startsWith(".codiel/") || codielRel.startsWith("docs/"))
       pass();
     if (config && (underDir(repoRel, config.testsDir) || underDir(repoRel, config.runsDir)))

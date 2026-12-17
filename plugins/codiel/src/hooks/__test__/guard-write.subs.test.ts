@@ -30,8 +30,8 @@ const decisionOf = (cwd: string, file: string) =>
 test("サブの worktree への書き込みは、サブの state のフェーズで判定する", () => {
   const { main, wt } = setupWorkflowRun()
   advanceSubTo(main, "design")
-  // 文書フェーズのサブは、コードを書けない。サブの文書は書ける
-  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBe("ask")
+  // 文書フェーズのサブは、コードもサブの文書も書ける(#578)
+  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
   expect(
     decisionOf(main, path.join(wt, `docs/codiel/runs/${SLUG}/${SUB}/design.md`))
   ).toBeNull()
@@ -43,6 +43,9 @@ test("サブの worktree への書き込みは、サブの state のフェーズ
   expect(
     decisionOf(main, path.join(wt, `docs/codiel/runs/${SLUG}/${SUB}/design.md`))
   ).toBe("ask")
+  // review のサブは、test-loop と review を経ないコードを書かない
+  advanceSubTo(main, "review")
+  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBe("ask")
 })
 
 test("フェーズを始めていないサブの worktree への書き込みは、人に確かめる", () => {
@@ -121,7 +124,7 @@ test("進行中でないサブと、形の欠けたサブの state では、work
 
 test("マージ済みのサブの worktree は、サブの state で判定しない", () => {
   const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "design")
+  advanceSubTo(main, "review")
   expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBe("ask")
   patchState(main, (s) => {
     for (const e of s.subs ?? []) e.merged = true
@@ -220,7 +223,7 @@ test("Workflow の待ちが残る間は、メインの作業ツリーの .codiel
 
 test("メインの作業ツリーを symlink 越しに指しても、サブの worktree の新しいファイルをサブの state で判定する", () => {
   const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "design")
+  advanceSubTo(main, "review")
   const alias = `${main}-alias`
   fs.symlinkSync(main, alias)
   const viaAlias = path.join(
@@ -331,7 +334,7 @@ test("symlink の後ろに .. を書いたパスへの書き込みは、人に�
 
 test("親が人の判断を待つ間も、サブの worktree への書き込みをサブの state で判定する", () => {
   const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "design")
+  advanceSubTo(main, "review")
   patchState(main, (s) => {
     s.status = "awaiting_human"
   })
