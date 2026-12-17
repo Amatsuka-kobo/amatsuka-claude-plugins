@@ -1,9 +1,10 @@
+import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { runTs } from "../../testing/run-ts.js"
+import { bundledScript, runTs } from "../../testing/run-ts.js"
 
 const HOOK = fileURLToPath(new URL("../delegation-gate.ts", import.meta.url))
 
@@ -388,5 +389,27 @@ describe("フック経路の不変条件", () => {
       JSON.parse(result.stdout).hookSpecificOutput.permissionDecision
     ).toBe("deny")
     expect(projectEntries()).toEqual(before)
+  })
+})
+
+describe("標準入力の待ち", () => {
+  it("標準入力が閉じないときは、待ちを打ち切って終了コード0で終わる", async () => {
+    // Deno は stdin を destroy しても EOF まで終わらないので、打ち切ったときに自分で終える
+    const child = spawn(process.execPath, [bundledScript(HOOK)], {
+      env: environment("1"),
+      stdio: ["pipe", "pipe", "pipe"]
+    })
+    let stderr = ""
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk
+    })
+    const started = performance.now()
+    const code = await new Promise<number | null>((resolve) =>
+      child.on("exit", resolve)
+    )
+    child.stdin.destroy()
+    expect(code).toBe(0)
+    expect(stderr).toContain("delegation-gate: stdin timeout")
+    expect(performance.now() - started).toBeLessThan(10_000)
   })
 })

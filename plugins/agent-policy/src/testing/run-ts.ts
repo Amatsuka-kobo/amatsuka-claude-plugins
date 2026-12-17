@@ -23,6 +23,7 @@ export function bundledScript(script: string): string {
   const cached = bundles.get(script)
   if (cached) return cached
   if (!outDir) {
+    removeStaleBundles()
     const dir = fs.mkdtempSync(path.join(PLUGIN_ROOT, ".test-bundle-"))
     const cleanup = () => fs.rmSync(dir, { recursive: true, force: true })
     process.on("exit", cleanup)
@@ -48,6 +49,19 @@ export function bundledScript(script: string): string {
   })
   bundles.set(script, outfile)
   return outfile
+}
+
+// bun test は exit の後始末を呼ばずに終わり、.test-bundle-* を残す。次に作るときに古いものを消す。
+// ponytail: 10 分より古いものだけを消す。同時に動く別のテストのバンドルを消さないため
+function removeStaleBundles(): void {
+  const limit = Date.now() - 10 * 60 * 1000
+  for (const name of fs.readdirSync(PLUGIN_ROOT)) {
+    if (!name.startsWith(".test-bundle-")) continue
+    const dir = path.join(PLUGIN_ROOT, name)
+    if (fs.statSync(dir).mtimeMs < limit) {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
 }
 
 // exit code・stdout/stderr の契約を検証するテスト用。opts で cwd / input / env を指定できる。
