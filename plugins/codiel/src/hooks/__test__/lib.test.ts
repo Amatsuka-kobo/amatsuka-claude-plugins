@@ -1082,6 +1082,7 @@ test("R1-g0: 開始ディレクトリに設定があれば、codiel も git を�
 })
 
 test("R1-g1: git を実行できないときの .git ディレクトリの境界が metatron と一致する", () => {
+  expect(withoutGit(() => spawnSync("git", ["--version"])).error).toBeDefined()
   const outer = mkTmp("lib-nogit-repo-")
   writeConfig(outer, { version: 1 })
   const repo = path.join(outer, "repo")

@@ -139,7 +139,7 @@ describe("hooks.json の1行で、選んだ実行環境のガードが動く", (
 
   test.each(
     shells
-  )("$name: 不正な値は理由を出して終了コード1になり、ガードは onFailure で止める", (shell) => {
+  )("$name: 不正な値は理由を出して終了コード1になる", (shell) => {
     const r = run(shell, line("PreToolUse", "Bash"), "python", {
       cwd: project,
       tool_name: "Bash",

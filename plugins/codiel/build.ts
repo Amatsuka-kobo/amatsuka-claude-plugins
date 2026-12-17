@@ -40,18 +40,26 @@ for (const [name, entry] of Object.entries(entries)) {
 }
 
 // Bun は CJS の依存の __filename を、ビルドした機械の絶対パスに置き換える。
-// Windows では文字列の中で \\ にエスケープされるので、その形でも探す。ルートのホームディレクトリ(HOME=/)は外す
-const home = os.homedir()
-const roots = [
-  repoRoot,
-  ...(home && path.parse(home).root !== home ? [home] : [])
-]
-const leakedPaths = roots.flatMap((p) => [p, JSON.stringify(p).slice(1, -1)])
+// Windows では文字列の中で \\ にエスケープされるので、その形でも探す。ルートのディレクトリ(HOME=/ など)は外す。
+// `.codiel/worktrees` が HOME=/work に当たらないよう、パスの直後が区切りか引用符のときだけ漏れとみなす
+const roots = [repoRoot, os.homedir()].filter(
+  (p) => p && path.parse(p).root !== p
+)
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+const leakedPattern =
+  roots.length === 0
+    ? null
+    : new RegExp(
+        `(?:${roots
+          .flatMap((p) => [p, JSON.stringify(p).slice(1, -1)])
+          .map(escapeRegExp)
+          .join("|")})(?=[/\\\\"'\`])`
+      )
 let leaked = false
 for (const name of Object.keys(entries)) {
   const file = path.join(outdir, `${name}.mjs`)
   const text = await readFile(file, "utf8")
-  if (leakedPaths.some((p) => text.includes(p))) {
+  if (leakedPattern?.test(text)) {
     console.error(`absolute path leaked into output: ${file}`)
     leaked = true
   }

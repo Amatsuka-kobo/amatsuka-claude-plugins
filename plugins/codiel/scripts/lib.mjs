@@ -203,14 +203,20 @@ function hasDocConfig(dir) {
 function existsGit(dir) {
   return existsSafe(path.join(dir, ".git"));
 }
+function pathKey() {
+  return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+}
+function withPath(value) {
+  return { ...process.env, [pathKey()]: value };
+}
 function gitToplevel(cwd) {
-  const gitPath = (process.env.PATH ?? "").split(path.delimiter).filter((e) => path.isAbsolute(e)).join(path.delimiter);
+  const gitPath = (process.env[pathKey()] ?? "").split(path.delimiter).filter((e) => path.isAbsolute(e)).join(path.delimiter);
   if (gitPath === "")
     return null;
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
-      ...process.platform === "win32" ? {} : { env: { ...process.env, PATH: gitPath } },
+      env: withPath(gitPath),
       encoding: "utf8",
       timeout: 5000,
       windowsHide: true

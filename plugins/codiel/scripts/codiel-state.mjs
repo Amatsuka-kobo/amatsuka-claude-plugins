@@ -203,14 +203,20 @@ import { spawnSync } from "node:child_process";
 import fs2 from "node:fs";
 import path2 from "node:path";
 var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+function pathKey() {
+  return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+}
+function withPath(value) {
+  return { ...process.env, [pathKey()]: value };
+}
 function gitToplevel(cwd) {
-  const gitPath = (process.env.PATH ?? "").split(path2.delimiter).filter((e) => path2.isAbsolute(e)).join(path2.delimiter);
+  const gitPath = (process.env[pathKey()] ?? "").split(path2.delimiter).filter((e) => path2.isAbsolute(e)).join(path2.delimiter);
   if (gitPath === "")
     return null;
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
-      ...process.platform === "win32" ? {} : { env: { ...process.env, PATH: gitPath } },
+      env: withPath(gitPath),
       encoding: "utf8",
       timeout: 5000,
       windowsHide: true
