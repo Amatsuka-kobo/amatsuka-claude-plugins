@@ -516,7 +516,9 @@ function parseCommands(text: string): string[][] | undefined {
     for (let j = shellAt + 1; shellAt !== -1 && j < words.length; j++) {
       if (!isShellCommandOption(words[j])) continue
       // `-o`・`-O` と、束の中の `o`・`O` は、後ろの語を値に取る(`bash -ceuo pipefail '…'`)
-      const optionValues = (w: string) => (w.match(/[oO]/g) ?? []).length
+      // pwsh の `-command` は束ではないので数えない
+      const posix = !/^(pwsh|powershell)/i.test(path.basename(words[shellAt]))
+      const optionValues = (w: string) => (posix ? (w.match(/[oO]/g) ?? []).length : 0)
       let skip = /^-[a-zO]+$/.test(words[j]) ? optionValues(words[j]) : 0
       let v = j + 1
       while (v < words.length) {

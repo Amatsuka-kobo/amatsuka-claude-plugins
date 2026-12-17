@@ -595,6 +595,7 @@ test("heredoc の受け手の直後に空白が無い形と、-c の束の中の
     "bash<<'EOF'\ngit push origin codiel/demo\nEOF",
     "bash<<<'git push origin codiel/demo'",
     "bash -ceuo pipefail 'git push origin codiel/demo'",
+    "pwsh -command 'git push origin codiel/demo'",
     "bash -c -o pipefail 'git push origin codiel/demo'",
     "bash -O extglob -c 'git push origin codiel/demo'",
     "function f { git-push origin codiel/demo; }; f"

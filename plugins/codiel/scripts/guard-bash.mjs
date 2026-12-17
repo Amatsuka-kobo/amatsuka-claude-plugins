@@ -612,7 +612,8 @@ function parseCommands(text) {
     const shellValues = /* @__PURE__ */ new Set();
     for (let j = shellAt + 1; shellAt !== -1 && j < words.length; j++) {
       if (!isShellCommandOption(words[j])) continue;
-      const optionValues = (w) => (w.match(/[oO]/g) ?? []).length;
+      const posix = !/^(pwsh|powershell)/i.test(path3.basename(words[shellAt]));
+      const optionValues = (w) => posix ? (w.match(/[oO]/g) ?? []).length : 0;
       let skip = /^-[a-zO]+$/.test(words[j]) ? optionValues(words[j]) : 0;
       let v = j + 1;
       while (v < words.length) {
