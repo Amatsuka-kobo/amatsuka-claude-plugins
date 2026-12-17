@@ -9,10 +9,11 @@
 | 区分 | 採用技術 |
 | --- | --- |
 | 言語 | TypeScript 6.0(ESM) |
-| ランタイム | Node.js 26.15 |
+| ランタイム | Node.js 26.15・Bun 1.4.5・Deno 2.9.9 |
 
-- Node.js と pnpm のバージョンは `mise.toml` で固定する。
-- バンドルの出力は ESM、拡張子は `.mjs`、esbuild の target は node22 に揃える。
+- ランタイムと pnpm のバージョンは `mise.toml` で固定する。
+- プラグインの CLI は、環境変数 `AMATSUKA_JS_RUNTIME` で選んだランタイムで動かす。
+- バンドルは Bun.build(`target: "node"`)で作り、ESM の `.mjs` を出力する。出力は Node.js 22 以上・Deno 2.9 以上でも動く形に保つ。
 - 共通の開発依存はルートの `package.json` に、プラグイン固有のランタイム依存はそのプラグインの `package.json` に置く。
 
 ## ディレクトリ構成
@@ -28,11 +29,13 @@
 └── plugins/<plugin>/
     ├── .claude-plugin/        [配布宣言] プラグイン名とバージョン
     ├── .grok-plugin/          [配布宣言] Grok Build だけが読む宣言。Grok Build 向けの hook を指す
+    ├── .codex-plugin/         [配布宣言] Codex CLI だけが読む宣言。Codex 向けの MCP サーバーの定義を指す
     ├── skills/ commands/ agents/  [指示] AI が読む手順
     ├── references/            [参照] 複数の指示から共有する規律
     ├── assets/                [参照] 指示層が実行時に読む素材と、Agent 定義へ合成する断片。言語別は assets/<種別>/<言語>/
     ├── workflows/             [指示] Workflow ツールが実行する手書きの JavaScript
     ├── hooks/                 [フック] イベントと実行スクリプトの対応
+    ├── bin/                   [配布物] 実行環境を選ぶランチャー。hook・スキル・MCP サーバーが呼ぶ
     ├── scripts/ dist/         [配布物] 単発実行は scripts/、常駐プロセスは dist/
     ├── src/                   [実装] TypeScript ソース
     ├── docs/                  設計・経緯・不採用案と、開発時のチェックリスト
@@ -54,8 +57,8 @@
 {
   "impl": ["plugins/*/src/**", "plugins/*/build.ts"],
   "prompt": ["plugins/*/skills/**", "plugins/*/agents/**", "plugins/*/commands/**", "plugins/*/references/**", "plugins/*/assets/**", "plugins/*/workflows/**", ".claude/**", ".agents/**"],
-  "bundle": ["plugins/*/scripts/**", "plugins/*/dist/**"],
-  "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/.grok-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "pnpm-workspace.yaml", "tsconfig.json", "biome.json", "vitest.config.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**"],
+  "bundle": ["plugins/*/bin/**", "plugins/*/scripts/**", "plugins/*/dist/**"],
+  "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/.grok-plugin/**", "plugins/*/.codex-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.build.json", "biome.json", "vitest.config.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**", ".gitattributes"],
   "docs": ["ARCHITECTURE.md", "harness-docs/**", "docs/**", "plugins/*/docs/**", "plugins/*/README.md", "README.md", "CLAUDE.md"]
 }
 ```
@@ -113,8 +116,11 @@
 
 - 配布物層(`plugins/*/scripts/`・`plugins/*/dist/`)を手で編集しない。`src/` を変えて `pnpm run build` で再生成する。
 - ShellScript の `plugins/codiel/scripts/install-harness.sh` は、直接編集する。
+- `plugins/*/bin/` のランチャー(`<plugin>-run`・`<plugin>-run.ps1`・`<plugin>-mcp`)は、直接編集する。中身は全プラグインで同じにする。
 - ネイティブコードと辞書は、バンドル・git・`package.json` に入れず、初回に取得して `${CLAUDE_PLUGIN_DATA}` に置く。
 - 取得元の URL と sha256 は、コードに固定する。
+- ネイティブコードの規則は、配布物を大きくしないためにある。数 KB の `plugins/*/bin/<plugin>-mcp.exe` は例外として git に入れる。
+- `.exe` は、ソースから作り直した sha256 をテストで照合する。
 
 ### 読まない文書
 
@@ -143,7 +149,7 @@
 - プラグインを改修したら、`.claude-plugin/plugin.json` のパッチを上げる。
 - メジャーとマイナーは、ユーザーの指示があったときだけ上げる。
 - dev から main にまだ出ていない同じプラグインのバージョンアップがあれば、据え置く。
-- `package.json` と `.grok-plugin/plugin.json` の `version` を、`.claude-plugin/plugin.json` に揃える。
+- `package.json`・`.grok-plugin/plugin.json`・`.codex-plugin/plugin.json` の `version` を、`.claude-plugin/plugin.json` に揃える。
 - 開発中のバージョンには末尾に `-dev` を付け、付けないものをリリース済みとする。
 
 ### 設定と hook
