@@ -95,6 +95,42 @@ describe("ランチャーのファイル", () => {
   )
 })
 
+/** bin/<plugin>-mcp を持つプラグイン(MCP サーバーを持つプラグイン) */
+const mcpPlugins = fs
+  .readdirSync(pluginsDir)
+  .filter((name) =>
+    fs.existsSync(path.join(pluginsDir, name, "bin", `${name}-mcp`))
+  )
+  .sort()
+
+describe("MCP サーバーのランチャーのファイル", () => {
+  test.each(
+    mcpPlugins
+  )("%s: sh のランチャーは全プラグインで同じ中身で、CR を含まず、Windows 用の .exe を並べる", (name) => {
+    const bin = path.join(pluginsDir, name, "bin")
+    const first = path.join(
+      pluginsDir,
+      mcpPlugins[0],
+      "bin",
+      `${mcpPlugins[0]}-mcp`
+    )
+    const sh = fs.readFileSync(path.join(bin, `${name}-mcp`))
+    expect(sh).toEqual(fs.readFileSync(first))
+    expect(sh.includes(0x0d)).toBe(false)
+    expect(fs.existsSync(path.join(bin, `${name}-mcp.exe`))).toBe(true)
+  })
+
+  test.skipIf(process.platform === "win32").each(mcpPlugins)(
+    "%s: sh のランチャーに実行ビットが付いている",
+    (name) => {
+      const mode = fs.statSync(
+        path.join(pluginsDir, name, "bin", `${name}-mcp`)
+      ).mode
+      expect(mode & 0o111).not.toBe(0)
+    }
+  )
+})
+
 describe("hooks.json の1行", () => {
   const cases = migrated.flatMap((name) =>
     hookFiles(name).flatMap((file) =>
