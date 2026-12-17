@@ -6,7 +6,6 @@ import type { RunState, StepState } from "../../codiel-state.js"
 import {
   addWorktree,
   CASES,
-  DOMAINS,
   element,
   git,
   hook,
@@ -15,7 +14,6 @@ import {
   SPEC_DIR,
   setupGitRun,
   worktreeRel,
-  writeArchitecture,
   writeSpec
 } from "./helpers/guard-write-fixtures.js"
 

@@ -1,5 +1,4 @@
 import fs from "node:fs"
-import os from "node:os"
 import path from "node:path"
 import { expect, test } from "vitest"
 import {
@@ -240,4 +239,18 @@ test("サブの domain、Workflow の待ち、symlink を通るパスがあっ�
   fs.mkdirSync(path.join(main, "src/inner"), { recursive: true })
   fs.symlinkSync(path.join(main, "src/inner"), path.join(wt, "s"))
   expect(decisionOf(main, `${wt}/s/../escaped.ts`)).toBeNull()
+})
+
+test("`.codiel` が外を指す symlink でも、サブの worktree のテストの保護と review の確認が効く(PR #587 の R1-1)", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "implement")
+  writeSpec(wt, SPEC_DIR, `tests:\n  - ${RECORDED}`)
+  const real = `${main}-codiel-real`
+  fs.renameSync(path.join(main, ".codiel"), real)
+  fs.symlinkSync(real, path.join(main, ".codiel"), "dir")
+  const viaReal = (rel: string) => path.join(fs.realpathSync(wt), rel)
+  expect(decisionOf(main, viaReal(RECORDED))).toBe("ask")
+  expect(decisionOf(main, path.join(wt, RECORDED))).toBe("ask")
+  advanceSubTo(main, "review")
+  expect(decisionOf(main, viaReal("src/server/a.ts"))).toBe("ask")
 })

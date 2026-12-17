@@ -40,7 +40,7 @@ function setupMappedRun(phase: string): string {
   return root
 }
 
-test("R-1: implement・mapped・domain x で、E2E のレポートはドメイン境界の外でも通す", () => {
+test("R-1: implement・mapped・domain x で、E2E のレポートを通す", () => {
   const root = setupMappedRun("implement")
   expect(decision(root, `${REPORT_DIR}/summary.md`)).toBe(null)
   expect(decision(root, `${REPORT_DIR}/results.json`)).toBe(null)

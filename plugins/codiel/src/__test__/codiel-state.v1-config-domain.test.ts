@@ -8,7 +8,6 @@ import {
   readCodielDirs
 } from "../codiel-state.js"
 import {
-  fullRun,
   init,
   run,
   statePath,

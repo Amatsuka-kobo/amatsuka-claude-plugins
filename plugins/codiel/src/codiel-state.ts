@@ -91,8 +91,8 @@ export interface RunState {
   createdAt: string
   updatedAt: string
   baseBranch?: string
-  // 境界の課し方(設計書 2026-09-15 §5.1)。"mapped" は有効なドメインマップに基づく境界、
-  // "unscoped" は境界を設けないことを run 開始時に明示選択した状態。
+  // ドメインマップの使い方(設計書 2026-09-15 §5.1)。"mapped" は dev-plan をドメインごとに分け、
+  // 担当に担当範囲を渡す。"unscoped" はドメインマップを使わないことを run 開始時に明示選択した状態。
   // init で --domain-mode を省くとキーを持たない。
   // 未記録は「モード未決」として扱い、§0 の判定をやり直す。
   domainMode?: "mapped" | "unscoped"

@@ -518,8 +518,13 @@ try {
   })();
   if (!inside && !sub && !/(^|[\\/])\.\.([\\/]|$)/.test(filePath) && !hasDanglingLink(abs) && !hasDanglingLink(physical) && !hardLinked)
     pass();
-  const wt = WORKTREE_REL_RE.exec(toPosix(path3.relative(mainReal, absReal)));
-  const worktreeRoot = wt ? path3.join(mainReal, wt[1]) : null;
+  const worktreesReal = realpathOrAncestor(
+    path3.join(mainRoot, ".codiel", "worktrees")
+  );
+  const relWorktrees = toPosix(path3.relative(worktreesReal, absReal));
+  const viaWorktrees = relWorktrees !== ".." && !relWorktrees.startsWith("../") && !path3.isAbsolute(relWorktrees);
+  const wt = WORKTREE_REL_RE.exec(toPosix(path3.relative(mainReal, absReal))) ?? (viaWorktrees ? WORKTREE_REL_RE.exec(`.codiel/worktrees/${relWorktrees}`) : null);
+  const worktreeRoot = wt ? isUnder(absReal, path3.join(mainReal, wt[1])) ? path3.join(mainReal, wt[1]) : path3.join(worktreesReal, wt[1].slice(".codiel/worktrees/".length)) : null;
   const codielRel = wt ? wt[2] ?? "" : toPosix(path3.relative(mainRoot, abs));
   const repoRel = wt ? wt[2] ?? "" : toPosix(path3.relative(repoRoot, absReal));
   if (sub && phase === null)

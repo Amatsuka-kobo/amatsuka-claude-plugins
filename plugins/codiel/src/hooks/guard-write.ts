@@ -242,29 +242,26 @@ try {
       "state.json とサブの archive/*.json は codiel-state スクリプト経由でのみ変更できます(フェーズ飛ばし・ゲート偽装の防止)"
     )
 
-  // 基準の異なる 3 つの相対パスを持つ。同じ「rel」で複数を指すと取り違えが起きる。
+  // 基準の異なる 2 つの相対パスを持つ。同じ「rel」で複数を指すと取り違えが起きる。
   //
   // codielRel = codielRoot(`.codiel` を持つ最も近い祖先)基準。判定対象は
   // **ハーネス自身の運用資産の位置**(`.codiel/` 配下か)。
   // repoRel = repoRoot(git ルート)基準。判定対象は **intent 文書とテストの位置**
   // (`state.intent` との一致と `docs/intents/**`、テストの保護と `<testsDir>/`。
   // 設計書 §6.2.1・§6.3.1・§6.8・§6.13.6)。
-  // docRel  = docRoot(契約 §3 規則 1)基準。判定対象は **ドメイン境界の glob**。
   //
-  // 契約 §3 は docRoot と codielRoot が異なる構成(例: repo/.codiel と
-  // repo/sub/metatron.config.json)を正常と定めるため、この 2 つは一致するとは限らない。
-  // repoRoot と codielRoot も、git ルートの下のディレクトリでセッションを始めて
+  // repoRoot と codielRoot は、git ルートの下のディレクトリでセッションを始めて
   // `.codiel` をそこに作った構成(repo/app/.codiel)では一致しない。
   //
   // **相対パスは前処理も異なる。** 揃える相手が違うためである。
   // codielRel は **論理パス基準**(abs をそのまま使う)。基準の findProjectRoot は
   // 論理パスを `path.dirname` で辿るだけで実体化しないので、こちらだけ実体パス化すると
   // symlink 越しの cwd で相対が `../` に落ち、`.codiel/` 免除が外れる。
-  // repoRel と docRel は **実体パス基準**(realpathOrAncestor を通す)。基準の findRepoRoot と
-  // findDocRoot は、git の出力と契約 §3 規則 1 の細目に従って実体パスを返す。
+  // repoRel は **実体パス基準**(realpathOrAncestor を通す)。基準の findRepoRoot は、
+  // git の出力に従って実体パスを返す。
   // 「一貫性のため」どれか 1 つに揃えると、揃えた側の基準関数と食い違って壊れる。
   //
-  // 書き込み先が worktree の中なら、3 つとも worktree の中へ写した基準で取る(下記)。
+  // 書き込み先が worktree の中なら、2 つとも worktree の中へ写した基準で取る(下記)。
   // run は常にメインの作業ツリーで探す(設計書 §6.8 の (a))。cwd が worktree の中でも
   // findMainRoot がメインのルートを返す(mainRoot は state.json の判定の前に求めてある)。
   const run = findActiveRun(mainRoot)
@@ -311,7 +308,7 @@ try {
         `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを判定できません`
       )
     // 進行中でないサブの worktree には、担当もオーケストレーターも書かない。
-    // 人の判断を待つ間に書き込みを通すと、テストの保護とドメインの境界が外れる
+    // 人の判断を待つ間に書き込みを通すと、テストの保護が外れる
     if (st.status !== "active")
       emit(
         "ask",
@@ -369,8 +366,26 @@ try {
   // worktree の中のすべての書き込みが `.codiel/` 配下と判定されて免除される。
   // worktree の位置は実体パスどうしで見る(findMainRoot は cwd のパスの形からルートを得るので、
   // realpathOrAncestor で実体化してから書き込み先の実体パスと比べる)。
-  const wt = WORKTREE_REL_RE.exec(toPosix(path.relative(mainReal, absReal)))
-  const worktreeRoot = wt ? path.join(mainReal, wt[1]) : null
+  // `.codiel` が外を指す symlink の環境では、worktree の実体がメインの作業ツリーの外にある。
+  // その実体の配下も worktree として見分ける(PR #587 の R1-1)
+  const worktreesReal = realpathOrAncestor(
+    path.join(mainRoot, ".codiel", "worktrees")
+  )
+  const relWorktrees = toPosix(path.relative(worktreesReal, absReal))
+  const viaWorktrees =
+    relWorktrees !== ".." &&
+    !relWorktrees.startsWith("../") &&
+    !path.isAbsolute(relWorktrees)
+  const wt =
+    WORKTREE_REL_RE.exec(toPosix(path.relative(mainReal, absReal))) ??
+    (viaWorktrees
+      ? WORKTREE_REL_RE.exec(`.codiel/worktrees/${relWorktrees}`)
+      : null)
+  const worktreeRoot = wt
+    ? isUnder(absReal, path.join(mainReal, wt[1]))
+      ? path.join(mainReal, wt[1])
+      : path.join(worktreesReal, wt[1].slice(".codiel/worktrees/".length))
+    : null
   const codielRel = wt ? (wt[2] ?? "") : toPosix(path.relative(mainRoot, abs))
   const repoRel = wt ? (wt[2] ?? "") : toPosix(path.relative(repoRoot, absReal))
 
@@ -462,7 +477,7 @@ try {
     )
   }
   if (CODE_PHASES.has(phase)) {
-    // テストの保護(設計書 §6.13.6)。ドメイン境界より先に判定する。
+    // テストの保護(設計書 §6.13.6)。
     // 期待結果(spec.md・cases.md)と記録されたテストは test-spec と test-code が書くもので、
     // コードを直すフェーズで書き換えると、テストを実装に合わせる改竄になりうる。
     // fix-loop だけは、所見がテストに向くときに set-test-edit で保護を外せる。
@@ -490,8 +505,7 @@ try {
         )
     }
     // run の文書(設計書 §6.17.6)。書くのは文書フェーズだけなので、コード系フェーズの委譲が
-    // <runsDir>/ を書き換えたら、実行モードと domain によらず人に確かめる。ドメイン境界は
-    // mapped で domain があるときしか働かないので、境界の免除を外すだけでは足りない。
+    // <runsDir>/ を書き換えたら、実行モードによらず人に確かめる。
     // E2E のレポートは runsDir と testsDir が重なる設定でもオーケストレーターが書けるよう、対象外にする。
     // runsDir を決められなければ、test-code を含むコード系フェーズの書き込みをすべて止める。
     if (!config)

@@ -88,7 +88,7 @@ pr・review・triage・finalize の間の変更は、test-loop と review を経
 
 #22(ドメインの境界)と #10(Workflow 中のサブの範囲)は、担当が自分の範囲の外を書くことを止める。範囲の外の変更は git で戻せ、親の run の test-loop と review(fix-loop では回帰と再レビュー)を通るので、AGENTS.md の基準では規則で縛る場面に当たらない。設計書 §18 は 1.4 でゲートを廃止したときにドメインの境界を残し、#10 は #566 で範囲を直して残した。どちらも、この基準ができる前の判断なので見直して外す。#7〜#9 と #19〜#21 は、外す分岐を判定するためのものなので一緒に外す。#7・#8 は Workflow モードで #16・#18 の判定も守っているが、外すと symlink を通した testsDir・runsDir への書き込みが通る水準は標準モードと同じになる。codiel の hook は AI の誤操作を止める安全網であり、意図して組んだ symlink のパスは対象に含めない(README の「hook のガードが止めるもの・止めないもの」)。
 
-外す作業は、#575 の子として起票する Subtask 1 件で行い、#581 の前後比較に含める。その Subtask は次の箇所に追随する。
+外す作業は #585(PR #587)で行い、#581 の前後比較に含める。#585 は次の箇所に追随した。
 
 - guard-write の #7〜#10 と #19〜#22、`worktreeElements`・`toDomainMap`・`withDomainWarnings`。`readDomainsResult`・`findDocRoot` は guard-write の import だけを外す(`readDomainsResult` は `check-intent-env.ts` が、`findDocRoot` は `lib.ts` の `resolveDocPaths` が使う)。`globToRegExp` はほかに使い手が無いので、`lib.ts` の定義と `__test__/lib.test.ts` のテストも消す
 - `src/hooks/__test__/guard-write.domain.test.ts` と、Workflow モードの #7〜#10 のテスト
@@ -97,7 +97,7 @@ pr・review・triage・finalize の間の変更は、test-loop と review を経
 - `skills/orchestrating-runs/references/` の `sub-contract.md`・`phase-implement.md`・`phase-review.md`・`phase-test-code.md`・`phase-test-loop.md` の、ドメインと `step-add --domain` の記述
 - `skills/capturing-intent/SKILL.md` の `--domain-mode`
 - codiel の README の、ドメインマップを境界の判定に使うという記述と、「hook のガードが止めるもの・止めないもの」のドメインの外への確認
-- `codiel-state` の `set-domain`・`clear-domain`・`step-add --domain`・`--domain-mode` を残すかどうか
+- `codiel-state` の `set-domain`・`clear-domain`・`step-add --domain` は消した。`--domain-mode` は、dev-plan をドメインごとに分けて担当範囲を渡すかを決めるので残した
 
 ## 変えないもの
 
