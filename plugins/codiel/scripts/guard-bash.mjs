@@ -1678,7 +1678,7 @@ function rmRecursiveForceOutside(cmd, cwd) {
     return insideTree(p, mode === "scan") || tmps.some((t) => (mode === "exact" ? p !== t : true) && isUnder(p, t));
   };
   for (const { arg, scan } of targets) {
-    if (!/^(\/|~|\$HOME|\$\{HOME\})/.test(arg)) continue;
+    if (!/^(\/|(~|\$HOME|\$\{HOME\})(?=\/|$))/.test(arg)) continue;
     const word = expandHome(arg);
     if (word.startsWith("~")) return true;
     const parts = word.split("/");

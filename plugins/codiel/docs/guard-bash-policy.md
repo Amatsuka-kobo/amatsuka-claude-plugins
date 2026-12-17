@@ -80,6 +80,7 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
   - 引数そのもの(区切りに特殊な文字が無い)のとき、通すのは `/tmp` の下と、作業ツリーの中(ルートそのものと、区切りとして `.git`・`.claude/worktrees`・`.codiel/worktrees` を含むパスを除く)だけにする。
   - 手前で切った親のとき、その配下を消すので、`/tmp` そのものも通す。作業ツリーのルートそのものは止める。
   - どちらも、消す対象が `<root>/.git`・`<root>/.claude/worktrees`・`<root>/.codiel/worktrees` の祖先(`.claude`・`.codiel`)なら止める。
+  - 作業ツリーが `/tmp` の下にあると、`/tmp` は `.git` の祖先になるので、`/tmp/vitest-*` のように `/tmp` で切る削除も止まる。受け入れる誤検知とする。
 - 作業ツリーは、cwd と `cd`・`pushd` の行き先の候補(`cwdCandidatesOf`)のものである(`git rev-parse --show-toplevel`)。ルートがホームかその祖先の作業ツリーは使わない。
 - `find` の `-exec`・`-execdir` の後ろの `rm` は、`{}` の代わりに `find` の始点(`find` と最初の `-` で始まる語の間の語。無ければ `.`)を判定する。絞り込み(`-exec`・`-execdir` より前の `-name`・`-iname`・`-path`・`-ipath`・`-regex`・`-iregex` と、値が 1 以上の `-mindepth`。`-type`・`-mmin`・`-mtime`・`-newer` は数えない)が無ければ始点そのものも消えるので、引数そのものと同じに判定する。あれば、切った親と同じに判定し、作業ツリーのルートも通す。
 

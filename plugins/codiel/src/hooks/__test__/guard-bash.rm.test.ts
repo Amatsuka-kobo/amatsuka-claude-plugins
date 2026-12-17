@@ -76,7 +76,10 @@ test("作業ツリーの中と /tmp の下の削除は、絶対パスで指し�
     "find /tmp -maxdepth 1 -name 'vitest-*' -exec rm -rf {} +",
     // 引数が無い削除
     "find . -name '*.log' | xargs rm -rf",
-    "rm -rf"
+    "rm -rf",
+    // $HOME で始まる別の変数
+    'rm -rf "$HOMEBREW_CACHE/downloads"',
+    "rm -rf $HOMEDIR/build"
   ])
     expect(verdict(root, command), command).toBe(undefined)
 })
