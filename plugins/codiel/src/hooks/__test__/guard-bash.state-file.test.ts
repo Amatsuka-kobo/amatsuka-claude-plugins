@@ -205,8 +205,10 @@ test("別々の相対ディレクトリへの cd が 8 個までは素通し、9
   expect(hook(root, `${nested(8)} && ls`)).toBe(null)
   const r = hook(root, `${nested(9)} && ls`)
   expect(r?.permissionDecision).toBe("deny")
+  expect(r?.permissionDecisionReason).not.toContain("codiel-state")
+  expect(r?.permissionDecisionReason).toContain("cd を減らす")
   expect(r?.permissionDecisionReason).toContain(
-    "cd が多すぎて書き込み先を判定できない"
+    "cd が多すぎて書き込み先を判定できません"
   )
 })
 

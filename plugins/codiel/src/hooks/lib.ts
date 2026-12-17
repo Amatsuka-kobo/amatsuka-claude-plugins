@@ -82,6 +82,11 @@ export function subForPath(
   return null
 }
 
+// 人の判断が要る場面(run を止める・戻り先を決める・adjust に入る)で、エージェントに示す次の手。
+// 委譲先の担当とサブは codiel-state stop を行わない契約なので、報告で返させる
+export const NOTIFY_HUMAN =
+  "人に知らせてください(委譲先の担当とサブは、報告で返してください)"
+
 // Issue と PR の作成を許すフェーズの検査。guard-bash が gh の作成のコマンドに当てる。
 // adjust の間(state が adjust を持つ間)は、Issue の作成を許し、PR の作成を拒む(1.3 設計書 3.2)。
 // 許すときは null、拒むときは理由を返す。
@@ -93,13 +98,13 @@ export function ghPostPhaseProblem(
   if (kind === "issue")
     return phase === "triage" || state.adjust
       ? null
-      : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})`
+      : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})。Issue の起票は、triage フェーズで人に確かめてから行ってください。今のフェーズで Issue が要るなら、${NOTIFY_HUMAN}`
   if (state.adjust)
-    return "adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから作成してください"
+    return `adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、PR が要るなら、${NOTIFY_HUMAN}`
   const testLoopPassed = state.phases["test-loop"]?.status === "passed"
   return phase === "pr" && testLoopPassed
     ? null
-    : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})`
+    : `PR 作成は pr フェーズかつ test-loop 合格後のみ可能です(現在: ${phase}, test-loop passed: ${testLoopPassed})。PR は pr フェーズで作成してください。今のフェーズで PR が要るなら、${NOTIFY_HUMAN}`
 }
 
 // push と見誤った拒否の書き換え方。hook は迷う書き方を push とみなすので、拒否の理由文に添える
@@ -113,12 +118,12 @@ export function pushPhaseProblem(
 ): string | null {
   // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させない(1.3 設計書 3.2)
   if (state.adjust)
-    return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end で adjust を終えてから push してください。${PUSH_FALSE_POSITIVE_HINT}`
+    return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、push が要るなら、${NOTIFY_HUMAN}。${PUSH_FALSE_POSITIVE_HINT}`
   const phase = state.phase
   return ["pr", "fix-loop", "triage", "finalize"].includes(phase as string) &&
     state.phases["test-loop"]?.status === "passed"
     ? null
-    : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})。${PUSH_FALSE_POSITIVE_HINT}`
+    : `push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: ${phase})。今のフェーズで push が要るなら、${NOTIFY_HUMAN}。${PUSH_FALSE_POSITIVE_HINT}`
 }
 
 // base と p を結合したパスを、OS が開くときと同じ順で実体へ辿る。`..` を字句で先に畳まず、

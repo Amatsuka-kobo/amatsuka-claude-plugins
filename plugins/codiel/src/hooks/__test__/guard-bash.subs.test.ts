@@ -14,7 +14,8 @@ import {
   PARENT_BRANCH,
   patchSub,
   SUB_BRANCH,
-  setupWorkflowRun
+  setupWorkflowRun,
+  subStatePath
 } from "./helpers/workflow-fixtures.js"
 
 // ---------------------------------------------------------------------------
@@ -184,6 +185,16 @@ test("読めないサブの state では、サブの文脈の push を人に確�
   })
   const out = hook(main, `cd ${wt} && git push origin ${SUB_BRANCH}`)
   expect(["ask", "deny"]).toContain(out?.permissionDecision)
+  expect(out?.permissionDecisionReason).toContain("人に知らせ")
+})
+
+test("サブの state が壊れていると、不具合として人に知らせる手を理由に示す", () => {
+  const { main, wt } = subAtPr()
+  fs.writeFileSync(subStatePath(main), "{")
+  const out = hook(main, `cd ${wt} && git push origin ${SUB_BRANCH}`)
+  expect(out?.permissionDecision).toBe("ask")
+  expect(out?.permissionDecisionReason).toContain("不具合として人に知らせ")
+  expect(out?.permissionDecisionReason).toContain("報告で返")
 })
 
 test("--base と --head は、書かれた値のすべてを確かめる", () => {
