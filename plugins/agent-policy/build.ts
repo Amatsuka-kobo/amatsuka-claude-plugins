@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
 
 const entries: Record<string, string> = {
@@ -9,6 +10,8 @@ const entries: Record<string, string> = {
 
 const pluginDir = import.meta.dir
 const repoRoot = path.resolve(pluginDir, "../..")
+// 出力のコメントはカレントディレクトリからの相対パスで書かれるので、どこから実行しても同じにする
+process.chdir(pluginDir)
 const outdir = path.join(pluginDir, "scripts")
 
 for (const [name, entry] of Object.entries(entries)) {
@@ -36,7 +39,8 @@ for (const [name, entry] of Object.entries(entries)) {
 let leaked = false
 for (const name of Object.keys(entries)) {
   const file = path.join(outdir, `${name}.mjs`)
-  if ((await readFile(file, "utf8")).includes(repoRoot)) {
+  const text = await readFile(file, "utf8")
+  if (text.includes(repoRoot) || text.includes(os.homedir())) {
     console.error(`absolute path leaked into output: ${file}`)
     leaked = true
   }
