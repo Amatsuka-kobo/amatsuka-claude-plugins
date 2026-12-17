@@ -23,9 +23,6 @@ static int same(const wchar_t *a, const wchar_t *b) {
   return *a == *b;
 }
 
-/* Ctrl+C はランチャーが受け流し、同じコンソールの子が受け取って終わる。
- * SetConsoleCtrlHandler(NULL, TRUE) は子に継承されるので使わない */
-static BOOL WINAPI ignore_ctrl(DWORD t) { (void)t; return TRUE; }
 
 static int run(void) {
   DWORD rl = GetEnvironmentVariableW(L"AMATSUKA_JS_RUNTIME", rt, BUF);
@@ -92,12 +89,12 @@ static int run(void) {
   for (int i = 0; i < 8; i++) lstrcatW(cmd, parts[i]);
 
   /* ランチャーが終わると子孫も終わるよう Job に入れる。
-   * CREATE_BREAKAWAY_FROM_JOB を明示した子孫だけが外れられる */
+   * CREATE_BREAKAWAY_FROM_JOB を明示した子孫だけが外れられる。
+   * 子は CREATE_NO_WINDOW で別のコンソールに置くので、Ctrl+C はランチャーだけが受けて終わり、子は Job が止める */
   HANDLE job = CreateJobObjectW(NULL, NULL);
   static JOBOBJECT_EXTENDED_LIMIT_INFORMATION li;
   li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
   SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li);
-  SetConsoleCtrlHandler(ignore_ctrl, TRUE);
 
   static STARTUPINFOW si;
   si.cb = sizeof si;

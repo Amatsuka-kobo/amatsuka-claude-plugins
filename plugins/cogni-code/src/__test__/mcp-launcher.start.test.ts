@@ -97,15 +97,17 @@ describe("MCP サーバーのランチャー", () => {
   test.each(runtimes)("%s で起動し、9ツールを返す", async (runtime) => {
     const r = await handshake(runtime)
     expect(r.tools, r.stderr).toBe(9)
+    expect(r.code).toBe(0)
   }, 30_000)
 
   test("未設定なら node で起動する", async () => {
     const r = await handshake(undefined)
     expect(r.tools, r.stderr).toBe(9)
+    expect(r.code).toBe(0)
   }, 30_000)
 
   test("不正な値は理由を出して終了コード1になる", async () => {
-    for (const value of ["python", "de­no"]) {
+    for (const value of ["python", "de\u00adno"]) {
       const r = await handshake(value)
       expect(r.tools).toBeNull()
       expect(r.code).toBe(1)

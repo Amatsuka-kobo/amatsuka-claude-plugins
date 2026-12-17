@@ -71,3 +71,12 @@ jobs:
       - run: pnpm vitest run plugins/cogni-code
         env:
           LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"
+      # Claude Code の本体は Bun で動く。Windows で、Git Bash を PATH から外し、Bun の spawn から拡張子の無いパスで .exe が起動することを確かめる
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch '\\Git\\' }) -join ';'
+          if (Get-Command sh -ErrorAction SilentlyContinue) { throw "sh is still in PATH" }
+          bun test --isolate --timeout=20000 plugins/cogni-code/src/__test__/mcp-launcher.start.test.ts
+        env:
+          LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"
