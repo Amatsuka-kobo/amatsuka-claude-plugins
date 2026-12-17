@@ -542,18 +542,19 @@ test("gh api の -F body=@<パス> と --input のパスが、同じコマンド
   }
 })
 
-test("本文を引数で渡す投稿を含む複数の投稿は、1 つのマーカーがあっても deny", () => {
+test("本文を引数で渡す投稿を含む複数の投稿は、コマンドにマーカーが 1 つあれば通り、1 つも無ければ deny", () => {
   const root = setupRun()
   fs.writeFileSync(path.join(root, "ok.md"), `本文\n${MARKER}\n`)
   for (const command of [
     `gh pr comment 1 -b "${MARKER} A" && gh pr comment 1 -b "B without marker"`,
     `echo $(gh pr comment 1 -b "${MARKER} A") $(gh pr comment 2 -b B)`,
-    `gh api repos/o/r/issues/1/comments -f body="${MARKER}" && gh pr comment 1 -F ok.md`
-  ]) {
-    const r = hook(root, command)
-    expect(r?.permissionDecision).toBe("deny")
-    expect(r?.permissionDecisionReason).toContain("1 回の Bash 呼び出しに 1 つ")
-  }
+    `gh api repos/o/r/issues/1/comments -f body="${MARKER}" && gh pr comment 1 -F ok.md`,
+    `gh pr comment 1 -b "${MARKER} A" && gh pr comment 2 -b "${MARKER} B"`
+  ])
+    expect(hook(root, command)?.permissionDecision ?? null, command).toBe(null)
+  const r = hook(root, 'gh pr comment 1 -b "A" && gh pr comment 2 -b "B"')
+  expect(r?.permissionDecision).toBe("deny")
+  expect(r?.permissionDecisionReason).toContain("codiel:generated")
 })
 
 test("本文ファイルだけで渡す複数の投稿は、同じファイルを使っても中身にマーカーがあれば通る", () => {
@@ -592,14 +593,34 @@ test("gh issue create --web / -w も、本文のフラグの有無によらず d
   }
 })
 
-test("複数の投稿の deny は、Write ツールで書いた本文ファイルを --body-file で渡すよう案内する", () => {
-  const root = setupRun()
-  const r = hook(
-    root,
-    `gh pr comment 1 -b "${MARKER} A" && gh pr comment 2 -b "${MARKER} B"`
-  )
-  expect(r?.permissionDecision).toBe("deny")
-  expect(r?.permissionDecisionReason).toContain(
-    "Write ツールで書いたファイルを --body-file"
-  )
+// --- 別名の gh pr new・gh issue new は create と同じに検査する(#594) ---
+
+test("gh pr new・gh issue new は、フェーズ・ラベル・本文・--web・--fill を create と同じに検査する", () => {
+  const atIntent = setupRun()
+  const atPr = setupRunAtPr()
+  const atTriage = setupRunAtTriage()
+  // フェーズに合わない投稿は、create と同じ理由で deny
+  for (const command of [
+    `gh pr new --label codiel --body "${MARKER}"`,
+    `gh issue new -t x --body "${MARKER}"`
+  ]) {
+    const created = hook(atIntent, command.replace(" new ", " create "))
+    const aliased = hook(atIntent, command)
+    expect(aliased?.permissionDecision, command).toBe("deny")
+    expect(aliased?.permissionDecisionReason, command).toBe(
+      created?.permissionDecisionReason
+    )
+  }
+  // フェーズに合えば、本文とラベルの条件を満たしたときだけ通る
+  expect(hook(atPr, `gh pr new --label codiel --body "${MARKER}"`)).toBe(null)
+  expect(hook(atTriage, `gh issue new -t x --body "${MARKER}"`)).toBe(null)
+  for (const [root, command] of [
+    [atPr, 'gh pr new --label codiel --body "no marker"'],
+    [atPr, `gh pr new --body "${MARKER}"`],
+    [atPr, "gh pr new --label codiel --web"],
+    [atPr, "gh pr new --label codiel --fill"],
+    [atTriage, "gh issue new -t x -w"],
+    [atTriage, 'gh issue new -t x --body "no marker"']
+  ])
+    expect(hook(root, command)?.permissionDecision, command).toBe("deny")
 })

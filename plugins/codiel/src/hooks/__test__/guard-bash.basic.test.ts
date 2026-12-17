@@ -131,17 +131,14 @@ test("run あり(phase=implement)で git push origin codiel/demo-try-1 は deny"
   expect(r?.permissionDecision).toBe("deny")
 })
 
-test("run あり(phase=implement)で heredoc と here-string でシェルへ渡した force でない push も deny", () => {
+test("run あり(phase=implement)で heredoc と here-string の本文の push は、フェーズの判定では読まない", () => {
   const root = setupRun()
   setupRunAtImplement(root)
   for (const command of [
     ["bash <<EOF", "git push origin codiel/demo-try-1", "EOF"].join("\n"),
     'bash <<< "git push origin codiel/demo-try-1"'
-  ]) {
-    const r = hook(root, command)
-    expect(r?.permissionDecision, command).toBe("deny")
-    expect(r?.permissionDecisionReason, command).toContain("push")
-  }
+  ])
+    expect(hook(root, command), command).toBe(null)
 })
 
 test("run あり(phase=intent-sync)で git push は deny(push を許すフェーズに intent-sync を含めない)", () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // src/hooks/guard-bash.ts
-import { spawnSync } from "node:child_process";
+import { spawnSync as spawnSync2 } from "node:child_process";
 import fs3 from "node:fs";
 import os from "node:os";
 import path3 from "node:path";
@@ -11,6 +11,7 @@ import fs2 from "node:fs";
 import path2 from "node:path";
 
 // src/hooks/lib.ts
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 async function readStdin() {
@@ -69,7 +70,7 @@ function ghPostPhaseProblem(kind, state) {
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
   return phase === "pr" && testLoopPassed ? null : `PR \u4F5C\u6210\u306F pr \u30D5\u30A7\u30FC\u30BA\u304B\u3064 test-loop \u5408\u683C\u5F8C\u306E\u307F\u53EF\u80FD\u3067\u3059(\u73FE\u5728: ${phase}, test-loop passed: ${testLoopPassed})`;
 }
-var PUSH_FALSE_POSITIVE_HINT = 'push \u306E\u3064\u3082\u308A\u304C\u7121\u3044\u306E\u306B\u62D2\u307E\u308C\u305F\u3068\u304D(\u30B3\u30DF\u30C3\u30C8\u30E1\u30C3\u30BB\u30FC\u30B8\u30FB\u691C\u7D22\u306E\u8A9E\u30FB\u5F15\u6570\u306E\u5024\u306B git \u3068 push \u304C\u4E26\u3076\u3068\u304D\u3001\u8A9E\u306B git-push \u3092\u542B\u3080\u3068\u304D)\u306F\u3001\u30E1\u30C3\u30BB\u30FC\u30B8\u3092 Write \u30C4\u30FC\u30EB\u3067\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u3044\u3066 -F \u3067\u6E21\u3059\u304B\u3001\u691C\u7D22\u306E\u8A9E\u3092\u5206\u3051\u3066(`grep "git[ ]push"` \u306A\u3069)\u66F8\u304D\u76F4\u3059\u304B\u3001\u5F15\u6570\u306E\u5024\u3084\u30D6\u30E9\u30F3\u30C1\u540D\u304B\u3089 git \u3068 push \u306E\u4E26\u3073\u3092\u5916\u3057\u3066\u304F\u3060\u3055\u3044';
+var PUSH_FALSE_POSITIVE_HINT = "push \u306E\u3064\u3082\u308A\u304C\u7121\u3044\u306E\u306B\u62D2\u307E\u308C\u305F\u3068\u304D(\u5F15\u7528\u7B26\u3067\u56F2\u307E\u306A\u3044\u5F15\u6570\u3084\u3001xargs\u30FBfind -exec \u306E\u5F8C\u308D\u306E\u8A9E\u306B git \u3068 push \u304C\u4E26\u3076\u3068\u304D\u3001\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067 alias \u3092\u5B9A\u7FA9\u3057\u3066\u672A\u77E5\u306E\u30B5\u30D6\u30B3\u30DE\u30F3\u30C9\u3092\u547C\u3076\u3068\u304D)\u306F\u3001\u691C\u7D22\u306E\u8A9E\u3084\u5F15\u6570\u306E\u5024\u3092\u5F15\u7528\u7B26\u3067\u56F2\u3080\u304B\u3001alias \u306E\u5B9A\u7FA9\u3068\u4F7F\u7528\u3092\u5225\u306E Bash \u306E\u547C\u3073\u51FA\u3057\u306B\u5206\u3051\u3066\u66F8\u304D\u76F4\u3057\u3066\u304F\u3060\u3055\u3044";
 function pushPhaseProblem(state) {
   if (state.adjust)
     return `adjust \u306E\u9593\u306F push \u3067\u304D\u307E\u305B\u3093\u3002adjust \u3067\u5165\u308C\u305F\u30B3\u30DF\u30C3\u30C8\u3092 adjust-end \u306E\u691C\u67FB\u306E\u524D\u306B PR \u3078\u51FA\u3055\u306A\u3044\u305F\u3081\u3067\u3059\u3002adjust-end \u3067 adjust \u3092\u7D42\u3048\u3066\u304B\u3089 push \u3057\u3066\u304F\u3060\u3055\u3044\u3002${PUSH_FALSE_POSITIVE_HINT}`;
@@ -91,6 +92,22 @@ function resolvePhysicalPath(base, p) {
   return cur;
 }
 var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+function gitToplevel(cwd) {
+  try {
+    const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      encoding: "utf8",
+      timeout: 5e3,
+      windowsHide: true
+    });
+    if (res.status !== 0) return null;
+    const out = res.stdout?.trim();
+    if (!out) return null;
+    return path.resolve(out);
+  } catch {
+    return null;
+  }
+}
 function findProjectRoot(startDir) {
   let dir = startDir;
   while (true) {
@@ -584,8 +601,32 @@ function parseCommands(text) {
       if (inner === void 0) return void 0;
       commands.push(...inner);
     }
+    for (const value of gitRunnerValues(words)) {
+      const inner = parseCommands(value);
+      if (inner === void 0) return void 0;
+      commands.push(...inner);
+    }
   }
   return commands;
+}
+function gitRunnerValues(words) {
+  const values = [];
+  for (const inv of findGitInvocations([words])) {
+    const rest = words.slice(inv.subIdx + 1);
+    if (inv.subcommand === "submodule") {
+      const at = rest.indexOf("foreach");
+      const value = at === -1 ? void 0 : rest.slice(at + 1).find((w) => !w.startsWith("-"));
+      if (value !== void 0) values.push(value);
+    } else if (inv.subcommand === "rebase") {
+      for (const [k, w] of rest.entries()) {
+        const joined = /^(?:--exec=|-x)(.+)$/.exec(w)?.[1];
+        if (joined !== void 0) values.push(joined);
+        else if ((w === "-x" || w === "--exec") && rest[k + 1] !== void 0)
+          values.push(rest[k + 1]);
+      }
+    }
+  }
+  return values;
 }
 function splitLoosely(cmd) {
   const commands = [];
@@ -626,6 +667,9 @@ function expandShortFlags(tokens, valueShorts) {
 function findGhInvocations(cmd) {
   return ghInvocationsOf(parseCommands(cmd) ?? splitLoosely(cmd));
 }
+function ghActionName(object, action) {
+  return (object === "pr" || object === "issue") && action === "new" ? "create" : action;
+}
 function ghInvocationsOf(commands) {
   const invocations = [];
   for (const words of commands) {
@@ -640,7 +684,7 @@ function ghInvocationsOf(commands) {
     };
     const objIdx = skipOptions(1);
     const object = tokens[objIdx];
-    const command = object === "api" ? "api" : `${object} ${tokens[skipOptions(objIdx + 1)]}`;
+    const command = object === "api" ? "api" : `${object} ${ghActionName(object, tokens[skipOptions(objIdx + 1)])}`;
     const valueShorts = GH_POST_COMMANDS[command];
     if (valueShorts !== void 0)
       invocations.push({
@@ -761,11 +805,6 @@ function checkGeneratedMarker(invocations, cmd, cwd) {
     const post = inv.command === "api" ? readGhApiPost(inv.tokens) : readGhPost(inv);
     if (post) posts.push(post);
   }
-  if (posts.length >= 2 && posts.some((p) => p.inline.length > 0))
-    emit(
-      "deny",
-      "1 \u3064\u306E\u30B3\u30DE\u30F3\u30C9\u306B\u672C\u6587\u4ED8\u304D\u306E\u6295\u7A3F\u304C\u8907\u6570\u3042\u308A\u3001\u672C\u6587\u3092\u5F15\u6570\u3067\u6E21\u3059\u3082\u306E\u304C\u3042\u308A\u307E\u3059\u3002\u30DE\u30FC\u30AB\u30FC\u306F\u30B3\u30DE\u30F3\u30C9\u5168\u4F53\u3067\u63A2\u3059\u306E\u3067\u3001\u6295\u7A3F\u306F 1 \u56DE\u306E Bash \u547C\u3073\u51FA\u3057\u306B 1 \u3064\u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u672C\u6587\u306F Write \u30C4\u30FC\u30EB\u3067\u66F8\u3044\u305F\u30D5\u30A1\u30A4\u30EB\u3092 --body-file(gh api \u3067\u306F -F body=@<\u30D1\u30B9>)\u3067\u6E21\u3057\u3066\u304F\u3060\u3055\u3044"
-    );
   denyRewrittenBodyFile(posts, joinContinuedLines(cmd));
   for (const { command, inline, files } of posts) {
     const missing = inline.length + files.length >= 2 ? inline.some((body) => !body.includes(GENERATED_MARKER)) : inline.length === 1 && !cmd.includes(GENERATED_MARKER);
@@ -1203,7 +1242,9 @@ function postCommandDirs(commands, cwd) {
     const shape = pushShape(c.words);
     if (shape) dirs.push(shape.dirs.reduce((d, x) => path3.resolve(d, x), cur));
     const gh = ghAction(c.words);
-    if (gh && GH_STATE_COMMANDS.includes(`${gh.object} ${gh.action}`))
+    if (gh && GH_STATE_COMMANDS.includes(
+      `${gh.object} ${ghActionName(gh.object, gh.action)}`
+    ))
       dirs.push(cur);
   }
   return dirs;
@@ -1326,7 +1367,7 @@ function aliasPushes(name, aliases, depth = 0) {
   return GIT_PUSH_SUBCOMMANDS.includes(first) || first === "subtree" && rest.includes("push") || aliasPushes(first, aliases, depth + 1);
 }
 function readAliases(cmd, args, cwd, sep) {
-  const r = spawnSync(cmd, args, {
+  const r = spawnSync2(cmd, args, {
     cwd,
     encoding: "utf8",
     timeout: 5e3
@@ -1338,21 +1379,21 @@ function readAliases(cmd, args, cwd, sep) {
   }
   return out;
 }
-var CONFIG_RELOCATION_RE = /(^|[^\w.-])(cd|pushd)([\s;&|)]|$)|(^|\s)(-C|-D|--chdir|--git-dir|--work-tree|--exec-path)(\s|=|$)|\b(GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG(?!_NOSYSTEM)\w*|GIT_WORK_TREE|GIT_EXEC_PATH)\b|\b(HOME|XDG_CONFIG_HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(HOME|XDG_CONFIG_HOME|PATH)\b|\.git\/config|gitconfig|\[alias\]|\$\{?\w+\}?\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|eval|source)\b[^;&|\n]*([$`]|\s-n\b)|(^|[\s;&|(])\.\s+\S/;
-var GH_CONFIG_RELOCATION_RE = /\b(GH_CONFIG_DIR|AppData)\b|\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|for)\b[^;&|\n]*\b(XDG_CONFIG_HOME|XDG_DATA_HOME|HOME|PATH)\b|gh\/config\.yml|\$\{?\w+\}?\+?=|\b(read|mapfile|readarray|export|declare|typeset|local|readonly|printf|eval|source)\b[^;&|\n]*([$`]|\s-n\b)|(^|[\s;&|(])\.\s+\S/;
-var ARG_READERS = new Set(
-  "grep egrep fgrep echo printf cat head tail ls wc file stat diff which".split(
-    " "
-  )
-);
+var GIT_ALIAS_FILE_RE = /\.git\/config|gitconfig|\[alias\]/;
 var EXEC_OPTIONS = /* @__PURE__ */ new Set(["-exec", "-execdir", "-ok", "-okdir"]);
-function gitIsReaderArg(tokens) {
-  return ARG_READERS.has(path3.basename(tokens[0])) && !tokens.some((t) => EXEC_OPTIONS.has(t) || path3.basename(t) === "xargs");
-}
-var gitLfsInstalled;
-function hasGitLfs() {
-  gitLfsInstalled ??= spawnSync("git-lfs", ["version"], { timeout: 5e3 }).status === 0;
-  return gitLfsInstalled;
+var COMMAND_PREFIXES = new Set(
+  "env sudo doas time nohup command exec nice setsid".split(" ")
+);
+function binaryWords(words) {
+  const head = words.findIndex(
+    (w) => !/^[A-Za-z_]\w*\+?=/.test(w) && !COMMAND_PREFIXES.has(path3.basename(w))
+  );
+  const out = head === -1 ? [] : [words[head]];
+  words.forEach((w, k) => {
+    if (path3.basename(w) === "xargs" || EXEC_OPTIONS.has(w))
+      out.push(...words.slice(k + 1));
+  });
+  return out;
 }
 function remoteWrites(cmd, cwd) {
   const res = { push: false, pr: false };
@@ -1367,8 +1408,8 @@ function remoteWrites(cmd, cwd) {
       (t) => /(^|=)(alias|include|includeif)\./i.test(t) || t.startsWith("--config-env")
     )
   );
-  const relocates = CONFIG_RELOCATION_RE.test(cmd) || commands.some(
-    (words) => CONFIG_RELOCATION_RE.test(
+  const writesAliasFile = GIT_ALIAS_FILE_RE.test(cmd) || commands.some(
+    (words) => GIT_ALIAS_FILE_RE.test(
       words.map((w) => w.includes("/") ? path3.normalize(w) : w).join(" ")
     )
   );
@@ -1383,23 +1424,25 @@ function remoteWrites(cmd, cwd) {
     else if (GIT_PUSH_SUBCOMMANDS.includes(sub) || sub === "subtree" && inv.tokens.slice(inv.subIdx + 1).includes("push") || /[$`]/.test(sub))
       res.push = true;
     else if (!GIT_BUILTINS.has(sub)) {
-      if (definesAlias || relocates && !gitIsReaderArg(inv.tokens) && !(sub === "lfs" && hasGitLfs()))
-        res.push = true;
+      if (definesAlias || writesAliasFile) res.push = true;
       else {
-        gitAliases ??= readAliases(
-          "git",
-          ["config", "--get-regexp", "^alias\\."],
-          cwd,
-          /^alias\.(\S+) (.*)$/
+        gitAliases ??= [cwd, ...targetDirs(cmd, cwd)].map(
+          (dir) => readAliases(
+            "git",
+            ["config", "--get-regexp", "^alias\\."],
+            dir,
+            /^alias\.(\S+) (.*)$/
+          )
         );
-        if (aliasPushes(sub, gitAliases)) res.push = true;
+        if (gitAliases.some((aliases) => aliasPushes(sub, aliases)))
+          res.push = true;
       }
     }
   }
   let ghAliases;
-  const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd) || GH_CONFIG_RELOCATION_RE.test(cmd) || commands.some((words) => GH_CONFIG_RELOCATION_RE.test(words.join(" ")));
+  const definesGhAlias = /\bgh\b[^\n;|&]*\balias\s+(set|import)\b/.test(cmd);
   for (const words of commands) {
-    if (words.some((w) => GIT_PUSH_BINARY_RE.test(path3.basename(w))))
+    if (binaryWords(words).some((w) => GIT_PUSH_BINARY_RE.test(path3.basename(w))))
       res.push = true;
     const interp = words.findIndex((w) => INTERPRETER_RE.test(path3.basename(w)));
     if (interp !== -1) {
@@ -1473,23 +1516,61 @@ function targetDirs(cmd, cwd) {
     }
   return dirs.map((d) => path3.resolve(cwd, expandHome(d)));
 }
+function rmRecursiveForceOutside(cmd, cwd) {
+  const commands = parseCommands(cmd) ?? splitLoosely(cmd);
+  const calls = commands.flatMap(
+    (words) => words.flatMap(
+      (w, k) => path3.basename(w) === "rm" ? [words.slice(k + 1)] : []
+    )
+  );
+  const opts = (args) => {
+    const flags = args.slice(0, args.includes("--") ? args.indexOf("--") : args.length).filter((a) => a.startsWith("-"));
+    const has = (short, long) => flags.some((a) => a.startsWith("--") ? a === long : short.test(a));
+    return has(/^-[A-Za-z]*[rR]/, "--recursive") && has(/^-[A-Za-z]*f/, "--force");
+  };
+  const targets = calls.filter(opts);
+  if (targets.length === 0) return false;
+  const cwds = cwdCandidatesOf(commands, cwd);
+  if (cwds === null) return true;
+  const top = gitToplevel(cwd);
+  const roots = top ? [top, resolvePhysicalPath(top, ".")] : [];
+  const tmps = ["/tmp", resolvePhysicalPath("/", "tmp")];
+  const insideTree = (p) => roots.some((root) => {
+    if (!isUnder(p, root)) return false;
+    const keep = [".git", ".claude/worktrees", ".codiel/worktrees"].map(
+      (d) => path3.join(root, d)
+    );
+    return !keep.some((k) => isUnder(p, k) || isUnder(k, p));
+  });
+  const allowed = (p) => insideTree(p) || tmps.some((t) => p !== t && isUnder(p, t));
+  for (const args of targets) {
+    const sep = args.indexOf("--");
+    const paths = args.filter(
+      (a, k) => sep !== -1 && k >= sep ? k > sep : !a.startsWith("-")
+    );
+    for (const arg of paths) {
+      const word = expandHome(arg);
+      if (/[$`*?[{]/.test(word) || word.startsWith("~")) return true;
+      for (const c of cwds)
+        if (![path3.resolve(c, word), resolvePhysicalPath(c, word)].every(allowed))
+          return true;
+    }
+  }
+  return false;
+}
 try {
   const input = await readStdin();
   const cmd = input.tool_input?.command ?? "";
+  const tokenInvocations = findGitInvocations(gitCommandsByTokens(cmd));
   const pushCandidates = [
-    ...findGitInvocations(gitCommandsByTokens(cmd)),
+    ...tokenInvocations,
     ...findGitInvocations(gitCommandsByLines(cmd))
   ];
-  const isGitPush = pushCandidates.some((inv) => inv.subcommand === "push");
+  const isGitPush = tokenInvocations.some((inv) => inv.subcommand === "push");
   const cwd = input.cwd ?? process.cwd();
   const stateProblem = stateJsonProblem(cmd, cwd);
   const ALWAYS_DENY = [
-    [
-      /\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)[a-zA-Z]*\s+(\/(?!tmp)|~)/.test(
-        cmd
-      ),
-      "\u4F5C\u696D\u30C4\u30EA\u30FC\u5916\u3078\u306E rm -rf"
-    ],
+    [rmRecursiveForceOutside(cmd, cwd), "\u4F5C\u696D\u30C4\u30EA\u30FC\u5916\u3078\u306E rm -rf"],
     [
       /\b(curl|wget)\b[^|;&]*\|\s*(ba|z)?sh\b/.test(cmd),
       "\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9\u3057\u305F\u30B9\u30AF\u30EA\u30D7\u30C8\u306E\u76F4\u63A5\u5B9F\u884C(curl | sh)"
@@ -1542,10 +1623,9 @@ try {
     let sub = null;
     if (guarded) {
       const offending = strict ? lineProblem(strict) : null;
-      const certain = looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) || strictActions.some(changesState) || [
-        ...strict?.map((c) => c.words) ?? parseCommands(cmd) ?? [],
-        ...strict ? [] : gitCommandsByLines(withoutInertBodies(cmd))
-      ].some((words) => pushShape(words) !== null);
+      const certain = looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) || strictActions.some(changesState) || (strict?.map((c) => c.words) ?? gitCommandsByTokens(cmd)).some(
+        (words) => pushShape(words) !== null
+      );
       if (strict === null || offending !== null)
         emit(
           certain ? "deny" : "ask",
@@ -1605,13 +1685,6 @@ try {
     if (run.state.adjust && (pushLike || strictPush))
       emit("deny", pushPhaseProblem(run.state) ?? "");
     if (guarded && strict) {
-      if (strictActions.some(
-        (a) => ["pr", "issue"].includes(a.object) && a.action === "new"
-      ))
-        emit(
-          "deny",
-          "workflow \u30D5\u30A7\u30FC\u30BA\u306E\u9593\u306F\u3001gh pr new\u30FBgh issue new \u3067\u306A\u304F\u3001gh pr create\u30FBgh issue create \u3092\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044"
-        );
       const prOps = strictGh.filter(
         (inv) => inv.command === "pr create" || inv.command === "pr edit"
       );

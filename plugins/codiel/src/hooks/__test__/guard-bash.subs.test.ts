@@ -110,6 +110,24 @@ test("サブの文脈の Issue の作成を拒否する", () => {
   ).toBe("deny")
 })
 
+test("別名の gh pr new・gh issue new も、サブの state と create と同じ条件で判定する(#594)", () => {
+  const { main, wt } = subAtPr()
+  const PR_NEW = PR_CREATE.replace(" create ", " new ")
+  expect(
+    decisionOf(main, `cd ${wt} && ${PR_NEW} --base ${PARENT_BRANCH}`)
+  ).toBeNull()
+  for (const cmd of [
+    `cd ${wt} && ${PR_NEW}`,
+    `cd ${wt} && ${PR_NEW} --base main`,
+    `cd ${wt} && gh issue new --title t --body "${MARKER}"`
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
+  advanceSubTo(main, "implement")
+  expect(
+    decisionOf(main, `cd ${wt} && ${PR_NEW} --base ${PARENT_BRANCH}`)
+  ).toBe("deny")
+})
+
 test("親とサブ、または別々の作業ツリーにまたがる push は、拒否する", () => {
   const { main, wt } = subAtPr()
   const out = hook(
@@ -534,9 +552,9 @@ test("値を取るフラグの値が - で始まる PR の操作と、gh pr new 
     `gh -R o/r pr new --title t`
   ])
     expect(decisionOf(main, cmd), cmd).toBe("deny")
-  // 読めない行の gh pr new は、人に確かめる
+  // 読めない行の gh pr new は、gh pr create と同じに止める
   expect(decisionOf(main, "gh pr new --title t --body x; echo $PWD")).toBe(
-    "ask"
+    "deny"
   )
   // new という語を持つだけの gh のコマンドは止めない
   expect(decisionOf(main, "gh issue list --search new")).toBeNull()
@@ -580,12 +598,13 @@ test("gh の操作の語の前にオプションを書いた行と、gh を行�
     "gh -t pr issue create --title x"
   ])
     expect(decisionOf(main, cmd), cmd).toBe("deny")
+  // 別名の new は create と同じに読むので、前置きを付けても止める
   for (const cmd of [
     "time gh pr new --title t --body x --base main",
     "env gh issue new --title t",
     "command gh pr new --title t --base main"
   ])
-    expect(decisionOf(main, cmd), cmd).toBe("ask")
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
   // -R と --repo は、操作の語の前に書ける
   expect(decisionOf(main, "gh -R o/r pr view 12")).toBeNull()
   expect(decisionOf(main, "gh --repo=o/r pr edit 12 --add-label x")).toBeNull()
@@ -666,15 +685,17 @@ test("push も PR の操作も含まない git と gh のコマンドは、workf
     expect(decisionOf(main, cmd), cmd).toBeNull()
 })
 
-test("1 語の中に push か PR の操作を書いたコマンド(bash -c など)は、人に確かめる", () => {
+test("1 語の中に push か PR の操作を書いたコマンド(bash -c など)は、push なら人に確かめ、gh の起動なら止める", () => {
   const { main } = subAtPr()
+  expect(
+    decisionOf(main, `bash -c 'git push origin --delete ${PARENT_BRANCH}'`)
+  ).toBe("ask")
   for (const cmd of [
     "bash -c 'gh pr new --title t --base main'",
     "sh -c 'gh issue new --title t'",
-    `bash -c 'git push origin --delete ${PARENT_BRANCH}'`,
     "env -S 'gh pr new --title t'"
   ])
-    expect(decisionOf(main, cmd), cmd).toBe("ask")
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
 })
 
 test("パスとファイルの名前に git と push の語が並ぶだけの行は止めない", () => {
@@ -701,7 +722,9 @@ test("パスとファイルの名前に git と push の語が並ぶだけの行
   expect(
     decisionOf(main, `cd "${wt}" && bash -c 'git push origin other'`)
   ).toBe("ask")
-  expect(decisionOf(main, "xargs -I{} sh -c 'gh pr new --title t'")).toBe("ask")
+  expect(decisionOf(main, "xargs -I{} sh -c 'gh pr new --title t'")).toBe(
+    "deny"
+  )
 })
 
 test("コマンドの名前によらず、1 語の中に書いた push と PR の操作は人に確かめる", () => {
@@ -718,10 +741,13 @@ test("コマンドの名前によらず、1 語の中に書いた push と PR �
     `X=1 bash -c 'git${IFS}push origin codiel/demo:main'`,
     `nice bash -c 'git${IFS}push origin codiel/demo:main'`,
     `ssh localhost 'git${IFS}push origin main'`,
-    "flock /tmp/l sh -c 'gh pr new --title t'",
     `stdbuf -oL bash -c 'gh${IFS}pr${IFS}create --base main'`
   ])
     expect(decisionOf(main, `cd "${wt}" && ${tail}`), tail).toBe("ask")
+  // gh の起動は、別名の new も create と同じに止める
+  expect(decisionOf(main, "flock /tmp/l sh -c 'gh pr new --title t'")).toBe(
+    "deny"
+  )
 })
 
 // phase-workflow.md の「ブランチの作り直し」の手順8・「マージ」の手順7・「サブを外す」の手順3と4の
