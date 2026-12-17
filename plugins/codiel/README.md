@@ -414,15 +414,19 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - `gh api` と `curl` で GitHub の API に送る、コミットを運ぶ書き込み
     - REST: `contents/<パス>` への PUT・DELETE、`git/refs` への POST(ref の作成)、`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<ブランチ>/rename` への POST、`pulls/<番号>/update-branch` への PUT
     - GraphQL: `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`
-  - git の alias(同じコマンドの `-c alias.…`・`git config alias.…`・`include.path` での取り込み、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、`git-push` の直接の実行(`xargs git-push` を含む)、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias(本文が `api` で始まる alias は展開した `gh api` として読む)
+  - git の alias(同じコマンドの `-c alias.…`・`git config alias.…`・`include.path` での取り込み、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、コマンドの位置と `xargs`・`find -exec` の後ろの `git-push`、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias(本文が `api` で始まる alias は展開した `gh api` として読む)
+  - `gh pr new`・`gh issue new`。gh が `create` の別名として受けるので、`create` と同じフェーズ・本文・ラベルの条件で止めます。
   - `python3 -c`・`node -e` など、インタプリタの `-c`・`-e` の値に書いたコードの中の `git push`・`gh pr create`(`xargs python3 -c`・`pnpm exec node -e` のように前置きのコマンドがあっても読む)
   - `env -S`・`env --split-string` の値に書いたコマンド
-  - heredoc と here-string でシェルへ渡す本文の push(`xargs git push`・`eval "git push"`・`$(git push)`・`find -exec git push` を含む)
-  - alias と外部のサブコマンドを読む置き場を変えうる書き方を含むコマンドでは、git の組み込みでないサブコマンドを、alias の中身を読まずに push とみなします。置き場を変えうる書き方は、`cd`・`pushd`、`-C`・`-D`・`--chdir`・`--git-dir`・`--exec-path`、`GIT_DIR`・`GIT_CONFIG_*`・`GIT_EXEC_PATH` の名前、`HOME`・`XDG_CONFIG_HOME`・`PATH` への代入と `read`・`export` など、代入の組み込みコマンドの引数の `$`、`source`・`.` による読み込み、`.git/config` への直接の書き込みです。コマンドの先頭が `grep` や `echo` など引数を読むだけのコマンドで、`xargs`・`find -exec` を含まないときは、その引数の `git` を数えません。push でない alias(`cd x && git st`)も止まるので、push できないフェーズでは組み込みのサブコマンドで書いてください。gh の alias と拡張も、`GH_CONFIG_DIR` などへの代入で置き場を変えると PR の作成と push の両方とみなします。
+  - `xargs git push`・`eval "git push"`・`$(git push)`・`find -exec git push` と、`git submodule foreach` の値・`git rebase` の `-x`・`--exec` の値に書いた push。`bash -c` と同じく、値を中のコマンドとして読みます。
+  - git の alias は、hook の cwd と、`cd`・`pushd`・`-C`・`--chdir` で指したディレクトリの設定から読み、中身が push なら止めます。同じコマンドで alias を定義しているとき(`-c alias.…`・`git config alias.…`・`include.path`・`--config-env`・`.git/config` や `gitconfig` への書き込み・`[alias]`)は、設定にまだ無いので、git の組み込みでないサブコマンドを push とみなします。gh も、同じコマンドの `gh alias set`・`gh alias import` の後は、未知のコマンドを PR の作成と push の両方とみなします。push でない alias(`cd x && git st`)は止めません。
+  - 作業ツリー外への `rm -rf`。`rm` の起動ごとに、再帰(`-r`・`-R`・`--recursive`)と強制(`-f`・`--force`)の両方があるとき、引数を `cd` の行き先の候補を基準に解き、`..` と symlink を解決して判定します。通すのは、cwd の作業ツリーの中と `/tmp` の下です。作業ツリーの中でも、`.git`・`.claude/worktrees`・`.codiel/worktrees` と、それらを含む `.claude`・`.codiel`・作業ツリーのルートは止めます。変数・コマンド置換・グロブを含む引数は解けないので止めます。cwd が git の作業ツリーの外なら、`/tmp` の下だけを通します。
   - hook の cwd がプロジェクトの外でも、`git -C <プロジェクト>`・`cd <プロジェクト> &&` で指したプロジェクトの run で判定します。指した先に active な run が複数あれば、すべてで判定し、どれかが拒めば拒みます。
 - GraphQL に送る中身を読めないとき(`--input -`・`-d @-`・読めないファイル)は、PR の作成と push の両方とみなします。REST はメソッドとエンドポイントで決めるので、中身を読めなくても書き込みとみなしません。`@<パス>` をファイルとして読むのは、`gh api` の `-F`・`--field`・`--input` と、`curl` のデータのオプション・`-F`・`-T` だけです。`gh api` の `-f` の `@` は文字列のまま送ります。
 - run の中で `gh api`・`curl`・hub などで作る PR は、`codiel` ラベルを付けられないので、フェーズを問わず拒みます。workflow フェーズの間は、`gh api`・`curl` によるブランチへの書き込みも拒みます。宛先のブランチを確かめられないためです。
-- 止めないもの: 引数の組み立てを意図的に変えた回避(heredoc や `eval` の中の投稿など)と、hook の matcher が対象にしないツールです。MCP サーバーのツールによる書き込みには、GitHub の MCP サーバーを含めて hook が掛かりません。次の書き方も見分けません。
+- 止めないもの: 引数の組み立てを意図的に変えた回避(`bash <<EOF` や `bash <<< "…"` でシェルへ渡す本文の投稿など)と、hook の matcher が対象にしないツールです。MCP サーバーのツールによる書き込みには、GitHub の MCP サーバーを含めて hook が掛かりません。次の書き方も見分けません。
+  - 設定の置き場を環境変数や `--git-dir` で変えた alias(`GIT_DIR`・`HOME`・`XDG_CONFIG_HOME`・`GH_CONFIG_DIR` など)。`cd`・`-C` で指したディレクトリ以外の alias は読みません。
+  - 1 つのコマンドに本文付きの投稿が複数あるとき、一部の本文にマーカーが無いこと。マーカーはコマンド全体で探します。
   - スクリプトのファイルの中の push と PR の作成(`python3 deploy.py`・`./push.sh`)
   - コマンド名を変数で渡した起動(`$G push`)
   - `GIT_COMMON_DIR` などの環境変数で、別のリポジトリを指した push
@@ -432,12 +436,11 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - Bash による `.codiel/config.json` の書き換えのうち、symlink を通したパスと、`truncate`・`perl -i`・`python3 -c` など、拒否の対象に挙げたコマンド以外による書き込み
 - guard-write は、プロジェクトとリポジトリの外(一時ディレクトリやプラグインのデータ置き場)への Edit・Write を判定せずに通します。run の間も、バックグラウンドで動く他のプラグイン(会話の記録など)が外の一時ファイルを書けるようにするためです。外のパスが symlink を通してプロジェクトの中を指すとき(symlink の後ろの `..` を含む)と、指す先がまだ無い symlink のときは、中への書き込みとして判定します。
 - 書き込む内容の秘密情報は検査しません。秘密情報の混入は、review の security 観点が差分の文脈から所見にします。
-- 迷う書き方は push とみなします。heredoc でシェルへ渡す本文の push を拾うため、引用符の中や引数の中の `git push` と、語の中の `git-push` も push と読みます。push できないフェーズでは、次のようなコマンドも拒まれます。止めた adjust の run がある間も同じです。
-  - `git commit -m "… git push …"`
-  - `grep "git push" docs`
-  - `node scripts/codiel-state.mjs stop --reason "git push の前"`
-  - `git checkout -b fix/git-push`
-  - 拒まれたときは、メッセージを Write ツールでファイルに書いて `git commit -F <ファイル>` で渡すか、検索の語を分けて(`grep "git[ ]push" docs`)書き直してください。
+- force push と main・master への push は、迷う書き方も止めます。heredoc でシェルへ渡す本文の push を拾うため、引用符の中や引数の中でも読みます。次のようなコマンドも拒まれます。
+  - `git commit -m "… git push --force …"`
+  - `grep "git push origin main" docs`
+  - 拒まれたときは、メッセージを Write ツールでファイルに書いて `git commit -F <ファイル>` で渡してください。
+- フェーズの判定に使う push は、字句解析で読んだコマンドの起動だけを数えます。引用符の中や引数の中の `git push`、`git checkout -b fix/git-push` のようなブランチ名の `git-push` は、push と読みません。`git-push` の語は、コマンドの位置と `xargs`・`find -exec` の後ろだけを読みます。引用符で囲まない `echo git push` の並びと、`xargs` の後ろの語は push とみなすので、push できないフェーズでは引用符で囲んでください。止めた adjust の run がある間も同じです。
 - finalize の間に Bash で製品のファイルを書き換えてコミットすることは止めません。Edit・Write による書き込みは guard-write が確認を出しますが、Bash は書き込み先を字句で特定できず、finalize には intent の更新のコミットと E2E のレポートを消す `git rm` の正当な手順があるためです。
 - パスの解釈が割れるとき(字句で畳んだパスと、symlink を辿った実体のパス)は、どちらかで保護対象に当たれば拒否します。
 
