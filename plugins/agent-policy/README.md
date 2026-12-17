@@ -8,9 +8,14 @@ Claude Code を使うときのエージェント運用方針を、スキルと�
 
 方針スキル自体に依存はありません。
 
-SessionStart フックと delegation gate は Node.js で動作します。`node` が PATH 上にあり、バージョンが 22 以上である必要があります。
+SessionStart フック・delegation gate・`/agent-policy:setup-agents` のスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` で選び、未設定なら Node.js を使います。
 
-Claude Code 本体はネイティブバイナリで配布され Node.js を同梱しないため、未導入の場合は別途インストールしてください。
+- 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
+- Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
+- Windows では Git Bash が無くても動作します。サンドボックスの中の PowerShell ツールからは、スキルのスクリプトを起動できません。
+- 実行ポリシーに従わせる設定(`CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY=1`)で、実行ポリシーが Restricted か AllSigned だと、PowerShell ツールからスキルのスクリプトを起動できません。
+
+Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
 
 ## 導入
 
@@ -56,6 +61,7 @@ Marketplace から `agent-policy` をインストールします。
 | 変数名 | 用途 | 既定値 |
 | --- | --- | --- |
 | `AMATSUKA_AGENT_AUTO_INJECTION` | 注入プロファイルの選択(`none` / `claude` / `custom`) | 未設定(`none` と同じ) |
+| `AMATSUKA_JS_RUNTIME` | hook とスクリプトを動かす実行環境(`node` / `bun` / `deno`)。それ以外の値ではスクリプトを起動しない | 未設定(`node` と同じ) |
 | `ANTHROPIC_BASE_URL` | custom 構成の外部モデルを照会するプロキシのベース URL | 未設定 |
 | `ANTHROPIC_AUTH_TOKEN` | `/v1/models` 照会の Bearer 認証トークン | 未設定 |
 | `ANTHROPIC_API_KEY` | Bearer トークンが無い場合の `/v1/models` 照会用 API キー | 未設定 |
@@ -129,9 +135,9 @@ setup-agents を再実行すると、生成の前に役割マーカー付きの�
 
 ```bash
 # tools 行から指定したツールを外す。--tools "*" は、tools 欄の無い定義に役割の既定ツールの行を足す
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --prune-tools --name <定義のファイル名> --tools Agent --dir "$PWD"
+agent-policy-run setup-agents.mjs --prune-tools --name <定義のファイル名> --tools Agent
 # agent-policy-role 行を指定した役割 ID の並びに置き換える。--roles "" で行を消す
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --rewrite-roles --name <定義のファイル名> --roles code-review --dir "$PWD"
+agent-policy-run setup-agents.mjs --rewrite-roles --name <定義のファイル名> --roles code-review
 ```
 
 `--prune-tools` が扱うのは、`tools` が 1 行のカンマ区切りで書かれた定義だけです。block 配列・flow 配列・引用符や括弧や `#` を含む定義と、同じキーが複数行ある定義は書き換えず、手で直す箇所として報告します。`--rewrite-roles` は、廃止済みの ID と解決できない ID を受け付けません。改行コードが CRLF の定義は、点検と書き換えの対象外です。
@@ -175,7 +181,7 @@ setup-agents が扱う推奨モデル ID は次の 9 種です。
 実際に使うエイリアスは、プロキシの `/v1/models` と、次に書く部分一致の規則で決まります。現在の既定値と、live のエイリアスとの一致は、次のコマンドで確かめられます。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-live-models --scope custom --dir "$PWD"
+agent-policy-run setup-agents.mjs --list-live-models --scope custom
 ```
 
 外部モデルは、プロキシの `/v1/models` にあるエイリアスを部分一致で認識します。既定の `model` 値と名前が違っていても(`claude-gpt6-sol`、`claude-gpt-6.1-sol-pro` など)同じモデルとして扱います。
@@ -307,6 +313,11 @@ gate は、このプラグインの外のスキルやコマンドが定める手
 ```
 
 `<user>` は実際のユーザー名に置き換えてください。示されたスキルを読めない委譲先は、作業に入らず差し戻します。
+
+## 0.21.12-dev の改修で変わる挙動
+
+- hook と `/agent-policy:setup-agents` のスクリプトを、`AMATSUKA_JS_RUNTIME` で選んだ実行環境(Node.js・Bun・Deno)で動かします。プラグインの `bin/` に置いたランチャー(`agent-policy-run`)が実行環境を選びます。
+- スクリプトはプロジェクトのルートから実行し、`--dir` を省くとカレントディレクトリを対象にします。
 
 ## 0.21.11-dev の改修で変わる挙動
 

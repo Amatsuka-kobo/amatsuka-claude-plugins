@@ -228,6 +228,8 @@ Claude モデルだけの `claude` プロファイルと、GPT / Grok を含め�
 
 環境変数 `AMATSUKA_AGENT_AUTO_INJECTION` にプロファイルを指定することで、SessionStart hookで規律スキルを使用するように促すことができます。 `none(規定値)` / `claude` / `custom` から選んでください。
 
+hook とスクリプトは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
+
 ### prompt-smith
 
 AI が読み手となる指示書(CLAUDE.md・SKILL.md・コマンド定義・Agents 定義・`references/` 配下の文書・他)を、無駄なく理解しやすい形に設計・改善するプラグインです。

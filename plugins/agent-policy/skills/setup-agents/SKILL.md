@@ -1,7 +1,7 @@
 ---
 name: setup-agents
 description: Agent 定義を、モデルと役割を選んでプロジェクトの .claude/agents/ に生成するウィザード。Claude のモデルだけで構成するか、外部ベンダーのモデルも候補に含めるかを最初に選ぶ。ユーザーが「エージェントをセットアップして」「agent-policy の setup」等と明示的に依頼したとき、または SessionStart フックがエイリアス不一致を通知したときに必ず使用する。役割名の表示と生成される定義の本文はユーザーの使用言語に合わせる。接続済みの MCP サーバーを検出し、許可するものを選んで tools へ入れられる。明示的な依頼があったときのみ使い、自律的には発動しない。
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" *), Edit(**/.claude/agent-policy/roles/**), AskUserQuestion
+allowed-tools: Bash(agent-policy-run setup-agents.mjs *), PowerShell(agent-policy-run setup-agents.mjs *), Edit(**/.claude/agent-policy/roles/**), AskUserQuestion
 disallowed-tools: Write
 ---
 
@@ -13,10 +13,10 @@ disallowed-tools: Write
 
 ## 書き込みと対話の規律
 
-- `.claude/agents/` のファイルを `Write` / `Edit` で直接編集しない。差分確認と生成は必ず次の CLI で行う。コマンドは対象プロジェクトのルートから実行し、`--dir "$PWD"` を渡す。
+- `.claude/agents/` のファイルを `Write` / `Edit` で直接編集しない。差分確認と生成は必ず次の CLI で行う。コマンドは対象プロジェクトのルートから実行する。
 
   ```bash
-  node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" ... --dir "$PWD"
+  agent-policy-run setup-agents.mjs ...
   ```
 
 - `Edit` を使ってよいのは、CLI が作成した `.claude/agent-policy/roles/<lang>/` 配下の翻訳断片だけである。それ以外のファイルを編集しない。
@@ -66,25 +66,25 @@ disallowed-tools: Write
 1. live models を照会する。応答の `ok` と `reason` を保持する。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-live-models --scope <claude|custom> --dir "$PWD"
+   agent-policy-run setup-agents.mjs --list-live-models --scope <claude|custom>
    ```
 
 2. 会話の使用言語から決めた `lang` を使う。`lang` が `ja` / `en` 以外なら、翻訳断片の状態を確認する。`missing` または `stale` があれば、質問や scaffold をせず、対話モードで翻訳を準備するよう案内してエラーで終了する。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --check-fragments --lang <lang> --dir "$PWD"
+   agent-policy-run setup-agents.mjs --check-fragments --lang <lang>
    ```
 
 3. 既存定義を点検し、役割に許可されていないツールを外す。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-coverage --lang <lang> --scope <claude|custom> --dir "$PWD"
+   agent-policy-run setup-agents.mjs --list-coverage --lang <lang> --scope <claude|custom>
    ```
 
    応答の `definitions` のうち、`toolsFormat` が `csv` で `retiredRoles` が空の定義について、`disallowedTools` から `*` を除いたツールを外す。外すツールが無い定義には `--prune-tools` を実行しない。`--name` には `file` のファイル名から `.md` を除いた値を渡す。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --prune-tools --name <file の名前> --tools <tool,...> --dir "$PWD"
+   agent-policy-run setup-agents.mjs --prune-tools --name <file の名前> --tools <tool,...>
    ```
 
    `disallowedTools` が `*` だけの定義、`toolsFormat` が `other` の定義、`retiredRoles` を持つ定義は変更しない。
@@ -92,7 +92,7 @@ disallowed-tools: Write
 4. 次のコマンドで、役割ごとの推奨モデル定義を保持マージ生成する。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --write --merge --recommended --scope <claude|custom> --lang <lang> --dir "$PWD"
+   agent-policy-run setup-agents.mjs --write --merge --recommended --scope <claude|custom> --lang <lang>
    ```
 
    custom の照会成功時は、各役割の推奨候補を順に調べ、live にエイリアスがある最初のモデルを採る。エイリアスは CLI が部分一致で判定するので、既定エイリアスと名前が違っても当たる。Claude のモデルは必ず実在するため、最初の Claude モデルで採用を止める。照会に失敗したときは各役割の先頭候補を採り、`warnings` に実在検証なしの警告が入る。
@@ -146,7 +146,7 @@ disallowed-tools: Write
 質問を組み立てる前に、既存の役割マーカー付き定義を取得する。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-coverage --lang <lang> --scope claude --dir "$PWD"
+agent-policy-run setup-agents.mjs --list-coverage --lang <lang> --scope claude
 ```
 
 応答の `modelBreakdown` の `claude` と `external` の合計が 1 以上なら、その値をそのまま「Claude のモデル <claude> 件、外部ベンダー <external> 件」の形で質問文に書く。<> の中は実際の値に置き換える。定義を自分で数え直さない。合計が 0 なら、内訳は書かない。
@@ -158,7 +158,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-coverage --lang <la
 live models を取得する。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-live-models --scope <claude|custom> --dir "$PWD"
+agent-policy-run setup-agents.mjs --list-live-models --scope <claude|custom>
 ```
 
 この応答の `ok` / `reason` を保持し、照会が成功したかどうかだけを決める。モデル候補はここで組み立てない。候補は 5n と 5b で、`--list-coverage` の `candidates` を使う。
@@ -172,7 +172,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-live-models --scope
 推奨の役割集合が、プロジェクトの既存定義でどこまで埋まっているかを取得する。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-coverage --lang <lang> --scope <claude|custom> --dir "$PWD"
+agent-policy-run setup-agents.mjs --list-coverage --lang <lang> --scope <claude|custom>
 ```
 
 この応答の `roles` は `RECOMMENDED` の全 RoleId を対象にし、各要素は `id`、`label`、`kind`(`impl` / `readonly`)、`defaultName`、`candidates`(`modelId`・`model`・`recommended`)、`coveredBy` を返す。`uncovered` は `coveredBy` が空の役割だけである。
@@ -201,13 +201,13 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-coverage --lang <la
    - 削除または絞り込みを選んだツールは、定義ごとにまとめて外す。`*` の絞り込みには `--tools "*"` を渡す。
 
      ```bash
-     node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --prune-tools --name <file の名前> --tools <tool,...> --dir "$PWD"
+     agent-policy-run setup-agents.mjs --prune-tools --name <file の名前> --tools <tool,...>
      ```
 
    - 「廃止 ID を外す」を選んだ定義は、`roles` だけを残した並びでマーカー行を書き換える。`roles` が空なら `--roles ""` を渡し、マーカー行を消す。
 
      ```bash
-     node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --rewrite-roles --name <file の名前> --roles <roles をカンマ区切り> --dir "$PWD"
+     agent-policy-run setup-agents.mjs --rewrite-roles --name <file の名前> --roles <roles をカンマ区切り>
      ```
 
    - 両コマンドには `--scope` と `--lang` を渡さない(CLI が受け付けない)。
@@ -243,13 +243,13 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-coverage --lang <la
 1. 翻訳断片の状態を取得する。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --check-fragments --lang <lang> --dir "$PWD"
+   agent-policy-run setup-agents.mjs --check-fragments --lang <lang>
    ```
 
 2. `missing` と `stale` がともに空なら次へ進む。どちらかがあれば、`--scaffold-fragments` を実行する前に、`stale` の既存訳があれば退避するよう促す。scaffold は stale のファイルを英語ソースで上書きするため、既存の訳は失われる。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --scaffold-fragments --lang <lang> --dir "$PWD"
+   agent-policy-run setup-agents.mjs --scaffold-fragments --lang <lang>
    ```
 
 3. 応答の `written` にある各ファイルを `Edit` で翻訳する。翻訳するのは本文と frontmatter の `label` / `description` だけである。`id` / `kind` / `tools` / `source-lang` / `source-hash` は変更しない。節見出しは英語のまま保つ。合成器は見出しで節を突き合わせるためである。
@@ -266,7 +266,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-coverage --lang <la
 `--scope claude` では Claude 用の割り当てを使い、custom では `RECOMMENDED` を使う。次のコマンドで生成対象の差分を取得する。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --check --recommended --scope <claude|custom> --lang <lang> --dir "$PWD"
+agent-policy-run setup-agents.mjs --check --recommended --scope <claude|custom> --lang <lang>
 ```
 
 新規生成と再生成は、ステップ 1b で最後に取った `--list-coverage` で振り分ける。
@@ -301,7 +301,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --check --recommended --sc
 ステップ 5n と 5c は、ここで選んだサーバーを使う。接続済みサーバーを取得する。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-mcp --dir "$PWD"
+agent-policy-run setup-agents.mjs --list-mcp
 ```
 
 `--list-mcp` が失敗した場合、または `servers` が 0 件なら、何も質問せず、ステップ 5n の MCP の質問を省く。成功したときは、次を順に行う。
@@ -357,13 +357,13 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-mcp --dir "$PWD"
    まず生成対象を確認する。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --check --model-id <model-id> --lang <lang> --name <name> --model <model-value> --roles <この 1 役割> [--vendor <gpt|grok|claude|none>] --omit-claude-md <true|false> --scope <claude|custom> --dir "$PWD"
+   agent-policy-run setup-agents.mjs --check --model-id <model-id> --lang <lang> --name <name> --model <model-value> --roles <この 1 役割> [--vendor <gpt|grok|claude|none>] --omit-claude-md <true|false> --scope <claude|custom>
    ```
 
    確認後に生成する。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --write --model-id <model-id> --name <name> --model <model-value> --roles <この 1 役割> [--vendor <gpt|grok|claude|none>] [--mcp-servers "<server,...>"] [--mcp-deny <tool,...>] --omit-claude-md <true|false> --scope <claude|custom> --lang <lang> --dir "$PWD"
+   agent-policy-run setup-agents.mjs --write --model-id <model-id> --name <name> --model <model-value> --roles <この 1 役割> [--vendor <gpt|grok|claude|none>] [--mcp-servers "<server,...>"] [--mcp-deny <tool,...>] --omit-claude-md <true|false> --scope <claude|custom> --lang <lang>
    ```
 
 ### ステップ 5: 再生成の生成範囲の確認
@@ -436,7 +436,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --list-mcp --dir "$PWD"
 定義ごとに次の個別コマンドで保持マージ生成する。`--recommended` は使わない。複数の役割を持つ定義も 1 回だけ実行する。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-agents.mjs" --write --merge --model-id <modelId> --name <file の名前> --model <model 値> --roles <定義の roles> [--vendor <vendor>] [--mcp-servers "<server,...>"] [--mcp-deny <tool,...>] [--replace <description,preamble>] [--omit-claude-md <true|false>] --scope <claude|custom> --lang <lang> --dir "$PWD"
+agent-policy-run setup-agents.mjs --write --merge --model-id <modelId> --name <file の名前> --model <model 値> --roles <定義の roles> [--vendor <vendor>] [--mcp-servers "<server,...>"] [--mcp-deny <tool,...>] [--replace <description,preamble>] [--omit-claude-md <true|false>] --scope <claude|custom> --lang <lang>
 ```
 
 - `--model-id` には、定義の `modelId` か、ステップ 5b で決めたモデル ID を渡す。
