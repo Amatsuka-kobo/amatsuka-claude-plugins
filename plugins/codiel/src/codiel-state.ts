@@ -15,7 +15,12 @@ import {
   ownCommitsSince,
   rawDiff
 } from "./git.js"
-import { findMainRoot, gitToplevel } from "./hooks/lib.js"
+import {
+  findMainRoot,
+  gitToplevel,
+  readDomainsResult,
+  resolveDocPaths
+} from "./hooks/lib.js"
 
 export type PhaseStatus =
   | "pending"
@@ -3227,6 +3232,18 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     })
     if (latest.state.implement) writeState(latest.statePath, latest.state)
     return ok(plan)
+  }
+
+  // ARCHITECTURE のパスとドメインマップの状態を JSON 1 行で返す。run を要しない。
+  // 起点は --dir か cwd(root はメインの作業ツリーなので使わない)
+  if (cmd === "doc-paths") {
+    const dir = flags.dir ?? process.cwd()
+    const p = resolveDocPaths(dir)
+    const d = readDomainsResult(dir)
+    process.stdout.write(
+      `${JSON.stringify({ architecture: p.architecture, domains: d.domains, unreadable: d.unreadable, warnings: [...p.warnings, ...d.warnings] })}\n`
+    )
+    return undefined
   }
 
   // .codiel/config.json の testsDir・runsDir・ticket・vcs・ticketProject・hosts を返す(設計書 §6.13.4)。run を要しない

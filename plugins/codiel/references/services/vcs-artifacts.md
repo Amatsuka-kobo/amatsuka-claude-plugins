@@ -30,7 +30,7 @@ printf 'protocol=https\nhost=<アカウント ID>.artifacts.cloudflare.net\nuser
 - Workflow モードの親: `git push -u origin <親ブランチ>` を実行する。サブのブランチは、origin に置かない。
 - サブの担当: 行わない。
 
-失敗したときは、`node <plugin-root>/scripts/codiel-state.mjs mark-ask <今のフェーズ> --slug <slug>` の後にエラーと「使えないとき」の設定を示して人の対応を待ち、`resume` してからやり直す。
+失敗したときは、`codiel-run codiel-state.mjs mark-ask <今のフェーズ> --slug <slug>` の後にエラーと「使えないとき」の設定を示して人の対応を待ち、`resume` してからやり直す。
 
 ## 親ブランチを取り込む
 
