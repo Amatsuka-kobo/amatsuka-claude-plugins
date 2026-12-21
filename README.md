@@ -11,11 +11,24 @@
 
 ここには簡易的に利用方法を記載します。詳しくは[公式のドキュメント](https://code.claude.com/docs/ja/discover-plugins)を参照してください。
 
-### Node.js のインストール
+### JavaScript の実行環境のインストール
 
-あまつか Claude Plugins は、TypeScript で開発を行っています。
-プラグイン同梱のスクリプトはバンドルされた JavaScript であるため、npm install などは必要としませんが node コマンドを使用しているため、Node.js が必要となります。
-任意の方法で Node.js が動く環境をご準備ください。
+プラグインに同梱したスクリプトはバンドル済みの JavaScript なので、npm install などは要りません。
+スクリプトを動かすために、Node.js 22 以上・Bun・Deno 2.9 以上のどれか1つを入れてください。
+Windows では Git Bash は要らず、hook は PowerShell で動きます。
+
+どの実行環境で動かすかは、環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを設定して選びます。未設定なら Node.js で動きます。
+Claude Code では、`~/.claude/settings.json` の `env` に書くと、hook と MCP サーバーにも渡ります。
+
+```json
+{
+  "env": {
+    "AMATSUKA_JS_RUNTIME": "bun"
+  }
+}
+```
+
+ほかの値を設定すると、hook とスクリプトはエラーで止まります。
 
 ### Marketplace の追加
 
@@ -43,7 +56,7 @@ Marketplace を追加後、このリポジトリにあるプラグインをイ�
 
 ## Claude Code 以外のハーネスで使う
 
-一部のプラグインは、Codex CLI・Grok Build・Antigravity でも使えます。Codex CLI 0.174.0・Grok Build 1.0.106・Antigravity 1.5.27 で確かめています。Node.js が必要な点は Claude Code と同じです。
+一部のプラグインは、Codex CLI・Grok Build・Antigravity でも使えます。Codex CLI 0.174.0・Grok Build 1.0.106・Antigravity 1.5.27 で確かめています。JavaScript の実行環境が必要な点と、`AMATSUKA_JS_RUNTIME` で選べる点は Claude Code と同じです。
 
 ### Codex CLI
 
@@ -180,7 +193,7 @@ AI による上記文書への書き込み口を CLI に一本化し、書式の
 
 3 つのコマンドは、箇条書きが 7 項目を超えるセクションを、作業の対象ごとに `###` の小見出しで分けます。起草した草案は、サブエージェントが削る行と縮める行の一覧を返し、AI が採った分だけを当てて短くします。草案は小見出しごとに、何が変わるかの 1 行の要約・現行との差分・確認してほしい点の順で示します。書き込む前の差分も小見出しごとに、1 行の要約・差分・承認の順で示します。小見出しの構成が変わるセクションは、セクション全体を 1 つの差分で示します。
 
-`## 禁止事項` に `metatron:checks` の定義を添えると、`metatron check` が ECMAScript の相対パスの import の禁止を LLM なしで検査し、違反をファイルと行番号つきで返します。`pnpm run lint` などに組み込めます。
+`## 禁止事項` に `metatron:checks` の定義を添えると、`metatron check` が ECMAScript の相対パスの import の禁止を LLM なしで検査し、違反をファイルと行番号つきで返します。`bun run lint` などに組み込めます。
 
 「今後はこうして」「覚えておいて」と頼まれたときは、`placing-instructions` スキルが CLAUDE.md・rules・スキル・hook・memory・ARCHITECTURE のどこに置くかを判定して案を示します。
 
@@ -282,7 +295,7 @@ Web システム開発のベストプラクティスを、領域ごとのスキ�
 
 言語サーバー(LSP)に問い合わせて、コードの診断とシンボルの情報を返す MCP プラグインです。読み取り専用の9つのツールを提供します。
 
-Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます(Antigravity は 0.2.1-dev で未確認)。MCP サーバーは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
+Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます(Antigravity は 0.2.2-dev で未確認)。MCP サーバーは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
 
 言語ごとの LSP プラグインを入れなくても、プラグイン1つで、PATH にある言語サーバーを使えます。18の言語サーバーの定義を内蔵し、設定ファイルで追加できます。言語サーバー自体は同梱しないので、利用者が導入します。
 
