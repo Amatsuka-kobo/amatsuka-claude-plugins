@@ -529,7 +529,7 @@ function comparisonKey(abs, caseInsensitive) {
 }
 var SKILL_LINE = "更新は Skill ツールで metatron:updating-architecture を起動し、その手順で行ってください。";
 function architectureReason(hit, config, cli) {
-  const cliLine = `CLI の絶対パスと入力の書式: node ${cli} get config`;
+  const cliLine = `CLI の入力の書式: metatron-run metatron.mjs get config(metatron-run が見つからないときは node "${cli}" get config)`;
   if (hit !== config.architectureRelative) {
     const quoted = `'${hit.replace(/'/g, "'\\''")}'`;
     return [

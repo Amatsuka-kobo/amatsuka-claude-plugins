@@ -3874,8 +3874,9 @@ function metatronCliPath() {
   const pluginRoot = path10.resolve(path10.dirname(here), "..", "..");
   return path10.join(pluginRoot, "scripts", "metatron.mjs");
 }
+var CLI_COMMAND = "metatron-run metatron.mjs";
 function commandLine(args) {
-  return `node ${metatronCliPath()} ${args}`;
+  return `${CLI_COMMAND} ${args}`;
 }
 var INPUT_SCHEMAS = {
   "stage-architecture": {
@@ -3885,7 +3886,7 @@ var INPUT_SCHEMAS = {
   }
 };
 var USAGE_LINES = [
-  "usage: node <plugin-root>/scripts/metatron.mjs <subcommand> [options]",
+  `usage: ${CLI_COMMAND} <subcommand> [options]`,
   "",
   "読み取り(常に exit 0):",
   "  get config",
@@ -3960,6 +3961,7 @@ function runGetConfig(ctx) {
     })),
     cli: {
       path: metatronCliPath(),
+      command: CLI_COMMAND,
       stageArchitecture: commandLine("stage-architecture --input <path>"),
       commitArchitecture: commandLine("commit-architecture --staging-id <id>"),
       initConfig: commandLine("init-config"),

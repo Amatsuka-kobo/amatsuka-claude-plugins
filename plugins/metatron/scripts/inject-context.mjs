@@ -792,8 +792,9 @@ function metatronCliPath(env) {
 }
 function cliLines(cli) {
   return [
-    `全文取得は次の CLI を使う(絶対パス。M = ${cli}):`,
-    "  読む:     node M get architecture",
+    "全文取得は次の CLI を使う:",
+    "  読む:     metatron-run metatron.mjs get architecture",
+    `metatron-run が見つからないときは、node "${cli}" get architecture で呼ぶ。`,
     "※長い入力は一時ファイルへ書き、--input <path> で渡す(CLI の呼び出し規約)。"
   ];
 }

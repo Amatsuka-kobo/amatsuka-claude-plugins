@@ -433,6 +433,9 @@ test("stage-architecture → commit-architecture で対象セクションだけ�
   expect(stagedJson.ok).toBe(true)
   expect(stagedJson.valid).toBe(true)
   expect(typeof stagedJson.stagingId).toBe("string")
+  expect(stagedJson.next).toBe(
+    `metatron-run metatron.mjs commit-architecture --staging-id ${stagedJson.stagingId as string}`
+  )
   const diff = stagedJson.diff as Record<string, unknown>
   expect(diff.unified as string).toContain("+- Node.js")
 
@@ -681,12 +684,21 @@ test("S14: get config は gotchas と features を返さず、案内は残るサ
   expect(json.gotchas).toBeUndefined()
   expect(json.features).toBeUndefined()
   expect(Object.keys(json.cli as Record<string, unknown>).sort()).toEqual([
+    "command",
     "commitArchitecture",
     "initConfig",
     "moveArchitecture",
     "path",
     "stageArchitecture"
   ])
+  const cli = json.cli as Record<string, string>
+  expect(cli.command).toBe("metatron-run metatron.mjs")
+  expect(cli.stageArchitecture).toBe(
+    "metatron-run metatron.mjs stage-architecture --input <path>"
+  )
+  expect(cli.commitArchitecture).toBe(
+    "metatron-run metatron.mjs commit-architecture --staging-id <id>"
+  )
   expect(Object.keys(json.inputSchemas as Record<string, unknown>)).toEqual([
     "stage-architecture"
   ])
