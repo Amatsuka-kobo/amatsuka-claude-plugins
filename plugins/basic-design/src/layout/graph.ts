@@ -12,7 +12,21 @@ import type {
 
 import { labelWidth } from "./geometry.js"
 
-const elk = new ELK()
+// elk-worker.min.js は `self` が定義済みだと Worker を export しない(bun・deno は定義済み)。
+// ELK は Worker を new ELK() の中で読むので、その間だけ隠す
+const selfDescriptor = Object.getOwnPropertyDescriptor(globalThis, "self")
+if (selfDescriptor)
+  Object.defineProperty(globalThis, "self", {
+    value: undefined,
+    configurable: true,
+    writable: true
+  })
+let elk: InstanceType<typeof ELK>
+try {
+  elk = new ELK()
+} finally {
+  if (selfDescriptor) Object.defineProperty(globalThis, "self", selfDescriptor)
+}
 const BASE = {
   "elk.algorithm": "layered",
   "elk.edgeRouting": "ORTHOGONAL",

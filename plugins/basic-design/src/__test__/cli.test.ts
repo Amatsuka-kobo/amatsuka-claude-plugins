@@ -99,7 +99,7 @@ test("usage failure", async () => {
   expect(expectOneJsonLine(result)).toEqual({
     ok: false,
     errors: [
-      "usage: node design-gen.mjs <spec.json> --format <drawio|html|both> [--out-dir <dir>]"
+      "usage: basic-design-run design-gen.mjs <spec.json> --format <drawio|html|both> [--out-dir <dir>]"
     ]
   })
 })
@@ -210,7 +210,10 @@ test("out-dir writes outputs there and creates it", async () => {
       path.join(outDir, "sample.html")
     ]
   })
-  expect(await readdir(outDir)).toEqual(["sample.drawio", "sample.html"])
+  expect((await readdir(outDir)).sort()).toEqual([
+    "sample.drawio",
+    "sample.html"
+  ])
 })
 
 test("out-dir before spec", async () => {
