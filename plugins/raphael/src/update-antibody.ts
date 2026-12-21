@@ -48,6 +48,7 @@ interface Options {
   operation: string
   operands: string[]
   dryRun: boolean
+  input?: string
 }
 
 type RejectedBreadth = Extract<BreadthReport, { checked: true }> & {
@@ -56,24 +57,25 @@ type RejectedBreadth = Extract<BreadthReport, { checked: true }> & {
 
 function main(): void {
   const options = parseArgs(process.argv.slice(2))
-  const body = readRequest()
   let result: unknown
 
   switch (options.operation) {
     case "create": {
       assertOperandCount(options, 0)
-      const candidate = draft(body)
+      const candidate = draft(readRequest(options))
       const breadth = breadthPreflight(options.dir, candidate.trigger)
-      result = {
-        ok: true,
-        antibody: createAntibody(options.dir, candidate),
-        breadth
-      }
+      result = options.dryRun
+        ? { ok: true, dry_run: true, antibody: candidate, breadth }
+        : {
+            ok: true,
+            antibody: createAntibody(options.dir, candidate),
+            breadth
+          }
       break
     }
     case "patch":
       assertOperandCount(options, 1)
-      result = patch(options, body)
+      result = patch(options, readRequest(options))
       break
     case "set-status":
       assertOperandCount(options, 2)
@@ -100,7 +102,7 @@ function main(): void {
       break
     case "mark-distilled":
       assertOperandCount(options, 0)
-      result = markDistilled(options.dir, body)
+      result = markDistilled(options.dir, readRequest(options))
       break
     default:
       throw new AntibodyValidationError(
@@ -114,6 +116,7 @@ function main(): void {
 function parseArgs(args: string[]): Options {
   let dir: string | undefined
   let dryRun = false
+  let input: string | undefined
   const positional: string[] = []
 
   for (let index = 0; index < args.length; index += 1) {
@@ -124,6 +127,12 @@ function parseArgs(args: string[]): Options {
         throw new AntibodyValidationError("dir: is required", "dir")
       }
       dir = value
+    } else if (arg === "--input") {
+      const value = args[++index]
+      if (value === undefined || value.startsWith("--")) {
+        throw new AntibodyValidationError("input: is required", "input")
+      }
+      input = value
     } else if (arg === "--dry-run") {
       dryRun = true
     } else if (arg.startsWith("--")) {
@@ -142,12 +151,13 @@ function parseArgs(args: string[]): Options {
   }
   if (
     dryRun &&
+    operation !== "create" &&
     operation !== "patch" &&
     operation !== "migrate-stats" &&
     operation !== "audit"
   ) {
     throw new AntibodyValidationError(
-      "dry-run: is supported only by patch, migrate-stats, and audit",
+      "dry-run: is supported only by create, patch, migrate-stats, and audit",
       "dry-run"
     )
   }
@@ -155,14 +165,15 @@ function parseArgs(args: string[]): Options {
     dir: dir ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd(),
     operation,
     operands: positional,
-    dryRun
+    dryRun,
+    input
   }
 }
 
-function readRequest(): unknown {
+function readRequest(options: Options): unknown {
   let raw: string
   try {
-    raw = fs.readFileSync(0, "utf8")
+    raw = fs.readFileSync(options.input ?? 0, "utf8")
   } catch (error) {
     throw new AntibodyIoError("Failed to read request", error)
   }
