@@ -948,18 +948,16 @@ function expireAntibodies(projectDir, now) {
   }
   return antibodies.map(({ id }) => id);
 }
-function buildReason(projectDir, pluginRoot, unresolvedRecurrenceCount, undistilledCount) {
-  const listScript = path7.join(pluginRoot, "scripts", "list-antibodies.mjs");
-  const updateScript = path7.join(pluginRoot, "scripts", "update-antibody.mjs");
+function buildReason(projectDir, unresolvedRecurrenceCount, undistilledCount) {
   return [
     "Raphael に未蒸留の infection record が蓄積しています。感染内容や secret をこのメッセージへ展開せず、蒸留を専用サブエージェントへ委譲してください。",
     'Agent ツールで subagent_type "raphael:antibody-synthesizer" を起動してください。',
     `対象 project: ${projectDir}`,
     `未解決の失敗の種類数: ${unresolvedRecurrenceCount}`,
     `未蒸留 infection 件数: ${undistilledCount}`,
-    "抗体の確認と更新には次の絶対 plugin path を使用するよう指示してください。",
-    `- node "${listScript}" --json --include-body`,
-    `- node "${updateScript}"`,
+    "抗体の確認と更新には次のコマンドを使用するよう指示してください。",
+    "- raphael-run list-antibodies.mjs --json --include-body",
+    "- raphael-run update-antibody.mjs",
     "注入後の成功フィードバックは synthesizer が state.injected と現在の session infections を読んで判断し、この hook では判断しません。"
   ].join(`
 `);
@@ -981,8 +979,7 @@ function run() {
     const stats = loadStats(projectDir);
     if (stats.distill.last_nag_digest === digest)
       return;
-    const pluginRoot = path7.resolve(process.env.CLAUDE_PLUGIN_ROOT || "<raphael plugin root>");
-    const reason = buildReason(projectDir, pluginRoot, unresolvedRecurrenceKeys.length, undistilledIds.length);
+    const reason = buildReason(projectDir, unresolvedRecurrenceKeys.length, undistilledIds.length);
     setNagDigest(projectDir, digest);
     process.stdout.write(JSON.stringify({ decision: "block", reason }));
   } catch (error) {
