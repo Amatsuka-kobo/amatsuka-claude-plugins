@@ -127,7 +127,11 @@ export function loadAnalyzer(dataDir: string | undefined): Analyzer | null {
       Object.entries(ready.files).every(([rel, rec]) => {
         try {
           const st = fs.statSync(path.join(dir, rel))
-          return st.size === rec.size && st.mtimeMs === rec.mtimeMs
+          // Deno の mtimeMs は整数のミリ秒に切り捨てられる。小数を持つ値との照合は整数部で行う
+          return (
+            st.size === rec.size &&
+            Math.floor(st.mtimeMs) === Math.floor(rec.mtimeMs)
+          )
         } catch {
           return false
         }
@@ -173,6 +177,8 @@ export function maybeStartFetch(env: NodeJS.ProcessEnv): void {
     detached: true,
     stdio: "ignore",
     windowsHide: true,
+    // 呼び出し元の cwd(利用者のプロジェクト)で Bun が package.json・tsconfig.json を読まないよう、プラグインのルートで動かす
+    cwd: path.resolve(fileURLToPath(new URL("..", import.meta.url))),
     env
   })
   child.on("error", () => {})

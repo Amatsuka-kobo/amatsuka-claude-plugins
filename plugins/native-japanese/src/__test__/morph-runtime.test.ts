@@ -6,7 +6,7 @@ import os from "node:os"
 import path from "node:path"
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest"
 
-const spawn = vi.hoisted(() => vi.fn(() => ({ on: vi.fn(), unref: vi.fn() })))
+const spawn = vi.fn(() => ({ on: vi.fn(), unref: vi.fn() }))
 vi.mock("node:child_process", () => ({ spawn }))
 
 const { installMorph, loadAnalyzer, maybeStartFetch, resolveTarget, SOURCES } =
@@ -196,6 +196,7 @@ test("条件に当たらなければ fetch-morph.mjs を切り離して起動す
     stdio: "ignore",
     windowsHide: true
   })
+  expect(opts.cwd).toBe(path.resolve(path.dirname(args[0]), ".."))
   expect((opts.env as NodeJS.ProcessEnv).CLAUDE_PLUGIN_DATA).toBe(data)
   const child = spawn.mock.results[0].value as {
     unref: ReturnType<typeof vi.fn>
@@ -415,6 +416,19 @@ test("mtime が ready.json と合わなければ ready.json を消して null", 
   fs.utimesSync(path.join(installDir(data), "a.node"), t, t)
   expect(loadAnalyzer(data)).toBeNull()
   expect(fs.existsSync(readyPath(data))).toBe(false)
+})
+
+test("mtime の小数部が違っても整数のミリ秒が同じなら ready.json を消さない(Deno は切り捨てた値を返す)", async () => {
+  const data = tmpData()
+  await install(data)
+  const ready = JSON.parse(fs.readFileSync(readyPath(data), "utf8")) as {
+    files: Record<string, { mtimeMs: number }>
+  }
+  for (const rec of Object.values(ready.files))
+    rec.mtimeMs = Math.floor(rec.mtimeMs)
+  fs.writeFileSync(readyPath(data), JSON.stringify(ready))
+  loadAnalyzer(data)
+  expect(fs.existsSync(readyPath(data))).toBe(true)
 })
 
 test("ファイルが消えていれば ready.json を消して null", async () => {
