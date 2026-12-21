@@ -28,7 +28,7 @@ background: true
 
 # 手順
 
-ディスパッチプロンプトから `projectDir`、`transcriptPath`、`sessionKey`、`attemptId`、`targetLine`、`pluginRoot` を受け取る。コマンドは `chat-history-run <スクリプト> [引数...]` の形で呼ぶ。`chat-history-run` が見つからないときは、Unix では `sh '<pluginRoot>/bin/chat-history-run' <スクリプト> [引数...]`、Windows では `node '<pluginRoot>/scripts/<スクリプト>' [引数...]` で呼ぶ。コマンド中の `<sessionTitleFile>`、`<indexSummaryFile>`、`<headerFile>`、`<bodyFile>` は手順 1 の JSON が返す絶対パスを使い、それ以外のプレースホルダにはディスパッチプロンプトの同名の値をそのまま使う。
+ディスパッチプロンプトから `projectDir`、`transcriptPath`、`sessionKey`、`attemptId`、`targetLine`、`pluginRoot` を受け取る。コマンドは `chat-history-run <スクリプト> [引数...]` の形で呼ぶ。`chat-history-run` が見つからないときは、Unix では `sh '<pluginRoot>/bin/chat-history-run' <スクリプト> [引数...]`、Windows では `node '<pluginRoot>/scripts/<スクリプト>' [引数...]` で呼ぶ。値に `'` を含むときは、sh では `'\''`、PowerShell では `''` に置き換える。コマンド中の `<sessionTitleFile>`、`<indexSummaryFile>`、`<headerFile>`、`<bodyFile>` は手順 1 の JSON が返す絶対パスを使い、それ以外のプレースホルダにはディスパッチプロンプトの同名の値をそのまま使う。
 
 1. Bash で次を 1 回実行し、返された JSON 全体を読む
 
