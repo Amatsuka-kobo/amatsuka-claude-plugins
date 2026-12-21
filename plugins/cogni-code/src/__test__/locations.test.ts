@@ -1,8 +1,8 @@
+import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-import { afterEach, describe, expect, test } from "vitest"
 import type { OpenDocument } from "../context.js"
 import {
   LineReader,

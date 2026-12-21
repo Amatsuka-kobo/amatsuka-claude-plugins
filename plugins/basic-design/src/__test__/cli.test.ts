@@ -1,10 +1,10 @@
+import { expect, test } from "bun:test"
 import { execFile } from "node:child_process"
 import { access, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { expect, test } from "vitest"
 
 const execFileAsync = promisify(execFile)
 const BUNDLED_CLI = fileURLToPath(

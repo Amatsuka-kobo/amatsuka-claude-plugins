@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "bun:test"
 import type { ChildProcess } from "node:child_process"
-import { describe, expect, it, vi } from "vitest"
 import {
   buildEnv,
   buildEvalArgs,

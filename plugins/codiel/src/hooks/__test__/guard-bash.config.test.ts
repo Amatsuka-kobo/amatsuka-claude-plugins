@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import { hook } from "./helpers/guard-bash-fixtures.js"
 import { patchState } from "./helpers/guard-write-fixtures.js"
 import { newProject, setupRun } from "./helpers/run-setup.js"

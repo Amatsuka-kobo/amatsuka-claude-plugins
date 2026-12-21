@@ -1,4 +1,4 @@
-import { vi } from "vitest"
+import { vi } from "bun:test"
 import type { GoalDriver, PlannedAction } from "../../driver.js"
 import type { AriaNode } from "../../snapshot.js"
 

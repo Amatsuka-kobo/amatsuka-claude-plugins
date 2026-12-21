@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import { orchestrationState, subagentPolicyApplies } from "../state"
 
 function stateOf(env: NodeJS.ProcessEnv) {

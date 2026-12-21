@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "bun:test"
 import { ISOLATION_ARGS, type SpawnFn } from "../lib/claude-cli.js"
 import type { Sandbox } from "../lib/sandbox.js"
 import {

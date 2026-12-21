@@ -1,9 +1,9 @@
+import { expect } from "bun:test"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect } from "vitest"
 import { readDocument } from "../../../../metatron/src/cli/input.js"
 // 契約 §14 / ケース 16f の 2 者比較のためだけの相対 import(テストコード限定)。
 // codiel の実行時に metatron を参照することはない。

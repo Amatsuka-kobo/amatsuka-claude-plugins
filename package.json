@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "bun run --filter '*' build",
-    "test": "vitest run",
+    "test": "bun test --parallel --timeout=20000",
     "test:changed": "bash scripts/test-changed.sh",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.build.json",
     "lint": "biome check . && node plugins/metatron/scripts/metatron.mjs check",
@@ -12,12 +12,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.0",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.0.0",
+    "bun-types": "^1.5.0",
     "esbuild": "^0.28.1",
     "tsx": "^4.22.4",
-    "typescript": "^6.0.3",
-    "vitest": "^4.1.10"
+    "typescript": "^6.0.3"
   },
   "workspaces": [
     "plugins/agent-policy",

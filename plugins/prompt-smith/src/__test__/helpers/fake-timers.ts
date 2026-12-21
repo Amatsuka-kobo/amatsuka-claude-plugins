@@ -1,4 +1,4 @@
-import { vi } from "vitest"
+import { vi } from "bun:test"
 
 // vitest の偽のタイマーは setImmediate も差し替えるので、読み込んだ時点の本物を取っておく。
 // bun test には vi.advanceTimersByTimeAsync が無いため、同じ名前で置き換える。

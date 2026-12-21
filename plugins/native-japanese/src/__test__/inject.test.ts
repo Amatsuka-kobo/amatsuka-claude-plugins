@@ -1,10 +1,10 @@
+import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import { createRequire } from "node:module"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test } from "vitest"
 import { runTs } from "../testing/run-ts.js"
 
 const SCRIPT = fileURLToPath(new URL("../inject.ts", import.meta.url))

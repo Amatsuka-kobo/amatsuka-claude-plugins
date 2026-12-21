@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import { patchPaths } from "../patch-paths.js"
 
 test("作る・書き換える・消す・移すファイルのパスを、書かれた順に返す", () => {

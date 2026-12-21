@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import flow from "../../../samples/ec-screen-flow.spec.json" with {
   type: "json"
 }

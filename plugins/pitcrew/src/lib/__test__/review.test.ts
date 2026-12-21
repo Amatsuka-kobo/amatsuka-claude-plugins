@@ -1,7 +1,7 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { parseFrontmatter } from "../frontmatter.js"
 import { renderReviewItem, slugify, writeReviewItem } from "../review.js"
 import type { RunState } from "../run.js"

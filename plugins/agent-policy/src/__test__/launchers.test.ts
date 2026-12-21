@@ -1,12 +1,13 @@
 // 全プラグインのランチャー(bin/<plugin>-run と bin/<plugin>-run.ps1)と、hooks.json の1行を確かめる。
 // 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の1〜3を参照。
 // 他のプラグインのファイルはファイルとして読むだけで、import はしない。
+
+import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterAll, describe, expect, test } from "vitest"
 import { hookCommand, parseHookCommand } from "./helpers/hook-command.js"
 
 const pluginRoot = path.resolve(
@@ -158,7 +159,7 @@ describe("hooks.json の1行", () => {
       (c) => c.event === "PreToolUse" || c.event === "PermissionRequest"
     )
   )("$name $event: onFailure を明示している", ({ hook }) => {
-    expect(["block", "continue"]).toContain(hook.onFailure)
+    expect(["block", "continue"]).toContain<unknown>(hook.onFailure)
   })
 })
 

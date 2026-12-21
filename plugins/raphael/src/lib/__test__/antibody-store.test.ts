@@ -1,7 +1,7 @@
+import { expect, test, vi } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test, vi } from "vitest"
 import {
   AntibodyIoError,
   AntibodyNotFoundError,

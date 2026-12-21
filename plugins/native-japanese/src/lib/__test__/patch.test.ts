@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import { parsePatch } from "../patch.js"
 
 test("新しく作ったファイルは、足した行の全体を1つの本文にする", () => {

@@ -1,8 +1,9 @@
 // 作業ツリー外への rm -rf の判定(#594)。rm の起動ごとに、`/`・`~`・`$HOME` で始まる引数を解いて判定する
+
+import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterAll, expect, test } from "vitest"
 import { hook } from "./helpers/guard-bash-fixtures.js"
 import { git } from "./helpers/run-setup.js"
 

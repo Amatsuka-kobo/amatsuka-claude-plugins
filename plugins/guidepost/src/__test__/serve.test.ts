@@ -1,3 +1,4 @@
+import { expect, test } from "bun:test"
 import type { ChildProcess } from "node:child_process"
 import { spawn } from "node:child_process"
 import fs from "node:fs"
@@ -5,7 +6,6 @@ import { createRequire } from "node:module"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test } from "vitest"
 
 const SERVE = fileURLToPath(new URL("../serve.ts", import.meta.url))
 const TSX_CLI = createRequire(import.meta.url).resolve("tsx/cli")

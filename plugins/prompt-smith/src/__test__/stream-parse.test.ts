@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import { judge, readResultError, TriggerDetector } from "../lib/stream-parse.js"
 
 const streamEvent = (event: unknown) =>

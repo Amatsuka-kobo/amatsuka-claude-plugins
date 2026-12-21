@@ -3,11 +3,11 @@
 // S5 / S6 は CLI 統合テストのため、このファイルでは扱わない。
 // 後半は §9-3 の乖離候補(diffArchitecture)の検証。
 
+import { afterAll, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterAll, expect, test } from "vitest"
 import {
   ARCHITECTURE_SECTIONS,
   type DiffFinding,

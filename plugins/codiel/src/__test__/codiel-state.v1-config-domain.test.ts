@@ -1,7 +1,7 @@
+import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import { expect, test } from "vitest"
 import {
   findActiveRun,
   readCodielConfig,
@@ -117,11 +117,11 @@ test("get --active は v1 の active と awaiting_human の run を runs に含�
     r.out.runs.map((x: { state: { runId: string } }) => x.state.runId)
   ).toStrictEqual(["demo"])
   expect(r.err).toBe("")
+  // Bun の readdirSync は名前順に並べないため、並びを揃えてから比べる
   expect(
-    r.out.legacyRuns.map((x: { slug: string; status: string }) => [
-      x.slug,
-      x.status
-    ])
+    r.out.legacyRuns
+      .map((x: { slug: string; status: string }) => [x.slug, x.status])
+      .sort()
   ).toStrictEqual([
     ["issue-1", "active"],
     ["issue-4", "awaiting_human"]
@@ -552,7 +552,7 @@ test("config は .codiel/config.json が無いときとキーが無いときに�
   const none = run(root, ["config"])
   expect(none.code).toBe(0)
   expect(none.out).toStrictEqual(DEFAULTS)
-  expect(readCodielConfig(root)).toStrictEqual(DEFAULTS)
+  expect(readCodielConfig(root)).toStrictEqual<unknown>(DEFAULTS)
   for (const [body, expected] of [
     ["{}", DEFAULTS],
     ['{ "other": 1 }', DEFAULTS],
@@ -571,7 +571,7 @@ test("config は .codiel/config.json が無いときとキーが無いときに�
     const r = run(root, ["config"])
     expect(r.code, body).toBe(0)
     expect(r.out, body).toStrictEqual(expected)
-    expect(readCodielConfig(root), body).toStrictEqual(expected)
+    expect(readCodielConfig(root), body).toStrictEqual<unknown>(expected)
   }
   expect(fs.existsSync(path.join(root, ".codiel/runs"))).toBe(false)
 })
@@ -639,11 +639,15 @@ test("config は ticket・vcs・hosts を返し、URL の末尾の / を落と�
       "none"
     ]) {
       writeConfig(root, JSON.stringify({ ticket, vcs }))
-      expect(readCodielConfig(root)).toStrictEqual({ ...DEFAULTS, ticket, vcs })
+      expect(readCodielConfig(root)).toStrictEqual<unknown>({
+        ...DEFAULTS,
+        ticket,
+        vcs
+      })
     }
   // 片方だけを書ける
   writeConfig(root, '{ "ticket": "backlog" }')
-  expect(readCodielConfig(root)).toStrictEqual({
+  expect(readCodielConfig(root)).toStrictEqual<unknown>({
     ...DEFAULTS,
     ticket: "backlog"
   })
@@ -676,7 +680,7 @@ test("config は ticket・vcs・hosts を返し、URL の末尾の / を落と�
     ["backlog", "PROJ_1"]
   ]) {
     writeConfig(root, JSON.stringify({ ticket, ticketProject }))
-    expect(readCodielConfig(root)).toStrictEqual({
+    expect(readCodielConfig(root)).toStrictEqual<unknown>({
       ...DEFAULTS,
       ticket,
       ticketProject

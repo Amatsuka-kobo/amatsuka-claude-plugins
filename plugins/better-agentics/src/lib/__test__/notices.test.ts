@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import type { Definition } from "../agents"
 import type { ConfigState } from "../config"
 import { envWarnings, setupNotices } from "../notices"

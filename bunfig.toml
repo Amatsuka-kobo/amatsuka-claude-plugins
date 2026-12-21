@@ -1,0 +1,3 @@
+[test]
+root = "plugins"
+preload = ["./test-preload.ts"]

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import type { Layout } from "../../types.js"
 import { renderDrawio } from "../drawio.js"
 

@@ -1,10 +1,10 @@
+import { expect, test } from "bun:test"
 import { execFile } from "node:child_process"
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { expect, test } from "vitest"
 import { readDriveConfig } from "../check-drive-config.js"
 
 const execFileAsync = promisify(execFile)

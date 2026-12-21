@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test"
 import fs from "node:fs"
 import { fileURLToPath } from "node:url"
-import { describe, expect, it } from "vitest"
 import { ASSIGNMENTS, EFFORT, type ModelId } from "../policies"
 import { ROLES, type RoleId } from "../roles"
 
@@ -184,7 +184,9 @@ describe("規律の役割", () => {
 
   it("effort が EFFORT の Claude モデルの値と一致する", () => {
     for (const row of readDisciplineRows()) {
-      expect(row.effort).toBe(EFFORT[row.resolvedRoleId][row.models[0]])
+      expect(row.effort).toBe<unknown>(
+        EFFORT[row.resolvedRoleId][row.models[0]]
+      )
     }
   })
 })

@@ -1,7 +1,7 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test } from "vitest"
 
 const DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const NAMES = ["implement-subs", "review-fix-subs"]

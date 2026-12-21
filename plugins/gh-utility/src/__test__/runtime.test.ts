@@ -1,12 +1,13 @@
 // bin/gh-utility-run を、sh と PowerShell で、AMATSUKA_JS_RUNTIME の値ごとに実行し、
 // ビルドした scripts/ が node と同じ出力を返すことを確かめる。
 // 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の1〜3を参照。
+
+import { afterAll, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterAll, describe, expect, test } from "vitest"
 
 const pluginRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

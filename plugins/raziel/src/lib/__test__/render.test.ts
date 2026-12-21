@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "bun:test"
 import { setupFixture } from "../../__test__/helpers/fixture.js"
 import { aggregate } from "../aggregate.js"
 import {

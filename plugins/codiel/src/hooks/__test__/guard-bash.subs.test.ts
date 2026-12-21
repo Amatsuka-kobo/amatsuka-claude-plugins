@@ -1,7 +1,7 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { hook, MARKER } from "./helpers/guard-bash-fixtures.js"
 import {
   git,
@@ -184,7 +184,7 @@ test("読めないサブの state では、サブの文脈の push を人に確�
     ;(s as unknown as { phases: unknown }).phases = null
   })
   const out = hook(main, `cd ${wt} && git push origin ${SUB_BRANCH}`)
-  expect(["ask", "deny"]).toContain(out?.permissionDecision)
+  expect(["ask", "deny"]).toContain<unknown>(out?.permissionDecision)
   expect(out?.permissionDecisionReason).toContain("人に知らせ")
 })
 

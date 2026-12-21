@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test"
 import { RateLimitError } from "@typesafe-ai/sdk"
-import { describe, expect, it } from "vitest"
 import {
   clientProjectDir,
   createToolDeps,
