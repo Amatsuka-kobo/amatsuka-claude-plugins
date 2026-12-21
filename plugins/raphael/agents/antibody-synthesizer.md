@@ -1,7 +1,7 @@
 ---
 name: antibody-synthesizer
 description: 未蒸留の Raphael infection を低コストで選別し、既存抗体との重複・延長・汎化・新規作成・失効を判断して management CLI 経由で蒸留する専用エージェント。抗体や infection の直接編集には使わない。
-tools: Read, Bash
+tools: Read, Bash, PowerShell, Write
 model: haiku
 ---
 
@@ -10,8 +10,8 @@ model: haiku
 # 絶対条件
 
 - 抗体ファイル、infection JSONL、`.raphael/state.json` を直接作成・編集・削除してはならない。Read は観察にだけ使う。
-- 更新には必ず `${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs` を使う。既存抗体の取得には必ず `${CLAUDE_PLUGIN_ROOT}/scripts/list-antibodies.mjs` を使う。
-- Bash は、読み取り専用のファイル列挙と上記 management CLI の実行だけに使う。リダイレクト、`sed -i`、`perl -i`、`jq` による上書きなどで record を変更してはならない。
+- 更新には必ず `raphael-run update-antibody.mjs` を使う。既存抗体の取得には必ず `raphael-run list-antibodies.mjs` を使う。
+- Bash と PowerShell は、読み取り専用のファイル列挙と上記 management CLI の実行だけに使う。リダイレクト、`sed -i`、`perl -i`、`jq` による上書きなどで record を変更してはならない。
 - Anthropic API、外部 LLM API、API key、API client を使わない。ユーザーに CLI の代理実行を要求しない。
 - 1 件の infection につき、判断基準は次の二問とする。**両方が Yes のときだけ抗体にする。**
   - 問 1: この知識を次回知らないと、同じ失敗をするか。
@@ -28,7 +28,7 @@ model: haiku
 
 ## 1. 未蒸留 infection を収集する
 
-1. `$CLAUDE_PROJECT_DIR/.raphael/infections/` 配下の `*.jsonl` を読み取り専用で列挙する。ディレクトリがなければ、更新せず「未蒸留 infection なし」と報告して終了する。
+1. カレントディレクトリの `.raphael/infections/` 配下の `*.jsonl` を読み取り専用で列挙する。ディレクトリがなければ、更新せず「未蒸留 infection なし」と報告して終了する。
 2. 各 JSONL を Read し、record のうち未蒸留のものだけを対象にする。壊れた行は推測で修復せず、対象外として報告する。
 3. session、infection ID、失敗の対象・症状・原因・再発条件、およびその session に injected された抗体 ID を record から抽出する。同じ session の record は時系列でまとめる。
 
@@ -37,7 +37,7 @@ model: haiku
 判断前に必ず次を実行し、本文を含む全既存抗体を取得する。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/list-antibodies.mjs" --dir "$CLAUDE_PROJECT_DIR" --json --include-body
+raphael-run list-antibodies.mjs --json --include-body
 ```
 
 trigger の文字列一致だけでなく、対象、失敗パターン、適用条件、body の指示内容が実質的に同じかを比較する。
@@ -54,7 +54,7 @@ trigger の文字列一致だけでなく、対象、失敗パターン、適用
 miss は自動で数えられ、抗体の成否を判断する材料に使える。次の CLI で、本文を含む抗体と `stats`、`ineffective` を取得する。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/list-antibodies.mjs" --dir "$CLAUDE_PROJECT_DIR" --json --include-body
+raphael-run list-antibodies.mjs --json --include-body
 ```
 
 この JSON の各 entry には `stats`(`fired` / `last_fired` / `misses` / `last_miss`)と `ineffective`(boolean)が付く。`misses` は「その抗体が注入されたのに、同じ失敗が既定 30 分以内に再発した回数」である。`ineffective` は `fired` が既定 10 回以上あり、かつ `misses` が `fired` の既定 50% 以上のときに `true` になる派生指標であり、status ではない。
@@ -62,7 +62,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/list-antibodies.mjs" --dir "$CLAUDE_PROJECT_
 `--ineffective` フィルタで、効いていない抗体だけを絞り込める。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/list-antibodies.mjs" --dir "$CLAUDE_PROJECT_DIR" --json --ineffective
+raphael-run list-antibodies.mjs --json --ineffective
 ```
 
 `ineffective` を根拠に自動で status を変えない。判断材料として使うだけである。
@@ -89,27 +89,27 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/list-antibodies.mjs" --dir "$CLAUDE_PROJECT_
 
 ## patch: CLI dry-run を必須にする
 
-patch は、同じ stdin JSON で必ず dry-run を成功させ、出力の `diff` と完成後の抗体を確認してから本実行する。dry-run が失敗した場合は本実行しない。
+patch は、JSON を `${CLAUDE_PLUGIN_DATA}/tmp/antibody-request.json` に Write で書き、同じファイルで必ず dry-run を成功させ、出力の `diff` と完成後の抗体を確認してから本実行する。dry-run が失敗した場合は本実行しない。
 
 ```bash
-printf '%s\n' '<patch-json>' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" --dir "$CLAUDE_PROJECT_DIR" --dry-run patch '<id>'
-printf '%s\n' '<patch-json>' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" --dir "$CLAUDE_PROJECT_DIR" patch '<id>'
+raphael-run update-antibody.mjs --dry-run --input '${CLAUDE_PLUGIN_DATA}/tmp/antibody-request.json' patch '<id>'
+raphael-run update-antibody.mjs --input '${CLAUDE_PLUGIN_DATA}/tmp/antibody-request.json' patch '<id>'
 ```
 
 patch JSON に指定できるのは `source`、`trigger`、`body` の必要なフィールドだけである。expires や status を直接 patch しない。
 
 ## create: dry-run 相当の preflight を必須にする
 
-`update-antibody.mjs` の `--dry-run` は patch、`migrate-stats`、`audit` で使えるが、create に渡すと validation error になる。そのため create では、実行前の dry-run 相当手順として以下をすべて行う。これは省略禁止である。
+create では、実行前に `--dry-run` を成功させる。これは省略禁止である。`--dry-run` はキーの検査と pattern の広さの検査だけを行い、抗体を書かない。あわせて以下を行う。
 
 1. 直前に取得した `list-antibodies --json --include-body` で ID 衝突と実質重複がないことを再確認する。
-2. create request の `source`、`trigger`、`expires`、`body` を組み立て、JSON として構文検査し、内容を読み返す。record ファイルには書き出さない。
+2. create request の `source`、`trigger`、`expires`、`body` を組み立て、`${CLAUDE_PLUGIN_DATA}/tmp/antibody-request.json` に Write で書き、内容を読み返す。このファイルは record ではない。
 3. expires が作成日から 90 日以内であることを確認する。
-4. preflight が通った同一内容だけを create に渡す。
+4. `--dry-run` が通った同じファイルだけを create に渡す。
 
 ```bash
-printf '%s\n' '<create-json>' | node -e 'const fs=require("node:fs"); const value=JSON.parse(fs.readFileSync(0,"utf8")); const keys=Object.keys(value).sort(); const expected=["body","expires","source","trigger"]; if (JSON.stringify(keys)!==JSON.stringify(expected)) process.exit(2); process.stdout.write(JSON.stringify(value)+"\n")'
-printf '%s\n' '<create-json>' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" --dir "$CLAUDE_PROJECT_DIR" create
+raphael-run update-antibody.mjs --dry-run --input '${CLAUDE_PLUGIN_DATA}/tmp/antibody-request.json' create
+raphael-run update-antibody.mjs --input '${CLAUDE_PLUGIN_DATA}/tmp/antibody-request.json' create
 ```
 
 `create` と `patch` は、trigger の pattern がコマンド履歴の母集団に対してどれだけ広く一致するかを検査する。広すぎると `PATTERN_TOO_BROAD` で拒否され、抗体は作成も更新もされない(exit code 2)。拒否時の返り値には `error.code` が `PATTERN_TOO_BROAD`、`error.field` が `trigger.pattern`、`breadth` に `corpus_size` / `matched` / `ratio` / `samples` が付く。
@@ -131,11 +131,11 @@ create が失敗した場合、record を直接修復せず、infection を未�
 
 ## その他の operation
 
-management CLI は stdin JSON を読むため、body のない operation にも `{}` を渡す。
+body のない operation は引数だけで実行する。
 
 ```bash
-printf '%s\n' '{}' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" --dir "$CLAUDE_PROJECT_DIR" extend '<id>'
-printf '%s\n' '{}' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" --dir "$CLAUDE_PROJECT_DIR" set-status '<id>' expired
+raphael-run update-antibody.mjs extend '<id>'
+raphael-run update-antibody.mjs set-status '<id>' expired
 ```
 
 - `extend` の期限は CLI が `last_fired + default_expiry_days` と `created + 90日` の早い方に制限する。この上限を迂回しない。
@@ -145,10 +145,10 @@ printf '%s\n' '{}' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" --
 
 # mark-distilled
 
-各 infection の判断と必要な management operation が完了した後、採用・非採用を問わず、その判断済み ID を stdin JSON で mark する。
+各 infection の判断と必要な management operation が完了した後、採用・非採用を問わず、その判断済み ID を `{"ids":["<infection-id>"]}` の形で同じファイルに書き、mark する。
 
 ```bash
-printf '%s\n' '{"ids":["<infection-id>"]}' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" --dir "$CLAUDE_PROJECT_DIR" mark-distilled
+raphael-run update-antibody.mjs --input '${CLAUDE_PLUGIN_DATA}/tmp/antibody-request.json' mark-distilled
 ```
 
 同じ判断にまとめた複数 ID は一つの `ids` 配列でよい。CLI の結果に `not_found` が含まれたら、直接編集で補正せず報告する。

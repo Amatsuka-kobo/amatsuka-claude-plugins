@@ -2,16 +2,16 @@
 description: Raphael 抗体を一覧・レビューし、承認、却下、安全な編集を対話的に行う
 ---
 
-Raphael の抗体を対話的にレビューしてください。抗体ファイルを直接変更してはいけません。読み取りには `list-antibodies.mjs`、更新には `update-antibody.mjs` だけを使用します。Bash で実行してよいのは、この2つの script の呼び出しだけです。更新結果が失敗したときも、ファイルを直接直さないでください。
+Raphael の抗体を対話的にレビューしてください。抗体ファイルを直接変更してはいけません。読み取りには `list-antibodies.mjs`、更新には `update-antibody.mjs` だけを使用します。Bash と PowerShell で実行してよいのは、この2つの script の呼び出しだけです。更新結果が失敗したときも、ファイルを直接直さないでください。
 
-すべての CLI request body は stdin の JSON、result/error は stdout の JSON です。`ok: true` を成功として扱い、非ゼロ終了または `ok: false` では表示された error を示します。推測で更新を再試行しません。
+CLI の request body は、`--input <パス>` で渡す JSON ファイルです。body を使うのは `patch` だけで、ほかの操作は引数だけで実行します。result/error は stdout の JSON です。`ok: true` を成功として扱い、非ゼロ終了または `ok: false` では表示された error を示します。推測で更新を再試行しません。
 
 ## 1. 一覧取得
 
 最初に、本文を含む全抗体を取得します。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/list-antibodies.mjs" --json --include-body
+raphael-run list-antibodies.mjs --json --include-body
 ```
 
 取得結果を、次の group と sort で表示します。
@@ -39,7 +39,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/list-antibodies.mjs" --json --include-body
 `audit 結果を順にレビュー` を選んだら、まず次を実行して結果を表示する。
 
 ```bash
-printf '{}' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" audit
+raphael-run update-antibody.mjs audit
 ```
 
 `recommendation` が `expire` または `narrow` の抗体だけを queue snapshot に固定し、既存の 1 件ずつの操作フローへ流す。各抗体の詳細表示に `recommendation` と `breadth.ratio`、一致した `samples` を添える。`recommendation` は提案であり、承認・却下・編集・格下げ・スキップの選択はユーザーが行う。自動で status を変えない。
@@ -61,7 +61,7 @@ queue snapshot に active 抗体がない場合は、その旨を表示し、対
 ID を指定する2つの mode は ID mode とします。指定 ID を表示するため、次を実行します。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/list-antibodies.mjs" --json --include-body --id "<id>"
+raphael-run list-antibodies.mjs --json --include-body --id "<id>"
 ```
 
 ID mode では、表示上の一覧・要約に使用する順序は全体一覧と同じ group sort（active → confirmed → expired、各 group は `ineffective` → `last_fired` → `created` → `id`）です。1件の操作が終わったら終了します。
@@ -90,16 +90,16 @@ ID mode では、表示上の一覧・要約に使用する順序は全体一覧
 
 ### 承認
 
-承認は `status` を `confirmed` にします。stdin に空 object を渡して実行します。
+承認は `status` を `confirmed` にします。
 
 ```bash
-printf '{}' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" set-status "<id>" confirmed
+raphael-run update-antibody.mjs set-status "<id>" confirmed
 ```
 
 成功後、次を実行して更新済みの要約を再取得・表示します。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/list-antibodies.mjs" --json --include-body --id "<id>"
+raphael-run list-antibodies.mjs --json --include-body --id "<id>"
 ```
 
 queue mode では `confirmed` を1増やして、固定 snapshot の未処理の次 item に進みます。ID mode では終了します。
@@ -109,7 +109,7 @@ queue mode では `confirmed` を1増やして、固定 snapshot の未処理の
 却下は削除ではありません。監査可能なまま `status` を `expired` にします。抗体ファイルを削除する操作は提供しません。
 
 ```bash
-printf '{}' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" set-status "<id>" expired
+raphael-run update-antibody.mjs set-status "<id>" expired
 ```
 
 成功後は、承認と同様に ID 指定の list CLI で再取得した要約を表示します。queue mode では `expired` を1増やして次 item に進み、ID mode では終了します。
@@ -119,7 +119,7 @@ printf '{}' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" set-statu
 対象は `status === "confirmed"` の抗体だけです。次を実行して `active` に戻します。
 
 ```bash
-printf '{}' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" set-status "<id>" active
+raphael-run update-antibody.mjs set-status "<id>" active
 ```
 
 成功後は承認・却下と同様に、ID 指定の list CLI で再取得した要約を表示します。queue mode では `downgraded` を1増やして次 item に進み、ID mode では終了します。失敗時は既存の「更新失敗」の手順に従います。
@@ -159,7 +159,7 @@ printf '{}' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" set-statu
 
 ### dry-run と確認
 
-入力から、変更する field だけを含む JSON patch を作ります。例えば trigger と本文を変更する場合、stdin JSON は次の形式です。
+入力から、変更する field だけを含む JSON patch を作ります。例えば trigger と本文を変更する場合、JSON ファイルは次の形式です。
 
 ```json
 {
@@ -174,10 +174,10 @@ printf '{}' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" set-statu
 
 scope を削除する場合は、`trigger` object から `scope` key を省きます。本文中の改行、引用符、バックスラッシュを正しい JSON としてエンコードし、shell 文字列の連結や手作業のエスケープによって値を変えません。
 
-同じ JSON patch を stdin で渡し、最初に必ず dry-run を実行します。
+JSON patch を `${CLAUDE_PLUGIN_DATA}/tmp/review-patch.json` に Write で書き、最初に必ず dry-run を実行します。
 
 ```bash
-printf '%s' '<JSON patch>' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" patch --dry-run "<id>"
+raphael-run update-antibody.mjs patch --dry-run --input '${CLAUDE_PLUGIN_DATA}/tmp/review-patch.json' "<id>"
 ```
 
 `ok: true` かつ `dry_run: true` の場合だけ、返された normalized antibody と `diff` を使い、変更前/変更後（trigger、本文を含む）を表示します。変更 field がない場合は更新不要と表示し、書き込まず同じ item の操作選択に戻ります。
@@ -192,16 +192,16 @@ printf '%s' '<JSON patch>' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody
 - `キャンセル` は書き込みを行わず、同じ item の操作選択に戻ります。
 - dry-run が失敗した場合は error を表示し、書き込みを行わず、編集対象の選択から再入力します。
 
-`この変更を適用` を選んだ場合だけ、dry-run と**同一の JSON patch**を stdin で渡して実行します。
+`この変更を適用` を選んだ場合だけ、dry-run と**同一の JSON patch ファイル**を渡して実行します。
 
 ```bash
-printf '%s' '<JSON patch>' | node "${CLAUDE_PLUGIN_ROOT}/scripts/update-antibody.mjs" patch "<id>"
+raphael-run update-antibody.mjs patch --input '${CLAUDE_PLUGIN_DATA}/tmp/review-patch.json' "<id>"
 ```
 
 成功後、次を実行して更新済みの要約を再取得・表示します。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/list-antibodies.mjs" --json --include-body --id "<id>"
+raphael-run list-antibodies.mjs --json --include-body --id "<id>"
 ```
 
 queue mode では `edited` を1増やして固定 snapshot の次 item に進み、ID mode では終了します。適用失敗時は「更新失敗」の手順に従い、同じ item の操作選択へ戻ります。
