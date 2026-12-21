@@ -1,7 +1,7 @@
 ---
 name: setup
 description: オーケストレーターの委譲先になる Agent 定義を、役割ごとにモデルを選んでプロジェクトの .claude/agents/ に作る・作り直すときに使う。既存定義の点検、利用者が編集したセクションの保持、ja / en 以外への翻訳、MCP サーバーの付与も扱う。「エージェントを用意して」「委譲先の定義を作って」等の依頼や、SessionStart が定義の作成や重複の解消を案内したときに必ず使用する。明示的な依頼があったときのみ使い、自律的には発動しない。
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" *), Edit(**/.claude/better-agentics/roles/**), AskUserQuestion
+allowed-tools: Bash(better-agentics-run setup.mjs *), PowerShell(better-agentics-run setup.mjs *), Edit(**/.claude/better-agentics/roles/**), AskUserQuestion
 disallowed-tools: Write
 ---
 
@@ -15,10 +15,10 @@ setup は、委譲を使うための必須の手順ではない。定義の無�
 
 ## 書き込みと対話の規律
 
-- `.claude/agents/` のファイルを `Write` / `Edit` で直接編集しない。点検・差分確認・生成は、対象プロジェクトのルートから次の CLI で行い、`--dir "$PWD"` を渡す。
+- `.claude/agents/` のファイルを `Write` / `Edit` で直接編集しない。点検・差分確認・生成は、対象プロジェクトのルートから次の CLI で行う。`--dir` は省き、カレントディレクトリを使う。
 
   ```bash
-  node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" ... --dir "$PWD"
+  better-agentics-run setup.mjs ...
   ```
 
 - `Edit` を使ってよいのは、CLI が作った `.claude/better-agentics/roles/<lang>/` 配下の翻訳断片だけである。
@@ -64,7 +64,7 @@ setup は、委譲を使うための必須の手順ではない。定義の無�
 ## ステップ 2: 既存定義の点検
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --list-coverage --lang <lang> --dir "$PWD"
+better-agentics-run setup.mjs --list-coverage --lang <lang>
 ```
 
 応答の `definitions` は `better-agentics-role` を持つ全定義、`duplicates` は同じ役割を 2 件以上の定義が持つ役割、`unknownRoles` は役割表に無い role-id を持つ定義である。どれも空なら、ステップ 3 へ進む。
@@ -75,13 +75,13 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --list-coverage --lang <lang> --d
    - 削除を選んだツールは、定義ごとにまとめて外す。
 
      ```bash
-     node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --prune-tools --name <file> --tools <tool,...> --dir "$PWD"
+     better-agentics-run setup.mjs --prune-tools --name <file> --tools <tool,...>
      ```
 
 2. 同じ役割の重複。`duplicates` の役割ごとに、残す定義を単一選択で聞く。選択肢は `files` の定義とし、質問文に役割名を書く。残さない定義は、マーカー行を消す。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --rewrite-roles --name <file> --roles "" --dir "$PWD"
+   better-agentics-run setup.mjs --rewrite-roles --name <file> --clear-roles
    ```
 
    マーカー行を消した定義は委譲先の候補から外れる。ファイルを消すかは利用者に委ね、ステップ 9 でパスを示す。
@@ -109,10 +109,10 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --list-coverage --lang <lang> --d
    - `reason` が `split` の役割すべて。着手前の見積もりで委譲する探索と並列の分担が止まる。
    - 質問文に、当たった組み合わせで止まる委譲が `no-candidates` になることを書く。
    - 「選び直す」なら 2 へ戻る。
-4. 外す役割が決まった時点で、必ず設定ファイルを書く。「変えない」でも今の値で書き、外す役割が無ければ `--roles ""` を渡す。後のステップで中止しても、設定ファイルは残る。
+4. 外す役割が決まった時点で、必ず設定ファイルを書く。「変えない」でも今の値で書き、外す役割が無ければ `--clear-roles` を渡す。後のステップで中止しても、設定ファイルは残る。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --write-config --roles "<RoleId,...>" --dir "$PWD"
+   better-agentics-run setup.mjs --write-config --roles <RoleId,...>
    ```
 
 5. `--list-coverage` を取り直してからステップ 4 へ進む。外した役割は `uncovered` に入らないので、ステップ 4 以降で聞き直さない。
@@ -141,13 +141,13 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --list-coverage --lang <lang> --d
 1. 翻訳断片の状態を取得する。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --check-fragments --lang <lang> --dir "$PWD"
+   better-agentics-run setup.mjs --check-fragments --lang <lang>
    ```
 
 2. `missing` と `stale` がともに空なら、ステップ 6 へ進む。どちらかがあれば、`stale` の既存訳を退避するよう利用者に促してから scaffold する。scaffold は `stale` のファイルを英語で上書きするため、既存の訳は失われる。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --scaffold-fragments --lang <lang> --dir "$PWD"
+   better-agentics-run setup.mjs --scaffold-fragments --lang <lang>
    ```
 
 3. 応答の `written` の各ファイルを `Edit` で翻訳する。
@@ -162,7 +162,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --list-coverage --lang <lang> --d
 新規生成の対象が 0 件なら、このステップを飛ばす。
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --list-mcp --dir "$PWD"
+better-agentics-run setup.mjs --list-mcp
 ```
 
 失敗したとき、または `servers` が 0 件なら、何も質問せず、ステップ 7 の MCP の質問を省く。成功したときは、`usable: true` のサーバーだけを、名前と `status` を添えて選択肢にする。候補数の共通規則を当て、「どのサーバーも使わない」を最後の選択肢に置く。ページに分けるときは「どのサーバーも使わない」を置かず、回答が空になったときを「どのサーバーも使わない」として扱う。「どのサーバーも使わない」が選ばれたら、ステップ 7 の MCP の質問を省く。
@@ -197,7 +197,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --list-mcp --dir "$PWD"
 6. 差分を確かめる。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --check --role <RoleId> --model <model> [--effort <effort|none>] --name <name> --lang <lang> --dir "$PWD"
+   better-agentics-run setup.mjs --check --role <RoleId> --model <model> [--effort <effort|none>] --name <name> --lang <lang>
    ```
 
    - `exists` が `false` なら、7 へ進む。
@@ -207,7 +207,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --list-mcp --dir "$PWD"
 7. 生成する。MCP の引数は、impl の役割にサーバーが付くときは `--mcp-servers` だけを渡す。readonly の役割にサーバーが付くときは `--mcp-servers` と `--mcp-deny` の両方を渡す。サーバーを付けないときは `--mcp-servers` を渡さない。既存のファイルが無ければ MCP 無しで生成され、取り込みのときは CLI が既存の MCP と `disallowedTools` を引き継ぐ。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --write --role <RoleId> --model <model> [--effort <effort|none>] --name <name> [--mcp-servers "<server,...>"] [--mcp-deny <tool,...>] [--keep <section,...>] --omit-claude-md <true|false> --lang <lang> --dir "$PWD"
+   better-agentics-run setup.mjs --write --role <RoleId> --model <model> [--effort <effort|none>] --name <name> [--mcp-servers <server,...>] [--mcp-deny <tool,...>] [--keep <section,...>] --omit-claude-md <true|false> --lang <lang>
    ```
 
    レビューの 5 役割では、CLI が `experimental:` の下に `cacheTtl: 1h` を書く。質問はしない。
@@ -223,12 +223,12 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --list-mcp --dir "$PWD"
 3. `omitClaudeMd`。先に 5 のコマンドで `--check` を実行し、ステップ 7 の 3 の質問で聞く。応答の `omitClaudeMd` の側を先頭に置く。
 4. MCP。3 で実行した `--check` の応答を使う。そのうえで定義ごとに 1 回、単一選択の「既存のまま(推奨)」「変更する」「付与しない」の 3 択を聞く。質問文には、`--check` の応答の `mcpCurrent` のサーバー名(無ければ「MCP なし」)を書く。
    - 「既存のまま」: `--mcp-servers` と `--mcp-deny` を渡さない(CLI が既存の値を引き継ぐ)。
-   - 「付与しない」: `--mcp-servers ""` と `--mcp-deny ""` を渡す。
+   - 「付与しない」: `--clear-mcp-servers` と `--clear-mcp-deny` を渡す。
    - 「変更する」: 続けて別の呼び出しで、付与するサーバーを複数選択で聞く。選択肢は `--list-mcp` の `usable: true` のサーバーとし、候補数の共通規則に従う。空の選択肢は置かない。readonly の役割なら、ステップ 7 の 5 の手順で denylist を確定させる。
 5. セクション。3 で実行した `--check` の応答の `sections` を、`state` で扱う。`--check` のコマンドは次のとおりである。
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --check --role <RoleId> --model <model> [--effort <effort|none>] --name <file> --lang <lang> --dir "$PWD"
+   better-agentics-run setup.mjs --check --role <RoleId> --model <model> [--effort <effort|none>] --name <file> --lang <lang>
    ```
 
    | `state` | 扱い |

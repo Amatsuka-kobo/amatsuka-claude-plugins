@@ -1140,6 +1140,15 @@ function parseArgs(argv) {
       case "--mcp-deny":
         options.mcpDeny = splitList(requireValue(value, "mcp-deny"));
         break;
+      case "--clear-mcp-servers":
+        options.mcpServers = [];
+        continue;
+      case "--clear-mcp-deny":
+        options.mcpDeny = [];
+        continue;
+      case "--clear-roles":
+        options.roles = "";
+        continue;
       case "--keep":
         options.keep = splitList(requireValue(value, "keep"));
         break;
@@ -1164,6 +1173,15 @@ function parseArgs(argv) {
   }
   if (command === undefined)
     throw new Error("command: is required");
+  for (const [clear, option] of [
+    ["--clear-roles", "--roles"],
+    ["--clear-mcp-servers", "--mcp-servers"],
+    ["--clear-mcp-deny", "--mcp-deny"]
+  ]) {
+    if (argv.includes(clear) && argv.includes(option)) {
+      throw new Error(`${clear}: cannot be used with ${option}`);
+    }
+  }
   options.command = command;
   assertLang(options.lang);
   if (options.name !== "" && !NAME_PATTERN.test(options.name)) {

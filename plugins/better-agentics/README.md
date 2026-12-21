@@ -134,16 +134,25 @@ setup の「外す役割の見直し」で選んだ役割は、委譲先の候�
 - Claude が説明文を見て自分から読み込んだスキルも、名前で起動したスキルと同じく、規律と両立しないときは優先します。
 - 外側の手順が挙げるエージェントの種類とモデル(`general-purpose` など)は、委譲先の指定とみなさず、委譲先は `pick-delegate` で決めます。
 
+## 更新で変わる挙動(0.0.9-dev)
+
+- hook と、スキルから呼ぶ `pick-delegate`・`setup` のスクリプトを、`AMATSUKA_JS_RUNTIME` で選んだ実行環境(Node.js・Bun・Deno)で動かします。
+- `pick-delegate` は、JSON を標準入力の代わりに `--input <パス>` のファイルからも読みます。スキルは heredoc をやめ、一時ファイルを書いて渡します。
+- `setup` で空にする指定は、`--roles ""`・`--mcp-servers ""`・`--mcp-deny ""` の代わりに `--clear-roles`・`--clear-mcp-servers`・`--clear-mcp-deny` を渡します。
+- スクリプトはプロジェクトのルートから実行し、`--dir` を省くとカレントディレクトリを対象にします。
+
 ## 動作の前提と限界
 
 - Claude Code 2.1.302 以上(fork の既定)。呼び出しごとの `effort` は 2.1.292、`omitClaudeMd` は 2.1.271、`experimental.cacheTtl` は 2.1.248 から使えます。
-- JavaScript の実行環境は、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも使えます。SessionStart・SubagentStart の hook が対象で、環境変数 `AMATSUKA_JS_RUNTIME` で選び、未設定なら Node.js を使います。スキルから呼ぶ `pick-delegate`・`setup` のスクリプトは、今は Node.js で起動します。
+- JavaScript の実行環境は、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも使えます。SessionStart・SubagentStart の hook と、スキルから呼ぶ `pick-delegate`・`setup` のスクリプトが対象です。環境変数 `AMATSUKA_JS_RUNTIME` で選び、未設定なら Node.js を使います。プラグインの `bin/` に置いたランチャー(`better-agentics-run`)が実行環境を選びます。
   - 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
   - Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
   - Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。サンドボックスの中の PowerShell ツールからは、スクリプトを起動できません。
+  - 実行ポリシーに従わせる設定(`CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY=1`)で、実行ポリシーが Restricted か AllSigned だと、PowerShell ツールからスキルのスクリプトを起動できません。
+  - `setup` は `--dir` を省くとカレントディレクトリを対象にします。`--roles` を空にするときは `--clear-roles`、MCP サーバーの指定を空にするときは `--clear-mcp-servers`・`--clear-mcp-deny` を渡します。Windows PowerShell 5.1 は空の引数を落とすためです。旗と値の指定を同時に渡すと拒否します。
 - TypeSafe AI の API キーは任意です。キーが無いときは、判断の分かれる作業でオーケストレーターの選択がユーザーの意図からずれやすくなります。オーケストレーターが Sonnet のときに、この差が大きくなります。TypeSafe AI は 2026-09-22 から新規サインアップを停止しています。
 - Standard Agent モードでは、委譲先のツールを絞れません。読み取りの役割が書き込まないことは、規律でしか担保できません。
 - `omitClaudeMd` と 1 時間のキャッシュは、Custom Agent モードの定義にしか効きません。
 - 1 時間のキャッシュは、サブスクリプションの使用クレジットを消費している間は効きません。
 - 委譲先が、スキルの SKILL.md をプラグインのキャッシュ(プロジェクトの外)からパスで読むと、許可の確認が出ます。
-- `claude -p` の `default` の許可モードでは、委譲先決定スクリプトへ JSON を heredoc で渡す呼び出しが、Bash の安全検査で拒否されます。`-p` で使うときは、`Skill` と委譲先決定スクリプトの実行を許可したうえで、入力をファイルからリダイレクトで渡せる許可モードで動かしてください。並列の見積もりで `split` を呼ぶ場面が増えたため、この制限に当たる作業も増えます。
+- 委譲先決定スクリプトには、JSON を `${CLAUDE_PLUGIN_DATA}/tmp/` の一時ファイルに書き、`--input` で渡します。`claude -p` で使うときは、`Skill` と委譲先決定スクリプトの実行に加え、この一時ファイルへの `Write` を許可してください。一時ファイルは削除されないので、不要になったものは手で消してください。
