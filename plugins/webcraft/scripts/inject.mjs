@@ -8,14 +8,17 @@ import { fileURLToPath } from "node:url";
 // src/lib/run.ts
 var EVENTS = ["SessionStart", "SubagentStart", "PreToolUse"];
 var MARK = "{{SKILLS_DIR}}";
-function run(stdin2, readGuide, skillsDir, firstInSession2 = () => false) {
+function run(stdin, readGuide, skillsDir, firstInSession = () => false) {
   try {
-    const input = JSON.parse(stdin2);
+    const input = JSON.parse(stdin);
     const event = input?.hook_event_name;
-    if (typeof event !== "string" || !EVENTS.includes(event)) return "";
-    if (event === "PreToolUse" && !firstInSession2(input?.session_id)) return "";
+    if (typeof event !== "string" || !EVENTS.includes(event))
+      return "";
+    if (event === "PreToolUse" && !firstInSession(input?.session_id))
+      return "";
     const body = readGuide().replaceAll(MARK, () => skillsDir);
-    if (body.trim() === "") return "";
+    if (body.trim() === "")
+      return "";
     return `${JSON.stringify({
       hookSpecificOutput: { hookEventName: event, additionalContext: body }
     })}
@@ -39,13 +42,13 @@ function firstInSession(session) {
     return false;
   }
   try {
-    const limit = Date.now() - MARKER_DAYS * 24 * 60 * 60 * 1e3;
+    const limit = Date.now() - MARKER_DAYS * 24 * 60 * 60 * 1000;
     for (const name of fs.readdirSync(dir)) {
       const file = path.join(dir, name);
-      if (fs.statSync(file).mtimeMs < limit) fs.rmSync(file, { force: true });
+      if (fs.statSync(file).mtimeMs < limit)
+        fs.rmSync(file, { force: true });
     }
-  } catch {
-  }
+  } catch {}
   return true;
 }
 var GUIDE = new URL("../references/guide.md", import.meta.url);
@@ -53,10 +56,6 @@ var SKILLS_DIR = fileURLToPath(new URL("../skills", import.meta.url));
 var stdin = "";
 try {
   stdin = fs.readFileSync(0, "utf8");
-} catch {
-}
-process.stdout.on("error", () => {
-});
-process.stdout.write(
-  run(stdin, () => fs.readFileSync(GUIDE, "utf8"), SKILLS_DIR, firstInSession)
-);
+} catch {}
+process.stdout.on("error", () => {});
+process.stdout.write(run(stdin, () => fs.readFileSync(GUIDE, "utf8"), SKILLS_DIR, firstInSession));
