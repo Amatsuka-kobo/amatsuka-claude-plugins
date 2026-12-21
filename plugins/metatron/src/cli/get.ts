@@ -23,7 +23,12 @@ import {
   messageOf,
   noteWarnings
 } from "./output.js"
-import { commandLine, INPUT_SCHEMAS, metatronCliPath } from "./paths.js"
+import {
+  CLI_COMMAND,
+  commandLine,
+  INPUT_SCHEMAS,
+  metatronCliPath
+} from "./paths.js"
 import { type ArchitectureTarget, resolveTarget } from "./target.js"
 
 export interface GetContext {
@@ -102,6 +107,7 @@ export function runGetConfig(ctx: GetContext): void {
     ),
     cli: {
       path: metatronCliPath(),
+      command: CLI_COMMAND,
       stageArchitecture: commandLine("stage-architecture --input <path>"),
       commitArchitecture: commandLine("commit-architecture --staging-id <id>"),
       initConfig: commandLine("init-config"),

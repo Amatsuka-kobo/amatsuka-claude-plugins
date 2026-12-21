@@ -20,19 +20,18 @@ function escapeHtml(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 function aggregateRuns(results) {
-  return results.reduce(
-    ([correct, total], result) => [
-      correct + (result.should_trigger ? result.triggers : result.runs - result.triggers),
-      total + result.runs
-    ],
-    [0, 0]
-  );
+  return results.reduce(([correct, total], result) => [
+    correct + (result.should_trigger ? result.triggers : result.runs - result.triggers),
+    total + result.runs
+  ], [0, 0]);
 }
 function scoreClass(correct, total) {
   if (total > 0) {
     const ratio = correct / total;
-    if (ratio >= 0.8) return "score-good";
-    if (ratio >= 0.5) return "score-ok";
+    if (ratio >= 0.8)
+      return "score-good";
+    if (ratio >= 0.5)
+      return "score-ok";
   }
   return "score-bad";
 }
@@ -51,32 +50,33 @@ function resultCells(queries, results, test = false) {
     const didPass = result?.pass ?? false;
     const triggers = result?.triggers ?? 0;
     const runs = result?.runs ?? 0;
-    const icon = didPass ? "\u2713" : "\u2717";
+    const icon = didPass ? "✓" : "✗";
     const passClass = didPass ? "pass" : "fail";
     const testClass = test ? " test-result" : "";
     return `                <td class="result${testClass} ${passClass}">${icon}<span class="rate">${triggers}/${runs}</span></td>
 `;
   });
 }
-function reportRow(record2, trainQueries, testQueries, bestIteration) {
-  const [trainCorrect, trainRuns] = aggregateRuns(record2.train_results);
-  const testResults = record2.test_results ?? [];
+function reportRow(record, trainQueries, testQueries, bestIteration) {
+  const [trainCorrect, trainRuns] = aggregateRuns(record.train_results);
+  const testResults = record.test_results ?? [];
   const [testCorrect, testRuns] = aggregateRuns(testResults);
-  const rowClass = record2.iteration === bestIteration ? "best-row" : "";
+  const rowClass = record.iteration === bestIteration ? "best-row" : "";
   return [
     `            <tr class="${rowClass}">
 `,
-    `                <td>${record2.iteration}</td>
+    `                <td>${record.iteration}</td>
 `,
     `                <td><span class="score ${scoreClass(trainCorrect, trainRuns)}">${trainCorrect}/${trainRuns}</span></td>
 `,
     `                <td><span class="score ${scoreClass(testCorrect, testRuns)}">${testCorrect}/${testRuns}</span></td>
 `,
-    `                <td class="description">${escapeHtml(record2.description)}</td>
+    `                <td class="description">${escapeHtml(record.description)}</td>
 `,
-    ...resultCells(trainQueries, record2.train_results),
+    ...resultCells(trainQueries, record.train_results),
     ...resultCells(testQueries, testResults, true),
-    "            </tr>\n"
+    `            </tr>
+`
   ].join("");
 }
 function generateHtml(output, autoRefresh, skillName) {
@@ -84,15 +84,12 @@ function generateHtml(output, autoRefresh, skillName) {
   const firstRecord = history[0];
   const trainQueries = firstRecord?.train_results ?? firstRecord?.results ?? [];
   const testQueries = firstRecord?.test_results ?? [];
-  const bestIteration = history.length ? testQueries.length ? history.reduce(
-    (best, record2) => (record2.test_passed ?? 0) > (best.test_passed ?? 0) ? record2 : best
-  ).iteration : history.reduce(
-    (best, record2) => record2.train_passed > best.train_passed ? record2 : best
-  ).iteration : void 0;
-  const titlePrefix = skillName ? `${escapeHtml(skillName)} \u2014 ` : "";
-  const score2 = autoRefresh ? "in progress" : output.best_score;
+  const bestIteration = history.length ? testQueries.length ? history.reduce((best, record) => (record.test_passed ?? 0) > (best.test_passed ?? 0) ? record : best).iteration : history.reduce((best, record) => record.train_passed > best.train_passed ? record : best).iteration : undefined;
+  const titlePrefix = skillName ? `${escapeHtml(skillName)} — ` : "";
+  const score = autoRefresh ? "in progress" : output.best_score;
   const scoreSet = output.best_test_score ? "test" : "train";
-  const refreshTag = autoRefresh ? '    <meta http-equiv="refresh" content="5">\n' : "";
+  const refreshTag = autoRefresh ? `    <meta http-equiv="refresh" content="5">
+` : "";
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -144,12 +141,12 @@ ${refreshTag}    <title>${titlePrefix}Skill Description Optimization</title>
 <body>
     <h1>${titlePrefix}Skill Description Optimization</h1>
     <div class="explainer">
-        <strong>Optimizing your skill's description.</strong> This page updates automatically as Claude tests different versions of your skill's description. Each row is an iteration \u2014 a new description attempt. The columns show test queries: green checkmarks mean the skill triggered correctly (or correctly didn't trigger), red crosses mean it got it wrong. The "Train" score shows performance on queries used to improve the description; the "Test" score shows performance on held-out queries the optimizer hasn't seen. When it's done, Claude will apply the best-performing description to your skill.
+        <strong>Optimizing your skill's description.</strong> This page updates automatically as Claude tests different versions of your skill's description. Each row is an iteration — a new description attempt. The columns show test queries: green checkmarks mean the skill triggered correctly (or correctly didn't trigger), red crosses mean it got it wrong. The "Train" score shows performance on queries used to improve the description; the "Test" score shows performance on held-out queries the optimizer hasn't seen. When it's done, Claude will apply the best-performing description to your skill.
     </div>
     <div class="summary">
         <p><strong>Original:</strong> ${escapeHtml(output.original_description)}</p>
         <p class="best"><strong>${autoRefresh ? "Current best" : "Best"}:</strong> ${escapeHtml(output.best_description)}</p>
-        <p><strong>Best Score:</strong> ${score2}${autoRefresh ? "" : ` (${scoreSet})`}</p>
+        <p><strong>Best Score:</strong> ${score}${autoRefresh ? "" : ` (${scoreSet})`}</p>
         <p><strong>Best Train Score:</strong> ${autoRefresh ? "in progress" : output.best_train_score}</p>
         ${output.best_test_score ? `<p><strong>Best Test Score:</strong> ${autoRefresh ? "in progress" : output.best_test_score}</p>` : ""}
         <p><strong>Iterations:</strong> ${output.iterations_run} | <strong>Train:</strong> ${output.train_size} | <strong>Test:</strong> ${output.test_size}</p>
@@ -172,7 +169,7 @@ ${refreshTag}    <title>${titlePrefix}Skill Description Optimization</title>
 ${queryHeaders(trainQueries).join("")}${queryHeaders(testQueries, true).join("")}            </tr>
         </thead>
         <tbody>
-${history.map((record2) => reportRow(record2, trainQueries, testQueries, bestIteration)).join("")}        </tbody>
+${history.map((record) => reportRow(record, trainQueries, testQueries, bestIteration)).join("")}        </tbody>
     </table>
     </div>
 </body>
@@ -227,23 +224,25 @@ function readResultError(line) {
   } catch {
     return null;
   }
-  if (event.type !== "result" || event.is_error !== true) return null;
+  if (event.type !== "result" || event.is_error !== true)
+    return null;
   return String(event.result ?? "");
 }
 function judge(triggerRate, shouldTrigger, threshold) {
   return shouldTrigger ? triggerRate >= threshold : triggerRate < threshold;
 }
-var TriggerDetector = class {
-  constructor(prefix) {
-    this.prefix = prefix;
-  }
+
+class TriggerDetector {
   prefix;
   pendingSkillTool = false;
   accumulated = "";
-  /** 判定が確定したら true/false、確定していなければ null を返す。 */
+  constructor(prefix) {
+    this.prefix = prefix;
+  }
   push(line) {
     const trimmed = line.trim();
-    if (trimmed === "") return null;
+    if (trimmed === "")
+      return null;
     let event;
     try {
       event = JSON.parse(trimmed);
@@ -251,9 +250,7 @@ var TriggerDetector = class {
       return null;
     }
     if (event.type === "stream_event") {
-      return this.pushStreamEvent(
-        event.event ?? {}
-      );
+      return this.pushStreamEvent(event.event ?? {});
     }
     if (event.type === "assistant") {
       return this.pushAssistant(event);
@@ -267,7 +264,8 @@ var TriggerDetector = class {
     const seType = se.type;
     if (seType === "content_block_start") {
       const block = se.content_block ?? {};
-      if (block.type !== "tool_use") return null;
+      if (block.type !== "tool_use")
+        return null;
       if (block.name === "Skill") {
         this.pendingSkillTool = true;
         this.accumulated = "";
@@ -279,13 +277,16 @@ var TriggerDetector = class {
       const delta = se.delta ?? {};
       if (delta.type === "input_json_delta") {
         this.accumulated += String(delta.partial_json ?? "");
-        if (this.accumulated.includes(this.prefix)) return true;
+        if (this.accumulated.includes(this.prefix))
+          return true;
       }
       return null;
     }
     if (seType === "content_block_stop" || seType === "message_stop") {
-      if (this.pendingSkillTool) return this.accumulated.includes(this.prefix);
-      if (seType === "message_stop") return false;
+      if (this.pendingSkillTool)
+        return this.accumulated.includes(this.prefix);
+      if (seType === "message_stop")
+        return false;
       return null;
     }
     return null;
@@ -294,21 +295,24 @@ var TriggerDetector = class {
     const message = event.message ?? {};
     const content = message.content ?? [];
     for (const item of content) {
-      if (item.type !== "tool_use") continue;
-      if (item.name !== "Skill") return false;
+      if (item.type !== "tool_use")
+        continue;
+      if (item.name !== "Skill")
+        return false;
       const input = item.input ?? {};
       return String(input.skill ?? "").includes(this.prefix);
     }
     return null;
   }
-};
+}
 
 // src/lib/harness.ts
 var HARNESS_NAMES = ["claude", "codex", "grok", "antigravity"];
 var OTHER_TIMEOUT = 120;
 function parse(line) {
   const trimmed = line.trim();
-  if (!trimmed.startsWith("{")) return null;
+  if (!trimmed.startsWith("{"))
+    return null;
   try {
     const value = JSON.parse(trimmed);
     return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
@@ -328,9 +332,11 @@ function skillReadDetector(skillPrefix, read, done) {
   return {
     push(line) {
       const event = parse(line);
-      if (!event) return null;
+      if (!event)
+        return null;
       const call = read(event);
-      if (call !== void 0 && readsSkill(call, skillPrefix)) return true;
+      if (call !== undefined && readsSkill(call, skillPrefix))
+        return true;
       return done(event) ? false : null;
     }
   };
@@ -353,7 +359,7 @@ var HARNESSES = {
     command: "codex",
     label: "codex exec",
     skillsDir: [".agents", "skills"],
-    defaultModel: void 0,
+    defaultModel: undefined,
     defaultTimeout: OTHER_TIMEOUT,
     textPromptOnStdin: false,
     evalArgs: (query, model) => [
@@ -363,21 +369,17 @@ var HARNESSES = {
       query
     ],
     textArgs: (prompt, model) => ["exec", ...codexCommon(model), prompt],
-    detector: (skillPrefix) => skillReadDetector(
-      skillPrefix,
-      (event) => {
-        const item = record(event.item);
-        return item.type === "command_execution" ? item.command : void 0;
-      },
-      (event) => event.type === "turn.completed" || event.type === "error"
-    )
+    detector: (skillPrefix) => skillReadDetector(skillPrefix, (event) => {
+      const item = record(event.item);
+      return item.type === "command_execution" ? item.command : undefined;
+    }, (event) => event.type === "turn.completed" || event.type === "error")
   },
   grok: {
     name: "grok",
     command: "grok",
     label: "grok -p",
     skillsDir: [".agents", "skills"],
-    defaultModel: void 0,
+    defaultModel: undefined,
     defaultTimeout: OTHER_TIMEOUT,
     textPromptOnStdin: false,
     evalArgs: (query, model) => [
@@ -385,7 +387,6 @@ var HARNESSES = {
       query,
       "--output-format",
       "streaming-json",
-      // 発火しない依頼でも作業を進めるので、ファイルの編集とコマンドの実行を止める。
       "--permission-mode",
       "plan",
       ...model ? ["--model", model] : []
@@ -399,18 +400,14 @@ var HARNESSES = {
       "plan",
       ...model ? ["--model", model] : []
     ],
-    detector: (skillPrefix) => skillReadDetector(
-      skillPrefix,
-      (event) => event.type === "tool_call" && (event.toolName === "read_file" || event.toolName === "run_terminal_command") ? event.rawInput : void 0,
-      (event) => event.type === "end"
-    )
+    detector: (skillPrefix) => skillReadDetector(skillPrefix, (event) => event.type === "tool_call" && (event.toolName === "read_file" || event.toolName === "run_terminal_command") ? event.rawInput : undefined, (event) => event.type === "end")
   },
   antigravity: {
     name: "antigravity",
     command: "agy",
     label: "agy -p",
     skillsDir: [".agents", "skills"],
-    defaultModel: void 0,
+    defaultModel: undefined,
     defaultTimeout: OTHER_TIMEOUT,
     textPromptOnStdin: false,
     evalArgs: (query, model) => [
@@ -431,14 +428,10 @@ var HARNESSES = {
       "plan",
       ...model ? ["--model", model] : []
     ],
-    detector: (skillPrefix) => skillReadDetector(
-      skillPrefix,
-      (event) => {
-        const step = record(event.step_update);
-        return event.event === "step_update" && step.step_type === "tool" ? record(step.tool_info).parameters : void 0;
-      },
-      (event) => event.event === "result"
-    )
+    detector: (skillPrefix) => skillReadDetector(skillPrefix, (event) => {
+      const step = record(event.step_update);
+      return event.event === "step_update" && step.step_type === "tool" ? record(step.tool_info).parameters : undefined;
+    }, (event) => event.event === "result")
   }
 };
 function codexCommon(model) {
@@ -453,7 +446,8 @@ function codexCommon(model) {
 }
 var current = HARNESSES.claude;
 function selectHarness(name) {
-  if (name === void 0) return current;
+  if (name === undefined)
+    return current;
   if (!HARNESS_NAMES.includes(name)) {
     throw new Error(`--harness must be one of: ${HARNESS_NAMES.join(", ")}`);
   }
@@ -466,7 +460,7 @@ function currentHarness() {
 var HARNESS_HELP = {
   flag: "--harness <name>",
   defaultValue: "claude",
-  summary: `Harness to run: ${HARNESS_NAMES.join(", ")}. Other than claude, the user's own skills and settings are not isolated, the default model is the harness default, and the default timeout is ${OTHER_TIMEOUT}s.`
+  summary: `Harness to run: ${HARNESS_NAMES.join(", ")}. ` + "Other than claude, the user's own skills and settings are not isolated, " + `the default model is the harness default, and the default timeout is ${OTHER_TIMEOUT}s.`
 };
 
 // src/lib/sandbox.ts
@@ -478,12 +472,13 @@ function makeCleanName(skillName) {
   return `${skillName}-skill-${randomBytes(4).toString("hex")}`;
 }
 function splitFrontmatter(original) {
-  const lines = original.split("\n");
+  const lines = original.split(`
+`);
   if (lines[0]?.trim() !== "---") {
     throw new Error("SKILL.md missing frontmatter (no opening ---)");
   }
   let endIdx = -1;
-  for (let i = 1; i < lines.length; i++) {
+  for (let i = 1;i < lines.length; i++) {
     if (lines[i].trim() === "---") {
       endIdx = i;
       break;
@@ -495,23 +490,26 @@ function splitFrontmatter(original) {
   return { frontmatter: lines.slice(1, endIdx), body: lines.slice(endIdx + 1) };
 }
 function joinFrontmatter(frontmatter, body) {
-  return ["---", ...frontmatter, "---", ...body].join("\n");
+  return ["---", ...frontmatter, "---", ...body].join(`
+`);
 }
 function buildSandboxSkillMd(original, cleanName) {
   const { frontmatter, body } = splitFrontmatter(original);
   let sawInvocationKey = false;
   const rewritten = frontmatter.map((line) => {
-    if (line.startsWith("name:")) return `name: ${cleanName}`;
+    if (line.startsWith("name:"))
+      return `name: ${cleanName}`;
     if (line.startsWith("disable-model-invocation:")) {
       sawInvocationKey = true;
       return "disable-model-invocation: false";
     }
     return line;
   });
-  if (!sawInvocationKey) rewritten.push("disable-model-invocation: false");
+  if (!sawInvocationKey)
+    rewritten.push("disable-model-invocation: false");
   return joinFrontmatter(rewritten, body);
 }
-var BLOCK_SCALARS = /* @__PURE__ */ new Set([">", "|", ">-", "|-"]);
+var BLOCK_SCALARS = new Set([">", "|", ">-", "|-"]);
 function replaceDescription(original, description) {
   const { frontmatter, body } = splitFrontmatter(original);
   const rewritten = [];
@@ -533,7 +531,7 @@ function replaceDescription(original, description) {
           i++;
           continue;
         }
-        if (next.startsWith("  ") || next.startsWith("	")) {
+        if (next.startsWith("  ") || next.startsWith("\t")) {
           i++;
           continue;
         }
@@ -543,23 +541,26 @@ function replaceDescription(original, description) {
     rewritten.push(`description: ${JSON.stringify(description)}`);
     replaced = true;
   }
-  if (!replaced) rewritten.push(`description: ${JSON.stringify(description)}`);
+  if (!replaced)
+    rewritten.push(`description: ${JSON.stringify(description)}`);
   return joinFrontmatter(rewritten, body);
 }
-var ancestorClaudeChecks = /* @__PURE__ */ new Map();
+var ancestorClaudeChecks = new Map;
 async function findAncestorClaude(dir) {
-  let current2 = await realpath(dirname(dir));
+  let current = await realpath(dirname(dir));
   while (true) {
-    const candidate = join(current2, ".claude");
+    const candidate = join(current, ".claude");
     try {
       await realpath(candidate);
       return candidate;
     } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+      if (error.code !== "ENOENT")
+        throw error;
     }
-    const parent = await realpath(dirname(current2));
-    if (parent === current2) return void 0;
-    current2 = parent;
+    const parent = await realpath(dirname(current));
+    if (parent === current)
+      return;
+    current = parent;
   }
 }
 async function assertIsolatedWorkspace(dir) {
@@ -569,9 +570,7 @@ async function assertIsolatedWorkspace(dir) {
     check = (async () => {
       const claudeDir = await findAncestorClaude(dir);
       if (claudeDir) {
-        throw new Error(
-          `\u4E00\u6642\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u306E\u7956\u5148\u306B ${claudeDir} \u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F\u3002TMPDIR \u3092 .claude \u3092\u6301\u305F\u306A\u3044\u5834\u6240\u3078\u5909\u3048\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u3002`
-        );
+        throw new Error(`一時ディレクトリの祖先に ${claudeDir} が見つかりました。` + "TMPDIR を .claude を持たない場所へ変える必要があります。");
       }
     })();
     ancestorClaudeChecks.set(tmpdirKey, check);
@@ -614,7 +613,8 @@ var ISOLATION_ARGS = [
 function buildEnv(env = process.env) {
   const copy = {};
   for (const [key, value] of Object.entries(env)) {
-    if (key === "CLAUDECODE") continue;
+    if (key === "CLAUDECODE")
+      continue;
     copy[key] = value;
   }
   return copy;
@@ -631,13 +631,15 @@ function buildEvalArgs(query, model) {
     "--verbose",
     "--include-partial-messages"
   ];
-  if (model) args.push("--model", model);
+  if (model)
+    args.push("--model", model);
   args.push(...ISOLATION_ARGS);
   return args;
 }
 function buildTextArgs(model) {
   const args = ["-p", "--output-format", "text"];
-  if (model) args.push("--model", model);
+  if (model)
+    args.push("--model", model);
   args.push(...ISOLATION_ARGS);
   return args;
 }
@@ -673,26 +675,22 @@ async function callClaudeText(prompt, model, timeoutSeconds = 300, deps) {
   const harness = currentHarness();
   try {
     return await new Promise((resolve, reject) => {
-      const child = spawnClaude(
-        harness.command,
-        harness.textArgs(prompt, model),
-        buildSpawnOptions(workspace.dir)
-      );
+      const child = spawnClaude(harness.command, harness.textArgs(prompt, model), buildSpawnOptions(workspace.dir));
       let stdout = "";
       let stderr = "";
       let state = "running";
-      const timeoutError = new Error(
-        `${harness.label} timed out after ${timeoutSeconds}s`
-      );
+      const timeoutError = new Error(`${harness.label} timed out after ${timeoutSeconds}s`);
       const timer = setTimeout(() => {
-        if (state !== "running") return;
+        if (state !== "running")
+          return;
         state = "timeout";
         killThenSettle(child, () => {
-          if (state !== "timeout") return;
+          if (state !== "timeout")
+            return;
           state = "settled";
           reject(timeoutError);
         });
-      }, timeoutSeconds * 1e3);
+      }, timeoutSeconds * 1000);
       child.stdout.on("data", (chunk) => {
         stdout += String(chunk);
       });
@@ -700,25 +698,26 @@ async function callClaudeText(prompt, model, timeoutSeconds = 300, deps) {
         stderr += String(chunk);
       });
       child.on("error", (error) => {
-        if (state === "settled") return;
+        if (state === "settled")
+          return;
         state = "settled";
         clearTimeout(timer);
         reject(error);
       });
       child.on("close", (code) => {
         clearTimeout(timer);
-        if (state !== "running") return;
+        if (state !== "running")
+          return;
         state = "settled";
         if (code !== 0) {
-          reject(
-            new Error(`${harness.label} exited ${code}
-stderr: ${stderr}`)
-          );
+          reject(new Error(`${harness.label} exited ${code}
+stderr: ${stderr}`));
           return;
         }
         resolve(stdout);
       });
-      if (harness.textPromptOnStdin) child.stdin.write(prompt);
+      if (harness.textPromptOnStdin)
+        child.stdin.write(prompt);
       child.stdin.end();
     });
   } finally {
@@ -742,7 +741,8 @@ function renderHelp(spec) {
     lines.push(`  ${option.flag}${value}${required}${defaultValue}`);
     lines.push(`    ${option.summary}`);
   }
-  return `${lines.join("\n")}
+  return `${lines.join(`
+`)}
 `;
 }
 
@@ -750,23 +750,26 @@ function renderHelp(spec) {
 function stripChar(value, ch) {
   let start = 0;
   let end = value.length;
-  while (start < end && value[start] === ch) start++;
-  while (end > start && value[end - 1] === ch) end--;
+  while (start < end && value[start] === ch)
+    start++;
+  while (end > start && value[end - 1] === ch)
+    end--;
   return value.slice(start, end);
 }
 function unquote(value) {
   return stripChar(stripChar(value, '"'), "'");
 }
-var BLOCK_SCALARS2 = /* @__PURE__ */ new Set([">", "|", ">-", "|-"]);
+var BLOCK_SCALARS2 = new Set([">", "|", ">-", "|-"]);
 function parseSkillMd(content) {
-  const lines = content.split("\n");
+  const lines = content.split(`
+`);
   if (lines[0]?.trim() !== "---") {
     throw new Error("SKILL.md missing frontmatter (no opening ---)");
   }
   let endIdx = -1;
-  for (let i2 = 1; i2 < lines.length; i2++) {
-    if (lines[i2].trim() === "---") {
-      endIdx = i2;
+  for (let i = 1;i < lines.length; i++) {
+    if (lines[i].trim() === "---") {
+      endIdx = i;
       break;
     }
   }
@@ -786,9 +789,10 @@ function parseSkillMd(content) {
       if (BLOCK_SCALARS2.has(value)) {
         const continuation = [];
         i++;
-        while (i < frontmatter.length && (frontmatter[i].trim() === "" || frontmatter[i].startsWith("  ") || frontmatter[i].startsWith("	"))) {
+        while (i < frontmatter.length && (frontmatter[i].trim() === "" || frontmatter[i].startsWith("  ") || frontmatter[i].startsWith("\t"))) {
           const trimmed = frontmatter[i].trim();
-          if (trimmed) continuation.push(trimmed);
+          if (trimmed)
+            continuation.push(trimmed);
           i++;
         }
         description = continuation.join(" ");
@@ -815,7 +819,8 @@ async function pool(items, workers, fn) {
   const worker = async () => {
     while (true) {
       const index = next++;
-      if (index >= items.length) return;
+      if (index >= items.length)
+        return;
       results[index] = await fn(items[index], index);
     }
   };
@@ -826,41 +831,34 @@ async function pool(items, workers, fn) {
 // src/run-trigger-eval.ts
 async function runSingleQuery(options) {
   const cleanName = makeCleanName(options.skillName);
-  const measured = buildSandboxSkillMd(
-    replaceDescription(options.skillContent, options.description),
-    cleanName
-  );
+  const measured = buildSandboxSkillMd(replaceDescription(options.skillContent, options.description), cleanName);
   const createQuerySandbox = options.createSandbox ?? createSandbox;
   const spawnClaude = options.spawn ?? spawn2;
   const sandbox = await createQuerySandbox(measured, cleanName);
   const harness = currentHarness();
   try {
-    const child = spawnClaude(
-      harness.command,
-      harness.evalArgs(options.query, options.model),
-      {
-        ...buildSpawnOptions(sandbox.dir),
-        stdio: ["ignore", "pipe", "ignore"]
-      }
-    );
+    const child = spawnClaude(harness.command, harness.evalArgs(options.query, options.model), {
+      ...buildSpawnOptions(sandbox.dir),
+      stdio: ["ignore", "pipe", "ignore"]
+    });
     return await new Promise((resolve) => {
       const detector = harness.detector(`${options.skillName}-skill-`);
       let buffer = "";
       let settled = false;
       const finish = (outcome) => {
-        if (settled) return;
+        if (settled)
+          return;
         settled = true;
         clearTimeout(timer);
         killThenSettle(child, () => resolve(outcome));
       };
-      const timer = setTimeout(
-        () => finish({ status: "not_triggered" }),
-        options.timeout * 1e3
-      );
+      const timer = setTimeout(() => finish({ status: "not_triggered" }), options.timeout * 1000);
       child.stdout.on("data", (chunk) => {
-        if (settled) return;
+        if (settled)
+          return;
         buffer += String(chunk);
-        let newline = buffer.indexOf("\n");
+        let newline = buffer.indexOf(`
+`);
         while (newline !== -1) {
           const line = buffer.slice(0, newline);
           buffer = buffer.slice(newline + 1);
@@ -874,7 +872,8 @@ async function runSingleQuery(options) {
             finish({ status: verdict ? "triggered" : "not_triggered" });
             return;
           }
-          newline = buffer.indexOf("\n");
+          newline = buffer.indexOf(`
+`);
         }
       });
       child.on("error", (error) => {
@@ -896,7 +895,7 @@ async function runSingleQuery(options) {
   }
 }
 function aggregateOutcomes(evalSet, jobs, outcomes, triggerThreshold) {
-  const outcomesByQuery = /* @__PURE__ */ new Map();
+  const outcomesByQuery = new Map;
   jobs.forEach((item, index) => {
     const list = outcomesByQuery.get(item.query) ?? [];
     list.push(outcomes[index]);
@@ -905,12 +904,8 @@ function aggregateOutcomes(evalSet, jobs, outcomes, triggerThreshold) {
   let errors = 0;
   const results = evalSet.map((item) => {
     const outcomesForQuery = outcomesByQuery.get(item.query) ?? [];
-    const queryErrors = outcomesForQuery.filter(
-      (outcome) => outcome.status === "error"
-    ).length;
-    const triggers = outcomesForQuery.filter(
-      (outcome) => outcome.status === "triggered"
-    ).length;
+    const queryErrors = outcomesForQuery.filter((outcome) => outcome.status === "error").length;
+    const triggers = outcomesForQuery.filter((outcome) => outcome.status === "triggered").length;
     const runs = outcomesForQuery.length - queryErrors;
     const triggerRate = runs === 0 ? 0 : triggers / runs;
     errors += queryErrors;
@@ -926,21 +921,19 @@ function aggregateOutcomes(evalSet, jobs, outcomes, triggerThreshold) {
   });
   return { results, errors };
 }
-var MeasurementFailedError = class extends Error {
+
+class MeasurementFailedError extends Error {
   name = "MeasurementFailedError";
-};
+}
 function assertMeasurable(results) {
   const failed = results.find((result) => result.runs === 0);
-  if (!failed) return;
-  throw new MeasurementFailedError(
-    `Measurement failed for query: ${failed.query}. All runs ended in errors. If authentication depends on apiKeyHelper, awsAuthRefresh, or settings env, switch to authentication through environment variables (\u74B0\u5883\u5909\u6570).`
-  );
+  if (!failed)
+    return;
+  throw new MeasurementFailedError(`Measurement failed for query: ${failed.query}. All runs ended in errors. ` + "If authentication depends on apiKeyHelper, awsAuthRefresh, or settings env, " + "switch to authentication through environment variables (環境変数).");
 }
 async function runEval(options, deps) {
   const { model = currentHarness().defaultModel } = options;
-  const jobs = options.evalSet.flatMap(
-    (item) => Array.from({ length: options.runsPerQuery }, () => item)
-  );
+  const jobs = options.evalSet.flatMap((item) => Array.from({ length: options.runsPerQuery }, () => item));
   const runQuery = deps?.runSingleQuery ?? runSingleQuery;
   const outcomes = await pool(jobs, options.numWorkers, async (item) => {
     try {
@@ -959,23 +952,12 @@ async function runEval(options, deps) {
       };
     }
   });
-  const aggregated = aggregateOutcomes(
-    options.evalSet,
-    jobs,
-    outcomes,
-    options.triggerThreshold
-  );
+  const aggregated = aggregateOutcomes(options.evalSet, jobs, outcomes, options.triggerThreshold);
   if (aggregated.errors > 0) {
-    process.stderr.write(
-      `Warning: ${aggregated.errors} query run(s) failed and were excluded from trigger rates.
-`
-    );
+    process.stderr.write(`Warning: ${aggregated.errors} query run(s) failed and were excluded from trigger rates.
+`);
     const errorMessages = [
-      ...new Set(
-        outcomes.flatMap(
-          (outcome) => outcome.status === "error" ? [outcome.message] : []
-        )
-      )
+      ...new Set(outcomes.flatMap((outcome) => outcome.status === "error" ? [outcome.message] : []))
     ];
     const displayedMessages = errorMessages.slice(0, 5);
     for (const message of displayedMessages) {
@@ -983,18 +965,14 @@ async function runEval(options, deps) {
 `);
     }
     if (errorMessages.length > displayedMessages.length) {
-      process.stderr.write(
-        `  ... ${errorMessages.length - displayedMessages.length} additional error cause(s) omitted.
-`
-      );
+      process.stderr.write(`  ... ${errorMessages.length - displayedMessages.length} additional error cause(s) omitted.
+`);
     }
   }
   if (options.verbose) {
     for (const result of aggregated.results) {
-      process.stderr.write(
-        `  [${result.pass ? "PASS" : "FAIL"}] rate=${result.triggers}/${result.runs} expected=${result.should_trigger}: ${result.query.slice(0, 60)}
-`
-      );
+      process.stderr.write(`  [${result.pass ? "PASS" : "FAIL"}] rate=${result.triggers}/${result.runs} expected=${result.should_trigger}: ${result.query.slice(0, 60)}
+`);
     }
   }
   assertMeasurable(aggregated.results);
@@ -1013,7 +991,8 @@ async function runEval(options, deps) {
   };
 }
 function parseNumericOption(name, value, defaultValue, integer = false) {
-  if (value === void 0) return defaultValue;
+  if (value === undefined)
+    return defaultValue;
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || integer && !Number.isInteger(parsed)) {
     throw new Error(`--${name} must be ${integer ? "an integer" : "a number"}`);
@@ -1030,7 +1009,7 @@ function parseEvalSet(content) {
     }
     return item;
   });
-  const seen = /* @__PURE__ */ new Set();
+  const seen = new Set;
   for (const item of evalSet) {
     if (seen.has(item.query))
       throw new Error(`duplicate query in eval set: ${item.query}`);
@@ -1123,12 +1102,11 @@ async function main() {
     return;
   }
   const harness = selectHarness(values.harness);
-  if (!values["skill-path"]) throw new Error("--skill-path is required");
-  if (!values["eval-set"]) throw new Error("--eval-set is required");
-  const originalContent = await readFile(
-    join2(values["skill-path"], "SKILL.md"),
-    "utf8"
-  );
+  if (!values["skill-path"])
+    throw new Error("--skill-path is required");
+  if (!values["eval-set"])
+    throw new Error("--eval-set is required");
+  const originalContent = await readFile(join2(values["skill-path"], "SKILL.md"), "utf8");
   const parsed = parseSkillMd(originalContent);
   const description = values.description ?? parsed.description;
   const skillContent = values.description ? replaceDescription(parsed.content, description) : parsed.content;
@@ -1138,28 +1116,10 @@ async function main() {
     skillName: parsed.name,
     skillContent,
     description,
-    runsPerQuery: parseNumericOption(
-      "runs-per-query",
-      values["runs-per-query"],
-      DEFAULTS.runsPerQuery,
-      true
-    ),
-    numWorkers: parseNumericOption(
-      "num-workers",
-      values["num-workers"],
-      DEFAULTS.numWorkers,
-      true
-    ),
-    timeout: parseNumericOption(
-      "timeout",
-      values.timeout,
-      harness.defaultTimeout
-    ),
-    triggerThreshold: parseNumericOption(
-      "trigger-threshold",
-      values["trigger-threshold"],
-      DEFAULTS.triggerThreshold
-    ),
+    runsPerQuery: parseNumericOption("runs-per-query", values["runs-per-query"], DEFAULTS.runsPerQuery, true),
+    numWorkers: parseNumericOption("num-workers", values["num-workers"], DEFAULTS.numWorkers, true),
+    timeout: parseNumericOption("timeout", values.timeout, harness.defaultTimeout),
+    triggerThreshold: parseNumericOption("trigger-threshold", values["trigger-threshold"], DEFAULTS.triggerThreshold),
     model: values.model,
     verbose: values.verbose
   });
@@ -1173,7 +1133,8 @@ async function main() {
 }
 function isDirectRun(expected) {
   const entry = process.argv[1];
-  if (!entry) return false;
+  if (!entry)
+    return false;
   return basename(entry, extname(entry)) === expected;
 }
 if (isDirectRun("run-trigger-eval")) {
@@ -1185,12 +1146,12 @@ if (isDirectRun("run-trigger-eval")) {
 }
 
 // src/improve-description.ts
-var MissingDescriptionTagError = class extends Error {
+class MissingDescriptionTagError extends Error {
   constructor() {
     super("Neither of the two responses included <new_description> tags.");
     this.name = "MissingDescriptionTagError";
   }
-};
+}
 function buildImprovePrompt(input) {
   const {
     skillName,
@@ -1201,12 +1162,8 @@ function buildImprovePrompt(input) {
     history,
     testResults
   } = input;
-  const failedTriggers = evalResults.results.filter(
-    (result) => result.should_trigger && !result.pass
-  );
-  const falseTriggers = evalResults.results.filter(
-    (result) => !result.should_trigger && !result.pass
-  );
+  const failedTriggers = evalResults.results.filter((result) => result.should_trigger && !result.pass);
+  const falseTriggers = evalResults.results.filter((result) => !result.should_trigger && !result.pass);
   const trainScore = `${evalResults.summary.passed}/${evalResults.summary.total}`;
   const scoresSummary = testResults ? `Train: ${trainScore}, Test: ${testResults.summary.passed}/${testResults.summary.total}` : `Train: ${trainScore}`;
   const { target } = lengthLimitsFor(currentDescription);
@@ -1223,42 +1180,52 @@ Current scores (${scoresSummary}):
 <scores_summary>
 `;
   if (failedTriggers.length > 0) {
-    prompt += "FAILED TO TRIGGER (should have triggered but didn't):\n";
+    prompt += `FAILED TO TRIGGER (should have triggered but didn't):
+`;
     for (const result of failedTriggers) {
       prompt += `  - "${result.query}" (triggered ${result.triggers}/${result.runs} times)
 `;
     }
-    prompt += "\n";
+    prompt += `
+`;
   }
   if (falseTriggers.length > 0) {
-    prompt += "FALSE TRIGGERS (triggered but shouldn't have):\n";
+    prompt += `FALSE TRIGGERS (triggered but shouldn't have):
+`;
     for (const result of falseTriggers) {
       prompt += `  - "${result.query}" (triggered ${result.triggers}/${result.runs} times)
 `;
     }
-    prompt += "\n";
+    prompt += `
+`;
   }
   if (history.length > 0) {
-    prompt += "PREVIOUS ATTEMPTS (do NOT repeat these \u2014 try something structurally different):\n\n";
+    prompt += `PREVIOUS ATTEMPTS (do NOT repeat these — try something structurally different):
+
+`;
     for (const attempt of history) {
-      const trainScore2 = `${attempt.train_passed ?? attempt.passed ?? 0}/${attempt.train_total ?? attempt.total ?? 0}`;
-      const testScore = attempt.test_passed !== null && attempt.test_passed !== void 0 ? `${attempt.test_passed}/${attempt.test_total ?? "?"}` : null;
-      const scoreString = `train=${trainScore2}${testScore ? `, test=${testScore}` : ""}`;
+      const trainScore = `${attempt.train_passed ?? attempt.passed ?? 0}/${attempt.train_total ?? attempt.total ?? 0}`;
+      const testScore = attempt.test_passed !== null && attempt.test_passed !== undefined ? `${attempt.test_passed}/${attempt.test_total ?? "?"}` : null;
+      const scoreString = `train=${trainScore}${testScore ? `, test=${testScore}` : ""}`;
       prompt += `<attempt ${scoreString}>
 `;
       prompt += `Description: "${attempt.description}"
 `;
       if (Object.hasOwn(attempt, "results")) {
-        prompt += "Train results:\n";
+        prompt += `Train results:
+`;
         for (const result of attempt.results ?? []) {
           const status = result.pass ? "PASS" : "FAIL";
           prompt += `  [${status}] "${result.query.slice(0, 80)}" (triggered ${result.triggers}/${result.runs})
 `;
         }
       }
-      if (attempt.note) prompt += `Note: ${attempt.note}
+      if (attempt.note)
+        prompt += `Note: ${attempt.note}
 `;
-      prompt += "</attempt>\n\n";
+      prompt += `</attempt>
+
+`;
     }
   }
   prompt += `</scores_summary>
@@ -1278,7 +1245,7 @@ The current description is ${byteLength(currentDescription)} UTF-8 bytes. The ne
 Here are some tips that we've found to work well in writing these descriptions:
 - The skill should be phrased in the imperative -- "Use this skill for" rather than "this skill does"
 - The skill description should focus on the user's intent, what they are trying to achieve, vs. the implementation details of how the skill works.
-- The description competes with other skills for Claude's attention \u2014 make it distinctive and immediately recognizable.
+- The description competes with other skills for Claude's attention — make it distinctive and immediately recognizable.
 - If you're getting lots of failures after repeated attempts, change things up. Try different sentence structures or wordings.
 
 I'd encourage you to be creative and mix up the style in different iterations since you'll have multiple opportunities to try different approaches and we'll just grab the highest-scoring one at the end.${" "}
@@ -1289,8 +1256,10 @@ Please respond with only the new description text in <new_description> tags, not
 function stripQuotes(value) {
   let start = 0;
   let end = value.length;
-  while (start < end && value[start] === '"') start++;
-  while (end > start && value[end - 1] === '"') end--;
+  while (start < end && value[start] === '"')
+    start++;
+  while (end > start && value[end - 1] === '"')
+    end--;
   return value.slice(start, end);
 }
 function extractDescription(text) {
@@ -1318,7 +1287,8 @@ The previous response did not include <new_description> tags. Return only the ne
 async function requestDescriptionWithRequiredTag(prompt, model, timeoutSeconds, callClaude) {
   const response = await callClaude(prompt, model, timeoutSeconds);
   const description = extractDescription(response);
-  if (description !== null) return { response, description };
+  if (description !== null)
+    return { response, description };
   const retryPrompt = buildTagRetryPrompt(prompt);
   const retryResponse = await callClaude(retryPrompt, model, timeoutSeconds);
   return {
@@ -1329,8 +1299,8 @@ async function requestDescriptionWithRequiredTag(prompt, model, timeoutSeconds, 
   };
 }
 function addRetryTranscript(transcript, prefix, attempt) {
-  transcript[`${prefix}retry_attempted`] = attempt.retryPrompt !== void 0;
-  if (attempt.retryPrompt !== void 0) {
+  transcript[`${prefix}retry_attempted`] = attempt.retryPrompt !== undefined;
+  if (attempt.retryPrompt !== undefined) {
     transcript[`${prefix}retry_prompt`] = attempt.retryPrompt;
     transcript[`${prefix}retry_response`] = attempt.retryResponse;
   }
@@ -1346,17 +1316,13 @@ function addFailureTranscript(transcript, stage, error) {
 async function writeTranscriptBeforeThrow(logDir, iteration, transcript) {
   try {
     await writeTranscript(logDir, iteration, transcript);
-  } catch {
-  }
+  } catch {}
 }
 async function writeTranscript(logDir, iteration, transcript) {
-  if (!logDir) return;
+  if (!logDir)
+    return;
   await mkdir2(logDir, { recursive: true });
-  await writeFile3(
-    join3(logDir, `improve_iter_${iteration ?? "unknown"}.json`),
-    JSON.stringify(transcript, null, 2),
-    "utf8"
-  );
+  await writeFile3(join3(logDir, `improve_iter_${iteration ?? "unknown"}.json`), JSON.stringify(transcript, null, 2), "utf8");
 }
 async function improveDescription(options) {
   const {
@@ -1371,12 +1337,7 @@ async function improveDescription(options) {
   const transcript = { iteration, prompt };
   let initial;
   try {
-    initial = await requestDescriptionWithRequiredTag(
-      prompt,
-      model,
-      timeoutSeconds,
-      callClaude
-    );
+    initial = await requestDescriptionWithRequiredTag(prompt, model, timeoutSeconds, callClaude);
   } catch (error) {
     addFailureTranscript(transcript, "initial_request", error);
     await writeTranscriptBeforeThrow(logDir, iteration, transcript);
@@ -1390,19 +1351,14 @@ async function improveDescription(options) {
   addRetryTranscript(transcript, "", initial);
   if (description === null) {
     await writeTranscriptBeforeThrow(logDir, iteration, transcript);
-    throw new MissingDescriptionTagError();
+    throw new MissingDescriptionTagError;
   }
   if (byteLength(description) > input.budget) {
     const shortenPrompt = buildShortenPrompt(prompt, description, input.budget);
     transcript.rewrite_prompt = shortenPrompt;
     let shortenedAttempt;
     try {
-      shortenedAttempt = await requestDescriptionWithRequiredTag(
-        shortenPrompt,
-        model,
-        timeoutSeconds,
-        callClaude
-      );
+      shortenedAttempt = await requestDescriptionWithRequiredTag(shortenPrompt, model, timeoutSeconds, callClaude);
     } catch (error) {
       addFailureTranscript(transcript, "rewrite_request", error);
       await writeTranscriptBeforeThrow(logDir, iteration, transcript);
@@ -1415,7 +1371,7 @@ async function improveDescription(options) {
     addRetryTranscript(transcript, "rewrite_", shortenedAttempt);
     if (shortened === null) {
       await writeTranscriptBeforeThrow(logDir, iteration, transcript);
-      throw new MissingDescriptionTagError();
+      throw new MissingDescriptionTagError;
     }
     description = shortened;
   }
@@ -1493,8 +1449,10 @@ async function main2() {
     return;
   }
   selectHarness(values.harness);
-  if (!values["eval-results"]) throw new Error("--eval-results is required");
-  if (!values["skill-path"]) throw new Error("--skill-path is required");
+  if (!values["eval-results"])
+    throw new Error("--eval-results is required");
+  if (!values["skill-path"])
+    throw new Error("--skill-path is required");
   const skillPath = values["skill-path"];
   let skillContent;
   try {
@@ -1502,18 +1460,14 @@ async function main2() {
   } catch {
     throw new Error(`No SKILL.md found at ${skillPath}`);
   }
-  const evalResults = JSON.parse(
-    await readFile2(values["eval-results"], "utf8")
-  );
+  const evalResults = JSON.parse(await readFile2(values["eval-results"], "utf8"));
   const history = values.history ? JSON.parse(await readFile2(values.history, "utf8")) : [];
   const parsed = parseSkillMd(skillContent);
   if (values.verbose) {
     process.stderr.write(`Current: ${evalResults.description}
 `);
-    process.stderr.write(
-      `Score: ${evalResults.summary.passed}/${evalResults.summary.total}
-`
-    );
+    process.stderr.write(`Score: ${evalResults.summary.passed}/${evalResults.summary.total}
+`);
   }
   const description = await improveDescription({
     skillName: parsed.name,
@@ -1524,15 +1478,12 @@ async function main2() {
     testResults: null,
     budget: lengthLimitsFor(evalResults.description).ceiling,
     model: values.model,
-    timeoutSeconds: parseNumericOption(
-      "timeout",
-      values.timeout,
-      DEFAULTS.improveTimeout
-    ),
+    timeoutSeconds: parseNumericOption("timeout", values.timeout, DEFAULTS.improveTimeout),
     logDir: values["log-dir"],
-    iteration: values.iteration ? Number(values.iteration) : void 0
+    iteration: values.iteration ? Number(values.iteration) : undefined
   });
-  if (values.verbose) process.stderr.write(`Improved: ${description}
+  if (values.verbose)
+    process.stderr.write(`Improved: ${description}
 `);
   const output = {
     description,
@@ -1552,7 +1503,8 @@ async function main2() {
 }
 function isDirectRun2(expected) {
   const entry = process.argv[1];
-  if (!entry) return false;
+  if (!entry)
+    return false;
   return basename2(entry, extname2(entry)) === expected;
 }
 if (isDirectRun2("improve-description")) {
@@ -1576,7 +1528,7 @@ function mulberry32(seed) {
 }
 function shuffled(items, rand) {
   const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i--) {
+  for (let i = copy.length - 1;i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
@@ -1584,14 +1536,8 @@ function shuffled(items, rand) {
 }
 function splitEvalSet(evalSet, holdout, seed = 42) {
   const rand = mulberry32(seed);
-  const positives = shuffled(
-    evalSet.filter((e) => e.should_trigger),
-    rand
-  );
-  const negatives = shuffled(
-    evalSet.filter((e) => !e.should_trigger),
-    rand
-  );
+  const positives = shuffled(evalSet.filter((e) => e.should_trigger), rand);
+  const negatives = shuffled(evalSet.filter((e) => !e.should_trigger), rand);
   const nPositiveTest = Math.max(1, Math.floor(positives.length * holdout));
   const nNegativeTest = Math.max(1, Math.floor(negatives.length * holdout));
   return {
@@ -1610,20 +1556,14 @@ function splitEvalSet(evalSet, holdout, seed = 42) {
 function parseImproveTimeout(value) {
   return parseNumericOption("improve-timeout", value, DEFAULTS.improveTimeout);
 }
-function score(record2, hasTestSet) {
-  return hasTestSet ? record2.test_passed ?? 0 : record2.train_passed;
+function score(record, hasTestSet) {
+  return hasTestSet ? record.test_passed ?? 0 : record.train_passed;
 }
 function selectBest(history, hasTestSet) {
-  return history.reduce(
-    (best, candidate) => score(candidate, hasTestSet) > score(best, hasTestSet) ? candidate : best
-  );
+  return history.reduce((best, candidate) => score(candidate, hasTestSet) > score(best, hasTestSet) ? candidate : best);
 }
 function blindHistory(history) {
-  return history.map(
-    (record2) => Object.fromEntries(
-      Object.entries(record2).filter(([key]) => !key.startsWith("test_"))
-    )
-  );
+  return history.map((record) => Object.fromEntries(Object.entries(record).filter(([key]) => !key.startsWith("test_"))));
 }
 function makeLoopResult(history, hasTestSet, exitReason, environment, originalDescription, currentDescription, holdout, trainSize, testSize) {
   const best = selectBest(history, hasTestSet);
@@ -1647,31 +1587,21 @@ function makeLoopResult(history, hasTestSet, exitReason, environment, originalDe
 function printEvalStats(label, results, elapsedSeconds) {
   const positives = results.filter((result) => result.should_trigger);
   const negatives = results.filter((result) => !result.should_trigger);
-  const truePositives = positives.reduce(
-    (sum, result) => sum + result.triggers,
-    0
-  );
+  const truePositives = positives.reduce((sum, result) => sum + result.triggers, 0);
   const positiveRuns = positives.reduce((sum, result) => sum + result.runs, 0);
   const falseNegatives = positiveRuns - truePositives;
-  const falsePositives = negatives.reduce(
-    (sum, result) => sum + result.triggers,
-    0
-  );
+  const falsePositives = negatives.reduce((sum, result) => sum + result.triggers, 0);
   const negativeRuns = negatives.reduce((sum, result) => sum + result.runs, 0);
   const trueNegatives = negativeRuns - falsePositives;
   const total = truePositives + trueNegatives + falsePositives + falseNegatives;
   const precision = truePositives + falsePositives > 0 ? truePositives / (truePositives + falsePositives) : 1;
   const recall = truePositives + falseNegatives > 0 ? truePositives / (truePositives + falseNegatives) : 1;
   const accuracy = total > 0 ? (truePositives + trueNegatives) / total : 0;
-  process.stderr.write(
-    `${label}: ${truePositives + trueNegatives}/${total} correct, precision=${Math.round(precision * 100)}% recall=${Math.round(recall * 100)}% accuracy=${Math.round(accuracy * 100)}% (${elapsedSeconds.toFixed(1)}s)
-`
-  );
+  process.stderr.write(`${label}: ${truePositives + trueNegatives}/${total} correct, precision=${Math.round(precision * 100)}% recall=${Math.round(recall * 100)}% accuracy=${Math.round(accuracy * 100)}% (${elapsedSeconds.toFixed(1)}s)
+`);
   for (const result of results) {
-    process.stderr.write(
-      `  [${result.pass ? "PASS" : "FAIL"}] rate=${result.triggers}/${result.runs} expected=${result.should_trigger}: ${result.query.slice(0, 60)}
-`
-    );
+    process.stderr.write(`  [${result.pass ? "PASS" : "FAIL"}] rate=${result.triggers}/${result.runs} expected=${result.should_trigger}: ${result.query.slice(0, 60)}
+`);
   }
 }
 async function runLoop(options) {
@@ -1699,19 +1629,15 @@ async function runLoop(options) {
   let currentDescription = descriptionOverride ?? originalDescription;
   const { train: trainSet, test: testSet } = holdout > 0 ? splitEvalSet(evalSet, holdout) : { train: evalSet, test: [] };
   if (trainSet.length === 0) {
-    throw new Error(
-      "Holdout leaves no training questions; lower --holdout or add more questions."
-    );
+    throw new Error("Holdout leaves no training questions; lower --holdout or add more questions.");
   }
   if (verbose && holdout > 0) {
-    process.stderr.write(
-      `Split: ${trainSet.length} train, ${testSet.length} test (holdout=${holdout})
-`
-    );
+    process.stderr.write(`Split: ${trainSet.length} train, ${testSet.length} test (holdout=${holdout})
+`);
   }
   const history = [];
   let exitReason = "unknown";
-  for (let iteration = 1; iteration <= maxIterations; iteration++) {
+  for (let iteration = 1;iteration <= maxIterations; iteration++) {
     if (verbose) {
       process.stderr.write(`
 ${"=".repeat(60)}
@@ -1740,29 +1666,25 @@ ${"=".repeat(60)}
         verbose: false
       });
     } catch (error) {
-      if (!(error instanceof MeasurementFailedError)) throw error;
-      if (history.length === 0) throw error;
+      if (!(error instanceof MeasurementFailedError))
+        throw error;
+      if (history.length === 0)
+        throw error;
       const message = error.message;
       exitReason = `measurement_failed (iteration ${iteration}): ${message}`;
       if (verbose) {
-        process.stderr.write(
-          `Measurement failed: ${message}; stopping after iteration ${iteration}.
-`
-        );
+        process.stderr.write(`Measurement failed: ${message}; stopping after iteration ${iteration}.
+`);
       }
       break;
     }
-    const evalElapsed = (performance.now() - evalStarted) / 1e3;
+    const evalElapsed = (performance.now() - evalStarted) / 1000;
     const trainQueries = new Set(trainSet.map((item) => item.query));
-    const trainResultList = allResults.results.filter(
-      (result2) => trainQueries.has(result2.query)
-    );
-    const testResultList = allResults.results.filter(
-      (result2) => !trainQueries.has(result2.query)
-    );
-    const trainPassed = trainResultList.filter((result2) => result2.pass).length;
-    const testPassed = testResultList.filter((result2) => result2.pass).length;
-    const record2 = {
+    const trainResultList = allResults.results.filter((result) => trainQueries.has(result.query));
+    const testResultList = allResults.results.filter((result) => !trainQueries.has(result.query));
+    const trainPassed = trainResultList.filter((result) => result.pass).length;
+    const testPassed = testResultList.filter((result) => result.pass).length;
+    const record = {
       iteration,
       description: currentDescription,
       train_passed: trainPassed,
@@ -1778,43 +1700,28 @@ ${"=".repeat(60)}
       total: trainResultList.length,
       results: trainResultList
     };
-    history.push(record2);
-    onIteration?.(
-      makeLoopResult(
-        history,
-        testSet.length > 0,
-        exitReason,
-        environment,
-        originalDescription,
-        currentDescription,
-        holdout,
-        trainSet.length,
-        testSet.length
-      )
-    );
+    history.push(record);
+    onIteration?.(makeLoopResult(history, testSet.length > 0, exitReason, environment, originalDescription, currentDescription, holdout, trainSet.length, testSet.length));
     if (verbose) {
       printEvalStats("Train", trainResultList, evalElapsed);
-      if (testSet.length > 0) printEvalStats("Test ", testResultList, 0);
+      if (testSet.length > 0)
+        printEvalStats("Test ", testResultList, 0);
     }
-    if (record2.train_failed === 0) {
+    if (record.train_failed === 0) {
       exitReason = `all_passed (iteration ${iteration})`;
       if (verbose) {
-        process.stderr.write(
-          `
+        process.stderr.write(`
 All train queries passed on iteration ${iteration}!
-`
-        );
+`);
       }
       break;
     }
-    if (testSet.length > 0 && record2.test_failed === 0) {
+    if (testSet.length > 0 && record.test_failed === 0) {
       exitReason = `holdout_maxed (iteration ${iteration})`;
       if (verbose) {
-        process.stderr.write(
-          `
+        process.stderr.write(`
 All holdout queries passed on iteration ${iteration}!
-`
-        );
+`);
       }
       break;
     }
@@ -1827,7 +1734,10 @@ Max iterations reached (${maxIterations}).
       }
       break;
     }
-    if (verbose) process.stderr.write("\nImproving description...\n");
+    if (verbose)
+      process.stderr.write(`
+Improving description...
+`);
     const improveStarted = performance.now();
     let newDescription;
     try {
@@ -1858,47 +1768,31 @@ Max iterations reached (${maxIterations}).
       const message = error instanceof Error ? error.message : String(error);
       exitReason = `improve_failed (iteration ${iteration}): ${message}`;
       if (verbose) {
-        process.stderr.write(
-          `Description improvement failed: ${message}; stopping after iteration ${iteration}.
-`
-        );
+        process.stderr.write(`Description improvement failed: ${message}; stopping after iteration ${iteration}.
+`);
       }
       break;
     }
-    const improveElapsed = (performance.now() - improveStarted) / 1e3;
+    const improveElapsed = (performance.now() - improveStarted) / 1000;
     if (verbose) {
-      process.stderr.write(
-        `Proposed (${improveElapsed.toFixed(1)}s): ${newDescription}
-`
-      );
+      process.stderr.write(`Proposed (${improveElapsed.toFixed(1)}s): ${newDescription}
+`);
     }
     currentDescription = newDescription;
   }
-  const result = makeLoopResult(
-    history,
-    testSet.length > 0,
-    exitReason,
-    environment,
-    originalDescription,
-    currentDescription,
-    holdout,
-    trainSet.length,
-    testSet.length
-  );
+  const result = makeLoopResult(history, testSet.length > 0, exitReason, environment, originalDescription, currentDescription, holdout, trainSet.length, testSet.length);
   if (verbose) {
     const best = selectBest(history, testSet.length > 0);
     process.stderr.write(`
 Exit reason: ${exitReason}
 `);
-    process.stderr.write(
-      `Best score: ${result.best_score} (iteration ${best.iteration})
-`
-    );
+    process.stderr.write(`Best score: ${result.best_score} (iteration ${best.iteration})
+`);
   }
   return result;
 }
 function timestamp() {
-  const now = /* @__PURE__ */ new Date();
+  const now = new Date;
   const pad = (value) => String(value).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
 }
@@ -1920,11 +1814,9 @@ function openInBrowser(reportPath) {
   }
   try {
     const browser = spawn3(command, args, { detached: true, stdio: "ignore" });
-    browser.once("error", () => {
-    });
+    browser.once("error", () => {});
     browser.unref();
-  } catch {
-  }
+  } catch {}
 }
 var helpSpec3 = {
   command: "run-loop.mjs",
@@ -2038,36 +1930,30 @@ async function main3() {
     process.stdout.write(renderHelp(helpSpec3));
     return;
   }
-  if (!values["eval-set"]) throw new Error("--eval-set is required");
-  if (!values["skill-path"]) throw new Error("--skill-path is required");
+  if (!values["eval-set"])
+    throw new Error("--eval-set is required");
+  if (!values["skill-path"])
+    throw new Error("--skill-path is required");
   let skillContent;
   try {
-    skillContent = await readFile3(
-      join4(values["skill-path"], "SKILL.md"),
-      "utf8"
-    );
+    skillContent = await readFile3(join4(values["skill-path"], "SKILL.md"), "utf8");
   } catch {
     throw new Error(`No SKILL.md found at ${values["skill-path"]}`);
   }
   const parsed = parseSkillMd(skillContent);
   const evalSet = parseEvalSet(await readFile3(values["eval-set"], "utf8"));
-  const resultsDir = values["results-dir"] ? join4(values["results-dir"], timestamp()) : void 0;
-  if (resultsDir) await mkdir3(resultsDir, { recursive: true });
+  const resultsDir = values["results-dir"] ? join4(values["results-dir"], timestamp()) : undefined;
+  if (resultsDir)
+    await mkdir3(resultsDir, { recursive: true });
   const reportOption = values.report ?? "auto";
   const autoReport = reportOption === "auto";
-  const reportPath = reportOption === "none" ? void 0 : autoReport ? join4(
-    await mkdtemp2(join4(tmpdir2(), "prompt-smith-report-")),
-    "report.html"
-  ) : reportOption;
+  const reportPath = reportOption === "none" ? undefined : autoReport ? join4(await mkdtemp2(join4(tmpdir2(), "prompt-smith-report-")), "report.html") : reportOption;
   let reportAnnounced = false;
   let browserOpened = false;
   const writeReport = (output, autoRefresh) => {
-    if (!reportPath) return;
-    writeFileSync(
-      reportPath,
-      generateHtml(output, autoRefresh, parsed.name),
-      "utf8"
-    );
+    if (!reportPath)
+      return;
+    writeFileSync(reportPath, generateHtml(output, autoRefresh, parsed.name), "utf8");
     if (!reportAnnounced) {
       reportAnnounced = true;
       process.stderr.write(`Report written to: ${reportPath}
@@ -2084,40 +1970,17 @@ async function main3() {
     skillContent: parsed.content,
     originalDescription: parsed.description,
     descriptionOverride: values.description,
-    numWorkers: parseNumericOption(
-      "num-workers",
-      values["num-workers"],
-      DEFAULTS.numWorkers,
-      true
-    ),
-    timeout: parseNumericOption(
-      "timeout",
-      values.timeout,
-      selectHarness(values.harness).defaultTimeout
-    ),
+    numWorkers: parseNumericOption("num-workers", values["num-workers"], DEFAULTS.numWorkers, true),
+    timeout: parseNumericOption("timeout", values.timeout, selectHarness(values.harness).defaultTimeout),
     improveTimeout: parseImproveTimeout(values["improve-timeout"]),
-    maxIterations: parseNumericOption(
-      "max-iterations",
-      values["max-iterations"],
-      DEFAULTS.maxIterations,
-      true
-    ),
-    runsPerQuery: parseNumericOption(
-      "runs-per-query",
-      values["runs-per-query"],
-      DEFAULTS.runsPerQuery,
-      true
-    ),
-    triggerThreshold: parseNumericOption(
-      "trigger-threshold",
-      values["trigger-threshold"],
-      DEFAULTS.triggerThreshold
-    ),
+    maxIterations: parseNumericOption("max-iterations", values["max-iterations"], DEFAULTS.maxIterations, true),
+    runsPerQuery: parseNumericOption("runs-per-query", values["runs-per-query"], DEFAULTS.runsPerQuery, true),
+    triggerThreshold: parseNumericOption("trigger-threshold", values["trigger-threshold"], DEFAULTS.triggerThreshold),
     holdout: parseNumericOption("holdout", values.holdout, DEFAULTS.holdout),
     model: values.model,
     verbose: values.verbose,
-    logDir: resultsDir ? join4(resultsDir, "logs") : void 0,
-    onIteration: reportPath ? (partial) => writeReport(partial, true) : void 0
+    logDir: resultsDir ? join4(resultsDir, "logs") : undefined,
+    onIteration: reportPath ? (partial) => writeReport(partial, true) : undefined
   });
   writeReport(result, false);
   const json = `${JSON.stringify(result, null, 2)}
@@ -2131,7 +1994,8 @@ async function main3() {
 }
 function isDirectRun3(expected) {
   const entry = process.argv[1];
-  if (!entry) return false;
+  if (!entry)
+    return false;
   return basename3(entry, extname3(entry)) === expected;
 }
 if (isDirectRun3("run-loop")) {

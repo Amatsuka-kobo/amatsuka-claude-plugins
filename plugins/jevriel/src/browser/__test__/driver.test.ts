@@ -10,6 +10,7 @@ import {
   navigationDecision
 } from "../driver.js"
 import { type AriaNode, extractActionables } from "../snapshot.js"
+import { waitFor } from "./helpers/wait.js"
 
 function harness(trace = false) {
   const events: Record<string, (arg: unknown) => void> = {}
@@ -152,8 +153,8 @@ describe("browser driver", () => {
     h.events.dialog({ dismiss })
     const close = vi.fn(async () => {})
     h.events.page({ close })
-    await vi.waitFor(() => expect(dismiss).toHaveBeenCalledOnce())
-    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    await waitFor(() => expect(dismiss).toHaveBeenCalledOnce())
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
     const handler = h.page.route.mock.calls[0][1] as (
       route: unknown
     ) => Promise<void>
@@ -276,8 +277,8 @@ describe("browser interruption notes", () => {
       dismiss
     })
     h.events.page({ close })
-    await vi.waitFor(() => expect(dismiss).toHaveBeenCalledOnce())
-    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    await waitFor(() => expect(dismiss).toHaveBeenCalledOnce())
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
     const first = await driver.observe()
     expect(first.notes).toEqual(["dialog dismissed: confirm", "popup closed"])
     expect(JSON.stringify(first.notes)).not.toContain("untrusted page content")

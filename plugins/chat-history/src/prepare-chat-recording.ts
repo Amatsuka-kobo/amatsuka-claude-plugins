@@ -62,11 +62,27 @@ function parseArgs(argv: string[]): Args {
   }
 }
 
+// Windows の PATH の名前は Path のことがあるので、大文字小文字を区別せずに探す
+function pathKey(): string {
+  return (
+    Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH"
+  )
+}
+
 function gitUser(project: string): string {
+  // git を探す PATH は、絶対パスの要素だけに絞る。空の PATH を Node は「git なし」と扱うが、
+  // Bun は既定の PATH で git を起動する。空の要素と相対の要素は cwd の git を起動し得るので外す
+  const key = pathKey()
+  const gitPath = (process.env[key] ?? "")
+    .split(path.delimiter)
+    .filter((e) => path.isAbsolute(e))
+    .join(path.delimiter)
+  if (gitPath === "") return "unknown"
   try {
     return (
       execFileSync("git", ["-C", project, "config", "user.name"], {
         encoding: "utf8",
+        env: { ...process.env, [key]: gitPath },
         stdio: ["ignore", "pipe", "ignore"]
       }).trim() || "unknown"
     )

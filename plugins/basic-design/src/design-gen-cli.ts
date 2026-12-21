@@ -47,7 +47,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   if (unknownOption) fail([`不明なオプションです: ${unknownOption}`])
   if (!specArg)
     fail([
-      "usage: node design-gen.mjs <spec.json> --format <drawio|html|both> [--out-dir <dir>]"
+      "usage: basic-design-run design-gen.mjs <spec.json> --format <drawio|html|both> [--out-dir <dir>]"
     ])
   if (!FORMATS.includes(format as never))
     fail([`--format: "${format}" は不正です(対応: ${FORMATS.join(", ")})`])

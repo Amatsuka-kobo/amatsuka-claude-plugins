@@ -163,62 +163,33 @@ test("インタプリタ名の語を含む gh api と curl の書き込みも、
     expect(decision(root, command), command).toBe("deny")
 })
 
-// cd・-C・設定の置き場の環境変数で、alias を読む置き場を変えうるときは、未知のサブコマンドを push とみなす(#488)
-test("設定の置き場を変えうる書き方で呼んだ未知の git サブコマンドは拒み、組み込みのサブコマンドは通す", () => {
+// alias は、hook の cwd と、cd・-C で指したディレクトリの設定から読む(#594)。alias の定義が
+// コマンドの中にあれば設定には無いので、未知のサブコマンドを push とみなす
+test("cd・-C で指したディレクトリの alias の push と、同じコマンドで定義する alias の push は拒む", () => {
   const root = setupRun()
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), "other-"))
   const other = path.join(parent, "git")
   fs.mkdirSync(other)
   git(other, "init", "-q")
   git(other, "config", "alias.p", "push")
+  const nested = path.join(parent, "sub", "other")
+  fs.mkdirSync(nested, { recursive: true })
+  git(nested, "init", "-q")
+  git(nested, "config", "alias.p", "push")
   for (const command of [
+    // cd の行き先は、前の行き先へ積み重ねて解く
+    `cd ${parent}/sub && cd other && git p origin x`,
     `git -C ${other} p origin x`,
-    `git -C ${parent} -C git p origin x`,
     `cd ${other} && git p origin x`,
-    `{ cd ${other}; git p origin x; }`,
-    `if true; then cd ${other}; git p origin x; fi`,
-    `builtin cd ${other} && git p origin x`,
     `env -C ${other} git p origin x`,
     `env --chdir=${other} git p origin x`,
-    `sudo -D ${other} git p origin x`,
-    `git --git-dir=${other}/.git p origin x`,
-    `GIT_DIR=${other}/.git git p origin x`,
-    `export GIT_DIR=${other}/.git; git p origin x`,
-    "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0=push; git p origin x",
-    `HOME=${other} git p origin x`,
-    `XDG_CONFIG_HOME=${other} git p origin x`,
-    `GIT_COMMON_DIR=${other}/.git git p origin x`,
-    `export CDPATH=${parent}; cd git && git p origin x`,
-    `echo ${other} | xargs -I{} git -C {} p origin x`,
-    `find ${other} -maxdepth 0 -exec git -C {} p origin x \\;`,
-    `git -c include.path=${other}/cfg p origin x`,
-    `V=${other}/cfg git --config-env=include.path=V p origin x`,
-    `git config include.path ${other}/cfg && git p origin x`,
-    `printf '[alias]\\n\\tp = push\\n' >> .git/config && git p origin x`,
-    `cd ${other} && git st2`,
     `cd ${other} && setsid git p origin x`,
     `cd ${other} && taskset -c 0 git p origin x`,
     `cd ${other} && doas git p origin x`,
-    `echo ${other} | sudo xargs -I{} git -C {} p origin x`,
     `"cd" ${other} && git p origin x`,
     `c''d ${other} && git p origin x`,
     `git "-C" ${other} p origin x`,
-    `git '--git-dir' ${other}/.git p origin x`,
-    `export GIT_""DIR=${other}/.git; git p origin x`,
-    `printf '[alias]\\n\\tp = push\\n' >> .git//config && git p origin x`,
-    "PATH=/tmp/bin:$PATH git foo origin x",
-    "git --exec-path=/tmp/bin foo origin x",
     `cd ${other} && git 2>&1 p origin x`,
-    `sudo -u grep git -C ${other} p origin x`,
-    `echo ${other} | xargs -a grep git -C {} p origin x`,
-    `read -r GIT_DIR <<< ${other}/.git; export GIT_DIR; git p origin x`,
-    `read HOME <<< ${other}; export HOME; git p origin x`,
-    `n=HOME; export "$n=${other}"; git p origin x`,
-    `n=GIT_DIR; env "\${n}=${other}/.git" git p origin x`,
-    `cd ${other} && rg --pre git -C ${other} p origin x`,
-    `echo ${other} | xargs --process-slot-var=V grep git -C ${other} p origin x`,
-    `n=HOME; declare -n r=$n; r=${other}; export HOME; git p origin x`,
-    `. ./env.sh; git p origin x`,
     `cd ${other} && cat <(git p origin x)`,
     `cd ${other} && echo $(git p origin x)`,
     `cd ${other} && echo \`git p origin x\``,
@@ -227,22 +198,37 @@ test("設定の置き場を変えうる書き方で呼んだ未知の git サブ
     `cd ${other} && diff <(git p origin x) <(git log)`,
     `cd ${other} && cat <(git -C . p origin x)`,
     `cd ${other} && grep x <(git p origin x)`,
-    `cd ${other} && echo "$(git p origin x)"`
+    `cd ${other} && echo "$(git p origin x)"`,
+    // 同じコマンドで alias を定義する
+    "git -c alias.p=push p origin x",
+    `git -c include.path=${other}/cfg p origin x`,
+    `V=${other}/cfg git --config-env=include.path=V p origin x`,
+    `git config include.path ${other}/cfg && git p origin x`,
+    `printf '[alias]\\n\\tp = push\\n' >> .git/config && git p origin x`,
+    `printf '[alias]\\n\\tp = push\\n' >> .git//config && git p origin x`
   ])
     expect(decision(root, command), command).toBe("deny")
   git(root, "config", "alias.lg", "log")
+  git(other, "config", "alias.lg", "log")
+  // push でない alias と、alias の無いサブコマンドは、cd・-C・環境変数を書いても通す
   for (const command of [
     `git -C ${other} status`,
     `cd ${other} && git log -1`,
     `cd ${other} && git 2>&1 status`,
     `cd ${other} && echo $(git log -1)`,
     `cd ${other} && diff <(git log -1) <(git status)`,
+    `cd ${other} && git lg`,
+    `cd ${other} && git st2`,
+    "cd x && git lg",
     "git -C $DIR status",
     'cd "$d" && grep -rn git src',
     "grep -e GIT_DIR= -e git src",
     "echo $HOME && git lg",
     'cd "$d" && git mergetool --tool-help',
-    "GIT_CONFIG_NOSYSTEM=1 git lg"
+    "GIT_CONFIG_NOSYSTEM=1 git lg",
+    "PATH=/tmp/bin:$PATH git foo origin x",
+    "git --exec-path=/tmp/bin foo origin x",
+    `GIT_DIR=${other}/.git git st2`
   ])
     expect(decision(root, command), command).toBe(undefined)
 })
@@ -254,10 +240,9 @@ test("クォートの中の > の後ろの & は区切りとして読み、後�
     expect(decision(root, command), command).toBe("deny")
 })
 
-test("gh の alias の置き場を変える書き方と、囮の curl の後ろの gh api の書き込みを拒む", () => {
+test("囮の curl の後ろの gh api の書き込みを拒む", () => {
   const root = setupRun()
   for (const command of [
-    "GH_CONFIG_DIR=/tmp/x gh p",
     "env -u curl gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=abc",
     "env -u gh curl -X PATCH https://api.github.com/repos/o/r/git/refs/heads/x -d '{}'"
   ])
@@ -432,17 +417,31 @@ test("cd と -C で指した複数のプロジェクトの active な run をす
   expect(decision(atPr, "git push origin codiel/demo")).toBe(undefined)
 })
 
-// --- 行の走査とコマンドの中のコマンド(#435 の反例探し) ---
+// --- 字句解析が読むコマンドの中のコマンド(#435 の反例探し。#594 で git の実行を取る引数も読む) ---
 
-test("heredoc と here-string でシェルへ渡す本文の xargs・eval・置換・find -exec の push を拒む", () => {
+test("xargs・eval・置換・find -exec と、git が値を実行する submodule foreach・rebase --exec の中の push を拒む", () => {
   const root = setupRun()
   for (const command of [
-    "bash <<'EOF'\nxargs git push origin codiel/demo < /dev/null\nEOF",
-    "bash <<'EOF'\neval \"git push origin codiel/demo\"\nEOF",
-    "bash <<< 'echo $(git push origin codiel/demo)'",
-    "bash <<'EOF'\nfind . -maxdepth 0 -exec git push origin codiel/demo \\;\nEOF"
+    "echo a | xargs git push origin codiel/demo",
+    'eval "git push origin codiel/demo"',
+    "echo $(git push origin codiel/demo)",
+    "find . -maxdepth 0 -exec git push origin codiel/demo \\;",
+    "git submodule foreach 'git push origin codiel/demo'",
+    "git submodule foreach --recursive 'git push origin codiel/demo'",
+    "git rebase -x 'git push origin codiel/demo' HEAD~1",
+    "git rebase -i --exec 'git push origin codiel/demo' HEAD~1",
+    "git rebase --exec='git push origin codiel/demo' HEAD~1",
+    "git rebase -x'git push origin codiel/demo' HEAD~1"
   ])
     expect(decision(root, command), command).toBe("deny")
+  for (const command of [
+    "git submodule foreach 'git status'",
+    "git submodule update --init",
+    "git rebase -x 'pnpm test' HEAD~1",
+    "git rebase --exec 'pnpm test' HEAD~1",
+    "git rebase main"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
 })
 
 test("env -S の値をコマンドとして読み、xargs の後ろの git-push とインタプリタの push を拒む", () => {
@@ -456,14 +455,31 @@ test("env -S の値をコマンドとして読み、xargs の後ろの git-push 
     expect(decision(root, command), command).toBe("deny")
 })
 
-// 安全を優先して受け入れる誤検知。README の「迷う書き方」の例と合わせる
-test("引数の中の git push とブランチ名の git-push は、push できないフェーズで拒む(受け入れる誤検知)", () => {
+// 引数・引用符・heredoc の本文の中の git push と、位置が違う git-push の語は、push と読まない(#594)
+test("引数の中の git push とブランチ名の git-push は、push できないフェーズでも通す", () => {
   const root = setupRun()
   for (const command of [
     'git commit --allow-empty -m "docs: git push の手順を書く"',
     'grep -rn "git push" docs',
     'node scripts/codiel-state.mjs stop --slug demo --reason "git push の前"',
-    "git checkout -b fix/git-push"
+    "git checkout -b fix/git-push",
+    "echo git-push",
+    "grep -rn git-push docs",
+    "git commit -F - <<'EOF'\nfix: git push の手順\nEOF"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+test("コマンドの位置と xargs・find -exec の後ろの git-push は、push できないフェーズで拒む", () => {
+  const root = setupRun()
+  for (const command of [
+    "git-push origin codiel/demo",
+    "env FOO=1 git-push origin codiel/demo",
+    "sudo /usr/lib/git-core/git-push origin codiel/demo",
+    "echo origin | xargs git-push",
+    "find . -maxdepth 0 -exec git-push origin codiel/demo \\;",
+    // 引用符で囲まない git push の並びは、起動と読む
+    "echo git push origin codiel/demo"
   ])
     expect(decision(root, command), command).toBe("deny")
 })
@@ -481,11 +497,110 @@ test("run の無いプロジェクトでも、heredoc の中の xargs の force 
   }
 })
 
-test("<<< の直後に空白を置かない here-string の push も拒む", () => {
+// 受け手がシェルの heredoc と here-string の本文は、コマンドとして読む(#594)。シェルでない受け手の本文は読まない
+test("heredoc と here-string でシェルへ渡した push は deny、シェルでない受け手の本文の push は通す", () => {
   const root = setupRun()
   for (const command of [
     'bash <<<"git push origin codiel/demo"',
-    "bash <<<'git push origin codiel/demo'"
+    "bash <<<'git push origin codiel/demo'",
+    'sh <<< "git push origin codiel/demo"',
+    "bash <<'EOF'\nxargs git push origin codiel/demo < /dev/null\nEOF",
+    "bash <<EOF\ngit push origin codiel/demo\nEOF",
+    "cat <<EOF | bash\ngit push origin codiel/demo\nEOF",
+    "eval git-push origin codiel/demo",
+    "sudo bash <<-EOF\n\tgit push origin codiel/demo\nEOF",
+    'bash <<<"git push --force origin codiel/demo"',
+    "bash <<'EOF'\nxargs git push origin main < /dev/null\nEOF",
+    'git commit -m "git push --force origin codiel/demo"'
+  ])
+    expect(decision(root, command), command).toBe("deny")
+  for (const command of [
+    "cat > note.md <<EOF\ngit push origin codiel/demo\nEOF",
+    "git commit -F - <<'EOF'\ngit push origin codiel/demo\nEOF"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+// -c を含むオプションの束と、-c の後ろに別のオプションが続く形、su・runuser・fish・pwsh の -c の値も
+// bash -c と同じにコマンドとして読む
+test("シェルの -c の値は、オプションの束・後続のオプション・su・runuser・fish・pwsh でも読む", () => {
+  const root = setupRun()
+  for (const command of [
+    "bash -ce 'git push origin codiel/demo'",
+    "sh -xc 'git push origin codiel/demo'",
+    "bash -cx 'git push origin codiel/demo'",
+    "bash -c -e 'git push origin codiel/demo'",
+    "bash -c -- 'git push origin codiel/demo'",
+    "su -c 'git push origin codiel/demo' root",
+    "su root -c 'git push origin codiel/demo'",
+    "runuser -u root -- bash -c 'git push origin codiel/demo'",
+    "runuser -c 'git push origin codiel/demo' root",
+    "fish -c 'git push origin codiel/demo'",
+    "pwsh -c 'git push origin codiel/demo'",
+    "pwsh -Command 'git push origin codiel/demo'"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+  for (const command of [
+    "bash -c 'echo ok'",
+    "bash -ce 'pnpm test'",
+    "su -c 'whoami' root"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+test("git-push は、前置きの後ろと予約語の後ろの語も、コマンドの位置として読む", () => {
+  const root = setupRun()
+  for (const command of [
+    "timeout 10 git-push origin codiel/demo",
+    "stdbuf -oL git-push origin codiel/demo",
+    "taskset -c 0 git-push origin codiel/demo",
+    "ionice -c3 git-push origin codiel/demo",
+    "nice -n 5 git-push origin codiel/demo",
+    "if true; then git-push origin codiel/demo; fi",
+    "! git-push origin codiel/demo",
+    "while true; do git-push origin codiel/demo; done",
+    "{ git-push origin codiel/demo; }"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+  for (const command of [
+    "echo timeout git-push",
+    "git checkout -b fix/git-push"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+test("設定ファイルを読むだけのコマンドは alias の定義とみなさず、書き込むコマンドは止める", () => {
+  const root = setupRun()
+  for (const command of [
+    "grep -n git .git/config",
+    "which git gh && cat ~/.gitconfig",
+    "cat .git/config | grep alias",
+    "git config --file x.cfg --list",
+    "grep -n git .git/config; git log -1"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+  for (const command of [
+    "echo '[alias]' | tee -a .git/config && git p origin x",
+    "sed -i 's/a/b/' .git/config && git p origin x",
+    "git config --file .git/config alias.p push && git p origin x",
+    "git config --file=.git/config alias.p push && git p origin x",
+    "printf '[alias]\\n\\tp = push\\n' >> ~/.config/git/config && git p origin x",
+    "echo x >> ~/.gitconfig && git p origin x"
+  ])
+    expect(decision(root, command), command).toBe("deny")
+})
+
+test("heredoc の受け手の直後に空白が無い形と、-c の束の中の -o の値を読み飛ばして push を読む", () => {
+  const root = setupRun()
+  for (const command of [
+    "bash<<'EOF'\ngit push origin codiel/demo\nEOF",
+    "bash<<<'git push origin codiel/demo'",
+    "bash -ceuo pipefail 'git push origin codiel/demo'",
+    "pwsh -command 'git push origin codiel/demo'",
+    "pwsh -Command git push origin codiel/demo",
+    "bash -c -o pipefail 'git push origin codiel/demo'",
+    "bash -O extglob -c 'git push origin codiel/demo'",
+    "function f { git-push origin codiel/demo; }; f"
   ])
     expect(decision(root, command), command).toBe("deny")
 })

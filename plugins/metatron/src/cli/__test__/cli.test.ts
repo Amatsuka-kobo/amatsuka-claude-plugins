@@ -23,6 +23,9 @@ import { MAX_DIFF_LINES } from "../diff.js"
 import { READ_SUBCOMMANDS, WRITE_SUBCOMMANDS } from "../main.js"
 import { USAGE_LINES } from "../paths.js"
 
+// bun test では飛ばす。故障を NODE_OPTIONS の --import で子プロセスに入れるが、bun は NODE_OPTIONS の --import を読まない
+const testWithNodeImport = test.skipIf(process.versions.bun !== undefined)
+
 const CLI = fileURLToPath(new URL("../../metatron-cli.ts", import.meta.url))
 const FAULT_SWAP = fileURLToPath(
   new URL("../../testing/fault-swap-link.mjs", import.meta.url)
@@ -430,6 +433,9 @@ test("stage-architecture → commit-architecture で対象セクションだけ�
   expect(stagedJson.ok).toBe(true)
   expect(stagedJson.valid).toBe(true)
   expect(typeof stagedJson.stagingId).toBe("string")
+  expect(stagedJson.next).toBe(
+    `metatron-run metatron.mjs commit-architecture --staging-id ${stagedJson.stagingId as string}`
+  )
   const diff = stagedJson.diff as Record<string, unknown>
   expect(diff.unified as string).toContain("+- Node.js")
 
@@ -678,12 +684,21 @@ test("S14: get config は gotchas と features を返さず、案内は残るサ
   expect(json.gotchas).toBeUndefined()
   expect(json.features).toBeUndefined()
   expect(Object.keys(json.cli as Record<string, unknown>).sort()).toEqual([
+    "command",
     "commitArchitecture",
     "initConfig",
     "moveArchitecture",
     "path",
     "stageArchitecture"
   ])
+  const cli = json.cli as Record<string, string>
+  expect(cli.command).toBe("metatron-run metatron.mjs")
+  expect(cli.stageArchitecture).toBe(
+    "metatron-run metatron.mjs stage-architecture --input <path>"
+  )
+  expect(cli.commitArchitecture).toBe(
+    "metatron-run metatron.mjs commit-architecture --staging-id <id>"
+  )
   expect(Object.keys(json.inputSchemas as Record<string, unknown>)).toEqual([
     "stage-architecture"
   ])
@@ -1413,95 +1428,17 @@ test("OR4: リポジトリの中を指す symlink の文書は今までどおり
   expect(run.json).toMatchObject({ ok: true, text: ARCHITECTURE })
 })
 
-test("OR5: 確かめた後にリンクを外へ差し替えられても、外の本文を出さない", () => {
-  const outside = mkTmp()
-  const secret = writeFile(outside, "secret.md", "## 秘密\n\nSECRET-290\n")
-  const root = mkTmp()
-  writeFile(root, "metatron.config.json", '{"version":1}')
-  writeFile(root, "shared/arch.md", ARCHITECTURE)
-  const link = path.join(root, "ARCHITECTURE.md")
-  fs.symlinkSync("shared/arch.md", link)
-  const stdout = runTs(CLI, ["get", "architecture"], {
-    cwd: root,
-    env: {
-      ...process.env,
-      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
-      SWAP_LINK: link,
-      SWAP_TARGET: secret
-    },
-    stdio: ["pipe", "pipe", "pipe"],
-    encoding: "utf8"
-  })
-  expect(fs.readlinkSync(link)).toBe(secret)
-  expect(stdout).not.toContain("SECRET-290")
-  expect(JSON.parse(stdout)).toMatchObject({ ok: true, text: ARCHITECTURE })
-})
-
-test.each([
-  ["外のファイル", "secret"],
-  ["/dev/zero", "/dev/zero"]
-])("OR5b: commit の照合の後に文書を %s へのリンクへ差し替えても、読まずに file_changed で止まる", (_, kind) => {
-  const outside = mkTmp()
-  const secret = writeFile(outside, "secret.md", "## 秘密\n\nSECRET-527\n")
-  const root = mkTmp()
-  writeFile(root, "metatron.config.json", '{"version":1}')
-  const doc = writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
-  const inputPath = writeFile(
-    root,
-    "stage.json",
-    JSON.stringify({ sections: [{ heading: "技術スタック", body: "- Go" }] })
-  )
-  const staged = runCli(["stage-architecture", "--input", inputPath], root)
-  const stagingId = String(staged.json?.stagingId)
-
-  let stdout = ""
-  try {
-    stdout = runTs(CLI, ["commit-architecture", "--staging-id", stagingId], {
-      cwd: root,
-      env: {
-        ...process.env,
-        NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
-        SWAP_LINK: doc,
-        SWAP_TARGET: kind === "secret" ? secret : kind
-      },
-      stdio: ["pipe", "pipe", "pipe"],
-      encoding: "utf8",
-      // 差し替えの後に読み続けて止まったときに、テストを失敗として終える。
-      timeout: 20_000
-    })
-  } catch (error) {
-    stdout = (error as { stdout?: string }).stdout ?? ""
-  }
-  expect(fs.readlinkSync(doc)).toBe(kind === "secret" ? secret : kind)
-  expect(JSON.parse(stdout)).toMatchObject({
-    ok: false,
-    error: "file_changed",
-    written: false
-  })
-  expect(stdout).not.toContain(hashContent("## 秘密\n\nSECRET-527\n"))
-  expect(fs.readFileSync(secret, "utf8")).toBe("## 秘密\n\nSECRET-527\n")
-})
-
-test("OR5c: 中を指すリンクの文書を、照合の後に外へのリンクへ差し替えても、外のファイルを書き換えない", () => {
-  const outside = mkTmp()
-  const secret = writeFile(outside, "secret.md", "SECRET-527\n")
-  const root = mkTmp()
-  writeFile(root, "metatron.config.json", '{"version":1}')
-  const shared = writeFile(root, "shared/arch.md", ARCHITECTURE)
-  const link = path.join(root, "ARCHITECTURE.md")
-  fs.symlinkSync("shared/arch.md", link)
-  const inputPath = writeFile(
-    root,
-    "stage.json",
-    JSON.stringify({ sections: [{ heading: "技術スタック", body: "- Go" }] })
-  )
-  const staged = runCli(["stage-architecture", "--input", inputPath], root)
-  const stagingId = String(staged.json?.stagingId)
-
-  const stdout = runTs(
-    CLI,
-    ["commit-architecture", "--staging-id", stagingId],
-    {
+testWithNodeImport(
+  "OR5: 確かめた後にリンクを外へ差し替えられても、外の本文を出さない",
+  () => {
+    const outside = mkTmp()
+    const secret = writeFile(outside, "secret.md", "## 秘密\n\nSECRET-290\n")
+    const root = mkTmp()
+    writeFile(root, "metatron.config.json", '{"version":1}')
+    writeFile(root, "shared/arch.md", ARCHITECTURE)
+    const link = path.join(root, "ARCHITECTURE.md")
+    fs.symlinkSync("shared/arch.md", link)
+    const stdout = runTs(CLI, ["get", "architecture"], {
       cwd: root,
       env: {
         ...process.env,
@@ -1510,16 +1447,103 @@ test("OR5c: 中を指すリンクの文書を、照合の後に外へのリン�
         SWAP_TARGET: secret
       },
       stdio: ["pipe", "pipe", "pipe"],
-      encoding: "utf8",
-      timeout: 20_000
+      encoding: "utf8"
+    })
+    expect(fs.readlinkSync(link)).toBe(secret)
+    expect(stdout).not.toContain("SECRET-290")
+    expect(JSON.parse(stdout)).toMatchObject({ ok: true, text: ARCHITECTURE })
+  }
+)
+
+testWithNodeImport.each([
+  ["外のファイル", "secret"],
+  ["/dev/zero", "/dev/zero"]
+])(
+  "OR5b: commit の照合の後に文書を %s へのリンクへ差し替えても、読まずに file_changed で止まる",
+  (_, kind) => {
+    const outside = mkTmp()
+    const secret = writeFile(outside, "secret.md", "## 秘密\n\nSECRET-527\n")
+    const root = mkTmp()
+    writeFile(root, "metatron.config.json", '{"version":1}')
+    const doc = writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
+    const inputPath = writeFile(
+      root,
+      "stage.json",
+      JSON.stringify({ sections: [{ heading: "技術スタック", body: "- Go" }] })
+    )
+    const staged = runCli(["stage-architecture", "--input", inputPath], root)
+    const stagingId = String(staged.json?.stagingId)
+
+    let stdout = ""
+    try {
+      stdout = runTs(CLI, ["commit-architecture", "--staging-id", stagingId], {
+        cwd: root,
+        env: {
+          ...process.env,
+          NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+          SWAP_LINK: doc,
+          SWAP_TARGET: kind === "secret" ? secret : kind
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+        encoding: "utf8",
+        // 差し替えの後に読み続けて止まったときに、テストを失敗として終える。
+        timeout: 20_000
+      })
+    } catch (error) {
+      stdout = (error as { stdout?: string }).stdout ?? ""
     }
-  )
-  expect(fs.readlinkSync(link)).toBe(secret)
-  expect(fs.readFileSync(secret, "utf8")).toBe("SECRET-527\n")
-  // 照合で読んだ実体(リンクの元の先)へ書く。
-  expect(JSON.parse(stdout)).toMatchObject({ ok: true, written: true })
-  expect(fs.readFileSync(shared, "utf8")).toContain("- Go")
-})
+    expect(fs.readlinkSync(doc)).toBe(kind === "secret" ? secret : kind)
+    expect(JSON.parse(stdout)).toMatchObject({
+      ok: false,
+      error: "file_changed",
+      written: false
+    })
+    expect(stdout).not.toContain(hashContent("## 秘密\n\nSECRET-527\n"))
+    expect(fs.readFileSync(secret, "utf8")).toBe("## 秘密\n\nSECRET-527\n")
+  }
+)
+
+testWithNodeImport(
+  "OR5c: 中を指すリンクの文書を、照合の後に外へのリンクへ差し替えても、外のファイルを書き換えない",
+  () => {
+    const outside = mkTmp()
+    const secret = writeFile(outside, "secret.md", "SECRET-527\n")
+    const root = mkTmp()
+    writeFile(root, "metatron.config.json", '{"version":1}')
+    const shared = writeFile(root, "shared/arch.md", ARCHITECTURE)
+    const link = path.join(root, "ARCHITECTURE.md")
+    fs.symlinkSync("shared/arch.md", link)
+    const inputPath = writeFile(
+      root,
+      "stage.json",
+      JSON.stringify({ sections: [{ heading: "技術スタック", body: "- Go" }] })
+    )
+    const staged = runCli(["stage-architecture", "--input", inputPath], root)
+    const stagingId = String(staged.json?.stagingId)
+
+    const stdout = runTs(
+      CLI,
+      ["commit-architecture", "--staging-id", stagingId],
+      {
+        cwd: root,
+        env: {
+          ...process.env,
+          NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+          SWAP_LINK: link,
+          SWAP_TARGET: secret
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+        encoding: "utf8",
+        timeout: 20_000
+      }
+    )
+    expect(fs.readlinkSync(link)).toBe(secret)
+    expect(fs.readFileSync(secret, "utf8")).toBe("SECRET-527\n")
+    // 照合で読んだ実体(リンクの元の先)へ書く。
+    expect(JSON.parse(stdout)).toMatchObject({ ok: true, written: true })
+    expect(fs.readFileSync(shared, "utf8")).toContain("- Go")
+  }
+)
 
 test("OR6: get config は外を指す文書に outside: true と警告を返す", () => {
   const { root } = outsideLinkRoot()

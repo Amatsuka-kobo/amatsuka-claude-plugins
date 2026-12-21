@@ -4,7 +4,7 @@
 // PR は除外する(GitHub の issues API は PR も返すため pull_request キーで弾く)。
 // 判断(STOP・提案の組み立て)はスキル側が行い、このスクリプトは常に exit 0。
 // 使い方: node list-issues.mjs [--stale-days N] [--now <ISO8601>(テスト用)]
-import { spawnSync } from "node:child_process"
+import { safeSpawn } from "./safe-spawn.js"
 
 interface GhIssue {
   number: number
@@ -54,7 +54,7 @@ for (let i = 0; i < args.length; i++) {
 function gh(
   ...a: string[]
 ): { ok: true; stdout: string } | { ok: false; error: string } {
-  const res = spawnSync("gh", a, { encoding: "utf8" })
+  const res = safeSpawn("gh", a)
   if (res.status !== 0) {
     return {
       ok: false,

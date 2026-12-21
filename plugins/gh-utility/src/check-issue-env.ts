@@ -3,14 +3,14 @@
 // JSON で stdout に出力する。判断(STOP するか等)はスキル側が行い、このスクリプトは常に exit 0。
 // issue-craft スキル専用ではなく、Issue 系スキル共通の前提チェックとして使う。
 // 使い方: node check-issue-env.mjs [projectDir]
-import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
+import { safeSpawn } from "./safe-spawn.js"
 
 const cwd = process.argv[2] ?? process.cwd()
 
 function git(...args: string[]): string | null {
-  const res = spawnSync("git", args, { cwd, encoding: "utf8" })
+  const res = safeSpawn("git", args, { cwd })
   return res.status === 0 ? res.stdout.trim() : null
 }
 
@@ -28,15 +28,13 @@ const isGithubHost =
   remoteHost !== null && /^(?:github\.com|[^./]+\.ghe\.com)$/.test(remoteHost)
 const repoSlug = isGithubHost ? (remoteMatch?.[2] ?? null) : null
 
-// gh 未インストール時、spawnSync は ENOENT で status: null を返す(例外は投げない)
-const ghInstalled =
-  spawnSync("gh", ["--version"], { encoding: "utf8" }).status === 0
+// gh 未インストール、または PATH に絶対パスの要素が無いとき、safeSpawn は status: null を返す(例外は投げない)
+const ghInstalled = safeSpawn("gh", ["--version"]).status === 0
 // リモートのホストが分かれば --hostname でその対象だけを確かめ、無ければ現行どおりホスト指定なしで確かめる
 const ghAuthArgs = remoteHost
   ? ["auth", "status", "--hostname", remoteHost]
   : ["auth", "status"]
-const ghAuthenticated =
-  ghInstalled && spawnSync("gh", ghAuthArgs, { encoding: "utf8" }).status === 0
+const ghAuthenticated = ghInstalled && safeSpawn("gh", ghAuthArgs).status === 0
 
 // テンプレートはリポジトリルート直下の .github/ISSUE_TEMPLATE/ から検出する
 const repoRoot = isGitRepo ? git("rev-parse", "--show-toplevel") : null

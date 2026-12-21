@@ -8,7 +8,6 @@ import {
   readCodielDirs
 } from "../codiel-state.js"
 import {
-  fullRun,
   init,
   run,
   statePath,
@@ -76,8 +75,6 @@ test("v1 の run には get と stop だけが通り、ほかのコマンドは 
     ["complete-phase", "review"],
     ["mark-ask", "design"],
     ["resume"],
-    ["set-domain", "--domain", "web"],
-    ["clear-domain"],
     ["wait-add", "--id", "w-1", "--purpose", "p"],
     ["wait-done", "--id", "w-1"],
     ["wait-clear"],
@@ -359,8 +356,6 @@ test("M4 より前の state の run には get と stop だけが通り、ほか
     ["complete-phase", "discuss"],
     ["mark-ask", "intent"],
     ["resume"],
-    ["set-domain", "--domain", "web"],
-    ["clear-domain"],
     ["wait-add", "--id", "w-1", "--purpose", "p"],
     ["wait-done", "--id", "w-1"],
     ["wait-clear"],
@@ -908,122 +903,29 @@ test("古い置き場(try-1/state.json)の active run は、findActiveRun が返
 
 // --- ドメイン ---
 
-test("set-domain は domain を書き、clear-domain で null に戻る", () => {
+test("set-domain・clear-domain は #585 で無くなり、不明なコマンドとして失敗する", () => {
   const root = tmpProject()
   init(root)
-  const r = run(root, ["set-domain", "--slug", "demo", "--domain", "frontend"])
-  expect(r.code).toBe(0)
-  expect(r.out.state.domain).toBe("frontend")
-  expect(run(root, ["get", "--slug", "demo"]).out.state.domain).toBe("frontend")
-  const r2 = run(root, ["clear-domain", "--slug", "demo"])
-  expect(r2.code).toBe(0)
-  expect(r2.out.state.domain).toBe(null)
-  expect(run(root, ["get", "--slug", "demo"]).out.state.domain).toBe(null)
+  for (const args of []) {
+    const r = run(root, args)
+    expect(r.code, args[0]).toBe(1)
+    expect(r.err, args[0]).toMatch(/不明なコマンド/)
+  }
 })
 
-test("set-domain は既存の domain を上書きし、ドメインマップに無い名前でも受理する", () => {
-  const root = tmpProject()
-  init(root)
-  run(root, ["set-domain", "--slug", "demo", "--domain", "frontend"])
-  const r = run(root, ["set-domain", "--slug", "demo", "--domain", "backend"])
-  expect(r.out.state.domain).toBe("backend")
-  const unknown = run(root, [
-    "set-domain",
-    "--slug",
-    "demo",
-    "--domain",
-    "存在しない"
-  ])
-  expect(unknown.code).toBe(0)
-  expect(unknown.out.state.domain).toBe("存在しない")
-})
-
-test("set-domain は空文字列・空白のみ・--domain 省略を拒否する", () => {
-  const root = tmpProject()
-  init(root)
-  const empty = run(root, ["set-domain", "--slug", "demo", "--domain", ""])
-  expect(empty.code).toBe(1)
-  expect(empty.err).toMatch(/空文字列/)
-  const blank = run(root, ["set-domain", "--slug", "demo", "--domain", "   "])
-  expect(blank.code).toBe(1)
-  expect(blank.err).toMatch(/空文字列/)
-  const missing = run(root, ["set-domain", "--slug", "demo"])
-  expect(missing.code).toBe(1)
-  expect(missing.err).toMatch(/--domain が必要です/)
-  // 拒否されたときは state に domain が書かれない
-  expect(run(root, ["get", "--slug", "demo"]).out.state.domain).toBeUndefined()
-})
-
-test("set-domain は終端状態の run を拒否し、clear-domain は終端状態でも解除できる", () => {
-  const root = tmpProject()
-  init(root)
-  run(root, ["set-domain", "--slug", "demo", "--domain", "frontend"])
-  run(root, ["stop", "--slug", "demo", "--reason", "test"])
-  const r = run(root, ["set-domain", "--slug", "demo", "--domain", "backend"])
-  expect(r.code).toBe(1)
-  expect(r.err).toMatch(/すでに終端状態です/)
-  // 委譲中に run が落ちても解除できる(古い domain を残さない)
-  const r2 = run(root, ["clear-domain", "--slug", "demo"])
-  expect(r2.code).toBe(0)
-  expect(r2.out.state.domain).toBe(null)
-})
-
-test("domain と domainMode を持たない state でもサブコマンドが動く", () => {
+test("1.4 までの domain を持つ state でも、サブコマンドが動く", () => {
   const root = tmpProject()
   init(root, "demo", {}, ["--domain-mode", "mapped"])
   const raw = JSON.parse(fs.readFileSync(statePath(root, "demo"), "utf8"))
-  expect("domain" in raw).toBe(false)
+  raw.domain = "backend"
   delete raw.domainMode
   fs.writeFileSync(statePath(root, "demo"), `${JSON.stringify(raw, null, 2)}\n`)
   const got = run(root, ["get", "--slug", "demo"])
   expect(got.code).toBe(0)
   expect("domainMode" in got.out.state).toBe(false)
-  expect(run(root, ["start-phase", "intent", "--slug", "demo"]).code).toBe(0)
-  const r = run(root, ["clear-domain", "--slug", "demo"])
+  const r = run(root, ["start-phase", "intent", "--slug", "demo"])
   expect(r.code).toBe(0)
-  expect(r.out.state.version).toBe(2)
   expect(r.out.state.phases.intent.status).toBe("in_progress")
-})
-
-test("set-domain 後も既存サブコマンドが正常に動き、他フィールドを壊さない", () => {
-  const root = tmpProject()
-  init(root, "demo", { issue: "7" }, ["--base-branch", "develop"])
-  const before = run(root, ["get", "--slug", "demo"]).out.state
-  run(root, ["set-domain", "--slug", "demo", "--domain", "backend"])
-  const after = run(root, ["get", "--slug", "demo"]).out.state
-  for (const key of [
-    "version",
-    "runId",
-    "try",
-    "issue",
-    "intent",
-    "branch",
-    "ticket",
-    "vcs",
-    "scale",
-    "imageUpload",
-    "knowledgeTarget",
-    "status",
-    "phase",
-    "phases",
-    "pr",
-    "stopReason",
-    "incidents",
-    "createdAt",
-    "baseBranch"
-  ])
-    expect(after[key]).toStrictEqual(before[key])
-  // set-domain を挟んでも通常のフェーズ遷移が最後まで通る
-  fullRun(root, "demo")
-  const done = run(root, ["get", "--slug", "demo"])
-  expect(done.out.state.status).toBe("awaiting_outcome")
-  expect(done.out.state.domain).toBe("backend")
-  expect(done.out.state.baseBranch).toBe("develop")
-  expect(done.out.state.pr.url).toBe("u")
-  expect(
-    run(root, ["record-outcome", "--slug", "demo", "--outcome", "approved"]).out
-      .state.status
-  ).toBe("completed")
 })
 
 // --- implement.steps・testLoop.units・waves(設計書 §6.6.2・§6.6.5、計画書 §6.2) ---

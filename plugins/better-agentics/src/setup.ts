@@ -150,6 +150,16 @@ function parseArgs(argv: string[]): Options {
       case "--mcp-deny":
         options.mcpDeny = splitList(requireValue(value, "mcp-deny"))
         break
+      // 空の引数は Windows PowerShell 5.1 が引数ごと落とすので、空にする指定は旗で渡す
+      case "--clear-mcp-servers":
+        options.mcpServers = []
+        continue
+      case "--clear-mcp-deny":
+        options.mcpDeny = []
+        continue
+      case "--clear-roles":
+        options.roles = ""
+        continue
       case "--keep":
         options.keep = splitList(requireValue(value, "keep"))
         break
@@ -174,6 +184,16 @@ function parseArgs(argv: string[]): Options {
   }
 
   if (command === undefined) throw new Error("command: is required")
+  // 空にする旗と値の指定は同時に渡せない(後に書いた方が勝つ形を避ける)
+  for (const [clear, option] of [
+    ["--clear-roles", "--roles"],
+    ["--clear-mcp-servers", "--mcp-servers"],
+    ["--clear-mcp-deny", "--mcp-deny"]
+  ] as const) {
+    if (argv.includes(clear) && argv.includes(option)) {
+      throw new Error(`${clear}: cannot be used with ${option}`)
+    }
+  }
   options.command = command
   assertLang(options.lang)
   // --name は作成先のパスに使うため、.claude/agents/ の外を指せない形だけを受け付ける。

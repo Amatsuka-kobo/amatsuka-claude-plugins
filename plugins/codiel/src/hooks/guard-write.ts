@@ -5,17 +5,13 @@ import {
   findActiveRun,
   type RunState,
   readCodielDirs,
-  readSubState,
-  type StepState
+  readSubState
 } from "../codiel-state.js"
 import {
   emit,
-  findDocRoot,
   findMainRoot,
   findRepoRoot,
-  globToRegExp,
   pass,
-  readDomainsResult,
   readStdin,
   resolvePhysicalPath,
   subForPath
@@ -65,19 +61,6 @@ const INTENT_DOMAIN_RE = /^docs\/intents\/domains\/.+/i
 // 持続層の設計資料。書くのは intent-sync だけで、finalize の例外は付けない
 const INTENT_DESIGN_RE = /^docs\/intents\/design\/.+/i
 
-// 契約 §1 の検証 4 項目は `readDomains` 側で行う(2 実装で同じ判定にするため)。
-// ここが担うのは**プロトタイプなしのマップへの詰め替え**だけである。`toString` のような
-// ドメイン名を引いたときに継承プロパティが返る(= 存在しないのに存在するとみなす)のと、
-// `__proto__` キーの代入がプロトタイプ差し替えになるのを防ぐ。例外は投げない。
-function toDomainMap(
-  value: Record<string, string[]> | null
-): Record<string, string[]> | null {
-  if (value === null) return null
-  const map: Record<string, string[]> = Object.create(null)
-  for (const [name, globs] of Object.entries(value)) map[name] = globs
-  return map
-}
-
 // abs か、abs のまだ無い祖先のどれかが、指す先の無い symlink か
 function hasDanglingLink(abs: string): boolean {
   let cur = abs
@@ -117,17 +100,6 @@ function realpathOrAncestor(abs: string): string {
       dir = parent
     }
   }
-}
-
-// 契約 §1「警告は経路を問わず返す」。ただし **PreToolUse hook は警告を返す口を持たない**。
-// 出せるのは deny / ask / 無出力の 3 つだけで、「素通しするが警告はある」を表現できない。
-// そこで ask を返すときだけ理由へ添える。境界判定が誤っているかもしれない文脈でこそ
-// 警告が要るので、届け先としては理に適っている。素通し時は届かない(契約 §1 に明記した
-// 限界)。届く経路は CLI・skills の検証コマンド・この ask の理由である。
-// 警告が無いときに定型文を足さないのは、理由を読む人間のノイズを増やさないため。
-function withDomainWarnings(reason: string, warnings: string[]): string {
-  if (warnings.length === 0) return reason
-  return `${reason}\n[ドメインマップの警告] ${warnings.join(" / ")}`
 }
 
 function toPosix(p: string): string {
@@ -192,25 +164,6 @@ function recordedTests(testsRoot: string): Set<string> {
   }
   walk(testsRoot)
   return found
-}
-
-// worktree の記録が wtRel と一致する要素を 3 つの表から引く(設計書 §6.8 の (c))。
-// worktree の名前から ID を読み取らない。
-function worktreeElements(
-  st: RunState,
-  wtRel: string
-): { label: string; step: StepState }[] {
-  const tables: [string, Record<string, StepState> | undefined][] = [
-    ["implement.steps", st.implement?.steps],
-    ["testCode.units", st.testCode?.units],
-    ["testLoop.units", st.testLoop?.units]
-  ]
-  const hits: { label: string; step: StepState }[] = []
-  for (const [name, table] of tables)
-    for (const [id, step] of Object.entries(table ?? {}))
-      if (step.worktree && normalizeRel(step.worktree) === wtRel)
-        hits.push({ label: `${name}[${id}]`, step })
-  return hits
 }
 
 // intent 文書の frontmatter の parent(親 intent の slug)を読む。ファイルがあればその内容から、
@@ -289,29 +242,26 @@ try {
       "state.json とサブの archive/*.json は codiel-state スクリプト経由でのみ変更できます(フェーズ飛ばし・ゲート偽装の防止)"
     )
 
-  // 基準の異なる 3 つの相対パスを持つ。同じ「rel」で複数を指すと取り違えが起きる。
+  // 基準の異なる 2 つの相対パスを持つ。同じ「rel」で複数を指すと取り違えが起きる。
   //
   // codielRel = codielRoot(`.codiel` を持つ最も近い祖先)基準。判定対象は
   // **ハーネス自身の運用資産の位置**(`.codiel/` 配下か)。
   // repoRel = repoRoot(git ルート)基準。判定対象は **intent 文書とテストの位置**
   // (`state.intent` との一致と `docs/intents/**`、テストの保護と `<testsDir>/`。
   // 設計書 §6.2.1・§6.3.1・§6.8・§6.13.6)。
-  // docRel  = docRoot(契約 §3 規則 1)基準。判定対象は **ドメイン境界の glob**。
   //
-  // 契約 §3 は docRoot と codielRoot が異なる構成(例: repo/.codiel と
-  // repo/sub/metatron.config.json)を正常と定めるため、この 2 つは一致するとは限らない。
-  // repoRoot と codielRoot も、git ルートの下のディレクトリでセッションを始めて
+  // repoRoot と codielRoot は、git ルートの下のディレクトリでセッションを始めて
   // `.codiel` をそこに作った構成(repo/app/.codiel)では一致しない。
   //
   // **相対パスは前処理も異なる。** 揃える相手が違うためである。
   // codielRel は **論理パス基準**(abs をそのまま使う)。基準の findProjectRoot は
   // 論理パスを `path.dirname` で辿るだけで実体化しないので、こちらだけ実体パス化すると
   // symlink 越しの cwd で相対が `../` に落ち、`.codiel/` 免除が外れる。
-  // repoRel と docRel は **実体パス基準**(realpathOrAncestor を通す)。基準の findRepoRoot と
-  // findDocRoot は、git の出力と契約 §3 規則 1 の細目に従って実体パスを返す。
+  // repoRel は **実体パス基準**(realpathOrAncestor を通す)。基準の findRepoRoot は、
+  // git の出力に従って実体パスを返す。
   // 「一貫性のため」どれか 1 つに揃えると、揃えた側の基準関数と食い違って壊れる。
   //
-  // 書き込み先が worktree の中なら、3 つとも worktree の中へ写した基準で取る(下記)。
+  // 書き込み先が worktree の中なら、2 つとも worktree の中へ写した基準で取る(下記)。
   // run は常にメインの作業ツリーで探す(設計書 §6.8 の (a))。cwd が worktree の中でも
   // findMainRoot がメインのルートを返す(mainRoot は state.json の判定の前に求めてある)。
   const run = findActiveRun(mainRoot)
@@ -342,7 +292,7 @@ try {
     } catch (e) {
       emit(
         "ask",
-        `サブ intent ${sub.slug} の state を読めないため、書き込みを判定できません(${(e as Error).message})`
+        `サブ intent ${sub.slug} の state を読めないため、書き込みを判定できません(${(e as Error).message})。state を直さずに、人に state の不具合として知らせてください`
       )
     }
     // state の形が欠けていると、フェーズの規則を当てられない
@@ -355,14 +305,14 @@ try {
     )
       emit(
         "ask",
-        `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを判定できません`
+        `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを判定できません。state を直さずに、人に state の不具合として知らせてください`
       )
     // 進行中でないサブの worktree には、担当もオーケストレーターも書かない。
-    // 人の判断を待つ間に書き込みを通すと、テストの保護とドメインの境界が外れる
+    // 人の判断を待つ間に書き込みを通すと、テストの保護が外れる
     if (st.status !== "active")
       emit(
         "ask",
-        `サブ intent ${sub.slug} は進行中ではありません(status: ${st.status})。worktree への書き込みは、人の判断の後に再開してから行います`
+        `サブ intent ${sub.slug} は進行中ではありません(status: ${st.status})。人の判断を待ってください。worktree への書き込みは、<plugin-root>/skills/orchestrating-runs/references/phase-workflow.md の「人への確認」で resume --sub を呼んだ後に行います`
       )
   }
   const phase = st.phase
@@ -371,14 +321,71 @@ try {
   const repoRoot = findRepoRoot(mainRoot)
   const mainReal = realpathOrAncestor(mainRoot)
   const absReal = realpathOrAncestor(abs)
+  // メインの作業ツリーとリポジトリの外(一時ディレクトリ・プラグインのデータ置き場など)は、run の
+  // 成果物ではないので判定しない。バックグラウンドのエージェントには ask に答える人がおらず、拒否になる(#574)。
+  // 比べるパスは 3 つある。字句で畳んだパス、実体パス、生のパスを 1 区切りずつ実体へたどったパス(symlink の後ろの `..`)である。
+  // 3 つとも外にあるときだけ通す。`.codiel/worktrees` が外への symlink でも、その実体の配下は中とみなす。
+  // 大文字小文字と Unicode の正規化を区別しない FS では、綴りを変えたパスが同じファイルを指す。外とみなさないよう、比べる前にそろえる。
+  // 次の書き込みは、書き込み先を字句で決められないので下の判定に回す。
+  // - `..` を含む生のパス。後ろに dangling link を置かれると、実体へたどれない
+  // - 指す先の無い symlink を通るもの
+  // - 既にあるファイルで hard link が 2 つ以上あるもの(中のファイルと同じ実体かもしれない)
+  // - サブ intent の worktree への書き込み(サブの state で判定する)
+  const fold = (p: string) => p.normalize("NFC").toLowerCase()
+  const roots = [
+    mainRoot,
+    mainReal,
+    repoRoot,
+    realpathOrAncestor(repoRoot),
+    realpathOrAncestor(path.join(mainRoot, ".codiel", "worktrees"))
+  ].map(fold)
+  const physical = resolvePhysicalPath(cwd, filePath)
+  const inside = [abs, absReal, physical].some((t) =>
+    roots.some((r) => isUnder(fold(t), r))
+  )
+  const hardLinked = (() => {
+    try {
+      const s = fs.statSync(abs)
+      return s.isFile() && s.nlink > 1
+    } catch {
+      return false
+    }
+  })()
+  if (
+    !inside &&
+    !sub &&
+    !/(^|[\\/])\.\.([\\/]|$)/.test(filePath as string) &&
+    !hasDanglingLink(abs) &&
+    !hasDanglingLink(physical) &&
+    !hardLinked
+  )
+    pass()
 
   // 書き込み先が worktree の中なら、その worktree のルートを基準に判定する(設計書 §6.8 の (b))。
   // codielRel と repoRel は worktreeRoot 基準の相対パスになる。メインのルート基準のままだと、
   // worktree の中のすべての書き込みが `.codiel/` 配下と判定されて免除される。
   // worktree の位置は実体パスどうしで見る(findMainRoot は cwd のパスの形からルートを得るので、
   // realpathOrAncestor で実体化してから書き込み先の実体パスと比べる)。
-  const wt = WORKTREE_REL_RE.exec(toPosix(path.relative(mainReal, absReal)))
-  const worktreeRoot = wt ? path.join(mainReal, wt[1]) : null
+  // `.codiel` が外を指す symlink の環境では、worktree の実体がメインの作業ツリーの外にある。
+  // その実体の配下も worktree として見分ける(PR #587 の R1-1)
+  const worktreesReal = realpathOrAncestor(
+    path.join(mainRoot, ".codiel", "worktrees")
+  )
+  const relWorktrees = toPosix(path.relative(worktreesReal, absReal))
+  const viaWorktrees =
+    relWorktrees !== ".." &&
+    !relWorktrees.startsWith("../") &&
+    !path.isAbsolute(relWorktrees)
+  const wt =
+    WORKTREE_REL_RE.exec(toPosix(path.relative(mainReal, absReal))) ??
+    (viaWorktrees
+      ? WORKTREE_REL_RE.exec(`.codiel/worktrees/${relWorktrees}`)
+      : null)
+  const worktreeRoot = wt
+    ? isUnder(absReal, path.join(mainReal, wt[1]))
+      ? path.join(mainReal, wt[1])
+      : path.join(worktreesReal, wt[1].slice(".codiel/worktrees/".length))
+    : null
   const codielRel = wt ? (wt[2] ?? "") : toPosix(path.relative(mainRoot, abs))
   const repoRel = wt ? (wt[2] ?? "") : toPosix(path.relative(repoRoot, absReal))
 
@@ -391,28 +398,6 @@ try {
       "ask",
       `サブ intent ${sub.slug} は、まだフェーズを始めていません。worktree への書き込みは、start-phase の後に行います`
     )
-  if (run.state.mode === "workflow") {
-    // symlink の後ろの `..` は、字句で畳んだパスと、OS がたどる実体のパスが食い違う
-    if (/(^|[\\/])\.\.([\\/]|$)/.test(filePath as string))
-      emit(
-        "ask",
-        `${filePath} は .. を含みます。書き込み先を判定できないので、.. の無いパスで書いてください`
-      )
-    // 指す先がまだ無い symlink は、実体のパスを求められない。書き込むと、指す先にファイルができる
-    if (hasDanglingLink(abs))
-      emit(
-        "ask",
-        `${toPosix(path.relative(mainRoot, abs))} は、指す先の無い symlink を通ります。書き込み先を判定できません`
-      )
-    // 字句のパスは worktree の下なのに、実体が worktree の外を指す書き込みは、
-    // symlink で worktree の外へ抜けている
-    const logical = WORKTREE_REL_RE.exec(toPosix(path.relative(mainRoot, abs)))
-    if (logical && (!wt || wt[1] !== logical[1]))
-      emit(
-        "ask",
-        `${toPosix(path.relative(mainRoot, abs))} は、symlink を通して worktree の外を指しています`
-      )
-  }
   // サブの worktree の中の同じパスは、親の intent 文書ではない
   if (!sub && run.state.intent === repoRel) pass()
   // Workflow モードでは、サブ intent の文書も同じに扱う。workflow フェーズでの status の更新と、
@@ -429,23 +414,6 @@ try {
       intentParent(abs, input.tool_input?.content) === run.state.runId
     )
       pass()
-    // Workflow の実行中は、サブの担当が worktree の外を誤って書き換えないよう、
-    // メインの作業ツリーの .codiel/ の外への書き込みを人に確かめる
-    // メインの作業ツリーの外(一時ディレクトリなど)は対象にしない。symlink の別名で
-    // 判定がずれないよう、実体のパスどうしで比べる
-    const realRel = toPosix(path.relative(mainReal, absReal))
-    if (
-      !sub &&
-      (wt !== null || !realRel.startsWith(".codiel/")) &&
-      realRel !== ".." &&
-      !realRel.startsWith("../") &&
-      !path.isAbsolute(realRel) &&
-      (run.state.waits ?? []).some((w) => w.id.startsWith("workflow-"))
-    )
-      emit(
-        "ask",
-        `Workflow の実行中(待ち: ${(run.state.waits ?? []).map((w) => w.id).join(", ")})に、進行中のサブ intent の worktree の外の ${realRel} へ書き込もうとしています`
-      )
   }
 
   // testsDir と runsDir(設計書 §6.13.4)。不正な設定では null にし、それに頼る規則だけを外すか、
@@ -482,11 +450,17 @@ try {
     if (INTENT_DOC_PHASES.has(phase)) pass()
     emit(
       "ask",
-      `intent 文書(${repoRel})への書き込みはこのフェーズでは想定していません(現在のフェーズ: ${phase})`
+      `intent 文書(${repoRel})への書き込みはこのフェーズでは想定していません(現在のフェーズ: ${phase})。${sub ? "サブでは書かずに、報告で返してください" : "run の外の intent 文書を書けるのは、フェーズを始める前と intent・intent-sync・triage・finalize です"}`
     )
   }
 
-  if (DOC_PHASES.has(phase)) {
+  // phase が null(intent を始める前)と intent〜dev-plan の間は、書き込みを止めない(#578)。
+  // PR へ進む run では、この間に書いたコードも後の implement・test-loop・review を通る。
+  // 文書の外のファイルをゲートの後にコミットしたときは、次の start-phase が止める
+  if (phase === null || (DOC_PHASES.has(phase) && phase !== "intent-sync"))
+    pass()
+  // intent-sync は test-loop の後にあるので、test-loop を経ないコードが PR へ出ないよう確かめる
+  if (phase === "intent-sync") {
     if (codielRel.startsWith(".codiel/") || codielRel.startsWith("docs/"))
       pass()
     // test-spec が testsDir を docs/ の外に置いた仕様を書けるように、<testsDir>/ も通す
@@ -499,11 +473,11 @@ try {
       pass()
     emit(
       "ask",
-      `文書フェーズ(${phase})中にコード領域 ${codielRel} へ書き込もうとしています`
+      `文書フェーズ(${phase})中にコード領域 ${codielRel} へ書き込もうとしています。intent-sync は test-loop の後なので、ここで変えたコードはテストを経ずに PR へ出ます。書かずに、人に知らせてください。コードの変更なら、どのフェーズへ戻すかは人が決めます`
     )
   }
   if (CODE_PHASES.has(phase)) {
-    // テストの保護(設計書 §6.13.6)。ドメイン境界より先に判定する。
+    // テストの保護(設計書 §6.13.6)。
     // 期待結果(spec.md・cases.md)と記録されたテストは test-spec と test-code が書くもので、
     // コードを直すフェーズで書き換えると、テストを実装に合わせる改竄になりうる。
     // fix-loop だけは、所見がテストに向くときに set-test-edit で保護を外せる。
@@ -512,7 +486,7 @@ try {
       if (!config)
         emit(
           "ask",
-          `.codiel/config.json が不正なため、${phase} 中の書き込みがテストの保護に当たるか判定できません(${configError})`
+          `.codiel/config.json が不正なため、${phase} 中の書き込みがテストの保護に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`
         )
       const testsDir = config.testsDir
       const testEdit = phase === "fix-loop" && st.testEdit === true
@@ -527,18 +501,17 @@ try {
       )
         emit(
           "ask",
-          `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)`
+          `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)。テストを変えずに実装を直してください。テストの誤りが疑われるときは、書き換えずに人に知らせてください。fix-loop で所見がテストに向くときは、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します`
         )
     }
     // run の文書(設計書 §6.17.6)。書くのは文書フェーズだけなので、コード系フェーズの委譲が
-    // <runsDir>/ を書き換えたら、実行モードと domain によらず人に確かめる。ドメイン境界は
-    // mapped で domain があるときしか働かないので、境界の免除を外すだけでは足りない。
+    // <runsDir>/ を書き換えたら、実行モードによらず人に確かめる。
     // E2E のレポートは runsDir と testsDir が重なる設定でもオーケストレーターが書けるよう、対象外にする。
     // runsDir を決められなければ、test-code を含むコード系フェーズの書き込みをすべて止める。
     if (!config)
       emit(
         "ask",
-        `.codiel/config.json が不正なため、${phase} 中の書き込みが run の文書(runsDir)に当たるか判定できません(${configError})`
+        `.codiel/config.json が不正なため、${phase} 中の書き込みが run の文書(runsDir)に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`
       )
     if (
       underDir(repoRel, config.runsDir) &&
@@ -546,114 +519,20 @@ try {
     )
       emit(
         "ask",
-        `run の文書(${repoRel})は文書フェーズで書きます(${phase} 中の変更は想定外)`
+        `run の文書(${repoRel})は文書フェーズで書きます(${phase} 中の変更は想定外)。run の文書は書き換えずに、誤りを人に知らせてください。委譲先の担当は、報告で返します`
       )
-    // ドメイン境界(設計書 §16-5 の配線)。ドメイン別の実装・レビューへ委譲中だけ
-    // state.json の domain が入る。値が無ければ(未定義・null)境界を課さない。
-    // deny ではなく ask にするのは、境界の誤りは state.json の改竄と違って人間が判断して
-    // 通せる余地があり、ドメインマップの記述漏れで正当な書き込みを止めたくないためである。
-    // .codiel/ 配下はドメイン境界の対象外。ドメインマップは「どのコードがどの関心事に
-    // 属するか」の写像であり、分類の対象はプロジェクトのソースである。.codiel/ 配下は
-    // ハーネス自身の運用資産(run の状態・報告・設定)で、どのドメインにも
-    // 属さない。ドメインマップがこれを縛るのは責務の取り違えである。DOC_PHASES 分岐と
-    // 末尾の catch-all は既に同じ免除を持っており、CODE_PHASES だけが例外になっていた。
-    // 免除が無いと、ドメインに紐付かない委譲(テストの実行など)と紐付く委譲(コードの修正)を
-    // 往復する際に clear-domain を呼び忘れると、`.codiel/runs/` の報告のような
-    // 運用資産への正当な書き込みが黙って ask になる。
-    //
-    // worktree の中への書き込みでは、state.domain(1 値しか持てない)を使わず、worktree の
-    // 記録がこの worktree と一致する要素の domain を使う(設計書 §6.6.6・§6.8 の (c))。
-    let domain = st.domain
-    // サブの worktree への書き込みには、サブの state の domain を当てる
-    if (worktreeRoot && !sub) {
-      const wtRel = normalizeRel(path.relative(repoRoot, worktreeRoot))
-      const hits = worktreeElements(run.state, wtRel)
-      // worktree のパスは run の中で一意のはず(設計書 §6.6.3)。崩れたときの安全網である。
-      if (hits.length >= 2)
-        emit(
-          "ask",
-          `worktree ${wtRel} を記録した要素が ${hits.length} 個あり(${hits.map((h) => h.label).join(", ")})、境界に使うドメインを 1 つに決められません(worktree のパスは run の中で一意のはずです)`
-        )
-      domain = hits[0]?.step.domain ?? null
-    }
-    // `.codiel/` 配下かどうかは codielRel で判定する(基準は運用資産の位置)。
-    // E2E のレポートもどのドメインにも属さない(設計書 §6.17.6)。オーケストレーターが
-    // set-domain の間に md を書いても ask にしない。判定は repoRel で行う。
-    if (
-      domain &&
-      !codielRel.startsWith(".codiel/") &&
-      !isE2eReport(repoRel, config.testsDir)
-    ) {
-      // ドメイン境界の照合は **docRoot 基準の docRel** で行う。ドメインマップは
-      // ARCHITECTURE に書かれており、ARCHITECTURE の位置は契約 §3 規則 1 の docRoot で
-      // 決まるので、そこに書かれた glob も docRoot 基準の相対パスと解釈するのが唯一
-      // 整合する読み方である(metatron の scan も docRoot 相対で同じ glob を解釈する)。
-      // codielRel で照合すると、docRoot ≠ codielRoot の構成で同じ glob を 2 つの基準で
-      // 解釈することになり、担当範囲内の書き込みが ask に落ち、docRoot 外のパスが
-      // 範囲内として通りうる。
-      //
-      // docRoot とドメインマップはメインの作業ツリーで解決する。cwd が worktree の中なら、
-      // メインの作業ツリーの同じ位置に写してから探す。worktree はメインの作業ツリーの中にあるので、
-      // worktree の中から祖先を辿るとメインの metatron.config.json に届いてしまう。
-      const cwdWt = WORKTREE_REL_RE.exec(
-        toPosix(path.relative(mainReal, realpathOrAncestor(cwd)))
-      )
-      const docStart = cwdWt ? path.join(repoRoot, cwdWt[2] ?? "") : cwd
-      const mainDocRoot = findDocRoot(docStart)
-      // worktree の中への書き込みでは、docRoot を worktreeRoot + relative(repoRoot, docRoot) に
-      // 写す(設計書 §6.8 の (b))。docRoot が repoRoot の子(repo/sub)でも同じ位置関係で写る。
-      const docRoot = worktreeRoot
-        ? path.join(worktreeRoot, path.relative(repoRoot, mainDocRoot))
-        : mainDocRoot
-      // findDocRoot が開始ディレクトリを実体パス化する以上、相対を取る相手も
-      // 実体パスでなければ座標系が割れる。/tmp/link -> /repo のとき論理パスのまま
-      // 相対を取ると docRel が `../tmp/link/src/server/a.ts` になり、
-      // **担当範囲内の書き込みが範囲外として ask される**。
-      const docRel = toPosix(path.relative(docRoot, absReal))
-      // 契約 §1「警告は経路を問わず返す」。警告を捨てる readDomains を使わない。
-      const {
-        domains: rawDomains,
-        warnings,
-        unreadable
-      } = readDomainsResult(docStart)
-      // 外を指す文書は読めないだけでなく、境界が黙って外れる。理由を示して確かめる。
-      if (unreadable === "outside_root")
-        emit(
-          "ask",
-          `ドメインマップを読めないため、${docRel} への書き込みが担当範囲内か判定できません(${warnings.join(" ")})`
-        )
-      const domains = toDomainMap(rawDomains)
-      // ドメイン定義が無い・読めない環境で新たに書き込みを止めるのは配線の目的ではない。
-      // 外を指す文書(outside_root)だけは、上で理由を示して確かめている。
-      if (domains) {
-        const globs: string[] | undefined = domains[domain]
-        // 境界を判定する材料が無いまま通すと配線した意味が消えるので ask で止める。
-        if (!globs)
-          emit(
-            "ask",
-            withDomainWarnings(
-              `ドメイン ${domain} が ARCHITECTURE のドメインマップに無いため、${docRel} への書き込みが担当範囲内か判定できません(ドメイン名の誤り、またはドメインマップの記述漏れ)`,
-              warnings
-            )
-          )
-        if (!globs.some((g) => globToRegExp(g).test(docRel)))
-          emit(
-            "ask",
-            withDomainWarnings(
-              `${docRel} はドメイン ${domain} の担当範囲外です(${domain} の範囲: ${globs.join(", ")})`,
-              warnings
-            )
-          )
-      }
-    }
+    // ドメインの境界は確かめない(#585)。範囲の外の変更は git で戻せ、後の test-loop と review を通る
     pass()
   }
   // pr / review / triage / finalize
   if (codielRel.startsWith(".codiel/")) pass()
-  emit("ask", `フェーズ ${phase} 中の ${codielRel} への書き込みは想定外です`)
+  emit(
+    "ask",
+    `フェーズ ${phase} 中の ${codielRel} への書き込みは想定外です。test-loop と review を経ずに PR へ出る変更になります。pr・review では fix-loop の所見として直し、triage・finalize では人に伝えて adjust で直してください`
+  )
 } catch (e) {
   emit(
     "ask",
-    `guard-write の内部エラー(フェイルクローズド): ${(e as Error).message}`
+    `guard-write の内部エラー(フェイルクローズド): ${(e as Error).message}。hook の不具合として人に知らせてください`
   )
 }

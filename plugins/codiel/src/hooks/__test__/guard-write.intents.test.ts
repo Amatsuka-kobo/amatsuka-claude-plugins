@@ -131,10 +131,9 @@ test("docs/intents/domains/** は triage が passed の後(finalize の作業中
   expect(hook(root, "Write", path.join(root, domainFile))).toBe(null)
 })
 
-test("phase null で docs/intents/*.md 以外(.codiel 外のソース)への書き込みは従来どおり ask になる", () => {
+test("phase null で docs/intents/*.md 以外(.codiel 外のソース)への書き込みも素通し(#578)", () => {
   const root = initOnly()
-  const r = hook(root, "Write", path.join(root, "src/app.ts"))
-  expect(r?.permissionDecision).toBe("ask")
+  expect(hook(root, "Write", path.join(root, "src/app.ts"))).toBe(null)
 })
 
 test("active run が無ければ docs/intents/** への書き込みも素通し", () => {

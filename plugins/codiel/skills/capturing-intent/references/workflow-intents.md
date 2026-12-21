@@ -10,7 +10,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 
 ## 入口の判定
 
-`SKILL.md` の手順0の再開の判定と手順1より先に、上から順に当てはめ、最初に当たった行に従う。run の state は `node <plugin-root>/scripts/codiel-state.mjs get --slug <親>` で読む。run が無くて失敗したときは、run が無いものとして扱う。未終端は `status` が `active` か `awaiting_human` の run を、止まった run は `stopped` の run を、終端はそのほかの run を指す。どの行にも当たらないときは、`SKILL.md` の手順0から、この文書を使わずに進める。進みの表のサブは、`subs --slug <親>` に挙がるサブである。
+`SKILL.md` の手順0の再開の判定と手順1より先に、上から順に当てはめ、最初に当たった行に従う。run の state は `codiel-run codiel-state.mjs get --slug <親>` で読む。run が無くて失敗したときは、run が無いものとして扱う。未終端は `status` が `active` か `awaiting_human` の run を、止まった run は `stopped` の run を、終端はそのほかの run を指す。どの行にも当たらないときは、`SKILL.md` の手順0から、この文書を使わずに進める。進みの表のサブは、`subs --slug <親>` に挙がるサブである。
 
 | 場面 | 動き |
 | --- | --- |

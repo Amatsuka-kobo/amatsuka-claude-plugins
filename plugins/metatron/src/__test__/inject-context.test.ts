@@ -9,6 +9,9 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterAll, expect, test } from "vitest"
 import { runTs } from "../testing/run-ts.js"
 
+// bun test では飛ばす。故障を NODE_OPTIONS の --import で子プロセスに入れるが、bun は NODE_OPTIONS の --import を読まない
+const testWithNodeImport = test.skipIf(process.versions.bun !== undefined)
+
 const HOOK = fileURLToPath(new URL("../inject-context.ts", import.meta.url))
 const PLUGIN_ROOT = path.resolve(
   fileURLToPath(new URL("../..", import.meta.url))
@@ -136,7 +139,7 @@ test("I1: 案内文の後に本文を注入し、CLI の絶対パスと更新・
   expect(content).toContain("ARCH-BODY")
   expect(content).toContain("## 技術的前提(ARCHITECTURE.md)")
   // 案内文は本文より前に置く。
-  expect(content.indexOf(`M = ${CLI}`)).toBeLessThan(
+  expect(content.indexOf(`node "${CLI}" get architecture`)).toBeLessThan(
     content.indexOf("ARCH-BODY")
   )
   expect(content).toContain("ARCHITECTURE.md は metatron の管理下")
@@ -165,7 +168,7 @@ test("I2: ARCHITECTURE が無ければ init へ誘導し、CLI の案内も出�
   const content = mustInject(project({}))
 
   expect(content).toContain("`/metatron:init` で作成する")
-  expect(content).toContain(`M = ${CLI}`)
+  expect(content).toContain(`node "${CLI}" get architecture`)
   expect(content).not.toContain("updating-architecture")
   expect(content).not.toContain("技術的前提")
 })
@@ -193,14 +196,17 @@ test("I6: 壊れた設定の理由を添える", () => {
   )
 })
 
-test("I7: 設定の解決が例外で失敗したら何も出さない(フェイルオープン)", () => {
-  const root = project({ "ARCHITECTURE.md": ARCH })
-  expect(
-    inject(root, {
-      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_CONFIG).href}`
-    })
-  ).toBe(null)
-})
+testWithNodeImport(
+  "I7: 設定の解決が例外で失敗したら何も出さない(フェイルオープン)",
+  () => {
+    const root = project({ "ARCHITECTURE.md": ARCH })
+    expect(
+      inject(root, {
+        NODE_OPTIONS: `--import ${pathToFileURL(FAULT_CONFIG).href}`
+      })
+    ).toBe(null)
+  }
+)
 
 test("I8: SubagentStart では本文だけを注入し、CLI と更新の案内は載せない", () => {
   const root = project({ "ARCHITECTURE.md": ARCH })
@@ -208,7 +214,7 @@ test("I8: SubagentStart では本文だけを注入し、CLI と更新の案内�
   if (content === null) throw new Error("何も出力されなかった")
   expect(content).toContain("ARCH-BODY")
   expect(content).toContain("前提として読むだけにし、直接編集しない")
-  expect(content).not.toContain(`M = ${CLI}`)
+  expect(content).not.toContain(`node "${CLI}" get architecture`)
   expect(content).not.toContain("updating-architecture")
   expect(content).not.toContain("placing-instructions")
 })
@@ -267,7 +273,7 @@ test("I19: 上限を超えるときは、全文 → 見出しと要約 → 見�
       for (const s of excludes) expect(content, name).not.toContain(s)
     }
     // どの段階でも CLI の案内は削らない。
-    expect(mustInject(root), name).toContain(`M = ${CLI}`)
+    expect(mustInject(root), name).toContain(`node "${CLI}" get architecture`)
   }
 })
 
@@ -442,7 +448,7 @@ test("I24: 引数のイベント名を使い、stdin を読めなくてもサブ
     const out = runWithEvent(root, "SubagentStart", input)
     expect(out?.hookSpecificOutput.hookEventName, input).toBe("SubagentStart")
     expect(out?.hookSpecificOutput.additionalContext, input).not.toContain(
-      "node M get"
+      "metatron-run metatron.mjs get"
     )
   }
 })
@@ -493,41 +499,44 @@ test("I28: 正本がリポジトリの外を指すシンボリックリンクな
   expect(mustInject(inside)).toContain("ARCH-BODY")
 })
 
-test.each([
+testWithNodeImport.each([
   ["実体パスが外のファイル", "shared/arch.md", "file"],
   ["実体パスが/dev/zero", "shared/arch.md", "/dev/zero"],
   ["親のディレクトリが外のディレクトリ", "shared", "dir"]
-])("I29: 確かめた後に%sへのリンクに差し替わっても、外を読まずに止まらない", (_, swapped, kind) => {
-  const outside = mkTmp()
-  fs.writeFileSync(path.join(outside, "arch.md"), "SECRET-BODY", "utf8")
-  const secret =
-    kind === "file"
-      ? path.join(outside, "arch.md")
-      : kind === "dir"
-        ? outside
-        : kind
-  const root = project({ "shared/arch.md": ARCH })
-  const real = path.join(root, swapped)
-  fs.symlinkSync("shared/arch.md", path.join(root, "ARCHITECTURE.md"))
-  const env = { ...process.env }
-  delete env.CLAUDE_PLUGIN_ROOT
-  const out = runTs(HOOK, [], {
-    cwd: root,
-    env: {
-      ...env,
-      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
-      SWAP_LINK: real,
-      SWAP_TARGET: secret
-    },
-    input: JSON.stringify({ cwd: root, hook_event_name: "SessionStart" }),
-    timeout: 20_000
-  })
-  // 差し替えが起きたことを確かめてから、本文を見る。
-  expect(fs.readlinkSync(real)).toBe(secret)
-  expect(out).not.toContain("SECRET-BODY")
-  expect(out).toContain("※注意:")
-  expect(out).not.toContain("`/metatron:init` で作成する")
-})
+])(
+  "I29: 確かめた後に%sへのリンクに差し替わっても、外を読まずに止まらない",
+  (_, swapped, kind) => {
+    const outside = mkTmp()
+    fs.writeFileSync(path.join(outside, "arch.md"), "SECRET-BODY", "utf8")
+    const secret =
+      kind === "file"
+        ? path.join(outside, "arch.md")
+        : kind === "dir"
+          ? outside
+          : kind
+    const root = project({ "shared/arch.md": ARCH })
+    const real = path.join(root, swapped)
+    fs.symlinkSync("shared/arch.md", path.join(root, "ARCHITECTURE.md"))
+    const env = { ...process.env }
+    delete env.CLAUDE_PLUGIN_ROOT
+    const out = runTs(HOOK, [], {
+      cwd: root,
+      env: {
+        ...env,
+        NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+        SWAP_LINK: real,
+        SWAP_TARGET: secret
+      },
+      input: JSON.stringify({ cwd: root, hook_event_name: "SessionStart" }),
+      timeout: 20_000
+    })
+    // 差し替えが起きたことを確かめてから、本文を見る。
+    expect(fs.readlinkSync(real)).toBe(secret)
+    expect(out).not.toContain("SECRET-BODY")
+    expect(out).toContain("※注意:")
+    expect(out).not.toContain("`/metatron:init` で作成する")
+  }
+)
 
 test("I30: 正本が外のまだ無いパスを指す切れたリンクなら、未作成と扱わず読まない", () => {
   const root = project({})

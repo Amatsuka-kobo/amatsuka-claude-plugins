@@ -5,7 +5,7 @@ description: コミット範囲や PR の diff を、依存順に並べたコー
 
 # Guidepost
 
-このスキルはメインセッションで実行する。`git`、`gh`、`node` はすべて Bash ツール経由で実行し、ユーザーに CLI 操作を要求しない。
+このスキルはメインセッションで実行する。`git`、`gh` とスクリプトはすべて Bash ツール経由で実行し、ユーザーに CLI 操作を要求しない。
 
 `[guidepost]` で始まる注入を受けた場合は、ツアーを生成せず「9. 回答時の作法」だけを実行する。それ以外は次の手順を順番どおりに実行する。必須処理に失敗した場合は成功として扱わず、指定された中断条件に従う。
 
@@ -136,7 +136,7 @@ description: コミット範囲や PR の diff を、依存順に並べたコー
 
 1. `curl -s -o /dev/null http://127.0.0.1:4870/` で既存サーバーを確認する。
 2. 起動済みなら `http://127.0.0.1:4870/` をユーザーへ提示する。
-3. 起動していなければ、Bash ツールで `node "<plugin-root>/scripts/serve.mjs" --dir "$(pwd)"` を `run_in_background: true` で起動する。この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。
+3. 起動していなければ、Bash ツールで `guidepost-run serve.mjs` を `run_in_background: true` で起動する。`guidepost-run` が見つからないときは、Unix では `sh "<plugin-root>/bin/guidepost-run" serve.mjs`、Windows では `node "<plugin-root>/scripts/serve.mjs"` で呼ぶ。この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。
 4. バックグラウンドコマンドの標準出力から実際の URL を読み、その URL をユーザーへ提示する。ポート番号を推測しない。
 5. 起動に失敗した場合、または URL を取得できない場合はその事実を報告し、ビューアを提示できたと報告しない。
 

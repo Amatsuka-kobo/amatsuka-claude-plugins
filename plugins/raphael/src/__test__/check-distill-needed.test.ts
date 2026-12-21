@@ -169,11 +169,9 @@ test("異なる 3 コマンドでは種類数と件数を含めて block する"
     expect(block.reason).toContain("未解決の失敗の種類数: 3")
     expect(block.reason).toContain("未蒸留 infection 件数: 3")
     expect(block.reason).toContain(
-      `node "${PLUGIN_ROOT}/scripts/list-antibodies.mjs" --json --include-body`
+      "raphael-run list-antibodies.mjs --json --include-body"
     )
-    expect(block.reason).toContain(
-      `node "${PLUGIN_ROOT}/scripts/update-antibody.mjs"`
-    )
+    expect(block.reason).toContain("raphael-run update-antibody.mjs")
     expect(block.reason).not.toContain("private evidence")
     expect(block.reason).not.toContain("do-not-print")
     expect(block.reason).not.toContain("private output")

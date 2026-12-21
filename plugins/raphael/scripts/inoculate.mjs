@@ -11,10 +11,7 @@ import path from "node:path";
 function writeFileAtomic(filePath, content) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
-  const tempPath = path.join(
-    dir,
-    `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`
-  );
+  const tempPath = path.join(dir, `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
   try {
     fs.writeFileSync(tempPath, content);
     fs.renameSync(tempPath, filePath);
@@ -34,32 +31,42 @@ var TOOLS = [
   "*"
 ];
 var STATUSES = ["active", "expired", "confirmed"];
-var AntibodyValidationError = class extends Error {
+
+class AntibodyValidationError extends Error {
   field;
   constructor(message, field) {
     super(message);
     this.name = "AntibodyValidationError";
     this.field = field;
   }
-};
+}
 function parseAntibodyMarkdownWithLegacy(markdown) {
-  const normalized = markdown.replace(/\r\n?/g, "\n");
-  if (!normalized.startsWith("---\n")) {
+  const normalized = markdown.replace(/\r\n?/g, `
+`);
+  if (!normalized.startsWith(`---
+`)) {
     throw validationError("frontmatter", "must start with ---");
   }
-  const closing = normalized.indexOf("\n---\n", 4);
+  const closing = normalized.indexOf(`
+---
+`, 4);
   if (closing < 0) {
     throw validationError("frontmatter", "must end with ---");
   }
   const frontmatter = normalized.slice(4, closing);
   let body = normalized.slice(closing + 5);
-  if (body.startsWith("\n")) body = body.slice(1);
-  if (body.endsWith("\n")) body = body.slice(0, -1);
-  const lines = frontmatter.split("\n");
+  if (body.startsWith(`
+`))
+    body = body.slice(1);
+  if (body.endsWith(`
+`))
+    body = body.slice(0, -1);
+  const lines = frontmatter.split(`
+`);
   let index = 0;
   const take = (indent, key) => {
     const line = lines[index];
-    if (line === void 0) {
+    if (line === undefined) {
       throw validationError(key, "is required");
     }
     const prefix = `${indent}${key}:`;
@@ -98,10 +105,7 @@ function parseAntibodyMarkdownWithLegacy(markdown) {
       throw validationError("stats", "expected stats:");
     }
     const fired = parseInteger(take("  ", "fired"), "stats.fired");
-    const lastFired = parseNullableString(
-      take("  ", "last_fired"),
-      "stats.last_fired"
-    );
+    const lastFired = parseNullableString(take("  ", "last_fired"), "stats.last_fired");
     legacyStats = {
       fired,
       last_fired: lastFired === null ? null : requireDate(lastFired, "stats.last_fired")
@@ -120,7 +124,7 @@ function parseAntibodyMarkdownWithLegacy(markdown) {
         event,
         tool,
         pattern,
-        ...scope === void 0 ? {} : { scope }
+        ...scope === undefined ? {} : { scope }
       },
       status,
       expires,
@@ -144,21 +148,17 @@ function serializeAntibodyMarkdown(value) {
     `  tool: ${antibody.trigger.tool}`,
     `  pattern: ${JSON.stringify(antibody.trigger.pattern)}`
   ];
-  if (antibody.trigger.scope !== void 0) {
+  if (antibody.trigger.scope !== undefined) {
     lines.push(`  scope: ${JSON.stringify(antibody.trigger.scope)}`);
   }
-  lines.push(
-    `status: ${antibody.status}`,
-    `expires: ${antibody.expires}`,
-    "---",
-    "",
-    antibody.body
-  );
-  return `${lines.join("\n")}
+  lines.push(`status: ${antibody.status}`, `expires: ${antibody.expires}`, "---", "", antibody.body);
+  return `${lines.join(`
+`)}
 `;
 }
 function validateAntibody(value) {
-  if (!isRecord(value)) throw validationError("antibody", "must be an object");
+  if (!isRecord(value))
+    throw validationError("antibody", "must be an object");
   assertExactKeys(value, [
     "id",
     "created",
@@ -184,8 +184,9 @@ function validateAntibody(value) {
   }
   const expires = requireDate(value.expires, "expires");
   const body = requireString(value.body, "body");
-  if (body.trim() === "") throw validationError("body", "must not be empty");
-  if (body.length > 9e3) {
+  if (body.trim() === "")
+    throw validationError("body", "must not be empty");
+  if (body.length > 9000) {
     throw validationError("body", "must be at most 9000 characters");
   }
   return {
@@ -211,23 +212,20 @@ function validateTrigger(value) {
     throw validationError("trigger.tool", "must be Bash, Edit, Write, or *");
   }
   const pattern = requireString(value.pattern, "trigger.pattern");
-  if (pattern.length > 1e3) {
+  if (pattern.length > 1000) {
     throw validationError("trigger.pattern", "must be at most 1000 characters");
   }
   try {
     new RegExp(pattern);
   } catch {
-    throw validationError(
-      "trigger.pattern",
-      "must be a valid regular expression"
-    );
+    throw validationError("trigger.pattern", "must be a valid regular expression");
   }
-  const scope = value.scope === void 0 ? void 0 : requireString(value.scope, "trigger.scope");
+  const scope = value.scope === undefined ? undefined : requireString(value.scope, "trigger.scope");
   return {
     event: "PreToolUse",
     tool,
     pattern,
-    ...scope === void 0 ? {} : { scope }
+    ...scope === undefined ? {} : { scope }
   };
 }
 function parseString(raw, field) {
@@ -237,11 +235,13 @@ function parseString(raw, field) {
       const parsed = JSON.parse(scalar);
       return requireString(parsed, field);
     } catch (error) {
-      if (error instanceof AntibodyValidationError) throw error;
+      if (error instanceof AntibodyValidationError)
+        throw error;
       throw validationError(field, "must be a valid JSON string");
     }
   }
-  if (scalar === "") throw validationError(field, "is required");
+  if (scalar === "")
+    throw validationError(field, "is required");
   return scalar;
 }
 function parseNullableString(raw, field) {
@@ -262,13 +262,17 @@ function parseInteger(raw, field) {
 function stripInlineComment(raw) {
   let quoted = false;
   let escaped = false;
-  for (let index = 0; index < raw.length; index += 1) {
+  for (let index = 0;index < raw.length; index += 1) {
     const character = raw[index];
     if (quoted) {
-      if (escaped) escaped = false;
-      else if (character === "\\") escaped = true;
-      else if (character === '"') quoted = false;
-    } else if (character === '"') quoted = true;
+      if (escaped)
+        escaped = false;
+      else if (character === "\\")
+        escaped = true;
+      else if (character === '"')
+        quoted = false;
+    } else if (character === '"')
+      quoted = true;
     else if (character === "#" && (index === 0 || /\s/.test(raw[index - 1]))) {
       return raw.slice(0, index);
     }
@@ -295,9 +299,10 @@ function requireDate(value, field) {
 }
 function assertExactKeys(value, required, field = "antibody", optional = []) {
   for (const key of required) {
-    if (!(key in value)) throw validationError(`${field}.${key}`, "is required");
+    if (!(key in value))
+      throw validationError(`${field}.${key}`, "is required");
   }
-  const allowed = /* @__PURE__ */ new Set([...required, ...optional]);
+  const allowed = new Set([...required, ...optional]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) {
       throw validationError(`${field}.${key}`, "is not supported");
@@ -313,20 +318,21 @@ function validationError(field, message) {
 
 // src/lib/antibody-store.ts
 var ID_PATTERN2 = /^ab-(\d{4})-(\d{4})-(\d{3})$/;
-var AntibodyIoError = class extends Error {
+class AntibodyIoError extends Error {
   cause;
   constructor(message, cause) {
     super(message);
     this.name = "AntibodyIoError";
     this.cause = cause;
   }
-};
-var AntibodyNotFoundError = class extends AntibodyValidationError {
+}
+
+class AntibodyNotFoundError extends AntibodyValidationError {
   constructor(id) {
     super(`id: antibody not found: ${id}`, "id");
     this.name = "AntibodyNotFoundError";
   }
-};
+}
 function antibodiesDirectory(projectDir) {
   return path2.join(projectDir, ".raphael", "antibodies");
 }
@@ -340,7 +346,8 @@ function listAntibodies(projectDir) {
   try {
     entries = fs2.readdirSync(directory, { withFileTypes: true });
   } catch (error) {
-    if (isErrorCode(error, "ENOENT")) return { antibodies: [], errors: [] };
+    if (isErrorCode(error, "ENOENT"))
+      return { antibodies: [], errors: [] };
     throw new AntibodyIoError("Failed to list antibodies", error);
   }
   const antibodies = [];
@@ -351,10 +358,7 @@ function listAntibodies(projectDir) {
       const raw = fs2.readFileSync(path2.join(directory, file), "utf8");
       const antibody = parseAntibodyMarkdown(raw);
       if (file !== `${antibody.id}.md`) {
-        throw new AntibodyValidationError(
-          `id: filename must be ${antibody.id}.md`,
-          "id"
-        );
+        throw new AntibodyValidationError(`id: filename must be ${antibody.id}.md`, "id");
       }
       antibodies.push(antibody);
     } catch (error) {
@@ -373,20 +377,19 @@ function readAntibody(projectDir, id) {
   try {
     raw = fs2.readFileSync(filePath, "utf8");
   } catch (error) {
-    if (isErrorCode(error, "ENOENT")) throw new AntibodyNotFoundError(id);
+    if (isErrorCode(error, "ENOENT"))
+      throw new AntibodyNotFoundError(id);
     throw new AntibodyIoError(`Failed to read antibody: ${id}`, error);
   }
   try {
     const antibody = parseAntibodyMarkdown(raw);
     if (antibody.id !== id) {
-      throw new AntibodyValidationError(
-        `id: expected ${id}, found ${antibody.id}`,
-        "id"
-      );
+      throw new AntibodyValidationError(`id: expected ${id}, found ${antibody.id}`, "id");
     }
     return antibody;
   } catch (error) {
-    if (error instanceof AntibodyValidationError) throw error;
+    if (error instanceof AntibodyValidationError)
+      throw error;
     throw new AntibodyIoError(`Failed to parse antibody: ${id}`, error);
   }
 }
@@ -401,10 +404,7 @@ function writeAntibodyReplace(projectDir, antibody) {
   try {
     writeFileAtomic(filePath, serializeAntibodyMarkdown(antibody));
   } catch (error) {
-    throw new AntibodyIoError(
-      `Failed to update antibody: ${antibody.id}`,
-      error
-    );
+    throw new AntibodyIoError(`Failed to update antibody: ${antibody.id}`, error);
   }
 }
 function assertAntibodyId(id) {
@@ -419,9 +419,10 @@ function codePointCompare(left, right) {
   const leftPoints = Array.from(left, (value) => value.codePointAt(0) ?? 0);
   const rightPoints = Array.from(right, (value) => value.codePointAt(0) ?? 0);
   const length = Math.min(leftPoints.length, rightPoints.length);
-  for (let index = 0; index < length; index += 1) {
+  for (let index = 0;index < length; index += 1) {
     const difference = leftPoints[index] - rightPoints[index];
-    if (difference !== 0) return difference;
+    if (difference !== 0)
+      return difference;
   }
   return leftPoints.length - rightPoints.length;
 }
@@ -454,28 +455,35 @@ function configPath(projectDir) {
 }
 function parseFrontmatter(raw) {
   const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!match) return null;
-  const entries = /* @__PURE__ */ new Map();
+  if (!match)
+    return null;
+  const entries = new Map;
   for (const line of match[1].split(/\r?\n/)) {
-    if (line.trim() === "") continue;
+    if (line.trim() === "")
+      continue;
     const field = line.match(/^([a-z0-9_]+):(?:\s?(.*))$/);
-    if (!field) return null;
+    if (!field)
+      return null;
     entries.set(field[1], field[2]);
   }
   return entries;
 }
 function booleanValue(value) {
-  if (value === "true") return true;
-  if (value === "false") return false;
+  if (value === "true")
+    return true;
+  if (value === "false")
+    return false;
   return null;
 }
 function integerInRange(value, minimum, maximum) {
-  if (!value || !/^-?\d+$/.test(value)) return null;
+  if (!value || !/^-?\d+$/.test(value))
+    return null;
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed >= minimum && parsed <= maximum ? parsed : null;
 }
 function stringArray(value) {
-  if (value === void 0) return null;
+  if (value === undefined)
+    return null;
   try {
     const parsed = JSON.parse(value);
     return Array.isArray(parsed) && parsed.every((item) => typeof item === "string") ? parsed : null;
@@ -499,80 +507,57 @@ function loadConfig(projectDir) {
     return config;
   }
   const fields = parseFrontmatter(raw);
-  if (!fields) return config;
-  const detectCommandFailure = booleanValue(
-    fields.get("detect_command_failure")
-  );
+  if (!fields)
+    return config;
+  const detectCommandFailure = booleanValue(fields.get("detect_command_failure"));
   if (detectCommandFailure !== null)
     config.detectCommandFailure = detectCommandFailure;
   const detectRetryLoop = booleanValue(fields.get("detect_retry_loop"));
-  if (detectRetryLoop !== null) config.detectRetryLoop = detectRetryLoop;
+  if (detectRetryLoop !== null)
+    config.detectRetryLoop = detectRetryLoop;
   const detectUserRejection = booleanValue(fields.get("detect_user_rejection"));
   if (detectUserRejection !== null)
     config.detectUserRejection = detectUserRejection;
   const detectEditChurn = booleanValue(fields.get("detect_edit_churn"));
-  if (detectEditChurn !== null) config.detectEditChurn = detectEditChurn;
+  if (detectEditChurn !== null)
+    config.detectEditChurn = detectEditChurn;
   const retryThreshold = integerInRange(fields.get("retry_threshold"), 2, 10);
-  if (retryThreshold !== null) config.retryThreshold = retryThreshold;
-  const editChurnThreshold = integerInRange(
-    fields.get("edit_churn_threshold"),
-    2,
-    10
-  );
+  if (retryThreshold !== null)
+    config.retryThreshold = retryThreshold;
+  const editChurnThreshold = integerInRange(fields.get("edit_churn_threshold"), 2, 10);
   if (editChurnThreshold !== null)
     config.editChurnThreshold = editChurnThreshold;
-  const distillThreshold = integerInRange(
-    fields.get("distill_threshold"),
-    1,
-    100
-  );
-  if (distillThreshold !== null) config.distillThreshold = distillThreshold;
-  const defaultExpiryDays = integerInRange(
-    fields.get("default_expiry_days"),
-    1,
-    365
-  );
-  if (defaultExpiryDays !== null) config.defaultExpiryDays = defaultExpiryDays;
+  const distillThreshold = integerInRange(fields.get("distill_threshold"), 1, 100);
+  if (distillThreshold !== null)
+    config.distillThreshold = distillThreshold;
+  const defaultExpiryDays = integerInRange(fields.get("default_expiry_days"), 1, 365);
+  if (defaultExpiryDays !== null)
+    config.defaultExpiryDays = defaultExpiryDays;
   const maxInjections = integerInRange(fields.get("max_injections"), 1, 10);
-  if (maxInjections !== null) config.maxInjections = maxInjections;
+  if (maxInjections !== null)
+    config.maxInjections = maxInjections;
   const rejectionPatterns = stringArray(fields.get("rejection_patterns"));
-  if (rejectionPatterns !== null) config.rejectionPatterns = rejectionPatterns;
+  if (rejectionPatterns !== null)
+    config.rejectionPatterns = rejectionPatterns;
   const benignExit1Commands = stringArray(fields.get("benign_exit1_commands"));
   if (benignExit1Commands !== null)
     config.benignExit1Commands = benignExit1Commands;
   const benignExit1Extended = booleanValue(fields.get("benign_exit1_extended"));
   if (benignExit1Extended !== null)
     config.benignExit1Extended = benignExit1Extended;
-  const breadthMaxRatio = integerInRange(
-    fields.get("breadth_max_ratio"),
-    1,
-    100
-  );
-  if (breadthMaxRatio !== null) config.breadthMaxRatio = breadthMaxRatio;
-  const breadthMinCorpus = integerInRange(
-    fields.get("breadth_min_corpus"),
-    1,
-    5e3
-  );
-  if (breadthMinCorpus !== null) config.breadthMinCorpus = breadthMinCorpus;
-  const missWindowMinutes = integerInRange(
-    fields.get("miss_window_minutes"),
-    1,
-    1440
-  );
-  if (missWindowMinutes !== null) config.missWindowMinutes = missWindowMinutes;
-  const ineffectiveMinFired = integerInRange(
-    fields.get("ineffective_min_fired"),
-    1,
-    1e3
-  );
+  const breadthMaxRatio = integerInRange(fields.get("breadth_max_ratio"), 1, 100);
+  if (breadthMaxRatio !== null)
+    config.breadthMaxRatio = breadthMaxRatio;
+  const breadthMinCorpus = integerInRange(fields.get("breadth_min_corpus"), 1, 5000);
+  if (breadthMinCorpus !== null)
+    config.breadthMinCorpus = breadthMinCorpus;
+  const missWindowMinutes = integerInRange(fields.get("miss_window_minutes"), 1, 1440);
+  if (missWindowMinutes !== null)
+    config.missWindowMinutes = missWindowMinutes;
+  const ineffectiveMinFired = integerInRange(fields.get("ineffective_min_fired"), 1, 1000);
   if (ineffectiveMinFired !== null)
     config.ineffectiveMinFired = ineffectiveMinFired;
-  const ineffectiveMissRatio = integerInRange(
-    fields.get("ineffective_miss_ratio"),
-    1,
-    100
-  );
+  const ineffectiveMissRatio = integerInRange(fields.get("ineffective_miss_ratio"), 1, 100);
   if (ineffectiveMissRatio !== null)
     config.ineffectiveMissRatio = ineffectiveMissRatio;
   const antibodiesGitPolicy = gitPolicy(fields.get("antibodies_git_policy"));
@@ -582,6 +567,7 @@ function loadConfig(projectDir) {
 }
 
 // src/lib/detect-command.ts
+var SIGNAL_EXIT_CODES = new Set([130, 137, 143]);
 function normalizeCommand(command) {
   return command.trim().replace(/\s+/g, " ");
 }
@@ -594,7 +580,7 @@ var GROK_TOOL_NAMES = {
   search_replace: "Edit"
 };
 function normalizeHookInput(input) {
-  const name = typeof input.tool_name === "string" ? GROK_TOOL_NAMES[input.tool_name] : void 0;
+  const name = typeof input.tool_name === "string" ? GROK_TOOL_NAMES[input.tool_name] : undefined;
   return name ? { ...input, tool_name: name } : input;
 }
 function readStdinSync() {
@@ -614,7 +600,7 @@ import crypto2 from "node:crypto";
 
 // src/lib/recurrence.ts
 function recurrenceKey(kind, target) {
-  return sha256Hex(`${kind}\0${target}`);
+  return sha256Hex(`${kind}\x00${target}`);
 }
 
 // src/lib/redact.ts
@@ -622,10 +608,7 @@ var ENV_ASSIGNMENT = /\b([A-Za-z_][A-Za-z0-9_]*)=(?:"[^"]*"|'[^']*'|[^\s;|&]*)/g
 var SECRET_NAME_PART = /TOKEN|KEY|SECRET|PASSWORD|PASSWD/i;
 var BEARER_AUTHORIZATION = /(Authorization\s*:\s*Bearer\s+)([^\s'";,]+)/gi;
 function redactSecrets(value) {
-  return value.replace(
-    ENV_ASSIGNMENT,
-    (match, name) => SECRET_NAME_PART.test(name) ? `${name}=<redacted>` : match
-  ).replace(BEARER_AUTHORIZATION, "$1<redacted>");
+  return value.replace(ENV_ASSIGNMENT, (match, name) => SECRET_NAME_PART.test(name) ? `${name}=<redacted>` : match).replace(BEARER_AUTHORIZATION, "$1<redacted>");
 }
 
 // src/lib/infection-store.ts
@@ -635,9 +618,9 @@ function sha256Hex(value) {
 
 // src/lib/match-antibody.ts
 import path4 from "node:path";
-var MAX_PATTERN_TEXT_LENGTH = 2e4;
+var MAX_PATTERN_TEXT_LENGTH = 20000;
 var DEFAULT_MAX_INJECTIONS = 3;
-var DEFAULT_MAX_CONTEXT_LENGTH = 9e3;
+var DEFAULT_MAX_CONTEXT_LENGTH = 9000;
 function buildMatchTarget(tool, input, projectDir) {
   const text = targetText(tool, input).slice(0, MAX_PATTERN_TEXT_LENGTH);
   return {
@@ -647,7 +630,7 @@ function buildMatchTarget(tool, input, projectDir) {
   };
 }
 function matchAntibodies(antibodies, target, options = {}) {
-  const today = utcDate(options.now ?? /* @__PURE__ */ new Date());
+  const today = utcDate(options.now ?? new Date);
   const expiredActiveIds = [];
   const matching = [];
   for (const antibody of antibodies) {
@@ -657,12 +640,15 @@ function matchAntibodies(antibodies, target, options = {}) {
     }
     if (antibody.status !== "active" && antibody.status !== "confirmed")
       continue;
-    if (antibody.trigger.event !== "PreToolUse") continue;
+    if (antibody.trigger.event !== "PreToolUse")
+      continue;
     if (antibody.trigger.tool !== "*" && antibody.trigger.tool !== target.tool) {
       continue;
     }
-    if (!scopeMatches(antibody.trigger.scope, target)) continue;
-    if (!patternMatches(antibody.trigger.pattern, target.text)) continue;
+    if (!scopeMatches(antibody.trigger.scope, target))
+      continue;
+    if (!patternMatches(antibody.trigger.pattern, target.text))
+      continue;
     matching.push(antibody);
   }
   matching.sort((left, right) => compareAntibodies(left, right, options.stats));
@@ -675,41 +661,43 @@ function renderAntibodyContext(antibodies, options = {}) {
   const maxChars = normalizedMaxChars(options.maxChars);
   let context = "";
   for (const antibody of antibodies) {
-    const separator = context === "" ? "" : "\n\n";
+    const separator = context === "" ? "" : `
+
+`;
     const heading = `[raphael:${antibody.id}]
 `;
     const available = maxChars - context.length;
-    if (separator.length + heading.length > available) break;
-    const body = truncateToLength(
-      antibody.body,
-      available - separator.length - heading.length
-    );
+    if (separator.length + heading.length > available)
+      break;
+    const body = truncateToLength(antibody.body, available - separator.length - heading.length);
     context += `${separator}${heading}${body}`;
-    if (context.length === maxChars) break;
+    if (context.length === maxChars)
+      break;
   }
   return context;
 }
 function targetText(tool, input) {
-  if (tool === "Bash") return input.command ?? "";
+  if (tool === "Bash")
+    return input.command ?? "";
   if (tool === "Edit")
     return `${input.old_string ?? ""}
 ${input.new_string ?? ""}`;
   return input.content ?? "";
 }
 function projectRelativePosixPath(filePath, projectDir) {
-  if (!filePath) return null;
-  const relative = path4.relative(
-    path4.resolve(projectDir),
-    path4.resolve(projectDir, filePath)
-  );
+  if (!filePath)
+    return null;
+  const relative = path4.relative(path4.resolve(projectDir), path4.resolve(projectDir, filePath));
   if (relative === "" || relative === ".." || relative.startsWith(`..${path4.sep}`)) {
     return null;
   }
   return relative.split(path4.sep).join("/");
 }
 function scopeMatches(scope, target) {
-  if (!scope || target.tool === "Bash") return true;
-  if (target.path === null) return false;
+  if (!scope || target.tool === "Bash")
+    return true;
+  if (target.path === null)
+    return false;
   return globToRegExp(scope).test(target.path);
 }
 function patternMatches(pattern, text) {
@@ -721,7 +709,7 @@ function patternMatches(pattern, text) {
 }
 function globToRegExp(glob) {
   let source = "^";
-  for (let index = 0; index < glob.length; index += 1) {
+  for (let index = 0;index < glob.length; index += 1) {
     const character = glob[index];
     if (character === "*" && glob[index + 1] === "*") {
       if (glob[index + 2] === "/") {
@@ -745,39 +733,47 @@ function escapeRegExp(value) {
   return value.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 }
 function compareAntibodies(left, right, stats) {
-  const lastFired = compareNullableDescending(
-    stats?.[left.id]?.last_fired ?? null,
-    stats?.[right.id]?.last_fired ?? null
-  );
-  if (lastFired !== 0) return lastFired;
+  const lastFired = compareNullableDescending(stats?.[left.id]?.last_fired ?? null, stats?.[right.id]?.last_fired ?? null);
+  if (lastFired !== 0)
+    return lastFired;
   const created = compareDescending(left.created, right.created);
-  if (created !== 0) return created;
+  if (created !== 0)
+    return created;
   return codePointCompare2(left.id, right.id);
 }
 function compareNullableDescending(left, right) {
-  if (left === null && right === null) return 0;
-  if (left === null) return 1;
-  if (right === null) return -1;
+  if (left === null && right === null)
+    return 0;
+  if (left === null)
+    return 1;
+  if (right === null)
+    return -1;
   return compareDescending(left, right);
 }
 function compareDescending(left, right) {
-  if (left < right) return 1;
-  if (left > right) return -1;
+  if (left < right)
+    return 1;
+  if (left > right)
+    return -1;
   return 0;
 }
 function normalizedLimit(value) {
-  if (value === void 0) return DEFAULT_MAX_INJECTIONS;
+  if (value === undefined)
+    return DEFAULT_MAX_INJECTIONS;
   return Math.max(0, Math.floor(value));
 }
 function normalizedMaxChars(value) {
-  if (value === void 0) return DEFAULT_MAX_CONTEXT_LENGTH;
+  if (value === undefined)
+    return DEFAULT_MAX_CONTEXT_LENGTH;
   return Math.max(0, Math.floor(value));
 }
 function truncateToLength(value, maxLength) {
-  if (value.length <= maxLength) return value;
+  if (value.length <= maxLength)
+    return value;
   let result = "";
   for (const character of value) {
-    if (result.length + character.length > maxLength) break;
+    if (result.length + character.length > maxLength)
+      break;
     result += character;
   }
   return result;
@@ -792,9 +788,10 @@ function codePointCompare2(left, right) {
   const leftPoints = Array.from(left, (value) => value.codePointAt(0) ?? 0);
   const rightPoints = Array.from(right, (value) => value.codePointAt(0) ?? 0);
   const length = Math.min(leftPoints.length, rightPoints.length);
-  for (let index = 0; index < length; index += 1) {
+  for (let index = 0;index < length; index += 1) {
     const difference = leftPoints[index] - rightPoints[index];
-    if (difference !== 0) return difference;
+    if (difference !== 0)
+      return difference;
   }
   return leftPoints.length - rightPoints.length;
 }
@@ -819,9 +816,7 @@ function createInitialState(session) {
 }
 function loadState(projectDir, currentSession) {
   try {
-    const parsed = JSON.parse(
-      fs5.readFileSync(stateFilePath(projectDir), "utf8")
-    );
+    const parsed = JSON.parse(fs5.readFileSync(stateFilePath(projectDir), "utf8"));
     const state = validateState(parsed);
     if (!state || state.session !== currentSession)
       return createInitialState(currentSession);
@@ -832,13 +827,14 @@ function loadState(projectDir, currentSession) {
 }
 function saveState(projectDir, state) {
   const validated = validateState(state);
-  if (!validated) throw new TypeError("Invalid Raphael state");
+  if (!validated)
+    throw new TypeError("Invalid Raphael state");
   const normalized = normalizeState(validated);
   writeFileAtomic(stateFilePath(projectDir), `${JSON.stringify(normalized)}
 `);
 }
 function normalizeState(state) {
-  const injected = /* @__PURE__ */ new Map();
+  const injected = new Map;
   for (const entry of state.injected) {
     const previous = injected.get(entry.antibody_id);
     if (!previous || entry.ts >= previous.ts)
@@ -853,16 +849,14 @@ function normalizeState(state) {
     recent_edits: state.recent_edits.slice(-50),
     last_tool: state.last_tool === null ? null : {
       ...state.last_tool,
-      input_digest: truncate(
-        redactSecrets(state.last_tool.input_digest),
-        500
-      )
+      input_digest: truncate(redactSecrets(state.last_tool.input_digest), 500)
     },
     injected: [...injected.values()]
   };
 }
 function validateState(value) {
-  if (!isObject(value) || value.schema_version !== 1) return null;
+  if (!isObject(value) || value.schema_version !== 1)
+    return null;
   if (!isString(value.session) || !isPositiveInteger(value.next_event_seq))
     return null;
   const recent_commands = Array.isArray(value.recent_commands) ? value.recent_commands.map((command) => {
@@ -872,20 +866,22 @@ function validateState(value) {
     return command;
   }) : null;
   const injected = Array.isArray(value.injected) ? value.injected.map((entry) => {
-    if (!isObject(entry)) return entry;
-    const recurrenceKey2 = entry.recurrence_key;
+    if (!isObject(entry))
+      return entry;
+    const recurrenceKey = entry.recurrence_key;
     return {
       ...entry,
-      recurrence_key: recurrenceKey2 === void 0 || !isRecurrenceKey(recurrenceKey2) ? null : recurrenceKey2
+      recurrence_key: recurrenceKey === undefined || !isRecurrenceKey(recurrenceKey) ? null : recurrenceKey
     };
   }) : null;
   if (recent_commands === null || !recent_commands.every(isRecentCommand) || !Array.isArray(value.recent_edits) || !value.recent_edits.every(isRecentEdit) || injected === null || !injected.every(isInjected))
     return null;
-  if (!(value.last_tool === null || isLastTool(value.last_tool))) return null;
+  if (!(value.last_tool === null || isLastTool(value.last_tool)))
+    return null;
   return { ...value, recent_commands, injected };
 }
 function isRecentCommand(value) {
-  return isObject(value) && isIsoDate(value.ts) && isString(value.normalized_command) && typeof value.failed === "boolean" && isNullableFiniteNumber(value.exit_code) && (value.infection_id === null || isString(value.infection_id)) && (value.resolved === void 0 || typeof value.resolved === "boolean");
+  return isObject(value) && isIsoDate(value.ts) && isString(value.normalized_command) && typeof value.failed === "boolean" && isNullableFiniteNumber(value.exit_code) && (value.infection_id === null || isString(value.infection_id)) && (value.resolved === undefined || typeof value.resolved === "boolean");
 }
 function isRecentEdit(value) {
   return isObject(value) && isIsoDate(value.ts) && isString(value.file_path) && isPositiveInteger(value.line_start) && isPositiveInteger(value.line_end) && value.line_end >= value.line_start;
@@ -932,15 +928,14 @@ function statsFilePath(projectDir) {
 }
 function loadStats(projectDir) {
   try {
-    const parsed = JSON.parse(
-      fs6.readFileSync(statsFilePath(projectDir), "utf8")
-    );
+    const parsed = JSON.parse(fs6.readFileSync(statsFilePath(projectDir), "utf8"));
     if (!isRecord2(parsed) || !isRecord2(parsed.antibodies)) {
       return initialStats();
     }
     const antibodies = {};
     for (const [id, value] of Object.entries(parsed.antibodies)) {
-      if (!ANTIBODY_ID_PATTERN.test(id)) continue;
+      if (!ANTIBODY_ID_PATTERN.test(id))
+        continue;
       antibodies[id] = validStats(value) ? value : initialAntibodyStats();
     }
     return {
@@ -953,18 +948,16 @@ function loadStats(projectDir) {
   }
 }
 function saveStats(projectDir, stats) {
-  writeFileAtomic(
-    statsFilePath(projectDir),
-    `${JSON.stringify(stats, null, 2)}
-`
-  );
+  writeFileAtomic(statsFilePath(projectDir), `${JSON.stringify(stats, null, 2)}
+`);
 }
 function statsFor(stats, id) {
   const value = stats.antibodies[id];
-  return value === void 0 ? initialAntibodyStats() : { ...value };
+  return value === undefined ? initialAntibodyStats() : { ...value };
 }
-function recordFires(projectDir, ids, now = /* @__PURE__ */ new Date()) {
-  if (ids.length === 0) return;
+function recordFires(projectDir, ids, now = new Date) {
+  if (ids.length === 0)
+    return;
   const stats = loadStats(projectDir);
   const date = localDate(now);
   for (const id of ids) {
@@ -983,7 +976,8 @@ function initialAntibodyStats() {
   return { fired: 0, last_fired: null, misses: 0, last_miss: null };
 }
 function validStats(value) {
-  if (!isRecord2(value)) return false;
+  if (!isRecord2(value))
+    return false;
   return isNonNegativeInteger(value.fired) && isNullableDate(value.last_fired) && isNonNegativeInteger(value.misses) && isNullableDate(value.last_miss);
 }
 function normalizeDistill(value) {
@@ -1000,8 +994,10 @@ function incrementFire(current, date) {
   };
 }
 function maxDate(left, right) {
-  if (left === null) return right;
-  if (right === null) return left;
+  if (left === null)
+    return right;
+  if (right === null)
+    return left;
   return left >= right ? left : right;
 }
 function localDate(value) {
@@ -1032,14 +1028,13 @@ function isToolInput(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function triggerFingerprint(target) {
-  return sha256Hex(`${target.tool}\0${target.path ?? ""}\0${target.text}`);
+  return sha256Hex(`${target.tool}\x00${target.path ?? ""}\x00${target.text}`);
 }
 function expireAntibodies(projectDir, ids) {
   for (const id of ids) {
     try {
       setAntibodyStatus(projectDir, id, "expired");
-    } catch {
-    }
+    } catch {}
   }
 }
 function main() {
@@ -1050,35 +1045,27 @@ function main() {
   const projectDir = resolveProjectDir(input);
   try {
     const listed = listAntibodies(projectDir);
-    if (listed.errors.length > 0) return;
+    if (listed.errors.length > 0)
+      return;
     const config = loadConfig(projectDir);
-    const target = buildMatchTarget(
-      input.tool_name,
-      input.tool_input,
-      projectDir
-    );
-    if (input.tool_name !== "Bash" && target.path === null) return;
+    const target = buildMatchTarget(input.tool_name, input.tool_input, projectDir);
+    if (input.tool_name !== "Bash" && target.path === null)
+      return;
     const matched = matchAntibodies(listed.antibodies, target, {
       limit: config.maxInjections,
       stats: loadStats(projectDir).antibodies
     });
     expireAntibodies(projectDir, matched.expiredActiveIds);
-    if (matched.selected.length === 0) return;
+    if (matched.selected.length === 0)
+      return;
     try {
-      recordFires(
-        projectDir,
-        matched.selected.map((antibody) => antibody.id)
-      );
-    } catch {
-    }
+      recordFires(projectDir, matched.selected.map((antibody) => antibody.id));
+    } catch {}
     try {
       const state = loadState(projectDir, sessionFor(input));
-      const ts = (/* @__PURE__ */ new Date()).toISOString();
+      const ts = new Date().toISOString();
       const fingerprint = triggerFingerprint(target);
-      const injectedRecurrenceKey = input.tool_name === "Bash" ? recurrenceKey(
-        "command-failure",
-        normalizeCommand(input.tool_input.command ?? "")
-      ) : null;
+      const injectedRecurrenceKey = input.tool_name === "Bash" ? recurrenceKey("command-failure", normalizeCommand(input.tool_input.command ?? "")) : null;
       for (const antibody of matched.selected) {
         state.injected.push({
           ts,
@@ -1088,17 +1075,14 @@ function main() {
         });
       }
       saveState(projectDir, state);
-    } catch {
-    }
+    } catch {}
     const additionalContext = renderAntibodyContext(matched.selected);
-    if (additionalContext === "") return;
-    process.stdout.write(
-      `${JSON.stringify({
-        hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext }
-      })}
-`
-    );
-  } catch {
-  }
+    if (additionalContext === "")
+      return;
+    process.stdout.write(`${JSON.stringify({
+      hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext }
+    })}
+`);
+  } catch {}
 }
 main();

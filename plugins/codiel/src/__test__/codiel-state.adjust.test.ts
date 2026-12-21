@@ -149,7 +149,6 @@ test("adjust の間は、使えるコマンド以外を adjust-end を案内し�
     ["mark-ask", "triage"],
     ["resume"],
     ["record-attempt", "pr"],
-    ["set-domain", "--domain", "x"],
     ["wait-add", "--id", "w1", "--purpose", "p"],
     ["step-add", "--id", "a", "--files", '["a"]', "--deps", "[]"],
     ["waves"],
@@ -162,13 +161,7 @@ test("adjust の間は、使えるコマンド以外を adjust-end を案内し�
     expect(r.code, args.join(" ")).toBe(1)
     expect(r.err, args.join(" ")).toContain("adjust-end")
   }
-  for (const args of [
-    ["get"],
-    ["subs"],
-    ["clear-domain"],
-    ["wait-clear"],
-    ["clear-test-edit"]
-  ]) {
+  for (const args of [["get"], ["subs"], ["wait-clear"], ["clear-test-edit"]]) {
     const r = run(root, [...args, "--slug", "demo"])
     expect(r.code, args.join(" ") + r.err).toBe(0)
   }

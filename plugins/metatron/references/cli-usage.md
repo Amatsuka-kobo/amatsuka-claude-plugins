@@ -1,16 +1,16 @@
 # metatron CLI の使い方
 
 ```bash
-node <metatron-plugin-root>/scripts/metatron.mjs <subcommand> [options]
+metatron-run metatron.mjs <subcommand> [options]
 ```
 
-CLI の絶対パスは SessionStart の案内文、`get config` の出力の `cli.path`、または deny hook の拒否メッセージから取る。インストール先を推測して組み立てない。
+`metatron-run` が見つからないときは、`node "<cli.path>" <subcommand>` で呼ぶ。`<cli.path>` は、SessionStart の案内文か deny hook の拒否メッセージに載る `scripts/metatron.mjs` の絶対パス(`get config` の出力の `cli.path` と同じ値)をそのまま使う。インストール先を推測して組み立てない。
 
 ## サブコマンド
 
 | サブコマンド | 種別 | 返すもの |
 | --- | --- | --- |
-| `get config` | 読 | `docRoot`・文書の絶対パス・既定値を適用した理由・正本へ移す候補(`migrationCandidates`)・挙げたフォルダの文書と存在の有無(`folderArchitectures`)・CLI の絶対パス・入力書式 |
+| `get config` | 読 | `docRoot`・文書の絶対パス・既定値を適用した理由・正本へ移す候補(`migrationCandidates`)・挙げたフォルダの文書と存在の有無(`folderArchitectures`)・CLI の絶対パス(`cli.path`)と起動コマンド(`cli.command`)・入力書式 |
 | `get architecture [--section <見出し>]` | 読 | 全文と見出し一覧と行数(`lineCount`・`lineLimit`)、または指定セクションの本文。全文の行数が `lineLimit` を超えると `warnings` に 1 行が加わる |
 | `get domains` | 読 | `metatron:domains` を構造化したもの。読めないときは理由 |
 | `scan` | 読 | コードベース解析の事実 |

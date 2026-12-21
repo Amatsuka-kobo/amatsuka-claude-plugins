@@ -83,11 +83,22 @@ function measureGit(
   rules: Rule[],
   analyzer: Analyzer | null
 ): Tally {
+  // git を探す PATH は絶対パスの要素だけに絞る。空の PATH を Node は「git なし」と扱うが、Bun は既定の PATH で
+  // git を起動する。空の要素と相対の要素は cwd の git を起動し得るので外す。残らなければ起動しない
+  const pathKey =
+    Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH"
+  const gitPath = (process.env[pathKey] ?? "")
+    .split(path.delimiter)
+    .filter((e) => path.isAbsolute(e))
+    .join(path.delimiter)
+  if (gitPath === "")
+    throw new Error("PATH に絶対パスの要素が無く、git を起動できない")
   const git = (...args: string[]) =>
     execFileSync("git", args, {
       encoding: "utf8",
       maxBuffer: 1 << 28,
-      stdio: ["ignore", "pipe", "pipe"]
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, [pathKey]: gitPath }
     })
   const diff = git(
     "-c",

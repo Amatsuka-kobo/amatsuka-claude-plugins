@@ -9,6 +9,7 @@ on:
     paths:
       - "plugins/cogni-code/**"
       - ".github/workflows/cogni-code.yml"
+      - "mise.toml"
   # ルートの設定や Node.js のバージョンを変えたときに、手で実行する。既定のブランチに入ってから使える
   workflow_dispatch:
 
@@ -43,10 +44,34 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: mise.toml
-      # pnpm のバージョンは、mise.toml の値を使う。mise.toml の書き方が変わって読めなければ、ここで失敗する
-      - run: |
-          version="$(sed -n 's/^pnpm = "\(.*\)"$/\1/p' mise.toml)"
-          test -n "$version"
-          npm install --global "pnpm@$version"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run plugins/cogni-code
+      # bun・deno・zig のバージョンは、mise.toml の値を使う。zig は bin/cogni-code-mcp.exe をソースから作り直して照合する
+      - id: versions
+        run: |
+          for tool in bun deno zig; do
+            v="$(sed -n "s/^$tool = \"\(.*\)\"$/\1/p" mise.toml)"
+            test -n "$v"
+            echo "$tool=$v" >> "$GITHUB_OUTPUT"
+          done
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.versions.outputs.bun }}
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: ${{ steps.versions.outputs.deno }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ steps.versions.outputs.zig }}
+      - run: bun install --frozen-lockfile
+      # 3つの実行環境と zig が揃っていなければ、ランチャーと .exe のテストを失敗させる
+      - run: bun run vitest run plugins/cogni-code
+        env:
+          LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"
+      # Claude Code の本体は Bun で動く。Windows で、Git Bash を PATH から外し、Bun の spawn から拡張子の無いパスで .exe が起動することを確かめる
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch '\\Git\\' }) -join ';'
+          if (Get-Command sh -ErrorAction SilentlyContinue) { throw "sh is still in PATH" }
+          bun test --isolate --timeout=20000 plugins/cogni-code/src/__test__/mcp-launcher.start.test.ts
+        env:
+          LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"

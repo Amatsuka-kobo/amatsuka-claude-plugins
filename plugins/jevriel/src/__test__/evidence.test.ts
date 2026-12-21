@@ -228,7 +228,7 @@ describe("finalizeEvidence", () => {
       files: []
     })
     expect(finalized.evidence?.dir).toBe(dir)
-    expect(await readdir(dir)).toEqual(["log.json", "result.json"])
+    expect((await readdir(dir)).sort()).toEqual(["log.json", "result.json"])
   })
 
   it("does not write when the directory is null", async () => {

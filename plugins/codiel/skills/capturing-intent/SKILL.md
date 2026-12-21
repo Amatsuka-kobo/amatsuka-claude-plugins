@@ -21,7 +21,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 0. active run の確認
 
-聞き取り・書き込み・起票より前に `node <plugin-root>/scripts/codiel-state.mjs get --active` を実行する。返った run のうち、入口の intent の run が `awaiting_outcome` のときは、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」に従い、以降の手順は行わない。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の run の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。run の `mode` は、入口が intent パスのときに、ファイル名の slug で `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行して確かめる。run が無くて失敗したときは、`workflow` でないものとして扱う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
+聞き取り・書き込み・起票より前に `codiel-run codiel-state.mjs get --active` を実行する。返った run のうち、入口の intent の run が `awaiting_outcome` のときは、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」に従い、以降の手順は行わない。引数に `--workflow` があるとき、入口の intent の frontmatter に `parent` があるとき、入口の intent の run の `mode` が `workflow` のときは、このコマンドより先に `references/workflow-intents.md` を読み、「入口の判定」に従う。run の `mode` は、入口が intent パスのときに、ファイル名の slug で `codiel-run codiel-state.mjs get --slug <slug>` を実行して確かめる。run が無くて失敗したときは、`workflow` でないものとして扱う。`active` または `awaiting_human` の run があれば `references/active-run-check.md` を読んで従い、今回再開する run が決まったら `orchestrating-runs` の `references/resume.md` へ移って以降の手順は行わない。
 
 ## 1. 前提確認とベースブランチの最新化
 
@@ -84,7 +84,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 5. run の作成と保存
 
-`references/workflow-intents.md` を読んでいないときは、(1) の前に `node <plugin-root>/scripts/codiel-state.mjs get --slug <slug>` を実行する。run があるとき、新しく作る intent では slug を付け直し(ドラフトのファイルは `intent-common.md` の「承認前のドラフト」のとおり新しい slug のパスへ書き直して古いパスを消す)、手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、ドラフトのファイルを消して元のファイルを書き換えず、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。止まった run を再開するときは、この確認を行わない。
+`references/workflow-intents.md` を読んでいないときは、(1) の前に `codiel-run codiel-state.mjs get --slug <slug>` を実行する。run があるとき、新しく作る intent では slug を付け直し(ドラフトのファイルは `intent-common.md` の「承認前のドラフト」のとおり新しい slug のパスへ書き直して古いパスを消す)、手順4の承認からやり直し、この確認も付け直した slug で繰り返す。既にある intent では、ドラフトのファイルを消して元のファイルを書き換えず、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。run が無くて失敗したときは、そのまま進む。止まった run を再開するときは、この確認を行わない。
 
 `orchestrating-runs` の `references/resume.md` の「止まった run の再開」で戻り先が `intent` になった run は、`init` を呼ばず、次の順で進める。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、人への確認・中止・起票の失敗の分岐は `reopen` の前に済ませる。戻り先が `intent` 以外の run は、`resume.md` が再開するので、この手順に入らない。
 
@@ -112,7 +112,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 (4) 次を実行する(`--intent` は repoRoot 相対パス)。止まった run を再開するときは、`init` の代わりに `resume.md` の手順7の `reopen` を、`--to intent --scale <承認ゲートで選んだ規模>` を付けて実行し、続けて同じファイルの「再開手順」の手順4の `ticket`・`vcs` の比較を行う。
 ```
-node <plugin-root>/scripts/codiel-state.mjs init --slug <slug> --intent <パス> --ticket <github|gitlab|backlog|none> --vcs <github|gitlab|backlog|artifacts|none> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <番号か課題キー>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>]
+codiel-run codiel-state.mjs init --slug <slug> --intent <パス> --ticket <github|gitlab|backlog|none> --vcs <github|gitlab|backlog|artifacts|none> --scale <standard|light> --knowledge-target <metatron|intents> --image-upload <gh-attach|browser|gh-attach,browser|none> [--issue <番号か課題キー>] [--intent-only] [--base-branch <ベースブランチ>] [--domain-mode <mapped|unscoped>]
 ```
 引数誤りは標準エラー出力に従って1回だけ直し、それ以外の失敗は `../../references/intent-common.md` の「失敗時」に従う。
 

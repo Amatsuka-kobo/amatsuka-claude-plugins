@@ -7,15 +7,19 @@
 
 ## 動作要件
 
-フックとスクリプトは Node.js で動作します。`node` が PATH 上にあり、バージョンが 22 以上である必要があります。
+図生成スクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` で選び、未設定なら Node.js を使います。Codex CLI と Grok Build では、Windows のスキルのスクリプトは Node.js で動きます。
 
-Claude Code 本体はネイティブバイナリで配布され Node.js を同梱しないため、未導入の場合は別途インストールしてください。
+- 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
+- Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
+- Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。サンドボックスの中の PowerShell ツールからは、スクリプトを起動できません。
+
+Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
 
 ## 使い方
 
 - **一式まとめて**: 「基本設計を始めたい」→ `basic-design` スキルが概要ブレスト → 成果物選択 → 各スキルを順に実行
 - **個別に**: 「ER図を作って」「画面遷移図を作って」「システム構成図を作って」「シーケンス図を作って」「API 一覧を作って」「非機能要件を整理して」→ 各専用スキルが直接発動
-- 成果物は `docs/design/<種別>/` に保存される。図は .drawio / .html だけが残り、生成の入力にした spec JSON は一時ディレクトリに置いて保存先に残さない
+- 成果物は `docs/design/<種別>/` に保存される。図は .drawio / .html だけが残り、生成の入力にした spec JSON は `${CLAUDE_PLUGIN_DATA}/tmp/` に置いて保存先に残さない
 - このプラグインが担うのは設計のたたき台の初回生成だけである。生成した資料は直接編集してよい
 - Google Drive 連携(任意): `.claude/basic-design.local.md` に `drive_folder_id` を設定すると、保存後にアップロードを提案する
 

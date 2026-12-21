@@ -1,0 +1,13 @@
+#!/bin/sh
+# usage: <plugin>-mcp [引数...]  dist/server.mjs の MCP サーバーを、AMATSUKA_JS_RUNTIME で選んだ実行環境で起動する
+d=$(dirname -- "$0")
+s="$d/../dist/server.mjs"
+rt=${AMATSUKA_JS_RUNTIME:-node}
+case $rt in
+  node) set -- node "$s" "$@" ;;
+  bun) set -- bun --config=/dev/null --no-env-file "$s" "$@" ;;
+  deno) set -- deno run -A --no-config "$s" "$@" ;;
+  *) echo "AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $rt). Set one of them, or unset it to use node." >&2; exit 1 ;;
+esac
+command -v "$1" >/dev/null 2>&1 || { echo "$1 not found in PATH (AMATSUKA_JS_RUNTIME=$rt). Add $1 to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node." >&2; exit 1; }
+exec "$@"

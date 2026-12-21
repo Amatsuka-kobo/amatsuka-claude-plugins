@@ -8,20 +8,38 @@ project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${project_root}"
 base="${1:-main}"
 
-# ルートの設定ファイルは pnpm の依存グラフに載らないので、ここで見る
-root_config='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig\.json|biome\.json|vitest\.config\.ts)$'
+# ルートの設定ファイルはどのプラグインにも属さないので、ここで見る
+root_config='^(package\.json|bun\.lock|tsconfig\.json|biome\.json|vitest\.config\.ts)$'
 if git diff --name-only "$(git merge-base "${base}" HEAD)" | grep -Eq "${root_config}"; then
   echo "ルートの設定ファイルに差分があるため、全プラグインのテストを実行します"
-  exec pnpm exec vitest run
+  exec bunx vitest run
 fi
 
+# 差分のあるワークスペースと、それに依存するワークスペースを、package.json の依存の名前でたどる
 mapfile -t dirs < <(
-  pnpm --filter "...[${base}]" ls --depth -1 --json |
-    node -e 'for (const p of JSON.parse(require("fs").readFileSync(0, "utf8"))) console.log(p.path)'
+  git diff --name-only "$(git merge-base "${base}" HEAD)" |
+    node -e '
+const fs = require("fs")
+const files = fs.readFileSync(0, "utf8").split("\n")
+const pkgs = JSON.parse(fs.readFileSync("package.json", "utf8")).workspaces.map((dir) => {
+  const json = JSON.parse(fs.readFileSync(`${dir}/package.json`, "utf8"))
+  return { dir, name: json.name, deps: Object.keys({ ...json.dependencies, ...json.devDependencies }) }
+})
+const selected = new Set(pkgs.filter((p) => files.some((f) => f.startsWith(`${p.dir}/`))))
+for (let grew = true; grew; ) {
+  grew = false
+  for (const p of pkgs)
+    if (!selected.has(p) && p.deps.some((d) => [...selected].some((s) => s.name === d))) {
+      selected.add(p)
+      grew = true
+    }
+}
+for (const p of selected) console.log(p.dir)
+'
 )
 if [ "${#dirs[@]}" -eq 0 ]; then
   echo "${base} から差分のあるプラグインはありません"
   exit 0
 fi
-printf 'テストするプラグイン: %s\n' "${dirs[*]#"${project_root}/"}"
-exec pnpm exec vitest run "${dirs[@]}"
+printf 'テストするプラグイン: %s\n' "${dirs[*]}"
+exec bunx vitest run "${dirs[@]}"

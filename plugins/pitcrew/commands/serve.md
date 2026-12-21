@@ -1,5 +1,6 @@
 ---
 description: pitcrew のブラウザビューアを起動し、レビュー用 URL を表示する
+allowed-tools: Bash(pitcrew-run serve.mjs *), PowerShell(pitcrew-run serve.mjs *)
 ---
 
 pitcrew のブラウザビューア(ローカル HTTP サーバー)を起動してください。
@@ -19,12 +20,15 @@ Git Bash / WSL 経由で `kill` が使えるため、これで統一する)。
 
 ### 2. 起動
 
-Bash ツールで次を実行する(`run_in_background: true` を必ず使う。
-フォアグラウンド実行するとセッションが止まる):
+Bash ツール(Bash ツールが無い環境では PowerShell ツール)で次を実行する
+(どちらでも `run_in_background: true` を必ず使う。フォアグラウンド実行すると
+セッションが止まる):
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/serve.mjs" --dir "$(pwd)"
+pitcrew-run serve.mjs
 ```
+
+`pitcrew-run` が見つからないときは、Unix では `sh "<CLAUDE_PLUGIN_ROOT の絶対パス>/bin/pitcrew-run" serve.mjs`、Windows では `node "<CLAUDE_PLUGIN_ROOT の絶対パス>/scripts/serve.mjs"` で呼ぶ。
 
 - ポートは `.claude/pitcrew.local.md` の `port`(既定 7373)が使われる。
   ユーザーが引数でポートを指定した場合のみ `--port <n>` を付ける

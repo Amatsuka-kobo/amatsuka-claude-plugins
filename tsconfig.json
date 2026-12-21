@@ -16,7 +16,6 @@
   "include": [
     "vitest.config.ts",
     "plugins/*/src/**/*.ts",
-    "plugins/*/build.ts",
     "plugins/*/workflows/__test__/*.ts"
   ],
   "exclude": ["**/node_modules", "plugins/*/scripts"]

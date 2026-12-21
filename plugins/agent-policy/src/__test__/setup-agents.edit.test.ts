@@ -267,6 +267,43 @@ describe("--rewrite-roles", () => {
     )
   })
 
+  it("--clear-roles で agent-policy-role 行を消す", () => {
+    writeAgent("target.md", [EDIT_SOURCE])
+
+    const result = run<EditResult>([
+      "--rewrite-roles",
+      "--name",
+      "target",
+      "--clear-roles",
+      "--dir",
+      project
+    ])
+
+    expect(result).toMatchObject({ ok: true, changed: true })
+    expect(readAgent("target.md")).toBe(
+      EDIT_SOURCE.replace("agent-policy-role: code-review, final-review\n", "")
+    )
+  })
+
+  it("--roles と --clear-roles を同時に渡すと失敗する", () => {
+    writeAgent("target.md", [EDIT_SOURCE])
+
+    const result = run<{ ok: boolean; error: string }>([
+      "--rewrite-roles",
+      "--name",
+      "target",
+      "--roles",
+      "explore",
+      "--clear-roles",
+      "--dir",
+      project
+    ])
+
+    expect(result).toMatchObject({ ok: false })
+    expect(result.error).toContain("cannot be used together")
+    expect(readAgent("target.md")).toBe(EDIT_SOURCE)
+  })
+
   it("プロジェクト独自の役割断片で解決できる ID を受け付ける", () => {
     writeProjectRole({ id: "triage" })
     writeAgent("target.md", [EDIT_SOURCE])

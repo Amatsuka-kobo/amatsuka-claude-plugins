@@ -83,7 +83,7 @@
 次のコマンドで、子の Issue を親の Issue のサブ Issue にする。出力の JSON 1行の `ok` で成否を判定する。
 
 ```bash
-node <plugin-root>/scripts/link-sub-issue.mjs --repo <owner/repo> --parent <親の番号> --child <子の番号>
+codiel-run link-sub-issue.mjs --repo <owner/repo> --parent <親の番号> --child <子の番号>
 ```
 
 ## 子の課題と依存を読む

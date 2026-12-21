@@ -4,9 +4,14 @@ GitHub 関連のユーティリティスキル群。
 
 ## 動作要件
 
-スクリプトは Node.js で動作します。`node` が PATH 上にあり、バージョンが 22 以上である必要があります。
+スキルが実行するスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選び、未設定なら Node.js を使います。Codex CLI・Grok Build・Antigravity では実行環境を切り替えられず、Node.js で動きます。
 
-Claude Code 本体はネイティブバイナリで配布され Node.js を同梱しないため、未導入の場合は別途インストールしてください。
+- 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
+- Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
+- サンドボックスの中の PowerShell ツールからは、スキルのスクリプトを起動できません。
+- スクリプトが起動する `git` と `gh` は、PATH の絶対パスの要素だけから探します。PATH が空のときは、どちらも未導入として扱います。
+
+Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
 
 Issue の操作には GitHub CLI(`gh`)のインストールと認証が必要です。環境の充足は各スキルの最初の手順で `scripts/check-issue-env.mjs` が確認します。
 

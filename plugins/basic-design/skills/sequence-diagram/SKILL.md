@@ -1,6 +1,7 @@
 ---
 name: sequence-diagram
 description: ユーザーがシーケンス図(処理フローの時系列図)の作成を依頼したときに必ず使用するスキル。ユーザーとのブレインストーミングで対象ユースケースの登場アクターとメッセージの流れを練り上げ、Draw.io 形式(.drawio)またはインタラクティブ HTML として docs/design/sequence/ に生成する。明示的な依頼があったときのみ使い、自律的には発動しない。
+allowed-tools: Bash(basic-design-run design-gen.mjs *), PowerShell(basic-design-run design-gen.mjs *), Bash(basic-design-run check-drive-config.mjs *), PowerShell(basic-design-run check-drive-config.mjs *)
 ---
 
 # Sequence Diagram — シーケンス図の作成
@@ -18,9 +19,7 @@ description: ユーザーがシーケンス図(処理フローの時系列図)�
 
 ## 手順
 
-### 1. 環境チェックと最初の確認(1 回の質問にまとめる)
-
-`node --version` で Node.js が使えることを確かめる(使えなければ導入を案内して STOP)。
+### 1. 最初の確認(1 回の質問にまとめる)
 
 AskUserQuestion で次を確認する:
 
@@ -55,16 +54,18 @@ AskUserQuestion で次を確認する:
 
 - 各ノードの視覚種別 `kind` を確認する。ユーザーが判断しない場合はラベル・icon・ゾーンから推定候補を提示して確認し、確定値を spec に明示する。人は `user`、内部システムは `generic`、外部サービスは `external` を推奨する。
 
-承認された内容を `references/spec-schema.md` のスキーマに従って spec JSON にまとめ、`mktemp -d` で作った一時ディレクトリに `<図の名前>.spec.json` として書き出す。ファイル名はケバブケース(例: `order-system.spec.json`)。spec は保存先に置かない。生成物の名前は、spec のファイル名から `.spec.json` を除いたものになる。保存先に同名の `.drawio` / `.html` が既にあるときは、上書きせず別の名前をユーザーと決める。
+承認された内容を `references/spec-schema.md` のスキーマに従って spec JSON にまとめ、Write で `${CLAUDE_PLUGIN_DATA}/tmp/<図の名前>.spec.json` に書き出す。ファイル名はケバブケース(例: `order-system.spec.json`)。spec は保存先に置かない。同名の spec が前回から残っているときは、先に Read してから Write で上書きする。`${CLAUDE_PLUGIN_DATA}` が置き換わらない環境では、プラグインのディレクトリの外にある書き込み可能なディレクトリに spec を置く。生成物の名前は、spec のファイル名から `.spec.json` を除いたものになる。保存先に同名の `.drawio` / `.html` が既にあるときは、上書きせず別の名前をユーザーと決める。
 
 この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。
 
 ```bash
-node "<plugin-root>/scripts/design-gen.mjs" <一時ディレクトリ>/<名前>.spec.json --out-dir <保存先> --format <drawio|html|both>
+basic-design-run design-gen.mjs '${CLAUDE_PLUGIN_DATA}/tmp/<名前>.spec.json' --out-dir <保存先> --format <drawio|html|both>
 ```
 
-- 出力 JSON が `ok: true` なら、生成されたファイル一覧を確認し、`mktemp -d` で作った一時ディレクトリだけを `rm -r -- <一時ディレクトリ>` で消す
-- `ok: false` なら `errors` を読み、spec JSON を修正して再実行する。2 回修正しても解消しない場合は、同じコマンドで一時ディレクトリを消し、エラー全文をユーザーに報告して STOP
+`basic-design-run` が見つからないときは、Unix では `sh "<plugin-root>/bin/basic-design-run" <スクリプト> [引数...]`、Windows では `node "<plugin-root>/scripts/<スクリプト>" [引数...]` で呼ぶ。
+
+- 出力 JSON が `ok: true` なら、生成されたファイル一覧を確認する。spec JSON は消さずに残す
+- `ok: false` なら `errors` を読み、spec JSON を修正して再実行する。2 回修正しても解消しない場合は、エラー全文をユーザーに報告して STOP
 
 ### 5. 完了報告
 

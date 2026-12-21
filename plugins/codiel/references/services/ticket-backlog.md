@@ -31,11 +31,11 @@
 
 ## 課題を読む
 
-次のコマンドで、タイトル・状態・カテゴリー・本文・親の ID と、人が書いたコメントを読む。2つ目のコマンドは、作成者のメールアドレスと、`content` が null の変更の記録を除いて出力する。`count` は除く前の件数なので、100のときは `-f minId=<lastId>` を加えて続きを読む。`bee issue view --comments` は先頭の20件だけで、本文のバッククォートを崩すので使わない。
+次のコマンドで、タイトル・状態・カテゴリー・本文・親の ID と、人が書いたコメントを読む。2つ目のコマンドは、作成者のメールアドレスと、`content` が null の変更の記録を除いて出力する。`count` は除く前の件数なので、100のときは `--min-id <lastId>` を加えて続きを読む。`bee issue view --comments` は先頭の20件だけで、本文のバッククォートを崩すので使わない。
 
 ```bash
 bee issue view <課題キー> --json issueKey,summary,status,description,category,parentIssueId
-bee api issues/<課題キー>/comments -f count=100 -f order=asc | node -e 'const a=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(JSON.stringify({count:a.length,lastId:a.at(-1)?.id,comments:a.filter(c=>c.content).map(c=>({created:c.created,author:c.createdUser?.name,content:c.content}))}))'
+codiel-run backlog.mjs comments <課題キー> --space <対象のホスト>
 ```
 
 ## 似た課題を探す
@@ -126,10 +126,10 @@ bee issue list -p <キー> --parent-issue <親の ID> -L 100 --json issueKey,sum
 
 `state.imageUpload` の値に関わらず、次の手順で載せる。プロジェクトの `textFormattingRule` が `backlog` のときと、環境変数 `BACKLOG_API_KEY` が無いときは、画像をローカルに保存する。
 
-1. 次のコマンドでアップロードする。API キーは、設定を標準入力から渡すので、コマンドラインにも出力にも出ない。出力の `id` が添付 ID で、`name` が本文に書くファイル名である。`bee` にアップロードのコマンドは無く、`bee api` は multipart を送れない。
+1. 次のコマンドでアップロードする。API キーは環境変数から読むので、コマンドラインにも出力にも出ない。出力の `id` が添付 ID で、`name` が本文に書くファイル名である。`bee` にアップロードのコマンドは無く、`bee api` は multipart を送れない。
 
    ```bash
-   printf 'url = "https://<対象のホスト>/api/v2/space/attachment?apiKey=%s"\n' "$BACKLOG_API_KEY" | curl -sS -K - -F "file=@<画像のパス>"
+   codiel-run backlog.mjs upload --space <対象のホスト> --file '<画像のパス>'
    ```
 
 2. 本文に `![image][<ファイル名>]` を書き、添付 ID を投稿に渡す。起票は `-f 'attachmentId[]=<添付 ID>'`、コメントは `bee issue comment <課題キー> --attachment <添付 ID>` である。使われなかった添付 ID は、1時間後に消える。

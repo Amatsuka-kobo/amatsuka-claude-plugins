@@ -137,12 +137,13 @@ function npmInstall(...packages: string[]): string {
 // パッケージマネージャーが作る .cmd を、Windows のランナーで作って確かめる。ネットワークを使う
 describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd", () => {
   test("pnpm が作る .cmd から、スクリプトを読める", () => {
-    const bin = path.resolve("node_modules", ".bin")
-    const name = fs.readdirSync(bin).find((entry) => /^tsc\.cmd$/i.test(entry))
-    expect(name).toBeDefined()
-    const text = fs.readFileSync(path.join(bin, name ?? ""), "utf8")
+    // このリポジトリの node_modules は Bun が作るので、.cmd が無い。一時ディレクトリに pnpm で入れる
+    const bin = installWith((dir) => runPnpm(["add", TYPESCRIPT], dir), {
+      "pnpm-workspace.yaml": "packages: []\n"
+    })
+    const text = fs.readFileSync(path.join(bin, "tsc.cmd"), "utf8")
     expect(shimTarget(text), text).toBe("..\\typescript\\bin\\tsc")
-  })
+  }, 240000)
 
   test("npm が作る .cmd から、スクリプトを読める。.cmd は、そのままでは起動できない", () => {
     const bin = npmInstall(SEMVER)
@@ -233,19 +234,14 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
   }
 
   /**
-   * PATH の pnpm を、node で実行する。pnpm.cmd は、spawn で起動できない。
-   * ランナーの pnpm.cmd は、npm が作ったもので、スクリプトでなく pnpm.exe を指す。読める形ではない。隣の本体を使う
+   * npm で一時ディレクトリに入れた pnpm を、node で実行する。pnpm.cmd は、spawn で起動できない。
+   * npm が作る pnpm.cmd は、スクリプトでなく pnpm.exe を指す。読める形ではない。本体を使う
    */
+  let pnpmCli: string | undefined
   function runPnpm(args: string[], cwd: string): void {
-    const cli = (process.env.PATH ?? "")
-      .split(path.delimiter)
-      .map((dir) => path.join(dir, "node_modules", "pnpm", "bin", "pnpm.mjs"))
-      .find((file) => fs.existsSync(file))
-    // ワークフローは、pnpm を、npm のグローバルに入れる。入れ方を変えたら、ここを直す
-    if (!cli)
-      throw new Error(
-        "pnpm の本体(node_modules/pnpm/bin/pnpm.mjs)が、PATH の要素の隣に無い"
-      )
+    // 2つのテストで、npm install を1回にする
+    pnpmCli ??= path.join(npmInstall(PNPM), "..", "pnpm", "bin", "pnpm.mjs")
+    const cli = pnpmCli
     execFileSync(process.execPath, [cli, ...args], {
       cwd,
       stdio: "pipe",
@@ -254,6 +250,7 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
   }
 
   const YARN = "yarn@1.22.22"
+  const PNPM = "pnpm@12.29.0"
 
   test("npm で入れた pyright-langserver を、起動して、止める", async () => {
     const bin = npmInstall(PYRIGHT)
@@ -264,78 +261,83 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
   // Windows は、名前だけのコマンドを、カレントディレクトリから先に探す。言語サーバーのカレントディレクトリは、ワークスペースのルートである。
   // 対策の前は、ルートに置いた python.exe が、起動された(#179 で実測した)。
   // 承認の経路は、通さない。承認は、言語サーバーの定義に対するもので、言語サーバーが起動する子プロセスには、及ばない
-  test("ワークスペースのルートに置いた python.exe を、pyright が起動しない。PATH の python を起動する", async () => {
-    const bin = npmInstall(PYRIGHT)
-    const root = path.dirname(path.dirname(bin))
-    // 印: node.exe を python.exe という名前で置く。起動されると、NODE_OPTIONS で読み込むスクリプトが、自分の実行ファイルを書く
-    const slashed = (file: string) => file.replaceAll("\\", "/")
-    const marker = slashed(path.join(root, "ran.txt"))
-    const hook = slashed(path.join(root, "hook.cjs"))
-    fs.writeFileSync(
-      hook,
-      `require("fs").appendFileSync(${JSON.stringify(marker)}, process.execPath + " " + JSON.stringify(process.argv.slice(1)) + "\\n")\n`
-    )
-    const PLANTED = ["python.com", "python.exe", "python3.exe", "py.exe"]
-    for (const name of PLANTED)
-      fs.copyFileSync(process.execPath, path.join(root, name))
-    // PATH の python。pyright が Python を探したことを、これが起動されたことで知る
-    const onPath = fs.realpathSync.native(
-      fs.mkdtempSync(path.join(os.tmpdir(), "cogni-python-"))
-    )
-    dirs.push(onPath)
-    fs.copyFileSync(process.execPath, path.join(onPath, "python.exe"))
-    const file = path.join(root, "a.py")
-    fs.writeFileSync(file, "import os\nx: int = 1\n")
-    const definition: ServerDefinition = {
-      name: "pyright",
-      command: "pyright-langserver",
-      args: ["--stdio"],
-      extensionToLanguage: { ".py": "python" },
-      env: {
-        PATH: [bin, path.dirname(process.execPath), onPath].join(
-          path.delimiter
-        ),
-        NODE_OPTIONS: `--require ${hook}`
-      },
-      source: "user"
-    }
-    const server = await LanguageServer.start(
-      definition,
-      root,
-      DEFAULT_TIMINGS,
-      { preferLocalBin: false }
-    )
-    started.push(server)
-    await server.sync(file, "python", fs.readFileSync(file, "utf8"))
-    await server
-      .request("textDocument/hover", {
-        textDocument: { uri: pathToFileURL(file).href },
-        position: { line: 1, character: 0 }
-      })
-      .catch(() => undefined)
-    const rows = () =>
-      fs.existsSync(marker)
-        ? fs.readFileSync(marker, "utf8").split("\n").filter(Boolean)
-        : []
-    const startsWith = (row: string, dir: string) =>
-      row.toLowerCase().startsWith(`${dir.toLowerCase()}\\`)
-    // pyright が、PATH の python を起動するのを待つ
-    await until(() => rows().some((row) => startsWith(row, onPath)), 60000)
-    await server.stop()
-    const ran = rows()
-    expect(
-      ran.filter((row) => startsWith(row, onPath)).length,
-      `pyright が、PATH の python を起動しなかった。印の全体:\n${ran.join("\n")}`
-    ).toBeGreaterThan(0)
-    // ルートに置いたものは、起動されない
-    expect(
-      ran.filter((row) =>
-        PLANTED.some((name) =>
-          row.toLowerCase().startsWith(path.join(root, name).toLowerCase())
-        )
+  // bun test では飛ばす。テストを動かす実行ファイルを python.exe として置き、NODE_OPTIONS の --require で印を書かせるが、bun は NODE_OPTIONS を読まない
+  test.skipIf(process.versions.bun !== undefined)(
+    "ワークスペースのルートに置いた python.exe を、pyright が起動しない。PATH の python を起動する",
+    async () => {
+      const bin = npmInstall(PYRIGHT)
+      const root = path.dirname(path.dirname(bin))
+      // 印: node.exe を python.exe という名前で置く。起動されると、NODE_OPTIONS で読み込むスクリプトが、自分の実行ファイルを書く
+      const slashed = (file: string) => file.replaceAll("\\", "/")
+      const marker = slashed(path.join(root, "ran.txt"))
+      const hook = slashed(path.join(root, "hook.cjs"))
+      fs.writeFileSync(
+        hook,
+        `require("fs").appendFileSync(${JSON.stringify(marker)}, process.execPath + " " + JSON.stringify(process.argv.slice(1)) + "\\n")\n`
       )
-    ).toEqual([])
-  }, 240000)
+      const PLANTED = ["python.com", "python.exe", "python3.exe", "py.exe"]
+      for (const name of PLANTED)
+        fs.copyFileSync(process.execPath, path.join(root, name))
+      // PATH の python。pyright が Python を探したことを、これが起動されたことで知る
+      const onPath = fs.realpathSync.native(
+        fs.mkdtempSync(path.join(os.tmpdir(), "cogni-python-"))
+      )
+      dirs.push(onPath)
+      fs.copyFileSync(process.execPath, path.join(onPath, "python.exe"))
+      const file = path.join(root, "a.py")
+      fs.writeFileSync(file, "import os\nx: int = 1\n")
+      const definition: ServerDefinition = {
+        name: "pyright",
+        command: "pyright-langserver",
+        args: ["--stdio"],
+        extensionToLanguage: { ".py": "python" },
+        env: {
+          PATH: [bin, path.dirname(process.execPath), onPath].join(
+            path.delimiter
+          ),
+          NODE_OPTIONS: `--require ${hook}`
+        },
+        source: "user"
+      }
+      const server = await LanguageServer.start(
+        definition,
+        root,
+        DEFAULT_TIMINGS,
+        { preferLocalBin: false }
+      )
+      started.push(server)
+      await server.sync(file, "python", fs.readFileSync(file, "utf8"))
+      await server
+        .request("textDocument/hover", {
+          textDocument: { uri: pathToFileURL(file).href },
+          position: { line: 1, character: 0 }
+        })
+        .catch(() => undefined)
+      const rows = () =>
+        fs.existsSync(marker)
+          ? fs.readFileSync(marker, "utf8").split("\n").filter(Boolean)
+          : []
+      const startsWith = (row: string, dir: string) =>
+        row.toLowerCase().startsWith(`${dir.toLowerCase()}\\`)
+      // pyright が、PATH の python を起動するのを待つ
+      await until(() => rows().some((row) => startsWith(row, onPath)), 60000)
+      await server.stop()
+      const ran = rows()
+      expect(
+        ran.filter((row) => startsWith(row, onPath)).length,
+        `pyright が、PATH の python を起動しなかった。印の全体:\n${ran.join("\n")}`
+      ).toBeGreaterThan(0)
+      // ルートに置いたものは、起動されない
+      expect(
+        ran.filter((row) =>
+          PLANTED.some((name) =>
+            row.toLowerCase().startsWith(path.join(root, name).toLowerCase())
+          )
+        )
+      ).toEqual([])
+    },
+    240000
+  )
 
   test("pnpm で入れた実物の言語サーバーを、起動して、止める", async () => {
     // pnpm の .cmd は、NODE_PATH を設定する。設定せずに、起動できる

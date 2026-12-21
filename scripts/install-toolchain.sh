@@ -1,5 +1,5 @@
 #!/bin/bash
-# Volta 経由でこのワークスペースの Node.js と pnpm を導入するスクリプト
+# Volta 経由でこのワークスペースの Node.js を導入するスクリプト
 # 加えて AI 用ツールが使う python3-full、GitHub 操作用の gh CLI も導入する
 
 set -euo pipefail
@@ -22,7 +22,6 @@ fi
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 node_version="$(node --version)"
-pnpm_version="$(pnpm --version)"
 
 # python3-full (AI 用ツール tools/ の Python スクリプトが必要とするフル環境。Debian/Ubuntu 系、sudo が必要)
 if command -v apt >/dev/null 2>&1; then
@@ -66,4 +65,4 @@ else
   echo "apt が見つからないため gh CLI の導入をスキップしました。手動で導入・認証してください。" >&2
 fi
 
-echo "ツールチェーンの導入が完了しました: Node.js ${node_version}, pnpm ${pnpm_version}"
+echo "ツールチェーンの導入が完了しました: Node.js ${node_version}"

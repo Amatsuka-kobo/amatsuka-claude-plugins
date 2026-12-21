@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { LogEntry } from "../../evidence.js"
 import {
   createJevCall,
@@ -178,7 +178,7 @@ describe("runBrowserGoal", () => {
   it("chooses option labels for select and clicks checkbox and radio", async () => {
     const h = harness(["a1", "done"], { value: "o1" }),
       driver = fakeDriver({ nodes: [{ role: "combobox", name: "Color" }] })
-    vi.mocked(driver.selectOptions).mockResolvedValue(["Red", "Blue"])
+    driver.selectOptions.mockResolvedValue(["Red", "Blue"])
     await runBrowserGoal(input(), { ...h.deps, driver })
     expect(h.requests[1].questions.option).toMatchObject({
       criteria: { o1: "Red", o2: "Blue" }

@@ -228,9 +228,13 @@ Claude モデルだけの `claude` プロファイルと、GPT / Grok を含め�
 
 環境変数 `AMATSUKA_AGENT_AUTO_INJECTION` にプロファイルを指定することで、SessionStart hookで規律スキルを使用するように促すことができます。 `none(規定値)` / `claude` / `custom` から選んでください。
 
+hook とスクリプトは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
+
 ### prompt-smith
 
 AI が読み手となる指示書(CLAUDE.md・SKILL.md・コマンド定義・Agents 定義・`references/` 配下の文書・他)を、無駄なく理解しやすい形に設計・改善するプラグインです。
+
+スクリプトは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
 
 AI 向け指示書の作成・改善は `prompt-smith`、スキルとコマンド定義の作成・description の評価・改善は `skill-creator`、Agent 定義の作成・検証は `agent-creator` が担当します。
 
@@ -240,7 +244,7 @@ AI 向け指示書の作成・改善は `prompt-smith`、スキルとコマン�
 
 TypeSafe AI の判断モデル Jev を Claude Code から使う MCP プラグインです。全 11 ツールを提供します。
 
-Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます。
+Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます。MCP サーバーは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
 
 判断系のツールで分類・順位付け・主張の確認・操作の安全性評価を行い、ブラウザ系・API 系のツールで動作確認を支援します。API 系のツールは OpenAPI 文書からの操作の列挙と値埋めにも対応します。
 
@@ -278,7 +282,7 @@ Web システム開発のベストプラクティスを、領域ごとのスキ�
 
 言語サーバー(LSP)に問い合わせて、コードの診断とシンボルの情報を返す MCP プラグインです。読み取り専用の9つのツールを提供します。
 
-Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます。
+Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます(Antigravity は 0.2.1-dev で未確認)。MCP サーバーは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
 
 言語ごとの LSP プラグインを入れなくても、プラグイン1つで、PATH にある言語サーバーを使えます。18の言語サーバーの定義を内蔵し、設定ファイルで追加できます。言語サーバー自体は同梱しないので、利用者が導入します。
 
@@ -324,6 +328,8 @@ ER 図、シーケンス図、システム構成図、画面遷移図、API 一�
 ### Pitcrew
 
 オーケストレーション実行中の成果物(diff・設計書・テスト結果)を .pitcrew/ のレビューキューへ逐次書き出し、人間の並走レビューを可能にするプラグインです。
+
+hook と `/pitcrew:serve` は、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
 
 ### Guildpost
 

@@ -23,15 +23,16 @@ function realpathOrSelf(dir) {
     return dir;
   }
 }
-function readTextInside(configPath, docRoot2) {
+function readTextInside(configPath, docRoot) {
   let real;
   try {
     real = fs.realpathSync(configPath);
-    const relative = path.relative(fs.realpathSync(docRoot2), real);
+    const relative = path.relative(fs.realpathSync(docRoot), real);
     if (relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
       return null;
     }
-    if (!fs.statSync(real).isFile()) return null;
+    if (!fs.statSync(real).isFile())
+      return null;
   } catch {
     return null;
   }
@@ -40,12 +41,14 @@ function readTextInside(configPath, docRoot2) {
   try {
     fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
   } catch (error) {
-    if (error.code === "ELOOP") return null;
+    if (error.code === "ELOOP")
+      return null;
     throw error;
   }
   try {
     const opened = fs.fstatSync(fd, { bigint: true });
-    if (!opened.isFile() || !isOpenedAt(real, fd, opened)) return null;
+    if (!opened.isFile() || !isOpenedAt(real, fd, opened))
+      return null;
     return fs.readFileSync(fd, "utf8");
   } finally {
     fs.closeSync(fd);
@@ -54,14 +57,13 @@ function readTextInside(configPath, docRoot2) {
 function isOpenedAt(real, fd, opened) {
   try {
     const now = fs.statSync(real, { bigint: true });
-    return now.dev === opened.dev && now.ino === opened.ino && fs.realpathSync(real) === real && // 上の2つは別々の時点のパスを見る。間で親のディレクトリを戻されると両方を通る。
-    (process.platform !== "linux" || fs.readlinkSync(`/proc/self/fd/${fd}`) === real);
+    return now.dev === opened.dev && now.ino === opened.ino && fs.realpathSync(real) === real && (process.platform !== "linux" || fs.readlinkSync(`/proc/self/fd/${fd}`) === real);
   } catch {
     return false;
   }
 }
 var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
-function targetInsideDocRoot(target, docRoot2) {
+function targetInsideDocRoot(target, docRoot) {
   const resolve = (p) => {
     const absolute = path.resolve(p);
     let resolved = path.parse(absolute).root;
@@ -70,9 +72,11 @@ function targetInsideDocRoot(target, docRoot2) {
     let links = 0;
     while (pending.length > 0) {
       const segment = pending.pop();
-      if (segment === "" || segment === ".") continue;
+      if (segment === "" || segment === ".")
+        continue;
       if (segment === "..") {
-        if (missing) throw new Error("ENOENT");
+        if (missing)
+          throw new Error("ENOENT");
         resolved = path.dirname(resolved);
         continue;
       }
@@ -94,18 +98,20 @@ function targetInsideDocRoot(target, docRoot2) {
         continue;
       }
       links++;
-      if (links > 40) throw new Error("ELOOP");
+      if (links > 40)
+        throw new Error("ELOOP");
       const link = fs.readlinkSync(next);
       const linkRoot = path.parse(link).root;
-      if (linkRoot !== "") resolved = path.resolve(linkRoot);
+      if (linkRoot !== "")
+        resolved = path.resolve(linkRoot);
       const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR);
-      for (let k = parts.length - 1; k >= 0; k--)
+      for (let k = parts.length - 1;k >= 0; k--)
         pending.push(parts[k]);
     }
     return resolved;
   };
   try {
-    const relative = path.relative(fs.realpathSync(docRoot2), resolve(target));
+    const relative = path.relative(fs.realpathSync(docRoot), resolve(target));
     return relative === "" || relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
   } catch {
     return false;
@@ -124,35 +130,52 @@ function hasDocConfig(dir) {
 function existsGit(dir) {
   return existsSafe(path.join(dir, ".git"));
 }
+function pathKey() {
+  return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+}
+function withPath(value) {
+  return { ...process.env, [pathKey()]: value };
+}
 function gitToplevel(cwd) {
+  const gitPath = (process.env[pathKey()] ?? "").split(path.delimiter).filter((e) => path.isAbsolute(e)).join(path.delimiter);
+  if (gitPath === "")
+    return null;
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
+      env: withPath(gitPath),
       encoding: "utf8",
-      timeout: 5e3,
+      timeout: 5000,
       windowsHide: true
     });
-    if (res.status !== 0) return null;
+    if (res.status !== 0)
+      return null;
     const out = res.stdout?.trim();
-    if (!out) return null;
+    if (!out)
+      return null;
     return path.resolve(out);
   } catch {
     return null;
   }
 }
-function findDocRoot(startDir2) {
-  const start = realpathOrSelf(path.resolve(startDir2 ?? process.cwd()));
-  if (hasDocConfig(start)) return start;
+function findDocRoot(startDir) {
+  const start = realpathOrSelf(path.resolve(startDir ?? process.cwd()));
+  if (hasDocConfig(start))
+    return start;
   const top = gitToplevel(start);
   let dir = start;
   while (true) {
-    if (hasDocConfig(dir)) return dir;
-    if (top ? dir === top : existsGit(dir)) break;
+    if (hasDocConfig(dir))
+      return dir;
+    if (top ? dir === top : existsGit(dir))
+      break;
     const parent = path.dirname(dir);
-    if (parent === dir) break;
+    if (parent === dir)
+      break;
     dir = parent;
   }
-  if (top) return top;
+  if (top)
+    return top;
   return start;
 }
 function normalizeSeparators(value) {
@@ -161,43 +184,42 @@ function normalizeSeparators(value) {
 function looksAbsolute(value) {
   return path.isAbsolute(value) || /^[A-Za-z]:\//.test(value) || value.startsWith("//");
 }
-function resolveConfiguredPath(docRoot2, raw, label, warnings) {
+function resolveConfiguredPath(docRoot, raw, label, warnings) {
   if (typeof raw !== "string" || raw.trim() === "") {
-    warnings.push(`${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`);
+    warnings.push(`${label} が空でない文字列でないため、この要素を無視します。`);
     return null;
   }
   const value = normalizeSeparators(raw);
   if (looksAbsolute(value)) {
-    warnings.push(`${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`);
+    warnings.push(`${label} が絶対パス(${raw})のため、この要素を無視します。`);
     return null;
   }
-  const absolute = path.resolve(docRoot2, value);
-  const relative = path.relative(docRoot2, absolute);
+  const absolute = path.resolve(docRoot, value);
+  const relative = path.relative(docRoot, absolute);
   const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
   if (escapes) {
-    warnings.push(
-      `${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
-    );
+    warnings.push(`${label} がルート外(${raw})を指すため、この要素を無視します。`);
     return null;
   }
   return absolute;
 }
-function resolveFolderArchitectures(docRoot2, raw, warnings) {
-  if (raw === void 0) return [];
+function resolveFolderArchitectures(docRoot, raw, warnings) {
+  if (raw === undefined)
+    return [];
   const items = Array.isArray(raw) ? raw : [raw];
-  const root = path.resolve(docRoot2, ARCHITECTURE_PATH);
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH);
   const result = [];
   items.forEach((item, index) => {
     const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
-    const absolute = resolveConfiguredPath(docRoot2, item, label, warnings);
-    if (absolute === null) return;
+    const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
+    if (absolute === null)
+      return;
     if (path.basename(absolute) !== ARCHITECTURE_PATH) {
-      warnings.push(
-        `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
-      );
+      warnings.push(`${label} のファイル名が ${ARCHITECTURE_PATH} でない(${String(item)})ため、この要素を無視します。`);
       return;
     }
-    if (absolute === root || result.includes(absolute)) return;
+    if (absolute === root || result.includes(absolute))
+      return;
     result.push(absolute);
   });
   return result;
@@ -216,21 +238,25 @@ function sameFile(a, b) {
     return false;
   }
 }
-function renamedFolders(docRoot2, raw) {
-  if (raw === void 0) return [];
+function renamedFolders(docRoot, raw) {
+  if (raw === undefined)
+    return [];
   const items = Array.isArray(raw) ? raw : [raw];
   const result = [];
   for (const item of items) {
-    const absolute = resolveConfiguredPath(docRoot2, item, "", []);
-    if (absolute === null) continue;
-    if (path.basename(absolute) === ARCHITECTURE_PATH) continue;
-    if (!result.includes(absolute)) result.push(absolute);
+    const absolute = resolveConfiguredPath(docRoot, item, "", []);
+    if (absolute === null)
+      continue;
+    if (path.basename(absolute) === ARCHITECTURE_PATH)
+      continue;
+    if (!result.includes(absolute))
+      result.push(absolute);
   }
   return result;
 }
-function migrationWarning(docRoot2, folders, warnings, renamed = []) {
-  const root = path.resolve(docRoot2, ARCHITECTURE_PATH);
-  const legacy = path.resolve(docRoot2, LEGACY_ARCHITECTURE_PATH);
+function migrationWarning(docRoot, folders, warnings, renamed = []) {
+  const root = path.resolve(docRoot, ARCHITECTURE_PATH);
+  const legacy = path.resolve(docRoot, LEGACY_ARCHITECTURE_PATH);
   const candidates = [];
   if (isFileSafe(legacy) && !folders.includes(legacy) && ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))) {
     candidates.push(legacy);
@@ -241,104 +267,83 @@ function migrationWarning(docRoot2, folders, warnings, renamed = []) {
         candidates.push(folder);
     }
   }
-  if (candidates.length === 0) return;
-  const names = candidates.map((p) => path.relative(docRoot2, p).split(path.sep).join("/")).join("\u30FB");
-  warnings.push(
-    `ARCHITECTURE \u306E\u6B63\u672C\u306F ${ARCHITECTURE_PATH} \u3067\u3059\u3002${names} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-  );
+  if (candidates.length === 0)
+    return;
+  const names = candidates.map((p) => path.relative(docRoot, p).split(path.sep).join("/")).join("・");
+  warnings.push(`ARCHITECTURE の正本は ${ARCHITECTURE_PATH} です。${names} を /metatron:update で ${ARCHITECTURE_PATH} へ移してください。`);
 }
-function fallbackDocRoot(startDir2) {
+function fallbackDocRoot(startDir) {
   try {
-    return path.resolve(startDir2 ?? process.cwd());
+    return path.resolve(startDir ?? process.cwd());
   } catch {
-    return startDir2 ?? ".";
+    return startDir ?? ".";
   }
 }
-function loadPathsConfig(startDir2) {
+function loadPathsConfig(startDir) {
   const warnings = [];
-  let docRoot2;
+  let docRoot;
   try {
-    docRoot2 = findDocRoot(startDir2);
+    docRoot = findDocRoot(startDir);
   } catch {
-    docRoot2 = fallbackDocRoot(startDir2);
+    docRoot = fallbackDocRoot(startDir);
   }
-  const configPath = path.join(docRoot2, DOC_CONFIG_FILENAME);
+  const configPath = path.join(docRoot, DOC_CONFIG_FILENAME);
   let parsed;
   let parseOk = false;
   try {
     let isLink = false;
     try {
       isLink = fs.lstatSync(configPath).isSymbolicLink();
-    } catch {
-    }
-    const outside = isLink && !targetInsideDocRoot(configPath, docRoot2);
+    } catch {}
+    const outside = isLink && !targetInsideDocRoot(configPath, docRoot);
     if (outside || existsSafe(configPath)) {
-      const text = outside ? null : readTextInside(configPath, docRoot2);
+      const text = outside ? null : readTextInside(configPath, docRoot);
       if (text === null) {
-        warnings.push(
-          "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u5B9F\u4F53\u304C\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307E\u305A\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-        );
+        warnings.push("設定ファイルの実体が、そのフォルダの外にあるか通常のファイルでないため、読まずに既定値を使用します。");
       } else {
         parsed = JSON.parse(text);
         parseOk = true;
       }
     }
   } catch {
-    warnings.push("\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002");
+    warnings.push("設定を読めなかったため既定値を使用します。");
   }
   let source;
   if (parseOk) {
     if (isPlainObject(parsed)) {
       source = parsed;
     } else {
-      warnings.push(
-        "\u8A2D\u5B9A\u306E\u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-      );
+      warnings.push("設定のトップレベルがオブジェクトでないため既定値を使用します。");
     }
   }
-  if (source !== void 0) {
+  if (source !== undefined) {
     const version = source.version;
-    if (version !== void 0 && version !== DOC_CONFIG_SUPPORTED_VERSION) {
-      warnings.push(
-        `\u8A2D\u5B9A\u306E version(${JSON.stringify(version)})\u304C\u672A\u77E5\u306E\u305F\u3081\u3001\u5168\u9805\u76EE\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-      );
-      source = void 0;
+    if (version !== undefined && version !== DOC_CONFIG_SUPPORTED_VERSION) {
+      warnings.push(`設定の version(${JSON.stringify(version)})が未知のため、全項目に既定値を使用します。`);
+      source = undefined;
     }
   }
   const pathsRaw = source?.paths;
-  const paths = isPlainObject(pathsRaw) ? pathsRaw : void 0;
-  if (pathsRaw !== void 0 && paths === void 0) {
-    warnings.push(
-      "paths \u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u3001\u6587\u66F8\u30D1\u30B9\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-    );
+  const paths = isPlainObject(pathsRaw) ? pathsRaw : undefined;
+  if (pathsRaw !== undefined && paths === undefined) {
+    warnings.push("paths がオブジェクトでないため、文書パスに既定値を使用します。");
   }
   const injection = source?.injection;
-  if (isPlainObject(injection) && injection.excludeAgentTypes !== void 0) {
+  if (isPlainObject(injection) && injection.excludeAgentTypes !== undefined) {
     const raw = injection.excludeAgentTypes;
     if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || v.trim() === "")) {
-      warnings.push(
-        "injection.excludeAgentTypes \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u306E\u914D\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u7121\u8996\u3057\u307E\u3059\u3002"
-      );
+      warnings.push("injection.excludeAgentTypes が空でない文字列の配列でないため、無視します。");
     }
   }
-  return { docRoot: docRoot2, paths, warnings };
+  return { docRoot, paths, warnings };
 }
-function resolveDocPaths(startDir2) {
-  const { docRoot: docRoot2, paths, warnings } = loadPathsConfig(startDir2);
-  const folders = resolveFolderArchitectures(
-    docRoot2,
-    paths?.architecture,
-    warnings
-  );
-  migrationWarning(
-    docRoot2,
-    folders,
-    warnings,
-    renamedFolders(docRoot2, paths?.architecture)
-  );
+function resolveDocPaths(startDir) {
+  const { docRoot, paths, warnings } = loadPathsConfig(startDir);
+  const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
+  migrationWarning(docRoot, folders, warnings, renamedFolders(docRoot, paths?.architecture));
   return {
-    docRoot: docRoot2,
-    architecture: path.resolve(docRoot2, ARCHITECTURE_PATH),
+    docRoot,
+    architecture: path.resolve(docRoot, ARCHITECTURE_PATH),
     warnings
   };
 }
@@ -350,20 +355,22 @@ function isDomainsInfo(info) {
   return tokens.length === 2 && tokens[0] === "json" && tokens[1] === DOMAINS_MARKER;
 }
 function findDomainsBlocks(text) {
-  const lines = text.split("\n").map((line) => line.replace(/\r$/, ""));
+  const lines = text.split(`
+`).map((line) => line.replace(/\r$/, ""));
   const blocks = [];
   const warnings = [];
   let fence = null;
   let isTarget = false;
   let openIndex = -1;
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = 0;i < lines.length; i++) {
     const t = lines[i];
     if (fence) {
       const m = FENCE_CLOSE_RE.exec(t);
       if (m && m[1][0] === fence.char && m[1].length >= fence.count) {
         if (isTarget)
           blocks.push({
-            content: lines.slice(openIndex + 1, i).join("\n"),
+            content: lines.slice(openIndex + 1, i).join(`
+`),
             closed: true
           });
         fence = null;
@@ -380,38 +387,37 @@ function findDomainsBlocks(text) {
   }
   if (fence && isTarget)
     blocks.push({
-      content: lines.slice(openIndex + 1).join("\n"),
+      content: lines.slice(openIndex + 1).join(`
+`),
       closed: false
     });
   if (blocks.length > 1)
-    warnings.push(
-      `\`${DOMAINS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C ${blocks.length} \u500B\u3042\u308A\u307E\u3059\u3002\u6700\u521D\u306E\u3082\u306E\u3060\u3051\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-    );
+    warnings.push(`\`${DOMAINS_MARKER}\` ブロックが ${blocks.length} 個あります。最初のものだけを使用します。`);
   if (blocks.length > 0 && !blocks[0].closed)
-    warnings.push(
-      `\`${DOMAINS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C\u9589\u3058\u3066\u3044\u307E\u305B\u3093\u3002\u30D5\u30A1\u30A4\u30EB\u7D42\u7AEF\u307E\u3067\u3092\u5185\u5BB9\u3068\u3057\u3066\u6271\u3044\u307E\u3057\u305F\u3002`
-    );
+    warnings.push(`\`${DOMAINS_MARKER}\` ブロックが閉じていません。ファイル終端までを内容として扱いました。`);
   else if (fence !== null)
-    warnings.push(
-      `\`${DOMAINS_MARKER}\` \u306E\u8D70\u67FB\u4E2D\u306B\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u3092\u691C\u51FA\u3057\u307E\u3057\u305F\u3002\u30DE\u30FC\u30AB\u30FC\u304C\u30D5\u30A7\u30F3\u30B9\u5185\u306B\u53D6\u308A\u8FBC\u307E\u308C\u3066\u3044\u306A\u3044\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-    );
+    warnings.push(`\`${DOMAINS_MARKER}\` の走査中に閉じていないコードフェンスを検出しました。マーカーがフェンス内に取り込まれていないか確認してください。`);
   return { block: blocks[0] ?? null, warnings };
 }
 function validateDomainsValue(value) {
-  if (!isPlainObject(value)) return null;
+  if (!isPlainObject(value))
+    return null;
   const entries = Object.entries(value);
-  if (entries.length === 0) return null;
+  if (entries.length === 0)
+    return null;
   for (const [, globs] of entries) {
-    if (!Array.isArray(globs) || globs.length === 0) return null;
-    if (globs.some((g) => typeof g !== "string")) return null;
+    if (!Array.isArray(globs) || globs.length === 0)
+      return null;
+    if (globs.some((g) => typeof g !== "string"))
+      return null;
   }
   return value;
 }
-var OUTSIDE_ARCHITECTURE_WARNING = "ARCHITECTURE.md \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u3092\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002";
-function readDomainsResult(startDir2) {
+var OUTSIDE_ARCHITECTURE_WARNING = "ARCHITECTURE.md の実体が、metatron.config.json のあるフォルダの外にあるか通常のファイルでないため、ドメインマップを読みませんでした。";
+function readDomainsResult(startDir) {
   try {
-    const { docRoot: docRoot2, architecture } = resolveDocPaths(startDir2);
-    if (!targetInsideDocRoot(architecture, docRoot2))
+    const { docRoot, architecture } = resolveDocPaths(startDir);
+    if (!targetInsideDocRoot(architecture, docRoot))
       return {
         domains: null,
         warnings: [OUTSIDE_ARCHITECTURE_WARNING],
@@ -423,7 +429,7 @@ function readDomainsResult(startDir2) {
         warnings: [],
         unreadable: "architecture_missing"
       };
-    const text = readTextInside(architecture, docRoot2);
+    const text = readTextInside(architecture, docRoot);
     if (text === null)
       return {
         domains: null,
@@ -439,11 +445,11 @@ function readDomainsResult(startDir2) {
     } catch {
       return { domains: null, warnings, unreadable: "invalid_json" };
     }
-    const domains2 = validateDomainsValue(parsed);
+    const domains = validateDomainsValue(parsed);
     return {
-      domains: domains2,
+      domains,
       warnings,
-      unreadable: domains2 === null ? "invalid_shape" : null
+      unreadable: domains === null ? "invalid_shape" : null
     };
   } catch {
     return { domains: null, warnings: [], unreadable: "read_error" };
@@ -451,7 +457,7 @@ function readDomainsResult(startDir2) {
 }
 
 // src/check-intent-env.ts
-var GIT_TIMEOUT_MS = 5e3;
+var GIT_TIMEOUT_MS = 5000;
 function isFile(target) {
   try {
     return fs2.statSync(target).isFile();
@@ -481,7 +487,8 @@ function readdirSafe(target) {
   }
 }
 function normalizeHost(value) {
-  if (!value) return null;
+  if (!value)
+    return null;
   try {
     const host = value.includes("://") ? new URL(value).host : value.split("/")[0];
     return host ? host.toLowerCase() : null;
@@ -490,24 +497,26 @@ function normalizeHost(value) {
   }
 }
 function parseArgs(argv) {
-  let projectDir2;
-  let githubHostArg2 = null;
-  let gitlabHostArg2 = null;
-  let backlogHostArg2 = null;
-  for (let i = 0; i < argv.length; i++) {
+  let projectDir;
+  let githubHostArg = null;
+  let gitlabHostArg = null;
+  let backlogHostArg = null;
+  for (let i = 0;i < argv.length; i++) {
     const a = argv[i];
     if (a === "--github-host" || a === "--gitlab-host" || a === "--backlog-host") {
-      const value = argv[i + 1]?.startsWith("--") ? void 0 : argv[++i];
-      if (a === "--github-host") githubHostArg2 = normalizeHost(value);
-      else if (a === "--gitlab-host") gitlabHostArg2 = normalizeHost(value);
-      else backlogHostArg2 = normalizeHost(value);
-    } else if (!a.startsWith("--") && projectDir2 === void 0) projectDir2 = a;
+      const value = argv[i + 1]?.startsWith("--") ? undefined : argv[++i];
+      if (a === "--github-host")
+        githubHostArg = normalizeHost(value);
+      else if (a === "--gitlab-host")
+        gitlabHostArg = normalizeHost(value);
+      else
+        backlogHostArg = normalizeHost(value);
+    } else if (!a.startsWith("--") && projectDir === undefined)
+      projectDir = a;
   }
-  return { projectDir: projectDir2, githubHostArg: githubHostArg2, gitlabHostArg: gitlabHostArg2, backlogHostArg: backlogHostArg2 };
+  return { projectDir, githubHostArg, gitlabHostArg, backlogHostArg };
 }
-var { projectDir, githubHostArg, gitlabHostArg, backlogHostArg } = parseArgs(
-  process.argv.slice(2)
-);
+var { projectDir, githubHostArg, gitlabHostArg, backlogHostArg } = parseArgs(process.argv.slice(2));
 function resolveStartDir() {
   try {
     return path2.resolve(projectDir ?? process.cwd());
@@ -524,7 +533,8 @@ function git(...args) {
       timeout: GIT_TIMEOUT_MS,
       windowsHide: true
     });
-    if (res.status !== 0) return null;
+    if (res.status !== 0)
+      return null;
     const out = res.stdout?.trim();
     return out ? out : null;
   } catch {
@@ -534,18 +544,14 @@ function git(...args) {
 var isGitRepo = git("rev-parse", "--is-inside-work-tree") === "true";
 var gitToplevel2 = git("rev-parse", "--show-toplevel");
 var repoRoot = isGitRepo && gitToplevel2 ? path2.resolve(gitToplevel2) : null;
-var remoteUrl = isGitRepo ? git("remote", "get-url", "origin")?.replace(
-  /^(https?:\/\/)[^/]*@/i,
-  "$1"
-) ?? null : null;
-var remoteMatch = remoteUrl?.match(
-  /^(?:git@|ssh:\/\/git@|https?:\/\/)([^/:]+)[/:]([^/]+\/[^/]+?)(?:\.git)?\/?$/
-);
+var remoteUrl = isGitRepo ? git("remote", "get-url", "origin")?.replace(/^(https?:\/\/)[^/]*@/i, "$1") ?? null : null;
+var remoteMatch = remoteUrl?.match(/^(?:git@|ssh:\/\/git@|https?:\/\/)([^/:]+)[/:]([^/]+\/[^/]+?)(?:\.git)?\/?$/);
 var remoteHost = remoteMatch?.[1] ?? null;
 var isGithubHost = remoteHost !== null && /^(?:github\.com|[^./]+\.ghe\.com)$/.test(remoteHost);
 var repoSlug = isGithubHost ? remoteMatch?.[2] ?? null : null;
 function parseRemote(url) {
-  if (!url) return null;
+  if (!url)
+    return null;
   try {
     if (url.includes("://")) {
       const u = new URL(url);
@@ -558,7 +564,8 @@ function parseRemote(url) {
       };
     }
     const m = url.match(/^(?:[^@/]+@)?([^/:@]+):(.+)$/);
-    if (!m) return null;
+    if (!m)
+      return null;
     const h = m[1].toLowerCase();
     return { host: h, hostname: h, path: m[2], web: false };
   } catch {
@@ -571,16 +578,21 @@ function detectRemote() {
   const r = parseRemote(remoteUrl);
   if (isGithubHost)
     return { service: "github", path: repoSlug, host: r?.host ?? null };
-  if (!r) return { service: null, path: null, host: null };
+  if (!r)
+    return { service: null, path: null, host: null };
   const is = (arg) => arg !== null && (r.host === arg || r.hostname === arg || !r.web && r.hostname === arg.replace(/:\d+$/, ""));
   let service = null;
-  if (r.hostname === "gitlab.com" || is(gitlabHostArg)) service = "gitlab";
+  if (r.hostname === "gitlab.com" || is(gitlabHostArg))
+    service = "gitlab";
   else if (BACKLOG_HOST.test(r.hostname) || is(backlogHostArg))
     service = "backlog";
-  else if (ARTIFACTS_HOST.test(r.hostname)) service = "artifacts";
-  if (!service) return { service: null, path: null, host: null };
+  else if (ARTIFACTS_HOST.test(r.hostname))
+    service = "artifacts";
+  if (!service)
+    return { service: null, path: null, host: null };
   let p = r.path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
-  if (r.web && service !== "gitlab") p = p.replace(/^git\//, "");
+  if (r.web && service !== "gitlab")
+    p = p.replace(/^git\//, "");
   const segments = p.split("/");
   const valid = segments.every(Boolean) && (service === "gitlab" ? segments.length >= 2 : segments.length === 2);
   return { service, path: valid ? p : null, host: r.host };
@@ -597,11 +609,10 @@ function ghExitZero(args) {
 }
 var ghInstalled = ghExitZero(["--version"]);
 var ghHost = githubHostArg ?? remoteHost;
-var ghAuthenticated = ghInstalled && ghExitZero(
-  ghHost ? ["auth", "status", "--hostname", ghHost] : ["auth", "status"]
-);
+var ghAuthenticated = ghInstalled && ghExitZero(ghHost ? ["auth", "status", "--hostname", ghHost] : ["auth", "status"]);
 function ghVersionOf() {
-  if (!ghInstalled) return null;
+  if (!ghInstalled)
+    return null;
   try {
     const res = spawnSync2("gh", ["--version"], { encoding: "utf8" });
     return res.stdout?.match(/gh version (\d+\.\d+\.\d+)/)?.[1] ?? null;
@@ -613,9 +624,10 @@ var ghVersion = ghVersionOf();
 function versionGte(a, b) {
   const pa = a.split(".").map(Number);
   const pb = b.split(".").map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+  for (let i = 0;i < Math.max(pa.length, pb.length); i++) {
     const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff !== 0) return diff > 0;
+    if (diff !== 0)
+      return diff > 0;
   }
   return true;
 }
@@ -624,7 +636,7 @@ var CLI_TIMEOUT_MS = 1e4;
 function runCli(cmd, args) {
   try {
     const res = spawnSync2(cmd, args, {
-      cwd: isDir(startDir) ? startDir : void 0,
+      cwd: isDir(startDir) ? startDir : undefined,
       encoding: "utf8",
       timeout: CLI_TIMEOUT_MS,
       stdio: ["ignore", "pipe", "ignore"],
@@ -651,29 +663,23 @@ function cliState(cmd, relevant, authArgs) {
 }
 var glabHost = gitlabHostArg ?? (remoteService === "gitlab" ? remote.host : null) ?? "gitlab.com";
 var backlogHost = (backlogHostArg ?? (remoteService === "backlog" ? remote.host : null))?.replace(/^([^./]+)\.git\.(backlog\.(?:com|jp))$/, "$1.$2");
-var glab = cliState(
-  "glab",
-  gitlabHostArg !== null || remoteService === "gitlab",
-  ["auth", "status", "--hostname", glabHost]
-);
-var bee = cliState(
-  "bee",
-  backlogHostArg !== null || remoteService === "backlog",
-  [
-    "user",
-    "me",
-    "--json",
-    "id",
-    ...backlogHost ? ["--space", backlogHost] : []
-  ]
-);
+var glab = cliState("glab", gitlabHostArg !== null || remoteService === "gitlab", ["auth", "status", "--hostname", glabHost]);
+var bee = cliState("bee", backlogHostArg !== null || remoteService === "backlog", [
+  "user",
+  "me",
+  "--json",
+  "id",
+  ...backlogHost ? ["--space", backlogHost] : []
+]);
 var unquote = (v) => v.replace(/^(["'])(.*)\1$/, "$2");
 function parseTopLevel(src) {
   const top = {};
-  const lines = src.split("\n");
-  for (let i = 0; i < lines.length; i++) {
+  const lines = src.split(`
+`);
+  for (let i = 0;i < lines.length; i++) {
     const m = lines[i].match(/^([A-Za-z_][\w-]*):\s*(.*)$/);
-    if (!m) continue;
+    if (!m)
+      continue;
     let value = m[2].trim();
     if (!value) {
       const items = [];
@@ -707,13 +713,11 @@ var tplDir = repoRoot ? path2.join(repoRoot, ".github", "ISSUE_TEMPLATE") : null
 if (tplDir) {
   const files = readdirSafe(tplDir);
   const read = (f) => readFileSafe(path2.join(tplDir, f));
-  templates = files.filter((f) => /\.(md|ya?ml)$/.test(f) && f !== "config.yml").map((f) => ({ f, content: read(f) })).filter(
-    (entry) => entry.content !== null
-  ).map(({ f, content }) => parseTemplate(f, content));
+  templates = files.filter((f) => /\.(md|ya?ml)$/.test(f) && f !== "config.yml").map((f) => ({ f, content: read(f) })).filter((entry) => entry.content !== null).map(({ f, content }) => parseTemplate(f, content));
   const configRaw = files.includes("config.yml") ? read("config.yml") : null;
   if (configRaw !== null) {
     const config = parseTopLevel(configRaw);
-    if (config.blank_issues_enabled !== void 0) {
+    if (config.blank_issues_enabled !== undefined) {
       blankIssuesEnabled = config.blank_issues_enabled !== "false";
     }
   }
@@ -728,19 +732,21 @@ var intentsDirPath = repoRoot ? path2.join(repoRoot, "docs", "intents") : null;
 var intentsDir = intentsDirPath && isDir(intentsDirPath) ? intentsDirPath : null;
 function parseIntentTopLevel(block) {
   const top = {};
-  for (const line of block.split("\n")) {
+  for (const line of block.split(`
+`)) {
     const m = line.match(/^([A-Za-z_][\w-]*):\s*(.*)$/);
-    if (m) top[m[1]] = m[2].trim();
+    if (m)
+      top[m[1]] = m[2].trim();
   }
   return top;
 }
 function parseIntentDoc(file, content) {
-  const block = content.match(
-    /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
-  )?.[1];
-  if (block === void 0) return null;
+  const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)?.[1];
+  if (block === undefined)
+    return null;
   const top = parseIntentTopLevel(block.replace(/\r/g, ""));
-  if (top.intent === void 0) return null;
+  if (top.intent === undefined)
+    return null;
   const title = content.match(/^# intent:\s*(.*)$/m)?.[1]?.trim() ?? null;
   return {
     file,
@@ -754,48 +760,45 @@ function parseIntentDoc(file, content) {
 var existingIntents = [];
 if (intentsDir) {
   for (const name of readdirSafe(intentsDir)) {
-    if (!name.endsWith(".md")) continue;
+    if (!name.endsWith(".md"))
+      continue;
     const content = readFileSafe(path2.join(intentsDir, name));
-    if (content === null) continue;
+    if (content === null)
+      continue;
     const parsed = parseIntentDoc(name, content);
-    if (parsed) existingIntents.push(parsed);
+    if (parsed)
+      existingIntents.push(parsed);
   }
 }
 var contextDocs = [
   path2.join(docRoot, "CLAUDE.md"),
   path2.join(docRoot, "README.md")
 ].filter((p) => isFile(p));
-console.log(
-  JSON.stringify(
-    {
-      isGitRepo,
-      repoRoot,
-      remoteUrl,
-      remoteHost,
-      repoSlug,
-      remoteService,
-      remotePath,
-      ghInstalled,
-      ghVersion,
-      ghAuthenticated,
-      ghAttachSupported,
-      glab,
-      bee,
-      templates,
-      blankIssuesEnabled,
-      docRoot,
-      configWarnings,
-      projectDocs: {
-        architecture: architecturePath,
-        metatronConfig,
-        domainsReadable: domains.domains !== null,
-        domainCount: domains.domains ? Object.keys(domains.domains).length : 0
-      },
-      intentsDir,
-      existingIntents,
-      contextDocs
-    },
-    null,
-    2
-  )
-);
+console.log(JSON.stringify({
+  isGitRepo,
+  repoRoot,
+  remoteUrl,
+  remoteHost,
+  repoSlug,
+  remoteService,
+  remotePath,
+  ghInstalled,
+  ghVersion,
+  ghAuthenticated,
+  ghAttachSupported,
+  glab,
+  bee,
+  templates,
+  blankIssuesEnabled,
+  docRoot,
+  configWarnings,
+  projectDocs: {
+    architecture: architecturePath,
+    metatronConfig,
+    domainsReadable: domains.domains !== null,
+    domainCount: domains.domains ? Object.keys(domains.domains).length : 0
+  },
+  intentsDir,
+  existingIntents,
+  contextDocs
+}, null, 2));

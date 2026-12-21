@@ -21,10 +21,21 @@ export const configDir = (env = process.env): string =>
 
 export const encodePath = (p: string): string => p.replace(/[^A-Za-z0-9]/g, "-")
 
+// git を探す PATH は、絶対パスの要素だけに絞る。空の PATH を Node は「git なし」と扱うが、
+// Bun は既定の PATH で git を起動する。空の要素と相対の要素は cwd の git を起動し得るので外す。
+// Windows の PATH の名前は Path のことがあるので、大文字小文字を区別せずに探し、元の名前のまま差し替える
 const git = (cwd: string, args: string[]): string | undefined => {
+  const key =
+    Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH"
+  const gitPath = (process.env[key] ?? "")
+    .split(path.delimiter)
+    .filter((e) => path.isAbsolute(e))
+    .join(path.delimiter)
+  if (gitPath === "") return undefined
   try {
     return execFileSync("git", ["-C", cwd, ...args], {
       encoding: "utf8",
+      env: { ...process.env, [key]: gitPath },
       stdio: ["ignore", "pipe", "ignore"]
     })
   } catch {

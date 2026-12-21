@@ -3,19 +3,42 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm -r build",
+    "build": "bun run --filter '*' build",
     "test": "vitest run",
     "test:changed": "bash scripts/test-changed.sh",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.build.json",
     "lint": "biome check . && node plugins/metatron/scripts/metatron.mjs check",
     "lint:fix": "biome check --write ."
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.0",
+    "@types/bun": "^1.4.5",
     "@types/node": "^26.0.0",
     "esbuild": "^0.28.1",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3",
     "vitest": "^4.1.10"
-  }
+  },
+  "workspaces": [
+    "plugins/agent-policy",
+    "plugins/basic-design",
+    "plugins/codiel",
+    "plugins/chat-history",
+    "plugins/gh-utility",
+    "plugins/pitcrew",
+    "plugins/raphael",
+    "plugins/prefetch",
+    "plugins/guidepost",
+    "plugins/prompt-smith",
+    "plugins/metatron",
+    "plugins/jevriel",
+    "plugins/native-japanese",
+    "plugins/better-agentics",
+    "plugins/cogni-code",
+    "plugins/webcraft",
+    "plugins/raziel"
+  ],
+  "trustedDependencies": [
+    "esbuild"
+  ]
 }

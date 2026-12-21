@@ -40,14 +40,10 @@ function setupMappedRun(phase: string): string {
   return root
 }
 
-test("R-1: implement・mapped・domain x で、E2E のレポートはドメイン境界の外でも通す", () => {
+test("R-1: implement・mapped・domain x で、E2E のレポートを通す", () => {
   const root = setupMappedRun("implement")
   expect(decision(root, `${REPORT_DIR}/summary.md`)).toBe(null)
   expect(decision(root, `${REPORT_DIR}/results.json`)).toBe(null)
-  // 免除が効きすぎていないこと: reports/ の外の範囲外のパスは従来どおり ask
-  const r = hook(root, "Write", path.join(root, "src/y/a.ts"))
-  expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toContain("担当範囲外")
 })
 
 test("R-2: implement・mapped・domain x で、仕様のディレクトリの cases.md はテストの保護が免除より先に効く", () => {
@@ -64,9 +60,9 @@ test("R-3: test-loop・domain なしで、E2E のレポートの failure.md は�
   expect(decision(root, `${REPORT_DIR}/failure.md`)).toBe(null)
 })
 
-test("R-4: design で runsDir が notes/runs なら、docs/ の外の <runsDir>/ を通す", () => {
+test("R-4: intent-sync で runsDir が notes/runs なら、docs/ の外の <runsDir>/ を通す", () => {
   const root = setupRun()
-  advanceRunTo(root, "design")
+  advanceRunTo(root, "intent-sync")
   writeConfig(root, JSON.stringify({ runsDir: "notes/runs" }))
   expect(decision(root, "notes/runs/demo/design.md")).toBe(null)
   // runsDir の外のコード領域は従来どおり ask
@@ -77,7 +73,7 @@ test("R-5: implement・mapped・domain x で、<runsDir>/ への書き込みは 
   const root = setupMappedRun("implement")
   const r = hook(root, "Write", path.join(root, RUN_DOC("dev-plan.md")))
   expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toBe(
+  expect(r?.permissionDecisionReason).toContain(
     `run の文書(${RUN_DOC("dev-plan.md")})は文書フェーズで書きます(implement 中の変更は想定外)`
   )
 })
@@ -87,14 +83,14 @@ test("R-6: review で <runsDir>/ への書き込みは、現行の pr・review�
   advanceRunTo(root, "review")
   const r = hook(root, "Write", path.join(root, RUN_DOC("design.md")))
   expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toBe(
+  expect(r?.permissionDecisionReason).toContain(
     `フェーズ review 中の ${RUN_DOC("design.md")} への書き込みは想定外です`
   )
 })
 
-test("R-7: design で config.json の runsDir が /abs なら、<runsDir>/ の規則だけを外す", () => {
+test("R-7: intent-sync で config.json の runsDir が /abs なら、<runsDir>/ の規則だけを外す", () => {
   const root = setupRun()
-  advanceRunTo(root, "design")
+  advanceRunTo(root, "intent-sync")
   writeConfig(root, JSON.stringify({ runsDir: "/abs" }))
   expect(decision(root, "notes/runs/demo/design.md")).toBe("ask")
   // docs/ と .codiel/ を通す規則は残る
@@ -121,7 +117,7 @@ test("R-9: test-code の worktree の中の <runsDir>/ への書き込みは、w
   })
   const r = hook(wt, "Write", path.join(wt, RUN_DOC("design.md")))
   expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toBe(
+  expect(r?.permissionDecisionReason).toContain(
     `run の文書(${RUN_DOC("design.md")})は文書フェーズで書きます(test-code 中の変更は想定外)`
   )
   // 同じ worktree のテストファイルは W-6 のとおり通す

@@ -1,6 +1,7 @@
 ---
 name: api-list
 description: ユーザーが API 一覧・インターフェース一覧(エンドポイント定義書)の作成を依頼したときに必ず使用するスキル。ユーザーとのブレインストーミングでエンドポイントを練り上げ、Markdown の一覧表として docs/design/api/ に生成する。明示的な依頼があったときのみ使い、自律的には発動しない。
+allowed-tools: Bash(basic-design-run check-drive-config.mjs *), PowerShell(basic-design-run check-drive-config.mjs *)
 ---
 
 # API List — API/IF 一覧の作成

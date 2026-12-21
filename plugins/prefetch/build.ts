@@ -1,14 +1,42 @@
-import esbuild from "esbuild"
+import { readFile } from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
 
-await esbuild.build({
-  bundle: true,
-  entryPoints: {
-    "check-prefetch-manifest": "./src/check-prefetch-manifest.ts"
-  },
-  outdir: "./scripts",
-  outExtension: { ".js": ".mjs" },
-  platform: "node",
-  format: "esm",
-  sourcemap: false,
-  target: "node22"
-})
+const name = "check-prefetch-manifest"
+const pluginDir = import.meta.dir
+const repoRoot = path.resolve(pluginDir, "../..")
+// 出力のコメントはカレントディレクトリからの相対パスで書かれるので、どこから実行しても同じにする
+process.chdir(pluginDir)
+const outdir = path.join(pluginDir, "scripts")
+
+try {
+  const result = await Bun.build({
+    entrypoints: [path.join(pluginDir, "src", `${name}.ts`)],
+    outdir,
+    naming: `${name}.mjs`,
+    target: "node",
+    format: "esm"
+  })
+  if (!result.success) {
+    console.error(`build failed: ${name}`)
+    for (const log of result.logs) console.error(String(log))
+    process.exit(1)
+  }
+} catch (error) {
+  console.error(`build failed: ${name}`)
+  console.error(error)
+  process.exit(1)
+}
+
+// Bun は CJS の依存の __filename を、ビルドした機械の絶対パスに置き換える。
+// Windows では文字列の中で \\ にエスケープされるので、その形でも探す。ルートのディレクトリ(HOME=/ など)は外す。
+const roots = [repoRoot, os.homedir()].filter(
+  (p) => p && path.parse(p).root !== p
+)
+const leakedPaths = roots.flatMap((p) => [p, JSON.stringify(p).slice(1, -1)])
+const file = path.join(outdir, `${name}.mjs`)
+const text = await readFile(file, "utf8")
+if (leakedPaths.some((p) => text.includes(p))) {
+  console.error(`absolute path leaked into output: ${file}`)
+  process.exit(1)
+}

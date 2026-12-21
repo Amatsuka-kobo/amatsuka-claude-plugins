@@ -1,13 +1,13 @@
 {
   "name": "cogni-code-scripts",
-  "version": "0.2.0-dev",
+  "version": "0.2.1-dev",
   "description": "cogni-code — LSP の読み取りと診断の取得を提供する MCP サーバー",
   "type": "module",
   "private": true,
   "main": "dist/server.mjs",
   "author": "Phyllis",
   "license": "UNLICENSED",
-  "scripts": { "build": "tsx build.ts" },
+  "scripts": { "build": "bun run build.ts" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "zod": "^4.4.3"

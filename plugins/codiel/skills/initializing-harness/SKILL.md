@@ -30,8 +30,8 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 |---|---|---|
 | B | `CLAUDE.md` / `.claude/rules/codiel.md` | 下の比較コマンドが成功し、かつ `.claude/rules/codiel.md` が存在しない |
 | C | `.codiel/config.json`・`raguel.config.yaml` | `config.json` が JSON オブジェクトとして読め、`raguel` キーが無く、`raguel.config.yaml` が無い |
-| D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`node <plugin-root>/scripts/codiel-state.mjs gitignore` の `missing` が空(`config.json` 不正で失敗したときは理由を控えて未充足とする) |
-| S | `.codiel/config.json` の `ticket`・`vcs` | `config.json` に `ticket` と `vcs` のキーがどちらもあり、`node <plugin-root>/scripts/codiel-state.mjs config` が成功し、手順2(b) の2の表で必要な値が揃っている |
+| D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`codiel-run codiel-state.mjs gitignore` の `missing` が空(`config.json` 不正で失敗したときは理由を控えて未充足とする) |
+| S | `.codiel/config.json` の `ticket`・`vcs` | `config.json` に `ticket` と `vcs` のキーがどちらもあり、`codiel-run codiel-state.mjs config` が成功し、手順2(b) の2の表で必要な値が揃っている |
 | L | 連携するサービスの `codiel`・`story`・`subtask` ラベル | 下の L の対象ごとに、「リポジトリを確かめる」が確かめられないと返すか、「ラベルを確かめる」の結果に要るラベルそれぞれと一致する名前がある。対象が無ければ揃っている |
 
 - B の比較コマンド(`## Codiel` 行から次の `## ` 見出し直前または末尾までを取り、CR と空行差を除いて比べる):
@@ -129,7 +129,7 @@ bash <plugin-root>/scripts/install-harness.sh
 
 ## 3. `.gitignore` の整備
 
-1. カレントディレクトリの `.gitignore` に対し `node <plugin-root>/scripts/codiel-state.mjs gitignore` を実行する(`{ path, required, missing }` が返る)。
+1. カレントディレクトリの `.gitignore` に対し `codiel-run codiel-state.mjs gitignore` を実行する(`{ path, required, missing }` が返る)。
 2. `missing` が空でなければ、既存行を変えずに末尾へ `# codiel` と `missing` の行を追加する差分(新規は全文)を示し、承認を得て書く(`<runsDir>/` は共有資産のため追加しない)。
 3. `git check-ignore -q .codiel/config.json` が成功するとき(`.codiel/` 行などで `config.json` まで無視されるとき)は、自動変更せず事実を示して扱いを AskUserQuestion で聞く。
 

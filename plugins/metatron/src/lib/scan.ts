@@ -16,7 +16,7 @@
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import { findDocRoot } from "./config.js"
+import { findDocRoot, gitSpawnEnv } from "./config.js"
 import { pathInside, readRealFile, realFileInside } from "./inside-root.js"
 
 // ---------------------------------------------------------------------------
@@ -696,7 +696,8 @@ export const GIT_REPOSITORY_ENV_KEYS: readonly string[] = [
  * `--directory` は、中身がすべて ignore 済みのディレクトリも `dir/` の 1 件にまとめる。
  */
 function gitIgnoredPaths(root: string): ReadonlySet<string> | null {
-  const env = { ...process.env }
+  const env = gitSpawnEnv()
+  if (env === null) return null
   for (const key of GIT_REPOSITORY_ENV_KEYS) delete env[key]
   try {
     const res = spawnSync(
