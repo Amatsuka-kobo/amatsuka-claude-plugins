@@ -21,6 +21,8 @@ pitcrew のターミナル TUI ビューア(`pitcrew watch`)の起動方法を�
    node "<CLAUDE_PLUGIN_ROOT の絶対パス>/scripts/watch.mjs" --dir "<プロジェクトルートの絶対パス>"
    ```
 
+   別の実行環境で動かすときは、`node` を `bun` か `deno run -A` に替える。
+
 3. 併せて次を伝える:
    - 「このコマンドはあなたのターミナルで直接実行してください。TUI は
      キー入力を伴う対話型ツールのため、Claude はこの中では操作できません」
