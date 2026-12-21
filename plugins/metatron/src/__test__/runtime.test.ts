@@ -156,6 +156,18 @@ describe("hooks.json の1行で、選んだ実行環境の hook が node と同�
     expect(r.stderr).toContain("AMATSUKA_JS_RUNTIME must be node, bun or deno")
   }, 40_000)
 
+  test("guard-docs と inject-folder-context は、起動に失敗してもツールを止めない(onFailure: continue)", () => {
+    for (const matcher of [
+      "Edit|Write|NotebookEdit",
+      "Read|Write|Edit|NotebookEdit|Bash"
+    ]) {
+      const group = hooksJson.hooks.PreToolUse.find(
+        (g) => g.matcher === matcher
+      )
+      expect(group?.hooks[0].onFailure, matcher).toBe("continue")
+    }
+  })
+
   // bun test に test.runIf は無いので skipIf で書く
   test.skipIf(process.env.LAUNCHERS_REQUIRE_ALL_RUNTIMES !== "1")(
     "CI では node・bun・deno と sh・pwsh が揃っている",
