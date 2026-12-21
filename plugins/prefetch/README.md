@@ -6,9 +6,13 @@ CPU の投機実行と同様に、「次に必要になりそうで、外れて�
 
 ## 動作要件
 
-フックとスクリプトは Node.js で動作します。`node` が PATH 上にあり、バージョンが 22 以上である必要があります。
+フックのスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` で選び、未設定なら Node.js を使います。
 
-Claude Code 本体はネイティブバイナリで配布され Node.js を同梱しないため、未導入の場合は別途インストールしてください。
+- 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
+- Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
+- Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。
+
+Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
 
 ## 導入
 
@@ -113,6 +117,9 @@ manifest を更新するのはメインエージェントだけです。先行�
 plugins/prefetch/
 ├── .claude-plugin/
 │   └── plugin.json
+├── bin/
+│   ├── prefetch-run
+│   └── prefetch-run.ps1
 ├── hooks/
 │   └── hooks.json
 ├── src/
@@ -131,5 +138,5 @@ plugins/prefetch/
 
 ## 開発
 
-- ソース: `src/`(TypeScript)。`pnpm build` で `scripts/*.mjs` にバンドル(git 管理)
+- ソース: `src/`(TypeScript)。`bun run build.ts`(`pnpm build`)で `scripts/*.mjs` にバンドル(git 管理)
 - テスト、型検査、lint はリポジトリルートで `pnpm test`、`pnpm typecheck`、`pnpm lint`
