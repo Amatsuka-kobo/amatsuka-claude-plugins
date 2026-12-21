@@ -52,7 +52,7 @@ AskUserQuestion で次を確認する:
 
 - 各ノードの視覚種別 `kind` を確認する。ユーザーが判断しない場合はラベル・icon・ゾーンから推定候補を提示して確認し、確定値を spec に明示する。エンティティの推奨値は `entity`。
 
-承認された内容を `references/spec-schema.md` のスキーマに従って spec JSON にまとめ、Write で `${CLAUDE_PLUGIN_DATA}/tmp/<図の名前>.spec.json` に書き出す。ファイル名はケバブケース(例: `order-system.spec.json`)。spec は保存先に置かない。生成物の名前は、spec のファイル名から `.spec.json` を除いたものになる。保存先に同名の `.drawio` / `.html` が既にあるときは、上書きせず別の名前をユーザーと決める。
+承認された内容を `references/spec-schema.md` のスキーマに従って spec JSON にまとめ、Write で `${CLAUDE_PLUGIN_DATA}/tmp/<図の名前>.spec.json` に書き出す。ファイル名はケバブケース(例: `order-system.spec.json`)。spec は保存先に置かない。同名の spec が前回から残っているときは、先に Read してから Write で上書きする。`${CLAUDE_PLUGIN_DATA}` が置き換わらない環境では、プラグインのディレクトリの外にある書き込み可能なディレクトリに spec を置く。生成物の名前は、spec のファイル名から `.spec.json` を除いたものになる。保存先に同名の `.drawio` / `.html` が既にあるときは、上書きせず別の名前をユーザーと決める。
 
 この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。
 
