@@ -1,6 +1,6 @@
-// 全プラグインの hooks.json の1行と MCP サーバーの宣言を、AMATSUKA_JS_RUNTIME で選んだ実行環境で実際に動かす。
+// 全プラグインの hooks.json・grok-hooks.json の1行と MCP サーバーの宣言を、AMATSUKA_JS_RUNTIME で選んだ実行環境で実際に動かす。
 // 選んだ実行環境だけが PATH に残るようにして流し、ほかの実行環境に頼らずに動くことと、
-// node(PATH はそのまま)で流したときと同じ出力になることを確かめる。
+// node(PATH はそのまま)で流したときと同じ標準出力・標準エラーになることを確かめる。
 // RUNTIME_SMOKE_RUNTIME に node・bun・deno のどれかを入れると、その実行環境だけを流す(CI のマトリクス)。
 // 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の1〜3と5を参照。
 // 他のプラグインのファイルはファイルとして読んで起動するだけで、import はしない。
@@ -51,12 +51,14 @@ function pathWithOnly(runtime: string): string {
 function makeEnv(
   runtime: string,
   searchPath: string,
-  dirs: { home: string; project: string; data: string },
+  dirs: { home: string; project: string; data: string; tmp: string },
   pluginRoot: string
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(process.env)) {
-    if (/^(CLAUDE_|AMATSUKA_)/.test(k) || /^path$/i.test(k)) continue
+    // Windows の環境変数は大文字と小文字を区別しないので、Path・Temp のような別の綴りも除く
+    if (/^(CLAUDE_|AMATSUKA_)/.test(k) || /^(path|tmpdir|temp|tmp)$/i.test(k))
+      continue
     env[k] = v
   }
   return {
@@ -64,6 +66,10 @@ function makeEnv(
     PATH: searchPath,
     HOME: dirs.home,
     USERPROFILE: dirs.home,
+    // native-japanese は差し戻した違反を一時ディレクトリに記録し、同じ違反を2度目は差し戻さない
+    TMPDIR: dirs.tmp,
+    TEMP: dirs.tmp,
+    TMP: dirs.tmp,
     CLAUDE_PLUGIN_ROOT: pluginRoot,
     CLAUDE_PLUGIN_DATA: dirs.data,
     CLAUDE_PROJECT_DIR: dirs.project,
@@ -73,13 +79,14 @@ function makeEnv(
   }
 }
 
-/** 実行ごとに、空のプロジェクト(git リポジトリ)・HOME・プラグインのデータの置き場を同じパスに作り直す */
+/** 実行ごとに、空のプロジェクト(git リポジトリ)・HOME・プラグインのデータの置き場・一時ディレクトリを同じパスに作り直す */
 function freshDirs(base: string) {
   fs.rmSync(base, { recursive: true, force: true })
   const dirs = {
     home: path.join(base, "home"),
     project: path.join(base, "project"),
-    data: path.join(base, "data")
+    data: path.join(base, "data"),
+    tmp: path.join(base, "tmp")
   }
   for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true })
   spawnSync("git", ["init", "-q", dirs.project], { stdio: "ignore" })
@@ -93,30 +100,40 @@ function freshDirs(base: string) {
 type Hook = { type: string; command?: string }
 type Group = { matcher?: string; hooks: Hook[] }
 
+// Grok Build 向けの grok-hooks.json も、Claude Code と同じ形の入力を受け取るので同じように流す
+const HOOK_FILES = [
+  { host: "claude", name: "hooks.json" },
+  { host: "grok", name: "grok-hooks.json" }
+]
+
 const hookCases = fs
   .readdirSync(pluginsDir)
   .sort()
-  .flatMap((plugin) => {
-    const file = path.join(pluginsDir, plugin, "hooks", "hooks.json")
-    if (!fs.existsSync(file)) return []
-    const json = JSON.parse(fs.readFileSync(file, "utf8")) as {
-      hooks: Record<string, Group[]>
-    }
-    return Object.entries(json.hooks).flatMap(([event, groups]) =>
-      groups.flatMap((g, gi) =>
-        g.hooks
-          .filter((h) => h.type === "command" && h.command)
-          .map((h, hi) => ({
-            plugin,
-            event,
-            matcher: g.matcher ?? "",
-            command: h.command as string,
-            id: `${plugin}-${event}-${gi}-${hi}`,
-            key: [plugin, event, g.matcher].filter(Boolean).join(" ")
-          }))
+  .flatMap((plugin) =>
+    HOOK_FILES.flatMap(({ host, name }) => {
+      const file = path.join(pluginsDir, plugin, "hooks", name)
+      if (!fs.existsSync(file)) return []
+      const json = JSON.parse(fs.readFileSync(file, "utf8")) as {
+        hooks: Record<string, Group[]>
+      }
+      const prefix = host === "claude" ? plugin : `${plugin} ${host}`
+      return Object.entries(json.hooks).flatMap(([event, groups]) =>
+        groups.flatMap((g, gi) =>
+          g.hooks
+            .filter((h) => h.type === "command" && h.command)
+            .map((h, hi) => ({
+              plugin,
+              host,
+              event,
+              matcher: g.matcher ?? "",
+              command: h.command as string,
+              id: `${prefix.replace(" ", "-")}-${event}-${gi}-${hi}`,
+              key: [prefix, event, g.matcher].filter(Boolean).join(" ")
+            }))
+        )
       )
-    )
-  })
+    })
+  )
 
 /** matcher に当たる最初の名前。正規表現の形(^(A|B)$)と * にも対応する */
 function firstName(matcher: string, fallback: string): string {
@@ -186,12 +203,64 @@ type Fixture = {
  * 最小の入力では何も出さずに終わるプラグインに、出力を返す入力を1行ずつ与える。
  * 出力が無いと、hook が本来の処理まで進んだかを確かめられない。キーは「プラグイン イベント matcher」
  */
+const architecture = "# ARCHITECTURE\n\n## システム概要\n\nスモーク用。\n"
+// metatron は正本への編集を拒否し、paths.architecture に挙げたフォルダのファイルを扱うときに本文を載せる
+const metatronGuard: Fixture = {
+  input: {
+    tool_input: {
+      file_path: "ARCHITECTURE.md",
+      old_string: "スモーク",
+      new_string: "smoke"
+    }
+  },
+  files: { "ARCHITECTURE.md": architecture }
+}
+const metatronFolder: Fixture = {
+  input: { tool_input: { file_path: "pkg/a.ts" } },
+  files: {
+    "metatron.config.json": JSON.stringify({
+      paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+    }),
+    "pkg/ARCHITECTURE.md": architecture,
+    "pkg/a.ts": ""
+  }
+}
+// native-japanese は書き込んだ日本語の違反を差し戻す
+const nativeJapaneseCheck: Fixture = {
+  input: {
+    tool_input: {
+      file_path: "README.md",
+      content: "まとめると、このテストは通ります。\n"
+    }
+  },
+  files: { "README.md": "まとめると、このテストは通ります。\n" }
+}
+const guidepostQuestion = {
+  ".guidepost/queue/questions/20260727T120000000.md":
+    "---\ntourId: 20260727-120000-abcdef0\nstopId: stop-02\ncreatedAt: 2026-07-27T12:00:00.000Z\n---\nこの変更が必要な理由は？\n"
+}
+
 const fixtures: Record<string, Fixture> = {
   "agent-policy SessionStart": {
     env: { AMATSUKA_AGENT_AUTO_INJECTION: "claude" }
   },
+  "agent-policy PreToolUse Edit|Write|NotebookEdit|mcp__.*": {
+    env: { AMATSUKA_AGENT_DELEGATION_GATE: "1" },
+    files: {
+      ".claude/agent-policy/delegation-gate.json": JSON.stringify({
+        denyGlobs: ["README.md"]
+      })
+    }
+  },
   "better-agentics SessionStart": {
     env: { AMATSUKA_AGENT_ENABLE_ORCHESTRATION: "1" }
+  },
+  "better-agentics SubagentStart": {
+    env: { AMATSUKA_AGENT_ENABLE_ORCHESTRATION: "1" },
+    files: {
+      ".claude/agents/general-purpose.md":
+        "---\nname: general-purpose\nbetter-agentics-role: complex-impl\n---\n\nスモーク用。\n"
+    }
   },
   "chat-history Stop": {
     files: {
@@ -204,10 +273,23 @@ const fixtures: Record<string, Fixture> = {
       tool_input: { command: "git push --force origin feature" }
     }
   },
-  "guidepost Stop": {
+  "guidepost Stop": { files: guidepostQuestion },
+  "guidepost PreToolUse *": { files: guidepostQuestion },
+  "metatron SubagentStart": { files: { "ARCHITECTURE.md": architecture } },
+  "metatron PreToolUse Edit|Write|NotebookEdit": metatronGuard,
+  "metatron PreToolUse Read|Write|Edit|NotebookEdit|Bash": metatronFolder,
+  "metatron grok PreToolUse ^(write|search_replace|Write|Edit|NotebookEdit)$":
+    metatronGuard,
+  "metatron grok PreToolUse ^(read_file|write|search_replace|run_terminal_command|Read|Write|Edit|NotebookEdit|Bash)$":
+    metatronFolder,
+  "native-japanese PostToolUse ^(Write|Edit|MultiEdit|NotebookEdit|mcp__.+__(replace_content|replace_symbol_body|insert_after_symbol|insert_before_symbol|replace_in_files|create_text_file|replace_lines|insert_at_line))$":
+    nativeJapaneseCheck,
+  "native-japanese grok PostToolUse ^(write|search_replace|Write|Edit|MultiEdit)$":
+    nativeJapaneseCheck,
+  "pitcrew PreToolUse Write|Edit": {
     files: {
-      ".guidepost/queue/questions/20260727T120000000.md":
-        "---\ntourId: 20260727-120000-abcdef0\nstopId: stop-02\ncreatedAt: 2026-07-27T12:00:00.000Z\n---\nこの変更が必要な理由は？\n"
+      ".pitcrew/comments/c-001.md":
+        "---\nurgency: urgent\npaths: README.md\n---\n急ぎのやつ。\n"
     }
   },
   "pitcrew Stop": {
@@ -229,6 +311,30 @@ const fixtures: Record<string, Fixture> = {
     }
   }
 }
+
+/** fixtures を与えても node の基準で何も出さない行の id。hookCases の並びで書く */
+const SILENT_HOOKS = [
+  // 進行中の run の状態を作らないと止めない
+  "codiel-PreToolUse-1-0",
+  "codiel-Stop-0-0",
+  // 注入済みの記録を消すだけ
+  "metatron-SessionStart-1-0",
+  "metatron-PostCompact-0-0",
+  "metatron-grok-SessionStart-0-0",
+  "metatron-grok-PostCompact-0-0",
+  "metatron-grok-PostCompact-0-1",
+  // レビューの材料をファイルに書くだけ
+  "pitcrew-SubagentStop-0-0",
+  "pitcrew-PostToolUse-0-0",
+  "pitcrew-PostToolUse-1-0",
+  "pitcrew-PostToolUseFailure-0-0",
+  // 失敗をファイルに記録するだけ
+  "raphael-PostToolUse-0-0",
+  "raphael-PostToolUseFailure-0-0",
+  // 蒸留を待つ失敗の記録と統計を作らないと案内しない
+  "raphael-UserPromptSubmit-0-0",
+  "raphael-Stop-0-0"
+]
 
 type Shell = {
   name: string
@@ -300,18 +406,27 @@ function runHook(
       ...fixture.input
     })
   )
+  // PowerShell は出力の改行を CRLF にすることがある
+  let stdout = String(r.stdout ?? "")
+    .replace(/\r\n/g, "\n")
+    .trimEnd()
+  // chat-history は実行ごとに UUID を振るので、比べる前に伏せる
+  if (c.plugin === "chat-history")
+    stdout = stdout.replace(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
+      "<uuid>"
+    )
   return {
     status: r.status,
-    // PowerShell は出力の改行を CRLF にすることがある。chat-history は実行ごとに UUID を振るので、比べる前に伏せる
-    stdout: String(r.stdout ?? "")
-      .replace(/\r\n/g, "\n")
-      .replace(
-        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
-        "<uuid>"
-      )
-      .trimEnd(),
-    stderr: String(r.stderr ?? "") + (r.error ? String(r.error) : "")
+    stdout,
+    stderr: normalizeStderr(String(r.stderr ?? "")),
+    error: r.error ? String(r.error) : ""
   }
+}
+
+/** 実行環境の違いで必ず出る行を除いた標準エラー */
+function normalizeStderr(s: string): string {
+  return s.replace(/\r\n/g, "\n").trimEnd()
 }
 
 // node で、PATH をそのままにして sh で流した結果を基準にする
@@ -345,13 +460,16 @@ describe("実行環境の揃い", () => {
       expect(whichSync(other, p), `${other} が PATH に残る`).toBe("")
   })
 
-  test("hooks.json を持つ全プラグインの1行を流す", () => {
+  test.each(HOOK_FILES)("$name を持つ全プラグインの1行を流す", ({
+    host,
+    name
+  }) => {
     const withHooks = fs
       .readdirSync(pluginsDir)
-      .filter((p) =>
-        fs.existsSync(path.join(pluginsDir, p, "hooks", "hooks.json"))
-      )
-    expect(new Set(hookCases.map((c) => c.plugin))).toEqual(new Set(withHooks))
+      .filter((p) => fs.existsSync(path.join(pluginsDir, p, "hooks", name)))
+    expect(
+      new Set(hookCases.filter((c) => c.host === host).map((c) => c.plugin))
+    ).toEqual(new Set(withHooks))
   })
 
   test("入力の上書きは hooks.json にある1行を指す", () => {
@@ -368,25 +486,37 @@ describe("実行環境の揃い", () => {
     )
     expect(silent).toEqual([])
   }, 300_000)
+
+  // 出力が空の行は、例外で落ちても fail-open で exit 0 なら通ってしまう。
+  // 空と分かっている行を一覧に持ち、出力が消えた行や、新しく出すようになった行を見逃さない
+  test("node の基準で出力が空の行は、一覧のとおり", () => {
+    const silent = hookCases
+      .filter((c) => referenceOf(c).stdout === "")
+      .map((c) => c.id)
+    expect(silent).toEqual(SILENT_HOOKS)
+  }, 300_000)
 })
 
-describe("hooks.json の1行", () => {
+describe("hooks.json・grok-hooks.json の1行", () => {
   const matrix = shells.flatMap((shell) =>
     runtimes.flatMap((runtime) =>
       hookCases.map((c) => ({
         ...c,
         shell,
         runtime,
-        label: `${shell.name} ${runtime} ${c.plugin} ${c.event} ${c.matcher}`
+        label: `${shell.name} ${runtime} ${c.key}`
       }))
     )
   )
 
   test.each(matrix)("$label", (c) => {
     const ref = referenceOf(c)
-    expect(ref.status, `node の基準が失敗した: ${ref.stderr}`).toBe(0)
+    expect(ref.status, `node の基準が失敗した: ${ref.stderr}${ref.error}`).toBe(
+      0
+    )
     const r = runHook(c, c.shell, c.runtime, pathWithOnly(c.runtime))
-    expect(r.status, r.stderr).toBe(0)
+    expect(r.status, r.stderr + r.error).toBe(0)
+    expect(r.stderr).toBe(ref.stderr)
     if (r.stdout !== "") {
       // 出力は JSON で、hookSpecificOutput を返すならイベント名が合う
       const out = JSON.parse(r.stdout) as {
