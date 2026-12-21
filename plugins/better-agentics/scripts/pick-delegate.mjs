@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 
+// src/pick-delegate.ts
+import fs5 from "node:fs";
+
 // src/lib/agents.ts
 import fs2 from "node:fs";
 import path2 from "node:path";
@@ -1594,10 +1597,13 @@ function forkPreamble(roleId, context) {
 }
 
 // src/pick-delegate.ts
-function dirArg(argv) {
-  const index = argv.indexOf("--dir");
+function optionValue(argv, name) {
+  const index = argv.indexOf(name);
   const value = index === -1 ? undefined : argv[index + 1];
-  return value === undefined || value.startsWith("--") ? process.cwd() : value;
+  return value === undefined || value.startsWith("--") ? undefined : value;
+}
+function dirArg(argv) {
+  return optionValue(argv, "--dir") ?? process.cwd();
 }
 async function readStdin() {
   const chunks = [];
@@ -1606,7 +1612,8 @@ async function readStdin() {
   return Buffer.concat(chunks).toString("utf8");
 }
 try {
-  const raw = await readStdin();
+  const input = optionValue(process.argv.slice(2), "--input");
+  const raw = input === undefined ? await readStdin() : fs5.readFileSync(input, "utf8");
   const projectDir = projectDirOf(process.env, dirArg(process.argv.slice(2)));
   const key = process.env.TYPESAFE_API_KEY?.trim() ?? "";
   const root = pluginRoot();

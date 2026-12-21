@@ -1140,6 +1140,15 @@ function parseArgs(argv) {
       case "--mcp-deny":
         options.mcpDeny = splitList(requireValue(value, "mcp-deny"));
         break;
+      case "--clear-mcp-servers":
+        options.mcpServers = [];
+        continue;
+      case "--clear-mcp-deny":
+        options.mcpDeny = [];
+        continue;
+      case "--clear-roles":
+        options.roles = "";
+        continue;
       case "--keep":
         options.keep = splitList(requireValue(value, "keep"));
         break;

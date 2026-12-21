@@ -215,7 +215,7 @@ describe("--rewrite-roles", () => {
       after: "normal-impl"
     })
     expect(
-      setup(["--rewrite-roles", "--name", "a", "--roles", ""]).body
+      setup(["--rewrite-roles", "--name", "a", "--clear-roles"]).body
     ).toMatchObject({
       ok: true,
       after: null
@@ -477,7 +477,7 @@ describe("--check / --write", () => {
     expect(read("code-reviewer")).toMatch(
       /^tools: Read, Grep, Glob, Bash, mcp__serena$/m
     )
-    write(["--mcp-servers", ""], env)
+    write(["--clear-mcp-servers"], env)
     expect(read("code-reviewer")).not.toContain("mcp__serena")
   })
 
@@ -564,7 +564,7 @@ describe("外す役割と追加のキー", () => {
       disabledRoles: ["escalation", "complex-review"],
       before: null
     })
-    expect(setup(["--write-config", "--roles", ""]).body).toEqual({
+    expect(setup(["--write-config", "--clear-roles"]).body).toEqual({
       ok: true,
       target: ".claude/better-agentics/config.json",
       disabledRoles: [],

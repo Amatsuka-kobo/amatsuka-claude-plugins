@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// 委譲の理由と作業内容を stdin の JSON で受け取り、委譲先の定義を JSON の 1 行で返す。
+// 委譲の理由と作業内容を --input のファイルか stdin の JSON で受け取り、委譲先の定義を JSON の 1 行で返す。
 // 終了コードは常に 0 とし、成否は ok で表す。
 
+import fs from "node:fs"
 import { projectDirOf, scanDefinitions } from "./lib/agents"
 import { readConfig } from "./lib/config"
 import { loadFragments, pluginRoot } from "./lib/fragments"
@@ -9,10 +10,14 @@ import { createJevAsk } from "./lib/jev"
 import { pickDelegate } from "./lib/pick"
 import { forkPreamble, standardPreamble } from "./lib/preamble"
 
-function dirArg(argv: string[]): string {
-  const index = argv.indexOf("--dir")
+function optionValue(argv: string[], name: string): string | undefined {
+  const index = argv.indexOf(name)
   const value = index === -1 ? undefined : argv[index + 1]
-  return value === undefined || value.startsWith("--") ? process.cwd() : value
+  return value === undefined || value.startsWith("--") ? undefined : value
+}
+
+function dirArg(argv: string[]): string {
+  return optionValue(argv, "--dir") ?? process.cwd()
 }
 
 async function readStdin(): Promise<string> {
@@ -22,7 +27,9 @@ async function readStdin(): Promise<string> {
 }
 
 try {
-  const raw = await readStdin()
+  const input = optionValue(process.argv.slice(2), "--input")
+  const raw =
+    input === undefined ? await readStdin() : fs.readFileSync(input, "utf8")
   const projectDir = projectDirOf(process.env, dirArg(process.argv.slice(2)))
   const key = process.env.TYPESAFE_API_KEY?.trim() ?? ""
   const root = pluginRoot()

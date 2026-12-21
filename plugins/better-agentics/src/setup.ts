@@ -150,6 +150,16 @@ function parseArgs(argv: string[]): Options {
       case "--mcp-deny":
         options.mcpDeny = splitList(requireValue(value, "mcp-deny"))
         break
+      // 空の引数は Windows PowerShell 5.1 が引数ごと落とすので、空にする指定は旗で渡す
+      case "--clear-mcp-servers":
+        options.mcpServers = []
+        continue
+      case "--clear-mcp-deny":
+        options.mcpDeny = []
+        continue
+      case "--clear-roles":
+        options.roles = ""
+        continue
       case "--keep":
         options.keep = splitList(requireValue(value, "keep"))
         break
