@@ -28,7 +28,10 @@ if (only !== undefined && !ALL_RUNTIMES.includes(only)) {
 const runtimes = (only ? [only] : ALL_RUNTIMES).filter(hasCommand)
 const requireAll = process.env.LAUNCHERS_REQUIRE_ALL_RUNTIMES === "1"
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-smoke-"))
+// Windows の CI の一時ディレクトリは 8.3 形式の短い名前(RUNNER~1)を含む。Claude Code が渡す長い名前のパスに揃える
+const tmp = fs.realpathSync.native(
+  fs.mkdtempSync(path.join(os.tmpdir(), "runtime-smoke-"))
+)
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }))
 
 const basePath = process.env.PATH ?? process.env.Path ?? ""
