@@ -60,7 +60,7 @@ ARCHITECTURE の `## 禁止事項` に、`json metatron:checks` で始まるフ�
 
 ## 実行
 
-`node <CLI の絶対パス> check` で実行する。CLI の絶対パスは `get config` の `cli.path` が返す。引数は取らない。
+`metatron-run metatron.mjs check` で実行する。引数は取らない。
 
 | 終了コード | 意味 |
 | --- | --- |

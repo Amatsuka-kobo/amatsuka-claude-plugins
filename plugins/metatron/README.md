@@ -8,7 +8,7 @@
 
 - **記録**: 文書の更新は決定的な CLI を通します。書式の検証と、差分の承認を経た書き込みを機械で保証します。
 - **更新**: `/metatron:init` と `/metatron:update` が、コードベース解析から起こしたドラフトをセクション単位で確認しながら文書を育てます。
-- **読み込みと案内**: SessionStart hook が、CLI の絶対パスと更新時のスキルの起動の案内に続けて、ARCHITECTURE の本文を注入します。SubagentStart hook はサブエージェントに本文を注入します。
+- **読み込みと案内**: SessionStart hook が、CLI の起動コマンドと更新時のスキルの起動の案内に続けて、ARCHITECTURE の本文を注入します。SubagentStart hook はサブエージェントに本文を注入します。
 
 ## 動作要件
 
@@ -88,10 +88,10 @@ ARCHITECTURE は毎セッション読み込まれるため、行数の目安を 
 ## CLI
 
 ```
-node <metatron のプラグインルート>/scripts/metatron.mjs <サブコマンド> [オプション]
+metatron-run metatron.mjs <サブコマンド> [オプション]
 ```
 
-絶対パスは SessionStart の案内文と、直接編集を拒否したときのメッセージに載ります。インストール位置を自分で調べる必要はありません。
+`metatron-run` は Claude Code が PATH に載せるランチャーで、`AMATSUKA_JS_RUNTIME` で選んだ実行環境で CLI を動かします。Codex CLI と Grok Build で見つからないときは、SessionStart の案内文と、直接編集を拒否したときのメッセージに載る絶対パスで、`node <絶対パス> <サブコマンド>` と呼びます。
 
 | サブコマンド | 種別 | 概要 |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ node <metatron のプラグインルート>/scripts/metatron.mjs <サブコマ�
 
 種類は `no-import` だけです。`from` に一致するファイルが、相対パスで `to` に一致するファイルを import すると違反になります。`from` の `<pkg>` はその区間の値を覚え、`exceptTo` の `<pkg>` を覚えた値に置き換えて照合します。項目と glob の規則は `references/check-format.md` にあります。文書に書いたコマンドは実行しません。
 
-`pnpm run lint` などに組み込むときは、既存の lint の後に `check` をつなぎます。CLI の絶対パスは `get config` の `cli.path` が返します。プラグインの入る場所はバージョンで変わるので、絶対パスを設定に固定したときは、更新のたびに直してください。検査の定義を持たないプロジェクトは、lint に `check` を入れません。ブロックが無いと exit 2 になります。
+`pnpm run lint` などに組み込むときは、既存の lint の後に `check` をつなぎます。CLI の絶対パスは `get config` の `cli.path` が返します。lint の設定は `metatron-run` を PATH に持たないので、絶対パスで呼びます。プラグインの入る場所はバージョンで変わるので、絶対パスを設定に固定したときは、更新のたびに直してください。検査の定義を持たないプロジェクトは、lint に `check` を入れません。ブロックが無いと exit 2 になります。
 
 | 終了コード | 意味 |
 | --- | --- |
@@ -156,9 +156,9 @@ node <metatron のプラグインルート>/scripts/metatron.mjs <サブコマ�
 
 | hook | 役割 |
 | --- | --- |
-| **SessionStart**(`scripts/inject-context.mjs`) | 案内の後に ARCHITECTURE の本文を注入します。案内には CLI の絶対パスと、委譲の依頼文への注意が載ります。ARCHITECTURE の更新は、CLI の書き込み手順を示さず `updating-architecture` スキルの起動へ誘導します。旧 rules が残っているときと、`CLAUDE.md` に `@ARCHITECTURE.md` が残っていて本文が二重に読み込まれるときは、`/metatron:update` での対応を促します。今後の振る舞いを残す前に `placing-instructions` スキルを起動するよう 1 行で案内します |
+| **SessionStart**(`scripts/inject-context.mjs`) | 案内の後に ARCHITECTURE の本文を注入します。案内には CLI の起動コマンドと、委譲の依頼文への注意が載ります。ARCHITECTURE の更新は、CLI の書き込み手順を示さず `updating-architecture` スキルの起動へ誘導します。旧 rules が残っているときと、`CLAUDE.md` に `@ARCHITECTURE.md` が残っていて本文が二重に読み込まれるときは、`/metatron:update` での対応を促します。今後の振る舞いを残す前に `placing-instructions` スキルを起動するよう 1 行で案内します |
 | **SubagentStart**(`scripts/inject-context.mjs`) | サブエージェントに ARCHITECTURE の本文を注入します。`metatron.config.json` の `injection.excludeAgentTypes` に挙げた `agent_type` のサブエージェントには注入しません。サブエージェントの再開やチームメイトのメッセージでも発火しますが、同じサブエージェントには 1 回だけ注入します |
-| **PreToolUse**(`scripts/guard-docs.mjs`) | ARCHITECTURE への直接編集を拒否します。`updating-architecture` スキルの起動へ誘導し、どの拒否にも CLI の絶対パスが載ります |
+| **PreToolUse**(`scripts/guard-docs.mjs`) | ARCHITECTURE への直接編集を拒否します。`updating-architecture` スキルの起動へ誘導し、どの拒否にも CLI の起動コマンドと絶対パスが載ります |
 | **PreToolUse**(`scripts/inject-folder-context.mjs`) | `paths.architecture` に挙げたフォルダの中のファイルを Read・Write・Edit・NotebookEdit・Bash で扱うとき、そのフォルダの文書の本文を注入します(下の「フォルダごとの文書」) |
 | **PostCompact**・**SessionStart** の clear と compact(`scripts/inject-folder-context.mjs`) | 会話を圧縮した後にフォルダの文書をもう一度注入できるよう、その会話で注入した記録を消します |
 
