@@ -7,6 +7,9 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterAll, expect, test } from "vitest"
 import { runTs } from "../../testing/run-ts.js"
 
+// bun test では飛ばす。故障を NODE_OPTIONS の --import で子プロセスに入れるが、bun は NODE_OPTIONS の --import を読まない
+const testWithNodeImport = test.skipIf(process.versions.bun !== undefined)
+
 const CLI = fileURLToPath(new URL("../../metatron-cli.ts", import.meta.url))
 const FAULT_CHECKS = fileURLToPath(
   new URL("../../testing/fault-checks.mjs", import.meta.url)
@@ -127,7 +130,7 @@ test("K2: ARCHITECTURE・ブロック・読める定義・一致するファイ�
   }
 })
 
-test("K3: 想定外の内部エラーは 3 で、違反の 1 と区別する", () => {
+testWithNodeImport("K3: 想定外の内部エラーは 3 で、違反の 1 と区別する", () => {
   const root = project({ "ARCHITECTURE.md": architecture(DEFINITION) })
   const result = run(root, {
     ...process.env,

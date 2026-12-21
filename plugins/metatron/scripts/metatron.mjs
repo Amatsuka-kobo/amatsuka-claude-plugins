@@ -1286,10 +1286,20 @@ function existsGit(dir) {
     return false;
   }
 }
+function pathKey() {
+  return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+}
+function withPath(value) {
+  return { ...process.env, [pathKey()]: value };
+}
 function gitToplevel(cwd) {
+  const gitPath = (process.env[pathKey()] ?? "").split(path3.delimiter).filter((e) => path3.isAbsolute(e)).join(path3.delimiter);
+  if (gitPath === "")
+    return null;
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
+      env: withPath(gitPath),
       encoding: "utf8",
       timeout: 5000,
       windowsHide: true
