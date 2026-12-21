@@ -1096,8 +1096,8 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
     resolved(word).some(
       (p) => underRuns(p) || runsDirs.some((d) => isUnder(d, p))
     )
-  // run の配下か祖先を指すリンクを作るコマンドだったか(理由の文を分けるのに使う)
-  let linksRuns = false
+  // runs の配下か祖先を指すリンクを止めるか。理由の文を分けるため、外して判定してから含めて判定する
+  let checkLinks = false
   // words[at] の rm・mv・cp・ln・install・dd が state.json を書き換えるか消すか
   const fileOpWrites = (words: string[], at: number): boolean => {
     if (at < 0 || at >= words.length) return false
@@ -1168,43 +1168,45 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
     // 同じコマンドで run の配下への symlink を作ってから書く形(`ln -s <runs の配下> a && … > a/state.json`)。
     // ルートなど runs の祖先を指すリンクも、作るだけで止める。リンクはまだ無く実体で辿れないので、
     // リンクの先で run を消すか書く形を、書き方を問わず見分けられないためである(#652)
-    if (name === "ln" && args.some(touchesRuns)) {
-      linksRuns = true
-      return true
-    }
-    return false
+    return checkLinks && name === "ln" && args.some(touchesRuns)
   }
   // 字句解析の語の列では、コマンドの中の最初のファイル操作の語をコマンド名とする
-  const byTokens = tokenCommands.some(
-    (words, ci) =>
-      redirectsTo(tokenCommands, ci, isStateFile) ||
-      teeOrSedWrites(words, isStateFile) ||
-      fileOpWrites(
-        words,
-        words.findIndex((w) => STATE_FILE_COMMANDS.includes(path.basename(w)))
-      )
-  )
+  const hits = (): boolean => byTokens() || byLines()
+  const byTokens = (): boolean =>
+    tokenCommands.some(
+      (words, ci) =>
+        redirectsTo(tokenCommands, ci, isStateFile) ||
+        teeOrSedWrites(words, isStateFile) ||
+        fileOpWrites(
+          words,
+          words.findIndex((w) => STATE_FILE_COMMANDS.includes(path.basename(w)))
+        )
+    )
   // 行の走査では、コマンド名を区切りの先頭の語・`<<<` の直後の語・シェルの `-c` の直後の
   // 語でだけ認める。printf などのデータの中の `cp …` をコマンドと読まないためである。
   // sudo・env などが前に付く形は、字句解析の側が拾う。
-  const byLines = lineCommands.some(
-    (words, ci) =>
-      redirectsTo(lineCommands, ci, isStateFile) ||
-      teeOrSedWrites(words, isStateFile) ||
-      words.some(
-        (_, k) =>
-          (k === 0 ||
-            words[k - 1] === "<<<" ||
-            (/^-\w*c$/.test(words[k - 1]) &&
-              words
-                .slice(0, k - 1)
-                .some((w) => SHELLS.includes(path.basename(w))))) &&
-          fileOpWrites(words, k)
-      )
-  )
-  if (!(byTokens || byLines)) return undefined
-  if (linksRuns)
-    return "作業ツリーのルートか .codiel/runs、またはその祖先を指す symlink を作ろうとしました。同じコマンドの中で作るリンクは先を辿れず、リンク経由で state.json を書き換えるか消す操作と見分けられません。リンクを作らず、実体のパスで cd するか読んでください"
+  const byLines = (): boolean =>
+    lineCommands.some(
+      (words, ci) =>
+        redirectsTo(lineCommands, ci, isStateFile) ||
+        teeOrSedWrites(words, isStateFile) ||
+        words.some(
+          (_, k) =>
+            (k === 0 ||
+              words[k - 1] === "<<<" ||
+              (/^-\w*c$/.test(words[k - 1]) &&
+                words
+                  .slice(0, k - 1)
+                  .some((w) => SHELLS.includes(path.basename(w))))) &&
+            fileOpWrites(words, k)
+        )
+    )
+  if (!hits()) {
+    checkLinks = true
+    return hits()
+      ? "作業ツリーのルートか .codiel/runs、またはその配下か祖先に関わるリンクを作ろうとしました。このコマンドの時点ではリンクがまだ無く先を確かめられないため、リンク経由で state.json を書き換えるか消す操作と見分けられません。リンクを作らず、実体のパスで cd するかファイルを扱ってください"
+      : undefined
+  }
   return `state.json へのシェル経由の書き込みか削除。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください。codiel-state で行えない操作が要るなら、${NOTIFY_HUMAN}`
 }
 

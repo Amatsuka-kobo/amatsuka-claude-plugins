@@ -571,7 +571,29 @@ test("ルートを指す symlink を作るコマンドは、リンクを使わ�
     `L=$(mktemp -d)/link; ln -s ${root} $L; (cd $L && npx playwright test); rm $L`
   )
   expect(r?.permissionDecision).toBe("deny")
-  expect(r?.permissionDecisionReason).toContain("symlink")
+  expect(r?.permissionDecisionReason).toContain("リンクを作ろうとしました")
   expect(r?.permissionDecisionReason).toContain("実体のパス")
-  expect(r?.permissionDecisionReason).not.toContain("codiel-state")
+  expect(r?.permissionDecisionReason).toContain("リンクを作らず")
+})
+
+test("state.json をリンクで置き換える形は、リンクの文でなく state.json の文で deny", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/x/try-1"), { recursive: true })
+  const r = hook(root, "ln -sf /tmp/fake.json .codiel/runs/x/try-1/state.json")
+  expect(r?.permissionDecision).toBe("deny")
+  expect(r?.permissionDecisionReason).not.toContain("リンクを作ろうとしました")
+})
+
+test.each([
+  (root: string) => `ln -s ${root} /tmp/R1; rm -rf .codiel/runs/x`,
+  (root: string) => `ln -s ${root} /tmp/R1 && mv .codiel/runs/x /tmp/gone`,
+  (root: string) =>
+    `bash -c "ln -s ${root} /tmp/R1"; sed -i s/a/b/ .codiel/runs/x/try-1/state.json`
+])("リンクを先に書いても、state.json を書き換える操作があれば state.json の文で deny (%#)", (make) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/x/try-1"), { recursive: true })
+  const r = hook(root, make(root))
+  expect(r?.permissionDecision).toBe("deny")
+  expect(r?.permissionDecisionReason).toContain("codiel-state")
+  expect(r?.permissionDecisionReason).not.toContain("リンクを作ろうとしました")
 })

@@ -1083,7 +1083,7 @@ function stateJsonProblem(cmd, cwd) {
   const isStateFile = (word) => word !== undefined && word !== "" && (STATE_JSON_RE.test(word) || resolved(word).some((p) => (path3.basename(p) === "state.json" || path3.basename(path3.dirname(p)) === "archive" && p.endsWith(".json")) && underRuns(p)));
   const holdsState = (word) => resolved(word).some((p) => runsDirs.some((d) => isUnder(d, p)) || underRuns(p) && !isRegularFile(p));
   const touchesRuns = (word) => resolved(word).some((p) => underRuns(p) || runsDirs.some((d) => isUnder(d, p)));
-  let linksRuns = false;
+  let checkLinks = false;
   const fileOpWrites = (words, at) => {
     if (at < 0 || at >= words.length)
       return false;
@@ -1134,18 +1134,15 @@ function stateJsonProblem(cmd, cwd) {
     }
     if (name === "mv" && sources.some(holdsState))
       return true;
-    if (name === "ln" && args.some(touchesRuns)) {
-      linksRuns = true;
-      return true;
-    }
-    return false;
+    return checkLinks && name === "ln" && args.some(touchesRuns);
   };
-  const byTokens = tokenCommands.some((words, ci) => redirectsTo(tokenCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || fileOpWrites(words, words.findIndex((w) => STATE_FILE_COMMANDS.includes(path3.basename(w)))));
-  const byLines = lineCommands.some((words, ci) => redirectsTo(lineCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || words.some((_, k) => (k === 0 || words[k - 1] === "<<<" || /^-\w*c$/.test(words[k - 1]) && words.slice(0, k - 1).some((w) => SHELLS.includes(path3.basename(w)))) && fileOpWrites(words, k)));
-  if (!(byTokens || byLines))
-    return;
-  if (linksRuns)
-    return "作業ツリーのルートか .codiel/runs、またはその祖先を指す symlink を作ろうとしました。同じコマンドの中で作るリンクは先を辿れず、リンク経由で state.json を書き換えるか消す操作と見分けられません。リンクを作らず、実体のパスで cd するか読んでください";
+  const hits = () => byTokens() || byLines();
+  const byTokens = () => tokenCommands.some((words, ci) => redirectsTo(tokenCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || fileOpWrites(words, words.findIndex((w) => STATE_FILE_COMMANDS.includes(path3.basename(w)))));
+  const byLines = () => lineCommands.some((words, ci) => redirectsTo(lineCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || words.some((_, k) => (k === 0 || words[k - 1] === "<<<" || /^-\w*c$/.test(words[k - 1]) && words.slice(0, k - 1).some((w) => SHELLS.includes(path3.basename(w)))) && fileOpWrites(words, k)));
+  if (!hits()) {
+    checkLinks = true;
+    return hits() ? "作業ツリーのルートか .codiel/runs、またはその配下か祖先に関わるリンクを作ろうとしました。このコマンドの時点ではリンクがまだ無く先を確かめられないため、リンク経由で state.json を書き換えるか消す操作と見分けられません。リンクを作らず、実体のパスで cd するかファイルを扱ってください" : undefined;
+  }
   return `state.json へのシェル経由の書き込みか削除。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください。codiel-state で行えない操作が要るなら、${NOTIFY_HUMAN}`;
 }
 function withoutMessageValues(words) {
