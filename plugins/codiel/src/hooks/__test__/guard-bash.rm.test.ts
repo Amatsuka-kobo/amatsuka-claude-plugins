@@ -49,6 +49,7 @@ test("取り消しにくい場所でなければ、作業ツリーの中でも�
     "rm -rf /usr/local/x",
     "rm -rf /var/folders/ab/T/ws",
     "rm -rf ~/work",
+    "rm -rf ~/c++",
     'rm -rf "$HOME/work"',
     `rm -rf ${home}/work`,
     `rm -rf ${root}-sibling`,
@@ -185,6 +186,13 @@ test(".claude/worktrees の下の作業ツリーが cwd のとき、その中の
   expect(verdict(wt, `rm -rf ${root}/build`)).toBe(undefined)
   // cwd の worktree の中でも、入れ子の .git(サブモジュールや clone)は止める
   expect(verdict(wt, `rm -rf ${wt}/vendor/lib/.git`)).toBe("deny")
+  // 絞り込みのある find は、cwd の worktree のルートを始点にしても通す
+  expect(
+    verdict(wt, `find ${wt} -name node_modules -prune -exec rm -rf {} +`)
+  ).toBe(undefined)
+  expect(verdict(wt, "rm -rf /run/media/someone/usb")).toBe("deny")
+  // 大文字と小文字だけが違う別の worktree は、cwd の worktree の例外に入れない
+  expect(verdict(wt, `rm -rf ${root}/.claude/worktrees/W1/x`)).toBe("deny")
 })
 
 test("ホームが /home・/Users の直下でなければ、ホームの隣をほかのユーザーのホームとみなさない", () => {

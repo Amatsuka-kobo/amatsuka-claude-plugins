@@ -2116,7 +2116,7 @@ function hasFindFilter(words: string[]): boolean {
 //   作業ツリーのルートと .git などの祖先も通す。
 // まるごと消すと戻せないシステムの最上位のディレクトリ。中身は判定しない
 const SYSTEM_DIRS =
-  "/bin /boot /dev /etc /home /init /lib /lib32 /lib64 /libx32 /lost+found /media /mnt /nix /opt /proc /root /run /sbin /snap /srv /sys /usr /var /Applications /Library /System /Users /Volumes /private /private/etc /private/tmp /private/var".split(
+  "/bin /boot /dev /etc /home /lib /lib32 /lib64 /libx32 /media /mnt /nix /opt /proc /root /run /sbin /snap /srv /sys /usr /var /Applications /Library /System /Users /Volumes /private /private/etc /private/var".split(
     " "
   )
 // ほかのユーザーのホームが並ぶディレクトリ。ホームがこの直下にあるときだけ、隣をほかのユーザーのホームとみなす
@@ -2124,7 +2124,7 @@ const HOME_PARENTS = ["/home", "/Users"]
 // ドライブの置き場の直下(ドライブのルート)と、WSL の Windows のユーザーのホーム
 // WSL の /mnt/<ドライブ> の下は Windows の名前なので、大文字と小文字を区別しない
 const DRIVE_ROOT_RE =
-  /^(?:\/(?:mnt|Volumes)\/[^/]+|\/media\/[^/]+(?:\/[^/]+)?|\/mnt\/[^/]+\/(?:users(?:\/[^/]+)?|windows|program files(?: \(x86\))?|programdata))$/i
+  /^(?:\/(?:mnt|Volumes)\/[^/]+|\/(?:run\/)?media\/[^/]+(?:\/[^/]+)?|\/mnt\/[^/]+\/(?:users(?:\/[^/]+)?|windows|program files(?: \(x86\))?|programdata))$/i
 // cwd から上へたどり、.git を持つディレクトリをすべて返す。git の問い合わせが失敗しても、
 // 作業ツリーと、linked worktree の主の作業ツリーを求めるのに使う
 function gitDirAncestors(cwd: string): string[] {
@@ -2140,10 +2140,10 @@ const RM_JUDGED_ARG_RE = /^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/
 const PROTECTED_SEGMENT_RE =
   /(?:^|\/)(?:\.git|\.claude\/worktrees|\.codiel\/worktrees)(?=\/|$)/g
 // protected: 作業ツリーのルート・.git・worktree の置き場かその中か祖先
-// home: /・ホームかその祖先・ほかのユーザーのホーム・システムの最上位のディレクトリ・/tmp・ドライブのルート
+// system: /・ホームかその祖先・ほかのユーザーのホーム・システムの最上位のディレクトリ・/tmp・ドライブのルート
 // unknown: 変数やグロブの後ろの .. で、どこを消すか決められない
 // cwd: cd が多くて作業ツリーを決められない
-type RmCause = "protected" | "home" | "unknown" | "cwd"
+type RmCause = "protected" | "system" | "unknown" | "cwd"
 function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
   const parsed = parseCommands(cmd)
   const commands = parsed ?? splitLoosely(cmd)
@@ -2223,14 +2223,16 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
   // p が、置き場 k の中にある cwd の worktree の中(ルートと .git を除く)か
   // 大文字と小文字を区別しないファイルシステム(macOS・/mnt/c)に備え、比べるときは小文字にそろえる
   const lc = (xs: string[]) => xs.map((x) => x.toLowerCase())
-  const ownL = lc(own)
-  const insideOwn = (p: string, k: string) =>
-    ownL.some(
+  // 例外(cwd の worktree の中)は、大文字と小文字を区別して比べる。小文字にそろえると、区別する
+  // ファイルシステムで別の worktree(W1 と w1)まで例外に入る。k は小文字にそろえた置き場
+  // scan(絞り込みのある find の始点)では、cwd の worktree のルートも中として扱う
+  const insideOwn = (raw: string, k: string, scan = false) =>
+    own.some(
       (o) =>
-        isUnder(o, k) &&
-        p !== o &&
-        isUnder(p, o) &&
-        !isUnder(p, path.join(o, ".git"))
+        isUnder(o.toLowerCase(), k) &&
+        (raw !== o || scan) &&
+        isUnder(raw, o) &&
+        !isUnder(raw, path.join(o, ".git"))
     )
   const protectedDirs = roots.flatMap((root) =>
     [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) =>
@@ -2245,7 +2247,7 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
   const homeParentsL = lc(HOME_PARENTS)
   const causeOf = (raw: string, scan: boolean): RmCause | null => {
     const p = raw.toLowerCase()
-    if (homesL.some((h) => isUnder(h, p))) return "home"
+    if (homesL.some((h) => isUnder(h, p))) return "system"
     if (
       systemL.includes(p) ||
       DRIVE_ROOT_RE.test(p) ||
@@ -2255,17 +2257,20 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
           path.dirname(p) === path.dirname(h)
       )
     )
-      return "home"
+      return "system"
     if (
       protectedL.some(
-        (k) => (isUnder(p, k) && !insideOwn(p, k)) || (!scan && isUnder(k, p))
+        (k) =>
+          (isUnder(p, k) && !insideOwn(raw, k, scan)) ||
+          (!scan && isUnder(k, p))
       )
     )
       return "protected"
     // git の問い合わせが失敗しても守れるよう、パスの字面に .git・worktree の置き場があれば止める
     // 置き場の中の worktree の、さらに中の .git も見るため、一致をすべて調べる
     for (const m of p.matchAll(PROTECTED_SEGMENT_RE))
-      if (!insideOwn(p, p.slice(0, m.index + m[0].length))) return "protected"
+      if (!insideOwn(raw, p.slice(0, m.index + m[0].length), scan))
+        return "protected"
     if (rootsL.some((r) => isUnder(r, p) && !(scan && r === p)))
       return "protected"
     return null
@@ -2273,18 +2278,22 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
   for (const { arg, scan } of targets) {
     if (!RM_JUDGED_ARG_RE.test(arg)) continue
     const word = expandHome(arg)
-    if (word.startsWith("~")) return "home"
+    if (word.startsWith("~")) return "system"
     // 変数・コマンド置換・グロブ・{} を含む最初の区切りの手前までを、消す対象とする
     const parts = word.split("/")
-    // extglob の @(…)・!(…) なども切る。字句解析は ( の前で語を区切るので、@・!・+ で終わる区切りも見る
-    const cut = parts.findIndex((seg) => /[$`*?[{(]|[@!+]$/.test(seg))
+    // extglob の @(…)・!(…) なども切る。字句解析は ( の前で語を区切るので、@・!・+ で終わる区切りも、
+    // コマンドのどこかに ( があれば切る(クォートの入れ方で外れないよう、広く取る。`(` の無いコマンドの `c++` は切らない)
+    const cut = parts.findIndex(
+      (seg) =>
+        /[$`*?[{(]/.test(seg) || (/[@!+]$/.test(seg) && cmd.includes("("))
+    )
     const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/"
     // 切った区切りより後ろに .. があると、どこへ出るか分からない
     if (cut !== -1 && parts.slice(cut + 1).includes("..")) return "unknown"
     for (const m of [path.resolve(target), resolvePhysicalPath("/", target)]) {
       // /tmp は、そのものを消すときだけ止める(グロブの手前で切った /tmp は中身を消すので通す)
       if (cut === -1 && !scan && lc(tmps).includes(m.toLowerCase()))
-        return "home"
+        return "system"
       const cause = causeOf(m, scan === true && cut === -1)
       if (cause) return cause
     }
@@ -2315,7 +2324,7 @@ try {
   const RM_KEEP = `書き方を変えて消さず、消す必要があるなら、${NOTIFY_HUMAN}`
   const RM_REASON = {
     protected: `取り消しにくい場所への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)か、その中か祖先に当たりました。worktree を消すなら、\`git worktree remove <パス>\` を \`--force\` を付けずに使ってください。それ以外は、${RM_KEEP}`,
-    home: `取り消しにくい場所への rm -rf。消す対象が、\`/\`・ホームかその祖先、ほかのユーザーのホーム、システムの最上位のディレクトリ(\`/etc\`・\`/usr\` など)、\`/tmp\` そのもの、ドライブのルートか Windows のシステムのディレクトリ(\`/mnt/c\`・\`/mnt/c/Users\` など)に当たりました。${RM_KEEP}`,
+    system: `取り消しにくい場所への rm -rf。消す対象が、\`/\`・ホームかその祖先、ほかのユーザーのホーム、システムの最上位のディレクトリ(\`/etc\`・\`/usr\` など)、\`/tmp\` そのもの、ドライブのルートか Windows のシステムのディレクトリ(\`/mnt/c\`・\`/mnt/c/Users\` など)に当たりました。${RM_KEEP}`,
     unknown: `rm -rf の対象を判定できません。変数やグロブの後ろに \`..\` があり、どこを消すか決められませんでした。${RM_KEEP}`,
     cwd: `rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められませんでした。${RM_KEEP}`
   }

@@ -1763,9 +1763,9 @@ var FIND_FILTERS = new Set("-name -iname -path -ipath -regex -iregex".split(" ")
 function hasFindFilter(words) {
   return words.some((w, k) => FIND_FILTERS.has(w) || w === "-mindepth" && Number(words[k + 1]) >= 1);
 }
-var SYSTEM_DIRS = "/bin /boot /dev /etc /home /init /lib /lib32 /lib64 /libx32 /lost+found /media /mnt /nix /opt /proc /root /run /sbin /snap /srv /sys /usr /var /Applications /Library /System /Users /Volumes /private /private/etc /private/tmp /private/var".split(" ");
+var SYSTEM_DIRS = "/bin /boot /dev /etc /home /lib /lib32 /lib64 /libx32 /media /mnt /nix /opt /proc /root /run /sbin /snap /srv /sys /usr /var /Applications /Library /System /Users /Volumes /private /private/etc /private/var".split(" ");
 var HOME_PARENTS = ["/home", "/Users"];
-var DRIVE_ROOT_RE = /^(?:\/(?:mnt|Volumes)\/[^/]+|\/media\/[^/]+(?:\/[^/]+)?|\/mnt\/[^/]+\/(?:users(?:\/[^/]+)?|windows|program files(?: \(x86\))?|programdata))$/i;
+var DRIVE_ROOT_RE = /^(?:\/(?:mnt|Volumes)\/[^/]+|\/(?:run\/)?media\/[^/]+(?:\/[^/]+)?|\/mnt\/[^/]+\/(?:users(?:\/[^/]+)?|windows|program files(?: \(x86\))?|programdata))$/i;
 function gitDirAncestors(cwd) {
   const out = [];
   for (let d = path3.resolve(cwd);; d = path3.dirname(d)) {
@@ -1840,8 +1840,7 @@ function rmRecursiveForceProtected(cmd, cwd) {
     ])
   ];
   const lc = (xs) => xs.map((x) => x.toLowerCase());
-  const ownL = lc(own);
-  const insideOwn = (p, k) => ownL.some((o) => isUnder(o, k) && p !== o && isUnder(p, o) && !isUnder(p, path3.join(o, ".git")));
+  const insideOwn = (raw, k, scan = false) => own.some((o) => isUnder(o.toLowerCase(), k) && (raw !== o || scan) && isUnder(raw, o) && !isUnder(raw, path3.join(o, ".git")));
   const protectedDirs = roots.flatMap((root) => [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) => path3.join(root, d)));
   const homesL = lc(homes);
   const rootsL = lc(roots);
@@ -1851,13 +1850,13 @@ function rmRecursiveForceProtected(cmd, cwd) {
   const causeOf = (raw, scan) => {
     const p = raw.toLowerCase();
     if (homesL.some((h) => isUnder(h, p)))
-      return "home";
+      return "system";
     if (systemL.includes(p) || DRIVE_ROOT_RE.test(p) || homesL.some((h) => homeParentsL.includes(path3.dirname(h)) && path3.dirname(p) === path3.dirname(h)))
-      return "home";
-    if (protectedL.some((k) => isUnder(p, k) && !insideOwn(p, k) || !scan && isUnder(k, p)))
+      return "system";
+    if (protectedL.some((k) => isUnder(p, k) && !insideOwn(raw, k, scan) || !scan && isUnder(k, p)))
       return "protected";
     for (const m of p.matchAll(PROTECTED_SEGMENT_RE))
-      if (!insideOwn(p, p.slice(0, m.index + m[0].length)))
+      if (!insideOwn(raw, p.slice(0, m.index + m[0].length), scan))
         return "protected";
     if (rootsL.some((r) => isUnder(r, p) && !(scan && r === p)))
       return "protected";
@@ -1868,15 +1867,15 @@ function rmRecursiveForceProtected(cmd, cwd) {
       continue;
     const word = expandHome(arg);
     if (word.startsWith("~"))
-      return "home";
+      return "system";
     const parts = word.split("/");
-    const cut = parts.findIndex((seg) => /[$`*?[{(]|[@!+]$/.test(seg));
+    const cut = parts.findIndex((seg) => /[$`*?[{(]/.test(seg) || /[@!+]$/.test(seg) && cmd.includes("("));
     const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/";
     if (cut !== -1 && parts.slice(cut + 1).includes(".."))
       return "unknown";
     for (const m of [path3.resolve(target), resolvePhysicalPath("/", target)]) {
       if (cut === -1 && !scan && lc(tmps).includes(m.toLowerCase()))
-        return "home";
+        return "system";
       const cause = causeOf(m, scan === true && cut === -1);
       if (cause)
         return cause;
@@ -1900,7 +1899,7 @@ try {
   const RM_KEEP = `書き方を変えて消さず、消す必要があるなら、${NOTIFY_HUMAN}`;
   const RM_REASON = {
     protected: `取り消しにくい場所への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)か、その中か祖先に当たりました。worktree を消すなら、\`git worktree remove <パス>\` を \`--force\` を付けずに使ってください。それ以外は、${RM_KEEP}`,
-    home: `取り消しにくい場所への rm -rf。消す対象が、\`/\`・ホームかその祖先、ほかのユーザーのホーム、システムの最上位のディレクトリ(\`/etc\`・\`/usr\` など)、\`/tmp\` そのもの、ドライブのルートか Windows のシステムのディレクトリ(\`/mnt/c\`・\`/mnt/c/Users\` など)に当たりました。${RM_KEEP}`,
+    system: `取り消しにくい場所への rm -rf。消す対象が、\`/\`・ホームかその祖先、ほかのユーザーのホーム、システムの最上位のディレクトリ(\`/etc\`・\`/usr\` など)、\`/tmp\` そのもの、ドライブのルートか Windows のシステムのディレクトリ(\`/mnt/c\`・\`/mnt/c/Users\` など)に当たりました。${RM_KEEP}`,
     unknown: `rm -rf の対象を判定できません。変数やグロブの後ろに \`..\` があり、どこを消すか決められませんでした。${RM_KEEP}`,
     cwd: `rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められませんでした。${RM_KEEP}`
   };
