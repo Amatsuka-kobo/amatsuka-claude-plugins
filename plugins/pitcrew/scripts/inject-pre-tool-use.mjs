@@ -20,11 +20,14 @@ function unquote(v) {
 }
 function parseFrontmatter(text) {
   const m = text.match(/^---\n([\s\S]*?)\n---\n?/);
-  if (!m) return { data: {}, body: text };
+  if (!m)
+    return { data: {}, body: text };
   const data = {};
-  for (const line of m[1].split("\n")) {
+  for (const line of m[1].split(`
+`)) {
     const kv = line.match(/^([A-Za-z][\w-]*):\s*(.*)$/);
-    if (!kv) continue;
+    if (!kv)
+      continue;
     const [, key, raw] = kv;
     const value = raw.trimEnd();
     if (value.startsWith("[") && value.endsWith("]")) {
@@ -39,27 +42,29 @@ function parseFrontmatter(text) {
 
 // src/lib/run.ts
 import path from "node:path";
-function pitcrewDir(projectDir2) {
-  return path.join(projectDir2, ".pitcrew");
+function pitcrewDir(projectDir) {
+  return path.join(projectDir, ".pitcrew");
 }
 
 // src/lib/comments.ts
-function commentsDir(projectDir2) {
-  return path2.join(pitcrewDir(projectDir2), "comments");
+function commentsDir(projectDir) {
+  return path2.join(pitcrewDir(projectDir), "comments");
 }
-function processedDir(projectDir2) {
-  return path2.join(commentsDir(projectDir2), "processed");
+function processedDir(projectDir) {
+  return path2.join(commentsDir(projectDir), "processed");
 }
 function asPaths(value) {
-  if (Array.isArray(value)) return value;
-  if (typeof value === "string" && value !== "") return [value];
+  if (Array.isArray(value))
+    return value;
+  if (typeof value === "string" && value !== "")
+    return [value];
   return [];
 }
 function asString(value) {
   return typeof value === "string" && value !== "" ? value : null;
 }
-function listComments(projectDir2) {
-  const dir = commentsDir(projectDir2);
+function listComments(projectDir) {
+  const dir = commentsDir(projectDir);
   let names;
   try {
     names = fs.readdirSync(dir);
@@ -68,11 +73,13 @@ function listComments(projectDir2) {
   }
   const comments = [];
   for (const name of names.sort()) {
-    if (!name.endsWith(".md")) continue;
+    if (!name.endsWith(".md"))
+      continue;
     const file = path2.join(dir, name);
     let raw;
     try {
-      if (!fs.statSync(file).isFile()) continue;
+      if (!fs.statSync(file).isFile())
+        continue;
       raw = fs.readFileSync(file, "utf8");
     } catch {
       continue;
@@ -92,24 +99,22 @@ function listComments(projectDir2) {
 }
 function pathMatchesComment(commentPath, targetRel) {
   const cp = commentPath.replaceAll("\\", "/").replace(/\/+$/, "");
-  if (cp === "") return false;
+  if (cp === "")
+    return false;
   const target = targetRel.replaceAll("\\", "/");
   return target === cp || target.startsWith(`${cp}/`);
 }
-function claimComment(projectDir2, name) {
+function claimComment(projectDir, name) {
   try {
-    fs.mkdirSync(processedDir(projectDir2), { recursive: true });
-    fs.renameSync(
-      path2.join(commentsDir(projectDir2), name),
-      path2.join(processedDir(projectDir2), name)
-    );
+    fs.mkdirSync(processedDir(projectDir), { recursive: true });
+    fs.renameSync(path2.join(commentsDir(projectDir), name), path2.join(processedDir(projectDir), name));
     return true;
   } catch {
     return false;
   }
 }
 function renderInjection(comments, maxChars) {
-  const head = `[pitcrew] \u4EBA\u9593\u30EC\u30D3\u30E5\u30A2\u30FC\u304B\u3089\u306E\u30B3\u30E1\u30F3\u30C8(${comments.length} \u4EF6)\u3002\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u3001\u4F5C\u696D\u306B\u53CD\u6620\u3057\u3066\u304F\u3060\u3055\u3044\u3002base \u306F\u30B3\u30E1\u30F3\u30C8\u6642\u70B9\u306E commit \u3092\u6307\u3059\u305F\u3081\u3001\u5BFE\u8C61\u7B87\u6240\u304C\u65E2\u306B\u5909\u308F\u3063\u3066\u3044\u308B\u5834\u5408\u306F\u73FE\u72B6\u3068\u7167\u5408\u3057\u3066\u81EA\u5206\u3067\u5224\u65AD\u3057\u3066\u304F\u3060\u3055\u3044\u3002`;
+  const head = `[pitcrew] 人間レビュアーからのコメント(${comments.length} 件)。` + "内容を確認し、作業に反映してください。" + "base はコメント時点の commit を指すため、対象箇所が既に変わっている場合は" + "現状と照合して自分で判断してください。";
   const sections = comments.map((c) => {
     const meta = [
       `urgency: ${c.urgency}`,
@@ -121,15 +126,15 @@ function renderInjection(comments, maxChars) {
 
 ${c.body}`;
   });
-  const text = [head, ...sections].join("\n\n");
-  if (text.length <= maxChars) return text;
+  const text = [head, ...sections].join(`
+
+`);
+  if (text.length <= maxChars)
+    return text;
   const note = `
 
-> (\u4E0A\u9650\u306B\u3088\u308A\u5207\u308A\u8A70\u3081\u3002\u5168\u6587: .pitcrew/comments/processed/ \u914D\u4E0B\u306E ${comments.map((c) => c.name).join(", ")})`;
-  return (text.slice(0, Math.max(0, maxChars - note.length)) + note).slice(
-    0,
-    maxChars
-  );
+> (上限により切り詰め。全文: .pitcrew/comments/processed/ 配下の ` + `${comments.map((c) => c.name).join(", ")})`;
+  return (text.slice(0, Math.max(0, maxChars - note.length)) + note).slice(0, maxChars);
 }
 
 // src/lib/config.ts
@@ -148,8 +153,8 @@ function defaults() {
     port: DEFAULT_PORT
   };
 }
-function configPath(projectDir2) {
-  return path3.join(projectDir2, ".claude", "pitcrew.local.md");
+function configPath(projectDir) {
+  return path3.join(projectDir, ".claude", "pitcrew.local.md");
 }
 function oneOf(value, allowed) {
   return typeof value === "string" && allowed.includes(value) ? value : null;
@@ -157,17 +162,18 @@ function oneOf(value, allowed) {
 function asArray(value) {
   return Array.isArray(value) ? value.filter((v) => v !== "") : null;
 }
-function loadConfig(projectDir2) {
+function loadConfig(projectDir) {
   const cfg = defaults();
   let raw;
   try {
-    raw = fs2.readFileSync(configPath(projectDir2), "utf8");
+    raw = fs2.readFileSync(configPath(projectDir), "utf8");
   } catch {
     return cfg;
   }
   const { data } = parseFrontmatter(raw);
   const viewer = oneOf(data.viewer, ["browser", "tui", "files"]);
-  if (viewer) cfg.viewer = viewer;
+  if (viewer)
+    cfg.viewer = viewer;
   const targets = asArray(data.capture_targets);
   if (targets)
     cfg.captureTargets = {
@@ -176,20 +182,25 @@ function loadConfig(projectDir2) {
       test: targets.includes("test")
     };
   const globs = asArray(data.artifact_globs);
-  if (globs && globs.length > 0) cfg.artifactGlobs = globs;
+  if (globs && globs.length > 0)
+    cfg.artifactGlobs = globs;
   const commands = asArray(data.test_commands);
-  if (commands) cfg.testCommands = commands;
+  if (commands)
+    cfg.testCommands = commands;
   const timing = oneOf(data.injection_timing, [
     "hybrid",
     "turn-boundary",
     "immediate"
   ]);
-  if (timing) cfg.injectionTiming = timing;
+  if (timing)
+    cfg.injectionTiming = timing;
   const theme = oneOf(data.theme, ["device", "light", "dark"]);
-  if (theme) cfg.theme = theme;
+  if (theme)
+    cfg.theme = theme;
   if (typeof data.port === "string" && /^\d+$/.test(data.port)) {
     const port = Number(data.port);
-    if (port >= 1 && port <= 65535) cfg.port = port;
+    if (port >= 1 && port <= 65535)
+      cfg.port = port;
   }
   return cfg;
 }
@@ -204,27 +215,24 @@ function readStdinSync() {
     return null;
   }
 }
-function resolveProjectDir(input2) {
-  return process.env.CLAUDE_PROJECT_DIR || input2.cwd || process.cwd();
+function resolveProjectDir(input) {
+  return process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
 }
-function logError(projectDir2, context, err) {
+function logError(projectDir, context, err) {
   try {
-    const logDir = path4.join(pitcrewDir(projectDir2), "log");
+    const logDir = path4.join(pitcrewDir(projectDir), "log");
     fs3.mkdirSync(logDir, { recursive: true });
     const message = err instanceof Error ? err.stack ?? err.message : String(err);
-    fs3.appendFileSync(
-      path4.join(logDir, "errors.log"),
-      `${(/* @__PURE__ */ new Date()).toISOString()} [${context}] ${message}
-`
-    );
-  } catch {
-  }
+    fs3.appendFileSync(path4.join(logDir, "errors.log"), `${new Date().toISOString()} [${context}] ${message}
+`);
+  } catch {}
 }
 
 // src/lib/tools.ts
 import path5 from "node:path";
-var WHOLE_TOOLS = /* @__PURE__ */ new Set(["Write", "write"]);
-var EDIT_TOOLS = /* @__PURE__ */ new Set(["Edit", "search_replace"]);
+var WHOLE_TOOLS = new Set(["Write", "write"]);
+var EDIT_TOOLS = new Set(["Edit", "search_replace"]);
+var SHELL_TOOLS = new Set(["Bash", "run_terminal_command"]);
 var PATCH_FILE = /^\*\*\* (Add|Update) File: (.+)$/;
 var PATCH_MOVE = /^\*\*\* Move to: (.+)$/;
 function patchTargets(patch, cwd) {
@@ -245,16 +253,19 @@ function patchTargets(patch, cwd) {
   }
   return targets;
 }
-function writeTargets(input2, projectDir2) {
-  const name = input2.tool_name;
-  const toolInput = input2.tool_input;
-  if (typeof name !== "string" || !toolInput) return [];
-  const cwd = typeof input2.cwd === "string" && input2.cwd !== "" ? input2.cwd : projectDir2;
+function writeTargets(input, projectDir) {
+  const name = input.tool_name;
+  const toolInput = input.tool_input;
+  if (typeof name !== "string" || !toolInput)
+    return [];
+  const cwd = typeof input.cwd === "string" && input.cwd !== "" ? input.cwd : projectDir;
   if (name === "apply_patch")
     return typeof toolInput.command === "string" ? patchTargets(toolInput.command, cwd) : [];
-  if (!WHOLE_TOOLS.has(name) && !EDIT_TOOLS.has(name)) return [];
+  if (!WHOLE_TOOLS.has(name) && !EDIT_TOOLS.has(name))
+    return [];
   const filePath = toolInput.file_path;
-  if (typeof filePath !== "string" || filePath === "") return [];
+  if (typeof filePath !== "string" || filePath === "")
+    return [];
   const oldString = toolInput.old_string;
   const newString = toolInput.new_string;
   return [
@@ -267,30 +278,25 @@ function writeTargets(input2, projectDir2) {
 }
 
 // src/hooks/inject-pre-tool-use.ts
-var MAX_INJECT_CHARS = 9e3;
+var MAX_INJECT_CHARS = 9000;
 var input = readStdinSync();
-if (!input) process.exit(0);
+if (!input)
+  process.exit(0);
 var projectDir = resolveProjectDir(input);
 try {
   const timing = loadConfig(projectDir).injectionTiming;
   if (timing !== "turn-boundary") {
-    const rels = writeTargets(input, projectDir).map(
-      (target) => path6.relative(projectDir, target.filePath).replaceAll("\\", "/")
-    ).filter((rel) => !rel.startsWith("..") && !path6.isAbsolute(rel));
+    const rels = writeTargets(input, projectDir).map((target) => path6.relative(projectDir, target.filePath).replaceAll("\\", "/")).filter((rel) => !rel.startsWith("..") && !path6.isAbsolute(rel));
     if (rels.length > 0) {
-      const matched = listComments(projectDir).filter(
-        (c) => (timing === "immediate" || c.urgency === "urgent") && c.paths.some((p) => rels.some((rel) => pathMatchesComment(p, rel)))
-      );
+      const matched = listComments(projectDir).filter((c) => (timing === "immediate" || c.urgency === "urgent") && c.paths.some((p) => rels.some((rel) => pathMatchesComment(p, rel))));
       const claimed = matched.filter((c) => claimComment(projectDir, c.name));
       if (claimed.length > 0) {
-        console.log(
-          JSON.stringify({
-            hookSpecificOutput: {
-              hookEventName: "PreToolUse",
-              additionalContext: renderInjection(claimed, MAX_INJECT_CHARS)
-            }
-          })
-        );
+        console.log(JSON.stringify({
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            additionalContext: renderInjection(claimed, MAX_INJECT_CHARS)
+          }
+        }));
       }
     }
   }

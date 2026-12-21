@@ -8,16 +8,30 @@ import path from "node:path"
 // コミットゼロのリポジトリで失敗するため使わない。
 // 作業ツリー・本物の index・HEAD には一切影響しない。
 
+// Windows の名前は Path のことがあるので、大文字小文字を区別せずに探し、元の名前のまま差し替える
+function pathKey(): string {
+  return (
+    Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH"
+  )
+}
+
 function git(
   projectDir: string,
   args: string[],
   env?: Record<string, string>
 ): string {
+  // git を探す PATH は、絶対パスの要素だけに絞る。空の PATH を Node は「git なし」と扱うが、
+  // Bun は既定の PATH で git を起動する。空の要素と相対の要素は cwd の git を起動し得るので外す
+  const gitPath = (process.env[pathKey()] ?? "")
+    .split(path.delimiter)
+    .filter((e) => path.isAbsolute(e))
+    .join(path.delimiter)
+  if (gitPath === "") throw new Error("git を探す PATH が空")
   return execFileSync("git", args, {
     cwd: projectDir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
-    env: { ...process.env, ...env }
+    env: { ...process.env, ...env, [pathKey()]: gitPath }
   })
 }
 
