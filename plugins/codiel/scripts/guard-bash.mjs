@@ -1755,7 +1755,7 @@ var FIND_FILTERS = new Set("-name -iname -path -ipath -regex -iregex".split(" ")
 function hasFindFilter(words) {
   return words.some((w, k) => FIND_FILTERS.has(w) || w === "-mindepth" && Number(words[k + 1]) >= 1);
 }
-function rmRecursiveForceOutside(cmd, cwd) {
+function rmRecursiveForceProtected(cmd, cwd) {
   const parsed = parseCommands(cmd);
   const commands = parsed ?? splitLoosely(cmd);
   const targets = [];
@@ -1808,38 +1808,33 @@ function rmRecursiveForceOutside(cmd, cwd) {
       const top = gitToplevel(c);
       return top ? [top, resolvePhysicalPath("/", top)] : [];
     }))
-  ].filter((root) => !homes.some((h) => isUnder(h, root)));
-  const tmps = ["/tmp", resolvePhysicalPath("/", "tmp")];
+  ];
   const protectedDirs = roots.flatMap((root) => [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) => path3.join(root, d)));
-  const insideTree = (p, rootOk) => roots.some((root) => {
-    if (!isUnder(p, root) || p === root && !rootOk)
-      return false;
-    const rel = path3.relative(root, p).split(path3.sep).join("/");
-    return !/(^|\/)(\.git|\.claude\/worktrees|\.codiel\/worktrees)(\/|$)/.test(rel);
-  });
-  const allowed = (p, mode) => {
-    if (mode !== "scan" && protectedDirs.some((k) => isUnder(k, p)))
-      return false;
-    return insideTree(p, mode === "scan") || tmps.some((t) => (mode === "exact" ? p !== t : true) && isUnder(p, t));
+  const causeOf = (p, scan) => {
+    if (homes.some((h) => isUnder(h, p)))
+      return "home";
+    if (protectedDirs.some((k) => isUnder(p, k) || !scan && isUnder(k, p)))
+      return "protected";
+    if (roots.some((r) => isUnder(r, p) && !(scan && r === p)))
+      return "protected";
+    return null;
   };
   for (const { arg, scan } of targets) {
     if (!/^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/.test(arg))
       continue;
     const word = expandHome(arg);
     if (word.startsWith("~"))
-      return "outside";
+      return "home";
     const parts = word.split("/");
     const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg));
     const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/";
     if (cut !== -1 && parts.slice(cut + 1).includes(".."))
-      return "outside";
-    const mode = cut !== -1 ? "parent" : scan ? "scan" : "exact";
-    const denied = [
-      path3.resolve(target),
-      resolvePhysicalPath("/", target)
-    ].filter((m) => !allowed(m, mode));
-    if (denied.length > 0)
-      return denied.some((m) => roots.includes(m) || protectedDirs.some((k) => isUnder(k, m) || isUnder(m, k))) ? "protected" : "outside";
+      return "home";
+    for (const m of [path3.resolve(target), resolvePhysicalPath("/", target)]) {
+      const cause = causeOf(m, scan === true && cut === -1);
+      if (cause)
+        return cause;
+    }
   }
   return null;
 }
@@ -1854,12 +1849,12 @@ try {
   const isGitPush = tokenInvocations.some((inv) => inv.subcommand === "push");
   const cwd = input.cwd ?? process.cwd();
   const stateProblem = stateJsonProblem(cmd, cwd);
-  const rmCause = rmRecursiveForceOutside(cmd, cwd);
+  const rmCause = rmRecursiveForceProtected(cmd, cwd);
   const PUSH_WORD_NOTE = "コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください。gh の本文なら `--body-file` で渡し、検索なら Grep ツールを使ってください。タイトルなど本文以外の値で止まったときは、その値の中で git と push を並べない言い方に変えてください";
   const RM_KEEP = `書き方を変えて消さず、消す必要があるなら、${NOTIFY_HUMAN}`;
   const RM_REASON = {
-    protected: `作業ツリー外への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)かその祖先に当たりました。${RM_KEEP}`,
-    outside: `作業ツリー外への rm -rf。消す対象が作業ツリーの外に当たりました。${RM_KEEP}`,
+    protected: `取り消しにくい場所への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)か、その中か祖先に当たりました。worktree を消すなら、\`git worktree remove <パス>\` を \`--force\` を付けずに使ってください。それ以外は、${RM_KEEP}`,
+    home: `取り消しにくい場所への rm -rf。消す対象が、\`/\`・ホームかその祖先に当たりました。${RM_KEEP}`,
     cwd: `rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められませんでした。${RM_KEEP}`
   };
   const ALWAYS_DENY = [

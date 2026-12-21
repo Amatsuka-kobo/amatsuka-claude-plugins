@@ -2098,24 +2098,23 @@ function hasFindFilter(words: string[]): boolean {
   )
 }
 
-// 作業ツリー外への rm -rf を判定する。止めるなら true を返す。
+// 取り消しにくい場所への rm -rf を判定する。
 // - 対象は、コマンドの位置と xargs・find -exec の後ろの rm で、再帰と強制のオプションが揃うものだけである。
 // - 引数からリダイレクトの演算子と行き先を除く。判定するのは、`/`・`~`・`$HOME`・`${HOME}` で始まる引数だけで、
 //   相対パスと、ほかの変数・コマンド置換で始まる引数は判定しない。
 // - 判定する引数は、先頭の `~`・`$HOME` を展開した後、区切りごとに見て、変数・コマンド置換・グロブ・`{}` を
-//   含む最初の区切りの手前までを「消す対象」とする(`~/${NAME}` はホーム、`<root>/dist/*.js` は `<root>/dist`)。
-//   含まなければ引数そのものを消す対象とする。
+//   含む最初の区切りの手前までを「消す対象」とする(`~/*` はホームの中身を消すので、ホームを判定する)。
+//   切った区切りより後ろに `..` があれば、どこへ出るか分からないので止める。
 // - 消す対象は `..` を畳んだものと symlink を実体で辿ったものの両方を判定する。
-// - 引数そのものなら、/tmp の下か、作業ツリーの中(ルートそのものと、区切りとして .git・.claude/worktrees・
-//   .codiel/worktrees を含むパスを除く)だけを通す。切った親なら、その配下を消すので、/tmp そのものも通す。
-// - 消す対象が .git・.claude/worktrees・.codiel/worktrees の祖先(.claude・.codiel)なら止める。
-// - 作業ツリーは、cwd と cd・pushd の行き先の候補のものである。ルートがホームかその祖先の作業ツリーは使わない。
-// - find -exec の後ろの rm は、`{}` を find の始点として判定する。絞り込み(-name など)が無ければ始点そのものも
-//   消えるので引数そのもの、あれば切った親と同じに扱う(ただし作業ツリーのルートも通す)。
-// 止めたときは原因を返す。protected は作業ツリーのルート・.git・worktree の置き場かその祖先、
-// outside は作業ツリーの外、cwd は cd が多くて作業ツリーを決められないとき
-type RmCause = "protected" | "outside" | "cwd"
-function rmRecursiveForceOutside(cmd: string, cwd: string): RmCause | null {
+// - 止めるのは、消す対象が次に当たるときだけである。ほかの場所(/tmp・作業用のディレクトリなど)は通す。
+//   - home: `/`・ホームかその祖先、または `~user`
+//   - protected: 作業ツリーのルートかその祖先、.git・worktree の置き場(.claude/worktrees・.codiel/worktrees)か
+//     その中か祖先。作業ツリーは、cwd と cd・pushd の行き先の候補のものである
+// - find -exec の後ろの rm は、`{}` を find の始点として判定する。絞り込み(-name など)があれば始点そのものは消えないので、
+//   作業ツリーのルートと .git などの祖先も通す。
+// cwd は、cd が多くて作業ツリーを決められないとき
+type RmCause = "protected" | "home" | "cwd"
+function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
   const parsed = parseCommands(cmd)
   const commands = parsed ?? splitLoosely(cmd)
   // scan は、絞り込みのある find の始点
@@ -2177,53 +2176,35 @@ function rmRecursiveForceOutside(cmd: string, cwd: string): RmCause | null {
         return top ? [top, resolvePhysicalPath("/", top)] : []
       })
     )
-  ].filter((root) => !homes.some((h) => isUnder(h, root)))
-  const tmps = ["/tmp", resolvePhysicalPath("/", "tmp")]
+  ]
   const protectedDirs = roots.flatMap((root) =>
     [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) =>
       path.join(root, d)
     )
   )
-  const insideTree = (p: string, rootOk: boolean) =>
-    roots.some((root) => {
-      if (!isUnder(p, root) || (p === root && !rootOk)) return false
-      const rel = path.relative(root, p).split(path.sep).join("/")
-      return !/(^|\/)(\.git|\.claude\/worktrees|\.codiel\/worktrees)(\/|$)/.test(
-        rel
-      )
-    })
-  // mode: exact は引数そのもの、parent は区切りで切った親、scan は絞り込みのある find の始点
-  const allowed = (p: string, mode: "exact" | "parent" | "scan") => {
-    if (mode !== "scan" && protectedDirs.some((k) => isUnder(k, p)))
-      return false
-    return (
-      insideTree(p, mode === "scan") ||
-      tmps.some((t) => (mode === "exact" ? p !== t : true) && isUnder(p, t))
-    )
+  // scan は絞り込みのある find の始点。作業ツリーのルートを始点にしても、ルートそのものは消えない
+  const causeOf = (p: string, scan: boolean): RmCause | null => {
+    if (homes.some((h) => isUnder(h, p))) return "home"
+    if (protectedDirs.some((k) => isUnder(p, k) || (!scan && isUnder(k, p))))
+      return "protected"
+    if (roots.some((r) => isUnder(r, p) && !(scan && r === p)))
+      return "protected"
+    return null
   }
   for (const { arg, scan } of targets) {
     if (!/^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/.test(arg)) continue
     const word = expandHome(arg)
-    if (word.startsWith("~")) return "outside"
+    if (word.startsWith("~")) return "home"
     // 変数・コマンド置換・グロブ・{} を含む最初の区切りの手前までを、消す対象とする
     const parts = word.split("/")
     const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg))
     const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/"
-    // 切った区切りより後ろに .. があると、親の外へ出る
-    if (cut !== -1 && parts.slice(cut + 1).includes("..")) return "outside"
-    const mode = cut !== -1 ? "parent" : scan ? "scan" : "exact"
-    const denied = [
-      path.resolve(target),
-      resolvePhysicalPath("/", target)
-    ].filter((m) => !allowed(m, mode))
-    if (denied.length > 0)
-      return denied.some(
-        (m) =>
-          roots.includes(m) ||
-          protectedDirs.some((k) => isUnder(k, m) || isUnder(m, k))
-      )
-        ? "protected"
-        : "outside"
+    // 切った区切りより後ろに .. があると、どこへ出るか分からない
+    if (cut !== -1 && parts.slice(cut + 1).includes("..")) return "home"
+    for (const m of [path.resolve(target), resolvePhysicalPath("/", target)]) {
+      const cause = causeOf(m, scan === true && cut === -1)
+      if (cause) return cause
+    }
   }
   return null
 }
@@ -2243,15 +2224,15 @@ try {
 
   const cwd = input.cwd ?? process.cwd()
   const stateProblem = stateJsonProblem(cmd, cwd)
-  const rmCause = rmRecursiveForceOutside(cmd, cwd)
+  const rmCause = rmRecursiveForceProtected(cmd, cwd)
   // 引数の中の語を push と読んだ誤検知から抜ける手
   const PUSH_WORD_NOTE =
     "コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください。gh の本文なら `--body-file` で渡し、検索なら Grep ツールを使ってください。タイトルなど本文以外の値で止まったときは、その値の中で git と push を並べない言い方に変えてください"
   // 判定は相対パスを見ないので、書き直しの手は示さない(示すと抜け道の案内になる)
   const RM_KEEP = `書き方を変えて消さず、消す必要があるなら、${NOTIFY_HUMAN}`
   const RM_REASON = {
-    protected: `作業ツリー外への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)かその祖先に当たりました。${RM_KEEP}`,
-    outside: `作業ツリー外への rm -rf。消す対象が作業ツリーの外に当たりました。${RM_KEEP}`,
+    protected: `取り消しにくい場所への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)か、その中か祖先に当たりました。worktree を消すなら、\`git worktree remove <パス>\` を \`--force\` を付けずに使ってください。それ以外は、${RM_KEEP}`,
+    home: `取り消しにくい場所への rm -rf。消す対象が、\`/\`・ホームかその祖先に当たりました。${RM_KEEP}`,
     cwd: `rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められませんでした。${RM_KEEP}`
   }
   const ALWAYS_DENY: [boolean, string][] = [
