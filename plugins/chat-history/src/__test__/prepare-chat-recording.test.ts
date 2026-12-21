@@ -22,6 +22,7 @@ const roots: string[] = []
 const previousStateRoot = process.env.TASK_UTILITY_CHAT_STATE_DIR
 const previousPluginRoot = process.env.CLAUDE_PLUGIN_ROOT
 const previousGitConfigGlobal = process.env.GIT_CONFIG_GLOBAL
+const previousPath = process.env.PATH
 
 afterEach(() => {
   for (const root of roots.splice(0))
@@ -31,6 +32,7 @@ afterEach(() => {
   else process.env.TASK_UTILITY_CHAT_STATE_DIR = previousStateRoot
   if (previousPluginRoot === undefined) delete process.env.CLAUDE_PLUGIN_ROOT
   else process.env.CLAUDE_PLUGIN_ROOT = previousPluginRoot
+  process.env.PATH = previousPath
   if (previousGitConfigGlobal === undefined)
     delete process.env.GIT_CONFIG_GLOBAL
   else process.env.GIT_CONFIG_GLOBAL = previousGitConfigGlobal
@@ -242,6 +244,28 @@ test("plan には version 2 と確定値が書かれる", () => {
   expect(plan?.recordDate).toBe("2026-08-26")
   expect(plan?.workerName).toBe("unknown")
   expect(plan).not.toHaveProperty("recordCandidates")
+})
+
+function workerWithPath(gitPath: string): string {
+  const value = setup([user("質問")])
+  fs.writeFileSync(
+    process.env.GIT_CONFIG_GLOBAL as string,
+    "[user]\n\tname = Alice\n"
+  )
+  process.env.PATH = gitPath
+  return prepareChatRecording(argsOf(value)).workerName as string
+}
+
+test("PATH が空なら git を起動せず作業者名は unknown になる", () => {
+  expect(workerWithPath("")).toBe("unknown")
+})
+
+test("PATH が相対パスの要素だけなら git を起動せず作業者名は unknown になる", () => {
+  expect(workerWithPath(["bin", "."].join(path.delimiter))).toBe("unknown")
+})
+
+test("PATH に絶対パスの要素があれば git の user.name が作業者名になる", () => {
+  expect(workerWithPath(previousPath as string)).toBe("Alice")
 })
 
 test("返り値から旧契約のフィールドが消えている", () => {
