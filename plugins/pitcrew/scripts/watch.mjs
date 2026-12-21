@@ -31,15 +31,19 @@ function serializeFrontmatter(data) {
     }
   }
   lines.push("---");
-  return lines.join("\n");
+  return lines.join(`
+`);
 }
 function parseFrontmatter(text) {
   const m = text.match(/^---\n([\s\S]*?)\n---\n?/);
-  if (!m) return { data: {}, body: text };
+  if (!m)
+    return { data: {}, body: text };
   const data = {};
-  for (const line of m[1].split("\n")) {
+  for (const line of m[1].split(`
+`)) {
     const kv = line.match(/^([A-Za-z][\w-]*):\s*(.*)$/);
-    if (!kv) continue;
+    if (!kv)
+      continue;
     const [, key, raw] = kv;
     const value = raw.trimEnd();
     if (value.startsWith("[") && value.endsWith("]")) {
@@ -64,12 +68,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 function writeFileAtomic(filePath, content) {
-  const dir2 = path.dirname(filePath);
-  fs.mkdirSync(dir2, { recursive: true });
-  const tmp = path.join(
-    dir2,
-    `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`
-  );
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
   try {
     fs.writeFileSync(tmp, content);
     fs.renameSync(tmp, filePath);
@@ -92,25 +93,29 @@ function asString(value) {
   return typeof value === "string" && value !== "" ? value : null;
 }
 function asPaths(value) {
-  if (Array.isArray(value)) return value;
-  if (typeof value === "string" && value !== "") return [value];
+  if (Array.isArray(value))
+    return value;
+  if (typeof value === "string" && value !== "")
+    return [value];
   return [];
 }
 function readItems(projectDir, status) {
-  const dir2 = path3.join(pitcrewDir(projectDir), status);
+  const dir = path3.join(pitcrewDir(projectDir), status);
   let names;
   try {
-    names = fs2.readdirSync(dir2);
+    names = fs2.readdirSync(dir);
   } catch {
     return [];
   }
   const items = [];
   for (const name of names.sort().reverse()) {
-    if (!name.endsWith(".md")) continue;
+    if (!name.endsWith(".md"))
+      continue;
     let raw;
     try {
-      if (!fs2.statSync(path3.join(dir2, name)).isFile()) continue;
-      raw = fs2.readFileSync(path3.join(dir2, name), "utf8");
+      if (!fs2.statSync(path3.join(dir, name)).isFile())
+        continue;
+      raw = fs2.readFileSync(path3.join(dir, name), "utf8");
     } catch {
       continue;
     }
@@ -131,9 +136,9 @@ function readItems(projectDir, status) {
   }
   return items;
 }
-function countMd(dir2) {
+function countMd(dir) {
   try {
-    return fs2.readdirSync(dir2).filter((n) => n.endsWith(".md")).length;
+    return fs2.readdirSync(dir).filter((n) => n.endsWith(".md")).length;
   } catch {
     return 0;
   }
@@ -145,16 +150,15 @@ function listState(projectDir) {
   let lastCaptureAt = null;
   let phase = null;
   try {
-    const parsed = JSON.parse(
-      fs2.readFileSync(path3.join(base, "run.json"), "utf8")
-    );
+    const parsed = JSON.parse(fs2.readFileSync(path3.join(base, "run.json"), "utf8"));
     hasRun = true;
-    if (typeof parsed.startedAt === "string") startedAt = parsed.startedAt;
+    if (typeof parsed.startedAt === "string")
+      startedAt = parsed.startedAt;
     if (typeof parsed.lastCaptureAt === "string")
       lastCaptureAt = parsed.lastCaptureAt;
-    if (typeof parsed.phase === "string") phase = parsed.phase;
-  } catch {
-  }
+    if (typeof parsed.phase === "string")
+      phase = parsed.phase;
+  } catch {}
   return {
     hasRun,
     startedAt,
@@ -167,12 +171,10 @@ function listState(projectDir) {
   };
 }
 function readItemBody(projectDir, status, name) {
-  if (!isSafeName(name)) return null;
+  if (!isSafeName(name))
+    return null;
   try {
-    return fs2.readFileSync(
-      path3.join(pitcrewDir(projectDir), status, name),
-      "utf8"
-    );
+    return fs2.readFileSync(path3.join(pitcrewDir(projectDir), status, name), "utf8");
   } catch {
     return null;
   }
@@ -182,14 +184,12 @@ function readItemBody(projectDir, status, name) {
 import fs3 from "node:fs";
 import path4 from "node:path";
 function approveItem(projectDir, name) {
-  if (!isSafeName(name)) return false;
+  if (!isSafeName(name))
+    return false;
   const base = pitcrewDir(projectDir);
   try {
     fs3.mkdirSync(path4.join(base, "reviewed"), { recursive: true });
-    fs3.renameSync(
-      path4.join(base, "review", name),
-      path4.join(base, "reviewed", name)
-    );
+    fs3.renameSync(path4.join(base, "review", name), path4.join(base, "reviewed", name));
     return true;
   } catch {
     return false;
@@ -201,23 +201,25 @@ function nextCommentNumber(projectDir) {
     path4.join(pitcrewDir(projectDir), "comments", "processed")
   ];
   let max = 0;
-  for (const dir2 of dirs) {
+  for (const dir of dirs) {
     let names;
     try {
-      names = fs3.readdirSync(dir2);
+      names = fs3.readdirSync(dir);
     } catch {
       continue;
     }
     for (const name of names) {
       const m = name.match(/^c-(\d+)\.md$/);
-      if (m) max = Math.max(max, Number(m[1]));
+      if (m)
+        max = Math.max(max, Number(m[1]));
     }
   }
   return max + 1;
 }
 function writeComment(projectDir, comment) {
   const body = comment.body.trim();
-  if (body === "") return null;
+  if (body === "")
+    return null;
   const fm = {
     urgency: comment.urgency,
     ...comment.paths.length > 0 ? { paths: comment.paths } : {},
@@ -225,12 +227,9 @@ function writeComment(projectDir, comment) {
     ...comment.base ? { base: comment.base } : {}
   };
   const name = `c-${String(nextCommentNumber(projectDir)).padStart(3, "0")}.md`;
-  writeFileAtomic(
-    path4.join(pitcrewDir(projectDir), "comments", name),
-    `${serializeFrontmatter(fm)}
+  writeFileAtomic(path4.join(pitcrewDir(projectDir), "comments", name), `${serializeFrontmatter(fm)}
 ${body}
-`
-  );
+`);
   return name;
 }
 
@@ -239,47 +238,54 @@ import fs4 from "node:fs";
 import path5 from "node:path";
 var SUBDIRS = ["", "review", "reviewed", "comments", "comments/processed"];
 var DEBOUNCE_MS = 200;
-var POLL_MS = 2e3;
+var POLL_MS = 2000;
 function watchPitcrew(projectDir, onChange) {
   const base = pitcrewDir(projectDir);
-  const watchers = /* @__PURE__ */ new Map();
+  const watchers = new Map;
   let stopped = false;
   let debounce = null;
   const fire = () => {
-    if (stopped) return;
-    if (debounce) clearTimeout(debounce);
+    if (stopped)
+      return;
+    if (debounce)
+      clearTimeout(debounce);
     debounce = setTimeout(() => {
       debounce = null;
-      if (!stopped) onChange();
+      if (!stopped)
+        onChange();
     }, DEBOUNCE_MS);
   };
   const ensureWatchers = () => {
-    if (stopped) return;
+    if (stopped)
+      return;
     for (const sub of SUBDIRS) {
-      const dir2 = sub === "" ? base : path5.join(base, sub);
-      if (watchers.has(dir2)) continue;
+      const dir = sub === "" ? base : path5.join(base, sub);
+      if (watchers.has(dir))
+        continue;
       try {
-        const w = fs4.watch(dir2, fire);
+        const w = fs4.watch(dir, fire);
         w.on("error", () => {
-          watchers.delete(dir2);
+          watchers.delete(dir);
           w.close();
         });
-        watchers.set(dir2, w);
-      } catch {
-      }
+        watchers.set(dir, w);
+      } catch {}
     }
   };
   ensureWatchers();
   const poll = setInterval(() => {
     const before = watchers.size;
     ensureWatchers();
-    if (watchers.size > before) fire();
+    if (watchers.size > before)
+      fire();
   }, POLL_MS);
   return () => {
     stopped = true;
     clearInterval(poll);
-    if (debounce) clearTimeout(debounce);
-    for (const w of watchers.values()) w.close();
+    if (debounce)
+      clearTimeout(debounce);
+    for (const w of watchers.values())
+      w.close();
     watchers.clear();
   };
 }
@@ -288,13 +294,15 @@ function watchPitcrew(projectDir, onChange) {
 import { spawnSync } from "node:child_process";
 function resolveEditor(env) {
   const raw = (env.VISUAL?.trim() || env.EDITOR?.trim()) ?? "";
-  if (raw === "") return null;
+  if (raw === "")
+    return null;
   const parts = raw.split(/\s+/);
   return { cmd: parts[0], args: parts.slice(1) };
 }
 function openInEditor(env, filePath, spawn = spawnSync) {
   const editor = resolveEditor(env);
-  if (editor === null) return null;
+  if (editor === null)
+    return null;
   const result = spawn(editor.cmd, [...editor.args, filePath], {
     stdio: "inherit"
   });
@@ -303,7 +311,8 @@ function openInEditor(env, filePath, spawn = spawnSync) {
 
 // src/tui/keymap.ts
 function keyToAction(key) {
-  if (key.ctrl && key.name === "c") return "quit";
+  if (key.ctrl && key.name === "c")
+    return "quit";
   switch (key.name) {
     case "j":
     case "down":
@@ -322,10 +331,13 @@ function keyToAction(key) {
   }
 }
 function moveSelection(current, delta, length) {
-  if (length <= 0) return -1;
+  if (length <= 0)
+    return -1;
   const next = (current < 0 ? 0 : current) + delta;
-  if (next < 0) return 0;
-  if (next >= length) return length - 1;
+  if (next < 0)
+    return 0;
+  if (next >= length)
+    return length - 1;
   return next;
 }
 
@@ -337,25 +349,32 @@ function truncate(line, cols) {
   return line.length > cols ? line.slice(0, cols) : line;
 }
 function formatAge(created, now) {
-  if (created === null) return "";
+  if (created === null)
+    return "";
   const t = Date.parse(created);
-  if (Number.isNaN(t)) return "";
-  const sec = Math.max(0, Math.floor((now.getTime() - t) / 1e3));
-  if (sec < 60) return "\u305F\u3063\u305F\u4ECA";
-  if (sec < 3600) return `${Math.floor(sec / 60)}\u5206\u524D`;
-  if (sec < 86400) return `${Math.floor(sec / 3600)}\u6642\u9593\u524D`;
-  return `${Math.floor(sec / 86400)}\u65E5\u524D`;
+  if (Number.isNaN(t))
+    return "";
+  const sec = Math.max(0, Math.floor((now.getTime() - t) / 1000));
+  if (sec < 60)
+    return "たった今";
+  if (sec < 3600)
+    return `${Math.floor(sec / 60)}分前`;
+  if (sec < 86400)
+    return `${Math.floor(sec / 3600)}時間前`;
+  return `${Math.floor(sec / 86400)}日前`;
 }
 function itemLine(item, isSelected, now) {
-  const mark = isSelected ? "\u2192" : " ";
+  const mark = isSelected ? "→" : " ";
   const id = item.id ?? item.name;
   const type = item.type ?? "?";
   const agent = item.agent ?? "?";
   return `${mark} ${id.padEnd(5)} ${type.padEnd(9)} ${agent.padEnd(14)} ${formatAge(item.created, now)}`;
 }
 function colorDiffLine(line) {
-  if (line.startsWith("+")) return `${GREEN}${line}${RESET}`;
-  if (line.startsWith("-")) return `${RED}${line}${RESET}`;
+  if (line.startsWith("+"))
+    return `${GREEN}${line}${RESET}`;
+  if (line.startsWith("-"))
+    return `${RED}${line}${RESET}`;
   return line;
 }
 function renderScreen(input) {
@@ -366,12 +385,13 @@ function renderScreen(input) {
   const listRows = Math.min(items.length, Math.ceil(remaining / 2));
   const previewRows = Math.max(0, remaining - listRows);
   if (rows >= 1) {
-    const status = message ?? `\u672A\u30EC\u30D3\u30E5\u30FC: ${items.length}   \u672A\u56DE\u53CE\u30B3\u30E1\u30F3\u30C8: ${state.openComments}`;
+    const status = message ?? `未レビュー: ${items.length}   未回収コメント: ${state.openComments}`;
     lines.push(truncate(status, cols));
   }
   let start = 0;
-  if (selected >= listRows) start = selected - listRows + 1;
-  for (let i = start; i < start + listRows && i < items.length; i++) {
+  if (selected >= listRows)
+    start = selected - listRows + 1;
+  for (let i = start;i < start + listRows && i < items.length; i++) {
     lines.push(truncate(itemLine(items[i], i === selected, now), cols));
   }
   if (previewRows > 0 && selected >= 0 && selected < items.length) {
@@ -379,19 +399,21 @@ function renderScreen(input) {
     const preview = [
       `id:${item.id ?? "?"} type:${item.type ?? "?"} agent:${item.agent ?? "?"}`
     ];
-    if (body !== null) preview.push(...body.split("\n"));
+    if (body !== null)
+      preview.push(...body.split(`
+`));
     for (const raw of preview.slice(0, previewRows)) {
       lines.push(colorDiffLine(truncate(raw, cols)));
     }
   }
   if (rows >= 2) {
-    lines.push(truncate("[j/k]\u79FB\u52D5 [c]\u30B3\u30E1\u30F3\u30C8 [a]\u627F\u8A8D\u3057\u3066\u65E2\u8AAD [q]\u7D42\u4E86", cols));
+    lines.push(truncate("[j/k]移動 [c]コメント [a]承認して既読 [q]終了", cols));
   }
   return lines;
 }
 
 // src/tui/loop.ts
-var PLACEHOLDER = "(\u3053\u3053\u306B\u30B3\u30E1\u30F3\u30C8\u672C\u6587)";
+var PLACEHOLDER = "(ここにコメント本文)";
 var EMPTY_STATE = {
   hasRun: false,
   startedAt: null,
@@ -411,7 +433,8 @@ function safeListState(projectDir) {
 }
 function itemKey(state, index) {
   const item = state.review[index];
-  if (item === void 0) return null;
+  if (item === undefined)
+    return null;
   return item.id ?? item.name;
 }
 function runTui(projectDir) {
@@ -419,11 +442,10 @@ function runTui(projectDir) {
   let selected = state.review.length > 0 ? 0 : -1;
   let message = null;
   let cleanedUp = false;
-  let stopWatch = () => {
-  };
+  let stopWatch = () => {};
   const draw = () => {
     const item = state.review[selected];
-    const body = item !== void 0 ? readItemBody(projectDir, "review", item.name) : null;
+    const body = item !== undefined ? readItemBody(projectDir, "review", item.name) : null;
     const lines = renderScreen({
       state,
       selected,
@@ -431,17 +453,18 @@ function runTui(projectDir) {
       message,
       rows: process.stdout.rows ?? 24,
       cols: process.stdout.columns ?? 80,
-      now: /* @__PURE__ */ new Date()
+      now: new Date
     });
-    process.stdout.write(`\x1B[2J\x1B[H${lines.join("\r\n")}`);
+    process.stdout.write(`\x1B[2J\x1B[H${lines.join(`\r
+`)}`);
   };
   const cleanup = () => {
-    if (cleanedUp) return;
+    if (cleanedUp)
+      return;
     cleanedUp = true;
     try {
       process.stdin.setRawMode(false);
-    } catch {
-    }
+    } catch {}
     process.stdout.write("\x1B[?25h\x1B[?1049l");
   };
   const quit = (code) => {
@@ -463,9 +486,7 @@ function runTui(projectDir) {
     if (state.review.length === 0) {
       selected = -1;
     } else if (oldKey !== null) {
-      const found = state.review.findIndex(
-        (it) => (it.id ?? it.name) === oldKey
-      );
+      const found = state.review.findIndex((it) => (it.id ?? it.name) === oldKey);
       selected = found >= 0 ? found : Math.min(Math.max(oldIndex, 0), state.review.length - 1);
     } else {
       selected = 0;
@@ -475,32 +496,34 @@ function runTui(projectDir) {
   stopWatch = watchPitcrew(projectDir, reload);
   const approve = () => {
     const item = state.review[selected];
-    if (item === void 0) return;
+    if (item === undefined)
+      return;
     if (approveItem(projectDir, item.name)) {
       state = safeListState(projectDir);
       selected = state.review.length === 0 ? -1 : Math.min(selected, state.review.length - 1);
       message = null;
     } else {
-      message = `\u627F\u8A8D\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F: ${item.name}`;
+      message = `承認できませんでした: ${item.name}`;
     }
     draw();
   };
   const comment = () => {
     const item = state.review[selected];
-    if (item === void 0) return;
+    if (item === undefined)
+      return;
     if (resolveEditor(process.env) === null) {
-      message = "$EDITOR \u307E\u305F\u306F $VISUAL \u3092\u8A2D\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044";
+      message = "$EDITOR または $VISUAL を設定してください";
       draw();
       return;
     }
-    const scratch = path6.join(
-      os.tmpdir(),
-      `pitcrew-comment-${process.pid}-${Date.now()}.md`
-    );
+    const scratch = path6.join(os.tmpdir(), `pitcrew-comment-${process.pid}-${Date.now()}.md`);
     const fm = { urgency: "normal" };
-    if (item.paths.length > 0) fm.paths = item.paths;
-    if (item.id !== null) fm.reviewId = item.id;
-    if (item.base !== null) fm.base = item.base;
+    if (item.paths.length > 0)
+      fm.paths = item.paths;
+    if (item.id !== null)
+      fm.reviewId = item.id;
+    if (item.base !== null)
+      fm.base = item.base;
     fs5.writeFileSync(scratch, `${serializeFrontmatter(fm)}
 ${PLACEHOLDER}
 `);
@@ -508,14 +531,14 @@ ${PLACEHOLDER}
     const result = openInEditor(process.env, scratch);
     process.stdin.setRawMode(true);
     if (result === null) {
-      message = "$EDITOR \u307E\u305F\u306F $VISUAL \u3092\u8A2D\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044";
+      message = "$EDITOR または $VISUAL を設定してください";
     } else if (!result.ok) {
-      message = "\u30A8\u30C7\u30A3\u30BF\u304C\u6B63\u5E38\u7D42\u4E86\u3057\u306A\u304B\u3063\u305F\u305F\u3081\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F";
+      message = "エディタが正常終了しなかったため送信しませんでした";
     } else {
       const { data, body } = parseFrontmatter(fs5.readFileSync(scratch, "utf8"));
       const text = body.trim();
       if (text === "" || text === PLACEHOLDER) {
-        message = "\u672C\u6587\u304C\u7A7A\u306E\u305F\u3081\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F";
+        message = "本文が空のため送信しませんでした";
       } else {
         const paths = Array.isArray(data.paths) ? data.paths : typeof data.paths === "string" && data.paths !== "" ? [data.paths] : [];
         const name = writeComment(projectDir, {
@@ -525,13 +548,12 @@ ${PLACEHOLDER}
           reviewId: typeof data.reviewId === "string" ? data.reviewId : null,
           base: typeof data.base === "string" ? data.base : null
         });
-        message = name !== null ? `\u30B3\u30E1\u30F3\u30C8\u3092\u4FDD\u5B58\u3057\u307E\u3057\u305F: ${name}` : null;
+        message = name !== null ? `コメントを保存しました: ${name}` : null;
       }
     }
     try {
       fs5.rmSync(scratch, { force: true });
-    } catch {
-    }
+    } catch {}
     draw();
   };
   process.stdout.write("\x1B[?1049h\x1B[?25l");
@@ -568,18 +590,18 @@ ${PLACEHOLDER}
 
 // src/tui/main.ts
 function parseArgs(argv) {
-  let dir2 = process.cwd();
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--dir" && argv[i + 1] !== void 0) {
-      dir2 = path7.resolve(argv[i + 1]);
+  let dir = process.cwd();
+  for (let i = 0;i < argv.length; i++) {
+    if (argv[i] === "--dir" && argv[i + 1] !== undefined) {
+      dir = path7.resolve(argv[i + 1]);
       i++;
     }
   }
-  return { dir: dir2 };
+  return { dir };
 }
 var { dir } = parseArgs(process.argv.slice(2));
 if (!process.stdin.isTTY || !process.stdout.isTTY) {
-  console.error("pitcrew watch \u306F\u5BFE\u8A71\u7AEF\u672B(TTY)\u304C\u5FC5\u8981\u3067\u3059");
+  console.error("pitcrew watch は対話端末(TTY)が必要です");
   process.exit(1);
 }
 runTui(dir);
