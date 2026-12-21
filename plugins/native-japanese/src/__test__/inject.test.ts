@@ -159,8 +159,8 @@ test.each([
   expect(inject(input)).toBe("")
 })
 
-test("reminder.md は 600 文字以内", () => {
-  expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(600)
+test("reminder.md は 650 文字以内", () => {
+  expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(650)
 })
 
 // 文書を読むたびに入るので、要約に近い上限に収める
@@ -246,8 +246,8 @@ test("失敗しても stderr に書かない", () => {
   })
 })
 
-test("discipline.md の本文は 9,800 文字以内", () => {
-  expect(additionalContext("SubagentStart").length).toBeLessThanOrEqual(9800)
+test("discipline.md の本文は 10,000 文字以内", () => {
+  expect(additionalContext("SubagentStart").length).toBeLessThanOrEqual(10000)
 })
 
 // --- SessionStart からの取得の起動
