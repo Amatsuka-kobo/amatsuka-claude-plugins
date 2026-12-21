@@ -149,10 +149,10 @@ setup の「外す役割の見直し」で選んだ役割は、委譲先の候�
   - Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
   - Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。サンドボックスの中の PowerShell ツールからは、スクリプトを起動できません。
   - 実行ポリシーに従わせる設定(`CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY=1`)で、実行ポリシーが Restricted か AllSigned だと、PowerShell ツールからスキルのスクリプトを起動できません。
-  - `setup` は `--dir` を省くとカレントディレクトリを対象にします。`--roles` を空にするときは `--clear-roles`、MCP サーバーの指定を空にするときは `--clear-mcp-servers`・`--clear-mcp-deny` を渡します。Windows PowerShell 5.1 は空の引数を落とすためです。
+  - `setup` は `--dir` を省くとカレントディレクトリを対象にします。`--roles` を空にするときは `--clear-roles`、MCP サーバーの指定を空にするときは `--clear-mcp-servers`・`--clear-mcp-deny` を渡します。Windows PowerShell 5.1 は空の引数を落とすためです。旗と値の指定を同時に渡すと拒否します。
 - TypeSafe AI の API キーは任意です。キーが無いときは、判断の分かれる作業でオーケストレーターの選択がユーザーの意図からずれやすくなります。オーケストレーターが Sonnet のときに、この差が大きくなります。TypeSafe AI は 2026-09-22 から新規サインアップを停止しています。
 - Standard Agent モードでは、委譲先のツールを絞れません。読み取りの役割が書き込まないことは、規律でしか担保できません。
 - `omitClaudeMd` と 1 時間のキャッシュは、Custom Agent モードの定義にしか効きません。
 - 1 時間のキャッシュは、サブスクリプションの使用クレジットを消費している間は効きません。
 - 委譲先が、スキルの SKILL.md をプラグインのキャッシュ(プロジェクトの外)からパスで読むと、許可の確認が出ます。
-- 委譲先決定スクリプトには、JSON を `${CLAUDE_PLUGIN_DATA}/tmp/` の一時ファイルに書き、`--input` で渡します。`claude -p` で使うときは、`Skill` と委譲先決定スクリプトの実行に加え、この一時ファイルへの `Write` を許可してください。
+- 委譲先決定スクリプトには、JSON を `${CLAUDE_PLUGIN_DATA}/tmp/` の一時ファイルに書き、`--input` で渡します。`claude -p` で使うときは、`Skill` と委譲先決定スクリプトの実行に加え、この一時ファイルへの `Write` を許可してください。一時ファイルは削除されないので、不要になったものは手で消してください。

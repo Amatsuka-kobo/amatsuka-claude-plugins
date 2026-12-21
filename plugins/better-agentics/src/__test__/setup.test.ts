@@ -463,6 +463,8 @@ describe("--check / --write", () => {
     expect(content).toContain("disallowedTools: mcp__serena__replace_content")
     expect(content).toMatch(/^tools: .*mcp__serena$/m)
     expect(content).toContain("better-agentics-role: code-review")
+    write(["--clear-mcp-deny"])
+    expect(read("code-reviewer")).not.toContain("mcp__serena__replace_content")
   })
 
   it("--mcp-servers は使えるサーバーだけを足し、使えない名前を mcpDropped に返す", () => {
@@ -479,6 +481,18 @@ describe("--check / --write", () => {
     )
     write(["--clear-mcp-servers"], env)
     expect(read("code-reviewer")).not.toContain("mcp__serena")
+  })
+
+  it("空にする旗と値の指定を同時に渡すと拒む", () => {
+    for (const pair of [
+      ["--clear-roles", "--roles"],
+      ["--clear-mcp-servers", "--mcp-servers"],
+      ["--clear-mcp-deny", "--mcp-deny"]
+    ]) {
+      expect(
+        setup(["--write-config", pair[1] ?? "", "x", pair[0] ?? ""]).body
+      ).toMatchObject({ ok: false })
+    }
   })
 
   it("翻訳断片の無い言語の生成は拒む", () => {

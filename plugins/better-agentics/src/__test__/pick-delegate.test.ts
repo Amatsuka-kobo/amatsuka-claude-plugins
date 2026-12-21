@@ -63,7 +63,23 @@ describe("pick-delegate", () => {
       ["--dir", project, "--input", path.join(project, "none.json")],
       { input: "", env: environment({}), encoding: "utf8" }
     )
-    expect(JSON.parse(output)).toMatchObject({ ok: false })
+    expect(JSON.parse(output)).toMatchObject({
+      ok: false,
+      error: "invalid-input"
+    })
+  })
+
+  it("--input に値が無ければ invalid-input を返す", () => {
+    const output = runTs(SCRIPT, ["--dir", project, "--input"], {
+      input: "",
+      env: environment({}),
+      encoding: "utf8"
+    })
+    expect(JSON.parse(output)).toEqual({
+      ok: false,
+      error: "invalid-input",
+      message: "--input: is required"
+    })
   })
 
   it("CLAUDE_PROJECT_DIR を --dir より優先する", () => {

@@ -184,6 +184,16 @@ function parseArgs(argv: string[]): Options {
   }
 
   if (command === undefined) throw new Error("command: is required")
+  // 空にする旗と値の指定は同時に渡せない(後に書いた方が勝つ形を避ける)
+  for (const [clear, option] of [
+    ["--clear-roles", "--roles"],
+    ["--clear-mcp-servers", "--mcp-servers"],
+    ["--clear-mcp-deny", "--mcp-deny"]
+  ] as const) {
+    if (argv.includes(clear) && argv.includes(option)) {
+      throw new Error(`${clear}: cannot be used with ${option}`)
+    }
+  }
   options.command = command
   assertLang(options.lang)
   // --name は作成先のパスに使うため、.claude/agents/ の外を指せない形だけを受け付ける。

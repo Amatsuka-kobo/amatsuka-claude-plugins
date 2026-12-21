@@ -1611,9 +1611,23 @@ async function readStdin() {
     chunks.push(chunk);
   return Buffer.concat(chunks).toString("utf8");
 }
+function fail(error, message) {
+  process.stdout.write(`${JSON.stringify({ ok: false, error, message })}
+`);
+  process.exit(0);
+}
 try {
-  const input = optionValue(process.argv.slice(2), "--input");
-  const raw = input === undefined ? await readStdin() : fs5.readFileSync(input, "utf8");
+  const argv = process.argv.slice(2);
+  const input = optionValue(argv, "--input");
+  if (input === undefined && argv.includes("--input")) {
+    fail("invalid-input", "--input: is required");
+  }
+  let raw;
+  try {
+    raw = input === undefined ? await readStdin() : fs5.readFileSync(input, "utf8");
+  } catch (error) {
+    fail("invalid-input", error instanceof Error ? error.message : String(error));
+  }
   const projectDir = projectDirOf(process.env, dirArg(process.argv.slice(2)));
   const key = process.env.TYPESAFE_API_KEY?.trim() ?? "";
   const root = pluginRoot();

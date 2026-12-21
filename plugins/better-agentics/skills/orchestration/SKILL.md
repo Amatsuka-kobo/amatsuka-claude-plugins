@@ -1,7 +1,7 @@
 ---
 name: orchestration
 description: 調査・設計・実装を自分で進めるオーケストレーターが、レビュー・作業の分担・行き詰まりの 3 つの場面でだけサブエージェントへ委譲し、委譲先を委譲先決定スクリプトに選ばせるための規律。`AMATSUKA_AGENT_ENABLE_ORCHESTRATION` が有効なとき、SessionStart の注入文で指示された場合、またはユーザーが明示的に指定した場合に、セッションの最初の実務タスク(設計・実装・調査・デバッグなど一手で終わらない作業)へ着手する前に必ず読む。
-allowed-tools: Bash(better-agentics-run pick-delegate.mjs *), PowerShell(better-agentics-run pick-delegate.mjs *), Write(${CLAUDE_PLUGIN_DATA}/tmp/**)
+allowed-tools: Bash(better-agentics-run pick-delegate.mjs *), PowerShell(better-agentics-run pick-delegate.mjs *), Write(/${CLAUDE_PLUGIN_DATA}/tmp/**)
 ---
 
 # オーケストレーターの規律
@@ -31,7 +31,7 @@ allowed-tools: Bash(better-agentics-run pick-delegate.mjs *), PowerShell(better-
 
 ## pick-delegate の呼び出し
 
-JSON を `${CLAUDE_PLUGIN_DATA}/tmp/<名前>.json` に書き、`--input` でそのパスを渡す。出力は JSON の 1 行で、終了コードは常に 0 である。次は例示であり、値は実際の内容に置き換える。
+JSON を `${CLAUDE_PLUGIN_DATA}/tmp/<名前>.json` に書き、`--input` でそのパスを渡す。`<名前>` は呼び出しごとに別の名前にする(`reason` と連番など)。同じ名前を再利用すると、Write が既存ファイルの上書きを拒み、並列の呼び出しでは別の入力を上書きする。パスに空白があれば一重引用符で囲む。不要になった古い一時ファイルは、書く前に削除する。出力は JSON の 1 行で、終了コードは常に 0 である。次は例示であり、値は実際の内容に置き換える。
 
 ```json
 {"reason": "design-plan-review", "task": {"summary": "Review the design doc for the cache layer", "artifacts": ["docs/design/cache.md"]}, "parentModel": "opus", "lang": "ja"}
