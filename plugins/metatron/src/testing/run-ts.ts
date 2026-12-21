@@ -54,6 +54,30 @@ function bundledScript(script: string): string {
   return outfile
 }
 
+/**
+ * PATH の node の実行ファイルのパス。node が PATH に無いときは null。
+ * bun は NODE_OPTIONS の --import を読まないので、故障注入する子プロセスは node で起動する
+ */
+export const NODE_EXEC_PATH: string | null =
+  process.versions.bun === undefined ? process.execPath : findNode()
+
+function findNode(): string | null {
+  try {
+    return execFileSync("node", ["-p", "process.execPath"], {
+      encoding: "utf8"
+    }).trim()
+  } catch {
+    return null
+  }
+}
+
+// NODE_OPTIONS を伴う呼び出しは node で起動する。
+function runtime(env: NodeJS.ProcessEnv | undefined): string {
+  if (!env?.NODE_OPTIONS) return process.execPath
+  if (NODE_EXEC_PATH === null) throw new Error("PATH に node が無い")
+  return NODE_EXEC_PATH
+}
+
 // --import などの node オプション(NODE_OPTIONS)を伴う呼び出しは、故障注入が
 // モジュール解決(src の URL)に依存するためバンドルせず tsx で起動する。
 function command(
@@ -75,7 +99,7 @@ export function runTs(
   args: string[] = [],
   opts: ExecFileSyncOptions = {}
 ): string {
-  return execFileSync(process.execPath, command(script, args, opts.env), {
+  return execFileSync(runtime(opts.env), command(script, args, opts.env), {
     encoding: "utf8",
     ...opts
   }) as string
@@ -89,7 +113,7 @@ export async function runTsAsync(
   opts: ExecFileOptions = {}
 ): Promise<{ stdout: string; stderr: string }> {
   const { stdout, stderr } = await execFileAsync(
-    process.execPath,
+    runtime(opts.env),
     command(script, args, opts.env),
     { encoding: "utf8", ...opts }
   )

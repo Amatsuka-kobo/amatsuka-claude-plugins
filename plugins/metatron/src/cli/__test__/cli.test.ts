@@ -18,13 +18,13 @@ import {
   hashContent,
   stagingDirFor
 } from "../../lib/staging.js"
-import { runTs } from "../../testing/run-ts.js"
+import { NODE_EXEC_PATH, runTs } from "../../testing/run-ts.js"
 import { MAX_DIFF_LINES } from "../diff.js"
 import { READ_SUBCOMMANDS, WRITE_SUBCOMMANDS } from "../main.js"
 import { USAGE_LINES } from "../paths.js"
 
-// bun test では飛ばす。故障を NODE_OPTIONS の --import で子プロセスに入れるが、bun は NODE_OPTIONS の --import を読まない
-const testWithNodeImport = test.skipIf(process.versions.bun !== undefined)
+// 故障を NODE_OPTIONS の --import で子プロセスに入れる。子プロセスは PATH の node で起動するので、node が無ければ飛ばす
+const testWithNodeImport = test.skipIf(NODE_EXEC_PATH === null)
 
 const CLI = fileURLToPath(new URL("../../metatron-cli.ts", import.meta.url))
 const FAULT_SWAP = fileURLToPath(

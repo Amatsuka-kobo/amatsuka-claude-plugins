@@ -6,10 +6,10 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { runTs } from "../testing/run-ts.js"
+import { NODE_EXEC_PATH, runTs } from "../testing/run-ts.js"
 
-// bun test では飛ばす。故障を NODE_OPTIONS の --import で子プロセスに入れるが、bun は NODE_OPTIONS の --import を読まない
-const testWithNodeImport = test.skipIf(process.versions.bun !== undefined)
+// 故障を NODE_OPTIONS の --import で子プロセスに入れる。子プロセスは PATH の node で起動するので、node が無ければ飛ばす
+const testWithNodeImport = test.skipIf(NODE_EXEC_PATH === null)
 
 const HOOK = fileURLToPath(
   new URL("../inject-folder-context.ts", import.meta.url)
