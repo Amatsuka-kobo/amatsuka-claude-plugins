@@ -80,7 +80,7 @@ test("D1: ARCHITECTURE への Write は deny。理由はスキルへ誘導し、
   expect(reason).toContain(SKILL_LINE)
   expect(path.isAbsolute(CLI)).toBe(true)
   expect(reason).toContain("metatron-run metatron.mjs get config")
-  expect(reason).toContain(`node ${CLI} get config`)
+  expect(reason).toContain(`node "${CLI}" get config`)
   // 書き込みの CLI 手順を見せると、スキルを起動せずに直行する。
   expect(reason).not.toContain("stage-architecture")
   expect(reason).not.toContain("commit-architecture")

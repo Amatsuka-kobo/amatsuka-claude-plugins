@@ -139,7 +139,7 @@ test("I1: 案内文の後に本文を注入し、CLI の絶対パスと更新・
   expect(content).toContain("ARCH-BODY")
   expect(content).toContain("## 技術的前提(ARCHITECTURE.md)")
   // 案内文は本文より前に置く。
-  expect(content.indexOf(`node ${CLI} get architecture`)).toBeLessThan(
+  expect(content.indexOf(`node "${CLI}" get architecture`)).toBeLessThan(
     content.indexOf("ARCH-BODY")
   )
   expect(content).toContain("ARCHITECTURE.md は metatron の管理下")
@@ -168,7 +168,7 @@ test("I2: ARCHITECTURE が無ければ init へ誘導し、CLI の案内も出�
   const content = mustInject(project({}))
 
   expect(content).toContain("`/metatron:init` で作成する")
-  expect(content).toContain(`node ${CLI} get architecture`)
+  expect(content).toContain(`node "${CLI}" get architecture`)
   expect(content).not.toContain("updating-architecture")
   expect(content).not.toContain("技術的前提")
 })
@@ -214,7 +214,7 @@ test("I8: SubagentStart では本文だけを注入し、CLI と更新の案内�
   if (content === null) throw new Error("何も出力されなかった")
   expect(content).toContain("ARCH-BODY")
   expect(content).toContain("前提として読むだけにし、直接編集しない")
-  expect(content).not.toContain(`node ${CLI} get architecture`)
+  expect(content).not.toContain(`node "${CLI}" get architecture`)
   expect(content).not.toContain("updating-architecture")
   expect(content).not.toContain("placing-instructions")
 })
@@ -273,7 +273,7 @@ test("I19: 上限を超えるときは、全文 → 見出しと要約 → 見�
       for (const s of excludes) expect(content, name).not.toContain(s)
     }
     // どの段階でも CLI の案内は削らない。
-    expect(mustInject(root), name).toContain(`node ${CLI} get architecture`)
+    expect(mustInject(root), name).toContain(`node "${CLI}" get architecture`)
   }
 })
 
