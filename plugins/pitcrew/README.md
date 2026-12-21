@@ -18,6 +18,7 @@
 - 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
 - `AMATSUKA_JS_RUNTIME` にそれ以外の値を書くと、フックは起動に失敗します。コメントの注入と成果物の捕捉が止まるだけで、ツールの呼び出しは止まりません。値を直すか、変数を消してください。
 - Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。Git Bash が無いときは PowerShell で起動する作りですが、Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。
+- Codex CLI と Grok Build では `pitcrew-run` が PATH に無く、コマンド本文は `bin/pitcrew-run` を `sh` で呼ぶ形に落ちます。Unix では実行環境を切り替えられますが、Windows は Node.js 固定です。
 - サンドボックスの中の PowerShell ツールからは、`pitcrew-run` を起動できません。
 - `/pitcrew:serve` の停止・再起動・既存サーバーの確認は、Bash の `kill`・`kill -0`・`until` で書いてあります。Git Bash の無い Windows の PowerShell ツールでは動きません。
 - `/pitcrew:watch` が案内する起動コマンドは、利用者のターミナルには `pitcrew-run` が無いので、`node` を直接呼ぶ形です。`AMATSUKA_JS_RUNTIME` は読みません。Bun と Deno では、`bun <path>/scripts/watch.mjs` と `deno run -A <path>/scripts/watch.mjs` で、画面の表示・`fs.watch` による更新・`q` での終了を Linux の端末で確かめました。

@@ -329,7 +329,7 @@ ER 図、シーケンス図、システム構成図、画面遷移図、API 一�
 
 オーケストレーション実行中の成果物(diff・設計書・テスト結果)を .pitcrew/ のレビューキューへ逐次書き出し、人間の並走レビューを可能にするプラグインです。
 
-hook は、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
+hook と `/pitcrew:serve` は、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
 
 ### Guildpost
 

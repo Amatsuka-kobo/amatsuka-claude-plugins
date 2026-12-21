@@ -20,8 +20,9 @@ Git Bash / WSL 経由で `kill` が使えるため、これで統一する)。
 
 ### 2. 起動
 
-Bash ツールで次を実行する(`run_in_background: true` を必ず使う。
-フォアグラウンド実行するとセッションが止まる):
+Bash ツール(Bash ツールが無い環境では PowerShell ツール)で次を実行する
+(どちらでも `run_in_background: true` を必ず使う。フォアグラウンド実行すると
+セッションが止まる):
 
 ```bash
 pitcrew-run serve.mjs
