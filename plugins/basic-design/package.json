@@ -1,8 +1,8 @@
 {
   "name": "basic-design-generator",
-  "version": "0.7.0-dev",
+  "version": "0.7.1-dev",
   "private": true,
   "type": "module",
-  "scripts": { "build": "tsx build.ts" },
+  "scripts": { "build": "bun run build.ts" },
   "dependencies": { "elkjs": "0.11.1" }
 }
