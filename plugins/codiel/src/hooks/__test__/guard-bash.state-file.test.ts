@@ -461,6 +461,31 @@ test("同じコマンドで run の配下への symlink を作ってから書く
   expect(r?.permissionDecision).toBe("deny")
 })
 
+test(".codiel を指す symlink を作ってから書く形は deny", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/x/try-1"), { recursive: true })
+  const r = hook(
+    root,
+    "ln -s .codiel a && echo '{}' > a/runs/x/try-1/state.json"
+  )
+  expect(r?.permissionDecision).toBe("deny")
+})
+
+// #652: ルートを指すリンクを作るだけなら state.json は変わらない。リンク経由の書き込みは字句の検査で止まる
+test("ルートを指す symlink を別の場所に作るだけなら素通し、リンク経由で state.json に書けば deny", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/x/try-1"), { recursive: true })
+  expect(hook(root, `L=$(mktemp -d)/link; ln -s ${root} $L; echo ok`)).toBe(
+    null
+  )
+  expect(hook(root, "ln -s . /tmp/gb-link")).toBe(null)
+  const r = hook(
+    root,
+    `ln -s ${root} /tmp/gb-link && echo '{}' > /tmp/gb-link/.codiel/runs/x/try-1/state.json`
+  )
+  expect(r?.permissionDecision).toBe("deny")
+})
+
 test("heredoc と here-string でシェルへ渡した state.json の削除と書き込みは deny", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
   for (const command of [

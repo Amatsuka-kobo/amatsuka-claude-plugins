@@ -1083,6 +1083,7 @@ function stateJsonProblem(cmd, cwd) {
   const isStateFile = (word) => word !== undefined && word !== "" && (STATE_JSON_RE.test(word) || resolved(word).some((p) => (path3.basename(p) === "state.json" || path3.basename(path3.dirname(p)) === "archive" && p.endsWith(".json")) && underRuns(p)));
   const holdsState = (word) => resolved(word).some((p) => runsDirs.some((d) => isUnder(d, p)) || underRuns(p) && !isRegularFile(p));
   const touchesRuns = (word) => resolved(word).some((p) => underRuns(p) || runsDirs.some((d) => isUnder(d, p)));
+  const insideCodiel = (word) => resolved(word).some((p) => runsDirs.some((d) => isUnder(p, path3.dirname(d))));
   const fileOpWrites = (words, at) => {
     if (at < 0 || at >= words.length)
       return false;
@@ -1133,7 +1134,7 @@ function stateJsonProblem(cmd, cwd) {
     }
     if (name === "mv" && sources.some(holdsState))
       return true;
-    return name === "ln" && args.some(touchesRuns);
+    return name === "ln" && args.some(insideCodiel);
   };
   const byTokens = tokenCommands.some((words, ci) => redirectsTo(tokenCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || fileOpWrites(words, words.findIndex((w) => STATE_FILE_COMMANDS.includes(path3.basename(w)))));
   const byLines = lineCommands.some((words, ci) => redirectsTo(lineCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || words.some((_, k) => (k === 0 || words[k - 1] === "<<<" || /^-\w*c$/.test(words[k - 1]) && words.slice(0, k - 1).some((w) => SHELLS.includes(path3.basename(w)))) && fileOpWrites(words, k)));

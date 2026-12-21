@@ -1096,6 +1096,11 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
     resolved(word).some(
       (p) => underRuns(p) || runsDirs.some((d) => isUnder(d, p))
     )
+  // .codiel そのものかその配下か(ln のリンク先の判定に使う)
+  const insideCodiel = (word: string): boolean =>
+    resolved(word).some((p) =>
+      runsDirs.some((d) => isUnder(p, path.dirname(d)))
+    )
   // words[at] の rm・mv・cp・ln・install・dd が state.json を書き換えるか消すか
   const fileOpWrites = (words: string[], at: number): boolean => {
     if (at < 0 || at >= words.length) return false
@@ -1163,8 +1168,10 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
       }
     }
     if (name === "mv" && sources.some(holdsState)) return true
-    // 同じコマンドで run の配下への symlink を作ってから書く形(`ln -s <runs の配下> a && … > a/state.json`)
-    return name === "ln" && args.some(touchesRuns)
+    // 同じコマンドで run の配下への symlink を作ってから書く形(`ln -s <runs の配下> a && … > a/state.json`)。
+    // 止めるのは .codiel の中を指すリンクだけである。ルートやその祖先を指すリンクの先で書くパスは
+    // `.codiel/runs/…state.json` の文字列を含み、字句の検査で止まる
+    return name === "ln" && args.some(insideCodiel)
   }
   // 字句解析の語の列では、コマンドの中の最初のファイル操作の語をコマンド名とする
   const byTokens = tokenCommands.some(
