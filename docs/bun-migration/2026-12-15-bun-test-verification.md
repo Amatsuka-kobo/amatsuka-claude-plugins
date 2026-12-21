@@ -123,7 +123,7 @@ Bun 1.5.0 で、`TMPDIR` を `/var/tmp` の下の空のディレクトリにし�
 
 - `--isolate` の1件の失敗は、codiel の `get --active` が返す `legacyRuns` の並びである。Bun の `readdirSync` は名前順に並べず、tmpfs では作った順の逆になる。テストで並びを揃えてから比べる形に直した。
 - `LAUNCHERS_REQUIRE_ALL_RUNTIMES=1` で増える13件は、「CI では node・bun・deno が揃っている」を確かめるテストである。
-- vitest で動き、Bun では `skipIf(process.versions.bun !== undefined)` で飛ばすテストが13件ある。metatron の12件(I7・I29 の3件・F18・F19 の2件・K3・OR5・OR5b の2件・OR5c)と、Windows の CI だけで動く cogni-code の `cmd-shim.test.ts` の python.exe の1件である。
+- 故障を NODE_OPTIONS で子プロセスに入れるテストが13件ある。metatron の12件(I7・I29 の3件・F18・F19 の2件・K3・OR5・OR5b の2件・OR5c)と、Windows の CI だけで動く cogni-code の `cmd-shim.test.ts` の python.exe の1件である。bun は NODE_OPTIONS を読まないので、子プロセスを PATH の node で起動して Bun でも動かす。metatron の12件は node が PATH に無いときだけ飛ぶ。
 - cogni-code の Windows のテストは、npm の本体と .cmd が起動する node を `process.execPath` の隣から探していたので、bun test では8件が失敗した。PATH の node から引く形に直した。
 
 ### 設定の置き場
