@@ -10,10 +10,10 @@ Raphael は、失敗を感染記録へ残し、蒸留した抗体を必要な操
 ## 動作モデル
 
 1. **感知**: 決定的な hook が `Bash` の失敗・retry loop、ユーザー差し戻し、編集チャーンを検知し、secret を best-effort redaction した infection record を保存する。
-2. **蒸留**: Stop hook の Stop reason が未解決の失敗の種類数を基準に蒸留を促したら、理由に指定された `raphael:antibody-synthesizer` を Agent tool で起動する。同じ失敗を 3 回繰り返しても 1 種類として数え、失敗の後に同じコマンドが成功したもの(自己解決)は数から除く。Stop reason には「未解決の失敗の種類数」と「未蒸留 infection 件数」の 2 行が出る。Stop reason に記載された絶対 plugin path を使い、次の実装済み script を指定する。
-   - `scripts/list-antibodies.mjs --json --include-body`
-   - `scripts/update-antibody.mjs`
-3. **接種**: `scripts/inoculate.mjs` が PreToolUse で一致する active/confirmed antibody の body を `additionalContext` として注入する。抗体が一致しない操作には注入しない。
+2. **蒸留**: Stop hook の Stop reason が未解決の失敗の種類数を基準に蒸留を促したら、理由に指定された `raphael:antibody-synthesizer` を Agent tool で起動する。同じ失敗を 3 回繰り返しても 1 種類として数え、失敗の後に同じコマンドが成功したもの(自己解決)は数から除く。Stop reason には「未解決の失敗の種類数」と「未蒸留 infection 件数」の 2 行が出る。Stop reason に記載された `raphael-run` のコマンドを使い、次の実装済み script を指定する。
+   - `raphael-run list-antibodies.mjs --json --include-body`
+   - `raphael-run update-antibody.mjs`
+3. **接種**: `inoculate.mjs` が PreToolUse で一致する active/confirmed antibody の body を `additionalContext` として注入する。抗体が一致しない操作には注入しない。
 
 ## Stop reason の扱い
 

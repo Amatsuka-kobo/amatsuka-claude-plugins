@@ -174,10 +174,10 @@ raphael-run update-antibody.mjs set-status "<id>" active
 
 scope を削除する場合は、`trigger` object から `scope` key を省きます。本文中の改行、引用符、バックスラッシュを正しい JSON としてエンコードし、shell 文字列の連結や手作業のエスケープによって値を変えません。
 
-JSON patch を `${CLAUDE_PLUGIN_DATA}/tmp/review-patch.json` に Write で書き、最初に必ず dry-run を実行します。
+JSON patch を `${CLAUDE_PLUGIN_DATA}/tmp/review-patch-<id>.json` に Write で書き、最初に必ず dry-run を実行します。
 
 ```bash
-raphael-run update-antibody.mjs patch --dry-run --input '${CLAUDE_PLUGIN_DATA}/tmp/review-patch.json' "<id>"
+raphael-run update-antibody.mjs patch --dry-run --input '${CLAUDE_PLUGIN_DATA}/tmp/review-patch-<id>.json' "<id>"
 ```
 
 `ok: true` かつ `dry_run: true` の場合だけ、返された normalized antibody と `diff` を使い、変更前/変更後（trigger、本文を含む）を表示します。変更 field がない場合は更新不要と表示し、書き込まず同じ item の操作選択に戻ります。
@@ -195,7 +195,7 @@ raphael-run update-antibody.mjs patch --dry-run --input '${CLAUDE_PLUGIN_DATA}/t
 `この変更を適用` を選んだ場合だけ、dry-run と**同一の JSON patch ファイル**を渡して実行します。
 
 ```bash
-raphael-run update-antibody.mjs patch --input '${CLAUDE_PLUGIN_DATA}/tmp/review-patch.json' "<id>"
+raphael-run update-antibody.mjs patch --input '${CLAUDE_PLUGIN_DATA}/tmp/review-patch-<id>.json' "<id>"
 ```
 
 成功後、次を実行して更新済みの要約を再取得・表示します。

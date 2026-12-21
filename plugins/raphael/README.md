@@ -186,7 +186,7 @@ stats 分離への移行は必須ではありませんが、強く推奨しま�
 
 `/raphael:review` は抗体を一覧し、承認、却下、編集、`confirmed` から `active` への格下げを行うレビューコマンドです。承認済みの抗体は `confirmed` になり、`expires` の値を保持したまま期限評価の対象外になります。却下はファイルを削除せず `expired` へ遷移させます。`list-antibodies --ineffective` で効かない候補を絞り込めます。また、`audit` の結果から `recommendation` が `expire` または `narrow` の抗体を順にレビューする導線を利用できます。提案は自動適用されず、最終判断はレビューで行います。
 
-コマンドは `scripts/list-antibodies.mjs` で一覧・詳細を取得し、`scripts/update-antibody.mjs` だけで更新します。抗体ファイルを直接編集せず、JSON の `ok` 結果と validation error を確認してください。編集では `patch --dry-run` で変更後の抗体を確認してから、同一 JSON patch を適用します。
+コマンドは `raphael-run list-antibodies.mjs` で一覧・詳細を取得し、`raphael-run update-antibody.mjs` だけで更新します。抗体ファイルを直接編集せず、JSON の `ok` 結果と validation error を確認してください。編集では `patch --dry-run` で変更後の抗体を確認してから、同一 JSON patch を適用します。
 
 ## データ保存先とライフサイクル
 
