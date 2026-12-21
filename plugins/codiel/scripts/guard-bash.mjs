@@ -1069,27 +1069,40 @@ function stateJsonProblem(cmd, cwd) {
     resolvePhysicalPath(root, path3.join(".codiel", "runs"))
   ];
   const underRuns = (p) => runsDirs.some((d) => isUnder(p, d));
-  const cwds = cwdCandidates(tokenCommands, lineCommands, cwd);
+  const links = [...tokenCommands, ...lineCommands].flatMap((words) => {
+    const at = words.findIndex((w) => path3.basename(w) === "ln");
+    if (at === -1)
+      return [];
+    const args = words.slice(at + 1).filter((w) => !w.startsWith("-"));
+    return args.length === 2 ? [{ src: args[0], name: args[1] }] : [];
+  });
+  const withLinks = (word) => [
+    word,
+    ...links.filter((l) => word.startsWith(`${l.name}/`)).map((l) => l.src + word.slice(l.name.length))
+  ];
+  const withLinkCds = (commands) => commands.flatMap((words) => ["cd", "pushd"].includes(words[0]) ? words.slice(1).filter((w) => !w.startsWith("-")).slice(0, 1).flatMap(withLinks).map((dir) => [words[0], dir]) : [words]);
+  const cwds = cwdCandidates(withLinkCds(tokenCommands), withLinkCds(lineCommands), cwd);
   if (cwds === null)
     return "cd が多すぎて書き込み先を判定できません。cd を減らすか、別の Bash の呼び出しに分けてください";
-  const resolved = (word) => cwds.flatMap((c) => {
-    const lexical = path3.resolve(c, expandHome(word));
+  const resolved = (word, expand = true) => (expand ? withLinks(word) : [word]).flatMap((w) => cwds.flatMap((c) => {
+    const lexical = path3.resolve(c, expandHome(w));
     return [
       lexical,
-      resolvePhysicalPath(c, expandHome(word)),
+      resolvePhysicalPath(c, expandHome(w)),
       resolvePhysicalPath(c, lexical)
     ];
-  });
+  }));
   const isStateFile = (word) => word !== undefined && word !== "" && (STATE_JSON_RE.test(word) || resolved(word).some((p) => (path3.basename(p) === "state.json" || path3.basename(path3.dirname(p)) === "archive" && p.endsWith(".json")) && underRuns(p)));
   const holdsState = (word) => resolved(word).some((p) => runsDirs.some((d) => isUnder(d, p)) || underRuns(p) && !isRegularFile(p));
-  const touchesRuns = (word) => resolved(word).some((p) => underRuns(p) || runsDirs.some((d) => isUnder(d, p)));
-  const insideCodiel = (word) => resolved(word).some((p) => runsDirs.some((d) => isUnder(p, path3.dirname(d))));
+  const touchesRuns = (word, expand = true) => resolved(word, expand).some((p) => underRuns(p) || runsDirs.some((d) => isUnder(d, p)));
+  const runsOrCodiel = (word) => resolved(word).some((p) => underRuns(p) || runsDirs.some((d) => p === path3.dirname(d)));
   const fileOpWrites = (words, at) => {
     if (at < 0 || at >= words.length)
       return false;
     const name = path3.basename(words[at]);
     if (!STATE_FILE_COMMANDS.includes(name))
       return false;
+    const isLn = name === "ln";
     const args = [];
     let targetDir;
     let noTargetDir = false;
@@ -1123,18 +1136,18 @@ function stateJsonProblem(cmd, cwd) {
     const dest = targetDir ?? (lnImplicit ? "." : args.length >= 2 ? args.at(-1) : undefined);
     const sources = targetDir !== undefined || lnImplicit ? args : args.slice(0, Math.max(args.length - 1, 0));
     if (dest !== undefined) {
-      if (parents && touchesRuns(dest))
+      if (parents && touchesRuns(dest, !isLn))
         return true;
       for (const src of sources) {
-        if (touchesRuns(noTargetDir ? dest : `${dest}/${path3.basename(src)}`))
+        if (touchesRuns(noTargetDir ? dest : `${dest}/${path3.basename(src)}`, !isLn))
           return true;
-        if (parents && [src, expandHome(src)].some((s) => touchesRuns(`${dest}/${s.replace(/^\/+/, "")}`)))
+        if (parents && [src, expandHome(src)].some((s) => touchesRuns(`${dest}/${s.replace(/^\/+/, "")}`, !isLn)))
           return true;
       }
     }
     if (name === "mv" && sources.some(holdsState))
       return true;
-    return name === "ln" && args.some(insideCodiel);
+    return name === "ln" && args.some(runsOrCodiel);
   };
   const byTokens = tokenCommands.some((words, ci) => redirectsTo(tokenCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || fileOpWrites(words, words.findIndex((w) => STATE_FILE_COMMANDS.includes(path3.basename(w)))));
   const byLines = lineCommands.some((words, ci) => redirectsTo(lineCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || words.some((_, k) => (k === 0 || words[k - 1] === "<<<" || /^-\w*c$/.test(words[k - 1]) && words.slice(0, k - 1).some((w) => SHELLS.includes(path3.basename(w)))) && fileOpWrites(words, k)));

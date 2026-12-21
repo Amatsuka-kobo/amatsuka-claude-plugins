@@ -1057,19 +1057,51 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
     resolvePhysicalPath(root, path.join(".codiel", "runs"))
   ]
   const underRuns = (p: string) => runsDirs.some((d) => isUnder(p, d))
-  const cwds = cwdCandidates(tokenCommands, lineCommands, cwd)
+  // 同じコマンドで作るリンクはまだ無く、実体で辿れない。リンクの名前で始まるパス(`$L/…`)は、
+  // 名前をリンクの元に置き換えたパスでも判定する。名前そのもの(`rm $L`)はリンクを消すだけなので置き換えない。
+  // ponytail: 元が相対パスのリンクは cwd から読む(リンクの置き場から読まない)
+  const links = [...tokenCommands, ...lineCommands].flatMap((words) => {
+    const at = words.findIndex((w) => path.basename(w) === "ln")
+    if (at === -1) return []
+    const args = words.slice(at + 1).filter((w) => !w.startsWith("-"))
+    return args.length === 2 ? [{ src: args[0], name: args[1] }] : []
+  })
+  const withLinks = (word: string): string[] => [
+    word,
+    ...links
+      .filter((l) => word.startsWith(`${l.name}/`))
+      .map((l) => l.src + word.slice(l.name.length))
+  ]
+  const withLinkCds = (commands: string[][]): string[][] =>
+    commands.flatMap((words) =>
+      ["cd", "pushd"].includes(words[0])
+        ? words
+            .slice(1)
+            .filter((w) => !w.startsWith("-"))
+            .slice(0, 1)
+            .flatMap(withLinks)
+            .map((dir) => [words[0], dir])
+        : [words]
+    )
+  const cwds = cwdCandidates(
+    withLinkCds(tokenCommands),
+    withLinkCds(lineCommands),
+    cwd
+  )
   if (cwds === null)
     return "cd が多すぎて書き込み先を判定できません。cd を減らすか、別の Bash の呼び出しに分けてください"
   // 字句で畳んだパス・生の結合パスを実体で辿ったパス・字句で畳んだパスを実体で辿ったパス
-  const resolved = (word: string): string[] =>
-    cwds.flatMap((c) => {
-      const lexical = path.resolve(c, expandHome(word))
-      return [
-        lexical,
-        resolvePhysicalPath(c, expandHome(word)),
-        resolvePhysicalPath(c, lexical)
-      ]
-    })
+  const resolved = (word: string, expand = true): string[] =>
+    (expand ? withLinks(word) : [word]).flatMap((w) =>
+      cwds.flatMap((c) => {
+        const lexical = path.resolve(c, expandHome(w))
+        return [
+          lexical,
+          resolvePhysicalPath(c, expandHome(w)),
+          resolvePhysicalPath(c, lexical)
+        ]
+      })
+    )
   // 字句の検査(語に `.codiel/runs/…state.json` を含む)も残す。`$PWD/…` や `` `pwd`/… `` の
   // ようにシェルの展開を含む語は、解決したパスでは当たらないためである
   const isStateFile = (word: string | undefined): boolean =>
@@ -1092,20 +1124,22 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
         (underRuns(p) && !isRegularFile(p))
     )
   // runs の配下か、runs を含む祖先(ln のリンク先と、作るリンクの名前の判定に使う)
-  const touchesRuns = (word: string): boolean =>
-    resolved(word).some(
+  const touchesRuns = (word: string, expand = true): boolean =>
+    resolved(word, expand).some(
       (p) => underRuns(p) || runsDirs.some((d) => isUnder(d, p))
     )
-  // .codiel そのものかその配下か(ln のリンク先の判定に使う)
-  const insideCodiel = (word: string): boolean =>
-    resolved(word).some((p) =>
-      runsDirs.some((d) => isUnder(p, path.dirname(d)))
+  // runs の配下か、.codiel そのもの(ln のリンク先の判定に使う)
+  const runsOrCodiel = (word: string): boolean =>
+    resolved(word).some(
+      (p) => underRuns(p) || runsDirs.some((d) => p === path.dirname(d))
     )
   // words[at] の rm・mv・cp・ln・install・dd が state.json を書き換えるか消すか
   const fileOpWrites = (words: string[], at: number): boolean => {
     if (at < 0 || at >= words.length) return false
     const name = path.basename(words[at])
     if (!STATE_FILE_COMMANDS.includes(name)) return false
+    // ln の書き込み先はリンクそのものなので、作るリンクの置き換え(withLinks)を当てない
+    const isLn = name === "ln"
     // 書き込み先のディレクトリをオプションで渡す形(`-t <dir>`・`-t<dir>`・`--target-directory <dir>`・
     // `--target-directory=<dir>`)の値は、引数から分けて書き込み先とする
     const args: string[] = []
@@ -1151,17 +1185,22 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
         ? args
         : args.slice(0, Math.max(args.length - 1, 0))
     if (dest !== undefined) {
-      if (parents && touchesRuns(dest)) return true
+      if (parents && touchesRuns(dest, !isLn)) return true
       // path.join は `alias/..` を字句で畳むので、生の文字列でつなぐ。--parents の配置先は、元の
       // 語をそのまま(絶対パスは先頭の / を外して)つないだもの
       for (const src of sources) {
-        if (touchesRuns(noTargetDir ? dest : `${dest}/${path.basename(src)}`))
+        if (
+          touchesRuns(
+            noTargetDir ? dest : `${dest}/${path.basename(src)}`,
+            !isLn
+          )
+        )
           return true
         // `~` から始まる元は、展開した後のパスでもつなぐ(`$HOME` などの変数は範囲外)
         if (
           parents &&
           [src, expandHome(src)].some((s) =>
-            touchesRuns(`${dest}/${s.replace(/^\/+/, "")}`)
+            touchesRuns(`${dest}/${s.replace(/^\/+/, "")}`, !isLn)
           )
         )
           return true
@@ -1169,9 +1208,8 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
     }
     if (name === "mv" && sources.some(holdsState)) return true
     // 同じコマンドで run の配下への symlink を作ってから書く形(`ln -s <runs の配下> a && … > a/state.json`)。
-    // 止めるのは .codiel の中を指すリンクだけである。ルートやその祖先を指すリンクの先で書くパスは
-    // `.codiel/runs/…state.json` の文字列を含み、字句の検査で止まる
-    return name === "ln" && args.some(insideCodiel)
+    // ルートやその祖先を指すリンクを作るだけなら通す。リンクの先で書くか消す語は withLinks で判定する
+    return name === "ln" && args.some(runsOrCodiel)
   }
   // 字句解析の語の列では、コマンドの中の最初のファイル操作の語をコマンド名とする
   const byTokens = tokenCommands.some(

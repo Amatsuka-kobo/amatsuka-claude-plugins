@@ -486,6 +486,65 @@ test("ルートを指す symlink を別の場所に作るだけなら素通し�
   expect(r?.permissionDecision).toBe("deny")
 })
 
+test("ルートを指す symlink を作り、その先へ cd してから state.json に書く形は deny", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/x/try-1"), { recursive: true })
+  const r = hook(
+    root,
+    `ln -s ${root} /tmp/gb-link && cd /tmp/gb-link/.codiel/runs/x/try-1 && echo '{}' > state.json`
+  )
+  expect(r?.permissionDecision).toBe("deny")
+})
+
+test("ルートを指す symlink を作り、その先の run のディレクトリを消す形は deny", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/x/try-1"), { recursive: true })
+  for (const command of [
+    `ln -s ${root} /tmp/gb-link && rm -rf /tmp/gb-link/.codiel/runs/x`,
+    `L=$(mktemp -d)/link; ln -s ${root} $L; rm -rf $L/.codiel/runs/x`
+  ])
+    expect(hook(root, command)?.permissionDecision, command).toBe("deny")
+})
+
+// #652 の修正の反例探しで、ルートを指すリンクを挟むと通るようになった形
+test.each([
+  "ln -s . a && rm -rf a/.codiel",
+  "ln -s . a && rm -rf a/.codiel/runs",
+  "ln -s . a && rm -rf a/.codiel/runs/x",
+  "ln -s . a && mv a/.codiel /tmp/zz",
+  "ln -s . a && mv a/.codiel/runs/x /tmp/zz",
+  "ln -s . a && cd a/.codiel/runs/x/try-1 && echo '{}' > state.json",
+  "ln -s . a && cd a/.codiel/runs/x/try-1 && rm state.json",
+  "ln -s . a && pushd a/.codiel/runs/x/try-1 && sed -i s/a/b/ state.json",
+  "ln -s . a && cd a/.codiel/runs/x/try-1 && echo '{}' | tee state.json",
+  "ln -s . a && cd a/.codiel/runs/x/subs/a/archive && echo '{}' > 1.json"
+])("ルートを指すリンクを挟んで run を消すか書く %s は deny", (command) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/x/try-1"), { recursive: true })
+  fs.mkdirSync(path.join(root, ".codiel/runs/x/subs/a/archive"), {
+    recursive: true
+  })
+  expect(hook(root, command)?.permissionDecision).toBe("deny")
+})
+
+test("ルートの絶対パスを指すリンクを挟んで .codiel を消す形は deny", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/x/try-1"), { recursive: true })
+  for (const command of [
+    `ln -s ${root} /tmp/gbl && rm -rf /tmp/gbl/.codiel`,
+    `ln -s ${root} /tmp/gbl && cd /tmp/gbl/.codiel && rm -rf runs`
+  ])
+    expect(hook(root, command)?.permissionDecision, command).toBe("deny")
+})
+
+// #652 で止まった run のコマンド。リンクの先へ cd して読み、最後にリンクだけを消す
+test("ルートを指す symlink の先で読むだけのコマンドは素通し", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/x/try-1"), { recursive: true })
+  const command = `L=$(mktemp -d)/link; ln -s ${root} $L; T=$(mktemp -d)/r.json; (cd $L && PLAYWRIGHT_JSON_OUTPUT_NAME=$T npx playwright test tests/e2e/a.spec.js --reporter=json >/dev/null 2>&1; echo exit=$?); grep -c "$L" $T; rm $L`
+  expect(hook(root, command)).toBe(null)
+})
+
 test("heredoc と here-string でシェルへ渡した state.json の削除と書き込みは deny", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
   for (const command of [
