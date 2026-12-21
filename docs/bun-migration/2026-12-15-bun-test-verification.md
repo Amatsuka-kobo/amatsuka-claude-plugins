@@ -117,13 +117,14 @@ Bun 1.5.0 で、`TMPDIR` を `/var/tmp` の下の空のディレクトリにし�
 | コマンド | ファイル | テスト | pass | skip | fail | 時間 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 切り替え前の `vitest run` | 266 | 5398 | 5362 | 36 | 0 | 120秒 |
-| `bun test --isolate`(参考) | 266 | 5398 | 5349 | 48 | 1 | 470秒 |
+| `bun test --isolate`(参考、import を置き換える前の木、`TMPDIR=/tmp`) | 266 | 5398 | 5349 | 48 | 1 | 470秒 |
 | `bun run test` | 266 | 5398 | 5350 | 48 | 0 | 96秒 |
 | `LAUNCHERS_REQUIRE_ALL_RUNTIMES=1 bun run test` | 266 | 5398 | 5363 | 35 | 0 | 96秒 |
 
 - `--isolate` の1件の失敗は、codiel の `get --active` が返す `legacyRuns` の並びである。Bun の `readdirSync` は名前順に並べず、tmpfs では作った順の逆になる。テストで並びを揃えてから比べる形に直した。
 - `LAUNCHERS_REQUIRE_ALL_RUNTIMES=1` で増える13件は、「CI では node・bun・deno が揃っている」を確かめるテストである。
-- vitest で動き、Bun では `skipIf(process.versions.bun !== undefined)` で飛ばすテストが、metatron に12件ある(I7・I29 の3件・F18・F19 の2件・K3・OR5・OR5b の2件・OR5c)。
+- vitest で動き、Bun では `skipIf(process.versions.bun !== undefined)` で飛ばすテストが13件ある。metatron の12件(I7・I29 の3件・F18・F19 の2件・K3・OR5・OR5b の2件・OR5c)と、Windows の CI だけで動く cogni-code の `cmd-shim.test.ts` の python.exe の1件である。
+- cogni-code の Windows のテストは、npm の本体と .cmd が起動する node を `process.execPath` の隣から探していたので、bun test では8件が失敗した。PATH の node から引く形に直した。
 
 ### 設定の置き場
 
