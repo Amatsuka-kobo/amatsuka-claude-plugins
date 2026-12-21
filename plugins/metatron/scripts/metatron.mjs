@@ -23,12 +23,14 @@ function readRealFile(real) {
   try {
     fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
   } catch (error) {
-    if (error.code === "ELOOP") return null;
+    if (error.code === "ELOOP")
+      return null;
     throw error;
   }
   try {
     const opened = fs.fstatSync(fd, { bigint: true });
-    if (!opened.isFile() || !isOpenedAt(real, fd, opened)) return null;
+    if (!opened.isFile() || !isOpenedAt(real, fd, opened))
+      return null;
     return fs.readFileSync(fd);
   } finally {
     fs.closeSync(fd);
@@ -37,8 +39,7 @@ function readRealFile(real) {
 function isOpenedAt(real, fd, opened) {
   try {
     const now = fs.statSync(real, { bigint: true });
-    return now.dev === opened.dev && now.ino === opened.ino && fs.realpathSync(real) === real && // 上の2つは別々の時点のパスを見る。間で親のディレクトリを戻されると両方を通る。
-    (process.platform !== "linux" || fs.readlinkSync(`/proc/self/fd/${fd}`) === real);
+    return now.dev === opened.dev && now.ino === opened.ino && fs.realpathSync(real) === real && (process.platform !== "linux" || fs.readlinkSync(`/proc/self/fd/${fd}`) === real);
   } catch {
     return false;
   }
@@ -57,7 +58,8 @@ function resolveLoose(p) {
   let links = 0;
   while (pending.length > 0) {
     const segment = pending.pop();
-    if (segment === "" || segment === ".") continue;
+    if (segment === "" || segment === ".")
+      continue;
     if (segment === "..") {
       if (missing) {
         throw errno("ENOENT", `no such directory before '..', '${resolved}'`);
@@ -88,9 +90,11 @@ function resolveLoose(p) {
     }
     const link = fs.readlinkSync(next);
     const linkRoot = path.parse(link).root;
-    if (linkRoot !== "") resolved = path.resolve(linkRoot);
+    if (linkRoot !== "")
+      resolved = path.resolve(linkRoot);
     const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR);
-    for (let k = parts.length - 1; k >= 0; k--) pending.push(parts[k]);
+    for (let k = parts.length - 1;k >= 0; k--)
+      pending.push(parts[k]);
   }
   return resolved;
 }
@@ -105,8 +109,8 @@ function pathInside(p, root) {
 
 // src/lib/checks.ts
 var CHECKS_MARKER = "metatron:checks";
-var MAX_CHECK_FILES = 2e4;
-var ECMASCRIPT_EXTENSIONS = /* @__PURE__ */ new Set([
+var MAX_CHECK_FILES = 20000;
+var ECMASCRIPT_EXTENSIONS = new Set([
   ".ts",
   ".tsx",
   ".mts",
@@ -116,27 +120,31 @@ var ECMASCRIPT_EXTENSIONS = /* @__PURE__ */ new Set([
   ".mjs",
   ".cjs"
 ]);
-var SKIPPED_DIRECTORIES = /* @__PURE__ */ new Set(["node_modules", ".git"]);
+var SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
 var CAPTURE_RE = /^<([A-Za-z][A-Za-z0-9_-]*)>$/;
 function globError(glob, allowCaptures) {
-  if (glob === "") return "\u7A7A\u306E glob \u306F\u66F8\u3051\u307E\u305B\u3093\u3002";
-  if (glob.startsWith("/")) return `glob\u300C${glob}\u300D\u306F / \u3067\u59CB\u3081\u3089\u308C\u307E\u305B\u3093\u3002`;
+  if (glob === "")
+    return "空の glob は書けません。";
+  if (glob.startsWith("/"))
+    return `glob「${glob}」は / で始められません。`;
   const segments = glob.split("/");
   if (segments.includes(".."))
-    return `glob\u300C${glob}\u300D\u306B .. \u306E\u533A\u9593\u306F\u66F8\u3051\u307E\u305B\u3093\u3002`;
+    return `glob「${glob}」に .. の区間は書けません。`;
   if (segments.some((segment) => segment === "" || segment === ".")) {
-    return `glob\u300C${glob}\u300D\u306B\u7A7A\u306E\u533A\u9593\u304B . \u306E\u533A\u9593\u304C\u3042\u308A\u307E\u3059\u3002`;
+    return `glob「${glob}」に空の区間か . の区間があります。`;
   }
-  const seen = /* @__PURE__ */ new Set();
+  const seen = new Set;
   for (const segment of segments) {
-    if (!segment.includes("<") && !segment.includes(">")) continue;
+    if (!segment.includes("<") && !segment.includes(">"))
+      continue;
     const match = CAPTURE_RE.exec(segment);
     if (match === null) {
-      return `glob\u300C${glob}\u300D\u306E <\u540D\u524D> \u306F\u533A\u9593\u306E\u5168\u4F53\u3092\u5360\u3081\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u3002`;
+      return `glob「${glob}」の <名前> は区間の全体を占める必要があります。`;
     }
-    if (!allowCaptures) return `glob\u300C${glob}\u300D\u306B\u306F <\u540D\u524D> \u3092\u7F6E\u3051\u307E\u305B\u3093\u3002`;
+    if (!allowCaptures)
+      return `glob「${glob}」には <名前> を置けません。`;
     if (seen.has(match[1])) {
-      return `glob\u300C${glob}\u300D\u306B <${match[1]}> \u304C 2 \u56DE\u3042\u308A\u307E\u3059\u3002`;
+      return `glob「${glob}」に <${match[1]}> が 2 回あります。`;
     }
     seen.add(match[1]);
   }
@@ -149,7 +157,7 @@ function compileGlob(glob) {
   const names = [];
   const segments = glob.split("/").filter((segment, i, all) => !(segment === "**" && all[i - 1] === "**"));
   let re = "";
-  for (let i = 0; i < segments.length; i++) {
+  for (let i = 0;i < segments.length; i++) {
     const segment = segments[i];
     const last = i === segments.length - 1;
     if (segment === "**") {
@@ -160,7 +168,8 @@ function compileGlob(glob) {
       }
       continue;
     }
-    if (i > 0 && segments[i - 1] !== "**") re += "/";
+    if (i > 0 && segments[i - 1] !== "**")
+      re += "/";
     const capture = CAPTURE_RE.exec(segment);
     if (capture !== null) {
       names.push(capture[1]);
@@ -174,19 +183,20 @@ function compileGlob(glob) {
 function bindGlob(glob, values) {
   const segments = glob.split("/").map((segment) => {
     const capture = CAPTURE_RE.exec(segment);
-    return capture === null ? segment : `\0${capture[1]}\0`;
+    return capture === null ? segment : `\x00${capture[1]}\x00`;
   });
   const compiled = compileGlob(segments.join("/"));
   let source = compiled.re.source;
   for (const [name, value] of Object.entries(values)) {
-    source = source.split(escapeRe(`\0${name}\0`)).join(escapeRe(value));
+    source = source.split(escapeRe(`\x00${name}\x00`)).join(escapeRe(value));
   }
   return new RegExp(source);
 }
 function literalPrefix(glob) {
   const out = [];
   for (const segment of glob.split("/")) {
-    if (/[*?<>]/.test(segment)) break;
+    if (/[*?<>]/.test(segment))
+      break;
     out.push(segment);
   }
   return out.join("/");
@@ -195,38 +205,38 @@ function isStringArray(value, allowEmpty) {
   return Array.isArray(value) && (allowEmpty || value.length > 0) && value.every((v) => typeof v === "string");
 }
 function validateCheck(value, index, ids) {
-  const at = `${String(index + 1)} \u4EF6\u76EE\u306E\u691C\u67FB`;
+  const at = `${String(index + 1)} 件目の検査`;
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return { ok: false, message: `${at}\u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002` };
+    return { ok: false, message: `${at}がオブジェクトではありません。` };
   }
   const v = value;
   if (typeof v.id !== "string" || v.id === "") {
-    return { ok: false, message: `${at}\u306E id \u304C\u7A7A\u304B\u6587\u5B57\u5217\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002` };
+    return { ok: false, message: `${at}の id が空か文字列ではありません。` };
   }
   if (ids.has(v.id)) {
-    return { ok: false, message: `id\u300C${v.id}\u300D\u304C\u91CD\u8907\u3057\u3066\u3044\u307E\u3059\u3002` };
+    return { ok: false, message: `id「${v.id}」が重複しています。` };
   }
   ids.add(v.id);
   if (v.kind !== "no-import") {
     return {
       ok: false,
-      message: `\u691C\u67FB\u300C${v.id}\u300D\u306E kind\u300C${String(v.kind)}\u300D\u306F\u672A\u77E5\u3067\u3059\u3002\u4F7F\u3048\u308B\u306E\u306F no-import \u3060\u3051\u3067\u3059\u3002`
+      message: `検査「${v.id}」の kind「${String(v.kind)}」は未知です。使えるのは no-import だけです。`
     };
   }
   if (typeof v.message !== "string" || v.message === "") {
-    return { ok: false, message: `\u691C\u67FB\u300C${v.id}\u300D\u306E message \u304C\u3042\u308A\u307E\u305B\u3093\u3002` };
+    return { ok: false, message: `検査「${v.id}」の message がありません。` };
   }
   if (!isStringArray(v.from, false) || !isStringArray(v.to, false)) {
     return {
       ok: false,
-      message: `\u691C\u67FB\u300C${v.id}\u300D\u306E from \u3068 to \u306F 1 \u8981\u7D20\u4EE5\u4E0A\u306E\u6587\u5B57\u5217\u306E\u914D\u5217\u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      message: `検査「${v.id}」の from と to は 1 要素以上の文字列の配列にしてください。`
     };
   }
   for (const key of ["exceptFrom", "exceptTo"]) {
-    if (v[key] !== void 0 && !isStringArray(v[key], true)) {
+    if (v[key] !== undefined && !isStringArray(v[key], true)) {
       return {
         ok: false,
-        message: `\u691C\u67FB\u300C${v.id}\u300D\u306E ${key} \u306F\u6587\u5B57\u5217\u306E\u914D\u5217\u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+        message: `検査「${v.id}」の ${key} は文字列の配列にしてください。`
       };
     }
   }
@@ -236,12 +246,12 @@ function validateCheck(value, index, ids) {
   for (const glob of v.from) {
     const error = globError(glob, true);
     if (error !== null)
-      return { ok: false, message: `\u691C\u67FB\u300C${v.id}\u300D: ${error}` };
+      return { ok: false, message: `検査「${v.id}」: ${error}` };
     const names = [...compileGlob(glob).names].sort();
     if (bound !== null && bound.join("/") !== names.join("/")) {
       return {
         ok: false,
-        message: `\u691C\u67FB\u300C${v.id}\u300D\u306E from \u306E\u5404\u8981\u7D20\u306F\u540C\u3058\u7D44\u306E <\u540D\u524D> \u3092\u6301\u3064\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u3002`
+        message: `検査「${v.id}」の from の各要素は同じ組の <名前> を持つ必要があります。`
       };
     }
     bound = names;
@@ -249,17 +259,17 @@ function validateCheck(value, index, ids) {
   for (const glob of v.to) {
     const error = globError(glob, false);
     if (error !== null)
-      return { ok: false, message: `\u691C\u67FB\u300C${v.id}\u300D: ${error}` };
+      return { ok: false, message: `検査「${v.id}」: ${error}` };
   }
   for (const glob of [...exceptFrom, ...exceptTo]) {
     const error = globError(glob, true);
     if (error !== null)
-      return { ok: false, message: `\u691C\u67FB\u300C${v.id}\u300D: ${error}` };
+      return { ok: false, message: `検査「${v.id}」: ${error}` };
     for (const name of compileGlob(glob).names) {
       if (!(bound ?? []).includes(name)) {
         return {
           ok: false,
-          message: `\u691C\u67FB\u300C${v.id}\u300D\u306E <${name}> \u306F from \u3067\u899A\u3048\u3066\u3044\u307E\u305B\u3093\u3002`
+          message: `検査「${v.id}」の <${name}> は from で覚えていません。`
         };
       }
     }
@@ -285,19 +295,19 @@ function parseChecksContent(content) {
     return {
       ok: false,
       reason: "invalid_checks",
-      message: `\`${CHECKS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C\u6709\u52B9\u306A JSON \u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002`
+      message: `\`${CHECKS_MARKER}\` ブロックが有効な JSON ではありません。`
     };
   }
   if (!Array.isArray(parsed) || parsed.length === 0) {
     return {
       ok: false,
       reason: "invalid_checks",
-      message: `\`${CHECKS_MARKER}\` \u306E\u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u306F 1 \u4EF6\u4EE5\u4E0A\u306E\u8981\u7D20\u3092\u6301\u3064\u914D\u5217\u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      message: `\`${CHECKS_MARKER}\` のトップレベルは 1 件以上の要素を持つ配列にしてください。`
     };
   }
-  const ids = /* @__PURE__ */ new Set();
+  const ids = new Set;
   const checks = [];
-  for (let i = 0; i < parsed.length; i++) {
+  for (let i = 0;i < parsed.length; i++) {
     const result = validateCheck(parsed[i], i, ids);
     if (!result.ok) {
       return { ok: false, reason: "invalid_checks", message: result.message };
@@ -312,15 +322,20 @@ var CALL_RE = /(?<![.\w$])(?:import|require)\s*\(\s*(["'])([^"'\n]*)\1\s*\)/g;
 function maskSource(text) {
   const out = text.split("");
   const blank = (from, to, fill) => {
-    for (let i2 = from; i2 < to; i2++) if (out[i2] !== "\n") out[i2] = fill;
+    for (let i = from;i < to; i++)
+      if (out[i] !== `
+`)
+        out[i] = fill;
   };
-  if (out[0] === "\uFEFF") out[0] = " ";
+  if (out[0] === "\uFEFF")
+    out[0] = " ";
   let i = 0;
   while (i < text.length) {
     const c = text[i];
     const next = text[i + 1];
     if (c === "/" && next === "/") {
-      const end = text.indexOf("\n", i);
+      const end = text.indexOf(`
+`, i);
       const stop = end === -1 ? text.length : end;
       blank(i, stop, " ");
       i = stop;
@@ -331,13 +346,15 @@ function maskSource(text) {
       i = stop;
     } else if (c === "`") {
       let j = i + 1;
-      while (j < text.length && text[j] !== "`") j += text[j] === "\\" ? 2 : 1;
+      while (j < text.length && text[j] !== "`")
+        j += text[j] === "\\" ? 2 : 1;
       const stop = Math.min(j + 1, text.length);
       blank(i, stop, " ");
       i = stop;
     } else if (c === '"' || c === "'") {
       let j = i + 1;
-      while (j < text.length && text[j] !== c && text[j] !== "\n") {
+      while (j < text.length && text[j] !== c && text[j] !== `
+`) {
         j += text[j] === "\\" ? 2 : 1;
       }
       blank(i + 1, Math.min(j, text.length), "x");
@@ -350,15 +367,17 @@ function maskSource(text) {
 }
 function lineAt(text, index) {
   let line = 1;
-  for (let i = 0; i < index; i++) if (text.charCodeAt(i) === 10) line++;
+  for (let i = 0;i < index; i++)
+    if (text.charCodeAt(i) === 10)
+      line++;
   return line;
 }
 function extractImports(text) {
   const masked = maskSource(text);
-  const found = /* @__PURE__ */ new Map();
+  const found = new Map;
   for (const re of [FROM_RE, BARE_RE, CALL_RE]) {
     re.lastIndex = 0;
-    for (let m = re.exec(masked); m !== null; m = re.exec(masked)) {
+    for (let m = re.exec(masked);m !== null; m = re.exec(masked)) {
       const close = m.index + m[0].lastIndexOf(m[1]);
       const open = close - m[2].length - 1;
       const specifier = text.slice(open + 1, close);
@@ -383,25 +402,26 @@ function walk(root, start, out) {
   for (const entry of entries) {
     const rel = start === "" ? entry.name : `${start}/${entry.name}`;
     if (entry.isDirectory()) {
-      if (SKIPPED_DIRECTORIES.has(entry.name)) continue;
+      if (SKIPPED_DIRECTORIES.has(entry.name))
+        continue;
       const result = walk(root, rel, out);
-      if (result !== "ok") return result;
+      if (result !== "ok")
+        return result;
     } else if (entry.isFile()) {
       out.push(rel);
-      if (out.length > MAX_CHECK_FILES) return "too_many";
+      if (out.length > MAX_CHECK_FILES)
+        return "too_many";
     }
   }
   return "ok";
 }
 function startDirectories(globs) {
   const prefixes = [...new Set(globs.map(literalPrefix))].sort();
-  return prefixes.filter(
-    (p) => !prefixes.some((q) => q !== p && (q === "" || p.startsWith(`${q}/`)))
-  );
+  return prefixes.filter((p) => !prefixes.some((q) => q !== p && (q === "" || p.startsWith(`${q}/`))));
 }
 function runChecks(root, checks) {
   const violations = [];
-  const checkedFiles = /* @__PURE__ */ new Set();
+  const checkedFiles = new Set;
   let skipped = 0;
   const realRoot = fs2.realpathSync(root);
   for (const check of checks) {
@@ -424,27 +444,28 @@ function runChecks(root, checks) {
         return {
           ok: false,
           reason: "outside_root",
-          message: `\u691C\u67FB\u300C${check.id}\u300D\u306E\u8D70\u67FB\u306E\u958B\u59CB\u70B9 ${start} \u304C docRoot \u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059\u3002`
+          message: `検査「${check.id}」の走査の開始点 ${start} が docRoot の外を指しています。`
         };
       }
       if (stat.isFile()) {
         files.push(start);
         continue;
       }
-      if (!stat.isDirectory()) continue;
+      if (!stat.isDirectory())
+        continue;
       const walked = walk(root, start, files);
       if (walked === "too_many") {
         return {
           ok: false,
           reason: "too_many_files",
-          message: `\u691C\u67FB\u300C${check.id}\u300D\u306E\u8D70\u67FB\u304C ${String(MAX_CHECK_FILES)} \u4EF6\u3092\u8D85\u3048\u305F\u305F\u3081\u6253\u3061\u5207\u308A\u307E\u3057\u305F\u3002from \u306E glob \u3092\u56FA\u5B9A\u306E\u63A5\u982D\u8F9E\u3067\u7D5E\u3063\u3066\u304F\u3060\u3055\u3044\u3002`
+          message: `検査「${check.id}」の走査が ${String(MAX_CHECK_FILES)} 件を超えたため打ち切りました。from の glob を固定の接頭辞で絞ってください。`
         };
       }
       if (walked === "unreadable") {
         return {
           ok: false,
           reason: "unreadable",
-          message: `\u691C\u67FB\u300C${check.id}\u300D\u306E\u8D70\u67FB\u3067\u8AAD\u3081\u306A\u3044\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u304C\u3042\u308A\u307E\u3057\u305F\u3002\u6A29\u9650\u3092\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`
+          message: `検査「${check.id}」の走査で読めないディレクトリがありました。権限を確かめてください。`
         };
       }
     }
@@ -455,16 +476,20 @@ function runChecks(root, checks) {
       let values = null;
       for (const glob of fromGlobs) {
         const m = glob.re.exec(file);
-        if (m === null) continue;
+        if (m === null)
+          continue;
         values = {};
         glob.names.forEach((name, i) => {
-          if (values !== null) values[name] = m[i + 1];
+          if (values !== null)
+            values[name] = m[i + 1];
         });
         break;
       }
-      if (values === null) continue;
+      if (values === null)
+        continue;
       const bound = values;
-      if (check.exceptFrom.some((g) => bindGlob(g, bound).test(file))) continue;
+      if (check.exceptFrom.some((g) => bindGlob(g, bound).test(file)))
+        continue;
       if (!ECMASCRIPT_EXTENSIONS.has(path2.extname(file))) {
         skipped++;
         continue;
@@ -477,7 +502,7 @@ function runChecks(root, checks) {
         return {
           ok: false,
           reason: "unreadable",
-          message: `\u691C\u67FB\u300C${check.id}\u300D\u306E\u5BFE\u8C61 ${file} \u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002`
+          message: `検査「${check.id}」の対象 ${file} を読めませんでした。`
         };
       }
       if (buf === null) {
@@ -493,13 +518,15 @@ function runChecks(root, checks) {
       for (const imp of extractImports(text)) {
         const spec = imp.specifier;
         const relative = spec === "." || spec === ".." || spec.startsWith("./") || spec.startsWith("../");
-        if (!relative) continue;
-        const target = toPosix(
-          path2.normalize(path2.join(path2.dirname(file), imp.specifier))
-        );
-        if (target === ".." || target.startsWith("../")) continue;
-        if (!toRes.some((re) => re.test(target))) continue;
-        if (exceptToRes.some((re) => re.test(target))) continue;
+        if (!relative)
+          continue;
+        const target = toPosix(path2.normalize(path2.join(path2.dirname(file), imp.specifier)));
+        if (target === ".." || target.startsWith("../"))
+          continue;
+        if (!toRes.some((re) => re.test(target)))
+          continue;
+        if (exceptToRes.some((re) => re.test(target)))
+          continue;
         violations.push({
           check: check.id,
           file,
@@ -514,56 +541,62 @@ function runChecks(root, checks) {
       return {
         ok: false,
         reason: "no_match",
-        message: outsideFiles > 0 ? `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B\u30D5\u30A1\u30A4\u30EB\u306F\u3001\u5B9F\u4F53\u304C\u691C\u67FB\u306E\u57FA\u6E96\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u6D88\u3048\u305F\u305F\u3081\u3001${String(outsideFiles)} \u4EF6\u3068\u3082\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002` : `\u691C\u67FB\u300C${check.id}\u300D\u306E from \u306B\u4E00\u81F4\u3059\u308B ECMAScript \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093\u3002glob \u304C\u53E4\u304F\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`
+        message: outsideFiles > 0 ? `検査「${check.id}」の from に一致するファイルは、実体が検査の基準のフォルダの外にあるか消えたため、${String(outsideFiles)} 件とも読みませんでした。` : `検査「${check.id}」の from に一致する ECMAScript のファイルがありません。glob が古くなっていないか確かめてください。`
       };
     }
   }
-  violations.sort(
-    (a, b) => a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1
-  );
+  violations.sort((a, b) => a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1);
   return { ok: true, violations, checked: checkedFiles.size, skipped };
 }
 
 // src/lib/architecture.ts
 var ARCHITECTURE_TITLE = "# ARCHITECTURE";
 var ARCHITECTURE_HEADINGS = [
-  "\u30B7\u30B9\u30C6\u30E0\u6982\u8981",
-  "\u6280\u8853\u30B9\u30BF\u30C3\u30AF",
-  "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210",
-  "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7",
-  "\u30B3\u30DE\u30F3\u30C9\u5B9A\u7FA9",
-  "\u30C6\u30B9\u30C8\u65B9\u91DD",
-  "\u7981\u6B62\u4E8B\u9805",
-  "\u5909\u66F4\u6642\u306E\u8FFD\u968F"
+  "システム概要",
+  "技術スタック",
+  "ディレクトリ構成",
+  "ドメインマップ",
+  "コマンド定義",
+  "テスト方針",
+  "禁止事項",
+  "変更時の追随"
 ];
 var LEGACY_HEADINGS = {
-  \u30EC\u30A4\u30E4\u30FC\u69CB\u9020: "\u30EC\u30A4\u30E4\u30FC\u3068\u8A31\u3055\u308C\u308B\u4F9D\u5B58\u65B9\u5411\u306F\u300C\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u300D\u3001\u7981\u6B62\u3059\u308B\u4F9D\u5B58\u65B9\u5411\u306F\u300C\u7981\u6B62\u4E8B\u9805\u300D",
-  \u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9: "\u300C\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u300D",
-  \u4FDD\u8B77\u30D1\u30B9: "\u89E6\u3089\u306A\u3044\u30D1\u30B9\u306F\u300C\u7981\u6B62\u4E8B\u9805\u300D\u3001\u5909\u66F4\u306B\u614E\u91CD\u3092\u8981\u3059\u308B\u30D1\u30B9\u306F\u300C\u5909\u66F4\u6642\u306E\u8FFD\u968F\u300D"
+  レイヤー構造: "レイヤーと許される依存方向は「ディレクトリ構成」、禁止する依存方向は「禁止事項」",
+  ディレクトリ構成と責務: "「ディレクトリ構成」",
+  保護パス: "触らないパスは「禁止事項」、変更に慎重を要するパスは「変更時の追随」"
 };
 var ARCHITECTURE_LINE_LIMIT = 200;
 function splitTextLines(text) {
-  if (text === "") return [];
-  const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
-  if (lines[lines.length - 1] === "") lines.pop();
+  if (text === "")
+    return [];
+  const lines = text.replace(/\r\n/g, `
+`).replace(/\r/g, `
+`).split(`
+`);
+  if (lines[lines.length - 1] === "")
+    lines.pop();
   return lines;
 }
 function countArchitectureLines(text) {
   return splitTextLines(text).length;
 }
 function lineLimitWarning(lineCount) {
-  if (lineCount <= ARCHITECTURE_LINE_LIMIT) return null;
-  return `ARCHITECTURE \u304C ${String(lineCount)} \u884C\u3042\u308A\u3001\u76EE\u5B89\u306E ${String(ARCHITECTURE_LINE_LIMIT)} \u884C\u3092\u8D85\u3048\u3066\u3044\u307E\u3059\u3002\u524A\u308C\u308B\u5185\u5BB9(writing-discipline.md \u306E\u300C\u524A\u308C\u308B\u5185\u5BB9\u300D)\u3092\u6D17\u3044\u51FA\u3057\u3066\u304F\u3060\u3055\u3044\u3002`;
+  if (lineCount <= ARCHITECTURE_LINE_LIMIT)
+    return null;
+  return `ARCHITECTURE が ${String(lineCount)} 行あり、目安の ${String(ARCHITECTURE_LINE_LIMIT)} 行を超えています。削れる内容(writing-discipline.md の「削れる内容」)を洗い出してください。`;
 }
-var DOMAINS_HEADING = "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7";
+var DOMAINS_HEADING = "ドメインマップ";
 var DOMAINS_MARKER = "metatron:domains";
-var RETIRED_PSEUDO_KEYS = /* @__PURE__ */ new Set(["overview"]);
-var UNCLOSED_FENCE_WARNING = "\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u304C\u3042\u308A\u307E\u3059\u3002\u672A\u9589\u30D5\u30A7\u30F3\u30B9\u4EE5\u964D\u3092 1 \u30BB\u30AF\u30B7\u30E7\u30F3\u3068\u3057\u3066\u6271\u3044\u307E\u3057\u305F\u3002";
+var RETIRED_PSEUDO_KEYS = new Set(["overview"]);
+var UNCLOSED_FENCE_WARNING = "閉じていないコードフェンスがあります。未閉フェンス以降を 1 セクションとして扱いました。";
 function normalizeNewlines(value) {
-  return value.replace(/\r\n?/g, "\n");
+  return value.replace(/\r\n?/g, `
+`);
 }
 function splitLines(text) {
-  if (text === "") return [];
+  if (text === "")
+    return [];
   return text.split(/(?<=\n)/).map((raw) => ({
     raw,
     text: raw.replace(/\n$/, "").replace(/\r$/, "")
@@ -571,18 +604,22 @@ function splitLines(text) {
 }
 function joinRaw(lines, start, end) {
   let out = "";
-  for (let i = start; i < end; i++) out += lines[i].raw;
+  for (let i = start;i < end; i++)
+    out += lines[i].raw;
   return out;
 }
 function detectEol(text) {
-  return text.includes("\r\n") ? "\r\n" : "\n";
+  return text.includes(`\r
+`) ? `\r
+` : `
+`;
 }
 var FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 var FENCE_CLOSE_RE = /^ {0,3}(`+|~+)[ \t]*$/;
 var HEADING_RE = /^ {0,3}## (.*)$/;
 var SUBHEADING_RE = /^ {0,3}### (.*)$/;
 function splitSubsections(body) {
-  const scan2 = scanFences(body);
+  const scan = scanFences(body);
   const out = [];
   let heading = null;
   let headingLine = null;
@@ -591,8 +628,8 @@ function splitSubsections(body) {
     if (heading !== null || buf.trim() !== "")
       out.push({ heading, line: headingLine, body: buf });
   };
-  scan2.lines.forEach((line, i) => {
-    const m = scan2.insideFence[i] ? null : SUBHEADING_RE.exec(line.text);
+  scan.lines.forEach((line, i) => {
+    const m = scan.insideFence[i] ? null : SUBHEADING_RE.exec(line.text);
     if (m === null) {
       buf += line.raw;
       return;
@@ -607,20 +644,23 @@ function splitSubsections(body) {
 }
 function matchFenceOpen(lineText) {
   const m = FENCE_OPEN_RE.exec(lineText);
-  if (!m) return null;
+  if (!m)
+    return null;
   return { char: m[1][0], count: m[1].length, info: m[2] };
 }
 function isFenceClose(lineText, fence) {
   const m = FENCE_CLOSE_RE.exec(lineText);
-  if (!m) return false;
-  if (m[1][0] !== fence.char) return false;
+  if (!m)
+    return false;
+  if (m[1][0] !== fence.char)
+    return false;
   return m[1].length >= fence.count;
 }
 function scanFences(text) {
   const lines = splitLines(text);
   const insideFence = new Array(lines.length).fill(false);
   let fence = null;
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = 0;i < lines.length; i++) {
     const t = lines[i].text;
     if (fence === null) {
       const open = matchFenceOpen(t);
@@ -631,18 +671,20 @@ function scanFences(text) {
       continue;
     }
     insideFence[i] = true;
-    if (isFenceClose(t, fence)) fence = null;
+    if (isFenceClose(t, fence))
+      fence = null;
   }
   return { lines, insideFence, unclosed: fence !== null, eol: detectEol(text) };
 }
 function parseArchitecture(text) {
-  const scan2 = scanFences(text);
-  const lines = scan2.lines;
-  const eol = scan2.eol;
+  const scan = scanFences(text);
+  const lines = scan.lines;
+  const eol = scan.eol;
   const starts = [];
   const headings = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (scan2.insideFence[i]) continue;
+  for (let i = 0;i < lines.length; i++) {
+    if (scan.insideFence[i])
+      continue;
     const heading = HEADING_RE.exec(lines[i].text);
     if (heading) {
       starts.push(i);
@@ -650,7 +692,7 @@ function parseArchitecture(text) {
     }
   }
   const sections = [];
-  for (let s = 0; s < starts.length; s++) {
+  for (let s = 0;s < starts.length; s++) {
     const startLine = starts[s];
     const endLine = s + 1 < starts.length ? starts[s + 1] : lines.length;
     let contentEndLine = endLine;
@@ -671,24 +713,23 @@ function parseArchitecture(text) {
   const preambleEnd = starts.length > 0 ? starts[0] : lines.length;
   const warnings = [];
   let strayLines = 0;
-  for (let i = 0; i < preambleEnd; i++) {
+  for (let i = 0;i < preambleEnd; i++) {
     const t = lines[i].text;
-    if (t.trim() === "") continue;
-    if (/^ {0,3}# /.test(t)) continue;
+    if (t.trim() === "")
+      continue;
+    if (/^ {0,3}# /.test(t))
+      continue;
     strayLines++;
   }
   if (strayLines > 0) {
-    warnings.push(
-      `${ARCHITECTURE_TITLE} \u3068\u6700\u521D\u306E ## \u898B\u51FA\u3057\u306E\u9593\u306B\u672C\u6587\u304C ${strayLines} \u884C\u3042\u308A\u307E\u3059\u3002\u5192\u982D\u306E\u6982\u8981\u306F \`## \u30B7\u30B9\u30C6\u30E0\u6982\u8981\` \u306B\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-    );
+    warnings.push(`${ARCHITECTURE_TITLE} と最初の ## 見出しの間に本文が ${strayLines} 行あります。` + "冒頭の概要は `## システム概要` に移してください。");
   }
-  const counts = /* @__PURE__ */ new Map();
-  for (const h of headings) counts.set(h, (counts.get(h) ?? 0) + 1);
+  const counts = new Map;
+  for (const h of headings)
+    counts.set(h, (counts.get(h) ?? 0) + 1);
   for (const [h, n] of counts) {
     if (n > 1) {
-      warnings.push(
-        `## ${h} \u304C ${n} \u500B\u3042\u308A\u307E\u3059\u3002\u6700\u521D\u306E\u3082\u306E\u3060\u3051\u3092\u5BFE\u8C61\u306B\u3057\u307E\u3059\u3002`
-      );
+      warnings.push(`## ${h} が ${n} 個あります。最初のものだけを対象にします。`);
     }
   }
   return {
@@ -696,13 +737,14 @@ function parseArchitecture(text) {
     eol,
     preamble: joinRaw(lines, 0, preambleEnd),
     sections,
-    error: scan2.unclosed ? "unclosed_fence" : null,
+    error: scan.unclosed ? "unclosed_fence" : null,
     warnings
   };
 }
 function parseArchitectureForRead(text) {
   const doc = parseArchitecture(text);
-  if (doc.error === null) return doc;
+  if (doc.error === null)
+    return doc;
   return { ...doc, warnings: [...doc.warnings, UNCLOSED_FENCE_WARNING] };
 }
 function parseArchitectureForWrite(text) {
@@ -711,7 +753,7 @@ function parseArchitectureForWrite(text) {
     return {
       ok: false,
       error: doc.error,
-      message: "\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u304C\u3042\u308B\u305F\u3081\u3001\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u5DEE\u3057\u66FF\u3048\u3092\u884C\u3044\u307E\u305B\u3093\u3002\u30D5\u30A7\u30F3\u30B9\u3092\u9589\u3058\u3066\u304B\u3089\u518D\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+      message: "閉じていないコードフェンスがあるため、セクションの差し替えを行いません。" + "フェンスを閉じてから再実行してください。",
       warnings: doc.warnings
     };
   }
@@ -731,7 +773,7 @@ function validateHeadingKey(heading, options = {}) {
     return {
       ok: false,
       error: "unknown_heading",
-      message: `heading \u304C\u7A7A\u3067\u3059\u3002\u6307\u5B9A\u3067\u304D\u308B\u306E\u306F ${ARCHITECTURE_HEADINGS.join(" / ")} \u306E\u3044\u305A\u308C\u304B\u3067\u3059\u3002`
+      message: `heading が空です。指定できるのは ${ARCHITECTURE_HEADINGS.join(" / ")} のいずれかです。`
     };
   }
   const value = heading.trim();
@@ -739,17 +781,18 @@ function validateHeadingKey(heading, options = {}) {
     return {
       ok: false,
       error: "retired_overview_key",
-      message: "`overview` \u7591\u4F3C\u30AD\u30FC\u306F\u5EC3\u6B62\u3057\u307E\u3057\u305F\u3002\u5192\u982D\u306E\u6982\u8981\u306F `\u30B7\u30B9\u30C6\u30E0\u6982\u8981` \u30BB\u30AF\u30B7\u30E7\u30F3\u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002"
+      message: "`overview` 疑似キーは廃止しました。冒頭の概要は `システム概要` セクションに書いてください。"
     };
   }
-  if (options.allowUnlisted === true) return { ok: true, heading: value };
+  if (options.allowUnlisted === true)
+    return { ok: true, heading: value };
   if (!isArchitectureHeading(value)) {
-    const destination = Object.hasOwn(LEGACY_HEADINGS, value) ? LEGACY_HEADINGS[value] : void 0;
-    const legacyHint = destination === void 0 ? "" : ` \u300C${value}\u300D\u306F\u5EC3\u6B62\u3057\u305F\u65E7\u898B\u51FA\u3057\u3067\u3059\u3002\u672C\u6587\u306E\u79FB\u3057\u5148\u306F ${destination} \u3067\u3059\u3002/metatron:update \u306E\u65E7\u69CB\u6210\u306E\u79FB\u884C\u3067\u65B0\u3057\u3044\u898B\u51FA\u3057\u3078\u79FB\u3057\u3066\u304B\u3089\u3001{ "heading": "${value}", "remove": true } \u3067\u65E7\u898B\u51FA\u3057\u3092\u524A\u9664\u3057\u3066\u304F\u3060\u3055\u3044\u3002`;
+    const destination = Object.hasOwn(LEGACY_HEADINGS, value) ? LEGACY_HEADINGS[value] : undefined;
+    const legacyHint = destination === undefined ? "" : ` 「${value}」は廃止した旧見出しです。本文の移し先は ${destination} です。/metatron:update の旧構成の移行で新しい見出しへ移してから、{ "heading": "${value}", "remove": true } で旧見出しを削除してください。`;
     return {
       ok: false,
       error: "unknown_heading",
-      message: `\u672A\u77E5\u306E\u898B\u51FA\u3057\u300C${value}\u300D\u3067\u3059\u3002\u6307\u5B9A\u3067\u304D\u308B\u306E\u306F ${ARCHITECTURE_HEADINGS.join(" / ")} \u306E\u3044\u305A\u308C\u304B\u3067\u3059\u3002${legacyHint}`
+      message: `未知の見出し「${value}」です。指定できるのは ${ARCHITECTURE_HEADINGS.join(" / ")} のいずれかです。${legacyHint}`
     };
   }
   return { ok: true, heading: value };
@@ -768,7 +811,7 @@ function findMarkedBlock(text, marker) {
   let fence = null;
   let openIndex = -1;
   let isTarget = false;
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = 0;i < lines.length; i++) {
     const t = lines[i].text;
     if (fence) {
       if (isFenceClose(t, fence)) {
@@ -799,18 +842,12 @@ function findMarkedBlock(text, marker) {
     });
   }
   if (blocks.length > 1) {
-    warnings.push(
-      `\`${marker}\` \u30D6\u30ED\u30C3\u30AF\u304C ${blocks.length} \u500B\u3042\u308A\u307E\u3059\u3002\u6700\u521D\u306E\u3082\u306E\u3060\u3051\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-    );
+    warnings.push(`\`${marker}\` ブロックが ${blocks.length} 個あります。最初のものだけを使用します。`);
   }
   if (blocks.length > 0 && !blocks[0].closed) {
-    warnings.push(
-      `\`${marker}\` \u30D6\u30ED\u30C3\u30AF\u304C\u9589\u3058\u3066\u3044\u307E\u305B\u3093\u3002\u30D5\u30A1\u30A4\u30EB\u7D42\u7AEF\u307E\u3067\u3092\u5185\u5BB9\u3068\u3057\u3066\u6271\u3044\u307E\u3057\u305F\u3002`
-    );
+    warnings.push(`\`${marker}\` ブロックが閉じていません。ファイル終端までを内容として扱いました。`);
   } else if (fence !== null) {
-    warnings.push(
-      `\`${marker}\` \u306E\u8D70\u67FB\u4E2D\u306B\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u3092\u691C\u51FA\u3057\u307E\u3057\u305F\u3002\u30DE\u30FC\u30AB\u30FC\u304C\u30D5\u30A7\u30F3\u30B9\u5185\u306B\u53D6\u308A\u8FBC\u307E\u308C\u3066\u3044\u306A\u3044\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-    );
+    warnings.push(`\`${marker}\` の走査中に閉じていないコードフェンスを検出しました。マーカーがフェンス内に取り込まれていないか確認してください。`);
   }
   return { block: blocks[0] ?? null, warnings };
 }
@@ -819,7 +856,7 @@ function validateDomainsValue(value) {
     return {
       ok: false,
       reason: "not_an_object",
-      message: `\`${DOMAINS_MARKER}\` \u306E\u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059(\u914D\u5217\u30FBnull \u306F\u4E0D\u53EF)\u3002`
+      message: `\`${DOMAINS_MARKER}\` のトップレベルはオブジェクトである必要があります(配列・null は不可)。`
     };
   }
   const entries = Object.entries(value);
@@ -827,7 +864,7 @@ function validateDomainsValue(value) {
     return {
       ok: false,
       reason: "no_domains",
-      message: `\`${DOMAINS_MARKER}\` \u306B\u30C9\u30E1\u30A4\u30F3\u304C 1 \u500B\u3082\u3042\u308A\u307E\u305B\u3093\u3002\u5206\u5272\u304C\u99B4\u67D3\u307E\u306A\u3044\u5834\u5408\u306F {"generic": ["**"]} \u306B\u7E2E\u9000\u3055\u305B\u3066\u304F\u3060\u3055\u3044\u3002`
+      message: `\`${DOMAINS_MARKER}\` にドメインが 1 個もありません。分割が馴染まない場合は {"generic": ["**"]} に縮退させてください。`
     };
   }
   for (const [key, globs] of entries) {
@@ -835,14 +872,14 @@ function validateDomainsValue(value) {
       return {
         ok: false,
         reason: "invalid_globs",
-        message: `\u30C9\u30E1\u30A4\u30F3\u300C${key}\u300D\u306E\u5024\u304C 1 \u8981\u7D20\u4EE5\u4E0A\u306E\u914D\u5217\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002`
+        message: `ドメイン「${key}」の値が 1 要素以上の配列ではありません。`
       };
     }
     if (globs.some((g) => typeof g !== "string")) {
       return {
         ok: false,
         reason: "invalid_globs",
-        message: `\u30C9\u30E1\u30A4\u30F3\u300C${key}\u300D\u306E\u5024\u306B\u6587\u5B57\u5217\u3067\u306A\u3044\u8981\u7D20\u304C\u3042\u308A\u307E\u3059\u3002`
+        message: `ドメイン「${key}」の値に文字列でない要素があります。`
       };
     }
   }
@@ -856,7 +893,7 @@ function parseDomainsContent(content) {
     return {
       ok: false,
       reason: "invalid_json",
-      message: `\`${DOMAINS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C\u6709\u52B9\u306A JSON \u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002`
+      message: `\`${DOMAINS_MARKER}\` ブロックが有効な JSON ではありません。`
     };
   }
   return validateDomainsValue(parsed);
@@ -868,7 +905,7 @@ function extractDomains(text) {
       ok: false,
       domains: null,
       reason: "block_not_found",
-      message: `\`${DOMAINS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002`,
+      message: `\`${DOMAINS_MARKER}\` ブロックが見つかりません。`,
       warnings
     };
   }
@@ -891,10 +928,14 @@ function extractDomains(text) {
   };
 }
 function normalizeBody(body, eol) {
-  const unified = body.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const unified = body.replace(/\r\n/g, `
+`).replace(/\r/g, `
+`);
   const trimmed = unified.replace(/^\n+/, "").replace(/[ \t\n]+$/, "");
-  if (trimmed === "") return "";
-  return trimmed.split("\n").join(eol);
+  if (trimmed === "")
+    return "";
+  return trimmed.split(`
+`).join(eol);
 }
 function buildSectionText(heading, body, eol, trailingBlank) {
   const normalized = normalizeBody(body, eol);
@@ -906,17 +947,17 @@ function buildSectionText(heading, body, eol, trailingBlank) {
 }
 function insertionAnchor(doc, heading) {
   const target = canonicalIndex(heading);
-  if (target < 0) return null;
+  if (target < 0)
+    return null;
   for (const section of doc.sections) {
     const idx = canonicalIndex(section.heading);
-    if (idx >= 0 && idx > target) return section.startLine;
+    if (idx >= 0 && idx > target)
+      return section.startLine;
   }
   return null;
 }
 function createArchitecture(changes, eol) {
-  const ordered = [...changes].sort(
-    (a, b) => canonicalIndex(a.heading) - canonicalIndex(b.heading)
-  );
+  const ordered = [...changes].sort((a, b) => canonicalIndex(a.heading) - canonicalIndex(b.heading));
   let out = `${ARCHITECTURE_TITLE}${eol}${eol}`;
   for (const change of ordered) {
     out += buildSectionText(change.heading, change.body ?? "", eol, true);
@@ -928,10 +969,7 @@ function applySectionChanges(current, changes) {
   const text = current ?? "";
   const eol = detectEol(text);
   if (text.trim() === "") {
-    const created = createArchitecture(
-      changes.filter((c) => c.remove !== true),
-      eol
-    );
+    const created = createArchitecture(changes.filter((c) => c.remove !== true), eol);
     return rejectBrokenResult(text, created, warnings) ?? {
       ok: true,
       text: created,
@@ -955,14 +993,15 @@ function applySectionChanges(current, changes) {
   const chunks = lines.map((l) => l.raw);
   const ops = [];
   const applied = [];
-  const removedRanges = changes.filter((c) => c.remove === true).map((c) => findSection(doc, c.heading)).filter((s) => s !== void 0);
+  const removedRanges = changes.filter((c) => c.remove === true).map((c) => findSection(doc, c.heading)).filter((s) => s !== undefined);
   const isRemovedLine = (index) => removedRanges.some((s) => index >= s.startLine && index < s.endLine);
   const appended = [];
   for (const change of changes) {
     const order = canonicalIndex(change.heading);
     const section = findSection(doc, change.heading);
     if (change.remove === true) {
-      if (!section) continue;
+      if (!section)
+        continue;
       ops.push({
         start: section.startLine,
         end: section.endLine,
@@ -1000,12 +1039,16 @@ function applySectionChanges(current, changes) {
   }
   if (appended.length > 0) {
     let lastIndex = lines.length - 1;
-    while (lastIndex >= 0 && isRemovedLine(lastIndex)) lastIndex--;
-    const last = lastIndex >= 0 ? lines[lastIndex] : void 0;
+    while (lastIndex >= 0 && isRemovedLine(lastIndex))
+      lastIndex--;
+    const last = lastIndex >= 0 ? lines[lastIndex] : undefined;
     let prefix = "";
-    if (last !== void 0) {
-      if (!last.raw.endsWith("\n")) prefix += eol;
-      if (last.text.trim() !== "") prefix += eol;
+    if (last !== undefined) {
+      if (!last.raw.endsWith(`
+`))
+        prefix += eol;
+      if (last.text.trim() !== "")
+        prefix += eol;
     }
     const body = [...appended].sort((a, b) => canonicalIndex(a.heading) - canonicalIndex(b.heading)).map((c) => buildSectionText(c.heading, c.body ?? "", eol, true)).join("");
     ops.push({
@@ -1017,10 +1060,13 @@ function applySectionChanges(current, changes) {
     });
   }
   ops.sort((a, b) => b.start - a.start || b.order - a.order);
-  for (const op of ops) chunks.splice(op.start, op.end - op.start, op.text);
+  for (const op of ops)
+    chunks.splice(op.start, op.end - op.start, op.text);
   let next = chunks.join("");
   if (ops.some((op) => op.touchesEnd === true)) {
-    const endEol = /\r\n$/.test(text) ? "\r\n" : /\n$/.test(text) ? "\n" : eol;
+    const endEol = /\r\n$/.test(text) ? `\r
+` : /\n$/.test(text) ? `
+` : eol;
     next = next.replace(/(?:[ \t]*\r?\n)+$/, endEol);
   }
   return rejectBrokenResult(text, next, warnings) ?? {
@@ -1036,7 +1082,7 @@ function rejectBrokenResult(before, text, warnings) {
     return {
       ok: false,
       error: "unclosed_fence",
-      message: "\u5DEE\u3057\u66FF\u3048\u305F\u5F8C\u306E\u6587\u66F8\u306B\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u304C\u3042\u308A\u307E\u3059\u3002body \u306E\u30D5\u30A7\u30F3\u30B9\u3092\u9589\u3058\u3066\u304F\u3060\u3055\u3044\u3002",
+      message: "差し替えた後の文書に閉じていないコードフェンスがあります。body のフェンスを閉じてください。",
       warnings
     };
   }
@@ -1046,13 +1092,14 @@ function rejectBrokenResult(before, text, warnings) {
     return {
       ok: false,
       error: "invalid_domains",
-      message: `\u5DEE\u3057\u66FF\u3048\u305F\u5F8C\u306E\u6587\u66F8\u306E \`${DOMAINS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u3092\u8AAD\u3081\u307E\u305B\u3093: ${domains.message}`,
+      message: `差し替えた後の文書の \`${DOMAINS_MARKER}\` ブロックを読めません: ${domains.message}`,
       warnings
     };
   }
   const checksError = (doc) => {
     const { block } = findMarkedBlock(doc, CHECKS_MARKER);
-    if (block === null) return null;
+    if (block === null)
+      return null;
     const parsed = parseChecksContent(block.content);
     return parsed.ok ? null : parsed.message;
   };
@@ -1061,7 +1108,7 @@ function rejectBrokenResult(before, text, warnings) {
     return {
       ok: false,
       error: "invalid_checks",
-      message: `\u5DEE\u3057\u66FF\u3048\u305F\u5F8C\u306E\u6587\u66F8\u306E \`${CHECKS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u3092\u8AAD\u3081\u307E\u305B\u3093: ${afterChecks}`,
+      message: `差し替えた後の文書の \`${CHECKS_MARKER}\` ブロックを読めません: ${afterChecks}`,
       warnings
     };
   }
@@ -1073,19 +1120,19 @@ function prepareArchitectureUpdate(current, changes) {
     return {
       ok: false,
       error: "empty_changes",
-      message: "sections \u304C\u7A7A\u3067\u3059\u3002\u5DEE\u3057\u66FF\u3048\u308B\u898B\u51FA\u3057\u3092 1 \u3064\u4EE5\u4E0A\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+      message: "sections が空です。差し替える見出しを 1 つ以上指定してください。",
       warnings
     };
   }
   const normalizedChanges = [];
-  const seen = /* @__PURE__ */ new Set();
+  const seen = new Set;
   for (const change of changes) {
     const remove = change?.remove;
-    if (remove !== void 0 && remove !== true) {
+    if (remove !== undefined && remove !== true) {
       return {
         ok: false,
         error: "invalid_input",
-        message: "remove \u306F true \u306E\u3068\u304D\u3060\u3051\u6307\u5B9A\u3067\u304D\u307E\u3059\u3002false \u3084 true \u4EE5\u5916\u306E\u5024\u306F\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3002",
+        message: "remove は true のときだけ指定できます。false や true 以外の値は受け付けません。",
         warnings
       };
     }
@@ -1105,17 +1152,17 @@ function prepareArchitectureUpdate(current, changes) {
       return {
         ok: false,
         error: "duplicate_heading",
-        message: `\u300C${validated.heading}\u300D\u304C sections \u306B 2 \u56DE\u4EE5\u4E0A\u3042\u308A\u307E\u3059\u30021 \u56DE\u306B\u307E\u3068\u3081\u3066\u304F\u3060\u3055\u3044\u3002`,
+        message: `「${validated.heading}」が sections に 2 回以上あります。1 回にまとめてください。`,
         warnings
       };
     }
     seen.add(validated.heading);
     if (isRemove) {
-      if (change?.body !== void 0) {
+      if (change?.body !== undefined) {
         return {
           ok: false,
           error: "invalid_input",
-          message: `\u300C${validated.heading}\u300D\u306B remove \u3068 body \u3092\u540C\u6642\u306B\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093\u3002\u524A\u9664\u306A\u3089 body \u3092\u66F8\u304B\u306A\u3044\u3067\u304F\u3060\u3055\u3044\u3002`,
+          message: `「${validated.heading}」に remove と body を同時に指定できません。削除なら body を書かないでください。`,
           warnings
         };
       }
@@ -1126,7 +1173,7 @@ function prepareArchitectureUpdate(current, changes) {
       return {
         ok: false,
         error: "invalid_body",
-        message: `\u300C${validated.heading}\u300D\u306E body \u304C\u6587\u5B57\u5217\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002`,
+        message: `「${validated.heading}」の body が文字列ではありません。`,
         warnings
       };
     }
@@ -1135,19 +1182,17 @@ function prepareArchitectureUpdate(current, changes) {
       return {
         ok: false,
         error: "unclosed_fence",
-        message: `\u300C${validated.heading}\u300D\u306E body \u306B\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u304C\u3042\u308A\u307E\u3059\u3002body \u306E\u4E2D\u3067\u30D5\u30A7\u30F3\u30B9\u3092\u9589\u3058\u3066\u304F\u3060\u3055\u3044\u3002`,
+        message: `「${validated.heading}」の body に閉じていないコードフェンスがあります。body の中でフェンスを閉じてください。`,
         warnings
       };
     }
     const bodyScan = scanFences(body);
-    const stray = bodyScan.lines.findIndex(
-      (line, i) => !bodyScan.insideFence[i] && HEADING_RE.test(line.text)
-    );
+    const stray = bodyScan.lines.findIndex((line, i) => !bodyScan.insideFence[i] && HEADING_RE.test(line.text));
     if (stray >= 0) {
       return {
         ok: false,
         error: "invalid_body",
-        message: `\u300C${validated.heading}\u300D\u306E body \u306B \`## \` \u306E\u898B\u51FA\u3057(${bodyScan.lines[stray].text.trim()})\u304C\u3042\u308A\u307E\u3059\u3002\u5C0F\u898B\u51FA\u3057\u306F \`### \` \u4EE5\u4E0B\u3067\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002`,
+        message: `「${validated.heading}」の body に \`## \` の見出し(${bodyScan.lines[stray].text.trim()})があります。小見出しは \`### \` 以下で書いてください。`,
         warnings
       };
     }
@@ -1165,25 +1210,21 @@ function prepareArchitectureUpdate(current, changes) {
       };
     }
     for (const removal of removals) {
-      if (findSection(parsed.doc, removal.heading) === void 0) {
+      if (findSection(parsed.doc, removal.heading) === undefined) {
         return {
           ok: false,
           error: "section_not_found",
-          message: `\u300C${removal.heading}\u300D\u306F ARCHITECTURE \u306B\u5B58\u5728\u3057\u307E\u305B\u3093\u3002\u524A\u9664\u3067\u304D\u308B\u306E\u306F\u5B58\u5728\u3059\u308B\u7BC0\u3060\u3051\u3067\u3059\u3002`,
+          message: `「${removal.heading}」は ARCHITECTURE に存在しません。削除できるのは存在する節だけです。`,
           warnings
         };
       }
     }
   }
-  const domainsChange = normalizedChanges.find(
-    (c) => c.heading === DOMAINS_HEADING && c.remove !== true
-  );
+  const domainsChange = normalizedChanges.find((c) => c.heading === DOMAINS_HEADING && c.remove !== true);
   if (domainsChange) {
     const lookup = findDomainsBlock(domainsChange.body ?? "");
     if (!lookup.block) {
-      warnings.push(
-        `\`## ${DOMAINS_HEADING}\` \u306B \`${DOMAINS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u6A5F\u68B0\u53EF\u8AAD\u306A\u5199\u50CF\u304C\u5931\u308F\u308C\u307E\u3059\u3002`
-      );
+      warnings.push(`\`## ${DOMAINS_HEADING}\` に \`${DOMAINS_MARKER}\` ブロックがありません。機械可読な写像が失われます。`);
     } else {
       warnings.push(...lookup.warnings);
       const validated = parseDomainsContent(lookup.block.content);
@@ -1206,7 +1247,7 @@ function extractChecks(text) {
     return {
       ok: false,
       reason: "block_not_found",
-      message: `\`${CHECKS_MARKER}\` \u30D6\u30ED\u30C3\u30AF\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002`,
+      message: `\`${CHECKS_MARKER}\` ブロックが見つかりません。`,
       warnings
     };
   }
@@ -1250,12 +1291,14 @@ function gitToplevel(cwd) {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
       encoding: "utf8",
-      timeout: 5e3,
+      timeout: 5000,
       windowsHide: true
     });
-    if (res.status !== 0) return null;
+    if (res.status !== 0)
+      return null;
     const out = res.stdout?.trim();
-    if (!out) return null;
+    if (!out)
+      return null;
     return path3.resolve(out);
   } catch {
     return null;
@@ -1263,17 +1306,22 @@ function gitToplevel(cwd) {
 }
 function findDocRoot(startDir) {
   const start = realpathOrSelf(path3.resolve(startDir ?? process.cwd()));
-  if (hasConfigFile(start)) return start;
+  if (hasConfigFile(start))
+    return start;
   const top = gitToplevel(start);
   let dir = start;
   while (true) {
-    if (hasConfigFile(dir)) return dir;
-    if (top ? dir === top : existsGit(dir)) break;
+    if (hasConfigFile(dir))
+      return dir;
+    if (top ? dir === top : existsGit(dir))
+      break;
     const parent = path3.dirname(dir);
-    if (parent === dir) break;
+    if (parent === dir)
+      break;
     dir = parent;
   }
-  if (top) return top;
+  if (top)
+    return top;
   return start;
 }
 function normalizeSeparators(value) {
@@ -1287,56 +1335,57 @@ function toPosix2(value) {
 }
 function resolveConfiguredPath(docRoot, raw, label, warnings) {
   if (typeof raw !== "string" || raw.trim() === "") {
-    warnings.push(`${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`);
+    warnings.push(`${label} が空でない文字列でないため、この要素を無視します。`);
     return null;
   }
   const value = normalizeSeparators(raw);
   if (looksAbsolute(value)) {
-    warnings.push(
-      `${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002\u30DE\u30B7\u30F3\u56FA\u6709\u306E\u7D76\u5BFE\u30D1\u30B9\u306F\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u53EF\u642C\u6027\u3092\u5931\u308F\u305B\u308B\u305F\u3081\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3002`
-    );
+    warnings.push(`${label} が絶対パス(${raw})のため、この要素を無視します。` + `マシン固有の絶対パスはリポジトリの可搬性を失わせるため受け付けません。`);
     return null;
   }
   const absolute = path3.resolve(docRoot, value);
   const relative = path3.relative(docRoot, absolute);
   const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path3.sep}`) || path3.isAbsolute(relative);
   if (escapes) {
-    warnings.push(
-      `${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
-    );
+    warnings.push(`${label} がルート外(${raw})を指すため、この要素を無視します。`);
     return null;
   }
   return absolute;
 }
 function resolveFolderArchitectures(docRoot, raw, warnings) {
-  if (raw === void 0) return [];
+  if (raw === undefined)
+    return [];
   const items = Array.isArray(raw) ? raw : [raw];
   const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
   const result = [];
   items.forEach((item, index) => {
     const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
     const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
-    if (absolute === null) return;
+    if (absolute === null)
+      return;
     if (path3.basename(absolute) !== ARCHITECTURE_PATH) {
-      warnings.push(
-        `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
-      );
+      warnings.push(`${label} のファイル名が ${ARCHITECTURE_PATH} でない(${String(item)})ため、この要素を無視します。`);
       return;
     }
-    if (absolute === root || result.includes(absolute)) return;
+    if (absolute === root || result.includes(absolute))
+      return;
     result.push(absolute);
   });
   return result;
 }
 function renamedFolders(docRoot, raw) {
-  if (raw === void 0) return [];
+  if (raw === undefined)
+    return [];
   const items = Array.isArray(raw) ? raw : [raw];
   const result = [];
   for (const item of items) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
-    if (absolute === null) continue;
-    if (path3.basename(absolute) === ARCHITECTURE_PATH) continue;
-    if (!result.includes(absolute)) result.push(absolute);
+    if (absolute === null)
+      continue;
+    if (path3.basename(absolute) === ARCHITECTURE_PATH)
+      continue;
+    if (!result.includes(absolute))
+      result.push(absolute);
   }
   return result;
 }
@@ -1362,44 +1411,36 @@ function migrationWarning(docRoot, folders, warnings, renamed = []) {
   const candidates = [];
   if (isFileSafe(legacy) && !folders.includes(legacy) && ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))) {
     candidates.push(legacy);
-    parts.push(
-      `${LEGACY_ARCHITECTURE_PATH} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002docs/ \u306E\u30D5\u30A9\u30EB\u30C0\u306E\u6587\u66F8\u3068\u3057\u3066\u6B8B\u3059\u306A\u3089 metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u307E\u3059\u3002`
-    );
+    parts.push(`${LEGACY_ARCHITECTURE_PATH} を /metatron:update で ${ARCHITECTURE_PATH} へ移してください。docs/ のフォルダの文書として残すなら metatron.config.json の paths.architecture に挙げます。`);
   }
   if (!rootExists) {
     const listed = [...folders, ...renamed].filter((p) => isFileSafe(p));
     if (listed.length > 0) {
       candidates.push(...listed);
-      const names = listed.map((p) => toPosix2(path3.relative(docRoot, p))).join("\u30FB");
-      parts.push(
-        `\u6B63\u672C\u306E ${ARCHITECTURE_PATH} \u304C\u3042\u308A\u307E\u305B\u3093\u3002${names} \u306E\u3046\u3061\u6B63\u672C\u306B\u3059\u308B\u3082\u306E\u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-      );
+      const names = listed.map((p) => toPosix2(path3.relative(docRoot, p))).join("・");
+      parts.push(`正本の ${ARCHITECTURE_PATH} がありません。${names} のうち正本にするものを /metatron:update で ${ARCHITECTURE_PATH} へ移してください。`);
     }
   }
-  if (parts.length > 0) warnings.push(parts.join(""));
+  if (parts.length > 0)
+    warnings.push(parts.join(""));
   return candidates.map((p) => toPosix2(path3.relative(docRoot, p)));
 }
 function resolveExcludeAgentTypes(source, warnings) {
   const injection = source?.injection;
-  if (!isPlainObject(injection)) return [];
+  if (!isPlainObject(injection))
+    return [];
   const raw = injection.excludeAgentTypes;
-  if (raw === void 0) return [];
+  if (raw === undefined)
+    return [];
   if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || v.trim() === "")) {
-    warnings.push(
-      "injection.excludeAgentTypes \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u306E\u914D\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u7121\u8996\u3057\u307E\u3059\u3002"
-    );
+    warnings.push("injection.excludeAgentTypes が空でない文字列の配列でないため、無視します。");
     return [];
   }
   return [...new Set(raw.map((v) => v.trim()))];
 }
 function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
   const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
-  const migrationCandidates = migrationWarning(
-    docRoot,
-    folders,
-    warnings,
-    renamed
-  );
+  const migrationCandidates = migrationWarning(docRoot, folders, warnings, renamed);
   return {
     docRoot,
     configPath,
@@ -1414,13 +1455,7 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings, exclu
   };
 }
 function defaultsFor(docRoot, warnings) {
-  return buildConfig(
-    docRoot,
-    path3.join(docRoot, CONFIG_FILENAME),
-    false,
-    [],
-    warnings
-  );
+  return buildConfig(docRoot, path3.join(docRoot, CONFIG_FILENAME), false, [], warnings);
 }
 function isSymlink(p) {
   try {
@@ -1429,12 +1464,14 @@ function isSymlink(p) {
     return false;
   }
 }
-var OutsideConfigError = class extends Error {
-};
+
+class OutsideConfigError extends Error {
+}
 function readConfigText(configPath, docRoot) {
   const real = realFileInside(configPath, docRoot);
   const buf = real === null ? null : readRealFile(real);
-  if (buf === null) throw new OutsideConfigError(configPath);
+  if (buf === null)
+    throw new OutsideConfigError(configPath);
   return buf.toString("utf8");
 }
 function loadConfigInner(startDir) {
@@ -1448,56 +1485,37 @@ function loadConfigInner(startDir) {
     const outside = isSymlink(configPath) && !pathInside(configPath, docRoot);
     if (outside || fs3.existsSync(configPath)) {
       configExists = true;
-      if (outside) throw new OutsideConfigError(configPath);
+      if (outside)
+        throw new OutsideConfigError(configPath);
       parsed = JSON.parse(readConfigText(configPath, docRoot));
       parseOk = true;
     }
   } catch (error) {
-    warnings.push(
-      error instanceof OutsideConfigError ? "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u5B9F\u4F53\u304C\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307E\u305A\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002" : "\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-    );
+    warnings.push(error instanceof OutsideConfigError ? "設定ファイルの実体が、そのフォルダの外にあるか通常のファイルでないため、読まずに既定値を使用します。" : "設定を読めなかったため既定値を使用します。");
   }
   let source;
   if (parseOk) {
     if (isPlainObject(parsed)) {
       source = parsed;
     } else {
-      warnings.push(
-        "\u8A2D\u5B9A\u306E\u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-      );
+      warnings.push("設定のトップレベルがオブジェクトでないため既定値を使用します。");
     }
   }
-  if (source !== void 0) {
+  if (source !== undefined) {
     const version = source.version;
-    if (version !== void 0 && version !== SUPPORTED_VERSION) {
-      warnings.push(
-        `\u8A2D\u5B9A\u306E version(${JSON.stringify(version)})\u304C\u672A\u77E5\u306E\u305F\u3081\u3001\u5168\u9805\u76EE\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-      );
-      source = void 0;
+    if (version !== undefined && version !== SUPPORTED_VERSION) {
+      warnings.push(`設定の version(${JSON.stringify(version)})が未知のため、全項目に既定値を使用します。`);
+      source = undefined;
     }
   }
   const pathsRaw = source?.paths;
-  const paths = isPlainObject(pathsRaw) ? pathsRaw : void 0;
-  if (pathsRaw !== void 0 && paths === void 0) {
-    warnings.push(
-      "paths \u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u3001\u6587\u66F8\u30D1\u30B9\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-    );
+  const paths = isPlainObject(pathsRaw) ? pathsRaw : undefined;
+  if (pathsRaw !== undefined && paths === undefined) {
+    warnings.push("paths がオブジェクトでないため、文書パスに既定値を使用します。");
   }
-  const folders = resolveFolderArchitectures(
-    docRoot,
-    paths?.architecture,
-    warnings
-  );
+  const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
   const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
-  return buildConfig(
-    docRoot,
-    configPath,
-    configExists,
-    folders,
-    warnings,
-    excludeAgentTypes,
-    renamedFolders(docRoot, paths?.architecture)
-  );
+  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, paths?.architecture));
 }
 function loadConfig(startDir) {
   try {
@@ -1510,7 +1528,7 @@ function loadConfig(startDir) {
       docRoot = startDir ?? ".";
     }
     return defaultsFor(docRoot, [
-      "\u8A2D\u5B9A\u306E\u89E3\u6C7A\u306B\u5931\u6557\u3057\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
+      "設定の解決に失敗したため既定値を使用します。"
     ]);
   }
 }
@@ -1520,22 +1538,22 @@ import { spawnSync as spawnSync2 } from "node:child_process";
 import fs4 from "node:fs";
 import path4 from "node:path";
 var ARCHITECTURE_SECTIONS = [
-  "\u30B7\u30B9\u30C6\u30E0\u6982\u8981",
-  "\u6280\u8853\u30B9\u30BF\u30C3\u30AF",
-  "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210",
-  "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7",
-  "\u30B3\u30DE\u30F3\u30C9\u5B9A\u7FA9",
-  "\u30C6\u30B9\u30C8\u65B9\u91DD",
-  "\u7981\u6B62\u4E8B\u9805",
-  "\u5909\u66F4\u6642\u306E\u8FFD\u968F"
+  "システム概要",
+  "技術スタック",
+  "ディレクトリ構成",
+  "ドメインマップ",
+  "コマンド定義",
+  "テスト方針",
+  "禁止事項",
+  "変更時の追随"
 ];
 var LEGACY_SECTIONS = {
-  \u30EC\u30A4\u30E4\u30FC\u69CB\u9020: '## \u30EC\u30A4\u30E4\u30FC\u69CB\u9020 \u306F 0.6.4 \u3067\u5EC3\u6B62\u3057\u305F\u65E7\u898B\u51FA\u3057\u3067\u3059\u3002\u30EC\u30A4\u30E4\u30FC\u3068\u8A31\u3055\u308C\u308B\u4F9D\u5B58\u65B9\u5411\u306F ## \u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210 \u3078\u3001\u7981\u6B62\u3059\u308B\u4F9D\u5B58\u65B9\u5411\u306F ## \u7981\u6B62\u4E8B\u9805 \u3078\u79FB\u3057\u3001\u65E7\u898B\u51FA\u3057\u306F stage-architecture \u306E { "heading": "\u30EC\u30A4\u30E4\u30FC\u69CB\u9020", "remove": true } \u3067\u524A\u9664\u3057\u307E\u3059\u3002',
-  \u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9: '## \u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9 \u306F 0.6.4 \u3067\u5EC3\u6B62\u3057\u305F\u65E7\u898B\u51FA\u3057\u3067\u3059\u3002\u672C\u6587\u3092 ## \u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210 \u3078\u79FB\u3057\u3001\u65E7\u898B\u51FA\u3057\u306F stage-architecture \u306E { "heading": "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9", "remove": true } \u3067\u524A\u9664\u3057\u307E\u3059\u3002',
-  \u4FDD\u8B77\u30D1\u30B9: '## \u4FDD\u8B77\u30D1\u30B9 \u306F 0.6.4 \u3067\u5EC3\u6B62\u3057\u305F\u65E7\u898B\u51FA\u3057\u3067\u3059\u3002\u89E6\u3089\u306A\u3044\u30D1\u30B9\u306F ## \u7981\u6B62\u4E8B\u9805 \u3078\u3001\u5909\u66F4\u306B\u614E\u91CD\u3092\u8981\u3059\u308B\u30D1\u30B9\u306F ## \u5909\u66F4\u6642\u306E\u8FFD\u968F \u3078\u79FB\u3057\u3001\u65E7\u898B\u51FA\u3057\u306F stage-architecture \u306E { "heading": "\u4FDD\u8B77\u30D1\u30B9", "remove": true } \u3067\u524A\u9664\u3057\u307E\u3059\u3002',
-  "ADR \u4E00\u89A7": '## ADR \u4E00\u89A7 \u304C\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002metatron \u306F ADR \u6A5F\u80FD\u3092\u5EC3\u6B62\u3057\u305F\u305F\u3081\u3001\u3053\u306E\u30BB\u30AF\u30B7\u30E7\u30F3\u3092\u7BA1\u7406\u3057\u307E\u305B\u3093\u3002\u672C\u6587\u3092\u6B8B\u3059\u306A\u3089\u5225\u306E\u30D5\u30A1\u30A4\u30EB\u3078\u5199\u3057\u3066\u304B\u3089\u3001stage-architecture \u306E { "heading": "ADR \u4E00\u89A7", "remove": true } \u3067\u524A\u9664\u3067\u304D\u307E\u3059\u3002'
+  レイヤー構造: '## レイヤー構造 は 0.6.4 で廃止した旧見出しです。レイヤーと許される依存方向は ## ディレクトリ構成 へ、禁止する依存方向は ## 禁止事項 へ移し、旧見出しは stage-architecture の { "heading": "レイヤー構造", "remove": true } で削除します。',
+  ディレクトリ構成と責務: '## ディレクトリ構成と責務 は 0.6.4 で廃止した旧見出しです。本文を ## ディレクトリ構成 へ移し、旧見出しは stage-architecture の { "heading": "ディレクトリ構成と責務", "remove": true } で削除します。',
+  保護パス: '## 保護パス は 0.6.4 で廃止した旧見出しです。触らないパスは ## 禁止事項 へ、変更に慎重を要するパスは ## 変更時の追随 へ移し、旧見出しは stage-architecture の { "heading": "保護パス", "remove": true } で削除します。',
+  "ADR 一覧": '## ADR 一覧 が残っています。metatron は ADR 機能を廃止したため、このセクションを管理しません。本文を残すなら別のファイルへ写してから、stage-architecture の { "heading": "ADR 一覧", "remove": true } で削除できます。'
 };
-var EXCLUDED_DIRECTORY_NAMES = /* @__PURE__ */ new Set([
+var EXCLUDED_DIRECTORY_NAMES = new Set([
   ".git",
   "node_modules",
   "dist",
@@ -1581,13 +1599,13 @@ var LOCKFILES = [
   { file: "composer.lock", name: "composer" },
   { file: "Gemfile.lock", name: "bundler" }
 ];
-var JS_PACKAGE_MANAGERS = /* @__PURE__ */ new Set([
+var JS_PACKAGE_MANAGERS = new Set([
   "pnpm",
   "npm",
   "yarn",
   "bun"
 ]);
-var TEST_DIRECTORY_NAMES = /* @__PURE__ */ new Set([
+var TEST_DIRECTORY_NAMES = new Set([
   "__tests__",
   "__test__",
   "tests",
@@ -1611,7 +1629,7 @@ var TEST_CONFIG_FILES = [
   { file: "tox.ini", framework: "tox" },
   { file: "phpunit.xml", framework: "phpunit" }
 ];
-var TEST_DEPENDENCY_NAMES = /* @__PURE__ */ new Set([
+var TEST_DEPENDENCY_NAMES = new Set([
   "vitest",
   "jest",
   "mocha",
@@ -1630,9 +1648,9 @@ var TEST_DEPENDENCY_NAMES = /* @__PURE__ */ new Set([
 ]);
 var DEFAULT_SCAN_LIMITS = {
   maxDepth: 3,
-  maxEntries: 2e4,
-  maxFiles: 2e3,
-  maxTreeEntries: 2e3,
+  maxEntries: 20000,
+  maxFiles: 2000,
+  maxTreeEntries: 2000,
   maxTestFiles: 200,
   maxDomainSamples: 12,
   maxDocuments: 50,
@@ -1642,13 +1660,16 @@ function isPlainObject2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function compareStrings(a, b) {
-  if (a < b) return -1;
-  if (a > b) return 1;
+  if (a < b)
+    return -1;
+  if (a > b)
+    return 1;
   return 0;
 }
 function readTextFile(file, boundary) {
   const real = realFileInside(file, boundary);
-  if (real === null) return null;
+  if (real === null)
+    return null;
   try {
     return readRealFile(real)?.toString("utf8") ?? null;
   } catch {
@@ -1656,7 +1677,8 @@ function readTextFile(file, boundary) {
   }
 }
 function fileExists(file, boundary) {
-  if (!pathInside(file, boundary)) return false;
+  if (!pathInside(file, boundary))
+    return false;
   try {
     return fs4.statSync(file).isFile();
   } catch {
@@ -1665,7 +1687,8 @@ function fileExists(file, boundary) {
 }
 function readJsonFile(file, root) {
   const text = readTextFile(file, root);
-  if (text === null) return null;
+  if (text === null)
+    return null;
   try {
     return JSON.parse(text);
   } catch {
@@ -1674,7 +1697,8 @@ function readJsonFile(file, root) {
 }
 function readJsoncFile(file, root) {
   const text = readTextFile(file, root);
-  if (text === null) return null;
+  if (text === null)
+    return null;
   try {
     return JSON.parse(text);
   } catch {
@@ -1686,9 +1710,12 @@ function readJsoncFile(file, root) {
       const c = text[i] ?? "";
       if (inString) {
         stripped += c;
-        if (escaped) escaped = false;
-        else if (c === "\\") escaped = true;
-        else if (c === '"') inString = false;
+        if (escaped)
+          escaped = false;
+        else if (c === "\\")
+          escaped = true;
+        else if (c === '"')
+          inString = false;
         i += 1;
         continue;
       }
@@ -1699,7 +1726,9 @@ function readJsoncFile(file, root) {
         continue;
       }
       if (c === "/" && text[i + 1] === "/") {
-        while (i < text.length && text[i] !== "\n") i += 1;
+        while (i < text.length && text[i] !== `
+`)
+          i += 1;
         continue;
       }
       if (c === "/" && text[i + 1] === "*") {
@@ -1723,16 +1752,20 @@ function readJsoncFile(file, root) {
 }
 function globToRegExp(glob) {
   let re = "";
-  for (let i = 0; i < glob.length; i++) {
+  for (let i = 0;i < glob.length; i++) {
     const c = glob[i];
     if (c === "*") {
       if (glob[i + 1] === "*") {
         re += ".*";
         i++;
-        if (glob[i + 1] === "/") i++;
-      } else re += "[^/]*";
-    } else if (c === "?") re += "[^/]";
-    else re += (c ?? "").replace(/[.+^${}()|[\]\\]/g, "\\$&");
+        if (glob[i + 1] === "/")
+          i++;
+      } else
+        re += "[^/]*";
+    } else if (c === "?")
+      re += "[^/]";
+    else
+      re += (c ?? "").replace(/[.+^${}()|[\]\\]/g, "\\$&");
   }
   return new RegExp(`^${re}$`);
 }
@@ -1741,7 +1774,8 @@ function extractHeadings(text, maxHeadings) {
   let truncated = false;
   let fenceChar = null;
   let fenceLength = 0;
-  for (const rawLine of text.split("\n")) {
+  for (const rawLine of text.split(`
+`)) {
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
     const indent = /^ {0,3}/.exec(line)?.[0].length ?? 0;
     if (/^ {4,}/.test(line)) {
@@ -1781,7 +1815,8 @@ function stripFencedBlocks(text) {
   const kept = [];
   let fenceChar = null;
   let fenceLength = 0;
-  for (const rawLine of text.split("\n")) {
+  for (const rawLine of text.split(`
+`)) {
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
     const rest = /^ {4,}/.test(line) ? line : line.replace(/^ {0,3}/, "");
     if (fenceChar !== null) {
@@ -1801,7 +1836,8 @@ function stripFencedBlocks(text) {
     }
     kept.push(line);
   }
-  return kept.join("\n");
+  return kept.join(`
+`);
 }
 function extractInlineCode(text) {
   const out = [];
@@ -1810,7 +1846,8 @@ function extractInlineCode(text) {
   let m = re.exec(body);
   while (m !== null) {
     const token = (m[1] ?? "").trim();
-    if (token !== "") out.push(token);
+    if (token !== "")
+      out.push(token);
     m = re.exec(body);
   }
   return out;
@@ -1826,30 +1863,27 @@ var GIT_REPOSITORY_ENV_KEYS = [
 ];
 function gitIgnoredPaths(root) {
   const env = { ...process.env };
-  for (const key of GIT_REPOSITORY_ENV_KEYS) delete env[key];
+  for (const key of GIT_REPOSITORY_ENV_KEYS)
+    delete env[key];
   try {
-    const res = spawnSync2(
-      "git",
-      [
-        "ls-files",
-        "-z",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        "--directory"
-      ],
-      {
-        cwd: root,
-        env,
-        encoding: "utf8",
-        timeout: 1e4,
-        // 既定の 1MB では ignore 済みのファイルが多いと ENOBUFS で失敗する。
-        maxBuffer: 64 * 1024 * 1024,
-        windowsHide: true
-      }
-    );
-    if (res.status !== 0 || typeof res.stdout !== "string") return null;
-    return new Set(res.stdout.split("\0").filter((p) => p !== ""));
+    const res = spawnSync2("git", [
+      "ls-files",
+      "-z",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "--directory"
+    ], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+      timeout: 1e4,
+      maxBuffer: 64 * 1024 * 1024,
+      windowsHide: true
+    });
+    if (res.status !== 0 || typeof res.stdout !== "string")
+      return null;
+    return new Set(res.stdout.split("\x00").filter((p) => p !== ""));
   } catch {
     return null;
   }
@@ -1866,15 +1900,19 @@ function readRootText(root, ignored, rel, boundary) {
 }
 function recordFile(state, rel) {
   state.fileCount += 1;
-  if (state.files.length < state.limits.maxFiles) state.files.push(rel);
-  else state.truncation.files = true;
+  if (state.files.length < state.limits.maxFiles)
+    state.files.push(rel);
+  else
+    state.truncation.files = true;
   const segments = rel.split("/");
-  for (let depth = 1; depth <= 2 && depth < segments.length; depth++) {
+  for (let depth = 1;depth <= 2 && depth < segments.length; depth++) {
     const prefix = segments.slice(0, depth).join("/");
     state.dirFileCounts.set(prefix, (state.dirFileCounts.get(prefix) ?? 0) + 1);
     const samples = state.dirSamples.get(prefix);
-    if (samples === void 0) state.dirSamples.set(prefix, [rel]);
-    else if (samples.length < state.limits.maxDomainSamples) samples.push(rel);
+    if (samples === undefined)
+      state.dirSamples.set(prefix, [rel]);
+    else if (samples.length < state.limits.maxDomainSamples)
+      samples.push(rel);
   }
   if (isTestFilePath(rel)) {
     if (state.testFiles.length < state.limits.maxTestFiles) {
@@ -1885,7 +1923,8 @@ function recordFile(state, rel) {
   }
 }
 function pushTree(state, rel, depth, type) {
-  if (depth > state.limits.maxDepth) return;
+  if (depth > state.limits.maxDepth)
+    return;
   if (state.tree.length >= state.limits.maxTreeEntries) {
     state.truncation.tree = true;
     return;
@@ -1893,7 +1932,8 @@ function pushTree(state, rel, depth, type) {
   state.tree.push({ path: rel, depth, type });
 }
 function walkDirectory(state, dir, rel, depth) {
-  if (state.truncation.walk) return;
+  if (state.truncation.walk)
+    return;
   let dirents;
   try {
     dirents = fs4.readdirSync(dir, { withFileTypes: true });
@@ -1909,10 +1949,13 @@ function walkDirectory(state, dir, rel, depth) {
     }
     state.visited += 1;
     const childRel = rel === "" ? dirent.name : `${rel}/${dirent.name}`;
-    if (isIgnored(state.ignored, childRel, dirent.isDirectory())) continue;
+    if (isIgnored(state.ignored, childRel, dirent.isDirectory()))
+      continue;
     if (dirent.isDirectory()) {
-      if (EXCLUDED_DIRECTORY_NAMES.has(dirent.name)) continue;
-      if (depth + 1 <= 2) state.dirs.add(childRel);
+      if (EXCLUDED_DIRECTORY_NAMES.has(dirent.name))
+        continue;
+      if (depth + 1 <= 2)
+        state.dirs.add(childRel);
       pushTree(state, childRel, depth + 1, "directory");
       walkDirectory(state, path4.join(dir, dirent.name), childRel, depth + 1);
     } else if (dirent.isFile()) {
@@ -1930,18 +1973,22 @@ function testFilePattern(rel) {
   const segments = rel.split("/");
   const base = segments[segments.length - 1] ?? "";
   const dotted = /^.+\.(test|spec)\.([A-Za-z0-9]+)$/.exec(base);
-  if (dotted) return `*.${dotted[1]}.${dotted[2]}`;
+  if (dotted)
+    return `*.${dotted[1]}.${dotted[2]}`;
   const pyPrefix = /^test_.+\.py$/.exec(base);
-  if (pyPrefix) return "test_*.py";
+  if (pyPrefix)
+    return "test_*.py";
   const underscore = /^.+_test\.([A-Za-z0-9]+)$/.exec(base);
-  if (underscore) return `*_test.${underscore[1]}`;
+  if (underscore)
+    return `*_test.${underscore[1]}`;
   const suffixTest = /^.+Test\.(java|kt|kts|cs|scala)$/.exec(base);
-  if (suffixTest) return `*Test.${suffixTest[1]}`;
-  for (let i = 0; i < segments.length - 1; i++) {
+  if (suffixTest)
+    return `*Test.${suffixTest[1]}`;
+  for (let i = 0;i < segments.length - 1; i++) {
     const dir = segments[i] ?? "";
     if (TEST_DIRECTORY_NAMES.has(dir)) {
       const ext = /\.([A-Za-z0-9]+)$/.exec(base)?.[1];
-      return ext === void 0 ? `${dir}/*` : `${dir}/*.${ext}`;
+      return ext === undefined ? `${dir}/*` : `${dir}/*.${ext}`;
     }
   }
   return null;
@@ -1951,14 +1998,14 @@ function scanPackageManager(root, ignored, packageJson, warnings, boundary) {
   let name = null;
   for (const entry of LOCKFILES) {
     const file = rootFile(root, ignored, entry.file);
-    if (file === null || !fileExists(file, boundary)) continue;
+    if (file === null || !fileExists(file, boundary))
+      continue;
     lockfiles.push(entry.file);
-    if (name === null) name = entry.name;
+    if (name === null)
+      name = entry.name;
   }
   if (lockfiles.length > 1) {
-    warnings.push(
-      `lockfile \u304C\u8907\u6570\u3042\u308A\u307E\u3059(${lockfiles.join(", ")})\u3002\u512A\u5148\u9806\u4F4D\u306E\u5148\u982D ${String(name)} \u3092\u63A1\u7528\u3057\u307E\u3057\u305F\u3002`
-    );
+    warnings.push(`lockfile が複数あります(${lockfiles.join(", ")})。優先順位の先頭 ${String(name)} を採用しました。`);
   }
   const field = packageJson?.packageManager;
   return {
@@ -1978,10 +2025,12 @@ function scanLanguages(root, ignored, packageJson, boundary) {
     const engines = packageJson.engines;
     if (isPlainObject2(engines)) {
       for (const [k, v] of Object.entries(engines)) {
-        if (typeof v === "string") details[`engines.${k}`] = v;
+        if (typeof v === "string")
+          details[`engines.${k}`] = v;
       }
     }
-    if (typeof packageJson.type === "string") details.type = packageJson.type;
+    if (typeof packageJson.type === "string")
+      details.type = packageJson.type;
     out.push({ name: "Node.js", source: "package.json", details });
   }
   const tsconfigPath = rootFile(root, ignored, "tsconfig.json");
@@ -2005,35 +2054,43 @@ function scanLanguages(root, ignored, packageJson, boundary) {
   if (pyproject !== null) {
     const details = {};
     const requires = tomlValue(pyproject, "requires-python");
-    if (requires !== void 0) details["requires-python"] = requires;
+    if (requires !== undefined)
+      details["requires-python"] = requires;
     const name = tomlValue(pyproject, "name");
-    if (name !== void 0) details.name = name;
+    if (name !== undefined)
+      details.name = name;
     out.push({ name: "Python", source: "pyproject.toml", details });
   }
   const goMod = readRootText(root, ignored, "go.mod", boundary);
   if (goMod !== null) {
     const details = {};
     const moduleName = /^module\s+(\S+)\s*$/m.exec(goMod)?.[1];
-    if (moduleName !== void 0) details.module = moduleName;
+    if (moduleName !== undefined)
+      details.module = moduleName;
     const goVersion = /^go\s+(\S+)\s*$/m.exec(goMod)?.[1];
-    if (goVersion !== void 0) details.go = goVersion;
+    if (goVersion !== undefined)
+      details.go = goVersion;
     out.push({ name: "Go", source: "go.mod", details });
   }
   const cargo = readRootText(root, ignored, "Cargo.toml", boundary);
   if (cargo !== null) {
     const details = {};
     const edition = tomlValue(cargo, "edition");
-    if (edition !== void 0) details.edition = edition;
+    if (edition !== undefined)
+      details.edition = edition;
     const rustVersion = tomlValue(cargo, "rust-version");
-    if (rustVersion !== void 0) details["rust-version"] = rustVersion;
+    if (rustVersion !== undefined)
+      details["rust-version"] = rustVersion;
     const name = tomlValue(cargo, "name");
-    if (name !== void 0) details.name = name;
+    if (name !== undefined)
+      details.name = name;
     out.push({ name: "Rust", source: "Cargo.toml", details });
   }
   return out;
 }
 function toDependencyEntries(raw) {
-  if (!isPlainObject2(raw)) return [];
+  if (!isPlainObject2(raw))
+    return [];
   const out = [];
   for (const [name, version] of Object.entries(raw)) {
     out.push({ name, version: typeof version === "string" ? version : "" });
@@ -2046,7 +2103,8 @@ function classifyScript(name) {
   if (key.includes("e2e") || key.includes("playwright") || key.includes("cypress")) {
     return "e2e";
   }
-  if (key.includes("typecheck") || key.includes("tsc")) return "typecheck";
+  if (key.includes("typecheck") || key.includes("tsc"))
+    return "typecheck";
   if (key.includes("test") || key.includes("spec") || key.includes("vitest") || key.includes("jest")) {
     return "test";
   }
@@ -2060,10 +2118,12 @@ function classifyScript(name) {
 }
 function scanScripts(packageJson, packageManager) {
   const raw = packageJson?.scripts;
-  if (!isPlainObject2(raw)) return { scripts: [], commands: [] };
+  if (!isPlainObject2(raw))
+    return { scripts: [], commands: [] };
   const scripts = [];
   for (const [name, command] of Object.entries(raw)) {
-    if (typeof command !== "string") continue;
+    if (typeof command !== "string")
+      continue;
     scripts.push({ name, command });
   }
   scripts.sort((a, b) => compareStrings(a.name, b.name));
@@ -2071,7 +2131,8 @@ function scanScripts(packageJson, packageManager) {
   const commands = [];
   for (const script of scripts) {
     const kind = classifyScript(script.name);
-    if (kind === null) continue;
+    if (kind === null)
+      continue;
     commands.push({
       kind,
       script: script.name,
@@ -2083,57 +2144,59 @@ function scanScripts(packageJson, packageManager) {
 }
 function scanTestFrameworks(root, state, dependencies, boundary) {
   const configs = [];
-  const seenConfigs = /* @__PURE__ */ new Set();
+  const seenConfigs = new Set;
   for (const entry of state.tree) {
-    if (entry.type !== "file") continue;
-    if (entry.depth > 2) continue;
+    if (entry.type !== "file")
+      continue;
+    if (entry.depth > 2)
+      continue;
     const base = entry.path.split("/").pop() ?? "";
     let framework = null;
     for (const candidate of TEST_CONFIG_FILES) {
-      if (base === candidate.file) framework = candidate.framework;
+      if (base === candidate.file)
+        framework = candidate.framework;
     }
     if (framework === null) {
       for (const candidate of TEST_CONFIG_PREFIXES) {
-        if (base.startsWith(candidate.prefix)) framework = candidate.framework;
+        if (base.startsWith(candidate.prefix))
+          framework = candidate.framework;
       }
     }
-    if (framework === null) continue;
-    const key = `${framework}\0${entry.path}`;
-    if (seenConfigs.has(key)) continue;
+    if (framework === null)
+      continue;
+    const key = `${framework}\x00${entry.path}`;
+    if (seenConfigs.has(key))
+      continue;
     seenConfigs.add(key);
     configs.push({ framework, path: entry.path });
   }
-  const pyproject = readRootText(
-    root,
-    state.ignored,
-    "pyproject.toml",
-    boundary
-  );
+  const pyproject = readRootText(root, state.ignored, "pyproject.toml", boundary);
   if (pyproject !== null && /^\s*\[tool\.pytest/m.test(pyproject)) {
     configs.push({ framework: "pytest", path: "pyproject.toml" });
   }
-  configs.sort(
-    (a, b) => compareStrings(a.framework, b.framework) || compareStrings(a.path, b.path)
-  );
+  configs.sort((a, b) => compareStrings(a.framework, b.framework) || compareStrings(a.path, b.path));
   const fromDependencies = [];
   for (const dep of [
     ...dependencies.dependencies,
     ...dependencies.devDependencies
   ]) {
-    if (TEST_DEPENDENCY_NAMES.has(dep.name)) fromDependencies.push(dep.name);
+    if (TEST_DEPENDENCY_NAMES.has(dep.name))
+      fromDependencies.push(dep.name);
   }
   fromDependencies.sort(compareStrings);
-  const patternMap = /* @__PURE__ */ new Map();
-  const directories = /* @__PURE__ */ new Set();
+  const patternMap = new Map;
+  const directories = new Set;
   for (const file of state.testFiles) {
     const pattern = testFilePattern(file);
-    if (pattern === null) continue;
+    if (pattern === null)
+      continue;
     const current = patternMap.get(pattern);
-    if (current === void 0) {
+    if (current === undefined) {
       patternMap.set(pattern, { count: 1, examples: [file] });
     } else {
       current.count += 1;
-      if (current.examples.length < 3) current.examples.push(file);
+      if (current.examples.length < 3)
+        current.examples.push(file);
     }
     const dir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : ".";
     directories.add(dir);
@@ -2154,7 +2217,8 @@ function scanDomainCandidates(state) {
   const out = [];
   for (const dir of state.dirs) {
     const depth = dir.split("/").length;
-    if (depth === 2 && !dir.startsWith("src/")) continue;
+    if (depth === 2 && !dir.startsWith("src/"))
+      continue;
     out.push({
       path: dir,
       name: dir.split("/").pop() ?? dir,
@@ -2166,7 +2230,8 @@ function scanDomainCandidates(state) {
   return out;
 }
 function collectMarkdownFiles(dir, rel, depth, maxDepth, out, limit, ignored) {
-  if (depth > maxDepth || out.length >= limit) return;
+  if (depth > maxDepth || out.length >= limit)
+    return;
   let dirents;
   try {
     dirents = fs4.readdirSync(dir, { withFileTypes: true });
@@ -2175,20 +2240,15 @@ function collectMarkdownFiles(dir, rel, depth, maxDepth, out, limit, ignored) {
   }
   dirents.sort((a, b) => compareStrings(a.name, b.name));
   for (const dirent of dirents) {
-    if (out.length >= limit) return;
+    if (out.length >= limit)
+      return;
     const childRel = rel === "" ? dirent.name : `${rel}/${dirent.name}`;
-    if (isIgnored(ignored, childRel, dirent.isDirectory())) continue;
+    if (isIgnored(ignored, childRel, dirent.isDirectory()))
+      continue;
     if (dirent.isDirectory()) {
-      if (EXCLUDED_DIRECTORY_NAMES.has(dirent.name)) continue;
-      collectMarkdownFiles(
-        path4.join(dir, dirent.name),
-        childRel,
-        depth + 1,
-        maxDepth,
-        out,
-        limit,
-        ignored
-      );
+      if (EXCLUDED_DIRECTORY_NAMES.has(dirent.name))
+        continue;
+      collectMarkdownFiles(path4.join(dir, dirent.name), childRel, depth + 1, maxDepth, out, limit, ignored);
     } else if (dirent.isFile() && /\.md$/i.test(dirent.name)) {
       out.push(childRel);
     }
@@ -2204,7 +2264,8 @@ function scanDocuments(root, boundary, limits, truncation, ignored, warnings) {
   }
   rootEntries.sort((a, b) => compareStrings(a.name, b.name));
   for (const dirent of rootEntries) {
-    if (!dirent.isFile() || ignored.has(dirent.name)) continue;
+    if (!dirent.isFile() || ignored.has(dirent.name))
+      continue;
     const lower = dirent.name.toLowerCase();
     if (lower === "readme.md" || lower === "claude.md")
       targets.push(dirent.name);
@@ -2214,22 +2275,13 @@ function scanDocuments(root, boundary, limits, truncation, ignored, warnings) {
   const docsIgnored = isIgnored(ignored, "docs", true);
   const docsInside = docsIgnored || pathInside(docsDir, boundary);
   if (!docsInside) {
-    warnings.push(
-      "docs \u306E\u5B9F\u4F53\u304C metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u305F\u3081\u3001\u305D\u306E\u4E2D\u306E\u6587\u66F8\u3092\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002"
-    );
+    warnings.push("docs の実体が metatron.config.json のあるフォルダの外にあるため、その中の文書を読みませんでした。");
   }
   if (docsInside && !docsIgnored) {
-    collectMarkdownFiles(
-      docsDir,
-      "docs",
-      1,
-      3,
-      docsFiles,
-      limits.maxDocuments,
-      ignored
-    );
+    collectMarkdownFiles(docsDir, "docs", 1, 3, docsFiles, limits.maxDocuments, ignored);
   }
-  for (const file of docsFiles) targets.push(file);
+  for (const file of docsFiles)
+    targets.push(file);
   const documents = [];
   const outsideDocuments = [];
   for (const rel of targets) {
@@ -2240,26 +2292,22 @@ function scanDocuments(root, boundary, limits, truncation, ignored, warnings) {
     const file = path4.join(root, rel);
     const text = readTextFile(file, boundary);
     if (text === null) {
-      if (realFileInside(file, boundary) === null) outsideDocuments.push(rel);
+      if (realFileInside(file, boundary) === null)
+        outsideDocuments.push(rel);
       continue;
     }
-    const { headings, truncated } = extractHeadings(
-      text,
-      limits.maxHeadingsPerDocument
-    );
+    const { headings, truncated } = extractHeadings(text, limits.maxHeadingsPerDocument);
     documents.push({ path: rel, headings, truncated });
   }
   if (outsideDocuments.length > 0) {
-    warnings.push(
-      `${outsideDocuments.join(", ")} \u306E\u5B9F\u4F53\u304C metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u3001\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u898B\u51FA\u3057\u3092\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002`
-    );
+    warnings.push(`${outsideDocuments.join(", ")} の実体が metatron.config.json のあるフォルダの外にあるか、通常のファイルでないため、見出しを読みませんでした。`);
   }
   return documents;
 }
 function scanInner(startDir, options) {
   const limits = { ...DEFAULT_SCAN_LIMITS, ...options.limits };
-  const root = options.root !== void 0 ? path4.resolve(options.root) : findDocRoot(startDir);
-  const boundary = options.boundary !== void 0 ? path4.resolve(options.boundary) : root;
+  const root = options.root !== undefined ? path4.resolve(options.root) : findDocRoot(startDir);
+  const boundary = options.boundary !== undefined ? path4.resolve(options.boundary) : root;
   const warnings = [];
   const truncation = {
     walk: false,
@@ -2277,20 +2325,18 @@ function scanInner(startDir, options) {
     symlinks: [],
     fileCount: 0,
     testFiles: [],
-    dirFileCounts: /* @__PURE__ */ new Map(),
-    dirSamples: /* @__PURE__ */ new Map(),
-    dirs: /* @__PURE__ */ new Set(),
+    dirFileCounts: new Map,
+    dirSamples: new Map,
+    dirs: new Set,
     visited: 0,
     truncation,
     unreadable: [],
-    ignored: ignored ?? /* @__PURE__ */ new Set()
+    ignored: ignored ?? new Set
   };
   walkDirectory(state, root, "", 0);
   if (state.unreadable.length > 0) {
     const shown = state.unreadable.slice(0, 5).join(", ");
-    warnings.push(
-      `\u8AAD\u3081\u306A\u304B\u3063\u305F\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092 ${String(state.unreadable.length)} \u4EF6\u30B9\u30AD\u30C3\u30D7\u3057\u307E\u3057\u305F(${shown})\u3002`
-    );
+    warnings.push(`読めなかったディレクトリを ${String(state.unreadable.length)} 件スキップしました(${shown})。`);
   }
   const packageJsonPath = rootFile(root, state.ignored, "package.json");
   const packageJsonRaw = packageJsonPath === null ? null : readJsonFile(packageJsonPath, boundary);
@@ -2307,22 +2353,12 @@ function scanInner(startDir, options) {
     return file !== null && (!pathInside(file, boundary) || fs4.existsSync(file) && realFileInside(file, boundary) === null);
   });
   if (skippedConfigs.length > 0) {
-    warnings.push(
-      `${skippedConfigs.join(", ")} \u306E\u5B9F\u4F53\u304C metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u3001\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307F\u307E\u305B\u3093\u3067\u3057\u305F\u3002`
-    );
+    warnings.push(`${skippedConfigs.join(", ")} の実体が metatron.config.json のあるフォルダの外にあるか、通常のファイルでないため、読みませんでした。`);
   }
   if (packageJsonExists && packageJson === null && !skippedConfigs.includes("package.json")) {
-    warnings.push(
-      "package.json \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u3001\u4F9D\u5B58\u3068\u30B3\u30DE\u30F3\u30C9\u3092\u53CE\u96C6\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002"
-    );
+    warnings.push("package.json を JSON として読めなかったため、依存とコマンドを収集できませんでした。");
   }
-  const packageManager = scanPackageManager(
-    root,
-    state.ignored,
-    packageJson,
-    warnings,
-    boundary
-  );
+  const packageManager = scanPackageManager(root, state.ignored, packageJson, warnings, boundary);
   const languages = scanLanguages(root, state.ignored, packageJson, boundary);
   const dependencies = {
     source: packageJson === null ? null : "package.json",
@@ -2332,38 +2368,21 @@ function scanInner(startDir, options) {
   const { scripts, commands } = scanScripts(packageJson, packageManager.name);
   const testFrameworks = scanTestFrameworks(root, state, dependencies, boundary);
   const domainCandidates = scanDomainCandidates(state);
-  const documents = scanDocuments(
-    root,
-    boundary,
-    limits,
-    truncation,
-    state.ignored,
-    warnings
-  );
+  const documents = scanDocuments(root, boundary, limits, truncation, state.ignored, warnings);
   if (truncation.walk) {
-    truncation.notes.push(
-      `\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u8D70\u67FB\u3092 ${String(limits.maxEntries)} \u30A8\u30F3\u30C8\u30EA\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F\u3002`
-    );
+    truncation.notes.push(`ディレクトリ走査を ${String(limits.maxEntries)} エントリで打ち切りました。`);
   }
   if (truncation.files) {
-    truncation.notes.push(
-      `\u30D5\u30A1\u30A4\u30EB\u4E00\u89A7\u3092 ${String(limits.maxFiles)} \u4EF6\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F\u3002`
-    );
+    truncation.notes.push(`ファイル一覧を ${String(limits.maxFiles)} 件で打ち切りました。`);
   }
   if (truncation.tree) {
-    truncation.notes.push(
-      `\u30C4\u30EA\u30FC\u3092 ${String(limits.maxTreeEntries)} \u30A8\u30F3\u30C8\u30EA\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F\u3002`
-    );
+    truncation.notes.push(`ツリーを ${String(limits.maxTreeEntries)} エントリで打ち切りました。`);
   }
   if (truncation.testFiles) {
-    truncation.notes.push(
-      `\u30C6\u30B9\u30C8\u30D5\u30A1\u30A4\u30EB\u306E\u691C\u51FA\u3092 ${String(limits.maxTestFiles)} \u4EF6\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F\u3002`
-    );
+    truncation.notes.push(`テストファイルの検出を ${String(limits.maxTestFiles)} 件で打ち切りました。`);
   }
   if (truncation.documents) {
-    truncation.notes.push(
-      `\u898B\u51FA\u3057\u3092\u8AAD\u3080\u6587\u66F8\u3092 ${String(limits.maxDocuments)} \u4EF6\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F\u3002`
-    );
+    truncation.notes.push(`見出しを読む文書を ${String(limits.maxDocuments)} 件で打ち切りました。`);
   }
   return {
     root,
@@ -2427,7 +2446,7 @@ function scan(startDir, options = {}) {
         documents: false,
         notes: []
       },
-      warnings: [`\u30B3\u30FC\u30C9\u30D9\u30FC\u30B9\u306E\u8D70\u67FB\u306B\u5931\u6557\u3057\u307E\u3057\u305F: ${reason}`]
+      warnings: [`コードベースの走査に失敗しました: ${reason}`]
     };
   }
 }
@@ -2438,13 +2457,16 @@ var FINDING_ORDER = {
   domain_dead_glob: 8
 };
 function normalizeSections(sections) {
-  const map = /* @__PURE__ */ new Map();
+  const map = new Map;
   if (Array.isArray(sections)) {
     for (const section of sections) {
-      if (section === null || typeof section !== "object") continue;
+      if (section === null || typeof section !== "object")
+        continue;
       const heading = String(section.heading ?? "").trim();
-      if (heading === "") continue;
-      if (map.has(heading)) continue;
+      if (heading === "")
+        continue;
+      if (map.has(heading))
+        continue;
       map.set(heading, String(section.body ?? ""));
     }
     return map;
@@ -2452,15 +2474,16 @@ function normalizeSections(sections) {
   if (isPlainObject2(sections)) {
     for (const [heading, body] of Object.entries(sections)) {
       const key = heading.trim();
-      if (key === "") continue;
-      if (map.has(key)) continue;
+      if (key === "")
+        continue;
+      if (map.has(key))
+        continue;
       map.set(key, typeof body === "string" ? body : "");
     }
   }
   return map;
 }
 var SOURCE_FILE_RES = [
-  // マニフェスト
   /^package\.json$/,
   /^deno\.jsonc?$/,
   /^pyproject\.toml$/,
@@ -2480,7 +2503,6 @@ var SOURCE_FILE_RES = [
   /^Package\.swift$/,
   /^build\.sbt$/,
   /^settings\.gradle(\.kts)?$/,
-  // ワークスペース・ランタイムのバージョン定義
   /^pnpm-workspace\.yaml$/,
   /^(turbo|nx)\.json$/,
   /^bunfig\.toml$/,
@@ -2491,13 +2513,11 @@ var SOURCE_FILE_RES = [
   /^Earthfile$/,
   /^Procfile$/,
   /^rust-toolchain(\.toml)?$/,
-  // タスクランナー
   /^(GNU)?[Mm]akefile$/,
   /^\.?[Jj]ustfile$/,
   /^Taskfile(\.dist)?\.ya?ml$/,
   /^Rakefile$/,
   /^tox\.ini$/,
-  // コンテナ
   /^([Dd]ockerfile|Containerfile)(\..+)?$/,
   /\.(Dockerfile|Containerfile)$/,
   /^\.?devcontainer\.json$/,
@@ -2505,9 +2525,7 @@ var SOURCE_FILE_RES = [
 ];
 function collectSources(result, skipped) {
   if (result.truncation.files || result.truncation.walk) {
-    skipped.push(
-      "\u6280\u8853\u30B9\u30BF\u30C3\u30AF / \u30B3\u30DE\u30F3\u30C9\u306E\u5B9A\u7FA9\u306E\u3042\u308A\u304B: \u30D5\u30A1\u30A4\u30EB\u8D70\u67FB\u304C\u6253\u3061\u5207\u308A\u4E0A\u9650\u306B\u9054\u3057\u305F\u305F\u3081\u3001sources \u306F\u4E00\u90E8\u3060\u3051\u3067\u3059\u3002"
-    );
+    skipped.push("技術スタック / コマンドの定義のありか: ファイル走査が打ち切り上限に達したため、sources は一部だけです。");
   }
   return result.files.filter((file) => {
     const base = file.slice(file.lastIndexOf("/") + 1);
@@ -2526,10 +2544,12 @@ function pathStateFromRoot(root, relative) {
     } catch {
       return "missing";
     }
-    if (!names.includes(segment)) return "missing";
+    if (!names.includes(segment))
+      return "missing";
     current = path4.join(current, segment);
     try {
-      if (fs4.lstatSync(current).isSymbolicLink()) return "link";
+      if (fs4.lstatSync(current).isSymbolicLink())
+        return "link";
     } catch {
       return "missing";
     }
@@ -2539,93 +2559,93 @@ function pathStateFromRoot(root, relative) {
 function globLiteralPrefix(glob) {
   const literal = [];
   for (const segment of glob.split("/")) {
-    if (/[*?[\]{}]/.test(segment)) break;
+    if (/[*?[\]{}]/.test(segment))
+      break;
     literal.push(segment);
   }
   return literal.join("/");
 }
 function segmentMayMatchExcluded(segment) {
-  if (segment === "**") return true;
-  if (/[[\]{}]/.test(segment)) return true;
-  if (!/[*?]/.test(segment)) return EXCLUDED_DIRECTORY_NAMES.has(segment);
-  const re = new RegExp(
-    `^${segment.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")}$`
-  );
+  if (segment === "**")
+    return true;
+  if (/[[\]{}]/.test(segment))
+    return true;
+  if (!/[*?]/.test(segment))
+    return EXCLUDED_DIRECTORY_NAMES.has(segment);
+  const re = new RegExp(`^${segment.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")}$`);
   return [...EXCLUDED_DIRECTORY_NAMES].some((name) => re.test(name));
 }
 function diffDirectories(result, section, body, skipped) {
-  if (body === void 0) return;
-  const unlisted = result.tree.filter(
-    (entry) => entry.type === "directory" && entry.depth === 1 && !body.includes(entry.path)
-  ).map((entry) => entry.path);
+  if (body === undefined)
+    return;
+  const unlisted = result.tree.filter((entry) => entry.type === "directory" && entry.depth === 1 && !body.includes(entry.path)).map((entry) => entry.path);
   if (unlisted.length > 0) {
-    skipped.push(
-      `\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u306E\u672A\u8A18\u8F09: ## ${section} \u306B\u540D\u524D\u306E\u7121\u3044\u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA(${unlisted.join(", ")})\u306F\u3001\u5168\u4EF6\u3092\u66F8\u304B\u306A\u3044\u898F\u5B9A\u306E\u305F\u3081\u4E56\u96E2\u3068\u3057\u3066\u6271\u3044\u307E\u305B\u3093\u3067\u3057\u305F\u3002`
-    );
+    skipped.push(`ディレクトリ構成の未記載: ## ${section} に名前の無いトップレベルのディレクトリ(${unlisted.join(", ")})は、全件を書かない規定のため乖離として扱いませんでした。`);
   }
-  const seen = /* @__PURE__ */ new Set();
+  const seen = new Set;
   const unconfirmed = [];
   for (const raw of extractInlineCode(body)) {
     const token = raw.replace(/\/+$/, "");
-    if (token === "" || seen.has(token)) continue;
+    if (token === "" || seen.has(token))
+      continue;
     seen.add(token);
-    if (/[*?[\]{}]/.test(token)) continue;
-    if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(token)) continue;
-    if (!token.includes("/")) continue;
-    if (token.split("/").some((seg) => seg === "." || seg === "..")) continue;
-    if (existsFromRoot(result.root, token)) continue;
+    if (/[*?[\]{}]/.test(token))
+      continue;
+    if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(token))
+      continue;
+    if (!token.includes("/"))
+      continue;
+    if (token.split("/").some((seg) => seg === "." || seg === ".."))
+      continue;
+    if (existsFromRoot(result.root, token))
+      continue;
     unconfirmed.push(token);
   }
   if (unconfirmed.length > 0) {
-    skipped.push(
-      `\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u306E\u5B9F\u5728\u306E\u672A\u78BA\u8A8D: ## ${section} \u306B\u66F8\u304B\u308C\u305F\u6B21\u306E\u30D1\u30B9\u306F\u3001\u30EB\u30FC\u30C8\u304B\u3089\u306F\u5B9F\u5728\u3092\u78BA\u304B\u3081\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30D1\u30C3\u30B1\u30FC\u30B8\u5185\u306E\u76F8\u5BFE\u30D1\u30B9\u3084\u30EA\u30F3\u30AF\u306E\u5148\u3067\u3042\u308A\u3046\u308B\u305F\u3081\u3001\u6D88\u3048\u305F\u3068\u306F\u65AD\u5B9A\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u3069\u3053\u3092\u6307\u3059\u304B\u3092\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044: ${unconfirmed.join(", ")}`
-    );
+    skipped.push(`ディレクトリの実在の未確認: ## ${section} に書かれた次のパスは、ルートからは実在を確かめられませんでした。パッケージ内の相対パスやリンクの先でありうるため、消えたとは断定していません。どこを指すかを確かめてください: ${unconfirmed.join(", ")}`);
   }
 }
 function diffDomains(result, domains, findings, skipped) {
-  const section = "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7";
-  if (domains === void 0 || domains === null) {
-    skipped.push(
-      "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u306E\u7A74\u30FB\u6B7B\u3093\u3060 glob: metatron:domains \u306E\u62BD\u51FA\u7D50\u679C\u304C\u6E21\u3055\u308C\u3066\u3044\u306A\u3044\u305F\u3081\u691C\u51FA\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002"
-    );
+  const section = "ドメインマップ";
+  if (domains === undefined || domains === null) {
+    skipped.push("ドメインマップの穴・死んだ glob: metatron:domains の抽出結果が渡されていないため検出しませんでした。");
     return;
   }
   const globs = [];
   for (const [domain, patterns] of Object.entries(domains)) {
-    if (!Array.isArray(patterns)) continue;
+    if (!Array.isArray(patterns))
+      continue;
     for (const glob of patterns) {
-      if (typeof glob !== "string" || glob === "") continue;
+      if (typeof glob !== "string" || glob === "")
+        continue;
       globs.push({ domain, glob, re: globToRegExp(glob) });
     }
   }
   for (const candidate of result.domainCandidates) {
-    if (candidate.samplePaths.length === 0) continue;
-    const covered = candidate.samplePaths.some(
-      (file) => globs.some((g) => g.re.test(file))
-    );
-    if (covered) continue;
+    if (candidate.samplePaths.length === 0)
+      continue;
+    const covered = candidate.samplePaths.some((file) => globs.some((g) => g.re.test(file)));
+    if (covered)
+      continue;
     findings.push({
       kind: "domain_gap",
       section,
       subject: candidate.path,
-      detail: `${candidate.path}(\u30D5\u30A1\u30A4\u30EB ${String(candidate.fileCount)} \u4EF6)\u304C metatron:domains \u306E\u3069\u306E glob \u306B\u3082\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002`
+      detail: `${candidate.path}(ファイル ${String(candidate.fileCount)} 件)が metatron:domains のどの glob にも一致しません。`
     });
   }
   if (result.truncation.files || result.truncation.walk) {
-    skipped.push(
-      "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u306E\u6B7B\u3093\u3060 glob: \u30D5\u30A1\u30A4\u30EB\u8D70\u67FB\u304C\u6253\u3061\u5207\u308A\u4E0A\u9650\u306B\u9054\u3057\u305F\u305F\u3081\u691C\u51FA\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002"
-    );
+    skipped.push("ドメインマップの死んだ glob: ファイル走査が打ち切り上限に達したため検出しませんでした。");
     return;
   }
   const unconfirmedGlobs = [];
   for (const g of globs) {
-    if (result.files.some((file) => g.re.test(file))) continue;
+    if (result.files.some((file) => g.re.test(file)))
+      continue;
     const prefix = globLiteralPrefix(g.glob);
     const state = prefix === "" ? "exists" : pathStateFromRoot(result.root, prefix);
     if (state !== "missing") {
-      const mayHide = state === "link" || g.glob.split("/").some(segmentMayMatchExcluded) || result.symlinks.some(
-        (link) => prefix === "" || link === prefix || link.startsWith(`${prefix}/`)
-      );
+      const mayHide = state === "link" || g.glob.split("/").some(segmentMayMatchExcluded) || result.symlinks.some((link) => prefix === "" || link === prefix || link.startsWith(`${prefix}/`));
       if (mayHide) {
         unconfirmedGlobs.push(g.glob);
         continue;
@@ -2635,13 +2655,11 @@ function diffDomains(result, domains, findings, skipped) {
       kind: "domain_dead_glob",
       section,
       subject: g.glob,
-      detail: result.gitIgnoreApplied ? `\u30C9\u30E1\u30A4\u30F3 ${g.domain} \u306E glob ${g.glob} \u304C\u3001gitignore \u3092\u9664\u304F\u8D70\u67FB\u5BFE\u8C61\u306E\u3069\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u3082\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002` : `\u30C9\u30E1\u30A4\u30F3 ${g.domain} \u306E glob ${g.glob} \u304C\u3069\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u3082\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002`
+      detail: result.gitIgnoreApplied ? `ドメイン ${g.domain} の glob ${g.glob} が、gitignore を除く走査対象のどのファイルにも一致しません。` : `ドメイン ${g.domain} の glob ${g.glob} がどのファイルにも一致しません。`
     });
   }
   if (unconfirmedGlobs.length > 0) {
-    skipped.push(
-      `\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u306E\u6B7B\u3093\u3060 glob \u306E\u672A\u78BA\u8A8D: \u8D70\u67FB\u304C\u5165\u3089\u306A\u3044\u9664\u5916\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3084\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306E\u4E2D\u306B\u4E00\u81F4\u3057\u3046\u308B glob(${unconfirmedGlobs.join(", ")})\u306F\u3001\u4E00\u81F4\u3059\u308B\u30D5\u30A1\u30A4\u30EB\u306E\u6709\u7121\u3092\u78BA\u304B\u3081\u3089\u308C\u306A\u3044\u305F\u3081\u5224\u5B9A\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002`
-    );
+    skipped.push(`ドメインマップの死んだ glob の未確認: 走査が入らない除外ディレクトリやシンボリックリンクの中に一致しうる glob(${unconfirmedGlobs.join(", ")})は、一致するファイルの有無を確かめられないため判定しませんでした。`);
   }
 }
 function diffArchitectureInner(input) {
@@ -2651,16 +2669,18 @@ function diffArchitectureInner(input) {
   const sections = normalizeSections(input.sections);
   const exists = input.architectureExists ?? sections.size > 0;
   for (const heading of ARCHITECTURE_SECTIONS) {
-    if (exists && sections.has(heading)) continue;
+    if (exists && sections.has(heading))
+      continue;
     findings.push({
       kind: "section_missing",
       section: heading,
       subject: heading,
-      detail: exists ? `## ${heading} \u304C ARCHITECTURE \u306B\u3042\u308A\u307E\u305B\u3093\u3002` : `ARCHITECTURE \u304C\u7121\u3044\u305F\u3081 ## ${heading} \u3082\u3042\u308A\u307E\u305B\u3093\u3002`
+      detail: exists ? `## ${heading} が ARCHITECTURE にありません。` : `ARCHITECTURE が無いため ## ${heading} もありません。`
     });
   }
   for (const [heading, detail] of Object.entries(LEGACY_SECTIONS)) {
-    if (!exists || !sections.has(heading)) continue;
+    if (!exists || !sections.has(heading))
+      continue;
     findings.push({
       kind: "legacy_section",
       section: heading,
@@ -2669,20 +2689,11 @@ function diffArchitectureInner(input) {
     });
   }
   const sources = collectSources(input.scan, skipped);
-  skipped.push(
-    "\u6280\u8853\u30B9\u30BF\u30C3\u30AF / \u30B3\u30DE\u30F3\u30C9\u5B9A\u7FA9\u306E\u7A81\u304D\u5408\u308F\u305B: \u8981\u7D04\u3068\u3057\u3066\u66F8\u304F\u7BC0\u306E\u305F\u3081\u6A5F\u68B0\u7684\u306B\u306F\u691C\u51FA\u3057\u307E\u305B\u3093\u3002\u66F8\u304B\u308C\u305F\u6280\u8853\u3068\u30B3\u30DE\u30F3\u30C9\u304C sources \u306B\u6B8B\u3063\u3066\u3044\u308B\u304B\u3092\u8AAD\u3093\u3067\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002"
-  );
-  const directorySection = sections.has("\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210") ? "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210" : "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u3068\u8CAC\u52D9";
-  diffDirectories(
-    input.scan,
-    directorySection,
-    sections.get(directorySection),
-    skipped
-  );
+  skipped.push("技術スタック / コマンド定義の突き合わせ: 要約として書く節のため機械的には検出しません。書かれた技術とコマンドが sources に残っているかを読んで確かめてください。");
+  const directorySection = sections.has("ディレクトリ構成") ? "ディレクトリ構成" : "ディレクトリ構成と責務";
+  diffDirectories(input.scan, directorySection, sections.get(directorySection), skipped);
   diffDomains(input.scan, input.domains, findings, skipped);
-  findings.sort(
-    (a, b) => FINDING_ORDER[a.kind] - FINDING_ORDER[b.kind] || compareStrings(a.subject, b.subject)
-  );
+  findings.sort((a, b) => FINDING_ORDER[a.kind] - FINDING_ORDER[b.kind] || compareStrings(a.subject, b.subject));
   return { findings, sources, skipped, warnings };
 }
 function diffArchitecture(input) {
@@ -2694,7 +2705,7 @@ function diffArchitecture(input) {
       findings: [],
       sources: [],
       skipped: [],
-      warnings: [`\u4E56\u96E2\u5019\u88DC\u306E\u7B97\u51FA\u306B\u5931\u6557\u3057\u307E\u3057\u305F: ${reason}`]
+      warnings: [`乖離候補の算出に失敗しました: ${reason}`]
     };
   }
 }
@@ -2719,7 +2730,8 @@ function resolveWriteTarget(target) {
   try {
     return fs5.realpathSync(target);
   } catch (error) {
-    if (errnoCode(error) !== "ENOENT") throw error;
+    if (errnoCode(error) !== "ENOENT")
+      throw error;
   }
   return resolveLoose(path5.resolve(target));
 }
@@ -2735,7 +2747,8 @@ function existingMode(filePath) {
     const stat = fs5.lstatSync(filePath);
     return stat.isSymbolicLink() ? null : stat.mode & 4095;
   } catch (error) {
-    if (errnoCode(error) === "ENOENT") return null;
+    if (errnoCode(error) === "ENOENT")
+      return null;
     throw error;
   }
 }
@@ -2744,9 +2757,7 @@ function writeFileAtomic(target, data) {
 }
 function replaceFileAtomic(dest, data) {
   if (existingIsDirectory(dest)) {
-    const err = new Error(
-      `EISDIR: illegal operation on a directory, '${dest}'`
-    );
+    const err = new Error(`EISDIR: illegal operation on a directory, '${dest}'`);
     err.code = "EISDIR";
     throw err;
   }
@@ -2755,13 +2766,13 @@ function replaceFileAtomic(dest, data) {
   const tmp = `${dest}.tmp-${crypto.randomUUID()}`;
   try {
     fs5.writeFileSync(tmp, data);
-    if (mode !== null) fs5.chmodSync(tmp, mode);
+    if (mode !== null)
+      fs5.chmodSync(tmp, mode);
     fs5.renameSync(tmp, dest);
   } catch (error) {
     try {
       fs5.rmSync(tmp, { force: true });
-    } catch {
-    }
+    } catch {}
     throw error;
   }
 }
@@ -2769,7 +2780,7 @@ function replaceFileAtomic(dest, data) {
 // src/lib/staging.ts
 var STAGING_DIR_NAME = "metatron-staging";
 var STAGING_RECORD_VERSION = 2;
-var DEFAULT_STAGING_TTL_MS = 30 * 60 * 1e3;
+var DEFAULT_STAGING_TTL_MS = 30 * 60 * 1000;
 function hashBuffer(buf) {
   return crypto2.createHash("sha256").update(buf).digest("hex");
 }
@@ -2779,7 +2790,8 @@ function hashContent(content) {
 }
 function inspectTarget(filePath, root) {
   try {
-    if (!pathInside(filePath, root)) return { kind: "unusable" };
+    if (!pathInside(filePath, root))
+      return { kind: "unusable" };
     const real = realFileInside(filePath, root);
     if (real === null) {
       fs6.statSync(filePath);
@@ -2802,8 +2814,7 @@ function projectKey(projectRoot) {
   let real = resolved;
   try {
     real = fs6.realpathSync(resolved);
-  } catch {
-  }
+  } catch {}
   return hashContent(real.split(path6.sep).join("/")).slice(0, 16);
 }
 function stagingRootDir() {
@@ -2817,12 +2828,14 @@ function isSafeStagingId(stagingId) {
   return typeof stagingId === "string" && STAGING_ID_PATTERN.test(stagingId);
 }
 function stagingRecordPath(projectRoot, stagingId) {
-  if (!isSafeStagingId(stagingId)) return null;
+  if (!isSafeStagingId(stagingId))
+    return null;
   return path6.join(stagingDirFor(projectRoot), `${stagingId}.json`);
 }
 function isInside(root, target) {
   const rel = path6.relative(root, target);
-  if (rel === "" || rel === "..") return false;
+  if (rel === "" || rel === "..")
+    return false;
   return !rel.startsWith(`..${path6.sep}`) && !path6.isAbsolute(rel);
 }
 function isPlainObject3(value) {
@@ -2832,12 +2845,14 @@ function isStagingKind(value) {
   return value === "architecture";
 }
 function canonicalize(value) {
-  if (Array.isArray(value)) return value.map(canonicalize);
+  if (Array.isArray(value))
+    return value.map(canonicalize);
   if (isPlainObject3(value)) {
     const out = {};
     for (const key of Object.keys(value).sort()) {
       const canonical = canonicalize(value[key]);
-      if (canonical !== void 0) out[key] = canonical;
+      if (canonical !== undefined)
+        out[key] = canonical;
     }
     return out;
   }
@@ -2852,19 +2867,29 @@ function verifyRecordHash(record) {
   return record.recordHash === computeRecordHash(record);
 }
 function tamperedReason(stagingId) {
-  return `staging ${stagingId} \u306E\u5185\u5BB9\u304C stage \u6642\u304B\u3089\u5909\u5316\u3057\u3066\u3044\u307E\u3059(recordHash \u4E0D\u4E00\u81F4)\u3002\u627F\u8A8D\u3055\u308C\u305F diff \u3068\u4E00\u81F4\u3057\u306A\u3044\u305F\u3081\u66F8\u304D\u8FBC\u307F\u307E\u305B\u3093\u3002stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`;
+  return `staging ${stagingId} の内容が stage 時から変化しています(recordHash 不一致)。承認された diff と一致しないため書き込みません。stage からやり直してください。`;
 }
 function parseRecord(raw, stagingId) {
-  if (!isPlainObject3(raw)) return null;
-  if (raw.stagingId !== stagingId) return null;
-  if (typeof raw.version !== "number") return null;
-  if (!isStagingKind(raw.kind)) return null;
-  if (typeof raw.targetPath !== "string" || raw.targetPath === "") return null;
-  if (typeof raw.nextContent !== "string") return null;
-  if (raw.baseHash !== null && typeof raw.baseHash !== "string") return null;
-  if (typeof raw.createdAt !== "number") return null;
-  if (typeof raw.expiresAt !== "number") return null;
-  if (raw.usedAt !== null && typeof raw.usedAt !== "number") return null;
+  if (!isPlainObject3(raw))
+    return null;
+  if (raw.stagingId !== stagingId)
+    return null;
+  if (typeof raw.version !== "number")
+    return null;
+  if (!isStagingKind(raw.kind))
+    return null;
+  if (typeof raw.targetPath !== "string" || raw.targetPath === "")
+    return null;
+  if (typeof raw.nextContent !== "string")
+    return null;
+  if (raw.baseHash !== null && typeof raw.baseHash !== "string")
+    return null;
+  if (typeof raw.createdAt !== "number")
+    return null;
+  if (typeof raw.expiresAt !== "number")
+    return null;
+  if (raw.usedAt !== null && typeof raw.usedAt !== "number")
+    return null;
   return {
     version: raw.version,
     stagingId,
@@ -2876,14 +2901,13 @@ function parseRecord(raw, stagingId) {
     expiresAt: raw.expiresAt,
     usedAt: raw.usedAt,
     meta: isPlainObject3(raw.meta) ? raw.meta : {},
-    // 欄ごと消された場合は空文字にする。sha256 の hex とは決して一致しないため、
-    // 「レコードとしては読めたが整合していない」= tampered に落ちる。
     recordHash: typeof raw.recordHash === "string" ? raw.recordHash : ""
   };
 }
 function loadRecord(projectRoot, stagingId) {
   const recordPath = stagingRecordPath(projectRoot, stagingId);
-  if (recordPath === null) return null;
+  if (recordPath === null)
+    return null;
   try {
     const text = fs6.readFileSync(recordPath, "utf8");
     return parseRecord(JSON.parse(text), stagingId);
@@ -2903,8 +2927,7 @@ function writeRecord(recordPath, record) {
   } catch (err) {
     try {
       fs6.rmSync(tmpPath, { force: true });
-    } catch {
-    }
+    } catch {}
     throw err;
   }
 }
@@ -2920,14 +2943,14 @@ function createStaging(input) {
       ok: false,
       error: "invalid",
       reasons: [
-        `\u66F8\u304D\u8FBC\u307F\u5BFE\u8C61 ${targetPath} \u304C\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30EB\u30FC\u30C8 ${projectRoot} \u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059\u3002`
+        `書き込み対象 ${targetPath} がプロジェクトルート ${projectRoot} の外を指しています。`
       ]
     };
   }
   const now = input.now ?? Date.now();
   const ttlMs = typeof input.ttlMs === "number" && Number.isFinite(input.ttlMs) && input.ttlMs > 0 ? input.ttlMs : DEFAULT_STAGING_TTL_MS;
   let baseHash;
-  if (input.baseHash !== void 0) {
+  if (input.baseHash !== undefined) {
     baseHash = input.baseHash;
   } else {
     const state = inspectTarget(targetPath, projectRoot);
@@ -2936,7 +2959,7 @@ function createStaging(input) {
         ok: false,
         error: "invalid",
         reasons: [
-          `\u66F8\u304D\u8FBC\u307F\u5BFE\u8C61 ${targetPath} \u304C\u3001\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30EB\u30FC\u30C8 ${projectRoot} \u306E\u4E2D\u306E\u8AAD\u3081\u308B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002`
+          `書き込み対象 ${targetPath} が、プロジェクトルート ${projectRoot} の中の読める通常のファイルではありません。`
         ]
       };
     }
@@ -2962,7 +2985,7 @@ function createStaging(input) {
     return {
       ok: false,
       error: "staging_unavailable",
-      reasons: [`staging \u3092\u4FDD\u5B58\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F(${recordPath}): ${String(err)}`]
+      reasons: [`staging を保存できませんでした(${recordPath}): ${String(err)}`]
     };
   }
   return {
@@ -2981,7 +3004,7 @@ function readStaging(projectRoot, stagingId) {
     return {
       ok: false,
       error: "unknown_id",
-      reason: `staging ${stagingId} \u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      reason: `staging ${stagingId} が見つかりません。stage からやり直してください。`
     };
   }
   if (!verifyRecordHash(record)) {
@@ -3001,7 +3024,7 @@ function commitStaging(input) {
     return {
       ok: false,
       error: "unknown_id",
-      reason: `staging ${input.stagingId} \u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      reason: `staging ${input.stagingId} が見つかりません。stage からやり直してください。`
     };
   }
   if (!verifyRecordHash(record)) {
@@ -3015,21 +3038,21 @@ function commitStaging(input) {
     return {
       ok: false,
       error: "already_used",
-      reason: `staging ${record.stagingId} \u306F\u65E2\u306B\u4F7F\u7528\u6E08\u307F\u3067\u3059(${new Date(record.usedAt).toISOString()})\u3002stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      reason: `staging ${record.stagingId} は既に使用済みです(${new Date(record.usedAt).toISOString()})。stage からやり直してください。`
     };
   }
   if (now >= record.expiresAt) {
     return {
       ok: false,
       error: "expired",
-      reason: `staging ${record.stagingId} \u306F\u6709\u52B9\u671F\u9650(${new Date(record.expiresAt).toISOString()})\u3092\u904E\u304E\u3066\u3044\u307E\u3059\u3002stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      reason: `staging ${record.stagingId} は有効期限(${new Date(record.expiresAt).toISOString()})を過ぎています。stage からやり直してください。`
     };
   }
   if (!isInside(projectRoot, record.targetPath)) {
     return {
       ok: false,
       error: "unknown_id",
-      reason: `staging ${record.stagingId} \u306E\u66F8\u304D\u8FBC\u307F\u5148\u304C\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30EB\u30FC\u30C8\u306E\u5916\u3092\u6307\u3057\u3066\u3044\u307E\u3059\u3002stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      reason: `staging ${record.stagingId} の書き込み先がプロジェクトルートの外を指しています。stage からやり直してください。`
     };
   }
   const current = inspectTarget(record.targetPath, projectRoot);
@@ -3037,17 +3060,17 @@ function commitStaging(input) {
     return {
       ok: false,
       error: "file_changed",
-      reason: `${record.targetPath} \u304C\u3001\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30EB\u30FC\u30C8\u306E\u4E2D\u306E\u8AAD\u3081\u308B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      reason: `${record.targetPath} が、プロジェクトルートの中の読める通常のファイルではありません。stage からやり直してください。`
     };
   }
   const currentHash = current.kind === "file" ? current.hash : null;
   if (currentHash !== record.baseHash) {
-    const before = record.baseHash === null ? "\u672A\u4F5C\u6210" : record.baseHash;
-    const after = currentHash === null ? "\u672A\u4F5C\u6210" : currentHash;
+    const before = record.baseHash === null ? "未作成" : record.baseHash;
+    const after = currentHash === null ? "未作成" : currentHash;
     return {
       ok: false,
       error: "file_changed",
-      reason: `${record.targetPath} \u304C stage \u5F8C\u306B\u5909\u5316\u3057\u3066\u3044\u307E\u3059(${before} \u2192 ${after})\u3002stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      reason: `${record.targetPath} が stage 後に変化しています(${before} → ${after})。stage からやり直してください。`
     };
   }
   const recordPath = stagingRecordPath(projectRoot, record.stagingId);
@@ -3055,7 +3078,7 @@ function commitStaging(input) {
     return {
       ok: false,
       error: "unknown_id",
-      reason: `staging ${record.stagingId} \u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      reason: `staging ${record.stagingId} が見つかりません。stage からやり直してください。`
     };
   }
   try {
@@ -3065,18 +3088,20 @@ function commitStaging(input) {
     return {
       ok: false,
       error: "staging_unavailable",
-      reason: `staging ${record.stagingId} \u3092\u4F7F\u7528\u6E08\u307F\u306B\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F(${recordPath}): ${String(err)}\u3002\u5358\u56DE\u4F7F\u7528\u3092\u4FDD\u8A3C\u3067\u304D\u306A\u3044\u305F\u3081\u66F8\u304D\u8FBC\u307F\u307E\u305B\u3093\u3002${record.targetPath} \u306F\u5909\u66F4\u3057\u3066\u3044\u307E\u305B\u3093\u3002`
+      reason: `staging ${record.stagingId} を使用済みにできませんでした(${recordPath}): ${String(err)}。単回使用を保証できないため書き込みません。${record.targetPath} は変更していません。`
     };
   }
   const buf = Buffer.from(record.nextContent, "utf8");
   try {
-    if (current.kind === "file") replaceFileAtomic(current.real, buf);
-    else writeFileAtomic(record.targetPath, buf);
+    if (current.kind === "file")
+      replaceFileAtomic(current.real, buf);
+    else
+      writeFileAtomic(record.targetPath, buf);
   } catch (err) {
     return {
       ok: false,
       error: "write_failed",
-      reason: `${record.targetPath} \u3078\u66F8\u304D\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F: ${String(err)}\u3002\u3053\u306E staging \u306F\u6D88\u8CBB\u6E08\u307F\u306B\u306A\u3063\u305F\u305F\u3081\u3001stage \u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+      reason: `${record.targetPath} へ書き込めませんでした: ${String(err)}。この staging は消費済みになったため、stage からやり直してください。`
     };
   }
   return {
@@ -3091,12 +3116,12 @@ function commitStaging(input) {
 }
 
 // src/cli/args.ts
-var BOOLEAN_FLAGS = /* @__PURE__ */ new Set(["help"]);
+var BOOLEAN_FLAGS = new Set(["help"]);
 function parseArgs(argv) {
   const positionals = [];
   const flags = {};
   const errors = [];
-  for (let i = 0; i < argv.length; i++) {
+  for (let i = 0;i < argv.length; i++) {
     const arg = argv[i];
     if (!arg.startsWith("--")) {
       positionals.push(arg);
@@ -3104,7 +3129,7 @@ function parseArgs(argv) {
     }
     const body = arg.slice(2);
     if (body === "") {
-      errors.push('"--" \u306F\u89E3\u91C8\u3067\u304D\u307E\u305B\u3093\u3002');
+      errors.push('"--" は解釈できません。');
       continue;
     }
     const eq = body.indexOf("=");
@@ -3117,8 +3142,8 @@ function parseArgs(argv) {
       continue;
     }
     const next = argv[i + 1];
-    if (next === void 0 || next.startsWith("--")) {
-      errors.push(`--${body} \u306B\u5024\u304C\u3042\u308A\u307E\u305B\u3093\u3002`);
+    if (next === undefined || next.startsWith("--")) {
+      errors.push(`--${body} に値がありません。`);
       continue;
     }
     flags[body] = next;
@@ -3128,8 +3153,10 @@ function parseArgs(argv) {
 }
 function stringFlag(flags, name) {
   const value = flags[name];
-  if (value === void 0) return void 0;
-  if (value === true) return void 0;
+  if (value === undefined)
+    return;
+  if (value === true)
+    return;
   return value;
 }
 
@@ -3145,7 +3172,8 @@ function note(line) {
 `);
 }
 function noteWarnings(warnings) {
-  for (const warning of warnings) note(`warning: ${warning}`);
+  for (const warning of warnings)
+    note(`warning: ${warning}`);
 }
 function emitReadFailure(command, error, message, extra = {}) {
   emitResult(command, { ok: false, error, message, ...extra });
@@ -3157,13 +3185,15 @@ function emitWriteFailure(command, error, message, extra = {}, exitCode = EXIT_R
   process.exitCode = exitCode;
 }
 function messageOf(error) {
-  if (error instanceof Error) return error.message;
+  if (error instanceof Error)
+    return error.message;
   return String(error);
 }
 
 // src/cli/input.ts
 function readStdinSync() {
-  if (process.stdin.isTTY === true) return null;
+  if (process.stdin.isTTY === true)
+    return null;
   try {
     return fs7.readFileSync(0, "utf8");
   } catch {
@@ -3174,7 +3204,7 @@ function loadInputJson(flags) {
   const inputPath = stringFlag(flags, "input");
   let raw;
   let source;
-  if (inputPath !== void 0) {
+  if (inputPath !== undefined) {
     source = inputPath;
     try {
       raw = fs7.readFileSync(inputPath, "utf8");
@@ -3182,7 +3212,7 @@ function loadInputJson(flags) {
       return {
         ok: false,
         error: "unreadable_input",
-        message: `--input ${inputPath} \u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F: ${messageOf(error)}`
+        message: `--input ${inputPath} を読めませんでした: ${messageOf(error)}`
       };
     }
   } else {
@@ -3191,7 +3221,7 @@ function loadInputJson(flags) {
       return {
         ok: false,
         error: "missing_input",
-        message: "--input <path> \u304C\u5FC5\u8981\u3067\u3059\u3002\u5165\u529B\u306E JSON \u3092\u4E00\u6642\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u3044\u3066\u304B\u3089\u30D1\u30B9\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+        message: "--input <path> が必要です。入力の JSON を一時ファイルに書いてからパスを渡してください。"
       };
     }
     source = "<stdin>";
@@ -3203,7 +3233,7 @@ function loadInputJson(flags) {
     return {
       ok: false,
       error: "invalid_json",
-      message: `${source} \u304C\u6709\u52B9\u306A JSON \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${messageOf(error)}`
+      message: `${source} が有効な JSON ではありません: ${messageOf(error)}`
     };
   }
 }
@@ -3211,10 +3241,10 @@ function isPlainObject4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function outsideFolderMessage(dir) {
-  return `${dir} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u305F\u3081\u3001\u8D70\u67FB\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+  return `${dir} の実体が、metatron.config.json のあるフォルダの外にあるため、走査しません。そのフォルダの外を指すシンボリックリンクになっていないか確かめてください。`;
 }
 function outsideDocumentMessage(filePath) {
-  return `${filePath} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6271\u3044\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u3084\u3001\u30D5\u30A9\u30EB\u30C0\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+  return `${filePath} の実体が、metatron.config.json のあるフォルダの中の通常のファイルではないため、扱いません。そのフォルダの外を指すシンボリックリンクや、フォルダになっていないか確かめてください。`;
 }
 function readDocument(filePath, root) {
   try {
@@ -3224,17 +3254,18 @@ function readDocument(filePath, root) {
       text: "",
       hash: null,
       outside: true,
-      // 呼び出し元が outside を理由にして返すので、警告には入れない。
       warnings: []
     };
-    if (!pathInside(filePath, root)) return outside;
+    if (!pathInside(filePath, root))
+      return outside;
     const real = realFileInside(filePath, root);
     if (real === null) {
       fs7.statSync(filePath);
       return outside;
     }
     const buf = readRealFile(real);
-    if (buf === null) return outside;
+    if (buf === null)
+      return outside;
     return {
       path: filePath,
       exists: true,
@@ -3246,7 +3277,7 @@ function readDocument(filePath, root) {
   } catch (error) {
     const code = error?.code;
     const warnings = code === "ENOENT" ? [] : [
-      `${filePath} \u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F(${code ?? "unknown"})\u3002\u672A\u4F5C\u6210\u3068\u3057\u3066\u6271\u3044\u307E\u3059\u3002`
+      `${filePath} を読めませんでした(${code ?? "unknown"})。未作成として扱います。`
     ];
     return {
       path: filePath,
@@ -3276,17 +3307,19 @@ function resolveTarget(config, flags) {
     relative: config.architectureRelative,
     baseDir: config.docRoot
   };
-  if (flags.architecture === void 0) return { ok: true, target: root };
+  if (flags.architecture === undefined)
+    return { ok: true, target: root };
   const raw = stringFlag(flags, "architecture")?.trim() ?? "";
   const accepted = acceptedTargets(config).join(" / ");
   if (raw === "" || path7.isAbsolute(raw)) {
     return {
       ok: false,
-      message: `--architecture \u306B\u306F docRoot \u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u53D7\u3051\u4ED8\u3051\u308B\u6587\u66F8: ${accepted}`
+      message: `--architecture には docRoot からの相対パスを渡してください。受け付ける文書: ${accepted}`
     };
   }
   const resolved = path7.resolve(config.docRoot, raw);
-  if (resolved === config.architecturePath) return { ok: true, target: root };
+  if (resolved === config.architecturePath)
+    return { ok: true, target: root };
   if (config.folderArchitecturePaths.includes(resolved)) {
     return {
       ok: true,
@@ -3299,7 +3332,7 @@ function resolveTarget(config, flags) {
   }
   return {
     ok: false,
-    message: `${raw} \u306F metatron \u306E\u5BFE\u8C61\u306E\u6587\u66F8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u53D7\u3051\u4ED8\u3051\u308B\u6587\u66F8: ${accepted}(\u30D5\u30A9\u30EB\u30C0\u306E\u6587\u66F8\u306F metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u308B)`
+    message: `${raw} は metatron の対象の文書ではありません。受け付ける文書: ${accepted}(フォルダの文書は metatron.config.json の paths.architecture に挙げる)`
   };
 }
 
@@ -3308,7 +3341,7 @@ function runScan(ctx) {
   const command = "scan";
   try {
     let options;
-    if (ctx.flags.architecture !== void 0) {
+    if (ctx.flags.architecture !== undefined) {
       const config = loadConfig(ctx.cwd);
       const resolved = resolveTarget(config, ctx.flags);
       if (!resolved.ok) {
@@ -3346,22 +3379,12 @@ function runDiffArchitecture(ctx) {
     }
     const { target } = resolved;
     if (!pathInside(target.baseDir, config.docRoot)) {
-      emitReadFailure(
-        command,
-        "outside_root",
-        outsideFolderMessage(target.baseDir),
-        { path: target.path, warnings: config.warnings }
-      );
+      emitReadFailure(command, "outside_root", outsideFolderMessage(target.baseDir), { path: target.path, warnings: config.warnings });
       return;
     }
     const file = readDocument(target.path, config.docRoot);
     if (file.outside) {
-      emitReadFailure(
-        command,
-        "outside_root",
-        outsideDocumentMessage(target.path),
-        { path: target.path, warnings: [...config.warnings, ...file.warnings] }
-      );
+      emitReadFailure(command, "outside_root", outsideDocumentMessage(target.path), { path: target.path, warnings: [...config.warnings, ...file.warnings] });
       return;
     }
     const doc = parseArchitectureForRead(file.text);
@@ -3441,7 +3464,7 @@ function runCheck(ctx) {
     return;
   }
   if (!file.exists) {
-    fail("architecture_missing", `${target.path} \u304C\u3042\u308A\u307E\u305B\u3093\u3002`, warnings);
+    fail("architecture_missing", `${target.path} がありません。`, warnings);
     return;
   }
   const parsed = extractChecks(file.text);
@@ -3466,7 +3489,8 @@ function runCheck(ctx) {
   for (const v of result.violations) {
     note(`${v.file}:${String(v.line)}: ${v.message}(${v.specifier})`);
   }
-  if (result.violations.length > 0) process.exitCode = EXIT_VIOLATIONS;
+  if (result.violations.length > 0)
+    process.exitCode = EXIT_VIOLATIONS;
 }
 
 // src/lib/file-lock.ts
@@ -3474,14 +3498,15 @@ import fs8 from "node:fs";
 import path8 from "node:path";
 var LOCK_RETRY_INTERVAL_MS = 50;
 var LOCK_MAX_RETRIES = 20;
-var LOCK_STALE_MS = 6e4;
-var FileLockError = class extends Error {
+var LOCK_STALE_MS = 60000;
+
+class FileLockError extends Error {
   code = "lock_timeout";
   constructor(message) {
     super(message);
     this.name = "FileLockError";
   }
-};
+}
 function lockPathFor(targetPath) {
   return `${targetPath}.lock`;
 }
@@ -3496,14 +3521,15 @@ function tryCreateLock(lockPath) {
   try {
     const fd = fs8.openSync(lockPath, "wx");
     try {
-      fs8.writeSync(fd, `${process.pid} ${(/* @__PURE__ */ new Date()).toISOString()}
+      fs8.writeSync(fd, `${process.pid} ${new Date().toISOString()}
 `);
     } finally {
       fs8.closeSync(fd);
     }
     return true;
   } catch (error) {
-    if (errnoCode2(error) === "EEXIST") return false;
+    if (errnoCode2(error) === "EEXIST")
+      return false;
     throw error;
   }
 }
@@ -3516,12 +3542,15 @@ function statMtimeMs(lockPath) {
 }
 function tryStealStaleLock(lockPath) {
   const mtimeMs = statMtimeMs(lockPath);
-  if (mtimeMs === null) return tryCreateLock(lockPath);
-  if (Date.now() - mtimeMs <= LOCK_STALE_MS) return false;
+  if (mtimeMs === null)
+    return tryCreateLock(lockPath);
+  if (Date.now() - mtimeMs <= LOCK_STALE_MS)
+    return false;
   try {
     fs8.unlinkSync(lockPath);
   } catch (error) {
-    if (errnoCode2(error) !== "ENOENT") return false;
+    if (errnoCode2(error) !== "ENOENT")
+      return false;
   }
   return tryCreateLock(lockPath);
 }
@@ -3529,30 +3558,27 @@ function withFileLock(targetPath, fn) {
   const lockPath = lockPathFor(targetPath);
   try {
     fs8.mkdirSync(path8.dirname(lockPath), { recursive: true });
-  } catch {
-  }
+  } catch {}
   let acquired = tryCreateLock(lockPath);
-  for (let attempt = 0; !acquired && attempt < LOCK_MAX_RETRIES; attempt++) {
+  for (let attempt = 0;!acquired && attempt < LOCK_MAX_RETRIES; attempt++) {
     const mtimeMs = statMtimeMs(lockPath);
     if (mtimeMs !== null && Date.now() - mtimeMs > LOCK_STALE_MS) {
       acquired = tryStealStaleLock(lockPath);
-      if (acquired) break;
+      if (acquired)
+        break;
     }
     sleepSync(LOCK_RETRY_INTERVAL_MS);
     acquired = tryCreateLock(lockPath);
   }
   if (!acquired) {
-    throw new FileLockError(
-      `${lockPath} \u306E\u30ED\u30C3\u30AF\u3092\u53D6\u5F97\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u4ED6\u306E\u30D7\u30ED\u30BB\u30B9\u304C\u66F8\u304D\u8FBC\u307F\u4E2D\u306E\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\u3002`
-    );
+    throw new FileLockError(`${lockPath} のロックを取得できませんでした。他のプロセスが書き込み中の可能性があります。`);
   }
   try {
     return fn();
   } finally {
     try {
       fs8.rmSync(lockPath, { force: true });
-    } catch {
-    }
+    } catch {}
   }
 }
 
@@ -3560,26 +3586,14 @@ function withFileLock(targetPath, fn) {
 function runCommit(ctx, spec) {
   const { command } = spec;
   const stagingId = stringFlag(ctx.flags, "staging-id");
-  if (stagingId === void 0 || stagingId.trim() === "") {
-    emitWriteFailure(
-      command,
-      "missing_staging_id",
-      `--staging-id <id> \u304C\u5FC5\u8981\u3067\u3059\u3002${spec.stageHint}`,
-      { written: false },
-      EXIT_USAGE
-    );
+  if (stagingId === undefined || stagingId.trim() === "") {
+    emitWriteFailure(command, "missing_staging_id", `--staging-id <id> が必要です。${spec.stageHint}`, { written: false }, EXIT_USAGE);
     return;
   }
   const config = loadConfig(ctx.cwd);
-  const requested = ctx.flags.architecture === void 0 ? null : resolveTarget(config, ctx.flags);
+  const requested = ctx.flags.architecture === undefined ? null : resolveTarget(config, ctx.flags);
   if (requested !== null && !requested.ok) {
-    emitWriteFailure(
-      command,
-      "unknown_architecture",
-      requested.message,
-      { written: false, stagingId: stagingId.trim() },
-      EXIT_USAGE
-    );
+    emitWriteFailure(command, "unknown_architecture", requested.message, { written: false, stagingId: stagingId.trim() }, EXIT_USAGE);
     return;
   }
   const found = readStaging(config.docRoot, stagingId.trim());
@@ -3592,37 +3606,23 @@ function runCommit(ctx, spec) {
   }
   const targetPath = found.record.targetPath;
   if (requested !== null && requested.target.path !== targetPath) {
-    emitWriteFailure(
-      command,
-      "architecture_mismatch",
-      `staging ${stagingId.trim()} \u306E\u66F8\u304D\u8FBC\u307F\u5148\u306F ${targetPath} \u3067\u3001--architecture \u306E ${requested.target.relative} \u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002`,
-      { written: false, stagingId: stagingId.trim(), path: targetPath },
-      EXIT_USAGE
-    );
+    emitWriteFailure(command, "architecture_mismatch", `staging ${stagingId.trim()} の書き込み先は ${targetPath} で、--architecture の ${requested.target.relative} と一致しません。`, { written: false, stagingId: stagingId.trim(), path: targetPath }, EXIT_USAGE);
     return;
   }
   if (!pathInside(targetPath, config.docRoot)) {
-    emitWriteFailure(
-      command,
-      "outside_root",
-      outsideDocumentMessage(targetPath),
-      {
-        written: false,
-        stagingId: stagingId.trim(),
-        path: targetPath
-      }
-    );
+    emitWriteFailure(command, "outside_root", outsideDocumentMessage(targetPath), {
+      written: false,
+      stagingId: stagingId.trim(),
+      path: targetPath
+    });
     return;
   }
   let result;
   try {
-    result = withFileLock(
-      targetPath,
-      () => commitStaging({
-        projectRoot: config.docRoot,
-        stagingId: stagingId.trim()
-      })
-    );
+    result = withFileLock(targetPath, () => commitStaging({
+      projectRoot: config.docRoot,
+      stagingId: stagingId.trim()
+    }));
   } catch (error) {
     if (error instanceof FileLockError) {
       emitWriteFailure(command, error.code, error.message, {
@@ -3662,7 +3662,7 @@ function runCommit(ctx, spec) {
 function runCommitArchitecture(ctx) {
   runCommit(ctx, {
     command: "commit-architecture",
-    stageHint: "stage-architecture \u304C\u8FD4\u3057\u305F stagingId \u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+    stageHint: "stage-architecture が返した stagingId を渡してください。"
   });
 }
 
@@ -3695,19 +3695,21 @@ function createConfigIfMissing(configPath) {
   try {
     fd = fs9.openSync(configPath, "wx");
   } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-    if (fs9.existsSync(configPath)) return false;
-    throw new Error(
-      `${configPath} \u306B\u8AAD\u3081\u306A\u3044\u3082\u306E(\u5207\u308C\u305F symlink \u306A\u3069)\u304C\u3042\u308B\u305F\u3081\u3001\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3092\u4F5C\u308C\u307E\u305B\u3093\u3002`
-    );
+    if (error.code !== "EEXIST")
+      throw error;
+    if (fs9.existsSync(configPath))
+      return false;
+    throw new Error(`${configPath} に読めないもの(切れた symlink など)があるため、設定ファイルを作れません。`);
   }
   try {
-    fs9.writeFileSync(fd, '{\n  "version": 1\n}\n');
+    fs9.writeFileSync(fd, `{
+  "version": 1
+}
+`);
   } catch (error) {
     try {
       fs9.closeSync(fd);
-    } catch {
-    }
+    } catch {}
     fs9.rmSync(configPath, { force: true });
     throw error;
   }
@@ -3719,31 +3721,38 @@ function toPosix3(value) {
 }
 function indentOf(raw) {
   const match = /\n([ \t]+)"/.exec(raw);
-  if (match === null) return 2;
-  return match[1].startsWith("	") ? "	" : match[1].length;
+  if (match === null)
+    return 2;
+  return match[1].startsWith("\t") ? "\t" : match[1].length;
 }
 function withoutFolder(raw, docRoot, target) {
   const parsed = JSON.parse(raw);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     return null;
-  if (parsed.version !== void 0 && parsed.version !== 1) return null;
+  if (parsed.version !== undefined && parsed.version !== 1)
+    return null;
   const paths = parsed.paths;
   if (typeof paths !== "object" || paths === null || Array.isArray(paths))
     return null;
   const value = paths.architecture;
   const matches = (item) => typeof item === "string" && path9.resolve(docRoot, item.replace(/\\/g, "/")) === target;
   if (typeof value === "string") {
-    if (!matches(value)) return null;
+    if (!matches(value))
+      return null;
     delete paths.architecture;
   } else if (Array.isArray(value)) {
     const rest = value.filter((item) => !matches(item));
-    if (rest.length === value.length) return null;
-    if (rest.length === 0) delete paths.architecture;
-    else paths.architecture = rest;
+    if (rest.length === value.length)
+      return null;
+    if (rest.length === 0)
+      delete paths.architecture;
+    else
+      paths.architecture = rest;
   } else {
     return null;
   }
-  if (Object.keys(paths).length === 0) delete parsed.paths;
+  if (Object.keys(paths).length === 0)
+    delete parsed.paths;
   return `${JSON.stringify(parsed, null, indentOf(raw))}
 `;
 }
@@ -3751,85 +3760,47 @@ function runMoveArchitecture(ctx) {
   const command = "move-architecture";
   const config = loadConfig(ctx.cwd);
   const from = stringFlag(ctx.flags, "from");
-  if (from === void 0) {
+  if (from === undefined) {
     noteWarnings(config.warnings);
-    emitWriteFailure(
-      command,
-      "invalid_option",
-      "--from <\u76F8\u5BFE\u30D1\u30B9> \u304C\u5FC5\u8981\u3067\u3059\u3002",
-      {},
-      EXIT_USAGE
-    );
+    emitWriteFailure(command, "invalid_option", "--from <相対パス> が必要です。", {}, EXIT_USAGE);
     return;
   }
-  const fromRelative = toPosix3(
-    path9.relative(config.docRoot, path9.resolve(config.docRoot, from))
-  );
+  const fromRelative = toPosix3(path9.relative(config.docRoot, path9.resolve(config.docRoot, from)));
   if (!config.migrationCandidates.includes(fromRelative)) {
     noteWarnings(config.warnings);
-    emitWriteFailure(
-      command,
-      "not_a_candidate",
-      `${fromRelative} \u306F\u79FB\u52D5\u306E\u5019\u88DC\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u5019\u88DC: ${config.migrationCandidates.join("\u30FB") || "\u7121\u3057"}`,
-      { written: false, candidates: config.migrationCandidates }
-    );
+    emitWriteFailure(command, "not_a_candidate", `${fromRelative} は移動の候補ではありません。候補: ${config.migrationCandidates.join("・") || "無し"}`, { written: false, candidates: config.migrationCandidates });
     return;
   }
   if (path9.extname(fromRelative).toLowerCase() !== ".md") {
     noteWarnings(config.warnings);
-    emitWriteFailure(
-      command,
-      "not_markdown",
-      `${fromRelative} \u306F Markdown(\u62E1\u5F35\u5B50 .md)\u3067\u306F\u306A\u3044\u305F\u3081\u79FB\u3057\u307E\u305B\u3093\u3002\u4E2D\u8EAB\u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u624B\u3067 ${config.architectureRelative} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`,
-      { written: false }
-    );
+    emitWriteFailure(command, "not_markdown", `${fromRelative} は Markdown(拡張子 .md)ではないため移しません。中身を確かめてから手で ${config.architectureRelative} へ移してください。`, { written: false });
     return;
   }
   let architectureIsLink = false;
   try {
     architectureIsLink = fs9.lstatSync(config.architecturePath).isSymbolicLink();
-  } catch {
-  }
+  } catch {}
   if (architectureIsLink && !pathInside(config.architecturePath, config.docRoot)) {
     noteWarnings(config.warnings);
-    emitWriteFailure(
-      command,
-      "outside_root",
-      outsideDocumentMessage(config.architecturePath),
-      { written: false }
-    );
+    emitWriteFailure(command, "outside_root", outsideDocumentMessage(config.architecturePath), { written: false });
     return;
   }
   if (fs9.existsSync(config.architecturePath)) {
     noteWarnings(config.warnings);
-    emitWriteFailure(
-      command,
-      "architecture_exists",
-      `${config.architectureRelative} \u304C\u65E2\u306B\u3042\u308A\u307E\u3059\u3002\u4E2D\u8EAB\u3092\u7A81\u304D\u5408\u308F\u305B\u3066 1 \u3064\u306B\u307E\u3068\u3081\u3066\u304B\u3089\u3001\u79FB\u52D5\u306E\u5143\u3092\u6D88\u3057\u3066\u304F\u3060\u3055\u3044\u3002`,
-      { written: false }
-    );
+    emitWriteFailure(command, "architecture_exists", `${config.architectureRelative} が既にあります。中身を突き合わせて 1 つにまとめてから、移動の元を消してください。`, { written: false });
     return;
   }
   const source = path9.resolve(config.docRoot, fromRelative);
   const real = realFileInside(source, config.docRoot);
   if (real === null) {
     noteWarnings(config.warnings);
-    emitWriteFailure(
-      command,
-      "source_outside_root",
-      `${fromRelative} \u306E\u5B9F\u4F53\u304C\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u4E2D\u8EAB\u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u624B\u3067 ${config.architectureRelative} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`,
-      { written: false }
-    );
+    emitWriteFailure(command, "source_outside_root", `${fromRelative} の実体がリポジトリの中の通常のファイルではありません。中身を確かめてから手で ${config.architectureRelative} へ移してください。`, { written: false });
     return;
   }
   let nextConfig = null;
   try {
     if (fs9.existsSync(config.configPath)) {
-      nextConfig = withoutFolder(
-        readConfigText(config.configPath, config.docRoot),
-        config.docRoot,
-        source
-      );
+      nextConfig = withoutFolder(readConfigText(config.configPath, config.docRoot), config.docRoot, source);
     }
   } catch {
     nextConfig = null;
@@ -3840,8 +3811,7 @@ function runMoveArchitecture(ctx) {
     if (error.code !== "EEXIST") {
       try {
         fs9.rmSync(config.architecturePath, { force: true });
-      } catch {
-      }
+      } catch {}
     }
     noteWarnings(config.warnings);
     emitWriteFailure(command, "write_failed", messageOf(error), {
@@ -3852,12 +3822,7 @@ function runMoveArchitecture(ctx) {
   try {
     fs9.unlinkSync(source);
   } catch (error) {
-    emitWriteFailure(
-      command,
-      "source_remove_failed",
-      `\u6587\u66F8\u306F ${config.architectureRelative} \u3078\u5199\u3057\u307E\u3057\u305F\u304C\u3001\u5143\u306E ${fromRelative} \u3092\u6D88\u305B\u307E\u305B\u3093\u3067\u3057\u305F: ${messageOf(error)}`,
-      { written: true, from: fromRelative, to: config.architectureRelative }
-    );
+    emitWriteFailure(command, "source_remove_failed", `文書は ${config.architectureRelative} へ写しましたが、元の ${fromRelative} を消せませんでした: ${messageOf(error)}`, { written: true, from: fromRelative, to: config.architectureRelative });
     return;
   }
   let configUpdated = false;
@@ -3866,12 +3831,7 @@ function runMoveArchitecture(ctx) {
       writeFileAtomic(config.configPath, nextConfig);
       configUpdated = true;
     } catch (error) {
-      emitWriteFailure(
-        command,
-        "config_write_failed",
-        `\u6587\u66F8\u306F ${config.architectureRelative} \u3078\u79FB\u3057\u307E\u3057\u305F\u304C\u3001${config.configPath} \u306E paths.architecture \u304B\u3089 ${fromRelative} \u3092\u5916\u305B\u307E\u305B\u3093\u3067\u3057\u305F: ${messageOf(error)}`,
-        { written: true, from: fromRelative, to: config.architectureRelative }
-      );
+      emitWriteFailure(command, "config_write_failed", `文書は ${config.architectureRelative} へ移しましたが、${config.configPath} の paths.architecture から ${fromRelative} を外せませんでした: ${messageOf(error)}`, { written: true, from: fromRelative, to: config.architectureRelative });
       return;
     }
   }
@@ -3898,7 +3858,8 @@ import path10 from "node:path";
 import { fileURLToPath } from "node:url";
 function metatronCliPath() {
   const here = fileURLToPath(import.meta.url);
-  if (path10.basename(here) === "metatron.mjs") return here;
+  if (path10.basename(here) === "metatron.mjs")
+    return here;
   const pluginRoot = path10.resolve(path10.dirname(here), "..", "..");
   return path10.join(pluginRoot, "scripts", "metatron.mjs");
 }
@@ -3909,28 +3870,28 @@ var INPUT_SCHEMAS = {
   "stage-architecture": {
     input: "{ sections: [{ heading, body } | { heading, remove: true }], reason? }",
     headings: [...ARCHITECTURE_HEADINGS],
-    note: "remove: true \u306E\u524A\u9664\u306F\u898B\u51FA\u3057\u8A31\u53EF\u30EA\u30B9\u30C8\u306E\u5236\u9650\u3092\u53D7\u3051\u307E\u305B\u3093(body \u3068\u306E\u540C\u6642\u6307\u5B9A\u306F\u62D2\u5426)\u3002\u66F8\u304D\u8FBC\u307F\u306F commit-architecture --staging-id <id>\u3002"
+    note: "remove: true の削除は見出し許可リストの制限を受けません(body との同時指定は拒否)。書き込みは commit-architecture --staging-id <id>。"
   }
 };
 var USAGE_LINES = [
   "usage: node <plugin-root>/scripts/metatron.mjs <subcommand> [options]",
   "",
-  "\u8AAD\u307F\u53D6\u308A(\u5E38\u306B exit 0):",
+  "読み取り(常に exit 0):",
   "  get config",
-  "  get architecture [--section <\u898B\u51FA\u3057>] [--architecture <path>]",
+  "  get architecture [--section <見出し>] [--architecture <path>]",
   "  get domains [--architecture <path>]",
   "  scan [--architecture <path>]",
   "  diff-architecture [--architecture <path>]",
   "",
-  "\u6BB5\u968E(\u62D2\u5426\u306F\u975E 0):",
+  "段階(拒否は非 0):",
   "  stage-architecture --input <path> [--architecture <path>]",
   "",
-  "\u66F8\u304D\u8FBC\u307F(\u62D2\u5426\u30FB\u5931\u6557\u306F\u975E 0):",
+  "書き込み(拒否・失敗は非 0):",
   "  commit-architecture --staging-id <id> [--architecture <path>]",
   "  init-config",
   "  move-architecture --from <path>",
   "",
-  "\u691C\u67FB(\u9055\u53CD 1\u3001\u5B9A\u7FA9\u3084\u8D70\u67FB\u306E\u554F\u984C 2\u3001\u5185\u90E8\u30A8\u30E9\u30FC 3):",
+  "検査(違反 1、定義や走査の問題 2、内部エラー 3):",
   "  check [--architecture <path>]"
 ];
 
@@ -3940,7 +3901,8 @@ function configOf(cwd) {
 }
 function targetOf(command, config, ctx) {
   const result = resolveTarget(config, ctx.flags);
-  if (result.ok) return result.target;
+  if (result.ok)
+    return result.target;
   emitReadFailure(command, "unknown_architecture", result.message, {
     warnings: config.warnings
   });
@@ -3979,16 +3941,12 @@ function runGetConfig(ctx) {
       exists: presence(config.architecturePath).exists,
       outside: architecture.outside
     },
-    // 移動を促す警告の候補。move-architecture --from に渡す。
     migrationCandidates: config.migrationCandidates,
-    // paths.architecture に挙げたフォルダごとの文書。移した後に残った要素を見つけるのにも使う。
-    folderArchitectures: folderArchitectures.map(
-      ({ relative, exists, outside }) => ({
-        relative,
-        exists,
-        outside
-      })
-    ),
+    folderArchitectures: folderArchitectures.map(({ relative, exists, outside }) => ({
+      relative,
+      exists,
+      outside
+    })),
     cli: {
       path: metatronCliPath(),
       stageArchitecture: commandLine("stage-architecture --input <path>"),
@@ -4004,7 +3962,8 @@ function runGetArchitecture(ctx) {
   const command = "get architecture";
   const config = configOf(ctx.cwd);
   const target = targetOf(command, config, ctx);
-  if (target === null) return;
+  if (target === null)
+    return;
   const file = readDocument(target.path, config.docRoot);
   const doc = parseArchitectureForRead(file.text);
   const warnings = [
@@ -4015,48 +3974,33 @@ function runGetArchitecture(ctx) {
   noteWarnings(warnings);
   const section = stringFlag(ctx.flags, "section");
   if (file.outside) {
-    emitReadFailure(
-      command,
-      "outside_root",
-      outsideDocumentMessage(target.path),
-      {
-        path: target.path,
-        exists: false,
-        section: section ?? null,
-        warnings
-      }
-    );
+    emitReadFailure(command, "outside_root", outsideDocumentMessage(target.path), {
+      path: target.path,
+      exists: false,
+      section: section ?? null,
+      warnings
+    });
     return;
   }
   if (!file.exists) {
-    emitReadFailure(
-      command,
-      "not_created",
-      `${target.path} \u306F\u672A\u4F5C\u6210\u3067\u3059\u3002stage-architecture${target.path === config.architecturePath ? "" : ` --architecture ${target.relative}`} \u3067\u65B0\u898F\u4F5C\u6210\u306E diff \u3092\u53D6\u5F97\u3067\u304D\u307E\u3059\u3002`,
-      {
-        path: target.path,
-        exists: false,
-        section: section ?? null,
-        warnings
-      }
-    );
+    emitReadFailure(command, "not_created", `${target.path} は未作成です。stage-architecture${target.path === config.architecturePath ? "" : ` --architecture ${target.relative}`} で新規作成の diff を取得できます。`, {
+      path: target.path,
+      exists: false,
+      section: section ?? null,
+      warnings
+    });
     return;
   }
-  if (section !== void 0) {
+  if (section !== undefined) {
     const found = findSection(doc, section.trim());
-    if (found === void 0) {
-      emitReadFailure(
-        command,
-        "section_not_found",
-        `\u30BB\u30AF\u30B7\u30E7\u30F3\u300C${section}\u300D\u306F ${target.path} \u306B\u3042\u308A\u307E\u305B\u3093\u3002`,
-        {
-          path: target.path,
-          exists: true,
-          section,
-          headings: doc.sections.map((s) => s.heading),
-          warnings
-        }
-      );
+    if (found === undefined) {
+      emitReadFailure(command, "section_not_found", `セクション「${section}」は ${target.path} にありません。`, {
+        path: target.path,
+        exists: true,
+        section,
+        headings: doc.sections.map((s) => s.heading),
+        warnings
+      });
       return;
     }
     emitResult(command, {
@@ -4084,7 +4028,8 @@ function runGetArchitecture(ctx) {
     exists: true,
     lineCount,
     lineLimit: ARCHITECTURE_LINE_LIMIT,
-    eol: doc.eol === "\r\n" ? "crlf" : "lf",
+    eol: doc.eol === `\r
+` ? "crlf" : "lf",
     preamble: doc.preamble,
     headings: doc.sections.map((s) => s.heading),
     sections: doc.sections.map((s) => ({ heading: s.heading, body: s.body })),
@@ -4096,7 +4041,8 @@ function runGetDomains(ctx) {
   const command = "get domains";
   const config = configOf(ctx.cwd);
   const target = targetOf(command, config, ctx);
-  if (target === null) return;
+  if (target === null)
+    return;
   const file = readDocument(target.path, config.docRoot);
   const result = extractDomains(file.text);
   const warnings = [
@@ -4106,33 +4052,23 @@ function runGetDomains(ctx) {
   ];
   noteWarnings(warnings);
   if (file.outside) {
-    emitReadFailure(
-      command,
-      "outside_root",
-      outsideDocumentMessage(target.path),
-      {
-        path: target.path,
-        exists: false,
-        reason: "outside_root",
-        domains: null,
-        warnings
-      }
-    );
+    emitReadFailure(command, "outside_root", outsideDocumentMessage(target.path), {
+      path: target.path,
+      exists: false,
+      reason: "outside_root",
+      domains: null,
+      warnings
+    });
     return;
   }
   if (!result.ok) {
-    emitReadFailure(
-      command,
-      result.reason ?? "block_not_found",
-      result.message ?? "\u30C9\u30E1\u30A4\u30F3\u30DE\u30C3\u30D7\u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
-      {
-        path: target.path,
-        exists: file.exists,
-        reason: result.reason,
-        domains: null,
-        warnings
-      }
-    );
+    emitReadFailure(command, result.reason ?? "block_not_found", result.message ?? "ドメインマップを読めませんでした。", {
+      path: target.path,
+      exists: file.exists,
+      reason: result.reason,
+      domains: null,
+      warnings
+    });
     return;
   }
   emitResult(command, {
@@ -4146,7 +4082,7 @@ function runGetDomains(ctx) {
 }
 var GET_TARGETS = ["config", "architecture", "domains"];
 function runGet(target, ctx) {
-  const command = target === void 0 ? "get" : `get ${target}`;
+  const command = target === undefined ? "get" : `get ${target}`;
   try {
     switch (target) {
       case "config":
@@ -4159,12 +4095,7 @@ function runGet(target, ctx) {
         runGetDomains(ctx);
         return;
       default:
-        emitReadFailure(
-          command,
-          "unknown_target",
-          `get \u306E\u5BFE\u8C61\u306F ${GET_TARGETS.join(" / ")} \u306E\u3044\u305A\u308C\u304B\u3067\u3059(\u53D7\u9818: ${JSON.stringify(target ?? null)})\u3002`,
-          { targets: GET_TARGETS }
-        );
+        emitReadFailure(command, "unknown_target", `get の対象は ${GET_TARGETS.join(" / ")} のいずれかです(受領: ${JSON.stringify(target ?? null)})。`, { targets: GET_TARGETS });
         return;
     }
   } catch (error) {
@@ -4180,9 +4111,9 @@ function diffOps(a, b) {
   const m = b.length;
   const width = m + 1;
   const lcs = new Int32Array((n + 1) * width);
-  for (let i2 = n - 1; i2 >= 0; i2--) {
-    for (let j2 = m - 1; j2 >= 0; j2--) {
-      lcs[i2 * width + j2] = a[i2] === b[j2] ? lcs[(i2 + 1) * width + (j2 + 1)] + 1 : Math.max(lcs[(i2 + 1) * width + j2], lcs[i2 * width + (j2 + 1)]);
+  for (let i = n - 1;i >= 0; i--) {
+    for (let j = m - 1;j >= 0; j--) {
+      lcs[i * width + j] = a[i] === b[j] ? lcs[(i + 1) * width + (j + 1)] + 1 : Math.max(lcs[(i + 1) * width + j], lcs[i * width + (j + 1)]);
     }
   }
   const entries = [];
@@ -4233,19 +4164,21 @@ function unifiedDiff(beforeText, afterText, options = {}) {
     afterLines: b.length,
     maxLines: MAX_DIFF_LINES
   };
-  if (a.length === 0 && b.length === 0) return { ...base, unified: "" };
+  if (a.length === 0 && b.length === 0)
+    return { ...base, unified: "" };
   if (a.length > MAX_DIFF_LINES || b.length > MAX_DIFF_LINES) {
-    const reason = `\u884C\u6570\u304C\u4E0A\u9650 ${MAX_DIFF_LINES} \u3092\u8D85\u3048\u305F\u305F\u3081 unified diff \u3092\u7701\u7565\u3057\u305F(${a.length} \u884C \u2192 ${b.length} \u884C)\u3002sections \u306E before / after \u304B\u3089\u63D0\u793A\u3059\u308B\u3053\u3068\u3002`;
+    const reason = `行数が上限 ${MAX_DIFF_LINES} を超えたため unified diff を省略した(${a.length} 行 → ${b.length} 行)。sections の before / after から提示すること。`;
     return {
       ...base,
-      unified: `(\u5DEE\u5206\u3092\u7701\u7565\u3057\u307E\u3057\u305F: ${reason})`,
+      unified: `(差分を省略しました: ${reason})`,
       truncated: true,
       truncatedReason: reason
     };
   }
   const entries = diffOps(a, b);
   const changed = entries.map((e) => e.kind !== "eq");
-  if (!changed.includes(true)) return { ...base, unified: "" };
+  if (!changed.includes(true))
+    return { ...base, unified: "" };
   const hunks = [];
   let idx = 0;
   while (idx < entries.length) {
@@ -4263,7 +4196,8 @@ function unifiedDiff(beforeText, afterText, options = {}) {
         continue;
       }
       let run = k;
-      while (run < entries.length && !changed[run]) run++;
+      while (run < entries.length && !changed[run])
+        run++;
       if (run < entries.length && run - k <= context * 2) {
         k = run;
         continue;
@@ -4283,11 +4217,13 @@ function unifiedDiff(beforeText, afterText, options = {}) {
     let bCount = 0;
     for (const entry of slice) {
       if (entry.kind !== "add") {
-        if (aStart === 0) aStart = entry.aNo;
+        if (aStart === 0)
+          aStart = entry.aNo;
         aCount++;
       }
       if (entry.kind !== "del") {
-        if (bStart === 0) bStart = entry.bNo;
+        if (bStart === 0)
+          bStart = entry.bNo;
         bCount++;
       }
     }
@@ -4297,12 +4233,13 @@ function unifiedDiff(beforeText, afterText, options = {}) {
       out.push(`${prefix}${entry.line}`);
     }
   }
-  return { ...base, unified: out.join("\n") };
+  return { ...base, unified: out.join(`
+`) };
 }
 
 // src/cli/stage.ts
 function keyed(body) {
-  const seen = /* @__PURE__ */ new Map();
+  const seen = new Map;
   return splitSubsections(body ?? "").map((sub) => {
     const name = sub.heading ?? "";
     const n = seen.get(name) ?? 0;
@@ -4317,7 +4254,7 @@ function keyed(body) {
 }
 function wholeSection(section, beforeBody, afterBody) {
   const diff = unifiedDiff(beforeBody ?? "", afterBody ?? "", {
-    fromLabel: `${section} (\u73FE\u884C)`,
+    fromLabel: `${section} (現行)`,
     toLabel: `${section} (stage)`
   });
   return [
@@ -4334,7 +4271,7 @@ function wholeSection(section, beforeBody, afterBody) {
 function subsectionDiffs(section, beforeBody, afterBody) {
   const before = keyed(beforeBody);
   const after = keyed(afterBody);
-  const keys = (list) => list.map((s) => s.key).join("\0");
+  const keys = (list) => list.map((s) => s.key).join("\x00");
   if (keys(before) !== keys(after))
     return wholeSection(section, beforeBody, afterBody);
   const last = after.length - 1;
@@ -4343,9 +4280,9 @@ function subsectionDiffs(section, beforeBody, afterBody) {
     const text = (s) => `${s.line ?? ""}
 ${i === last ? s.body.replace(/\n+$/, "") : s.body}`;
     const changed = text(b) !== text(a);
-    const label = a.heading ?? "(\u5192\u982D)";
+    const label = a.heading ?? "(冒頭)";
     const diff = changed ? unifiedDiff(b.body, a.body, {
-      fromLabel: `${section} / ${label} (\u73FE\u884C)`,
+      fromLabel: `${section} / ${label} (現行)`,
       toLabel: `${section} / ${label} (stage)`
     }) : null;
     return {
@@ -4389,67 +4326,40 @@ function diffPayload(diff, sections) {
   };
 }
 function withTruncationNote(diff, reminder) {
-  if (!diff.truncated) return reminder;
-  return `${reminder} \u306A\u304A unified diff \u306F\u7701\u7565\u3055\u308C\u3066\u3044\u308B(diff.truncated)\u3002diff.sections[].subsections \u304B\u3089\u5C0F\u898B\u51FA\u3057\u3054\u3068\u306B\u63D0\u793A\u3059\u308B\u3053\u3068\u3002\u7701\u7565\u3055\u308C\u305F\u307E\u307E\u627F\u8A8D\u3092\u6C42\u3081\u306A\u3044\u3002`;
+  if (!diff.truncated)
+    return reminder;
+  return `${reminder} なお unified diff は省略されている(diff.truncated)。diff.sections[].subsections から小見出しごとに提示すること。省略されたまま承認を求めない。`;
 }
 function runStageArchitecture(ctx) {
   const command = "stage-architecture";
   const input = loadInputJson(ctx.flags);
   if (!input.ok) {
-    emitWriteFailure(
-      command,
-      input.error,
-      input.message,
-      { valid: false },
-      EXIT_USAGE
-    );
+    emitWriteFailure(command, input.error, input.message, { valid: false }, EXIT_USAGE);
     return;
   }
   if (!isPlainObject4(input.value)) {
-    emitWriteFailure(
-      command,
-      "invalid_input",
-      `${input.source} \u306E\u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u306F { sections: [{ heading, body } | { heading, remove: true }] } \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u3002`,
-      { valid: false },
-      EXIT_USAGE
-    );
+    emitWriteFailure(command, "invalid_input", `${input.source} のトップレベルは { sections: [{ heading, body } | { heading, remove: true }] } のオブジェクトである必要があります。`, { valid: false }, EXIT_USAGE);
     return;
   }
   const config = loadConfig(ctx.cwd);
   const resolved = resolveTarget(config, ctx.flags);
   if (!resolved.ok) {
-    emitWriteFailure(
-      command,
-      "unknown_architecture",
-      resolved.message,
-      { valid: false, stagingId: null },
-      EXIT_USAGE
-    );
+    emitWriteFailure(command, "unknown_architecture", resolved.message, { valid: false, stagingId: null }, EXIT_USAGE);
     return;
   }
   const { target } = resolved;
   const file = readDocument(target.path, config.docRoot);
   if (file.outside) {
-    emitWriteFailure(
-      command,
-      "outside_root",
-      outsideDocumentMessage(target.path),
-      { valid: false, stagingId: null, path: target.path }
-    );
+    emitWriteFailure(command, "outside_root", outsideDocumentMessage(target.path), { valid: false, stagingId: null, path: target.path });
     return;
   }
   if (!file.exists && file.warnings.length > 0) {
-    emitWriteFailure(
-      command,
-      "write_failed",
-      `${target.path} \u3092\u8AAD\u3081\u306A\u3044\u305F\u3081\u3001stage \u3057\u307E\u305B\u3093\u3002\u6A29\u9650\u3092\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`,
-      {
-        valid: false,
-        stagingId: null,
-        path: target.path,
-        warnings: file.warnings
-      }
-    );
+    emitWriteFailure(command, "write_failed", `${target.path} を読めないため、stage しません。権限を確かめてください。`, {
+      valid: false,
+      stagingId: null,
+      path: target.path,
+      warnings: file.warnings
+    });
     return;
   }
   const rawSections = input.value.sections;
@@ -4488,7 +4398,7 @@ function runStageArchitecture(ctx) {
     return;
   }
   const diff = unifiedDiff(file.text, update.text, {
-    fromLabel: `${target.relative} (\u73FE\u884C)`,
+    fromLabel: `${target.relative} (現行)`,
     toLabel: `${target.relative} (stage)`
   });
   const lineCount = countArchitectureLines(update.text);
@@ -4507,29 +4417,23 @@ function runStageArchitecture(ctx) {
     applied: update.applied,
     lineCount,
     lineLimit: ARCHITECTURE_LINE_LIMIT,
-    diff: diffPayload(
-      diff,
-      sectionDiffs(file.text, update.text, update.applied)
-    ),
+    diff: diffPayload(diff, sectionDiffs(file.text, update.text, update.applied)),
     expiresAt: new Date(staged.expiresAt).toISOString(),
     warnings,
     next: commandLine(`commit-architecture --staging-id ${staged.stagingId}`),
-    reminder: withTruncationNote(
-      diff,
-      "diff.sections[].subsections \u306E changed \u306A\u8981\u7D20\u3092\u5C0F\u898B\u51FA\u3057\u3054\u3068\u306B\u5168\u6587\u63D0\u793A\u3057\u3001\u5358\u4F4D\u3054\u3068\u306B\u30E6\u30FC\u30B6\u30FC\u306E\u627F\u8A8D\u3092\u5F97\u308B\u307E\u3067 commit-architecture \u3092\u5B9F\u884C\u3057\u306A\u3044\u3053\u3068\u3002CLI \u306F\u627F\u8A8D\u306E\u6709\u7121\u3092\u5224\u5B9A\u3067\u304D\u306A\u3044\u3002"
-    )
+    reminder: withTruncationNote(diff, "diff.sections[].subsections の changed な要素を小見出しごとに全文提示し、単位ごとにユーザーの承認を得るまで commit-architecture を実行しないこと。CLI は承認の有無を判定できない。")
   });
 }
 
 // src/cli/main.ts
-var READ_SUBCOMMANDS = /* @__PURE__ */ new Set(["get", "scan", "diff-architecture"]);
-var WRITE_SUBCOMMANDS = /* @__PURE__ */ new Set([
+var READ_SUBCOMMANDS = new Set(["get", "scan", "diff-architecture"]);
+var WRITE_SUBCOMMANDS = new Set([
   "stage-architecture",
   "commit-architecture",
   "init-config",
   "move-architecture"
 ]);
-var CHECK_SUBCOMMANDS = /* @__PURE__ */ new Set(["check"]);
+var CHECK_SUBCOMMANDS = new Set(["check"]);
 function emitUsage(command, message, exitCode) {
   emitResult(command, {
     ok: false,
@@ -4541,21 +4445,18 @@ function emitUsage(command, message, exitCode) {
       ...CHECK_SUBCOMMANDS
     ]
   });
-  for (const line of USAGE_LINES) note(line);
+  for (const line of USAGE_LINES)
+    note(line);
   process.exitCode = exitCode;
 }
 function main(argv, cwd = process.cwd()) {
   const { positionals, flags, errors } = parseArgs(argv);
   const subcommand = positionals[0];
-  const isRead = subcommand !== void 0 && READ_SUBCOMMANDS.has(subcommand);
-  const isWrite = subcommand !== void 0 && WRITE_SUBCOMMANDS.has(subcommand);
-  const isCheck = subcommand !== void 0 && CHECK_SUBCOMMANDS.has(subcommand);
-  if (subcommand === void 0 || !isRead && !isWrite && !isCheck) {
-    emitUsage(
-      "metatron",
-      subcommand === void 0 ? "\u30B5\u30D6\u30B3\u30DE\u30F3\u30C9\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044\u3002" : `\u4E0D\u660E\u306A\u30B5\u30D6\u30B3\u30DE\u30F3\u30C9: ${subcommand}`,
-      EXIT_USAGE
-    );
+  const isRead = subcommand !== undefined && READ_SUBCOMMANDS.has(subcommand);
+  const isWrite = subcommand !== undefined && WRITE_SUBCOMMANDS.has(subcommand);
+  const isCheck = subcommand !== undefined && CHECK_SUBCOMMANDS.has(subcommand);
+  if (subcommand === undefined || !isRead && !isWrite && !isCheck) {
+    emitUsage("metatron", subcommand === undefined ? "サブコマンドを指定してください。" : `不明なサブコマンド: ${subcommand}`, EXIT_USAGE);
     return;
   }
   if (errors.length > 0) {
@@ -4595,7 +4496,7 @@ function main(argv, cwd = process.cwd()) {
         runCheck(ctx);
         return;
       default:
-        emitUsage("metatron", `\u4E0D\u660E\u306A\u30B5\u30D6\u30B3\u30DE\u30F3\u30C9: ${subcommand}`, EXIT_USAGE);
+        emitUsage("metatron", `不明なサブコマンド: ${subcommand}`, EXIT_USAGE);
         return;
     }
   } catch (error) {
@@ -4604,13 +4505,7 @@ function main(argv, cwd = process.cwd()) {
       return;
     }
     if (isCheck) {
-      emitWriteFailure(
-        subcommand,
-        "internal_error",
-        messageOf(error),
-        {},
-        EXIT_INTERNAL
-      );
+      emitWriteFailure(subcommand, "internal_error", messageOf(error), {}, EXIT_INTERNAL);
       return;
     }
     emitWriteFailure(subcommand, "internal_error", messageOf(error), {
