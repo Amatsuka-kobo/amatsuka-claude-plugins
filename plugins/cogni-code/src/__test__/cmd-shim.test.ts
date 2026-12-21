@@ -8,6 +8,7 @@ import type { ServerDefinition } from "../config.js"
 import { LanguageServer } from "../language-server.js"
 import { DEFAULT_TIMINGS } from "../timings.js"
 import { shimTarget } from "../windows-command.js"
+import { nodeExecPath } from "./helpers/node.js"
 import { RM } from "./helpers/rm.js"
 
 const ON_CI_WINDOWS = process.platform === "win32" && !!process.env.CI
@@ -21,13 +22,15 @@ afterAll(async () => {
 }, 120_000)
 
 /** npm の本体。npm.cmd は、spawn で起動できない */
-const npmCli = path.join(
-  path.dirname(process.execPath),
-  "node_modules",
-  "npm",
-  "bin",
-  "npm-cli.js"
-)
+function npmCli(): string {
+  return path.join(
+    path.dirname(nodeExecPath()),
+    "node_modules",
+    "npm",
+    "bin",
+    "npm-cli.js"
+  )
+}
 
 /** created は、プロセスが始まった時刻(FILETIME)。pid の使い回しを見分ける */
 type Process = {
@@ -127,8 +130,8 @@ function npmInstall(...packages: string[]): string {
   dirs.push(dir)
   fs.writeFileSync(path.join(dir, "package.json"), '{"private":true}')
   execFileSync(
-    process.execPath,
-    [npmCli, "install", "--no-audit", "--no-fund", ...packages],
+    nodeExecPath(),
+    [npmCli(), "install", "--no-audit", "--no-fund", ...packages],
     { cwd: dir, stdio: "pipe", timeout: 150000 }
   )
   return path.join(dir, "node_modules", ".bin")
@@ -160,9 +163,9 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
     )
     dirs.push(prefix)
     execFileSync(
-      process.execPath,
+      nodeExecPath(),
       [
-        npmCli,
+        npmCli(),
         "install",
         "--global",
         "--prefix",
@@ -190,7 +193,7 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
       command,
       args: ["--stdio"],
       extensionToLanguage: { [extension]: languageId },
-      env: { PATH: [bin, path.dirname(process.execPath)].join(path.delimiter) },
+      env: { PATH: [bin, path.dirname(nodeExecPath())].join(path.delimiter) },
       source: "user"
     }
     const server = await LanguageServer.start(
@@ -242,7 +245,7 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
     // 2つのテストで、npm install を1回にする
     pnpmCli ??= path.join(npmInstall(PNPM), "..", "pnpm", "bin", "pnpm.mjs")
     const cli = pnpmCli
-    execFileSync(process.execPath, [cli, ...args], {
+    execFileSync(nodeExecPath(), [cli, ...args], {
       cwd,
       stdio: "pipe",
       timeout: 200000
@@ -361,7 +364,7 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
     const yarnJs = path.join(yarnBin, "..", "yarn", "bin", "yarn.js")
     const bin = installWith((dir) => {
       execFileSync(
-        process.execPath,
+        nodeExecPath(),
         [yarnJs, "add", TS_LANGUAGE_SERVER, TYPESCRIPT, PYRIGHT],
         { cwd: dir, stdio: "pipe", timeout: 200000 }
       )
@@ -384,7 +387,7 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
       command: "typescript-language-server",
       args: ["--stdio"],
       extensionToLanguage: { ".ts": "typescript" },
-      env: { PATH: [bin, path.dirname(process.execPath)].join(path.delimiter) },
+      env: { PATH: [bin, path.dirname(nodeExecPath())].join(path.delimiter) },
       source: "user"
     }
     const options = { preferLocalBin: false }

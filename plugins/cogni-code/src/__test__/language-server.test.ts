@@ -13,6 +13,7 @@ import {
   type StartOptions
 } from "../language-server.js"
 import { DEFAULT_TIMINGS, type Timings } from "../timings.js"
+import { nodeExecPath } from "./helpers/node.js"
 import { RM } from "./helpers/rm.js"
 
 const FAKE = fileURLToPath(
@@ -312,7 +313,7 @@ describe("起動", () => {
           // 偽の言語サーバーのパスは、.cmd が指す。args には書かない
           args: e.def.args.slice(1),
           env: {
-            PATH: [path.join(base, "bin"), path.dirname(process.execPath)].join(
+            PATH: [path.join(base, "bin"), path.dirname(nodeExecPath())].join(
               path.delimiter
             )
           }
