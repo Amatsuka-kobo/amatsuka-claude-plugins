@@ -237,8 +237,11 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
    * npm で一時ディレクトリに入れた pnpm を、node で実行する。pnpm.cmd は、spawn で起動できない。
    * npm が作る pnpm.cmd は、スクリプトでなく pnpm.exe を指す。読める形ではない。本体を使う
    */
+  let pnpmCli: string | undefined
   function runPnpm(args: string[], cwd: string): void {
-    const cli = path.join(npmInstall(PNPM), "..", "pnpm", "bin", "pnpm.mjs")
+    // 2つのテストで、npm install を1回にする
+    pnpmCli ??= path.join(npmInstall(PNPM), "..", "pnpm", "bin", "pnpm.mjs")
+    const cli = pnpmCli
     execFileSync(process.execPath, [cli, ...args], {
       cwd,
       stdio: "pipe",

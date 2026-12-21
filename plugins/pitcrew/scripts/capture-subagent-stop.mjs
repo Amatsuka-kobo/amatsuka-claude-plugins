@@ -144,12 +144,18 @@ import { execFileSync } from "node:child_process";
 import fs3 from "node:fs";
 import os from "node:os";
 import path3 from "node:path";
+function pathKey() {
+  return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+}
 function git(projectDir, args, env) {
+  const gitPath = (process.env[pathKey()] ?? "").split(path3.delimiter).filter((e) => path3.isAbsolute(e)).join(path3.delimiter);
+  if (gitPath === "")
+    throw new Error("git を探す PATH が空");
   return execFileSync("git", args, {
     cwd: projectDir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
-    env: { ...process.env, ...env }
+    env: { ...process.env, ...env, [pathKey()]: gitPath }
   });
 }
 function snapshotWorktree(projectDir) {
