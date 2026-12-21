@@ -233,19 +233,11 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
   }
 
   /**
-   * PATH の pnpm を、node で実行する。pnpm.cmd は、spawn で起動できない。
-   * ランナーの pnpm.cmd は、npm が作ったもので、スクリプトでなく pnpm.exe を指す。読める形ではない。隣の本体を使う
+   * npm で一時ディレクトリに入れた pnpm を、node で実行する。pnpm.cmd は、spawn で起動できない。
+   * npm が作る pnpm.cmd は、スクリプトでなく pnpm.exe を指す。読める形ではない。本体を使う
    */
   function runPnpm(args: string[], cwd: string): void {
-    const cli = (process.env.PATH ?? "")
-      .split(path.delimiter)
-      .map((dir) => path.join(dir, "node_modules", "pnpm", "bin", "pnpm.mjs"))
-      .find((file) => fs.existsSync(file))
-    // ワークフローは、pnpm を、npm のグローバルに入れる。入れ方を変えたら、ここを直す
-    if (!cli)
-      throw new Error(
-        "pnpm の本体(node_modules/pnpm/bin/pnpm.mjs)が、PATH の要素の隣に無い"
-      )
+    const cli = path.join(npmInstall(PNPM), "..", "pnpm", "bin", "pnpm.mjs")
     execFileSync(process.execPath, [cli, ...args], {
       cwd,
       stdio: "pipe",
@@ -254,6 +246,7 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
   }
 
   const YARN = "yarn@1.22.22"
+  const PNPM = "pnpm@12.29.0"
 
   test("npm で入れた pyright-langserver を、起動して、止める", async () => {
     const bin = npmInstall(PYRIGHT)

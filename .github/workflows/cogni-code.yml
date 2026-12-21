@@ -44,11 +44,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: mise.toml
-      # pnpm のバージョンは、mise.toml の値を使う。mise.toml の書き方が変わって読めなければ、ここで失敗する
-      - run: |
-          version="$(sed -n 's/^pnpm = "\(.*\)"$/\1/p' mise.toml)"
-          test -n "$version"
-          npm install --global "pnpm@$version"
       # bun・deno・zig のバージョンは、mise.toml の値を使う。zig は bin/cogni-code-mcp.exe をソースから作り直して照合する
       - id: versions
         run: |
@@ -66,9 +61,9 @@ jobs:
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ steps.versions.outputs.zig }}
-      - run: pnpm install --frozen-lockfile
+      - run: bun install --frozen-lockfile
       # 3つの実行環境と zig が揃っていなければ、ランチャーと .exe のテストを失敗させる
-      - run: pnpm vitest run plugins/cogni-code
+      - run: bunx vitest run plugins/cogni-code
         env:
           LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"
       # Claude Code の本体は Bun で動く。Windows で、Git Bash を PATH から外し、Bun の spawn から拡張子の無いパスで .exe が起動することを確かめる
