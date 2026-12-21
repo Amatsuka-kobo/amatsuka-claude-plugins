@@ -111,7 +111,8 @@ const hookCases = fs
             event,
             matcher: g.matcher ?? "",
             command: h.command as string,
-            id: `${plugin}-${event}-${gi}-${hi}`
+            id: `${plugin}-${event}-${gi}-${hi}`,
+            key: [plugin, event, g.matcher].filter(Boolean).join(" ")
           }))
       )
     )
@@ -174,6 +175,61 @@ function hookInput(event: string, matcher: string, project: string) {
   return input
 }
 
+type Fixture = {
+  env?: Record<string, string>
+  input?: Record<string, unknown>
+  /** プロジェクトからの相対パスと中身 */
+  files?: Record<string, string>
+}
+
+/**
+ * 最小の入力では何も出さずに終わるプラグインに、出力を返す入力を1行ずつ与える。
+ * 出力が無いと、hook が本来の処理まで進んだかを確かめられない。キーは「プラグイン イベント matcher」
+ */
+const fixtures: Record<string, Fixture> = {
+  "agent-policy SessionStart": {
+    env: { AMATSUKA_AGENT_AUTO_INJECTION: "claude" }
+  },
+  "better-agentics SessionStart": {
+    env: { AMATSUKA_AGENT_ENABLE_ORCHESTRATION: "1" }
+  },
+  "chat-history Stop": {
+    files: {
+      "docs/chat/.keep": "",
+      "transcript.jsonl": `${JSON.stringify({ type: "user", message: { role: "user", content: "質問です" } })}\n`
+    }
+  },
+  "codiel PreToolUse Bash": {
+    input: {
+      tool_input: { command: "git push --force origin feature" }
+    }
+  },
+  "guidepost Stop": {
+    files: {
+      ".guidepost/queue/questions/20260727T120000000.md":
+        "---\ntourId: 20260727-120000-abcdef0\nstopId: stop-02\ncreatedAt: 2026-07-27T12:00:00.000Z\n---\nこの変更が必要な理由は？\n"
+    }
+  },
+  "pitcrew Stop": {
+    files: {
+      ".pitcrew/comments/c-001.md": "---\nurgency: normal\n---\n通常のやつ。\n"
+    }
+  },
+  "prefetch UserPromptSubmit": {
+    files: {
+      ".prefetch/manifest.md":
+        "| fr-1 | 予測 | 条件 | running | .prefetch/fr-1/result.md |\n"
+    }
+  },
+  "raphael PreToolUse Bash|Edit|Write": {
+    input: { tool_input: { command: "pnpm test -- --run" } },
+    files: {
+      ".raphael/antibodies/ab-2026-0724-001.md":
+        '---\nid: ab-2026-0724-001\ncreated: 2026-07-24\nsource: "manual"\ntrigger:\n  event: PreToolUse\n  tool: Bash\n  pattern: "pnpm test"\nstatus: active\nexpires: 2099-08-23\n---\n\nRun the focused test first.\n'
+    }
+  }
+}
+
 type Shell = {
   name: string
   run: (
@@ -226,17 +282,33 @@ function runHook(
   searchPath: string
 ) {
   const dirs = freshDirs(path.join(tmp, c.id))
+  const fixture = fixtures[c.key] ?? {}
+  for (const [rel, content] of Object.entries(fixture.files ?? {})) {
+    const file = path.join(dirs.project, rel)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, content)
+  }
   const r = shell.run(
     c.command,
-    makeEnv(runtime, searchPath, dirs, path.join(pluginsDir, c.plugin)),
+    {
+      ...makeEnv(runtime, searchPath, dirs, path.join(pluginsDir, c.plugin)),
+      ...fixture.env
+    },
     dirs.project,
-    JSON.stringify(hookInput(c.event, c.matcher, dirs.project))
+    JSON.stringify({
+      ...hookInput(c.event, c.matcher, dirs.project),
+      ...fixture.input
+    })
   )
   return {
     status: r.status,
-    // PowerShell は出力の改行を CRLF にすることがある
+    // PowerShell は出力の改行を CRLF にすることがある。chat-history は実行ごとに UUID を振るので、比べる前に伏せる
     stdout: String(r.stdout ?? "")
       .replace(/\r\n/g, "\n")
+      .replace(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
+        "<uuid>"
+      )
       .trimEnd(),
     stderr: String(r.stderr ?? "") + (r.error ? String(r.error) : "")
   }
@@ -281,6 +353,21 @@ describe("実行環境の揃い", () => {
       )
     expect(new Set(hookCases.map((c) => c.plugin))).toEqual(new Set(withHooks))
   })
+
+  test("入力の上書きは hooks.json にある1行を指す", () => {
+    const keys = new Set(hookCases.map((c) => c.key))
+    for (const key of Object.keys(fixtures)) expect(keys).toContain(key)
+  })
+
+  test("どのプラグインにも、node の基準で出力を返す1行がある", () => {
+    const silent = [...new Set(hookCases.map((c) => c.plugin))].filter(
+      (plugin) =>
+        hookCases
+          .filter((c) => c.plugin === plugin)
+          .every((c) => referenceOf(c).stdout === "")
+    )
+    expect(silent).toEqual([])
+  }, 300_000)
 })
 
 describe("hooks.json の1行", () => {
