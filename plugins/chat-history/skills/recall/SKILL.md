@@ -1,6 +1,7 @@
 ---
 name: recall
 description: ユーザーが過去の会話記録の検索・参照を依頼したとき(「あの決定の経緯を調べて」「〜について過去の記録を探して」等)に必ず使用するスキル。docs/chat/ の記録から決定の経緯・失敗の記録を検索し、出典付きで要約して返す。明示的な依頼があったときのみ使い、自律的には発動しない。
+allowed-tools: Bash(chat-history-run find-chat-records.mjs *), PowerShell(chat-history-run find-chat-records.mjs *)
 ---
 
 # Chat Recall — 会話記録の検索・参照
@@ -28,7 +29,7 @@ docs/chat/ に蓄積された会話記録から「何を・いつ・なぜ決め
 ### 3. 候補の絞り込み
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/find-chat-records.mjs" [--since YYYY-MM-DD] [--user <name>] <keyword>...
+chat-history-run find-chat-records.mjs [--since YYYY-MM-DD] [--user '<name>'] '<keyword>'...
 ```
 
 - 既定では全ユーザーの記録を検索する。ユーザーが「自分の会話だけ」と指定したときだけ `--user` に git のユーザー名(`git config user.name`)を渡す

@@ -103,7 +103,7 @@ function main(): void {
   const file = args[0]
   if (!file || file.startsWith("--") || !fs.existsSync(file)) {
     console.error(
-      "usage: node extract-conversation.mjs <transcript.jsonl> [--since-line <N>] [--worker <name>]"
+      "usage: chat-history-run extract-conversation.mjs <transcript.jsonl> [--since-line <N>] [--worker <name>]"
     )
     process.exitCode = 1
     return
