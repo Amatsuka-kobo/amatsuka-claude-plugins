@@ -235,7 +235,7 @@ function gitRevParse(cwd, args) {
     const out = res.stdout?.trim();
     if (!out)
       return null;
-    return path.resolve(out);
+    return path.resolve(cwd, out);
   } catch {
     return null;
   }

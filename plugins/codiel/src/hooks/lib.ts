@@ -396,7 +396,8 @@ function gitRevParse(cwd: string, args: string[]): string | null {
     if (res.status !== 0) return null
     const out = res.stdout?.trim()
     if (!out) return null
-    return path.resolve(out)
+    // --git-common-dir などは、起動した cwd からの相対パスで返ることがある
+    return path.resolve(cwd, out)
   } catch {
     return null
   }

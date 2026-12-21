@@ -4,6 +4,7 @@ import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { gitMainToplevel } from "../lib.js"
 import { hook } from "./helpers/guard-bash-fixtures.js"
 import { git } from "./helpers/run-setup.js"
 
@@ -213,6 +214,42 @@ test("/tmp そのもの・ドライブのルート・WSL の Windows のホー�
     "rm -rf /mnt/c/Users/someone/AppData/Local/Temp/x"
   ])
     expect(verdict(root, command), command).toBe(undefined)
+})
+
+test("主の作業ツリーのルートは、hook の cwd と違うサブディレクトリから求めても正しい", () => {
+  const root = newProject()
+  fs.mkdirSync(path.join(root, "sub"))
+  expect(gitMainToplevel(path.join(root, "sub"))).toBe(root)
+  expect(gitMainToplevel(root)).toBe(root)
+})
+
+test("WSL の Windows のシステムのディレクトリは、大文字と小文字を区別せずに止める", () => {
+  const root = newProject()
+  for (const command of [
+    "rm -rf /mnt/c/Users",
+    "rm -rf /mnt/c/users/someone",
+    "rm -rf /mnt/c/Windows",
+    "rm -rf '/mnt/c/Program Files'",
+    "rm -rf /mnt/c/ProgramData"
+  ])
+    expect(verdict(root, command), command).toBe("deny")
+})
+
+test("extglob・大文字と小文字の違い・/media/<user>・macOS の実体の書き方でも止める", () => {
+  const root = newProject()
+  for (const command of [
+    "rm -rf /!(tmp)",
+    "rm -rf ~/!(zz)",
+    `rm -rf ${root}/@(.git)`,
+    `rm -rf ${root}/.GIT`,
+    `rm -rf ${root}/.Claude/worktrees/x`,
+    "rm -rf /USR",
+    "rm -rf /media/someone",
+    "rm -rf /media/someone/*",
+    "rm -rf /private/etc",
+    "rm -rf /lib32"
+  ])
+    expect(verdict(root, command), command).toBe("deny")
 })
 
 test("git の問い合わせが失敗しても、.git を持つ祖先をたどって作業ツリーを守る", () => {
