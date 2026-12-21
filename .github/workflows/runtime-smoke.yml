@@ -1,4 +1,4 @@
-# 全プラグインの hooks.json の1行と MCP サーバーの宣言を、3つの OS と Node.js・Bun・Deno のそれぞれで実際に動かす。
+# 全プラグインの hooks.json・grok-hooks.json の1行と MCP サーバーの宣言を、3つの OS と Node.js・Bun・Deno のそれぞれで実際に動かす。
 # 各ジョブは選んだ実行環境だけを PATH に残して流し、node で流した結果と出力が一致することを確かめる。
 # 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の1〜3と5を参照。
 name: runtime-smoke
@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   smoke:
-    name: smoke (${{ matrix.os }}, ${{ matrix.runtime }})
+    name: smoke (${{ matrix.os }}, ${{ matrix.runtime }}${{ matrix.node && format(', Node.js {0}', matrix.node) || '' }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -37,6 +37,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         runtime: [node, bun, deno]
+        # 空なら mise.toml の Node.js を使う
+        node: [""]
+        # 配布物は Node.js 22 以上で動く形に保つので、下限でも流す
+        include:
+          - os: ubuntu-latest
+            runtime: node
+            node: "22"
     defaults:
       run:
         shell: bash
@@ -46,8 +53,10 @@ jobs:
         with:
           persist-credentials: false
       # node は、選んだ実行環境の結果と比べる基準にも使うので、どのジョブでも入れる
+      # node-version が空でなければ、node-version-file より優先される
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          node-version: ${{ matrix.node }}
           node-version-file: mise.toml
       # bun と deno のバージョンは、mise.toml の値を使う
       - id: versions
