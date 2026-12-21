@@ -137,7 +137,10 @@ setup の「外す役割の見直し」で選んだ役割は、委譲先の候�
 ## 動作の前提と限界
 
 - Claude Code 2.1.302 以上(fork の既定)。呼び出しごとの `effort` は 2.1.292、`omitClaudeMd` は 2.1.271、`experimental.cacheTtl` は 2.1.248 から使えます。
-- Node.js 22 以上
+- JavaScript の実行環境は、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも使えます。SessionStart・SubagentStart の hook が対象で、環境変数 `AMATSUKA_JS_RUNTIME` で選び、未設定なら Node.js を使います。スキルから呼ぶ `pick-delegate`・`setup` のスクリプトは、今は Node.js で起動します。
+  - 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
+  - Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
+  - Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。サンドボックスの中の PowerShell ツールからは、スクリプトを起動できません。
 - TypeSafe AI の API キーは任意です。キーが無いときは、判断の分かれる作業でオーケストレーターの選択がユーザーの意図からずれやすくなります。オーケストレーターが Sonnet のときに、この差が大きくなります。TypeSafe AI は 2026-09-22 から新規サインアップを停止しています。
 - Standard Agent モードでは、委譲先のツールを絞れません。読み取りの役割が書き込まないことは、規律でしか担保できません。
 - `omitClaudeMd` と 1 時間のキャッシュは、Custom Agent モードの定義にしか効きません。
