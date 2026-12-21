@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm -r build",
+    "build": "bun run --filter '*' build",
     "test": "vitest run",
     "test:changed": "bash scripts/test-changed.sh",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.build.json",
@@ -18,5 +18,27 @@
     "tsx": "^4.22.4",
     "typescript": "^6.0.3",
     "vitest": "^4.1.10"
-  }
+  },
+  "workspaces": [
+    "plugins/agent-policy",
+    "plugins/basic-design",
+    "plugins/codiel",
+    "plugins/chat-history",
+    "plugins/gh-utility",
+    "plugins/pitcrew",
+    "plugins/raphael",
+    "plugins/prefetch",
+    "plugins/guidepost",
+    "plugins/prompt-smith",
+    "plugins/metatron",
+    "plugins/jevriel",
+    "plugins/native-japanese",
+    "plugins/better-agentics",
+    "plugins/cogni-code",
+    "plugins/webcraft",
+    "plugins/raziel"
+  ],
+  "trustedDependencies": [
+    "esbuild"
+  ]
 }

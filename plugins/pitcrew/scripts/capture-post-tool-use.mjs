@@ -2,7 +2,7 @@
 
 // src/hooks/capture-post-tool-use.ts
 import fs7 from "node:fs";
-import path9 from "node:path";
+import path10 from "node:path";
 
 // src/lib/atomic.ts
 import crypto from "node:crypto";
@@ -279,12 +279,19 @@ function summarizeOutput(output, maxLines = 120) {
 
 // src/lib/git.ts
 import { execFileSync } from "node:child_process";
+import path5 from "node:path";
+function pathKey() {
+  return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+}
 function git(projectDir, args, env) {
+  const gitPath = (process.env[pathKey()] ?? "").split(path5.delimiter).filter((e) => path5.isAbsolute(e)).join(path5.delimiter);
+  if (gitPath === "")
+    throw new Error("git を探す PATH が空");
   return execFileSync("git", args, {
     cwd: projectDir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
-    env: { ...process.env, ...env }
+    env: { ...process.env, ...env, [pathKey()]: gitPath }
   });
 }
 function headCommit(projectDir) {
@@ -297,7 +304,7 @@ function headCommit(projectDir) {
 
 // src/lib/hook-io.ts
 import fs5 from "node:fs";
-import path5 from "node:path";
+import path6 from "node:path";
 function readStdinSync() {
   try {
     return JSON.parse(fs5.readFileSync(0, "utf8"));
@@ -310,17 +317,17 @@ function resolveProjectDir(input) {
 }
 function logError(projectDir, context, err) {
   try {
-    const logDir = path5.join(pitcrewDir(projectDir), "log");
+    const logDir = path6.join(pitcrewDir(projectDir), "log");
     fs5.mkdirSync(logDir, { recursive: true });
     const message = err instanceof Error ? err.stack ?? err.message : String(err);
-    fs5.appendFileSync(path5.join(logDir, "errors.log"), `${new Date().toISOString()} [${context}] ${message}
+    fs5.appendFileSync(path6.join(logDir, "errors.log"), `${new Date().toISOString()} [${context}] ${message}
 `);
   } catch {}
 }
 
 // src/lib/lock.ts
 import fs6 from "node:fs";
-import path6 from "node:path";
+import path7 from "node:path";
 function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
@@ -368,10 +375,10 @@ function withRunLock(projectDir, fn, opts = {}) {
     staleMs: opts.staleMs ?? 1e4,
     retryIntervalMs: opts.retryIntervalMs ?? 50
   };
-  const lockFile = path6.join(pitcrewDir(projectDir), "run.lock");
+  const lockFile = path7.join(pitcrewDir(projectDir), "run.lock");
   let acquired = false;
   try {
-    fs6.mkdirSync(path6.dirname(lockFile), { recursive: true });
+    fs6.mkdirSync(path7.dirname(lockFile), { recursive: true });
     acquired = acquire(lockFile, resolved);
   } catch {
     acquired = false;
@@ -387,7 +394,7 @@ function withRunLock(projectDir, fn, opts = {}) {
 }
 
 // src/lib/review.ts
-import path7 from "node:path";
+import path8 from "node:path";
 var MAX_BODY_LINES = 600;
 function slugify(text) {
   const s = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
@@ -449,14 +456,14 @@ function renderReviewItem(id, item, now) {
 }
 function writeReviewItem(projectDir, run, item) {
   const id = String(run.nextReviewId).padStart(3, "0");
-  const slugSource = item.paths[0] ? path7.basename(item.paths[0]) : item.title;
-  const file = path7.join(pitcrewDir(projectDir), "review", `${id}-${item.type}-${slugify(slugSource)}.md`);
+  const slugSource = item.paths[0] ? path8.basename(item.paths[0]) : item.title;
+  const file = path8.join(pitcrewDir(projectDir), "review", `${id}-${item.type}-${slugify(slugSource)}.md`);
   writeFileAtomic(file, renderReviewItem(id, item, new Date));
   return { file, id, run: { ...run, nextReviewId: run.nextReviewId + 1 } };
 }
 
 // src/lib/tools.ts
-import path8 from "node:path";
+import path9 from "node:path";
 var WHOLE_TOOLS = new Set(["Write", "write"]);
 var EDIT_TOOLS = new Set(["Edit", "search_replace"]);
 var SHELL_TOOLS = new Set(["Bash", "run_terminal_command"]);
@@ -471,7 +478,7 @@ function patchTargets(patch, cwd) {
     const file = PATCH_FILE.exec(line);
     if (file) {
       targets.push({
-        filePath: path8.resolve(cwd, file[2].trim()),
+        filePath: path9.resolve(cwd, file[2].trim()),
         whole: file[1] === "Add"
       });
       continue;
@@ -479,7 +486,7 @@ function patchTargets(patch, cwd) {
     const moved = PATCH_MOVE.exec(line);
     const last = targets.at(-1);
     if (moved && last)
-      last.filePath = path8.resolve(cwd, moved[1].trim());
+      last.filePath = path9.resolve(cwd, moved[1].trim());
   }
   return targets;
 }
@@ -500,7 +507,7 @@ function writeTargets(input, projectDir) {
   const newString = toolInput.new_string;
   return [
     {
-      filePath: path8.resolve(cwd, filePath),
+      filePath: path9.resolve(cwd, filePath),
       whole: WHOLE_TOOLS.has(name),
       ...typeof oldString === "string" && typeof newString === "string" ? { oldString, newString } : {}
     }
@@ -510,8 +517,8 @@ function writeTargets(input, projectDir) {
 // src/hooks/capture-post-tool-use.ts
 function captureArtifact(projectDir, input, config, target) {
   const filePath = target.filePath;
-  const rel = path9.relative(projectDir, filePath).replaceAll("\\", "/");
-  if (rel.startsWith("..") || path9.isAbsolute(rel))
+  const rel = path10.relative(projectDir, filePath).replaceAll("\\", "/");
+  if (rel.startsWith("..") || path10.isAbsolute(rel))
     return;
   if (!isArtifactPath(rel, config.artifactGlobs))
     return;

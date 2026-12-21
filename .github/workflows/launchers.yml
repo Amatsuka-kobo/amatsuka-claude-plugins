@@ -42,10 +42,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: mise.toml
-      - run: |
-          version="$(sed -n 's/^pnpm = "\(.*\)"$/\1/p' mise.toml)"
-          test -n "$version"
-          npm install --global "pnpm@$version"
       # bun と deno のバージョンは、mise.toml の値を使う
       - id: versions
         run: |
@@ -60,8 +56,8 @@ jobs:
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: ${{ steps.versions.outputs.deno }}
-      - run: pnpm install --frozen-lockfile
+      - run: bun install --frozen-lockfile
       # 3つの実行環境が揃っていなければ、テストを失敗させる
-      - run: pnpm vitest run plugins/agent-policy/src/__test__/launchers.test.ts
+      - run: bun run vitest run plugins/agent-policy/src/__test__/launchers.test.ts
         env:
           LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"

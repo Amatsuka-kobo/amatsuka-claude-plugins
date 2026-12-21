@@ -137,12 +137,13 @@ function npmInstall(...packages: string[]): string {
 // パッケージマネージャーが作る .cmd を、Windows のランナーで作って確かめる。ネットワークを使う
 describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd", () => {
   test("pnpm が作る .cmd から、スクリプトを読める", () => {
-    const bin = path.resolve("node_modules", ".bin")
-    const name = fs.readdirSync(bin).find((entry) => /^tsc\.cmd$/i.test(entry))
-    expect(name).toBeDefined()
-    const text = fs.readFileSync(path.join(bin, name ?? ""), "utf8")
+    // このリポジトリの node_modules は Bun が作るので、.cmd が無い。一時ディレクトリに pnpm で入れる
+    const bin = installWith((dir) => runPnpm(["add", TYPESCRIPT], dir), {
+      "pnpm-workspace.yaml": "packages: []\n"
+    })
+    const text = fs.readFileSync(path.join(bin, "tsc.cmd"), "utf8")
     expect(shimTarget(text), text).toBe("..\\typescript\\bin\\tsc")
-  })
+  }, 240000)
 
   test("npm が作る .cmd から、スクリプトを読める。.cmd は、そのままでは起動できない", () => {
     const bin = npmInstall(SEMVER)
@@ -233,19 +234,14 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
   }
 
   /**
-   * PATH の pnpm を、node で実行する。pnpm.cmd は、spawn で起動できない。
-   * ランナーの pnpm.cmd は、npm が作ったもので、スクリプトでなく pnpm.exe を指す。読める形ではない。隣の本体を使う
+   * npm で一時ディレクトリに入れた pnpm を、node で実行する。pnpm.cmd は、spawn で起動できない。
+   * npm が作る pnpm.cmd は、スクリプトでなく pnpm.exe を指す。読める形ではない。本体を使う
    */
+  let pnpmCli: string | undefined
   function runPnpm(args: string[], cwd: string): void {
-    const cli = (process.env.PATH ?? "")
-      .split(path.delimiter)
-      .map((dir) => path.join(dir, "node_modules", "pnpm", "bin", "pnpm.mjs"))
-      .find((file) => fs.existsSync(file))
-    // ワークフローは、pnpm を、npm のグローバルに入れる。入れ方を変えたら、ここを直す
-    if (!cli)
-      throw new Error(
-        "pnpm の本体(node_modules/pnpm/bin/pnpm.mjs)が、PATH の要素の隣に無い"
-      )
+    // 2つのテストで、npm install を1回にする
+    pnpmCli ??= path.join(npmInstall(PNPM), "..", "pnpm", "bin", "pnpm.mjs")
+    const cli = pnpmCli
     execFileSync(process.execPath, [cli, ...args], {
       cwd,
       stdio: "pipe",
@@ -254,6 +250,7 @@ describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd
   }
 
   const YARN = "yarn@1.22.22"
+  const PNPM = "pnpm@12.29.0"
 
   test("npm で入れた pyright-langserver を、起動して、止める", async () => {
     const bin = npmInstall(PYRIGHT)
