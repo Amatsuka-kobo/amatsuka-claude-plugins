@@ -1,0 +1,442 @@
+// 全プラグインの hooks.json の1行と MCP サーバーの宣言を、AMATSUKA_JS_RUNTIME で選んだ実行環境で実際に動かす。
+// 選んだ実行環境だけが PATH に残るようにして流し、ほかの実行環境に頼らずに動くことと、
+// node(PATH はそのまま)で流したときと同じ出力になることを確かめる。
+// RUNTIME_SMOKE_RUNTIME に node・bun・deno のどれかを入れると、その実行環境だけを流す(CI のマトリクス)。
+// 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の1〜3と5を参照。
+// 他のプラグインのファイルはファイルとして読んで起動するだけで、import はしない。
+
+import { afterAll, describe, expect, test } from "bun:test"
+import { spawn, spawnSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { hasCommand, whichSync } from "./helpers/commands.js"
+
+const pluginsDir = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../.."
+)
+const isWindows = process.platform === "win32"
+const ALL_RUNTIMES = ["node", "bun", "deno"]
+const only = process.env.RUNTIME_SMOKE_RUNTIME
+if (only !== undefined && !ALL_RUNTIMES.includes(only)) {
+  throw new Error(
+    `RUNTIME_SMOKE_RUNTIME must be node, bun or deno (got: ${only})`
+  )
+}
+const runtimes = (only ? [only] : ALL_RUNTIMES).filter(hasCommand)
+const requireAll = process.env.LAUNCHERS_REQUIRE_ALL_RUNTIMES === "1"
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-smoke-"))
+afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }))
+
+const basePath = process.env.PATH ?? process.env.Path ?? ""
+
+/** PATH から、選んだ実行環境のほかの2つを持つディレクトリを外す */
+function pathWithOnly(runtime: string): string {
+  const others = ALL_RUNTIMES.filter((r) => r !== runtime)
+  return basePath
+    .split(path.delimiter)
+    .filter(
+      (dir) => dir !== "" && others.every((o) => whichSync(o, dir) === "")
+    )
+    .join(path.delimiter)
+}
+
+/**
+ * Claude Code が hook と MCP サーバーに渡す形の環境変数を作る。
+ * 手元のセッションの CLAUDE_*・AMATSUKA_* は持ち込まない。HOME は空のディレクトリにし、利用者の設定を読ませない
+ */
+function makeEnv(
+  runtime: string,
+  searchPath: string,
+  dirs: { home: string; project: string; data: string },
+  pluginRoot: string
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [k, v] of Object.entries(process.env)) {
+    if (/^(CLAUDE_|AMATSUKA_)/.test(k) || /^path$/i.test(k)) continue
+    env[k] = v
+  }
+  return {
+    ...env,
+    PATH: searchPath,
+    HOME: dirs.home,
+    USERPROFILE: dirs.home,
+    CLAUDE_PLUGIN_ROOT: pluginRoot,
+    CLAUDE_PLUGIN_DATA: dirs.data,
+    CLAUDE_PROJECT_DIR: dirs.project,
+    AMATSUKA_JS_RUNTIME: runtime,
+    // native-japanese は形態素解析の辞書をネットワークから取る子プロセスを切り離して残すので、取得を止める
+    AMATSUKA_NATIVE_JAPANESE_MORPH: "off"
+  }
+}
+
+/** 実行ごとに、空のプロジェクト(git リポジトリ)・HOME・プラグインのデータの置き場を同じパスに作り直す */
+function freshDirs(base: string) {
+  fs.rmSync(base, { recursive: true, force: true })
+  const dirs = {
+    home: path.join(base, "home"),
+    project: path.join(base, "project"),
+    data: path.join(base, "data")
+  }
+  for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true })
+  spawnSync("git", ["init", "-q", dirs.project], { stdio: "ignore" })
+  fs.writeFileSync(path.join(dirs.project, "README.md"), "# smoke\n")
+  fs.writeFileSync(path.join(dirs.project, "transcript.jsonl"), "")
+  return dirs
+}
+
+// --- hook ---
+
+type Hook = { type: string; command?: string }
+type Group = { matcher?: string; hooks: Hook[] }
+
+const hookCases = fs
+  .readdirSync(pluginsDir)
+  .sort()
+  .flatMap((plugin) => {
+    const file = path.join(pluginsDir, plugin, "hooks", "hooks.json")
+    if (!fs.existsSync(file)) return []
+    const json = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      hooks: Record<string, Group[]>
+    }
+    return Object.entries(json.hooks).flatMap(([event, groups]) =>
+      groups.flatMap((g, gi) =>
+        g.hooks
+          .filter((h) => h.type === "command" && h.command)
+          .map((h, hi) => ({
+            plugin,
+            event,
+            matcher: g.matcher ?? "",
+            command: h.command as string,
+            id: `${plugin}-${event}-${gi}-${hi}`
+          }))
+      )
+    )
+  })
+
+/** matcher に当たる最初の名前。正規表現の形(^(A|B)$)と * にも対応する */
+function firstName(matcher: string, fallback: string): string {
+  return (
+    matcher
+      .replace(/^\^\(|\)\$$/g, "")
+      .split("|")
+      .find((t) => /^[A-Za-z]+$/.test(t)) ?? fallback
+  )
+}
+
+function toolInput(tool: string, project: string): Record<string, unknown> {
+  const file = path.join(project, "README.md")
+  switch (tool) {
+    case "Bash":
+      return { command: "git status", description: "status" }
+    case "Read":
+      return { file_path: file }
+    case "Edit":
+      return { file_path: file, old_string: "smoke", new_string: "スモーク" }
+    case "NotebookEdit":
+      return { notebook_path: path.join(project, "a.ipynb"), new_source: "" }
+    default:
+      return { file_path: file, content: "# スモーク\n" }
+  }
+}
+
+/** イベントに合った最小の入力。共通の項目に、イベントごとの項目を足す */
+function hookInput(event: string, matcher: string, project: string) {
+  const input: Record<string, unknown> = {
+    session_id: "runtime-smoke",
+    transcript_path: path.join(project, "transcript.jsonl"),
+    cwd: project,
+    hook_event_name: event,
+    permission_mode: "default"
+  }
+  if (event === "SessionStart") input.source = firstName(matcher, "startup")
+  if (event === "UserPromptSubmit") input.prompt = "README を読んで"
+  if (event === "Stop" || event === "SubagentStop")
+    input.stop_hook_active = false
+  if (event === "SubagentStart" || event === "SubagentStop") {
+    input.agent_id = "agent-smoke"
+    input.agent_type = firstName(matcher, "general-purpose")
+  }
+  if (event === "SubagentStop")
+    input.agent_transcript_path = path.join(project, "transcript.jsonl")
+  if (event === "PostCompact") input.trigger = firstName(matcher, "manual")
+  if (/ToolUse/.test(event)) {
+    const tool = firstName(matcher, "Bash")
+    input.tool_name = tool
+    input.tool_input = toolInput(tool, project)
+    input.tool_use_id = "toolu_smoke"
+  }
+  if (event === "PostToolUse") input.tool_response = { success: true }
+  if (event === "PostToolUseFailure") input.error = "Exit code 1"
+  return input
+}
+
+type Shell = {
+  name: string
+  run: (
+    command: string,
+    env: NodeJS.ProcessEnv,
+    cwd: string,
+    input: string
+  ) => ReturnType<typeof spawnSync>
+}
+
+// 新しい PATH では探せないので、シェルは今の PATH で絶対パスにしてから起動する
+const shells: Shell[] = []
+if (hasCommand("sh")) {
+  const sh = whichSync("sh")
+  shells.push({
+    name: "sh",
+    run: (command, env, cwd, input) =>
+      spawnSync(sh, ["-c", command], {
+        env,
+        cwd,
+        input,
+        encoding: "utf8",
+        timeout: 50_000
+      })
+  })
+}
+// Git Bash の無い Windows の Claude Code は、hook を PowerShell で流す
+if (isWindows) {
+  for (const name of ["pwsh", "powershell"].filter(hasCommand)) {
+    const exe = whichSync(name)
+    shells.push({
+      name,
+      run: (command, env, cwd, input) => {
+        // Claude Code は ${CLAUDE_PLUGIN_ROOT} を ${env:CLAUDE_PLUGIN_ROOT} に書き換え、末尾に判定を付けて起動する
+        const line = `${command.replaceAll("$" + "{CLAUDE_PLUGIN_ROOT}", "$" + "{env:CLAUDE_PLUGIN_ROOT}")}\n; if (-not $?) { if ($LASTEXITCODE -eq 2) { exit 2 } }`
+        return spawnSync(
+          exe,
+          ["-NoProfile", "-NonInteractive", "-Command", line],
+          { env, cwd, input, encoding: "utf8", timeout: 50_000 }
+        )
+      }
+    })
+  }
+}
+
+function runHook(
+  c: (typeof hookCases)[number],
+  shell: Shell,
+  runtime: string,
+  searchPath: string
+) {
+  const dirs = freshDirs(path.join(tmp, c.id))
+  const r = shell.run(
+    c.command,
+    makeEnv(runtime, searchPath, dirs, path.join(pluginsDir, c.plugin)),
+    dirs.project,
+    JSON.stringify(hookInput(c.event, c.matcher, dirs.project))
+  )
+  return {
+    status: r.status,
+    // PowerShell は出力の改行を CRLF にすることがある
+    stdout: String(r.stdout ?? "")
+      .replace(/\r\n/g, "\n")
+      .trimEnd(),
+    stderr: String(r.stderr ?? "") + (r.error ? String(r.error) : "")
+  }
+}
+
+// node で、PATH をそのままにして sh で流した結果を基準にする
+const reference = new Map<string, ReturnType<typeof runHook>>()
+function referenceOf(c: (typeof hookCases)[number]) {
+  let r = reference.get(c.id)
+  if (r === undefined) {
+    r = runHook(c, shells[0], "node", basePath)
+    reference.set(c.id, r)
+  }
+  return r
+}
+
+describe("実行環境の揃い", () => {
+  // bun test に test.runIf は無いので skipIf で書く
+  test.skipIf(!requireAll)(
+    "CI では選んだ実行環境と OS のシェルが揃っている",
+    () => {
+      expect(runtimes).toEqual(only ? [only] : ALL_RUNTIMES)
+      expect(hasCommand("node")).toBe(true)
+      expect(shells.map((s) => s.name)).toEqual(
+        isWindows ? ["sh", "pwsh", "powershell"] : ["sh"]
+      )
+    }
+  )
+
+  test.each(runtimes)("%s: PATH にはその実行環境だけが残る", (runtime) => {
+    const p = pathWithOnly(runtime)
+    expect(whichSync(runtime, p)).not.toBe("")
+    for (const other of ALL_RUNTIMES.filter((r) => r !== runtime))
+      expect(whichSync(other, p), `${other} が PATH に残る`).toBe("")
+  })
+
+  test("hooks.json を持つ全プラグインの1行を流す", () => {
+    const withHooks = fs
+      .readdirSync(pluginsDir)
+      .filter((p) =>
+        fs.existsSync(path.join(pluginsDir, p, "hooks", "hooks.json"))
+      )
+    expect(new Set(hookCases.map((c) => c.plugin))).toEqual(new Set(withHooks))
+  })
+})
+
+describe("hooks.json の1行", () => {
+  const matrix = shells.flatMap((shell) =>
+    runtimes.flatMap((runtime) =>
+      hookCases.map((c) => ({
+        ...c,
+        shell,
+        runtime,
+        label: `${shell.name} ${runtime} ${c.plugin} ${c.event} ${c.matcher}`
+      }))
+    )
+  )
+
+  test.each(matrix)("$label", (c) => {
+    const ref = referenceOf(c)
+    expect(ref.status, `node の基準が失敗した: ${ref.stderr}`).toBe(0)
+    const r = runHook(c, c.shell, c.runtime, pathWithOnly(c.runtime))
+    expect(r.status, r.stderr).toBe(0)
+    if (r.stdout !== "") {
+      // 出力は JSON で、hookSpecificOutput を返すならイベント名が合う
+      const out = JSON.parse(r.stdout) as {
+        hookSpecificOutput?: { hookEventName?: string }
+      }
+      expect(typeof out).toBe("object")
+      if (out.hookSpecificOutput !== undefined)
+        expect(out.hookSpecificOutput.hookEventName).toBe(c.event)
+    }
+    expect(r.stdout).toBe(ref.stdout)
+  }, 120_000)
+})
+
+// --- MCP サーバー ---
+
+type Server = { command: string; cwd?: string }
+
+/**
+ * Claude Code の .mcp.json は ${CLAUDE_PLUGIN_ROOT} を展開してプロジェクトで起動する。
+ * Codex の .codex-plugin/mcp.json は相対の command と cwd をプラグインのルートから解決する
+ */
+const serverCases = fs
+  .readdirSync(pluginsDir)
+  .sort()
+  .flatMap((plugin) => {
+    const root = path.join(pluginsDir, plugin)
+    const decls: { host: string; file: string }[] = [
+      { host: "claude", file: path.join(root, ".mcp.json") },
+      { host: "codex", file: path.join(root, ".codex-plugin", "mcp.json") }
+    ]
+    return decls
+      .filter((d) => fs.existsSync(d.file))
+      .flatMap((d) => {
+        const json = JSON.parse(fs.readFileSync(d.file, "utf8")) as {
+          mcpServers: Record<string, Server>
+        }
+        return Object.entries(json.mcpServers).map(([name, s]) => ({
+          plugin,
+          root,
+          host: d.host,
+          name,
+          command:
+            d.host === "claude"
+              ? // biome-ignore lint/suspicious/noTemplateCurlyInString: Claude Code が置き換える変数をそのまま書く
+                s.command.replaceAll("${CLAUDE_PLUGIN_ROOT}", root)
+              : path.resolve(root, s.command),
+          id: `${plugin}-${d.host}-${name}`
+        }))
+      })
+  })
+
+/** initialize と tools/list を送り、返ったツールの名前と、終了コードと標準エラーを返す */
+function handshake(
+  s: (typeof serverCases)[number],
+  runtime: string,
+  searchPath: string
+): Promise<{ tools: string[] | null; code: number | null; stderr: string }> {
+  const dirs = freshDirs(path.join(tmp, s.id))
+  const cwd = s.host === "claude" ? dirs.project : s.root
+  return new Promise((resolve) => {
+    // Windows では拡張子の無いパスから、同じ場所の .exe が起動する
+    const child = spawn(s.command, [], {
+      cwd,
+      env: makeEnv(runtime, searchPath, dirs, s.root),
+      stdio: ["pipe", "pipe", "pipe"]
+    })
+    let out = ""
+    let stderr = ""
+    let tools: string[] | null = null
+    const send = (m: unknown) => child.stdin.write(`${JSON.stringify(m)}\n`)
+    const timer = setTimeout(() => child.kill(), 40_000)
+    child.on("error", (e) => {
+      stderr += String(e)
+    })
+    child.stderr.on("data", (c) => {
+      stderr += c
+    })
+    child.stdout.on("data", (c) => {
+      out += c
+      for (;;) {
+        const i = out.indexOf("\n")
+        if (i < 0) break
+        const line = out.slice(0, i).trim()
+        out = out.slice(i + 1)
+        if (line === "") continue
+        const m = JSON.parse(line) as {
+          id?: number
+          result?: { tools?: { name: string }[] }
+        }
+        if (m.id === 1) {
+          send({ jsonrpc: "2.0", method: "notifications/initialized" })
+          send({ jsonrpc: "2.0", id: 2, method: "tools/list" })
+        } else if (m.id === 2) {
+          tools = (m.result?.tools ?? []).map((t) => t.name).sort()
+          child.stdin.end()
+        }
+      }
+    })
+    child.on("close", (code) => {
+      clearTimeout(timer)
+      resolve({ tools, code, stderr })
+    })
+    send({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "runtime-smoke", version: "0" }
+      }
+    })
+  })
+}
+
+describe("MCP サーバーの宣言", () => {
+  test("MCP サーバーを宣言するプラグインがある", () => {
+    expect(serverCases.length).toBeGreaterThan(0)
+  })
+
+  const matrix = runtimes.flatMap((runtime) =>
+    serverCases.map((s) => ({
+      ...s,
+      runtime,
+      label: `${runtime} ${s.plugin} ${s.host} ${s.name}`
+    }))
+  )
+
+  test.each(
+    matrix
+  )("$label: initialize と tools/list に応答する", async (s) => {
+    const ref = await handshake(s, "node", basePath)
+    expect(ref.tools, `node の基準が失敗した: ${ref.stderr}`).not.toBeNull()
+    const r = await handshake(s, s.runtime, pathWithOnly(s.runtime))
+    expect(r.tools, r.stderr).not.toBeNull()
+    expect(r.tools?.length).toBeGreaterThan(0)
+    expect(r.tools).toEqual(ref.tools)
+    expect(r.code, r.stderr).toBe(0)
+  }, 120_000)
+})
