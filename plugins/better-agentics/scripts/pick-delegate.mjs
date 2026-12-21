@@ -566,7 +566,7 @@ function disabledRolesOf(state) {
   return state.kind === "ok" ? state.config.disabledRoles : [];
 }
 
-// ../../node_modules/.pnpm/@typesafe-ai+sdk@0.6.0/node_modules/@typesafe-ai/sdk/dist/index.mjs
+// ../../node_modules/.bun/@typesafe-ai+sdk@0.6.0/node_modules/@typesafe-ai/sdk/dist/index.mjs
 var requestIdFrom = (headers) => headers.get("x-typesafe-request-id") ?? undefined;
 var APIPromise = class APIPromise extends Promise {
   #responsePromise;

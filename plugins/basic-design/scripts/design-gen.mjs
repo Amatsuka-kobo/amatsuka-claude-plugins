@@ -34,7 +34,7 @@ var __toESM = (mod, isNodeMode, target) => {
 var __commonJS = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
 var __require = /* @__PURE__ */ createRequire(import.meta.url);
 
-// ../../node_modules/.pnpm/elkjs@0.11.1/node_modules/elkjs/lib/elk.bundled.js
+// ../../node_modules/.bun/elkjs@0.11.1/node_modules/elkjs/lib/elk.bundled.js
 var require_elk_bundled = __commonJS(function(exports, module) {
   (function(f) {
     if (typeof exports === "object" && typeof module !== "undefined") {
