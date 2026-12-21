@@ -1006,7 +1006,14 @@ function codePointCompare3(left, right) {
   }
   return leftPoints.length - rightPoints.length;
 }
-if (path7.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url))
+function isEntrypoint() {
+  try {
+    return fs7.realpathSync(process.argv[1] ?? "") === fs7.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+if (isEntrypoint())
   run();
 export {
   cleanupProject,

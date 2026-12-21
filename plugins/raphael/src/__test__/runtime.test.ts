@@ -167,6 +167,33 @@ describe("hooks.json の1行で、選んだ実行環境の hook が動く", () =
     expect(JSON.parse(r.stdout).decision).toBe("block")
   }, 60_000)
 
+  test.each(
+    cases.filter((c) => c.shell.name === "sh")
+  )("$label: シンボリックリンク経由の plugin root でも check-distill-needed が block する", ({
+    shell,
+    runtime
+  }) => {
+    const project = makeProject()
+    const link = path.join(project, "plugin-link")
+    fs.symlinkSync(pluginRoot, link)
+    const viaLink = (event: string) => line(event).replaceAll(pluginRoot, link)
+    for (const command of ["pnpm run a", "pnpm run b", "pnpm run c"]) {
+      const r = run(
+        shell,
+        viaLink("PostToolUseFailure"),
+        runtime,
+        project,
+        failure(command)
+      )
+      expect(r.status, r.stderr).toBe(0)
+    }
+    const r = run(shell, viaLink("Stop"), runtime, project, {
+      hook_event_name: "Stop"
+    })
+    expect(r.status, r.stderr).toBe(0)
+    expect(JSON.parse(r.stdout).decision).toBe("block")
+  }, 60_000)
+
   test.each(shells)("$name: 未設定なら node で動く", (shell) => {
     const project = makeProject()
     const r = run(
