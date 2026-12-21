@@ -10,6 +10,7 @@ on:
       - "plugins/*/hooks/**"
       - "plugins/agent-policy/src/__test__/launchers.test.ts"
       - "plugins/agent-policy/src/__test__/helpers/hook-command.ts"
+      - "plugins/agent-policy/src/__test__/helpers/commands.ts"
       - ".gitattributes"
       - "mise.toml"
       - ".github/workflows/launchers.yml"
