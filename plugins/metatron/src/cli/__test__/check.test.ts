@@ -1,10 +1,10 @@
 // `metatron check` の終了コードと出力。実行は tsx 経由の子プロセス。
 
+import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { afterAll, expect, test } from "vitest"
 import { runTs } from "../../testing/run-ts.js"
 
 // bun test では飛ばす。故障を NODE_OPTIONS の --import で子プロセスに入れるが、bun は NODE_OPTIONS の --import を読まない

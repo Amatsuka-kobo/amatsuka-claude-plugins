@@ -1,8 +1,8 @@
+import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { readState, writeState } from "../../codiel-state.js"
 import { runTs } from "../../testing/run-ts.js"
 import {

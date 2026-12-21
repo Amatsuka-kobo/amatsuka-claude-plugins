@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import { validateSpec } from "../validate.js"
 
 // biome-ignore lint/suspicious/noExplicitAny: 不正な値へ意図的に書き換えるバリデーションテスト用フィクスチャ

@@ -1,7 +1,7 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test } from "vitest"
 import {
   allocateEventSeq,
   applyEditToState,
@@ -216,7 +216,7 @@ test("Edit footprint を現在の file の一意な new_string から復元す�
       line_start: 2,
       line_end: 3
     })
-    expect(result.state.recent_edits).toEqual([
+    expect(result.state.recent_edits).toEqual<unknown>([
       { ts: timestamp(0), ...result.footprint }
     ])
     expect(result.state.last_tool).toEqual({

@@ -1,11 +1,12 @@
 // hooks/hooks.json の1行を、sh と PowerShell で、AMATSUKA_JS_RUNTIME の値ごとに実行し、
 // ビルドした scripts/ の hook が node と同じ出力を返すことを確かめる。
 // 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の1〜3を参照。
+
+import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterAll, describe, expect, test } from "vitest"
 import { ENABLED, environment, PLUGIN_ROOT } from "./helpers/hook"
 
 const project = fs.mkdtempSync(path.join(os.tmpdir(), "better-agentics-rt-"))

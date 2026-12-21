@@ -6,11 +6,11 @@
 //
 // 加えて stage → commit の正常系を CLI 経由で通しで検証する。
 
+import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { afterAll, expect, test } from "vitest"
 import { findSection, parseArchitecture } from "../../lib/architecture.js"
 import { lockPathFor } from "../../lib/file-lock.js"
 import {

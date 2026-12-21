@@ -1,7 +1,7 @@
+import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import { expect, test } from "vitest"
 import {
   DOMAINS_ARCHITECTURE,
   fakeBin,

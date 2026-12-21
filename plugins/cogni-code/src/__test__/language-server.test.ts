@@ -1,9 +1,9 @@
+import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { afterEach, describe, expect, test } from "vitest"
 import type { ServerDefinition } from "../config.js"
 import { JsonRpcError, JsonRpcTimeoutError } from "../jsonrpc.js"
 import {
@@ -221,7 +221,7 @@ describe("起動", () => {
 
   test("pid は偽のサーバーの boot.pid と同じ", async () => {
     const { server, log } = await start()
-    expect(server.pid).toBe(log()[0]?.boot?.pid)
+    expect(server.pid).toBe<unknown>(log()[0]?.boot?.pid)
   })
 
   test("コマンドが無ければ StartError で failure は not-found、detail はコマンド名", async () => {
@@ -394,7 +394,7 @@ describe("起動", () => {
       const e = planted()
       const server = await startServer(e.def, e.root, T)
       started.push(server)
-      expect(server.pid).toBe(e.log()[0]?.boot?.pid)
+      expect(server.pid).toBe<unknown>(e.log()[0]?.boot?.pid)
     })
 
     test("信頼しないワークスペースでも、絶対パスのコマンドは起動する", async () => {
@@ -404,7 +404,7 @@ describe("起動", () => {
       })
       started.push(server)
       expect(path.isAbsolute(e.def.command)).toBe(true)
-      expect(server.pid).toBe(e.log()[0]?.boot?.pid)
+      expect(server.pid).toBe<unknown>(e.log()[0]?.boot?.pid)
     })
   })
 
@@ -414,7 +414,7 @@ describe("起動", () => {
       command: name,
       env: { PATH: path.dirname(process.execPath) }
     })
-    expect(server.pid).toBe(log()[0]?.boot?.pid)
+    expect(server.pid).toBe<unknown>(log()[0]?.boot?.pid)
   })
 
   test("--fail=exit は failure exited、--fail=hang は timeout", async () => {

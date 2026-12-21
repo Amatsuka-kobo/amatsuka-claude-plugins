@@ -1,5 +1,5 @@
+import { expect, test } from "bun:test"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { isShellTool, writeTargets } from "../tools.js"
 
 const ROOT = path.resolve("/project")

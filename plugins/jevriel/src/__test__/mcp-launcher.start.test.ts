@@ -1,12 +1,13 @@
 // bin/jevriel-mcp を拡張子なしのパスで起動し、MCP サーバーが応答することを確かめる。
 // Unix では shebang の sh のランチャー、Windows では同じ場所の .exe が動く。
 // 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の2と5を参照。
+
+import { afterAll, describe, expect, test } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterAll, describe, expect, test } from "vitest"
 
 const pluginRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

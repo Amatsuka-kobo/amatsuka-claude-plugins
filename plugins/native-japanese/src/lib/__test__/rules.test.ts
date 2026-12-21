@@ -1,5 +1,5 @@
+import { describe, expect, test } from "bun:test"
 import fs from "node:fs"
-import { describe, expect, test } from "vitest"
 import { buildRules, type Rule } from "../rules.js"
 
 const DISCIPLINE = fs.readFileSync(

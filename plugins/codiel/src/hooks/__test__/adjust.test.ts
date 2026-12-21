@@ -1,6 +1,6 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { ghPostPhaseProblem } from "../lib.js"
 import { hook, MARKER } from "./helpers/guard-bash-fixtures.js"
 import {

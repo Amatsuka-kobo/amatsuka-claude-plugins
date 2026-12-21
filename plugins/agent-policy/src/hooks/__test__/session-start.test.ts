@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import type { ExecFileSyncOptions } from "node:child_process"
 import fs from "node:fs"
 import { createRequire } from "node:module"
@@ -5,7 +6,6 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { Worker } from "node:worker_threads"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   type FakeModelsServer,
   startFakeModelsServer

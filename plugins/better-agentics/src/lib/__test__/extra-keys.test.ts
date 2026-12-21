@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import { parseDocument } from "../document"
 import { applyExtraKeys, CACHE_TTL_ROLES, readExtraKeys } from "../extra-keys"
 

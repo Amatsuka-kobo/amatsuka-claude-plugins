@@ -1,7 +1,7 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { hook, MARKER } from "./helpers/guard-bash-fixtures.js"
 import { cli, SLUG, setupRun, setupRunAtPr } from "./helpers/run-setup.js"
 

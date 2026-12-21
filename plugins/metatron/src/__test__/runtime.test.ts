@@ -1,12 +1,13 @@
 // hooks/hooks.json の1行を、sh と PowerShell で、AMATSUKA_JS_RUNTIME の値ごとに実行し、
 // ビルドした scripts/ の hook が node と同じ結果を返すことを確かめる。
 // 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の1〜3を参照。
+
+import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterAll, describe, expect, test } from "vitest"
 
 const pluginRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -125,7 +126,7 @@ describe("hooks.json の1行で、選んだ実行環境の hook が node と同�
     runtime
   }) => {
     const r = run(shell, line("SessionStart"), runtime, sessionStart)
-    expect(r.stdout, r.stderr).toBe(expectedInject?.stdout)
+    expect(r.stdout, r.stderr).toBe<unknown>(expectedInject?.stdout)
     expect(r.code).toBe(0)
   }, 40_000)
 
@@ -139,13 +140,13 @@ describe("hooks.json の1行で、選んだ実行環境の hook が node と同�
       runtime,
       editArchitecture
     )
-    expect(r.stdout, r.stderr).toBe(expectedGuard?.stdout)
+    expect(r.stdout, r.stderr).toBe<unknown>(expectedGuard?.stdout)
     expect(r.code).toBe(0)
   }, 40_000)
 
   test.each(shells)("$name: 未設定なら node で動く", (shell) => {
     const r = run(shell, line("SessionStart"), undefined, sessionStart)
-    expect(r.stdout, r.stderr).toBe(expectedInject?.stdout)
+    expect(r.stdout, r.stderr).toBe<unknown>(expectedInject?.stdout)
   }, 40_000)
 
   test.each(

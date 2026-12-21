@@ -1,10 +1,10 @@
+import { afterAll, describe, expect, it } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterAll, describe, expect, it } from "vitest"
 import { buildLauncher } from "../build-launcher"
 
 const here = dirname(fileURLToPath(import.meta.url))

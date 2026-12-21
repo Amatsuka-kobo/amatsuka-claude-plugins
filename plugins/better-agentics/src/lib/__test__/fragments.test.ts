@@ -1,8 +1,8 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   checkFragments,
   loadFragments,
@@ -50,7 +50,7 @@ describe("loadFragments", () => {
         ROLES.map((role) => role.id).sort()
       )
       for (const [id, fragment] of fragments) {
-        expect(fragment.kind).toBe(roleById(id)?.kind)
+        expect(fragment.kind).toBe<unknown>(roleById(id)?.kind)
         expect(fragment.tools.length).toBeGreaterThan(0)
         expect(fragment.defaultName).not.toBe("")
       }

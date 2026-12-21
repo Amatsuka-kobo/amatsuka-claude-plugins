@@ -1,10 +1,10 @@
+import { afterEach, beforeEach } from "bun:test"
 import { execFile } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { afterEach, beforeEach } from "vitest"
 import {
   type FakeModelsResponse,
   type FakeModelsServer,

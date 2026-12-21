@@ -1,9 +1,10 @@
 // 拒否・確認の理由の文が、止まったものと、エージェントが次に取れる手を含むことを確かめる(#595)。
 // 判定そのものは、ほかの guard-bash.*.test.ts が確かめる
+
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { hook } from "./helpers/guard-bash-fixtures.js"
 import {
   cli,

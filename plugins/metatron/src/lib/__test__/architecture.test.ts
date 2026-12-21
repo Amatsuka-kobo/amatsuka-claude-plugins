@@ -2,7 +2,7 @@
 // ケース ID は metatron 設計書 §13-1 の architecture.ts の表(A1〜A19)に対応する。
 // 末尾の「追加」ケースは契約 §4-2 の正規化(インデント・CRLF・末尾空白)に対応する。
 
-import { describe, expect, test } from "vitest"
+import { describe, expect, test } from "bun:test"
 import {
   ARCHITECTURE_HEADINGS,
   applySectionChanges,
@@ -273,7 +273,7 @@ describe("A5: ドメインマップの検証 4 項目", () => {
       const parsed = parseDomainsContent(content)
       expect(parsed.ok).toBe(false)
       if (parsed.ok) return
-      expect(parsed.reason).toBe(reason)
+      expect(parsed.reason).toBe<unknown>(reason)
 
       // stage も拒否する(壊れたブロックは stage すらできない)。
       const body = doc("```json metatron:domains", content, "```", "")

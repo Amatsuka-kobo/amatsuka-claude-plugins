@@ -1,9 +1,9 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { bundledScript, runTs } from "../../testing/run-ts.js"
 
 const HOOK = fileURLToPath(new URL("../delegation-gate.ts", import.meta.url))

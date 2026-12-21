@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import type { Definition } from "../agents"
 import type { JevAsk, JevRequest } from "../jev"
 import { type PickDeps, parseInput, pickDelegate } from "../pick"
@@ -629,7 +629,7 @@ describe("キーが無いとき", () => {
       REVIEW_INPUT,
       deps([def("cr", "code-review", "- code")], unused, null)
     )
-    expect(result).toEqual({
+    expect(result).toEqual<unknown>({
       ok: true,
       reason: "review",
       options: REVIEW_ROLES.map((role) => ({
@@ -667,7 +667,9 @@ describe("キーが無いとき", () => {
       { id: "a", mode: "choose" },
       { id: "b", mode: "choose" }
     ])
-    expect(result.options?.map((option) => option.role)).toEqual(SPLIT_ROLES)
+    expect(result.options?.map((option) => option.role)).toEqual<unknown>(
+      SPLIT_ROLES
+    )
   })
 
   it("split で fork を返せない文脈の要る作業は self のままにする", async () => {

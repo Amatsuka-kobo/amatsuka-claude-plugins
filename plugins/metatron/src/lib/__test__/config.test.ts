@@ -2,11 +2,11 @@
 // ケース ID は metatron 設計書 §13-1 の config.ts の表(C1〜C12)に対応する。
 // 末尾の追加ケースは契約 §14 の「検証する構成」に対応する。
 
+import { afterAll, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterAll, expect, test } from "vitest"
 import {
   ARCHITECTURE_PATH,
   findDocRoot,

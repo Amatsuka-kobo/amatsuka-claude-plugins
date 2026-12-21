@@ -1,5 +1,5 @@
+import { afterEach, describe, expect, test, vi } from "bun:test"
 import { EventEmitter } from "node:events"
-import { afterEach, describe, expect, test, vi } from "vitest"
 import { taskkillCommand, taskkillPath, WindowsTreeKill } from "../tree-kill.js"
 
 describe("taskkillPath", () => {

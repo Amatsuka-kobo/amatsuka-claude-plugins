@@ -1,5 +1,5 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
-import { expect, test } from "vitest"
 import { extractTarEntry, extractZipEntries } from "../archive.js"
 
 const TGZ = fs.readFileSync(

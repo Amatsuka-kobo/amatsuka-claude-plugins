@@ -2,11 +2,11 @@
 // 「staging の保証と保存先」の検証。
 // ケース ID は metatron 設計書 §13-1 の staging.ts の表(T1〜T6)に対応する。
 
+import { afterAll, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterAll, expect, test } from "vitest"
 import { replaceFileAtomic } from "../atomic-write.js"
 import {
   type CommitStagingResult,
@@ -790,8 +790,8 @@ test("T7e: 保存されたレコードは recordHash を持ち、再計算した
   const read = readStaging(root, staged.stagingId)
   expect(read.ok).toBe(true)
   if (!read.ok) return
-  expect(read.record.recordHash).toBe(stored.recordHash)
-  expect(computeRecordHash(read.record)).toBe(stored.recordHash)
+  expect(read.record.recordHash).toBe<unknown>(stored.recordHash)
+  expect(computeRecordHash(read.record)).toBe<unknown>(stored.recordHash)
 
   // recordHash 欄そのものを消しても、素通りはしない
   const withoutHash = { ...stored }
