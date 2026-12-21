@@ -8,6 +8,9 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterAll, expect, test } from "vitest"
 import { runTs } from "../testing/run-ts.js"
 
+// bun test では飛ばす。故障を NODE_OPTIONS の --import で子プロセスに入れるが、bun は NODE_OPTIONS の --import を読まない
+const testWithNodeImport = test.skipIf(process.versions.bun !== undefined)
+
 const HOOK = fileURLToPath(
   new URL("../inject-folder-context.ts", import.meta.url)
 )
@@ -481,82 +484,88 @@ test("F17: 外を指す文書の警告を足しても、出力は上限以内に
   expect(String(content).length).toBeLessThanOrEqual(PLATFORM_MAX_CHARS)
 })
 
-test("F18: 確かめた後に文書のリンクが外へ差し替わっても、外の本文を注入しない", () => {
-  const root = mkTmp("metatron-folder-")
-  write(
-    root,
-    "metatron.config.json",
-    JSON.stringify({
-      version: 1,
-      paths: { architecture: ["pkg/ARCHITECTURE.md"] }
-    })
-  )
-  const secret = path.join(mkTmp("metatron-folder-outside-"), "secret")
-  fs.writeFileSync(secret, doc("SECRET-BODY"), "utf8")
-  write(root, "pkg/real.md", doc("INSIDE-BODY"))
-  const link = path.join(root, "pkg/ARCHITECTURE.md")
-  fs.symlinkSync(path.join(root, "pkg/real.md"), link)
-  const out = runTs(HOOK, ["PreToolUse"], {
-    cwd: root,
-    env: {
-      ...process.env,
-      CLAUDE_PLUGIN_DATA: mkTmp("metatron-folder-data-"),
-      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
-      SWAP_LINK: link,
-      SWAP_TARGET: secret
-    },
-    input: JSON.stringify({
+testWithNodeImport(
+  "F18: 確かめた後に文書のリンクが外へ差し替わっても、外の本文を注入しない",
+  () => {
+    const root = mkTmp("metatron-folder-")
+    write(
+      root,
+      "metatron.config.json",
+      JSON.stringify({
+        version: 1,
+        paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+      })
+    )
+    const secret = path.join(mkTmp("metatron-folder-outside-"), "secret")
+    fs.writeFileSync(secret, doc("SECRET-BODY"), "utf8")
+    write(root, "pkg/real.md", doc("INSIDE-BODY"))
+    const link = path.join(root, "pkg/ARCHITECTURE.md")
+    fs.symlinkSync(path.join(root, "pkg/real.md"), link)
+    const out = runTs(HOOK, ["PreToolUse"], {
       cwd: root,
-      session_id: "s1",
-      ...read(path.join(root, "pkg/x.ts"))
+      env: {
+        ...process.env,
+        CLAUDE_PLUGIN_DATA: mkTmp("metatron-folder-data-"),
+        NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+        SWAP_LINK: link,
+        SWAP_TARGET: secret
+      },
+      input: JSON.stringify({
+        cwd: root,
+        session_id: "s1",
+        ...read(path.join(root, "pkg/x.ts"))
+      })
     })
-  })
-  // 差し替えが起きたことを確かめてから、本文を見る。
-  expect(fs.realpathSync(link)).toBe(secret)
-  expect(out).toContain("INSIDE-BODY")
-  expect(out).not.toContain("SECRET-BODY")
-})
+    // 差し替えが起きたことを確かめてから、本文を見る。
+    expect(fs.realpathSync(link)).toBe(secret)
+    expect(out).toContain("INSIDE-BODY")
+    expect(out).not.toContain("SECRET-BODY")
+  }
+)
 
-test.each([
+testWithNodeImport.each([
   ["外のファイル", "file"],
   ["/dev/zero", "/dev/zero"]
-])("F19: 確かめた後に実体パスそのものが%sへのリンクに差し替わっても、外を読まずに止まらない", (_, kind) => {
-  const root = mkTmp("metatron-folder-")
-  write(
-    root,
-    "metatron.config.json",
-    JSON.stringify({
-      version: 1,
-      paths: { architecture: ["pkg/ARCHITECTURE.md"] }
-    })
-  )
-  const outside = path.join(mkTmp("metatron-folder-outside-"), "secret")
-  fs.writeFileSync(outside, doc("SECRET-BODY"), "utf8")
-  const secret = kind === "file" ? outside : kind
-  write(root, "pkg/real.md", doc("INSIDE-BODY"))
-  const real = path.join(root, "pkg/real.md")
-  fs.symlinkSync(real, path.join(root, "pkg/ARCHITECTURE.md"))
-  const out = runTs(HOOK, ["PreToolUse"], {
-    cwd: root,
-    env: {
-      ...process.env,
-      CLAUDE_PLUGIN_DATA: mkTmp("metatron-folder-data-"),
-      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
-      SWAP_LINK: real,
-      SWAP_TARGET: secret
-    },
-    input: JSON.stringify({
+])(
+  "F19: 確かめた後に実体パスそのものが%sへのリンクに差し替わっても、外を読まずに止まらない",
+  (_, kind) => {
+    const root = mkTmp("metatron-folder-")
+    write(
+      root,
+      "metatron.config.json",
+      JSON.stringify({
+        version: 1,
+        paths: { architecture: ["pkg/ARCHITECTURE.md"] }
+      })
+    )
+    const outside = path.join(mkTmp("metatron-folder-outside-"), "secret")
+    fs.writeFileSync(outside, doc("SECRET-BODY"), "utf8")
+    const secret = kind === "file" ? outside : kind
+    write(root, "pkg/real.md", doc("INSIDE-BODY"))
+    const real = path.join(root, "pkg/real.md")
+    fs.symlinkSync(real, path.join(root, "pkg/ARCHITECTURE.md"))
+    const out = runTs(HOOK, ["PreToolUse"], {
       cwd: root,
-      session_id: "s1",
-      ...read(path.join(root, "pkg/x.ts"))
-    }),
-    timeout: 20_000
-  })
-  // 差し替えが起きたことを確かめてから、本文を見る。
-  expect(fs.readlinkSync(real)).toBe(secret)
-  expect(out).not.toContain("SECRET-BODY")
-  expect(out).toContain("pkg/ARCHITECTURE.md")
-})
+      env: {
+        ...process.env,
+        CLAUDE_PLUGIN_DATA: mkTmp("metatron-folder-data-"),
+        NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+        SWAP_LINK: real,
+        SWAP_TARGET: secret
+      },
+      input: JSON.stringify({
+        cwd: root,
+        session_id: "s1",
+        ...read(path.join(root, "pkg/x.ts"))
+      }),
+      timeout: 20_000
+    })
+    // 差し替えが起きたことを確かめてから、本文を見る。
+    expect(fs.readlinkSync(real)).toBe(secret)
+    expect(out).not.toContain("SECRET-BODY")
+    expect(out).toContain("pkg/ARCHITECTURE.md")
+  }
+)
 
 test.each([
   ["文書が外のまだ無いパスを指す切れたリンク", "doc"],

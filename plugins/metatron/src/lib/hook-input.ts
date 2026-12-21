@@ -1,5 +1,5 @@
 // hook の stdin の JSON を読む。stdin が閉じない環境で固まらないよう時間で打ち切る。
-// 読めないときは空のオブジェクトを返す(フェイルオープン)。
+// 読めないときは空のオブジェクトを返し、時間切れなら何も出さずに終了する(フェイルオープン)。
 
 /** stdin を待つ上限。 */
 const STDIN_TIMEOUT_MS = 2000
@@ -19,9 +19,10 @@ export function readHookInput(): Promise<HookInput> {
       clearTimeout(timer)
       resolve(value)
     }
+    // 打ち切ったら何も出さずに終える。Deno は destroy の後も stdin の EOF まで終了しない
     const timer = setTimeout(() => {
       process.stdin.destroy()
-      finish({})
+      process.exit(0)
     }, STDIN_TIMEOUT_MS)
     process.stdin.setEncoding("utf8")
     process.stdin.on("data", (chunk) => {

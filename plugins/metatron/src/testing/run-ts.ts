@@ -16,7 +16,7 @@ const TSX_CLI = createRequire(import.meta.url).resolve("tsx/cli")
 const execFileAsync = promisify(execFile)
 
 // tsx 経由の起動は 1 回 0.14 秒かかるので、.ts はテストのプロセスごとに 1 度だけ
-// esbuild でバンドルし、node で起動する(0.04 秒)。設定は build.ts と同じ。
+// esbuild(target node22)でバンドルし、node で起動する(0.04 秒)。本番の build.ts は Bun.build なので、バンドラーはテスト用に別のものを使っている。
 // metatron のソースは import.meta.url からプラグインルートを求めるため、バンドルは
 // 本番の scripts/*.mjs と同じ深さ(プラグインルート直下のディレクトリ)に置く。
 // CLI だけは paths.ts が basename で本番のバンドルを判定するので、本番と同じ名前にする。

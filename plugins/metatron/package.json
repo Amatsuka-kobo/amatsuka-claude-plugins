@@ -1,7 +1,7 @@
 {
   "name": "metatron-scripts",
-  "version": "0.8.4-dev",
+  "version": "0.8.5-dev",
   "private": true,
   "type": "module",
-  "scripts": { "build": "tsx build.ts" }
+  "scripts": { "build": "bun run build.ts" }
 }
