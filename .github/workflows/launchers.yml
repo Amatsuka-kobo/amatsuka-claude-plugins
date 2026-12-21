@@ -58,6 +58,6 @@ jobs:
           deno-version: ${{ steps.versions.outputs.deno }}
       - run: bun install --frozen-lockfile
       # 3つの実行環境が揃っていなければ、テストを失敗させる
-      - run: bun run vitest run plugins/agent-policy/src/__test__/launchers.test.ts
+      - run: bun run test plugins/agent-policy/src/__test__/launchers.test.ts
         env:
           LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"

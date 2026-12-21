@@ -63,7 +63,7 @@ jobs:
           version: ${{ steps.versions.outputs.zig }}
       - run: bun install --frozen-lockfile
       # 3つの実行環境と zig が揃っていなければ、ランチャーと .exe のテストを失敗させる
-      - run: bun run vitest run plugins/cogni-code
+      - run: bun run test plugins/cogni-code
         env:
           LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"
       # Claude Code の本体は Bun で動く。Windows で、Git Bash を PATH から外し、Bun の spawn から拡張子の無いパスで .exe が起動することを確かめる
