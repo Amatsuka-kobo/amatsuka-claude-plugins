@@ -13,9 +13,16 @@
 
 ## 動作要件
 
-フックとスクリプトは Node.js で動作します。`node` が PATH 上にあり、バージョンが 22 以上である必要があります。
+フック(capture-subagent-stop・capture-post-tool-use・inject-pre-tool-use・inject-stop)と `/pitcrew:serve` のスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選び、未設定なら Node.js を使います。
 
-Claude Code 本体はネイティブバイナリで配布され Node.js を同梱しないため、未導入の場合は別途インストールしてください。
+- 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
+- `AMATSUKA_JS_RUNTIME` にそれ以外の値を書くと、フックは起動に失敗します。コメントの注入と成果物の捕捉が止まるだけで、ツールの呼び出しは止まりません。値を直すか、変数を消してください。
+- Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。Git Bash が無いときは PowerShell で起動する作りですが、Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。
+- サンドボックスの中の PowerShell ツールからは、`pitcrew-run` を起動できません。`/pitcrew:serve` の起動は Bash ツールで行ってください。
+- `/pitcrew:watch` が案内する起動コマンドは、利用者のターミナルで `node` を直接呼ぶ形です。`AMATSUKA_JS_RUNTIME` は読みません。Bun と Deno では、`bun <path>/scripts/watch.mjs` と `deno run -A <path>/scripts/watch.mjs` で、画面の表示・`fs.watch` による更新・`q` での終了を Linux の端末で確かめました。
+- git は PATH の絶対パスの要素だけから探します。`AMATSUKA_JS_RUNTIME=bun` で PATH が空でも、Bun の既定の PATH で git を起動しません。
+
+Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
 
 ## 使い方(Stage 1: エディタ直接方式)
 
@@ -145,4 +152,4 @@ Claude Code のほか、Codex CLI と Grok Build に対応しています。Anti
 
 - ソース: `src/`(TypeScript)。`pnpm build` で `scripts/*.mjs` にバンドル(git 管理)
 - テスト: リポジトリルートで `pnpm test`(vitest)
-- 依存: Node 標準ライブラリと git CLI のみ
+- 依存: Node.js 互換の標準ライブラリと git CLI のみ。`pnpm build` は Bun の `Bun.build` で `scripts/*.mjs` を作る
