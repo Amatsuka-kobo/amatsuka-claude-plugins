@@ -363,9 +363,14 @@ import path2 from "node:path";
 var configDir = (env = process.env) => env.CLAUDE_CONFIG_DIR || path2.join(homedir(), ".claude");
 var encodePath = (p) => p.replace(/[^A-Za-z0-9]/g, "-");
 var git = (cwd, args) => {
+  const key = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+  const gitPath = (process.env[key] ?? "").split(path2.delimiter).filter((e) => path2.isAbsolute(e)).join(path2.delimiter);
+  if (gitPath === "")
+    return;
   try {
     return execFileSync("git", ["-C", cwd, ...args], {
       encoding: "utf8",
+      env: { ...process.env, [key]: gitPath },
       stdio: ["ignore", "pipe", "ignore"]
     });
   } catch {
