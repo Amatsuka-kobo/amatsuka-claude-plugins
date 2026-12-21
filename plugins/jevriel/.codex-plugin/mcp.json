@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "jevriel": {
+      "command": "./bin/jevriel-mcp",
+      "cwd": "./",
+      "env_vars": ["AMATSUKA_JS_RUNTIME", "CODEX_HOME", "TYPESAFE_API_KEY", "JEVRIEL_LOG_LEVEL"]
+    }
+  }
+}
