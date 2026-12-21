@@ -756,6 +756,9 @@ function avoidRules(discipline) {
   }
   return rules;
 }
+function anyCase(pattern) {
+  return pattern.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
+}
 var LITERAL_EXCEPTIONS = {
   出荷: {
     before: "(?<=(?:変更|機能|修正|差分|コード|実装|パッチ|PR|プルリクエスト|コミット)[をのはも](?:(?!製品|商品|部品|在庫|荷物)[^。\\n]){0,8})",
@@ -765,7 +768,7 @@ var LITERAL_EXCEPTIONS = {
     note: "企業や行政が基本の情報を継続して記録・管理する帳簿やデータベースなら、そのまま残す"
   },
   課題: {
-    before: "(?<!(?:Jira|Backlog|Redmine|チケット)(?:(?![。\\n]).){0,40})(?<=(?:(?<![A-Za-z])(?i:github|gitlab|gitea|bitbucket|pull requests?|merge requests?)(?![A-Za-z])|(?<![A-Za-z]|自己)(?:PRs?|MRs?)(?![A-Za-z])|プルリク|マージリクエスト|リポジトリ|ブランチ|コミット(?!メント|す|し|さ|で))(?:(?![。\\n]).){0,20})",
+    before: `(?<!(?:Jira|Backlog|Redmine|チケット)(?:(?![。\\n]).){0,40})(?<=(?:(?<![A-Za-z])(?:${anyCase("github|gitlab|gitea|bitbucket|pull requests?|merge requests?")})(?![A-Za-z])|(?<![A-Za-z]|自己)(?:PRs?|MRs?)(?![A-Za-z])|プルリク|マージリクエスト|リポジトリ|ブランチ|コミット(?!メント|す|し|さ|で))(?:(?![。\\n]).){0,20})`,
     after: "(?!(?:(?![。\\n]).)*(?:Jira|Backlog|Redmine|チケット))",
     note: "Jira・Backlog の課題や、問題点を指す「課題」なら、そのまま残す"
   },
