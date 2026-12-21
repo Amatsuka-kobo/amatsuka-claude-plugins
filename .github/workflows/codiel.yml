@@ -1,0 +1,26 @@
+# codiel の検査。手順は plugin-ci.yml にある
+name: codiel
+
+on:
+  pull_request:
+    paths:
+      - "plugins/codiel/**"
+      # テストが metatron の src/ を import する
+      - "plugins/metatron/src/**"
+      # lint・型検査・テスト・ビルドの設定とツールのバージョン
+      - "package.json"
+      - "bun.lock"
+      - "bunfig.toml"
+      - "test-preload.ts"
+      - "tsconfig.json"
+      - "tsconfig.build.json"
+      - "biome.json"
+      - "mise.toml"
+      - ".github/workflows/plugin-ci.yml"
+      - ".github/workflows/codiel.yml"
+
+jobs:
+  check:
+    uses: ./.github/workflows/plugin-ci.yml
+    with:
+      plugin: codiel
