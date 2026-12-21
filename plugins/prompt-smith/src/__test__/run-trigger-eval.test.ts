@@ -11,6 +11,7 @@ import {
   runSingleQuery
 } from "../run-trigger-eval.js"
 import { FakeChildProcess } from "./helpers/fake-child-process.js"
+import { advanceTimersByTimeAsync } from "./helpers/fake-timers.js"
 
 function fakeSpawn(
   child: FakeChildProcess,
@@ -196,7 +197,7 @@ describe("runSingleQuery", () => {
       const child = new FakeChildProcess()
       const result = runSingleQuery(options(child, undefined, { timeout: 1 }))
 
-      await vi.advanceTimersByTimeAsync(1000)
+      await advanceTimersByTimeAsync(1000)
       expect(child.killSignals).toEqual(["SIGKILL"])
 
       child.signalCode = "SIGKILL"
