@@ -149,7 +149,7 @@ function defsFromMap(map, owner, current) {
   }
   return defs;
 }
-var hooksOf = (json) => isObj(json) && ("hooks" in json) ? json.hooks : json;
+var hooksOf = (json) => isObj(json) && "hooks" in json ? json.hooks : json;
 function pluginDefs(dir, owner, current) {
   const maps = [];
   const files = new Set;
