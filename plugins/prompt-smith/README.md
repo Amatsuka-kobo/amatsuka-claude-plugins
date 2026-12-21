@@ -9,6 +9,7 @@ prompt-smith は、エージェントに渡すプロンプトを無駄なく理�
 - 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
 - Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
 - Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。サンドボックスの中の PowerShell ツールからは、スキルのスクリプトを起動できません。
+- 実行ポリシーに従わせる設定(`CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY=1`)で、実行ポリシーが Restricted か AllSigned だと、PowerShell ツールからスキルのスクリプトを起動できません。
 
 ## 提供するスキル
 
