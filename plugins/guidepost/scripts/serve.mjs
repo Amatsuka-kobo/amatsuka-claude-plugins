@@ -35,13 +35,9 @@ function logError(projectDir, context, err) {
     const logDir = path2.join(guidepostDir(projectDir), "log");
     fs.mkdirSync(logDir, { recursive: true });
     const message = err instanceof Error ? err.stack ?? err.message : String(err);
-    fs.appendFileSync(
-      path2.join(logDir, "errors.log"),
-      `${(/* @__PURE__ */ new Date()).toISOString()} [${context}] ${message}
-`
-    );
-  } catch {
-  }
+    fs.appendFileSync(path2.join(logDir, "errors.log"), `${new Date().toISOString()} [${context}] ${message}
+`);
+  } catch {}
 }
 
 // src/lib/queue.ts
@@ -55,10 +51,7 @@ import path3 from "node:path";
 function writeFileAtomic(filePath, content) {
   const dir = path3.dirname(filePath);
   fs2.mkdirSync(dir, { recursive: true });
-  const tmp = path3.join(
-    dir,
-    `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`
-  );
+  const tmp = path3.join(dir, `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
   try {
     fs2.writeFileSync(tmp, content);
     fs2.renameSync(tmp, filePath);
@@ -82,7 +75,8 @@ function serializeFrontmatter(data) {
     }
   }
   lines.push("---");
-  return lines.join("\n");
+  return lines.join(`
+`);
 }
 
 // src/lib/queue.ts
@@ -101,16 +95,17 @@ function questionTimestamp(date) {
 }
 function writeQuestion(projectDir, question) {
   const body = question.body.trim();
-  if (body === "") return null;
+  if (body === "")
+    return null;
   const dir = questionsDir(projectDir);
-  const timestamp = questionTimestamp(/* @__PURE__ */ new Date());
+  const timestamp = questionTimestamp(new Date);
   let suffix = 0;
   let name = `${timestamp}.md`;
   while (fs3.existsSync(path4.join(dir, name))) {
     suffix += 1;
     name = `${timestamp}-${suffix}.md`;
   }
-  const createdAt = (/* @__PURE__ */ new Date()).toISOString();
+  const createdAt = new Date().toISOString();
   const frontmatter = serializeFrontmatter({
     tourId: question.tourId,
     stopId: question.stopId,
@@ -135,26 +130,26 @@ function isRecord(value) {
 function requireString(value, field, context) {
   const candidate = value[field];
   if (typeof candidate !== "string" || candidate.length === 0) {
-    return `${context}.${field} \u306F\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059`;
+    return `${context}.${field} は空でない文字列である必要があります`;
   }
-  return void 0;
+  return;
 }
 function validateHunk(value, context) {
   if (!isRecord(value)) {
-    return `${context} \u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059`;
+    return `${context} はオブジェクトである必要があります`;
   }
   for (const field of ["oldStart", "oldLines", "newStart", "newLines"]) {
     const candidate = value[field];
     if (typeof candidate !== "number" || !Number.isFinite(candidate)) {
-      return `${context}.${field} \u306F\u6570\u5024\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059`;
+      return `${context}.${field} は数値である必要があります`;
     }
   }
-  return void 0;
+  return;
 }
 function validateStop(value, index) {
   const context = `stops[${index}]`;
   if (!isRecord(value)) {
-    return `${context} \u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059`;
+    return `${context} はオブジェクトである必要があります`;
   }
   for (const field of ["id", "file", "title", "what", "why", "ifBroken"]) {
     const error = requireString(value, field, context);
@@ -163,22 +158,22 @@ function validateStop(value, index) {
     }
   }
   if (!STOP_ID_PATTERN.test(value.id)) {
-    return `${context}.id \u306F stop-NN \u5F62\u5F0F\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059`;
+    return `${context}.id は stop-NN 形式である必要があります`;
   }
-  if (value.diffText !== void 0 && typeof value.diffText !== "string") {
-    return `${context}.diffText \u306F\u6587\u5B57\u5217\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059`;
+  if (value.diffText !== undefined && typeof value.diffText !== "string") {
+    return `${context}.diffText は文字列である必要があります`;
   }
-  if (value.hunk !== void 0) {
+  if (value.hunk !== undefined) {
     return validateHunk(value.hunk, `${context}.hunk`);
   }
-  return void 0;
+  return;
 }
 function validateTour(value) {
   if (!isRecord(value)) {
-    return { error: "tour.json \u306E\u30EB\u30FC\u30C8\u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059" };
+    return { error: "tour.json のルートはオブジェクトである必要があります" };
   }
   if (value.version !== 1) {
-    return { error: "version \u306F 1 \u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059" };
+    return { error: "version は 1 である必要があります" };
   }
   for (const field of ["tourId", "title", "baseSha", "headSha"]) {
     const error = requireString(value, field, "tour");
@@ -187,22 +182,22 @@ function validateTour(value) {
     }
   }
   if (!isRecord(value.source)) {
-    return { error: "tour.source \u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059" };
+    return { error: "tour.source はオブジェクトである必要があります" };
   }
   if (value.source.type !== "range" && value.source.type !== "pr") {
-    return { error: "tour.source.type \u306F range \u307E\u305F\u306F pr \u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059" };
+    return { error: "tour.source.type は range または pr である必要があります" };
   }
   const sourceValueError = requireString(value.source, "value", "tour.source");
   if (sourceValueError) {
     return { error: sourceValueError };
   }
   if (!Array.isArray(value.stops)) {
-    return { error: "tour.stops \u306F\u914D\u5217\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059" };
+    return { error: "tour.stops は配列である必要があります" };
   }
   if (value.stops.length < 1 || value.stops.length > 20) {
-    return { error: "tour.stops \u306F 1 \u4EF6\u4EE5\u4E0A 20 \u4EF6\u4EE5\u4E0B\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059" };
+    return { error: "tour.stops は 1 件以上 20 件以下である必要があります" };
   }
-  const ids = /* @__PURE__ */ new Set();
+  const ids = new Set;
   for (const [index, stop] of value.stops.entries()) {
     const error = validateStop(stop, index);
     if (error) {
@@ -210,7 +205,7 @@ function validateTour(value) {
     }
     const id = stop.id;
     if (ids.has(id)) {
-      return { error: `stop id ${id} \u304C\u91CD\u8907\u3057\u3066\u3044\u307E\u3059` };
+      return { error: `stop id ${id} が重複しています` };
     }
     ids.add(id);
   }
@@ -225,14 +220,14 @@ function readTourFile(filePath) {
     value = JSON.parse(fs4.readFileSync(filePath, "utf8"));
   } catch (error) {
     return {
-      error: `tour.json \u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093: ${error instanceof Error ? error.message : String(error)}`
+      error: `tour.json を読み込めません: ${error instanceof Error ? error.message : String(error)}`
     };
   }
   return validateTour(value);
 }
 function readTour(projectDir, tourId) {
   if (!isSafeTourId(tourId)) {
-    return { error: "tourId \u306B\u4F7F\u7528\u3067\u304D\u306A\u3044\u6587\u5B57\u304C\u542B\u307E\u308C\u3066\u3044\u307E\u3059" };
+    return { error: "tourId に使用できない文字が含まれています" };
   }
   return readTourFile(path5.join(tourDir(projectDir, tourId), "tour.json"));
 }
@@ -299,8 +294,7 @@ function listAnswers(projectDir, tourId) {
         ts,
         body: fs4.readFileSync(path5.join(dir, entry.name), "utf8")
       });
-    } catch {
-    }
+    } catch {}
   }
   return answers.sort((left, right) => left.ts.localeCompare(right.ts));
 }
@@ -392,14 +386,14 @@ function parseArgs(argv) {
   let port = DEFAULT_PORT;
   let projectDir = process.cwd();
   let open = false;
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--port" && argv[i + 1] !== void 0) {
+  for (let i = 0;i < argv.length; i++) {
+    if (argv[i] === "--port" && argv[i + 1] !== undefined) {
       const value = Number(argv[i + 1]);
       if (Number.isInteger(value) && value >= 0 && value <= 65535) {
         port = value;
       }
       i++;
-    } else if (argv[i] === "--dir" && argv[i + 1] !== void 0) {
+    } else if (argv[i] === "--dir" && argv[i + 1] !== undefined) {
       projectDir = path6.resolve(argv[i + 1]);
       i++;
     } else if (argv[i] === "--open") {
@@ -424,7 +418,8 @@ function readBody(req) {
     let size = 0;
     let tooLarge = false;
     req.on("data", (chunk) => {
-      if (tooLarge) return;
+      if (tooLarge)
+        return;
       const value = typeof chunk === "string" ? chunk : chunk.toString("utf8");
       size += Buffer.byteLength(value);
       if (size > MAX_BODY_BYTES) {
@@ -446,35 +441,31 @@ function openBrowser(url) {
       detached: true,
       stdio: "ignore"
     });
-    child.on("error", () => {
-    });
+    child.on("error", () => {});
     child.unref();
-  } catch {
-  }
+  } catch {}
 }
-function listen(server2, port) {
+function listen(server, port) {
   return new Promise((resolve, reject) => {
     const onError = (error) => {
-      server2.off("listening", onListening);
+      server.off("listening", onListening);
       reject(error);
     };
     const onListening = () => {
-      server2.off("error", onError);
-      const address = server2.address();
-      resolve(
-        typeof address === "object" && address !== null ? address.port : port
-      );
+      server.off("error", onError);
+      const address = server.address();
+      resolve(typeof address === "object" && address !== null ? address.port : port);
     };
-    server2.once("error", onError);
-    server2.once("listening", onListening);
-    server2.listen(port, "127.0.0.1");
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, "127.0.0.1");
   });
 }
-async function listenWithRetry(server2, port) {
+async function listenWithRetry(server, port) {
   let candidate = port;
-  for (let retry = 0; retry <= MAX_PORT_RETRIES; retry++) {
+  for (let retry = 0;retry <= MAX_PORT_RETRIES; retry++) {
     try {
-      return await listen(server2, candidate);
+      return await listen(server, candidate);
     } catch (error) {
       const code = error.code;
       if (code !== "EADDRINUSE" || candidate === 65535 || retry === MAX_PORT_RETRIES) {
@@ -488,19 +479,14 @@ async function listenWithRetry(server2, port) {
 var options = parseArgs(process.argv.slice(2));
 var ui = readHtml();
 var server = http.createServer((req, res) => {
-  void (async () => {
+  (async () => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (ui.error && req.method === "GET" && url.pathname === "/") {
       res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
       res.end("ui.html not found");
       return;
     }
-    const result = handleRequest(
-      { projectDir: options.projectDir, html: ui.html },
-      req.method ?? "GET",
-      url.pathname,
-      await readBody(req)
-    );
+    const result = handleRequest({ projectDir: options.projectDir, html: ui.html }, req.method ?? "GET", url.pathname, await readBody(req));
     res.writeHead(result.status, {
       "content-type": `${result.contentType}; charset=utf-8`
     });
@@ -516,19 +502,22 @@ var server = http.createServer((req, res) => {
 });
 var shuttingDown = false;
 function shutdown() {
-  if (shuttingDown) return;
+  if (shuttingDown)
+    return;
   shuttingDown = true;
-  if (!server.listening) process.exit(0);
+  if (!server.listening)
+    process.exit(0);
   server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 1e3).unref();
+  setTimeout(() => process.exit(0), 1000).unref();
 }
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
-void listenWithRetry(server, options.port).then((actualPort) => {
+listenWithRetry(server, options.port).then((actualPort) => {
   const url = `http://127.0.0.1:${actualPort}/`;
   console.log(`guidepost viewer: ${url}`);
-  if (options.open) openBrowser(url);
+  if (options.open)
+    openBrowser(url);
 }).catch((error) => {
-  console.error(`guidepost viewer \u306E\u8D77\u52D5\u306B\u5931\u6557\u3057\u307E\u3057\u305F: ${String(error)}`);
+  console.error(`guidepost viewer の起動に失敗しました: ${String(error)}`);
   process.exit(1);
 });

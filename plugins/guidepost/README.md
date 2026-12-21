@@ -13,9 +13,13 @@
 
 ## 動作要件
 
-フックとスクリプトは Node.js で動作します。`node` が PATH 上にあり、バージョンが 22 以上である必要があります。
+フックとスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` で選び、未設定なら Node.js を使います。
 
-Claude Code 本体はネイティブバイナリで配布され Node.js を同梱しないため、未導入の場合は別途インストールしてください。
+- 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
+- Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
+- Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。サンドボックスの中の PowerShell ツールからは、スキルのスクリプトを起動できません。
+
+Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
 
 ## 使い方
 
@@ -109,10 +113,10 @@ Claude Code のほか、Codex CLI と Grok Build に対応しています。Anti
 1. サーバーを起動します。
 
    ```bash
-   node "<plugin-root>/scripts/serve.mjs" --dir "<project-dir>"
+   guidepost-run serve.mjs --dir "<project-dir>"
    ```
 
-   表示された URL を開き、ツアーが一覧に現れ、選択時にストップ 1 が表示されることを確認します。
+   `bin/` を PATH に載せていない環境では、`guidepost-run` の代わりに `bin/guidepost-run` のパスを使います。表示された URL を開き、ツアーが一覧に現れ、選択時にストップ 1 が表示されることを確認します。
 
 2. **次へ** と **前へ**（または `j` / `k`）でストップを移動します。ページを再読み込みして、既読チェックが維持されることを確認します。
 
