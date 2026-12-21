@@ -1,11 +1,11 @@
 ---
 description: このプロジェクトのセッションの記録を集計して報告する。hook・スキル・エージェント・指示書のコンテキストの量と利用の実績、無効にする候補を示す
 argument-hint: "[--days <n>] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--project <path>]"
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/report.mjs" *)
+allowed-tools: Bash(raziel-run report.mjs *), PowerShell(raziel-run report.mjs *)
 disable-model-invocation: true
 ---
 
-!`node "${CLAUDE_PLUGIN_ROOT}/scripts/report.mjs" $ARGUMENTS`
+!`raziel-run report.mjs $ARGUMENTS`
 
 上の Markdown は、raziel が記録から作った利用実績の報告である。
 
