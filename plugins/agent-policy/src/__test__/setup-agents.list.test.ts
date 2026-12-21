@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
-import { describe, expect, it } from "vitest"
 import { ASSIGNMENTS, candidateScopeFor } from "../agents/policies"
 import { ROLES } from "../agents/roles"
 import type { FakeModelsServer } from "../testing/fake-models-server"

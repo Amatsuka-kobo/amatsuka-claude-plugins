@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import type { PitcrewState, QueueItem } from "../../lib/state.js"
 import { renderScreen } from "../render.js"
 

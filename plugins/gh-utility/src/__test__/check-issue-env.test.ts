@@ -1,9 +1,9 @@
+import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test } from "vitest"
 import { runTs } from "../../src/testing/run-ts.js"
 
 const SCRIPT = fileURLToPath(new URL("../check-issue-env.ts", import.meta.url))

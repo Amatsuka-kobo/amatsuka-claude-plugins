@@ -1,7 +1,7 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { parseFrontmatter } from "../frontmatter.js"
 import { processedDir, questionsDir } from "../paths.js"
 import { claimQuestion, listQuestions, writeQuestion } from "../queue.js"
@@ -24,7 +24,7 @@ test("質問の書き込みと列挙を往復できる", () => {
     })
 
     expect(name).toMatch(/^\d{8}T\d{9}(?:-\d+)?\.md$/)
-    expect(listQuestions(dir)).toEqual([
+    expect(listQuestions(dir)).toEqual<unknown>([
       {
         name,
         tourId: "tour-001",

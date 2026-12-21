@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import {
@@ -10,7 +11,6 @@ import {
 } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import {
   BUILTIN_SERVERS,
   ConfigError,

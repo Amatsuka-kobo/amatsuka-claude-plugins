@@ -1,9 +1,10 @@
 // keepNames なしの Bun.build で、errorClass に出るクラス名が改名されていないことを、ビルドした出力で確かめる。
 // 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の9を参照。
+
+import { describe, expect, it } from "bun:test"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { describe, expect, it } from "vitest"
 
 const dist = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

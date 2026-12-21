@@ -9,10 +9,10 @@ cd "${project_root}"
 base="${1:-main}"
 
 # ルートの設定ファイルはどのプラグインにも属さないので、ここで見る
-root_config='^(package\.json|bun\.lock|tsconfig\.json|biome\.json|vitest\.config\.ts)$'
+root_config='^(package\.json|bun\.lock|bunfig\.toml|test-preload\.ts|tsconfig\.json|biome\.json)$'
 if git diff --name-only "$(git merge-base "${base}" HEAD)" | grep -Eq "${root_config}"; then
   echo "ルートの設定ファイルに差分があるため、全プラグインのテストを実行します"
-  exec bunx vitest run
+  exec bun run test
 fi
 
 # 差分のあるワークスペースと、それに依存するワークスペースを、package.json の依存の名前でたどる
@@ -42,4 +42,4 @@ if [ "${#dirs[@]}" -eq 0 ]; then
   exit 0
 fi
 printf 'テストするプラグイン: %s\n' "${dirs[*]}"
-exec bunx vitest run "${dirs[@]}"
+exec bun run test "${dirs[@]}"

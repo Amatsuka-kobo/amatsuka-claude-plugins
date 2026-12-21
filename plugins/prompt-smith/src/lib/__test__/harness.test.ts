@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "vitest"
+import { afterEach, expect, test } from "bun:test"
 import { buildEvalArgs, describeEnvironment } from "../claude-cli.js"
 import { currentHarness, selectHarness } from "../harness.js"
 

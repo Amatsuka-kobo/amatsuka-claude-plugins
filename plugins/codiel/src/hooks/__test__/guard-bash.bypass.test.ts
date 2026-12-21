@@ -1,10 +1,11 @@
 // guard-bash の抜け道を塞いだことを確かめる(#435)。
 // 対象は gh api と curl、push の書き方、プロジェクトの外の cwd、読めない state である
+
+import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { hook, MARKER } from "./helpers/guard-bash-fixtures.js"
 import {
   cli,

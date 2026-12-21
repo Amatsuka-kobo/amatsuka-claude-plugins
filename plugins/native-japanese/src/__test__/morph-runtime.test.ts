@@ -1,10 +1,10 @@
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "bun:test"
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import os from "node:os"
 import path from "node:path"
-import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest"
 
 const spawn = vi.fn(() => ({ on: vi.fn(), unref: vi.fn() }))
 vi.mock("node:child_process", () => ({ spawn }))

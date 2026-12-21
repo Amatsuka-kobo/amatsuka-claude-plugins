@@ -1,7 +1,7 @@
+import { expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { readDocument } from "../../../metatron/src/cli/input.js"
 import { loadConfig } from "../../../metatron/src/lib/config.js"
 import { readDomainsResult, resolveDocPaths } from "../hooks/lib.js"

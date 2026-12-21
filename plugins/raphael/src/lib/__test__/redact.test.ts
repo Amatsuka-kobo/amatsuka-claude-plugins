@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import { redactSecrets } from "../redact.js"
 
 test("secret-like 環境変数代入を値だけ置換する", () => {

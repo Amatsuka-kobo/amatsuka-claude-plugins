@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import {
   ASSIGNMENTS,
   CLAUDE_ENUM_MODELS,
@@ -326,7 +326,7 @@ describe("modelIdForAlias", () => {
     ["claude-grok-4-7", "grok"],
     ["claude-grok5", "grok"]
   ])("%s は %s に当たる", (alias, modelId) => {
-    expect(modelIdForAlias(alias)).toBe(modelId)
+    expect(modelIdForAlias(alias)).toBe<unknown>(modelId)
   })
 
   it.each([

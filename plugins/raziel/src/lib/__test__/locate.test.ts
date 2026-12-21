@@ -1,8 +1,8 @@
+import { afterEach, describe, expect, it } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
 import { resolveProject } from "../locate.js"
 
 const original = process.env.PATH

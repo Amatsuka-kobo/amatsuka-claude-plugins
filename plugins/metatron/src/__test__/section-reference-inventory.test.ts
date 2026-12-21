@@ -9,9 +9,9 @@
 // 登録簿だけがこのリポジトリ固有のデータであり、metatron を他のリポジトリへ
 // 配布したときこのテストは配布物に含まれない(バンドル対象は src → scripts のみ)。
 
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { ARCHITECTURE_HEADINGS } from "../lib/architecture.js"
 
 // plugins/metatron/src/__test__/ から 4 つ上がリポジトリルート。

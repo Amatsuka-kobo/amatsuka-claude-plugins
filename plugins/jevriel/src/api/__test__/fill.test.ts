@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "bun:test"
 import type { Questions, SystemOneResult } from "@typesafe-ai/sdk"
-import { describe, expect, it, vi } from "vitest"
 import { createJevCall } from "../../jev/client.js"
 import {
   applyAuth,

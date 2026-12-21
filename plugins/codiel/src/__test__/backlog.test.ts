@@ -1,10 +1,10 @@
+import { afterAll, beforeAll, expect, test } from "bun:test"
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterAll, beforeAll, expect, test } from "vitest"
 import { bundledScript } from "../testing/run-ts.js"
 
 const SRC = fileURLToPath(new URL("../backlog.ts", import.meta.url))

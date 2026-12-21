@@ -1,6 +1,6 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
-import { expect, test } from "vitest"
 // 契約 §14 / ケース 16f の 2 者比較のためだけの相対 import(テストコード限定)。
 // codiel の実行時に metatron を参照することはない。
 import { extractDomains } from "../../../metatron/src/lib/architecture.js"

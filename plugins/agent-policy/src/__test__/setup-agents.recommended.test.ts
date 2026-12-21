@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
-import { describe, expect, it } from "vitest"
 import { ASSIGNMENTS, MODELS, RECOMMENDED } from "../agents/policies"
 import { ROLES } from "../agents/roles"
 import {
@@ -40,7 +40,7 @@ describe("--recommended", () => {
           entry.roleId as keyof (typeof ASSIGNMENTS)["claude-model-policy"]
         ][0]
       )
-      expect(entry.roles.ids).toEqual([entry.roleId])
+      expect(entry.roles.ids).toEqual<unknown>([entry.roleId])
       expect(entry.target).toMatch(
         new RegExp(`^\\.claude/agents/${entry.modelId}-.+\\.md$`)
       )

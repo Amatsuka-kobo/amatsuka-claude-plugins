@@ -1,5 +1,5 @@
+import { afterEach, expect, test, vi } from "bun:test"
 import path from "node:path"
-import { afterEach, expect, test, vi } from "vitest"
 
 const spawnSync = vi.fn(() => ({ status: 0, stdout: "", stderr: "" }))
 vi.mock("node:child_process", () => ({ spawnSync }))

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "bun:test"
 import { z } from "zod"
 import { createJevCall, type JevCall } from "../../jev/client.js"
 import {
@@ -267,7 +267,7 @@ describe("judging tools", () => {
     expect(
       body<{ results: Array<{ id: string; category: string }> }>(response)
         .results
-    ).toEqual([
+    ).toEqual<unknown>([
       { id: "i1", category: "third", confidence: 0.8 },
       { id: "i2", category: "first", confidence: 0.8 },
       { id: "i3", category: "second", confidence: 0.8 }

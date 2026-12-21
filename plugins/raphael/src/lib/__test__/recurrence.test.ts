@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import { recurrenceKeyOf, sha256Hex } from "../infection-store.js"
 import { recurrenceKey } from "../recurrence.js"
 import type {

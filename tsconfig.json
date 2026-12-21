@@ -7,14 +7,13 @@
     "noEmit": true,
     "strict": true,
     "resolveJsonModule": true,
-    "types": ["node"],
+    "types": ["node", "bun-types/test"],
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true
   },
   "include": [
-    "vitest.config.ts",
     "plugins/*/src/**/*.ts",
     "plugins/*/workflows/__test__/*.ts"
   ],

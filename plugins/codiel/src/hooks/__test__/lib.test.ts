@@ -1,8 +1,8 @@
+import { afterAll, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterAll, expect, test } from "vitest"
 // 契約 §14 の実装間一致検証(R4)のためだけの相対 import。
 // codiel の実行時に metatron を参照することはない(テストコード限定)。
 import { extractDomains } from "../../../../metatron/src/lib/architecture.js"
@@ -654,7 +654,7 @@ test("DomainsRead.unreadable の追加前後で R11 の domains と warnings は
     const root = mkTmp(`lib-domains-compat-${name}-`)
     writeArchitecture(root, lines)
     const { domains, warnings } = readDomainsResult(root)
-    expect({ domains, warnings }, name).toStrictEqual(expected)
+    expect({ domains, warnings }, name).toStrictEqual<unknown>(expected)
   }
 })
 

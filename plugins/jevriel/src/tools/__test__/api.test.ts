@@ -1,8 +1,8 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test"
 import { existsSync } from "node:fs"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import {
   createJevCall,
@@ -1210,7 +1210,7 @@ describe("api_list_operations", () => {
     )
     expect(
       body<{ suggestedInputs: string[]; note?: string }>(response)
-    ).toEqual({
+    ).toEqual<unknown>({
       spec: {
         source: join(projectDir, "openapi.json"),
         openapi: "3.1.0",

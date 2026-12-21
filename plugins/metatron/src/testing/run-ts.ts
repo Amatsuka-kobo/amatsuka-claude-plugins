@@ -29,14 +29,34 @@ const OUT_NAMES: Record<string, string> = { "metatron-cli": "metatron" }
 let outDir: string | null = null
 const bundles = new Map<string, string>()
 
+// bun test は exit の後始末を呼ばずに終わり、.test-bundle-* を残す。次に作るときに古いものを消す。
+// ponytail: 30 分より古いものだけを消す。同時に動く別のテストのバンドルを消さないため。WSL2 は時計の補正で Date.now() が進むので余裕を取る
+function removeStaleBundles(): void {
+  const limit = Date.now() - 30 * 60 * 1000
+  for (const name of fs.readdirSync(PLUGIN_ROOT)) {
+    if (!name.startsWith(".test-bundle-")) continue
+    const dir = path.join(PLUGIN_ROOT, name)
+    // 並行する別のテストのプロセスが先に消していることがある
+    const stat = fs.statSync(dir, { throwIfNoEntry: false })
+    if (stat !== undefined && stat.mtimeMs < limit) {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
+}
+
 function bundledScript(script: string): string {
   const cached = bundles.get(script)
   if (cached) return cached
   if (!outDir) {
+    removeStaleBundles()
     const dir = fs.mkdtempSync(path.join(PLUGIN_ROOT, ".test-bundle-"))
-    process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }))
-    // vitest の fork ワーカーは SIGTERM で終了させられ、そのままでは exit が発火しない。
-    process.on("SIGTERM", () => process.exit(143))
+    const cleanup = () => fs.rmSync(dir, { recursive: true, force: true })
+    process.on("exit", cleanup)
+    // SIGTERM で止められたときは exit が発火しないので、ここで後始末して終わる。bun test は終了時に exit を呼ばないので、下の removeStaleBundles が残りを消す。
+    process.on("SIGTERM", () => {
+      cleanup()
+      process.exit(143)
+    })
     outDir = dir
   }
   const base = path.basename(script, ".ts")
@@ -52,6 +72,35 @@ function bundledScript(script: string): string {
   })
   bundles.set(script, outfile)
   return outfile
+}
+
+/**
+ * PATH の node の実行ファイルのパス。node が PATH に無いときは null。
+ * bun は NODE_OPTIONS の --import を読まないので、故障注入する子プロセスは node で起動する
+ */
+export const NODE_EXEC_PATH: string | null =
+  process.versions.bun === undefined ? process.execPath : findNode()
+
+function findNode(): string | null {
+  try {
+    return execFileSync("node", ["-p", "process.execPath"], {
+      encoding: "utf8"
+    }).trim()
+  } catch {
+    // CI(LAUNCHERS_REQUIRE_ALL_RUNTIMES=1)では node が無ければ飛ばさずに失敗させる
+    if (process.env.LAUNCHERS_REQUIRE_ALL_RUNTIMES === "1") {
+      throw new Error("PATH に node が無い")
+    }
+    return null
+  }
+}
+
+// NODE_OPTIONS を伴う呼び出しは node で起動する。
+// NODE_OPTIONS を使わない呼び出しは bun test では Bun で動く。Node での検査は #508 の CI で行う。
+function runtime(env: NodeJS.ProcessEnv | undefined): string {
+  if (!env?.NODE_OPTIONS) return process.execPath
+  if (NODE_EXEC_PATH === null) throw new Error("PATH に node が無い")
+  return NODE_EXEC_PATH
 }
 
 // --import などの node オプション(NODE_OPTIONS)を伴う呼び出しは、故障注入が
@@ -75,7 +124,7 @@ export function runTs(
   args: string[] = [],
   opts: ExecFileSyncOptions = {}
 ): string {
-  return execFileSync(process.execPath, command(script, args, opts.env), {
+  return execFileSync(runtime(opts.env), command(script, args, opts.env), {
     encoding: "utf8",
     ...opts
   }) as string
@@ -89,7 +138,7 @@ export async function runTsAsync(
   opts: ExecFileOptions = {}
 ): Promise<{ stdout: string; stderr: string }> {
   const { stdout, stderr } = await execFileAsync(
-    process.execPath,
+    runtime(opts.env),
     command(script, args, opts.env),
     { encoding: "utf8", ...opts }
   )

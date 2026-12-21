@@ -1,7 +1,7 @@
+import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterAll, expect, test } from "vitest"
 import { pathsInCommand } from "../bash-paths.js"
 
 const tmpDirs: string[] = []

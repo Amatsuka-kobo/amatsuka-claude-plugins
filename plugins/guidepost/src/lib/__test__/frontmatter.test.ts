@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import { parseFrontmatter, serializeFrontmatter } from "../frontmatter.js"
 
 test("引用が必要な値をシリアライズして往復できる", () => {

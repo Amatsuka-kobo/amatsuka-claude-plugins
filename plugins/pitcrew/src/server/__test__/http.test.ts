@@ -1,8 +1,8 @@
+import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs"
 import type http from "node:http"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, expect, test } from "vitest"
 import { createPitcrewServer } from "../http.js"
 
 const TOKEN = "test-token-1234"

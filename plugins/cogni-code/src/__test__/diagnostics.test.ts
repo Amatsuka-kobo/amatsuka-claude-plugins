@@ -1,9 +1,9 @@
+import { afterEach, describe, expect, test, vi } from "bun:test"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { afterEach, describe, expect, test, vi } from "vitest"
 import { Context, type OpenDocument } from "../context.js"
 import {
   type Diagnostic,

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import {
   detectEditChurn,
   findUniqueEditFootprint,
@@ -81,5 +81,5 @@ test.each([
   [edit("file.ts", 1, 2), edit("file.ts", 2, 3), edit("file.ts", 4, 5)],
   [edit("a.ts", 1, 3), edit("b.ts", 1, 3), edit("b.ts", 2, 4)]
 ])("fewer than three mutually overlapping same-file edits do not trigger", (...edits) => {
-  expect(detectEditChurn(edits)).toBeNull()
+  expect(detectEditChurn(edits as RecentEdit[])).toBeNull()
 })

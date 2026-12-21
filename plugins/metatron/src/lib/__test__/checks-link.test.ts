@@ -2,10 +2,10 @@
 // 走査はリンクをたどらないので、通常の入力では読み込みに届かない。readRealFile を
 // 「呼ばれた時点でファイルを外へのリンクに差し替える」実装に替え、読み込みの直前の確認を検証する。
 
+import { afterAll, expect, test, vi } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterAll, expect, test, vi } from "vitest"
 import type { CheckDefinition } from "../checks.js"
 
 const swapped: string[] = []
