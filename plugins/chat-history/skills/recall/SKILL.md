@@ -28,7 +28,7 @@ docs/chat/ に蓄積された会話記録から「何を・いつ・なぜ決め
 ### 3. 候補の絞り込み
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/find-chat-records.mjs" [--since YYYY-MM-DD] [--user <name>] <keyword>...
+chat-history-run find-chat-records.mjs [--since YYYY-MM-DD] [--user <name>] <keyword>...
 ```
 
 - 既定では全ユーザーの記録を検索する。ユーザーが「自分の会話だけ」と指定したときだけ `--user` に git のユーザー名(`git config user.name`)を渡す

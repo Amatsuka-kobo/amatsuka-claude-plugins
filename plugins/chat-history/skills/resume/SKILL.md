@@ -23,14 +23,18 @@ description: 前のセッションで中断した作業の再開をユーザー�
 ### 2. 対象記録の特定
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/find-chat-records.mjs" --latest 3 --user "$(git config user.name)"
+git config user.name
 ```
 
-`git config user.name` が未設定(空)の場合はスクリプトがエラーを返すので、本人に作業者名を確認してから `--user <名前>` で再実行する。
+出力の作業者名を `--user` に一重引用符で渡して、次を実行する。`git config user.name` が未設定(出力が空)のときは、本人に作業者名を確認してから渡す。
+
+```bash
+chat-history-run find-chat-records.mjs --latest 3 --user '<作業者名>'
+```
 
 - 本人(`git config user.name`)の記録の新しい順に 3 件を取得する
 - 本人の記録が 0 件で他者の記録があるときは、その旨を伝えて、他者の記録から選ぶかユーザーに確認する
-- ユーザーが「◯◯の続き」とトピックを指定した場合は、`--latest` ではなくキーワード検索(`node .../find-chat-records.mjs --user <name> <keyword>...`)で対象を特定する
+- ユーザーが「◯◯の続き」とトピックを指定した場合は、`--latest` ではなくキーワード検索(`chat-history-run find-chat-records.mjs --user '<作業者名>' <keyword>...`)で対象を特定する
 - 候補が複数あれば、パス+タイトルの一覧を提示して「どれの続きか」を選んでもらう。1 件だけなら選択を挟まず次へ進む
 
 ### 3. 読解の委譲
