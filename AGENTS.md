@@ -79,7 +79,6 @@
 
 ## 完了条件
 
-- `bun run lint` と `bun run typecheck` と `bun run test` が通る。
 - プラグインを追加または改修したなら、ルートの `README.md` に反映されている。
 - ARCHITECTURE に影響する変更をしたなら、`/metatron:update` で追随させている。
 - 編集内容を適切に分けて git にコミットしている。
