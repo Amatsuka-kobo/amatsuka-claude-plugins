@@ -681,6 +681,7 @@ test("S14: get config は gotchas と features を返さず、案内は残るサ
   expect(json.gotchas).toBeUndefined()
   expect(json.features).toBeUndefined()
   expect(Object.keys(json.cli as Record<string, unknown>).sort()).toEqual([
+    "command",
     "commitArchitecture",
     "initConfig",
     "moveArchitecture",
