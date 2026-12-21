@@ -32,19 +32,18 @@ function resolveTempDir(projectStateDir, projectKey, env) {
 var STATE_DIR_SEGMENTS = ["chat-history", "chat-recorder"];
 var LEGACY_STATE_DIR_SEGMENTS = ["task-utility", "chat-recorder"];
 function stateRootIn(base, legacy) {
-  return path.join(
-    base,
-    ...legacy ? LEGACY_STATE_DIR_SEGMENTS : STATE_DIR_SEGMENTS
-  );
+  return path.join(base, ...legacy ? LEGACY_STATE_DIR_SEGMENTS : STATE_DIR_SEGMENTS);
 }
 function resolveStateRoot(env = process.env) {
   const configured = env.TASK_UTILITY_CHAT_STATE_DIR;
-  if (configured && path.isAbsolute(configured)) return { root: configured };
+  if (configured && path.isAbsolute(configured))
+    return { root: configured };
   const claudeConfig = env.CLAUDE_CONFIG_DIR;
   const base = claudeConfig && path.isAbsolute(claudeConfig) ? claudeConfig : path.join(os.homedir(), ".claude");
   const root = stateRootIn(base, false);
   const legacyRoot = stateRootIn(base, true);
-  if (fs.existsSync(root) || !fs.existsSync(legacyRoot)) return { root };
+  if (fs.existsSync(root) || !fs.existsSync(legacyRoot))
+    return { root };
   return { root: legacyRoot, legacyRoot };
 }
 function getStatePaths(projectDir, sessionKey, env = process.env) {
@@ -82,6 +81,15 @@ function readJson(file) {
     return null;
   }
 }
+var FINISHED_TASK_STATUSES = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "canceled",
+  "stopped",
+  "error",
+  "done"
+]);
 function appendLog(file, line) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 448 });
   if (fs.existsSync(file) && fs.statSync(file).size > 1024 * 1024) {
@@ -105,7 +113,7 @@ function updateHeartbeat(lockPath, attemptId) {
     throw new Error("recording lock ownership mismatch");
   atomicWriteJson(lockPath, {
     ...lock,
-    heartbeatAt: (/* @__PURE__ */ new Date()).toISOString()
+    heartbeatAt: new Date().toISOString()
   });
 }
 function isInside(parent, candidate) {
@@ -127,7 +135,8 @@ function parseArgs(argv) {
   const value = (name, optional = false) => {
     const index = argv.indexOf(name);
     if (index === -1 || !argv[index + 1]) {
-      if (optional) return void 0;
+      if (optional)
+        return;
       fail(`missing ${name}`);
     }
     return argv[index + 1];
@@ -145,14 +154,16 @@ function parseArgs(argv) {
     sessionTitleFile: path2.resolve(value("--session-title-file")),
     headerFile: (() => {
       const raw = value("--header-file", true);
-      return raw ? path2.resolve(raw) : void 0;
+      return raw ? path2.resolve(raw) : undefined;
     })(),
     recordSlug: value("--record-slug", true)
   };
 }
 function validSlug(value) {
-  if (!value || value.length > MAX_SLUG_LENGTH) return false;
-  if (/^\d{4}($|-)/.test(value)) return false;
+  if (!value || value.length > MAX_SLUG_LENGTH)
+    return false;
+  if (/^\d{4}($|-)/.test(value))
+    return false;
   return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
 }
 function docsRelativePath(relativePath) {
@@ -172,9 +183,7 @@ function validateInputs(args, paths, plan) {
     if (!isInside(paths.tempDir, file))
       fail("temporary files must be inside the recording state temp directory");
   if (plan.version !== 2)
-    fail(
-      `plan schema version mismatch: expected 2, got ${String(plan.version)}`
-    );
+    fail(`plan schema version mismatch: expected 2, got ${String(plan.version)}`);
   for (const field of [
     "allowedNewRecordDir",
     "recordFilePrefix",
@@ -183,25 +192,24 @@ function validateInputs(args, paths, plan) {
   ])
     if (typeof plan[field] !== "string" || !plan[field])
       fail(`plan.${field} is missing`);
-  if (plan.effectiveTargetLine !== void 0 && (!Number.isSafeInteger(plan.effectiveTargetLine) || plan.effectiveTargetLine < args.targetLine))
+  if (plan.effectiveTargetLine !== undefined && (!Number.isSafeInteger(plan.effectiveTargetLine) || plan.effectiveTargetLine < args.targetLine))
     fail("plan.effectiveTargetLine must be an integer not preceding targetLine");
-  if (plan.userTurnLine !== void 0) {
+  if (plan.userTurnLine !== undefined) {
     if (!Number.isSafeInteger(plan.userTurnLine) || plan.userTurnLine <= 0 || plan.userTurnLine > args.targetLine)
-      fail(
-        "plan.userTurnLine must be a positive integer not exceeding targetLine"
-      );
+      fail("plan.userTurnLine must be a positive integer not exceeding targetLine");
   }
   const rawBody = fs2.readFileSync(args.bodyFile, "utf8");
   const summary = fs2.readFileSync(args.indexSummaryFile, "utf8").trim();
   const sessionTitle = fs2.readFileSync(args.sessionTitleFile, "utf8").trim();
-  if (!rawBody) fail("record body is empty");
+  if (!rawBody)
+    fail("record body is empty");
   if (!rawBody.includes("> "))
     fail("record body must contain a USER quote block");
-  if (!sessionTitle || sessionTitle.includes("\n") || Buffer.byteLength(sessionTitle) > MAX_SESSION_TITLE_BYTES)
+  if (!sessionTitle || sessionTitle.includes(`
+`) || Buffer.byteLength(sessionTitle) > MAX_SESSION_TITLE_BYTES)
     fail("session title must be exactly one bounded line");
-  if (!summary || summary.includes("\n") || // find-chat-records は INDEX 行を " | " で分解して要旨を取り出す。
-  // 要旨に区切り文字が混ざると検索結果の表示が壊れる。
-  summary.includes("|") || Buffer.byteLength(summary) > MAX_INDEX_SUMMARY_BYTES)
+  if (!summary || summary.includes(`
+`) || summary.includes("|") || Buffer.byteLength(summary) > MAX_INDEX_SUMMARY_BYTES)
     fail("INDEX summary must be exactly one bounded line without '|'");
   let header = "";
   if (plan.recordTarget.appendMode) {
@@ -209,18 +217,19 @@ function validateInputs(args, paths, plan) {
       fail("--header-file is forbidden when appending to an existing record");
   } else {
     const headerFile = args.headerFile;
-    if (!headerFile) fail("--header-file is required for a new record");
+    if (!headerFile)
+      fail("--header-file is required for a new record");
     header = fs2.readFileSync(headerFile, "utf8");
     if (!header.startsWith("# ") || Buffer.byteLength(header) > MAX_HEADER_BYTES)
       fail("record header must start with a title line and stay bounded");
   }
   if (!Number.isSafeInteger(plan.sessionNumber) || plan.sessionNumber <= 0)
     fail("plan.sessionNumber must be a positive integer");
-  const heading = `## \u30BB\u30C3\u30B7\u30E7\u30F3 ${plan.sessionNumber}: ${sessionTitle}`;
+  const heading = `## セッション ${plan.sessionNumber}: ${sessionTitle}`;
   const sessionId = plan.sessionId;
   const usableSessionId = typeof sessionId === "string" && sessionId.trim() !== "" && !/[\r\n]/.test(sessionId) && sessionId.length <= MAX_SESSION_ID_LENGTH ? sessionId : null;
   const headerWithSession = usableSessionId ? `${header.trimEnd()}
-- \u30BB\u30C3\u30B7\u30E7\u30F3 ID: ${usableSessionId}` : header.trimEnd();
+- セッション ID: ${usableSessionId}` : header.trimEnd();
   const body = plan.recordTarget.appendMode ? `
 ${heading}
 
@@ -231,22 +240,22 @@ ${rawBody}` : `${headerWithSession}
 ${heading}
 
 ${rawBody}`;
-  if (Buffer.byteLength(body) > MAX_BODY_BYTES) fail("record body is too large");
-  if (!body.includes("## \u30BB\u30C3\u30B7\u30E7\u30F3"))
+  if (Buffer.byteLength(body) > MAX_BODY_BYTES)
+    fail("record body is too large");
+  if (!body.includes("## セッション"))
     fail("composed record must contain a session heading");
   let candidates;
   if (plan.recordTarget.relativePath !== null) {
     candidates = [plan.recordTarget.relativePath];
   } else {
     const slug = args.recordSlug;
-    if (!slug) throw new Error("--record-slug is required for a new target");
+    if (!slug)
+      throw new Error("--record-slug is required for a new target");
     if (!validSlug(slug))
-      fail(
-        `record slug violates the naming contract: expected at most ${MAX_SLUG_LENGTH} chars of [a-z0-9-] not starting with 4 digits, got ${slug}`
-      );
+      fail(`record slug violates the naming contract: expected at most ${MAX_SLUG_LENGTH} chars of [a-z0-9-] not starting with 4 digits, got ${slug}`);
     const base = `${plan.allowedNewRecordDir}/${plan.recordFilePrefix}-${slug}`;
     candidates = [`${base}.md`];
-    for (let suffix = 2; suffix <= 9; suffix++)
+    for (let suffix = 2;suffix <= 9; suffix++)
       candidates.push(`${base}-${suffix}.md`);
   }
   for (const candidate of candidates)
@@ -258,7 +267,8 @@ function indexMatches(lines, relativePath) {
   const docsRelative = docsRelativePath(relativePath);
   const matches = [];
   for (const [index, line] of lines.entries())
-    if (line.replaceAll("\\", "/").includes(docsRelative)) matches.push(index);
+    if (line.replaceAll("\\", "/").includes(docsRelative))
+      matches.push(index);
   return matches;
 }
 function indexEntryPath(line) {
@@ -270,7 +280,8 @@ function insertIndexLine(lines, indexLine, relativePath) {
   let lastEntry = -1;
   for (const [index, line] of lines.entries()) {
     const entryPath = indexEntryPath(line);
-    if (entryPath === null) continue;
+    if (entryPath === null)
+      continue;
     if (entryPath.localeCompare(docsRelative) > 0) {
       lines.splice(index, 0, indexLine);
       return;
@@ -292,7 +303,8 @@ function commitChatRecording(args) {
   const lock = readJson(paths.lockPath);
   const planPath = path2.join(paths.planDir, `${args.sessionKey}.json`);
   const plan = readJson(planPath);
-  if (!state || !lock || !plan) throw new Error("attempt/lock/plan missing");
+  if (!state || !lock || !plan)
+    throw new Error("attempt/lock/plan missing");
   if (state.attemptId !== args.attemptId || lock.attemptId !== args.attemptId || plan.attemptId !== args.attemptId || lock.targetLine !== args.targetLine || plan.targetLine !== args.targetLine)
     fail("attempt/lock/plan mismatch");
   updateHeartbeat(paths.lockPath, args.attemptId);
@@ -305,7 +317,7 @@ function commitChatRecording(args) {
       ...state,
       lastError: {
         attemptId: args.attemptId,
-        at: (/* @__PURE__ */ new Date()).toISOString(),
+        at: new Date().toISOString(),
         phase: "commit-validation",
         message,
         logPath: paths.logPath
@@ -326,7 +338,8 @@ function commitChatRecording(args) {
     if (plan.recordTarget.appendMode) {
       relativePath = input.candidates[0];
       recordPath = path2.resolve(args.project, relativePath);
-      if (!fs2.existsSync(recordPath)) fail("append target disappeared");
+      if (!fs2.existsSync(recordPath))
+        fail("append target disappeared");
       oldRecordExisted = true;
       oldSize = fs2.statSync(recordPath).size;
       fs2.appendFileSync(recordPath, input.body);
@@ -341,7 +354,8 @@ function commitChatRecording(args) {
             flag: "wx"
           });
         } catch (error) {
-          if (error.code === "EEXIST") continue;
+          if (error.code === "EEXIST")
+            continue;
           fs2.rmSync(absolute, { force: true });
           throw error;
         }
@@ -350,26 +364,30 @@ function commitChatRecording(args) {
         written = true;
         break;
       }
-      if (!written) fail("every candidate record path is already taken");
+      if (!written)
+        fail("every candidate record path is already taken");
     }
     bodyUpdated = true;
-    const indexLine = composeIndexLine(
-      relativePath,
-      plan.recordDate,
-      plan.workerName,
-      input.summary
-    );
-    const lines = indexExisted ? (oldIndex.endsWith("\n") ? oldIndex.slice(0, -1) : oldIndex).split("\n") : ["# Chat Records Index", ""];
+    const indexLine = composeIndexLine(relativePath, plan.recordDate, plan.workerName, input.summary);
+    const lines = indexExisted ? (oldIndex.endsWith(`
+`) ? oldIndex.slice(0, -1) : oldIndex).split(`
+`) : ["# Chat Records Index", ""];
     const matches = indexMatches(lines, relativePath);
-    if (matches.length > 1) fail("INDEX contains duplicate target entries");
-    if (matches.length === 1) lines[matches[0]] = indexLine;
-    else insertIndexLine(lines, indexLine, relativePath);
+    if (matches.length > 1)
+      fail("INDEX contains duplicate target entries");
+    if (matches.length === 1)
+      lines[matches[0]] = indexLine;
+    else
+      insertIndexLine(lines, indexLine, relativePath);
     fs2.mkdirSync(path2.dirname(indexPath), { recursive: true });
-    fs2.writeFileSync(indexPath, `${lines.join("\n")}
+    fs2.writeFileSync(indexPath, `${lines.join(`
+`)}
 `, "utf8");
     const updatedRecord = fs2.readFileSync(recordPath, "utf8");
-    const updatedIndex = fs2.readFileSync(indexPath, "utf8").split("\n");
-    if (!updatedRecord.endsWith(input.body)) fail("record verification failed");
+    const updatedIndex = fs2.readFileSync(indexPath, "utf8").split(`
+`);
+    if (!updatedRecord.endsWith(input.body))
+      fail("record verification failed");
     if (indexMatches(updatedIndex, relativePath).length !== 1)
       fail("INDEX uniqueness verification failed");
     const recordedUserTurn = plan.userTurnLine ?? args.targetLine;
@@ -380,15 +398,12 @@ function commitChatRecording(args) {
       attemptedLine: Math.max(state.attemptedLine, recordedLine),
       recordedUserTurn,
       attemptedUserTurn: Math.max(state.attemptedUserTurn, recordedUserTurn),
-      lastSuccessAt: (/* @__PURE__ */ new Date()).toISOString(),
+      lastSuccessAt: new Date().toISOString(),
       recordPath: relativePath,
       lastError: null
     };
     atomicWriteJson(paths.statePath, nextState);
-    appendLog(
-      paths.logPath,
-      `=== result=success recordedLine=${recordedLine} ===`
-    );
+    appendLog(paths.logPath, `=== result=success recordedLine=${recordedLine} ===`);
     for (const file of [
       args.bodyFile,
       args.indexSummaryFile,
@@ -408,10 +423,14 @@ function commitChatRecording(args) {
     let manualRepairRequired = false;
     if (bodyUpdated && recordPath) {
       try {
-        if (oldRecordExisted) fs2.truncateSync(recordPath, oldSize);
-        else fs2.rmSync(recordPath, { force: true });
-        if (indexExisted) fs2.writeFileSync(indexPath, oldIndex, "utf8");
-        else fs2.rmSync(indexPath, { force: true });
+        if (oldRecordExisted)
+          fs2.truncateSync(recordPath, oldSize);
+        else
+          fs2.rmSync(recordPath, { force: true });
+        if (indexExisted)
+          fs2.writeFileSync(indexPath, oldIndex, "utf8");
+        else
+          fs2.rmSync(indexPath, { force: true });
       } catch {
         manualRepairRequired = true;
       }
@@ -421,7 +440,7 @@ function commitChatRecording(args) {
       ...state,
       lastError: {
         attemptId: args.attemptId,
-        at: (/* @__PURE__ */ new Date()).toISOString(),
+        at: new Date().toISOString(),
         phase: "commit",
         message,
         logPath: paths.logPath,
@@ -430,23 +449,16 @@ function commitChatRecording(args) {
         originalSize: oldSize
       }
     });
-    appendLog(
-      paths.logPath,
-      `[commit] ${message}${manualRepairRequired ? " manual repair required" : ""}`
-    );
+    appendLog(paths.logPath, `[commit] ${message}${manualRepairRequired ? " manual repair required" : ""}`);
     throw error;
   }
 }
 function main() {
   try {
-    console.log(
-      JSON.stringify(commitChatRecording(parseArgs(process.argv.slice(2))))
-    );
+    console.log(JSON.stringify(commitChatRecording(parseArgs(process.argv.slice(2)))));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    console.log(
-      JSON.stringify({ ok: false, error: { code: "COMMIT_FAILED", message } })
-    );
+    console.log(JSON.stringify({ ok: false, error: { code: "COMMIT_FAILED", message } }));
     process.exitCode = 1;
   }
 }
