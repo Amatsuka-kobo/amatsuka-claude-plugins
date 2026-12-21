@@ -211,11 +211,21 @@ function withPath(value) {
   return { ...process.env, [pathKey()]: value };
 }
 function gitToplevel(cwd) {
+  return gitRevParse(cwd, ["--show-toplevel"]);
+}
+function gitMainToplevel(cwd) {
+  const common = gitRevParse(cwd, [
+    "--path-format=absolute",
+    "--git-common-dir"
+  ]);
+  return common && path.basename(common) === ".git" ? path.dirname(common) : null;
+}
+function gitRevParse(cwd, args) {
   const gitPath = (process.env[pathKey()] ?? "").split(path.delimiter).filter((e) => path.isAbsolute(e)).join(path.delimiter);
   if (gitPath === "")
     return null;
   try {
-    const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    const res = spawnSync("git", ["rev-parse", ...args], {
       cwd,
       env: withPath(gitPath),
       encoding: "utf8",
@@ -567,6 +577,7 @@ export {
   findProjectRoot,
   findRepoRoot,
   ghPostPhaseProblem,
+  gitMainToplevel,
   gitToplevel,
   pass,
   pushPhaseProblem,

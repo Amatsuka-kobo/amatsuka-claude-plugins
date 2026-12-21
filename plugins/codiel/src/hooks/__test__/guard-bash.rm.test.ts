@@ -53,7 +53,7 @@ test("取り消しにくい場所でなければ、作業ツリーの中でも�
     `rm -rf ${home}/work`,
     `rm -rf ${root}-sibling`,
     `rm -rf ${root}/../x`,
-    "rm -rf /tmp/../etc",
+    "rm -rf /tmp/../srv/x",
     `rm -rf -- ${root}/build`,
     // 相対パスと、変数・コマンド置換で始まる引数は判定しない
     "rm -rf ./a/../b",
@@ -168,8 +168,59 @@ test(".claude/worktrees の下の作業ツリーが cwd のとき、その中の
     `rm -rf ${wt}/build/*`
   ])
     expect(verdict(wt, command), command).toBe(undefined)
-  for (const command of [`rm -rf ${wt}`, `rm -rf ${wt}/.git`, `rm -rf ${root}`])
+  fs.mkdirSync(path.join(root, ".claude", "worktrees", "w2", "x"), {
+    recursive: true
+  })
+  for (const command of [
+    `rm -rf ${wt}`,
+    `rm -rf ${wt}/.git`,
+    `rm -rf ${root}`,
+    // linked worktree の中からも、主の作業ツリーの .git とほかの worktree は止める
+    `rm -rf ${root}/.git`,
+    `rm -rf ${root}/.claude`,
+    `rm -rf ${root}/.claude/worktrees/w2`,
+    `rm -rf ${root}/.claude/worktrees/w2/x`
+  ])
     expect(verdict(wt, command), command).toBe("deny")
+  expect(verdict(wt, `rm -rf ${root}/build`)).toBe(undefined)
+})
+
+test("システムの最上位のディレクトリとほかのユーザーのホームは止め、その中身は通す", () => {
+  const root = newProject()
+  for (const command of [
+    "rm -rf /etc",
+    "rm -rf /usr",
+    "rm -rf /var",
+    "rm -rf /root",
+    `rm -rf ${path.dirname(home)}/someone-else`
+  ])
+    expect(verdict(root, command), command).toBe("deny")
+  for (const command of [
+    "rm -rf /usr/local/x",
+    "rm -rf /var/folders/ab/T/ws",
+    `rm -rf ${path.dirname(home)}/someone-else/x`
+  ])
+    expect(verdict(root, command), command).toBe(undefined)
+})
+
+test("git の問い合わせが失敗しても、.git と worktree の置き場は字面で止める", () => {
+  const root = newProject()
+  const noGit = { PATH: "/nonexistent" }
+  for (const command of [
+    `rm -rf ${root}/.git`,
+    `rm -rf ${root}/.git/objects`,
+    `rm -rf ${root}/.claude/worktrees/x`,
+    `rm -rf ${root}/.codiel/worktrees`
+  ])
+    expect(verdict(root, command, noGit), command).toBe("deny")
+  expect(verdict(root, `rm -rf ${root}/.github`, noGit)).toBe(undefined)
+})
+
+test("グロブの後ろの .. は、判定できない理由で止める", () => {
+  const root = newProject()
+  const r = hook(root, "rm -rf /tmp/a/*/..")
+  expect(r?.permissionDecision).toBe("deny")
+  expect(r?.permissionDecisionReason).toContain("判定できません")
 })
 
 test("find -exec の後ろの rm は、{} を find の始点として判定し、絞り込みが無ければ始点そのものも消す", () => {
@@ -259,10 +310,8 @@ test("ホームが作業ツリーの中にあっても、作業ツリーの .git
   for (const h of [root, inner]) {
     expect(verdict(root, `rm -rf ${root}/.git`, { HOME: h }), h).toBe("deny")
     expect(verdict(root, `rm -rf ${root}`, { HOME: h }), h).toBe("deny")
-    expect(verdict(root, `rm -rf ${root}/build`, { HOME: h }), h).toBe(
-      undefined
-    )
   }
+  expect(verdict(root, `rm -rf ${root}/build`, { HOME: root })).toBe(undefined)
 })
 
 test("symlink で取り消しにくい場所を指す削除は止める", () => {

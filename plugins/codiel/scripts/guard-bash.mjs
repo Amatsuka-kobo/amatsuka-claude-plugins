@@ -103,11 +103,21 @@ function withPath(value) {
   return { ...process.env, [pathKey()]: value };
 }
 function gitToplevel(cwd) {
+  return gitRevParse(cwd, ["--show-toplevel"]);
+}
+function gitMainToplevel(cwd) {
+  const common = gitRevParse(cwd, [
+    "--path-format=absolute",
+    "--git-common-dir"
+  ]);
+  return common && path.basename(common) === ".git" ? path.dirname(common) : null;
+}
+function gitRevParse(cwd, args) {
   const gitPath = (process.env[pathKey()] ?? "").split(path.delimiter).filter((e) => path.isAbsolute(e)).join(path.delimiter);
   if (gitPath === "")
     return null;
   try {
-    const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    const res = spawnSync("git", ["rev-parse", ...args], {
       cwd,
       env: withPath(gitPath),
       encoding: "utf8",
@@ -1755,6 +1765,8 @@ var FIND_FILTERS = new Set("-name -iname -path -ipath -regex -iregex".split(" ")
 function hasFindFilter(words) {
   return words.some((w, k) => FIND_FILTERS.has(w) || w === "-mindepth" && Number(words[k + 1]) >= 1);
 }
+var SYSTEM_DIRS = "/bin /boot /dev /etc /lib /lib64 /opt /proc /root /sbin /srv /sys /usr /var /Applications /Library /System /Users /private".split(" ");
+var PROTECTED_SEGMENT_RE = /(?:^|\/)(?:\.git|\.claude\/worktrees|\.codiel\/worktrees)(?=\/|$)/;
 function rmRecursiveForceProtected(cmd, cwd) {
   const parsed = parseCommands(cmd);
   const commands = parsed ?? splitLoosely(cmd);
@@ -1803,17 +1815,22 @@ function rmRecursiveForceProtected(cmd, cwd) {
   if (cwds === null)
     return "cwd";
   const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())];
+  const both = (top) => top ? [top, resolvePhysicalPath("/", top)] : [];
+  const own = [...new Set(cwds.flatMap((c) => both(gitToplevel(c))))];
   const roots = [
-    ...new Set(cwds.flatMap((c) => {
-      const top = gitToplevel(c);
-      return top ? [top, resolvePhysicalPath("/", top)] : [];
-    }))
+    ...new Set([...own, ...cwds.flatMap((c) => both(gitMainToplevel(c)))])
   ];
+  const insideOwn = (p, k) => own.some((o) => isUnder(o, k) && p !== o && isUnder(p, o) && !isUnder(p, path3.join(o, ".git")));
   const protectedDirs = roots.flatMap((root) => [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) => path3.join(root, d)));
   const causeOf = (p, scan) => {
     if (homes.some((h) => isUnder(h, p)))
       return "home";
-    if (protectedDirs.some((k) => isUnder(p, k) || !scan && isUnder(k, p)))
+    if (SYSTEM_DIRS.includes(p) || homes.some((h) => path3.dirname(h) !== "/" && path3.dirname(p) === path3.dirname(h)))
+      return "home";
+    if (protectedDirs.some((k) => isUnder(p, k) && !insideOwn(p, k) || !scan && isUnder(k, p)))
+      return "protected";
+    const m = PROTECTED_SEGMENT_RE.exec(p);
+    if (m && !insideOwn(p, p.slice(0, m.index + m[0].length)))
       return "protected";
     if (roots.some((r) => isUnder(r, p) && !(scan && r === p)))
       return "protected";
@@ -1829,7 +1846,7 @@ function rmRecursiveForceProtected(cmd, cwd) {
     const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg));
     const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/";
     if (cut !== -1 && parts.slice(cut + 1).includes(".."))
-      return "home";
+      return "unknown";
     for (const m of [path3.resolve(target), resolvePhysicalPath("/", target)]) {
       const cause = causeOf(m, scan === true && cut === -1);
       if (cause)
@@ -1854,7 +1871,8 @@ try {
   const RM_KEEP = `書き方を変えて消さず、消す必要があるなら、${NOTIFY_HUMAN}`;
   const RM_REASON = {
     protected: `取り消しにくい場所への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)か、その中か祖先に当たりました。worktree を消すなら、\`git worktree remove <パス>\` を \`--force\` を付けずに使ってください。それ以外は、${RM_KEEP}`,
-    home: `取り消しにくい場所への rm -rf。消す対象が、\`/\`・ホームかその祖先に当たりました。${RM_KEEP}`,
+    home: `取り消しにくい場所への rm -rf。消す対象が、\`/\`・ホームかその祖先、ほかのユーザーのホーム、システムの最上位のディレクトリ(\`/etc\`・\`/usr\` など)に当たりました。${RM_KEEP}`,
+    unknown: `rm -rf の対象を判定できません。変数やグロブの後ろに \`..\` があり、どこを消すか決められませんでした。${RM_KEEP}`,
     cwd: `rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められませんでした。${RM_KEEP}`
   };
   const ALWAYS_DENY = [

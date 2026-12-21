@@ -363,6 +363,22 @@ function withPath(value: string): NodeJS.ProcessEnv {
 // git 未インストール(ENOENT)・git 管理外(exit 128)・タイムアウト・その他の非 0 終了は、
 // 原因を区別せず「無かった」として扱い、例外を外へ投げない。
 export function gitToplevel(cwd: string): string | null {
+  return gitRevParse(cwd, ["--show-toplevel"])
+}
+
+// linked worktree の中でも、主の作業ツリーのルートを返す(`--git-common-dir` の親)。
+// 共有の git ディレクトリが `.git` でない(bare など)ときと、git が無いときは null を返す
+export function gitMainToplevel(cwd: string): string | null {
+  const common = gitRevParse(cwd, [
+    "--path-format=absolute",
+    "--git-common-dir"
+  ])
+  return common && path.basename(common) === ".git"
+    ? path.dirname(common)
+    : null
+}
+
+function gitRevParse(cwd: string, args: string[]): string | null {
   // git を探す PATH は、自分で絶対パスの要素だけに絞る。空の PATH を Node は「git なし」と扱うが、
   // Bun は既定の PATH で git を起動する。空の要素と相対の要素は cwd の git を起動し得るので外す
   const gitPath = (process.env[pathKey()] ?? "")
@@ -371,7 +387,7 @@ export function gitToplevel(cwd: string): string | null {
     .join(path.delimiter)
   if (gitPath === "") return null
   try {
-    const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    const res = spawnSync("git", ["rev-parse", ...args], {
       cwd,
       env: withPath(gitPath),
       encoding: "utf8",

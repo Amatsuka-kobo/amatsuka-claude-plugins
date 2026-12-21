@@ -16,6 +16,7 @@ import {
   emit,
   findMainRoot,
   ghPostPhaseProblem,
+  gitMainToplevel,
   gitToplevel,
   NOTIFY_HUMAN,
   pass,
@@ -2103,17 +2104,26 @@ function hasFindFilter(words: string[]): boolean {
 // - 引数からリダイレクトの演算子と行き先を除く。判定するのは、`/`・`~`・`$HOME`・`${HOME}` で始まる引数だけで、
 //   相対パスと、ほかの変数・コマンド置換で始まる引数は判定しない。
 // - 判定する引数は、先頭の `~`・`$HOME` を展開した後、区切りごとに見て、変数・コマンド置換・グロブ・`{}` を
-//   含む最初の区切りの手前までを「消す対象」とする(`~/*` はホームの中身を消すので、ホームを判定する)。
-//   切った区切りより後ろに `..` があれば、どこへ出るか分からないので止める。
+//   含む最初の区切りの手前までを「消す対象」とする(`~/*` はホーム、`<root>/*` は作業ツリーのルートを判定する)。
+//   切った区切りより後ろに `..` があれば、どこへ出るか分からないので止める(unknown)。
 // - 消す対象は `..` を畳んだものと symlink を実体で辿ったものの両方を判定する。
 // - 止めるのは、消す対象が次に当たるときだけである。ほかの場所(/tmp・作業用のディレクトリなど)は通す。
-//   - home: `/`・ホームかその祖先、または `~user`
+//   - home: `/`・ホームかその祖先、ほかのユーザーのホーム(ホームと同じ階層・/root・`~user`)、
+//     システムの最上位のディレクトリ(/etc・/usr など)そのもの。中身(/usr/local/x・/var/folders/…)は通す
 //   - protected: 作業ツリーのルートかその祖先、.git・worktree の置き場(.claude/worktrees・.codiel/worktrees)か
-//     その中か祖先。作業ツリーは、cwd と cd・pushd の行き先の候補のものである
+//     その中か祖先。作業ツリーは、cwd と cd・pushd の行き先の候補のものと、その主の作業ツリーである
 // - find -exec の後ろの rm は、`{}` を find の始点として判定する。絞り込み(-name など)があれば始点そのものは消えないので、
 //   作業ツリーのルートと .git などの祖先も通す。
 // cwd は、cd が多くて作業ツリーを決められないとき
-type RmCause = "protected" | "home" | "cwd"
+// まるごと消すと戻せないシステムの最上位のディレクトリ。中身は判定しない
+const SYSTEM_DIRS =
+  "/bin /boot /dev /etc /lib /lib64 /opt /proc /root /sbin /srv /sys /usr /var /Applications /Library /System /Users /private".split(
+    " "
+  )
+// パスの区切りとして含むと、.git・worktree の置き場かその中を指す
+const PROTECTED_SEGMENT_RE =
+  /(?:^|\/)(?:\.git|\.claude\/worktrees|\.codiel\/worktrees)(?=\/|$)/
+type RmCause = "protected" | "home" | "unknown" | "cwd"
 function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
   const parsed = parseCommands(cmd)
   const commands = parsed ?? splitLoosely(cmd)
@@ -2169,14 +2179,23 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
   const cwds = cwdCandidatesOf(commands, cwd)
   if (cwds === null) return "cwd"
   const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())]
+  // linked worktree の中からも、主の作業ツリーの .git とほかの worktree を守る
+  const both = (top: string | null) =>
+    top ? [top, resolvePhysicalPath("/", top)] : []
+  // cwd と cd の行き先の作業ツリー。worktree の置き場の中にあっても、その中の削除は通す
+  const own = [...new Set(cwds.flatMap((c) => both(gitToplevel(c))))]
   const roots = [
-    ...new Set(
-      cwds.flatMap((c) => {
-        const top = gitToplevel(c)
-        return top ? [top, resolvePhysicalPath("/", top)] : []
-      })
-    )
+    ...new Set([...own, ...cwds.flatMap((c) => both(gitMainToplevel(c)))])
   ]
+  // p が、置き場 k の中にある cwd の worktree の中(ルートと .git を除く)か
+  const insideOwn = (p: string, k: string) =>
+    own.some(
+      (o) =>
+        isUnder(o, k) &&
+        p !== o &&
+        isUnder(p, o) &&
+        !isUnder(p, path.join(o, ".git"))
+    )
   const protectedDirs = roots.flatMap((root) =>
     [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) =>
       path.join(root, d)
@@ -2185,7 +2204,22 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
   // scan は絞り込みのある find の始点。作業ツリーのルートを始点にしても、ルートそのものは消えない
   const causeOf = (p: string, scan: boolean): RmCause | null => {
     if (homes.some((h) => isUnder(h, p))) return "home"
-    if (protectedDirs.some((k) => isUnder(p, k) || (!scan && isUnder(k, p))))
+    if (
+      SYSTEM_DIRS.includes(p) ||
+      homes.some(
+        (h) => path.dirname(h) !== "/" && path.dirname(p) === path.dirname(h)
+      )
+    )
+      return "home"
+    if (
+      protectedDirs.some(
+        (k) => (isUnder(p, k) && !insideOwn(p, k)) || (!scan && isUnder(k, p))
+      )
+    )
+      return "protected"
+    // git の問い合わせが失敗しても守れるよう、パスの字面に .git・worktree の置き場があれば止める
+    const m = PROTECTED_SEGMENT_RE.exec(p)
+    if (m && !insideOwn(p, p.slice(0, m.index + m[0].length)))
       return "protected"
     if (roots.some((r) => isUnder(r, p) && !(scan && r === p)))
       return "protected"
@@ -2200,7 +2234,7 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
     const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg))
     const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/"
     // 切った区切りより後ろに .. があると、どこへ出るか分からない
-    if (cut !== -1 && parts.slice(cut + 1).includes("..")) return "home"
+    if (cut !== -1 && parts.slice(cut + 1).includes("..")) return "unknown"
     for (const m of [path.resolve(target), resolvePhysicalPath("/", target)]) {
       const cause = causeOf(m, scan === true && cut === -1)
       if (cause) return cause
@@ -2232,7 +2266,8 @@ try {
   const RM_KEEP = `書き方を変えて消さず、消す必要があるなら、${NOTIFY_HUMAN}`
   const RM_REASON = {
     protected: `取り消しにくい場所への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)か、その中か祖先に当たりました。worktree を消すなら、\`git worktree remove <パス>\` を \`--force\` を付けずに使ってください。それ以外は、${RM_KEEP}`,
-    home: `取り消しにくい場所への rm -rf。消す対象が、\`/\`・ホームかその祖先に当たりました。${RM_KEEP}`,
+    home: `取り消しにくい場所への rm -rf。消す対象が、\`/\`・ホームかその祖先、ほかのユーザーのホーム、システムの最上位のディレクトリ(\`/etc\`・\`/usr\` など)に当たりました。${RM_KEEP}`,
+    unknown: `rm -rf の対象を判定できません。変数やグロブの後ろに \`..\` があり、どこを消すか決められませんでした。${RM_KEEP}`,
     cwd: `rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められませんでした。${RM_KEEP}`
   }
   const ALWAYS_DENY: [boolean, string][] = [
