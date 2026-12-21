@@ -162,20 +162,20 @@ stats 分離への移行は必須ではありませんが、強く推奨しま�
 2. `--dry-run migrate-stats` で移行内容を確認します。
 
    ```bash
-   printf '{}' | node plugins/raphael/scripts/update-antibody.mjs --dry-run migrate-stats
+   raphael-run update-antibody.mjs --dry-run migrate-stats
    ```
 
 3. 問題がなければ `migrate-stats` を実行します。
 
    ```bash
-   printf '{}' | node plugins/raphael/scripts/update-antibody.mjs migrate-stats
+   raphael-run update-antibody.mjs migrate-stats
    ```
 
 4. 抗体ファイル全件が dirty になるので、内容を確認してコミットします。frontmatter の `stats` ブロックは `.raphael/stats.json` へ移ります。
 5. `audit` で棚卸しします。
 
    ```bash
-   printf '{}' | node plugins/raphael/scripts/update-antibody.mjs audit
+   raphael-run update-antibody.mjs audit
    ```
 
 移行しなくても抗体は読めますが、`list-antibodies` では frontmatter の旧統計を使わないため全件 `fired: 0` に見えます。書き込み operation を通した抗体だけ、その時点で `stats` ブロックが消えます。移行後は発火統計を `.raphael/stats.json` に保存するため、抗体ファイルは発火で dirty になりません。
@@ -218,7 +218,7 @@ raphael のフックは本来の作業を止めないことを優先します。
 実装後の確認は、新しいセッションで次の順に行います。hook の配線を変更した場合は、セッションを再起動してから始めてください。
 
 1. **移行(前提)**
-   - `printf '{}' | node plugins/raphael/scripts/update-antibody.mjs --dry-run migrate-stats` で確認した後、`printf '{}' | node plugins/raphael/scripts/update-antibody.mjs migrate-stats` を実行します。
+   - `raphael-run update-antibody.mjs --dry-run migrate-stats` で確認した後、`raphael-run update-antibody.mjs migrate-stats` を実行します。
    - `migrated` が実行時点の抗体数であり、`.raphael/stats.json` の `fired` 合計が移行前と一致し、抗体ファイルから `stats` が消えることを確認します。
    - 移行直後は抗体ファイル全件が dirty になるため、内容を確認してコミットします。
 2. **意図した失敗を 3 回起こしても催促が出ないこと**
@@ -228,7 +228,7 @@ raphael のフックは本来の作業を止めないことを優先します。
 3. **無関係な読み取りコマンドへの注入と audit**
    - `ab-2026-0803-002` の pattern は `&&.*[|;]` です。`ls -la && cat plugins/raphael/README.md | head -3` のように実際に pattern へ一致する、失敗と何の関係もない読み取り専用コマンドを実行します。
    - pattern を絞るか失効させた後なら、`ab-2026-0803-002` が注入されないことを確認します。対処前は一致するため注入されます。
-   - `.raphael/commands.jsonl` の一意コマンド数が 50 件を超えるまで通常作業を行い、`wc -l .raphael/commands.jsonl` と `printf '{}' | node plugins/raphael/scripts/update-antibody.mjs audit` を実行します。
+   - `.raphael/commands.jsonl` の一意コマンド数が 50 件を超えるまで通常作業を行い、`wc -l .raphael/commands.jsonl` と `raphael-run update-antibody.mjs audit` を実行します。
    - audit の `thresholds.breadth_max_ratio` が 10 であり、`ab-2026-0803-002` が `noisy: true`、`recommendation: narrow` または `expire` になることを確認します。この判定は 1 本のコマンドではなく `commands.jsonl` の母集団全体への一致率で決まります。`ab-2026-0810-001` など lint 系は広さ検査では捕まらず、`misses`(`ineffective`)側で判定されるため、`noisy` にならなくても不具合ではありません。
    - `/raphael:review` の `audit 結果を順にレビュー` から棚卸しし、pattern を絞るか失効させた後、同じ読み取りコマンドへ注入されないことを確認します。
 4. **移行後に抗体が dirty にならないこと**
@@ -250,7 +250,7 @@ Claude Code のほか、Grok Build に対応しています。Codex CLI と Anti
 
 - Grok Build は、失敗したコマンドにも成功と同じイベントを発火し、結果に終了コードを入れて渡します。失敗は終了コードで判定します。
 - Grok Build は、蒸留のサブエージェントを `raphael:antibody-synthesizer` の名前で読み込みます。定義の `model: haiku` は Claude Code 向けの値で、Grok Build でどのモデルが使われるかは確かめていません。
-- `/raphael:review` のコマンドは、Grok Build では確かめていません。
+- `/raphael:review` のコマンドは、Grok Build では確かめていません。Grok Build は `bin/` を PATH に加えない可能性があり、その場合は `/raphael:review` と蒸留のサブエージェントが `raphael-run` を見つけられません。
 - Codex CLI は、失敗したコマンドに成功と同じイベントを発火し、終了コードを渡しません。失敗したコマンドと成功したコマンドを区別できないので、対象外にしています。
 - Antigravity は、利用者の入力のイベントを持たず、ツールを通したまま文面を足す手段もありません。対象外にしています。
 
@@ -260,9 +260,9 @@ Claude Code のほか、Grok Build に対応しています。Codex CLI と Anti
 
 ```bash
 pnpm --dir plugins/raphael build
-node plugins/raphael/scripts/list-antibodies.mjs --dir "$(mktemp -d)" --json
+raphael-run list-antibodies.mjs --dir "$(mktemp -d)" --json
 ```
 
-2 行目は空の一時プロジェクトに対して bundle を実行し、`{"ok":true,"antibodies":[],"errors":[]}` を返すことを確認する smoke test です。一時ディレクトリは確認後に削除してください。
+2 行目は `raphael-run` が PATH にあるシェルで実行します。空の一時プロジェクトに対して bundle を実行し、`{"ok":true,"antibodies":[],"errors":[]}` を返すことを確認する smoke test です。一時ディレクトリは確認後に削除してください。
 
 実装の構成、CLI schema、検知契約の詳細は [DESIGN.md](DESIGN.md) を参照してください。

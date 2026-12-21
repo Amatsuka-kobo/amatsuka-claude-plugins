@@ -445,24 +445,24 @@ nag digest は state ではなく `.raphael/stats.json` の `distill.last_nag_di
 
 ### 9.1 共通契約
 
-`update-antibody.mjs` は stdin から request body の JSON を受け取り、stdout に result/error JSON を 1 行で出力する。`--dir <project-dir>` を省略した場合は `CLAUDE_PROJECT_DIR`、さらに未設定なら current working directory を使う。すべての operation は stdin に有効な JSON を必要とする。
+`update-antibody.mjs` は、request body の JSON を `--input <パス>`(省略時は stdin)から受け取り、stdout に result/error JSON を 1 行で出力する。`--dir <project-dir>` を省略した場合は `CLAUDE_PROJECT_DIR`、さらに未設定なら current working directory を使う。body を使う `create`・`patch`・`mark-distilled` だけが JSON を読み、ほかの operation は stdin を読まない。
 
 終了コードは 0 が成功（対象なし、confirmed の `extend` no-op を含む）、1 が実行時/I/O error、2 が呼び出し/validation error である。
 
 ```text
-node scripts/update-antibody.mjs [--dir <project-dir>] <operation> [operands...]
+raphael-run update-antibody.mjs [--dir <project-dir>] [--input <path>] <operation> [operands...]
 ```
 
-| Operation | operands | stdin JSON | 動作 |
+| Operation | operands | request JSON | 動作 |
 |---|---|---|---|
-| `create` | なし | `{ "source", "trigger", "expires", "body" }` | draft から新規抗体を atomic 作成。既存 ID は拒否 |
+| `create` | なし | `{ "source", "trigger", "expires", "body" }` | draft から新規抗体を atomic 作成。既存 ID は拒否。`--dry-run` 時は書かずに検査結果を返す |
 | `patch` | `<id>` | `source`、`trigger`、`body` の任意 subset | 部分更新。`--dry-run` 時は書かずに normalized antibody と `diff` を返す |
-| `set-status` | `<id> <active|expired|confirmed>` | 任意の有効 JSON | 状態遷移。すべての異状態間遷移を許可 |
-| `extend` | `<id>` | 任意の有効 JSON | `last_fired + default_expiry_days` と `created + 90 日` の早い方へ延長。confirmed は no-op |
-| `record-fire` | `<id>` | 任意の有効 JSON | `fired` を +1、`last_fired` を今日へ更新 |
+| `set-status` | `<id> <active|expired|confirmed>` | 不要 | 状態遷移。すべての異状態間遷移を許可 |
+| `extend` | `<id>` | 不要 | `last_fired + default_expiry_days` と `created + 90 日` の早い方へ延長。confirmed は no-op |
+| `record-fire` | `<id>` | 不要 | `fired` を +1、`last_fired` を今日へ更新 |
 | `mark-distilled` | なし | `{ "ids": string[] }` | infection JSONL の対象 record を蒸留済みにする |
-| `migrate-stats` | なし | 有効な JSON | 旧 frontmatter の `stats` を `.raphael/stats.json` へ移し、抗体を書き直す。`--dry-run` 対応 |
-| `audit` | なし | 有効な JSON | `commands.jsonl` を母集団に広さと効果を決定的に棚卸しする。読み取り専用。`--dry-run` 対応 |
+| `migrate-stats` | なし | 不要 | 旧 frontmatter の `stats` を `.raphael/stats.json` へ移し、抗体を書き直す。`--dry-run` 対応 |
+| `audit` | なし | 不要 | `commands.jsonl` を母集団に広さと効果を決定的に棚卸しする。読み取り専用。`--dry-run` 対応 |
 
 `create` と `trigger` を含む `patch` は、Bash または `*` の trigger に対して `commands.jsonl` の母集団への一致率を preflight 検査する。母集団 50 件未満、または Edit / Write trigger は検査をスキップする。ratio が `breadth_max_ratio` を厳密に超える場合は抗体を作成・更新せず、exit code 2 と次の error を返す。
 
@@ -510,7 +510,7 @@ bundle の smoke は次で行う。
 
 ```bash
 pnpm --dir plugins/raphael build
-node plugins/raphael/scripts/list-antibodies.mjs --dir "$(mktemp -d)" --json
+raphael-run list-antibodies.mjs --dir "$(mktemp -d)" --json
 ```
 
 空の一時プロジェクトに対する 2 行目は、成功時に空の `antibodies` と `errors` を含む JSON を返す。
