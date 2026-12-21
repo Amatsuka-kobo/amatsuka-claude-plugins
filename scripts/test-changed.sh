@@ -9,7 +9,7 @@ cd "${project_root}"
 base="${1:-main}"
 
 # ルートの設定ファイルはどのプラグインにも属さないので、ここで見る
-root_config='^(package\.json|bun\.lock|tsconfig\.json|biome\.json)$'
+root_config='^(package\.json|bun\.lock|bunfig\.toml|test-preload\.ts|tsconfig\.json|biome\.json)$'
 if git diff --name-only "$(git merge-base "${base}" HEAD)" | grep -Eq "${root_config}"; then
   echo "ルートの設定ファイルに差分があるため、全プラグインのテストを実行します"
   exec bun run test

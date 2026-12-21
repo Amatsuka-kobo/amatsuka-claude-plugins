@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import { aggregate, parseRange } from "../lib/aggregate.js"
 import { setupFixture } from "./helpers/fixture.js"
 
-// テストは TZ=Asia/Tokyo で動く(ルートの package.json の test)。
+// テストは TZ=Asia/Tokyo で動く(ルートの bunfig.toml の preload)。
 const NOW = new Date(2026, 11, 4, 12, 0, 0)
 
 // biome-ignore lint/suspicious/noExplicitAny: CLI が返す JSON を形を問わずに読むため
