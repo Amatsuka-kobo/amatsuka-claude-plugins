@@ -31,6 +31,8 @@ describe("dist/server.mjs のクラス名", () => {
   })
 
   it("改名された Foo2 形のクラスが無い", () => {
-    expect(/\bclass [A-Za-z_$]\w*\d\b/.test(text)).toBe(false)
+    expect(
+      /\b(?:class [A-Za-z_$]\w*\d\b|var [A-Za-z_$]\w*\d = class\b)/.test(text)
+    ).toBe(false)
   })
 })
