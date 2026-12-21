@@ -132,7 +132,7 @@ Bun 1.5.0 で、`TMPDIR` を `/var/tmp` の下の空のディレクトリにし�
 | --- | --- | --- |
 | 分離 | `test` スクリプトの `--parallel` | `process.exit` を失敗に数える |
 | 時間切れの20秒 | `test` スクリプトの `--timeout=20000` | `bunfig.toml` の `[test] timeout` は読まれない |
-| `TZ=Asia/Tokyo` | `test` スクリプトの先頭 | 指定しないと bun test は UTC で動く |
+| `TZ=Asia/Tokyo` | `bunfig.toml` の `preload`(`test-preload.ts`) | 指定しないと bun test は UTC で動く |
 | テストの型 | `tsconfig.json` の `types` の `bun-types/test` | `bun` を入れると `fetch` などの大域の型が Bun のものに変わり、Node.js と Deno でも動く `src/` の型検査が緩む |
 
 bun-types の `toBe`・`toEqual`・`toStrictEqual`・`toContain` は、期待値の型を実際の値の型に合わせるよう求める。vitest では通っていた31箇所は、期待値の型を `<unknown>` で外した。raphael の `detect-edit-churn.test.ts` の `test.each` は、bun-types が残余引数の末尾に完了のコールバックを含めるため、引数を配列の型に変換した。

@@ -8,8 +8,14 @@ let cached: string | undefined
  */
 export function nodeExecPath(): string {
   if (process.versions.bun === undefined) return process.execPath
-  cached ??= execFileSync("node", ["-p", "process.execPath"], {
-    encoding: "utf8"
-  }).trim()
+  if (cached === undefined) {
+    try {
+      cached = execFileSync("node", ["-p", "process.execPath"], {
+        encoding: "utf8"
+      }).trim()
+    } catch (e) {
+      throw new Error("PATH に node が無い", { cause: e })
+    }
+  }
   return cached
 }
