@@ -242,7 +242,7 @@ AI 向け指示書の作成・改善は `prompt-smith`、スキルとコマン�
 
 TypeSafe AI の判断モデル Jev を Claude Code から使う MCP プラグインです。全 11 ツールを提供します。
 
-Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます。
+Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えます。MCP サーバーは、環境変数 `AMATSUKA_JS_RUNTIME` で Node.js・Bun・Deno のどれで動かすかを選べます。未設定なら Node.js です。
 
 判断系のツールで分類・順位付け・主張の確認・操作の安全性評価を行い、ブラウザ系・API 系のツールで動作確認を支援します。API 系のツールは OpenAPI 文書からの操作の列挙と値埋めにも対応します。
 
