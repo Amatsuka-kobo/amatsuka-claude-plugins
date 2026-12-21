@@ -81,16 +81,21 @@ function existsGit(dir: string): boolean {
   }
 }
 
-// 環境変数の PATH の名前と、PATH の値だけを差し替えた環境変数。Windows の名前は Path のことがあるので、
-// 大文字小文字を区別せずに探し、元の名前のまま差し替える(同じ名前が2つ並ばないようにする)
-function pathKey(): string {
-  return (
-    Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH"
-  )
-}
-
-function withPath(value: string): NodeJS.ProcessEnv {
-  return { ...process.env, [pathKey()]: value }
+/**
+ * git を起動する環境変数。PATH は、自分で絶対パスの要素だけに絞る。空の PATH を Node は「git なし」と扱うが、
+ * Bun は既定の PATH で git を起動する。空の要素と相対の要素は cwd の git を起動し得るので外す。
+ * 絞った後に PATH が残らないときは `null` を返し、呼び出し元は「git なし」として扱う。
+ */
+export function gitSpawnEnv(
+  base: NodeJS.ProcessEnv = process.env
+): NodeJS.ProcessEnv | null {
+  const key =
+    Object.keys(base).find((k) => k.toUpperCase() === "PATH") ?? "PATH"
+  const gitPath = (base[key] ?? "")
+    .split(path.delimiter)
+    .filter((e) => path.isAbsolute(e))
+    .join(path.delimiter)
+  return gitPath === "" ? null : { ...base, [key]: gitPath }
 }
 
 // 契約 §3 規則 1 の段 2。必ず `git rev-parse --show-toplevel` を実行して得る。
@@ -99,17 +104,12 @@ function withPath(value: string): NodeJS.ProcessEnv {
 // git 未インストール(ENOENT で status が null)・git 管理外(exit 128)・
 // タイムアウト・その他の非 0 終了は、原因を区別せず「無かった」として扱う。
 function gitToplevel(cwd: string): string | null {
-  // git を探す PATH は、自分で絶対パスの要素だけに絞る。空の PATH を Node は「git なし」と扱うが、
-  // Bun は既定の PATH で git を起動する。空の要素と相対の要素は cwd の git を起動し得るので外す
-  const gitPath = (process.env[pathKey()] ?? "")
-    .split(path.delimiter)
-    .filter((e) => path.isAbsolute(e))
-    .join(path.delimiter)
-  if (gitPath === "") return null
+  const env = gitSpawnEnv()
+  if (env === null) return null
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
-      env: withPath(gitPath),
+      env,
       encoding: "utf8",
       timeout: 5000,
       windowsHide: true

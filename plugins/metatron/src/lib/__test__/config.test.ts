@@ -7,7 +7,12 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterAll, expect, test } from "vitest"
-import { ARCHITECTURE_PATH, findDocRoot, loadConfig } from "../config.js"
+import {
+  ARCHITECTURE_PATH,
+  findDocRoot,
+  gitSpawnEnv,
+  loadConfig
+} from "../config.js"
 
 const tmpDirs: string[] = []
 
@@ -695,4 +700,16 @@ test("R1-g3: git も .git も無ければファイルシステムのルートま
   writeConfig(outer, { version: 1 })
   const start = mkSub(outer, "a", "b")
   expect(withoutGit(() => findDocRoot(start))).toBe(outer)
+})
+
+test("gitSpawnEnv: PATH は絶対パスの要素だけに絞り、残らなければ null を返す", () => {
+  const d = path.delimiter
+  const abs = path.resolve("/usr/bin")
+  expect(gitSpawnEnv({ PATH: "" })).toBeNull()
+  expect(gitSpawnEnv({})).toBeNull()
+  expect(gitSpawnEnv({ PATH: `bin${d}.` })).toBeNull()
+  expect(gitSpawnEnv({ Path: `bin${d}${abs}${d}`, X: "1" })).toEqual({
+    Path: abs,
+    X: "1"
+  })
 })
