@@ -2117,12 +2117,28 @@ function hasFindFilter(words: string[]): boolean {
 // cwd は、cd が多くて作業ツリーを決められないとき
 // まるごと消すと戻せないシステムの最上位のディレクトリ。中身は判定しない
 const SYSTEM_DIRS =
-  "/bin /boot /dev /etc /lib /lib64 /opt /proc /root /sbin /srv /sys /usr /var /Applications /Library /System /Users /private".split(
+  "/bin /boot /dev /etc /home /init /lib /lib64 /lost+found /media /mnt /nix /opt /proc /root /run /sbin /snap /srv /sys /usr /var /Applications /Library /System /Users /Volumes /private".split(
     " "
   )
+// ほかのユーザーのホームが並ぶディレクトリ。ホームがこの直下にあるときだけ、隣をほかのユーザーのホームとみなす
+const HOME_PARENTS = ["/home", "/Users"]
+// ドライブの置き場の直下(ドライブのルート)と、WSL の Windows のユーザーのホーム
+const DRIVE_ROOT_RE =
+  /^(?:\/(?:mnt|Volumes)\/[^/]+|\/media\/[^/]+\/[^/]+|\/mnt\/[^/]+\/Users\/[^/]+)$/
+// cwd から上へたどり、.git を持つディレクトリをすべて返す。git の問い合わせが失敗しても、
+// 作業ツリーと、linked worktree の主の作業ツリーを求めるのに使う
+function gitDirAncestors(cwd: string): string[] {
+  const out: string[] = []
+  for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, ".git"))) out.push(d)
+    if (path.dirname(d) === d) return out
+  }
+}
+// 判定する引数(`/`・`~`・`$HOME`・`${HOME}` で始まる)
+const RM_JUDGED_ARG_RE = /^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/
 // パスの区切りとして含むと、.git・worktree の置き場かその中を指す
 const PROTECTED_SEGMENT_RE =
-  /(?:^|\/)(?:\.git|\.claude\/worktrees|\.codiel\/worktrees)(?=\/|$)/
+  /(?:^|\/)(?:\.git|\.claude\/worktrees|\.codiel\/worktrees)(?=\/|$)/g
 type RmCause = "protected" | "home" | "unknown" | "cwd"
 function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
   const parsed = parseCommands(cmd)
@@ -2175,7 +2191,8 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
           else targets.push({ arg: a })
       } else for (const a of paths) targets.push({ arg: a })
     }
-  if (targets.length === 0) return null
+  // 判定する引数が無ければ、git を起動しない
+  if (!targets.some(({ arg }) => RM_JUDGED_ARG_RE.test(arg))) return null
   const cwds = cwdCandidatesOf(commands, cwd)
   if (cwds === null) return "cwd"
   const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())]
@@ -2183,9 +2200,19 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
   const both = (top: string | null) =>
     top ? [top, resolvePhysicalPath("/", top)] : []
   // cwd と cd の行き先の作業ツリー。worktree の置き場の中にあっても、その中の削除は通す
-  const own = [...new Set(cwds.flatMap((c) => both(gitToplevel(c))))]
+  const own = [
+    ...new Set(
+      cwds.flatMap((c) => both(gitToplevel(c) ?? gitDirAncestors(c)[0] ?? null))
+    )
+  ]
   const roots = [
-    ...new Set([...own, ...cwds.flatMap((c) => both(gitMainToplevel(c)))])
+    ...new Set([
+      ...own,
+      ...cwds.flatMap((c) => [
+        ...both(gitMainToplevel(c)),
+        ...gitDirAncestors(c).flatMap(both)
+      ])
+    ])
   ]
   // p が、置き場 k の中にある cwd の worktree の中(ルートと .git を除く)か
   const insideOwn = (p: string, k: string) =>
@@ -2206,8 +2233,11 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
     if (homes.some((h) => isUnder(h, p))) return "home"
     if (
       SYSTEM_DIRS.includes(p) ||
+      DRIVE_ROOT_RE.test(p) ||
       homes.some(
-        (h) => path.dirname(h) !== "/" && path.dirname(p) === path.dirname(h)
+        (h) =>
+          HOME_PARENTS.includes(path.dirname(h)) &&
+          path.dirname(p) === path.dirname(h)
       )
     )
       return "home"
@@ -2218,15 +2248,15 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
     )
       return "protected"
     // git の問い合わせが失敗しても守れるよう、パスの字面に .git・worktree の置き場があれば止める
-    const m = PROTECTED_SEGMENT_RE.exec(p)
-    if (m && !insideOwn(p, p.slice(0, m.index + m[0].length)))
-      return "protected"
+    // 置き場の中の worktree の、さらに中の .git も見るため、一致をすべて調べる
+    for (const m of p.matchAll(PROTECTED_SEGMENT_RE))
+      if (!insideOwn(p, p.slice(0, m.index + m[0].length))) return "protected"
     if (roots.some((r) => isUnder(r, p) && !(scan && r === p)))
       return "protected"
     return null
   }
   for (const { arg, scan } of targets) {
-    if (!/^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/.test(arg)) continue
+    if (!RM_JUDGED_ARG_RE.test(arg)) continue
     const word = expandHome(arg)
     if (word.startsWith("~")) return "home"
     // 変数・コマンド置換・グロブ・{} を含む最初の区切りの手前までを、消す対象とする
@@ -2236,6 +2266,8 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
     // 切った区切りより後ろに .. があると、どこへ出るか分からない
     if (cut !== -1 && parts.slice(cut + 1).includes("..")) return "unknown"
     for (const m of [path.resolve(target), resolvePhysicalPath("/", target)]) {
+      // /tmp は、そのものを消すときだけ止める(グロブの手前で切った /tmp は中身を消すので通す)
+      if (cut === -1 && !scan && m === "/tmp") return "home"
       const cause = causeOf(m, scan === true && cut === -1)
       if (cause) return cause
     }

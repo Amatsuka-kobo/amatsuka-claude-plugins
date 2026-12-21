@@ -44,7 +44,6 @@ test("取り消しにくい場所でなければ、作業ツリーの中でも�
     `rm -rf ${path.join(root, "src", "..", "build")}`,
     "rm -rf /tmp/x/y",
     "rm -rf /tmp/foo-*",
-    "rm -rf /tmp",
     // 作業ツリーの外の作業用の場所(#651)
     "rm -rf /usr/local/x",
     "rm -rf /var/folders/ab/T/ws",
@@ -183,6 +182,53 @@ test(".claude/worktrees の下の作業ツリーが cwd のとき、その中の
   ])
     expect(verdict(wt, command), command).toBe("deny")
   expect(verdict(wt, `rm -rf ${root}/build`)).toBe(undefined)
+  // cwd の worktree の中でも、入れ子の .git(サブモジュールや clone)は止める
+  expect(verdict(wt, `rm -rf ${wt}/vendor/lib/.git`)).toBe("deny")
+})
+
+test("ホームが /home・/Users の直下でなければ、ホームの隣をほかのユーザーのホームとみなさない", () => {
+  const root = newProject()
+  const env = { HOME: "/github/home" }
+  expect(verdict(root, "rm -rf /github/workspace", env)).toBe(undefined)
+  for (const command of ["rm -rf /home", "rm -rf /mnt", "rm -rf /Volumes"])
+    expect(verdict(root, command, env), command).toBe("deny")
+})
+
+test("/tmp そのもの・ドライブのルート・WSL の Windows のホームは止め、その中身は通す", () => {
+  const root = newProject()
+  for (const command of [
+    "rm -rf /tmp",
+    "rm -rf /tmp/",
+    "find /tmp -exec rm -rf {} +",
+    "rm -rf /mnt/c",
+    "rm -rf /mnt/c/Users/someone",
+    "rm -rf /media/user/disk",
+    "rm -rf /Volumes/Backup",
+    "rm -rf /snap"
+  ])
+    expect(verdict(root, command), command).toBe("deny")
+  for (const command of [
+    "rm -rf /tmp/*",
+    "rm -rf /mnt/c/work/build",
+    "rm -rf /mnt/c/Users/someone/AppData/Local/Temp/x"
+  ])
+    expect(verdict(root, command), command).toBe(undefined)
+})
+
+test("git の問い合わせが失敗しても、.git を持つ祖先をたどって作業ツリーを守る", () => {
+  const root = newProject()
+  const wt = path.join(root, ".claude", "worktrees", "w1")
+  git(root, "worktree", "add", "-q", "-b", "w1", wt)
+  const noGit = { PATH: "/nonexistent" }
+  for (const [cwd, command] of [
+    [os.tmpdir(), `cd ${root} && rm -rf ${root}`],
+    [os.tmpdir(), `cd ${wt} && rm -rf ${root}/*`],
+    [root, `rm -rf ${root}/*`],
+    [root, `rm -rf ${root}/.claude`],
+    [wt, `rm -rf ${path.dirname(root)}/*`]
+  ])
+    expect(verdict(cwd, command, noGit), command).toBe("deny")
+  expect(verdict(wt, `rm -rf ${wt}/build`, noGit)).toBe(undefined)
 })
 
 test("システムの最上位のディレクトリとほかのユーザーのホームは止め、その中身は通す", () => {
@@ -233,8 +279,7 @@ test("find -exec の後ろの rm は、{} を find の始点として判定し�
     "find /tmp -maxdepth 1 -name 'vitest-*' -mmin +60 -exec rm -rf {} +",
     `find ${root} -type d -name __pycache__ -prune -exec rm -rf {} +`,
     `find ${root} -name __pycache__ -exec rm -rf {} +`,
-    "find /usr/local -name x -execdir rm -rf {} +",
-    "find /tmp -exec rm -rf {} +"
+    "find /usr/local -name x -execdir rm -rf {} +"
   ])
     expect(verdict(root, command), command).toBe(undefined)
   for (const command of [

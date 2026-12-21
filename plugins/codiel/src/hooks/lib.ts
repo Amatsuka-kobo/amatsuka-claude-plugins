@@ -369,10 +369,9 @@ export function gitToplevel(cwd: string): string | null {
 // linked worktree の中でも、主の作業ツリーのルートを返す(`--git-common-dir` の親)。
 // 共有の git ディレクトリが `.git` でない(bare など)ときと、git が無いときは null を返す
 export function gitMainToplevel(cwd: string): string | null {
-  const common = gitRevParse(cwd, [
-    "--path-format=absolute",
-    "--git-common-dir"
-  ])
+  // --path-format=absolute は git 2.31 から。古い git でも動くよう、相対の値を cwd から解く
+  const out = gitRevParse(cwd, ["--git-common-dir"])
+  const common = out ? path.resolve(cwd, out) : null
   return common && path.basename(common) === ".git"
     ? path.dirname(common)
     : null

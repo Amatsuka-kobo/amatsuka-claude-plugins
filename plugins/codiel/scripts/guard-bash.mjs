@@ -106,10 +106,8 @@ function gitToplevel(cwd) {
   return gitRevParse(cwd, ["--show-toplevel"]);
 }
 function gitMainToplevel(cwd) {
-  const common = gitRevParse(cwd, [
-    "--path-format=absolute",
-    "--git-common-dir"
-  ]);
+  const out = gitRevParse(cwd, ["--git-common-dir"]);
+  const common = out ? path.resolve(cwd, out) : null;
   return common && path.basename(common) === ".git" ? path.dirname(common) : null;
 }
 function gitRevParse(cwd, args) {
@@ -1765,8 +1763,20 @@ var FIND_FILTERS = new Set("-name -iname -path -ipath -regex -iregex".split(" ")
 function hasFindFilter(words) {
   return words.some((w, k) => FIND_FILTERS.has(w) || w === "-mindepth" && Number(words[k + 1]) >= 1);
 }
-var SYSTEM_DIRS = "/bin /boot /dev /etc /lib /lib64 /opt /proc /root /sbin /srv /sys /usr /var /Applications /Library /System /Users /private".split(" ");
-var PROTECTED_SEGMENT_RE = /(?:^|\/)(?:\.git|\.claude\/worktrees|\.codiel\/worktrees)(?=\/|$)/;
+var SYSTEM_DIRS = "/bin /boot /dev /etc /home /init /lib /lib64 /lost+found /media /mnt /nix /opt /proc /root /run /sbin /snap /srv /sys /usr /var /Applications /Library /System /Users /Volumes /private".split(" ");
+var HOME_PARENTS = ["/home", "/Users"];
+var DRIVE_ROOT_RE = /^(?:\/(?:mnt|Volumes)\/[^/]+|\/media\/[^/]+\/[^/]+|\/mnt\/[^/]+\/Users\/[^/]+)$/;
+function gitDirAncestors(cwd) {
+  const out = [];
+  for (let d = path3.resolve(cwd);; d = path3.dirname(d)) {
+    if (fs3.existsSync(path3.join(d, ".git")))
+      out.push(d);
+    if (path3.dirname(d) === d)
+      return out;
+  }
+}
+var RM_JUDGED_ARG_RE = /^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/;
+var PROTECTED_SEGMENT_RE = /(?:^|\/)(?:\.git|\.claude\/worktrees|\.codiel\/worktrees)(?=\/|$)/g;
 function rmRecursiveForceProtected(cmd, cwd) {
   const parsed = parseCommands(cmd);
   const commands = parsed ?? splitLoosely(cmd);
@@ -1809,35 +1819,43 @@ function rmRecursiveForceProtected(cmd, cwd) {
         for (const a of paths)
           targets.push({ arg: a });
     }
-  if (targets.length === 0)
+  if (!targets.some(({ arg }) => RM_JUDGED_ARG_RE.test(arg)))
     return null;
   const cwds = cwdCandidatesOf(commands, cwd);
   if (cwds === null)
     return "cwd";
   const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())];
   const both = (top) => top ? [top, resolvePhysicalPath("/", top)] : [];
-  const own = [...new Set(cwds.flatMap((c) => both(gitToplevel(c))))];
+  const own = [
+    ...new Set(cwds.flatMap((c) => both(gitToplevel(c) ?? gitDirAncestors(c)[0] ?? null)))
+  ];
   const roots = [
-    ...new Set([...own, ...cwds.flatMap((c) => both(gitMainToplevel(c)))])
+    ...new Set([
+      ...own,
+      ...cwds.flatMap((c) => [
+        ...both(gitMainToplevel(c)),
+        ...gitDirAncestors(c).flatMap(both)
+      ])
+    ])
   ];
   const insideOwn = (p, k) => own.some((o) => isUnder(o, k) && p !== o && isUnder(p, o) && !isUnder(p, path3.join(o, ".git")));
   const protectedDirs = roots.flatMap((root) => [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) => path3.join(root, d)));
   const causeOf = (p, scan) => {
     if (homes.some((h) => isUnder(h, p)))
       return "home";
-    if (SYSTEM_DIRS.includes(p) || homes.some((h) => path3.dirname(h) !== "/" && path3.dirname(p) === path3.dirname(h)))
+    if (SYSTEM_DIRS.includes(p) || DRIVE_ROOT_RE.test(p) || homes.some((h) => HOME_PARENTS.includes(path3.dirname(h)) && path3.dirname(p) === path3.dirname(h)))
       return "home";
     if (protectedDirs.some((k) => isUnder(p, k) && !insideOwn(p, k) || !scan && isUnder(k, p)))
       return "protected";
-    const m = PROTECTED_SEGMENT_RE.exec(p);
-    if (m && !insideOwn(p, p.slice(0, m.index + m[0].length)))
-      return "protected";
+    for (const m of p.matchAll(PROTECTED_SEGMENT_RE))
+      if (!insideOwn(p, p.slice(0, m.index + m[0].length)))
+        return "protected";
     if (roots.some((r) => isUnder(r, p) && !(scan && r === p)))
       return "protected";
     return null;
   };
   for (const { arg, scan } of targets) {
-    if (!/^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/.test(arg))
+    if (!RM_JUDGED_ARG_RE.test(arg))
       continue;
     const word = expandHome(arg);
     if (word.startsWith("~"))
@@ -1848,6 +1866,8 @@ function rmRecursiveForceProtected(cmd, cwd) {
     if (cut !== -1 && parts.slice(cut + 1).includes(".."))
       return "unknown";
     for (const m of [path3.resolve(target), resolvePhysicalPath("/", target)]) {
+      if (cut === -1 && !scan && m === "/tmp")
+        return "home";
       const cause = causeOf(m, scan === true && cut === -1);
       if (cause)
         return cause;

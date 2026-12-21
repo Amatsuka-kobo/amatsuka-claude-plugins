@@ -214,10 +214,8 @@ function gitToplevel(cwd) {
   return gitRevParse(cwd, ["--show-toplevel"]);
 }
 function gitMainToplevel(cwd) {
-  const common = gitRevParse(cwd, [
-    "--path-format=absolute",
-    "--git-common-dir"
-  ]);
+  const out = gitRevParse(cwd, ["--git-common-dir"]);
+  const common = out ? path.resolve(cwd, out) : null;
   return common && path.basename(common) === ".git" ? path.dirname(common) : null;
 }
 function gitRevParse(cwd, args) {
