@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "bun run --filter '*' build",
-    "test": "vitest run",
+    "test": "TZ=Asia/Tokyo bun test --parallel --timeout=20000",
     "test:changed": "bash scripts/test-changed.sh",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.build.json",
     "lint": "biome check . && node plugins/metatron/scripts/metatron.mjs check",
