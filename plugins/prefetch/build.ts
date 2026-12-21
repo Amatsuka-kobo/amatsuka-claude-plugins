@@ -33,18 +33,10 @@ try {
 const roots = [repoRoot, os.homedir()].filter(
   (p) => p && path.parse(p).root !== p
 )
-const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-const leakedPattern =
-  roots.length === 0
-    ? null
-    : new RegExp(
-        `(?:${roots
-          .flatMap((p) => [p, JSON.stringify(p).slice(1, -1)])
-          .map(escapeRegExp)
-          .join("|")})(?=[/\\\\"'\`])`
-      )
+const leakedPaths = roots.flatMap((p) => [p, JSON.stringify(p).slice(1, -1)])
 const file = path.join(outdir, `${name}.mjs`)
-if (leakedPattern?.test(await readFile(file, "utf8"))) {
+const text = await readFile(file, "utf8")
+if (leakedPaths.some((p) => text.includes(p))) {
   console.error(`absolute path leaked into output: ${file}`)
   process.exit(1)
 }

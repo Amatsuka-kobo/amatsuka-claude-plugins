@@ -56,6 +56,15 @@ const shells = [
   )
 )
 
+// bun test に test.runIf は無いので skipIf で書く。CI では環境変数で全組み合わせを必須にする
+test.skipIf(process.env.LAUNCHERS_REQUIRE_ALL_RUNTIMES !== "1")(
+  "CI では node・bun・deno と、sh・pwsh が揃っている",
+  () => {
+    expect(runtimes).toEqual(["node", "bun", "deno"])
+    expect(shells.map((s) => s.name)).toEqual(["sh", "pwsh"])
+  }
+)
+
 function run(
   shell: (typeof shells)[number],
   runtime: string | undefined,
