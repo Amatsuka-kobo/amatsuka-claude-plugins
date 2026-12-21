@@ -13,7 +13,7 @@ var GROK_TOOL_NAMES = {
   search_replace: "Edit"
 };
 function normalizeHookInput(input) {
-  const name = typeof input.tool_name === "string" ? GROK_TOOL_NAMES[input.tool_name] : void 0;
+  const name = typeof input.tool_name === "string" ? GROK_TOOL_NAMES[input.tool_name] : undefined;
   return name ? { ...input, tool_name: name } : input;
 }
 function readStdinSync() {
@@ -32,13 +32,9 @@ function logError(projectDir, context, error) {
     const logDir = path.join(projectDir, ".raphael", "log");
     fs.mkdirSync(logDir, { recursive: true });
     const message = error instanceof Error ? error.stack ?? error.message : String(error);
-    fs.appendFileSync(
-      path.join(logDir, "errors.log"),
-      `${(/* @__PURE__ */ new Date()).toISOString()} [${context}] ${message}
-`
-    );
-  } catch {
-  }
+    fs.appendFileSync(path.join(logDir, "errors.log"), `${new Date().toISOString()} [${context}] ${message}
+`);
+  } catch {}
 }
 
 // src/lib/command-log.ts
@@ -47,7 +43,8 @@ function commandLogPath(projectDir) {
 }
 function appendCommandLog(projectDir, entry) {
   try {
-    if (!isCommandLogEntry(entry)) return;
+    if (!isCommandLogEntry(entry))
+      return;
     const filePath = commandLogPath(projectDir);
     fs2.mkdirSync(path2.dirname(filePath), { recursive: true });
     fs2.appendFileSync(filePath, `${JSON.stringify(entry)}
@@ -88,28 +85,35 @@ function configPath(projectDir) {
 }
 function parseFrontmatter(raw) {
   const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!match) return null;
-  const entries = /* @__PURE__ */ new Map();
+  if (!match)
+    return null;
+  const entries = new Map;
   for (const line of match[1].split(/\r?\n/)) {
-    if (line.trim() === "") continue;
+    if (line.trim() === "")
+      continue;
     const field = line.match(/^([a-z0-9_]+):(?:\s?(.*))$/);
-    if (!field) return null;
+    if (!field)
+      return null;
     entries.set(field[1], field[2]);
   }
   return entries;
 }
 function booleanValue(value) {
-  if (value === "true") return true;
-  if (value === "false") return false;
+  if (value === "true")
+    return true;
+  if (value === "false")
+    return false;
   return null;
 }
 function integerInRange(value, minimum, maximum) {
-  if (!value || !/^-?\d+$/.test(value)) return null;
+  if (!value || !/^-?\d+$/.test(value))
+    return null;
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed >= minimum && parsed <= maximum ? parsed : null;
 }
 function stringArray(value) {
-  if (value === void 0) return null;
+  if (value === undefined)
+    return null;
   try {
     const parsed = JSON.parse(value);
     return Array.isArray(parsed) && parsed.every((item) => typeof item === "string") ? parsed : null;
@@ -133,80 +137,57 @@ function loadConfig(projectDir) {
     return config;
   }
   const fields = parseFrontmatter(raw);
-  if (!fields) return config;
-  const detectCommandFailure2 = booleanValue(
-    fields.get("detect_command_failure")
-  );
-  if (detectCommandFailure2 !== null)
-    config.detectCommandFailure = detectCommandFailure2;
-  const detectRetryLoop2 = booleanValue(fields.get("detect_retry_loop"));
-  if (detectRetryLoop2 !== null) config.detectRetryLoop = detectRetryLoop2;
-  const detectUserRejection2 = booleanValue(fields.get("detect_user_rejection"));
-  if (detectUserRejection2 !== null)
-    config.detectUserRejection = detectUserRejection2;
-  const detectEditChurn2 = booleanValue(fields.get("detect_edit_churn"));
-  if (detectEditChurn2 !== null) config.detectEditChurn = detectEditChurn2;
+  if (!fields)
+    return config;
+  const detectCommandFailure = booleanValue(fields.get("detect_command_failure"));
+  if (detectCommandFailure !== null)
+    config.detectCommandFailure = detectCommandFailure;
+  const detectRetryLoop = booleanValue(fields.get("detect_retry_loop"));
+  if (detectRetryLoop !== null)
+    config.detectRetryLoop = detectRetryLoop;
+  const detectUserRejection = booleanValue(fields.get("detect_user_rejection"));
+  if (detectUserRejection !== null)
+    config.detectUserRejection = detectUserRejection;
+  const detectEditChurn = booleanValue(fields.get("detect_edit_churn"));
+  if (detectEditChurn !== null)
+    config.detectEditChurn = detectEditChurn;
   const retryThreshold = integerInRange(fields.get("retry_threshold"), 2, 10);
-  if (retryThreshold !== null) config.retryThreshold = retryThreshold;
-  const editChurnThreshold = integerInRange(
-    fields.get("edit_churn_threshold"),
-    2,
-    10
-  );
+  if (retryThreshold !== null)
+    config.retryThreshold = retryThreshold;
+  const editChurnThreshold = integerInRange(fields.get("edit_churn_threshold"), 2, 10);
   if (editChurnThreshold !== null)
     config.editChurnThreshold = editChurnThreshold;
-  const distillThreshold = integerInRange(
-    fields.get("distill_threshold"),
-    1,
-    100
-  );
-  if (distillThreshold !== null) config.distillThreshold = distillThreshold;
-  const defaultExpiryDays = integerInRange(
-    fields.get("default_expiry_days"),
-    1,
-    365
-  );
-  if (defaultExpiryDays !== null) config.defaultExpiryDays = defaultExpiryDays;
+  const distillThreshold = integerInRange(fields.get("distill_threshold"), 1, 100);
+  if (distillThreshold !== null)
+    config.distillThreshold = distillThreshold;
+  const defaultExpiryDays = integerInRange(fields.get("default_expiry_days"), 1, 365);
+  if (defaultExpiryDays !== null)
+    config.defaultExpiryDays = defaultExpiryDays;
   const maxInjections = integerInRange(fields.get("max_injections"), 1, 10);
-  if (maxInjections !== null) config.maxInjections = maxInjections;
+  if (maxInjections !== null)
+    config.maxInjections = maxInjections;
   const rejectionPatterns = stringArray(fields.get("rejection_patterns"));
-  if (rejectionPatterns !== null) config.rejectionPatterns = rejectionPatterns;
+  if (rejectionPatterns !== null)
+    config.rejectionPatterns = rejectionPatterns;
   const benignExit1Commands = stringArray(fields.get("benign_exit1_commands"));
   if (benignExit1Commands !== null)
     config.benignExit1Commands = benignExit1Commands;
   const benignExit1Extended = booleanValue(fields.get("benign_exit1_extended"));
   if (benignExit1Extended !== null)
     config.benignExit1Extended = benignExit1Extended;
-  const breadthMaxRatio = integerInRange(
-    fields.get("breadth_max_ratio"),
-    1,
-    100
-  );
-  if (breadthMaxRatio !== null) config.breadthMaxRatio = breadthMaxRatio;
-  const breadthMinCorpus = integerInRange(
-    fields.get("breadth_min_corpus"),
-    1,
-    5e3
-  );
-  if (breadthMinCorpus !== null) config.breadthMinCorpus = breadthMinCorpus;
-  const missWindowMinutes = integerInRange(
-    fields.get("miss_window_minutes"),
-    1,
-    1440
-  );
-  if (missWindowMinutes !== null) config.missWindowMinutes = missWindowMinutes;
-  const ineffectiveMinFired = integerInRange(
-    fields.get("ineffective_min_fired"),
-    1,
-    1e3
-  );
+  const breadthMaxRatio = integerInRange(fields.get("breadth_max_ratio"), 1, 100);
+  if (breadthMaxRatio !== null)
+    config.breadthMaxRatio = breadthMaxRatio;
+  const breadthMinCorpus = integerInRange(fields.get("breadth_min_corpus"), 1, 5000);
+  if (breadthMinCorpus !== null)
+    config.breadthMinCorpus = breadthMinCorpus;
+  const missWindowMinutes = integerInRange(fields.get("miss_window_minutes"), 1, 1440);
+  if (missWindowMinutes !== null)
+    config.missWindowMinutes = missWindowMinutes;
+  const ineffectiveMinFired = integerInRange(fields.get("ineffective_min_fired"), 1, 1000);
   if (ineffectiveMinFired !== null)
     config.ineffectiveMinFired = ineffectiveMinFired;
-  const ineffectiveMissRatio = integerInRange(
-    fields.get("ineffective_miss_ratio"),
-    1,
-    100
-  );
+  const ineffectiveMissRatio = integerInRange(fields.get("ineffective_miss_ratio"), 1, 100);
   if (ineffectiveMissRatio !== null)
     config.ineffectiveMissRatio = ineffectiveMissRatio;
   const antibodiesGitPolicy = gitPolicy(fields.get("antibodies_git_policy"));
@@ -237,7 +218,7 @@ var EXTENDED_BENIGN_RUNNERS = [
   "tsc"
 ];
 var EXTENDED_BENIGN_SCRIPTS = ["test", "lint", "typecheck", "check"];
-var SIGNAL_EXIT_CODES = /* @__PURE__ */ new Set([130, 137, 143]);
+var SIGNAL_EXIT_CODES = new Set([130, 137, 143]);
 function normalizeCommand(command) {
   return command.trim().replace(/\s+/g, " ");
 }
@@ -245,44 +226,39 @@ function extractExitCode(toolResponse, error) {
   if (isRecord(toolResponse)) {
     for (const key of ["exit_code", "exitCode", "code"]) {
       const parsed = parseExitCode(toolResponse[key]);
-      if (parsed !== null) return parsed;
+      if (parsed !== null)
+        return parsed;
     }
   }
   if (typeof error === "string") {
     const match = error.match(/(?:status code|exit code)\s+(-?\d+)/i);
-    if (match) return parseExitCode(match[1]);
+    if (match)
+      return parseExitCode(match[1]);
   }
   return null;
 }
 function isBenignExit1Command(command, exitCode, additionalCommands = [], extendedEnabled = true) {
   const normalized = normalizeCommand(command);
-  if (exitCode === 1 && [...BUILTIN_BENIGN_EXIT1_COMMANDS, ...additionalCommands].some(
-    (candidate) => commandStartsWith(normalized, normalizeCommand(candidate))
-  )) {
+  if (exitCode === 1 && [...BUILTIN_BENIGN_EXIT1_COMMANDS, ...additionalCommands].some((candidate) => commandStartsWith(normalized, normalizeCommand(candidate)))) {
     return true;
   }
-  if (!extendedEnabled || exitCode !== 1 && exitCode !== 2) return false;
+  if (!extendedEnabled || exitCode !== 1 && exitCode !== 2)
+    return false;
   const extended = normalizeExtendedCommand(command);
-  if (extended.command === "") return false;
+  if (extended.command === "")
+    return false;
   const tokens = extended.command.split(" ");
   const runner = tokens[0];
   if (EXTENDED_BENIGN_RUNNERS.some((candidate) => runner === candidate)) {
     return true;
   }
-  return extended.scriptsEligible && EXTENDED_BENIGN_SCRIPTS.some(
-    (candidate) => commandStartsWith(extended.command, candidate)
-  );
+  return extended.scriptsEligible && EXTENDED_BENIGN_SCRIPTS.some((candidate) => commandStartsWith(extended.command, candidate));
 }
 function classifyCommandOutcome(input) {
   const exitCode = extractExitCode(input.toolResponse, input.error);
   const failedByEvent = input.hookEvent === "PostToolUseFailure";
   const failedByCode = input.hookEvent === "PostToolUse" && exitCode !== null && exitCode !== 0;
-  const benign = isBenignExit1Command(
-    input.command,
-    exitCode,
-    input.benignExit1Commands,
-    input.benignExit1Extended
-  );
+  const benign = isBenignExit1Command(input.command, exitCode, input.benignExit1Commands, input.benignExit1Extended);
   const signalled = exitCode !== null && SIGNAL_EXIT_CODES.has(exitCode);
   return {
     command: input.command,
@@ -294,7 +270,8 @@ function classifyCommandOutcome(input) {
 }
 function detectCommandFailure(input) {
   const outcome = classifyCommandOutcome(input);
-  if (!outcome.failed) return null;
+  if (!outcome.failed)
+    return null;
   return {
     type: "command-failure",
     command: outcome.command,
@@ -304,12 +281,11 @@ function detectCommandFailure(input) {
   };
 }
 function detectRetryLoop(command, recentCommands, threshold = 3) {
-  if (!Number.isInteger(threshold) || threshold < 2) return null;
+  if (!Number.isInteger(threshold) || threshold < 2)
+    return null;
   const normalized = normalizeCommand(command);
   const trailing = recentCommands.slice(-threshold);
-  if (trailing.length !== threshold || trailing.some(
-    (entry) => !entry.failed || entry.normalized_command !== normalized
-  )) {
+  if (trailing.length !== threshold || trailing.some((entry) => !entry.failed || entry.normalized_command !== normalized)) {
     return null;
   }
   return {
@@ -365,32 +341,40 @@ function normalizeExtendedCommand(command) {
     scriptsEligible = scriptsEligible || !usedExec && ["pnpm", "npm", "yarn"].includes(tokens[0]);
     tokens = tokens.slice(index);
   }
-  if (tokens.length === 0) return { command: "", scriptsEligible: false };
+  if (tokens.length === 0)
+    return { command: "", scriptsEligible: false };
   tokens[0] = tokens[0].replace(/^.*\//, "");
   return { command: tokens.join(" "), scriptsEligible };
 }
 function parseExitCode(value) {
   if (typeof value === "number")
     return Number.isFinite(value) && Number.isInteger(value) ? value : null;
-  if (typeof value !== "string" || !/^-?\d+$/.test(value)) return null;
+  if (typeof value !== "string" || !/^-?\d+$/.test(value))
+    return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) && Number.isInteger(parsed) ? parsed : null;
 }
 function commandStartsWith(command, candidate) {
-  if (candidate === "" || !command.startsWith(candidate)) return false;
+  if (candidate === "" || !command.startsWith(candidate))
+    return false;
   return command.length === candidate.length || /\s/.test(command[candidate.length]);
 }
 function commandOutput(toolResponse, error) {
   const parts = [];
-  if (typeof toolResponse === "string") parts.push(toolResponse);
+  if (typeof toolResponse === "string")
+    parts.push(toolResponse);
   else if (isRecord(toolResponse)) {
-    if (typeof toolResponse.stdout === "string") parts.push(toolResponse.stdout);
-    if (typeof toolResponse.stderr === "string") parts.push(toolResponse.stderr);
+    if (typeof toolResponse.stdout === "string")
+      parts.push(toolResponse.stdout);
+    if (typeof toolResponse.stderr === "string")
+      parts.push(toolResponse.stderr);
     if (parts.length === 0 && typeof toolResponse.output_for_prompt === "string")
       parts.push(toolResponse.output_for_prompt);
   }
-  if (typeof error === "string" && error !== "") parts.push(error);
-  return parts.filter((part) => part !== "").join("\n");
+  if (typeof error === "string" && error !== "")
+    parts.push(error);
+  return parts.filter((part) => part !== "").join(`
+`);
 }
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -398,7 +382,8 @@ function isRecord(value) {
 
 // src/lib/detect-edit-churn.ts
 function findUniqueEditFootprint(filePath, postEditContent, newString) {
-  if (newString === "") return null;
+  if (newString === "")
+    return null;
   const firstIndex = postEditContent.indexOf(newString);
   if (firstIndex < 0 || postEditContent.indexOf(newString, firstIndex + 1) >= 0) {
     return null;
@@ -414,15 +399,16 @@ function detectEditChurn(recentEdits, threshold = 3) {
   if (!Number.isInteger(threshold) || threshold < 2 || recentEdits.length === 0)
     return null;
   const latest = recentEdits.at(-1);
-  if (!latest) return null;
-  const sameFile = recentEdits.filter(
-    (edit) => edit.file_path === latest.file_path
-  );
+  if (!latest)
+    return null;
+  const sameFile = recentEdits.filter((edit) => edit.file_path === latest.file_path);
   const window = sameFile.slice(-threshold);
-  if (window.length !== threshold) return null;
+  if (window.length !== threshold)
+    return null;
   const lineStart = Math.max(...window.map((edit) => edit.line_start));
   const lineEnd = Math.min(...window.map((edit) => edit.line_end));
-  if (lineStart > lineEnd) return null;
+  if (lineStart > lineEnd)
+    return null;
   return {
     type: "edit-churn",
     file_path: latest.file_path,
@@ -437,24 +423,24 @@ function countNewlines(value) {
 
 // src/lib/detect-rejection.ts
 var BUILTIN_PATTERNS = [
-  { id: "ja-not-that", source: "\u305D\u3046(\u3058\u3083\u306A\u3044|\u3067\u306F\u306A\u3044)" },
-  { id: "ja-wrong-target", source: "(\u305D\u308C|\u305D\u3053)(\u3058\u3083\u306A\u3044|\u3067\u306F\u306A\u3044)" },
+  { id: "ja-not-that", source: "そう(じゃない|ではない)" },
+  { id: "ja-wrong-target", source: "(それ|そこ)(じゃない|ではない)" },
   {
     id: "ja-not-intended",
-    source: "(\u610F\u56F3|\u304A\u9858\u3044\u3057\u305F\u3053\u3068|\u983C\u3093\u3060\u3053\u3068)\u3068(\u9055\u3046|\u7570\u306A\u308B)"
+    source: "(意図|お願いしたこと|頼んだこと)と(違う|異なる)"
   },
-  { id: "ja-restore", source: "(\u5143\u306B)?\u623B\u3057\u3066" },
-  { id: "ja-cancel", source: "(\u53D6\u308A\u6D88\u3057\u3066|\u53D6\u308A\u6D88\u3057\u306B\u3057\u3066)" },
-  { id: "ja-redo", source: "(\u3084\u308A\u76F4\u3057\u3066|\u6700\u521D\u304B\u3089\u3084\u3063\u3066)" },
-  { id: "ja-misunderstood", source: "(\u52D8\u9055\u3044\u3057\u3066\u3044\u308B|\u8AA4\u89E3\u3057\u3066\u3044\u308B)" },
+  { id: "ja-restore", source: "(元に)?戻して" },
+  { id: "ja-cancel", source: "(取り消して|取り消しにして)" },
+  { id: "ja-redo", source: "(やり直して|最初からやって)" },
+  { id: "ja-misunderstood", source: "(勘違いしている|誤解している)" },
   {
     id: "ja-dont-change",
-    source: "(\u52DD\u624B\u306B\u5909\u3048\u306A\u3044\u3067|\u305D\u3053\u306F\u5909\u3048\u306A\u3044\u3067)"
+    source: "(勝手に変えないで|そこは変えないで)"
   },
-  { id: "ja-no", source: "^(\u3044\u3084|\u3044\u3048)[\u3001,\u3002!\uFF01\\s]" },
+  { id: "ja-no", source: "^(いや|いえ)[、,。!！\\s]" },
   {
     id: "ja-wrong",
-    source: "^(\u9055\u3046|\u9055\u3044\u307E\u3059|\u9055\u3044\u307E\u3059\u306D|\u9055\u3044\u307E\u3059\u3002)(?:[\u3001,\u3002!\uFF01\\s]|$)"
+    source: "^(違う|違います|違いますね|違います。)(?:[、,。!！\\s]|$)"
   },
   {
     id: "en-thats-wrong",
@@ -500,7 +486,8 @@ var BUILTIN_PATTERNS = [
 ];
 function detectUserRejection(prompt, additionalPatterns = [], previousTool = null) {
   const normalized = normalizePrompt(prompt);
-  if (startsWithXmlLikeTag(normalized)) return null;
+  if (startsWithXmlLikeTag(normalized))
+    return null;
   for (const pattern of BUILTIN_PATTERNS) {
     if (new RegExp(pattern.source, pattern.flags).test(normalized)) {
       return rejectionDetails(prompt, pattern.id, previousTool);
@@ -510,8 +497,7 @@ function detectUserRejection(prompt, additionalPatterns = [], previousTool = nul
     try {
       if (new RegExp(source, "iu").test(normalized))
         return rejectionDetails(prompt, source, previousTool);
-    } catch {
-    }
+    } catch {}
   }
   return null;
 }
@@ -524,7 +510,7 @@ function startsWithXmlLikeTag(prompt) {
 function rejectionDetails(prompt, matchedPattern, previousTool) {
   return {
     type: "user-rejection",
-    prompt_excerpt: prompt.slice(0, 1e3),
+    prompt_excerpt: prompt.slice(0, 1000),
     matched_pattern: matchedPattern,
     previous_tool: previousTool
   };
@@ -542,10 +528,7 @@ import path4 from "node:path";
 function writeFileAtomic(filePath, content) {
   const dir = path4.dirname(filePath);
   fs4.mkdirSync(dir, { recursive: true });
-  const tempPath = path4.join(
-    dir,
-    `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`
-  );
+  const tempPath = path4.join(dir, `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
   try {
     fs4.writeFileSync(tempPath, content);
     fs4.renameSync(tempPath, filePath);
@@ -557,7 +540,7 @@ function writeFileAtomic(filePath, content) {
 
 // src/lib/recurrence.ts
 function recurrenceKey(kind, target) {
-  return sha256Hex(`${kind}\0${target}`);
+  return sha256Hex(`${kind}\x00${target}`);
 }
 
 // src/lib/redact.ts
@@ -565,10 +548,7 @@ var ENV_ASSIGNMENT = /\b([A-Za-z_][A-Za-z0-9_]*)=(?:"[^"]*"|'[^']*'|[^\s;|&]*)/g
 var SECRET_NAME_PART = /TOKEN|KEY|SECRET|PASSWORD|PASSWD/i;
 var BEARER_AUTHORIZATION = /(Authorization\s*:\s*Bearer\s+)([^\s'";,]+)/gi;
 function redactSecrets(value) {
-  return value.replace(
-    ENV_ASSIGNMENT,
-    (match, name) => SECRET_NAME_PART.test(name) ? `${name}=<redacted>` : match
-  ).replace(BEARER_AUTHORIZATION, "$1<redacted>");
+  return value.replace(ENV_ASSIGNMENT, (match, name) => SECRET_NAME_PART.test(name) ? `${name}=<redacted>` : match).replace(BEARER_AUTHORIZATION, "$1<redacted>");
 }
 
 // src/lib/infection-store.ts
@@ -587,7 +567,7 @@ var HOOK_EVENTS = [
 function sha256Hex(value) {
   return crypto2.createHash("sha256").update(value).digest("hex");
 }
-function generateInfectionId(now = /* @__PURE__ */ new Date()) {
+function generateInfectionId(now = new Date) {
   const timestamp = now.toISOString().replace(/[-:]/g, "").replace("T", "-").replace(".", "").replace("Z", "");
   return `infection-${timestamp}-${crypto2.randomBytes(4).toString("hex")}`;
 }
@@ -595,24 +575,21 @@ function sessionFileName(session) {
   return `session-${sha256Hex(session).slice(0, 16)}.jsonl`;
 }
 function infectionFilePath(projectDir, session) {
-  return path5.join(
-    projectDir,
-    ".raphael",
-    "infections",
-    sessionFileName(session)
-  );
+  return path5.join(projectDir, ".raphael", "infections", sessionFileName(session));
 }
 function readInfections(projectDir, session) {
   const records = [];
   for (const line of readRawLines(infectionFilePath(projectDir, session))) {
     const record = parseInfectionLine(line);
-    if (record) records.push(record);
+    if (record)
+      records.push(record);
   }
   return records;
 }
 function appendInfection(projectDir, input) {
   const record = sanitizeRecord(input);
-  if (!record || record.session !== input.session) return false;
+  if (!record || record.session !== input.session)
+    return false;
   const filePath = infectionFilePath(projectDir, record.session);
   const rawLines = readRawLines(filePath);
   if (record.tool_use_id !== null && rawLines.some((line) => {
@@ -622,14 +599,16 @@ function appendInfection(projectDir, input) {
     return false;
   }
   rawLines.push(JSON.stringify(record));
-  writeFileAtomic(filePath, `${rawLines.join("\n")}
+  writeFileAtomic(filePath, `${rawLines.join(`
+`)}
 `);
   return true;
 }
-function markInfectionsResolved(projectDir, session, ids, now = /* @__PURE__ */ new Date()) {
+function markInfectionsResolved(projectDir, session, ids, now = new Date) {
   const filePath = infectionFilePath(projectDir, session);
   const rawLines = readRawLines(filePath);
-  if (rawLines.length === 0) return 0;
+  if (rawLines.length === 0)
+    return 0;
   const targetIds = new Set(ids);
   const resolvedAt = now.toISOString();
   let updated = 0;
@@ -644,12 +623,15 @@ function markInfectionsResolved(projectDir, session, ids, now = /* @__PURE__ */ 
       resolved_at: resolvedAt
     });
   });
-  if (updated > 0) writeFileAtomic(filePath, `${rewritten.join("\n")}
+  if (updated > 0)
+    writeFileAtomic(filePath, `${rewritten.join(`
+`)}
 `);
   return updated;
 }
 function parseInfectionLine(line) {
-  if (line.trim() === "") return null;
+  if (line.trim() === "")
+    return null;
   try {
     return validateRecord(JSON.parse(line));
   } catch {
@@ -660,7 +642,8 @@ function readRawLines(filePath) {
   try {
     const raw = fs5.readFileSync(filePath, "utf8");
     const lines = raw.split(/\r?\n/);
-    if (lines.at(-1) === "") lines.pop();
+    if (lines.at(-1) === "")
+      lines.pop();
     return lines;
   } catch {
     return [];
@@ -668,12 +651,13 @@ function readRawLines(filePath) {
 }
 function sanitizeRecord(input) {
   const validated = validateRecord(input);
-  if (!validated) return null;
+  if (!validated)
+    return null;
   const details = sanitizeDetails(validated.details);
   return {
     ...validated,
     input_digest: truncate(redactSecrets(validated.input_digest), 500),
-    evidence: truncate(redactSecrets(validated.evidence), 2e3),
+    evidence: truncate(redactSecrets(validated.evidence), 2000),
     details
   };
 }
@@ -682,30 +666,24 @@ function sanitizeDetails(details) {
     case "command-failure":
       return {
         ...details,
-        command: truncate(redactSecrets(details.command), 1e3),
+        command: truncate(redactSecrets(details.command), 1000),
         normalized_command: redactSecrets(details.normalized_command),
-        output_tail: tailLines(
-          truncateFromEnd(redactSecrets(details.output_tail), 2e3),
-          20
-        )
+        output_tail: tailLines(truncateFromEnd(redactSecrets(details.output_tail), 2000), 20)
       };
     case "retry-loop":
       return {
         ...details,
-        command: truncate(redactSecrets(details.command), 1e3),
+        command: truncate(redactSecrets(details.command), 1000),
         normalized_command: redactSecrets(details.normalized_command),
         exit_codes: details.exit_codes.slice(-3)
       };
     case "user-rejection":
       return {
         ...details,
-        prompt_excerpt: truncate(redactSecrets(details.prompt_excerpt), 1e3),
+        prompt_excerpt: truncate(redactSecrets(details.prompt_excerpt), 1000),
         previous_tool: details.previous_tool === null ? null : {
           ...details.previous_tool,
-          input_digest: truncate(
-            redactSecrets(details.previous_tool.input_digest),
-            500
-          )
+          input_digest: truncate(redactSecrets(details.previous_tool.input_digest), 500)
         }
       };
     case "edit-churn":
@@ -713,26 +691,38 @@ function sanitizeDetails(details) {
   }
 }
 function validateRecord(value) {
-  if (!isObject(value) || value.schema_version !== 1) return null;
-  if (!isString(value.id) || !isIsoDate(value.ts)) return null;
-  if (!isKind(value.kind) || !isString(value.session)) return null;
-  if (!isHookEvent(value.hook_event)) return null;
-  if (!(value.tool === null || isTool(value.tool))) return null;
-  if (!(value.tool_use_id === null || isString(value.tool_use_id))) return null;
-  if (!isString(value.input_digest) || !isString(value.evidence)) return null;
-  if (!isSha256(value.fingerprint)) return null;
-  if (typeof value.distilled !== "boolean") return null;
+  if (!isObject(value) || value.schema_version !== 1)
+    return null;
+  if (!isString(value.id) || !isIsoDate(value.ts))
+    return null;
+  if (!isKind(value.kind) || !isString(value.session))
+    return null;
+  if (!isHookEvent(value.hook_event))
+    return null;
+  if (!(value.tool === null || isTool(value.tool)))
+    return null;
+  if (!(value.tool_use_id === null || isString(value.tool_use_id)))
+    return null;
+  if (!isString(value.input_digest) || !isString(value.evidence))
+    return null;
+  if (!isSha256(value.fingerprint))
+    return null;
+  if (typeof value.distilled !== "boolean")
+    return null;
   if (!(value.distilled_at === null || isIsoDate(value.distilled_at)))
     return null;
-  if ("resolved" in value && typeof value.resolved !== "boolean") return null;
+  if ("resolved" in value && typeof value.resolved !== "boolean")
+    return null;
   if ("resolved_at" in value && !(value.resolved_at === null || isIsoDate(value.resolved_at)))
     return null;
   const details = validateDetails(value.details);
-  if (!details || details.type !== value.kind) return null;
+  if (!details || details.type !== value.kind)
+    return null;
   return { ...value, details };
 }
 function validateDetails(value) {
-  if (!isObject(value) || !isKind(value.type)) return null;
+  if (!isObject(value) || !isKind(value.type))
+    return null;
   switch (value.type) {
     case "command-failure":
       if (!isString(value.command) || !isString(value.normalized_command) || !isNullableNumber(value.exit_code) || !isString(value.output_tail))
@@ -791,7 +781,8 @@ function truncateFromEnd(value, maximum) {
   return value.length <= maximum ? value : value.slice(-maximum);
 }
 function tailLines(value, maximum) {
-  return value.split(/\r?\n/).slice(-maximum).join("\n");
+  return value.split(/\r?\n/).slice(-maximum).join(`
+`);
 }
 
 // src/lib/state-store.ts
@@ -814,9 +805,7 @@ function createInitialState(session) {
 }
 function loadState(projectDir, currentSession) {
   try {
-    const parsed = JSON.parse(
-      fs6.readFileSync(stateFilePath(projectDir), "utf8")
-    );
+    const parsed = JSON.parse(fs6.readFileSync(stateFilePath(projectDir), "utf8"));
     const state = validateState(parsed);
     if (!state || state.session !== currentSession)
       return createInitialState(currentSession);
@@ -827,7 +816,8 @@ function loadState(projectDir, currentSession) {
 }
 function saveState(projectDir, state) {
   const validated = validateState(state);
-  if (!validated) throw new TypeError("Invalid Raphael state");
+  if (!validated)
+    throw new TypeError("Invalid Raphael state");
   const normalized = normalizeState(validated);
   writeFileAtomic(stateFilePath(projectDir), `${JSON.stringify(normalized)}
 `);
@@ -844,11 +834,7 @@ function applyEditToState(projectDir, state, input) {
       input_digest: truncate2(redactSecrets(input.inputDigest), 500)
     }
   };
-  const footprint = restoreEditFootprint(
-    projectDir,
-    input.filePath,
-    input.newString
-  );
+  const footprint = restoreEditFootprint(projectDir, input.filePath, input.newString);
   if (footprint) {
     nextState.recent_edits.push({ ts: input.ts, ...footprint });
     nextState.recent_edits = nextState.recent_edits.slice(-50);
@@ -856,7 +842,8 @@ function applyEditToState(projectDir, state, input) {
   return { state: nextState, footprint };
 }
 function restoreEditFootprint(projectDir, filePath, newString) {
-  if (newString === "") return null;
+  if (newString === "")
+    return null;
   const projectRoot = path6.resolve(projectDir);
   const resolvedFile = path6.resolve(projectRoot, filePath);
   const relative = path6.relative(projectRoot, resolvedFile);
@@ -869,14 +856,10 @@ function restoreEditFootprint(projectDir, filePath, newString) {
   } catch {
     return null;
   }
-  return findUniqueEditFootprint(
-    relative.split(path6.sep).join("/"),
-    content,
-    newString
-  );
+  return findUniqueEditFootprint(relative.split(path6.sep).join("/"), content, newString);
 }
 function normalizeState(state) {
-  const injected = /* @__PURE__ */ new Map();
+  const injected = new Map;
   for (const entry of state.injected) {
     const previous = injected.get(entry.antibody_id);
     if (!previous || entry.ts >= previous.ts)
@@ -891,16 +874,14 @@ function normalizeState(state) {
     recent_edits: state.recent_edits.slice(-50),
     last_tool: state.last_tool === null ? null : {
       ...state.last_tool,
-      input_digest: truncate2(
-        redactSecrets(state.last_tool.input_digest),
-        500
-      )
+      input_digest: truncate2(redactSecrets(state.last_tool.input_digest), 500)
     },
     injected: [...injected.values()]
   };
 }
 function validateState(value) {
-  if (!isObject2(value) || value.schema_version !== 1) return null;
+  if (!isObject2(value) || value.schema_version !== 1)
+    return null;
   if (!isString2(value.session) || !isPositiveInteger2(value.next_event_seq))
     return null;
   const recent_commands = Array.isArray(value.recent_commands) ? value.recent_commands.map((command) => {
@@ -910,20 +891,22 @@ function validateState(value) {
     return command;
   }) : null;
   const injected = Array.isArray(value.injected) ? value.injected.map((entry) => {
-    if (!isObject2(entry)) return entry;
-    const recurrenceKey2 = entry.recurrence_key;
+    if (!isObject2(entry))
+      return entry;
+    const recurrenceKey = entry.recurrence_key;
     return {
       ...entry,
-      recurrence_key: recurrenceKey2 === void 0 || !isRecurrenceKey(recurrenceKey2) ? null : recurrenceKey2
+      recurrence_key: recurrenceKey === undefined || !isRecurrenceKey(recurrenceKey) ? null : recurrenceKey
     };
   }) : null;
   if (recent_commands === null || !recent_commands.every(isRecentCommand) || !Array.isArray(value.recent_edits) || !value.recent_edits.every(isRecentEdit) || injected === null || !injected.every(isInjected))
     return null;
-  if (!(value.last_tool === null || isLastTool(value.last_tool))) return null;
+  if (!(value.last_tool === null || isLastTool(value.last_tool)))
+    return null;
   return { ...value, recent_commands, injected };
 }
 function isRecentCommand(value) {
-  return isObject2(value) && isIsoDate2(value.ts) && isString2(value.normalized_command) && typeof value.failed === "boolean" && isNullableFiniteNumber(value.exit_code) && (value.infection_id === null || isString2(value.infection_id)) && (value.resolved === void 0 || typeof value.resolved === "boolean");
+  return isObject2(value) && isIsoDate2(value.ts) && isString2(value.normalized_command) && typeof value.failed === "boolean" && isNullableFiniteNumber(value.exit_code) && (value.infection_id === null || isString2(value.infection_id)) && (value.resolved === undefined || typeof value.resolved === "boolean");
 }
 function isRecentEdit(value) {
   return isObject2(value) && isIsoDate2(value.ts) && isString2(value.file_path) && isPositiveInteger2(value.line_start) && isPositiveInteger2(value.line_end) && value.line_end >= value.line_start;
@@ -970,15 +953,14 @@ function statsFilePath(projectDir) {
 }
 function loadStats(projectDir) {
   try {
-    const parsed = JSON.parse(
-      fs7.readFileSync(statsFilePath(projectDir), "utf8")
-    );
+    const parsed = JSON.parse(fs7.readFileSync(statsFilePath(projectDir), "utf8"));
     if (!isRecord2(parsed) || !isRecord2(parsed.antibodies)) {
       return initialStats();
     }
     const antibodies = {};
     for (const [id, value] of Object.entries(parsed.antibodies)) {
-      if (!ANTIBODY_ID_PATTERN.test(id)) continue;
+      if (!ANTIBODY_ID_PATTERN.test(id))
+        continue;
       antibodies[id] = validStats(value) ? value : initialAntibodyStats();
     }
     return {
@@ -991,17 +973,14 @@ function loadStats(projectDir) {
   }
 }
 function saveStats(projectDir, stats) {
-  writeFileAtomic(
-    statsFilePath(projectDir),
-    `${JSON.stringify(stats, null, 2)}
-`
-  );
+  writeFileAtomic(statsFilePath(projectDir), `${JSON.stringify(stats, null, 2)}
+`);
 }
 function statsFor(stats, id) {
   const value = stats.antibodies[id];
-  return value === void 0 ? initialAntibodyStats() : { ...value };
+  return value === undefined ? initialAntibodyStats() : { ...value };
 }
-function recordMiss(projectDir, id, now = /* @__PURE__ */ new Date()) {
+function recordMiss(projectDir, id, now = new Date) {
   const stats = loadStats(projectDir);
   const current = statsFor(stats, id);
   const updated = {
@@ -1024,7 +1003,8 @@ function initialAntibodyStats() {
   return { fired: 0, last_fired: null, misses: 0, last_miss: null };
 }
 function validStats(value) {
-  if (!isRecord2(value)) return false;
+  if (!isRecord2(value))
+    return false;
   return isNonNegativeInteger(value.fired) && isNullableDate(value.last_fired) && isNonNegativeInteger(value.misses) && isNullableDate(value.last_miss);
 }
 function normalizeDistill(value) {
@@ -1034,8 +1014,10 @@ function normalizeDistill(value) {
   return { last_nag_digest: value.last_nag_digest };
 }
 function maxDate(left, right) {
-  if (left === null) return right;
-  if (right === null) return left;
+  if (left === null)
+    return right;
+  if (right === null)
+    return left;
   return left >= right ? left : right;
 }
 function localDate(value) {
@@ -1078,12 +1060,11 @@ function digest(value) {
   }
 }
 function recordFingerprint(kind, normalizedTarget, eventSeq) {
-  return sha256Hex(
-    eventSeq === null ? `${kind}\0${normalizedTarget}` : `${kind}\0${normalizedTarget}\0${eventSeq}`
-  );
+  return sha256Hex(eventSeq === null ? `${kind}\x00${normalizedTarget}` : `${kind}\x00${normalizedTarget}\x00${eventSeq}`);
 }
 function evidence(kind, details) {
-  if (kind !== details.type) return "Infection detected";
+  if (kind !== details.type)
+    return "Infection detected";
   switch (details.type) {
     case "command-failure":
       return `Bash command failed: ${details.normalized_command}`;
@@ -1099,7 +1080,7 @@ function appendRecord(projectDir, session, input, event, tool, kind, details, in
   const record = {
     schema_version: 1,
     id: generateInfectionId(),
-    ts: (/* @__PURE__ */ new Date()).toISOString(),
+    ts: new Date().toISOString(),
     kind,
     session,
     hook_event: event,
@@ -1117,10 +1098,11 @@ function appendRecord(projectDir, session, input, event, tool, kind, details, in
 function recordMissesForFailure(projectDir, state, normalizedCommand, now, windowMinutes) {
   try {
     const key = recurrenceKey("command-failure", normalizedCommand);
-    const minTimestamp = now.getTime() - windowMinutes * 6e4;
-    const antibodyIds = /* @__PURE__ */ new Set();
+    const minTimestamp = now.getTime() - windowMinutes * 60000;
+    const antibodyIds = new Set;
     for (const entry of state.injected) {
-      if (entry.recurrence_key !== key) continue;
+      if (entry.recurrence_key !== key)
+        continue;
       const timestamp = Date.parse(entry.ts);
       const age = now.getTime() - timestamp;
       if (Number.isFinite(timestamp) && age >= 0 && timestamp >= minTimestamp)
@@ -1142,15 +1124,12 @@ function setLastTool(state, tool, inputDigest, now) {
 }
 function processBash(projectDir, session, input, event, state, eventSeq) {
   const config = loadConfig(projectDir);
-  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const now = new Date().toISOString();
   const inputDigest = digest(input.tool_input);
   setLastTool(state, "Bash", inputDigest, now);
-  const outcome = commandOutcomeFromHookInput(
-    input,
-    config.benignExit1Commands,
-    config.benignExit1Extended
-  );
-  if (!outcome) return;
+  const outcome = commandOutcomeFromHookInput(input, config.benignExit1Commands, config.benignExit1Extended);
+  if (!outcome)
+    return;
   const normalizedCommand = redactSecrets(outcome.normalized_command);
   appendCommandLog(projectDir, {
     ts: now,
@@ -1167,39 +1146,16 @@ function processBash(projectDir, session, input, event, state, eventSeq) {
     benignExit1Commands: config.benignExit1Commands,
     benignExit1Extended: config.benignExit1Extended
   }) : null;
-  const infectionId = commandFailure === null ? null : appendRecord(
-    projectDir,
-    session,
-    input,
-    event,
-    "Bash",
-    "command-failure",
-    commandFailure,
-    inputDigest,
-    outcome.normalized_command,
-    eventSeq
-  );
+  const infectionId = commandFailure === null ? null : appendRecord(projectDir, session, input, event, "Bash", "command-failure", commandFailure, inputDigest, outcome.normalized_command, eventSeq);
   let missRecorded = false;
   if (infectionId !== null && outcome.failed) {
-    recordMissesForFailure(
-      projectDir,
-      state,
-      outcome.normalized_command,
-      new Date(now),
-      config.missWindowMinutes
-    );
+    recordMissesForFailure(projectDir, state, outcome.normalized_command, new Date(now), config.missWindowMinutes);
     missRecorded = true;
   }
   if (outcome.failed === false && outcome.exit_code === 0) {
-    const resolvedCommands = state.recent_commands.filter(
-      (command) => command.normalized_command === normalizedCommand && command.failed === true && command.infection_id !== null && command.resolved !== true
-    );
+    const resolvedCommands = state.recent_commands.filter((command) => command.normalized_command === normalizedCommand && command.failed === true && command.infection_id !== null && command.resolved !== true);
     const resolvedIds = [
-      ...new Set(
-        resolvedCommands.flatMap(
-          (command) => command.infection_id === null ? [] : [command.infection_id]
-        )
-      )
+      ...new Set(resolvedCommands.flatMap((command) => command.infection_id === null ? [] : [command.infection_id]))
     ];
     if (resolvedIds.length > 0) {
       try {
@@ -1207,7 +1163,8 @@ function processBash(projectDir, session, input, event, state, eventSeq) {
       } catch (error) {
         logError(projectDir, "detect-infection", error);
       }
-      for (const command of resolvedCommands) command.resolved = true;
+      for (const command of resolvedCommands)
+        command.resolved = true;
     }
   }
   state.recent_commands.push({
@@ -1218,42 +1175,19 @@ function processBash(projectDir, session, input, event, state, eventSeq) {
     infection_id: infectionId
   });
   state.recent_commands = state.recent_commands.slice(-50);
-  const retryLoop = config.detectRetryLoop ? detectRetryLoop(
-    outcome.command,
-    state.recent_commands,
-    config.retryThreshold
-  ) : null;
+  const retryLoop = config.detectRetryLoop ? detectRetryLoop(outcome.command, state.recent_commands, config.retryThreshold) : null;
   if (retryLoop) {
-    appendRecord(
-      projectDir,
-      session,
-      input,
-      event,
-      "Bash",
-      "retry-loop",
-      retryLoop,
-      inputDigest,
-      `${retryLoop.normalized_command}\0${retryLoop.exit_codes.join(",")}`,
-      eventSeq
-    );
+    appendRecord(projectDir, session, input, event, "Bash", "retry-loop", retryLoop, inputDigest, `${retryLoop.normalized_command}\x00${retryLoop.exit_codes.join(",")}`, eventSeq);
     if (!missRecorded && commandFailure === null && outcome.failed) {
-      recordMissesForFailure(
-        projectDir,
-        state,
-        retryLoop.normalized_command,
-        new Date(now),
-        config.missWindowMinutes
-      );
+      recordMissesForFailure(projectDir, state, retryLoop.normalized_command, new Date(now), config.missWindowMinutes);
     }
   }
 }
 function churnWindowTarget(state, filePath, threshold) {
-  return state.recent_edits.filter((edit) => edit.file_path === filePath).slice(-threshold).map(
-    (edit) => `${edit.ts}:${edit.file_path}:${edit.line_start}-${edit.line_end}`
-  ).sort().join("\0");
+  return state.recent_edits.filter((edit) => edit.file_path === filePath).slice(-threshold).map((edit) => `${edit.ts}:${edit.file_path}:${edit.line_start}-${edit.line_end}`).sort().join("\x00");
 }
 function processEditOrWrite(projectDir, session, input, tool, state, eventSeq) {
-  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const now = new Date().toISOString();
   const inputDigest = digest(input.tool_input);
   if (tool === "Write") {
     setLastTool(state, tool, inputDigest, now);
@@ -1269,85 +1203,46 @@ function processEditOrWrite(projectDir, session, input, tool, state, eventSeq) {
   });
   Object.assign(state, result.state);
   const config = loadConfig(projectDir);
-  if (!config.detectEditChurn || !result.footprint) return;
+  if (!config.detectEditChurn || !result.footprint)
+    return;
   const churn = detectEditChurn(state.recent_edits, config.editChurnThreshold);
-  if (!churn) return;
-  const target = churnWindowTarget(
-    state,
-    churn.file_path,
-    config.editChurnThreshold
-  );
+  if (!churn)
+    return;
+  const target = churnWindowTarget(state, churn.file_path, config.editChurnThreshold);
   const fingerprint = recordFingerprint("edit-churn", target, eventSeq);
-  const alreadyRecorded = readInfections(projectDir, session).some(
-    (record) => record.kind === "edit-churn" && record.fingerprint === fingerprint
-  );
-  if (alreadyRecorded) return;
-  appendRecord(
-    projectDir,
-    session,
-    input,
-    "PostToolUse",
-    "Edit",
-    "edit-churn",
-    churn,
-    inputDigest,
-    target,
-    eventSeq
-  );
+  const alreadyRecorded = readInfections(projectDir, session).some((record) => record.kind === "edit-churn" && record.fingerprint === fingerprint);
+  if (alreadyRecorded)
+    return;
+  appendRecord(projectDir, session, input, "PostToolUse", "Edit", "edit-churn", churn, inputDigest, target, eventSeq);
 }
 function processPrompt(projectDir, session, input, state, eventSeq) {
   const prompt = typeof input.prompt === "string" ? input.prompt : typeof input.user_prompt === "string" ? input.user_prompt : null;
-  if (prompt === null) return;
+  if (prompt === null)
+    return;
   const config = loadConfig(projectDir);
-  if (!config.detectUserRejection) return;
-  const rejection = detectUserRejection(
-    prompt,
-    config.rejectionPatterns,
-    state.last_tool === null ? null : {
-      tool: state.last_tool.tool,
-      input_digest: state.last_tool.input_digest
-    }
-  );
-  if (!rejection) return;
-  appendRecord(
-    projectDir,
-    session,
-    input,
-    "UserPromptSubmit",
-    null,
-    "user-rejection",
-    rejection,
-    prompt,
-    rejection.prompt_excerpt,
-    eventSeq
-  );
+  if (!config.detectUserRejection)
+    return;
+  const rejection = detectUserRejection(prompt, config.rejectionPatterns, state.last_tool === null ? null : {
+    tool: state.last_tool.tool,
+    input_digest: state.last_tool.input_digest
+  });
+  if (!rejection)
+    return;
+  appendRecord(projectDir, session, input, "UserPromptSubmit", null, "user-rejection", rejection, prompt, rejection.prompt_excerpt, eventSeq);
 }
 function main() {
   const input = readStdinSync();
-  if (!input || !isHookEvent2(input.hook_event_name)) return;
+  if (!input || !isHookEvent2(input.hook_event_name))
+    return;
   const projectDir = resolveProjectDir(input);
   const session = sessionFor(input);
   try {
     const state = loadState(projectDir, session);
     const eventSeq = typeof input.tool_use_id === "string" ? null : state.next_event_seq++;
     if ((input.hook_event_name === "PostToolUse" || input.hook_event_name === "PostToolUseFailure") && input.tool_name === "Bash") {
-      processBash(
-        projectDir,
-        session,
-        input,
-        input.hook_event_name,
-        state,
-        eventSeq
-      );
+      processBash(projectDir, session, input, input.hook_event_name, state, eventSeq);
     } else if (input.hook_event_name === "PostToolUse" && isTool3(input.tool_name) && (input.tool_name === "Edit" || input.tool_name === "Write")) {
-      processEditOrWrite(
-        projectDir,
-        session,
-        input,
-        input.tool_name,
-        state,
-        eventSeq
-      );
+      processEditOrWrite(projectDir, session, input, input.tool_name, state, eventSeq);
     } else if (input.hook_event_name === "UserPromptSubmit") {
       processPrompt(projectDir, session, input, state, eventSeq);
     } else {
