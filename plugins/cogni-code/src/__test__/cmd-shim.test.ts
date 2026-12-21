@@ -137,12 +137,13 @@ function npmInstall(...packages: string[]): string {
 // パッケージマネージャーが作る .cmd を、Windows のランナーで作って確かめる。ネットワークを使う
 describe.skipIf(!ON_CI_WINDOWS)("パッケージマネージャーが作る .cmd", () => {
   test("pnpm が作る .cmd から、スクリプトを読める", () => {
-    const bin = path.resolve("node_modules", ".bin")
-    const name = fs.readdirSync(bin).find((entry) => /^tsc\.cmd$/i.test(entry))
-    expect(name).toBeDefined()
-    const text = fs.readFileSync(path.join(bin, name ?? ""), "utf8")
+    // このリポジトリの node_modules は Bun が作るので、.cmd が無い。一時ディレクトリに pnpm で入れる
+    const bin = installWith((dir) => runPnpm(["add", TYPESCRIPT], dir), {
+      "pnpm-workspace.yaml": "packages: []\n"
+    })
+    const text = fs.readFileSync(path.join(bin, "tsc.cmd"), "utf8")
     expect(shimTarget(text), text).toBe("..\\typescript\\bin\\tsc")
-  })
+  }, 240000)
 
   test("npm が作る .cmd から、スクリプトを読める。.cmd は、そのままでは起動できない", () => {
     const bin = npmInstall(SEMVER)
