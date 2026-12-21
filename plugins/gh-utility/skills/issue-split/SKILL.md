@@ -90,10 +90,10 @@ description: 既存の GitHub Issue をタスク分解し、子 Issue を起票�
 承認された子 Issue を 1 件ずつ、次の順で処理する:
 
 1. **作成**: `gh issue create --title <title> --body-file <一時ファイル> --label <label>`
-2. **リンク**: 次のコマンド。この SKILL.md の 2 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える:
+2. **リンク**: 次のコマンド:
 
    ```bash
-   node "<plugin-root>/scripts/link-sub-issue.mjs" <owner/repo> <親番号> <子番号>
+   gh-utility-run link-sub-issue.mjs <owner/repo> <親番号> <子番号>
    ```
 
    出力 JSON が `ok: false` なら失敗。共通規律の §失敗時 に従う

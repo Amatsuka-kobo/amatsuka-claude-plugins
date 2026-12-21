@@ -10,11 +10,13 @@
 
 ## 環境チェック
 
-各スキルの最初の手順で 1 回実行する。この文書の 1 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。
+各スキルの最初の手順で 1 回実行する。
 
 ```bash
-node "<plugin-root>/scripts/check-issue-env.mjs"
+gh-utility-run check-issue-env.mjs
 ```
+
+`gh-utility-run` が見つからないときは、Unix では `sh "<plugin-root>/bin/gh-utility-run" <スクリプト> [引数...]`、Windows では `node "<plugin-root>/scripts/<スクリプト>" [引数...]` で呼ぶ。この文書の 1 つ上のディレクトリがプラグインのルートで、`<plugin-root>` はその絶対パスに置き換える。`list-issues.mjs` などほかのスクリプトも同じ形で呼ぶ。
 
 出力 JSON の事実に基づいて判断する。
 
