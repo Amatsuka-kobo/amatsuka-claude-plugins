@@ -28,7 +28,7 @@ const isGithubHost =
   remoteHost !== null && /^(?:github\.com|[^./]+\.ghe\.com)$/.test(remoteHost)
 const repoSlug = isGithubHost ? (remoteMatch?.[2] ?? null) : null
 
-// gh 未インストール時、spawnSync は ENOENT で status: null を返す(例外は投げない)
+// gh 未インストール、または PATH に絶対パスの要素が無いとき、safeSpawn は status: null を返す(例外は投げない)
 const ghInstalled = safeSpawn("gh", ["--version"]).status === 0
 // リモートのホストが分かれば --hostname でその対象だけを確かめ、無ければ現行どおりホスト指定なしで確かめる
 const ghAuthArgs = remoteHost
