@@ -18,7 +18,15 @@ Web システム開発のベストプラクティスを、領域ごとのスキ�
 
 ## 動作要件
 
-フックのスクリプトは Node.js で動作します。`node` が PATH 上にあり、バージョンが22以上である必要があります。
+フックのスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選び、未設定なら Node.js を使います。
+
+- 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
+- `AMATSUKA_JS_RUNTIME` にそれ以外の値を書くと、フックは起動に失敗し、案内文が注入されません。値を直すか、変数を消してください。
+- Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。Git Bash が無いときは PowerShell で起動する作りですが、Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。
+- Codex CLI の Windows でフックを起動するシェルは【要確認】です。Grok Build のフックが、実機でランチャー(`bin/webcraft-run`)から発火するかも【要確認】です。
+- `AMATSUKA_JS_RUNTIME=bun` では、プロジェクトの `package.json` か `tsconfig.json` が壊れていると、Bun の解析のエラーが標準エラーに出ます。動作は変わりません。
+
+Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
 
 ## インストール
 

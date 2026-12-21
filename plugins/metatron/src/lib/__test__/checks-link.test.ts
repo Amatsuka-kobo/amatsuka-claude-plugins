@@ -10,8 +10,11 @@ import type { CheckDefinition } from "../checks.js"
 
 const swapped: string[] = []
 
-vi.mock("../inside-root.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../inside-root.js")>()
+// bun test の vi.mock は importOriginal を渡さないので、クエリを付けた別の名前で元の実装を読む
+const ORIGINAL = "../inside-root.js?original"
+
+vi.mock("../inside-root.js", async () => {
+  const actual: typeof import("../inside-root.js") = await import(ORIGINAL)
   return {
     ...actual,
     readRealFile(file: string): Buffer | null {

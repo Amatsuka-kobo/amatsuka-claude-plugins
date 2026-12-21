@@ -10,19 +10,18 @@ function escapeHtml(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 function aggregateRuns(results) {
-  return results.reduce(
-    ([correct, total], result) => [
-      correct + (result.should_trigger ? result.triggers : result.runs - result.triggers),
-      total + result.runs
-    ],
-    [0, 0]
-  );
+  return results.reduce(([correct, total], result) => [
+    correct + (result.should_trigger ? result.triggers : result.runs - result.triggers),
+    total + result.runs
+  ], [0, 0]);
 }
 function scoreClass(correct, total) {
   if (total > 0) {
     const ratio = correct / total;
-    if (ratio >= 0.8) return "score-good";
-    if (ratio >= 0.5) return "score-ok";
+    if (ratio >= 0.8)
+      return "score-good";
+    if (ratio >= 0.5)
+      return "score-ok";
   }
   return "score-bad";
 }
@@ -41,7 +40,7 @@ function resultCells(queries, results, test = false) {
     const didPass = result?.pass ?? false;
     const triggers = result?.triggers ?? 0;
     const runs = result?.runs ?? 0;
-    const icon = didPass ? "\u2713" : "\u2717";
+    const icon = didPass ? "✓" : "✗";
     const passClass = didPass ? "pass" : "fail";
     const testClass = test ? " test-result" : "";
     return `                <td class="result${testClass} ${passClass}">${icon}<span class="rate">${triggers}/${runs}</span></td>
@@ -66,7 +65,8 @@ function reportRow(record, trainQueries, testQueries, bestIteration) {
 `,
     ...resultCells(trainQueries, record.train_results),
     ...resultCells(testQueries, testResults, true),
-    "            </tr>\n"
+    `            </tr>
+`
   ].join("");
 }
 function generateHtml(output, autoRefresh, skillName) {
@@ -74,15 +74,12 @@ function generateHtml(output, autoRefresh, skillName) {
   const firstRecord = history[0];
   const trainQueries = firstRecord?.train_results ?? firstRecord?.results ?? [];
   const testQueries = firstRecord?.test_results ?? [];
-  const bestIteration = history.length ? testQueries.length ? history.reduce(
-    (best, record) => (record.test_passed ?? 0) > (best.test_passed ?? 0) ? record : best
-  ).iteration : history.reduce(
-    (best, record) => record.train_passed > best.train_passed ? record : best
-  ).iteration : void 0;
-  const titlePrefix = skillName ? `${escapeHtml(skillName)} \u2014 ` : "";
+  const bestIteration = history.length ? testQueries.length ? history.reduce((best, record) => (record.test_passed ?? 0) > (best.test_passed ?? 0) ? record : best).iteration : history.reduce((best, record) => record.train_passed > best.train_passed ? record : best).iteration : undefined;
+  const titlePrefix = skillName ? `${escapeHtml(skillName)} — ` : "";
   const score = autoRefresh ? "in progress" : output.best_score;
   const scoreSet = output.best_test_score ? "test" : "train";
-  const refreshTag = autoRefresh ? '    <meta http-equiv="refresh" content="5">\n' : "";
+  const refreshTag = autoRefresh ? `    <meta http-equiv="refresh" content="5">
+` : "";
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -134,7 +131,7 @@ ${refreshTag}    <title>${titlePrefix}Skill Description Optimization</title>
 <body>
     <h1>${titlePrefix}Skill Description Optimization</h1>
     <div class="explainer">
-        <strong>Optimizing your skill's description.</strong> This page updates automatically as Claude tests different versions of your skill's description. Each row is an iteration \u2014 a new description attempt. The columns show test queries: green checkmarks mean the skill triggered correctly (or correctly didn't trigger), red crosses mean it got it wrong. The "Train" score shows performance on queries used to improve the description; the "Test" score shows performance on held-out queries the optimizer hasn't seen. When it's done, Claude will apply the best-performing description to your skill.
+        <strong>Optimizing your skill's description.</strong> This page updates automatically as Claude tests different versions of your skill's description. Each row is an iteration — a new description attempt. The columns show test queries: green checkmarks mean the skill triggered correctly (or correctly didn't trigger), red crosses mean it got it wrong. The "Train" score shows performance on queries used to improve the description; the "Test" score shows performance on held-out queries the optimizer hasn't seen. When it's done, Claude will apply the best-performing description to your skill.
     </div>
     <div class="summary">
         <p><strong>Original:</strong> ${escapeHtml(output.original_description)}</p>

@@ -9,6 +9,9 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterAll, expect, test } from "vitest"
 import { runTs } from "../testing/run-ts.js"
 
+// bun test では飛ばす。故障を NODE_OPTIONS の --import で子プロセスに入れるが、bun は NODE_OPTIONS の --import を読まない
+const testWithNodeImport = test.skipIf(process.versions.bun !== undefined)
+
 const HOOK = fileURLToPath(new URL("../inject-context.ts", import.meta.url))
 const PLUGIN_ROOT = path.resolve(
   fileURLToPath(new URL("../..", import.meta.url))
@@ -193,14 +196,17 @@ test("I6: 壊れた設定の理由を添える", () => {
   )
 })
 
-test("I7: 設定の解決が例外で失敗したら何も出さない(フェイルオープン)", () => {
-  const root = project({ "ARCHITECTURE.md": ARCH })
-  expect(
-    inject(root, {
-      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_CONFIG).href}`
-    })
-  ).toBe(null)
-})
+testWithNodeImport(
+  "I7: 設定の解決が例外で失敗したら何も出さない(フェイルオープン)",
+  () => {
+    const root = project({ "ARCHITECTURE.md": ARCH })
+    expect(
+      inject(root, {
+        NODE_OPTIONS: `--import ${pathToFileURL(FAULT_CONFIG).href}`
+      })
+    ).toBe(null)
+  }
+)
 
 test("I8: SubagentStart では本文だけを注入し、CLI と更新の案内は載せない", () => {
   const root = project({ "ARCHITECTURE.md": ARCH })
@@ -493,41 +499,44 @@ test("I28: 正本がリポジトリの外を指すシンボリックリンクな
   expect(mustInject(inside)).toContain("ARCH-BODY")
 })
 
-test.each([
+testWithNodeImport.each([
   ["実体パスが外のファイル", "shared/arch.md", "file"],
   ["実体パスが/dev/zero", "shared/arch.md", "/dev/zero"],
   ["親のディレクトリが外のディレクトリ", "shared", "dir"]
-])("I29: 確かめた後に%sへのリンクに差し替わっても、外を読まずに止まらない", (_, swapped, kind) => {
-  const outside = mkTmp()
-  fs.writeFileSync(path.join(outside, "arch.md"), "SECRET-BODY", "utf8")
-  const secret =
-    kind === "file"
-      ? path.join(outside, "arch.md")
-      : kind === "dir"
-        ? outside
-        : kind
-  const root = project({ "shared/arch.md": ARCH })
-  const real = path.join(root, swapped)
-  fs.symlinkSync("shared/arch.md", path.join(root, "ARCHITECTURE.md"))
-  const env = { ...process.env }
-  delete env.CLAUDE_PLUGIN_ROOT
-  const out = runTs(HOOK, [], {
-    cwd: root,
-    env: {
-      ...env,
-      NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
-      SWAP_LINK: real,
-      SWAP_TARGET: secret
-    },
-    input: JSON.stringify({ cwd: root, hook_event_name: "SessionStart" }),
-    timeout: 20_000
-  })
-  // 差し替えが起きたことを確かめてから、本文を見る。
-  expect(fs.readlinkSync(real)).toBe(secret)
-  expect(out).not.toContain("SECRET-BODY")
-  expect(out).toContain("※注意:")
-  expect(out).not.toContain("`/metatron:init` で作成する")
-})
+])(
+  "I29: 確かめた後に%sへのリンクに差し替わっても、外を読まずに止まらない",
+  (_, swapped, kind) => {
+    const outside = mkTmp()
+    fs.writeFileSync(path.join(outside, "arch.md"), "SECRET-BODY", "utf8")
+    const secret =
+      kind === "file"
+        ? path.join(outside, "arch.md")
+        : kind === "dir"
+          ? outside
+          : kind
+    const root = project({ "shared/arch.md": ARCH })
+    const real = path.join(root, swapped)
+    fs.symlinkSync("shared/arch.md", path.join(root, "ARCHITECTURE.md"))
+    const env = { ...process.env }
+    delete env.CLAUDE_PLUGIN_ROOT
+    const out = runTs(HOOK, [], {
+      cwd: root,
+      env: {
+        ...env,
+        NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
+        SWAP_LINK: real,
+        SWAP_TARGET: secret
+      },
+      input: JSON.stringify({ cwd: root, hook_event_name: "SessionStart" }),
+      timeout: 20_000
+    })
+    // 差し替えが起きたことを確かめてから、本文を見る。
+    expect(fs.readlinkSync(real)).toBe(secret)
+    expect(out).not.toContain("SECRET-BODY")
+    expect(out).toContain("※注意:")
+    expect(out).not.toContain("`/metatron:init` で作成する")
+  }
+)
 
 test("I30: 正本が外のまだ無いパスを指す切れたリンクなら、未作成と扱わず読まない", () => {
   const root = project({})

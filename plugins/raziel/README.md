@@ -9,7 +9,14 @@ Claude Code のセッションの記録を集計するプラグインです。ho
 
 ## 動作要件
 
-CLI は Node.js で動作します。`node` が PATH 上にあり、バージョンが 22 以上である必要があります。Anthropic API とネットワークは使いません。
+CLI は、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選び、未設定なら Node.js を使います。Anthropic API とネットワークは使いません。
+
+- 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
+- Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
+- Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。サンドボックスの中の PowerShell ツールからは、CLI を起動できません。
+- `AMATSUKA_JS_RUNTIME=bun` では、プロジェクトの `package.json` か `tsconfig.json` が壊れていると、Bun の解析のエラーが標準エラーに出ます。動作は変わりません。
+- 実行ポリシーに従わせる設定(`CLAUDE_CODE_POWERSHELL_RESPECT_EXECUTION_POLICY=1`)で、実行ポリシーが Restricted か AllSigned だと、PowerShell ツールから CLI を起動できません。
+- `/raziel:usage` と `/raziel:conflicts` に渡す引数のうち、空の引数と `"` は、Windows PowerShell 5.1 で落ちます。値に空白を含めるときは `'…'` で囲んでください。
 
 ## 利用実績の報告(/raziel:usage)
 
@@ -56,7 +63,7 @@ CLI は Node.js で動作します。`node` が PATH 上にあり、バージョ
 ## 集計の CLI
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/aggregate.mjs" [--days <n>] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--project <path>]
+raziel-run aggregate.mjs [--days <n>] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--project <path>]
 ```
 
 | 引数 | 既定 | 意味 |

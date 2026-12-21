@@ -218,5 +218,16 @@ function codePointCompare(left: string, right: string): number {
   return leftPoints.length - rightPoints.length
 }
 
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url))
-  run()
+/** シンボリックリンク経由の起動でも、実行環境によらず同じ入口判定にするため realpath で比べる */
+function isEntrypoint(): boolean {
+  try {
+    return (
+      fs.realpathSync(process.argv[1] ?? "") ===
+      fs.realpathSync(fileURLToPath(import.meta.url))
+    )
+  } catch {
+    return false
+  }
+}
+
+if (isEntrypoint()) run()

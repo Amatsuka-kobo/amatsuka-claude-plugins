@@ -14,8 +14,8 @@ var NAG_MARKER = "<!--chat-recorder-nag-->";
 var STATE_VERSION = 2;
 var MAX_TOOL_HINTS = 20;
 var MAX_TOOL_HINT_LENGTH = 120;
-var LOCK_GRACE_MS = 12e4;
-var LOCK_STALE_MS = 6e5;
+var LOCK_GRACE_MS = 120000;
+var LOCK_STALE_MS = 600000;
 var RECORDER_AGENT_NAME = "chat-recorder";
 var normalizePath = (value) => {
   const resolved = path.resolve(value);
@@ -42,24 +42,24 @@ function resolveTempDir(projectStateDir, projectKey, env) {
 var STATE_DIR_SEGMENTS = ["chat-history", "chat-recorder"];
 var LEGACY_STATE_DIR_SEGMENTS = ["task-utility", "chat-recorder"];
 function stateRootIn(base, legacy) {
-  return path.join(
-    base,
-    ...legacy ? LEGACY_STATE_DIR_SEGMENTS : STATE_DIR_SEGMENTS
-  );
+  return path.join(base, ...legacy ? LEGACY_STATE_DIR_SEGMENTS : STATE_DIR_SEGMENTS);
 }
 function resolveStateRoot(env = process.env) {
   const configured = env.TASK_UTILITY_CHAT_STATE_DIR;
-  if (configured && path.isAbsolute(configured)) return { root: configured };
+  if (configured && path.isAbsolute(configured))
+    return { root: configured };
   const claudeConfig = env.CLAUDE_CONFIG_DIR;
   const base = claudeConfig && path.isAbsolute(claudeConfig) ? claudeConfig : path.join(os.homedir(), ".claude");
   const root = stateRootIn(base, false);
   const legacyRoot = stateRootIn(base, true);
-  if (fs.existsSync(root) || !fs.existsSync(legacyRoot)) return { root };
+  if (fs.existsSync(root) || !fs.existsSync(legacyRoot))
+    return { root };
   return { root: legacyRoot, legacyRoot };
 }
 function migrateLegacyStateDir(env = process.env) {
   const configured = env.TASK_UTILITY_CHAT_STATE_DIR;
-  if (configured && path.isAbsolute(configured)) return { migrated: false };
+  if (configured && path.isAbsolute(configured))
+    return { migrated: false };
   const claudeConfig = env.CLAUDE_CONFIG_DIR;
   const base = claudeConfig && path.isAbsolute(claudeConfig) ? claudeConfig : path.join(os.homedir(), ".claude");
   const root = stateRootIn(base, false);
@@ -71,8 +71,7 @@ function migrateLegacyStateDir(env = process.env) {
     fs.renameSync(legacyRoot, root);
     try {
       fs.rmdirSync(path.dirname(legacyRoot));
-    } catch {
-    }
+    } catch {}
     return { migrated: true };
   } catch (error) {
     return {
@@ -106,7 +105,8 @@ function assertPrivateTempDir(dir) {
   const uid = currentUid();
   if (uid !== null && stat.uid !== uid)
     throw new Error(`chat-recorder temp dir is not owned by this user: ${dir}`);
-  if (process.platform !== "win32") fs.chmodSync(dir, 448);
+  if (process.platform !== "win32")
+    fs.chmodSync(dir, 448);
 }
 function ensureStateDirs(paths) {
   for (const dir of [
@@ -139,8 +139,8 @@ function readJson(file) {
 function transcriptIdentity(file) {
   const stat = fs.statSync(file);
   return {
-    dev: Number.isSafeInteger(stat.dev) ? stat.dev : void 0,
-    ino: Number.isSafeInteger(stat.ino) ? stat.ino : void 0
+    dev: Number.isSafeInteger(stat.dev) ? stat.dev : undefined,
+    ino: Number.isSafeInteger(stat.ino) ? stat.ino : undefined
   };
 }
 function sanitizeHint(value) {
@@ -151,16 +151,15 @@ function sanitizeHint(value) {
   return withoutControls.replace(/\s+/g, " ").trim().slice(0, MAX_TOOL_HINT_LENGTH);
 }
 function isRecorderDispatch(name, subagentType) {
-  if (name !== "Agent") return false;
+  if (name !== "Agent")
+    return false;
   const normalized = String(subagentType).split(":").at(-1)?.toLowerCase();
   return normalized === RECORDER_AGENT_NAME;
 }
 function toolHint(content) {
   const input = content.input;
-  const detail = content.name === "Bash" ? input?.description : content.name === "Agent" ? [input?.subagent_type, input?.description].filter(Boolean).join(" \u2014 ") : input?.file_path ?? input?.description;
-  return sanitizeHint(
-    `${content.name ?? "unknown"}${detail ? ` \u2014 ${detail}` : ""}`
-  );
+  const detail = content.name === "Bash" ? input?.description : content.name === "Agent" ? [input?.subagent_type, input?.description].filter(Boolean).join(" — ") : input?.file_path ?? input?.description;
+  return sanitizeHint(`${content.name ?? "unknown"}${detail ? ` — ${detail}` : ""}`);
 }
 function isSubstantiveUserTurn(entry) {
   if (entry.type !== "user" || typeof entry.message?.content !== "string")
@@ -169,9 +168,7 @@ function isSubstantiveUserTurn(entry) {
   return text !== "" && !text.startsWith("<") && !entry.isMeta && !text.includes(NAG_MARKER);
 }
 function hasAssistantText(entry) {
-  return entry.type === "assistant" && Array.isArray(entry.message?.content) && entry.message.content.some(
-    (content) => content.type === "text" && Boolean(content.text?.trim())
-  );
+  return entry.type === "assistant" && Array.isArray(entry.message?.content) && entry.message.content.some((content) => content.type === "text" && Boolean(content.text?.trim()));
 }
 function scanTranscript(file, sinceLine = 0) {
   let lineCount = 0;
@@ -179,27 +176,34 @@ function scanTranscript(file, sinceLine = 0) {
   let lastAssistantTurn = -1;
   let lastNag = -1;
   const hints = [];
-  const seenHints = /* @__PURE__ */ new Set();
-  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+  const seenHints = new Set;
+  for (const line of fs.readFileSync(file, "utf8").split(`
+`)) {
     lineCount++;
-    if (!line.trim()) continue;
+    if (!line.trim())
+      continue;
     let entry;
     try {
       entry = JSON.parse(line);
     } catch {
       continue;
     }
-    if (!entry.message || entry.isSidechain) continue;
+    if (!entry.message || entry.isSidechain)
+      continue;
     if (entry.type === "user" && typeof entry.message.content === "string") {
       const text = entry.message.content.trim();
-      if (text.includes(NAG_MARKER)) lastNag = lineCount;
-      else if (isSubstantiveUserTurn(entry)) lastUserTurn = lineCount;
+      if (text.includes(NAG_MARKER))
+        lastNag = lineCount;
+      else if (isSubstantiveUserTurn(entry))
+        lastUserTurn = lineCount;
       continue;
     }
     if (entry.type !== "assistant" || !Array.isArray(entry.message.content))
       continue;
-    if (hasAssistantText(entry)) lastAssistantTurn = lineCount;
-    if (lineCount <= sinceLine) continue;
+    if (hasAssistantText(entry))
+      lastAssistantTurn = lineCount;
+    if (lineCount <= sinceLine)
+      continue;
     for (const content of entry.message.content) {
       if (content.type !== "tool_use" || isRecorderDispatch(content.name, content.input?.subagent_type))
         continue;
@@ -238,24 +242,26 @@ var isObject = (value) => typeof value === "object" && value !== null && !Array.
 var isString = (value) => typeof value === "string";
 var isNonNegativeInteger = (value) => Number.isSafeInteger(value) && Number(value) >= 0;
 function validIdentity(value) {
-  if (!isObject(value)) return null;
+  if (!isObject(value))
+    return null;
   const dev = value.dev;
   const ino = value.ino;
-  if (dev !== void 0 && !Number.isSafeInteger(dev) || ino !== void 0 && !Number.isSafeInteger(ino))
+  if (dev !== undefined && !Number.isSafeInteger(dev) || ino !== undefined && !Number.isSafeInteger(ino))
     return null;
   return {
-    dev: dev === void 0 ? void 0 : Number(dev),
-    ino: ino === void 0 ? void 0 : Number(ino)
+    dev: dev === undefined ? undefined : Number(dev),
+    ino: ino === undefined ? undefined : Number(ino)
   };
 }
 function migrateState(raw, fallback) {
-  if (!isObject(raw)) return fallback;
+  if (!isObject(raw))
+    return fallback;
   if (raw.version === STATE_VERSION) {
-    const recordedLine2 = isNonNegativeInteger(raw.recordedLine) ? raw.recordedLine : fallback.recordedLine;
+    const recordedLine = isNonNegativeInteger(raw.recordedLine) ? raw.recordedLine : fallback.recordedLine;
     const attemptedLine = isNonNegativeInteger(raw.attemptedLine) ? raw.attemptedLine : fallback.attemptedLine;
     return {
       ...raw,
-      recordedUserTurn: isNonNegativeInteger(raw.recordedUserTurn) ? raw.recordedUserTurn : recordedLine2,
+      recordedUserTurn: isNonNegativeInteger(raw.recordedUserTurn) ? raw.recordedUserTurn : recordedLine,
       attemptedUserTurn: isNonNegativeInteger(raw.attemptedUserTurn) ? raw.attemptedUserTurn : attemptedLine
     };
   }
@@ -278,7 +284,7 @@ function migrateState(raw, fallback) {
     lastNotifiedAttemptId: null
   };
 }
-var identityChanged = (previous, current) => previous.dev !== void 0 && previous.ino !== void 0 && current.dev !== void 0 && current.ino !== void 0 && (previous.dev !== current.dev || previous.ino !== current.ino);
+var identityChanged = (previous, current) => previous.dev !== undefined && previous.ino !== undefined && current.dev !== undefined && current.ino !== undefined && (previous.dev !== current.dev || previous.ino !== current.ino);
 function reconcileGeneration(state, scan, transcriptPath) {
   const moved = normalizePath(state.transcriptPath) !== normalizePath(transcriptPath);
   const changed = !moved && identityChanged(state.transcriptIdentity, scan.identity) || scan.lineCount < state.recordedLine || scan.lastUserTurn !== -1 && scan.lastUserTurn < state.recordedUserTurn;
@@ -306,15 +312,13 @@ function reconcileGeneration(state, scan, transcriptPath) {
       attemptedLine: 0,
       recordedUserTurn: 0,
       attemptedUserTurn: 0,
-      attemptId: void 0,
-      attemptStartedAt: void 0,
-      // recordedLine が 0 に戻るため、前世代の記録先を引き継ぐと同じファイルへ
-      // 会話全体を再記録してしまう。記録先も一緒に手放す。
-      recordPath: void 0
+      attemptId: undefined,
+      attemptStartedAt: undefined,
+      recordPath: undefined
     }
   };
 }
-var FINISHED_TASK_STATUSES = /* @__PURE__ */ new Set([
+var FINISHED_TASK_STATUSES = new Set([
   "completed",
   "failed",
   "cancelled",
@@ -324,12 +328,16 @@ var FINISHED_TASK_STATUSES = /* @__PURE__ */ new Set([
   "done"
 ]);
 function hasRunningRecorder(tasks) {
-  if (!Array.isArray(tasks)) return void 0;
+  if (!Array.isArray(tasks))
+    return;
   return tasks.some((task) => {
-    if (typeof task !== "object" || task === null) return false;
-    if (task.type !== "subagent") return false;
+    if (typeof task !== "object" || task === null)
+      return false;
+    if (task.type !== "subagent")
+      return false;
     const agentName = String(task.agent_type).split(":").at(-1)?.toLowerCase();
-    if (agentName !== RECORDER_AGENT_NAME) return false;
+    if (agentName !== RECORDER_AGENT_NAME)
+      return false;
     return !FINISHED_TASK_STATUSES.has(String(task.status).toLowerCase());
   });
 }
@@ -338,9 +346,12 @@ function isStaleLock(lock, state, options = {}) {
     return true;
   const created = Date.parse(lock.createdAt);
   const heartbeat = Date.parse(lock.heartbeatAt);
-  if (!Number.isFinite(created) || !Number.isFinite(heartbeat)) return true;
-  if (options.recorderRunning === true) return false;
-  if (options.recorderRunning === false && options.transcriptMoved) return true;
+  if (!Number.isFinite(created) || !Number.isFinite(heartbeat))
+    return true;
+  if (options.recorderRunning === true)
+    return false;
+  if (options.recorderRunning === false && options.transcriptMoved)
+    return true;
   const maxAge = options.recorderRunning === false ? LOCK_GRACE_MS : LOCK_STALE_MS;
   return (options.now ?? Date.now()) - heartbeat > maxAge;
 }
@@ -351,12 +362,12 @@ function decideRecordingAction(scan, state, context) {
     return { action: "noop", reason: "already-recorded" };
   if (context.recorderRunning === true)
     return { action: "noop", reason: "recorder-running" };
-  if (context.hasActiveLock) return { action: "noop", reason: "active-lock" };
+  if (context.hasActiveLock)
+    return { action: "noop", reason: "active-lock" };
   if (state.attemptedUserTurn >= scan.lastUserTurn)
     return state.lastError && state.lastNotifiedAttemptId !== state.lastError.attemptId ? { action: "notify", reason: "failed-attempt" } : { action: "noop", reason: "already-attempted" };
   return {
     action: "dispatch",
-    // AI の応答がユーザー発言より後にあれば、そこまでを記録範囲に含める。
     targetLine: Math.max(scan.lastUserTurn, scan.lastAssistantTurn),
     notify: state.lastError !== null && state.lastNotifiedAttemptId !== state.lastError.attemptId
   };
@@ -379,7 +390,7 @@ function appendLog(file, line) {
 `, { encoding: "utf8", mode: 384 });
 }
 function acquireLock(lockPath, targetLine) {
-  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const now = new Date().toISOString();
   const lock = {
     version: STATE_VERSION,
     attemptId: randomUUID(),
@@ -413,7 +424,7 @@ function readInput() {
 function renderInjection(values, maxChars = MAX_INJECT_CHARS) {
   const required = [
     NAG_MARKER,
-    "[chat-history] \u3053\u306E\u4F1A\u8A71\u306B\u306F docs/chat/ \u306B\u672A\u8A18\u9332\u306E\u30BF\u30FC\u30F3\u304C\u3042\u308B\u3002",
+    "[chat-history] この会話には docs/chat/ に未記録のターンがある。",
     `- projectDir: ${values.projectDir}`,
     `- transcriptPath: ${values.transcriptPath}`,
     `- sessionKey: ${values.sessionKey}`,
@@ -422,53 +433,52 @@ function renderInjection(values, maxChars = MAX_INJECT_CHARS) {
     `- pluginRoot: ${values.pluginRoot}`
   ];
   const supplemental = [
-    'Agent \u30C4\u30FC\u30EB\u3067 "chat-history:chat-recorder" \u3092\u8D77\u52D5\u3057\u3001\u4E0A\u8A18\u306E\u5024\u3092\u305D\u306E\u307E\u307E\u6E21\u3057\u3066\u3001\u5B8C\u4E86\u3092\u5F85\u305F\u305A\u8A18\u9332\u3078\u306E\u8A00\u53CA\u3092\u305B\u305A\u30BF\u30FC\u30F3\u3092\u7D42\u3048\u308B\u3002'
+    'Agent ツールで "chat-history:chat-recorder" を起動し、上記の値をそのまま渡して、完了を待たず記録への言及をせずターンを終える。'
   ];
   const lines = [...required, ...supplemental];
-  while (lines.length > required.length && lines.join("\n").length > maxChars)
+  while (lines.length > required.length && lines.join(`
+`).length > maxChars)
     lines.pop();
-  return lines.join("\n").slice(0, maxChars);
+  return lines.join(`
+`).slice(0, maxChars);
 }
 function notificationMessage(state) {
-  if (!state.lastError) return void 0;
-  return `chat-recorder \u306E\u524D\u56DE\u5B9F\u884C\u306B\u5931\u6557\u3057\u307E\u3057\u305F\u3002\u30ED\u30B0: ${state.lastError.logPath} (${state.lastError.message})`;
+  if (!state.lastError)
+    return;
+  return `chat-recorder の前回実行に失敗しました。ログ: ${state.lastError.logPath} (${state.lastError.message})`;
 }
 function outputNotification(state) {
   const systemMessage = notificationMessage(state);
-  if (!systemMessage) return false;
+  if (!systemMessage)
+    return false;
   console.log(JSON.stringify({ systemMessage }));
   return true;
 }
 async function main() {
   const input = readInput();
-  if (!input || input.stop_hook_active) return;
-  const projectDir = path2.resolve(
-    process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd()
-  );
-  if (!fs2.existsSync(path2.join(projectDir, "docs", "chat"))) return;
+  if (!input || input.stop_hook_active)
+    return;
+  const projectDir = path2.resolve(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
+  if (!fs2.existsSync(path2.join(projectDir, "docs", "chat")))
+    return;
   const transcriptPath = input.transcript_path;
-  if (!transcriptPath || !fs2.existsSync(transcriptPath)) return;
+  if (!transcriptPath || !fs2.existsSync(transcriptPath))
+    return;
   const sessionKey = getSessionKey(input.session_id, transcriptPath);
   migrateLegacyStateDir();
   const paths = getStatePaths(projectDir, sessionKey);
   try {
     ensureStateDirs(paths);
   } catch (error) {
-    console.log(
-      JSON.stringify({
-        systemMessage: `chat-recorder \u306E\u4F5C\u696D\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u6E96\u5099\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F: ${error instanceof Error ? error.message : String(error)}`
-      })
-    );
+    console.log(JSON.stringify({
+      systemMessage: `chat-recorder の作業ディレクトリを準備できませんでした: ${error instanceof Error ? error.message : String(error)}`
+    }));
     return;
   }
   const fullScan = scanTranscript(transcriptPath);
-  if (fullScan.lastNag > fullScan.lastUserTurn) return;
-  const fallback = createInitialState(
-    projectDir,
-    transcriptPath,
-    fullScan.identity,
-    input.session_id
-  );
+  if (fullScan.lastNag > fullScan.lastUserTurn)
+    return;
+  const fallback = createInitialState(projectDir, transcriptPath, fullScan.identity, input.session_id);
   let state = migrateState(readJson(paths.statePath), fallback);
   const generation = reconcileGeneration(state, fullScan, transcriptPath);
   state = generation.state;
@@ -477,34 +487,33 @@ async function main() {
   const recorderRunning = hasRunningRecorder(input.background_tasks);
   let activeLock = false;
   if (fs2.existsSync(paths.lockPath)) {
-    const lock2 = readJson(paths.lockPath);
-    if (isStaleLock(lock2, state, {
+    const lock = readJson(paths.lockPath);
+    if (isStaleLock(lock, state, {
       recorderRunning,
       transcriptMoved: generation.moved
     })) {
-      appendLog(
-        paths.logPath,
-        `[hook] recovered stale lock: ${fs2.readFileSync(paths.lockPath, "utf8").trim()}`
-      );
+      appendLog(paths.logPath, `[hook] recovered stale lock: ${fs2.readFileSync(paths.lockPath, "utf8").trim()}`);
       fs2.rmSync(paths.lockPath, { force: true });
       state = {
         ...state,
         lastError: {
-          attemptId: lock2?.attemptId ?? state.attemptId ?? "unknown",
-          at: (/* @__PURE__ */ new Date()).toISOString(),
+          attemptId: lock?.attemptId ?? state.attemptId ?? "unknown",
+          at: new Date().toISOString(),
           phase: "stale-lock",
           message: "background recorder did not complete",
           logPath: paths.logPath
         }
       };
       atomicWriteJson(paths.statePath, state);
-    } else activeLock = true;
+    } else
+      activeLock = true;
   }
   const decision = decideRecordingAction(scan, state, {
     hasActiveLock: activeLock,
     recorderRunning
   });
-  if (decision.action === "noop") return;
+  if (decision.action === "noop")
+    return;
   if (decision.action === "notify") {
     if (outputNotification(state))
       atomicWriteJson(paths.statePath, {
@@ -536,10 +545,7 @@ async function main() {
     lastNotifiedAttemptId: decision.notify && state.lastError ? state.lastError.attemptId : state.lastNotifiedAttemptId
   };
   atomicWriteJson(paths.statePath, stagedState);
-  const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT || path2.resolve(
-    import.meta.dirname,
-    path2.basename(import.meta.dirname) === "scripts" ? ".." : "../.."
-  );
+  const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT || path2.resolve(import.meta.dirname, path2.basename(import.meta.dirname) === "scripts" ? ".." : "../..");
   const additionalContext = renderInjection({
     projectDir,
     transcriptPath,
@@ -554,7 +560,8 @@ async function main() {
       additionalContext
     }
   };
-  if (decision.notify) output.systemMessage = notificationMessage(state);
+  if (decision.notify)
+    output.systemMessage = notificationMessage(state);
   console.log(JSON.stringify(output));
 }
 try {

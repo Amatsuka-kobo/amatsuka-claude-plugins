@@ -81,15 +81,35 @@ function existsGit(dir: string): boolean {
   }
 }
 
+/**
+ * git を起動する環境変数。PATH は、自分で絶対パスの要素だけに絞る。空の PATH を Node は「git なし」と扱うが、
+ * Bun は既定の PATH で git を起動する。空の要素と相対の要素は cwd の git を起動し得るので外す。
+ * 絞った後に PATH が残らないときは `null` を返し、呼び出し元は「git なし」として扱う。
+ */
+export function gitSpawnEnv(
+  base: NodeJS.ProcessEnv = process.env
+): NodeJS.ProcessEnv | null {
+  const key =
+    Object.keys(base).find((k) => k.toUpperCase() === "PATH") ?? "PATH"
+  const gitPath = (base[key] ?? "")
+    .split(path.delimiter)
+    .filter((e) => path.isAbsolute(e))
+    .join(path.delimiter)
+  return gitPath === "" ? null : { ...base, [key]: gitPath }
+}
+
 // 契約 §3 規則 1 の段 2。必ず `git rev-parse --show-toplevel` を実行して得る。
 // `.git` の手作業探索で代替しない(worktree の .git ファイル形式や
 // GIT_CEILING_DIRECTORIES の挙動を再現できず、実装間で結果が割れるため)。
 // git 未インストール(ENOENT で status が null)・git 管理外(exit 128)・
 // タイムアウト・その他の非 0 終了は、原因を区別せず「無かった」として扱う。
 function gitToplevel(cwd: string): string | null {
+  const env = gitSpawnEnv()
+  if (env === null) return null
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
+      env,
       encoding: "utf8",
       timeout: 5000,
       windowsHide: true

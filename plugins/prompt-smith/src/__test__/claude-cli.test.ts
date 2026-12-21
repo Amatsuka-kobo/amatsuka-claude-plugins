@@ -12,6 +12,7 @@ import {
   type SpawnFn
 } from "../lib/claude-cli.js"
 import { FakeChildProcess } from "./helpers/fake-child-process.js"
+import { advanceTimersByTimeAsync } from "./helpers/fake-timers.js"
 
 function asChild(child: FakeChildProcess): ChildProcess {
   return child as unknown as ChildProcess
@@ -165,7 +166,7 @@ describe("callClaudeText", () => {
         rejected = true
       })
 
-      await vi.advanceTimersByTimeAsync(1000)
+      await advanceTimersByTimeAsync(1000)
 
       expect(child.killSignals).toEqual(["SIGKILL"])
       expect(rejected).toBe(false)

@@ -206,7 +206,7 @@ allowed-tools: Bash(agent-policy-run setup-agents.mjs *), PowerShell(agent-polic
 - 引数に空の文字列と `"` を含む値を使わない。Windows PowerShell 5.1 が落とすためである。値に空白を含めるときは `'…'` で囲む。
 - `-名前:値`・`-名前.値` の形と単独の `--` を使わない。PowerShell はこれらを分けるか捨て、sh のランチャーと届く引数が変わる。hook の1行を作る関数は、これらの形の引数を受け付けない。
 - `node -e '…'` で書いた一行のコードは、`src/` のスクリプトにしてビルドし、ランチャーで呼ぶ。Deno には `-e` が無い。
-- スキルの一時ファイルは `${CLAUDE_PLUGIN_DATA}/tmp/<名前>.json` に書く。Claude Code がスキル本文の `${CLAUDE_PLUGIN_DATA}` を置き換えるので、Bash と PowerShell で同じ文字列になる。agents の本文では置き換わるか確かめていないので、置き場はその Story で決める【要確認】。
+- スキルの一時ファイルは `${CLAUDE_PLUGIN_DATA}/tmp/<名前>.json` に書く。Claude Code がスキル本文の `${CLAUDE_PLUGIN_DATA}` を置き換えるので、Bash と PowerShell で同じ文字列になる。agents の本文では置き換わるか確かめていないので、置き場はその Story で決める【要確認】。`allowed-tools` の `Write` 規則は、Read・Edit・Write の規則で単一の `/` が設定元基準になるため、絶対パスを `//` で始める形に合わせ、`Write(/${CLAUDE_PLUGIN_DATA}/tmp/**)` と書く。`allowed-tools` の中でも `${CLAUDE_PLUGIN_DATA}` が置き換わるか、この規則で確認が出ないかは実機で確かめていない【要確認】。パスに空白があれば一重引用符で囲む。
 - スクリプトを起動する agents の `tools` には、`Bash` に加えて `PowerShell` を書く。`--input` を使うなら `Write` も書く。Git Bash の無い Windows には Bash ツールが無い。今の該当は chat-history の `chat-recorder` と raphael の `antibody-synthesizer` である。
 - `$ARGUMENTS` のように利用者が入力した値をそのまま渡す箇所では、Windows PowerShell 5.1 で空の引数と `"` が落ちることを防げない。制限として README に書く。
 

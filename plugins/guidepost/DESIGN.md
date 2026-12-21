@@ -129,7 +129,7 @@ plugins/guidepost/
 
 ## 4. ビューア(serve + ui.html)
 
-- `node <plugin-root>/scripts/serve.mjs [--port N] [--open]` で起動する。カレントディレクトリの `.guidepost/` を読む。デフォルトポートは 4870。ポート使用中なら +1 ずつ最大 10 回まで自動リトライし、確定したポートを標準出力に表示する。
+- `guidepost-run serve.mjs [--port N] [--open]` で起動する。カレントディレクトリの `.guidepost/` を読む。デフォルトポートは 4870。ポート使用中なら +1 ずつ最大 10 回まで自動リトライし、確定したポートを標準出力に表示する。
 - ルーティング: `GET /` → ui.html、`GET /api/tours` → ツアー一覧、`GET /api/tours/<id>` → tour.json + answers、`POST /api/questions` → キューへ書き込み。
 - UI: 左ペインにストップ一覧(既読チェック付き)、右ペインに diffText のハイライト表示と解説 3 要素、下部に質問ボックス。「次へ/前へ」で巡回する。
 - シンタックスハイライトは外部 CDN に依存せず、diff の +/- 行色分け+主要言語の軽量トークナイザを ui.html に同梱する。

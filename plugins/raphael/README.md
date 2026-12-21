@@ -2,13 +2,18 @@
 
 raphael は、セッション中の失敗兆候を infection record として蓄積し、再発防止の「抗体」を次回以降の該当ツール実行時だけ注入する Claude Code プラグインです。
 
-通常時に常駐する指示ファイルを増やさず、`PreToolUse` フックで抗体の正規表現が一致したときだけ予防指示を `additionalContext` として注入します。検知と注入は Node.js の決定的処理であり、Anthropic API や API キーは使用しません。
+通常時に常駐する指示ファイルを増やさず、`PreToolUse` フックで抗体の正規表現が一致したときだけ予防指示を `additionalContext` として注入します。検知と注入は決定的な処理であり、Anthropic API や API キーは使用しません。
 
 ## 動作要件
 
-フックとスクリプトは Node.js で動作します。`node` が PATH 上にあり、バージョンが 22 以上である必要があります。
+フックとスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` で選び、未設定なら Node.js を使います。
 
-Claude Code 本体はネイティブバイナリで配布され Node.js を同梱しないため、未導入の場合は別途インストールしてください。
+- 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
+- Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
+- Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。サンドボックスの中の PowerShell ツールからは、スクリプトを起動できません。
+- `AMATSUKA_JS_RUNTIME=bun` では、プロジェクトの `package.json` か `tsconfig.json` が壊れていると、Bun の解析のエラーが標準エラーに出ます。動作は変わりません。
+
+Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
 
 ## 導入
 
