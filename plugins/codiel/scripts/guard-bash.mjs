@@ -103,11 +103,19 @@ function withPath(value) {
   return { ...process.env, [pathKey()]: value };
 }
 function gitToplevel(cwd) {
+  return gitRevParse(cwd, ["--show-toplevel"]);
+}
+function gitMainToplevel(cwd) {
+  const out = gitRevParse(cwd, ["--git-common-dir"]);
+  const common = out ? path.resolve(cwd, out) : null;
+  return common && path.basename(common) === ".git" ? path.dirname(common) : null;
+}
+function gitRevParse(cwd, args) {
   const gitPath = (process.env[pathKey()] ?? "").split(path.delimiter).filter((e) => path.isAbsolute(e)).join(path.delimiter);
   if (gitPath === "")
     return null;
   try {
-    const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    const res = spawnSync("git", ["rev-parse", ...args], {
       cwd,
       env: withPath(gitPath),
       encoding: "utf8",
@@ -119,7 +127,7 @@ function gitToplevel(cwd) {
     const out = res.stdout?.trim();
     if (!out)
       return null;
-    return path.resolve(out);
+    return path.resolve(cwd, out);
   } catch {
     return null;
   }
@@ -1755,7 +1763,21 @@ var FIND_FILTERS = new Set("-name -iname -path -ipath -regex -iregex".split(" ")
 function hasFindFilter(words) {
   return words.some((w, k) => FIND_FILTERS.has(w) || w === "-mindepth" && Number(words[k + 1]) >= 1);
 }
-function rmRecursiveForceOutside(cmd, cwd) {
+var SYSTEM_DIRS = "/bin /boot /dev /etc /home /lib /lib32 /lib64 /libx32 /media /mnt /nix /opt /proc /root /run /sbin /snap /srv /sys /usr /var /Applications /Library /System /Users /Volumes /private /private/etc /private/var".split(" ");
+var HOME_PARENTS = ["/home", "/Users"];
+var DRIVE_ROOT_RE = /^(?:\/(?:mnt|Volumes)\/[^/]+|\/(?:run\/)?media\/[^/]+(?:\/[^/]+)?|\/mnt\/[^/]+\/(?:users(?:\/[^/]+)?|windows|program files(?: \(x86\))?|programdata))$/i;
+function gitDirAncestors(cwd) {
+  const out = [];
+  for (let d = path3.resolve(cwd);; d = path3.dirname(d)) {
+    if (fs3.existsSync(path3.join(d, ".git")))
+      out.push(d);
+    if (path3.dirname(d) === d)
+      return out;
+  }
+}
+var RM_JUDGED_ARG_RE = /^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/;
+var PROTECTED_SEGMENT_RE = /(?:^|\/)(?:\.git|\.claude\/worktrees|\.codiel\/worktrees)(?=\/|$)/g;
+function rmRecursiveForceProtected(cmd, cwd) {
   const parsed = parseCommands(cmd);
   const commands = parsed ?? splitLoosely(cmd);
   const targets = [];
@@ -1797,49 +1819,67 @@ function rmRecursiveForceOutside(cmd, cwd) {
         for (const a of paths)
           targets.push({ arg: a });
     }
-  if (targets.length === 0)
+  if (!targets.some(({ arg }) => RM_JUDGED_ARG_RE.test(arg)))
     return null;
   const cwds = cwdCandidatesOf(commands, cwd);
   if (cwds === null)
     return "cwd";
   const homes = [os.homedir(), resolvePhysicalPath("/", os.homedir())];
+  const tmps = ["/tmp", resolvePhysicalPath("/", "/tmp")];
+  const both = (top) => top ? [top, resolvePhysicalPath("/", top)] : [];
+  const own = [
+    ...new Set(cwds.flatMap((c) => both(gitToplevel(c) ?? gitDirAncestors(c)[0] ?? null)))
+  ];
   const roots = [
-    ...new Set(cwds.flatMap((c) => {
-      const top = gitToplevel(c);
-      return top ? [top, resolvePhysicalPath("/", top)] : [];
-    }))
-  ].filter((root) => !homes.some((h) => isUnder(h, root)));
-  const tmps = ["/tmp", resolvePhysicalPath("/", "tmp")];
+    ...new Set([
+      ...own,
+      ...cwds.flatMap((c) => [
+        ...both(gitMainToplevel(c)),
+        ...gitDirAncestors(c).flatMap(both)
+      ])
+    ])
+  ];
+  const lc = (xs) => xs.map((x) => x.toLowerCase());
+  const insideOwn = (raw, k, scan = false) => own.some((o) => isUnder(o.toLowerCase(), k) && (raw !== o || scan) && isUnder(raw, o) && !isUnder(raw, path3.join(o, ".git")));
   const protectedDirs = roots.flatMap((root) => [".git", ".claude/worktrees", ".codiel/worktrees"].map((d) => path3.join(root, d)));
-  const insideTree = (p, rootOk) => roots.some((root) => {
-    if (!isUnder(p, root) || p === root && !rootOk)
-      return false;
-    const rel = path3.relative(root, p).split(path3.sep).join("/");
-    return !/(^|\/)(\.git|\.claude\/worktrees|\.codiel\/worktrees)(\/|$)/.test(rel);
-  });
-  const allowed = (p, mode) => {
-    if (mode !== "scan" && protectedDirs.some((k) => isUnder(k, p)))
-      return false;
-    return insideTree(p, mode === "scan") || tmps.some((t) => (mode === "exact" ? p !== t : true) && isUnder(p, t));
+  const homesL = lc(homes);
+  const rootsL = lc(roots);
+  const protectedL = lc(protectedDirs);
+  const systemL = lc(SYSTEM_DIRS);
+  const homeParentsL = lc(HOME_PARENTS);
+  const causeOf = (raw, scan) => {
+    const p = raw.toLowerCase();
+    if (homesL.some((h) => isUnder(h, p)))
+      return "system";
+    if (systemL.includes(p) || DRIVE_ROOT_RE.test(p) || homesL.some((h) => homeParentsL.includes(path3.dirname(h)) && path3.dirname(p) === path3.dirname(h)))
+      return "system";
+    if (protectedL.some((k) => isUnder(p, k) && !insideOwn(raw, k, scan) || !scan && isUnder(k, p)))
+      return "protected";
+    for (const m of p.matchAll(PROTECTED_SEGMENT_RE))
+      if (!insideOwn(raw, p.slice(0, m.index + m[0].length), scan))
+        return "protected";
+    if (rootsL.some((r) => isUnder(r, p) && !(scan && r === p)))
+      return "protected";
+    return null;
   };
   for (const { arg, scan } of targets) {
-    if (!/^(\/|~|(\$HOME|\$\{HOME\})(?=\/|$))/.test(arg))
+    if (!RM_JUDGED_ARG_RE.test(arg))
       continue;
     const word = expandHome(arg);
     if (word.startsWith("~"))
-      return "outside";
+      return "system";
     const parts = word.split("/");
-    const cut = parts.findIndex((seg) => /[$`*?[{]/.test(seg));
+    const cut = parts.findIndex((seg) => /[$`*?[{(]/.test(seg) || /[@!+]$/.test(seg) && cmd.includes("("));
     const target = cut === -1 ? word : parts.slice(0, cut).join("/") || "/";
     if (cut !== -1 && parts.slice(cut + 1).includes(".."))
-      return "outside";
-    const mode = cut !== -1 ? "parent" : scan ? "scan" : "exact";
-    const denied = [
-      path3.resolve(target),
-      resolvePhysicalPath("/", target)
-    ].filter((m) => !allowed(m, mode));
-    if (denied.length > 0)
-      return denied.some((m) => roots.includes(m) || protectedDirs.some((k) => isUnder(k, m) || isUnder(m, k))) ? "protected" : "outside";
+      return "unknown";
+    for (const m of [path3.resolve(target), resolvePhysicalPath("/", target)]) {
+      if (cut === -1 && !scan && lc(tmps).includes(m.toLowerCase()))
+        return "system";
+      const cause = causeOf(m, scan === true && cut === -1);
+      if (cause)
+        return cause;
+    }
   }
   return null;
 }
@@ -1854,12 +1894,13 @@ try {
   const isGitPush = tokenInvocations.some((inv) => inv.subcommand === "push");
   const cwd = input.cwd ?? process.cwd();
   const stateProblem = stateJsonProblem(cmd, cwd);
-  const rmCause = rmRecursiveForceOutside(cmd, cwd);
+  const rmCause = rmRecursiveForceProtected(cmd, cwd);
   const PUSH_WORD_NOTE = "コミットメッセージや引数の中の語で止まったときは、メッセージを Write でファイルに書き、`git commit -F <ファイル>` で渡してください。gh の本文なら `--body-file` で渡し、検索なら Grep ツールを使ってください。タイトルなど本文以外の値で止まったときは、その値の中で git と push を並べない言い方に変えてください";
   const RM_KEEP = `書き方を変えて消さず、消す必要があるなら、${NOTIFY_HUMAN}`;
   const RM_REASON = {
-    protected: `作業ツリー外への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)かその祖先に当たりました。${RM_KEEP}`,
-    outside: `作業ツリー外への rm -rf。消す対象が作業ツリーの外に当たりました。${RM_KEEP}`,
+    protected: `取り消しにくい場所への rm -rf。消す対象が、作業ツリーのルート・\`.git\`・worktree の置き場(\`.claude/worktrees\`・\`.codiel/worktrees\`)か、その中か祖先に当たりました。worktree を消すなら、\`git worktree remove <パス>\` を \`--force\` を付けずに使ってください。それ以外は、${RM_KEEP}`,
+    system: `取り消しにくい場所への rm -rf。消す対象が、\`/\`・ホームかその祖先、ほかのユーザーのホーム、システムの最上位のディレクトリ(\`/etc\`・\`/usr\` など)、\`/tmp\` そのもの、ドライブのルートか Windows のシステムのディレクトリ(\`/mnt/c\`・\`/mnt/c/Users\` など)に当たりました。${RM_KEEP}`,
+    unknown: `rm -rf の対象を判定できません。変数やグロブの後ろに \`..\` があり、どこを消すか決められませんでした。${RM_KEEP}`,
     cwd: `rm -rf の対象を判定できません。cd が多すぎて作業ツリーを決められませんでした。${RM_KEEP}`
   };
   const ALWAYS_DENY = [
