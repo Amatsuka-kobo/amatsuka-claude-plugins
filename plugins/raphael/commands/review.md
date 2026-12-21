@@ -4,7 +4,7 @@ description: Raphael 抗体を一覧・レビューし、承認、却下、安�
 
 Raphael の抗体を対話的にレビューしてください。抗体ファイルを直接変更してはいけません。読み取りには `list-antibodies.mjs`、更新には `update-antibody.mjs` だけを使用します。Bash と PowerShell で実行してよいのは、この2つの script の呼び出しだけです。更新結果が失敗したときも、ファイルを直接直さないでください。
 
-CLI の request body は、`--input <パス>` で渡す JSON ファイルです。body を使うのは `patch` だけで、ほかの操作は引数だけで実行します。result/error は stdout の JSON です。`ok: true` を成功として扱い、非ゼロ終了または `ok: false` では表示された error を示します。推測で更新を再試行しません。
+CLI の request body は、heredoc で標準入力に渡す JSON です。Bash ツールが無く PowerShell ツールだけのときに限り、`${CLAUDE_PLUGIN_DATA}/tmp/` に Write で書いた JSON を `--input <パス>` で渡します。body を使うのは `patch` だけで、ほかの操作は引数だけで実行します。result/error は stdout の JSON です。`ok: true` を成功として扱い、非ゼロ終了または `ok: false` では表示された error を示します。推測で更新を再試行しません。
 
 ## 1. 一覧取得
 
@@ -174,10 +174,12 @@ raphael-run update-antibody.mjs set-status "<id>" active
 
 scope を削除する場合は、`trigger` object から `scope` key を省きます。本文中の改行、引用符、バックスラッシュを正しい JSON としてエンコードし、shell 文字列の連結や手作業のエスケープによって値を変えません。
 
-JSON patch を `${CLAUDE_PLUGIN_DATA}/tmp/review-patch-<id>.json` に Write で書き、最初に必ず dry-run を実行します。
+最初に必ず、この JSON patch で dry-run を実行します。
 
 ```bash
-raphael-run update-antibody.mjs patch --dry-run --input '${CLAUDE_PLUGIN_DATA}/tmp/review-patch-<id>.json' "<id>"
+raphael-run update-antibody.mjs patch --dry-run "<id>" <<'JSON'
+{"body":"..."}
+JSON
 ```
 
 `ok: true` かつ `dry_run: true` の場合だけ、返された normalized antibody と `diff` を使い、変更前/変更後（trigger、本文を含む）を表示します。変更 field がない場合は更新不要と表示し、書き込まず同じ item の操作選択に戻ります。
@@ -192,10 +194,12 @@ raphael-run update-antibody.mjs patch --dry-run --input '${CLAUDE_PLUGIN_DATA}/t
 - `キャンセル` は書き込みを行わず、同じ item の操作選択に戻ります。
 - dry-run が失敗した場合は error を表示し、書き込みを行わず、編集対象の選択から再入力します。
 
-`この変更を適用` を選んだ場合だけ、dry-run と**同一の JSON patch ファイル**を渡して実行します。
+`この変更を適用` を選んだ場合だけ、dry-run と**同一の JSON patch**を渡して実行します。
 
 ```bash
-raphael-run update-antibody.mjs patch --input '${CLAUDE_PLUGIN_DATA}/tmp/review-patch-<id>.json' "<id>"
+raphael-run update-antibody.mjs patch "<id>" <<'JSON'
+{"body":"..."}
+JSON
 ```
 
 成功後、次を実行して更新済みの要約を再取得・表示します。

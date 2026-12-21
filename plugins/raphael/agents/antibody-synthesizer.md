@@ -89,13 +89,17 @@ raphael-run list-antibodies.mjs --json --ineffective
 
 ## patch: CLI dry-run を必須にする
 
-一時ファイルの `<key>` は、処理中の最初の infection ID にする。同時に動く別の蒸留と競合しないよう、dry-run の前と mark-distilled の前に、必ずその名前で Write し直す。
+request の JSON は、Bash ツールがあるとき Write を使わず、heredoc で標準入力に渡す。Bash ツールが無く PowerShell ツールだけのときに限り、`${CLAUDE_PLUGIN_DATA}/tmp/antibody-request-<key>.json` に Write で書き、`--input` で渡す。`<key>` は処理中の最初の infection ID にし、dry-run の前と mark-distilled の前に、必ずその名前で Write し直す。
 
-patch は、JSON を `${CLAUDE_PLUGIN_DATA}/tmp/antibody-request-<key>.json` に Write で書き、同じファイルで必ず dry-run を成功させ、出力の `diff` と完成後の抗体を確認してから本実行する。dry-run が失敗した場合は本実行しない。
+patch は、必ず dry-run を成功させ、出力の `diff` と完成後の抗体を確認してから、同じ JSON で本実行する。dry-run が失敗した場合は本実行しない。
 
 ```bash
-raphael-run update-antibody.mjs --dry-run --input '${CLAUDE_PLUGIN_DATA}/tmp/antibody-request-<key>.json' patch '<id>'
-raphael-run update-antibody.mjs --input '${CLAUDE_PLUGIN_DATA}/tmp/antibody-request-<key>.json' patch '<id>'
+raphael-run update-antibody.mjs --dry-run patch '<id>' <<'JSON'
+{"body":"..."}
+JSON
+raphael-run update-antibody.mjs patch '<id>' <<'JSON'
+{"body":"..."}
+JSON
 ```
 
 patch JSON に指定できるのは `source`、`trigger`、`body` の必要なフィールドだけである。expires や status を直接 patch しない。
@@ -105,13 +109,17 @@ patch JSON に指定できるのは `source`、`trigger`、`body` の必要な�
 create では、実行前に `--dry-run` を成功させる。これは省略禁止である。`--dry-run` はキーの検査と pattern の広さの検査だけを行い、抗体を書かない。あわせて以下を行う。
 
 1. 直前に取得した `list-antibodies --json --include-body` で ID 衝突と実質重複がないことを再確認する。
-2. create request の `source`、`trigger`、`expires`、`body` を組み立て、`${CLAUDE_PLUGIN_DATA}/tmp/antibody-request-<key>.json` に Write で書き、内容を読み返す。このファイルは record ではない。
+2. create request の `source`、`trigger`、`expires`、`body` を組み立てる。
 3. expires が作成日から 90 日以内であることを確認する。
-4. `--dry-run` が通った同じファイルだけを create に渡す。
+4. `--dry-run` が通った同じ JSON だけを create に渡す。
 
 ```bash
-raphael-run update-antibody.mjs --dry-run --input '${CLAUDE_PLUGIN_DATA}/tmp/antibody-request-<key>.json' create
-raphael-run update-antibody.mjs --input '${CLAUDE_PLUGIN_DATA}/tmp/antibody-request-<key>.json' create
+raphael-run update-antibody.mjs --dry-run create <<'JSON'
+{"source":"...","trigger":{"event":"PreToolUse","tool":"Bash","pattern":"..."},"expires":"...","body":"..."}
+JSON
+raphael-run update-antibody.mjs create <<'JSON'
+{"source":"...","trigger":{"event":"PreToolUse","tool":"Bash","pattern":"..."},"expires":"...","body":"..."}
+JSON
 ```
 
 `create` と `patch` は、trigger の pattern がコマンド履歴の母集団に対してどれだけ広く一致するかを検査する。広すぎると `PATTERN_TOO_BROAD` で拒否され、抗体は作成も更新もされない(exit code 2)。拒否時の返り値には `error.code` が `PATTERN_TOO_BROAD`、`error.field` が `trigger.pattern`、`breadth` に `corpus_size` / `matched` / `ratio` / `samples` が付く。
@@ -147,10 +155,12 @@ raphael-run update-antibody.mjs set-status '<id>' expired
 
 # mark-distilled
 
-各 infection の判断と必要な management operation が完了した後、採用・非採用を問わず、その判断済み ID を `{"ids":["<infection-id>"]}` の形で `<key>` のファイルに書き直し、mark する。
+各 infection の判断と必要な management operation が完了した後、採用・非採用を問わず、その判断済み ID を `{"ids":["<infection-id>"]}` の形で渡し、mark する。
 
 ```bash
-raphael-run update-antibody.mjs --input '${CLAUDE_PLUGIN_DATA}/tmp/antibody-request-<key>.json' mark-distilled
+raphael-run update-antibody.mjs mark-distilled <<'JSON'
+{"ids":["<infection-id>"]}
+JSON
 ```
 
 同じ判断にまとめた複数 ID は一つの `ids` 配列でよい。CLI の結果に `not_found` が含まれたら、直接編集で補正せず報告する。

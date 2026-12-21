@@ -11,6 +11,7 @@ raphael は、セッション中の失敗兆候を infection record として蓄
 - 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
 - Windows では、実行環境を `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` の形は使えません。
 - Windows では、Git Bash が無いときに PowerShell で起動する作りです。Git Bash の無い Windows の Claude Code 本体では、まだ確かめていません。サンドボックスの中の PowerShell ツールからは、スクリプトを起動できません。
+- Bash ツールが無い環境(Git Bash の無い Windows)では、抗体の更新に使う JSON を Write で一時ファイルに書いて渡します。この経路は Write の許可が必要で、`claude -p` のような非対話の実行では拒否されます。
 - `AMATSUKA_JS_RUNTIME=bun` では、プロジェクトの `package.json` か `tsconfig.json` が壊れていると、Bun の解析のエラーが標準エラーに出ます。動作は変わりません。
 
 Claude Code 本体は実行環境を同梱しないため、未導入の場合は別途インストールしてください。
