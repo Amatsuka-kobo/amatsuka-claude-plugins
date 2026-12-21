@@ -34,6 +34,7 @@ plugins/raphael/
 ├── DESIGN.md
 ├── package.json
 ├── build.ts
+├── bin/raphael-run, raphael-run.ps1
 ├── hooks/hooks.json
 ├── src/
 │   ├── detect-infection.ts
@@ -73,7 +74,7 @@ plugins/raphael/
         └── SKILL.md
 ```
 
-`src/` は TypeScript のソースであり、`build.ts` が esbuild で Node.js ESM bundle を `scripts/*.mjs` として生成する。bundle target は `node22`、source map は生成しない。
+`src/` は TypeScript のソースであり、`build.ts` が Bun.build(`target: "node"`)で ESM の bundle を `scripts/*.mjs` として生成する。出力は Node.js 22 以上・Bun・Deno 2.9 以上で動き、source map は生成しない。
 
 `dist/` は使用しない。`scripts/` はビルド生成物だが Git 管理する。利用者はビルド不要であり、保守者が `src/` を変更したときだけ次を実行して、対応する `scripts/*.mjs` の差分もコミットする。
 
@@ -107,7 +108,7 @@ pnpm --dir plugins/raphael build
 
 ## 3. フック配線とフェイルオープン
 
-`hooks/hooks.json` はすべての hook command を `node "${CLAUDE_PLUGIN_ROOT}/scripts/*.mjs"` として配線する。各 hook の timeout は 15 秒である。
+`hooks/hooks.json` はすべての hook command を、sh と PowerShell の両方で読める1行(`bin/raphael-run` と同じ手順で `AMATSUKA_JS_RUNTIME` の実行環境を選び `${CLAUDE_PLUGIN_ROOT}/scripts/*.mjs` を起動する形)として配線する。`PreToolUse` の `inoculate` だけ `"onFailure": "continue"` を付け、起動に失敗しても作業を止めない。各 hook の timeout は 15 秒である。
 
 | Hook event | matcher | script | 動作 |
 |---|---|---|---|
