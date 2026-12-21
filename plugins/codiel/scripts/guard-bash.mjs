@@ -1069,40 +1069,27 @@ function stateJsonProblem(cmd, cwd) {
     resolvePhysicalPath(root, path3.join(".codiel", "runs"))
   ];
   const underRuns = (p) => runsDirs.some((d) => isUnder(p, d));
-  const links = [...tokenCommands, ...lineCommands].flatMap((words) => {
-    const at = words.findIndex((w) => path3.basename(w) === "ln");
-    if (at === -1)
-      return [];
-    const args = words.slice(at + 1).filter((w) => !w.startsWith("-"));
-    return args.length === 2 ? [{ src: args[0], name: args[1] }] : [];
-  });
-  const withLinks = (word) => [
-    word,
-    ...links.filter((l) => word.startsWith(`${l.name}/`)).map((l) => l.src + word.slice(l.name.length))
-  ];
-  const withLinkCds = (commands) => commands.flatMap((words) => ["cd", "pushd"].includes(words[0]) ? words.slice(1).filter((w) => !w.startsWith("-")).slice(0, 1).flatMap(withLinks).map((dir) => [words[0], dir]) : [words]);
-  const cwds = cwdCandidates(withLinkCds(tokenCommands), withLinkCds(lineCommands), cwd);
+  const cwds = cwdCandidates(tokenCommands, lineCommands, cwd);
   if (cwds === null)
     return "cd が多すぎて書き込み先を判定できません。cd を減らすか、別の Bash の呼び出しに分けてください";
-  const resolved = (word, expand = true) => (expand ? withLinks(word) : [word]).flatMap((w) => cwds.flatMap((c) => {
-    const lexical = path3.resolve(c, expandHome(w));
+  const resolved = (word) => cwds.flatMap((c) => {
+    const lexical = path3.resolve(c, expandHome(word));
     return [
       lexical,
-      resolvePhysicalPath(c, expandHome(w)),
+      resolvePhysicalPath(c, expandHome(word)),
       resolvePhysicalPath(c, lexical)
     ];
-  }));
+  });
   const isStateFile = (word) => word !== undefined && word !== "" && (STATE_JSON_RE.test(word) || resolved(word).some((p) => (path3.basename(p) === "state.json" || path3.basename(path3.dirname(p)) === "archive" && p.endsWith(".json")) && underRuns(p)));
   const holdsState = (word) => resolved(word).some((p) => runsDirs.some((d) => isUnder(d, p)) || underRuns(p) && !isRegularFile(p));
-  const touchesRuns = (word, expand = true) => resolved(word, expand).some((p) => underRuns(p) || runsDirs.some((d) => isUnder(d, p)));
-  const runsOrCodiel = (word) => resolved(word).some((p) => underRuns(p) || runsDirs.some((d) => p === path3.dirname(d)));
+  const touchesRuns = (word) => resolved(word).some((p) => underRuns(p) || runsDirs.some((d) => isUnder(d, p)));
+  let linksRuns = false;
   const fileOpWrites = (words, at) => {
     if (at < 0 || at >= words.length)
       return false;
     const name = path3.basename(words[at]);
     if (!STATE_FILE_COMMANDS.includes(name))
       return false;
-    const isLn = name === "ln";
     const args = [];
     let targetDir;
     let noTargetDir = false;
@@ -1136,22 +1123,30 @@ function stateJsonProblem(cmd, cwd) {
     const dest = targetDir ?? (lnImplicit ? "." : args.length >= 2 ? args.at(-1) : undefined);
     const sources = targetDir !== undefined || lnImplicit ? args : args.slice(0, Math.max(args.length - 1, 0));
     if (dest !== undefined) {
-      if (parents && touchesRuns(dest, !isLn))
+      if (parents && touchesRuns(dest))
         return true;
       for (const src of sources) {
-        if (touchesRuns(noTargetDir ? dest : `${dest}/${path3.basename(src)}`, !isLn))
+        if (touchesRuns(noTargetDir ? dest : `${dest}/${path3.basename(src)}`))
           return true;
-        if (parents && [src, expandHome(src)].some((s) => touchesRuns(`${dest}/${s.replace(/^\/+/, "")}`, !isLn)))
+        if (parents && [src, expandHome(src)].some((s) => touchesRuns(`${dest}/${s.replace(/^\/+/, "")}`)))
           return true;
       }
     }
     if (name === "mv" && sources.some(holdsState))
       return true;
-    return name === "ln" && args.some(runsOrCodiel);
+    if (name === "ln" && args.some(touchesRuns)) {
+      linksRuns = true;
+      return true;
+    }
+    return false;
   };
   const byTokens = tokenCommands.some((words, ci) => redirectsTo(tokenCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || fileOpWrites(words, words.findIndex((w) => STATE_FILE_COMMANDS.includes(path3.basename(w)))));
   const byLines = lineCommands.some((words, ci) => redirectsTo(lineCommands, ci, isStateFile) || teeOrSedWrites(words, isStateFile) || words.some((_, k) => (k === 0 || words[k - 1] === "<<<" || /^-\w*c$/.test(words[k - 1]) && words.slice(0, k - 1).some((w) => SHELLS.includes(path3.basename(w)))) && fileOpWrites(words, k)));
-  return byTokens || byLines ? `state.json へのシェル経由の書き込みか削除。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください。codiel-state で行えない操作が要るなら、${NOTIFY_HUMAN}` : undefined;
+  if (!(byTokens || byLines))
+    return;
+  if (linksRuns)
+    return "作業ツリーのルートか .codiel/runs、またはその祖先を指す symlink を作ろうとしました。同じコマンドの中で作るリンクは先を辿れず、リンク経由で state.json を書き換えるか消す操作と見分けられません。リンクを作らず、実体のパスで cd するか読んでください";
+  return `state.json へのシェル経由の書き込みか削除。state.json と archive はシェルで書き換えず、codiel-state のコマンドで操作してください。codiel-state で行えない操作が要るなら、${NOTIFY_HUMAN}`;
 }
 function withoutMessageValues(words) {
   const at = words.findIndex((w) => !/^[A-Za-z_]\w*=/.test(w));
