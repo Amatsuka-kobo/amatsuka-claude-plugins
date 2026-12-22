@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 対象プロジェクトに Codiel ハーネスの機械的資産(.codiel/ ディレクトリと config.json)を配置する。
-# .gitignore・CLAUDE.md の ## Codiel は initializing-harness スキル(/codiel:init)が書くため、このスクリプトでは扱わない。
+# .gitignore は initializing-harness スキル(/codiel:init)が書くため、このスクリプトでは扱わない。
 # 使い方: bash <plugin-root>/scripts/install-harness.sh [対象プロジェクトルート(既定: カレント)]
 set -euo pipefail
 TARGET="${1:-$(pwd)}"
