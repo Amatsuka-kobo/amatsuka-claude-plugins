@@ -832,8 +832,8 @@ codiel の指示層は特定の MCP サーバーやツールを名指しせず�
 `skills/implementing/references/{frontend,data,infra}.md` に置く(backend は行動を変える規律が無いので 2026-12-08 に外した)。`infra` は、IaC・
 Kubernetes のマニフェスト・Dockerfile・CI の定義など、インフラをコードで管理する変更に当てる。
 レビューの観点別の焦点は
-`skills/reviewing-diffs/references/{application,doc,security,generic}.md` に置く。1.3 で frontend・backend・data・infra の4観点を
-application にまとめた(Story #363)。
+`skills/reviewing-diffs/references/{application,doc,security,generic,maintainability}.md` に置く。1.3 で frontend・backend・data・infra の4観点を
+application にまとめた(Story #363)。`maintainability` は implement の後のレビューで使う観点で、review フェーズが選ぶ観点には含めない。
 
 | 単位の種類 | 主な作業 | 担保する境界 |
 |---|---|---|
