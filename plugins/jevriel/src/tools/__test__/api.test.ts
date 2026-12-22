@@ -12,6 +12,7 @@ import {
 import {
   type ApiCheckArgs,
   apiCheckInput,
+  apiListOperationsInput,
   apiRunGoalInput,
   handleApiCheck,
   handleApiListOperations,
@@ -991,6 +992,25 @@ describe("api_run_goal with OpenAPI", () => {
     expect(
       await readFile(join(record.evidence.dir, "result.json"), "utf8")
     ).not.toContain("abc")
+  })
+})
+
+describe("apiListOperationsInput", () => {
+  it("emits only standard JSON Schema keywords for include.pathPrefix", () => {
+    const schema = z.toJSONSchema(z.object(apiListOperationsInput))
+    expect(schema).toHaveProperty("properties.include.properties.pathPrefix", {
+      type: "string",
+      pattern: "^\\/"
+    })
+  })
+
+  it("rejects a pathPrefix that does not start with a slash", () => {
+    const { include } = apiListOperationsInput
+    expect(include.safeParse({ pathPrefix: "/users" }).success).toBe(true)
+    const result = include.safeParse({ pathPrefix: "users" })
+    expect(result.error?.issues[0].message).toBe(
+      'Invalid string: must start with "/"'
+    )
   })
 })
 

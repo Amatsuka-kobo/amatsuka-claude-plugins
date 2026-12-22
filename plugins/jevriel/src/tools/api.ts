@@ -90,7 +90,11 @@ function hasContentType(headers: Record<string, string>): boolean {
 export const includeSchema = z
   .object({
     tags: z.array(z.string().min(1)).min(1).optional(),
-    pathPrefix: z.string().startsWith("/").optional(),
+    // startsWith は、JSON Schema の標準に無い format: "starts_with" を tools/list に出す
+    pathPrefix: z
+      .string()
+      .regex(/^\//, 'Invalid string: must start with "/"')
+      .optional(),
     methods: z.array(z.enum(apiMethods)).min(1).optional()
   })
   .optional()
