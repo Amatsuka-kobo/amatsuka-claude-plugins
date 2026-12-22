@@ -79,7 +79,7 @@
    | `pluginRoot`・`mainRoot` | プラグインのルートと、メインの作業ツリー |
    | `contract` | `<plugin-root>/skills/orchestrating-runs/references/sub-contract.md` |
    | `parent` | `{ slug: <親>, branch: <親ブランチ>, ticket: <state.ticket>, vcs: <state.vcs> }` |
-   | `delegation` | 運用方針が役割(`sub`・`review`・`fix`)ごとの委譲の指定を返したときだけ入れる。`review` は、サブの test-spec・test-code のレビュアーにも当たる |
+   | `delegation` | 運用方針が役割(`sub`・`review`・`fix`)ごとの委譲の指定を返したときだけ入れる。`review` は、サブの test-spec・test-code・implement のレビュアーにも当たる |
    | `subs[]` の `slug`・`k`・`scale`・`branch` | 進みの表の値 |
    | `subs[]` の `worktree` | `<wt>` |
    | `subs[]` の `intent` | メインの作業ツリーの絶対パスに、進みの表の `intent` をつないだ絶対パス |
@@ -96,7 +96,6 @@
 6. 完了の通知を受けたら、次の操作より先に、戻り値を要約せずに `<待ち>/workflow-<サイクル>-<回>.md` に書き、`wait-done --slug <親> --id workflow-<サイクル>-<回>` を呼ぶ。
 
 - `<サイクル>` は、サイクルの手順1で1回だけ求める。`<待ち>/workflow-*.md` のサイクルの番号を数値として比べ、最大の値に1を足した数にする。`<回>` は、そのサイクルで起動した Workflow の通し番号である。
-- 待ちが残る間は、メインの作業ツリーの `.codiel/` の外に書き込まない。
 - 同じセッションの中で中断した Workflow は、起動の結果の Run ID を `resumeFromRunId` に渡して再開する。待ちは記録し直さない。`awaiting-human` を返したサブのやり直しには使わない。
 - Workflow の起動が失敗したときは、待ちを記録せず、1回だけ起動し直す。2回目も失敗したら、`mark-ask workflow` で、エラーを示して「起動し直す」「中止」を聞く。
 
@@ -122,28 +121,27 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 | この表に無い値 | `--failures` は書かない。次のサイクルで、止まったフェーズからやり直させる |
 
 - `--ask` の JSON は `{ kind, question, materials, role }` である。`kind` は、`awaiting-human` では戻り値の `ask.kind` を、`undecided`・`declined`・`failed` では戻り値の `result` を入れる。`role` は戻り値の `role` である。
-- サブの Workflow が `role: review`・`phase: test-spec` か `phase: test-code` で返したとき(test-spec・test-code のレビュアーからの戻り)は、`role` が `sub` の行と同じに扱い、`--ruling ''` も書く。
+- サブの Workflow が `role: review`・`phase: test-spec`・`test-code`・`implement` のどれかで返したとき(test-spec・test-code・implement のレビュアーからの戻り)は、`role` が `sub` の行と同じに扱い、`--ruling ''` も書く。
 - レビューと修正の Workflow が `role: review` で返した `findings` は、`<報告>/review-pending-<round>.md` に書き、人への確認の材料にする。
 - 書き換えの後に、進みの表を読み直す。
 
 ## 人への確認
 
-人に聞くのは、サブの担当が人への確認として返した問い(新しい画面名を含む)、`undecided`・`declined`、`failed`、hook の確認である。聞く前に、担当が返した問いと材料を `references/advisor.md` に従って相談し、「記録に無いので人に回す」が返った問いだけを人に聞く。答えが返った問いは、手順3の「続けるときに行うこと」(`resume --sub` を含む)と進みの表の書き換えを行う。
+人に聞くのは、サブの担当が人への確認として返した問い、`undecided`・`declined`、`failed`、hook の確認である。聞く前に、担当が返した問いと材料を `references/advisor.md` に従って相談し、「記録に無いので人に回す」が返った問いだけを人に聞く。答えが返った問いは、手順3の「続けるときに行うこと」(`resume --sub` を含む)と進みの表の書き換えを行う。
 
 1. 人に聞く問いがあるときは、`mark-ask workflow` の決まりで、親を人の判断待ちにする。
 2. サブごとに、次の表のとおり AskUserQuestion で聞く。問いは、進みの表の `ask` か、サブの state の `awaiting_human` のフェーズから組み立てる。`awaiting_human` のフェーズは `<報告>/ask-<フェーズ>.md` を読む。質問文には、サブの slug と問いの要約を入れる。
-3. 答えごとに、表の「続けるときに行うこと」を済ませ、最後に進みの表を1回の `sub-update` で書き換える。`--ask ''` は必ず書く。`--ruling` に書くのは、示された判断・名前・裁定だけである。サブを作り直したときは、作り直しの手順6がこの書き換えを兼ねる。
+3. 答えごとに、表の「続けるときに行うこと」を済ませ、最後に進みの表を1回の `sub-update` で書き換える。`--ask ''` は必ず書く。`--ruling` に書くのは、示された判断・裁定だけである。サブを作り直したときは、作り直しの手順6がこの書き換えを兼ねる。
 4. 手順1で `mark-ask` を呼んだときだけ、全員の答えを処理した後に `resume --slug <親>` を呼ぶ。
 
 | 聞く理由 | 選択肢 | 続けるときに行うこと |
 | --- | --- | --- |
-| `screen-name` | 名前の候補と自由入力、「中止」 | 名前が選ばれたら、`resume --sub` を呼び、名前を `ruling` に書く。「中止」は、`resume --sub` を呼ばず、「中止」へ進む |
 | `confirm` | 担当が返した問いの選択肢と「中止」 | 選択肢が選ばれたら、`resume --sub` を呼び、答えを `ruling` に書く。「中止」は、`resume --sub` を呼ばず、「中止」へ進む |
 | 表に無い `ask.kind`、`<報告>/ask-<フェーズ>.md` が無い `awaiting_human` のフェーズ | 「続ける」「サブを作り直す」「中止」 | 「続ける」は、`resume --sub` を呼ぶ。`ruling` は書かない。「サブを作り直す」は「ブランチの作り直し」へ、「中止」は「中止」へ進む |
 | `undecided`・`declined` | 「判断か対応を示して続ける」「委譲先を変えて続ける」「中止」。1つ目は、`role` が `review` でなく、問いが返ったときだけ出す | `resume --sub` を呼ばない。示された判断を `ruling` に書くか、その役割の `delegation` を置き換える |
 | `failed` | 「再試行」「委譲先を変えて続ける」「中止」 | `--failures 0` を書く。委譲先を変えるときは、その役割の `delegation` を置き換える |
 
-- 表の最後の行は、`confirm` として聞く。問いは、進みの表の `ask` の `question` と `materials` から組み立てる。`ask` も無いときは、質問文にサブの slug と止まったフェーズを示し、成果物を確かめて続けてよいかを聞く。
+- 表に無い `ask.kind` の行は、`confirm` として聞く。問いは、進みの表の `ask` の `question` と `materials` から組み立てる。`ask` も無いときは、質問文にサブの slug と止まったフェーズを示し、成果物を確かめて続けてよいかを聞く。
 - 「判断か対応を示して続ける」が選ばれたら、担当が返した問いと選択肢の材料で、2問目を聞く。
 - 「委譲先を変えて続ける」では、運用方針に従って、断ったか失敗した役割の指定だけを選び直す。人が指定を示したときは、それを使う。運用方針が指定を返さなければ、その役割の指定を外す。
 - 答えの処理の途中で止まった後に聞き直すときは、サブの state を先に読む。そのフェーズが `awaiting_human` でなければ、`resume --sub` は済んでいるので飛ばし、進みの表の書き換えだけを行う。
@@ -170,7 +168,7 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
    ```
 5. implement からやり直すときだけ、記録した前の `branch` の `<base>..<test-code の passedHead>` のコミットを、新しい worktree で cherry-pick する。衝突したら `git -C <wt> cherry-pick --abort` で取り消し、下の「design への切り替え」を行う。コミットが見つからないなど、ほかの理由で失敗したときも、「design への切り替え」を行う。
 6. `sub-update --slug <親> --sub <サブ> --worktree .codiel/worktrees/<親>/<サブ> --branch codiel/<親>--<サブ>.r<m> --base <親ブランチの HEAD のコミットの ID> --round 1 --failures 0 --ask '' --ruling ''` を呼ぶ。人の答えを担当に渡すときは、`--ruling ''` の代わりに、答えを書いたファイルのパスを渡す。前の `ruling` は、`merge-test-` のファイルを指していても残さない。
-7. `sub-reset --slug <親> --sub <サブ> --from <implement|design>` を呼ぶ。
+7. `sub-reset --slug <親> --sub <サブ> --from <implement|design>` を呼ぶ。implement からやり直すときは、`<サブの置き場>/archive/<m>/reports/decisions.md` のうち design から test-code までの行を、`<報告>/decisions.md` に写す。既に写した行は飛ばす。
 8. 記録した前の `branch` を、ローカルは `git branch -D` で、リモートは「リモートのブランチを消す」で消す。既に無ければ、そのまま進む。最後に `<サブの置き場>/rebuild.md` を消す。
 
 - design への切り替えでは、`rebuild.md` のやり直す位置を design に書き換え、手順3から行い直す。
@@ -222,4 +220,4 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 
 1. `dropped` が true でないすべてのサブの `merged` が true になったら、`pass-gate workflow --slug <親>` を呼ぶ。
 2. `pass-gate` の後は、test-loop を始めるまでコミットを足さない。
-3. すべてのサブをマージした後に見つけた不具合は、修正用のブランチと PR を作らず、test-loop で直す。記録したテストが落ちない不具合は、adjust で直す。
+3. すべてのサブをマージした後に見つけた不具合は、修正用のブランチと PR を作らず、test-loop で直す。記録したテストが落ちない不具合は、adjust で直す。state の `adjustEnabled` が false の run では、不具合を人に伝え、直すよう求められたら割り込みの adjust で直す。求められなければ結果レポートに書く。
