@@ -16,14 +16,15 @@ adjust を `adjust-end --to continue` で終えて finalize を始める前に�
 9. `codiel-state finalize` を呼ぶ前に、結果レポートを組み立てる。載せるのは人の判断が必要な事柄と人が次に行う操作だけで、当たるものが無い項目は省く。
    - 人が次に行う操作
      - PR が開いている: PR の URL と、レビューしてマージすること
-     - PR が開いていない: レポートの冒頭に、PR の状態と、PR に入っていないコミット(「PR の状態を読む」が返す PR の head のコミットから HEAD までの `git log`)と、新しい PR を出すか `<state.baseBranch>` へ取り込む必要があること
+     - PR が開いていない: レポートの冒頭に、PR の状態と、PR に入っていないコミット(「PR の状態を読む」が返す PR の head のコミットから HEAD までの `git log`)と、新しい PR を出すか `<state.baseBranch>` へ取り込む必要があること。マージ済みで、PR に入っていないコミットが無ければ、PR の状態だけを書く
      - PR が無い: `vcs-<state.vcs>.md` の「取り込みの手順を報告する」の内容
+     - `vcs-<state.vcs>.md` が完了報告に書くと定めた、人が閉じるサブの PR と、消せずに残ったリモートのブランチ
    - 人の判断が必要な事柄
      - 原文の要望のうち「未達 / 要確認 / 持ち越し」の表
      - `references/failure-records.md` の「一覧」に従う未写しの失敗の記録
      - `steps/intent-sync/report.md` の `改訂:`・`削除:` のうち、最後の `codiel(intent-sync):` で始まるコミットから HEAD までの fix-loop 差分と照らして前提が崩れているもの(「要確認」を添える)
-     - 同じ report.md の `書かずに終えた矛盾:` の行と、`違反:` のうち食い違いが HEAD の差分に残るもの
-     - intent の `## 意図的な制約` を領域ファイルへ取り込まなかったときは、その理由
+     - 同じ report.md の `違反:` のうち、食い違いが `<state.baseBranch>...HEAD` の差分に残るもの
+     - intent の `## 意図的な制約` に行があるのに、領域が決まらず領域ファイルへの取り込みを飛ばしたときは、その理由
 10. 次を実行して `status` を `awaiting_outcome` にし、結果レポートを出力して終了する。
     ```
     codiel-run codiel-state.mjs finalize --slug <slug>
