@@ -421,7 +421,7 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
     - REST: `contents/<パス>` への PUT・DELETE、`git/refs` への POST(ref の作成)、`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<ブランチ>/rename` への POST、`pulls/<番号>/update-branch` への PUT
     - GraphQL: `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`
   - git の alias(同じコマンドの `-c alias.…`・`git config alias.…`・`include.path` での取り込み、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、コマンドの位置と `xargs`・`find -exec` の後ろの `git-push`、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias(本文が `api` で始まる alias は展開した `gh api` として読む)
-  - `gh pr new`・`gh issue new`。gh が `create` の別名として受けるので、`create` と同じフェーズ・本文・ラベルの条件で止めます。
+  - `gh pr new`。gh が `create` の別名として受けるので、`create` と同じフェーズ・本文・ラベルの条件で止めます。
   - `python3 -c`・`node -e` など、インタプリタの `-c`・`-e` の値に書いたコードの中の `git push`・`gh pr create`(`xargs python3 -c`・`pnpm exec node -e` のように前置きのコマンドがあっても読む)
   - `env -S`・`env --split-string` の値に書いたコマンド
   - `xargs git push`・`eval "git push"`・`$(git push)`・`find -exec git push` と、`git submodule foreach` の値・`git rebase` の `-x`・`--exec` の値に書いた push。`bash -c` と同じく、値を中のコマンドとして読みます。受け手がシェル(`bash`・`sh`・`zsh`・`dash`・`ksh`・`su`・`runuser`・`fish`・`pwsh`。`bash<<'EOF'` のように空白が無い形と、`cat <<EOF | bash` のように同じパイプラインにあるものを含む)の heredoc と here-string の本文、`-c` の値(`-ce`・`-xc` の束と、`-c -e` の形を含む。pwsh は `-Command`)も同じです。`cat > file <<EOF` のように受け手がシェルでない本文は読みません。

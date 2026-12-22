@@ -42,20 +42,11 @@ test("run なしで gh issue create は素通し(無出力)", () => {
   expect(r).toBe(null)
 })
 
-test("run あり(phase=intent)で gh issue create は deny", () => {
+test("run が gh issue create を、フェーズを理由に拒まない", () => {
   const root = setupRun()
-  const r = hook(root, "gh issue create -t x")
-  expect(r?.permissionDecision).toBe("deny")
-})
-
-test("issue を持たない run でも、guard-bash が gh issue create を phase に応じて拒否する", () => {
-  const root = setupRun()
-  const state = JSON.parse(
-    fs.readFileSync(path.join(root, ".codiel/runs", SLUG, "state.json"), "utf8")
-  )
-  expect(state.issue).toBe(null)
-  const r = hook(root, "gh issue create -t x")
-  expect(r?.permissionDecision).toBe("deny")
+  expect(hook(root, "gh issue create -t x")).toBe(null)
+  setupRunAtImplement(root)
+  expect(hook(root, "gh issue create -t x")).toBe(null)
 })
 
 test("run あり(phase=pr, test-loop passed)で gh pr create は素通し(無出力)", () => {

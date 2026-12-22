@@ -104,14 +104,18 @@ test("サブ PR の作成は、サブの pr フェーズで、親ブランチを
   ).toBe("deny")
 })
 
-test("サブの文脈の Issue の作成を拒否する", () => {
+test("workflow フェーズの間も、Issue の作成は拒否しない", () => {
   const { main, wt } = subAtPr()
-  expect(
-    decisionOf(main, `cd ${wt} && gh issue create --title t --body "${MARKER}"`)
-  ).toBe("deny")
+  for (const cmd of [
+    `cd ${wt} && gh issue create --title t --body "${MARKER}"`,
+    `gh issue new --title t --body "${MARKER}"; echo $PWD`,
+    "env gh issue new --title t",
+    "sh -c 'gh issue new --title t'"
+  ])
+    expect(decisionOf(main, cmd), cmd).toBeNull()
 })
 
-test("別名の gh pr new・gh issue new も、サブの state と create と同じ条件で判定する(#594)", () => {
+test("別名の gh pr new も、サブの state と create と同じ条件で判定する(#594)", () => {
   const { main, wt } = subAtPr()
   const PR_NEW = PR_CREATE.replace(" create ", " new ")
   expect(
@@ -119,8 +123,7 @@ test("別名の gh pr new・gh issue new も、サブの state と create と同
   ).toBeNull()
   for (const cmd of [
     `cd ${wt} && ${PR_NEW}`,
-    `cd ${wt} && ${PR_NEW} --base main`,
-    `cd ${wt} && gh issue new --title t --body "${MARKER}"`
+    `cd ${wt} && ${PR_NEW} --base main`
   ])
     expect(decisionOf(main, cmd), cmd).toBe("deny")
   advanceSubTo(main, "implement")
@@ -612,7 +615,6 @@ test("gh の操作の語の前にオプションを書いた行と、gh を行�
   // 別名の new は create と同じに読むので、前置きを付けても止める
   for (const cmd of [
     "time gh pr new --title t --body x --base main",
-    "env gh issue new --title t",
     "command gh pr new --title t --base main"
   ])
     expect(decisionOf(main, cmd), cmd).toBe("deny")
@@ -703,7 +705,6 @@ test("1 語の中に push か PR の操作を書いたコマンド(bash -c な�
   ).toBe("ask")
   for (const cmd of [
     "bash -c 'gh pr new --title t --base main'",
-    "sh -c 'gh issue new --title t'",
     "env -S 'gh pr new --title t'"
   ])
     expect(decisionOf(main, cmd), cmd).toBe("deny")

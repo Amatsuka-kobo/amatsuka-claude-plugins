@@ -52,10 +52,8 @@ function subForPath(state, mainRoot, abs) {
   return null;
 }
 var NOTIFY_HUMAN = "人に知らせてください(委譲先の担当とサブは、報告で返してください)";
-function ghPostPhaseProblem(kind, state) {
+function ghPostPhaseProblem(state) {
   const phase = state.phase;
-  if (kind === "issue")
-    return phase === "triage" || state.adjust ? null : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})。Issue の起票は、triage フェーズで人に確かめてから行ってください。今のフェーズで Issue が要るなら、${NOTIFY_HUMAN}`;
   if (state.adjust)
     return `adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、PR が要るなら、${NOTIFY_HUMAN}`;
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
