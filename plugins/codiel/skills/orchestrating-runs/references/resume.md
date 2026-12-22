@@ -19,7 +19,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    - `phase-workflow.md` の「始め方」の手順3・4が済んでいなければ、先に行う。
    - 新しいサイクルは、手順8で始める。
 6. `state.phase` を進める前に、前のセッションの委譲を処理する(自分で作業していた単位は worktree を消さずコミットと未コミット変更から続きを判断する。委譲か自分の作業かは要約・報告・下の `cleared`・`waits/*.md` の有無で判別し、不明なら消す前に `mark-ask <phase> --slug <slug>` で人に確認する)。
-   1. 出し直しより先に `codiel-state wait-clear --slug <slug>` を1回呼び、返った `cleared` を控える。
+   1. state に `testEdit` が残っていれば `clear-test-edit --slug <slug>` を呼ぶ。続けて、出し直しより先に `codiel-state wait-clear --slug <slug>` を1回呼び、返った `cleared` を控える。テスト側を直す単位(test-loop の `broken`、fix-loop でテストに向く所見)を出し直すか自分で続けるときは、直前に `set-test-edit --slug <slug>` を呼び直し、単位の完了直後に `clear-test-edit --slug <slug>` を呼ぶ。
    2. `cleared` の各待ちについて、`waits/<id>.md` が `startedAt` より後に書かれていれば受取済みとして報告の置き場への転記を済ませ、無ければ新しい回の `id` で委譲を出し直す(`waits/<id>.md` の無い古い報告や成果は使わない)。
    3. `cleared` に無くても、委譲していた要素(`implement.steps`・`testCode.units`・`testLoop.units`)が `running` で該当 `waits/*.md` が無いものは、新しい回の `id` で出し直す。`reviewing` の要素は出し直さず、`steps/<単位の名前>/report.md` を確かめてから、そのままマージへ進める。
    4. worktree の委譲を出し直すときは、残っている worktree とブランチを削除して新しい HEAD で作り直す。
@@ -32,7 +32,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    - workflow: `phase-workflow.md` の「サイクル」の手順1から始める。
    - 環境の失敗の実行し直し済み判定: `running`・`reviewing` 要素の `steps/*/report.md`、test-code の `steps/test-code-review/report.md`、implement の `steps/merge-test-<g>/report.md`・`steps/merge-fix-<g>/report.md`、test-loop の `steps/test-loop-project/report.md` と最新 `test-run-<n>.md`、fix-loop の最新 `test-run-<n+1>.md` に `## 実行し直し` があれば再実行しない。
    - intent-sync: `steps/intent-sync/report.md` が無ければ `syncing-intents` の手順1から始める(intent の `## 変更履歴` に未コミット行があれば手順2〜5は飛ばす)。`report.md` に `設計資料:` 行があれば更新完了とする。`設計資料:` 行が無く `domains` が空なら `syncing-intents` の手順7から、空でなければ `persistent-layer.md` の「再開」で未完了領域を取り込んでから手順7へ進む。
-   - discuss は `facilitating-design-discussions` の「中断再開」に従い、design で `design.md` が既にあればウォークスルーの再提示から再開する。
+   - discuss は `facilitating-design-discussions` の「中断再開」に従い、design で `design.md` が既にあれば、`facilitating-design-discussions` の「設計ウォークスルー」の手順1から再開する。
 
 ## 止まった run の再開
 

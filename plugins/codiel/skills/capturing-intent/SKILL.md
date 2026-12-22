@@ -25,7 +25,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 1. 前提確認とベースブランチの最新化
 
-1. `orchestrating-runs` §0 を経て起動されたときは、そこで得た `check-intent-env.mjs` の出力と判定結果(`ticket`・`vcs`・`imageUpload`・`knowledgeTarget`・実行モード)をそのまま使う(経ていなければ `orchestrating-runs` §0 をここで行う)。`configWarnings` が空でなければ、読めた文書だけで進めて警告内容を完了報告に残す。
+1. `orchestrating-runs` §0 を経て起動されたときは、そこで得た `check-intent-env.mjs` の出力と判定結果(`ticket`・`vcs`・`imageUpload`・`knowledgeTarget`・実行モード)をそのまま使う(経ていなければ `orchestrating-runs` §0 をここで行う)。`configWarnings` が空でなければ、警告の全文をユーザーに示し、読めた文書だけで進める。
 2. ベースブランチ名を (a) 同じ intent の run の `state.baseBranch` → (b) `git symbolic-ref --short refs/remotes/origin/HEAD` から `origin/` を除いた名前 → (c) ローカルに `main` と `master` の片方だけがあるときのその名前、の順で解決し、決まらなければ AskUserQuestion で聞く(`init --base-branch` に渡す)。
 3. intent を書く「開始時のブランチ」を上から順に当てはめて決める(intent パスの入口では `codiel-state get --slug <slug>` と `git rev-parse --verify --quiet refs/heads/codiel/<slug>` を先に確かめる)。
    - run が無いのに `codiel/<slug>` ブランチがあるとき: 切り替えずに止まり、ブランチ削除か別 slug かを人に確認する。
@@ -45,7 +45,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ### 3-1. TOBE のヒアリングと原文の記録
 
-次の4観点のうち、引数や会話にまだ出ていない不足観点だけを1問ずつ聞く(選択式にできる問いは AskUserQuestion を使い、自由記述が必要な問いだけ文章で聞く。聞いても埋まらない観点は推測せず `## 未確定事項` に残す)。
+次の4観点のうち、引数や会話にまだ出ていない不足観点だけを1問ずつ聞く(選択式にできる問いは AskUserQuestion を使い、自由記述が必要な問いだけ文章で聞く。聞いても埋まらない観点は推測せず `## 未確定事項` に残す)。引数の Issue の本文が `../../references/intent-format.md` の「intent-issue の本文」の表で聞き取りを絞る行に当たるときは、4観点の代わりにその行に従う。
 
 | 観点 | 記録先 |
 | --- | --- |

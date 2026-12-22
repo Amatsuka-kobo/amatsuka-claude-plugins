@@ -90,6 +90,8 @@ bee api issues -X POST -f projectId=<プロジェクトの ID> -f issueTypeId=<�
 - 親 Issue: カテゴリーに `codiel` と `story` を渡す
 - サブ Issue: カテゴリーに `codiel` と `subtask` を渡し、`-f parentIssueId=<親の ID>` を足す。親の ID は `bee issue view <親の課題キー> --json id` で読む。`subtaskingEnabled` が `false` のプロジェクトでは、起票の失敗として理由を返す
 
+triage の所見を起票する本文は、テンプレートが無ければ `../intent-writing.md` の「triage の intent 草案」の形にする。
+
 起票した所見は、`reports/review-<m>.md` の該当所見ブロックの末尾へ、次の形で記録する。
 
 ```markdown
