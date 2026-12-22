@@ -165,7 +165,7 @@ Codiel を使って開発するには、`/codiel:init` でCodiel のルールな
 
 実装はテスト駆動で進みます。利用者に見える失敗とデータを失う失敗は、起きたときの振る舞いを設計書に書きます。軽量な run と軽量のサブでは、intent の実装方針に書きます。確定した仕様からユニットテストと E2E テストを先に書いて失敗を確かめ、そのテストに合格するように実装を行います。テスト仕様とテストコードは、ゲートの前に1回ずつレビューします。PR のレビューの後の fix-loop は、review の所見を重大度によらずすべて直し、再レビューの所見は critical と high を直します。レビューの観点は application・doc・security・generic の4つです。
 
-run が止まっても、同じ state のまま `/codiel:run` で戻り先のフェーズから再開できます(1.2 までの try は廃止しました)。triage の後には adjust フェーズがあり、人と AI が run の規則に縛られずに会話して、修正や Issue の起票をします。どのフェーズの途中でも、発言で adjust に割り込めます。1.2 で始めた run は 1.3 で続けられません。上げ方は [`plugins/codiel/README.md`](./plugins/codiel/README.md) の「以前の版からの移行」にあります。
+run が止まっても、同じ state のまま `/codiel:run` で戻り先のフェーズから再開できます(1.2 までの try は廃止しました)。人と AI が run の規則に縛られずに会話して修正や Issue の起票をする adjust フェーズは、既定で無効です。環境変数 `AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` を `1`・`true`・`on` にして作った run では、triage の後に adjust を行います。どのフェーズの途中でも、発言で adjust に割り込めます。1.2 で始めた run は 1.3 で続けられません。上げ方は [`plugins/codiel/README.md`](./plugins/codiel/README.md) の「以前の版からの移行」にあります。
 
 `/codiel:run --workflow` で始めると、1つの要望を複数のサブ intent に分け、サブごとの設計・実装・レビューを Claude Code の Workflow ツールで並列に進めます。依存の無いサブは同時に進み、レビューを終えたサブから親ブランチへ入ります。すべてのサブが入った後に、親ブランチで全体のテストを行い、レビューします。PR のあるサービスと連携する run では、サブごとの PR と親 PR を作ります。
 
