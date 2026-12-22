@@ -1,6 +1,6 @@
 ---
 name: filing-followup-issues
-description: Codiel の triage フェーズで、オーケストレーター本体が review-<m>.md の fix-loop で採らなかった medium・low 所見を基準に照らして Issue または intent 草案として起票し、起票しない所見の見送りを記録するときに使う。orchestrating-runs が名指しで起動する。
+description: Codiel の triage フェーズで、オーケストレーター本体が review-<m>.md の fix-loop で採らなかった medium・low 所見を起票の基準に照らして Issue または intent 草案として起票するときに使う。orchestrating-runs が名指しで起動する。
 ---
 
 # triage フェーズ運転規約
@@ -18,7 +18,7 @@ triage フェーズで、最新の `reports/review-<m>.md` にある `→ 採否
 以下の見出しの名前(「課題を起票する」など)は、`../../references/services/ticket-<ticket>.md` の見出しである。
 
 1. 最新の `reports/review-<m>.md` から medium・low の所見を抽出し、`→ 採否: 採用` の所見は直した所見として除く。既に起票の記録(`→ フォローアップ: …`、または代わりの intent 草案のパス)がある所見は起票済みとして、`→ 見送り: …` がある所見は見送り済みとして除く。
-2. 「起票の基準」に照らして、所見ごとに起票か見送りかを決める。同じ箇所か同じ原因の所見は1件にまとめて起票する。見送る所見は、所見ブロックの末尾に `→ 見送り: <理由>` を追記する(持続層へは finalize が写す)。課題を起票するサービスで、「使えないとき」に当たるか、認証切れなどで CLI を使えないときは、一覧を示して triage を保留する(止まるときは `orchestrating-runs` §2.4に従う)。
+2. 「起票の基準」に照らして、所見ごとに起票か見送りかを決める。同じ箇所か同じ原因の所見は1件にまとめて起票する。見送る所見は、所見ブロックの末尾に `→ 見送り: <理由>` を追記する(持続層へは finalize が写す)。課題を起票するサービスで、「使えないとき」に当たるか、認証切れなどで CLI を使えないときは、理由を示して triage を保留する。
 3. 起票する対象ごとに、「テンプレートを探す」でテンプレートを選ぶ。無ければ、このスキルの `references/issue-template.md` の既定書式を使う。
 4. 「似た課題を探す」で既存の課題との重複を調べる。似た課題があれば、新規に起票するか、その課題に集約するか、見送るかを決める。集約するときは、所見の内容と `<!-- codiel:generated -->` を含む本文を `.codiel/runs/<slug>/reports/issue-comment-<連番>.md` に Write で書いて(コミットしない)「課題にコメントする」を行い、その課題を起票先として「課題を起票する」が定める記録を追記する。見送るときは、手順2と同じに記録する。
 5. Issue を起票するときは、`../../references/github-writing.md`(画像は `../../references/github-writing-images.md`)に従ってテンプレートを埋めた本文を組み立て、`<!-- codiel:generated -->` を含める。`review-<m>.md` は git に載らないため、行の参照だけにせず所見の内容(severity・対象・内容)を本文に書く。Write ツールで `.codiel/runs/<slug>/reports/issue-<連番>.md` に書き(コミットしない)、そのファイルを本文として「課題を起票する」で起票する。Issue を起票しないときは、「課題を起票する」に書かれた代わりの手段を行う。

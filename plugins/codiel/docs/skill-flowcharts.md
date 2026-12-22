@@ -521,6 +521,7 @@ digraph filing_followup_issues {
   decide_dup -> aggregate [label="集約"];
   decide_dup -> skip [label="見送り"];
   aggregate -> more;
+  more -> judge [label="未判定の所見あり"];
   create -> record -> more;
   draft_local -> record_local -> more;
   more -> for_each [label="残りあり"];
