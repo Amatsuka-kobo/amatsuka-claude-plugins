@@ -148,7 +148,8 @@ export const ASSIGNMENTS: Record<
     "knowledge-elicitation": ["haiku"],
     "code-review": ["sonnet"],
     "complex-review": ["fable"],
-    "adversarial-review": ["opus"]
+    "adversarial-review": ["opus"],
+    advisor: ["fable"]
   }
 }
 
@@ -166,7 +167,8 @@ export const RECOMMENDED: Record<RoleId, ModelId[]> = {
   "knowledge-elicitation": ["haiku", "gpt-luna"],
   "code-review": ["gpt-sol", "sonnet"],
   "complex-review": ["gpt-astra", "fable"],
-  "adversarial-review": ["opus", "gpt-sol"]
+  "adversarial-review": ["opus", "gpt-sol"],
+  advisor: ["fable"]
 }
 
 export const EFFORT: Record<RoleId, Partial<Record<ModelId, Effort>>> = {
@@ -182,7 +184,8 @@ export const EFFORT: Record<RoleId, Partial<Record<ModelId, Effort>>> = {
   "knowledge-elicitation": { haiku: "low", "gpt-luna": "low" },
   "code-review": { sonnet: "high", "gpt-sol": "high" },
   "complex-review": { "gpt-astra": "high", fable: "high" },
-  "adversarial-review": { opus: "high", "gpt-sol": "high" }
+  "adversarial-review": { opus: "high", "gpt-sol": "high" },
+  advisor: { fable: "high" }
 }
 
 export function effortFor(
