@@ -30,7 +30,8 @@ review に入ったときと、fix-loop で再レビューの単位を始める�
    - 再レビューの medium・low の所見のうち、前回までに不採用と記録した medium・low と同じ対象・内容のものは、採否を決め直さず、その所見ブロックの末尾に前回の `→ 採否:` の行を写す。
    - 再レビューでは、直前の回の `review-<m>.md` にある不採用の medium・low のうち、今回の所見に同じ対象・内容のものが無く、現在のコードに問題が残っているものを、`→ 採否:` の行ごと所見一覧に写す。写しただけの所見は投稿しない。
    - 統合した所見が0件のときは「所見なし」と書く。
-2. `<plugin-root>/references/services/vcs-<state.vcs>.md` の「レビューを投稿する」が「行わない」なら投稿せず、`review-<m>.md` の作成で終える。
-3. そうでなければ `<plugin-root>/references/github-writing.md`(画像は `<plugin-root>/references/github-writing-images.md` のレビュー本文の縮退順)に従って「レビューを投稿する」を行う。
-   - 概要(件数・severity 内訳・fix-loop 対象の有無)に `<!-- codiel:generated -->` を含めて `.codiel/runs/<slug>/reports/review-body-<m>.md` に Write で書き、概要を投稿する。
-   - 各所見の `- 対象:` に対し、`<!-- codiel:generated -->` を含む本文を `.codiel/runs/<slug>/reports/review-comment-<連番>.md`(`<連番>` は run 内の通し番号)に Write で書き、1件ずつ行コメントを投稿する。
+2. `<plugin-root>/references/services/vcs-<state.vcs>.md` の「PR にコメントする」が「行わない」なら投稿せず、`review-<m>.md` の作成で終える。
+3. そうでなければ `<plugin-root>/references/github-writing.md`(画像は `<plugin-root>/references/github-writing-images.md`)に従い、概要と所見を1件のコメントにまとめて投稿する。
+   - 本文は `.codiel/runs/<slug>/reports/review-post-<m>.md` に Write で書く。`<!-- codiel:generated -->`、概要(件数・severity 内訳・fix-loop 対象の有無)、所見の順に並べる。
+   - 所見は `review-<m>.md` の順に並べ、見出し `### [<severity>] <一行要約>` と `- 対象:`・`- 内容:`・`- 提案:` の項目で書く。
+   - 「PR にコメントする」で投稿し、`review-<m>.md` の先頭段落の末尾に `- 投稿: <コメントの URL>`(URL が無ければ出力の ID)を書く。この行が既にある `review-<m>.md` は投稿しない。
