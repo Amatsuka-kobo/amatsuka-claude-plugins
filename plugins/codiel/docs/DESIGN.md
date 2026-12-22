@@ -51,7 +51,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 | レビューの単位 | application / doc / security / generic の観点別に分ける。application は画面・API・スキーマ・インフラの変更をまとめて見る(1.3) |
 | ドメイン縮退 | ドメイン分割が馴染まないプロジェクトは、ドメインマップを `generic` 1 つに縮退させ、実装とレビューの単位も汎用の 1 つで回す |
 | runId / 再開 | runId は intent フェーズで決めた **slug**(英小文字ケバブケース)。1 つの run は `.codiel/runs/<slug>/` に state を 1 つだけ持ち、止まった run も同じ state のまま `reopen` で戻して再開する |
-| 結末の記録 | **マージ検知を自動化**: codiel コマンド起動時に未確定 run の PR 状態を、コードを置くサービスに応じた手順で走査し、`codiel-state record-outcome` で自動記録。incident のみ人間の明示申告 |
+| 結末の記録 | **マージ検知を自動化**: codiel コマンド起動時に未確定 run の PR 状態を、コードを置くサービスに応じた手順で走査し、`codiel-state record-outcome` で自動記録。incident と、自動で判定できない run の approved・rejected は、人間の明示申告 |
 | 役割別書き込み制御 | 書き込み制御の hooks の判定は deny ではなく **ask**(誤爆に備える。投稿系のフェーズ・マーカー・ラベルの検査と、state.json・`.codiel/config.json` の保護は deny。§8)。hooks が機械的に制御するのはフェーズ単位まで(エージェント個体を識別できないため)。ドメイン単位の規律はエージェント定義とレビューで担保 |
 | 設計ディスカッション | 常に実施・アジェンダ駆動型(論点抽出・進行・記録=オーケストレーター、決定=ユーザー)。discuss は非 GATED、ウォークスルーは design フェーズ内。詳細は `harness-docs/superpowers/specs/2026-07-10-codiel-discuss-phase-design.md` |
 
@@ -235,12 +235,12 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
     - マージ済み → `codiel-state record-outcome --outcome approved`
     - マージされずクローズ → `record-outcome --outcome rejected`
     - オープンのまま → 何もしない(次回また確認)。backlog では、run ブランチが origin のベースブランチに入っていれば approved とする
-  - artifacts: origin のベースブランチに run のコミットが入っているかで判定し、確かめられなければ none と同じに聞く。
+  - artifacts: origin のベースブランチに run のコミットが入っているかで判定し、確かめられなければ「未確定」として記録せず、次の同期で判定し直す。
   - none: `git merge-base --is-ancestor <run ブランチ> <ベースブランチ>` が真なら取り込み済み
     として `record-outcome --outcome approved`。偽なら squash merge・未取り込み・却下を履歴だけでは
-    区別できないため、`mark-ask` を呼ばずに AskUserQuestion で「取り込み済み」「却下」「未定」を聞く。
+    区別できないため、人に聞かず「未確定」として理由だけを残し、次の同期で判定し直す。人が申告すればその結末を記録する。
 - 取り込み済みの run の課題を、PR のマージで閉じない構成では codiel が閉じる(§18)。
-- **incident(マージした変更で実害が出た場合)だけは自動検知できない**ため、人間が明示的に申告したときに
+- **incident(マージした変更で実害が出た場合)は自動検知できない**ため、人間が明示的に申告したときに
   `record-outcome --outcome incident` を記録する。記録の直後に、`- 由来: incident` の失敗の記録を手元へ書き、
   次の intent-sync が持続層へ写す(§9)。CLAUDE.md の `## Codiel` に申告の運用ルールを書く(§9)。
 
@@ -305,7 +305,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   `.codiel/reports/test-run-<日時>/` にだけ置く。
 - **run の再開**: `/codiel:run` 実行時、同じ slug の run が未完了(active / awaiting_human)なら**その run を再開**する。
   `stopped` の run と、文書だけ残して終えた `completed` の run は、`codiel-state reopen` が同じ state のまま戻り先のフェーズから再開する。
-  `awaiting_outcome` の run は、PR が開いている間(`vcs` が none の run では run ブランチが取り込まれていない間)だけ adjust に戻して再開できる。PR の結果が決まった後は、結末が記録されるのを待つ。それ以外の `completed` と `rejected` の run は、新しい slug の intent で始める。
+  `awaiting_outcome` の run は、PR が開いている間(PR の無い run では git の履歴から取り込みを確かめられない間)だけ adjust に戻して再開できる。PR の結果が決まった後は、結末が記録されるのを待つ。それ以外の `completed` と `rejected` の run は、新しい slug の intent で始める。
   フェーズを戻すと、戻す前の state と戻したフェーズの記録は `rewinds/<m>/` へ移り、`reports/` の番号は続きから数える。
   run のブランチは slug ごとに 1 本(`codiel/<slug>`)で、戻した後は戻した時点の HEAD から続ける。ブランチに残ったコードはそのまま残る。
   run の文書は同じパスへ書き直すので、前の文書は同じブランチの履歴(`git log -p -- <runsDir>/<slug>/<ファイル名>`)で読む。
@@ -1007,7 +1007,7 @@ metatron が有る環境では、その存在と扱い方は CLAUDE.md の @メ�
 - run から渡された前提を使う
 - `.codiel/runs/**/state.json` を直接編集しない(codiel-state 経由のみ。別名でのコピー→上書きなどで迂回しない)
 - マージ・リリース後の障害やリグレッションの原因が、Codiel の run を通った変更にあると分かったら、
-  人間(または気づいたエージェント)は incident として明示的に申告する(自動検知できない唯一の結末。
+  人間(または気づいたエージェント)は incident として明示的に申告する(自動では検知できない。
   申告を受けたら `codiel-state record-outcome --outcome incident` で記録する)
 
 ARCHITECTURE / GOTCHAS を読む規律と、失敗を台帳へ記録する手順は、codiel のどこにも置かない(K12)。

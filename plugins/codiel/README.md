@@ -166,7 +166,7 @@ discuss では、論点ごとに背景・選択肢の比較表・推奨案と理
 
 #### run の結末の記録
 
-finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` と `/codiel:test` の起動時に、結末を1回ずつ同期します。PR があれば PR のマージか却下を、無ければ run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。PR の無い run では、取り込みを履歴から確かめられないとき(まだ取り込んでいないときを含む)に、人に「取り込み済み」「却下」「未定」を聞きます。「未定」を選ぶと何も記録せず、次の起動時にもう一度聞きます。
+finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` と `/codiel:test` の起動時に、結末を1回ずつ同期します。PR があれば PR のマージか却下を、無ければ run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。PR の無い run では、取り込みを履歴から確かめられないとき(まだ取り込んでいないときを含む)は、人に聞かずに理由だけを報告し、次の起動時にもう一度判定します。PR の無い run のうち、squash で取り込んだもの(`artifacts` では複数のコミットをまとめたもの)と却下したものは自動では判定できず、`awaiting_outcome` のまま残って課題も閉じません。`/codiel:run` か `/codiel:test` の同期の報告を受けて、取り込んだか却下したかを Claude に伝えると、結末を記録します。
 
 取り込まれた run の課題は、PR のマージで閉じます。PR のマージで閉じない構成(課題とコードが別のサービスかプロジェクトにあるとき、Backlog の課題、既定のブランチ以外へのマージなど)では、この同期のときに codiel が課題を閉じます。
 
@@ -193,7 +193,7 @@ run の途中でフェーズを止めて聞く場面では、オーケストレ�
 
 #### 止まった run の再開(`reopen`)
 
-1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(PR の無い run では、run ブランチが取り込まれていない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。
+1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(PR の無い run では、git の履歴から取り込みを確かめられない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。
 
 - フェーズを戻すと、戻す前の state と戻したフェーズの記録は `rewinds/<m>/` へ移り、`reports/` のファイルの番号は続きから数えます。
 - 戻した後は、戻した時点の HEAD を、連続性の検査の起点にします。ブランチに残ったコードのコミットは、検査の対象にしません。残ったコードには、adjust で直したコードも含みます。

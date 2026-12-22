@@ -525,7 +525,7 @@ digraph codiel_run {
   docexit [label="ユーザーの入力や頼みが無く\nClaude の判断で起動し、\n引数が無いか自由記述で、\n依頼が文書だけ?", shape=diamond];
   docdone [label="run を作らずに抜け、\n文書を直接直す", shape=ellipse];
   precheck [label="前提チェック\nB + C + D / check-intent-env", shape=box];
-  sync [label="結末の同期(awaiting_outcome の run に\nrecord-outcome を記録。\nreferences/outcome-sync.md。PR があれば PR の状態、\n無ければ git の履歴で判定。\n取り込みを確かめられないときは人に聞く。\n取り込んだ run の課題を閉じる)", shape=box];
+  sync [label="結末の同期(awaiting_outcome の run に\nrecord-outcome を記録。\nreferences/outcome-sync.md。PR があれば PR の状態、\n無ければ git の履歴で判定。\n取り込みを確かめられないときは未確定のまま次の同期で判定し直す。\n取り込んだ run の課題を閉じる)", shape=box];
   resolve [label="run を解決\n(引数の frontmatter run /\n未完了 run の走査)", shape=diamond];
   resume [label="未完了の run を再開\n(state.phase から続行。\nticket・vcs を再判定し set-integration)", shape=box];
   reopen [label="止まった run を再開\ncodiel-state reopen --slug <slug>\n--to <フェーズ>(戻したフェーズを pending にする)", shape=box];
