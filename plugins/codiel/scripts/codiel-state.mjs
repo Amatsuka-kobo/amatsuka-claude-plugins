@@ -1581,6 +1581,7 @@ function requireStepFile(root, latest, value, spec) {
 }
 var CODE_WRITING_PHASES = ["workflow", "implement", "test-loop", "fix-loop"];
 var STEP_DIR_PREFIXES = {
+  design: ["design-review"],
   implement: ["step-", "merge-"],
   "test-spec": ["test-spec-"],
   "test-code": ["test-code-"],
@@ -2401,6 +2402,7 @@ function main(argv, root = process.cwd()) {
     }
     st.phases[phase].status = "in_progress";
     st.phase = phase;
+    delete st.testEdit;
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
@@ -2843,9 +2845,8 @@ function main(argv, root = process.cwd()) {
     const st = latest.state;
     if (TERMINAL.has(st.status))
       fail(`すでに終端状態です: ${st.status}`);
-    const fixLoop = st.phases["fix-loop"].status;
-    if (st.phase !== "fix-loop" || fixLoop !== "in_progress")
-      fail(`set-test-edit は fix-loop が in_progress のときだけ使えます(phase: ${st.phase}、fix-loop: ${fixLoop})`);
+    if (st.phase !== "test-loop" && st.phase !== "fix-loop" || st.phases[st.phase].status !== "in_progress")
+      fail(`set-test-edit は test-loop か fix-loop が in_progress のときだけ使えます(phase: ${st.phase}、status: ${st.phase ? st.phases[st.phase].status : "-"})`);
     st.testEdit = true;
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });

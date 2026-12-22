@@ -150,7 +150,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [intent] | 本体(現状調査は読み取り単位): `capturing-intent` | ユーザー承認後に `pass-gate` |
 | [discuss] | 本体: `preparing-design-agendas` で `agenda.md` を作成後、`facilitating-design-discussions` で対話して `discussion.md` に記録 | `complete-phase`(ゲートなし) |
 | [workflow] | 本体(サブ intent ごとの作業は Workflow の中の担当): `references/phase-workflow.md` | `mode` が `workflow` の run だけで進める。全サブのマージの後に `pass-gate` を1回。ほかの run では `init` が `SKIPPED` にするため進めない |
-| [design] | 本体: `writing-design-docs` | `design.md` 執筆後、`pass-gate` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、新しい画面の名前を確定してから `pass-gate` |
+| [design] | 本体と、書いた後に1回だけのレビュー単位: `writing-design-docs` | `design.md` 執筆後、`pass-gate` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、レビューの指摘の反映と新しい画面の名前の確定を済ませてから `pass-gate` |
 | [test-spec] | 同定は本体、執筆は仕様のディレクトリごとの書く単位、揃った後に1回だけのレビュー単位と指摘の修正単位: `writing-test-specs`・`references/phase-test-spec.md` | `pass-gate`(dev-plan と独立) |
 | [dev-plan] | 本体: `writing-dev-plans`・`references/phase-test-spec.md` | `pass-gate`(test-spec と独立) |
 | [test-code] | 仕様のディレクトリごとの書く単位(worktree)、全ディレクトリのマージ後に1回だけのレビュー単位と指摘の修正単位: `scripting-tests`・`references/phase-test-code.md` | 全ディレクトリのマージ後に `pass-gate` を1回 |
@@ -198,6 +198,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/stop-cleanup.md` | `codiel-state stop` を呼ぶ前 |
 | `references/undecided.md` | 作業者が `result: undecided` か `result: declined` で返したとき、自分で作業中に `undecided` に当たったとき |
 | `references/resume.md` | run を再開するとき |
+| `references/advisor.md` | 手順がアドバイザーサブエージェントへの相談を指示したとき |
 | `<plugin-root>/references/services/ticket-<ticket>.md` | 課題の操作を見出しの名前で呼ぶ手順に入る前。`<ticket>` は `state.ticket`(state がまだ無い intent フェーズでは §0 手順3の値) |
 | `<plugin-root>/references/services/vcs-<vcs>.md` | push・PR・レビューの投稿・マージ・結末の同期を見出しの名前で呼ぶ手順に入る前。`<vcs>` は `state.vcs`(結末の同期では対象の run の `state.vcs`) |
 
@@ -315,12 +316,12 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - 読み取りだけの単位: ファイルを変更せず報告だけを返す(レビュー所見や NG テストは `result: done` で返す)。
 - test-spec: `<testsDir>/<仕様のディレクトリ>/` の `spec.md` と `cases.md` に限る。
 - test-code: 担当する仕様のディレクトリの ID と `spec.md`・`cases.md` のパスを明記し、テストコードの配置と `spec.md` の frontmatter `tests` へのパス追加だけに限り、`spec.md` の本文と `parallel`・`cases.md`・プロダクトコードは書き換えない。
-- implement・test-loop・fix-loop: テストと `<testsDir>/**`(`spec.md`・`cases.md`)は書き換えない(fix-loop の `set-test-edit` 中を除く)。
+- implement・test-loop・fix-loop: テストと `<testsDir>/**`(`spec.md`・`cases.md`)は書き換えない(test-loop の `broken` の修正と fix-loop の、`set-test-edit` 中を除く)。
 
 観点ファイルの選び方・再レビュー・完了確認は次のとおりとする。
 
 - 実装・修正の単位: 変更対象と内容に合うファイルを `<plugin-root>/skills/implementing/references/` から選ぶ(`mapped` でタグと同名のファイルがあれば含める。手順ファイルの `worktree.md`・`e2e.md`・`fix-mode.md` は選ばない)。review・再レビューは `references/review-common.md` に従う。
-- 再レビュー: 契約に `fixing-review-findings` の「反論済み一覧」を載せない。返った所見のうち反論済み一覧と同じ指摘は、反論を覆す新根拠が無い限り `review-<m>.md` に書く前に除き、件数と要約だけを `review-<m>.md` の先頭段落に記録する。不採用にした medium・low と同じ指摘は、除かずに記録を引き継いで書く(`review-common.md` に従う)。
+- 再レビュー: 契約に `fixing-review-findings` の「反論済み一覧」を載せない。返った所見のうち反論済み一覧と同じ指摘は、反論を覆す新根拠が無い限り `review-<m>.md` に書く前に除き、件数と要約だけを `review-<m>.md` の先頭段落に記録する。不採用にした medium・low と同じ指摘が medium・low で返ったときは、除かずに記録を引き継いで書く(`review-common.md` に従う)。
 - 成果物の確認: 作業完了後、成果物ファイルが存在し空でないことを確かめてからゲートへ進む。
 - 作業者が `result: undecided` か `result: declined` で返したとき(任せない判断・範囲外の判断・食い違いや必須項目の欠落など)、または自分で作業中に同じ場面に当たったときは、`references/undecided.md` を読んで扱う。
 
