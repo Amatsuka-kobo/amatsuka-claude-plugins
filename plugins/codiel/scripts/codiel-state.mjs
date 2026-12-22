@@ -1581,6 +1581,7 @@ function requireStepFile(root, latest, value, spec) {
 }
 var CODE_WRITING_PHASES = ["workflow", "implement", "test-loop", "fix-loop"];
 var STEP_DIR_PREFIXES = {
+  design: ["design-review"],
   implement: ["step-", "merge-"],
   "test-spec": ["test-spec-"],
   "test-code": ["test-code-"],

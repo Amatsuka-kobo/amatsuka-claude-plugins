@@ -1579,6 +1579,7 @@ function requireStepFile(
 const CODE_WRITING_PHASES = ["workflow", "implement", "test-loop", "fix-loop"]
 // 戻すフェーズの単位の記録(steps/ の下のディレクトリの名前の接頭辞)
 const STEP_DIR_PREFIXES: Record<string, string[]> = {
+  design: ["design-review"],
   implement: ["step-", "merge-"],
   "test-spec": ["test-spec-"],
   "test-code": ["test-code-"],

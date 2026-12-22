@@ -57,6 +57,21 @@ digraph facilitating_design_discussions {
   bulk -> confirm;
   confirm -> present [label="修正あり(該当論点へ)"];
   confirm -> commit [label="承認"];
+
+  review [label="設計ウォークスルー(design フェーズ)\n読み取り単位が design.md を\ndiscussion.md の決定と照らして\n1 回だけレビュー", shape=box];
+  adopt [label="採否と理由を\nsteps/design-review/review.md に書き、\n採った指摘を design.md に反映", shape=box];
+  show [label="要点を本文に示す\n(回答は待たない)", shape=box];
+  conflict [label="再協議事項がある?", shape=diamond];
+  reask [label="ユーザーに聞き\ndiscussion.md と design.md に反映", shape=box];
+  screen [label="新しい画面があれば\n候補から名前を聞く", shape=box];
+  gate [label="pass-gate design", shape=ellipse, style=filled, fillcolor="#ccffcc"];
+
+  commit -> review [label="design.md を書き終えた後", style=dashed];
+  review -> adopt -> show -> conflict;
+  conflict -> reask [label="Yes"];
+  conflict -> screen [label="No"];
+  reask -> screen;
+  screen -> gate;
 }
 ```
 
@@ -82,7 +97,7 @@ digraph writing_design_docs {
   selfcheck [label="各変更対象の根拠を\nintent上で即答できるか?", shape=diamond];
   demote [label="根拠不明な行を削るか\n要件との対応を書き直す", shape=box];
   done [label="design.md を書き終える\n(design.md パス + 影響 unit 数)\n※コミットもオーケストレーターが行う", shape=ellipse, style=filled, fillcolor="#ccffcc"];
-  gate [label="pass-gate design\n(成果物の確認と設計ウォークスルーの後に\nオーケストレーターが呼ぶ)", shape=ellipse];
+  gate [label="pass-gate design\n(成果物の確認と設計ウォークスルー\n(レビューを含む)の後に\nオーケストレーターが呼ぶ)", shape=ellipse];
 
   read_issue -> read_discussion -> read_existing -> map_criteria -> check_criteria;
   check_criteria -> map_criteria [label="No: 未対応の基準あり"];
@@ -534,7 +549,7 @@ digraph codiel_run {
   intent_init [label="codiel-state init --slug <slug>\n--intent <パス> --ticket <値> --vcs <値>\n--scale <standard|light> ...\n(続行で run ブランチが無ければ git switch -c codiel/<slug>)", shape=box];
   discuss [label="[discuss]\nオーケストレーターが agenda.md を書き、\n進行する+ユーザー", shape=box, style=filled, fillcolor="#e6f2ff"];
   workflow [label="[workflow]\nサブ intent ごとに、design から pr フェーズまでを\nWorkflow で並列に進め、親ブランチへ入れる\n(references/phase-workflow.md)", shape=box, style=filled, fillcolor="#e6f2ff"];
-  design [label="[design]\nオーケストレーターが design.md を書く\n+ウォークスルー(ユーザー承認)", shape=box];
+  design [label="[design]\nオーケストレーターが design.md を書く\n+レビュー 1 回と指摘の反映\n(承認は待たない)", shape=box];
   testspec [label="[test-spec]\n仕様のディレクトリの同定は自分で行い、\nspec.md / cases.md を書く単位を始める\n(委譲したら待ちを記録し、待つ間に dev-plan を書く。\n新しい画面は名前の候補。\n全仕様が揃ったらゲートの前に1回だけ\nレビューして、採った指摘を直す)", shape=box];
   devplan [label="[dev-plan]\nオーケストレーターが書く\n(dev-plan.md。触るファイル・前提ステップ・\n通すテスト・環境準備・生成物)", shape=box];
   testcode [label="[test-code]\n仕様のディレクトリごとに worktree で\nテストコードを書き Red を確認\n(順にマージし、全件のマージ後に\n差分を1回だけレビューして、\n採った指摘を直す)", shape=box];
