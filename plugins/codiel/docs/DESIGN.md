@@ -281,7 +281,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 - 取り込み済みの run の課題を、PR のマージで閉じない構成では codiel が閉じる(§18)。
 - **incident(マージした変更で実害が出た場合)は自動検知できない**ため、人間が明示的に申告したときに
   `record-outcome --outcome incident` を記録する。記録の直後に、`- 由来: incident` の失敗の記録を手元へ書き、
-  次の intent-sync が持続層へ写す(§9)。CLAUDE.md の `## Codiel` に申告の運用ルールを書く(§9)。
+  次の intent-sync が持続層へ写す(§9)。
 
 ## 3. 成果物と state 管理
 
@@ -948,15 +948,12 @@ dev-plan のドメインも同じ考え方である。hooks はエージェン�
 初期化する: `.codiel/` 配下のディレクトリは同スキルが呼ぶ `scripts/install-harness.sh` が
 機械的に配置する(`.codiel/config.json` は無ければ既定の 2 つのキーで作る)。以前のバージョンが残した旧設定は、
 承認を得て消す(§18)。`.gitignore` には `codiel-state gitignore` の `missing` の行を、差分を示して
-承認を得てから足す。置き場の地図と運用の規律は、
-`CLAUDE.example.md` の「## Codiel」セクションを固定文言のまま CLAUDE.md に追記する。既存の「## Codiel」が
-同梱の文面と違えば、差分を示して承認を得て置き換える。旧セクション「## Codiel ハーネス運用ルール」があれば
-承認を得て取り除く。以前のバージョンが置いた `.claude/rules/codiel.md` は、「## Codiel」が同梱の文面と一致しているときだけ、
-承認を得て消す(置き換えを断られたまま消すと、規律の置き場が無くなる)。
+承認を得てから足す。以前のバージョンが書いた CLAUDE.md の「## Codiel」「## Codiel ハーネス運用ルール」と
+`.claude/rules/codiel.md` は、承認を得て消す。
 ARCHITECTURE は `/codiel:init` の対象ではない。ドメインマップの生成は metatron が行う。codiel は
 ドメインマップを作らない。
 GOTCHAS は `/codiel:init` の対象ではない。codiel は台帳を作らない。
-`/codiel:run` は資産配置を行わず、B + C + D が揃っていることを初期化済みと判定する。B は `CLAUDE.md` に行全体が(前後の空白を除き)`## Codiel` と一致する行があること。`/codiel:init` の B は、これに加えて「## Codiel」セクションが同梱の文面と一致し、`.claude/rules/codiel.md` が無いことを見る。C は `.codiel/config.json` が JSON のオブジェクトとして読めること。`/codiel:init` の C は、これに加えて旧設定が無いことを見る(§18)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。連携するサービス(`ticket`・`vcs`)も、キーが無ければ自動判定で動くため、`/codiel:run` は見ない。`/codiel:init` だけが、キーが無ければサービスを聞く。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。
+`/codiel:run` は資産配置を行わず、C + D が揃っていることを初期化済みと判定する。`/codiel:init` は、これに加えて B(以前のバージョンが書いた CLAUDE.md のセクションと `.claude/rules/codiel.md` が無いこと)を見る。C は `.codiel/config.json` が JSON のオブジェクトとして読めること。`/codiel:init` の C は、これに加えて旧設定が無いことを見る(§18)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。連携するサービス(`ticket`・`vcs`)も、キーが無ければ自動判定で動くため、`/codiel:run` は見ない。`/codiel:init` だけが、キーが無ければサービスを聞く。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。
 
 以下 2 節の見出しは既定パスであり、`metatron.config.json` で変更されうる。
 本節が記す ARCHITECTURE の節構成と GOTCHAS のエントリ書式は執筆当時の設計であり、
@@ -1052,34 +1049,19 @@ K12 の直後の codiel は、run の中で起きた失敗を何も残さなか�
 上げる必要があるので、既存の表を使い、取り消し方は理由の列に入れる。Workflow モードのサブの判断は親 intent に
 まとめ、論点の頭にサブの slug を付ける。
 
-### CLAUDE.md の `## Codiel`(← `CLAUDE.example.md`)
+### CLAUDE.md に `## Codiel` を書かない理由
 
-置き場の地図・入口のコマンド・Codiel ハーネスを適切に運用するための決まりを、1 つのセクションに置く。
-1.1.7 までは決まりを `.claude/rules/codiel.md`(`paths` の指定なし)に分けていた(決定 70)。`paths` の指定の無い
-rules も毎セッション読み込まれるので分ける利点が無く、地図と内容が重なっていたため、CLAUDE.md に統一した
-(2026-12-04 ユーザー判断、Issue #116)。固定文言は `CLAUDE.example.md` の「## Codiel」セクションを参照。
+1.5.0 までは、置き場の地図・コマンド・運用の決まりを、`CLAUDE.example.md` の固定文言のまま対象プロジェクトの
+`CLAUDE.md` に書いていた。1.1.7 までは、決まりを `.claude/rules/codiel.md` に分けていた(決定 70、Issue #116 で統一)。
+1.5.1 でこの追記を廃止した(2026-12-22 ユーザー判断、Issue #760)。
 
-ARCHITECTURE は metatron の資産であり、codiel はこれに触れないので、このセクションにも書かない。
-metatron が有る環境では、その存在と扱い方は CLAUDE.md の @メンションと SessionStart の案内文を通して伝わる。
+毎セッション読み込まれるのに、内容のほとんどが run で読むスキル・`codiel-state` の出力・hook と重なっていたためである。
+重なっていなかったのは「持続層を intent-sync の外で書き換えない」だけで、`orchestrating-runs` の §2.1 へ移した。
+adjust はテスト仕様のフェーズを通らないので、テスト仕様を合わせて直す規則を `references/adjust.md` に書いた。
+作業の単位には、契約の「`docs/intents/` の文書は書き換えない」で伝える。
 
-置き場の地図: intent 文書・持続層・run の状態・テスト仕様書の置き場と、
-起動するコマンド(`/codiel:run`・`/codiel:init`・`/codiel:test`)を示す。
-
-文書の扱い:
-
-- intent 文書(`docs/intents/`)の原文のセクション(`## ASIS` / `## TOBE`)はユーザーの言葉のまま
-  にし、要約・書き換えをせず、日付・話者・出所つきで末尾に追記する
-- 持続層(`docs/intents/domains/`・`docs/intents/design/`)は intent-sync フェーズでだけ書き換える。例外は、finalize で失敗の記録と
-  見送った所見を書き足すことである
-- テスト仕様書(`<testsDir>/`)は機能の一部。機能を変えたら仕様書とケースも更新する
-
-規則:
-
-- run から渡された前提を使う
-- `.codiel/runs/**/state.json` を直接編集しない(codiel-state 経由のみ。別名でのコピー→上書きなどで迂回しない)
-- マージ・リリース後の障害やリグレッションの原因が、Codiel の run を通った変更にあると分かったら、
-  人間(または気づいたエージェント)は incident として明示的に申告する(自動では検知できない。
-  申告を受けたら `codiel-state record-outcome --outcome incident` で記録する)
+run の外で作業する AI には、テスト仕様の追随・持続層の書き換えの制限・incident の申告が伝わらなくなる。
+Codiel を使わない作業まで縛る規則なので、代わりの仕組みは置かない。必要なプロジェクトは自分の `CLAUDE.md` に書く。
 
 ARCHITECTURE / GOTCHAS を読む規律と、失敗を台帳へ記録する手順は、codiel のどこにも置かない(K12)。
 失敗は持続層の `## 失敗の記録` に残す(「失敗の記録を持続層に残す理由」)。
@@ -1141,7 +1123,6 @@ plugins/codiel/
     DESIGN.md                 # 本書
     skill-flowcharts.md       # スキルのプロセスフローチャート(§6)
     format-change-checklist.md
-  CLAUDE.example.md
 ```
 
 ## 11. 実装マイルストーン(案)

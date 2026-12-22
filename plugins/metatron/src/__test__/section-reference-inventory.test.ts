@@ -74,8 +74,6 @@ function targets(): string[] {
         }
       }
     }
-    const claudeExample = path.join(root, "CLAUDE.example.md")
-    if (fs.existsSync(claudeExample)) out.push(claudeExample)
   }
   return out.sort()
 }
