@@ -598,17 +598,15 @@ test("gh pr new・gh issue new は、フェーズ・ラベル・本文・--web�
   const atPr = setupRunAtPr()
   const atTriage = setupRunAtTriage()
   // フェーズに合わない投稿は、create と同じ理由で deny
-  for (const command of [
-    `gh pr new --label codiel --body "${MARKER}"`,
-    `gh issue new -t x --body "${MARKER}"`
-  ]) {
-    const created = hook(atIntent, command.replace(" new ", " create "))
-    const aliased = hook(atIntent, command)
-    expect(aliased?.permissionDecision, command).toBe("deny")
-    expect(aliased?.permissionDecisionReason, command).toBe(
-      created?.permissionDecisionReason
-    )
-  }
+  const command = `gh pr new --label codiel --body "${MARKER}"`
+  const created = hook(atIntent, command.replace(" new ", " create "))
+  const aliased = hook(atIntent, command)
+  expect(aliased?.permissionDecision).toBe("deny")
+  expect(aliased?.permissionDecisionReason).toBe(
+    created?.permissionDecisionReason
+  )
+  // Issue の起票は、フェーズを理由に拒まない
+  expect(hook(atIntent, `gh issue new -t x --body "${MARKER}"`)).toBe(null)
   // フェーズに合えば、本文とラベルの条件を満たしたときだけ通る
   expect(hook(atPr, `gh pr new --label codiel --body "${MARKER}"`)).toBe(null)
   expect(hook(atTriage, `gh issue new -t x --body "${MARKER}"`)).toBe(null)
