@@ -271,7 +271,7 @@ digraph scripting_tests {
   tidy_tests [label="そのファイルのテストを実行\n(失敗があれば整理せず報告)\n新しいケースで使う準備コードとヘルパーを整理\n(制約は scripting-tests の「テストの整理(既存のテストの整理・書いた後の整理)」)\n再実行でパスしたら整理だけをコミット", shape=box];
   update [label="既存を Read してから\nEdit で追随", shape=box];
   map_expect [label="期待結果を cases.md から\n一字も改変せず写像", shape=box];
-  run [label="テストを実行\n(Red の対象は git diff で決まる)", shape=box];
+  run [label="テストを実行\n(Red の対象は git diff で決まる。\nテストを直すだけの run の名指しのテストと\n変更前の振る舞いを固定するケースは外す)", shape=box];
   reason [label="失敗・成功の理由は?", shape=diamond];
   env_fail [label="環境の失敗として\n最終の返答の報告に挙げる\n(Red にも NG にも数えない)", shape=box, style=filled, fillcolor="#fff2cc"];
   test_bug [label="テストの記述の誤りを\n直して再実行", shape=box];
@@ -545,7 +545,7 @@ digraph codiel_run {
   discuss [label="[discuss]\nオーケストレーターが agenda.md を書き、\n進行する+ユーザー", shape=box, style=filled, fillcolor="#e6f2ff"];
   workflow [label="[workflow]\nサブ intent ごとに、design から pr フェーズまでを\nWorkflow で並列に進め、親ブランチへ入れる\n(references/phase-workflow.md)", shape=box, style=filled, fillcolor="#e6f2ff"];
   design [label="[design]\nオーケストレーターが design.md を書く\n+レビュー 1 回と指摘の反映\n(承認は待たない)", shape=box];
-  behavior [label="受け入れ基準に観測可能な\n振る舞いの変化があるか、\n既存のテストの変更が要るか?\n(オーケストレーターが判定し、\n無ければ理由を記録)", shape=diamond];
+  behavior [label="受け入れ基準に観測可能な\n振る舞いの変化があるか、\n既存のテストの変更か、\n振る舞いを固定するテストの追加が要るか?\n(オーケストレーターが判定し、\n無ければ理由を記録)", shape=diamond];
   testspec [label="[test-spec]\n仕様のディレクトリの同定は自分で行い、\nspec.md / cases.md を書く単位を始める\n(委譲したら待ちを記録し、待つ間に dev-plan を書く。\n全仕様が揃ったらゲートの前に1回だけ\nレビューして、採った指摘を直す)", shape=box];
   devplan [label="[dev-plan]\nオーケストレーターが書く\n(dev-plan.md。触るファイル・前提ステップ・\n通すテスト・環境準備・生成物)", shape=box];
   testcode [label="[test-code]\n仕様のディレクトリごとに worktree で\nテストコードを書き Red を確認\n(順にマージし、全件のマージ後に\n差分を1回だけレビューして、\n採った指摘を直す)", shape=box];

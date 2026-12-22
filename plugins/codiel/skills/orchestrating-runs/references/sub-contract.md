@@ -60,10 +60,11 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 単位の記録
 
-- 単位の報告は、ファイルに書かず、`step-update … --status reviewing --summary <要約>` で渡す。要約には、手順ファイルが報告に求める項目のうち、実行したテストと結果、Red の確認の結果、残った実装で通るケースの ID、未実行のテスト、環境の失敗の有無、整理のコミットを書く。
+- 単位の報告は、ファイルに書かず、`step-update … --status reviewing --summary <要約>` で渡す。要約には、手順ファイルが報告に求める項目のうち、実行したテストと結果、Red の確認の結果、intent が名指ししたテストの直す前と後の結果、残った実装で通るケースの ID、未実行のテスト、環境の失敗の有無、整理のコミットを書く。
 - 修正のラウンドの後の要約にも、直した箇所だけでなく、その単位のすべてのケースの今の結果を書く。
 - 要約は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュ・改行を含めない。下の「Bash の書き方」の、引数に書かない並びも含めない。テストの名前がその並びを含むときは、ケースの ID で書く。
 - `--report` は付けない。
+- test-code でどの `spec.md` の `tests` にも無いテストを直したときは、報告をそのコミットのメッセージの本文に書く。
 - 手順ファイルが単位の `report.md` を読むと定める箇所では、`get` で読んだ state の単位の `summary` を使う。
 - E2E の実行では、`results.json` と、失敗した実行の `failure.md` を書く。`summary.md` は書かない。test-code の Red の確認の実行では、`failure.md` も書かない。回帰の報告に載せる E2E のリンクは、`failure.md` か、実行ごとのディレクトリにする。
 
@@ -273,7 +274,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 - `<plugin-root>/skills/scripting-tests/SKILL.md` と、`<手順>/phase-test-code.md` の手順6の観点を読む。
 - 差分は `cd "<wt>" && git diff <state の phases.test-code.startHead>...<ブランチ>` で読む。
-- 単位の報告は、`<state>` の `testCode.units` の `summary` を読む。`cases.md` と `spec.md` は、`<wt>` の中の、差分が触れた仕様のディレクトリのものを読む。
+- 単位の報告は、`<state>` の `testCode.units` の `summary` を読む。`cases.md` と `spec.md` は、`<wt>` の中の、差分が触れた仕様のディレクトリのものを読む。intent は、依頼文の「サブ intent の文書」を読む。
 - `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `get` と `config` だけを呼ぶ。
 - 指摘は1件ずつ `findings` に入れる。`title` には一行要約を、`body` には観点・対象(`<パス>:<行>`)・内容・提案を入れる。
 - 指摘を返すときは `result` を `done` にする。指摘が無ければ `findings` を空の配列にする。
