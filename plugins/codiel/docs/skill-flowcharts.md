@@ -314,7 +314,7 @@ digraph running_regression_tests {
   report [label="レポート作成\n(実行出力の抜粋・NG は3項目)", shape=box];
   standalone_end [label="単独実行(/codiel:test):\nNG があっても修正の単位を始めず\n報告のみで終了", shape=ellipse, style=filled, fillcolor="#ccffcc"];
   report_ng [label="run 経由: NG を仕様のディレクトリ\nごとにまとめてオーケストレーターへ報告\n(修正の単位はオーケストレーターが始める)", shape=box];
-  broken_gate [label="broken は set-test-edit で\nテストの保護を外して直し、\nclear-test-edit で戻す", shape=box, style=filled, fillcolor="#fff2cc"];
+  broken_gate [label="原因がテスト側の broken は\n保護を外して直す\n(プロダクト側は NG として直し、\n決められなければ人に聞く)", shape=box, style=filled, fillcolor="#fff2cc"];
   done [label="最終の返答で報告\n(レポート本文 / 実行したテストの件数 /\nOK・NG・broken・環境の失敗の内訳)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   mode -> scope;
@@ -540,7 +540,7 @@ digraph codiel_run {
   testcode [label="[test-code]\n仕様のディレクトリごとに worktree で\nテストコードを書き Red を確認\n(順にマージし、全件のマージ後に\n差分を1回だけレビューして、\n採った指摘を直す)", shape=box];
   waves [label="codiel-state waves で\nwave(依存の無いステップの最大4件の\n並列グループ)に分ける", shape=note];
   implement [label="[implement]\nwave ごとに worktree で並列実装\n(通すテストを Green にする。\nE2E も含む。wave のマージ後に\nrun ブランチで通すテストを実行)", shape=box];
-  testloop [label="[test-loop]\n記録された全テストと test コマンドの回帰を確認\n(units/ と test コマンドは自分で、e2e/ は実行の単位)\nNG は worktree で修正(broken はテストの保護を外して直す)", shape=box];
+  testloop [label="[test-loop]\n記録された全テストと test コマンドの回帰を確認\n(units/ と test コマンドは自分で、e2e/ は実行の単位)\nNG は worktree で修正\n(broken は原因がテスト側なら保護を外して直し、\nプロダクト側なら NG、決められなければ人に聞く)", shape=box];
   intentsync [label="[intent-sync]\nオーケストレーターが書く\n(受け入れ基準の変更・追記原文を\n派生文へ反映。持続層と\n設計資料 docs/intents/design/ を更新。\nbasicDesignDir の下に成果物があれば\n成果物の側を更新)", shape=box];
   pr [label="[pr]\ncodiel ラベルを確かめ、push して\nPR を作る\n(vcs が none なら state に記録するだけ)", shape=box];
   review [label="[review]\napplication+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(PR か課題にも投稿)", shape=box];

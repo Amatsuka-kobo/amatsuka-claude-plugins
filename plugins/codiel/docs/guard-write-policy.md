@@ -79,7 +79,7 @@ pr・review・triage・finalize の間の変更は、test-loop と review を経
 | 13 | 書けるフェーズ(phase が null・intent・intent-sync・triage・finalize)を名指しする。サブでは書かずに報告で返す |
 | 14(intent-sync) | 書かずに人に知らせる。コードの変更なら、戻すフェーズは人が決める |
 | 15・17 | `.codiel/config.json` を人に直してもらう(run の間は AI が書き換えられない) |
-| 16 | テストを変えずに実装を直す。test-loop の `broken` と、fix-loop でテストに向く所見は、`set-test-edit` で保護を外し、書き終えたら `clear-test-edit` で戻す。それ以外でテストの誤りが疑われるときは人に知らせる |
+| 16 | テストを変えずに実装を直す。test-loop で原因がテスト側にあると確かめた `broken` と、fix-loop でテストに向く所見は、`set-test-edit` で保護を外し、書き終えたら `clear-test-edit` で戻す。それ以外でテストの誤りが疑われるときは人に知らせる |
 | 18 | run の文書は書き換えずに、誤りを人に知らせる。委譲先の担当は報告で返す |
 | 23 | test-loop と review を経ずに PR へ出る変更になる。pr・review では fix-loop の所見として直し、triage・finalize では人に伝えて adjust で直す |
 | 24 | hook の不具合として人に知らせる |

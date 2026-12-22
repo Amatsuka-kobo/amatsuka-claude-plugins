@@ -525,6 +525,10 @@ test("set-test-edit は test-loop か fix-loop が in_progress のときだけ t
   expect(run(tl, ["set-test-edit", "--slug", "demo"]).out.state.testEdit).toBe(
     true
   )
+  passGate(tl, "test-loop")
+  const passed = run(tl, ["set-test-edit", "--slug", "demo"])
+  expect(passed.code).toBe(1)
+  expect(passed.err).toMatch(/in_progress のときだけ/)
   run(root, ["start-phase", "fix-loop", "--slug", "demo"])
   run(root, ["mark-ask", "fix-loop", "--slug", "demo"])
   refuse("fix-loop awaiting_human")
@@ -573,4 +577,21 @@ test("step-update は 1.3 で廃止した --review と --review-summary を、�
     expect(r.err, old).toMatch(/1\.3 で廃止しました/)
   }
   expect(readState(root).implement.steps["1"].status).toBe("reviewing")
+})
+
+test("start-phase は、消し忘れた testEdit を消す", () => {
+  const root = tmpProject()
+  init(root)
+  run(root, ["start-phase", "intent", "--slug", "demo"])
+  passGate(root, "intent")
+  passThrough(
+    root,
+    "demo",
+    UNTIL_REVIEW.slice(1, UNTIL_REVIEW.indexOf("test-loop"))
+  )
+  run(root, ["start-phase", "test-loop", "--slug", "demo"])
+  run(root, ["set-test-edit", "--slug", "demo"])
+  const r = run(root, ["start-phase", "test-loop", "--slug", "demo"])
+  expect(r.code).toBe(0)
+  expect("testEdit" in r.out.state).toBe(false)
 })

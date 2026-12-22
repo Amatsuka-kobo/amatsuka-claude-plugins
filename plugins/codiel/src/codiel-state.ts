@@ -2727,6 +2727,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     }
     st.phases[phase].status = "in_progress"
     st.phase = phase
+    // 前のフェーズで消し忘れた保護の解除を持ち越さない
+    delete st.testEdit
     writeState(latest.statePath, st)
     return ok({ statePath: latest.statePath, state: st })
   }

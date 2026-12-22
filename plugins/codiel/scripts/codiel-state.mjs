@@ -2395,6 +2395,7 @@ function main(argv, root = process.cwd()) {
     }
     st.phases[phase].status = "in_progress";
     st.phase = phase;
+    delete st.testEdit;
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
