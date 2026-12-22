@@ -415,7 +415,7 @@ try {
       // サブの fix-loop が passed の後に書くのは、マージの競合の解消である
       if (sub && st.phases["fix-loop"]?.status === "passed")
         next =
-          "サブのマージの競合なら、git merge --abort で取り消し、sub-reset --from fix-loop で次のサイクルの修正に戻してください。それ以外は、書き換えずに人に知らせてください"
+          "サブのマージの競合なら、git merge --abort で取り消し、<plugin-root>/skills/orchestrating-runs/references/phase-workflow.md の「マージ」に従って、競合の記録を --ruling で渡してから sub-reset --from fix-loop で修正に戻してください。それ以外は、書き換えずに人に知らせてください"
       emit(
         "deny",
         `テスト(${repoRel})の書き換えを拒否しました。${phase} 中にテストの期待値を変えると、テストの合格が意味を失います。${next}`

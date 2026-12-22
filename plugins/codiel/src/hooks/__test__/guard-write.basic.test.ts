@@ -215,3 +215,9 @@ test("テストの保護の理由の文は、フェーズごとに次に取れ�
   expect(reason("finalize")).toMatch(/adjust で直してください/)
   expect(reason("implement")).toMatch(/テストを変えずに実装を直してください/)
 })
+
+test("内部エラーで判定できない書き込みは deny", () => {
+  const out = hook(os.tmpdir(), "Write", 5 as unknown as string)
+  expect(out?.permissionDecision).toBe("deny")
+  expect(out?.permissionDecisionReason).toMatch(/内部エラー/)
+})

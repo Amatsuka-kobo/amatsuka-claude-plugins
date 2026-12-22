@@ -66,7 +66,7 @@ test("サブのテストの保護は、サブの worktree の spec.md から記�
   expect(decisionOf(main, path.join(wt, RECORDED))).toBeNull()
 })
 
-test("fix-loop を通したサブの worktree では、コードの競合の解消は通し、テストの競合は作り直しへ案内する", () => {
+test("fix-loop を通したサブの worktree では、コードの競合の解消は通し、テストの競合は修正に戻す手順へ案内する", () => {
   const { main, wt } = setupWorkflowRun()
   advanceSubTo(main, "fix-loop")
   patchSub(main, (s) => {
@@ -76,7 +76,7 @@ test("fix-loop を通したサブの worktree では、コードの競合の解�
   const out = hook(main, "Write", path.join(wt, SPEC_DIR, "cases.md"))
   expect(out?.permissionDecision).toBe("deny")
   expect(out?.permissionDecisionReason).toMatch(
-    /git merge --abort.*sub-reset --from fix-loop/
+    /git merge --abort.*phase-workflow\.md.*--ruling.*sub-reset --from fix-loop/
   )
 })
 
