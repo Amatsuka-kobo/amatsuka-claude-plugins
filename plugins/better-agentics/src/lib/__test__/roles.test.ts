@@ -10,7 +10,7 @@ import {
 } from "../roles"
 
 describe("ROLES", () => {
-  it("設計書 §4-1 の 13 役割を表の順に持つ", () => {
+  it("設計書 §4-1 の 14 役割を表の順に持つ", () => {
     expect(ROLES.map((role) => role.id)).toEqual([
       "complex-impl",
       "normal-impl",
@@ -24,7 +24,8 @@ describe("ROLES", () => {
       "knowledge-elicitation",
       "code-review",
       "complex-review",
-      "adversarial-review"
+      "adversarial-review",
+      "advisor"
     ])
   })
 
@@ -40,6 +41,12 @@ describe("ROLES", () => {
       model: "fable",
       effort: "high",
       reason: "stuck"
+    })
+    expect(roleById("advisor")).toMatchObject({
+      kind: "readonly",
+      model: "fable",
+      effort: "high",
+      reason: "consult"
     })
     expect(roleById("e2e-verify")).toMatchObject({
       kind: "impl",
@@ -62,6 +69,7 @@ describe("ROLES", () => {
       "adversarial-review"
     ])
     expect(rolesFor("stuck").map((role) => role.id)).toEqual(["escalation"])
+    expect(rolesFor("consult").map((role) => role.id)).toEqual(["advisor"])
     expect(rolesFor("split")).toHaveLength(7)
   })
 
