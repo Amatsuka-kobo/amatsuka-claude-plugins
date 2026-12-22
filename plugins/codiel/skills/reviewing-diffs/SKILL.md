@@ -1,19 +1,20 @@
 ---
 name: reviewing-diffs
-description: Codiel の review フェーズと fix-loop の再レビューで、レビューを担う作業者が git diff と intent・design.md・記録されたテストから指定された観点の所見一覧をテキストで返すときに使う。orchestrating-runs が名指しで起動する。
+description: Codiel の implement フェーズの保守性のレビュー、review フェーズ、fix-loop の再レビューで、レビューを担う作業者が git diff と intent・design.md・記録されたテストから指定された観点の所見一覧をテキストで返すときに使う。orchestrating-runs が名指しで起動する。
 ---
 
 # diff レビュー規約
 
-review フェーズと fix-loop の再レビューで、契約が指定した1つの観点について diff と基準文書の整合を検査し、所見一覧をテキストで返す。ファイルへの書き込み・`git commit`・PR へのレビューの投稿・`codiel-state` の呼び出しは行わない。
+implement フェーズの保守性のレビュー、review フェーズ、fix-loop の再レビューで、契約が指定した1つの観点について diff と基準文書の整合を検査し、所見一覧をテキストで返す。ファイルへの書き込み・`git commit`・PR へのレビューの投稿・`codiel-state` の呼び出しは行わない。
 
 ## 基準と手順
 
 - 契約の観点ファイルがちょうど1件でないとき、または契約の「## 前提」に「diff の範囲」か `testsDir` が無いときは、推測せずに理由を添えて `result: undecided` で返す。
-- intent 文書(`docs/intents/**`)の原文(`## ASIS` / `## TOBE`)と `## 受け入れ基準`、`design.md`(軽量では intent と `dev-plan.md`)、`<testsDir>/**` の該当 `spec.md`・`cases.md` と `tests` に記録されたテストコード、関係領域の持続層(`docs/intents/domains/<領域>.md`)の `## 意図的な制約`、および渡された観点ファイルを読む。
+- intent 文書(`docs/intents/**`)の原文(`## ASIS` / `## TOBE`)と `## 受け入れ基準`、`design.md`(軽量では intent と `dev-plan.md`)、`<testsDir>/**` の該当 `spec.md`・`cases.md` と `tests` に記録されたテストコード、関係領域の持続層(`docs/intents/domains/<領域>.md`)の `## 意図的な制約`、`docs/intents/domains/*.md` の全ファイルの `## 見送った所見`、および渡された観点ファイルを読む。
 - `git diff <base>...<branch> -- ':(exclude,glob)<testsDir>/**/reports/**'` で E2E レポートを除いた diff を取得し、サンプリングせずに全ファイルを読む。
 - 指定された観点に当たる変更について、未達方向(基準文書にあるのに diff に実装が無い)と逸脱方向(基準文書に無い振る舞い・API・スキーマ変更が追加されている)の両方を確かめる。文書に根拠が無い個人の好みの指摘は low 止まりとする(security 観点は `references/security.md` に従う)。
 - intent の原文(`## ASIS` / `## TOBE`)の要望を diff が満たすか確かめ、未達は severity high にする。派生文(`## 現状調査`・`## 要求`・`## 受け入れ基準`・`design.md`)と原文が食い違うときは原文を正とし、食い違いを所見に挙げる。
+- `## 見送った所見` のエントリと `target`・`finding` が同じ指摘は、所見に出さずに完了報告へ書く。`reason` を覆す新しい根拠(見送った理由の前提を崩すコードの変更、critical・high に当たる影響など)があるときと、base に無い問題をこの diff が新しく作ったときは所見に出し、その根拠を「根拠」欄に書く。`target` のコードが変わっただけでは根拠にしない。
 - 契約が intent として渡した文書の数と frontmatter の `parent` で、次の3つのどれか1つに分ける。`docs/intents/domains/` と `docs/intents/design/` の文書は数えない。
   - intent が1件で、`parent` を持たない: 上の基準をそのまま使う。
   - intent が1件で、`parent` を持つ(サブ intent のレビュー): 未達を、この intent の `## 要求`・`## 受け入れ基準` と、この intent が持つ原文で判定する。原文のセクションが `<!-- codiel:see-parent -->` だけなら、原文の未達も、派生文と原文の食い違いも挙げない。親 intent の文書は探さない。
@@ -53,4 +54,5 @@ review フェーズと fix-loop の再レビューで、契約が指定した1�
 
 - 観点の名前
 - 確認した項目と確認方法(読んだファイル、およびテスト・型検査の結果を読んだファイル。所見が0件でも書く)
+- 見送りの記録と同じために所見に出さなかった指摘の件数と要約(あるときだけ)
 - 所見(所見書式どおり。0件のときは「所見なし」と書く)

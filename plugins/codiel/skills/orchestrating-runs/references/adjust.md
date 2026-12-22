@@ -4,7 +4,7 @@ adjust は、run の規則に縛られずに人と会話し、修正や Issue �
 
 ## 入り方
 
-- triage の後は、`filing-followup-issues` の最後の手順が `adjust-start` を呼ぶ。ここで呼び直さない。このとき `state.phase` は `adjust` になり、`state.adjust.from` は `adjust` になる。
+- triage の後は、state の `adjustEnabled` が false の run を除き、`filing-followup-issues` の最後の手順が `adjust-start` を呼ぶ。ここで呼び直さない。このとき `state.phase` は `adjust` になり、`state.adjust.from` は `adjust` になる。
 - triage が `passed` で adjust が `pending` の run を再開したときは、`adjust-start --slug <slug>` を呼ぶ。state の `adjustEnabled` が false の run では呼ばず、`references/phase-finalize.md` に従う。
 - 本文 §2.4 の割り込みの合図を受けたときは、`state.waits` が空であることを確かめて、`adjust-start --slug <slug>` を1回呼ぶ。
 - `waits` が残るときは、`mark-ask` を挟まずに AskUserQuestion だけで、「完了を待ってから adjust に入る」「`TaskStop` で止めて待ちを片付けてから入る」を聞く。割り込みの前の状態を変えないためである。前者は、本文 §3 に従って全件の待ちが消えるまで完了通知を待ってから `adjust-start` を呼ぶ。後者は、`references/stop-cleanup.md` の手順1で待ちを片付けてから `adjust-start` を呼ぶ。どちらも `stop` は呼ばない。
@@ -93,7 +93,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 ## intent 草案と run の外の文書
 
 - 新しい intent 草案を adjust でコミットすると、`continue` の検査が、intent 文書のほかのコミットを理由に失敗する。草案は triage が作るので、戻り先は `triage` にする。triage から進め直すと、前の triage で見送った所見が一覧にもう一度出る。草案を作った所見は、人が見送りに選び直す。
-- 割り込みで、草案や run の外の文書(README など)を書くと、戻り先が最初の passed でないフェーズまで下がる。割り込みの間は書かず、triage の後の adjust で書くよう人に提案する。
+- 割り込みで、草案や run の外の文書(README など)を書くと、戻り先が最初の passed でないフェーズまで下がる。割り込みの間は書かず、triage の後の adjust で書くよう人に提案する。`adjustEnabled` が false の run では、run の終了後に書くよう提案する。
 
 ## PR 待ちから戻ったとき
 

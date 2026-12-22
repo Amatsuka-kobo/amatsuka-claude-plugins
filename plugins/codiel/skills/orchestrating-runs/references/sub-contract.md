@@ -1,6 +1,6 @@
 # サブ intent の作業の契約
 
-Workflow が起動したサブの担当・観点のレビュアー・test-spec のレビュアー・test-code のレビュアー・修正の担当は、依頼文が名指しした役割のセクションと「全役割に共通の規律」に従う。フェーズの進め方は、標準の run の手順ファイルと読むスキルに従い、この契約が定める違いだけを変える。手順ファイル・読むスキルとこの契約が食い違うときは、この契約に従う。
+Workflow が起動したサブの担当・観点のレビュアー・test-spec のレビュアー・test-code のレビュアー・implement のレビュアー・修正の担当は、依頼文が名指しした役割のセクションと「全役割に共通の規律」に従う。フェーズの進め方は、標準の run の手順ファイルと読むスキルに従い、この契約が定める違いだけを変える。手順ファイル・読むスキルとこの契約が食い違うときは、この契約に従う。
 
 ## 記号
 
@@ -120,7 +120,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | --- | --- | --- |
 | サブの担当 | `start-phase pr` の直後 | `vcs-<vcs>.md` と、「課題にラベルを付ける」「PR の本文に書く課題」を呼ぶ `ticket-<ticket>.md` |
 | 修正の担当 | 「始め方」の手順2の前 | `vcs-<vcs>.md` |
-| 観点のレビュアー・test-spec のレビュアー・test-code のレビュアー | 読まない | なし |
+| 観点のレビュアー・test-spec のレビュアー・test-code のレビュアー・implement のレビュアー | 読まない | なし |
 
 親の run とサブの担当で形が違う操作は、ファイルの「サブの担当」の項の形で書く。
 
@@ -152,8 +152,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 人に聞く場面と、決めずに返す場面
 
-- 手順ファイルと読むスキルが人への確認を求める場面では、新しい画面名と下の「人に聞かず」の場面を除き、問いと候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ>` を呼んでから、`awaiting-human`(`ask.kind` は `confirm`)で返す。
-- 新しい画面名は決めない。候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ>` を呼んでから、`awaiting-human`(`ask.kind` は `screen-name`)で返す。裁定を受けたら、文書の候補の行を決まった名前に書き換える。
+- 手順ファイルと読むスキルが人への確認を求める場面では、下の「人に聞かず」の場面を除き、問いと候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ>` を呼んでから、`awaiting-human`(`ask.kind` は `confirm`)で返す。
 - 次の場面では、人に聞かず、サブの state に触れずに `undecided` で返す。`reason` に、問いと選択肢の材料を書く。
   - 任された範囲の外の判断が要るとき
   - 作業を進められないとき
@@ -201,7 +200,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 標準の run との違い
 
-- design では、設計ウォークスルーを行わない。新しい画面名の確認は、design の `pass-gate` の前に行う。`scale` が `light` のサブでは、test-spec の中で行う。
+- design では、設計ウォークスルーを行わない。
 - test-spec を作るサブでは、test-spec と dev-plan の両方の `start-phase` を先に呼んでから文書を書く。`spec.md`・`cases.md`・`dev-plan.md` は、両方の `pass-gate` を通した後にコミットする。
 - test-spec を飛ばすと判定したサブと、test-spec の `verdict` が `SKIPPED` のサブは、`<手順>/phase-test-spec.md` の「テストを作るかの判定」の順に進める。
 - test-spec の仕様のディレクトリの `spec.md`・`cases.md` を書いた後、test-spec のゲートの前に、レビューを1回だけ行う。レビューの単位は作らない。
@@ -217,6 +216,12 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
   - 採った指摘を `<wt>` の上で直してコミットし、Red の確認をし直す。
   - 最後に、`<報告>/test-code-review.md` の末尾へ `修正: 済み` の行を足す。指摘が0件のときと、採る指摘が0件のときも足す。
   - 続けるときに `<報告>/test-code-review.md` があれば、手順6の再開の決まりに従う。`steps/test-code-review/report.md` は、`修正: 済み` の行と読み替える。
+- implement の手順9では、レビューの単位を作らない。
+  - 全ステップを `merged` にした後、`<報告>/implement-review.md` が無ければ、`implement-review` で返す。Workflow が、別の担当(implement のレビュアー)にレビューさせる。
+  - 依頼文に「implement のレビューの指摘」があれば、全件を `<報告>/implement-review.md` に書き、各指摘に採否と理由を付ける。指摘が0件なら「所見なし」と書く。採らない指摘の決まりは手順9に従う。
+  - 採った指摘が1件以上あるときは、`<wt>` の上で直してコミットし、全ステップの通すテストを実行し直す。`dev-plan.md` の `## 生成物` が方式 b のときは、ソースを直すたびに(テストの失敗を直したときを含む)生成コマンドを実行し直し、生成物もコミットする。
+  - 最後に、`<報告>/implement-review.md` の末尾へ `修正: 済み` の行を足す。指摘が0件のときと、採る指摘が0件のときも足す。
+  - 続けるときに `<報告>/implement-review.md` があれば、手順9の再開の決まりに従う。`steps/implement-review/report.md` は、`修正: 済み` の行と読み替える。
 - Red の対象を求める差分の起点は `<親ブランチ>` である。`cd "<wt>" && git diff <親ブランチ>...HEAD -- <cases.md のパス>` で読む。
 - test-loop は、最新の `test-run-<回>.md` の判定が `green` になってから `pass-gate` を呼ぶ。
 - pr フェーズでは、「ラベルを作る」を行わない。
@@ -224,7 +229,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 任される判断
 
-- サブの design・test-spec・dev-plan の判断と、`design.md`・`dev-plan.md` の範囲に収まる構造の選択を決めてよい。
+- サブの design・test-spec・dev-plan の判断(新しい画面の名前を含む)と、`design.md`・`dev-plan.md` の範囲に収まる構造の選択を決めてよい。
 - 材料は、サブ intent の文書、親の `discussion.md`、持続層である。`scale` が `light` のサブでは、サブ intent の `## 実装方針` を加える。
 
 ### 作業に含む外部への操作
@@ -247,6 +252,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - テストと型検査の結果は、`<報告>/review-checks-<ラウンド>.md` と、最新の `<報告>/test-run-<回>.md` から読む。
 - 所見は1件ずつ `findings` に入れる。`severity` にはスキルの所見の severity を、`title` には一行要約を、`body` にはスキルの所見の項目(観点・対象・抜粋・内容・根拠・提案)をそのまま入れる。
 - 所見を返すときは `result` を `done` にする。所見が無ければ `findings` を空の配列にする。
+- 見送りの記録と同じために出さなかった指摘は、`findings` に入れず、件数と要約を `reason` に書く(`result` は `done` のまま)。
 - 観点ファイルか差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
 
 ## test-spec のレビュアー
@@ -273,6 +279,17 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - 指摘を返すときは `result` を `done` にする。指摘が無ければ `findings` を空の配列にする。
 - 差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
 
+## implement のレビュアー
+
+サブの implement の差分を、保守性の観点でレビューする。手順ファイルは読まない。
+
+- `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、同じスキルの `references/maintainability.md` を読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・ARCHITECTURE のパスと、次の項の差分の範囲である。
+- 差分は `cd "<wt>" && git diff <state の phases.implement.startHead>...<ブランチ> -- . ':(exclude,glob)<testsDir>/**/reports/**'` で読む。
+- `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `get`・`config`・`doc-paths` だけを呼ぶ。
+- 指摘は1件ずつ `findings` に入れる。`title` には `[<severity>] <一行要約>` を、`body` にはスキルの所見の項目(観点・対象・抜粋・内容・根拠・提案)をそのまま入れる。
+- 指摘を返すときは `result` を `done` にする。指摘が無ければ `findings` を空の配列にする。
+- 観点ファイルか差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
+
 ## 修正の担当
 
 依頼文の「全レビュアーの所見」を受けて、1ラウンド分の修正を行う。`<手順>/phase-fix-loop.md`・`<手順>/review-common.md`・`<手順>/e2e.md` と、`<plugin-root>/skills/` の `fixing-review-findings`・`running-regression-tests` の `SKILL.md` を読む。`fixing-review-findings` の手順が指すスキルと参照ファイル(`implementing` とその `references/fix-mode.md`、`fixing-failures`、`writing-test-specs`、`scripting-tests`)は、その手順に入ったときに読む。
@@ -280,7 +297,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 ### 始め方
 
 1. `get` でサブの state を読む。state に `testEdit` が残っていれば `clear-test-edit` を呼ぶ。テスト側を直す作業を続けるときは、直前に `set-test-edit` を呼び直し、完了直後に `clear-test-edit` を呼ぶ。
-2. 依頼文の全レビュアーの所見を、`review-common.md` の「所見の統合と投稿」に従って `<報告>/review-<ラウンド>.md` に書く。前のラウンドまでに不採用と記録した medium・low と同じ所見は、同ファイルの写す規則に従って採否の行を引き継ぐ。`review-<ラウンド>.md` が既にあるときは、依頼文の所見のうちファイルに無いものだけを追記し、既にある所見の採否の行は保つ。「レビューを投稿する」を行い、書き足した所見だけをサブ PR に投稿する。
+2. 依頼文の全レビュアーの所見を、`review-common.md` の「所見の統合と投稿」に従って `<報告>/review-<ラウンド>.md` に書く。ラウンド2以降は `<報告>/review-<ラウンド-1>.md` を読み、不採用の medium・low を、`review-common.md` の再レビューの規則に従って、今回の同じ所見へ採否の行を引き継ぐか、行ごと写す。`review-<ラウンド>.md` が既にあるときは、依頼文の所見と写す所見のうちファイルに無いものだけを追記し、既にある所見の採否の行は保つ。「レビューを投稿する」を行い、書き足した所見のうち、写したもの以外をサブ PR に投稿する。
 3. 前のラウンドまでの `<報告>/review-*.md` と、反論・対応・再主張の記録を読む。
 4. 残件を数え直す。依頼文の件数は使わない。残件は、依頼文の所見と、`review-<ラウンド>.md` にある所見のうち、採否を記録していないもの、または採用して対応を記録していないものである(重大度は問わない。採否を決める前のレビューの所見は、すべて残件である)。前のラウンドの `review-*.md` で不採用と記録した medium・low と同じ所見は、数えない。反論した所見と同じ所見は、反論を覆す新しい根拠が無ければ件数から除き、`fixing-review-findings` の定める再主張の記録を残す。対応を記録済みの所見は、依頼文にもう一度挙がっていれば数える。このラウンドの `review-<ラウンド>.md` に既にある所見は、再主張として扱わない。
 5. サブの state と、数え直した件数から、次の表の動きを選ぶ。ラウンドの番号では選ばない。
@@ -294,7 +311,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | fix-loop が passed | `closed` | `closed` |
 
 - 落ちたテストの出力か人が示した判断を渡されたときは、件数が0件でも「1件以上」の列を選び、その内容に沿って直す。渡された内容がファイルのパスなら、そのファイルを読む。
-- 採否を決めた結果、採用が0件で、このラウンドに critical・high の不採用も無いときは、修正せず、表の fix-loop が in_progress の行の「残件が0件」の動き(`pass-gate fix-loop`)を行って `closed` で返す。critical・high を不採用にしたときは、修正が0件でも、次のラウンドの準備を行って `fixed` で返す。
+- 採否を決めた結果、採用が0件で、このラウンドに critical・high の不採用も無いとき(ラウンド2以降で、所見に critical・high が無いときを含む。落ちたテストの出力か人が示した判断を渡されたときは除く)は、修正せず、表の fix-loop が in_progress の行の「残件が0件」の動き(`pass-gate fix-loop`)を行って `closed` で返す。critical・high を不採用にしたときは、修正が0件でも、次のラウンドの準備を行って `fixed` で返す。
 - 採用した修正が新しい所見を呼ぶ連鎖に、ラウンド数の上限は設けない。止まるのは、採用が0件で `closed` を返すときである。
 - `pass-gate fix-loop` の前に、`review-common.md` の「レビューの単位の前の準備」の手順1で、最新の `test-run-<回>.md` を使えるかを確かめる。使えなければ、回帰を実行し直す。NG が出たら「1件以上」の列へ移る。
 - `closed` で返す前に、`<ブランチ>` を「push する」で push し、まだ投稿していない対応・反論・再主張の記録を「所見に返信する」でサブ PR に投稿する。fix-loop が既に passed の行でも行う。
@@ -303,12 +320,13 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 `fixing-review-findings` の手順1〜6と `phase-fix-loop.md` に従って直す。標準の run との違いは次のとおりである。
 
+- review フェーズの `review-<m>.md` は `review-1.md` に当たり、再レビューの `review-<m>.md` はラウンド2以降の `review-<ラウンド>.md` に当たる。ラウンド1は所見をすべて直し、ラウンド2以降は critical・high を直して medium・low を直さない。直さない medium・low には、親の triage が読む `→ 採否: 不採用 / 理由: <理由>` を残す。
 - 再レビューは起動しない。`fixing-review-findings` の手順6の回帰と push を終えたら、手順7〜9の代わりに、下の「次のラウンドの準備」を行って返す。
 - 対応と反論の投稿は、push の後にまとめて行う。
 - `record-attempt fix-loop` は、修正を1件以上コミットしたラウンドで、コミットの後に1回だけ呼ぶ。呼んだら、`<報告>/review-<ラウンド>.md` の末尾に `record-attempt: 済み` の行を足す。その行があるラウンドでは、呼び直さない。
 - 所見がテスト・`spec.md`・`cases.md` に向くときは、コードの修正より先に直す。
 - `phase-fix-loop.md` が `pass-gate` の後に書くと定める記録(設計を変えた修正の記録、失敗の記録)は、修正をコミットした直後に、そのラウンドで書く。
-- サブの文書(`design.md`・`dev-plan.md`)は、fix-loop では書き換えられない。この文書に向く所見は、critical か high なら反論するか、`undecided` で返す。
+- サブの文書(`design.md`・`dev-plan.md`)は、fix-loop では書き換えられない。この文書に向く所見は、critical か high なら反論するか、`undecided` で返す。medium か low なら、ラウンド1でも直さず、不採用と理由を記録する。
 - 回帰が `green` にならないまま、`fixed` で返さない。
 
 次のラウンドの準備は、次の順で行う。
