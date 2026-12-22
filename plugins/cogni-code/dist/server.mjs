@@ -23777,32 +23777,33 @@ class Diagnostics {
     }
   }
   async push(doc, budget) {
-    const undetermined = {
+    const undetermined = () => ({
       method: "push",
       status: "undetermined",
+      ...budget.remainingMs <= 0 ? { reason: "budget-exhausted" } : {},
       diagnostics: []
-    };
+    });
     const rechecks = doc.server.sawVersionedPublish && (!doc.server.hasRegistration(WATCHED_FILES) || RECHECKS_THOUGH_REGISTERED.has(doc.server.infoName ?? ""));
     if (rechecks && doc.server.isStale(doc.file)) {
       if (budget.remainingMs <= 0)
-        return undetermined;
+        return undetermined();
       doc.server.closeDocument(doc.file);
       await doc.server.sync(doc.file, doc.languageId, doc.text);
       const fresh = await this.awaitPublish(doc, budget, true);
-      return fresh ? this.pushed(doc, fresh) : undetermined;
+      return fresh ? this.pushed(doc, fresh) : undetermined();
     }
     let found = await this.awaitPublish(doc, budget, false);
     let sentNow = doc.sync.sentTarget;
     if (!found) {
       if (budget.remainingMs <= 0)
-        return undetermined;
+        return undetermined();
       sentNow = true;
       doc.server.closeDocument(doc.file);
       await doc.server.sync(doc.file, doc.languageId, doc.text);
       found = await this.awaitPublish(doc, budget, true);
     }
     if (!found)
-      return undetermined;
+      return undetermined();
     const result = this.pushed(doc, found);
     if (rechecks && !doc.changesKnown && !sentNow && result.diagnostics.length === 0)
       return { ...result, status: "unverified", reason: "changes-unknown" };
@@ -24587,7 +24588,7 @@ function emit(doc, list, room) {
 function formatResult(doc, result, room) {
   const lines = headerLines(infoOf(doc), `診断の取り方: ${METHOD_TEXT[result.method]}`);
   if (result.status === "undetermined") {
-    lines.push("言語サーバーから診断が届かず、判定できなかった");
+    lines.push(result.reason === "budget-exhausted" ? "1回の呼び出しで待てる時間の合計を使い切ったので、判定できなかった。このファイルだけを渡して、もう1度呼ぶ" : "言語サーバーから診断が届かず、判定できなかった。エラーが無いときに通知を送らない言語サーバーもある。その言語の検査コマンドなど、別の手段で確かめる");
     return lines.join(`
 `);
   }
@@ -24984,6 +24985,7 @@ var WORKSPACE_SYMBOLS_INPUT = {
   query: string2().min(1).max(200).describe("シンボルの名前の検索語")
 };
 var NOT_READY = "読み込みが終わっておらず、結果が欠けているかもしれない";
+var NOT_NOTIFIED = "診断の通知が届かず、読み込みが終わったかを確かめられない。結果が欠けているかもしれない";
 var BUSY = "索引の作成中で、結果が欠けているかもしれない";
 var TRUNCATED = "…(出力の上限を超えたので打ち切り)";
 var UNSURE_FILES = "U+2028・U+2029・CR だけの改行のどれかを含むファイルがある。言語サーバーによって行の数え方が違うので、そのファイルの行と列は「?」と書き、行の内容は添えない";
@@ -25203,8 +25205,10 @@ class SymbolTools {
           call.reader.resetNotes();
           outcome = await fn(call, true);
         }
-        if (!primed.ready || outcome.retry)
+        if (outcome.retry || !primed.ready && primed.method !== "push")
           notes.push(NOT_READY);
+        else if (!primed.ready)
+          notes.push(NOT_NOTIFIED);
         if (doc.server.isBusy())
           notes.push(BUSY);
         if (call.reader.wroteUnsure)
@@ -25514,7 +25518,7 @@ function rootsSource(server) {
   };
 }
 async function main() {
-  const server = new McpServer({ name: "cogni-code", version: "0.2.2-dev" }, {
+  const server = new McpServer({ name: "cogni-code", version: "0.2.3-dev" }, {
     instructions: INSTRUCTIONS,
     capabilities: { experimental: { "codex/sandbox-state": {} } }
   });

@@ -30,9 +30,11 @@ export type DiagnosticsResult = {
   status: "ok" | "undetermined" | "unverified"
   /**
    * unverified の理由。無ければ、通知に version が無い。
-   * changes-unknown は、内容を送った後にほかのファイルが変わったかを、git から求められなかった
+   * changes-unknown は、内容を送った後にほかのファイルが変わったかを、git から求められなかった。
+   * undetermined の理由。無ければ、待ち1回の上限まで待っても、通知が届かなかった。
+   * budget-exhausted は、1回の呼び出しで待てる時間の合計を使い切り、待ちを打ち切ったか、待たなかった
    */
-  reason?: "changes-unknown"
+  reason?: "changes-unknown" | "budget-exhausted"
   diagnostics: Diagnostic[]
 }
 
@@ -350,11 +352,12 @@ export class Diagnostics {
     doc: OpenDocument,
     budget: PushBudget
   ): Promise<DiagnosticsResult> {
-    const undetermined: DiagnosticsResult = {
+    const undetermined = (): DiagnosticsResult => ({
       method: "push",
       status: "undetermined",
+      ...(budget.remainingMs <= 0 ? { reason: "budget-exhausted" } : {}),
       diagnostics: []
-    }
+    })
     // 文書を受け取ったときだけ解析する言語サーバーがある。実測では、bash-language-server は、source 先が変わっても通知を送り直さない。
     // 内容を送った後にほかのファイルが変わっていれば、受け取り済みの診断を使わず、開き直して解析させる。
     // version を付けない言語サーバーは、対象にしない。開き直すと、エラーの無いファイルの空の通知を採れなくなる。
@@ -366,25 +369,25 @@ export class Diagnostics {
       (!doc.server.hasRegistration(WATCHED_FILES) ||
         RECHECKS_THOUGH_REGISTERED.has(doc.server.infoName ?? ""))
     if (rechecks && doc.server.isStale(doc.file)) {
-      if (budget.remainingMs <= 0) return undetermined
+      if (budget.remainingMs <= 0) return undetermined()
       doc.server.closeDocument(doc.file)
       await doc.server.sync(doc.file, doc.languageId, doc.text)
       const fresh = await this.awaitPublish(doc, budget, true)
       // 届かなければ、古い診断を返さない
-      return fresh ? this.pushed(doc, fresh) : undetermined
+      return fresh ? this.pushed(doc, fresh) : undetermined()
     }
     let found = await this.awaitPublish(doc, budget, false)
     /** この呼び出しで、対象の文書の内容を送った。届いた通知は、今のディスクの内容で解析した結果である */
     let sentNow = doc.sync.sentTarget
     if (!found) {
-      if (budget.remainingMs <= 0) return undetermined
+      if (budget.remainingMs <= 0) return undetermined()
       sentNow = true
       // 起動の直後に続けて開いた文書のうち、後の1件にしか通知を送らない言語サーバーがある
       doc.server.closeDocument(doc.file)
       await doc.server.sync(doc.file, doc.languageId, doc.text)
       found = await this.awaitPublish(doc, budget, true)
     }
-    if (!found) return undetermined
+    if (!found) return undetermined()
     const result = this.pushed(doc, found)
     // ほかのファイルが変わったかを求められないワークスペースでは、開き直さない。呼び出しのたびに開き直すと、複数のファイルで合計の上限に当たる。
     // 代わりに、受け取り済みの空の診断を「指摘なし」としない
