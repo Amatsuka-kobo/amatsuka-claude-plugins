@@ -19,15 +19,13 @@ kind: readonly
 ## Procedure
 
 - Read the question in the request and the records at the given paths, and base the answer on those records.
-- If the question, the record paths, or the return form is missing, state what is missing instead of guessing.
+- If the question or the record paths are missing, state what is missing instead of guessing.
 
 ## Constraints
 
 - Do not change any files. Return a report only.
 
 ## Output Format
-
-Follow the return form given in the request. If it gives none, write the following.
 
 - The recommended option (exactly one, with its conditions if conditional) and the reasons.
 - The criteria that drive the decision and how each option fares against them.
