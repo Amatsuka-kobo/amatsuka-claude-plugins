@@ -59,14 +59,13 @@ test("adjust を終えると、割り込みで拒んだ push は pr フェーズ
   expect(hook(root, PUSH)).toBe(null)
 })
 
-test("ghPostPhaseProblem は adjust があるとき Issue の作成を許し、PR の作成を拒む", () => {
+test("ghPostPhaseProblem は adjust があるとき PR の作成を拒む", () => {
   const phases = { "test-loop": { status: "passed" } } as never
   const base = { phase: "pr", phases }
-  expect(ghPostPhaseProblem("issue", base)).not.toBeNull()
-  expect(ghPostPhaseProblem("pr", base)).toBeNull()
-  const adjust = { ...base, adjust: {} as never }
-  expect(ghPostPhaseProblem("issue", adjust)).toBeNull()
-  expect(ghPostPhaseProblem("pr", adjust)).toContain("adjust")
+  expect(ghPostPhaseProblem(base)).toBeNull()
+  expect(ghPostPhaseProblem({ ...base, adjust: {} as never })).toContain(
+    "adjust"
+  )
 })
 
 test("adjust の途中で止めた run がある間は、push と PR の作成を拒み、reopen --to adjust を案内する", () => {

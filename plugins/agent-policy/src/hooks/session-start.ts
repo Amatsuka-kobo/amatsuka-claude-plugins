@@ -99,7 +99,7 @@ function retiredRoleBlock(marked: MarkedAgent[]): string | undefined {
   return [
     "次の Agent 定義は廃止済みの役割 ID を宣言している。",
     ...lines,
-    "書き換え先: final-review / gate-review → complex-review、design-plan / advisor → 削除"
+    "書き換え先: final-review / gate-review → complex-review、design-plan → 削除"
   ].join("\n")
 }
 

@@ -38,15 +38,21 @@ test("STAGES は 15 ステージで、workflow が discuss の直後、intent-sy
     "test-spec",
     "workflow"
   ])
-  expect([...SKIPPABLE].sort()).toStrictEqual(["design", "discuss", "fix-loop"])
+  expect([...SKIPPABLE].sort()).toStrictEqual([
+    "design",
+    "discuss",
+    "fix-loop",
+    "test-code",
+    "test-spec"
+  ])
 })
 
 // --- テスト駆動のフェーズ(設計書 §6.1.1・§6.13.2、A6-1) ---
 
-test("STAGES の 6 番目が test-code で、GATED に含まれ SKIPPABLE に含まれない", () => {
+test("STAGES の 6 番目が test-code で、GATED と SKIPPABLE に含まれる", () => {
   expect(STAGES[5]).toStrictEqual(["test-code"])
   expect(GATED.has("test-code")).toBe(true)
-  expect(SKIPPABLE.has("test-code")).toBe(false)
+  expect(SKIPPABLE.has("test-code")).toBe(true)
 })
 
 test("init は codiel/<slug> が既にあれば失敗し、state を書かない", () => {
