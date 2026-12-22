@@ -107,7 +107,7 @@ gh api --paginate repos/<owner/repo>/issues/<親の番号>/sub_issues --jq '.[] 
 
 ## 画像を載せる
 
-同じディレクトリの `vcs-github.md` の「画像を載せる」の、「Issue・PR・コメント全般」の列に従う。
+同じディレクトリの `vcs-github.md` の「画像を載せる」に従う。
 
 ## 課題にコメントする
 

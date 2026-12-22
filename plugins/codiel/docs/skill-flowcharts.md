@@ -462,7 +462,7 @@ digraph fixing_review_findings {
   regress -> push -> rereview -> remaining;
   remaining -> verify [label="残りあり"];
   remaining -> passgate [label="Yes"];
-  rebut -> remaining;
+  rebut -> regress;
   defer -> remaining;
   passgate -> triage;
 
