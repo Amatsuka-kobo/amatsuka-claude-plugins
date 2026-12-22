@@ -60,11 +60,11 @@ function place(file: string, lines: string[]): string {
 }
 
 describe("--list-coverage", () => {
-  it("空のプロジェクトでは 13 役割がすべて未カバーになる", () => {
+  it("空のプロジェクトでは 14 役割がすべて未カバーになる", () => {
     const { body } = setup(["--list-coverage", "--lang", "ja"])
     expect(body.ok).toBe(true)
-    expect(body.roles).toHaveLength(13)
-    expect(body.uncovered).toHaveLength(13)
+    expect(body.roles).toHaveLength(14)
+    expect(body.uncovered).toHaveLength(14)
     expect(body.roles[0]).toMatchObject({
       id: "complex-impl",
       label: "複雑または重要な実装",
@@ -245,7 +245,7 @@ describe("翻訳断片と MCP", () => {
     )
     expect(
       setup(["--check-fragments", "--lang", "fr"]).body.ready
-    ).toHaveLength(14)
+    ).toHaveLength(15)
   })
 
   it("--list-mcp は claude mcp list の出力を解析する", () => {
@@ -602,7 +602,7 @@ describe("外す役割と追加のキー", () => {
     const body = setup(["--list-coverage"]).body
     expect(body.disabled).toEqual(["escalation"])
     expect(body.uncovered).not.toContain("escalation")
-    expect(body.uncovered).toHaveLength(12)
+    expect(body.uncovered).toHaveLength(13)
     expect(body.config).toBe("ok")
   })
 

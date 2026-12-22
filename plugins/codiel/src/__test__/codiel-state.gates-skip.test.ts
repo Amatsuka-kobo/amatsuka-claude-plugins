@@ -1,9 +1,14 @@
 import { expect, test } from "bun:test"
+import fs from "node:fs"
 import {
+  commitFiles,
+  git,
   init,
+  latestState,
   passGate,
   passThrough,
   run,
+  statePath,
   tmpProject,
   UNTIL_PR,
   UNTIL_REVIEW
@@ -27,13 +32,35 @@ test("test-code が passed でないと start-phase implement が失敗し、pas
   expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(0)
 })
 
-test("skip-phase test-code は軽量の run でも失敗し、test-code を pending のまま残す", () => {
+test("skip-phase test-spec と test-code は軽量でない run でも通り、test-code だけが passedHead を持つ", () => {
   const root = tmpProject()
-  init(root, "demo", { scale: "light" })
-  passThrough(root, "demo", ["intent"])
-  for (const ph of ["discuss", "design"])
-    run(root, ["skip-phase", ph, "--slug", "demo", "--reason", "軽量"])
-  passThrough(root, "demo", ["test-spec", "dev-plan"])
+  init(root)
+  passThrough(root, "demo", UNTIL_PR.slice(0, 3))
+  const skip = (ph: string) =>
+    run(root, ["skip-phase", ph, "--slug", "demo", "--reason", "理由"])
+  expect(skip("test-spec").code).toBe(0)
+  expect(skip("dev-plan").err).toMatch(/dev-plan はスキップできません/)
+  passThrough(root, "demo", ["dev-plan"])
+  const r = skip("test-code")
+  expect(r.code, r.err).toBe(0)
+  expect(r.out.state.phases["test-spec"].passedHead).toBeUndefined()
+  expect(r.out.state.phases["test-code"]).toMatchObject({
+    status: "passed",
+    verdict: "SKIPPED",
+    note: "理由",
+    passedHead: git(root, "rev-parse", "HEAD")
+  })
+  commitFiles(root, ["src/after-skip.ts"], "after skip")
+  const bad = run(root, ["start-phase", "implement", "--slug", "demo"])
+  expect(bad.code).toBe(1)
+  expect(bad.err).toMatch(/test-code を通した後にコミットがある/)
+})
+
+test("skip-phase test-code は、前のゲートの後のコードのコミットがあると拒否する", () => {
+  const root = tmpProject()
+  init(root)
+  passThrough(root, "demo", UNTIL_PR.slice(0, 5))
+  commitFiles(root, ["src/after-gate.ts"], "after gate")
   const r = run(root, [
     "skip-phase",
     "test-code",
@@ -43,10 +70,21 @@ test("skip-phase test-code は軽量の run でも失敗し、test-code を pend
     "理由"
   ])
   expect(r.code).toBe(1)
-  expect(r.err).toMatch(/test-code はスキップできません/)
-  const st = run(root, ["get", "--slug", "demo"]).out.state
-  expect(st.phases["test-code"].status).toBe("pending")
-  expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(1)
+  expect(r.err).toMatch(/文書のフェーズの成果物のほかのファイル/)
+})
+
+test("skip-phase test-code は rebaseHead を使い終え、implement を開始できる", () => {
+  const root = tmpProject()
+  init(root)
+  passThrough(root, "demo", UNTIL_PR.slice(0, 5))
+  const state = latestState(root, "demo")
+  state.rebaseHead = git(root, "rev-parse", "HEAD")
+  fs.writeFileSync(statePath(root, "demo"), JSON.stringify(state))
+  commitFiles(root, ["docs/intents/domains/a.md"], "doc")
+  const step = (...args: string[]) => run(root, [...args, "--slug", "demo"])
+  expect(step("skip-phase", "test-code", "--reason", "理由").code).toBe(0)
+  const r = step("start-phase", "implement")
+  expect(r.code, r.err).toBe(0)
 })
 
 test("intent-sync は pass-gate で通し、通るまで pr を開始できない", () => {

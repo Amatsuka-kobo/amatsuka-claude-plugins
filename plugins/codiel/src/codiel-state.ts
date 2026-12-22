@@ -277,7 +277,13 @@ const CODE_PHASES = new Set([
   "test-loop",
   "fix-loop"
 ])
-export const SKIPPABLE = new Set(["discuss", "design", "fix-loop"])
+export const SKIPPABLE = new Set([
+  "discuss",
+  "design",
+  "test-spec",
+  "test-code",
+  "fix-loop"
+])
 // SKIPPABLE のうち、軽量(scale: light)の run でだけ skip できるフェーズ
 const LIGHT_ONLY_SKIPPABLE = new Set(["discuss", "design"])
 // モードに合わないので init が SKIPPED で通すフェーズ。標準の run は workflow を持たず、
@@ -1205,7 +1211,8 @@ function docPhasePaths(
 
 // フェーズの間の連続性。phase より前でゲート付きフェーズを持つ最も近いステージの、
 // passedHead を持つフェーズと照らす。持つフェーズが無ければ照らさない
-// (skip-phase で通したフェーズは passedHead を持たない)。外れたら理由の文を返す。
+// (skip-phase で通したフェーズは、test-code とサブのコード系フェーズのほかは passedHead を
+// 持たない)。外れたら理由の文を返す。
 // 直前が code 系フェーズなら、今の HEAD が passedHead と等しいことを求める。文書のフェーズなら、
 // passedHead が今の HEAD の祖先で、passedHead..HEAD の変更が文書のフェーズの成果物のパス
 // (docPhasePaths)だけであることを求める(ゲート通過の直後の文書のコミットを許す)
@@ -2740,7 +2747,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       )
     if (!SKIPPABLE.has(phase))
       fail(
-        `${phase} はスキップできません(skip-phase は discuss・design・fix-loop のみ対応)`
+        `${phase} はスキップできません(skip-phase は discuss・design・test-spec・test-code・fix-loop のみ対応)`
       )
     if (!flags.reason) fail("--reason が必要です")
     const latest = load()
@@ -2759,22 +2766,26 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const ph = st.phases[phase]
     if (ph.status !== "pending")
       fail(
-        `フェーズ ${phase} は ${ph.status} のためスキップできません(開始済みのループは pass-gate で通過する)`
+        `フェーズ ${phase} は ${ph.status} のためスキップできません(skip-phase は start-phase の前にだけ使える。${phase === "fix-loop" ? "開始済みのループは pass-gate で通過する" : "開始済みなら、成果物を作ってから pass-gate で通過する"})`
       )
     const stageIdx = STAGES.findIndex((s) => s.includes(phase))
     for (let i = 0; i < stageIdx; i++)
       for (const prev of STAGES[i])
         if (st.phases[prev].status !== "passed")
           fail(`前フェーズが未完了です: ${prev}(${st.phases[prev].status})`)
-    // サブでは、前のゲートの後に積んだコミットを、確かめないまま飛ばさせない
-    if (flags.sub && CODE_PHASES.has(phase)) {
+    // サブでは、前のゲートの後に積んだコミットを、確かめないまま飛ばさせない。test-code は
+    // メインの run でも同じにする。passedHead が無いと implement の開始が何も照らさない
+    if (phase === "test-code" || (flags.sub && CODE_PHASES.has(phase))) {
       const head = gitHead(gitRoot)
       if (!head)
         fail(`HEAD を読めません(git rev-parse HEAD が失敗した): ${gitRoot}`)
       const problem = continuityProblem(gitRoot, st, phase, head as string)
       if (problem) fail(problem)
-      // 続く sub-reset --from fix-loop が、ここを起点にする
+      // 次の start-phase の連続性の検査と sub-reset が、ここを起点にする
       ph.passedHead = head as string
+      // test-code の skip は pass-gate の代わりに HEAD を記録するので、rebaseHead は使い終わる。
+      // 残すと、implement の開始が古い rebaseHead と照らす
+      if (phase === "test-code") delete st.rebaseHead
     }
     ph.status = "passed"
     ph.verdict = "SKIPPED"
@@ -2813,7 +2824,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const passedHead = gitHead(gitRoot)
     if (passedHead) ph.passedHead = passedHead
     // sub-reset とフェーズを戻した後の最初のゲートを通したので、rebaseHead は使い終わる。
-    // 消すのはここだけにする。ゲートの無いフェーズの完了で消すと、次の start-phase が
+    // 消すのはここと test-code の skip-phase だけにする。ゲートの無いフェーズの完了で消すと、次の start-phase が
     // 古い passedHead と照らす(1.3 設計書 2.4)
     delete latest.state.rebaseHead
     writeState(latest.statePath, latest.state)

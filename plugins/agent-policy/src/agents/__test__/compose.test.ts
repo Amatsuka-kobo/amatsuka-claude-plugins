@@ -150,7 +150,7 @@ describe("frontmatter", () => {
     expect(meta.tools).not.toContain("mcp__")
   })
 
-  it("全 13 役割の tools に Agent を含めない", () => {
+  it("全 14 役割の tools に Agent を含めない", () => {
     for (const role of ROLES) {
       const tools = frontmatter(build([role.id])).tools.split(", ")
       expect(tools, role.id).not.toContain("Agent")
@@ -269,8 +269,9 @@ describe("本文", () => {
       ["ja", [PLUGIN_ROLES]],
       ["en", [EN]]
     ] as const) {
+      // advisor の定義は自分の役割の語を持つので、他の役割だけを合成する。
       const body = build(
-        ROLES.map((role) => role.id),
+        ROLES.map((role) => role.id).filter((id) => id !== "advisor"),
         { lang, fragmentDirs }
       )
       for (const phrase of forbidden) expect(body).not.toContain(phrase)
