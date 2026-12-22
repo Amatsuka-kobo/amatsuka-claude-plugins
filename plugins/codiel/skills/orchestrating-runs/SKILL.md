@@ -166,6 +166,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
 - 単位を並列に進めるかは運用方針に任せ、並列にする場合は `references/delegation-env.md` の「並列に進める場合」の条件を守る。
 - `state.scale` が `light` のときは discuss と design を `skip-phase` で飛ばし、他フェーズは定型どおり進める。
+- 受け入れ基準に観測可能な振る舞いの変化が無く、既存のテストの変更も要らない run は、test-spec と test-code を `skip-phase` で飛ばす。判定と順序は `references/phase-test-spec.md` の「テストを作るかの判定」に従う。
 - review の所見が重大度によらず0件なら fix-loop を `start-phase` せず、次でスキップする(1件以上あれば fix-loop を進める)。
   ```
   codiel-run codiel-state.mjs skip-phase fix-loop --slug <slug> --reason 'review で所見 0 件'
@@ -180,7 +181,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | 手順ファイル | 読む時点 |
 | --- | --- |
 | `references/phase-workflow.md` | `mode` が `workflow` の run で、discuss を終えて `start-phase workflow` を呼ぶ前 |
-| `references/phase-test-spec.md` | `start-phase test-spec` の直後(dev-plan もこの手順で進める) |
+| `references/phase-test-spec.md` | `start-phase test-spec` を呼ぶ前(dev-plan もこの手順で進める) |
 | `references/phase-test-code.md` | `start-phase test-code` の直後 |
 | `references/phase-implement.md` | `start-phase implement` の直後 |
 | `references/phase-test-loop.md` | `start-phase test-loop` の直後 |
@@ -204,7 +205,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 
 手順ファイルは次の4時点で読む。
 
-1. フェーズ開始時: `start-phase` の直後(adjust は `adjust-start` の前、finalize は adjust 完了後で、`adjustEnabled` が false の run では triage の完了後)。
+1. フェーズ開始時: `start-phase` の直後(test-spec は `start-phase` の前、adjust は `adjust-start` の前、finalize は adjust 完了後で、`adjustEnabled` が false の run では triage の完了後)。
 2. 共有手順を使う直前: 上表の条件に入ったとき。
 3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed`、または `adjustEnabled` が false で triage が `passed` の run で、finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順とサービスのファイルを読む。
 4. compaction 後(会話の先頭が要約で始まるとき): 次の順で読み直す。
