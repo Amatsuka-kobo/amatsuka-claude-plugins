@@ -12,7 +12,7 @@ digraph preparing_design_agendas {
 
   read_issue [label="intent を読む\n(要求/受け入れ基準/未確定事項)", shape=box];
   read_code [label="影響しそうな既存コードを Read", shape=box];
-  extract [label="how の論点を抽出\n(実現方法の分岐/未確定事項)", shape=box];
+  extract [label="how の論点を抽出\n(実現方法の分岐/未確定事項。\n失敗時の振る舞いは利用者に見える\n選択が分かれるものだけ)", shape=box];
   unknowns [label="intent の未確定事項を\n全件論点化したか?", shape=diamond];
   options [label="各論点に選択肢2つ以上+\nトレードオフ+推奨を書く", shape=box];
   write [label="agenda.md を出力書式で作成", shape=box];
@@ -74,7 +74,7 @@ digraph writing_design_docs {
   check_criteria [label="満たされない基準が\n残っていないか?", shape=diamond];
   alternatives [label="## 方針 に、分岐がある箇所だけ選択肢の比較と\n採用理由を書く", shape=box];
   targets [label="## 変更対象 を列挙\n(既存パターン踏襲)", shape=box];
-  units [label="## 影響を受ける機能単位 を\nディレクトリの ID で列挙\n(units/<パス>/、e2e/frontend/<画面名>/、\ne2e/backend/<ルートパス>/、e2e/cli/<コマンド名>/。\n新しい画面は名前の候補を書く)", shape=box];
+  units [label="## 影響を受ける機能単位 を\nディレクトリの ID で列挙\n(units/<パス>/、e2e/frontend/<画面名>/、\ne2e/backend/<ルートパス>/、e2e/cli/<コマンド名>/。\n新しい画面は名前の候補を書く)\n各項目に失敗したときの振る舞いを書く", shape=box];
   yagni [label="intentにない機能を\n足していないか?", shape=diamond];
   trim [label="要件にない項目を削る", shape=box];
   risk [label="## データ・API の変更 /\n## リスクと可逆性 を書く", shape=box];
