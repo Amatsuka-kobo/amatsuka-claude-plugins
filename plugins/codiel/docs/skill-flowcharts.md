@@ -545,7 +545,7 @@ digraph codiel_run {
   discuss [label="[discuss]\nオーケストレーターが agenda.md を書き、\n進行する+ユーザー", shape=box, style=filled, fillcolor="#e6f2ff"];
   workflow [label="[workflow]\nサブ intent ごとに、design から pr フェーズまでを\nWorkflow で並列に進め、親ブランチへ入れる\n(references/phase-workflow.md)", shape=box, style=filled, fillcolor="#e6f2ff"];
   design [label="[design]\nオーケストレーターが design.md を書く\n+レビュー 1 回と指摘の反映\n(承認は待たない)", shape=box];
-  behavior [label="受け入れ基準に観測可能な\n振る舞いの変化があるか、\n既存のテストの変更が要るか?\n(オーケストレーターが判定し、\n無ければ理由を記録)", shape=diamond];
+  behavior [label="受け入れ基準に観測可能な\n振る舞いの変化があるか、\n既存のテストの変更か、\n振る舞いを固定するテストの追加が要るか?\n(オーケストレーターが判定し、\n無ければ理由を記録)", shape=diamond];
   testspec [label="[test-spec]\n仕様のディレクトリの同定は自分で行い、\nspec.md / cases.md を書く単位を始める\n(委譲したら待ちを記録し、待つ間に dev-plan を書く。\n全仕様が揃ったらゲートの前に1回だけ\nレビューして、採った指摘を直す)", shape=box];
   devplan [label="[dev-plan]\nオーケストレーターが書く\n(dev-plan.md。触るファイル・前提ステップ・\n通すテスト・環境準備・生成物)", shape=box];
   testcode [label="[test-code]\n仕様のディレクトリごとに worktree で\nテストコードを書き Red を確認\n(順にマージし、全件のマージ後に\n差分を1回だけレビューして、\n採った指摘を直す)", shape=box];
