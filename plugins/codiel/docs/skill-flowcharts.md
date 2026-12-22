@@ -353,7 +353,7 @@ digraph fixing_failures {
   rankdir=TB;
   node [fontname="sans-serif"];
 
-  receive [label="入力系統(a)test-loopの4項目 または\n(b)fix-loopの所見+対象ファイルを受け取る", shape=box];
+  receive [label="入力系統(a)test-loopの4項目 または\n(b)implement・fix-loopの\nレビュー所見+対象ファイルを受け取る", shape=box];
   complete_input [label="入力契約の項目は揃っているか?\n(a)4項目 / (b)所見5項目+対象ファイル", shape=diamond];
   request_more [label="不足分を添えて\nresult: undecided で返す\n(推測で埋めない)", shape=box];
 
@@ -372,7 +372,7 @@ digraph fixing_failures {
   regress_all [label="回帰範囲全体を再実行\n(running-regression-tests)", shape=box];
   regress_ok [label="回帰は全てOKか?", shape=diamond];
 
-  commit [label="git commit\ncodiel(test-loop|fix-loop): <修正内容> (<slug>)", shape=box];
+  commit [label="git commit\ncodiel(implement|test-loop|fix-loop): <修正内容> (<slug>)", shape=box];
   report [label="完了報告\n(修正内容/根本原因/変更ファイル/再実行結果/コミットハッシュ)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   receive -> complete_input;

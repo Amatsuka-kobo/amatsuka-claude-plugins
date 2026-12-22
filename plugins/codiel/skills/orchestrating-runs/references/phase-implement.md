@@ -16,8 +16,8 @@
    - `report.md` が無く採った指摘があれば、run ブランチのコミットと差分で直し終えた指摘を確かめてから、残りを直す。
    - 読み取りだけの単位を1つ作る。契約の読むスキルは `reviewing-diffs`、観点ファイルは `<plugin-root>/skills/reviewing-diffs/references/maintainability.md` とする。前提の diff の範囲は `<state の phases.implement.startHead>...<run ブランチ>` とし、入力ファイルには intent、`design.md`(軽量では `dev-plan.md`)、該当する `spec.md`・`cases.md` を渡す。
    - 返った指摘をすべて `steps/implement-review/review.md` に書き、各指摘に `- 採否: 採る` か `- 採否: 採らない` と `- 理由:` を付ける。指摘が無ければ「所見なし」と書く。採否は自分で決める。
-   - テスト・`spec.md`・`cases.md` に向く指摘は採らない。
+   - テスト・`spec.md`・`cases.md` に向く指摘と、直すのにこれらの変更が要る指摘は採らない。直す途中で変更が要ると分かった指摘は、採否を「採らない」に書き換えて理由を残し、先へ進む。
    - 採った指摘が1件以上あれば、run ブランチ上の単独の実装の単位で、採った指摘をすべて直す。契約の読むスキルは `implementing`(`references/fix-mode.md` のレビュー所見由来の修正)、書いてよい範囲は本文 §3 の implement の条項とする。
-   - `dev-plan.md` の `## 生成物` が方式 b のときは、直した後に生成コマンドを実行し直し、生成物を run ブランチにコミットする。
-   - 続けて、全ステップの通すテストを手順7と同じ分担で実行し直し、失敗は run ブランチ上の修正の単位で直す。結果を `steps/implement-review/report.md` に書く。レビューはし直さない。
+   - `dev-plan.md` の `## 生成物` が方式 b のときは、ソースを直すたびに(次の項のテストの失敗を直したときを含む)生成コマンドを実行し直し、生成物を run ブランチにコミットする。
+   - 採った指摘を直したら、全ステップの通すテストを手順7と同じ分担で実行し直し、失敗は run ブランチ上の修正の単位で直す。結果を `steps/implement-review/report.md` に書く。レビューはし直さない。
 10. 手順9の後、`references/e2e.md` に従って E2E レポートをコミットしてから `pass-gate implement` を呼ぶ。
