@@ -416,6 +416,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   のときに state の `adjustEnabled` を true、それ以外は false にする。以降は環境変数を読まない。false の run は、
   `codiel-state finalize` が pending の adjust を `SKIPPED` で通し、Stop hook は triage の後に finalize を案内する。
   項目を持たない state は有効として扱う。割り込みの adjust は、この値に関係なく使える。
+  triage まで済んだ run を `stop` して `reopen` したときも、戻り先を人に聞いた後なので、この値に関係なく adjust に入る。
 - **再開**: `/codiel:run` を Issue 番号・Issue の URL・intent パス・自由記述・省略のいずれかで再実行すると、対応する
   run の state.json を読み、未完了フェーズから自動再開する(解決の手順は orchestrating-runs)。
 
