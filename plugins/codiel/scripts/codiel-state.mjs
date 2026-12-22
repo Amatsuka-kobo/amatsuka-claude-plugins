@@ -2424,7 +2424,7 @@ function main(argv, root = process.cwd()) {
       fail(`${phase} をスキップできるのは scale が light の run だけです(scale: ${st.scale})`);
     const ph = st.phases[phase];
     if (ph.status !== "pending")
-      fail(`フェーズ ${phase} は ${ph.status} のためスキップできません(開始済みのループは pass-gate で通過する)`);
+      fail(`フェーズ ${phase} は ${ph.status} のためスキップできません(skip-phase は start-phase の前にだけ使える。${phase === "fix-loop" ? "開始済みのループは pass-gate で通過する" : "開始済みなら、成果物を作ってから pass-gate で通過する"})`);
     const stageIdx = STAGES.findIndex((s) => s.includes(phase));
     for (let i = 0;i < stageIdx; i++)
       for (const prev of STAGES[i])

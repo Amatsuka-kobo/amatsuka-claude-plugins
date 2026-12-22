@@ -392,6 +392,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     この検査は、コミットの時点が決まっていることを前提にする。コード系のフェーズでは、成果物を `pass-gate` の前にコミットし、
     `pass-gate` の後は次の `start-phase` までコミットを足さない。文書のフェーズでは、成果物を `pass-gate` の直後にコミットし、
     その後に足してよいのは、上に挙げた許可のパスの下のファイルだけである。
+    test-code を `skip-phase` で飛ばすときは、文書のコミットを先に済ませ、implement の `start-phase` までコミットを足さない。
     正本は `skills/orchestrating-runs/SKILL.md` の §2.1 である。
 - **並列実装・test-code・test-loop のステップ**は `step-add --kind step|test-code|test-loop` で登録し、
   `reviewing` へ進むときは単位の報告(`--report`)を求める(下の「報告の検査」)。

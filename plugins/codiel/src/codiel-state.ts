@@ -2766,7 +2766,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const ph = st.phases[phase]
     if (ph.status !== "pending")
       fail(
-        `フェーズ ${phase} は ${ph.status} のためスキップできません(開始済みのループは pass-gate で通過する)`
+        `フェーズ ${phase} は ${ph.status} のためスキップできません(skip-phase は start-phase の前にだけ使える。${phase === "fix-loop" ? "開始済みのループは pass-gate で通過する" : "開始済みなら、成果物を作ってから pass-gate で通過する"})`
       )
     const stageIdx = STAGES.findIndex((s) => s.includes(phase))
     for (let i = 0; i < stageIdx; i++)
