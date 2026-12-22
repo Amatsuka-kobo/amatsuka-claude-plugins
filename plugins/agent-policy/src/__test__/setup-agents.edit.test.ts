@@ -842,7 +842,8 @@ describe("--list-roles", () => {
       "knowledge-elicitation",
       "code-review",
       "complex-review",
-      "adversarial-review"
+      "adversarial-review",
+      "advisor"
     ])
     expect(result.roles.every((role) => role.source === "plugin")).toBe(true)
   })

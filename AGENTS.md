@@ -47,6 +47,7 @@
 - 複数の関係するSubtaskを束ねる単位を`Story`と呼称し、作業時間が8時間を超えると予想される場合は起票する。
 - 複数の関係するStoryを束ねる単位を`Epic`と呼称し、各Storyの規模は問わず複数起票できるタスクであれば起票する。
 - Issueを立てるときは`gh-utility:issue-craft`、まだ子が無いEpicまたはStoryの子となるIssueを立てるときは`gh-utility:issue-split`を使い、issue templateに沿って起票する。
+- 親となるIssueが存在する場合にその親の範囲でこれを担当するという書き方をせず、そのIssueの担当範囲について詳細に記述する。
 
 ### Projects設定
 
