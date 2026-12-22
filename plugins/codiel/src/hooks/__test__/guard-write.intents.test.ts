@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { readState, writeState } from "../../codiel-state.js"
 import { runTs } from "../../testing/run-ts.js"
 import {
   advanceRunTo,
@@ -14,14 +13,12 @@ import {
   intentPath,
   SLUG,
   setupRun,
-  statePathFor
+  writeConfig
 } from "./helpers/guard-write-fixtures.js"
 
 // ---------------------------------------------------------------------------
 // docs/intents/** の規則(設計書 §6.8)。判定の順序は
-// (1) state.intent のファイルか → 当たれば全フェーズで通す
-// (2) docs/intents/** の規則(直下の *.md、domains/** で通すフェーズが違う)
-// (3) 従来の DOC_PHASES / CODE_PHASES / catch-all
+// どのフェーズでも通し、テストの保護と config.json の検査に回さない
 // ---------------------------------------------------------------------------
 
 test("state.intent のファイルは intent・discuss・design・implement フェーズで書き込める", () => {
@@ -43,92 +40,49 @@ test("state.intent のファイルは review・fix-loop・finalize フェーズ�
   }
 })
 
-test("docs/intents/ の同じディレクトリにある別のファイル(1 文字違い)は design フェーズで ask になる", () => {
+test("docs/intents/** は、どのフェーズでも通す", () => {
   const root = setupRun()
-  advanceRunTo(root, "design")
-  // state.intent は docs/intents/2026-09-27-demo.md。末尾を 1 文字だけ変えた
-  // 別ファイルが、規則外のフェーズで ask になることを確かめる。
-  const sibling = path.join(root, "docs/intents/2026-09-27-demp.md")
-  const r = hook(root, "Write", sibling)
-  expect(r?.permissionDecision).toBe("ask")
-})
-
-test("docs/intents/*.md(直下)は phase null・intent・intent-sync・triage で通る", () => {
-  const other = "docs/intents/2026-09-27-other.md"
-
-  const rootNull = initOnly()
-  expect(hook(rootNull, "Write", path.join(rootNull, other))).toBe(null)
-
-  const rootIntent = setupRun()
-  expect(hook(rootIntent, "Write", path.join(rootIntent, other))).toBe(null)
-
-  const rootIntentSync = setupRun()
-  advanceRunTo(rootIntentSync, "intent-sync")
-  expect(hook(rootIntentSync, "Write", path.join(rootIntentSync, other))).toBe(
-    null
-  )
-
-  const rootTriage = setupRun()
-  advanceRunTo(rootTriage, "triage")
-  expect(hook(rootTriage, "Write", path.join(rootTriage, other))).toBe(null)
-})
-
-test("docs/intents/*.md(直下)は adjust を終えた後の finalize でも通る", () => {
-  const other = "docs/intents/2026-09-27-other.md"
-  const root = setupRun()
-  advanceRunTo(root, "finalize")
-  expect(hook(root, "Write", path.join(root, other))).toBe(null)
-})
-
-test("docs/intents/*.md(直下)は discuss・implement・pr など規則外のフェーズで ask になる", () => {
-  const other = "docs/intents/2026-09-27-other.md"
-  for (const phase of ["discuss", "test-spec", "implement", "pr", "review"]) {
-    const root = setupRun()
+  for (const phase of [
+    "intent",
+    "discuss",
+    "design",
+    "test-spec",
+    "dev-plan",
+    "test-code",
+    "implement",
+    "test-loop",
+    "intent-sync",
+    "pr",
+    "review",
+    "fix-loop",
+    "triage",
+    "finalize"
+  ]) {
     advanceRunTo(root, phase)
-    const r = hook(root, "Write", path.join(root, other))
-    expect(r?.permissionDecision).toBe("ask")
+    for (const f of [
+      "docs/intents/2026-09-27-other.md",
+      "docs/intents/domains/frontend.md",
+      "docs/intents/design/api.md"
+    ])
+      expect(hook(root, "Write", path.join(root, f)), `${phase} ${f}`).toBe(
+        null
+      )
   }
 })
 
-test("docs/intents/domains/** は intent-sync だけで通る", () => {
-  const domainFile = "docs/intents/domains/frontend.md"
+test("docs/intents/** は config.json が不正でも通し、隣のパスは拒否する(大文字小文字の違う綴りも同じ)", () => {
   const root = setupRun()
-  advanceRunTo(root, "intent-sync")
-  expect(hook(root, "Write", path.join(root, domainFile))).toBe(null)
-})
-
-test("docs/intents/domains/** は intent・phase null・triage で ask になる(intent は DOC_PHASES に入るが ask)", () => {
-  const domainFile = "docs/intents/domains/frontend.md"
-
-  const rootNull = initOnly()
+  advanceRunTo(root, "implement")
+  writeConfig(root, "{ ")
+  for (const f of [
+    "docs/intents/2026-09-27-other.md",
+    "docs/Intents/Domains/frontend.md",
+    "docs/intents/Design/api.md"
+  ])
+    expect(hook(root, "Write", path.join(root, f)), f).toBe(null)
   expect(
-    hook(rootNull, "Write", path.join(rootNull, domainFile))?.permissionDecision
-  ).toBe("ask")
-
-  const rootIntent = setupRun()
-  expect(
-    hook(rootIntent, "Write", path.join(rootIntent, domainFile))
-      ?.permissionDecision
-  ).toBe("ask")
-
-  const rootTriage = setupRun()
-  advanceRunTo(rootTriage, "triage")
-  expect(
-    hook(rootTriage, "Write", path.join(rootTriage, domainFile))
-      ?.permissionDecision
-  ).toBe("ask")
-})
-
-test("docs/intents/domains/** は triage が passed の後(finalize の作業中)に通る", () => {
-  const domainFile = "docs/intents/domains/frontend.md"
-  const root = setupRun()
-  advanceRunTo(root, "triage")
-  // finalize は start-phase を呼ばないので、phase は triage のまま triage だけが passed になる
-  const p = statePathFor(root, SLUG)
-  const state = readState(p)
-  state.phases.triage.status = "passed"
-  writeState(p, state)
-  expect(hook(root, "Write", path.join(root, domainFile))).toBe(null)
+    hook(root, "Write", path.join(root, "docs/notes.md"))?.permissionDecision
+  ).toBe("deny")
 })
 
 test("phase null で docs/intents/*.md 以外(.codiel 外のソース)への書き込みも素通し(#578)", () => {
@@ -144,78 +98,6 @@ test("active run が無ければ docs/intents/** への書き込みも素通し"
   expect(
     hook(root, "Write", path.join(root, "docs/intents/domains/frontend.md"))
   ).toBe(null)
-})
-
-test("docs/intents/** の規則は大文字小文字の違う綴りでもすり抜けない", () => {
-  const root = setupRun()
-  advanceRunTo(root, "design")
-  for (const f of [
-    "docs/intents/Domains/frontend.md",
-    "docs/Intents/domains/frontend.md",
-    "docs/intents/2026-09-27-other.MD"
-  ])
-    expect(hook(root, "Write", path.join(root, f))?.permissionDecision, f).toBe(
-      "ask"
-    )
-})
-
-const DESIGN_DOC = "docs/intents/design/api.md"
-
-test("docs/intents/design/** は intent-sync で通る", () => {
-  const root = setupRun()
-  advanceRunTo(root, "intent-sync")
-  expect(hook(root, "Write", path.join(root, DESIGN_DOC))).toBe(null)
-})
-
-test("docs/intents/design/** は文書フェーズとコード系フェーズで ask になる", () => {
-  for (const phase of [
-    "intent",
-    "discuss",
-    "design",
-    "test-spec",
-    "dev-plan",
-    "test-code",
-    "implement",
-    "test-loop",
-    "fix-loop"
-  ]) {
-    const root = setupRun()
-    advanceRunTo(root, phase)
-    const r = hook(root, "Write", path.join(root, DESIGN_DOC))
-    expect(r?.permissionDecision, phase).toBe("ask")
-    expect(r?.permissionDecisionReason, phase).toBe(
-      `設計資料(${DESIGN_DOC})への書き込みは intent-sync フェーズの担当です(現在のフェーズ: ${phase})`
-    )
-  }
-})
-
-test("docs/intents/design/** は triage が passed の後(finalize の作業中)も ask になる", () => {
-  const root = setupRun()
-  advanceRunTo(root, "triage")
-  const p = statePathFor(root, SLUG)
-  const state = readState(p)
-  state.phases.triage.status = "passed"
-  writeState(p, state)
-  expect(
-    hook(root, "Write", path.join(root, DESIGN_DOC))?.permissionDecision
-  ).toBe("ask")
-})
-
-test("docs/intents/design/** は大文字小文字の違う綴りでも、symlink 経由でもすり抜けない", () => {
-  const real = fs.realpathSync(setupRun())
-  advanceRunTo(real, "design")
-  expect(
-    hook(real, "Write", path.join(real, "docs/Intents/Design/api.md"))
-      ?.permissionDecision
-  ).toBe("ask")
-  const link = path.join(
-    fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gw-link-"))),
-    "repo-link"
-  )
-  fs.symlinkSync(real, link, "dir")
-  expect(
-    hook(link, "Write", path.join(link, DESIGN_DOC))?.permissionDecision
-  ).toBe("ask")
 })
 
 // ---------------------------------------------------------------------------
@@ -237,50 +119,30 @@ function setupNestedRun(): { repo: string; app: string } {
   return { repo, app }
 }
 
-test(".codiel が git ルートの下にあっても、state.intent のファイルは phase null と design で通る", () => {
+test(".codiel が git ルートの下にあっても、docs/intents/** は repoRoot 基準で通る", () => {
   const { repo, app } = setupNestedRun()
-  const intent = path.join(repo, INIT_DEFAULTS.intent)
-  expect(hook(app, "Write", intent)).toBe(null)
-  advanceRunTo(app, "design")
-  expect(hook(app, "Write", intent)).toBe(null)
-  // 1 文字違いの別の intent は規則外のフェーズで ask のまま
-  const sibling = path.join(repo, "docs/intents/2026-09-27-demp.md")
-  expect(hook(app, "Write", sibling)?.permissionDecision).toBe("ask")
-})
-
-test(".codiel が git ルートの下にあっても、docs/intents/** の規則は repoRoot 基準で当たる", () => {
-  const other = "docs/intents/2026-09-27-other.md"
-  const domainFile = "docs/intents/domains/frontend.md"
-
-  const nullRun = setupNestedRun()
-  expect(hook(nullRun.app, "Write", path.join(nullRun.repo, other))).toBeNull()
-
-  const syncRun = setupNestedRun()
-  advanceRunTo(syncRun.app, "intent-sync")
+  advanceRunTo(app, "implement")
+  writeConfig(app, "{ ")
   expect(
-    hook(syncRun.app, "Write", path.join(syncRun.repo, domainFile))
+    hook(app, "Write", path.join(repo, "docs/intents/domains/frontend.md"))
   ).toBeNull()
-
-  const designRun = setupNestedRun()
-  advanceRunTo(designRun.app, "design")
-  const r = hook(designRun.app, "Write", path.join(designRun.repo, domainFile))
-  expect(r?.permissionDecision).toBe("ask")
-  // 理由のパスも repoRoot 相対(codielRoot 基準の ../docs/… ではない)
-  expect(r?.permissionDecisionReason).toContain(`持続層(${domainFile})`)
+  expect(
+    hook(app, "Write", path.join(repo, "docs/notes.md"))?.permissionDecision
+  ).toBe("deny")
 })
 
-test("symlink 経由の cwd で docs/intents/domains/ がまだ無くても、持続層の規則が当たる", () => {
+test("symlink 経由の cwd で docs/intents/domains/ がまだ無くても、持続層への書き込みと見分ける", () => {
   const real = fs.realpathSync(setupRun())
-  advanceRunTo(real, "design")
+  advanceRunTo(real, "implement")
+  writeConfig(real, "{ ")
   const link = path.join(
     fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gw-link-"))),
     "repo-link"
   )
   fs.symlinkSync(real, link, "dir")
   // 親ディレクトリ(docs/intents/domains/)が無いので、1 段の実体化では論理パスのまま残り、
-  // 実体パスの repoRoot との相対が ../ に落ちて docs/ の素通しに紛れる
+  // 実体パスの repoRoot との相対が ../ に落ちて拒否になる
   expect(
     hook(link, "Write", path.join(link, "docs/intents/domains/frontend.md"))
-      ?.permissionDecision
-  ).toBe("ask")
+  ).toBeNull()
 })

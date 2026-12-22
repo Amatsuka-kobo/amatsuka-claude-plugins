@@ -27,7 +27,7 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 | 3 | 2345 | deny | force push(`+` の refspec を含む) | 常に | リモートの履歴 | 他人のコミットを含む履歴の破壊 | 安全 | 残す |
 | 4 | 2345 | deny | main・master への push(`src:dest`・`refs/heads/` を含む) | 常に | 保護ブランチ | review を経ない変更が既定のブランチに入る | 安全 | 残す |
 | 5 | 2345 | deny | シェルからの state.json とサブの archive への書き込み・削除 | 常に | フェーズの順序と通過の記録 | フェーズを飛ばしても記録上は通ったことになる | 安全 | 残す |
-| 6 | 2364 | deny | シェルからの `.codiel/config.json` への書き込み | run | guard-write のテストと run の文書の保護 | testsDir と runsDir を変えると保護が黙って外れる | 安全 | 残す |
+| 6 | 2364 | deny | シェルからの `.codiel/config.json` への書き込み | run | guard-write のテストの保護 | testsDir と runsDir を変えると保護が黙って外れる | 安全 | 残す |
 | 7 | 2471 | deny | フェーズに合わない `gh pr create`。pr フェーズで test-loop の合格の後だけ通し、adjust の間は通さない(`lib.ts` の `ghPostPhaseProblem`)。`gh issue create` はフェーズで拒まない | run | test-loop を経ない PR | 外部に公開され、通知が飛ぶ | 安全 | 残す。別名の `gh pr new` が workflow の外で #7 と #13〜#19 を、`gh issue new` が本文の検査(#14〜#19)を抜ける穴を塞ぐ(#594)。別名は `ghInvocationsOf` で `create` に読み替える。`postCommandDirs` の `GH_STATE_COMMANDS` との比較に当てるのは PR だけである |
 | 8 | 2551 | deny | フェーズに合わない push。pr・fix-loop・triage・finalize で test-loop の合格の後だけ通す(`lib.ts` の `pushPhaseProblem`) | run(workflow を除く) | test-loop を経た成果物 | テストを経ないコードがリモートと PR に出る | 安全 | 残す。読み方の F1 を絞る |
 | 9 | 2488 | deny | adjust の間の push | run | adjust-end の検査 | 検査の前のコミットが PR に出る | 安全 | 残す |

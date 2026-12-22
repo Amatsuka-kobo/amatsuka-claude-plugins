@@ -26,25 +26,25 @@ function setupProtectedRun(phase: string): string {
   return root
 }
 
-test("P-1: implement で testsDir の cases.md は ask になり、理由はテストの保護", () => {
+test("P-1: implement で testsDir の cases.md は deny になり、理由はテストの保護", () => {
   const root = setupProtectedRun("implement")
   const r = hook(root, "Edit", path.join(root, CASES))
-  expect(r?.permissionDecision).toBe("ask")
+  expect(r?.permissionDecision).toBe("deny")
   expect(r?.permissionDecisionReason).toContain(
-    `テスト(${CASES})の変更は test-spec と test-code フェーズの担当です(implement 中の変更は改竄の疑い)`
+    `テスト(${CASES})の書き換えを拒否しました。implement 中にテストの期待値を変えると`
   )
 })
 
-test("P-2: test-loop で spec.md の tests に載ったファイルは ask", () => {
+test("P-2: test-loop で spec.md の tests に載ったファイルは deny", () => {
   const root = setupProtectedRun("test-loop")
-  expect(decision(root, RECORDED)).toBe("ask")
+  expect(decision(root, RECORDED)).toBe("deny")
   // 1 行の列で書いた tests と、別の仕様のディレクトリの記録も読む
   writeSpec(
     root,
     "docs/codiel/tests/e2e/cli/tool",
     `tests: ["test/e2e/tool.test.ts"]\nparallel: false`
   )
-  expect(decision(root, "test/e2e/tool.test.ts")).toBe("ask")
+  expect(decision(root, "test/e2e/tool.test.ts")).toBe("deny")
 })
 
 test("P-3: implement で どの tests にも載っていないテストファイルは通す", () => {
@@ -58,9 +58,9 @@ test("P-4: test-code では cases.md も記録されたテストも通す", () =
   expect(decision(root, RECORDED)).toBe(null)
 })
 
-test("P-5: fix-loop で testEdit が無ければ cases.md は ask", () => {
+test("P-5: fix-loop で testEdit が無ければ cases.md は deny", () => {
   const root = setupProtectedRun("fix-loop")
-  expect(decision(root, CASES)).toBe("ask")
+  expect(decision(root, CASES)).toBe("deny")
 })
 
 test("P-6: fix-loop で testEdit が真の間は cases.md も記録されたテストも通す", () => {
@@ -81,18 +81,18 @@ test("P-6b: test-loop で testEdit が真の間は cases.md も記録された�
   expect(decision(root, RECORDED)).toBe(null)
 })
 
-test("P-7: implement では testEdit が真でも cases.md は ask(test-loop・fix-loop 以外では testEdit を見ない)", () => {
+test("P-7: implement では testEdit が真でも cases.md は deny(test-loop・fix-loop 以外では testEdit を見ない)", () => {
   const root = setupProtectedRun("implement")
   patchState(root, (s) => {
     s.testEdit = true
   })
-  expect(decision(root, CASES)).toBe("ask")
+  expect(decision(root, CASES)).toBe("deny")
 })
 
-test("P-8: implement で testsDir が qa/specs なら qa/specs の spec.md は ask、docs/codiel/tests の spec.md は通す", () => {
+test("P-8: implement で testsDir が qa/specs なら qa/specs の spec.md は deny、docs/codiel/tests の spec.md は通す", () => {
   const root = setupProtectedRun("implement")
   writeConfig(root, JSON.stringify({ testsDir: "qa/specs" }))
-  expect(decision(root, "qa/specs/units/x.ts/spec.md")).toBe("ask")
+  expect(decision(root, "qa/specs/units/x.ts/spec.md")).toBe("deny")
   expect(decision(root, "docs/codiel/tests/units/x.ts/spec.md")).toBe(null)
 })
 
@@ -101,15 +101,14 @@ test("P-9: intent-sync で testsDir が qa/specs なら、docs/ の外でも qa/
   advanceRunTo(root, "intent-sync")
   writeConfig(root, JSON.stringify({ testsDir: "qa/specs" }))
   expect(decision(root, "qa/specs/units/x.ts/spec.md")).toBe(null)
-  // testsDir の外のコード領域は従来どおり ask
-  expect(decision(root, "qa/tools/x.ts")).toBe("ask")
+  expect(decision(root, "qa/tools/x.ts")).toBe(null)
 })
 
-test("P-10: implement で .codiel/config.json が JSON として読めなければ src への書き込みも ask", () => {
+test("P-10: implement で .codiel/config.json が JSON として読めなければ src への書き込みも deny", () => {
   const root = setupProtectedRun("implement")
   writeConfig(root, "{ testsDir: ")
   const r = hook(root, "Write", path.join(root, "src/index.ts"))
-  expect(r?.permissionDecision).toBe("ask")
+  expect(r?.permissionDecision).toBe("deny")
   expect(r?.permissionDecisionReason).toMatch(/config\.json が不正/)
 })
 
@@ -128,5 +127,25 @@ test("設定が不正でも、intent-sync では testsDir を通す規則だけ�
   advanceRunTo(root, "intent-sync")
   writeConfig(root, JSON.stringify({ testsDir: "/abs/specs" }))
   expect(decision(root, "docs/codiel/tests/units/x.ts/spec.md")).toBe(null)
-  expect(decision(root, "src/index.ts")).toBe("ask")
+  // 先に通す範囲の外は、保護の対象を決められないので止める
+  expect(decision(root, "src/index.ts")).toBe("deny")
 })
+
+// テストの保護を当てる、implement・test-loop・fix-loop 以外のフェーズ
+for (const phase of ["intent-sync", "pr", "review", "triage", "finalize"])
+  test(`P-12: ${phase} は記録されたテストを deny し、コードと .codiel/ は通す。testEdit は見ない`, () => {
+    const root = setupProtectedRun(phase)
+    patchState(root, (s) => {
+      s.testEdit = true
+    })
+    expect(decision(root, RECORDED)).toBe("deny")
+    expect(decision(root, "src/index.ts")).toBe(null)
+    expect(decision(root, ".codiel/runs/demo/notes.md")).toBe(null)
+    // intent-sync は testsDir の下を書ける
+    const spec = phase === "intent-sync" ? null : "deny"
+    expect(decision(root, CASES)).toBe(spec)
+    expect(decision(root, `${SPEC_DIR}/spec.md`)).toBe(spec)
+    writeConfig(root, "{ testsDir: ")
+    expect(decision(root, "src/index.ts")).toBe("deny")
+    expect(decision(root, ".codiel/runs/demo/notes.md")).toBe(null)
+  })

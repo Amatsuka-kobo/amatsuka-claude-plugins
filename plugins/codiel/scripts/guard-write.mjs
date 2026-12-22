@@ -418,33 +418,21 @@ var DOC_PHASES = new Set([
   "discuss",
   "design",
   "test-spec",
-  "dev-plan",
-  "intent-sync"
-]);
-var CODE_PHASES2 = new Set([
-  "workflow",
-  "test-code",
-  "implement",
-  "test-loop",
-  "fix-loop"
+  "dev-plan"
 ]);
 var TEST_GUARD_PHASES = new Set([
   "workflow",
   "implement",
   "test-loop",
-  "fix-loop"
-]);
-var WORKTREE_REL_RE = /^(\.codiel\/worktrees\/[^/]+\/[^/]+)(?:\/(.*))?$/;
-var INTENT_DOC_RE = /^docs\/intents\/[^/]+\.md$/i;
-var INTENT_DOC_PHASES = new Set([
-  null,
-  "intent",
+  "fix-loop",
   "intent-sync",
+  "pr",
+  "review",
   "triage",
   "finalize"
 ]);
-var INTENT_DOMAIN_RE = /^docs\/intents\/domains\/.+/i;
-var INTENT_DESIGN_RE = /^docs\/intents\/design\/.+/i;
+var WORKTREE_REL_RE = /^(\.codiel\/worktrees\/[^/]+\/[^/]+)(?:\/(.*))?$/;
+var INTENT_DOC_RE = /^docs\/intents\/((domains|design)\/.+|[^/]+\.md$)/i;
 function hasDanglingLink(abs) {
   let cur = abs;
   for (;; ) {
@@ -489,12 +477,6 @@ function normalizeRel2(p) {
 function underDir(repoRel, dir) {
   return dir === "." || repoRel.startsWith(`${dir}/`);
 }
-function isE2eReport(repoRel, testsDir) {
-  if (!underDir(repoRel, testsDir))
-    return false;
-  const rest = testsDir === "." ? repoRel : repoRel.slice(testsDir.length + 1);
-  return /(^|\/)reports\//.test(rest);
-}
 function frontmatterTests(text) {
   const lines = text.split(/\r?\n/);
   if (lines[0]?.trim() !== "---")
@@ -536,25 +518,6 @@ function recordedTests(testsRoot) {
   walk(testsRoot);
   return found;
 }
-function intentParent(abs, content) {
-  let text = "";
-  try {
-    text = fs3.readFileSync(abs, "utf8");
-  } catch {
-    text = typeof content === "string" ? content : "";
-  }
-  const lines = text.split(/\r?\n/);
-  if (lines[0]?.trim() !== "---")
-    return null;
-  for (const line of lines.slice(1)) {
-    if (line.trim() === "---")
-      break;
-    const m = /^parent:\s*(.+?)\s*$/.exec(line);
-    if (m)
-      return m[1].replace(/^(['"])(.*)\1$/, "$2");
-  }
-  return null;
-}
 function isUnder(p, dir) {
   const rel = path3.relative(dir, p);
   return rel === "" || rel !== ".." && !rel.startsWith(`..${path3.sep}`) && !path3.isAbsolute(rel);
@@ -582,7 +545,7 @@ try {
     emit("deny", "state.json とサブの archive/*.json は codiel-state スクリプト経由でのみ変更できます(フェーズ飛ばし・ゲート偽装の防止)");
   const run = findActiveRun(mainRoot);
   if (run && (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(realpathOrAncestor(abs))))
-    emit("deny", ".codiel/config.json は書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためです。変更するときは、利用者が自分で変更してください");
+    emit("deny", ".codiel/config.json は書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護を外すのを防ぐためです。変更するときは、利用者が自分で変更してください");
   if (!run)
     pass();
   const sub = subForPath(run.state, mainRoot, abs);
@@ -593,12 +556,10 @@ try {
     try {
       st = readSubState({ statePath: run.statePath, state: run.state }, sub.slug);
     } catch (e) {
-      emit("ask", `サブ intent ${sub.slug} の state を読めないため、書き込みを判定できません(${e.message})。state を直さずに、人に state の不具合として知らせてください`);
+      emit("deny", `サブ intent ${sub.slug} の state を読めないため、書き込みを拒否しました(${e.message})。テストの保護を当てるフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`);
     }
     if (typeof st !== "object" || st === null || typeof st.phases !== "object" || st.phases === null || st.phase !== null && typeof st.phases[st.phase] !== "object")
-      emit("ask", `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを判定できません。state を直さずに、人に state の不具合として知らせてください`);
-    if (st.status !== "active")
-      emit("ask", `サブ intent ${sub.slug} は進行中ではありません(status: ${st.status})。人の判断を待ってください。worktree への書き込みは、<plugin-root>/skills/orchestrating-runs/references/phase-workflow.md の「人への確認」で resume --sub を呼んだ後に行います`);
+      emit("deny", `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを拒否しました。テストの保護を当てるフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`);
   }
   const phase = st.phase;
   const repoRoot = findRepoRoot(mainRoot);
@@ -631,16 +592,6 @@ try {
   const worktreeRoot = wt ? isUnder(absReal, path3.join(mainReal, wt[1])) ? path3.join(mainReal, wt[1]) : path3.join(worktreesReal, wt[1].slice(".codiel/worktrees/".length)) : null;
   const codielRel = wt ? wt[2] ?? "" : toPosix(path3.relative(mainRoot, abs));
   const repoRel = wt ? wt[2] ?? "" : toPosix(path3.relative(repoRoot, absReal));
-  if (sub && phase === null)
-    emit("ask", `サブ intent ${sub.slug} は、まだフェーズを始めていません。worktree への書き込みは、start-phase の後に行います`);
-  if (!sub && run.state.intent === repoRel)
-    pass();
-  if (run.state.mode === "workflow") {
-    if ((run.state.subs ?? []).some((e) => e.intent === repoRel))
-      pass();
-    if (!sub && (run.state.phase === "intent" || run.state.phase === "discuss") && /^docs\/intents\/[^/]+\.md$/.test(repoRel) && intentParent(abs, input.tool_input?.content) === run.state.runId)
-      pass();
-  }
   let config = null;
   let configError = "";
   try {
@@ -648,53 +599,36 @@ try {
   } catch (e) {
     configError = e.message;
   }
-  if (INTENT_DESIGN_RE.test(repoRel)) {
-    if (phase === "intent-sync")
-      pass();
-    emit("ask", `設計資料(${repoRel})への書き込みは intent-sync フェーズの担当です(現在のフェーズ: ${phase})`);
-  }
-  if (INTENT_DOMAIN_RE.test(repoRel)) {
-    if (phase === "intent-sync")
-      pass();
-    if (st.phases.triage?.status === "passed" && !sub)
-      pass();
-    emit("ask", `持続層(${repoRel})への書き込みは intent-sync フェーズの担当です(現在のフェーズ: ${phase})`);
-  }
-  if (INTENT_DOC_RE.test(repoRel)) {
-    if (INTENT_DOC_PHASES.has(phase))
-      pass();
-    emit("ask", `intent 文書(${repoRel})への書き込みはこのフェーズでは想定していません(現在のフェーズ: ${phase})。${sub ? "サブでは書かずに、報告で返してください" : "run の外の intent 文書を書けるのは、フェーズを始める前と intent・intent-sync・triage・finalize です"}`);
-  }
-  if (phase === null || DOC_PHASES.has(phase) && phase !== "intent-sync")
+  if (INTENT_DOC_RE.test(repoRel))
+    pass();
+  if (phase === null || DOC_PHASES.has(phase))
     pass();
   if (phase === "intent-sync") {
     if (codielRel.startsWith(".codiel/") || codielRel.startsWith("docs/"))
       pass();
     if (config && (underDir(repoRel, config.testsDir) || underDir(repoRel, config.runsDir)))
       pass();
-    emit("ask", `文書フェーズ(${phase})中にコード領域 ${codielRel} へ書き込もうとしています。intent-sync は test-loop の後なので、ここで変えたコードはテストを経ずに PR へ出ます。書かずに、人に知らせてください。コードの変更なら、どのフェーズへ戻すかは人が決めます`);
-  }
-  if (CODE_PHASES2.has(phase)) {
-    if (TEST_GUARD_PHASES.has(phase)) {
-      if (!config)
-        emit("ask", `.codiel/config.json が不正なため、${phase} 中の書き込みがテストの保護に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`);
-      const testsDir = config.testsDir;
-      const testEdit = (phase === "test-loop" || phase === "fix-loop") && st.testEdit === true;
-      if (!testEdit && (underDir(repoRel, testsDir) && /(^|\/)(spec|cases)\.md$/.test(repoRel) || recordedTests(path3.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)).has(repoRel)))
-        emit("ask", `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)。テストを変えずに実装を直してください。test-loop で原因がテスト側にあると確かめた broken と、fix-loop でテストに向く所見は、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します。それ以外でテストの誤りが疑われるときは、書き換えずに人に知らせてください`);
-    }
+  } else if ((phase === "pr" || phase === "review" || phase === "triage" || phase === "finalize") && codielRel.startsWith(".codiel/"))
+    pass();
+  if (TEST_GUARD_PHASES.has(phase)) {
     if (!config)
-      emit("ask", `.codiel/config.json が不正なため、${phase} 中の書き込みが run の文書(runsDir)に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`);
-    if (underDir(repoRel, config.runsDir) && !isE2eReport(repoRel, config.testsDir))
-      emit("ask", `run の文書(${repoRel})は文書フェーズで書きます(${phase} 中の変更は想定外)。run の文書は書き換えずに、誤りを人に知らせてください。委譲先の担当は、報告で返します`);
-    pass();
+      emit("deny", `.codiel/config.json が不正なため、${phase} 中の書き込みを拒否しました。テストの保護の対象を決められません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`);
+    const testsDir = config.testsDir;
+    const testEdit = (phase === "test-loop" || phase === "fix-loop") && st.testEdit === true;
+    if (!testEdit && (underDir(repoRel, testsDir) && /(^|\/)(spec|cases)\.md$/.test(repoRel) || recordedTests(path3.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)).has(repoRel))) {
+      let next = "テストを変えずに実装を直してください。test-loop で原因がテスト側にあると確かめた broken と、fix-loop でテストに向く所見は、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します。それ以外でテストの誤りが疑われるときは、書き換えずに人に知らせてください";
+      if (phase === "intent-sync")
+        next = "書かずに、人に知らせてください。どのフェーズへ戻すかは人が決めます";
+      else if (phase === "pr" || phase === "review")
+        next = "書かずに、fix-loop の所見として直してください";
+      else if (phase === "triage" || phase === "finalize")
+        next = "書かずに、人に伝えて adjust で直してください";
+      if (sub && st.phases["fix-loop"]?.status === "passed")
+        next = "サブのマージの競合なら、git merge --abort で取り消し、<plugin-root>/skills/orchestrating-runs/references/phase-workflow.md の「マージ」に従って、競合の記録を --ruling で渡してから sub-reset --from fix-loop で修正に戻してください。それ以外は、書き換えずに人に知らせてください";
+      emit("deny", `テスト(${repoRel})の書き換えを拒否しました。${phase} 中にテストの期待値を変えると、テストの合格が意味を失います。${next}`);
+    }
   }
-  if (codielRel.startsWith(".codiel/"))
-    pass();
-  emit("ask", `フェーズ ${phase} 中の ${codielRel} への書き込みは想定外です。test-loop と review を経ずに PR へ出る変更になります。pr・review では fix-loop の所見として直し、triage・finalize では人に伝えて adjust で直してください`);
+  pass();
 } catch (e) {
-  emit("ask", `guard-write の内部エラー(フェイルクローズド): ${e.message}。hook の不具合として人に知らせてください`);
+  emit("deny", `guard-write の内部エラーで判定できないため、書き込みを拒否しました(${e.message})。書き方を変えて繰り返さず、hook の不具合として人に知らせてください`);
 }
-export {
-  isE2eReport
-};

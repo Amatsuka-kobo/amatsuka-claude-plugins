@@ -907,7 +907,7 @@ export interface DomainsRead {
  * 契約 §1 の検証 4 項目を満たさない値は `domains: null`(=「読めない」)にする。
  * 例外は投げない。警告が要らない呼び出し元は `readDomains` を使う。
  */
-// 読まなかった理由を、guard-write の問い合わせと check-intent-env の警告に届ける。
+// 読まなかった理由を、check-intent-env の警告に届ける。
 const OUTSIDE_ARCHITECTURE_WARNING =
   "ARCHITECTURE.md の実体が、metatron.config.json のあるフォルダの外にあるか通常のファイルでないため、ドメインマップを読みませんでした。"
 

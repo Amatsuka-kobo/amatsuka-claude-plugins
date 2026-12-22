@@ -17,49 +17,34 @@ import {
   subForPath
 } from "./lib.js"
 
+// この間は書き込みを止めない。intent-sync は test-loop の後なので含めない
 const DOC_PHASES = new Set<string | null>([
   "intent",
   "discuss",
   "design",
   "test-spec",
-  "dev-plan",
-  "intent-sync"
-])
-const CODE_PHASES = new Set<string | null>([
-  "workflow",
-  "test-code",
-  "implement",
-  "test-loop",
-  "fix-loop"
+  "dev-plan"
 ])
 // テストの保護を当てるフェーズ(設計書 §6.13.6)。test-code はテストを書くフェーズなので当てない。
 const TEST_GUARD_PHASES = new Set<string | null>([
   "workflow",
   "implement",
   "test-loop",
-  "fix-loop"
+  "fix-loop",
+  "intent-sync",
+  "pr",
+  "review",
+  "triage",
+  "finalize"
 ])
 
 // codiel の worktree(`.codiel/worktrees/<slug>/<名前>`。設計書 §6.6.3)の中のパス。
 // 1 つ目のグループは worktree のルートの相対パス、2 つ目はその worktree の中の相対パスである。
 const WORKTREE_REL_RE = /^(\.codiel\/worktrees\/[^/]+\/[^/]+)(?:\/(.*))?$/
 
-// §6.8 の docs/intents/** の規則。直下(domains/ を含まない)の *.md と、
-// domains/ 配下とで通すフェーズが異なるため、2 本の正規表現に分ける。
-// 大文字小文字を区別しない FS(macOS・Windows の既定)で、`docs/Intents/domains/` のような
-// 綴りで同じディレクトリへ書いて制限をすり抜けないよう、i フラグを付ける。
-const INTENT_DOC_RE = /^docs\/intents\/[^/]+\.md$/i
-const INTENT_DOC_PHASES = new Set<string | null>([
-  null,
-  "intent",
-  "intent-sync",
-  "triage",
-  // adjust の後の finalize も、triage の作業中と同じ intent 文書の書き込みを受ける
-  "finalize"
-])
-const INTENT_DOMAIN_RE = /^docs\/intents\/domains\/.+/i
-// 持続層の設計資料。書くのは intent-sync だけで、finalize の例外は付けない
-const INTENT_DESIGN_RE = /^docs\/intents\/design\/.+/i
+// §6.8 の docs/intents/**(直下の *.md、domains/、持続層の設計資料の design/)。フェーズを問わず通す。
+// 大文字小文字を区別しない FS(macOS・Windows の既定)で綴りを変えても同じに扱うよう、i フラグを付ける。
+const INTENT_DOC_RE = /^docs\/intents\/((domains|design)\/.+|[^/]+\.md$)/i
 
 // abs か、abs のまだ無い祖先のどれかが、指す先の無い symlink か
 function hasDanglingLink(abs: string): boolean {
@@ -117,13 +102,6 @@ function underDir(repoRel: string, dir: string): boolean {
   return dir === "." || repoRel.startsWith(`${dir}/`)
 }
 
-// E2E のレポート `<testsDir>/**/reports/**` か(設計書 §6.17.3・§6.17.6)。
-export function isE2eReport(repoRel: string, testsDir: string): boolean {
-  if (!underDir(repoRel, testsDir)) return false
-  const rest = testsDir === "." ? repoRel : repoRel.slice(testsDir.length + 1)
-  return /(^|\/)reports\//.test(rest)
-}
-
 // spec.md の frontmatter(先頭の `---` で囲む部分)の tests の値を返す(設計書 §6.13.5)。
 // 値はブロックの列(`- <パス>`)か、1 行の列(`[a, b]`)で書かれる。
 function frontmatterTests(text: string): string[] {
@@ -166,25 +144,6 @@ function recordedTests(testsRoot: string): Set<string> {
   return found
 }
 
-// intent 文書の frontmatter の parent(親 intent の slug)を読む。ファイルがあればその内容から、
-// 無ければ書き込む内容から読む。読めなければ null を返す
-function intentParent(abs: string, content: unknown): string | null {
-  let text = ""
-  try {
-    text = fs.readFileSync(abs, "utf8")
-  } catch {
-    text = typeof content === "string" ? content : ""
-  }
-  const lines = text.split(/\r?\n/)
-  if (lines[0]?.trim() !== "---") return null
-  for (const line of lines.slice(1)) {
-    if (line.trim() === "---") break
-    const m = /^parent:\s*(.+?)\s*$/.exec(line)
-    if (m) return m[1].replace(/^(['"])(.*)\1$/, "$2")
-  }
-  return null
-}
-
 // p が dir そのものか、その配下か
 function isUnder(p: string, dir: string): boolean {
   const rel = path.relative(dir, p)
@@ -194,8 +153,8 @@ function isUnder(p: string, dir: string): boolean {
   )
 }
 
-// `.codiel/config.json`。testsDir と runsDir を持つので、run の間に書き換えると、テストの保護と
-// run の文書の確認が外れる。codiel の worktree の写しも同じ形なので、パスの末尾で判定する。
+// `.codiel/config.json`。testsDir と runsDir を持つので、run の間に書き換えると、テストの保護が
+// 外れる。codiel の worktree の写しも同じ形なので、パスの末尾で判定する。
 // シンボリックリンクの別名は、論理パスと実体パスの両方で比べて塞ぐ。
 const CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i
 
@@ -247,7 +206,7 @@ try {
   // codielRel = codielRoot(`.codiel` を持つ最も近い祖先)基準。判定対象は
   // **ハーネス自身の運用資産の位置**(`.codiel/` 配下か)。
   // repoRel = repoRoot(git ルート)基準。判定対象は **intent 文書とテストの位置**
-  // (`state.intent` との一致と `docs/intents/**`、テストの保護と `<testsDir>/`。
+  // (`docs/intents/**`、テストの保護と `<testsDir>/`。
   // 設計書 §6.2.1・§6.3.1・§6.8・§6.13.6)。
   //
   // repoRoot と codielRoot は、git ルートの下のディレクトリでセッションを始めて
@@ -274,7 +233,7 @@ try {
   )
     emit(
       "deny",
-      ".codiel/config.json は書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためです。変更するときは、利用者が自分で変更してください"
+      ".codiel/config.json は書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護を外すのを防ぐためです。変更するときは、利用者が自分で変更してください"
     )
   if (!run) pass()
   // 書き込み先がサブ intent の worktree の中なら、そのサブの state で判定する。
@@ -291,8 +250,8 @@ try {
       )
     } catch (e) {
       emit(
-        "ask",
-        `サブ intent ${sub.slug} の state を読めないため、書き込みを判定できません(${(e as Error).message})。state を直さずに、人に state の不具合として知らせてください`
+        "deny",
+        `サブ intent ${sub.slug} の state を読めないため、書き込みを拒否しました(${(e as Error).message})。テストの保護を当てるフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`
       )
     }
     // state の形が欠けていると、フェーズの規則を当てられない
@@ -304,15 +263,8 @@ try {
       (st.phase !== null && typeof st.phases[st.phase] !== "object")
     )
       emit(
-        "ask",
-        `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを判定できません。state を直さずに、人に state の不具合として知らせてください`
-      )
-    // 進行中でないサブの worktree には、担当もオーケストレーターも書かない。
-    // 人の判断を待つ間に書き込みを通すと、テストの保護が外れる
-    if (st.status !== "active")
-      emit(
-        "ask",
-        `サブ intent ${sub.slug} は進行中ではありません(status: ${st.status})。人の判断を待ってください。worktree への書き込みは、<plugin-root>/skills/orchestrating-runs/references/phase-workflow.md の「人への確認」で resume --sub を呼んだ後に行います`
+        "deny",
+        `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを拒否しました。テストの保護を当てるフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`
       )
   }
   const phase = st.phase
@@ -322,7 +274,7 @@ try {
   const mainReal = realpathOrAncestor(mainRoot)
   const absReal = realpathOrAncestor(abs)
   // メインの作業ツリーとリポジトリの外(一時ディレクトリ・プラグインのデータ置き場など)は、run の
-  // 成果物ではないので判定しない。バックグラウンドのエージェントには ask に答える人がおらず、拒否になる(#574)。
+  // 成果物ではないので判定しない。run の間も、ほかのプラグインが外の一時ファイルを書けるようにする(#574)。
   // 比べるパスは 3 つある。字句で畳んだパス、実体パス、生のパスを 1 区切りずつ実体へたどったパス(symlink の後ろの `..`)である。
   // 3 つとも外にあるときだけ通す。`.codiel/worktrees` が外への symlink でも、その実体の配下は中とみなす。
   // 大文字小文字と Unicode の正規化を区別しない FS では、綴りを変えたパスが同じファイルを指す。外とみなさないよう、比べる前にそろえる。
@@ -389,35 +341,8 @@ try {
   const codielRel = wt ? (wt[2] ?? "") : toPosix(path.relative(mainRoot, abs))
   const repoRel = wt ? (wt[2] ?? "") : toPosix(path.relative(repoRoot, absReal))
 
-  // §6.8 の判定順序: まず state.intent のファイルかを見る。当たればすべての
-  // フェーズで通す(run 途中の原文追記、review/finalize での派生文の反映)。
-  // 比べるのは repoRoot 相対のパスとの完全一致である(§6.8)。
-  // フェーズを始める前のサブは、worktree に何も書かない
-  if (sub && phase === null)
-    emit(
-      "ask",
-      `サブ intent ${sub.slug} は、まだフェーズを始めていません。worktree への書き込みは、start-phase の後に行います`
-    )
-  // サブの worktree の中の同じパスは、親の intent 文書ではない
-  if (!sub && run.state.intent === repoRel) pass()
-  // Workflow モードでは、サブ intent の文書も同じに扱う。workflow フェーズでの status の更新と、
-  // review・fix-loop での書き戻しを通す。登録の前(discuss まで)のサブ intent は、
-  // frontmatter の parent が run の slug と一致することで見分ける
-  if (run.state.mode === "workflow") {
-    if ((run.state.subs ?? []).some((e) => e.intent === repoRel)) pass()
-    // 判定の材料が書き込む内容なので、サブ intent を書くフェーズ(親の intent と discuss)に限る。
-    // 置き場は、大文字小文字を区別して照らす
-    if (
-      !sub &&
-      (run.state.phase === "intent" || run.state.phase === "discuss") &&
-      /^docs\/intents\/[^/]+\.md$/.test(repoRel) &&
-      intentParent(abs, input.tool_input?.content) === run.state.runId
-    )
-      pass()
-  }
-
   // testsDir と runsDir(設計書 §6.13.4)。不正な設定では null にし、それに頼る規則だけを外すか、
-  // コード系フェーズでは ask にする(フェイルクローズド)。
+  // テストの保護を当てるフェーズでは deny にする(フェイルクローズド)。
   let config: { testsDir: string; runsDir: string } | null = null
   let configError = ""
   try {
@@ -426,40 +351,15 @@ try {
     configError = (e as Error).message
   }
 
-  // 次に docs/intents/** の規則を当てる。DOC_PHASES の分岐(直後)は docs/ 全体を
-  // 通してしまうため、design/** と domains/** への書き込みはそれより先に判定する。
-  if (INTENT_DESIGN_RE.test(repoRel)) {
-    if (phase === "intent-sync") pass()
-    emit(
-      "ask",
-      `設計資料(${repoRel})への書き込みは intent-sync フェーズの担当です(現在のフェーズ: ${phase})`
-    )
-  }
-  if (INTENT_DOMAIN_RE.test(repoRel)) {
-    if (phase === "intent-sync") pass()
-    // finalize の作業中(triage が passed で、finalize がまだ status を awaiting_outcome にしていない間)は、
-    // 最後の intent-sync より後に出た失敗の記録を持続層へ写す。finalize は start-phase を呼ばないので、
-    // この間の phase は adjust-end が書いた finalize のままである。adjust を通らない run では triage のままである。
-    if (st.phases.triage?.status === "passed" && !sub) pass()
-    emit(
-      "ask",
-      `持続層(${repoRel})への書き込みは intent-sync フェーズの担当です(現在のフェーズ: ${phase})`
-    )
-  }
-  if (INTENT_DOC_RE.test(repoRel)) {
-    if (INTENT_DOC_PHASES.has(phase)) pass()
-    emit(
-      "ask",
-      `intent 文書(${repoRel})への書き込みはこのフェーズでは想定していません(現在のフェーズ: ${phase})。${sub ? "サブでは書かずに、報告で返してください" : "run の外の intent 文書を書けるのは、フェーズを始める前と intent・intent-sync・triage・finalize です"}`
-    )
-  }
+  // docs/intents/** は git で戻せるので、フェーズを問わず通す
+  if (INTENT_DOC_RE.test(repoRel)) pass()
 
   // phase が null(intent を始める前)と intent〜dev-plan の間は、書き込みを止めない(#578)。
   // PR へ進む run では、この間に書いたコードも後の implement・test-loop・review を通る。
   // 文書の外のファイルをゲートの後にコミットしたときは、次の start-phase が止める
-  if (phase === null || (DOC_PHASES.has(phase) && phase !== "intent-sync"))
-    pass()
-  // intent-sync は test-loop の後にあるので、test-loop を経ないコードが PR へ出ないよう確かめる
+  if (phase === null || DOC_PHASES.has(phase)) pass()
+
+  // 次の範囲は、テストの保護より先に通す
   if (phase === "intent-sync") {
     if (codielRel.startsWith(".codiel/") || codielRel.startsWith("docs/"))
       pass()
@@ -471,69 +371,61 @@ try {
       (underDir(repoRel, config.testsDir) || underDir(repoRel, config.runsDir))
     )
       pass()
-    emit(
-      "ask",
-      `文書フェーズ(${phase})中にコード領域 ${codielRel} へ書き込もうとしています。intent-sync は test-loop の後なので、ここで変えたコードはテストを経ずに PR へ出ます。書かずに、人に知らせてください。コードの変更なら、どのフェーズへ戻すかは人が決めます`
-    )
-  }
-  if (CODE_PHASES.has(phase)) {
-    // テストの保護(設計書 §6.13.6)。
-    // 期待結果(spec.md・cases.md)と記録されたテストは test-spec と test-code が書くもので、
-    // コードを直すフェーズで書き換えると、テストを実装に合わせる改竄になりうる。
-    // test-loop(broken の修正)と fix-loop(所見がテストに向くとき)は set-test-edit で保護を外せる。
-    if (TEST_GUARD_PHASES.has(phase)) {
-      // 保護の対象を決められないので、このフェーズの書き込みをすべて止める(フェイルクローズド)
-      if (!config)
-        emit(
-          "ask",
-          `.codiel/config.json が不正なため、${phase} 中の書き込みがテストの保護に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`
-        )
-      const testsDir = config.testsDir
-      const testEdit =
-        (phase === "test-loop" || phase === "fix-loop") && st.testEdit === true
-      if (
-        !testEdit &&
-        ((underDir(repoRel, testsDir) &&
-          /(^|\/)(spec|cases)\.md$/.test(repoRel)) ||
-          // サブの test-code が記録したテストは、マージの前はサブの worktree にしか無い
-          recordedTests(
-            path.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)
-          ).has(repoRel))
-      )
-        emit(
-          "ask",
-          `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)。テストを変えずに実装を直してください。test-loop で原因がテスト側にあると確かめた broken と、fix-loop でテストに向く所見は、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します。それ以外でテストの誤りが疑われるときは、書き換えずに人に知らせてください`
-        )
-    }
-    // run の文書(設計書 §6.17.6)。書くのは文書フェーズだけなので、コード系フェーズの委譲が
-    // <runsDir>/ を書き換えたら、実行モードによらず人に確かめる。
-    // E2E のレポートは runsDir と testsDir が重なる設定でもオーケストレーターが書けるよう、対象外にする。
-    // runsDir を決められなければ、test-code を含むコード系フェーズの書き込みをすべて止める。
+  } else if (
+    (phase === "pr" ||
+      phase === "review" ||
+      phase === "triage" ||
+      phase === "finalize") &&
+    codielRel.startsWith(".codiel/")
+  )
+    pass()
+
+  // テストの保護(設計書 §6.13.6)。
+  // 期待結果(spec.md・cases.md)と記録されたテストは test-spec と test-code が書くもので、
+  // コードを直すフェーズで書き換えると、テストを実装に合わせる改竄になりうる。
+  // test-loop(broken の修正)と fix-loop(所見がテストに向くとき)は set-test-edit で保護を外せる。
+  if (TEST_GUARD_PHASES.has(phase)) {
+    // 保護の対象を決められないので、このフェーズの書き込みをすべて止める(フェイルクローズド)
     if (!config)
       emit(
-        "ask",
-        `.codiel/config.json が不正なため、${phase} 中の書き込みが run の文書(runsDir)に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`
+        "deny",
+        `.codiel/config.json が不正なため、${phase} 中の書き込みを拒否しました。テストの保護の対象を決められません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`
       )
+    const testsDir = config.testsDir
+    const testEdit =
+      (phase === "test-loop" || phase === "fix-loop") && st.testEdit === true
     if (
-      underDir(repoRel, config.runsDir) &&
-      !isE2eReport(repoRel, config.testsDir)
-    )
+      !testEdit &&
+      ((underDir(repoRel, testsDir) &&
+        /(^|\/)(spec|cases)\.md$/.test(repoRel)) ||
+        // サブの test-code が記録したテストは、マージの前はサブの worktree にしか無い
+        recordedTests(
+          path.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)
+        ).has(repoRel))
+    ) {
+      let next =
+        "テストを変えずに実装を直してください。test-loop で原因がテスト側にあると確かめた broken と、fix-loop でテストに向く所見は、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します。それ以外でテストの誤りが疑われるときは、書き換えずに人に知らせてください"
+      if (phase === "intent-sync")
+        next =
+          "書かずに、人に知らせてください。どのフェーズへ戻すかは人が決めます"
+      else if (phase === "pr" || phase === "review")
+        next = "書かずに、fix-loop の所見として直してください"
+      else if (phase === "triage" || phase === "finalize")
+        next = "書かずに、人に伝えて adjust で直してください"
+      // サブの fix-loop が passed の後に書くのは、マージの競合の解消である
+      if (sub && st.phases["fix-loop"]?.status === "passed")
+        next =
+          "サブのマージの競合なら、git merge --abort で取り消し、<plugin-root>/skills/orchestrating-runs/references/phase-workflow.md の「マージ」に従って、競合の記録を --ruling で渡してから sub-reset --from fix-loop で修正に戻してください。それ以外は、書き換えずに人に知らせてください"
       emit(
-        "ask",
-        `run の文書(${repoRel})は文書フェーズで書きます(${phase} 中の変更は想定外)。run の文書は書き換えずに、誤りを人に知らせてください。委譲先の担当は、報告で返します`
+        "deny",
+        `テスト(${repoRel})の書き換えを拒否しました。${phase} 中にテストの期待値を変えると、テストの合格が意味を失います。${next}`
       )
-    // ドメインの境界は確かめない(#585)。範囲の外の変更は git で戻せ、後の test-loop と review を通る
-    pass()
+    }
   }
-  // pr / review / triage / finalize
-  if (codielRel.startsWith(".codiel/")) pass()
-  emit(
-    "ask",
-    `フェーズ ${phase} 中の ${codielRel} への書き込みは想定外です。test-loop と review を経ずに PR へ出る変更になります。pr・review では fix-loop の所見として直し、triage・finalize では人に伝えて adjust で直してください`
-  )
+  pass()
 } catch (e) {
   emit(
-    "ask",
-    `guard-write の内部エラー(フェイルクローズド): ${(e as Error).message}。hook の不具合として人に知らせてください`
+    "deny",
+    `guard-write の内部エラーで判定できないため、書き込みを拒否しました(${(e as Error).message})。書き方を変えて繰り返さず、hook の不具合として人に知らせてください`
   )
 }

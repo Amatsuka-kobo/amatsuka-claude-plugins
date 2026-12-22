@@ -305,7 +305,7 @@ repoRoot からの相対パスで書きます。値は、空でない文字列�
 `*.ghe.com` 以外のホストで運用する GitHub Enterprise Server も指定できません。
 
 run が active・awaiting_human の間は、hook が `.codiel/config.json` への書き込みを拒みます。
-run の途中で書き換えると、テストの保護と run の文書の確認が外れます。進行中の作業の単位が使う値とも食い違います。
+run の途中で書き換えると、テストの保護が外れます。進行中の作業の単位が使う値とも食い違います。
 `testsDir` と `runsDir` を書き換えるのは、run を止めるか終えてからにしてください。
 値を書き換えると `.gitignore` の E2E の行が合わなくなり、`/codiel:run` が止まります。そのときは
 `/codiel:init` をやり直すと新しい行が足されます。古い行は残るので、消すかどうかは利用者が決めてください。
@@ -441,7 +441,7 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 - 別のセッションで、別の親 run を同時に進めることはできません。
 - リモートに残ったサブのブランチは、finalize で消しません。
 - サブの担当とオーケストレーターは、`cd` の後に `git` を呼ぶコマンドを使います。Claude Code は、この形のコマンドに許可の確認を出します。サブ3件の run で、67回と92回出ました。ほかの操作への確認を合わせると、1本の run で590〜730回でした。
-- 同時に進めたサブが同じファイルに行を足すと、親ブランチへ入れる前の取り込みで競合します。競合したテスト仕様をオーケストレーターが直すときは、hook が確認を出します。
+- 同時に進めたサブが同じファイルに行を足すと、親ブランチへ入れる前の取り込みで競合します。テスト仕様か記録したテストが競合したときは、取り込みを取り消し、そのサブをレビューと修正に戻して担当が直します。
 - サブの中の作業の単位は、報告をファイルに残しません。要約だけが、サブの state に残ります。サブの E2E の実行は、`results.json` と、失敗したときの `failure.md` だけを残します。テストが失敗することを確かめる実行では、`failure.md` も残しません。
 
 #### hook のガードが止めるもの・止めないもの
@@ -449,8 +449,8 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 codiel の hook(guard-bash・guard-write)は、AI の誤操作を止める安全網です。意図的な回避は防ぎません。
 PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の API だけです。`glab` と `bee` での投稿は検査しません。`git push` は、どのサービスでも検査します。
 
-- 止めるもの: AI が Write・Edit・Bash を通常の書き方で使ったときの、保護対象(`state.json`・run 中の `.codiel/config.json` など)への変更と、フェーズに合わない GitHub への投稿や push です。`state.json` と `.codiel/config.json` への書き込みは拒否します。担当のドメインの範囲の外への書き込みは確認せず、範囲は担当への契約が守ります。`rm`、`cd` の後の相対パス、引用符で囲んだ引数も対象です。symlink を通したパスは、`state.json` と、Edit・Write による `.codiel/config.json` の書き換えだけが対象です。
-- `.codiel/config.json` は `testsDir` と `runsDir` を持ちます。書き換えるとテストの保護と run の文書の確認が外れるので、run が active・awaiting_human の間は、Edit・Write と、Bash のリダイレクト・`tee`・`sed -i`・`cp`・`mv`・`rm`・`dd`・`install` による書き込みを拒みます。run を止めた後と終えた後は通します。
+- 止めるもの: AI が Write・Edit・Bash を通常の書き方で使ったときの、保護対象(`state.json`・run 中の `.codiel/config.json` など)への変更と、フェーズに合わない GitHub への投稿や push です。`state.json` と `.codiel/config.json` への書き込みと、implement から後のフェーズ(Workflow モードの workflow フェーズを含む)での記録したテストとテスト仕様の書き換えは拒否します。test-loop と fix-loop で `set-test-edit` を呼んでいる間と、intent-sync での仕様の置き場への書き込みは通します。担当のドメインの範囲の外への書き込みは確認せず、範囲は担当への契約が守ります。`rm`、`cd` の後の相対パス、引用符で囲んだ引数も対象です。symlink を通したパスは、`state.json` と、Edit・Write による `.codiel/config.json` の書き換えだけが対象です。
+- `.codiel/config.json` は `testsDir` と `runsDir` を持ちます。書き換えるとテストの保護が外れるので、run が active・awaiting_human の間は、Edit・Write と、Bash のリダイレクト・`tee`・`sed -i`・`cp`・`mv`・`rm`・`dd`・`install` による書き込みを拒みます。run を止めた後と終えた後は通します。
 - push と PR の作成は、`git push`・`gh pr create` のほかの書き方も同じフェーズの条件で止めます。push とみなすのは、コミットを運ぶ書き込みだけです。止めるのは次の書き方です。
   - `gh api` と `curl` で GitHub の API に送る PR の作成(`repos/<owner>/<repo>/pulls` への POST、GraphQL の `createPullRequest`)
   - `gh api` と `curl` で GitHub の API に送る、コミットを運ぶ書き込み
@@ -485,7 +485,7 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - `grep "git push origin main" docs`
   - 拒まれたときは、メッセージを Write ツールでファイルに書いて `git commit -F <ファイル>` で渡してください。
 - フェーズの判定に使う push は、字句解析で読んだコマンドの起動だけを数えます。引用符の中や引数の中の `git push`、`git checkout -b fix/git-push` のようなブランチ名の `git-push` は、push と読みません。`git-push` の語は、コマンドの位置と `xargs`・`find -exec` の後ろだけを読みます。引用符で囲まない `echo git push` の並びと、`xargs` の後ろの語は push とみなすので、push できないフェーズでは引用符で囲んでください。止めた adjust の run がある間も同じです。
-- finalize の間に Bash で製品のファイルを書き換えてコミットすることは止めません。Edit・Write による書き込みは guard-write が確認を出しますが、Bash は書き込み先を字句で特定できず、finalize には intent の更新のコミットと E2E のレポートを消す `git rm` の正当な手順があるためです。
+- finalize の間に製品のファイルを書き換えてコミットすることは止めません。guard-write が拒否するのはテストの書き換えなどに限ります。変更は git で戻せて、ベースブランチへは人がマージします。
 - パスの解釈が割れるとき(字句で畳んだパスと、symlink を辿った実体のパス)は、どちらかで保護対象に当たれば拒否します。
 
 ### `/codiel:test [<testsDir> からの相対パス>]`

@@ -1899,9 +1899,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (!rawIntent) fail("--intent が必要です")
     if (path.isAbsolute(rawIntent))
       fail(`--intent には repoRoot 相対のパスを渡してください: ${rawIntent}`)
-    // guard-write は正規化した repoRoot 相対のパスと完全一致で比べるので、`./` などを
-    // 落としてから記録する。置き場は docs/intents/ 直下の *.md に限る(設計書 §6.3.1)。
-    // それ以外を受け付けると、そのファイルへの書き込みが全フェーズで通ってしまう。
+    // `./` などを落としてから記録する。置き場は docs/intents/ 直下の *.md に限る(設計書 §6.3.1)。
+    // guard-write がフェーズを問わず通すのは、docs/intents/ の下だけである。
     const intent = path.posix.normalize(rawIntent.replaceAll("\\", "/"))
     if (!INTENT_PATH_RE.test(intent))
       fail(

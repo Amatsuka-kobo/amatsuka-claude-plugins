@@ -480,8 +480,6 @@ test("R11: 内容が読めなくても重複の警告は返す", () => {
 //
 // 到達の可否は経路ごとに次で固定する。ここを「警告は捨ててよい」と読める形に緩めない。
 // - lib の読み取り(この test)   : `readDomainsResult` は返す / `readDomains` は落とす
-// - guard-write(PreToolUse hook): ask の理由に添う。素通し時は出す口が無く届かない
-//   (`__test__/guard-write.test.ts` の「重複ブロック…ask の理由に警告が添う」で固定)
 // - skills の検証コマンド        : `readDomainsResult` を呼び、完了報告へ出す
 test("R11: 警告は readDomainsResult で届き、readDomains では落ちる(経路の固定)", () => {
   const root = mkTmp("lib-domains-wrapper-")

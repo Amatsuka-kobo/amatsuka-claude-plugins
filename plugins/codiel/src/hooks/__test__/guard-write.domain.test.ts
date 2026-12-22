@@ -41,7 +41,7 @@ test("ドメインマップに無い domain 名でも、外を指す ARCHITECTUR
   expect(hook(root, "Write", path.join(root, "src/a.ts"))).toBe(null)
 })
 
-test("domain を持つ state でも、spec.md と cases.md はテストの保護で ask になる", () => {
+test("domain を持つ state でも、spec.md と cases.md はテストの保護で deny になる", () => {
   const root = setupRun()
   advanceToImplement(root)
   writeArchitecture(root, DOMAINS)
@@ -54,7 +54,7 @@ test("domain を持つ state でも、spec.md と cases.md はテストの保護
       "Edit",
       path.join(root, `docs/codiel/tests/units/x.ts/${f}`)
     )
-    expect(r?.permissionDecision).toBe("ask")
-    expect(r?.permissionDecisionReason).toMatch(/test-spec と test-code/)
+    expect(r?.permissionDecision).toBe("deny")
+    expect(r?.permissionDecisionReason).toMatch(/テストの期待値/)
   }
 })
