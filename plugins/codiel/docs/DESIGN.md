@@ -5,8 +5,8 @@
 それを支える skills / hooks / docs の設計。起点は GitHub Issue に限らず、Issue 番号・
 確定済み intent 文書のパス・省略のいずれからも始められる(§2)。
 
-各フェーズの成果物は、人の承認(intent・discuss・design)と、review フェーズの観点別のレビューと
-fix-loop で確かめる。人の承認は、intent・discuss・design の手順(AskUserQuestion)が担う。
+各フェーズの成果物は、人の承認(intent・discuss)と、design の1回のレビューと、review フェーズの観点別のレビューと
+fix-loop で確かめる。人の承認は、intent・discuss の手順(AskUserQuestion)が担う。
 `pass-gate` が確かめるのはフェーズの状態で、人が承認した証拠は受け取らず、記録もしない。hooks も承認の有無を見ない。
 フェーズの遷移は `codiel-state` が機械的に検証し、書き込みと投稿は hooks が止める。
 AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-state` と hooks が抑え、承認を得ずに先へ進むことは手順が抑える(§18)。
@@ -196,7 +196,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
   `GATED`(`pass-gate` で通すフェーズ)は intent / workflow / design / test-spec / dev-plan / test-code /
   implement / test-loop / intent-sync / fix-loop の 10 フェーズである。discuss・pr・review・triage は
   `complete-phase` で、finalize は `codiel-state finalize` で進む。adjust は `adjust-start` と `adjust-end` だけで出入りする。
-  `pass-gate` は成果物の中身を検査しない。成果物は、人の承認(intent・discuss・design)と、
+  `pass-gate` は成果物の中身を検査しない。成果物は、人の承認(intent・discuss)と、design の1回のレビューと、
   review フェーズの観点別のレビューと fix-loop が確かめる。人が見ない test-spec と dev-plan の誤りは、
   review が受け入れ基準と照らすときに見つかる。
   `pass-gate` は、フェーズが `in_progress` であることを確かめ(workflow は全サブのマージも確かめ)、

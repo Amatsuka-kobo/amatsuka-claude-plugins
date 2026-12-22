@@ -2,7 +2,7 @@
 
 `design.md` を書き終えたら、`pass-gate design` の前に次を行う。回答待ちの `mark-ask design --slug <slug>` と `resume` は `../SKILL.md` に従う。
 
-1. `design.md` を1回だけレビューする。指摘と採否は `.codiel/runs/<slug>/steps/design-review/review.md` に書く。このファイルがあるときはレビューし直さず、採った指摘が `design.md` に反映されているかを確かめて残りを反映する。
+1. `design.md` を1回だけレビューする。指摘と採否は `.codiel/runs/<slug>/steps/design-review/review.md` に書く。再開で出し直したレビューの委譲があるときは、新しい単位を作らずその返答を使う。このファイルがあるときはレビューし直さず、採否の無い指摘に手順1.3の形で採否と理由を付け、採った指摘が `design.md` に反映されているかを確かめて残りを反映する。
    1. 読み取りだけの単位を1つ作る。契約の読むスキルは `writing-design-docs`、観点ファイルは「なし」とし、入力ファイルに `design.md` と `discussion.md` を渡す。作業内容には次の観点を書く。
       - 「状態: 決定」の論点がすべて設計に反映されているか。
       - 決定と食い違う方針が無いか。
