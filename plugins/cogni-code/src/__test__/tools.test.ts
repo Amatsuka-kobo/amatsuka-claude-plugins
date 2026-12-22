@@ -173,7 +173,9 @@ test("診断の取り方を、方法ごとの文面で書く", async () => {
 test("判定できなかったファイルは「判定できなかった」と書き、「指摘なし」とは書かない", async () => {
   const s = setup({ user: [{ args: [] }] })
   const text = await s.run([s.write("a.txt", "ERR")])
-  expect(text).toContain("言語サーバーから診断が届かず、判定できなかった")
+  expect(text).toContain(
+    "言語サーバーから診断が届かず、判定できなかった。エラーが無いときに通知を送らない言語サーバーもある。その言語の検査コマンドなど、別の手段で確かめる"
+  )
   expect(text).not.toContain("指摘なし")
 })
 
@@ -390,7 +392,14 @@ test("複数のファイルの通知待ちは、残り時間をファイルを�
   const files = ["a.txt", "b.txt", "c.txt"].map((name) => s.write(name, "ERR"))
   const sections = (await s.run(files)).split("\n\n")
   expect(sections).toHaveLength(3)
-  for (const section of sections) expect(section).toContain("判定できなかった")
+  // 1件目は、待ち2回の上限まで待っても届かない。後ろの2件は、合計の上限に当たる
+  expect(sections[0]).toContain("別の手段で確かめる")
+  for (const section of sections.slice(1)) {
+    expect(section).toContain(
+      "1回の呼び出しで待てる時間の合計を使い切ったので、判定できなかった。このファイルだけを渡して、もう1度呼ぶ"
+    )
+    expect(section).not.toContain("別の手段で確かめる")
+  }
   // pushBudgetMs は 400、待ち1回は 150。共有していれば、開き直しは1件目だけで起こる
   const log = fs.readFileSync(path.join(s.logDir, "0.jsonl"), "utf8")
   expect(log.split('"textDocument/didClose"').length - 1).toBe(1)

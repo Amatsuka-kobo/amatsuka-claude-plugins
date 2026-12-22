@@ -306,10 +306,22 @@ describe("hover", () => {
     })
     const file = s.write("a.txt", TEXT)
     const lines = body(await s.tools.hover({ file, line: 3, symbol: "foo" }))
+    // エラーが無いときに通知を送らない言語サーバーがあるので、読み込みが終わっていないとは言い切らない
+    expect(lines[0]).toBe(
+      "診断の通知が届かず、読み込みが終わったかを確かめられない。結果が欠けているかもしれない"
+    )
+    expect(lines).toContain("  | type of foo")
+  })
+
+  test("通知待ちで、やり直しても (loading...) が含まれていたら、読み込みが終わっていない旨を添える", async () => {
+    const s = setup({
+      args: ["--diag=push", "--lsp=all", "--hover-loading=5"]
+    })
+    const file = s.write("a.txt", TEXT)
+    const lines = body(await s.tools.hover({ file, line: 3, symbol: "foo" }))
     expect(lines[0]).toBe(
       "読み込みが終わっておらず、結果が欠けているかもしれない"
     )
-    expect(lines).toContain("  | type of foo")
   })
 
   test("言語サーバーが $/progress で作業中なら、索引の作成中の旨を添える", async () => {
@@ -1453,6 +1465,7 @@ describe("結果の行の偽装", () => {
     "…(出力の上限を超えたので打ち切り)",
     "…ほか999件",
     "読み込みが終わっておらず、結果が欠けているかもしれない",
+    "診断の通知が届かず、読み込みが終わったかを確かめられない。結果が欠けているかもしれない",
     "実装: 言語サーバー fake0 は implementation に対応していない"
   ]
   /** 引用の印(字下げの後の「| 」)で始まらない行のうち、偽の文面と一致するもの */
