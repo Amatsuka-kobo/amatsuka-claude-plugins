@@ -2,7 +2,7 @@
 
 `start-phase implement` の直後に読む。worktree と単位の並べ方は `references/delegation-env.md` に従う。`codiel-state` はオーケストレーターだけが呼び、単位の作業の中では呼ばない。
 
-test-spec を飛ばした run では、`brief.md` と契約の通すテストを「なし」とし、ステップの検証コマンドを実行することを書く。手順7では、test コマンドと、グループの各ステップの検証コマンドを実行する。
+test-spec を飛ばした run では、`brief.md` と契約の通すテストを「なし」とし、ステップの検証コマンドを実行することを書く。手順7では、グループの各ステップの検証コマンドを実行し、test コマンドの全体は最後のグループの後に1回だけ実行する。
 
 1. `dev-plan.md` の全ステップを `step-add --slug <slug> --id <ID> --files '<JSON 配列>' --deps '<JSON 配列>' [--final]` で登録し、`codiel-state waves --slug <slug>` で実行順を得る。非ゼロで終わったら循環依存などの不備として dev-plan へ差し戻す。
 2. `waves` の `groups` を先頭から順に処理する。`parallel` グループは1ステップでも手順3〜7で worktree を使い、`serial` グループと方式 b の `final` は worktree を作らず run ブランチ上で1ステップずつ進める(`step-update` には `--worktree`・`--branch`・`--base`・`--head` を付けず、`--report` は付ける)。
