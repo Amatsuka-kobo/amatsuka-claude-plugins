@@ -1,6 +1,6 @@
 # サブ intent の作業の契約
 
-Workflow が起動したサブの担当・観点のレビュアー・test-spec のレビュアー・test-code のレビュアー・修正の担当は、依頼文が名指しした役割のセクションと「全役割に共通の規律」に従う。フェーズの進め方は、標準の run の手順ファイルと読むスキルに従い、この契約が定める違いだけを変える。手順ファイル・読むスキルとこの契約が食い違うときは、この契約に従う。
+Workflow が起動したサブの担当・観点のレビュアー・test-spec のレビュアー・test-code のレビュアー・implement のレビュアー・修正の担当は、依頼文が名指しした役割のセクションと「全役割に共通の規律」に従う。フェーズの進め方は、標準の run の手順ファイルと読むスキルに従い、この契約が定める違いだけを変える。手順ファイル・読むスキルとこの契約が食い違うときは、この契約に従う。
 
 ## 記号
 
@@ -38,7 +38,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | コミットの件名の末尾の `(<slug>)` | `(<親> <サブ>)` |
 | オーケストレーター・本体・作業者・委譲先 | 自分 |
 | 本文の §0 が解く値(`testsDir`・`runsDir`・実行モード・ARCHITECTURE・ドメインマップ) | 「前提の値」 |
-| 本文の §2.1 のコミットの決まり | 文書のフェーズでは、`pass-gate` を通した直後に、そのフェーズの文書だけをコミットする。test-spec と dev-plan は、両方の `pass-gate` を通した後にコミットする。コードのフェーズでは、単位ごとにコミットする |
+| 本文の §2.1 のコミットの決まり | 文書のフェーズでは、`pass-gate` を通した直後に、そのフェーズの文書だけをコミットする。test-spec と dev-plan は、両方の `pass-gate` を通した後(test-spec を飛ばすサブは dev-plan の `pass-gate` の後)にコミットする。コードのフェーズでは、単位ごとにコミットする |
 | 本文の §2.1 の pr フェーズの前の確認 | test-loop の `pass-gate` の前に `cd "<wt>" && git status --short` を確かめ、未コミットの run の成果物をコミットする。`start-phase pr` の前にも確かめ、未コミットのファイルが残っていたら、コミットせずに `undecided` で返す |
 | 本文の §3 の作業の契約・読むスキルの言う「作業の契約」 | この契約を指す。この契約は、単位の報告の要約の記録、`codiel-state` の呼び出し、文書のコミットを作業に含める |
 | `brief.md` | 無い。`brief.md` が渡すとされる値は、自分で読んで解く |
@@ -60,10 +60,11 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 単位の記録
 
-- 単位の報告は、ファイルに書かず、`step-update … --status reviewing --summary <要約>` で渡す。要約には、手順ファイルが報告に求める項目のうち、実行したテストと結果、Red の確認の結果、残った実装で通るケースの ID、未実行のテスト、環境の失敗の有無、整理のコミットを書く。
+- 単位の報告は、ファイルに書かず、`step-update … --status reviewing --summary <要約>` で渡す。要約には、手順ファイルが報告に求める項目のうち、実行したテストと結果、Red の確認の結果、intent が名指ししたテストの直す前と後の結果、残った実装で通るケースの ID、未実行のテスト、環境の失敗の有無、整理のコミットを書く。
 - 修正のラウンドの後の要約にも、直した箇所だけでなく、その単位のすべてのケースの今の結果を書く。
 - 要約は一重引用符で囲み、一重引用符・`$`・バッククォート・バックスラッシュ・改行を含めない。下の「Bash の書き方」の、引数に書かない並びも含めない。テストの名前がその並びを含むときは、ケースの ID で書く。
 - `--report` は付けない。
+- test-code でどの `spec.md` の `tests` にも無いテストを直したときは、報告をそのコミットのメッセージの本文に書く。
 - 手順ファイルが単位の `report.md` を読むと定める箇所では、`get` で読んだ state の単位の `summary` を使う。
 - E2E の実行では、`results.json` と、失敗した実行の `failure.md` を書く。`summary.md` は書かない。test-code の Red の確認の実行では、`failure.md` も書かない。回帰の報告に載せる E2E のリンクは、`failure.md` か、実行ごとのディレクトリにする。
 
@@ -120,7 +121,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | --- | --- | --- |
 | サブの担当 | `start-phase pr` の直後 | `vcs-<vcs>.md` と、「課題にラベルを付ける」「PR の本文に書く課題」を呼ぶ `ticket-<ticket>.md` |
 | 修正の担当 | 「始め方」の手順2の前 | `vcs-<vcs>.md` |
-| 観点のレビュアー・test-spec のレビュアー・test-code のレビュアー | 読まない | なし |
+| 観点のレビュアー・test-spec のレビュアー・test-code のレビュアー・implement のレビュアー | 読まない | なし |
 
 親の run とサブの担当で形が違う操作は、ファイルの「サブの担当」の項の形で書く。
 
@@ -152,8 +153,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 人に聞く場面と、決めずに返す場面
 
-- 手順ファイルと読むスキルが人への確認を求める場面では、新しい画面名と下の「人に聞かず」の場面を除き、問いと候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ>` を呼んでから、`awaiting-human`(`ask.kind` は `confirm`)で返す。
-- 新しい画面名は決めない。候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ>` を呼んでから、`awaiting-human`(`ask.kind` は `screen-name`)で返す。裁定を受けたら、文書の候補の行を決まった名前に書き換える。
+- 手順ファイルと読むスキルが人への確認を求める場面では、下の「人に聞かず」の場面を除き、問いと候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ>` を呼んでから、`awaiting-human`(`ask.kind` は `confirm`)で返す。
 - 次の場面では、人に聞かず、サブの state に触れずに `undecided` で返す。`reason` に、問いと選択肢の材料を書く。
   - 任された範囲の外の判断が要るとき
   - 作業を進められないとき
@@ -188,7 +188,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### フェーズごとに読むもの
 
-フェーズは表の上から順に進める。`start-phase <フェーズ>` の直後に、そのフェーズの手順ファイルを読む。in_progress のフェーズから続けるときは、`start-phase` を呼び直さず、手順ファイルと読むスキルを読んでから続ける。読むスキルは `<plugin-root>/skills/<スキル名>/SKILL.md` にある。
+フェーズは表の上から順に進める。`start-phase <フェーズ>` の直後に、そのフェーズの手順ファイルを読む。test-spec・dev-plan の手順ファイルは、`start-phase test-spec` を呼ぶ前に読む。in_progress のフェーズから続けるときは、`start-phase` を呼び直さず、手順ファイルと読むスキルを読んでから続ける。読むスキルは `<plugin-root>/skills/<スキル名>/SKILL.md` にある。
 
 | フェーズ | 手順ファイル | 読むスキル |
 | --- | --- | --- |
@@ -201,8 +201,9 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 標準の run との違い
 
-- design では、設計ウォークスルーを行わない。新しい画面名の確認は、design の `pass-gate` の前に行う。`scale` が `light` のサブでは、test-spec の中で行う。
-- test-spec と dev-plan は、先に両方の `start-phase` を呼んでから文書を書く。`spec.md`・`cases.md`・`dev-plan.md` は、両方の `pass-gate` を通した後にコミットする。
+- design では、設計ウォークスルーを行わない。
+- test-spec を作るサブでは、test-spec と dev-plan の両方の `start-phase` を先に呼んでから文書を書く。`spec.md`・`cases.md`・`dev-plan.md` は、両方の `pass-gate` を通した後にコミットする。
+- test-spec を飛ばすと判定したサブと、test-spec の `verdict` が `SKIPPED` のサブは、`<手順>/phase-test-spec.md` の「テストを作るかの判定」の順に進める。
 - test-spec の仕様のディレクトリの `spec.md`・`cases.md` を書いた後、test-spec のゲートの前に、レビューを1回だけ行う。レビューの単位は作らない。
   - `<報告>/test-spec-review.md` が無ければ、`test-spec-review` で返す。Workflow が、別の担当(test-spec のレビュアー)にレビューさせる。
   - 依頼文に「test-spec のレビューの指摘」があれば、全件を `<報告>/test-spec-review.md` に書き、各指摘に採否と理由を付ける。指摘が0件なら「所見なし」と書く。受け入れ基準か、`design.md`(軽量では intent の `## 実装方針`)に書いた振る舞いを確かめるために要るケースを削る指摘は採らない。
@@ -216,6 +217,12 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
   - 採った指摘を `<wt>` の上で直してコミットし、Red の確認をし直す。
   - 最後に、`<報告>/test-code-review.md` の末尾へ `修正: 済み` の行を足す。指摘が0件のときと、採る指摘が0件のときも足す。
   - 続けるときに `<報告>/test-code-review.md` があれば、手順6の再開の決まりに従う。`steps/test-code-review/report.md` は、`修正: 済み` の行と読み替える。
+- implement の手順9では、レビューの単位を作らない。
+  - 全ステップを `merged` にした後、`<報告>/implement-review.md` が無ければ、`implement-review` で返す。Workflow が、別の担当(implement のレビュアー)にレビューさせる。
+  - 依頼文に「implement のレビューの指摘」があれば、全件を `<報告>/implement-review.md` に書き、各指摘に採否と理由を付ける。指摘が0件なら「所見なし」と書く。採らない指摘の決まりは手順9に従う。
+  - 採った指摘が1件以上あるときは、`<wt>` の上で直してコミットし、全ステップの通すテストを実行し直す。`dev-plan.md` の `## 生成物` が方式 b のときは、ソースを直すたびに(テストの失敗を直したときを含む)生成コマンドを実行し直し、生成物もコミットする。
+  - 最後に、`<報告>/implement-review.md` の末尾へ `修正: 済み` の行を足す。指摘が0件のときと、採る指摘が0件のときも足す。
+  - 続けるときに `<報告>/implement-review.md` があれば、手順9の再開の決まりに従う。`steps/implement-review/report.md` は、`修正: 済み` の行と読み替える。
 - Red の対象を求める差分の起点は `<親ブランチ>` である。`cd "<wt>" && git diff <親ブランチ>...HEAD -- <cases.md のパス>` で読む。
 - test-loop は、最新の `test-run-<回>.md` の判定が `green` になってから `pass-gate` を呼ぶ。
 - pr フェーズでは、「ラベルを作る」を行わない。
@@ -223,7 +230,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 任される判断
 
-- サブの design・test-spec・dev-plan の判断と、`design.md`・`dev-plan.md` の範囲に収まる構造の選択を決めてよい。
+- サブの design・test-spec・dev-plan の判断(新しい画面の名前を含む)と、`design.md`・`dev-plan.md` の範囲に収まる構造の選択を決めてよい。
 - 材料は、サブ intent の文書、親の `discussion.md`、持続層である。`scale` が `light` のサブでは、サブ intent の `## 実装方針` を加える。
 
 ### 作業に含む外部への操作
@@ -267,11 +274,22 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 - `<plugin-root>/skills/scripting-tests/SKILL.md` と、`<手順>/phase-test-code.md` の手順6の観点を読む。
 - 差分は `cd "<wt>" && git diff <state の phases.test-code.startHead>...<ブランチ>` で読む。
-- 単位の報告は、`<state>` の `testCode.units` の `summary` を読む。`cases.md` と `spec.md` は、`<wt>` の中の、差分が触れた仕様のディレクトリのものを読む。
+- 単位の報告は、`<state>` の `testCode.units` の `summary` を読む。`cases.md` と `spec.md` は、`<wt>` の中の、差分が触れた仕様のディレクトリのものを読む。intent は、依頼文の「サブ intent の文書」を読む。
 - `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `get` と `config` だけを呼ぶ。
 - 指摘は1件ずつ `findings` に入れる。`title` には一行要約を、`body` には観点・対象(`<パス>:<行>`)・内容・提案を入れる。
 - 指摘を返すときは `result` を `done` にする。指摘が無ければ `findings` を空の配列にする。
 - 差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
+
+## implement のレビュアー
+
+サブの implement の差分を、保守性の観点でレビューする。手順ファイルは読まない。
+
+- `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、同じスキルの `references/maintainability.md` を読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・ARCHITECTURE のパスと、次の項の差分の範囲である。
+- 差分は `cd "<wt>" && git diff <state の phases.implement.startHead>...<ブランチ> -- . ':(exclude,glob)<testsDir>/**/reports/**'` で読む。
+- `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `get`・`config`・`doc-paths` だけを呼ぶ。
+- 指摘は1件ずつ `findings` に入れる。`title` には `[<severity>] <一行要約>` を、`body` にはスキルの所見の項目(観点・対象・抜粋・内容・根拠・提案)をそのまま入れる。
+- 指摘を返すときは `result` を `done` にする。指摘が無ければ `findings` を空の配列にする。
+- 観点ファイルか差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
 
 ## 修正の担当
 

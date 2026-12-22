@@ -1,11 +1,11 @@
 ---
 name: reviewing-diffs
-description: Codiel の review フェーズと fix-loop の再レビューで、レビューを担う作業者が git diff と intent・design.md・記録されたテストから指定された観点の所見一覧をテキストで返すときに使う。orchestrating-runs が名指しで起動する。
+description: Codiel の implement フェーズの保守性のレビュー、review フェーズ、fix-loop の再レビューで、レビューを担う作業者が git diff と intent・design.md・記録されたテストから指定された観点の所見一覧をテキストで返すときに使う。orchestrating-runs が名指しで起動する。
 ---
 
 # diff レビュー規約
 
-review フェーズと fix-loop の再レビューで、契約が指定した1つの観点について diff と基準文書の整合を検査し、所見一覧をテキストで返す。ファイルへの書き込み・`git commit`・PR へのレビューの投稿・`codiel-state` の呼び出しは行わない。
+implement フェーズの保守性のレビュー、review フェーズ、fix-loop の再レビューで、契約が指定した1つの観点について diff と基準文書の整合を検査し、所見一覧をテキストで返す。ファイルへの書き込み・`git commit`・PR へのレビューの投稿・`codiel-state` の呼び出しは行わない。
 
 ## 基準と手順
 

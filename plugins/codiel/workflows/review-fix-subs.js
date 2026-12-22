@@ -18,7 +18,7 @@ const ASK_SCHEMA = {
   properties: {
     kind: {
       type: "string",
-      enum: ["screen-name", "confirm"]
+      enum: ["confirm"]
     },
     question: { type: "string" },
     materials: { type: "string" }

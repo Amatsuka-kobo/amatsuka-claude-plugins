@@ -6,7 +6,7 @@
 
 1. 返答を要約せずに `.codiel/runs/<slug>/waits/<id>.md` へ書き、`codiel-state wait-done --slug <slug> --id <id>` を実行する。
 2. 理由が契約の不備(必須項目の欠落、観点ファイルの指定誤りなど)なら、人に聞かずに契約を直し、新しい回の `id` でその単位を1回やり直す。直した契約でも契約の不備で返ったら手順3へ進む。
-3. 待ちがすべて消えてから、`codiel-state mark-ask <phase> --slug <slug>` を実行し、AskUserQuestion で聞く。
+3. 返答の問いか進められない理由を、選択肢の材料とともに `references/advisor.md` に従って相談し、「記録に無いので人に回す」が返ったときだけ、待ちがすべて消えてから、`codiel-state mark-ask <phase> --slug <slug>` を実行し、AskUserQuestion で聞く。
    - 選択肢は「判断か対応を示して続ける」「委譲先を変えて続ける」「中止」とする。「判断か対応を示して続ける」は、返答に問いか進められない理由があるときだけ出す。
    - 「中止」以外の回答を得たら `codiel-state resume --slug <slug>` を実行する。
 4. 続けるときは新しい回の `id` で単位をやり直す。示された判断は契約の「任せる判断」に追加し、worktree の単位は同じ worktree とブランチで続ける。委譲先を変えるときは運用方針(人が委譲先を指定したときはその指定)に従う。
@@ -14,4 +14,4 @@
 ## 自分で作業している単位
 
 - 契約の不備なら自分で契約を直して続ける。
-- それ以外は待ちがすべて消えてから `codiel-state mark-ask <phase> --slug <slug>` を実行し、AskUserQuestion で「判断か対応を示して続ける」「中止」を聞く。「中止」以外の回答を得たら `codiel-state resume --slug <slug>` で戻し、示された判断を契約の「任せる判断」に追加して続ける。
+- それ以外は問いと選択肢の材料を `references/advisor.md` に従って相談し、「記録に無いので人に回す」が返ったときだけ、待ちがすべて消えてから `codiel-state mark-ask <phase> --slug <slug>` を実行し、AskUserQuestion で「判断か対応を示して続ける」「中止」を聞く。「中止」以外の回答を得たら `codiel-state resume --slug <slug>` で戻す。示された判断は契約の「任せる判断」に追加して続ける。
