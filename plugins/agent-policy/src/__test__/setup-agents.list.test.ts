@@ -112,7 +112,7 @@ describe("--scope", () => {
     ])
 
     expect(result.ok).toBe(true)
-    expect(result.results).toHaveLength(13)
+    expect(result.results).toHaveLength(14)
     expect(result.results.map((entry) => entry.modelId)).toEqual(
       ROLES.map((role) => ASSIGNMENTS["claude-model-policy"][role.id][0])
     )
@@ -293,7 +293,7 @@ describe("--list-coverage", () => {
     ])
 
     expect(result.ok).toBe(true)
-    expect(result.roles).toHaveLength(13)
+    expect(result.roles).toHaveLength(14)
     expect(result.uncovered).toEqual(result.roles.map((role) => role.id))
     expect(result.roles.every((role) => role.coveredBy.length === 0)).toBe(true)
   })
@@ -359,7 +359,7 @@ describe("--list-coverage", () => {
       project
     ])
 
-    expect(result.roles).toHaveLength(13)
+    expect(result.roles).toHaveLength(14)
     expect(
       result.roles.find((role) => role.id === "complex-impl")?.models
     ).toEqual(["gpt-sol", "opus"])

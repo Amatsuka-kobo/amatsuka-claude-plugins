@@ -16,7 +16,7 @@
     },
     "plugins/agent-policy": {
       "name": "agent-policy-scripts",
-      "version": "0.21.12-dev",
+      "version": "0.22.0-dev",
     },
     "plugins/basic-design": {
       "name": "basic-design-generator",
