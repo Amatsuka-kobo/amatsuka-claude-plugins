@@ -25288,7 +25288,11 @@ class SymbolTools {
     if (!supports(call.doc, DEFINITION) || await includesPosition(call, targets))
       return { targets, unsure: false };
     try {
-      const [definition] = await definitions();
+      const [definition] = await definitions().catch((err) => {
+        if (err instanceof JsonRpcError)
+          return [];
+        throw err;
+      });
       if (!definition)
         return { targets, unsure: false };
       const position = definition.range.start;

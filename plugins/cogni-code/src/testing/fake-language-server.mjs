@@ -327,7 +327,7 @@ const slow = new Map(
 let hoverLoading = Number(values("hover-loading")[0] ?? 0)
 const refsExtra = Number(values("refs")[0] ?? 0)
 // --refs-from-use=<empty|other>: terraform-ls と同じく、定義でない位置から参照を求めると、空か、別のシンボルの参照を返す。
-// 定義の位置から求めると、宣言を除いた参照を返す。開いていない文書では、エラーを返す
+// 定義の位置から求めると、宣言を除いた参照を返す。開いていない文書では、エラーを返す。定義の行から定義を求めると、エラーを返す
 const refsFromUse = values("refs-from-use")[0]
 const WORD = /[\p{L}\p{N}_]/u
 const rangeOf = (line, start, length) => ({
@@ -504,6 +504,14 @@ const onRequest = (id, method, params) => {
   }
   if (refsFromUse && method === "textDocument/references" && !docs.has(params.textDocument.uri)) {
     send({ id, error: { code: -32603, message: "document not open" } })
+    return
+  }
+  if (
+    refsFromUse &&
+    method === "textDocument/definition" &&
+    definitions().some((d) => d.uri === params.textDocument.uri && d.range.start.line === params.position.line)
+  ) {
+    send({ id, error: { code: -32098, message: "no reference origin found" } })
     return
   }
   const result = defaultReply(method, params)

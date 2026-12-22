@@ -4,6 +4,7 @@ import { z } from "zod"
 import { languageIdOf, safeJson } from "./config.js"
 import type { Context, OpenDocument } from "./context.js"
 import type { Diagnostics } from "./diagnostics.js"
+import { JsonRpcError } from "./jsonrpc.js"
 import { ServerExitedError } from "./language-server.js"
 import {
   hasLineSeparators,
@@ -620,7 +621,11 @@ export class SymbolTools {
     )
       return { targets, unsure: false }
     try {
-      const [definition] = await definitions()
+      const [definition] = await definitions().catch((err: unknown) => {
+        // 定義が無いことを、エラーで返す言語サーバーがある。terraform-ls は、定義の行から求めると、エラーを返す
+        if (err instanceof JsonRpcError) return []
+        throw err
+      })
       if (!definition) return { targets, unsure: false }
       const position = definition.range.start
       // 定義の行から呼ばれた。宣言を結果に含めない言語サーバーでは、指定した位置が無くても正しい

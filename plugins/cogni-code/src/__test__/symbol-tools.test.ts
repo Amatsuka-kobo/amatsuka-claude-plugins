@@ -1772,13 +1772,24 @@ describe("参照の結果が、指定した位置を含まないとき", () => {
   })
 
   test("references は、定義を求められなくても、元の結果を返す", async () => {
-    const failing = setup({
-      args: terraform("other"),
-      replies: { [DEFINITION]: [BOOM] }
-    })
-    const at = { file: failing.write("a.txt", TEXT), line: 3, symbol: "foo" }
-    const failed = references(await failing.tools.references(at))
-    expect(failed.slice(0, 2)).toEqual(["参照 1件", NOTE])
+    // エラーの応答は、定義が無いものとして扱う。読めない応答には、注記を添える
+    for (const [reply, note] of [
+      [BOOM, []],
+      [{ result: "x" }, [NOTE]]
+    ] as [Reply, string[]][]) {
+      const failing = setup({
+        args: terraform("other"),
+        replies: { [DEFINITION]: [reply] }
+      })
+      const file = failing.write("a.txt", TEXT)
+      const at = { file, line: 3, symbol: "foo" }
+      expect(references(await failing.tools.references(at))).toEqual([
+        "参照 1件",
+        ...note,
+        `${file}:2:7`,
+        "    | def bar"
+      ])
+    }
     const without = setup({
       args: ["--diag=static", "--lsp=references", "--refs-from-use=empty"]
     })
