@@ -7,7 +7,6 @@ on:
       - "plugins/chat-history/**"
       # lint・型検査・テスト・ビルドの設定とツールのバージョン
       - "package.json"
-      - "bun.lock"
       - "bunfig.toml"
       - "test-preload.ts"
       - "tsconfig.json"

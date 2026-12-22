@@ -143,6 +143,9 @@ type Call = {
 type Outcome = { lines: string[]; retry?: boolean }
 
 const NOT_READY = "読み込みが終わっておらず、結果が欠けているかもしれない"
+/** 通知待ちの言語サーバーで、通知が届かなかった。エラーが無いときに通知を送らない言語サーバーがある */
+const NOT_NOTIFIED =
+  "診断の通知が届かず、読み込みが終わったかを確かめられない。結果が欠けているかもしれない"
 const BUSY = "索引の作成中で、結果が欠けているかもしれない"
 const TRUNCATED = "…(出力の上限を超えたので打ち切り)"
 const UNSURE_FILES =
@@ -478,7 +481,9 @@ export class SymbolTools {
           call.reader.resetNotes()
           outcome = await fn(call, true)
         }
-        if (!primed.ready || outcome.retry) notes.push(NOT_READY)
+        if (outcome.retry || (!primed.ready && primed.method !== "push"))
+          notes.push(NOT_READY)
+        else if (!primed.ready) notes.push(NOT_NOTIFIED)
         if (doc.server.isBusy()) notes.push(BUSY)
         if (call.reader.wroteUnsure) notes.push(UNSURE_FILES)
         if (call.reader.wroteUnread) notes.push(UNREAD_FILES)
