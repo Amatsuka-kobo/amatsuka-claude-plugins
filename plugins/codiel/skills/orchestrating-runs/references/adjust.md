@@ -82,7 +82,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 | `spec.md`・`cases.md` | `test-spec` |
 | `dev-plan.md` | `dev-plan` |
 | テストのコード | `test-code` |
-| 製品のコード | `test-loop` |
+| 製品のコード。振る舞いの変更に合わせて直した `spec.md`・`cases.md` とテストを含む | `test-loop` |
 | Workflow モードの親で、マージ済みのサブの成果物(設計書・テスト仕様・テスト・製品のコード) | `test-loop`。親は design〜implement をモードに合わないフェーズとして通しているので、そこへは戻れない |
 | Workflow モードの親で、サブを作り直したい | `workflow`。直したい内容は新しいサブ intent にし、`sub-add` で足す。マージ済みのサブは作り直せない |
 | 持続層の文書(`docs/intents/domains/`・`docs/intents/design/`) | `intent-sync` |

@@ -3,7 +3,7 @@
 
 使い方:
   codiel_ab.py run --before <ref> --after <ref|WORKTREE> --out <dir> --answers <json>
-                   [--bench ~/codiel-cost-bench] [--start 0f23d8d] [--intent docs/intents/2026-10-02-todo-title-search.md]
+                   [--bench ~/codiel-cost-bench] [--start 0f23d8d] [--start-after <ref>] [--intent docs/intents/2026-10-02-todo-title-search.md]
                    [--scale 標準|軽量] [--models sonnet,opus] [--runs 1]
                    [--idle-minutes 45] [--max-hours 8] [--max-replies 80]
   codiel_ab.py judge --out <dir> --prompt <md> [--model opus] [--reps 2] [--timeout 1800]
@@ -478,6 +478,9 @@ def run(args):
         if {k: old.get(k) for k in meta} != meta or old.get("startAfter") != args.start_after:
             sys.exit(f"{out} は別の条件で採取済みである。新しい --out を使う")
     else:
+        # 誤った開始コミットを meta に書くと、直した後に同じ --out で続けられない
+        for start in (args.start, args.start_after or args.start):
+            git(Path(meta["bench"]), "rev-parse", "--verify", f"{start}^{{commit}}")
         # codiel の複製を終えてから meta を書く。途中で止まっても、再実行で複製からやり直せる
         shutil.rmtree(out / "plugin", ignore_errors=True)
         for label in LABELS:
