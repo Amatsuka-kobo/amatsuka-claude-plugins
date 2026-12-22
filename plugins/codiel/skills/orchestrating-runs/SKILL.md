@@ -25,7 +25,7 @@ worktree を操作するときは単独の `cd` を残さず、`git -C <パス>`
 - [ ] 1. `references/outcome-sync.md` を読んで、結末の同期を起動時に1回行う
 - [ ] 2. `codiel-state get --active` で他の active run を確かめ、`capturing-intent` で run を開始または再開する(§1)
 - [ ] 3. 現在のフェーズからフェーズ進行表(§2)の順に進める(`start-phase` → 手順ファイル・参照スキルを読む → 単位の作業(§3・§4) → 成果物の確認 → `pass-gate` または `complete-phase`)
-- [ ] 4. triage を終えると `filing-followup-issues` が `adjust-start` で adjust に入る(state の `adjustEnabled` が false の run では入らない)。adjust に入った run は、`references/adjust.md` に従って人と会話し、人が終わりを告げたら `adjust-end --to continue` で終える。続けて `references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
+- [ ] 4. triage を終えると `filing-followup-issues` が `adjust-start` で adjust に入る(state の `adjustEnabled` が false の run では入らない)。adjust に入った run は、`references/adjust.md` に従って人と会話し、人が終わりを告げたら同じファイルの「終え方」に従う。`adjust-end --to continue` で終えた後と、`adjustEnabled` が false の run で triage を終えた後は、`references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
 
 ## 0. 前提確認と実行モードの決定
 

@@ -212,11 +212,7 @@ adjust は、triage の後に置いたフェーズです。run の規則に縛�
 
 triage の後の adjust は既定で無効で、run はそのまま finalize へ進みます。行うには、環境変数 `AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` に `1`・`true`・`on` のどれかを設定して、Claude Code を起動します。値は run を作るときにだけ読んで `state.json` に記録するので、途中で変えてもその run の進み方は変わりません。この値を記録していない run(1.4 以前で作った run)は、triage の後に adjust を行います。
 
-次の場合は、値に関係なく adjust に入ります。
-
-- 発言で割り込んだとき
-- triage まで済んだ run を `stop` して再開し、戻り先に adjust を選んだとき
-- PR 待ちの run を再開したとき
+発言で割り込んだときと、PR 待ちの run を再開したときは、値に関係なく adjust に入ります。triage まで済んだ run を `stop` して再開し、戻り先に adjust を選んだときも同じです。
 
 - 修正は `codiel(adjust): <要約> (<slug>)` でコミットします。adjust の間は、`git push` と PR の作成を hook が拒みます。PR の作成を拒むのは GitHub だけです。
 - adjust の途中で `stop` した run があるうちは、hook がプロジェクト全体の push と PR の作成を拒み、別の run も始められません。adjust で入れたコミットを、`adjust-end` の検査の前に出させないためです。AI はこの拒否を受けると、自分で再開せずに人へ伝えます。
