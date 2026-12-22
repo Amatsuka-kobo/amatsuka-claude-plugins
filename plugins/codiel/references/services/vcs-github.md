@@ -69,7 +69,6 @@ PR の本文は、タイトルとともに `--body-file` で渡す。`-T` / `--t
 
 - 開いているか: `gh pr view <state.pr.url> --json state`
 - 開いているかと PR の head のコミット: `gh pr view <state.pr.url> --json state,headRefOid`
-- 行コメントの `commit_id` に使う PR の head: `gh pr view <PR番号> --json headRefOid`
 - サブの担当が自分のサブ PR の番号を求めるとき: `<state>` の PR の URL の末尾を使う。無ければ `cd "<wt>" && gh pr list --head <ブランチ> --state open --json url` の出力を使う。
 
 ## 結末を判定する
@@ -84,18 +83,7 @@ PR の本文は、タイトルとともに `--body-file` で渡す。`-T` / `--t
 
 ## PR にコメントする
 
-`gh pr comment <PR> --body-file <本文のファイル>` を実行する。
-
-## レビューを投稿する
-
-投稿は、概要と行コメントで別の Bash の呼び出しにする。本文は `<!-- codiel:generated -->` を含むファイルで渡す。
-
-- 概要: `gh pr review <PR番号> --comment --body-file <概要のファイル>` を実行する。
-- 行コメント: review では push せず、「PR の状態を読む」の `gh pr view <PR番号> --json headRefOid` で得た PR の head を `commit_id` に使い、`gh api`(`-F body=@<行コメントのファイル>`)で1件ずつ投稿する。
-
-## 所見に返信する
-
-対応・反論・再主張の本文を、`gh api` を `-F body=@<本文のファイル>` で呼んで、1回1件ずつ投稿する。投稿先は、所見の行コメントの URL への返信である。反論で URL が未記録なら、新規コメントにする。
+`gh pr comment <PR> --body-file <本文のファイル>` を実行する。出力の URL を、そのコメントの URL とする。
 
 ## PR をマージする
 
@@ -115,13 +103,13 @@ PR の本文は、タイトルとともに `--body-file` で渡す。`-T` / `--t
 
 ## 画像を載せる
 
-使える手段は run の `state.imageUpload` で判定し、文書の種類に応じた次の順で載せる。
+使える手段は run の `state.imageUpload` で判定し、次の順で載せる。
 
-| 順 | Issue・PR・コメント全般 | レビュー本文(`gh pr review`) |
-| --- | --- | --- |
-| 1 | `gh` が2.99.0以上かつ `origin` のホストが `github.com` か `*.ghe.com` なら `--attach` で載せる | ブラウザを操作できるツールが使えれば、ブラウザから GitHub にアップロードして得た URL を本文に書く |
-| 2 | ブラウザを操作できるツールが使えれば、ブラウザからアップロードして得た URL を本文に書く | `gh` が2.99.0以上かつホストが `github.com` か `*.ghe.com` なら、画像付き本文を `gh pr comment --attach` で投稿し、判定だけを `gh pr review` で行う |
-| 3 | 画像をローカルに保存する | 同左 |
+| 順 | 手段 |
+| --- | --- |
+| 1 | `gh` が2.99.0以上かつ `origin` のホストが `github.com` か `*.ghe.com` なら `--attach` で載せる |
+| 2 | ブラウザを操作できるツールが使えれば、ブラウザからアップロードして得た URL を本文に書く |
+| 3 | 画像をローカルに保存する |
 
 - `--attach` は GHES ホストでは使わず次の順へ縮退する。渡すパスは本文の `![alt](./file.png)` の相対パスと一致させる(`#` の後に alt を添えてよい。例: `--attach './file.png#alt'`)。
 - 画像のアップロードは取り消せない外部公開行為である。可視性はリポジトリに従うため(private リポジトリは `private-user-images.githubusercontent.com` から閲覧権限者にのみ配信)、載せる前に公開可否を確かめる。
