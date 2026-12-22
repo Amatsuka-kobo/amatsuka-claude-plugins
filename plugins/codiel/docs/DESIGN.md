@@ -764,7 +764,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `preparing-design-agendas`(合意済みとして継承): 継承の一覧は体験を良くするためのものである。合意した事項は intent 文書の本文に残るので、継承が働かなくても discuss は成り立つ。
 - `implementing`(コミット件名): 件名の末尾の `(<slug>)` は、`orchestrating-runs` が run の diff を辿るときの識別子になる。
 - `filing-followup-issues`(起票済みの除外): `→ フォローアップ: #N` の付いた所見を先に除くのは、triage の途中で再開したときに二重に提示・起票しないための一次防壁である。`gh issue list --search` はキーワードの一致に頼るので、これだけでは防げない(コミット 22eab352)。
-- `filing-followup-issues`(intent 草案。起票する Issue の本文と `ticket` が none の run の文書): 草案の `## ASIS`・`## TOBE` に `<!-- codiel:unrecorded -->` だけを置くのは、AI が生成したレビューの所見をユーザーの原文として扱わないためである。この草案で run を始めると、足りないセクションとして聞き取りで埋める。
+- `filing-followup-issues`(intent 草案。起票する Issue の本文と `ticket` が none の run の文書): 草案の `## ASIS`・`## TOBE` に `<!-- codiel:unrecorded -->` だけを置くのは、AI が生成したレビューの所見をユーザーの原文として扱わないためである。起票した Issue を入口に run を始めると、派生文のセクションを初稿として引き継ぎ、原文は聞き取りで埋める。起票した Issue には識別マーカーも付くので、`intent-format.md` の表は両方のマーカーを持つ本文を、本文全体が派生の扱いから分けている。
 - `syncing-intents`(領域を外したとき): `resume` の後に `domains` から外れた領域の失敗の記録を消しても、手元の記録にはまだ `写し先` の行が付いていないので、後の run が写し直せる。
 - `syncing-intents`(`steps/intent-sync/report.md`): 領域ごとの行を1回の追記で書き、`取り込み:` を末尾に置くのは、途中で止まったときに `取り込み:` の有無だけで全行が揃っているかを判定できるようにするためである。
 - `reviewing-diffs`(application 観点の「スキーマとデータ」。1.2 までは data 観点): 不可逆な操作は、観点ファイルが、design.md に根拠と既存データの移行・切り戻しの手順があるかを確かめる。

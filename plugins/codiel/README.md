@@ -142,7 +142,9 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 
 Issue 番号を渡した場合、本文に `<!-- intent:v2 -->` を持つ Issue は確定済みの intent として、
 `<!-- intent:v1 -->` を持つ Issue は聞き直しが要る intent として取り込みます。マーカーが無い
-Issue は本文を原文としてそのまま記録します。
+Issue は本文を原文としてそのまま記録します。triage が起票した Issue のように
+`<!-- intent:v2 -->` と `<!-- codiel:generated -->` の両方を持つ Issue は、本文を派生文の初稿にし、
+直す内容の確認と原文の聞き取りをします。
 
 Claude が自分の判断で `/codiel:run` を起動し、依頼が README や設計書のような文書の作成・編集だけのときは、
 state もブランチも作らずに抜け、run の外で文書を直します。指示書(`CLAUDE.md`・`SKILL.md` など)と intent 文書は
