@@ -109,7 +109,7 @@ export interface RunState {
   implement?: { steps: Record<string, StepState> }
   testCode?: { units: Record<string, StepState> }
   testLoop?: { units: Record<string, StepState> }
-  // fix-loop でテストの保護を外す間だけ真(設計書 §6.13.6)。clear-test-edit でキーごと消す
+  // test-loop・fix-loop でテストの保護を外す間だけ真(設計書 §6.13.6)。clear-test-edit でキーごと消す
   testEdit?: boolean
   // Workflow モードの親 run が進めるサブ intent。mode が workflow の state だけが持つ
   subs?: SubEntry[]
@@ -129,6 +129,10 @@ export interface RunState {
   // stop が adjust.startHead を残したもの。adjust の途中で止めた run を reopen が adjust へ戻すとき、
   // 新しい adjust.startHead に引き継ぐ。adjust-end と、adjust 以外へ戻す reopen で消す(1.3 設計書 2.5)
   adjustBaseHead?: string
+  // triage の後に adjust を通すか。init が AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE から決め、以降は変えない。
+  // false の run は finalize が adjust を SKIPPED で通す。割り込みの adjust はこの値に関係なく使える。
+  // 持たない state は有効として扱う
+  adjustEnabled?: boolean
 }
 
 // adjust の間の記録。割り込みでは、割り込む前の状態を from 以下に控える
@@ -1579,6 +1583,7 @@ function requireStepFile(
 const CODE_WRITING_PHASES = ["workflow", "implement", "test-loop", "fix-loop"]
 // 戻すフェーズの単位の記録(steps/ の下のディレクトリの名前の接頭辞)
 const STEP_DIR_PREFIXES: Record<string, string[]> = {
+  design: ["design-review"],
   implement: ["step-", "merge-"],
   "test-spec": ["test-spec-"],
   "test-code": ["test-code-"],
@@ -1969,6 +1974,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (flags["base-branch"]) state.baseBranch = flags["base-branch"]
     Object.assign(state, ticketTarget(root, services.ticket))
     if (domainMode) state.domainMode = domainMode
+    state.adjustEnabled = ["1", "true", "on"].includes(
+      process.env.AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE?.trim().toLowerCase() ??
+        ""
+    )
     const p = runStatePath(root, slug)
     writeState(p, state)
     return ok({ statePath: p, state })
@@ -2694,7 +2703,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
     if (phase === "adjust")
       fail(
-        `adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`
+        `adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`
       )
     const latest = load()
     const st = latest.state
@@ -2734,6 +2743,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     }
     st.phases[phase].status = "in_progress"
     st.phase = phase
+    // 前のフェーズで消し忘れた保護の解除を持ち越さない
+    delete st.testEdit
     writeState(latest.statePath, st)
     return ok({ statePath: latest.statePath, state: st })
   }
@@ -2743,7 +2754,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
     if (phase === "adjust")
       fail(
-        `adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`
+        `adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`
       )
     if (!SKIPPABLE.has(phase))
       fail(
@@ -3016,14 +3027,25 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
 
   if (cmd === "finalize") {
     const latest = load()
+    const { adjust } = latest.state.phases
+    const skipAdjust =
+      latest.state.adjustEnabled === false && adjust.status === "pending"
     for (const [name, ph] of Object.entries(latest.state.phases)) {
-      if (name === "finalize") continue
+      if (name === "finalize" || (name === "adjust" && skipAdjust)) continue
       if (ph.status !== "passed")
         fail(
           name === "adjust"
             ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --to continue で終えてください`
             : `フェーズ ${name} が未完了です(${ph.status})`
         )
+    }
+    if (skipAdjust) {
+      Object.assign(adjust, {
+        status: "passed",
+        verdict: "SKIPPED",
+        note: "adjust が無効の run"
+      })
+      latest.state.phase = "finalize"
     }
     latest.state.phases.finalize.status = "passed"
     latest.state.status = "awaiting_outcome"
@@ -3283,15 +3305,18 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     })
   }
 
-  // fix-loop でテストの保護を外す(設計書 §6.13.6)。所見がテストに向くと確かめたときだけ使う
+  // test-loop・fix-loop でテストの保護を外す(設計書 §6.13.6)。
+  // テストが broken か、所見がテストに向くと確かめたときだけ使う
   if (cmd === "set-test-edit") {
     const latest = load()
     const st = latest.state
     if (TERMINAL.has(st.status)) fail(`すでに終端状態です: ${st.status}`)
-    const fixLoop = st.phases["fix-loop"].status
-    if (st.phase !== "fix-loop" || fixLoop !== "in_progress")
+    if (
+      (st.phase !== "test-loop" && st.phase !== "fix-loop") ||
+      st.phases[st.phase].status !== "in_progress"
+    )
       fail(
-        `set-test-edit は fix-loop が in_progress のときだけ使えます(phase: ${st.phase}、fix-loop: ${fixLoop})`
+        `set-test-edit は test-loop か fix-loop が in_progress のときだけ使えます(phase: ${st.phase}、status: ${st.phase ? st.phases[st.phase].status : "-"})`
       )
     st.testEdit = true
     writeState(latest.statePath, st)

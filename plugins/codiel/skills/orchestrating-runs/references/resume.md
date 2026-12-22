@@ -18,8 +18,8 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    - `waits/workflow-*.md` のうち、戻り値を持つ報告を、サイクルと回の番号を数値として比べて選ぶ。最も新しい報告の戻り値の配列にあるサブのうち、進みの表の `appliedWait` がその待ちの id でないサブにだけ、`phase-workflow.md` の「戻り値の扱い」を当てる。
    - `phase-workflow.md` の「始め方」の手順3・4が済んでいなければ、先に行う。
    - 新しいサイクルは、手順8で始める。
-6. `state.phase` を進める前に、前のセッションの委譲を処理する(自分で作業していた単位は worktree を消さずコミットと未コミット変更から続きを判断する。委譲か自分の作業かは要約・報告・下の `cleared`・`waits/*.md` の有無で判別し、不明なら消す前に `mark-ask <phase> --slug <slug>` で人に確認する)。
-   1. 出し直しより先に `codiel-state wait-clear --slug <slug>` を1回呼び、返った `cleared` を控える。
+6. `state.phase` を進める前に、前のセッションの委譲を処理する(自分で作業していた単位は worktree を消さずコミットと未コミット変更から続きを判断する。委譲か自分の作業かは要約・報告・下の `cleared`・`waits/*.md` の有無で判別する。不明なとき、worktree が `.codiel/worktrees/` の下にあれば、確認せずに消し、行った操作と理由を本文 §2.5 の形で `reports/decisions.md` に1行書く。`.codiel/worktrees/` の外にあれば、消す前に `mark-ask <phase> --slug <slug>` で人に確認する)。
+   1. state に `testEdit` が残っていれば `clear-test-edit --slug <slug>` を呼ぶ。続けて、出し直しより先に `codiel-state wait-clear --slug <slug>` を1回呼び、返った `cleared` を控える。テスト側を直す単位(test-loop の `broken`、fix-loop でテストに向く所見)を出し直すか自分で続けるときは、直前に `set-test-edit --slug <slug>` を呼び直し、単位の完了直後に `clear-test-edit --slug <slug>` を呼ぶ。
    2. `cleared` の各待ちについて、`waits/<id>.md` が `startedAt` より後に書かれていれば受取済みとして報告の置き場への転記を済ませ、無ければ新しい回の `id` で委譲を出し直す(`waits/<id>.md` の無い古い報告や成果は使わない)。
    3. `cleared` に無くても、委譲していた要素(`implement.steps`・`testCode.units`・`testLoop.units`)が `running` で該当 `waits/*.md` が無いものは、新しい回の `id` で出し直す。`reviewing` の要素は出し直さず、`steps/<単位の名前>/report.md` を確かめてから、そのままマージへ進める。
    4. worktree の委譲を出し直すときは、残っている worktree とブランチを削除して新しい HEAD で作り直す。
@@ -28,11 +28,12 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    - 待ちのフェーズが `workflow` でなく、その `verdict` が null でも `SKIPPED` でもないときだけ、`resume` の前に AskUserQuestion で聞く。質問文に、フェーズの名前と `note`、成果物のパスを示す。選択肢は「成果物を確かめて続ける」と「中止」である。「成果物を確かめて続ける」は、成果物が揃っているかを確かめてから、次の項目と同じに進む。「中止」は本文 §2.4 に従う。
    - それ以外の待ちは、`resume --slug <slug>` で戻してから手順8の再開位置で続け、その位置以降の確認(`persistent-layer.md` の手順5など)をやり直す。待ちのフェーズが `workflow` のときは、手順8のサイクルが、進みの表とサブの state から問いを聞き直す。
 8. どの `status` でも、`passed` のフェーズは飛ばし、`in_progress` のフェーズから再開する。
-   - triage が `passed` で adjust が `pending` なら、`adjust-start --slug <slug>` で adjust に入り、`references/adjust.md` に従う。
+   - triage が `passed` で adjust が `pending` なら、state の `adjustEnabled` が false のときは `references/phase-finalize.md` に従って finalize を進める。それ以外は `adjust-start --slug <slug>` で adjust に入り、`references/adjust.md` に従う。
+   - test-spec の `verdict` が `SKIPPED` で test-code が `pending` なら、`phase-test-spec.md` の「再開」に従う。
    - workflow: `phase-workflow.md` の「サイクル」の手順1から始める。
    - 環境の失敗の実行し直し済み判定: `running`・`reviewing` 要素の `steps/*/report.md`、test-code の `steps/test-code-review/report.md`、implement の `steps/merge-test-<g>/report.md`・`steps/merge-fix-<g>/report.md`、test-loop の `steps/test-loop-project/report.md` と最新 `test-run-<n>.md`、fix-loop の最新 `test-run-<n+1>.md` に `## 実行し直し` があれば再実行しない。
    - intent-sync: `steps/intent-sync/report.md` が無ければ `syncing-intents` の手順1から始める(intent の `## 変更履歴` に未コミット行があれば手順2〜5は飛ばす)。`report.md` に `設計資料:` 行があれば更新完了とする。`設計資料:` 行が無く `domains` が空なら `syncing-intents` の手順7から、空でなければ `persistent-layer.md` の「再開」で未完了領域を取り込んでから手順7へ進む。
-   - discuss は `facilitating-design-discussions` の「中断再開」に従い、design で `design.md` が既にあればウォークスルーの再提示から再開する。
+   - discuss は `facilitating-design-discussions` の「中断再開」に従い、design で `design.md` が既にあれば、`facilitating-design-discussions` の「設計ウォークスルー」の手順1から再開する。
 
 ## 止まった run の再開
 
@@ -52,7 +53,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    - `branch` が `null` の `completed` の run は、戻り先を聞かず、`intent` にして手順2へ進む(`--to intent` しか受け付けないため)。
    - `awaiting_outcome` の run は、戻り先を聞かず、`adjust` にして手順3へ進む。その前に、再開してよい PR の状態かを確かめる。`vcs-<state.vcs>.md` の「結末を判定する」が `未確定` であることを確かめる。外れたときは、再開せずに終える。当たったときは、AskUserQuestion で「adjust に戻して直す」「戻さない(取り込み済みか却下のときもこちら)」を聞く。「戻さない」なら、取り込み済みか却下と伝えれば `references/outcome-sync.md` の手順3・4で結末を記録すると伝え、何も変えずに終える。
    - `adjustBaseHead` を持つ run は、`git diff --name-only <adjustBaseHead>..HEAD` を `references/adjust.md` の「戻り先の表」に当てる。表の戻り先(`continue` の行は無視する)と、最初の passed でないフェーズ(`finalize` は `adjust` と読む)のうち、早い方を推奨にして、次の箇条の問いで聞く。変更が無いときは、最初の passed でないフェーズを推奨にする。
-   - `awaiting_outcome` の run と、`branch` が `null` の `completed` の run 以外は、戻り先のフェーズを AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`mode` に合わず SKIPPED になっているフェーズ(`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は選択肢に出さない。`finalize` は選べない。
+   - `awaiting_outcome` の run と、`branch` が `null` の `completed` の run 以外は、戻り先のフェーズを AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`mode` に合わず SKIPPED になっているフェーズ(`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は選択肢に出さない。`finalize` は選べず、triage まで済んだ run は、state の `adjustEnabled` が false でも `adjust` に戻る。
    - 推奨が決まらなければ、最初の passed でないフェーズを推奨にする。
 2. 戻り先が `intent` のときの規模は、`capturing-intent` の承認ゲートで選ぶ。標準の run を Workflow モードに変えたいときは、この手順では変えず、`/codiel:run --workflow <intent のパス>` で始め直すよう案内する。
 3. `stop-cleanup.md` の手順2・3に当たる片付けが済んでいなければ行う。未コミットの E2E レポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは、`stop` の片付けで消えている。コミットしていない変更が作業ツリーに残っていると、`reopen` は失敗する。
@@ -60,7 +61,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 5. intent の `status` が `abandoned` なら、`approved` に戻す。implement か workflow を始めていた run は `in-progress` に戻す。`awaiting_outcome` の run は、finalize で `done` にした intent を `in-progress` に戻す。Workflow モードでは、親と、`dropped` が true でない全サブの intent に同じ値を書く。変更があれば、`codiel(intent): <要約> (<slug>)` でコミットする。`reopen` は、その後の HEAD を連続性の起点にする。
 6. 戻り先が `intent` のときは、`capturing-intent` の手順2に戻る。承認ゲートの後に `capturing-intent` の手順5が手順7を行うので、ここでは `reopen` を呼ばない。
 7. `codiel-run codiel-state.mjs reopen --slug <slug> --to <フェーズ> [--scale <standard|light>] [--mode <standard|workflow>]` を1回だけ実行する。`--scale` と `--mode` は `--to intent` のときだけ付ける。`--mode` は、`workflow-intents.md` の「続行の後」が標準の run を Workflow モードへ切り替えるときだけ付ける。失敗したときは、標準エラー出力の理由に従って直し、同じ引数で1回だけ呼び直す。戻り先が `adjust` でなければ、続けて「再開手順」の手順4の `ticket`・`vcs` の比較を行う。
-8. 戻り先が `adjust` のときは、`reopen` が adjust に入っているので、`start-phase` を呼ばず、`references/adjust.md` の「会話の間」から進める。それ以外は、戻り先で `start-phase` を呼び、本文 §2 の手順ファイルに従って進める。
+8. 戻り先が `adjust` のときは、`reopen` が adjust に入っているので、`start-phase` を呼ばず、`references/adjust.md` の「会話の間」から進める。それ以外は、戻り先で `start-phase` を呼び(test-spec が `pending` に戻ったときは、その前に `phase-test-spec.md` の「テストを作るかの判定」を行う)、本文 §2 の手順ファイルに従って進める。
 9. `mode` が `workflow` の run を `workflow` 以前へ戻したときは、`start-phase workflow` の後に、`phase-workflow.md` の「サイクル」の手順1が、未マージのサブを親ブランチの HEAD から作り直す。具体的には、「ブランチの作り直し」の手順で新しいブランチと worktree を作り、`sub-update --worktree --branch --base` で付け直してから、`sub-reset --from design` で作り直す。マージ済みのサブは、そのまま残る。
 
 戻した後の最初の test-code では、ブランチに残った実装でテストが通ることがある。`state.implementedBeforeRewind` が true の run では、本文 §3 の契約の前提に、戻す前の実装が残っていることを書く。

@@ -10,7 +10,7 @@ test-loop フェーズ(run 経由)と `/codiel:test`(単独実行モード)で�
 ## 起動モードと回帰の範囲
 
 - 共通の対象は `<testsDir>/**/spec.md` の `tests` に記録された全テストと、プロジェクトの test コマンド(コンテキストの宣言、無ければ `package.json` の `scripts` から取り、どちらも無ければ対象外)であり、影響の有無で絞らない。`tests` を持たない仕様のディレクトリは「テストコードなし」と扱い、テストは書かない。
-- 記録されたテストが0件のときは、test コマンドの結果だけで判定する。test コマンドも無いとき、単独実行モードは判定を出さず報告して終え、run 経由は `green` としてレポートに対象が無いことを書く。
+- 記録されたテストが0件のときは、test コマンドの結果だけで判定する。test コマンドも無いか対象外のとき、単独実行モードは判定を出さず報告して終え、run 経由は `green` としてレポートに対象が無いことを書く。
 - run 経由(test-loop): レポートを `.codiel/runs/<slug>/reports/test-run-<n>.md` に書く。NG が残ったら仕様のディレクトリごとにまとめて報告し、修正の開始・`record-attempt`・state 更新は `orchestrating-runs` に委ねる。
 - 単独実行モード(`/codiel:test`): run の有無によらず state を変えず、報告だけを行う。
   - 起動時に1回だけ、コマンドを受けたセッションが `<plugin-root>/skills/orchestrating-runs/references/outcome-sync.md` を読んで実行し、run の中で読むオーケストレーターと `e2e/` の作業者は実行しない。
@@ -29,7 +29,7 @@ test-loop フェーズ(run 経由)と `/codiel:test`(単独実行モード)で�
 
 - `green`: 全テストが OK で、test コマンドも成功し(コマンドが無ければテストの OK のみ)、環境の失敗が残っていない。
 - `red`: 期待結果と異なる失敗(NG)が1件以上残っている、または test コマンドに失敗がある。
-- `broken`: 判定が出ないケース(NG か broken か判断がつかないケースを含む)が1件以上残っている。run 経由で broken を直すときは、テスト保護のためオーケストレーターが `mark-ask test-loop` で人の承認を得てから行う。
+- `broken`: 判定が出ないケース(NG か broken か判断がつかないケースを含む)が1件以上残っている。
 
 ## レポート書式(`test-run-<n>.md` / `test-run-<日時>.md`)
 
