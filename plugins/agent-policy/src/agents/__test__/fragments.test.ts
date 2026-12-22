@@ -74,7 +74,7 @@ describe("loadFragments の 3 段探索", () => {
       "complex-reviewer"
     )
     expect(fragments.get("adversarial-review")?.defaultName).toBe("adversary")
-    expect(fragments.get("advisor")?.defaultName).toBe("adviser")
+    expect(fragments.get("advisor")?.defaultName).toBe("advisor")
   })
 
   it("default-name が無い断片の defaultName は undefined になる", () => {

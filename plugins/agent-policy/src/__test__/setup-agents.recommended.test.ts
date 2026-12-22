@@ -666,8 +666,8 @@ describe("2 キー(omitClaudeMd と experimental.cacheTtl)", () => {
   })
 
   it("advisor の定義には cacheTtl を書かない", () => {
-    const result = write(individual("adviser", "advisor"))
-    expect(frontmatterOf("adviser")).not.toContain("cacheTtl")
+    const result = write(individual("advisor", "advisor"))
+    expect(frontmatterOf("advisor")).not.toContain("cacheTtl")
     expect(result.twoKeys.cacheTtl).toEqual({ before: null, after: null })
   })
 
