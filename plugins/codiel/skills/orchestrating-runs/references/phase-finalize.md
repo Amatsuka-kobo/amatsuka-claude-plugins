@@ -7,7 +7,9 @@ adjust を `adjust-end --to continue` で終えて finalize を始める前に�
 2. 派生文(`## 現状調査`・`## 要求`・`## 受け入れ基準`)・設計・実装が原文と食い違うときは、原文を書き換えずに `codiel-run codiel-state.mjs mark-ask finalize --slug <slug>` で人に確認し、派生文を直すと決まれば修正してから `codiel-state resume --slug <slug>` で戻す(食い違いは結果レポートの「要確認」に示す)。
 3. 持ち越しを除く全要望が「達成」のときだけ intent の `status` を `done` にし、「未達」か「要確認」が1件でもあれば `in-progress` のままにする。
 4. 手元の記録を intent と領域ファイルへ写す。
-   - `reports/fix-decisions.md` と `reports/decisions.md` があれば、intent の `## 合意済み事項`(「なし」なら `論点 | 決定 | 理由` の表に置き換える)に未記載の論点の行を追加し、`## 変更履歴` に1行記録する。`decisions.md` の行は `intent-format.md` の「本文のセクション」の形に直し、同じ論点の行が複数あるときは最後の行を写す。
+   - `reports/fix-decisions.md` があれば、intent の `## 合意済み事項`(「なし」なら `論点 | 決定 | 理由` の表に置き換える)に未記載の論点の行を追加し、`## 変更履歴` に1行記録する。
+   - `reports/decisions.md` があれば、各行を `intent-format.md` の「本文のセクション」の形に直し、`reports/fix-decisions.md` と同じに写す。
+   - `decisions.md` に同じ論点の行が複数あるときは、最後の行を写す。
    - `references/failure-records.md` を読み、未写しの失敗の記録を領域ファイルへ写す。
 5. 手順2〜4で intent または領域ファイルに変更があれば、同じコミットに入れて件名 `codiel(finalize): intent と領域ファイルを更新する (<slug>)` で run ブランチへコミットする。
 6. run の途中の E2E レポートを削除する。失敗した実行(`failure.md` があるもの)と仕様のディレクトリごとの最後の実行だけを残し、名前が `<日時>-<slug>`(`<日時>` は `YYYYMMDD-HHMMSS`)に完全一致する他のディレクトリをリポジトリ相対パスで `git rm -r -q -- <パス>`(無視された画像が残れば相対パスの `rm -r -- <パス>`。絶対パスは `guard-bash` に拒否されるため使わない)で消す。削除があれば `codiel(finalize): 途中の E2E のレポートを消す (<slug>)` でコミットする(他の run には触れない)。

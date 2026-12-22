@@ -982,12 +982,13 @@ K12 の直後の codiel は、run の中で起きた失敗を何も残さなか�
   1 行ずつ加える。fix-loop の分は finalize で加える。fix-loop の pass-gate の後は
   次のフェーズまでコミットできないので、手元の `reports/fix-decisions.md` に書いておき、finalize の intent の
   コミットにまとめる。
-- 人に聞かず決めた判断(`reports/decisions.md`)も、`.codiel/runs/` が git に載らないので、finalize で
-  intent の `## 合意済み事項` へ加える。専用の見出しを追加すると書式のバージョンを上げる必要があるので、
-  既存の表を使い、取り消し方は理由の列に入れる。Workflow モードのサブの判断は親 intent にまとめ、
-  論点の頭にサブの slug を付ける。
 - 設計資料(`docs/intents/design/`)に置かないのは、書式が変更の経緯を書かないと決めていて、fix-loop が
   intent-sync の後に走るためである。
+
+2026-12-22 から(Issue #671)、人に聞かず決めた判断(`reports/decisions.md`)も、`.codiel/runs/` が git に
+載らないので、finalize で intent の `## 合意済み事項` へ加える。専用の見出しを追加すると書式のバージョンを
+上げる必要があるので、既存の表を使い、取り消し方は理由の列に入れる。Workflow モードのサブの判断は親 intent に
+まとめ、論点の頭にサブの slug を付ける。
 
 ### CLAUDE.md の `## Codiel`(← `CLAUDE.example.md`)
 
