@@ -66,20 +66,20 @@ printf 'protocol=https\nhost=<アカウント ID>.artifacts.cloudflare.net\nuser
 
 ## 結末を判定する
 
-`git fetch origin` を実行する。失敗したら `人に聞く` とする。続けて `git merge-base --is-ancestor <state.branch> origin/<state.baseBranch>` を実行し、終了コードで判定する。
+`git fetch origin` を実行する。失敗したら `未確定` とする。続けて `git merge-base --is-ancestor <state.branch> origin/<state.baseBranch>` を実行し、終了コードで判定する。
 
 | 終了コード | 判定 |
 | --- | --- |
 | 0 | `approved` |
 | 1 | `git cherry origin/<state.baseBranch> <state.branch>` の出力で判定する |
-| それ以外 | `人に聞く` |
+| それ以外 | `未確定` |
 
 | `git cherry` の出力 | 判定 |
 | --- | --- |
 | 空でなく、全行が `-` で始まる | `approved` |
-| それ以外 | `人に聞く` |
+| それ以外 | `未確定` |
 
-`人に聞く` の質問文には、`state.branch` が `origin/<state.baseBranch>` に取り込まれたと確かめられないことと、複数のコミットを squash で取り込んでいても同じ答えになることを入れる。却下は git から分からないので、`rejected` は返さない。
+複数のコミットを squash で取り込んだときも `未確定` になる。却下は git から分からないので、`rejected` は返さない。
 
 ## PR にコメントする
 
@@ -123,7 +123,7 @@ git merge --no-ff <state.branch>
 git push origin <state.baseBranch>
 ```
 
-squash で取り込むときは、`git merge --no-ff <state.branch>` の代わりに `git merge --squash <state.branch>` を実行し、コミットしてから push する。複数のコミットを squash で取り込んだ run は、次の `/codiel:run` が取り込み済みかを利用者に尋ねる。
+squash で取り込むときは、`git merge --no-ff <state.branch>` の代わりに `git merge --squash <state.branch>` を実行し、コミットしてから push する。複数のコミットを squash で取り込んだ run は、git から取り込みを確かめられないため、結末の同期で `未確定` のまま残る。
 
 ## 画像を載せる
 

@@ -42,7 +42,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 | --- | --- |
 | `stopped` | 手順1以降で再開する。adjust の途中で止めた run(`adjustBaseHead` を持つ run)は、`--to` が必須で、戻り先を手順1で決める |
 | `completed` で `branch` が `null`(文書だけ残して終えた run) | 手順1以降で、`--to intent` として再開する。`codiel/<slug>` のブランチが既にあると `reopen` が失敗するので、ブランチを消すか別の slug にする |
-| `awaiting_outcome` | `vcs-<state.vcs>.md` の「結末を判定する」が `未確定` か `人に聞く` の間(PR が開いている間、または run ブランチがベースブランチに取り込まれていない間)だけ、手順1以降で adjust に戻す。結末が決まっているときは再開せず、結末の同期が記録するのを待ち、記録の後に新しい slug の intent で始めると伝えて終える |
+| `awaiting_outcome` | `vcs-<state.vcs>.md` の「結末を判定する」が `未確定` の間(PR が開いている間、または run ブランチがベースブランチに取り込まれていない間)だけ、手順1以降で adjust に戻す。結末が決まっているときは再開せず、結末の同期が記録するのを待ち、記録の後に新しい slug の intent で始めると伝えて終える |
 | `branch` が `null` でない `completed`、`rejected` | 再開しない。新しい slug の intent で始める |
 | 古い置き場の run(`get --slug` の `statePath` が `try-<n>/` の下にある run) | `reopen` できない。新しい slug の intent で始める |
 
@@ -50,7 +50,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 
 1. 戻り先のフェーズを決める。
    - `branch` が `null` の `completed` の run は、戻り先を聞かず、`intent` にして手順2へ進む(`--to intent` しか受け付けないため)。
-   - `awaiting_outcome` の run は、戻り先を聞かず、`adjust` にして手順3へ進む。その前に、再開してよい PR の状態かを確かめる。`vcs-<state.vcs>.md` の「結末を判定する」が `未確定` か `人に聞く` であることを確かめる。外れたときは、再開せずに終える。当たったときは、AskUserQuestion で「adjust に戻して直す」「戻さない」を聞く。「戻さない」なら、何も変えずに終える。
+   - `awaiting_outcome` の run は、戻り先を聞かず、`adjust` にして手順3へ進む。その前に、再開してよい PR の状態かを確かめる。`vcs-<state.vcs>.md` の「結末を判定する」が `未確定` であることを確かめる。外れたときは、再開せずに終える。当たったときは、AskUserQuestion で「adjust に戻して直す」「戻さない」を聞く。「戻さない」なら、何も変えずに終える。
    - `adjustBaseHead` を持つ run は、`git diff --name-only <adjustBaseHead>..HEAD` を `references/adjust.md` の「戻り先の表」に当てる。表の戻り先(`continue` の行は無視する)と、最初の passed でないフェーズ(`finalize` は `adjust` と読む)のうち、早い方を推奨にして、次の箇条の問いで聞く。変更が無いときは、最初の passed でないフェーズを推奨にする。
    - `awaiting_outcome` の run と、`branch` が `null` の `completed` の run 以外は、戻り先のフェーズを AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`mode` に合わず SKIPPED になっているフェーズ(`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は選択肢に出さない。`finalize` は選べない。
    - 推奨が決まらなければ、最初の passed でないフェーズを推奨にする。

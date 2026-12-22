@@ -233,10 +233,10 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
     - マージ済み → `codiel-state record-outcome --outcome approved`
     - マージされずクローズ → `record-outcome --outcome rejected`
     - オープンのまま → 何もしない(次回また確認)。backlog では、run ブランチが origin のベースブランチに入っていれば approved とする
-  - artifacts: origin のベースブランチに run のコミットが入っているかで判定し、確かめられなければ none と同じに聞く。
+  - artifacts: origin のベースブランチに run のコミットが入っているかで判定し、確かめられなければ「未確定」として記録せず、次の同期で判定し直す。
   - none: `git merge-base --is-ancestor <run ブランチ> <ベースブランチ>` が真なら取り込み済み
     として `record-outcome --outcome approved`。偽なら squash merge・未取り込み・却下を履歴だけでは
-    区別できないため、`mark-ask` を呼ばずに AskUserQuestion で「取り込み済み」「却下」「未定」を聞く。
+    区別できないため、人に聞かず「未確定」として記録せず、次の同期で判定し直す。
 - 取り込み済みの run の課題を、PR のマージで閉じない構成では codiel が閉じる(§18)。
 - **incident(マージした変更で実害が出た場合)だけは自動検知できない**ため、人間が明示的に申告したときに
   `record-outcome --outcome incident` を記録する。記録の直後に、`- 由来: incident` の失敗の記録を手元へ書き、
