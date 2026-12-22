@@ -64,10 +64,8 @@ function subForPath(state, mainRoot, abs) {
   return null;
 }
 var NOTIFY_HUMAN = "人に知らせてください(委譲先の担当とサブは、報告で返してください)";
-function ghPostPhaseProblem(kind, state) {
+function ghPostPhaseProblem(state) {
   const phase = state.phase;
-  if (kind === "issue")
-    return phase === "triage" || state.adjust ? null : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})。Issue の起票は、triage フェーズで人に確かめてから行ってください。今のフェーズで Issue が要るなら、${NOTIFY_HUMAN}`;
   if (state.adjust)
     return `adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、PR が要るなら、${NOTIFY_HUMAN}`;
   const testLoopPassed = state.phases["test-loop"]?.status === "passed";
@@ -189,7 +187,13 @@ var CODE_PHASES = new Set([
   "test-loop",
   "fix-loop"
 ]);
-var SKIPPABLE = new Set(["discuss", "design", "fix-loop"]);
+var SKIPPABLE = new Set([
+  "discuss",
+  "design",
+  "test-spec",
+  "test-code",
+  "fix-loop"
+]);
 var LIGHT_ONLY_SKIPPABLE = new Set(["discuss", "design"]);
 var TERMINAL = new Set([
   "stopped",
@@ -1346,7 +1350,7 @@ function strictCommands(cmd) {
     out.push({ words, sep });
   return out;
 }
-var GH_STATE_COMMANDS = ["pr create", "pr edit", "issue create"];
+var GH_STATE_COMMANDS = ["pr create", "pr edit"];
 var PUSH_OPTIONS_ALLOWED = [
   "-u",
   "--set-upstream",
@@ -1413,10 +1417,10 @@ function embedsPushOrPrOp(words) {
     return false;
   const rest = words.slice(gh);
   const has = (w) => rest.includes(w);
-  return has("pr") && (has("create") || has("edit") || has("new")) || has("issue") && (has("create") || has("new"));
+  return has("pr") && (has("create") || has("edit") || has("new"));
 }
 var PATH_SHAPED_RE = /^[A-Za-z0-9_./:=@%+,-]*$/;
-var PUSH_OR_PR_TEXT_RE = /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b|\bgh\b[^\n;|&]*\bissue\b[^\n;|&]*\b(create|new)\b/;
+var PUSH_OR_PR_TEXT_RE = /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b/;
 var GIT_RISKY_GLOBAL_RE = /^(-c|--config-env|--namespace|--git-dir|--work-tree|--exec-path|--attr-source|--super-prefix)(=|$)/;
 function hasDotSegment(p) {
   return p.split("/").some((seg) => seg === "." || seg === "..");
@@ -1946,7 +1950,7 @@ try {
     const strictGh = strict ? ghInvocationsOf(strict.map((c) => c.words)) : [];
     const strictPush = (strict ?? []).some((c) => pushShape(c.words) !== null);
     const strictActions = (strict ?? []).flatMap((c) => ghAction(c.words) ?? []);
-    const changesState = (a) => a.odd || a.object === "pr" && ["create", "edit", "new"].includes(a.action) || a.object === "issue" && ["create", "new"].includes(a.action);
+    const changesState = (a) => a.odd || a.object === "pr" && ["create", "edit", "new"].includes(a.action);
     const guarded = inWorkflow && (pushLike || extra.pr || strictPush || looseGh.some((inv) => GH_STATE_COMMANDS.includes(inv.command)) || strictActions.some(changesState) || (strict ?? []).some((c) => hasRiskyGitGlobal(c.words) || embedsPushOrPrOp(c.words) || !["git", "gh", "echo"].includes(c.words[0]) && c.words.some((w) => !PATH_SHAPED_RE.test(w) && PUSH_OR_PR_TEXT_RE.test(w))) || strict === null && PUSH_OR_PR_TEXT_RE.test(withoutInertBodies(cmd)));
     let sub = null;
     if (guarded) {
@@ -1978,17 +1982,11 @@ try {
       ...looseGh,
       ...strictGh.filter((inv) => !seen.has(JSON.stringify(inv)))
     ] : looseGh;
-    const invokes = (command) => ghInvocations.some((inv) => inv.command === command);
-    for (const [command, kind] of [
-      ["issue create", "issue"],
-      ["pr create", "pr"]
-    ]) {
-      const problem = invokes(command) && ghPostPhaseProblem(kind, { ...st, adjust: run.state.adjust });
-      if (problem)
-        emit("deny", problem);
-    }
+    const problem = ghInvocations.some((inv) => inv.command === "pr create") && ghPostPhaseProblem({ ...st, adjust: run.state.adjust });
+    if (problem)
+      emit("deny", problem);
     if (extra.pr) {
-      const problem = ghPostPhaseProblem("pr", {
+      const problem = ghPostPhaseProblem({
         ...st,
         adjust: run.state.adjust
       });
