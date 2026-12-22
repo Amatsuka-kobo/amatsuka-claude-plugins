@@ -28,6 +28,7 @@ adjust を `adjust-end --to continue` で終えたとき、または state の `
      - `steps/intent-sync/report.md` の `改訂:`・`削除:` のうち、最後の `codiel(intent-sync):` で始まるコミットから HEAD までの fix-loop 差分と照らして前提が崩れているもの(「要確認」を添える)
      - 同じ report.md の `違反:` のうち、食い違いが `<state.baseBranch>...HEAD` の差分に残るもの
      - intent の `## 意図的な制約` に行があるのに、領域が決まらず領域ファイルへの取り込みを飛ばしたときは、その理由
+     - `git status --short` を取り直し、残っている run の外のファイルのパス(コミットにも PR にも入っていない)
 10. 次を実行して `status` を `awaiting_outcome` にし、結果レポートを出力して終了する。
     ```
     codiel-run codiel-state.mjs finalize --slug <slug>
@@ -44,3 +45,4 @@ adjust を `adjust-end --to continue` で終えたとき、または state の `
 - 手順4の `→ 見送り:` の行は、`dropped` が true でないサブの `subs/<サブ>/reports/` にある番号が最大の `review-<m>.md` からも集める。
 - 手順6では、名前が `<日時>-<サブ>` に完全一致するディレクトリも対象にする。`<サブ>` は `subs` の出力の slug のうち、`dropped` が true でないものである。親のものもサブのものも、`git diff --name-only --diff-filter=A <state.baseBranch>...HEAD` に出るディレクトリだけを対象にする。仕様のディレクトリごとの最後の実行は、親とサブの実行を合わせた中で決める。
 - 手順8では、`dropped` が true でないサブの worktree を消してから、`git branch --list --format='%(refname:short)' 'codiel/<slug>--*'` に残るブランチを、外したサブのものを除いて削除する。既に無いものは、そのまま進む。リモートのブランチは消さない。
+- 手順9の run の外のファイルには、`dropped` が true でないサブの `subs/<サブ>/reports/outside-files.md` のパスを含め、コピーの場所 `subs/<サブ>/reports/outside-files/` を添える。
