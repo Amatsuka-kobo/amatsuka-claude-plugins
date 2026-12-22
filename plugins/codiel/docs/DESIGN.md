@@ -1350,7 +1350,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 - adjust は triage と finalize の間のフェーズで、ゲートを持たない。`adjust-start` で入り、`adjust-end` で出る。`start-phase`・`complete-phase`・`skip-phase` では出入りできない。
 - adjust の間、run の `status` は `awaiting_human` で、run 全体の項目 `adjust`(`from`・`fromRunStatus`・`fromPhaseStatus`・`startHead`・`startTree`・`at`)で見分ける。
 - 入るのは、triage の後(state の `adjustEnabled` が false の run を除く。§3)と、どのフェーズの途中でもユーザーの発言で割り込んだときである。割り込みの合図はスキルの文面で見分け、hook は足していない。
-- 終えるとき、AI が変えたものから戻り先を提案し、人が決める。`continue` は、割り込みなら割り込む前の status に戻り、triage の後の adjust なら finalize へ進む。`continue` の条件は、`startHead..HEAD` で変わったファイルが run の intent 文書だけで、作業ツリーが `startTree` から変わっていないことである。
+- 終えるとき、AI が変えたものから戻り先を提案し、人が決める。`continue` は、割り込みなら割り込む前の status に戻り、triage の後の adjust なら finalize へ進む。`continue` の条件は、`startHead..HEAD` で変わったファイルが run の intent 文書だけで、作業ツリーが `startTree` から変わっていないことである。作業ツリーの比較では、intent 文書・codiel の置き場・`docs/chat/` の会話記録を数えない(#755)。
 - adjust の間は、`gh issue create` を許し、`git push` と PR の作成を拒む。adjust の途中で止めた run(`adjustBaseHead` を持つ stopped の run)があるときも、その run を再開して `adjust-end` を通すまで、宛先を問わずプロジェクト全体の push と PR の作成を拒み、別の slug の run の `init` と `reopen` も失敗させる(#438)。宛先を読んで照らす方式は、シェルの書き方で迂回できたため使わない。止めた adjust の run 自身の `reopen` は解除の手段なので通す。捨てるときは `reopen --to <adjust 以外>` の後に `stop` で止め、`adjustBaseHead` を消す。副作用として、止めた run を脇に置いたまま無関係な push をすることはできない。state.json を読めない run(直下の state.json を持つもの)も、止めた adjust の run かを確かめられないので同じに数える(#440)。
 - adjust の間に使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` などに限る。
 
@@ -1384,7 +1384,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 
 - 承認の前にドラフトをファイルへ書き、会話には目的・要求・受け入れ基準の要点とパスだけを示す。承認は AskUserQuestion で取る。規定の正本は `references/intent-common.md` の「承認前のドラフト」である。
 - 置き場は、確定先にファイルが無く run も無いときだけ確定先(`status: proposed`)である。既存の intent から始めたとき・v1 からの昇格・再開・adjust は `.codiel/runs/<slug>/intent-drafts/` に書き、既存の intent 文書を承認まで書き換えない。
-- 再開と adjust で `.codiel/runs/` を選んだのは、`reopen` と `adjust-end` の中の rewind が、`.codiel/runs/`・`.codiel/reports/`・`.codiel/worktrees/` の外の未コミットの変更で失敗するためである。
+- 再開と adjust で `.codiel/runs/` を選んだのは、`reopen` と `adjust-end` の中の rewind が、`.codiel/runs/`・`.codiel/reports/`・`.codiel/worktrees/`・`docs/chat/` の外の未コミットの変更で失敗するためである。
 - 中止のときは、このセッションが新しく作ったドラフトと Issue 本文のファイルだけを消す。1.3 までの「何も書いていない」保証は、「何も残さない」に置き換えた。
 - Workflow モードの Issue 本文も、`.codiel/runs/<親>/issue-drafts/` に書いて要点とパスを示す。標準の run の起票は gh-utility の issue-craft が本文の全文を示す形のままにした。codiel 側から issue-craft の持ち込みモードの提示を変えられないためである。
 - §12 にあった「起票は外部公開なので常に全文提示と明示承認を要する」は、承認の時点でファイルを開けば全文を読めることで満たすと読み替えた。この規則は 1.5.0 で外した。

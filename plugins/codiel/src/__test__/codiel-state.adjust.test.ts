@@ -250,6 +250,37 @@ test("adjust-end continue は、起点の作業ツリーから変わっている
   expect(r.err).toContain("--to")
 })
 
+// docs/chat/ に、追跡している記録の変更と、未追跡の記録を作る
+function writeChat(root: string): void {
+  fs.appendFileSync(path.join(root, "docs/chat/INDEX.md"), "added\n")
+  fs.mkdirSync(path.join(root, "docs/chat/2026"), { recursive: true })
+  fs.writeFileSync(path.join(root, "docs/chat/2026/a.md"), "chat")
+}
+
+test("adjust-end と reopen は、docs/chat/ の会話記録の変更を数えず、docs/chat/ の外の変更は拒む(#755)", () => {
+  const chatRun = (): string => {
+    const root = triageRun()
+    commitFiles(root, ["docs/chat/INDEX.md"], "chat index")
+    expect(start(root).code).toBe(0)
+    writeChat(root)
+    return root
+  }
+  for (const to of ["continue", "test-loop"]) {
+    const root = chatRun()
+    // 名前の始まりが同じだけのパスは数える
+    const other = path.join(root, "docs/chat-notes.md")
+    fs.writeFileSync(other, "x")
+    expect(end(root, to).code, to).toBe(1)
+    fs.rmSync(other)
+    const r = end(root, to)
+    expect(r.code, r.err).toBe(0)
+  }
+  const stopped = chatRun()
+  expect(run(stopped, ["stop", "--slug", "demo", "--reason", "x"]).code).toBe(0)
+  const r = reopen(stopped, "--to", "test-loop")
+  expect(r.code, r.err).toBe(0)
+})
+
 test("adjust-end continue は、今のブランチが run のブランチでないと失敗する", () => {
   const root = adjustRun()
   git(root, "switch", "-q", "-c", "other")

@@ -1587,10 +1587,11 @@ var STEP_DIR_PREFIXES = {
   "test-code": ["test-code-"],
   "test-loop": ["test-loop-"]
 };
-var CODIEL_LOCAL_DIRS = [
+var UNCOUNTED_DIRS = [
   ".codiel/runs/",
   ".codiel/reports/",
-  ".codiel/worktrees/"
+  ".codiel/worktrees/",
+  "docs/chat/"
 ];
 var ADJUST_ALLOWED = new Set([
   "get",
@@ -1612,7 +1613,7 @@ function intentDocsOf(st) {
 }
 function adjustSkips(st) {
   const docs = intentDocsOf(st);
-  return (relTop, relDir) => docs.has(relTop) || relDir !== null && CODIEL_LOCAL_DIRS.some((d) => relDir.startsWith(d));
+  return (relTop, relDir) => docs.has(relTop) || relDir !== null && UNCOUNTED_DIRS.some((d) => relDir.startsWith(d));
 }
 function beginAdjust(root, st, startHead) {
   const stage = st.phases.triage?.status === "passed" && st.phases.adjust?.status === "pending";
@@ -1703,7 +1704,7 @@ function rewindRun(root, run, to, opts) {
   const dirty = gitDirtyPaths(root);
   if (dirty === null)
     fail("コミットしていない変更を読めません(git status が失敗した)");
-  const extra = (dirty ?? []).filter((p) => !CODIEL_LOCAL_DIRS.some((d) => p.startsWith(d)) && !opts.ignorePaths.includes(p));
+  const extra = (dirty ?? []).filter((p) => !UNCOUNTED_DIRS.some((d) => p.startsWith(d)) && !opts.ignorePaths.includes(p));
   if (extra.length > 0)
     fail(`コミットしていない変更があります: ${extra.join(", ")}。コミットするか片付けてから呼んでください`);
   const stageIdx = STAGES.findIndex((s) => s.includes(to));

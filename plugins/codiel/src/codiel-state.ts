@@ -1589,11 +1589,13 @@ const STEP_DIR_PREFIXES: Record<string, string[]> = {
   "test-code": ["test-code-"],
   "test-loop": ["test-loop-"]
 }
-// コミットしていない変更の検査で数えない、codiel が使う置き場
-const CODIEL_LOCAL_DIRS = [
+// コミットしていない変更の検査で数えない置き場。codiel が使う置き場と、会話記録の置き場(#755)。
+// 会話記録は run の成果物でなく、adjust の会話のたびに書かれる
+const UNCOUNTED_DIRS = [
   ".codiel/runs/",
   ".codiel/reports/",
-  ".codiel/worktrees/"
+  ".codiel/worktrees/",
+  "docs/chat/"
 ]
 
 // adjust の間に使えるコマンド(1.3 設計書 3.2)。adjust-start も入れない。ほかは、状態を問わず通すもののほか、
@@ -1625,15 +1627,15 @@ function intentDocsOf(st: RunState): Set<string> {
   return new Set([st.intent, ...(st.subs ?? []).map((e) => e.intent)])
 }
 
-// 作業ツリーの指紋の対象外にするパス。intent 文書と、codiel の置き場
-// intent 文書のパスは git のルートからの相対、codiel の置き場は .codiel を持つディレクトリからの相対である
+// 作業ツリーの指紋の対象外にするパス。intent 文書と、UNCOUNTED_DIRS の置き場
+// intent 文書のパスは git のルートからの相対、UNCOUNTED_DIRS は .codiel を持つディレクトリからの相対である
 function adjustSkips(
   st: RunState
 ): (relTop: string, relDir: string | null) => boolean {
   const docs = intentDocsOf(st)
   return (relTop, relDir) =>
     docs.has(relTop) ||
-    (relDir !== null && CODIEL_LOCAL_DIRS.some((d) => relDir.startsWith(d)))
+    (relDir !== null && UNCOUNTED_DIRS.some((d) => relDir.startsWith(d)))
 }
 
 // adjust に入る(1.3 設計書 3.2)。triage が passed で adjust が pending なら、ステージとしての adjust に入る。
@@ -1766,7 +1768,7 @@ function rewindRun(
     fail("コミットしていない変更を読めません(git status が失敗した)")
   const extra = (dirty ?? []).filter(
     (p) =>
-      !CODIEL_LOCAL_DIRS.some((d) => p.startsWith(d)) &&
+      !UNCOUNTED_DIRS.some((d) => p.startsWith(d)) &&
       !opts.ignorePaths.includes(p)
   )
   if (extra.length > 0)
