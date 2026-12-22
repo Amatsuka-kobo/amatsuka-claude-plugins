@@ -9,6 +9,7 @@ import {
   gitDirtyPaths,
   gitHead,
   gitMergeBase,
+  gitPrefix,
   gitTreeFingerprint,
   isAncestor,
   mergesSince,
@@ -1764,11 +1765,12 @@ function rewindRun(
       )
   }
   const dirty = gitDirtyPaths(root)
-  if (dirty === null)
+  const prefix = gitPrefix(root)
+  if (dirty === null || prefix === null)
     fail("コミットしていない変更を読めません(git status が失敗した)")
   const extra = (dirty ?? []).filter(
     (p) =>
-      !UNCOUNTED_DIRS.some((d) => p.startsWith(d)) &&
+      !UNCOUNTED_DIRS.some((d) => p.startsWith(`${prefix}${d}`)) &&
       !opts.ignorePaths.includes(p)
   )
   if (extra.length > 0)

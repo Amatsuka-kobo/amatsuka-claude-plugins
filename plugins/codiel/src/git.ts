@@ -193,7 +193,19 @@ export function gitCurrentBranch(dir: string): string | null {
   }
 }
 
-// コミットしていない変更のパス(追跡するファイルの変更と、無視されていない未追跡のファイル)。
+// git のルートから dir までの相対パス。ルートなら空、下のディレクトリなら / で終わる。git が失敗したら null
+export function gitPrefix(dir: string): string | null {
+  try {
+    return execFileSync("git", ["-C", dir, "rev-parse", "--show-prefix"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    }).replace(/\r?\n$/, "")
+  } catch {
+    return null
+  }
+}
+
+// コミットしていない変更の、git のルートからの相対パス(追跡するファイルの変更と、無視されていない未追跡のファイル)。
 // 名前の変更とコピーは、移動先と移動元の両方を返す。git が失敗したら null
 export function gitDirtyPaths(dir: string): string[] | null {
   try {
