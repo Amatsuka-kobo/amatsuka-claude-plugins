@@ -9,7 +9,7 @@ adjust を `adjust-end --to continue` で終えたとき、または state の `
 4. 手元の記録を intent と領域ファイルへ写す。
    - `reports/fix-decisions.md` があれば、intent の `## 合意済み事項`(「なし」なら `論点 | 決定 | 理由` の表に置き換える)に未記載の論点の行を追加し、`## 変更履歴` に1行記録する。
    - `reports/decisions.md` があれば、各行を `intent-format.md` の「本文のセクション」の形に直し、`reports/fix-decisions.md` と同じに写す。
-   - `decisions.md` に同じ論点の行が複数あるときは、最後の行を写す。
+   - `decisions.md` に同じ論点の行が複数あるときは、最後の行を写す。intent に同じ論点の「人に聞かず決定」の行が既にあれば、その行を書き換える。人と合意した行は書き換えない。
    - `references/failure-records.md` を読み、未写しの失敗の記録を領域ファイルへ写す。
 5. 手順2〜4で intent または領域ファイルに変更があれば、同じコミットに入れて件名 `codiel(finalize): intent と領域ファイルを更新する (<slug>)` で run ブランチへコミットする。
 6. run の途中の E2E レポートを削除する。失敗した実行(`failure.md` があるもの)と仕様のディレクトリごとの最後の実行だけを残し、名前が `<日時>-<slug>`(`<日時>` は `YYYYMMDD-HHMMSS`)に完全一致する他のディレクトリをリポジトリ相対パスで `git rm -r -q -- <パス>`(無視された画像が残れば相対パスの `rm -r -- <パス>`。絶対パスは `guard-bash` に拒否されるため使わない)で消す。削除があれば `codiel(finalize): 途中の E2E のレポートを消す (<slug>)` でコミットする(他の run には触れない)。

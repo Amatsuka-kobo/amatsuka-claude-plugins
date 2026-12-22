@@ -170,7 +170,7 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
    ```
 5. implement からやり直すときだけ、記録した前の `branch` の `<base>..<test-code の passedHead>` のコミットを、新しい worktree で cherry-pick する。衝突したら `git -C <wt> cherry-pick --abort` で取り消し、下の「design への切り替え」を行う。コミットが見つからないなど、ほかの理由で失敗したときも、「design への切り替え」を行う。
 6. `sub-update --slug <親> --sub <サブ> --worktree .codiel/worktrees/<親>/<サブ> --branch codiel/<親>--<サブ>.r<m> --base <親ブランチの HEAD のコミットの ID> --round 1 --failures 0 --ask '' --ruling ''` を呼ぶ。人の答えを担当に渡すときは、`--ruling ''` の代わりに、答えを書いたファイルのパスを渡す。前の `ruling` は、`merge-test-` のファイルを指していても残さない。
-7. `sub-reset --slug <親> --sub <サブ> --from <implement|design>` を呼ぶ。
+7. `sub-reset --slug <親> --sub <サブ> --from <implement|design>` を呼ぶ。implement からやり直すときは、`<サブの置き場>/archive/<m>/reports/decisions.md` のうち design から test-code までの行を、`<報告>/decisions.md` に写す。既に写した行は飛ばす。
 8. 記録した前の `branch` を、ローカルは `git branch -D` で、リモートは「リモートのブランチを消す」で消す。既に無ければ、そのまま進む。最後に `<サブの置き場>/rebuild.md` を消す。
 
 - design への切り替えでは、`rebuild.md` のやり直す位置を design に書き換え、手順3から行い直す。
