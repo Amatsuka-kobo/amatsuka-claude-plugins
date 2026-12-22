@@ -402,6 +402,10 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 - Edit / Write ツールによる state.json への直接変更は hooks で拒否(§8)。
   これが、state.json を直接書き換えてフェーズの順序や状態を偽る操作への構造的防壁である。
   `pass-gate` を承認なしに呼ぶ操作は止めない(§18)。
+- **adjust の有効・無効**: `init` は、環境変数 `AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` が `1`・`true`・`on`
+  のときに state の `adjustEnabled` を true、それ以外は false にする。以降は環境変数を読まない。false の run は、
+  `codiel-state finalize` が pending の adjust を `SKIPPED` で通し、Stop hook は triage の後に finalize を案内する。
+  項目を持たない state は有効として扱う。割り込みの adjust は、この値に関係なく使える。
 - **再開**: `/codiel:run` を Issue 番号・Issue の URL・intent パス・自由記述・省略のいずれかで再実行すると、対応する
   run の state.json を読み、未完了フェーズから自動再開する(解決の手順は orchestrating-runs)。
 

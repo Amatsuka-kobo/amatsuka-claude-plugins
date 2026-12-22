@@ -1833,6 +1833,7 @@ function main(argv, root = process.cwd()) {
     Object.assign(state, ticketTarget(root, services.ticket));
     if (domainMode)
       state.domainMode = domainMode;
+    state.adjustEnabled = ["1", "true", "on"].includes(process.env.AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE?.trim().toLowerCase() ?? "");
     const p = runStatePath(root, slug);
     writeState(p, state);
     return ok({ statePath: p, state });
@@ -2618,11 +2619,21 @@ function main(argv, root = process.cwd()) {
   }
   if (cmd === "finalize") {
     const latest = load();
+    const { adjust } = latest.state.phases;
+    const skipAdjust = latest.state.adjustEnabled === false && adjust.status === "pending";
     for (const [name, ph] of Object.entries(latest.state.phases)) {
-      if (name === "finalize")
+      if (name === "finalize" || name === "adjust" && skipAdjust)
         continue;
       if (ph.status !== "passed")
         fail(name === "adjust" ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --to continue で終えてください` : `フェーズ ${name} が未完了です(${ph.status})`);
+    }
+    if (skipAdjust) {
+      Object.assign(adjust, {
+        status: "passed",
+        verdict: "SKIPPED",
+        note: "adjust が無効の run"
+      });
+      latest.state.phase = "finalize";
     }
     latest.state.phases.finalize.status = "passed";
     latest.state.status = "awaiting_outcome";
