@@ -7,6 +7,7 @@ import {
   RECORDED,
   SLUG,
   SPEC_DIR,
+  writeConfig,
   writeSpec
 } from "./helpers/guard-write-fixtures.js"
 import {
@@ -205,4 +206,12 @@ test("`.codiel` が外を指す symlink でも、サブの worktree のサブの
   expect(decisionOf(main, path.join(wt, RECORDED))).toBe("deny")
   advanceSubTo(main, "review")
   expect(decisionOf(main, viaReal(RECORDED))).toBe("deny")
+})
+
+test("サブの worktree の docs/intents/** は、config.json が不正でも通し、隣のパスは拒否する", () => {
+  const { main, wt } = setupWorkflowRun()
+  advanceSubTo(main, "implement")
+  writeConfig(main, "{ ")
+  expect(decisionOf(main, path.join(wt, "docs/intents/x.md"))).toBeNull()
+  expect(decisionOf(main, path.join(wt, "docs/notes.md"))).toBe("deny")
 })

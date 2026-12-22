@@ -53,7 +53,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 | ドメイン縮退 | ドメイン分割が馴染まないプロジェクトは、ドメインマップを `generic` 1 つに縮退させ、実装とレビューの単位も汎用の 1 つで回す |
 | runId / 再開 | runId は intent フェーズで決めた **slug**(英小文字ケバブケース)。1 つの run は `.codiel/runs/<slug>/` に state を 1 つだけ持ち、止まった run も同じ state のまま `reopen` で戻して再開する |
 | 結末の記録 | **マージ検知を自動化**: codiel コマンド起動時に未確定 run の PR 状態を、コードを置くサービスに応じた手順で走査し、`codiel-state record-outcome` で自動記録。incident と、自動で判定できない run の approved・rejected は、人間の明示申告 |
-| 役割別書き込み制御 | 書き込み制御の hooks が **deny** するのは、取り消しにくい操作と、テストの保護に要る書き込みである。git で戻せる書き込みは通す(分岐の一覧は `guard-write-policy.md`。§8)。hooks が機械的に制御するのはフェーズ単位まで(エージェント個体を識別できないため)。ドメイン単位の規律はエージェント定義とレビューで担保 |
+| 役割別書き込み制御 | guard-write が **deny** するのは、取り消しにくい操作と、テストの保護に要る書き込みである。git で戻せる書き込みは通す(分岐の一覧は `guard-write-policy.md`。投稿系のフェーズ・マーカー・ラベルの検査は guard-bash が deny する。§8)。hooks が機械的に制御するのはフェーズ単位まで(エージェント個体を識別できないため)。ドメイン単位の規律はエージェント定義とレビューで担保 |
 | 設計ディスカッション | 常に実施・アジェンダ駆動型(論点抽出・進行・記録=オーケストレーター、決定=ユーザー)。discuss は非 GATED、ウォークスルーは design フェーズ内。詳細は `harness-docs/superpowers/specs/2026-07-10-codiel-discuss-phase-design.md` |
 
 ## 2. 全体フロー(フェーズと `pass-gate`)
@@ -692,10 +692,10 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
   置き換え方を作業者が選ぶ余地は小さく、保管場所を置き換える動機も弱い。規約か既存のテストが
   テストダブルを使うプロジェクトでの振る舞いは試していない。
 
-- **テストの保護(決定 77)**: implement から後のフェーズ(test-code を除く)と workflow の間、`<testsDir>/**/{spec,cases}.md`
+- **テストの保護(決定 77)**: workflow・implement・test-loop・intent-sync・pr・review・fix-loop・triage・finalize の間、`<testsDir>/**/{spec,cases}.md`
   と `spec.md` の `tests` に載ったファイルへの書き込みは guard-write が deny する。test-spec と
   test-code は通す。test-loop の `broken` の修正と、fix-loop で所見がテストに向くときは、
-  `set-test-edit` を立てている間、保護を外す(§8)。intent-sync は `<testsDir>/` の下を書ける。test-code は通す。hooks は文書フェーズの `<testsDir>/` 配下への書き込みを止めず、呼び出し元の作業者も識別できないので、これ以外の境界は作業者自身の規律で守る。
+  `set-test-edit` を立てている間、保護を外す(§8)。intent-sync は `<testsDir>/` の下を書ける。hooks は文書フェーズの `<testsDir>/` 配下への書き込みを止めず、呼び出し元の作業者も識別できないので、これ以外の境界は作業者自身の規律で守る。
 
 ## 5. test-loop の詳細と `/codiel:test`
 
@@ -1001,7 +1001,7 @@ K12 の直後の codiel は、run の中で起きた失敗を何も残さなか�
 - 有効・無効の切り替えは持たない。2026-10-08 から 2026-11-19 までは、metatron と同じ環境変数で切り替えていた。
 - 条件は、incident と、review で見つかった設計の漏れの 2 つである。
 - 持続層へ写すのは intent-sync と finalize の 2 時点である。コード系フェーズの中では、pass-gate から次のフェーズの
-  `start-phase` までコミットできず、コミットできる時点まで持続層を書いても次のフェーズを始められない。そこで、どの条件でもまず
+  `start-phase` までコミットできない。そこで、どの条件でもまず
   run の手元の記録(`.codiel/runs/<slug>/reports/failure-records.md`。git に載せない)へ書き、intent-sync で
   未写しの記録(ほかの run の incident を含む)をまとめて写し、finalize で最後の intent-sync より後の記録を写す。finalize は
   `start-phase` を呼ばない。guard-write は `docs/intents/**` をフェーズを問わず通す。

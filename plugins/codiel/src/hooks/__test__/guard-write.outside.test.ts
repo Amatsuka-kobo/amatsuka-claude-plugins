@@ -32,7 +32,13 @@ test.each([
 ])("%s フェーズ中も、メインの作業ツリーの外への Write は素通し(無出力)", (phase) => {
   const root = setupRun()
   advanceRunTo(root, phase)
+  denyInside(root)
   expect(hook(root, "Write", outsideFile())).toBe(null)
+  // 中への書き込みは、design は通し、pr・review・triage は拒否する
+  if (phase === "pr" || phase === "review" || phase === "triage")
+    expect(
+      hook(root, "Write", path.join(root, "src/app.ts"))?.permissionDecision
+    ).toBe("deny")
 })
 
 test("ドメインを設定して委譲している間も、メインの作業ツリーの外への Write は素通し", () => {
