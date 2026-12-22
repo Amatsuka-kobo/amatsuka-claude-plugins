@@ -7,6 +7,6 @@
    - worktree 作成後に `step-update --slug <slug> --kind test-loop --id <ID> --status running --worktree <repoRoot 相対のパス> --branch <ブランチ名> --base <worktree を作った HEAD>` を1回呼び、契約に失敗した仕様のディレクトリの最新レポートの絶対パス(`references/e2e.md`)を渡す。
    - 完了後に `steps/test-loop-<k>/report.md` を書いて `--status reviewing --report <report.md のパス>` にし、run ブランチへマージして `--status merged --head <worktree ブランチの HEAD>` で記録する(衝突時は `git merge --abort` → `--status failed` とし、他のマージ後に worktree を削除して `--status pending` に戻し新しい HEAD でやり直す)。前の巡で `merged` の要素も次の巡で再登録でき(`k` と `steps/test-loop-<k>/` は維持)、同じディレクトリを上書きする。
 3. どの仕様のディレクトリにも属さない失敗(test コマンドだけの失敗)は、run ブランチ上で直列に修正の単位を進め、`steps/test-loop-project/report.md` に書く。
-4. `broken` を直すときは、テストが保護されているため先に `mark-ask test-loop --slug <slug>` で人に確認して承認を得てから直す。
+4. `broken` は人に聞かずに直す。NG の修正の単位が動いていないときに `set-test-edit --slug <slug>` を呼んでから、`scripting-tests`(`cases.md` の誤りは `writing-test-specs`)に従う単位で run ブランチ上のテスト側を直す。単位の完了直後(委譲では `wait-done` 直後)に `clear-test-edit --slug <slug>` を呼ぶ。直した理由はコミットメッセージに書く。期待結果は、受け入れ基準と design.md(軽量では intent の `## 実装方針`)に照らして誤りと分かるときだけ変える。
 5. 修正の単位を1つ以上行った巡(修正・マージ・全体の再実行)ごとに、再実行の後にオーケストレーターが `record-attempt test-loop --slug <slug>` を1回呼ぶ(上限なし。次のラウンド番号は記録回数 + 1)。1〜3ラウンドは同じ作業者が続投し、4ラウンド以上は2ラウンドごとに作業内容に「行き詰まりの打開」と明記した新しい単位にする(自分で作業するときは従来の方針を捨てて原因の調べ直しから始める)。
 6. `green` になった後、`references/e2e.md` に従って E2E レポートをコミットし、`pass-gate test-loop` を呼ぶ。

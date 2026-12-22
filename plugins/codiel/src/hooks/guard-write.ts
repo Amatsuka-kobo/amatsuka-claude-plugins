@@ -480,7 +480,7 @@ try {
     // テストの保護(設計書 §6.13.6)。
     // 期待結果(spec.md・cases.md)と記録されたテストは test-spec と test-code が書くもので、
     // コードを直すフェーズで書き換えると、テストを実装に合わせる改竄になりうる。
-    // fix-loop だけは、所見がテストに向くときに set-test-edit で保護を外せる。
+    // test-loop(broken の修正)と fix-loop(所見がテストに向くとき)は set-test-edit で保護を外せる。
     if (TEST_GUARD_PHASES.has(phase)) {
       // 保護の対象を決められないので、このフェーズの書き込みをすべて止める(フェイルクローズド)
       if (!config)
@@ -489,7 +489,8 @@ try {
           `.codiel/config.json が不正なため、${phase} 中の書き込みがテストの保護に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`
         )
       const testsDir = config.testsDir
-      const testEdit = phase === "fix-loop" && st.testEdit === true
+      const testEdit =
+        (phase === "test-loop" || phase === "fix-loop") && st.testEdit === true
       if (
         !testEdit &&
         ((underDir(repoRel, testsDir) &&
@@ -501,7 +502,7 @@ try {
       )
         emit(
           "ask",
-          `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)。テストを変えずに実装を直してください。テストの誤りが疑われるときは、書き換えずに人に知らせてください。fix-loop で所見がテストに向くときは、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します`
+          `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)。テストを変えずに実装を直してください。test-loop の broken と、fix-loop でテストに向く所見は、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します。それ以外でテストの誤りが疑われるときは、書き換えずに人に知らせてください`
         )
     }
     // run の文書(設計書 §6.17.6)。書くのは文書フェーズだけなので、コード系フェーズの委譲が

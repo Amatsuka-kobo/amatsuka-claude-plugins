@@ -109,7 +109,7 @@ export interface RunState {
   implement?: { steps: Record<string, StepState> }
   testCode?: { units: Record<string, StepState> }
   testLoop?: { units: Record<string, StepState> }
-  // fix-loop でテストの保護を外す間だけ真(設計書 §6.13.6)。clear-test-edit でキーごと消す
+  // test-loop・fix-loop でテストの保護を外す間だけ真(設計書 §6.13.6)。clear-test-edit でキーごと消す
   testEdit?: boolean
   // Workflow モードの親 run が進めるサブ intent。mode が workflow の state だけが持つ
   subs?: SubEntry[]
@@ -3272,15 +3272,18 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     })
   }
 
-  // fix-loop でテストの保護を外す(設計書 §6.13.6)。所見がテストに向くと確かめたときだけ使う
+  // test-loop・fix-loop でテストの保護を外す(設計書 §6.13.6)。
+  // テストが broken か、所見がテストに向くと確かめたときだけ使う
   if (cmd === "set-test-edit") {
     const latest = load()
     const st = latest.state
     if (TERMINAL.has(st.status)) fail(`すでに終端状態です: ${st.status}`)
-    const fixLoop = st.phases["fix-loop"].status
-    if (st.phase !== "fix-loop" || fixLoop !== "in_progress")
+    if (
+      (st.phase !== "test-loop" && st.phase !== "fix-loop") ||
+      st.phases[st.phase].status !== "in_progress"
+    )
       fail(
-        `set-test-edit は fix-loop が in_progress のときだけ使えます(phase: ${st.phase}、fix-loop: ${fixLoop})`
+        `set-test-edit は test-loop か fix-loop が in_progress のときだけ使えます(phase: ${st.phase}、status: ${st.phase ? st.phases[st.phase].status : "-"})`
       )
     st.testEdit = true
     writeState(latest.statePath, st)

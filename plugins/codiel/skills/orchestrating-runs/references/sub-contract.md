@@ -130,7 +130,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - push か PR の操作に見える文字を引数に含む行
 - 進行中でないサブ、フェーズを始める前のサブ、state の形が欠けたサブの `<wt>` への書き込み
 - サブのフェーズに合わない書き込み
-- 記録済みのテスト・`spec.md`・`cases.md` への書き込み。fix-loop で `set-test-edit` を呼んだ後だけ通る
+- 記録済みのテスト・`spec.md`・`cases.md` への書き込み。test-loop と fix-loop で `set-test-edit` を呼んだ後だけ通る
 
 確認か拒否を受けたら、同じ操作を書き方を変えて繰り返さず、理由の文が示す形に1回だけ直す。直しても止まるときは、その操作を行わず、サブの state に触れずに `undecided` で返し、`reason` に hook の理由の文を入れる。
 
@@ -146,7 +146,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - 次の場面では、人に聞かず、サブの state に触れずに `undecided` で返す。`reason` に、問いと選択肢の材料を書く。
   - 任された範囲の外の判断が要るとき
   - 作業を進められないとき
-  - 記録済みのテストが壊れているときと、`cases.md` の誤りを見つけたとき。`reason` に、対象のケースの ID と理由を書く
+  - 記録済みのテストが壊れているときと、`cases.md` の誤りを見つけたとき(test-loop の `broken` は `phase-test-loop.md` に従って直す)。`reason` に、対象のケースの ID と理由を書く
   - 1回の修正の中の回帰が、`fixing-failures` の定める3巡で収束しないとき。test-loop の巡(`record-attempt` の回数)には、上限が無い
   - 「ラベルを確かめる」で `codiel` のラベルが無いとき(「行わない」なら除く)
   - pr フェーズの前の確認で、未コミットのファイルが残ったとき
@@ -223,7 +223,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 呼んでよいコマンド
 
-`get`・`start-phase`・`skip-phase`・`complete-phase`・`pass-gate`・`mark-ask`・`step-add`・`step-update`・`waves`・`record-attempt`・`clear-test-edit` を、自分のサブの `--sub` を付けて呼ぶ。`--sub` を付けずに呼んでよいのは `config` だけである。`resume` は呼ばない。
+`get`・`start-phase`・`skip-phase`・`complete-phase`・`pass-gate`・`mark-ask`・`step-add`・`step-update`・`waves`・`record-attempt`・`set-test-edit`・`clear-test-edit` を、自分のサブの `--sub` を付けて呼ぶ。`--sub` を付けずに呼んでよいのは `config` だけである。`resume` は呼ばない。
 
 ## 観点のレビュアー
 

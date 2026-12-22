@@ -673,9 +673,9 @@ try {
       if (!config)
         emit("ask", `.codiel/config.json が不正なため、${phase} 中の書き込みがテストの保護に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`);
       const testsDir = config.testsDir;
-      const testEdit = phase === "fix-loop" && st.testEdit === true;
+      const testEdit = (phase === "test-loop" || phase === "fix-loop") && st.testEdit === true;
       if (!testEdit && (underDir(repoRel, testsDir) && /(^|\/)(spec|cases)\.md$/.test(repoRel) || recordedTests(path3.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)).has(repoRel)))
-        emit("ask", `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)。テストを変えずに実装を直してください。テストの誤りが疑われるときは、書き換えずに人に知らせてください。fix-loop で所見がテストに向くときは、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します`);
+        emit("ask", `テスト(${repoRel})の変更は test-spec と test-code フェーズの担当です(${phase} 中の変更は改竄の疑い)。テストを変えずに実装を直してください。test-loop の broken と、fix-loop でテストに向く所見は、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します。それ以外でテストの誤りが疑われるときは、書き換えずに人に知らせてください`);
     }
     if (!config)
       emit("ask", `.codiel/config.json が不正なため、${phase} 中の書き込みが run の文書(runsDir)に当たるか判定できません(${configError})。run の間は AI が config.json を書き換えられないので、人に直してもらってください`);

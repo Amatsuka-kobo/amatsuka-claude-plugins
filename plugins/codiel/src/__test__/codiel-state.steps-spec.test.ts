@@ -494,7 +494,7 @@ test("step-update --worktree は 3 つの表のほかの要素がすでに記録
 
 // --- testEdit(設計書 §6.13.6、A6-6) ---
 
-test("set-test-edit は fix-loop が in_progress のときだけ testEdit を真にし、ほかのフェーズでは失敗する", () => {
+test("set-test-edit は test-loop か fix-loop が in_progress のときだけ testEdit を真にし、ほかのフェーズでは失敗する", () => {
   const root = tmpProject()
   init(root)
   const set = () => run(root, ["set-test-edit", "--slug", "demo"])
@@ -511,6 +511,20 @@ test("set-test-edit は fix-loop が in_progress のときだけ testEdit を真
   passGate(root, "intent")
   passThrough(root, "demo", UNTIL_REVIEW.slice(1))
   refuse("fix-loop pending")
+  // test-loop は in_progress の間だけ通る
+  const tl = tmpProject()
+  init(tl)
+  run(tl, ["start-phase", "intent", "--slug", "demo"])
+  passGate(tl, "intent")
+  passThrough(
+    tl,
+    "demo",
+    UNTIL_REVIEW.slice(1, UNTIL_REVIEW.indexOf("test-loop"))
+  )
+  run(tl, ["start-phase", "test-loop", "--slug", "demo"])
+  expect(run(tl, ["set-test-edit", "--slug", "demo"]).out.state.testEdit).toBe(
+    true
+  )
   run(root, ["start-phase", "fix-loop", "--slug", "demo"])
   run(root, ["mark-ask", "fix-loop", "--slug", "demo"])
   refuse("fix-loop awaiting_human")

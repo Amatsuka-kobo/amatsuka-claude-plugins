@@ -127,8 +127,8 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
    ▼
 [test-loop]    記録された全テスト(各 spec.md の `tests`)とプロジェクトの test コマンドで回帰を
                確認し、全件が通るまで修正を繰り返す。判定が出て期待と違うもの(NG)は仕様の
-               ディレクトリごとに worktree で修正し、判定が出ないもの(broken)はテストが
-               保護されているため人に確かめてから直す。テストを書く手順は持たない(§5)
+               ディレクトリごとに worktree で修正し、判定が出ないもの(broken)は `set-test-edit` で
+               テストの保護を外して直す。テストを書く手順は持たない(§5)
                ▶ 全件が通ったら `pass-gate`
    ▼
 [intent-sync]  承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、派生文の
@@ -218,7 +218,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 - 委譲の待ちが 1 件でも残る間は、どのフェーズにも `mark-ask` を呼ばない。`awaiting_human` の間は
   `guard-write` のフェーズ制御が外れるためである。
 - 手順が定める確認は、pr フェーズの開始時(`start-phase pr` の後)の run の外のファイルの扱いと `codiel` ラベルの用意、
-  intent-sync の持続層の領域名の決定、test-spec の新しい画面の名前、test-loop の `broken` の修復、
+  intent-sync の持続層の領域名の決定、test-spec の新しい画面の名前、
   委譲先が決めずに返した単位などである。triage の起票の判断は、所見ごとに 1 問で聞く。
 - run の途中の発言が、待っている問いへの答えでなく、成果物か進め方を変える要望のときは、
   adjust への割り込みとして扱う(§14)。
@@ -649,8 +649,8 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
 
 - **テストの保護(決定 77)**: implement・test-loop・fix-loop の間、`<testsDir>/**/{spec,cases}.md`
   と `spec.md` の `tests` に載ったファイルへの書き込みは guard-write が ask にする。test-spec と
-  test-code は通す。fix-loop では、所見がテストに向くときだけ `set-test-edit` を立てている間、
-  保護を外す(§8)。guard-write hook は `<testsDir>/**/spec.md` と `<testsDir>/**/cases.md` への書き込みを implement・test-loop・fix-loop で ask にし、test-code は通す。hooks は文書フェーズの `<testsDir>/` 配下への書き込みを止めず、呼び出し元の作業者も識別できないので、これ以外の境界は作業者自身の規律で守る。
+  test-code は通す。test-loop の `broken` の修正と、fix-loop で所見がテストに向くときは、
+  `set-test-edit` を立てている間、保護を外す(§8)。guard-write hook は `<testsDir>/**/spec.md` と `<testsDir>/**/cases.md` への書き込みを implement・test-loop・fix-loop で ask にし、test-code は通す。hooks は文書フェーズの `<testsDir>/` 配下への書き込みを止めず、呼び出し元の作業者も識別できないので、これ以外の境界は作業者自身の規律で守る。
 
 ## 5. test-loop の詳細と `/codiel:test`
 
@@ -665,8 +665,8 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
   前の巡で `merged` になった要素は次の巡で登録し直せる(k は変わらない)。どの仕様のディレクトリ
   にも属さない失敗(プロジェクトの test コマンドだけが見つけた失敗)は、run ブランチ上で直列に
   修正する。
-- **broken の修正**: テストが保護されているため(§4)、`mark-ask test-loop` の後に
-  人が承認してから、テスト側の保護を外して直す。
+- **broken の修正**: 人に聞かず、`set-test-edit` でテストの保護(§4)を外して直し、
+  `clear-test-edit` で戻す。直した理由はコミットメッセージに残す。
 - **同時実行(決定 30)**: `spec.md` の frontmatter `parallel: true` を持つ仕様のディレクトリの
   テストだけを同時に実行し(上限 4 件)、持たないもの(ポート・データベースなど共有資源を使う
   テスト)は直列に実行する。frontmatter やキーが無ければ直列とする。この規則は test-loop・
