@@ -185,7 +185,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | test-spec・dev-plan | `<手順>/phase-test-spec.md` | `writing-test-specs`・`writing-dev-plans` |
 | test-code | `<手順>/phase-test-code.md`・`<手順>/e2e.md` | `scripting-tests` |
 | implement | `<手順>/phase-implement.md`・`<手順>/e2e.md` | `implementing`・`fixing-failures` |
-| test-loop | `<手順>/phase-test-loop.md`・`<手順>/e2e.md` | `running-regression-tests`・`fixing-failures` |
+| test-loop | `<手順>/phase-test-loop.md`・`<手順>/e2e.md` | `running-regression-tests`・`fixing-failures`。`broken` を直すときは `scripting-tests`・`writing-test-specs` |
 | pr | `<手順>/phase-pr.md` | `<plugin-root>/references/github-writing.md`・`github-writing-pr.md`・`github-writing-images.md` と、「サービスの手順ファイル」のファイル |
 
 ### 標準の run との違い
