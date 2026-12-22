@@ -246,6 +246,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - テストと型検査の結果は、`<報告>/review-checks-<ラウンド>.md` と、最新の `<報告>/test-run-<回>.md` から読む。
 - 所見は1件ずつ `findings` に入れる。`severity` にはスキルの所見の severity を、`title` には一行要約を、`body` にはスキルの所見の項目(観点・対象・抜粋・内容・根拠・提案)をそのまま入れる。
 - 所見を返すときは `result` を `done` にする。所見が無ければ `findings` を空の配列にする。
+- 見送りの記録と同じために出さなかった指摘は、`findings` に入れず、件数と要約を `reason` に書く(`result` は `done` のまま)。
 - 観点ファイルか差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
 
 ## test-spec のレビュアー

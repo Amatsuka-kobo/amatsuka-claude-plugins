@@ -14,7 +14,7 @@ review フェーズと fix-loop の再レビューで、契約が指定した1�
 - `git diff <base>...<branch> -- ':(exclude,glob)<testsDir>/**/reports/**'` で E2E レポートを除いた diff を取得し、サンプリングせずに全ファイルを読む。
 - 指定された観点に当たる変更について、未達方向(基準文書にあるのに diff に実装が無い)と逸脱方向(基準文書に無い振る舞い・API・スキーマ変更が追加されている)の両方を確かめる。文書に根拠が無い個人の好みの指摘は low 止まりとする(security 観点は `references/security.md` に従う)。
 - intent の原文(`## ASIS` / `## TOBE`)の要望を diff が満たすか確かめ、未達は severity high にする。派生文(`## 現状調査`・`## 要求`・`## 受け入れ基準`・`design.md`)と原文が食い違うときは原文を正とし、食い違いを所見に挙げる。
-- `## 見送った所見` のエントリと `target`・`finding` が同じ指摘は、所見に出さずに完了報告へ書く。`reason` を覆す新しい根拠(見送った後のコードの変更、critical・high に当たる影響など)があるときは所見に出し、その根拠を「根拠」欄に書く。
+- `## 見送った所見` のエントリと `target`・`finding` が同じ指摘は、所見に出さずに完了報告へ書く。`reason` を覆す新しい根拠(見送った理由の前提を崩すコードの変更、critical・high に当たる影響など)があるときと、base に無い問題をこの diff が新しく作ったときは所見に出し、その根拠を「根拠」欄に書く。`target` のコードが変わっただけでは根拠にしない。
 - 契約が intent として渡した文書の数と frontmatter の `parent` で、次の3つのどれか1つに分ける。`docs/intents/domains/` と `docs/intents/design/` の文書は数えない。
   - intent が1件で、`parent` を持たない: 上の基準をそのまま使う。
   - intent が1件で、`parent` を持つ(サブ intent のレビュー): 未達を、この intent の `## 要求`・`## 受け入れ基準` と、この intent が持つ原文で判定する。原文のセクションが `<!-- codiel:see-parent -->` だけなら、原文の未達も、派生文と原文の食い違いも挙げない。親 intent の文書は探さない。
