@@ -750,7 +750,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 | `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、PR か課題への投稿(`vcs` が none なら投稿しない)。観点ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
 | `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。対象は全所見(重大度によらず)で、所見ごとに採否を決め、採用した所見を直し、不採用にした critical / high は反論を記録する。不採用にした medium / low は triage へ持ち越す |
 | `syncing-intents` | (独自) | intent-sync フェーズの運転規約。承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、人の確認つきで派生文のセクションへ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「原文のセクションは書き換えない」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
-| `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の一覧提示の形式、所見 1 件を 1 問にした起票の確認(「起票する」「見送る」)と、まとめ方の確認。`ticket` が none 以外: Issue 本文の書式(指摘内容・severity・関連ファイル・元 PR へのリンク・ラベル付け)、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`ticket-<ticket>.md` の「テンプレートを探す」で探し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「ユーザーの指示なしに起票しない」 |
+| `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の一覧提示の形式、所見 1 件を 1 問にした起票の確認(「起票する」「見送る」)と、まとめ方の確認。`ticket` が none 以外: Issue 本文の書式(intent 草案の形。所見の内容・severity・根拠・対象ファイル・元 PR へのリンク)とラベル付け、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`ticket-<ticket>.md` の「テンプレートを探す」で探し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「ユーザーの指示なしに起票しない」 |
 
 ### スキル本文に置かない根拠(退避)
 
@@ -769,7 +769,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `preparing-design-agendas`(合意済みとして継承): 継承の一覧は体験を良くするためのものである。合意した事項は intent 文書の本文に残るので、継承が働かなくても discuss は成り立つ。
 - `implementing`(コミット件名): 件名の末尾の `(<slug>)` は、`orchestrating-runs` が run の diff を辿るときの識別子になる。
 - `filing-followup-issues`(起票済みの除外): `→ フォローアップ: #N` の付いた所見を先に除くのは、triage の途中で再開したときに二重に提示・起票しないための一次防壁である。`gh issue list --search` はキーワードの一致に頼るので、これだけでは防げない(コミット 22eab352)。
-- `filing-followup-issues`(`ticket` が none の run の草案): 草案の `## ASIS`・`## TOBE` に `<!-- codiel:unrecorded -->` だけを置くのは、AI が生成したレビューの所見をユーザーの原文として扱わないためである。この草案で run を始めると、足りないセクションとして聞き取りで埋める。
+- `filing-followup-issues`(intent 草案。起票する Issue の本文と `ticket` が none の run の文書): 草案の `## ASIS`・`## TOBE` に `<!-- codiel:unrecorded -->` だけを置くのは、AI が生成したレビューの所見をユーザーの原文として扱わないためである。起票した Issue を入口に run を始めると、派生文のセクションを初稿として引き継ぎ、原文は聞き取りで埋める。起票した Issue には識別マーカーも付くので、`intent-format.md` の表は両方のマーカーを持つ本文を、本文全体が派生の扱いから分けている。
 - `syncing-intents`(領域を外したとき): `resume` の後に `domains` から外れた領域の失敗の記録を消しても、手元の記録にはまだ `写し先` の行が付いていないので、後の run が写し直せる。
 - `syncing-intents`(`steps/intent-sync/report.md`): 領域ごとの行を1回の追記で書き、`取り込み:` を末尾に置くのは、途中で止まったときに `取り込み:` の有無だけで全行が揃っているかを判定できるようにするためである。
 - `reviewing-diffs`(application 観点の「スキーマとデータ」。1.2 までは data 観点): 不可逆な操作は、観点ファイルが、design.md に根拠と既存データの移行・切り戻しの手順があるかを確かめる。

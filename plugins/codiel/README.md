@@ -132,7 +132,8 @@ run があれば自動的に再開します。人の確認を待って `awaiting
                  採用した所見がすべて直り、採否が未決の critical・high が無くなるまで反復
                  (所見が 0 件なら skip)
 [triage]         fix-loop で不採用にした medium/low の指摘をユーザーに提示し、指示のもと
-                 フォローアップの Issue を起票(課題を置くサービスが無ければ intent 草案を書く)
+                 フォローアップの Issue を起票(Issue テンプレートが無ければ本文は intent 草案の形。
+                 課題を置くサービスが無ければ intent 草案を書く)
 [adjust]         人と AI が run の規則に縛られずに会話し、修正や Issue の起票をする。終えるときは
                  AI がやり直すフェーズを提案し、人が決める。必ず人を待つ
 [finalize]       intent の原文(`## ASIS`/`## TOBE`)の要望ごとに達成/未達/要確認/持ち越しを判定し、
@@ -144,7 +145,9 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 
 Issue 番号を渡した場合、本文に `<!-- intent:v2 -->` を持つ Issue は確定済みの intent として、
 `<!-- intent:v1 -->` を持つ Issue は聞き直しが要る intent として取り込みます。マーカーが無い
-Issue は本文を原文としてそのまま記録します。
+Issue は本文を原文としてそのまま記録します。triage が起票した Issue のように
+`<!-- intent:v2 -->` と `<!-- codiel:generated -->` の両方を持つ Issue は、本文を派生文の初稿にし、
+直す内容の確認と原文の聞き取りをします。
 
 Claude が自分の判断で `/codiel:run` を起動し、依頼が README や設計書のような文書の作成・編集だけのときは、
 state もブランチも作らずに抜け、run の外で文書を直します。指示書(`CLAUDE.md`・`SKILL.md` など)と intent 文書は

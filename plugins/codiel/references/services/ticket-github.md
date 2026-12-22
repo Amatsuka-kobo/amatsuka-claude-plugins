@@ -72,6 +72,8 @@
 
 本文をファイルに書き、別の Bash 呼び出しで `gh issue create --title "<タイトル>" --body-file <本文のファイル> --label "<ラベル>"` を実行する。複数のラベルは `--label` を繰り返す。`-T` / `--template` と `-w` / `--web` は使わない。親 Issue には `--label codiel --label story` を、サブ Issue には `--label codiel --label subtask` を付ける。
 
+triage の所見を起票する本文は、テンプレートが無ければ `../intent-writing.md` の「triage の intent 草案」の形にする。
+
 起票した所見は、`reports/review-<m>.md` の該当所見ブロックの末尾へ、次の形で記録する。
 
 ```markdown
