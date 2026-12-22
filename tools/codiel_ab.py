@@ -475,7 +475,7 @@ def run(args):
     meta_path = out / META
     if meta_path.exists():
         old = json.loads(meta_path.read_text())
-        if {k: old.get(k) for k in meta} != meta:
+        if {k: old.get(k) for k in meta} != meta or old.get("startAfter") != args.start_after:
             sys.exit(f"{out} は別の条件で採取済みである。新しい --out を使う")
     else:
         # codiel の複製を終えてから meta を書く。途中で止まっても、再実行で複製からやり直せる

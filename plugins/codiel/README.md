@@ -374,7 +374,7 @@ Workflow の中のエージェントは、利用者と対話できません。�
 `/codiel:init` の成果物は run の外のファイルなので、コミットは利用者が行ってください。
 
 1.5.1 から、`/codiel:init` は `CLAUDE.md` に `## Codiel` を書きません。run に必要な規則は、run が読むスキルにあります。以前のバージョンが書いた `## Codiel` は残っていても run を始められます。`/codiel:init` をやり直すと、`.claude/rules/codiel.md` と合わせて消すかを聞きます。
-run の外で作業する AI には、次の規則が伝わらなくなります。続けて守らせたいプロジェクトでは、`CLAUDE.md` に自分で書いてください。
+run の外で作業する AI には、次の規則が伝わらなくなります。続けて守らせたいプロジェクトでは、`CLAUDE.md` に自分で書いてください。見出しは `## Codiel` 以外にします。`## Codiel` にすると、`/codiel:init` のたびに消すかを聞かれます。
 
 - 振る舞いを変えたら、`<testsDir>` の `spec.md` と `cases.md` も直す
 - `docs/intents/domains/` と `docs/intents/design/` を、intent-sync の外で書き換えない
