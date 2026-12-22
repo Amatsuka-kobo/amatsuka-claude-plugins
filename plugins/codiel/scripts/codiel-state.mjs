@@ -1840,6 +1840,7 @@ function main(argv, root = process.cwd()) {
     Object.assign(state, ticketTarget(root, services.ticket));
     if (domainMode)
       state.domainMode = domainMode;
+    state.adjustEnabled = ["1", "true", "on"].includes(process.env.AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE?.trim().toLowerCase() ?? "");
     const p = runStatePath(root, slug);
     writeState(p, state);
     return ok({ statePath: p, state });
@@ -2375,7 +2376,7 @@ function main(argv, root = process.cwd()) {
     if (!PHASES.includes(phase))
       fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(`adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`);
+      fail(`adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`);
     const latest = load();
     const st = latest.state;
     if (st.status !== "active")
@@ -2411,7 +2412,7 @@ function main(argv, root = process.cwd()) {
     if (!PHASES.includes(phase))
       fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(`adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`);
+      fail(`adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`);
     if (!SKIPPABLE.has(phase))
       fail(`${phase} はスキップできません(skip-phase は discuss・design・test-spec・test-code・fix-loop のみ対応)`);
     if (!flags.reason)
@@ -2628,11 +2629,21 @@ function main(argv, root = process.cwd()) {
   }
   if (cmd === "finalize") {
     const latest = load();
+    const { adjust } = latest.state.phases;
+    const skipAdjust = latest.state.adjustEnabled === false && adjust.status === "pending";
     for (const [name, ph] of Object.entries(latest.state.phases)) {
-      if (name === "finalize")
+      if (name === "finalize" || name === "adjust" && skipAdjust)
         continue;
       if (ph.status !== "passed")
         fail(name === "adjust" ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --to continue で終えてください` : `フェーズ ${name} が未完了です(${ph.status})`);
+    }
+    if (skipAdjust) {
+      Object.assign(adjust, {
+        status: "passed",
+        verdict: "SKIPPED",
+        note: "adjust が無効の run"
+      });
+      latest.state.phase = "finalize";
     }
     latest.state.phases.finalize.status = "passed";
     latest.state.status = "awaiting_outcome";
