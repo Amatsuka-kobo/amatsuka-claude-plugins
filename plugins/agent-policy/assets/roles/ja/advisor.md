@@ -2,7 +2,7 @@
 id: advisor
 label: 設計・計画・実装のアドバイザー
 description: 記録を根拠にした設計・計画・実装の判断への助言
-default-name: adviser
+default-name: advisor
 tools: Read, Grep, Glob
 kind: readonly
 ---

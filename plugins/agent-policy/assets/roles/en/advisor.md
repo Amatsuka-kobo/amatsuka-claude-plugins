@@ -2,7 +2,7 @@
 id: advisor
 label: Design, Planning, and Implementation Advisor
 description: advice on design, planning, and implementation decisions grounded in the records
-default-name: adviser
+default-name: advisor
 tools: Read, Grep, Glob
 kind: readonly
 ---
