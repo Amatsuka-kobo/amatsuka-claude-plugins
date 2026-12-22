@@ -326,6 +326,9 @@ const slow = new Map(
 )
 let hoverLoading = Number(values("hover-loading")[0] ?? 0)
 const refsExtra = Number(values("refs")[0] ?? 0)
+// --refs-from-use=<empty|other>: terraform-ls と同じく、定義でない位置から参照を求めると、空か、別のシンボルの参照を返す。
+// 定義の位置から求めると、宣言を除いた参照を返す。開いていない文書では、エラーを返す
+const refsFromUse = values("refs-from-use")[0]
 const WORD = /[\p{L}\p{N}_]/u
 const rangeOf = (line, start, length) => ({
   start: { line, character: start },
@@ -387,6 +390,13 @@ const defaultReply = (method, params) => {
   }
   if (method === "textDocument/references") {
     const { word } = wordAt(uri, params.position)
+    if (refsFromUse) {
+      const isDeclaration = (at) =>
+        definitions().some((d) => d.uri === at.uri && d.range.start.line === at.range.start.line)
+      if (!isDeclaration({ uri, range: { start: params.position } }))
+        return refsFromUse === "other" ? [{ uri, range: rangeOf(1, 6, 3) }] : []
+      return occurrences(word).filter((at) => !isDeclaration(at))
+    }
     const extra = Array.from({ length: refsExtra }, () => ({ uri, range: rangeOf(0, 0, 1) }))
     return [...occurrences(word), ...extra]
   }
@@ -490,6 +500,10 @@ const onRequest = (id, method, params) => {
       return
     }
     send({ id, result: params ?? null })
+    return
+  }
+  if (refsFromUse && method === "textDocument/references" && !docs.has(params.textDocument.uri)) {
+    send({ id, error: { code: -32603, message: "document not open" } })
     return
   }
   const result = defaultReply(method, params)
