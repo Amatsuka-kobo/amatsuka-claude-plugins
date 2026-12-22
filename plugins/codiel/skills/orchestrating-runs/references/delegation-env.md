@@ -19,7 +19,7 @@ test-code・implement・test-loop の並列の単位として登録した要素�
 
 中でテストを実行する単位(test-code、test-code のレビューの指摘の修正、implement の実装・修正、マージ後の `e2e/` 実行、test-loop・fix-loop の `e2e/` 回帰実行、test-loop の修正、run ブランチ上の修正、環境の失敗の実行し直し。読み取りだけのレビューは対象外)は次の2種類に分ける。
 
-- 並列可の単位: 実行するテストの仕様のディレクトリがすべて `spec.md` の frontmatter で `parallel: true` を持つ単位。同じフェーズで動いている対象単位が無いか並列可の単位だけのときに始め、同時に4件まで進める(委譲時は同じ応答でまとめて出す)。implement では、2ステップ以上のグループでそのステップの通すテストがすべて `parallel: true` のときだけ並列可とし、1ステップのグループ・`serial`・`final`・衝突後のやり直しは単独の単位にする。
+- 並列可の単位: 実行するテストの仕様のディレクトリがすべて `spec.md` の frontmatter で `parallel: true` を持つ単位。同じフェーズで動いている対象単位が無いか並列可の単位だけのときに始め、同時に4件まで進める(委譲時は同じ応答でまとめて出す)。implement では、2ステップ以上のグループでそのステップの通すテストがすべて `parallel: true` のときだけ並列可とし(通すテストが「なし」のステップは、検証コマンドが実行するテストで判定し、確かめられないテストを含むときは単独にする)、1ステップのグループ・`serial`・`final`・衝突後のやり直しは単独の単位にする。
 - 単独の単位: 並列可に当たらない単位(`parallel` の無い仕様を含む implement・test-code・test-loop 修正、test-loop と fix-loop の `e2e/` 回帰実行、run ブランチ上の修正など)。動いている対象単位が無いときだけ始め、終わるまで同じフェーズの他の単位を始めない。
 
 オーケストレーターが run ブランチ上で直列に実行するテスト(プロジェクトの test コマンドと `units/` のテスト)は、動いている対象単位が無ければ全件を、並列可の単位だけが動いていれば `parallel: true` の仕様のテストだけを実行し、単独の単位が動いている間は実行しない。
@@ -44,6 +44,8 @@ test-code・implement・test-loop の並列の単位として登録した要素�
 | test-spec のレビューの指摘の修正 | `steps/test-spec-review/report.md` |
 | test-code のレビューの指摘と採否 | `steps/test-code-review/review.md` |
 | test-code のレビューの指摘の修正 | `steps/test-code-review/report.md` |
+| implement のレビューの指摘と採否 | `steps/implement-review/review.md` |
+| implement のレビューの指摘の修正 | `steps/implement-review/report.md` |
 | グループのマージ後の修正 | `steps/merge-fix-<g>/report.md` |
 | グループのマージ後のテスト実行(自分の実行結果と `e2e/` 単位の報告の統合) | `steps/merge-test-<g>/report.md` |
 | test-loop のどの仕様のディレクトリにも属さない失敗の修正 | `steps/test-loop-project/report.md` |

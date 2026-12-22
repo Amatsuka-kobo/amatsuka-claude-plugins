@@ -1,13 +1,28 @@
 # test-spec と dev-plan の運転
 
-`start-phase test-spec` の直後に読む。dev-plan もこの手順で並列に進める。
+`start-phase test-spec` を呼ぶ前に読む。dev-plan もこの手順で並列に進める。
+
+## テストを作るかの判定
+
+オーケストレーターは、次のどれかに当たるかを判定する。
+
+- intent の `## 受け入れ基準` に観測可能な振る舞いの変化がある。
+- 既存のテストコード・`spec.md`・`cases.md` の変更・移動・削除が要る(implement と test-loop では直せない)。
+- intent の `## 受け入れ基準` が振る舞いを変えないことを求める対象に、そのコードを実行する既存のテストが無い。
+
+当たれば、`start-phase test-spec` を呼んで次のセクション以降に従う。どれにも当たらなければ、本文 §2.5 の判断の記録に判定と理由を書き、test-spec と test-code を次の順で飛ばす。
+
+1. `skip-phase test-spec --slug <slug> --reason <理由>` を呼ぶ。
+2. `start-phase dev-plan` の後に `dev-plan.md` を書き、`pass-gate dev-plan` を呼ぶ。
+3. `dev-plan.md` をコミットする。
+4. `skip-phase test-code --slug <slug> --reason <理由>` を呼ぶ。`start-phase implement` までコミットを足さない。
 
 ## 軽量の経路の入力と同定
 
-`state.scale` が `light` のときは、`design.md` の代わりに intent の `## 受け入れ基準`・`## 実装方針` と関係する持続層を入力とし、`start-phase test-spec` の直後にオーケストレーターがファイルを書かず仕様のディレクトリを同定する。
+`state.scale` が `light` のときは、`design.md` の代わりに intent の `## 受け入れ基準`・`## 実装方針` と関係する持続層を入力とし、`start-phase test-spec` の直後にオーケストレーターが、判断の記録のほかはファイルを書かずに仕様のディレクトリを同定する。
 
 - intent・持続層(`docs/intents/domains/<領域>.md`)・コード・`<testsDir>` の現状を読み、対象一覧を作る。この場面では `writing-test-specs` のうち ID と作る仕様の規則のセクション(`## 仕様のディレクトリの ID と置き場`・`## 画面名の決め方と作る仕様の規則`)だけを読む。
-- 新しい画面があるときだけ `mark-ask test-spec --slug <slug>` の後に画面ごとの名前の候補を AskUserQuestion で聞き(候補外の回答はケバブケース1セグメントに直して確認する)、決まったら `resume` する。
+- 新しい画面の名前は、人に聞かず、同じセクションに従って決める。
 - 確定した一覧を dev-plan の執筆と test-spec の単位の契約に共通で渡す。
 
 ## 並列の進め方
@@ -35,6 +50,8 @@
 5. 採った指摘が1件以上あれば、`writing-test-specs` に従う書く単位で、採った指摘をすべて直す。契約の書いてよい範囲は本文 §3 の test-spec の条項とする。削ったケースは、`writing-test-specs` の消える機能のケースと同じく、`spec.md` の `## 変更履歴` に ID と削除理由を記録してから `cases.md` から除く。結果を `steps/test-spec-review/report.md` に書く。レビューはし直さない。
 
 ## 再開
+
+test-spec の `verdict` が `SKIPPED` なら、下の手順でなく「テストを作るかの判定」の手順2〜4の終わっていないところから続ける。
 
 1. dev-plan が `passed` でなければ、`dev-plan.md` を書いて `pass-gate dev-plan` を呼ぶ。
 2. test-spec を委譲していたときの出し直しは `references/resume.md` に従い、受取済みの返答があれば手順3に従ってレビューへ進み、無ければ出し直した委譲を待つ(待つ間に手順1を進めてよい)。

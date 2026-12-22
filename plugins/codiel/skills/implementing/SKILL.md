@@ -1,11 +1,11 @@
 ---
 name: implementing
-description: Codiel の implement フェーズ、および test-loop・fix-loop の修正モードで、実装を担う作業者が dev-plan.md の対象ステップと通すテストからテストを通すコード diff を作るときに使う。orchestrating-runs が名指しで起動する。
+description: Codiel の implement フェーズ、および implement のレビュー後・test-loop・fix-loop の修正モードで、実装を担う作業者が dev-plan.md の対象ステップと通すテストからテストを通すコード diff を作るときに使う。orchestrating-runs が名指しで起動する。
 ---
 
 # 実装手順書 実行規約
 
-implement フェーズのステップ実装(通常モード)と、test-loop・fix-loop の修正(修正モード)を担う。テストと `<testsDir>/**`(`spec.md`・`cases.md`)は書き換えず、プロダクトコードの変更でテストを通す。
+implement フェーズのステップ実装(通常モード)と、implement のレビュー後・test-loop・fix-loop の修正(修正モード)を担う。テストと `<testsDir>/**`(`spec.md`・`cases.md`)は書き換えず、プロダクトコードの変更でテストを通す。
 
 - 修正モードではこのスキルの `references/fix-mode.md` を読んで従う。
 - `parallel` グループのステップ(worktree で作業する)では `references/worktree.md` を読んで従う。
@@ -38,6 +38,7 @@ implement フェーズのステップ実装(通常モード)と、test-loop・fi
 ```
 codiel(implement): <ステップ名> (<slug>)           # 通常モード
 codiel(implement): <ステップ名> の整理 (<slug>)    # 通常モードの手順4-5の整理
+codiel(implement): <修正内容> (<slug>)              # implement のレビュー後の修正モード
 codiel(test-loop): <修正内容> (<slug>)              # test-loop の修正モード
 codiel(fix-loop): <修正内容> (<slug>)               # fix-loop の修正モード
 ```
