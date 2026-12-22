@@ -217,21 +217,21 @@ digraph implementing {
   more_steps [label="ほかに未完了ステップが残る?", shape=diamond];
 
   receive_a [label="(a)test-loop の NG 由来:\nNGケースID+再現手順+\n期待結果+実際の結果", shape=box];
-  receive_b [label="(b)fix-loop のレビュー所見由来:\n所見(severity/対象/内容/根拠/提案)\n+対象ファイル", shape=box];
+  receive_b [label="(b)レビュー所見由来:\n所見(severity/対象/内容/根拠/提案)\n+対象ファイル", shape=box];
   reproduce [label="再現する\n(fixing-failures スキルの手順)", shape=box];
   root_cause [label="根本原因を特定する", shape=box];
   spec_wrong [label="テストの方が\n間違っていると判断?\n(implementing の\nreferences/fix-mode.md の規律)", shape=diamond];
   escalate [label="修正せず報告", shape=box, style=filled, fillcolor="#ffe0b3"];
   minimal_fix [label="最小修正を実装する\n(テストコードには触れない)", shape=box];
   verify_fix [label="通すテストを再実行し\n通るか確認", shape=diamond];
-  commit_fix [label="git commit\ncodiel(<test-loop|fix-loop>): <修正内容> (<slug>)", shape=box];
+  commit_fix [label="git commit\ncodiel(<implement|test-loop|fix-loop>): <修正内容> (<slug>)", shape=box];
 
   report [label="完了報告\n(実施ステップ/変更ファイル/\n実行した通すテストと結果/\n実行しなかった通すテスト/\nコミットハッシュ(整理を含む全件)/\n整理した内容(無ければその旨))", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   read_plan -> read_arch -> mode;
   mode -> install [label="通常モード(worktree で並列)"];
   mode -> receive_a [label="修正モード(a)\ntest-loop\n(references/fix-mode.md)"];
-  mode -> receive_b [label="修正モード(b)\nfix-loop"];
+  mode -> receive_b [label="修正モード(b)\nfix-loop・implement のレビュー後"];
 
   install -> next_step -> implement_code -> run_tests -> env_check;
   env_check -> env_report [label="Yes"];
@@ -346,7 +346,7 @@ digraph fixing_failures {
   rankdir=TB;
   node [fontname="sans-serif"];
 
-  receive [label="入力系統(a)test-loopの4項目 または\n(b)fix-loopの所見+対象ファイルを受け取る", shape=box];
+  receive [label="入力系統(a)test-loopの4項目 または\n(b)implement・fix-loopの\nレビュー所見+対象ファイルを受け取る", shape=box];
   complete_input [label="入力契約の項目は揃っているか?\n(a)4項目 / (b)所見5項目+対象ファイル", shape=diamond];
   request_more [label="不足分を添えて\nresult: undecided で返す\n(推測で埋めない)", shape=box];
 
@@ -365,7 +365,7 @@ digraph fixing_failures {
   regress_all [label="回帰範囲全体を再実行\n(running-regression-tests)", shape=box];
   regress_ok [label="回帰は全てOKか?", shape=diamond];
 
-  commit [label="git commit\ncodiel(test-loop|fix-loop): <修正内容> (<slug>)", shape=box];
+  commit [label="git commit\ncodiel(implement|test-loop|fix-loop): <修正内容> (<slug>)", shape=box];
   report [label="完了報告\n(修正内容/根本原因/変更ファイル/再実行結果/コミットハッシュ)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   receive -> complete_input;
@@ -549,7 +549,7 @@ digraph codiel_run {
   devplan [label="[dev-plan]\nオーケストレーターが書く\n(dev-plan.md。触るファイル・前提ステップ・\n通すテスト・環境準備・生成物)", shape=box];
   testcode [label="[test-code]\n仕様のディレクトリごとに worktree で\nテストコードを書き Red を確認\n(順にマージし、全件のマージ後に\n差分を1回だけレビューして、\n採った指摘を直す)", shape=box];
   waves [label="codiel-state waves で\nwave(依存の無いステップの最大4件の\n並列グループ)に分ける", shape=note];
-  implement [label="[implement]\nwave ごとに worktree で並列実装\n(通すテストを Green にする。\nE2E も含む。wave のマージ後に\nrun ブランチで通すテストを実行)", shape=box];
+  implement [label="[implement]\nwave ごとに worktree で並列実装\n(通すテストを Green にする。\nE2E も含む。wave のマージ後に\nrun ブランチで通すテストを実行。\n全 wave の後に保守性のレビューを1回行い、\n採った指摘を直して通すテストを再実行)", shape=box];
   testloop [label="[test-loop]\n記録された全テストと test コマンドの回帰を確認\n(units/ と test コマンドは自分で、e2e/ は実行の単位)\nNG は worktree で修正\n(broken は原因がテスト側なら保護を外して直し、\nプロダクト側なら NG、決められなければ人に聞く)", shape=box];
   intentsync [label="[intent-sync]\nオーケストレーターが書く\n(受け入れ基準の変更・追記原文を\n派生文へ反映。持続層と\n設計資料 docs/intents/design/ を更新。\nbasicDesignDir の下に成果物があれば\n成果物の側を更新)", shape=box];
   pr [label="[pr]\ncodiel ラベルを確かめ(無ければ作る)、\npush して PR を作る\n(vcs が none なら state に記録するだけ)", shape=box];
@@ -586,7 +586,7 @@ digraph codiel_run {
   devplan -> testcode [label="dev-plan と test-spec の\n両方 pass-gate"];
   testcode -> waves [label="pass-gate test-code"];
   waves -> implement;
-  implement -> testloop [label="全 wave 完了\npass-gate implement"];
+  implement -> testloop [label="全 wave 完了と保守性のレビュー\npass-gate implement"];
   testloop -> testloop [label="NG(worktree で修正)\nrecord-attempt"];
   testloop -> intentsync [label="全テスト green\npass-gate test-loop"];
   intentsync -> pr [label="pass-gate intent-sync"];

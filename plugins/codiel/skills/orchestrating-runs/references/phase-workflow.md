@@ -79,7 +79,7 @@
    | `pluginRoot`・`mainRoot` | プラグインのルートと、メインの作業ツリー |
    | `contract` | `<plugin-root>/skills/orchestrating-runs/references/sub-contract.md` |
    | `parent` | `{ slug: <親>, branch: <親ブランチ>, ticket: <state.ticket>, vcs: <state.vcs> }` |
-   | `delegation` | 運用方針が役割(`sub`・`review`・`fix`)ごとの委譲の指定を返したときだけ入れる。`review` は、サブの test-spec・test-code のレビュアーにも当たる |
+   | `delegation` | 運用方針が役割(`sub`・`review`・`fix`)ごとの委譲の指定を返したときだけ入れる。`review` は、サブの test-spec・test-code・implement のレビュアーにも当たる |
    | `subs[]` の `slug`・`k`・`scale`・`branch` | 進みの表の値 |
    | `subs[]` の `worktree` | `<wt>` |
    | `subs[]` の `intent` | メインの作業ツリーの絶対パスに、進みの表の `intent` をつないだ絶対パス |
@@ -122,7 +122,7 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 | この表に無い値 | `--failures` は書かない。次のサイクルで、止まったフェーズからやり直させる |
 
 - `--ask` の JSON は `{ kind, question, materials, role }` である。`kind` は、`awaiting-human` では戻り値の `ask.kind` を、`undecided`・`declined`・`failed` では戻り値の `result` を入れる。`role` は戻り値の `role` である。
-- サブの Workflow が `role: review`・`phase: test-spec` か `phase: test-code` で返したとき(test-spec・test-code のレビュアーからの戻り)は、`role` が `sub` の行と同じに扱い、`--ruling ''` も書く。
+- サブの Workflow が `role: review`・`phase: test-spec`・`test-code`・`implement` のどれかで返したとき(test-spec・test-code・implement のレビュアーからの戻り)は、`role` が `sub` の行と同じに扱い、`--ruling ''` も書く。
 - レビューと修正の Workflow が `role: review` で返した `findings` は、`<報告>/review-pending-<round>.md` に書き、人への確認の材料にする。
 - 書き換えの後に、進みの表を読み直す。
 

@@ -132,6 +132,8 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                (ユニットと E2E の両方。E2E も除外しない。決定 80)を「通すテスト」として通す
                (Green)。wave のマージの後、そのグループの通すテストを run ブランチで実行して確かめる
                (プロジェクトの test コマンドと `units/` はオーケストレーターが自分で、`e2e/` は実行の単位にする)
+               全 wave の後に、implement の差分の保守性のレビューを 1 回だけ行い、採った指摘を直して
+               通すテストを実行し直す(レビューはし直さない)
                ▶ `pass-gate`(全 wave の後に 1 回)
    ▼
 [test-loop]    記録された全テスト(各 spec.md の `tests`)とプロジェクトの test コマンドで回帰を
@@ -480,6 +482,13 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   報告を受けたらレビューせずにマージする。Workflow モードのサブは、test-code の後に別のレビュアーを
   1 回だけ起動し、採否と修正はサブの担当が行う。
 
+1.5 で、全 wave の後、`pass-gate implement` の前に、保守性の観点(`maintainability`)の
+レビューを 1 回だけ追加した(Issue #698)。テストが通ることは実装の読みやすさを保証しないためである。
+単位ごとのタスクレビューと違い、作業した文脈とは別の読み取りだけの単位が implement の差分全体を見る。
+採否と理由はオーケストレーターが `steps/implement-review/review.md` に書き、採った指摘を直して通すテストを
+実行し直す。レビューはし直さない。ゲートの後にコミットを積むと `start-phase test-loop` の連続性の検査で
+失敗するので、ゲートの前に置く。Workflow モードのサブでは、別のレビュアーが同じレビューを 1 回行う。
+
 ### 持続層(`docs/intents/domains/<領域>.md`)
 
 変更ごとの intent は 1 回の要望を記録して終わるが、意図的な制約は複数の intent をまたいで効き続ける。
@@ -766,7 +775,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 | `implementing` | executing-plans + test-driven-development | dev-plan の対象ステップの「通すテスト」(ユニットと E2E の両方。決定 80)を通す実装。依存の無いステップは worktree で並列に進み、環境の失敗は理由と出力の抜粋を報告に挙げ、報告は最終の返答で返す(`report.md` はオーケストレーターが書く)。手順逸脱の禁止。手順 4-5 の範囲の整理は行い(§4)、その範囲の外の「ついでのリファクタ」は禁止。3 ドメインの実装に共通の規律 + ドメイン別の注意事項と infra の観点(`skills/implementing/references/` に記載)。観点ファイルは、オーケストレーターが変更の中身から選んで契約に書く |
 | `scripting-tests` | (独自) | test-code フェーズで、`cases.md` から実装より先にテストコード(ユニットと E2E)を書いて実行し、失敗すること(Red)を確かめる規約。既存のテストファイルに書くときは、新しいケースの前に準備コードとヘルパーを整理し、別のコミットにする(§4)。置いたパスを `spec.md` の `tests` に記録する。期待結果が変わらず通ってしまったケースは「cases.md の誤り」として報告し、cases.md 自体は書き換えない。本文の規律:「Red を消すための実装の先取り・期待値の緩和の禁止」「`cases.md`・`spec.md` の本文・プロダクトコードを変更しない」 |
 | `running-regression-tests` | verification-before-completion | 記録された全テスト(`<testsDir>/**/spec.md` の `tests`)とプロジェクトの test コマンドの回帰を確認し、判定(green/red/broken)を出す規約(§5)。テストを書く手順は持たない。NG と broken の修正はオーケストレーターが担う。`/codiel:test` の単独実行にも使う。本文の規律:「出力を見ずに合格を主張しない」「broken と NG を混同しない」「単独実行では修正の単位を始めない」 |
-| `fixing-failures` | systematic-debugging | test-loop の NG 修正、fix-loop のレビュー所見修正を担う。根本原因特定→最小修正。**テストコード・`spec.md`・`cases.md` を触る修正の禁止**(所見がテストに向くときは `set-test-edit` の間だけ解除される)。「テストの方が間違っている」と思ったら、修正せずに報告する(`implementing` の `references/fix-mode.md`) |
+| `fixing-failures` | systematic-debugging | test-loop の NG 修正、implement と fix-loop のレビュー所見修正を担う。根本原因特定→最小修正。**テストコード・`spec.md`・`cases.md` を触る修正の禁止**(所見がテストに向くときは `set-test-edit` の間だけ解除される)。「テストの方が間違っている」と思ったら、修正せずに報告する(`implementing` の `references/fix-mode.md`) |
 | `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、PR か課題への投稿(`vcs` が none なら投稿しない)。観点ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
 | `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。review フェーズの所見は重大度によらず直し、再レビューの所見は critical / high を直す。所見ごとに採否を記録し、不採用にした critical / high は反論を記録する。不採用にした medium / low は triage へ持ち越す |
 | `syncing-intents` | (独自) | intent-sync フェーズの運転規約。承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、人の確認つきで派生文のセクションへ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「原文のセクションは書き換えない」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
@@ -965,7 +974,7 @@ K12 は 2026-10-02 のユーザー決定で、正本は設計書 `harness-docs/d
 残したのは次の 2 つだけである。
 
 1. §0 のドメインマップの抽出。`mapped` / `unscoped` の判定と、担当範囲の割り当てに使う。抽出のために ARCHITECTURE のパスを解決する手順は、この目的に限って残す。`knowledgeTarget` の判定では ARCHITECTURE の有無と docRoot の `metatron.config.json` の有無(`projectDocs.metatronConfig`)だけを使い、ARCHITECTURE の中身は読まない。
-2. review の単位に ARCHITECTURE のパスを渡すこと。`reviewing-diffs/references/doc.md` の観点が、ARCHITECTURE と実装の乖離を見るためである。作業の契約の「前提」の ARCHITECTURE の行は、review と再レビューの単位のときだけ書く。
+2. review の単位に ARCHITECTURE のパスを渡すこと。`reviewing-diffs/references/doc.md` の観点が、ARCHITECTURE と実装の乖離を見るためである。作業の契約の「前提」の ARCHITECTURE の行は、レビューの単位(implement・review・再レビュー)のときだけ書く。
 
 外した規則は、各フェーズの入力列の ARCHITECTURE・GOTCHAS、`implementing`・`writing-design-docs`・`preparing-design-agendas`・`writing-dev-plans`・`capturing-intent` の読む規則、finalize の乖離の一覧化、`references/failures.md` とそれを指す参照(ゲートの STOP(1.4 で廃止した。§18)・誤検知の退避・incident・fix-loop の設計漏れ)である。
 

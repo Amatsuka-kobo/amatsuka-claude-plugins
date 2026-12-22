@@ -154,7 +154,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [test-spec] | 同定は本体、執筆は仕様のディレクトリごとの書く単位、揃った後に1回だけのレビュー単位と指摘の修正単位: `writing-test-specs`・`references/phase-test-spec.md` | `pass-gate`(dev-plan と独立) |
 | [dev-plan] | 本体: `writing-dev-plans`・`references/phase-test-spec.md` | `pass-gate`(test-spec と独立) |
 | [test-code] | 仕様のディレクトリごとの書く単位(worktree)、全ディレクトリのマージ後に1回だけのレビュー単位と指摘の修正単位: `scripting-tests`・`references/phase-test-code.md` | 全ディレクトリのマージ後に `pass-gate` を1回 |
-| [implement] | ステップごとの書く単位、`e2e/` 実行単位: `implementing`・`fixing-failures`・`references/phase-implement.md` | 全 wave の後に `pass-gate` を1回 |
+| [implement] | ステップごとの書く単位、`e2e/` 実行単位、全 wave の後に1回だけのレビュー単位と指摘の修正単位: `implementing`・`fixing-failures`・`reviewing-diffs`・`references/phase-implement.md` | 全 wave の後のレビューと指摘の修正を終えてから `pass-gate` を1回 |
 | [test-loop] | 本体(`units/`・test コマンド)、`e2e/` 実行単位、NG 修正単位(worktree): `running-regression-tests`・`fixing-failures`・`references/phase-test-loop.md` | `pass-gate` |
 | [intent-sync] | 本体: `syncing-intents`・`references/phase-intent-sync.md` | `pass-gate` |
 | [pr] | 本体: `references/phase-pr.md` | `complete-phase`(`vcs-<vcs>.md` の「PR を作る」が「行わない」でないときは `--pr-url` 必須) |
@@ -292,8 +292,8 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - <出力ファイルのパス>
 
 ## 前提
-- diff の範囲: <review と再レビューの単位だけ書く。`codiel-state get --slug <slug>` の `baseBranch` と `branch` による `<baseBranch>...<branch>`。`baseBranch` が無ければ `capturing-intent` の手順1で解決した値>
-- ARCHITECTURE: <review と再レビューの単位だけ書く。§0 で解決した絶対パス。無ければ「なし」>
+- diff の範囲: <レビューの単位(implement・review・再レビュー)だけ書く。review と再レビューは `codiel-state get --slug <slug>` の `baseBranch` と `branch` による `<baseBranch>...<branch>`。`baseBranch` が無ければ `capturing-intent` の手順1で解決した値。implement は `references/phase-implement.md` の範囲>
+- ARCHITECTURE: <レビューの単位(implement・review・再レビュー)だけ書く。§0 で解決した絶対パス。無ければ「なし」>
 - 実行モード: <mapped | unscoped>
 - testsDir: <§0 で得た値>
 - 担当タグ: <担当するタグ。ドメインに紐づかない単位では「なし」>

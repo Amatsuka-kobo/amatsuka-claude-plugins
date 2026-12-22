@@ -123,7 +123,8 @@ run があれば自動的に再開します。人の確認を待って `awaiting
                  失敗すること(Red)を確認してから run ブランチへマージ。全ディレクトリのマージ後に、
                  差分のレビューを 1 回だけ行い、採った指摘を直す
 [implement]      依存の無い開発ステップを wave(worktree の並列グループ)ごとに実装し、
-                 通すテスト(ユニットと E2E)を Green にする
+                 通すテスト(ユニットと E2E)を Green にする。全ステップの後に保守性の観点のレビューを
+                 1 回だけ行い、採った指摘を直す
 [test-loop]      記録された全テストと test コマンドの回帰を確認し、NG を修正、全件 green まで反復
                  (broken は原因がテスト側なら保護を外して直し、理由をコミットに残す。
                  プロダクト側なら NG として直し、決められなければ人に聞く)
@@ -174,7 +175,7 @@ discuss では、論点ごとに背景・選択肢の比較表・推奨案と理
 
 #### 成果物の確かめ方とコミットの時点
 
-各フェーズの成果物は、人の承認とレビューで確かめます。intent・discuss は人が承認し、design は1回だけレビューします。ただし、軽量な run は discuss と design を skip するので discuss の承認も design のレビューもなく、Workflow モードのサブの design も、レビューしません。test-spec は全仕様が揃った後に、test-code は全ディレクトリのマージ後に、それぞれ1回だけレビューし、採った指摘を直します。実装の差分は、review フェーズの4つの観点(application・doc・security・generic)と、続く fix-loop で確かめます。秘密情報の混入と取り消せない操作は、security 観点が差分の文脈から所見にします。
+各フェーズの成果物は、人の承認とレビューで確かめます。intent・discuss は人が承認し、design は1回だけレビューします。ただし、軽量な run は discuss と design を skip するので discuss の承認も design のレビューもなく、Workflow モードのサブの design も、レビューしません。test-spec は全仕様が揃った後に、test-code は全ディレクトリのマージ後に、それぞれ1回だけレビューし、採った指摘を直します。実装の差分は、implement の全ステップの後に保守性の観点で1回だけレビューして採った指摘を直し、review フェーズの4つの観点(application・doc・security・generic)と、続く fix-loop で確かめます。秘密情報の混入と取り消せない操作は、security 観点が差分の文脈から所見にします。
 
 コミットの時点は、フェーズの種類で決まります。コード系フェーズ(workflow・test-code・implement・test-loop・fix-loop)の成果物は、E2E のレポートを含めて `pass-gate` の前にコミットします。文書のフェーズのうち design・test-spec・dev-plan・intent-sync の成果物は、`pass-gate` の直後にコミットします。intent と discuss は、それぞれの手順が決める時点でコミットします。`pass-gate` は通した時点の HEAD を記録し、次のフェーズの `start-phase` が、その後に想定外のコミットが入っていないかを確かめます(連続性の検査)。コード系フェーズの後は、HEAD が同じであることを求めます。文書のフェーズの後は、run の文書・テスト仕様・intent 文書・持続層・設計資料のコミットだけを許します。workflow フェーズの開始では、discuss の文書と intent 文書のコミットだけを許します。外れたときは、コミットを残すなら `stop` の後に `reopen --to <フェーズ>` でそのフェーズをやり直します。残さないなら、コミットを取り消してから続けます。
 
@@ -248,7 +249,7 @@ triage の後の adjust は既定で無効で、run はそのまま finalize へ
 | 会話と Issue の起票だけ | そのまま続ける |
 
 実装フェーズでは、依存関係の無い開発ステップを worktree(`.codiel/worktrees/` 配下の一時ディレクトリ)
-に分けて並列に進めます。ステップはレビューを終えたものから run ブランチへマージされ、
+に分けて並列に進めます。ステップは実装を終えたものから run ブランチへマージされ、
 `.codiel/worktrees/` の中身はマージ後または run の終了時に削除されます(`.git/info/exclude` に
 追加されるため、通常の `git status` には現れません)。
 
