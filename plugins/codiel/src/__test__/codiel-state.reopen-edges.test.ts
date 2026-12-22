@@ -352,6 +352,17 @@ test("reopen は、test-spec を戻すと steps/test-spec-review/ を rewinds/<m
   }
 })
 
+test("reopen は、design を戻すと steps/design-review/ を rewinds/<m>/ へ移す", () => {
+  const root = stoppedInPr()
+  const dir = path.join(root, ".codiel/runs/demo")
+  const file = "steps/design-review/review.md"
+  fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+  fs.writeFileSync(path.join(dir, file), "x\n")
+  expect(reopen(root, "--to", "design").code).toBe(0)
+  expect(fs.existsSync(path.join(dir, "rewinds/1", file))).toBe(true)
+  expect(fs.existsSync(path.join(dir, file))).toBe(false)
+})
+
 test("戻さないゲートの passedHead が今の HEAD の祖先でないと、reopen が失敗する", () => {
   const root = stoppedInImplement()
   git(root, "commit", "-q", "--allow-empty", "-m", "gate")

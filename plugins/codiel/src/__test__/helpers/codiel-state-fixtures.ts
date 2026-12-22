@@ -53,6 +53,22 @@ export function run(cwd: string, args: string[]) {
   return runCli(cwd, args)
 }
 
+// AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE を value にして fn を呼ぶ。undefined は未設定
+export function withAdjustEnv<T>(value: string | undefined, fn: () => T): T {
+  const key = "AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE"
+  const before = process.env[key]
+  const set = (v: string | undefined) => {
+    if (v === undefined) delete process.env[key]
+    else process.env[key] = v
+  }
+  set(value)
+  try {
+    return fn()
+  } finally {
+    set(before)
+  }
+}
+
 // init の必須フラグを既定値で埋める。over で値を替え、null を渡すとそのフラグを省く
 export function init(
   root: string,
