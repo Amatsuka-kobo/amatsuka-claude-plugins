@@ -165,7 +165,7 @@ discuss では、論点ごとに背景・選択肢の比較表・推奨案と理
 
 #### run の結末の記録
 
-finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` と `/codiel:test` の起動時に、結末を1回ずつ同期します。PR があれば PR のマージか却下を、無ければ run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。PR の無い run では、取り込みを履歴から確かめられないとき(まだ取り込んでいないときを含む)は、人に聞かずに理由だけを報告し、次の起動時にもう一度判定します。複数のコミットを squash で取り込んだ run と却下した run は自動では判定できず、`awaiting_outcome` のまま残って課題も閉じません。取り込んだか却下したかを Claude に伝えると、結末を記録します。
+finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` と `/codiel:test` の起動時に、結末を1回ずつ同期します。PR があれば PR のマージか却下を、無ければ run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。PR の無い run では、取り込みを履歴から確かめられないとき(まだ取り込んでいないときを含む)は、人に聞かずに理由だけを報告し、次の起動時にもう一度判定します。PR の無い run のうち、squash で取り込んだもの(`artifacts` では複数のコミットをまとめたもの)と却下したものは自動では判定できず、`awaiting_outcome` のまま残って課題も閉じません。`/codiel:run` か `/codiel:test` の同期の報告を受けて、取り込んだか却下したかを Claude に伝えると、結末を記録します。
 
 取り込まれた run の課題は、PR のマージで閉じます。PR のマージで閉じない構成(課題とコードが別のサービスかプロジェクトにあるとき、Backlog の課題、既定のブランチ以外へのマージなど)では、この同期のときに codiel が課題を閉じます。
 
