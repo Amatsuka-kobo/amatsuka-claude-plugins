@@ -4,12 +4,13 @@
 
 ## テストを作るかの判定
 
-オーケストレーターは、次のどちらかに当たるかを判定する。
+オーケストレーターは、次のどれかに当たるかを判定する。
 
 - intent の `## 受け入れ基準` に観測可能な振る舞いの変化がある。
 - 既存のテストコード・`spec.md`・`cases.md` の変更・移動・削除が要る(implement と test-loop では直せない)。
+- intent の `## 受け入れ基準` が振る舞いを変えないことを求める対象に、そのコードを実行する既存のテストが無い。
 
-当たれば、`start-phase test-spec` を呼んで次のセクション以降に従う。どちらにも当たらなければ、本文 §2.5 の判断の記録に判定と理由を書き、test-spec と test-code を次の順で飛ばす。
+当たれば、`start-phase test-spec` を呼んで次のセクション以降に従う。どれにも当たらなければ、本文 §2.5 の判断の記録に判定と理由を書き、test-spec と test-code を次の順で飛ばす。
 
 1. `skip-phase test-spec --slug <slug> --reason <理由>` を呼ぶ。
 2. `start-phase dev-plan` の後に `dev-plan.md` を書き、`pass-gate dev-plan` を呼ぶ。

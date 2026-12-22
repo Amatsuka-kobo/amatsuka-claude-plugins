@@ -48,6 +48,7 @@ test-code・implement・test-loop の並列の単位として登録した要素�
 | implement のレビューの指摘の修正 | `steps/implement-review/report.md` |
 | グループのマージ後の修正 | `steps/merge-fix-<g>/report.md` |
 | グループのマージ後のテスト実行(自分の実行結果と `e2e/` 単位の報告の統合) | `steps/merge-test-<g>/report.md` |
+| test-code のどの `spec.md` の `tests` にも無いテストの修正 | `steps/test-code-project/report.md` |
 | test-loop のどの仕様のディレクトリにも属さない失敗の修正 | `steps/test-loop-project/report.md` |
 | test-loop の `broken` の修正 | `steps/test-loop-broken/report.md` |
 | test-loop の回帰(自分の実行結果と `e2e/` 単位の報告の統合) | `reports/test-run-<n>.md` |

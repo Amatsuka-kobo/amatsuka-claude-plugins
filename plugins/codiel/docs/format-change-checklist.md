@@ -8,7 +8,7 @@ codiel が定める書式を変更したときに、同じコミットで追随�
 - [ ] `references/services/ticket-none.md` の「課題を起票する」の intent 草案の書き方(`status: proposed`・frontmatter の `run`・原文のセクションに置くマーカー)
 - [ ] `skills/filing-followup-issues/references/issue-template.md` の既定書式(見出し・原文の区切り・マーカー。マーカーの組み合わせは `intent-format.md` の「intent-issue の本文」の表の判定に使う)と、`references/intent-writing.md` の「triage の intent 草案」の表(セクション名)
 - [ ] `skills/syncing-intents/references/persistent-layer.md` の持続層への取り込み(`## 意図的な制約` の表を読む箇所)
-- [ ] `## 見送った所見` の書式を変えたら、`skills/reviewing-diffs/SKILL.md` の照合(`target`・`finding`・`reason`)と、`skills/orchestrating-runs/references/review-common.md` の「所見の統合と投稿」、`skills/syncing-intents/references/persistent-layer.md` の空のファイルの見出し・改訂と削除・「古い記述の洗い出し」
+- [ ] `## 見送った所見` の書式を変えたら、`skills/reviewing-diffs/SKILL.md` の照合(`target`・`finding`・`reason`)と、`skills/orchestrating-runs/references/review-common.md` の「所見の統合と投稿」、`skills/syncing-intents/references/persistent-layer.md` の空のファイルの見出し・改訂と削除・「古い記述の洗い出し」、`skills/orchestrating-runs/references/phase-finalize.md` の手順4(`reason` の写し)
 - [ ] `skills/preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承`
 - [ ] `references/intent-common.md` の「承認前のドラフト」(`status: proposed` の意味と置き場)
 - [ ] `skills/capturing-intent/SKILL.md` の `## 意図的な制約` と `## 合意済み事項` の書き方と、手順3-1の「intent-issue の本文」の表への参照
