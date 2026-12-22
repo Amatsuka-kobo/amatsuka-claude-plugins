@@ -16,7 +16,7 @@
     },
     "plugins/agent-policy": {
       "name": "agent-policy-scripts",
-      "version": "0.21.12-dev",
+      "version": "0.22.0-dev",
     },
     "plugins/basic-design": {
       "name": "basic-design-generator",
@@ -45,7 +45,7 @@
     },
     "plugins/cogni-code": {
       "name": "cogni-code-scripts",
-      "version": "0.2.2-dev",
+      "version": "0.2.3-dev",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.29.0",
         "zod": "^4.4.3",

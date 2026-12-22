@@ -754,8 +754,7 @@ describe("廃止した役割 ID の通知", () => {
 
   it.each([
     ["gate-review", "complex-review"],
-    ["design-plan", "削除"],
-    ["advisor", "削除"]
+    ["design-plan", "削除"]
   ])("%s の廃止と移行先を通知し、未知の役割 ID と重ねない", (role, target) => {
     place("legacy-role-agent", [`agent-policy-role: ${role}`])
     const output = context({ AMATSUKA_AGENT_AUTO_INJECTION: "custom" })
@@ -763,6 +762,17 @@ describe("廃止した役割 ID の通知", () => {
     expect(output).toContain("legacy-role-agent")
     expect(output).toContain(`- legacy-role-agent: ${role}`)
     expect(output).toContain(target)
+    expect(output).not.toContain("未知の役割 ID")
+  })
+})
+
+describe("advisor の役割", () => {
+  it("廃止にも未知にも扱わず、対応表に載せる", () => {
+    place("adviser", ["model: fable", "agent-policy-role: advisor"])
+    const output = context({ AMATSUKA_AGENT_AUTO_INJECTION: "claude" })
+
+    expect(output).toContain("[advisor]: adviser")
+    expect(output).not.toContain("廃止済みの役割 ID")
     expect(output).not.toContain("未知の役割 ID")
   })
 })
