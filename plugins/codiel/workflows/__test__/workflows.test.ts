@@ -246,21 +246,23 @@ test("review-fix-subs は、修正の担当が fixed → closed と返すと、2
   expect(fixCalls[0].prompt).toContain("high の件数: 2")
   expect(fixCalls[0].prompt).toContain("critical の件数: 0")
   expect(fixCalls[0].prompt).toContain("[high] t")
+  expect(fixCalls[0].prompt).toContain("所見をすべて直す")
+  expect(fixCalls[1].prompt).toContain("critical と high だけを直し")
 })
 
-test("review-fix-subs は、修正の担当に全重大度の件数を渡し、採用が0件で closed を返されたら次のラウンドへ進まず pr-created を返す", async () => {
+test("review-fix-subs は、修正の担当に全重大度の件数を渡し、2回目以降は critical と high だけを直すと伝え、closed を返されたら次のラウンドへ進まず pr-created を返す", async () => {
   const medium = { severity: "medium", title: "m", body: "b" }
   const low = { severity: "low", title: "l", body: "b" }
   const { result, calls } = await runScript(
     "review-fix-subs",
-    argsOf([sub("sub-a", { round: 1, perspectives: ["/p/a.md"] })]),
+    argsOf([sub("sub-a", { round: 2, perspectives: ["/p/a.md"] })]),
     ({ prompt }) =>
       prompt.includes("修正の担当")
         ? { result: "closed" }
         : done([medium, medium, low])
   )
   expect(result).toEqual([
-    { slug: "sub-a", role: "fix", result: "pr-created", round: 2 }
+    { slug: "sub-a", role: "fix", result: "pr-created", round: 3 }
   ])
   expect(
     calls.filter((c) => c.prompt.includes("観点のレビュアー"))
@@ -271,6 +273,7 @@ test("review-fix-subs は、修正の担当に全重大度の件数を渡し、�
   expect(fixCalls[0].prompt).toContain("high の件数: 0")
   expect(fixCalls[0].prompt).toContain("medium の件数: 2")
   expect(fixCalls[0].prompt).toContain("low の件数: 1")
+  expect(fixCalls[0].prompt).toContain("critical と high だけを直し")
 })
 
 test("review-fix-subs は、レビュアーが1体でも done 以外を返したサブで、修正の担当を起動しない", async () => {
@@ -403,6 +406,17 @@ function commonBlock(name: string): string {
 
 test("2本のスクリプトが重ねて持つ補助の関数とスキーマは、同じ内容である", () => {
   expect(commonBlock("implement-subs")).toBe(commonBlock("review-fix-subs"))
+})
+
+test("人への問いの種類は confirm だけである", async () => {
+  const { calls } = await runScript(
+    "implement-subs",
+    argsOf([sub("sub-a")]),
+    () => ({ result: "pr-created", pr: "url" })
+  )
+  expect(calls[0].opts.schema).toMatchObject({
+    properties: { ask: { properties: { kind: { enum: ["confirm"] } } } }
+  })
 })
 
 test("implement-subs は、agent() が例外を投げたサブを failed で返し、ほかのサブを進める", async () => {
