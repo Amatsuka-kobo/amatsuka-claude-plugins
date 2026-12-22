@@ -93,7 +93,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 ## intent 草案と run の外の文書
 
 - 新しい intent 草案を adjust でコミットすると、`continue` の検査が、intent 文書のほかのコミットを理由に失敗する。草案は triage が作るので、戻り先は `triage` にする。triage から進め直すと、前の triage で見送った所見が一覧にもう一度出る。草案を作った所見は、人が見送りに選び直す。
-- 割り込みで、草案や run の外の文書(README など)を書くと、戻り先が最初の passed でないフェーズまで下がる。割り込みの間は書かず、triage の後の adjust で書くよう人に提案する。
+- 割り込みで、草案や run の外の文書(README など)を書くと、戻り先が最初の passed でないフェーズまで下がる。割り込みの間は書かず、triage の後の adjust で書くよう人に提案する。`adjustEnabled` が false の run では、run の終了後に書くよう提案する。
 
 ## PR 待ちから戻ったとき
 
