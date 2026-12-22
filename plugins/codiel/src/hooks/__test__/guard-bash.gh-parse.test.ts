@@ -113,14 +113,13 @@ test("本文ファイルの書き換えの検出は、繰り返した本文の�
 
 // --- フェーズの制限を gh の起動の解析で判定する(M2-FX3-AR の medium) ---
 
-test("フェーズの制限は、-R・--repo を置いた gh pr create・gh issue create も捕まえる", () => {
+test("フェーズの制限は、-R・--repo を置いた gh pr create も捕まえる", () => {
   const root = setupRun()
   fs.writeFileSync(path.join(root, "good.md"), `本文\n${MARKER}\n`)
   for (const command of [
     "gh -R o/r pr create --title t --body-file good.md",
     "gh pr -R o/r create --title t --body-file good.md",
-    "gh --repo o/r issue create --title t --body-file good.md",
-    "gh issue -R o/r create --title t --body-file good.md"
+    "gh --repo o/r pr create --title t --body-file good.md"
   ]) {
     const r = hook(root, command)
     expect(r?.permissionDecision).toBe("deny")

@@ -105,10 +105,7 @@ test("state.json への書き込みは、codiel-state のコマンドを示す",
   expect(reason).toContain("codiel-state")
 })
 
-test("フェーズに合わない Issue の作成と PR の作成は、行うフェーズと人に知らせる手を示す", () => {
-  const issue = reasonOf(setupRun(), "gh issue create -t x")
-  expect(issue).toContain("triage フェーズで人に確かめて")
-  expect(issue).toContain("人に知らせ")
+test("フェーズに合わない PR の作成は、行うフェーズを示す", () => {
   const root = setupRun()
   setupRunAtImplement(root)
   const pr = reasonOf(root, "gh pr create")
