@@ -1,4 +1,4 @@
-import { realpath } from "node:fs/promises"
+import { realpath, stat } from "node:fs/promises"
 import path from "node:path"
 import { z } from "zod"
 import { languageIdOf, safeJson } from "./config.js"
@@ -9,6 +9,7 @@ import {
   hasLineSeparators,
   LineReader,
   locationLines,
+  MAX_FILE_BYTES,
   type Position,
   placeText,
   positionText,
@@ -427,23 +428,33 @@ const inDocument = async (call: Call, uri: string): Promise<boolean> =>
   (await call.reader.read(uri)).path === call.doc.file
 
 /**
- * 定義のある文書の URI。開いていない文書への要求にエラーを返す言語サーバーがあるので、対象の文書でなければ開く。
- * 読んでよいディレクトリの外の文書は、開かずに undefined を返す
+ * 定義のある文書の URI で fn を呼ぶ。開いていない文書への要求にエラーを返す言語サーバーがあるので、開いていなければ、fn の間だけ開く。
+ * 開いたままにすると、次にその文書を調べる呼び出しが、変更の通知と、読み込みの待ちを飛ばす。
+ * 読んでよいディレクトリの外の文書と、大きすぎる文書は、開かずに undefined を返す
  */
-async function openDefinition(
+async function withDefinition<T>(
   call: Call,
-  uri: string
-): Promise<string | undefined> {
+  uri: string,
+  fn: (uri: string) => Promise<T>
+): Promise<T | undefined> {
   const { doc } = call
-  if (await inDocument(call, uri)) return doc.uri
+  if (await inDocument(call, uri)) return fn(doc.uri)
   const file = localFileOf(uri, doc.file)
   if (file === undefined) return undefined
   const real = await realpath(file)
-  if (!doc.readableDirs.some((dir) => isSameOrUnder(real, dir)))
+  if (
+    !doc.readableDirs.some((dir) => isSameOrUnder(real, dir)) ||
+    (await stat(real)).size > MAX_FILE_BYTES
+  )
     return undefined
   const languageId = languageIdOf(doc.server.definition, real)
   const text = await readRegularFile(real)
-  return (await doc.server.sync(real, languageId, text)).uri
+  const wasOpen = doc.server.documentState(real) !== undefined
+  try {
+    return await fn((await doc.server.sync(real, languageId, text)).uri)
+  } finally {
+    if (!wasOpen && !doc.server.hasExited) doc.server.closeDocument(real)
+  }
 }
 
 /** 位置の一覧を、見出しと、位置ごとの行にする。max を超えたら、総数を書く */
@@ -618,12 +629,11 @@ export class SymbolTools {
         (await inDocument(call, definition.uri))
       )
         return { targets, unsure: false }
-      const uri = await openDefinition(call, definition.uri)
-      if (uri !== undefined) {
-        const again = await ask({ textDocument: { uri }, position })
-        if (await includesPosition(call, again))
-          return { targets: again, unsure: false }
-      }
+      const again = await withDefinition(call, definition.uri, (uri) =>
+        ask({ textDocument: { uri }, position })
+      )
+      if (again && (await includesPosition(call, again)))
+        return { targets: again, unsure: false }
     } catch (err) {
       // 求め直しの失敗で、最初の結果を捨てない
       if (err instanceof ServerExitedError) throw err

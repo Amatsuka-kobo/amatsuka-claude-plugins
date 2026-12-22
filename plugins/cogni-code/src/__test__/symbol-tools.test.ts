@@ -1712,6 +1712,58 @@ describe("参照の結果が、指定した位置を含まないとき", () => {
     })
   }
 
+  /** b.txt に定義、a.txt に使用がある。通知待ちで、開いた文書への通知は届かない */
+  function silent(definition: string) {
+    const replies = path.join(mkdir(), "replies.json")
+    const s = setup({
+      args: [
+        "--diag=push",
+        "--diag-only-first=1",
+        "--lsp=all",
+        "--refs-from-use=other",
+        `--replies=${replies}`
+      ]
+    })
+    const other = s.write("b.txt", definition)
+    const file = s.write("a.txt", "x\nfoo()\n")
+    const uri = pathToFileURL(other).href
+    fs.writeFileSync(
+      replies,
+      JSON.stringify({
+        [DEFINITION]: [{ result: [{ uri, range: range(0, 4, 7) }] }]
+      })
+    )
+    return { s, other, uri, at: { file, line: 2, symbol: "foo" } }
+  }
+
+  test("求め直しのために開いた文書を閉じ、次の呼び出しの読み込み待ちと注記を消さない", async () => {
+    const { s, other, uri, at } = silent("def foo\n")
+    await s.tools.references(at)
+    const next = await s.tools.references({
+      file: other,
+      line: 1,
+      symbol: "foo"
+    })
+    expect(next).toContain("診断の通知が届かず")
+    // didClose は応答の無い通知なので、次の呼び出しの後に、記録を確かめる
+    expect(
+      s.received("textDocument/didClose").map((p) => p.textDocument)
+    ).toEqual([{ uri }])
+  })
+
+  test("求め直しの前から開いていた文書は、閉じない", async () => {
+    const { s, other, at } = silent("def foo\n")
+    await s.tools.hover({ file: other, line: 1, symbol: "foo" })
+    expect(references(await s.tools.references(at))[0]).toBe("参照 1件")
+    expect(s.received("textDocument/didClose")).toHaveLength(0)
+  })
+
+  test("定義のファイルが大きすぎれば、開かずに注記を添える", async () => {
+    const { s, at } = silent(`def foo\n${"y".repeat(2 * 1024 * 1024)}`)
+    expect(await s.tools.references(at)).toContain(NOTE)
+    expect(s.received("textDocument/didOpen")).toHaveLength(1)
+  })
+
   test("references は、指定した位置を含む結果には、定義を求めない", async () => {
     const s = setup()
     const file = s.write("a.txt", TEXT)

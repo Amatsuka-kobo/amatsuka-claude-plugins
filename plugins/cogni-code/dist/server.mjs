@@ -24439,7 +24439,7 @@ function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
 }
 
 // src/symbol-tools.ts
-import { realpath as realpath3 } from "node:fs/promises";
+import { realpath as realpath3, stat as stat2 } from "node:fs/promises";
 import path7 from "node:path";
 
 // src/locations.ts
@@ -25165,19 +25165,25 @@ async function includesPosition(call, targets) {
   return false;
 }
 var inDocument = async (call, uri) => (await call.reader.read(uri)).path === call.doc.file;
-async function openDefinition(call, uri) {
+async function withDefinition(call, uri, fn) {
   const { doc } = call;
   if (await inDocument(call, uri))
-    return doc.uri;
+    return fn(doc.uri);
   const file = localFileOf(uri, doc.file);
   if (file === undefined)
     return;
   const real = await realpath3(file);
-  if (!doc.readableDirs.some((dir) => isSameOrUnder(real, dir)))
+  if (!doc.readableDirs.some((dir) => isSameOrUnder(real, dir)) || (await stat2(real)).size > MAX_FILE_BYTES)
     return;
   const languageId = languageIdOf(doc.server.definition, real);
   const text = await readRegularFile(real);
-  return (await doc.server.sync(real, languageId, text)).uri;
+  const wasOpen = doc.server.documentState(real) !== undefined;
+  try {
+    return await fn((await doc.server.sync(real, languageId, text)).uri);
+  } finally {
+    if (!wasOpen && !doc.server.hasExited)
+      doc.server.closeDocument(real);
+  }
 }
 async function listed(call, label, targets, max) {
   const head = targets.length > max ? `${label} ${max}件を表示(全${targets.length}件)` : `${label} ${targets.length}件`;
@@ -25288,12 +25294,9 @@ class SymbolTools {
       const position = definition.range.start;
       if (position.line === call.position?.line && await inDocument(call, definition.uri))
         return { targets, unsure: false };
-      const uri = await openDefinition(call, definition.uri);
-      if (uri !== undefined) {
-        const again = await ask({ textDocument: { uri }, position });
-        if (await includesPosition(call, again))
-          return { targets: again, unsure: false };
-      }
+      const again = await withDefinition(call, definition.uri, (uri) => ask({ textDocument: { uri }, position }));
+      if (again && await includesPosition(call, again))
+        return { targets: again, unsure: false };
     } catch (err) {
       if (err instanceof ServerExitedError)
         throw err;
