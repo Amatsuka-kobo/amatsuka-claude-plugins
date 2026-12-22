@@ -31308,7 +31308,7 @@ function hasContentType(headers) {
 }
 var includeSchema = object2({
   tags: array(string2().min(1)).min(1).optional(),
-  pathPrefix: string2().startsWith("/").optional(),
+  pathPrefix: string2().regex(/^\//, 'Invalid string: must start with "/"').optional(),
   methods: array(_enum(apiMethods)).min(1).optional()
 }).optional();
 var apiListOperationsInput = {
