@@ -51,7 +51,7 @@ PR の仕組みを持たないサービス(Cloudflare Artifacts)の手順も、�
 | 終了コード | 判定 |
 | --- | --- |
 | 0 | `approved` |
-| 非ゼロ | `人に聞く`。`state.branch` が `state.baseBranch` に取り込まれていないことを、質問文に入れる |
+| 非ゼロ | `未確定` |
 
 ## PR にコメントする
 
