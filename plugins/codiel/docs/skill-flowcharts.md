@@ -560,7 +560,7 @@ digraph codiel_run {
   adjust [label="[adjust]\n人と AI が run の規則に縛られずに会話し、\n修正や Issue の起票をする。\n人が終わりを告げるまで待つ\n(adjust-start で入り adjust-end で出る)", shape=box, style=filled, fillcolor="#fff2cc"];
   finalize [label="[finalize]\n原文の要望ごとに達成/未達/要確認/\n持ち越しを判定し status を決める", shape=box];
 
-  human [label="人の判断待ち(awaiting_human)\nmark-ask <フェーズ> の後に AskUserQuestion\n(選択肢に「中止」を入れる)", shape=box, style=filled, fillcolor="#fff2cc"];
+  human [label="人の判断待ち(awaiting_human)\n決めずに返った単位などは先にアドバイザーへ\n相談し、記録に無い問いだけを聞く\nmark-ask <フェーズ> の後に AskUserQuestion\n(選択肢に「中止」を入れる)", shape=box, style=filled, fillcolor="#fff2cc"];
   stopped [label="run 停止", shape=box, style=filled, fillcolor="#ffcccc"];
   outcome [label="run 完了\n(awaiting_outcome)\n次回起動時に結末の同期", shape=ellipse];
   intentonly [label="run 完了\n(intent-only。close --reason intent-only)", shape=ellipse];
@@ -580,7 +580,7 @@ digraph codiel_run {
   intent_init -> intentonly [label="intent-only"];
   discuss -> design [label="合意記録+complete-phase\n(標準の run)"];
   discuss -> workflow [label="合意記録+complete-phase\n(mode が workflow の run)"];
-  workflow -> workflow [label="サイクル\n(実装の Workflow → レビューと修正の Workflow\n→ 人への確認 → 親ブランチへのマージ)"];
+  workflow -> workflow [label="サイクル\n(実装の Workflow → レビューと修正の Workflow\n→ 相談と人への確認 → 親ブランチへのマージ)"];
   workflow -> testloop [label="全サブがマージ済み\npass-gate workflow\n(design から implement までは SKIPPED)"];
   design -> behavior [label="pass-gate design"];
   behavior -> testspec [label="あり"];
