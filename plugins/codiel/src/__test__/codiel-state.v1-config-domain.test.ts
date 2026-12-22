@@ -758,8 +758,8 @@ test("config は ticket・vcs・hosts の不正な値で失敗し、書かれた
 function requiredLines(testsDir: string): string[] {
   const reports = `${testsDir}/e2e/**/reports/[0-9]*-*`
   return [
-    ".codiel/runs/",
-    ".codiel/reports/",
+    ".codiel/runs",
+    ".codiel/reports",
     `${reports}/**`,
     `!${reports}/results.json`,
     `!${reports}/summary.md`,
@@ -797,7 +797,7 @@ test("gitignore は前後の空白を除いた完全一致で比べ、# で始�
     "# .codiel/runs/",
     `  ${req[1]}\t`,
     // 完全一致でないものは数えない
-    ".codiel/reports",
+    ".codiel/reports/x",
     `${req[2]}/extra`,
     req[3],
     "",
@@ -811,6 +811,47 @@ test("gitignore は前後の空白を除いた完全一致で比べ、# で始�
   expect(fs.readFileSync(path.join(root, ".gitignore"), "utf8")).toBe(body)
   fs.writeFileSync(path.join(root, ".gitignore"), `${req.join("\n")}\n`)
   expect(run(root, ["gitignore"]).out.missing).toStrictEqual([])
+})
+
+test("gitignore は末尾に / が付いた runs と reports の行を、リンクでないときだけ満たすとみなす", () => {
+  const root = tmpProject()
+  const req = requiredLines("docs/codiel/tests")
+  const missing = () => run(root, ["gitignore"]).out.missing
+  const write = (lines: string[]) =>
+    fs.writeFileSync(path.join(root, ".gitignore"), `${lines.join("\n")}\n`)
+  const slashed = [`${req[0]}/`, `${req[1]}/`, ...req.slice(2)]
+  write(slashed)
+  // まだ無いときと、ディレクトリのとき
+  expect(missing()).toStrictEqual([])
+  fs.mkdirSync(path.join(root, ".codiel/reports"), { recursive: true })
+  expect(missing()).toStrictEqual([])
+  // リンクのときは、その行だけが足りない。リンク先が無くても同じ
+  const target = path.join(root, "shared-runs")
+  fs.symlinkSync(target, path.join(root, ".codiel/runs"))
+  expect(missing()).toStrictEqual([req[0]])
+  fs.mkdirSync(target)
+  expect(missing()).toStrictEqual([req[0]])
+  write([...slashed, req[0]])
+  expect(missing()).toStrictEqual([])
+  // E2E の行は / 付きを認めない
+  write([...req.slice(0, 5), `${req[5]}/`])
+  expect(missing()).toStrictEqual([req[5]])
+})
+
+test("gitignore の必須の行は、リンクにした runs と reports を git に無視させる", () => {
+  const root = tmpProject()
+  const git = (...args: string[]) =>
+    spawnSync("git", args, { cwd: root, encoding: "utf8" })
+  expect(git("init", "-q").status).toBe(0)
+  fs.mkdirSync(path.join(root, ".codiel"), { recursive: true })
+  for (const name of ["runs", "reports"]) {
+    fs.mkdirSync(path.join(root, `shared-${name}`))
+    fs.symlinkSync(`../shared-${name}`, path.join(root, ".codiel", name))
+  }
+  const { required } = run(root, ["gitignore"]).out
+  fs.writeFileSync(path.join(root, ".gitignore"), `${required.join("\n")}\n`)
+  for (const p of [".codiel/runs", ".codiel/reports"])
+    expect(git("check-ignore", "-q", p).status, p).toBe(0)
 })
 
 test("gitignore は config.json が不正なら非ゼロで終了する", () => {

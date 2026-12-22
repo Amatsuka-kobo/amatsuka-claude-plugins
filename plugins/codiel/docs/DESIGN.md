@@ -327,8 +327,10 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     subs/<サブ>/            # Workflow モードのサブごとの state・steps・reports(§13)
 ```
 
-- `.codiel/runs/` と `.codiel/reports/` の行、E2E のレポートの `results.json`・`summary.md`・`failure.md` を戻す 4 行は、
+- `.codiel/runs` と `.codiel/reports` の行、E2E のレポートの `results.json`・`summary.md`・`failure.md` を戻す 4 行は、
   `/codiel:init` が承認を得て `.gitignore` に足す。`.codiel/runs/` の下のファイルはコミットしない。
+  末尾に `/` を付けないのは、`/` 付きの行を git がシンボリックリンクに当てないためである(Issue #758)。
+  1.5.0 までの `/` 付きの行は、パスがリンクでないときだけ満たすとみなす。
   pr の前の確認で run の外のファイルが残っていたら、コミットも退避もせずに残したまま進む。
 - intent 文書は run の文書の外、`docs/intents/` に置く。state の `intent` フィールド
   (repoRoot 相対パス)が指す。
