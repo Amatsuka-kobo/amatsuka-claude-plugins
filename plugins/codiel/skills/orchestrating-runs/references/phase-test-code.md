@@ -8,7 +8,7 @@
 4. 完了した順に run ブランチへマージし、`step-update --slug <slug> --kind test-code --id <ID> --status merged --head <worktree ブランチの HEAD>` で記録する。マージ衝突時は `git merge --abort` して `--status failed` にし、他ディレクトリのマージ後に worktree を削除して `--status pending` に戻し、新しい HEAD で手順2からやり直す。
 5. 作業者が「cases.md の誤り」を報告したディレクトリは、マージする前に、報告を intent の `## 受け入れ基準` と `design.md`(軽量では intent の `## 実装方針`)に照らして `cases.md` を直すかを自分で決め、本文 §2.5 の形で `reports/decisions.md` に書く。
    - 直すときは、マージせず `--status failed` にして worktree を削除し、`writing-test-specs` に従う単位で run ブランチ上の `cases.md` を直してから `--status pending` に戻し、手順2からやり直す。
-   - 直さないときは、手順4のとおりマージし、ケース ID と理由を `report.md` に一覧する。
+   - 直さないと決めたとき(`cases.md` を直す単位が変更は不要と返したときを含む)は、テストが誤っていれば、マージせず `--status failed` にして worktree を削除し、決めた理由を契約の前提に添えて `--status pending` に戻し、手順2からやり直す。テストも正しければ、手順4のとおりマージし、ケース ID と理由を `report.md` に一覧する。
 6. 全ディレクトリのマージ後、test-code の差分のレビューを1回だけ行う。再開したときは、`steps/test-code-review/review.md` があればレビューを回し直さず、次のとおり続ける。
    - 採否の無い指摘が残っていれば、先に採否を付ける。
    - 採った指摘が0件か、`steps/test-code-review/report.md` があれば、手順7へ進む。
