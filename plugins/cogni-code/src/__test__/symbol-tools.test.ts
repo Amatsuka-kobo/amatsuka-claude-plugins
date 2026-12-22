@@ -1595,3 +1595,208 @@ describe("結果の行の偽装", () => {
       expect(forgedLines(text)).toEqual([])
   })
 })
+
+// terraform-ls は、使っている位置から参照を求めると、別のシンボルの参照か、空の結果を返す(#708)
+describe("参照の結果が、指定した位置を含まないとき", () => {
+  const REFERENCES = "textDocument/references"
+  const DEFINITION = "textDocument/definition"
+  const NOTE =
+    "指定した位置が、参照の結果に含まれていない。別のシンボルの参照か、欠けた結果かもしれない。定義の行を指定して呼び直すと、正しい参照を得られることがある"
+  type Setup = ReturnType<typeof setup>
+  type At = { file: string; line: number; symbol: string }
+  const TOOLS: [string, (s: Setup, at: At) => Promise<string>][] = [
+    ["inspect", (s, at) => s.tools.inspect(at)],
+    ["references", (s, at) => s.tools.references(at)]
+  ]
+  /** 結果のうち、参照の部分 */
+  const references = (text: string) => {
+    const lines = body(text)
+    const from = lines.findIndex((l) => /^(参照 |".*" の参照は)/.test(l))
+    const to = lines.findIndex((l) => /^(実装 |".*" の実装は)/.test(l))
+    return lines.slice(from, to < 0 ? undefined : to)
+  }
+  const terraform = (kind: "empty" | "other") => [
+    "--diag=static",
+    "--lsp=all",
+    `--refs-from-use=${kind}`
+  ]
+
+  for (const [name, ask] of TOOLS) {
+    for (const kind of ["empty", "other"] as const)
+      test(`${name} は、定義の位置から求め直す(${kind})`, async () => {
+        const s = setup({ args: terraform(kind) })
+        const file = s.write("a.txt", TEXT)
+        const text = await ask(s, { file, line: 3, symbol: "foo" })
+        expect(references(text)).toEqual([
+          "参照 3件",
+          `${file}:3:1`,
+          "    | foo()",
+          `${file}:4:1`,
+          "    | foo(foo)",
+          `${file}:4:5`,
+          "    | foo(foo)"
+        ])
+        expect(s.received(REFERENCES).map((p) => p.position)).toEqual([
+          { line: 2, character: 0 },
+          { line: 0, character: 4 }
+        ])
+        expect(s.received(DEFINITION)).toHaveLength(1)
+      })
+
+    test(`${name} は、定義が別のファイルにあれば、開いてから求め直す`, async () => {
+      const replies = path.join(mkdir(), "replies.json")
+      const s = setup({
+        args: [...terraform("other"), `--replies=${replies}`]
+      })
+      const other = s.write("b.txt", "def foo\n")
+      const file = s.write("a.txt", "x\nfoo()\n")
+      const uri = pathToFileURL(other).href
+      // 偽の言語サーバーは、最初の呼び出しで起動して、このファイルを読む
+      fs.writeFileSync(
+        replies,
+        JSON.stringify({
+          [DEFINITION]: [{ result: [{ uri, range: range(0, 4, 7) }] }]
+        })
+      )
+      const text = await ask(s, { file, line: 2, symbol: "foo" })
+      expect(references(text)).toEqual([
+        "参照 1件",
+        `${file}:2:1`,
+        "    | foo()"
+      ])
+    })
+
+    test(`${name} は、定義が許可の外にあれば、開かずに、元の結果と注記を返す`, async () => {
+      const outside = path.join(mkdir(), "b.txt")
+      fs.writeFileSync(outside, "def foo\n")
+      const uri = pathToFileURL(outside).href
+      const s = setup({
+        args: terraform("empty"),
+        replies: { [DEFINITION]: [{ result: [{ uri, range: range(0, 4) }] }] }
+      })
+      const file = s.write("a.txt", "x\nfoo()\n")
+      const text = await ask(s, { file, line: 2, symbol: "foo" })
+      expect(references(text)).toEqual(['"foo" の参照は見つからない', NOTE])
+      expect(s.received("textDocument/didOpen")).toHaveLength(1)
+    })
+
+    test(`${name} は、求め直しに失敗したら、元の結果に注記を添える`, async () => {
+      const wrong = (uri: string) => ({ result: [{ uri, range: range(0, 0) }] })
+      const replies = path.join(mkdir(), "replies.json")
+      const s = setup({
+        args: ["--diag=static", "--lsp=all", `--replies=${replies}`]
+      })
+      const file = s.write("a.txt", TEXT)
+      fs.writeFileSync(
+        replies,
+        JSON.stringify({
+          [REFERENCES]: [wrong(pathToFileURL(file).href), BOOM]
+        })
+      )
+      const text = await ask(s, { file, line: 3, symbol: "foo" })
+      expect(references(text)).toEqual([
+        "参照 1件",
+        NOTE,
+        `${file}:1:1`,
+        "    | def foo"
+      ])
+    })
+
+    test(`${name} は、定義の行から呼ばれたら、宣言が結果に無くても、求め直さない`, async () => {
+      const s = setup({ args: terraform("other") })
+      const file = s.write("a.txt", TEXT)
+      const text = await ask(s, { file, line: 1, symbol: "foo" })
+      expect(references(text)[0]).toBe("参照 3件")
+      expect(text).not.toContain(NOTE)
+      expect(s.received(REFERENCES)).toHaveLength(1)
+    })
+  }
+
+  /** b.txt に定義、a.txt に使用がある。通知待ちで、開いた文書への通知は届かない */
+  function silent(definition: string) {
+    const replies = path.join(mkdir(), "replies.json")
+    const s = setup({
+      args: [
+        "--diag=push",
+        "--diag-only-first=1",
+        "--lsp=all",
+        "--refs-from-use=other",
+        `--replies=${replies}`
+      ]
+    })
+    const other = s.write("b.txt", definition)
+    const file = s.write("a.txt", "x\nfoo()\n")
+    const uri = pathToFileURL(other).href
+    fs.writeFileSync(
+      replies,
+      JSON.stringify({
+        [DEFINITION]: [{ result: [{ uri, range: range(0, 4, 7) }] }]
+      })
+    )
+    return { s, other, uri, at: { file, line: 2, symbol: "foo" } }
+  }
+
+  test("求め直しのために開いた文書を閉じ、次の呼び出しの読み込み待ちと注記を消さない", async () => {
+    const { s, other, uri, at } = silent("def foo\n")
+    await s.tools.references(at)
+    const next = await s.tools.references({
+      file: other,
+      line: 1,
+      symbol: "foo"
+    })
+    expect(next).toContain("診断の通知が届かず")
+    // didClose は応答の無い通知なので、次の呼び出しの後に、記録を確かめる
+    expect(
+      s.received("textDocument/didClose").map((p) => p.textDocument)
+    ).toEqual([{ uri }])
+  })
+
+  test("求め直しの前から開いていた文書は、閉じない", async () => {
+    const { s, other, at } = silent("def foo\n")
+    await s.tools.hover({ file: other, line: 1, symbol: "foo" })
+    expect(references(await s.tools.references(at))[0]).toBe("参照 1件")
+    expect(s.received("textDocument/didClose")).toHaveLength(0)
+  })
+
+  test("定義のファイルが大きすぎれば、開かずに注記を添える", async () => {
+    const { s, at } = silent(`def foo\n${"y".repeat(2 * 1024 * 1024)}`)
+    expect(await s.tools.references(at)).toContain(NOTE)
+    expect(s.received("textDocument/didOpen")).toHaveLength(1)
+  })
+
+  test("references は、指定した位置を含む結果には、定義を求めない", async () => {
+    const s = setup()
+    const file = s.write("a.txt", TEXT)
+    await s.tools.references({ file, line: 3, symbol: "foo" })
+    expect(s.methods()).toEqual(["textDocument/diagnostic", REFERENCES])
+  })
+
+  test("references は、定義を求められなくても、元の結果を返す", async () => {
+    // エラーの応答は、定義が無いものとして扱う。読めない応答には、注記を添える
+    for (const [reply, note] of [
+      [BOOM, []],
+      [{ result: "x" }, [NOTE]]
+    ] as [Reply, string[]][]) {
+      const failing = setup({
+        args: terraform("other"),
+        replies: { [DEFINITION]: [reply] }
+      })
+      const file = failing.write("a.txt", TEXT)
+      const at = { file, line: 3, symbol: "foo" }
+      expect(references(await failing.tools.references(at))).toEqual([
+        "参照 1件",
+        ...note,
+        `${file}:2:7`,
+        "    | def bar"
+      ])
+    }
+    const without = setup({
+      args: ["--diag=static", "--lsp=references", "--refs-from-use=empty"]
+    })
+    const file = without.write("a.txt", TEXT)
+    expect(
+      body(await without.tools.references({ file, line: 3, symbol: "foo" }))
+    ).toEqual(['"foo" の参照は見つからない'])
+    expect(without.received(DEFINITION)).toHaveLength(0)
+  })
+})
