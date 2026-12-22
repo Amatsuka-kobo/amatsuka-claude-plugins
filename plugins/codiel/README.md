@@ -127,8 +127,8 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 [review]         application(画面・API・スキーマ・インフラの変更があるとき)+ 毎回選ぶ doc/security を並列
                  にレビュー(どれにも当たらない変更パスがあるときだけ generic を足す)、所見を統合
                  (PR か課題にも投稿。連携しない run は投稿しない)
-[fix-loop]       全所見の採否を決め、採用した所見を重大度によらず直す → 回帰テスト → 再レビュー。
-                 採用した所見がすべて直り、採否が未決の critical・high が無くなるまで反復
+[fix-loop]       review の所見は重大度によらずすべて直し、再レビューの所見は critical・high を直す
+                 → 回帰テスト → 再レビュー。再レビューに critical・high が無くなるまで反復
                  (所見が 0 件なら skip)
 [triage]         fix-loop で不採用にした medium/low の指摘をユーザーに提示し、指示のもと
                  フォローアップの Issue を起票(課題を置くサービスが無ければ intent 草案を書く)

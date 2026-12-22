@@ -154,10 +154,10 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                PR に投稿し(artifacts は課題にコメントし、none は投稿しない)、
                severity(critical / high / medium / low)を付ける
    ▼
-[fix-loop]     最新の review-<m>.md の全所見(重大度によらず)について、オーケストレーターが
-               採否を決め、所見ごとに採用か不採用と理由を記録する。採用した所見は重大度によらず
-               該当ドメインの実装の単位で修正 → 回帰テスト再実行 → 再レビューし、採用した所見が
-               すべて直り、採否が未決の critical/high が無くなるまで反復する(上限は置かない。
+[fix-loop]     review フェーズの review-<m>.md の所見は重大度によらずすべて直し、再レビューの
+               所見は critical/high を直して medium/low を直さない。所見ごとに採用か不採用と
+               理由を記録する。該当ドメインの実装の単位で修正 → 回帰テスト再実行 → 再レビューし、
+               再レビューに critical/high が無ければ終える(上限は置かない。
                4 ラウンド以上は 2 ラウンドごとに「行き詰まりの打開」の新しい単位にする)
                不採用にした critical/high は反論を記録して反論済み一覧に加え、不採用にした
                medium/low は triage へ持ち越す
@@ -743,7 +743,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 | `running-regression-tests` | verification-before-completion | 記録された全テスト(`<testsDir>/**/spec.md` の `tests`)とプロジェクトの test コマンドの回帰を確認し、判定(green/red/broken)を出す規約(§5)。テストを書く手順は持たない。NG の修正・broken の人への確認はオーケストレーターが担う。`/codiel:test` の単独実行にも使う。本文の規律:「出力を見ずに合格を主張しない」「broken と NG を混同しない」「単独実行では修正の単位を始めない」 |
 | `fixing-failures` | systematic-debugging | test-loop の NG 修正、fix-loop のレビュー所見修正を担う。根本原因特定→最小修正。**テストコード・`spec.md`・`cases.md` を触る修正の禁止**(所見がテストに向くときは `set-test-edit` の間だけ解除される)。「テストの方が間違っている」と思ったら、修正せずに報告する(`implementing` の `references/fix-mode.md`) |
 | `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、PR か課題への投稿(`vcs` が none なら投稿しない)。観点ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
-| `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。対象は全所見(重大度によらず)で、所見ごとに採否を決め、採用した所見を直し、不採用にした critical / high は反論を記録する。不採用にした medium / low は triage へ持ち越す |
+| `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。review フェーズの所見は重大度によらず直し、再レビューの所見は critical / high を直す。所見ごとに採否を記録し、不採用にした critical / high は反論を記録する。不採用にした medium / low は triage へ持ち越す |
 | `syncing-intents` | (独自) | intent-sync フェーズの運転規約。承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、人の確認つきで派生文のセクションへ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「原文のセクションは書き換えない」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
 | `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の一覧提示の形式、所見 1 件を 1 問にした起票の確認(「起票する」「見送る」)と、まとめ方の確認。`ticket` が none 以外: Issue 本文の書式(指摘内容・severity・関連ファイル・元 PR へのリンク・ラベル付け)、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`ticket-<ticket>.md` の「テンプレートを探す」で探し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「ユーザーの指示なしに起票しない」 |
 
