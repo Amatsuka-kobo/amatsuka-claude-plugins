@@ -504,6 +504,7 @@ digraph filing_followup_issues {
   more [label="未処理の起票対象が\n残っているか?", shape=diamond];
   complete [label="codiel-state complete-phase triage --slug <slug>", shape=box, style=filled, fillcolor="#ccffcc"];
   adjust [label="adjust-start で adjust に入る\n(人が終わりを告げるまで finalize へ進まない)", shape=ellipse, style=filled, fillcolor="#fff2cc"];
+  finalize [label="finalize へ進む", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   read_report -> need_ask;
   need_ask -> list [label="Yes"];
@@ -525,7 +526,8 @@ digraph filing_followup_issues {
   draft_local -> record_local -> more;
   more -> for_each [label="残りあり"];
   more -> complete [label="なし"];
-  complete -> adjust;
+  complete -> adjust [label="adjustEnabled が false の run を除く"];
+  complete -> finalize [label="adjustEnabled が false"];
 }
 ```
 
@@ -600,7 +602,8 @@ digraph codiel_run {
   review -> triage [label="所見が重大度によらず0件\nskip-phase fix-loop"];
   fixloop -> fixloop [label="record-attempt\n(再レビューで残あり)"];
   fixloop -> triage [label="採用した所見がすべて直り、\n未決の critical/high なし\npass-gate fix-loop"];
-  triage -> adjust [label="adjust-start"];
+  triage -> adjust [label="adjust-start\n(adjustEnabled が false の run を除く)"];
+  triage -> finalize [label="adjustEnabled が false"];
   adjust -> finalize [label="adjust-end --to continue"];
   adjust -> intent [label="adjust-end --to <フェーズ>\n(戻り先のフェーズから継続)", style=dashed];
   finalize -> outcome;

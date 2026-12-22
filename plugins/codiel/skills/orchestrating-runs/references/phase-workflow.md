@@ -222,4 +222,4 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 
 1. `dropped` が true でないすべてのサブの `merged` が true になったら、`pass-gate workflow --slug <親>` を呼ぶ。
 2. `pass-gate` の後は、test-loop を始めるまでコミットを足さない。
-3. すべてのサブをマージした後に見つけた不具合は、修正用のブランチと PR を作らず、test-loop で直す。記録したテストが落ちない不具合は、adjust で直す。
+3. すべてのサブをマージした後に見つけた不具合は、修正用のブランチと PR を作らず、test-loop で直す。記録したテストが落ちない不具合は、adjust で直す。state の `adjustEnabled` が false の run では、不具合を人に伝え、直すよう求められたら割り込みの adjust で直す。求められなければ結果レポートに書く。

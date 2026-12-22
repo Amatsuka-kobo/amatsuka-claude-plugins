@@ -15,7 +15,8 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 - スキルの記述様式は superpowers を模倣する(チェックリスト・プロセスフローチャート)。HARD-GATE と Red Flags は廃止した(§6 に理由)。
   ただし superpowers への依存はなく、プラグインとして自己完結する。
 - **設計工程は人間と共同で行う**: intent フェーズ(聞き取りと承認ゲート)・discuss フェーズ
-  (論点の合意)・triage(起票指示)・adjust(人との会話)が常設の人間参加ポイント。
+  (論点の合意)・triage(起票指示)が常設の人間参加ポイント。adjust(人との会話)は既定で無効で、
+  有効にした run(§3)だけ triage の後に加わる。
   それ以外のフェーズに固定承認ポイントはなく、人間が介入するのは、手順が定める確認
   (`mark-ask` の後に AskUserQuestion で聞く)のときだけである。
 - **Claude Code 上で完結するプラグインである**(下記「実行環境の制約」)。
@@ -40,7 +41,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 |---|---|
 | 実行環境 | Claude Code 上で完結。Anthropic API 不使用・Python 等の追加ランタイム不使用・ユーザーへの CLI 操作要求なし(§0) |
 | superpowers の扱い | スタイルのみ模倣。依存しない自前スキル群 |
-| 人間の承認ゲート | discuss フェーズ・adjust・triage は常設の人間参加ポイント(adjust は必ず人を待つ)。それ以外は、手順が定める確認(`mark-ask` の後に AskUserQuestion で聞く。pr フェーズの run の外のファイルの扱いと `codiel` ラベルを作れないときの用意、委譲先が決めずに返した単位など)だけで、自律 |
+| 人間の承認ゲート | discuss フェーズと triage は常設の人間参加ポイント。triage の後の adjust は既定で無効で、有効にした run だけで人を待つ。それ以外は、手順が定める確認(`mark-ask` の後に AskUserQuestion で聞く。pr フェーズの run の外のファイルの扱いと `codiel` ラベルを作れないときの用意、委譲先が決めずに返した単位など)だけで、自律 |
 | 成果物の置き場 | 対象プロジェクトの `.codiel/` 配下。feature ブランチにコミットする |
 | コマンド構成 | `/codiel:run [--workflow] [<Issue番号> \| <IssueのURL> \| <intentパス> \| <やりたいこと>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
 | 連携するサービス | 課題を置くサービス(`ticket`)と、コードを置くサービス(`vcs`)を別々に持つ。`none` は、投稿せず記録だけで終える。§0 で `.codiel/config.json` の設定か自動判定から決め、run の間固定する。設定に書かれたサービスを使えないときは、`none` に替えずに止まる(§2) |
@@ -57,7 +58,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 
 ## 2. 全体フロー(フェーズと `pass-gate`)
 
-コード上の `STAGES`(正本 `plugins/codiel/src/codiel-state.ts`)は次の 15 ステージである。`workflow` は 1.2 で、`adjust` は 1.3 で足したステージである。`adjust` は、すべての run が triage の後に進める。`workflow` を進めるのは、`mode` が `workflow` の run だけである。標準の run では `init` が `SKIPPED` にし、`mode` が `workflow` の run では design から implement までを `SKIPPED` にする(§13)。テスト駆動の
+コード上の `STAGES`(正本 `plugins/codiel/src/codiel-state.ts`)は次の 15 ステージである。`workflow` は 1.2 で、`adjust` は 1.3 で足したステージである。`adjust` は、state の `adjustEnabled` が false の run を除き、triage の後に進める(§3)。`workflow` を進めるのは、`mode` が `workflow` の run だけである。標準の run では `init` が `SKIPPED` にし、`mode` が `workflow` の run では design から implement までを `SKIPPED` にする(§13)。テスト駆動の
 順序(決定 73)により、test-code フェーズが test-spec / dev-plan と implement の間に入る。
 
 ```
@@ -182,11 +183,12 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                ▶ `complete-phase`(ゲートなし。人間が直接指示するフェーズのため)
    ▼
 [adjust]       triage の後、人と AI が run の規則に縛られずに会話し、修正や Issue の起票をする。
+               state の `adjustEnabled` が false の run は、triage の後の adjust を行わず finalize へ進む。
                `adjust-start` で入り(`status` は `awaiting_human`)、人が終わりを告げると、
                AI が変えたものから戻り先のフェーズを提案し、人が決めて `adjust-end` で出る
                (`continue` なら finalize へ、フェーズ名なら rewind でそのフェーズを戻す)。
                adjust はゲートを持たず、`start-phase`・`complete-phase`・`skip-phase` で出入りできない。
-               必ず人を待つ。どのフェーズの途中でも、ユーザーの発言(待っている
+               adjust に入ると必ず人を待つ。どのフェーズの途中でも、ユーザーの発言(待っている
                問いへの答えでない、成果物か進め方を変える要望)で割り込める(§14)
                ▶ ゲートなし(人間が直接指示するフェーズのため)
    ▼
@@ -1303,7 +1305,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 
 - adjust は triage と finalize の間のフェーズで、ゲートを持たない。`adjust-start` で入り、`adjust-end` で出る。`start-phase`・`complete-phase`・`skip-phase` では出入りできない。
 - adjust の間、run の `status` は `awaiting_human` で、run 全体の項目 `adjust`(`from`・`fromRunStatus`・`fromPhaseStatus`・`startHead`・`startTree`・`at`)で見分ける。
-- 入るのは、triage の後と、どのフェーズの途中でもユーザーの発言で割り込んだときである。割り込みの合図はスキルの文面で見分け、hook は足していない。
+- 入るのは、triage の後(state の `adjustEnabled` が false の run を除く。§3)と、どのフェーズの途中でもユーザーの発言で割り込んだときである。割り込みの合図はスキルの文面で見分け、hook は足していない。
 - 終えるとき、AI が変えたものから戻り先を提案し、人が決める。`continue` は、割り込みなら割り込む前の status に戻り、triage の後の adjust なら finalize へ進む。`continue` の条件は、`startHead..HEAD` で変わったファイルが run の intent 文書だけで、作業ツリーが `startTree` から変わっていないことである。
 - adjust の間は、`gh issue create` を許し、`git push` と PR の作成を拒む。adjust の途中で止めた run(`adjustBaseHead` を持つ stopped の run)があるときも、その run を再開して `adjust-end` を通すまで、宛先を問わずプロジェクト全体の push と PR の作成を拒み、別の slug の run の `init` と `reopen` も失敗させる(#438)。宛先を読んで照らす方式は、シェルの書き方で迂回できたため使わない。止めた adjust の run 自身の `reopen` は解除の手段なので通す。捨てるときは `reopen --to <adjust 以外>` の後に `stop` で止め、`adjustBaseHead` を消す。副作用として、止めた run を脇に置いたまま無関係な push をすることはできない。state.json を読めない run(直下の state.json を持つもの)も、止めた adjust の run かを確かめられないので同じに数える(#440)。
 - adjust の間に使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` などに限る。
