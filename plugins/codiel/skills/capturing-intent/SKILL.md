@@ -103,7 +103,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 (1) 開始時のブランチの作業ツリーに intent 文書を確定する(確定先のドラフトは `status` を `approved` に、frontmatter `run` を slug に Edit で書き換える。`.codiel/runs/` のドラフトは確定先へ Write してから消す。再開する run の intent は同じパスに書く。失敗時はドラフトのパスを示して保存先を確認する)。
 
 (2) Issue を扱うとき(Issue 番号の入口、または Issue 起票「する」)は `codiel` ラベルを確認・付与し、必要なら起票する。
-- 「ラベルを確かめる」で `codiel` が無ければ、AskUserQuestion で「作る(推奨)」「作らない」を聞く。「作る」なら「ラベルを作る」で `codiel` を作り、失敗時や「作らない」のときはラベル付与を飛ばす。pr フェーズが `vcs` の PR のラベルを確かめるときは、そこで再度聞く旨を伝える。
+- 「ラベルを確かめる」で `codiel` が無ければ、AskUserQuestion で「作る(推奨)」「作らない」を聞く。「作る」なら「ラベルを作る」で `codiel` を作り、失敗時や「作らない」のときはラベル付与を飛ばす。pr フェーズが `vcs` の PR のラベルを確かめるときは、無ければ確認せずに作る旨を伝える。
 - Issue 番号の入口でラベルがあれば、「課題にラベルを付ける」で `codiel` を付与する(失敗時はエラーを伝えて続行する)。
 - Issue 起票「する」のときだけ起票する。「課題を起票する」が gh-utility `issue-craft` に任せると書くときは、`../../references/handoff-contract.md` に従い固定開始句「持ち込みモード: 以下の完成済み本文で起票」で gh-utility `issue-craft` を起動し、`<!-- codiel:generated -->` を含む `body` と `title`・`labels`(ラベルがあれば `codiel` を含める)を渡して起票番号を frontmatter `issue` に書く(再開では (1) で書く。任せると書いていないときと、`issue-craft` が使えないときは、`../../references/intent-common.md` の「自前起票」に従う)。
   - 持ち込みモードで承認が得られなかったら AskUserQuestion で「起票せず続行(`issue` は空のまま)」「本文を直して再提示」「中止」を聞く。「中止」なら `init`(再開では `reopen`)を呼ばず、再実行できることを伝えて終える。再開でないときは、intent が作業ツリーに残っていることも伝える。起票コマンド失敗時は `intent-common.md` の「失敗時」に従う(再試行前に重複起票を確かめる)。
