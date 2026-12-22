@@ -262,7 +262,7 @@ try {
         } else if (phase === "finalize") {
           reason = `${header}` + stopHint + `finalize は完了済みだが run が active のまま残っている。codiel-state finalize --slug ${runId} を実行し直して awaiting_outcome にしてから停止すること。`;
         } else if (phase === "triage") {
-          reason = `${header}` + stopHint + `triage は完了済みです。codiel-state adjust-start --slug ${runId} で adjust に入り、人と会話してから停止すること(start-phase は使えない)。`;
+          reason = `${header}` + stopHint + (run.state.adjustEnabled === false ? `triage は完了済みです。この run は adjust を行わないので、orchestrating-runs の references/phase-finalize.md に従って finalize を進め、codiel-state finalize --slug ${runId} を実行してから停止すること(adjust-start は呼ばない)。` : `triage は完了済みです。codiel-state adjust-start --slug ${runId} で adjust に入り、人と会話してから停止すること(start-phase は使えない)。`);
         } else {
           const stage = STAGES.find((s) => s.includes(phase)) ?? [];
           const inProgressSibling = stage.find((p) => p !== phase && run.state.phases[p].status === "in_progress");
