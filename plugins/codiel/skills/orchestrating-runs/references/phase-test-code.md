@@ -2,7 +2,7 @@
 
 `start-phase test-code` の直後に読む。worktree と単位の並べ方は `references/delegation-env.md` に従う。
 
-1. test-spec が作成・更新した仕様のディレクトリを `step-add --slug <slug> --kind test-code --id <ID>` で登録する(`--files`・`--deps`・`--final` は渡さない)。intent が直すと名指ししたテストと、名前や置き場の変更に追随させる既存のテストがあれば、そのテストを `spec.md` の `tests` に持つディレクトリも登録する。どの `tests` にも無いテストは、手順6の前に run ブランチ上の単独の書く単位で直す。
+1. test-spec が作成・更新した仕様のディレクトリを `step-add --slug <slug> --kind test-code --id <ID>` で登録する(`--files`・`--deps`・`--final` は渡さない)。intent が直すと名指ししたテストと、名前や置き場の変更に追随させる既存のテストがあれば、そのテストを `spec.md` の `tests` に持つディレクトリも登録する。どの `tests` にも無いテストは、手順6の前に run ブランチ上の単独の書く単位で直す。その報告は `steps/test-code-project/report.md` に書き(再開時にあれば直し終えている)、手順6のレビューの入力に加える。
 2. 仕様のディレクトリごとに worktree(`test-code-<k>`)を作ってから、`step-update --slug <slug> --kind test-code --id <ID> --status running --worktree <repoRoot 相対のパス> --branch <ブランチ名> --base <worktree を作った HEAD>` を1回実行し、書く単位を始める。`brief.md` には `testsDir`・仕様のディレクトリの ID・入力パス(`spec.md`・`cases.md`・intent・`design.md`(軽量では無い)・`dev-plan.md` の絶対パス。E2E では `references/e2e.md` のレポート出力先も)を書く。`state.implementedBeforeRewind` が true のときは、契約の前提に「戻す前の実装がブランチに残っている」と書く。
 3. 完了後、作業者が返した完了報告の全項目を欠かさず `steps/test-code-<k>/report.md` に書き写す(「残った実装で通る」の報告はマージを止めず、`report.md` にケース ID を一覧する)。環境の失敗があれば実行し直してから、毎回 `step-update --slug <slug> --kind test-code --id <ID> --status reviewing --report <report.md のパス>` を呼ぶ。
 4. 完了した順に run ブランチへマージし、`step-update --slug <slug> --kind test-code --id <ID> --status merged --head <worktree ブランチの HEAD>` で記録する。マージ衝突時は `git merge --abort` して `--status failed` にし、他ディレクトリのマージ後に worktree を削除して `--status pending` に戻し、新しい HEAD で手順2からやり直す。
