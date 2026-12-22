@@ -159,6 +159,8 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 
 サブを implement か design からやり直すときに、次の順で行う。やり直す位置の指定が無いときは、`get --slug <親> --sub <サブ>` の test-code が passed なら implement から、そうでなければ design からやり直す。
 
+作り直しの確認は、サブの worktree の場所で決める。`.codiel/worktrees/` の下のサブは、下の箇所で書かれた確認を聞かずに作り直し、行った操作と理由を本文 §2.5 の形で `reports/decisions.md` に1行書く。`.codiel/worktrees/` の外のサブは、確認を書いた箇所で `mark-ask workflow` を呼び、人に聞く。
+
 1. 作り直しの記録を `<サブの置き場>/rebuild.md` に書く。書くのは、やり直す位置、進みの表の `nextReset`(以下 `m`)、今の `branch` と `base`、担当に渡す人の答えのパスである。implement からやり直すときは、`get --slug <親> --sub <サブ>` の test-code の `passedHead` も書く。
 2. `<PR>` が開いていれば、「PR を閉じる」を行う。
 3. サブの worktree があれば、`git worktree remove --force .codiel/worktrees/<親>/<サブ>` で消す。新しいブランチ `codiel/<親>--<サブ>.r<m>` が既にあれば、`git branch -D` で消す。
@@ -171,11 +173,11 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 7. `sub-reset --slug <親> --sub <サブ> --from <implement|design>` を呼ぶ。
 8. 記録した前の `branch` を、ローカルは `git branch -D` で、リモートは「リモートのブランチを消す」で消す。既に無ければ、そのまま進む。最後に `<サブの置き場>/rebuild.md` を消す。
 
-- design への切り替えでは、`mark-ask workflow` で「design からやり直す」「中止」を聞く。やり直すときは、`rebuild.md` のやり直す位置を design に書き換え、手順3から行い直す。
+- design への切り替えでは、`.codiel/worktrees/` の外のサブだけ `mark-ask workflow` で「design からやり直す」「中止」を聞く。やり直すときは、`rebuild.md` のやり直す位置を design に書き換え、手順3から行い直す。
 - 手順7の `sub-reset` が拒否したときは、理由で分ける。
   - 積み直した変更が前の回と違うという理由なら、「design への切り替え」を行う。
   - サブに `awaiting_human` のフェーズがあるという理由なら、`resume --slug <親> --sub <サブ>` で待ちを解いてから呼び直す。
-  - そのほかの理由なら、同じ引数で1回だけ呼び直す。それでも拒否されたら、`mark-ask workflow` で、エラーを示して「design からやり直す」「中止」を聞く。
+  - そのほかの理由なら、同じ引数で1回だけ呼び直す。それでも拒否されたら、`.codiel/worktrees/` の外のサブだけ `mark-ask workflow` で、エラーを示して「design からやり直す」「中止」を聞く。`.codiel/worktrees/` の下のサブは、「design への切り替え」を行う。
 - `<サブの置き場>/rebuild.md` が残るサブは、作り直しの途中である。進みの表の `nextReset` が記録した `m` より大きければ、`sub-reset` はサブの state を書き終えているので、手順8だけを行う。`nextReset` が `m` のままなら、記録した値で手順2から行い直す。
 
 ## マージ
@@ -191,8 +193,8 @@ Workflow の戻り値の配列にあるサブごとに、次の表の書き換�
 7. `sub-update --slug <親> --sub <サブ> --merged` を呼んでから、片付ける。サブの worktree を `git worktree remove --force` で、ローカルのサブのブランチを `git branch -D` で消し、リモートのサブのブランチは「リモートのブランチを消す」で消す。どれも、既に無ければそのまま進む。
 
 - 手順5でテストが落ちたら、出力を `<報告>/merge-test-<回>.md` に書き、`--ruling <そのパス>` を進みの表に書いてから、`sub-reset --slug <親> --sub <サブ> --from fix-loop` を呼ぶ。`<回>` は、既にある `merge-test-*.md` の数に1を足した数である。そのサブは、次のサイクルのレビューと修正に戻る。
-- この `sub-reset` が、サブに `awaiting_human` のフェーズがあるという理由で拒否したら、`resume --slug <親> --sub <サブ>` で待ちを解いてから呼び直す。ほかの理由で拒否したら、`mark-ask workflow` で、エラーを示して「サブを作り直す」「中止」を聞く。
-- 解消できないコンフリクトは、`git -C <wt> merge --abort` で取り消し、`mark-ask workflow` で「サブを親の新しい HEAD から implement でやり直す」「中止」を聞く。やり直すときは「ブランチの作り直し」を行う。
+- この `sub-reset` が、サブに `awaiting_human` のフェーズがあるという理由で拒否したら、`resume --slug <親> --sub <サブ>` で待ちを解いてから呼び直す。ほかの理由で拒否したら、`.codiel/worktrees/` の外のサブだけ `mark-ask workflow` で、エラーを示して「サブを作り直す」「中止」を聞く。`.codiel/worktrees/` の下のサブは、「ブランチの作り直し」を行う。
+- 解消できないコンフリクトは、`git -C <wt> merge --abort` で取り消す。`.codiel/worktrees/` の外のサブだけ、`mark-ask workflow` で「サブを親の新しい HEAD から implement でやり直す」「中止」を聞く。`.codiel/worktrees/` の下のサブは、確認せずに implement からやり直す。やり直すときは「ブランチの作り直し」を行う。
 - 記録済みのテストのファイルのコンフリクトの解消は、hook が人に確かめる。
 
 ## サブを外す
