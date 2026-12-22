@@ -32,7 +32,7 @@ export type PickInput =
       reason: "split"
       tasks: { id: string; summary: string; needsContext: boolean }[]
     } & PickCommon)
-  | ({ reason: "stuck"; task: { summary: string } } & PickCommon)
+  | ({ reason: "stuck" | "consult"; task: { summary: string } } & PickCommon)
 
 export type Mode = "custom" | "standard" | "fork" | "self"
 
@@ -97,7 +97,7 @@ export type PickOutput =
       )[]
       options?: Option[]
     }
-  | { ok: true; reason: "stuck"; agents: Delegate[] }
+  | { ok: true; reason: "stuck" | "consult"; agents: Delegate[] }
   | { ok: false; error: PickError; message: string }
 
 export interface Candidate {
@@ -206,7 +206,7 @@ function parseTask(parsed: Record<string, unknown>):
       reason: "split"
       tasks: { id: string; summary: string; needsContext: boolean }[]
     }
-  | { reason: "stuck"; task: { summary: string } } {
+  | { reason: "stuck" | "consult"; task: { summary: string } } {
   switch (parsed.reason) {
     case "review":
     case "design-plan-review": {
@@ -244,13 +244,14 @@ function parseTask(parsed: Record<string, unknown>):
       return { reason: "split", tasks: result }
     }
     case "stuck":
+    case "consult":
       return {
-        reason: "stuck",
+        reason: parsed.reason,
         task: { summary: summaryOf(parsed.task, "task") }
       }
     default:
       invalid(
-        'reason must be "review", "design-plan-review", "split" or "stuck"'
+        'reason must be "review", "design-plan-review", "split", "stuck" or "consult"'
       )
   }
 }
@@ -595,13 +596,14 @@ async function split(
   }
 }
 
-function stuck(
-  input: Extract<PickInput, { reason: "stuck" }>,
+// 行き詰まりと相談は、Jev に問わず候補をそのまま返す。
+function direct(
+  input: Extract<PickInput, { reason: "stuck" | "consult" }>,
   deps: PickDeps
 ): PickOutput {
   return {
     ok: true,
-    reason: "stuck",
+    reason: input.reason,
     agents: candidatesFor(input, deps).map((candidate) =>
       delegateOf(candidate, input.lang, deps)
     )
@@ -632,7 +634,8 @@ export async function pickDelegate(
       case "split":
         return await split(input, deps)
       case "stuck":
-        return stuck(input, deps)
+      case "consult":
+        return direct(input, deps)
     }
   } catch (error) {
     if (error instanceof PickFailure) {
