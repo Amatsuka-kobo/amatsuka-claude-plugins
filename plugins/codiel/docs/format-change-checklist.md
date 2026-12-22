@@ -6,6 +6,7 @@ codiel が定める書式を変更したときに、同じコミットで追随�
 ## intent 文書と intent-issue の書式(`references/intent-format.md`)
 
 - [ ] `references/services/ticket-none.md` の「課題を起票する」の intent 草案の書き方(`status: proposed`・frontmatter の `run`・原文のセクションに置くマーカー)
+- [ ] `skills/filing-followup-issues/references/issue-template.md` の既定書式(見出し・原文の区切り・マーカー)と、`references/intent-writing.md` の「triage の intent 草案」の表(セクション名)
 - [ ] `skills/syncing-intents/references/persistent-layer.md` の持続層への取り込み(`## 意図的な制約` の表を読む箇所)
 - [ ] `skills/preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承`
 - [ ] `references/intent-common.md` の「承認前のドラフト」(`status: proposed` の意味と置き場)

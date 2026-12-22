@@ -478,7 +478,7 @@ digraph filing_followup_issues {
   for_each [label="起票対象ごとに処理", shape=box];
   mode [label="ticket?", shape=diamond];
   find_template [label="「テンプレートを探す」で\nテンプレートの一覧を得る", shape=box];
-  select_template [label="所見の種類に最も合う\nテンプレートを選択\n(なければ既定書式)", shape=box];
+  select_template [label="所見の種類に最も合う\nテンプレートを選択\n(なければ intent 草案の形の\n既定書式)", shape=box];
   dup_check [label="「似た課題を探す」で\n重複確認", shape=box];
   dup_found [label="重複あり?", shape=diamond];
   ask_dup [label="重複 Issue を提示し\nユーザーに判断を仰ぐ", shape=box, style=filled, fillcolor="#fff2cc"];
