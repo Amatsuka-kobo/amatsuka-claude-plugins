@@ -46,7 +46,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 
 ## 終え方
 
-1. 変えたものを調べる。`state.adjust.startHead` から HEAD までのコミットと、作業ツリーの変更(`git diff --name-only <startHead>..HEAD`、`git status --short`)に、会話で決めたことを合わせる。
+1. 変えたものを調べる。`state.adjust.startHead` から HEAD までのコミットと、作業ツリーの変更(`git diff --name-only <startHead>..HEAD`、`git status --short`)に、会話で決めたことを合わせる。`docs/chat/` の会話記録は変えたものに数えず、手順4でもコミットも退避もせずに残す。
 2. 戻り先を決める。下の「戻り先の表」で、変えたものを最も早く作ったフェーズを選ぶ。変えたものが複数あれば、最も早い戻り先を選ぶ。表に無いものを変えたときは、同じ考え方でフェーズを選び、理由を添える。
    - 割り込みでは、最初の passed でないフェーズ(`SKIPPED` は passed に数える)より後ろへは戻れない。表の戻り先がそれより後ろなら、最初の passed でないフェーズを選ぶ。そのフェーズが `in_progress` なら、作業が最初からになることを人に伝える。
    - triage の後の adjust では、全フェーズが passed なので、この制限は無い。
@@ -105,5 +105,5 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 state に `adjust` があるとき(セッションの切れ目や compaction の後)は、`resume` を呼ばずに adjust を続ける。人の判断待ちのフェーズが無い `awaiting_human` の run に `resume` を呼ぶと、失敗する。
 
 1. `codiel-state get --slug <slug>` で `adjust` を読む。
-2. `git log <startHead>..HEAD` と `git status --short` で、会話の間に変えたものを確かめる。
+2. `git log <startHead>..HEAD` と `git status --short` で、会話の間に変えたものを確かめる。`docs/chat/` の会話記録は変えたものに数えない。
 3. `from` と変えたものを人に示し、AskUserQuestion で「adjust の会話を続ける」「終え方に進む」を聞く。`continue` で戻った後に `running` の単位が残っていれば、「終え方」の手順6の表に従って出し直す。
