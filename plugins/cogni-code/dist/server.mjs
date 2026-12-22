@@ -25517,7 +25517,7 @@ function rootsSource(server) {
   };
 }
 async function main() {
-  const server = new McpServer({ name: "cogni-code", version: "0.2.2-dev" }, {
+  const server = new McpServer({ name: "cogni-code", version: "0.2.3-dev" }, {
     instructions: INSTRUCTIONS,
     capabilities: { experimental: { "codex/sandbox-state": {} } }
   });
