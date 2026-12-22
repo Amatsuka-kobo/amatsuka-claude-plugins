@@ -250,6 +250,59 @@ test("adjust-end continue は、起点の作業ツリーから変わっている
   expect(r.err).toContain("--to")
 })
 
+// docs/chat/ に、追跡している記録の変更と、未追跡の記録を作る
+function writeChat(root: string): void {
+  fs.appendFileSync(path.join(root, "docs/chat/INDEX.md"), "added\n")
+  fs.mkdirSync(path.join(root, "docs/chat/2026"), { recursive: true })
+  fs.writeFileSync(path.join(root, "docs/chat/2026/a.md"), "chat")
+}
+
+// adjust の間に会話記録が書かれた run
+function chatRun(): string {
+  const root = triageRun()
+  commitFiles(root, ["docs/chat/INDEX.md"], "chat index")
+  expect(start(root).code).toBe(0)
+  writeChat(root)
+  return root
+}
+
+for (const to of ["continue", "test-loop"]) {
+  test(`adjust-end --to ${to} は、docs/chat/ の会話記録の変更を数えず、docs/chat/ の外の変更は拒む(#755)`, () => {
+    const root = chatRun()
+    // 名前の始まりが同じだけのパスは数える
+    const other = path.join(root, "docs/chat-notes.md")
+    fs.writeFileSync(other, "x")
+    expect(end(root, to).code).toBe(1)
+    fs.rmSync(other)
+    const r = end(root, to)
+    expect(r.code, r.err).toBe(0)
+  })
+
+  test(`git のルートより下に .codiel がある構成でも、adjust-end --to ${to} は docs/chat/ の会話記録を数えない(#755)`, () => {
+    const top = tmpProject()
+    const root = path.join(top, "sub")
+    fs.mkdirSync(path.join(root, ".codiel"), { recursive: true })
+    fs.writeFileSync(path.join(top, ".gitignore"), ".codiel/\n")
+    git(top, "add", ".gitignore")
+    git(top, "commit", "-q", "-m", "ignore")
+    expect(init(root, "demo", {}).code).toBe(0)
+    git(top, "switch", "-q", "-c", "codiel/demo")
+    passThrough(root, "demo", UNTIL_FINALIZE)
+    expect(start(root).code).toBe(0)
+    fs.mkdirSync(path.join(root, "docs/chat"), { recursive: true })
+    fs.writeFileSync(path.join(root, "docs/chat/a.md"), "chat")
+    const r = end(root, to)
+    expect(r.code, r.err).toBe(0)
+  })
+}
+
+test("reopen は、docs/chat/ の会話記録の変更を数えない(#755)", () => {
+  const root = chatRun()
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "x"]).code).toBe(0)
+  const r = reopen(root, "--to", "test-loop")
+  expect(r.code, r.err).toBe(0)
+})
+
 test("adjust-end continue は、今のブランチが run のブランチでないと失敗する", () => {
   const root = adjustRun()
   git(root, "switch", "-q", "-c", "other")
