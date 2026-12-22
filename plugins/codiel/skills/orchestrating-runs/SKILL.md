@@ -150,7 +150,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [intent] | 本体(現状調査は読み取り単位): `capturing-intent` | ユーザー承認後に `pass-gate` |
 | [discuss] | 本体: `preparing-design-agendas` で `agenda.md` を作成後、`facilitating-design-discussions` で対話して `discussion.md` に記録 | `complete-phase`(ゲートなし) |
 | [workflow] | 本体(サブ intent ごとの作業は Workflow の中の担当): `references/phase-workflow.md` | `mode` が `workflow` の run だけで進める。全サブのマージの後に `pass-gate` を1回。ほかの run では `init` が `SKIPPED` にするため進めない |
-| [design] | 本体と、書いた後に1回だけのレビュー単位: `writing-design-docs` | `design.md` 執筆後、`pass-gate` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、レビューの指摘の反映と新しい画面の名前の確定を済ませてから `pass-gate` |
+| [design] | 本体と、書いた後に1回だけのレビュー単位: `writing-design-docs` | `design.md` 執筆後、`pass-gate` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、レビューの指摘の反映を済ませてから `pass-gate` |
 | [test-spec] | 同定は本体、執筆は仕様のディレクトリごとの書く単位、揃った後に1回だけのレビュー単位と指摘の修正単位: `writing-test-specs`・`references/phase-test-spec.md` | `pass-gate`(dev-plan と独立) |
 | [dev-plan] | 本体: `writing-dev-plans`・`references/phase-test-spec.md` | `pass-gate`(test-spec と独立) |
 | [test-code] | 仕様のディレクトリごとの書く単位(worktree)、全ディレクトリのマージ後に1回だけのレビュー単位と指摘の修正単位: `scripting-tests`・`references/phase-test-code.md` | 全ディレクトリのマージ後に `pass-gate` を1回 |
@@ -267,7 +267,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 
 各フェーズの作業は単位に分けて契約を作る。委譲するかと委譲先はセッションの運用方針に従う(依頼文の前後に運用方針の項目を足してよい)。
 
-- オーケストレーターは、委譲先だけが使うスキルの本文と観点ファイルを読まず、契約にパスだけを書く(`Glob` か `ls` でファイル名を確かめる)。例外は、自分でその単位を作業するときと、軽量の経路(`scale: light`)の仕様のディレクトリの同定で `writing-test-specs` の ID と作る仕様の規則のセクション(`## 仕様のディレクトリの ID と置き場`・`## 画面名の決め方と作る仕様の規則`)だけを読むときである。
+- オーケストレーターは、委譲先だけが使うスキルの本文と観点ファイルを読まず、契約にパスだけを書く(`Glob` か `ls` でファイル名を確かめる)。例外は、自分でその単位を作業するときと、軽量の経路(`scale: light`)の仕様のディレクトリの同定で `writing-test-specs` の ID と作る仕様の規則のセクション(`## 仕様のディレクトリの ID と置き場`・`## 画面名の決め方と作る仕様の規則`)だけを読むときと、design で新しい画面の名前を決めるために `## 画面名の決め方と作る仕様の規則` だけを読むときである。
 - 自分で作業するときも契約の書いてよい範囲と報告を守る(書いてよい範囲は単位の作業だけに当て、前後の `codiel-state`・マージ・自分のテスト実行には当てない)。
 - プロジェクトの test コマンドと `units/` の仕様のディレクトリのテストはオーケストレーターが自分で実行し、`e2e/` の実行は仕様のディレクトリごとの単位にする。
 

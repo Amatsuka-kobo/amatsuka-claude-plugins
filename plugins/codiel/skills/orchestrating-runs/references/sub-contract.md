@@ -152,8 +152,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 人に聞く場面と、決めずに返す場面
 
-- 手順ファイルと読むスキルが人への確認を求める場面では、新しい画面名と下の「人に聞かず」の場面を除き、問いと候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ>` を呼んでから、`awaiting-human`(`ask.kind` は `confirm`)で返す。
-- 新しい画面名は決めない。候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ>` を呼んでから、`awaiting-human`(`ask.kind` は `screen-name`)で返す。裁定を受けたら、文書の候補の行を決まった名前に書き換える。
+- 手順ファイルと読むスキルが人への確認を求める場面では、下の「人に聞かず」の場面を除き、問いと候補を `<報告>/ask-<フェーズ>.md` に書き、`mark-ask <フェーズ>` を呼んでから、`awaiting-human`(`ask.kind` は `confirm`)で返す。
 - 次の場面では、人に聞かず、サブの state に触れずに `undecided` で返す。`reason` に、問いと選択肢の材料を書く。
   - 任された範囲の外の判断が要るとき
   - 作業を進められないとき
@@ -201,7 +200,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 標準の run との違い
 
-- design では、設計ウォークスルーを行わない。新しい画面名の確認は、design の `pass-gate` の前に行う。`scale` が `light` のサブでは、test-spec の中で行う。
+- design では、設計ウォークスルーを行わない。
 - test-spec と dev-plan は、先に両方の `start-phase` を呼んでから文書を書く。`spec.md`・`cases.md`・`dev-plan.md` は、両方の `pass-gate` を通した後にコミットする。
 - test-spec の仕様のディレクトリの `spec.md`・`cases.md` を書いた後、test-spec のゲートの前に、レビューを1回だけ行う。レビューの単位は作らない。
   - `<報告>/test-spec-review.md` が無ければ、`test-spec-review` で返す。Workflow が、別の担当(test-spec のレビュアー)にレビューさせる。
@@ -223,7 +222,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### 任される判断
 
-- サブの design・test-spec・dev-plan の判断と、`design.md`・`dev-plan.md` の範囲に収まる構造の選択を決めてよい。
+- サブの design・test-spec・dev-plan の判断(新しい画面の名前を含む)と、`design.md`・`dev-plan.md` の範囲に収まる構造の選択を決めてよい。
 - 材料は、サブ intent の文書、親の `discussion.md`、持続層である。`scale` が `light` のサブでは、サブ intent の `## 実装方針` を加える。
 
 ### 作業に含む外部への操作

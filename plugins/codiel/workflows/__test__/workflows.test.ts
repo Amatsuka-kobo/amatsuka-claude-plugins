@@ -408,6 +408,17 @@ test("2本のスクリプトが重ねて持つ補助の関数とスキーマは�
   expect(commonBlock("implement-subs")).toBe(commonBlock("review-fix-subs"))
 })
 
+test("人への問いの種類は confirm だけである", async () => {
+  const { calls } = await runScript(
+    "implement-subs",
+    argsOf([sub("sub-a")]),
+    () => ({ result: "pr-created", pr: "url" })
+  )
+  expect(calls[0].opts.schema).toMatchObject({
+    properties: { ask: { properties: { kind: { enum: ["confirm"] } } } }
+  })
+})
+
 test("implement-subs は、agent() が例外を投げたサブを failed で返し、ほかのサブを進める", async () => {
   const { result } = await runScript(
     "implement-subs",
