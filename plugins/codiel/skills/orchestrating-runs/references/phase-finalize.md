@@ -42,5 +42,5 @@ adjust を `adjust-end --to continue` で終えたとき、または state の `
 - 手順4の `reports/fix-decisions.md` には、`dropped` が true でないサブの `subs/<サブ>/reports/fix-decisions.md` を含める。`subs/<サブ>/archive/` の下のものは含めない。サブの論点は、そのサブ intent の `## 合意済み事項` と `## 変更履歴` に書く。
 - 手順4の `reports/decisions.md` には、`dropped` が true でないサブの `subs/<サブ>/reports/decisions.md` を含める。`subs/<サブ>/archive/` の下のものは含めない。サブの判断は、親 intent の `## 合意済み事項` と `## 変更履歴` に書く。
 - 手順6では、名前が `<日時>-<サブ>` に完全一致するディレクトリも対象にする。`<サブ>` は `subs` の出力の slug のうち、`dropped` が true でないものである。親のものもサブのものも、`git diff --name-only --diff-filter=A <state.baseBranch>...HEAD` に出るディレクトリだけを対象にする。仕様のディレクトリごとの最後の実行は、親とサブの実行を合わせた中で決める。
-- 手順9の run の外のファイルには、`dropped` が true でないサブの `subs/<サブ>/reports/outside-files.md` のパスを含め、サブの worktree とともに消えたことを添える。
 - 手順8では、`dropped` が true でないサブの worktree を消してから、`git branch --list --format='%(refname:short)' 'codiel/<slug>--*'` に残るブランチを、外したサブのものを除いて削除する。既に無いものは、そのまま進む。リモートのブランチは消さない。
+- 手順9の run の外のファイルには、`dropped` が true でないサブの `subs/<サブ>/reports/outside-files.md` のパスを含め、サブの worktree とともに消えたことを添える。
