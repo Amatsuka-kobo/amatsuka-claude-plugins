@@ -101,7 +101,8 @@ describe("setupNotices", () => {
       "knowledge-elicitation",
       "code-review",
       "complex-review",
-      "adversarial-review"
+      "adversarial-review",
+      "advisor"
     ].map((role) => def(`${role}-agent`, role))
     expect(setupNotices({ definitions, config: ABSENT })).toEqual([])
   })
@@ -162,6 +163,15 @@ describe("setupNotices", () => {
     }).join("\n")
     expect(notices).toContain("設計書・実装計画書のレビュー")
     expect(notices).not.toContain("文書とコードのレビュー")
+  })
+
+  it("advisor だけを外しても知らせない", () => {
+    expect(
+      setupNotices({
+        definitions: [def("a", "code-review")],
+        config: ok("advisor")
+      })
+    ).toEqual([])
   })
 
   it("escalation だけを外しても知らせない", () => {

@@ -12,9 +12,10 @@ export type RoleId =
   | "code-review"
   | "complex-review"
   | "adversarial-review"
+  | "advisor"
 
 export type RoleKind = "impl" | "readonly"
-export type Reason = "review" | "split" | "stuck"
+export type Reason = "review" | "split" | "stuck" | "consult"
 export type ClaudeModel = "sonnet" | "opus" | "haiku" | "fable"
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max"
 
@@ -135,6 +136,14 @@ export const ROLES: readonly Role[] = [
     model: "opus",
     effort: "high",
     reason: "review"
+  },
+  {
+    id: "advisor",
+    label: "設計・計画・実装のアドバイザー",
+    kind: "readonly",
+    model: "fable",
+    effort: "high",
+    reason: "consult"
   }
 ]
 
