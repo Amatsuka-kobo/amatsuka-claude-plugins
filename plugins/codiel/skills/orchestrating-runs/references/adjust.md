@@ -4,7 +4,7 @@ adjust は、run の規則に縛られずに人と会話し、修正や Issue �
 
 ## 入り方
 
-- triage の後は、`filing-followup-issues` の最後の手順が `adjust-start` を呼ぶ。ここで呼び直さない。このとき `state.phase` は `adjust` になり、`state.adjust.from` は `adjust` になる。
+- triage の後は、state の `adjustEnabled` が false の run を除き、`filing-followup-issues` の最後の手順が `adjust-start` を呼ぶ。ここで呼び直さない。このとき `state.phase` は `adjust` になり、`state.adjust.from` は `adjust` になる。
 - triage が `passed` で adjust が `pending` の run を再開したときは、`adjust-start --slug <slug>` を呼ぶ。state の `adjustEnabled` が false の run では呼ばず、`references/phase-finalize.md` に従う。
 - 本文 §2.4 の割り込みの合図を受けたときは、`state.waits` が空であることを確かめて、`adjust-start --slug <slug>` を1回呼ぶ。
 - `waits` が残るときは、`mark-ask` を挟まずに AskUserQuestion だけで、「完了を待ってから adjust に入る」「`TaskStop` で止めて待ちを片付けてから入る」を聞く。割り込みの前の状態を変えないためである。前者は、本文 §3 に従って全件の待ちが消えるまで完了通知を待ってから `adjust-start` を呼ぶ。後者は、`references/stop-cleanup.md` の手順1で待ちを片付けてから `adjust-start` を呼ぶ。どちらも `stop` は呼ばない。
