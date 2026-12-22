@@ -9,7 +9,8 @@
    - `state.mode` が `workflow` の run では、本文に各サブの slug とサブ PR の URL の一覧を含める。URL は `codiel-state subs --slug <slug>` の `prUrl` である。`prUrl` が null のサブは、slug だけを書く。`issue` を持つサブごとに「PR の本文に書く課題」も含める(「行わない」なら無し)。`dropped` が true のサブは、slug・サブ PR の URL・「PR の本文に書く課題」のどれも載せない。テンプレートに合う見出しが無ければ、末尾に追加する。
    - PR テンプレートが見つからなければ、`github-writing.md` の執筆規則だけに従って書く。
 4. 「ラベルを確かめる」で `codiel` ラベルの有無を確かめる(コマンド失敗時は手順5の失敗時と同様に扱う)。
-   - 無ければ `codiel-run codiel-state.mjs mark-ask pr --slug <slug>` の後に AskUserQuestion で「作る(推奨)」「自分で用意してから続ける」「中止」を聞く。「作る」は「ラベルを作る」を実行する(失敗時はエラーを示して聞き直す)。「自分で用意してから続ける」は、人が済んだと伝えるまで待つ。「作る」と「自分で用意してから続ける」の後は、`resume` してラベルを確かめ直し、無ければ再度聞く。
+   - 無ければ「ラベルを作る」を行い、ラベルを確かめ直す。
+   - 作成が失敗するか、確かめ直しても無いときは、`codiel-run codiel-state.mjs mark-ask pr --slug <slug>` の後に、エラーを示して AskUserQuestion で「作る(推奨)」「自分で用意してから続ける」「中止」を聞く。「作る」は「ラベルを作る」を実行する。「自分で用意してから続ける」は、人が済んだと伝えるまで待つ。「作る」と「自分で用意してから続ける」の後は、`resume` してラベルを確かめ直し、無ければ再度聞く。
    - ラベル確認後、`state.issue` があれば、`ticket-<state.ticket>.md` の「課題にラベルを付ける」を行う(「行わない」なら飛ばす。失敗時はエラーを伝えて続行する)。
 5. 「push する」を実行し、別の Bash 呼び出しで「PR を作る」を行う。認証切れや原因不明の失敗は `mark-ask pr --slug <slug>` でエラーを示して人の対応・指示を待ってから `resume` してやり直す。
 6. `codiel-run codiel-state.mjs complete-phase pr --slug <slug> --pr-url <URL>` を実行する。

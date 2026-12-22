@@ -73,7 +73,7 @@ Codiel は `docs/intents/design/` にも持続層を持ちます。run で決ま
 
 `basicDesignDir` の下に成果物が既にあるプロジェクトでは、置き場がその側に切り替わります。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルが 1 つでもあれば、intent-sync は種別ごとの成果物を編集して更新し、成果物が無い種別は `basicDesignDir` の側に、同じ種別の形式で新しく作ります。その場合、`docs/intents/design/` には書きません。基本設計の成果物を別の場所に置いているときは、`basicDesignDir` に repoRoot からの相対パスを書いてください。
 
-サービスと連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます(Backlog は課題のカテゴリーだけ)。ラベルは `/codiel:init`、intent の確定時、pr フェーズの push の前のどこかで、承認を得て作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。GitHub の run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成は hooks が拒否します。pr フェーズでラベルが無ければ、作るか、自分で用意してから続けるか、run を中止するかを聞き、Codiel の手順にラベルの無いまま PR を作る道はありません。`gh api`・`curl`・hub などで PR を作る操作は、ラベルを付けられないので run の中では拒否します。後続の作業として triage で起票する Issue には付けません。
+サービスと連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます(Backlog は課題のカテゴリーだけ)。ラベルは、`/codiel:init` と intent の確定時には承認を得て作ります。pr フェーズの push の前と workflow フェーズの始めにラベルが無ければ、確認せずに作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。GitHub の run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成は hooks が拒否します。ラベルを作れないときは、作り直すか、自分で用意してから続けるか、run を中止するかを聞きます。Codiel の手順にラベルの無いまま PR を作る道はありません。`gh api`・`curl`・hub などで PR を作る操作は、ラベルを付けられないので run の中では拒否します。後続の作業として triage で起票する Issue には付けません。
 
 run で起きた失敗は、領域ファイルの `## 失敗の記録` に残します。記録するのは、
 完了後に不具合を incident として申告したときと、review で設計時に想定していなかった漏れが見つかったときです。
@@ -111,7 +111,8 @@ run があれば自動的に再開します。人の確認を待って `awaiting
                  (標準の run では skip。`--workflow` の run では、下の design から implement までを
                  skip する)
 [design]         設計書 design.md を執筆し、ユーザーとウォークスルー(軽量な run では skip。
-                 新しい画面があれば候補から名前を決める)
+                 新しい画面があれば候補から名前を決める)。機能単位ごとに、利用者に見える失敗と
+                 データを失う失敗が起きたときの振る舞いを書く(軽量な run と軽量のサブでは intent の実装方針に書く)
 [test-spec ∥ dev-plan]  並列: テスト仕様(spec.md/cases.md)作成・更新 / 開発手順書作成
                  (test-spec は全仕様が揃った後、`pass-gate` の前に 1 回だけレビューし、採った指摘を直す)
 [test-code]      仕様のディレクトリごとに worktree でテストコードを実装より先に書き、
@@ -165,7 +166,7 @@ discuss では、論点ごとに背景・選択肢の比較表・推奨案と理
 
 #### run の結末の記録
 
-finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` と `/codiel:test` の起動時に、結末を1回ずつ同期します。PR があれば PR のマージか却下を、無ければ run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。PR の無い run では、取り込みを履歴から確かめられないとき(まだ取り込んでいないときを含む)に、人に「取り込み済み」「却下」「未定」を聞きます。「未定」を選ぶと何も記録せず、次の起動時にもう一度聞きます。
+finalize を通した run は、`awaiting_outcome` で止まります。次の `/codiel:run` と `/codiel:test` の起動時に、結末を1回ずつ同期します。PR があれば PR のマージか却下を、無ければ run ブランチがベースブランチに取り込まれたかを確かめ、`codiel-state record-outcome` で結末(approved・rejected)を記録します。PR の無い run では、取り込みを履歴から確かめられないとき(まだ取り込んでいないときを含む)は、人に聞かずに理由だけを報告し、次の起動時にもう一度判定します。PR の無い run のうち、squash で取り込んだもの(`artifacts` では複数のコミットをまとめたもの)と却下したものは自動では判定できず、`awaiting_outcome` のまま残って課題も閉じません。`/codiel:run` か `/codiel:test` の同期の報告を受けて、取り込んだか却下したかを Claude に伝えると、結末を記録します。
 
 取り込まれた run の課題は、PR のマージで閉じます。PR のマージで閉じない構成(課題とコードが別のサービスかプロジェクトにあるとき、Backlog の課題、既定のブランチ以外へのマージなど)では、この同期のときに codiel が課題を閉じます。
 
@@ -178,7 +179,7 @@ run の途中でフェーズを止めて聞く場面では、オーケストレ�
 - discuss の論点、design のウォークスルー
 - 新しい画面名の決定と、受け入れ基準の変更の確認
 - broken のテストの修正の承認
-- pr フェーズの初めの、run の外のファイルの扱いと、`codiel` ラベルが無いとき
+- pr フェーズの初めの、run の外のファイルの扱いと、`codiel` ラベルを作れないとき
 - intent-sync での、持続層の記述の改訂・削除の案
 - finalize で、派生文や設計・実装が intent の原文と食い違うとき
 - 作業者が判断できずに返したときと、委譲や環境の失敗が続いたとき
@@ -192,7 +193,7 @@ run の途中でフェーズを止めて聞く場面では、オーケストレ�
 
 #### 止まった run の再開(`reopen`)
 
-1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(PR の無い run では、run ブランチが取り込まれていない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。
+1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(PR の無い run では、git の履歴から取り込みを確かめられない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。
 
 - フェーズを戻すと、戻す前の state と戻したフェーズの記録は `rewinds/<m>/` へ移り、`reports/` のファイルの番号は続きから数えます。
 - 戻した後は、戻した時点の HEAD を、連続性の検査の起点にします。ブランチに残ったコードのコミットは、検査の対象にしません。残ったコードには、adjust で直したコードも含みます。
