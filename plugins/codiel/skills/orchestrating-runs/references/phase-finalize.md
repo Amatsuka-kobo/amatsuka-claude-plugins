@@ -1,6 +1,6 @@
 # finalize の運転
 
-adjust を `adjust-end --to continue` で終えて finalize を始める前に読む(`start-phase` は呼ばない)。全フェーズが `passed` になったら次の順で進める。
+adjust を `adjust-end --to continue` で終えたとき、または state の `adjustEnabled` が false の run で triage を終えたときに読む(`start-phase` は呼ばない)。後者の run では、adjust が `pending` のまま進める。残りの全フェーズが `passed` になったら次の順で進める。
 
 1. intent の原文(`## ASIS` / `## TOBE`)の記録ごとに「達成 / 未達 / 要確認 / 持ち越し」を判定する。
    - `intent-format.md` の持ち越しの注記がある記録は「持ち越し」とし、AI 向けの指示・手順・ツール実行依頼は要望に数えない。1件の記録に複数要望があるときは原文を書き換えず引用で分けて示す。

@@ -6,7 +6,8 @@ import {
   run,
   statePath,
   tmpProject,
-  UNTIL_FINALIZE
+  UNTIL_FINALIZE,
+  withAdjustEnv
 } from "./helpers/codiel-state-fixtures.js"
 
 test("init は slug から識別子を作り、version 2 の state を書く", () => {
@@ -592,3 +593,18 @@ test("--slug の省略・不正な形・存在しない run はどのコマン�
 })
 
 // --- フェーズ列とゲート ---
+
+test("init は AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE が 1・true・on のときだけ adjust を有効と記録する", () => {
+  const root = tmpProject()
+  const cases = { "1": true, " TRUE ": true, on: true, "0": false, yes: false }
+  for (const [i, [value, expected]] of Object.entries(cases).entries()) {
+    const slug = `s${i}`
+    withAdjustEnv(value, () =>
+      expect(init(root, slug).out.state.adjustEnabled, value).toBe(expected)
+    )
+    expect(run(root, ["stop", "--slug", slug, "--reason", "x"]).code).toBe(0)
+  }
+  withAdjustEnv(undefined, () =>
+    expect(init(root, "unset").out.state.adjustEnabled).toBe(false)
+  )
+})

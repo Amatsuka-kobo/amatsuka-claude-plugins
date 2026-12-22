@@ -72,7 +72,16 @@ test("P-6: fix-loop で testEdit が真の間は cases.md も記録されたテ�
   expect(decision(root, RECORDED)).toBe(null)
 })
 
-test("P-7: implement では testEdit が真でも cases.md は ask(fix-loop 以外では testEdit を見ない)", () => {
+test("P-6b: test-loop で testEdit が真の間は cases.md も記録されたテストも通す", () => {
+  const root = setupProtectedRun("test-loop")
+  patchState(root, (s) => {
+    s.testEdit = true
+  })
+  expect(decision(root, CASES)).toBe(null)
+  expect(decision(root, RECORDED)).toBe(null)
+})
+
+test("P-7: implement では testEdit が真でも cases.md は ask(test-loop・fix-loop 以外では testEdit を見ない)", () => {
   const root = setupProtectedRun("implement")
   patchState(root, (s) => {
     s.testEdit = true
